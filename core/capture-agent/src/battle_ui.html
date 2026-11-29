@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>洛奕盒子 · 第二屏</title>
+<style>
+  :root { --primary:#5E7EA2; --bg:#141414; --surface:#1e1e1e; --line:rgba(255,255,255,.12); --text:rgba(255,255,255,.92); --text2:rgba(255,255,255,.6); --text3:rgba(255,255,255,.35); --good:#64BB5C; --warn:#ED6F21; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,"Segoe UI","Noto Sans SC",sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; align-items:center; gap:10px; padding:10px 16px; border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--bg); z-index:5; }
+  header h1 { font-size:15px; margin:0; font-weight:600; }
+  .dot { width:8px; height:8px; border-radius:50%; background:#666; }
+  .dot.on { background:var(--good); }
+  .muted { font-size:12px; color:var(--text2); }
+  main { display:grid; grid-template-columns:1fr 1fr; gap:12px; padding:12px; max-width:1200px; margin:0 auto; }
+  .col { display:flex; flex-direction:column; gap:8px; }
+  h2 { font-size:12px; color:var(--text2); margin:0; font-weight:600; letter-spacing:.04em; }
+  .slot { border:1px solid var(--line); border-radius:10px; padding:8px 10px; background:var(--surface); display:flex; flex-direction:column; gap:4px; }
+  .slot.active { border-color:var(--primary); }
+  .row { display:flex; justify-content:space-between; gap:8px; font-size:13px; }
+  .name { font-weight:600; }
+  .hp { color:var(--text2); font-variant-numeric:tabular-nums; }
+  .skills { font-size:11px; color:var(--text2); }
+  .badge { font-size:10px; padding:0 6px; border-radius:999px; border:1px solid var(--line); color:var(--text2); }
+  .wide { grid-column:1 / -1; border:1px solid var(--line); border-radius:10px; padding:10px 12px; background:var(--surface); }
+  .wide h3 { font-size:12px; margin:0 0 6px; color:var(--text2); font-weight:600; }
+  .line { font-size:13px; color:var(--text); line-height:1.6; }
+  .unknown { color:var(--text3); font-size:12px; }
+  .turn { font-variant-numeric:tabular-nums; }
+  @media (max-width: 760px) { main { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>洛奕盒子 · 第二屏</h1>
+  <span id="dot" class="dot"></span>
+  <span id="status" class="muted">未连接</span>
+  <span style="flex:1"></span>
+  <span id="updated" class="muted"></span>
+</header>
+
+<main>
+  <div class="wide">
+    <div class="row">
+      <span class="turn">回合 <b id="turn">—</b></span>
+      <span class="muted" id="epoch"></span>
+    </div>
+  </div>
+
+  <div class="col">
+    <h2>我方</h2>
+    <div id="my-slots"></div>
+  </div>
+  <div class="col">
+    <h2>敌方</h2>
+    <div id="enemy-slots"></div>
+  </div>
+
+  <div class="wide"><h3>速度线</h3><div id="speed-line" class="line"></div></div>
+  <div class="wide"><h3>伤害预估（按 HP 百分比）</h3><div id="damage-ratio" class="line"></div></div>
+  <div class="wide"><h3>伤害预估（按最大 HP）</h3><div id="damage-hpmax" class="line"></div></div>
+  <div class="wide"><h3>回合动态</h3><div id="rounds" class="line"></div></div>
+  <div class="wide"><h3>军师</h3><div id="advisor" class="line"></div></div>
+  <div class="wide"><h3>缺口（如实标注，不猜）</h3><div id="gaps" class="unknown"></div></div>
+</main>
+
+<script>
+(function () {
+  var KEY = 'loy.box.v1';
+  var state = { base: '', token: '' };
+  var timer = null;
+
+  function load() {
+    try {
+      var raw = localStorage.getItem(KEY);
+      if (!raw) return false;
+      var cfg = JSON.parse(raw);
+      if (!cfg || !cfg.token || !cfg.baseUrl) return false;
+      state.token = cfg.token; state.base = cfg.baseUrl; return true;
+    } catch (e) { return false; }
+  }
+
+  function unwrap(field) {
+    if (!field || typeof field !== 'object') return { value: null, reason: 'missing' };
+    return { value: (field.value === undefined ? null : field.value), reason: field.reason || null };
+  }
+
+  function text(host, valueOrReason) {
+    host.textContent = valueOrReason;
+  }
+
+  function renderLine(host, field, formatter) {
+    var item = unwrap(field);
+    if (item.value === null || item.value === undefined) {
+      host.innerHTML = '<span class="unknown">未知（' + (item.reason || 'unknown') + '）</span>';
+      return;
+    }
+    host.textContent = formatter ? formatter(item.value) : String(item.value);
+  }
+
+  function renderSlot(slot, side) {
+    var box = document.createElement('div');
+    box.className = 'slot' + (unwrap(slot.onField).value ? ' active' : '');
+    var head = document.createElement('div');
+    head.className = 'row';
+    var name = document.createElement('span');
+    name.className = 'name';
+    var nameField = unwrap(slot.name);
+    name.textContent = nameField.value || ('未揭示（' + (nameField.reason || 'unknown') + '）');
+    var hp = document.createElement('span');
+    hp.className = 'hp';
+    var hpLine = unwrap(slot.hpLine);
+    hp.textContent = hpLine.value || 'HP —';
+    head.appendChild(name); head.appendChild(hp);
+    box.appendChild(head);
+
+    var skills = unwrap(slot.displaySkills || slot.skills);
+    var line = document.createElement('div');
+    line.className = 'skills';
+    if (skills.value && skills.value.length) {
+      line.textContent = skills.value.join(' · ');
+    } else {
+      line.className = 'unknown';
+      line.textContent = '技能面未知（' + (skills.reason || 'unknown') + '）';
+    }
+    box.appendChild(line);
+
+    if (side === 'enemy') {
+      var extra = document.createElement('div');
+      extra.className = 'skills';
+      var cfg = unwrap(slot.configRow);
+      var speed = unwrap(slot.speedLine);
+      var parts = [];
+      if (cfg.value && cfg.value.display) parts.push('配置 ' + cfg.value.display);
+      if (speed.value) parts.push(speed.value);
+      if (!parts.length) parts.push('配置未解析');
+      extra.textContent = parts.join(' · ');
+      box.appendChild(extra);
+    }
+    return box;
+  }
+
+  function renderPanel(doc) {
+    var panel = doc.panel;
+    if (!panel) {
+      document.getElementById('status').textContent = '等待手机推送…';
+      document.getElementById('dot').className = 'dot';
+      return;
+    }
+    document.getElementById('dot').className = 'dot on';
+    document.getElementById('status').textContent = '已连接 · ' + (panel.schema || '');
+    document.getElementById('updated').textContent = doc.updated_at_ms
+      ? ('更新于 ' + new Date(doc.updated_at_ms).toLocaleTimeString())
+      : '';
+
+    var turn = unwrap(panel.turn);
+    document.getElementById('turn').textContent = turn.value === null ? '—' : turn.value;
+    document.getElementById('epoch').textContent = panel.epoch ? ('epoch ' + panel.epoch) : '';
+
+    var myHost = document.getElementById('my-slots');
+    var enemyHost = document.getElementById('enemy-slots');
+    myHost.innerHTML = ''; enemyHost.innerHTML = '';
+    (panel.my && panel.my.slots ? panel.my.slots : []).forEach(function (slot) {
+      myHost.appendChild(renderSlot(slot, 'my'));
+    });
+    (panel.enemy && panel.enemy.slots ? panel.enemy.slots : []).forEach(function (slot) {
+      enemyHost.appendChild(renderSlot(slot, 'enemy'));
+    });
+
+    renderLine(document.getElementById('speed-line'), panel.enemy && panel.enemy.speedLine);
+    renderLine(document.getElementById('damage-ratio'), panel.damageRatioLines, function (rows) {
+      return rows.map(function (row) { return row.text || row.line || JSON.stringify(row); }).join('\n');
+    });
+    renderLine(document.getElementById('damage-hpmax'), panel.damageHpMaxLines, function (rows) {
+      return rows.map(function (row) { return row.text || row.line || JSON.stringify(row); }).join('\n');
+    });
+    renderLine(document.getElementById('rounds'), panel.rounds, function (rows) {
+      return rows.map(function (row) { return row.text || row.line || JSON.stringify(row); }).join('\n');
+    });
+    renderLine(document.getElementById('advisor'), panel.advisorLine);
+    document.getElementById('gaps').textContent = (panel.gaps || []).length
+      ? panel.gaps.join(' · ')
+      : '无缺口';
+  }
+
+  function poll() {
+    if (!state.token) return;
+    fetch(state.base + '/v1/battle/panel', {
+      headers: { authorization: 'Bearer ' + state.token, 'x-contract-version': '1' },
+    })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(renderPanel)
+      .catch(function (e) {
+        document.getElementById('dot').className = 'dot';
+        document.getElementById('status').textContent = '连接失败：' + e.message;
+      });
+  }
+
+  if (!load()) {
+    document.getElementById('status').textContent = '请先在盒子页（/）完成配对';
+    return;
+  }
+  var base = state.base.replace(/\/+$/, '');
+  state.base = base;
+  poll();
+  timer = setInterval(poll, 1000);
+  window.addEventListener('beforeunload', function () { clearInterval(timer); });
+})();
+</script>
+</body>
+</html>

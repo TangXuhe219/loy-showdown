@@ -1,0 +1,23 @@
+{
+  "offenders": [
+    {
+      "pet_name": "银月狼王",
+      "threat_weight": 1.0
+    },
+    {
+      "pet_name": "罗隐",
+      "threat_weight": 1.0
+    },
+    {
+      "pet_name": "布灵布灵",
+      "threat_weight": 1.0
+    },
+    {
+      "pet_name": "恶魔狼",
+      "threat_weight": 1.0
+    }
+  ],
+  "provenance": "B站用户口述 2026-09-24 + 用户拍板（地/恶/幻 → 银月狼王/罗隐/布灵布灵/恶魔狼）",
+  "source": "curated",
+  "version": 1
+}

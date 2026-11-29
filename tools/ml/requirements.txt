@@ -1,0 +1,37 @@
+# Loy Showdown MLP 估值网络训练依赖（7d 阶段）
+#
+# 安装：pip install -r tools/ml/requirements.txt
+#
+# 验证安装：python tools/ml/train_value_network.py --generate-mock --dry-run
+
+# 深度学习框架（CPU 版本，足够 MLP 训练；有 GPU 时可换 torch+cu118）
+torch>=2.0.0
+
+# ONNX 导出与运行时验证
+onnx>=1.14.0
+onnxruntime>=1.15.0
+
+# 推理服务
+fastapi>=0.100.0
+uvicorn[standard]>=0.23.0
+
+# 数据处理
+pandas>=2.0.0
+numpy>=1.24.0
+
+# 评估指标
+scikit-learn>=1.3.0
+
+# ── 头像分类训练（tools/ml/avatar_trainer/，2026-08-07）──
+
+# 模板拉取 / 模型推送（fetch_templates.py / push_model.py / run_all.py）
+requests>=2.31.0
+
+# 图像处理（train_classifier.py 的 AvatarDataset 加载 PNG）
+pillow>=10.0.0
+
+# ONNX → TFLite 转换（客户端 tflite_flutter 加载）
+# onnx2tf 依赖 tensorflow，安装体积较大；仅头像分类训练需要
+onnx2tf>=1.20.0
+tensorflow>=2.13.0
+scikit-image>=0.22.0

@@ -1,0 +1,1506 @@
+<resources>
+    <string name="app_name">洛奕对战</string>
+    <string name="beta_banner_title">Beta 测试版 · 助手建议仅供参考</string>
+    <string name="beta_banner_desc">当前为小范围测试版本，对局识别、引擎推演与军师建议可能出错；欢迎通过「设置 → 反馈」提交问题。</string>
+    <string name="beta_banner_android">悬浮助手需内测资格：先登录并在内测申请页获得资格，之后可在本页开启。</string>
+    <string name="settings_avatar_truth_diag">头像真值上传诊断</string>
+    <string name="settings_avatar_truth_diag_action">立即诊断 / 重试上传</string>
+    <string name="settings_avatar_truth_diag_desc">检查登录、推送标识、待传数量与服务端响应（与 VPN 无关）</string>
+    <string name="merchant_widget_description">远行商人 — 实时查看精灵交易市场</string>
+
+    <!-- ── 底部导航 ── -->
+    <string name="nav_showdown">Showdown</string>
+    <string name="nav_tools">工具</string>
+    <string name="nav_party">队伍</string>
+    <string name="nav_profile">我的</string>
+
+    <!-- ── 通用 ── -->
+    <string name="back">返回</string>
+    <string name="search_hint">支持多词、模糊搜索</string>
+    <string name="search">搜索</string>
+    <string name="clear_search">清除搜索</string>
+    <string name="clear_filters">清除筛选</string>
+    <string name="retry">重试</string>
+    <string name="close">关闭</string>
+    <string name="cancel">取消</string>
+    <string name="confirm">确认</string>
+    <string name="loading">加载中…</string>
+    <string name="count_format">共 %d 个</string>
+    <string name="coming_soon">敬请期待</string>
+    <string name="view_all">查看全部</string>
+
+    <!-- ── 设置页 ── -->
+    <string name="settings">设置</string>
+    <string name="settings_update">更新</string>
+    <string name="settings_check_update">检查应用与数据更新</string>
+    <string name="settings_check_update_desc">手动检查 APK 强更与数据热更</string>
+    <string name="settings_check_update_action">检查更新</string>
+    <string name="settings_community_proposals">社区提案</string>
+    <string name="settings_proposal_desc">发布与投票功能建议</string>
+    <string name="settings_my_proposals">我的提案</string>
+    <!-- B10（2026-11-02 · ADR-192）社群加群入口：title/description 为 null 时按渠道 id 兜底。 -->
+    <string name="community_title">加入社群</string>
+    <string name="community_channel_qq">QQ 群</string>
+    <string name="community_channel_qq_desc">加入 QQ 群，与其他训练师实时交流</string>
+    <string name="community_channel_wechat">微信群</string>
+    <string name="community_channel_wechat_desc">加入微信群，与同好交流讨论</string>
+    <string name="community_channel_telegram">Telegram 群</string>
+    <string name="community_channel_telegram_desc">加入 Telegram 群组</string>
+    <string name="community_channel_discord">Discord 服务器</string>
+    <string name="community_channel_discord_desc">加入 Discord 社区</string>
+    <string name="community_join_link">点击加群</string>
+    <string name="community_qr_hint">长按识别二维码加入社群</string>
+    <string name="community_qr_unavailable">二维码暂不可用</string>
+    <string name="community_empty">社群入口准备中，敬请期待</string>
+    <string name="community_load_failed">社群配置加载失败</string>
+    <string name="community_retry">重试</string>
+    <!-- B5（2026-10-28）设置拆二级页：一级分组入口（副标题 ≤20 字，ADR-201 D6 文案口径）。
+         对局分析入口已下线（数据入口统一至工具页「数据」Hub）；社区提案唯一入口移至「我的」页。 -->
+    <string name="settings_group_account">账号</string>
+    <string name="settings_group_account_desc">账号安全与登录状态</string>
+    <string name="settings_group_appearance">外观与语言</string>
+    <string name="settings_group_appearance_desc">主题、语言与沉浸底栏</string>
+    <string name="settings_group_battle">战斗</string>
+    <string name="settings_group_battle_desc">对战与技能面板偏好</string>
+    <string name="settings_group_assistant">助手与权限</string>
+    <string name="settings_group_assistant_desc">悬浮助手、通知与识别服务</string>
+    <string name="settings_group_privacy_data">隐私与数据</string>
+    <string name="settings_group_privacy_data_desc">隐私开关、缓存与贡献设置</string>
+    <string name="settings_group_developer">开发者</string>
+    <string name="settings_group_developer_desc">诊断工具（仅调试包可见）</string>
+    <!-- ADR-385 P0：共享 UI 薄壳试点（同一份 web-app 在 WebView 内运行） -->
+    <string name="settings_web_shell_group">共享 UI 试点</string>
+    <string name="settings_web_shell_desc">同一份 web-app 在 Android WebView 内运行（ADR-385）</string>
+    <string name="settings_web_shell_home">首页 / 底部导航（WebView）</string>
+    <string name="settings_web_shell_preview">Web 预览（WebView）</string>
+    <string name="settings_web_shell_speed">速度排行（WebView）</string>
+    <string name="settings_web_shell_calculator">伤害计算（WebView）</string>
+    <string name="web_shell_error_title">页面加载失败，请检查网络后重试</string>
+    <string name="web_shell_error_retry">重试</string>
+    <string name="settings_account_login">登录 / 注册</string>
+    <string name="settings_account_login_desc">登录后可同步账号数据</string>
+    <string name="settings_notification_status_on">已开启</string>
+    <string name="settings_notification_status_off">未开启，点按前往系统设置</string>
+    <string name="settings_storage">存储</string>
+    <string name="settings_clear_cache">清理缓存</string>
+    <string name="settings_clear_action">清理</string>
+    <!-- ADR-365：一键日志包（设置→隐私与数据→诊断区） -->
+    <string name="settings_group_diagnostics">诊断</string>
+    <string name="settings_upload_logs">上传运行日志给开发者</string>
+    <string name="settings_upload_logs_desc">打包运行日志 + 构建信息 + 最近一局回放 + 报错快照（已脱敏，不含令牌）；上传后显示编号</string>
+    <string name="settings_upload_logs_action">上传</string>
+    <string name="settings_account_security">账号安全</string>
+    <string name="settings_email_bind_desc">绑定或更换登录邮箱</string>
+    <string name="settings_battle">战斗设置</string>
+    <string name="settings_allow_ai">允许匹配 AI 对手</string>
+    <string name="settings_allow_ai_on">开启后，匹配等待期间可自动开始对局</string>
+    <string name="settings_allow_ai_off">仅匹配人类玩家，可能需要等待更长时间</string>
+    <string name="settings_accept_challenge">接收对战挑战</string>
+    <string name="settings_overlay_panel_form">悬浮面板形态</string>
+    <string name="settings_overlay_panel_form_a">A · 五区（推荐）</string>
+    <string name="settings_overlay_panel_form_b">B · 三页</string>
+    <string name="settings_overlay_panel_form_c">C · HUD（实验）</string>
+    <string name="settings_overlay_panel_form_desc">A = 我方技能 / 敌方技能 / AI 军师 / 回合动态 / 血能与场面五区（与 Windows 发版档同序）；B = 推断 / 速度线 / AI 军师三页（对照用）；C = 贴游戏 UI 的低遮挡 HUD（胶囊读数 + 可折叠印记/技能池，当前为实验档）。切换立即生效。</string>
+
+    <string name="settings_challenge_on">在线时接收其他玩家的对战邀请</string>
+    <string name="settings_challenge_off">已关闭，不会收到「神秘人」对战弹窗</string>
+    <string name="settings_display">显示设置</string>
+    <string name="settings_theme_save_as">另存为</string>
+    <string name="theme_save_as_ok">已另存为自定义主题</string>
+    <string name="settings_theme_motion">动效</string>
+    <string name="theme_motion_default">默认</string>
+    <string name="theme_motion_off">关闭</string>
+    <string name="settings_theme_font">字体</string>
+    <string name="theme_font_harmony">思源黑体</string>
+    <string name="theme_font_system">系统默认</string>
+    <string name="theme_font_serif">衬线</string>
+    <string name="theme_font_mono">等宽</string>
+    <string name="settings_theme_import">导入主题</string>
+    <string name="settings_theme_export">导出当前</string>
+    <string name="theme_import_ok">已导入并切换</string>
+    <string name="theme_import_fail">导入失败</string>
+    <string name="theme_export_ok">已导出</string>
+    <string name="settings_theme_pack">主题配色</string>
+    <string name="settings_theme">主题模式</string>
+    <string name="theme_light">浅色</string>
+    <string name="theme_dark">深色</string>
+    <string name="theme_system">跟随系统</string>
+    <string name="settings_animation">动画效果</string>
+    <string name="settings_immersive_nav">沉浸模式</string>
+    <string name="settings_immersive_nav_desc">向下浏览时自动收起底部导航，回看时恢复</string>
+    <string name="settings_skill_group_mode">技能选择分类</string>
+    <string name="settings_skill_group_mode_learn_method">按习得方式（基础、技能石、血脉）</string>
+    <string name="settings_skill_group_mode_category">按技能类型（攻击、状态、防御、血脉）</string>
+    <string name="settings_language">语言</string>
+    <string name="language_chinese">中文</string>
+    <string name="language_english">English</string>
+    <string name="settings_floating">悬浮战斗助手</string>
+    <string name="settings_auto_record">自动记录</string>
+    <string name="settings_auto_record_on">全自动记录：场景识别驱动，自动识别首发/对战/结算并写入历史</string>
+    <string name="settings_auto_record_off">手动记录：点击悬浮球触发一次识别，结果可编辑修正</string>
+    <string name="settings_floating_test">悬浮助手权限检查</string>
+    <!-- B1（2026-10-27 CORR-UI-013）：设置页无资格分支只显示状态并引导去首页（申请动作只在 Showdown 首页） -->
+    <string name="settings_floating_beta_need_home">需内测资格 · 去首页申请或查看状态</string>
+    <string name="settings_floating_test_desc">分层检查悬浮窗 / 无障碍 / 使用情况访问，查看识别链路状态</string>
+    <string name="settings_usage_access">使用情况访问</string>
+    <string name="settings_usage_access_desc">开启后悬浮球可自动检测目标应用是否在前台运行</string>
+    <!-- 协议采集探针（ADR-181 P0）：设置页开关 + 状态读数 -->
+    <string name="settings_protocol_capture">对局识别（实验）</string>
+    <string name="settings_protocol_capture_title">本地识别服务</string>
+    <string name="settings_protocol_capture_desc">开启后由本机完成对局识别（系统会显示一个连接图标）；建议先跑一局确认数据正常</string>
+    <string name="settings_protocol_capture_running">运行中</string>
+    <string name="settings_protocol_capture_stopped">未开启</string>
+    <string name="settings_protocol_capture_consent_denied">未授予所需权限，识别服务未启动</string>
+    <string name="settings_protocol_capture_note">仅本机处理，不上传画面。开启期间请勿同时使用其它网络加速工具。</string>
+    <string name="settings_privacy">隐私设置</string>
+    <string name="settings_hide_leaderboard">隐藏排行榜信息</string>
+    <string name="settings_hide_leaderboard_desc">开启后，您的头像和昵称将不会在排行榜中显示</string>
+    <string name="settings_training_consent">允许云同步阵容与对局记录用于 AI 训练改进</string>
+    <string name="settings_training_consent_desc">你的云同步阵容、对局记录与 Beta 测试期间提交的报错数据将匿名脱敏后用于提升对战 AI（不公开、不含身份信息，可随时关闭）</string>
+    <string name="settings_remember_password">记住密码</string>
+    <string name="settings_remember_password_desc">关闭后清除已保存的登录凭据（本地加密存储）</string>
+    <string name="settings_sample_contribution">样本贡献（战斗画面）</string>
+    <string name="settings_sample_contribution_desc">可选功能，默认关闭；用于改进 AI 对战水平，可随时撤回</string>
+    <string name="settings_feedback_screenshot">反馈/截图上送</string>
+    <string name="settings_feedback_screenshot_desc">关闭后提交反馈不再附带截图</string>
+    <string name="settings_sample_push">推送标识（统一样本）</string>
+    <string name="settings_sample_push_desc">可选功能，默认关闭；上传识别样本用于模型训练标定</string>
+    <string name="settings_daily_quiz_opt_out">不再弹出每日特性评价</string>
+    <string name="settings_daily_quiz_opt_out_desc">关闭后不再弹每日特性快评；工具页「特性评级」仍可主动评价</string>
+    <string name="settings_privacy_policy">隐私政策</string>
+    <string name="settings_share">分享</string>
+    <string name="settings_share_bg">分享背景图</string>
+    <string name="settings_share_bg_default">使用默认背景</string>
+    <string name="settings_share_bg_custom">已设置自定义背景</string>
+    <string name="settings_share_bg_reset">恢复默认背景</string>
+    <string name="privacy_syncing">同步中…</string>
+    <string name="privacy_consented">已同意：上传脱敏对局统计与逐回合数据，可点击查看/撤回</string>
+    <string name="privacy_not_consented">未同意：对局数据不会上传</string>
+    <string name="privacy_status_syncing">当前状态：同步中…</string>
+    <string name="privacy_status_consented">当前状态：已同意</string>
+    <string name="privacy_status_not_consented">当前状态：未同意</string>
+    <string name="privacy_dialog_title">隐私政策</string>
+    <string name="privacy_dialog_desc">为改进游戏体验与 AI 对战水平，经您同意后，本应用会上传：\n\u2022 脱敏后的对局统计与逐回合操作数据\n\u2022 仅用于 AI 训练与平衡性分析，不会关联个人身份\n您可在任意时刻撤回同意，撤回后立即停止上传；撤回前已同意期间产生的数据将保留用于统计聚合。</string>
+    <string name="privacy_revoke">撤回同意</string>
+    <string name="privacy_revoke_success">已撤回同意，对局数据将不再上传</string>
+    <string name="privacy_revoke_fail">撤回失败，请稍后重试</string>
+    <string name="privacy_agree">同意《隐私政策》</string>
+    <string name="privacy_agree_success">已同意《隐私政策》，开始上传对局数据</string>
+    <string name="privacy_agree_fail">操作失败，请稍后重试</string>
+    <string name="privacy_status_syncing_text">当前状态：同步中…</string>
+    <string name="privacy_status_consented_text">当前状态：已同意</string>
+    <string name="privacy_status_not_consented_text">当前状态：未同意</string>
+    <string name="privacy_dialog_desc_text">为改进游戏体验与 AI 对战水平，经您同意后，本应用会上传：\n• 脱敏对局统计（精灵使用与胜负，不含可识别个人身份字段）；\n• 逐回合决策数据（用于 AI 训练与分析）。\n\n您可在任意时刻撤回同意，撤回后立即停止上传；撤回前已同意期间产生的数据将保留用于统计聚合。</string>
+    <string name="privacy_loading">加载中…</string>
+
+    <!-- ── Showdown Hub ── -->
+    <string name="showdown_messages">消息</string>
+    <string name="showdown_self_battle">左右互搏</string>
+    <string name="showdown_self_battle_desc">控制双方模拟战斗</string>
+    <!-- 悬浮战斗助手入口卡（2026-10-26 分层权限门：权限未齐备→打开预检面板；
+         权限已就绪→卡片变识别服务开关；开启走「本应用确认窗 → 系统授权窗」） -->
+    <string name="showdown_floating_assistant">悬浮战斗助手</string>
+    <string name="showdown_floating_desc_ready">权限已就绪 · 点卡片看权限页，右侧开关启停</string>
+    <string name="showdown_floating_desc_running">识别中 · 右侧开关可关闭</string>
+    <string name="showdown_floating_desc_ball_only">悬浮球运行中 · 右侧开关开启识别</string>
+    <string name="showdown_floating_desc_no_overlay">需先开启「悬浮窗」权限 · 点击查看准备清单</string>
+    <!-- 2026-10-25 Beta 启动闸：未获内测资格时的卡片文案（点击去 Web 申请页）。 -->
+    <string name="showdown_floating_desc_beta_required">封闭内测中，点击申请内测资格</string>
+    <string name="showdown_floating_desc_no_a11y">需先开启「无障碍截屏」· 点击查看准备清单</string>
+    <string name="showdown_floating_desc_permissions">还需开启 %1$d 项权限 · 点击查看准备清单</string>
+    <string name="showdown_floating_start_toast">识别服务已开启，请启动游戏并登录</string>
+    <string name="showdown_floating_start_failed">识别服务启动失败，请查看卡片提示</string>
+    <string name="showdown_floating_stop_toast">悬浮助手已关闭</string>
+    <string name="showdown_floating_vpn_denied">未授予所需权限，悬浮助手未开启</string>
+    <string name="showdown_floating_go_game_toast">请打开游戏开始对局，点击悬浮球自动识别</string>
+    <!-- 识别服务开关（标题行快捷入口 + 卡片开关 + 确认窗） -->
+    <string name="showdown_floating_vpn_pill_on">识别开</string>
+    <string name="showdown_floating_vpn_pill_off">识别</string>
+    <string name="showdown_floating_vpn_toggle">识别服务开关</string>
+    <string name="showdown_floating_confirm_title">开启悬浮助手？</string>
+    <string name="showdown_floating_confirm_body">开启后由本机识别服务读取游戏数据（系统状态栏会显示一个连接图标），仅本机处理、不上传画面，开启期间请勿同时使用其它网络加速工具。\n\n若游戏已在运行，请先完全退出游戏再重新登录，否则本次登录的数据可能无法被识别。</string>
+    <string name="showdown_floating_confirm_ok">开启</string>
+    <string name="showdown_floating_confirm_cancel">取消</string>
+    <!-- 方案 B（2026-11-07 用户拍板）：检测到其它 VPN 时明确告知会被断开 -->
+    <string name="assistant_vpn_replace_title">将切换 VPN</string>
+    <string name="assistant_vpn_replace_body">检测到其它 VPN 正在运行（如 Tailscale、加速器、公司 VPN）。Android 同时只能有一个 VPN，继续开启会断开它，正在走该 VPN 的应用会立即失去连接。\n\n确定继续开启？</string>
+    <string name="assistant_vpn_replace_ok">继续开启</string>
+    <string name="assistant_vpn_replace_cancel">取消</string>
+    <!-- 分层环境预检（对齐 Windows AssistantPreflightSection） -->
+    <string name="showdown_floating_preflight_title">悬浮助手环境预检</string>
+    <string name="showdown_floating_preflight_ready_count">%1$d/%2$d 项已就绪</string>
+    <string name="showdown_floating_preflight_subtitle">先确认权限再进对局：对局数据由本机识别服务读取，视觉增强用于头像/形态补全。</string>
+    <string name="showdown_floating_preflight_group_base">基础能力</string>
+    <string name="showdown_floating_preflight_group_protocol">对局数据（深度 1）</string>
+    <string name="showdown_floating_preflight_group_visual">视觉增强（深度 2）</string>
+    <string name="showdown_floating_preflight_group_automation">自动化（深度 3 · 可选）</string>
+    <string name="showdown_floating_preflight_group_keepalive">通知与保活</string>
+    <string name="showdown_floating_preflight_notification">通知权限</string>
+    <string name="showdown_floating_preflight_notification_ok">已允许（可收到「缺权限 / 一键开启」卡片）</string>
+    <string name="showdown_floating_preflight_notification_missing">未允许（收不到提醒卡片）</string>
+    <string name="showdown_floating_preflight_battery">电池优化</string>
+    <string name="showdown_floating_preflight_battery_ok">已关闭优化（后台可常驻）</string>
+    <string name="showdown_floating_preflight_battery_missing">仍受省电限制（对局中可能被杀）</string>
+    <string name="showdown_floating_preflight_autostart">自启动 / 后台弹出</string>
+    <string name="showdown_floating_preflight_autostart_detail">厂商私有开关，无法自动检测；进系统页手动允许即可</string>
+    <string name="showdown_floating_preflight_beta">内测资格</string>
+    <string name="showdown_floating_preflight_beta_ok">已通过</string>
+    <string name="showdown_floating_preflight_beta_missing">未通过，点击申请内测资格</string>
+    <string name="showdown_floating_preflight_apply">去申请</string>
+    <string name="showdown_floating_preflight_overlay">悬浮窗权限</string>
+    <string name="showdown_floating_preflight_overlay_ok">已授权（悬浮球/面板可显示）</string>
+    <string name="showdown_floating_preflight_overlay_missing">未授权（悬浮球/面板无法显示）</string>
+    <string name="showdown_floating_preflight_vpn">识别服务授权</string>
+    <string name="showdown_floating_preflight_vpn_ok">已授权，打开开关即生效</string>
+    <string name="showdown_floating_preflight_vpn_missing">未授权（首次打开开关时由系统确认）</string>
+    <string name="showdown_floating_preflight_vpn_note">该授权一次持久有效；撤销后需重新授权，授权时会显示系统确认窗。</string>
+    <string name="showdown_floating_preflight_a11y">无障碍截屏</string>
+    <string name="showdown_floating_preflight_a11y_ok">已开启（截图零弹窗）</string>
+    <string name="showdown_floating_preflight_a11y_missing">未开启（视觉补全不可用）</string>
+    <string name="showdown_floating_preflight_a11y_unsupported">当前系统版本不支持（不影响对局数据）</string>
+    <string name="showdown_floating_preflight_a11y_note">未开启仅影响头像/形态等视觉补全；回合/血量/技能/军师仍由对局数据驱动。</string>
+    <string name="showdown_floating_preflight_usage">使用情况访问</string>
+    <string name="showdown_floating_preflight_usage_ok">已授权（自动检测游戏前台）</string>
+    <string name="showdown_floating_preflight_usage_missing">未授权（悬浮球按窗口事件兜底）</string>
+    <string name="showdown_floating_preflight_usage_note">可选：开启后自动判断游戏是否在前台；未开启不影响对局内识别。</string>
+    <string name="showdown_floating_preflight_open_settings">去开启</string>
+    <string name="showdown_floating_preflight_done">完成</string>
+    <string name="showdown_floating_preflight_enable">权限已就绪，开启识别服务</string>
+    <string name="showdown_floating_preflight_full_page">完整检查页</string>
+    <!-- ── 权限分步引导（2026-10-28 用户反馈「权限检查引导不够细致」） ──
+         口径：每项权限不只有「去开启」，还要说清 作用 / 系统里点哪里（分机型）/ 开了仍不行怎么办。 -->
+    <string name="assistant_guide_how">怎么开</string>
+    <string name="assistant_guide_hide">收起</string>
+    <string name="assistant_guide_trouble_title">开了还是不行？</string>
+    <string name="assistant_guide_steps_title">开启步骤</string>
+    <string name="assistant_guide_this_phone">你的手机：%1$s</string>
+    <string name="assistant_guide_retry">重新检测</string>
+    <string name="assistant_guide_auto_refresh">从系统设置返回后会自动重新检测；状态没变就点「重新检测」。</string>
+    <string name="assistant_guide_rom_xiaomi">小米 / 红米</string>
+    <string name="assistant_guide_rom_huawei">华为 / 荣耀</string>
+    <string name="assistant_guide_rom_coloros">OPPO / 一加 / 真我</string>
+    <string name="assistant_guide_rom_vivo">vivo / iQOO</string>
+    <string name="assistant_guide_rom_meizu">魅族</string>
+    <string name="assistant_guide_rom_samsung">三星</string>
+    <string name="assistant_guide_rom_other">其它机型</string>
+
+    <string name="assistant_guide_overlay_why">悬浮球和悬浮面板要显示在游戏上层，必须开这一项；不开就看不到球。</string>
+    <string name="assistant_guide_overlay_steps">1. 点「去开启」进入系统页；\n2. 找到「洛奕对战」，打开「显示在其他应用上层 / 悬浮窗」开关；\n3. 返回本页，状态会自动变成「已授权」。</string>
+    <string name="assistant_guide_overlay_path_default">系统路径：设置 → 应用 → 特殊权限（或「应用管理」）→ 显示在其他应用上层 → 洛奕对战</string>
+    <string name="assistant_guide_overlay_path_xiaomi">系统路径：设置 → 应用设置 → 应用管理 → 洛奕对战 → 权限管理 → 显示悬浮窗</string>
+    <string name="assistant_guide_overlay_path_huawei">系统路径：设置 → 应用和服务 → 应用管理 → 洛奕对战 → 权限 → 悬浮窗</string>
+    <string name="assistant_guide_overlay_path_coloros">系统路径：设置 → 应用管理 → 洛奕对战 → 权限管理 → 悬浮窗</string>
+    <string name="assistant_guide_overlay_path_vivo">系统路径：设置 → 应用与权限 → 权限管理 → 悬浮窗 → 洛奕对战</string>
+    <string name="assistant_guide_overlay_trouble">开关是灰的：先关闭再重新打开本应用；仍不行请重启手机后重试。若开了「应用锁 / 隐私空间」，需在对应空间内单独授权。</string>
+
+    <string name="assistant_guide_a11y_why">免弹窗截屏，用来补全头像与精灵形态；不开只影响视觉，回合 / 血量 / 技能 / 军师仍由对局数据驱动。</string>
+    <string name="assistant_guide_a11y_steps">1. 点「去开启」进入系统无障碍列表；\n2. 在「已下载的服务 / 已安装的服务」里找「洛奕对战悬浮助手（截屏）」；\n3. 打开开关，系统会弹确认窗，点「允许 / 确定」。</string>
+    <string name="assistant_guide_a11y_path_default">系统路径：设置 → 无障碍 → 已下载的服务 → 洛奕对战悬浮助手（截屏）</string>
+    <string name="assistant_guide_a11y_path_xiaomi">系统路径：设置 → 更多设置 → 无障碍 → 视觉 / 已下载的服务 → 洛奕对战悬浮助手（截屏）</string>
+    <string name="assistant_guide_a11y_path_huawei">系统路径：设置 → 辅助功能 → 无障碍 → 已安装的服务 → 洛奕对战悬浮助手（截屏）</string>
+    <string name="assistant_guide_a11y_path_coloros">系统路径：设置 → 其他设置 → 无障碍 → 已安装的服务 → 洛奕对战悬浮助手（截屏）</string>
+    <string name="assistant_guide_a11y_path_vivo">系统路径：设置 → 快捷与辅助 → 无障碍 → 已安装的服务 → 洛奕对战悬浮助手（截屏）</string>
+    <string name="assistant_guide_a11y_trouble">覆盖安装后系统会自动把它关掉：进列表「关闭 → 再打开」一次即可；仍不生效请重启手机。</string>
+
+    <string name="assistant_guide_usage_why">让悬浮球自动判断游戏是否在前台（可选）。不开也能识别，只是切出游戏时球的隐藏 / 置灰判断会变迟钝。</string>
+    <string name="assistant_guide_usage_steps">1. 点「去开启」进入「使用情况访问」列表；\n2. 找到「洛奕对战」并打开开关；\n3. 返回本页（部分机型需要返回两次）。</string>
+    <string name="assistant_guide_usage_path_default">系统路径：设置 → 应用 → 特殊权限 → 使用情况访问 → 洛奕对战</string>
+    <string name="assistant_guide_usage_trouble">列表里没有本应用：先在系统里打开一次本 App 再回来；小米 / OPPO 的入口有时在「隐私 → 特殊权限」下。</string>
+
+    <string name="assistant_guide_vpn_why">本地读取对局数据（回合、血量、技能、军师），只在本机处理，不上传画面。第一次开启识别服务时系统会弹一次授权窗。</string>
+    <string name="assistant_guide_vpn_steps">1. 打开顶部「识别」开关（或卡片右侧开关）；\n2. 在系统弹窗点「确定 / 允许」；\n3. 状态栏出现钥匙或 VPN 图标即生效，顶部会显示「识别开」。</string>
+    <string name="assistant_guide_vpn_path_default">无需手动进系统设置：开关会拉起系统授权窗；若曾拒绝，可到 设置 → 网络 → VPN → 洛奕对战 检查。</string>
+    <string name="assistant_guide_vpn_trouble">没有弹窗、开关也没变成「识别开」：可能已授权过，先完全退出游戏再重开；仍失败请检查是否同时开了其它加速器 / VPN（会抢管道）。</string>
+
+    <string name="assistant_guide_notification_why">通知栏卡片会提示「还缺几项权限 / 一键开启」，同时让识别服务常驻，降低被系统回收的概率。</string>
+    <string name="assistant_guide_notification_steps">1. 点「去开启」进入本应用通知设置；\n2. 打开「允许通知」（部分机型还要开「悬浮通知」）；\n3. 返回本页。</string>
+    <string name="assistant_guide_notification_path_default">系统路径：设置 → 应用 → 洛奕对战 → 通知 → 允许通知</string>
+    <string name="assistant_guide_notification_trouble">通知被关后，对局中识别服务更容易被系统杀掉；重新允许即可，卡片会在下次回到 App 时恢复。</string>
+
+    <string name="assistant_guide_battery_why">关闭电池优化，避免对局中识别服务被省电策略杀掉（表现为球还在、数据不再更新）。</string>
+    <string name="assistant_guide_battery_steps">1. 点「去设置」，系统会弹「是否允许后台运行」；\n2. 选择「允许 / 不限制」；\n3. 返回本页。</string>
+    <string name="assistant_guide_battery_path_default">系统路径：设置 → 电池 → 电池优化 → 洛奕对战 → 不优化</string>
+    <string name="assistant_guide_battery_path_xiaomi">系统路径：设置 → 省电与电池 → 应用智能省电 → 洛奕对战 → 无限制</string>
+    <string name="assistant_guide_battery_path_huawei">系统路径：设置 → 电池 → 更多电池设置 → 应用启动管理 → 洛奕对战 → 手动管理（全部允许）</string>
+    <string name="assistant_guide_battery_path_coloros">系统路径：设置 → 电池 → 更多设置 → 耗电管理 → 洛奕对战 → 允许后台活动</string>
+    <string name="assistant_guide_battery_path_vivo">系统路径：设置 → 电池 → 后台耗电管理 → 洛奕对战 → 允许后台高耗电</string>
+    <string name="assistant_guide_battery_trouble">对局中断流、球突然消失，多半是省电策略：把下面「自启动」也一起打开，并在最近任务里锁定本 App。</string>
+
+    <string name="assistant_guide_autostart_why">部分机型（小米 / OPPO / vivo / 华为）需要允许自启动与后台弹出，悬浮球才能在游戏上层稳定显示。</string>
+    <string name="assistant_guide_autostart_steps">1. 点「去设置」进入本机自启动管理；\n2. 找到「洛奕对战」，打开「自启动」与「后台弹出界面」；\n3. 返回本页。</string>
+    <string name="assistant_guide_autostart_path_default">系统路径：设置 → 应用 → 应用启动管理 / 自启动管理 → 洛奕对战 → 允许</string>
+    <string name="assistant_guide_autostart_trouble">找不到入口：在系统设置顶部搜索「自启动」或「后台弹出」；三星等机型可只做上一条「电池优化」。</string>
+
+    <string name="assistant_guide_global_trouble_title">开了还是不行？按这个顺序排查</string>
+    <string name="assistant_guide_global_trouble_body">① 回本页点「重新检测」；\n② 完全退出游戏（后台不留进程）再重开；\n③ 关掉识别开关再打开，等状态栏图标出现；\n④ 仍无数据：系统设置 → 应用 → 洛奕对战 → 强行停止，再重开本 App。</string>
+    <string name="assistant_guide_global_trouble_entry">遇到问题怎么处理</string>
+
+    <!-- ── 首次使用引导（2026-10-28 用户反馈「缺乏真正的引导」） ── -->
+    <string name="assistant_onboarding_title">第一次用？30 秒准备好悬浮助手</string>
+    <string name="assistant_onboarding_subtitle">先开权限，再进对局。下面 3 步，做完就能用。</string>
+    <string name="assistant_onboarding_step1_title">第 1 步 · 打开准备清单</string>
+    <string name="assistant_onboarding_step1_body">点下方这张「悬浮战斗助手」卡片 → 打开准备清单，按顺序开启每一项。每一项都写清了系统里点哪里。</string>
+    <string name="assistant_onboarding_step1_primary">打开准备清单</string>
+    <string name="assistant_onboarding_step1_later">稍后再说</string>
+    <string name="assistant_onboarding_step2_title">第 2 步 · 按清单开权限</string>
+    <string name="assistant_onboarding_step2_body">先开「悬浮窗」和「无障碍截屏」，这两项决定能不能用；其余可选。从系统设置返回本页会自动重新检测。</string>
+    <string name="assistant_onboarding_step2_primary">知道了</string>
+    <string name="assistant_onboarding_step3_title">第 3 步 · 进游戏点悬浮球</string>
+    <string name="assistant_onboarding_step3_body">权限齐了后打开「识别」开关 → 完全退出游戏再重新登录 → 进入对局后点悬浮球，会弹出记牌与军师面板。</string>
+    <string name="assistant_onboarding_step3_primary">开始使用</string>
+    <string name="assistant_onboarding_skip">跳过引导</string>
+    <string name="assistant_onboarding_dont_show">不再提示</string>
+    <string name="assistant_onboarding_progress">%1$d / %2$d</string>
+    <string name="assistant_onboarding_target_hint">点这里</string>
+    <string name="assistant_onboarding_enabled_title">悬浮助手已开启 · 接下来这样用</string>
+    <string name="assistant_onboarding_enabled_body">① 打开游戏并登录；\n② 进入对局后点悬浮球，弹出记牌 / 军师面板；\n③ 不用时点顶部「识别开」关闭，避免持续耗电。\n\n若面板没数据：回首页看卡片提示，或点「悬浮战斗助手 → 遇到问题怎么处理」按顺序排查。</string>
+    <string name="assistant_onboarding_enabled_ok">知道了</string>
+    <string name="assistant_onboarding_replay">重新查看新手引导</string>
+    <string name="assistant_onboarding_replay_desc">3 步图解：怎么开权限、怎么进对局、出问题怎么排查</string>
+    <string name="assistant_onboarding_guided_badge">新手引导 · 按顺序开启</string>
+    <string name="showdown_custom_room">自建房间</string>
+    <string name="showdown_select_mode">选择对战模式</string>
+    <string name="showdown_start_match">开始匹配</string>
+    <string name="showdown_start_battle">开始对战</string>
+    <string name="showdown_waiting_host">等待房主开始</string>
+    <string name="showdown_entering_battle">正在进入对战...</string>
+    <string name="showdown_creating_room">创建房间中...</string>
+    <string name="showdown_no_articles">还没有人发布文章</string>
+    <string name="showdown_article_load_failed">文章加载失败</string>
+    <string name="showdown_no_title">无标题文章</string>
+    <string name="showdown_article_zone_title">文章专区</string>
+    <string name="showdown_article_read_hint">点击查看正文</string>
+    <string name="showdown_random_pet">随机精灵</string>
+    <string name="showdown_unnamed_team">未命名队伍</string>
+    <string name="showdown_edit_team">编辑当前阵容</string>
+    <string name="showdown_switch_team">切换阵容</string>
+    <string name="showdown_new_team">新建</string>
+    <string name="showdown_no_team">暂未选择阵容,点击创建或选择</string>
+    <string name="showdown_need_login">在线对战需要登录账号后才能使用</string>
+    <string name="showdown_select_team_first">请先选择一支出战阵容</string>
+    <string name="showdown_no_team_hint">暂无队伍，请先在\"队伍\"中创建</string>
+    <string name="showdown_resonance_format">共鸣：%s</string>
+    <string name="showdown_no_resonance">无共鸣魔法</string>
+    <!-- 对战模式（ADR-010 S2：Showdown 根页模式弹窗） -->
+    <string name="showdown_mode_66_single">66单打</string>
+    <string name="showdown_mode_66_double">66双打</string>
+    <string name="showdown_mode_custom_room">自建房间</string>
+    <string name="showdown_mode_ai_battle">AI对战</string>
+    <!-- ADR-113 选秀反制人机模式（盲选3v3·2命格·ban2，显示名沿用 ADR §2.1-9 拟定名） -->
+    <string name="showdown_mode_draft">选秀挑战</string>
+    <!-- 主推玩法 · 3v3 选秀挑战主页简短介绍（2026-10-15 用户拍板主推该模式；
+         2026-10-26 用户改文案：去掉「即将开放」尾句，改为「3ban1 即时配队，两命快节奏对决」） -->
+    <string name="home_draft_promo_chip">主推玩法</string>
+    <string name="home_draft_promo">3v3 选秀挑战：3ban1 即时配队，两命快节奏对决。</string>
+    <!-- 3v3 选秀真人匹配模式入口（2026-10-15 并列模式） -->
+    <string name="home_mode_draft_pvp">3v3 选秀 · 真人匹配</string>
+    <string name="home_mode_draft_room">3v3 选秀 · 好友房间</string>
+    <!-- 赛制 × 对手 两级下拉（2026-11-05 · ADR-282，对齐 Web HomePage battle_mode；
+         文案与 Web zh-CN.json 同名键逐字一致） -->
+    <string name="home_format_label">赛制</string>
+    <string name="home_opponent_label">对手</string>
+    <string name="home_format_singles66">6v6 单打</string>
+    <string name="home_format_draft3v3">3v3 选秀</string>
+    <string name="home_opponent_pvp">真人匹配</string>
+    <!-- 左右互搏作为 66 组玩法后的开始键文案（ADR-283；与服务端匹配无关，故不复用「开始匹配」） -->
+    <string name="showdown_start_self_combat">进入互搏</string>
+    <string name="showdown_pet_count_format">%1$d只精灵 · %2$s</string>
+
+    <!-- ── 精灵图鉴排序/筛选（ADR-010 S2） ── -->
+    <string name="pet_sort_pokedex_asc">图鉴↑</string>
+    <string name="pet_sort_pokedex_desc">图鉴↓</string>
+    <string name="pet_sort_name_asc">名称↑</string>
+    <string name="pet_sort_name_desc">名称↓</string>
+    <string name="pet_sort_total_desc">种族值↓</string>
+    <string name="pet_sort_hp_desc">HP↓</string>
+    <string name="pet_sort_attack_desc">物攻↓</string>
+    <string name="pet_sort_magic_attack_desc">魔攻↓</string>
+    <string name="pet_sort_defense_desc">物防↓</string>
+    <string name="pet_sort_magic_defense_desc">魔防↓</string>
+    <string name="pet_sort_speed_desc">速度↓</string>
+    <string name="pet_sort_effective_default_desc">有效↓</string>
+    <string name="pet_sort_effective_attack_desc">有效·物攻↓</string>
+    <string name="pet_sort_effective_magic_attack_desc">有效·特攻↓</string>
+    <string name="pet_sort_effective_defense_desc">有效·物防↓</string>
+    <string name="pet_sort_effective_magic_defense_desc">有效·魔防↓</string>
+    <string name="pet_sort_star_value_desc">星值↓</string>
+    <string name="pet_sort_review_price_desc">估价↓</string>
+    <string name="pet_feature_any">不限</string>
+    <string name="pet_feature_no_evolution">不可进化</string>
+    <string name="pet_feature_highest">最高阶</string>
+    <string name="pet_feature_multi_form">多形态</string>
+    <string name="pet_feature_branch">分支进化</string>
+    <string name="pet_feature_leader">首领化</string>
+    <string name="pet_list_full_format">临时阵容已满（%1$d/%2$d）</string>
+
+    <!-- ── 技能图鉴排序（ADR-010 S2） ── -->
+    <string name="skill_sort_name">名称</string>
+    <string name="skill_sort_power">威力</string>
+    <string name="skill_sort_cost">能耗</string>
+    <string name="skill_sort_score">评分</string>
+    <string name="skill_sort_template_ratio">合模比</string>
+    <string name="skill_sort_counter_fail">应对失败分</string>
+    <string name="skill_sort_counter_success">应对成功分</string>
+    <string name="skill_sort_light">明分支分</string>
+    <string name="skill_sort_dark">暗分支分</string>
+
+    <!-- ── 我的页（ADR-010 S2） ── -->
+    <string name="profile_brand_subtitle">Loy Showdown · 洛奕对战平台 v%s</string>
+
+    <!-- ── 编辑资料页 ── -->
+    <string name="edit_profile_title">编辑资料</string>
+    <string name="edit_profile_save">保存</string>
+    <string name="edit_profile_username">用户名</string>
+    <string name="edit_profile_username_hint">设置你的用户名</string>
+    <string name="edit_profile_username_rule">3-20 位，仅含字母、数字、下划线或中文</string>
+    <string name="edit_profile_new_avatar">新头像</string>
+    <string name="edit_profile_avatar">头像</string>
+    <string name="edit_profile_change_avatar">更换头像</string>
+    <string name="edit_profile_change_avatar_hint">点击更换头像</string>
+    <string name="edit_profile_signature">个性签名</string>
+    <string name="edit_profile_signature_hint">写点什么介绍自己吧</string>
+
+    <!-- ── 队伍页 ── -->
+    <string name="config_title">配置</string>
+    <string name="config_preset_hint">保存的队伍会自动代入悬浮助手，作为我方预设配置</string>
+    <string name="config_pet_tab">精灵配置</string>
+    <string name="config_team_tab">阵容配置</string>
+    <string name="config_plaza_tab">阵容广场</string>
+    <string name="config_new_team">新建 / 编辑队伍</string>
+    <string name="config_no_team">暂无队伍</string>
+    <string name="config_no_team_desc">点击上方按钮创建你的第一支队伍</string>
+    <string name="config_team_filled">已配置 %d / 6 只精灵</string>
+
+    <!-- ── 工具页 ── -->
+    <string name="tools_title">工具</string>
+    <string name="tools_pet_dex">精灵图鉴</string>
+    <string name="tools_pet_dex_desc">按图鉴号浏览所有精灵及形态</string>
+    <string name="tools_skill_dex">技能图鉴</string>
+    <string name="tools_skill_dex_desc">浏览所有技能详情与属性克制</string>
+    <string name="tools_calculator">计算器</string>
+    <string name="tools_calculator_desc">双方精灵配置，自动计算伤害</string>
+    <string name="tools_speed_ranking">速度线</string>
+    <string name="tools_speed_ranking_desc">精灵速度排行，同速度分组展示</string>
+    <string name="tools_type_chart">属性克制表</string>
+    <string name="tools_type_chart_desc">属性克制关系查询与完整矩阵</string>
+    <string name="tools_transmission">传动模拟</string>
+    <string name="tools_transmission_desc">模拟技能传动机制，查看位置变化</string>
+    <string name="tools_terms">效果名词</string>
+    <string name="tools_terms_desc">印记、增益、减益、天气等名词解释</string>
+    <string name="tools_data">数据</string>
+    <string name="tools_data_desc">精灵使用率、阵容胜率等统计</string>
+    <string name="tools_search_result_pets">精灵 %d</string>
+    <string name="tools_search_result_skills">技能 %d</string>
+    <string name="tools_search_result_terms">术语 %d</string>
+    <string name="tools_no_result">没有找到匹配的结果</string>
+
+    <!-- ── 精灵图鉴 ── -->
+    <string name="pet_list_title">精灵图鉴</string>
+    <string name="pet_list_empty">精灵列表为空</string>
+    <string name="pet_list_no_match">没有找到匹配的精灵</string>
+    <string name="pet_list_no_match_hint">尝试调整搜索关键词（支持空格分隔多词）</string>
+    <string name="pet_list_temp_lineup">临时阵容</string>
+    <string name="pet_list_already_added">该精灵已在临时阵容中</string>
+    <string name="pet_list_full">临时阵容已满</string>
+    <string name="pet_list_enter_keyword">请输入关键词后再查询</string>
+    <string name="pet_list_filter_element">属性</string>
+    <string name="pet_list_filter_trait">特征</string>
+    <string name="pet_list_sort">排序</string>
+    <string name="pet_list_all">全部</string>
+    <string name="pet_list_load_error">加载失败</string>
+    <string name="pet_list_stat_base">种族值 %d</string>
+    <string name="pet_list_stat_hp">HP %d</string>
+    <string name="pet_list_stat_attack">物攻 %d</string>
+    <string name="pet_list_stat_magic_attack">魔攻 %d</string>
+    <string name="pet_list_stat_defense">物防 %d</string>
+    <string name="pet_list_stat_magic_defense">魔防 %d</string>
+    <string name="pet_list_stat_speed">速度 %d</string>
+    <string name="pet_list_stat_effective">有效 %d</string>
+    <string name="pet_list_stat_effective_attack">有效·物攻 %d</string>
+    <string name="pet_list_stat_effective_magic">有效·特攻 %d</string>
+    <string name="pet_list_stat_effective_defense">有效·物防 %d</string>
+    <string name="pet_list_stat_effective_magic_defense">有效·魔防 %d</string>
+    <string name="pet_list_filter_trait_label">特性</string>
+    <string name="pet_list_filter_skill_label">技能</string>
+
+    <!-- ── 技能图鉴 ── -->
+    <string name="skill_list_title">技能图鉴</string>
+    <string name="skill_list_empty">无匹配技能</string>
+    <string name="skill_list_empty_hint">尝试调整搜索条件或筛选</string>
+    <string name="skill_list_filter_element">属性</string>
+    <string name="skill_list_filter_category">类型</string>
+    <string name="skill_list_sort">排序</string>
+    <string name="skill_list_all">全部</string>
+    <string name="skill_list_load_error">加载失败</string>
+    <string name="skill_list_cost">能耗 %d</string>
+    <string name="skill_list_power">威力 %d</string>
+    <string name="skill_list_no_power">无威力</string>
+    <string name="skill_list_priority">先手%+d</string>
+    <string name="skill_category_physical">物理</string>
+    <string name="skill_category_magical">魔法</string>
+    <string name="skill_category_status">变化</string>
+    <string name="skill_category_defense">防御</string>
+    <string name="skill_category_format">%s</string>
+
+    <!-- ── 多条件搜索 ── -->
+    <string name="multi_group_count_format">%d只</string>
+    <string name="multi_group_header_format">%1$s（%2$d只）</string>
+
+    <!-- ── 在线对战 ── -->
+    <string name="online_battle_title_matchmaking">在线匹配</string>
+    <string name="online_battle_title_ready">首发确认</string>
+    <string name="online_battle_title_ended">对局结算</string>
+    <string name="online_battle_title_error">对局错误</string>
+    <string name="online_battle_title_default">在线对战</string>
+    <string name="online_battle_content_desc_back">返回</string>
+    <string name="online_battle_loading_entering">正在进入对战…</string>
+    <string name="online_battle_loading_ai_fallback">匹配超时，正在转入本地 AI 对战…</string>
+    <string name="online_battle_loading_lineup">正在加载阵容…</string>
+    <string name="online_battle_loading_battlefield">正在进入战场…</string>
+    <string name="online_battle_loading_settling">正在结算…</string>
+    <string name="online_battle_error_default">对局发生错误</string>
+    <!-- 匹配中 -->
+    <string name="online_battle_matchmaking_matching">正在匹配在线玩家…</string>
+    <string name="online_battle_matchmaking_waited">已等待 %d 秒</string>
+    <string name="online_battle_matchmaking_cancel">取消匹配</string>
+    <string name="online_battle_matchmaking_invite_sent">已向在线玩家发送对战邀请</string>
+    <!-- 首发确认 -->
+    <string name="online_battle_ready_select_starter">选择首发精灵</string>
+    <string name="online_battle_ready_both_confirmed">双方已确认，正在开战…</string>
+    <string name="online_battle_ready_enemy_confirmed">对手已确认首发，请确认…</string>
+    <string name="online_battle_ready_my_confirmed">已确认首发，等待对手…</string>
+    <string name="online_battle_ready_waiting">等待双方确认首发（%d 秒）</string>
+    <string name="online_battle_ready_confirmed">已确认</string>
+    <string name="online_battle_ready_confirm_position">确认首发（%d号位）</string>
+    <!-- 断线重连 -->
+    <string name="online_battle_reconnect_opponent_disconnected">对手已断开连接，将在 %d 秒内重连，超时判负</string>
+    <string name="online_battle_reconnect_self_disconnected">连接已断开，正在重连…（%d 秒）</string>
+    <string name="online_battle_reconnect_now">立即重连</string>
+    <!-- 行动面板 -->
+    <string name="online_battle_action_cannot_act">当前精灵无法行动</string>
+    <string name="online_battle_action_no_skill">无可用技能</string>
+    <string name="online_battle_action_switch">换人</string>
+    <string name="online_battle_action_resonance">共鸣</string>
+    <string name="online_battle_action_forfeit">投降</string>
+    <!-- 强制换人 -->
+    <string name="online_battle_switch_force_title">强制换人（%s）</string>
+    <string name="online_battle_switch_faint">阵亡</string>
+    <string name="online_battle_switch_switch">换人</string>
+    <string name="online_battle_switch_no_available">无可换精灵</string>
+    <string name="online_battle_switch_select">选择换入精灵</string>
+    <!-- 分支进化 -->
+    <string name="online_battle_evolution_title">选择进化方向</string>
+    <!-- 技能分支 -->
+    <string name="online_battle_skill_choice_title">选择技能分支</string>
+    <string name="online_battle_skill_choice_light">光明</string>
+    <string name="online_battle_skill_choice_dark">黑暗</string>
+    <!-- 结算 -->
+    <string name="online_battle_result_summary">共 %1$d 回合 · 原因：%2$s</string>
+    <string name="online_battle_ended_return">返回</string>
+    <string name="online_battle_reason_forfeit">对方投降</string>
+    <string name="online_battle_reason_max_turns">达到回合上限</string>
+    <string name="online_battle_reason_lives_depleted">生命耗尽</string>
+    <string name="online_battle_reason_all_fainted">全部精灵阵亡</string>
+    <string name="online_battle_reason_opponent_timeout">对手超时</string>
+    <string name="online_battle_reason_cancelled">对局取消</string>
+
+    <!-- ── 登录/注册 ── -->
+    <string name="login_title">账号</string>
+    <string name="login_tab_login">登录</string>
+    <string name="login_tab_register">注册</string>
+    <string name="login_welcome_back">欢迎回来</string>
+    <string name="login_email_username_label">邮箱/用户名</string>
+    <string name="login_email_username_placeholder">输入注册邮箱或用户名（过渡期双通道）</string>
+    <string name="login_password_label">密码</string>
+    <string name="login_forgot_password">忘记密码？</string>
+    <string name="login_remember_password">记住密码</string>
+    <string name="login_button">登录</string>
+    <string name="login_go_register">还没有账号?去注册</string>
+    <string name="register_heading">创建账号</string>
+    <string name="register_username_label">用户名</string>
+    <string name="register_username_placeholder">3-20 位,字母/数字/下划线/中文</string>
+    <string name="register_password_label">密码</string>
+    <string name="register_password_placeholder">至少 6 位,含字母和数字</string>
+    <string name="register_email_label">邮箱</string>
+    <string name="register_email_placeholder">请输入邮箱地址（登录凭证，需验证）</string>
+    <string name="register_email_code_label">邮箱验证码</string>
+    <string name="register_email_code_placeholder">6 位数字</string>
+    <string name="register_email_required">请先输入邮箱</string>
+    <string name="register_code_sent">验证码已发送至邮箱，5 分钟内有效</string>
+    <string name="register_get_code">获取验证码</string>
+    <string name="register_consent_prefix">我已阅读并同意 </string>
+    <string name="register_agreement">《用户协议》</string>
+    <string name="register_privacy_policy">《隐私政策》</string>
+    <string name="register_err_username_length">用户名需 3-20 位</string>
+    <string name="register_err_password_length">密码至少 6 位</string>
+    <string name="register_err_email_required">请输入邮箱</string>
+    <string name="register_err_agree_agreement">请先勾选同意《用户协议》</string>
+    <string name="register_err_agree_privacy">请先勾选同意《隐私政策》</string>
+    <string name="register_err_code_length">请输入 6 位邮箱验证码</string>
+    <string name="register_button">注册</string>
+    <string name="register_go_login">已有账号?去登录</string>
+
+    <!-- ── 我的 ── -->
+    <string name="profile_title">我的</string>
+    <string name="profile_battle_history">对局记录</string>
+    <string name="profile_leaderboard">排行榜</string>
+    <string name="profile_settings_section">设置</string>
+    <string name="profile_homepage">个人主页</string>
+    <string name="profile_homepage_desc">查看主页、精灵培养、阵容分享</string>
+    <string name="profile_email">邮箱</string>
+    <string name="profile_email_unbound">未绑定</string>
+    <string name="profile_email_unverified">未验证</string>
+    <string name="profile_appearance">外观</string>
+    <string name="profile_more_settings">更多设置</string>
+    <string name="profile_more_settings_desc">战斗设置、隐私设置</string>
+    <string name="profile_win_rate">胜率</string>
+    <string name="profile_settings_entry_desc">账号、外观、战斗、助手、隐私</string>
+    <string name="profile_about_support">关于与支持</string>
+    <string name="profile_about_support_desc">版本 · 更新公告 · 反馈</string>
+    <string name="profile_logout">退出登录</string>
+    <string name="profile_logout_desc">清除当前账号会话</string>
+    <string name="profile_logged_out">已退出登录</string>
+    <string name="profile_about_section">关于</string>
+    <string name="profile_about">关于</string>
+    <string name="profile_logout_confirm">退出登录</string>
+    <string name="profile_logout_confirm_text">确定要退出当前账号吗?退出后需重新登录才能在线匹配。</string>
+    <string name="profile_logout_action">退出</string>
+    <string name="profile_validating">会话校验中…</string>
+    <string name="profile_click_login">点击登录</string>
+    <string name="profile_login_desc">登录后同步评分与对战记录</string>
+    <string name="profile_coins">洛奕币：%d</string>
+    <string name="profile_login">登录</string>
+    <string name="profile_analytics_desc">深度分析、操作建议、对手画像</string>
+    <string name="profile_appearance_title">外观设置</string>
+    <string name="profile_theme_auto">自动切换日间/夜间模式</string>
+    <string name="profile_theme_system">跟随系统</string>
+    <string name="profile_theme_light">日间模式</string>
+    <string name="profile_theme_dark">夜间模式</string>
+    <string name="profile_ai_banner_title">AI 高级助手 · 即将推出</string>
+    <string name="profile_ai_banner_toast">AI 高级功能即将推出，敬请期待</string>
+    <string name="profile_id_rating">ID: %1$s... · 评分 %2$s</string>
+
+    <!-- ── 排行榜 ── -->
+    <string name="leaderboard_title">排行榜</string>
+    <string name="leaderboard_back">返回</string>
+    <string name="leaderboard_load_failed">加载失败</string>
+    <string name="leaderboard_retry">重试</string>
+    <string name="leaderboard_not_generated">排行榜尚未生成</string>
+    <string name="leaderboard_update_time">每日 4:00 更新</string>
+    <string name="leaderboard_win_rate">胜率</string>
+    <string name="leaderboard_stats_total">总场次</string>
+    <string name="leaderboard_stats_wins">胜</string>
+    <string name="leaderboard_stats_losses">负</string>
+    <string name="leaderboard_my_rank">我的排名</string>
+    <string name="leaderboard_footer_format">共 %d 人上榜</string>
+    <string name="leaderboard_anonymous">匿名</string>
+    <string name="leaderboard_battle_stats_format">%1$d 场 · 胜率 %2$s</string>
+    <string name="leaderboard_rating">评分</string>
+    <string name="leaderboard_me_tag">我</string>
+
+    <!-- ── 登录/注册 ── -->
+
+    <!-- 忘记密码 -->
+    <string name="forgot_title">忘记密码</string>
+    <string name="forgot_reset_success">密码重置成功</string>
+    <string name="forgot_email_label">邮箱</string>
+    <string name="forgot_email_placeholder">请输入绑定账号的邮箱</string>
+    <string name="forgot_code_label">验证码</string>
+    <string name="forgot_code_placeholder">6 位数字验证码</string>
+    <string name="forgot_send_code">获取验证码</string>
+    <string name="forgot_new_password_label">新密码</string>
+    <string name="forgot_new_password_placeholder">至少 6 位，含字母和数字</string>
+    <string name="forgot_confirm_password_label">确认新密码</string>
+    <string name="forgot_confirm_password_placeholder">再次输入新密码</string>
+    <string name="forgot_hide_password">隐藏密码</string>
+    <string name="forgot_show_password">显示密码</string>
+    <string name="forgot_reset_button">重置密码</string>
+    <string name="forgot_intro_title">通过邮箱重置密码</string>
+    <string name="forgot_intro_body">验证码将发送至您绑定的邮箱，5 分钟内有效。若邮箱未绑定或未验证，将无法收到验证码。</string>
+
+    <!-- 邮箱绑定 -->
+    <string name="email_bind_title_bind">绑定邮箱</string>
+    <string name="email_bind_title_change">换绑邮箱</string>
+    <string name="email_bind_email_label">邮箱</string>
+    <string name="email_bind_new_email_label">新邮箱</string>
+    <string name="email_bind_email_placeholder">请输入邮箱地址</string>
+    <string name="email_bind_current_password_label">当前密码</string>
+    <string name="email_bind_current_password_placeholder">换绑需验证当前密码</string>
+    <string name="email_bind_code_label">验证码</string>
+    <string name="email_bind_code_placeholder">6 位数字验证码</string>
+    <string name="email_bind_send_code">获取验证码</string>
+    <string name="email_bind_confirm_bind">确认绑定</string>
+    <string name="email_bind_confirm_change">确认换绑</string>
+    <string name="email_bind_intro_body_bind">绑定邮箱后可用于账号登录、找回密码，以及接收重要通知。验证码将通过邮件发送，5 分钟内有效。</string>
+    <string name="email_bind_intro_body_change">更换绑定邮箱后，原邮箱将立即失效。验证码 5 分钟内有效。</string>
+    <string name="email_bind_current_email_label">当前邮箱</string>
+    <string name="email_bind_not_set">未设置</string>
+    <string name="email_bind_change">更换</string>
+
+    <!-- ── 对战助手 ── -->
+    <string name="battle_assistant_title">战斗助手</string>
+    <string name="battle_assistant_reset">重置</string>
+    <string name="battle_assistant_step1_title">我方阵容选择</string>
+    <string name="battle_assistant_step2_title">敌方精灵选择</string>
+    <string name="battle_assistant_step3_title">首发选择</string>
+    <string name="battle_assistant_start_analyze">开始分析</string>
+    <string name="battle_assistant_start_analyze_disabled">双方阵容各满 6 只后分析</string>
+    <string name="battle_assistant_enemy_inference_title">敌方性格 IV 推断</string>
+    <string name="battle_assistant_my_starter">我方首发</string>
+    <string name="battle_assistant_enemy_starter">敌方首发</string>
+    <string name="battle_assistant_start_battle">开始对局</string>
+    <string name="battle_assistant_starter_hint">点击双方精灵头像选择首发，双方都选定后可开始对局</string>
+    <string name="battle_assistant_select_team_first">请先选择我方队伍</string>
+    <string name="battle_assistant_local_simulation">本地推演（左右互搏）</string>
+    <string name="battle_assistant_floating_started">悬浮对战已启动，切换到游戏开始对局</string>
+    <string name="battle_assistant_overlay_permission_title">需要悬浮窗权限</string>
+    <string name="battle_assistant_overlay_permission_desc">「开始对局」需要「显示在其他应用上层」权限以显示悬浮对战助手，请在系统设置中开启。</string>
+    <!-- 2026-10-31 眩晕回合合法动作：合法动作集的「等待」分组标签（引擎 action_id = wait）。 -->
+    <string name="overlay_legal_action_wait">等待</string>
+    <!-- ADR-264 D6：面板数据缺口码文案（与桌面 overlay_gap_* 同键名同语义；未知码原样透出）。 -->
+    <string name="overlay_gap_banner_prefix">数据缺口：</string>
+    <string name="overlay_side_my">我方</string>
+    <string name="overlay_side_enemy">敌方</string>
+    <string name="overlay_gap_turn_unavailable">回合号未到</string>
+    <string name="overlay_gap_identity_unavailable">%1$s名单未到</string>
+    <string name="overlay_gap_form_unavailable">%1$s形态未解析</string>
+    <string name="overlay_gap_active_unconfirmed">%1$s出战未判定</string>
+    <string name="overlay_gap_active_fainted">%1$s出战已阵亡</string>
+    <string name="overlay_gap_hp_unavailable">%1$s血量无证据</string>
+    <string name="overlay_gap_skill_face_unavailable">%1$s技能面无证据</string>
+    <string name="battle_assistant_go_authorize">去授权</string>
+    <string name="battle_assistant_speed_line_compare">速度线对比</string>
+    <string name="battle_assistant_speed_line">速度线</string>
+    <string name="battle_assistant_speed_legend_me">我方（确定值）</string>
+    <string name="battle_assistant_speed_legend_enemy">敌方（速度范围）</string>
+    <string name="battle_assistant_speed_fastest_format">我方最快: %1$s（%2$d）</string>
+    <string name="battle_assistant_speed_enemy_count_format"> · 敌方 %d 只</string>
+    <string name="battle_assistant_click_to_view">点击查看</string>
+    <string name="battle_assistant_speed_value_format">速度 %s</string>
+    <string name="battle_assistant_iv_range_format">速度个体: %s</string>
+    <string name="battle_assistant_lead_suggestion">首发建议</string>
+    <string name="battle_assistant_click_select_team">点击选择我方阵容</string>
+    <string name="battle_assistant_unnamed_team">未命名队伍</string>
+    <string name="battle_assistant_team_pet_count_format">%d 只精灵 · 点击切换</string>
+    <string name="battle_assistant_select_team">选择我方阵容</string>
+    <string name="battle_assistant_team_picker_count_full">%d 只精灵</string>
+    <string name="battle_assistant_team_picker_count_incomplete">%d 只精灵（阵容不足6只）</string>
+    <string name="battle_assistant_remove">移除</string>
+    <string name="battle_assistant_select">选</string>
+    <string name="battle_assistant_locked">锁定</string>
+    <string name="battle_assistant_close">关闭</string>
+
+    <!-- ── 法律文档 ── -->
+    <string name="legal_service_title">软件许可及服务协议</string>
+    <string name="legal_privacy_guide_title">隐私保护指引</string>
+    <string name="legal_default_user_agreement_title">用户协议</string>
+    <string name="legal_default_privacy_policy_title">隐私政策</string>
+    <!-- 用户协议标题 -->
+    <string name="legal_user_agreement_title_1">一、协议的接受</string>
+    <string name="legal_user_agreement_title_2">二、服务说明</string>
+    <string name="legal_user_agreement_title_3">三、账号注册与使用</string>
+    <string name="legal_user_agreement_title_4">四、知识产权与版权声明（重要）</string>
+    <string name="legal_user_agreement_title_5">五、免责声明</string>
+    <string name="legal_user_agreement_title_6">六、用户行为规范</string>
+    <string name="legal_user_agreement_title_7">七、服务的变更与终止</string>
+    <string name="legal_user_agreement_title_8">八、隐私政策的引用</string>
+    <string name="legal_user_agreement_title_9">九、争议解决与适用法律</string>
+    <string name="legal_user_agreement_title_10">十、联系我们</string>
+    <!-- 用户协议正文 -->
+    <string name="legal_user_agreement_body_1">欢迎使用 Loy Showdown（以下简称"本服务"）。在使用本服务前，请您仔细阅读并充分理解本协议及《隐私政策》。您点击"同意"或实际使用本服务，即表示您已阅读、理解并同意接受本协议全部条款。若您不同意本协议任何条款，请勿使用本服务。</string>
+    <string name="legal_user_agreement_body_2">1. 本服务是一款面向《洛克王国》玩家的非官方对战辅助与数据工具，提供阵容管理、战斗记录、AI 顾问、宠物图鉴等功能。\n2. 本服务不隶属于腾讯公司，与《洛克王国》官方无任何隶属或合作关系。\n3. 本服务通过用户本地识别与自有数据接口提供功能，不保证与官方游戏版本的实时一致性。</string>
+    <string name="legal_user_agreement_body_3">1. 您需对账号下的所有活动负责，妥善保管登录凭据。\n2. 您承诺提供真实、准确的注册信息，并对信息真实性负责。\n3. 我们保留在您违反本协议或相关法律法规时，暂停或终止您账号及服务的权利。\n4. 账号所有权归运营方，您仅享有使用权。</string>
+    <string name="legal_user_agreement_body_4">1. 游戏数据与资源权属：本服务所涉及的《洛克王国》相关游戏数据、名称、形象、美术资源、技能/特性描述等内容的版权及相关权利均归腾讯公司所有。本服务对上述内容的使用仅限于为玩家提供非商业性的个人辅助参考。\n2. 本服务自有内容：除前述第三方内容外，本服务本身的软件、界面设计、原创算法与文档由运营方享有相应权利。\n3. 使用限制：未经腾讯公司书面许可，您不得将本服务中的游戏相关数据用于商业用途、再分发或牟利。\n4. 如权利方认为本服务存在侵权内容，可通过本协议下方联系方式通知我们，我们将及时处理。</string>
+    <string name="legal_user_agreement_body_5">1. 非官方性质：本服务为第三方非官方工具，其提供的数据、建议、AI 分析结果仅供参考，不构成任何官方指引；因使用本服务产生的任何直接或间接损失，运营方不承担责任。\n2. 数据准确性：我们尽力保证数据准确，但不对数据误差、延迟或遗漏承担责任。\n3. 悬浮窗与屏幕捕获：本服务的悬浮窗与屏幕捕获功能仅在本地处理，不会上传您的游戏画面；但因系统兼容、权限变更等导致的功能异常，运营方不承担责任。\n4. 第三方服务：样本贡献等可选功能涉及第三方存储（Cloudflare），其服务可用性受第三方约束。\n5. 不可抗力：因网络故障、黑客攻击、自然灾害等不可抗力导致服务中断或数据损失，运营方不承担责任。</string>
+    <string name="legal_user_agreement_body_6">您不得利用本服务：\n1. 违反任何法律法规或公序良俗；\n2. 干扰、破坏本服务正常运行或网络安全；\n3. 来源核对工程、破解或未经授权地抓取本服务数据；\n4. 利用本服务从事任何商业牟利或不正当竞争；\n5. 侵犯任何第三方的知识产权或其他合法权益。\n违反上述规范的，我们有权立即终止服务并保留追究法律责任的权利。</string>
+    <string name="legal_user_agreement_body_7">1. 我们可能因业务调整、技术升级等原因变更、暂停或终止部分或全部服务，并尽合理努力提前通知。\n2. 您可随时停止使用并注销账号。</string>
+    <string name="legal_user_agreement_body_8">本服务的个人信息处理规则以《隐私政策》为准，后者为本协议不可分割的组成部分。</string>
+    <string name="legal_user_agreement_body_9">1. 本协议的订立、执行和解释及争议的解决均适用中华人民共和国大陆地区法律。\n2. 因本协议引起的或与本协议有关的任何争议，双方应友好协商解决；协商不成的，任何一方均可向运营方所在地有管辖权的人民法院提起诉讼。</string>
+    <string name="legal_user_agreement_body_10">邮箱：[运营联系邮箱]。\n如涉及知识产权侵权通知，请于邮件标题注明"侵权通知"并提供权属证明。\n\n本协议与《隐私政策》共同构成您使用本服务的完整约定。</string>
+    <!-- 隐私政策标题 -->
+    <string name="legal_privacy_policy_title_1">一、我们是谁</string>
+    <string name="legal_privacy_policy_title_2_1">二（一）账号与登录信息（业务必需，使用即同意）</string>
+    <string name="legal_privacy_policy_title_2_2">二（二）记住密码凭据（基于同意，可撤回）</string>
+    <string name="legal_privacy_policy_title_2_3">二（三）用户反馈（基于同意，可撤回）</string>
+    <string name="legal_privacy_policy_title_2_4">二（四）屏幕捕获与本地识别（本地处理，不上传）</string>
+    <string name="legal_privacy_policy_title_2_5">二（五）对局统计与逐回合数据（合同必需；上传随《隐私政策》同意状态控制）</string>
+    <string name="legal_privacy_policy_title_2_6">二（六）错误与崩溃数据（匿名批量上报）</string>
+    <string name="legal_privacy_policy_title_2_7">二（七）可选功能：样本贡献（默认关闭，需单独授权）</string>
+    <string name="legal_privacy_policy_title_2_8">二（八）可选功能：推送标识（统一样本，默认关闭，需单独授权）</string>
+    <string name="legal_privacy_policy_title_3">三、权限说明</string>
+    <string name="legal_privacy_policy_title_4">四、数据的存储与共享</string>
+    <string name="legal_privacy_policy_title_5">五、您的权利（PIPL 第 44–47 条）</string>
+    <string name="legal_privacy_policy_title_6">六、未成年人保护</string>
+    <string name="legal_privacy_policy_title_7">七、政策的变更</string>
+    <string name="legal_privacy_policy_title_8">八、联系我们</string>
+    <!-- 隐私政策正文 -->
+    <string name="legal_privacy_policy_body_1">本隐私政策适用于 Loy Showdown（以下简称"本应用"）Android 客户端。\n运营主体：[运营主体名称]；联系邮箱：[隐私联系邮箱]。\n若您对本政策有任何疑问，可通过上述邮箱联系我们。</string>
+    <string name="legal_privacy_policy_body_2_1">为提供账号登录、云端阵容同步等服务，我们收集并处理：用户名、密码、邮箱、昵称（注册/登录/邮箱绑定/密码重置，加密传输至自有服务器，密码本地以 AES-256-GCM 加密存储）、设备平台标识（账号与设备绑定、多端会话管理）、登录态 token、账号标识与评分档案（本地以 Android EncryptedSharedPreferences 加密存储）。\n上述信息为提供核心服务的合同必需项，您使用账号功能即表示同意。如不愿提供，可选择"不登录模式"或注销账号。</string>
+    <string name="legal_privacy_policy_body_2_2">若您主动勾选"记住密码"，我们会在您设备本地以 AES-256-GCM 加密形式保存用户名与密码（非明文），用于下次登录预填。您可随时在设置中关闭以擦除该凭据。</string>
+    <string name="legal_privacy_policy_body_2_3">当您主动通过"反馈"功能提交意见时，我们会收集您填写的内容，以及为定位问题所需的设备型号、系统版本等环境信息与您附加的截图。反馈附带的截图可在设置页单独关闭（「反馈/截图上送」开关）。</string>
+    <string name="legal_privacy_policy_body_2_4">本应用提供悬浮窗战斗辅助功能，通过系统无障碍截屏服务捕获战斗画面（仅在您主动使用长按录制时才会调用系统 MediaProjection 授权）。捕获的画面仅在您设备本地识别，不会上传至任何服务器。您可随时在系统中撤回悬浮窗、无障碍截屏或录屏权限。启用悬浮助手识别服务时，本机会在本机读取游戏网络数据用于对战识别，数据仅本地处理、不上传画面。</string>
+    <string name="legal_privacy_policy_body_2_5">您登录后进行对战时，我们会收集并上传：脱敏对局统计（对战结果、回合数、对局类型、发生时间，上传前去除身份信息）、逐回合过程事件、逐回合 312 维状态特征（数值向量，不含文本）。\n上述数据属于提供对战分析服务的合同必需项；上传统一受您对《隐私政策》的同意状态控制：注册时需单独勾选，可在「设置 → 隐私设置 → 隐私政策」中撤回同意，撤回后立即停止上传并清空本端待上传队列；撤回前已同意期间产生的数据将保留用于统计聚合。</string>
+    <string name="legal_privacy_policy_body_2_6">为排查与修复问题，应用发生错误或崩溃时会在设备本地暂存后批量上报：设备操作系统版本、应用版本、设备型号、错误消息与崩溃堆栈、匿名设备标识（首次生成、随机且不包含个人信息）、已登录状态下的账号标识。上报匿名进行（无需登录也会在崩溃时上报），仅用于问题定位，不采集您的输入内容、聊天记录等。</string>
+    <string name="legal_privacy_policy_body_2_7">经您显式授权后，可将游戏战斗画面（识别帧与识别标签）批量上传至 Cloudflare R2，用于持续改进 AI 对战水平。该功能默认关闭，启用需本端开关与服务端总开关同时开启（双重门禁）；仅采集游戏战斗画面，不采集身份、聊天或其他应用内容，设备标识以哈希前缀脱敏。可随时在设置中撤回，撤回后停止采集并删除本端已暂存样本。</string>
+    <string name="legal_privacy_policy_body_2_8">为训练与标定战斗画面识别模型，经您显式授权后，会将游戏战斗画面的识别结果（各槽位精灵名称、形态与置信度）及识别帧截图，连同场景信息与脱敏设备标识（哈希前缀）上传至自有服务器。该功能默认关闭，启用同样需双重门禁，可随时在设置中撤回。</string>
+    <string name="legal_privacy_policy_body_3">• INTERNET：账号、同步、反馈等网络功能；\n• SYSTEM_ALERT_WINDOW：悬浮窗战斗辅助；\n• BIND_ACCESSIBILITY_SERVICE：无障碍截屏（免临时录屏授权）；\n• 本机对局数据采集服务（仅本地解析，不上传画面）；\n• FOREGROUND_SERVICE / FOREGROUND_SERVICE_MEDIA_PROJECTION：主动录制功能的前台服务；\n• FOREGROUND_SERVICE_SPECIAL_USE：悬浮球前台服务（战斗识别/记录常驻）；\n• POST_NOTIFICATIONS：推送通知。</string>
+    <string name="legal_privacy_policy_body_4">• 存储地点：账号、对局与反馈等数据存于自有服务器；"推送标识"样本存于自有服务器；"样本贡献"画面存于 Cloudflare R2；本地凭据与缓存存于设备加密存储。\n• 存储期限：仅在实现本政策所述目的所必需的期限内保留；您撤回相关同意或注销账号后，将在合理期限内删除或匿名化处理相应数据（法律法规要求保留的情形除外）。\n• 第三方共享：仅在您授权"样本贡献"时，战斗画面存储至 Cloudflare R2。我们不会向广告商出售您的个人信息。\n• 公开披露：除法律法规要求或您另行同意外，我们不共享您的个人信息。</string>
+    <string name="legal_privacy_policy_body_5">您可通过设置页或联系邮箱行使：查阅/复制账号信息、更正不准确信息、删除个人信息、撤回同意（对"记住密码""反馈/截图""样本贡献""推送标识"等可细粒度撤回，对局统计的上传随《隐私政策》整体同意撤回而停止）、注销账号、转移个人信息（如技术可行）。\n撤回同意不影响撤回前已进行的处理活动的效力。</string>
+    <string name="legal_privacy_policy_body_6">若您未满 18 周岁，请在监护人陪同下阅读本政策并使用本应用。我们不会故意收集未成年人的个人信息；如发现误收集，将及时删除。</string>
+    <string name="legal_privacy_policy_body_7">我们可能适时修订本政策。重大变更将通过应用内公告或弹窗通知您，并在生效前征得必要同意。</string>
+    <string name="legal_privacy_policy_body_8">如您对本政策或个人信息处理有任何疑问、投诉，请通过以下方式联系：\n邮箱：[隐私联系邮箱]。我们将在合理期限内回复。</string>
+
+    <!-- ── 关于页 ── -->
+    <string name="about_title">关于</string>
+    <string name="about_back">返回</string>
+    <string name="about_app_name">洛奕对战平台</string>
+    <string name="about_version_format">App 版本：v%s</string>
+    <string name="about_feature_intro">功能介绍</string>
+    <string name="about_feedback">反馈</string>
+    <string name="about_bug_report">Bug 报告</string>
+    <string name="about_announcements">更新公告</string>
+    <string name="about_check_update">检查更新</string>
+    <string name="about_support_author">支持作者</string>
+    <string name="about_legal_service">软件许可及服务协议</string>
+    <string name="about_privacy_summary">隐私保护指引摘要</string>
+    <string name="about_privacy_guide">隐私保护指引</string>
+    <string name="about_footer_contact">联系方式：B站 唐煦和</string>
+    <string name="about_footer_icp">ICP备案号：待填写</string>
+    <string name="about_footer_algorithm">算法备案信息：待填写</string>
+    <string name="about_dismiss">了解了</string>
+    <string name="about_got_it">知道了</string>
+    <!-- 功能介绍条目 -->
+    <string name="about_feature_showdown_title">Showdown 对战</string>
+    <string name="about_feature_showdown_desc">还原洛克王国对战规则，实时匹配对手</string>
+    <string name="about_feature_tools_title">工具</string>
+    <string name="about_feature_tools_desc">支持模糊搜索、多条件查询</string>
+    <string name="about_feature_pokedex_title">精灵、技能图鉴</string>
+    <string name="about_feature_pokedex_desc">全技能库</string>
+    <string name="about_feature_calc_title">伤害计算器</string>
+    <string name="about_feature_calc_desc">精确计算技能伤害</string>
+    <string name="about_feature_speed_title">速度线</string>
+    <string name="about_feature_speed_desc">支持按照形态等维度查看</string>
+    <string name="about_feature_team_title">阵容配置</string>
+    <string name="about_feature_team_desc">支持图片、阵容码导入导出</string>
+    <string name="about_feature_type_chart_title">属性克制表</string>
+    <string name="about_feature_type_chart_desc">可视化属性克制关系</string>
+    <string name="about_feature_other_title">其他功能</string>
+    <string name="about_feature_other_desc">敬请期待……</string>
+    <!-- 隐私保护指引摘要条目 -->
+    <string name="about_privacy_collect_title">收集的信息</string>
+    <string name="about_privacy_collect_desc">账号与登录信息（用户名、密码、邮箱、登录态 token）；对局统计与逐回合数据；错误与崩溃数据（匿名）；可选功能样本贡献 / 推送标识（默认关闭，需单独授权）。</string>
+    <string name="about_privacy_local_title">本地处理</string>
+    <string name="about_privacy_local_desc">悬浮窗战斗辅助的屏幕捕获画面仅在您设备本地识别，不会上传。</string>
+    <string name="about_privacy_consent_title">同意与撤回</string>
+    <string name="about_privacy_consent_desc">注册时需单独勾选《隐私政策》；可在「设置 → 隐私设置 → 隐私政策」中随时撤回，撤回后立即停止上传并清空待上传队列。</string>
+    <string name="about_privacy_rights_title">您的权利</string>
+    <string name="about_privacy_rights_desc">查阅、更正、删除、撤回同意、注销账号等（PIPL 第 44-47 条）。</string>
+    <string name="about_privacy_contact_title">联系我们</string>
+    <string name="about_privacy_contact_desc">隐私联系邮箱：[隐私联系邮箱]。</string>
+
+    <!-- ── 文章编辑器（ArticleContentEditorScreen） ── -->
+    <string name="article_editor_title">编辑文章</string>
+    <string name="article_editor_publish">发布</string>
+    <string name="article_editor_confirm">确定</string>
+    <string name="article_editor_publish_reward_format">%1$s，发布奖励 +%2$s 洛奕币</string>
+    <string name="article_editor_title_label">标题</string>
+    <string name="article_editor_title_hint">输入文章标题…</string>
+    <string name="article_editor_cover_label">封面图片</string>
+    <string name="article_editor_add_cover">添加封面</string>
+    <string name="article_editor_click_to_add_cover">点击添加封面</string>
+    <string name="article_editor_content_label">正文内容</string>
+    <string name="article_editor_toolbar_bold">粗体</string>
+    <string name="article_editor_toolbar_italic">斜体</string>
+    <string name="article_editor_toolbar_underline">下划线</string>
+    <string name="article_editor_toolbar_heading1">标题 1</string>
+    <string name="article_editor_toolbar_heading2">标题 2</string>
+    <string name="article_editor_toolbar_quote">引用</string>
+    <string name="article_editor_toolbar_list">列表</string>
+    <string name="article_editor_tag_label">标签</string>
+    <string name="article_editor_remove_tag_format">移除标签 %1$s</string>
+    <string name="article_editor_tag_input_hint">输入标签后按回车添加…</string>
+    <string name="article_editor_add_tag">添加标签</string>
+
+    <!-- ── 支持作者页（SupportAuthorScreen） ── -->
+    <string name="support_title">支持作者</string>
+    <string name="support_app_name">洛奕对战平台</string>
+    <string name="support_developer_info">开发者：洛奕工作室</string>
+    <string name="support_thanks_subtitle">感谢你的使用与支持</string>
+    <string name="support_share_title">推荐给好友</string>
+    <string name="support_share_intent_text">推荐你使用「洛奕对战平台」—— 一款好用的精灵对战辅助工具！\n下载链接：https://loyshowdown.com/download</string>
+    <string name="support_share_chooser">分享给</string>
+    <string name="support_share_heading">分享给好友</string>
+    <string name="support_share_desc">将应用推荐给身边的朋友</string>
+    <string name="support_share_arrow">分享</string>
+    <string name="support_thanks_title">感谢你的支持！</string>
+    <string name="support_thanks_desc">每一份鼓励都是我们持续前进的动力，\n洛奕工作室将继续努力为你带来更好的体验。</string>
+
+    <!-- ── 聊天页 ── -->
+    <string name="chat_unknown_user">未知用户</string>
+    <string name="chat_status_online">在线</string>
+    <string name="chat_cd_back">返回</string>
+    <string name="chat_cd_refresh">刷新</string>
+    <string name="chat_cd_settings">聊天设置</string>
+    <string name="chat_input_placeholder">输入消息…</string>
+    <string name="chat_cd_send">发送</string>
+    <string name="chat_recall_title">撤回消息</string>
+    <string name="chat_recall_message">撤回后双方都将看不到这条消息。确定撤回吗？</string>
+    <string name="chat_recall_confirm">撤回</string>
+    <string name="chat_recall_cancel">取消</string>
+    <string name="chat_recalled_text">消息已撤回</string>
+    <string name="chat_empty_hint">开始你们的对话吧</string>
+    <string name="chat_retry">重试</string>
+
+    <!-- ── 反馈页 ── -->
+    <string name="feedback_title">反馈</string>
+    <string name="feedback_back">返回</string>
+    <string name="feedback_confirm">确定</string>
+    <string name="feedback_tab_submit">提交反馈</string>
+    <string name="feedback_tab_mine">我的提交</string>
+    <string name="feedback_login_required_title">登录后提交反馈</string>
+    <string name="feedback_login_required_desc">登录账号后可提交数据错误、界面问题或功能建议</string>
+    <string name="feedback_go_login">去登录</string>
+    <string name="feedback_section_content">反馈内容 *</string>
+    <string name="feedback_content_placeholder">请描述你遇到的问题或建议...</string>
+    <string name="feedback_section_type">反馈类型 *</string>
+    <string name="feedback_section_screenshot">截图（可选）</string>
+    <string name="feedback_screenshot_limit">最多 %d 张，单张 ≤ 2MB</string>
+    <string name="feedback_add_screenshot">添加截图</string>
+    <string name="feedback_delete_screenshot">删除截图</string>
+    <string name="feedback_submit">提交反馈</string>
+    <string name="feedback_submitting">提交中…</string>
+    <string name="feedback_load_failed">加载失败</string>
+    <string name="feedback_retry">重试</string>
+    <string name="feedback_empty_title">暂无提交记录</string>
+    <string name="feedback_empty_hint">在「提交反馈」Tab 中提交反馈</string>
+    <string name="feedback_admin_note">管理员：%s</string>
+    <string name="feedback_acting">操作中…</string>
+    <string name="feedback_confirm_resolved">确认已解决</string>
+    <string name="feedback_unresolved">未解决</string>
+    <string name="feedback_possible_duplicate">可能与 #%d 重复</string>
+    <string name="feedback_env_info_hint">提交时将自动附带设备环境信息（App 版本、设备型号、系统版本、网络状态），帮助开发者更快定位问题</string>
+
+    <!-- ── 文章详情页 ── -->
+    <string name="article_detail_title">文章详情</string>
+    <string name="article_detail_deleted">文章已删除</string>
+    <string name="article_detail_login_title_format">登录后%1$s</string>
+    <string name="article_detail_login_desc_format">匿名用户可浏览文章详情，%1$s需要登录账号。</string>
+    <string name="article_detail_go_login">去登录</string>
+    <string name="article_detail_cancel">取消</string>
+    <string name="article_detail_block_title">加入黑名单</string>
+    <string name="article_detail_block_desc_format">拉黑 %1$s 后，对方发布的阵容将不再出现在广场。\n\n确定要拉黑该用户吗？</string>
+    <string name="article_detail_block_confirm">确定拉黑</string>
+    <string name="article_detail_block_cancel">取消</string>
+    <string name="article_detail_delete_comment_title">删除评论</string>
+    <string name="article_detail_delete_comment_desc">确定要删除这条评论吗？</string>
+    <string name="article_detail_delete_comment_confirm">删除</string>
+    <string name="article_detail_delete_comment_cancel">取消</string>
+    <string name="article_detail_back">返回</string>
+    <string name="article_detail_edit">编辑</string>
+    <string name="article_detail_delete">删除</string>
+    <string name="article_detail_like">点赞</string>
+    <string name="article_detail_share_default_title">洛奕对战文章</string>
+    <string name="article_detail_share_text_format">《%1$s》</string>
+    <string name="article_detail_share_chooser">分享文章</string>
+    <string name="article_detail_share">分享</string>
+    <string name="article_detail_load_failed">加载失败</string>
+    <string name="article_detail_retry">重试</string>
+    <string name="article_detail_unknown_author">未知作者</string>
+    <string name="article_detail_comments_format">评论（%1$d）</string>
+    <string name="article_detail_stat_views">浏览</string>
+    <string name="article_detail_stat_likes">点赞</string>
+    <string name="article_detail_stat_comments">评论</string>
+    <string name="article_detail_stat_shares">分享</string>
+    <string name="article_detail_delete_article_title">删除文章</string>
+    <string name="article_detail_delete_article_desc">删除后文章将无法恢复，评论也会一并删除。\n\n确定要删除这篇文章吗？</string>
+    <string name="article_detail_delete_article_confirm">确定删除</string>
+    <string name="article_detail_delete_article_cancel">取消</string>
+
+    <!-- ── 文章编辑器（ArticleEditorScreen） ── -->
+    <string name="article_edit_title_new">写文章</string>
+    <string name="article_edit_title_edit">编辑文章</string>
+    <string name="article_edit_label_title">标题</string>
+    <string name="article_edit_placeholder_title">请输入文章标题</string>
+    <string name="article_edit_label_category">分类</string>
+    <string name="article_edit_category_guide">攻略</string>
+    <string name="article_edit_category_column">专栏</string>
+    <string name="article_edit_label_summary">摘要（可选）</string>
+    <string name="article_edit_placeholder_summary">简短描述文章内容，留空将自动从正文生成</string>
+    <string name="article_edit_label_tags">标签</string>
+    <string name="article_edit_placeholder_tag_input">输入标签后回车添加，如：对战</string>
+    <string name="article_edit_add_tag">添加标签</string>
+    <string name="article_edit_remove_tag_format">移除标签 %1$s</string>
+    <string name="article_edit_label_content">正文内容</string>
+    <string name="article_edit_word_count_format">已写 %1$d 字</string>
+    <string name="article_edit_placeholder_content">正文（支持 Markdown 语法）</string>
+    <string name="article_edit_save_draft">保存草稿</string>
+    <string name="article_edit_publish">发布</string>
+    <string name="article_edit_coin_reward_format">%1$s，发布奖励 +%2$d 洛奕币</string>
+
+    <!-- ── 用户个人主页 ── -->
+    <string name="user_profile_title_own">我的主页</string>
+    <string name="user_profile_title_others">用户主页</string>
+    <string name="user_profile_back">返回</string>
+    <string name="user_profile_retry">重试</string>
+    <string name="user_profile_operation_failed">操作失败，请先登录后重试</string>
+    <string name="user_profile_unknown_user">未知用户</string>
+    <string name="user_profile_tab_pets">精灵</string>
+    <string name="user_profile_tab_lineups">阵容</string>
+    <string name="user_profile_tab_articles">文章</string>
+    <string name="user_profile_edit_profile">编辑资料</string>
+    <string name="user_profile_following">已关注</string>
+    <string name="user_profile_follow">关注</string>
+    <string name="user_profile_stat_fans">粉丝</string>
+    <string name="user_profile_stat_following">关注</string>
+    <string name="user_profile_stat_likes">获赞</string>
+    <string name="user_profile_pets_empty">还没有投稿精灵培养</string>
+    <string name="user_profile_lineups_empty_own">还没有分享过阵容</string>
+    <string name="user_profile_lineups_empty_others">该用户还没有分享阵容</string>
+    <string name="user_profile_articles_empty">暂无文章</string>
+    <string name="user_profile_articles_empty_desc">该用户还没有发布文章</string>
+    <string name="user_profile_article_no_title">无标题文章</string>
+    <string name="user_profile_donor">LS</string>
+    <string name="user_profile_donor_gold">LS·金</string>
+
+    <!-- ── 文章专区（ArticleZoneScreen，2026-08-26 补齐迁移遗漏文案） ── -->
+    <string name="article_title">文章专区</string>
+    <string name="article_category_all">全部</string>
+    <string name="article_category_guide">攻略</string>
+    <string name="article_category_column">专栏</string>
+    <string name="article_category_mechanics">机制百科</string>
+    <string name="article_search_placeholder">搜索文章标题、摘要、标签...</string>
+    <string name="article_write">写文章</string>
+    <string name="article_clear_search">清除搜索</string>
+    <string name="article_load_failed">加载失败</string>
+    <string name="article_retry">重试</string>
+    <string name="article_empty">暂无文章</string>
+    <string name="article_empty_no_match">没有匹配的文章，试试调整筛选条件</string>
+    <string name="article_empty_no_published">还没有人发布文章，来写第一篇吧</string>
+    <string name="article_clear_filters">清除筛选</string>
+    <string name="article_tag_indicator">标签: #%s</string>
+    <string name="article_clear_tag">清除标签筛选</string>
+    <string name="article_no_title">无标题</string>
+    <string name="article_anonymous">匿名用户</string>
+    <string name="article_like">点赞</string>
+    <string name="article_comment">评论</string>
+    <string name="article_view">浏览</string>
+
+    <!-- ── 防骚扰和互动人群设置 ── -->
+    <string name="anti_harass_title">防骚扰和互动人群设置</string>
+    <string name="anti_harass_section_short_term">短期防护</string>
+    <string name="anti_harass_one_click_title">一键防骚扰</string>
+    <string name="anti_harass_one_click_desc">开启后，仅接收选定人群的私信、评论和@提醒</string>
+    <string name="anti_harass_duration_label">防护时长</string>
+    <string name="anti_harass_duration_7d">7天</string>
+    <string name="anti_harass_duration_30d">30天</string>
+    <string name="anti_harass_duration_permanent">永久</string>
+    <string name="anti_harass_audience_label">防护人群</string>
+    <string name="anti_harass_expiry_format">到期时间：%s</string>
+    <string name="anti_harass_permanently_valid">永久有效</string>
+    <string name="anti_harass_section_long_term">长期防护</string>
+    <string name="anti_harass_who_comment">谁可以发评论</string>
+    <string name="anti_harass_who_comment_desc">控制哪些人可以评论你的阵容和文章</string>
+    <string name="anti_harass_who_message">谁可以发私信</string>
+    <string name="anti_harass_who_message_desc">控制哪些人可以给你发送私信</string>
+    <string name="anti_harass_audience_all">所有人</string>
+    <string name="anti_harass_audience_following">关注的人</string>
+    <string name="anti_harass_audience_mutual">互相关注的人</string>
+    <string name="anti_harass_audience_none">不接收</string>
+    <string name="anti_harass_section_blacklist">黑名单管理</string>
+    <string name="anti_harass_no_blocked_users">暂无拉黑用户</string>
+    <string name="anti_harass_blocked_time">拉黑时间：%s</string>
+    <string name="anti_harass_unblock_title">取消拉黑</string>
+    <string name="anti_harass_unblock_message">确定要解除对「%s」的拉黑吗？解除后对方可以再次联系你。</string>
+    <string name="anti_harass_unblock_confirm">解除</string>
+    <string name="anti_harass_unblock_button">取消拉黑</string>
+    <string name="anti_harass_scope_option_all">所有人</string>
+    <string name="anti_harass_scope_option_following">关注的人</string>
+    <string name="anti_harass_scope_option_mutual">互相关注的人</string>
+    <string name="anti_harass_scope_option_none">不接收</string>
+    <string name="anti_harass_duration_option_30d">30天</string>
+    <string name="anti_harass_duration_option_permanent">永久</string>
+
+    <!-- ── 消息设置页 ── -->
+    <string name="msg_settings_title">消息设置</string>
+    <string name="msg_settings_back">返回</string>
+    <string name="msg_settings_scope_all">所有人</string>
+    <string name="msg_settings_scope_following">关注的人</string>
+    <string name="msg_settings_scope_none">不接收任何消息提醒</string>
+    <string name="msg_settings_follower_on">接收提醒</string>
+    <string name="msg_settings_follower_never">永不提醒</string>
+    <string name="msg_settings_section_notify_scope">通知提醒范围</string>
+    <string name="msg_settings_scope_reply">回复与@</string>
+    <string name="msg_settings_scope_reply_subtitle">接收哪些人的回复与@提醒</string>
+    <string name="msg_settings_scope_like">收到喜欢</string>
+    <string name="msg_settings_scope_like_subtitle">接收哪些人的喜欢提醒</string>
+    <string name="msg_settings_section_follower">新增粉丝</string>
+    <string name="msg_settings_scope_follower">新增粉丝提醒</string>
+    <string name="msg_settings_scope_follower_subtitle">是否接收新增粉丝通知</string>
+    <string name="msg_settings_section_other">其他提醒</string>
+    <string name="msg_settings_official_title">官方消息</string>
+    <string name="msg_settings_official_subtitle">接收系统通知与官方公告提醒</string>
+    <string name="msg_settings_stranger_title">陌生人消息</string>
+    <string name="msg_settings_stranger_subtitle">接收未关注用户的私信提醒</string>
+    <string name="msg_settings_badge_title">首页角标</string>
+    <string name="msg_settings_badge_subtitle">在 App 首页显示未读消息数字角标</string>
+    <string name="msg_settings_smart_title">智能拦截</string>
+    <string name="msg_settings_smart_subtitle">自动拦截疑似骚扰的私信</string>
+    <string name="msg_settings_section_block_words">屏蔽词</string>
+    <string name="msg_settings_block_words_title">屏蔽词列表</string>
+    <string name="msg_settings_block_words_subtitle">包含这些词的消息将不提醒</string>
+    <string name="msg_settings_block_words_placeholder">输入屏蔽词</string>
+    <string name="msg_settings_block_words_add">添加屏蔽词</string>
+    <string name="msg_settings_block_words_delete_format">删除屏蔽词 %s</string>
+
+    <!-- ── 我的提案页 ── -->
+    <string name="proposal_my_proposals">我的提案</string>
+    <string name="proposal_status_all">全部</string>
+    <string name="proposal_status_pending">待审核</string>
+    <string name="proposal_status_approved">已通过</string>
+    <string name="proposal_status_rejected">已拒绝</string>
+    <string name="proposal_status_applied">已应用</string>
+    <string name="proposal_status_withdrawn">已撤回</string>
+    <string name="proposal_load_failed">加载失败</string>
+    <string name="proposal_unknown_error">未知错误</string>
+    <string name="proposal_empty">暂无提案</string>
+    <string name="proposal_empty_filtered">该状态下暂无提案</string>
+    <string name="proposal_empty_hint">在技能详情页点击「反馈」按钮即可提交数据建议</string>
+    <string name="proposal_withdraw_title">撤回提案</string>
+    <string name="proposal_withdraw_message">确定要撤回提案 #%1$d 吗？撤回后不可恢复。</string>
+    <string name="proposal_withdraw_confirm">撤回</string>
+    <string name="proposal_withdraw_button">撤回提案</string>
+    <string name="proposal_withdrawing">撤回中…</string>
+    <string name="proposal_expand">展开</string>
+    <string name="proposal_collapse">收起</string>
+    <string name="proposal_label_target">目标</string>
+    <string name="proposal_label_pack">数据包</string>
+    <string name="proposal_label_changes">变更</string>
+    <string name="proposal_changes_count_format">%d 个字段</string>
+    <string name="proposal_detail_field_changes">字段变更</string>
+    <string name="proposal_detail_reason">提案理由</string>
+    <string name="proposal_detail_source">来源引用</string>
+    <string name="proposal_detail_review">审核信息</string>
+    <string name="proposal_label_reviewer">审核者</string>
+    <string name="proposal_label_review_time">审核时间</string>
+    <string name="proposal_label_review_note">审核备注</string>
+    <string name="proposal_detail_applied">应用信息</string>
+    <string name="proposal_label_apply_time">应用时间</string>
+    <string name="proposal_label_release_id">发布 ID</string>
+    <string name="proposal_empty_value">（空）</string>
+    <!-- ── 数据提案提交页（ProposalSubmitScreen） ── -->
+    <string name="proposal_submit_title">提交数据建议</string>
+    <string name="proposal_submit_target_title">提案目标</string>
+    <string name="proposal_submit_target_no_name">未指定目标</string>
+    <string name="proposal_submit_target_id_format">%1$s · 目标 ID：%2$s</string>
+    <string name="proposal_submit_target_id_dash">%1$s · 目标 ID：—</string>
+    <string name="proposal_submit_pack_family">数据包族</string>
+    <string name="proposal_submit_pack_version">数据包版本</string>
+    <string name="proposal_submit_pack_not_ready_title">数据包未就绪</string>
+    <string name="proposal_submit_pack_not_ready_desc">当前数据包不支持提案提交（缺少数据包族/版本信息）。请升级到 schema 4.0 数据包。</string>
+    <string name="proposal_submit_field_change_title">字段变更 *</string>
+    <string name="proposal_submit_field_change_hint">从下拉列表选择要修改的字段，原值自动填充，输入新值即可。</string>
+    <string name="proposal_submit_field_header">字段</string>
+    <string name="proposal_submit_old_value_header">原值</string>
+    <string name="proposal_submit_new_value_header">新值</string>
+    <string name="proposal_submit_add_field">添加字段</string>
+    <string name="proposal_submit_reason_title">提案理由 *</string>
+    <string name="proposal_submit_reason_placeholder">请详细说明修改理由…</string>
+    <string name="proposal_submit_source_ref_title">来源引用 *</string>
+    <string name="proposal_submit_submit">提交提案</string>
+    <string name="proposal_submit_submitting">提交中…</string>
+    <string name="proposal_submit_select_field">选择字段</string>
+    <string name="proposal_submit_new_value_placeholder">新值</string>
+    <string name="proposal_submit_delete_row">删除此行</string>
+    <!-- 技能提案字段标签（非红线字段集合，与服务端 skills.json 对齐） -->
+    <string name="proposal_submit_field_type">属性</string>
+    <string name="proposal_submit_field_category">分类</string>
+    <string name="proposal_submit_field_power">威力数值</string>
+    <string name="proposal_submit_field_max_hits">连击次数</string>
+    <string name="proposal_submit_field_priority">先手等级</string>
+    <string name="proposal_submit_field_cost">基础能耗</string>
+    <string name="proposal_submit_field_transmission">传动值</string>
+    <string name="proposal_submit_field_description">技能描述</string>
+    <string name="proposal_submit_field_defense_damage_reduction">减伤比率</string>
+    <string name="proposal_submit_field_counter_type">应对类型</string>
+    <string name="proposal_submit_field_counter_damage_multiplier">应对伤害倍率</string>
+    <string name="proposal_submit_skill_initial">技</string>
+
+    <!-- ── 邀请好友页 ── -->
+
+    <!-- ── 通用（多文件共享） ── -->
+    <string name="loading_failed">加载失败</string>
+    <string name="load_more">加载更多…</string>
+    <string name="list_footer_count">共 %1$d %2$s</string>
+    <string name="count_suffix">条</string>
+    <string name="collapse">收起</string>
+    <string name="expand">展开</string>
+    <string name="source_type_lineup">阵容</string>
+    <string name="source_type_pet_build">精灵配置</string>
+    <string name="source_type_article">文章</string>
+    <string name="source_type_comment">评论</string>
+    <string name="source_type_user">用户</string>
+    <string name="source_type_other">内容</string>
+
+    <!-- ── 消息中心（MessageCenterScreen） ── -->
+    <string name="msg_center_title">消息</string>
+    <string name="msg_center_clear_reminders">清除消息提醒</string>
+    <string name="msg_center_more">更多</string>
+    <string name="msg_center_settings">消息设置</string>
+    <string name="msg_center_contacts">通讯录</string>
+    <string name="msg_center_anti_harass">防骚扰和互动人群设置</string>
+    <string name="msg_center_reply_mention">回复与@</string>
+    <string name="msg_center_likes_received">收到喜欢</string>
+    <string name="msg_center_new_followers">新增粉丝</string>
+    <string name="msg_center_clear_confirm_text">确定要将所有消息标记为已读吗？</string>
+    <string name="msg_center_official">官方消息</string>
+    <string name="msg_center_official_subtitle">系统通知与官方公告</string>
+    <string name="msg_center_private_msg">私信</string>
+    <string name="msg_center_private_msg_subtitle">与其他玩家的一对一对话</string>
+
+    <!-- ── 官方消息（OfficialMessagesScreen） ── -->
+    <string name="official_msg_title">官方消息</string>
+    <string name="official_msg_empty">暂无消息</string>
+    <string name="official_msg_empty_subtitle">系统通知会展示在这里</string>
+    <string name="official_msg_count_suffix">条消息</string>
+    <string name="official_msg_type_announcement">系统公告</string>
+    <string name="official_msg_type_system">系统更新</string>
+    <string name="official_msg_type_event">活动通知</string>
+    <string name="official_msg_type_other">政策变更</string>
+
+    <!-- ── 回复与@（ReplyMentionScreen） ── -->
+    <string name="reply_mention_title">回复与@</string>
+    <string name="reply_mention_notification_settings">消息提醒设置</string>
+    <string name="reply_mention_filter_all">全部</string>
+    <string name="reply_mention_filter_mention">仅@我</string>
+    <string name="reply_mention_empty">暂无回复与@</string>
+
+    <!-- ── 收到喜欢（LikesReceivedScreen） ── -->
+    <string name="likes_received_title">收到喜欢</string>
+    <string name="likes_received_notification_settings">消息提醒设置</string>
+    <string name="likes_received_empty">暂无喜欢</string>
+    <string name="likes_received_count_format">%d人喜欢</string>
+
+    <!-- ── 通讯录（ContactsScreen） ── -->
+    <string name="contacts_title">通讯录</string>
+    <string name="contacts_cancel_search">取消搜索</string>
+    <string name="contacts_search_placeholder">搜索用户名</string>
+    <string name="contacts_clear">清空</string>
+    <string name="contacts_followed_at">关注于 %1$s</string>
+    <string name="contacts_send_message">发起私信</string>
+    <string name="contacts_login_title">登录后查看通讯录</string>
+    <string name="contacts_search_empty">未找到匹配的联系人</string>
+    <string name="contacts_no_following">暂无关注的用户</string>
+
+    <!-- ── 公告列表（AnnouncementListScreen） ── -->
+    <string name="announcement_title">更新公告</string>
+    <string name="announcement_unknown_error">未知错误</string>
+    <string name="announcement_empty">暂无更新公告</string>
+    <string name="announcement_empty_subtitle">新的公告将在发布后显示在这里</string>
+    <string name="announcement_footer_count">共 %d 条公告</string>
+    <string name="announcement_view_detail">查看详情</string>
+
+    <!-- ── 分享背景裁剪（ShareBackgroundCropScreen） ── -->
+    <string name="share_crop_title">选择背景区域</string>
+    <string name="share_crop_bg_white">简约白</string>
+    <string name="share_crop_bg_dark">暗夜黑</string>
+    <string name="share_crop_bg_battle">对战蓝</string>
+    <string name="share_crop_bg_victory">胜利金</string>
+    <string name="share_crop_bg_forest">森林绿</string>
+    <string name="share_crop_bg_flame">火焰红</string>
+    <string name="share_crop_preview">分享卡片预览</string>
+    <string name="share_crop_current_bg">当前背景：%1$s</string>
+    <string name="share_crop_select_bg">选择背景</string>
+    <string name="share_crop_selected">已选中</string>
+    <string name="share_crop_generated">分享图已生成，可前往相册查看</string>
+    <string name="share_crop_generate">生成分享图</string>
+
+    <!-- ── 新增粉丝（NewFollowersScreen） ── -->
+    <string name="new_followers_title">新增粉丝</string>
+    <string name="new_followers_notification_settings">消息提醒设置</string>
+    <string name="new_followers_empty">暂无新粉丝</string>
+    <string name="new_followers_mutual">已互粉</string>
+    <string name="new_followers_follow_back">回关</string>
+
+    <!-- ── 评论详情（CommentThreadScreen） ── -->
+    <string name="comment_title">评论详情</string>
+    <string name="comment_replying_to">正在回复 @%1$s</string>
+    <string name="comment_cancel_reply">取消回复</string>
+    <string name="comment_reply_hint">回复 @%1$s…</string>
+    <string name="comment_input_hint">写评论…</string>
+    <string name="comment_send">发送</string>
+    <string name="comment_reply_count">共 %d 条回复</string>
+
+    <!-- ── Bug 报告（BugReportScreen） ── -->
+    <string name="bug_report_title">Bug 报告</string>
+    <string name="bug_report_description">问题描述</string>
+    <string name="bug_report_placeholder">请描述您遇到的问题（可附复现步骤）</string>
+    <string name="bug_report_submitting">提交中…</string>
+    <string name="bug_report_submit">提交 Bug 报告</string>
+    <string name="bug_report_success">已提交，感谢您的反馈</string>
+    <string name="bug_report_failure">提交失败</string>
+
+    <!-- ── 关注列表（FollowListScreen） ── -->
+    <string name="follow_list_title">关注列表</string>
+    <string name="follow_list_tab_followers">粉丝</string>
+    <string name="follow_list_tab_following">关注</string>
+    <string name="follow_list_empty_followers">暂无粉丝</string>
+    <string name="follow_list_empty_following">暂未关注任何人</string>
+
+    <!-- ── 闪屏页（SplashScreen） ── -->
+    <string name="splash_app_name">洛奕对战平台</string>
+    <string name="splash_title">Loy Showdown · 洛奕对战平台</string>
+    <string name="splash_slogan">做最专业的第三方洛克王国PVP工具</string>
+
+    <!-- ── 聊天设置（ChatSettingsScreen） ── -->
+    <string name="chat_settings_title">聊天设置</string>
+    <string name="chat_settings_unknown_user">未知用户</string>
+    <string name="chat_settings_clear_chat">清空聊天记录</string>
+    <string name="chat_settings_clear_chat_message">清空后将从你的列表中删除此会话，对方不受影响。确定清空吗？</string>
+    <string name="chat_settings_clear">清空</string>
+    <string name="chat_settings_clear_chat_desc">删除此会话，对方不受影响</string>
+    <string name="chat_settings_block">拉黑对方</string>
+    <string name="chat_settings_block_desc">拉黑后不再接收对方消息</string>
+    <string name="chat_settings_block_coming_soon">拉黑功能即将上线</string>
+    <string name="chat_settings_pin">置顶会话</string>
+    <string name="chat_settings_pin_desc">置顶后会话显示在列表顶部</string>
+
+    <!-- ── 会话列表（ConversationListScreen） ── -->
+    <string name="conversation_title">私信</string>
+    <string name="conversation_cd_back">返回</string>
+    <string name="conversation_cd_new_message">发起私信</string>
+    <string name="conversation_start_title">发起私信</string>
+    <string name="conversation_peer_id_label">对方账号 ID</string>
+    <string name="conversation_peer_id_placeholder">输入对方的账号 ID</string>
+    <string name="conversation_confirm">确定</string>
+    <string name="conversation_cancel">取消</string>
+    <string name="conversation_unpin">取消置顶</string>
+    <string name="conversation_pin">置顶会话</string>
+    <string name="conversation_delete">删除会话</string>
+    <string name="conversation_delete_message_format">删除后将从你的列表中移除与「%s」的会话，对方不受影响。确定删除吗？</string>
+    <string name="conversation_delete_confirm">删除</string>
+    <string name="conversation_empty_title">暂无私信</string>
+    <string name="conversation_empty_hint">点击右上角按钮发起私信</string>
+    <string name="conversation_login_title">登录后即可使用私信</string>
+    <string name="conversation_login_subtitle">与其他玩家一对一交流</string>
+    <string name="conversation_login_button">去登录</string>
+    <string name="conversation_load_more">加载更多…</string>
+    <string name="conversation_time_just_now">刚刚</string>
+    <string name="conversation_time_minutes_ago_format">%d分钟前</string>
+    <string name="conversation_time_yesterday">昨天</string>
+    <string-array name="conversation_time_weekdays">
+        <item>周日</item>
+        <item>周一</item>
+        <item>周二</item>
+        <item>周三</item>
+        <item>周四</item>
+        <item>周五</item>
+        <item>周六</item>
+    </string-array>
+
+    <!-- 无障碍截屏服务（2026-08-27 · 无障碍为主 + 投影兜底） -->
+    <string name="accessibility_capture_label">洛奕对战悬浮助手（截屏）</string>
+    <string name="accessibility_capture_desc">用于免弹窗获取屏幕截图以识别对战画面。本服务不读取您的任何界面操作内容，截屏仅在设备本地识别，不会上传。</string>
+
+    <!-- 无障碍截屏引导对话框（2026-08-27 · 投影授权前分流） -->
+    <string name="a11y_guide_title">无障碍截屏未生效</string>
+    <string name="a11y_guide_message">开启「悬浮战斗助手」无障碍服务后，截屏直接识别、无需临时录屏授权。\n\n若此前已开启过，可能是覆盖安装导致系统自动关闭，请关闭后再重新打开一次。</string>
+    <string name="a11y_guide_confirm">去开启</string>
+    <string name="a11y_guide_dismiss">暂不开启（仅协议）</string>
+    <!-- S1 壳层基建（2026-09-16）：会话过期 / 更新弹窗 / 邮箱验证提醒 -->
+    <string name="shell_session_expired">会话已过期，请重新登录</string>
+    <string name="update_force_title">需要更新应用</string>
+    <string name="update_optional_title">发现新版本</string>
+    <string name="update_force_reason_default">应用版本过低，需要强制更新</string>
+    <string name="update_optional_reason_default">发现新版本，建议更新</string>
+    <string name="update_force_current_version">当前版本</string>
+    <string name="update_force_required_version">要求版本</string>
+    <string name="update_gray_hint">此版本为灰度发布，仅部分用户可见</string>
+    <string name="update_action_update_now">立即更新</string>
+    <string name="update_action_install">安装</string>
+    <string name="update_action_retry">重试</string>
+    <string name="update_action_later">稍后</string>
+    <string name="update_action_got_it">知道了</string>
+    <string name="update_download_percent">下载中 %1$d%%</string>
+    <string name="update_download_bytes">下载中（%1$s/%2$s）</string>
+    <string name="update_verifying">正在校验安装包完整性（SHA256）…</string>
+    <string name="update_download_failed">下载失败：%1$s</string>
+    <string name="update_unsatisfiable_title">更新暂时无法进行</string>
+    <string name="update_unsatisfiable_message">服务端下发的安装包版本（%1$s）低于完成更新所需的最低版本（%2$s），下载安装后仍无法使用。这通常是服务端配置问题。\n\n当前本地版本：%3$s。\n请稍后重试，或联系官方修复。</string>
+    <string name="update_hot_title">发现新版本数据包</string>
+    <string name="update_hot_fallback">发现新版本数据包</string>
+    <string name="update_hot_target_version">最新数据包版本：%1$s</string>
+    <string name="update_hot_note">数据包随应用版本分发，保持应用为最新版本即可获取最新数据。</string>
+    <string name="email_remind_title">请尽快绑定邮箱</string>
+    <string name="email_remind_message">为保障账号安全，邮箱将作为后续的登录凭证。\n\n请尽快绑定并验证邮箱，未绑定邮箱的账号后续将无法登录。\n\n绑定邮箱后，还可通过邮箱找回密码。</string>
+    <string name="email_remind_bind">去绑定</string>
+    <string name="email_remind_later">暂不</string>
+    <!-- ── ADR-075 每日特性快评弹窗（对齐 Web i18n trait_quiz_* 键语义；五档文案由服务端下发，此处不含） ── -->
+    <string name="trait_quiz_title">今日特性快评</string>
+    <string name="trait_quiz_sub">凭直觉给这个特性排个档，提交就领 %1$d 洛奕币</string>
+    <string name="trait_quiz_submit">提交评级</string>
+    <string name="trait_quiz_skip">跳过</string>
+    <!-- ADR-115 技能公式分众包校准（每日合并窗口 1 特性 + 3 技能；三态 low/ok/high 文案由服务端 verdict_labels 下发） -->
+    <string name="skill_feedback_daily_title">技能分校准 %1$d/%2$d</string>
+    <string name="skill_feedback_daily_sub">看看这个分数和你实战体感差多少，帮我们校准技能评价体系</string>
+    <string name="skill_feedback_objectivity_note">对照你对该技能实际效果的理解，判断公式分偏高还是偏低；与携带它的精灵强弱无关</string>
+    <string name="skill_feedback_formula_score">公式分</string>
+    <string name="skill_feedback_score_missing">本地暂无该技能的公式分数据，暂时无法评价</string>
+    <string name="skill_feedback_card_meta">威力 %1$d · 能耗 %2$d</string>
+    <string name="skill_feedback_reason_placeholder">理由（可选，200 字内）：这个分哪里不准？</string>
+    <string name="skill_feedback_submit">提交反馈</string>
+    <string name="skill_feedback_submit_failed">提交失败，请稍后重试</string>
+    <string name="skill_feedback_reveal_title">提交成功</string>
+    <string name="skill_feedback_your_verdict">你的判断</string>
+    <string name="skill_feedback_community_net">社区净偏差</string>
+    <string name="skill_feedback_net_value">%1$d%%</string>
+    <string name="skill_feedback_votes">%1$d 人反馈</string>
+    <string name="skill_feedback_first_vote">你是第一个反馈这个技能的人，谢谢！</string>
+    <string name="skill_feedback_next">下一题</string>
+    <string name="skill_feedback_finish">完成</string>
+    <string name="skill_feedback_done_title">今日反馈完成</string>
+    <string name="skill_feedback_done_sub">你的判断会帮我们持续校准技能评分公式，明天见</string>
+    <string name="skill_feedback_done_ok">好的</string>
+
+    <string name="trait_quiz_answered_toast">评级已提交，明天再来看新特性</string>
+    <string name="trait_quiz_submit_failed">提交失败，请稍后重试</string>
+
+    <!-- ── ADR-079 开发进度公告弹窗（对齐 Web i18n dev_progress_* 键语义；标题/正文由公告下发，此处仅兜底与按钮） ── -->
+    <string name="dev_progress_fallback_title">开发进度公告</string>
+    <string name="dev_progress_view_all">查看全部公告</string>
+    <string name="dev_progress_dismiss">我知道了</string>
+    <string name="beta_apply_title">内测申请</string>
+    <string name="beta_apply_status_title">资格状态</string>
+    <string name="beta_apply_loading">加载中…</string>
+    <string name="beta_apply_status_app">申请状态</string>
+    <string name="beta_apply_granted">已授权端</string>
+    <string name="beta_apply_requested">待批端</string>
+    <string name="beta_apply_admin_note">管理员备注</string>
+    <string name="beta_apply_env_title">环境信息</string>
+    <string name="beta_apply_env_desc">提交时自动附带，用于适配排查（不包含账号密码）</string>
+    <string name="beta_apply_env_device">设备</string>
+    <string name="beta_apply_env_os">系统</string>
+    <string name="beta_apply_env_screen">分辨率</string>
+    <string name="beta_apply_env_app">版本</string>
+    <string name="beta_apply_form_title">申请信息</string>
+    <string name="beta_apply_note_label">补充说明（可选）</string>
+    <string name="beta_apply_note_placeholder">例如：测试机型、主要用途</string>
+    <string name="beta_apply_consent">我同意内测期间按《隐私政策》采集对局与反馈数据，用于问题定位与改进 AI</string>
+    <string name="beta_apply_submit">提交申请</string>
+    <string name="beta_apply_resubmit">重新提交</string>
+    <string name="beta_apply_footnote">Android 与 Windows 资格独立审批；本页只申请 Android，不影响 Windows 资格。</string>
+    <string name="config_team_count_suffix">支队伍</string>
+    <string name="config_scan_lineup">扫码导入</string>
+    <string name="config_import_lineup">粘贴导入</string>
+    <string name="config_search_team_hint">搜索队伍名称</string>
+    <string name="config_all_teams">全部</string>
+    <string name="config_only_shared">已分享</string>
+    <string name="config_no_match_team">没有匹配的队伍</string>
+    <string name="config_new_team_short">新建</string>
+    <string name="config_header_collapsed">搜索与筛选</string>
+    <string name="showdown_current_lineup">当前出战阵容</string>
+    <!-- B 方案：数据包热更「已就绪待重启」（ADR-116 后续） -->
+    <string name="data_hotfix_ready_title">新数据已就绪</string>
+    <string name="data_hotfix_ready_body">数据包已下载完成。重启应用即可立即使用最新图鉴与数值；不重启则会在下次启动时自动生效。</string>
+    <string name="data_hotfix_restart_now">立即重启</string>
+    <string name="data_hotfix_later">稍后</string>
+</resources>

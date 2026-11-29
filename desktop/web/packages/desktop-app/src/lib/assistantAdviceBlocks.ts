@@ -1,0 +1,276 @@
+/**
+ * 浮窗④ AI 军师五区块适配层（M2 2-2 · ADR-044 D2）。
+ *
+ * 职责单一：把 wasm `session_advice()`（与 FFI 同名同义，core/wasm）返回的
+ * 五区块 JSON（snake_case，契约 = battle-ai `BattleAdviceOut`）映射为浮窗
+ * DTO 的 `OverlayAdvice` 展示字段。**只做字段映射与展示拼接，不做语义组装**
+ * ——局面总结/胜率/敌方预测/倾向/风险一律以 Rust 输出为准（设计方案 C.4.3：
+ * 弃 TS 自组装，经用户 2026-09-17 授权裁定）。
+ *
+ * 兜底默认与 Android `BattleViewModel.parseAdvice` 逐字段同口径（L1-012）：
+ * enemy prediction 缺省 `{}`、threat_level 缺省 "low"、tendency.confidence
+ * 缺省 "low"、confidence_label 缺省 "低"，禁止两端各造默认值。
+ *
+ * 纯函数、零外部依赖（供 smoke 直测，不拖 wasm/Tauri/i18n）；展示文本在本层
+ * 拼接完成（镜像 DTO 承载字符串，浮窗 AdvicePanel 为纯展示）。
+ *
+ * ✅ 符合 L1-003（语义单源 battle-ai）、L1-012（三端同名同义契约）、L2-011（解析不复刻）
+ */
+
+/** 浮窗④ AI 军师展示字段（镜像 DTO 契约；`degraded` 为 M2 2-3 新增）。 */
+export interface OverlayAdvice {
+  /** 分析计算中（thinking 态先行推送，结果就绪后二次推送覆盖）。 */
+  thinking: boolean;
+  /** 局面总结一句话（= situation_summary，Rust 生成）。 */
+  summary: string;
+  /** 推荐动作展示名（= my_recommendation.best_action，技能名/换上XX/仅共鸣）。 */
+  bestAction: string;
+  /**
+   * 我方推荐动作估算胜率（0~1；= my_recommendation.win_rate）。
+   * **null = 模型未区分（各动作胜率相同）⇒ 不计胜率**（2026-11-01 用户口径「胜率恒 100% 要修」：
+   * 搜索产物在无判别力时仍会给出 100%/0% 的假值，按 L1-019 一律降级为「—」）。
+   */
+  myWinRate: number | null;
+  /**
+   * 推荐动作优势 Δ（ADR-083）= myWinRate − baseline_win_rate（局面基线 V_root，
+   * 单位 = 胜率小数，如 0.032 = +3.2pp）：正值 = 推荐动作相对「按搜索策略走棋」
+   * 基线赚到的胜率。null = 引擎未跑真实 MCTS（止损短路/规则兜底）或基线缺失。
+   */
+  myWinRateDelta: number | null;
+  /** 备选动作价值表（2026-10-14 用户口径「任何时候都给操作建议，包括每个操作的价值」——
+   *  my_recommendation.alternatives 直取，对齐老 Flutter 悬浮助手呈现）。 */
+  alternatives: Array<{ name: string; winRate: number | null }>;
+  /** 2026-10-14「item3 做完整」：**全量**动作价值表（action_win_rates + 优势 Δ 联立；
+   *  无搜索证据时为空——不编值）。按胜率降序。 */
+  actionValues: Array<{ name: string; winRate: number | null; delta: number | null }>;
+  /** 展示名 → 动作主键（`action_id_for`）。ADR-206 D4：军师页主键必须用 action_id
+   *  （明/暗分支与共鸣组合的展示名会撞名）；空/缺省 = 旧引擎产物（回落 `name:` 前缀）。 */
+  actionIds: Record<string, string>;
+  /** 长期期望胜率（混合策略频率加权；null = 未计算——短路/兜底路径）。 */
+  longTermWinRate: number | null;
+  /** 军师数据状态（2026-10-14 诚实口径）：`ok` = 引擎有输出（三规则短路或 MCTS 全量）；
+   *  `unavailable` = `session_advice()` 为 null（引擎无活动会话/已判定终局）——旧实现把
+   *  此态伪装成「三规则未触发」+ 胜率 0%（误导；实机 2026-10-14 反馈 item3 根因之一）。 */
+  state: 'ok' | 'unavailable';
+  /**
+   * ADR-263：引擎侧停发理由（机读）。`skill_face_uncalibrated` = 我方出战宠技能面仍是
+   * 推测面（图鉴/使用率）——此态**禁止**回落 `localFallbackAdvice`（它会按同一推测面
+   * 挑最高威力技，等于绕过引擎硬闸）。null = 无引擎侧停发。
+   */
+  unavailableReason:
+    | 'skill_face_uncalibrated'
+    | 'engine_desync'
+    | 'decision_point_mismatch'
+    /** ★ ADR-423 D2：能力矩阵判定该模式/该场景不支持军师（如本地模拟无回合流）。 */
+    | 'capability_unsupported'
+    | null;
+  /**
+   * ADR-298 D4-1：本建议对应的**决策点坐标**（= `my_recommendation.turn` /
+   * `state_fingerprint`）。装配端必须与 `battleLegalActionsEnvelope` 比对；
+   * 不一致 = 建议与合法集不是同一决策点 ⇒ 停发（`decision_point_mismatch`）。
+   * null = 旧引擎产物（无坐标，无法校验——按"未知"处理，不冒充一致）。
+   */
+  decisionTurn: number | null;
+  decisionFingerprint: string | null;
+  /** 敌方动作预测拼接文本（Top 预测按概率降序，"XX 40% / YY 25%"）。 */
+  enemyPrediction: string;
+  /** 博弈倾向拼接文本（"强攻型 40%（置信 低）"）。 */
+  tendency: string;
+  /** 风险提示（= risk_alert，null → 空串）。 */
+  risk: string;
+  /** 决策标注（ADR-122 标注层，2026-10-15）= my_recommendation.annotations：
+   *  引擎实算的事实提示（击杀威胁/死切机制/禁足/对位），只解释不决策——
+   *  取代旧「止损规则清单」三条写死文案（规则短路已废）。 */
+  annotations: string[];
+  /** 本局数据降级（引擎错位降级中）→ 军师停发，面板显式提示（2-3）。 */
+  degraded: boolean;
+  /**
+   * 降级理由（2026-11-01，报障 #53）：`misalign` = 引擎与识别错位；`skill_sync` = 协议携带面
+   * 已拿到但引擎面未落地（军师此刻按图鉴/带入面算，实机 best 推出未携带技）⇒ 停发并区分文案，
+   * 避免用户把「技能面没同步」误读成「引擎错位」。null = 未降级。
+   */
+  degradedReason: 'misalign' | 'skill_sync' | 'skill_uncalibrated' | null;
+  /**
+   * 2026-11-01：**动作价值不可判别**（所有动作胜率相同，搜索模型未区分）——此时胜率一律
+   * 显示「—」并标注「暂未校准」，不再把 100%/0% 的平局产物当结论（实机「胜率恒 100%」）。
+   */
+  winRateUncalibrated: boolean;
+}
+
+/** 空态建议（未就绪 / 无会话 / 解析失败的统一兜底形状）。 */
+export function emptyAdvice(degraded = false): OverlayAdvice {
+  return {
+    thinking: false,
+    summary: '',
+    bestAction: '',
+    myWinRate: null,
+    myWinRateDelta: null,
+    alternatives: [],
+    actionValues: [],
+    actionIds: {},
+    longTermWinRate: null,
+    state: 'unavailable',
+    unavailableReason: null,
+    decisionTurn: null,
+    decisionFingerprint: null,
+    enemyPrediction: '',
+    tendency: '',
+    risk: '',
+    annotations: [],
+    degraded,
+    degradedReason: degraded ? 'misalign' : null,
+    winRateUncalibrated: false,
+  };
+}
+
+function asString(v: unknown): string {
+  return typeof v === 'string' ? v : '';
+}
+
+function asPercent(v: unknown): number {
+  const n = typeof v === 'number' && Number.isFinite(v) ? v : 0;
+  return Math.round(n * 100);
+}
+
+/**
+ * wasm `session_advice()` 原始 JSON → 浮窗展示字段。
+ *
+ * @param raw 五区块 JSON 字符串；null/空串/非法 JSON → 空态（degraded 透传由
+ *        调用方（镜像）合并，本函数恒返回 degraded=false 的纯映射结果）。
+ */
+export function mapSessionAdviceJson(raw: string | null | undefined): OverlayAdvice {
+  const out = emptyAdvice();
+  if (!raw) return out;
+  let j: Record<string, unknown>;
+  try {
+    j = JSON.parse(raw) as Record<string, unknown>;
+  } catch {
+    return out;
+  }
+  out.summary = asString(j.situation_summary);
+  // ADR-263：引擎侧停发理由（机读）——消费端据此**禁止**回落本地启发式建议。
+  out.unavailableReason =
+    j.reason === 'skill_face_uncalibrated'
+      ? 'skill_face_uncalibrated'
+      : j.reason === 'engine_desync'
+        ? 'engine_desync'
+        : null;
+  const my = (j.my_recommendation ?? {}) as Record<string, unknown>;
+  // ADR-298 D4-1：决策点坐标随建议透出（装配端与合法集信封比对）。
+  out.decisionTurn = typeof my.turn === 'number' ? my.turn : null;
+  out.decisionFingerprint =
+    typeof my.state_fingerprint === 'string' ? my.state_fingerprint : null;
+  out.bestAction = asString(my.best_action);
+  out.myWinRate = typeof my.win_rate === 'number' && Number.isFinite(my.win_rate) ? my.win_rate : 0;
+  // ADR-083 优势口径：Δ 表按动作名索引，推荐动作的 Δ = 表[best_action]；
+  // 表缺失 / 键缺失 / 非数值 → null（浮窗不显示 Δ 标注）。
+  const deltas = my.action_win_rate_deltas;
+  const bestDelta =
+    deltas && typeof deltas === 'object' && !Array.isArray(deltas)
+      ? (deltas as Record<string, unknown>)[out.bestAction]
+      : undefined;
+  out.myWinRateDelta =
+    typeof bestDelta === 'number' && Number.isFinite(bestDelta) ? bestDelta : null;
+  // 2026-10-14：备选动作价值直取（每回合 MCTS 产物——此前只取 summary/bestAction，
+  // 「每个操作的价值」全被丢弃 ⇒ 军师没存在感，用户口径对齐老 Flutter 呈现）。
+  if (Array.isArray(my.alternatives)) {
+    out.alternatives = (my.alternatives as Array<Record<string, unknown>>)
+      .map((a) => ({
+        name: asString(a.name),
+        winRate: typeof a.win_rate === 'number' && Number.isFinite(a.win_rate) ? a.win_rate : 0,
+      }))
+      .filter((a) => a.name);
+  }
+  // ADR-206 D4：展示名 → action_id（军师页主键；旧引擎产物缺表 → 空对象，消费端回落 name 前缀）。
+  const ids = my.action_ids;
+  if (ids && typeof ids === 'object' && !Array.isArray(ids)) {
+    out.actionIds = Object.fromEntries(
+      Object.entries(ids as Record<string, unknown>).filter(
+        ([, v]) => typeof v === 'string' && (v as string).length > 0,
+      ) as Array<[string, string]>,
+    );
+  }
+  // 2026-10-14「item3 做完整」：全量动作价值表（action_win_rates 全键 + Δ 联立；胜率降序）。
+  const awr = my.action_win_rates;
+  if (awr && typeof awr === 'object' && !Array.isArray(awr)) {
+    const deltaMap =
+      deltas && typeof deltas === 'object' && !Array.isArray(deltas)
+        ? (deltas as Record<string, unknown>)
+        : null;
+    out.actionValues = Object.entries(awr as Record<string, unknown>)
+      .filter(([, v]) => typeof v === 'number' && Number.isFinite(v))
+      .map(([name, v]) => {
+        const d = deltaMap?.[name];
+        return {
+          name,
+          winRate: v as number,
+          delta: typeof d === 'number' && Number.isFinite(d) ? d : null,
+        };
+      })
+      .sort((a, b) => b.winRate - a.winRate);
+    out.state = 'ok';
+  } else if (out.bestAction) {
+    out.state = 'ok';
+  }
+  const lt = my.long_term_win_rate;
+  out.longTermWinRate = typeof lt === 'number' && Number.isFinite(lt) ? lt : null;
+  const ep = (j.enemy_prediction ?? {}) as Record<string, unknown>;
+  if (Array.isArray(ep.predictions)) {
+    out.enemyPrediction = (ep.predictions as Array<Record<string, unknown>>)
+      .map((p) => `${asString(p.name)} ${asPercent(p.probability)}%`)
+      .join(' / ');
+  }
+  const td = (j.tendency ?? {}) as Record<string, unknown>;
+  if (td.primary_label || td.primary_probability != null) {
+    const confLabel = asString(td.confidence_label) || '低';
+    out.tendency = `${asString(td.primary_label)} ${asPercent(td.primary_probability)}%（置信 ${confLabel}）`;
+  }
+  out.risk = asString(j.risk_alert);
+  // ADR-122 标注层：my_recommendation.annotations（Rust 直出中文事实提示）。
+  if (Array.isArray(my.annotations)) {
+    out.annotations = (my.annotations as unknown[])
+      .filter((n): n is string => typeof n === 'string' && n.length > 0);
+  }
+  return out;
+}
+
+/**
+ * ADR-257 D3 / CORR-UI-020：合法动作**分阶段**（共鸣魔法 / 换人 / 技能 / 等待）。
+ *
+ * 只做动作 id → 阶段的**纯投影**，不判断合法性（合法性单源 = 引擎
+ * `LegalActionGenerator`）；未知/未来动作 id 默认归「技能」阶段，保证不丢行。
+ */
+export type LegalActionStage = 'resonance' | 'switch' | 'skill' | 'wait';
+
+export interface LegalActionLike {
+  action_id: string;
+  label: string;
+  energy_cost: number;
+  note: string | null;
+  is_forced_switch: boolean;
+  affordable: boolean;
+  /** ADR-263：该侧技能面是否真值面（引擎下发；缺键 = 旧引擎，按已校准处理）。 */
+  skill_face_calibrated?: boolean;
+}
+
+export function legalActionStageOf(actionId: string): LegalActionStage {
+  if (actionId === 'wait') return 'wait';
+  if (actionId === 'resonance_only' || actionId === 'use_resonance') return 'resonance';
+  if (actionId.startsWith('switch_pet')) return 'switch';
+  return 'skill';
+}
+
+/** 按固定阶段序分组（组内保持引擎原始顺序）。 */
+export function groupLegalActions<T extends LegalActionLike>(
+  actions: readonly T[],
+): Array<{ stage: LegalActionStage; actions: T[] }> {
+  const order: LegalActionStage[] = ['resonance', 'switch', 'skill', 'wait'];
+  const buckets: Record<LegalActionStage, T[]> = {
+    resonance: [],
+    switch: [],
+    skill: [],
+    wait: [],
+  };
+  for (const action of actions) buckets[legalActionStageOf(action.action_id)].push(action);
+  return order.map((stage) => ({ stage, actions: buckets[stage] }));
+}

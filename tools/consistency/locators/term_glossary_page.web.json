@@ -1,0 +1,17 @@
+{
+  "page_id": "term_glossary_page",
+  "platform": "web",
+  "page_path": "/terms",
+  "ready_selector": "[data-testid=terms_tabs]",
+  "tabs": {
+    "bar_selector": "[data-testid=terms_tabs] button"
+  },
+  "locators": {
+    "terms_title": { "sel": "[data-testid=terms_title]" },
+    "terms_search": { "sel": "[data-testid=terms_search]" },
+    "tabbar": { "sel": "[data-testid=terms_tabs]" },
+    "group_desc": { "sel": "[data-testid=group_desc]" },
+    "term_card": { "sel": "[data-testid=term_card]" },
+    "terms_empty": { "sel": "[data-testid=terms_empty]", "note": "搜索无匹配时" }
+  }
+}

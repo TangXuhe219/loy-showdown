@@ -1,0 +1,12 @@
+{
+  "page_id": "edit_profile_page",
+  "platform": "web",
+  "page_path": "/profile/edit",
+  "ready_selector": "[data-testid=edit_title]",
+  "locators": {
+    "edit_title": { "sel": "[data-testid=edit_title]" },
+    "edit_nickname": { "sel": "[data-testid=edit_nickname]" },
+    "edit_bio": { "sel": "[data-testid=edit_bio]" },
+    "edit_save": { "sel": "[data-testid=edit_save]" }
+  }
+}

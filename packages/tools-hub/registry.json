@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "description": "工具页入口目录单一真相源：数组顺序 = 静态基线顺序。web_page_key = resolveRouteTitleKey 的标题键；android_route = NavHost 路由模板基础段（无对应页面填 null）。改本文件后运行 python tools/gen_tools_hub_registry.py。",
+  "entries": [
+    { "id": "pet_dex", "web_page_key": "pet_list_title", "android_route": "pets" },
+    { "id": "skill_dex", "web_page_key": "skill_list_title", "android_route": "skills" },
+    { "id": "calculator", "web_page_key": "calculator_title", "android_route": "damage" },
+    { "id": "speed_ranking", "web_page_key": "speed_line_title", "android_route": "speed_ranking" },
+    { "id": "type_chart", "web_page_key": "type_chart_title", "android_route": "type_chart" },
+    { "id": "transmission", "web_page_key": "transmission_title", "android_route": "transmission" },
+    { "id": "terms", "web_page_key": "tools_terms", "android_route": "terms" },
+    { "id": "data_hub", "web_page_key": "data_hub_title", "android_route": "data_hub" },
+    { "id": "ai_assistant", "web_page_key": "ai_assistant_title", "android_route": "ai_assistant" },
+    { "id": "trait_rating", "web_page_key": "tools_trait_rating", "android_route": "trait_rating" },
+    { "id": "pet_box", "web_page_key": "tools_pet_box", "android_route": "pet_box" },
+    { "id": "game_rank", "web_page_key": "tools_game_rank", "android_route": null }
+  ]
+}

@@ -1,0 +1,89 @@
+/// <reference types="vite/client" />
+
+/**
+ * 桌面 App 入口
+ *
+ * 初始化流程：
+ * 1. i18n 初始化（@web/i18n，供复用页 useTranslation，与 Web 同源文案；副作用导入）
+ * 2. 离线 API 闸门（./lib/offlineApiGate，副作用导入；必须先于 ./App，见模块头注释）
+ * 3. 队伍持久化迁移（C1，ADR-005 §3.4）：Tauri 环境先 load_teams 合并播种 localStorage 镜像，
+ *    再挂载 React（TeamList 等首帧同步读镜像即得完整数据）；非 Tauri 同步返回、行为不变
+ * 4. 助手配置文件镜像播种（批9C，assistant.json 三键）→ 播种完成后同步 Rust 热键
+ * 5. 服务端连通性自动检测启动（2026-10-28：地址固定，不再有网关配置/播种）
+ * 6. 挂载 Router + App
+ *
+ * 说明：桌面端为离线核心子集（ADR-005），无 Web 版本探针 / Service Worker / PWA。
+ * 主题初始化（data-theme 首帧防闪）在 App 内完成。
+ *
+ * ✅ 符合 L1-001~003（UI 层仅渲染，持久化初始化经适配层收口）、L1-009（不在渲染入口创建大对象）
+ */
+import { createRoot } from 'react-dom/client';
+import { BrowserRouter } from 'react-router-dom';
+import { StrictMode } from 'react';
+import '@web/i18n';
+// W23（2026-09-09）：文章正文富文本排版 CSS（对齐 web main.tsx:22；ArticleDetailPage
+// .article-content 容器依赖此样式，此前桌面缺导入导致 /articles/:id 正文裸排版）
+import '@web/styles/article-content.css';
+import './lib/offlineApiGate';
+// 2026-10-28：服务端地址固定（不再有网关配置/播种），仅清理旧版本遗留的本机配置键；
+// 连通性改为自动探测（serverHealth：启动首探 + 每 60s + 聚焦/断网恢复补探）。
+import { clearLegacyGatewayConfig } from './lib/gatewayConfig';
+import { startServerHealthMonitor } from './lib/serverHealth';
+// 批9C-1/9C-2（2026-09-10）：助手三键文件镜像（assistant.json）启动播种 + 播种后同步 Rust。
+// 必须在 render 门内 await：App 挂载即同步读 isOnboarded（引导跳转判定），播种晚于挂载会
+// 误跳引导页；syncAssistantConfigToRust 也已并入本函数链尾（原模块顶层 fire 会在清缓存后
+// 抢在播种前用默认热键注册 Rust）。
+import { initAssistantPersistence } from './lib/assistantPersistence';
+import { initTeamPersistence } from './lib/tauriTeamPersistence';
+// 批10B-5（2026-09-10）：助手域后台常驻挂载（自动循环热键 toggle 监听 + 模板热更首触发 +
+// 浮窗确认纠正帧 relay + 样本贡献器单例）。原先仅 /assistant/scan 页挂载，冷启动未访问
+// 扫描页时热键 toggle 广播丢失；本挂载在 9C 播种门完成后执行，不改变 render 门时序。
+// 2026-10-25 Beta 启动闸：改为经 `startBetaGate` 确认 entitlement 后再启动（不再无条件挂载）。
+import { startBetaGate } from './lib/betaGate';
+import { installTauriThemeIO } from './lib/tauriThemeIO';
+import { installScanImageBridge } from './lib/scanImageBridge';
+// W8 G2（2026-09-08）：ToastProvider 挂根（对齐 web main.tsx:35）。此前仅 SettingsPage 等页
+// 内局部包裹，HomePage 等页 useToast 静默降级（console.warn）；挂根后全树 toast 可见，
+// 页内局部包裹（SettingsPage/assistant 三页）为嵌套 Provider，功能不受影响、留待对应会话收敛。
+import { ToastProvider } from '@loyshowdown/shared-ui';
+import App from './App';
+
+const root = document.getElementById('root');
+if (!root) throw new Error('Root element not found');
+
+// W11 J5：队伍迁移与助手播种并联（网关配置已固定，无需初始化）。
+// 批9C-2：initAssistantPersistence 加入 render 门（内部链尾调 syncAssistantConfigToRust，
+// 原顶层 fire 与播种的竞态见上方 import 注释）。
+void Promise.all([initTeamPersistence(), initAssistantPersistence()]).finally(() => {
+  // 2026-10-28：清理旧网关配置键 + 启动服务端连通性自动检测（不阻塞渲染）。
+  clearLegacyGatewayConfig();
+  // ADR-274 A13：主题导入/导出走系统对话框（非 Tauri 环境空操作 → 回落 Web 实现）
+  installTauriThemeIO();
+  // 2026-11-20 Windows 扫图批：注册扫图平台桥（图片落临时文件 + PP-OCRv5 单行 OCR；
+  // web-app 只持接口，浏览器态不注册 → 扫图入口按「不支持」隐藏，L1-012）。
+  installScanImageBridge();
+  startServerHealthMonitor();
+  // 2026-10-25 Beta 启动闸：先查 entitlement，通过才启动后台服务（幂等，非 Tauri 空操作）；
+  // 不阻塞渲染——gate 内部异步查询，未确认期间助手能力保持关闭（Rust 侧 fail-closed）。
+  startBetaGate();
+  createRoot(root).render(
+    // W19/Q2（2026-09-09）：恢复 StrictMode（双开回归通过，带两条前置）。
+    // 历史：W4 关闭是因为开发态 effect 双调用让对局 WS 连两断一，命中当时 referee 的
+    // 「Ready 断线=删房」误删分支；该服务端前置由 W13 落地（a117a9a3），房间不再误删。
+    // 但 StrictMode 的 mount→cleanup(close)→mount 双连在「对局中刷新」场景仍会先撞
+    // evt_error(reconnect_failed)（陈旧 close 与新连接在服务端槽位绑定上竞态，referee
+    // 槽位无连接代次校验），在早先树上直接 reset+踢回匹配页＝回归不过；W16 会话补的
+    // reconnect_failed 30s 宽限窗（首拒视为瞬态不立即弹回）落地后复测通过：刷新后
+    // 自动重连成功（「已重新连接，第 X 回合恢复」），对手侧见断线→回归，出招/结算正常。
+    // 维持恢复的两条前置：W13 房间守卫 + W16 宽限窗，两者任一回退都可能复发；
+    // 残留小瑕疵：刷新方战斗日志多「连接错误/房间不存在或无法重连」两行（无功能影响）。
+    <StrictMode>
+      <BrowserRouter>
+        {/* W8 G2：ToastProvider 挂根，App 全树 useToast 可用（LoginBadge 退出反馈、各页 toast） */}
+        <ToastProvider>
+          <App />
+        </ToastProvider>
+      </BrowserRouter>
+    </StrictMode>,
+  );
+});

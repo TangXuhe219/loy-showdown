@@ -1,0 +1,353 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  悬浮面板文案（ADR-269 · i18n 收口第一批）。
+
+  边界：
+  - 本文件只收**界面 chrome**（标题/区条/角标/空态/按钮/占位），不收数据标签
+    （侧别词、状态效果文案、合法动作分组名）——后者由纯函数生成且被 JVM 单测锁定，
+    改造需连同测试一起动，留待第二批。
+  - 带参数的条目统一用位置参数（%1$s / %1$d），禁止拼接语序（L3-005）。
+-->
+<resources>
+    <!-- 标题条 -->
+    <string name="overlay_title_default">战斗助手</string>
+    <string name="overlay_badge_protocol">协议</string>
+    <string name="overlay_state_recording">记录中</string>
+    <string name="overlay_state_ended">已结束</string>
+    <string name="overlay_state_recognizing">识别中</string>
+    <string name="overlay_badge_degraded">本局数据降级</string>
+
+    <!-- 头动作钮（ADR-414 AD-3 三砍③：模式仲裁钮已移除，不再保留「我打/我看」文案） -->
+    <string name="overlay_form_desc">面板形态切换（当前 %1$s）</string>
+    <string name="overlay_feedback">反馈</string>
+    <string name="overlay_feedback_desc">上报本局诊断并复制到剪贴板</string>
+    <string name="overlay_header_collapse">收起</string>
+    <string name="overlay_header_collapse_desc">折叠面板（只看标题条与区条）</string>
+
+    <!-- 区条（A 形态五区） -->
+    <string name="overlay_section_my_skills">我方技能</string>
+    <string name="overlay_section_enemy_skills">敌方技能</string>
+    <string name="overlay_section_advisor">AI军师</string>
+    <string name="overlay_section_turns">回合动态</string>
+    <string name="overlay_section_field">血能与场面</string>
+
+    <!-- 区条（B 形态三页） -->
+    <string name="overlay_tab_inference">推断</string>
+    <string name="overlay_tab_speed">速度线</string>
+
+    <!-- 观战简化面板（ADR-414 AD-3 二轮修订：纯文字头行 + 只留回合动态，无角标/pill） -->
+    <string name="overlay_spectate_header">观战模式 · 不进行推算</string>
+    <string name="overlay_spectate_turns">回合动态</string>
+
+    <!-- 空态 / 占位 -->
+    <string name="overlay_engine_not_ready">引擎未就绪</string>
+    <!-- L4.5：把「原始错误串」换成可执行指引；技术细节折叠（用户只看该做什么）。 -->
+    <string name="overlay_engine_not_ready_hint">正在用协议名单启动引擎。若超过 10 秒仍未就绪：点悬浮球重新开局，或关闭再打开识别服务。</string>
+    <string name="overlay_engine_not_ready_detail">查看技术详情</string>
+    <string name="overlay_engine_not_ready_detail_hide">收起技术详情</string>
+    <!-- 浮球短提示版（气泡放不下长句）：同样只给动作，不贴原始异常。 -->
+    <string name="overlay_engine_start_failed_note">开局未成功：请回首发界面核对双方阵容后再开始</string>
+
+    <!-- PVE 野怪卡（ADR-288 §八 / B44）：未知一律「未定」/「—」，禁止占位数字。 -->
+    <string name="overlay_threat_table">受击威胁</string>
+    <string name="overlay_threat_ko">每 %1$d 回合</string>
+    <!-- 威胁条紧凑口径（2026-11-14）：只报「几回合」，不写成「每 N 回合」（后者像冷却）。 -->
+    <string name="overlay_threat_ko_short">%1$d 回合</string>
+    <string name="overlay_wild_title">野怪</string>
+    <string name="overlay_wild_previous">上一只</string>
+    <string name="overlay_wild_variant">异变</string>
+    <string name="overlay_wild_nature">性格</string>
+    <string name="overlay_wild_height">身高</string>
+    <string name="overlay_wild_weight">体重</string>
+    <string name="overlay_wild_voice">声音</string>
+    <string name="overlay_wild_max_hp">最大生命</string>
+    <string name="overlay_wild_undetermined">未定</string>
+    <!-- 变种 + f7=30：值可能真、也可能是占位（2026-11-06 实测占位 / 2026-11-26 实测真值）。 -->
+    <string name="overlay_wild_nature_pending">待核对</string>
+    <string name="overlay_inference_assembling">推断页装配中…</string>
+    <string name="overlay_speed_assembling">速度线装配中…</string>
+    <string name="overlay_advisor_assembling">军师装配中…</string>
+    <string name="overlay_ai_not_ready">AI 分析未就绪</string>
+    <string name="overlay_no_skills">未识别到技能</string>
+    <string name="overlay_no_speed_data">暂无速度数据（识别到等级/速度后展示）</string>
+    <string name="overlay_unrecognized">（未识别到）</string>
+    <string name="overlay_unrecognized_active">（未识别到%1$s出战精灵）</string>
+
+    <!-- 钉选 -->
+    <string name="overlay_pin">钉选</string>
+    <string name="overlay_on_field">场上</string>
+    <string name="overlay_pin_clear">取消钉选，回到场上</string>
+    <string name="overlay_pin_pet">钉选%1$s</string>
+
+    <!-- 折叠/展开 -->
+    <string name="overlay_collapse">收起▴</string>
+    <string name="overlay_expand">展开▾</string>
+
+    <!-- 回合动态 -->
+    <string name="overlay_turnlog_title">回合动态</string>
+    <string name="overlay_turnlog_fallback_title">动作日志</string>
+    <string name="overlay_protocol_truth">协议真值</string>
+
+    <!-- 侧别词（ADR-269 第二批前置：随语言；数据标签的短词仍由 SideLabels 承载） -->
+    <string name="overlay_side_my_short">我</string>
+    <string name="overlay_side_enemy_short">敌</string>
+    <string name="overlay_side_left">左方</string>
+    <string name="overlay_side_right">右方</string>
+    <string name="overlay_side_left_short">左</string>
+    <string name="overlay_side_right_short">右</string>
+    <string name="overlay_team_my">我方队伍</string>
+    <string name="overlay_team_enemy">敌方队伍</string>
+
+    <!-- ADR-269 第二批：标题行 / 天气 / 技能卡 / 静态区 / 合法动作 / 速度 / 敌方配置 / 军师 -->
+    <string name="overlay_header_title">%1$s · 回合%2$s%3$s%4$s</string>
+    <string name="overlay_win_side"> · %1$s胜</string>
+    <string name="overlay_ended_suffix"> · 已结束</string>
+    <string name="overlay_weather_sunny"> · 晴</string>
+    <string name="overlay_weather_rain"> · 雨</string>
+    <string name="overlay_weather_sand"> · 沙</string>
+    <string name="overlay_weather_snow"> · 雪</string>
+    <string name="overlay_weather_thunder"> · 雷</string>
+    <string name="overlay_weather_dreamland"> · 霞光梦境（技能先手反转）</string>
+    <string name="overlay_energy_pair">能量 %1$d/%2$d</string>
+    <string name="overlay_energy_single">能量 %1$d</string>
+    <string name="overlay_types">属性：%1$s</string>
+    <string name="overlay_protocol_carried">协议携带：%1$s</string>
+    <string name="overlay_live_tag">实战</string>
+    <string name="overlay_skill_power">威力 %1$d</string>
+    <string name="overlay_skill_cost">能耗 %1$d</string>
+    <string name="overlay_match_info">对局信息</string>
+    <string name="overlay_turn_alive">回合 %1$d · 存活 %2$s%3$d vs %4$s%5$d</string>
+    <string name="overlay_weather_line">天气 %1$s（%2$d回合）</string>
+    <string name="overlay_legal_actions">合法动作（引擎全集 · %1$d）</string>
+    <string name="overlay_legal_single">单一动作</string>
+    <string name="overlay_legal_combo">组合动作</string>
+    <string name="overlay_energy_insufficient">  ⚠能量不足</string>
+    <string name="overlay_group_resonance">共鸣魔法</string>
+    <string name="overlay_group_switch">换人</string>
+    <string name="overlay_group_skill">技能</string>
+    <string name="overlay_speed_compare">双方速度线对比</string>
+    <string name="overlay_not_recognized">（未识别）</string>
+    <string name="overlay_iv">个体 %1$s</string>
+    <string name="overlay_possible_config">可能配置: %1$s</string>
+    <string name="overlay_possible_moves">可能携带: %1$s</string>
+    <string name="overlay_ai_recommend">AI 推荐</string>
+    <string name="overlay_use_skill">使用 %1$s</string>
+    <string name="overlay_switch_to">换上 %1$s</string>
+    <string name="overlay_must_switch">精灵倒下，必须换人!</string>
+    <string name="overlay_need_switch">需要换人</string>
+    <string name="overlay_available_slots">可上：%1$s号位</string>
+
+    <!-- ADR-269 第三批：回合动态（浏览态；内联编辑态留第四批） -->
+    <string name="overlay_turnlog_no_manifest">未收到 0x1316 名单 / 0x131a 回合帧（登录或大厅阶段正常）。</string>
+    <string name="overlay_rounds_closed">已收束 %1$d 回合</string>
+    <string name="overlay_round_first_in_progress">第 1 回合进行中（尚未收束）</string>
+    <string name="overlay_lineup_line">%1$s %2$s</string>
+    <string name="overlay_team_line">阵容 %1$s</string>
+    <string name="overlay_team_default_line">阵容 未代入（图鉴默认配置）</string>
+    <string name="overlay_turnlog_no_stream">本局未收到协议回合流（0x131a = 0）——回合动态不可用；\n伤害/技能以游戏画面为准。</string>
+    <string name="overlay_turnlog_engine_fallback">（协议动作未到，以下为引擎/视觉链日志）</string>
+    <string name="overlay_no_closed_rounds">尚无已收束回合（本回合动作在双方行动齐后成卡）</string>
+    <string name="overlay_no_action_events">尚无动作事件（进入战斗后逐回合记录）</string>
+
+    <!-- ADR-269 第四批：回合动态内联编辑 + 回合标题 + 血量区 -->
+    <string name="overlay_round_locked">R%1$d（进行中 · 本回合暂不可修正）</string>
+    <string name="overlay_edit_row_title">R%1$d · 第 %2$d 行</string>
+    <string name="overlay_effect_placeholder">效果#%1$d</string>
+    <string name="overlay_correction_unknown_title">未收录技能定名（只改本机显示；可自定名）</string>
+    <string name="overlay_correction_known_title">跨局展示修正（只改本机显示；闭集校验）</string>
+    <string name="overlay_correction_unknown_hint">自定技能名（如横幅上的名字）</string>
+    <string name="overlay_correction_known_hint">图鉴已有的技能/特性名</string>
+    <string name="overlay_correction_evidence">横幅原文：%1$s</string>
+    <string name="overlay_correction_save">保存跨局</string>
+    <string name="overlay_correction_cleared">已清除跨局修正</string>
+    <string name="overlay_correction_noop">没有可清除的跨局修正</string>
+    <string name="overlay_correction_clear">清除跨局</string>
+    <string name="overlay_correction_unknown_note">未收录 id 可自定名：只影响本机显示，不上传、不参与统计/训练/引擎；名字与横幅原文相符才标「证据校验通过」。删除/移行仍只在本局生效。</string>
+    <string name="overlay_correction_known_note">只影响本机显示，不上传、不参与统计/训练/引擎；必须是图鉴已有的名字。删除/移行仍只在本局生效。</string>
+    <string name="overlay_trait_badge">特性 · %1$s</string>
+    <string name="overlay_trait_badge_stacks">特性 · %1$s×%2$d</string>
+    <string name="overlay_edit_hint">文案（留空 = 恢复自动文案）</string>
+    <string name="overlay_edit_save">保存文案</string>
+    <string name="overlay_edit_up">上移一回合</string>
+    <string name="overlay_edit_down">下移一回合</string>
+    <string name="overlay_edit_delete">删除此行</string>
+    <string name="overlay_edit_cancel">取消</string>
+    <string name="overlay_edit_stale">该行已变化（新动作/换局），请取消后重新长按选择</string>
+    <string name="overlay_edit_applied">已应用</string>
+    <string name="overlay_edit_failed">未应用（回合不存在或行已变化）</string>
+
+    <!-- ADR-269 第五批：AI 军师页 -->
+    <string name="overlay_advisor_paused">阵亡换人窗口：本回合常规建议已暂停（换人后重新计算）</string>
+    <string name="overlay_advisor_title">AI 军师</string>
+    <string name="overlay_advisor_enemy_estimated">敌列：暂无价值估算</string>
+    <string name="overlay_advisor_two_cols">双列同视角：我方胜率</string>
+    <string name="overlay_advisor_mode_command">指挥</string>
+    <string name="overlay_advisor_mode_analysis">分析</string>
+    <string name="overlay_advisor_my_values">我方 · 动作价值</string>
+    <string name="overlay_advisor_no_advice">暂无建议</string>
+    <string name="overlay_advisor_enemy_pred">敌方 · 预测（无价值估算）</string>
+    <string name="overlay_advisor_enemy_values">敌方 · 若这么做我方胜率</string>
+    <string name="overlay_advisor_no_pred">暂无预测</string>
+    <string name="overlay_advisor_risk">风险：%1$s</string>
+    <string name="overlay_forced_title">阵亡 · 换谁上</string>
+    <string name="overlay_forced_title_named">「%1$s」阵亡 · 换谁上</string>
+    <string name="overlay_forced_src_both">来源：引擎补位请求 + 协议阵亡（双源一致）</string>
+    <string name="overlay_forced_src_protocol">来源：协议阵亡（引擎补位请求未到）</string>
+    <string name="overlay_forced_src_engine">来源：引擎补位请求</string>
+    <string name="overlay_forced_waiting">已捕捉到阵亡信号，等待引擎补位请求</string>
+    <string name="overlay_slot_no">%1$d号位</string>
+    <string name="overlay_hp_speed">HP %1$d%% · 速 %2$d</string>
+    <string name="overlay_forced_note_ranked">补位后估值（不含补位后的回合演化）</string>
+    <string name="overlay_forced_note_unranked">无价值网：候选按 HP 排序，不排名（胜率显示 —）</string>
+
+    <!-- ADR-269 第六批：速度线页 -->
+    <string name="overlay_speed_title">速度线 · 谁先手</string>
+    <string name="overlay_speed_dreamland">霞光梦境 · 技能先手反转</string>
+    <string name="overlay_speed_sort_uncertain">不确定优先</string>
+    <string name="overlay_speed_sort_speed">速度降序</string>
+    <string name="overlay_speed_empty">无速度数据（引擎未就绪或名单未到）</string>
+    <string name="overlay_speed_theory">理论 %1$d~%2$d</string>
+    <string name="overlay_speed_narrow"> · 收窄 %1$d~%2$d</string>
+    <string name="overlay_speed_you"> · 你 %1$d</string>
+    <string name="overlay_speed_cmp_insufficient">数据不足</string>
+    <string name="overlay_speed_cmp_uncertain">不确定（你的 %1$d 落在对方 %2$d~%3$d 内）</string>
+    <string name="overlay_speed_cmp_first">你先手：快 %1$d</string>
+    <string name="overlay_speed_cmp_second">对方先手：慢 %1$d</string>
+    <string name="overlay_speed_exact">确定速度（性格+个体+培养）</string>
+    <string name="overlay_speed_enemy_range">敌方速度区间（引擎推算）</string>
+    <string name="overlay_speed_matchup">对位比较：%1$s</string>
+    <string name="overlay_speed_nature">性格：%1$s</string>
+    <string name="overlay_speed_nature_my_unknown">未带入（按满个体/中性）</string>
+    <string name="overlay_speed_nature_enemy_unknown">未知</string>
+    <string name="overlay_speed_nature_inferred">%1$s（推断）</string>
+    <string name="overlay_speed_iv">个体：%1$s</string>
+    <string name="overlay_speed_iv_my_unknown">未带入（按满个体）</string>
+    <string name="overlay_speed_iv_enemy_unknown">不可得（引擎不透 IV）</string>
+    <string name="overlay_speed_trait">特性：%1$s</string>
+    <string name="overlay_speed_trait_by_form">按形态绑定</string>
+    <string name="overlay_speed_basis">依据：%1$s</string>
+    <string name="overlay_speed_note_dreamland">霞光梦境：只反转速度层（技能先手）；应对成功与换人先后不反转。</string>
+    <string name="overlay_speed_note_default">区间=性格/个体不确定性；「已收窄」来自先手观测（越打越窄）。</string>
+
+    <!-- ADR-269 第七批：推断页（界面 chrome；属性名/副行/来源徽标留待数据词表批） -->
+    <string name="overlay_inf_unconfirmed">出战未判定</string>
+    <string name="overlay_inf_unconfirmed_hint">出战未判定 · 协议尚未给出场上证据，技能面不展示（切到另一侧或等下一拍）</string>
+    <string name="overlay_inf_bench_title">%1$s（未上场）</string>
+    <string name="overlay_inf_bench_fainted">已阵亡</string>
+    <string name="overlay_inf_bench_skills">技能面：该宠未上场，暂无逐只证据；上场后自动补齐</string>
+    <string name="overlay_inf_speed">速度</string>
+    <string name="overlay_inf_nature">性格</string>
+    <string name="overlay_inf_iv">个体</string>
+    <string name="overlay_inf_trait">特性</string>
+    <string name="overlay_inf_trait_by_form">按形态绑定</string>
+    <string name="overlay_inf_enemy_attacks">敌攻</string>
+    <string name="overlay_inf_my_attacks">我攻</string>
+    <string name="overlay_inf_my_offense">我方 · 进攻</string>
+    <string name="overlay_inf_enemy_offense">敌方 · 进攻</string>
+    <string name="overlay_inf_head_my">%1$s（7 技 = 4 携带 + 3 额外）</string>
+    <string name="overlay_inf_head_enemy">%1$s 打 %2$s（已观测 %3$d · 随机 %4$d · 威胁 %5$d）</string>
+    <string name="overlay_inf_power">威力%1$d</string>
+    <string name="overlay_inf_random_scope">随机范围</string>
+    <string name="overlay_inf_unobserved">未观测</string>
+    <string name="overlay_inf_any">不限</string>
+    <string name="overlay_inf_this_round">本回合</string>
+    <string name="overlay_inf_narrowed">已收窄</string>
+    <string name="overlay_inf_candidates_reshuffled">候选已重排</string>
+    <string name="overlay_inf_my_hit">我方 · 打 %1$s</string>
+    <string name="overlay_inf_enemy_cand_hit">敌方候选 · 打 %1$s</string>
+    <string name="overlay_inf_random_hint">游戏内随机技会显示属性，按它选；选完候选收窄（本批仅记录选择，收窄回填随 E6）。</string>
+    <string name="overlay_inf_repick">请重新点技能格。</string>
+    <string name="overlay_inf_status_skill">非伤害技：%1$s。不产生伤害区间；若为应对技，收益按引擎规则单独计算。</string>
+    <string name="overlay_inf_status_default">变化效果</string>
+    <string name="overlay_inf_sc_normal">直接命中</string>
+    <string name="overlay_inf_sc_defense">被对方防御技挡下</string>
+    <string name="overlay_inf_sc_counter">应对成功</string>
+    <string name="overlay_inf_calculating">演算中…</string>
+    <string name="overlay_inf_no_def_candidate">对侧无候选防御技</string>
+    <string name="overlay_inf_use_as_counter">用本技应对变化技</string>
+    <string name="overlay_inf_not_counter">本技非应对技</string>
+    <string name="overlay_inf_scope_note">口径：直接命中走引擎全通道；挡下走引擎减伤乘区；应对=应对成功分支。范围来源：%1$s</string>
+    <string name="overlay_inf_range_known">配置已知</string>
+
+    <!-- ADR-269 第八批：属性词表（单一真值；键 = 引擎 type key） -->
+    <string name="overlay_type_normal">普通</string>
+    <string name="overlay_type_fire">火</string>
+    <string name="overlay_type_water">水</string>
+    <string name="overlay_type_grass">草</string>
+    <string name="overlay_type_electric">电</string>
+    <string name="overlay_type_ice">冰</string>
+    <string name="overlay_type_fighting">武斗</string>
+    <string name="overlay_type_poison">毒</string>
+    <string name="overlay_type_ground">土</string>
+    <string name="overlay_type_flying">翼</string>
+    <string name="overlay_type_psychic">幻</string>
+    <string name="overlay_type_bug">虫</string>
+    <string name="overlay_type_rock">石</string>
+    <string name="overlay_type_ghost">幽</string>
+    <string name="overlay_type_dragon">龙</string>
+    <string name="overlay_type_dark">恶</string>
+    <string name="overlay_type_steel">机械</string>
+    <string name="overlay_type_machine">机械</string>
+    <string name="overlay_type_fairy">光</string>
+    <string name="overlay_dmg_line">伤害 %1$s · %2$s</string>
+    <string name="overlay_def_reduction">减伤 %1$d%%</string>
+    <string name="overlay_share_rate">携带率 %1$s</string>
+    <string name="overlay_badge_partial">部分未校准</string>
+    <string name="overlay_badge_threat">未校准·威胁排序</string>
+    <string name="overlay_badge_usage">未校准·使用率</string>
+    <string name="overlay_badge_learnset">未校准·图鉴面</string>
+    <string name="overlay_badge_assumed">推测面</string>
+    <string name="overlay_badge_pool">未校准·技能池</string>
+    <string name="overlay_badge_engine">未校准·引擎面</string>
+
+    <!-- ADR-269 第九批：首发选择面板（程序化 View，用 context.getString） -->
+    <string name="lineup_title_detecting">首发选择 · 识别中</string>
+    <string name="lineup_title_recognized">首发选择 · 识别阵容</string>
+    <string name="lineup_title_visual">首发选择 · 视觉推测（名字可能不准）</string>
+    <string name="lineup_title">首发选择</string>
+    <string name="lineup_detecting">识别中…</string>
+    <string name="lineup_detect_failed">识别失败</string>
+    <string name="lineup_analyzing">正在分析首发…%1$s</string>
+    <string name="lineup_analyze_timeout">分析暂不可用（超时），请点「确认」重试</string>
+    <string name="lineup_tier_detecting">段位：识别中…</string>
+    <string name="lineup_tier_unknown">段位未识别</string>
+    <string name="lineup_tier">段位：%1$s</string>
+    <string name="lineup_tier_unknown_short">段位未知</string>
+    <string name="lineup_calibrated"> · 已标定</string>
+    <string name="lineup_uncalibrated"> · 未校准</string>
+    <string name="lineup_analyze_section">首发分析</string>
+    <string name="lineup_ok">好的</string>
+    <string name="lineup_cancel">取消</string>
+    <string name="lineup_close">关闭</string>
+    <string name="lineup_confirm">确认</string>
+    <string name="lineup_unknown_team">未知队伍</string>
+    <string name="lineup_matched_teams">匹配队伍（%1$d 支）</string>
+    <string name="lineup_resonance"> · 共鸣：%1$s</string>
+    <string name="lineup_random">随机</string>
+    <string name="lineup_empty_slot">空</string>
+    <string name="lineup_debug_title">识别结果 Debug（12 只）</string>
+    <string name="lineup_my_recognized">我方识别</string>
+    <string name="lineup_enemy_recognized">对方识别</string>
+    <string name="lineup_enemy_hidden_toggle">敌方阵容不可见 · 点此手动补全</string>
+    <string name="lineup_enemy_hidden">敌方阵容不可见（大师以下）</string>
+    <string name="lineup_search_hint">输入精灵名称搜索…</string>
+    <string name="lineup_edit_pet">编辑精灵</string>
+    <string name="lineup_back">返回</string>
+    <string name="lineup_low_confidence">低置信</string>
+    <string name="lineup_edit_pet_title">编辑精灵 - %1$s第%2$d只</string>
+    <string name="lineup_random_pet">随机精灵（无确定精灵）</string>
+    <string name="lineup_catalog_not_ready">精灵名录未就绪：请稍候重试，或关闭悬浮助手重新开启</string>
+    <string name="lineup_not_found">未找到，请输入完整名称</string>
+    <string name="lineup_analyze_unavailable_short">分析暂不可用</string>
+    <string name="overlay_enemy_hidden_hint">敌方阵容未公开（大师以下）：仅展示已观测到的 %1$d 只</string>
+    <!-- ADR-313 愿力冲击行（我方确证通道；P2 敌方投影复用同一组文案） -->
+    <string name="overlay_wish_strike_tag_blood">血脉</string>
+    <string name="overlay_wish_strike_tag_projection">推测</string>
+    <string name="overlay_wish_strike_unavailable">本回合不可用</string>
+    <string name="overlay_wish_strike_base">打掉 %1$s%%</string>
+    <string name="overlay_wish_strike_base_range">打掉 %1$s%%（%2$s~%3$s%%）</string>
+    <string name="overlay_wish_strike_counter">应对成功 打掉 %1$s%%</string>
+    <string name="overlay_wish_strike_counter_range">应对成功 打掉 %1$s%%（%2$s~%3$s%%）</string>
+    <string name="overlay_wish_strike_excluded_evolution">已排除：敌方使用进化之力</string>
+    <string name="overlay_wish_strike_excluded_heal">已排除：敌方使用光合治愈（推定）</string>
+</resources>

@@ -1,0 +1,19 @@
+[package]
+name = "capture-stress"
+version = "0.1.0"
+edition = "2021"
+
+# tools/capture_stress — 1-5 Windows 原生捕获链定向压测夹具（§六 唯一例外项）。
+# 依赖与 desktop/src-tauri 生产端保持同源：xcap（内部基于 windows crate）+ base64。
+# 不引第三方 OS 指标库：自身资源经 kernel32/psapi 裸 FFI 采样，保持零新增编译面。
+[dependencies]
+xcap = { version = "0.9", features = ["image"] }
+base64 = "0.22"
+
+[[bin]]
+name = "capture-stress"
+path = "src/main.rs"
+
+# 复刻生产轮询的响应时间特性，必须开优化（debug 会引入非生产失真）
+[profile.release]
+opt-level = 3

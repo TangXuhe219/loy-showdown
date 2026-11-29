@@ -1,0 +1,13 @@
+{
+  "page_id": "plaza_lineup_detail_page",
+  "platform": "web",
+  "page_path": "/lineups/lineup_seed_1",
+  "ready_selector": "body",
+  "locators": {
+    "lineup_back": { "sel": "[data-testid=lineup_back]", "note": "返回阵容广场；数据缺失时错误态不渲染" },
+    "lineup_detail_title": { "sel": "[data-testid=lineup_detail_title]", "note": "阵容标题；数据缺失时错误态不渲染" },
+    "lineup_pets": { "sel": "[data-testid=lineup_pets]", "note": "队伍成员 chips；数据缺失时错误态不渲染" },
+    "lineup_actions": { "sel": "[data-testid=lineup_actions]", "note": "互动栏；数据缺失时错误态不渲染" },
+    "comment_input": { "sel": "[data-testid=comment_input]", "note": "评论输入框；数据缺失时错误态不渲染" }
+  }
+}

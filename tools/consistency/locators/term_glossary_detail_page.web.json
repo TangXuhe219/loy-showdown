@@ -1,0 +1,13 @@
+{
+  "page_id": "term_glossary_detail_page",
+  "platform": "web",
+  "page_path": "/terms/starfall_mark",
+  "ready_selector": "[data-testid=term_name]",
+  "locators": {
+    "back_link": { "sel": "[data-testid=back_link]" },
+    "term_name": { "sel": "[data-testid=term_name]" },
+    "group_badge": { "sel": "[data-testid=group_badge]" },
+    "term_description": { "sel": "[data-testid=term_description]" },
+    "related_empty": { "sel": "[data-testid=related_empty]", "note": "无关联实体时" }
+  }
+}

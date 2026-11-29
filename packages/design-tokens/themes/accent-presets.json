@@ -1,0 +1,17 @@
+{
+  "note": "ADR-274 P2 参数化自定义：accent 受控调色板。全部候选已过「白字/黑字择优 ≥ 4.5:1」，用户不可自由输入色值。",
+  "presets": [
+    { "id": "mist", "color": "#5E7EA2", "name": { "zh-CN": "雾蓝", "en": "Mist" } },
+    { "id": "blue", "color": "#3E6E9E", "name": { "zh-CN": "深海蓝", "en": "Deep Blue" } },
+    { "id": "teal", "color": "#2F8C7A", "name": { "zh-CN": "青碧", "en": "Teal" } },
+    { "id": "green", "color": "#4E8A4A", "name": { "zh-CN": "苔绿", "en": "Moss" } },
+    { "id": "olive", "color": "#6B7F3E", "name": { "zh-CN": "橄榄", "en": "Olive" } },
+    { "id": "gold", "color": "#8C6B2F", "name": { "zh-CN": "赭金", "en": "Ochre" } },
+    { "id": "orange", "color": "#B5651D", "name": { "zh-CN": "赤陶", "en": "Terracotta" } },
+    { "id": "coffee", "color": "#8A5A3C", "name": { "zh-CN": "咖啡", "en": "Coffee" } },
+    { "id": "brick", "color": "#B04A3C", "name": { "zh-CN": "砖红", "en": "Brick" } },
+    { "id": "berry", "color": "#A8456F", "name": { "zh-CN": "莓红", "en": "Berry" } },
+    { "id": "violet", "color": "#7A4E9E", "name": { "zh-CN": "紫晶", "en": "Violet" } },
+    { "id": "graphite", "color": "#4A5568", "name": { "zh-CN": "石墨", "en": "Graphite" } }
+  ]
+}

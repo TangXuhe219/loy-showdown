@@ -1,0 +1,38 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!-- The INTERNET permission is required for development. Specifically,
+         the Flutter tool needs it to communicate with the running application
+         to allow setting breakpoints, to provide hot reload, etc.
+    -->
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- 本地开发调试：允许明文 HTTP（访问开发机 Docker battle-server，见
+         res/xml/network_security_config_debug.xml）。仅 debug 构建生效，
+         release 构建使用主 manifest 的默认网络安全配置（仅 HTTPS）。
+
+         2026-11-29：补 tools:replace —— main manifest 已声明同属性，缺少本声明时
+         manifest merger 直接失败（debug 变体长期未构建，CI 首次跑出来）。 -->
+    <application
+        android:networkSecurityConfig="@xml/network_security_config_debug"
+        tools:replace="android:networkSecurityConfig">
+        <!-- 仅 debug：推断页离线预览宿主（ADR-206 B3 版式验收，release 不含）。 -->
+        <activity
+            android:name=".overlay.InferencePreviewActivity"
+            android:exported="true"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:theme="@style/Theme.AppCompat.NoActionBar" />
+
+        <!-- ADR-385（2026-11-22）：debug 保留旧 native UI 的第二启动图标，
+             便于继续用开发者页/内部工具；发布版主界面只有 WebShellActivity。 -->
+        <activity-alias
+            android:name=".DebugNativeLauncher"
+            android:targetActivity=".MainActivity"
+            android:exported="true"
+            android:label="Loy Native (debug)">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+    </application>
+</manifest>

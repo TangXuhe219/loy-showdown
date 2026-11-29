@@ -1,0 +1,16 @@
+{
+  "page_id": "battle_detail_page",
+  "platform": "web",
+  "page_path": "/battles/1",
+  "ready_selector": "[data-testid=battle_detail_title]",
+  "locators": {
+    "battle_detail_title": { "sel": "[data-testid=battle_detail_title]" },
+    "battle_header": { "sel": "[data-testid=battle_header]" },
+    "battle_result_badge": { "sel": "[data-testid=battle_result_badge]" },
+    "battle_meta": { "sel": "[data-testid=battle_meta]" },
+    "turns_list": { "sel": "[data-testid=turns_list]" },
+    "turn_block": { "sel": "[data-testid=turn_block]" },
+    "turn_label": { "sel": "[data-testid=turn_label]" },
+    "turn_event": { "sel": "[data-testid=turn_event]" }
+  }
+}

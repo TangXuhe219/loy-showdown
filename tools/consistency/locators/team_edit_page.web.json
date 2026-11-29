@@ -1,0 +1,24 @@
+{
+  "page_id": "team_edit_page",
+  "platform": "web",
+  "page_path": "/teams/team_seed_1",
+  "ready_selector": "[data-testid=team_name]",
+  "local_storage": {
+    "loy.teams.v1": "[{\"id\":\"team_seed_1\",\"name\":\"测试队伍\",\"slots\":[{\"slotId\":\"s1\",\"pet\":null},{\"slotId\":\"s2\",\"pet\":null},{\"slotId\":\"s3\",\"pet\":null},{\"slotId\":\"s4\",\"pet\":null},{\"slotId\":\"s5\",\"pet\":null},{\"slotId\":\"s6\",\"pet\":null}],\"magicId\":null,\"tags\":[],\"description\":\"\",\"updatedAt\":1}]"
+  },
+  "locators": {
+    "back_link": { "sel": "[data-testid=back_link]" },
+    "team_name": { "sel": "[data-testid=team_name]" },
+    "slots_card": { "sel": "[data-testid=slots_card]" },
+    "magic_select": { "sel": "[data-testid=magic_select]" },
+    "slot_item": { "sel": "[data-testid=slot_item]" },
+    "slot_edit_panel": { "sel": "[data-testid=slot_edit_panel]", "note": "选中已填充槽位时显示（条件）" },
+    "nature_label": { "sel": "[data-testid=nature_label]" },
+    "skills_section": { "sel": "[data-testid=skills_section]" },
+    "tags_desc_card": { "sel": "[data-testid=tags_desc_card]" },
+    "team_description": { "sel": "[data-testid=team_description]" },
+    "save_button": { "sel": "[data-testid=save_button]" },
+    "cancel_button": { "sel": "[data-testid=cancel_button]" },
+    "pet_picker": { "sel": "[data-testid=pet_picker]", "note": "点击空槽时弹层（条件）" }
+  }
+}

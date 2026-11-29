@@ -1,0 +1,10 @@
+{
+  "page_id": "tools_hub_page",
+  "platform": "web",
+  "page_path": "/tools",
+  "ready_selector": "[data-testid=entry_card]",
+  "locators": {
+    "appbar": { "sel": "h1" },
+    "entry_card": { "sel": "[data-testid=entry_card]" }
+  }
+}

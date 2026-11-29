@@ -1,0 +1,286 @@
+/**
+ * 文章正文富文本排版（Delta → HTML 注入容器的共享样式，2026-09-03 新增）。
+ *
+ * 背景：index.html 全局 reset `* { margin: 0; padding: 0 }` 会把 h1~h6 / ul / ol /
+ * blockquote / pre / img 等默认排版清零，导致文章详情 / 编辑器预览 / 阵容描述里的
+ * 富文本内容挤成一团（「毛坯」）。本文件为这些容器补齐排版，作用域限定 .article-content。
+ *
+ * 颜色一律消费 CSS 变量（--loy-*），与 tokens.ts 同源、随 data-theme 深浅色切换，
+ * 不硬编码色值（符合 L1-007/008 令牌消费）。
+ */
+.article-content > :first-child {
+  margin-top: 0;
+}
+.article-content > :last-child {
+  margin-bottom: 0;
+}
+.article-content p {
+  margin: 0 0 12px;
+}
+/* 标题层级（与 tokens.json typography 体量对齐：正文 15 → h4 同正文加粗，逐级放大） */
+.article-content h1,
+.article-content h2,
+.article-content h3,
+.article-content h4,
+.article-content h5,
+.article-content h6 {
+  font-weight: 700;
+  color: var(--loy-text);
+  line-height: 1.5;
+  margin: 22px 0 10px;
+}
+.article-content h1 {
+  font-size: 24px;
+  margin-top: 26px;
+}
+.article-content h2 {
+  font-size: 20px;
+  margin-top: 24px;
+}
+.article-content h3 {
+  font-size: 17px;
+}
+.article-content h4,
+.article-content h5,
+.article-content h6 {
+  font-size: 15px;
+}
+.article-content ul,
+.article-content ol {
+  margin: 0 0 12px;
+  padding-left: 22px;
+}
+.article-content li {
+  margin: 4px 0;
+}
+.article-content blockquote {
+  margin: 0 0 14px;
+  padding: 10px 14px;
+  background: var(--loy-surface-2);
+  border-left: 3px solid var(--loy-primary);
+  border-radius: 0 8px 8px 0;
+  color: var(--loy-text-2);
+}
+.article-content pre {
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  background: var(--loy-surface-2);
+  border-radius: 8px;
+  overflow-x: auto;
+  line-height: 1.6;
+  font-size: 13px;
+}
+.article-content code {
+  font-family: Consolas, 'Menlo', 'Courier New', monospace;
+  background: var(--loy-surface-2);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+}
+.article-content pre code {
+  padding: 0;
+  background: transparent;
+  border-radius: 0;
+  font-size: inherit;
+}
+.article-content a {
+  color: var(--loy-primary);
+  text-decoration: none;
+}
+.article-content a:hover {
+  text-decoration: underline;
+}
+/* 2026-11-21：B 站链接解析出标题后的呈现（用户口径：蓝字 + 下划线常显，
+   hover 保持下划线；未解析成功时仍按普通 a 样式显示 URL 原文）。 */
+.article-content a.article-link-preview {
+  color: var(--loy-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.article-content a.article-link-preview:hover {
+  text-decoration: underline;
+}
+.article-content img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
+  margin: 6px 0;
+}
+.article-content hr {
+  border: none;
+  border-top: 1px solid var(--loy-border);
+  margin: 16px 0;
+}
+/* 2026-09-04：行内加粗显式声明（HarmonyOS Sans 常规体重差异小，避免「加粗感知不强」） */
+.article-content strong {
+  font-weight: 700;
+  color: var(--loy-text);
+}
+.article-content em {
+  font-style: italic;
+}
+/* 2026-09-04：表格排版（Android/服务端 Delta table 数据在 Web 端的渲染样式）
+   2026-10-26：外层横向滚动容器 + 单元格最小宽度——窄屏不再把 7 列表格压成一列一字，
+   超出容器宽度时整表横向滚动（桌面端仍 100% 铺满，不改变既有观感）。 */
+.article-content .article-table-scroll {
+  margin: 0 0 14px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.article-content .article-table-scroll:focus-visible {
+  outline: 2px solid var(--loy-primary);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+.article-content table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0;
+  font-size: 13px;
+  overflow: hidden;
+  border-radius: 8px;
+}
+.article-content th,
+.article-content td {
+  border: 1px solid var(--loy-border);
+  padding: 8px 12px;
+  text-align: left;
+  vertical-align: top;
+  word-break: break-word;
+}
+/* 最小列宽：列数多时由整表撑开并横向滚动，而不是压扁每列。 */
+.article-content .article-table-scroll th,
+.article-content .article-table-scroll td {
+  min-width: 96px;
+}
+.article-content thead th {
+  background: var(--loy-surface-2);
+  font-weight: 700;
+  color: var(--loy-text);
+}
+.article-content tbody tr:nth-child(even) {
+  background: var(--loy-surface);
+}
+/* 2026-09-04：游戏资源引用（game embed）——对齐 Flutter GameEmbedWidget 行内「图标 + 名称」。
+   占位 <span class="article-game-embed">（deltaToHtml 注入）由渲染层水合为
+   <span class="article-game-embed-card">；两者视觉一致：行内「资源图标 + 品牌色下划线名称」，
+   无卡片背景/边框/类别徽标（对齐 Flutter，非大卡片/胶囊）。图标缺失时仅名称（对齐 Flutter 降级）。 */
+.article-content .article-game-embed,
+.article-content .article-game-embed-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  vertical-align: middle;
+  margin: 0 2px;
+  flex-shrink: 0;
+}
+.article-content .article-game-embed[role='button'],
+.article-content .article-game-embed-card[role='button'] {
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+}
+.article-content .article-game-embed[role='button']:hover,
+.article-content .article-game-embed-card[role='button']:hover {
+  opacity: 0.78;
+}
+.article-content .article-game-embed-name {
+  color: var(--loy-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  font-size: 1em;
+  line-height: 1.4;
+}
+.article-content .article-game-embed-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--loy-surface-2);
+  color: var(--loy-primary);
+  font-size: 0.72em;
+  flex-shrink: 0;
+}
+.article-content .article-game-embed-icon img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  margin: 0;
+  border-radius: 0;
+}
+
+/* ── 2026-09-18：AI 助手消息区（E-30）───────────────────────────────────────
+   Markdown 容器 = `.article-content.ai-markdown`（见 components/aiAssistant/AiMarkdown.tsx），
+   段落 / 标题 / 列表 / 引用排版直接复用上方规则，此处只补两件事：
+   ① **气泡内体量收敛**：气泡正文已是 bodySmall，代码块须再弱一档并加描边，
+      否则与气泡面（--loy-surface-2）同底色会糊成一片；
+   ② **语法高亮配色**：`rehype-highlight` 注入的 `hljs-*` 类发生在 `rehype-sanitize`
+      **之后**，属可信展示结构，故类名**无需**写进消毒白名单。
+   颜色一律消费 `--loy-*`；注意 index.html 的 :root 未定义
+   --loy-error / --loy-warning / --loy-success / --loy-accent（仅 [data-theme='dark'] 覆盖），
+   故这几档**必须带兜底值**（取值与 tokens.ts 一致），否则浅色主题下高亮会失色。 */
+.ai-markdown pre {
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  background: var(--loy-surface);
+  border: 1px solid var(--loy-border);
+  font-size: 12.5px;
+}
+.ai-markdown code {
+  background: var(--loy-surface);
+}
+/* 代码块内首行不再叠一层外边距，避免与 pre 的 padding 视觉翻倍 */
+.ai-markdown pre code > :first-child {
+  margin-top: 0;
+}
+/* 高亮配色（语义映射：关键字→品牌色，字符串→确认色，数字→警示色，注释→最弱文字色） */
+.ai-markdown .hljs-comment,
+.ai-markdown .hljs-quote {
+  color: var(--loy-text-3);
+  font-style: italic;
+}
+.ai-markdown .hljs-keyword,
+.ai-markdown .hljs-selector-tag,
+.ai-markdown .hljs-literal,
+.ai-markdown .hljs-doctag,
+.ai-markdown .hljs-name,
+.ai-markdown .hljs-section {
+  color: var(--loy-primary);
+  font-weight: 600;
+}
+.ai-markdown .hljs-string,
+.ai-markdown .hljs-addition,
+.ai-markdown .hljs-symbol,
+.ai-markdown .hljs-bullet,
+.ai-markdown .hljs-attribute,
+.ai-markdown .hljs-attr,
+.ai-markdown .hljs-title {
+  color: var(--loy-success, #64bb5c);
+}
+.ai-markdown .hljs-number,
+.ai-markdown .hljs-regexp,
+.ai-markdown .hljs-variable,
+.ai-markdown .hljs-template-variable,
+.ai-markdown .hljs-link {
+  color: var(--loy-warning, #ed6f21);
+}
+.ai-markdown .hljs-built_in,
+.ai-markdown .hljs-builtin-name,
+.ai-markdown .hljs-type,
+.ai-markdown .hljs-class .hljs-title {
+  color: var(--loy-accent, #ed6f21);
+}
+.ai-markdown .hljs-meta,
+.ai-markdown .hljs-deletion {
+  color: var(--loy-error, #e84026);
+}
+.ai-markdown .hljs-emphasis {
+  font-style: italic;
+}
+.ai-markdown .hljs-strong {
+  font-weight: 700;
+}
+

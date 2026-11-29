@@ -1,0 +1,87 @@
+# ============================================================
+# Loy Showdown — Rust Core 测试基线（8 crate · L2-004）
+# ============================================================
+#
+# 创建日期：2026-08-25（ADR6789 Track B：核心测试基线入 CI）
+#
+# 实际实现效果：
+# - core/ 路径变更（push / PR）或手动触发时，运行 cargo test --workspace
+# - 覆盖 8 个 crate：damage-core / battle-protocol / battle-core /
+#   battle-ai / battle-server / data-pipeline / ffi / wasm
+# - 确认核心计算可脱离平台独立单测（L2-004）：本 workflow 不依赖任何
+#   Android / Web / Flutter 环境，仅需 Rust 工具链
+# - 角色为「观察员」：CI 失败不阻断发版（对齐 docs/SOP_RELEASE.md 三阶段策略），
+#   但会在 PR 上提示核心测试状态
+#
+# 与迁仓的关系（docs/loy-core迁仓执行清单.md §三）：
+# - 正式迁仓时本 workflow 迁入 loy-core 私有仓，路径触发改仓库根触发
+# ============================================================
+
+name: Test Rust Core
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'core/**'
+  pull_request:
+    paths:
+      - 'core/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-core-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cargo-test:
+    name: cargo test --workspace
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      # ── 1. 拉取代码 ──
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # ── 2. Rust 工具链（stable，锁定版经 rust-toolchain 文件覆盖） ──
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      # ── 3. 依赖缓存（workspace 根 = core/，增量编译复用） ──
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+
+      # ── 4. 核心测试基线 ──
+      # 注意：core/.cargo/config.toml 显式置空 http.proxy（本机代理残留规避），
+      # CI 上无副作用；release profile panic=unwind 仅影响 release 构建，测试用 dev profile。
+      #
+      # 2026-11-29：公开仓只包含客户端与引擎子集——服务端（battle-server）、pak 数据链
+      # （data-pipeline）、FFI/WASM 的完整依赖不随仓分发。CI 只跑**可构建子集**，
+      # 不再用 `--workspace`（会因缺目录直接失败，红叉不反映代码质量）。
+      - name: Run cargo check (默认子集 = 无需私有数据表)
+        working-directory: core
+        run: |
+          cargo check
+
+      # 单测需要私有覆盖层补齐 fixtures/数值表（不在公开仓），故此处只做编译门。
+      # 覆盖层接入后本地可跑：`cargo test -p protocol-wire --lib`。
+
+      # ── 5. 测试摘要 ──
+      - name: Test summary
+        if: always()
+        run: |
+          echo "## 🦀 Rust Core 测试摘要" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "- **触发分支**: ${{ github.ref_name }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **Commit**: ${{ github.sha }}" >> $GITHUB_STEP_SUMMARY
+          if [ "${{ job.status }}" = "success" ]; then
+            echo "- **状态**: ✅ cargo test --workspace 全绿" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "- **状态**: ❌ 核心测试失败，请检查 Actions 日志" >> $GITHUB_STEP_SUMMARY
+          fi

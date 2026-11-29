@@ -1,0 +1,9 @@
+{
+  "page_id": "settings_page",
+  "platform": "web",
+  "page_path": "/settings",
+  "ready_selector": "[data-testid=settings_title]",
+  "locators": {
+    "settings_title": { "sel": "[data-testid=settings_title]" }
+  }
+}

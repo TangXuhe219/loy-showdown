@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 8.0+ 自适应图标：前景层(主体) + 背景层(品牌色)。
+     - foreground: 引用 mipmap 下的 ic_launcher_foreground drawable
+     - background: 引用 values 中的 ic_launcher_background 颜色
+     系统按启动器形状自动裁剪外层 18dp 边距区域。 -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/ic_launcher_background" />
+    <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+</adaptive-icon>

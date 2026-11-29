@@ -1,0 +1,9929 @@
+{
+  "schema": "voice_terms/v1",
+  "source": {
+    "data_package_build": "1ca5484df",
+    "data_package_version": "2.0.64",
+    "generated_at": "",
+    "counts": {
+      "mechanic": 267,
+      "pet": 524,
+      "skill": 606,
+      "trait": 255
+    },
+    "aliases_merged": 0
+  },
+  "terms": [
+    {
+      "text": "一窝蜂",
+      "canonical": "一窝蜂",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "上岸蛙",
+      "canonical": "上岸蛙",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "不咕钟",
+      "canonical": "不咕钟",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "丢丢",
+      "canonical": "丢丢",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "乌拉塔",
+      "canonical": "乌拉塔",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "乌达",
+      "canonical": "乌达",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "乐乐鲨",
+      "canonical": "乐乐鲨",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "乖乖鹄",
+      "canonical": "乖乖鹄",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "九尾狐",
+      "canonical": "九尾狐",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "九幽菇",
+      "canonical": "九幽菇",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "书卷守护",
+      "canonical": "书卷守护",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "书魔虫",
+      "canonical": "书魔虫",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "云梦豚",
+      "canonical": "云梦豚",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "仪使者",
+      "canonical": "仪使者",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "仪式之星",
+      "canonical": "仪式之星",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "仪式巨像",
+      "canonical": "仪式巨像",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "伊兰亚龙",
+      "canonical": "伊兰亚龙",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "伊贝儿",
+      "canonical": "伊贝儿",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "伊贝粉粉",
+      "canonical": "伊贝粉粉",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "伊雷龙",
+      "canonical": "伊雷龙",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "伏地兽",
+      "canonical": "伏地兽",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "优优",
+      "canonical": "优优",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "光纤兽",
+      "canonical": "光纤兽",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "克莱因龙",
+      "canonical": "克莱因龙",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "公平鸽",
+      "canonical": "公平鸽",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "兽花蕾",
+      "canonical": "兽花蕾",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "冥古龙",
+      "canonical": "冥古龙",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "冬羽雀",
+      "canonical": "冬羽雀",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "冬虫夏瓜",
+      "canonical": "冬虫夏瓜",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "冰封怨灵",
+      "canonical": "冰封怨灵",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "冰钻布鲁斯",
+      "canonical": "冰钻布鲁斯",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "凡雀",
+      "canonical": "凡雀",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "凡鹰",
+      "canonical": "凡鹰",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "刨雪鹅",
+      "canonical": "刨雪鹅",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "利灯鱼",
+      "canonical": "利灯鱼",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "刺电环",
+      "canonical": "刺电环",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "刺盔虫",
+      "canonical": "刺盔虫",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "刺轮砣",
+      "canonical": "刺轮砣",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "加尔",
+      "canonical": "加尔",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "加油海葵",
+      "canonical": "加油海葵",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "加油蟹",
+      "canonical": "加油蟹",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "加灵",
+      "canonical": "加灵",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "加益",
+      "canonical": "加益",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "动力猿",
+      "canonical": "动力猿",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "化蝶",
+      "canonical": "化蝶",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "十字蛙",
+      "canonical": "十字蛙",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "十字蝌蚪",
+      "canonical": "十字蝌蚪",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "千棘盔",
+      "canonical": "千棘盔",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "半朽蜜果灵",
+      "canonical": "半朽蜜果灵",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "卡卡虫",
+      "canonical": "卡卡虫",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "卡拉波斯",
+      "canonical": "卡拉波斯",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "卡波",
+      "canonical": "卡波",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "卡洛儿",
+      "canonical": "卡洛儿",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "卡瓦重",
+      "canonical": "卡瓦重",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "卷毛鸭",
+      "canonical": "卷毛鸭",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "卷胡巨獭",
+      "canonical": "卷胡巨獭",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "厉毒修萝",
+      "canonical": "厉毒修萝",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "厉毒小萝",
+      "canonical": "厉毒小萝",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "友爱天天",
+      "canonical": "友爱天天",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "友爱星飞",
+      "canonical": "友爱星飞",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "双灯鱼",
+      "canonical": "双灯鱼",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "古卷匣魔像",
+      "canonical": "古卷匣魔像",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "古卷执政官",
+      "canonical": "古卷执政官",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "古啦多",
+      "canonical": "古啦多",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "古钟蛇",
+      "canonical": "古钟蛇",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "叮叮卯",
+      "canonical": "叮叮卯",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "叮叮恶魔",
+      "canonical": "叮叮恶魔",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "可爱猿",
+      "canonical": "可爱猿",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "可立鸡",
+      "canonical": "可立鸡",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "叶眼魔",
+      "canonical": "叶眼魔",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "号儿鱼",
+      "canonical": "号儿鱼",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "吸泥鸥",
+      "canonical": "吸泥鸥",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "呆小路",
+      "canonical": "呆小路",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "呼呼猪",
+      "canonical": "呼呼猪",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "咔咔壳",
+      "canonical": "咔咔壳",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "咔咔羽毛",
+      "canonical": "咔咔羽毛",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "咔咔雀",
+      "canonical": "咔咔雀",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "咔咔鸟",
+      "canonical": "咔咔鸟",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "咕咕帽",
+      "canonical": "咕咕帽",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "咕德帽帽",
+      "canonical": "咕德帽帽",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "咬咬小子",
+      "canonical": "咬咬小子",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "哭哭菇",
+      "canonical": "哭哭菇",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "喵呜",
+      "canonical": "喵呜",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "喵喵",
+      "canonical": "喵喵",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "嗜光嗡嗡",
+      "canonical": "嗜光嗡嗡",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "嗜波螺",
+      "canonical": "嗜波螺",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "嘟嘟煲",
+      "canonical": "嘟嘟煲",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "嘟嘟锅",
+      "canonical": "嘟嘟锅",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "噼啪鸟",
+      "canonical": "噼啪鸟",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "圆号鱼",
+      "canonical": "圆号鱼",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "圆环鲸羽",
+      "canonical": "圆环鲸羽",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "圆眼蜘蛛",
+      "canonical": "圆眼蜘蛛",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "圣代甜甜",
+      "canonical": "圣代甜甜",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "圣凯布米龙",
+      "canonical": "圣凯布米龙",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "圣剑侍从",
+      "canonical": "圣剑侍从",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "圣羽翼王",
+      "canonical": "圣羽翼王",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "地底银鳞",
+      "canonical": "地底银鳞",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "地绡银龙",
+      "canonical": "地绡银龙",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "地银链",
+      "canonical": "地银链",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "地鼠",
+      "canonical": "地鼠",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "墨鱿士",
+      "canonical": "墨鱿士",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "声波缇塔",
+      "canonical": "声波缇塔",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "壳乙螺",
+      "canonical": "壳乙螺",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "壳栗丝鼠",
+      "canonical": "壳栗丝鼠",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "多啦多",
+      "canonical": "多啦多",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "多多",
+      "canonical": "多多",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "多彩方方",
+      "canonical": "多彩方方",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "多菇丁",
+      "canonical": "多菇丁",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "多西",
+      "canonical": "多西",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "夜宿颅",
+      "canonical": "夜宿颅",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "夜枭",
+      "canonical": "夜枭",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "夜游魔",
+      "canonical": "夜游魔",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "大头骨龙",
+      "canonical": "大头骨龙",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "大耳帽兜",
+      "canonical": "大耳帽兜",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "奇丽叶",
+      "canonical": "奇丽叶",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "奇丽花",
+      "canonical": "奇丽花",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "奇丽草",
+      "canonical": "奇丽草",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "奔乐鹿",
+      "canonical": "奔乐鹿",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "奔波鼠",
+      "canonical": "奔波鼠",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "学院呱呱",
+      "canonical": "学院呱呱",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "守夜烛",
+      "canonical": "守夜烛",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "宝藏小狐",
+      "canonical": "宝藏小狐",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "宝藏沙狐",
+      "canonical": "宝藏沙狐",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "寂灭骨龙",
+      "canonical": "寂灭骨龙",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "寒音蛇",
+      "canonical": "寒音蛇",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "小丑兔",
+      "canonical": "小丑兔",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "小丑公爵",
+      "canonical": "小丑公爵",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "小丑豆豆",
+      "canonical": "小丑豆豆",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "小冥龙",
+      "canonical": "小冥龙",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "小剪影",
+      "canonical": "小剪影",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "小勇狮",
+      "canonical": "小勇狮",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "小夜",
+      "canonical": "小夜",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "小帕尔",
+      "canonical": "小帕尔",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "小怂猫",
+      "canonical": "小怂猫",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "小星光",
+      "canonical": "小星光",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "小浣蛋",
+      "canonical": "小浣蛋",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "小灵菇",
+      "canonical": "小灵菇",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "小灵面",
+      "canonical": "小灵面",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "小独角兽",
+      "canonical": "小独角兽",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "小狮鹫",
+      "canonical": "小狮鹫",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "小甲虫",
+      "canonical": "小甲虫",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "小电企鹅",
+      "canonical": "小电企鹅",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "小皮球",
+      "canonical": "小皮球",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "小箱怪",
+      "canonical": "小箱怪",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "小绒茧",
+      "canonical": "小绒茧",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "小翼龙",
+      "canonical": "小翼龙",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "小草虫",
+      "canonical": "小草虫",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "小雪人",
+      "canonical": "小雪人",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "小鹬",
+      "canonical": "小鹬",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "小黑猫",
+      "canonical": "小黑猫",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "小鼓象",
+      "canonical": "小鼓象",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "小鼠獭",
+      "canonical": "小鼠獭",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "尖嘴狐仙",
+      "canonical": "尖嘴狐仙",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "尖角蜘蛛",
+      "canonical": "尖角蜘蛛",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "岚鸟",
+      "canonical": "岚鸟",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "巨噬针鼹",
+      "canonical": "巨噬针鼹",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "巨灵石",
+      "canonical": "巨灵石",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "巨鼓象",
+      "canonical": "巨鼓象",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "布克棱岩",
+      "canonical": "布克棱岩",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "布是岩",
+      "canonical": "布是岩",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "布是石",
+      "canonical": "布是石",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "布灵",
+      "canonical": "布灵",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "布灵布灵",
+      "canonical": "布灵布灵",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "布瓜蝌",
+      "canonical": "布瓜蝌",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "布鲁斯",
+      "canonical": "布鲁斯",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "帅帅魔偶",
+      "canonical": "帅帅魔偶",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "帕尔萨斯",
+      "canonical": "帕尔萨斯",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "帕帕斯卡",
+      "canonical": "帕帕斯卡",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "帽兜娃娃",
+      "canonical": "帽兜娃娃",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "幻影灵菇",
+      "canonical": "幻影灵菇",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "幻灵菇",
+      "canonical": "幻灵菇",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "幻雪兽",
+      "canonical": "幻雪兽",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "幽冥眼",
+      "canonical": "幽冥眼",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "幽影树",
+      "canonical": "幽影树",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "幽星光",
+      "canonical": "幽星光",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "幽铃",
+      "canonical": "幽铃",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "库多西",
+      "canonical": "库多西",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "彩玉球形态",
+      "canonical": "彩玉球形态",
+      "kind": "pet",
+      "weight": 520
+    },
+    {
+      "text": "彩蝶鲨",
+      "canonical": "彩蝶鲨",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "影子剪纸",
+      "canonical": "影子剪纸",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "影狸",
+      "canonical": "影狸",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "徘徊爪爪",
+      "canonical": "徘徊爪爪",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "快鳍鱼",
+      "canonical": "快鳍鱼",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "忽幽狸",
+      "canonical": "忽幽狸",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "怒目怂猫",
+      "canonical": "怒目怂猫",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "怖哭菇",
+      "canonical": "怖哭菇",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "怖须菇",
+      "canonical": "怖须菇",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "急急急鸭",
+      "canonical": "急急急鸭",
+      "kind": "pet",
+      "weight": 520
+    },
+    {
+      "text": "恶魔叮",
+      "canonical": "恶魔叮",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "恶魔狼",
+      "canonical": "恶魔狼",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "恶魔红钻",
+      "canonical": "恶魔红钻",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "护主犬",
+      "canonical": "护主犬",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "抱枕松鼠",
+      "canonical": "抱枕松鼠",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "抹茶布丁",
+      "canonical": "抹茶布丁",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "拉特",
+      "canonical": "拉特",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "捕尘长绒",
+      "canonical": "捕尘长绒",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "摇铃魔偶",
+      "canonical": "摇铃魔偶",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "斑斑",
+      "canonical": "斑斑",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "斑枭",
+      "canonical": "斑枭",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "新月狼灵",
+      "canonical": "新月狼灵",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "新月鹭",
+      "canonical": "新月鹭",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "旋叶虫",
+      "canonical": "旋叶虫",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "星云旅者",
+      "canonical": "星云旅者",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "星光狮",
+      "canonical": "星光狮",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "星尘虫",
+      "canonical": "星尘虫",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "星星眼",
+      "canonical": "星星眼",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "春兔",
+      "canonical": "春兔",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "春团",
+      "canonical": "春团",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "春花兔",
+      "canonical": "春花兔",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "晕晕鸡",
+      "canonical": "晕晕鸡",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "晶尾蝎",
+      "canonical": "晶尾蝎",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "晶石蜗",
+      "canonical": "晶石蜗",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "智辉章脑",
+      "canonical": "智辉章脑",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "暗影灵面",
+      "canonical": "暗影灵面",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "暮星辰",
+      "canonical": "暮星辰",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "曜星光",
+      "canonical": "曜星光",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "月亮砣",
+      "canonical": "月亮砣",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "月使鹭纳",
+      "canonical": "月使鹭纳",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "月牙雪熊",
+      "canonical": "月牙雪熊",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "月辉鹭",
+      "canonical": "月辉鹭",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "朔夜伊芙",
+      "canonical": "朔夜伊芙",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "未完虫",
+      "canonical": "未完虫",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "机幕方舟",
+      "canonical": "机幕方舟",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "机械方方",
+      "canonical": "机械方方",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "杏黄百合",
+      "canonical": "杏黄百合",
+      "kind": "pet",
+      "weight": 520
+    },
+    {
+      "text": "杨桃巧克力口味",
+      "canonical": "杨桃巧克力口味",
+      "kind": "pet",
+      "weight": 520
+    },
+    {
+      "text": "杨桃抹茶口味",
+      "canonical": "杨桃抹茶口味",
+      "kind": "pet",
+      "weight": 520
+    },
+    {
+      "text": "杨桃草莓口味",
+      "canonical": "杨桃草莓口味",
+      "kind": "pet",
+      "weight": 520
+    },
+    {
+      "text": "杨桃饰品",
+      "canonical": "杨桃饰品",
+      "kind": "pet",
+      "weight": 520
+    },
+    {
+      "text": "松仔",
+      "canonical": "松仔",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "松叶羊",
+      "canonical": "松叶羊",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "板板壳",
+      "canonical": "板板壳",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "果冻",
+      "canonical": "果冻",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "果实立方人",
+      "canonical": "果实立方人",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "柴渣虫",
+      "canonical": "柴渣虫",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "栗鼠",
+      "canonical": "栗鼠",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "格兰球",
+      "canonical": "格兰球",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "格兰种子",
+      "canonical": "格兰种子",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "格兰花",
+      "canonical": "格兰花",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "梦悠悠",
+      "canonical": "梦悠悠",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "梦想三三",
+      "canonical": "梦想三三",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "梦游",
+      "canonical": "梦游",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "棋棋",
+      "canonical": "棋棋",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "棋祈督",
+      "canonical": "棋祈督",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "棋绮后",
+      "canonical": "棋绮后",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "棋骑士",
+      "canonical": "棋骑士",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "棋齐垒",
+      "canonical": "棋齐垒",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "森巨人",
+      "canonical": "森巨人",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "森蛮人",
+      "canonical": "森蛮人",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "森豆丁",
+      "canonical": "森豆丁",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "椰浆布丁",
+      "canonical": "椰浆布丁",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "樱桃巧克力口味",
+      "canonical": "樱桃巧克力口味",
+      "kind": "pet",
+      "weight": 520
+    },
+    {
+      "text": "樱桃抹茶口味",
+      "canonical": "樱桃抹茶口味",
+      "kind": "pet",
+      "weight": 520
+    },
+    {
+      "text": "樱桃草莓口味",
+      "canonical": "樱桃草莓口味",
+      "kind": "pet",
+      "weight": 520
+    },
+    {
+      "text": "樱桃饰品",
+      "canonical": "樱桃饰品",
+      "kind": "pet",
+      "weight": 520
+    },
+    {
+      "text": "武者鸡",
+      "canonical": "武者鸡",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "毛头小蛛",
+      "canonical": "毛头小蛛",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "毛毛",
+      "canonical": "毛毛",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "气球猫",
+      "canonical": "气球猫",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "水泡壳",
+      "canonical": "水泡壳",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "水滴蛇",
+      "canonical": "水滴蛇",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "水灵",
+      "canonical": "水灵",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "水蓝蓝",
+      "canonical": "水蓝蓝",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "水蛇锁",
+      "canonical": "水蛇锁",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "沉金兽",
+      "canonical": "沉金兽",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "沙咔蟹",
+      "canonical": "沙咔蟹",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "治愈兔",
+      "canonical": "治愈兔",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "波多西",
+      "canonical": "波多西",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "波波拉",
+      "canonical": "波波拉",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "波波螺",
+      "canonical": "波波螺",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "泥吼牙",
+      "canonical": "泥吼牙",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "洋红沙丁",
+      "canonical": "洋红沙丁",
+      "kind": "pet",
+      "weight": 520
+    },
+    {
+      "text": "流明坎德拉",
+      "canonical": "流明坎德拉",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "流浪鼠",
+      "canonical": "流浪鼠",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "测风蝉",
+      "canonical": "测风蝉",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "海枝枝",
+      "canonical": "海枝枝",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "海盔虫",
+      "canonical": "海盔虫",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "海神球形态",
+      "canonical": "海神球形态",
+      "kind": "pet",
+      "weight": 520
+    },
+    {
+      "text": "海豹战士",
+      "canonical": "海豹战士",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "海豹船长",
+      "canonical": "海豹船长",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "消波螺",
+      "canonical": "消波螺",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "深渊蛙",
+      "canonical": "深渊蛙",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "深蓝鲸",
+      "canonical": "深蓝鲸",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "混乱鱿彩",
+      "canonical": "混乱鱿彩",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "游蛇魔使",
+      "canonical": "游蛇魔使",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "溯源钟",
+      "canonical": "溯源钟",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "滴廿豚",
+      "canonical": "滴廿豚",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "滴溜豚",
+      "canonical": "滴溜豚",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "火尾战士",
+      "canonical": "火尾战士",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "火尾瓦特",
+      "canonical": "火尾瓦特",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "火巨人",
+      "canonical": "火巨人",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "火焰猿",
+      "canonical": "火焰猿",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "火神",
+      "canonical": "火神",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "火红尾",
+      "canonical": "火红尾",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "火羽",
+      "canonical": "火羽",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "火花",
+      "canonical": "火花",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "火蛮人",
+      "canonical": "火蛮人",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "火豆丁",
+      "canonical": "火豆丁",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "灵狐",
+      "canonical": "灵狐",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "灵羽勇士",
+      "canonical": "灵羽勇士",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "炫光迪迪",
+      "canonical": "炫光迪迪",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "炮米花",
+      "canonical": "炮米花",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "点点",
+      "canonical": "点点",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "炽心勇狮",
+      "canonical": "炽心勇狮",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "炽热猿",
+      "canonical": "炽热猿",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "炽焰狮",
+      "canonical": "炽焰狮",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "烈火守护",
+      "canonical": "烈火守护",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "烈钻鸟",
+      "canonical": "烈钻鸟",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "烟花伯爵",
+      "canonical": "烟花伯爵",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "烟花团",
+      "canonical": "烟花团",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "热团团",
+      "canonical": "热团团",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "焰火",
+      "canonical": "焰火",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "焰米龙",
+      "canonical": "焰米龙",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "熔岩布丁",
+      "canonical": "熔岩布丁",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "燃了鸭",
+      "canonical": "燃了鸭",
+      "kind": "pet",
+      "weight": 520
+    },
+    {
+      "text": "燃薪虫",
+      "canonical": "燃薪虫",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "燕尾獭",
+      "canonical": "燕尾獭",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "爆焰仔",
+      "canonical": "爆焰仔",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "爆焰喷喷",
+      "canonical": "爆焰喷喷",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "爬爬",
+      "canonical": "爬爬",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "爵士鹿",
+      "canonical": "爵士鹿",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "牵线木偶",
+      "canonical": "牵线木偶",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "犀角鸟",
+      "canonical": "犀角鸟",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "猴麦仔",
+      "canonical": "猴麦仔",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "獠牙猪",
+      "canonical": "獠牙猪",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "玳塔",
+      "canonical": "玳塔",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "玳龟",
+      "canonical": "玳龟",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "珀尔鼬",
+      "canonical": "珀尔鼬",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "琉璃水母",
+      "canonical": "琉璃水母",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "瑰眼仔",
+      "canonical": "瑰眼仔",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "甜田螺",
+      "canonical": "甜田螺",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "电企鹅",
+      "canonical": "电企鹅",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "电动长颈鹿",
+      "canonical": "电动长颈鹿",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "电咩咩",
+      "canonical": "电咩咩",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "电球咩咩",
+      "canonical": "电球咩咩",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "画像守护",
+      "canonical": "画像守护",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "画精灵",
+      "canonical": "画精灵",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "画间沉铁兽",
+      "canonical": "画间沉铁兽",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "画间法师手",
+      "canonical": "画间法师手",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "疾光千兽",
+      "canonical": "疾光千兽",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "白发懒人",
+      "canonical": "白发懒人",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "白发路路",
+      "canonical": "白发路路",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "白子",
+      "canonical": "白子",
+      "kind": "pet",
+      "weight": 520
+    },
+    {
+      "text": "白棋棋祈督分支",
+      "canonical": "白棋棋祈督分支",
+      "kind": "pet",
+      "weight": 520
+    },
+    {
+      "text": "白棋棋绮后分支",
+      "canonical": "白棋棋绮后分支",
+      "kind": "pet",
+      "weight": 520
+    },
+    {
+      "text": "白棋棋骑士分支",
+      "canonical": "白棋棋骑士分支",
+      "kind": "pet",
+      "weight": 520
+    },
+    {
+      "text": "白棋棋齐垒分支",
+      "canonical": "白棋棋齐垒分支",
+      "kind": "pet",
+      "weight": 520
+    },
+    {
+      "text": "白金独角兽",
+      "canonical": "白金独角兽",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "皇家狮鹫",
+      "canonical": "皇家狮鹫",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "睡铃雪影娃娃",
+      "canonical": "睡铃雪影娃娃",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "瞌睡王",
+      "canonical": "瞌睡王",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "短毛球形态",
+      "canonical": "短毛球形态",
+      "kind": "pet",
+      "weight": 520
+    },
+    {
+      "text": "矮脚爬爬",
+      "canonical": "矮脚爬爬",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "石冠王蜥",
+      "canonical": "石冠王蜥",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "石刺蜥",
+      "canonical": "石刺蜥",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "石石",
+      "canonical": "石石",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "石肤蜥",
+      "canonical": "石肤蜥",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "矿晶虫",
+      "canonical": "矿晶虫",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "碎晶蝎",
+      "canonical": "碎晶蝎",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "碧蓝珊瑚",
+      "canonical": "碧蓝珊瑚",
+      "kind": "pet",
+      "weight": 520
+    },
+    {
+      "text": "神圣狮鹫",
+      "canonical": "神圣狮鹫",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "离心舞者",
+      "canonical": "离心舞者",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "秩序鱿墨",
+      "canonical": "秩序鱿墨",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "稻草人",
+      "canonical": "稻草人",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "稻草守护者",
+      "canonical": "稻草守护者",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "空空颅",
+      "canonical": "空空颅",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "窃光蚊",
+      "canonical": "窃光蚊",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "立方人",
+      "canonical": "立方人",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "章脑丸",
+      "canonical": "章脑丸",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "等一等鸭",
+      "canonical": "等一等鸭",
+      "kind": "pet",
+      "weight": 520
+    },
+    {
+      "text": "粉咩咩",
+      "canonical": "粉咩咩",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "粉星仔",
+      "canonical": "粉星仔",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "粉粉星",
+      "canonical": "粉粉星",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "粉耳星兔",
+      "canonical": "粉耳星兔",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "紫夜",
+      "canonical": "紫夜",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "紫翎鹰",
+      "canonical": "紫翎鹰",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "红丝绒",
+      "canonical": "红丝绒",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "红绒十字",
+      "canonical": "红绒十字",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "绅士鸡",
+      "canonical": "绅士鸡",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "绒仙子",
+      "canonical": "绒仙子",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "绒光优优",
+      "canonical": "绒光优优",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "绒绒",
+      "canonical": "绒绒",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "绿翼鸟",
+      "canonical": "绿翼鸟",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "绿耳松鼠",
+      "canonical": "绿耳松鼠",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "绿草精灵",
+      "canonical": "绿草精灵",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "缇塔",
+      "canonical": "缇塔",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "罗隐",
+      "canonical": "罗隐",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "翠绿纶布",
+      "canonical": "翠绿纶布",
+      "kind": "pet",
+      "weight": 520
+    },
+    {
+      "text": "翠顶夫人",
+      "canonical": "翠顶夫人",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "翡翠水母",
+      "canonical": "翡翠水母",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "翻翻蝠",
+      "canonical": "翻翻蝠",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "翼龙",
+      "canonical": "翼龙",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "耳翎瑰魅",
+      "canonical": "耳翎瑰魅",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "胆小鳗鱼",
+      "canonical": "胆小鳗鱼",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "胡桃王子",
+      "canonical": "胡桃王子",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "脆筒甜甜",
+      "canonical": "脆筒甜甜",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "舞动路路",
+      "canonical": "舞动路路",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "芋香巨角蛛",
+      "canonical": "芋香巨角蛛",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "花影羚羊",
+      "canonical": "花影羚羊",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "花怨鳗",
+      "canonical": "花怨鳗",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "花衣蝶",
+      "canonical": "花衣蝶",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "花魁蜂后",
+      "canonical": "花魁蜂后",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "芽眼魔",
+      "canonical": "芽眼魔",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "苞米仔",
+      "canonical": "苞米仔",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "荆棘电环",
+      "canonical": "荆棘电环",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "草头鸭",
+      "canonical": "草头鸭",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "草衣虫",
+      "canonical": "草衣虫",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "莫比乌乌",
+      "canonical": "莫比乌乌",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "菇菇丁",
+      "canonical": "菇菇丁",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "菊花梨",
+      "canonical": "菊花梨",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "落星虫",
+      "canonical": "落星虫",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "落陨星兔",
+      "canonical": "落陨星兔",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "蒲公英",
+      "canonical": "蒲公英",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "蒲公英娃娃",
+      "canonical": "蒲公英娃娃",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "蓝珠天鹅",
+      "canonical": "蓝珠天鹅",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "蓝莓巧克力口味",
+      "canonical": "蓝莓巧克力口味",
+      "kind": "pet",
+      "weight": 520
+    },
+    {
+      "text": "蓝莓抹茶口味",
+      "canonical": "蓝莓抹茶口味",
+      "kind": "pet",
+      "weight": 520
+    },
+    {
+      "text": "蓝莓草莓口味",
+      "canonical": "蓝莓草莓口味",
+      "kind": "pet",
+      "weight": 520
+    },
+    {
+      "text": "蓝莓饰品",
+      "canonical": "蓝莓饰品",
+      "kind": "pet",
+      "weight": 520
+    },
+    {
+      "text": "蓝蝶鲨",
+      "canonical": "蓝蝶鲨",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "蓬叶虫",
+      "canonical": "蓬叶虫",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "蛋包蛋",
+      "canonical": "蛋包蛋",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "蜜果骸",
+      "canonical": "蜜果骸",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "蝎子王",
+      "canonical": "蝎子王",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "蝴蝶陶陶",
+      "canonical": "蝴蝶陶陶",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "螺旋帕帕",
+      "canonical": "螺旋帕帕",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "蟹蟹椰",
+      "canonical": "蟹蟹椰",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "裘力",
+      "canonical": "裘力",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "裘卡",
+      "canonical": "裘卡",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "裘洛",
+      "canonical": "裘洛",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "西瓜虫",
+      "canonical": "西瓜虫",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "觅觅蝠",
+      "canonical": "觅觅蝠",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "记忆石",
+      "canonical": "记忆石",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "诅咒狼灵",
+      "canonical": "诅咒狼灵",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "豆丁鱼",
+      "canonical": "豆丁鱼",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "豆粒鹅",
+      "canonical": "豆粒鹅",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "象牙球形态",
+      "canonical": "象牙球形态",
+      "kind": "pet",
+      "weight": 520
+    },
+    {
+      "text": "贝加尔",
+      "canonical": "贝加尔",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "贝古斯",
+      "canonical": "贝古斯",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "贝瑟",
+      "canonical": "贝瑟",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "贪食鼹",
+      "canonical": "贪食鼹",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "起来鸭",
+      "canonical": "起来鸭",
+      "kind": "pet",
+      "weight": 520
+    },
+    {
+      "text": "足尖元件",
+      "canonical": "足尖元件",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "蹦床松鼠",
+      "canonical": "蹦床松鼠",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "蹦蹦种子",
+      "canonical": "蹦蹦种子",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "蹦蹦花",
+      "canonical": "蹦蹦花",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "蹦蹦草",
+      "canonical": "蹦蹦草",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "辉光幕机",
+      "canonical": "辉光幕机",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "迪莫",
+      "canonical": "迪莫",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "迷你乌",
+      "canonical": "迷你乌",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "迷迷箱怪",
+      "canonical": "迷迷箱怪",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "逗逗",
+      "canonical": "逗逗",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "遁地鼠",
+      "canonical": "遁地鼠",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "遁鼠",
+      "canonical": "遁鼠",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "邪眼巨魔",
+      "canonical": "邪眼巨魔",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "鄙目鹬",
+      "canonical": "鄙目鹬",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "酷拉",
+      "canonical": "酷拉",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "里奥",
+      "canonical": "里奥",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "里拉鳐",
+      "canonical": "里拉鳐",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "量风碗",
+      "canonical": "量风碗",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "针叶巡林",
+      "canonical": "针叶巡林",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "钨丝贝贝",
+      "canonical": "钨丝贝贝",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "铃兰羊",
+      "canonical": "铃兰羊",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "铆钉毛毛",
+      "canonical": "铆钉毛毛",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "铠甲虫",
+      "canonical": "铠甲虫",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "银月狼王",
+      "canonical": "银月狼王",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "锤头鹳",
+      "canonical": "锤头鹳",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "锥尾羊",
+      "canonical": "锥尾羊",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "长尾火鸟",
+      "canonical": "长尾火鸟",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "长江豚",
+      "canonical": "长江豚",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "闪电环",
+      "canonical": "闪电环",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "闪电鳗鱼",
+      "canonical": "闪电鳗鱼",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "阿布",
+      "canonical": "阿布",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "阿瓦鲨",
+      "canonical": "阿瓦鲨",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "阿米亚特",
+      "canonical": "阿米亚特",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "阿米樱",
+      "canonical": "阿米樱",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "陨星虫",
+      "canonical": "陨星虫",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "障眼魔",
+      "canonical": "障眼魔",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "雅丹鬃",
+      "canonical": "雅丹鬃",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "雪娃娃",
+      "canonical": "雪娃娃",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "雪巨人",
+      "canonical": "雪巨人",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "雪影娃娃",
+      "canonical": "雪影娃娃",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "雪怪",
+      "canonical": "雪怪",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "雪灵",
+      "canonical": "雪灵",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "雪灵兽",
+      "canonical": "雪灵兽",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "雪绒鸟",
+      "canonical": "雪绒鸟",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "雪蛮人",
+      "canonical": "雪蛮人",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "雪豆丁",
+      "canonical": "雪豆丁",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "雪顶布鲁斯",
+      "canonical": "雪顶布鲁斯",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "雷神之子",
+      "canonical": "雷神之子",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "雷鸣小子",
+      "canonical": "雷鸣小子",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "霹雳宝宝",
+      "canonical": "霹雳宝宝",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "霹雳迪迪",
+      "canonical": "霹雳迪迪",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "音碟吼",
+      "canonical": "音碟吼",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "音速犬",
+      "canonical": "音速犬",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "风滚暮虫",
+      "canonical": "风滚暮虫",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "风铃鲨",
+      "canonical": "风铃鲨",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "飞飞钥",
+      "canonical": "飞飞钥",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "食尘短绒",
+      "canonical": "食尘短绒",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "饮雪狂兽",
+      "canonical": "饮雪狂兽",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "香草甜甜",
+      "canonical": "香草甜甜",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "高脚鹬",
+      "canonical": "高脚鹬",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "魔力猫",
+      "canonical": "魔力猫",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "魔眷鸟",
+      "canonical": "魔眷鸟",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "魔翼鸟",
+      "canonical": "魔翼鸟",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "魔草巫灵",
+      "canonical": "魔草巫灵",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "鲸羽",
+      "canonical": "鲸羽",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "鳗尾兽",
+      "canonical": "鳗尾兽",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "鸡麻麻",
+      "canonical": "鸡麻麻",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "鸭吉吉",
+      "canonical": "鸭吉吉",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "黄蜂后",
+      "canonical": "黄蜂后",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "黑化加尔",
+      "canonical": "黑化加尔",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "黑子",
+      "canonical": "黑子",
+      "kind": "pet",
+      "weight": 520
+    },
+    {
+      "text": "黑手浣熊",
+      "canonical": "黑手浣熊",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "黑棋棋祈督分支",
+      "canonical": "黑棋棋祈督分支",
+      "kind": "pet",
+      "weight": 520
+    },
+    {
+      "text": "黑棋棋绮后分支",
+      "canonical": "黑棋棋绮后分支",
+      "kind": "pet",
+      "weight": 520
+    },
+    {
+      "text": "黑棋棋骑士分支",
+      "canonical": "黑棋棋骑士分支",
+      "kind": "pet",
+      "weight": 520
+    },
+    {
+      "text": "黑棋棋齐垒分支",
+      "canonical": "黑棋棋齐垒分支",
+      "kind": "pet",
+      "weight": 520
+    },
+    {
+      "text": "黑猫巫师",
+      "canonical": "黑猫巫师",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "黑羽夫人",
+      "canonical": "黑羽夫人",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "龙头金",
+      "canonical": "龙头金",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "龙嵴金脉",
+      "canonical": "龙嵴金脉",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "龙息帕尔",
+      "canonical": "龙息帕尔",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "龙鱼",
+      "canonical": "龙鱼",
+      "kind": "pet",
+      "weight": 600
+    },
+    {
+      "text": "一拳",
+      "canonical": "一拳",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "三连破",
+      "canonical": "三连破",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "下注",
+      "canonical": "下注",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "不动如山",
+      "canonical": "不动如山",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "不可接触",
+      "canonical": "不可接触",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "丢冰块",
+      "canonical": "丢冰块",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "严霜",
+      "canonical": "严霜",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "丰收",
+      "canonical": "丰收",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "丰饶",
+      "canonical": "丰饶",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "主场优势",
+      "canonical": "主场优势",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "主轴",
+      "canonical": "主轴",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "乘胜追击",
+      "canonical": "乘胜追击",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "乘风",
+      "canonical": "乘风",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "乱打",
+      "canonical": "乱打",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "二律背反",
+      "canonical": "二律背反",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "交叉闪电",
+      "canonical": "交叉闪电",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "仙人掌刺击",
+      "canonical": "仙人掌刺击",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "以毒攻毒",
+      "canonical": "以毒攻毒",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "以重制重",
+      "canonical": "以重制重",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "仰望夜空",
+      "canonical": "仰望夜空",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "休息回复",
+      "canonical": "休息回复",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "传感器",
+      "canonical": "传感器",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "伪造账单",
+      "canonical": "伪造账单",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "伺机而动",
+      "canonical": "伺机而动",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "信息素",
+      "canonical": "信息素",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "俯冲",
+      "canonical": "俯冲",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "俯冲猛击",
+      "canonical": "俯冲猛击",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "借用",
+      "canonical": "借用",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "倾泻",
+      "canonical": "倾泻",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "假冒",
+      "canonical": "假冒",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "假寐",
+      "canonical": "假寐",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "做好事",
+      "canonical": "做好事",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "偷师",
+      "canonical": "偷师",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "偷袭",
+      "canonical": "偷袭",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "充分燃烧",
+      "canonical": "充分燃烧",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "先发制人",
+      "canonical": "先发制人",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "光之矛",
+      "canonical": "光之矛",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "光刃",
+      "canonical": "光刃",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "光合作用",
+      "canonical": "光合作用",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "光球",
+      "canonical": "光球",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "光能聚集",
+      "canonical": "光能聚集",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "入梦",
+      "canonical": "入梦",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "六自由度",
+      "canonical": "六自由度",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "养分回流",
+      "canonical": "养分回流",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "冥想",
+      "canonical": "冥想",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "冥暗诅咒",
+      "canonical": "冥暗诅咒",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "冬至",
+      "canonical": "冬至",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "冰冻光线",
+      "canonical": "冰冻光线",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "冰墙",
+      "canonical": "冰墙",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "冰天雪地",
+      "canonical": "冰天雪地",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "冰捆缚",
+      "canonical": "冰捆缚",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "冰晶坠",
+      "canonical": "冰晶坠",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "冰点",
+      "canonical": "冰点",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "冰爪",
+      "canonical": "冰爪",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "冰蛋壳",
+      "canonical": "冰蛋壳",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "冰裂",
+      "canonical": "冰裂",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "冰锋横扫",
+      "canonical": "冰锋横扫",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "冰锥",
+      "canonical": "冰锥",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "冰雹",
+      "canonical": "冰雹",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "冲撞",
+      "canonical": "冲撞",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "冷冻",
+      "canonical": "冷冻",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "冷凝",
+      "canonical": "冷凝",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "冷风",
+      "canonical": "冷风",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "减压阀",
+      "canonical": "减压阀",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "击鼓传花",
+      "canonical": "击鼓传花",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "分光",
+      "canonical": "分光",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "刺盾",
+      "canonical": "刺盾",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "刺藤",
+      "canonical": "刺藤",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "剧毒",
+      "canonical": "剧毒",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "力量吞噬",
+      "canonical": "力量吞噬",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "力量增效",
+      "canonical": "力量增效",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "加固",
+      "canonical": "加固",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "加大功率",
+      "canonical": "加大功率",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "加油",
+      "canonical": "加油",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "勾魂",
+      "canonical": "勾魂",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "化劲",
+      "canonical": "化劲",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "升龙咆哮",
+      "canonical": "升龙咆哮",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "午夜噪音",
+      "canonical": "午夜噪音",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "压扁",
+      "canonical": "压扁",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "友谊满溢",
+      "canonical": "友谊满溢",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "双响炮",
+      "canonical": "双响炮",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "双星",
+      "canonical": "双星",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "双联脉冲",
+      "canonical": "双联脉冲",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "反击拳",
+      "canonical": "反击拳",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "反弹",
+      "canonical": "反弹",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "取念",
+      "canonical": "取念",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "叠加态",
+      "canonical": "叠加态",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "叠势",
+      "canonical": "叠势",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "叠浪",
+      "canonical": "叠浪",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "可爱",
+      "canonical": "可爱",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "叶绿光束",
+      "canonical": "叶绿光束",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "吃独食",
+      "canonical": "吃独食",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "同频",
+      "canonical": "同频",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "后发制人",
+      "canonical": "后发制人",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "吓退",
+      "canonical": "吓退",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "吞噬",
+      "canonical": "吞噬",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "吨位压制",
+      "canonical": "吨位压制",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "听桥",
+      "canonical": "听桥",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "吹散",
+      "canonical": "吹散",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "吹火",
+      "canonical": "吹火",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "吹炎",
+      "canonical": "吹炎",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "咆哮",
+      "canonical": "咆哮",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "咒火",
+      "canonical": "咒火",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "啃咬",
+      "canonical": "啃咬",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "啄击",
+      "canonical": "啄击",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "啮合传递",
+      "canonical": "啮合传递",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "嗜痛",
+      "canonical": "嗜痛",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "嘲弄",
+      "canonical": "嘲弄",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "噬心",
+      "canonical": "噬心",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "四维降解",
+      "canonical": "四维降解",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "回收",
+      "canonical": "回收",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "回旋踢",
+      "canonical": "回旋踢",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "回旋风暴",
+      "canonical": "回旋风暴",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "困兽",
+      "canonical": "困兽",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "圣龙狂斩",
+      "canonical": "圣龙狂斩",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "地刺",
+      "canonical": "地刺",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "地缚灵",
+      "canonical": "地缚灵",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "地陷",
+      "canonical": "地陷",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "地震",
+      "canonical": "地震",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "坍缩",
+      "canonical": "坍缩",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "坟场搏击",
+      "canonical": "坟场搏击",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "垂死反击",
+      "canonical": "垂死反击",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "埋伏",
+      "canonical": "埋伏",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "增程电池",
+      "canonical": "增程电池",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "壁垒",
+      "canonical": "壁垒",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "复写",
+      "canonical": "复写",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "夏蛰",
+      "canonical": "夏蛰",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "外附传播",
+      "canonical": "外附传播",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "多维击打",
+      "canonical": "多维击打",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "大爆炸",
+      "canonical": "大爆炸",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "天体吸积",
+      "canonical": "天体吸积",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "天光",
+      "canonical": "天光",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "天旋地转",
+      "canonical": "天旋地转",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "天洪",
+      "canonical": "天洪",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "天火",
+      "canonical": "天火",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "奇点",
+      "canonical": "奇点",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "委屈",
+      "canonical": "委屈",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "孢子",
+      "canonical": "孢子",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "孢子爆散",
+      "canonical": "孢子爆散",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "守护咒",
+      "canonical": "守护咒",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "富养化",
+      "canonical": "富养化",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "寒潮",
+      "canonical": "寒潮",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "寒风吹",
+      "canonical": "寒风吹",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "寸拳",
+      "canonical": "寸拳",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "导电撞击",
+      "canonical": "导电撞击",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "小型打劫",
+      "canonical": "小型打劫",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "尾后针",
+      "canonical": "尾后针",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "山火",
+      "canonical": "山火",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "岩土暴击",
+      "canonical": "岩土暴击",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "岩脉崩毁",
+      "canonical": "岩脉崩毁",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "崩拳",
+      "canonical": "崩拳",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "幻象",
+      "canonical": "幻象",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "幽灵爆发",
+      "canonical": "幽灵爆发",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "广播",
+      "canonical": "广播",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "应激反应",
+      "canonical": "应激反应",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "引力偏转",
+      "canonical": "引力偏转",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "引燃",
+      "canonical": "引燃",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "引雷",
+      "canonical": "引雷",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "强制重启",
+      "canonical": "强制重启",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "当头棒喝",
+      "canonical": "当头棒喝",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "彗星",
+      "canonical": "彗星",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "影袭",
+      "canonical": "影袭",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "彼岸之手",
+      "canonical": "彼岸之手",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "徒长",
+      "canonical": "徒长",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "微型斥候",
+      "canonical": "微型斥候",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "心灵洞悉",
+      "canonical": "心灵洞悉",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "快速移动",
+      "canonical": "快速移动",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "念力膨胀",
+      "canonical": "念力膨胀",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "怒火",
+      "canonical": "怒火",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "急中生智",
+      "canonical": "急中生智",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "怨力打击",
+      "canonical": "怨力打击",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "恋恋不舍",
+      "canonical": "恋恋不舍",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "恐吓",
+      "canonical": "恐吓",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "恶作剧",
+      "canonical": "恶作剧",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "恶念交换",
+      "canonical": "恶念交换",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "恶意逃离",
+      "canonical": "恶意逃离",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "恶能量",
+      "canonical": "恶能量",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "惊吓盒子",
+      "canonical": "惊吓盒子",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "惊雷",
+      "canonical": "惊雷",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "惊鸿一瞥",
+      "canonical": "惊鸿一瞥",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "感染病",
+      "canonical": "感染病",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "感电",
+      "canonical": "感电",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "截拳",
+      "canonical": "截拳",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "扇风",
+      "canonical": "扇风",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "打喷嚏",
+      "canonical": "打喷嚏",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "打湿",
+      "canonical": "打湿",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "打雪仗",
+      "canonical": "打雪仗",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "打鼾",
+      "canonical": "打鼾",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "扫尾",
+      "canonical": "扫尾",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "扬尘",
+      "canonical": "扬尘",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "扬沙",
+      "canonical": "扬沙",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "技巧打击",
+      "canonical": "技巧打击",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "抓挠",
+      "canonical": "抓挠",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "投毒",
+      "canonical": "投毒",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "折射",
+      "canonical": "折射",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "折线冲击",
+      "canonical": "折线冲击",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "抛石",
+      "canonical": "抛石",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "报复",
+      "canonical": "报复",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "抽枝",
+      "canonical": "抽枝",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "拆卸",
+      "canonical": "拆卸",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "拆礼物",
+      "canonical": "拆礼物",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "拍击",
+      "canonical": "拍击",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "拖拉机",
+      "canonical": "拖拉机",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "拟寄生",
+      "canonical": "拟寄生",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "持续高温",
+      "canonical": "持续高温",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "振翅",
+      "canonical": "振翅",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "捆缚",
+      "canonical": "捆缚",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "捧杀",
+      "canonical": "捧杀",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "掉包",
+      "canonical": "掉包",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "排气",
+      "canonical": "排气",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "掠夺",
+      "canonical": "掠夺",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "掠影",
+      "canonical": "掠影",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "掩护",
+      "canonical": "掩护",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "提气",
+      "canonical": "提气",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "摇篮曲",
+      "canonical": "摇篮曲",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "撒娇",
+      "canonical": "撒娇",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "撒花",
+      "canonical": "撒花",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "撕咬",
+      "canonical": "撕咬",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "撕裂",
+      "canonical": "撕裂",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "撞鬼",
+      "canonical": "撞鬼",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "操控",
+      "canonical": "操控",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "放晴",
+      "canonical": "放晴",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "散手",
+      "canonical": "散手",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "斩断",
+      "canonical": "斩断",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "旋转突击",
+      "canonical": "旋转突击",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "无影脚",
+      "canonical": "无影脚",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "无畏之心",
+      "canonical": "无畏之心",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "无风",
+      "canonical": "无风",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "易燃物质",
+      "canonical": "易燃物质",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "星云漩涡",
+      "canonical": "星云漩涡",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "星星撞击",
+      "canonical": "星星撞击",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "星火",
+      "canonical": "星火",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "星痕",
+      "canonical": "星痕",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "星轨裂变",
+      "canonical": "星轨裂变",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "星链",
+      "canonical": "星链",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "晒太阳",
+      "canonical": "晒太阳",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "暖气",
+      "canonical": "暖气",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "暖阳",
+      "canonical": "暖阳",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "暗突袭",
+      "canonical": "暗突袭",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "暗箱操作",
+      "canonical": "暗箱操作",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "暴打",
+      "canonical": "暴打",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "暴风眼",
+      "canonical": "暴风眼",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "月光合奏",
+      "canonical": "月光合奏",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "月影交错",
+      "canonical": "月影交错",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "月蚀",
+      "canonical": "月蚀",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "有效预防",
+      "canonical": "有效预防",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "杂耍",
+      "canonical": "杂耍",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "杠杆置换",
+      "canonical": "杠杆置换",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "极寒领域",
+      "canonical": "极寒领域",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "极限撕裂",
+      "canonical": "极限撕裂",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "果粒",
+      "canonical": "果粒",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "架势",
+      "canonical": "架势",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "根吸收",
+      "canonical": "根吸收",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "栽赃",
+      "canonical": "栽赃",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "械斗",
+      "canonical": "械斗",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "棘刺",
+      "canonical": "棘刺",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "棘突",
+      "canonical": "棘突",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "欺诈契约",
+      "canonical": "欺诈契约",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "毒囊",
+      "canonical": "毒囊",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "毒孢子",
+      "canonical": "毒孢子",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "毒沼",
+      "canonical": "毒沼",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "毒泡泡",
+      "canonical": "毒泡泡",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "毒液渗透",
+      "canonical": "毒液渗透",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "毒肽",
+      "canonical": "毒肽",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "毒誓",
+      "canonical": "毒誓",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "毒针",
+      "canonical": "毒针",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "毒雾",
+      "canonical": "毒雾",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "气势一击",
+      "canonical": "气势一击",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "气沉丹田",
+      "canonical": "气沉丹田",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "气泡",
+      "canonical": "气泡",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "气波",
+      "canonical": "气波",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "氧输送",
+      "canonical": "氧输送",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "水光冲击",
+      "canonical": "水光冲击",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "水刃",
+      "canonical": "水刃",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "水幕冲击",
+      "canonical": "水幕冲击",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "水弹",
+      "canonical": "水弹",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "水弹枪",
+      "canonical": "水弹枪",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "水泡盾",
+      "canonical": "水泡盾",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "水波术",
+      "canonical": "水波术",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "水炮",
+      "canonical": "水炮",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "水环",
+      "canonical": "水环",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "水花四溅",
+      "canonical": "水花四溅",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "汇流",
+      "canonical": "汇流",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "汲取",
+      "canonical": "汲取",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "沉溺",
+      "canonical": "沉溺",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "沙涌",
+      "canonical": "沙涌",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "沙石阵",
+      "canonical": "沙石阵",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "泡沫",
+      "canonical": "泡沫",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "泡沫幻影",
+      "canonical": "泡沫幻影",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "泥巴喷射",
+      "canonical": "泥巴喷射",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "泥浆",
+      "canonical": "泥浆",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "泥浆铠甲",
+      "canonical": "泥浆铠甲",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "洗礼",
+      "canonical": "洗礼",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "流星火雨",
+      "canonical": "流星火雨",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "流沙",
+      "canonical": "流沙",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "流火",
+      "canonical": "流火",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "消毒法",
+      "canonical": "消毒法",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "涌泉",
+      "canonical": "涌泉",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "润泽",
+      "canonical": "润泽",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "淤泥表皮",
+      "canonical": "淤泥表皮",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "淬火",
+      "canonical": "淬火",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "深红龙击",
+      "canonical": "深红龙击",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "混合态",
+      "canonical": "混合态",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "清洗",
+      "canonical": "清洗",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "湮灭",
+      "canonical": "湮灭",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "溃烂触碰",
+      "canonical": "溃烂触碰",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "溶解",
+      "canonical": "溶解",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "滚雪球",
+      "canonical": "滚雪球",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "漫反射",
+      "canonical": "漫反射",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "潮汐",
+      "canonical": "潮汐",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "潮涌",
+      "canonical": "潮涌",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "激怒",
+      "canonical": "激怒",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "激流",
+      "canonical": "激流",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "火云车",
+      "canonical": "火云车",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "火焰冲锋",
+      "canonical": "火焰冲锋",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "火焰切割",
+      "canonical": "火焰切割",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "火焰护盾",
+      "canonical": "火焰护盾",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "火焰箭",
+      "canonical": "火焰箭",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "火爪",
+      "canonical": "火爪",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "火苗",
+      "canonical": "火苗",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "灵光",
+      "canonical": "灵光",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "灵媒",
+      "canonical": "灵媒",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "灵扰",
+      "canonical": "灵扰",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "灼伤",
+      "canonical": "灼伤",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "灾厄",
+      "canonical": "灾厄",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "炎息",
+      "canonical": "炎息",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "炎打",
+      "canonical": "炎打",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "炎枪",
+      "canonical": "炎枪",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "炙热波动",
+      "canonical": "炙热波动",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "点亮",
+      "canonical": "点亮",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "烈焰风暴",
+      "canonical": "烈焰风暴",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "热桥",
+      "canonical": "热桥",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "热气",
+      "canonical": "热气",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "热砂",
+      "canonical": "热砂",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "热身",
+      "canonical": "热身",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "热身运动",
+      "canonical": "热身运动",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "焚尽",
+      "canonical": "焚尽",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "焚毁",
+      "canonical": "焚毁",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "焚烧烙印",
+      "canonical": "焚烧烙印",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "焚身",
+      "canonical": "焚身",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "燃尽",
+      "canonical": "燃尽",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "爆冲",
+      "canonical": "爆冲",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "爆米花爆破",
+      "canonical": "爆米花爆破",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "爆裂飞弹",
+      "canonical": "爆裂飞弹",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "牵连",
+      "canonical": "牵连",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "猛烈撞击",
+      "canonical": "猛烈撞击",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "球状闪电",
+      "canonical": "球状闪电",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "甜心续航",
+      "canonical": "甜心续航",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "甜蜜陷阱",
+      "canonical": "甜蜜陷阱",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "生日蛋糕",
+      "canonical": "生日蛋糕",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "甩水",
+      "canonical": "甩水",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "电弧",
+      "canonical": "电弧",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "电流",
+      "canonical": "电流",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "电磁偏转",
+      "canonical": "电磁偏转",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "电离爆破",
+      "canonical": "电离爆破",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "画龙点睛",
+      "canonical": "画龙点睛",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "疫病吐息",
+      "canonical": "疫病吐息",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "疾风刺",
+      "canonical": "疾风刺",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "疾风涡轮",
+      "canonical": "疾风涡轮",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "疾风连袭",
+      "canonical": "疾风连袭",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "瘴气喷射",
+      "canonical": "瘴气喷射",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "盐水浴",
+      "canonical": "盐水浴",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "盛开",
+      "canonical": "盛开",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "相位移动",
+      "canonical": "相位移动",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "瞬间零度",
+      "canonical": "瞬间零度",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "石肤术",
+      "canonical": "石肤术",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "石锁",
+      "canonical": "石锁",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "矿物置换",
+      "canonical": "矿物置换",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "砂石冲撞",
+      "canonical": "砂石冲撞",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "砂糖弹球",
+      "canonical": "砂糖弹球",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "破绽",
+      "canonical": "破绽",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "破罐破摔",
+      "canonical": "破罐破摔",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "破防",
+      "canonical": "破防",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "硬化",
+      "canonical": "硬化",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "硬门",
+      "canonical": "硬门",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "碎冰冰",
+      "canonical": "碎冰冰",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "碎银",
+      "canonical": "碎银",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "碰爪",
+      "canonical": "碰爪",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "磁干扰",
+      "canonical": "磁干扰",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "磁暴",
+      "canonical": "磁暴",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "示弱",
+      "canonical": "示弱",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "离子火花",
+      "canonical": "离子火花",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "离子震荡",
+      "canonical": "离子震荡",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "离岸流",
+      "canonical": "离岸流",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "离魂术",
+      "canonical": "离魂术",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "种子弹",
+      "canonical": "种子弹",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "种皮爆裂",
+      "canonical": "种皮爆裂",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "移花接木",
+      "canonical": "移花接木",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "空间压迫",
+      "canonical": "空间压迫",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "穿膛",
+      "canonical": "穿膛",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "突袭",
+      "canonical": "突袭",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "等价交换",
+      "canonical": "等价交换",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "筑梦",
+      "canonical": "筑梦",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "筛管奔流",
+      "canonical": "筛管奔流",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "粒子对撞",
+      "canonical": "粒子对撞",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "精神扰乱",
+      "canonical": "精神扰乱",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "纤维化",
+      "canonical": "纤维化",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "纺纱",
+      "canonical": "纺纱",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "绞轮",
+      "canonical": "绞轮",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "续杯",
+      "canonical": "续杯",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "维管束重构",
+      "canonical": "维管束重构",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "绵里藏针",
+      "canonical": "绵里藏针",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "缓一缓",
+      "canonical": "缓一缓",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "缠丝劲",
+      "canonical": "缠丝劲",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "网缚",
+      "canonical": "网缚",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "羽刃",
+      "canonical": "羽刃",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "羽化加速",
+      "canonical": "羽化加速",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "羽翼庇护",
+      "canonical": "羽翼庇护",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "翅刃",
+      "canonical": "翅刃",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "翼击",
+      "canonical": "翼击",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "耀眼",
+      "canonical": "耀眼",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "耍赖",
+      "canonical": "耍赖",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "聒噪",
+      "canonical": "聒噪",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "联动装置",
+      "canonical": "联动装置",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "聚盐",
+      "canonical": "聚盐",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "肥皂泡",
+      "canonical": "肥皂泡",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "背袭",
+      "canonical": "背袭",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "能量刃",
+      "canonical": "能量刃",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "能量守恒",
+      "canonical": "能量守恒",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "能量炮",
+      "canonical": "能量炮",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "脉冲光线",
+      "canonical": "脉冲光线",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "腐化",
+      "canonical": "腐化",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "腐蚀酸液",
+      "canonical": "腐蚀酸液",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "色散",
+      "canonical": "色散",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "花火",
+      "canonical": "花火",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "花炮",
+      "canonical": "花炮",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "花香",
+      "canonical": "花香",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "芳香诱引",
+      "canonical": "芳香诱引",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "荆棘爪",
+      "canonical": "荆棘爪",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "草虫冲击",
+      "canonical": "草虫冲击",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "荒芜之噬",
+      "canonical": "荒芜之噬",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "落井下毒",
+      "canonical": "落井下毒",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "落星",
+      "canonical": "落星",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "落石",
+      "canonical": "落石",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "落雨",
+      "canonical": "落雨",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "落雷",
+      "canonical": "落雷",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "蒸汽进行曲",
+      "canonical": "蒸汽进行曲",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "蓄势待发",
+      "canonical": "蓄势待发",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "蓄水",
+      "canonical": "蓄水",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "蓄能轰击",
+      "canonical": "蓄能轰击",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "蓝移",
+      "canonical": "蓝移",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "薄纱环",
+      "canonical": "薄纱环",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "藤绞",
+      "canonical": "藤绞",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "虚假破产",
+      "canonical": "虚假破产",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "虚化",
+      "canonical": "虚化",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "虫击",
+      "canonical": "虫击",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "虫刺",
+      "canonical": "虫刺",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "虫结阵",
+      "canonical": "虫结阵",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "虫网",
+      "canonical": "虫网",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "虫群",
+      "canonical": "虫群",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "虫群智慧",
+      "canonical": "虫群智慧",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "虫群过境",
+      "canonical": "虫群过境",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "虫茧",
+      "canonical": "虫茧",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "虫蛊",
+      "canonical": "虫蛊",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "虫鸣",
+      "canonical": "虫鸣",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "虹光冲击",
+      "canonical": "虹光冲击",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "蛋壳",
+      "canonical": "蛋壳",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "蛰针",
+      "canonical": "蛰针",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "蜡质膜",
+      "canonical": "蜡质膜",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "蝙蝠",
+      "canonical": "蝙蝠",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "血契",
+      "canonical": "血契",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "血气",
+      "canonical": "血气",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "补觉",
+      "canonical": "补觉",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "裂石",
+      "canonical": "裂石",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "见招拆招",
+      "canonical": "见招拆招",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "观测者效应",
+      "canonical": "观测者效应",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "角击",
+      "canonical": "角击",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "触底强击",
+      "canonical": "触底强击",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "触电",
+      "canonical": "触电",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "许愿星",
+      "canonical": "许愿星",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "许愿池",
+      "canonical": "许愿池",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "诋毁",
+      "canonical": "诋毁",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "试飞",
+      "canonical": "试飞",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "诡刺",
+      "canonical": "诡刺",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "贪婪",
+      "canonical": "贪婪",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "贮藏",
+      "canonical": "贮藏",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "贯手",
+      "canonical": "贯手",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "赤子之心",
+      "canonical": "赤子之心",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "趁火打劫",
+      "canonical": "趁火打劫",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "超声波",
+      "canonical": "超声波",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "超导",
+      "canonical": "超导",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "超导加速",
+      "canonical": "超导加速",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "超新星馈赠",
+      "canonical": "超新星馈赠",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "超级糖果",
+      "canonical": "超级糖果",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "超维投射",
+      "canonical": "超维投射",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "跌落",
+      "canonical": "跌落",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "践踏",
+      "canonical": "践踏",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "跺地",
+      "canonical": "跺地",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "踏雷",
+      "canonical": "踏雷",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "蹦跶",
+      "canonical": "蹦跶",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "转圈圈",
+      "canonical": "转圈圈",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "轮班",
+      "canonical": "轮班",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "轴承支撑",
+      "canonical": "轴承支撑",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "迁飞扩散",
+      "canonical": "迁飞扩散",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "过充电",
+      "canonical": "过充电",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "过山车",
+      "canonical": "过山车",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "过敏原",
+      "canonical": "过敏原",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "过曝",
+      "canonical": "过曝",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "过载回路",
+      "canonical": "过载回路",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "远程访问",
+      "canonical": "远程访问",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "远行",
+      "canonical": "远行",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "连续毒针",
+      "canonical": "连续毒针",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "连续爪击",
+      "canonical": "连续爪击",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "迫害",
+      "canonical": "迫害",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "迫近攻击",
+      "canonical": "迫近攻击",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "追打",
+      "canonical": "追打",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "退化",
+      "canonical": "退化",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "逆袭",
+      "canonical": "逆袭",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "透镜实验",
+      "canonical": "透镜实验",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "通电",
+      "canonical": "通电",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "速冻",
+      "canonical": "速冻",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "遁地",
+      "canonical": "遁地",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "酶浓度调整",
+      "canonical": "酶浓度调整",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "重击",
+      "canonical": "重击",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "重启",
+      "canonical": "重启",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "重组",
+      "canonical": "重组",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "重金属粉尘",
+      "canonical": "重金属粉尘",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "野火",
+      "canonical": "野火",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "量子涨落",
+      "canonical": "量子涨落",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "金属噪音",
+      "canonical": "金属噪音",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "针刺射击",
+      "canonical": "针刺射击",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "针状物",
+      "canonical": "针状物",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "钢钻",
+      "canonical": "钢钻",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "钢铁洪流",
+      "canonical": "钢铁洪流",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "钧势",
+      "canonical": "钧势",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "铁蒺藜",
+      "canonical": "铁蒺藜",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "锁芯",
+      "canonical": "锁芯",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "锐利眼神",
+      "canonical": "锐利眼神",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "错乱",
+      "canonical": "错乱",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "镜像反射",
+      "canonical": "镜像反射",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "闪光",
+      "canonical": "闪光",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "闪光冲击",
+      "canonical": "闪光冲击",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "闪光弹",
+      "canonical": "闪光弹",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "闪击",
+      "canonical": "闪击",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "闪击折返",
+      "canonical": "闪击折返",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "闪燃",
+      "canonical": "闪燃",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "间歇泉",
+      "canonical": "间歇泉",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "防反",
+      "canonical": "防反",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "防御",
+      "canonical": "防御",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "防御反击",
+      "canonical": "防御反击",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "阳火增辉",
+      "canonical": "阳火增辉",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "阻断",
+      "canonical": "阻断",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "降灵",
+      "canonical": "降灵",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "限时特惠",
+      "canonical": "限时特惠",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "除厄",
+      "canonical": "除厄",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "陨石",
+      "canonical": "陨石",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "隐藏条款",
+      "canonical": "隐藏条款",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "隼鳞",
+      "canonical": "隼鳞",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "集中",
+      "canonical": "集中",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "雪原狩猎",
+      "canonical": "雪原狩猎",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "雪替身",
+      "canonical": "雪替身",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "雪球",
+      "canonical": "雪球",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "雷暴",
+      "canonical": "雷暴",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "雾气环绕",
+      "canonical": "雾气环绕",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "震击",
+      "canonical": "震击",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "霜冻",
+      "canonical": "霜冻",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "霜天",
+      "canonical": "霜天",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "霜降",
+      "canonical": "霜降",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "鞭打",
+      "canonical": "鞭打",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "音波弹",
+      "canonical": "音波弹",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "音爆",
+      "canonical": "音爆",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "顶端优势",
+      "canonical": "顶端优势",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "预备势",
+      "canonical": "预备势",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "风吹雪",
+      "canonical": "风吹雪",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "风墙",
+      "canonical": "风墙",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "风矢",
+      "canonical": "风矢",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "风起",
+      "canonical": "风起",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "风隐",
+      "canonical": "风隐",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "飞叶",
+      "canonical": "飞叶",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "飞吻",
+      "canonical": "飞吻",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "飞断",
+      "canonical": "飞断",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "飞箭",
+      "canonical": "飞箭",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "飞羽",
+      "canonical": "飞羽",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "飞踢",
+      "canonical": "飞踢",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "食腐",
+      "canonical": "食腐",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "马步",
+      "canonical": "马步",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "驱赶",
+      "canonical": "驱赶",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "骗局",
+      "canonical": "骗局",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "高温回火",
+      "canonical": "高温回火",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "鬼火",
+      "canonical": "鬼火",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "魅惑",
+      "canonical": "魅惑",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "魔法增效",
+      "canonical": "魔法增效",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "魔爪",
+      "canonical": "魔爪",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "魔能爆",
+      "canonical": "魔能爆",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "魔镜",
+      "canonical": "魔镜",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "鸣叫",
+      "canonical": "鸣叫",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "鸣沙陷阱",
+      "canonical": "鸣沙陷阱",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "鸩毒",
+      "canonical": "鸩毒",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "鹰爪",
+      "canonical": "鹰爪",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "麦芒",
+      "canonical": "麦芒",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "麻痹",
+      "canonical": "麻痹",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "黑手",
+      "canonical": "黑手",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "鼓劲",
+      "canonical": "鼓劲",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "齿轮切开",
+      "canonical": "齿轮切开",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "齿轮扭矩",
+      "canonical": "齿轮扭矩",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "龙之利爪",
+      "canonical": "龙之利爪",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "龙之爪牙",
+      "canonical": "龙之爪牙",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "龙卷风",
+      "canonical": "龙卷风",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "龙吟",
+      "canonical": "龙吟",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "龙吼",
+      "canonical": "龙吼",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "龙威",
+      "canonical": "龙威",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "龙守望",
+      "canonical": "龙守望",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "龙息环爆",
+      "canonical": "龙息环爆",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "龙炮",
+      "canonical": "龙炮",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "龙爪",
+      "canonical": "龙爪",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "龙血",
+      "canonical": "龙血",
+      "kind": "skill",
+      "weight": 400
+    },
+    {
+      "text": "一意孤行",
+      "canonical": "一意孤行",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "三鼓作气",
+      "canonical": "三鼓作气",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "上锁",
+      "canonical": "上锁",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "下黑手",
+      "canonical": "下黑手",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "不朽",
+      "canonical": "不朽",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "不死鸟",
+      "canonical": "不死鸟",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "不移",
+      "canonical": "不移",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "专注力",
+      "canonical": "专注力",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "乌龟塔理论",
+      "canonical": "乌龟塔理论",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "乘风连击",
+      "canonical": "乘风连击",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "仁心",
+      "canonical": "仁心",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "付给恶魔的赎价",
+      "canonical": "付给恶魔的赎价",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "侵蚀",
+      "canonical": "侵蚀",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "保卫",
+      "canonical": "保卫",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "保守派",
+      "canonical": "保守派",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "倾轧",
+      "canonical": "倾轧",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "偏振",
+      "canonical": "偏振",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "做噩梦",
+      "canonical": "做噩梦",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "储备金",
+      "canonical": "储备金",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "先知",
+      "canonical": "先知",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "光度换算",
+      "canonical": "光度换算",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "全神贯注",
+      "canonical": "全神贯注",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "共鸣",
+      "canonical": "共鸣",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "养分内循环",
+      "canonical": "养分内循环",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "养分重吸收",
+      "canonical": "养分重吸收",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "冰封",
+      "canonical": "冰封",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "冰钻",
+      "canonical": "冰钻",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "冰雪魂魄",
+      "canonical": "冰雪魂魄",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "冷光源",
+      "canonical": "冷光源",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "冻土",
+      "canonical": "冻土",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "净化",
+      "canonical": "净化",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "刺肤",
+      "canonical": "刺肤",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "剪影",
+      "canonical": "剪影",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "加个雪球",
+      "canonical": "加个雪球",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "助燃",
+      "canonical": "助燃",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "勇敢",
+      "canonical": "勇敢",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "化茧",
+      "canonical": "化茧",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "博物",
+      "canonical": "博物",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "友谊之果",
+      "canonical": "友谊之果",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "双向光速",
+      "canonical": "双向光速",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "变形活画",
+      "canonical": "变形活画",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "合拍",
+      "canonical": "合拍",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "吉利丁片",
+      "canonical": "吉利丁片",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "吐水",
+      "canonical": "吐水",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "向心力",
+      "canonical": "向心力",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "吟游之弦",
+      "canonical": "吟游之弦",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "吸积盘",
+      "canonical": "吸积盘",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "和弦共振",
+      "canonical": "和弦共振",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "咔咔冲刺",
+      "canonical": "咔咔冲刺",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "哨兵",
+      "canonical": "哨兵",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "囤积",
+      "canonical": "囤积",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "图书守卫者",
+      "canonical": "图书守卫者",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "圣火骑士",
+      "canonical": "圣火骑士",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "圣龙的守护",
+      "canonical": "圣龙的守护",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "圣龙的心愿",
+      "canonical": "圣龙的心愿",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "地脉",
+      "canonical": "地脉",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "地脉馈赠",
+      "canonical": "地脉馈赠",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "坚韧铠甲",
+      "canonical": "坚韧铠甲",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "坠星",
+      "canonical": "坠星",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "基因编辑",
+      "canonical": "基因编辑",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "壮胆",
+      "canonical": "壮胆",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "复方汤剂",
+      "canonical": "复方汤剂",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "多人宿舍",
+      "canonical": "多人宿舍",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "大捞一笔",
+      "canonical": "大捞一笔",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "大火球",
+      "canonical": "大火球",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "大雪球",
+      "canonical": "大雪球",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "天通地明",
+      "canonical": "天通地明",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "夺目",
+      "canonical": "夺目",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "契约的形状",
+      "canonical": "契约的形状",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "奔波命",
+      "canonical": "奔波命",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "好象坏象",
+      "canonical": "好象坏象",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "威慑",
+      "canonical": "威慑",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "嫁祸",
+      "canonical": "嫁祸",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "嫉妒",
+      "canonical": "嫉妒",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "孤傲",
+      "canonical": "孤傲",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "宇宙之眼",
+      "canonical": "宇宙之眼",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "守护之心",
+      "canonical": "守护之心",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "守护者",
+      "canonical": "守护者",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "守望星",
+      "canonical": "守望星",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "守望者",
+      "canonical": "守望者",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "安可",
+      "canonical": "安可",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "安眠",
+      "canonical": "安眠",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "完全偏振",
+      "canonical": "完全偏振",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "定向精炼",
+      "canonical": "定向精炼",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "宝剑王牌",
+      "canonical": "宝剑王牌",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "对流",
+      "canonical": "对流",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "小偷小摸",
+      "canonical": "小偷小摸",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "展翅",
+      "canonical": "展翅",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "异类",
+      "canonical": "异类",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "张弛有度",
+      "canonical": "张弛有度",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "强制过滤",
+      "canonical": "强制过滤",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "得寸进尺",
+      "canonical": "得寸进尺",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "御驾亲征",
+      "canonical": "御驾亲征",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "快充",
+      "canonical": "快充",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "快锤",
+      "canonical": "快锤",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "思维之盾",
+      "canonical": "思维之盾",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "恶魔的晚宴",
+      "canonical": "恶魔的晚宴",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "恶龙的奢望",
+      "canonical": "恶龙的奢望",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "悲悯",
+      "canonical": "悲悯",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "悼亡",
+      "canonical": "悼亡",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "惊吓",
+      "canonical": "惊吓",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "慢热型",
+      "canonical": "慢热型",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "戏耍",
+      "canonical": "戏耍",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "扎手",
+      "canonical": "扎手",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "扩散侵蚀",
+      "canonical": "扩散侵蚀",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "扫拖一体",
+      "canonical": "扫拖一体",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "扫荡",
+      "canonical": "扫荡",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "抓到你了",
+      "canonical": "抓到你了",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "护犊",
+      "canonical": "护犊",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "拉拉队长",
+      "canonical": "拉拉队长",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "拨浪鼓",
+      "canonical": "拨浪鼓",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "指挥家",
+      "canonical": "指挥家",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "振奋虫心",
+      "canonical": "振奋虫心",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "挺起胸脯",
+      "canonical": "挺起胸脯",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "捉迷藏",
+      "canonical": "捉迷藏",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "换牙",
+      "canonical": "换牙",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "换碟",
+      "canonical": "换碟",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "搜刮",
+      "canonical": "搜刮",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "散热",
+      "canonical": "散热",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "整点报时",
+      "canonical": "整点报时",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "斗技",
+      "canonical": "斗技",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "无差别过滤",
+      "canonical": "无差别过滤",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "无忧无虑",
+      "canonical": "无忧无虑",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "旧玩具",
+      "canonical": "旧玩具",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "星地善良",
+      "canonical": "星地善良",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "暴食",
+      "canonical": "暴食",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "最好的伙伴",
+      "canonical": "最好的伙伴",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "月光审判",
+      "canonical": "月光审判",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "月牙雪糕",
+      "canonical": "月牙雪糕",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "月相",
+      "canonical": "月相",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "有求必应",
+      "canonical": "有求必应",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "木桶戏法",
+      "canonical": "木桶戏法",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "机械变式",
+      "canonical": "机械变式",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "构装契约者",
+      "canonical": "构装契约者",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "正位宝剑",
+      "canonical": "正位宝剑",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "正模标本",
+      "canonical": "正模标本",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "毒牙",
+      "canonical": "毒牙",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "毒腺",
+      "canonical": "毒腺",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "毒蘑菇",
+      "canonical": "毒蘑菇",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "氧循环",
+      "canonical": "氧循环",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "水翼推进",
+      "canonical": "水翼推进",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "水翼飞升",
+      "canonical": "水翼飞升",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "沙滩节拍",
+      "canonical": "沙滩节拍",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "泛音列",
+      "canonical": "泛音列",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "洁癖",
+      "canonical": "洁癖",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "洄游",
+      "canonical": "洄游",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "流沙统治者",
+      "canonical": "流沙统治者",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "浪潮",
+      "canonical": "浪潮",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "浸润",
+      "canonical": "浸润",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "涂鸦",
+      "canonical": "涂鸦",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "消波块",
+      "canonical": "消波块",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "淬炼火",
+      "canonical": "淬炼火",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "深层侵蚀",
+      "canonical": "深层侵蚀",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "深层氧循环",
+      "canonical": "深层氧循环",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "渗透",
+      "canonical": "渗透",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "渴求",
+      "canonical": "渴求",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "游弋",
+      "canonical": "游弋",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "游戏的本质",
+      "canonical": "游戏的本质",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "溶解扩散",
+      "canonical": "溶解扩散",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "溶解腐蚀",
+      "canonical": "溶解腐蚀",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "滋养",
+      "canonical": "滋养",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "滴眼液",
+      "canonical": "滴眼液",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "灰色肖像",
+      "canonical": "灰色肖像",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "灵魂灼伤",
+      "canonical": "灵魂灼伤",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "点燃",
+      "canonical": "点燃",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "烈冰钻",
+      "canonical": "烈冰钻",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "热成像",
+      "canonical": "热成像",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "焰色反应",
+      "canonical": "焰色反应",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "煤渣草",
+      "canonical": "煤渣草",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "爆燃",
+      "canonical": "爆燃",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "爆裂玉米",
+      "canonical": "爆裂玉米",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "特殊清洁场景",
+      "canonical": "特殊清洁场景",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "狂欢开始",
+      "canonical": "狂欢开始",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "猫精灵的礼物",
+      "canonical": "猫精灵的礼物",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "王子的诺言",
+      "canonical": "王子的诺言",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "环天顶弧",
+      "canonical": "环天顶弧",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "珊瑚骨",
+      "canonical": "珊瑚骨",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "生物电",
+      "canonical": "生物电",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "生物碱",
+      "canonical": "生物碱",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "生长",
+      "canonical": "生长",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "电子音乐",
+      "canonical": "电子音乐",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "电流刺激",
+      "canonical": "电流刺激",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "留学生",
+      "canonical": "留学生",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "盗魂铃",
+      "canonical": "盗魂铃",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "盘根木",
+      "canonical": "盘根木",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "盛宴",
+      "canonical": "盛宴",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "目空",
+      "canonical": "目空",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "盲从",
+      "canonical": "盲从",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "盲拧",
+      "canonical": "盲拧",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "相争",
+      "canonical": "相争",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "瞳中倒影",
+      "canonical": "瞳中倒影",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "石天平",
+      "canonical": "石天平",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "石头大餐",
+      "canonical": "石头大餐",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "破空",
+      "canonical": "破空",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "碰瓷",
+      "canonical": "碰瓷",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "秋收",
+      "canonical": "秋收",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "稀兽花宝",
+      "canonical": "稀兽花宝",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "穹顶之下",
+      "canonical": "穹顶之下",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "系统发育",
+      "canonical": "系统发育",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "绒粉星光",
+      "canonical": "绒粉星光",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "结晶水",
+      "canonical": "结晶水",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "绝对秩序",
+      "canonical": "绝对秩序",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "缩壳",
+      "canonical": "缩壳",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "美拉德反应",
+      "canonical": "美拉德反应",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "翻垃圾桶",
+      "canonical": "翻垃圾桶",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "翼轴",
+      "canonical": "翼轴",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "耐活王",
+      "canonical": "耐活王",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "腐植循环",
+      "canonical": "腐植循环",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "腾挪",
+      "canonical": "腾挪",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "自由飘",
+      "canonical": "自由飘",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "花精灵",
+      "canonical": "花精灵",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "茶多酚",
+      "canonical": "茶多酚",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "草木苏醒时",
+      "canonical": "草木苏醒时",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "莫比乌斯",
+      "canonical": "莫比乌斯",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "营养液泡",
+      "canonical": "营养液泡",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "蒸汽膨胀",
+      "canonical": "蒸汽膨胀",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "蒸汽革命",
+      "canonical": "蒸汽革命",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "蓄电池",
+      "canonical": "蓄电池",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "虚假宝箱",
+      "canonical": "虚假宝箱",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "虫群突袭",
+      "canonical": "虫群突袭",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "虫群鼓舞",
+      "canonical": "虫群鼓舞",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "虫草多糖",
+      "canonical": "虫草多糖",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "蚀刻",
+      "canonical": "蚀刻",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "血型吸引",
+      "canonical": "血型吸引",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "衡量",
+      "canonical": "衡量",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "裁决",
+      "canonical": "裁决",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "观星",
+      "canonical": "观星",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "警惕",
+      "canonical": "警惕",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "诅咒",
+      "canonical": "诅咒",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "诈死",
+      "canonical": "诈死",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "贪得无厌",
+      "canonical": "贪得无厌",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "贪心算法",
+      "canonical": "贪心算法",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "起飞加速",
+      "canonical": "起飞加速",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "超级电池",
+      "canonical": "超级电池",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "超负荷",
+      "canonical": "超负荷",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "身经百练",
+      "canonical": "身经百练",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "迎宾",
+      "canonical": "迎宾",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "连续负荷",
+      "canonical": "连续负荷",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "逐魂鸟",
+      "canonical": "逐魂鸟",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "野性感官",
+      "canonical": "野性感官",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "铃兰晚钟",
+      "canonical": "铃兰晚钟",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "铭记于月亮",
+      "canonical": "铭记于月亮",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "银头寸",
+      "canonical": "银头寸",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "长久保存制法",
+      "canonical": "长久保存制法",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "防过载保护",
+      "canonical": "防过载保护",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "陨落",
+      "canonical": "陨落",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "顺风",
+      "canonical": "顺风",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "预警",
+      "canonical": "预警",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "风速仪",
+      "canonical": "风速仪",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "飓风",
+      "canonical": "飓风",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "高吹雪",
+      "canonical": "高吹雪",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "高浓生物碱",
+      "canonical": "高浓生物碱",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "魔术帽",
+      "canonical": "魔术帽",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "鼓气",
+      "canonical": "鼓气",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "齐鸣",
+      "canonical": "齐鸣",
+      "kind": "trait",
+      "weight": 360
+    },
+    {
+      "text": "万事通",
+      "canonical": "万事通",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "三龙传说",
+      "canonical": "三龙传说",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "个体资质",
+      "canonical": "个体资质",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "中毒",
+      "canonical": "中毒",
+      "kind": "mechanic",
+      "weight": 600
+    },
+    {
+      "text": "中毒印记",
+      "canonical": "中毒印记",
+      "kind": "mechanic",
+      "weight": 500
+    },
+    {
+      "text": "中毒效果",
+      "canonical": "中毒效果",
+      "kind": "mechanic",
+      "weight": 590
+    },
+    {
+      "text": "中毒状态",
+      "canonical": "中毒状态",
+      "kind": "mechanic",
+      "weight": 280
+    },
+    {
+      "text": "二选一",
+      "canonical": "二选一",
+      "kind": "mechanic",
+      "weight": 280
+    },
+    {
+      "text": "代币商店",
+      "canonical": "代币商店",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "仪典广场",
+      "canonical": "仪典广场",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "传动",
+      "canonical": "传动",
+      "kind": "mechanic",
+      "weight": 600
+    },
+    {
+      "text": "传说精灵",
+      "canonical": "传说精灵",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "传说精灵团体战",
+      "canonical": "传说精灵团体战",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "伤害降低",
+      "canonical": "伤害降低",
+      "kind": "mechanic",
+      "weight": 280
+    },
+    {
+      "text": "体力上限",
+      "canonical": "体力上限",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "使用许愿星",
+      "canonical": "使用许愿星",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "先手",
+      "canonical": "先手",
+      "kind": "mechanic",
+      "weight": 570
+    },
+    {
+      "text": "先手值提升",
+      "canonical": "先手值提升",
+      "kind": "mechanic",
+      "weight": 280
+    },
+    {
+      "text": "先手值降低",
+      "canonical": "先手值降低",
+      "kind": "mechanic",
+      "weight": 280
+    },
+    {
+      "text": "先手减少",
+      "canonical": "先手减少",
+      "kind": "mechanic",
+      "weight": 280
+    },
+    {
+      "text": "先手增加",
+      "canonical": "先手增加",
+      "kind": "mechanic",
+      "weight": 280
+    },
+    {
+      "text": "先手降低",
+      "canonical": "先手降低",
+      "kind": "mechanic",
+      "weight": 420
+    },
+    {
+      "text": "光合",
+      "canonical": "光合",
+      "kind": "mechanic",
+      "weight": 280
+    },
+    {
+      "text": "光合印记",
+      "canonical": "光合印记",
+      "kind": "mechanic",
+      "weight": 430
+    },
+    {
+      "text": "克洛修斯试炼",
+      "canonical": "克洛修斯试炼",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "兰斯洛",
+      "canonical": "兰斯洛",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "共鸣魔法",
+      "canonical": "共鸣魔法",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "养成活动",
+      "canonical": "养成活动",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "冰冻",
+      "canonical": "冰冻",
+      "kind": "mechanic",
+      "weight": 280
+    },
+    {
+      "text": "冻结",
+      "canonical": "冻结",
+      "kind": "mechanic",
+      "weight": 600
+    },
+    {
+      "text": "减益",
+      "canonical": "减益",
+      "kind": "mechanic",
+      "weight": 480
+    },
+    {
+      "text": "减速",
+      "canonical": "减速",
+      "kind": "mechanic",
+      "weight": 280
+    },
+    {
+      "text": "减速印记",
+      "canonical": "减速印记",
+      "kind": "mechanic",
+      "weight": 440
+    },
+    {
+      "text": "凝结",
+      "canonical": "凝结",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "分院校服",
+      "canonical": "分院校服",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "创造魔法",
+      "canonical": "创造魔法",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "初始精灵",
+      "canonical": "初始精灵",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "初始精灵果实",
+      "canonical": "初始精灵果实",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "初始精灵首领",
+      "canonical": "初始精灵首领",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "助教恩佐",
+      "canonical": "助教恩佐",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "匹配挑战",
+      "canonical": "匹配挑战",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "博得商店",
+      "canonical": "博得商店",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "印记",
+      "canonical": "印记",
+      "kind": "mechanic",
+      "weight": 600
+    },
+    {
+      "text": "合成",
+      "canonical": "合成",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "同行捕捉",
+      "canonical": "同行捕捉",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "同行赠送",
+      "canonical": "同行赠送",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "吸血",
+      "canonical": "吸血",
+      "kind": "mechanic",
+      "weight": 600
+    },
+    {
+      "text": "命定花种",
+      "canonical": "命定花种",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "命运对决",
+      "canonical": "命运对决",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "国王球",
+      "canonical": "国王球",
+      "kind": "mechanic",
+      "weight": 330
+    },
+    {
+      "text": "地区精灵",
+      "canonical": "地区精灵",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "地系学长",
+      "canonical": "地系学长",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "增益",
+      "canonical": "增益",
+      "kind": "mechanic",
+      "weight": 480
+    },
+    {
+      "text": "大赛活跃度",
+      "canonical": "大赛活跃度",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "奇异血脉精灵",
+      "canonical": "奇异血脉精灵",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "奇遇精灵",
+      "canonical": "奇遇精灵",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "奉献",
+      "canonical": "奉献",
+      "kind": "mechanic",
+      "weight": 600
+    },
+    {
+      "text": "契约印记",
+      "canonical": "契约印记",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "好友树",
+      "canonical": "好友树",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "好友赠蛋",
+      "canonical": "好友赠蛋",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "好感度",
+      "canonical": "好感度",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "威力提升",
+      "canonical": "威力提升",
+      "kind": "mechanic",
+      "weight": 280
+    },
+    {
+      "text": "学院代表",
+      "canonical": "学院代表",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "安妮商店",
+      "canonical": "安妮商店",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "宝箱",
+      "canonical": "宝箱",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "家具商人",
+      "canonical": "家具商人",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "寄生",
+      "canonical": "寄生",
+      "kind": "mechanic",
+      "weight": 500
+    },
+    {
+      "text": "对战塔",
+      "canonical": "对战塔",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "小板凳",
+      "canonical": "小板凳",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "属性减益",
+      "canonical": "属性减益",
+      "kind": "mechanic",
+      "weight": 330
+    },
+    {
+      "text": "属性增益",
+      "canonical": "属性增益",
+      "kind": "mechanic",
+      "weight": 330
+    },
+    {
+      "text": "巧变",
+      "canonical": "巧变",
+      "kind": "mechanic",
+      "weight": 590
+    },
+    {
+      "text": "带带你",
+      "canonical": "带带你",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "应对攻击",
+      "canonical": "应对攻击",
+      "kind": "mechanic",
+      "weight": 600
+    },
+    {
+      "text": "应对状态",
+      "canonical": "应对状态",
+      "kind": "mechanic",
+      "weight": 600
+    },
+    {
+      "text": "应对防御",
+      "canonical": "应对防御",
+      "kind": "mechanic",
+      "weight": 600
+    },
+    {
+      "text": "异色突变精灵",
+      "canonical": "异色突变精灵",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "引电",
+      "canonical": "引电",
+      "kind": "mechanic",
+      "weight": 460
+    },
+    {
+      "text": "恢复瓶",
+      "canonical": "恢复瓶",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "惊喜奇遇精灵",
+      "canonical": "惊喜奇遇精灵",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "感应电",
+      "canonical": "感应电",
+      "kind": "mechanic",
+      "weight": 280
+    },
+    {
+      "text": "成长等级",
+      "canonical": "成长等级",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "战斗中力竭",
+      "canonical": "战斗中力竭",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "战斗教学",
+      "canonical": "战斗教学",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "打断",
+      "canonical": "打断",
+      "kind": "mechanic",
+      "weight": 550
+    },
+    {
+      "text": "技能威力增加",
+      "canonical": "技能威力增加",
+      "kind": "mechanic",
+      "weight": 420
+    },
+    {
+      "text": "技能威力提升",
+      "canonical": "技能威力提升",
+      "kind": "mechanic",
+      "weight": 280
+    },
+    {
+      "text": "技能威力降低",
+      "canonical": "技能威力降低",
+      "kind": "mechanic",
+      "weight": 420
+    },
+    {
+      "text": "技能石",
+      "canonical": "技能石",
+      "kind": "mechanic",
+      "weight": 310
+    },
+    {
+      "text": "捕捉活动",
+      "canonical": "捕捉活动",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "攻击",
+      "canonical": "攻击",
+      "kind": "mechanic",
+      "weight": 280
+    },
+    {
+      "text": "攻击印记",
+      "canonical": "攻击印记",
+      "kind": "mechanic",
+      "weight": 430
+    },
+    {
+      "text": "放生",
+      "canonical": "放生",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "敌方行动次数",
+      "canonical": "敌方行动次数",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "救救我",
+      "canonical": "救救我",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "明",
+      "canonical": "明",
+      "kind": "mechanic",
+      "weight": 450
+    },
+    {
+      "text": "明暗选择",
+      "canonical": "明暗选择",
+      "kind": "mechanic",
+      "weight": 280
+    },
+    {
+      "text": "明面",
+      "canonical": "明面",
+      "kind": "mechanic",
+      "weight": 280
+    },
+    {
+      "text": "星光对决",
+      "canonical": "星光对决",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "星级突破",
+      "canonical": "星级突破",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "星陨",
+      "canonical": "星陨",
+      "kind": "mechanic",
+      "weight": 280
+    },
+    {
+      "text": "星陨印记",
+      "canonical": "星陨印记",
+      "kind": "mechanic",
+      "weight": 600
+    },
+    {
+      "text": "晋升仪式",
+      "canonical": "晋升仪式",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "智慧树苗",
+      "canonical": "智慧树苗",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "暗",
+      "canonical": "暗",
+      "kind": "mechanic",
+      "weight": 510
+    },
+    {
+      "text": "暗涌",
+      "canonical": "暗涌",
+      "kind": "mechanic",
+      "weight": 280
+    },
+    {
+      "text": "暗涌印记",
+      "canonical": "暗涌印记",
+      "kind": "mechanic",
+      "weight": 450
+    },
+    {
+      "text": "暗面",
+      "canonical": "暗面",
+      "kind": "mechanic",
+      "weight": 280
+    },
+    {
+      "text": "暴风雪",
+      "canonical": "暴风雪",
+      "kind": "mechanic",
+      "weight": 510
+    },
+    {
+      "text": "月牙镇",
+      "canonical": "月牙镇",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "月陨星状态",
+      "canonical": "月陨星状态",
+      "kind": "mechanic",
+      "weight": 430
+    },
+    {
+      "text": "木桶状态",
+      "canonical": "木桶状态",
+      "kind": "mechanic",
+      "weight": 440
+    },
+    {
+      "text": "条件球",
+      "canonical": "条件球",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "极速对决",
+      "canonical": "极速对决",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "果核兑换",
+      "canonical": "果核兑换",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "格里芬",
+      "canonical": "格里芬",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "棘刺印记",
+      "canonical": "棘刺印记",
+      "kind": "mechanic",
+      "weight": 450
+    },
+    {
+      "text": "棱镜球",
+      "canonical": "棱镜球",
+      "kind": "mechanic",
+      "weight": 360
+    },
+    {
+      "text": "正面效果",
+      "canonical": "正面效果",
+      "kind": "mechanic",
+      "weight": 280
+    },
+    {
+      "text": "每日调查",
+      "canonical": "每日调查",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "毒",
+      "canonical": "毒",
+      "kind": "mechanic",
+      "weight": 280
+    },
+    {
+      "text": "污染血脉",
+      "canonical": "污染血脉",
+      "kind": "mechanic",
+      "weight": 320
+    },
+    {
+      "text": "沙暴",
+      "canonical": "沙暴",
+      "kind": "mechanic",
+      "weight": 470
+    },
+    {
+      "text": "洛克里安",
+      "canonical": "洛克里安",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "洛克里安初始精灵",
+      "canonical": "洛克里安初始精灵",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "液化术",
+      "canonical": "液化术",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "混血精灵",
+      "canonical": "混血精灵",
+      "kind": "mechanic",
+      "weight": 430
+    },
+    {
+      "text": "添加好友",
+      "canonical": "添加好友",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "湿润",
+      "canonical": "湿润",
+      "kind": "mechanic",
+      "weight": 280
+    },
+    {
+      "text": "湿润印记",
+      "canonical": "湿润印记",
+      "kind": "mechanic",
+      "weight": 440
+    },
+    {
+      "text": "灼烧",
+      "canonical": "灼烧",
+      "kind": "mechanic",
+      "weight": 600
+    },
+    {
+      "text": "炫彩精灵",
+      "canonical": "炫彩精灵",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "炼金营地",
+      "canonical": "炼金营地",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "烧伤",
+      "canonical": "烧伤",
+      "kind": "mechanic",
+      "weight": 280
+    },
+    {
+      "text": "物攻增加",
+      "canonical": "物攻增加",
+      "kind": "mechanic",
+      "weight": 420
+    },
+    {
+      "text": "物攻等级提升",
+      "canonical": "物攻等级提升",
+      "kind": "mechanic",
+      "weight": 280
+    },
+    {
+      "text": "物攻等级降低",
+      "canonical": "物攻等级降低",
+      "kind": "mechanic",
+      "weight": 280
+    },
+    {
+      "text": "物攻降低",
+      "canonical": "物攻降低",
+      "kind": "mechanic",
+      "weight": 420
+    },
+    {
+      "text": "物理攻击增加",
+      "canonical": "物理攻击增加",
+      "kind": "mechanic",
+      "weight": 280
+    },
+    {
+      "text": "物理攻击降低",
+      "canonical": "物理攻击降低",
+      "kind": "mechanic",
+      "weight": 280
+    },
+    {
+      "text": "物理防御增加",
+      "canonical": "物理防御增加",
+      "kind": "mechanic",
+      "weight": 280
+    },
+    {
+      "text": "物理防御降低",
+      "canonical": "物理防御降低",
+      "kind": "mechanic",
+      "weight": 280
+    },
+    {
+      "text": "物防增加",
+      "canonical": "物防增加",
+      "kind": "mechanic",
+      "weight": 420
+    },
+    {
+      "text": "物防等级提升",
+      "canonical": "物防等级提升",
+      "kind": "mechanic",
+      "weight": 280
+    },
+    {
+      "text": "物防等级降低",
+      "canonical": "物防等级降低",
+      "kind": "mechanic",
+      "weight": 280
+    },
+    {
+      "text": "物防降低",
+      "canonical": "物防降低",
+      "kind": "mechanic",
+      "weight": 420
+    },
+    {
+      "text": "特制咕噜球",
+      "canonical": "特制咕噜球",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "王国徽记",
+      "canonical": "王国徽记",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "生态社",
+      "canonical": "生态社",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "留言魔法",
+      "canonical": "留言魔法",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "皮卡服装店",
+      "canonical": "皮卡服装店",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "相框残片",
+      "canonical": "相框残片",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "眠枭之星",
+      "canonical": "眠枭之星",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "眠枭庇护所",
+      "canonical": "眠枭庇护所",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "禁足",
+      "canonical": "禁足",
+      "kind": "mechanic",
+      "weight": 450
+    },
+    {
+      "text": "离场",
+      "canonical": "离场",
+      "kind": "mechanic",
+      "weight": 600
+    },
+    {
+      "text": "积蓄",
+      "canonical": "积蓄",
+      "kind": "mechanic",
+      "weight": 420
+    },
+    {
+      "text": "稀兽花种",
+      "canonical": "稀兽花种",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "稀有遭遇",
+      "canonical": "稀有遭遇",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "竞技场",
+      "canonical": "竞技场",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "精灵博学者",
+      "canonical": "精灵博学者",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "精灵图鉴",
+      "canonical": "精灵图鉴",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "精灵天分",
+      "canonical": "精灵天分",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "精灵学士",
+      "canonical": "精灵学士",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "精灵性格",
+      "canonical": "精灵性格",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "精灵旅行",
+      "canonical": "精灵旅行",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "精灵杂货店",
+      "canonical": "精灵杂货店",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "精灵果实",
+      "canonical": "精灵果实",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "精灵研究员",
+      "canonical": "精灵研究员",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "精灵等级",
+      "canonical": "精灵等级",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "精灵蛋",
+      "canonical": "精灵蛋",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "精灵蛋交换",
+      "canonical": "精灵蛋交换",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "精灵血脉",
+      "canonical": "精灵血脉",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "精灵负面性格",
+      "canonical": "精灵负面性格",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "系别学长挑战",
+      "canonical": "系别学长挑战",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "紧急脱离",
+      "canonical": "紧急脱离",
+      "kind": "mechanic",
+      "weight": 440
+    },
+    {
+      "text": "绩点",
+      "canonical": "绩点",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "绩点商店",
+      "canonical": "绩点商店",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "绩点大赛",
+      "canonical": "绩点大赛",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "聆风镇",
+      "canonical": "聆风镇",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "背面效果",
+      "canonical": "背面效果",
+      "kind": "mechanic",
+      "weight": 280
+    },
+    {
+      "text": "能耗减少",
+      "canonical": "能耗减少",
+      "kind": "mechanic",
+      "weight": 420
+    },
+    {
+      "text": "能耗增加",
+      "canonical": "能耗增加",
+      "kind": "mechanic",
+      "weight": 460
+    },
+    {
+      "text": "脱离",
+      "canonical": "脱离",
+      "kind": "mechanic",
+      "weight": 600
+    },
+    {
+      "text": "获取许愿星",
+      "canonical": "获取许愿星",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "萌化",
+      "canonical": "萌化",
+      "kind": "mechanic",
+      "weight": 600
+    },
+    {
+      "text": "萌化状态",
+      "canonical": "萌化状态",
+      "kind": "mechanic",
+      "weight": 280
+    },
+    {
+      "text": "萌芽",
+      "canonical": "萌芽",
+      "kind": "mechanic",
+      "weight": 280
+    },
+    {
+      "text": "萌芽印记",
+      "canonical": "萌芽印记",
+      "kind": "mechanic",
+      "weight": 440
+    },
+    {
+      "text": "蓄力",
+      "canonical": "蓄力",
+      "kind": "mechanic",
+      "weight": 600
+    },
+    {
+      "text": "蓄势",
+      "canonical": "蓄势",
+      "kind": "mechanic",
+      "weight": 280
+    },
+    {
+      "text": "蓄势印记",
+      "canonical": "蓄势印记",
+      "kind": "mechanic",
+      "weight": 430
+    },
+    {
+      "text": "蓄电",
+      "canonical": "蓄电",
+      "kind": "mechanic",
+      "weight": 280
+    },
+    {
+      "text": "蓄电印记",
+      "canonical": "蓄电印记",
+      "kind": "mechanic",
+      "weight": 430
+    },
+    {
+      "text": "见习魔法生",
+      "canonical": "见习魔法生",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "访问",
+      "canonical": "访问",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "课题星星",
+      "canonical": "课题星星",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "赛季代币",
+      "canonical": "赛季代币",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "赛季传说精灵",
+      "canonical": "赛季传说精灵",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "赛季传说精灵挑战",
+      "canonical": "赛季传说精灵挑战",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "赛季动作",
+      "canonical": "赛季动作",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "赛季大厅",
+      "canonical": "赛季大厅",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "赛季大厅藏品",
+      "canonical": "赛季大厅藏品",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "赛季奇遇",
+      "canonical": "赛季奇遇",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "赛季家具",
+      "canonical": "赛季家具",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "赛季对战",
+      "canonical": "赛季对战",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "赛季玩具",
+      "canonical": "赛季玩具",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "赛季纪念咕噜球",
+      "canonical": "赛季纪念咕噜球",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "迅捷",
+      "canonical": "迅捷",
+      "kind": "mechanic",
+      "weight": 600
+    },
+    {
+      "text": "过载",
+      "canonical": "过载",
+      "kind": "mechanic",
+      "weight": 420
+    },
+    {
+      "text": "返场",
+      "canonical": "返场",
+      "kind": "mechanic",
+      "weight": 500
+    },
+    {
+      "text": "进化",
+      "canonical": "进化",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "进化之力",
+      "canonical": "进化之力",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "进阶对战",
+      "canonical": "进阶对战",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "远古魔法摘录",
+      "canonical": "远古魔法摘录",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "远行商人",
+      "canonical": "远行商人",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "连击",
+      "canonical": "连击",
+      "kind": "mechanic",
+      "weight": 280
+    },
+    {
+      "text": "连击减少",
+      "canonical": "连击减少",
+      "kind": "mechanic",
+      "weight": 420
+    },
+    {
+      "text": "连击数",
+      "canonical": "连击数",
+      "kind": "mechanic",
+      "weight": 600
+    },
+    {
+      "text": "连击次数减少",
+      "canonical": "连击次数减少",
+      "kind": "mechanic",
+      "weight": 280
+    },
+    {
+      "text": "连击次数增加",
+      "canonical": "连击次数增加",
+      "kind": "mechanic",
+      "weight": 420
+    },
+    {
+      "text": "连击翻倍",
+      "canonical": "连击翻倍",
+      "kind": "mechanic",
+      "weight": 420
+    },
+    {
+      "text": "迸发",
+      "canonical": "迸发",
+      "kind": "mechanic",
+      "weight": 600
+    },
+    {
+      "text": "选择",
+      "canonical": "选择",
+      "kind": "mechanic",
+      "weight": 600
+    },
+    {
+      "text": "透射",
+      "canonical": "透射",
+      "kind": "mechanic",
+      "weight": 430
+    },
+    {
+      "text": "通行证精灵",
+      "canonical": "通行证精灵",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "速度增加",
+      "canonical": "速度增加",
+      "kind": "mechanic",
+      "weight": 420
+    },
+    {
+      "text": "速度提升",
+      "canonical": "速度提升",
+      "kind": "mechanic",
+      "weight": 280
+    },
+    {
+      "text": "速度降低",
+      "canonical": "速度降低",
+      "kind": "mechanic",
+      "weight": 420
+    },
+    {
+      "text": "重返风眠圣所",
+      "canonical": "重返风眠圣所",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "闪耀大赛",
+      "canonical": "闪耀大赛",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "闪闪翎羽",
+      "canonical": "闪闪翎羽",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "阵营任务",
+      "canonical": "阵营任务",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "附加中毒",
+      "canonical": "附加中毒",
+      "kind": "mechanic",
+      "weight": 320
+    },
+    {
+      "text": "降灵印记",
+      "canonical": "降灵印记",
+      "kind": "mechanic",
+      "weight": 430
+    },
+    {
+      "text": "随机商店",
+      "canonical": "随机商店",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "雨天",
+      "canonical": "雨天",
+      "kind": "mechanic",
+      "weight": 500
+    },
+    {
+      "text": "雷电天气",
+      "canonical": "雷电天气",
+      "kind": "mechanic",
+      "weight": 280
+    },
+    {
+      "text": "雷鸣",
+      "canonical": "雷鸣",
+      "kind": "mechanic",
+      "weight": 460
+    },
+    {
+      "text": "雷鸣天气",
+      "canonical": "雷鸣天气",
+      "kind": "mechanic",
+      "weight": 280
+    },
+    {
+      "text": "露天对战",
+      "canonical": "露天对战",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "风眠省",
+      "canonical": "风眠省",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "风起印记",
+      "canonical": "风起印记",
+      "kind": "mechanic",
+      "weight": 450
+    },
+    {
+      "text": "首领战",
+      "canonical": "首领战",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "高级咕噜球",
+      "canonical": "高级咕噜球",
+      "kind": "mechanic",
+      "weight": 330
+    },
+    {
+      "text": "魔力",
+      "canonical": "魔力",
+      "kind": "mechanic",
+      "weight": 480
+    },
+    {
+      "text": "魔力之源",
+      "canonical": "魔力之源",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "魔攻增加",
+      "canonical": "魔攻增加",
+      "kind": "mechanic",
+      "weight": 420
+    },
+    {
+      "text": "魔攻等级提升",
+      "canonical": "魔攻等级提升",
+      "kind": "mechanic",
+      "weight": 280
+    },
+    {
+      "text": "魔攻等级降低",
+      "canonical": "魔攻等级降低",
+      "kind": "mechanic",
+      "weight": 280
+    },
+    {
+      "text": "魔攻降低",
+      "canonical": "魔攻降低",
+      "kind": "mechanic",
+      "weight": 420
+    },
+    {
+      "text": "魔法学院校服",
+      "canonical": "魔法学院校服",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "魔法师对战",
+      "canonical": "魔法师对战",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "魔法师突破",
+      "canonical": "魔法师突破",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "魔法攻击增加",
+      "canonical": "魔法攻击增加",
+      "kind": "mechanic",
+      "weight": 280
+    },
+    {
+      "text": "魔法攻击降低",
+      "canonical": "魔法攻击降低",
+      "kind": "mechanic",
+      "weight": 280
+    },
+    {
+      "text": "魔法等级",
+      "canonical": "魔法等级",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "魔法防御增加",
+      "canonical": "魔法防御增加",
+      "kind": "mechanic",
+      "weight": 280
+    },
+    {
+      "text": "魔法防御降低",
+      "canonical": "魔法防御降低",
+      "kind": "mechanic",
+      "weight": 280
+    },
+    {
+      "text": "魔防增加",
+      "canonical": "魔防增加",
+      "kind": "mechanic",
+      "weight": 420
+    },
+    {
+      "text": "魔防等级提升",
+      "canonical": "魔防等级提升",
+      "kind": "mechanic",
+      "weight": 280
+    },
+    {
+      "text": "魔防等级降低",
+      "canonical": "魔防等级降低",
+      "kind": "mechanic",
+      "weight": 280
+    },
+    {
+      "text": "魔防降低",
+      "canonical": "魔防降低",
+      "kind": "mechanic",
+      "weight": 420
+    },
+    {
+      "text": "黑星盘",
+      "canonical": "黑星盘",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "黑衣人挑战",
+      "canonical": "黑衣人挑战",
+      "kind": "mechanic",
+      "weight": 300
+    },
+    {
+      "text": "龙噬",
+      "canonical": "龙噬",
+      "kind": "mechanic",
+      "weight": 280
+    },
+    {
+      "text": "龙噬印记",
+      "canonical": "龙噬印记",
+      "kind": "mechanic",
+      "weight": 440
+    }
+  ]
+}

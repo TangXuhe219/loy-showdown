@@ -1,0 +1,103 @@
+/// 咕噜球类型枚举。
+///
+/// 对应"契约的形状"特性中使用的各种咕噜球类型。
+/// 取值与 Flutter `BallType` 对齐（14 种 + None）：
+/// - 普通球/高级球/国王球：攻防速 +5%/+10%/+15%（特性增益通道）
+/// - 其他球：标准增益 / 对手 debuff / 状态 / 印记 / 能量 / 回血
+/// - 棱镜球：从其他 13 种球效果中随机选一种，所有数值减半
+///
+/// 触发时机：onSwitchIn（全部入场时机：主动/阵亡/首回合初始）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BallType {
+    /// 未指定咕噜球（默认值，无效果）。
+    None,
+    /// 普通球：攻防速 +5%。
+    Normal,
+    /// 高级球：攻防速 +10%。
+    Advanced,
+    /// 国王球：攻防速 +15%。
+    King,
+    /// 美妙球：降低对手 30% 双攻，自身技能威力提升 20 点。
+    Beautiful,
+    /// 调温球：对手获得 4 层灼烧 + 1 层冻结。
+    Thermo,
+    /// 光合球：入场恢复 10% 生命 + 增加 40% 魔攻。
+    Photo,
+    /// 网兜球：能耗 -1，连击数 +1。
+    Net,
+    /// 绝缘球：入场提升 50 点速度，对手获得 1 层中毒。
+    Insulated,
+    /// 淘沙球：对手速度 -40，物防降低 40%，连击数 -2。
+    SandWashing,
+    /// 变幻球：增加自身 30% 双防，对手获得 1 层星陨。
+    Transform,
+    /// 暗星球：获得 30% 吸血，扣除对面 1 点能量。
+    DarkStar,
+    /// 好战球：降低对手 40% 魔防，增加自身 40% 物攻。
+    Bellicose,
+    /// 捕光球/织梦棱镜球：无效果。
+    LightCatching,
+    /// 棱镜球：从其他 13 种球效果中随机选一种，所有数值减半。
+    Prism,
+}
+
+impl BallType {
+    /// 是否为有效果的咕噜球（非 None 且非 LightCatching）。
+    ///
+    /// 用于棱镜球随机选球时排除 None 和 LightCatching。
+    pub fn has_effect(self) -> bool {
+        !matches!(self, BallType::None | BallType::LightCatching)
+    }
+
+    /// 中文名称（日志与调试用）。
+    pub fn label(self) -> &'static str {
+        match self {
+            BallType::None => "未指定",
+            BallType::Normal => "普通球",
+            BallType::Advanced => "高级球",
+            BallType::King => "国王球",
+            BallType::Beautiful => "美妙球",
+            BallType::Thermo => "调温球",
+            BallType::Photo => "光合球",
+            BallType::Net => "网兜球",
+            BallType::Insulated => "绝缘球",
+            BallType::SandWashing => "淘沙球",
+            BallType::Transform => "变幻球",
+            BallType::DarkStar => "暗星球",
+            BallType::Bellicose => "好战球",
+            BallType::LightCatching => "捕光球",
+            BallType::Prism => "棱镜球",
+        }
+    }
+}
+
+impl Default for BallType {
+    fn default() -> Self {
+        BallType::None
+    }
+}
+
+impl From<&str> for BallType {
+    /// 从字符串解析（前端/FFI 快照传入，取值与 Flutter `BallType.parse` 等价）：
+    /// - null/空 → None
+    /// - 非法值 → None（兜底，防止脏数据导致崩溃）
+    fn from(value: &str) -> Self {
+        match value {
+            "normal" => BallType::Normal,
+            "advanced" => BallType::Advanced,
+            "king" => BallType::King,
+            "beautiful" => BallType::Beautiful,
+            "thermo" => BallType::Thermo,
+            "photo" => BallType::Photo,
+            "net" => BallType::Net,
+            "insulated" => BallType::Insulated,
+            "sandWashing" => BallType::SandWashing,
+            "transform" => BallType::Transform,
+            "darkStar" => BallType::DarkStar,
+            "bellicose" => BallType::Bellicose,
+            "lightCatching" => BallType::LightCatching,
+            "prism" => BallType::Prism,
+            _ => BallType::None,
+        }
+    }
+}

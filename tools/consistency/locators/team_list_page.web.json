@@ -1,0 +1,12 @@
+{
+  "page_id": "team_list_page",
+  "platform": "web",
+  "page_path": "/config",
+  "ready_selector": "text=新建队伍",
+  "locators": {
+    "appbar": { "sel": "h1" },
+    "create_button": { "sel": "[data-testid=create_button]" },
+    "team_card": { "sel": "[data-testid=team_card]", "note": "存在本地队伍时" },
+    "empty_state": { "sel": "[data-testid=empty_state]", "note": "无队伍时" }
+  }
+}

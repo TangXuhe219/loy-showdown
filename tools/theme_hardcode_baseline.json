@@ -1,0 +1,17 @@
+{
+  "note": "ADR-274 §7.6 基线；counts 与 exempt 都只允许下降（新增豁免需评审）",
+  "counts": {
+    "desktop/web/packages/shared-ui/src": 0,
+    "desktop/web/packages/web-app/src": 225,
+    "desktop/web/packages/desktop-app/src": 0,
+    "android/app/src/main/java": 0,
+    "android/core/ui/src/main/java": 0
+  },
+  "exempt": {
+    "desktop/web/packages/shared-ui/src": 0,
+    "desktop/web/packages/web-app/src": 158,
+    "desktop/web/packages/desktop-app/src": 288,
+    "android/app/src/main/java": 0,
+    "android/core/ui/src/main/java": 10
+  }
+}

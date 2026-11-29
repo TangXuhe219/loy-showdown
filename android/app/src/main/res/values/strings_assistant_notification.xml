@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  通知栏卡片文案（2026-10-26）。
+  独立文件：避免与主 strings.xml 的并行改动互相覆盖；Android 资源合并按文件名无感。
+-->
+<resources>
+    <!-- 通知渠道（通用「通知栏卡片」，后续远行商人可复用） -->
+    <string name="assistant_notification_channel_name">通知栏卡片</string>
+    <string name="assistant_notification_channel_desc">悬浮助手 / 远行商人的快捷状态与开关</string>
+
+    <!-- 卡片标题/状态（单行省略，文案尽量短） -->
+    <string name="assistant_notification_title">悬浮助手</string>
+    <string name="assistant_notification_on">识别中 · 点击关闭</string>
+    <string name="assistant_notification_ready">权限已就绪 · 点击开启</string>
+    <string name="assistant_notification_ball_only">悬浮球运行中 · 点击开启</string>
+    <string name="assistant_notification_missing_title">悬浮助手待准备</string>
+    <string name="assistant_notification_missing_text">缺 %1$d 项权限 · 点击准备</string>
+    <string name="assistant_notification_error_title">悬浮助手识别异常</string>
+    <string name="assistant_notification_error_text">启动失败 · 点击重试</string>
+
+    <!-- 通知栏点击后的确认窗 -->
+    <string name="assistant_notification_enable_body">开启后由本机识别服务读取游戏数据（状态栏显示连接图标），仅本机处理、不上传画面；请勿同时使用其它加速工具。\n\n若游戏已在运行，请先完全退出再重新登录。</string>
+    <string name="assistant_notification_stop_title">关闭悬浮助手识别服务？</string>
+    <string name="assistant_notification_stop_body">关闭后将停止识别服务与悬浮球；本局若已断流，需按顺序重开游戏。</string>
+    <string name="assistant_notification_stop_ok">关闭</string>
+    <!-- ADR-235 AD-4：ball_only 态（识别服务未开、仅悬浮球在跑）的关闭确认窗 -->
+    <string name="assistant_notification_stop_ball_title">关闭悬浮球？</string>
+    <string name="assistant_notification_stop_ball_body">识别服务未开启，本次仅关闭悬浮球。</string>
+    <string name="assistant_notification_stop_ball_ok">关闭悬浮球</string>
+    <string name="assistant_notification_missing_body">悬浮助手需要先开启 %1$d 项权限（悬浮窗 / 无障碍等）。</string>
+    <string name="assistant_notification_missing_ok">去准备</string>
+    <string name="assistant_notification_beta_title">封闭内测中</string>
+    <string name="assistant_notification_beta_body">当前账号未获得 Android 内测资格，无法开启悬浮助手。</string>
+    <string name="assistant_notification_beta_ok">申请内测</string>
+    <string name="assistant_notification_cancel">取消</string>
+    <string name="assistant_notification_vpn_denied">未授予所需权限</string>
+    <!-- 2026-11-27 首页原生行（用户拍板 B：离线可用，不依赖 web 版本） -->
+    <string name="assistant_home_title">悬浮助手</string>
+    <string name="assistant_home_permission">权限</string>
+    <string name="assistant_home_status_running">运行中 · 悬浮球与协议采集均已启动</string>
+    <string name="assistant_home_status_idle">未开启</string>
+    <string name="assistant_home_status_ball_only">悬浮球已开，协议采集未启动</string>
+    <string name="assistant_home_status_vpn_leak">采集已停，VPN 正在断开</string>
+    <string name="assistant_home_status_no_beta">当前账号未获得内测资格</string>
+    <!-- 2026-11-27 实机首验：powerIntent=开但服务未起（缺权限/被系统杀）必须如实说明，禁止只显示「未开启」 -->
+    <string name="assistant_home_status_not_running">已开启 · 服务未运行（点「权限」检查）</string>
+    <!-- 2026-11-27 实机首验：采集在跑而悬浮球未起（先授权 VPN、球未启动）也要如实说明 -->
+    <string name="assistant_home_status_capture_only">采集已启动 · 悬浮球未运行（关闭再开启可恢复）</string>
+    <string name="assistant_home_perm_title">悬浮助手权限</string>
+    <string name="assistant_home_perm_overlay">悬浮窗</string>
+    <string name="assistant_home_perm_accessibility">无障碍服务</string>
+    <string name="assistant_home_perm_vpn">VPN 采集授权</string>
+    <string name="assistant_home_perm_vpn_hint">开启悬浮助手时系统会弹出 VPN 授权；此页无独立开关</string>
+</resources>

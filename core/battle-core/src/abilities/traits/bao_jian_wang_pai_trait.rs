@@ -1,0 +1,14 @@
+use crate::abilities::r#trait::Trait;
+use crate::models::battle_state::BattleState;
+
+/// 宝剑王牌 — 仅可以使用1号和3号位技能。
+///
+/// 纯查询型：isSkillSlotDisabled 禁用非1号位和3号位。
+pub struct BaoJianWangPaiTrait;
+
+impl Trait for BaoJianWangPaiTrait {
+    /// 官方文本「仅可使用1号和3号位技能」→ 禁用 0/2/4/5 号位（0-based）。
+    fn is_skill_slot_disabled(&self, _state: &BattleState, _side_idx: usize, skill_index: i32) -> bool {
+        !matches!(skill_index, 0 | 2)
+    }
+}

@@ -1,0 +1,16 @@
+[package]
+name = "battle-protocol"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+description = "Loy Showdown · 洛奕对战平台 — 对战协议契约层"
+
+[dependencies]
+damage-core = { path = "../damage-core" }
+# 契约层序列化：入站（客户端上报）与出站（服务端下发）统一由本 crate 承载，
+# 与 Dart battle_protocol 的 JSON 契约逐字段对齐（见 temp_references/docs/M0_联机协议契约审计表_20260823.md）。
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]

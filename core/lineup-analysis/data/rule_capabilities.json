@@ -1,0 +1,143 @@
+{
+  "counts": {
+    "skills_total": 468,
+    "skills_with_capabilities": 7,
+    "traits_total": 258,
+    "traits_with_capabilities": 8
+  },
+  "schema": 1,
+  "skills": {
+    "倾泻": [
+      {
+        "kind": "mark_clear",
+        "scope": "both",
+        "timing": "on_hit"
+      }
+    ],
+    "冬至": [
+      {
+        "duration": 8,
+        "kind": "weather",
+        "speed_order": "normal",
+        "weather": "snow"
+      }
+    ],
+    "冰墙": [
+      {
+        "kind": "enemy_mark",
+        "mark": "freeze",
+        "per_stack": 0,
+        "stacks": 2,
+        "timing": "on_counter"
+      }
+    ],
+    "击鼓传花": [
+      {
+        "kind": "buff_transfer",
+        "mode": "next_entrant_inherits",
+        "trigger": "on_use"
+      }
+    ],
+    "筑梦": [
+      {
+        "duration": 8,
+        "kind": "weather",
+        "speed_order": "inverted",
+        "weather": "dreamland"
+      }
+    ],
+    "速冻": [
+      {
+        "kind": "enemy_mark",
+        "mark": "slow",
+        "per_stack": 10,
+        "stacks": 2,
+        "timing": "on_use"
+      }
+    ],
+    "龙威": [
+      {
+        "kind": "self_mark",
+        "mark": "dragon",
+        "stacks": 1,
+        "timing": "on_use"
+      }
+    ]
+  },
+  "source": "battle-core TraitRegistry / SkillEffectRegistry（实现级 rule_capabilities）",
+  "traits": {
+    "侵蚀": [
+      {
+        "combo_only": true,
+        "kind": "hit_count_from_status",
+        "status": "poison"
+      }
+    ],
+    "悲悯": [
+      {
+        "at_start": "late_game",
+        "channels": [
+          "attack"
+        ],
+        "kind": "stat_scaling",
+        "per_stack": 0.3,
+        "resource": "ally_fainted"
+      }
+    ],
+    "悼亡": [
+      {
+        "at_start": "late_game",
+        "channels": [
+          "attack"
+        ],
+        "kind": "stat_scaling",
+        "per_stack": 0.3,
+        "resource": "any_fainted"
+      }
+    ],
+    "扩散侵蚀": [
+      {
+        "from": "poison_mark",
+        "kind": "status_conversion",
+        "ratio": 2.0,
+        "to": "poison_status"
+      }
+    ],
+    "护犊": [
+      {
+        "at_start": "needs_setup",
+        "channels": [
+          "defense"
+        ],
+        "kind": "stat_scaling",
+        "per_stack": 0.5,
+        "resource": "team_moe"
+      }
+    ],
+    "洁癖": [
+      {
+        "kind": "buff_transfer",
+        "mode": "replacement_inherits",
+        "trigger": "on_switch_out"
+      }
+    ],
+    "虫群突袭": [
+      {
+        "channels": [
+          "attack"
+        ],
+        "element": "bug",
+        "kind": "team_type_scaling",
+        "per_ally": 0.15
+      }
+    ],
+    "蚀刻": [
+      {
+        "from": "poison_status",
+        "kind": "status_conversion",
+        "ratio": 0.5,
+        "to": "poison_mark"
+      }
+    ]
+  }
+}

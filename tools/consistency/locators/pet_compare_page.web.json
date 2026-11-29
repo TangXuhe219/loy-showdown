@@ -1,0 +1,15 @@
+{
+  "page_id": "pet_compare_page",
+  "platform": "web",
+  "page_path": "/compare?ids=1,10,100",
+  "ready_selector": "[data-testid=compare_title]",
+  "locators": {
+    "compare_title": { "sel": "[data-testid=compare_title]" },
+    "action_add": { "sel": "[data-testid=action_add]" },
+    "action_clear": { "sel": "[data-testid=action_clear]" },
+    "switch_bar": { "sel": "[data-testid=switch_bar]" },
+    "compare_table": { "sel": "[data-testid=compare_table]" },
+    "remove_button": { "sel": "[data-testid=remove_button]" },
+    "compare_empty": { "sel": "[data-testid=compare_empty]", "note": "无 ids 时显示空态" }
+  }
+}

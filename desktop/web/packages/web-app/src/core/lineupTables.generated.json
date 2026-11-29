@@ -1,0 +1,570 @@
+{
+  "schemaVersion": 1,
+  "source": "core/lineup-code (ADR-064) · 协议枚举表单一真相源，禁止手改生成物",
+  "natureIdToName": {
+    "1": "大胆",
+    "2": "固执",
+    "3": "调皮",
+    "4": "勇敢",
+    "5": "逞强",
+    "6": "稳重",
+    "7": "天真",
+    "8": "懒散",
+    "9": "悠闲",
+    "10": "坦率",
+    "11": "聪明",
+    "12": "专注",
+    "13": "偏执",
+    "14": "冷静",
+    "15": "理性",
+    "16": "警惕",
+    "17": "温顺",
+    "18": "害羞",
+    "19": "慎重",
+    "20": "焦虑",
+    "21": "胆小",
+    "22": "急躁",
+    "23": "开朗",
+    "24": "莽撞",
+    "25": "热情",
+    "26": "沉默",
+    "27": "忧郁",
+    "28": "平和",
+    "29": "粗心",
+    "30": "踏实"
+  },
+  "natureIdToModifier": {
+    "1": {
+      "increase": "attack",
+      "decrease": "defense"
+    },
+    "2": {
+      "increase": "attack",
+      "decrease": "magicAttack"
+    },
+    "3": {
+      "increase": "attack",
+      "decrease": "magicDefense"
+    },
+    "4": {
+      "increase": "attack",
+      "decrease": "speed"
+    },
+    "5": {
+      "increase": "attack",
+      "decrease": "hp"
+    },
+    "6": {
+      "increase": "defense",
+      "decrease": "attack"
+    },
+    "7": {
+      "increase": "defense",
+      "decrease": "magicAttack"
+    },
+    "8": {
+      "increase": "defense",
+      "decrease": "magicDefense"
+    },
+    "9": {
+      "increase": "defense",
+      "decrease": "speed"
+    },
+    "10": {
+      "increase": "defense",
+      "decrease": "hp"
+    },
+    "11": {
+      "increase": "magicAttack",
+      "decrease": "attack"
+    },
+    "12": {
+      "increase": "magicAttack",
+      "decrease": "defense"
+    },
+    "13": {
+      "increase": "magicAttack",
+      "decrease": "magicDefense"
+    },
+    "14": {
+      "increase": "magicAttack",
+      "decrease": "speed"
+    },
+    "15": {
+      "increase": "magicAttack",
+      "decrease": "hp"
+    },
+    "16": {
+      "increase": "magicDefense",
+      "decrease": "attack"
+    },
+    "17": {
+      "increase": "magicDefense",
+      "decrease": "defense"
+    },
+    "18": {
+      "increase": "magicDefense",
+      "decrease": "magicAttack"
+    },
+    "19": {
+      "increase": "magicDefense",
+      "decrease": "speed"
+    },
+    "20": {
+      "increase": "magicDefense",
+      "decrease": "hp"
+    },
+    "21": {
+      "increase": "speed",
+      "decrease": "attack"
+    },
+    "22": {
+      "increase": "speed",
+      "decrease": "defense"
+    },
+    "23": {
+      "increase": "speed",
+      "decrease": "magicAttack"
+    },
+    "24": {
+      "increase": "speed",
+      "decrease": "magicDefense"
+    },
+    "25": {
+      "increase": "speed",
+      "decrease": "hp"
+    },
+    "26": {
+      "increase": "hp",
+      "decrease": "attack"
+    },
+    "27": {
+      "increase": "hp",
+      "decrease": "defense"
+    },
+    "28": {
+      "increase": "hp",
+      "decrease": "magicAttack"
+    },
+    "29": {
+      "increase": "hp",
+      "decrease": "magicDefense"
+    },
+    "30": {
+      "increase": "hp",
+      "decrease": "speed"
+    }
+  },
+  "natureNameToId": {
+    "专注": 12,
+    "偏执": 13,
+    "冷静": 14,
+    "勇敢": 4,
+    "固执": 2,
+    "坦率": 10,
+    "大胆": 1,
+    "天真": 7,
+    "害羞": 18,
+    "平和": 28,
+    "开朗": 23,
+    "忧郁": 27,
+    "急躁": 22,
+    "悠闲": 9,
+    "慎重": 19,
+    "懒散": 8,
+    "沉默": 26,
+    "温顺": 17,
+    "热情": 25,
+    "焦虑": 20,
+    "理性": 15,
+    "稳重": 6,
+    "粗心": 29,
+    "聪明": 11,
+    "胆小": 21,
+    "莽撞": 24,
+    "警惕": 16,
+    "调皮": 3,
+    "踏实": 30,
+    "逞强": 5
+  },
+  "bloodIdToBloodlineName": {
+    "1": "普通系血脉",
+    "2": "草系血脉",
+    "3": "火系血脉",
+    "4": "水系血脉",
+    "5": "光系血脉",
+    "6": "地系血脉",
+    "7": "冰系血脉",
+    "8": "龙系血脉",
+    "9": "电系血脉",
+    "10": "毒系血脉",
+    "11": "虫系血脉",
+    "12": "武系血脉",
+    "13": "翼系血脉",
+    "14": "萌系血脉",
+    "15": "幽系血脉",
+    "16": "恶系血脉",
+    "17": "机械系血脉",
+    "18": "幻系血脉",
+    "19": "首领血脉",
+    "20": "巨兽血脉",
+    "21": "黑魔法血脉",
+    "22": "异核血脉",
+    "23": "污染血脉",
+    "24": "奇异血脉"
+  },
+  "bloodIdToIdentifier": {
+    "1": "type:normal",
+    "2": "type:grass",
+    "3": "type:fire",
+    "4": "type:water",
+    "5": "type:light",
+    "6": "type:ground",
+    "7": "type:ice",
+    "8": "type:dragon",
+    "9": "type:electric",
+    "10": "type:poison",
+    "11": "type:bug",
+    "12": "type:fighting",
+    "13": "type:flying",
+    "14": "type:cute",
+    "15": "type:ghost",
+    "16": "type:dark",
+    "17": "type:machine",
+    "18": "type:phantom",
+    "19": "leader",
+    "20": "type:giant",
+    "21": "type:black_magic",
+    "22": "type:alien_core",
+    "23": "type:polluted",
+    "24": "type:strange"
+  },
+  "bloodIdToElement": {
+    "1": "normal",
+    "2": "grass",
+    "3": "fire",
+    "4": "water",
+    "5": "light",
+    "6": "ground",
+    "7": "ice",
+    "8": "dragon",
+    "9": "electric",
+    "10": "poison",
+    "11": "bug",
+    "12": "fighting",
+    "13": "flying",
+    "14": "cute",
+    "15": "ghost",
+    "16": "dark",
+    "17": "machine",
+    "18": "phantom",
+    "19": "leader",
+    "20": "giant",
+    "21": "black_magic",
+    "22": "alien_core",
+    "23": "polluted",
+    "24": "strange"
+  },
+  "bloodlineTable": [
+    [
+      1,
+      {
+        "name": "普通系血脉",
+        "identifier": "type:normal",
+        "element": "normal"
+      }
+    ],
+    [
+      2,
+      {
+        "name": "草系血脉",
+        "identifier": "type:grass",
+        "element": "grass"
+      }
+    ],
+    [
+      3,
+      {
+        "name": "火系血脉",
+        "identifier": "type:fire",
+        "element": "fire"
+      }
+    ],
+    [
+      4,
+      {
+        "name": "水系血脉",
+        "identifier": "type:water",
+        "element": "water"
+      }
+    ],
+    [
+      5,
+      {
+        "name": "光系血脉",
+        "identifier": "type:light",
+        "element": "light"
+      }
+    ],
+    [
+      6,
+      {
+        "name": "地系血脉",
+        "identifier": "type:ground",
+        "element": "ground"
+      }
+    ],
+    [
+      7,
+      {
+        "name": "冰系血脉",
+        "identifier": "type:ice",
+        "element": "ice"
+      }
+    ],
+    [
+      8,
+      {
+        "name": "龙系血脉",
+        "identifier": "type:dragon",
+        "element": "dragon"
+      }
+    ],
+    [
+      9,
+      {
+        "name": "电系血脉",
+        "identifier": "type:electric",
+        "element": "electric"
+      }
+    ],
+    [
+      10,
+      {
+        "name": "毒系血脉",
+        "identifier": "type:poison",
+        "element": "poison"
+      }
+    ],
+    [
+      11,
+      {
+        "name": "虫系血脉",
+        "identifier": "type:bug",
+        "element": "bug"
+      }
+    ],
+    [
+      12,
+      {
+        "name": "武系血脉",
+        "identifier": "type:fighting",
+        "element": "fighting"
+      }
+    ],
+    [
+      13,
+      {
+        "name": "翼系血脉",
+        "identifier": "type:flying",
+        "element": "flying"
+      }
+    ],
+    [
+      14,
+      {
+        "name": "萌系血脉",
+        "identifier": "type:cute",
+        "element": "cute"
+      }
+    ],
+    [
+      15,
+      {
+        "name": "幽系血脉",
+        "identifier": "type:ghost",
+        "element": "ghost"
+      }
+    ],
+    [
+      16,
+      {
+        "name": "恶系血脉",
+        "identifier": "type:dark",
+        "element": "dark"
+      }
+    ],
+    [
+      17,
+      {
+        "name": "机械系血脉",
+        "identifier": "type:machine",
+        "element": "machine"
+      }
+    ],
+    [
+      18,
+      {
+        "name": "幻系血脉",
+        "identifier": "type:phantom",
+        "element": "phantom"
+      }
+    ],
+    [
+      19,
+      {
+        "name": "首领血脉",
+        "identifier": "leader",
+        "element": "leader"
+      }
+    ],
+    [
+      20,
+      {
+        "name": "巨兽血脉",
+        "identifier": "type:giant",
+        "element": "giant"
+      }
+    ],
+    [
+      21,
+      {
+        "name": "黑魔法血脉",
+        "identifier": "type:black_magic",
+        "element": "black_magic"
+      }
+    ],
+    [
+      22,
+      {
+        "name": "异核血脉",
+        "identifier": "type:alien_core",
+        "element": "alien_core"
+      }
+    ],
+    [
+      23,
+      {
+        "name": "污染血脉",
+        "identifier": "type:polluted",
+        "element": "polluted"
+      }
+    ],
+    [
+      24,
+      {
+        "name": "奇异血脉",
+        "identifier": "type:strange",
+        "element": "strange"
+      }
+    ]
+  ],
+  "nonPercentAttrToStat": {
+    "1": "hp",
+    "2": "attack",
+    "3": "magicAttack",
+    "4": "defense",
+    "5": "magicDefense",
+    "6": "speed"
+  },
+  "percentAttrToStat": {
+    "79": "hp",
+    "80": "attack",
+    "81": "magicAttack",
+    "82": "defense",
+    "83": "magicDefense",
+    "84": "speed"
+  },
+  "statToNonPercentAttr": {
+    "attack": 2,
+    "defense": 4,
+    "hp": 1,
+    "magicAttack": 3,
+    "magicDefense": 5,
+    "speed": 6
+  },
+  "statToPercentAttr": {
+    "attack": 80,
+    "defense": 82,
+    "hp": 79,
+    "magicAttack": 81,
+    "magicDefense": 83,
+    "speed": 84
+  },
+  "magicNameToId": {
+    "evolutionPower": 104007,
+    "photosynthesisHeal": 104001,
+    "willpowerEnhance": 104002
+  },
+  "magicIdToName": {
+    "104001": "photosynthesisHeal",
+    "104002": "willpowerEnhance",
+    "104007": "evolutionPower"
+  },
+  "magicTable": [
+    {
+      "itemId": 104001,
+      "name": "photosynthesisHeal"
+    },
+    {
+      "itemId": 104002,
+      "name": "willpowerEnhance"
+    },
+    {
+      "itemId": 104007,
+      "name": "evolutionPower"
+    }
+  ],
+  "gameUnitTypeToElement": {
+    "2": "normal",
+    "3": "grass",
+    "4": "fire",
+    "5": "water",
+    "6": "light",
+    "8": "ground",
+    "9": "ice",
+    "10": "dragon",
+    "11": "electric",
+    "12": "poison",
+    "13": "bug",
+    "14": "fighting",
+    "15": "flying",
+    "16": "cute",
+    "17": "ghost",
+    "18": "dark",
+    "19": "machine",
+    "20": "phantom"
+  },
+  "elementToGameUnitType": {
+    "bug": 13,
+    "cute": 16,
+    "dark": 18,
+    "dragon": 10,
+    "electric": 11,
+    "fighting": 14,
+    "fire": 4,
+    "flying": 15,
+    "ghost": 17,
+    "grass": 3,
+    "ground": 8,
+    "ice": 9,
+    "light": 6,
+    "machine": 19,
+    "normal": 2,
+    "phantom": 20,
+    "poison": 12,
+    "water": 5
+  },
+  "constants": {
+    "attrSegmentLen": 4,
+    "magicIdLen": 4,
+    "petNumLen": 1,
+    "petNumMax": 6,
+    "petSegmentLen": 35,
+    "randomIvSentinel": 3380,
+    "randomPetBase": 10000,
+    "randomSkillGameId": 886263092,
+    "teamTypeLen": 1,
+    "versionLen": 2
+  }
+}

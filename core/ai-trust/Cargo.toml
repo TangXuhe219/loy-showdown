@@ -1,0 +1,12 @@
+[package]
+name = "ai-trust"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+description = "Loy Showdown · AI 核验规则单源 — 接地校验 / 编造名硬闸 / 实体名录（ADR-421 P1）"
+
+[dependencies]
+# 纯逻辑层：**零依赖**（不引 serde / rusqlite / 平台 crate）。
+# 权威库名录加载留在调用方（battle-server），本 crate 只做纯函数核验，
+# 以便 wasm / 其它宿主共用同一份规则实现（L1-016 收敛不变量；ADR-421 P1）。

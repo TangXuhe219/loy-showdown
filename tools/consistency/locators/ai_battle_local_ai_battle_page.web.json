@@ -1,0 +1,18 @@
+{
+  "page_id": "ai_battle_local_ai_battle_page",
+  "platform": "web",
+  "page_path": "/ai-battle/battle",
+  "ready_selector": "[data-testid=battle_stage]",
+  "locators": {
+    "battle_stage": { "sel": "[data-testid=battle_stage]" },
+    "sidebar_opp": { "sel": "[data-testid=sidebar_opp]" },
+    "sidebar_my": { "sel": "[data-testid=sidebar_my]" },
+    "arena_sprite_opp": { "sel": "[data-testid=arena_sprite_opp]" },
+    "arena_turn_badge": { "sel": "[data-testid=arena_turn_badge]" },
+    "arena_sprite_my": { "sel": "[data-testid=arena_sprite_my]" },
+    "battle_action_panel": { "sel": "[data-testid=battle_action_panel]" },
+    "battle_utility_row": { "sel": "[data-testid=battle_utility_row]" },
+    "battle_log_banner": { "sel": "[data-testid=battle_log_banner]" }
+  },
+  "_note": "ADR-053 B4（2026-09-21）：本页由「页标题 + 卡片列」改为**人人匹配 UI 集共用沉浸式布局**（BattleStage + BattleActionPanel），元素集随共用组件收敛 —— 旧 testid（local_battle_title / battle_turn / ai_side / ai_pet / player_side / player_pet / pet_hp / action_panel / skill_list / skill_option / switch_option / submit_action / toggle_switch / battle_log）已下线，技能槽改为 battle_skill_{技能名}。"
+}

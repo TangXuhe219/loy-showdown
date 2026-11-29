@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  通知栏卡片（2026-10-26）：一行紧凑布局，供 AssistantNotificationCardRenderer 动态填充。
+  - 左：悬浮助手图标（运行时按当前主题着色）
+  - 中：标题 + 状态（单行省略）
+  - 右：开关图形（代码生成位图，RemoteViews 不支持真实 Switch）
+  背景/文字色由代码按 Tokens 浅/暗色设置，此处仅给默认值占位。
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/notif_card_root"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:minHeight="64dp"
+    android:orientation="horizontal"
+    android:gravity="center_vertical"
+    android:paddingStart="12dp"
+    android:paddingEnd="12dp"
+    android:paddingTop="8dp"
+    android:paddingBottom="8dp"
+    android:background="#FFFFFFFF">
+
+    <ImageView
+        android:id="@+id/notif_card_icon"
+        android:layout_width="22dp"
+        android:layout_height="22dp"
+        android:src="@drawable/ic_notification"
+        android:contentDescription="@null" />
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:layout_marginStart="10dp"
+        android:layout_marginEnd="8dp"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/notif_card_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:text="悬浮助手 VPN"
+            android:textColor="#E3000000"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/notif_card_text"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:text="权限已就绪 · 点击开启"
+            android:textColor="#66000000"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <ImageView
+        android:id="@+id/notif_card_switch"
+        android:layout_width="44dp"
+        android:layout_height="24dp"
+        android:scaleType="fitCenter"
+        android:contentDescription="@null" />
+</LinearLayout>

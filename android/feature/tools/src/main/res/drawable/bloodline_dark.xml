@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 公开仓占位资源（2026-11-29）：真实图片属游戏素材，不随公开仓分发。
+     仅用于让编译/资源链接通过；发布包使用私有覆盖层的真实图标。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp"
+    android:viewportWidth="48" android:viewportHeight="48">
+    <path android:fillColor="#9E9E9E" android:pathData="M24,8a16,16 0 1,0 0.1,0z" />
+</vector>

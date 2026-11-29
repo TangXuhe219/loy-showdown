@@ -1,0 +1,48 @@
+{
+  "page_id": "pet_detail_page",
+  "platform": "android",
+  "tabs": {
+    "spec_to_dom": {
+      "资料": "资料",
+      "技能": "技能",
+      "数据": "数据",
+      "配置": "配置"
+    }
+  },
+  "tab_pre_actions": {
+    "配置": [{ "sel": "text=阵容", "note": "切换到『阵容』子 Tab（养成/阵容互斥）" }]
+  },
+  "locators": {
+    "appbar": { "sel": "desc=返回", "note": "返回按钮位于 AppBar 区域，用其位置代表 appbar（testTag 未暴露给 uiautomator）" },
+    "tabbar": { "sel": "text=资料", "note": "TabBar 第一个标签；scaffold 关系基于顶部快照断言" },
+    "tab_content": { "sel": "text=反馈", "note": "TabTopActions=内容区首个元素，代表 tab_content 位置" },
+    "tab_top_actions": { "sel": "text=反馈" },
+    "sprite_info_card": { "sel": "text=精灵对比", "note": "元素存在性用『精灵对比』按钮代表；卡容器无语义，contains 类关系跳过", "relations_skip": true },
+    "type_chips": { "sel": "text=光", "note": "当前精灵#001 迪莫为光系；属性 chip 在立绘卡顶行左侧" },
+    "compare_button": { "sel": "text=精灵对比" },
+    "sprite_image": { "sel": "class=Image", "note": "Android 立绘为 Compose 图形，uiautomator 无语义；待补 contentDescription", "skip_when_missing": true },
+    "radar_chart": { "sel": "desc=雷达", "note": "同上，待 Android 端补语义", "skip_when_missing": true },
+    "effective_stats": { "sel": "text=种族值之和" },
+    "form_switcher": { "sel": "text=形态", "note": "多形态精灵的形态切换区；缺省用条件跳过" },
+    "dex_navigator": { "sel": "desc=前一只", "note": "图鉴导航行左箭头（contentDescription）；用其定位导航行，避免 text=# 误命中 Hero 卡内编号" },
+    "trait_section": { "sel": "text=特性" },
+    "effectiveness_card": { "sel": "text=克制关系", "note": "克制关系卡容器无语义（Compose 树扁平），contains 类关系跳过", "relations_skip": true },
+    "effectiveness_groups": { "sel": "text=弱点" },
+    "evolution_chain_card": { "sel": "text=进化链" },
+    "basic_info_card": { "sel": "text=基本信息" },
+    "ad_card": { "sel": "text=广告" },
+    "dex_comment_section": { "sel": "text=评论" },
+    "skill_detail_popup": { "sel": "text=再次点击", "note": "仅选中技能后出现" },
+    "skill_pool_card": { "sel": "text=技能池" },
+    "skill_pool_sub_tabs": { "sel": "text=全部" },
+    "skill_card_grid": { "sel": "text=威力" },
+    "matchup_mode_switcher": { "sel": "text=实战" },
+    "matchup_intro_card": { "sel": "text=Check" },
+    "matchup_groups": { "sel": "text=劣势" },
+    "matchup_sticky_header": { "sel": "text=劣势" },
+    "config_sub_tabbar": { "sel": "text=养成" },
+    "config_training": { "sel": "text=用户分享" },
+    "config_lineup": { "sel": "text=阵容" },
+    "temp_lineup_fab": { "sel": "text=+", "note": "待确认 Android FAB 图标语义" }
+  }
+}

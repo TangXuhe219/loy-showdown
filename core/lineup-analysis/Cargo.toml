@@ -1,0 +1,17 @@
+[package]
+name = "lineup-analysis"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Loy Showdown · 配队分析引擎（ADR-368：整队打法定位 + 字段级建议，纯逻辑零 IO）"
+
+[dependencies]
+damage-core = { path = "../damage-core" }
+team-advisor = { path = "../team-advisor" }
+loy-showdown-lineup-code = { path = "../lineup-code" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+
+[dev-dependencies]
+serde_json = "1"

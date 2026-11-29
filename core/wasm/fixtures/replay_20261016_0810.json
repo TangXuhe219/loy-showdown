@@ -1,0 +1,368 @@
+{
+ "source": "assistant.log 2026-10-16 08:10 game (lines 207995-215205)",
+ "roster": {
+  "my": [
+   "加油蟹",
+   "白金独角兽",
+   "霹雳迪迪",
+   "乌拉塔",
+   "晶石蜗",
+   "翠顶夫人"
+  ],
+  "enemy": [
+   "迪莫",
+   "乌拉塔",
+   "黑猫巫师",
+   "芋香巨角蛛",
+   "棋祈督",
+   "落陨星兔"
+  ]
+ },
+ "rounds": {
+  "1": [
+   "我方 乌拉塔 → 加油蟹（换人）",
+   "我方加油蟹 触发特性【拉拉队长】",
+   "敌方迪莫 使用了【火焰箭】",
+   "我方加油蟹 受到 32 伤害"
+  ],
+  "2": [
+   "敌方迪莫 使用了【棘突】",
+   "我方加油蟹 受到 55 伤害",
+   "我方加油蟹 使用了【潮汐】"
+  ],
+  "3": [
+   "我方 加油蟹 → 翠顶夫人（换人）",
+   "我方翠顶夫人 触发特性【洁癖】",
+   "敌方迪莫 使用了【棘突】",
+   "我方翠顶夫人 受到 117 伤害"
+  ],
+  "4": [
+   "我方 翠顶夫人 → 乌拉塔（换人）",
+   "我方乌拉塔 触发特性【恶魔的晚宴】",
+   "敌方迪莫 使用了【超导】",
+   "我方乌拉塔 受到 113 伤害"
+  ],
+  "5": [
+   "敌方迪莫 使用了【聚能】",
+   "我方乌拉塔 使用了【滚雪球】",
+   "敌方迪莫 受到 183 伤害"
+  ],
+  "6": [
+   "我方 乌拉塔 → 翠顶夫人（换人）",
+   "我方翠顶夫人 触发特性【洁癖】",
+   "敌方迪莫 使用了【火焰箭】"
+  ],
+  "7": [
+   "我方 翠顶夫人 → 加油蟹（换人）",
+   "我方加油蟹 触发特性【拉拉队长】",
+   "敌方迪莫 使用了【超导】",
+   "我方加油蟹 受到 150 伤害"
+  ],
+  "8": [
+   "敌方迪莫 使用了【棘突】",
+   "我方加油蟹 受到 78 伤害",
+   "我方加油蟹 使用了【潮汐】"
+  ],
+  "9": [
+   "我方 加油蟹 → 晶石蜗（换人）",
+   "我方晶石蜗 触发特性【偏振】",
+   "敌方迪莫 使用了【光球】",
+   "我方晶石蜗 受到 96 伤害"
+  ],
+  "10": [
+   "敌方迪莫 使用了【聚能】",
+   "我方晶石蜗 使用了【应对！地刺】",
+   "敌方迪莫 受到 79 伤害"
+  ],
+  "11": [
+   "敌方迪莫 使用了【聚能】",
+   "我方晶石蜗 使用了【应对！地刺】",
+   "敌方迪莫 阵亡"
+  ],
+  "12": [
+   "敌方棋祈督 触发特性【好象坏象】",
+   "敌方棋祈督 使用了【岩脉崩毁】",
+   "我方晶石蜗 受到 25 伤害",
+   "我方晶石蜗 使用了【潮汐】"
+  ],
+  "13": [
+   "我方 晶石蜗 → 翠顶夫人（换人）",
+   "我方翠顶夫人 触发特性【洁癖】",
+   "敌方棋祈督 使用了【岩脉崩毁】",
+   "我方翠顶夫人 受到 100 伤害"
+  ],
+  "14": [
+   "敌方棋祈督 使用了【先发制人】",
+   "我方翠顶夫人 受到 36 伤害",
+   "我方翠顶夫人 使用了【水刃】",
+   "敌方棋祈督 受到 269 伤害"
+  ],
+  "15": [
+   "我方翠顶夫人 使用了【力量增效】",
+   "敌方棋祈督 使用了【聚能】"
+  ],
+  "16": [
+   "敌方棋祈督 使用了【岩脉崩毁】",
+   "我方翠顶夫人 受到 10 伤害",
+   "我方翠顶夫人 使用了【等价交换】"
+  ],
+  "17": [
+   "敌方棋祈督 使用了【聚能】",
+   "我方翠顶夫人 使用了【应对！水刃】",
+   "敌方棋祈督 受到 538 伤害",
+   "敌方棋祈督 阵亡"
+  ],
+  "18": [
+   "敌方黑猫巫师 触发特性【预警】",
+   "敌方落陨星兔 触发特性【陨落】",
+   "敌方黑猫巫师 使用了【水刃】",
+   "我方翠顶夫人 受到 195 伤害",
+   "敌方黑猫巫师 受到 99999 伤害",
+   "敌方落陨星兔 使用了【应对！等价交换】",
+   "我方翠顶夫人 受到 12 伤害",
+   "我方翠顶夫人 使用了【等价交换】",
+   "敌方黑猫巫师 阵亡"
+  ],
+  "19": [
+   "敌方落陨星兔 使用了【恐吓】",
+   "我方翠顶夫人 受到 121 伤害",
+   "我方翠顶夫人 使用了【水刃】",
+   "敌方落陨星兔 受到 274 伤害"
+  ],
+  "20": [
+   "敌方落陨星兔 使用了【恐吓】",
+   "我方翠顶夫人 使用了【水刃】",
+   "敌方落陨星兔 阵亡"
+  ]
+ },
+ "deaths": [
+  {
+   "name": "迪莫",
+   "atRound": 10
+  },
+  {
+   "name": "棋祈督",
+   "atRound": 16
+  },
+  {
+   "name": "黑猫巫师",
+   "atRound": 17
+  },
+  {
+   "name": "落陨星兔",
+   "atRound": 20
+  }
+ ],
+ "cards": {
+  "1": {
+   "myActive": "加油蟹",
+   "myHp": 450,
+   "myMax": 450,
+   "enemyActive": "迪莫",
+   "enemyHp": 43,
+   "enemyMax": 425,
+   "myFaintCount": 0,
+   "enemyFaintCount": 0
+  },
+  "2": {
+   "myActive": "加油蟹",
+   "myHp": 450,
+   "myMax": 450,
+   "enemyActive": "迪莫",
+   "enemyHp": 425,
+   "enemyMax": 425,
+   "myFaintCount": 0,
+   "enemyFaintCount": 0
+  },
+  "3": {
+   "myActive": "翠顶夫人",
+   "myHp": 434,
+   "myMax": 450,
+   "enemyActive": "迪莫",
+   "enemyHp": 425,
+   "enemyMax": 425,
+   "myFaintCount": 0,
+   "enemyFaintCount": 0
+  },
+  "4": {
+   "myActive": "乌拉塔",
+   "myHp": 317,
+   "myMax": 434,
+   "enemyActive": "迪莫",
+   "enemyHp": 425,
+   "enemyMax": 425,
+   "myFaintCount": 0,
+   "enemyFaintCount": 0
+  },
+  "5": {
+   "myActive": "乌拉塔",
+   "myHp": 380,
+   "myMax": 380,
+   "enemyActive": "迪莫",
+   "enemyHp": 25,
+   "enemyMax": 191,
+   "myFaintCount": 0,
+   "enemyFaintCount": 0
+  },
+  "6": {
+   "myActive": "翠顶夫人",
+   "myHp": 380,
+   "myMax": 317,
+   "enemyActive": "迪莫",
+   "enemyHp": 6,
+   "enemyMax": 191,
+   "myFaintCount": 0,
+   "enemyFaintCount": 0
+  },
+  "7": {
+   "myActive": "加油蟹",
+   "myHp": 285,
+   "myMax": 450,
+   "enemyActive": "迪莫",
+   "enemyHp": 99,
+   "enemyMax": 191,
+   "myFaintCount": 0,
+   "enemyFaintCount": 0
+  },
+  "8": {
+   "myActive": "加油蟹",
+   "myHp": 285,
+   "myMax": 450,
+   "enemyActive": "迪莫",
+   "enemyHp": 99,
+   "enemyMax": 191,
+   "myFaintCount": 0,
+   "enemyFaintCount": 0
+  },
+  "9": {
+   "myActive": "晶石蜗",
+   "myHp": 7,
+   "myMax": 450,
+   "enemyActive": "迪莫",
+   "enemyHp": 25,
+   "enemyMax": 191,
+   "myFaintCount": 0,
+   "enemyFaintCount": 0
+  },
+  "10": {
+   "myActive": "晶石蜗",
+   "myHp": 33,
+   "myMax": 242,
+   "enemyActive": "迪莫",
+   "enemyHp": 57,
+   "enemyMax": 191,
+   "myFaintCount": 0,
+   "enemyFaintCount": 0
+  },
+  "11": {
+   "myActive": "晶石蜗",
+   "myHp": 242,
+   "myMax": 242,
+   "enemyActive": "迪莫",
+   "enemyHp": 25,
+   "enemyMax": 191,
+   "myFaintCount": 0,
+   "enemyFaintCount": 1
+  },
+  "12": {
+   "myActive": "晶石蜗",
+   "myHp": 217,
+   "myMax": 242,
+   "enemyActive": "棋祈督",
+   "enemyHp": 449,
+   "enemyMax": 449,
+   "myFaintCount": 0,
+   "enemyFaintCount": 1
+  },
+  "13": {
+   "myActive": "晶石蜗",
+   "myHp": 232,
+   "myMax": 242,
+   "enemyActive": "棋祈督",
+   "enemyHp": 435,
+   "enemyMax": 435,
+   "myFaintCount": 0,
+   "enemyFaintCount": 1
+  },
+  "14": {
+   "myActive": "晶石蜗",
+   "myHp": 185,
+   "myMax": 242,
+   "enemyActive": "棋祈督",
+   "enemyHp": 435,
+   "enemyMax": 435,
+   "myFaintCount": 0,
+   "enemyFaintCount": 1
+  },
+  "15": {
+   "myActive": "晶石蜗",
+   "myHp": 149,
+   "myMax": 242,
+   "enemyActive": "棋祈督",
+   "enemyHp": 58,
+   "enemyMax": 156,
+   "myFaintCount": 0,
+   "enemyFaintCount": 1
+  },
+  "16": {
+   "myActive": "晶石蜗",
+   "myHp": 149,
+   "myMax": 242,
+   "enemyActive": "棋祈督",
+   "enemyHp": 58,
+   "enemyMax": 156,
+   "myFaintCount": 0,
+   "enemyFaintCount": 1
+  },
+  "17": {
+   "myActive": "翠顶夫人",
+   "myHp": 139,
+   "myMax": 317,
+   "enemyActive": "棋祈督",
+   "enemyHp": 64,
+   "enemyMax": 156,
+   "myFaintCount": 0,
+   "enemyFaintCount": 2
+  },
+  "18": {
+   "myActive": "翠顶夫人",
+   "myHp": 143,
+   "myMax": 317,
+   "enemyActive": "黑猫巫师",
+   "enemyHp": 0,
+   "enemyMax": 0,
+   "myFaintCount": 0,
+   "enemyFaintCount": 3
+  },
+  "19": {
+   "myActive": "翠顶夫人",
+   "myHp": 156,
+   "myMax": 317,
+   "enemyActive": "黑猫巫师",
+   "enemyHp": 0,
+   "enemyMax": 0,
+   "myFaintCount": 0,
+   "enemyFaintCount": 3
+  },
+  "20": {
+   "myActive": "翠顶夫人",
+   "myHp": 2,
+   "myMax": 317,
+   "enemyActive": "落陨星兔",
+   "enemyHp": 379,
+   "enemyMax": 379,
+   "myFaintCount": 0,
+   "enemyFaintCount": 3
+  },
+  "21": {
+   "myActive": "翠顶夫人",
+   "myHp": 3,
+   "myMax": 317,
+   "enemyActive": "落陨星兔",
+   "enemyHp": 2,
+   "enemyMax": 95,
+   "myFaintCount": 0,
+   "enemyFaintCount": 4
+  }
+ }
+}

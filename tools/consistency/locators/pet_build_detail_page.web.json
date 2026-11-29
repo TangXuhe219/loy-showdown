@@ -1,0 +1,16 @@
+{
+  "page_id": "pet_build_detail_page",
+  "platform": "web",
+  "page_path": "/builds/build_seed_1",
+  "ready_selector": "[data-testid=build_detail]",
+  "local_storage": {
+    "loy.builds.v1": "[{\"id\":\"build_seed_1\",\"petId\":1,\"petName\":\"测试精灵\",\"type\":\"普通\",\"nature\":\"固执 物攻+ 魔攻-\",\"skills\":[],\"description\":\"测试配置\",\"updatedAt\":1}]"
+  },
+  "locators": {
+    "detail_back": { "sel": "[data-testid=detail_back]" },
+    "detail_nature": { "sel": "[data-testid=detail_nature]" },
+    "detail_skills": { "sel": "[data-testid=detail_skills]" },
+    "detail_description": { "sel": "[data-testid=detail_description]" },
+    "detail_edit": { "sel": "[data-testid=detail_edit]" }
+  }
+}

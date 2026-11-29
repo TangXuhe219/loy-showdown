@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 自适应图标背景层颜色（纯白）。
+     前景层 ic_launcher_foreground 为透明主体（品牌蓝字母 S），
+     叠加在白色背景上形成「白底 + 蓝字 S」自适应图标。
+     2026-07-20 修订：原背景色为品牌蓝 #085EF3，与蓝色 S 字母融合导致
+     字母看不清，改为白色以保证对比度。Android 8.0+ 启动器会按系统形状
+     （圆形/圆角方形等）裁剪外层。 -->
+<resources>
+    <color name="ic_launcher_background">#FFFFFF</color>
+</resources>

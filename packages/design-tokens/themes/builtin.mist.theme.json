@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "id": "builtin.mist",
+  "name": {
+    "zh-CN": "雾蓝",
+    "en": "Mist"
+  },
+  "author": {
+    "name": "Loy Team"
+  },
+  "version": "1.0.0",
+  "minTokensVersion": "1.13.0",
+  "modes": {
+    "light": {
+      "colors": {},
+      "shadows": {}
+    },
+    "dark": {
+      "colors": {},
+      "shadows": {}
+    }
+  },
+  "visual": {
+    "radiusScale": 1.0,
+    "motionScale": 1.0,
+    "fontFamily": "harmony",
+    "typeScale": 1.0,
+    "lineHeightScale": 1.0,
+    "spacingScale": 1.0,
+    "borderWidth": 1,
+    "shadowStyle": "soft"
+  },
+  "meta": {
+    "tags": [
+      "light",
+      "default"
+    ],
+    "description": "默认主题：与 tokens.json 逐键一致，升级零视觉变化"
+  }
+}

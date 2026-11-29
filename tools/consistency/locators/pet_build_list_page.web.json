@@ -1,0 +1,14 @@
+{
+  "page_id": "pet_build_list_page",
+  "platform": "web",
+  "page_path": "/builds",
+  "ready_selector": "[data-testid=builds_title]",
+  "locators": {
+    "builds_title": { "sel": "[data-testid=builds_title]" },
+    "builds_count": { "sel": "[data-testid=builds_count]" },
+    "builds_search": { "sel": "[data-testid=builds_search]" },
+    "builds_create": { "sel": "[data-testid=builds_create]" },
+    "build_card": { "sel": "[data-testid=build_card]", "note": "本地有配置时显示" },
+    "builds_empty": { "sel": "[data-testid=builds_empty]", "note": "无配置/搜索无匹配时" }
+  }
+}

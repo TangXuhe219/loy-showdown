@@ -1,0 +1,11 @@
+{
+  "page_id": "battle_list_page",
+  "platform": "web",
+  "page_path": "/battles",
+  "ready_selector": "[data-testid=battles_title]",
+  "locators": {
+    "battles_title": { "sel": "[data-testid=battles_title]" },
+    "battles_search": { "sel": "[data-testid=battles_search]" },
+    "battles_empty": { "sel": "[data-testid=battles_empty]" }
+  }
+}

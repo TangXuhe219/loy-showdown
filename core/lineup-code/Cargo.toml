@@ -1,0 +1,18 @@
+[package]
+name = "loy-showdown-lineup-code"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+description = "Loy Showdown · 洛奕对战平台 — 阵容码编解码契约单一实现（ADR-064；纯逻辑层，零 IO / 零平台依赖）"
+
+[dependencies]
+# DTO 跨 FFI / WASM 序列化（ADR-064 D1；与 core/boundary-common 同口径）。
+serde = { version = "1", features = ["derive"] }
+# 错误类型（L2-015 库侧统一 thiserror）。
+thiserror = "1"
+
+[dev-dependencies]
+# 仅 `examples/dump_tables.rs`（表数据导出工具，ADR-064 D3/D5 供生成 lineupTables.generated.ts）使用：
+# 不进生产依赖树（先例：core/team-advisor 的 serde_json dev-dep、core/battle-ai 的 examples/ 工具）。
+serde_json = "1"

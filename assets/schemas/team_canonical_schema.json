@@ -1,0 +1,114 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://loyshowdown.com/schemas/team_canonical.json",
+  "title": "TeamCanonical",
+  "description": "队伍/精灵配置的跨平台规范格式。用于服务端持久化、Android 本地存储、API 传输。",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "description": "Schema 版本号，当前为 1。用于未来格式演进。",
+      "minimum": 1
+    },
+    "team_uid": {
+      "type": "string",
+      "description": "队伍唯一标识（客户端生成，8 位十六进制或 pb_ 前缀）"
+    },
+    "name": {
+      "type": "string",
+      "description": "队伍名称"
+    },
+    "resonance_magic": {
+      "type": ["string", "null"],
+      "description": "共鸣魔法名称"
+    },
+    "pack": {
+      "type": "object",
+      "description": "数据包版本信息",
+      "properties": {
+        "family_id": { "type": "string" },
+        "version": { "type": "string" }
+      },
+      "required": ["family_id", "version"]
+    },
+    "purpose": {
+      "type": "string",
+      "enum": ["selfUse", "sharing"],
+      "description": "阵容用途"
+    },
+    "slots": {
+      "type": "array",
+      "description": "精灵槽位列表（最多 6 项，缺省视为空槽）",
+      "items": {
+        "type": ["object", "null"],
+        "properties": {
+          "form_uid": {
+            "type": "string",
+            "description": "精灵形态 ID"
+          },
+          "pet_name": {
+            "type": "string",
+            "description": "精灵名称（冗余，用于跨版本兼容）"
+          },
+          "form_name": {
+            "type": "string",
+            "description": "形态名称（冗余，用于跨版本兼容）"
+          },
+          "primary_type": {
+            "type": "string",
+            "description": "主属性"
+          },
+          "secondary_type": {
+            "type": ["string", "null"],
+            "description": "副属性"
+          },
+          "nature": {
+            "type": "string",
+            "description": "性格名称"
+          },
+          "bloodline": {
+            "type": "string",
+            "description": "血脉名称"
+          },
+          "skills": {
+            "type": "array",
+            "description": "已选技能列表（最多 4 个）",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": { "type": "integer", "description": "技能 ID" },
+                "name": { "type": "string", "description": "技能名称（冗余）" }
+              },
+              "required": ["id", "name"]
+            },
+            "maxItems": 4
+          },
+          "iv": {
+            "type": "object",
+            "description": "个体值（0-60）",
+            "properties": {
+              "hp": { "type": "integer", "minimum": 0, "maximum": 60 },
+              "attack": { "type": "integer", "minimum": 0, "maximum": 60 },
+              "magic_attack": { "type": "integer", "minimum": 0, "maximum": 60 },
+              "defense": { "type": "integer", "minimum": 0, "maximum": 60 },
+              "magic_defense": { "type": "integer", "minimum": 0, "maximum": 60 },
+              "speed": { "type": "integer", "minimum": 0, "maximum": 60 }
+            },
+            "required": ["hp", "attack", "magic_attack", "defense", "magic_defense", "speed"]
+          },
+          "tags": {
+            "type": "array",
+            "description": "配置标签",
+            "items": { "type": "string" }
+          },
+          "description": {
+            "type": "string",
+            "description": "配置描述"
+          }
+        },
+        "required": ["form_uid", "pet_name", "form_name", "primary_type", "nature", "bloodline", "skills", "iv"]
+      }
+    }
+  },
+  "required": ["schema_version", "team_uid", "name", "pack", "slots"]
+}

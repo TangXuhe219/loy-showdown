@@ -1,0 +1,68 @@
+# ============================================================
+# Loy Showdown — Android 编译校验（公开仓）
+# ============================================================
+# 创建：2026-11-29（阶段 1：让公开仓能自洽验证，不依赖任何私有材料）
+#
+# 只做 **Kotlin 编译**（compileDebugKotlin）：
+# - 不需要 assets / jniLibs / 签名（这些只在出包时注入）；
+# - 与私有仓 android.yml 同口径，差异是本仓没有真实资源目录。
+#
+# 定位：公开仓承诺「默认子集可编译」，不承诺「能出安装包」。
+# ============================================================
+name: Android Check
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'android/**'
+      - '.github/workflows/android.yml'
+  pull_request:
+    paths:
+      - 'android/**'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-public-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compile:
+    name: compileDebugKotlin
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          # gradlew/wrapper 按仓库惯例 gitignore，由 action 提供同版本
+          gradle-version: "8.12"
+          cache-read-only: false
+
+      - name: Prepare local.properties
+        working-directory: android
+        run: |
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          echo "using SDK: $SDK"
+          test -n "$SDK" || { echo "no Android SDK env"; exit 1; }
+          echo "sdk.dir=$SDK" > local.properties
+
+      - name: Compile debug Kotlin
+        working-directory: android
+        run: gradle :app:compileDebugKotlin --no-daemon
+        env:
+          GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx4g

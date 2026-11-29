@@ -1,0 +1,403 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>洛奕盒子</title>
+<style>
+  :root { --primary:#5E7EA2; --bg:#FBF8F3; --surface:#fff; --text:rgba(0,0,0,.89); --text2:rgba(0,0,0,.6); --text3:rgba(0,0,0,.4); --border:rgba(0,0,0,.12); }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,"Segoe UI","Noto Sans SC",sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; align-items:center; gap:12px; padding:14px 20px; background:var(--surface); border-bottom:1px solid var(--border); position:sticky; top:0; z-index:5; }
+  header h1 { font-size:18px; margin:0; }
+  .dot { width:8px; height:8px; border-radius:50%; background:#c9c9c9; }
+  .dot.on { background:#64BB5C; }
+  .muted { font-size:12px; color:var(--text2); }
+  .err { font-size:13px; color:#E84026; }
+  main { display:grid; grid-template-columns:240px 1fr; gap:16px; max-width:1180px; margin:0 auto; padding:16px; }
+  section { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:14px; }
+  h2 { font-size:13px; margin:0 0 10px; color:var(--text2); font-weight:600; }
+  label { display:block; font-size:12px; color:var(--text2); margin-bottom:4px; }
+  input, select { width:100%; padding:8px 10px; border:1px solid var(--border); border-radius:10px; font-size:14px; background:#fff; }
+  button { padding:8px 14px; border-radius:10px; border:none; background:var(--primary); color:#fff; font-size:14px; cursor:pointer; }
+  button.secondary { background:transparent; color:var(--text2); border:1px solid var(--border); }
+  .row { display:flex; gap:8px; align-items:flex-end; flex-wrap:wrap; }
+  ul { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:8px; }
+  li.account { border:1px solid var(--border); border-radius:12px; padding:8px 10px; cursor:pointer; font-size:13px; }
+  li.account.active { border-color:var(--primary); background:rgba(94,126,162,.06); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(108px, 1fr)); gap:8px; }
+  .pet { border:1px solid var(--border); border-radius:12px; padding:8px; background:#fff; cursor:pointer; display:flex; flex-direction:column; gap:2px; }
+  .pet:hover { border-color:var(--primary); }
+  .pet .name { font-size:13px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .pet .meta { font-size:11px; color:var(--text2); display:flex; justify-content:space-between; }
+  .badge { display:inline-block; font-size:10px; padding:1px 6px; border-radius:999px; border:1px solid var(--border); color:var(--text2); }
+  .detail { position:fixed; inset:0; background:rgba(0,0,0,.35); display:none; align-items:center; justify-content:center; padding:16px; z-index:20; }
+  .detail.open { display:flex; }
+  .card { background:var(--surface); border-radius:16px; max-width:560px; width:100%; max-height:86vh; overflow:auto; padding:18px; }
+  .grid-stats { display:grid; grid-template-columns:repeat(3, 1fr); gap:6px; font-size:12px; color:var(--text2); }
+  .empty { font-size:13px; color:var(--text3); padding:24px 0; text-align:center; }
+  @media (max-width: 760px) { main { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>洛奕盒子</h1>
+  <span id="status-dot" class="dot"></span>
+  <span id="status-text" class="muted">未连接</span>
+  <span style="flex:1"></span>
+  <button id="refresh" class="secondary">刷新</button>
+  <a href="/battle" class="secondary" style="padding:8px 14px;border-radius:10px;border:1px solid var(--border);color:var(--text2);text-decoration:none;font-size:14px">第二屏</a>
+</header>
+
+<!-- 有设备（手机）发起配对时，PC 屏幕要立刻能看到那个 6 位码 -->
+<div id="pending-banner" style="display:none;margin:12px 20px 0;padding:10px 14px;border:1px solid var(--primary);border-radius:10px;background:var(--surface)">
+  <span class="muted">有设备请求配对，配对码：</span>
+  <b id="pending-code" style="font-size:22px;letter-spacing:4px"></b>
+  <span id="pending-hint" class="muted"></span>
+</div>
+
+<main>
+  <div style="display:flex; flex-direction:column; gap:16px">
+    <section id="capture-section">
+      <h2>采集</h2>
+      <label for="iface-select">网卡（Npcap）</label>
+      <select id="iface-select"><option value="">加载中…</option></select>
+      <div class="row" style="margin-top:8px">
+        <button id="capture-start">开始采集</button>
+        <button id="capture-stop" class="secondary">停止</button>
+      </div>
+      <p id="capture-state" class="muted">—</p>
+      <p class="muted">提示：需要以管理员身份运行盒子；请先点「开始采集」再从游戏登录界面进入游戏。</p>
+    </section>
+
+    <section id="pair-section">
+      <h2>连接盒子</h2>
+      <label for="base">盒子地址</label>
+      <input id="base" placeholder="http://127.0.0.1:49777" />
+      <div class="row" style="margin-top:8px">
+        <button id="pair-request">请求配对</button>
+      </div>
+      <div id="pair-confirm" style="display:none;margin-top:10px">
+        <p class="muted">把下面显示的 6 位配对码输入到发起配对的设备（手机）。</p>
+        <p id="pair-code" style="margin:6px 0;font-size:22px;letter-spacing:4px"></p>
+        <label for="code">确认码</label>
+        <input id="code" inputmode="numeric" maxlength="6" placeholder="000000" />
+        <button id="pair-confirm-btn" style="margin-top:8px">确认配对</button>
+      </div>
+      <p id="pair-error" class="err"></p>
+    </section>
+
+    <section>
+      <h2>账号</h2>
+      <ul id="accounts"></ul>
+      <p id="accounts-empty" class="muted">还没有数据。盒子接上采集、进游戏打开一次精灵盒子后，这里会出现账号。</p>
+    </section>
+  </div>
+
+  <section>
+    <h2>精灵</h2>
+    <div class="row" style="margin-bottom:10px">
+      <div style="flex:1;min-width:160px">
+        <label for="search">搜索（名字 / 昵称）</label>
+        <input id="search" placeholder="输入关键字" />
+      </div>
+      <div style="width:130px">
+        <label for="box-filter">盒子</label>
+        <select id="box-filter"></select>
+      </div>
+      <div style="display:flex;align-items:center;gap:6px;padding-bottom:8px">
+        <input id="shiny-only" type="checkbox" style="width:auto" />
+        <label for="shiny-only" style="margin:0">只看异色</label>
+      </div>
+    </div>
+    <div id="pets" class="grid"></div>
+    <p id="pets-empty" class="empty">选择账号后显示精灵</p>
+    <p id="health" class="muted" style="margin-top:10px"></p>
+  </section>
+</main>
+
+<div id="detail" class="detail">
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+      <strong id="detail-name"></strong>
+      <button id="detail-close" class="secondary">关闭</button>
+    </div>
+    <p id="detail-meta" class="muted"></p>
+    <div id="detail-stats" class="grid-stats"></div>
+    <p id="detail-skills" class="muted" style="margin-top:10px"></p>
+  </div>
+</div>
+
+<script>
+(function () {
+  var KEY = 'loy.box.v1';
+  var state = { token: '', base: '', uid: '', snapshot: null, accounts: [] };
+
+  function load() {
+    try {
+      var raw = localStorage.getItem(KEY);
+      if (!raw) return false;
+      var cfg = JSON.parse(raw);
+      if (!cfg || !cfg.token || !cfg.baseUrl) return false;
+      state.token = cfg.token; state.base = cfg.baseUrl; return true;
+    } catch (e) { return false; }
+  }
+  function save(base, token) {
+    state.base = base; state.token = token;
+    localStorage.setItem(KEY, JSON.stringify({ baseUrl: base, token: token }));
+  }
+  function headers() { return { authorization: 'Bearer ' + state.token, 'x-contract-version': '1' }; }
+  function setStatus(on, text) {
+    document.getElementById('status-dot').className = 'dot' + (on ? ' on' : '');
+    document.getElementById('status-text').textContent = text;
+  }
+  function err(msg) { document.getElementById('pair-error').textContent = msg || ''; }
+  function baseUrl() {
+    var input = document.getElementById('base').value.trim();
+    if (!input) return location.origin;
+    if (!/^https?:\/\//i.test(input)) input = 'http://' + input;
+    return input.replace(/\/+$/, '');
+  }
+
+  function refresh() {
+    if (!state.token) { setStatus(false, '未连接'); return; }
+    fetch(state.base + '/v1/box/health', { headers: headers() })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (h) {
+        var capture = h.box_capture ? (' · 取流 ' + h.box_capture) : ' · 取流未配置';
+        setStatus(true, '已连接 · ' + (h.capture_state || 'idle') + capture);
+        document.getElementById('health').textContent =
+          '账号 ' + h.uids + ' · 会话 ' + h.sessions + ' · 精灵 ' + h.total_pets +
+          ' · 取流帧 ' + (h.box_frames || 0) + '/' + (h.box_raw_frames || 0);
+        return fetch(state.base + '/v1/box/snapshots', { headers: headers() });
+      })
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        state.accounts = data.snapshots || [];
+        renderAccounts();
+        if (!state.uid && state.accounts.length) selectAccount(state.accounts[0].uid);
+        loadIfaces();
+      })
+      .catch(function (e) { setStatus(false, '连接失败: ' + e.message); });
+  }
+
+  // ADR-426：手机发起配对时，PC 屏幕（本页）要立刻显示那个 6 位码。
+  // 公开端点，与 POST /v1/pairing/request 同等可见性；失败静默，不打扰主流程。
+  function pollPending() {
+    fetch(location.origin + '/v1/pairing/pending')
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        var banner = document.getElementById('pending-banner');
+        if (!banner) return;
+        if (data && data.pending && data.confirm_code) {
+          banner.style.display = 'block';
+          document.getElementById('pending-code').textContent = data.confirm_code;
+          var left = Math.max(0, (data.expires_at || 0) - Math.floor(Date.now() / 1000));
+          document.getElementById('pending-hint').textContent = '（' + left + ' 秒内有效）';
+        } else {
+          banner.style.display = 'none';
+        }
+      })
+      .catch(function () { /* 端口/网络异常：保持上次状态即可 */ });
+  }
+  setInterval(pollPending, 1500);
+
+  function renderAccounts() {
+    var list = document.getElementById('accounts');
+    list.innerHTML = '';
+    document.getElementById('accounts-empty').style.display = state.accounts.length ? 'none' : 'block';
+    state.accounts.forEach(function (row) {
+      var li = document.createElement('li');
+      li.className = 'account' + (row.uid === state.uid ? ' active' : '');
+      li.textContent = 'UID ' + row.uid + ' · ' + row.pet_count + ' 只';
+      li.onclick = function () { selectAccount(row.uid); };
+      list.appendChild(li);
+    });
+  }
+
+  function selectAccount(uid) {
+    state.uid = uid;
+    renderAccounts();
+    fetch(state.base + '/v1/box/snapshot/' + encodeURIComponent(uid), { headers: headers() })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (doc) { state.snapshot = doc; resetFilters(); renderPets(); })
+      .catch(function (e) { document.getElementById('pets-empty').textContent = '读取快照失败：' + e.message; });
+  }
+
+  function resetFilters() {
+    var filter = document.getElementById('box-filter');
+    var boxes = {};
+    (state.snapshot.pets || []).forEach(function (pet) {
+      if (pet.position && pet.position.box) boxes[pet.position.box] = true;
+    });
+    filter.innerHTML = '<option value="">全部</option>';
+    Object.keys(boxes).sort(function (a, b) { return a - b; }).forEach(function (box) {
+      var option = document.createElement('option');
+      option.value = box; option.textContent = '盒子 ' + box;
+      filter.appendChild(option);
+    });
+    document.getElementById('search').value = '';
+    document.getElementById('shiny-only').checked = false;
+  }
+
+  function renderPets() {
+    var host = document.getElementById('pets');
+    var empty = document.getElementById('pets-empty');
+    host.innerHTML = '';
+    if (!state.snapshot) { empty.style.display = 'block'; return; }
+    var keyword = document.getElementById('search').value.trim().toLowerCase();
+    var box = document.getElementById('box-filter').value;
+    var shinyOnly = document.getElementById('shiny-only').checked;
+    var rows = (state.snapshot.pets || []).filter(function (pet) {
+      if (shinyOnly && !pet.is_shiny) return false;
+      if (box && (!pet.position || String(pet.position.box) !== box)) return false;
+      if (!keyword) return true;
+      var name = (pet.name || '').toLowerCase();
+      var nick = (pet.nickname || '').toLowerCase();
+      return name.indexOf(keyword) >= 0 || nick.indexOf(keyword) >= 0;
+    });
+    empty.style.display = rows.length ? 'none' : 'block';
+    if (!rows.length) empty.textContent = '没有符合条件的精灵';
+    rows.forEach(function (pet) {
+      var cell = document.createElement('div');
+      cell.className = 'pet';
+      var name = document.createElement('span');
+      name.className = 'name';
+      name.textContent = (pet.nickname || pet.name || '未知') + (pet.is_shiny ? ' ✨' : '');
+      var meta = document.createElement('span');
+      meta.className = 'meta';
+      var left = document.createElement('span');
+      left.textContent = 'Lv.' + (pet.level || 0);
+      var right = document.createElement('span');
+      right.textContent = pet.position ? ('盒' + pet.position.box + '-' + pet.position.slot) : '盒外';
+      meta.appendChild(left); meta.appendChild(right);
+      cell.appendChild(name); cell.appendChild(meta);
+      cell.onclick = function () { showDetail(pet); };
+      host.appendChild(cell);
+    });
+  }
+
+  function showDetail(pet) {
+    document.getElementById('detail-name').textContent = (pet.nickname || pet.name || '未知') + (pet.is_shiny ? ' ✨' : '');
+    document.getElementById('detail-meta').textContent =
+      'Lv.' + (pet.level || 0) + ' · ' + (pet.nature_name || '性格未知') +
+      (pet.blood_name ? (' · ' + pet.blood_name) : '') +
+      (pet.form_name ? (' · ' + pet.form_name) : '');
+    var stats = document.getElementById('detail-stats');
+    stats.innerHTML = '';
+    (pet.stats || []).forEach(function (stat) {
+      var line = document.createElement('span');
+      line.textContent = stat.key + ' ' + (stat.base === null ? '—' : stat.base) + ' / 天赋 ' + (stat.talent === null ? '—' : stat.talent);
+      stats.appendChild(line);
+    });
+    document.getElementById('detail-skills').textContent =
+      (pet.skills && pet.skills.length) ? ('技能：' + pet.skills.map(function (s) { return s.name || ('#' + s.skill_id); }).join('、')) : '技能：未采到';
+    document.getElementById('detail').className = 'detail open';
+  }
+
+  function setCaptureState(text) {
+    document.getElementById('capture-state').textContent = text;
+  }
+
+  function loadIfaces() {
+    if (!state.token) return;
+    fetch(state.base + '/v1/box/capture/ifaces', { headers: headers() })
+      .then(function (r) {
+        if (r.status === 503) return r.json().then(function (b) { throw new Error(b.message || '不可用'); });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })
+      .then(function (data) {
+        var select = document.getElementById('iface-select');
+        select.innerHTML = '';
+        (data.ifaces || []).forEach(function (iface) {
+          var option = document.createElement('option');
+          option.value = iface.name;
+          option.textContent = iface.description || iface.name;
+          if (iface.selected) option.selected = true;
+          select.appendChild(option);
+        });
+        setCaptureState(data.current ? ('运行中：' + data.current) : '未采集');
+      })
+      .catch(function (e) { setCaptureState('无法枚举网卡：' + e.message); });
+  }
+
+  function startCapture() {
+    var select = document.getElementById('iface-select');
+    var iface = select.value;
+    if (!iface) { setCaptureState('请先选择网卡'); return; }
+    setCaptureState('启动中…');
+    fetch(state.base + '/v1/box/capture/start', {
+      method: 'POST',
+      headers: Object.assign({ 'content-type': 'application/json' }, headers()),
+      body: JSON.stringify({ iface: iface }),
+    })
+      .then(function (r) { if (!r.ok) return r.json().then(function (b) { throw new Error(b.message || ('HTTP ' + r.status)); }); return r.json(); })
+      .then(function (data) { setCaptureState('运行中：' + iface); refresh(); })
+      .catch(function (e) { setCaptureState('启动失败：' + e.message); });
+  }
+
+  function stopCapture() {
+    setCaptureState('停止中…');
+    fetch(state.base + '/v1/box/capture/stop', { method: 'POST', headers: headers() })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function () { setCaptureState('未采集'); refresh(); })
+      .catch(function (e) { setCaptureState('停止失败：' + e.message); });
+  }
+
+  document.getElementById('capture-start').onclick = startCapture;
+  document.getElementById('capture-stop').onclick = stopCapture;
+  document.getElementById('refresh').onclick = refresh;
+  document.getElementById('search').oninput = renderPets;
+  document.getElementById('box-filter').onchange = renderPets;
+  document.getElementById('shiny-only').onchange = renderPets;
+  document.getElementById('detail-close').onclick = function () { document.getElementById('detail').className = 'detail'; };
+  document.getElementById('detail').onclick = function (event) { if (event.target.id === 'detail') document.getElementById('detail').className = 'detail'; };
+
+  document.getElementById('pair-request').onclick = function () {
+    err('');
+    fetch(baseUrl() + '/v1/pairing/request', { method: 'POST' })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (data) {
+        state.pendingToken = data.pairing_token;
+        // ADR-426：确认码就是给「PC 屏幕」看的——盒子页把它显示出来，
+        // 另一台设备（手机）输入后确认；控制台同时打印 ASCII 大字号码（防中文乱码看不见）。
+        var codeEl = document.getElementById('pair-code');
+        if (codeEl) {
+          codeEl.textContent = '配对码：' + (data.confirm_code || '??????') + '（2 分钟内有效，请把它输入到手机）';
+        }
+        state.pendingBase = baseUrl();
+        document.getElementById('pair-confirm').style.display = 'block';
+        document.getElementById('base').value = state.pendingBase;
+      })
+      .catch(function (e) { err('请求配对失败：' + e.message); });
+  };
+
+  document.getElementById('pair-confirm-btn').onclick = function () {
+    var code = document.getElementById('code').value.trim();
+    if (!state.pendingToken) { err('请先请求配对'); return; }
+    fetch(state.pendingBase + '/v1/pairing/exchange', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ pairing_token: state.pendingToken, confirm_code: code, client_platform: 'web' }),
+    })
+      .then(function (r) { if (!r.ok) return r.json().then(function (b) { throw new Error(b.message || ('HTTP ' + r.status)); }); return r.json(); })
+      .then(function (data) {
+        save(state.pendingBase, data.access_key);
+        document.getElementById('pair-confirm').style.display = 'none';
+        err('');
+        refresh();
+      })
+      .catch(function (e) { err('配对失败：' + e.message); });
+  };
+
+  if (load()) {
+    document.getElementById('base').value = state.base;
+    refresh();
+  } else {
+    document.getElementById('base').value = 'http://' + location.host;
+  }
+})();
+</script>
+</body>
+</html>

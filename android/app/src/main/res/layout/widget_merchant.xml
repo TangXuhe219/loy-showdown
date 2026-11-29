@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  远行商人桌面小部件布局（RemoteViews，2026-08-07）。
+  实际实现效果：
+  - 标题行（远行商人 · 第N轮）+ 刷新按钮（手动独立刷新，PendingIntent 广播）
+  - 商品固定 3 行（第一版不用 ListView/RemoteViewsService，Android 12+ 对
+    widget ListView 触摸/状态有额外复杂度，固定行数 + 空行隐藏）
+  - 状态行（剩余时间 / 刷新中 / 上次刷新 / 休息中）
+  - 根容器可点击：PendingIntent 拉起主 App 商人页
+  仅使用 RemoteViews 支持的 View 类型（LinearLayout/TextView/ImageView）。
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:background="@drawable/widget_bg"
+    android:padding="12dp">
+
+    <!-- 标题行：轮次 + 刷新按钮 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+
+        <TextView
+            android:id="@+id/tv_title"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="远行商人"
+            android:textColor="#1F1F1F"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <ImageView
+            android:id="@+id/btn_refresh"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:contentDescription="刷新"
+            android:src="@drawable/widget_refresh_icon"
+            android:padding="4dp" />
+    </LinearLayout>
+
+    <!-- 商品行（固定 3 行，数据不足时空行隐藏） -->
+    <TextView
+        android:id="@+id/tv_goods_1"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:textColor="#333333"
+        android:textSize="12sp" />
+
+    <TextView
+        android:id="@+id/tv_goods_2"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="3dp"
+        android:textColor="#333333"
+        android:textSize="12sp" />
+
+    <TextView
+        android:id="@+id/tv_goods_3"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="3dp"
+        android:textColor="#333333"
+        android:textSize="12sp" />
+
+    <!-- 状态行：剩余时间 / 刷新中 / 上次刷新 / 休息中 -->
+    <TextView
+        android:id="@+id/tv_status"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:textColor="#8A8A8A"
+        android:textSize="11sp" />
+</LinearLayout>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 应用级语言列表（Android 13+ 系统「设置 → 应用 → 语言」入口）。
+     与 LanguageManager 两档一致：中文 / 英文。 -->
+<locale-config xmlns:android="http://schemas.android.com/apk/res/android">
+    <locale android:name="zh-CN" />
+    <locale android:name="en-US" />
+</locale-config>

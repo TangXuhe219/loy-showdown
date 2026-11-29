@@ -1,0 +1,19 @@
+{
+  "page_id": "leaderboard_page",
+  "platform": "web",
+  "page_path": "/leaderboard",
+  "ready_selector": "[data-testid=leaderboard_title]",
+  "locators": {
+    "leaderboard_title": { "sel": "[data-testid=leaderboard_title]" },
+    "win_rate_card": { "sel": "[data-testid=win_rate_card]" },
+    "win_rate_total": { "sel": "[data-testid=win_rate_total]" },
+    "win_rate_wins": { "sel": "[data-testid=win_rate_wins]" },
+    "win_rate_losses": { "sel": "[data-testid=win_rate_losses]" },
+    "win_rate_pct": { "sel": "[data-testid=win_rate_pct]" },
+    "leaderboard_list": { "sel": "[data-testid=leaderboard_list]" },
+    "rank_row": { "sel": "[data-testid=rank_row]" },
+    "rank_badge": { "sel": "[data-testid=rank_badge]" },
+    "rank_stats": { "sel": "[data-testid=rank_stats]" },
+    "rank_score": { "sel": "[data-testid=rank_score]" }
+  }
+}

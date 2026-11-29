@@ -1,0 +1,46 @@
+{
+ "raw": {
+  "label": "原图",
+  "n": 160,
+  "top1": 116,
+  "top5": 33,
+  "top1_rate": 0.725,
+  "top5_rate": 0.9313
+ },
+ "tuned": {
+  "label": "调参24/0/0/2.5",
+  "n": 160,
+  "top1": 128,
+  "top5": 22,
+  "top1_rate": 0.8,
+  "top5_rate": 0.9375
+ },
+ "default": {
+  "label": "默认8/1",
+  "n": 160,
+  "top1": 110,
+  "top5": 31,
+  "top1_rate": 0.6875,
+  "top5_rate": 0.8812
+ },
+ "tuned_fixed_vs_raw": [
+  "images/starter_landscape_001_R02.jpg",
+  "images/starter_landscape_002_R04.jpg",
+  "images/starter_landscape_003_L03.jpg",
+  "images/starter_landscape_003_R02.jpg",
+  "images/starter_landscape_003_R05.jpg",
+  "images/starter_landscape_003_R06.jpg",
+  "images/starter_landscape_004_L03.jpg",
+  "images/starter_landscape_004_R02.jpg",
+  "images/starter_landscape_004_R04.jpg",
+  "images/starter_landscape_005_R01.jpg",
+  "images/starter_landscape_007_R06.jpg",
+  "images/starter_landscape_009_L01.jpg",
+  "images/starter_landscape_010_L01.jpg",
+  "images/starter_landscape_013_L05.jpg"
+ ],
+ "tuned_broke_vs_raw": [
+  "images/starter_landscape_004_R03.jpg",
+  "images/starter_landscape_018_L03.jpg"
+ ]
+}

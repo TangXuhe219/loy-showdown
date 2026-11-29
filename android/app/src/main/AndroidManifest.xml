@@ -1,0 +1,209 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- ADR-297 P2 前置探针：验证游戏前台时能否录到有效音频。探针删除后同步删除本权限。 -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- 电池优化白名单（2026-10-28 权限引导补齐）：对局中识别服务被省电策略杀掉时，
+         引导页可直接拉起系统「是否允许后台运行」确认窗（非 Play 渠道分发）。 -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- 使用情况访问（特殊权限，2026-08-28 · 悬浮球目标应用门控）：
+         用于 UsageStatsManager 判定目标应用是否在前台。该权限需用户在
+         系统设置「特殊访问权限→使用情况访问」中手动授予（非运行时弹窗），
+         未授权时服务降级为不锁定（保持原有可用行为）。 -->
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
+    <!-- 所有文件访问（特殊权限，API 30+）：录制 MP4 写入公共 Movies/LoyShowdown/，
+         卸载重装不丢失。需用户在系统设置「特殊访问权限→所有文件访问」中手动授予，
+         未授权时 RecordingManager 自动回退到 app 私有目录。 -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        tools:ignore="ScopedStorage" />
+    <!-- 安装应用（S1 壳层 P1-1，2026-09-16）：强更内置下载完成后经
+         ACTION_INSTALL_PACKAGE 启动系统安装器。仅自有渠道分发（非 Play），
+         首次安装时系统弹「允许安装未知应用」授权。 -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <!-- 相机应用可见性（P0-4，2026-09-01）：阵容扫描「拍照」走系统相机
+         TakePicture（免 CAMERA 权限，由相机应用自行拍摄），Android 11+ 需
+         <queries> 声明方可在包可见性过滤下可靠解析/启动相机 Intent。 -->
+    <queries>
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
+    </queries>
+
+    <application
+        android:enableOnBackInvokedCallback="true"
+        android:name=".LoyShowdownApp"
+        android:allowBackup="true"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:localeConfig="@xml/locales_config"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.LoyShowdown">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:theme="@style/Theme.LoyShowdown"
+            android:launchMode="singleTop"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden">
+            <!-- ADR-385（2026-11-22）：MAIN/LAUNCHER 已迁到 .web.WebShellActivity（发布版主界面）。
+                 MainActivity 保留深链承接；发布版 onCreate 会把深链映射到 Web 路由并转发到壳，
+                 不再进入旧 native UI。 -->
+            <!-- 深链（P2-5，2026-09-01）：非 verified（不加 autoVerify），
+                 点击分享链接在「浏览器 / Loy Showdown」间出选择器，不静默劫持
+                 服务端 HTML 分享页（对齐 ADR-Web-015 决策）。
+                 a) 官方阵容分享链接 https://rocom.qq.com/act/a20250703array/index.html?shareData=...
+                 b) 站内深链 loyshowdown://article/{id} 等（推送/站内跳转用）。 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="https"
+                    android:host="rocom.qq.com"
+                    android:pathPrefix="/act/a20250703array" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="loyshowdown"
+                    android:host="app" />
+            </intent-filter>
+        </activity>
+
+        <!-- 共享 UI 薄壳（ADR-385 · 2026-11-22 起为**发布版主界面**）：
+             从 APK `assets/web/**` 加载同一份 web-app（WebViewAssetLoader 形态的自定义拦截），
+             不远程拉页面；悬浮窗/采集/权限仍由既有原生服务承载，发布版隐藏其入口。
+             站内导航留在 WebView，外部 http/https 交系统浏览器（桥的 origin 边界）。 -->
+        <activity
+            android:name=".web.WebShellActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.LoyShowdown"
+            android:windowSoftInputMode="adjustResize"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- 通知栏卡片确认窗（2026-10-26）：透明 Activity + Compose 对话框。
+             仅由本应用通知的 PendingIntent 显式启动，exported=false。 -->
+        <activity
+            android:name=".notifications.AssistantVpnToggleActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.LoyShowdown.Dialog" />
+
+        <!-- 采集 VPN 授权（2026-11-24）：About 开发者区「VPN 采集」开关/授权按钮显式启动。
+             发布版悬浮助手 UI 硬禁用后，采集链需要自己的 VPN 授权入口
+             （VpnConsentStore 要求「只有用户显式流程才可调 VpnService.prepare」）。 -->
+        <activity
+            android:name=".capture.HarvestVpnConsentActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.LoyShowdown.Dialog" />
+
+        <service
+            android:name=".overlay.FloatingBallService"
+            android:foregroundServiceType="specialUse|mediaProjection|microphone"
+            android:exported="false" />
+
+        <!-- 开发者模式 ·「羁绊排行」自动采集（2026-11-20）：
+             独立于悬浮助手；专用采集球 + 无障碍手势点按 + 协议帧分页导出。
+             2026-11-29：仅 debug/probe/harvest 启用（占位符 rankHarvestEnabled）；
+             首发公开版与后续正式版该组件 `android:enabled=false`（能力后续并入洛克监控）。
+             specialUse：用途不落在系统既有类型（dataSync/mediaProjection）语义内。 -->
+        <service
+            android:name=".harvest.RankHarvestService"
+            android:enabled="${rankHarvestEnabled}"
+            android:foregroundServiceType="specialUse"
+            android:exported="false">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="dev_rank_harvest" />
+        </service>
+
+        <!-- ADR-297 麦克风探针（P2 前置实验，**非产品代码**，测完即删）：
+             独立于悬浮助手主链路，只做「录固定秒数 + 落盘 + verdict 日志」，
+             用来判定生死问题——游戏在前台占音频焦点时本 app 能否录到有效音频。 -->
+        <service
+            android:name=".probe.MicProbeService"
+            android:exported="true"
+            android:foregroundServiceType="microphone" />
+        <activity
+            android:name=".probe.MicProbeActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.Material.Light" />
+
+        <!-- 协议采集探针（ADR-181 P0）：VpnService 接管目标游戏流量做协议真值采集。
+             - 必须声明 BIND_VPN_SERVICE 权限 + android.net.VpnService intent-filter，
+               否则 `VpnService.prepare()` 找不到本服务；
+             - exported=true 是 intent-filter 的硬要求，实际绑定由签名级权限限制为系统；
+             - specialUse 前台服务类型与既有悬浮球服务一致（附 subtype 说明）。 -->
+        <service
+            android:name=".capture.ProtocolCaptureVpnService"
+            android:exported="true"
+            android:permission="android.permission.BIND_VPN_SERVICE"
+            android:foregroundServiceType="specialUse">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="protocol_capture_probe" />
+        </service>
+
+        <!-- 无障碍截屏服务（2026-08-27 ·「无障碍为主 + 投影兜底」）：
+             开启一次永久免 MediaProjection 弹窗；导出关闭即可——绑定方为系统
+             （持 BIND_ACCESSIBILITY_SERVICE 权限），不受 exported 门禁限制。 -->
+        <service
+            android:name=".overlay.AccessibilityCaptureService"
+            android:exported="false"
+            android:label="@string/accessibility_capture_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_capture_service_config" />
+        </service>
+
+        <!-- 阵容分享图（lineup_share）系统分享用 FileProvider（对齐 Flutter _onShareImage 原生分享）。 -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
+        <!-- 不要删除下面这个 meta-data。
+             它被 Flutter 工具用于生成 GeneratedPluginRegistrant.java，
+             缺失会导致构建报 "Build failed due to use of deleted Android v1 embedding"。
+             值 2 表示使用 v2 embedding（本应用实际已使用 v2）。 -->
+        <meta-data
+            android:name="flutterEmbedding"
+            android:value="2" />
+    </application>
+</manifest>

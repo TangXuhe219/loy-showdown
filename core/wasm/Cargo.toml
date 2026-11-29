@@ -1,0 +1,37 @@
+[package]
+name = "loy-showdown-wasm"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Loy Showdown · wasm-bindgen 接口 — 连接 Rust Core 与 Web React（WASM 通道）"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+name = "loy_showdown_wasm"
+
+[dependencies]
+damage-core = { path = "../damage-core" }
+battle-core = { path = "../battle-core" }
+battle-ai = { path = "../battle-ai", features = ["value-net"] }
+# ADR-047 O-1：FFI/WASM 共享 DTO 中间表示 + 共享工具 + 快照组装（单点实现）
+boundary-common = { path = "../boundary-common" }
+# ADR-040：队伍编辑建议引擎（EditProposal 确定性大脑，纯逻辑）
+team-advisor = { path = "../team-advisor" }
+# ADR-368：配队分析引擎（整队打法定位 + 字段级建议，纯逻辑零 IO）
+lineup-analysis = { path = "../lineup-analysis" }
+self-play = { path = "../self-play", default-features = false }
+# ADR-064 D3：阵容码编解码契约单一实现（Web/Windows 经 WASM 运行时消费；
+# 协议枚举表另经构建期 `dump_tables` 生成 TS，见 tools/gen_lineup_tables.py）
+loy-showdown-lineup-code = { path = "../lineup-code" }
+# ADR-094：回合状态机（决策单源）——纯实现在 protocol-wire，本 crate 只做 wasm 边界
+protocol-wire = { path = "../protocol-wire" }
+wasm-bindgen = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde-wasm-bindgen = "0.6"
+serde_json = "1"
+# ADR-027：312 维特征编码（state_snapshot）输出 base64（f64 LE 字节序，对齐 Flutter 训练侧）。
+base64 = "0.22"
+console_error_panic_hook = "0.1"
+# wasm32-unknown-unknown 下 getrandom 需 js feature（tract-onnx→rand→getrandom 链；
+# 非种子态熵源在浏览器经 Math.random 实现，种子态路径不受影响）
+getrandom = { version = "0.2", features = ["js"] }

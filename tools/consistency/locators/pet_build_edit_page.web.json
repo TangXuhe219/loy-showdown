@@ -1,0 +1,13 @@
+{
+  "page_id": "pet_build_edit_page",
+  "platform": "web",
+  "page_path": "/builds/edit?petId=1",
+  "ready_selector": "[data-testid=build_form]",
+  "locators": {
+    "build_back": { "sel": "[data-testid=build_back]" },
+    "build_description": { "sel": "[data-testid=build_description]" },
+    "build_nature": { "sel": "[data-testid=build_nature]" },
+    "build_skills": { "sel": "[data-testid=build_skills]" },
+    "build_save": { "sel": "[data-testid=build_save]" }
+  }
+}

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    无障碍截屏 + 手势服务配置（AccessibilityCaptureService）。
+
+    关键声明：
+    - canTakeScreenshot="true"（API 30+）：授予 takeScreenshot 整屏抓帧能力；
+    - canPerformGestures="true"（2026-11-20 新增）：授予 dispatchGesture 手势注入能力，
+      **仅供开发者模式「羁绊排行采集」使用**（设备端自动翻页/选精灵）；
+      与 adb input tap 同一套系统输入注入，实机已验证游戏接受（小米 14 / 2026-11-20）；
+    - 不声明 eventTypes / packageNames 监听过滤：onAccessibilityEvent 只取窗口切换包名
+      做「是否目标游戏前台」判定，不读任何界面内容（隐私最小化）。
+    - **harvest 变体会用同名资源覆盖本文件**（src/harvest/res/xml/）：额外声明
+      canRetrieveWindowContent + flagRetrieveInteractiveWindows，供观战采集做「程序化粘贴」。
+      公开版刻意不带这两项（不读他人窗口内容）。
+-->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/accessibility_capture_desc"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagDefault"
+    android:notificationTimeout="100"
+    android:canTakeScreenshot="true"
+    android:canPerformGestures="true" />

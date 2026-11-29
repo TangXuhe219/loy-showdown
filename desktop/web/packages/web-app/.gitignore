@@ -1,0 +1,10 @@
+# 依赖与构建产物
+node_modules/
+dist/
+
+# 构建期生成：build_id（prebuild.mjs 写入，每次构建变化，禁止入库）
+.env.local
+.env.*.local
+
+# 构建期生成：种子数据（sync-seed-data.mjs 从 assets/seed_data 复制，不入库）
+public/data/

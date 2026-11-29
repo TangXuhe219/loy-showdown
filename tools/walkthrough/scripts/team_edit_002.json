@@ -1,0 +1,28 @@
+{
+  "contractId": "TEAM-EDIT-002",
+  "title": "同家族精灵限制（g2）",
+  "prereq": "图鉴存在同家族精灵『迪莫』（family_1）；『圣光迪莫』为其首领形态（leader-only，选择器按设计排除，不可直接选择）。",
+  "expect": "队伍已有精灵『迪莫』（family_1）时，在另一空槽位再次选择同家族精灵『迪莫』被拒绝并提示『无法上阵同家族精灵』，槽位保持空（同家族限制语义与选择『圣光迪莫』等价）。",
+  "steps": [
+    { "type": "navigate", "route": "team_list", "desc": "进入队伍列表" },
+    { "type": "waitFor", "key": "scaffold_team_list", "timeout": 6000, "desc": "队伍列表渲染完成" },
+    { "type": "seed", "seedId": "team_quick_attack", "desc": "预置并预热图鉴数据（宠物选择器依赖 petListProvider 已加载）" },
+    { "type": "navigate", "route": "team_edit", "desc": "进入新建队伍编辑页" },
+    { "type": "waitFor", "key": "scaffold_team_edit", "timeout": 6000, "desc": "队伍编辑页加载" },
+    { "type": "tap", "keyPrefix": "slot_pos_", "index": 0, "desc": "点击空槽位 0 打开精灵选择" },
+    { "type": "waitFor", "text": "选择精灵", "timeout": 5000, "desc": "精灵选择器打开" },
+    { "type": "input", "key": "search_pet_picker", "value": "迪莫", "desc": "搜索『迪莫』过滤列表" },
+    { "type": "delay", "ms": 700, "desc": "等待搜索防抖（300ms）+ 过滤渲染" },
+    { "type": "tap", "key": "pet_card_迪莫", "desc": "选择『迪莫』（family_1）" },
+    { "type": "waitFor", "key": "scaffold_team_edit", "timeout": 5000, "desc": "选择器关闭，回到编辑页" },
+    { "type": "delay", "ms": 500, "desc": "等待槽位 0 填充完成" },
+    { "type": "tap", "keyPrefix": "slot_pos_", "index": 1, "desc": "点击空槽位 1 打开精灵选择" },
+    { "type": "waitFor", "text": "选择精灵", "timeout": 5000, "desc": "精灵选择器再次打开" },
+    { "type": "input", "key": "search_pet_picker", "value": "迪莫", "desc": "再次搜索『迪莫』（同家族；圣光迪莫为首领形态选择器不可选，选迪莫语义等价）" },
+    { "type": "delay", "ms": 700, "desc": "等待搜索防抖（300ms）+ 过滤渲染" },
+    { "type": "tap", "key": "pet_card_迪莫", "desc": "选择同家族精灵『迪莫』（应被拒绝）" },
+    { "type": "assert", "kind": "contains", "expect": "无法上阵同家族精灵", "desc": "出现同家族拒绝提示（Snackbar）" },
+    { "type": "delay", "ms": 1500, "desc": "等待 Snackbar 展示" },
+    { "type": "dumpState", "page": "team_edit", "desc": "导出队伍编辑页数据状态（人工核对槽位 1 未被占用）" }
+  ]
+}

@@ -1,0 +1,974 @@
+//! 敌方配置信念观测的**正向模型单点**（伤害 / 六维 total / 先手 三通道）。
+//!
+//! 为什么在 battle-core（ADR-404 · 2026-11-24）：这三段此前各在 wasm 与 ffi 里放一份，
+//! 且已经漂移——wasm 侧随 F-138 / F-149 / F-186（2026-10-20）补齐了能力等级、防御方减伤、
+//! 技能效果注册表（条件 / 应对 / 迸发威力）、印记、天气等全部乘区；ffi（Android）那份仍是
+//! 旧模型（能力等级与减伤恒 1.0、无注册表通道），同类观测在 Android 上会大面积误判矛盾。
+//! 一份实现两端调用（L1-016：业务规则只有一个实现），此后再改只改这里。
+//!
+//! 口径不变量（搬迁自 wasm 实现，逐句保留）：
+//! - **正向同源**：context / 技能威力装配镜像结算期 `skill_phase_resolver` 与
+//!   `preview_skill_damages`，不另写公式；
+//! - **诚实输出**（L1-019）：候选为空 = 观测与公式空间矛盾，调用方记账，不兜底猜测；
+//! - 只读：本模块不改任何状态，信念落账由调用方（会话层）统一完成。
+//!
+//! 入参 = 引擎会话里已有的 `(&BattleState, &BattleEngine)`；克制倍率走
+//! `engine.type_resolver`（两端建会话注入的都是 `boundary_common::type_multiplier`，
+//! 与结算期同一查询口）。
+
+use crate::abilities::ability_hooks::DamageSource;
+use crate::engine::battle_engine::BattleEngine;
+use crate::engine::mark_effect_resolver::MarkEffectResolver;
+use crate::engine::resonance_phase_resolver::{observed_willpower_strike, RESONANCE_WISH_STRIKE_ID};
+use crate::engine::skill_effect_handler::SkillEffectHandler;
+use crate::models::battle_skill_spec::BattleSkillSpec;
+use crate::models::battle_state::{BattleState, Weather};
+use crate::models::pet_battle_state::PetBattleState;
+use damage_core::damage_reverse::DamageObservation;
+use damage_core::stat_reverse::StatCandidate;
+use damage_core::{BattleContext, PetBaseStats, Skill, SkillCategory, StatType};
+
+/// 伤害观测通道的候选结果。
+///
+/// `diag` 仅在候选为空时非空（「模型可达区间 + 关键输入」自解释文案，含「应对成功」标记）；
+/// `observation` 仅在候选为空且区间有效时带 `model_range`（ADR-401 乘区证据载体）。
+#[derive(Debug)]
+pub struct DamageCandidates {
+    pub stat: StatType,
+    pub candidates: Vec<StatCandidate>,
+    pub diag: String,
+    pub observation: DamageObservation,
+}
+
+/// 伤害观测通道：敌攻我（attacker）/ 我攻敌（defender）→ 敌方对应维候选。
+///
+/// context/技能威力装配镜像结算期（同正向模型）；连击总量须可整除为等长单次
+/// （三连破类段间增益技能不满足 ⇒ 拒收留痕，待 P4 段间模型）。
+///
+/// 事件契约（`event`）：
+/// `{ direction: "attacker"|"defender", skill_name, observed_damage, hit_count?,
+///    our_pet_slot?, enemy_stages?, counter_success?, defender_defense_skill? }`
+/// - `side` / `pet_slot` = 被观测精灵（敌方）；`attacker` = 敌攻我，`defender` = 我攻敌；
+/// - `skill_name` = 协议观测名，**允许带展示修饰**（「应对！」前缀 / 愿力「（X系）」后缀），
+///   由 [`BattleSkillSpec::base_skill_name`] 归一；
+/// - `counter_success` = 本次施放走应对触发通道的显式标记（调用方按 counterPairs 冻结）；
+/// - `defender_defense_skill` = 受击方本回合被击前最后一次防御技（引擎名；事后观测专用，
+///   见 [`post_hoc_defense_skill_multiplier`]）。
+pub fn observe_damage_candidates(
+    state: &BattleState,
+    engine: &BattleEngine,
+    side: usize,
+    pet_slot: usize,
+    v: &serde_json::Value,
+    iv_max: i32,
+) -> Result<DamageCandidates, String> {
+    let direction = v.get("direction").and_then(|x| x.as_str()).unwrap_or("");
+    let skill_name = v.get("skill_name").and_then(|x| x.as_str()).unwrap_or("");
+    let observed = v.get("observed_damage").and_then(|x| x.as_i64()).unwrap_or(0) as i32;
+    let hit_count = v.get("hit_count").and_then(|x| x.as_i64()).unwrap_or(1).clamp(1, 999) as i32;
+    if !matches!(direction, "attacker" | "defender") {
+        return Err(format!("unknown direction: {direction}"));
+    }
+    if skill_name.is_empty() {
+        return Err("missing skill_name".into());
+    }
+    if observed <= 0 {
+        return Err(format!("non-positive observed_damage: {observed}"));
+    }
+    if observed % hit_count != 0 {
+        return Err(format!(
+            "observed {observed} not divisible by hit_count {hit_count}（段间增益类连击，P4 段间模型前拒收）"
+        ));
+    }
+    let single = observed / hit_count;
+
+    let enemy_side = side;
+    let our_side = state.opponent_index(enemy_side);
+    let enemy_pet = &state.sides[enemy_side].pets[pet_slot];
+    let our_slot = v
+        .get("our_pet_slot")
+        .and_then(|x| x.as_u64())
+        .map(|x| x as usize)
+        .unwrap_or(state.sides[our_side].current_idx);
+    let Some(our_pet) = state.sides.get(our_side).and_then(|s| s.pets.get(our_slot)) else {
+        return Err(format!("our pet slot {our_slot} not found"));
+    };
+
+    // 技能查**攻击者**携带表（attacker 方向 = 敌方攻击；defender 方向 = 我方攻击）。
+    // ★ 2026-11-24（实机「敌方一直没有推断信息」定因①）：协议施放观测来的是**应对变体名**
+    // 「应对！毒囊」，而携带表里是基础名「毒囊」⇒ 旧精确匹配恒 miss ⇒
+    // `rejected skill not carried by attacker` ⇒ 该次伤害永不进信念链。
+    // 归一单点 = `BattleSkillSpec::find_carried_by_name`（原名 → 去修饰基础名）。
+    // ★ ADR-404（同日续）：愿力冲击是**共鸣授予技**，不在 `runtime_skills()` 里；且
+    // `resonance_willpower_strike` 要求引擎已知该方携带愿力强化——对敌方不成立（协议
+    // 不告诉我方敌方带了什么共鸣）⇒ 敌方面里根本没有它 ⇒ 428 点的愿力观测整条丢弃。
+    // 第三跳 = 愿力冲击的「观测即证据」构造（只供事后演算、不入技能面）。`base_skill_name`
+    // 已同时剥「应对！」前缀与「（X系）」后缀 ⇒ 任意调用方（wasm / ffi / Android）送原始名
+    // 均可命中。
+    // ★ 2026-11-25 修正（候选车 `WIN-cand-98a3627` 里的漏洞）：系别的取用顺序改为
+    // **观测名里的「（X系）」优先，精灵血脉兜底**。旧实现只认精灵血脉——敌方血脉是玩家
+    // 个体配置，对局中引擎里恒为空 ⇒ 敌方愿力观测仍会被拒收（单测夹具手工设了血脉才绿）。
+    // 伤害类型是这次施放的**协议事实**（id 即系别、原名带系别），不依赖也不读取敌方的
+    // 隐藏血脉。名字不带系别（核心版裸名 / 调用方已归一）⇒ 回落精灵血脉（我方成立）。
+    let (attacker_side_idx, attacker_pet_idx, attacker_holder) = if direction == "attacker" {
+        (enemy_side, pet_slot, enemy_pet)
+    } else {
+        (our_side, our_slot, our_pet)
+    };
+    let wish_strike_of_observation = |holder: &PetBattleState| {
+        let element = observed_wish_element(skill_name);
+        match element {
+            Some(element) => Some(BattleSkillSpec::willpower_strike(
+                RESONANCE_WISH_STRIKE_ID.to_string(),
+                element,
+                holder.spec.stats.attack,
+                holder.spec.stats.magic_attack,
+            )),
+            None => observed_willpower_strike(state, attacker_side_idx, attacker_pet_idx),
+        }
+    };
+    let skill = BattleSkillSpec::find_carried_by_name(&attacker_holder.runtime_skills(), skill_name)
+        .cloned()
+        .or_else(|| {
+            let base = BattleSkillSpec::base_skill_name(skill_name);
+            (base == "愿力冲击").then(|| wish_strike_of_observation(attacker_holder))?
+        });
+    let Some(skill) = skill else {
+        return Err(format!("skill not carried by attacker: {skill_name}"));
+    };
+    if skill.is_status() || skill.is_defense() {
+        return Err("non-damage skill (status/defense)".into());
+    }
+
+    // attacker = 敌攻我（敌方为攻击者，约束其进攻维）；defender = 我攻敌（约束其防御维）
+    let (attacker, defender, attacker_side_idx, defender_side_idx) = if direction == "attacker" {
+        (enemy_pet, our_pet, enemy_side, our_side)
+    } else {
+        (our_pet, enemy_pet, our_side, enemy_side)
+    };
+    // ★ ADR-404（2026-11-24 实机「应对！闪燃 681 判矛盾」）：应对判据 = 瞬时相位 **或**
+    // 观测自带的应对通道事实。旧判据只看 `phase_context.counter_success_side`——那是
+    // 回合结算期的状态，而信念观测是**事后**喂入的，到达时相位早已清空 ⇒ 按基础威力
+    // 建模（实机：应对版 4 倍威力 681 点，模型按 40 威力给 246~361 ⇒ 整条判矛盾）。
+    // 观测侧的两个来源，任一成立即为协议事实（不是推断）：
+    // ① 显式 `counter_success`（调用方采集时刻冻结：counterPairs ∪ 游戏原名前缀）；
+    // ② 技能名为协议原名的应对变体写法「应对！X」（ffi / Android 直送原始名）。
+    let is_counter_success = state.phase_context.counter_success_side == Some(attacker_side_idx)
+        || v
+            .get("counter_success")
+            .and_then(|x| x.as_bool())
+            .unwrap_or(false)
+        || BattleSkillSpec::is_counter_variant_name(skill_name);
+    let counter_effect = if is_counter_success {
+        engine.skill_effect_registry.resolve(&skill.name)
+    } else {
+        None
+    };
+    let hooks = &engine.ability_hooks;
+    let cond = |sidx: usize, stat: &str| -> f64 {
+        hooks.get_conditional_stat_bonus(state, sidx, stat)
+    };
+    let att_stats = attacker.effective_stats(&|s: &str| cond(attacker_side_idx, s));
+    let def_stats = defender.effective_stats(&|s: &str| cond(defender_side_idx, s));
+    let same_type = if attacker.spec.types.iter().any(|t| t == &skill.r#type) {
+        1.25
+    } else {
+        1.0
+    };
+    let mut type_modifier = (engine.type_resolver)(&skill.r#type, &defender.spec.types);
+    // 应对无视抵抗（虫击类）：应对成功时克制下限 1.0（克制倍率不变），与结算期
+    // `skill_phase_resolver` 同口径——旧信念模型缺这一半，虫击应对观测必判矛盾。
+    if type_modifier < 1.0 && counter_effect.is_some_and(|e| e.counter_success_ignores_resistance())
+    {
+        type_modifier = 1.0;
+    }
+    let category = match skill.category.as_str() {
+        "magical" => SkillCategory::Magical,
+        _ => SkillCategory::Physical,
+    };
+    // 2026-10-20（F-138② 用户口径）：敌方**能力等级**必须进公式——洛克无暴击、无随机
+    // 浮动，唯一会让观测伤害落到「模型可达区间」外的就是攻/防等级与威力修正。未知侧
+    // （敌方）属性由本函数按种族值+个体枚举，引擎 `effective_stats` 只含**我方** buff
+    // （我方等级不在此叠加，防双计）。层数来源 = 协议 et=2 真值（调用方随观测送入）。
+    let stage_of = |key: &str| -> i32 {
+        v.get("enemy_stages")
+            .and_then(|s| s.get(key))
+            .and_then(|x| x.as_i64())
+            .unwrap_or(0)
+            .clamp(-10, 10) as i32
+    };
+    let enemy_stage = match (direction, category) {
+        ("attacker", SkillCategory::Physical) => stage_of("attack"),
+        ("attacker", SkillCategory::Magical) => stage_of("magic_attack"),
+        (_, SkillCategory::Physical) => stage_of("defense"),
+        (_, SkillCategory::Magical) => stage_of("magic_defense"),
+    };
+    // 2026-10-20（F-149 用户口径）：未知侧（敌方）的**特性条件加成**必须入公式——
+    // 如迪莫「最好的伙伴」造成克制伤害后攻防速 +20%/层（引擎 `ZuiHaoDeHuoBanTrait`
+    // 已实现，trait_buffs 有真层数）。协议 et=2 只给能力等级、不含该类累积；旧反解
+    // 只按种族值+个体枚举 ⇒ 每层少 20% 攻/防，观测必然落在可达区间外。
+    // 与能力等级同口径**加法**合并进攻防等级系数（引擎 effective_stats 亦为加法）。
+    let cond_of = |stat: &str| -> f64 {
+        let side = if direction == "attacker" {
+            attacker_side_idx
+        } else {
+            defender_side_idx
+        };
+        hooks.get_conditional_stat_bonus(state, side, stat)
+    };
+    let cond_rate = if direction == "attacker" {
+        match category {
+            SkillCategory::Physical => cond_of("attack") + cond_of("physicalAttack"),
+            SkillCategory::Magical => cond_of("attack") + cond_of("magicAttack"),
+        }
+    } else {
+        match category {
+            SkillCategory::Physical => cond_of("defense") + cond_of("physicalDefense"),
+            SkillCategory::Magical => cond_of("defense") + cond_of("magicDefense"),
+        }
+    };
+    let rank_modifier = {
+        let rate = 0.1 * f64::from(enemy_stage);
+        if direction == "attacker" {
+            damage_core::calculate_attack_defense_rank_modifier(
+                rate.max(0.0) + cond_rate,
+                0.0,
+                (-rate).max(0.0),
+                0.0,
+            )
+        } else {
+            damage_core::calculate_attack_defense_rank_modifier(
+                0.0,
+                (-rate).max(0.0),
+                0.0,
+                rate.max(0.0) + cond_rate,
+            )
+        }
+    };
+    // 2026-10-20（F-138① 根因）：**威力装配必须与引擎同源**。旧实现只取
+    // `skill.power + power_flat_delta + skill_power_delta`，漏了 `skill_phase_resolver`
+    // 里累加的全部通道：号位/条件固定威力（本局「械斗 1 号位 +60」「钢铁洪流 1 号位
+    // +90」）、能力等级威力 buff、特性固定威力、技能效果固定/百分比威力、印记威力、
+    // 天气百分比。以钢铁洪流为例：实际威力 70+90=160，模型按 70 算 ⇒ 伤害差 2.3 倍
+    // ⇒ 28 条观测 27 条判矛盾（"正向模型无候选"）。
+    let mut fixed_power_bonus: i32 = 0;
+    let mut power_percent_delta: f64 = 0.0;
+    if matches!(state.weather, Weather::Rain) && skill.r#type == "water" {
+        power_percent_delta += 0.75;
+    }
+    power_percent_delta += attacker.buff_power_percent_delta(&skill);
+    if let Some(effect) = engine.skill_effect_registry.resolve(&skill.name) {
+        fixed_power_bonus += effect.get_conditional_fixed_power_bonus(state, attacker_side_idx, &skill);
+        power_percent_delta +=
+            effect.get_conditional_power_percent_delta(state, attacker_side_idx, &skill);
+        if let Some(effect) = counter_effect {
+            power_percent_delta +=
+                effect.get_counter_success_power_percent_delta(state, attacker_side_idx, &skill);
+            fixed_power_bonus +=
+                effect.get_counter_success_fixed_power_bonus(state, attacker_side_idx, &skill);
+        }
+        if state.phase_context.burst_active_side == Some(attacker_side_idx) {
+            fixed_power_bonus += effect.get_burst_fixed_power_bonus(state, attacker_side_idx, &skill);
+        }
+    }
+    let is_first = state.phase_context.current_skill_first_idx == Some(attacker_side_idx);
+    let (mark_pct, mark_flat) =
+        MarkEffectResolver::get_skill_power_modifiers(state, attacker_side_idx, &skill, is_first);
+    power_percent_delta += mark_pct;
+    fixed_power_bonus += mark_flat;
+    let total_fixed_power = fixed_power_bonus
+        + attacker.power_flat_delta(&skill)
+        + attacker.skill_power_delta(&skill)
+        + attacker.buff_power_flat_delta()
+        + hooks.get_fixed_power_modifier(state, attacker_side_idx, &skill);
+    let trait_power_delta = hooks.get_power_modifier(state, attacker_side_idx, &skill);
+    // 2026-10-20（ADR-170 P1,F-186）：**防御方最终减伤乘区必须进反解**——旧实现固定
+    // final_modifier=1.0，漏掉特性/印记/防御技能减伤（如「60减伤」、偏振/光系减伤、
+    // 防御技能 ×0.3），观测伤害会落在模型可达区间**下方**（实机 48 vs 58~87），
+    // 被误判 contradiction。与引擎主伤害同一查询口，不另写公式。
+    // ADR-404 A5：事后重放取回的防御技（名, 倍率），仅用于矛盾文案自解释。
+    let mut defense_skill_note: Option<(String, f64)> = None;
+    let incoming_damage_modifier = {
+        let base = hooks.get_incoming_damage_modifier(
+            state,
+            defender_side_idx,
+            // 第三参 = 技能系别（不是分类）：绝对秩序/偏振按系别判定。
+            &skill.r#type,
+            DamageSource::MainSkill,
+            skill.energy_cost.max(0),
+        );
+        // 防御技能减伤：回合内的**现值**优先（结算期内的观测）；事后观测现值已被回合末清除
+        // ⇒ 按观测自带的「受击方同回合防御技」在状态副本上重放引擎效果取回（ADR-404 A5）。
+        let defender_slot = if direction == "attacker" { our_slot } else { pet_slot };
+        let defense_skill_modifier = defender
+            .incoming_damage_multiplier_this_turn
+            .unwrap_or_else(|| {
+                v.get("defender_defense_skill")
+                    .and_then(|x| x.as_str())
+                    .filter(|s| !s.is_empty())
+                    .map(|name| {
+                        let multiplier =
+                            post_hoc_defense_skill_multiplier(state, engine, defender_side_idx, defender_slot, name);
+                        defense_skill_note = multiplier.map(|m| (name.to_string(), m));
+                        multiplier
+                    })
+                    .flatten()
+                    .unwrap_or(1.0)
+            });
+        base * defense_skill_modifier
+    };
+    let context = BattleContext::new(
+        // ADR-338：反推/观测通道按战斗内实际等级（协议真值 f91 或引擎三通道），
+        // 不再按静态 spec.level（冥古龙局按 60 反推会整档错位）。
+        attacker.battle_level().max(1),
+        total_fixed_power,
+        power_percent_delta,
+        trait_power_delta,
+        same_type,
+        type_modifier,
+        rank_modifier,
+        incoming_damage_modifier,
+        damage_core::RoundingMode::Normal,
+    );
+    let dc_skill = Skill::new(
+        &skill.name,
+        (skill.power as f64 * attacker.skill_power_multiplier(&skill)).round() as i32,
+        category,
+    );
+    let enemy_base = PetBaseStats::new(
+        enemy_pet.spec.base_stats.hp,
+        enemy_pet.spec.base_stats.attack,
+        enemy_pet.spec.base_stats.magic_attack,
+        enemy_pet.spec.base_stats.defense,
+        enemy_pet.spec.base_stats.magic_defense,
+        enemy_pet.spec.base_stats.speed,
+    );
+    let cultivation =
+        damage_core::cultivation::Cultivation { level: enemy_pet.battle_level().max(1), ..damage_core::cultivation::Cultivation::pvp() };
+    let (stat, candidates, range) = if direction == "attacker" {
+        let stat = match category {
+            SkillCategory::Physical => StatType::Attack,
+            SkillCategory::Magical => StatType::MagicAttack,
+        };
+        let cands = damage_core::damage_reverse::reverse_attacker_stat_from_damage_at(
+            &enemy_base,
+            &def_stats,
+            &dc_skill,
+            &context,
+            single,
+            iv_max,
+            cultivation,
+        );
+        let range = if cands.is_empty() {
+            damage_core::damage_reverse::damage_reach_range_at(
+                &enemy_base,
+                stat,
+                iv_max,
+                context.rounding_mode,
+                cultivation,
+                |probe| damage_core::calculate_damage(probe, &def_stats, &dc_skill, &context).damage,
+            )
+        } else {
+            (0, 0)
+        };
+        (stat, cands, range)
+    } else {
+        let stat = match category {
+            SkillCategory::Physical => StatType::Defense,
+            SkillCategory::Magical => StatType::MagicDefense,
+        };
+        let cands = damage_core::damage_reverse::reverse_defender_stat_from_damage_at(
+            &att_stats,
+            &enemy_base,
+            &dc_skill,
+            &context,
+            single,
+            iv_max,
+            cultivation,
+        );
+        let range = if cands.is_empty() {
+            damage_core::damage_reverse::damage_reach_range_at(
+                &enemy_base,
+                stat,
+                iv_max,
+                context.rounding_mode,
+                cultivation,
+                |probe| damage_core::calculate_damage(&att_stats, probe, &dc_skill, &context).damage,
+            )
+        } else {
+            (0, 0)
+        };
+        (stat, cands, range)
+    };
+    // 2026-10-20（F-138④ 自解释）：空候选时把「模型可达区间 + 关键输入」带出去，
+    // 实机一局即可判定是量级/上下文接错，还是存在未建模的增益（不再只有一句「无候选」）。
+    // ADR-404：应对通道生效时标注「应对成功」——日志里可直接对账「应对版观测是否按
+    // 应对威力建模」（旧实现的应对观测按基础威力给区间，是「敌方无推断」第二道关卡）。
+    let counter_tag = if counter_effect.is_some() { "｜应对成功" } else { "" };
+    let defense_tag = defense_skill_note
+        .as_ref()
+        .map(|(name, multiplier)| format!("｜防御技·{name}×{multiplier:.2}"))
+        .unwrap_or_default();
+    let diag = if candidates.is_empty() {
+        format!(
+            "{stat:?} 正向模型无候选（观测 {single}，模型可达 {}~{}；威力 {}{counter_tag}{defense_tag} 本系×{same_type} 克制×{type_modifier} 敌等级 {enemy_stage:+} 特性+{cond_rate:.2} 减伤×{incoming_damage_modifier:.2} 等级 L{}）",
+            range.0, range.1, dc_skill.base_power, attacker.battle_level().max(1)
+        )
+    } else {
+        String::new()
+    };
+    // ADR-401 批A（乘区证据）：候选为空 = 观测无法被任何合法配置复现 ⇒ 携模型区间
+    // 作证据载体（候选非空 = 观测已被解释，不构成乘区证据）。
+    let observation = DamageObservation {
+        observed: single,
+        model_range: if candidates.is_empty() && range.0 > 0 && range.1 > 0 {
+            Some(range)
+        } else {
+            None
+        },
+    };
+    Ok(DamageCandidates { stat, candidates, diag, observation })
+}
+
+/// 受击方**同回合防御技**的减伤倍率（事后观测专用，ADR-404 A5）。
+///
+/// 引擎里防御技把 `incoming_damage_multiplier_this_turn` 覆盖写、回合末清除——实战结算读得到，
+/// 事后喂入的信念观测读到的永远是空（实机 R2：我方铠甲虫先放【风墙】再被「应对！闪燃」
+/// 击杀 681 点；模型「减伤×1.00」）。观测随带「受击方本回合被击前最后一次防御技施放」
+/// （协议行事实），这里在一份**状态副本**上执行引擎自己的防御技效果
+/// （[`SkillEffectHandler::handle_status_effect`]：注册表优先、内联兜底——与结算期同一入口），
+/// 再读回倍率。**不新增任何减伤数值表**：引擎怎么做，模型就算什么（L1-018）。
+///
+/// 边界：未注册 / 非防御技 ⇒ 引擎不置倍率 ⇒ `None`（调用方按 1.0，如实不猜，L1-019）。
+/// 副本用完即弃，副作用（状态 / 能力等级 / 事件）不会泄漏回会话。
+fn post_hoc_defense_skill_multiplier(
+    state: &BattleState,
+    engine: &BattleEngine,
+    defender_side: usize,
+    defender_slot: usize,
+    skill_name: &str,
+) -> Option<f64> {
+    let mut scratch = state.clone();
+    let side = scratch.sides.get_mut(defender_side)?;
+    let pet = side.pets.get_mut(defender_slot)?;
+    // 只保留「这一次防御技」的读数：先清副本上的现值，避免把回合内残留读进来。
+    pet.incoming_damage_multiplier_this_turn = None;
+    let prev_idx = side.current_idx;
+    // 引擎效果作用于 `current_pet`；受击方在事后可能已不是当前出战位 ⇒ 副本内临时对位。
+    side.current_idx = defender_slot;
+    let skill = BattleSkillSpec {
+        name: skill_name.to_string(),
+        category: "defense".to_string(),
+        ..Default::default()
+    };
+    SkillEffectHandler::handle_status_effect(
+        &mut scratch,
+        &engine.skill_effect_registry,
+        defender_side,
+        &skill,
+    );
+    scratch.sides[defender_side].current_idx = prev_idx;
+    scratch.sides[defender_side].pets[defender_slot].incoming_damage_multiplier_this_turn
+}
+
+/// 观测名里的愿力系别后缀「（X系）」→ 引擎属性键（如 `愿力冲击（武系）` / `应对！愿力冲击（武系）` ⇒ `fighting`）。
+///
+/// 系别中文名的**单源 = `damage_core::ElementType::label()`**（反向查表，不另抄一份）。
+/// 不是规范写法 / 未知系别 ⇒ `None`（调用方回落精灵血脉；仍不成立则如实拒收）。
+fn observed_wish_element(skill_name: &str) -> Option<&'static str> {
+    const CLOSE: &str = "系）";
+    if !skill_name.ends_with(CLOSE) {
+        return None;
+    }
+    let open = skill_name.rfind('（')?;
+    let label = &skill_name[open + '（'.len_utf8()..skill_name.len() - CLOSE.len()];
+    if label.is_empty() || label.contains('（') || label.contains('）') {
+        return None;
+    }
+    damage_core::ElementType::all()
+        .iter()
+        .find(|e| e.label() == label)
+        .map(|e| e.name())
+}
+
+/// 六维 total 观测通道（0x0102 素材）→ 逐维候选序列。
+///
+/// `side` / `pet_slot` = 被观测精灵；`event.totals` = `{hp?, attack?, magic_attack?,
+/// defense?, magic_defense?, speed?}`（面板总值）。**部分字段合法**——只反解给出且 >0 的维
+/// （如 roster hpMax 单维 `{hp}` → HP 个体/性格收窄）；一个都没有才拒收（ADR-112 批，
+/// 2026-10-14：旧「六维必须全给」堵死了单维 totals 通道）。
+pub fn observe_totals_candidates(
+    state: &BattleState,
+    side: usize,
+    pet_slot: usize,
+    v: &serde_json::Value,
+    iv_max: i32,
+) -> Result<Vec<(StatType, Vec<StatCandidate>)>, String> {
+    let pet = &state.sides[side].pets[pet_slot];
+    let t = v.get("totals").ok_or("missing totals".to_string())?;
+    let read = |key: &str| -> Option<i32> {
+        t.get(key).and_then(|x| x.as_i64()).map(|x| x as i32)
+    };
+    let pairs: [(StatType, i32, i32); 6] = [
+        (StatType::Hp, pet.spec.base_stats.hp, read("hp").unwrap_or(0)),
+        (StatType::Attack, pet.spec.base_stats.attack, read("attack").unwrap_or(0)),
+        (
+            StatType::MagicAttack,
+            pet.spec.base_stats.magic_attack,
+            read("magic_attack").unwrap_or(0),
+        ),
+        (StatType::Defense, pet.spec.base_stats.defense, read("defense").unwrap_or(0)),
+        (
+            StatType::MagicDefense,
+            pet.spec.base_stats.magic_defense,
+            read("magic_defense").unwrap_or(0),
+        ),
+        (StatType::Speed, pet.spec.base_stats.speed, read("speed").unwrap_or(0)),
+    ];
+    let active: Vec<(StatType, i32, i32)> = pairs.into_iter().filter(|(_, _, total)| *total > 0).collect();
+    if active.is_empty() {
+        return Err("totals must carry at least one positive stat".into());
+    }
+    Ok(active
+        .into_iter()
+        .map(|(stat, base, total)| {
+            let cands = damage_core::stat_reverse::reverse_single_stat(
+                stat,
+                base,
+                total,
+                damage_core::RoundingMode::Normal,
+                iv_max,
+            );
+            (stat, cands)
+        })
+        .collect())
+}
+
+/// 先手观测通道（闭区间语义）→ 敌方速度维候选。
+///
+/// `event = { ordering: "enemy_first"|"our_first", our_speed?, our_pet_slot? }`。
+/// `our_speed` **可省略**（≤0/缺省）⇒ 由会话推导：我方出战精灵 `effective_stats`
+/// （含特性条件加成）的速度——L1-018：有效速度口径归引擎，调用方（手动确认链 / 自动推导）
+/// 只传「谁先动」，不自行算速度。
+pub fn observe_speed_candidates(
+    state: &BattleState,
+    engine: &BattleEngine,
+    side: usize,
+    pet_slot: usize,
+    v: &serde_json::Value,
+    iv_max: i32,
+) -> Result<(StatType, Vec<StatCandidate>), String> {
+    let pet = &state.sides[side].pets[pet_slot];
+    let ordering = v.get("ordering").and_then(|x| x.as_str()).unwrap_or("");
+    let ordering = match ordering {
+        "enemy_first" => damage_core::stat_reverse::SpeedOrdering::EnemyFirst,
+        "our_first" => damage_core::stat_reverse::SpeedOrdering::OurFirst,
+        other => return Err(format!("unknown ordering: {other}")),
+    };
+    // E5（ADR-206 D6 · P0 bug）：霞光梦境下引擎只在 `resolve_skill_order` 的
+    // 速度层反转（慢者先动），而 `ordering` 事件描述的是**实际出手顺序**——
+    // 反解公式期望的是**速度序**。不翻转就会把「慢的先动了」解成「速度更高」，
+    // 反向收窄敌方速度区间并污染信念（L1-019）。priority/应对分支不受梦境
+    // 影响，故此处只按天气翻一次速度序。
+    let ordering = if state.weather == Weather::Dreamland {
+        match ordering {
+            damage_core::stat_reverse::SpeedOrdering::EnemyFirst => {
+                damage_core::stat_reverse::SpeedOrdering::OurFirst
+            }
+            damage_core::stat_reverse::SpeedOrdering::OurFirst => {
+                damage_core::stat_reverse::SpeedOrdering::EnemyFirst
+            }
+        }
+    } else {
+        ordering
+    };
+    let our_side = state.opponent_index(side);
+    let our_slot = v
+        .get("our_pet_slot")
+        .and_then(|x| x.as_u64())
+        .map(|x| x as usize)
+        .unwrap_or(state.sides[our_side].current_idx);
+    let explicit = v.get("our_speed").and_then(|x| x.as_i64()).unwrap_or(0) as i32;
+    let our_speed = if explicit > 0 {
+        explicit
+    } else {
+        let Some(our_pet) = state.sides.get(our_side).and_then(|s| s.pets.get(our_slot)) else {
+            return Err(format!("our pet slot {our_slot} not found"));
+        };
+        let hooks = &engine.ability_hooks;
+        let cond = |sidx: usize, stat: &str| -> f64 {
+            hooks.get_conditional_stat_bonus(state, sidx, stat)
+        };
+        our_pet.effective_stats(&|s: &str| cond(our_side, s)).speed
+    };
+    if our_speed <= 0 {
+        return Err(format!("non-positive our_speed (derived): {our_speed}"));
+    }
+    // 2026-10-20（F-149）：未知侧（敌方）**速度类特性加成**同样入先手反解——
+    // 如迪莫「最好的伙伴」+20%/层速。比较等价式：敌速×(1+cond) vs 我速
+    // ⇔ 敌速 vs 我速/(1+cond)，故把比较基准折掉该倍率。
+    let cond_speed = engine
+        .ability_hooks
+        .get_conditional_stat_bonus(state, side, "speed")
+        .max(0.0);
+    let compare_speed = if cond_speed > 0.0 {
+        ((our_speed as f64) / (1.0 + cond_speed)).round() as i32
+    } else {
+        our_speed
+    };
+    let candidates = damage_core::stat_reverse::reverse_speed_from_ordering(
+        pet.spec.base_stats.speed,
+        compare_speed,
+        ordering,
+        damage_core::RoundingMode::Normal,
+        iv_max,
+    );
+    Ok((StatType::Speed, candidates))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::battle_pet_spec::BattlePetSpec;
+    use crate::models::battle_state::BattleSide;
+    use crate::models::pet_battle_state::PetBattleState;
+
+    /// 最小对局：我方（side 0）一只受击靶，敌方（side 1）一只携带指定技能的攻击手。
+    fn state_with_enemy_skills(skills: Vec<BattleSkillSpec>) -> BattleState {
+        let stats = |hp: i32, atk: i32, def: i32, mdef: i32, spd: i32| crate::models::battle_pet_spec::PetStatsSpec {
+            hp,
+            attack: atk,
+            magic_attack: 100,
+            defense: def,
+            magic_defense: mdef,
+            speed: spd,
+        };
+        let side = |idx: usize, name: &str, types: &[&str], skills: Vec<BattleSkillSpec>| BattleSide {
+            pets: vec![PetBattleState {
+                spec: BattlePetSpec {
+                    id: format!("pet_{idx}"),
+                    name: name.to_string(),
+                    types: types.iter().map(|t| t.to_string()).collect(),
+                    level: 60,
+                    skills,
+                    base_stats: stats(100, 120, 100, 100, 100),
+                    // 面板属性（`effective_stats` 的来源）：不设则受击方防御为 0，伤害被除法放大
+                    // 到万级——比值断言虽仍成立，但不真实的夹具会掩盖取整相关的边界。
+                    stats: stats(400, 160, 130, 120, 180),
+                    ..Default::default()
+                },
+                instance_id: idx as i32,
+                max_hp: 400,
+                current_hp: 400,
+                ..Default::default()
+            }],
+            current_idx: 0,
+            lives: 3,
+            ..Default::default()
+        };
+        BattleState {
+            sides: vec![
+                side(0, "我方靶", &["grass"], vec![BattleSkillSpec::default()]),
+                side(1, "敌方手", &["fire"], skills),
+            ],
+            turn: 1,
+            ..Default::default()
+        }
+    }
+
+    fn engine() -> BattleEngine {
+        // 克制恒 1.0：区间比对只反映威力通道，不混克制因素。
+        BattleEngine::new(None, None, |_a, _d| 1.0)
+    }
+
+    fn skill(name: &str, power: i32, element: &str) -> BattleSkillSpec {
+        BattleSkillSpec {
+            id: format!("id_{name}"),
+            name: name.to_string(),
+            power,
+            r#type: element.to_string(),
+            category: "physical".to_string(),
+            energy_cost: 1,
+            ..Default::default()
+        }
+    }
+
+    /// 用一个必然低于模型下沿的观测值（1 点）逼出「模型可达区间」，从自解释文案里取回。
+    fn model_range(state: &BattleState, event: &serde_json::Value) -> ((i32, i32), String) {
+        let out = observe_damage_candidates(state, &engine(), 1, 0, event, 60).expect("不应拒收");
+        assert!(out.candidates.is_empty(), "观测 1 点不应有候选");
+        let text = out.diag.as_str();
+        let (_, tail) = text.split_once("模型可达 ").expect("文案含区间");
+        let (lo, rest) = tail.split_once('~').expect("区间下沿");
+        let hi: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+        assert_eq!(out.observation.model_range, Some((lo.parse().unwrap(), hi.parse().unwrap())));
+        ((lo.parse().unwrap(), hi.parse().unwrap()), text.to_string())
+    }
+
+    fn attacker_event(skill_name: &str, extra: Option<(&str, bool)>) -> serde_json::Value {
+        let mut v = serde_json::json!({ "direction": "attacker", "skill_name": skill_name, "observed_damage": 1 });
+        if let Some((k, val)) = extra {
+            v[k] = serde_json::Value::Bool(val);
+        }
+        v
+    }
+
+    /// 区间比值断言：伤害对乘区近似线性，但公式含加法取整（`+2` 与截断）⇒ 小数值下绝对容差
+    /// 不够用（实测：61×4 = 244 而实际 247）。取「6% 相对 + 4 绝对」容差。
+    fn assert_scaled(base: (i32, i32), scaled: (i32, i32), num: i32, den: i32, label: &str) {
+        for (b, s) in [(base.0, scaled.0), (base.1, scaled.1)] {
+            let expect = f64::from(b) * f64::from(num) / f64::from(den);
+            assert!(
+                (f64::from(s) - expect).abs() <= 4.0 + expect * 0.06,
+                "{label}：期望 {expect:.1}（{num}/{den} × {b}），实际 {s}（{base:?} → {scaled:?}）"
+            );
+        }
+    }
+
+    /// 实机向量（2026-11-24，敌方音速犬）：应对版闪燃 = 4 倍威力（注册表 +3.0）。
+    /// 旧判据只认瞬时相位 ⇒ 事后观测按基础威力给区间（246~361 对 681 判矛盾）。
+    #[test]
+    fn counter_channel_by_name_prefix_expands_model_range() {
+        let state = state_with_enemy_skills(vec![skill("闪燃", 40, "fire")]);
+        let (plain, plain_diag) = model_range(&state, &attacker_event("闪燃", None));
+        let (counter, counter_diag) = model_range(&state, &attacker_event("应对！闪燃", None));
+        assert!(!plain_diag.contains("应对成功"), "基础施放不带应对标记：{plain_diag}");
+        assert!(counter_diag.contains("｜应对成功"), "应对版观测必须标注：{counter_diag}");
+        // 伤害对威力线性 ⇒ 应对区间 = 基础区间 × 4。
+        assert_scaled(plain, counter, 4, 1, "应对区间应为 4 倍");
+        assert!(plain.0 > 1 && counter.0 > plain.1, "前提：观测 1 点确实低于两个下沿");
+    }
+
+    /// 显式 `counter_success` 标记与名字前缀等价（调用方已归一掉前缀的通道）。
+    #[test]
+    fn counter_channel_by_explicit_flag_matches_prefix() {
+        let state = state_with_enemy_skills(vec![skill("闪燃", 40, "fire")]);
+        let (by_flag, flag_diag) =
+            model_range(&state, &attacker_event("闪燃", Some(("counter_success", true))));
+        let (by_name, _) = model_range(&state, &attacker_event("应对！闪燃", None));
+        assert_eq!(by_flag, by_name);
+        assert!(flag_diag.contains("｜应对成功"));
+        // 显式否定 + 无前缀 ⇒ 不走应对分支。
+        let ((plain_lo, _), plain_diag) =
+            model_range(&state, &attacker_event("闪燃", Some(("counter_success", false))));
+        assert!(!plain_diag.contains("应对成功"));
+        assert!(plain_lo < by_flag.0, "基础区间下沿应低于应对区间下沿（前提自证）");
+    }
+
+    /// 愿力冲击（共鸣授予技，敌方面里没有）：带系别后缀的原始名必须能解析，且应对版走 2.5 倍。
+    #[test]
+    fn wish_strike_variant_resolves_and_applies_counter() {
+        let mut state = state_with_enemy_skills(vec![skill("撞击", 40, "normal")]);
+        {
+            let enemy = state.sides[1].current_pet_mut();
+            enemy.spec.bloodline_type = Some("type".to_string());
+            enemy.spec.bloodline_element = Some("fighting".to_string());
+        }
+        let (base, base_diag) = model_range(&state, &attacker_event("愿力冲击（武系）", None));
+        assert!(base_diag.contains("威力 80"), "按共鸣路径同一构造（威力 80）：{base_diag}");
+        let (counter, counter_diag) =
+            model_range(&state, &attacker_event("应对！愿力冲击（武系）", None));
+        assert!(counter_diag.contains("威力 80｜应对成功"), "{counter_diag}");
+        assert_scaled(base, counter, 5, 2, "愿力应对区间应为 2.5 倍");
+    }
+
+    /// ★ 2026-11-25 修正的实机形态：敌方精灵在引擎里**没有血脉**（个体配置，对局中恒空），
+    /// 观测名带系别后缀。旧实现只认血脉 ⇒ 仍拒收（候选车 `WIN-cand-98a3627` 的漏洞）。
+    #[test]
+    fn wish_strike_resolves_from_observed_element_without_bloodline() {
+        let state = state_with_enemy_skills(vec![skill("撞击", 40, "normal")]);
+        // 前提自证：敌方无血脉。
+        assert!(state.sides[1].current_pet().spec.bloodline_type.is_none());
+        assert!(observed_willpower_strike(&state, 1, 0).is_none());
+
+        let (base, base_diag) = model_range(&state, &attacker_event("愿力冲击（武系）", None));
+        assert!(base_diag.contains("威力 80"), "按观测系别构造：{base_diag}");
+        let (counter, counter_diag) =
+            model_range(&state, &attacker_event("应对！愿力冲击（武系）", None));
+        assert!(counter_diag.contains("威力 80｜应对成功"), "{counter_diag}");
+        assert_scaled(base, counter, 5, 2, "愿力应对区间应为 2.5 倍");
+
+        // 裸名 + 无血脉 ⇒ 无从确定伤害类型，如实拒收（不猜）。
+        let err = observe_damage_candidates(&state, &engine(), 1, 0, &attacker_event("愿力冲击", None), 60)
+            .expect_err("裸名且血脉未知必须拒收");
+        assert!(err.contains("skill not carried by attacker"), "{err}");
+    }
+
+    /// 系别后缀解析单点：与 `ElementType::label()` 同源，覆盖 1~2 字系别名与非规范写法。
+    #[test]
+    fn observed_wish_element_follows_element_labels() {
+        assert_eq!(observed_wish_element("愿力冲击（武系）"), Some("fighting"));
+        assert_eq!(observed_wish_element("应对！愿力冲击（机械系）"), Some("machine"));
+        assert_eq!(observed_wish_element("愿力冲击（普通系）"), Some("normal"));
+        assert_eq!(observed_wish_element("愿力冲击（幻系）"), Some("phantom"));
+        // 非规范 / 未知。
+        assert_eq!(observed_wish_element("愿力冲击"), None);
+        assert_eq!(observed_wish_element("愿力冲击（系）"), None);
+        assert_eq!(observed_wish_element("愿力冲击（不存在系）"), None);
+        assert_eq!(observed_wish_element("愿力冲击（武系）·强化"), None);
+    }
+
+    /// 未携带的技能仍如实拒收（不因归一而放宽）。
+    #[test]
+    fn un_carried_skill_is_rejected() {
+        let state = state_with_enemy_skills(vec![skill("闪燃", 40, "fire")]);
+        let err = observe_damage_candidates(
+            &state,
+            &engine(),
+            1,
+            0,
+            &attacker_event("应对！虫击", None),
+            60,
+        )
+        .expect_err("未携带技能必须拒收");
+        assert!(err.contains("skill not carried by attacker"), "{err}");
+    }
+
+    /// 六维通道：部分字段合法，只反解给出的维。
+    #[test]
+    fn totals_channel_accepts_partial_stats() {
+        let state = state_with_enemy_skills(vec![skill("闪燃", 40, "fire")]);
+        // 合法格点（ADR-327：个体值域 {0,42,48,54,60}）算出的真值 HP 总——反解是精确命中，
+        // 随手写的总数会落在格点之外。
+        let base = PetBaseStats::new(100, 120, 100, 100, 100, 100);
+        let ivs = damage_core::IndividualValues::new(60, 60, 48, 60, 48, 60);
+        let nature = damage_core::NatureModifier::new(Some(StatType::Attack), Some(StatType::Defense));
+        let true_hp =
+            damage_core::calculate_pet_stats(&base, &ivs, &nature, damage_core::RoundingMode::Normal).hp;
+        let out = observe_totals_candidates(
+            &state,
+            1,
+            0,
+            &serde_json::json!({ "totals": { "hp": true_hp } }),
+            60,
+        )
+        .expect("单维 totals 合法");
+        assert_eq!(out.len(), 1, "只反解给出的那一维");
+        assert_eq!(out[0].0, StatType::Hp);
+        assert!(!out[0].1.is_empty());
+        let err = observe_totals_candidates(&state, 1, 0, &serde_json::json!({ "totals": {} }), 60)
+            .expect_err("空 totals 拒收");
+        assert!(err.contains("at least one positive stat"), "{err}");
+    }
+
+    /// 先手通道：霞光梦境下出手顺序与速度序相反，必须翻一次。
+    #[test]
+    fn speed_channel_inverts_ordering_under_dreamland() {
+        let mut state = state_with_enemy_skills(vec![skill("闪燃", 40, "fire")]);
+        let eng = engine();
+        // 我方速度取敌方速度可达区间的中点 ⇒ 两种速度序都有候选。
+        let base = PetBaseStats::new(100, 120, 100, 100, 100, 100);
+        let nature = damage_core::NatureModifier::new(None, None);
+        let slow = damage_core::calculate_pet_stats(
+            &base,
+            &damage_core::IndividualValues::new(0, 0, 0, 0, 0, 0),
+            &nature,
+            damage_core::RoundingMode::Normal,
+        )
+        .speed;
+        let fast = damage_core::calculate_pet_stats(
+            &base,
+            &damage_core::IndividualValues::new(60, 60, 60, 60, 60, 60),
+            &nature,
+            damage_core::RoundingMode::Normal,
+        )
+        .speed;
+        let our_speed = (slow + fast) / 2;
+        let run = |s: &BattleState, ordering: &str| {
+            let (_, cands) = observe_speed_candidates(
+                s,
+                &eng,
+                1,
+                0,
+                &serde_json::json!({ "ordering": ordering, "our_speed": our_speed }),
+                60,
+            )
+            .expect("先手观测");
+            cands.len()
+        };
+        let normal = run(&state, "enemy_first");
+        let normal_ours = run(&state, "our_first");
+        assert!(normal > 0 && normal_ours > 0, "前提：两种顺序都有候选（{normal}/{normal_ours}）");
+        state.weather = Weather::Dreamland;
+        assert_eq!(
+            run(&state, "enemy_first"),
+            normal_ours,
+            "梦境下「敌先动」= 速度序的「我方更快」"
+        );
+        assert_eq!(
+            run(&state, "our_first"),
+            normal,
+            "梦境下「我方先动」= 速度序的「敌方更快」"
+        );
+    }
+
+    fn event_with_defense(skill: &str, defense: &str) -> serde_json::Value {
+        let mut v = attacker_event(skill, None);
+        v["defender_defense_skill"] = serde_json::Value::String(defense.to_string());
+        v
+    }
+
+    /// ADR-404 A5 · 实机向量（2026-11-24 R2）：我方铠甲虫先放【风墙】（官方「减伤50%」），再被
+    /// 「应对！闪燃」击杀 681 点。旧模型两个乘区都没进——减伤读回合内现值（事后已清）⇒ ×1.00，
+    /// 应对按基础威力 ⇒ 681 对 246~361 判矛盾。修复后：基础 340.5 × 应对 4 × 风墙 0.5 = 681。
+    #[test]
+    fn defender_defense_skill_replays_engine_reduction() {
+        let state = state_with_enemy_skills(vec![skill("闪燃", 40, "fire")]);
+        let (plain, plain_diag) = model_range(&state, &attacker_event("闪燃", None));
+        assert!(plain_diag.contains("减伤×1.00"), "无防御技 ⇒ 减伤 1.0：{plain_diag}");
+
+        // 风墙：倍率取自引擎效果注册表（FengQiangSkillEffect），本模块没有任何减伤字面表。
+        let (walled, walled_diag) = model_range(&state, &event_with_defense("闪燃", "风墙"));
+        assert!(walled_diag.contains("｜防御技·风墙×0.50"), "{walled_diag}");
+        assert!(walled_diag.contains("减伤×0.50"), "{walled_diag}");
+        assert_scaled(plain, walled, 1, 2, "风墙后区间 = 基础 × 0.5");
+
+        // 实机组合：应对 4 倍 × 风墙 0.5 = 基础 × 2（681 落在 246~361 × 2 = 492~722 之内）。
+        let both_event = event_with_defense("应对！闪燃", "风墙");
+        let (both, both_diag) = model_range(&state, &both_event);
+        assert!(both_diag.contains("｜应对成功｜防御技·风墙×0.50"), "{both_diag}");
+        assert_scaled(plain, both, 2, 1, "应对 × 风墙 = 基础 × 2");
+    }
+
+    /// 倍率跟引擎注册表走，不是写死的 0.5：不动如山官方「减伤90%」⇒ 引擎给 0.10。
+    #[test]
+    fn defense_skill_multiplier_follows_engine_registry() {
+        let state = state_with_enemy_skills(vec![skill("闪燃", 40, "fire")]);
+        let (plain, _) = model_range(&state, &attacker_event("闪燃", None));
+        let (mountain, diag) = model_range(&state, &event_with_defense("闪燃", "不动如山"));
+        assert!(diag.contains("｜防御技·不动如山×0.10"), "{diag}");
+        assert_scaled(plain, mountain, 1, 10, "不动如山后区间 = 基础 × 0.1");
+    }
+
+    /// 未注册 / 非防御技名 ⇒ 引擎不置倍率 ⇒ 按 1.0 且不标注（如实不猜，L1-019）。
+    #[test]
+    fn unknown_defense_skill_is_not_modeled() {
+        let state = state_with_enemy_skills(vec![skill("闪燃", 40, "fire")]);
+        let (plain, _) = model_range(&state, &attacker_event("闪燃", None));
+        let (unknown, diag) = model_range(&state, &event_with_defense("闪燃", "不存在的防御技"));
+        assert_eq!(unknown, plain, "未知技能不得改变模型区间");
+        assert!(!diag.contains("防御技·"), "{diag}");
+        // 攻击技名同样不构成减伤。
+        let (attack, _) = model_range(&state, &event_with_defense("闪燃", "闪燃"));
+        assert_eq!(attack, plain);
+    }
+
+    /// 重放在副本上执行，会话状态（减伤现值 / 出战位 / 事件流 / 精灵状态）零改动。
+    #[test]
+    fn defense_replay_does_not_mutate_session_state() {
+        let mut state = state_with_enemy_skills(vec![skill("闪燃", 40, "fire")]);
+        state.sides[0].current_idx = 0;
+        let snapshot = state.clone();
+        let out = observe_damage_candidates(
+            &state,
+            &engine(),
+            1,
+            0,
+            &event_with_defense("应对！闪燃", "风墙"),
+            60,
+        )
+        .expect("不应拒收");
+        assert!(out.diag.contains("防御技·风墙"));
+        assert_eq!(format!("{:?}", state), format!("{:?}", snapshot), "会话状态不得被重放改动");
+    }
+}

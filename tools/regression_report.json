@@ -1,0 +1,126 @@
+{
+  "n_samples": 23,
+  "objective_dims": {
+    "输出": {
+      "feature": "out_max",
+      "feature_desc": "max(攻击,魔攻)",
+      "coef": 0.929,
+      "intercept": -28.2619,
+      "r2": 0.7665,
+      "resid_std": 11.8333
+    },
+    "耐久": {
+      "feature": "tank_raw",
+      "feature_desc": "hp+防御+魔防",
+      "coef": 0.6537,
+      "intercept": -124.2752,
+      "r2": 0.8913,
+      "resid_std": 15.2045
+    },
+    "速度": {
+      "feature": "spd",
+      "feature_desc": "速度",
+      "coef": 0.9382,
+      "intercept": -32.722,
+      "r2": 0.9368,
+      "resid_std": 5.7846
+    },
+    "属性": {
+      "feature": "type_adv",
+      "feature_desc": "抗性数-弱点数",
+      "coef": -2.9148,
+      "intercept": 79.4912,
+      "r2": 0.6144,
+      "resid_std": 4.4672
+    }
+  },
+  "subjective_dims": {
+    "技能": {
+      "features": [
+        "skill_max_power",
+        "skill_best_priority",
+        "skill_min_cost",
+        "skill_stab_power",
+        "skill_functional_count",
+        "skill_count"
+      ],
+      "coef": {
+        "skill_max_power": 0.2744,
+        "skill_best_priority": -5.5487,
+        "skill_min_cost": 0.0,
+        "skill_stab_power": 0.0378,
+        "skill_functional_count": -0.603,
+        "skill_count": 0.9485
+      },
+      "intercept": 0.0014,
+      "r2": 0.4341,
+      "resid_std": 7.3625
+    },
+    "特性": {
+      "rubric_def": "见 trait_rubric_score：增伤/续航+2, 控场/免控/抗性+1.5, 反制+1",
+      "rubric_coef": -6.5152,
+      "rubric_intercept": 85.6489,
+      "r2": 0.0594,
+      "resid_std": 22.9835,
+      "category_hits": {
+        "凡鹰": [
+          "增伤"
+        ],
+        "加油蟹": [
+          "免控"
+        ],
+        "圣剑-X": [],
+        "小皮球": [],
+        "尖嘴狐仙": [],
+        "巨鼓象": [],
+        "暮星辰": [
+          "增伤"
+        ],
+        "棋祈督": [],
+        "棋绮后": [],
+        "棋骑士": [],
+        "棋齐垒": [],
+        "波多西": [
+          "增伤"
+        ],
+        "爆炎喷喷": [],
+        "琉璃水母": [],
+        "瞌睡王": [
+          "续航"
+        ],
+        "离心舞者": [],
+        "蹦床松鼠": [],
+        "酷拉": [],
+        "锤头鹳": [],
+        "霹雳迪迪": [],
+        "魔草巫灵": [],
+        "鸭吉吉": [
+          "增伤"
+        ],
+        "龙鱼": []
+      }
+    }
+  },
+  "composite": {
+    "weights": {
+      "输出": 0.1257,
+      "耐久": 0.1509,
+      "速度": 0.1303,
+      "特性": 0.288,
+      "属性": 0.1544,
+      "技能": 0.1132
+    },
+    "intercept": 2.8138,
+    "r2": 0.9787,
+    "resid_std": 1.0283,
+    "weights_normalized": {
+      "输出": 0.1306,
+      "耐久": 0.1568,
+      "速度": 0.1354,
+      "特性": 0.2992,
+      "属性": 0.1604,
+      "技能": 0.1176
+    }
+  },
+  "notes": []
+}

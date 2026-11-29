@@ -1,0 +1,43 @@
+//! 自对弈训练数据生成器（ADR-058 P0）。
+//!
+//! 无头自对弈 N 局 → 逐回合双视角 312 维特征（`battle_core::state_encoder::StateEncoder`）
+//! → 流式 CSV + run manifest，供 `tools/ml/train_value_net.py` 训练价值网络。
+//!
+//! ## 形态下限（A 类，对齐 Flutter 参考端 `lib/application/self_play/`）
+//! - N 局主循环 + 队伍来源标签（plaza/random/user/ranked，比例 70/20/10/0，池空降级 random）
+//! - 逐回合双视角样本（数据增强）+ 标签延迟回填（胜 1.0 / 负 0.0 / 超时 0.5±HP差×0.4）
+//! - 流式 CSV（逐局落盘，内存恒定）+ 引擎异常局整局丢弃 + 单局异常隔离
+//! - 200 回合截断（`BattleEngine::MAX_TURNS`）+ 来源组合胜率统计
+//!
+//! ## 高于下限的增强（ADR-058 AD-2）
+//! - 线程并行（分片）+ 每局独立确定性 RNG（`mix(seed, game_index)`）
+//!   ⇒ 同 seed + 同 threads 整批产物逐字节可复现
+//! - run manifest：engine rev / 编码器版本戳 / DB hash（模型过期机器可判）
+//!
+//! ## 数据契约（ADR-058 AD-3，冻结）
+//! CSV 表头：`game_index,turn,side_idx,winner_idx,end_reason,label,chosen_skill,f0..f311`
+//! 标签语义：胜 1.0 / 负 0.0 / 超时（max_turns）0.5±HP差×0.4 / 异常局丢弃不入表。
+
+#[cfg(feature = "sqlite")]
+pub mod calibration;
+/// 格子估值训练标签采样（ADR-175 P2-B）：中局局面 × 双侧动作对 → MC 回报标签。
+pub mod cell_harvest;
+pub mod convert;
+pub mod db;
+pub mod intent_bridge;
+/// 引擎夹具（ADR-138 P1）：模板执行器 vs 规则 AI 真实引擎对局 → 动作桶批次。
+pub mod intent_engine_fixture;
+pub mod kill_graph;
+pub mod manifest;
+pub mod matchup;
+/// 纳什保真度探针（ADR-087 度量①：双评估器支付矩阵 vs 长rollout真值）。
+pub mod nash_eval;
+pub mod recorder;
+pub mod runner;
+pub mod sampler;
+#[cfg(feature = "sqlite")]
+pub mod stress;
+#[cfg(feature = "sqlite")]
+pub mod suggest;
+/// Teacher 标签管线 P1（ADR-117）：决策点采样 + teacher 求解批跑 → schema v1 标签。
+pub mod teacher_label;

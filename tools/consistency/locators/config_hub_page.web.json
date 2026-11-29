@@ -1,0 +1,19 @@
+{
+  "page_id": "config_hub_page",
+  "platform": "web",
+  "page_path": "/config",
+  "ready_selector": "[data-testid=config_tabs]",
+  "tabs": {
+    "bar_selector": "[data-testid=config_tabs] button"
+  },
+  "locators": {
+    "appbar": { "sel": "h1" },
+    "tabbar": { "sel": "[data-testid=config_tabs]" },
+    "pet_build_title": { "sel": "[data-testid=builds_title]" },
+    "pet_build_create": { "sel": "[data-testid=builds_create]" },
+    "team_create_button": { "sel": "[data-testid=create_button]" },
+    "team_empty_or_card": { "sel": "[data-testid=team_card]", "note": "本地有队伍时显示；否则空态（empty_state）" },
+    "plaza_search": { "sel": "[data-testid=plaza_search]" },
+    "plaza_tags": { "sel": "[data-testid=plaza_tags]" }
+  }
+}

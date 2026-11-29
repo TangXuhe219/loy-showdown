@@ -1,0 +1,22 @@
+[package]
+name = "loy-android-capture"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Android VpnService 捕获段：TUN tee（转发 + 逐包登记），协议解析仍归 protocol-wire"
+
+# 本 crate 是**平台受限层**（ADR-014 AD-7 / ADR-181 AD-1）：
+# - `tap` 为纯逻辑（逐包时刻登记 / IPv4 校验 / 批次聚合），平台无关、可离线单测；
+# - `android` 只在 target_os=android 编译，依赖 tun / tun2proxy / tokio。
+# 依赖零 vendor 入库（git-safety §四），版本号以 workspace Cargo.lock 校验和为锚（ADR-046 AD-3）。
+
+[dependencies]
+# 采集产物口径唯一实现：RawFrame（ts_usec + 裸 IP 字节）
+protocol-wire = { path = "../protocol-wire" }
+
+[target.'cfg(target_os = "android")'.dependencies]
+# ADR-046 AD-1/AD-3：精确 pin，禁 ^ / ~ 漂移
+tun2proxy = "=0.7.21"
+# async 特性提供 `tun::create_as_async`（tun2proxy 自身也启用该特性，此处显式声明避免依赖传递巧合）
+tun = { version = "0.8.14", features = ["async"] }
+tokio = { version = "1", features = ["rt", "net", "io-util", "time", "sync"] }

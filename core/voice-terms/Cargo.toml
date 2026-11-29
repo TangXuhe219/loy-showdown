@@ -1,0 +1,15 @@
+[package]
+name = "voice-terms"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+description = "Loy Showdown · 语音术语表与 ASR 提示词构建 — 热词表生成 + initial_prompt 预算打包（ADR-297 P2）"
+
+[dependencies]
+# 纯逻辑层：**零内部依赖**（不引 battle-core / protocol-wire / 平台 crate）。
+# 理由：术语表是构建期产物、提示词构建是运行时纯函数，四个消费端（Android / Windows /
+# Web / 服务端转写服务）都只需要 serde 解析 + 一段字符串；不应被拖入对局引擎依赖树
+# （L1-016 隔离变化点；先例 core/battle-record 同口径）。
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

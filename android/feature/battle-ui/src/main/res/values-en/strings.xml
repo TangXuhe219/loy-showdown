@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ADR-294 / CORR-BATTLE-055：能耗不足提示 + 变形角标 -->
+    <string name="battle_energy_insufficient">Not enough energy for this skill</string>
+    <string name="battle_skill_morphed">Morph · %1$s</string>
+    <!-- AI 对战资格门（B4-1 · 五态对齐 Web ai_perm_*）。
+         部分镜像：本模块历史键无英文（回退中文默认），本文件只镜像本批新增键。 -->
+    <string name="ai_perm_login">Please sign in before matching an AI opponent</string>
+    <string name="ai_perm_session_expired">Your session has expired. Please sign in again</string>
+    <string name="ai_perm_denied">This account has no AI battle permission yet</string>
+    <string name="ai_perm_check_failed">Permission check failed (%1$s)</string>
+    <string name="ai_perm_network">Network error. Check your connection and retry</string>
+    <string name="ai_perm_retry">Retry</string>
+    <string name="ai_perm_go_login">Sign in</string>
+    <!-- 战斗助手页加载/重试（ADR-253 批 C · 2026-11-02） -->
+    <string name="battle_assistant_loading">Loading…</string>
+    <string name="battle_assistant_retry">Retry</string>
+</resources>

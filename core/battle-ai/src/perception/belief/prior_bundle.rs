@@ -1,0 +1,888 @@
+//! 动态先验包 `prior_bundle/v1`（ADR-141）。
+//!
+//! 定位：把「谁在用、怎么配、首发什么」这类**随赛季/段位变化的环境知识**从代码与
+//! 权重里拆出来，做成带版本、可校验、可热替换的数据产物。模型权重只保留不随环境
+//! 变化的推理结构；先验表按小时~天级刷新，不需要重训。
+//!
+//! 当前实际实现效果：
+//! - 查询顺序 = 全局 → 属性组合 → 同族 → 物种，逐级按样本量收缩；
+//! - **粗层缺失某技能时不视为 0**（粗层会被 top-K 截断，缺失不代表没用过），
+//!   只有该层确有记录时才参与收缩——避免新流行技能被上层稀疏表误罚；
+//! - 组建先验在物种样本不足时按 `alpha = n/(n+k)` 与上层混合（不是硬切换）；
+//! - 包体本身不含任何 IO；加载/热替换见 [`super::prior_store`]。
+
+use std::collections::{HashMap, HashSet};
+
+use serde::{Deserialize, Serialize};
+
+use super::build_prior_db::{BuildPriorDB, BuildPriorEntry};
+
+/// 先验包契约版本（破坏性变更必须升版本，旧消费端拒绝加载）。
+pub const SCHEMA_VERSION: &str = "prior_bundle/v1";
+/// 收缩系数：新物种达到该样本量时，自身经验与上层先验约各占一半。
+pub const DEFAULT_SHRINKAGE_K: f64 = 20.0;
+/// 物种自身样本达到该值后不再向上回退（组建先验的硬阈值参考）。
+pub const DEFAULT_MIN_SPECIES_SAMPLES: u32 = 30;
+/// 单条组建技能数上限（防御脏数据；正常为 4）。
+pub const MAX_BUILD_SKILLS: usize = 8;
+const SHARE_EPS: f64 = 1e-6;
+
+/// 先验层级（从粗到细）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PriorLevel {
+    Global,
+    TypeCombo,
+    Family,
+    Species,
+}
+
+impl PriorLevel {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Global => "global",
+            Self::TypeCombo => "type_combo",
+            Self::Family => "family",
+            Self::Species => "species",
+        }
+    }
+}
+
+/// 一次先验查询的结果（值 + 生效层级 + 该层样本量，便于观测回退率）。
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct PriorEstimate {
+    pub value: f64,
+    pub level: PriorLevel,
+    pub samples: u32,
+}
+
+/// 一条组建先验（技能组 + 占比）。
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct BuildPriorSpec {
+    #[serde(default)]
+    pub skills: Vec<String>,
+    #[serde(default)]
+    pub share: f64,
+}
+
+/// 聚合层先验（全局 / 属性组合 / 同族共用）。
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+pub struct AggregatePrior {
+    /// 该层样本量（对局/观测条数）。
+    #[serde(default)]
+    pub n: u32,
+    /// 该层覆盖的物种数（usage 回退时分母；全局层 = 图鉴物种总数）。
+    #[serde(default)]
+    pub members: u32,
+    /// 该层使用率之和（回退时按 members 取均值）。
+    #[serde(default)]
+    pub usage_share: f64,
+    /// P(skill | 层)：携带率边缘。
+    #[serde(default)]
+    pub skill_share: HashMap<String, f64>,
+    /// 该层常见组建（Top-K）。
+    #[serde(default)]
+    pub builds: Vec<BuildPriorSpec>,
+    /// 共鸣魔法分布（仅全局层使用）。
+    #[serde(default)]
+    pub resonance: HashMap<String, f64>,
+}
+
+/// 物种级先验。
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+pub struct SpeciesPrior {
+    #[serde(default)]
+    pub form_uid: Option<String>,
+    /// 进化链/家族键（与 `pet_forms.family_id` 对齐，字符串化以便跨库稳定）。
+    #[serde(default)]
+    pub family_id: Option<String>,
+    /// 属性组合，主属性在前（用于属性组合层回退）。
+    #[serde(default)]
+    pub types: Vec<String>,
+    #[serde(default)]
+    pub pokedex_no: Option<u32>,
+    /// 该物种的观测样本量。
+    #[serde(default)]
+    pub n: u32,
+    /// 真实选用次数（缺省回落到 n）。
+    #[serde(default)]
+    pub pick_count: u32,
+    /// 使用率（赛季 × 段位内归一）。
+    #[serde(default)]
+    pub usage_share: f64,
+    /// 首发出场率。
+    #[serde(default)]
+    pub lead_share: f64,
+    /// P(skill | species)。
+    #[serde(default)]
+    pub skill_share: HashMap<String, f64>,
+    /// Top-K 组建。
+    #[serde(default)]
+    pub builds: Vec<BuildPriorSpec>,
+    /// 血脉分布。
+    #[serde(default)]
+    pub bloodlines: HashMap<String, f64>,
+}
+
+/// 队伍层先验（共现 + 成套阵容）。
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+pub struct TeamPrior {
+    #[serde(default)]
+    pub cooccurrence: Vec<CooccurrenceEdge>,
+    #[serde(default)]
+    pub templates: Vec<TeamTemplate>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+pub struct CooccurrenceEdge {
+    #[serde(default)]
+    pub a: String,
+    #[serde(default)]
+    pub b: String,
+    #[serde(default)]
+    pub n: u32,
+    /// 共现提升度（同队概率 / 独立概率），>1 表示互相偏爱。
+    #[serde(default)]
+    pub lift: f64,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+pub struct TeamTemplate {
+    #[serde(default)]
+    pub species: Vec<String>,
+    #[serde(default)]
+    pub resonance: Option<String>,
+    #[serde(default)]
+    pub share: f64,
+    #[serde(default)]
+    pub n: u32,
+}
+
+/// 覆盖度报告（生成时写入，加载时可重算比对）。
+///
+/// 逐字段 `serde(default)`：允许旧包/手工包只写部分字段（缺失按 0），
+/// 避免因为一个可选统计块把整包判为解析失败。
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq)]
+pub struct Coverage {
+    #[serde(default)]
+    pub species_total: u32,
+    /// 自身样本达标，直接用自身经验。
+    #[serde(default)]
+    pub species_direct: u32,
+    /// 自身不足但同族达标。
+    #[serde(default)]
+    pub species_backoff_family: u32,
+    /// 自身/同族不足但属性组合达标。
+    #[serde(default)]
+    pub species_backoff_type: u32,
+    /// 只能回到全局层。
+    #[serde(default)]
+    pub species_global_only: u32,
+    /// 全局层技能数（规模参考）。
+    #[serde(default)]
+    pub skills_covered: u32,
+    /// 有组建先验的物种数。
+    #[serde(default)]
+    pub builds_covered: u32,
+}
+
+/// 校验问题级别。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IssueSeverity {
+    Error,
+    Warning,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ValidationIssue {
+    pub severity: IssueSeverity,
+    pub code: &'static str,
+    pub message: String,
+}
+
+impl ValidationIssue {
+    fn error(code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            severity: IssueSeverity::Error,
+            code,
+            message: message.into(),
+        }
+    }
+
+    fn warning(code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            severity: IssueSeverity::Warning,
+            code,
+            message: message.into(),
+        }
+    }
+}
+
+/// 动态先验包。
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct PriorBundle {
+    #[serde(default)]
+    pub schema_version: String,
+    #[serde(default)]
+    pub generated_at: String,
+    #[serde(default)]
+    pub season: SeasonRef,
+    /// 段位/分组键（沿用统计表 `segment` 口径，不在此层解释语义）。
+    #[serde(default)]
+    pub segment: String,
+    #[serde(default)]
+    pub source: SourceInfo,
+    #[serde(default = "default_shrinkage_k")]
+    pub shrinkage_k: f64,
+    #[serde(default = "default_min_samples")]
+    pub min_species_samples: u32,
+    #[serde(default)]
+    pub species: HashMap<String, SpeciesPrior>,
+    #[serde(default)]
+    pub families: HashMap<String, AggregatePrior>,
+    #[serde(default)]
+    pub type_combos: HashMap<String, AggregatePrior>,
+    #[serde(default)]
+    pub global: AggregatePrior,
+    #[serde(default)]
+    pub teams: TeamPrior,
+    #[serde(default)]
+    pub coverage: Coverage,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+pub struct SeasonRef {
+    #[serde(default)]
+    pub id: Option<i64>,
+    #[serde(default)]
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+pub struct SourceInfo {
+    /// `sqlite` / `records` / `manual`。
+    #[serde(default)]
+    pub kind: String,
+    /// 聚合行数（对局/观测）。
+    #[serde(default)]
+    pub rows: u64,
+    /// 时间窗描述（生成工具填入，供审计）。
+    #[serde(default)]
+    pub window: String,
+}
+
+fn default_shrinkage_k() -> f64 {
+    DEFAULT_SHRINKAGE_K
+}
+
+fn default_min_samples() -> u32 {
+    DEFAULT_MIN_SPECIES_SAMPLES
+}
+
+impl PriorBundle {
+    /// 解析 + 校验；出现 Error 级问题即拒绝（调用方必须保留旧包）。
+    pub fn from_json(raw: &str) -> Result<Self, Vec<ValidationIssue>> {
+        let bundle: Self = serde_json::from_str(raw).map_err(|e| {
+            vec![ValidationIssue::error(
+                "parse",
+                format!("先验包 JSON 解析失败: {e}"),
+            )]
+        })?;
+        let issues = bundle.validate();
+        if issues
+            .iter()
+            .any(|i| matches!(i.severity, IssueSeverity::Error))
+        {
+            return Err(issues);
+        }
+        Ok(bundle)
+    }
+
+    /// 结构校验（不做语义推断，只查契约可判定的部分）。
+    pub fn validate(&self) -> Vec<ValidationIssue> {
+        let mut issues = Vec::new();
+        if self.schema_version != SCHEMA_VERSION {
+            issues.push(ValidationIssue::error(
+                "schema_version",
+                format!(
+                    "契约版本不匹配：期望 {SCHEMA_VERSION}，实际 {}",
+                    if self.schema_version.is_empty() {
+                        "<空>"
+                    } else {
+                        self.schema_version.as_str()
+                    }
+                ),
+            ));
+        }
+        if !self.shrinkage_k.is_finite() || self.shrinkage_k < 0.0 {
+            issues.push(ValidationIssue::error(
+                "shrinkage_k",
+                format!("收缩系数必须为非负有限数，实际 {}", self.shrinkage_k),
+            ));
+        }
+        if self.min_species_samples == 0 {
+            issues.push(ValidationIssue::warning(
+                "min_species_samples",
+                "min_species_samples=0 会让单条噪声样本直接成为物种经验",
+            ));
+        }
+        if self.generated_at.trim().is_empty() {
+            issues.push(ValidationIssue::warning(
+                "generated_at",
+                "缺少 generated_at，无法审计先验时效",
+            ));
+        }
+        if self.species.is_empty() {
+            issues.push(ValidationIssue::warning(
+                "species_empty",
+                "物种表为空：所有查询都会退到全局层",
+            ));
+        }
+
+        check_shares("global", &self.global.skill_share, &mut issues);
+        for (key, agg) in &self.families {
+            check_shares(&format!("families.{key}"), &agg.skill_share, &mut issues);
+            check_builds(&format!("families.{key}"), &agg.builds, &mut issues);
+        }
+        for (key, agg) in &self.type_combos {
+            check_shares(&format!("type_combos.{key}"), &agg.skill_share, &mut issues);
+            check_builds(&format!("type_combos.{key}"), &agg.builds, &mut issues);
+        }
+        for (name, sp) in &self.species {
+            if name.trim().is_empty() {
+                issues.push(ValidationIssue::error(
+                    "species_key",
+                    "物种键不能为空",
+                ));
+                continue;
+            }
+            if sp.types.len() > 2 {
+                issues.push(ValidationIssue::warning(
+                    "species_types",
+                    format!("{name}: 属性数 {} > 2", sp.types.len()),
+                ));
+            }
+            check_shares(&format!("species.{name}"), &sp.skill_share, &mut issues);
+            check_shares(&format!("species.{name}.bloodlines"), &sp.bloodlines, &mut issues);
+            check_builds(&format!("species.{name}"), &sp.builds, &mut issues);
+        }
+
+        // 覆盖度：生成值与重算值不一致只告警（允许生成器按更严口径统计）。
+        let recomputed = self.coverage_counts();
+        if self.coverage.species_total > 0 && self.coverage != recomputed {
+            issues.push(ValidationIssue::warning(
+                "coverage_mismatch",
+                format!(
+                    "coverage 与包内容不一致：写入 {:?}，重算 {:?}",
+                    self.coverage, recomputed
+                ),
+            ));
+        }
+        issues
+    }
+
+    pub fn is_valid(&self) -> bool {
+        self.validate()
+            .iter()
+            .all(|i| matches!(i.severity, IssueSeverity::Warning))
+    }
+
+    /// 物种层的回退判定（不计算具体技能值）。
+    pub fn level_of(&self, species: &str) -> PriorLevel {
+        let min = self.min_species_samples;
+        if let Some(sp) = self.species.get(species) {
+            if sp.n >= min {
+                return PriorLevel::Species;
+            }
+        }
+        if self.family_of(species).map_or(false, |a| a.n >= min) {
+            return PriorLevel::Family;
+        }
+        if self.type_combo_of(species).map_or(false, |a| a.n >= min) {
+            return PriorLevel::TypeCombo;
+        }
+        PriorLevel::Global
+    }
+
+    /// P(skill | species)，逐级收缩。
+    ///
+    /// 层级语义：`PriorEstimate.level` = **本次计算实际参与的最细层**（该层确有该
+    /// 技能记录，不按样本阈值），`samples` 为该层样本量；判断「该物种整体是否已
+    /// 脱离回退」请用 [`Self::level_of`]（按 `min_species_samples` 判定）。
+    ///
+    /// 返回 None = 所有层级都没有该技能记录（调用方按自身地板权重处理）。
+    pub fn skill_share(&self, species: &str, skill: &str) -> Option<PriorEstimate> {
+        let k = self.shrinkage_k.max(0.0);
+        let mut value: Option<f64> = self.global.skill_share.get(skill).copied();
+        let mut level = PriorLevel::Global;
+        let mut samples = self.global.n;
+
+        if let Some(agg) = self.type_combo_of(species) {
+            if let Some(child) = agg.skill_share.get(skill).copied() {
+                value = Some(blend(value, child, agg.n, k));
+                level = PriorLevel::TypeCombo;
+                samples = agg.n;
+            }
+        }
+        if let Some(agg) = self.family_of(species) {
+            if let Some(child) = agg.skill_share.get(skill).copied() {
+                value = Some(blend(value, child, agg.n, k));
+                level = PriorLevel::Family;
+                samples = agg.n;
+            }
+        }
+        if let Some(sp) = self.species.get(species) {
+            if let Some(child) = sp.skill_share.get(skill).copied() {
+                value = Some(blend(value, child, sp.n, k));
+                level = PriorLevel::Species;
+                samples = sp.n;
+            }
+        }
+
+        value.map(|v| PriorEstimate {
+            value: v.clamp(0.0, 1.0),
+            level,
+            samples,
+        })
+    }
+
+    /// 组建先验：物种样本不足时按 `alpha=n/(n+k)` 与上层混合。
+    pub fn builds_for(&self, species: &str) -> Vec<BuildPriorEntry> {
+        let parent = self.parent_builds(species);
+        let Some(sp) = self.species.get(species) else {
+            return parent;
+        };
+        if sp.builds.is_empty() {
+            return parent;
+        }
+        if sp.n >= self.min_species_samples {
+            return to_entries(&sp.builds, 1.0);
+        }
+        let k = self.shrinkage_k.max(0.0);
+        let alpha = sp.n as f64 / (sp.n as f64 + k);
+        blend_builds(&sp.builds, alpha, &parent)
+    }
+
+    /// 使用率权重（回退到同族/属性组合的人均使用率；都没有则均匀）。
+    pub fn usage_weight(&self, species: &str) -> f64 {
+        if let Some(sp) = self.species.get(species) {
+            if sp.usage_share > 0.0 {
+                return sp.usage_share;
+            }
+        }
+        if let Some(agg) = self.family_of(species) {
+            if agg.members > 0 && agg.usage_share > 0.0 {
+                return agg.usage_share / agg.members as f64;
+            }
+        }
+        if let Some(agg) = self.type_combo_of(species) {
+            if agg.members > 0 && agg.usage_share > 0.0 {
+                return agg.usage_share / agg.members as f64;
+            }
+        }
+        let n = self.species.len().max(1);
+        1.0 / n as f64
+    }
+
+    /// 血脉分布（物种级；没有跨层回退——血脉与具体形态强绑定）。
+    pub fn bloodline_for(&self, species: &str) -> Option<&HashMap<String, f64>> {
+        let sp = self.species.get(species)?;
+        if sp.bloodlines.is_empty() {
+            None
+        } else {
+            Some(&sp.bloodlines)
+        }
+    }
+
+    /// 共鸣魔法全局分布。
+    pub fn resonance(&self) -> &HashMap<String, f64> {
+        &self.global.resonance
+    }
+
+    pub fn coverage_counts(&self) -> Coverage {
+        let min = self.min_species_samples;
+        let mut cov = Coverage {
+            species_total: self.species.len() as u32,
+            skills_covered: self.global.skill_share.len() as u32,
+            ..Coverage::default()
+        };
+        for (name, sp) in &self.species {
+            if sp.n >= min {
+                cov.species_direct += 1;
+            } else if self.family_of(name).map_or(false, |a| a.n >= min) {
+                cov.species_backoff_family += 1;
+            } else if self.type_combo_of(name).map_or(false, |a| a.n >= min) {
+                cov.species_backoff_type += 1;
+            } else {
+                cov.species_global_only += 1;
+            }
+            if !sp.builds.is_empty() {
+                cov.builds_covered += 1;
+            }
+        }
+        cov
+    }
+
+    /// 物化到旧消费面（`BuildPriorDB`）。
+    ///
+    /// 口径：对包内每个物种，把自身/家族/属性/全局支持集上的技能都算成收缩后的
+    /// 有效值，下游按物种名直接查表即可；包内没有的物种不下发键（调用方仍走地板）。
+    pub fn to_build_prior_db(&self) -> BuildPriorDB {
+        let names: Vec<String> = self.species.keys().cloned().collect();
+        let mut skill_share: HashMap<String, HashMap<String, f64>> = HashMap::new();
+        let mut skill_priors: HashMap<String, Vec<BuildPriorEntry>> = HashMap::new();
+        let mut bloodline_priors: HashMap<String, HashMap<String, f64>> = HashMap::new();
+        let mut species_usage: HashMap<String, u32> = HashMap::new();
+
+        for name in names {
+            let mut support: HashSet<&str> = HashSet::new();
+            support.extend(self.global.skill_share.keys().map(String::as_str));
+            if let Some(agg) = self.type_combo_of(&name) {
+                support.extend(agg.skill_share.keys().map(String::as_str));
+            }
+            if let Some(agg) = self.family_of(&name) {
+                support.extend(agg.skill_share.keys().map(String::as_str));
+            }
+            if let Some(sp) = self.species.get(&name) {
+                support.extend(sp.skill_share.keys().map(String::as_str));
+            }
+            let mut effective: HashMap<String, f64> = HashMap::new();
+            for skill in support {
+                if let Some(est) = self.skill_share(&name, skill) {
+                    effective.insert(skill.to_string(), est.value);
+                }
+            }
+            skill_share.insert(name.clone(), effective);
+
+            let builds = self.builds_for(&name);
+            if !builds.is_empty() {
+                skill_priors.insert(name.clone(), builds);
+            }
+            if let Some(bl) = self.bloodline_for(&name) {
+                bloodline_priors.insert(name.clone(), bl.clone());
+            }
+            if let Some(sp) = self.species.get(&name) {
+                let usage = if sp.pick_count > 0 { sp.pick_count } else { sp.n };
+                species_usage.insert(name.clone(), usage);
+            }
+        }
+
+        BuildPriorDB {
+            skill_priors,
+            bloodline_priors,
+            resonance_priors: self.global.resonance.clone(),
+            species_usage,
+            skill_share,
+        }
+    }
+
+    fn family_of(&self, species: &str) -> Option<&AggregatePrior> {
+        let sp = self.species.get(species)?;
+        let fid = sp.family_id.as_deref()?;
+        self.families.get(fid)
+    }
+
+    fn type_combo_of(&self, species: &str) -> Option<&AggregatePrior> {
+        let sp = self.species.get(species)?;
+        if sp.types.is_empty() {
+            return None;
+        }
+        let key = sp.types.join("|");
+        self.type_combos.get(&key)
+    }
+
+    fn parent_builds(&self, species: &str) -> Vec<BuildPriorEntry> {
+        let min = self.min_species_samples;
+        if let Some(agg) = self.family_of(species) {
+            if agg.n >= min && !agg.builds.is_empty() {
+                return to_entries(&agg.builds, 1.0);
+            }
+        }
+        if let Some(agg) = self.type_combo_of(species) {
+            if agg.n >= min && !agg.builds.is_empty() {
+                return to_entries(&agg.builds, 1.0);
+            }
+        }
+        if !self.global.builds.is_empty() {
+            return to_entries(&self.global.builds, 1.0);
+        }
+        Vec::new()
+    }
+}
+
+fn blend(parent: Option<f64>, child: f64, n: u32, k: f64) -> f64 {
+    match parent {
+        Some(p) if n > 0 => (n as f64 * child + k * p) / (n as f64 + k),
+        Some(p) => p,
+        None => child,
+    }
+}
+
+fn to_entries(builds: &[BuildPriorSpec], scale: f64) -> Vec<BuildPriorEntry> {
+    builds
+        .iter()
+        .filter(|b| !b.skills.is_empty())
+        .map(|b| {
+            BuildPriorEntry::new(
+                b.skills.clone(),
+                None,
+                None,
+                (b.share * scale).clamp(0.0, 1.0),
+            )
+        })
+        .collect()
+}
+
+fn blend_builds(
+    species: &[BuildPriorSpec],
+    alpha: f64,
+    parent: &[BuildPriorEntry],
+) -> Vec<BuildPriorEntry> {
+    let mut by_sig: HashMap<String, BuildPriorEntry> = HashMap::new();
+    for b in species {
+        if b.skills.is_empty() {
+            continue;
+        }
+        let mut skills = b.skills.clone();
+        skills.sort();
+        let sig = skills.join("\u{1f}");
+        by_sig.insert(
+            sig,
+            BuildPriorEntry::new(skills, None, None, (b.share * alpha).clamp(0.0, 1.0)),
+        );
+    }
+    for p in parent {
+        let mut skills = p.skills.clone();
+        skills.sort();
+        let sig = skills.join("\u{1f}");
+        let entry = by_sig
+            .entry(sig)
+            .or_insert_with(|| BuildPriorEntry::new(skills, None, None, 0.0));
+        entry.probability += p.probability * (1.0 - alpha);
+    }
+    let mut out: Vec<BuildPriorEntry> = by_sig
+        .into_values()
+        .filter(|e| e.probability > 0.0)
+        .collect();
+    out.sort_by(|a, b| {
+        b.probability
+            .partial_cmp(&a.probability)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    out.truncate(MAX_BUILD_SKILLS);
+    out
+}
+
+fn check_shares(scope: &str, shares: &HashMap<String, f64>, issues: &mut Vec<ValidationIssue>) {
+    for (key, v) in shares {
+        if !v.is_finite() || *v < -SHARE_EPS || *v > 1.0 + SHARE_EPS {
+            issues.push(ValidationIssue::error(
+                "share_range",
+                format!("{scope}.{key} = {v}，占比必须在 [0,1]"),
+            ));
+        }
+    }
+}
+
+fn check_builds(scope: &str, builds: &[BuildPriorSpec], issues: &mut Vec<ValidationIssue>) {
+    for (i, b) in builds.iter().enumerate() {
+        if b.skills.is_empty() {
+            issues.push(ValidationIssue::error(
+                "build_empty",
+                format!("{scope}.builds[{i}] 技能组为空"),
+            ));
+        }
+        if b.skills.len() > MAX_BUILD_SKILLS {
+            issues.push(ValidationIssue::error(
+                "build_size",
+                format!(
+                    "{scope}.builds[{i}] 技能数 {} > {MAX_BUILD_SKILLS}",
+                    b.skills.len()
+                ),
+            ));
+        }
+        if !b.share.is_finite() || b.share < -SHARE_EPS || b.share > 1.0 + SHARE_EPS {
+            issues.push(ValidationIssue::error(
+                "build_share",
+                format!("{scope}.builds[{i}].share = {}，必须在 [0,1]", b.share),
+            ));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_json() -> String {
+        serde_json::json!({
+            "schema_version": SCHEMA_VERSION,
+            "generated_at": "2026-10-18T00:00:00Z",
+            "season": {"id": 3, "name": "S3"},
+            "segment": "rank:top1000",
+            "shrinkage_k": 20.0,
+            "min_species_samples": 30,
+            "global": {
+                "n": 1000, "members": 10,
+                "skill_share": {"棘突": 0.3, "通用技": 0.5},
+                "resonance": {"收割": 0.4},
+                "builds": [{"skills": ["通用技", "通用技2"], "share": 0.5}]
+            },
+            "type_combos": {
+                "water|fairy": {
+                    "n": 500, "members": 10,
+                    "skill_share": {"棘突": 0.4},
+                    "builds": [{"skills": ["棘突", "水炮"], "share": 0.6}]
+                }
+            },
+            "families": {
+                "1": {
+                    "n": 200, "members": 2, "usage_share": 0.4,
+                    "skill_share": {"棘突": 0.5},
+                    "builds": [{"skills": ["棘突", "家族技"], "share": 0.7}]
+                }
+            },
+            "species": {
+                "迪莫": {
+                    "family_id": "1", "types": ["water", "fairy"],
+                    "n": 100, "pick_count": 120, "usage_share": 0.2, "lead_share": 0.4,
+                    "skill_share": {"棘突": 0.6, "新技": 0.9},
+                    "builds": [{"skills": ["棘突", "X"], "share": 0.5}],
+                    "bloodlines": {"火": 1.0}
+                },
+                "新宠": {
+                    "family_id": "1", "types": ["water", "fairy"],
+                    "n": 0, "usage_share": 0.0
+                },
+                "孤儿": {
+                    "n": 0, "usage_share": 0.0
+                }
+            }
+        })
+        .to_string()
+    }
+
+    fn bundle() -> PriorBundle {
+        PriorBundle::from_json(&sample_json()).expect("样例包应通过校验")
+    }
+
+    #[test]
+    fn parses_validates_and_rejects_bad_versions() {
+        let b = bundle();
+        assert_eq!(b.schema_version, SCHEMA_VERSION);
+        assert!(b.is_valid());
+        assert_eq!(b.segment, "rank:top1000");
+
+        let mut bad: serde_json::Value = serde_json::from_str(&sample_json()).unwrap();
+        bad["schema_version"] = serde_json::json!("prior_bundle/v0");
+        let err = PriorBundle::from_json(&bad.to_string()).unwrap_err();
+        assert!(err.iter().any(|i| i.code == "schema_version"));
+
+        let mut bad: serde_json::Value = serde_json::from_str(&sample_json()).unwrap();
+        bad["shrinkage_k"] = serde_json::json!(-1.0);
+        assert!(PriorBundle::from_json(&bad.to_string()).is_err());
+
+        let mut bad: serde_json::Value = serde_json::from_str(&sample_json()).unwrap();
+        bad["species"]["迪莫"]["skill_share"]["棘突"] = serde_json::json!(1.5);
+        assert!(PriorBundle::from_json(&bad.to_string()).is_err());
+    }
+
+    #[test]
+    fn backoff_walks_family_then_species() {
+        let b = bundle();
+        // 逐级收缩（每级都把上一级结果当先验，不是只和紧邻上层比）：
+        // type:   (500*0.4 + 20*0.3) / 520 = 0.3961538
+        // family: (200*0.5 + 20*0.3961538) / 220 = 0.4905594
+        let est = b.skill_share("新宠", "棘突").expect("同族应有该技能");
+        assert_eq!(est.level, PriorLevel::Family);
+        assert!((est.value - 0.490_559_44).abs() < 1e-6, "{est:?}");
+
+        // species: (100*0.6 + 20*0.4905594) / 120 = 0.5817599
+        let est = b.skill_share("迪莫", "棘突").expect("自身应有该技能");
+        assert_eq!(est.level, PriorLevel::Species);
+        assert!((est.value - 0.581_759_9).abs() < 1e-6, "{est:?}");
+
+        assert_eq!(b.level_of("迪莫"), PriorLevel::Species);
+        assert_eq!(b.level_of("新宠"), PriorLevel::Family);
+        assert_eq!(b.level_of("孤儿"), PriorLevel::Global);
+    }
+
+    #[test]
+    fn truncated_parent_does_not_punish_new_skill() {
+        let b = bundle();
+        // 「新技」只在物种层出现，粗层因 top-K 截断缺失：必须保留自身值，不能拉向 0
+        let est = b.skill_share("迪莫", "新技").expect("自身记录");
+        assert!((est.value - 0.9).abs() < 1e-9, "{est:?}");
+    }
+
+    #[test]
+    fn unknown_skill_returns_none() {
+        assert!(bundle().skill_share("迪莫", "从未出现").is_none());
+    }
+
+    #[test]
+    fn builds_backoff_blends_by_sample_count() {
+        let b = bundle();
+        // 新宠 0 样本 → 直接用同族组建
+        let builds = b.builds_for("新宠");
+        assert_eq!(builds.len(), 1);
+        assert!(builds[0].skills.contains(&"家族技".to_string()));
+
+        // 迪莫 100 样本 ≥ 30 → 直接用自身组建
+        let builds = b.builds_for("迪莫");
+        assert_eq!(builds.len(), 1);
+        assert!(builds[0].skills.contains(&"X".to_string()));
+    }
+
+    #[test]
+    fn usage_and_bloodline_backoff() {
+        let b = bundle();
+        assert!((b.usage_weight("迪莫") - 0.2).abs() < 1e-9);
+        // 新宠自身 0 → 同族 0.4 / 2 成员 = 0.2
+        assert!((b.usage_weight("新宠") - 0.2).abs() < 1e-9);
+        // 孤儿无任何上层 → 1/物种数
+        assert!((b.usage_weight("孤儿") - 1.0 / 3.0).abs() < 1e-9);
+
+        assert!(b.bloodline_for("迪莫").is_some());
+        assert!(b.bloodline_for("新宠").is_none());
+        assert!((b.resonance().get("收割").copied().unwrap_or(0.0) - 0.4).abs() < 1e-9);
+    }
+
+    #[test]
+    fn materializes_legacy_db_with_backoff_values() {
+        let db = bundle().to_build_prior_db();
+        let share = db.skill_share_for("新宠", "棘突").expect("回退值应下发");
+        assert!((share - 0.490_559_44).abs() < 1e-6, "{share}");
+        assert_eq!(db.species_usage.get("迪莫").copied(), Some(120));
+        assert!(db.skill_prior_for("新宠").is_some());
+        assert!(db.skill_share.get("孤儿").is_some(), "全局层技能也要下发");
+    }
+
+    #[test]
+    fn coverage_counts_classifies_levels() {
+        let cov = bundle().coverage_counts();
+        assert_eq!(cov.species_total, 3);
+        assert_eq!(cov.species_direct, 1);
+        assert_eq!(cov.species_backoff_family, 1);
+        assert_eq!(cov.species_global_only, 1);
+        assert_eq!(cov.builds_covered, 1);
+    }
+
+    #[test]
+    fn invalid_build_is_rejected() {
+        let mut v: serde_json::Value = serde_json::from_str(&sample_json()).unwrap();
+        v["species"]["迪莫"]["builds"] = serde_json::json!([{"skills": [], "share": 0.5}]);
+        let err = PriorBundle::from_json(&v.to_string()).unwrap_err();
+        assert!(err.iter().any(|i| i.code == "build_empty"));
+    }
+
+    #[test]
+    fn partial_coverage_is_accepted() {
+        let mut v: serde_json::Value = serde_json::from_str(&sample_json()).unwrap();
+        v["coverage"] = serde_json::json!({"species_total": 3});
+        let b = PriorBundle::from_json(&v.to_string()).expect("部分 coverage 应可解析");
+        assert_eq!(b.coverage.species_total, 3);
+        assert_eq!(b.coverage.species_direct, 0, "缺失字段按 0");
+    }
+}

@@ -1,0 +1,16 @@
+gradle-wrapper.jar
+/.gradle
+/captures/
+/gradlew
+/gradlew.bat
+/local.properties
+GeneratedPluginRegistrant.java
+.cxx/
+
+# Remember to never publicly share your keystore.
+# See https://flutter.dev/to/reference-keystore
+key.properties
+# 通配覆盖 spectate-keystore.properties 等变体（2026-11-26：原精确名漏掉观战签名配置）
+*keystore.properties
+**/*.keystore
+**/*.jks

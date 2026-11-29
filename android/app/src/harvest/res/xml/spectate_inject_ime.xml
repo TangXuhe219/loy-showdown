@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ADR-411 M1b+：观战采集「设备内文本注入」输入法的元数据（仅 harvest 源集）。
+
+  本输入法没有 settingsActivity、不提供键盘视图，只用于把待注入数字
+  `InputConnection.commitText` 进被聚焦的游戏搜索框（见 SpectateInjectImeService 注释）。
+-->
+<input-method xmlns:android="http://schemas.android.com/apk/res/android"
+    android:settingsActivity=""
+    android:supportsSwitchingToNextInputMethod="false" />

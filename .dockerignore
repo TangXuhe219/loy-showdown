@@ -1,0 +1,69 @@
+# .dockerignore — 排除不必要文件，减小 Docker 构建上下文
+# 只保留 Android 构建所需文件，加速 docker build
+
+# Git
+.git
+.gitignore
+.gitattributes
+
+# IDE
+.vscode
+.idea
+*.iml
+
+# Build outputs
+build/
+.dart_tool/
+**/.dart_tool/
+**/.packages
+.flutter-plugins
+.flutter-plugins-dependencies
+**/build/
+
+# 非目标平台目录（只构建 Android，排除其他平台避免符号链接问题）
+linux/
+windows/
+macos/
+ios/
+web/
+
+# Temporary files
+*.log
+*.tmp
+temp_references/
+
+# 本地大体积目录（构建不需要，避免构建上下文膨胀到 GB 级）
+venv_tf/
+self_play_output/
+diag_output/
+
+# Rust Core 构建产物（Rust 服务端 Docker 构建时排除，避免上下文膨胀）
+core/target/
+core/**/target/
+
+# Documentation (构建不需要)
+docs/
+*.md
+!pubspec.lock
+
+# CI/CD (构建不需要)
+.github/
+docker/
+
+# Deploy scripts (构建不需要) — 例外：Rust 服务端彩蛋素材须进镜像
+#（ADR-088，deploy/rust/Dockerfile::COPY deploy/rust/easter_egg/；
+#  标准三层再包含写法，deploy/ 其余内容〔APK/exe/备份 dump 等 GB 级〕仍排除）
+deploy/*
+!deploy/rust
+deploy/rust/*
+!deploy/rust/easter_egg
+
+# Python tools (构建不需要)
+tools/
+
+# 测试代码（构建不需要）
+test/
+
+# OS files
+Thumbs.db
+.DS_Store

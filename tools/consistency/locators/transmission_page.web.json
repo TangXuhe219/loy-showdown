@@ -1,0 +1,13 @@
+{
+  "page_id": "transmission_page",
+  "platform": "web",
+  "page_path": "/transmission",
+  "ready_selector": "[data-testid=trans_title]",
+  "locators": {
+    "trans_title": { "sel": "[data-testid=trans_title]" },
+    "pet_selector": { "sel": "[data-testid=pet_selector]" },
+    "skill_slot": { "sel": "[data-testid=skill_slot]" },
+    "trans_hint": { "sel": "[data-testid=trans_hint]", "note": "未选满 4 技能时" },
+    "trans_result": { "sel": "[data-testid=trans_result]", "note": "4 技能选满时" }
+  }
+}

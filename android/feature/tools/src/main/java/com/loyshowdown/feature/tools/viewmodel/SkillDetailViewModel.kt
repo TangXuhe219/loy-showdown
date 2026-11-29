@@ -1,0 +1,243 @@
+package com.loyshowdown.feature.tools.viewmodel
+
+import android.util.Log
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.loyshowdown.core.data.model.PetForm
+import com.loyshowdown.core.data.model.PetSpeciesAnalyzer
+import com.loyshowdown.core.data.model.Skill
+import com.loyshowdown.core.data.model.SkillFeedbackSubmitResult
+import com.loyshowdown.core.data.model.SkillLearner
+import com.loyshowdown.core.data.model.SkillVerdictLabel
+import com.loyshowdown.core.data.repository.AuthRepository
+import com.loyshowdown.core.data.repository.PetDimensionScoresRepository
+import com.loyshowdown.core.data.repository.PetRepository
+import com.loyshowdown.core.data.repository.SkillFeedbackRepository
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+/**
+ * 技能详情 ViewModel（对齐 Flutter skill_detail_page 完整版）。
+ *
+ * 加载单个技能（含描述/防御/应对）+ 学习该技能的精灵形态列表（Rust Core 反查
+ * pet_form_skills）+ 学习者对应的 PetForm（最高阶过滤数据源）。
+ * 描述中的 `<desc_id=N>...</>` / `<term_uid=...>` 标记在 UI 层按纯文本剥离渲染。
+ *
+ * 分组（全部/基础/技能石/血脉）与「仅显示最高阶」开关为 UI 局部状态，
+ * 由 [filterHighestStage] 纯函数提供最高阶过滤（对齐 Flutter Pet.isHighestStage）。
+ *
+ * 「最高阶」判定需**全量图鉴**（进化链级 `familyId` 聚合），故 init 额外加载
+ * [PetRepository.getAllPets] 并经 [PetSpeciesAnalyzer] 预计算最高阶物种集合。
+ *
+ * ✅ 符合 L1-003（UI 零业务）、L2-017（IO 线程）
+ */
+@HiltViewModel
+class SkillDetailViewModel @Inject constructor(
+    private val petRepository: PetRepository,
+    private val skillFeedbackRepository: SkillFeedbackRepository,
+    private val petDimensionScoresRepository: PetDimensionScoresRepository,
+    private val authRepository: AuthRepository,
+    private val savedStateHandle: SavedStateHandle,
+) : ViewModel() {
+
+    private val skillId: Int = savedStateHandle.get<Int>("skillId") ?: 0
+
+    /** UI 状态。 */
+    data class UiState(
+        val isLoading: Boolean = true,
+        val skill: Skill? = null,
+        val learners: List<SkillLearner> = emptyList(),
+        /**
+         * 学习者对应的精灵形态（formUid → PetForm，最高阶过滤用）。
+         *
+         * 数据源：petCache 按 formUid 查找（Rust Core 已全量加载，无额外 IO）。
+         */
+        val learnerForms: Map<String, PetForm> = emptyMap(),
+        /**
+         * 最高阶物种（pokedexNo）集合（全量图鉴预计算，最高阶开关过滤用）。
+         *
+         * 由 [PetSpeciesAnalyzer.highestStagePokedexNos] 依进化链 `familyId` 聚合得出，
+         * 对齐 Flutter `Pet.isHighestStage`；空 familyId 物种不含在内。
+         */
+        val highestStageNos: Set<Int> = emptySet(),
+        val error: String? = null,
+    )
+
+    private val _uiState = MutableStateFlow(UiState())
+    val uiState: StateFlow<UiState> = _uiState.asStateFlow()
+
+    /**
+     * 指定评价反馈态（ADR-130 口径⑤/⑥，2026-10-15）：技能详情页直达三态反馈，
+     * source=spontaneous（服务端不校验当日队列；即 ADR-115 §十一 登记的「Android
+     * 自发入口下批」）。反馈面纯净：只有公式分 + 技能信息 + 三态 + 可选理由。
+     */
+    data class FeedbackUiState(
+        /** 本地公式分（skill_scores.json，键=skill_id）；null = 无分，入口不显示。 */
+        val score: Int? = null,
+        /** 三态文案（服务端 verdict_labels；空 = 弹窗本地兜底文案接住）。 */
+        val labels: List<SkillVerdictLabel> = emptyList(),
+        val selected: String? = null,
+        val reason: String = "",
+        val submitting: Boolean = false,
+        /** 非 null = 揭晓面（提交成功带回群体净偏差）。 */
+        val reveal: SkillFeedbackSubmitResult? = null,
+    )
+
+    sealed interface FeedbackEvent {
+        data object SubmitFailed : FeedbackEvent
+    }
+
+    private val _feedbackUiState = MutableStateFlow(FeedbackUiState())
+    val feedbackUiState: StateFlow<FeedbackUiState> = _feedbackUiState.asStateFlow()
+
+    private val _feedbackEvents = MutableSharedFlow<FeedbackEvent>(extraBufferCapacity = 1)
+    val feedbackEvents: SharedFlow<FeedbackEvent> = _feedbackEvents.asSharedFlow()
+
+    init {
+        Log.i("LoyShowdown", "[SkillDetailViewModel.init] 开始加载: skillId=$skillId")
+        viewModelScope.launch {
+            try {
+                petRepository.initialize()
+                Log.d("LoyShowdown", "[SkillDetailViewModel.init] 开始查询技能详情")
+                val skill = petRepository.getSkillById(skillId)
+                if (skill == null) {
+                    Log.w("LoyShowdown", "[SkillDetailViewModel.init] 技能不存在: skillId=$skillId")
+                    _uiState.value = UiState(isLoading = false, error = "技能不存在")
+                    return@launch
+                }
+                Log.d("LoyShowdown", "[SkillDetailViewModel.init] 技能详情加载完成: name=${skill.name}")
+                Log.d("LoyShowdown", "[SkillDetailViewModel.init] 开始查询学习精灵")
+                val learners = petRepository.formsBySkill(skillId)
+                Log.d("LoyShowdown", "[SkillDetailViewModel.init] 开始加载学习者形态（最高阶过滤用）")
+                val learnerForms = learners.mapNotNull { learner ->
+                    petRepository.getPetById(learner.formUid)?.let { learner.formUid to it }
+                }.toMap()
+                // 最高阶判定需全量图鉴（进化链 familyId 级聚合）：仅凭学习者子集无法得知
+                // 链内其它物种的最大 evolutionStage，会导致低阶形态误判为最高阶（2026-09-14 修复）。
+                Log.d("LoyShowdown", "[SkillDetailViewModel.init] 开始预计算最高阶物种集合（全量图鉴）")
+                val highestStageNos = PetSpeciesAnalyzer.highestStagePokedexNos(
+                    petRepository.getAllPets(),
+                )
+                Log.i("LoyShowdown", "[SkillDetailViewModel.init] 学习精灵加载完成: count=${learners.size}, forms=${learnerForms.size}, highestStage=${highestStageNos.size}")
+                _uiState.value = UiState(
+                    isLoading = false,
+                    skill = skill,
+                    learners = learners,
+                    learnerForms = learnerForms,
+                    highestStageNos = highestStageNos,
+                )
+            } catch (e: Exception) {
+                Log.e("LoyShowdown", "[SkillDetailViewModel.init] 加载异常: $e")
+                _uiState.value = UiState(isLoading = false, error = e.message)
+            }
+        }
+    }
+
+    // ── 指定评价（ADR-130 口径⑤/⑥）─────────────────────────────────────
+
+    /** 取数：本地公式分（seen_score 锚定）+ 三态文案（fetchToday 顺路取；
+     * 未登录/失败 → labels 空，弹窗本地兜底文案接住）。 */
+    init {
+        viewModelScope.launch {
+            val score = try {
+                petDimensionScoresRepository.loadSkillScores()[skillId.toLong()]?.score
+            } catch (e: Exception) {
+                null
+            }
+            val labels = try {
+                skillFeedbackRepository.fetchToday(authRepository.getAccessTokenValue())?.verdictLabels
+                    ?: emptyList()
+            } catch (e: Exception) {
+                emptyList()
+            }
+            _feedbackUiState.value = FeedbackUiState(score = score, labels = labels)
+        }
+    }
+
+    fun selectFeedbackVerdict(verdict: String) {
+        _feedbackUiState.value = _feedbackUiState.value.copy(selected = verdict)
+    }
+
+    fun updateFeedbackReason(reason: String) {
+        _feedbackUiState.value = _feedbackUiState.value.copy(reason = reason.take(200))
+    }
+
+    /** 关闭弹窗：清选择/理由/揭晓（score/labels 是页面级数据，保留）。 */
+    fun resetFeedback() {
+        val keep = _feedbackUiState.value
+        _feedbackUiState.value = FeedbackUiState(score = keep.score, labels = keep.labels)
+    }
+
+    /** 提交指定评价（source=spontaneous；服务端不校验当日队列，upsert 改票最后为准）。 */
+    fun submitFeedback() {
+        val state = _feedbackUiState.value
+        val verdict = state.selected ?: return
+        val score = state.score ?: return
+        if (state.submitting || state.reveal != null) return
+        viewModelScope.launch {
+            _feedbackUiState.value = state.copy(submitting = true)
+            try {
+                val token = authRepository.getAccessTokenValue() ?: throw Exception("未登录")
+                val result = skillFeedbackRepository.submit(
+                    skillId = skillId.toLong(),
+                    verdict = verdict,
+                    reason = state.reason.ifBlank { null },
+                    seenScore = score,
+                    seenVersion = petDimensionScoresRepository.skillScoresVersion() ?: "unknown",
+                    source = "spontaneous",
+                    token = token,
+                )
+                _feedbackUiState.value = _feedbackUiState.value.copy(
+                    submitting = false,
+                    selected = null,
+                    reason = "",
+                    reveal = result,
+                )
+            } catch (e: Exception) {
+                Log.w("LoyShowdown", "[SkillDetailViewModel] 指定评价提交失败: ${e.message}")
+                _feedbackUiState.value = _feedbackUiState.value.copy(submitting = false)
+                _feedbackEvents.emit(FeedbackEvent.SubmitFailed)
+            }
+        }
+    }
+}
+
+/**
+ * 最高阶过滤（对齐 Flutter `Pet.isHighestStage` / `_SkillLearnersSection._filterByStage`）。
+ *
+ * 判定分两级（与 [PetSpeciesAnalyzer] 同口径，保证与图鉴特征筛选「最高阶」不产生分叉）：
+ * 1. **物种级**：形态所属 pokedexNo ∈ [highestStageNos]（进化链常驻顶点，或该物种含首领形态）；
+ * 2. **形态级**：排除首领形态本身（首领形态 = 对战内临时进化，不单独作为「学习该技能的精灵」展示，
+ *    其技能池已由同物种常驻形态承载）。
+ *
+ * 2026-09-14 修复（用户报告 Bug：默认开启「仅显示最高阶」仍出现非最高阶形态）：
+ * 原实现按 `familyId` 分组、仅取**学习者子集内**最大 `evolutionStage`，且未排除首领形态，
+ * 且对空 `familyId` / 无数据学习者「保守保留」——
+ * 三重偏离 Flutter 基准，导致同链低阶物种（如 family_41 的小草虫/草衣虫）也过筛。
+ *
+ * @param learners 待过滤的学习者列表（形态级）
+ * @param forms 学习者 formUid → PetForm 映射（由 ViewModel 加载）
+ * @param highestStageNos 全量图鉴预计算的最高阶物种 pokedexNo 集合
+ * @return 仅保留最高阶学习者（仅最高阶开关关闭时由调用方跳过本函数）
+ */
+fun filterHighestStage(
+    learners: List<SkillLearner>,
+    forms: Map<String, PetForm>,
+    highestStageNos: Set<Int>,
+): List<SkillLearner> = learners.filter { learner ->
+    // 形态数据缺失时不放行：放行会让非最高阶形态漏过筛选（即本 Bug 表现）。
+    // 正常情况下 formsBySkill 与 getPetById 同源（pet_forms 表），不会缺失。
+    val form = forms[learner.formUid] ?: return@filter false
+    // 形态级：排除首领形态本身。
+    if (form.isLeaderForm) return@filter false
+    // 物种级：所属物种为进化链常驻最高阶（highestStageNos 已含「有首领形态」的物种）。
+    form.pokedexNo in highestStageNos
+}

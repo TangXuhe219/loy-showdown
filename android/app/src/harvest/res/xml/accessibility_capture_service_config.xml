@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    **harvest 变体专属**覆盖（同名资源覆盖 src/main 版本，仅开发者模式构建携带）。
+
+    与公开版的差异（ADR-411 M1b+ / 2026-11-26）：
+    - canRetrieveWindowContent="true" + flagRetrieveInteractiveWindows：允许枚举窗口树，
+      用于观战采集的**程序化粘贴**（在输入法窗口的可编辑节点上执行 ACTION_PASTE）。
+      公开版刻意不带（不读他人窗口内容）。
+    - 其余能力（takeScreenshot / canPerformGestures）与公开版一致。
+-->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/accessibility_capture_desc"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagDefault|flagRetrieveInteractiveWindows"
+    android:notificationTimeout="100"
+    android:canTakeScreenshot="true"
+    android:canPerformGestures="true"
+    android:canRetrieveWindowContent="true" />

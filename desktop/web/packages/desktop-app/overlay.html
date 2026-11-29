@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- 悬浮助手浮窗独立入口（Tauri 第二窗口加载，W7/E1）。
+         与主应用分离：不引入 offlineApiGate / 路由壳层，仅轻量渲染浮窗内容；
+         透明背景由窗口属性（transparent）+ 此处 body 透明共同生效 -->
+    <title>战斗助手浮窗</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        background: transparent;
+        overflow: hidden;
+      }
+      #overlay-root {
+        min-height: 100vh;
+      }
+      /* CORR-UI-005（2026-10-14）：浮窗全域滚动条隐形——任何滚动区（外滚容器/分区上限内滚/
+         弹层列表）都不呈现滚动条标识，滚轮/触摸/键盘滚动不受影响。此前 Chromium 默认滚动条
+         的浅色轨道贴在窗口右缘/底缘（内容超高才出现，故时隐时现），即用户多次反馈的「白框」
+         疑凶来源。 */
+      /* 2026-10-15「窗口又截断了，为什么总是反复」终修：全域隐形滚动条使**任何溢出都呈现
+         为截断**（滚动真实存在但零证据）——「反复截断」观感循环的结构性根源（前两刀各修一个
+         溢出源：stack 560 硬截 / 窗口固定线残留，但模式本身没破）。改为**细滑块 + 透明轨道**：
+         内容超出时滑块即「还有内容」的证据；轨道透明 ⇒ 不复现「白框」幽灵轨道（当年正是
+         浅色轨道贴窗缘）。8px 轨道占位透明不可见。 */
+      ::-webkit-scrollbar {
+        width: 8px;
+        height: 8px;
+      }
+      ::-webkit-scrollbar-track {
+        background: transparent;
+      }
+      ::-webkit-scrollbar-thumb {
+        background: rgba(154, 167, 180, 0.38);
+        border-radius: 4px;
+        border: 2px solid transparent;
+        background-clip: padding-box;
+      }
+      ::-webkit-scrollbar-thumb:hover {
+        background: rgba(154, 167, 180, 0.72);
+        background-clip: padding-box;
+      }
+      * {
+        scrollbar-width: thin;
+        scrollbar-color: rgba(154, 167, 180, 0.38) transparent;
+        -ms-overflow-style: none;
+      }
+      /* ADR-206 B2：推断页令牌变量（与 OverlayRoot 主题常量 C 同源语义；
+         inferencePage.css 只消费变量，不写死颜色——主题仍由 C 单点驱动）。 */
+      :root {
+        --ov-panel: rgba(31, 41, 51, 0.94);
+        --ov-panel2: #263548;
+        --ov-panel3: #2f4056;
+        --ov-ink: #e8edf2;
+        --ov-ink2: #b7c2d6;
+        --ov-ink3: #9aa7b4;
+        --ov-line: #3a4a63;
+        --ov-my: #4a90d9;
+        --ov-en: #e05a5a;
+        /* ADR-316 D3：威胁条 KO 读数用告警色（与 OverlayRoot C.warn 同值） */
+        --ov-warn: #f0c94a;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="overlay-root"></div>
+    <script type="module" src="/src/overlay/overlayMain.tsx"></script>
+  </body>
+</html>

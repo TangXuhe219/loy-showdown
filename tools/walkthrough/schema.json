@@ -1,0 +1,63 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "walkthrough-schema-v1",
+  "title": "B3 Walkthrough Script Schema",
+  "description": "双端（Flutter Windows integration_test / Android 真机 Compose UI Test）共享的交互走查剧本。元素定位基于统一 Key（Flutter ValueKey ↔ Android testTag），route 使用统一页面标识（复用 USS snapshot 名），由两端 runner 各自映射到本端导航实现。关联文档：temp_references/docs/Android_Flutter_功能对齐差距矩阵.md 第五章。",
+  "type": "object",
+  "required": ["contractId", "title", "steps"],
+  "properties": {
+    "contractId": {
+      "type": "string",
+      "pattern": "^[A-Z0-9-]+$",
+      "description": "契约 ID（与差距矩阵第五章注册表一一对应，如 TEAM-EDIT-001）"
+    },
+    "title": { "type": "string", "description": "契约标题（人读）" },
+    "prereq": { "type": "string", "description": "前置条件说明（人读，数据预置由 runner/执行脚本负责）" },
+    "expect": { "type": "string", "description": "期望结果说明（人读）" },
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/definitions/step" }
+    }
+  },
+  "definitions": {
+    "step": {
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": ["navigate", "tap", "input", "assert", "dumpState", "waitFor", "back", "scrollTo", "delay", "seed"],
+          "description": "步骤类型：navigate=导航到页面标识；tap=点击元素；input=输入文本；assert=断言；dumpState=导出数据状态；waitFor=等待元素出现；back=返回上一页；scrollTo=滚动到元素；delay=固定等待（毫秒）；seed=数据预置（按 seedId 执行对应种子数据）"
+        },
+        "desc": { "type": "string", "description": "步骤说明（写入报告）" },
+        "route": { "type": "string", "description": "navigate 目标页面标识（统一页面标识，双端映射）" },
+        "seedId": { "type": "string", "description": "seed 步骤的种子数据标识（如 team_quick_attack=预置『快速进攻队』）" },
+        "select": { "type": "boolean", "description": "seed 步骤是否同时选中预置队伍为当前出战阵容（SHOWDOWN-HUB-002 AI 对战前置）" },
+        "key": { "type": "string", "description": "统一 Key 精确匹配（Flutter ValueKey / Android testTag）" },
+        "keyPrefix": { "type": "string", "description": "统一 Key 前缀匹配（如 slot_），与 index 配合定位；解决稳定 UUID 类 Key" },
+        "text": { "type": "string", "description": "文本定位兜底（key/keyPrefix 均失败时使用）" },
+        "within": { "type": "string", "description": "定位作用域：限制在指定 key 容器内查找（如 list_team_list），解决路由栈中被覆盖页同名文本误命中" },
+        "index": { "type": "integer", "minimum": 0, "description": "同 Key/同前缀匹配多个实例时的序号（0-based，默认 0）" },
+        "value": { "type": "string", "description": "input 步骤的输入文本" },
+        "timeout": { "type": "integer", "minimum": 500, "description": "waitFor 超时毫秒（默认 5000）" },
+        "ms": { "type": "integer", "minimum": 0, "description": "delay 步骤的等待毫秒" },
+        "kind": {
+          "type": "string",
+          "enum": ["exists", "notExists", "textEquals", "route", "state", "enabled", "disabled", "contains", "isEmpty", "notEmpty"],
+          "description": "断言类型：exists=元素存在；notExists=元素不存在；textEquals=元素文本等于；route=当前页面标识等于 expect；state=状态快照 path 值等于/不等于；enabled/disabled=控件可用性；contains=文本包含；isEmpty/notEmpty=状态快照 path 数组为空/非空"
+        },
+        "expect": { "type": "string", "description": "断言期望值（textEquals/route/state/contains 的期望；notExists/disabled/isEmpty 时可为空串）" },
+        "path": { "type": "string", "description": "state 断言的 dumpState 数据路径（点分隔，如 slots.0.petUid；支持数组下标）" },
+        "not": { "type": "boolean", "description": "state/contains 断言取反（expect 应不存在/不包含）" },
+        "page": { "type": "string", "description": "dumpState 的页面标识" }
+      },
+      "allOf": [
+        { "if": { "properties": { "type": { "const": "navigate" } } }, "then": { "required": ["route"] } },
+        { "if": { "properties": { "type": { "const": "input" } } }, "then": { "required": ["value"] } },
+        { "if": { "properties": { "type": { "const": "assert" } } }, "then": { "required": ["kind"] } },
+        { "if": { "properties": { "type": { "const": "dumpState" } } }, "then": { "required": ["page"] } }
+      ]
+    }
+  }
+}

@@ -1,0 +1,9336 @@
+// Loy Showdown · WASM 通道（wasm-bindgen 接口）
+//
+// 本 crate 是 Rust Core → Web (React/TS) 的 WASM 边界层。
+// 所有跨语言调用经此 crate 收敛，禁止散落式跨语言调用（L1-012）。
+//
+// 设计原则：
+// - 前端禁止直接访问数据库 / 文件系统 / 网络，所有 IO 经 Rust Core 接口（L1-013）。
+// - 边界避免频繁 Rust↔JS 大对象传递（L1-015）：函数入参/出参均为轻量 JSON 对象，
+//   经 serde-wasm-bindgen 序列化，单次调用只传必要字段。
+// - 与 core/ffi（UniFFI → Kotlin）保持同一套业务语义，DTO 字段命名对齐 FFI wrapper。
+// - 所有公开函数标注 #[wasm_bindgen] 供 wasm-pack 生成 JS 绑定。
+//
+// ✅ 符合 L1-001~003（Rust Core 纯逻辑层，WASM 边界隔离）
+// ✅ 符合 L1-012（WASM 边界显式隔离，集中于本 crate）
+// ✅ 符合 L1-013（前端 IO 经 Rust Core 接口）
+// ✅ 符合 L1-015（避免频繁大对象传递，JSON 轻量传参）
+
+use serde::{Deserialize, Serialize};
+use wasm_bindgen::prelude::*;
+
+/// ADR-264 D3：跨语言契约指纹（FFI/WASM 导出面合并哈希）。
+///
+/// 前端启动时与本地上次成功运行的指纹比对：不一致 ⇒「引擎契约已变更，建议重启」
+/// （降级警告，不阻断）。解决「wasm 陈旧与 TS 消费面错配运行时不可判定」的问题。
+///
+/// 值来自 `boundary_common::contract_hash_generated`（生成物，与 FFI 同源）。
+#[wasm_bindgen]
+pub fn contract_hash() -> String {
+    boundary_common::contract_hash_generated::CONTRACT_HASH.to_string()
+}
+
+/// 构建取证标记（ADR-347）：每次构建由 `core/wasm/build.ps1` 经
+/// `LOY_BUILD_CANARY` 注入（形如 `loy-<commit7>-<UTC>`）；开发构建为 `dev`。
+///
+/// 用途：被整包复制/再分发时可按标记追溯构建身份；**不构成防抄机制**，
+/// 只能证明「某个二进制出自哪次构建」。
+#[wasm_bindgen]
+pub fn build_canary() -> String {
+    option_env!("LOY_BUILD_CANARY")
+        .unwrap_or("dev")
+        .to_string()
+}
+
+/// ADR-320 §6.1：协议段位星 → 段位显示视图（段位名唯一真相源）。
+///
+/// `star` = 累计星（`0x132c` f22 old/new、`0x3bc` f21、`MatchSuccInfo` f5 三者同空间）；
+/// `0` ⇒ `None`（无段位 / 未定级，**不得**渲染成「见习决斗家I」）。
+/// 返回 JSON：`{"star":12,"name":"见习决斗家IV","starNum":3,"starTotal":3,"beyondTable":false}`。
+/// 实现单点 = `boundary_common::rank_view`（与 FFI 同源；三端禁止自造映射，L1-016）。
+#[wasm_bindgen]
+pub fn pvp_rank_view_json(star: u64) -> Option<String> {
+    boundary_common::rank_view::pvp_rank_view_json(star)
+}
+
+/// ADR-141：安装/热替换动态先验包（`prior_bundle/v1`），返回安装序号。
+///
+/// 失败语义：解析/校验失败时返回错误，当前先验包保持不变（旧包继续服务）。
+#[wasm_bindgen]
+pub fn install_prior_bundle(json: &str) -> Result<u32, JsValue> {
+    battle_ai::perception::belief::PriorStore::global()
+        .install_json(json, "wasm")
+        .map(|generation| generation as u32)
+        .map_err(|e| JsValue::from_str(&e.to_string()))
+}
+
+/// 当前先验包安装序号（0 = 从未安装，消费方回退内嵌 wiki 快照）。
+#[wasm_bindgen]
+pub fn prior_bundle_generation() -> u32 {
+    battle_ai::perception::belief::PriorStore::global().generation() as u32
+}
+
+// ══════════════════════════════════════════════
+//  DTO 类型（ADR-047 O-1：单点定义于 boundary-common，此处按线上契约名重导出）
+// ══════════════════════════════════════════════
+//
+// 历史：本 crate 曾自定义 WasmXxx DTO 并与 core/ffi 的 FfiXxx 逐字镜像重复。
+// 现收敛为 boundary-common 的共享 DTO 中间表示（字段/serde 形状与既有线上契约
+// 逐字段一致；枚举小写字符串与未知值兜底语义由 serde(rename_all)+serde(other)
+// 保持），类型别名维持 WasmXxx 命名，既有导出函数与前端消费零改动。
+pub use boundary_common::{
+    BattleContextDto as WasmBattleContext,
+    BeliefExtremesDto as WasmBeliefExtremes,
+    BothDirectionsDamageResultDto as WasmBothDirectionsDamageResult,
+    DamageBreakdownDto as WasmDamageBreakdown, DamageResultDto as WasmDamageResult,
+    IndividualValuesDto as WasmIndividualValues, NatureDirectionDto as WasmNatureDirection,
+    NatureModifierDto as WasmNatureModifier, NatureSolutionDto as WasmNatureSolution,
+    PetBaseStatsDto as WasmPetBaseStats, PetStatsDto as WasmPetStats,
+    StarfallMarkBreakdownDto as WasmStarfallMarkBreakdown,
+    StarfallMarkResultDto as WasmStarfallMarkResult, SkillDto as WasmSkill,
+    StatCandidateDto as WasmStatCandidate,
+};
+
+// 共享边界工具（元素/属性名解析、克制倍率）：ffi / wasm / team-advisor 三处
+// 漂移实现的单点收敛（L1-016 / L2-011），语义取 ffi 侧超集（to_lowercase）。
+use boundary_common::parse::{
+    parse_element_type, parse_rounding_mode, parse_skill_category, parse_stat_type,
+    stat_type_name, type_multiplier,
+};
+// MCTS Agent 构造共享单点（原 crate 内 build_mcts_agent 删除）。
+use boundary_common::agent::build_mcts_agent;
+
+// 阵容码编解码契约单一实现（ADR-064 D1/D3）：本 crate 只做 WASM 边界转换，
+// 协议语义（Base64 / 整码编解码 / 哈希 / 备注解析 / 枚举表）全在该 crate。
+// 别名与 `core/ffi` 一致（`lineup_code::…`），便于两端逐函数交叉核对（L1-012）。
+use loy_showdown_lineup_code as lineup_code;
+
+// ADR-094：回合状态机（决策单源）——纯实现在 protocol-wire，本 crate 只做 wasm 边界。
+// ADR-218 D5.1：决策**入参**同样单源（derive_round_action_input 等）。
+use protocol_wire::round_assembly::{RoundAssembler, RoundActionKind, RoundSide};
+
+// ══════════════════════════════════════════════
+//  WASM 导出函数
+// ══════════════════════════════════════════════
+//
+// 入参/出参统一为 JsValue（JSON 对象），由 serde-wasm-bindgen 编解码。
+// 错误统一返回 Err(JsValue::from_str(msg))，前端 catch 后降级到 TS 实现。
+
+/// 序列化辅助：任意可序列化值 → JsValue。
+fn to_js<T: Serialize>(value: T) -> Result<JsValue, JsValue> {
+    serde_wasm_bindgen::to_value(&value).map_err(|e| JsValue::from_str(&e.to_string()))
+}
+
+/// 序列化辅助（map → 普通对象）：供 `serde_json::json!` 构造的动态对象导出
+/// （cultivation_rules / infer_wild_nature 等）——serde-wasm-bindgen 默认把
+/// serialize_map 输出为 JS Map，前端按 plain object 消费更顺（DTO 结构体不受影响）。
+#[allow(dead_code)]
+fn to_js_object<T: Serialize + ?Sized>(value: &T) -> Result<JsValue, JsValue> {
+    value
+        .serialize(&serde_wasm_bindgen::Serializer::new().serialize_maps_as_objects(true))
+        .map_err(|e| JsValue::from_str(&e.to_string()))
+}
+
+/// 反序列化辅助：JsValue → 任意可反序列化值。
+fn from_js<T: for<'de> Deserialize<'de>>(value: JsValue) -> Result<T, JsValue> {
+    serde_wasm_bindgen::from_value(value).map_err(|e| JsValue::from_str(&e.to_string()))
+}
+
+/// 队伍编辑建议（ADR-040）：委托 team_advisor::suggest_edit（EditProposal 确定性大脑）。
+///
+/// 入参：`AdvisorInput`（members/candidates 属性摘要 + 排除集 + intent，属性名 = 引擎英文小写）。
+/// 出参：`EditProposal`（version/intent/basis/uncovered/ops）。纯本地计算、零 IO、零计费。
+#[wasm_bindgen]
+pub fn suggest_team_edit(input: JsValue) -> Result<JsValue, JsValue> {
+    let parsed: team_advisor::AdvisorInput = from_js(input)?;
+    to_js(team_advisor::suggest_edit(&parsed))
+}
+
+/// 反制推荐（ADR-060 v1.4 M3/M4 · AD-6/AD-10）：委托 team_advisor::suggest_counter_pick
+/// 四维打分（克热门/抗热门/六维端针对/补打击面），针对热门威胁精灵清单。
+///
+/// 入参：`CounterPickInput`（members 摘要 + offenders 威胁清单〔V0 curated / V1 usage /
+/// V2 usage×winrate，source 字段即口径戳〕 + candidates 候选池 + exclude/top_n）。
+/// 出参：`CounterPickProposal`（分维得分 + 克制链理由 + beats）。纯本地计算、零 IO、零计费。
+#[wasm_bindgen]
+pub fn suggest_counter_pick(input: JsValue) -> Result<JsValue, JsValue> {
+    let parsed: team_advisor::CounterPickInput = from_js(input)?;
+    to_js(team_advisor::suggest_counter_pick(&parsed))
+}
+
+/// 阵容感知威胁推导（ADR-060 v2.0 · AD-11「综合」）：对全图鉴池逐只算其攻击面对
+/// 我方任一成员的最大克制倍率（≥2 入围），按（倍率−1）×usage_weight 排序取 Top-N。
+/// **威胁清单随阵容变化**（弱什么属性、主打该属性的高权重精灵浮上来）——
+/// 废除「全局固定清单」主位；usage_weight 由端侧装配（实战数据可用时=归一使用率）。
+///
+/// 入参：`DeriveThreatsInput`（members + pool 图鉴池摘要 + top_n）。
+/// 出参：`DerivedThreat[]`（threatens/beaten_by_labels 交叉数据 + threat_score）。
+#[wasm_bindgen]
+pub fn derive_threats(input: JsValue) -> Result<JsValue, JsValue> {
+    let parsed: team_advisor::DeriveThreatsInput = from_js(input)?;
+    to_js(team_advisor::derive_threats(&parsed))
+}
+
+/// 伤害实证反制推荐 v2（ADR-060 v2.0 · AD-12「对策」标准）：技能池威胁感知配装 +
+/// damage_core 权威公式双向伤害实证（对威胁确1/确2、能接几发）→ 实证分排序 →
+/// Top-N（缺省 1 只）。输出含逐威胁明细与人话理由；端侧按 direction 配性格/个体/血脉。
+///
+/// 入参：`CounterPickV2Input`（members + threats〔含六维与代表技能〕 + candidates
+/// 〔含六维与学习面高威力攻击技〕 + exclude + top_n）。
+/// 出参：`CounterPickV2Proposal`（candidates[].evidence/reasons/skills/direction）。
+#[wasm_bindgen]
+pub fn suggest_counter_pick_v2(input: JsValue) -> Result<JsValue, JsValue> {
+    let parsed: team_advisor::CounterPickV2Input = from_js(input)?;
+    to_js(team_advisor::suggest_counter_pick_v2(&parsed))
+}
+
+/// 配队分析（ADR-368）：入参 = `LineupAnalysisInput`，出参 = `LineupAnalysis`。
+///
+/// 纯本地计算、零 IO、零计费；解析失败返回 `degraded:true` 的空报告（不抛异常）。
+#[wasm_bindgen]
+pub fn lineup_analyze(input: JsValue) -> Result<JsValue, JsValue> {
+    let parsed: lineup_analysis::LineupAnalysisInput = match from_js(input) {
+        Ok(v) => v,
+        Err(_) => return to_js(lineup_analysis::degraded("输入解析失败", "unknown")),
+    };
+    // patch 是 serde_json::Value（对象）：默认 to_js 会把 map 序列化成 JS Map，
+    // 前端 `patch.slot` 读成 undefined ⇒ 应用时报「槽位 NaN」。这里强制 map→plain object。
+    to_js_object(&lineup_analysis::analyze(&parsed))
+}
+
+/// 单条 patch 的引擎复算（ADR-368 D3 / LLM 补充建议校验）。
+#[wasm_bindgen]
+pub fn lineup_evaluate_patch(input: JsValue, patch: JsValue) -> Result<JsValue, JsValue> {
+    let parsed: lineup_analysis::LineupAnalysisInput = match from_js(input) {
+        Ok(v) => v,
+        Err(_) => {
+            return to_js(serde_json::json!({
+                "accepted": false, "improved": false, "reason": "输入解析失败"
+            }))
+        }
+    };
+    let patch: serde_json::Value = match from_js(patch) {
+        Ok(v) => v,
+        Err(_) => {
+            return to_js(serde_json::json!({
+                "accepted": false, "improved": false, "reason": "patch 解析失败"
+            }))
+        }
+    };
+    to_js(lineup_analysis::evaluate_patch(&parsed, &patch))
+}
+
+// ── 阵容卡扫图识别（2026-11-20 Windows 扫图批 · ADR 分期 A/B）──
+//
+// 桌面/Web 复用 Android 同一 Rust 识别器（名称锚点反推卡片 + 图标 pHash/OCR 双投票）。
+// Android 走 FFI 结构体；wasm 侧装配 JSON 字符串 + OCR 文字块 JSON（桌面 OCR 引擎为
+// rec-only，文字块由布局模板（A）/det（B）产出后传入）。识别器全局单例惰性构造
+// （语义对齐 FFI 侧 LineupRecognizerService 的「惰性 + 幂等」）。
+
+static LINEUP_RECOGNIZER: std::sync::OnceLock<
+    std::sync::Mutex<Option<battle_ai::image_recognition::LineupRecognizer>>,
+> = std::sync::OnceLock::new();
+
+fn lineup_recognizer_cell(
+) -> &'static std::sync::Mutex<Option<battle_ai::image_recognition::LineupRecognizer>> {
+    LINEUP_RECOGNIZER.get_or_init(|| std::sync::Mutex::new(None))
+}
+
+/// 装配识别引擎（幂等：已构造直接返回 Ok；数据更新后先 `_reset`）。
+///
+/// 七个装配 JSON 与 FFI 侧同形（pets 展平目录 / skills 目录〔名字按 id 正名后传入〕/
+/// natures / resonance / sprite·bloodline·skillIcon pHash）。任一解析失败返回 Err
+/// （前端提示「扫图识别暂不可用」，不静默）。
+#[wasm_bindgen]
+pub fn lineup_recognizer_ensure(
+    pets_json: &str,
+    skills_json: &str,
+    natures_json: &str,
+    resonance_json: &str,
+    sprite_phash_json: &str,
+    bloodline_phash_json: &str,
+    skill_icon_phash_json: &str,
+) -> Result<(), JsValue> {
+    let cell = lineup_recognizer_cell();
+    let mut guard = cell.lock().unwrap_or_else(|e| e.into_inner());
+    if guard.is_some() {
+        return Ok(());
+    }
+    let engine = battle_ai::image_recognition::LineupRecognizer::new(
+        pets_json,
+        skills_json,
+        natures_json,
+        resonance_json,
+        sprite_phash_json,
+        bloodline_phash_json,
+        skill_icon_phash_json,
+    )
+    .map_err(|e| JsValue::from_str(&e))?;
+    *guard = Some(engine);
+    Ok(())
+}
+
+/// 识别引擎是否已装配（前端据此区分「未装配」与「装配失败」）。
+#[wasm_bindgen]
+pub fn lineup_recognizer_ready() -> bool {
+    lineup_recognizer_cell()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .is_some()
+}
+
+/// 丢弃已装配引擎（种子数据热更后重建用）。
+#[wasm_bindgen]
+pub fn lineup_recognizer_reset() {
+    let cell = lineup_recognizer_cell();
+    let mut guard = cell.lock().unwrap_or_else(|e| e.into_inner());
+    *guard = None;
+}
+
+/// 游戏导出卡布局模板 ROI（像素坐标；A 路线）——前端拿到后逐 ROI 调桌面 OCR。
+#[wasm_bindgen]
+pub fn lineup_scan_template(width: u32, height: u32) -> Result<JsValue, JsValue> {
+    to_js(battle_ai::image_recognition::game_card_layout_regions(width, height))
+}
+
+/// 执行阵容卡识别（引擎未装配 / blocks 解析失败 → `overall_status=failed` 形结果，
+/// 不抛异常打断 UI，对齐 FFI 侧兜底语义）。
+///
+/// `blocks_json` = `[{text,left,top,width,height,confidence?}]`（桌面 OCR 文字块）。
+#[wasm_bindgen]
+pub fn lineup_recognizer_scan(
+    width: u32,
+    height: u32,
+    rgba: Vec<u8>,
+    blocks_json: &str,
+) -> JsValue {
+    let failed = |msg: &str| -> JsValue {
+        // 与 LineupScanResult::failed 同形的兜底（不抛异常，前端按 status 分支）
+        to_js(serde_json::json!({
+            "team_name": null,
+            "resonance_magic": null,
+            "slots": [],
+            "overall_status": "failed",
+            "warnings": [msg],
+        }))
+        .unwrap_or(JsValue::NULL)
+    };
+    let cell = lineup_recognizer_cell();
+    let guard = cell.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(engine) = guard.as_ref() else {
+        return failed("识别引擎未装配");
+    };
+    let blocks: Vec<battle_ai::image_recognition::OcrTextBox> =
+        match serde_json::from_str(blocks_json) {
+            Ok(v) => v,
+            Err(e) => return failed(&format!("OCR 文字块解析失败: {e}")),
+        };
+    let input = battle_ai::image_recognition::LineupScanInput {
+        image_width: width,
+        image_height: height,
+        image_rgba: rgba,
+        ocr_blocks: blocks,
+    };
+    let result = engine.recognize(&input);
+    to_js(&result).unwrap_or_else(|_| failed("结果序列化失败"))
+}
+
+/// 出场序剧本建议（ADR-068 β③ · 军师「敌方首发 X → 建议首发槽 N」）：
+/// 任意双阵容现场引擎接地贪心规划（贪心构造 + 邻域精修 + 配对种子评估，
+/// 敌方规则策略），单线程数秒级——赛前一次性调用。
+///
+/// 入参：`myTeam` / `enemyTeam` = TeamsFileEntry 快照（与 --teams-file 同构）。
+/// 出参：`LeadSuggestion`（best_order〔首发+阵亡换人序〕/ leadSlot / 双胜率 /
+/// delta / elapsedMs）。纯本地引擎结算、零 IO、零计费。
+/// 口径注记：巧变全局池在 wasm 消费面为空（安全降级；native 侧为种子库全表）。
+#[wasm_bindgen]
+pub fn suggest_lead(my_team: JsValue, enemy_team: JsValue) -> Result<JsValue, JsValue> {
+    let t0: self_play::sampler::TeamsFileEntry = from_js(my_team)?;
+    let t1: self_play::sampler::TeamsFileEntry = from_js(enemy_team)?;
+    let team0 = self_play::sampler::sourced_from_entry(t0)
+        .map_err(|e| JsValue::from_str(&e.to_string()))?;
+    let team1 = self_play::sampler::sourced_from_entry(t1)
+        .map_err(|e| JsValue::from_str(&e.to_string()))?;
+    let cfg = self_play::kill_graph::EnginePlanConfig {
+        seed: 424242,
+        threads: 1,
+        eval_seeds: 10,
+    };
+    let empty_pool: std::collections::HashMap<String, battle_core::models::battle_skill_spec::BattleSkillSpec> =
+        std::collections::HashMap::new();
+    to_js(self_play::kill_graph::suggest_lead(
+        &team0,
+        &team1,
+        &empty_pool,
+        &cfg,
+    ))
+}
+
+/// 弱点 × 热门威胁交叉视图数据（ADR-060 AD-10 落地面 1）：对全队弱点属性，
+/// 列出各威胁精灵的克制关系（威胁精灵会否用该属性打我 / 我方会否被它克制）。
+///
+/// 入参：`members` = `[{defensive_types, attack_skill_types}]`、`offenders` = `OffenderInput[]`。
+/// 出参：`{ cross: [{ offender, threatens: [{typeLabel, multiplier}], beatenByLabels }] }`——
+/// threatens = 该威胁精灵攻击面对我方全队的最大克制倍率（>1 才列，按倍率降序）；
+/// beatenByLabels = 我方全队攻击面可 2x 克它的属性中文标签。
+#[wasm_bindgen]
+pub fn threat_cross_view(members: JsValue, offenders: JsValue) -> Result<JsValue, JsValue> {
+    #[derive(serde::Serialize)]
+    struct ThreatEntry {
+        #[serde(rename = "typeLabel")]
+        type_label: String,
+        multiplier: f64,
+    }
+    #[derive(serde::Serialize)]
+    struct OffenderCross {
+        offender: String,
+        threatens: Vec<ThreatEntry>,
+        #[serde(rename = "beatenByLabels")]
+        beaten_by_labels: Vec<String>,
+    }
+    #[derive(serde::Serialize)]
+    struct CrossView {
+        cross: Vec<OffenderCross>,
+    }
+
+    let members: Vec<team_advisor::MemberInput> = from_js(members)?;
+    let offenders: Vec<team_advisor::OffenderInput> = from_js(offenders)?;
+    let chart = damage_core::type_chart::full_type_chart();
+    let parse = |n: &str| damage_core::element_type::ElementType::from_name(n.trim().to_lowercase().as_str());
+    let label = |et: damage_core::element_type::ElementType| et.label().to_string();
+
+    let mut cross = Vec::with_capacity(offenders.len());
+    for off in &offenders {
+        let off_defs: Vec<_> = off.defensive_types.iter().filter_map(|n| parse(n)).collect();
+        let off_atks: Vec<_> = off.attack_types.iter().filter_map(|n| parse(n)).collect();
+        // 威胁攻击面 × 我方任一成员的最大倍率（属性去重，>1 才算威胁）
+        let mut per_type: std::collections::BTreeMap<String, f64> = std::collections::BTreeMap::new();
+        for atk in &off_atks {
+            let mut best = 1.0f64;
+            for m in &members {
+                let defs: Vec<_> = m.defensive_types.iter().filter_map(|n| parse(n)).collect();
+                if defs.is_empty() {
+                    continue;
+                }
+                best = best.max(chart.multiplier_against(*atk, &defs));
+            }
+            let e = per_type.entry(label(*atk)).or_insert(1.0);
+            *e = e.max(best);
+        }
+        let mut threatens: Vec<ThreatEntry> = per_type
+            .into_iter()
+            .filter(|(_, m)| *m > 1.0)
+            .map(|(k, m)| ThreatEntry { type_label: k, multiplier: m })
+            .collect();
+        threatens.sort_by(|a, b| b.multiplier.partial_cmp(&a.multiplier).unwrap_or(std::cmp::Ordering::Equal));
+        // 我方全队攻击面可 2x 克它的属性
+        let mut beaten: Vec<String> = Vec::new();
+        for m in &members {
+            for atk_name in &m.attack_skill_types {
+                let Some(atk) = parse(atk_name) else { continue };
+                if off_defs.is_empty() || chart.multiplier_against(atk, &off_defs) < 2.0 {
+                    continue;
+                }
+                let l = label(atk);
+                if !beaten.contains(&l) {
+                    beaten.push(l);
+                }
+            }
+        }
+        cross.push(OffenderCross {
+            offender: off.pet_name.clone(),
+            threatens,
+            beaten_by_labels: beaten,
+        });
+    }
+    to_js(CrossView { cross })
+}
+
+/// 引擎规则素材（总纲 §12 方案 E-2 · CORR-BATTLE-005）：效果词汇表 + 流程事实 +
+/// 状态/天气表（客户端军师/分析消费，与服务端 T7 同一真相源）。
+#[wasm_bindgen]
+pub fn rule_facts() -> Result<JsValue, JsValue> {
+    to_js(battle_core::rule_export::rule_facts())
+}
+
+/// 初始生命格（命格）规则查询（L1-018：目标端禁止硬编码规则值，唯一真源 battle-core）。
+#[wasm_bindgen]
+pub fn initial_lives() -> i32 {
+    battle_core::rule_export::initial_lives()
+}
+
+/// 已实现特性名单（总纲 §12 方案 E-3 首期）：引擎特性注册表运行时枚举（零漂移）。
+#[wasm_bindgen]
+pub fn implemented_trait_names() -> Result<JsValue, JsValue> {
+    to_js(battle_core::rule_export::implemented_trait_names())
+}
+
+/// 奉献相关的技能 / 特性名单（ADR-404 D；L1-018：唯一真源 = battle-core
+/// `rule_export::devotion_related_names`——引擎里声明了 Devotion 规则能力的实现）。
+/// 推断页奉献面板「该侧是否与奉献相关」的判据源，目标端禁止自备名单。
+#[wasm_bindgen]
+pub fn devotion_related_names() -> Result<JsValue, JsValue> {
+    to_js(battle_core::rule_export::devotion_related_names())
+}
+
+/// 计算最终伤害（委托 damage_core::calculate_damage）。
+///
+/// 入参：attacker/defender = WasmPetStats，skill = WasmSkill，context = WasmBattleContext。
+/// 出参：WasmDamageResult（含分步 breakdown）。
+#[wasm_bindgen]
+pub fn calculate_damage(
+    attacker: JsValue,
+    defender: JsValue,
+    skill: JsValue,
+    context: JsValue,
+) -> Result<JsValue, JsValue> {
+    let attacker: WasmPetStats = from_js(attacker)?;
+    let defender: WasmPetStats = from_js(defender)?;
+    let skill: WasmSkill = from_js(skill)?;
+    let context: WasmBattleContext = from_js(context)?;
+
+    let result = damage_core::calculate_damage(
+        &attacker.into(),
+        &defender.into(),
+        &skill.into(),
+        &context.into(),
+    );
+    to_js(WasmDamageResult::from(result))
+}
+
+/// 根据种族值、个体值、性格计算实际六项属性。
+///
+/// 入参：base = WasmPetBaseStats，ivs = WasmIndividualValues，
+/// nature = WasmNatureModifier，rounding_mode = "normal"/"floor"/"ceil"。
+/// 出参：WasmPetStats。
+///
+/// 培养口径 = PVP 满培养（60级/5星；ivs 语义 = 公式个体 0~60）。
+#[wasm_bindgen]
+pub fn calculate_pet_stats(
+    base: JsValue,
+    ivs: JsValue,
+    nature: JsValue,
+    rounding_mode: &str,
+) -> Result<JsValue, JsValue> {
+    let base: WasmPetBaseStats = from_js(base)?;
+    let ivs: WasmIndividualValues = from_js(ivs)?;
+    let nature: WasmNatureModifier = from_js(nature)?;
+
+    let result = damage_core::calculate_pet_stats(
+        &base.into(),
+        &ivs.into(),
+        &nature.into(),
+        parse_rounding_mode(rounding_mode),
+    );
+    to_js(WasmPetStats::from(result))
+}
+
+/// 培养参数化属性计算（公式 v2，原始个体口径 0~10；L1-018 常量真源 damage-core）。
+///
+/// 入参：base = WasmPetBaseStats，raw_ivs = WasmIndividualValues（每维 0~10 游戏
+/// 个体条真源域），nature = WasmNatureModifier，level = 1~60，
+/// breakthrough_stage = 0~5，rounding_mode 同上。
+/// 出参：WasmPetStats（专业版计算器消费）。
+#[wasm_bindgen]
+pub fn calculate_pet_stats_at(
+    base: JsValue,
+    raw_ivs: JsValue,
+    nature: JsValue,
+    level: i32,
+    breakthrough_stage: i32,
+    rounding_mode: &str,
+) -> Result<JsValue, JsValue> {
+    let base: WasmPetBaseStats = from_js(base)?;
+    let raw_ivs: WasmIndividualValues = from_js(raw_ivs)?;
+    let nature: WasmNatureModifier = from_js(nature)?;
+
+    let result = damage_core::calculate_pet_stats_from_raw(
+        &base.into(),
+        &raw_ivs.into(),
+        &nature.into(),
+        damage_core::cultivation::Cultivation::new(level, breakthrough_stage),
+        parse_rounding_mode(rounding_mode),
+    );
+    to_js(WasmPetStats::from(result))
+}
+
+/// 培养参数化属性计算（三自由度版：等级 + 星级 + **成长等级**）。
+///
+/// 成长等级（游戏内「成长等级」）：默认 = 10×星级（升星即为该值），可向上微调
+/// （如 4 星 +3 → 43）；成长值 = 成长等级 × 2（HP）/ × 1（其他）。
+/// 入参同 [`calculate_pet_stats_at`]，另加 `growth_level`。
+#[wasm_bindgen]
+pub fn calculate_pet_stats_at_growth(
+    base: JsValue,
+    raw_ivs: JsValue,
+    nature: JsValue,
+    level: i32,
+    breakthrough_stage: i32,
+    growth_level: i32,
+    rounding_mode: &str,
+) -> Result<JsValue, JsValue> {
+    let base: WasmPetBaseStats = from_js(base)?;
+    let raw_ivs: WasmIndividualValues = from_js(raw_ivs)?;
+    let nature: WasmNatureModifier = from_js(nature)?;
+    let result = damage_core::calculate_pet_stats_from_raw(
+        &base.into(),
+        &raw_ivs.into(),
+        &nature.into(),
+        damage_core::cultivation::Cultivation::with_growth_level(
+            level,
+            breakthrough_stage,
+            growth_level,
+        ),
+        parse_rounding_mode(rounding_mode),
+    );
+    to_js(WasmPetStats::from(result))
+}
+
+/// 培养域规则常量（L1-018：目标端禁止硬编码，统一经本导出消费）。
+///
+/// 出参：`{pvp_level, max_breakthrough_stage, max_growth_level, growth_level_per_stage,
+/// pvp_standard_stage, raw_iv_values, raw_iv_max,
+/// stage_requirements: [{stage, min_grow_times}…],
+/// growth_per_stage: {hp, other}, pvp_effective_iv_candidates}`。
+///
+/// 注：星级与等级完全解耦，`stage_requirements` **不含等级字段**（1 级也能升到最高星）。
+#[wasm_bindgen]
+pub fn cultivation_rules() -> Result<JsValue, JsValue> {
+    use damage_core::cultivation::{
+        BREAKTHROUGH_STAGE_REQUIREMENTS, GROWTH_PER_STAGE, MAX_BREAKTHROUGH_STAGE,
+        MAX_GROWTH_LEVEL, PVP_EFFECTIVE_IV_CANDIDATES, PVP_LEVEL, PVP_STANDARD_STAGE, RAW_IV_MAX,
+        RAW_IV_VALUES,
+    };
+    let stage_requirements: Vec<serde_json::Value> = BREAKTHROUGH_STAGE_REQUIREMENTS
+        .iter()
+        .map(|&(stage, min_grow_times)| {
+            serde_json::json!({
+                "stage": stage,
+                "min_grow_times": min_grow_times,
+            })
+        })
+        .collect();
+    to_js_object(&serde_json::json!({
+        "pvp_level": PVP_LEVEL,
+        "max_breakthrough_stage": MAX_BREAKTHROUGH_STAGE,
+        "max_growth_level": MAX_GROWTH_LEVEL,
+        "growth_level_per_stage": GROWTH_PER_STAGE,
+        "pvp_standard_stage": PVP_STANDARD_STAGE,
+        "raw_iv_values": RAW_IV_VALUES,
+        "raw_iv_max": RAW_IV_MAX,
+        "stage_requirements": stage_requirements,
+        "growth_per_stage": { "hp": 20, "other": 10 },
+        "pvp_effective_iv_candidates": PVP_EFFECTIVE_IV_CANDIDATES,
+    }))
+}
+
+/// PVE 野怪性格推算（公式 v2 · 专业版计算器消费；逻辑真源 damage-core）。
+///
+/// 入参：PveInferenceInputDto（JSON：wild_base/wild_level/wild_hp_multiplier（奇遇 1.5，缺省 1.0）/observations[]，
+/// 观测 kind ∈ our_skill_damage/wild_skill_damage/speed_ordering/wild_hp_total/
+/// wild_hp_percent〔整数百分比×累计伤害，2026-11-05〕）。
+/// 出参：PveInferenceOutputDto（30 档性格判定 + 逐维原始个体收窄 + 矛盾自解释）。
+#[wasm_bindgen]
+pub fn infer_wild_nature(input: JsValue) -> Result<JsValue, JsValue> {
+    let parsed: boundary_common::PveInferenceInputDto = from_js(input)?;
+    let output = damage_core::pve_nature_inference::infer_wild_nature(&parsed.into());
+    to_js_object(&boundary_common::PveInferenceOutputDto::from(output))
+}
+
+/// 奇遇壳子性格推算（ADR-310/311 · 专业版计算器消费；逻辑真源 damage-core）。
+///
+/// 与 `infer_wild_nature` 并列：壳子**没有个体/成长**、性格恒 ±10%、生命由形态决定，
+/// 故不枚举个体、不吃 `wild_hp_multiplier`。
+///
+/// 入参：ShellInferenceInputDto（`wild_base` / `final_base`（缺省=本体）/
+/// `wild_level` / `shell_kind`（常规/污染/奇异/异色/破盒）/ `observations[]`，
+/// 观测形状与 `infer_wild_nature` 完全一致）。
+/// 出参：ShellInferenceOutputDto（31 档性格判定 + 矛盾自解释 + 不支持项 + `input_error`）。
+///
+/// 🔴 **不含任何预测伤害**：前端拿不到预测值，避免用户把预测抄进「实测伤害」。
+#[wasm_bindgen]
+pub fn infer_shell_nature(input: JsValue) -> Result<JsValue, JsValue> {
+    let parsed: boundary_common::ShellInferenceInputDto = from_js(input)?;
+    let output = damage_core::shell_inference::infer_shell_nature(&parsed.into());
+    to_js_object(&boundary_common::ShellInferenceOutputDto::from(output))
+}
+
+/// PVE 验证规划器（2026-10-26 用户口径：先选目标性格 + 野怪，再推荐我方验证精灵）。
+///
+/// 入参：NatureVerificationInputDto（wild_base / wild_level / target_nature / candidates[]；
+/// 候选 = 形态种族值 + 等级/星级/成长等级 + 性格 + 原始个体 + 攻击技能）。
+/// 出参：NatureVerificationOutputDto（野怪六维三方向区间 + 候选推荐排序，
+/// 含速度判定窗口、伤害/生命可达值集合、无法预先规划的攻击维标记）。
+#[wasm_bindgen]
+pub fn plan_nature_verification(input: JsValue) -> Result<JsValue, JsValue> {
+    let parsed: boundary_common::NatureVerificationInputDto = from_js(input)?;
+    let output = damage_core::pve_nature_inference::plan_nature_verification(&parsed.into());
+    to_js_object(&boundary_common::NatureVerificationOutputDto::from(output))
+}
+
+// ── 反推域免会话原语（ADR-097 P1，2026-10-11）────────────────────────────
+//
+// 全部为纯函数直通（damage_reverse / stat_reverse），不依赖 battle_session：
+// 供 node 冒烟黄金向量（verify_reverse_chain.mjs）、博士线 Python 对拍、
+// P2 会话信念层复用。数值语义单一真相源 = damage-core（L1-018），本层只做
+// DTO 转换；诚实输出全部一致组合、不做单点猜测（L1-019），空数组/None =
+// 观测矛盾，由调用方决定留痕口径（禁止兜底）。
+
+/// KO 回合数（含聚能补偿，ADR-107）：`best_damage` 单次伤害、`defender_hp` 目标血量、
+/// `energy_cost` 技能费用。返回 `null` = 无法 KO（对应 Infinity）。语义源 =
+/// `damage_core::ko_turns_with_focus`（roco-sandbox MIT 移植，源注记见彼）。
+#[wasm_bindgen]
+pub fn ko_turns_with_focus(
+    best_damage: i32,
+    defender_hp: i32,
+    energy_cost: i32,
+) -> Option<u32> {
+    damage_core::ko_turns_with_focus(best_damage, defender_hp, energy_cost)
+}
+
+/// 敌方攻击我方：观测伤害 → 敌方进攻属性 (个体值 × 性格方向) 候选。
+///
+/// 入参：attacker_base = 敌方攻击者种族值（图鉴已知），defender = 我方受击者
+/// 实际六维（我方配置已知），skill = WasmSkill，context = WasmBattleContext，
+/// observed_damage = 协议观测**整数总量**（连击技 = 单次 × 段数，段数引擎派生），
+/// iv_max = 个体值枚举上限（现行口径 60）。
+/// 出参：WasmStatCandidate[]（全部一致组合；空 = 观测矛盾）。
+#[wasm_bindgen]
+pub fn reverse_attacker_stat_from_damage(
+    attacker_base: JsValue,
+    defender: JsValue,
+    skill: JsValue,
+    context: JsValue,
+    observed_damage: i32,
+    iv_max: i32,
+) -> Result<JsValue, JsValue> {
+    let attacker_base: WasmPetBaseStats = from_js(attacker_base)?;
+    let defender: WasmPetStats = from_js(defender)?;
+    let skill: WasmSkill = from_js(skill)?;
+    let context: WasmBattleContext = from_js(context)?;
+    let cands = damage_core::damage_reverse::reverse_attacker_stat_from_damage(
+        &attacker_base.into(),
+        &defender.into(),
+        &skill.into(),
+        &context.into(),
+        observed_damage,
+        iv_max,
+    );
+    to_js(cands.into_iter().map(WasmStatCandidate::from).collect::<Vec<_>>())
+}
+
+/// 我方攻击敌方：观测伤害 → 敌方防御属性 (个体值 × 性格方向) 候选。
+///
+/// 入参：attacker = 我方攻击者实际六维（已知），defender_base = 敌方受击者
+/// 种族值（图鉴已知）；其余同 [reverse_attacker_stat_from_damage]。
+/// 敌方 HP 不进伤害公式（仅进 hp_percent），故对敌方 HP 维零约束——HP 约束
+/// 来自 [reverse_pet_stats_totals] 的 total 反解通道。
+#[wasm_bindgen]
+pub fn reverse_defender_stat_from_damage(
+    attacker: JsValue,
+    defender_base: JsValue,
+    skill: JsValue,
+    context: JsValue,
+    observed_damage: i32,
+    iv_max: i32,
+) -> Result<JsValue, JsValue> {
+    let attacker: WasmPetStats = from_js(attacker)?;
+    let defender_base: WasmPetBaseStats = from_js(defender_base)?;
+    let skill: WasmSkill = from_js(skill)?;
+    let context: WasmBattleContext = from_js(context)?;
+    let cands = damage_core::damage_reverse::reverse_defender_stat_from_damage(
+        &attacker.into(),
+        &defender_base.into(),
+        &skill.into(),
+        &context.into(),
+        observed_damage,
+        iv_max,
+    );
+    to_js(cands.into_iter().map(WasmStatCandidate::from).collect::<Vec<_>>())
+}
+
+/// 先手关系观测 → 敌方速度维 (个体值 × 性格方向) 候选（闭区间语义）。
+///
+/// 入参：ordering = "enemy_first"（敌先手 ⇒ 敌速 ≥ 我速，含同速随机先手）/
+/// "our_first"（我方 ⇒ 敌速 ≤ 我速），其余值**报错**（观测语义不可兜错）；
+/// our_speed 须为结算时刻有效速度，先手类技能（priority）回合不得作为观测。
+#[wasm_bindgen]
+pub fn reverse_speed_candidates(
+    enemy_speed_base: i32,
+    our_speed: i32,
+    ordering: &str,
+    rounding_mode: &str,
+    iv_max: i32,
+) -> Result<JsValue, JsValue> {
+    let ordering = match ordering {
+        "enemy_first" => damage_core::stat_reverse::SpeedOrdering::EnemyFirst,
+        "our_first" => damage_core::stat_reverse::SpeedOrdering::OurFirst,
+        other => return Err(JsValue::from_str(&format!("unknown ordering: {other}"))),
+    };
+    let cands = damage_core::stat_reverse::reverse_speed_from_ordering(
+        enemy_speed_base,
+        our_speed,
+        ordering,
+        parse_rounding_mode(rounding_mode),
+        iv_max,
+    );
+    to_js(cands.into_iter().map(WasmStatCandidate::from).collect::<Vec<_>>())
+}
+
+/// 六维 total 观测（0x0102 素材）→ 整只信念解集（全部一致性格 + 逐维个体值）。
+///
+/// 入参：base = 敌方种族值（图鉴），observed = 观测 total 六维，rounding_mode /
+/// iv_max 同上。出参：WasmNatureSolution[]（空 = 观测矛盾）。
+#[wasm_bindgen]
+pub fn reverse_pet_stats_totals(
+    base: JsValue,
+    observed: JsValue,
+    rounding_mode: &str,
+    iv_max: i32,
+) -> Result<JsValue, JsValue> {
+    let base: WasmPetBaseStats = from_js(base)?;
+    let observed: WasmPetStats = from_js(observed)?;
+    let sols = damage_core::stat_reverse::reverse_pet_stats(
+        &base.into(),
+        &observed.into(),
+        parse_rounding_mode(rounding_mode),
+        iv_max,
+    );
+    to_js(sols.into_iter().map(WasmNatureSolution::from).collect::<Vec<_>>())
+}
+
+/// 单属性候选 → 整只信念解集（部分观测起步提升原语）。
+///
+/// 入参：stat = "hp"/"attack"/"magic_attack"/"defense"/"magic_defense"/"speed"
+/// （未知值报错），candidates = [reverse_*] 出参原样回传，iv_max 同上。
+/// 出参：WasmNatureSolution[]（其余属性 = 全区间未知，仅该维受约束）。
+#[wasm_bindgen]
+pub fn reverse_lift_solutions(
+    stat: &str,
+    candidates: JsValue,
+    iv_max: i32,
+) -> Result<JsValue, JsValue> {
+    let stat = parse_stat_type(stat)
+        .ok_or_else(|| JsValue::from_str(&format!("unknown stat: {stat}")))?;
+    let candidates: Vec<WasmStatCandidate> = from_js(candidates)?;
+    let sols = damage_core::damage_reverse::solutions_from_partial_observation(
+        stat,
+        &candidates.into_iter().map(Into::into).collect::<Vec<_>>(),
+        iv_max,
+    );
+    to_js(sols.into_iter().map(WasmNatureSolution::from).collect::<Vec<_>>())
+}
+
+/// 信念硬过滤 + 维级收窄（每条新观测后的增量原语）。
+///
+/// 入参：solutions = 当前信念解集（本族导出出参原样回传），stat / candidates
+/// = 新观测转成的目标维候选。出参：存活解（该维个体值集已收敛为交集），
+/// 空数组 = 新观测与全部现存解矛盾（调用方保留旧信念并留痕，禁静默清空）。
+#[wasm_bindgen]
+pub fn reverse_filter_solutions(
+    solutions: JsValue,
+    stat: &str,
+    candidates: JsValue,
+) -> Result<JsValue, JsValue> {
+    let stat = parse_stat_type(stat)
+        .ok_or_else(|| JsValue::from_str(&format!("unknown stat: {stat}")))?;
+    let solutions: Vec<WasmNatureSolution> = from_js(solutions)?;
+    let candidates: Vec<WasmStatCandidate> = from_js(candidates)?;
+    let filtered = damage_core::damage_reverse::filter_solutions_by_stat_candidates(
+        &solutions.into_iter().map(Into::into).collect::<Vec<_>>(),
+        stat,
+        &candidates.into_iter().map(Into::into).collect::<Vec<_>>(),
+    );
+    to_js(filtered.into_iter().map(WasmNatureSolution::from).collect::<Vec<_>>())
+}
+
+/// 信念解集 → 逐属性两极总属性区间（preview / set_enemy_variants 消费格式）。
+///
+/// 入参：base = 敌方种族值，solutions = 信念解集，rounding_mode 同上。
+/// 出参：{ min, max }（WasmPetStats 对）；**空信念 → null**（观测矛盾，
+/// 调用方不得注入兜底值）。
+#[wasm_bindgen]
+pub fn reverse_belief_extremes(
+    base: JsValue,
+    solutions: JsValue,
+    rounding_mode: &str,
+) -> Result<JsValue, JsValue> {
+    let base: WasmPetBaseStats = from_js(base)?;
+    let solutions: Vec<WasmNatureSolution> = from_js(solutions)?;
+    let extremes = damage_core::stat_reverse::belief_stat_extremes(
+        &base.into(),
+        &solutions.into_iter().map(Into::into).collect::<Vec<_>>(),
+        parse_rounding_mode(rounding_mode),
+    );
+    to_js(extremes.map(|(min, max)| WasmBeliefExtremes {
+        min: WasmPetStats::from(min),
+        max: WasmPetStats::from(max),
+    }))
+}
+
+/// 计算克制倍率（克制加法叠加 + 抵抗乘法叠加）。
+///
+/// 入参：effects = 字符串数组，元素为 "weak"/"resist"/"normal"。
+/// 出参：f64 倍率。
+#[wasm_bindgen]
+pub fn calculate_type_modifier(effects: JsValue) -> Result<f64, JsValue> {
+    let effects: Vec<String> = from_js(effects)?;
+    let parsed: Vec<damage_core::TypeEffectiveness> = effects
+        .iter()
+        .map(|e| match e.as_str() {
+            "weak" => damage_core::TypeEffectiveness::Weak,
+            "resist" => damage_core::TypeEffectiveness::Resist,
+            _ => damage_core::TypeEffectiveness::Normal,
+        })
+        .collect();
+    Ok(damage_core::calculate_type_modifier(&parsed))
+}
+
+/// 计算攻防等级系数。
+#[wasm_bindgen]
+pub fn calculate_attack_defense_rank_modifier(
+    attack_increase_rate: f64,
+    defense_decrease_rate: f64,
+    attack_decrease_rate: f64,
+    defense_increase_rate: f64,
+) -> f64 {
+    damage_core::calculate_attack_defense_rank_modifier(
+        attack_increase_rate,
+        defense_decrease_rate,
+        attack_decrease_rate,
+        defense_increase_rate,
+    )
+}
+
+/// 计算最终乘区（普通增伤/减伤合并为 additive_percent，独立减伤放入 multiplicative）。
+#[wasm_bindgen]
+pub fn calculate_final_modifier(additive_percent: f64, multiplicative: JsValue) -> Result<f64, JsValue> {
+    let multiplicative: Vec<f64> = from_js(multiplicative)?;
+    Ok(damage_core::calculate_final_modifier(additive_percent, &multiplicative))
+}
+
+/// 计算星陨印记威力（Power = X² + 24X - 24）。
+#[wasm_bindgen]
+pub fn calculate_starfall_mark_power(stacks: i32) -> i32 {
+    damage_core::calculate_starfall_mark_power(stacks)
+}
+
+/// 计算星陨印记引爆伤害。
+///
+/// `attacker_level` = 攻击方战斗内有效等级，等级系数 (0.45L+10)/41
+/// （60 级 = 37/41；2026-11-14 CORR-BATTLE-072 前写死 0.9）。
+#[wasm_bindgen]
+pub fn calculate_starfall_mark_explosion(
+    attacker: JsValue,
+    defender: JsValue,
+    trigger_category: &str,
+    stacks: i32,
+    attacker_level: i32,
+    attack_increase_rate: f64,
+    defense_decrease_rate: f64,
+    defense_increase_rate: f64,
+    attack_decrease_rate: f64,
+    type_modifier: f64,
+    damage_reduce: f64,
+) -> Result<JsValue, JsValue> {
+    let attacker: WasmPetStats = from_js(attacker)?;
+    let defender: WasmPetStats = from_js(defender)?;
+
+    let result = damage_core::calculate_starfall_mark_explosion(
+        &attacker.into(),
+        &defender.into(),
+        parse_skill_category(trigger_category),
+        stacks,
+        attacker_level,
+        attack_increase_rate,
+        defense_decrease_rate,
+        defense_increase_rate,
+        attack_decrease_rate,
+        type_modifier,
+        damage_reduce,
+    );
+    to_js(WasmStarfallMarkResult::from(result))
+}
+
+/// 计算双方互相攻击的伤害。
+#[wasm_bindgen]
+pub fn calculate_both_directions(
+    my_pet: JsValue,
+    enemy_pet: JsValue,
+    my_skill: JsValue,
+    enemy_skill: JsValue,
+    my_attack_context: JsValue,
+    enemy_attack_context: JsValue,
+) -> Result<JsValue, JsValue> {
+    let my_pet: WasmPetStats = from_js(my_pet)?;
+    let enemy_pet: WasmPetStats = from_js(enemy_pet)?;
+    let my_skill: WasmSkill = from_js(my_skill)?;
+    let enemy_skill: WasmSkill = from_js(enemy_skill)?;
+    let my_attack_context: WasmBattleContext = from_js(my_attack_context)?;
+    let enemy_attack_context: WasmBattleContext = from_js(enemy_attack_context)?;
+
+    let result = damage_core::calculate_both_directions(
+        &my_pet.into(),
+        &enemy_pet.into(),
+        &my_skill.into(),
+        &enemy_skill.into(),
+        &my_attack_context.into(),
+        &enemy_attack_context.into(),
+    );
+    to_js(WasmBothDirectionsDamageResult::from(result))
+}
+
+/// 根据性格名解析为 NatureModifier。
+///
+/// 性格名格式："中文名 属性+ 属性-"，如 "胆小 速度+ 物攻-"。
+/// 解析失败 / null / "无修正" → 中性。
+#[wasm_bindgen]
+pub fn parse_nature_modifier(name: Option<String>) -> Result<JsValue, JsValue> {
+    let result = damage_core::parse_nature_modifier(name.as_deref());
+    to_js(WasmNatureModifier::from(result))
+}
+
+/// 属性英文名 → 中文带"系"后缀全称（未知返回原值兜底）。
+#[wasm_bindgen]
+pub fn element_type_label(name: &str) -> String {
+    damage_core::ElementType::label_for_name(name)
+}
+
+/// 计算攻击属性对防守方（可能双属性）的最终克制倍率。
+///
+/// 入参：attack_type = 属性英文名（如 "fire"），
+/// defend_types = 防守属性英文名数组（如 ["grass", "water"]）。
+/// 出参：f64 倍率（2.0 克制 / 0.5 抵抗 / 1.0 普通）。
+#[wasm_bindgen]
+pub fn get_type_effectiveness(attack_type: &str, defend_types: JsValue) -> Result<f64, JsValue> {
+    let defend_types: Vec<String> = from_js(defend_types)?;
+    let attack = parse_element_type(attack_type);
+    let defends: Vec<damage_core::ElementType> = defend_types
+        .iter()
+        .filter_map(|t| parse_element_type(t))
+        .collect();
+
+    // 攻击属性未知 → 按普通 1.0 兜底（与 FFI 层语义一致，避免 panic）。
+    let Some(attack) = attack else {
+        return Ok(1.0);
+    };
+
+    Ok(damage_core::type_chart::full_type_chart().multiplier_against(attack, &defends))
+}
+
+/// OCR 文本繁→简归一化（名字类精确比对兜底）。
+///
+/// 游戏美术字体常把简体字渲染成繁体字形，OCR 按**字形**输出繁体（真机实证：
+/// 「無敵戰神DQ」），而各端持有的玩家名 / 精灵名是简体，直接用 `===` 比对会
+/// 静默落 draw（游戏无平局，等价于判定失败）。调用方须**对两侧同时**归一化
+/// 后再比对，且仅用于比对、不得覆盖展示原文。
+///
+/// 单一真相源：`battle_ai::text_normalize`（L1-018）。只做繁→简单字映射，
+/// 不做空白 / 标点 / 大小写 / 编辑距离（属调用方口径）。
+///
+/// 入参：原始 OCR 文本；出参：逐字符繁→简后的文本（非繁字原样穿透）。
+#[wasm_bindgen]
+pub fn normalize_trad_to_simp(text: &str) -> String {
+    battle_ai::text_normalize::normalize_trad_to_simp(text)
+}
+
+// 属性英文名 → ElementType：单点实现移至 boundary_common::parse（根部 use 导入，
+// 原 wasm 本地副本与 ffi 版本已漂移——ffi 带 to_lowercase，统一取 ffi 超集语义）。
+
+// ══════════════════════════════════════════════
+//  战斗引擎 WASM 导出（battle-core + battle-ai）
+// ══════════════════════════════════════════════
+//
+// 复用 core/ffi battle_session 的会话模式：
+// - 前端提交简化战斗快照 JSON（双方精灵/技能/六维）→ Rust 组装最小 BattleState
+// - Rust 持有会话（OnceLock<Mutex<Option<SessionState>>>），前端逐回合提交动作
+// - 回合结算由 battle-core 引擎完成（与 Flutter/Android 同一引擎，保证一致性）
+// - AI 侧动作由 battle-ai MCTS 决策（search 内部深拷贝，不改动会话状态）
+//
+// 前端依赖：
+//   const wasm = await import('/wasm/battle-core.js');
+//   await wasm.default();
+//   const init = wasm.battle_start(snapJson, 'Standard');      // → 初始状态 JSON
+//   const res = wasm.battle_step_both(action0Json, action1Json); // → 回合结果 JSON
+//   wasm.battle_end();
+//
+// 与 FFI 接口契约一致：动作 JSON 为 use_skill / switch_pet / resonance_only / wait，
+// 返回 JSON 为 { turn, sides, winner, log, finished }。
+
+pub(crate) mod battle_session {
+    use battle_core::models::battle_action::BattleAction;
+    use battle_core::models::battle_skill_spec::BattleSkillSpec;
+    use battle_core::models::battle_state::{BattleState, PendingSwitchRequest};
+    use battle_core::engine::battle_engine::BattleEngine;
+    use battle_core::engine::faint_handler::FaintHandler;
+    use battle_core::abilities::{TraitAwareHooks, TraitRegistry};
+    use battle_ai::enemy_model::EnemyModel;
+    use std::sync::{Mutex, OnceLock};
+    use base64::Engine;
+    // ADR-047 O-1：快照 DTO 超集 + 组装逻辑单点实现（原本模块内 SnapXxx /
+    // to_specs / build_state / grade_config / generate_fallback_action /
+    // paused_awaiting_input / battle_action_to_json 删除；行为等价性见 snapshot
+    // 模块注释。battle_action_to_json 第二参 = wasm 契约形态（不输出 skill_choice 键））。
+    pub use boundary_common::snapshot::{
+        SnapBattle, SnapPet, SnapSkill, battle_action_to_json, build_state,
+        generate_fallback_action, grade_config, paused_awaiting_input, to_specs,
+    };
+
+    /// 一局对战的会话状态。
+    pub struct SessionState {
+        pub state: BattleState,
+        pub engine: BattleEngine,
+        pub ai_grade: String,
+        /// 已执行「回合准备（1.5–1.9）」的 turn 号（ADR-329 1b：**会话级**，原为进程级
+        /// `PREPARED_TURN` 静态——全局口径下两个会话同回合会互相吞掉「已准备」标记，
+        /// 句柄并存（闸 1 回放 + 线上采集）时会静默少跑/多跑一次 pre-action）。
+        pub prepared_turn: Option<i32>,
+        /// ADR-135 P3：训练对手（ghost）风格采样器（`None` = 未绑定 / 未传送）。
+        pub ghost_sampler: Option<battle_ai::opponent_sampler::HabitOpponentSampler>,
+        /// 保真权重 λ（0 = 纯底盘；1 = 纯模仿；无 ghost 时忽略）。
+        pub ghost_lambda: f64,
+        /// 已积累的回合结果日志（跨回合保留，供 UI 全程展示）。
+        pub battle_log: Vec<String>,
+        /// 2026-10-18：开局命格快照（协议真值回正用）——影子仿真自死会扣穿命格
+        /// （实机 R17 起 `winner` 被误置 ⇒ 引擎冻结、面板命 0 却仍有存活）。
+        /// 注入时按「开局命格 − 协议阵亡数」回正（只抬不压，保留特性额外扣减）。
+        pub initial_lives: [i32; 2],
+        /// 2026-10-18 · L4b：协议注入的吸血 buff 宠物下标（`source="protocol"`）——
+        /// 每次注入先清本账再按观测重建（协议权威；引擎自身仿真的吸血不在账内，不清）。
+        pub protocol_vampirism: Vec<(usize, usize)>,
+        /// 暂停-恢复：阵亡/脱离换人暂停时保存的原始动作（恢复时携带重新执行 execute_turn）。
+        pub pending_actions: Option<(BattleAction, BattleAction)>,
+        /// 本回合双方实际执行动作（side0=玩家/手动，side1=AI），finish_json 导出
+        /// action0/action1 用（对齐 FFI pending_action0/1 契约；审计 P1：WASM
+        /// 从不导出 ⇒ Web 无法核对本回合双方动作）。
+        pub last_actions: Option<(BattleAction, BattleAction)>,
+        /// 观测口径曝光账（ADR-139/179）：`[侧][宠槽][技能槽]`——本回合实际施放的
+        /// 技能置位（语义同 self-play `TurnRecorder::mark_revealed`：技能一经施放即公开）。
+        /// 军师 observed 网的 `set_reveal` 快照来源；新对局随会话重建归零。
+        pub reveals: [[[bool; 4]; 9]; 2],
+        /// 敌方博弈模型（M4 对手建模）：记录敌方（side 1）每回合实际指令动作，
+        /// 维护 5 战术风格贝叶斯后验，供军师「博弈倾向」模块查询（对齐 Flutter
+        /// `battle_advisor.dart` MctsBattleAdvisor._stylePosterior）。
+        pub enemy_model: EnemyModel,
+        /// 玩家行为经验库（P0-6 对手建模，审计 P1 平台对齐）：逐回合记录玩家
+        /// （side 0）指令动作；Standard/Elite 档的 AI 用 [battle_ai::MixedOpponentSampler]
+        /// 按 model_probability（0.7/0.85）采样预测玩家行为。与 FFI 同名同义；
+        /// 历史记录经 `load_experience_records` 注入、`export_experience_records` 导出。
+        pub experience: battle_ai::ExperienceDB,
+        /// 敌方配置信念（ADR-097 P2）：按（side, 槽位）逐精灵维护观测序贯收窄的
+        /// 解集。随会话创建而空、随会话结束而弃（新对局边界自动复位，禁跨局残留）。
+        pub enemy_beliefs: std::collections::HashMap<(usize, usize), EnemyBelief>,
+        /// ADR-132 P0-①（2026-10-16）：协议即时改名台账——`(侧下标, 旧名) → 宠物下标`。
+        /// 注入行 / 出战名按名定位失败时回落本表（O(1) 兼容层，D4=(a)）；**同实例改名 ≠
+        /// 换人**——`battle_apply_protocol_truth` 只改 `spec.name` + 登本表，`current_idx`/
+        /// HP/命格/状态一律不动。随会话创建而空（新对局自动复位，禁跨局残留）。
+        pub protocol_name_aliases: std::collections::HashMap<(usize, String), usize>,
+        /// ADR-178（2026-10-22）：协议实例锚表——`(侧下标, 宠物下标) → entity_id`
+        /// （0x1316/0x131a creature `f1`，与 0x132c roster 行 `entity` 同空间，ADR-114
+        /// 实测簇绑定 100%）。**身份键，非显示属性**：播种（`SnapPet.entity_id`）/
+        /// 占位换真身 upsert / 真值注入行回填三处登记；快照导出统一经
+        /// [`sess_state_json`] 注入 `pets[i].entityId` 供 TS 精确定位宠物——替代
+        /// 名字模糊匹配（名字是显示层属性：昵称/形态名/进化旧名/同侧同名都会破坏
+        /// 名字键）。占位降级 upsert 不带 entity ⇒ 摘除。随会话创建而空（新局
+        /// 自动复位，禁跨局残留，L1-019）。
+        pub pet_entity_ids: std::collections::HashMap<(usize, usize), u64>,
+    }
+
+    /// 单精灵敌方配置信念（ADR-097 P2 · D3 序贯收窄）。
+    ///
+    /// - `solutions = None` ⇒ 尚无有效观测；`Some(空)` 不会出现（矛盾时保留旧解）。
+    /// - 矛盾（观测与全部现存解不一致 / 观测本身无配置可复现）⇒ **保留上一非空
+    ///   信念** + 计数留痕（L1-019：禁静默清空/兜底）。
+    #[derive(Default)]
+    pub struct EnemyBelief {
+        solutions: Option<Vec<damage_core::stat_reverse::NatureSolution>>,
+        applied: u32,
+        contradictions: u32,
+        rejected: u32,
+        last_reason: String,
+        /// ADR-401 批A：乘区证据账本（矛盾观测的 obs/模型 比值；**不参与属性解**，
+        /// 证据与结论分离——重放/撤回信念时随 beliefs map 一起清空）。
+        multiplier_evidence: damage_core::damage_reverse::MultiplierEvidence,
+    }
+
+    static SESSION: OnceLock<Mutex<Option<SessionState>>> = OnceLock::new();
+
+    /// 曝光账更新（ADR-139/179）：**execute_turn 前**调用（捕获施放时在场宠槽）。
+    /// 语义同 self-play `TurnRecorder::mark_revealed`：技能一经施放即公开；
+    /// 幂等（bool OR），恢复路径重复执行同一动作对不重复计。
+    pub(crate) fn mark_action_reveals(
+        sess: &mut SessionState,
+        a0: &BattleAction,
+        a1: &BattleAction,
+    ) {
+        let slot0 = sess.state.sides[0].current_idx;
+        let slot1 = sess.state.sides[1].current_idx;
+        if let BattleAction::UseSkill { skill_index, .. } = a0 {
+            if slot0 < 9 && *skill_index < 4 {
+                sess.reveals[0][slot0][*skill_index] = true;
+            }
+        }
+        if let BattleAction::UseSkill { skill_index, .. } = a1 {
+            if slot1 < 9 && *skill_index < 4 {
+                sess.reveals[1][slot1][*skill_index] = true;
+            }
+        }
+    }
+
+    pub(crate) fn session() -> &'static Mutex<Option<SessionState>> {
+        SESSION.get_or_init(|| Mutex::new(None))
+    }
+
+    /// 会话锁获取（毒化自动恢复，语义同 ffi 侧 session_lock / db_conn 的历史教训修复）：
+    /// 某次锁内 panic 毒化 Mutex 后直接取回内部值继续，单次失败不再放大为
+    /// 后续所有调用的 PoisonError。
+    pub(crate) fn session_lock() -> std::sync::MutexGuard<'static, Option<SessionState>> {
+        session().lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// ADR-178：查槽位实例锚（会话表优先，本拍新增绑定兜底——同一 apply 调用内
+    /// 行回填与出战位切换的一致视图）。
+    pub(crate) fn entity_at(
+        map: &std::collections::HashMap<(usize, usize), u64>,
+        extra: &[((usize, usize), u64)],
+        side: usize,
+        idx: usize,
+    ) -> Option<u64> {
+        // ADR-329 D1：与行解析同一份实现（`battle-core::protocol_apply`）——
+        // 禁在此重写「先查锚表、再查本拍待回填」的顺序。
+        battle_core::protocol_apply::entity_at(map, extra, side, idx)
+    }
+
+    /// ADR-178：实例锚注入快照——`sides[i].pets[j].entityId`（无锚槽不写键，
+    /// 旧客户端零感知）。幂等、只读会话表。
+    fn inject_pet_entities(
+        v: &mut serde_json::Value,
+        map: &std::collections::HashMap<(usize, usize), u64>,
+    ) {
+        let Some(obj) = v.as_object_mut() else { return };
+        let Some(sides) = obj.get_mut("sides").and_then(|s| s.as_array_mut()) else {
+            return;
+        };
+        for (side_idx, side) in sides.iter_mut().enumerate() {
+            let Some(pets) = side.get_mut("pets").and_then(|p| p.as_array_mut()) else {
+                continue;
+            };
+            for (pet_idx, pet) in pets.iter_mut().enumerate() {
+                if let Some(e) = map.get(&(side_idx, pet_idx)) {
+                    if let Some(po) = pet.as_object_mut() {
+                        po.insert("entityId".to_string(), serde_json::json!(e));
+                    }
+                }
+            }
+        }
+    }
+
+    /// ADR-178：会话态 → 快照 JSON（boundary 状态 + 实例锚注入）。会话快照出口
+    /// 统一走本函数（finish_json / pending_json / upsert / replace_runtime_skill），
+    /// TS 侧从引擎快照即可按实体定位宠物——不维护第二份会漂移的映射。
+    pub(crate) fn sess_state_json(sess: &SessionState) -> serde_json::Value {
+        let mut v = state_to_json(&sess.state);
+        inject_pet_entities(&mut v, &sess.pet_entity_ids);
+        v
+    }
+
+    /// 测试入口：当前会话状态 JSON（E5 first_move_rule 断言用；prod 路径走
+    /// `battle_current_snapshot`）。无会话 → `null`。
+    #[cfg(test)]
+    pub fn sess_state_json_for_test() -> String {
+        // ADR-329 1b：老导出退化为「取默认全局 → 转调显式实现」（1b-4 删除）。
+        let guard = session_lock();
+        match guard.as_ref() {
+            Some(sess) => sess_state_json_for_test_in(sess),
+            None => "null".to_string(),
+        }
+    }
+
+    #[cfg(test)]
+    fn sess_state_json_for_test_in(sess: &SessionState) -> String {
+        sess_state_json(sess).to_string()
+    }
+
+    // ── 2026-10-20（F-145）：回合准备与动作结算拆分 ─────────────────────────────
+    /// 已执行「回合准备（1.5–1.9）」的 turn 号（**会话级字段** `SessionState::prepared_turn`）。
+    ///
+    /// 背景：引擎 1.8 技能传动属于**回合开始**阶段，但旧集成只在收束后 `step_both` 内执行
+    /// ⇒ 传动结果要等该回合结束才上屏（实机「械斗传动永远慢一回合」，换入宠更晚）。
+    /// 现在驱动层在回合开始调用 `prepare_turn`（执行 1.5–1.9），`step_both` 检测到本 turn
+    /// 已准备就跳过 pre-action，只跑动作结算。
+    ///
+    /// ADR-329 1b（2026-11-11）：标记从进程级 `OnceLock<Mutex<Option<i32>>>` 搬进会话——
+    /// 全局口径下「同 turn 号」的另一个会话会被误判为已准备（句柄并存时静默丢 pre-action）。
+    /// 单全局路径下行为不变（每个会话只被自己消费）。
+
+    /// 若本 turn 已准备过则消费标记并返回 true（同一 turn 只允许一次 pre-action）。
+    fn take_prepared_if(sess: &mut SessionState, turn: i32) -> bool {
+        if sess.prepared_turn == Some(turn) {
+            sess.prepared_turn = None;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// 清空准备标记（新会话/终局/暂停恢复）。
+    fn clear_prepared(sess: &mut SessionState) {
+        sess.prepared_turn = None;
+    }
+
+    /// 回合准备（1.5 复活 / 1.6 变形 / 1.7 传动前特性 / 1.8 技能传动 / 1.9 伤害预计算）。
+    ///
+    /// 幂等：同一 turn 重复调用直接返回快照（不再跑 pre-action）。暂停（阵亡待选）时清标记
+    /// 并返回 pending，调用方 resolve 后重新调用本函数恢复（引擎 isPreTurnResuming 语义）。
+    pub fn prepare_turn() -> Result<String, String> {
+        // ADR-329 1b：老导出退化为「取默认全局 → 转调显式实现」（1b-4 删除）。
+        let mut guard = session_lock();
+        prepare_turn_in(guard.as_mut().ok_or("No battle started")?)
+    }
+
+    fn prepare_turn_in(sess: &mut SessionState) -> Result<String, String> {
+        if sess.state.winner.is_some() {
+            return Ok(finish_json(sess));
+        }
+        let turn = sess.state.turn;
+        if sess.prepared_turn == Some(turn) {
+            return Ok(finish_json(sess));
+        }
+        if sess.engine.execute_pre_action(&mut sess.state) {
+            clear_prepared(sess);
+            return Ok(finish_json(sess));
+        }
+        if BattleEngine::is_paused(&sess.state) {
+            clear_prepared(sess);
+            return Ok(pending_json(sess));
+        }
+        sess.prepared_turn = Some(turn);
+        Ok(finish_json(sess))
+    }
+
+    /// 组装引擎（注入真实克制表解析器：克制 2.0 / 抵抗 0.5 / 普通 1.0）。
+    ///
+    /// 交互路径（step / step_both）启用**暂停-恢复协议**：
+    /// 阵亡/脱离战场时引擎设置 pending_switch（choice=None）暂停，由驱动层（battle_resolve_switch）
+    /// 推送换人请求供玩家选择，选好后设置 choice 再恢复执行（对齐 Dart FaintHandler.petChooser == null 语义）。
+    /// MCTS 模拟（battle-ai）使用其内部自建引擎，不受 auto_switch=false 影响。
+    fn build_engine() -> BattleEngine {
+        let mut handler = FaintHandler::new(Box::new(TraitAwareHooks::new(
+            TraitRegistry::default_registry(),
+        )));
+        handler.auto_switch = false;
+        BattleEngine::new(None, Some(handler), crate::type_multiplier)
+    }
+
+    /// 动作 JSON → BattleAction（与 `battle_action_to_json` 双向对称）。
+    pub fn action_from_json(v: &str) -> Option<BattleAction> {
+        use battle_core::models::skill_choice::SkillChoice;
+        let j = serde_json::from_str::<serde_json::Value>(v).ok()?;
+        let action_type = j.get("type")?.as_str()?;
+        match action_type {
+            "use_skill" => {
+                let choice = j
+                    .get("skill_choice")
+                    .and_then(|x| x.as_str())
+                    .map(|s| SkillChoice::parse(s));
+                Some(BattleAction::UseSkill {
+                    skill_index: j.get("skill_index")?.as_u64()? as usize,
+                    use_resonance: j.get("use_resonance").and_then(|x| x.as_bool()).unwrap_or(false),
+                    skill_choice: choice,
+                })
+            }
+            "switch_pet" => Some(BattleAction::SwitchPet {
+                pet_index: j.get("pet_index")?.as_u64()? as usize,
+                use_resonance: j.get("use_resonance").and_then(|x| x.as_bool()).unwrap_or(false),
+            }),
+            "resonance_only" => Some(BattleAction::ResonanceOnly),
+            // 等待（眩晕时的空动作）：`{"type":"wait"}`，无附加字段。
+            "wait" => Some(BattleAction::Wait),
+            _ => None,
+        }
+    }
+
+    // 技能是否为「明暗分支选择」技能：单点实现于 boundary-common（原本地副本删除，
+    // 与 ffi 侧逐字一致）。
+    pub use boundary_common::snapshot::is_choice_skill;
+
+    /// 技能明/暗分支效果描述（与 is_choice_skill 同构，查全局技能效果注册表）。
+    ///
+    /// 供前端明/暗分支按钮的效果文本（对齐 Flutter skill_choice_sheet
+    /// `effect.getChoiceDescription(choice)`，null 兜底由前端处理）。
+    /// [choice]："dark" → Dark，其余（含 "light"）→ Light，与引擎 SkillChoice::parse 一致。
+    pub fn get_choice_description(skill_name: &str, choice: &str) -> Option<String> {
+        battle_core::abilities::SkillEffectRegistry::default_registry()
+            .resolve(skill_name)
+            .and_then(|e| {
+                e.get_choice_description(battle_core::models::skill_choice::SkillChoice::parse(
+                    choice,
+                ))
+            })
+    }
+
+    /// 双方状态 → 描述快照 JSON（前端渲染用）。
+    ///
+    /// 对齐 Flutter 观察区：除基础状态外，额外暴露天气/印记/Buff/状态效果/特性/先制等
+    /// 引擎运行时细节（L1-015 轻量传参，单次只传渲染需要的字段）。
+    pub fn state_to_json(state: &BattleState) -> serde_json::Value {
+        // ADR-078 P0 单源化：战斗状态视图 JSON 收敛至 boundary_common::state_json
+        // （超集双发，两端现行键全保留；本端新增 stat_buffs/pending_*/resonance_magic_name
+        // 等超集键，TS 未消费键无影响）。本函数降级为薄壳委托，禁止再手写字段。
+        boundary_common::state_json::state_to_json(state)
+    }
+
+    /// 编码当前会话战斗状态为 312 维特征（ADR-027，state_snapshot）。
+    ///
+    /// [side_idx]：视角方索引（0/1），该方信息编码在前 121 维（对齐 Flutter/TFLite
+    /// StateEncoder 契约）。返回 `base64(f64 LE 字节序, 312×8 字节)`，与训练侧
+    /// `state_snapshot` 解码格式完全一致（字节序封闭）。无活动会话或非法 side_idx
+    /// → 空串（调用方应仅在对局进行中调用）。
+    pub fn encode_state_features(side_idx: usize) -> String {
+        // ADR-329 1b：老导出退化为「取默认全局 → 转调显式实现」（1b-4 删除）。
+        let Ok(guard) = session().lock() else {
+            return String::new();
+        };
+        let Some(s) = guard.as_ref() else {
+            return String::new();
+        };
+        encode_state_features_in(s, side_idx)
+    }
+
+    fn encode_state_features_in(s: &SessionState, side_idx: usize) -> String {
+        if side_idx > 1 {
+            return String::new();
+        }
+        // v5 冻结口径（ADR-070 R2：悬浮助手观测契约未跨端升级前保持 312）
+        let features = battle_ai::state_encoder::StateEncoder.encode_snapshot_v5(&s.state, side_idx);
+        let mut bytes = Vec::with_capacity(features.len() * 8);
+        for v in features {
+            bytes.extend_from_slice(&v.to_le_bytes());
+        }
+        base64::engine::general_purpose::STANDARD.encode(&bytes)
+    }
+
+    /// 对位「截断模拟」（实战模式 top-N 关键对位精度升级）。
+    ///
+    /// **实际实现效果**：用快照（可只含双方各 1 只）构建 `BattleState`，交给完整引擎
+    /// 真跑最多 3 回合（[`battle_core::estimator::DEFAULT_MAX_TURNS`]），返回敌方累计
+    /// 损失生命与按每回合平均伤害折算的击杀回合数——不是公式估算、不做随机采样。
+    ///
+    /// 与 Flutter 参考端 `SimulatedEstimator.simulate` 同语义（实现见
+    /// `core/battle-core/src/estimator/mod.rs`，含 3 处已登记的差异）。
+    ///
+    /// 返回 `{ damage, hit_count, defender_hp, ko_hits, damage_percent }`；
+    /// 无法模拟（快照非法 / 缺边 / 双方无可用技能 / 暂停反复产生）→ Err，
+    /// 调用方应保留静态估算结果（对齐参考端 catch → originalResult）。
+    pub fn simulate_matchup(snap_json: &str) -> Result<String, String> {
+        let snap = serde_json::from_str::<SnapBattle>(snap_json)
+            .map_err(|e| format!("Invalid snapshot JSON: {e}"))?;
+        let mut state = build_state(&snap);
+        let estimator = battle_core::estimator::SimulatedEstimator::default();
+        let estimate = estimator
+            .simulate(&mut state, crate::type_multiplier)
+            .ok_or_else(|| "模拟不可用（缺边或双方无可用技能）".to_string())?;
+        Ok(serde_json::json!({
+            "damage": estimate.damage,
+            "hit_count": estimate.hit_count,
+            "defender_hp": estimate.defender_hp,
+            "ko_hits": estimate.ko_hits,
+            "damage_percent": estimate.damage_percent,
+        })
+        .to_string())
+    }
+
+    /// 开启新对局：快照 JSON → BattleState + 真实引擎。
+    pub fn start(snap_json: &str, ai_grade: &str, ghost_json: Option<&str>) -> Result<String, String> {
+        // ADR-329 1b：老导出退化为「取默认全局 → 转调显式实现」（1b-4 删除）。
+        let (session, init_json) = build_session(snap_json, ai_grade, ghost_json)?;
+        // 2026-10-20（F-145）：新会话的准备标记随会话构造为空（ADR-329 1b：会话级字段，
+        // 原「清进程级静态」一步不再需要）。
+        let mut guard = session_lock();
+        *guard = Some(session);
+        Ok(init_json.to_string())
+    }
+
+    /// 构造一局会话（**ADR-329 1b-2**）：默认全局与 [`WasmBattleSessionHandle`] 共用同一份构造。
+    ///
+    /// 不写全局、无 IO——调用方决定把结果存到哪里（默认全局 / 句柄）。
+    /// 抽出来的目的：句柄 API 必须复用它，否则又会出现「两份构造」。
+    fn build_session(
+        snap_json: &str,
+        ai_grade: &str,
+        ghost_json: Option<&str>,
+    ) -> Result<(SessionState, serde_json::Value), String> {
+        // 安装 panic hook：Rust panic 时向 JS console 输出详细堆栈（定位引擎崩溃）
+        console_error_panic_hook::set_once();
+        let snap = serde_json::from_str::<SnapBattle>(snap_json)
+            .map_err(|e| format!("Invalid snapshot JSON: {e}"))?;
+        // ADR-135 P3：ghost 画像（可选）——`{"counts":{"skill:名":N,...},"games":N,"lambda":0.4}`
+        // 键空间 = `EnemyModel::action_identity`（`skill:{名}`/`switch`/`other`，由客户端映射层产出）。
+        // 解析失败 ⇒ 报错（不静默降级——调用方是自家客户端，坏载荷必须显性化）。
+        let (ghost_sampler, ghost_lambda) = match ghost_json.filter(|s| !s.is_empty()) {
+            Some(js) => {
+                let v: serde_json::Value = serde_json::from_str(js)
+                    .map_err(|e| format!("ghost profile JSON 解析失败: {e}"))?;
+                let counts = v
+                    .get("counts")
+                    .and_then(|c| c.as_object())
+                    .map(|o| {
+                        o.iter()
+                            .filter_map(|(k, val)| {
+                                val.as_u64()
+                                    .map(|n| (k.clone(), n.min(u64::from(u32::MAX)) as u32))
+                            })
+                            .collect::<std::collections::HashMap<String, u32>>()
+                    })
+                    .unwrap_or_default();
+                let games = v.get("games").and_then(|g| g.as_u64()).unwrap_or(0);
+                let lambda = v
+                    .get("lambda")
+                    .and_then(|l| l.as_f64())
+                    .unwrap_or(0.4)
+                    .clamp(0.0, 1.0);
+                (
+                    Some(battle_ai::opponent_sampler::HabitOpponentSampler::from_profile(
+                        counts, games,
+                    )),
+                    lambda,
+                )
+            }
+            None => (None, 0.0),
+        };
+        let mut state = build_state(&snap);
+        let engine = build_engine();
+        // 开局回合前传动（2026-11-11 用户口径：第 1 回合**选技能前**就应有传动阶段）。
+        // 置位 opening_transmission_applied ⇒ 首次 execute_pre_action 跳过两段传动（防双传）。
+        engine.apply_opening_transmission(&mut state);
+        let battle_log: Vec<String> = Vec::new();
+        // 2026-10-18：`state` 随后移入会话 ⇒ 命格快照必须先取（struct literal 首字段即 move）。
+        let initial_lives = [state.sides[0].lives, state.sides[1].lives];
+        // ADR-178：播种即登记协议实例锚（SnapPet.entity_id；TS 播种层从 0x132c 簇→实体
+        // 按槽位挂载）。缺席 = 空表（中盘启动/旧客户端），由注入行逐拍回填。
+        let mut pet_entity_ids: std::collections::HashMap<(usize, usize), u64> =
+            std::collections::HashMap::new();
+        for (side_idx, side_snap) in [&snap.my, &snap.enemy].iter().enumerate() {
+            for (pet_idx, p) in side_snap.pets.iter().enumerate() {
+                if let Some(e) = p.entity_id {
+                    pet_entity_ids.insert((side_idx, pet_idx), e);
+                }
+            }
+        }
+        let init_json = {
+            let mut v = state_to_json(&state);
+            inject_pet_entities(&mut v, &pet_entity_ids);
+            let s = v.as_object_mut().expect("state object");
+            s.insert("log".to_string(), serde_json::Value::Array(battle_log.clone().into_iter().map(serde_json::Value::String).collect()));
+            s.insert("finished".to_string(), serde_json::Value::Bool(state.winner.is_some()));
+            v
+        };
+        let session = SessionState {
+            state,
+            engine,
+            ai_grade: ai_grade.to_string(),
+            // ADR-329 1b：准备标记随会话创建而空（新局/新句柄都不继承上一局的标记）。
+            prepared_turn: None,
+            ghost_sampler,
+            ghost_lambda,
+            battle_log,
+            // 2026-10-18：开局命格快照（协议注入回正基准；引擎规则源初始值）。
+            initial_lives,
+            protocol_vampirism: Vec::new(),
+            pending_actions: None,
+            last_actions: None,
+            reveals: [[[false; 4]; 9]; 2],
+            enemy_model: EnemyModel::new(),
+            // 新对局空库（Web 侧可在对局前 load_experience_records 注入历史）
+            experience: battle_ai::ExperienceDB::new(),
+            // ADR-097 P2：信念随会话创建而空（新局自动复位）
+            enemy_beliefs: std::collections::HashMap::new(),
+            // ADR-132 P0-①：即时改名台账随会话创建而空（新局自动复位）
+            protocol_name_aliases: std::collections::HashMap::new(),
+            // ADR-178：实例锚表随播种登记（新局自动复位）
+            pet_entity_ids,
+        };
+        Ok((session, init_json))
+    }
+
+    /// 显式会话句柄（**ADR-329 1b-2**，与 core/ffi `FfiBattleSessionHandle` 对称）：
+    /// 会话状态归调用方，不再依赖进程级全局。
+    ///
+    /// **为什么需要**：线上采集中回放语料 ⇒ 两个会话并存；而 [`session`] 是
+    /// `Mutex<Option<SessionState>>`，结构上只允许一个。句柄把所有权交回调用方
+    /// （Web 侧状态容器持有它），本端老导出继续吃默认全局（1b-4 删除）。
+    ///
+    /// **当前边界**：Rust 侧对象 + 双句柄隔离单测；wasm-bindgen 导出与平台接入在 1b-3
+    /// （故当前不加 `#[wasm_bindgen]`：native 单测可验证为首要目标）。
+    /// 构造复用 [`build_session`]，与默认全局**同一份**开局逻辑（不另写）。
+    // 非测试构建下句柄暂未被老导出引用（wasm 导出在 1b-3），故显式放行 dead_code。
+    #[allow(dead_code)]
+    pub struct WasmBattleSessionHandle {
+        inner: std::sync::Mutex<SessionState>,
+    }
+
+    #[allow(dead_code)]
+    impl WasmBattleSessionHandle {
+        /// 以快照开局（ghost 画像不参与句柄开局：入参仅 `snap_json` + `ai_grade`）。
+        pub fn create(snap_json: &str, ai_grade: &str) -> Result<Self, String> {
+            let (session, _init) = build_session(snap_json, ai_grade, None)?;
+            Ok(Self {
+                inner: std::sync::Mutex::new(session),
+            })
+        }
+
+        /// 应用一次协议真值（复用显式实现，**不碰全局**）。
+        pub fn apply_protocol_truth(&self, json: &str) -> Result<String, String> {
+            let v: serde_json::Value =
+                serde_json::from_str(json).map_err(|e| format!("bad json: {e}"))?;
+            let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            Ok(crate::apply_protocol_truth_in(&mut guard, &v))
+        }
+
+        /// 只读快照（与默认全局同口径：`finish_json`）。
+        pub fn snapshot_json(&self) -> String {
+            let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            finish_json(&guard)
+        }
+
+        // ── ADR-329 1b-2：老导出同名方法（全部转调显式实现，不碰进程级全局）──
+        // 命名 / 入参 / 返回与老导出一致；差异只有「会话从哪来」：`&self` 而非全局。
+        // `end` 不提供句柄版：句柄持有会话所有权，「结束」= 释放句柄（drop）。
+
+        /// 提交玩家动作，执行一回合（句柄版：不碰全局）。
+        pub fn step(&self, action_json: &str) -> Result<String, String> {
+            let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            step_in(&mut guard, action_json)
+        }
+
+        /// 回合准备（1.5–1.9；句柄版：不碰全局，准备标记也归本句柄）。
+        pub fn prepare_turn(&self) -> Result<String, String> {
+            let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            prepare_turn_in(&mut guard)
+        }
+
+        /// 测试用：读会话级准备标记（证明两个句柄不共享同一份标记）。
+        #[cfg(test)]
+        pub(crate) fn prepared_turn_for_test(&self) -> Option<i32> {
+            let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            guard.prepared_turn
+        }
+
+        /// 双方手动互搏一回合（句柄版：不碰全局）。
+        pub fn step_both(&self, side0_action_json: &str, side1_action_json: &str) -> Result<String, String> {
+            let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            step_both_in(&mut guard, side0_action_json, side1_action_json)
+        }
+
+        // ── 只读查询（军师 / 面板；全部不碰全局）──
+
+        /// 军师五区块建议（句柄版；锁只在取快照期间持有，MCTS 不在锁内跑）。
+        pub fn advice(&self) -> Option<String> {
+            let out = {
+                let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                advice_snapshot_in(&guard)
+            };
+            advice_from_snapshot(out)
+        }
+
+        /// 阵亡/脱离补位候选（句柄版）。
+        pub fn switch_options(&self) -> String {
+            let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            switch_options_in(&guard)
+        }
+
+        /// 速度线（句柄版）。
+        pub fn speed_line(&self, side_idx: usize) -> String {
+            let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            speed_line_in(&guard, side_idx)
+        }
+
+        /// 逐技能伤害预览（句柄版）。
+        pub fn preview_skill_damages(&self, side_idx: usize) -> String {
+            let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            preview_skill_damages_in(&guard, side_idx)
+        }
+
+        /// 愿力冲击呈现视图（句柄版：入参解析在锁外）。
+        pub fn wish_strike_view(&self, side_idx: usize, confirmed: bool, inputs_json: &str) -> String {
+            let Some(inputs) = wish_strike_inputs(inputs_json) else {
+                return r#"{"available":false,"reason":"invalid_input"}"#.to_string();
+            };
+            let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            wish_strike_view_in(&guard, side_idx, confirmed, &inputs)
+        }
+
+        /// ADR-404 G+H：句柄版「若 X 对 Y 使用这些技能」（与全局导出同一份逻辑，不碰全局会话）。
+        pub fn preview_skills_against(
+            &self,
+            side_idx: usize,
+            attacker_pet_idx: usize,
+            defender_pet_idx: usize,
+            skills_json: &str,
+        ) -> String {
+            let Ok(skills) = serde_json::from_str::<Vec<SnapSkill>>(skills_json) else {
+                return serde_json::json!({ "ok": false, "reason": "invalid skills_json" }).to_string();
+            };
+            let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            preview_skills_against_in(&guard, side_idx, attacker_pet_idx, defender_pet_idx, &skills)
+        }
+
+        /// ADR-404 G+H：句柄版敌方愿力冲击「威胁最高」。
+        pub fn preview_wish_threat(
+            &self,
+            side_idx: usize,
+            attacker_pet_idx: usize,
+            defender_pet_idx: usize,
+        ) -> String {
+            let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            preview_wish_threat_in(&guard, side_idx, attacker_pet_idx, defender_pet_idx)
+        }
+    }
+
+    /// 提交玩家动作，执行一回合（AI 用 MCTS 决策），返回回合结果 JSON。
+    pub fn step(player_action_json: &str) -> Result<String, String> {
+        // ADR-329 1b：老导出退化为「取默认全局 → 转调显式实现」（1b-4 删除）。
+        let mut guard = session_lock();
+        step_in(guard.as_mut().ok_or("No battle started")?, player_action_json)
+    }
+
+    fn step_in(sess: &mut SessionState, player_action_json: &str) -> Result<String, String> {
+        if sess.state.winner.is_some() {
+            return Ok(finish_json(sess));
+        }
+
+        // 1. 准备阶段（回合开始：特性/复活/传动/伤害预计算）
+        // 2026-10-20（F-145）：已由 prepare_turn 准备过本 turn ⇒ 跳过（防二次传动）。
+        let prepared_turn = sess.state.turn;
+        let prepared_now = take_prepared_if(sess, prepared_turn);
+        if !prepared_now && sess.engine.execute_pre_action(&mut sess.state) {
+            return Ok(finish_json(sess));
+        }
+        // 1.x 回合开始特性致死（1.8/1.9）→ pre-turn 暂停（对齐 Flutter `_drainAiInteractions`）：
+        // AI 侧自动换人（HP 最高）后重跑 execute_pre_action 恢复；玩家侧才返回 pending
+        //（前端弹「选择替换精灵」→ battle_resolve_switch 完成换人 → 重新提交本回合动作）。
+        let mut pre_turn_guard = 0;
+        // 2026-10-20（F-145）：已准备过本 turn 时不再跑 AI 侧自动换人循环（prepare 已处理）。
+        while !prepared_now && BattleEngine::is_paused(&sess.state) {
+            pre_turn_guard += 1;
+            if pre_turn_guard > 10 {
+                break;
+            }
+            let req_side = sess.state.pending_switch.as_ref().unwrap().side_idx;
+            // 2026-11-10（报错 61）：候选为空 = 「阵容未揭示」挂起（不是换人请求）。
+            // 不得替 AI 选一个不存在的替补，也不得据此判负——直接回 pending 由驱动层
+            // 留存原因，等协议揭示后引擎自己恢复。
+            if sess
+                .state
+                .pending_switch
+                .as_ref()
+                .map(|r| r.alive_indices.is_empty())
+                .unwrap_or(false)
+            {
+                return Ok(pending_json(sess));
+            }
+            if req_side == 1 {
+                let best = {
+                    let req = sess.state.pending_switch.as_ref().unwrap();
+                    pick_ai_switch_target(&sess.state, req)
+                };
+                sess.state.pending_switch.as_mut().unwrap().choice = Some(best);
+                if sess.engine.execute_pre_action(&mut sess.state) {
+                    return Ok(finish_json(sess));
+                }
+            } else {
+                return Ok(pending_json(sess));
+            }
+        }
+
+        // 2. 玩家动作（side 0）
+        let player_action = action_from_json(player_action_json)
+            .ok_or("Invalid player action JSON, expect type=use_skill/switch_pet/resonance_only/wait")?;
+
+        // 共鸣魔法暂停请求（对齐 FFI step 同名同义契约）：动作 JSON 顶层带
+        // `"pause_after_resonance": true` 时，本回合 2.1 共鸣生效后暂停
+        //（current_turn_phase=SwitchPhase、标志保留在 state JSON），供 UI 分步
+        // 展示愿力强化替换/首领化效果；玩家确认后提交不带该标志的动作即恢复
+        //（引擎 is_phase_resuming 清标志从 SwitchPhase 续跑，跳过已执行的 2.1）。
+        if serde_json::from_str::<serde_json::Value>(player_action_json)
+            .ok()
+            .and_then(|v| v.get("pause_after_resonance").and_then(|x| x.as_bool()))
+            .unwrap_or(false)
+        {
+            sess.state.pause_after_resonance = true;
+        }
+
+        // 2.x 玩家行为记录（P0-6 对手建模，审计 P1 平台对齐）：AI 决策**前**记录
+        // 玩家（side 0）本回合指令动作，与 FFI step 同时机同语义
+        //（恢复指令不重复记录——重选/换人恢复走 resolve_* 分支不经过此处）。
+        sess.experience.record(&sess.state, 0, &player_action);
+
+        // 3. AI 动作（side 1）：MCTS 真实推理。Standard/Elite 档用
+        //    MixedOpponentSampler 按 model_probability 采样玩家历史行为
+        //    （0.7/0.85，对齐 FFI step），算力档位与克制解析器仍走 boundary-common 单点。
+        //    wiki 先验转正（ADR-093 五批→2026-10-14 用户拍板默认开）：
+        //    rollout 对手模型的「数据不足」档由均匀随机升级为 wiki 携带率先验
+        //    （Standard/Elite = 玩家历史 → wiki 兜底；Free = wiki，内嵌表缺失才退化
+        //    均匀）。先验进程级缓存（OnceLock），不随回合重复解析。
+        let (time_ms, max_turns) = grade_config(sess.ai_grade.as_str());
+        let wiki_prior: Box<dyn battle_ai::OpponentSampler> =
+            battle_ai::WikiPriorOpponentSampler::cached()
+                .map(|s| Box::new(s) as Box<dyn battle_ai::OpponentSampler>)
+                .unwrap_or_else(|| Box::new(battle_ai::RandomOpponentSampler));
+        let sampler: Box<dyn battle_ai::OpponentSampler> = match sess.ai_grade.as_str() {
+            "Standard" => Box::new(battle_ai::MixedOpponentSampler::with_fallback(
+                sess.experience.clone(),
+                0.7,
+                wiki_prior.box_clone(),
+            )),
+            "Elite" => Box::new(battle_ai::MixedOpponentSampler::with_fallback(
+                sess.experience.clone(),
+                0.85,
+                wiki_prior.box_clone(),
+            )),
+            _ => wiki_prior,
+        };
+        let mut agent = battle_ai::MctsAgent::new(
+            sampler,
+            None,
+            time_ms,
+            max_turns,
+            crate::type_multiplier,
+        );
+        // ADR-179：AI 对手（side 1）挂价值网叶评估（对弈闸 p=0.0003）；无网 = 纯 rollout。
+        if let Some(ev) = crate::clone_opponent_value_net() {
+            agent = agent.with_value_evaluator(ev);
+        }
+        // 3. AI 动作（side 1）：MCTS 真实推理。
+        //    catch_unwind 兜底：MCTS 长模拟偶发 panic（引擎深层 bug）时不崩整个对局，
+        //    降级为首个攻击技能（panic hook 已打印堆栈到 console 供定位）。
+        let ai_action = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            agent.search(&sess.state, 1)
+        }))
+        .unwrap_or(None)
+        .unwrap_or_else(|| generate_fallback_action(&sess.state, 1));
+        // ADR-135 P3：训练对手（ghost）风格加权——λ 概率按画像采样（保真优先），否则用底盘动作。
+        let mut ai_action = battle_ai::opponent_sampler::style_mix_action(
+            sess.ghost_sampler.as_ref(),
+            sess.ghost_lambda,
+            ai_action,
+            &sess.state,
+            1,
+            &mut battle_ai::rng::SimpleRng::from_entropy(),
+        );
+
+        // 记录本回合双方实际动作（finish_json 导出 action0/action1，对齐 FFI 契约）
+        sess.last_actions = Some((player_action.clone(), ai_action.clone()));
+
+        // 4. 执行整回合（玩家 side 0 → action0，AI side 1 → action1）。
+        //    catch_unwind 兜底：引擎结算偶发 panic 时返回错误文案，避免对局 UI 整体崩溃。
+        //    clone：闭包内 move 后 action 仍用于暂停-恢复暂存（pending_actions）。
+        if let Err(e) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            mark_action_reveals(sess, &player_action, &ai_action);
+            sess.engine.execute_turn(&mut sess.state, player_action.clone(), ai_action.clone());
+        })) {
+            let msg = panic_message(&e);
+            return Err(format!("回合结算异常（引擎崩溃）: {msg}"));
+        }
+        // 4.x 回合中暂停处理（对齐 Flutter `_drainAiInteractions`）：
+        // AI 侧交互点自动完成（换人选 HP 最高 / 进化选方向 0 / 技能重选重新决策），
+        // 玩家侧暂停才保存动作 + 返回 pending（前端弹「选择替换精灵/进化方向」后 resolve 接口恢复）。
+        if let Some(pending) = drain_ai_interactions(sess, &player_action, &mut ai_action)? {
+            return Ok(pending);
+        }
+
+        // 4.y 回合真正结算完成：记录敌方（AI）本回合实际指令动作（M4 敌手建模输入）。
+        //     drain 内若发生技能重选（夺目授技）已更新 ai_action → 记录最终实际动作；
+        //     引擎强制换人/进化自动选向不构成敌方策略观测，此处不记录。
+        record_enemy_action(sess, &ai_action);
+
+        // 5. 收集本回合日志
+        let new_log = sess.state.log.clone();
+        if new_log.len() > sess.battle_log.len() {
+            sess.battle_log = new_log.clone();
+        }
+
+        Ok(finish_json(sess))
+    }
+
+    /// 双方手动互搏：提交双方动作并执行一回合（DebugBattle 左右互搏用）。
+    pub fn step_both(side0_action_json: &str, side1_action_json: &str) -> Result<String, String> {
+        // ADR-329 1b：老导出退化为「取默认全局 → 转调显式实现」（1b-4 删除）。
+        let mut guard = session_lock();
+        step_both_in(
+            guard.as_mut().ok_or("No battle started")?,
+            side0_action_json,
+            side1_action_json,
+        )
+    }
+
+    fn step_both_in(
+        sess: &mut SessionState,
+        side0_action_json: &str,
+        side1_action_json: &str,
+    ) -> Result<String, String> {
+        if sess.state.winner.is_some() {
+            return Ok(finish_json(sess));
+        }
+
+        // 2026-10-20（F-145）：若驱动层已在**回合开始**调用 prepare_turn（传动同拍上屏），
+        // 本处跳过 pre-action——否则会二次传动/二次回合开始特性。
+        let prepared_turn = sess.state.turn;
+        let prepared_now = take_prepared_if(sess, prepared_turn);
+        if !prepared_now && sess.engine.execute_pre_action(&mut sess.state) {
+            return Ok(finish_json(sess));
+        }
+        // 1.x 回合开始特性致死（1.8/1.9）→ 暂停等待玩家选择替换精灵（pre-turn 暂停）。
+        // 恢复：battle_resolve_switch 完成换人后，前端重新提交本回合动作（step_both 恢复入口）。
+        if !prepared_now && BattleEngine::is_paused(&sess.state) {
+            return Ok(pending_json(sess));
+        }
+
+        let side0_action = action_from_json(side0_action_json)
+            .ok_or("Invalid side0 action JSON, expect type=use_skill/switch_pet/resonance_only/wait")?;
+        let side1_action = action_from_json(side1_action_json)
+            .ok_or("Invalid side1 action JSON, expect type=use_skill/switch_pet/resonance_only/wait")?;
+
+        // 记录本回合双方实际动作（finish_json 导出 action0/action1，对齐 FFI 契约）
+        sess.last_actions = Some((side0_action.clone(), side1_action.clone()));
+
+        // 共鸣魔法暂停请求（对齐 FFI step_both 同名同义：任一方动作 JSON 顶层带
+        // `"pause_after_resonance": true` 即置位，语义注释见 step）。
+        if [side0_action_json, side1_action_json].iter().any(|s| {
+            serde_json::from_str::<serde_json::Value>(s)
+                .ok()
+                .and_then(|v| v.get("pause_after_resonance").and_then(|x| x.as_bool()))
+                .unwrap_or(false)
+        }) {
+            sess.state.pause_after_resonance = true;
+        }
+
+        // 引擎结算兜底：偶发 panic 时返回错误文案，避免对局 UI 整体崩溃（panic hook 已打印堆栈）
+        if let Err(e) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            mark_action_reveals(sess, &side0_action, &side1_action);
+            sess.engine.execute_turn(&mut sess.state, side0_action.clone(), side1_action.clone());
+        })) {
+            let msg = panic_message(&e);
+            return Err(format!("回合结算异常（引擎崩溃）: {msg}"));
+        }
+        // 4.x 阵亡/脱离换人暂停 → 保存动作 + 返回 pending（前端弹「选择替换精灵」后 battle_resolve_switch 恢复）
+        if BattleEngine::is_paused(&sess.state) {
+            sess.pending_actions = Some((side0_action, side1_action));
+            return Ok(pending_json(sess));
+        }
+        // 4.y 首领化授予额外技能（夺目）→ 技能重选暂停（等待玩家重新选择本回合技能）
+        if sess.state.needs_skill_reselection {
+            sess.pending_actions = Some((side0_action, side1_action));
+            return Ok(pending_json(sess));
+        }
+        // 4.z 分支进化方向暂停（进化之力 + 多首领形态 → 等待玩家选择进化方向）
+        if sess.state.pending_evolution_direction.is_some()
+            && sess.state
+                .pending_evolution_direction
+                .as_ref()
+                .unwrap()
+                .choice
+                .is_none()
+        {
+            sess.pending_actions = Some((side0_action, side1_action));
+            return Ok(pending_json(sess));
+        }
+
+        let new_log = sess.state.log.clone();
+        if new_log.len() > sess.battle_log.len() {
+            sess.battle_log = new_log.clone();
+        }
+
+        Ok(finish_json(sess))
+    }
+
+    /// 提取 panic payload 的字符串消息（&str / String / 兜底 unknown）。
+    fn panic_message(e: &Box<dyn std::any::Any + Send>) -> String {
+        if let Some(s) = e.downcast_ref::<&str>() {
+            s.to_string()
+        } else if let Some(s) = e.downcast_ref::<String>() {
+            s.clone()
+        } else {
+            "unknown panic".to_string()
+        }
+    }
+
+    /// 组装回合结果 JSON（状态 + 全量日志 + 是否结束）。
+    pub(crate) fn finish_json(sess: &SessionState) -> String {
+        let mut state = sess_state_json(sess);
+        let obj = state.as_object_mut().expect("state object");
+        obj.insert(
+            "log".to_string(),
+            serde_json::Value::Array(
+                sess.battle_log.iter().cloned().map(serde_json::Value::String).collect(),
+            ),
+        );
+        obj.insert("finished".to_string(), serde_json::Value::Bool(sess.state.winner.is_some()));
+        // 结构化事件（对齐 FFI finish_json.events 契约，kind 与 battle-server wire 同源）。
+        // 此前 WASM 从不导出 events ⇒ Web 端结构化战报永不达、只能靠文本日志（审计 P1）。
+        obj.insert(
+            "events".to_string(),
+            serde_json::Value::Array(
+                sess.state
+                    .events
+                    .iter()
+                    .enumerate()
+                    .map(|(idx, e)| {
+                        let mut v = boundary_common::snapshot::battle_event_to_json(e);
+                        if let Some(ph) = sess.state.event_phases.get(idx) {
+                            v["phase"] = serde_json::Value::String(ph.clone());
+                        }
+                        v
+                    })
+                    .collect(),
+            ),
+        );
+        // 本回合双方实际执行动作（玩家=action0，AI=action1；对齐 FFI P1-10 契约）。
+        if let Some((a0, a1)) = &sess.last_actions {
+            obj.insert("action0".to_string(), boundary_common::snapshot::battle_action_to_json(a0, true));
+            obj.insert("action1".to_string(), boundary_common::snapshot::battle_action_to_json(a1, true));
+        }
+        state.to_string()
+    }
+
+    /// 敌方（本局 side 1）实际指令动作 → 人类可读名（技能名 / 「换人→精灵名」/「仅共鸣」）。
+    ///
+    /// 供敌手模型（M4）记录展示与倾向识别的 label；技能取当前出场精灵 runtime_skills
+    /// （含首领额外技能）按索引解析，越界兜底「技能{index}」（防御动作来自旧状态）。
+    /// 索引空间 = 行动技能面（含共鸣授予的愿力冲击，2026-10-31 与合法动作同源）。
+    pub(crate) fn enemy_action_label(state: &BattleState, action: &BattleAction) -> String {
+        match action {
+            BattleAction::UseSkill { skill_index, .. } => {
+                battle_core::engine::runtime_skills_for_side(state, 1)
+                    .get(*skill_index)
+                    .map(|s| s.name.clone())
+                    .unwrap_or_else(|| format!("技能{skill_index}"))
+            }
+            BattleAction::SwitchPet { pet_index, .. } => {
+                let name = state.sides[1]
+                    .pets
+                    .get(*pet_index)
+                    .map(|p| p.spec.name.clone())
+                    .unwrap_or_else(|| format!("精灵{pet_index}"));
+                format!("换人→{name}")
+            }
+            BattleAction::ResonanceOnly => "仅共鸣".to_string(),
+            // 等待（眩晕时的空动作）：展示名「等待」。
+            BattleAction::Wait => "等待".to_string(),
+        }
+    }
+
+    /// 记录敌方一次实际指令动作进敌手模型（每回合**真正结算完成**后调用一次，M4）。
+    ///
+    /// 语义对齐 Flutter `recordEnemyAction`：只观测敌方「指令动作」（AI 对战 = MCTS 决策的
+    /// ai_action；在线对战 = 对方经服务器提交的动作），引擎强制动作（阵亡/强制换人/首领
+    /// 进化自动选向）由引擎代劳、不构成敌方策略观测，不记录。
+    ///
+    /// 记录点：step() 的 drain_ai_interactions 返回 None（无玩家暂停、回合完成）之后，
+    /// 以及 resolve_switch / resolve_skill_reselect / resolve_evolution 恢复执行完成之后——
+    /// 玩家侧暂停时回合未结算，不在此记录（避免重复计数）。
+    fn record_enemy_action(sess: &mut SessionState, action: &BattleAction) {
+        let label = enemy_action_label(&sess.state, action);
+        // ADR-122 P2：同帧喂局内习惯统计（身份计数 + 残血分桶，口径③局内动态观测）。
+        sess.enemy_model
+            .observe_with_habit(action.clone(), label, &sess.state, 1);
+    }
+
+    /// AI 无合法动作时的兜底：使用第一只精灵的第一个攻击技能（双保险兜底约定）。
+    // generate_fallback_action：单点实现移至 boundary_common::snapshot（根部 use 导入）。
+
+    /// AI 换人目标：从存活候选中选 HP 比例最高者（对齐 Flutter `_pickAiSwitchTarget` 保守策略）。
+    fn pick_ai_switch_target(state: &BattleState, req: &PendingSwitchRequest) -> usize {
+        let side = &state.sides[req.side_idx];
+        let mut best: Option<(usize, f32)> = None;
+        for &i in &req.alive_indices {
+            let pet = &side.pets[i];
+            let ratio = if pet.max_hp > 0 {
+                pet.current_hp as f32 / pet.max_hp as f32
+            } else {
+                0.0
+            };
+            if best.map_or(true, |(_, r)| ratio > r) {
+                best = Some((i, ratio));
+            }
+        }
+        best.map(|(i, _)| i).unwrap_or(0)
+    }
+
+    /// AI 侧交互点自动处理循环（对齐 Flutter `_drainAiInteractions`）：
+    ///
+    /// AI 对战（step，玩家固定 side 0）回合中引擎暂停属于 **AI 侧** 时自动完成：
+    /// - 换人：选 HP 比例最高者（[pick_ai_switch_target]）
+    /// - 进化方向：自动选方向 0
+    /// - 技能重选（夺目授技）：AI 重新决策（MCTS，基于含额外技能的新状态）
+    ///
+    /// 暂停属于 **玩家侧** 时保存原始动作并返回 pending_json 供前端弹窗；
+    /// 无暂停返回 None（调用方继续 finish_json）。
+    fn drain_ai_interactions(
+        sess: &mut SessionState,
+        action0: &BattleAction,
+        action1: &mut BattleAction,
+    ) -> Result<Option<String>, String> {
+        let mut guard = 0;
+        while guard < 20 {
+            guard += 1;
+            if BattleEngine::is_paused(&sess.state) {
+                // 换人暂停
+                let req_side = sess.state.pending_switch.as_ref().unwrap().side_idx;
+                if req_side == 0 {
+                    sess.pending_actions = Some((action0.clone(), action1.clone()));
+                    return Ok(Some(pending_json(sess)));
+                }
+                let best = {
+                    let req = sess.state.pending_switch.as_ref().unwrap();
+                    pick_ai_switch_target(&sess.state, req)
+                };
+                sess.state.pending_switch.as_mut().unwrap().choice = Some(best);
+            } else if sess
+                .state
+                .pending_evolution_direction
+                .as_ref()
+                .map_or(false, |r| r.choice.is_none())
+            {
+                // 进化方向暂停
+                let req_side = sess.state.pending_evolution_direction.as_ref().unwrap().side_idx;
+                if req_side == 0 {
+                    sess.pending_actions = Some((action0.clone(), action1.clone()));
+                    return Ok(Some(pending_json(sess)));
+                }
+                sess.state.pending_evolution_direction.as_mut().unwrap().choice = Some(0);
+            } else if sess.state.needs_skill_reselection {
+                // 技能重选暂停：从 extra_skills 非空的 side 推断需要重选的一方
+                let side_idx = (0..2)
+                    .find(|&i| sess.state.sides[i].current_pet().has_granted_extra_skills())
+                    .unwrap_or(0);
+                if side_idx == 0 {
+                    sess.pending_actions = Some((action0.clone(), action1.clone()));
+                    return Ok(Some(pending_json(sess)));
+                }
+                // AI 重新决策（MCTS，技能池已含额外技能；Agent 构造单点实现）
+                sess.state.needs_skill_reselection = false;
+                let mut agent = crate::build_mcts_agent(sess.ai_grade.as_str());
+                // ADR-179：重选路径同口径挂对手价值网（side 1，与主决策点一致）。
+                if let Some(ev) = crate::clone_opponent_value_net() {
+                    agent = agent.with_value_evaluator(ev);
+                }
+                let new_ai = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    agent.search(&sess.state, 1)
+                }))
+                .unwrap_or(None)
+                .unwrap_or_else(|| generate_fallback_action(&sess.state, 1));
+                // ADR-135 P3：重选路径同口径套 ghost 风格加权（与主决策点同函数，L1-016）。
+                let new_ai = battle_ai::opponent_sampler::style_mix_action(
+                    sess.ghost_sampler.as_ref(),
+                    sess.ghost_lambda,
+                    new_ai,
+                    &sess.state,
+                    1,
+                    &mut battle_ai::rng::SimpleRng::from_entropy(),
+                );
+                *action1 = new_ai;
+            } else {
+                // 无任何暂停 → 回合正常完成
+                break;
+            }
+            // 恢复执行：读取 choice / 新动作后从暂停阶段继续剩余回合（可能再次暂停 → 循环）
+            mark_action_reveals(sess, &action0, &action1);
+            if let Err(e) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                sess.engine
+                    .execute_turn(&mut sess.state, action0.clone(), action1.clone());
+            })) {
+                let msg = panic_message(&e);
+                return Err(format!("回合结算异常（引擎崩溃）: {msg}"));
+            }
+        }
+        Ok(None)
+    }
+
+    /// 组装暂停结果 JSON（状态 + 全量日志 + finished=false + pending 换人请求）。
+    ///
+    /// pending 契约（前端 battleCore.ts 消费）：
+    /// `{ type:'switch', side_idx, is_faint, pet_name, alive: [可换候选索引] }`。
+    fn pending_json(sess: &SessionState) -> String {
+        let mut state = sess_state_json(sess);
+        let obj = state.as_object_mut().expect("state object");
+        obj.insert(
+            "log".to_string(),
+            serde_json::Value::Array(
+                sess.battle_log.iter().cloned().map(serde_json::Value::String).collect(),
+            ),
+        );
+        obj.insert("finished".to_string(), serde_json::Value::Bool(sess.state.winner.is_some()));
+        let pending = if let Some(req) = &sess.state.pending_switch {
+            let side = &sess.state.sides[req.side_idx];
+            let pet_name = side.current_pet().spec.name.clone();
+            // 候选 = 引擎已裁决的补位候选（规则A 单一实现，2026-11-20）：
+            // 优先用 pending 请求里的 alive_indices（faint_handler / 协议注入刷新已按
+            // 「随机精灵阵亡⇒只留持有者、持有者阵亡⇒随机宠锁死」收窄）；旧实现按
+            // is_active_combatant 重算 ⇒ 会把规则上不可换入的随机宠列给面板。
+            let alive: Vec<usize> = if !req.alive_indices.is_empty() {
+                req.alive_indices.clone()
+            } else {
+                side.faint_switch_candidates()
+            };
+            // 2026-11-10（报错 61）：阵容未揭示时挂起的是「等揭示」而不是换人请求——
+            // 候选为空，前端不得弹替补选择；揭示后引擎在 execute_pre_action 自动续推。
+            let unrevealed = req.source == boundary_common::truth_winner::LINEUP_UNREVEALED_SOURCE;
+            let kind = if unrevealed { "lineup_unrevealed" } else { "switch" };
+            serde_json::json!({
+                "type": kind,
+                "side_idx": req.side_idx,
+                "is_faint": req.is_faint,
+                "pet_name": pet_name,
+                "alive": alive,
+            })
+        } else if sess.state.needs_skill_reselection {
+            // 首领化授予额外技能（夺目）→ 技能重选暂停：
+            // 从 extra_skills 非空的 side 推断需要重选的一方
+            let side_idx = (0..2)
+                .find(|&i| sess.state.sides[i].current_pet().has_granted_extra_skills())
+                .unwrap_or(0);
+            let pet = &sess.state.sides[side_idx].current_pet();
+            let extra: Vec<String> = pet
+                .granted_extra_skills()
+                .iter()
+                .map(|s| s.name.clone())
+                .collect();
+            serde_json::json!({
+                "type": "skill_reselect",
+                "side_idx": side_idx,
+                "pet_name": pet.spec.name.clone(),
+                "extra_skills": extra,
+            })
+        } else if let Some(req) = &sess.state.pending_evolution_direction {
+            // 分支进化方向暂停（进化之力 + 多首领形态 → 等待玩家选择进化方向）
+            // 方向数据：优先取 spec.leader_form_infos（形态名 + 特性 + 属性标签，对齐 Flutter
+            // DevolutionStage）；退化链数据缺失时兜底 req.directions 名称列表。
+            let infos = &sess.state.sides[req.side_idx].current_pet().spec.leader_form_infos;
+            let directions: Vec<serde_json::Value> = if infos.is_empty() {
+                req.directions
+                    .iter()
+                    .map(|n| {
+                        serde_json::json!({ "name": n, "trait_name": null, "types": [] })
+                    })
+                    .collect()
+            } else {
+                infos
+                    .iter()
+                    .map(|f| {
+                        serde_json::json!({
+                            "name": f.name,
+                            "trait_name": f.trait_name,
+                            "types": f.types,
+                        })
+                    })
+                    .collect()
+            };
+            serde_json::json!({
+                "type": "evolution",
+                "side_idx": req.side_idx,
+                "pet_name": sess.state.sides[req.side_idx].current_pet().spec.name.clone(),
+                "directions": directions,
+            })
+        } else {
+            serde_json::Value::Null
+        };
+        obj.insert("pending".to_string(), pending);
+        state.to_string()
+    }
+
+    /// 玩家选择替换精灵后恢复执行（暂停-恢复协议）。
+    ///
+    /// [pet_index]：玩家选择的替补精灵索引。
+    /// - execute_turn 内暂停（pending_actions 有值）：完成换人并携带原始动作继续执行
+    ///   剩余回合阶段（可能再次暂停 → 返回新 pending）。
+    /// - pre-turn 暂停（回合开始特性致死，pending_actions 为空）：仅完成换人，
+    ///   前端随后重新提交本回合动作（step / step_both 恢复入口）。
+    pub fn resolve_switch(pet_index: usize) -> Result<String, String> {
+        // ADR-329 1b：老导出退化为「取默认全局 → 转调显式实现」（1b-4 删除）。
+        let mut guard = session_lock();
+        resolve_switch_in(guard.as_mut().ok_or("No battle started")?, pet_index)
+    }
+
+    fn resolve_switch_in(sess: &mut SessionState, pet_index: usize) -> Result<String, String> {
+        let pending_actions = sess.pending_actions.take();
+        {
+            let req = sess
+                .state
+                .pending_switch
+                .as_mut()
+                .ok_or("No pending switch request")?;
+            // 校验候选合法（规则A 单一实现，2026-11-20）：必须是引擎裁决的补位候选——
+            // 排他闸门 = 存活/非占位/非当前出战 + 随机精灵交换限制（随机宠阵亡⇒只回
+            // 持有者；持有者阵亡⇒随机宠锁死）。旧实现只查前三项 ⇒ 前端误传随机宠
+            // 索引会被放行。
+            let side = &sess.state.sides[req.side_idx];
+            if pet_index >= side.pets.len()
+                || !side.faint_switch_candidates().contains(&pet_index)
+            {
+                return Err(format!("非法换人选择：pet_index={pet_index}"));
+            }
+            req.choice = Some(pet_index);
+        }
+
+        match pending_actions {
+            Some((a0, a1)) => {
+                // execute_turn 内暂停：恢复执行（execute_turn 恢复模式完成换人后从暂停阶段继续）
+                mark_action_reveals(sess, &a0, &a1);
+                if let Err(e) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    sess.engine.execute_turn(&mut sess.state, a0.clone(), a1.clone());
+                })) {
+                    let msg = panic_message(&e);
+                    return Err(format!("换人恢复执行异常（引擎崩溃）: {msg}"));
+                }
+                // 恢复后可能再次暂停（如换入的精灵同回合继续触发阵亡/脱离）
+                if BattleEngine::is_paused(&sess.state) {
+                    sess.pending_actions = Some((a0, a1));
+                    return Ok(pending_json(sess));
+                }
+            }
+            None => {
+                // pre-turn 暂停：仅完成换人，前端随后重新提交本回合动作
+                let req = sess.state.pending_switch.take().unwrap();
+                let choice = req.choice.unwrap();
+                if req.is_faint {
+                    sess.engine
+                        .faint_handler
+                        .complete_faint_switch(&mut sess.state, req.side_idx, choice);
+                } else {
+                    sess.engine.faint_handler.complete_force_switch(
+                        &mut sess.state,
+                        req.side_idx,
+                        choice,
+                        req.trigger_full_entry,
+                        req.skip_new_pet_to_end,
+                        req.clears_stun_eligibility,
+                    );
+                }
+            }
+        }
+
+        // 收集本回合日志
+        let new_log = sess.state.log.clone();
+        if new_log.len() > sess.battle_log.len() {
+            sess.battle_log = new_log.clone();
+        }
+        Ok(finish_json(sess))
+    }
+
+    /// 玩家重新选择本回合技能后恢复对局（夺目额外技能重选暂停-恢复）。
+    ///
+    /// `side_idx` 为需要重选的一方（0/1），`skill_index` 为重新选择的技能索引
+    /// （可指向额外技能 4~6）。
+    ///
+    /// 引擎技能重选暂停点位于技能阶段之前（execute_turn 步骤 2.2，不设置
+    /// turn_resume_step），恢复时技能阶段 is_resume=false、从 actions 重新推导
+    /// 技能行动——因此必须把新技能索引写回对应方的 UseSkill action，
+    /// 同时快照 selected_skill_indices_this_turn（对齐 Dart selectedSkillIndicesThisTurn）。
+    pub fn resolve_skill_reselect(side_idx: usize, skill_index: usize) -> Result<String, String> {
+        // ADR-329 1b：老导出退化为「取默认全局 → 转调显式实现」（1b-4 删除）。
+        let mut guard = session_lock();
+        resolve_skill_reselect_in(
+            guard.as_mut().ok_or("No battle started")?,
+            side_idx,
+            skill_index,
+        )
+    }
+
+    fn resolve_skill_reselect_in(
+        sess: &mut SessionState,
+        side_idx: usize,
+        skill_index: usize,
+    ) -> Result<String, String> {
+        if side_idx >= 2 {
+            return Err(format!("非法 side_idx={side_idx}"));
+        }
+        let pending_actions = sess.pending_actions.take();
+        // 重选技能：把对应方 UseSkill 动作的技能索引替换为重选后的索引
+        //（恢复执行从 SwitchPhase 继续，技能阶段据此重新推导技能行动）。
+        let actions = match pending_actions {
+            Some((mut a0, mut a1)) => {
+                let target = if side_idx == 0 { &mut a0 } else { &mut a1 };
+                if let BattleAction::UseSkill {
+                    skill_index: idx, ..
+                } = target
+                {
+                    *idx = skill_index;
+                }
+                (a0, a1)
+            }
+            None => {
+                // 理论不可达：技能重选暂停时 step/step_both 必然已暂存双方动作。
+                return Err("技能重选恢复：未找到暂存动作".to_string());
+            }
+        };
+        // 清除重选标记 + 快照新技能索引（对齐 Dart 语义，供暂停-恢复读取）。
+        sess.state.needs_skill_reselection = false;
+        sess.state.phase_context.selected_skill_indices_this_turn[side_idx] = Some(skill_index);
+
+        // 恢复执行：从 current_turn_phase（SwitchPhase）继续执行剩余回合阶段。
+        if let Err(e) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            sess.engine.execute_turn(&mut sess.state, actions.0.clone(), actions.1.clone());
+        })) {
+            let msg = panic_message(&e);
+            return Err(format!("技能重选恢复执行异常（引擎崩溃）: {msg}"));
+        }
+        // 恢复后可能再次暂停（阵亡/脱离换人 → 重新暂存动作返回新 pending；
+        // 恢复后又授予额外技能 → 再次技能重选暂停）。
+        if BattleEngine::is_paused(&sess.state) || sess.state.needs_skill_reselection {
+            sess.pending_actions = Some(actions);
+            return Ok(pending_json(sess));
+        }
+
+        // 回合真正结算完成：记录敌方（AI）本回合实际指令动作（M4）。
+        // （该回合在 step 中因玩家侧技能重选挂起，AI 动作当时未记录。）
+        record_enemy_action(sess, &actions.1);
+
+        let new_log = sess.state.log.clone();
+        if new_log.len() > sess.battle_log.len() {
+            sess.battle_log = new_log.clone();
+        }
+        Ok(finish_json(sess))
+    }
+
+    /// 玩家选择进化方向后恢复执行（分支进化方向暂停-恢复）。
+    ///
+    /// [side_idx]：需要选择方向的一方（0/1）。[choice]：玩家选择的方向索引
+    ///（指向 pending_evolution_direction.directions）。设置 choice 后重跑
+    /// execute_turn（恢复模式 2 应用首领化后从 2.1 继续；可能再次暂停）。
+    pub fn resolve_evolution(side_idx: usize, choice: usize) -> Result<String, String> {
+        // ADR-329 1b：老导出退化为「取默认全局 → 转调显式实现」（1b-4 删除）。
+        let mut guard = session_lock();
+        resolve_evolution_in(guard.as_mut().ok_or("No battle started")?, side_idx, choice)
+    }
+
+    fn resolve_evolution_in(
+        sess: &mut SessionState,
+        side_idx: usize,
+        choice: usize,
+    ) -> Result<String, String> {
+        {
+            let req = sess
+                .state
+                .pending_evolution_direction
+                .as_mut()
+                .ok_or("No pending evolution")?;
+            // 校验选择方与暂停请求一致（防御前端误传）。
+            if req.side_idx != side_idx {
+                return Err(format!(
+                    "进化方向请求方不一致：请求 side_idx={}，传入 side_idx={}",
+                    req.side_idx, side_idx
+                ));
+            }
+            // 方向名缺失（退化链数据缺失）时允许默认选择 0（前端兜底提示"无可用进化方向"）。
+            if !req.directions.is_empty() && choice >= req.directions.len() {
+                return Err(format!("非法进化方向索引：{choice}"));
+            }
+            req.choice = Some(choice);
+        }
+        let (a0, a1) = sess
+            .pending_actions
+            .take()
+            .ok_or("No pending evolution")?;
+        mark_action_reveals(sess, &a0, &a1);
+        if let Err(e) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            sess.engine.execute_turn(&mut sess.state, a0.clone(), a1.clone());
+        })) {
+            let msg = panic_message(&e);
+            return Err(format!("进化方向恢复执行异常（引擎崩溃）: {msg}"));
+        }
+        // 恢复后可能再次暂停（阵亡换人 / 夺目授技 / 再次进化）
+        if BattleEngine::is_paused(&sess.state) {
+            sess.pending_actions = Some((a0, a1));
+            return Ok(pending_json(sess));
+        }
+        if sess.state.needs_skill_reselection {
+            sess.pending_actions = Some((a0, a1));
+            return Ok(pending_json(sess));
+        }
+        if sess.state.pending_evolution_direction.is_some()
+            && sess.state
+                .pending_evolution_direction
+                .as_ref()
+                .unwrap()
+                .choice
+                .is_none()
+        {
+            sess.pending_actions = Some((a0, a1));
+            return Ok(pending_json(sess));
+        }
+        // 回合真正结算完成：记录敌方（AI）本回合实际指令动作（M4）。
+        // （该回合在 step 中因玩家侧进化方向暂停挂起，AI 动作当时未记录。）
+        record_enemy_action(sess, &a1);
+        let new_log = sess.state.log.clone();
+        if new_log.len() > sess.battle_log.len() {
+            sess.battle_log = new_log.clone();
+        }
+        Ok(finish_json(sess))
+    }
+
+    /// 对局开始前导入历史行为记录（P0-6 对手建模 · Web 持久化；对齐 FFI
+    /// `load_experience` 同名同义）。
+    ///
+    /// [records_json]：`[{context_key, action_key, timestamp}, ...]`；空串仅重建空库。
+    /// 无活动会话 → false。
+    pub fn load_experience(records_json: &str) -> bool {
+        // ADR-329 1b：老导出退化为「取默认全局 → 转调显式实现」（1b-4 删除）。
+        let mut guard = session_lock();
+        let Some(sess) = guard.as_mut() else {
+            return false;
+        };
+        load_experience_in(sess, records_json)
+    }
+
+    fn load_experience_in(sess: &mut SessionState, records_json: &str) -> bool {
+        sess.experience = battle_ai::ExperienceDB::new();
+        if records_json.trim().is_empty() {
+            return true;
+        }
+        match serde_json::from_str::<Vec<battle_ai::OpponentActionRecord>>(records_json) {
+            Ok(records) => {
+                sess.experience.load_records(&records);
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
+    /// 合并全局先验经验库（对齐 FFI `merge_experience_prior`：分组数据为主、
+    /// 全局先验按 [decay_factor] 衰减并入）。
+    pub fn merge_experience_prior(records_json: &str, decay_factor: f64) -> bool {
+        // ADR-329 1b：老导出退化为「取默认全局 → 转调显式实现」（1b-4 删除）。
+        let mut guard = session_lock();
+        let Some(sess) = guard.as_mut() else {
+            return false;
+        };
+        merge_experience_prior_in(sess, records_json, decay_factor)
+    }
+
+    fn merge_experience_prior_in(
+        sess: &mut SessionState,
+        records_json: &str,
+        decay_factor: f64,
+    ) -> bool {
+        if records_json.trim().is_empty() {
+            return true;
+        }
+        let Ok(records) = serde_json::from_str::<Vec<battle_ai::OpponentActionRecord>>(records_json)
+        else {
+            return false;
+        };
+        let mut prior = battle_ai::ExperienceDB::new();
+        prior.load_records(&records);
+        sess.experience.merge_from(&prior, decay_factor);
+        true
+    }
+
+    /// 对局结束导出本局新增行为记录（对齐 FFI `export_experience`：take 语义，
+    /// 消费后清空；Web 侧落 localStorage，下次对局 load 注入）。
+    pub fn export_experience() -> String {
+        // ADR-329 1b：老导出退化为「取默认全局 → 转调显式实现」（1b-4 删除）。
+        let mut guard = session_lock();
+        let Some(sess) = guard.as_mut() else {
+            return String::new();
+        };
+        export_experience_in(sess)
+    }
+
+    fn export_experience_in(sess: &mut SessionState) -> String {
+        let records = sess.experience.take_records();
+        if records.is_empty() {
+            return String::new();
+        }
+        serde_json::to_string(&records).unwrap_or_default()
+    }
+
+    /// 结束当前对局（清空会话）。
+    pub fn end() -> bool {
+        let mut guard = session_lock();
+        *guard = None;
+        true
+    }
+
+    // paused_awaiting_input：单点实现移至 boundary_common::snapshot（模块 pub use 导入，
+    // 与 FFI 侧实现逐字一致）。
+
+    /// 基于**当前会话状态**搜索最佳动作（P1-15 · 全保真入口，WASM 镜像）。
+    ///
+    /// 与 [crate::search_best_action]（外部快照重播种，r4 后只能按特性初始能量
+    /// 规划）不同：直接在当前进行中会话的 [BattleState] 上跑 MCTS，**保留运行时
+    /// 能量 / HP / 增益减益 / 状态效果全量信息**，供「对战中军师建议」等需要
+    /// 当前回合实际状态的场景使用。
+    ///
+    /// 实现要点（L1-015）：先克隆状态再释放会话锁，避免 MCTS 长时间持锁阻塞
+    /// 同会话的 battle_step / battle_step_both 调用。
+    /// 无活动会话 / 已分胜负 / 引擎暂停等待玩家输入 → None。
+    pub fn search_current_state(side_idx: usize, ai_grade: &str) -> Option<String> {
+        // ADR-329 1b：老导出退化为「取默认全局 → 取快照（随即放锁）→ 转调显式实现」（1b-4 删除）。
+        let state = {
+            let guard = session().lock().ok()?;
+            let sess = guard.as_ref()?;
+            search_current_state_in(sess, side_idx)?
+        };
+        let mut agent = crate::build_mcts_agent(ai_grade);
+        let action = agent.search(&state, side_idx.min(1))?;
+        Some(battle_action_to_json(&action, false).to_string())
+    }
+
+    /// 会话快照（含「暂停等待输入 / ADR-263 推测面」两道闸；`None` = 本拍不出结果）。
+    /// 只克隆状态，MCTS 在锁外跑（见 [search_current_state] 的锁序说明）。
+    fn search_current_state_in(sess: &SessionState, side_idx: usize) -> Option<BattleState> {
+        if paused_awaiting_input(&sess.state) {
+            return None;
+        }
+        // ADR-263：推测面不得进入决策（含 Web 对战助手 / Android 单动作主卡入口）。
+        if !boundary_common::advisor::side_skill_face_calibrated(&sess.state, side_idx.min(1)) {
+            return None;
+        }
+        Some(sess.state.clone())
+    }
+
+    /// [search_current_state_stats] 的会话快照——闸门与 [`search_current_state_in`] 同源
+    /// （ADR-263：推测面不出统计），单点复用，不复制闸门代码。
+    fn search_current_state_stats_in(sess: &SessionState, side_idx: usize) -> Option<BattleState> {
+        search_current_state_in(sess, side_idx)
+    }
+
+    /// 基于**当前会话状态**搜索并导出各动作统计（军师胜率/备选，真实 MCTS 数据）。
+    ///
+    /// 复用 [MctsAgent::search_with_stats]（root 子动作 visits/total_reward）：
+    /// - 返回 JSON 数组字符串：`[{ "action": {...动作JSON}, "visits": N, "win_rate": 0.xx }]`，
+    ///   按 visits 降序（visits 占比即 GTO 混合策略频率的近似）。
+    /// - 无活动会话 / 已分胜负 / 引擎暂停等待玩家输入 → None。
+    pub fn search_current_state_stats(side_idx: usize, ai_grade: &str) -> Option<String> {
+        // ADR-329 1b：老导出退化为「取默认全局 → 取快照（随即放锁）→ 转调显式实现」（1b-4 删除）。
+        let state = {
+            let guard = session().lock().ok()?;
+            let sess = guard.as_ref()?;
+            search_current_state_stats_in(sess, side_idx)?
+        };
+        let mut agent = crate::build_mcts_agent(ai_grade);
+        let stats = agent.search_with_stats(&state, side_idx.min(1))?;
+        let mut rows: Vec<serde_json::Value> = stats
+            .iter()
+            .map(|(action, s)| {
+                let win_rate = if s.visits > 0 {
+                    (s.total_reward / s.visits as f64).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                serde_json::json!({
+                    "action": battle_action_to_json(action, false),
+                    "visits": s.visits,
+                    "win_rate": (win_rate * 1000.0).round() / 1000.0,
+                })
+            })
+            .collect();
+        rows.sort_by(|a, b| {
+            b["visits"]
+                .as_u64()
+                .unwrap_or(0)
+                .cmp(&a["visits"].as_u64().unwrap_or(0))
+        });
+        Some(serde_json::Value::Array(rows).to_string())
+    }
+
+    /// 军师「博弈倾向」：导出本局敌手模型汇总 JSON（无副作用、无 MCTS，即时返回）。
+    ///
+    /// 数据来源：本局对敌方（side 1）**实际指令动作**的贝叶斯观测（M4，见 [EnemyModel]），
+    /// 对齐 Flutter `MctsBattleAdvisor._analyzeTendency` 输出语义：
+    /// `{ observed_turns, history: [{label, kind}], tendency: { primary_style/label,
+    /// primary_probability, secondary_style/label, secondary_probability,
+    /// confidence, confidence_label, suggestion } }`。
+    /// 无活动会话或无敌方观测（未满一回合）→ None。
+    pub fn enemy_model_summary() -> Option<String> {
+        // ADR-329 1b：老导出退化为「取默认全局 → 转调显式实现」（1b-4 删除）。
+        let guard = session().lock().ok()?;
+        enemy_model_summary_in(guard.as_ref()?)
+    }
+
+    fn enemy_model_summary_in(sess: &SessionState) -> Option<String> {
+        if sess.enemy_model.observed_turns() == 0 {
+            return None;
+        }
+        let t = sess.enemy_model.tendency();
+        let history: Vec<serde_json::Value> = sess
+            .enemy_model
+            .history
+            .iter()
+            .map(|h| {
+                serde_json::json!({
+                    "label": h.label,
+                    "kind": h.kind.name(),
+                })
+            })
+            .collect();
+        let round3 = |x: f64| (x * 1000.0).round() / 1000.0;
+        // ADR-135 P1-c：局内习惯聚合快照（"博弈习惯画像"原料；**聚合计数非逐回合轨迹**，
+        // 随对局按 role id 落库——隐私面纪律见 ADR-135 §7）。Top 身份截 8 条防载荷膨胀。
+        let habit = sess.enemy_model.habit_snapshot(8);
+        let habit_top: Vec<serde_json::Value> = habit
+            .top_identities
+            .iter()
+            .map(|(id, count)| serde_json::json!({ "id": id, "count": count }))
+            .collect();
+        Some(
+            serde_json::json!({
+                "observed_turns": sess.enemy_model.observed_turns(),
+                "history": history,
+                "tendency": {
+                    "primary_style": t.primary.name(),
+                    "primary_style_label": t.primary.label(),
+                    "primary_probability": round3(t.primary_probability),
+                    "secondary_style": t.secondary.name(),
+                    "secondary_style_label": t.secondary.label(),
+                    "secondary_probability": round3(t.secondary_probability),
+                    "confidence": t.confidence.name(),
+                    "confidence_label": t.confidence.label(),
+                    "suggestion": t.suggestion,
+                },
+                // ADR-135 P1-c：聚合习惯（不解释语义；档位序 = [攻击, 换人, 其他]）。
+                "habit": {
+                    "schema": battle_ai::enemy_model::HABIT_SNAPSHOT_SCHEMA,
+                    "observedTurns": habit.observed_turns,
+                    "kinds": habit.kind_counts,
+                    "lowHpKinds": habit.low_hp_kind_counts,
+                    "identitiesDistinct": habit.identities_distinct,
+                    "topIdentities": habit_top,
+                }
+            })
+            .to_string(),
+        )
+    }
+
+    /// 敌侧动作对**我方**的威胁等级（对齐 Flutter `_assessThreat`）：
+    /// - 攻击技能按属性克制倍率：>=2.0 high / >1.0 medium / 其他 low；
+    /// - 换人 medium；仅共鸣 low。
+    pub(crate) fn enemy_threat_level(state: &BattleState, action: &BattleAction) -> &'static str {
+        match action {
+            BattleAction::UseSkill { skill_index, .. } => {
+                let my_pet = &state.sides[0].current_pet();
+                // 索引空间 = 行动技能面（含共鸣授予的愿力冲击，与合法动作同源）。
+                let enemy_skills = battle_core::engine::runtime_skills_for_side(state, 1);
+                if let Some(skill) = enemy_skills.get(*skill_index) {
+                    if skill.power > 0 {
+                        let mult = crate::type_multiplier(&skill.r#type, &my_pet.spec.types);
+                        if mult >= 2.0 {
+                            return "high";
+                        }
+                        if mult > 1.0 {
+                            return "medium";
+                        }
+                    }
+                }
+                "low"
+            }
+            BattleAction::SwitchPet { .. } => "medium",
+            BattleAction::ResonanceOnly => "low",
+            // 等待（眩晕时的空动作）：无威胁 → low（与仅共鸣同档）。
+            BattleAction::Wait => "low",
+        }
+    }
+
+    /// 军师「敌方预测」：基于**当前会话状态**对敌侧（side 1）跑 MCTS 搜索，
+    /// 导出 Top-3 最可能动作 + 概率 + 威胁等级 + 置信度（对齐 Flutter
+    /// `_predictEnemyActions`：概率 = visits 占比，置信 = topProb×0.7 +
+    /// min(totalVisits/800,1)×0.3）。
+    ///
+    /// `{ predictions: [{name, probability, threat_level}], confidence }`；
+    /// [ai_grade] 空串时用会话 AI 等级（预测对象即该等级 AI，语义一致）；
+    /// 无活动会话 / 已分胜负 / 引擎暂停等待玩家输入 → None。
+    pub fn enemy_prediction_summary(ai_grade: &str) -> Option<String> {
+        // ADR-329 1b：老导出退化为「取默认全局 → 取快照（随即放锁）→ 转调显式实现」（1b-4 删除）。
+        let (state, grade) = {
+            let guard = session().lock().ok()?;
+            let sess = guard.as_ref()?;
+            enemy_prediction_summary_in(sess, ai_grade)?
+        };
+        let mut agent = crate::build_mcts_agent(&grade);
+        let stats = agent.search_with_stats(&state, 1)?;
+        let total_visits: u64 = stats.values().map(|s| s.visits as u64).sum();
+        // (visits, name, threat_level, probability)
+        let mut entries: Vec<(u64, String, &'static str, f64)> = stats
+            .iter()
+            .map(|(action, s)| {
+                let prob = if total_visits > 0 {
+                    s.visits as f64 / total_visits as f64
+                } else {
+                    0.0
+                };
+                (
+                    s.visits as u64,
+                    enemy_action_label(&state, action),
+                    enemy_threat_level(&state, action),
+                    prob,
+                )
+            })
+            .collect();
+        entries.sort_by(|a, b| b.0.cmp(&a.0));
+        let predictions: Vec<serde_json::Value> = entries
+            .iter()
+            .take(3)
+            .map(|(_, name, threat, prob)| {
+                serde_json::json!({
+                    "name": name,
+                    "probability": (prob * 1000.0).round() / 1000.0,
+                    "threat_level": threat,
+                })
+            })
+            .collect();
+        let top_prob = entries.first().map(|e| e.3).unwrap_or(0.0);
+        let confidence = top_prob * 0.7 + (total_visits as f64 / 800.0).clamp(0.0, 1.0) * 0.3;
+        Some(
+            serde_json::json!({
+                "predictions": predictions,
+                "confidence": (confidence * 1000.0).round() / 1000.0,
+            })
+            .to_string(),
+        )
+    }
+
+    /// 会话快照（含暂停闸 + AI 等级口径解析；`None` = 本拍不出预测）。
+    /// 只克隆状态，MCTS 在锁外跑（见 [enemy_prediction_summary]）。
+    fn enemy_prediction_summary_in(
+        sess: &SessionState,
+        ai_grade: &str,
+    ) -> Option<(BattleState, String)> {
+        if paused_awaiting_input(&sess.state) {
+            return None;
+        }
+        let grade = if ai_grade.is_empty() {
+            sess.ai_grade.clone()
+        } else {
+            ai_grade.to_string()
+        };
+        Some((sess.state.clone(), grade))
+    }
+
+    /// 生成当前会话的 AI 军师建议 JSON（五区块；与 core/ffi `session_advice` 同构）。
+    ///
+    /// 军师实现单源在 `battle-ai::BattleAdvisor::analyze`（L1-016/L1-003，与 FFI 共享同一
+    /// 实现，仅会话容器各自独立——wasm 与 FFI 服务不同宿主进程）；克制解析复用
+    /// [`type_multiplier`]（与 build_engine 引擎注入同一函数，禁双实现漂移）。
+    /// 数据源 = 会话当前状态 + 会话内敌方倾向后验（全保真，P1-15 会话态语义）。
+    /// 无活动会话 / 已分胜负 → None（对齐 FFI 口径；暂停等待玩家输入时 analyze 仍可
+    /// 基于暂停态给出分析，由调用方按需消费）。
+    pub fn advice() -> Option<String> {
+        // ADR-329 1b：老导出退化为「取默认全局 → 取快照 → 放锁计算」（1b-4 删除）。
+        // **锁只在克隆期间持有**：MCTS 要跑数百毫秒，持锁会阻塞协议注入 / 回合推进。
+        let out = {
+            let guard = session().lock().ok()?;
+            advice_snapshot_in(guard.as_ref()?)
+        };
+        advice_from_snapshot(out)
+    }
+
+    /// 军师快照结果：`Done` = 已有结论（终局 `None` / ADR-263 硬闸停发载荷），无需再计算。
+    /// 与 core/ffi `SnapshotOutcome` 同型（ADR-329 1b 双端对称）。
+    enum AdviceSnapshot {
+        Ready(BattleState, battle_ai::EnemyModel, String, [[[bool; 4]; 9]; 2]),
+        Done(Option<String>),
+    }
+
+    /// 取军师快照（克隆完即可放锁；MCTS / rollout 一律不在锁内跑）。
+    fn advice_snapshot_in(sess: &SessionState) -> AdviceSnapshot {
+        if sess.state.winner.is_some() {
+            return AdviceSnapshot::Done(None);
+        }
+        // ADR-263：技能面可信度硬闸——推测面（图鉴/使用率）不得进入决策。
+        // 返回机读停发载荷而非 None：None 会被前端「本地兜底建议」接住，而那条
+        // 兜底同样按 currentPet.skills 挑最高威力技（同一假面）⇒ 必须显式停发。
+        if let Some(payload) =
+            boundary_common::advisor::skill_face_uncalibrated_payload(&sess.state)
+        {
+            return AdviceSnapshot::Done(Some(payload));
+        }
+        AdviceSnapshot::Ready(
+            sess.state.clone(),
+            sess.enemy_model.clone(),
+            sess.ai_grade.clone(),
+            sess.reveals,
+        )
+    }
+
+    /// 由快照计算军师建议（不碰会话、不持锁）。
+    fn advice_from_snapshot(out: AdviceSnapshot) -> Option<String> {
+        let (state, enemy_model, ai_grade, reveals) = match out {
+            AdviceSnapshot::Done(v) => return v,
+            AdviceSnapshot::Ready(state, enemy_model, ai_grade, reveals) => {
+                (state, enemy_model, ai_grade, reveals)
+            }
+        };
+        let (my_ms, max_turns) = grade_config(&ai_grade);
+        let cfg = battle_ai::AdvisorTimeConfig {
+            my_time_ms: my_ms,
+            enemy_time_ms: (my_ms / 4).max(60),
+            max_turns,
+            // ADR-298 D5：Standard/Elite 挂启发式 rollout（Free 保持随机）。
+            use_heuristic_rollout: boundary_common::snapshot::grade_uses_heuristic_rollout(
+                &ai_grade,
+            ),
+        };
+        let mut advisor = battle_ai::BattleAdvisor::new(cfg, crate::type_multiplier, &enemy_model, 0, 1);
+        // ADR-179 A+B：格子岗（cell-net，治换人虚高）+ 叶岗（student，治随机 rollout
+        // artifact）双挂，各 set_reveal 同一曝光快照（红线：两网均 observed 口径）；
+        // 任一缺网 = 该岗回退旧行为。
+        if let Some(ve) = crate::clone_advisor_cell_net() {
+            ve.set_reveal(reveals);
+            advisor = advisor
+                .with_mixing(battle_ai::AdvisorMixingMode::NashValueNet)
+                .with_value_evaluator(ve);
+        }
+        if let Some(ve) = crate::clone_advisor_leaf_net() {
+            ve.set_reveal(reveals);
+            advisor = advisor.with_leaf_evaluator(ve);
+        }
+        let out = advisor.analyze(&state);
+        serde_json::to_string(&out).ok()
+    }
+
+
+    /// ADR-244 D4②：**牺牲计划**枚举（换 A 送掉 → 强制阵亡接 B）。
+    ///
+    /// 返回 `null` = 不适用/无网：已分胜负、正处于补位窗口（优先展示补位候选）、
+    /// 无价值网。否则 `{"plans":[{"sacrifice","successor","winRate"}]}`，
+    /// 只含「A 确实阵亡且接位成功」的计划，按胜率降序（上限 3）。
+    /// 口径：对手动作 = 最高威力技能（1 层对抗近似），估值 = 价值网单点前向。
+    pub fn sacrifice_plans() -> String {
+        // ADR-329 1b：老导出退化为「取默认全局 → 转调显式实现」（1b-4 删除）。
+        let guard = match session().lock() {
+            Ok(g) => g,
+            Err(_) => return "null".to_string(),
+        };
+        let Some(sess) = guard.as_ref() else {
+            return "null".to_string();
+        };
+        sacrifice_plans_in(sess)
+    }
+
+    fn sacrifice_plans_in(sess: &SessionState) -> String {
+        if sess.state.winner.is_some() {
+            return "null".to_string();
+        }
+        if sess
+            .state
+            .pending_switch
+            .as_ref()
+            .is_some_and(|r| r.choice.is_none())
+        {
+            return "null".to_string();
+        }
+        let evaluator = crate::clone_advisor_leaf_net().or_else(crate::clone_advisor_cell_net);
+        let Some(ev) = evaluator else {
+            return "null".to_string();
+        };
+        ev.set_reveal(sess.reveals);
+        let plans =
+            battle_ai::sacrifice_plan::enumerate_sacrifice_plans(&sess.state, 0, Some(&ev), 3);
+        let side = &sess.state.sides[0];
+        let rows: Vec<serde_json::Value> = plans
+            .into_iter()
+            .filter_map(|p| {
+                let sac = side.pets.get(p.sacrifice_index)?.spec.name.clone();
+                let suc = side.pets.get(p.successor_index)?.spec.name.clone();
+                Some(serde_json::json!({
+                    "sacrifice": sac,
+                    "successor": suc,
+                    "winRate": (p.win_rate * 1000.0).round() / 1000.0,
+                }))
+            })
+            .collect();
+        serde_json::json!({ "plans": rows }).to_string()
+    }
+
+    /// ADR-244 D2（2026-10-31）：**阵亡/脱离补位候选**——「换谁上」的建议数据源。
+    ///
+    /// 与 [`Self::advice`] 的分工：`advice` 回答「本回合做什么」，本函数回答
+    /// 「阵亡之后上谁」。二者共用引擎真值：候选 = 引擎 `pending_switch.alive_indices`
+    /// （已排除阵亡/占位/当前出战，含随机精灵持有者过滤），估值 = 会话内已装载的
+    /// 价值网（cell/leaf 岗）对**补位后局面**的 `evaluate_state`——不跑 MCTS（P1 才做），
+    /// 因此 `note` 明示「补位后估值」，禁止冒充全局胜率（L1-019）。
+    ///
+    /// 返回 JSON；`available=false` = 当前不需要补位（无会话 / 已分胜负 /
+    /// 无待决策 / 非我方侧）。无价值网时 `winRate` 为 `null` 且 `source="unranked"`
+    /// （只给 HP/速度等客观事实，不编造胜率）。
+    pub fn switch_options() -> String {
+        // ADR-329 1b：老导出退化为「取默认全局 → 转调显式实现」（1b-4 删除）。
+        let guard = match session().lock() {
+            Ok(g) => g,
+            Err(_) => return r#"{"available":false,"reason":"lock"}"#.to_string(),
+        };
+        let Some(sess) = guard.as_ref() else {
+            return r#"{"available":false,"reason":"no-session"}"#.to_string();
+        };
+        switch_options_in(sess)
+    }
+
+    fn switch_options_in(sess: &SessionState) -> String {
+        if sess.state.winner.is_some() {
+            return r#"{"available":false,"reason":"finished"}"#.to_string();
+        }
+        // 我方补位窗口：`pending_switch` 已设且未选择。
+        let Some(req) = sess
+            .state
+            .pending_switch
+            .as_ref()
+            .filter(|r| r.choice.is_none() && r.side_idx == 0)
+        else {
+            return r#"{"available":false,"reason":"no-pending-switch"}"#.to_string();
+        };
+        let alive = req.alive_indices.clone();
+        let dead_pet = sess
+            .state
+            .sides
+            .get(0)
+            .map(|s| s.current_pet().spec.name.clone())
+            .unwrap_or_default();
+        let reveals = sess.reveals;
+        // 估值器：叶岗（student）优先，其次格子岗（cell-net）；都没有 ⇒ 不排名。
+        let evaluator = crate::clone_advisor_leaf_net().or_else(crate::clone_advisor_cell_net);
+        if let Some(ev) = evaluator.as_ref() {
+            ev.set_reveal(reveals);
+        }
+        let mut rows: Vec<serde_json::Value> = Vec::new();
+        for idx in alive {
+            let pet = match sess.state.sides.get(0).and_then(|s| s.pets.get(idx)) {
+                Some(p) => p,
+                None => continue,
+            };
+            let name = pet.spec.name.clone();
+            let hp_pct = if pet.max_hp > 0 {
+                (pet.current_hp as f64 / pet.max_hp as f64).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let speed = pet.spec.stats.speed;
+            let faint = pet.fainted;
+            let placeholder = pet.is_placeholder;
+            // 逐候选：克隆状态 → 完成补位 → 估值（引擎真值，禁止前端复写规则）。
+            let win_rate = evaluator.as_ref().map(|ev| {
+                let mut st = sess.state.clone();
+                sess.engine
+                    .faint_handler
+                    .complete_faint_switch(&mut st, 0, idx);
+                ev.evaluate_state(&st, 0)
+            });
+            rows.push(serde_json::json!({
+                "pet": name,
+                "petIndex": idx,
+                "hpPct": (hp_pct * 1000.0).round() / 1000.0,
+                "speed": speed,
+                "fainted": faint,
+                "placeholder": placeholder,
+                "winRate": win_rate.map(|v| (v * 1000.0).round() / 1000.0),
+            }));
+        }
+        // 排序：有估值按胜率降序；无估值按 HP% 降序（客观事实，不叫胜率）。
+        if evaluator.is_some() {
+            rows.sort_by(|a, b| {
+                let av = a["winRate"].as_f64().unwrap_or(-1.0);
+                let bv = b["winRate"].as_f64().unwrap_or(-1.0);
+                bv.partial_cmp(&av).unwrap_or(std::cmp::Ordering::Equal)
+            });
+        } else {
+            rows.sort_by(|a, b| {
+                let av = a["hpPct"].as_f64().unwrap_or(-1.0);
+                let bv = b["hpPct"].as_f64().unwrap_or(-1.0);
+                bv.partial_cmp(&av).unwrap_or(std::cmp::Ordering::Equal)
+            });
+        }
+        serde_json::json!({
+            "available": true,
+            "side": "my",
+            "deadPet": dead_pet,
+            "source": if evaluator.is_some() { "value_net" } else { "unranked" },
+            "note": "补位后估值（不含补位后的回合演化）",
+            "candidates": rows,
+        })
+        .to_string()
+    }
+
+    /// E4（ADR-206 D4 · B5 前置）：敌方动作价值表（与 FFI `enemy_action_values`
+    /// 同源：`BattleAdvisor::analyze_enemy_actions` → boundary-common JSON 口径）。
+    /// 返回 `null` = 无会话 / 已分胜负 / 矩阵不可构建（调用方标「暂无价值估算」）。
+    pub fn enemy_action_values() -> String {
+        // ADR-329 1b：老导出退化为「取默认全局 → 取快照 → 放锁计算」（1b-4 删除）。
+        // 锁只在克隆期间持有：建矩阵会跑 rollout，不可持锁（与 [advice] 同序）。
+        let (state, enemy_model, ai_grade, reveals) = match session().lock() {
+            Ok(guard) => match guard.as_ref() {
+                Some(sess) => match enemy_action_values_in(sess) {
+                    Some(snap) => snap,
+                    None => return "null".to_string(),
+                },
+                None => return "null".to_string(),
+            },
+            Err(_) => return "null".to_string(),
+        };
+        let (my_ms, max_turns) = grade_config(&ai_grade);
+        let cfg = battle_ai::AdvisorTimeConfig {
+            my_time_ms: my_ms,
+            enemy_time_ms: (my_ms / 4).max(60),
+            max_turns,
+            // ADR-298 D5：Standard/Elite 挂启发式 rollout（Free 保持随机）。
+            use_heuristic_rollout: boundary_common::snapshot::grade_uses_heuristic_rollout(
+                &ai_grade,
+            ),
+        };
+        let mut advisor =
+            battle_ai::BattleAdvisor::new(cfg, crate::type_multiplier, &enemy_model, 0, 1);
+        if let Some(ve) = crate::clone_advisor_cell_net() {
+            ve.set_reveal(reveals);
+            advisor = advisor
+                .with_mixing(battle_ai::AdvisorMixingMode::NashValueNet)
+                .with_value_evaluator(ve);
+        }
+        if let Some(ve) = crate::clone_advisor_leaf_net() {
+            ve.set_reveal(reveals);
+            advisor = advisor.with_leaf_evaluator(ve);
+        }
+        boundary_common::advisor::enemy_action_values_json(&advisor, &state)
+            .unwrap_or_else(|| "null".to_string())
+    }
+
+    /// 会话快照（`None` = 已分胜负，调用方回 `null`）。克隆完即可放锁，矩阵在锁外建。
+    fn enemy_action_values_in(
+        sess: &SessionState,
+    ) -> Option<(BattleState, battle_ai::EnemyModel, String, [[[bool; 4]; 9]; 2])> {
+        if sess.state.winner.is_some() {
+            return None;
+        }
+        Some((
+            sess.state.clone(),
+            sess.enemy_model.clone(),
+            sess.ai_grade.clone(),
+            sess.reveals,
+        ))
+    }
+
+    /// 对局中「原位补槽」：把某侧某槽的精灵整体替换为识别 / 修正出的确定精灵
+    /// （与 core/ffi `upsert_side_pet` 同名同义，L1-012；台账 E-8 补齐 WASM 侧 G4 注入闭环）。
+    ///
+    /// 实际实现效果（对齐 FFI，2026-09-10 悬浮助手对局补槽语义）：
+    /// - `pet_idx` 必须是该侧**已存在的槽位下标**（占位保位：不追加、不改数组长度），
+    ///   并沿用原槽 `instance_id`；越界 / 无活动会话 / JSON 解析失败 → None；
+    /// - 用快照 `SnapPet` 契约重建该槽 `BattlePetSpec` + `PetBattleState`：满血、
+    ///   初始能量 / 能量上限 / 生命百分比由 `TraitRegistry::default_registry()` 派生
+    ///   （L1-018；与开局 `build_state` 同一注册表——`default_registry` 为确定性纯函数，
+    ///   值同源。upsert 为低频操作（一局至多数次），单次重建可接受，L1-015 例外在此声明）；
+    ///   `is_placeholder` 按入参置位，false 后该槽恢复正常参战；
+    /// - 该槽原有运行时状态（增益 / 能量 / 冷却）随重建清空（语义 = 以修正真值为准）；
+    /// - 同步刷新 `state.skill_pools`（键 = spec.id，旧键移除）与 `state.global_skill_pool`，
+    ///   并对 `team_spec.pets`（静态规格）与 `pets`（运行时态）双写，保证展示与演算一致；
+    /// - 成功返回替换后的完整状态 JSON（`state_to_json`），失败返回 None。
+    pub fn upsert_side_pet(side_idx: usize, pet_idx: usize, pet_json: &str) -> Option<String> {
+        // ADR-329 1b：老导出退化为「取默认全局 → 转调显式实现」（1b-4 删除）。
+        // 入参解析留在取会话之前（解析失败 / 无会话的先后与旧实现一致）。
+        let p: SnapPet = serde_json::from_str(pet_json).ok()?;
+        let mut guard = session().lock().ok()?;
+        upsert_side_pet_in(guard.as_mut()?, side_idx, pet_idx, &p)
+    }
+
+    fn upsert_side_pet_in(
+        sess: &mut SessionState,
+        side_idx: usize,
+        pet_idx: usize,
+        p: &SnapPet,
+    ) -> Option<String> {
+        // 占位保位：仅替换已存在的槽位（不追加、不改数组长度），并沿用原 instance_id。
+        let (instance_id, old_spec_id) = {
+            let pet = sess.state.sides.get(side_idx)?.pets.get(pet_idx)?;
+            (pet.instance_id, pet.spec.id.clone())
+        };
+        // 单只重建 = to_specs 的单元素切片；spec.id 改写为 `{name}_{pet_idx}`（与 FFI build_pet 同构，
+        // 含真实槽位下标，保证与开局其他槽的 id 风格一致）。
+        let registry = battle_core::abilities::TraitRegistry::default_registry();
+        let (mut specs, mut states) = to_specs(std::slice::from_ref(&p), &registry);
+        let mut spec = specs.pop()?;
+        let mut state = states.pop()?;
+        let new_id = format!("{}_{}", p.name, pet_idx);
+        spec.id = new_id.clone();
+        state.spec.id = new_id;
+        state.is_placeholder = p.is_placeholder;
+        state.instance_id = instance_id;
+        // 技能池同步：skill_pools 以 spec.id 为键，名称变化 → 旧键移除、新键写入。
+        sess.state.skill_pools.remove(&old_spec_id);
+        sess.state
+            .skill_pools
+            .insert(spec.id.clone(), spec.skills.clone());
+        for s in &spec.skills {
+            sess.state.global_skill_pool.insert(s.name.clone(), s.clone());
+        }
+        let side = sess.state.sides.get_mut(side_idx)?;
+        // team_spec.pets（静态规格）与 pets（运行时态）双写，避免两处规格不一致。
+        if let Some(slot) = side.team_spec.pets.get_mut(pet_idx) {
+            *slot = spec;
+        }
+        side.pets[pet_idx] = state;
+        // ADR-178：实例锚随真身落槽——入参带 entity ⇒ 登记/更新（揭示换真身、修正
+        // 回注）；**占位降级**（is_placeholder=true，如幻影驱逐）⇒ 摘除锚（防残留旧
+        // 实体键）；无实体信息的非占位 upsert（改名/形态修正/揭示，调用方未带锚）
+        // ⇒ **保留原锚**（同实例语义，锚不随显示名变化）。
+        match p.entity_id {
+            Some(e) => {
+                sess.pet_entity_ids.insert((side_idx, pet_idx), e);
+            }
+            None if p.is_placeholder => {
+                sess.pet_entity_ids.remove(&(side_idx, pet_idx));
+            }
+            None => {}
+        }
+        Some(sess_state_json(sess).to_string())
+    }
+
+    /// 回写技能槽：把横幅 / 技能面板确认的**真实技能**替换进引擎某侧某精灵的技能槽
+    /// （与 core/ffi `replace_runtime_skill` 同名同义，L1-012；台账 E-8）。
+    ///
+    /// 实际实现效果（对齐 FFI 连锁修复「引擎永不推进」根因之一的语义）：
+    /// - `slot_idx < 当前技能数` → 原位替换；`slot_idx == 当前技能数` 且 < 7 → 追加；
+    ///   其余（越界 / 空档 / 无活动会话 / JSON 解析失败）→ None；
+    /// - 同时写 `spec.skills`（`state_to_json` 导出源）与 `carried_skills_override`
+    ///   （`runtime_skills` 演算源），保证展示与战斗演算同步看到真实技能；
+    /// - 能量消耗沿引擎既有规则（威力 > 0 时至少 1）；
+    /// - 成功返回替换后的完整状态 JSON，失败返回 None。
+    pub fn replace_runtime_skill(
+        side_idx: usize,
+        pet_idx: usize,
+        slot_idx: usize,
+        skill_json: &str,
+    ) -> Option<String> {
+        // ADR-329 1b：老导出退化为「取默认全局 → 转调显式实现」（1b-4 删除）。
+        // 入参解析 + 技能规格装配留在取会话之前（与旧实现同序）。
+        let s: SnapSkill = serde_json::from_str(skill_json).ok()?;
+        let spec = BattleSkillSpec {
+            id: s.name.clone(),
+            name: s.name.clone(),
+            power: s.power,
+            r#type: s.type_.clone(),
+            category: s.category.clone(),
+            priority: s.priority,
+            energy_cost: if s.power > 0 { s.energy_cost.max(1) } else { s.energy_cost },
+            // 2026-10-19（实机：滚雪球应对不翻倍 / 械斗传动失效）：旧实现只映射 7 个基础
+            // 字段，`counter_type/transmission/max_hits/is_*` 全部落到 Default —— 客户端
+            // 上报的判定字段被静默丢弃。与 `SnapSkill`/在线 `SkillSpec` 逐字段对齐；
+            // 滚雪球 counter_type、械斗 transmission 等由此保留（L1-018 / L1-019）。
+            max_hits: s.max_hits,
+            has_additional_effects: s.has_additional_effects,
+            transmission: s.transmission,
+            has_burst: s.has_burst,
+            counter_type: s.counter_type,
+            is_combo: s.is_combo,
+            is_interrupt: s.is_interrupt,
+            is_charge_skill: s.is_charge_skill,
+            is_swift: s.is_swift,
+            is_common: s.is_common,
+            qiao_bian_scope: s.qiao_bian_scope,
+            // 技能自带冷却（2026-09-25）：替换入场的技能同样携带自带冷却。
+            self_cooldown: s.self_cooldown,
+        };
+        let mut guard = session().lock().ok()?;
+        replace_runtime_skill_in(guard.as_mut()?, side_idx, pet_idx, slot_idx, spec)
+    }
+
+    fn replace_runtime_skill_in(
+        sess: &mut SessionState,
+        side_idx: usize,
+        pet_idx: usize,
+        slot_idx: usize,
+        spec: BattleSkillSpec,
+    ) -> Option<String> {
+        let side = sess.state.sides.get_mut(side_idx)?;
+        let pet = side.pets.get_mut(pet_idx)?;
+        // 回写目标 = **携带技能**（不含通用的聚能与授予技能）：槽位索引空间与调用方
+        // 一致（0..n，追加最多到 7 槽），且不会把聚能写进 spec.skills（那会污染传动槽位）。
+        let mut skills = pet.carried_skills();
+        if slot_idx < skills.len() {
+            skills[slot_idx] = spec;
+        } else if slot_idx == skills.len() && skills.len() < 7 {
+            skills.push(spec);
+        } else {
+            return None; // 越界（追加超 7 槽 / 空档）：拒绝，交由调用方日志
+        }
+        pet.spec.skills = skills.clone();
+        pet.carried_skills_override = Some(skills);
+        // 追加技能时同步号位顺序；否则 board/preview 的 skill_slot_order 长度落后于
+        // 技能数，传动越界。原位替换不改顺序（传动由引擎每回合自行重排）。
+        if pet.skill_slot_order.len() < pet.spec.skills.len() {
+            for idx in pet.skill_slot_order.len()..pet.spec.skills.len() {
+                pet.skill_slot_order.push(idx as i32);
+            }
+        }
+        Some(sess_state_json(sess).to_string())
+    }
+
+    /// **整面写入**某侧某宠的携带技能面（槽 0..n 全量覆盖，多余槽丢弃）。
+    ///
+    /// 与 `replace_runtime_skill` 的差异 = **面级语义**：后者逐槽替换/追加，引擎原有
+    /// 更长的技能面（图鉴学习面 / 进化追加）会留下尾巴；本函数按入参长度重建整面
+    /// （长度 = 数组长度，≤7），**不残留旧槽**。
+    ///
+    /// 实际实现效果（2026-11-01 实机「场上精灵没变但技能变成图鉴兜底」根因收口）：
+    /// - `skills_json` = `SnapSkill` 数组（1..=7 条）；空数组 / 超 7 条 / 解析失败 /
+    ///   无活动会话 / 下标越界 → None（**不写半面**，调用方保持旧面不变）；
+    /// - `spec.skills`（`state_to_json` 导出源）与 `carried_skills_override`
+    ///   （`runtime_skills` 演算源）写同一份，展示与演算不分叉；
+    /// - `skill_slot_order` 同步到新长度（**截断时一并收缩**，防传动越界）；
+    /// - 能量消耗沿引擎既有规则（威力 > 0 时至少 1）。
+    ///
+    /// 契约与 FFI `set_carried_skills` 同名同义（L1-012 / L1-018）。
+    pub fn set_carried_skills(
+        side_idx: usize,
+        pet_idx: usize,
+        skills_json: &str,
+    ) -> Option<String> {
+        // ADR-329 1b：老导出退化为「取默认全局 → 转调显式实现」（1b-4 删除）。
+        // 入参解析 + 技能规格装配留在取会话之前（与旧实现同序）。
+        let arr: Vec<SnapSkill> = serde_json::from_str(skills_json).ok()?;
+        if arr.is_empty() || arr.len() > 7 {
+            return None;
+        }
+        let specs: Vec<BattleSkillSpec> = arr
+            .iter()
+            .map(|s| {
+                let mut spec = boundary_common::snapshot::to_skill_spec(s);
+                if spec.power > 0 {
+                    spec.energy_cost = spec.energy_cost.max(1);
+                }
+                spec
+            })
+            .collect();
+        let mut guard = session().lock().ok()?;
+        set_carried_skills_in(guard.as_mut()?, side_idx, pet_idx, specs)
+    }
+
+    fn set_carried_skills_in(
+        sess: &mut SessionState,
+        side_idx: usize,
+        pet_idx: usize,
+        specs: Vec<BattleSkillSpec>,
+    ) -> Option<String> {
+        let side = sess.state.sides.get_mut(side_idx)?;
+        let pet = side.pets.get_mut(pet_idx)?;
+        // ★ 2026-11-13 局7 P1-3：**技能集合变化 ⇒ 号位序必须重建**。
+        //
+        // 旧实现只 `retain` 越界下标再补齐（纯长度对齐）——集合换了但长度不变时，
+        // 旧排列被原样继承 ⇒ 用户看到「明明没有任何传动，技能位置却变了」。
+        // 号位序是**相对集合内部下标**的置换，集合一变，任何旧排列都不再有意义。
+        // 规则：集合签名（名字序列）变化即复位自然序；仅内容完全一致才保留传动结果。
+        let before: Vec<String> = pet.spec.skills.iter().map(|s| s.name.clone()).collect();
+        let after: Vec<String> = specs.iter().map(|s| s.name.clone()).collect();
+        let face_changed = before != after;
+        pet.spec.skills = specs.clone();
+        pet.carried_skills_override = Some(specs.clone());
+        // ADR-263：**整面真值写入**才升级可信度——逐槽 `replace_runtime_skill` 不升级
+        // （单槽写入不能证明整面为真）。军师硬闸据此放行。
+        pet.skill_face_source = battle_core::models::SkillFaceSource::Carried;
+        // 单点实现（纯函数）：集合变化 ⇒ 复位自然序；完全一致才保留旧置换。
+        pet.skill_slot_order = battle_core::models::pet_battle_state::PetBattleState::rebuilt_slot_order(
+            &pet.skill_slot_order,
+            &before,
+            specs.len(),
+            &after,
+        );
+        Some(sess_state_json(sess).to_string())
+    }
+
+    /// 预计伤害预览（双侧视角 + 配置不确定性范围；与 FFI `preview_skill_damages_v2`
+    /// 同名同义，L1-012 · 批1 2026-09-22 呈现层闭环）。
+    ///
+    /// 实际实现效果（对齐 FFI，仅会话容器不同）：
+    /// - 视角方由入参指定：`side_idx=0` 该侧当前出战技能打对侧当前出战，
+    ///   `side_idx=1` 反向（威胁预览）；
+    /// - 复用真实引擎公式 `calculate_skill_damage`（effective_stats + damage-core
+    ///   全量公式 + 注入克制表），预览与实际结算同源；
+    /// - 范围输出：`attacker_side == 0`（受击方真实 IV×性格未知）时 Rust 内部
+    ///   **全枚举**（生命/物防/魔防 IV `{0,42,48,54,60}` × 30 档性格 = 3750 组合/技能，
+    ///   `enumerate_defender_stat_variants`），逐变体替换受击方三项属性与 `max_hp`
+    ///   聚合 `hp_percent_min` / `hp_percent_max`；`attacker_side == 1`（受击方配置
+    ///   确定）不枚举，min = max = most；
+    /// - 降级：全枚举不可用（快照未注入种族值 base_stats 全 0）→ min = max = most。
+    ///   FFI 的旧「两极变体」注入通道（`set_enemy_variants`）wasm 容器不存在，
+    ///   故无该回退分支（差异声明，非语义分叉）。
+    ///
+    /// 返回项：`{ index, name, power, type, category, damage, hp_percent,
+    /// hp_percent_min, hp_percent_max, is_choice_skill }`；状态/防御类技能
+    /// damage=0 时 min=max=0。无活动会话 / 越界 → `[]`。
+    /// 1v1 逐技能伤害预览闭包工厂（会话预览与免会话原语共用；引擎全通道：
+    /// 特性威力 hooks / 能量差 flat / 技能乘区 / 条件属性加成 / 真实克制表）。
+    ///
+    /// 2026-10-20（ADR-170 / ADR-171）：**威力构成收敛到辅助函数** `preview_power_modifiers`，
+    /// 与实时结算 `SkillPhaseResolver` 查询同一组引擎口（特性百分比/固定、能力等级威力、
+    /// 天气、印记、下次攻击加成、位置条件）。旧实现只查 `get_power_modifier` + 两处
+    /// power_delta，漏掉 `get_power_percent_delta` / 天气 / 印记 / 能力等级威力 ⇒ 预览
+    /// 伤害系统性偏低，信念观测被误判矛盾。
+    /// E7（ADR-206 D6）：实现本体下沉 `boundary_common::preview::power_modifiers` 单点。
+    fn preview_compute_fn<'a>(
+        state: &'a BattleState,
+        engine: &'a BattleEngine,
+        attacker_side: usize,
+    ) -> impl Fn(
+        &battle_core::models::pet_battle_state::PetBattleState,
+        &battle_core::models::pet_battle_state::PetBattleState,
+    ) -> Vec<(String, i32, String, String, i32, f64, bool, i32, i32, f64, bool, i32, i32)> + 'a {
+        let defender_side = state.opponent_index(attacker_side);
+        move |attacker, defender| {
+            let cond = |sidx: usize, stat: &str| -> f64 {
+                engine
+                    .ability_hooks
+                    .get_conditional_stat_bonus(state, sidx, stat)
+            };
+            // 技能面 = 行动技能面（含共鸣「愿力强化」授予的愿力冲击；与 FFI
+            // `preview_skill_damages_v2` / 合法动作枚举同索引空间，2026-10-31）。
+            battle_core::engine::runtime_skills_for_side(state, attacker_side)
+                .iter()
+                .map(|skill| {
+                    // 2026-10-20（ADR-170 P1,F-186）：预览与实战/反解同源——防御方最终
+                    // 减伤乘区（特性/印记/防御技能）必须进伤害，否则面板预估偏高，
+                    // 信念观测也会与模型区间错位。
+                    let incoming_modifier = {
+                        // 第三参 = 技能系别（不是分类）：绝对秩序/偏振按系别判定。
+                        let base = engine.ability_hooks.get_incoming_damage_modifier(
+                            state,
+                            defender_side,
+                            &skill.r#type,
+                            battle_core::abilities::ability_hooks::DamageSource::MainSkill,
+                            skill.energy_cost.max(0),
+                        );
+                        base * defender
+                            .incoming_damage_multiplier_this_turn
+                            .unwrap_or(1.0)
+                    };
+                    let (power_percent, trait_power, fixed_power, power_mult, effective_power) =
+                        boundary_common::preview::power_modifiers(
+                            state, engine, attacker_side, attacker, skill,
+                        );
+                    let single = engine.calculate_skill_damage(
+                        attacker,
+                        defender,
+                        skill,
+                        attacker_side,
+                        defender_side,
+                        &cond,
+                        power_percent,
+                        trait_power,
+                        None,
+                        incoming_modifier,
+                        fixed_power,
+                        power_mult,
+                        // ADR-334：战斗内预览不采集推演（dbts 见 ADR-334 §5：
+                        // wasm 内联 preview_compute_fn 与 one_skill 收敛待后续批）。
+                        None,
+                    );
+                    // 连击段数 × 单次伤害 = 总伤害（与实时结算同源，L1-018：段数
+                    // 派生只在 Rust）。撕咬（自身 HP<50% +2 段）等条件段数随当前
+                    // 状态实时生效；状态/防御技能 single=0 → 乘后仍 0。
+                    let hit_count = battle_core::SkillPhaseResolver::derive_hit_count(
+                        state, engine, attacker_side, skill,
+                    )
+                    .max(1);
+                    let damage = single.saturating_mul(hit_count);
+                    let hp_percent = if defender.max_hp > 0 {
+                        damage as f64 / defender.max_hp as f64 * 100.0
+                    } else {
+                        0.0
+                    };
+                    // 2026-10-19（用户口径）：应对成功 = **可能性**，不是等对手真用了才显示。
+                    // 引擎应对威力倍率通道 `get_counter_success_power_percent_delta`（滚雪球
+                    // 应对状态 +100% 等）直接进 `power_percent_delta` 演算第二条伤害曲线；
+                    // `counter_capable` = 该技有应对类型/倍率（UI 决定是否呈现该场景）。
+                    let counter_delta = engine
+                        .skill_effect_registry
+                        .resolve(&skill.name)
+                        .map(|e| e.get_counter_success_power_percent_delta(state, attacker_side, skill))
+                        .unwrap_or(0.0);
+                    let counter_single = if counter_delta != 0.0 {
+                        engine.calculate_skill_damage(
+                            attacker,
+                            defender,
+                            skill,
+                            attacker_side,
+                            defender_side,
+                            &cond,
+                            power_percent + counter_delta,
+                            trait_power,
+                            None,
+                            incoming_modifier,
+                            fixed_power,
+                            power_mult,
+                            // 应对场景不采集推演。
+                            None,
+                        )
+                    } else {
+                        single
+                    };
+                    let counter_damage = counter_single.saturating_mul(hit_count);
+                    let counter_hp_percent = if defender.max_hp > 0 {
+                        counter_damage as f64 / defender.max_hp as f64 * 100.0
+                    } else {
+                        0.0
+                    };
+                    let counter_capable = (!skill.counter_type.is_empty()
+                        && skill.counter_type != "none")
+                        || counter_delta != 0.0;
+                    // 2026-10-20（ADR-170/落雷显示）：面板需要看到**有效威力/永久增量**
+                    // （落雷 35→75→115），而不是永远显示图鉴基础 35。
+                    let power_delta = attacker.skill_power_delta(skill);
+                    (
+                        skill.name.clone(),
+                        skill.power,
+                        skill.r#type.clone(),
+                        skill.category.clone(),
+                        damage,
+                        (hp_percent * 10.0).round() / 10.0,
+                        is_choice_skill(&skill.name),
+                        hit_count,
+                        counter_damage,
+                        (counter_hp_percent * 10.0).round() / 10.0,
+                        counter_capable,
+                        effective_power,
+                        power_delta,
+                    )
+                })
+                .collect()
+        }
+    }
+
+    /// 免会话原语：1v1 快照 → 当前出战精灵逐技能伤害（特性全通道生效）。
+    pub fn preview_damage_between(snap_json: &str) -> Result<String, String> {
+        let snap = serde_json::from_str::<SnapBattle>(snap_json)
+            .map_err(|e| format!("Invalid snapshot JSON: {e}"))?;
+        let mut state = build_state(&snap);
+        let engine = BattleEngine::new(None, None, crate::type_multiplier);
+        let compute = preview_compute_fn(&state, &engine, 0);
+        let attacker = state.sides[0].pets.get(state.sides[0].current_idx);
+        let defender = state.sides[1].pets.get(state.sides[1].current_idx);
+        let (Some(attacker), Some(defender)) = (attacker, defender) else {
+            return Ok("[]".to_string());
+        };
+        // ★ 2026-11-20（局26 实机实证：方舟死后引擎 current 仍指亡宠，伤害预估/换人行派生
+        // 全用死宠算）：任一侧 current 不可战（阵亡/占位）⇒ 预览为空——「待换人窗口」没有
+        // 有意义的预估（L1-019：不知道攻击者是谁就说不知道）。
+        if !attacker.is_active_combatant() || !defender.is_active_combatant() {
+            return Ok("[]".to_string());
+        }
+        let rows = compute(attacker, defender);
+        let result: Vec<serde_json::Value> = rows
+            .into_iter()
+            .map(|(name, power, ty, category, damage, hp_percent, choice, hit_count, counter_damage, counter_hp_percent, counter_capable, effective_power, power_delta)| {
+                serde_json::json!({
+                    "name": name, "power": power, "type": ty, "category": category,
+                    "damage": damage, "hp_percent": hp_percent, "is_choice_skill": choice,
+                    "hit_count": hit_count,
+                    "counter_damage": counter_damage,
+                    "counter_hp_percent": counter_hp_percent,
+                    "counter_hp_percent_min": counter_hp_percent,
+                    "counter_hp_percent_max": counter_hp_percent,
+                    "counter_capable": counter_capable,
+                    "effective_power": effective_power,
+                    "power_delta": power_delta,
+                })
+            })
+            .collect();
+        Ok(serde_json::Value::Array(result).to_string())
+    }
+
+    /// 替补入场预估（ADR-383）：克隆状态 → 触发入场特性 → 必要时假设进化之力 →
+    /// 引擎真实公式逐技能预估。只读，不改真实对局。
+    pub fn bench_entry_preview(side: &str, pet_idx: usize, assume_evolution: bool) -> String {
+        let Ok(guard) = session().lock() else {
+            return bench_preview_unsupported("session lock");
+        };
+        let Some(sess) = guard.as_ref() else {
+            return bench_preview_unsupported("no session");
+        };
+        // 与 `battle_skill_board` 同口径：'my' = home 方，'enemy' = 对立侧。
+        let home = sess.state.home_side_idx.unwrap_or(0).min(1);
+        let side_idx = if side == "enemy" { 1 - home } else { home };
+        let preview = boundary_common::preview::bench_entry_preview(
+            &sess.state,
+            &sess.engine,
+            side_idx,
+            pet_idx,
+            assume_evolution,
+        );
+        serde_json::to_string(&preview).unwrap_or_else(|_| bench_preview_unsupported("serialize"))
+    }
+
+    fn bench_preview_unsupported(reason: &str) -> String {
+        serde_json::json!({
+            "supported": false,
+            "reason": reason,
+            "projected_level": 0,
+            "base_level": 0,
+            "trait_name": null,
+            "original_trait_name": null,
+            "changed": false,
+            "assumed_evolution": false,
+            "branch_pending": false,
+            "incoming_multiplier": 1.0,
+            "rows": []
+        })
+        .to_string()
+    }
+
+    /// ADR-404 G+H：「该侧第 `attacker_pet_idx` 只精灵对对方第 `defender_pet_idx` 只精灵使用
+    /// `skills_json`（`[SnapSkill 形状]`）」的预估——候选技能**不在携带面**、受击方**在场下**
+    /// 都能算（随机技候选按对所选精灵的预估排序用）。只读，不改真实对局。
+    ///
+    /// 返回 `{"ok":true,"rows":[{name,power,type,category,damage,hp_percent,counter_damage,
+    /// counter_hp_percent,hit_count,counter_capable}]}`（与入参同序同长）；
+    /// 无会话 / 任一只不可战 / 入参非法 ⇒ `{"ok":false,"reason":…}`（调用方如实显示不可算）。
+    pub fn preview_skills_against(
+        side: &str,
+        attacker_pet_idx: usize,
+        defender_pet_idx: usize,
+        skills_json: &str,
+    ) -> String {
+        let Ok(skills) = serde_json::from_str::<Vec<SnapSkill>>(skills_json) else {
+            return serde_json::json!({ "ok": false, "reason": "invalid skills_json" }).to_string();
+        };
+        let Ok(guard) = session().lock() else {
+            return serde_json::json!({ "ok": false, "reason": "no session lock" }).to_string();
+        };
+        let Some(sess) = guard.as_ref() else {
+            return serde_json::json!({ "ok": false, "reason": "no session" }).to_string();
+        };
+        let home = sess.state.home_side_idx.unwrap_or(0).min(1);
+        let side_idx = if side == "enemy" { 1 - home } else { home };
+        preview_skills_against_in(sess, side_idx, attacker_pet_idx, defender_pet_idx, &skills)
+    }
+
+    fn preview_skills_against_in(
+        sess: &SessionState,
+        side_idx: usize,
+        attacker_pet_idx: usize,
+        defender_pet_idx: usize,
+        skills: &[SnapSkill],
+    ) -> String {
+        let specs: Vec<battle_core::BattleSkillSpec> =
+            skills.iter().map(boundary_common::snapshot::to_skill_spec).collect();
+        let Some(outcomes) = boundary_common::preview::skills_against(
+            &sess.state,
+            &sess.engine,
+            side_idx,
+            attacker_pet_idx,
+            defender_pet_idx,
+            &specs,
+        ) else {
+            return serde_json::json!({ "ok": false, "reason": "pet not combatant" }).to_string();
+        };
+        let rows: Vec<serde_json::Value> = specs
+            .iter()
+            .zip(outcomes)
+            .map(|(skill, outcome)| {
+                serde_json::json!({
+                    "name": skill.name,
+                    "power": skill.power,
+                    "type": skill.r#type,
+                    "category": skill.category,
+                    "damage": outcome.damage,
+                    "hp_percent": outcome.hp_percent,
+                    "counter_damage": outcome.counter_damage,
+                    "counter_hp_percent": outcome.counter_hp_percent,
+                    "hit_count": outcome.hit_count,
+                    "counter_capable": outcome.counter_capable,
+                })
+            })
+            .collect();
+        serde_json::json!({ "ok": true, "rows": rows }).to_string()
+    }
+
+    /// ADR-404 G+H：敌方愿力冲击「威胁最高」（用户 2026-11-25 口径：游戏内不可见敌方血脉 ⇒
+    /// 不读取，对全部属性各算一遍取应对成功伤害最大者，随结果带回属性供界面标注）。
+    /// 返回 `{"ok":true,"element","damage","hp_percent","counter_damage","counter_hp_percent"}`；
+    /// 首领血脉 / 无系别血脉资格 / 不可战 / 无会话 ⇒ `{"ok":false,"reason":…}`。
+    pub fn preview_wish_threat(side: &str, attacker_pet_idx: usize, defender_pet_idx: usize) -> String {
+        let Ok(guard) = session().lock() else {
+            return serde_json::json!({ "ok": false, "reason": "no session lock" }).to_string();
+        };
+        let Some(sess) = guard.as_ref() else {
+            return serde_json::json!({ "ok": false, "reason": "no session" }).to_string();
+        };
+        let home = sess.state.home_side_idx.unwrap_or(0).min(1);
+        let side_idx = if side == "enemy" { 1 - home } else { home };
+        preview_wish_threat_in(sess, side_idx, attacker_pet_idx, defender_pet_idx)
+    }
+
+    fn preview_wish_threat_in(
+        sess: &SessionState,
+        side_idx: usize,
+        attacker_pet_idx: usize,
+        defender_pet_idx: usize,
+    ) -> String {
+        match boundary_common::preview::wish_strike_threat(
+            &sess.state,
+            &sess.engine,
+            side_idx,
+            attacker_pet_idx,
+            defender_pet_idx,
+        ) {
+            Some(threat) => serde_json::json!({
+                "ok": true,
+                "element": threat.element,
+                "damage": threat.outcome.damage,
+                "hp_percent": threat.outcome.hp_percent,
+                "counter_damage": threat.outcome.counter_damage,
+                "counter_hp_percent": threat.outcome.counter_hp_percent,
+            })
+            .to_string(),
+            None => serde_json::json!({
+                "ok": false,
+                "reason": "wish strike not granted or pet not combatant",
+            })
+            .to_string(),
+        }
+    }
+
+    pub fn preview_skill_damages(side_idx: usize) -> String {
+        // ADR-329 1b：老导出退化为「取默认全局 → 转调显式实现」（1b-4 删除）。
+        let Ok(guard) = session().lock() else {
+            return "[]".to_string();
+        };
+        let Some(sess) = guard.as_ref() else {
+            return "[]".to_string();
+        };
+        preview_skill_damages_in(sess, side_idx)
+    }
+
+    fn preview_skill_damages_in(sess: &SessionState, side_idx: usize) -> String {
+        let state = &sess.state;
+        let engine = &sess.engine;
+        let attacker_side = side_idx.min(1);
+        let defender_side = state.opponent_index(attacker_side);
+        let attacker = state
+            .sides
+            .get(attacker_side)
+            .and_then(|s| s.pets.get(s.current_idx));
+        let defender = state
+            .sides
+            .get(defender_side)
+            .and_then(|s| s.pets.get(s.current_idx));
+        let (Some(attacker), Some(defender)) = (attacker, defender) else {
+            return "[]".to_string();
+        };
+        // ★ 2026-11-20：任一侧 current 不可战（阵亡/占位）⇒ 空预览（死宠不算伤害）。
+        if !attacker.is_active_combatant() || !defender.is_active_combatant() {
+            return "[]".to_string();
+        }
+        let compute = preview_compute_fn(state, engine, attacker_side);
+
+        // 最可能：当前会话状态（开局注入的最佳匹配配置）
+        let most = compute(attacker, defender);
+        if most.is_empty() {
+            return "[]".to_string();
+        }
+
+        // 范围来源（对齐 FFI D7/D10/D12）：受击方 = 对立侧（真实配置未知）→ 全枚举。
+        let mut samples: Vec<Vec<f64>> = Vec::new(); // 每变体一行 hp_percent 序列
+        let mut counter_samples: Vec<Vec<f64>> = Vec::new(); // 应对成功 hp_percent 序列
+        if attacker_side == 0 {
+            // 信念收窄（ADR-097 P3 · D4）：受击方（敌方）存在信念解集 ⇒ 用信念两极
+            // 替代 IV×性格全枚举（3750 组合 → 2 次演算，区间随观测单调收窄；
+            // most 维持现状口径）。无信念 ⇒ 全枚举不变（向后兼容）。
+            let defender_slot = sess.state.sides[defender_side].current_idx;
+            let belief_extremes = sess
+                .enemy_beliefs
+                .get(&(defender_side, defender_slot))
+                .and_then(|b| b.solutions.as_ref())
+                .and_then(|sols| {
+                    damage_core::stat_reverse::belief_stat_extremes(
+                        &damage_core::PetBaseStats::new(
+                            defender.spec.base_stats.hp,
+                            defender.spec.base_stats.attack,
+                            defender.spec.base_stats.magic_attack,
+                            defender.spec.base_stats.defense,
+                            defender.spec.base_stats.magic_defense,
+                            defender.spec.base_stats.speed,
+                        ),
+                        sols,
+                        damage_core::RoundingMode::Normal,
+                    )
+                });
+            match belief_extremes {
+                Some((min, max)) => {
+                    for stats in [min, max] {
+                        let (a, mut d) = (attacker.clone(), defender.clone());
+                        d.spec.stats = battle_core::models::battle_pet_spec::PetStatsSpec {
+                            hp: stats.hp,
+                            attack: stats.attack,
+                            magic_attack: stats.magic_attack,
+                            defense: stats.defense,
+                            magic_defense: stats.magic_defense,
+                            speed: stats.speed,
+                        };
+                        d.max_hp = stats.hp.max(1);
+                        let rows = compute(&a, &d);
+                        samples.push(rows.iter().map(|e| e.5).collect());
+                        counter_samples.push(rows.iter().map(|e| e.9).collect());
+                    }
+                }
+                None => {
+                    let enumerated = battle_core::engine::battle_engine::enumerate_defender_stat_variants(
+                        &damage_core::PetBaseStats::new(
+                            defender.spec.base_stats.hp,
+                            defender.spec.base_stats.attack,
+                            defender.spec.base_stats.magic_attack,
+                            defender.spec.base_stats.defense,
+                            defender.spec.base_stats.magic_defense,
+                            defender.spec.base_stats.speed,
+                        ),
+                        &defender.spec.stats,
+                        std::slice::from_ref(&defender.spec.trait_name),
+                        // ADR-341：候选面板按**实战等级**（协议 f91 / 引擎三通道），此前恒 60 级。
+                        defender.battle_level(),
+                    );
+                    for v in enumerated {
+                        let (a, mut d) = (attacker.clone(), defender.clone());
+                        d.spec.stats = v.stats;
+                        d.max_hp = v.stats.hp.max(1);
+                        let rows = compute(&a, &d);
+                        samples.push(rows.iter().map(|e| e.5).collect());
+                        counter_samples.push(rows.iter().map(|e| e.9).collect());
+                    }
+                }
+            }
+        } else {
+            // 2026-10-13 用户口径：**敌方技能伤害预估也必须有范围**——攻击方（敌方）
+            // 真实配置未知（物攻/魔攻 IV×性格）是伤害的不确定性来源，旧「受击方配置
+            // 确定不枚举 ⇒ min=max=most」恒点不符合实际。信念两极优先（更窄），无信念
+            // 走攻击方全枚举；我方受击配置已知固定不参与枚举。
+            let attacker_slot = sess.state.sides[attacker_side].current_idx;
+            let belief_extremes = sess
+                .enemy_beliefs
+                .get(&(attacker_side, attacker_slot))
+                .and_then(|b| b.solutions.as_ref())
+                .and_then(|sols| {
+                    damage_core::stat_reverse::belief_stat_extremes(
+                        &damage_core::PetBaseStats::new(
+                            attacker.spec.base_stats.hp,
+                            attacker.spec.base_stats.attack,
+                            attacker.spec.base_stats.magic_attack,
+                            attacker.spec.base_stats.defense,
+                            attacker.spec.base_stats.magic_defense,
+                            attacker.spec.base_stats.speed,
+                        ),
+                        sols,
+                        damage_core::RoundingMode::Normal,
+                    )
+                });
+            match belief_extremes {
+                Some((min, max)) => {
+                    for stats in [min, max] {
+                        let (mut a, d) = (attacker.clone(), defender.clone());
+                        a.spec.stats = battle_core::models::battle_pet_spec::PetStatsSpec {
+                            hp: stats.hp,
+                            attack: stats.attack,
+                            magic_attack: stats.magic_attack,
+                            defense: stats.defense,
+                            magic_defense: stats.magic_defense,
+                            speed: stats.speed,
+                        };
+                        let rows = compute(&a, &d);
+                        samples.push(rows.iter().map(|e| e.5).collect());
+                        counter_samples.push(rows.iter().map(|e| e.9).collect());
+                    }
+                }
+                None => {
+                    let enumerated =
+                        battle_core::engine::battle_engine::enumerate_attacker_stat_variants(
+                            &damage_core::PetBaseStats::new(
+                                attacker.spec.base_stats.hp,
+                                attacker.spec.base_stats.attack,
+                                attacker.spec.base_stats.magic_attack,
+                                attacker.spec.base_stats.defense,
+                                attacker.spec.base_stats.magic_defense,
+                                attacker.spec.base_stats.speed,
+                            ),
+                            &attacker.spec.stats,
+                            std::slice::from_ref(&attacker.spec.trait_name),
+                            // ADR-341：候选面板按**实战等级**（协议 f91 / 引擎三通道），此前恒 60 级。
+                            attacker.battle_level(),
+                        );
+                    for v in enumerated {
+                        let (mut a, d) = (attacker.clone(), defender.clone());
+                        a.spec.stats = v.stats;
+                        let rows = compute(&a, &d);
+                        samples.push(rows.iter().map(|e| e.5).collect());
+                        counter_samples.push(rows.iter().map(|e| e.9).collect());
+                    }
+                }
+            }
+        }
+
+        let result: Vec<serde_json::Value> = most
+            .into_iter()
+            .enumerate()
+            .map(|(idx, (name, power, ty, category, damage, hp_percent, choice, hit_count, counter_damage, counter_hp_percent, counter_capable, effective_power, power_delta))| {
+                let mut mn = hp_percent;
+                let mut mx = hp_percent;
+                if hp_percent > 0.0 {
+                    for s in &samples {
+                        let v = s.get(idx).copied().unwrap_or(hp_percent);
+                        mn = mn.min(v);
+                        mx = mx.max(v);
+                    }
+                }
+                let mut cmn = counter_hp_percent;
+                let mut cmx = counter_hp_percent;
+                if counter_hp_percent > 0.0 {
+                    for s in &counter_samples {
+                        let v = s.get(idx).copied().unwrap_or(counter_hp_percent);
+                        cmn = cmn.min(v);
+                        cmx = cmx.max(v);
+                    }
+                }
+                serde_json::json!({
+                    "index": idx,
+                    "name": name,
+                    "power": power,
+                    "type": ty,
+                    "category": category,
+                    "damage": damage,
+                    "hp_percent": hp_percent,
+                    "hp_percent_min": mn,
+                    "hp_percent_max": mx,
+                    "counter_damage": counter_damage,
+                    "counter_hp_percent": counter_hp_percent,
+                    "counter_hp_percent_min": cmn,
+                    "counter_hp_percent_max": cmx,
+                    "counter_capable": counter_capable,
+                    "is_choice_skill": choice,
+                    "hit_count": hit_count,
+                    "effective_power": effective_power,
+                    "power_delta": power_delta,
+                })
+            })
+            .collect();
+        serde_json::Value::Array(result).to_string()
+    }
+
+    /// E1：假设技能三场景预览（ADR-206 D6 · P0）。
+    ///
+    /// 一次调用返回：normal（直接命中 most/min/max）+ after_defense（按候选
+    /// 防御技逐条：引擎减伤通道演算，非前端乘算）+ counter（本技能应对成功
+    /// 场景）。技能不在 runtime_skills 也可预览（敌方候选 / 随机假设）。
+    ///
+    /// 入参：
+    /// - `attacker_side`：0/1 视角方；
+    /// - `skill_json`：SnapSkill 形状（name/power/type/category/energy_cost/…）；
+    /// - `defense_candidates_json`：`[{"name":"硬化","reduction":0.35}]`。
+    ///
+    /// 返回 `{ok, range_source, normal{...}, counter{...}|null,
+    /// after_defense:[{name, reduction, damage, hp_percent, hp_percent_min,
+    /// hp_percent_max}]}`；无会话/解析失败 → `{"ok":false,"reason":...}`。
+    pub fn preview_skill_variants(
+        attacker_side: usize,
+        skill_json: &str,
+        defense_candidates_json: &str,
+    ) -> String {
+        // ADR-329 1b：老导出退化为「取默认全局 → 转调显式实现」（1b-4 删除）。
+        // 入参解析留在取会话之前（解析失败文案与「无会话」不同，顺序不可换）。
+        #[derive(serde::Deserialize)]
+        struct DefenseCandidate {
+            name: String,
+            reduction: f64,
+        }
+        let Ok(skill_snap) = serde_json::from_str::<SnapSkill>(skill_json) else {
+            return serde_json::json!({"ok": false, "reason": "invalid skill_json"}).to_string();
+        };
+        let defense: Vec<DefenseCandidate> =
+            serde_json::from_str(defense_candidates_json).unwrap_or_default();
+        let defense_rows: Vec<(String, f64)> =
+            defense.into_iter().map(|d| (d.name, d.reduction)).collect();
+        let Ok(guard) = session().lock() else {
+            return serde_json::json!({"ok": false, "reason": "no session lock"}).to_string();
+        };
+        let Some(sess) = guard.as_ref() else {
+            return serde_json::json!({"ok": false, "reason": "no session"}).to_string();
+        };
+        preview_skill_variants_in(sess, attacker_side, &skill_snap, defense_rows)
+    }
+
+    fn preview_skill_variants_in(
+        sess: &SessionState,
+        attacker_side: usize,
+        skill_snap: &SnapSkill,
+        defense_rows: Vec<(String, f64)>,
+    ) -> String {
+        let state = &sess.state;
+        let engine = &sess.engine;
+        let attacker_side = attacker_side.min(1);
+        let defender_side = state.opponent_index(attacker_side);
+        let attacker = state
+            .sides
+            .get(attacker_side)
+            .and_then(|s| s.pets.get(s.current_idx));
+        let defender = state
+            .sides
+            .get(defender_side)
+            .and_then(|s| s.pets.get(s.current_idx));
+        let (Some(attacker), Some(defender)) = (attacker, defender) else {
+            return serde_json::json!({"ok": false, "reason": "no active pet"}).to_string();
+        };
+        // ★ 2026-11-20：任一侧 current 不可战 ⇒ 无变体预览（死宠不入演算）。
+        if !attacker.is_active_combatant() || !defender.is_active_combatant() {
+            return serde_json::json!({"ok": false, "reason": "active pet not combatant"}).to_string();
+        }
+        let skill = boundary_common::snapshot::to_skill_spec(skill_snap);
+
+        // E1 单点（boundary-common::preview）：变体来源、三场景演算与 JSON 形状
+        // 全部共享，wasm/ffi 只做「取会话 + 解析入参」薄壳（L1-016）。
+        // 配置未知侧 = home 的对立侧（客户端视角恒为 side 1；home 侧配置已知）。
+        let unknown_side = state.opponent_index(state.home_side_idx.unwrap_or(0));
+        let slot = state.sides.get(unknown_side).map(|s| s.current_idx).unwrap_or(0);
+        let solutions = sess
+            .enemy_beliefs
+            .get(&(unknown_side, slot))
+            .and_then(|b| b.solutions.as_ref())
+            .map(|v| v.as_slice());
+        let variants = boundary_common::preview::unknown_stat_variants(
+            state,
+            unknown_side,
+            solutions,
+            &[],
+        );
+        // 受击方若是我方（attacker_side==1）⇒ 变体作用在攻击方，仍由 side 判定。
+        let out = boundary_common::preview::skill_variants(
+            state,
+            engine,
+            attacker_side,
+            attacker,
+            defender,
+            &skill,
+            &defense_rows,
+            &variants,
+        );
+        out.to_json().to_string()
+    }
+
+    /// 愿力冲击呈现视图（ADR-313 D1~D4；FFI `wish_strike_view_json` 同名同义）。
+    ///
+    /// `confirmed=true` = 我方确证通道；`false` = 敌方威胁投影（**不读敌方血脉**，D5）。
+    /// `inputs_json` 同 FFI：`{"bloodElement","resonance","evolutionObserved",
+    /// "healObserved","observedElement","tieSeed"}`，缺键按缺省（不猜）。
+    pub fn wish_strike_view(side_idx: usize, confirmed: bool, inputs_json: &str) -> String {
+        // ADR-329 1b：老导出退化为「取默认全局 → 转调显式实现」（1b-4 删除）。
+        // 入参解析留在取会话之前（解析失败文案与「无会话」不同，顺序不可换）。
+        let Some(inputs) = wish_strike_inputs(inputs_json) else {
+            return r#"{"available":false,"reason":"invalid_input"}"#.to_string();
+        };
+        let Ok(guard) = session().lock() else {
+            return r#"{"available":false,"reason":"locked"}"#.to_string();
+        };
+        let Some(sess) = guard.as_ref() else {
+            return r#"{"available":false,"reason":"no_session"}"#.to_string();
+        };
+        wish_strike_view_in(sess, side_idx, confirmed, &inputs)
+    }
+
+    /// 解析 [`wish_strike_view`] 入参（缺键按缺省，不猜；`None` = 非法 JSON）。
+    fn wish_strike_inputs(
+        inputs_json: &str,
+    ) -> Option<boundary_common::wish_strike::WishStrikeInputs> {
+        let parsed: serde_json::Value = serde_json::from_str(inputs_json).ok()?;
+        let text = |key: &str| -> Option<String> {
+            parsed
+                .get(key)
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+                .filter(|s| !s.is_empty())
+        };
+        let flag = |key: &str| -> bool {
+            parsed.get(key).and_then(|v| v.as_bool()).unwrap_or(false)
+        };
+        Some(boundary_common::wish_strike::WishStrikeInputs {
+            blood_element: text("bloodElement"),
+            resonance: text("resonance"),
+            evolution_observed: flag("evolutionObserved"),
+            heal_observed: flag("healObserved"),
+            observed_element: text("observedElement"),
+            tie_seed: parsed.get("tieSeed").and_then(|v| v.as_u64()).unwrap_or(0),
+        })
+    }
+
+    fn wish_strike_view_in(
+        sess: &SessionState,
+        side_idx: usize,
+        confirmed: bool,
+        inputs: &boundary_common::wish_strike::WishStrikeInputs,
+    ) -> String {
+        serde_json::to_string(&boundary_common::wish_strike::view(
+            &sess.state,
+            &sess.engine,
+            side_idx,
+            confirmed,
+            inputs,
+        ))
+        .unwrap_or_else(|_| r#"{"available":false,"reason":"serialize_failed"}"#.to_string())
+    }
+
+    /// 反击伤害预览（听桥 / 硬门：防御技能应对成功后对攻击方的独立伤害）。
+    ///
+    /// 与实时结算 `SkillPhaseResolver::resolve_counter_damage` **同公式同参数**：
+    /// 武系物理、威力 = 被应对技能威力（听桥）/ 90（硬门），不吃特性条件加成、
+    /// 不吃防御减伤乘区。攻击方 = [side_idx] 当前出战（携带防御技能的一方）。
+    ///
+    /// 返回 `{damage, damage_min, damage_max, hp_percent, hp_percent_min,
+    /// hp_percent_max}`；无会话/威力≤0/无出战 → `"null"`。
+    /// 范围口径与 `preview_skill_damages` 一致：攻击方为敌方（未知配置）→ 攻击方
+    /// IV×性格枚举；受击方为敌方 → 受击方 IV×性格枚举。
+    pub fn preview_counter_damage(side_idx: usize, power: i32) -> String {
+        // ADR-329 1b：老导出退化为「取默认全局 → 转调显式实现」（1b-4 删除）。
+        if power <= 0 {
+            return "null".to_string();
+        }
+        let Ok(guard) = session().lock() else {
+            return "null".to_string();
+        };
+        let Some(sess) = guard.as_ref() else {
+            return "null".to_string();
+        };
+        preview_counter_damage_in(sess, side_idx, power)
+    }
+
+    fn preview_counter_damage_in(sess: &SessionState, side_idx: usize, power: i32) -> String {
+        let state = &sess.state;
+        let engine = &sess.engine;
+        let attacker_side = side_idx.min(1);
+        let defender_side = state.opponent_index(attacker_side);
+        let attacker = state
+            .sides
+            .get(attacker_side)
+            .and_then(|s| s.pets.get(s.current_idx));
+        let defender = state
+            .sides
+            .get(defender_side)
+            .and_then(|s| s.pets.get(s.current_idx));
+        let (Some(attacker), Some(defender)) = (attacker, defender) else {
+            return "null".to_string();
+        };
+        // ★ 2026-11-20：任一侧 current 不可战 ⇒ 无反伤预览。
+        if !attacker.is_active_combatant() || !defender.is_active_combatant() {
+            return "null".to_string();
+        }
+        let spec = BattleSkillSpec {
+            id: "counter_preview".to_string(),
+            name: "反击".to_string(),
+            power,
+            r#type: "fighting".to_string(),
+            category: "physical".to_string(),
+            energy_cost: 0,
+            ..Default::default()
+        };
+        let compute = |a: &battle_core::models::pet_battle_state::PetBattleState,
+                       d: &battle_core::models::pet_battle_state::PetBattleState|
+         -> (i32, f64) {
+            let damage = engine
+                .calculate_skill_damage(
+                    a,
+                    d,
+                    &spec,
+                    attacker_side,
+                    defender_side,
+                    &|_, _| 0.0,
+                    0.0,
+                    0.0,
+                    None,
+                    1.0,
+                    0,
+                    1.0,
+                    // ADR-334：热路径不采集推演。
+                    None,
+                )
+                .max(0);
+            let hp_percent = if d.max_hp > 0 {
+                damage as f64 / d.max_hp as f64 * 100.0
+            } else {
+                0.0
+            };
+            (damage, (hp_percent * 10.0).round() / 10.0)
+        };
+        let (damage, hp_percent) = compute(attacker, defender);
+        // 范围：与 preview_skill_damages 同口径（未知侧 IV×性格全枚举 / 信念两极）。
+        let mut samples: Vec<(i32, f64)> = Vec::new();
+        if attacker_side == 0 {
+            let defender_slot = state.sides[defender_side].current_idx;
+            let belief_extremes = sess
+                .enemy_beliefs
+                .get(&(defender_side, defender_slot))
+                .and_then(|b| b.solutions.as_ref())
+                .and_then(|sols| {
+                    damage_core::stat_reverse::belief_stat_extremes(
+                        &damage_core::PetBaseStats::new(
+                            defender.spec.base_stats.hp,
+                            defender.spec.base_stats.attack,
+                            defender.spec.base_stats.magic_attack,
+                            defender.spec.base_stats.defense,
+                            defender.spec.base_stats.magic_defense,
+                            defender.spec.base_stats.speed,
+                        ),
+                        sols,
+                        damage_core::RoundingMode::Normal,
+                    )
+                });
+            match belief_extremes {
+                Some((min, max)) => {
+                    for stats in [min, max] {
+                        let mut d = defender.clone();
+                        d.spec.stats = battle_core::models::battle_pet_spec::PetStatsSpec {
+                            hp: stats.hp,
+                            attack: stats.attack,
+                            magic_attack: stats.magic_attack,
+                            defense: stats.defense,
+                            magic_defense: stats.magic_defense,
+                            speed: stats.speed,
+                        };
+                        d.max_hp = stats.hp.max(1);
+                        samples.push(compute(attacker, &d));
+                    }
+                }
+                None => {
+                    let enumerated = battle_core::engine::battle_engine::enumerate_defender_stat_variants(
+                        &damage_core::PetBaseStats::new(
+                            defender.spec.base_stats.hp,
+                            defender.spec.base_stats.attack,
+                            defender.spec.base_stats.magic_attack,
+                            defender.spec.base_stats.defense,
+                            defender.spec.base_stats.magic_defense,
+                            defender.spec.base_stats.speed,
+                        ),
+                        &defender.spec.stats,
+                        std::slice::from_ref(&defender.spec.trait_name),
+                        // ADR-341：候选面板按**实战等级**（协议 f91 / 引擎三通道），此前恒 60 级。
+                        defender.battle_level(),
+                    );
+                    for v in enumerated {
+                        let mut d = defender.clone();
+                        d.spec.stats = v.stats;
+                        d.max_hp = v.stats.hp.max(1);
+                        samples.push(compute(attacker, &d));
+                    }
+                }
+            }
+        } else {
+            let attacker_slot = state.sides[attacker_side].current_idx;
+            let belief_extremes = sess
+                .enemy_beliefs
+                .get(&(attacker_side, attacker_slot))
+                .and_then(|b| b.solutions.as_ref())
+                .and_then(|sols| {
+                    damage_core::stat_reverse::belief_stat_extremes(
+                        &damage_core::PetBaseStats::new(
+                            attacker.spec.base_stats.hp,
+                            attacker.spec.base_stats.attack,
+                            attacker.spec.base_stats.magic_attack,
+                            attacker.spec.base_stats.defense,
+                            attacker.spec.base_stats.magic_defense,
+                            attacker.spec.base_stats.speed,
+                        ),
+                        sols,
+                        damage_core::RoundingMode::Normal,
+                    )
+                });
+            match belief_extremes {
+                Some((min, max)) => {
+                    for stats in [min, max] {
+                        let mut a = attacker.clone();
+                        a.spec.stats = battle_core::models::battle_pet_spec::PetStatsSpec {
+                            hp: stats.hp,
+                            attack: stats.attack,
+                            magic_attack: stats.magic_attack,
+                            defense: stats.defense,
+                            magic_defense: stats.magic_defense,
+                            speed: stats.speed,
+                        };
+                        samples.push(compute(&a, defender));
+                    }
+                }
+                None => {
+                    let enumerated = battle_core::engine::battle_engine::enumerate_attacker_stat_variants(
+                        &damage_core::PetBaseStats::new(
+                            attacker.spec.base_stats.hp,
+                            attacker.spec.base_stats.attack,
+                            attacker.spec.base_stats.magic_attack,
+                            attacker.spec.base_stats.defense,
+                            attacker.spec.base_stats.magic_defense,
+                            attacker.spec.base_stats.speed,
+                        ),
+                        &attacker.spec.stats,
+                        std::slice::from_ref(&attacker.spec.trait_name),
+                        // ADR-341：候选面板按**实战等级**（协议 f91 / 引擎三通道），此前恒 60 级。
+                        attacker.battle_level(),
+                    );
+                    for v in enumerated {
+                        let mut a = attacker.clone();
+                        a.spec.stats = v.stats;
+                        samples.push(compute(&a, defender));
+                    }
+                }
+            }
+        }
+        let mut damage_min = damage;
+        let mut damage_max = damage;
+        let mut hp_percent_min = hp_percent;
+        let mut hp_percent_max = hp_percent;
+        if damage > 0 {
+            for (dmg, pct) in &samples {
+                damage_min = damage_min.min(*dmg);
+                damage_max = damage_max.max(*dmg);
+                hp_percent_min = hp_percent_min.min(*pct);
+                hp_percent_max = hp_percent_max.max(*pct);
+            }
+        }
+        serde_json::json!({
+            "damage": damage,
+            "damage_min": damage_min,
+            "damage_max": damage_max,
+            "hp_percent": hp_percent,
+            "hp_percent_min": hp_percent_min,
+            "hp_percent_max": hp_percent_max,
+        })
+        .to_string()
+    }
+
+    // ── ADR-097 P2 · 敌方配置信念观测链（2026-10-11）─────────────────────
+    //
+    // 三通道观测事件（D2）→ damage-core 反推原语 → 序贯收窄（D3）。
+    // context 装配与 [preview_skill_damages] 完全同源（等级/本系/克制/特性威力/
+    // 条件属性/技能乘区全通道）——保证「预览总量」与「观测总量」在同一正向模型
+    // 下可比（P0 连击总量口径的延续）。隐变量（增益减益瞬时态/道具/天气）按
+    // 当前会话已知单口径近似（D5 第一步，L1-019 已登记，P4 边缘化）。
+
+    /// 观测事件结果 JSON（含观测后信念快照，feed/浮窗对账直接消费）。
+    fn observe_result_json(status: &str, reason: &str, belief: Option<(&EnemyBelief, Option<serde_json::Value>)>) -> String {
+        let belief_json = match belief {
+            Some((b, extremes)) => serde_json::json!({
+                "solution_count": b.solutions.as_ref().map_or(0, |s| s.len()),
+                "applied": b.applied,
+                "contradictions": b.contradictions,
+                "rejected": b.rejected,
+                "last_reason": b.last_reason,
+                "extremes": extremes,
+                // ADR-401 批A：乘区证据样本数（0 = 无；比值明细走 enemy_belief_summary）。
+                "multiplier_samples": b.multiplier_evidence.len(),
+            }),
+            None => serde_json::Value::Null,
+        };
+        serde_json::json!({ "status": status, "reason": reason, "belief": belief_json }).to_string()
+    }
+
+    /// 信念两极区间 JSON（敌精灵 base_stats 缺失 → null，禁兜底值）。
+    fn belief_extremes_json(
+        base: &battle_core::models::battle_pet_spec::PetStatsSpec,
+        sols: &[damage_core::stat_reverse::NatureSolution],
+    ) -> Option<serde_json::Value> {
+        let core_base = damage_core::PetBaseStats::new(
+            base.hp, base.attack, base.magic_attack, base.defense, base.magic_defense, base.speed,
+        );
+        damage_core::stat_reverse::belief_stat_extremes(&core_base, sols, damage_core::RoundingMode::Normal)
+            .map(|(min, max)| serde_json::json!({ "min": crate::WasmPetStats::from(min), "max": crate::WasmPetStats::from(max) }))
+    }
+
+    /// 加点配置摘要（ADR-112 批 · 用户口径「呈现实际加点配置（性格/个体）而非只六维区间」）：
+    /// 从信念解集提取**性格候选列表** + **逐维个体值区间**（STAT_ORDER 同序六键，命名与
+    /// PetStatsDto 对齐）。解集空 → null。natures 去重（同方向性格只出一条）；iv_ranges
+    /// = 全解逐维可行个体值的 [min,max] 包络。
+    fn belief_configs_json(
+        sols: &[damage_core::stat_reverse::NatureSolution],
+    ) -> Option<serde_json::Value> {
+        if sols.is_empty() {
+            return None;
+        }
+        const KEYS: [&str; 6] = ["hp", "attack", "magic_attack", "defense", "magic_defense", "speed"];
+        let stat_key = |s: damage_core::StatType| -> &str {
+            match s {
+                damage_core::StatType::Hp => "hp",
+                damage_core::StatType::Attack => "attack",
+                damage_core::StatType::MagicAttack => "magic_attack",
+                damage_core::StatType::Defense => "defense",
+                damage_core::StatType::MagicDefense => "magic_defense",
+                damage_core::StatType::Speed => "speed",
+            }
+        };
+        // 性格候选（按 increased/decreased 去重；中性 = 双 null）。
+        let mut natures: Vec<serde_json::Value> = Vec::new();
+        for sol in sols {
+            let inc = sol.nature.increased_stat.map(stat_key);
+            let dec = sol.nature.decreased_stat.map(stat_key);
+            let dup = natures.iter().any(|n| {
+                n.get("increased").and_then(|x| x.as_str()) == inc
+                    && n.get("decreased").and_then(|x| x.as_str()) == dec
+            });
+            if !dup {
+                natures.push(serde_json::json!({ "increased": inc, "decreased": dec }));
+            }
+        }
+        // 逐维个体值区间（全数据提取络；空可行集按跳过）。
+        let mut iv_ranges = serde_json::Map::new();
+        for (i, key) in KEYS.iter().enumerate() {
+            let lo = sols.iter().filter_map(|s| s.per_stat_ivs[i].iter().min().copied()).min();
+            let hi = sols.iter().filter_map(|s| s.per_stat_ivs[i].iter().max().copied()).max();
+            if let (Some(lo), Some(hi)) = (lo, hi) {
+                iv_ranges.insert((*key).to_string(), serde_json::json!([lo, hi]));
+            }
+        }
+        Some(serde_json::json!({ "natures": natures, "iv_ranges": iv_ranges }))
+    }
+
+    /// 2026-10-20（ADR-170 P1,F-187）：协议能力等级 id → 引擎 BuffType/方向。
+    /// 与 TS `effectNames.generated.ts::STAT_STAGE_MAP` 同表（2001xxxx 族）；命中/闪避/
+    /// 暴击引擎无对应 buff 通道，暂不入（计未映射，不猜）。
+    pub(crate) fn protocol_stat_stage_buff(
+        id: u64,
+    ) -> Option<(battle_core::models::buff::BuffType, i32)> {
+        use battle_core::models::buff::BuffType;
+        Some(match id {
+            20010010 => (BuffType::Attack, 1),
+            20010013 => (BuffType::Attack, 1),
+            20010017 => (BuffType::Attack, 1),
+            20010020 => (BuffType::MagicAttack, 1),
+            20010022 => (BuffType::MagicAttack, 1),
+            20010024 => (BuffType::MagicAttack, 1),
+            20010030 => (BuffType::Attack, -1),
+            20010031 => (BuffType::Attack, -1),
+            20010033 => (BuffType::Attack, -1),
+            20010037 => (BuffType::Attack, -1),
+            20010040 => (BuffType::MagicAttack, -1),
+            20010041 => (BuffType::MagicAttack, -1),
+            20010042 => (BuffType::MagicAttack, -1),
+            20010043 => (BuffType::MagicAttack, -1),
+            20010050 => (BuffType::Defense, 1),
+            20010051 => (BuffType::Defense, 1),
+            20010055 => (BuffType::Defense, 1),
+            20010057 => (BuffType::Defense, 1),
+            20010060 => (BuffType::MagicDefense, 1),
+            20010061 => (BuffType::MagicDefense, 1),
+            20010062 => (BuffType::MagicDefense, 1),
+            20010070 => (BuffType::Defense, -1),
+            20010071 => (BuffType::Defense, -1),
+            20010072 => (BuffType::Defense, -1),
+            20010080 => (BuffType::MagicDefense, -1),
+            20010081 => (BuffType::MagicDefense, -1),
+            20010082 => (BuffType::MagicDefense, -1),
+            20010330 => (BuffType::Speed, 1),
+            20010420 => (BuffType::Attack, 1),
+            20010580 => (BuffType::Defense, 1),
+            _ => return None,
+        })
+    }
+
+    /// 伤害观测通道：敌攻我（attacker）/ 我攻敌（defender）→ 敌方对应维候选。
+    ///
+    /// **单点实现已下沉** `battle_core::belief_observation`（ADR-404，与 ffi 共用一份——
+    /// 两端各放一份时 ffi 那份已漂移成旧模型）；这里只做会话字段拆包，不含任何公式。
+    /// 只读会话（借用 &SessionState），信念变更由调用方统一落账。
+    fn observe_damage_candidates(
+        sess: &SessionState,
+        side: usize,
+        pet_slot: usize,
+        v: &serde_json::Value,
+        iv_max: i32,
+    ) -> Result<
+        (
+            damage_core::StatType,
+            Vec<damage_core::stat_reverse::StatCandidate>,
+            String,
+            damage_core::damage_reverse::DamageObservation,
+        ),
+        String,
+    > {
+        battle_core::belief_observation::observe_damage_candidates(
+            &sess.state,
+            &sess.engine,
+            side,
+            pet_slot,
+            v,
+            iv_max,
+        )
+        .map(|r| (r.stat, r.candidates, r.diag, r.observation))
+    }
+
+    /// 六维 total 观测通道（0x0102 素材）→ 逐维候选序列。
+    /// 单点实现在 `battle_core::belief_observation`（ADR-404，wasm / ffi 共用）；这里只做会话字段拆包。
+    fn observe_totals_candidates(
+        sess: &SessionState,
+        side: usize,
+        pet_slot: usize,
+        v: &serde_json::Value,
+        iv_max: i32,
+    ) -> Result<Vec<(damage_core::StatType, Vec<damage_core::stat_reverse::StatCandidate>)>, String> {
+        battle_core::belief_observation::observe_totals_candidates(&sess.state, side, pet_slot, v, iv_max)
+    }
+
+    /// 先手观测通道（闭区间语义）→ 敌方速度维候选。
+    ///
+    /// 单点实现在 `battle_core::belief_observation`（ADR-404，wasm / ffi 共用）；这里只做
+    /// 会话字段拆包。`our_speed` 可省略时由共享实现按会话推导（L1-018：有效速度口径归引擎）。
+    fn observe_speed_candidates(
+        sess: &SessionState,
+        side: usize,
+        pet_slot: usize,
+        v: &serde_json::Value,
+        iv_max: i32,
+    ) -> Result<(damage_core::StatType, Vec<damage_core::stat_reverse::StatCandidate>), String> {
+        battle_core::belief_observation::observe_speed_candidates(
+            &sess.state,
+            &sess.engine,
+            side,
+            pet_slot,
+            v,
+            iv_max,
+        )
+    }
+
+    /// E2（ADR-206 D6）：敌方候选技能威胁排序（引擎侧单点 boundary::preview::rank_threat）。
+    ///
+    /// `candidates_json` = `[SnapSkill 形状]`（候选池由数据层传入：7 技闭集 − 已观测
+    /// ＋ 常见/威胁/随机分组；引擎不联网）。返回行按 threat 降序：
+    /// `[{index,name,category,power,energy_cost,damage,hp_percent,counter_capable,
+    ///   threat_score,threat_reasons[]}]`；无会话/无出战 → `[]`。
+    pub fn rank_enemy_skill_candidates(side_idx: usize, candidates_json: &str) -> String {
+        // ADR-329 1b：老导出退化为「取默认全局 → 转调显式实现」（1b-4 删除）。
+        // 入参解析留在取会话之前（与旧实现同序）。
+        let Ok(cands) = serde_json::from_str::<Vec<SnapSkill>>(candidates_json) else {
+            return "[]".to_string();
+        };
+        let Ok(guard) = session().lock() else {
+            return "[]".to_string();
+        };
+        let Some(sess) = guard.as_ref() else {
+            return "[]".to_string();
+        };
+        rank_enemy_skill_candidates_in(sess, side_idx, &cands)
+    }
+
+    fn rank_enemy_skill_candidates_in(
+        sess: &SessionState,
+        side_idx: usize,
+        cands: &[SnapSkill],
+    ) -> String {
+        let state = &sess.state;
+        let engine = &sess.engine;
+        let specs: Vec<battle_core::models::battle_skill_spec::BattleSkillSpec> =
+            cands.iter().map(boundary_common::snapshot::to_skill_spec).collect();
+        let rows = boundary_common::preview::rank_threat(state, engine, side_idx, &specs);
+        let out: Vec<serde_json::Value> = rows
+            .into_iter()
+            .map(|r| {
+                serde_json::json!({
+                    "index": r.index,
+                    "name": r.name,
+                    "category": r.category,
+                    "power": r.power,
+                    "energy_cost": r.energy_cost,
+                    "damage": r.damage,
+                    "hp_percent": r.hp_percent,
+                    "counter_capable": r.counter_capable,
+                    "threat_score": r.threat_score,
+                    "threat_reasons": r.threat_reasons,
+                })
+            })
+            .collect();
+        serde_json::Value::Array(out).to_string()
+    }
+
+    /// 观测事件入口（D2 三通道合一）。返回事件结果 JSON（含观测后信念快照）。
+    pub fn observe_enemy_event(event_json: &str) -> String {
+        // ADR-329 1b：老导出退化为「取默认全局 → 转调显式实现」（1b-4 删除）。
+        // 入参解析留在取会话之前（解析失败文案与「无会话」不同，顺序不可换）。
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(event_json) else {
+            return observe_result_json("rejected", "bad json", None);
+        };
+        let mut guard = session_lock();
+        let Some(sess) = guard.as_mut() else {
+            return observe_result_json("rejected", "no session", None);
+        };
+        observe_enemy_event_in(sess, &v)
+    }
+
+    fn observe_enemy_event_in(sess: &mut SessionState, v: &serde_json::Value) -> String {
+        let event_type = v.get("type").and_then(|x| x.as_str()).unwrap_or("");
+        let side = (v.get("side").and_then(|x| x.as_u64()).unwrap_or(1) as usize).min(1);
+        let requested_slot = v.get("pet_slot").and_then(|x| x.as_u64()).unwrap_or(u64::MAX) as usize;
+        // 2026-10-18（配置推算恒无观测根因）：协议侧 `pet_slot` 是**名单槽位**，而会话
+        // `pets[]` 按先验首发旋转过（slotMap 例 `敌[5,0,1,2,4,3]`）——直接按槽位取宠
+        // 会拿到另一只（技能不在其携带表 ⇒ `rejected skill not carried by attacker`）。
+        // 观测随带 `pet_name`（协议槽位对应名）⇒ **先按名定位**，名字失配才回落槽位。
+        let pet_slot = v
+            .get("pet_name")
+            .and_then(|x| x.as_str())
+            .filter(|n| !n.is_empty())
+            .and_then(|n| {
+                let side_pets = sess.state.sides.get(side)?;
+                side_pets
+                    .pets
+                    .iter()
+                    .position(|p| p.spec.name == n)
+                    .or_else(|| {
+                        let mut found: Option<usize> = None;
+                        for (i, p) in side_pets.pets.iter().enumerate() {
+                            let pn = p.spec.name.as_str();
+                            if !pn.is_empty() && !n.is_empty() && (pn.contains(n) || n.contains(pn)) {
+                                if found.is_some() {
+                                    return None;
+                                }
+                                found = Some(i);
+                            }
+                        }
+                        found
+                    })
+            })
+            .unwrap_or(requested_slot);
+        let iv_max = v.get("iv_max").and_then(|x| x.as_i64()).unwrap_or(60).max(0) as i32;
+
+        // 精灵存在性 + base_stats 可用性（反解前提）
+        let Some(pet) = sess.state.sides.get(side).and_then(|s| s.pets.get(pet_slot)) else {
+            return observe_result_json("rejected", &format!("pet not found: side {side} slot {pet_slot}"), None);
+        };
+        let base = pet.spec.base_stats;
+        if base.hp <= 0 && base.attack <= 0 && base.speed <= 0 {
+            return observe_result_json("rejected", "enemy pet has no base_stats（快照未注入种族值）", None);
+        }
+
+        // 候选计算（不可变借用）→ 落账（可变借用），避免同持
+        // 2026-10-20（F-138④）：伤害通道的矛盾原因带「模型可达区间」自解释。
+        let mut damage_diag = String::new();
+        // ADR-401 批A：正向模型无候选时携模型区间（乘区证据载体，仅矛盾落账用）。
+        let mut damage_observation: Option<damage_core::damage_reverse::DamageObservation> = None;
+        let candidates_result: Result<Vec<(damage_core::StatType, Vec<_>)>, String> =
+            match event_type {
+                "damage" => observe_damage_candidates(sess, side, pet_slot, &v, iv_max)
+                    .map(|(stat, cands, diag, obs)| {
+                        damage_diag = diag;
+                        if cands.is_empty() {
+                            damage_observation = Some(obs);
+                        }
+                        vec![(stat, cands)]
+                    }),
+                "totals" => observe_totals_candidates(sess, side, pet_slot, &v, iv_max),
+                "speed" => observe_speed_candidates(sess, side, pet_slot, &v, iv_max)
+                    .map(|(stat, cands)| vec![(stat, cands)]),
+                other => Err(format!("unknown type: {other}")),
+            };
+
+        let belief = sess.enemy_beliefs.entry((side, pet_slot)).or_default();
+        let extremes_now = |b: &EnemyBelief| b.solutions.as_ref().and_then(|s| belief_extremes_json(&base, s));
+        match candidates_result {
+            Ok(mut dims) => {
+                // 原子落账：任一维矛盾则整事件计矛盾（保留旧信念），不留半套
+                let mut staged = belief.solutions.clone();
+                let mut all_applied = true;
+                // 2026-10-18：矛盾具体维度/候选数留痕——面板空态与日志直接显示「哪一维卡住」，
+                // 便于区分「公式/伤害值口径脏」与「观测本身合理但先验过窄」。
+                let mut fail_detail = String::new();
+                for (stat, cands) in dims.drain(..) {
+                    if cands.is_empty() {
+                        all_applied = false;
+                        fail_detail = if damage_diag.is_empty() {
+                            format!("{stat:?} 正向模型无候选（技能/攻防输入不可复现该伤害）")
+                        } else {
+                            damage_diag.clone()
+                        };
+                        break;
+                    }
+                    let next = match &staged {
+                        None => Some(damage_core::damage_reverse::solutions_from_partial_observation(
+                            stat, &cands, iv_max,
+                        )),
+                        Some(sols) => Some(damage_core::damage_reverse::filter_solutions_by_stat_candidates(
+                            sols, stat, &cands,
+                        )),
+                    };
+                    match next {
+                        Some(filtered) if !filtered.is_empty() => staged = Some(filtered),
+                        _ => {
+                            all_applied = false;
+                            fail_detail = format!(
+                                "{stat:?} 与现存解集无交集（候选 {} 个，现存解 {}）",
+                                cands.len(),
+                                staged.as_ref().map_or(0, |s| s.len())
+                            );
+                            break;
+                        }
+                    }
+                }
+                if all_applied {
+                    belief.solutions = staged;
+                    belief.applied += 1;
+                    belief.last_reason.clear();
+                    observe_result_json("applied", "", Some((belief, extremes_now(belief))))
+                } else {
+                    belief.contradictions += 1;
+                    // ADR-401 批A（乘区证据）：观测超出模型可达区间 ⇒ 记一条 obs/模型 比值
+                    // 证据。属性信念仍保留旧解（证据与结论分离，L1-019）；比值只用于推断页
+                    // 展示与机制缺口量化归因，**不折算成属性区间/候选**。
+                    if let Some(obs) = damage_observation {
+                        if let Some(range) = obs.model_range {
+                            let skill_name =
+                                v.get("skill_name").and_then(|x| x.as_str()).unwrap_or("");
+                            belief.multiplier_evidence.record(skill_name, obs.observed, range);
+                        }
+                    }
+                    belief.last_reason = format!("contradiction（{fail_detail}；保留旧信念）");
+                    let reason = belief.last_reason.clone();
+                    observe_result_json("contradiction", &reason, Some((belief, extremes_now(belief))))
+                }
+            }
+            Err(reason) => {
+                belief.rejected += 1;
+                belief.last_reason = reason.clone();
+                observe_result_json("rejected", &reason, Some((belief, extremes_now(belief))))
+            }
+        }
+    }
+
+    /// 信念读取（D6）：解集计数 + 逐维两极 + 对账计数。无会话/无精灵 → `{}`。
+    pub fn enemy_belief_summary(side_idx: usize, pet_slot: usize) -> String {
+        // ADR-329 1b：老导出退化为「取默认全局 → 转调显式实现」（1b-4 删除）。
+        let guard = session_lock();
+        let Some(sess) = guard.as_ref() else {
+            return "{}".to_string();
+        };
+        enemy_belief_summary_in(sess, side_idx, pet_slot)
+    }
+
+    fn enemy_belief_summary_in(sess: &SessionState, side_idx: usize, pet_slot: usize) -> String {
+        let side = side_idx.min(1);
+        let Some(pet) = sess.state.sides.get(side).and_then(|s| s.pets.get(pet_slot)) else {
+            return "{}".to_string();
+        };
+        let belief = sess.enemy_beliefs.get(&(side, pet_slot));
+        let (solutions, applied, contradictions, rejected, last_reason, evidence) = match belief {
+            Some(b) => (
+                b.solutions.as_ref(),
+                b.applied,
+                b.contradictions,
+                b.rejected,
+                b.last_reason.clone(),
+                Some(&b.multiplier_evidence),
+            ),
+            None => (None, 0, 0, 0, String::new(), None),
+        };
+        let extremes = solutions.and_then(|s| belief_extremes_json(&pet.spec.base_stats, s));
+        // ADR-112 批：加点配置摘要（性格候选 + 逐维个体区间）随 summary 透出。
+        // （闭包经手 &Vec → &[NatureSolution] 解协变——直接传函数名会因签名不匹配 E0631）
+        let configs = solutions.and_then(|s| belief_configs_json(s));
+        let mut out = serde_json::json!({
+            "side": side,
+            "pet_slot": pet_slot,
+            "pet_name": pet.spec.name,
+            "has_belief": solutions.is_some(),
+            "solution_count": solutions.map_or(0, |s| s.len()),
+            "applied": applied,
+            "contradictions": contradictions,
+            "rejected": rejected,
+            "last_reason": last_reason,
+            "extremes": extremes,
+            "configs": configs,
+        });
+        // ADR-401 批A：乘区证据（矛盾观测的 obs/模型 比值 + 分侧中位）。空 ⇒ 不补键
+        // （旧 wasm 产物同形，消费端按「无乘区证据」降级）。**只读证据，不改信念解**。
+        if let Some(ev) = evidence.filter(|e| !e.is_empty()) {
+            out.as_object_mut().expect("json object").insert(
+                "multiplier_evidence".into(),
+                serde_json::json!({
+                    "samples": ev.len(),
+                    "over": ev.over_count(),
+                    "under": ev.under_count(),
+                    "over_median_ratio": ev.over_median_ratio(),
+                    "under_median_ratio": ev.under_median_ratio(),
+                    "items": ev
+                        .samples()
+                        .iter()
+                        .map(|s| serde_json::json!({
+                            "skill": s.skill,
+                            "observed": s.observed,
+                            "model_min": s.model_min,
+                            "model_max": s.model_max,
+                            "over": s.over,
+                            "ratio": s.ratio(),
+                        }))
+                        .collect::<Vec<_>>(),
+                }),
+            );
+        }
+        out.to_string()
+    }
+
+    /// E8（ADR-206 D3/D8）：速度线数据（某侧 6 槽）。
+    ///
+    /// 已知侧（home）出精确 `speed`；未知侧出 `theory_min/max`（引擎公式枚举
+    /// IV 0..=60 × 速度+/-/中性）与 `belief_min/max`（观测收窄，无信念为 null）。
+    /// 客户端禁自算（L1-018）。返回 `[]` = 无会话。
+    pub fn speed_line(side_idx: usize) -> String {
+        // ADR-329 1b：老导出退化为「取默认全局 → 转调显式实现」（1b-4 删除）。
+        let guard = session_lock();
+        let Some(sess) = guard.as_ref() else {
+            return "[]".to_string();
+        };
+        speed_line_in(sess, side_idx)
+    }
+
+    fn speed_line_in(sess: &SessionState, side_idx: usize) -> String {
+        let side = side_idx.min(1);
+        let solutions_for = |slot: usize| -> Option<&[damage_core::stat_reverse::NatureSolution]> {
+            sess.enemy_beliefs
+                .get(&(side, slot))
+                .and_then(|b| b.solutions.as_ref())
+                .map(|v| v.as_slice())
+        };
+        let points = boundary_common::speed::speed_points(&sess.state, side, &solutions_for);
+        boundary_common::speed::speed_points_json(&points)
+    }
+
+    /// 敌方配置信念整体撤回（ADR-112 防线4 · 观测台账重放前置）：清空全部
+    /// `enemy_beliefs`（解集 + 对账计数一并归零），**会话其余状态不动**。撤回语义 =
+    /// 删台账条目 → 本函数 → 存活观测按序重放（applied/contradictions 随重放重算，
+    /// 台账是事实源、计数是派生态）。无会话 → false。
+    pub fn reset_enemy_beliefs() -> bool {
+        // ADR-329 1b：老导出退化为「取默认全局 → 转调显式实现」（1b-4 删除）。
+        let mut guard = session_lock();
+        let Some(sess) = guard.as_mut() else {
+            return false;
+        };
+        reset_enemy_beliefs_in(sess)
+    }
+
+    fn reset_enemy_beliefs_in(sess: &mut SessionState) -> bool {
+        sess.enemy_beliefs.clear();
+        true
+    }
+
+    /// 测试专用：设置某侧精灵某技能的永久威力增量（ADR-170/落雷预览回归用）。
+    #[cfg(test)]
+    pub(crate) fn set_test_skill_power_delta(
+        side: usize,
+        slot: usize,
+        skill_name: &str,
+        delta: i32,
+    ) -> bool {
+        // ADR-329 1b：老入口退化为「取默认全局 → 转调显式实现」（1b-4 删除）。
+        let mut guard = session_lock();
+        let Some(sess) = guard.as_mut() else {
+            return false;
+        };
+        set_test_skill_power_delta_in(sess, side, slot, skill_name, delta)
+    }
+
+    #[cfg(test)]
+    fn set_test_skill_power_delta_in(
+        sess: &mut SessionState,
+        side: usize,
+        slot: usize,
+        skill_name: &str,
+        delta: i32,
+    ) -> bool {
+        let Some(pet) = sess
+            .state
+            .sides
+            .get_mut(side)
+            .and_then(|s| s.pets.get_mut(slot))
+        else {
+            return false;
+        };
+        pet.skill_overrides
+            .entry(skill_name.to_string())
+            .or_default()
+            .power_delta = delta;
+        true
+    }
+
+    /// 测试专用：设置某侧精灵的「本回合防御技能减伤倍率」（ADR-170 P1 回归用）。
+    #[cfg(test)]
+    pub(crate) fn set_test_incoming_modifier(side: usize, slot: usize, mult: f64) -> bool {
+        // ADR-329 1b：老入口退化为「取默认全局 → 转调显式实现」（1b-4 删除）。
+        let mut guard = session_lock();
+        let Some(sess) = guard.as_mut() else {
+            return false;
+        };
+        set_test_incoming_modifier_in(sess, side, slot, mult)
+    }
+
+    #[cfg(test)]
+    fn set_test_incoming_modifier_in(
+        sess: &mut SessionState,
+        side: usize,
+        slot: usize,
+        mult: f64,
+    ) -> bool {
+        let Some(pet) = sess
+            .state
+            .sides
+            .get_mut(side)
+            .and_then(|s| s.pets.get_mut(slot))
+        else {
+            return false;
+        };
+        pet.incoming_damage_multiplier_this_turn = Some(mult);
+        true
+    }
+
+    /// 失同步对账用的引擎回合号（ADR-329 1b：取会话逻辑显式化；只读）。
+    pub(crate) fn desync_engine_turn_in(sess: &SessionState) -> i64 {
+        sess.state.turn as i64
+    }
+}
+
+/// **协议真值注入**（V42h · 悬浮助手，2026-09-23）。
+///
+/// 为什么存在：引擎会话是**影子推演**（推进靠占位动作），其精灵血量/阵亡/名字均与现实脱节 ⇒
+/// 伤害预估、军师命数（「4 vs 4 保持压制」）、胜率长期不可信。本接口把协议侧**已确认**的
+/// 名单/形态名/血量/阵亡写入会话状态，让引擎基于真值计算。
+///
+/// 载荷（前端 feed 产出；缺项一律不覆盖）：
+/// `{"myIndex":0,"sides":{"my":[{"name":"冰钻布鲁斯","hp":231,"hpMax":261,"fainted":false}],
+///                         "enemy":[...]}}`
+///
+/// **ADR-132 P0-① 扩展（2026-10-16，向后兼容）**：
+/// - `sides.<侧>[i].index`（可选）：行锚宠物下标（前端播种槽位映射）——名字键在
+///   「昵称改名 / 占位补槽」场景必失配，旧实现整行静默丢弃；名字先定、失配才回落本锚；
+/// - `renames: {"my":[{"old":"青霜","new":"翠顶夫人"}], ...}`（可选）：显式改名对
+///   （首发确认/改名/形态修正金标准回注）——**精确定位**（含改名台账回落），只改名字 +
+///   登记台账，**同实例改名 ≠ 换人**（槽位/HP/命格/状态不动），台账供后续名字查询 O(1) 回落。
+/// - 行级 `entityId`（可选，ADR-178）：协议实例锚（0x1316/0x131a creature `f1` /
+///   0x132c roster `entity`）。行定位序 = **实体精确命中 → 名字链 → 行下标**；目标槽
+///   无锚时回填会话表；名字链落点已绑别的实体（同侧同名）且行下标槽无锚 ⇒ 改道行下标。
+/// - `activeEntities: {"my":id,"enemy":id}`（可选，ADR-178）：出战实例锚——精确命中
+///   即切 `current_idx`（实体权威 > 名字 > 槽位）。回执透出 `entityRowHits` /
+///   `entityRowBackfills` / `entityActiveHits` / `entityConflicts` 计数。
+/// - `devotions: {"my":{"power":1,"combo":2,...},"enemy":{...}}`（可选，ADR-390）：
+///   协议 `0x1324 buff_change` 的**本局累计层数**（游戏内 ×N 口径）。每侧整份覆盖
+///   `BattleSide.devotions`（累计单调）；只在前端 roster 完整、侧别可证时携带。
+///
+/// **语义边界（L1-019）**：只改「展示与判负口径的真值」——名字 / 当前 HP / 最大 HP / 阵亡标记；
+/// 技能、属性、特性、个体等**引擎计算依赖项不在本接口范围**（另批，避免以近似污染推演）。
+/// 名字匹配「精确优先、包含唯一才认」（引擎侧可能是家族名、协议侧可能是形态名；
+/// 互含歧义不猜——L1-019）。
+#[wasm_bindgen]
+pub fn battle_apply_protocol_truth(json: &str) -> Result<String, JsValue> {
+    // ADR-329 1b：老导出退化为「取默认全局 → 转调显式实现」（1b-4 删除）。
+    // 入参解析留在取会话之前（bad json / 无会话的文案与先后均保持）。
+    let v: serde_json::Value =
+        serde_json::from_str(json).map_err(|e| JsValue::from_str(&format!("bad json: {e}")))?;
+    let mut guard = battle_session::session_lock();
+    let sess = guard
+        .as_mut()
+        .ok_or_else(|| JsValue::from_str("No battle started"))?;
+    Ok(apply_protocol_truth_in(sess, &v))
+}
+
+/// 协议真值注入的显式会话实现（ADR-329 1b）：不碰全局，句柄与老导出共用。
+fn apply_protocol_truth_in(sess: &mut battle_session::SessionState, v: &serde_json::Value) -> String {
+    let my_idx = v.get("myIndex").and_then(|x| x.as_u64()).unwrap_or(0) as usize;
+    let my_idx = my_idx.min(1);
+    let mut applied = 0usize;
+    // ADR-132 P2 · L4b：协议效果应用计数（回执透出，L4c 未映射留痕面）。
+    let mut effects_applied = 0usize;
+    let mut effects_unmapped = 0usize;
+    // 2026-10-20（ADR-171 机制覆盖审计）：未映射效果 id 逐条留痕（不再只给一个计数）——
+    // 面板/日志按 id 聚合，用户点「报错」即可把「哪些机制引擎没实现」自动带回，
+    // 而不必逐条文字描述。`{id, stacks, name, side}` 每帧去重汇总。
+    let mut effects_unmapped_ids: Vec<serde_json::Value> = Vec::new();
+    let mut renamed = 0usize;
+    let mut rename_misses = 0usize;
+    // 名 → 宠物槽位定位（ADR-132 P0-① 兼容层，查询序）：①会话改名台账（O(1)）②精确
+    // ③包含匹配**唯一才认**（歧义不猜，L1-019——镜像局同名/互含曾错配并覆写 spec.name）。
+    let find_by_name = |pets: &[battle_core::models::PetBattleState],
+                        aliases: &std::collections::HashMap<(usize, String), usize>,
+                        side: usize,
+                        n: &str|
+     -> Option<usize> {
+        // ADR-329 D1：名字链（台账 → 精确 → 互含唯一）单点 = `battle-core::protocol_apply`
+        // （击杀方特性、出战名与行解析必须同一套规则，否则同一条规则会有两处实现）。
+        battle_core::protocol_apply::find_pet_by_name(pets, aliases, side, n)
+    };
+    // 本调用内产生的新别名（own/opp 可变借用结束后统一写入会话表——字段借用分离）。
+    let mut new_aliases: Vec<((usize, String), usize)> = Vec::new();
+    // 台账快照（查询期只读；写入期在借用结束后）。容量小儿（≤12/局），克隆开销可忽略。
+    let aliases_snapshot = sess.protocol_name_aliases.clone();
+    // ADR-178：实例锚快照 + 本拍新增绑定（行回填在借用结束后统一写入会话表；
+    // entity_at 让同拍内「先回填后切出战位」看到一致视图）。计数全量透出回执
+    //（L1-019：降级/冲突禁静默——实机排查据计数定位是哪一环没吃到实体）。
+    let entity_snapshot = sess.pet_entity_ids.clone();
+    let mut entity_new_binds: Vec<((usize, usize), u64)> = Vec::new();
+    let mut entity_row_hits = 0usize;
+    let mut entity_row_backfills = 0usize;
+    let mut entity_active_hits = 0usize;
+    let mut entity_conflicts = 0usize;
+
+    // ① 显式改名对（`renames: {"my":[{"old","new"}], "enemy":[...]}`）——金标准修正回注
+    //    （首发确认/改名/形态；ADR-132 P0-①）。**精确定位**（含台账回落；不做包含匹配，
+    //    防误改同名近邻）；只改 `spec.name` + 登台账 ⇒ 同实例改名 ≠ 换人（槽位/进度不动）。
+    if let Some(map) = v.get("renames").and_then(|x| x.as_object()) {
+        for (key, side_idx) in [("my", my_idx), ("enemy", 1 - my_idx)] {
+            let Some(list) = map.get(key).and_then(|x| x.as_array()) else {
+                continue;
+            };
+            if sess.state.sides.len() < 2 {
+                break;
+            }
+            let (own, _opp) = {
+                let (l, r) = sess.state.sides.split_at_mut(1);
+                if side_idx == 0 {
+                    (&mut l[0], &r[0])
+                } else {
+                    (&mut r[0], &l[0])
+                }
+            };
+            for pair in list {
+                let old = pair.get("old").and_then(|x| x.as_str()).unwrap_or("");
+                let new = pair.get("new").and_then(|x| x.as_str()).unwrap_or("");
+                if old.is_empty() || new.is_empty() || old == new {
+                    continue;
+                }
+                let hit = aliases_snapshot
+                    .get(&(side_idx, old.to_string()))
+                    .copied()
+                    .filter(|&i| i < own.pets.len())
+                    .or_else(|| own.pets.iter().position(|p| p.spec.name == old));
+                match hit {
+                    Some(i) => {
+                        let pet = &mut own.pets[i];
+                        if pet.spec.name != new {
+                            if !pet.spec.name.is_empty() {
+                                new_aliases.push(((side_idx, pet.spec.name.clone()), i));
+                            }
+                            pet.spec.name = new.to_string();
+                            renamed += 1;
+                        }
+                    }
+                    None => rename_misses += 1,
+                }
+            }
+        }
+    }
+    // 2026-10-18：协议注入回正计数（真值权威下的影子仿真纠正，回执透出便于实机核对）。
+    let mut lives_corrected = 0usize;
+    let mut marks_applied = 0usize;
+    let mut vampirism_applied = 0usize;
+    let mut slot_name_mismatch = 0usize;
+    // ADR-338：协议等级真值写入计数（state.f91 → level_truth）。
+    let mut level_truth_set = 0usize;
+    let initial_lives = sess.initial_lives;
+    let mut new_protocol_vampirism: Vec<(usize, usize)> = Vec::new();
+    let mut winner_cleared = 0usize;
+    for (key, side_idx) in [("my", my_idx), ("enemy", 1 - my_idx)] {
+        let Some(rows) = v
+            .get("sides")
+            .and_then(|s| s.get(key))
+            .and_then(|x| x.as_array())
+        else {
+            continue;
+        };
+        if sess.state.sides.len() < 2 {
+            continue;
+        }
+        // 2026-10-18 · L4b：先清本侧**协议注入**的吸血 buff（`source="protocol"`；
+        // 引擎自身仿真的吸血不动），再按本次观测重建——协议权威、幂等。
+        let mut kept_vamp: Vec<(usize, usize)> = Vec::with_capacity(sess.protocol_vampirism.len());
+        for &(s, pi) in &sess.protocol_vampirism {
+            if s == side_idx {
+                if let Some(p) = sess.state.sides.get_mut(s).and_then(|sd| sd.pets.get_mut(pi)) {
+                    p.buffs.retain(|k, _| {
+                        !matches!(
+                            k,
+                            battle_core::models::buff::BuffKey::Typed {
+                                buff_type: battle_core::models::buff::BuffType::Vampirism,
+                                source: Some(src),
+                                ..
+                            } if src == "protocol"
+                        )
+                    });
+                }
+            } else {
+                kept_vamp.push((s, pi));
+            }
+        }
+        sess.protocol_vampirism = kept_vamp;
+        // 借用拆分：own=本侧（写）/ opp=对侧（读）——击杀方语义上住在死者对侧
+        // （2026-10-15 修：旧实现误在死者同侧查找 killerName，镜像局同名命中死者侧
+        // 同名宠 ⇒ killer trait 错、扣命量错）。
+        let (own, opp) = {
+            let (l, r) = sess.state.sides.split_at_mut(1);
+            if side_idx == 0 {
+                (&mut l[0], &r[0])
+            } else {
+                (&mut r[0], &l[0])
+            }
+        };
+        // 2026-10-18：本侧协议阵亡数（命格回正基准）/ 湿润印记层数（真印记注入）/
+        // 吸血观测宠物（L4b 真实状态，供「等价交换应对成功」与偷取类效果仿真）。
+        let mut protocol_dead = 0usize;
+        let mut wet_stacks = 0i32;
+        let mut lifesteal_pets: Vec<(usize, i32)> = Vec::new();
+        for row in rows {
+            let name = row.get("name").and_then(|x| x.as_str()).unwrap_or("");
+            if name.is_empty() {
+                continue;
+            }
+            // F-43③b：击杀方特性先行解析（**对侧**按名定位——击杀方在死者对侧；
+            // 需在 pet 可变借用前完成——阵亡扣减时把击杀方「付给恶魔的赎价」类追加量
+            // 交给引擎规则源）。
+            let killer_trait: Option<String> = row
+                .get("killerName")
+                .and_then(|x| x.as_str())
+                .filter(|kn| !kn.is_empty())
+                .and_then(|kn| find_by_name(&opp.pets, &aliases_snapshot, 1 - side_idx, kn))
+                .and_then(|ki| opp.pets[ki].spec.trait_name.clone());
+            // ADR-132 P0-①：行锚**名字优先**（既有语义零变化：精确/唯一包含/台账），
+            // 名字全失配时回落 TS 登记的行下标（播种槽位映射——昵称改名/占位补槽场景
+            // 名字键必失配，旧实现整行静默丢弃 ⇒ HP/阵亡真值长期缺席）。
+            // ADR-178：**实体锚最优先**——行带 `entityId` 时精确命中（身份键，无模糊）；
+            // 名字链落点已绑**别的**实体（同侧同名两只：position() 恒取首只）且行下标槽
+            // 无锚 ⇒ 改用行下标槽（播种槽位映射逐槽唯一）——同侧同名的 HP/阵亡写串
+            // 由此分开。行带实体且目标槽无锚 ⇒ 回填（下一拍起实体链生效）。
+            // ADR-329 D1（2026-11-11）：身份解析单点 = `battle_core::protocol_apply::resolve_row`
+            //（实体锚 > 名字台账/精确/唯一包含 > 行下标；同名双宠改道逻辑同源）。
+            // 本侧口径 = 提供 entityId/index/name 三键（桌面载荷带这三样，**不带 1-based 槽位**）；
+            // ffi 口径 = 只给槽位（`RowKey::slot_only`）。同一个函数，两套键 = 显式 policy。
+            let key = battle_core::protocol_apply::RowKey {
+                entity_id: row.get("entityId").and_then(|x| x.as_u64()),
+                slot: None,
+                index: row.get("index").and_then(|x| x.as_u64()).map(|i| i as usize),
+                name: Some(name),
+            };
+            let (resolution, resolve_rc) = battle_core::protocol_apply::resolve_row(
+                side_idx,
+                &own.pets,
+                &entity_snapshot,
+                &entity_new_binds,
+                &aliases_snapshot,
+                &key,
+            );
+            if resolve_rc.entity_row_hit {
+                entity_row_hits += 1;
+            }
+            if resolve_rc.entity_conflict {
+                entity_conflicts += 1;
+            }
+            let battle_core::protocol_apply::RowResolution::Resolved { slot: pet_idx, .. } =
+                resolution
+            else {
+                continue;
+            };
+            // 锚回填：行带实体、目标槽无锚 ⇒ 登记（冲突不动锚、只计数留痕，已在 resolver 内判定）。
+            if let Some(e) = resolve_rc.backfill {
+                entity_new_binds.push(((side_idx, pet_idx), e));
+                entity_row_backfills += 1;
+            }
+            // ADR-329 1c：本行标量真值的**单一解析**（键名契约与 ffi 一致）；
+            // 写入仍是共享同一份核心函数（`write_pet_hp` / `write_pet_energy_level`）。
+            let truth_row = battle_core::protocol_apply::TruthRow::from_json(row);
+            // ADR-401 批B-2：状态层重建只做**在场**精灵——离场精灵的协议 buff 快照为空
+            //（前序取证 §一手证据「场下时快照为空，回场原样出现」），对离场宠物清空会误删
+            //「换人保留」的毒/烧层数。取本行解析前的出战位（同帧换人帧最多滞后一帧，
+            // 下一帧快照即校正；状态 tick 发生在回合末，不受帧级滞后影响）。
+            let pet_on_field = own.current_idx == pet_idx;
+            let pet = &mut own.pets[pet_idx];
+            // ADR-132 P0-①：改名（同实例改名 ≠ 换人）——只改 spec.name + 登台账，
+            // 槽位（current_idx）/HP/命格/状态全部保留；旧名留台账供后续查询回落。
+            if pet.spec.name != name {
+                if !pet.spec.name.is_empty() {
+                    new_aliases.push(((side_idx, pet.spec.name.clone()), pet_idx));
+                }
+                renamed += 1;
+            }
+            pet.spec.name = name.to_string();
+            // 2026-10-20（ADR-170 P1,F-188）：协议/图鉴特性名入引擎——旧实现 spec.trait_name
+            // 只来自播种配置，缺省时偏振/恶魔的晚宴等特性完全不参与伤害公式（实机
+            // 潮涌 95 vs 模型 157~236 = 偏振 ×0.6 未生效）。协议/图鉴是特性真值源。
+            if let Some(tn) = row
+                .get("traitName")
+                .and_then(|x| x.as_str())
+                .filter(|s| !s.is_empty())
+            {
+                if pet.spec.trait_name.as_deref() != Some(tn) {
+                    pet.spec.trait_name = Some(tn.to_string());
+                }
+            }
+            // ADR-329 1c：标量写入单点 = `battle_core::protocol_apply`（A 桶）。
+            // 本侧保留**自己的调用顺序**（hp → 阵亡 → 能量/等级），与 ffi 的
+            // 「阵亡 → hp」不同 ⇒ 「阵亡转换行同时带 hp>0」时 current_hp 归属不同，
+            // 已登记为差异 D3（ADR-329 §1c 差异表），本批不改行为。
+            battle_core::protocol_apply::write_pet_hp(pet, &truth_row);
+            if let Some(f) = row.get("fainted").and_then(|x| x.as_bool()) {
+                // 2026-10-18：协议阵亡计数（每行一次；命格回正基准）。
+                if f {
+                    protocol_dead += 1;
+                }
+                if f != pet.fainted {
+                    // F-43③b（2026-10-07 用户口径）：命格扣减——注入路径此前直接置 fainted
+                    // 绕过引擎 faint_handler ⇒ 命恒 4。现按**引擎规则源**扣减（特性注册表
+                    // lives_loss_on_faint_by_traits：诈死0/飓风·赎价2/御驾亲征4/基线1）。
+                    if f {
+                        let victim_trait = pet.spec.trait_name.clone();
+                        let killed_by_opponent = killer_trait.is_some();
+                        let loss =
+                            battle_core::abilities::trait_registry::lives_loss_on_faint_by_traits(
+                                victim_trait.as_deref(),
+                                killer_trait.as_deref(),
+                                killed_by_opponent,
+                                own.lives,
+                            );
+                        if loss > 0 {
+                            // 2026-10-15 命格双杀根修：扣命限底 0 + 计账标记——引擎
+                            // process_faints 对已计账死亡跳过二次扣减（单一计账点）。
+                            own.lives = (own.lives - loss).max(0);
+                        }
+                        pet.fainted = true;
+                        pet.current_hp = 0;
+                        pet.faint_accounted = true;
+                    } else {
+                        pet.fainted = false;
+                        pet.faint_accounted = false;
+                    }
+                }
+            }
+            // ADR-132 P2 · L4a（2026-10-16）：**能量真值覆写**——协议 et=1 块 f26 观测值
+            //（TS 侧 energyByName 随行）写入引擎，长回合后引擎仿真能量漂移不再污染
+            // 伤害预估/军师（能量上限=引擎规则单源 energy_cap，L1-018；钳制 0..=cap）。
+            //
+            // ADR-329 1c：能量 / 等级写入单点 = `write_pet_energy_level`（与 ffi 同一份）；
+            // ADR-338 的 `level_truth`（0x131a state.f91 当前有效等级，压过引擎规则通道）
+            // 也在其中，回执只报「值是否变化」，计数留在本侧。
+            let scalars = battle_core::protocol_apply::write_pet_energy_level(pet, &truth_row);
+            if scalars.level_truth_changed {
+                level_truth_set += 1;
+            }
+            // ADR-132 P2 · L4b（2026-10-16）：**协议效果入仿真（首族=能耗修正）**——
+            // `effects: [{id, stacks}]`（TS 侧印记账本随行）按 **base = id/10** 查映射表：
+            // 2032007（「所有技能能耗-1」族：湿润印记/能耗减少）⇒ 该宠全部技能
+            // `skill_overrides.cost_delta = -层数`（**按层线性假设**——层数语义未对表，
+            // DBT 登记；覆写为协议权威、幂等；既有 override 其他字段保留）。
+            // 未映射族计数回执（L4c：消费侧留痕，禁静默）。
+            // 2026-10-20（ADR-170 P1,F-187）：**协议能力等级入我方仿真**——旧实现只
+            // 映射能耗/吸血，2001xxxx 能力等级全部 effectsUnmapped；我方 `effective_stats`
+            // 因此缺魔防/攻击等级，信念模型与实战伤害错位（实机 234 vs 260~382）。
+            // 仅注我方侧：敌方能力等级仍由观测 `enemy_stages` 显式入反解，避免双计。
+            // 先清我方引擎内的 Typed 能力等级（影子仿真可能已漂移），再按协议快照重建。
+            if side_idx == my_idx {
+                pet.buffs.retain(|k, _| {
+                    !matches!(k, battle_core::models::buff::BuffKey::Typed { .. })
+                });
+            }
+            if let Some(effects) = row.get("effects").and_then(|x| x.as_array()) {
+                // ADR-401 批B-2：本行状态层更新（协议 buff 账 → 中毒/灼烧/冻结），
+                // 循环内收集、循环后按快照重建（同类型取最大层数，防同帧重复条目）。
+                let mut status_updates: Vec<(
+                    battle_core::models::status_effect::StatusType,
+                    i32,
+                )> = Vec::new();
+                // 2026-10-20（F-188）：清已注册特性名的 trait_buffs（协议快照权威重建；
+                // 保留非特性键如「契约的形状-speedFlat」）。两侧都做：敌我特性均进伤害公式。
+                {
+                    let registry = battle_core::abilities::trait_registry_singleton();
+                    pet.trait_buffs.retain(|k, _| registry.resolve(k).is_none());
+                }
+                for eff in effects {
+                    let id = eff.get("id").and_then(|x| x.as_u64()).unwrap_or(0);
+                    let stacks = eff
+                        .get("stacks")
+                        .and_then(|x| x.as_i64())
+                        .unwrap_or(1)
+                        .clamp(1, 9) as i32;
+                    // 有名效果且命中已注册特性 ⇒ 写 trait_buffs 层数（如「恶魔的晚宴」）。
+                    if let Some(nm) = eff.get("name").and_then(|x| x.as_str()) {
+                        if battle_core::abilities::trait_registry_singleton()
+                            .resolve(nm)
+                            .is_some()
+                        {
+                            let entry = pet.trait_buffs.entry(nm.to_string()).or_insert(0);
+                            *entry = (*entry).max(stacks);
+                            effects_applied += 1;
+                            continue;
+                        }
+                    }
+                    // ADR-401 批B-2（状态系，审计族2）：协议 buff 账 → 中毒/灼烧/冻结。
+                    // 只做「协议 id → 引擎状态」一跳；层数 = 协议 stacks（add_max 99），
+                    // 回合末 tick（中毒 3%×层 / 灼烧 2%×层·衰减半）与冻毙线（maxHp×层/20）、
+                    // 系别免疫均走引擎既有实现（CORR-BATTLE-011/012），禁止在此复制公式。
+                    if let Some(st) =
+                        battle_core::protocol_apply::status_type_of_protocol_buff(id)
+                    {
+                        match status_updates.iter_mut().find(|(t, _)| *t == st) {
+                            Some(e) => e.1 = e.1.max(stacks),
+                            None => status_updates.push((st, stacks)),
+                        }
+                        effects_applied += 1;
+                        continue;
+                    }
+                    // 能力等级族：协议 id → 引擎 BuffType（同 TS STAT_STAGE_MAP）；层数带方向。
+                    // 2026-10-20（ADR-170 P1 双计闸）：**敌方**能力等级不走 truth 注入——
+                    // 敌方等级由观测 `enemy_stages` 显式入反解，注入引擎会双计；但要区分
+                    // 「有意由观测通道处理」与「真未映射」，不能记进 effectsUnmappedIds。
+                    if let Some((buff_type, dir)) = battle_session::protocol_stat_stage_buff(id) {
+                        if side_idx == my_idx {
+                            let key = battle_core::models::buff::BuffKey::Typed {
+                                buff_type,
+                                halved: false,
+                                source: Some("protocol".to_string()),
+                                from_trait: false,
+                            };
+                            let entry = pet.buffs.entry(key).or_insert_with(|| {
+                                battle_core::models::buff::BuffEntry {
+                                    stacks: 0,
+                                    polarity: battle_core::models::buff::BuffPolarity::Positive,
+                                    parasite_source: None,
+                                    duration: None,
+                                }
+                            });
+                            entry.stacks += dir * stacks;
+                            effects_applied += 1;
+                        }
+                        continue;
+                    }
+                    let base = id / 10;
+                    match base {
+                        // 2026-11-03（CORR-BATTLE-046②·用户「引擎有问题应该修」）：base 2032022
+                        //（折射授予的「能耗减少」20320220/24、伊雷龙能耗 21/23、洄游/水翼/
+                        // 珊瑚骨/浸润/水翼飞升——名字表 bases 全归 [2032007] 能耗族）⇒
+                        // 与 2032007 同语义：全技能 cost_delta = -层数。不记 wet_stacks
+                        //（该族实机语义是能耗降低，不是湿润印记）；未对表族（2032027/28/29、
+                        // 2064010 等其它「能耗减少」段）仍走 unmapped 留痕，待实机样本。
+                        203_2022 => {
+                            let names: Vec<String> =
+                                pet.spec.skills.iter().map(|s| s.name.clone()).collect();
+                            for name in names {
+                                let entry = pet.skill_overrides.entry(name).or_default();
+                                entry.cost_delta = -stacks;
+                            }
+                            effects_applied += 1;
+                        }
+                        203_2007 => {
+                            // 2026-10-18：除能耗覆写外，**同时记为真印记**（下方写
+                            // `side.pos_mark`）——偷取类特性/技能（特殊清洁场景/翅刃）
+                            // 必须有真实印记状态才能仿真「被偷」。
+                            wet_stacks = wet_stacks.max(stacks);
+                            let names: Vec<String> =
+                                pet.spec.skills.iter().map(|s| s.name.clone()).collect();
+                            for name in names {
+                                let entry = pet
+                                    .skill_overrides
+                                    .entry(name)
+                                    .or_default();
+                                entry.cost_delta = -stacks;
+                            }
+                            effects_applied += 1;
+                        }
+                        // 2026-10-18 · L4b 第二族：20540010「吸血」（等价交换应对成功等）。
+                        // 2026-10-31 修正（用户实机「吸血 30 变成吸血 50」）：**层数取协议
+                        // stacks**，禁止写死 5 层。协议 `stacks` 就是「10% 的倍数」
+                        // （实机 迪莫 #20540010 stacks=3 = 30%），写死 5 = 强行 50%。
+                        // 不同吸血额度用**不同 id** 区分（20540020/21=吸血、2054002=
+                        // 吸血百分之50、2054003=百分之100），同一 id 内层数即额度。
+                        // 消费点 `PetBattleState::life_steal_rate`（每层 +10%）。嫁祸
+                        // 20540011 同 base 但语义不同，不入（计未映射）。
+                        2_054_001 if id % 10 == 0 => {
+                            match lifesteal_pets.iter_mut().find(|(pi, _)| *pi == pet_idx) {
+                                Some(slot) => slot.1 = slot.1.max(stacks),
+                                None => lifesteal_pets.push((pet_idx, stacks)),
+                            }
+                            effects_applied += 1;
+                        }
+                        _ => {
+                            effects_unmapped += 1;
+                            // 逐条留痕（同帧同 id 只记一次，带层数/名称/侧别/宠物）——
+                            // 机制覆盖审计的原始输入，禁止只留计数（L1-019 静默近似）。
+                            let already = effects_unmapped_ids.iter().any(|v| {
+                                v.get("id").and_then(|x| x.as_u64()) == Some(id)
+                                    && v.get("side").and_then(|x| x.as_u64()) == Some(side_idx as u64)
+                            });
+                            if !already {
+                                effects_unmapped_ids.push(serde_json::json!({
+                                    "id": id,
+                                    "base": base,
+                                    "stacks": stacks,
+                                    "name": eff.get("name").and_then(|x| x.as_str()).unwrap_or(""),
+                                    "pet": pet.spec.name,
+                                    "side": side_idx,
+                                }));
+                            }
+                        }
+                    }
+                }
+                // ADR-401 批B-2：状态层按协议快照重建（权威、幂等）——先清三类再按
+                // 快照写回（含清除，覆盖洗礼类驱散）；只做在场精灵（见 `pet_on_field`）。
+                if pet_on_field {
+                    use battle_core::models::status_effect::{StatusEffect, StatusType};
+                    for st in [StatusType::Poison, StatusType::Burn, StatusType::Freeze] {
+                        pet.status_effects.retain(|s| s.r#type != st);
+                    }
+                    for (st, stacks) in status_updates.drain(..) {
+                        pet.status_effects.push(StatusEffect {
+                            r#type: st,
+                            stacks: stacks.clamp(1, 99),
+                            parasited_by: None,
+                        });
+                    }
+                }
+            }
+            applied += 1;
+        }
+        // ── 2026-10-18：协议真值回正（影子仿真不得改写真实命格/印记/吸血）──────────
+        // ① 命格：影子仿真自死（伤害随机/错位）会逐回合扣穿命格 → `winner` 误置 → 引擎
+        //    整局冻结（实机 R17 起恒 17 回合、面板命 0 却仍有存活）。协议阵亡数是权威
+        //    下界 ⇒ lives 只抬到「开局命格 − 协议阵亡数」（不压：特性额外扣减保留；
+        //    DBT：协议不携带命格修饰量，额外扣减不可逆推）。
+        let expected_lives = (initial_lives[side_idx] - protocol_dead as i32).max(0);
+        if own.lives < expected_lives {
+            own.lives = expected_lives;
+            lives_corrected += 1;
+        }
+        // ② 湿润印记：协议观测 → **真实队伍印记**（主正印记位）——能耗覆写之外，偷取类
+        //    特性/技能（特殊清洁场景/翅刃）需要真实印记状态才能仿真「被偷」；协议无该
+        //    印记 ⇒ 清（被偷/消耗）。其他类型印记不覆盖（未映射族留痕）。
+        let wet_is_current = own
+            .pos_mark
+            .as_ref()
+            .map(|m| m.r#type == battle_core::models::team_mark::MarkType::Wet)
+            .unwrap_or(false);
+        if wet_stacks > 0 {
+            let cur = own
+                .pos_mark
+                .as_ref()
+                .filter(|m| m.r#type == battle_core::models::team_mark::MarkType::Wet)
+                .map(|m| m.stacks);
+            if cur != Some(wet_stacks) {
+                own.pos_mark = Some(battle_core::models::team_mark::TeamMark {
+                    r#type: battle_core::models::team_mark::MarkType::Wet,
+                    stacks: wet_stacks,
+                });
+                marks_applied += 1;
+            }
+        } else if wet_is_current {
+            own.pos_mark = None;
+            marks_applied += 1;
+        }
+        // ③ 吸血（20540010）：协议观测 → 能力等级 buff **协议层数**（每层 +10%，
+        //    消费点 life_steal_rate）。先清后建（本侧协议账已在上方清空）。
+        for &(pi, layers) in &lifesteal_pets {
+            if let Some(p) = own.pets.get_mut(pi) {
+                p.buffs.insert(
+                    battle_core::models::buff::BuffKey::Typed {
+                        buff_type: battle_core::models::buff::BuffType::Vampirism,
+                        halved: false,
+                        source: Some("protocol".to_string()),
+                        from_trait: false,
+                    },
+                    battle_core::models::buff::BuffEntry::positive(layers),
+                );
+                new_protocol_vampirism.push((side_idx, pi));
+                vampirism_applied += 1;
+            }
+        }
+        // ADR-132 P1b（2026-10-16 实机「雪影娃娃(基名)↔雪影冰灵(形态名)」错位根治）：
+        // **槽位 + 名字互证**出战位切换——`activeSlots[侧]`+`slotMaps[侧]` 直接定位引擎下标
+        // （绕开名字相似度）；`activeNames[侧]` 由协议层给出（同为真值）。2026-10-18 实机
+        // 「敌出战恒古卷执政官≠迪莫」：唯一槽位通道在槽表错位时会把引擎钉死在错宠上——
+        // 两者**都有且不一致 → 以名字为准**（协议名是施放/换人观测的直接证据）+ 计数留痕；
+        // 名字解析不到 → 用槽位；都无 → 不动（不猜）。
+        // ADR-178（2026-10-22）：**实体权威出战位**——`activeEntities[侧]`（0x131a creature
+        // 出战观察的实例 id）精确命中引擎槽即直接切 `current_idx`（实体 > 名字 > 槽位：
+        // 名字是显示层属性，昵称/形态名/进化旧名都会破坏名字键；实体是身份键）。
+        // 实体与名字解析不一致 ⇒ 实体胜 + 计数（entityConflicts）留痕。
+        let active_entity = v
+            .get("activeEntities")
+            .and_then(|x| x.get(key))
+            .and_then(|x| x.as_u64());
+        let entity_active_idx = active_entity.and_then(|e| {
+            let i = (0..own.pets.len()).find(|&i| {
+                battle_session::entity_at(&entity_snapshot, &entity_new_binds, side_idx, i) == Some(e)
+            });
+            if i.is_some() {
+                entity_active_hits += 1;
+            }
+            i
+        });
+        let active_name = v
+            .get("activeNames")
+            .and_then(|x| x.get(key))
+            .and_then(|x| x.as_str())
+            .filter(|a| !a.is_empty());
+        let name_idx = active_name
+            .and_then(|a| find_by_name(&own.pets, &aliases_snapshot, side_idx, a));
+        if let (Some(ei), Some(ni)) = (entity_active_idx, name_idx) {
+            if ei != ni {
+                entity_conflicts += 1;
+            }
+        }
+        let slot_idx = v
+            .get("activeSlots")
+            .and_then(|x| x.get(key))
+            .and_then(|x| x.as_u64())
+            .and_then(|slot| {
+                v.get("slotMaps")
+                    .and_then(|x| x.get(key))
+                    .and_then(|x| x.as_array())
+                    .and_then(|map| map.get(slot as usize))
+                    .and_then(|x| x.as_u64())
+                    .map(|i| i as usize)
+                    .filter(|&i| i < own.pets.len())
+            });
+        let chosen_idx = match (entity_active_idx, name_idx, slot_idx) {
+            // 实体权威（ADR-178）：身份键精确命中，名字/槽位链仅显示层参考。
+            (Some(e), _, _) => Some(e),
+            (None, Some(n), Some(s)) if n != s => {
+                slot_name_mismatch += 1;
+                Some(n)
+            }
+            (None, Some(n), _) => Some(n),
+            (None, None, Some(s)) => Some(s),
+            (None, None, None) => None,
+        };
+        if let Some(idx) = chosen_idx {
+            // 2026-10-18：显式协议出战名一律生效（含阵亡回合的卡面出战——回放不变量要求
+            // 引擎出战 == 卡面；「0 血僵尸」根因是**旧名残留**（lastCast 滞后），已由 TS
+            // 侧「阵亡即清 lastCast/override」根治，不在此处用死宠守卫打补丁）。
+            if own.current_idx != idx {
+                own.current_idx = idx;
+            }
+        }
+    }
+    // 2026-10-18：胜负态按协议真值回正——影子仿真自死会置 `winner`（引擎冻结根因：
+    // 实机 R17 起恒 17 回合）。双方仍有存活宠 ⇒ **清 winner**（协议仍在打）；一侧全灭
+    // ⇒ 置该侧为胜（与结算语义一致；权威结算仍由 battle_settle 决定，ADR-132 §2）。
+    //
+    // 2026-11-09 修复（实机 B 局）：旧实现把「占位」当「阵亡」——
+    // `alive = any(!fainted && !is_placeholder)`，而敌方 6 槽全占位（大师以下隐藏局）
+    // ⇒ alive1=false ⇒ **turn=1 就判我方胜** → finished=true → 军师整局 0 动作。
+    // 判据改为三态（Alive / Wiped / Unknown），任一方未知一律不判负（L1-019）。
+    // 单点实现 = `boundary_common::truth_winner`（wasm/ffi 共用）。
+    // ADR-390：协议奉献累计 → `BattleSide.devotions`。
+    // 只写载荷明确给出的侧（前端仅在 roster 完整、侧别可证时才带该键）；
+    // 每侧按「协议累计值」**整份覆盖**（累计语义单调，清除引擎仿真漂移）。
+    // 协议键五类由 `DevotionType::from_protocol_key` 单点映射；未知键跳过（L1-019）。
+    if let Some(map) = v.get("devotions").and_then(|x| x.as_object()) {
+        for (key, side_idx) in [("my", my_idx), ("enemy", 1 - my_idx)] {
+            let Some(obj) = map.get(key).and_then(|x| x.as_object()) else {
+                continue;
+            };
+            let Some(side) = sess.state.sides.get_mut(side_idx) else {
+                continue;
+            };
+            side.devotions.clear();
+            for (kind, val) in obj {
+                let Some(t) = battle_core::models::DevotionType::from_protocol_key(kind) else {
+                    continue;
+                };
+                let n = val.as_i64().unwrap_or(0).max(0) as i32;
+                if n > 0 {
+                    side.devotions.insert(t, n);
+                }
+            }
+        }
+    }
+    sess.protocol_vampirism.extend(new_protocol_vampirism);
+    // ADR-329 1c：胜负回正单点 = `battle_core::protocol_apply::adjust_winner`
+    //（三态判据 = `battle_core::truth_winner`；ffi 同一份实现，L1-016）。
+    // 历史注释：2026-11-09 修复把「占位」当「阵亡」（大师以下 6 槽全占位 ⇒ turn=1 判我方胜
+    // → finished → 军师整局 0 动作）；三态判据任一方未知一律不判负（L1-019）。
+    winner_cleared += battle_core::protocol_apply::adjust_winner(&mut sess.state);
+    // 别名台账统一写入（借用已结束；容量上限防失控——每局改名 ≤ 12 量级）。
+    for (k, idx) in new_aliases {
+        if sess.protocol_name_aliases.len() < 128 && !sess.protocol_name_aliases.contains_key(&k) {
+            sess.protocol_name_aliases.insert(k, idx);
+        }
+    }
+    // ADR-178：本拍实例锚回填统一写入会话表（行循环内只收集不写——借用分离）。
+    for (k, e) in entity_new_binds {
+        sess.pet_entity_ids.insert(k, e);
+    }
+    // ADR-298 D4-4（RM-OVL-006 / 1.1.0 执行单 P0-4）：协议真值应用完后刷新
+    // pending_switch 补位候选快照——真值可能在快照之后改写「某只已阵亡/占位」，
+    // 不刷新则补位推荐/军师合法动作会指向死槽（V-WIN-008/009 R2 簇根修）。
+    // 重算留痕走 state.log；回执键冻结（ADR-329 1b）不加新键。
+    let _pending_switch_refresh = sess.state.refresh_pending_switch_alive_indices();
+    let unmapped_ids_json = serde_json::Value::Array(effects_unmapped_ids.clone()).to_string();
+    format!(
+        "{{\"applied\":{applied},\"renamed\":{renamed},\"renameMisses\":{rename_misses},\"effectsApplied\":{effects_applied},\"effectsUnmapped\":{effects_unmapped},\"effectsUnmappedIds\":{unmapped_ids_json},\"livesCorrected\":{lives_corrected},\"marksApplied\":{marks_applied},\"vampirismApplied\":{vampirism_applied},\"slotNameMismatch\":{slot_name_mismatch},\"unfrozen\":{winner_cleared},\"entityRowHits\":{entity_row_hits},\"entityRowBackfills\":{entity_row_backfills},\"entityActiveHits\":{entity_active_hits},\"entityConflicts\":{entity_conflicts},\"levelTruthSet\":{level_truth_set}}}"
+    )
+}
+
+// ── ADR-094 · 回合状态机（决策单源）───────────────────────────────────────────
+//
+// 语义实现单点 = `protocol_wire::round_assembly`（纯函数，黄金向量 + legacy 属性对拍在
+// 该 crate 测试锁定）。本节只是 wasm 边界：静态会话（与 battle_session 同款 OnceLock +
+// Mutex 模式）+ JSON 解码。TS 侧为**执行器**（桶/行文/历史/日志），按决策序列机械执行；
+// 桥接走 V53 同款注册口（mirror 注册，feed 不直接 import wasm——防门面漏转发复发）。
+
+/// 回合状态机会话（主窗 truth feed 每 3s poll 驱动；跨局重置经漏斗链调用 reset）。
+static ROUND_ASSEMBLY: std::sync::OnceLock<std::sync::Mutex<RoundAssembler>> =
+    std::sync::OnceLock::new();
+
+/// 锁获取（毒化自动恢复——与 battle_session::session_lock 同语义，历史教训修复同款）。
+fn round_assembly_lock() -> std::sync::MutexGuard<'static, RoundAssembler> {
+    let m = ROUND_ASSEMBLY.get_or_init(|| std::sync::Mutex::new(RoundAssembler::new()));
+    match m.lock() {
+        Ok(g) => g,
+        Err(poisoned) => poisoned.into_inner(),
+    }
+}
+
+/// ADR-094 入参：`{"side":"my|enemy|unknown","countsAsAction":bool,"counter":bool}`。
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RoundAssemblyActionInput {
+    side: RoundSide,
+    #[serde(default)]
+    counts_as_action: bool,
+    #[serde(default)]
+    counter: bool,
+}
+
+/// ADR-094 入参：`{"hint": number|null}`（null/缺项 = turnHint 缓存未就绪）。
+#[derive(Deserialize)]
+struct RoundAssemblyPollInput {
+    hint: Option<u32>,
+}
+
+/// 回合动作上报（TS `pushAction` 去重通过后调用）。不产生决策（收束只在 poll 判——
+/// 与 TS 基线同口径）。返回状态快照供诊断。
+#[wasm_bindgen]
+pub fn round_assembly_action(json: &str) -> Result<String, JsValue> {
+    let input: RoundAssemblyActionInput =
+        serde_json::from_str(json).map_err(|e| JsValue::from_str(&format!("bad json: {e}")))?;
+    let mut asm = round_assembly_lock();
+    asm.note_action(input.side, input.counts_as_action, input.counter);
+    serde_json::to_string(&serde_json::json!({ "state": asm.state_snapshot() }))
+        .map_err(|e| JsValue::from_str(&format!("encode: {e}")))
+}
+
+/// 回合边界判定（TS poll ⑤ 位置——当 poll 动作推入**之前**：旧回合先关门，新动作落
+/// 新桶，归属不串轮）。入参同 poll，返回 `{"decisions":[…],"state":{…}}`。
+#[wasm_bindgen]
+pub fn round_assembly_boundary(json: &str) -> Result<String, JsValue> {
+    let input: RoundAssemblyPollInput =
+        serde_json::from_str(json).map_err(|e| JsValue::from_str(&format!("bad json: {e}")))?;
+    let mut asm = round_assembly_lock();
+    let decisions = asm.boundary(input.hint);
+    serde_json::to_string(&serde_json::json!({
+        "decisions": decisions,
+        "state": asm.state_snapshot(),
+    }))
+    .map_err(|e| JsValue::from_str(&format!("encode: {e}")))
+}
+
+/// 回合轮询（TS poll ⑦ 位置——当 poll 全部动作推入**之后**：⑦a 收束判定）。返回
+/// `{"decisions":[…],"state":{…}}`——TS 执行器按序机械执行（清桶/写历史/发日志）。
+/// F-72⑦：hint 入参仅契约兼容保留——回合号只由收束事件推进，禁止 hint→回合号公式。
+#[wasm_bindgen]
+pub fn round_assembly_poll(json: &str) -> Result<String, JsValue> {
+    let input: RoundAssemblyPollInput =
+        serde_json::from_str(json).map_err(|e| JsValue::from_str(&format!("bad json: {e}")))?;
+    let mut asm = round_assembly_lock();
+    let decisions = asm.poll(input.hint);
+    serde_json::to_string(&serde_json::json!({
+        "decisions": decisions,
+        "state": asm.state_snapshot(),
+    }))
+    .map_err(|e| JsValue::from_str(&format!("encode: {e}")))
+}
+
+/// 回合状态只读快照（归属层「本回合尚未行动侧」收敛判据 / dumpAllState 诊断用）。
+#[wasm_bindgen]
+pub fn round_assembly_state() -> String {
+    serde_json::to_string(&round_assembly_lock().state_snapshot())
+        .unwrap_or_else(|_| "{}".to_string())
+}
+
+/// 跨局重置（挂 `applyGameBoundaryCommon` 漏斗链；全清含守卫与 hint 追踪——
+/// 跨局残留守卫是 F-72⑤「回合 0 循环」的结构土壤，见 protocol-wire 模块文档）。
+#[wasm_bindgen]
+pub fn round_assembly_reset() -> String {
+    round_assembly_lock().reset();
+    serde_json::json!({ "reset": true }).to_string()
+}
+
+/// ADR-218 D5.1：回合动作「决策入参」单源推导（无状态纯函数；与 FFI/服务端同一实现）。
+///
+/// 入参 `{"sideOrDirection":"my|enemy|c2s|s2c|","kind":"cast|switch|damage|faint|magic",
+/// "isTrait":bool,"describe":"…"}`；出参 `{"side":"my|enemy|unknown",
+/// "countsAsAction":bool,"counter":bool}`。语义 = protocol-wire golden 向量锁定的 FFI 基线
+/// （`counter` 仅 cast 行派生 `!is_trait && contains("应对")`）。未知 kind 报错——
+/// 调用方（TS 桥）自行回退旧文本判据，不猜。
+#[wasm_bindgen]
+pub fn round_assembly_derive_action(json: &str) -> Result<String, JsValue> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct DeriveInput {
+        side_or_direction: String,
+        kind: String,
+        #[serde(default)]
+        is_trait: bool,
+        #[serde(default)]
+        describe: String,
+    }
+    let input: DeriveInput =
+        serde_json::from_str(json).map_err(|e| JsValue::from_str(&format!("bad json: {e}")))?;
+    let Some(kind) = RoundActionKind::parse(&input.kind) else {
+        return Err(JsValue::from_str(&format!("unknown kind: {}", input.kind)));
+    };
+    let (side, counts_as_action, counter) = protocol_wire::round_assembly::derive_round_action_input(
+        &input.side_or_direction,
+        kind,
+        input.is_trait,
+        &input.describe,
+    );
+    serde_json::to_string(&serde_json::json!({
+        "side": side,
+        "countsAsAction": counts_as_action,
+        "counter": counter,
+    }))
+    .map_err(|e| JsValue::from_str(&format!("encode: {e}")))
+}
+
+// ── 识别模板（掩码 NCC 路径）——与 FFI 同构（L1-012；桌面走 wasm，Android 走 FFI） ──
+
+/// 全局识别管线（与 FFI `PIPELINE` 同职责：跨调用保持已加载模板）。
+static RECOGNITION_PIPELINE: std::sync::OnceLock<
+    std::sync::Mutex<battle_ai::image_recognition::recognition_pipeline::RecognitionPipeline>,
+> = std::sync::OnceLock::new();
+
+fn recognition_pipeline() -> &'static std::sync::Mutex<
+    battle_ai::image_recognition::recognition_pipeline::RecognitionPipeline,
+> {
+    RECOGNITION_PIPELINE.get_or_init(|| {
+        std::sync::Mutex::new(
+            battle_ai::image_recognition::recognition_pipeline::RecognitionPipeline::new(),
+        )
+    })
+}
+
+/// 加载**基础掩码模板**（`head-templates_template_index.json` + `head-templates_templates.bin`）。
+///
+/// 与 FFI `init_masked_templates` 语义一致：成功即置 `use_masked=true`（识别走掩码 NCC 路径），
+/// 失败保持 false 且不崩溃（退回同源/phash 路径，B10 语义）。
+/// 返回加载条数（0 = 失败或空）。
+#[wasm_bindgen]
+pub fn init_masked_templates(index_json: &str, bin_data: &[u8]) -> u32 {
+    let mut pipeline = recognition_pipeline()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    match pipeline.load_masked_templates_from_bytes(index_json, bin_data) {
+        Ok(count) => {
+            pipeline.set_use_masked(true);
+            count as u32
+        }
+        Err(_) => 0,
+    }
+}
+
+/// **合并附加样本索引**（识别域训练闭环 M3 产物 `head-templates_template_extra_v*.json|bin`）。
+///
+/// 与 FFI `init_extra_masked_templates` 同构：基础索引不动，附加条目追加为额外同源模板；
+/// **缺 `colorFingerprint` 的条目跳过**（不拿近似值污染粗筛，L1-019）；任一失败 ⇒ 返回 0，
+/// 已加载的基础索引用不受影响（安全降级）。返回合并条数。
+#[wasm_bindgen]
+pub fn init_extra_masked_templates(index_json: &str, bin_data: &[u8]) -> u32 {
+    let mut pipeline = recognition_pipeline()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    match pipeline.merge_masked_templates_from_bytes(index_json, bin_data) {
+        Ok((merged, _skipped)) => merged as u32,
+        Err(_) => 0,
+    }
+}
+
+/// **加载同源头像模板**（`head_template_index.json` + `head_templates.bin`）。
+///
+/// 与 FFI `init_templates` 同构（L1-012 同形）：掩码池之外的**同源池**（48×48 灰度）
+/// 与掩码池共同构成 `match_avatar_masked` 的候选来源；未加载时该池为空——不报错，
+/// 但召回面收窄。返回加载条数（0 = 失败或空）。
+#[wasm_bindgen]
+pub fn init_templates(index_json: &str, bin_data: &[u8]) -> u32 {
+    let mut pipeline = recognition_pipeline()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    match pipeline.load_templates_from_bytes(index_json, bin_data) {
+        Ok(count) => count as u32,
+        Err(_) => 0,
+    }
+}
+
+/// 识别管线就绪状态（诊断面）：`{"maskedCount":N,"sameSourceCount":N,"headBigCount":N,"useMasked":bool}`。
+///
+/// 供桌面端在「引擎是否真的加载到模板」上留痕——**避免「调了 init 没生效」被静默吞掉**
+/// （识别域反复踩过的假阳性：只看接线、不看载荷）。
+#[wasm_bindgen]
+pub fn recognition_engine_status() -> String {
+    let pipeline = recognition_pipeline()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    serde_json::json!({
+        "maskedCount": pipeline.masked_templates.len(),
+        "sameSourceCount": pipeline.same_source_templates.len(),
+        "headBigCount": pipeline.head_big_templates.len(),
+        "useMasked": pipeline.use_masked,
+    })
+    .to_string()
+}
+
+/// **整队识别（V2 · 桌面入口）**：与 Android 生产 `recognize_lineup_v2`（UniFFI）**同实现**。
+///
+/// 入参差异（绑定层成因，非语义分叉，L1-012 同形）：
+/// UniFFI 收 `Vec<Record>`；wasm-bindgen 不收结构体，故 ROI 区域拆成
+/// 「**元数据 JSON** + **像素扁平缓冲**」两件：
+/// - [roi_meta_json]：数组，字段与 FFI `FfiRoiRegionInput` 一一对应，另加 `offset` / `length`
+///   指向 [pixels] 内的 RGBA8888 子图（文本区域 `length=0` 即可），例如
+///   `[{"id":"left_pet_1_avatar","width":60,"height":60,"screenX":100,"screenY":200,
+///      "ocrText":null,"confidence":null,"offset":0,"length":14400}]`
+/// - [pixels]：上述子图按 `offset` 拼接的 RGBA8888 字节（**一次拷贝**，避免逐区域
+///   大数组 JSON 序列化，L1-015）。
+/// - [my_json] / [enemy_json]：本局候选白名单，JSON 数组字符串，元素为 `[pet_name, form_name]`
+///   二元组（与 FFI `set_recognition_whitelist` 的**同形同义**入参）；空串 = 该侧全量匹配。
+///   此处**按调用传参**而非全局态——桌面同一 wasm 实例被多条链共用，全局白名单会让
+///   上一局名单泄漏到下一局。
+/// - [in_battle]：对局上下文门禁（结算分支仅在为真时采信，透传 `detect_with_regions`）。
+///
+/// 返回 `lineup_result_to_json` 契约 JSON（与 FFI 逐字段一致）；解析失败返回 `{"error":"..."}`。
+#[wasm_bindgen]
+pub fn recognize_lineup_v2(
+    ocr_text: &str,
+    roi_meta_json: &str,
+    pixels: &[u8],
+    my_json: &str,
+    enemy_json: &str,
+    in_battle: bool,
+) -> String {
+    use battle_ai::image_recognition::recognition_pipeline::{
+        lineup_result_to_json, RecognitionWhitelist, RoiRegionInput,
+    };
+
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct RoiMeta {
+        id: String,
+        width: u32,
+        height: u32,
+        #[serde(default)]
+        screen_x: u32,
+        #[serde(default)]
+        screen_y: u32,
+        #[serde(default)]
+        ocr_text: Option<String>,
+        #[serde(default)]
+        confidence: Option<f64>,
+        #[serde(default)]
+        offset: usize,
+        #[serde(default)]
+        length: usize,
+    }
+
+    let metas: Vec<RoiMeta> = match serde_json::from_str(roi_meta_json) {
+        Ok(v) => v,
+        Err(e) => return format!(r#"{{"error":"roi_meta_json 解析失败: {e}"}}"#),
+    };
+    let mut regions = Vec::with_capacity(metas.len());
+    for m in &metas {
+        let end = m.offset.saturating_add(m.length);
+        let rgba = if m.length == 0 {
+            Vec::new()
+        } else if end <= pixels.len() {
+            pixels[m.offset..end].to_vec()
+        } else {
+            // 越界 ⇒ 该区域像素缺失：显式留痕（不静默截断成半张图，L1-019）。
+            eprintln!(
+                "[loy_showdown_wasm::recognize_lineup_v2] 区域 {} 像素越界 offset={} length={} 缓冲={}",
+                m.id,
+                m.offset,
+                m.length,
+                pixels.len()
+            );
+            Vec::new()
+        };
+        regions.push(RoiRegionInput {
+            id: m.id.clone(),
+            rgba,
+            width: m.width,
+            height: m.height,
+            screen_x: m.screen_x,
+            screen_y: m.screen_y,
+            ocr_text: m.ocr_text.clone(),
+            confidence: m.confidence,
+        });
+    }
+
+    // 白名单解析：与 FFI `set_recognition_whitelist` 同一口径（空串 = 不设限；
+    // 任一侧非法 ⇒ 整体按全量匹配并留痕，不半设——半设会让「一侧全量一侧收窄」静默生效）。
+    let parse_side = |s: &str| -> Result<Vec<(String, String)>, String> {
+        if s.trim().is_empty() {
+            return Ok(Vec::new());
+        }
+        serde_json::from_str::<Vec<(String, String)>>(s).map_err(|e| e.to_string())
+    };
+    let whitelist = match (parse_side(my_json), parse_side(enemy_json)) {
+        (Ok(my_team), Ok(enemy_team)) => RecognitionWhitelist { my_team, enemy_team },
+        (my, enemy) => {
+            let mut why = Vec::new();
+            if let Err(e) = my {
+                why.push(format!("my: {e}"));
+            }
+            if let Err(e) = enemy {
+                why.push(format!("enemy: {e}"));
+            }
+            eprintln!(
+                "[loy_showdown_wasm::recognize_lineup_v2] 白名单解析失败（整体按全量匹配）: {}",
+                why.join("; ")
+            );
+            RecognitionWhitelist::default()
+        }
+    };
+    let wl_ref = if whitelist.is_empty() {
+        None
+    } else {
+        Some(&whitelist)
+    };
+
+    let pipeline = recognition_pipeline()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let result = pipeline.recognize_lineup_v2(&regions, ocr_text, wl_ref, in_battle);
+    lineup_result_to_json(&result)
+}
+
+/// 开启一局本地对战。
+///
+/// [snap_json]：简化战斗快照 JSON（双方队伍，含六项属性/技能）。
+/// [ai_grade]：AI 等级（"Free"/"Standard"/"Elite"）。
+/// 返回初始状态 JSON（双方全量宠物 + 日志）。
+#[wasm_bindgen]
+pub fn battle_start(
+    snap_json: &str,
+    ai_grade: &str,
+    ghost_json: Option<String>,
+) -> Result<String, JsValue> {
+    // ADR-306 W2：新局复位失同步守卫（降级不跨局）。
+    desync_reset();
+    battle_session::start(snap_json, ai_grade, ghost_json.as_deref())
+        .map_err(|e| JsValue::from_str(&e))
+}
+
+/// 生成当前会话的 AI 军师建议（五区块 JSON；与 FFI `session_advice` 同名同义，L1-012）。
+///
+/// M2 2-2（ADR-044 D1/D2）：军师语义单源 battle-ai，Windows 浮窗④切消费本导出，
+/// 取代原 TS 自组装五字段。契约（snake_case）：
+/// `{turn, situation_summary, risk_alert, my_recommendation, enemy_prediction, tendency}`。
+/// 无活动会话 / 已分胜负 → null。
+///
+/// **ADR-306 W2 门禁**：引擎已失同步并耗尽自愈 ⇒ 返回**停发载荷**
+/// （`state=unavailable` + `reason=engine_desync`，与 ADR-263 技能面停发同结构），
+/// 不再输出"看起来正常"的建议（禁止静默 null，也禁止把错位包装成可信）。
+#[wasm_bindgen]
+pub fn session_advice() -> Option<String> {
+    if let Some(gate) = desync_advice_gate() {
+        return Some(gate);
+    }
+    battle_session::advice()
+}
+
+// ══════════════════════════════════════════════
+//  ADR-306 W2：引擎↔协议失同步守卫（与 FFI 同名同义，L1-012）
+// ══════════════════════════════════════════════
+
+fn desync_guard() -> &'static std::sync::Mutex<battle_core::desync_guard::DesyncGuard> {
+    static G: std::sync::OnceLock<std::sync::Mutex<battle_core::desync_guard::DesyncGuard>> =
+        std::sync::OnceLock::new();
+    G.get_or_init(|| std::sync::Mutex::new(battle_core::desync_guard::DesyncGuard::new()))
+}
+
+/// 新局复位（`battle_start` 内单点调用；降级不跨局）。
+pub(crate) fn desync_reset() {
+    let mut g = desync_guard().lock().unwrap_or_else(|e| e.into_inner());
+    g.reset();
+}
+
+fn desync_advice_gate() -> Option<String> {
+    let g = desync_guard().lock().unwrap_or_else(|e| e.into_inner());
+    if !g.is_degraded() {
+        return None;
+    }
+    let d = g.last();
+    Some(boundary_common::advisor::engine_desync_payload(
+        d.map(|d| d.engine_turn).unwrap_or(0),
+        d.map(|d| d.protocol_round).unwrap_or(0),
+        d.map(|d| d.delta).unwrap_or(0),
+        d.map(|d| d.heal_attempts).unwrap_or(0),
+    ))
+}
+
+/// **回合收束点对账**（ADR-306 W2；Windows 由 TS 驱动回合，故为显式导出）。
+///
+/// 入参 = 协议收束回合号。返回结论 JSON：`{level, reason, engineTurn, protocolRound,
+/// delta, healAttempts, lagStreak, degraded}`。同一回合重复调用会重复计数 `lagStreak`
+/// ——调用方必须**每回合只调一次**（与 FFI `ingest_batch` 的去重同口径）。
+#[wasm_bindgen]
+pub fn battle_desync_observe(protocol_round: u32, now_usec: f64) -> String {
+    // ADR-329 1b：老导出退化为「取默认全局 → 转调显式实现」（1b-4 删除）。
+    let engine_turn = {
+        let guard = battle_session::session_lock();
+        match guard.as_ref() {
+            Some(s) => battle_session::desync_engine_turn_in(s),
+            None => return "{}".to_string(),
+        }
+    };
+    let mut g = desync_guard().lock().unwrap_or_else(|e| e.into_inner());
+    let at = if now_usec.is_finite() && now_usec > 0.0 { now_usec as u64 } else { 0 };
+    // 2026-11-10：统一走「回合收束点」入口（引擎 turn = 下一回合指针 vs 协议最后收束回合，
+    // 差 1 是口径差不是失同步）。判定仍是 Rust 单点。
+    match serde_json::to_string(&g.observe_round_close(engine_turn, protocol_round as i64, at)) {
+        Ok(json) => json,
+        Err(_) => "{}".to_string(),
+    }
+}
+
+/// 失同步守卫快照（含最近 16 条留痕；面板 / sessionTrace 诊断）。
+#[wasm_bindgen]
+pub fn battle_desync_json() -> String {
+    let g = desync_guard().lock().unwrap_or_else(|e| e.into_inner());
+    g.snapshot_json()
+}
+
+
+/// 本回合**合法动作全集**（JSON 信封；`actions` 为空 = 无会话）。
+///
+/// **契约 v2（ADR-298 D4-1）**：返回 `{turn, state_fingerprint, actions:[...]}`，
+/// 不再是裸数组。消费端必须把 `turn + state_fingerprint` 与 `advice`（
+/// `ActionRecommendationOut.turn/state_fingerprint`）比对——**不一致 = 两者不是
+/// 同一决策点，丢弃建议并显示「待重算」**，不得沿用旧快照（DBT-ML-014 / ADR-298 D4）。
+///
+/// 与 FFI `battle_legal_actions_json` 同名同义（L1-012），语义单源 = 引擎
+/// `battle_core::engine::LegalActionGenerator`（经 `battle_ai::deep_advisor::legal_actions`
+/// 投影）。技能索引空间 = `runtime_skills`（携带 → 聚能 → 授予技能），明/暗选择技能
+/// 展开为两个变体；合法性闸（冷却、能量门槛、蓄力锁定、禁足、随机精灵限制、槽位禁用、
+/// 防御共享锁定、眩晕）全部由引擎裁定。
+///
+/// `actions` 每行：`{action_id,label,energy_cost,note,is_forced_switch,affordable}`。
+/// 仅做 JSON 化与 `affordable` 提示，**不裁剪/不改语义**；消费端按
+/// CORR-UI-020 分阶段（共鸣/换人/技能/等待）呈现，不做完整序列排序。
+#[wasm_bindgen]
+pub fn battle_legal_actions_json(side_idx: u8) -> String {
+    // ADR-329 1b：老导出退化为「取默认全局 → 转调显式实现」（1b-4 删除）。
+    let guard = battle_session::session_lock();
+    let Some(sess) = guard.as_ref() else {
+        return r#"{"turn":null,"state_fingerprint":null,"actions":[]}"#.to_string();
+    };
+    legal_actions_json_in(sess, side_idx)
+}
+
+/// 本回合合法动作全集（ADR-329 1b 显式入参；只读）。
+fn legal_actions_json_in(sess: &battle_session::SessionState, side_idx: u8) -> String {
+    let side = usize::from(side_idx).min(1);
+    let decision_turn = Some(sess.state.turn);
+    let decision_fp = Some(battle_ai::deep_advisor::state_fingerprint(&sess.state));
+    let energy = sess
+        .state
+        .sides
+        .get(side)
+        .and_then(|s| s.pets.get(s.current_idx))
+        .map(|p| p.energy)
+        .unwrap_or(0);
+    // ADR-263 D4：技能面可信度随行动下发——未校准（推测面）时面板必须标
+    // 「引擎推演，不代表已携带」，不得让用户把池内技当成实际携带。
+    let face_calibrated = sess
+        .state
+        .sides
+        .get(side)
+        .and_then(|s| s.pets.get(s.current_idx))
+        .map(|p| p.skill_face_calibrated())
+        .unwrap_or(false);
+    let rows: Vec<serde_json::Value> = battle_ai::deep_advisor::legal_actions(&sess.state, side)
+        .into_iter()
+        .map(|a| {
+            // ★ 2026-11-13 局8：**能耗口径统一到 effective**。
+            // 合法性闸（legal_action_generator）用 effective，但动作行此前展示/判定都用
+            // 图鉴基础值 ⇒ 减耗到 0 的技能仍被标「能量不足 7」（实机冲撞）。
+            // 这里用与闸同源的 `preview_effective_energy_cost` 覆盖，二者从此不可能不一致。
+            let eff_cost = a
+                .skill_index
+                .map(|idx| {
+                    battle_core::engine::skill_phase_resolver::SkillPhaseResolver::preview_effective_energy_cost(
+                        &sess.state, &sess.engine, side, idx,
+                    )
+                })
+                .unwrap_or(a.energy_cost);
+            serde_json::json!({
+                "action_id": a.action_id,
+                "label": a.label,
+                "energy_cost": eff_cost,
+                "note": a.note,
+                "is_forced_switch": a.is_forced_switch,
+                "affordable": energy >= eff_cost,
+                "skill_face_calibrated": face_calibrated,
+                // 批 1（ADR-353）：训练槽位（action_slot v1，61 槽）——引擎单源投影，
+                // 消费端禁止从 action_id 反解（L1-016/L1-018）。None = 不在 v1 槽表
+                //（Wait/越界：样本保留、训练侧弃用，L1-019）。
+                "slot": a.slot,
+            })
+        })
+        .collect();
+    serde_json::to_string(&serde_json::json!({
+        "turn": decision_turn,
+        "state_fingerprint": decision_fp,
+        "actions": rows,
+    }))
+    .unwrap_or_else(|_| r#"{"turn":null,"state_fingerprint":null,"actions":[]}"#.to_string())
+}
+
+/// 批 1（ADR-353）· 实时决策样本快照：一次调用原子取「特征 + 合法候选集」。
+///
+/// 为什么不分别调 `encode_state_features` + `battle_legal_actions_json`：两次调用之间
+/// 会话可能被协议帧推进 ⇒ 特征与候选**不是同一决策点**（ADR-298 D4 同款问题）。本导出
+/// 单锁单读；`turn + state_fingerprint` 与 `battle_legal_actions_json` / `session_advice`
+/// 同一坐标系——消费端（decisionSampler.ts）拿它作样本观测面，可与军师建议按指纹对账。
+///
+/// 返回 JSON：`{ok, turn, state_fingerprint, encoder_version, features_base64,
+/// features_dim, candidates:[legal 行（含 slot）]}`。`features_base64` = f64 LE 字节序
+/// base64（与 `encode_state_features` 契约一致，字节序封闭）；`candidates` 行与
+/// `battle_legal_actions_json` 完全同构（含 `slot`）。无活动会话 → `{ok:false}`。
+#[wasm_bindgen]
+pub fn battle_decision_capture_json(side_idx: u8) -> String {
+    let guard = battle_session::session_lock();
+    let Some(sess) = guard.as_ref() else {
+        return r#"{"ok":false,"reason":"no_session"}"#.to_string();
+    };
+    decision_capture_json_in(sess, side_idx)
+}
+
+/// ADR-329 1b 显式入参版（只读；`battle_decision_capture_json` 的实现体）。
+fn decision_capture_json_in(sess: &battle_session::SessionState, side_idx: u8) -> String {
+    let side = usize::from(side_idx).min(1);
+    // v5 冻结口径（ADR-070 R2）——与 battle_session::encode_state_features_in 同一编码器
+    // 同一 side 语义；不经过 base64 空串回落（本导出在锁内直接编码，无「无会话」分支）。
+    let features = battle_ai::state_encoder::StateEncoder.encode_snapshot_v5(&sess.state, side);
+    let features_dim = features.len();
+    let mut bytes = Vec::with_capacity(features.len() * 8);
+    for v in features {
+        bytes.extend_from_slice(&v.to_le_bytes());
+    }
+    let features_base64 = {
+        use base64::Engine;
+        base64::engine::general_purpose::STANDARD.encode(bytes.as_slice())
+    };
+    let legal_raw = legal_actions_json_in(sess, side_idx);
+    let legal: serde_json::Value = serde_json::from_str(&legal_raw)
+        .unwrap_or_else(|_| serde_json::json!({"turn": null, "state_fingerprint": null, "actions": []}));
+    serde_json::to_string(&serde_json::json!({
+        "ok": true,
+        "turn": legal.get("turn").cloned().unwrap_or(serde_json::Value::Null),
+        "state_fingerprint": legal
+            .get("state_fingerprint")
+            .cloned()
+            .unwrap_or(serde_json::Value::Null),
+        "encoder_version": battle_core::state_encoder::StateEncoder::K_ENCODER_VERSION_V5,
+        "features_base64": features_base64,
+        "features_dim": features_dim,
+        "candidates": legal.get("actions").cloned().unwrap_or(serde_json::json!([])),
+    }))
+    .unwrap_or_else(|_| r#"{"ok":false,"reason":"serialize_failed"}"#.to_string())
+}
+
+/// ADR-244 D2：阵亡/脱离补位候选（「换谁上」建议）。
+/// JSON：`{available, side, deadPet, source, note, candidates:[{pet,petIndex,hpPct,speed,fainted,placeholder,winRate}]}`；
+/// `available=false` = 当前不需要补位（无会话 / 已分胜负 / 非我方待决策）。
+#[wasm_bindgen]
+pub fn session_switch_options() -> String {
+    battle_session::switch_options()
+}
+
+/// ADR-244 D4②：牺牲计划（换 A 送掉 → 强制阵亡接 B）。`null` = 不适用。
+#[wasm_bindgen]
+pub fn session_sacrifice_plans() -> String {
+    battle_session::sacrifice_plans()
+}
+
+// ══════════════════════════════════════════════
+//  ADR-071 S1：LLM 军师上下文组装（advisor_context）
+// ══════════════════════════════════════════════
+
+/// [`advisor_context`] 的 JS 入参（2026-10-04 下沉 battle-ai 双端单源后的薄壳别名；
+/// 结构体本体与组装逻辑见 `battle_ai::advisor_context_request`，FFI 经 JSON 通道消费同款）。
+use battle_ai::advisor_context_request::AdvisorContextRequestInput as AdvisorContextInput;
+
+/// 生成当前会话的 LLM 军师讲解上下文（ADR-071 S1 · 讲解档）。
+///
+/// 从 wasm 引擎会话态直接提取 A/B/C/D/F 块（与 `session_advice` 同侧，无跨窗
+/// 问题），组装 [`battle_ai::llm_context`] 文档：`{ schema_version, chain, mode,
+/// g_prompt_version, blocks, system_prompt, user_prompt, stats }`。前端将
+/// `system_prompt` / `user_prompt` 直接送 BYOK 链（前缀稳定吃 prompt caching）。
+/// 无活动会话 → Err。
+#[wasm_bindgen]
+pub fn advisor_context(input: JsValue) -> Result<JsValue, JsValue> {
+    // ADR-329 1b：老导出退化为「取默认全局 → 转调显式实现」（1b-4 删除）。
+    let inp: AdvisorContextInput = from_js(input)?;
+    // 深度档伤害预览：preview 函数内部自持会话锁——必须先于本函数的锁调用，
+    // 否则 wasm 单线程互斥量递归加锁即 panic（不可重入）。
+    let deep_preview = if inp.mode == "deep" {
+        battle_session::preview_skill_damages(0)
+    } else {
+        String::new()
+    };
+    // 敌方侧预览（K 段 [4..8] 对齐）：同样自持会话锁，必须先于下方锁调用
+    let enemy_preview = if inp.mode == "deep" {
+        battle_session::preview_skill_damages(1)
+    } else {
+        String::new()
+    };
+    let guard = battle_session::session_lock();
+    let sess = guard
+        .as_ref()
+        .ok_or_else(|| JsValue::from_str("无活动战斗会话（先 battle_start）"))?;
+    advisor_context_in(sess, &inp, &deep_preview, &enemy_preview)
+}
+
+/// LLM 军师上下文组装（ADR-329 1b 显式入参；只读）。
+fn advisor_context_in(
+    sess: &battle_session::SessionState,
+    inp: &AdvisorContextInput,
+    deep_preview: &str,
+    enemy_preview: &str,
+) -> Result<JsValue, JsValue> {
+    // ADR-263：军师上下文（LLM 讲解/深度档）同一硬闸——推测面不得进入决策输入，
+    // 否则 LLM 会按图鉴前 7 推荐本局没带的技（与 session_advice 同源原则）。
+    if boundary_common::advisor::skill_face_uncalibrated_payload(&sess.state).is_some() {
+        return Err(JsValue::from_str(
+            "技能面未校准：本局尚未拿到我方出战宠的携带技能，军师上下文已停发（不推荐未携带技能）",
+        ));
+    }
+    let req = battle_ai::advisor_context_request::build_session_request(
+        &sess.state, &sess.battle_log, &sess.enemy_model, inp, deep_preview, enemy_preview,
+    );
+    let doc = battle_ai::llm_context::build_context(&req);
+    to_js(&doc)
+}
+
+/// 深度参与决策校验（ADR-071 S3 · D2）：LLM 原始输出 → action_id 合法性校验 →
+/// 合法采纳 / 回落引擎首选（解析失败、非法动作），并产出 DPO 偏好记录。
+///
+/// 返回 `{ status, final_action, record }`；无活动会话 → Err。
+/// [engine_pick]：引擎首选 action_id（如 `use_skill:0`；None 回退合法集首项）。
+/// [enemy_config_source]：同 [`advisor_context`]——用于偏好记录 `has_seed_default`
+/// provenance 标记（近似样本不进 gold，L1-019）。
+#[wasm_bindgen]
+pub fn deep_decision_validate(
+    llm_output: &str,
+    engine_pick: Option<String>,
+    enemy_config_source: String,
+) -> Result<JsValue, JsValue> {
+    // ADR-329 1b：老导出退化为「取默认全局 → 转调显式实现」（1b-4 删除）。
+    let guard = battle_session::session_lock();
+    let sess = guard
+        .as_ref()
+        .ok_or_else(|| JsValue::from_str("无活动战斗会话（先 battle_start）"))?;
+    deep_decision_validate_in(sess, llm_output, engine_pick.as_deref(), &enemy_config_source)
+}
+
+/// 深度决策校验（ADR-329 1b 显式入参；只读）。
+fn deep_decision_validate_in(
+    sess: &battle_session::SessionState,
+    llm_output: &str,
+    engine_pick: Option<&str>,
+    enemy_config_source: &str,
+) -> Result<JsValue, JsValue> {
+    let legal = battle_ai::deep_advisor::legal_actions(&sess.state, 0);
+    let has_seed_default = enemy_config_source != "protocol";
+    // ADR-107：决策时刻状态指纹（DPO 样本可追溯锚，随 record 透出）。
+    let fingerprint = battle_ai::deep_advisor::state_fingerprint(&sess.state);
+    let (status, record) = battle_ai::deep_advisor::validate_deep_decision(
+        llm_output,
+        &legal,
+        engine_pick,
+        has_seed_default,
+        Some(&fingerprint),
+    );
+    let final_action = record.final_action.clone();
+    let status_str = match status {
+        battle_ai::deep_advisor::DecisionStatus::Accepted => "accepted",
+        battle_ai::deep_advisor::DecisionStatus::Fallback => "fallback",
+    };
+    // json_compatible 序列化（2026-10-04 修复）：`serde_wasm_bindgen::to_value` 默认把
+    // `json!` Map 序列化成 JS Map（Object.keys 空、字段访问恒 undefined）——Web 端
+    // verdict.status/final_action/record 此前从未真正读到（ADR-071 同型坑复发）。
+    to_js_json(serde_json::json!({
+        "status": status_str,
+        "final_action": final_action,
+        "record": record,
+    }))
+}
+
+
+/// 提交玩家动作并执行一回合（AI 侧由 MCTS 决策）。
+///
+/// [action_json]：`{"type":"use_skill","skill_index":0}` / `{"type":"switch_pet","pet_index":1}`
+/// / `{"type":"resonance_only"}`。返回回合结果 JSON。
+#[wasm_bindgen]
+pub fn battle_step(player_action_json: &str) -> Result<String, JsValue> {
+    battle_session::step(player_action_json).map_err(|e| JsValue::from_str(&e))
+}
+
+/// 双方手动互搏：提交双方动作并执行一回合。
+///
+/// [side0_action_json] / [side1_action_json]：动作 JSON（同 [battle_step] 格式）。
+/// 返回回合结果 JSON：`{ turn, sides, winner, log, finished }`。
+#[wasm_bindgen]
+pub fn battle_step_both(
+    side0_action_json: &str,
+    side1_action_json: &str,
+) -> Result<String, JsValue> {
+    battle_session::step_both(side0_action_json, side1_action_json)
+        .map_err(|e| JsValue::from_str(&e))
+}
+
+// ── 对手价值网（ADR-179：AI 对手 MCTS 叶评估；bytes 加载 = wasm 无文件系统路径） ──
+//
+// 红线同 FFI：仅挂对局 AI（side 1）搜索；玩家供建议/预测路径不挂全知网（ADR-140）。
+static OPPONENT_VALUE_NET: std::sync::OnceLock<
+    std::sync::Mutex<Option<battle_ai::value_network::StateValueEvaluator>>,
+> = std::sync::OnceLock::new();
+
+pub(crate) fn clone_opponent_value_net() -> Option<battle_ai::value_network::StateValueEvaluator> {
+    let m = OPPONENT_VALUE_NET.get_or_init(|| std::sync::Mutex::new(None));
+    match m.lock() {
+        Ok(g) => g.clone(),
+        Err(poisoned) => poisoned.into_inner().clone(),
+    }
+}
+
+/// 加载 AI 对手 MCTS 叶评估价值网（`Uint8Array` = 单文件内联权重 ONNX；
+/// 3008 维全零试跑守卫，omniscient/类型占位口径与训练同源）。
+/// 返回 true = 挂载成功；重复调用 = 覆盖旧网。玩家供建议路径不受影响。
+#[wasm_bindgen]
+pub fn opponent_value_net_load_bytes(bytes: &[u8]) -> bool {
+    let client = match battle_ai::value_network::TractValueNetClient::load_from_bytes_checked(
+        bytes,
+        battle_core::state_encoder::StateEncoder::K_TOTAL_DIMENSION,
+    ) {
+        Ok(c) => c,
+        Err(_) => return false,
+    };
+    let ve = battle_ai::value_network::StateValueEvaluator::new(Box::new(client), None)
+        .with_features_mode(battle_ai::value_network::ValueNetFeatureMode::Omniscient);
+    let m = OPPONENT_VALUE_NET.get_or_init(|| std::sync::Mutex::new(None));
+    match m.lock() {
+        Ok(mut g) => *g = Some(ve),
+        Err(poisoned) => *poisoned.into_inner() = Some(ve),
+    }
+    true
+}
+
+/// 卸载对手价值网（对局 AI 回退纯 rollout 叶评估）。返回 true = 已卸载。
+#[wasm_bindgen]
+pub fn opponent_value_net_clear() -> bool {
+    let m = OPPONENT_VALUE_NET.get_or_init(|| std::sync::Mutex::new(None));
+    match m.lock() {
+        Ok(mut g) => *g = None,
+        Err(poisoned) => *poisoned.into_inner() = None,
+    }
+    true
+}
+
+/// 当前是否已挂载（供 UI 呈现 AI 增强状态）。
+#[wasm_bindgen]
+pub fn opponent_value_net_loaded() -> bool {
+    clone_opponent_value_net().is_some()
+}
+
+// ── 军师价值网（ADR-179 §八/A+B：玩家侧建议——**observed 口径**，红线合规） ──
+//
+// 两岗两网（ADR-175 岗位分离）：**格子岗** = post-action 语义 cell-net（nash 覆盖层
+// 格子估值）；**叶岗** = decision-point 语义 student（我方建议/敌方预测 MCTS 叶估值）。
+// 二者均为 observed 训练口径，evaluate_state 走 Observed 模式 + 曝光快照（SessionState
+// .reveals）。任一缺失 = 该岗回退旧行为（格子→rollout；叶→随机 rollout）。
+static ADVISOR_CELL_NET: std::sync::OnceLock<
+    std::sync::Mutex<Option<battle_ai::value_network::StateValueEvaluator>>,
+> = std::sync::OnceLock::new();
+static ADVISOR_LEAF_NET: std::sync::OnceLock<
+    std::sync::Mutex<Option<battle_ai::value_network::StateValueEvaluator>>,
+> = std::sync::OnceLock::new();
+
+fn advisor_net_slot(
+    slot: &'static std::sync::OnceLock<std::sync::Mutex<Option<battle_ai::value_network::StateValueEvaluator>>>,
+) -> std::sync::MutexGuard<'static, Option<battle_ai::value_network::StateValueEvaluator>> {
+    let m = slot.get_or_init(|| std::sync::Mutex::new(None));
+    match m.lock() {
+        Ok(g) => g,
+        Err(poisoned) => poisoned.into_inner(),
+    }
+}
+
+pub(crate) fn clone_advisor_cell_net() -> Option<battle_ai::value_network::StateValueEvaluator> {
+    advisor_net_slot(&ADVISOR_CELL_NET).clone()
+}
+
+pub(crate) fn clone_advisor_leaf_net() -> Option<battle_ai::value_network::StateValueEvaluator> {
+    advisor_net_slot(&ADVISOR_LEAF_NET).clone()
+}
+
+fn load_advisor_net_into(
+    slot: &'static std::sync::OnceLock<std::sync::Mutex<Option<battle_ai::value_network::StateValueEvaluator>>>,
+    bytes: &[u8],
+) -> bool {
+    let client = match battle_ai::value_network::TractValueNetClient::load_from_bytes_checked(
+        bytes,
+        battle_core::state_encoder::StateEncoder::K_TOTAL_DIMENSION,
+    ) {
+        Ok(c) => c,
+        Err(_) => return false,
+    };
+    // Observed 口径（红线）：曝光快照驱动哨兵滤镜，与 features_observed 训练同源。
+    let ve = battle_ai::value_network::StateValueEvaluator::new(Box::new(client), None)
+        .with_features_mode(battle_ai::value_network::ValueNetFeatureMode::Observed);
+    *advisor_net_slot(slot) = Some(ve);
+    true
+}
+
+/// 加载军师**格子岗** observed cell-net（`Uint8Array` 单文件 ONNX；3008 守卫）。
+/// post-action 语义（MC 回报）——治换人估值虚高（ADR-179 A）。
+#[wasm_bindgen]
+pub fn advisor_cell_net_load_bytes(bytes: &[u8]) -> bool {
+    load_advisor_net_into(&ADVISOR_CELL_NET, bytes)
+}
+
+/// 卸载军师格子网（覆盖层回退 rollout 格子）。
+#[wasm_bindgen]
+pub fn advisor_cell_net_clear() -> bool {
+    *advisor_net_slot(&ADVISOR_CELL_NET) = None;
+    true
+}
+
+/// 军师格子网是否已挂载。
+#[wasm_bindgen]
+pub fn advisor_cell_net_loaded() -> bool {
+    clone_advisor_cell_net().is_some()
+}
+
+/// 加载军师**叶岗** observed student（`Uint8Array` 单文件 ONNX；3008 守卫）。
+/// decision-point 语义（Nash 根值）——治随机 rollout 换人 artifact（ADR-179 B）。
+#[wasm_bindgen]
+pub fn advisor_leaf_net_load_bytes(bytes: &[u8]) -> bool {
+    load_advisor_net_into(&ADVISOR_LEAF_NET, bytes)
+}
+
+/// 卸载军师叶网（搜索回退随机 rollout 叶评估）。
+#[wasm_bindgen]
+pub fn advisor_leaf_net_clear() -> bool {
+    *advisor_net_slot(&ADVISOR_LEAF_NET) = None;
+    true
+}
+
+/// 军师叶网是否已挂载。
+#[wasm_bindgen]
+pub fn advisor_leaf_net_loaded() -> bool {
+    clone_advisor_leaf_net().is_some()
+}
+
+/// 2026-10-20（F-145）：**回合准备**（引擎 1.5–1.9：复活/变形/传动前特性/技能传动/伤害预计算）。
+///
+/// 从 `battle_step_both` 拆出，供驱动层在**回合开始**调用——传动结果与实战同拍上屏
+///（旧实现只在收束后 step 内执行 ⇒ 传动慢一回合）。幂等：同一回合重复调用返回快照。
+/// 会话未建 → 错误（调用方忽略即可）；暂停（阵亡待选）→ 返回 pending 快照，resolve 后重调。
+#[wasm_bindgen]
+pub fn battle_prepare_turn() -> Result<String, JsValue> {
+    battle_session::prepare_turn().map_err(|e| JsValue::from_str(&e))
+}
+
+/// 当前会话快照（ADR-082 手动记录模式）：truth 注入（血量/阵亡/出战位）只改会话
+/// 内部态、不产生新快照——前端注入后调本导出刷新视图（快照与真值同步）。
+/// 无活动会话 → null。
+#[wasm_bindgen]
+pub fn battle_current_snapshot() -> Option<String> {
+    // ADR-329 1b：老导出退化为「取默认全局 → 转调显式实现」（1b-4 删除）。
+    let guard = battle_session::session_lock();
+    current_snapshot_in(guard.as_ref()?)
+}
+
+/// 当前会话快照（ADR-329 1b 显式入参；与老快照同口径 `finish_json`）。
+fn current_snapshot_in(sess: &battle_session::SessionState) -> Option<String> {
+    Some(battle_session::finish_json(sess))
+}
+
+/// 监督台 C 段（设计稿 §2.2 · 2026-10-08）：读引擎推演的**场面字段状态**——
+/// 天气(+剩余回合) / 双方每只精灵的冻结层数·能量·印记 / 队伍 pos/neg 印记。
+/// 只读纯查询（wasm/FFI 对称，L1-012）；推演值 ≠ 游戏内精确值，监督台标「引擎⚙」
+/// 徽章由人工裁决（override 写回走 D 段 `battle_override_state`，本函数不写状态）。
+/// 无活动会话 → null。
+#[wasm_bindgen]
+pub fn battle_read_field_state() -> Option<String> {
+    // ADR-329 1b：老导出退化为「取默认全局 → 转调显式实现」（1b-4 删除）。
+    let guard = battle_session::session_lock();
+    read_field_state_in(guard.as_ref()?)
+}
+
+/// 场面字段状态（ADR-329 1b 显式入参；只读纯查询）。
+fn read_field_state_in(sess: &battle_session::SessionState) -> Option<String> {
+    let st = &sess.state;
+    use serde_json::json;
+    let side_json = |side_idx: usize| {
+        let side = &st.sides[side_idx];
+        json!({
+            "currentIdx": side.current_idx,
+            "marks": {
+                "pos": side.pos_mark.as_ref().map(|m| format!("{:?}x{}", m.r#type, m.stacks)),
+                "neg": side.neg_mark.as_ref().map(|m| format!("{:?}x{}", m.r#type, m.stacks)),
+            },
+            "pets": side.pets.iter().map(|p| {
+                let freeze: i32 = p.status_effects.iter()
+                    .filter(|s| s.r#type == battle_core::models::status_effect::StatusType::Freeze)
+                    .map(|s| s.stacks).sum();
+                // F-52：增益/减益列表（非 Freeze 的状态效果——引擎按规则推演的「结果」，
+                // 用户口径：修正「发生了什么」，增益这类结果应由引擎推出、面板呈现）。
+                // 2026-10-18：补 `p.buffs`（能力等级/吸血等 BuffKey 表）——旧实现只读
+                // status_effects ⇒ 注入的吸血 buff 在面板完全不显示；文本走 battle-core
+                // 单源 `stat_buff_display_text`（三端禁自行换算，L1-016/L1-018）。
+                let mut buffs: Vec<String> = p.status_effects.iter()
+                    .filter(|s| s.r#type != battle_core::models::status_effect::StatusType::Freeze)
+                    .map(|s| if s.stacks != 1 { format!("{:?}x{}", s.r#type, s.stacks) } else { format!("{:?}", s.r#type) })
+                    .collect();
+                let buff_chips: Vec<serde_json::Value> = p
+                    .buffs
+                    .iter()
+                    .map(|(k, e)| {
+                        let text = battle_core::models::snapshot::stat_buff_display_text(k, e);
+                        buffs.push(text.clone());
+                        serde_json::json!({
+                            "key": battle_core::models::snapshot::buff_key_str(k),
+                            "text": text,
+                            "stacks": e.stacks,
+                        })
+                    })
+                    .collect();
+                json!({
+                    "name": p.spec.name,
+                    "hp": p.current_hp,
+                    "hpMax": p.max_hp,
+                    "energy": p.energy,
+                    "energyCap": p.energy_cap,
+                    "freeze": freeze,
+                    "buffs": buffs,
+                    "buffChips": buff_chips,
+                    "fainted": p.fainted,
+                    "placeholder": p.is_placeholder,
+                })
+            }).collect::<Vec<_>>(),
+        })
+    };
+    Some(
+        json!({
+            "turn": st.turn,
+            "weather": format!("{:?}", st.weather),
+            "weatherTurns": st.weather_turns,
+            "sides": [side_json(0), side_json(1)],
+        })
+        .to_string(),
+    )
+}
+
+/// 2026-10-19（用户口径）：回合末毒伤 → **毒层反推**探针。
+///
+/// 引擎回合末中毒公式（`turn_end_phase_resolver::apply_poison_damage`）：
+/// `floor(maxHp × 3% × 层数) × 属性克制 × 偏振减免`，印记与状态各自独立 tick
+///（可叠加；复方汤剂等特性增加 tick 次数）。本探针返回单层伤害与实际引擎层数，
+/// 供主窗按协议 et=4 毒伤行反推「毒印记 + 中毒」合计层数（协议未给层数时）。
+///
+/// 返回 JSON：`{ maxHp, typeModifier, damageModifier, perLayerDamage, totalTicks,
+/// markStacks, statusStacks, inferredLayers }`；无会话/非法侧 → None。
+#[wasm_bindgen]
+pub fn battle_poison_probe(side: &str, damage: i32) -> Option<String> {
+    // ADR-329 1b：老导出退化为「取默认全局 → 转调显式实现」（1b-4 删除）。
+    let guard = battle_session::session_lock();
+    poison_probe_in(guard.as_ref()?, side, damage)
+}
+
+/// 毒层反推探针（ADR-329 1b 显式入参；只读）。
+fn poison_probe_in(
+    sess: &battle_session::SessionState,
+    side: &str,
+    damage: i32,
+) -> Option<String> {
+    let st = &sess.state;
+    let home = st.home_side_idx.unwrap_or(0).min(1);
+    let side_idx = if side == "enemy" { 1 - home } else { home };
+    if side_idx >= st.sides.len() {
+        return None;
+    }
+    let pet = st.sides[side_idx].current_pet();
+    let max_hp = pet.max_hp.max(0);
+    // 不因刚被毒死而早退：致死 tick 同样需要反推层数（max_hp/类型仍在会话里）。
+    if max_hp <= 0 {
+        return None;
+    }
+    let type_modifier = (sess.engine.type_resolver)("poison", &pet.spec.types);
+    let modifier = sess.engine.ability_hooks.get_incoming_damage_modifier(
+        st,
+        side_idx,
+        "poison",
+        battle_core::abilities::ability_hooks::DamageSource::StatusTick,
+        0,
+    );
+    // 每层基础伤害（与引擎同式：floor(maxHp×3%) 再乘克制/减免后 floor）。
+    let base = (max_hp as f64 * 0.03).floor() as i32;
+    let per_layer = ((base as f64) * type_modifier * modifier).floor() as i32;
+    let extra_ticks = sess
+        .engine
+        .ability_hooks
+        .get_poison_tick_extra_count(st, side_idx)
+        .max(0);
+    let total_ticks = 1 + extra_ticks;
+    let denom = per_layer.saturating_mul(total_ticks);
+    let inferred = if denom > 0 && damage > 0 {
+        (damage as f64 / denom as f64).round().max(0.0) as i32
+    } else {
+        0
+    };
+    let mark_stacks = st.sides[side_idx].stacks_of(battle_core::models::team_mark::MarkType::Poison);
+    let status_stacks = pet
+        .status_stacks(battle_core::models::status_effect::StatusType::Poison);
+    Some(
+        serde_json::json!({
+            "maxHp": max_hp,
+            "typeModifier": type_modifier,
+            "damageModifier": modifier,
+            "perLayerDamage": per_layer,
+            "totalTicks": total_ticks,
+            "markStacks": mark_stacks,
+            "statusStacks": status_stacks,
+            "inferredLayers": inferred,
+        })
+        .to_string(),
+    )
+}
+
+/// 2026-10-19（用户口径）：**传动/号位面板**探针（含替补）。
+///
+/// 返回某侧某只精灵的 4 技号位现状 + 位置相关加成 + 后续 3 回合基础传动预览：
+/// - `order`：当前号位顺序（`skill_slot_order`，0 基技能下标）；替补 = 上场时的初始序；
+/// - `skills[]`：按号位排列——基础威力/能耗、传动值、位置固定威力加成、永久威力/能耗修正、
+///   号位预估威力/能耗（公式 = floor(base×mult) + 永久威力 + 位置加成；**不含特性/能力等级**）；
+/// - `previewOrders` / `previewNames`：按基础传动算法推演的第 1..3 回合号位（不包含
+///   特性锁定/覆写——UI 标注「基础预览」）。
+///
+/// 通过克隆状态并把 current_idx 指向目标宠实现替补查询（只读，不改会话）。
+///
+/// 实现单点 = `boundary_common::skill_board`（2026-11-07 起；与 FFI
+/// `skill_board_json` 同名同义，Android 由此获得同一份数据）。
+#[wasm_bindgen]
+pub fn battle_skill_board(side: &str, pet_idx: usize) -> Option<String> {
+    // ADR-329 1b：老导出退化为「取默认全局 → 转调显式实现」（1b-4 删除）。
+    let guard = battle_session::session_lock();
+    skill_board_in(guard.as_ref()?, side, pet_idx)
+}
+
+/// 号位/传动面板探针（ADR-329 1b 显式入参；只读）。
+fn skill_board_in(
+    sess: &battle_session::SessionState,
+    side: &str,
+    pet_idx: usize,
+) -> Option<String> {
+    let home = sess.state.home_side_idx.unwrap_or(0).min(1);
+    let side_idx = if side == "enemy" { 1 - home } else { home };
+    let view = boundary_common::skill_board::skill_board(
+        &sess.state,
+        &sess.engine,
+        side_idx,
+        pet_idx,
+    )?;
+    serde_json::to_string(&view).ok()
+}
+
+/// **传动（技能槽轮换）模拟**（ADR-335；与 FFI `transmission_simulate_json` 同名同义）。
+///
+/// 输入 JSON：`{initialValues:[…], skillNames:[…], maxRounds:5, lockedSlots:[…],
+/// overrides:{pos:val}}`（见 `boundary_common::transmission::TransmissionSimulateInput`）。
+/// 输出 JSON：`{"ok":true,"simulation":{initialState,roundStates,lastChangedRound}}`
+/// 或 `{"ok":false,"error":"…"}`（不 panic；客户端据此显式降级）。
+///
+/// 实现单点 = `boundary_common::transmission`（复用引擎
+/// `transmission_calculator::apply_transmission`，**不复制算法**）。工具页此前各持一份
+/// 本地实现，且边界行为与引擎不一致（全槽传动值 > 0 时引擎整体轮换、本地判「不动」）；
+/// 2026-11-10 用户裁定以引擎为准，本导出即唯一入口。
+#[wasm_bindgen]
+pub fn battle_transmission_simulate(input_json: &str) -> String {
+    boundary_common::transmission::simulate_json(input_json)
+}
+
+/// **触发进化之力（首领化）**——「确认即变形」入口（用户 2026-11-11 口径）。
+///
+/// 与"提交技能时顺带触发"不同：确认后**立即**首领化，之后照常选技能。
+/// 返回 `true` = 分支进化（已挂 `pending_evolution_direction`，需再调
+/// `battleResolveEvolution` 选方向）；`false` = 已直接变形或失败（日志已记）。
+///
+/// 逻辑单点 = `BattleEngine::activate_evolution_power`（与共鸣阶段同源）。
+#[wasm_bindgen]
+pub fn battle_activate_evolution_power(side_idx: u32) -> bool {
+    let mut guard = battle_session::session_lock();
+    let Some(sess) = guard.as_mut() else {
+        return false;
+    };
+    let side = (side_idx as usize).min(1);
+    sess.engine.activate_evolution_power(&mut sess.state, side)
+}
+
+/// **对局验收 scorecard**（A1~A10；与 FFI `acceptance_score_json` 同名同义）。
+///
+/// 入参/出参见 `boundary_common::acceptance`；`denominator == 0` ⇒ `unknown`/
+/// `not_applicable`，绝不显示达标（L1-019）。解析失败 ⇒ `{"error":"invalid_input"}`。
+#[wasm_bindgen]
+pub fn acceptance_score(input_json: &str) -> String {
+    match serde_json::from_str::<boundary_common::acceptance::AcceptanceInput>(input_json) {
+        Ok(input) => serde_json::to_string(&boundary_common::acceptance::evaluate(&input))
+            .unwrap_or_else(|_| r#"{"error":"serialize_failed"}"#.to_string()),
+        Err(e) => {
+            // wasm 侧无 stderr 语义：把原因带回调用端（显式失败）。
+            format!(r#"{{"error":"invalid_input","detail":{}}}"#, serde_json::json!(e.to_string()))
+        }
+    }
+}
+
+/// **防御候选解析**（面板用；Rust 单点 `panel_content::resolve_defense_candidates`）。
+///
+/// 入参 JSON：`{"source":"protocol|observed|engine|learnset|usage|imported|none",
+/// "actual":[{name,category,type,reduction,counter?,count?,share?}],
+/// "pool":[{…}],"assumeExact":false}`。
+/// 出参 JSON：`{"candidates":[{name,type,reduction,counter?,count,share,observed,prefill}],
+/// "exact":bool,"label":"<机读 kind>"}`。
+///
+/// **本导出是 L1-016 的收敛入口**：此前 Windows 在 TS `resolveDefenseCandidates`
+/// 自行实现同一套合并/排序/截断（Rust 侧 2026-11-08 L0 批已单点并有单测）。
+/// 渲染层**禁止**再排序/截断/去重，也**禁止**把 `label` 的机读 kind 在本层译成中文
+/// （文案归各端资源，L1-007）。
+#[wasm_bindgen]
+pub fn battle_resolve_defense_candidates(input_json: &str) -> String {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Input {
+        #[serde(default)]
+        source: String,
+        #[serde(default)]
+        actual: Vec<boundary_common::panel_content::DefenseCandidateInput>,
+        #[serde(default)]
+        pool: Vec<boundary_common::panel_content::DefenseCandidateInput>,
+        #[serde(default)]
+        assume_exact: bool,
+    }
+    match serde_json::from_str::<Input>(input_json) {
+        Ok(input) => {
+            let res = boundary_common::panel_content::resolve_defense_candidates(
+                boundary_common::panel_content::SkillFaceSource::parse(&input.source),
+                &input.actual,
+                &input.pool,
+                input.assume_exact,
+            );
+            serde_json::to_string(&res)
+                .unwrap_or_else(|_| r#"{"error":"serialize_failed"}"#.to_string())
+        }
+        Err(e) => format!(
+            r#"{{"error":"invalid_input","detail":{}}}"#,
+            serde_json::json!(e.to_string())
+        ),
+    }
+}
+
+/// **受击威胁表**（面板用 KO 回合表；与 FFI `threat_ko_rows_json` 同名同义）。
+///
+/// 入参 `items_json` = 引擎伤害预览行（`[{name,damage,hpPercentMin,hpPercentMax}]`）；
+/// `my_hp` = 受击方**当前** HP（`null`/≤0 = 未知 ⇒ 不发明区间与 KO 回合）。
+///
+/// 出参 = `[{name,damage,min,max,hpPctMin,hpPctMax,koTurns}]`，已按伤害降序截断前 4。
+/// **两端禁止再排序/截断/换单位**（L1-016）；与军师的
+/// `battle_rank_enemy_skill_candidates`（三段威胁分）语义不同，勿混用。
+///
+/// 2026-11-08 新增（ADR-316 D3）：此前 Windows 在 TS `buildThreatTable` 自行实现同一算法
+/// （与 Rust 单点构成第三份实现），本导出即其收敛入口。
+#[wasm_bindgen]
+pub fn battle_threat_ko_rows(items_json: &str, my_hp: Option<i32>) -> String {
+    match serde_json::from_str::<Vec<boundary_common::panel_content::ThreatPreviewItem>>(
+        items_json,
+    ) {
+        Ok(items) => serde_json::to_string(&boundary_common::panel_content::threat_ko_rows(
+            &items, my_hp,
+        ))
+        .unwrap_or_else(|_| "[]".to_string()),
+        Err(e) => {
+            // wasm 侧无 stderr 语义：显式失败带回原因（调用端按空表降级，不补 0）。
+            format!(
+                r#"{{"error":"invalid_input","detail":{}}}"#,
+                serde_json::json!(e.to_string())
+            )
+        }
+    }
+}
+
+/// **面板呈现快照**（`panel_snapshot/v2`；与 FFI `panel_snapshot_json` 同名同义）。
+///
+/// ADR-351 P3 Batch A：Windows 助手引擎会话在主窗 wasm（`@web/wasm/battleCore`），
+/// src-tauri 不持有 live 会话 ⇒ Windows 消费 PanelSnapshot v2 必须由主窗 TS 经
+/// 本导出装配（core/wasm 此前零 panel_truth 引用，本导出即其唯一 WASM 入口）。
+///
+/// 入参 = 采集层已抽出的事实（`PanelInput` 契约 JSON，camelCase）：v2 新增输入全部
+/// 可选带默认，v1 形态的旧调用 JSON 原样可解析（§6.2 向后兼容）。
+/// 出参 = `PanelSnapshot` JSON（每字段 `{value, source, reason}` 三态；v1 字段行为
+/// 逐字不变）。**UI 只允许渲染本快照，禁止再自行合并各源**（L1-003 / L1-016）。
+///
+/// 失败语义（wasm 侧无 stderr，与 `battle_threat_ko_rows` 同惯例）：
+/// 解析失败 ⇒ `{"error":"invalid_input","detail":…}`（调用端按「模型不可用」降级，
+/// 不回落裸 OCR）；序列化失败 ⇒ `{"error":"serialize_failed"}`。
+#[wasm_bindgen]
+pub fn battle_panel_snapshot(input_json: &str) -> String {
+    match serde_json::from_str::<protocol_wire::panel_truth::PanelInput>(input_json) {
+        Ok(input) => serde_json::to_string(&protocol_wire::panel_truth::build(&input))
+            .unwrap_or_else(|_| r#"{"error":"serialize_failed"}"#.to_string()),
+        Err(e) => format!(
+            r#"{{"error":"invalid_input","detail":{}}}"#,
+            serde_json::json!(e.to_string())
+        ),
+    }
+}
+
+/// **愿力冲击变体事实**（与 FFI `wish_strike_fact_json` 同名同义）。
+///
+/// 只出事实不出标签：`dam_type` → 系别名由消费层类型表映射（L1-007）。
+/// 返回 `{"kind":"core"|"counter","damType":N}`；非变体 ⇒ `None`。
+#[wasm_bindgen]
+pub fn battle_wish_strike_fact(skill_id: u32) -> Option<String> {
+    let id = u64::from(skill_id);
+    if let Some(dam_type) = protocol_wire::battle_creatures::wish_strike_dam_type(id) {
+        return Some(format!(r#"{{"kind":"core","damType":{dam_type}}}"#));
+    }
+    protocol_wire::battle_creatures::wish_strike_counter_dam_type(id)
+        .map(|dam_type| format!(r#"{{"kind":"counter","damType":{dam_type}}}"#))
+}
+
+/// 监督台 D 段（设计稿 §2.3 · 2026-10-08）：**人工修正写回**——半手动裁决的唯一写入口。
+///
+/// [json]：部分更新（缺席字段不动）：
+/// `{ "weather": "Snow", "weatherTurns": 3,
+///    "pets": [ {"side":0,"index":2,"hp":120,"energy":3,"freeze":2}, … ] }`
+/// - weather/weatherTurns：天气与剩余回合（None 解析为清除天气）；
+/// - pet.hp：钳 0..max_hp；pet.energy：钳 0..energy_cap；
+/// - pet.freeze：**设总层数**（增层追加 Freeze 状态 / 清零移除全部 Freeze）。
+/// 成功返回新状态 JSON（与 `battle_read_field_state` 同构）；无会话/坏 JSON → Err。
+/// 推演值被人工校准后引擎**继续按规则跑**（修正=校准初值，非接管演算）。
+#[wasm_bindgen]
+pub fn battle_override_state(json: &str) -> Result<String, JsValue> {
+    // ADR-329 1b：老导出退化为「取默认全局 → 转调显式实现」（1b-4 删除）。
+    // 入参解析留在取会话之前（bad json / 无会话的文案与先后均保持）。
+    let v: serde_json::Value =
+        serde_json::from_str(json).map_err(|e| JsValue::from_str(&format!("bad json: {e}")))?;
+    let mut guard = battle_session::session_lock();
+    let sess = guard
+        .as_mut()
+        .ok_or_else(|| JsValue::from_str("No battle started"))?;
+    Ok(battle_override_state_in(sess, &v))
+}
+
+/// 场面人工校准写回（ADR-329 1b 显式入参；与老导出同构回执）。
+fn battle_override_state_in(sess: &mut battle_session::SessionState, v: &serde_json::Value) -> String {
+    let st = &mut sess.state;
+    if let Some(w) = v.get("weather").and_then(|x| x.as_str()) {
+        st.weather = match w {
+            "Snow" => battle_core::models::battle_state::Weather::Snow,
+            "Sandstorm" => battle_core::models::battle_state::Weather::Sandstorm,
+            "Rain" => battle_core::models::battle_state::Weather::Rain,
+            "Thunder" => battle_core::models::battle_state::Weather::Thunder,
+            // E5（ADR-206 D6）：霞光梦境此前写回会静默落成 None。
+            "Dreamland" | "dreamland" => battle_core::models::battle_state::Weather::Dreamland,
+            _ => battle_core::models::battle_state::Weather::None,
+        };
+        if let Some(t) = v.get("weatherTurns").and_then(|x| x.as_i64()) {
+            st.weather_turns = t.max(0) as i32;
+        }
+    }
+    // 2026-11-04（用户报障「合法动作里一直没愿力强化」）：**对局中补注共鸣魔法**。
+    // 原因：共鸣魔法真值由协议 0x132c f35 / 0x131a 给出，**晚于**引擎播种
+    //（播种在前、首帧观测在后）⇒ 旧路径只能靠「已导入队伍」的 magicId 猜，
+    // 未带入时 `has_resonance_magic()` 恒 false，合法动作/伤害预估全程缺愿力。
+    // 这里按协议名原位补写（次数按同一张表初始化；已消耗过则不复活次数）。
+    if let Some(items) = v.get("resonance").and_then(|x| x.as_array()) {
+        for it in items {
+            let side_idx = it.get("side").and_then(|x| x.as_u64()).unwrap_or(0) as usize;
+            let Some(name) = it.get("name").and_then(|x| x.as_str()).map(str::trim) else { continue };
+            if name.is_empty() {
+                continue;
+            }
+            let Some(side) = st.sides.get_mut(side_idx.min(1)) else { continue };
+            let max_uses = battle_core::engine::resonance_max_uses(Some(name));
+            if max_uses <= 0 {
+                continue; // 未知/未配置共鸣：不写（不猜，L1-019）
+            }
+            if side.team_spec.resonance_magic.as_deref() == Some(name) {
+                continue; // 已是该类型：不动次数（防重复调用复活）
+            }
+            side.team_spec.resonance_magic = Some(name.to_string());
+            if side.resonance_uses_left <= 0 {
+                side.resonance_uses_left = max_uses;
+            }
+        }
+    }
+    if let Some(pets) = v.get("pets").and_then(|x| x.as_array()) {
+        for p in pets {
+            let side_idx = p.get("side").and_then(|x| x.as_u64()).unwrap_or(0) as usize;
+            let idx = p.get("index").and_then(|x| x.as_u64()).unwrap_or(0) as usize;
+            let Some(side) = st.sides.get_mut(side_idx.min(1)) else { continue };
+            let Some(pet) = side.pets.get_mut(idx) else { continue };
+            if let Some(hp) = p.get("hp").and_then(|x| x.as_i64()) {
+                pet.current_hp = (hp.max(0) as i32).min(pet.max_hp);
+                if pet.current_hp == 0 {
+                    pet.fainted = true;
+                }
+            }
+            if let Some(en) = p.get("energy").and_then(|x| x.as_i64()) {
+                pet.energy = (en.max(0) as i32).min(pet.energy_cap);
+            }
+            if let Some(fz) = p.get("freeze").and_then(|x| x.as_i64()) {
+                let target = fz.max(0) as i32;
+                pet.status_effects
+                    .retain(|s| s.r#type != battle_core::models::status_effect::StatusType::Freeze);
+                if target > 0 {
+                    // Freeze 状态追加（层数聚合口径与 freeze_death_floor 求和一致）。
+                    pet.status_effects.push(
+                        battle_core::models::status_effect::StatusEffect {
+                            r#type: battle_core::models::status_effect::StatusType::Freeze,
+                            stacks: target,
+                            ..Default::default()
+                        },
+                    );
+                }
+            }
+        }
+    }
+    let st_ref = &sess.state;
+    let side_json = |side_idx: usize| {
+        let side = &st_ref.sides[side_idx];
+        serde_json::json!({
+            "currentIdx": side.current_idx,
+            "pets": side.pets.iter().map(|p| {
+                let freeze: i32 = p.status_effects.iter()
+                    .filter(|s| s.r#type == battle_core::models::status_effect::StatusType::Freeze)
+                    .map(|s| s.stacks).sum();
+                serde_json::json!({
+                    "name": p.spec.name, "hp": p.current_hp, "hpMax": p.max_hp,
+                    "energy": p.energy, "energyCap": p.energy_cap,
+                    "freeze": freeze, "fainted": p.fainted, "placeholder": p.is_placeholder,
+                })
+            }).collect::<Vec<_>>(),
+        })
+    };
+    serde_json::json!({
+        "turn": st_ref.turn,
+        "weather": format!("{:?}", st_ref.weather),
+        "weatherTurns": st_ref.weather_turns,
+        "sides": [side_json(0), side_json(1)],
+        // 2026-11-04：共鸣魔法补注结果回读（调用方据此确认「引擎已知愿力强化」，
+        // 不再靠「猜是否写入成功」）。
+        "resonance": [
+            st_ref.sides[0].team_spec.resonance_magic.clone(),
+            st_ref.sides[1].team_spec.resonance_magic.clone(),
+        ],
+        "resonanceUsesLeft": [
+            st_ref.sides[0].resonance_uses_left,
+            st_ref.sides[1].resonance_uses_left,
+        ],
+    })
+    .to_string()
+}
+
+/// 对局中原位补槽（G4 敌方替补增量补全 / 我方改错注入；与 FFI `upsert_side_pet`
+/// 同名同义，L1-012；台账 E-8 补齐 WASM 侧三端同能力）。
+///
+/// [side_idx]：0=我方 / 1=敌方；[pet_idx]：该侧已存在槽位下标（占位保位，不追加）；
+/// [pet_json]：`SnapPet` 快照 JSON（含 `is_placeholder` 标记，契约与 FFI 一致）。
+/// 返回替换后的完整状态 JSON；越界 / 无活动会话 / 解析失败 → null。
+#[wasm_bindgen]
+pub fn upsert_side_pet(side_idx: usize, pet_idx: usize, pet_json: &str) -> Option<String> {
+    battle_session::upsert_side_pet(side_idx, pet_idx, pet_json)
+}
+
+/// 回写技能槽（横幅 / 技能面板确认的真实技能注入引擎；与 FFI `replace_runtime_skill`
+/// 同名同义，L1-012；台账 E-8）。
+///
+/// [skill_json]：`SnapSkill` 契约（基础字段 name/power/type/category/priority/energy_cost
+/// + 判定字段 max_hits/has_additional_effects/transmission/has_burst/counter_type/
+/// is_combo/is_interrupt/is_charge_skill/is_swift/is_common；缺键即默认值）。
+/// `slot_idx` 越界（超 7 槽 / 空档）→ null。返回替换后的完整状态 JSON。
+#[wasm_bindgen]
+pub fn replace_runtime_skill(
+    side_idx: usize,
+    pet_idx: usize,
+    slot_idx: usize,
+    skill_json: &str,
+) -> Option<String> {
+    battle_session::replace_runtime_skill(side_idx, pet_idx, slot_idx, skill_json)
+}
+
+/// **整面**写入某侧某宠的携带技能面（覆盖槽 0..n，多余槽截断；与 FFI `set_carried_skills`
+/// 同名同义，L1-012 / L1-018）。
+///
+/// [skills_json]：`SnapSkill` 数组 JSON（1..=7 条，契约同 `replace_runtime_skill`）。
+/// 与逐槽回写的区别：**面级重建**——不再残留引擎原有的图鉴学习面/进化追加尾巴
+/// （2026-11-01 实机「技能变图鉴兜底」根因）。空数组 / 超 7 条 / 解析失败 / 越界 → null。
+#[wasm_bindgen]
+pub fn set_carried_skills(
+    side_idx: usize,
+    pet_idx: usize,
+    skills_json: &str,
+) -> Option<String> {
+    battle_session::set_carried_skills(side_idx, pet_idx, skills_json)
+}
+
+/// 预计伤害预览（双侧视角 + 配置不确定性范围；与 FFI `preview_skill_damages_v2`
+/// 同语义，L1-012 · 批1 2026-09-22 呈现层闭环）。
+///
+/// [side_idx]：视角方（0/1）——该方当前出战精灵逐技能打对侧当前出战的
+/// damage + hp_percent（最可能）+ hp_percent_min/max（受击方配置未知时
+/// Rust 内部全枚举 IV×性格聚合）。无活动会话 → `[]`。
+///
+/// 2026-10-11 连击总量口径：`damage`/`hp_percent*` = **单次伤害 × 连击段数**
+/// （段数与实时结算同源 `derive_hit_count`，含撕咬低血 +2 段等条件段数）；
+/// `hit_count` 透出段数供 UI 呈现「×N 段」。非连击技能恒 1（与屏显单次一致）。
+#[wasm_bindgen]
+pub fn battle_preview_skill_damages(side_idx: usize) -> String {
+    battle_session::preview_skill_damages(side_idx)
+}
+
+/// 替补入场预估（ADR-383；FFI `bench_entry_preview` 同名同义）。
+#[wasm_bindgen]
+pub fn battle_bench_entry_preview(
+    side: &str,
+    pet_idx: usize,
+    assume_evolution: bool,
+) -> String {
+    battle_session::bench_entry_preview(side, pet_idx, assume_evolution)
+}
+
+/// 阿布「心愿入场 → 首领化守护」纯规则预览（计算器用，无需战斗会话）。
+#[wasm_bindgen]
+pub fn battle_wish_guardian_preview(
+    base_level: i32,
+    cost3_count: i32,
+    transformed: bool,
+) -> String {
+    let preview = boundary_common::preview::wish_guardian_preview(
+        base_level,
+        cost3_count,
+        transformed,
+    );
+    serde_json::to_string(&preview).unwrap_or_else(|_| "{}".to_string())
+}
+
+/// 愿力冲击呈现视图（ADR-313；FFI `wish_strike_view_json` 同名同义）。
+///
+/// [confirmed]：true = 我方确证通道；false = 敌方威胁投影（不读敌方血脉）。
+/// [inputs_json] 见 `battle_session::wish_strike_view` 注释。
+#[wasm_bindgen]
+pub fn battle_wish_strike_view(side_idx: usize, confirmed: bool, inputs_json: &str) -> String {
+    battle_session::wish_strike_view(side_idx, confirmed, inputs_json)
+}
+
+/// E1（ADR-206 D6）：假设技能三场景预览——normal / after_defense[] / counter
+/// 一次返回；候选技能不在 runtime_skills 也可预览。详见 battle_session 内注释。
+#[wasm_bindgen]
+pub fn battle_preview_skill_variants(attacker_side: usize, skill_json: &str, defense_candidates_json: &str) -> String {
+    battle_session::preview_skill_variants(attacker_side, skill_json, defense_candidates_json)
+}
+
+/// E2（ADR-206 D6）：敌方候选技能威胁排序（三段威胁分，threat 降序）。
+#[wasm_bindgen]
+pub fn battle_rank_enemy_skill_candidates(side_idx: usize, candidates_json: &str) -> String {
+    battle_session::rank_enemy_skill_candidates(side_idx, candidates_json)
+}
+
+/// 敌方配置信念观测事件（ADR-097 P2 · D2 三通道合一）。
+///
+/// 事件 JSON（[event_json]）：
+/// - 公共：`{ type, side, pet_slot, iv_max? }`（side/pet_slot = 被观测精灵；
+///   iv_max 缺省 60）；
+/// - `type:"damage"`：`+ { direction:"attacker"|"defender", skill_name,
+///   observed_damage, hit_count?, our_pet_slot? }`——敌攻我=attacker（约束敌
+///   进攻维）/ 我攻敌=defender（约束敌防御维）；observed_damage 为**协议观测
+///   整数总量**（连击技须能整除 hit_count，段间增益类连击自动拒收留痕）；
+/// - `type:"totals"`：`+ { totals:{hp,attack,magic_attack,defense,magic_defense,speed} }`
+///   （0x0102 六维 total 观测，逐维并入）；
+/// - `type:"speed"`：`+ { ordering:"enemy_first"|"our_first", our_speed }`
+///   （先手闭区间语义；our_speed = 我方结算时刻有效速度，先手技回合不得作观测）。
+///
+/// 返回 `{ status:"applied"|"contradiction"|"rejected", reason, belief:{...} }`：
+/// 矛盾 = 保留旧信念 + 计数留痕（L1-019 禁静默清空）；`belief` 为观测后快照
+/// （solution_count/applied/contradictions/rejected/last_reason/extremes）。
+/// context 装配与 `battle_preview_skill_damages` 同一正向模型（隐变量单口径
+/// 近似 = D5 第一步）。无会话 → rejected/no session。
+#[wasm_bindgen]
+pub fn battle_observe_enemy_event(event_json: &str) -> String {
+    battle_session::observe_enemy_event(event_json)
+}
+
+/// 敌方配置信念读取（ADR-097 P2 · D6）：解集计数 + 逐维两极 + 对账计数。
+///
+/// 返回 `{ side, pet_slot, pet_name, has_belief, solution_count, applied,
+/// contradictions, rejected, last_reason, extremes:{min,max}|null }`；
+/// extremes = 信念解集正向枚举的六维总属性两极（P3 预览收窄将消费同一格式）。
+/// 无会话 / 无该精灵 → `{}`。
+#[wasm_bindgen]
+pub fn battle_enemy_belief_summary(side_idx: usize, pet_slot: usize) -> String {
+    battle_session::enemy_belief_summary(side_idx, pet_slot)
+}
+
+/// ADR-404 G+H：「若该侧第 `attacker_pet_idx` 只精灵对对方第 `defender_pet_idx` 只使用这些技能」
+/// 的预估（`skills_json` = `[SnapSkill 形状]`，与入参同序）。候选技能不在携带面、受击方在场下
+/// 都能算——随机技候选按「对所选精灵的预估伤害」排序用。
+/// 引擎逻辑在 `boundary_common::preview::skills_against`（FFI 同名同义待接线，Android 欠账 B64）。
+#[wasm_bindgen]
+pub fn battle_preview_skills_against(
+    side: &str,
+    attacker_pet_idx: usize,
+    defender_pet_idx: usize,
+    skills_json: &str,
+) -> String {
+    battle_session::preview_skills_against(side, attacker_pet_idx, defender_pet_idx, skills_json)
+}
+
+/// ★ ADR-423 P0.5：**薄预估**（不依赖引擎会话的只读伤害估算）。
+///
+/// 输入 = 攻/防有效六维（含能力等级）+ 技能威力/系别/分类/段数（见
+/// `boundary_common::quick_estimate::QuickEstimateInput`）；输出 = `damage/totalDamage/
+/// hpPercent/assumptions`。用途：引擎会话/号位板/图鉴任一缺失时，面板仍有带假设标注的估算。
+/// **纪律**：只读展示，禁止回灌引擎 / 军师 / 合法动作（L1-019 假设不进决策链）。
+#[wasm_bindgen]
+pub fn battle_quick_damage(json: &str) -> String {
+    boundary_common::quick_estimate::estimate_json(json)
+}
+
+/// ADR-404 G+H：敌方愿力冲击「威胁最高」——不读取敌方隐藏血脉，对全部属性各算一遍取应对成功
+/// 伤害最大者，带回属性供界面标注。引擎逻辑在 `boundary_common::preview::wish_strike_threat`。
+#[wasm_bindgen]
+pub fn battle_preview_wish_threat(side: &str, attacker_pet_idx: usize, defender_pet_idx: usize) -> String {
+    battle_session::preview_wish_threat(side, attacker_pet_idx, defender_pet_idx)
+}
+
+/// E8（ADR-206 D3/D8）：速度线数据（理论区间 + 信念收窄）。
+#[wasm_bindgen]
+pub fn battle_speed_line(side_idx: usize) -> String {
+    battle_session::speed_line(side_idx)
+}
+
+/// E4（ADR-206 D4）：敌方动作价值表（我方视角胜率 + 最优应对）。
+#[wasm_bindgen]
+pub fn battle_enemy_action_values() -> String {
+    battle_session::enemy_action_values()
+}
+
+/// 敌方配置信念整体撤回（ADR-112 防线4 · 观测台账重放前置）。
+///
+/// 清空全部敌方配置信念（解集 + 对账计数归零），**会话其余状态不动**。用途：修正
+/// 交互（删行/改类型/改伤害值/重指归属）撤回错误观测后，前端按存活观测台账全量
+/// 重放——撤回 = 删台账条目 → 本函数 → 按序 `battle_observe_enemy_event` 重放。
+/// 返回是否成功（无会话 → false）。
+#[wasm_bindgen]
+pub fn battle_reset_enemy_beliefs() -> bool {
+    battle_session::reset_enemy_beliefs()
+}
+
+/// 玩家选择替换精灵后恢复对局（暂停-恢复协议）。
+///
+/// 当 battle_step / battle_step_both 返回的 JSON 含 `pending: { type:'switch', alive:[...] }`
+/// 时调用：传入玩家选择的替补索引，引擎完成换人并继续执行剩余回合。
+#[wasm_bindgen]
+pub fn battle_resolve_switch(pet_index: u32) -> Result<String, JsValue> {
+    battle_session::resolve_switch(pet_index as usize).map_err(|e| JsValue::from_str(&e))
+}
+
+/// 玩家重新选择本回合技能后恢复对局（夺目额外技能重选暂停-恢复）。
+///
+/// 当 battle_step / battle_step_both 返回的 JSON 含
+/// `pending: { type:'skill_reselect', side_idx, extra_skills:[...] }` 时调用：
+/// 传入需要重选的一方（side_idx）与玩家重新选择的技能索引（可指向额外技能 4~6）。
+#[wasm_bindgen]
+pub fn battle_resolve_skill_reselect(side_idx: u32, skill_index: u32) -> Result<String, JsValue> {
+    battle_session::resolve_skill_reselect(side_idx as usize, skill_index as usize)
+        .map_err(|e| JsValue::from_str(&e))
+}
+
+/// 玩家选择进化方向后恢复对局（分支进化方向暂停-恢复）。
+///
+/// 当 battle_step / battle_step_both 返回的 JSON 含
+/// `pending: { type:'evolution', side_idx, pet_name, directions:[...] }` 时调用：
+/// 传入需要选择方向的一方（side_idx）与玩家选择的方向索引（choice 指向 directions）。
+#[wasm_bindgen]
+pub fn battle_resolve_evolution(side_idx: u32, choice: u32) -> Result<String, JsValue> {
+    battle_session::resolve_evolution(side_idx as usize, choice as usize)
+        .map_err(|e| JsValue::from_str(&e))
+}
+
+/// 结束当前对局（清空会话）。
+#[wasm_bindgen]
+pub fn battle_end() -> bool {
+    battle_session::end()
+}
+
+/// 对局开始前导入玩家行为历史记录（对手建模；对齐 FFI load_experience_records）。
+///
+/// [records_json]：`[{context_key, action_key, timestamp}, ...]`（Web localStorage
+/// 持久化）；应在 battle_start 之后立即调用。无活动会话 → false。
+#[wasm_bindgen]
+pub fn load_experience_records(records_json: &str) -> bool {
+    battle_session::load_experience(records_json)
+}
+
+/// 合并全局先验经验库（分组记录为主、全量历史按 decay_factor 衰减并入；
+/// 对齐 FFI merge_experience_records，冷启动口径 0.3）。
+#[wasm_bindgen]
+pub fn merge_experience_records(records_json: &str, decay_factor: f64) -> bool {
+    battle_session::merge_experience_prior(records_json, decay_factor)
+}
+
+/// 对局结束导出本局新增行为记录（take 语义，应在 battle_end 前调用一次；
+/// 空 = 无新增）。
+#[wasm_bindgen]
+pub fn export_experience_records() -> String {
+    battle_session::export_experience()
+}
+
+/// 编码当前会话战斗状态为 312 维特征（ADR-027，state_snapshot）。
+///
+/// [side_idx]：视角方索引（0/1）。返回 `base64(f64 LE 字节序, 312×8 字节)`，
+/// 与 Flutter/TFLite 训练侧 state_snapshot 解码格式一致；无活动会话 → 空串。
+/// 应在 battle_start 之后、battle_end 之前逐回合调用（本地对局逐回合特征采集）。
+#[wasm_bindgen]
+pub fn encode_state_features(side_idx: u32) -> String {
+    battle_session::encode_state_features(side_idx as usize)
+}
+
+/// 对位「截断模拟」（实战模式 top-N 关键对位精度升级）。
+///
+/// [snap_json]：简化战斗快照 JSON（同 [battle_start] 格式；实战模式只放双方各 1 只）。
+/// 返回估算结果 JSON `{ damage, hit_count, defender_hp, ko_hits, damage_percent }`；
+/// 失败抛错，调用方保留静态估算结果（对齐参考端 catch → originalResult）。
+/// 不依赖会话（battle_start/end 无关），可脱离对局独立调用。
+/// 特性速度加成预览（引擎侧单点表；速度线/排行工具消费）。
+///
+/// 返回 JSON 数组：`[{trait_name, kind: "flat"|"multiplier", stacks,
+/// flat_value?, multiplier?, description}]`；未知特性 → `[]`。
+#[wasm_bindgen]
+pub fn trait_speed_bonus_preview(trait_name: &str) -> String {
+    serde_json::to_string(
+        &battle_core::abilities::trait_speed_preview::trait_speed_bonus_preview(trait_name),
+    )
+    .unwrap_or_else(|_| "[]".to_string())
+}
+
+/// 特性威力加成查询（ADR-315；与 FFI `trait_power_preview` 同名同义）。
+///
+/// [request_json]：`TraitPowerQuery` 的 camelCase JSON（`traitName` 必填）。
+/// 返回 `TraitPowerResult` JSON：`{traitName, known, determinate, missing[],
+/// powerPercent, powerPercentDelta, fixedPower}`；解析失败 → `{"error":"invalid_input"}`。
+///
+/// **消费契约**：`determinate=false` 时三通道恒 0，禁止当成「特性不生效」（L1-019）。
+#[wasm_bindgen]
+pub fn trait_power_preview(request_json: &str) -> String {
+    let Ok(query) = serde_json::from_str::<
+        battle_core::abilities::trait_power_query::TraitPowerQuery,
+    >(request_json) else {
+        return r#"{"error":"invalid_input"}"#.to_string();
+    };
+    let result = battle_core::abilities::trait_power_query::query_trait_power(&query);
+    serde_json::to_string(&result)
+        .unwrap_or_else(|_| r#"{"error":"serialize failed"}"#.to_string())
+}
+
+/// 特性受击侧效果查询（ADR-346；伤害计算器「防守方特性」单一真相源）。
+///
+/// [request_json]：`TraitIncomingQuery` 的 camelCase JSON（`traitName` 必填）。
+/// 返回 `TraitIncomingResult` JSON：`{traitName, known, determinate, missing[],
+/// incomingMultiplier, typeModifierOverride}`；解析失败 → `{"error":"invalid_input"}`。
+///
+/// **方向**：side 0 = 防守方（特性持有者），side 1 = 攻击方。
+/// **消费契约**：`determinate=false` 时两通道恒中性（1.0 / null），禁止当成
+/// 「不生效」（L1-019），必须转手动填写或提示补条件。
+///
+/// 注：FFI 导出随 Android 计算器接线（B55）补齐（ADR-346 §三端边界）。
+#[wasm_bindgen]
+pub fn trait_incoming_preview(request_json: &str) -> String {
+    let Ok(query) = serde_json::from_str::<
+        battle_core::abilities::trait_incoming_query::TraitIncomingQuery,
+    >(request_json) else {
+        return r#"{"error":"invalid_input"}"#.to_string();
+    };
+    let result = battle_core::abilities::trait_incoming_query::query_trait_incoming(&query);
+    serde_json::to_string(&result)
+        .unwrap_or_else(|_| r#"{"error":"serialize failed"}"#.to_string())
+}
+
+/// 免会话 1v1 伤害预览（对位分析/工具消费；引擎全通道含特性）。
+///
+/// [snap_json]：`{my:{pets:[..]}, enemy:{pets:[..]}}` 1v1 快照；
+/// 返回 `[{name, power, type, category, damage, hp_percent, is_choice_skill}]`。
+#[wasm_bindgen]
+pub fn battle_preview_damage_between(snap_json: &str) -> Result<String, JsValue> {
+    battle_session::preview_damage_between(snap_json).map_err(|e| JsValue::from_str(&e))
+}
+
+/// 反击伤害预览（听桥 / 硬门；[side_idx] = 携带防御技能的一方，[power] = 被应对技能威力）。
+///
+/// 返回 `{damage, damage_min, damage_max, hp_percent, hp_percent_min, hp_percent_max}`；
+/// 无会话/威力≤0 → `"null"`。公式与实时结算 `resolve_counter_damage` 同源。
+#[wasm_bindgen]
+pub fn battle_preview_counter_damage(side_idx: usize, power: i32) -> String {
+    battle_session::preview_counter_damage(side_idx, power)
+}
+
+#[wasm_bindgen]
+pub fn battle_simulate_matchup(snap_json: &str) -> Result<String, JsValue> {
+    battle_session::simulate_matchup(snap_json).map_err(|e| JsValue::from_str(&e))
+}
+
+/// 通用模板兜底规则（L1-018 数值规则单一真相源，对齐 Flutter `template_build_resolver`）。
+///
+/// [base_stats_json]：六维种族值对象 `{hp,attack,magic_attack,defense,magic_defense,speed}`。
+/// 返回 `{ nature: { increased, decreased }, ivs: { 六维 } }`（ivs 恰 3 项 = 60，其余 0；
+/// 属性名用引擎枚举名 `hp`/`attack`/`magic_attack`/`defense`/`magic_defense`/`speed`）。
+///
+/// 各端**禁止**本地复刻该规则表：客户端兜底/默认配置一律调用此导出。
+#[wasm_bindgen]
+pub fn resolve_template_build(base_stats_json: &str) -> Result<String, JsValue> {
+    let base: WasmPetBaseStats = serde_json::from_str(base_stats_json)
+        .map_err(|e| JsValue::from_str(&format!("Invalid base stats JSON: {e}")))?;
+    let stats = damage_core::PetBaseStats::new(
+        base.hp,
+        base.attack,
+        base.magic_attack,
+        base.defense,
+        base.magic_defense,
+        base.speed,
+    );
+    let resolved = battle_core::pet_common_build::resolve_template_build(&stats);
+    Ok(serde_json::json!({
+        "nature": {
+            "increased": resolved.nature.increased_stat.map(stat_type_name),
+            "decreased": resolved.nature.decreased_stat.map(stat_type_name),
+        },
+        "ivs": {
+            "hp": resolved.ivs.hp,
+            "attack": resolved.ivs.attack,
+            "magic_attack": resolved.ivs.magic_attack,
+            "defense": resolved.ivs.defense,
+            "magic_defense": resolved.ivs.magic_defense,
+            "speed": resolved.ivs.speed,
+        },
+    })
+    .to_string())
+}
+
+/// 技能是否为「明暗分支选择」技能（操作面板据此展示明/暗选择）。
+///
+/// [skill_name]：技能名称。返回 true 表示该技能为明暗分支技能。
+#[wasm_bindgen]
+pub fn is_choice_skill(skill_name: &str) -> bool {
+    battle_session::is_choice_skill(skill_name)
+}
+
+/// 技能明/暗分支效果描述（明/暗分支按钮效果文本；与 is_choice_skill 同构）。
+///
+/// [skill_name]：技能名称；[choice]："light" / "dark"（其余默认 Light）。
+/// 无该技能实现或实现未提供描述 → None（前端兜底通用文案）。
+#[wasm_bindgen]
+pub fn get_choice_description(skill_name: &str, choice: &str) -> Option<String> {
+    battle_session::get_choice_description(skill_name, choice)
+}
+
+// build_mcts_agent / type_multiplier：单点实现移至 boundary-common（根部 use 导入，
+// 原 wasm 本地副本删除——与 ffi 侧逐字一致，消除双实现漂移面）。
+
+/// 搜索当前状态下的最佳动作（AI 军师，外部快照重播种）。
+///
+/// [state_json]：简化战斗快照 JSON（同 [battle_start] 格式，双方队伍）。
+/// [side_idx]：己方索引（0 或 1）。
+/// [ai_grade]：AI 等级（"Free"/"Standard"/"Elite"）。
+/// 返回动作 JSON（`use_skill` / `switch_pet` / `resonance_only` / `wait`），无合法动作时返回 null。
+#[wasm_bindgen]
+pub fn search_best_action(
+    state_json: &str,
+    side_idx: u8,
+    ai_grade: &str,
+) -> Result<Option<String>, JsValue> {
+    let snap = serde_json::from_str::<battle_session::SnapBattle>(state_json)
+        .map_err(|e| JsValue::from_str(&format!("Invalid snapshot JSON: {e}")))?;
+    let state = battle_session::build_state(&snap);
+    let mut agent = build_mcts_agent(ai_grade);
+    let action = agent.search(&state, usize::from(side_idx.min(1)));
+    Ok(action.map(|a| battle_session::battle_action_to_json(&a, false).to_string()))
+}
+
+/// 搜索**当前会话状态**下的最佳动作（P1-15 · 全保真入口）。
+///
+/// 与 [search_best_action]（外部快照重播种，r4 后只能按特性初始能量规划）不同：
+/// 直接在已进行的本地对战会话（battle_start 建立的会话）当前状态上跑 MCTS，
+/// **保留运行时能量 / HP / 增益减益 / 状态效果全量信息**，供「对战中军师建议」
+/// 等需要当前回合实际状态的场景使用（与 FFI `search_best_action_on_session` 同契约）。
+///
+/// [side_idx]：己方索引（0 或 1）。
+/// [ai_grade]：AI 等级（"Free"/"Standard"/"Elite"）。
+/// 返回动作 JSON（`use_skill` / `switch_pet` / `resonance_only` / `wait`）；
+/// 无活动会话 / 已分胜负 / 引擎暂停等待玩家输入时返回 null。
+#[wasm_bindgen]
+pub fn search_best_action_on_session(side_idx: u8, ai_grade: &str) -> Result<Option<String>, JsValue> {
+    Ok(battle_session::search_current_state(
+        usize::from(side_idx),
+        ai_grade,
+    ))
+}
+
+/// 军师：当前会话各动作统计（胜率/备选，真实 MCTS 数据）。
+///
+/// 返回 JSON 数组字符串（[{action,visits,win_rate}]）；无可用搜索时返回空串。
+#[wasm_bindgen]
+pub fn search_action_stats_on_session(side_idx: u8, ai_grade: &str) -> String {
+    battle_session::search_current_state_stats(usize::from(side_idx), ai_grade)
+        .unwrap_or_default()
+}
+
+/// 军师「博弈倾向」：导出本局敌手模型汇总（5 战术风格贝叶斯后验，真实观测数据）。
+///
+/// 返回 JSON 字符串：`{ observed_turns, history:[{label,kind}], tendency:{...} }`
+/// （结构见 battle_session::enemy_model_summary）；无活动会话 / 未观测到敌方动作 → 空串。
+#[wasm_bindgen]
+pub fn battle_enemy_model_summary() -> String {
+    battle_session::enemy_model_summary().unwrap_or_default()
+}
+
+/// 军师「敌方预测」：对敌侧（side 1）跑 MCTS，导出 Top-3 动作 + 概率 + 威胁 + 置信度。
+///
+/// 返回 JSON 字符串：`{ predictions:[{name,probability,threat_level}], confidence }`；
+/// [ai_grade] 空串用会话 AI 等级；无可用搜索（无会话/已终局/暂停等待输入）→ 空串。
+#[wasm_bindgen]
+pub fn battle_enemy_prediction_summary(ai_grade: &str) -> String {
+    battle_session::enemy_prediction_summary(ai_grade).unwrap_or_default()
+}
+
+// ══════════════════════════════════════════════
+//  阵容码编解码契约（ADR-064 D3：Web / Windows 经 WASM 运行时消费）
+// ══════════════════════════════════════════════
+//
+// 协议单一实现 = `core/lineup-code`（ADR-064 D1：填充式 Base64 / 精灵段与整码编解码 / DJB2
+// 哈希 / 备注解析 / 性格·血脉·属性·共鸣魔法·随机槽枚举表）。本区**只做边界转换**：
+//
+// - 复杂入参出参走 `JsValue`（serde-wasm-bindgen；DTO = `lineup-code` 的
+//   `#[serde(rename_all = "camelCase")]` 结构，字段名与 Web 既有 TS 接口逐字一致）；
+//   标量查询走原生类型（`Option<String>` → `string | undefined`、`bool` / `i32`）。
+// - 命名与 `core/ffi` 同构（`lineup_decode_code` 等 snake_case，wasm-bindgen 导出同名 JS
+//   函数），便于三端逐名交叉核对（L1-012）。
+// - **枚举表双通道**：Web 渲染路径需**同步**表查询（`NatureStatSelector` 无法 await），故表数据
+//   经 `core/lineup-code` 的 `dump_tables` 在**构建期**生成 `lineupTables.generated.ts`
+//   （tools/gen_lineup_tables.py，ADR-064 D3/D5，入库 + 陈旧闸门）；本区 `lineup_tables_json`
+//   只作**运行期兜底核对**（形态 = 原始表行，**不是**构建期派生映射的镜像——避免在 crate 外
+//   再造一份派生规则，L1-016 / L2-011），不替代构建期生成。
+// - 编解码为**纯函数、不依赖 DB / 种子库**，wasm 实例化后同步可调（异步只发生在加载阶段，
+//   由前端 `ensureLineupCodec()` 收口）。
+// - 非法码口径（ADR-063 D7 / ADR-064 D4）：整码解码折叠为 `null`（不抛错），分段 API 抛错
+//   （消息文案与 Kotlin / TS 逐字一致，由前端 facade 转成用户可见反馈，禁止静默吞掉）。
+
+/// 序列化辅助（**JSON 兼容模式**）：`None` → `null`。
+///
+/// 默认 serde-wasm-bindgen 会把 `None` 序列化为 `undefined`，而 TS 侧可选字段（如 `magicId`）
+/// 声明为 `null`——显式对齐可避免「`null` 语义字段拿到 `undefined`」的跨语言口径漂移。
+fn to_js_json<T: Serialize>(value: T) -> Result<JsValue, JsValue> {
+    // `serde_wasm_bindgen::Serializer` 的 `serde::Serializer` 实现在**引用**上（`&Serializer`）。
+    let serializer = serde_wasm_bindgen::Serializer::json_compatible();
+    value
+        .serialize(&serializer)
+        .map_err(|e| JsValue::from_str(&e.to_string()))
+}
+
+/// 性格 `(增益, 减益)` 属性对的序列化形态（tuple 直接序列化为 `[increase, decrease]` 亦可，
+/// 但 Web 既有 TS 接口为 `{increase, decrease}`，故显式成结构体保持字段名一致）。
+#[derive(Serialize)]
+struct LineupNatureModifier<'a> {
+    increase: &'a str,
+    decrease: &'a str,
+}
+
+/// 运行期表数据 dump（原始表行；**构建期**派生映射见 `lineupTables.generated.ts`）。
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LineupTablesDump<'a> {
+    /// 结构版本（与构建期 dump 的 `schemaVersion` 独立；本结构仅运行期核对用）。
+    schema_version: u32,
+    /// 来源说明。
+    source: &'a str,
+    /// 性格表 `(id, 中文名, 增益 stat, 减益 stat)`（`id ∈ 1..=30`，表序 = 协议 id 序）。
+    nature_table: Vec<(i32, &'a str, &'a str, &'a str)>,
+    /// 血脉表 `(id, 中文血脉名, 属性英文枚举名 / leader)`（`id ∈ 2..=19`）。
+    blood_table: Vec<(i32, &'a str, &'a str)>,
+    /// PERCENT 属性表 `(79..=84, stat key)`（`natureData` 段 / IV 加点空间）。
+    percent_attr_table: Vec<(i32, &'a str)>,
+    /// 非 PERCENT 属性表 `(1..=6, stat key)`（`posAttr` / `negAttr` 段空间）。
+    non_percent_attr_table: Vec<(i32, &'a str)>,
+    /// 共鸣魔法表 `(本地枚举名, 道具 itemId)`。
+    magic_table: Vec<(&'a str, i32)>,
+    /// 游戏 `unit_type` 表 `(unit_type, 属性英文枚举名)`。
+    game_unit_type_table: Vec<(i32, &'a str)>,
+    /// 随机槽哨兵常量。
+    constants: LineupConstants,
+}
+
+/// 随机槽哨兵常量（与构建期 dump 的 `constants` 同名同义）。
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LineupConstants {
+    random_pet_base: i32,
+    random_skill_game_id: i32,
+    random_iv_sentinel: i32,
+}
+
+/// 解码阵容码（支持纯码 / 游戏复制全文〔含 `#` 备注行〕；**非法码返回 `null`**，零 panic）。
+///
+/// 出参 = `DecodedLineup` JSON（camelCase：`version` / `petNum` / `pets` / `magicId` /
+/// `teamType`）；返回 `null` 表示格式无效（前端 facade 按 `== null` 判定，见
+/// `web-app/src/core/lineupCodeCore.ts`）。
+#[wasm_bindgen]
+pub fn lineup_decode_code(code: &str) -> JsValue {
+    match lineup_code::decode_lineup_code(code) {
+        Some(lineup) => to_js_json(lineup).unwrap_or(JsValue::NULL),
+        None => JsValue::NULL,
+    }
+}
+
+/// 编码阵容信息为阵容码（与 [`lineup_decode_code`] 互逆；空槽位只能落在尾部，紧凑语义）。
+#[wasm_bindgen]
+pub fn lineup_encode_code(lineup: JsValue) -> Result<String, JsValue> {
+    let parsed: lineup_code::DecodedLineup = from_js(lineup)?;
+    Ok(lineup_code::encode_lineup_code(&parsed))
+}
+
+/// 编码阵容信息为阵容码（支持**显式空槽位**，含中间槽位；TS `LineupToEncode` 对等语义）。
+///
+/// Web 导出侧 `encodeLineupCode({pets: Array<DecodedPetInfo | null>})` 走本函数——中间空槽
+/// 必须保留为 35 个 `0`，用 [`lineup_encode_code`] 会把其后槽位前移（语义不同）。
+#[wasm_bindgen]
+pub fn lineup_encode_code_with_slots(lineup: JsValue) -> Result<String, JsValue> {
+    let parsed: lineup_code::LineupToEncode = from_js(lineup)?;
+    Ok(lineup_code::encode_lineup_code_with_slots(&parsed))
+}
+
+/// 解码单只精灵（35 字符精灵段 + 4 字符属性段）；段长不足 / 非法字符 → 抛错（不 panic）。
+#[wasm_bindgen]
+pub fn lineup_decode_pet_info(pet: &str, attr: &str) -> Result<JsValue, JsValue> {
+    let decoded = lineup_code::decode_pet_info(pet, attr)
+        .map_err(|e| JsValue::from_str(&e.to_string()))?;
+    to_js_json(decoded)
+}
+
+/// 编码单只精灵（35 字符）；入参 `null` / `undefined` 或 `baseConfId == 0` → 35 个 `0`（空槽位）。
+#[wasm_bindgen]
+pub fn lineup_encode_pet_info(pet: JsValue) -> Result<String, JsValue> {
+    let parsed: Option<lineup_code::DecodedPetInfo> = if pet.is_null() || pet.is_undefined() {
+        None
+    } else {
+        Some(from_js(pet)?)
+    };
+    Ok(lineup_code::encode_pet_info(parsed.as_ref()))
+}
+
+/// 数字 → 指定长度的填充式 Base64 字符串（负数钳 0；`requiredBits` 负数按 0 处理）。
+#[wasm_bindgen]
+pub fn lineup_encode_filled_base64(num: i32, required_bits: i32) -> String {
+    lineup_code::encode_filled_base64(num, required_bits.max(0) as usize)
+}
+
+/// 填充式 Base64 字符串 → 数字；字母表外字符 → 抛错（ADR-063 D7，不再静默返回 0）。
+#[wasm_bindgen]
+pub fn lineup_decode_filled_base64(encoded_str: &str) -> Result<i32, JsValue> {
+    lineup_code::decode_filled_base64(encoded_str).map_err(|e| JsValue::from_str(&e.to_string()))
+}
+
+/// 阵容码短哈希（DJB2 32 位，i32 溢出语义；空 / 全空白 → `empty` 哨兵）。
+#[wasm_bindgen]
+pub fn lineup_hash_code(code: &str) -> String {
+    lineup_code::hash_lineup_code(code)
+}
+
+/// 解析阵容码备注条目（按出场顺序，**不按名去重**；好友对战同名多形态依赖位序对齐）。
+///
+/// 出参 = `[{petName, skillNames}]` 数组（与 FFI `lineup_parse_comment_entries` 同形）。
+#[wasm_bindgen]
+pub fn lineup_parse_comment_entries(full_code: &str) -> Result<JsValue, JsValue> {
+    to_js_json(lineup_code::parse_pet_comment_entries(full_code))
+}
+
+/// 解析 `精灵名 → 技能名列表`（同名后者覆盖；键序稳定 = 字典序）。
+///
+/// 出参同 [`lineup_parse_comment_entries`]（条目数组）；前端 facade 折叠为 `Map` 以保持
+/// 既有 TS API（`Map.get` 语义、插入序），与 FFI 侧 Kotlin 折叠方式一致。
+#[wasm_bindgen]
+pub fn lineup_parse_skill_names_from_comment(full_code: &str) -> Result<JsValue, JsValue> {
+    let entries: Vec<lineup_code::PetCommentEntry> =
+        lineup_code::parse_skill_names_from_comment(full_code)
+            .into_iter()
+            .map(|(pet_name, skill_names)| lineup_code::PetCommentEntry {
+                pet_name,
+                skill_names,
+            })
+            .collect();
+    to_js_json(entries)
+}
+
+/// 解析阵容码备注中的精灵名（按出场顺序，**首现去重**）。
+#[wasm_bindgen]
+pub fn lineup_parse_pet_names_from_comment(full_code: &str) -> Vec<String> {
+    lineup_code::parse_pet_names_from_comment(full_code)
+}
+
+/// 游戏性格 ID → 性格中文名；表外 → `undefined`。
+#[wasm_bindgen]
+pub fn lineup_nature_id_to_name(id: i32) -> Option<String> {
+    lineup_code::nature_id_to_name(id)
+}
+
+/// 游戏性格 ID → `{increase, decrease}` stat key 对；表外 → `null`。
+#[wasm_bindgen]
+pub fn lineup_nature_id_to_modifier(id: i32) -> JsValue {
+    match lineup_code::nature_id_to_modifier(id) {
+        Some((increase, decrease)) => {
+            let pair = LineupNatureModifier {
+                increase: &increase,
+                decrease: &decrease,
+            };
+            to_js_json(pair).unwrap_or(JsValue::NULL)
+        }
+        None => JsValue::NULL,
+    }
+}
+
+/// 性格中文名 → 游戏性格 ID；表外 → `undefined`。
+#[wasm_bindgen]
+pub fn lineup_nature_name_to_id(name: &str) -> Option<i32> {
+    lineup_code::nature_name_to_id(name)
+}
+
+/// 性格名（含加减项完整名）→ 游戏性格 ID；未知兜底 `1`（两端 `parseNatureId` 口径）。
+#[wasm_bindgen]
+pub fn lineup_parse_nature_id(nature: &str) -> i32 {
+    lineup_code::parse_nature_id(nature)
+}
+
+/// `natureId` + `posAttr` / `negAttr` → **实际生效**性格 ID（道具可单独改一侧）；
+/// 无法组合出合法性格 → `undefined`。
+#[wasm_bindgen]
+pub fn lineup_resolve_effective_nature_id(
+    nature_id: i32,
+    pos_attr_type: i32,
+    neg_attr_type: i32,
+) -> Option<i32> {
+    lineup_code::resolve_effective_nature_id(nature_id, pos_attr_type, neg_attr_type)
+}
+
+/// 游戏血脉 ID → 中文血脉名（CORR-LINEUP-001：属性中文名 + 「系血脉」）；`0`/`1` / 表外 → `undefined`。
+#[wasm_bindgen]
+pub fn lineup_blood_id_to_bloodline_name(blood_id: i32) -> Option<String> {
+    lineup_code::blood_id_to_bloodline_name(blood_id)
+}
+
+/// 游戏血脉 ID → 本地血脉**标识**（`leader` / `type:<属性>`；Web 队伍槽位形态）；
+/// `0`/`1` / 表外 → `undefined`。
+#[wasm_bindgen]
+pub fn lineup_blood_id_to_identifier(blood_id: i32) -> Option<String> {
+    lineup_code::blood_id_to_bloodline(blood_id)
+}
+
+/// 游戏血脉 ID → 属性英文枚举名（`leader` = 首领血脉）；`0`/`1` / 表外 → `undefined`。
+#[wasm_bindgen]
+pub fn lineup_blood_id_to_element(blood_id: i32) -> Option<String> {
+    lineup_code::blood_id_to_element(blood_id).map(str::to_string)
+}
+
+/// 血脉中文名 → 游戏血脉 ID（`contains()` 反查，含「石/幽灵/恶魔」历史兼容；未知兜底 `1`）。
+#[wasm_bindgen]
+pub fn lineup_parse_bloodline_id(bloodline: &str) -> i32 {
+    lineup_code::parse_bloodline_id(bloodline)
+}
+
+/// 本地血脉**标识**（`leader` / `type:<属性>`）→ 游戏血脉 ID；未知 / 缺省 → `1`（无血脉）。
+#[wasm_bindgen]
+pub fn lineup_bloodline_to_blood_id(bloodline: Option<String>) -> i32 {
+    lineup_code::bloodline_to_blood_id(bloodline.as_deref())
+}
+
+/// 游戏属性类型（PERCENT 79..=84）→ stat key；表外 → `undefined`。
+#[wasm_bindgen]
+pub fn lineup_percent_attr_to_stat(attr_type: i32) -> Option<String> {
+    lineup_code::percent_attr_to_stat(attr_type).map(str::to_string)
+}
+
+/// 游戏属性类型（非 PERCENT 1..=6）→ stat key；表外 → `undefined`。
+#[wasm_bindgen]
+pub fn lineup_non_percent_attr_to_stat(attr_type: i32) -> Option<String> {
+    lineup_code::non_percent_attr_to_stat(attr_type).map(str::to_string)
+}
+
+/// stat key → 游戏属性类型（PERCENT，`natureData` 段编码用）；表外 → `undefined`。
+#[wasm_bindgen]
+pub fn lineup_stat_to_percent_attr(stat: &str) -> Option<i32> {
+    lineup_code::stat_to_percent_attr(stat)
+}
+
+/// stat key → 游戏属性类型（非 PERCENT，`posAttr` / `negAttr` 段编码用）；表外 → `undefined`。
+#[wasm_bindgen]
+pub fn lineup_stat_to_non_percent_attr(stat: &str) -> Option<i32> {
+    lineup_code::stat_to_non_percent_attr(stat)
+}
+
+/// 共鸣魔法道具 id → 本地枚举名；表外 → `undefined`。
+#[wasm_bindgen]
+pub fn lineup_magic_id_to_name(magic_id: i32) -> Option<String> {
+    lineup_code::magic_id_to_name(magic_id).map(str::to_string)
+}
+
+/// 共鸣魔法本地枚举名 → 道具 id；表外 → `undefined`。
+#[wasm_bindgen]
+pub fn lineup_magic_id_by_name(name: &str) -> Option<i32> {
+    lineup_code::magic_id_by_name(name)
+}
+
+/// 是否表内共鸣魔法（`magicId` 是否可被游戏识别）。
+///
+/// 注意：[`lineup_encode_code`] **不做**该校验（保 `decode → encode` 逐字符往返，ADR-064
+/// 报告「语义分歧 #1」）；导出侧如需「未知魔法不编码」策略，在展示层用本函数过滤。
+#[wasm_bindgen]
+pub fn lineup_is_known_magic_id(magic_id: i32) -> bool {
+    lineup_code::is_known_magic_id(magic_id)
+}
+
+/// 游戏 `unit_type` → 属性英文枚举名；占位 / 表外 → `undefined`。
+#[wasm_bindgen]
+pub fn lineup_game_unit_type_to_element(unit_type: i32) -> Option<String> {
+    lineup_code::game_unit_type_to_element(unit_type).map(str::to_string)
+}
+
+/// 属性英文枚举名 → 游戏 `unit_type`（导出随机槽位编码用）；表外 → `undefined`。
+#[wasm_bindgen]
+pub fn lineup_element_to_game_unit_type(element: &str) -> Option<i32> {
+    lineup_code::element_to_game_unit_type(element)
+}
+
+/// 是否随机精灵位（`baseConfId ∈ [10000, 10100)` 哨兵区）。
+#[wasm_bindgen]
+pub fn lineup_is_random_pet(base_conf_id: i32) -> bool {
+    lineup_code::is_random_pet(base_conf_id)
+}
+
+/// 随机精灵指定属性（英文枚举名）；非随机位或占位 `unit_type` → `undefined`。
+#[wasm_bindgen]
+pub fn lineup_random_pet_random_type(base_conf_id: i32) -> Option<String> {
+    lineup_code::random_pet_random_type(base_conf_id)
+}
+
+/// 随机精灵 `baseConfId` 基准（实际值 = `base + unit_type`）。
+#[wasm_bindgen]
+pub fn lineup_random_pet_base() -> i32 {
+    lineup_code::RANDOM_PET_BASE
+}
+
+/// 随机技能哨兵 `game_skill_id`（随机精灵 4 个技能槽均为该值）。
+#[wasm_bindgen]
+pub fn lineup_random_skill_game_id() -> i32 {
+    lineup_code::RANDOM_SKILL_GAME_ID
+}
+
+/// 随机精灵个体资质哨兵值（`natureData` 段 / 空属性段 `"0000"` 解码值）。
+#[wasm_bindgen]
+pub fn lineup_random_iv_sentinel() -> i32 {
+    lineup_code::RANDOM_IV_SENTINEL
+}
+
+/// 运行期表数据（**原始表行** JSON 字符串，供前端兜底核对 generated TS 是否与引擎一致）。
+///
+/// 形态与**构建期** `dump_tables`（派生映射，tools/gen_lineup_tables.py 消费）**不同**：
+/// 此处只输出 crate 的原始表行（表序稳定），不在 crate 外重造派生规则（L1-016 / L2-011）。
+/// 生成物陈旧判定以构建期 dump + `tools/check_lineup_tables_fresh.py` 为准，本函数不替代它。
+#[wasm_bindgen]
+pub fn lineup_tables_json() -> String {
+    let dump = LineupTablesDump {
+        schema_version: 1,
+        source: "core/lineup-code (ADR-064) · 运行期原始表行（构建期派生映射见 lineupTables.generated.ts）",
+        nature_table: lineup_code::nature_table().to_vec(),
+        blood_table: lineup_code::bloodline_table().to_vec(),
+        percent_attr_table: lineup_code::percent_attr_table().to_vec(),
+        non_percent_attr_table: lineup_code::non_percent_attr_table().to_vec(),
+        magic_table: lineup_code::magic_name_to_id().to_vec(),
+        game_unit_type_table: lineup_code::game_unit_type_table().to_vec(),
+        constants: LineupConstants {
+            random_pet_base: lineup_code::RANDOM_PET_BASE,
+            random_skill_game_id: lineup_code::RANDOM_SKILL_GAME_ID,
+            random_iv_sentinel: lineup_code::RANDOM_IV_SENTINEL,
+        },
+    };
+    serde_json::to_string(&dump).unwrap_or_default()
+}
+
+// ══════════════════════════════════════════════
+//  单元测试（DTO 转换 + 导出函数逻辑）
+// ══════════════════════════════════════════════
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 会话级测试串行锁：wasm 会话是进程内全局单例（SESSION），多个「start→step→查询」
+    /// 测试若并行执行会互相踩状态。涉及会话的测试统一先取此锁，串行隔离。
+    static SESSION_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// 测试串行锁（**毒化自动恢复**）：会话是进程级全局，测试必须串行；但某个用例
+    /// 断言失败后锁会被毒化，若用 `.lock().unwrap()` 会让其后所有用例级联失败
+    /// （2026-11-11 实测：1 条真失败 → 21 条红，真失败被淹没）。恢复语义与
+    /// `battle_session::session_lock` 一致。
+    fn test_session_lock() -> std::sync::MutexGuard<'static, ()> {
+        SESSION_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+    }
+
+    // test_dto_roundtrip_pet_stats / test_parse_rounding_mode_fallback /
+    // test_parse_skill_category_fallback / test_parse_element_type：随实现迁入
+    // boundary-common（dto.rs / parse.rs 测试模块），此处不再重复。
+
+    #[test]
+    fn test_get_type_effectiveness_fire_vs_grass() {
+        // 火克草 → 2.0
+        let mult = damage_core::type_chart::full_type_chart()
+            .multiplier_against(damage_core::ElementType::Fire, &[damage_core::ElementType::Grass]);
+        assert!((mult - 2.0).abs() < 1e-10);
+    }
+
+    /// ADR-178 回归：同侧同名两只（双圣水守护）——实体锚把两只分开：
+    /// ① 首拍行回填（第二行名字链恒落首只 ⇒ 定向改道行下标槽）；② 次拍实体精确
+    /// 命中；③ `activeEntities` 实体权威切 current_idx；④ 快照透出 `pets[i].entityId`。
+    /// 修复前行为：两行 HP 全写首只 + 出战位按名字恒指首只（实机「板凳技能混进
+    /// 推荐」的结构性土壤）。
+    #[test]
+    fn protocol_truth_entity_anchor_separates_same_name_pets() {
+        let _guard = test_session_lock();
+        let _ = battle_session::end();
+        let json = r#"{
+            "my": {"pets": [
+                {"name": "圣水守护", "types": ["water"], "hp": 200, "entity_id": 101, "skills": [
+                    {"name": "水炮", "power": 110, "type": "water", "category": "magical", "energy_cost": 7}]},
+                {"name": "圣水守护", "types": ["water"], "hp": 200, "entity_id": 102, "skills": [
+                    {"name": "水炮", "power": 110, "type": "water", "category": "magical", "energy_cost": 7}]}
+            ]},
+            "enemy": {"pets": [{
+                "name": "迪莫", "types": ["light"], "hp": 150,
+                "skills": [{"name": "光之冲击", "power": 90, "type": "light", "category": "magical", "energy_cost": 5}]
+            }]}
+        }"#;
+        battle_session::start(json, "Free", None).expect("开局成功");
+        let payload = r#"{
+            "myIndex": 0,
+            "sides": {"my": [
+                {"name": "圣水守护", "entityId": 101, "hp": 111, "hpMax": 200, "index": 0},
+                {"name": "圣水守护", "entityId": 102, "hp": 222, "hpMax": 200, "index": 1}
+            ]},
+            "activeEntities": {"my": 102}
+        }"#;
+        // 首拍（播种已带锚）：实体直接精确命中，零回填。
+        let receipt = battle_apply_protocol_truth(payload).expect("注入成功");
+        let r: serde_json::Value = serde_json::from_str(&receipt).expect("回执 JSON");
+        assert_eq!(r["entityRowHits"].as_u64(), Some(2), "播种锚 ⇒ 两行实体命中: {receipt}");
+        assert_eq!(r["entityRowBackfills"].as_u64(), Some(0));
+        assert_eq!(r["entityActiveHits"].as_u64(), Some(1), "activeEntities 实体命中: {receipt}");
+        // 快照：HP 按实体分开 + current_idx 实体权威 + entityId 透出。
+        let snap = battle_current_snapshot().expect("快照存在");
+        let s: serde_json::Value = serde_json::from_str(&snap).expect("快照 JSON");
+        let my_pets = &s["sides"][0]["pets"];
+        assert_eq!(my_pets[0]["hp"].as_i64(), Some(111), "实体 101 的 HP 落槽 0");
+        assert_eq!(my_pets[1]["hp"].as_i64(), Some(222), "实体 102 的 HP 落槽 1（不再串首只）");
+        assert_eq!(my_pets[0]["entityId"].as_u64(), Some(101), "快照透出实体锚 0");
+        assert_eq!(my_pets[1]["entityId"].as_u64(), Some(102), "快照透出实体锚 1");
+        assert_eq!(s["sides"][0]["current_idx"].as_u64(), Some(1), "出战位 = 实体 102 所在槽");
+        let _ = battle_session::end();
+
+        // ── 阶段B：播种不带锚（中盘启动/旧客户端形态）⇒ 注入行回填 + 同名定向改道 ──
+        let json_no_anchor = r#"{
+            "my": {"pets": [
+                {"name": "圣水守护", "types": ["water"], "hp": 200, "skills": [
+                    {"name": "水炮", "power": 110, "type": "water", "category": "magical", "energy_cost": 7}]},
+                {"name": "圣水守护", "types": ["water"], "hp": 200, "skills": [
+                    {"name": "水炮", "power": 110, "type": "water", "category": "magical", "energy_cost": 7}]}
+            ]},
+            "enemy": {"pets": [{
+                "name": "迪莫", "types": ["light"], "hp": 150,
+                "skills": [{"name": "光之冲击", "power": 90, "type": "light", "category": "magical", "energy_cost": 5}]
+            }]}
+        }"#;
+        battle_session::start(json_no_anchor, "Free", None).expect("无锚开局成功");
+        let receipt_b = battle_apply_protocol_truth(payload).expect("注入成功");
+        let rb: serde_json::Value = serde_json::from_str(&receipt_b).expect("回执 JSON");
+        assert_eq!(rb["entityRowBackfills"].as_u64(), Some(2), "无锚 ⇒ 两实体回填: {receipt_b}");
+        assert_eq!(
+            rb["entityConflicts"].as_u64(),
+            Some(1),
+            "第二行名字链落首只（已绑 101）⇒ 计一次冲突并定向改道行下标槽: {receipt_b}"
+        );
+        assert_eq!(rb["entityActiveHits"].as_u64(), Some(1), "回填同拍即可实体切出战位");
+        let snap_b = battle_current_snapshot().expect("快照存在");
+        let sb: serde_json::Value = serde_json::from_str(&snap_b).expect("快照 JSON");
+        let pets_b = &sb["sides"][0]["pets"];
+        assert_eq!(pets_b[0]["hp"].as_i64(), Some(111), "回填后实体 101 的 HP 落槽 0");
+        assert_eq!(pets_b[1]["hp"].as_i64(), Some(222), "回填后实体 102 的 HP 落槽 1（定向改道生效）");
+        assert_eq!(sb["sides"][0]["current_idx"].as_u64(), Some(1), "回填同拍实体权威切出战位");
+        let _ = battle_session::end();
+    }
+
+    /// [P1-15] 会话态搜索（WASM 镜像）：battle_session 建立后
+    /// search_current_state 基于当前会话状态搜索（非快照重播种）。
+    /// 验证：无会话 → None；活跃会话 → 合法动作 JSON；结束会话 → None。
+    #[test]
+    fn session_search_current_state_returns_action() {
+        let _guard = test_session_lock();
+        let json = r#"{
+            "my": {"pets": [{
+                "name": "迪莫A", "types": ["light"], "hp": 150,
+                "skills": [
+                    {"name": "光之冲击", "power": 90, "type": "light", "category": "magical", "energy_cost": 5},
+                    {"name": "聚能", "power": 0, "type": "normal", "category": "status", "energy_cost": 0}
+                ]
+            }]},
+            "enemy": {"pets": [{
+                "name": "水灵B", "types": ["water"], "hp": 160,
+                "skills": [{"name": "水炮", "power": 110, "type": "water", "category": "magical", "energy_cost": 7}]
+            }]}
+        }"#;
+        // 清空可能残留的旧会话（单会话全局共享，保证本测试从空会话开始）
+        let _ = battle_session::end();
+        assert!(
+            battle_session::search_current_state(0, "Free").is_none(),
+            "无活动会话时应返回 None"
+        );
+        battle_session::start(json, "Free", None).expect("开局成功");
+        let out = battle_session::search_current_state(0, "Free").expect("活跃会话应能搜出动作");
+        let v: serde_json::Value = serde_json::from_str(&out).expect("合法 JSON");
+        assert!(
+            v["type"] == "use_skill" || v["type"] == "switch_pet" || v["type"] == "resonance_only",
+            "动作类型非法: {v}"
+        );
+        // 结束会话后 → None
+        let _ = battle_session::end();
+        assert!(
+            battle_session::search_current_state(0, "Free").is_none(),
+            "会话结束后应返回 None"
+        );
+    }
+
+    /// [M2 2-2 · ADR-044] session_advice 五区块导出：无会话 → None；活跃会话 →
+    /// 五区块 JSON 键齐（含 my_recommendation.best_action）；会话结束 → None。
+    /// FFI 测试 `session_advice_exports_five_blocks` 的同契约镜像（双容器同语义）。
+    #[test]
+    fn session_advice_exports_five_blocks() {
+        let _guard = test_session_lock();
+        let json = r#"{
+            "my": {"pets": [{
+                "name": "迪莫A", "types": ["light"], "hp": 150,
+                "skills": [
+                    {"name": "光之冲击", "power": 90, "type": "light", "category": "magical", "energy_cost": 5},
+                    {"name": "聚能", "power": 0, "type": "normal", "category": "status", "energy_cost": 0}
+                ]
+            }]},
+            "enemy": {"pets": [{
+                "name": "水灵C", "types": ["water"], "hp": 160,
+                "skills": [{"name": "水炮", "power": 110, "type": "water", "category": "magical", "energy_cost": 7}]
+            }]}
+        }"#;
+        let _ = battle_session::end();
+        assert!(
+            battle_session::advice().is_none(),
+            "无活动会话时应返回 None"
+        );
+        battle_session::start(json, "Free", None).expect("开局成功");
+        let raw = battle_session::advice().expect("活跃会话应产出五区块建议");
+        let v: serde_json::Value = serde_json::from_str(&raw).expect("合法 JSON");
+        for key in [
+            "turn",
+            "situation_summary",
+            "risk_alert",
+            "my_recommendation",
+            "enemy_prediction",
+            "tendency",
+        ] {
+            assert!(v.get(key).is_some(), "五区块缺键 {key}: {v}");
+        }
+        assert!(
+            v["my_recommendation"]["best_action"].is_string()
+                && !v["my_recommendation"]["best_action"].as_str().unwrap().is_empty(),
+            "my_recommendation.best_action 应为非空展示名"
+        );
+        let _ = battle_session::end();
+        assert!(
+            battle_session::advice().is_none(),
+            "会话结束后应返回 None"
+        );
+    }
+
+    /// [E-8] G4 注入闭环（WASM 侧，与 FFI 同名同义）：`upsert_side_pet` 占位保位替换 +
+    /// `replace_runtime_skill` 技能槽回写。FFI 对应链路的同契约镜像。
+    /// 验证：占位槽 upsert 后名称替换 / `is_placeholder` 翻转 / 槽数不增删 / 其余槽不受
+    /// 影响；越界拒绝；技能回写原位替换与追加两分支生效、空档拒绝。
+    #[test]
+    fn upsert_side_pet_and_replace_runtime_skill_on_session() {
+        let _guard = test_session_lock();
+        // 敌方槽 0 为占位（is_placeholder=true），模拟悬浮助手 G4「开局下发足额占位槽」。
+        let json = r#"{
+            "my": {"pets": [{
+                "name": "迪莫A", "types": ["light"], "hp": 150,
+                "skills": [
+                    {"name": "光之冲击", "power": 90, "type": "light", "category": "magical", "energy_cost": 5}
+                ]
+            }]},
+            "enemy": {"pets": [
+                {"name": "占位甲", "types": ["normal"], "hp": 100, "skills": [], "is_placeholder": true},
+                {"name": "敌方乙", "types": ["fire"], "hp": 140,
+                 "skills": [{"name": "火花", "power": 40, "type": "fire", "category": "physical", "energy_cost": 3}]}
+            ]}
+        }"#;
+        let _ = battle_session::end();
+        battle_session::start(json, "Free", None).expect("开局成功");
+
+        // 1) upsert 敌方占位槽 0 → 替换为识别出的确定精灵。
+        let pet_json = r#"{
+            "name": "新识别精灵", "types": ["water"], "hp": 160,
+            "skills": [{"name": "水枪", "power": 50, "type": "water", "category": "magical", "energy_cost": 2}]
+        }"#;
+        let out = battle_session::upsert_side_pet(1, 0, pet_json).expect("upsert 应成功");
+        let v: serde_json::Value = serde_json::from_str(&out).expect("合法 JSON");
+        let enemy_pets = v["sides"][1]["pets"]
+            .as_array()
+            .expect("敌方 pets 数组");
+        assert_eq!(enemy_pets.len(), 2, "占位保位：槽数不变");
+        assert_eq!(enemy_pets[0]["name"].as_str().unwrap(), "新识别精灵");
+        assert_eq!(
+            enemy_pets[0]["is_placeholder"].as_bool().unwrap(),
+            false,
+            "补槽后占位标记应翻转为 false"
+        );
+        assert_eq!(
+            enemy_pets[1]["name"].as_str().unwrap(),
+            "敌方乙",
+            "其余槽不受影响"
+        );
+
+        // 2) 越界（槽位下标不存在）→ None。
+        assert!(
+            battle_session::upsert_side_pet(1, 5, pet_json).is_none(),
+            "越界 upsert 应被拒绝"
+        );
+
+        // 3) replace_runtime_skill：敌方乙（side 1 / pet 1）槽 0 原位替换 + 槽 1 追加。
+        let skill_json = r#"{"name": "烈焰冲锋", "power": 85, "type": "fire", "category": "physical", "priority": 0, "energy_cost": 4}"#;
+        let out =
+            battle_session::replace_runtime_skill(1, 1, 0, skill_json).expect("原位替换应成功");
+        let v: serde_json::Value = serde_json::from_str(&out).expect("合法 JSON");
+        let skills = v["sides"][1]["pets"][1]["skills"]
+            .as_array()
+            .expect("skills 数组");
+        assert_eq!(skills[0]["name"].as_str().unwrap(), "烈焰冲锋");
+        assert_eq!(
+            skills[0]["energy_cost"].as_i64().unwrap(),
+            4,
+            "威力 > 0 时能量消耗按入参（≥1）"
+        );
+
+        let skill_append = r#"{"name": "蓄力", "power": 0, "type": "fire", "category": "status", "priority": 0, "energy_cost": 0}"#;
+        assert!(
+            battle_session::replace_runtime_skill(1, 1, 1, skill_append).is_some(),
+            "slot_idx == 当前技能数 → 追加"
+        );
+
+        // 4) 空档（跳过槽位）→ None。
+        let skill_gap = r#"{"name": "任意", "power": 10, "type": "fire", "category": "physical", "priority": 0, "energy_cost": 1}"#;
+        assert!(
+            battle_session::replace_runtime_skill(1, 1, 3, skill_gap).is_none(),
+            "空档（slot 3 跳过 2）应被拒绝"
+        );
+
+        let _ = battle_session::end();
+    }
+
+    // ══════════════════════════════════════════════
+    //  M4 对手建模（敌手模型 / 敌方预测 / 记录链路）
+    // ══════════════════════════════════════════════
+
+    /// 属性克制倍率统一入口正确性（火克草 2.0 / 草抗火 0.5 / 未知兜底 1.0）。
+    #[test]
+    fn m4_type_multiplier() {
+        assert_eq!(type_multiplier("fire", &["grass".to_string()]), 2.0);
+        assert_eq!(type_multiplier("grass", &["fire".to_string()]), 0.5);
+        assert_eq!(type_multiplier("unknown", &["grass".to_string()]), 1.0);
+        assert_eq!(type_multiplier("fire", &["unknown".to_string()]), 1.0);
+    }
+
+    /// 最小双方状态（每方 1 只在场精灵 + 1 个技能），用于 label/threat 纯函数测试。
+    fn m4_dummy_state() -> battle_core::models::battle_state::BattleState {
+        use battle_core::models::battle_pet_spec::BattlePetSpec;
+        use battle_core::models::battle_skill_spec::BattleSkillSpec;
+        use battle_core::models::battle_state::BattleSide;
+        use battle_core::models::pet_battle_state::PetBattleState;
+
+        fn side(side_idx: usize, pet_name: &str, skill_name: &str, skill_type: &str) -> BattleSide {
+            let spec = BattlePetSpec {
+                id: format!("pet_{side_idx}"),
+                name: pet_name.to_string(),
+                types: if side_idx == 0 { vec!["grass".to_string()] } else { vec!["fire".to_string()] },
+                skills: vec![BattleSkillSpec {
+                    id: format!("skill_{side_idx}"),
+                    name: skill_name.to_string(),
+                    power: 80,
+                    r#type: skill_type.to_string(),
+                    category: "physical".to_string(),
+                    energy_cost: 3,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            };
+            BattleSide {
+                team_spec: Default::default(),
+                pets: vec![PetBattleState {
+                    spec,
+                    current_hp: 100,
+                    max_hp: 100,
+                    ..Default::default()
+                }],
+                current_idx: 0,
+                lives: 3,
+                ..Default::default()
+            }
+        }
+
+        battle_core::models::battle_state::BattleState {
+            sides: vec![
+                side(0, "草苗", "藤鞭", "grass"),
+                side(1, "火狐", "火球", "fire"),
+            ],
+            turn: 1,
+            ..Default::default()
+        }
+    }
+
+    /// 敌方动作 → 展示名解析：技能名 / 「换人→精灵名」/「仅共鸣」。
+    #[test]
+    fn m4_enemy_action_label() {
+        let state = m4_dummy_state();
+        let use_skill = battle_core::models::battle_action::BattleAction::UseSkill {
+            skill_index: 0,
+            use_resonance: false,
+            skill_choice: None,
+        };
+        assert_eq!(battle_session::enemy_action_label(&state, &use_skill), "火球");
+        let switch = battle_core::models::battle_action::BattleAction::SwitchPet {
+            pet_index: 1,
+            use_resonance: false,
+        };
+        // 后备精灵名（Default spec name 为空串的兜底路径不 panic 即可）
+        let _ = battle_session::enemy_action_label(&state, &switch);
+        let reso = battle_core::models::battle_action::BattleAction::ResonanceOnly;
+        assert_eq!(battle_session::enemy_action_label(&state, &reso), "仅共鸣");
+    }
+
+    /// 威胁等级：火(敌) vs 草(我) = 克制 2.0 → high；草(敌) vs 草(我) = 普通 → low；
+    /// 换人 medium；仅共鸣 low。
+    #[test]
+    fn m4_enemy_threat_level() {
+        let state = m4_dummy_state();
+        // 敌火球(fire) 打我草系 → 2.0 → high
+        let fire = battle_core::models::battle_action::BattleAction::UseSkill {
+            skill_index: 0,
+            use_resonance: false,
+            skill_choice: None,
+        };
+        assert_eq!(battle_session::enemy_threat_level(&state, &fire), "high");
+        // 构造敌方为草系技能（我方也草系 → 普通 1.0 → low）
+        let mut state_grass = state.clone();
+        state_grass.sides[1].pets[0].spec.skills[0].r#type = "grass".to_string();
+        let grass = battle_core::models::battle_action::BattleAction::UseSkill {
+            skill_index: 0,
+            use_resonance: false,
+            skill_choice: None,
+        };
+        assert_eq!(battle_session::enemy_threat_level(&state_grass, &grass), "low");
+        let switch = battle_core::models::battle_action::BattleAction::SwitchPet {
+            pet_index: 1,
+            use_resonance: false,
+        };
+        assert_eq!(battle_session::enemy_threat_level(&state, &switch), "medium");
+        let reso = battle_core::models::battle_action::BattleAction::ResonanceOnly;
+        assert_eq!(battle_session::enemy_threat_level(&state, &reso), "low");
+    }
+
+    /// [M4] 完整链路集成：start → step（玩家出招，回合结算）→ AI 动作被记录进敌手模型，
+    /// 倾向汇总 / 敌方预测接口返回结构化 JSON。
+    ///
+    /// 泛化断言：若引擎在首回合因特性/击破进入玩家侧暂停（pending），则该回合不记录
+    /// （行为正确）；否则断言已观测 ≥1 次且 JSON 结构合法。避免与引擎结算细节耦合。
+    #[test]
+    fn m4_session_enemy_model_records_ai_action() {
+        let _guard = test_session_lock();
+        let json = r#"{
+            "my": {"pets": [{
+                "name": "迪莫A", "types": ["light"], "hp": 300,
+                "skills": [
+                    {"name": "光之冲击", "power": 90, "type": "light", "category": "magical", "energy_cost": 5},
+                    {"name": "聚能", "power": 0, "type": "normal", "category": "status", "energy_cost": 0}
+                ]
+            }]},
+            "enemy": {"pets": [{
+                "name": "水灵B", "types": ["water"], "hp": 300,
+                "skills": [
+                    {"name": "水炮", "power": 110, "type": "water", "category": "magical", "energy_cost": 7},
+                    {"name": "蓄水", "power": 0, "type": "water", "category": "status", "energy_cost": 0}
+                ]
+            }]}
+        }"#;
+        let _ = battle_session::end();
+        battle_session::start(json, "Free", None).expect("开局成功");
+        // 未观测 → 倾向汇总 None（空串语义由 wasm_bindgen 包装保证）
+        assert!(battle_session::enemy_model_summary().is_none());
+
+        let out = battle_session::step(r#"{"type":"use_skill","skill_index":0}"#)
+            .expect("首回合应能正常结算");
+        let v: serde_json::Value = serde_json::from_str(&out).expect("合法 JSON");
+
+        let pending = v.get("pending").is_some_and(|p| !p.is_null());
+        let finished = v["finished"].as_bool().unwrap_or(false);
+        if !pending && !finished {
+            // 回合完整结算 → 敌方(AI)动作已记录 1 次
+            let summary = battle_session::enemy_model_summary().expect("已观测则汇总可用");
+            let sv: serde_json::Value = serde_json::from_str(&summary).expect("合法 JSON");
+            assert_eq!(sv["observed_turns"], 1);
+            assert_eq!(sv["tendency"]["primary_style_label"].as_str().is_some(), true);
+            assert_eq!(sv["history"].as_array().map(|a| a.len()).unwrap_or(0), 1);
+            // ADR-135 P1-c：聚合习惯快照在档（schema + 三档计数 + Top 身份数组）。
+            let habit = &sv["habit"];
+            assert_eq!(habit["schema"], "habit_v1");
+            assert_eq!(
+                habit["kinds"].as_array().map(|a| a.len()),
+                Some(3),
+                "三档计数（攻击/换人/其他）"
+            );
+            assert!(habit["topIdentities"].as_array().is_some(), "Top 身份数组在档");
+            // 敌方预测：对敌侧 MCTS 搜索 → Top-3 + 置信度结构
+            let pred = battle_session::enemy_prediction_summary("Free").expect("活跃会话可预测");
+            let pv: serde_json::Value = serde_json::from_str(&pred).expect("合法 JSON");
+            let preds = pv["predictions"].as_array().expect("predictions 数组");
+            assert!(!preds.is_empty(), "应至少 1 个合法预测");
+            assert!(
+                pv["confidence"].as_f64().is_some() && pv["confidence"].as_f64().unwrap() >= 0.0,
+                "置信度应 >= 0"
+            );
+            for p in preds {
+                assert!(p["name"].as_str().is_some());
+                assert!(p["probability"].as_f64().unwrap() > 0.0);
+            }
+        }
+        let _ = battle_session::end();
+    }
+
+    // ── 阵容码编解码（ADR-064 D3 WASM 边界：本区只验「接线到 crate」，协议语义由
+    //    `core/lineup-code` 金标测试 + 前端门面测试覆盖） ──
+    //
+    // 注：仅调用**标量 / 字符串 / 可序列化**导出。`lineup_decode_code` 等 `JsValue` 出参函数
+    // 在非 wasm 目标不可调用（wasm-bindgen 的 JsValue 无宿主实现），故不在本机 native 测试内。
+
+    /// 标量查询与字符串导出逐项委托到 `core/lineup-code`（含固定向量：哈希 `AB`）。
+    #[test]
+    fn lineup_exports_delegate_to_crate() {
+        assert_eq!(lineup_hash_code("AB"), "005972e8");
+        assert_eq!(lineup_nature_id_to_name(2).as_deref(), Some("固执"));
+        assert_eq!(lineup_nature_name_to_id("开朗"), Some(23));
+        assert_eq!(lineup_resolve_effective_nature_id(1, 0, 3), Some(2));
+        assert_eq!(lineup_blood_id_to_identifier(6).as_deref(), Some("type:ground"));
+        assert_eq!(lineup_blood_id_to_bloodline_name(6).as_deref(), Some("地系血脉"));
+        assert_eq!(lineup_parse_bloodline_id("石系血脉"), 6);
+        assert_eq!(lineup_bloodline_to_blood_id(Some("type:ground".to_string())), 6);
+        assert_eq!(lineup_bloodline_to_blood_id(None), 1);
+        assert_eq!(lineup_percent_attr_to_stat(79).as_deref(), Some("hp"));
+        assert_eq!(lineup_non_percent_attr_to_stat(6).as_deref(), Some("speed"));
+        assert_eq!(lineup_stat_to_percent_attr("speed"), Some(84));
+        assert_eq!(lineup_stat_to_non_percent_attr("magicAttack"), Some(3));
+        assert_eq!(lineup_magic_id_by_name("willpowerEnhance"), Some(104002));
+        assert_eq!(lineup_magic_id_to_name(104002).as_deref(), Some("willpowerEnhance"));
+        assert!(lineup_is_known_magic_id(104002));
+        assert_eq!(lineup_element_to_game_unit_type("ghost"), Some(17));
+        assert_eq!(
+            lineup_game_unit_type_to_element(17).as_deref(),
+            Some("ghost")
+        );
+        assert!(lineup_is_random_pet(10003));
+        assert_eq!(
+            lineup_random_pet_random_type(10003).as_deref(),
+            Some("grass")
+        );
+        assert_eq!(lineup_random_pet_base(), 10000);
+        assert_eq!(lineup_random_iv_sentinel(), 3380);
+        assert_eq!(lineup_encode_filled_base64(42, 2), "q~");
+        assert_eq!(lineup_decode_filled_base64("q~").unwrap(), 42);
+        assert_eq!(
+            lineup_parse_pet_names_from_comment("# 甲：{a}\n# 乙：{b}\n# 甲：{c}"),
+            vec!["甲".to_string(), "乙".to_string()]
+        );
+    }
+
+    /// 运行期表 dump：可解析 JSON、行数与 crate 表一致、常量同源（Web 兜底核对入口）。
+    #[test]
+    fn lineup_tables_json_shape() {
+        let json = lineup_tables_json();
+        let v: serde_json::Value = serde_json::from_str(&json).expect("合法 JSON");
+        assert_eq!(v["natureTable"].as_array().map(Vec::len), Some(30));
+        // 与 crate 表**同源断言**（禁止写死数字：BLOOD_TABLE 已从 18 增到 23
+        //（20~24 奇遇/变异血脉），硬编码期望只会再次静默过期）。
+        assert_eq!(
+            v["bloodTable"].as_array().map(Vec::len),
+            Some(lineup_code::tables::BLOOD_TABLE.len())
+        );
+        assert_eq!(v["percentAttrTable"].as_array().map(Vec::len), Some(6));
+        assert_eq!(v["nonPercentAttrTable"].as_array().map(Vec::len), Some(6));
+        assert_eq!(v["magicTable"].as_array().map(Vec::len), Some(3));
+        assert_eq!(
+            v["gameUnitTypeTable"].as_array().map(Vec::len),
+            Some(lineup_code::tables::GAME_UNIT_TYPE_TABLE.len())
+        );
+        assert_eq!(v["constants"]["randomPetBase"], serde_json::json!(10000));
+        assert_eq!(v["constants"]["randomSkillGameId"], serde_json::json!(886263092));
+        assert_eq!(v["constants"]["randomIvSentinel"], serde_json::json!(3380));
+        assert_eq!(v["natureTable"][1], serde_json::json!([2, "固执", "attack", "magicAttack"]));
+    }
+
+    // ── ADR-097 P2 会话信念层测试（2026-10-11）──────────────────────────
+
+    /// 敌方「真值」配置（反推方不可见；测试仅供构造观测与校验存活）。
+    fn belief_test_snap() -> (String, damage_core::PetStats) {
+        let base = damage_core::PetBaseStats::new(100, 120, 100, 100, 100, 100);
+        // ADR-327（2026-10-10）：个体值合法域 = 原始 {0,7,8,9,10} → 公式 {0,42,48,54,60}，
+        // 反解枚举只在合法档位上探测。旧夹具用 (20,31,10,17,12,25) 这类**非法档位**，
+        // ADR-327 后真值落在枚举网格之外 ⇒ 观测伤害永远「模型无候选」⇒ 误判矛盾
+        //（2026-11-11 定位：21 条红里 4 条 belief 用例的共同根因，是测试夹具过期，非产品缺陷）。
+        let ivs = damage_core::IndividualValues::new(60, 60, 48, 60, 48, 60);
+        let nature = damage_core::NatureModifier::new(
+            Some(damage_core::StatType::Attack),
+            Some(damage_core::StatType::Defense),
+        );
+        let true_stats = damage_core::calculate_pet_stats(&base, &ivs, &nature, damage_core::RoundingMode::Normal);
+        let snap = format!(
+            r#"{{
+                "my": {{"pets": [{{
+                    "name": "迪莫A", "types": ["light"], "hp": 350,
+                    "attack": 160, "magic_attack": 140, "defense": 130, "magic_defense": 120, "speed": 180,
+                    "skills": [{{"name": "光刃", "power": 110, "type": "light", "category": "physical", "energy_cost": 5}}]
+                }}]}},
+                "enemy": {{"pets": [{{
+                    "name": "敌T", "types": ["water"], "hp": {hp},
+                    "attack": {attack}, "magic_attack": {magic_attack},
+                    "defense": {defense}, "magic_defense": {magic_defense}, "speed": {speed},
+                    "nature_name": "固执 物攻+ 魔攻-",
+                    "base_stats": {{"hp": 100, "attack": 120, "magic_attack": 100, "defense": 100, "magic_defense": 100, "speed": 100}},
+                    "skills": [{{"name": "水刃", "power": 90, "type": "water", "category": "physical", "energy_cost": 7}}]
+                }}]}}
+            }}"#,
+            hp = true_stats.hp,
+            attack = true_stats.attack,
+            magic_attack = true_stats.magic_attack,
+            defense = true_stats.defense,
+            magic_defense = true_stats.magic_defense,
+            speed = true_stats.speed,
+        );
+        (snap, true_stats)
+    }
+
+    /// 两条正交伤害观测（敌攻我 + 我攻敌）→ 敌方性格唯一钉死 + 两极含真值。
+    /// 观测取自会话预览（与观测链同一正向模型，闭环自证）。
+    /// P3：预览区间随信念收窄——观测前全枚举拉开 min<max，钉死后 min==max==most。
+    #[test]
+    fn belief_two_observations_pin_enemy() {
+        let _guard = test_session_lock();
+        let _ = battle_session::end();
+        let (snap, true_stats) = belief_test_snap();
+        battle_session::start(&snap, "Free", None).expect("开局成功");
+
+        // 观测前：全枚举拉开区间（信念不存在 ⇒ 走现状路径）
+        let pv_before: serde_json::Value =
+            serde_json::from_str(&battle_session::preview_skill_damages(0)).unwrap();
+        let row_before = &pv_before[0];
+        assert!(
+            row_before["hp_percent_min"].as_f64().unwrap()
+                < row_before["hp_percent_max"].as_f64().unwrap(),
+            "观测前全枚举应拉开区间: {} .. {}",
+            row_before["hp_percent_min"],
+            row_before["hp_percent_max"]
+        );
+
+        // 观测①：敌攻我（attacker 方向，敌方物攻维）
+        let enemy_pv: serde_json::Value =
+            serde_json::from_str(&battle_session::preview_skill_damages(1)).unwrap();
+        let observed1 = enemy_pv[0]["damage"].as_i64().expect("敌方技伤害") as i32;
+        assert!(observed1 > 0);
+        let ev1 = format!(
+            r#"{{"type":"damage","side":1,"pet_slot":0,"direction":"attacker","skill_name":"水刃","observed_damage":{observed1}}}"#
+        );
+        let r1: serde_json::Value = serde_json::from_str(&battle_session::observe_enemy_event(&ev1)).unwrap();
+        assert_eq!(r1["status"], "applied", "首条观测应生效: {r1}");
+        let count1 = r1["belief"]["solution_count"].as_i64().unwrap();
+        assert!(count1 > 1, "单维观测后应剩多解（实际 {count1}）");
+
+        // 观测②：我攻敌（defender 方向，敌方防御维）→ 与①（物攻维）正交
+        let my_pv: serde_json::Value =
+            serde_json::from_str(&battle_session::preview_skill_damages(0)).unwrap();
+        let observed2 = my_pv[0]["damage"].as_i64().expect("我方技伤害") as i32;
+        assert!(observed2 > 0);
+        let ev2 = format!(
+            r#"{{"type":"damage","side":1,"pet_slot":0,"direction":"defender","skill_name":"光刃","observed_damage":{observed2}}}"#
+        );
+        let r2: serde_json::Value = serde_json::from_str(&battle_session::observe_enemy_event(&ev2)).unwrap();
+        assert_eq!(r2["status"], "applied", "第二观测应生效: {r2}");
+        assert_eq!(
+            r2["belief"]["solution_count"].as_i64().unwrap(),
+            1,
+            "物攻维 ∩ 防御维 两正交观测应唯一钉死性格: {r2}"
+        );
+
+        // 信念读取：两极区间含真值六维（attack/defense 检查两维）
+        let s: serde_json::Value =
+            serde_json::from_str(&battle_session::enemy_belief_summary(1, 0)).unwrap();
+        assert_eq!(s["has_belief"], true);
+        assert_eq!(s["applied"], 2);
+        let ext = &s["extremes"];
+        assert!(ext["min"]["attack"].as_i64().unwrap() <= true_stats.attack as i64);
+        assert!(true_stats.attack as i64 <= ext["max"]["attack"].as_i64().unwrap());
+        assert!(ext["min"]["defense"].as_i64().unwrap() <= true_stats.defense as i64);
+        assert!(true_stats.defense as i64 <= ext["max"]["defense"].as_i64().unwrap());
+
+        // P3 · D4：预览区间随信念收窄——攻/防钉死后伤害已定，但 hp_percent 仍受
+        // 未约束的 HP 维影响 ⇒ 区间**收窄**而非单点；再补 totals 观测（六维全钉死）
+        // 后 hp_percent 才收敛为单点（且 = most，真值已注入会话）。
+        let pv_after: serde_json::Value =
+            serde_json::from_str(&battle_session::preview_skill_damages(0)).unwrap();
+        let row_after = &pv_after[0];
+        let width_before = row_before["hp_percent_max"].as_f64().unwrap()
+            - row_before["hp_percent_min"].as_f64().unwrap();
+        let width_after = row_after["hp_percent_max"].as_f64().unwrap()
+            - row_after["hp_percent_min"].as_f64().unwrap();
+        assert!(
+            width_after < width_before,
+            "两观测后区间应收窄（{width_before} → {width_after}）"
+        );
+
+        // 观测③：totals（0x0102 六维 total，真值）→ 六维全钉死
+        let ev3 = format!(
+            r#"{{"type":"totals","side":1,"pet_slot":0,"totals":{{"hp":{hp},"attack":{attack},"magic_attack":{magic_attack},"defense":{defense},"magic_defense":{magic_defense},"speed":{speed}}}}}"#,
+            hp = true_stats.hp,
+            attack = true_stats.attack,
+            magic_attack = true_stats.magic_attack,
+            defense = true_stats.defense,
+            magic_defense = true_stats.magic_defense,
+            speed = true_stats.speed,
+        );
+        let r3: serde_json::Value = serde_json::from_str(&battle_session::observe_enemy_event(&ev3)).unwrap();
+        assert_eq!(r3["status"], "applied", "totals 观测应生效: {r3}");
+
+        let pv_final: serde_json::Value =
+            serde_json::from_str(&battle_session::preview_skill_damages(0)).unwrap();
+        let row_final = &pv_final[0];
+        assert_eq!(
+            row_final["hp_percent_min"].as_f64().unwrap(),
+            row_final["hp_percent_max"].as_f64().unwrap(),
+            "六维全钉死后 hp_percent 收敛单点: {}",
+            row_final["hp_percent_min"]
+        );
+        assert_eq!(
+            row_final["hp_percent_min"].as_f64().unwrap(),
+            row_final["hp_percent"].as_f64().unwrap(),
+            "真值已注入会话 ⇒ 单点与 most 一致"
+        );
+        let _ = battle_session::end();
+    }
+
+    /// ADR-170 P1（F-186）：防御方最终减伤乘区必须进反解——旧实现固定 final_modifier=1.0，
+    /// 防御技能/特性减伤下的观测会落在模型区间下方并被误判 contradiction。
+    #[test]
+    fn belief_applies_defender_incoming_damage_modifier() {
+        let _guard = test_session_lock();
+        let _ = battle_session::end();
+        let (snap, _) = belief_test_snap();
+        battle_session::start(&snap, "Free", None).expect("开局成功");
+
+        // 基准：未减伤时敌→我伤害
+        let pv_base: serde_json::Value =
+            serde_json::from_str(&battle_session::preview_skill_damages(1)).unwrap();
+        let base_damage = pv_base[0]["damage"].as_i64().unwrap() as i32;
+        assert!(base_damage > 0);
+
+        // 我方防御技能减伤 ×0.3（与引擎主伤害消费同一字段）
+        assert!(battle_session::set_test_incoming_modifier(0, 0, 0.3));
+        let pv_reduced: serde_json::Value =
+            serde_json::from_str(&battle_session::preview_skill_damages(1)).unwrap();
+        let observed = pv_reduced[0]["damage"].as_i64().unwrap() as i32;
+        assert!(
+            observed < base_damage,
+            "预览应消费防御减伤（{base_damage} → {observed}）"
+        );
+
+        let ev = format!(
+            r#"{{"type":"damage","side":1,"pet_slot":0,"direction":"attacker","skill_name":"水刃","observed_damage":{observed}}}"#
+        );
+        let r: serde_json::Value =
+            serde_json::from_str(&battle_session::observe_enemy_event(&ev)).unwrap();
+        assert_eq!(
+            r["status"], "applied",
+            "减伤观测应精确反解而非误判矛盾: {r}"
+        );
+        assert_eq!(r["belief"]["contradictions"].as_i64().unwrap(), 0);
+        assert!(r["belief"]["solution_count"].as_i64().unwrap() > 0);
+        let _ = battle_session::end();
+    }
+
+    /// ADR-338（2026-11-10）：协议等级真值（`state.f91`）经真值行 `level` 键写
+    /// `level_truth`，伤害预估按实际等级——冥古龙降级后伤害必须逐档下移
+    /// （CORR-BATTLE-066 D4「不能全部按照 60 级」）。
+    #[test]
+    fn protocol_level_truth_drives_damage_preview() {
+        let _guard = test_session_lock();
+        let _ = battle_session::end();
+        let (snap, _) = belief_test_snap();
+        battle_session::start(&snap, "Free", None).expect("开局成功");
+
+        let base: serde_json::Value =
+            serde_json::from_str(&battle_session::preview_skill_damages(1)).unwrap();
+        let base_damage = base[0]["damage"].as_i64().unwrap() as i32;
+
+        // 敌方降级到 20 级（模拟冥古龙叠层后）⇒ 敌→我伤害应明显下降。
+        let payload = r#"{"sides":{"my":[],"enemy":[{"name":"敌T","level":20}]}}"#;
+        let out = battle_apply_protocol_truth(payload).expect("注入成功");
+        assert!(
+            out.contains("\"levelTruthSet\":1"),
+            "等级真值应计入回执: {out}"
+        );
+
+        let after: serde_json::Value =
+            serde_json::from_str(&battle_session::preview_skill_damages(1)).unwrap();
+        let after_damage = after[0]["damage"].as_i64().unwrap() as i32;
+        assert!(
+            after_damage < base_damage,
+            "敌方等级 60→20 后其输出伤害应下降（{base_damage} → {after_damage}）"
+        );
+        let _ = battle_session::end();
+    }
+
+    /// ADR-170 P1（F-187）：协议能力等级（2001xxxx）必须进入我方引擎态；旧实现全部
+    /// effectsUnmapped ⇒ 我方防御/攻击等级缺失，信念模型与实战伤害错位。
+    #[test]
+    fn protocol_stat_stage_effects_inject_into_engine() {
+        let _guard = test_session_lock();
+        let _ = battle_session::end();
+        let (snap, _) = belief_test_snap();
+        battle_session::start(&snap, "Free", None).expect("开局成功");
+
+        let base: serde_json::Value =
+            serde_json::from_str(&battle_session::preview_skill_damages(1)).unwrap();
+        let base_damage = base[0]["damage"].as_i64().unwrap() as i32;
+
+        // 我方物防 -5 层（20010070 = 物防降低 10%/层）
+        let payload = r#"{"sides":{"my":[{"name":"迪莫A","effects":[{"id":20010070,"stacks":5}]}],"enemy":[]}}"#;
+        let out = battle_apply_protocol_truth(payload).expect("注入成功");
+        assert!(out.contains("\"effectsApplied\":1"), "能力等级应计 applied: {out}");
+
+        let after: serde_json::Value =
+            serde_json::from_str(&battle_session::preview_skill_damages(1)).unwrap();
+        let after_damage = after[0]["damage"].as_i64().unwrap() as i32;
+        assert!(
+            after_damage > base_damage,
+            "物防-5 后敌→我伤害应上升（{base_damage} → {after_damage}）"
+        );
+
+        // 幂等：重复注入同一快照，不叠加层数
+        let _ = battle_apply_protocol_truth(payload).expect("重复注入");
+        let again: serde_json::Value =
+            serde_json::from_str(&battle_session::preview_skill_damages(1)).unwrap();
+        assert_eq!(
+            again[0]["damage"].as_i64().unwrap() as i32,
+            after_damage,
+            "同一协议快照重复注入不得叠加能力等级"
+        );
+        let _ = battle_session::end();
+    }
+
+    /// ADR-401 批B-2（审计族2）：协议 buff id（中毒/灼烧/冻结）必须映射进引擎状态层——
+    /// 旧实现落 `effectsUnmapped` ⇒ 回合末 3%/2% tick 与冻毙线（maxHp×层/20）全不生效。
+    #[test]
+    fn protocol_status_buffs_inject_into_engine() {
+        let _guard = test_session_lock();
+        let _ = battle_session::end();
+        let (snap, _) = belief_test_snap();
+        battle_session::start(&snap, "Free", None).expect("开局成功");
+
+        // 我方在场（唯一宠 = 迪莫A）中毒 5 层 + 冻结 3 层：协议 buff 账形状。
+        let payload = r#"{"sides":{"my":[{"name":"迪莫A","effects":[{"id":20070010,"stacks":5},{"id":20580010,"stacks":3}]}],"enemy":[]}}"#;
+        let out = battle_apply_protocol_truth(payload).expect("注入成功");
+        assert!(out.contains("\"effectsApplied\":2"), "状态族应计 applied: {out}");
+        assert!(
+            !out.contains("\"base\":2007001") && !out.contains("\"base\":2058001"),
+            "中毒/冻结不得再落 unmapped: {out}"
+        );
+
+        // 状态层可读：freeze 单列，其余状态进 buffs 文本（field state 契约）。
+        let fs: serde_json::Value =
+            serde_json::from_str(&battle_read_field_state().expect("field state")).unwrap();
+        let pets = fs["sides"][0]["pets"].as_array().expect("pets");
+        assert_eq!(pets[0]["freeze"].as_i64(), Some(3), "冻结层数应写入引擎: {fs}");
+        let buffs = pets[0]["buffs"].as_array().expect("buffs");
+        assert!(
+            buffs.iter().any(|b| b.as_str() == Some("Poisonx5")),
+            "中毒 5 层应写入引擎: {buffs:?}"
+        );
+
+        // 幂等：同一协议快照重复注入不得叠加层数。
+        let _ = battle_apply_protocol_truth(payload).expect("重复注入");
+        let fs2: serde_json::Value =
+            serde_json::from_str(&battle_read_field_state().expect("field state")).unwrap();
+        assert_eq!(
+            fs2["sides"][0]["pets"][0]["freeze"].as_i64(),
+            Some(3),
+            "同一快照重复注入不得叠加状态层数"
+        );
+        let _ = battle_session::end();
+    }
+
+    /// CORR-BATTLE-046②（2026-11-03·用户「引擎有问题应该修」）：折射授予的「能耗减少」
+    /// buff（20320220，base 2032022——名字表 bases 全归 [2032007] 能耗族）必须进引擎
+    /// cost_delta；旧实现落 effectsUnmapped ⇒ 血能区「减能-N」徽章不亮、仿真能耗偏高。
+    #[test]
+    fn protocol_cost_reduction_buff_2032022_injects_cost_delta() {
+        let _guard = test_session_lock();
+        let _ = battle_session::end();
+        let (snap, _) = belief_test_snap();
+        battle_session::start(&snap, "Free", None).expect("开局成功");
+
+        // 基准：我方 0 号技能能耗（无修正）
+        let before: serde_json::Value =
+            serde_json::from_str(&battle_session::preview_skill_damages(0)).unwrap();
+        let base_cost = before[0]["energy_cost"].as_i64().unwrap_or(-1);
+
+        // 注入折射「能耗减少」2 层（base 2032022 族）
+        let payload =
+            r#"{"sides":{"my":[{"name":"迪莫A","effects":[{"id":20320220,"stacks":2,"name":"能耗减少"}]}],"enemy":[]}}"#;
+        let out = battle_apply_protocol_truth(payload).expect("注入成功");
+        assert!(
+            out.contains("\"effectsApplied\":1"),
+            "2032022 族应计 applied 而非 unmapped: {out}"
+        );
+        assert!(!out.contains("20320220"), "不得再进 effectsUnmappedIds: {out}");
+
+        // 引擎侧 cost_delta 生效：快照能耗 = 基准 - 2（下限 0）
+        let after: serde_json::Value =
+            serde_json::from_str(&battle_current_snapshot().unwrap_or_default())
+                .unwrap();
+        let my = &after["sides"][0];
+        let pet = &my["pets"][0];
+        let cost = pet["skills"][0]["energy_cost"].as_i64().unwrap_or(-1);
+        if base_cost >= 2 {
+            assert_eq!(
+                cost,
+                base_cost - 2,
+                "能耗减少 2 层应写 skill_overrides.cost_delta=-2（基准 {base_cost} → 实际 {cost}）"
+            );
+        }
+        let _ = battle_session::end();
+    }
+
+    /// ADR-170 P1（F-188）：协议/图鉴特性名与 trait_buffs 必须进引擎；旧实现缺 trait 时
+    /// 偏振/恶魔的晚宴等完全不参与伤害公式（实机 潮涌 95 vs 模型 157~236 = 偏振未生效）。
+    #[test]
+    fn protocol_trait_name_and_buff_inject_into_engine() {
+        let _guard = test_session_lock();
+        let _ = battle_session::end();
+        let (snap, _) = belief_test_snap();
+        battle_session::start(&snap, "Free", None).expect("开局成功");
+
+        let base: serde_json::Value =
+            serde_json::from_str(&battle_session::preview_skill_damages(0)).unwrap();
+        let base_damage = base[0]["damage"].as_i64().unwrap() as i32;
+
+        // 我方 迪莫A：特性=恶魔的晚宴 + 1 层 trait buff（双攻 +50%）
+        let payload = r#"{"sides":{"my":[{"name":"迪莫A","traitName":"恶魔的晚宴","effects":[{"id":20460040,"name":"恶魔的晚宴","stacks":1}]}],"enemy":[]}}"#;
+        let out = battle_apply_protocol_truth(payload).expect("注入成功");
+        assert!(out.contains("\"effectsApplied\":1"), "特性层数应计 applied: {out}");
+
+        let after: serde_json::Value =
+            serde_json::from_str(&battle_session::preview_skill_damages(0)).unwrap();
+        let after_damage = after[0]["damage"].as_i64().unwrap() as i32;
+        assert!(
+            after_damage > base_damage,
+            "恶魔的晚宴 1 层（双攻+50%）后我方伤害应上升（{base_damage} → {after_damage}）"
+        );
+        let _ = battle_session::end();
+    }
+
+    /// 落雷叠层回归：预览必须消费 `skill_overrides.power_delta`（35→75→115）。
+    /// 悬浮助手伤害预估读的就是 `preview_skill_damages`，故本测锁定「面板能算叠层落雷」。
+    #[test]
+    fn preview_uses_accumulated_skill_power_delta() {
+        let _guard = test_session_lock();
+        let _ = battle_session::end();
+        let (snap, _) = belief_test_snap();
+        battle_session::start(&snap, "Free", None).expect("开局成功");
+
+        let base = {
+            let pv: serde_json::Value =
+                serde_json::from_str(&battle_session::preview_skill_damages(0)).unwrap();
+            pv[0]["damage"].as_i64().unwrap() as i32
+        };
+        let eff_base = {
+            let pv: serde_json::Value =
+                serde_json::from_str(&battle_session::preview_skill_damages(0)).unwrap();
+            pv[0]["effective_power"].as_i64().unwrap()
+        };
+        assert!(battle_session::set_test_skill_power_delta(0, 0, "光刃", 40));
+        let after40 = {
+            let pv: serde_json::Value =
+                serde_json::from_str(&battle_session::preview_skill_damages(0)).unwrap();
+            pv[0]["damage"].as_i64().unwrap() as i32
+        };
+        assert!(after40 > base, "威力+40 后预览应上升（{base} → {after40}）");
+        {
+            // ADR-171：面板显示的有效威力/永久增量必须与伤害同源（落雷 35→75）。
+            let pv: serde_json::Value =
+                serde_json::from_str(&battle_session::preview_skill_damages(0)).unwrap();
+            assert_eq!(
+                pv[0]["effective_power"].as_i64().unwrap(),
+                eff_base + 40,
+                "有效威力应随永久增量 +40（面板显示源）"
+            );
+            assert_eq!(pv[0]["power_delta"].as_i64().unwrap(), 40);
+        }
+        assert!(battle_session::set_test_skill_power_delta(0, 0, "光刃", 80));
+        let after80 = {
+            let pv: serde_json::Value =
+                serde_json::from_str(&battle_session::preview_skill_damages(0)).unwrap();
+            pv[0]["damage"].as_i64().unwrap() as i32
+        };
+        assert!(after80 > after40, "威力+80 后预览应继续上升（{after40} → {after80}）");
+        let _ = battle_session::end();
+    }
+
+    /// 矛盾观测：保留旧信念 + 计数留痕（L1-019 禁静默清空）。
+    #[test]
+    fn belief_contradiction_keeps_old_belief() {        let _guard = test_session_lock();
+        let _ = battle_session::end();
+        let (snap, _) = belief_test_snap();
+        battle_session::start(&snap, "Free", None).expect("开局成功");
+
+        let enemy_pv: serde_json::Value =
+            serde_json::from_str(&battle_session::preview_skill_damages(1)).unwrap();
+        let observed1 = enemy_pv[0]["damage"].as_i64().unwrap() as i32;
+        let ev1 = format!(
+            r#"{{"type":"damage","side":1,"pet_slot":0,"direction":"attacker","skill_name":"水刃","observed_damage":{observed1}}}"#
+        );
+        let r1: serde_json::Value = serde_json::from_str(&battle_session::observe_enemy_event(&ev1)).unwrap();
+        assert_eq!(r1["status"], "applied");
+        let before = r1["belief"]["solution_count"].as_i64().unwrap();
+
+        // 矛盾观测：不可复现的伤害值
+        let ev_bad = r#"{"type":"damage","side":1,"pet_slot":0,"direction":"attacker","skill_name":"水刃","observed_damage":1}"#;
+        let r_bad: serde_json::Value =
+            serde_json::from_str(&battle_session::observe_enemy_event(ev_bad)).unwrap();
+        assert_eq!(r_bad["status"], "contradiction", "不可复现观测应计矛盾: {r_bad}");
+        assert_eq!(
+            r_bad["belief"]["solution_count"].as_i64().unwrap(),
+            before,
+            "矛盾后必须保留旧信念"
+        );
+        assert_eq!(r_bad["belief"]["contradictions"].as_i64().unwrap(), 1);
+        assert!(r_bad["reason"].as_str().unwrap().contains("contradiction"));
+        let _ = battle_session::end();
+    }
+
+    /// 拒收路径：连击不整除 / 未知通道 / 技能未携带，计数 rejected 且信念不变。
+    #[test]
+    fn belief_rejects_bad_payloads() {
+        let _guard = test_session_lock();
+        let _ = battle_session::end();
+        let (snap, _) = belief_test_snap();
+        battle_session::start(&snap, "Free", None).expect("开局成功");
+
+        // 不整除（段间增益类连击拒收）
+        let ev = r#"{"type":"damage","side":1,"pet_slot":0,"direction":"attacker","skill_name":"水刃","observed_damage":100,"hit_count":3}"#;
+        let r: serde_json::Value = serde_json::from_str(&battle_session::observe_enemy_event(ev)).unwrap();
+        assert_eq!(r["status"], "rejected");
+        assert!(r["reason"].as_str().unwrap().contains("divisible"));
+        // 敌方未携带的技能
+        let ev = r#"{"type":"damage","side":1,"pet_slot":0,"direction":"attacker","skill_name":"不存在技","observed_damage":50}"#;
+        let r: serde_json::Value = serde_json::from_str(&battle_session::observe_enemy_event(ev)).unwrap();
+        assert_eq!(r["status"], "rejected");
+        assert!(r["reason"].as_str().unwrap().contains("not carried"));
+        // 未知通道
+        let ev = r#"{"type":"bogus","side":1,"pet_slot":0}"#;
+        let r: serde_json::Value = serde_json::from_str(&battle_session::observe_enemy_event(ev)).unwrap();
+        assert_eq!(r["status"], "rejected");
+        assert_eq!(r["belief"]["rejected"].as_i64().unwrap(), 3, "三条拒收均计数");
+        assert_eq!(r["belief"]["solution_count"].as_i64().unwrap(), 0, "拒收不产生信念");
+        let _ = battle_session::end();
+    }
+
+    /// 新对局边界：信念随会话复位（禁跨局残留，ADR-094 Reset 同语义）。
+    #[test]
+    fn belief_resets_on_new_session() {
+        let _guard = test_session_lock();
+        let _ = battle_session::end();
+        let (snap, _) = belief_test_snap();
+        battle_session::start(&snap, "Free", None).expect("开局成功");
+        let enemy_pv: serde_json::Value =
+            serde_json::from_str(&battle_session::preview_skill_damages(1)).unwrap();
+        let observed1 = enemy_pv[0]["damage"].as_i64().unwrap() as i32;
+        let ev1 = format!(
+            r#"{{"type":"damage","side":1,"pet_slot":0,"direction":"attacker","skill_name":"水刃","observed_damage":{observed1}}}"#
+        );
+        let r1: serde_json::Value = serde_json::from_str(&battle_session::observe_enemy_event(&ev1)).unwrap();
+        assert_eq!(r1["status"], "applied");
+
+        // 新对局：同名精灵同槽位，信念必须归零
+        let _ = battle_session::end();
+        battle_session::start(&snap, "Free", None).expect("开局成功");
+        let s: serde_json::Value =
+            serde_json::from_str(&battle_session::enemy_belief_summary(1, 0)).unwrap();
+        assert_eq!(s["has_belief"], false, "新会话信念应复位");
+        assert_eq!(s["applied"].as_i64().unwrap(), 0);
+        let _ = battle_session::end();
+    }
+
+    /// E4（ADR-206 D4）：敌方动作价值表——双列同视角（我方胜率）+ 最优应对 + 升序。
+    #[test]
+    fn enemy_action_values_are_my_win_rate_sorted_asc() {
+        let _guard = test_session_lock();
+        let _ = battle_session::end();
+        let snap = r#"{
+            "my": {"pets": [{
+                "name": "白金独角兽", "types": ["ice"], "hp": 379,
+                "attack": 120, "magic_attack": 80, "defense": 100, "magic_defense": 90, "speed": 168,
+                "base_stats": {"hp": 80, "attack": 90, "magic_attack": 70, "defense": 80, "magic_defense": 80, "speed": 100},
+                "skills": [
+                    {"name": "极寒冲击", "power": 90, "type": "ice", "category": "physical", "energy_cost": 4},
+                    {"name": "冰晶护盾", "power": 0, "type": "ice", "category": "defense", "energy_cost": 3}
+                ]
+            }, {
+                "name": "熔岩犬", "types": ["fire"], "hp": 268,
+                "attack": 130, "magic_attack": 90, "defense": 90, "magic_defense": 80, "speed": 118,
+                "base_stats": {"hp": 70, "attack": 95, "magic_attack": 85, "defense": 75, "magic_defense": 70, "speed": 90},
+                "skills": [{"name": "烈焰冲撞", "power": 85, "type": "fire", "category": "physical", "energy_cost": 4}]
+            }]},
+            "enemy": {"pets": [{
+                "name": "石刺蜥", "types": ["ground"], "hp": 300,
+                "attack": 130, "magic_attack": 60, "defense": 110, "magic_defense": 70, "speed": 100,
+                "base_stats": {"hp": 70, "attack": 95, "magic_attack": 60, "defense": 85, "magic_defense": 70, "speed": 85},
+                "skills": [
+                    {"name": "岩崩", "power": 75, "type": "ground", "category": "physical", "energy_cost": 4},
+                    {"name": "硬化", "power": 0, "type": "ground", "category": "defense", "energy_cost": 2}
+                ]
+            }, {
+                "name": "火尾狐", "types": ["fire"], "hp": 250,
+                "attack": 120, "magic_attack": 100, "defense": 80, "magic_defense": 85, "speed": 130,
+                "base_stats": {"hp": 65, "attack": 90, "magic_attack": 95, "defense": 65, "magic_defense": 75, "speed": 105},
+                "skills": [{"name": "喷射火焰", "power": 90, "type": "fire", "category": "special", "energy_cost": 5}]
+            }]}
+        }"#;
+        battle_session::start(snap, "Free", None).expect("开局成功");
+        let raw = battle_session::enemy_action_values();
+        assert_ne!(raw, "null", "应能建出矩阵: {raw}");
+        let out: serde_json::Value = serde_json::from_str(&raw).expect("E4 输出可解析");
+        assert_eq!(out["ok"], true, "ok 应为 true: {out}");
+        assert!(out["my_action_count"].as_u64().unwrap_or(0) >= 1, "应有我方动作: {out}");
+        let rows = out["enemy_actions"].as_array().expect("enemy_actions 数组");
+        assert!(!rows.is_empty(), "敌方动作行不应为空: {out}");
+        let mut prev = -1.0_f64;
+        for r in rows {
+            let wr = r["my_win_rate"].as_f64().expect("my_win_rate 数值");
+            assert!((0.0..=1.0).contains(&wr), "胜率必须在 [0,1]: {r}");
+            assert!(wr >= prev - 1e-9, "必须按胜率升序（最危险在上）: {out}");
+            prev = wr;
+            assert!(
+                !r["action_id"].as_str().unwrap_or("").is_empty(),
+                "动作主键不得为空: {r}"
+            );
+            assert!(
+                !r["best_response_id"].as_str().unwrap_or("").is_empty(),
+                "应给出我方最优应对: {r}"
+            );
+        }
+        let _ = battle_session::end();
+    }
+
+    /// E8（ADR-206 D3/D8）：速度线导出——已知侧给精确值、未知侧给理论区间，
+    /// 且占位槽不得出 0~0（L1-019）。
+    #[test]
+    fn speed_line_exports_known_and_theory_range() {
+        let _guard = test_session_lock();
+        let _ = battle_session::end();
+        let snap = r#"{
+            "my": {"pets": [{
+                "name": "白金独角兽", "types": ["ice"], "hp": 379,
+                "attack": 120, "magic_attack": 80, "defense": 100, "magic_defense": 90, "speed": 168,
+                "base_stats": {"hp": 80, "attack": 90, "magic_attack": 70, "defense": 80, "magic_defense": 80, "speed": 100},
+                "skills": [{"name": "极寒冲击", "power": 90, "type": "ice", "category": "physical", "energy_cost": 4}]
+            }]},
+            "enemy": {"pets": [{
+                "name": "石刺蜥", "types": ["ground"], "hp": 300,
+                "attack": 130, "magic_attack": 60, "defense": 110, "magic_defense": 70, "speed": 110,
+                "base_stats": {"hp": 70, "attack": 95, "magic_attack": 60, "defense": 85, "magic_defense": 70, "speed": 85},
+                "skills": [{"name": "岩崩", "power": 75, "type": "ground", "category": "physical", "energy_cost": 4}]
+            }]}
+        }"#;
+        battle_session::start(snap, "Free", None).expect("开局成功");
+
+        let mine: serde_json::Value =
+            serde_json::from_str(&battle_session::speed_line(0)).expect("我方速度线可解析");
+        let enemy: serde_json::Value =
+            serde_json::from_str(&battle_session::speed_line(1)).expect("敌方速度线可解析");
+        let m = &mine[0];
+        let e = &enemy[0];
+        assert_eq!(m["speed"], 168, "已知侧给精确速度: {mine}");
+        assert!(m["theory_min"].is_null() && m["belief_min"].is_null(), "已知侧无区间: {mine}");
+        assert!(e["speed"].is_null(), "未知侧不给单值: {enemy}");
+        let tmin = e["theory_min"].as_i64().expect("理论下限");
+        let tmax = e["theory_max"].as_i64().expect("理论上限");
+        assert!(tmin < tmax, "理论区间应非退化: {tmin}~{tmax}");
+        assert_eq!(e["narrowed"], false, "无信念时未收窄: {enemy}");
+        let _ = battle_session::end();
+    }
+
+    /// E1（ADR-206 D6）：假设技能三场景预览。
+    /// ① 候选技能不在 runtime_skills 也能演算；② after_defense 走引擎减伤通道
+    /// （被挡伤害 < 直接命中）；③ range_source 正确（无信念 ⇒ enumerate）。
+    #[test]
+    fn preview_skill_variants_three_scenarios() {
+        let _guard = test_session_lock();
+        let _ = battle_session::end();
+        let snap = r#"{
+            "my": {"pets": [{
+                "name": "白金独角兽", "types": ["ice"], "hp": 379,
+                "attack": 120, "magic_attack": 80, "defense": 100, "magic_defense": 90, "speed": 100,
+                "base_stats": {"hp": 80, "attack": 90, "magic_attack": 70, "defense": 80, "magic_defense": 80, "speed": 100},
+                "skills": [{"name": "极寒冲击", "power": 90, "type": "ice", "category": "physical", "energy_cost": 4}]
+            }]},
+            "enemy": {"pets": [{
+                "name": "石刺蜥", "types": ["ground"], "hp": 300,
+                "attack": 130, "magic_attack": 60, "defense": 110, "magic_defense": 70, "speed": 85,
+                "base_stats": {"hp": 70, "attack": 95, "magic_attack": 60, "defense": 85, "magic_defense": 70, "speed": 85},
+                "skills": [{"name": "岩崩", "power": 75, "type": "ground", "category": "physical", "energy_cost": 4}]
+            }]}
+        }"#;
+        battle_session::start(snap, "Free", None).expect("开局成功");
+        // 假设技能「冰锥」不在任何 runtime_skills 里（纯外部候选）。
+        let skill = r#"{"name":"冰锥","power":40,"type":"ice","category":"physical","energy_cost":2}"#;
+        let defs = r#"[{"name":"硬化","reduction":0.5}]"#;
+        let out: serde_json::Value =
+            serde_json::from_str(&battle_session::preview_skill_variants(0, skill, defs))
+                .expect("E1 输出可解析");
+        assert_eq!(out["ok"], true, "应成功: {out}");
+        assert_eq!(out["range_source"], "enumerate", "敌方无信念 ⇒ 全枚举: {out}");
+        let n = &out["normal"];
+        let typical = n["damage"].as_i64().unwrap();
+        assert!(typical > 0, "直接命中应 > 0: {out}");
+        assert!(
+            n["hp_percent_min"].as_f64().unwrap() <= n["hp_percent"].as_f64().unwrap()
+                && n["hp_percent"].as_f64().unwrap() <= n["hp_percent_max"].as_f64().unwrap(),
+            "区间应包含 most: {out}"
+        );
+        // 被防御：减伤 50% 通道演算 ⇒ 伤害显著低于直接命中（允许能力修正差异，取 ≤ 0.7×）。
+        let ad = &out["after_defense"][0];
+        assert_eq!(ad["name"], "硬化");
+        assert!(
+            ad["damage"].as_i64().unwrap() * 2 <= typical * 7 / 5 + 1,
+            "被 50% 减伤挡下应明显更低: normal={typical} defended={ad}"
+        );
+        // counter：冰锥无应对类型 ⇒ null。
+        assert!(out["counter"].is_null(), "非应对技 counter 应为 null: {out}");
+        // 敌方视角（attacker_side=1）：未知攻击方 ⇒ 同样可演算。
+        let eskill = r#"{"name":"岩崩","power":75,"type":"ground","category":"physical","energy_cost":4}"#;
+        let out2: serde_json::Value =
+            serde_json::from_str(&battle_session::preview_skill_variants(1, eskill, "[]"))
+                .expect("敌方视角可解析");
+        assert_eq!(out2["ok"], true, "敌方视角应成功: {out2}");
+        assert!(out2["normal"]["damage"].as_i64().unwrap() > 0);
+        // 坏入参：非 JSON ⇒ ok=false 而非 panic。
+        let bad: serde_json::Value =
+            serde_json::from_str(&battle_session::preview_skill_variants(0, "{bad", "[]")).unwrap();
+        assert_eq!(bad["ok"], false);
+        let _ = battle_session::end();
+    }
+
+    /// E5（ADR-206 D6 · P0 bug）：霞光梦境下速度观测方向必须翻转。
+    /// 「敌方先出手」事件在正常天气 ⇒ 敌速 > 我速；梦境下慢者先动 ⇒ 敌速 < 我速。
+    /// 修复前：梦境观测会把敌方速度区间解到 > 我速（反向收窄，污染信念）。
+    #[test]
+    fn dreamland_speed_observation_inverts_ordering() {
+        let _guard = test_session_lock();
+        let snap = r#"{
+            "my": {"pets": [{
+                "name": "白金独角兽", "types": ["ice"], "hp": 379,
+                "attack": 120, "magic_attack": 80, "defense": 100, "magic_defense": 90, "speed": 100,
+                "base_stats": {"hp": 80, "attack": 90, "magic_attack": 70, "defense": 80, "magic_defense": 80, "speed": 100},
+                "skills": [{"name": "极寒冲击", "power": 90, "type": "ice", "category": "physical", "energy_cost": 4}]
+            }]},
+            "enemy": {"pets": [{
+                "name": "石刺蜥", "types": ["ground"], "hp": 300,
+                "attack": 130, "magic_attack": 60, "defense": 110, "magic_defense": 70, "speed": 85,
+                "base_stats": {"hp": 70, "attack": 95, "magic_attack": 60, "defense": 85, "magic_defense": 70, "speed": 85},
+                "skills": [{"name": "岩崩", "power": 75, "type": "ground", "category": "physical", "energy_cost": 4}]
+            }]}
+        }"#;
+        let observe = |ordering: &str| -> serde_json::Value {
+            let ev = format!(
+                r#"{{"type":"speed","side":1,"pet_slot":0,"ordering":"{ordering}","our_speed":150,"iv_max":60}}"#
+            );
+            serde_json::from_str(&battle_session::observe_enemy_event(&ev)).expect("观测结果可解析")
+        };
+        // 正常天气：「敌方先出手」⇒ 敌速全部候选 ≥ 150。
+        let _ = battle_session::end();
+        battle_session::start(snap, "Free", None).expect("开局成功");
+        let r = observe("enemy_first");
+        assert_eq!(r["status"], "applied", "{r}");
+        let s: serde_json::Value =
+            serde_json::from_str(&battle_session::enemy_belief_summary(1, 0)).unwrap();
+        let min_normal = s["extremes"]["min"]["speed"].as_f64().unwrap();
+        assert!(min_normal >= 150.0, "正常天气 enemy_first ⇒ 敌速应 ≥ 150: {s}");
+
+        // 梦境：同一「敌方先出手」事件 ⇒ 慢者先动 ⇒ 敌速全部候选 ≤ 150。
+        let _ = battle_session::end();
+        battle_session::start(snap, "Free", None).expect("开局成功");
+        battle_override_state(r#"{"weather":"Dreamland"}"#).expect("梦境写回成功");
+        let r2 = observe("enemy_first");
+        assert_eq!(r2["status"], "applied", "{r2}");
+        let s2: serde_json::Value =
+            serde_json::from_str(&battle_session::enemy_belief_summary(1, 0)).unwrap();
+        assert!(s2["has_belief"].as_bool().unwrap(), "梦境观测应落信念: {s2}");
+        let max_dream = s2["extremes"]["max"]["speed"].as_f64().unwrap();
+        assert!(max_dream <= 150.0, "梦境 enemy_first ⇒ 敌速应 ≤ 150: {s2}");
+        // 方向翻转的差分证据：正常 leg 全部候选 ≥ 150（下界贴 150），梦境 leg 全部
+        // 候选 ≤ 150（上界贴 150）且解集显著塌缩（EnemyFirst 可行域被反向排除）。
+        assert!(
+            s2["solution_count"].as_i64().unwrap() < s["solution_count"].as_i64().unwrap(),
+            "同事件两种天气 ⇒ 解集应塌缩: normal={}] dream={}]",
+            s["solution_count"], s2["solution_count"]
+        );
+        let _ = battle_session::end();
+    }
+
+    /// E5：state JSON 透出 `first_move_rule`；`battle_override_state` 认 Dreamland。
+    #[test]
+    fn first_move_rule_exported_and_override_accepts_dreamland() {
+        let _guard = test_session_lock();
+        let _ = battle_session::end();
+        let snap = r#"{
+            "my": {"pets": [{"name": "白金独角兽", "types": ["ice"], "hp": 379,
+                "attack": 120, "magic_attack": 80, "defense": 100, "magic_defense": 90, "speed": 100,
+                "skills": [{"name": "极寒冲击", "power": 90, "type": "ice", "category": "physical", "energy_cost": 4}]}]},
+            "enemy": {"pets": [{"name": "石刺蜥", "types": ["ground"], "hp": 300,
+                "attack": 130, "magic_attack": 60, "defense": 110, "magic_defense": 70, "speed": 85,
+                "skills": [{"name": "岩崩", "power": 75, "type": "ground", "category": "physical", "energy_cost": 4}]}]}
+        }"#;
+        battle_session::start(snap, "Free", None).expect("开局成功");
+        let st: serde_json::Value =
+            serde_json::from_str(&battle_session::sess_state_json_for_test()).unwrap();
+        assert_eq!(st["first_move_rule"], "normal", "默认 normal: {st}");
+        battle_override_state(r#"{"weather":"Dreamland"}"#).expect("写回成功");
+        let st2: serde_json::Value =
+            serde_json::from_str(&battle_session::sess_state_json_for_test()).unwrap();
+        assert_eq!(st2["weather"], "dreamland", "写回后天气: {st2}");
+        assert_eq!(st2["first_move_rule"], "reversed", "梦境 ⇒ reversed: {st2}");
+        let _ = battle_session::end();
+    }
+
+    // ── ADR-329 1b-2：显式会话句柄（与 core/ffi FfiBattleSessionHandle 对称）─────
+
+    /// 句柄测试快照（双方各 1 只；我方 hp 由入参决定 ⇒ 两个会话易区分）。
+    fn handle_snap(my_hp: i32) -> String {
+        format!(
+            r#"{{
+                "my": {{"pets": [{{
+                    "name": "迪莫A", "types": ["light"], "hp": {my_hp},
+                    "skills": [{{"name": "光之冲击", "power": 90, "type": "light", "category": "magical", "energy_cost": 5}}]
+                }}]}},
+                "enemy": {{"pets": [{{
+                    "name": "水灵B", "types": ["water"], "hp": 300,
+                    "skills": [{{"name": "水炮", "power": 110, "type": "water", "category": "magical", "energy_cost": 7}}]
+                }}]}}
+            }}"#
+        )
+    }
+
+    /// ADR-329 1b-2：**双句柄隔离**——会话状态归句柄所有，推进 / 注入只影响本句柄，
+    /// 另一句柄快照逐字节不变；且句柄**不碰**进程级全局（老导出语义不变）。
+    /// 这是闸 1「线上采集 + 语料回放并存」的 Rust 侧前提（`SESSION` 只允许一个会话）。
+    #[test]
+    fn wasm_handles_are_isolated() {
+        let _guard = test_session_lock();
+        let _ = battle_session::end();
+        let a = battle_session::WasmBattleSessionHandle::create(&handle_snap(300), "Free")
+            .expect("句柄 A 开局成功");
+        let b = battle_session::WasmBattleSessionHandle::create(&handle_snap(300), "Free")
+            .expect("句柄 B 开局成功");
+        let b_before = b.snapshot_json();
+        assert_eq!(a.snapshot_json(), b_before, "同参开局 ⇒ 快照逐字节相同（构造单源）");
+
+        // 推进 A（step 一回合）→ B 不受影响。
+        let out = a
+            .step(r#"{"type":"use_skill","skill_index":0}"#)
+            .expect("A 回合结算成功");
+        assert!(serde_json::from_str::<serde_json::Value>(&out).is_ok(), "回合结果为合法 JSON");
+        assert_eq!(b.snapshot_json(), b_before, "A 推进后 B 的快照必须逐字节不变");
+
+        // 注入 A 的真值（hp）→ A 读回注入值，B 仍不变。
+        a.apply_protocol_truth(r#"{"myIndex":0,"sides":{"my":[{"name":"迪莫A","hp":111}]}}"#)
+            .expect("A 真值注入成功");
+        let a_snap: serde_json::Value = serde_json::from_str(&a.snapshot_json()).expect("A 快照");
+        assert_eq!(
+            a_snap["sides"][0]["pets"][0]["hp"].as_i64(),
+            Some(111),
+            "注入应落到 A 自身: {a_snap}"
+        );
+        assert_eq!(b.snapshot_json(), b_before, "A 注入后 B 的快照仍须逐字节不变");
+        assert!(battle_current_snapshot().is_none(), "句柄不写进程级全局（老导出仍无会话）");
+    }
+
+    /// ADR-329 1b：回合准备标记是**会话级**字段（原进程级 `PREPARED_TURN` 静态）——
+    /// A 准备好本回合后，B 必须仍视为「未准备」（否则回放会话会吞掉线上会话的 pre-action）。
+    #[test]
+    fn prepared_turn_mark_is_session_scoped() {
+        let _guard = test_session_lock();
+        let _ = battle_session::end();
+        let a = battle_session::WasmBattleSessionHandle::create(&handle_snap(300), "Free")
+            .expect("句柄 A 开局成功");
+        let b = battle_session::WasmBattleSessionHandle::create(&handle_snap(300), "Free")
+            .expect("句柄 B 开局成功");
+
+        a.prepare_turn().expect("A 回合准备成功");
+        let a_mark = a.prepared_turn_for_test();
+        assert!(a_mark.is_some(), "A 准备后应带本回合标记");
+        assert_eq!(
+            b.prepared_turn_for_test(),
+            None,
+            "B 未准备 ⇒ 标记必须为空（进程级静态会在这里串味）"
+        );
+
+        // A 再准备一次：同回合幂等（不重复跑 pre-action），标记保持。
+        a.prepare_turn().expect("A 二次准备成功");
+        assert_eq!(a.prepared_turn_for_test(), a_mark, "同回合幂等");
+        assert_eq!(b.prepared_turn_for_test(), None, "B 始终不受影响");
+    }
+
+    /// ADR-329 1b-2：句柄闭环——`step` 推进回合 → `apply_protocol_truth` 回写 hp →
+    /// `snapshot_json` 读回；同一时刻另一句柄（回放会话）完全不受影响。
+    #[test]
+    fn handle_step_and_truth_roundtrip() {
+        let _guard = test_session_lock();
+        let _ = battle_session::end();
+        let live = battle_session::WasmBattleSessionHandle::create(&handle_snap(300), "Free")
+            .expect("live 会话开局成功");
+        let replay = battle_session::WasmBattleSessionHandle::create(&handle_snap(300), "Free")
+            .expect("replay 会话开局成功");
+        let replay_before = replay.snapshot_json();
+
+        // ① step 推进回合。
+        let before: serde_json::Value = serde_json::from_str(&live.snapshot_json()).expect("开局快照");
+        let turn_before = before["turn"].as_i64().unwrap();
+        let out = live
+            .step(r#"{"type":"use_skill","skill_index":0}"#)
+            .expect("回合结算成功");
+        let out_v: serde_json::Value = serde_json::from_str(&out).expect("回合结果合法 JSON");
+        assert!(
+            out_v["turn"].as_i64().unwrap() >= turn_before,
+            "回合号应推进: before={turn_before} out={out_v}"
+        );
+
+        // ② 协议真值回写 hp → 同一句柄快照读回（回合号不被注入改动）。
+        live.apply_protocol_truth(r#"{"myIndex":0,"sides":{"my":[{"name":"迪莫A","hp":177}]}}"#)
+            .expect("真值注入成功");
+        let snap: serde_json::Value = serde_json::from_str(&live.snapshot_json()).expect("注入后快照");
+        assert_eq!(
+            snap["sides"][0]["pets"][0]["hp"].as_i64(),
+            Some(177),
+            "快照应读回注入的 hp: {snap}"
+        );
+        assert_eq!(
+            snap["turn"].as_i64().unwrap(),
+            out_v["turn"].as_i64().unwrap(),
+            "真值注入不改回合号"
+        );
+
+        // ③ 另一句柄（回放）逐字节不变。
+        assert_eq!(replay.snapshot_json(), replay_before, "replay 句柄不受 live 推进/注入影响");
+
+        // ④ 坏载荷 → 显式错误（文案与老导出同前缀，不静默吞掉）。
+        let err = live.apply_protocol_truth("{bad").unwrap_err();
+        assert!(err.starts_with("bad json:"), "坏载荷应显式失败: {err}");
+    }
+
+    /// ADR-351 P3 Batch A：`battle_panel_snapshot` 最小输入 ⇒ schema=v2 快照
+    /// （与 FFI `panel_snapshot_json` 同名同义；语义 golden 锚在 protocol-wire
+    /// `snapshot_json_shape_is_stable`，此处只锁 WASM 边界装配，不复制全量 golden）。
+    #[test]
+    fn battle_panel_snapshot_minimal_input_builds_v2() {
+        let json = r#"{
+            "epoch": 1,
+            "turn": 2,
+            "engineActive": false,
+            "my": [{"slot": 1, "name": "迪莫", "onField": true, "hp": 300, "hpMax": 300}],
+            "enemy": [{"slot": 1, "name": "花衣蝶", "onField": false}]
+        }"#;
+        let out = battle_panel_snapshot(json);
+        let v: serde_json::Value = serde_json::from_str(&out).expect("快照 JSON: {out}");
+        assert_eq!(v["schema"], "panel_snapshot/v2", "{out}");
+        assert_eq!(v["my"]["activeState"], "confirmed", "onField+hp 确证出战: {out}");
+        assert_eq!(v["my"]["activeSlot"]["value"], 1, "{out}");
+        assert!(v.get("gaps").is_some(), "gaps 键恒在: {out}");
+
+        // v1 形态旧调用（空对象 = 全字段默认）原样可解析（§6.2 向后兼容）。
+        let empty = battle_panel_snapshot("{}");
+        let ev: serde_json::Value = serde_json::from_str(&empty).expect("空输入快照 JSON: {empty}");
+        assert_eq!(ev["schema"], "panel_snapshot/v2", "{empty}");
+    }
+
+    /// 坏 JSON ⇒ 显式 `invalid_input` 错误（不静默吞、不回落裸 OCR；与
+    /// `battle_threat_ko_rows` 同 wasm 错误惯例）。
+    #[test]
+    fn battle_panel_snapshot_bad_json_reports_invalid_input() {
+        let out = battle_panel_snapshot("{bad");
+        let v: serde_json::Value = serde_json::from_str(&out).expect("错误 JSON: {out}");
+        assert_eq!(v["error"], "invalid_input", "{out}");
+        assert!(
+            v["detail"].as_str().is_some_and(|d| !d.is_empty()),
+            "失败原因必须带回: {out}"
+        );
+    }
+
+    /// 批 1（ADR-353）：`battle_decision_capture_json` 契约——一次原子取「特征 + 候选」：
+    /// ok/turn/指纹齐全、特征 312 维（v5 冻结口径）、候选行**带引擎单源 slot** 且值域
+    /// 合法 [0,61)、同局内无重复；与 `battle_legal_actions_json` 同一决策点坐标
+    /// （turn/指纹相等——两次调用间无帧推进时）。
+    #[test]
+    fn battle_decision_capture_json_contract() {
+        let _guard = test_session_lock();
+        let _ = battle_session::end();
+        let json = r#"{
+            "my": {"pets": [{
+                "name": "迪莫", "types": ["light"], "hp": 300,
+                "skills": [
+                    {"name": "光之冲击", "power": 90, "type": "light", "category": "magical", "energy_cost": 5},
+                    {"name": "聚能", "power": 0, "type": "normal", "category": "status", "energy_cost": 0}
+                ]}]},
+            "enemy": {"pets": [{
+                "name": "花衣蝶", "types": ["bug"], "hp": 150,
+                "skills": [{"name": "虫群", "power": 70, "type": "bug", "category": "physical", "energy_cost": 4}]
+            }]}
+        }"#;
+        battle_session::start(json, "Free", None).expect("开局成功");
+
+        let out = battle_decision_capture_json(0);
+        let v: serde_json::Value =
+            serde_json::from_str(&out).unwrap_or_else(|_| panic!("快照 JSON: {out}"));
+        assert_eq!(v["ok"], true, "{out}");
+        assert!(v["turn"].is_number(), "turn 必须给出: {out}");
+        assert!(
+            v["state_fingerprint"].is_string(),
+            "指纹必须给出（与军师建议同坐标系）: {out}"
+        );
+        assert_eq!(v["encoder_version"], "v5-312-rust", "{out}");
+        assert_eq!(v["features_dim"], 312, "{out}");
+        let b64 = v["features_base64"].as_str().expect("特征 base64");
+        use base64::Engine;
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(b64)
+            .expect("base64 可解码");
+        assert_eq!(bytes.len(), 312 * 8, "f64 LE 字节序封闭: {out}");
+
+        let cands = v["candidates"].as_array().expect("候选数组");
+        assert!(!cands.is_empty(), "开局必有合法动作: {out}");
+        let mut slots = std::collections::BTreeSet::new();
+        for c in cands {
+            let slot = c["slot"].as_u64().unwrap_or_else(|| panic!("行缺 slot: {c}"));
+            assert!(slot < 61, "slot 值域 [0,61): {c}");
+            assert!(slots.insert(slot), "同局 slot 不重复: {c}");
+            assert!(c["action_id"].is_string() && c["label"].is_string(), "{c}");
+        }
+        // 决策点坐标与 legal_actions 信封一致（同一会话、无帧推进）。
+        let legal = battle_legal_actions_json(0);
+        let lv: serde_json::Value = serde_json::from_str(&legal).expect("信封 JSON: {legal}");
+        assert_eq!(v["turn"], lv["turn"], "同坐标系 turn: {out} vs {legal}");
+        assert_eq!(
+            v["state_fingerprint"], lv["state_fingerprint"],
+            "同坐标系指纹: {out} vs {legal}"
+        );
+
+        let _ = battle_session::end();
+    }
+
+    /// 批 1（ADR-353）：无会话 → `ok:false`（不伪造观测）。
+    #[test]
+    fn battle_decision_capture_json_no_session() {
+        let _guard = test_session_lock();
+        let _ = battle_session::end();
+        let out = battle_decision_capture_json(0);
+        let v: serde_json::Value = serde_json::from_str(&out).expect("JSON: {out}");
+        assert_eq!(v["ok"], false, "{out}");
+    }
+
+    /// ADR-390：协议奉献累计注入 → `BattleSide.devotions`（五类语义键）；
+    /// 只覆盖载荷给出的侧；空对象清空该侧，未给键的侧保持原值。
+    #[test]
+    fn protocol_truth_devotions_apply_and_clear_per_side() {
+        let _guard = test_session_lock();
+        let _ = battle_session::end();
+        let json = r#"{
+            "my": {"pets": [{"name": "甲", "types": ["bug"], "hp": 200, "skills": [
+                {"name": "虫群", "power": 30, "type": "bug", "category": "physical", "energy_cost": 2}]}]},
+            "enemy": {"pets": [{"name": "乙", "types": ["bug"], "hp": 200, "skills": [
+                {"name": "撞击", "power": 40, "type": "normal", "category": "physical", "energy_cost": 1}]}]}
+        }"#;
+        battle_session::start(json, "Free", None).expect("开局成功");
+        let payload = r#"{
+            "myIndex": 0,
+            "devotions": {
+                "my": {"power": 2, "combo": 3, "poison": 1, "energy": 4, "lifesteal": 5},
+                "enemy": {"power": 1}
+            }
+        }"#;
+        battle_apply_protocol_truth(payload).expect("注入成功");
+        let snap = battle_current_snapshot().expect("快照存在");
+        let s: serde_json::Value = serde_json::from_str(&snap).expect("快照 JSON");
+        let my_dev = &s["sides"][0]["devotions"];
+        assert_eq!(my_dev["power"].as_i64(), Some(2));
+        assert_eq!(my_dev["combo"].as_i64(), Some(3));
+        assert_eq!(my_dev["bind"].as_i64(), Some(1), "协议 poison → 引擎 Bind");
+        assert_eq!(my_dev["doze"].as_i64(), Some(4), "协议 energy → 引擎 Doze");
+        assert_eq!(my_dev["cocoon"].as_i64(), Some(5), "协议 lifesteal → 引擎 Cocoon");
+        assert_eq!(s["sides"][1]["devotions"]["power"].as_i64(), Some(1));
+
+        // 只带 my 空对象：my 清空；enemy 未被提及 ⇒ 保持原值（不把「未观测」当 0）。
+        battle_apply_protocol_truth(r#"{"myIndex":0,"devotions":{"my":{}}}"#)
+            .expect("二次注入");
+        let snap2 = battle_current_snapshot().expect("快照存在");
+        let s2: serde_json::Value = serde_json::from_str(&snap2).expect("快照 JSON");
+        assert!(
+            s2["sides"][0]["devotions"]
+                .as_object()
+                .map_or(true, |o| o.is_empty()),
+            "my 空对象 ⇒ 清空"
+        );
+        assert_eq!(
+            s2["sides"][1]["devotions"]["power"].as_i64(),
+            Some(1),
+            "未给键的侧不清"
+        );
+        let _ = battle_session::end();
+    }
+}
+
+/// PVE 单回合会话（先手顺序 + 特性叠层 + 觉醒极化/钝化比值乘区）。
+///
+/// 入参：（our/wild 面板六维 + level + awaken；双方技能 power/category/same_type；
+/// our_first；双方 stacks_start；our/wild_type_relation；our/wild_trait_on_se）。
+/// 出参：（两向伤害 + 出手/受击时的特性层数 + 本回合实际克制系数）。
+#[wasm_bindgen]
+pub fn simulate_pve_turn(input: JsValue) -> Result<JsValue, JsValue> {
+    let parsed: boundary_common::pve_turn_dto::PveTurnInputDto = from_js(input)?;
+    let out = damage_core::pve_turn_sim::simulate_turn(&parsed.into());
+    to_js(boundary_common::pve_turn_dto::PveTurnOutputDto::from(out))
+}

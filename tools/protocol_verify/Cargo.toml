@@ -1,0 +1,22 @@
+[package]
+name = "protocol-verify"
+version = "0.1.0"
+edition = "2021"
+
+# tools/protocol_verify —— 线 A（协议真值 → 视觉白名单）离线端到端实证夹具。
+# 与 tools/capture_stress 同级：tools 下**独立 bin crate**，不进 core/ workspace members。
+#
+# 为什么需要它：盘上 pcap 是**平台取流产物**（R-2a 不得进 core/），而 core/protocol-wire
+# 只吃 `RawFrame` / `WireRun`，不含 pcap 容器解析。故「pcap 文件 → RawFrame」这段薄壳
+# 只能落在 core 之外，由本夹具承担，使 R-1 的数据提取真值链路可**离线复跑**（新 campaign /
+# 协议改动一键复验）。本 crate 不解释 protobuf 语义、不写库、不联网、零 `core/` 改动。
+[dependencies]
+protocol-wire = { path = "../../core/protocol-wire" }
+
+[[bin]]
+name = "protocol-verify"
+path = "src/main.rs"
+
+# 长期离线回归夹具：全量 pcap（~100 MB）逐帧扫描，必须开优化
+[profile.release]
+opt-level = 3

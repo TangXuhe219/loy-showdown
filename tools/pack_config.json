@@ -1,0 +1,7 @@
+{
+  "_comment": "pack_family_id 规范化为标准反向域名格式（2026-07-20 修复）。原值 com.loyshowdown.roco2026-7-7 含日期且非标准，导致服务端 pack_versions 表注册问题和匹配失败。",
+  "_comment_asset_base_url": "schema 6.0 资源热更通道（2026-07-31 启用）。指向 Cloudflare R2 公开 CDN（loy-showdown-dist 桶的 assets/ 前缀），客户端据此拼接 asset_base_url + asset.path 下载图片资源。需配合 upload_assets_to_r2.py 上传图片，export_db_to_packet_v37.py 生成 assets 清单。null 时关闭资源热更（仅 JSON 数据走热更）。",
+  "min_app_version": "1.0.2",
+  "default_pack_family_id": "com.loyshowdown.official",
+  "asset_base_url": "https://dist.loyshowdown.com/assets/"
+}

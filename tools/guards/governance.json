@@ -1,0 +1,16 @@
+{
+  "_comment": "双仓治理配置（唯一真相源，guard 与文档都读它）。改这里即改规则，不必改代码。",
+  "public_repo": "TangXuhe219/loy-showdown",
+  "private_overlay_repo": "TangXuhe219/loy-showdown-private",
+  "l1_paths": [
+    "android/",
+    "desktop/",
+    "packages/",
+    "tools/",
+    "scripts/"
+  ],
+  "l1_note": "L1 路径的真相源 = 公开仓；私有仓只做构建编排与发布。详见 docs/OWNERSHIP.md §2。",
+  "enforce_from": "2026-12-06",
+  "enforce_note": "此日期前只告警（迁移期）；之后阻断私有仓对 L1 路径的新增开发提。改期 = 推进阶段 3 的节点。",
+  "override_env": "LOY_ALLOW_PRIVATE_L1"
+}

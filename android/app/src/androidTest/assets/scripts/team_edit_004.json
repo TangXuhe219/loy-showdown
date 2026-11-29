@@ -1,0 +1,20 @@
+{
+  "contractId": "TEAM-EDIT-004",
+  "title": "个体值 IV 配置（g4）",
+  "prereq": "数据预置：存在队伍『快速进攻队』，槽位 0 已放精灵。",
+  "expect": "槽位配置面板中出现个体值（IV）编辑器（6 项可选）。差异登记：原剧本 iv_hp 文本输入双端均不匹配（Flutter/Android 均为 0/7/8/9/10 档位 chip），深度修改交互不共享，本契约验证 IV 区域渲染与状态导出。",
+  "steps": [
+    { "type": "navigate", "route": "team_list", "desc": "进入队伍列表" },
+    { "type": "waitFor", "key": "scaffold_team_list", "timeout": 6000, "desc": "队伍列表渲染完成" },
+    { "type": "seed", "seedId": "team_quick_attack", "desc": "预置队伍『快速进攻队』" },
+    { "type": "waitFor", "key": "list_team_list", "timeout": 6000, "desc": "队伍列表容器出现" },
+    { "type": "tap", "text": "快速进攻队", "within": "list_team_list", "desc": "进入预置队伍（限定在队伍列表容器内）" },
+    { "type": "waitFor", "key": "scaffold_team_edit", "timeout": 6000, "desc": "队伍编辑页加载" },
+    { "type": "tap", "keyPrefix": "slot_pos_", "index": 0, "desc": "点击已填充槽位 0 打开配置面板" },
+    { "type": "delay", "ms": 500, "desc": "等待编辑面板展开" },
+    { "type": "scrollTo", "text": "个体值", "desc": "滚动到个体值区域（编辑面板可能在视口外）" },
+    { "type": "waitFor", "text": "个体值", "timeout": 5000, "desc": "配置面板出现个体值区域" },
+    { "type": "dumpState", "page": "team_edit", "desc": "导出状态（含 IV，人工核对 HP 等项已展示）" },
+    { "type": "assert", "kind": "contains", "expect": "个体值", "desc": "配置面板个体值区域渲染成功" }
+  ]
+}

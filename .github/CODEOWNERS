@@ -1,0 +1,37 @@
+# CODEOWNERS —— 目录归属
+#
+# 作用：PR 自动请求对应负责人 review；配合分支保护的「require review from Code Owners」
+# 才能强制生效（私有仓需 GitHub Pro / Team）。
+#
+# 约定：
+# - 越靠后的规则优先级越高（GitHub 取最后一个匹配）。
+# - 现阶段所有目录由维护者本人兜底；新增共同维护者时，把对应行的 @handle 补上即可。
+# - 「端」的基准归属以 docs/基准与溯源注册表_v1.md 为准，本文件只管 review 归属。
+
+# 兜底
+*                               @TangXuhe219
+
+# 引擎与契约（改动即影响全端）
+/core/                          @TangXuhe219
+/core/battle-core/              @TangXuhe219
+/core/protocol-wire/            @TangXuhe219
+/core/ffi/                      @TangXuhe219
+/core/wasm/                     @TangXuhe219
+
+# 各端
+/android/                       @TangXuhe219
+/desktop/                       @TangXuhe219
+/desktop/web/packages/web-app/  @TangXuhe219
+/desktop/web/packages/shared-ui/ @TangXuhe219
+/desktop/src-tauri/             @TangXuhe219
+
+# 数据与部署（高危：涉及线上与数据口径）
+/assets/seed_data/              @TangXuhe219
+/deploy/                        @TangXuhe219
+/tools/release/                 @TangXuhe219
+/tools/guards/                  @TangXuhe219
+
+# 规则与决策（改动需谨慎）
+/AGENTS.md                      @TangXuhe219
+/docs/adr/                      @TangXuhe219
+/docs/corrections/              @TangXuhe219

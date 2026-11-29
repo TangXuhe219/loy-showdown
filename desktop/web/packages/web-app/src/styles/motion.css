@@ -1,0 +1,160 @@
+/*
+ * motion.css — 全站动效消费层（唯一入口）。
+ *
+ * 真相源：packages/design-tokens/tokens.json `animation`（经 tools/gen_tokens.py 注入 CSS 变量）。
+ * 铁律：本文件禁止出现裸时长 / 裸缓动 / 裸位移值（L1-007 / L1-008）；
+ *       新增交互若需要新的时长或曲线，先加动画令牌，再来这里消费（L2-018）。
+ *
+ * 取值的语义分工（对齐 Bwiki 实测语法，2026-11-05）：
+ *   --loy-dur-fast     150ms  微反馈（hover / 按下）
+ *   --loy-dur-switch   220ms  交互切换主音（视图切换 / 选项卡 / 页面转场）
+ *   --loy-dur-normal   300ms  展开收起（内容高度变化）
+ *   --loy-ease-enter   进场减速（落位轻柔）
+ *   --loy-ease-exit    退场加速（快速让位）
+ *   --loy-ease-move    位移柔尾（长距离不顿挫）
+ *   --loy-motion-lift-hover  3px  悬停抬升幅度（≤4px，密集网格不抖）
+ */
+
+/* ── 页面路由转场 ─────────────────────────────────────────────────────────
+ * 纯 opacity：页面内容多为数据密集型，位移会干扰阅读，且 <main> 是滚动容器，
+ * 位移会临时改变 scrollHeight。淡入已足以消除「硬切」的突兀感。
+ * 由 App.tsx <RouteTransition> 在 pathname 变化时挂 .is-route-enter 触发。 */
+@keyframes loy-route-enter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* fill 必须 none：both/forwards 会让动画结束后仍持续保留 stacking context
+   （Chromium 对 filling 动画常驻合成层），把页面内所有 position:fixed 弹层的
+   z-index 永久压在本容器（z:auto）里——sticky TopNav（z:100）就会盖住
+   特性评价图鉴详情浮窗（z:300）的头部，「关闭」按钮点不到（2026-11-21 用户实机）。
+   本动画无 delay 且 to = opacity:1（元素自然态），fill:none 视觉等价。
+   注意：其他 fill:both 的进场动画若成为 fixed 弹层祖先，同样会触发此类遮挡。 */
+.route-transition.is-route-enter {
+  animation: loy-route-enter var(--loy-dur-switch, 220ms) var(--loy-ease-enter, cubic-bezier(0, 0, 0.2, 1)) none;
+}
+
+/* ── 卡片悬停 / 聚焦反馈（同组元素同时长同曲线，整体感来源）─────────────
+ * 用法：容器加 .loy-hover-lift，内部跟随元素加 .loy-hover-follow。 */
+.loy-hover-lift {
+  transition:
+    transform var(--loy-dur-switch, 220ms) var(--loy-ease-move, cubic-bezier(0.33, 0, 0.25, 1)),
+    box-shadow var(--loy-dur-switch, 220ms) var(--loy-ease-move, cubic-bezier(0.33, 0, 0.25, 1)),
+    border-color var(--loy-dur-fast, 150ms) var(--loy-ease-move, cubic-bezier(0.33, 0, 0.25, 1)),
+    background-color var(--loy-dur-fast, 150ms) var(--loy-ease-move, cubic-bezier(0.33, 0, 0.25, 1));
+}
+
+.loy-hover-lift:hover,
+.loy-hover-lift:focus-within {
+  transform: translateY(calc(var(--loy-motion-lift-hover, 3px) * -1));
+  /* 阴影由调用方通过 --loy-hover-shadow 声明（组件级差异留在组件内，动效曲线统一在此） */
+  box-shadow: var(--loy-hover-shadow, none);
+}
+
+.loy-hover-follow {
+  transition:
+    transform var(--loy-dur-switch, 220ms) var(--loy-ease-move, cubic-bezier(0.33, 0, 0.25, 1)),
+    color var(--loy-dur-fast, 150ms) var(--loy-ease-move, cubic-bezier(0.33, 0, 0.25, 1)),
+    opacity var(--loy-dur-fast, 150ms) var(--loy-ease-move, cubic-bezier(0.33, 0, 0.25, 1));
+}
+
+.loy-hover-lift:hover .loy-hover-follow,
+.loy-hover-lift:focus-within .loy-hover-follow {
+  transform: translateX(var(--loy-motion-lift-hover, 3px));
+}
+
+/* ── 密集列表行悬停（无位移）─────────────────────────────────────────────
+ * 列表行间距小，位移会让整列「蠕动」；改用底色变化表达可点击。 */
+.loy-row-hover {
+  transition:
+    background-color var(--loy-dur-fast, 150ms) var(--loy-ease-move, cubic-bezier(0.33, 0, 0.25, 1)),
+    border-color var(--loy-dur-fast, 150ms) var(--loy-ease-move, cubic-bezier(0.33, 0, 0.25, 1));
+}
+
+.loy-row-hover:hover {
+  background-color: var(--loy-surface-2, rgba(0, 0, 0, 0.05));
+}
+
+/* ── 视图切换（卡片 / 列表 / 图标网格互换）────────────────────────────────
+ * 只做透明度 + 极轻上浮，避免网格重建时整块「跳」。 */
+@keyframes loy-view-enter {
+  from {
+    opacity: 0;
+    transform: translateY(calc(var(--loy-motion-lift-hover, 3px) * -1));
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.loy-view-enter {
+  animation: loy-view-enter var(--loy-dur-switch, 220ms) var(--loy-ease-enter, cubic-bezier(0, 0, 0.2, 1)) both;
+}
+
+/* ── 弹层进场（popover / dropdown / 浮层）────────────────────────────────
+ * Bwiki 关键手法：微位移 + 微缩放 + transform-origin 锚定触发点。
+ * 调用方负责设置 transform-origin（如 top right）。 */
+@keyframes loy-popover-enter {
+  from {
+    opacity: 0;
+    transform: translateY(calc(var(--loy-motion-lift-hover, 3px) * -2))
+      scale(var(--loy-motion-scale-enter, 0.985));
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.loy-popover-enter {
+  animation: loy-popover-enter var(--loy-dur-fast, 150ms) var(--loy-ease-enter, cubic-bezier(0, 0, 0.2, 1)) both;
+}
+
+/* ── 无障碍：用户声明减少动效时全量降级（L3-005）──────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  .route-transition.is-route-enter,
+  .loy-view-enter,
+  .loy-popover-enter {
+    animation: none;
+  }
+
+  /* 战斗动效（ADR-336）：调度器已按 reducedMotion 不产出位移项，这里是**兜底**——
+     万一某条路径漏了（或用户在动画进行中切了系统设置），也不该继续晃。
+     闪白同样关闭：闪光是光敏风险项，不是读数。 */
+  [data-motion],
+  [data-motion-shake] {
+    animation: none !important;
+  }
+
+  [data-testid='arena_sprite_flash'],
+  [data-testid='pet_card_flash'] {
+    display: none !important;
+  }
+
+  /* HP 残影（ADR-336）：滞后收缩是纯装饰过渡，reduced-motion 下禁用
+     （用户 2026-11-11 口径；useHpTrail 已在渲染层不产出，这里是 CSS 兜底）。 */
+  .loy-hp-trail {
+    display: none !important;
+  }
+
+  .loy-hover-lift,
+  .loy-hover-follow,
+  .loy-row-hover {
+    transition: none;
+  }
+
+  .loy-hover-lift:hover,
+  .loy-hover-lift:focus-within {
+    transform: none;
+  }
+
+  .loy-hover-lift:hover .loy-hover-follow,
+  .loy-hover-lift:focus-within .loy-hover-follow {
+    transform: none;
+  }
+}

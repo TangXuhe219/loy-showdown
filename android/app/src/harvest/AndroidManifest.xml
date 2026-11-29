@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  开发者模式（harvest 变体）专属清单：只并入 `src/harvest` 源集的构建类型。
+
+  刻意**不放进 src/main**：release 包不能携带任何「导出协议帧 / 关悬浮窗」的入口。
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!-- ADR-411 M1b+：设备内文本注入要临时切换系统默认输入法
+         （Settings.Secure.DEFAULT_INPUT_METHOD / ENABLED_INPUT_METHODS）。
+         该权限为 development 级：装机后一次性
+         `adb shell pm grant com.loyshowdown.app android.permission.WRITE_SECURE_SETTINGS`；
+         未授予时不崩、自动回落 NEED_TEXT（编排器注入）通道。 -->
+    <uses-permission
+        android:name="android.permission.WRITE_SECURE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
+    <!-- ADR-411：观战导航需 getLaunchIntentForPackage 拉起游戏（Android 11+ 包可见性要求显式声明）。
+         游戏 = com.tencent.nrc（洛克王国：世界）；roco_flutter 是 ROCO Wiki 第三方 App，勿混。 -->
+    <queries>
+        <package android:name="com.tencent.nrc" />
+    </queries>
+    <application>
+        <receiver
+            android:name="com.loyshowdown.app.dev.HarvestReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.loyshowdown.app.dev.HARVEST_DRAIN" />
+                <action android:name="com.loyshowdown.app.dev.HUD_OFF" />
+                <action android:name="com.loyshowdown.app.dev.HUD_ON" />
+            </intent-filter>
+        </receiver>
+        <!-- ADR-411 M1b：观战自动采集控制面（harvest 源集限定，public 变体零入口）。 -->
+        <receiver
+            android:name="com.loyshowdown.app.dev.SpectateCollectReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.loyshowdown.app.dev.SPECTATE_COLLECT_START" />
+                <action android:name="com.loyshowdown.app.dev.SPECTATE_COLLECT_STOP" />
+                <action android:name="com.loyshowdown.app.dev.SPECTATE_SET_COORD" />
+                <action android:name="com.loyshowdown.app.dev.SPECTATE_OCR_PROBE" />
+                <action android:name="com.loyshowdown.app.dev.SPECTATE_TREE_PROBE" />
+                <action android:name="com.loyshowdown.app.dev.SPECTATE_TEXT_PROBE" />
+            </intent-filter>
+        </receiver>
+        <service
+            android:name="com.loyshowdown.app.dev.SpectateCollectService"
+            android:foregroundServiceType="specialUse"
+            android:exported="false">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="dev_spectate_collect" />
+        </service>
+        <!-- ADR-411 M1b+：设备内文本注入输入法（无键盘视图，只把待注入数字 commitText 进
+             被聚焦的游戏搜索框；由 SpectateCollectService 临时切为默认输入法，用完即恢复）。 -->
+        <service
+            android:name="com.loyshowdown.app.dev.SpectateInjectImeService"
+            android:exported="true"
+            android:label="观战采集注入"
+            android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data
+                android:name="android.view.im"
+                android:resource="@xml/spectate_inject_ime" />
+        </service>
+    </application>
+</manifest>

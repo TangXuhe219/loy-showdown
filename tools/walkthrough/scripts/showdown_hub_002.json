@@ -1,0 +1,15 @@
+{
+  "contractId": "SHOWDOWN-HUB-002",
+  "title": "AI 对战入口导航对齐（g5）",
+  "prereq": "App 启动后可达 Showdown Hub 首页；离线测试环境（无服务端）。",
+  "expect": "默认模式为『AI对战』（双端标签已对齐），点击『开始匹配』进入 AI 对战入口流程。离线环境差异登记：Flutter 先做联网+账号权限校验（未配置服务端 → 拦截提示『AI 对战需要联网校验』）；Android 当前直进雷达匹配页（缺校验，见差距登记）。雷达→首发→本地 AI 对战全流程需服务端环境，另行人工验证。",
+  "steps": [
+    { "type": "navigate", "route": "showdown_hub", "desc": "进入 Showdown Hub 首页" },
+    { "type": "waitFor", "text": "开始匹配", "timeout": 6000, "desc": "Showdown Hub 渲染完成（匹配区出现）" },
+    { "type": "seed", "seedId": "team_quick_attack", "select": true, "desc": "预置并选中出战队伍（AI 对战需已选阵容）" },
+    { "type": "assert", "kind": "contains", "expect": "AI对战", "desc": "模式按钮默认『AI对战』（双端标签已对齐，无空格）" },
+    { "type": "tap", "text": "开始匹配", "desc": "点击『开始匹配』（离线：Flutter 权限校验拦截 / Android 直进雷达页——差异见差距登记）" },
+    { "type": "delay", "ms": 1200, "desc": "等待权限校验/导航结果（避免即时断言竞态）" },
+    { "type": "dumpState", "page": "showdown_hub", "desc": "导出入口状态（人工核对：Flutter 拦截提示 / Android 雷达页）" }
+  ]
+}

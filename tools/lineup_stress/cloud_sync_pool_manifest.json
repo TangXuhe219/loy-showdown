@@ -1,0 +1,21 @@
+{
+  "generated_at": "2026-10-06T05:11:02.331533+00:00",
+  "source_table": "user_saved_teams.team_build_spec_json",
+  "exclusion": "users.data_training_opt_out = 1 的账号整批排除（SQL 层）",
+  "fetch_mode": "dump",
+  "rows_fetched": 40,
+  "pool_size": 33,
+  "distinct_compositions": 33,
+  "skipped_unresolvable": 0,
+  "skipped_not_full_six": 3,
+  "quality_filter": "满 6 只且每只宠物名可反查种子库 + ≥1 技能可解析",
+  "dedup": "form_uid+技能名集合签名；同搭配多人使用只留一队，频次排序",
+  "deidentification": "产物不含 account_id/username/team_uid/team_name；label 泛化为「云同步·N」",
+  "sort_basis": "同搭配使用频次（降频）",
+  "deviations": [
+    "IV 不消费：v1 与广场池同口径（图鉴六维满级）；收敛路径 = self-play TeamsFileEntry 扩 iv 字段后启用 SavedTeamSpec.iv_*",
+    "nature_name 混合口径：Web 端 spec 为前缀（如「开朗」）、Android 端为全名（如「开朗 速度+ 魔攻-」）；收敛路径 = 导出端统一 NATURES 归一"
+  ],
+  "first_export": "2026-10-06（生产 loy-rust-postgres/loy_showdown，SFTP dump 模式）",
+  "exclusion_note": "本次导出时生产库尚无 data_training_opt_out 列（ADR-089 未部署），opt-out 语义空集成立，全量 dump 等价于过滤后结果"
+}

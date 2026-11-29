@@ -1,0 +1,100 @@
+{
+  "schemaVersion": 1,
+  "name": "pethead_form_discrimination",
+  "description": "精灵小头像「形态判别」难例回归集（Phase 0-1）。由 temp_references/samples/pethead 两组样例转成带标签的评测用例，作为 Phase 1-5 所有改动的「改前 vs 改后」对照基准。",
+  "sourceDir": "temp_references/samples/pethead",
+  "conventions": {
+    "paths": "sourceImage 为相对仓库根目录（d:/VScodeWorkspace/loy_showdown）的路径；评测入口按仓库根解析。",
+    "roiRect": "闭区间 [x0, y0, x1, y1]；口径与 tools/generate_masked_templates.py::compute_content_bbox 完全一致（alpha > noise_threshold=1 的内容框），即与模板生成同口径，禁止用整幅 256x256 当 ROI（透明背景 RGB=(64,49,31) 饱和度约 0.516，会被 saliency_bbox 误判为前景并使 bbox 退化为整图，同时污染颜色直方图）。",
+    "expectedForm": "默认/基础形态记为空字符串 \"\"，与 assets/data/head_phash_index.json / head-templates_template_index.json 的 form 字段取值对齐（CSV 中该形态名为「平常的样子」，模板库统一用 \"\" 表示）。",
+    "category": "same_color_diff_form = 同色异形（颜色相近、形态细节有差异）；same_form_diff_color = 同形异色（形态一致、颜色有差异）。"
+  },
+  "dataCaveats": [
+    "用例 32-1-3138 的 sourceImage 与 assets/images/icons/pets/head_big/headicon_256_huadie_yise.webp 字节一致（sha256 ee936327e0dc0040...），即该样例取的是化蝶「异色」(_yise) 资源；而模板库 head_phash_index.json / head-templates_template_index.json 均无 _yise 条目。该例的 ground-truth 标签仍为「化蝶 / 平常的样子(form=\"\")」（依据 tools/csv_export/pet_forms.csv game_pet_id=3138），但模板库中 form=\"\" 条目实际指向 headicon_256_huadie_miaomiaodeyangzi.webp（sha256 9d675f2451eaec90...），与样例并非同图。评测报告须单独标注此例，避免把「模板库缺 yise 条目」误读为算法缺陷。",
+    "化蝶 form=\"\" 与 form=\"喵喵的样子\" 在模板库中 assetPath 为同一内容文件（headicon_256_huadie_miaomiaodeyangzi.webp == _miaomiaodeyangzi_f3471.webp）；卡瓦重 form=\"\" 与 form=\"草地附近的样子\" 同理（headicon_256_kawazhong_caodifujindeyangzi.webp == _caodifujindeyangzi_f109.webp）。此为资产命名冗余，会让这两组标签在模板库内天然不可区分（互为镜像冲突），评测报告须记录其对粗筛候选顺序与形态级 Top-1 的影响。",
+    "用例 44-3294 的 game_pet_id=3294 未出现在 tools/csv_export/pet_forms.csv（火山附近的样子行 game_pet_id 为空），标签由文件级 MD5 证认：sourceImage == headicon_256_kawazhong_huoshanfujindeyangzi.webp。"
+  ],
+  "cases": [
+    {
+      "id": "32-1-3138",
+      "sourceImage": "temp_references/samples/pethead/32-1-3138.webp",
+      "imageMd5": "222DBBF8784315C2C7FC64F59A8DA973",
+      "roiRect": [8, 15, 198, 206],
+      "contentRatio": 0.3786,
+      "expectedPet": "化蝶",
+      "expectedForm": "",
+      "category": "same_color_diff_form",
+      "note": "样例为化蝶异色(_yise)资源，模板库无对应条目，详见 dataCaveats[0]。"
+    },
+    {
+      "id": "32-3470",
+      "sourceImage": "temp_references/samples/pethead/32-3470.webp",
+      "imageMd5": "2014603B346CABAD3D79D1D650B276D8",
+      "roiRect": [12, 9, 198, 206],
+      "contentRatio": 0.3970,
+      "expectedPet": "化蝶",
+      "expectedForm": "幽冥眼的样子",
+      "category": "same_color_diff_form"
+    },
+    {
+      "id": "32-3471",
+      "sourceImage": "temp_references/samples/pethead/32-3471.webp",
+      "imageMd5": "147F3B9CCA936BD79B8F2C3565A44F35",
+      "roiRect": [13, 13, 199, 206],
+      "contentRatio": 0.3840,
+      "expectedPet": "化蝶",
+      "expectedForm": "喵喵的样子",
+      "category": "same_color_diff_form"
+    },
+    {
+      "id": "32-3472",
+      "sourceImage": "temp_references/samples/pethead/32-3472.webp",
+      "imageMd5": "72D77FB9B82B4654CD8E6D578D842946",
+      "roiRect": [15, 6, 198, 206],
+      "contentRatio": 0.3848,
+      "expectedPet": "化蝶",
+      "expectedForm": "奇丽花的样子",
+      "category": "same_color_diff_form"
+    },
+    {
+      "id": "44-3042",
+      "sourceImage": "temp_references/samples/pethead/44-3042.webp",
+      "imageMd5": "E4220F1A0151ACC19852EF62EEDECD0E",
+      "roiRect": [61, 11, 191, 206],
+      "contentRatio": 0.2381,
+      "expectedPet": "卡瓦重",
+      "expectedForm": "草地附近的样子",
+      "category": "same_form_diff_color"
+    },
+    {
+      "id": "44-3294",
+      "sourceImage": "temp_references/samples/pethead/44-3294.webp",
+      "imageMd5": "E1A479DA36B6D980AEF852EDEE239E73",
+      "roiRect": [61, 11, 191, 206],
+      "contentRatio": 0.2395,
+      "expectedPet": "卡瓦重",
+      "expectedForm": "火山附近的样子",
+      "category": "same_form_diff_color"
+    },
+    {
+      "id": "44-3295",
+      "sourceImage": "temp_references/samples/pethead/44-3295.webp",
+      "imageMd5": "0F7C0A8779504E7D897B584ABBC2926D",
+      "roiRect": [61, 11, 191, 206],
+      "contentRatio": 0.2393,
+      "expectedPet": "卡瓦重",
+      "expectedForm": "沙地附近的样子",
+      "category": "same_form_diff_color"
+    },
+    {
+      "id": "44-3296",
+      "sourceImage": "temp_references/samples/pethead/44-3296.webp",
+      "imageMd5": "898636F4D3EB71E20FDB5BA8F3A20177",
+      "roiRect": [61, 11, 191, 206],
+      "contentRatio": 0.2385,
+      "expectedPet": "卡瓦重",
+      "expectedForm": "雪山附近的样子",
+      "category": "same_form_diff_color"
+    }
+  ]
+}

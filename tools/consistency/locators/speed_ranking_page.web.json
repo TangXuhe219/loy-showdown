@@ -1,0 +1,16 @@
+{
+  "page_id": "speed_ranking_page",
+  "platform": "web",
+  "page_path": "/speed-ranking",
+  "ready_selector": "[data-testid=toolbar]",
+  "locators": {
+    "appbar": { "sel": "h1" },
+    "toolbar": { "sel": "[data-testid=toolbar]" },
+    "search_field": { "sel": "[data-testid=search_field]" },
+    "type_filter": { "sel": "[data-testid=type_filter]" },
+    "clear_filter": { "sel": "[data-testid=clear_filter]", "note": "有筛选条件时显示" },
+    "tier_group": { "sel": "[data-testid=tier_group]", "note": "区间块（header + 同速分组卡）" },
+    "empty_state": { "sel": "text=没有找到匹配的形态", "note": "结果为空时" },
+    "skeleton": { "sel": "[data-testid=skeleton]", "note": "数据加载中（无 testid，跳过）" }
+  }
+}

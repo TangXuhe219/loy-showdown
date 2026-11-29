@@ -1,0 +1,390 @@
+<resources>
+    <!-- Damage Calculator (S5 20260916 · aligned to Flutter damage_calculator_page).
+         Partial mirror: only damage_calc_* keys from this batch; earlier keys fall back to default (zh). -->
+    <!-- Calculator modes & PVE wild nature inference (2026-10-25 formula v2) -->
+    <string name="calc_mode_simple">Simple</string>
+    <string name="calc_mode_professional">Pro</string>
+    <string name="calc_intro_simple">Simple: fixed Lv.60 · 5-star max cultivation (current PVP balance); Pro: adjustable level/stage + wild nature inference</string>
+    <string name="calc_intro_professional">Pro: per-side level &amp; breakthrough stage (capped by level band), cross-level matchup damage and PVE wild nature inference</string>
+    <string name="calc_cultivation_level">Level</string>
+    <string name="calc_cultivation_stage">Stage</string>
+    <string name="calc_cultivation_stage_option">%1$d star</string>
+    <string name="calc_growth_level">Growth lv</string>
+    <string name="calc_cultivation_growth_note">Growth +%1$d (HP +%2$d) · effective IV cap %3$d</string>
+    <string name="pve_panel_title">PVE Wild Pet Nature Inference</string>
+    <string name="pve_stage0_note">Wild pets computed as 0-star (no cultivation): growth 0, formula IV = raw IV</string>
+    <string name="pve_my_pet">My pet (STAB &amp; type matchup)</string>
+    <string name="pve_wild_pet">Wild pet (dex)</string>
+    <string name="pve_select_pet">Type name to filter</string>
+    <string name="pve_no_pet_selected">Not selected</string>
+    <string name="pve_my_level">My level</string>
+    <string name="pve_wild_level">Wild level</string>
+    <string name="pve_stat_atk">Atk panel</string>
+    <string name="pve_stat_mag_atk">Mag atk panel</string>
+    <string name="pve_stat_def">Def panel</string>
+    <string name="pve_stat_mag_def">Mag def panel</string>
+    <string name="pve_stat_speed">Speed panel</string>
+    <string name="pve_obs_our_attack">My pet hits wild</string>
+    <string name="pve_obs_wild_attack">Wild hits my pet</string>
+    <string name="pve_select_skill">Type skill name</string>
+    <string name="pve_observed_damage">Observed damage</string>
+    <string name="pve_add_obs">Add</string>
+    <string name="pve_enemy_first">Wild first</string>
+    <string name="pve_our_first">My pet first</string>
+    <string name="pve_obs_hp">Wild HP</string>
+    <string name="pve_compatible_count">%1$d / %2$d natures compatible</string>
+    <string name="pve_unconstrained_hint">Suggested next observations: %1$s</string>
+    <string name="pve_infer_failed">Inference failed (engine unavailable or bad input); check entries</string>
+    <string name="pve_empty_hint">Add observations to infer wild nature (damage / speed / HP all work)</string>
+    <!-- B25 · ADR-238: PVE debounced match hint + inference-in-progress hint -->
+    <string name="pve_skill_matched">Matched skill: %1$s</string>
+    <string name="pve_inferring">Inferring…</string>
+    <string name="damage_calc_title">Damage Calculator</string>
+    <!-- Six-dimension rating radar (ADR-111): base stats ⇄ 0-100 rating toggle + skill scores. -->
+    <string name="pet_detail_radar_mode_stats">Base Stats</string>
+    <string name="pet_detail_radar_mode_rating">Rating</string>
+    <string name="pet_detail_radar_toggle_hint">Tap to switch between base-stats and rating radar</string>
+    <string name="pet_detail_rating_dim_output">Output</string>
+    <string name="pet_detail_rating_dim_durability">Durability</string>
+    <string name="pet_detail_rating_dim_speed">Speed</string>
+    <string name="pet_detail_rating_dim_trait">Trait</string>
+    <string name="pet_detail_rating_dim_skill">Skills</string>
+    <string name="pet_detail_rating_dim_type">Type</string>
+    <string name="pet_detail_rating_no_data">No rating data yet</string>
+    <string name="pet_detail_rating_trait_votes">%1$d votes</string>
+    <string name="pet_detail_rating_trait_no_votes">No trait ratings yet</string>
+    <string name="pet_detail_rating_trait_low_confidence">Few votes</string>
+    <string name="pet_detail_skill_score">Score %1$d</string>
+    <string name="skill_score_template_ratio">Model ×%1$s</string>
+    <string name="skill_score_counter_fail">Counter fail %1$d</string>
+    <string name="skill_score_counter_success">Counter success %1$d</string>
+    <string name="skill_score_light">Light %1$d</string>
+    <string name="skill_score_dark">Dark %1$d</string>
+    <string name="pet_detail_pool_rating">Pool rating %1$d · Coverage %2$d/18</string>
+    <!-- Rating sort (ADR-111 batch 2) -->
+    <string name="pet_view_mode_card">Card view</string>
+    <string name="pet_view_mode_compact">Compact view</string>
+    <string name="pet_view_mode_table">Table view</string>
+    <string name="pet_view_mode_label">Switch layout</string>
+    <string name="pet_col_number">No.</string>
+    <string name="pet_col_avatar">Avatar</string>
+    <string name="pet_col_name">Pet</string>
+    <string name="pet_col_types">Types</string>
+    <string name="pet_col_trait">Trait</string>
+    <string name="pet_col_hp">HP</string>
+    <string name="pet_col_speed">Speed</string>
+    <string name="pet_col_attack">Atk</string>
+    <string name="pet_col_magic_attack">SpA</string>
+    <string name="pet_col_defense">Def</string>
+    <string name="pet_col_magic_defense">SpD</string>
+    <string name="pet_col_total">Total</string>
+    <string name="pet_col_effective_attack">Eff. Atk</string>
+    <string name="pet_col_effective_magic_attack">Eff. SpA</string>
+    <string name="pet_col_effective_defense">Eff. Def</string>
+    <string name="pet_col_effective_magic_defense">Eff. SpD</string>
+    <string name="pet_col_group_basic">Basic</string>
+    <string name="pet_col_group_stats">Base stats</string>
+    <string name="pet_col_group_effective">Effective stats</string>
+    <string name="pet_col_group_rating">Ratings</string>
+    <string name="pet_col_group_other">Other</string>
+    <string name="pet_col_picker">Visible columns</string>
+    <string name="pet_col_picker_count">%1$d/%2$d</string>
+    <string name="pet_col_group_select_all">Select group</string>
+    <string name="pet_col_group_clear_all">Clear group</string>
+    <string name="pet_table_hint">Swipe sideways for more columns</string>
+    <string name="pet_col_effective_balance">Eff. Balance</string>
+    <string name="pet_col_rating_output">Output</string>
+    <string name="pet_col_rating_durability">Durability</string>
+    <string name="pet_col_rating_speed">Speed</string>
+    <string name="pet_col_rating_type">Type</string>
+    <string name="pet_col_rating_skill">Skill</string>
+    <string name="pet_col_rating_trait">Trait</string>
+    <string name="pet_col_rating_composite">Overall</string>
+    <string name="skill_view_label">Skill layout</string>
+    <string name="skill_view_icon_label">Icons</string>
+    <string name="skill_view_detail">Detailed</string>
+    <string name="skill_list_power_dash">Power</string>
+    <string name="pet_sort_rating_output_desc">Output ↓</string>
+    <string name="pet_sort_rating_durability_desc">Durability ↓</string>
+    <string name="pet_sort_rating_speed_desc">Speed ↓</string>
+    <string name="pet_sort_rating_type_desc">Type ↓</string>
+    <string name="pet_sort_rating_skill_desc">Skills ↓</string>
+    <string name="pet_sort_rating_trait_desc">Trait ↓</string>
+    <string name="pet_sort_rating_composite_desc">Composite ↓</string>
+    <string name="pet_list_stat_rating_composite">Composite %1$s (%2$s)</string>
+    <string name="pet_list_stat_rating">Score %1$d</string>
+    <string name="damage_calc_enter_battle">Enter Battle</string>
+    <string name="damage_calc_save_my_team">Save My Side as Team</string>
+    <string name="damage_calc_pets_load_failed">Failed to load pet data</string>
+    <string name="damage_calc_error_with_reason">Error: %1$s</string>
+    <string name="damage_calc_failed_with_reason">Calculation failed: %1$s</string>
+    <string name="damage_calc_side_my">My Side</string>
+    <string name="damage_calc_side_enemy">Enemy</string>
+    <string name="damage_calc_load_from_team">Import from Team</string>
+    <string name="damage_calc_click_slot_to_pick">Tap a slot above to choose</string>
+    <string name="damage_calc_my_no_pet">No pet selected on my side</string>
+    <string name="damage_calc_enemy_no_pet">No pet selected on enemy side</string>
+    <string name="damage_calc_default_form">Default Form</string>
+    <string name="damage_calc_form_label">Form</string>
+    <string name="damage_calc_slot_empty">Slot %1$d</string>
+    <string name="damage_calc_skill_section_title">Skills (up to 4; tap an empty slot to pick, tap a picked skill for details, long-press to drag and reorder)</string>
+    <string name="damage_calc_can_duplicate_hint">This pet family may carry the same Copy/Borrow/Mind Read skill more than once</string>
+    <string name="damage_calc_non_damage_skill">Non-damaging skill</string>
+    <string name="damage_calc_damage_cd">Damage</string>
+    <string name="damage_calc_expected_damage">Expected damage: %1$d (%2$s%% HP)</string>
+    <string name="damage_calc_remove_skill">Remove skill</string>
+    <string name="damage_calc_slot_n">Skill %1$d</string>
+    <string name="damage_calc_skill_pool_title">Skill Pool · %1$s (%2$d/4)</string>
+    <string name="damage_calc_filter_all">All</string>
+    <string name="damage_calc_filter_base">Basic</string>
+    <string name="damage_calc_filter_stone">Skill Stone</string>
+    <string name="damage_calc_filter_bloodline">Bloodline</string>
+    <string name="damage_calc_filter_attack">Attack</string>
+    <string name="damage_calc_filter_status">Status</string>
+    <string name="damage_calc_filter_defense">Defense</string>
+    <string name="damage_calc_pool_empty_category">No skills in this category</string>
+    <string name="damage_calc_import_to_side">Import Team to %1$s</string>
+    <string name="damage_calc_import_desc">Pick a saved team to overwrite all 6 slots of %1$s (skills, nature, bloodline and IVs)</string>
+    <string name="damage_calc_no_saved_teams">No saved teams yet. Save one in Team Edit first</string>
+    <string name="damage_calc_import">Import</string>
+    <string name="damage_calc_pick_battle_team">Pick Battle Team</string>
+    <string name="damage_calc_pick_battle_team_desc">Pick a saved team to enter battle (local AI battle)</string>
+    <string name="damage_calc_no_saved_teams_battle">No saved teams yet. Tap the save button (top right) to save your side as a team first</string>
+    <string name="damage_calc_deploy">Battle</string>
+    <string name="damage_calc_save_team_dialog_title">Save My Side as Team</string>
+    <string name="damage_calc_team_name">Team name</string>
+    <string name="damage_calc_save">Save</string>
+    <string name="damage_calc_cancel">Cancel</string>
+    <string name="damage_calc_status_editor_title">Battle Status (Both Sides)</string>
+    <string name="damage_calc_status_editor_hint">Atk/Def modifiers are percentages (-100 ~ +300); speed modifier is an absolute value ([TODO-status] not in the damage formula); Starfall mark stacks are non-negative (detonated on the defender)</string>
+    <string name="damage_calc_stat_pa_percent">Atk %</string>
+    <string name="damage_calc_stat_ma_percent">M.Atk %</string>
+    <string name="damage_calc_stat_pd_percent">Def %</string>
+    <string name="damage_calc_stat_md_percent">M.Def %</string>
+    <string name="damage_calc_stat_speed">Speed</string>
+    <string name="damage_calc_stat_starfall">Starfall Stacks</string>
+    <string name="damage_calc_secondary_title">Secondary Damage (Mark Detonation)</string>
+    <string name="damage_calc_secondary_hint">Starfall marks on the defender detonate as phantom-type damage; zero stacks never detonates</string>
+    <string name="damage_calc_my_starfall_detonated">Marks detonated on my side</string>
+    <string name="damage_calc_enemy_starfall_detonated">Marks detonated on enemy side</string>
+    <string name="damage_calc_detonates">%1$s detonates the marks on %2$s</string>
+    <string name="damage_calc_starfall_n">Starfall %1$d</string>
+    <string name="damage_calc_stack_unit">stacks</string>
+    <string name="damage_calc_damage_hp_percent">Damage · %1$s%% HP</string>
+    <string name="damage_calc_breakdown_power">Mark Power</string>
+    <string name="damage_calc_breakdown_attack">Attack</string>
+    <string name="damage_calc_breakdown_defense">Defense</string>
+    <string name="damage_calc_breakdown_rank">Atk/Def Rank Modifier</string>
+    <string name="damage_calc_breakdown_type_modifier">Type Effectiveness</string>
+    <string name="damage_calc_breakdown_raw">Raw Damage</string>
+    <string name="damage_calc_breakdown_level">Level Coefficient</string>
+    <string name="damage_calc_starfall_trigger">Trigger</string>
+    <string name="damage_calc_starfall_trigger_auto">Auto</string>
+    <string name="damage_calc_starfall_trigger_physical">Physical</string>
+    <string name="damage_calc_starfall_trigger_magical">Magic</string>
+    <string name="damage_calc_starfall_trigger_current"> (now %1$s)</string>
+    <string name="damage_calc_starfall_no_both">Both pets must be selected to compute detonation</string>
+    <string name="damage_calc_starfall_no_mark">Starfall %1$d stacks · no marks (zero stacks never detonates)</string>
+    <string name="damage_calc_advanced_title">Nature / Bloodline / IVs</string>
+    <string name="damage_calc_collapse">Collapse</string>
+    <string name="damage_calc_expand">Expand</string>
+    <string name="damage_calc_nature_label">Nature</string>
+    <string name="damage_calc_bloodline_label">Bloodline</string>
+    <string name="damage_calc_bloodline_none">Default (first type)</string>
+    <string name="damage_calc_iv_label">IVs</string>
+    <string name="damage_calc_fill_common_build">Fill common build</string>
+    <string name="damage_calc_iv_selected_format">IVs selected %1$d/%2$d</string>
+    <string name="damage_calc_iv_hp">HP</string>
+    <string name="damage_calc_iv_attack">Atk</string>
+    <string name="damage_calc_iv_magic_attack">M.Atk</string>
+    <string name="damage_calc_iv_defense">Def</string>
+    <string name="damage_calc_iv_magic_defense">M.Def</string>
+    <string name="damage_calc_iv_speed">Speed</string>
+
+    <!-- Trait community rating sub-tab (ADR-075; aligned with Web trait_rating_* keys; shared trait_rating_votes lives in core/ui) -->
+    <string name="data_hub_subtab_trait_rating">Community Rating</string>
+    <string name="trait_rating_search_placeholder">Search trait name or description</string>
+    <string name="trait_rating_login_hint">Log in to rate. Your latest vote counts.</string>
+    <string name="trait_rating_my_vote">Your rating</string>
+    <string name="trait_rating_saved">Rating saved</string>
+    <string name="trait_rating_vote_failed">Rating failed, please retry later</string>
+    <string name="trait_rating_empty">No trait ratings yet</string>
+    <string name="trait_rating_load_failed">Load failed</string>
+    <string name="trait_rating_hidden">Vote first, reveal later — rate this trait to see the community distribution (keeps results from biasing your pick)</string>
+    <string name="trait_rating_hidden_reeval">This trait has changed — re-rate it to reveal the community distribution</string>
+
+    <!-- Trait rating board (B4-4, aligned to Web trait_board_*) -->
+    <string name="trait_board_unlock_progress">Unlocked %1$d/%2$d</string>
+    <string name="trait_board_all_unlocked">🎉 Congratulations — you\'ve unlocked every trait icon!</string>
+    <string name="trait_board_mode_community">Community</string>
+    <string name="trait_board_mode_mine">Mine</string>
+    <string name="trait_board_locked_count">%1$d traits awaiting your rating</string>
+    <string name="trait_board_no_consensus">No consensus</string>
+    <string name="trait_spoiler_badge_short">NEW</string>
+    <string name="trait_board_section_count">%1$d items</string>
+    <string name="trait_board_suspect_title">⚠️ %1$d trait ratings look inverted</string>
+    <string name="trait_board_suspect_leader">Leader form \"%1$s\" rated below base form \"%2$s\" — the leader form is its upgrade. Please review</string>
+    <string name="trait_board_suspect_prefix">\"%1$s\" rated below \"%2$s\" — it is the upgraded version (equal is fine, lower is suspicious). Please review</string>
+    <string name="trait_board_score">%1$d pts</string>
+    <string name="trait_board_confidence_low">low confidence</string>
+    <string name="trait_board_confidence_medium">medium confidence</string>
+    <string name="trait_board_confidence_high">high confidence</string>
+    <string name="trait_board_goto_dex">View in dex →</string>
+    <string name="trait_board_select_share">Select to share</string>
+    <string name="trait_board_select_cancel">Cancel</string>
+    <string name="trait_board_select_generate">Generate image</string>
+    <string name="trait_board_selected_count">%1$d selected</string>
+    <string name="trait_board_share_title">My Trait Ratings</string>
+    <string name="trait_board_share_subtitle">Unlocked %1$d/%2$d · My ratings</string>
+    <string name="trait_board_share_footer_brand">Loy Showdown</string>
+    <string name="trait_board_share_save">Save to gallery</string>
+    <string name="trait_board_share_action">Share</string>
+    <string name="trait_board_share_saved">Saved to gallery</string>
+    <string name="trait_board_share_failed">Image generation failed, please retry</string>
+    <!-- ADR-124 P4 (2026-10-15): battle-data wiki reference-build fallback + common-build enemy carries -->
+    <string name="pet_detail_battle_data_wiki_source">Reference build</string>
+    <string name="pet_detail_battle_data_wiki_badge">Ref</string>
+    <string name="pet_detail_battle_data_wiki_note">No local battle records for this pet yet. Shown below is the BWIKI training reference (third-party aggregated samples, not live evidence); see Training Reference above for the full distribution.</string>
+    <string name="pet_detail_battle_data_wiki_nature">Nature: %1$s</string>
+    <string name="pet_detail_battle_data_wiki_trait">Trait: %1$s</string>
+    <string name="pet_detail_battle_data_wiki_talents">Talents: %1$s</string>
+    <string name="pet_detail_battle_data_wiki_bloodline">Bloodline: %1$s</string>
+    <string name="pet_detail_battle_data_wiki_skills">Commonly carried</string>
+    <string name="pet_detail_battle_data_wiki_sample">Samples: %1$d</string>
+    <string name="pet_detail_matchup_enemy_carry">Common carries (BWIKI): %1$s</string>
+    <string name="trait_rating_page_title">Trait Rating</string>
+    <string name="trait_rating_entry_desc">Community consensus score · your vote counts</string>
+    <!-- B25 · ADR-238: damage calc default team name (build picker 8 keys moved to core/ui by B4-8) -->
+    <string name="damage_calc_team_default_name">Damage calc config %1$s</string>
+    <!-- B25 · ADR-238: speed ranking page strings (de-hardcoded) -->
+    <string name="speed_line_title">Speed Lines</string>
+    <string name="speed_line_search_hint">Search pet name</string>
+    <string name="speed_line_filter_type">Type</string>
+    <string name="speed_line_filter_all">All</string>
+    <string name="speed_line_filter_feature">Feature</string>
+    <string name="speed_line_trait_bonus_mode">Trait bonus mode</string>
+    <string name="speed_line_trait_bonus_on">On</string>
+    <string name="speed_line_trait_bonus_off">Off</string>
+    <string name="speed_line_inverted_mode">Reversed speed</string>
+    <string name="speed_line_inverted_on">Slowest first (slow moves first)</string>
+    <string name="speed_line_inverted_off">Fastest first</string>
+    <string name="speed_line_no_match">No matches</string>
+    <string name="speed_line_no_match_hint">Try adjusting search or filters</string>
+    <string name="speed_line_formula_icon">Formula</string>
+    <string name="speed_line_formula_title">Speed formula</string>
+    <string name="speed_line_formula_confirm">Got it</string>
+    <string name="speed_line_tier_speed_fmt">Speed %1$s</string>
+    <string name="speed_line_tier_form_count">%1$d forms</string>
+    <string name="speed_line_mark_clear_title">Mark-clear tags</string>
+    <string name="speed_line_mark_clear_hint">Multi-select: all / ours / enemy / both (stackable)</string>
+    <string name="speed_line_mark_clear_all">All</string>
+    <string name="speed_line_load_error">Load failed</string>
+    <!-- B25 · ADR-238: two arrays to avoid empty <item/> (aapt2 values NPE); blank lines rendered in code -->
+    <string-array name="speed_line_formula_lines">
+        <item>Nature: boosts speed (+20%)</item>
+        <item>IV: +10 speed (full base points, internal 60)</item>
+        <item>Other stats: no points (IV = 0)</item>
+        <item>Formula:</item>
+        <item>round(round(1.1×base speed + 60×0.55 + 10) × 1.2) + 50</item>
+    </string-array>
+    <string-array name="speed_line_formula_rules">
+        <item>Ranking: descending by speed; equal speeds share one group</item>
+        <item>Form strategy: rank by form (leader forms included); different speeds rank separately</item>
+        <item>Highest-stage filter: keep only the highest evolution stage of each pet (leader forms included)</item>
+        <item>5 tiers: forms split into 5 equal buckets (high/mid-high/mid/mid-low/low), equal speed never split</item>
+        <item>View modes: base speed / with trait bonus (max theoretical trait speed bonus)</item>
+    </string-array>
+    <!-- B25 · ADR-238: transmission page strings (de-hardcoded) -->
+    <string name="transmission_mechanism_help">Transmission mechanics</string>
+    <string name="transmission_back_fmt">Back to %1$s</string>
+    <string name="transmission_select_pet_optional">Select a pet (optional)</string>
+    <string name="transmission_pet_with_no">%1$s (#%2$d)</string>
+    <string name="transmission_clear">Clear</string>
+    <string name="transmission_pick_pet_hint">Tap to pick a pet (filters the skill pool)</string>
+    <string name="transmission_skill_select_hint">Skills (tap to pick, long-press to drag &amp; reorder)</string>
+    <string name="transmission_remove_skill">Remove skill</string>
+    <string name="transmission_none">No shift</string>
+    <string name="transmission_category_empty">No skills in this category</string>
+    <!-- B25 · ADR-238: training reference section strings (de-hardcoded) -->
+    <string name="training_ref_title">Training reference</string>
+    <string name="training_ref_note">Third-party aggregated samples (10k pool per form); for build reference only, not official data</string>
+    <string name="training_ref_scene_pvp">PVP</string>
+    <string name="training_ref_scene_world">World</string>
+    <string name="training_ref_sample_fmt">Sample: %1$d</string>
+    <string name="training_ref_skills">Skill usage</string>
+    <string name="training_ref_natures">Natures</string>
+    <string name="training_ref_talents">Talent points</string>
+    <string name="training_ref_bloods">Bloodlines</string>
+    <string name="training_ref_empty_scene">No samples for this scene</string>
+    <string name="speed_line_filter_summary">Filters</string>
+
+    <!-- ── ADR-295 精灵盒子 ── -->
+    <string name="tools_pet_box">Pet Box</string>
+    <string name="tools_pet_box_desc">Read your full in-game collection (box layout / nature / size / IVs)</string>
+    <string name="pet_box_title">Pet Box</string>
+    <string name="pet_box_refresh">Refresh</string>
+    <string name="pet_box_upload">Upload</string>
+    <string name="pet_box_source_live">Live local snapshot</string>
+    <string name="pet_box_source_cloud">Cloud snapshot</string>
+    <string name="pet_box_source_none">No data</string>
+    <string name="pet_box_summary">%1$d jin · %2$d boxes</string>
+    <string name="pet_box_search_hint">Search name / nickname / form</string>
+    <string name="pet_box_empty_title">No pet box data yet</string>
+    <string name="pet_box_empty_desc">Start capture, then open your in-game bag or pet box once. You can also read snapshots captured on other devices from the cloud.</string>
+    <string name="pet_box_partial">Incomplete capture: %1$s</string>
+    <string name="pet_box_missing_pets">no pet records</string>
+    <string name="pet_box_missing_box_layout">no box layout</string>
+    <string name="pet_box_missing_slot_refs">%1$d slots reference pets not captured (scroll all pages, then refresh)</string>
+    <string name="pet_box_box_name">Box %1$d</string>
+    <string name="pet_box_box_count">%1$d jin</string>
+    <string name="pet_box_unplaced">Outside boxes · %1$d</string>
+    <string name="pet_box_no_match">No jin matches these filters</string>
+    <string name="pet_box_nature_unknown">nature unknown</string>
+    <string name="pet_box_position">Box %1$d · row %2$d, column %3$d</string>
+    <string name="pet_box_position_none">Outside boxes (in bag)</string>
+    <string name="pet_box_detail_height">Height</string>
+    <string name="pet_box_detail_weight">Weight</string>
+    <string name="pet_box_detail_voice">Voice</string>
+    <string name="pet_box_detail_trait">Trait</string>
+    <string name="pet_box_detail_obtained">Obtained</string>
+    <string name="pet_box_detail_stats">Stats</string>
+    <string name="pet_box_detail_skills">Skills</string>
+    <string name="pet_box_detail_stat_line">base %1$s · IV %2$s · calc %3$s</string>
+    <string name="pet_box_field_table_warning">Field mapping is reverse-engineered (assumed:v1) and may differ from the in-game display; tracked in the data-debt ledger.</string>
+    <string name="pet_box_slot_not_captured">N/A</string>
+    <string name="pet_box_badge_shiny">Shiny</string>
+    <string name="pet_box_badge_colorful">Colorful</string>
+    <string name="pet_box_variant">Variant</string>
+    <string name="pet_box_view_boxes">Boxes</string>
+    <string name="pet_box_view_bag">Bag</string>
+    <string name="pet_box_bag_team">Team %1$d</string>
+    <string name="pet_box_bag_active">Active</string>
+    <string name="pet_box_bag_unassigned">Unassigned · %1$d</string>
+    <string name="pet_box_bag_refresh_note">Teams refresh when the in-game box / bag screen opens; reopen it once after editing to sync.</string>
+    <!-- ADR-311 §2.5 truth label (B49-b): record only, never fed back into inference -->
+    <string name="pve_actual_nature_title">Confirmed nature (optional, used to validate the formula)</string>
+    <string name="pve_actual_nature_note">Only fill this after you actually saw the nature of the pet in game. If not, leave it empty.</string>
+    <string name="pve_actual_nature_unset">Not set (empty = blind sample)</string>
+    <string name="pve_actual_nature_in_game">Seen in game</string>
+    <string name="pve_actual_nature_guess">My guess</string>
+    <string name="pve_actual_nature_submit">Record this nature</string>
+
+    <!-- ADR-382 explicit search conditions -->
+    <string name="tools_search_add_condition">Add condition</string>
+    <string name="tools_search_clear_all">Clear all</string>
+    <string name="tools_search_clear_conditions">Clear all conditions</string>
+    <string name="tools_search_condition_label">Search: %1$s</string>
+    <string name="tools_search_remove_condition">Remove condition: %1$s</string>
+    <string name="tools_search_loosen">Loosen to any match (union)</string>
+    <string name="tools_search_loose_banner">Loosened: any condition match is shown (union)</string>
+    <string name="tools_search_loose_revert">Restore intersection</string>
+    <string name="skill_detail_open_dex">View skill dex</string>
+    <!-- ADR-408 AD-2 dex trait row rating guide + pure rating card (tier labels come from server) -->
+    <string name="pet_detail_trait_my_rating_fmt">My rating: %1$s</string>
+    <string name="pet_detail_trait_edit_rating">Change rating</string>
+    <string name="pet_detail_trait_rate_cta">Rate this trait</string>
+    <string name="pet_detail_trait_rate_unrated_hint">You have not rated this trait yet</string>
+    <string name="trait_pure_card_hint">Rate the current trait only · distributions stay hidden until you vote</string>
+    <!-- ADR-408 AD-2: close label used by the pure rating card (key existed in default locale only) -->
+    <string name="pet_detail_close">Close</string>
+</resources>

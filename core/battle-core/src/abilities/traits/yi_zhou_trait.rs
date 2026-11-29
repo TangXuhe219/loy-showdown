@@ -1,0 +1,76 @@
+use crate::abilities::ability_hooks::SwiftResult;
+use crate::abilities::r#trait::{EntryType, Trait};
+use crate::engine::effect_context::EffectContext;
+use crate::models::battle_state::BattleState;
+
+/// 翼轴：1号位技能获得迅捷和传动1。
+///
+/// 实际实现效果（滚动式累积传动，用户确认 2026-07-17）：
+/// - 传动覆写（get_transmission_overrides）：每回合传动阶段查询，当前1号位（位置0）传动值=1
+/// - 迅捷（on_switch_in + check_swift）：
+///   * 仅主动换人入场（EntryType::Active）时写入入场标记
+///   * check_swift 检查标记存在、burst_entry_turn 匹配、当前1号位技能能量足够
+///   * 返回 SwiftResult(skill_index: 0) 或 None
+pub struct YiZhouTrait;
+
+impl YiZhouTrait {
+    /// traitBuffs 中存储入场标记的 key。
+    pub const ENTRY_MARK_KEY: &'static str = "_翼轴_入场标记";
+}
+
+impl Trait for YiZhouTrait {
+    fn on_switch_in(
+        &self,
+        ctx: &mut dyn EffectContext,
+        side_idx: usize,
+        _pet_idx: usize,
+        entry_type: EntryType,
+    ) {
+        // 仅在主动换人阶段触发（首回合初始补调/阵亡换人跳过）
+        if entry_type != EntryType::Active {
+            return;
+        }
+        ctx.add_trait_buff(side_idx, Self::ENTRY_MARK_KEY, 1);
+    }
+
+    fn check_swift(&self, state: &BattleState, side_idx: usize) -> Option<SwiftResult> {
+        let pet = state.sides[side_idx].current_pet();
+
+        // 检查入场标记：仅主动换人入场当回合触发迅捷
+        if !pet.trait_buffs.contains_key(Self::ENTRY_MARK_KEY) {
+            return None;
+        }
+
+        // burst_entry_turn 检查：仅入场当回合触发迅捷
+        // 风隐脱离后新精灵入场，on_switch_in 写入标记但本回合 check_swift 已过，
+        // 下一回合发现标记但 burst_entry_turn != turn，不误触发
+        if pet.burst_entry_turn != state.turn {
+            return None;
+        }
+
+        // 当前 1 号位（位置索引 0）技能
+        if pet.spec.skills.is_empty() {
+            return None;
+        }
+
+        let skill = &pet.spec.skills[0];
+
+        // 能量不足则不触发迅捷
+        if pet.energy < skill.energy_cost {
+            return None;
+        }
+
+        Some(SwiftResult { skill_index: 0 })
+    }
+
+    fn get_transmission_overrides(
+        &self,
+        _state: &BattleState,
+        _side_idx: usize,
+    ) -> Option<std::collections::HashMap<i32, i32>> {
+        // 1号位技能获得传动1。
+        let mut map = std::collections::HashMap::new();
+        map.insert(0, 1);
+        Some(map)
+    }
+}

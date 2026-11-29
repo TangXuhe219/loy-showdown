@@ -1,0 +1,139 @@
+/*
+ * pet-table.css — 精灵图鉴「表格」视图（密度最高档）。
+ *
+ * 为什么单独一个文件：表格需要媒体查询（移动端收紧 padding / 字号 / 头像），
+ * 而组件内联样式写不了 @media。尺寸全部取令牌变量，不出现裸值（L1-007）。
+ *
+ * 交互契约（对齐 Bwiki 精灵列表的移动端细节）：
+ *   1. 表格自身滚动（max-height + overflow:auto），页面不跟着滚 → scroll chaining 用 overscroll-behavior: contain 切断；
+ *   2. 首列（头像 + 名称）横向滑动时 sticky 固定，始终能对上是哪一行；
+ *   3. 表头 sticky 在容器顶部，竖向滚动时列名不丢；
+ *   4. 移动端只收紧密度，不改变表格形态 —— 换成卡片会让「横向比数值」这个唯一目的失效。
+ */
+
+.pet-table-wrap {
+  /* 76dvh：移动端地址栏收起/展开时不留白（dvh 跟随视觉视口），与 Bwiki 同量级 */
+  max-height: 76dvh;
+  overflow: auto;
+  /* 切断滚动链：表内滚到底不会把页面一起带走 */
+  overscroll-behavior: contain;
+  border: 1px solid var(--loy-border, rgba(0, 0, 0, 0.2));
+  border-radius: var(--loy-radius-lg, 12px);
+  background: var(--loy-surface, #ffffff);
+  /* iOS 惯性滚动 */
+  -webkit-overflow-scrolling: touch;
+}
+
+.pet-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font: inherit;
+}
+
+/* 表头：竖向滚动时吸附在容器顶部 */
+.pet-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 0;
+  background: var(--loy-bg-2, #f4efe7);
+  border-bottom: 1px solid var(--loy-border, rgba(0, 0, 0, 0.2));
+  white-space: nowrap;
+}
+
+.pet-table tbody td {
+  padding: 0;
+  border-bottom: 1px solid var(--loy-border, rgba(0, 0, 0, 0.2));
+  vertical-align: middle;
+}
+
+/* 斑马纹：横向扫一行时不串行 */
+.pet-table tbody tr:nth-child(even) td {
+  background: var(--loy-bg-2, #f4efe7);
+}
+
+.pet-table tbody tr:hover td {
+  background: var(--loy-surface-2, rgba(0, 0, 0, 0.05));
+}
+
+/* 首列（头像 + 名称）：横向滑动时固定，z-index 高于斑马纹但低于表头 */
+.pet-table th.pet-table-sticky,
+.pet-table td.pet-table-sticky {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  /* 必须自带底色，否则滑动时会透出后面的列 */
+  background: var(--loy-surface, #ffffff);
+  box-shadow: 1px 0 0 var(--loy-border, rgba(0, 0, 0, 0.2));
+}
+
+.pet-table thead th.pet-table-sticky {
+  z-index: 3;
+  background: var(--loy-bg-2, #f4efe7);
+}
+
+.pet-table tbody tr:nth-child(even) td.pet-table-sticky {
+  background: var(--loy-bg-2, #f4efe7);
+}
+
+.pet-table tbody tr:hover td.pet-table-sticky {
+  background: var(--loy-surface-2, rgba(0, 0, 0, 0.05));
+}
+
+/* 移动端：只收紧密度，不换形态 */
+@media (max-width: 700px) {
+  .pet-table-wrap {
+    max-height: 74dvh;
+    border-radius: var(--loy-radius-md, 8px);
+  }
+
+  /* 小屏让位：编号 / 头像 / 特性默认隐藏，把宽度留给数值列。
+     仍在 DOM 里（只是 display:none），列选择器勾选后仍可显式打开。 */
+  .pet-col-mobile-hide {
+    display: none;
+  }
+
+  /* 移动端列间距压到 6px，字号降 1px —— 保持一屏能看到 4~5 个数值列 */
+  .pet-table thead th > button {
+    padding: 9px 6px !important;
+    font-size: 12px !important;
+  }
+
+  .pet-table tbody td > * {
+    padding-left: 6px !important;
+    padding-right: 6px !important;
+  }
+
+  .pet-table td.pet-table-sticky > * {
+    padding-left: 8px !important;
+  }
+}
+
+/* 减少动效：行 hover 不要底色渐变动画 */
+@media (prefers-reduced-motion: reduce) {
+  .pet-table tbody tr:hover td {
+    transition: none;
+  }
+}
+
+/* ── 精灵紧凑卡网格（横向卡多列排布）─────────────────────────────────────
+ * 移动端强制 2 列而不是依赖 auto-fill：375px 宽下 auto-fill 只算得出 1 列，
+ * 结果就是「紧凑视图一点也不紧凑」（2026-11-05 用户反馈）。
+ * 只在这里管列数；gap / padding 由组件的令牌值给（L1-007，CSS 层不出现裸间距）。 */
+.pet-compact-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+}
+
+@media (max-width: 700px) {
+  .pet-compact-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* 窄屏 2 列时卡片内宽约 160px：头像收紧，否则名称会被挤成两字一行 */
+  .pet-compact-avatar {
+    width: 42px !important;
+    height: 42px !important;
+  }
+}

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FileProvider 路径白名单：
+     - share_images/：阵容分享图（lineup_share）临时文件
+     - scan_images/：阵容扫描拍照（P0-4）相机输出临时文件
+     - feedback_images/：反馈截图拍照相机输出临时文件
+     - self_updates/：应用更新安装包（S1 壳层 P1-1 强更内置下载，2026-09-16） -->
+<paths>
+    <cache-path name="share_images" path="share_images/" />
+    <cache-path name="scan_images" path="scan_images/" />
+    <cache-path name="feedback_images" path="feedback_images/" />
+    <cache-path name="self_updates" path="self_updates/" />
+</paths>

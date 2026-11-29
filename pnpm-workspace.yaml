@@ -1,0 +1,5 @@
+packages:
+  - "desktop/web/packages/*"
+  - "promo-video"
+allowBuilds:
+  esbuild: false

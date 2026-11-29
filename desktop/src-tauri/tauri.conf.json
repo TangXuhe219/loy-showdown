@@ -1,0 +1,62 @@
+{
+  "$schema": "https://raw.githubusercontent.com/nicedoc/tauri/refs/heads/dev/crates/tauri-config-schema/schema.json",
+  "productName": "Loy Showdown",
+  "version": "1.1.1",
+  "identifier": "com.loyshowdown.desktop",
+  "build": {
+    "frontendDist": "../web/packages/desktop-app/dist",
+    "devUrl": "http://localhost:1420",
+    "beforeDevCommand": "pnpm --filter desktop-app dev",
+    "beforeBuildCommand": "pnpm --filter desktop-app build"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "createUpdaterArtifacts": true,
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "resources": {
+      "../../assets/data/head_phash_index.json": "assets/data/head_phash_index.json",
+      "../../assets/data/digit_template_index.json": "assets/data/digit_template_index.json",
+      "../../assets/data/digit_templates.bin": "assets/data/digit_templates.bin",
+      "../../assets/data/ch_PP-OCRv5_rec_mobile.onnx": "assets/data/ch_PP-OCRv5_rec_mobile.onnx",
+      "../../assets/data/ppocrv5_det_mobile.onnx": "assets/data/ppocrv5_det_mobile.onnx",
+      "../../assets/config/": "assets/config/",
+      "../../assets/seed_data/seed_rust.db": "assets/seed_data/seed_rust.db",
+      "../../assets/seed_data/manifest.json": "assets/seed_data/manifest.json",
+      "../../assets/third_party/npcap-installer.exe": "assets/third_party/npcap-installer.exe",
+      "../../assets/third_party/npcap_self_repair.ps1": "assets/third_party/npcap_self_repair.ps1",
+      "../../assets/third_party/npcap_preinstall.ps1": "assets/third_party/npcap_preinstall.ps1",
+      "../../assets/third_party/onnxruntime.dll": "onnxruntime.dll"
+    },
+    "windows": {
+      "nsis": {
+        "installerHooks": "installer-hooks.nsh"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": [
+        "https://dist.loyshowdown.com/windows/beta/latest.json"
+      ],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDFDNzI3RUIxNUJEMzYwNTAKUldSUVlOTmJzWDV5SEphVm9CbUx1d3AxenpqYkd4em5tNUdsTGk1SXRuS2VUTGc5K0taWFNvQysK",
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  }
+}

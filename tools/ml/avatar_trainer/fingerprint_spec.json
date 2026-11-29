@@ -1,0 +1,14 @@
+{
+  "hue_bins": 12,
+  "s_min": 0.20,
+  "v_min": 0.15,
+  "center_ratio": 0.70,
+  "frame_color_mask_enabled": true,
+  "frame_color_masks": [
+    { "name": "leftTeal",        "h_min": 0.545, "h_max": 0.570, "s_min": 0.55, "v_min": 0.25, "v_max": 0.75 },
+    { "name": "rightOrange",     "h_min": 0.060, "h_max": 0.085, "s_min": 0.60, "v_min": 0.25, "v_max": 0.80 },
+    { "name": "slotDark",        "h_min": 0.000, "h_max": 1.000, "s_min": 0.00, "v_min": 0.00, "v_max": 0.25 },
+    { "name": "hpGreen",         "h_min": 0.225, "h_max": 0.255, "s_min": 0.48, "v_min": 0.45, "v_max": 0.85 },
+    { "name": "highlightYellow", "h_min": 0.115, "h_max": 0.155, "s_min": 0.40, "v_min": 0.70, "v_max": 1.00 }
+  ]
+}
