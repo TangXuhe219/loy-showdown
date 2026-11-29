@@ -48,6 +48,110 @@ internal object BeliefObservationFeeder {
     fun reset() {
         synchronized(seen) { seen.clear() }
         synchronized(deadSlots) { deadSlots.clear() }
+        lastSpeedRound = 0
+    }
+
+    /** 速度观测已消费到的收束回合号（单调；新局 [reset] 归零）。 */
+    private var lastSpeedRound: Int = 0
+
+    /**
+     * 回合动作行 → 先手侧（ADR-429 批2b · 速度观测通道）。
+     *
+     * 纯函数（可单测）：取 `kind ∈ {cast, switch}` 且方向可判（c2s/s2c）的动作行，
+     * 按 `t_wall_usec` 最小者定先手；**双侧都有动作才算证据**（单侧行动可能是对方
+     * 先被毒/灼烧 tick 死，不是速度事实）；证据不足返回 null（不猜）。
+     */
+    internal fun firstActorDirection(rows: JSONArray): String? {
+        var sawMy = false
+        var sawEnemy = false
+        var bestTs = -1L
+        var bestDir: String? = null
+        for (i in 0 until rows.length()) {
+            val row = rows.optJSONObject(i) ?: continue
+            when (row.optString("kind")) {
+                "cast", "switch" -> {}
+                else -> continue
+            }
+            val dir = row.optString("direction")
+            if (dir == "c2s") sawMy = true else if (dir == "s2c") sawEnemy = true else continue
+            val ts = row.optLong("t_wall_usec", -1L)
+            if (ts >= 0 && (bestTs < 0 || ts < bestTs)) {
+                bestTs = ts
+                bestDir = dir
+            }
+        }
+        if (!sawMy || !sawEnemy) return null
+        return bestDir
+    }
+
+    /**
+     * 速度先手观测喂入（ADR-429 批2b）：收束回合 → `observe_enemy_event` type=speed。
+     *
+     * 输入 = `protocolRoundsJson()` 原样（closed 桶按收束序，行带 `t_wall_usec`）。
+     * 安全边界与 damage 通道同款：敌方出战位未确证不喂（反解要按「当前敌宠」解速度
+     * 区间）、名字守卫、槽熔断、按回合号单调去重。换算全在 Rust（L1-018）。
+     *
+     * @param myActiveSlot / enemyActiveSlot 协议出战位（1-based；0 = 未观测）
+     */
+    fun feedSpeed(
+        roundsRaw: String,
+        enemySideIdx: Int,
+        myActiveSlot: Int,
+        enemyActiveSlot: Int,
+        engineEnemyNames: List<String>,
+        rosterEnemyNames: List<String>,
+    ) {
+        if (roundsRaw.isBlank()) return
+        if (myActiveSlot !in 1..6 || enemyActiveSlot !in 1..6) return
+        val closed = runCatching {
+            org.json.JSONObject(roundsRaw).optJSONArray("closed")
+        }.getOrNull() ?: return
+        val slot = enemyActiveSlot - 1
+        if (synchronized(deadSlots) { slot in deadSlots }) return
+        // 名字守卫（与 damage 通道同口径）：两侧非空且互不包含 ⇒ 槽序可疑，跳过。
+        val engineName = engineEnemyNames.getOrNull(slot).orEmpty()
+        val rosterName = rosterEnemyNames.getOrNull(slot).orEmpty()
+        if (engineName.isNotBlank() && rosterName.isNotBlank() &&
+            !engineName.contains(rosterName) && !rosterName.contains(engineName)
+        ) {
+            return
+        }
+        var fed = 0
+        for (i in 0 until closed.length()) {
+            val bucket = closed.optJSONObject(i) ?: continue
+            val round = bucket.optInt("round", -1)
+            if (round <= 0 || round <= lastSpeedRound) continue
+            val rows = bucket.optJSONArray("rows") ?: continue
+            val first = firstActorDirection(rows) ?: continue
+            val ordering = if (first == "s2c") "enemy_first" else "our_first"
+            val key = "speed|R$round"
+            val isNew = synchronized(seen) {
+                if (seen.containsKey(key)) false else { seen[key] = true; true }
+            }
+            if (!isNew) continue
+            val event = org.json.JSONObject().apply {
+                put("type", "speed")
+                put("side", enemySideIdx)
+                put("pet_slot", slot)
+                if (engineName.isNotBlank()) put("pet_name", engineName)
+                put("ordering", ordering)
+            }
+            val resp = runCatching { observeEnemyEvent(event.toString()) }.getOrNull()
+            val status = resp?.let { runCatching { org.json.JSONObject(it).optString("status") }.getOrNull() }
+            if (status == "applied") {
+                fed++
+                lastSpeedRound = round
+            } else if (resp?.contains("pet not found") == true) {
+                synchronized(deadSlots) { deadSlots.add(slot) }
+                Log.i(TAG, "[信念·速度] 槽熔断 slot=$slot resp=${resp.take(120)}")
+                return
+            }
+            // 其他拒绝（矛盾/无会话）不推进 lastSpeedRound：下拍同回合重试一次面不大，
+            // 若连续矛盾 Rust 侧自身保留旧信念并计数（L1-019），此处不再复制判定。
+        }
+        if (fed > 0) {
+            Log.i(TAG, "[信念·速度] 本拍入账=$fed 回合（ordering 观测）")
+        }
     }
 
     /**

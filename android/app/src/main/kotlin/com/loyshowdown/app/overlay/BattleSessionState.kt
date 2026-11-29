@@ -1260,6 +1260,26 @@ object BattleSessionState {
                     }
                 }
             }
+            // ADR-429 批2b：速度先手观测入账（收束回合 → ordering；收窄敌方速度区间，
+            // 速度线 belief_min/max 与军师估值受益）。反解全在 Rust（L1-018）。
+            if (probe.protocolRoundsRaw.isNotBlank()) {
+                val engineNames = em.overlayState.value.enemy.map { it.displayLabel }
+                val rosterNames = probe.enemyRoster.map { it.name }
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching {
+                        BeliefObservationFeeder.feedSpeed(
+                            roundsRaw = probe.protocolRoundsRaw,
+                            enemySideIdx = 1,
+                            myActiveSlot = probe.myActiveSlot,
+                            enemyActiveSlot = probe.enemyActiveSlot,
+                            engineEnemyNames = engineNames,
+                            rosterEnemyNames = rosterNames,
+                        )
+                    }.onFailure {
+                        android.util.Log.w("LoyFloating", "速度观测入账失败: ${it.message}")
+                    }
+                }
+            }
             // B4（ADR-351 双源仲裁批）：反解信念配置面导出 → 装配点 extras（epoch 闸同款；
             // 公式档→原始档映射与 ±对→性格名归一在折算层 `PanelConfigFacts`，仲裁在 Rust
             // `panel_truth::arbitrate_config` 单点）。敌方 6 槽逐槽读全局引擎会话；无信念槽

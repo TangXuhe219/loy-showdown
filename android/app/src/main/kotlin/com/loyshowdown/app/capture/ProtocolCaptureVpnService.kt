@@ -1243,6 +1243,17 @@ class ProtocolCaptureVpnService : VpnService() {
                         )
                     }
                 }.getOrDefault(emptyList())
+                // ADR-429 批2：天气真值透出（账本 weather 块；空/缺键 = 本局未观测）。
+                // 消费点 = ProtocolTruthInjector 顶层 weather 键 → Rust apply_weather_truth。
+                val (weatherKey, weatherExpire) = runCatching {
+                    val w = JSONObject(buffsRaw).optJSONObject("weather")
+                    if (w == null || w.optString("key", "").isBlank()) {
+                        "" to -1L
+                    } else {
+                        w.optString("key") to
+                            (if (w.isNull("expireRound")) -1L else w.optLong("expireRound"))
+                    }
+                }.getOrDefault("" to -1L)
                 // ADR-199：归一诊断只进日志（用户口径：面板不铺推算/映射信息）。
                 runCatching {
                     val obj = JSONObject(buffsRaw)
@@ -1656,6 +1667,8 @@ class ProtocolCaptureVpnService : VpnService() {
                     creatureCarriedEnemy = creatureCarriedEnemy,
                     effects = effects,
                     buffPets = buffPets,
+                    weatherKey = weatherKey,
+                    weatherExpireRound = weatherExpire,
                     epoch = epoch,
                     myLineup = myLineup,
                     enemyLineup = enemyLineup,
@@ -3062,6 +3075,10 @@ object ProtocolCaptureProbe {
          * [effects] 为 et=2 精简账（层数恒 1），仅作兜底。
          */
         val buffPets: List<BuffPetRow> = emptyList(),
+        /** ADR-429 批2：天气真值（账本 weather 块的引擎键；空 = 本局未观测）。 */
+        val weatherKey: String = "",
+        /** 天气到期回合（协议 expireRound；-1 = 账本未带）。 */
+        val weatherExpireRound: Long = -1L,
         /** creature 形态级名单（0x1316/0x131a；按槽序名字，名单链第二优先级）。 */
         val creatureMy: List<String> = emptyList(),
         val creatureEnemy: List<String> = emptyList(),
@@ -3337,6 +3354,9 @@ object ProtocolCaptureProbe {
         effects: List<EffectRow> = emptyList(),
         /** ADR-198：协议 buff 状态账（Rust `protocol_buffs_json` 解析结果）。 */
         buffPets: List<BuffPetRow> = emptyList(),
+        /** ADR-429 批2：天气真值（账本 weather 块的引擎键；空 = 本局未观测）。 */
+        weatherKey: String = "",
+        weatherExpireRound: Long = -1L,
         epoch: Long = 0L,
         myLineup: String = "",
         enemyLineup: String = "",
@@ -3387,6 +3407,8 @@ object ProtocolCaptureProbe {
             creatureCarriedEnemy = creatureCarriedEnemy,
             effects = effects,
             buffPets = buffPets,
+            weatherKey = weatherKey,
+            weatherExpireRound = weatherExpireRound,
             epoch = epoch,
             myLineup = myLineup,
             enemyLineup = enemyLineup,

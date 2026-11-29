@@ -51,6 +51,18 @@
       "note": "AssistantFirstRunSpotlight 用 screenHeightPx - localTarget.top 上推浮卡，localTarget 是引导层本地坐标、screenHeightPx 取自 BoxWithConstraints.maxHeight，目标落在可视区外时为负 ⇒ Compose 抛 IllegalArgumentException。已 coerceIn(0.dp, screenHeightDp)；崩溃栈来自 1.0.27 build 29。注：303a4246e 的提交信息因 shell 反引号替换丢了若干行内代码，完整说明以本字段为准（不 amend 改写历史）。"
     },
     {
+      "id": "KI-UNIFFI-LOOKUP-FN",
+      "match": {
+        "event": "native_crash",
+        "summary_contains": "Error looking up function"
+      },
+      "platform": "android",
+      "fix_commit": "4cae1c7a1",
+      "fix_subject": "fix(android-build): preBuild 挂 FFI 绑定同批闸（堵住主仓直接 assemble 的第三条路径）",
+      "shipped_in": [],
+      "note": "与 KI-UNIFFI-CHECKSUM 同类：JNA 按绑定里的 `uniffi_*_checksum_func_*` 查找 .so 导出，绑定与 .so 不同批时函数名对不上 ⇒ 启动/调用期 UnsatisfiedLinkError 类崩溃。修复链 = 绑定副本收口 `core/data` + 构建期/产物期双闸（tools/check_ffi_bindings_match.py，见 CORR-RELEASE-019）；本条目 2026-11-29 仍见 1.0.31 一条（14:47），需核对具体包是否闸前构建。1.0.32 候选（AND-cand-cd8b4d0）含同批三 ABI，未发布 ⇒ shipped_in 暂空。"
+    },
+    {
       "id": "KI-PERCENT-CORNERSHAPE",
       "match": {
         "event": "native_crash",

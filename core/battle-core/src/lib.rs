@@ -49,6 +49,9 @@ pub mod estimator;
 /// 协议真值应用核心（**ADR-329 阶段 1a**）：A 桶真值（回合/在场/HP/阵亡/技能面）
 /// 的单一实现，无全局状态、无 IO。闸 1 引擎比对只依赖本模块，不再复制 ffi/wasm 的摄入逻辑。
 pub mod protocol_apply;
+/// 协议效果真值 → 引擎状态的单点应用（**ADR-429 批 2**：特性层/状态系/能力等级/
+/// 能耗族/吸血/湿印记/天气，wasm 与 ffi 共用一份）。
+pub mod protocol_effects;
 pub mod truth_winner;
 /// 对局回放事实快照（**ADR-333 P2**）：`replay_facts/v1` 的单一实现——只序列化协议
 /// 观测到的事实，不驱动引擎；三端采集层喂 `TurnFact`，回放端按序重建。

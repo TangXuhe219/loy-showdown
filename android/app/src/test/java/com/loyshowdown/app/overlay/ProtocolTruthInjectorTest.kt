@@ -84,4 +84,55 @@ class ProtocolTruthInjectorTest {
         val enemy0 = payload.optJSONObject("sides")?.optJSONArray("enemy")?.optJSONObject(0)
         assertFalse("出战位未观测 ⇒ 阵亡不下发（ADR-183 既有守卫）", enemy0?.has("fainted") == true)
     }
+
+    @Test
+    fun `effects attached per slot via roster cluster map`() {
+        val st = state(roundNo = 2).copy(
+            myRoster = listOf(
+                ProtocolCaptureProbe.RosterRow(
+                    side = "my", slot = 1, clusterId = 101, name = "水灵", form = "",
+                    types = emptyList(), hp = 0, hpMax = 0, state = 3,
+                ),
+            ),
+            buffPets = listOf(
+                ProtocolCaptureProbe.BuffPetRow(
+                    clusterId = 101,
+                    buffs = listOf(
+                        ProtocolCaptureProbe.BuffRow(
+                            clusterId = 101, buffId = 20070010, name = "中毒",
+                            category = "debuff", stacks = 2,
+                        ),
+                    ),
+                ),
+                // 映射不到槽的簇（roster 缺席）⇒ 效果不进载荷，不猜。
+                ProtocolCaptureProbe.BuffPetRow(
+                    clusterId = 999,
+                    buffs = listOf(
+                        ProtocolCaptureProbe.BuffRow(
+                            clusterId = 999, buffId = 20010010, name = "攻击提升",
+                            category = "stat_buff", stacks = 1,
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val payload = JSONObject(buildProtocolLivePayload(st)!!)
+        val my0 = payload.optJSONObject("sides")?.optJSONArray("my")?.optJSONObject(0)
+        val effects = my0?.optJSONArray("effects")
+        assertEquals("只有槽 1（簇 101）的效果进载荷", 1, effects?.length() ?: 0)
+        assertEquals(20070010L, effects?.optJSONObject(0)?.optLong("id") ?: -1L)
+        assertEquals(2, effects?.optJSONObject(0)?.optInt("stacks") ?: 0)
+        assertEquals("中毒", effects?.optJSONObject(0)?.optString("name"))
+    }
+
+    @Test
+    fun `weather attached when observed`() {
+        val st = state(roundNo = 2).copy(weatherKey = "rain", weatherExpireRound = 50L)
+        val payload = JSONObject(buildProtocolLivePayload(st)!!)
+        assertEquals("rain", payload.optJSONObject("weather")?.optString("key"))
+        assertEquals(50L, payload.optJSONObject("weather")?.optLong("expireRound") ?: -1L)
+        // 未观测 ⇒ 不带键。
+        val plain = JSONObject(buildProtocolLivePayload(state(roundNo = 2))!!)
+        assertNull(plain.opt("weather"))
+    }
 }

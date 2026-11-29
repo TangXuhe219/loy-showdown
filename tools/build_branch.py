@@ -220,6 +220,10 @@ def hydrate_ignored_inputs(wt: Path) -> None:
          wt / "desktop/web/packages/web-app/public/fonts"),
         (REPO / "desktop/web/packages/web-app/public/models",
          wt / "desktop/web/packages/web-app/public/models"),
+        # 2026-11-29：data 此前漏补 —— 公开源构建时 `closeBundle` 的 data 镜像直接 skip
+        # （源目录不存在），dist/data 只剩脚本生成的那份；A/B 对拍暴露的输入清单缺口。
+        (REPO / "desktop/web/packages/web-app/public/data",
+         wt / "desktop/web/packages/web-app/public/data"),
         # 根字体（sync-fonts.mjs 源）
         (REPO / "fonts", wt / "fonts"),
         # Tauri resources 源（assets/data/config/seed_data/third_party）

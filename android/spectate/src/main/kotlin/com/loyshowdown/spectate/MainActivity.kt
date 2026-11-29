@@ -1,10 +1,14 @@
 package com.loyshowdown.spectate
 
 import android.content.Intent
+import android.net.VpnService
+import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,6 +43,8 @@ import androidx.compose.ui.unit.dp
 import com.loyshowdown.spectate.core.a11y.SpectateA11yService
 import com.loyshowdown.spectate.core.capture.ProjectionCapture
 import com.loyshowdown.spectate.core.capture.SlimCaptureService
+import com.loyshowdown.spectate.core.harvest.HarvestRunnerService
+import com.loyshowdown.spectate.core.harvest.HarvestScheduler
 import com.loyshowdown.spectate.core.net.SpectatePoolClient
 import com.loyshowdown.spectate.core.net.SpectateSession
 import com.loyshowdown.spectate.core.nav.SpectateNavEngine
@@ -73,10 +79,21 @@ class MainActivity : ComponentActivity() {
     private lateinit var session: SpectateSession
     private lateinit var poolClient: SpectatePoolClient
 
+    /** ADR-431：定时提醒与采集进度都靠通知；Android 13+ 需运行时授权。拒绝不阻塞采集。 */
+    private val notifPermission = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         session = SpectateSession(applicationContext)
         poolClient = SpectatePoolClient(session)
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
         setContent {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
@@ -107,6 +124,14 @@ class MainActivity : ComponentActivity() {
         // API 29 及以下：无障碍 takeScreenshot 不存在，OCR 取帧只能靠投影 ⇒ 必须授权一次
         var projOn by remember { mutableStateOf(ProjectionCapture.isReady()) }
         val needProjection = android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R
+
+        // ADR-431：羁绊采集运行态（前台服务静态字段，1s 轮询同步）+ 定时提醒设置
+        var harvestRunning by remember { mutableStateOf(HarvestRunnerService.running) }
+        var harvestStatus by remember { mutableStateOf(HarvestRunnerService.status) }
+        var harvestLast by remember { mutableStateOf(HarvestRunnerService.lastResult) }
+        var schedOn by remember { mutableStateOf(HarvestScheduler.isEnabled(this@MainActivity)) }
+        var schedHour by remember { mutableStateOf(HarvestScheduler.hour(this@MainActivity)) }
+        var schedMinute by remember { mutableStateOf(HarvestScheduler.minute(this@MainActivity)) }
         // 无障碍/采集状态必须**轮询**：服务是异步连接的，组合期读一次会永久停在旧值
         //（2026-11-26 B 端实测：服务已连接但按钮仍显示「去开启无障碍」，点到就跳设置页）。
         androidx.compose.runtime.LaunchedEffect(Unit) {
@@ -114,6 +139,9 @@ class MainActivity : ComponentActivity() {
                 a11yOn = SpectateA11yService.isAvailable
                 captureOn = SlimCaptureService.instance != null
                 projOn = ProjectionCapture.isReady()
+                harvestRunning = HarvestRunnerService.running
+                harvestStatus = HarvestRunnerService.status
+                harvestLast = HarvestRunnerService.lastResult
                 delay(1_000)
             }
         }
@@ -150,6 +178,37 @@ class MainActivity : ComponentActivity() {
                 }
                 busy = false
             }
+        }
+
+        // ADR-431 D6：采集与观战监控共用一个 VPN 与一套手势注入，先停监控再起采集
+        fun startHarvest() {
+            if (!SpectateA11yService.isAvailable) {
+                status = "请先开启无障碍"
+                return
+            }
+            if (engine != null) {
+                engine?.stop()
+                engine = null
+                engineState = "已停止（采集互斥）"
+            }
+            val consent = VpnService.prepare(this@MainActivity)
+            if (consent != null) {
+                startActivity(consent)
+                status = "请先允许 VPN 授权，再点一次「启动采集」"
+                return
+            }
+            if (SlimCaptureService.instance == null) {
+                val cap = Intent(this@MainActivity, SlimCaptureService::class.java)
+                    .setAction(SlimCaptureService.ACTION_START)
+                    .putExtra(SlimCaptureService.EXTRA_TARGET_PACKAGE, SpectateNavEngine.GAME_PKG)
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                    startForegroundService(cap)
+                } else {
+                    startService(cap)
+                }
+            }
+            HarvestRunnerService.start(this@MainActivity)
+            status = "采集中：请切到游戏，停在「羁绊排行 · 全服排行」页"
         }
 
         Column(
@@ -319,6 +378,34 @@ class MainActivity : ComponentActivity() {
                         enabled = engine == null && a11yOn && (!needProjection || projOn),
                     ) { Text(if (needProjection && !projOn) "先授权屏幕读取" else "开始监控") }
                 }
+
+                // ADR-431：羁绊排行榜采集（与主应用同一套口径，已迁入 spectate-core）
+                HarvestCard(
+                    loggedIn = loggedIn,
+                    a11yOn = a11yOn,
+                    captureOn = captureOn,
+                    running = harvestRunning,
+                    status = harvestStatus,
+                    lastResult = harvestLast,
+                    scheduled = schedOn,
+                    hour = schedHour,
+                    minute = schedMinute,
+                    onStart = { startHarvest() },
+                    onStop = { HarvestRunnerService.stop(applicationContext) },
+                    onScheduleToggle = { on ->
+                        if (on) {
+                            HarvestScheduler.schedule(this@MainActivity, schedHour, schedMinute)
+                        } else {
+                            HarvestScheduler.cancel(this@MainActivity)
+                        }
+                        schedOn = on
+                    },
+                    onScheduleTime = { h, m ->
+                        schedHour = h
+                        schedMinute = m
+                        if (schedOn) HarvestScheduler.schedule(this@MainActivity, h, m)
+                    },
+                )
 
                 Text("状态：$engineState", style = MaterialTheme.typography.bodyMedium)
                 Text("已完成：$rounds 局", style = MaterialTheme.typography.bodySmall)

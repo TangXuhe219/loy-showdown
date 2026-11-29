@@ -28,8 +28,9 @@ android {
         applicationId = "com.atlas.monitor"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        // 0.2.0（ADR-431）：并入羁绊排行采集（spectate-core/harvest）+ 定时提醒
+        versionCode = 2
+        versionName = "0.2.0"
     }
 
     // 独立签名：与主应用不可互相覆盖（这正是隔离目标）。

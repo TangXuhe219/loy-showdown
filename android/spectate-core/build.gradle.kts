@@ -62,6 +62,8 @@ dependencies {
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
     // UniFFI 绑定运行期依赖 JNA（.so 由消费方 jniLibs 打包）
     implementation("net.java.dev.jna:jna:5.14.0@aar")
+    // 羁绊采集定时提醒（ADR-431 D5：WorkManager 每日提醒 + 一键开始）
+    implementation("androidx.work:work-runtime-ktx:2.9.1")
 
     // 单测（号池调度语义，L2-004 核心逻辑可脱离设备/网络单测）
     testImplementation(libs.junit)

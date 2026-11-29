@@ -43,5 +43,15 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="spectate_protocol_capture" />
         </service>
+
+        <!-- 羁绊排行采集执行器（ADR-431）：前台服务保活，业务在 harvest/ 纯逻辑 -->
+        <service
+            android:name="com.loyshowdown.spectate.core.harvest.HarvestRunnerService"
+            android:foregroundServiceType="specialUse"
+            android:exported="false">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="spectate_rank_harvest" />
+        </service>
     </application>
 </manifest>

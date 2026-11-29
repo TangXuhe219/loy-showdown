@@ -583,6 +583,9 @@ pub struct TruthRow {
     /// 当前有效等级（ADR-338 `0x131a state.f91`）；`Some(<=0)` 视为未观测。
     pub level: Option<i32>,
     pub fainted: Option<bool>,
+    /// 行级协议效果账（ADR-429 批 2；空 = 本行无效果观测）。键名与 wasm 现行契约一致
+    /// （`effects: [{id, stacks, name}]`）。
+    pub effects: Vec<crate::protocol_effects::ProtocolEffect>,
 }
 
 /// 一帧真值（两侧行 + 出战位）。
@@ -598,6 +601,10 @@ pub struct TruthFrame {
     /// 出战位（**1-based** 名单槽）；`None` = 本帧未观测。
     pub my_active: Option<usize>,
     pub enemy_active: Option<usize>,
+    /// 顶层天气真值（ADR-429 批 2）：`(weather_key, expireRound)`。键 =
+    /// `protocol_wire::buff_state::weather_key` 产物（`none|rain|snow|sandstorm|thunder`）；
+    /// 未建模键由 [`crate::protocol_effects::apply_weather_truth`] 拒写（不猜）。
+    pub weather: Option<(String, Option<i64>)>,
 }
 
 impl TruthFrame {
@@ -629,6 +636,11 @@ impl TruthFrame {
             enemy: rows("enemy"),
             my_active: active("my"),
             enemy_active: active("enemy"),
+            weather: v.get("weather").and_then(|w| {
+                let key = w.get("key").and_then(|x| x.as_str())?.to_string();
+                let expire = w.get("expireRound").and_then(|x| x.as_i64());
+                Some((key, expire))
+            }),
         }
     }
 }
@@ -655,6 +667,25 @@ impl TruthRow {
             energy: i32_of("energy"),
             level: i32_of("level"),
             fainted: row.get("fainted").and_then(|x| x.as_bool()),
+            effects: row
+                .get("effects")
+                .and_then(|x| x.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|e| {
+                            let id = e.get("id").and_then(|x| x.as_u64())?;
+                            let stacks =
+                                e.get("stacks").and_then(|x| x.as_i64()).unwrap_or(1) as i32;
+                            let name = e
+                                .get("name")
+                                .and_then(|x| x.as_str())
+                                .filter(|s| !s.is_empty())
+                                .map(|s| s.to_string());
+                            Some(crate::protocol_effects::ProtocolEffect { id, stacks, name })
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
         }
     }
 }
@@ -923,6 +954,10 @@ pub struct TruthWriteReceipt {
     pub level_truth_set: usize,
     /// 回合号前进次数（帧带 `turn` 且大于当前值才计；回退不写）。
     pub turn_set: usize,
+    /// 协议效果应用条数（ADR-429 批 2；含特性层/状态系/能力等级/能耗/吸血）。
+    pub effects_applied: usize,
+    /// 协议效果未映射条数（L1-019：如实留痕，禁静默）。
+    pub effects_unmapped: usize,
 }
 
 impl TruthWriteReceipt {
@@ -1015,6 +1050,11 @@ pub fn apply_truth_frame(state: &mut BattleState, frame: &TruthFrame) -> TruthWr
         let Some(side) = state.sides.get_mut(side_idx) else {
             continue;
         };
+        // 出战位在本函数末尾才写 ⇒ 行处理期间的「在场」判定用进入侧时的当前位。
+        let side_current_idx = side.current_idx;
+        // 湿印记侧级聚合（ADR-429 批 2）：任一行带湿族效果即触写/清队伍主印记位。
+        let mut side_wet: i32 = 0;
+        let mut side_wet_touched = false;
         for row in rows {
             // 身份解析（ADR-329 D1 单一实现）：只为拿到引擎槽位。
             let key = RowKey {
@@ -1089,7 +1129,26 @@ pub fn apply_truth_frame(state: &mut BattleState, frame: &TruthFrame) -> TruthWr
                     receipt.name_changed += 1;
                 }
             }
+            // ADR-429 批 2：行级效果账 → 引擎（单点 = protocol_effects；空账不动）。
+            // 在场判定取**本帧出战位写入前**的引擎当前位（出战位在行处理之后才切）。
+            if !row.effects.is_empty() {
+                let on_field = side_current_idx == pet_idx;
+                let eff_receipt = crate::protocol_effects::apply_effects_to_pet(
+                    pet,
+                    side_idx == my_idx,
+                    on_field,
+                    &row.effects,
+                );
+                receipt.effects_applied += eff_receipt.applied;
+                receipt.effects_unmapped += eff_receipt.unmapped;
+                side_wet = side_wet.max(eff_receipt.wet_stacks);
+                side_wet_touched = true;
+            }
             receipt.applied += 1;
+        }
+        // 湿印记侧级聚合（一支一主位；0 且当前为湿 ⇒ 清）。
+        if side_wet_touched {
+            crate::protocol_effects::apply_wet_mark(side, side_wet);
         }
     }
 
@@ -1105,6 +1164,10 @@ pub fn apply_truth_frame(state: &mut BattleState, frame: &TruthFrame) -> TruthWr
         if apply_active_slot(state, 1 - my_idx, slot - 1) {
             receipt.active_set += 1;
         }
+    }
+    // 顶层天气真值（ADR-429 批 2；未建模键单点拒写，不猜）。
+    if let Some((key, expire)) = &frame.weather {
+        crate::protocol_effects::apply_weather_truth(state, key, *expire);
     }
     receipt
 }
@@ -1728,6 +1791,7 @@ mod tests {
             enemy: vec![row(1, None, 110, None)],
             my_active: Some(2),
             enemy_active: None,
+            weather: None,
         };
         let st = init_state_from_frame(&frame);
         assert_eq!(st.sides[0].pets.len(), 2);
@@ -1790,6 +1854,7 @@ mod tests {
             enemy: vec![row(1, Some(0), 110, Some(true))],
             my_active: Some(2),
             enemy_active: Some(1),
+            weather: None,
         };
         let mut st = init_state_from_frame(&frame);
         apply_truth_frame(&mut st, &frame);
@@ -1817,5 +1882,71 @@ mod tests {
         assert_eq!(status_type_of_protocol_buff(20030390), None);
         assert_eq!(status_type_of_protocol_buff(23000100), None);
         assert_eq!(status_type_of_protocol_buff(20170880), None);
+    }
+
+    /// ADR-429 批 2：行级效果 + 顶层天气经线形真值入口落引擎（JSON → BattleState）。
+    #[test]
+    fn wire_effects_and_weather_into_engine() {
+        use crate::models::battle_state::Weather;
+        use crate::models::status_effect::StatusType;
+        use crate::models::team_mark::MarkType;
+        let mut state = wire_state();
+        // 能耗覆写按技能名键 ⇒ 夹具先给 0 号宠一个技能（wire_state 默认空技能面）。
+        state.sides[0].pets[0].spec.skills = vec![crate::models::battle_skill_spec::BattleSkillSpec {
+            name: "撞击".to_string(),
+            ..Default::default()
+        }];
+        let v = serde_json::json!({
+            "myIndex": 0,
+            "weather": {"key": "rain", "expireRound": 50},
+            "sides": {
+                "my": [{
+                    "slot": 1,
+                    "hp": 64,
+                    "effects": [
+                        {"id": 20070010, "stacks": 2, "name": "中毒"},
+                        {"id": 20010010, "stacks": 1},
+                        {"id": 20320070, "stacks": 3},
+                    ]
+                }],
+                "enemy": [{
+                    "slot": 1,
+                    "effects": [
+                        {"id": 20010030, "stacks": 2},
+                        {"id": 99999999, "stacks": 1, "name": "未知效果"},
+                    ]
+                }]
+            }
+        });
+        let r = apply_truth_wire(&mut state, &v);
+        // 我方：中毒 + 能力等级 + 湿族（含能耗）= 3；敌方：能力等级不入 ⇒ 0；未映射 1。
+        assert_eq!(r.effects_applied, 3);
+        assert_eq!(r.effects_unmapped, 1, "未知 id 留痕");
+        // 天气落引擎。
+        assert_eq!(state.weather, Weather::Rain);
+        assert_eq!(state.weather_turns, 50);
+        // 我方 0 号（在场）：中毒 2 层 + 湿印记（侧级）+ 能耗 -3。
+        let me = &state.sides[0].pets[0];
+        assert_eq!(
+            me.status_effects
+                .iter()
+                .find(|s| s.r#type == StatusType::Poison)
+                .map(|s| s.stacks),
+            Some(2)
+        );
+        assert_eq!(
+            me.skill_overrides.get("撞击").map(|o| o.cost_delta),
+            Some(-3)
+        );
+        assert_eq!(
+            state.sides[0].pos_mark.as_ref().map(|m| (m.r#type, m.stacks)),
+            Some((MarkType::Wet, 3))
+        );
+        // 敌方 0 号：能力等级未注入（观测反解通道防双计），未映射不动。
+        assert!(state.sides[1].pets[0].buffs.is_empty());
+        // 未建模天气键不写。
+        let v2 = serde_json::json!({"myIndex": 0, "weather": {"key": "dreamland"}});
+        let _ = apply_truth_wire(&mut state, &v2);
+        assert_eq!(state.weather, Weather::Rain, "未建模键拒写");
     }
 }

@@ -30,6 +30,12 @@ object SpectateServer {
     // ── 语料上传（与主应用同一通道） ──
     const val LEDGER_UPLOADS: String = "$BASE_URL/ledger-uploads"
 
+    // ── 羁绊排行上传（ADR-431；与主应用同端点） ──
+    /** 签发 24h 临时上传令牌（Bearer = 登录账号）。 */
+    const val GAME_RANK_UPLOAD_TOKEN: String = "$BASE_URL/game-rank/upload-token"
+    /** 分块上传（?period=&capturedAt=，X-Upload-Token）。 */
+    const val GAME_RANK_UPLOAD: String = "$BASE_URL/game-rank/upload"
+
     /** 共享 OkHttp 客户端：连接池复用，超时按「弱网挂机」放宽。 */
     val http: OkHttpClient by lazy {
         OkHttpClient.Builder()
