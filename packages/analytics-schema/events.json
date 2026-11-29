@@ -1,0 +1,646 @@
+{
+  "schema_version": "1.2",
+  "description": "运营埋点事件字典（单一真相源，ADR-048 AD-2）。改本文件后重跑 tools/gen_analytics_schema.py，禁止手改生成产物。",
+  "status_semantics": {
+    "active": "已定契约，产物常量中包含，SDK 按此上报",
+    "planned": "已声明未启用（付费模式等未决项），产物中不出现；拍板后改 active",
+    "deprecated": "已弃用（事件改名 / 语义合并），产物中不出现；须给 sunset（下线日期）与 superseded_by（替代事件名），保留于字典供历史数据解读（业界 tracking plan 的 deprecation 流程）"
+  },
+  "platforms": ["android", "web", "windows"],
+  "event_name_pattern": "^[a-z][a-z0-9_]{0,63}$",
+  "event_name_max_length": 64,
+  "layers": {
+    "L0": "生命周期与会话（SDK 自动）",
+    "L1": "页面浏览（SDK 自动，全量挂路由）",
+    "L2": "功能动作（按域人工埋点）",
+    "L3": "异常与性能（半自动）"
+  },
+  "domains": [
+    "session",
+    "page",
+    "pokedex",
+    "tools",
+    "team",
+    "battle",
+    "assistant",
+    "content",
+    "commerce",
+    "quality"
+  ],
+  "common_properties": [
+    {
+      "name": "client_id",
+      "type": "string",
+      "column": "client_id",
+      "required": true,
+      "description": "匿名设备 ID（UUID，不可反查个人）。三端各自单点生成并持久化（ADR-048 AD-3.3）。"
+    },
+    {
+      "name": "event_type",
+      "type": "string",
+      "column": "event_type",
+      "required": true,
+      "description": "本字典中的事件名。"
+    },
+    {
+      "name": "timestamp",
+      "type": "string",
+      "column": "client_timestamp",
+      "required": true,
+      "description": "客户端时间（RFC3339）。与 client_id / event_type 共同构成幂等键。"
+    },
+    {
+      "name": "platform",
+      "type": "enum",
+      "values": ["android", "web", "windows"],
+      "column": "platform",
+      "required": true,
+      "description": "客户端平台。"
+    },
+    {
+      "name": "app_version",
+      "type": "string",
+      "column": "app_version",
+      "required": true,
+      "description": "客户端版本号。"
+    },
+    {
+      "name": "session_id",
+      "type": "string",
+      "column": "session_id",
+      "required": true,
+      "description": "会话标识；30 分钟无操作切分新会话（ADR-048 AD-3.1）。"
+    },
+    {
+      "name": "page_key",
+      "type": "string",
+      "column": "page_key",
+      "required": false,
+      "description": "页面标识（仅 L1 层与页面内事件有值）。Web 用 resolveRouteTitleKey 归一化；Android 用 NavHost 的 currentDestination.route。"
+    },
+    {
+      "name": "account_id",
+      "type": "string",
+      "column": "account_id",
+      "required": false,
+      "description": "登录态账号 ID；匿名为空。服务端以 token 为准（OptionalAuthUser），不以客户端声明为准。"
+    }
+  ],
+  "events": [
+    {
+      "name": "app_launch",
+      "layer": "L0",
+      "domain": "session",
+      "status": "active",
+      "core_action": false,
+      "description": "应用启动（冷启动 / 页面加载）。首次启动须上报，用于区分「新装用户」与「回访用户」。",
+      "properties": [
+        { "name": "is_first_launch", "type": "bool", "description": "本机首次启动标记（持久化，仅首个会话为 true）。" }
+      ]
+    },
+    {
+      "name": "session_start",
+      "layer": "L0",
+      "domain": "session",
+      "status": "active",
+      "core_action": false,
+      "description": "会话开始（首事件，或空闲 ≥30 分钟后重新开始）。DAU / 留存 / 粘性的唯一计算源（ADR-048 AD-7）。",
+      "properties": []
+    },
+    {
+      "name": "session_end",
+      "layer": "L0",
+      "domain": "session",
+      "status": "active",
+      "core_action": false,
+      "description": "会话结束（切分时上报）。",
+      "properties": [
+        { "name": "duration_ms", "type": "int", "description": "会话时长（毫秒）。" },
+        { "name": "event_count", "type": "int", "description": "本会话上报事件数。" }
+      ]
+    },
+    {
+      "name": "app_background",
+      "layer": "L0",
+      "domain": "session",
+      "status": "active",
+      "core_action": false,
+      "description": "进入后台（Web / Windows 用 visibilitychange；Android 用 ProcessLifecycleOwner）。",
+      "properties": []
+    },
+    {
+      "name": "app_foreground",
+      "layer": "L0",
+      "domain": "session",
+      "status": "active",
+      "core_action": false,
+      "description": "回到前台。",
+      "properties": []
+    },
+    {
+      "name": "user_register",
+      "layer": "L0",
+      "domain": "session",
+      "status": "active",
+      "core_action": false,
+      "description": "注册成功。拉新漏斗的关键节点。",
+      "properties": [
+        { "name": "has_invitation", "type": "bool", "description": "注册时是否填写邀请码。" }
+      ]
+    },
+    {
+      "name": "user_login",
+      "layer": "L0",
+      "domain": "session",
+      "status": "active",
+      "core_action": false,
+      "description": "登录成功（含会话恢复的自动登录）。",
+      "properties": [
+        { "name": "is_auto", "type": "bool", "description": "是否为令牌自动恢复（非手动输入凭据）。" }
+      ]
+    },
+    {
+      "name": "privacy_consent_changed",
+      "layer": "L0",
+      "domain": "session",
+      "status": "active",
+      "core_action": false,
+      "description": "隐私政策同意状态变更（ADR-027 门禁）。",
+      "properties": [
+        { "name": "consented", "type": "bool", "description": "变更后的同意状态。" }
+      ]
+    },
+    {
+      "name": "page_view",
+      "layer": "L1",
+      "domain": "page",
+      "status": "active",
+      "core_action": false,
+      "description": "页面浏览（进入页面时上报，全量自动挂载）。",
+      "properties": [
+        { "name": "load_ms", "type": "int", "description": "从路由变更到页面挂载完成的耗时（毫秒，客户端侧粗粒度）。" },
+        { "name": "referrer_page", "type": "string", "description": "来源页面 page_key（首个页面为空）。" }
+      ]
+    },
+    {
+      "name": "page_leave",
+      "layer": "L1",
+      "domain": "page",
+      "status": "active",
+      "core_action": false,
+      "description": "离开页面时上报（携带停留时长）；停留 <1s 的忽略以减少噪音。",
+      "properties": [
+        { "name": "duration_ms", "type": "int", "description": "本页停留时长（毫秒）。" }
+      ]
+    },
+    {
+      "name": "pet_detail_view",
+      "layer": "L2",
+      "domain": "pokedex",
+      "status": "active",
+      "core_action": false,
+      "description": "查看精灵详情。",
+      "properties": [
+        { "name": "pet_id", "type": "string", "description": "精灵标识。" },
+        { "name": "form_id", "type": "string", "description": "形态标识（有则带）。" }
+      ]
+    },
+    {
+      "name": "skill_detail_view",
+      "layer": "L2",
+      "domain": "pokedex",
+      "status": "active",
+      "core_action": false,
+      "description": "查看技能详情。",
+      "properties": [
+        { "name": "skill_id", "type": "string", "description": "技能标识。" }
+      ]
+    },
+    {
+      "name": "type_chart_view",
+      "layer": "L2",
+      "domain": "pokedex",
+      "status": "active",
+      "core_action": false,
+      "description": "查看属性克制表。",
+      "properties": []
+    },
+    {
+      "name": "term_glossary_view",
+      "layer": "L2",
+      "domain": "pokedex",
+      "status": "active",
+      "core_action": false,
+      "description": "查看术语表。",
+      "properties": []
+    },
+    {
+      "name": "damage_calc_use",
+      "layer": "L2",
+      "domain": "tools",
+      "status": "active",
+      "core_action": false,
+      "description": "使用伤害计算器（完成一次计算）。",
+      "properties": [
+        { "name": "has_custom_input", "type": "bool", "description": "是否修改了默认输入（默认值直接用 = 低投入使用）。" }
+      ]
+    },
+    {
+      "name": "speed_ranking_view",
+      "layer": "L2",
+      "domain": "tools",
+      "status": "active",
+      "core_action": false,
+      "description": "查看速度线排行。",
+      "properties": []
+    },
+    {
+      "name": "pet_compare_use",
+      "layer": "L2",
+      "domain": "tools",
+      "status": "active",
+      "core_action": false,
+      "description": "使用精灵对比工具。",
+      "properties": [
+        { "name": "pet_count", "type": "int", "description": "参与对比的精灵数。" }
+      ]
+    },
+    {
+      "name": "data_hub_view",
+      "layer": "L2",
+      "domain": "tools",
+      "status": "active",
+      "core_action": false,
+      "description": "查看数据枢纽。",
+      "properties": []
+    },
+    {
+      "name": "team_create",
+      "layer": "L2",
+      "domain": "team",
+      "status": "active",
+      "core_action": false,
+      "description": "新建阵容。",
+      "properties": []
+    },
+    {
+      "name": "team_edit_save",
+      "layer": "L2",
+      "domain": "team",
+      "status": "active",
+      "core_action": true,
+      "description": "保存阵容编辑（核心动作 A）。体现用户已完成一次有实际投入的配置行为。",
+      "properties": [
+        { "name": "pet_count", "type": "int", "description": "阵容内精灵数。" },
+        { "name": "is_new", "type": "bool", "description": "是否为新建（false = 修改既有阵容）。" }
+      ]
+    },
+    {
+      "name": "lineup_scan_use",
+      "layer": "L2",
+      "domain": "team",
+      "status": "active",
+      "core_action": false,
+      "description": "使用阵容码 / 截图识别导入。",
+      "properties": [
+        { "name": "source", "type": "enum", "values": ["paste", "album", "camera", "qr"], "description": "导入方式。" }
+      ]
+    },
+    {
+      "name": "lineup_share",
+      "layer": "L2",
+      "domain": "team",
+      "status": "active",
+      "core_action": false,
+      "description": "分享阵容（生成分享图 / 分享链接）。",
+      "properties": [
+        { "name": "target", "type": "enum", "values": ["image", "link", "qr"], "description": "分享形态。" }
+      ]
+    },
+    {
+      "name": "team_publish_plaza",
+      "layer": "L2",
+      "domain": "team",
+      "status": "active",
+      "core_action": false,
+      "description": "ADR-089 阵容漏斗第 3 层：发布阵容到广场。与 team_edit_save（第 1 层保存）配合度量「保存→发布」转化。",
+      "properties": [
+        { "name": "pet_count", "type": "int", "description": "阵容内精灵数。" },
+        { "name": "is_update", "type": "bool", "description": "是否为更新已发布阵容（false = 首次发布）。" },
+        { "name": "ok", "type": "bool", "description": "发布是否成功（false 时客户端不发 retry 风暴，单次失败即报）。" },
+        { "name": "error_kind", "type": "string", "description": "失败归因（network / server / moderation 等；成功时缺省）。" }
+      ]
+    },
+    {
+      "name": "team_sync_upload",
+      "layer": "L2",
+      "domain": "team",
+      "status": "active",
+      "core_action": false,
+      "description": "ADR-089 阵容漏斗第 2 层：云同步上传（POST /teams/sync|incremental）。trigger 维度区分手动按钮与保存后自动触发，度量自动同步上线效果。",
+      "properties": [
+        { "name": "mode", "type": "enum", "values": ["full", "incremental"], "description": "上传模式。" },
+        { "name": "team_count", "type": "int", "description": "本次上传的队伍数。" },
+        { "name": "trigger", "type": "enum", "values": ["manual", "auto"], "description": "触发来源：manual=列表页按钮；auto=保存/删除后自动（ADR-089）。" },
+        { "name": "ok", "type": "bool", "description": "上传是否成功。" },
+        { "name": "deleted_count", "type": "int", "description": "增量模式随传的删除数（全量模式缺省）。" }
+      ]
+    },
+    {
+      "name": "matchmaking_enter",
+      "layer": "L2",
+      "domain": "battle",
+      "status": "active",
+      "core_action": false,
+      "description": "进入匹配队列。",
+      "properties": [
+        { "name": "match_type", "type": "string", "description": "对局类型。" }
+      ]
+    },
+    {
+      "name": "battle_start",
+      "layer": "L2",
+      "domain": "battle",
+      "status": "active",
+      "core_action": false,
+      "description": "对局开始。",
+      "properties": [
+        { "name": "match_type", "type": "string", "description": "对局类型（pvp_human / pvp_ai / local_sim / assistant_sim / manual_record）。" }
+      ]
+    },
+    {
+      "name": "battle_end",
+      "layer": "L2",
+      "domain": "battle",
+      "status": "active",
+      "core_action": true,
+      "description": "对局结束（核心动作 B）。完成一局是黏性最强的行为信号。",
+      "properties": [
+        { "name": "match_type", "type": "string", "description": "对局类型。" },
+        { "name": "result", "type": "enum", "values": ["win", "loss", "draw"], "description": "结果。**取值域与既有跨端契约逐字对齐**（`analyticsUpload.ts` / `battle.ts` / Android `BattleViewModel` 均为 win|loss|draw）——此前本字典误写 lose 且多列了代码不产生的 aborted，属规范与实现的错配，已修正。结束原因（投降/断线等）是独立维度，见既有上报契约的 end_reason，不并入本枚举。" },
+        { "name": "total_turns", "type": "int", "description": "总回合数。" },
+        { "name": "is_first", "type": "bool", "description": "是否该客户端（或账号）注册后的首局完成——首航漏斗标记（Segment「数据进属性不进事件名」，对齐 GA4 tutorial 范式）。" }
+      ]
+    },
+    {
+      "name": "battle_replay_view",
+      "layer": "L2",
+      "domain": "battle",
+      "status": "active",
+      "core_action": false,
+      "description": "查看对局复盘。",
+      "properties": []
+    },
+    {
+      "name": "assistant_enable",
+      "layer": "L2",
+      "domain": "assistant",
+      "status": "active",
+      "core_action": false,
+      "description": "开启悬浮助手（能力入口，Windows / Android 特有能力）。悬浮助手为各端主推内容与唯一付费点（用户 2026-09-20 裁定），本域事件构成商业化漏斗的骨架。",
+      "properties": []
+    },
+    {
+      "name": "assistant_entry_view",
+      "layer": "L2",
+      "domain": "assistant",
+      "status": "active",
+      "core_action": false,
+      "description": "助手入口曝光（悬浮球 / 首页卡片 / 菜单入口）。漏斗顶部的分母事件：曝光→开启转化率衡量入口与引导质量。",
+      "properties": [
+        { "name": "entry", "type": "enum", "values": ["floating_ball", "home_card", "menu", "advisor_page"], "description": "曝光的入口形态。" }
+      ]
+    },
+    {
+      "name": "assistant_setup_complete",
+      "layer": "L2",
+      "domain": "assistant",
+      "status": "active",
+      "core_action": false,
+      "description": "助手首次达到可用状态（悬浮窗权限授予 / 校准完成 / 绑定就绪）。安装→可用是 Android 悬浮窗权限流程的最大流失点，必须单独观测。",
+      "properties": [
+        { "name": "duration_ms", "type": "int", "description": "从 enable 到可用的耗时（毫秒）。" }
+      ]
+    },
+    {
+      "name": "assistant_advice_followed",
+      "layer": "L2",
+      "domain": "assistant",
+      "status": "active",
+      "core_action": false,
+      "description": "玩家采纳了军师建议（实际动作与建议一致）。衡量 AI 建议的真实价值交付（HEART「任务成功」维度），是付费价值主张的核心证据；与 assistant_advice_shown 配对得出采纳率。",
+      "properties": [
+        { "name": "match_type", "type": "string", "description": "对局类型。" }
+      ]
+    },
+    {
+      "name": "assistant_paywall_view",
+      "layer": "L2",
+      "domain": "assistant",
+      "status": "active",
+      "core_action": false,
+      "description": "付费点曝光（升级页 / 功能解锁墙 / 额度提示）。assistant 为唯一付费点，本事件是商业化漏斗的核心观测面；支付成功以服务端账单为准，不在客户端埋付费成功事件（L1-016 单一口径）。",
+      "properties": [
+        { "name": "scene", "type": "enum", "values": ["coin_insufficient", "feature_gate", "settings", "proactive"], "description": "付费点出现的场景（coin_insufficient = 余额不足引导）。" }
+      ]
+    },
+    {
+      "name": "assistant_paywall_click",
+      "layer": "L2",
+      "domain": "assistant",
+      "status": "active",
+      "core_action": false,
+      "description": "在付费点点击升级 / 解锁。付费意图的直接信号；与 view 配对得出付费点转化率。",
+      "properties": [
+        { "name": "scene", "type": "enum", "values": ["coin_insufficient", "feature_gate", "settings", "proactive"], "description": "付费点出现的场景（coin_insufficient = 余额不足引导）。" }
+      ]
+    },
+    {
+      "name": "assistant_coin_insufficient",
+      "layer": "L2",
+      "domain": "assistant",
+      "status": "active",
+      "core_action": false,
+      "description": "尝试使用悬浮助手但洛奕币余额不足（服务端 400 insufficient_balance；扣币制 5 币/局，见 routes/coins.rs）。扣币制（唯一付费点）下最重要的转化信号；与随后的广告奖励 / 每日登录 / 未来充值行为关联，得出「不足→获取」转化率。",
+      "properties": [
+        { "name": "balance", "type": "int", "description": "触发时服务端返回的洛奕币余额。" }
+      ]
+    },
+    {
+      "name": "assistant_scan_trigger",
+      "layer": "L2",
+      "domain": "assistant",
+      "status": "active",
+      "core_action": false,
+      "description": "触发悬浮助手识别（热键 / 悬浮球）。",
+      "properties": [
+        { "name": "trigger", "type": "enum", "values": ["manual", "auto"], "description": "触发方式：manual=用户主动点击悬浮球；auto=自动记录模式（无需用户操作）。二者价值完全不同——自动触发不代表用户意图，混在一起会把「助手被使用」的渗透率算高。注：**不记 scene**——场景要等识别完成后才可知，触发时刻拿到的是猜测值。" }
+      ]
+    },
+    {
+      "name": "overlay_page",
+      "layer": "L2",
+      "domain": "assistant",
+      "status": "active",
+      "core_action": false,
+      "description": "悬浮助手页面浏览（ADR-206 三页 IA：推断 / 速度线 / AI军师 / 验证）。用于 IA 切换对比（3page 占比）与验证面使用率——旧五区退场判定（5page 占比归零）以本事件为唯一依据。",
+      "properties": [
+        { "name": "page", "type": "enum", "values": ["inference", "speed", "advice", "verify_turns", "verify_field", "my_skills", "enemy_skills"], "description": "页面标识；verify_* = 验证面子页（ADR-206 D5）。" },
+        { "name": "action", "type": "enum", "values": ["view"], "description": "动作（当前只有 view；后续折叠/展开另开事件，避免同事件语义膨胀）。" },
+        { "name": "layout", "type": "enum", "values": ["tab", "stack"], "description": "承载形态：tab=分页、stack=纵向全览。" },
+        { "name": "ia", "type": "enum", "values": ["3page", "5page"], "description": "信息架构版本：3page=新三页、5page=旧五区回退。用于退场对比（ADR-206 §4/B6）。" }
+      ]
+    },
+    {
+      "name": "assistant_advice_shown",
+      "layer": "L2",
+      "domain": "assistant",
+      "status": "active",
+      "core_action": true,
+      "description": "悬浮助手成功给出建议（核心动作 C）。差异化核心能力，其渗透率是产品价值的关键指标。",
+      "properties": [
+        { "name": "grade", "type": "string", "description": "军师档位。" }
+      ]
+    },
+    {
+      "name": "article_publish",
+      "layer": "L2",
+      "domain": "content",
+      "status": "active",
+      "core_action": false,
+      "description": "发布文章 / 攻略。内容生产侧指标。",
+      "properties": []
+    },
+    {
+      "name": "dex_comment_post",
+      "layer": "L2",
+      "domain": "content",
+      "status": "active",
+      "core_action": false,
+      "description": "发表图鉴评论。",
+      "properties": [
+        { "name": "pet_id", "type": "string", "description": "评论对象精灵。" }
+      ]
+    },
+    {
+      "name": "support_author_click",
+      "layer": "L2",
+      "domain": "commerce",
+      "status": "active",
+      "core_action": false,
+      "description": "点击「支持作者」入口。",
+      "properties": []
+    },
+    {
+      "name": "invitation_use",
+      "layer": "L2",
+      "domain": "commerce",
+      "status": "active",
+      "core_action": false,
+      "description": "使用邀请码（兑换成功）。",
+      "properties": []
+    },
+    {
+      "name": "feature_error",
+      "layer": "L3",
+      "domain": "quality",
+      "status": "active",
+      "core_action": false,
+      "description": "功能性失败（非崩溃：接口失败、解析失败、操作被拒等）。用于定位「功能不可用」而非「程序崩了」。",
+      "properties": [
+        { "name": "feature", "type": "string", "description": "功能标识（域_动作，如 team_scan）。" },
+        { "name": "error_kind", "type": "string", "description": "错误类别（network / parse / permission / rejected / unknown）。" },
+        { "name": "severity", "type": "enum", "values": ["info", "warning", "critical"], "description": "严重度分层（对齐 GameAnalytics 错误分级），看板按致命 / 一般分诊。" }
+      ]
+    },
+    {
+      "name": "search_no_result",
+      "layer": "L3",
+      "domain": "quality",
+      "status": "active",
+      "core_action": false,
+      "description": "搜索零结果（数据缺口信号，如用户搜索了库里没有的精灵）。",
+      "properties": [
+        { "name": "scene", "type": "string", "description": "搜索场景（global / pokedex / skill 等）。" },
+        { "name": "keyword_length", "type": "int", "description": "关键词字符数（**不含关键词本身**，避免采集用户输入）。" }
+      ]
+    },
+    {
+      "name": "api_error",
+      "layer": "L3",
+      "domain": "quality",
+      "status": "active",
+      "core_action": false,
+      "description": "客户端感知的接口失败（ADR-203 D8）。服务端 nginx 只看得到自己发出的响应，看不到端上超时 / 断网 / 网关错误——本事件补齐「用户实际遇到多少失败」。只记服务端 5xx 与网络层失败；4xx 属业务预期（未登录 / 无权限 / 参数校验）不埋，避免噪声淹没真实故障。同一 endpoint × status 60s 内只上报一次（防断网时的重试风暴）。",
+      "properties": [
+        { "name": "method", "type": "string", "description": "HTTP 方法（GET/POST/PUT/DELETE）。" },
+        { "name": "endpoint", "type": "string", "description": "接口首段路径（如 teams / analytics / ai）。**不含 ID / 查询串**——高基数与隐私双防。" },
+        { "name": "status", "type": "int", "description": "HTTP 状态码；0 = 无响应（超时 / 断网 / DNS）。" },
+        { "name": "phase", "type": "enum", "values": ["http", "timeout", "network"], "description": "失败阶段：有响应 = http；超时 = timeout；其余网络层 = network。" },
+        { "name": "latency_ms", "type": "int", "description": "从发起到失败的耗时（毫秒）。" }
+      ]
+    },
+    {
+      "name": "assistant_rank_vision",
+      "layer": "L2",
+      "domain": "assistant",
+      "status": "active",
+      "core_action": false,
+      "description": "悬浮助手「排名 / 段位」屏幕识别结果（ADR-203 D8，DBT-STATS-016 的可观测化）。一场对局的首发界面探测一次：命中与否直接量化识别缺口——缺读数不是「0 名」，是没识别到。",
+      "properties": [
+        { "name": "my_hit", "type": "bool", "description": "己方排名区域是否识别出读数。" },
+        { "name": "enemy_hit", "type": "bool", "description": "对方排名区域是否识别出读数。" },
+        { "name": "source", "type": "enum", "values": ["vision"], "description": "读数来源；恒为 vision（纯视觉裁定，ADR-119 D3）。" }
+      ]
+    },
+    {
+      "name": "upload_queue",
+      "layer": "L3",
+      "domain": "quality",
+      "status": "active",
+      "core_action": false,
+      "description": "上报队列健康（ADR-203 D8，ADR-177 持久化队列的客户端侧指标）。只在上传失败 / 丢弃时上报——一局都没丢不需要事件，故本事件量应长期为 0。",
+      "properties": [
+        { "name": "queue", "type": "string", "description": "队列名（当前 pvp_battle）。" },
+        { "name": "result", "type": "enum", "values": ["failed", "dropped"], "description": "failed = 本轮有记录上传失败（保留重试）；dropped = 确定性 4xx 丢弃或超上限淘汰。" },
+        { "name": "pending", "type": "int", "description": "上报后队列剩余待发条数（积压深度）。" },
+        { "name": "failed", "type": "int", "description": "本轮失败条数。" }
+      ]
+    },
+    {
+      "name": "assistant_scan_miss",
+      "layer": "L2",
+      "domain": "assistant",
+      "status": "planned",
+      "core_action": false,
+      "description": "[PENDING 2026-10-27 · ADR-203 D8] 助手识别未命中及原因（未标定 / 头像未匹配 / 名字全空 / 无结果）。现状只有 assistant_scan_trigger（触发了）没有结果事件，识别质量在管理端是黑盒。落地前提：先定「未命中」判定点（首发列表为空？场上识别不到？）与原因枚举，禁止把正常空态记成失败。",
+      "properties": [
+        { "name": "reason", "type": "enum", "values": ["uncalibrated", "no_avatar", "empty_names", "no_result", "unknown"], "description": "未命中原因（枚举待定稿）。" }
+      ]
+    },
+    {
+      "name": "assistant_advice_rejected",
+      "layer": "L2",
+      "domain": "assistant",
+      "status": "planned",
+      "core_action": false,
+      "description": "[PENDING 2026-10-27 · ADR-203 D8] 用户明确否决助手建议（换一个 / 不采纳），给采纳率补分母侧反向信号（现只有 followed 正反馈，采纳率天生偏高）。落地前提：客户端需有「否决」交互入口；禁止用「未采纳」反推为否决（无法区分「没看到」与「看到了不同意」）。",
+      "properties": [
+        { "name": "reason", "type": "string", "description": "否决原因（若 UI 提供选项；缺省不填）。" }
+      ]
+    },
+    {
+      "name": "assistant_session_end",
+      "layer": "L2",
+      "domain": "assistant",
+      "status": "planned",
+      "core_action": false,
+      "description": "[PENDING 2026-10-27 · ADR-203 D8] 助手单局会话结束（时长 / 回合数 / 导出次数），衡量使用深度（比「开启过」更接近价值）。落地前提：定义会话边界（对局结算？面板关闭？切后台？）——边界不定会重复计数。",
+      "properties": [
+        { "name": "duration_ms", "type": "int", "description": "会话时长（毫秒）。" },
+        { "name": "rounds", "type": "int", "description": "本局回合数。" },
+        { "name": "export_count", "type": "int", "description": "本局导出（战报 / 回放）次数。" }
+      ]
+    }
+  ]
+}

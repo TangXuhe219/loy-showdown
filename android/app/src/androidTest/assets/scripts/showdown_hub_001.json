@@ -1,0 +1,13 @@
+{
+  "contractId": "SHOWDOWN-HUB-001",
+  "title": "左右互搏导航对齐（g5）",
+  "prereq": "App 启动后可达 Showdown Hub 首页。",
+  "expect": "点击『左右互搏』进入与 Flutter 相同的目标页（Flutter = DebugBattlePage 本地互搏调试页；Android = DebugBattleScreen，标记按钮『快速战斗』）。注：按钮文本差异已登记（Flutter 为『确认首发，开始对战』含首发确认阶段，Android 调试页为『快速战斗』直接开战，见差距登记 §4.1）。",
+  "steps": [
+    { "type": "navigate", "route": "showdown_hub", "desc": "进入 Showdown Hub 首页" },
+    { "type": "waitFor", "text": "左右互搏", "timeout": 6000, "desc": "Showdown Hub 渲染完成（首页卡片出现）" },
+    { "type": "tap", "text": "左右互搏", "desc": "点击『左右互搏』卡片" },
+    { "type": "waitFor", "timeout": 4000, "key": "scaffold_debug_battle", "desc": "应进入互搏调试页（DebugBattleScreen，与 Flutter DebugBattlePage 同目标）" },
+    { "type": "assert", "kind": "contains", "expect": "快速战斗", "desc": "互搏调试页 setup 内容出现（Android 标记=『快速战斗』按钮；Flutter 标记=『确认首发，开始对战』，差异已登记 §4.1）" }
+  ]
+}

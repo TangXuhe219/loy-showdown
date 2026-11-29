@@ -1,0 +1,271 @@
+{
+  "summary": {
+    "platform": "web",
+    "page": "web_web_home_page",
+    "url": "http://localhost:1421/",
+    "total": 32,
+    "passed": 32,
+    "failed": 0,
+    "skipped": 0,
+    "pass_rate": "100.0%"
+  },
+  "results": [
+    {
+      "id": "element:brand_main",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:brand_sub",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:brand_subtitle",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:hero_band",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:battle_panel_label",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:tools_panel_label",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:tool_row",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:battle_mode",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:start_match_button",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:team_slots",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:articles_section",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:web_notice",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "order:brand_main_before_brand_sub",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 76 → 125"
+    },
+    {
+      "id": "order:brand_sub_before_brand_subtitle",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 125 → 182"
+    },
+    {
+      "id": "order:brand_subtitle_before_hero_band",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 182 → 256"
+    },
+    {
+      "id": "order:hero_band_before_battle_panel_label",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 256 → 362"
+    },
+    {
+      "id": "order:battle_panel_label_before_tools_panel_label",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 362 → 362"
+    },
+    {
+      "id": "order:tools_panel_label_before_tool_row",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 362 → 414"
+    },
+    {
+      "id": "order:tool_row_before_battle_mode",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 414 → 422"
+    },
+    {
+      "id": "order:battle_mode_before_start_match_button",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 422 → 472"
+    },
+    {
+      "id": "order:start_match_button_before_team_slots",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 472 → 565.015625"
+    },
+    {
+      "id": "order:team_slots_before_articles_section",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 565.015625 → 721.8125"
+    },
+    {
+      "id": "order:articles_section_before_web_notice",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 721.8125 → 912.828125"
+    },
+    {
+      "id": "rel_search_in_hero",
+      "type": "relation",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "hero_band 包含 hero_search_global"
+    },
+    {
+      "id": "rel_start_below_mode",
+      "type": "relation",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "start_match_button(顶 472) 在 battle_mode(底 472) 之下"
+    },
+    {
+      "id": "rel_slots_below_start",
+      "type": "relation",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "team_slots(顶 565) 在 start_match_button(底 519) 之下"
+    },
+    {
+      "id": "rel_tool_below_label",
+      "type": "relation",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "tool_row(顶 414) 在 tools_panel_label(底 408) 之下"
+    },
+    {
+      "id": "rel_hero_below_brand",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "hero_band(顶 256) 在 brand_subtitle(底 230) 之下"
+    },
+    {
+      "id": "rel_panels_below_hero",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "battle_panel_label(顶 362) 在 hero_band(底 336) 之下"
+    },
+    {
+      "id": "rel_panels_same_row",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "同一行"
+    },
+    {
+      "id": "rel_articles_below_panels",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "articles_section(顶 722) 在 battle_panel(底 698) 之下"
+    },
+    {
+      "id": "rel_notice_below_articles",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "web_notice(顶 913) 在 articles_section(底 893) 之下"
+    }
+  ],
+  "generated_at": "2026-08-22T16:56:22.334Z"
+}

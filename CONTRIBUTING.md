@@ -1,0 +1,93 @@
+# 参与贡献（CONTRIBUTING）
+
+> 本仓库是**源码可见**项目（BSL 1.1 + 附加条款），不是 OSI 开源项目；参与前请确认你接受该许可。
+
+## 0. 先读这三份
+
+| 文档 | 作用 |
+|---|---|
+| [`README.md`](README.md) | 项目定位、仓库内容边界、构建限制 |
+| [`AGENTS.md`](AGENTS.md) | 代码约定（分层 / 令牌 / 协议层边界） |
+| [`LICENSE`](LICENSE) / [`LICENSE-ADDENDUM.md`](LICENSE-ADDENDUM.md) | 授权范围与禁止用途 |
+
+## 1. 环境准备
+
+| 工具 | 用途 |
+|---|---|
+| Rust（stable，见 `core/rust-toolchain.toml`） | `core/` 引擎、FFI、WASM |
+| Node 20+ / pnpm | `desktop/`（Web + Tauri 前端） |
+| JDK 17 + Android SDK | `android/` |
+| Python 3.13 | `tools/` 脚本（建议 `python -I` 运行） |
+
+> 干净 clone 上部分 crate 会因**缺数据文件**而构建失败——这是仓库内容边界的预期结果，
+> 不是缺陷（详见 README「仓库内容边界」）。
+
+## 2. 目录导航
+
+| 路径 | 内容 |
+|---|---|
+| `core/` | Rust Core：引擎、AI、协议接口占位、FFI（`core/ffi`）、WASM（`core/wasm`） |
+| `android/` | Kotlin/Compose + UniFFI |
+| `desktop/` | Tauri 壳 + `desktop/web/packages/*`（`web-app` 为内容页唯一实现） |
+| `packages/` | 设计令牌、共享 schema |
+| `tools/` | 构建、校验、发布工具；`tools/ml` 只含训练方法代码 |
+| `docs/` | ADR、纠正记录、架构文档 |
+
+## 3. 分支与 PR
+
+- `master` 是主线（受保护，只接受 PR）；建议用短生命分支（`feat/*`、`fix/*`）。
+- 一个 PR 只做一件事；跨端改动请拆成「契约/核心」与「各端消费」两个 PR 并互相链接。
+- PR 正文写清「改了什么 / 为什么 / 怎么验证」；没有验证证据的 PR 视为未完成。
+- 不要提交构建产物（`target/`、`dist/`、`node_modules/`、生成的 `*.wasm`）。
+
+## 4. 本地校验（提交前）
+
+```bash
+# 默认子集（不需要私有数据表；CI 跑的就是这条）
+cd core && cargo check
+
+# 共享 UI
+cd desktop && pnpm install
+pnpm -C web/packages/shared-ui build
+```
+
+### 完整构建需要私有覆盖层
+
+数值表、协议实现、测试夹具**不随公开仓分发**。需要完整构建（跑全部单测 / 打 Android 包）时：
+
+```bash
+git clone git@github.com:TangXuhe219/loy-showdown.git
+git clone git@github.com:TangXuhe219/loy-showdown-private.git   # 需维护者邀请
+python loy-showdown-private/scripts/overlay_into_public.py ../loy-showdown
+```
+
+覆盖器逐文件校验 sha256，缺文件即报错停止（不静默降级）。覆盖后：
+
+```bash
+cd core && cargo check --workspace && cargo test -p protocol-wire --lib
+```
+
+若你改动的 crate 依赖未随仓库分发的数据文件，请在 PR 中说明你本地的数据来源与验证方式。
+
+## 5. 数据与凭据不进 git
+
+- 不提交游戏数值表、美术、字库、音频、流量采集样本、对局语料、模型权重。
+- 任何凭据只从环境变量或本机 gitignore 文件读取；**禁止**写进源码、示例或测试。
+- Issue / PR 里也不要贴密钥、账号或采集原文。
+
+## 6. 不要做的事
+
+1. 在 UI 层写业务逻辑（战斗 / 伤害 / AI 必须在 Rust Core）。
+2. 各端复制同一份业务实现（契约单一真相源）。
+3. 试图补全 `core/protocol-wire/src/{crypto,be21}.rs` 的占位实现，或在 Issue/PR 里贴私有实现。
+4. 以「对齐某个历史端」为由，移除或降级新架构已有能力。
+
+## 7. 决策与记录
+
+- 架构级改动先写 ADR（`docs/adr/`），再落码。
+- 用户/评审纠正沉淀到 `docs/corrections/`（按功能域拆分）。
+
+## 8. 提问与报 bug
+
+- 报 bug 请附：端 + 版本（`BUILD_INFO.json` 的 build id）+ 复现步骤 + 日志路径。
+- 安全漏洞不要开公开 Issue，见 [`SECURITY.md`](SECURITY.md)。

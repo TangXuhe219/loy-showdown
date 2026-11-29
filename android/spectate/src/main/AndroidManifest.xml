@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  洛克观战监控 · 独立应用清单（ADR-416 · 2026-11-26）
+
+  与主应用（com.loyshowdown.app）完全隔离：独立包名 / 独立签名 / 独立进程。
+  权限面只保留「挂机采集」必需项：VPN 采集 + 无障碍驱动 + 悬浮窗抗冻结 + 前台服务 + 网络。
+  刻意**不申请**存储读权：观战语料落应用私有目录，只经网络上传。
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <!-- 游戏包可见性（拉起 / 判定前台） -->
+    <queries>
+        <package android:name="com.tencent.nrc" />
+    </queries>
+
+    <application
+        android:allowBackup="false"
+        android:label="洛克观战监控"
+        android:supportsRtl="false"
+        android:usesCleartextTraffic="true"
+        tools:targetApi="35">
+
+        <!-- 首次采集需系统 VPN 授权（VpnService.prepare 只能在 Activity 里弹） -->
+        <activity
+            android:name=".VpnConsentActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- Android 10（API 29）等无无障碍截屏能力的设备：投影授权页（一次性授权，透明无 UI） -->
+        <activity
+            android:name=".ProjectionConsentActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- 控制面板固定竖屏：游戏是横屏，若跟随旋转会把按钮甩出可视区，
+             挂机设备上没人去转屏（2026-11-26 B 端云机实测：横屏后按钮被裁） -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:label="洛克观战监控"
+            android:screenOrientation="portrait">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

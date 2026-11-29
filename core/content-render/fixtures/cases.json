@@ -1,0 +1,52 @@
+{
+  "_meta": {
+    "purpose": "content-render 双端 parity 对拍共享真相源（ADR-191 Phase 1/3）",
+    "consumers": [
+      "Rust: core/content-render/tests/parity_test.rs",
+      "TS: desktop/web/packages/web-app/tests/content-render-parity.test.ts"
+    ],
+    "rules": "expected_html 由双方实现共同匹配；语义变更先改 TS（互动渲染权威 deltaToHtml.ts）再同步 Rust 并更新本文件，禁止单侧改动"
+  },
+  "delta_cases": [
+    { "name": "header_web_and_android_forms", "content": {"ops":[{"insert":"大标题"},{"insert":"\n","attributes":{"header":1}},{"insert":"二级\n","attributes":{"header":2}}]}, "expected_html": "<h1>大标题</h1><h2>二级</h2>" },
+    { "name": "header_out_of_range_falls_back_to_paragraph", "content": {"ops":[{"insert":"普通\n","attributes":{"header":7}}]}, "expected_html": "<p>普通</p>" },
+    { "name": "header_string_value_parsed", "content": {"ops":[{"insert":"三级\n","attributes":{"header":"3"}}]}, "expected_html": "<h3>三级</h3>" },
+    { "name": "lists_ordered_then_bullet", "content": {"ops":[{"insert":"一"},{"insert":"\n","attributes":{"list":"ordered"}},{"insert":"二"},{"insert":"\n","attributes":{"list":"ordered"}},{"insert":"无序"},{"insert":"\n","attributes":{"list":"bullet"}}]}, "expected_html": "<ol><li>一</li><li>二</li></ol><ul><li>无序</li></ul>" },
+    { "name": "list_empty_item_edge_line_without_spans", "content": {"ops":[{"insert":"甲\n","attributes":{"list":"bullet"}},{"insert":"\n","attributes":{"list":"bullet"}}]}, "expected_html": "<ul><li>甲</li><li></li></ul>" },
+    { "name": "blockquote_multiline_single_op_each_line", "content": {"ops":[{"insert":"引用第一行\n引用第二行\n","attributes":{"blockquote":true}}]}, "expected_html": "<blockquote>引用第一行</blockquote><blockquote>引用第二行</blockquote>" },
+    { "name": "code_block_multiline_with_internal_blank", "content": {"ops":[{"insert":"fn a() {\n\n    return;\n}\n","attributes":{"code-block":true}}]}, "expected_html": "<pre><code>fn a() {\n\n    return;\n}</code></pre>" },
+    { "name": "code_block_leading_trailing_blank_trimmed", "content": {"ops":[{"insert":"\n\nline\n\n","attributes":{"code-block":true}}]}, "expected_html": "<pre><code>line</code></pre>" },
+    { "name": "table_with_separator_row_thead", "content": {"ops":[{"insert":"| 技能 | 威力 |\n","attributes":{"table":"row"}},{"insert":"|---|---|\n","attributes":{"table":"separator"}},{"insert":"| 火花 | 40 |\n","attributes":{"table":"row"}},{"insert":"| 撞击 |  |\n","attributes":{"table":"row"}}]}, "expected_html": "<div class=\"article-table-scroll\" tabindex=\"0\"><table><thead><tr><th>技能</th><th>威力</th></tr></thead><tbody><tr><td>火花</td><td>40</td></tr><tr><td>撞击</td><td></td></tr></tbody></table></div>" },
+    { "name": "table_without_separator_all_body", "content": {"ops":[{"insert":"| a | b |\n","attributes":{"table":"row"}},{"insert":"| 1 | 2 |\n","attributes":{"table":"row"}}]}, "expected_html": "<div class=\"article-table-scroll\" tabindex=\"0\"><table><tbody><tr><td>a</td><td>b</td></tr><tr><td>1</td><td>2</td></tr></tbody></table></div>" },
+    { "name": "table_separator_inferred_from_content", "content": {"ops":[{"insert":"| a | b |\n","attributes":{"table":"row"}},{"insert":"|---|---|\n","attributes":{"table":"row"}},{"insert":"| 1 | 2 |\n","attributes":{"table":"row"}}]}, "expected_html": "<div class=\"article-table-scroll\" tabindex=\"0\"><table><thead><tr><th>a</th><th>b</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table></div>" },
+    { "name": "table_cell_inline_markdown", "content": {"ops":[{"insert":"| 状态 | 换下 | 说明 |\n","attributes":{"table":"row"}},{"insert":"|:---:|---:|---|\n","attributes":{"table":"separator"}},{"insert":"| 冻结 | **保留** | `层数×5%` 与 [规则](https://example.com) |\n","attributes":{"table":"row"}},{"insert":"| 灼烧 | *清除* | ~~旧口径~~ |\n","attributes":{"table":"row"}}]}, "expected_html": "<div class=\"article-table-scroll\" tabindex=\"0\"><table><thead><tr><th>状态</th><th>换下</th><th>说明</th></tr></thead><tbody><tr><td>冻结</td><td><strong>保留</strong></td><td><code>层数×5%</code> 与 <a href=\"https://example.com\" target=\"_blank\" rel=\"noopener noreferrer\">规则</a></td></tr><tr><td>灼烧</td><td><em>清除</em></td><td><s>旧口径</s></td></tr></tbody></table></div>" },
+    { "name": "divider_then_image", "content": {"ops":[{"insert":"\n","attributes":{"divider":true}},{"insert":{"image":"https://cdn.example.com/a.png"}}]}, "expected_html": "<hr><img src=\"https://cdn.example.com/a.png\" alt=\"\" loading=\"lazy\">" },
+    { "name": "image_data_uri_allowed", "content": {"ops":[{"insert":{"image":"data:image/png;base64,iVBORw0KGgo="}}]}, "expected_html": "<img src=\"data:image/png;base64,iVBORw0KGgo=\" alt=\"\" loading=\"lazy\">" },
+    { "name": "image_javascript_rejected", "content": {"ops":[{"insert":{"image":"javascript:alert(1)"}}]}, "expected_html": "" },
+    { "name": "image_relative_path_allowed", "content": {"ops":[{"insert":{"image":"/app/assets/a.png"}}]}, "expected_html": "<img src=\"/app/assets/a.png\" alt=\"\" loading=\"lazy\">" },
+    { "name": "game_embed_flat_and_nested", "content": {"ops":[{"insert":{"game":{"kind":"pet","n":"迪莫","d":"圣光迪莫"}}},{"insert":{"game":{"kind":"skill","data":{"n":"火花","d":"火花(火系)"}}}}]}, "expected_html": "<p><span class=\"article-game-embed\" data-kind=\"pet\" data-name=\"迪莫\" data-form-name=\"\" data-form-type=\"\" data-form-uid=\"\" data-element=\"\" data-bloodline-type=\"\" data-display-name=\"圣光迪莫\" role=\"button\" tabindex=\"0\"><span class=\"article-game-embed-name\">圣光迪莫</span></span><span class=\"article-game-embed\" data-kind=\"skill\" data-name=\"火花\" data-form-name=\"\" data-form-type=\"\" data-form-uid=\"\" data-element=\"\" data-bloodline-type=\"\" data-display-name=\"火花(火系)\" role=\"button\" tabindex=\"0\"><span class=\"article-game-embed-name\">火花(火系)</span></span></p>" },
+            { "name": "game_embed_inline_with_text_no_line_break", "content": {"ops":[{"insert":"文字前"},{"insert":{"game":{"kind":"skill","n":"倾泻"}}},{"insert":"；"},{"insert":{"game":{"kind":"pet","n":"乌拉塔"}}},{"insert":"的"},{"insert":"\n"}]}, "expected_html": "<p>文字前<span class=\"article-game-embed\" data-kind=\"skill\" data-name=\"倾泻\" data-form-name=\"\" data-form-type=\"\" data-form-uid=\"\" data-element=\"\" data-bloodline-type=\"\" data-display-name=\"\" role=\"button\" tabindex=\"0\"><span class=\"article-game-embed-name\">倾泻</span></span>；<span class=\"article-game-embed\" data-kind=\"pet\" data-name=\"乌拉塔\" data-form-name=\"\" data-form-type=\"\" data-form-uid=\"\" data-element=\"\" data-bloodline-type=\"\" data-display-name=\"\" role=\"button\" tabindex=\"0\"><span class=\"article-game-embed-name\">乌拉塔</span></span>的</p>" },
+    { "name": "game_embed_all_fields_empty_skipped", "content": {"ops":[{"insert":{"game":{"kind":"","n":"","d":""}}}]}, "expected_html": "" },
+    { "name": "inline_formats_nesting_order", "content": {"ops":[{"insert":"粗斜下","attributes":{"bold":true,"italic":true,"underline":true}},{"insert":"删除线","attributes":{"strike":true}},{"insert":"行内代码","attributes":{"code":true}},{"insert":"普通"},{"insert":"\n"}]}, "expected_html": "<p><strong><em><u>粗斜下</u></em></strong><s>删除线</s><code>行内代码</code>普通</p>" },
+    { "name": "inline_link_and_colors", "content": {"ops":[{"insert":"链接","attributes":{"link":"https://example.com/a?b=1&z=2"}},{"insert":" 红字","attributes":{"color":"#ff0000"}},{"insert":" 命名色","attributes":{"color":"red"}},{"insert":" 危险色","attributes":{"color":"javascript:alert(1)"}},{"insert":" 背景","attributes":{"background":"#00ff00"}},{"insert":"\n"}]}, "expected_html": "<p><a href=\"https://example.com/a?b=1&amp;z=2\" target=\"_blank\" rel=\"noopener noreferrer\">链接</a><span style=\"color:#ff0000\"> 红字</span><span style=\"color:red\"> 命名色</span> 危险色<span style=\"background-color:#00ff00\"> 背景</span></p>" },
+    { "name": "link_javascript_dropped_text_kept", "content": {"ops":[{"insert":"点我","attributes":{"link":"javascript:alert(1)"}},{"insert":"\n"}]}, "expected_html": "<p>点我</p>" },
+    { "name": "xss_text_escaped", "content": {"ops":[{"insert":"<script>alert(1)</script> & \"quotes\" [x]'y'\n"}]}, "expected_html": "<p>&lt;script&gt;alert(1)&lt;/script&gt; &amp; \"quotes\" [x]'y'</p>" },
+    { "name": "empty_paragraph_blank_line_dropped", "content": {"ops":[{"insert":"第一段\n\n第二段\n"}]}, "expected_html": "<p>第一段</p><p>第二段</p>" },
+    { "name": "empty_ops_returns_empty", "content": {"ops":[]}, "expected_html": "" },
+    { "name": "object_without_ops_returns_empty", "content": {"foo":1}, "expected_html": "" },
+    { "name": "string_content_delta_json_parsed", "content": "{\"ops\":[{\"insert\":\"字符串形态\\n\"}]}", "expected_html": "<p>字符串形态</p>" },
+    { "name": "plain_string_content_returns_empty", "content": "这不是 JSON，是纯文本。", "expected_html": "" },
+    { "name": "unknown_embed_skips_no_flush", "content": {"ops":[{"insert":"前文"},{"insert":{"video":"https://x/v.mp4"}},{"insert":"后文\n"}]}, "expected_html": "<p>前文后文</p>" }
+  ],
+  "plain_text_cases": [
+    { "name": "plain_text_extract_with_game_embed", "content": "{\"ops\":[{\"insert\":\"第一行文本\\n\"},{\"insert\":{\"game\":{\"kind\":\"pet\",\"n\":\"迪莫\",\"d\":\"圣光迪莫\"}}},{\"insert\":\" 尾部  多空格\\n\"}]}", "expected": "第一行文本 圣光迪莫 尾部 多空格" },
+    { "name": "plain_string_content_empty", "content": "纯文本", "expected": "" }
+  ],
+  "article_cases": [
+    { "name": "delta_object_rendered", "content": "{\"ops\":[{\"insert\":\"机制百科第一段\\n\\n第二段\\n\"}]}", "expected_html": "<p>机制百科第一段</p><p>第二段</p>" },
+    { "name": "delta_array_form_rendered", "content": "[{\"insert\":\"数组形态\\n\"}]", "expected_html": "<p>数组形态</p>" },
+    { "name": "plain_text_pre_wrap_fallback", "content": "第一行\n第二行 <安全> & \"引号\"", "expected_html": "<div style=\"white-space:pre-wrap\">第一行\n第二行 &lt;安全&gt; &amp; \"引号\"</div>" },
+    { "name": "json_object_without_ops_pre_wrap", "content": "{\"foo\":\"bar\"}", "expected_html": "<div style=\"white-space:pre-wrap\">{\"foo\":\"bar\"}</div>" },
+    { "name": "leading_whitespace_delta_still_detected", "content": "  {\"ops\":[{\"insert\":\"缩进 Delta\\n\"}]}", "expected_html": "<p>缩进 Delta</p>" }
+  ]
+}

@@ -1,0 +1,320 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://schemas.loyshowdown.dev/ui-spec.schema.json",
+  "title": "Loy Showdown USS — UI Snapshot Spec",
+  "description": "Android ↔ Flutter UI 对比格式 Schema（v1.0）。平台中立 UI 快照：采集器输出本 Schema 校验的 USS JSON，比较器基于同结构做节点匹配与属性 diff。规范见 temp_references/docs/Android_Flutter_UI对比格式规范.md",
+  "type": "object",
+  "required": ["schemaVersion", "meta", "root"],
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "description": "USS 格式版本号（语义化版本）",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$"
+    },
+    "meta": { "$ref": "#/definitions/meta" },
+    "tokensRef": {
+      "type": "string",
+      "description": "设计令牌文件相对路径（比较器据此解析 token 值），默认 packages/design-tokens/tokens.json"
+    },
+    "tokens": {
+      "type": "object",
+      "description": "可选：tokens.json 内嵌快照，跨机共享快照时使用；与 tokensRef 同时存在时以本字段优先"
+    },
+    "root": { "$ref": "#/definitions/uiNode" }
+  },
+  "definitions": {
+    "meta": {
+      "type": "object",
+      "required": ["platform", "screen", "granularity", "viewport", "captureSource"],
+      "properties": {
+        "platform": {
+          "type": "string",
+          "enum": ["flutter", "android"],
+          "description": "快照来源平台"
+        },
+        "appVersion": {
+          "type": "string",
+          "description": "App 版本号"
+        },
+        "screen": {
+          "type": "string",
+          "description": "页面/组件标识。两端必须使用同一约定名（如 pet_detail），是快照配对与匹配的根依据"
+        },
+        "granularity": {
+          "type": "string",
+          "enum": ["page", "component"],
+          "description": "对比粒度：page=整页一棵树；component=单个公共组件独立快照"
+        },
+        "component": {
+          "type": ["string", "null"],
+          "description": "granularity=component 时的组件名（如 TypeChip），page 时为 null"
+        },
+        "viewport": { "$ref": "#/definitions/viewport" },
+        "capturedAt": {
+          "type": "string",
+          "description": "采集时间（ISO 8601）"
+        },
+        "captureSource": {
+          "type": "string",
+          "enum": ["runtime", "static", "hybrid"],
+          "description": "runtime=运行时采集（值精确）；static=静态源码分析（仅结构，值可为 null）；hybrid=两者结合"
+        },
+        "sourceFiles": {
+          "type": "array",
+          "description": "静态采集时对应的源码文件路径（Agent 定位用）",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "viewport": {
+      "type": "object",
+      "required": ["width", "height", "density", "mode"],
+      "properties": {
+        "width": { "type": "number", "minimum": 1, "description": "视口宽度，单位 px" },
+        "height": { "type": "number", "minimum": 1, "description": "视口高度，单位 px" },
+        "density": { "type": "number", "minimum": 0.1, "description": "设备缩放因子（px → dp 换算：dp = px / density）" },
+        "mode": { "type": "string", "enum": ["light", "dark"], "description": "亮/暗色模式" }
+      }
+    },
+    "uiNode": {
+      "type": "object",
+      "required": ["id", "locator", "role", "type", "geometry", "state", "children"],
+      "properties": {
+        "id": { "type": "integer", "minimum": 0, "description": "树内唯一数字 id（BFS 顺序）" },
+        "locator": { "$ref": "#/definitions/locator" },
+        "role": { "$ref": "#/definitions/role" },
+        "type": { "$ref": "#/definitions/nativeType" },
+        "geometry": { "$ref": "#/definitions/geometry" },
+        "layout": { "$ref": "#/definitions/layout" },
+        "visual": { "anyOf": [{ "$ref": "#/definitions/visual" }, { "type": "null" }] },
+        "text": { "anyOf": [{ "$ref": "#/definitions/text" }, { "type": "null" }] },
+        "state": { "$ref": "#/definitions/state" },
+        "content": { "anyOf": [{ "$ref": "#/definitions/content" }, { "type": "null" }] },
+        "children": {
+          "type": "array",
+          "description": "子节点数组，叶节点为空数组",
+          "items": { "$ref": "#/definitions/uiNode" }
+        }
+      }
+    },
+    "locator": {
+      "type": "object",
+      "required": ["path"],
+      "properties": {
+        "key": {
+          "type": ["string", "null"],
+          "description": "稳定标识（Flutter testKey/semanticKey/Tag；Android testTag/View id），匹配优先级最高"
+        },
+        "path": {
+          "type": "string",
+          "description": "规范化结构路径（父级role[子索引] 连接，如 root[0]/appbar[1]/search[2]），匹配优先级第二"
+        },
+        "nativePath": {
+          "type": ["string", "null"],
+          "description": "原生调试路径（Flutter Widget 名 / Android View id 路径），仅信息保留"
+        }
+      }
+    },
+    "role": {
+      "type": "string",
+      "description": "跨平台语义角色。扩展必须同步更新 Schema 枚举与规范文档",
+      "enum": [
+        "page", "app_bar", "nav_bar", "tab_bar", "tab_item", "search_field",
+        "text_field", "text", "button", "icon_button", "chip", "container",
+        "card", "list",
+        "list_item", "grid", "grid_item", "image", "avatar", "icon", "badge",
+        "divider", "switch", "checkbox", "radio", "slider", "progress",
+        "skeleton", "empty_state", "dialog", "bottom_sheet", "dropdown",
+        "tooltip", "stepper", "radar_chart", "stat_bar", "selector"
+      ]
+    },
+    "nativeType": {
+      "type": "object",
+      "required": ["canonical"],
+      "properties": {
+        "canonical": { "type": "string", "description": "规范类型名（与 role 对齐）" },
+        "native": { "type": ["string", "null"], "description": "原生类型名（如 TextField / OutlinedTextField），仅信息保留" }
+      }
+    },
+    "geometry": {
+      "type": "object",
+      "required": ["rect", "relative"],
+      "properties": {
+        "rect": {
+          "type": "object",
+          "required": ["x", "y", "w", "h"],
+          "description": "屏幕坐标边界，单位 dp（px ÷ density，保留 1 位小数）",
+          "properties": {
+            "x": { "type": "number" },
+            "y": { "type": "number" },
+            "w": { "type": "number", "minimum": 0 },
+            "h": { "type": "number", "minimum": 0 }
+          }
+        },
+        "relative": {
+          "type": "object",
+          "description": "相对视口比例 [0,1]（dp ÷ 视口宽/高，保留 4 位小数），跨设备比较用",
+          "properties": {
+            "x": { "type": "number" },
+            "y": { "type": "number" },
+            "w": { "type": "number" },
+            "h": { "type": "number" }
+          }
+        },
+        "margin": { "$ref": "#/definitions/edgeInsets" },
+        "padding": { "$ref": "#/definitions/edgeInsets" },
+        "flex": {
+          "anyOf": [
+            {
+              "type": "object",
+              "description": "弹性占比（Flutter Expanded/Flexible、Compose Modifier.weight 的子项）",
+              "properties": { "weight": { "type": "number" } }
+            },
+            { "type": "null" }
+          ]
+        }
+      }
+    },
+    "edgeInsets": {
+      "type": "object",
+      "properties": {
+        "top": { "type": "number", "minimum": 0 },
+        "right": { "type": "number", "minimum": 0 },
+        "bottom": { "type": "number", "minimum": 0 },
+        "left": { "type": "number", "minimum": 0 }
+      }
+    },
+    "layout": {
+      "anyOf": [
+        { "$ref": "#/definitions/layoutDef" },
+        { "type": "null" }
+      ],
+      "description": "容器布局信息；非容器节点可缺省为 null"
+    },
+    "layoutDef": {
+      "type": "object",
+      "required": ["direction"],
+      "properties": {
+        "direction": {
+          "type": "string",
+          "enum": ["row", "column", "grid", "stack", "flow", "none"]
+        },
+        "align": {
+          "type": "string",
+          "enum": ["start", "center", "end", "stretch", "spaceBetween", "spaceAround", "spaceEvenly"]
+        },
+        "crossAlign": {
+          "type": "string",
+          "enum": ["start", "center", "end", "stretch", "spaceBetween", "spaceAround", "spaceEvenly"]
+        },
+        "gap": { "type": ["number", "null"], "minimum": 0, "description": "子项间距，单位 dp" },
+        "childrenCount": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "visual": {
+      "type": "object",
+      "properties": {
+        "background": {
+          "anyOf": [
+            {
+              "type": "object",
+              "required": ["type"],
+              "properties": {
+                "type": { "type": "string", "enum": ["solid", "gradient", "image", "transparent", "none"] },
+                "color": { "type": ["string", "null"], "pattern": "^#[0-9a-fA-F]{8}$", "description": "solid 时必填，8 位 #AARRGGBB" },
+                "colors": { "type": ["array", "null"], "description": "gradient 时的色值序列（#AARRGGBB）", "items": { "type": "string" } },
+                "token": { "type": ["string", "null"], "description": "设计令牌路径，如 colors.surface" }
+              }
+            },
+            { "type": "null" }
+          ],
+          "description": "背景；未采集/无背景置 null"
+        },
+        "border": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "width": { "type": ["number", "null"], "minimum": 0 },
+                "color": { "type": ["string", "null"], "pattern": "^#[0-9a-fA-F]{8}$" },
+                "radius": { "type": ["number", "null"], "minimum": 0 },
+                "token": { "type": ["string", "null"], "description": "设计令牌路径，如 borderRadius.md" }
+              }
+            },
+            { "type": "null" }
+          ],
+          "description": "边框；无边框置 null"
+        },
+        "shadow": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "blur": { "type": ["number", "null"], "minimum": 0 },
+                "offsetX": { "type": "number" },
+                "offsetY": { "type": "number" },
+                "color": { "type": ["string", "null"], "pattern": "^#[0-9a-fA-F]{8}$" },
+                "token": { "type": ["string", "null"], "description": "设计令牌路径，如 shadows.card" }
+              }
+            },
+            { "type": "null" }
+          ],
+          "description": "阴影；无阴影置 null"
+        },
+        "opacity": { "type": "number", "minimum": 0, "maximum": 1 }
+      }
+    },
+    "text": {
+      "type": "object",
+      "required": ["content"],
+      "properties": {
+        "content": { "type": "string" },
+        "style": {
+          "anyOf": [
+            { "$ref": "#/definitions/textStyle" },
+            { "type": "null" }
+          ],
+          "description": "排版样式；Android 端语义树不携带样式时置 null（§4.3 缺失值规则）"
+        }
+      }
+    },
+    "textStyle": {
+      "type": "object",
+      "properties": {
+        "fontFamily": { "type": ["string", "null"] },
+        "size": { "type": ["number", "null"], "minimum": 0, "description": "字号，单位 sp" },
+        "weight": { "type": ["integer", "null"], "minimum": 100, "maximum": 900, "description": "字重 100-900" },
+        "lineHeight": { "type": ["number", "null"], "minimum": 0 },
+        "color": { "type": ["string", "null"], "pattern": "^#[0-9a-fA-F]{8}$" },
+        "token": { "type": ["string", "null"], "description": "颜色令牌路径，如 colors.textPrimary" },
+        "textStyleToken": { "type": ["string", "null"], "description": "排版令牌路径，如 typography.body" },
+        "align": { "type": ["string", "null"], "enum": ["left", "center", "right", "justify", "start", "end", null] },
+        "letterSpacing": { "type": ["number", "null"] },
+        "decoration": { "type": ["string", "null"], "enum": ["none", "underline", "lineThrough", "overline", null] }
+      }
+    },
+    "state": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "visible": { "type": "boolean" },
+        "selected": { "type": "boolean" },
+        "focused": { "type": "boolean" },
+        "pressed": { "type": "boolean" },
+        "hovered": { "type": "boolean" },
+        "checked": { "type": ["boolean", "null"], "description": "复选/开关类节点有效，非该类节点置 null" },
+        "expanded": { "type": "boolean" },
+        "loading": { "type": "boolean" }
+      }
+    },
+    "content": {
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": { "type": "string", "enum": ["text", "icon", "image", "avatar", "empty", "mixed"] },
+        "source": { "type": ["string", "null"], "description": "逻辑名（图标/图片），非平台路径；如 fire_punch、search" },
+        "size": { "type": ["number", "null"], "minimum": 0, "description": "图标/图片尺寸，单位 dp" }
+      }
+    }
+  }
+}

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  监控应用无障碍服务配置（ADR-416 · 2026-11-26）
+
+  能力声明（与主应用同名配置的区别见注释）：
+  - canTakeScreenshot：截屏（OCR 判据：好友列表 / 闪耀大赛 / 弹窗文本）；
+  - canPerformGestures：手势注入（导航点击 / 长按）；
+  - canRetrieveWindowContent + flagRetrieveInteractiveWindows：**节点读写必需**
+    （搜索框是标准 EditText，可直接 ACTION_SET_TEXT 写入、读回精确校验——
+     主应用 2026-11-26 实机验证：键盘不弹出也能写进去）；
+  - flagIncludeNotImportantViews：**B 端云机必需**。游戏把搜索框标成 NAF="true"
+    （对无障碍不友好），默认被排除在节点树外 ⇒ 服务里 findEditable 恒 null，
+    而 uiautomator dump 能看到（它强制包含 NAF）——2026-11-26 实测靠这条差异定位。
+  - 不声明 eventTypes 过滤：本服务不消费任何界面内容事件（隐私最小化）。
+-->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/spectate_a11y_desc"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagDefault|flagRetrieveInteractiveWindows|flagIncludeNotImportantViews"
+    android:notificationTimeout="100"
+    android:canTakeScreenshot="true"
+    android:canPerformGestures="true"
+    android:canRetrieveWindowContent="true" />

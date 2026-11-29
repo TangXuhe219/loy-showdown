@@ -1,0 +1,294 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Loy Showdown Design Tokens",
+  "description": "跨平台设计令牌 Schema — 统一 React/Compose/ArkTS 的视觉语言",
+  "type": "object",
+  "required": ["version", "colors", "spacing", "borderRadius", "typography", "shadows"],
+  "properties": {
+    "version": {
+      "type": "string",
+      "description": "Tokens 版本号（语义化版本）",
+      "pattern": "^\\d+\\.\\d+$"
+    },
+    "colors": {
+      "type": "object",
+      "description": "颜色令牌（浅色基准，v1.3 起以 Flutter 实际渲染为唯一真相）",
+      "properties": {
+        "primary": { "$ref": "#/definitions/colorToken" },
+        "primaryHover": { "$ref": "#/definitions/colorToken" },
+        "primarySoft": { "$ref": "#/definitions/colorToken" },
+        "secondary": { "$ref": "#/definitions/colorToken" },
+        "accent": { "$ref": "#/definitions/colorToken" },
+        "background": { "$ref": "#/definitions/colorToken" },
+        "backgroundSecondary": { "$ref": "#/definitions/colorToken" },
+        "surface": { "$ref": "#/definitions/colorToken" },
+        "surfaceSecondary": { "$ref": "#/definitions/colorToken" },
+        "surfaceSecondaryStrong": { "$ref": "#/definitions/colorToken" },
+        "navBackground": { "$ref": "#/definitions/colorToken" },
+        "textPrimary": { "$ref": "#/definitions/colorToken" },
+        "textSecondary": { "$ref": "#/definitions/colorToken" },
+        "textTertiary": { "$ref": "#/definitions/colorToken" },
+        "textFourth": { "$ref": "#/definitions/colorToken" },
+        "divider": { "$ref": "#/definitions/colorToken" },
+        "dividerStrong": { "$ref": "#/definitions/colorToken" },
+        "warning": { "$ref": "#/definitions/colorToken" },
+        "warningBg": { "$ref": "#/definitions/colorToken" },
+        "warningBorder": { "$ref": "#/definitions/colorToken" },
+        "error": { "$ref": "#/definitions/colorToken" },
+        "errorBg": { "$ref": "#/definitions/colorToken" },
+        "errorBorder": { "$ref": "#/definitions/colorToken" },
+        "success": { "$ref": "#/definitions/colorToken" },
+        "traitActive": { "$ref": "#/definitions/colorToken" },
+        "traitActiveBg": { "$ref": "#/definitions/colorToken" },
+        "markClear": { "$ref": "#/definitions/colorToken" },
+        "type": {
+          "type": "object",
+          "description": "18 系属性颜色（Flutter typeBrandColors，仅限数据可视化/属性标识）",
+          "properties": {
+            "description": { "type": "string" }
+          },
+          "additionalProperties": { "$ref": "#/definitions/colorToken" }
+        }
+      },
+      "additionalProperties": { "$ref": "#/definitions/colorToken" }
+    },
+    "colorsDark": {
+      "type": "object",
+      "description": "暗色调色板（v1.3 新增，镜像 Flutter 暗色 ThemeData；Web 消费 [data-theme=dark]）",
+      "properties": {
+        "type": {
+          "type": "object",
+          "description": "18 系属性色暗色版（Flutter typeBrandColorsDark，提亮 L+12-15%）",
+          "properties": {
+            "description": { "type": "string" }
+          },
+          "additionalProperties": { "$ref": "#/definitions/colorToken" }
+        }
+      },
+      "additionalProperties": { "$ref": "#/definitions/colorToken" }
+    },
+    "spacing": {
+      "type": "object",
+      "description": "间距令牌",
+      "additionalProperties": { "$ref": "#/definitions/dimensionToken" }
+    },
+    "borderRadius": {
+      "type": "object",
+      "description": "圆角令牌",
+      "additionalProperties": { "$ref": "#/definitions/dimensionToken" }
+    },
+    "typography": {
+      "type": "object",
+      "description": "排版令牌",
+      "properties": {
+        "fontFamily": { "$ref": "#/definitions/fontFamilyToken" }
+      },
+      "additionalProperties": { "$ref": "#/definitions/typographyToken" }
+    },
+    "shadows": {
+      "type": "object",
+      "description": "阴影令牌",
+      "additionalProperties": { "$ref": "#/definitions/shadowToken" }
+    },
+    "animation": {
+      "type": "object",
+      "description": "动画令牌",
+      "properties": {
+        "durationMicro": { "$ref": "#/definitions/durationToken" },
+        "durationFast": { "$ref": "#/definitions/durationToken" },
+        "collapse": { "$ref": "#/definitions/durationToken" },
+        "durationNormal": { "$ref": "#/definitions/durationToken" },
+        "durationSlow": { "$ref": "#/definitions/durationToken" },
+        "durationSwitch": { "$ref": "#/definitions/durationToken" },
+        "easing": { "$ref": "#/definitions/easingToken" },
+        "easingEnter": { "$ref": "#/definitions/easingToken" },
+        "easingExit": { "$ref": "#/definitions/easingToken" },
+        "easingMove": { "$ref": "#/definitions/easingToken" },
+        "liftHover": {
+          "allOf": [{ "$ref": "#/definitions/tokenBase" }],
+          "properties": {
+            "value": { "type": "number" },
+            "type": { "enum": ["px"] },
+            "unit": { "type": "string", "enum": ["px"] }
+          },
+          "description": "悬停抬升位移（px）。TS 侧输出裸值供算术拼接，CSS 侧输出 --loy-motion-lift-hover"
+        },
+        "scaleEnter": {
+          "allOf": [{ "$ref": "#/definitions/tokenBase" }],
+          "properties": {
+            "value": { "type": "number" },
+            "type": { "enum": ["number"] }
+          },
+          "description": "弹层进场起始缩放（无单位倍率）"
+        }
+      }
+    },
+    "icon": {
+      "type": "object",
+      "description": "图标几何令牌（HarmonyOS 图标规范，v1.3 从 Flutter HarmonyIconMetrics 抽取）",
+      "additionalProperties": { "$ref": "#/definitions/dimensionToken" }
+    },
+    "dimensions": {
+      "type": "object",
+      "description": "组件/布局尺寸令牌（v1.3 从 Flutter AppDimensions 抽取）",
+      "additionalProperties": { "$ref": "#/definitions/dimensionToken" }
+    },
+    "breakpoints": {
+      "type": "object",
+      "description": "响应式断点令牌（v1.5 新增，对齐 Flutter lib/theme/responsive.dart Breakpoints / M3 WindowClass）：各端禁用硬编码断点数值，响应式列数/栅格一律消费本组。",
+      "properties": {
+        "description": { "type": "string" }
+      },
+      "additionalProperties": { "$ref": "#/definitions/dimensionToken" }
+    },
+    "cardGrid": {
+      "type": "object",
+      "description": "精灵网格/卡片令牌（v1.5 新增：固定列数 + 尺寸 + 随卡片宽度自适应的流式字号 fluidType）",
+      "properties": {
+        "description": { "type": "string" }
+      },
+      "additionalProperties": {
+        "anyOf": [
+          { "$ref": "#/definitions/dimensionToken" },
+          { "$ref": "#/definitions/fluidTypeToken" }
+        ]
+      }
+    },
+    "listCard": {
+      "type": "object",
+      "description": "多条件结果列表卡令牌（v1.5 新增：主卡头像 + 特性/技能子卡结构尺寸）",
+      "properties": {
+        "description": { "type": "string" }
+      },
+      "additionalProperties": { "$ref": "#/definitions/dimensionToken" }
+    },
+    "toolbar": {
+      "type": "object",
+      "description": "图鉴工具栏按钮令牌（v1.5 新增：搜索/条件筛选/清除/排序等控件尺寸）",
+      "properties": {
+        "description": { "type": "string" }
+      },
+      "additionalProperties": { "$ref": "#/definitions/dimensionToken" }
+    },
+    "speedTier": {
+      "type": "object",
+      "description": "速度线五档分级色（v1.7 新增：Web TIER_COLORS 与 Android 双端复制散落收敛；low 档消费方引 colors.primary）",
+      "properties": {
+        "description": { "type": "string" }
+      },
+      "additionalProperties": { "$ref": "#/definitions/colorToken" }
+    },
+    "battleState": {
+      "type": "object",
+      "description": "战斗语义状态色（v1.8 新增：双端 Material 系散落硬编码收敛，固定不随主题）",
+      "properties": {
+        "description": { "type": "string" }
+      },
+      "additionalProperties": { "$ref": "#/definitions/colorToken" }
+    },
+    "typeBackground": {
+      "type": "object",
+      "description": "18 系属性浅色背景 + 暗色 chip 底（v1.8 新增：Flutter typeSurfaceColors 手工移植值，非可推导合成）",
+      "properties": {
+        "description": { "type": "string" }
+      },
+      "additionalProperties": { "$ref": "#/definitions/colorToken" }
+    },
+    "ranking": {
+      "type": "object",
+      "description": "排名/奖牌语义色（v1.13 新增，ADR-072：数据可视化域，对齐 Flutter _medalColors，固定不随主题）",
+      "properties": {
+        "description": { "type": "string" }
+      },
+      "additionalProperties": { "$ref": "#/definitions/colorToken" }
+    },
+    "overlay": {
+      "type": "object",
+      "description": "浮窗域语义色（v1.13 新增，ADR-072：压在游戏上的独立深色视觉语境，固定不随主题）",
+      "properties": {
+        "description": { "type": "string" }
+      },
+      "additionalProperties": { "$ref": "#/definitions/colorToken" }
+    }
+  },
+  "definitions": {
+    "tokenBase": {
+      "type": "object",
+      "required": ["value", "type"],
+      "properties": {
+        "value": { "description": "令牌值" },
+        "type": { 
+          "type": "string",
+          "description": "令牌类型",
+          "enum": ["color", "dimension", "typography", "shadow", "duration", "easing", "fontFamily", "fluidType"]
+        },
+        "description": { "type": "string", "description": "可选的用途说明" }
+      }
+    },
+    "colorToken": {
+      "allOf": [{ "$ref": "#/definitions/tokenBase" }],
+      "properties": {
+        "value": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$|^rgba\\(.*\\)$" },
+        "type": { "enum": ["color"] }
+      }
+    },
+    "dimensionToken": {
+      "allOf": [{ "$ref": "#/definitions/tokenBase" }],
+      "properties": {
+        "value": { "type": "number", "minimum": 0 },
+        "type": { "enum": ["dimension"] }
+      }
+    },
+    "typographyToken": {
+      "allOf": [{ "$ref": "#/definitions/tokenBase" }],
+      "properties": {
+        "value": {
+          "type": "object",
+          "required": ["fontSize", "fontWeight"],
+          "properties": {
+            "fontSize": { "type": "number", "minimum": 1 },
+            "fontWeight": { "type": "integer", "minimum": 100, "maximum": 900 },
+            "lineHeight": { "type": "number", "minimum": 1.0 }
+          }
+        },
+        "type": { "enum": ["typography"] }
+      }
+    },
+    "shadowToken": {
+      "allOf": [{ "$ref": "#/definitions/tokenBase" }],
+      "properties": {
+        "value": { "type": "string" },
+        "type": { "enum": ["shadow"] }
+      }
+    },
+    "fluidTypeToken": {
+      "allOf": [{ "$ref": "#/definitions/tokenBase" }],
+      "properties": {
+        "value": { "type": "string", "description": "CSS clamp() 流式字号表达式（如 clamp(8px, 2.6cqi, 9px)）" },
+        "type": { "enum": ["fluidType"] }
+      }
+    },
+    "fontFamilyToken": {
+      "allOf": [{ "$ref": "#/definitions/tokenBase" }],
+      "properties": {
+        "value": { "type": "string", "description": "字体族回退链（如 'HarmonyOS Sans', sans-serif）" },
+        "type": { "enum": ["fontFamily"] }
+      }
+    },
+    "durationToken": {
+      "allOf": [{ "$ref": "#/definitions/tokenBase" }],
+      "properties": {
+        "value": { "type": "integer", "minimum": 0 },
+        "type": { "enum": ["duration"] },
+        "unit": { "type": "string", "enum": ["ms", "s"] }
+      }
+    },
+    "easingToken": {
+      "allOf": [{ "$ref": "#/definitions/tokenBase" }],
+      "properties": {
+        "value": { "type": "string" },
+        "type": { "enum": ["easing"] }
+      }
+    }
+  }
+}

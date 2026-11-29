@@ -1,0 +1,71 @@
+{
+  "summary": {
+    "platform": "web",
+    "page": "follow_list_page",
+    "url": "http://localhost:1421/follow/u1",
+    "total": 7,
+    "passed": 7,
+    "failed": 0,
+    "skipped": 0,
+    "pass_rate": "100.0%"
+  },
+  "results": [
+    {
+      "id": "element:follow_title",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:follow_tabs",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:follow_list",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "order:follow_title_before_follow_tabs",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 76 → 118"
+    },
+    {
+      "id": "order:follow_tabs_before_follow_list",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 118 → 172"
+    },
+    {
+      "id": "rel_tabs_below_title",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "follow_tabs(顶 118) 在 follow_title(底 106) 之下"
+    },
+    {
+      "id": "rel_list_below_tabs",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "follow_list(顶 172) 在 follow_tabs(底 160) 之下"
+    }
+  ],
+  "generated_at": "2026-08-22T15:05:15.213Z"
+}

@@ -1,0 +1,363 @@
+{
+  "schema_version": 1,
+  "eval_set": "pethead_form_discrimination",
+  "code_revision": "55f45b39",
+  "code_version": "0.1.0",
+  "masked_template_count": 1053,
+  "same_source_template_count": 1053,
+  "head_big_template_count": 0,
+  "total": 8,
+  "top1_hits": 2,
+  "top1_rate": 0.25,
+  "top5_hits": 4,
+  "top5_rate": 0.5,
+  "soft_threshold": 0.95,
+  "hard_threshold": 0.98,
+  "soft_required_hits": 8,
+  "hard_required_hits": 8,
+  "fallback_violations": 4,
+  "frame_time_ms_total": 229.757,
+  "frame_time_ms_mean": 28.719625,
+  "verdict": "fail",
+  "cases": [
+    {
+      "id": "32-1-3138",
+      "category": "same_color_diff_form",
+      "expected_pet": "化蝶",
+      "expected_form": "",
+      "top1_correct": false,
+      "top5_contains": true,
+      "masked_top1_pet": "化蝶",
+      "masked_top1_form": "幽冥眼的样子",
+      "masked_top1_score": 0.892201,
+      "frame_time_ms": 22.0036,
+      "engine_success": true,
+      "engine_from_same_source": false,
+      "engine_confidence": 0.892201,
+      "engine_pet": "化蝶",
+      "engine_form": "幽冥眼的样子",
+      "fallback_violation": true,
+      "top5": [
+        {
+          "pet_name": "化蝶",
+          "form": "幽冥眼的样子",
+          "score": 0.892201,
+          "from_same_source": false
+        },
+        {
+          "pet_name": "化蝶",
+          "form": "",
+          "score": 0.838576,
+          "from_same_source": false
+        },
+        {
+          "pet_name": "化蝶",
+          "form": "喵喵的样子",
+          "score": 0.838576,
+          "from_same_source": false
+        },
+        {
+          "pet_name": "化蝶",
+          "form": "奇丽花的样子",
+          "score": 0.82246,
+          "from_same_source": false
+        },
+        {
+          "pet_name": "半朽蜜果灵",
+          "form": "",
+          "score": 0.744178,
+          "from_same_source": false
+        }
+      ],
+      "note": "样例为化蝶异色(_yise)资源，模板库无对应条目，详见 dataCaveats[0]。"
+    },
+    {
+      "id": "32-3470",
+      "category": "same_color_diff_form",
+      "expected_pet": "化蝶",
+      "expected_form": "幽冥眼的样子",
+      "top1_correct": true,
+      "top5_contains": true,
+      "masked_top1_pet": "化蝶",
+      "masked_top1_form": "幽冥眼的样子",
+      "masked_top1_score": 0.912707,
+      "frame_time_ms": 20.1501,
+      "engine_success": true,
+      "engine_from_same_source": false,
+      "engine_confidence": 0.912707,
+      "engine_pet": "化蝶",
+      "engine_form": "幽冥眼的样子",
+      "fallback_violation": false,
+      "top5": [
+        {
+          "pet_name": "化蝶",
+          "form": "幽冥眼的样子",
+          "score": 0.912707,
+          "from_same_source": false
+        },
+        {
+          "pet_name": "化蝶",
+          "form": "奇丽花的样子",
+          "score": 0.865341,
+          "from_same_source": false
+        },
+        {
+          "pet_name": "化蝶",
+          "form": "",
+          "score": 0.851634,
+          "from_same_source": false
+        },
+        {
+          "pet_name": "化蝶",
+          "form": "喵喵的样子",
+          "score": 0.851634,
+          "from_same_source": false
+        },
+        {
+          "pet_name": "半朽蜜果灵",
+          "form": "",
+          "score": 0.734589,
+          "from_same_source": false
+        }
+      ]
+    },
+    {
+      "id": "32-3471",
+      "category": "same_color_diff_form",
+      "expected_pet": "化蝶",
+      "expected_form": "喵喵的样子",
+      "top1_correct": false,
+      "top5_contains": true,
+      "masked_top1_pet": "化蝶",
+      "masked_top1_form": "幽冥眼的样子",
+      "masked_top1_score": 0.921032,
+      "frame_time_ms": 19.764,
+      "engine_success": true,
+      "engine_from_same_source": false,
+      "engine_confidence": 0.921032,
+      "engine_pet": "化蝶",
+      "engine_form": "幽冥眼的样子",
+      "fallback_violation": true,
+      "top5": [
+        {
+          "pet_name": "化蝶",
+          "form": "幽冥眼的样子",
+          "score": 0.921032,
+          "from_same_source": false
+        },
+        {
+          "pet_name": "化蝶",
+          "form": "",
+          "score": 0.911902,
+          "from_same_source": false
+        },
+        {
+          "pet_name": "化蝶",
+          "form": "喵喵的样子",
+          "score": 0.911902,
+          "from_same_source": false
+        },
+        {
+          "pet_name": "化蝶",
+          "form": "奇丽花的样子",
+          "score": 0.901072,
+          "from_same_source": false
+        },
+        {
+          "pet_name": "波多西",
+          "form": "",
+          "score": 0.744883,
+          "from_same_source": false
+        }
+      ]
+    },
+    {
+      "id": "32-3472",
+      "category": "same_color_diff_form",
+      "expected_pet": "化蝶",
+      "expected_form": "奇丽花的样子",
+      "top1_correct": true,
+      "top5_contains": true,
+      "masked_top1_pet": "化蝶",
+      "masked_top1_form": "奇丽花的样子",
+      "masked_top1_score": 0.927418,
+      "frame_time_ms": 19.7406,
+      "engine_success": true,
+      "engine_from_same_source": false,
+      "engine_confidence": 0.927418,
+      "engine_pet": "化蝶",
+      "engine_form": "奇丽花的样子",
+      "fallback_violation": false,
+      "top5": [
+        {
+          "pet_name": "化蝶",
+          "form": "奇丽花的样子",
+          "score": 0.927418,
+          "from_same_source": false
+        },
+        {
+          "pet_name": "化蝶",
+          "form": "幽冥眼的样子",
+          "score": 0.879866,
+          "from_same_source": false
+        },
+        {
+          "pet_name": "化蝶",
+          "form": "",
+          "score": 0.855756,
+          "from_same_source": false
+        },
+        {
+          "pet_name": "化蝶",
+          "form": "喵喵的样子",
+          "score": 0.855756,
+          "from_same_source": false
+        },
+        {
+          "pet_name": "蓝珠天鹅",
+          "form": "",
+          "score": 0.786789,
+          "from_same_source": false
+        }
+      ]
+    },
+    {
+      "id": "44-3042",
+      "category": "same_form_diff_color",
+      "expected_pet": "卡瓦重",
+      "expected_form": "草地附近的样子",
+      "top1_correct": false,
+      "top5_contains": false,
+      "masked_top1_pet": "",
+      "masked_top1_form": "",
+      "masked_top1_score": 0.0,
+      "frame_time_ms": 58.7027,
+      "engine_success": false,
+      "engine_from_same_source": false,
+      "engine_confidence": 0.0,
+      "engine_pet": "",
+      "engine_form": "",
+      "fallback_violation": false,
+      "top5": []
+    },
+    {
+      "id": "44-3294",
+      "category": "same_form_diff_color",
+      "expected_pet": "卡瓦重",
+      "expected_form": "火山附近的样子",
+      "top1_correct": false,
+      "top5_contains": false,
+      "masked_top1_pet": "半朽蜜果灵",
+      "masked_top1_form": "",
+      "masked_top1_score": 0.942994,
+      "frame_time_ms": 16.3669,
+      "engine_success": true,
+      "engine_from_same_source": false,
+      "engine_confidence": 0.942994,
+      "engine_pet": "半朽蜜果灵",
+      "engine_form": "",
+      "fallback_violation": true,
+      "top5": [
+        {
+          "pet_name": "半朽蜜果灵",
+          "form": "",
+          "score": 0.942994,
+          "from_same_source": false
+        },
+        {
+          "pet_name": "半朽蜜果灵",
+          "form": "",
+          "score": 0.942942,
+          "from_same_source": false
+        },
+        {
+          "pet_name": "贝古斯",
+          "form": "",
+          "score": 0.786509,
+          "from_same_source": false
+        },
+        {
+          "pet_name": "火红尾",
+          "form": "",
+          "score": 0.774042,
+          "from_same_source": false
+        },
+        {
+          "pet_name": "火红尾",
+          "form": "",
+          "score": 0.768492,
+          "from_same_source": false
+        }
+      ]
+    },
+    {
+      "id": "44-3295",
+      "category": "same_form_diff_color",
+      "expected_pet": "卡瓦重",
+      "expected_form": "沙地附近的样子",
+      "top1_correct": false,
+      "top5_contains": false,
+      "masked_top1_pet": "飞飞钥",
+      "masked_top1_form": "",
+      "masked_top1_score": 1.0,
+      "frame_time_ms": 16.5639,
+      "engine_success": true,
+      "engine_from_same_source": false,
+      "engine_confidence": 1.0,
+      "engine_pet": "飞飞钥",
+      "engine_form": "",
+      "fallback_violation": true,
+      "top5": [
+        {
+          "pet_name": "飞飞钥",
+          "form": "",
+          "score": 1.0,
+          "from_same_source": false
+        },
+        {
+          "pet_name": "叮叮卯",
+          "form": "",
+          "score": 1.0,
+          "from_same_source": false
+        },
+        {
+          "pet_name": "乖乖鹄",
+          "form": "",
+          "score": 0.816087,
+          "from_same_source": false
+        },
+        {
+          "pet_name": "治愈兔",
+          "form": "",
+          "score": 0.692392,
+          "from_same_source": false
+        },
+        {
+          "pet_name": "雪豆丁",
+          "form": "",
+          "score": 0.651411,
+          "from_same_source": false
+        }
+      ]
+    },
+    {
+      "id": "44-3296",
+      "category": "same_form_diff_color",
+      "expected_pet": "卡瓦重",
+      "expected_form": "雪山附近的样子",
+      "top1_correct": false,
+      "top5_contains": false,
+      "masked_top1_pet": "",
+      "masked_top1_form": "",
+      "masked_top1_score": 0.0,
+      "frame_time_ms": 56.4652,
+      "engine_success": false,
+      "engine_from_same_source": false,
+      "engine_confidence": 0.0,
+      "engine_pet": "",
+      "engine_form": "",
+      "fallback_violation": false,
+      "top5": []
+    }
+  ]
+}

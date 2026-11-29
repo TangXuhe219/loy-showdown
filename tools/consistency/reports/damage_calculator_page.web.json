@@ -1,0 +1,127 @@
+{
+  "summary": {
+    "platform": "web",
+    "page": "damage_calculator_page",
+    "url": "http://localhost:1421/calculator",
+    "total": 14,
+    "passed": 7,
+    "failed": 0,
+    "skipped": 7,
+    "pass_rate": "50.0%"
+  },
+  "results": [
+    {
+      "id": "element:appbar",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:my_side",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:enemy_side",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:result",
+      "type": "element",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "条件元素未出现（我方有精灵且敌方已选目标）"
+    },
+    {
+      "id": "element:pet_picker",
+      "type": "element",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "条件元素未出现（正在选择槽位精灵（浮层））"
+    },
+    {
+      "id": "element:skill_picker",
+      "type": "element",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "条件元素未出现（正在选择技能（浮层））"
+    },
+    {
+      "id": "order:result",
+      "type": "order",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "无法定位（not-found），顺序无法校验"
+    },
+    {
+      "id": "order:pet_picker",
+      "type": "order",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "无法定位（not-found），顺序无法校验"
+    },
+    {
+      "id": "order:skill_picker",
+      "type": "order",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "无法定位（not-found），顺序无法校验"
+    },
+    {
+      "id": "order:appbar_before_my_side",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 72 → 120"
+    },
+    {
+      "id": "order:my_side_before_enemy_side",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 120 → 120"
+    },
+    {
+      "id": "rel_panels_below_appbar",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "my_side(顶 120) 在 appbar(底 108) 之下"
+    },
+    {
+      "id": "rel_side_panels_row",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "同一行"
+    },
+    {
+      "id": "rel_result_below_panels",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": false,
+      "skipped": true,
+      "message": "无法定位 result（not-found）"
+    }
+  ],
+  "generated_at": "2026-08-22T16:40:52.101Z"
+}

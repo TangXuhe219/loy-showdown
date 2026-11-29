@@ -1,0 +1,12 @@
+{
+  "page_id": "article_zone_page",
+  "platform": "web",
+  "page_path": "/articles",
+  "ready_selector": "[data-testid=article_search]",
+  "locators": {
+    "article_search": { "sel": "[data-testid=article_search]" },
+    "article_categories": { "sel": "[data-testid=article_categories]" },
+    "article_empty": { "sel": "[data-testid=article_empty]", "note": "列表为空时显示" },
+    "article_loading": { "sel": "[data-testid=article_loading]", "note": "加载中显示" }
+  }
+}

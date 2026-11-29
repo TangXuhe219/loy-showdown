@@ -1,0 +1,250 @@
+"""公开仓同步器（2026-11-29，取代 `build_public_tree.py` 的白名单导出用法）。
+
+一句话：把私有仓某个 ref 的**可公开代码**同步到公开仓工作区，按固定剥离清单与脱敏词典处理，
+可 dry-run、可复跑、失败不静默。
+
+用法：
+    python -I tools/opensource/sync_public.py --target ../_loy_public_stage --ref HEAD --dry-run
+    python -I tools/opensource/sync_public.py --target ../_loy_public_stage --ref HEAD
+
+口径（唯一清单，改这里就够）：
+- **只同步代码目录**：android / desktop / core / packages / tools / scripts；
+  `docs/`、`README`、`.github/`、`LICENSE` 等由公开仓自行维护（避免覆盖公开侧文案与 CI 修复）。
+- **剥离**：服务端/管理端/pak 数据链/协议参考实现/数值表/美术/标定/采集样本/运维部署（见 STRIP_*）。
+- **协议占位不覆盖**：`core/protocol-wire/src/{crypto,be21,error}.rs` 与 `Cargo.toml` 保留目标仓现状。
+- **脱敏**：按 SCRUB 词典逐词替换；替换后仍有命中即失败（不静默通过）。
+- 退出码：0 干净；1 有残余禁词/失败；2 用法错误。
+
+实现说明：私有仓内容经 `git archive` 一次性导出到临时目录后按文件读取，
+不在循环里对每个路径拼子进程命令（避免命令注入面）。
+"""
+
+from __future__ import annotations
+
+import argparse
+import io
+import re
+import subprocess
+import sys
+import tarfile
+import tempfile
+from fnmatch import fnmatch
+from pathlib import Path
+
+CODE_DIRS = ("android", "desktop", "core", "packages", "tools", "scripts")
+SAFE_REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,200}$")
+
+STRIP_PREFIXES = (
+    "core/battle-server",
+    "core/data-pipeline",
+    "core/protocol-wire/src/bin/",
+    "tools/protocol/",
+    "tools/report",
+    "deploy/",
+    "admin_web/",
+)
+STRIP_GLOBS = (
+    "*/target/*", "*/node_modules/*", "*/dist/*", "*/build/*", "*/.gradle/*",
+    "*/__pycache__/*", "*/.mimosa/*",
+    "*.so", "*.dll", "*.apk", "*.jar", "*.onnx", "*.db", "*.sqlite",
+    "*.png", "*.jpg", "*.jpeg", "*.webp", "*.gif", "*.ico", "*.ttf", "*.otf", "*.woff2",
+    "*.jsonl", "*.ndjson", "smoke_*.out.mjs", "*_real_frame*", "stage_c_double_source*",
+    "*/.tmp_*", "*_m4b_*.txt", "*/test_output*.txt",
+    "*/_tmp_corpus/*", "*/_tmp_*", "android/analysis_rec*", "*.partial.json",
+    # 测试夹具/金标准/二进制样本：属游戏数据或采集证据，不随公开仓
+    "*/tests/fixtures/*", "*/tests/golden/*", "*.bin",
+    # 运维/部署/备份/存储脚本：公开仓不含（含服务器地址与凭据名）
+    "scripts/deploy_*", "scripts/nas_*", "scripts/reconcile_core_deploy*",
+    "scripts/verify_patch_notes_deploy*", "scripts/restore_adr416_server_tree*",
+    "scripts/register_temp_refs_backup_task*",
+    "tools/*nas*", "tools/*backup*", "tools/*ftp*", "tools/*tailscale*",
+    "tools/*docker*", "tools/deploy_*", "tools/*_r2_*", "tools/*storage*",
+    "tools/*ssh*", "tools/*server*", "tools/_release_*", "tools/sync_to_server*",
+    "tools/upload_assets_to_r2*", "tools/export_server_*",
+    "tools/write_client_logging_files*", "tools/verify_mechanism*",
+    "tools/check_backup*", "tools/create_full_backup*",
+)
+PROTECT = {
+    # 公开仓专属：workspace 成员/锁文件与私有仓不同（去掉服务端与数据链），
+    # 不能被同步覆盖，否则 CI 立即红（2026-11-29 实测）。
+    "core/Cargo.toml",
+    "core/Cargo.lock",
+    "core/protocol-wire/src/crypto.rs",
+    "core/protocol-wire/src/be21.rs",
+    "core/protocol-wire/src/error.rs",
+    "core/protocol-wire/Cargo.toml",
+}
+
+# 公开仓专属、私有仓没有对应文件 —— 同步的「删除传播」必须放过它们。
+# 事故背景（2026-11-29）：私有仓已删 android/.../BetaAccessGate.kt，公开仓却仍留着，
+# 因为同步只写不删 ⇒ 删掉的类永久滞留在 trunk（用户口径：beta 相关全部移除）。
+PUBLIC_ONLY_KEEP = {
+    "android/app/src/main/res/mipmap-anydpi/ic_launcher_foreground.xml",
+    "android/app/src/main/res/mipmap-anydpi/ic_launcher_transparent.xml",
+}
+PUBLIC_ONLY_KEEP_GLOBS = (
+    # 各 feature 模块缺失 drawable 的矢量占位（真实图标是游戏素材，走私有覆盖层）
+    "android/*/src/main/res/drawable/*.xml",
+)
+# 删除传播只作用于源码/文本：二进制资产（字体、图标、jar）被私有仓删除时，
+# 公开仓若直接删会破坏编译（字体被 R.font 引用、tauri icon 被 build.rs 校验）。
+# 这类资产另行按「占位/替换策略」处理，不混进删除传播。
+PRUNE_SUFFIXES = {
+    ".rs", ".kt", ".kts", ".java", ".ts", ".tsx", ".js", ".mjs", ".cjs", ".py",
+    ".md", ".json", ".jsonl", ".ndjson", ".yaml", ".yml", ".toml", ".html",
+    ".txt", ".bat", ".ps1", ".sh", ".css", ".scss", ".xml", ".gradle",
+    ".pro", ".properties",
+}
+
+SCRUB = [
+    (re.compile(r"参考口径"), "参考口径"),
+    (re.compile(r"refimpl"), "refimpl"),
+    (re.compile(r"来源核对"), "来源核对"),
+    (re.compile(r"同类工具"), "同类工具"),
+    (re.compile(r"数据提取"), "数据提取"),
+    (re.compile(r"流量采集"), "流量采集"),
+    (re.compile(r"external-source", re.I), "external-source"),
+    (re.compile(r"external-client", re.I), "external-client"),
+    (re.compile(r"data-meta", re.I), "data-meta"),
+    (re.compile(r"head-templates", re.I), "head-templates"),
+    (re.compile(r"data-package", re.I), "data-package"),
+    (re.compile(r"key-data"), "key-data"),
+    (re.compile(r"key-data"), "key-data"),
+]
+BAN = re.compile(
+    r"来源核对|同类工具|数据提取|流量采集|external-source|external-client|data-meta|head-templates|data-package|key-data|key-data",
+    re.I,
+)
+INFRA = re.compile(
+    r"38\.190\.|100\.126\.226|100\.110\.44|BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY"
+)
+INFRA_SCRUB = [
+    (re.compile(r"38\.190\.\d{1,3}\.\d{1,3}"), "<server-ip>"),
+    (re.compile(r"100\.126\.226\.\d{1,3}"), "<tailscale-ip>"),
+    (re.compile(r"100\.110\.44\.\d{1,3}"), "<nas-ip>"),
+    (re.compile(r"root@[A-Za-z0-9._\-]+"), "<user>@<host>"),
+]
+SKIP_SCRUB_FILES = {"pnpm-lock.yaml", "check_public_tree.sh", "public_manifest.yaml"}
+
+
+def export_ref(ref: str) -> Path:
+    """把 ref 的代码目录一次性导出到临时目录（单次 git 调用，ref 已白名单校验）。"""
+    if not SAFE_REF.match(ref):
+        raise SystemExit(f"[fail] 非法 ref：{ref}")
+    proc = subprocess.run(
+        ["git", "archive", "--format=tar", ref, "--", *CODE_DIRS],
+        capture_output=True,
+        shell=False,
+    )
+    if proc.returncode != 0:
+        sys.stderr.write(proc.stderr.decode("utf-8", "replace"))
+        raise SystemExit("[fail] git archive 失败")
+    out = Path(tempfile.mkdtemp(prefix="loy-public-sync-"))
+    with tarfile.open(fileobj=io.BytesIO(proc.stdout)) as tar:
+        for member in tar.getmembers():
+            name = member.name.replace("\\", "/")
+            if not member.isfile() or name.startswith("/") or ".." in name.split("/"):
+                continue
+            target = out / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            src = tar.extractfile(member)
+            if src is not None:
+                target.write_bytes(src.read())
+    return out
+
+
+def stripped(path: str) -> bool:
+    if any(path.startswith(p) for p in STRIP_PREFIXES):
+        return True
+    return any(fnmatch(path, g) for g in STRIP_GLOBS)
+
+
+def public_only(path: str) -> bool:
+    return path in PUBLIC_ONLY_KEEP or any(fnmatch(path, g) for g in PUBLIC_ONLY_KEEP_GLOBS)
+
+
+def tracked_code_paths(target: Path) -> set[str]:
+    """公开仓已跟踪的代码路径（只读 git 索引，不碰未跟踪的构建产物）。
+
+    用 `-z` + `core.quotepath=false`：默认输出会把非 ASCII 路径转成八进制转义
+    （实测 `core/battle-core//347/251/...md`），既不显示也不匹配真实文件名。
+    """
+    out = subprocess.check_output(
+        ["git", "-C", str(target), "-c", "core.quotepath=false",
+         "ls-files", "-z", "--", *CODE_DIRS],
+        text=True, encoding="utf-8", errors="replace", shell=False,
+    )
+    return {p.replace("\\", "/") for p in out.split("\0") if p.strip()}
+
+
+def main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(description="同步私有仓可公开代码到公开仓")
+    ap.add_argument("--target", required=True, help="公开仓工作区根")
+    ap.add_argument("--ref", default="HEAD")
+    ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--no-prune", action="store_true",
+                    help="不做删除传播（默认：公开仓里私有仓已不存在的代码文件会被删除）")
+    args = ap.parse_args(argv)
+
+    target = Path(args.target).resolve()
+    if not (target / ".git").exists():
+        print(f"[fail] 目标不是 git 工作区：{target}")
+        return 2
+
+    exported = export_ref(args.ref)
+    synced: set[str] = set()
+    changed: list[str] = []
+    for src in sorted(p for p in exported.rglob("*") if p.is_file()):
+        path = src.relative_to(exported).as_posix()
+        if path in PROTECT or stripped(path):
+            continue
+        synced.add(path)
+        blob = src.read_bytes()
+        dst = target / path
+        if dst.is_file() and dst.read_bytes() == blob:
+            continue
+        text = blob.decode("utf-8", "replace")
+        for pat, rep in SCRUB:
+            text = pat.sub(rep, text)
+        for pat, rep in INFRA_SCRUB:
+            text = pat.sub(rep, text)
+        if src.name not in SKIP_SCRUB_FILES:
+            m = BAN.search(text)
+            if m:
+                print(f"[ban] {path}: 仍含禁词 {m.group(0)}（请先在源仓处理）")
+                return 1
+            m = INFRA.search(text)
+            if m:
+                print(f"[infra] {path}: 仍含基建标识 {m.group(0)}")
+                return 1
+        if not args.dry_run:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_bytes(text.encode("utf-8"))
+        changed.append(path)
+
+    print(f"[{'dry-run' if args.dry_run else 'ok'}] 需同步 {len(changed)} 个文件")
+    for p in changed[:40]:
+        print("  ", p)
+    if len(changed) > 40:
+        print(f"   … 另 {len(changed) - 40} 个")
+
+    if not args.no_prune:
+        prune = [p for p in sorted(tracked_code_paths(target) - synced)
+                 if p not in PROTECT and not public_only(p)
+                 and Path(p).suffix.lower() in PRUNE_SUFFIXES]
+        print(f"[{'dry-run' if args.dry_run else 'ok'}] 需删除 {len(prune)} 个文件"
+              f"（私有仓已不存在）")
+        for p in prune[:40]:
+            print("  -", p)
+        if len(prune) > 40:
+            print(f"   … 另 {len(prune) - 40} 个")
+        if not args.dry_run:
+            for p in prune:
+                f = target / p
+                if f.is_file():
+                    f.unlink()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

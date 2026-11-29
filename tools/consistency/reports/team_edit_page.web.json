@@ -1,0 +1,191 @@
+{
+  "summary": {
+    "platform": "web",
+    "page": "team_edit_page",
+    "url": "http://localhost:1421/teams/team_seed_1",
+    "total": 22,
+    "passed": 20,
+    "failed": 0,
+    "skipped": 2,
+    "pass_rate": "90.9%"
+  },
+  "results": [
+    {
+      "id": "element:back_link",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:team_name",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:slots_card",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:slot_item",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:tags_desc_card",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:save_button",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:cancel_button",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:slot_edit_panel",
+      "type": "element",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "条件元素未出现（选中已填充槽位（默认未选中 → 不显示））"
+    },
+    {
+      "id": "order:slot_edit_panel",
+      "type": "order",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "无法定位（not-found），顺序无法校验"
+    },
+    {
+      "id": "order:back_link_before_team_name",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 79 → 107"
+    },
+    {
+      "id": "order:team_name_before_slots_card",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 107 → 166"
+    },
+    {
+      "id": "order:slots_card_before_slot_item",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 166 → 225"
+    },
+    {
+      "id": "order:slot_item_before_tags_desc_card",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 225 → 418.671875"
+    },
+    {
+      "id": "order:tags_desc_card_before_save_button",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 418.671875 → 629.671875"
+    },
+    {
+      "id": "order:save_button_before_cancel_button",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 629.671875 → 629.671875"
+    },
+    {
+      "id": "rel_slots_contains_magic",
+      "type": "relation",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "slots_card 包含 magic_select"
+    },
+    {
+      "id": "rel_slots_contains_item",
+      "type": "relation",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "slots_card 包含 slot_item"
+    },
+    {
+      "id": "rel_tags_contains_desc",
+      "type": "relation",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "tags_desc_card 包含 team_description"
+    },
+    {
+      "id": "rel_name_below_back",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "team_name(顶 107) 在 back_link(底 94) 之下"
+    },
+    {
+      "id": "rel_slots_below_name",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "slots_card(顶 166) 在 team_name(底 154) 之下"
+    },
+    {
+      "id": "rel_tags_below_slots",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "tags_desc_card(顶 419) 在 slots_card(底 407) 之下"
+    },
+    {
+      "id": "rel_save_below_tags",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "save_button(顶 630) 在 tags_desc_card(底 618) 之下"
+    }
+  ],
+  "generated_at": "2026-08-22T15:55:35.963Z"
+}

@@ -1,0 +1,163 @@
+e: file:///D:/VScodeWorkspace/loy_showdown/android/feature/battle-ui/src/main/java/com/loyshowdown/feature/battleui/OnlineBattleScreen.kt:815:30 Cannot infer type for this parameter. Please specify it explicitly.
+e: file:///D:/VScodeWorkspace/loy_showdown/android/feature/battle-ui/src/main/java/com/loyshowdown/feature/battleui/OnlineBattleScreen.kt:815:30 Not enough information to infer type argument for 'T'.
+e: file:///D:/VScodeWorkspace/loy_showdown/android/feature/battle-ui/src/main/java/com/loyshowdown/feature/battleui/OnlineBattleScreen.kt:816:17 Cannot infer type for this parameter. Please specify it explicitly.
+e: file:///D:/VScodeWorkspace/loy_showdown/android/feature/battle-ui/src/main/java/com/loyshowdown/feature/battleui/OnlineBattleScreen.kt:816:17 Not enough information to infer type argument for 'C'.
+e: file:///D:/VScodeWorkspace/loy_showdown/android/feature/battle-ui/src/main/java/com/loyshowdown/feature/battleui/OnlineBattleScreen.kt:816:17 Cannot infer type for this parameter. Please specify it explicitly.
+e: file:///D:/VScodeWorkspace/loy_showdown/android/feature/battle-ui/src/main/java/com/loyshowdown/feature/battleui/OnlineBattleScreen.kt:816:49 No value passed for parameter 'third'.
+e: file:///D:/VScodeWorkspace/loy_showdown/android/feature/battle-ui/src/main/java/com/loyshowdown/feature/battleui/OnlineBattleScreen.kt:817:17 Cannot infer type for this parameter. Please specify it explicitly.
+e: file:///D:/VScodeWorkspace/loy_showdown/android/feature/battle-ui/src/main/java/com/loyshowdown/feature/battleui/OnlineBattleScreen.kt:817:17 Not enough information to infer type argument for 'C'.
+e: file:///D:/VScodeWorkspace/loy_showdown/android/feature/battle-ui/src/main/java/com/loyshowdown/feature/battleui/OnlineBattleScreen.kt:817:49 No value passed for parameter 'third'.
+e: file:///D:/VScodeWorkspace/loy_showdown/android/feature/battle-ui/src/main/java/com/loyshowdown/feature/battleui/OnlineBattleScreen.kt:819:32 Cannot infer type for this parameter. Please specify it explicitly.
+e: file:///D:/VScodeWorkspace/loy_showdown/android/feature/battle-ui/src/main/java/com/loyshowdown/feature/battleui/OnlineBattleScreen.kt:819:32 Not enough information to infer type argument for 'T'.
+e: file:///D:/VScodeWorkspace/loy_showdown/android/feature/battle-ui/src/main/java/com/loyshowdown/feature/battleui/OnlineBattleScreen.kt:820:17 Cannot infer type for this parameter. Please specify it explicitly.
+e: file:///D:/VScodeWorkspace/loy_showdown/android/feature/battle-ui/src/main/java/com/loyshowdown/feature/battleui/OnlineBattleScreen.kt:820:17 Not enough information to infer type argument for 'C'.
+e: file:///D:/VScodeWorkspace/loy_showdown/android/feature/battle-ui/src/main/java/com/loyshowdown/feature/battleui/OnlineBattleScreen.kt:820:17 Cannot infer type for this parameter. Please specify it explicitly.
+e: file:///D:/VScodeWorkspace/loy_showdown/android/feature/battle-ui/src/main/java/com/loyshowdown/feature/battleui/OnlineBattleScreen.kt:820:49 No value passed for parameter 'third'.
+e: file:///D:/VScodeWorkspace/loy_showdown/android/feature/battle-ui/src/main/java/com/loyshowdown/feature/battleui/OnlineBattleScreen.kt:821:17 Cannot infer type for this parameter. Please specify it explicitly.
+e: file:///D:/VScodeWorkspace/loy_showdown/android/feature/battle-ui/src/main/java/com/loyshowdown/feature/battleui/OnlineBattleScreen.kt:821:17 Not enough information to infer type argument for 'C'.
+e: file:///D:/VScodeWorkspace/loy_showdown/android/feature/battle-ui/src/main/java/com/loyshowdown/feature/battleui/OnlineBattleScreen.kt:821:52 No value passed for parameter 'third'.
+e: file:///D:/VScodeWorkspace/loy_showdown/android/feature/battle-ui/src/main/java/com/loyshowdown/feature/battleui/OnlineBattleScreen.kt:823:38 Overload resolution ambiguity between candidates:
+fun <T, R> Iterable<T>.flatMap(transform: (T) -> Iterable<R>): List<R>
+fun <T, R> Iterable<T>.flatMap(transform: (T) -> Sequence<R>): List<R>
+e: file:///D:/VScodeWorkspace/loy_showdown/android/feature/battle-ui/src/main/java/com/loyshowdown/feature/battleui/OnlineBattleScreen.kt:823:46 Function invocation 'first()' expected.
+e: file:///D:/VScodeWorkspace/loy_showdown/android/feature/battle-ui/src/main/java/com/loyshowdown/feature/battleui/OnlineBattleScreen.kt:823:48 Unresolved reference 'it'.
+e: file:///D:/VScodeWorkspace/loy_showdown/android/feature/battle-ui/src/main/java/com/loyshowdown/feature/battleui/OnlineBattleScreen.kt:824:42 Overload resolution ambiguity between candidates:
+fun <T, R> Iterable<T>.flatMap(transform: (T) -> Iterable<R>): List<R>
+fun <T, R> Iterable<T>.flatMap(transform: (T) -> Sequence<R>): List<R>
+e: file:///D:/VScodeWorkspace/loy_showdown/android/feature/battle-ui/src/main/java/com/loyshowdown/feature/battleui/OnlineBattleScreen.kt:824:50 Function invocation 'first()' expected.
+e: file:///D:/VScodeWorkspace/loy_showdown/android/feature/battle-ui/src/main/java/com/loyshowdown/feature/battleui/OnlineBattleScreen.kt:824:52 Unresolved reference 'it'.
+e: file:///D:/VScodeWorkspace/loy_showdown/android/feature/battle-ui/src/main/java/com/loyshowdown/feature/battleui/OnlineBattleScreen.kt:825:25 Overload resolution ambiguity between candidates:
+fun <T> Array<out T>.isEmpty(): Boolean
+fun ByteArray.isEmpty(): Boolean
+fun ShortArray.isEmpty(): Boolean
+fun IntArray.isEmpty(): Boolean
+fun LongArray.isEmpty(): Boolean
+fun FloatArray.isEmpty(): Boolean
+fun DoubleArray.isEmpty(): Boolean
+fun BooleanArray.isEmpty(): Boolean
+fun CharArray.isEmpty(): Boolean
+fun CharSequence.isEmpty(): Boolean
+e: file:///D:/VScodeWorkspace/loy_showdown/android/feature/battle-ui/src/main/java/com/loyshowdown/feature/battleui/OnlineBattleScreen.kt:825:48 Overload resolution ambiguity between candidates:
+fun <T> Array<out T>.isEmpty(): Boolean
+fun ByteArray.isEmpty(): Boolean
+fun ShortArray.isEmpty(): Boolean
+fun IntArray.isEmpty(): Boolean
+fun LongArray.isEmpty(): Boolean
+fun FloatArray.isEmpty(): Boolean
+fun DoubleArray.isEmpty(): Boolean
+fun BooleanArray.isEmpty(): Boolean
+fun CharArray.isEmpty(): Boolean
+fun CharSequence.isEmpty(): Boolean
+e: file:///D:/VScodeWorkspace/loy_showdown/android/feature/battle-ui/src/main/java/com/loyshowdown/feature/battleui/OnlineBattleScreen.kt:834:32 Cannot infer type for this parameter. Please specify it explicitly.
+e: file:///D:/VScodeWorkspace/loy_showdown/android/feature/battle-ui/src/main/java/com/loyshowdown/feature/battleui/OnlineBattleScreen.kt:834:32 Not enough information to infer type argument for 'T'.
+e: file:///D:/VScodeWorkspace/loy_showdown/android/feature/battle-ui/src/main/java/com/loyshowdown/feature/battleui/OnlineBattleScreen.kt:834:42 Cannot infer type for this parameter. Please specify it explicitly.
+e: file:///D:/VScodeWorkspace/loy_showdown/android/feature/battle-ui/src/main/java/com/loyshowdown/feature/battleui/OnlineBattleScreen.kt:834:42 Function 'component1()' is ambiguous for this expression: 
+fun <T> Array<out T>.component1(): T
+fun ByteArray.component1(): Byte
+fun ShortArray.component1(): Short
+fun IntArray.component1(): Int
+fun LongArray.component1(): Long
+fun FloatArray.component1(): Float
+fun DoubleArray.component1(): Double
+fun BooleanArray.component1(): Boolean
+fun CharArray.component1(): Char
+fun <T> List<T>.component1(): T
+fun <K, V> Map.Entry<K, V>.component1(): K
+fun UIntArray.component1(): UInt
+fun ULongArray.component1(): ULong
+fun UByteArray.component1(): UByte
+fun UShortArray.component1(): UShort.
+e: file:///D:/VScodeWorkspace/loy_showdown/android/feature/battle-ui/src/main/java/com/loyshowdown/feature/battleui/OnlineBattleScreen.kt:834:42 Function 'component2()' is ambiguous for this expression: 
+fun <T> Array<out T>.component2(): T
+fun ByteArray.component2(): Byte
+fun ShortArray.component2(): Short
+fun IntArray.component2(): Int
+fun LongArray.component2(): Long
+fun FloatArray.component2(): Float
+fun DoubleArray.component2(): Double
+fun BooleanArray.component2(): Boolean
+fun CharArray.component2(): Char
+fun <T> List<T>.component2(): T
+fun <K, V> Map.Entry<K, V>.component2(): V
+fun UIntArray.component2(): UInt
+fun ULongArray.component2(): ULong
+fun UByteArray.component2(): UByte
+fun UShortArray.component2(): UShort.
+e: file:///D:/VScodeWorkspace/loy_showdown/android/feature/battle-ui/src/main/java/com/loyshowdown/feature/battleui/OnlineBattleScreen.kt:835:35 Overload resolution ambiguity between candidates:
+fun <T> Array<out T>.isNotEmpty(): Boolean
+fun ByteArray.isNotEmpty(): Boolean
+fun ShortArray.isNotEmpty(): Boolean
+fun IntArray.isNotEmpty(): Boolean
+fun LongArray.isNotEmpty(): Boolean
+fun FloatArray.isNotEmpty(): Boolean
+fun DoubleArray.isNotEmpty(): Boolean
+fun BooleanArray.isNotEmpty(): Boolean
+fun CharArray.isNotEmpty(): Boolean
+fun <T> Collection<T>.isNotEmpty(): Boolean
+fun <K, V> Map<out K, V>.isNotEmpty(): Boolean
+fun CharSequence.isNotEmpty(): Boolean
+e: file:///D:/VScodeWorkspace/loy_showdown/android/feature/battle-ui/src/main/java/com/loyshowdown/feature/battleui/OnlineBattleScreen.kt:840:34 Cannot infer type for this parameter. Please specify it explicitly.
+e: file:///D:/VScodeWorkspace/loy_showdown/android/feature/battle-ui/src/main/java/com/loyshowdown/feature/battleui/OnlineBattleScreen.kt:840:34 Not enough information to infer type argument for 'T'.
+e: file:///D:/VScodeWorkspace/loy_showdown/android/feature/battle-ui/src/main/java/com/loyshowdown/feature/battleui/OnlineBattleScreen.kt:840:45 Cannot infer type for this parameter. Please specify it explicitly.
+e: file:///D:/VScodeWorkspace/loy_showdown/android/feature/battle-ui/src/main/java/com/loyshowdown/feature/battleui/OnlineBattleScreen.kt:840:45 Not enough information to infer type argument for 'T'.
+e: file:///D:/VScodeWorkspace/loy_showdown/android/feature/battle-ui/src/main/java/com/loyshowdown/feature/battleui/OnlineBattleScreen.kt:840:55 Cannot infer type for this parameter. Please specify it explicitly.
+e: file:///D:/VScodeWorkspace/loy_showdown/android/feature/battle-ui/src/main/java/com/loyshowdown/feature/battleui/OnlineBattleScreen.kt:840:55 Function 'component1()' is ambiguous for this expression: 
+fun <T> Array<out T>.component1(): T
+fun ByteArray.component1(): Byte
+fun ShortArray.component1(): Short
+fun IntArray.component1(): Int
+fun LongArray.component1(): Long
+fun FloatArray.component1(): Float
+fun DoubleArray.component1(): Double
+fun BooleanArray.component1(): Boolean
+fun CharArray.component1(): Char
+fun <T> List<T>.component1(): T
+fun <K, V> Map.Entry<K, V>.component1(): K
+fun UIntArray.component1(): UInt
+fun ULongArray.component1(): ULong
+fun UByteArray.component1(): UByte
+fun UShortArray.component1(): UShort.
+e: file:///D:/VScodeWorkspace/loy_showdown/android/feature/battle-ui/src/main/java/com/loyshowdown/feature/battleui/OnlineBattleScreen.kt:840:55 Function 'component2()' is ambiguous for this expression: 
+fun <T> Array<out T>.component2(): T
+fun ByteArray.component2(): Byte
+fun ShortArray.component2(): Short
+fun IntArray.component2(): Int
+fun LongArray.component2(): Long
+fun FloatArray.component2(): Float
+fun DoubleArray.component2(): Double
+fun BooleanArray.component2(): Boolean
+fun CharArray.component2(): Char
+fun <T> List<T>.component2(): T
+fun <K, V> Map.Entry<K, V>.component2(): V
+fun UIntArray.component2(): UInt
+fun ULongArray.component2(): ULong
+fun UByteArray.component2(): UByte
+fun UShortArray.component2(): UShort.
+e: file:///D:/VScodeWorkspace/loy_showdown/android/feature/battle-ui/src/main/java/com/loyshowdown/feature/battleui/OnlineBattleScreen.kt:841:35 Overload resolution ambiguity between candidates:
+fun <T> Array<out T>.isNotEmpty(): Boolean
+fun ByteArray.isNotEmpty(): Boolean
+fun ShortArray.isNotEmpty(): Boolean
+fun IntArray.isNotEmpty(): Boolean
+fun LongArray.isNotEmpty(): Boolean
+fun FloatArray.isNotEmpty(): Boolean
+fun DoubleArray.isNotEmpty(): Boolean
+fun BooleanArray.isNotEmpty(): Boolean
+fun CharArray.isNotEmpty(): Boolean
+fun <T> Collection<T>.isNotEmpty(): Boolean
+fun <K, V> Map<out K, V>.isNotEmpty(): Boolean
+fun CharSequence.isNotEmpty(): Boolean
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':feature:battle-ui:compileDebugKotlin'.
+> A failure occurred while executing org.jetbrains.kotlin.compilerRunner.GradleCompilerRunnerWithWorkers$GradleKotlinCompilerWorkAction
+   > Compilation error. See log for more details
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+> Run with --info or --debug option to get more log output.
+> Run with --scan to get full insights.
+> Get more help at https://help.gradle.org.
+
+BUILD FAILED in 30s

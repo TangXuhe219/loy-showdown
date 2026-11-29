@@ -1,0 +1,211 @@
+/* 速度线页（ADR-206 D3 · B4）—— 令牌走 --ov-*（overlay.html :root）。 */
+
+.sp-page {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 120px;
+}
+
+.sp-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 9.5px;
+  color: var(--ov-ink3);
+}
+.sp-title { color: var(--ov-ink2); }
+.sp-flex { flex: 1; }
+.sp-dream {
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 9px;
+  color: #8b5cf6;
+  background: color-mix(in srgb, #8b5cf6 14%, transparent);
+}
+.sp-sort {
+  appearance: none;
+  border: 1px solid var(--ov-line);
+  background: var(--ov-panel2);
+  color: var(--ov-ink2);
+  font: inherit;
+  font-size: 9px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.sp-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  /* ★ 2026-11-24 用户反馈（B1 包实机「速度线 tab 界面为什么高度那么低」）：旧值写死
+     `max-height: 300px` + 自带滚动。12 只 × 30px 行 = 360px，被截成一侧可见、另一侧要滚。
+     而浮窗内容区本就内容驱动（`bodyCap='none'`）、外层可滚、高度由仲裁量定 ⇒ 这里是
+     **多余的第二层滚动**。改为按内容自然展开。
+     ★ ADR-404 E（2026-11-25 用户口径「浮窗高度按推断页的高度来」）：窗口高度固定为推断页
+     高、不随 tab 变 ⇒ 速度线内容超出窗口时由**外层统一滚动**。此处不再自设上限——
+     旧的 `70vh` 上限会在固定窗高下让上半截自己滚、下半截留白。 */
+  max-height: none;
+  overflow: visible;
+  padding: 2px 2px 4px;
+}
+
+.sp-empty {
+  padding: 14px 0;
+  text-align: center;
+  font-size: 11px;
+  color: var(--ov-ink3);
+}
+
+/* 行：左列（我）— 引导线 — 右列（敌 + 名字标签）；两列紧邻，不铺到两端 */
+.sp-row {
+  display: grid;
+  grid-template-columns: 44px 1px 1fr;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 1px 0;
+}
+.sp-row[data-uncertain='1'] .sp-avatar { border-style: dashed; }
+
+.sp-col { display: flex; align-items: center; min-width: 0; }
+.sp-col-my { justify-content: flex-end; }
+.sp-col-en { gap: 6px; }
+
+.sp-guide {
+  align-self: stretch;
+  border-left: 1px dashed var(--ov-line);
+}
+
+.sp-avatar {
+  appearance: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--ov-my) 55%, transparent);
+  background: color-mix(in srgb, var(--ov-my) 12%, var(--ov-panel2));
+  color: var(--ov-ink);
+  font: inherit;
+  font-size: 9.5px;
+  cursor: pointer;
+  transition: transform 220ms ease, box-shadow 160ms ease;
+  flex: 0 0 auto;
+}
+.sp-avatar.en {
+  border-color: color-mix(in srgb, var(--ov-en) 55%, transparent);
+  background: color-mix(in srgb, var(--ov-en) 12%, var(--ov-panel2));
+}
+.sp-avatar.sel {
+  box-shadow: 0 0 0 2px var(--ov-panel), 0 0 0 3.5px var(--ov-ink);
+}
+
+/* 名字标签：与敌方头像同一水平线（随敌方一起错位） */
+.sp-names {
+  font-size: 9px;
+  color: var(--ov-ink2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sp-q {
+  margin-left: 3px;
+  color: var(--ov-ink);
+  font-weight: 600;
+}
+
+/* 二级窗：落在页面内、可拖动；调用方负责不压住 tab 行（父容器已排除底栏） */
+.sp-pop {
+  position: absolute;
+  left: 6px;
+  top: 0;
+  z-index: 6;
+  width: 232px;
+  min-height: 120px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: var(--ov-panel);
+  color: var(--ov-ink);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.5), 0 0 0 1px var(--ov-line);
+  cursor: move;
+  touch-action: none;
+}
+.sp-pop-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+}
+.sp-pop-head b { font-weight: 500; }
+.sp-grip { color: var(--ov-ink3); font-size: 10px; letter-spacing: 1px; }
+.sp-tag {
+  font-size: 8.5px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--ov-panel3);
+  color: var(--ov-ink3);
+}
+.sp-x {
+  border: 0;
+  background: transparent;
+  color: var(--ov-ink3);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+}
+.sp-big {
+  font-size: 22px;
+  font-weight: 500;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.sp-big small {
+  margin-left: 5px;
+  font-size: 8.5px;
+  font-weight: 400;
+  color: var(--ov-ink3);
+}
+.sp-line { font-size: 9.5px; color: var(--ov-ink2); line-height: 1.45; }
+.sp-line.dim { color: var(--ov-ink3); }
+.sp-foot {
+  margin-top: 2px;
+  padding-top: 4px;
+  border-top: 1px dashed var(--ov-line);
+  font-size: 8.5px;
+  color: var(--ov-ink3);
+  line-height: 1.5;
+}
+
+/* 区间条（ADR-206 D3 遗留）：灰=理论、橙=已收窄、竖线=我方速度 */
+.sp-rng-wrap { display: flex; flex-direction: column; gap: 1px; margin: 2px 0 1px; }
+.sp-rng {
+  position: relative;
+  height: 8px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--ov-line) 55%, transparent);
+  overflow: hidden;
+}
+.sp-rng i.theory,
+.sp-rng b.obs {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 4px;
+}
+.sp-rng i.theory { background: color-mix(in srgb, var(--ov-en) 32%, transparent); }
+.sp-rng b.obs { background: color-mix(in srgb, #ed6f21 62%, transparent); }
+.sp-rng u.me {
+  position: absolute;
+  top: -2px;
+  width: 2px;
+  height: 12px;
+  background: var(--ov-my);
+  border-radius: 1px;
+}
+.sp-rng-legend { font-size: 7.5px; color: var(--ov-ink3); line-height: 1.3; }

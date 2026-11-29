@@ -1,0 +1,127 @@
+{
+  "summary": {
+    "platform": "web",
+    "page": "pet_compare_page",
+    "url": "http://localhost:1421/compare?ids=1,10,100",
+    "total": 14,
+    "passed": 12,
+    "failed": 0,
+    "skipped": 2,
+    "pass_rate": "85.7%"
+  },
+  "results": [
+    {
+      "id": "element:compare_title",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:action_add",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:action_clear",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:switch_bar",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:compare_table",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:compare_empty",
+      "type": "element",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "条件元素未出现（无 ids 或全部无效时显示空态）"
+    },
+    {
+      "id": "order:compare_empty",
+      "type": "order",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "无法定位（not-found），顺序无法校验"
+    },
+    {
+      "id": "order:compare_title_before_action_add",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 76 → 118"
+    },
+    {
+      "id": "order:action_add_before_action_clear",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 118 → 118"
+    },
+    {
+      "id": "order:action_clear_before_switch_bar",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 118 → 169"
+    },
+    {
+      "id": "order:switch_bar_before_compare_table",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 169 → 216"
+    },
+    {
+      "id": "rel_actions_below_title",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "action_add(顶 118) 在 compare_title(底 106) 之下"
+    },
+    {
+      "id": "rel_switch_below_actions",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "switch_bar(顶 169) 在 action_clear(底 157) 之下"
+    },
+    {
+      "id": "rel_table_below_switch",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "compare_table(顶 216) 在 switch_bar(底 204) 之下"
+    }
+  ],
+  "generated_at": "2026-08-22T15:05:01.718Z"
+}

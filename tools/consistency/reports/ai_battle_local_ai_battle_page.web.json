@@ -1,0 +1,127 @@
+{
+  "summary": {
+    "platform": "web",
+    "page": "ai_battle_local_ai_battle_page",
+    "url": "http://localhost:1421/ai-battle/battle",
+    "total": 14,
+    "passed": 12,
+    "failed": 0,
+    "skipped": 2,
+    "pass_rate": "85.7%"
+  },
+  "results": [
+    {
+      "id": "element:local_battle_title",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:battle_result",
+      "type": "element",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "条件元素未出现（对局已结束（winner 非空））"
+    },
+    {
+      "id": "element:ai_side",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:player_side",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:action_panel",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:battle_log",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "order:battle_result",
+      "type": "order",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "无法定位（not-found），顺序无法校验"
+    },
+    {
+      "id": "order:local_battle_title_before_ai_side",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 76 → 118"
+    },
+    {
+      "id": "order:ai_side_before_player_side",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 118 → 118"
+    },
+    {
+      "id": "order:player_side_before_action_panel",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 118 → 437"
+    },
+    {
+      "id": "order:action_panel_before_battle_log",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 437 → 586"
+    },
+    {
+      "id": "rel_ai_side_same_row_player",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "同一行"
+    },
+    {
+      "id": "rel_panel_below_title",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "ai_side(顶 118) 在 local_battle_title(底 106) 之下"
+    },
+    {
+      "id": "rel_log_below_panel",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "battle_log(顶 586) 在 action_panel(底 454) 之下"
+    }
+  ],
+  "generated_at": "2026-08-22T16:40:39.349Z"
+}

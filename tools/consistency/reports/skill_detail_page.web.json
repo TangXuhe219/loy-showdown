@@ -1,0 +1,103 @@
+{
+  "summary": {
+    "platform": "web",
+    "page": "skill_detail_page",
+    "url": "http://localhost:1421/skills/7000090",
+    "total": 11,
+    "passed": 7,
+    "failed": 0,
+    "skipped": 4,
+    "pass_rate": "63.6%"
+  },
+  "results": [
+    {
+      "id": "element:appbar",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:header_card",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:defense_effect",
+      "type": "element",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "条件元素未出现（防御类技能（减伤率））"
+    },
+    {
+      "id": "element:counter_effect",
+      "type": "element",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "条件元素未出现（有应对效果（counter_type != none））"
+    },
+    {
+      "id": "element:learners_section",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "order:defense_effect",
+      "type": "order",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "无法定位（not-found），顺序无法校验"
+    },
+    {
+      "id": "order:counter_effect",
+      "type": "order",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "无法定位（not-found），顺序无法校验"
+    },
+    {
+      "id": "order:appbar_before_header_card",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 103 → 145"
+    },
+    {
+      "id": "order:header_card_before_learners_section",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 145 → 465.59375"
+    },
+    {
+      "id": "rel_header_below_appbar",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "header_card(顶 145) 在 appbar(底 133) 之下"
+    },
+    {
+      "id": "rel_learners_below_header",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "learners_section(顶 466) 在 header_card(底 429) 之下"
+    }
+  ],
+  "generated_at": "2026-08-22T15:04:23.787Z"
+}

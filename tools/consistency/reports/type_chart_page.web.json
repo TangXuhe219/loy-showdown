@@ -1,0 +1,119 @@
+{
+  "summary": {
+    "platform": "web",
+    "page": "type_chart_page",
+    "url": "http://localhost:1421/type-chart",
+    "total": 13,
+    "passed": 13,
+    "failed": 0,
+    "skipped": 0,
+    "pass_rate": "100.0%"
+  },
+  "results": [
+    {
+      "id": "element:appbar",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:type_selector",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:attacker_analysis",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:defender_analysis",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:chart_grid",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "order:appbar_before_type_selector",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 76 → 201"
+    },
+    {
+      "id": "order:type_selector_before_attacker_analysis",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 201 → 243"
+    },
+    {
+      "id": "order:attacker_analysis_before_defender_analysis",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 243 → 243"
+    },
+    {
+      "id": "order:defender_analysis_before_chart_grid",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 243 → 454"
+    },
+    {
+      "id": "rel_selector_below_appbar",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "type_selector(顶 201) 在 appbar(底 112) 之下"
+    },
+    {
+      "id": "rel_analysis_below_selector",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "attacker_analysis(顶 243) 在 type_selector(底 227) 之下"
+    },
+    {
+      "id": "rel_grid_below_analysis",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "chart_grid(顶 454) 在 defender_analysis(底 340) 之下"
+    },
+    {
+      "id": "rel_cell_in_grid",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "chart_grid 包含 grid_cell"
+    }
+  ],
+  "generated_at": "2026-08-22T15:04:19.343Z"
+}

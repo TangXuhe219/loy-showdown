@@ -1,0 +1,25 @@
+[package]
+name = "boundary-common"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Loy Showdown · FFI/WASM 共享边界层 — DTO 中间表示 + 共享工具 + 快照组装（ADR-047 O-1）"
+
+[dependencies]
+# web-time：跨平台时间（native=std::time；wasm32=performance.now）——
+# 对局随机种子播种用（2026-10-05 真随机改造；wasm 裸目标 SystemTime::now 为 unimplemented）。
+web-time = "1"
+damage-core = { path = "../damage-core" }
+# 血脉 id → 系别（ADR-313 P2 投影枚举；L1-018 单一表，禁止在本模块另存一份）
+loy-showdown-lineup-code = { path = "../lineup-code" }
+battle-core = { path = "../battle-core" }
+# ADR-320 §6.1：段位名唯一真相源（`PVP_RANK_CONF` 生成表，`id` = 累计星）。
+# FFI / WASM 的段位视图直接读该表，禁止各端另造映射（L1-016 / L1-018）。
+battle-protocol = { path = "../battle-protocol" }
+# RM-ARCH-007 状态型探针（`src/bin/level_state_probe.rs`）：协议帧解析（creature/f91）
+# 与引擎等级阶梯对拍——探针属边界层工具，不反向污染 protocol-wire（L1-001）。
+protocol-wire = { path = "../protocol-wire" }
+# MCTS Agent 构造（build_mcts_agent 单点实现，ffi/wasm 共用）
+battle-ai = { path = "../battle-ai" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

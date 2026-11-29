@@ -1,0 +1,17 @@
+{
+  "page_id": "type_chart_page",
+  "platform": "web",
+  "page_path": "/type-chart",
+  "ready_selector": "text=完整克制表",
+  "tab_pre_actions": {
+    "列表": [{ "sel": "[data-testid=type_selector] [role=button]", "note": "选中一个属性以显示攻击/防守视角分析" }]
+  },
+  "locators": {
+    "appbar": { "sel": "h1" },
+    "type_selector": { "sel": "[data-testid=type_selector]" },
+    "attacker_analysis": { "sel": "[data-testid=attacker_analysis]", "note": "需选中类型后显示" },
+    "defender_analysis": { "sel": "[data-testid=defender_analysis]" },
+    "chart_grid": { "sel": "[data-testid=chart_grid]" },
+    "grid_cell": { "sel": "[data-testid=chart_grid] td", "note": "矩阵单元格（倍率符号）" }
+  }
+}

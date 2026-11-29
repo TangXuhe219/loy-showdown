@@ -1,0 +1,103 @@
+{
+  "summary": {
+    "platform": "web",
+    "page": "term_glossary_detail_page",
+    "url": "http://localhost:1421/terms/starfall_mark",
+    "total": 11,
+    "passed": 11,
+    "failed": 0,
+    "skipped": 0,
+    "pass_rate": "100.0%"
+  },
+  "results": [
+    {
+      "id": "element:back_link",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:group_badge",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:term_name",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:term_description",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:related_empty",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "order:back_link_before_group_badge",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 79 → 123"
+    },
+    {
+      "id": "order:group_badge_before_term_name",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 123 → 150"
+    },
+    {
+      "id": "order:term_name_before_term_description",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 150 → 188"
+    },
+    {
+      "id": "order:term_description_before_related_empty",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 188 → 247.1875"
+    },
+    {
+      "id": "rel_name_below_back",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "term_name(顶 150) 在 back_link(底 94) 之下"
+    },
+    {
+      "id": "rel_desc_below_name",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "term_description(顶 188) 在 term_name(底 180) 之下"
+    }
+  ],
+  "generated_at": "2026-08-22T15:04:57.786Z"
+}

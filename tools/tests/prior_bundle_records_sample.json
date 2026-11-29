@@ -1,0 +1,7 @@
+[
+  {"species": "甲", "family_id": "family_1", "types": ["water", "fairy"], "skills": ["A", "B", "C", "D"], "lead": true, "pick": 10, "team": ["甲", "乙", "丙"]},
+  {"species": "甲", "family_id": "family_1", "types": ["water", "fairy"], "skills": ["A", "E"], "pick": 5},
+  {"species": "乙", "family_id": "family_1", "types": ["water"], "skills": ["A", "E"], "pick": 5, "team": ["甲", "乙"]},
+  {"species": "丙", "family_id": "family_2", "types": ["grass"], "pick": 0},
+  {"species": "丁", "family_id": "family_9", "types": ["fire"], "skills": ["F"], "pick": 1, "team": ["丁", "甲"]}
+]

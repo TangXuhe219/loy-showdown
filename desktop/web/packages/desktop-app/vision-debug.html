@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>视觉对账</title>
+    <style>
+      /* ADR-098 视觉对账调试窗：调色板对齐 OverlayRoot 固定暗色（浮窗独立入口无壳层
+         主题体系，固定暗色为有意决策——与 overlay/manual-log 同源，不引 tokens.css）。 */
+      html, body { margin: 0; padding: 0; background: #1E2A3A; }
+      #vision-debug-root { width: 100vw; height: 100vh; overflow: hidden; }
+      /* HarmonyOS Sans 全套字体（桌面端离线打包；用户偏好固化：全部使用华为字体——
+         overlay/manual-log 未引是既有债，新窗不延续，复制 index.html 同款声明块）。 */
+      @font-face {
+        font-family: 'HarmonyOS Sans';
+        src: url('/fonts/HarmonyOS_Sans.woff2') format('woff2'),
+             url('/fonts/HarmonyOS_Sans.ttf') format('truetype');
+        font-display: swap;
+      }
+      @font-face {
+        font-family: 'HarmonyOS Sans SC';
+        src: url('/fonts/HarmonyOS_Sans_SC.ttf') format('truetype');
+        font-display: swap;
+      }
+      @font-face {
+        font-family: 'HarmonyOS Sans TC';
+        src: url('/fonts/HarmonyOS_Sans_TC.ttf') format('truetype');
+        font-display: swap;
+      }
+      body {
+        font-family: 'HarmonyOS Sans', 'HarmonyOS Sans SC', 'HarmonyOS Sans TC',
+          'Microsoft YaHei', sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+    </style>
+    <script>
+      // 启动失败双通道陷阱（抄 manual-log V53 先例：模块脚本错误不全部触发 window.onerror，
+      // 双通道 error + unhandledrejection；错误写 DOM（用户可见）+ 落 assistant.log（可对账））。
+      (function () {
+        var report = function (kind, msg) {
+          try {
+            var line = '[' + kind + '] ' + msg;
+            var el = document.getElementById('vision-debug-root');
+            if (el && !window.__visionDebugTrapShown) {
+              window.__visionDebugTrapShown = true;
+              el.style.cssText += ';color:#F0C94A;font:12px/1.5 monospace;padding:12px;white-space:pre-wrap;overflow:auto;';
+              el.textContent = '视觉对账窗启动失败：\n' + line + '\n\n（请截图此内容反馈）';
+            }
+            if (window.__TAURI_INTERNALS__) {
+              window.__TAURI_INTERNALS__.invoke('assistant_diag_log', {
+                scope: 'vision-debug-trap',
+                message: line,
+              }).catch(function () {});
+            }
+          } catch (e) { /* 陷阱自身异常静默 */ }
+        };
+        window.addEventListener('error', function (e) {
+          var m = e.message || '';
+          if (e.filename) m += ' @' + e.filename + ':' + e.lineno + ':' + e.colno;
+          if (e.error && e.error.stack) m += '\n' + String(e.error.stack).slice(0, 800);
+          report('error', m || '(unknown script error)');
+        }, true);
+        window.addEventListener('unhandledrejection', function (e) {
+          report('rejection', String((e.reason && (e.reason.stack || e.reason.message)) || e.reason).slice(0, 800));
+        });
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="vision-debug-root"></div>
+    <script type="module" src="/src/vision-debug/main.tsx"></script>
+  </body>
+</html>

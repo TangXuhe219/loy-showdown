@@ -1,0 +1,52 @@
+[package]
+name = "loy-showdown-ffi"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Loy Showdown · UniFFI 接口定义 — 连接 Rust Core 与 Android Kotlin"
+
+[lib]
+crate-type = ["cdylib", "staticlib"]
+name = "loy_showdown_ffi"
+
+[dependencies]
+damage-core = { path = "../damage-core" }
+# ADR-047 O-1：FFI/WASM 共享 DTO 中间表示 + 共享工具 + 快照组装（单点实现）
+boundary-common = { path = "../boundary-common" }
+# ADR-040：队伍编辑建议引擎（EditProposal 确定性大脑，纯逻辑）
+team-advisor = { path = "../team-advisor" }
+# ADR-368：配队分析引擎（整队打法定位 + 字段级建议，纯逻辑零 IO）
+lineup-analysis = { path = "../lineup-analysis" }
+battle-protocol = { path = "../battle-protocol" }
+battle-core = { path = "../battle-core" }
+battle-ai = { path = "../battle-ai", features = ["value-net"] }
+# 决策快照契约（ADR-293 / ADR-085 D2）：纯 serde 零内部依赖，供决策记录边界导出
+battle-record = { path = "../battle-record" }
+# 协议数据提取真值回路（线 A）：`0x1316` 阵容快照抽名 → 白名单注入（ADR-014 R-2b/R-2c，纯逻辑零平台依赖）
+protocol-wire = { path = "../protocol-wire" }
+# 阵容码编解码契约单一实现（ADR-064 D1/D2）：Android 经本边界层运行时消费，禁止端侧复制协议逻辑
+loy-showdown-lineup-code = { path = "../lineup-code" }
+uniffi = { version = "0.28", features = ["cli"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.31", features = ["bundled"] }
+# ADR-027：312 维特征编码（state_snapshot）输出 base64（f64 LE 字节序，对齐 Flutter 训练侧）。
+base64 = "0.22"
+# ADR-295：精灵盒子快照 `captured_at` 需 RFC3339（仅格式化，无时区库依赖面）。
+chrono = "0.4"
+
+[dev-dependencies]
+# 仅测试用：`protocol-wire` 只实现 E-04 解密，端到端用例需按同口径反向加密（IV 内嵌正文）。
+aes = "0.8"
+cipher = "0.4"
+
+[features]
+default = []
+# 生产构建时启用此 feature 以生成 Kotlin binding
+android = []
+
+# ADR-181：Android VpnService 捕获段（平台受限层，仅 android 目标引入）。
+# 导出面（FfiAndroidCapture）在所有平台同名存在，非 android 恒返回 Err ——
+# 这样宿主机构建生成 UniFFI 绑定时不会缺符号。
+[target.'cfg(target_os = "android")'.dependencies]
+loy-android-capture = { path = "../android-capture" }

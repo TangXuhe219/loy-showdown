@@ -1,0 +1,135 @@
+{
+  "summary": {
+    "platform": "web",
+    "page": "ai_battle_ai_battle_matchmaking_page",
+    "url": "http://localhost:1421/ai-battle?noauto=1",
+    "total": 15,
+    "passed": 15,
+    "failed": 0,
+    "skipped": 0,
+    "pass_rate": "100.0%"
+  },
+  "results": [
+    {
+      "id": "element:match_title",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:match_animation",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:match_status",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:match_elapsed",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:match_cancel",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:match_hint",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "order:match_title_before_match_animation",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 76 → 122"
+    },
+    {
+      "id": "order:match_animation_before_match_status",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 122 → 298"
+    },
+    {
+      "id": "order:match_status_before_match_elapsed",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 298 → 328"
+    },
+    {
+      "id": "order:match_elapsed_before_match_cancel",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 328 → 364.015625"
+    },
+    {
+      "id": "order:match_cancel_before_match_hint",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 364.015625 → 417.015625"
+    },
+    {
+      "id": "rel_status_below_animation",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "match_status(顶 298) 在 match_animation(底 282) 之下"
+    },
+    {
+      "id": "rel_elapsed_below_status",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "match_elapsed(顶 328) 在 match_status(底 324) 之下"
+    },
+    {
+      "id": "rel_cancel_below_elapsed",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "match_cancel(顶 364) 在 match_elapsed(底 348) 之下"
+    },
+    {
+      "id": "rel_hint_below_cancel",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "match_hint(顶 417) 在 match_cancel(底 405) 之下"
+    }
+  ],
+  "generated_at": "2026-08-22T16:40:36.865Z"
+}

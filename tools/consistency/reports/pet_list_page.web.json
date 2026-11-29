@@ -1,0 +1,223 @@
+{
+  "summary": {
+    "platform": "web",
+    "page": "pet_list_page",
+    "url": "http://localhost:1421/pets",
+    "total": 26,
+    "passed": 16,
+    "failed": 0,
+    "skipped": 10,
+    "pass_rate": "61.5%"
+  },
+  "results": [
+    {
+      "id": "element:appbar",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:search_field",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:search_submit",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:type_filter",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:feature_filter",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:sort_dropdown",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:clear_filter",
+      "type": "element",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "条件元素未出现（有筛选条件（hasFilter：多条件模式，或属性/特征/排序任一非默认））"
+    },
+    {
+      "id": "element:multi_group_bar",
+      "type": "element",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "条件元素未出现（多条件搜索结果非空（分组标签栏，固定于筛选栏下方））"
+    },
+    {
+      "id": "element:grid",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:multi_group_results",
+      "type": "element",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "条件元素未出现（多条件模式且结果非空）"
+    },
+    {
+      "id": "element:empty_state",
+      "type": "element",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "条件元素未出现（结果为空）"
+    },
+    {
+      "id": "element:skeleton",
+      "type": "element",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "条件元素未出现（数据加载中）"
+    },
+    {
+      "id": "order:clear_filter",
+      "type": "order",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "无法定位（not-found），顺序无法校验"
+    },
+    {
+      "id": "order:multi_group_bar",
+      "type": "order",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "无法定位（not-found），顺序无法校验"
+    },
+    {
+      "id": "order:multi_group_results",
+      "type": "order",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "无法定位（not-found），顺序无法校验"
+    },
+    {
+      "id": "order:empty_state",
+      "type": "order",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "无法定位（not-found），顺序无法校验"
+    },
+    {
+      "id": "order:skeleton",
+      "type": "order",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "无法定位（not-found），顺序无法校验"
+    },
+    {
+      "id": "order:appbar_before_search_field",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 76 → 125.5"
+    },
+    {
+      "id": "order:search_field_before_search_submit",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 125.5 → 124"
+    },
+    {
+      "id": "order:search_submit_before_type_filter",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 124 → 125.5"
+    },
+    {
+      "id": "order:type_filter_before_feature_filter",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 125.5 → 125.5"
+    },
+    {
+      "id": "order:feature_filter_before_sort_dropdown",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 125.5 → 125.5"
+    },
+    {
+      "id": "order:sort_dropdown_before_grid",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 125.5 → 177"
+    },
+    {
+      "id": "rel_toolbar_below_appbar",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "toolbar(顶 124) 在 appbar(底 112) 之下"
+    },
+    {
+      "id": "rel_content_below_toolbar",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "grid(顶 177) 在 toolbar(底 165) 之下"
+    },
+    {
+      "id": "rel_card_in_grid",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "grid 包含 pet_card"
+    }
+  ],
+  "generated_at": "2026-08-22T15:04:17.131Z"
+}

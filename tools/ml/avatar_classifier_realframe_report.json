@@ -1,0 +1,393 @@
+{
+ "frames": 20,
+ "slots_total": 160,
+ "top1_pet_rate": 0.85,
+ "top1_full_rate": 0.85,
+ "top5_pet_rate": 0.9187,
+ "top5_full_rate": 0.9187,
+ "failures": [
+  {
+   "frame": "starter_landscape_001",
+   "side": "left",
+   "slot": 1,
+   "truth": "加油蟹|单只海葵的样子",
+   "top3": [
+    {
+     "score": 0.1983,
+     "form_id": null,
+     "ids": [
+      "加油蟹|",
+      "加油蟹|"
+     ]
+    },
+    {
+     "score": 0.1582,
+     "form_id": 516,
+     "ids": [
+      "加油蟹|两只海葵的样子"
+     ]
+    },
+    {
+     "score": 0.0155,
+     "form_id": 453,
+     "ids": [
+      "画像守护|",
+      "画像守护|"
+     ]
+    }
+   ]
+  },
+  {
+   "frame": "starter_landscape_001",
+   "side": "right",
+   "slot": 4,
+   "truth": "噼啪鸟|",
+   "top3": [
+    {
+     "score": 0.1703,
+     "form_id": 597,
+     "ids": [
+      "宝藏沙狐|"
+     ]
+    },
+    {
+     "score": 0.0557,
+     "form_id": 128,
+     "ids": [
+      "梦悠悠|穿旧睡衣的样子"
+     ]
+    },
+    {
+     "score": 0.0438,
+     "form_id": 544,
+     "ids": [
+      "雷神之子|"
+     ]
+    }
+   ]
+  },
+  {
+   "frame": "starter_landscape_003",
+   "side": "left",
+   "slot": 1,
+   "truth": "噼啪鸟|",
+   "top3": [
+    {
+     "score": 0.0799,
+     "form_id": 597,
+     "ids": [
+      "宝藏沙狐|"
+     ]
+    },
+    {
+     "score": 0.0781,
+     "form_id": 590,
+     "ids": [
+      "半朽蜜果灵|"
+     ]
+    },
+    {
+     "score": 0.0295,
+     "form_id": 544,
+     "ids": [
+      "雷神之子|"
+     ]
+    }
+   ]
+  },
+  {
+   "frame": "starter_landscape_003",
+   "side": "left",
+   "slot": 2,
+   "truth": "月亮砣|上弦的样子",
+   "top3": [
+    {
+     "score": 0.0653,
+     "form_id": null,
+     "ids": [
+      "海枝枝|"
+     ]
+    },
+    {
+     "score": 0.0384,
+     "form_id": null,
+     "ids": [
+      "满月砣|上弦的样子",
+      "满月砣|下弦的样子"
+     ]
+    },
+    {
+     "score": 0.0321,
+     "form_id": 367,
+     "ids": [
+      "香草甜甜|樱桃饰品"
+     ]
+    }
+   ]
+  },
+  {
+   "frame": "starter_landscape_003",
+   "side": "left",
+   "slot": 4,
+   "truth": "琉璃水母|",
+   "top3": [
+    {
+     "score": 0.0931,
+     "form_id": 178,
+     "ids": [
+      "朔夜伊芙|"
+     ]
+    },
+    {
+     "score": 0.0559,
+     "form_id": null,
+     "ids": [
+      "海枝枝|"
+     ]
+    },
+    {
+     "score": 0.0547,
+     "form_id": 611,
+     "ids": [
+      "玳塔|"
+     ]
+    }
+   ]
+  },
+  {
+   "frame": "starter_landscape_004",
+   "side": "left",
+   "slot": 1,
+   "truth": "噼啪鸟|",
+   "top3": [
+    {
+     "score": 0.08,
+     "form_id": 597,
+     "ids": [
+      "宝藏沙狐|"
+     ]
+    },
+    {
+     "score": 0.0785,
+     "form_id": 590,
+     "ids": [
+      "半朽蜜果灵|"
+     ]
+    },
+    {
+     "score": 0.0294,
+     "form_id": 544,
+     "ids": [
+      "雷神之子|"
+     ]
+    }
+   ]
+  },
+  {
+   "frame": "starter_landscape_004",
+   "side": "left",
+   "slot": 2,
+   "truth": "月亮砣|上弦的样子",
+   "top3": [
+    {
+     "score": 0.0653,
+     "form_id": null,
+     "ids": [
+      "海枝枝|"
+     ]
+    },
+    {
+     "score": 0.0384,
+     "form_id": null,
+     "ids": [
+      "满月砣|上弦的样子",
+      "满月砣|下弦的样子"
+     ]
+    },
+    {
+     "score": 0.0321,
+     "form_id": 367,
+     "ids": [
+      "香草甜甜|樱桃饰品"
+     ]
+    }
+   ]
+  },
+  {
+   "frame": "starter_landscape_004",
+   "side": "left",
+   "slot": 4,
+   "truth": "琉璃水母|",
+   "top3": [
+    {
+     "score": 0.0948,
+     "form_id": 178,
+     "ids": [
+      "朔夜伊芙|"
+     ]
+    },
+    {
+     "score": 0.0543,
+     "form_id": null,
+     "ids": [
+      "海枝枝|"
+     ]
+    },
+    {
+     "score": 0.0539,
+     "form_id": 611,
+     "ids": [
+      "玳塔|"
+     ]
+    }
+   ]
+  },
+  {
+   "frame": "starter_landscape_005",
+   "side": "left",
+   "slot": 1,
+   "truth": "噼啪鸟|",
+   "top3": [
+    {
+     "score": 0.08,
+     "form_id": 597,
+     "ids": [
+      "宝藏沙狐|"
+     ]
+    },
+    {
+     "score": 0.0785,
+     "form_id": 590,
+     "ids": [
+      "半朽蜜果灵|"
+     ]
+    },
+    {
+     "score": 0.0294,
+     "form_id": 544,
+     "ids": [
+      "雷神之子|"
+     ]
+    }
+   ]
+  },
+  {
+   "frame": "starter_landscape_005",
+   "side": "left",
+   "slot": 3,
+   "truth": "裘卡|",
+   "top3": [
+    {
+     "score": 0.0814,
+     "form_id": null,
+     "ids": [
+      "钻石蜗|"
+     ]
+    },
+    {
+     "score": 0.0552,
+     "form_id": 597,
+     "ids": [
+      "宝藏沙狐|"
+     ]
+    },
+    {
+     "score": 0.0403,
+     "form_id": 548,
+     "ids": [
+      "火豆丁|"
+     ]
+    }
+   ]
+  },
+  {
+   "frame": "starter_landscape_005",
+   "side": "left",
+   "slot": 4,
+   "truth": "琉璃水母|",
+   "top3": [
+    {
+     "score": 0.0947,
+     "form_id": 178,
+     "ids": [
+      "朔夜伊芙|"
+     ]
+    },
+    {
+     "score": 0.0542,
+     "form_id": null,
+     "ids": [
+      "海枝枝|"
+     ]
+    },
+    {
+     "score": 0.0538,
+     "form_id": 611,
+     "ids": [
+      "玳塔|"
+     ]
+    }
+   ]
+  },
+  {
+   "frame": "starter_landscape_005",
+   "side": "left",
+   "slot": 5,
+   "truth": "月亮砣|上弦的样子",
+   "top3": [
+    {
+     "score": 0.0452,
+     "form_id": 238,
+     "ids": [
+      "雪巨人|",
+      "雪巨人|"
+     ]
+    },
+    {
+     "score": 0.043,
+     "form_id": 591,
+     "ids": [
+      "稻草人|"
+     ]
+    },
+    {
+     "score": 0.0331,
+     "form_id": null,
+     "ids": [
+      "满月砣|上弦的样子",
+      "满月砣|下弦的样子"
+     ]
+    }
+   ]
+  },
+  {
+   "frame": "starter_landscape_017",
+   "side": "left",
+   "slot": 1,
+   "truth": "矿晶虫|",
+   "top3": [
+    {
+     "score": 0.0294,
+     "form_id": 490,
+     "ids": [
+      "粉耳星兔|"
+     ]
+    },
+    {
+     "score": 0.0263,
+     "form_id": null,
+     "ids": [
+      "钻石蜗|"
+     ]
+    },
+    {
+     "score": 0.025,
+     "form_id": 417,
+     "ids": [
+      "武者鸡|"
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,47 @@
+{
+  "summary": {
+    "platform": "web",
+    "page": "article_zone_page",
+    "url": "http://localhost:1421/articles",
+    "total": 4,
+    "passed": 4,
+    "failed": 0,
+    "skipped": 0,
+    "pass_rate": "100.0%"
+  },
+  "results": [
+    {
+      "id": "element:article_search",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:article_categories",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "order:article_search_before_article_categories",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 56 → 103"
+    },
+    {
+      "id": "rel_categories_below_search",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "article_categories(顶 103) 在 article_search(底 91) 之下"
+    }
+  ],
+  "generated_at": "2026-08-22T16:40:40.486Z"
+}

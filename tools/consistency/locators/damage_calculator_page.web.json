@@ -1,0 +1,14 @@
+{
+  "page_id": "damage_calculator_page",
+  "platform": "web",
+  "page_path": "/calculator",
+  "ready_selector": "text=伤害计算器",
+  "locators": {
+    "appbar": { "sel": "h1" },
+    "my_side": { "sel": "[data-testid=my_side]" },
+    "enemy_side": { "sel": "[data-testid=enemy_side]" },
+    "result": { "sel": "[data-testid=result]", "note": "敌方已选目标时" },
+    "pet_picker": { "sel": "text=选择精灵", "note": "点击空槽位时（浮层）" },
+    "skill_picker": { "sel": "text=选择技能", "note": "点击技能位时（浮层）" }
+  }
+}

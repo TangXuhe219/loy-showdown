@@ -1,0 +1,119 @@
+{
+  "summary": {
+    "platform": "web",
+    "page": "speed_ranking_page",
+    "url": "http://localhost:1421/speed-ranking",
+    "total": 13,
+    "passed": 9,
+    "failed": 0,
+    "skipped": 4,
+    "pass_rate": "69.2%"
+  },
+  "results": [
+    {
+      "id": "element:appbar",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:search_field",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:type_filter",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:tier_group",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:empty_state",
+      "type": "element",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "条件元素未出现（结果为空）"
+    },
+    {
+      "id": "element:skeleton",
+      "type": "element",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "条件元素未出现（数据加载中）"
+    },
+    {
+      "id": "order:empty_state",
+      "type": "order",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "无法定位（not-found），顺序无法校验"
+    },
+    {
+      "id": "order:skeleton",
+      "type": "order",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "无法定位（not-found），顺序无法校验"
+    },
+    {
+      "id": "order:appbar_before_search_field",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 72 → 120"
+    },
+    {
+      "id": "order:search_field_before_type_filter",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 120 → 120"
+    },
+    {
+      "id": "order:type_filter_before_tier_group",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 120 → 174"
+    },
+    {
+      "id": "rel_toolbar_below_appbar",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "toolbar(顶 120) 在 appbar(底 108) 之下"
+    },
+    {
+      "id": "rel_list_below_toolbar",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "tier_group(顶 174) 在 toolbar(底 158) 之下"
+    }
+  ],
+  "generated_at": "2026-08-22T15:04:25.876Z"
+}

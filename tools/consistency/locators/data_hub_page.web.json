@@ -1,0 +1,18 @@
+{
+  "page_id": "data_hub_page",
+  "platform": "web",
+  "page_path": "/data",
+  "ready_selector": "[data-testid=data_tabs]",
+  "tabs": {
+    "bar_selector": "[data-testid=data_tabs] button"
+  },
+  "locators": {
+    "data_title": { "sel": "[data-testid=data_title]" },
+    "tabbar": { "sel": "[data-testid=data_tabs]" },
+    "pet_subtabs": { "sel": "[data-testid=pet_subtabs]" },
+    "formation_subtabs": { "sel": "[data-testid=formation_subtabs]" },
+    "time_filter": { "sel": "[data-testid=data_time_filter]" },
+    "season_selector": { "sel": "[data-testid=season_selector]", "note": "仅『赛季』时间范围显示" },
+    "data_empty": { "sel": "[data-testid=data_empty]", "note": "数据通道未接入 → 空态" }
+  }
+}

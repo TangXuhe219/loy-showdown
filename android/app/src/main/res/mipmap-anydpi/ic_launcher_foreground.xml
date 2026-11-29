@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 公开仓占位图标（2026-11-29）：真实启动图是游戏素材，不随公开仓分发。
+     本文件仅用于让 `assembleDebug` / `compileDebugKotlin` 的资源链接通过；
+     发布包的图标来自私有覆盖层（见 docs/OWNERSHIP.md §2）。
+     anydpi（不带 v26）确保所有 API 级别都能解析到。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,32a22,22 0 1,0 0.1,0z" />
+</vector>

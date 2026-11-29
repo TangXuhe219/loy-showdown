@@ -1,0 +1,5 @@
+# 本机注册表残留 ProxyServer=127.0.0.1:7892 会污染 cargo 对 crates.io 的直连
+# （表现为 "Could not connect to index.crates.io port 443 via 127.0.0.1"）。
+# 显式置空 http 代理以强制直连；与 tools/capture_stress/.cargo/config.toml 同款处理。
+[http]
+proxy = ""

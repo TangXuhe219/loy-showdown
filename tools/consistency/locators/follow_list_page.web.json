@@ -1,0 +1,17 @@
+{
+  "page_id": "follow_list_page",
+  "platform": "web",
+  "page_path": "/follow/u1",
+  "ready_selector": "[data-testid=follow_title]",
+  "locators": {
+    "follow_title": { "sel": "[data-testid=follow_title]" },
+    "follow_tabs": { "sel": "[data-testid=follow_tabs]" },
+    "tab_followers": { "sel": "[data-testid=tab_followers]" },
+    "tab_following": { "sel": "[data-testid=tab_following]" },
+    "follow_list": { "sel": "[data-testid=follow_list]" },
+    "follow_row": { "sel": "[data-testid=follow_row]" },
+    "follow_user_name": { "sel": "[data-testid=follow_user_name]" },
+    "follow_button": { "sel": "[data-testid=follow_button]" },
+    "follow_empty": { "sel": "[data-testid=follow_empty]" }
+  }
+}

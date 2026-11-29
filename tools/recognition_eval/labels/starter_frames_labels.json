@@ -1,0 +1,886 @@
+{
+  "schemaVersion": 1,
+  "name": "starter_frames_real_device",
+  "truthSource": "human_visual_confirmed_2026-09-12",
+  "formNameNote": "formName 仅在我方多形态精灵且可由 _b6_* 判形板唯一确定的槽位填写；空/缺省 = 该槽不校验形态（见 eval build_slot_views）。已人工判形确认（2026-09-12）：鸭吉吉(015-S3=紧实的样子/S4=蓬松的样子)、化蝶(009-S3=喵喵的样子/S4=平常的样子/S5=奇丽花的样子/S6=幽冥眼的样子；012-S1=幽冥眼的样子/S3=奇丽花的样子/S4=平常的样子/S5=喵喵的样子；016-S6=奇丽花的样子)、晶石蜗(003-S5=004-S5=西瓜碧玺的样子)、岚鸟(016-S1=本来的样子)。默认形态一律按种子库(pet_forms.csv)具名全写（不写空串），故这些槽 form_correct 会恒判否——根因见下方缺陷项。用户明示「无法通过小头像分辨」而留空的槽：石冠王蜥(007-S5)、石刺蜥(014-S1)、板板壳(015-S5)——库内多形态共用同一 phash/模板图，视觉与模板均不可分。待记缺陷：assets/data/head_phash_index.json 与 head-templates_template_index.json 将「默认形态」的 form 记为 \"\"（种子库却有具名，如化蝶=平常的样子、岚鸟=本来的样子、晶石蜗=西瓜碧玺的样子），命名口径与种子库不一致，且化蝶默认资产文件名为 huadie_miaomiaodeyangzi.webp（含「喵喵」字样）存在命名错位风险。",
+  "frames": [
+    {
+      "id": "starter_landscape_001",
+      "sourceImage": "starter_landscape_001.jpg",
+      "expectedTier": "master_above",
+      "myTeam": [
+        {
+          "slot": 1,
+          "petName": "加油蟹",
+          "formName": "单只海葵的样子"
+        },
+        {
+          "slot": 2,
+          "petName": "白金独角兽"
+        },
+        {
+          "slot": 3,
+          "petName": "翠顶夫人"
+        },
+        {
+          "slot": 4,
+          "petName": "乌拉塔",
+          "formName": "极夜的样子"
+        },
+        {
+          "slot": 5,
+          "petName": "魔力猫"
+        },
+        {
+          "slot": 6,
+          "petName": "画间沉铁兽"
+        }
+      ],
+      "enemyTeam": [
+        {
+          "slot": 1,
+          "petName": "罗隐"
+        },
+        {
+          "slot": 2,
+          "petName": "画间沉铁兽"
+        },
+        {
+          "slot": 3,
+          "petName": "伊兰亚龙"
+        },
+        {
+          "slot": 4,
+          "petName": "噼啪鸟"
+        },
+        {
+          "slot": 5,
+          "petName": "圣剑-Ⅹ"
+        },
+        {
+          "slot": 6,
+          "petName": "圣羽翼王"
+        }
+      ]
+    },
+    {
+      "id": "starter_landscape_002",
+      "sourceImage": "starter_landscape_002.jpg",
+      "expectedTier": "master_above",
+      "myTeam": [
+        {
+          "slot": 1,
+          "petName": "加油蟹",
+          "formName": "单只海葵的样子"
+        },
+        {
+          "slot": 2,
+          "petName": "白金独角兽"
+        },
+        {
+          "slot": 3,
+          "petName": "翠顶夫人"
+        },
+        {
+          "slot": 4,
+          "petName": "乌拉塔",
+          "formName": "极夜的样子"
+        },
+        {
+          "slot": 5,
+          "petName": "魔力猫"
+        },
+        {
+          "slot": 6,
+          "petName": "画间沉铁兽"
+        }
+      ],
+      "enemyTeam": [
+        {
+          "slot": 1,
+          "petName": "烈火守护"
+        },
+        {
+          "slot": 2,
+          "petName": "爆焰喷喷"
+        },
+        {
+          "slot": 3,
+          "petName": "火焰猿"
+        },
+        {
+          "slot": 4,
+          "petName": "加油蟹"
+        },
+        {
+          "slot": 5,
+          "petName": "魔力猫"
+        },
+        {
+          "slot": 6,
+          "petName": "尖嘴狐仙"
+        }
+      ]
+    },
+    {
+      "id": "starter_landscape_003",
+      "sourceImage": "starter_landscape_003.jpg",
+      "expectedTier": "master_above",
+      "myTeam": [
+        {
+          "slot": 1,
+          "petName": "噼啪鸟"
+        },
+        {
+          "slot": 2,
+          "petName": "月亮砣",
+          "formName": "上弦的样子"
+        },
+        {
+          "slot": 3,
+          "petName": "裘卡"
+        },
+        {
+          "slot": 4,
+          "petName": "琉璃水母"
+        },
+        {
+          "slot": 5,
+          "petName": "晶石蜗",
+          "formName": "西瓜碧玺的样子"
+        },
+        {
+          "slot": 6,
+          "petName": "白发路路"
+        }
+      ],
+      "enemyTeam": [
+        {
+          "slot": 1,
+          "petName": "伊兰亚龙"
+        },
+        {
+          "slot": 2,
+          "petName": "岚鸟"
+        },
+        {
+          "slot": 3,
+          "petName": "罗隐"
+        },
+        {
+          "slot": 4,
+          "petName": "卡洛儿"
+        },
+        {
+          "slot": 5,
+          "petName": "海豹船长"
+        },
+        {
+          "slot": 6,
+          "petName": "画间沉铁兽"
+        }
+      ]
+    },
+    {
+      "id": "starter_landscape_004",
+      "sourceImage": "starter_landscape_004.jpg",
+      "expectedTier": "master_above",
+      "myTeam": [
+        {
+          "slot": 1,
+          "petName": "噼啪鸟"
+        },
+        {
+          "slot": 2,
+          "petName": "月亮砣",
+          "formName": "上弦的样子"
+        },
+        {
+          "slot": 3,
+          "petName": "裘卡"
+        },
+        {
+          "slot": 4,
+          "petName": "琉璃水母"
+        },
+        {
+          "slot": 5,
+          "petName": "晶石蜗",
+          "formName": "西瓜碧玺的样子"
+        },
+        {
+          "slot": 6,
+          "petName": "白发路路"
+        }
+      ],
+      "enemyTeam": [
+        {
+          "slot": 1,
+          "petName": "黑猫巫师"
+        },
+        {
+          "slot": 2,
+          "petName": "卡瓦重"
+        },
+        {
+          "slot": 3,
+          "petName": "冰钻布鲁斯"
+        },
+        {
+          "slot": 4,
+          "petName": "音速犬"
+        },
+        {
+          "slot": 5,
+          "petName": "海枝枝"
+        },
+        {
+          "slot": 6,
+          "petName": "恶魔狼"
+        }
+      ]
+    },
+    {
+      "id": "starter_landscape_005",
+      "sourceImage": "starter_landscape_005.jpg",
+      "expectedTier": "master_above",
+      "myTeam": [
+        {
+          "slot": 1,
+          "petName": "噼啪鸟"
+        },
+        {
+          "slot": 2,
+          "petName": "厉毒修萝"
+        },
+        {
+          "slot": 3,
+          "petName": "裘卡"
+        },
+        {
+          "slot": 4,
+          "petName": "琉璃水母"
+        },
+        {
+          "slot": 5,
+          "petName": "月亮砣",
+          "formName": "上弦的样子"
+        },
+        {
+          "slot": 6,
+          "petName": "白发路路"
+        }
+      ],
+      "enemyTeam": [
+        {
+          "slot": 1,
+          "petName": "海豹船长"
+        },
+        {
+          "slot": 2,
+          "petName": "白金独角兽"
+        },
+        {
+          "slot": 3,
+          "petName": "利灯鱼"
+        },
+        {
+          "slot": 4,
+          "petName": "秩序鱿墨"
+        },
+        {
+          "slot": 5,
+          "petName": "权杖-Ⅴ"
+        },
+        {
+          "slot": 6,
+          "petName": "化蝶"
+        }
+      ]
+    },
+    {
+      "id": "starter_landscape_006",
+      "sourceImage": "starter_landscape_006.jpg",
+      "expectedTier": "master_below",
+      "myTeam": [
+        {
+          "slot": 1,
+          "petName": "裘卡"
+        },
+        {
+          "slot": 2,
+          "petName": "白金独角兽"
+        },
+        {
+          "slot": 3,
+          "petName": "厉毒修萝"
+        },
+        {
+          "slot": 4,
+          "petName": "兽花蕾"
+        },
+        {
+          "slot": 5,
+          "petName": "千棘盔",
+          "formName": "本来的样子"
+        },
+        {
+          "slot": 6,
+          "petName": "梦想三三"
+        }
+      ],
+      "enemyTeam": []
+    },
+    {
+      "id": "starter_landscape_007",
+      "sourceImage": "starter_landscape_007.jpg",
+      "expectedTier": "master_above",
+      "myTeam": [
+        {
+          "slot": 2,
+          "petName": "卡洛儿",
+          "isRandom": true
+        },
+        {
+          "slot": 3,
+          "petName": "巨鼓象",
+          "isRandom": true
+        },
+        {
+          "slot": 4,
+          "petName": "克莱因龙",
+          "isRandom": true
+        },
+        {
+          "slot": 5,
+          "petName": "石冠王蜥",
+          "isRandom": true
+        },
+        {
+          "slot": 6,
+          "petName": "雪影娃娃",
+          "isRandom": true
+        }
+      ],
+      "enemyTeam": [
+        {
+          "slot": 1,
+          "petName": "饮雪狂兽"
+        },
+        {
+          "slot": 2,
+          "petName": "锤头鹳"
+        },
+        {
+          "slot": 3,
+          "petName": "月牙雪熊"
+        },
+        {
+          "slot": 4,
+          "petName": "雪巨人"
+        },
+        {
+          "slot": 5,
+          "petName": "尖嘴狐仙"
+        },
+        {
+          "slot": 6,
+          "petName": "雪影娃娃"
+        }
+      ]
+    },
+    {
+      "id": "starter_landscape_008",
+      "sourceImage": "starter_landscape_008.jpg",
+      "expectedTier": "master_above",
+      "myTeam": [
+        {
+          "slot": 2,
+          "petName": "夜枭",
+          "isRandom": true
+        },
+        {
+          "slot": 3,
+          "petName": "迷迷箱怪",
+          "isRandom": true
+        },
+        {
+          "slot": 4,
+          "petName": "寂灭骨龙",
+          "isRandom": true
+        },
+        {
+          "slot": 5,
+          "petName": "泥吼牙",
+          "isRandom": true
+        },
+        {
+          "slot": 6,
+          "petName": "粉耳星兔",
+          "isRandom": true
+        }
+      ],
+      "enemyTeam": [
+        {
+          "slot": 1,
+          "petName": "伊兰亚龙"
+        },
+        {
+          "slot": 2,
+          "petName": "音速犬"
+        },
+        {
+          "slot": 3,
+          "petName": "绅士鸡"
+        },
+        {
+          "slot": 4,
+          "petName": "酷拉"
+        },
+        {
+          "slot": 5,
+          "petName": "火神"
+        },
+        {
+          "slot": 6,
+          "petName": "冰钻布鲁斯"
+        }
+      ]
+    },
+    {
+      "id": "starter_landscape_009",
+      "sourceImage": "starter_landscape_009.jpg",
+      "expectedTier": "master_below",
+      "myTeam": [
+        {
+          "slot": 1,
+          "petName": "迪莫"
+        },
+        {
+          "slot": 2,
+          "petName": "酷拉"
+        },
+        {
+          "slot": 3,
+          "petName": "化蝶",
+          "formName": "喵喵的样子"
+        },
+        {
+          "slot": 4,
+          "petName": "化蝶",
+          "formName": "平常的样子"
+        },
+        {
+          "slot": 5,
+          "petName": "化蝶",
+          "formName": "奇丽花的样子"
+        },
+        {
+          "slot": 6,
+          "petName": "化蝶",
+          "formName": "幽冥眼的样子"
+        }
+      ],
+      "enemyTeam": []
+    },
+    {
+      "id": "starter_landscape_010",
+      "sourceImage": "starter_landscape_010.jpg",
+      "expectedTier": "master_below",
+      "myTeam": [
+        {
+          "slot": 1,
+          "petName": "迪莫"
+        },
+        {
+          "slot": 2,
+          "petName": "酷拉"
+        },
+        {
+          "slot": 3,
+          "petName": "卡瓦重",
+          "formName": "草地附近的样子"
+        },
+        {
+          "slot": 4,
+          "petName": "卡瓦重",
+          "formName": "雪山附近的样子"
+        },
+        {
+          "slot": 5,
+          "petName": "卡瓦重",
+          "formName": "火山附近的样子"
+        },
+        {
+          "slot": 6,
+          "petName": "卡瓦重",
+          "formName": "沙地附近的样子"
+        }
+      ],
+      "enemyTeam": []
+    },
+    {
+      "id": "starter_landscape_011",
+      "sourceImage": "starter_landscape_011.jpg",
+      "expectedTier": "master_below",
+      "myTeam": [
+        {
+          "slot": 1,
+          "petName": "卡瓦重",
+          "formName": "雪山附近的样子"
+        },
+        {
+          "slot": 2,
+          "petName": "卡瓦重",
+          "formName": "草地附近的样子"
+        },
+        {
+          "slot": 3,
+          "petName": "卡瓦重",
+          "formName": "火山附近的样子"
+        },
+        {
+          "slot": 4,
+          "petName": "迪莫"
+        },
+        {
+          "slot": 5,
+          "petName": "酷拉"
+        },
+        {
+          "slot": 6,
+          "petName": "卡瓦重",
+          "formName": "沙地附近的样子"
+        }
+      ],
+      "enemyTeam": []
+    },
+    {
+      "id": "starter_landscape_012",
+      "sourceImage": "starter_landscape_012.jpg",
+      "expectedTier": "master_below",
+      "myTeam": [
+        {
+          "slot": 1,
+          "petName": "化蝶",
+          "formName": "幽冥眼的样子"
+        },
+        {
+          "slot": 2,
+          "petName": "卡瓦重",
+          "formName": "雪山附近的样子"
+        },
+        {
+          "slot": 3,
+          "petName": "化蝶",
+          "formName": "奇丽花的样子"
+        },
+        {
+          "slot": 4,
+          "petName": "化蝶",
+          "formName": "平常的样子"
+        },
+        {
+          "slot": 5,
+          "petName": "化蝶",
+          "formName": "喵喵的样子"
+        },
+        {
+          "slot": 6,
+          "petName": "卡瓦重",
+          "formName": "沙地附近的样子"
+        }
+      ],
+      "enemyTeam": []
+    },
+    {
+      "id": "starter_landscape_013",
+      "sourceImage": "starter_landscape_013.jpg",
+      "expectedTier": "master_below",
+      "myTeam": [
+        {
+          "slot": 1,
+          "petName": "裘卡"
+        },
+        {
+          "slot": 2,
+          "petName": "白金独角兽"
+        },
+        {
+          "slot": 3,
+          "petName": "厉毒修萝"
+        },
+        {
+          "slot": 4,
+          "petName": "兽花蕾"
+        },
+        {
+          "slot": 5,
+          "petName": "千棘盔",
+          "formName": "本来的样子"
+        },
+        {
+          "slot": 6,
+          "petName": "梦想三三"
+        }
+      ],
+      "enemyTeam": []
+    },
+    {
+      "id": "starter_landscape_014",
+      "sourceImage": "starter_landscape_014.jpg",
+      "expectedTier": "master_below",
+      "myTeam": [
+        {
+          "slot": 1,
+          "petName": "石刺蜥"
+        },
+        {
+          "slot": 2,
+          "petName": "幻影灵菇"
+        },
+        {
+          "slot": 3,
+          "petName": "巨噬针鼹"
+        },
+        {
+          "slot": 4,
+          "petName": "利灯鱼"
+        },
+        {
+          "slot": 5,
+          "petName": "罗隐"
+        },
+        {
+          "slot": 6,
+          "petName": "白金独角兽"
+        }
+      ],
+      "enemyTeam": []
+    },
+    {
+      "id": "starter_landscape_015",
+      "sourceImage": "starter_landscape_015.jpg",
+      "expectedTier": "master_below",
+      "myTeam": [
+        {
+          "slot": 1,
+          "petName": "迪莫"
+        },
+        {
+          "slot": 2,
+          "petName": "魔力猫"
+        },
+        {
+          "slot": 3,
+          "petName": "鸭吉吉",
+          "formName": "紧实的样子"
+        },
+        {
+          "slot": 4,
+          "petName": "鸭吉吉",
+          "formName": "蓬松的样子"
+        },
+        {
+          "slot": 5,
+          "petName": "板板壳"
+        },
+        {
+          "slot": 6,
+          "petName": "花影羚羊"
+        }
+      ],
+      "enemyTeam": []
+    },
+    {
+      "id": "starter_landscape_016",
+      "sourceImage": "starter_landscape_016.jpg",
+      "expectedTier": "master_below",
+      "myTeam": [
+        {
+          "slot": 1,
+          "petName": "岚鸟",
+          "formName": "本来的样子"
+        },
+        {
+          "slot": 2,
+          "petName": "幻影灵菇"
+        },
+        {
+          "slot": 3,
+          "petName": "石肤蜥"
+        },
+        {
+          "slot": 4,
+          "petName": "布克棱岩"
+        },
+        {
+          "slot": 5,
+          "petName": "恶魔叮"
+        },
+        {
+          "slot": 6,
+          "petName": "化蝶",
+          "formName": "奇丽花的样子"
+        }
+      ],
+      "enemyTeam": []
+    },
+    {
+      "id": "starter_landscape_017",
+      "sourceImage": "starter_landscape_017.jpg",
+      "expectedTier": "master_below",
+      "myTeam": [
+        {
+          "slot": 1,
+          "petName": "矿晶虫"
+        },
+        {
+          "slot": 2,
+          "petName": "丢丢",
+          "formName": "草地附近的样子"
+        },
+        {
+          "slot": 3,
+          "petName": "卡瓦重",
+          "formName": "雪山附近的样子"
+        },
+        {
+          "slot": 4,
+          "petName": "音速犬"
+        },
+        {
+          "slot": 5,
+          "petName": "蹦床松鼠"
+        },
+        {
+          "slot": 6,
+          "petName": "兽花蕾"
+        }
+      ],
+      "enemyTeam": []
+    },
+    {
+      "id": "starter_landscape_018",
+      "sourceImage": "starter_landscape_018.jpg",
+      "expectedTier": "master_below",
+      "myTeam": [
+        {
+          "slot": 1,
+          "petName": "贪食鼹"
+        },
+        {
+          "slot": 2,
+          "petName": "伊贝儿"
+        },
+        {
+          "slot": 3,
+          "petName": "千棘盔",
+          "formName": "本来的样子"
+        },
+        {
+          "slot": 4,
+          "petName": "菊花梨"
+        },
+        {
+          "slot": 5,
+          "petName": "星光狮",
+          "formName": "星光能量的样子"
+        },
+        {
+          "slot": 6,
+          "petName": "黄蜂后"
+        }
+      ],
+      "enemyTeam": []
+    },
+    {
+      "id": "starter_landscape_019",
+      "sourceImage": "starter_landscape_019.jpg",
+      "expectedTier": "master_below",
+      "myTeam": [
+        {
+          "slot": 1,
+          "petName": "朔夜伊芙"
+        },
+        {
+          "slot": 2,
+          "petName": "锤头鹳"
+        },
+        {
+          "slot": 3,
+          "petName": "记忆石"
+        },
+        {
+          "slot": 4,
+          "petName": "罗隐"
+        },
+        {
+          "slot": 5,
+          "petName": "彩蝶鲨"
+        },
+        {
+          "slot": 6,
+          "petName": "白金独角兽"
+        }
+      ],
+      "enemyTeam": []
+    },
+    {
+      "id": "starter_landscape_020",
+      "sourceImage": "starter_landscape_020.jpg",
+      "expectedTier": "master_below",
+      "myTeam": [
+        {
+          "slot": 1,
+          "petName": "古啦多"
+        },
+        {
+          "slot": 2,
+          "petName": "怖哭菇"
+        },
+        {
+          "slot": 3,
+          "petName": "雪巨人"
+        },
+        {
+          "slot": 4,
+          "petName": "尖嘴狐仙"
+        },
+        {
+          "slot": 5,
+          "petName": "炽心勇狮"
+        },
+        {
+          "slot": 6,
+          "petName": "皇家狮鹫",
+          "formName": "崖间地的样子"
+        }
+      ],
+      "enemyTeam": []
+    }
+  ],
+  "revisions": [
+    {
+      "date": "2026-10-07",
+      "note": "petName 用字对齐图鉴标准名（头像分类器评估对账发现）；圣剑-X→圣剑-Ⅹ/权杖-V→权杖-Ⅴ/锤头鹤→锤头鹳/巨鲨针鼹→巨噬针鼹",
+      "changes": [
+        "starter_landscape_001:圣剑-X->圣剑-Ⅹ",
+        "starter_landscape_005:权杖-V->权杖-Ⅴ",
+        "starter_landscape_007:锤头鹤->锤头鹳",
+        "starter_landscape_014:巨鲨针鼹->巨噬针鼹"
+      ]
+    },
+    {
+      "date": "2026-10-07",
+      "note": "玩家自定义昵称槽位经用户人工看图确认真身（对照板 exports/nickname_confirm_board.png）；昵称原文名单保留于本条 changes",
+      "changes": [
+        "starter_landscape_001:left3 青霜->翠顶夫人",
+        "starter_landscape_001:right1 魔虚罗->罗隐",
+        "starter_landscape_002:left3 青霜->翠顶夫人",
+        "starter_landscape_005:left6 粘人包->白发路路",
+        "starter_landscape_014:left6 双光马->白金独角兽"
+      ]
+    }
+  ]
+}

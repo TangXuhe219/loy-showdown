@@ -1,0 +1,34 @@
+[package]
+name = "capture-agent"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Loy Showdown · 采集 Agent（ADR-226）：独立进程持有采集驱动，主应用经本机 HTTP 契约消费——采集与 UI 解耦，驱动修复不再要求退出主应用"
+
+[dependencies]
+axum = "0.8"
+tokio = { version = "1", features = ["full"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+uuid = { version = "1", features = ["v4"] }
+# ADR-426 盒子面：浏览器（Web/iOS Safari）直连盒子读面需要 CORS；鉴权仍是 Bearer 密钥
+tower-http = { version = "0.6", features = ["cors"] }
+rand = "0.8"
+sha2 = "0.10"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+# ADR-426 盒子面：会话注册表复用 protocol-wire 的盒子形状扫描与快照契约（解析单点，不复制）
+protocol-wire = { path = "../protocol-wire" }
+# 盒子实时取流：wpcap.dll 动态加载（与主应用同款做法，ADR-219 教训：库缺失不得让应用起不来）；
+# 版本取 core/Cargo.lock 已锁的 0.8，不新增未锁依赖。
+libloading = "0.8"
+
+# ADR-426：独立盒子应用（与主应用隔离的第二个二进制；capture-agent 仍是引擎）
+[[bin]]
+name = "loy-box"
+path = "src/bin/loy_box.rs"
+
+[dev-dependencies]
+# 路由单测：Router::oneshot（与 battle-server 同手法）
+tower = { version = "0.5", features = ["util"] }

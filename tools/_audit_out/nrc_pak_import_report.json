@@ -1,0 +1,620 @@
+{
+ "parsed": "D:\\pak_unpack_test\\parsed",
+ "mode": "execute",
+ "lossless": false,
+ "db_rows": 621,
+ "bindings": 618,
+ "bind_methods": {
+  "A:stem": 335,
+  "B:game_pet_id": 245,
+  "C:share<魔力猫|default|": 1,
+  "C:share<鸭吉吉|variant|急急急鸭": 1,
+  "C:share<鸭吉吉|variant|燃了鸭": 1,
+  "C:share<鸭吉吉|variant|等一等鸭": 1,
+  "C:share<鸭吉吉|variant|紧实的样子": 1,
+  "C:share<鸭吉吉|variant|蓬松的样子": 1,
+  "C:share<鸭吉吉|variant|起来鸭": 1,
+  "C:share<岚鸟|variant|夏天的样子": 1,
+  "C:share<岚鸟|variant|春天的样子": 1,
+  "C:share<岚鸟|variant|本来的样子": 1,
+  "C:share<岚鸟|variant|秋天的样子": 1,
+  "C:share<叮叮恶魔|default|": 1,
+  "C:share<晶石蜗|variant|星彩榴石的样子": 1,
+  "C:share<晶石蜗|variant|火山琉璃的样子": 1,
+  "C:share<晶石蜗|variant|烧蓝黄金的样子": 1,
+  "C:share<晶石蜗|variant|莲花刚玉的样子": 1,
+  "C:share<晶石蜗|variant|蓝锥矿的样子": 1,
+  "C:share<晶石蜗|variant|西瓜碧玺的样子": 1,
+  "C:share<蹦蹦花|variant|彩玉球形态": 1,
+  "C:share<蹦蹦花|variant|海神球形态": 1,
+  "C:share<蹦蹦花|variant|短毛球形态": 1,
+  "C:share<蹦蹦花|variant|象牙球形态": 1,
+  "C:share<千棘盔|variant|本来的样子": 1,
+  "C:share<千棘盔|variant|磨损的样子": 1,
+  "C:share<风滚暮虫|variant|枯叶的样子": 1,
+  "C:share<风滚暮虫|variant|金黄的样子": 1,
+  "C:share<棋骑士|variant|白子": 2,
+  "C:share<棋齐垒|variant|白子": 2,
+  "C:share<棋祈督|variant|白子": 2,
+  "C:share<棋绮后|variant|白子": 2,
+  "C:share<酷拉|default|": 1,
+  "C:share<烈火守护|default|": 1,
+  "C:share<月亮砣|variant|上弦的样子": 1,
+  "C:share<月亮砣|variant|下弦的样子": 1
+ },
+ "unbound_db": [
+  "睡铃雪影娃娃|default|",
+  "星星眼|default|",
+  "果实立方人|default|"
+ ],
+ "dup_stem": [
+  {
+   "stem": "JL_shengguangdimo",
+   "ids": [
+    "3048",
+    "5025",
+    "103005"
+   ]
+  },
+  {
+   "stem": "JL_shengcaodimo",
+   "ids": [
+    "3051",
+    "5026"
+   ]
+  },
+  {
+   "stem": "JL_dimo",
+   "ids": [
+    "3004",
+    "16000004",
+    "16000007"
+   ]
+  },
+  {
+   "stem": "JL_miaomiao",
+   "ids": [
+    "3001",
+    "32000001"
+   ]
+  },
+  {
+   "stem": "JL_huohua",
+   "ids": [
+    "3003",
+    "32000002"
+   ]
+  },
+  {
+   "stem": "JL_shuilanlan",
+   "ids": [
+    "3002",
+    "32000003"
+   ]
+  },
+  {
+   "stem": "JL_qilihua",
+   "ids": [
+    "3031",
+    "8208"
+   ]
+  },
+  {
+   "stem": "JL_pugongyingwawa",
+   "ids": [
+    "3027",
+    "8205"
+   ]
+  },
+  {
+   "stem": "JL_yibeifenfen",
+   "ids": [
+    "3044",
+    "8207"
+   ]
+  },
+  {
+   "stem": "JL_cuidingfuren",
+   "ids": [
+    "3346",
+    "8027"
+   ]
+  },
+  {
+   "stem": "JL_mocaowuling",
+   "ids": [
+    "3035",
+    "9819"
+   ]
+  },
+  {
+   "stem": "JL_jiyishi",
+   "ids": [
+    "3050",
+    "8012"
+   ]
+  },
+  {
+   "stem": "JL_shenyuanluoyin",
+   "ids": [
+    "5053",
+    "8122",
+    "13000169"
+   ]
+  },
+  {
+   "stem": "JL_xuejuren",
+   "ids": [
+    "3174",
+    "8021",
+    "14000004",
+    "14000007"
+   ]
+  },
+  {
+   "stem": "JL_songzai",
+   "ids": [
+    "3594",
+    "3623",
+    "3624",
+    "3625",
+    "3626",
+    "3627",
+    "3628",
+    "3629",
+    "3630",
+    "3631",
+    "3632",
+    "3633",
+    "3634",
+    "3635",
+    "3636",
+    "3637",
+    "3638",
+    "3639",
+    "3640",
+    "3641",
+    "3642",
+    "3643",
+    "3644",
+    "3645",
+    "3646",
+    "3647",
+    "3648",
+    "3649",
+    "3650",
+    "3651",
+    "3652",
+    "3653",
+    "3654",
+    "3655",
+    "3656",
+    "3657",
+    "3658",
+    "3661",
+    "3662",
+    "3665",
+    "3666",
+    "3667",
+    "3668",
+    "3669",
+    "3670",
+    "3671",
+    "3672",
+    "3673",
+    "3674",
+    "3680",
+    "3681",
+    "3682",
+    "3685",
+    "3686",
+    "3687",
+    "3688",
+    "3689",
+    "3690",
+    "3691",
+    "3692",
+    "3693",
+    "3694",
+    "3695",
+    "3696",
+    "3699",
+    "3700",
+    "3701",
+    "3702",
+    "3703",
+    "3712",
+    "3713",
+    "3714",
+    "3715",
+    "3716",
+    "3717",
+    "3720",
+    "8013",
+    "8014",
+    "8015",
+    "8016",
+    "8017",
+    "9001",
+    "9002",
+    "9003",
+    "9004",
+    "9005"
+   ]
+  },
+  {
+   "stem": "JL_zhenyexunlin",
+   "ids": [
+    "3596",
+    "3722"
+   ]
+  },
+  {
+   "stem": "JL_xiaoyongshi",
+   "ids": [
+    "3600",
+    "3726"
+   ]
+  },
+  {
+   "stem": "JL_chiyanshi",
+   "ids": [
+    "3601",
+    "3727"
+   ]
+  },
+  {
+   "stem": "JL_chixinyongshi",
+   "ids": [
+    "3602",
+    "3728",
+    "3731",
+    "3732"
+   ]
+  },
+  {
+   "stem": "JL_shuidishe",
+   "ids": [
+    "3597",
+    "3723"
+   ]
+  },
+  {
+   "stem": "JL_shuishesuo",
+   "ids": [
+    "3598",
+    "3724"
+   ]
+  },
+  {
+   "stem": "JL_youshemoshi",
+   "ids": [
+    "3599",
+    "3725"
+   ]
+  },
+  {
+   "stem": "JL_gongpingge",
+   "ids": [
+    "3499",
+    "4093",
+    "8020"
+   ]
+  },
+  {
+   "stem": "JL_banban",
+   "ids": [
+    "3534",
+    "14000002",
+    "15000001"
+   ]
+  },
+  {
+   "stem": "JL_hanyinshe",
+   "ids": [
+    "3226",
+    "18000002"
+   ]
+  },
+  {
+   "stem": "JL_yilong",
+   "ids": [
+    "3210",
+    "8011"
+   ]
+  },
+  {
+   "stem": "JL_gaomaoyuzhe",
+   "ids": [
+    "5054",
+    "13000170"
+   ]
+  },
+  {
+   "stem": "JL_liulishuimu",
+   "ids": [
+    "3120",
+    "4094"
+   ]
+  },
+  {
+   "stem": "JL_qiuka",
+   "ids": [
+    "3156",
+    "8018"
+   ]
+  },
+  {
+   "stem": "JL_keliji",
+   "ids": [
+    "3086",
+    "19000001",
+    "19000005"
+   ]
+  },
+  {
+   "stem": "JL_wuzheji",
+   "ids": [
+    "3089",
+    "18000003"
+   ]
+  },
+  {
+   "stem": "JL_gelanqiu",
+   "ids": [
+    "3074",
+    "8206"
+   ]
+  },
+  {
+   "stem": "JL_nihouya",
+   "ids": [
+    "3491",
+    "8204"
+   ]
+  },
+  {
+   "stem": "JL_huajianchentieshou",
+   "ids": [
+    "3609",
+    "8202"
+   ]
+  },
+  {
+   "stem": "JL_guodong",
+   "ids": [
+    "3118",
+    "14000001",
+    "19000003",
+    "19000006"
+   ]
+  },
+  {
+   "stem": "JL_anyeluzhu",
+   "ids": [
+    "4104",
+    "5059"
+   ]
+  },
+  {
+   "stem": "JL_beigusi",
+   "ids": [
+    "3205",
+    "8026"
+   ]
+  },
+  {
+   "stem": "JL_wusibeibei",
+   "ids": [
+    "3733",
+    "19000008"
+   ]
+  },
+  {
+   "stem": "JL_jimufangzhou",
+   "ids": [
+    "3735",
+    "19000009"
+   ]
+  },
+  {
+   "stem": "JL_zilingying",
+   "ids": [
+    "3393",
+    "19000002",
+    "19000004"
+   ]
+  },
+  {
+   "stem": "JL_huoyu",
+   "ids": [
+    "3080",
+    "8701"
+   ]
+  },
+  {
+   "stem": "JL_senjuren",
+   "ids": [
+    "3751",
+    "14000006"
+   ]
+  },
+  {
+   "stem": "JL_huojuren",
+   "ids": [
+    "3756",
+    "14000005"
+   ]
+  },
+  {
+   "stem": "JL_mobiwuwu",
+   "ids": [
+    "3747",
+    "32000005"
+   ]
+  },
+  {
+   "stem": "JL_yayanmo",
+   "ids": [
+    "3347",
+    "14000003"
+   ]
+  },
+  {
+   "stem": "JL_buguzhong",
+   "ids": [
+    "3616",
+    "32000004"
+   ]
+  },
+  {
+   "stem": "JL_heihuajiaer",
+   "ids": [
+    "3233",
+    "19000010"
+   ]
+  }
+ ],
+ "unbound_petbase_sample": [
+  "103005:圣光迪莫",
+  "13000151:首领-魔力猫",
+  "13000152:首领-恶魔狼",
+  "13000153:首领-奇丽花",
+  "13000154:首领-布克棱岩",
+  "13000155:首领-岚鸟",
+  "13000156:首领-千棘盔",
+  "13000157:首领-花魁蜂后",
+  "13000158:首领-伊里斯",
+  "13000159:首领-恶魔狼",
+  "13000160:首领-音速犬",
+  "13000161:首领-蹦蹦花",
+  "13000162:首领-晶石蜗",
+  "13000166:首领-仪式巨像",
+  "13000167:法瑞莎莎",
+  "13000168:麦克达克",
+  "13000171:风暴酷拉",
+  "13000172:恶魔男爵",
+  "13000173:满月砣",
+  "13000174:烈焰狂战士",
+  "14000001:果冻-剧情变形用",
+  "14000002:自动变形测试-斑斑",
+  "14000003:芽眼魔-守护地特殊3C专用",
+  "14000004:巨人-下砸技能测试",
+  "14000005:火巨人",
+  "14000006:森巨人",
+  "14000007:雪巨人",
+  "15000001:斑斑 - （玩法用）",
+  "16000001:春团-B1小游戏变形用",
+  "16000002:厉毒修萝-B1小游戏变形用",
+  "16000003:地鼠-A2拾遗变形任务用",
+  "16000004:V110-C1迪莫",
+  "16000007:迪莫",
+  "17000001:小帕尔-变形测试用",
+  "17000003:龙息帕尔-变形测试用",
+  "17000004:石肤蜥-极化钝化测试用",
+  "18000001:化蝶",
+  "18000002:寒音蛇",
+  "18000003:武者鸡",
+  "18000004:嘟嘟煲"
+ ],
+ "unbound_petbase_count": 379,
+ "items": 2865,
+ "file_stat": {
+  "refresh": 119,
+  "new": 2,
+  "unchanged": 2744,
+  "written": 2865
+ },
+ "skips": [
+  {
+   "key": "古啦多|default|",
+   "cat": "head_big",
+   "src": "3153",
+   "reason": "src_png_missing"
+  }
+ ],
+ "dart": {
+  "appended": {
+   "petHeadBigAssetMap": 4
+  },
+  "sha256_before": "7c0ca4ad3bb382c3665a319bc9175354fc187413bf74f12f93701ad12bd4e35c",
+  "sha256_after": "f61bf737ee59b0f990c02c879b2a1b54fec8535e1bede97ff57ab8f69522dcfb"
+ },
+ "zone_hits": [
+  {
+   "key": "一窝蜂|default|",
+   "cat": "head",
+   "base": "headicon_yiwofeng"
+  },
+  {
+   "key": "香草甜甜|variant|蓝莓饰品",
+   "cat": "head_big",
+   "base": "headicon_256_xiangcaotiantian_f366"
+  },
+  {
+   "key": "圣代甜甜|variant|杨桃抹茶口味",
+   "cat": "head_big",
+   "base": "headicon_256_shengdaitiantian_f368"
+  },
+  {
+   "key": "圣代甜甜|variant|蓝莓草莓口味",
+   "cat": "head_big",
+   "base": "headicon_256_shengdaitiantian_f371"
+  },
+  {
+   "key": "刺轮砣|variant|上弦的样子",
+   "cat": "head_big",
+   "base": "headicon_256_ciluntuo_shangxiandeyangzi_f3582"
+  },
+  {
+   "key": "月亮砣|variant|上弦的样子",
+   "cat": "head_big",
+   "base": "headicon_256_yueliangtuo_f379"
+  },
+  {
+   "key": "遁鼠|variant|枯水期的样子",
+   "cat": "head_big",
+   "base": "headicon_256_dunshu_f425"
+  },
+  {
+   "key": "雷神之子|default|",
+   "cat": "head",
+   "base": "headicon_leishenzhizi"
+  },
+  {
+   "key": "火豆丁|default|",
+   "cat": "head",
+   "base": "headicon_huodouding"
+  },
+  {
+   "key": "加灵|default|",
+   "cat": "head",
+   "base": "headicon_jialing"
+  },
+  {
+   "key": "满月砣|leader|上弦的样子",
+   "cat": "head_big",
+   "base": "headicon_256_yueliangtuo_yidi"
+  }
+ ],
+ "new_entries": {
+  "petHeadBigAssetMap": [
+   [
+    "恶魔男爵|leader|",
+    "headicon_256_dingdingemo"
+   ],
+   [
+    "烈焰狂战士|leader|",
+    "headicon_256_liehuoshouhu"
+   ],
+   [
+    "满月砣|leader|上弦的样子",
+    "headicon_256_yueliangtuo_yidi"
+   ],
+   [
+    "满月砣|leader|下弦的样子",
+    "headicon_256_yueliangtuo"
+   ]
+  ]
+ }
+}

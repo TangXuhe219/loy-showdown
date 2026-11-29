@@ -1,0 +1,13 @@
+{
+  "page_id": "skill_detail_page",
+  "platform": "web",
+  "page_path": "/skills/7000090",
+  "ready_selector": "[data-testid=header_card]",
+  "locators": {
+    "appbar": { "sel": "h1" },
+    "header_card": { "sel": "[data-testid=header_card]" },
+    "defense_effect": { "sel": "[data-testid=defense_effect]", "note": "仅防御类技能显示" },
+    "counter_effect": { "sel": "[data-testid=counter_effect]", "note": "有应对效果时显示" },
+    "learners_section": { "sel": "[data-testid=learners_section]" }
+  }
+}

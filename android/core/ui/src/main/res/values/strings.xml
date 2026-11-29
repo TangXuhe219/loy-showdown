@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  技能机制标签（core/ui 首个 string 资源；2026-09-21 新增）。
+
+  口径：与 Web `SkillMechanicTags` 同标签集（蓄力 / 迅捷 / 巧变 / 连击 / 打断），
+  与 Flutter 参考端技能的「蓄力/连击/打断」角标同形，并**补上数据侧已就绪的
+  迅捷 / 巧变**两项（参考端无这两项数据，属有意高于下限）。
+-->
+<resources>
+    <string name="skill_mechanic_charge">蓄力</string>
+    <string name="skill_mechanic_swift">迅捷</string>
+    <string name="skill_mechanic_qiaobian">巧变</string>
+    <string name="skill_mechanic_combo">连击</string>
+    <string name="skill_mechanic_interrupt">打断</string>
+    <string name="lineup_code_missing_manual_hint">由于阵容码无备注，部分缺失需要手动补充，保存后自动更新</string>
+    <string name="lineup_code_missing_pet_item">未识别的精灵（游戏 ID %1$d）</string>
+    <string name="lineup_code_missing_skill_item">「%1$s」未识别的技能（游戏 ID %2$d）</string>
+    <string name="lineup_code_missing_pick_pet">选择精灵</string>
+    <string name="lineup_code_missing_pick_skill">选择技能</string>
+    <!-- 特性社区评级（ADR-075 · core/ui 共享键：app 弹窗 + feature/tools 评级列表双消费） -->
+    <string name="trait_rating_votes">%1$d 人参与</string>
+    <!-- 已有配置选择弹层（B4-8 · 自 feature/tools 下沉 core/ui 共享：DamageCalc / 配装编辑回灌 / 队伍编辑三处复用） -->
+    <string name="build_picker_title">选择已有精灵配置</string>
+    <string name="build_picker_subtitle">从已保存的精灵配置中加载完整养成方案</string>
+    <string name="build_picker_search_hint">搜索精灵名 / 形态名</string>
+    <string name="build_picker_count">共 %1$d 个配置</string>
+    <string name="build_picker_empty">没有匹配的配置，请先在精灵配置页面保存</string>
+    <string name="build_picker_default_form">默认形态</string>
+    <string name="build_row_title">%1$s（%2$s）</string>
+    <string name="build_picker_skill_count">%1$d/4 技能</string>
+    <!-- Markdown 编辑器共享件（B4-8 · 自 feature/social 下沉 core/ui：文章编辑器 + 队伍描述编辑器双消费） -->
+    <string name="article_editor_toolbar_link">插入超链接</string>
+    <string name="article_editor_toolbar_link_display_label">链接文字</string>
+    <string name="article_editor_toolbar_link_url_label">链接地址</string>
+    <string name="article_resource_tab_pet">精灵</string>
+    <string name="article_resource_tab_skill">技能</string>
+    <string name="article_resource_tab_type">属性</string>
+    <string name="article_resource_tab_bloodline">血脉</string>
+    <string name="article_resource_tab_magic">魔法</string>
+    <string name="article_resource_tab_trait">特性</string>
+    <string name="common_confirm">确定</string>
+    <string name="common_cancel">取消</string>
+    <!-- 传动模拟共享表格 + 配队内嵌折叠区（ADR-408 AD-1；自工具页抽出，两处消费） -->
+    <string name="transmission_table_title">位置变化表格</string>
+    <string name="transmission_position_stable">位置不会变化</string>
+    <string name="transmission_position_stable_after_fmt">第%1$d回合后位置不再变化</string>
+    <string name="transmission_no_effect_hint">所选技能均无传动效果，位置不会变化。</string>
+    <string name="transmission_round_col">回合</string>
+    <string name="transmission_slot_no_fmt">%1$d号位</string>
+    <string name="transmission_has_fmt">传动%1$d</string>
+    <string name="transmission_initial_state">初始</string>
+    <string name="transmission_round_label_fmt">第%1$d回合</string>
+    <string name="transmission_preview_summary_fmt">%1$d 个技能带传动 · 末次变化第 %2$d 回合</string>
+    <string name="transmission_preview_stable_fmt">%1$d 个技能带传动 · 全程排列不变</string>
+    <string name="transmission_preview_computing">传动模拟计算中…</string>
+    <string name="transmission_preview_unavailable">传动模拟不可用（引擎导出缺失）</string>
+    <string name="transmission_preview_expand">展开传动模拟</string>
+    <string name="transmission_preview_collapse">收起传动模拟</string>
+</resources>

@@ -1,0 +1,10378 @@
+{
+ "schema": 1,
+ "generated_at": "2026-11-21T03:56:34Z",
+ "source": "assets/seed_data/skills.json + core/battle-ai/src/data/skill_buckets.json",
+ "rules_version": 1,
+ "by_uid": {
+  "00279851acafa0a2": {
+   "name": "偷师",
+   "bucket": "A7",
+   "tags": [
+    "attack",
+    "damage",
+    "defense",
+    "energy_gain",
+    "physical",
+    "recovery"
+   ],
+   "power": 30,
+   "cost": 0,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "phantom"
+  },
+  "00926ad273f3a6ff": {
+   "name": "迫近攻击",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "physical",
+    "power_scaling"
+   ],
+   "power": 90,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "normal"
+  },
+  "009b9a64deb567c6": {
+   "name": "俯冲猛击",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "physical"
+   ],
+   "power": 140,
+   "cost": 5,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "flying"
+  },
+  "00b5c37f8586916e": {
+   "name": "孢子",
+   "bucket": "A10",
+   "tags": [
+    "status",
+    "status_move",
+    "status_parasite"
+   ],
+   "power": 0,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "grass"
+  },
+  "00bfe597353526c5": {
+   "name": "噬心",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "mid_power",
+    "physical"
+   ],
+   "power": 60,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "bug"
+  },
+  "00ef0296b9246d5e": {
+   "name": "啮合传递",
+   "bucket": "A4",
+   "tags": [
+    "additional_effect",
+    "setup_attack",
+    "setup_speed",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "machine"
+  },
+  "01ef68e4d2413b20": {
+   "name": "冥暗诅咒",
+   "bucket": null,
+   "tags": [
+    "damage",
+    "energy_control",
+    "recovery",
+    "status_move"
+   ],
+   "power": 1,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "ghost"
+  },
+  "0201f1ce7bd4643b": {
+   "name": "大爆炸",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "magical",
+    "multi_hit"
+   ],
+   "power": 100,
+   "cost": 3,
+   "priority": 0,
+   "hits": 3,
+   "category": "magical",
+   "type_name": "phantom"
+  },
+  "021d505bd59ffa73": {
+   "name": "虫蛊",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "magical"
+   ],
+   "power": 100,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "bug"
+  },
+  "028981e07f455f85": {
+   "name": "水环",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "damage_reduce",
+    "defense"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "water"
+  },
+  "0373e4ba4b12bb28": {
+   "name": "打雪仗",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "magical",
+    "multi_hit"
+   ],
+   "power": 45,
+   "cost": 3,
+   "priority": 0,
+   "hits": 2,
+   "category": "magical",
+   "type_name": "ice"
+  },
+  "0379182946038849": {
+   "name": "连续毒针",
+   "bucket": "A3",
+   "tags": [
+    "attack",
+    "damage",
+    "multi_hit",
+    "physical",
+    "status",
+    "status_poison"
+   ],
+   "power": 15,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "poison"
+  },
+  "0414cc65697f7c1f": {
+   "name": "驱赶",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "counter",
+    "damage",
+    "magical",
+    "mid_power"
+   ],
+   "power": 70,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "fighting"
+  },
+  "042ae1340c802e84": {
+   "name": "分光",
+   "bucket": "A5",
+   "tags": [
+    "additional_effect",
+    "setup_magic",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "light"
+  },
+  "044d291993f6642d": {
+   "name": "疫病吐息",
+   "bucket": "A3",
+   "tags": [
+    "hazard",
+    "status",
+    "status_move",
+    "status_poison"
+   ],
+   "power": 0,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "poison"
+  },
+  "0503ef816be82d64": {
+   "name": "勾魂",
+   "bucket": "A10",
+   "tags": [
+    "energy_control",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "ghost"
+  },
+  "054c2ba22c16c4b0": {
+   "name": "感电",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "magical",
+    "mid_power",
+    "repeat_scaling",
+    "switch_scaling"
+   ],
+   "power": 60,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "electric"
+  },
+  "062ebab7dbb6a009": {
+   "name": "鬼火",
+   "bucket": "A7",
+   "tags": [
+    "attack",
+    "damage",
+    "defense",
+    "energy_gain",
+    "magical",
+    "recovery"
+   ],
+   "power": 30,
+   "cost": 0,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "ghost"
+  },
+  "06618ab96be0ba52": {
+   "name": "无风",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "defense",
+    "switch_self"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "flying"
+  },
+  "07070eaff9cf4e22": {
+   "name": "闪燃",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "counter",
+    "damage",
+    "physical"
+   ],
+   "power": 40,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "fire"
+  },
+  "0759d9710349ac07": {
+   "name": "等价交换",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "damage_reduce",
+    "defense",
+    "life_steal"
+   ],
+   "power": 0,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "dark"
+  },
+  "07d6f42ad458c77d": {
+   "name": "麦芒",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "energy_gain",
+    "high_damage_bucket",
+    "high_power",
+    "physical",
+    "recovery"
+   ],
+   "power": 105,
+   "cost": 5,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "grass"
+  },
+  "089e59f6c82119a7": {
+   "name": "咒火",
+   "bucket": null,
+   "tags": [
+    "attack",
+    "hazard",
+    "physical"
+   ],
+   "power": 0,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "dragon"
+  },
+  "090890fc7c069188": {
+   "name": "毒孢子",
+   "bucket": "A3",
+   "tags": [
+    "status",
+    "status_move",
+    "status_poison"
+   ],
+   "power": 0,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "poison"
+  },
+  "0915cd1b7b5588e6": {
+   "name": "拆卸",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "physical"
+   ],
+   "power": 40,
+   "cost": 0,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "machine"
+  },
+  "09e2503c913f1768": {
+   "name": "落石",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "multi_hit",
+    "physical"
+   ],
+   "power": 55,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "ground"
+  },
+  "0a000b4b8f3e17ac": {
+   "name": "根吸收",
+   "bucket": "A7",
+   "tags": [
+    "defense",
+    "energy_gain",
+    "recovery",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "grass"
+  },
+  "0bcf9d22f1483bad": {
+   "name": "导电撞击",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "physical"
+   ],
+   "power": 40,
+   "cost": 0,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "electric"
+  },
+  "0bdf5e58cf8a0805": {
+   "name": "防反",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "damage_reduce",
+    "defense",
+    "setup_attack",
+    "setup_magic"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "normal"
+  },
+  "0cc945786a58255c": {
+   "name": "色散",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "magical",
+    "mid_power"
+   ],
+   "power": 80,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "light"
+  },
+  "0d98c19b9362b2f3": {
+   "name": "花火",
+   "bucket": "A3",
+   "tags": [
+    "attack",
+    "damage",
+    "mid_power",
+    "physical",
+    "status",
+    "status_burn"
+   ],
+   "power": 70,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "fire"
+  },
+  "0db25988fcce3a4c": {
+   "name": "下注",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "mid_power",
+    "physical"
+   ],
+   "power": 85,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "dark"
+  },
+  "0e17598a45a5f46e": {
+   "name": "水花四溅",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "magical",
+    "multi_hit"
+   ],
+   "power": 20,
+   "cost": 3,
+   "priority": 0,
+   "hits": 4,
+   "category": "magical",
+   "type_name": "water"
+  },
+  "0e7deed9978d9c73": {
+   "name": "迫害",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "physical"
+   ],
+   "power": 40,
+   "cost": 0,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "dark"
+  },
+  "0ed17018e4c22ed1": {
+   "name": "观测者效应",
+   "bucket": "A10",
+   "tags": [
+    "status_move",
+    "switch_self"
+   ],
+   "power": 0,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "phantom"
+  },
+  "0f14d172abe490ad": {
+   "name": "霜天",
+   "bucket": "A3",
+   "tags": [
+    "status",
+    "status_freeze",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "ice"
+  },
+  "0f635b42fd46694e": {
+   "name": "寒潮",
+   "bucket": "A1",
+   "tags": [
+    "additional_effect",
+    "attack",
+    "counter",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "magical",
+    "status",
+    "status_freeze"
+   ],
+   "power": 95,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "ice"
+  },
+  "1056db9e8c80c84e": {
+   "name": "蛋壳",
+   "bucket": null,
+   "tags": [
+    "counter",
+    "defense",
+    "stat_clear"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "normal"
+  },
+  "1083954a718381c6": {
+   "name": "离岸流",
+   "bucket": null,
+   "tags": [
+    "attack",
+    "damage",
+    "high_power",
+    "physical"
+   ],
+   "power": 125,
+   "cost": 5,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "water"
+  },
+  "10b9180f96fee65f": {
+   "name": "重击",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "physical"
+   ],
+   "power": 140,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "normal"
+  },
+  "1138621d3dc266ff": {
+   "name": "过曝",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "magical",
+    "mid_power",
+    "power_scaling"
+   ],
+   "power": 60,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "light"
+  },
+  "11e69abdf0d83374": {
+   "name": "气势一击",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "mid_power",
+    "physical"
+   ],
+   "power": 80,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "normal"
+  },
+  "11f67bdddcdf565e": {
+   "name": "欺诈契约",
+   "bucket": "A10",
+   "tags": [
+    "stat_swap",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "dark"
+  },
+  "1221d0126ec1c36e": {
+   "name": "荆棘爪",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "mid_power",
+    "physical"
+   ],
+   "power": 80,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "grass"
+  },
+  "122ffcc3430ca559": {
+   "name": "水炮",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "magical"
+   ],
+   "power": 110,
+   "cost": 5,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "water"
+  },
+  "12a5e2d424347013": {
+   "name": "硬门",
+   "bucket": "A7",
+   "tags": [
+    "defense",
+    "interrupt"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "fighting"
+  },
+  "1330b776071c9e2b": {
+   "name": "蓝移",
+   "bucket": null,
+   "tags": [
+    "attack",
+    "damage",
+    "high_power",
+    "magical"
+   ],
+   "power": 110,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "phantom"
+  },
+  "13adb59902aacbe2": {
+   "name": "打喷嚏",
+   "bucket": "A3",
+   "tags": [
+    "multi_hit",
+    "status",
+    "status_freeze",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 3,
+   "category": "status",
+   "type_name": "ice"
+  },
+  "1444d097711511ec": {
+   "name": "天旋地转",
+   "bucket": "A2",
+   "tags": [
+    "attack",
+    "damage",
+    "mid_power",
+    "physical",
+    "priority"
+   ],
+   "power": 60,
+   "cost": 3,
+   "priority": 1,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "normal"
+  },
+  "148ab5c4cc522d44": {
+   "name": "撞鬼",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "physical"
+   ],
+   "power": 120,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "ghost"
+  },
+  "14c5f4dd1a48fb88": {
+   "name": "闪击",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "mid_power",
+    "physical",
+    "power_scaling"
+   ],
+   "power": 60,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "flying"
+  },
+  "15af99dadbce2c9a": {
+   "name": "落井下毒",
+   "bucket": "A3",
+   "tags": [
+    "debuff_double",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "poison"
+  },
+  "1623e7affa718937": {
+   "name": "超导",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "magical"
+   ],
+   "power": 90,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "electric"
+  },
+  "17268f28f4f11d7f": {
+   "name": "严霜",
+   "bucket": null,
+   "tags": [
+    "damage",
+    "status",
+    "status_freeze",
+    "status_move"
+   ],
+   "power": 1,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "ice"
+  },
+  "17bfbdd05217be6f": {
+   "name": "一拳",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "physical"
+   ],
+   "power": 140,
+   "cost": 5,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "fighting"
+  },
+  "17f1198784b1d405": {
+   "name": "电流",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "magical"
+   ],
+   "power": 40,
+   "cost": 0,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "electric"
+  },
+  "17f33797aad9e738": {
+   "name": "砂石冲撞",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "mid_power",
+    "physical",
+    "setup_defense"
+   ],
+   "power": 80,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "ground"
+  },
+  "181508cf4e16fb4f": {
+   "name": "翅刃",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "counter",
+    "damage",
+    "hazard",
+    "hazard_clear",
+    "high_damage_bucket",
+    "mid_power",
+    "physical",
+    "stat_clear"
+   ],
+   "power": 85,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "bug"
+  },
+  "181ab62641ffb836": {
+   "name": "磁干扰",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "magical",
+    "mid_power"
+   ],
+   "power": 60,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "electric"
+  },
+  "1826cee8ef63ac90": {
+   "name": "仙人掌刺击",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "physical"
+   ],
+   "power": 150,
+   "cost": 6,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "grass"
+  },
+  "186495365662a35b": {
+   "name": "投毒",
+   "bucket": null,
+   "tags": [
+    "attack",
+    "damage",
+    "high_power",
+    "physical",
+    "setup_attack",
+    "status",
+    "status_poison"
+   ],
+   "power": 90,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "poison"
+  },
+  "192db080ff4622c8": {
+   "name": "雪原狩猎",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "mid_power",
+    "physical",
+    "weather"
+   ],
+   "power": 85,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "ice"
+  },
+  "195582cbc7833ae1": {
+   "name": "闪光弹",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "physical",
+    "switch_self"
+   ],
+   "power": 40,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "light"
+  },
+  "19d19ba9e0ba348f": {
+   "name": "预备势",
+   "bucket": "A10",
+   "tags": [
+    "additional_effect",
+    "counter",
+    "setup_attack",
+    "setup_defense",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "fighting"
+  },
+  "1aa83aa044ff9f5f": {
+   "name": "恶意逃离",
+   "bucket": "A10",
+   "tags": [
+    "additional_effect",
+    "counter",
+    "status_move",
+    "switch_self"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "dark"
+  },
+  "1baecaad36db91ac": {
+   "name": "光之矛",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "multi_hit",
+    "physical"
+   ],
+   "power": 30,
+   "cost": 3,
+   "priority": 0,
+   "hits": 3,
+   "category": "physical",
+   "type_name": "light"
+  },
+  "1bd7bcc66e13c8b0": {
+   "name": "虫群过境",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "multi_hit",
+    "physical",
+    "team_buff"
+   ],
+   "power": 30,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "bug"
+  },
+  "1bfa3fee5c0d63ea": {
+   "name": "湮灭",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "magical"
+   ],
+   "power": 155,
+   "cost": 5,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "normal"
+  },
+  "1ca0fa36b3b09e91": {
+   "name": "微型斥候",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "magical",
+    "mid_power",
+    "multi_hit",
+    "power_scaling"
+   ],
+   "power": 75,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "machine"
+  },
+  "1cf00db2b4c346b1": {
+   "name": "刺藤",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "multi_hit",
+    "physical"
+   ],
+   "power": 45,
+   "cost": 3,
+   "priority": 0,
+   "hits": 2,
+   "category": "physical",
+   "type_name": "grass"
+  },
+  "1d596ef47c5f00b8": {
+   "name": "龙息环爆",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "counter",
+    "damage",
+    "magical"
+   ],
+   "power": 55,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "dragon"
+  },
+  "1dff488578db8e08": {
+   "name": "破罐破摔",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "magical",
+    "mid_power"
+   ],
+   "power": 80,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "cute"
+  },
+  "1ebeea2958a73d9b": {
+   "name": "空间压迫",
+   "bucket": "A3",
+   "tags": [
+    "attack",
+    "damage",
+    "hazard",
+    "mid_power",
+    "physical"
+   ],
+   "power": 70,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "phantom"
+  },
+  "1f164ddea365cc8c": {
+   "name": "嘲弄",
+   "bucket": "A10",
+   "tags": [
+    "setup_magic",
+    "setup_speed",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "ghost"
+  },
+  "1f19b554bcc8bdcc": {
+   "name": "焚烧烙印",
+   "bucket": "A4",
+   "tags": [
+    "hazard",
+    "hazard_clear",
+    "stat_clear",
+    "status",
+    "status_burn",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "fire"
+  },
+  "1f42169ae0d9fa2a": {
+   "name": "晒太阳",
+   "bucket": "A10",
+   "tags": [
+    "stat_clear",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "normal"
+  },
+  "1f4c36f29d018a02": {
+   "name": "仰望夜空",
+   "bucket": "A5",
+   "tags": [
+    "setup_defense",
+    "setup_magic",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "phantom"
+  },
+  "1f6f8e4c61f2002e": {
+   "name": "复写",
+   "bucket": "A10",
+   "tags": [
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 0,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "normal"
+  },
+  "1fca288d800da830": {
+   "name": "碎冰冰",
+   "bucket": "A3",
+   "tags": [
+    "attack",
+    "damage",
+    "magical",
+    "status",
+    "status_freeze"
+   ],
+   "power": 40,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "ice"
+  },
+  "201fe55ec022e934": {
+   "name": "投毒",
+   "bucket": null,
+   "tags": [
+    "attack",
+    "damage",
+    "high_power",
+    "physical",
+    "setup_attack",
+    "status",
+    "status_poison"
+   ],
+   "power": 90,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "poison"
+  },
+  "212614bcbf437c45": {
+   "name": "吨位压制",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "physical",
+    "power_scaling"
+   ],
+   "power": 0,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "normal"
+  },
+  "212b20d7b03221f0": {
+   "name": "崩拳",
+   "bucket": "A5",
+   "tags": [
+    "attack",
+    "counter",
+    "damage",
+    "mid_power",
+    "physical",
+    "setup_attack"
+   ],
+   "power": 65,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "fighting"
+  },
+  "2168d85b65c2956e": {
+   "name": "重启",
+   "bucket": null,
+   "tags": [
+    "damage",
+    "status_move"
+   ],
+   "power": 1,
+   "cost": 0,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "electric"
+  },
+  "219c356a6b919a6e": {
+   "name": "闪光",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "magical",
+    "mid_power"
+   ],
+   "power": 60,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "light"
+  },
+  "21b33ad6fc38072f": {
+   "name": "重金属粉尘",
+   "bucket": "A3",
+   "tags": [
+    "additional_effect",
+    "counter",
+    "status",
+    "status_move",
+    "status_poison"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "poison"
+  },
+  "21c05708e23615e6": {
+   "name": "龙守望",
+   "bucket": "A10",
+   "tags": [
+    "counter",
+    "interrupt",
+    "status",
+    "status_move",
+    "status_stun"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "dragon"
+  },
+  "21f67aae437bb846": {
+   "name": "转圈圈",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "magical",
+    "mid_power"
+   ],
+   "power": 85,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "cute"
+  },
+  "22857406ba2ee1a5": {
+   "name": "荒芜之噬",
+   "bucket": null,
+   "tags": [
+    "attack",
+    "damage",
+    "high_power",
+    "physical"
+   ],
+   "power": 130,
+   "cost": 5,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "dragon"
+  },
+  "22a9d9f17e061754": {
+   "name": "虫茧",
+   "bucket": "A7",
+   "tags": [
+    "defense",
+    "life_steal",
+    "recovery",
+    "status_move",
+    "team_buff"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "bug"
+  },
+  "22d77c72cfe12fe5": {
+   "name": "冰晶坠",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "physical"
+   ],
+   "power": 90,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "ice"
+  },
+  "231ec6f6868a855d": {
+   "name": "破防",
+   "bucket": "A10",
+   "tags": [
+    "additional_effect",
+    "counter",
+    "setup_mixed",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "fighting"
+  },
+  "233e0cddc1ba9f63": {
+   "name": "乘风",
+   "bucket": "A5",
+   "tags": [
+    "setup_speed",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "flying"
+  },
+  "2386b1f407bf4443": {
+   "name": "夏蛰",
+   "bucket": null,
+   "tags": [
+    "attack",
+    "counter",
+    "physical",
+    "team_buff"
+   ],
+   "power": 0,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "bug"
+  },
+  "239b19d369ee32a9": {
+   "name": "超维投射",
+   "bucket": "A3",
+   "tags": [
+    "hazard",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "phantom"
+  },
+  "24d6da69f106d295": {
+   "name": "雪替身",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "damage_reduce",
+    "defense",
+    "energy_gain",
+    "recovery"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "ice"
+  },
+  "26498127efcbece1": {
+   "name": "限时特惠",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "magical"
+   ],
+   "power": 140,
+   "cost": 6,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "dark"
+  },
+  "265fbbffef6599bc": {
+   "name": "贮藏",
+   "bucket": "A10",
+   "tags": [
+    "additional_effect",
+    "setup_mixed",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "bug"
+  },
+  "266c27a23681948a": {
+   "name": "架势",
+   "bucket": "A7",
+   "tags": [
+    "defense",
+    "recovery",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "dragon"
+  },
+  "2687cad3e194056f": {
+   "name": "热桥",
+   "bucket": null,
+   "tags": [
+    "attack",
+    "counter",
+    "physical"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "ice"
+  },
+  "26cf00edfe067c03": {
+   "name": "焚身",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "physical",
+    "status",
+    "status_stun"
+   ],
+   "power": 180,
+   "cost": 5,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "fire"
+  },
+  "270e0278db5f2b62": {
+   "name": "奇点",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "hazard",
+    "magical",
+    "mid_power"
+   ],
+   "power": 60,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "phantom"
+  },
+  "2712e83ba14afd4a": {
+   "name": "电弧",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "mid_power",
+    "physical"
+   ],
+   "power": 80,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "electric"
+  },
+  "277ff49deef766f3": {
+   "name": "贪婪",
+   "bucket": "A10",
+   "tags": [
+    "life_steal",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "dark"
+  },
+  "281e85fb941aa19e": {
+   "name": "鸣叫",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "magical"
+   ],
+   "power": 40,
+   "cost": 0,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "flying"
+  },
+  "28462614707ebd16": {
+   "name": "叠加态",
+   "bucket": "A5",
+   "tags": [
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "phantom"
+  },
+  "286d42da056077b0": {
+   "name": "啃咬",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "multi_hit",
+    "physical",
+    "team_buff"
+   ],
+   "power": 40,
+   "cost": 0,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "bug"
+  },
+  "2922b13761cd79ee": {
+   "name": "深红龙击",
+   "bucket": null,
+   "tags": [
+    "attack",
+    "damage",
+    "high_power",
+    "physical"
+   ],
+   "power": 115,
+   "cost": 5,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "dragon"
+  },
+  "29503ed8113ef720": {
+   "name": "打鼾",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "magical"
+   ],
+   "power": 165,
+   "cost": 6,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "normal"
+  },
+  "2980a119ba1aaff6": {
+   "name": "聚盐",
+   "bucket": "A7",
+   "tags": [
+    "defense",
+    "multi_hit",
+    "recovery",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "grass"
+  },
+  "29a36b843744f0d4": {
+   "name": "漫反射",
+   "bucket": "A10",
+   "tags": [
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "light"
+  },
+  "2a3e7456fe1c91a9": {
+   "name": "矿物置换",
+   "bucket": null,
+   "tags": [
+    "damage",
+    "setup_magic",
+    "status_move"
+   ],
+   "power": 1,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "ground"
+  },
+  "2a5e1d80169236c6": {
+   "name": "龙爪",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "physical"
+   ],
+   "power": 120,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "dragon"
+  },
+  "2a5e562c6993b82d": {
+   "name": "阻断",
+   "bucket": "A1",
+   "tags": [
+    "additional_effect",
+    "attack",
+    "counter",
+    "damage",
+    "high_damage_bucket",
+    "interrupt",
+    "magical",
+    "mid_power"
+   ],
+   "power": 75,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "normal"
+  },
+  "2abe40781600079a": {
+   "name": "扫尾",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "physical"
+   ],
+   "power": 90,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "normal"
+  },
+  "2be9bb027940bc47": {
+   "name": "泡沫幻影",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "damage_reduce",
+    "defense",
+    "switch_self"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "water"
+  },
+  "2bf13f01a3742eed": {
+   "name": "怨力打击",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "charge",
+    "damage",
+    "magical"
+   ],
+   "power": 1,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "dragon"
+  },
+  "2c8189a7c2158557": {
+   "name": "补觉",
+   "bucket": "A7",
+   "tags": [
+    "defense",
+    "energy_gain",
+    "recovery",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "grass"
+  },
+  "2d9d4f986bac47af": {
+   "name": "小型打劫",
+   "bucket": "A10",
+   "tags": [
+    "energy_control",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "ghost"
+  },
+  "2db79535f28abcf8": {
+   "name": "冰冻光线",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "magical"
+   ],
+   "power": 90,
+   "cost": 7,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "ice"
+  },
+  "2dd63dd5d5947196": {
+   "name": "破绽",
+   "bucket": "A10",
+   "tags": [
+    "additional_effect",
+    "counter",
+    "setup_attack",
+    "setup_defense",
+    "setup_mixed",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "fighting"
+  },
+  "2e20a8ccc5478bdb": {
+   "name": "清洗",
+   "bucket": "A3",
+   "tags": [
+    "stat_clear",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 0,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "water"
+  },
+  "2e8f52d7ac1bcd28": {
+   "name": "羽化加速",
+   "bucket": "A10",
+   "tags": [
+    "priority",
+    "status_move",
+    "switch_self"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "flying"
+  },
+  "2f4345d2d2966c55": {
+   "name": "冰天雪地",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "damage_reduce",
+    "defense"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "ice"
+  },
+  "2f93b8eb680af720": {
+   "name": "迁飞扩散",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "physical",
+    "team_buff"
+   ],
+   "power": 55,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "bug"
+  },
+  "329814f79a9a2afa": {
+   "name": "以毒攻毒",
+   "bucket": "A3",
+   "tags": [
+    "setup_magic",
+    "status",
+    "status_move",
+    "status_poison"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "poison"
+  },
+  "3511c1d8cbb81702": {
+   "name": "光球",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "magical",
+    "mid_power"
+   ],
+   "power": 80,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "light"
+  },
+  "35693ba4bbc9905c": {
+   "name": "许愿池",
+   "bucket": "A4",
+   "tags": [
+    "attack",
+    "damage",
+    "hazard",
+    "magical"
+   ],
+   "power": 55,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "phantom"
+  },
+  "356949bcbb56f7c4": {
+   "name": "丰收",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "mid_power",
+    "physical",
+    "recovery"
+   ],
+   "power": 85,
+   "cost": 5,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "grass"
+  },
+  "35d3f215854c9cd2": {
+   "name": "埋伏",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "magical",
+    "multi_hit"
+   ],
+   "power": 30,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "normal"
+  },
+  "3678a7cec92e1d37": {
+   "name": "休息回复",
+   "bucket": "A7",
+   "tags": [
+    "defense",
+    "recovery",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "normal"
+  },
+  "3692889e69e3c1ba": {
+   "name": "铁蒺藜",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "counter",
+    "debuff_double",
+    "magical"
+   ],
+   "power": 0,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "machine"
+  },
+  "378c1cc1cc3a40fa": {
+   "name": "见招拆招",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "mid_power",
+    "physical"
+   ],
+   "power": 65,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "normal"
+  },
+  "37a4943880effe09": {
+   "name": "感染病",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "hazard",
+    "high_damage_bucket",
+    "high_power",
+    "magical",
+    "status",
+    "status_poison"
+   ],
+   "power": 110,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "poison"
+  },
+  "37c5e3fdfc29317c": {
+   "name": "飞箭",
+   "bucket": "A4",
+   "tags": [
+    "attack",
+    "damage",
+    "magical",
+    "multi_hit"
+   ],
+   "power": 40,
+   "cost": 3,
+   "priority": 0,
+   "hits": 3,
+   "category": "magical",
+   "type_name": "flying"
+  },
+  "388f48800042483f": {
+   "name": "混合态",
+   "bucket": null,
+   "tags": [
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "phantom"
+  },
+  "38995c9b24df0434": {
+   "name": "借用",
+   "bucket": "A10",
+   "tags": [
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 0,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "normal"
+  },
+  "38d7bc4752b0f05b": {
+   "name": "疾风连袭",
+   "bucket": "A10",
+   "tags": [
+    "status_move",
+    "switch_self"
+   ],
+   "power": 0,
+   "cost": 0,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "flying"
+  },
+  "3925047b3f9e6800": {
+   "name": "飞断",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "physical",
+    "team_buff"
+   ],
+   "power": 20,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "bug"
+  },
+  "3973c0f98a99e6fb": {
+   "name": "寸拳",
+   "bucket": "A7",
+   "tags": [
+    "attack",
+    "damage",
+    "defense",
+    "energy_gain",
+    "physical",
+    "recovery"
+   ],
+   "power": 30,
+   "cost": 0,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "fighting"
+  },
+  "3993f52ee37595e6": {
+   "name": "龙血",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "damage_reduce",
+    "defense"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "dragon"
+  },
+  "3a24ad19c254fc49": {
+   "name": "蓝移",
+   "bucket": null,
+   "tags": [
+    "attack",
+    "damage",
+    "high_power",
+    "magical"
+   ],
+   "power": 110,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "phantom"
+  },
+  "3a909de41de50154": {
+   "name": "瘴气喷射",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "magical"
+   ],
+   "power": 100,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "poison"
+  },
+  "3b51b0a5b55779ab": {
+   "name": "力量吞噬",
+   "bucket": "A10",
+   "tags": [
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "dark"
+  },
+  "3c12400308621cac": {
+   "name": "鹰爪",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "mid_power",
+    "physical"
+   ],
+   "power": 60,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "flying"
+  },
+  "3c7a4b7254ff4ed6": {
+   "name": "易燃物质",
+   "bucket": "A3",
+   "tags": [
+    "attack",
+    "damage",
+    "magical",
+    "multi_hit",
+    "status",
+    "status_burn"
+   ],
+   "power": 30,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "fire"
+  },
+  "3d80ecb1612fb8c0": {
+   "name": "天光",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "magical",
+    "weather"
+   ],
+   "power": 95,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "light"
+  },
+  "3d948cee5a8d4b9a": {
+   "name": "回旋踢",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "debuff_double",
+    "high_damage_bucket",
+    "mid_power",
+    "physical"
+   ],
+   "power": 80,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "fighting"
+  },
+  "3da7cf2b35c41cae": {
+   "name": "地刺",
+   "bucket": "A1",
+   "tags": [
+    "additional_effect",
+    "attack",
+    "counter",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "interrupt",
+    "physical"
+   ],
+   "power": 90,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "ground"
+  },
+  "3dd8af5e419e4ca2": {
+   "name": "吹炎",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "charge",
+    "counter",
+    "damage",
+    "debuff_double",
+    "high_damage_bucket",
+    "high_power",
+    "physical"
+   ],
+   "power": 170,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "dragon"
+  },
+  "3e6d3230fce9e860": {
+   "name": "丢冰块",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "physical"
+   ],
+   "power": 90,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "ice"
+  },
+  "3e85e78e98c7c657": {
+   "name": "气泡",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "magical"
+   ],
+   "power": 100,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "water"
+  },
+  "3e8797a6651106d6": {
+   "name": "掠夺",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "magical",
+    "mid_power"
+   ],
+   "power": 60,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "dark"
+  },
+  "3ebc0ccc4259890c": {
+   "name": "风隐",
+   "bucket": "A10",
+   "tags": [
+    "status_move",
+    "switch_self"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": -1,
+   "hits": 1,
+   "category": "status",
+   "type_name": "flying"
+  },
+  "3f1afcc8c9011205": {
+   "name": "星火",
+   "bucket": "A3",
+   "tags": [
+    "additional_effect",
+    "status",
+    "status_burn",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "fire"
+  },
+  "3f3b7eca2a9b7f82": {
+   "name": "风矢",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "mid_power",
+    "physical"
+   ],
+   "power": 80,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "flying"
+  },
+  "408c3c7713063cf5": {
+   "name": "续杯",
+   "bucket": null,
+   "tags": [
+    "additional_effect",
+    "damage",
+    "setup_mixed",
+    "status_move"
+   ],
+   "power": 1,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "water"
+  },
+  "40ba0367fb932e04": {
+   "name": "暖阳",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "mid_power",
+    "physical",
+    "power_scaling"
+   ],
+   "power": 70,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "fire"
+  },
+  "40bdc8ef63061a79": {
+   "name": "过充电",
+   "bucket": null,
+   "tags": [
+    "attack",
+    "damage",
+    "mid_power",
+    "physical",
+    "power_scaling"
+   ],
+   "power": 65,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "electric"
+  },
+  "40ee2062d041ddb7": {
+   "name": "落雨",
+   "bucket": "A8",
+   "tags": [
+    "status_move",
+    "weather"
+   ],
+   "power": 0,
+   "cost": 5,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "water"
+  },
+  "41338c100f2789cd": {
+   "name": "草虫冲击",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "ignore",
+    "mid_power",
+    "physical"
+   ],
+   "power": 75,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "bug"
+  },
+  "4146e37b347d0b54": {
+   "name": "速冻",
+   "bucket": "A3",
+   "tags": [
+    "debuff",
+    "hazard",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "ice"
+  },
+  "4170da361fd324d9": {
+   "name": "远行",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "magical",
+    "power_scaling"
+   ],
+   "power": 50,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "flying"
+  },
+  "42f4bbae47c201b2": {
+   "name": "虫群",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "multi_hit",
+    "physical",
+    "team_buff"
+   ],
+   "power": 20,
+   "cost": 7,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "bug"
+  },
+  "42fce8d4e0057183": {
+   "name": "引燃",
+   "bucket": "A3",
+   "tags": [
+    "status",
+    "status_burn",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "fire"
+  },
+  "437e680648bfa916": {
+   "name": "联动装置",
+   "bucket": "A10",
+   "tags": [
+    "counter",
+    "power_scaling",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 0,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "machine"
+  },
+  "43eda751bc459f9b": {
+   "name": "充分燃烧",
+   "bucket": "A3",
+   "tags": [
+    "debuff_double",
+    "status",
+    "status_burn",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "fire"
+  },
+  "445f082c99db4af8": {
+   "name": "惊吓盒子",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "counter",
+    "damage",
+    "energy_control",
+    "high_damage_bucket",
+    "mid_power",
+    "physical"
+   ],
+   "power": 80,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "ghost"
+  },
+  "4493e29f2b73d9a7": {
+   "name": "酶浓度调整",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "damage_reduce",
+    "defense",
+    "recovery"
+   ],
+   "power": 0,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "grass"
+  },
+  "45faae465805f207": {
+   "name": "冰点",
+   "bucket": "A3",
+   "tags": [
+    "additional_effect",
+    "counter",
+    "status",
+    "status_freeze",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "ice"
+  },
+  "468cfe4cced770a9": {
+   "name": "升龙咆哮",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "charge",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "magical"
+   ],
+   "power": 200,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "dragon"
+  },
+  "46da702c1e0acc41": {
+   "name": "拍击",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "magical",
+    "mid_power"
+   ],
+   "power": 65,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "normal"
+  },
+  "46f99daedce321fc": {
+   "name": "杂耍",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "life_steal",
+    "magical"
+   ],
+   "power": 115,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "dark"
+  },
+  "47ccdb16e8a2dd5d": {
+   "name": "爆冲",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "counter",
+    "damage",
+    "mid_power",
+    "physical"
+   ],
+   "power": 65,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "fighting"
+  },
+  "47dcd3a109ae84ad": {
+   "name": "碎银",
+   "bucket": null,
+   "tags": [
+    "attack",
+    "damage",
+    "high_power",
+    "magical"
+   ],
+   "power": 170,
+   "cost": 10,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "ground"
+  },
+  "4844146f65206c5e": {
+   "name": "吹散",
+   "bucket": "A5",
+   "tags": [
+    "attack",
+    "damage",
+    "hazard",
+    "hazard_clear",
+    "magical",
+    "mid_power",
+    "stat_clear"
+   ],
+   "power": 65,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "normal"
+  },
+  "48ce0dd0d5b534f8": {
+   "name": "严霜",
+   "bucket": null,
+   "tags": [
+    "attack",
+    "physical",
+    "status",
+    "status_freeze"
+   ],
+   "power": 0,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "ice"
+  },
+  "48da77558fb770e7": {
+   "name": "恋恋不舍",
+   "bucket": null,
+   "tags": [
+    "attack",
+    "damage",
+    "high_power",
+    "magical",
+    "power_scaling"
+   ],
+   "power": 110,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "cute"
+  },
+  "49a0ee8a2b4e5ec5": {
+   "name": "星云漩涡",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "mid_power",
+    "physical"
+   ],
+   "power": 60,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "phantom"
+  },
+  "49f2f068c83a34cf": {
+   "name": "火苗",
+   "bucket": "A7",
+   "tags": [
+    "attack",
+    "damage",
+    "defense",
+    "energy_gain",
+    "physical",
+    "recovery"
+   ],
+   "power": 30,
+   "cost": 0,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "fire"
+  },
+  "4a300fdd3903141a": {
+   "name": "跌落",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "counter",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "physical",
+    "setup_attack"
+   ],
+   "power": 120,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "dark"
+  },
+  "4ac12a6d9c521821": {
+   "name": "午夜噪音",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "magical",
+    "multi_hit"
+   ],
+   "power": 20,
+   "cost": 4,
+   "priority": 0,
+   "hits": 5,
+   "category": "magical",
+   "type_name": "ghost"
+  },
+  "4ae8dc8c851c64d0": {
+   "name": "力量增效",
+   "bucket": "A5",
+   "tags": [
+    "setup_attack",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "normal"
+  },
+  "4b37073f73389f73": {
+   "name": "拟寄生",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "hazard",
+    "high_damage_bucket",
+    "magical",
+    "mid_power"
+   ],
+   "power": 80,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "bug"
+  },
+  "4be58ff9bf40850b": {
+   "name": "水泡盾",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "damage_reduce",
+    "defense",
+    "setup_attack",
+    "setup_magic"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "water"
+  },
+  "4c0ad99236a90366": {
+   "name": "引力偏转",
+   "bucket": "A7",
+   "tags": [
+    "defense"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "phantom"
+  },
+  "4c7862a795223436": {
+   "name": "折线冲击",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "mid_power",
+    "physical"
+   ],
+   "power": 80,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "light"
+  },
+  "4d3f9be70c0c561a": {
+   "name": "惊鸿一瞥",
+   "bucket": "A10",
+   "tags": [
+    "multi_hit",
+    "priority",
+    "status_move",
+    "switch_self"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "flying"
+  },
+  "4d6aeb017f0ba764": {
+   "name": "快速移动",
+   "bucket": "A5",
+   "tags": [
+    "counter",
+    "setup_defense",
+    "setup_speed",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "normal"
+  },
+  "4ddb2c8979a6f1d7": {
+   "name": "沙石阵",
+   "bucket": "A5",
+   "tags": [
+    "additional_effect",
+    "setup_defense",
+    "setup_speed",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "ground"
+  },
+  "4e0f3c1a7fef5f2d": {
+   "name": "持续高温",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "counter",
+    "damage",
+    "debuff_double",
+    "magical",
+    "mid_power"
+   ],
+   "power": 70,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "fire"
+  },
+  "4e2e5f2a66fbf650": {
+   "name": "入梦",
+   "bucket": "A7",
+   "tags": [
+    "cooldown",
+    "defense",
+    "recovery",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "ghost"
+  },
+  "4e510c7ccd278cf9": {
+   "name": "做好事",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "magical",
+    "mid_power"
+   ],
+   "power": 80,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "cute"
+  },
+  "4eed8e3d63037ab4": {
+   "name": "杠杆置换",
+   "bucket": "A7",
+   "tags": [
+    "defense",
+    "energy_gain",
+    "recovery",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 0,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "machine"
+  },
+  "4efad3cf360c4889": {
+   "name": "械斗",
+   "bucket": "A4",
+   "tags": [
+    "attack",
+    "damage",
+    "physical"
+   ],
+   "power": 45,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "machine"
+  },
+  "4fc2d6e0f5432d7a": {
+   "name": "淬火",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "damage_reduce",
+    "debuff_double",
+    "defense"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "fire"
+  },
+  "4feb9f7339862908": {
+   "name": "念力膨胀",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "mid_power",
+    "physical"
+   ],
+   "power": 80,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "phantom"
+  },
+  "50960040665d4ab0": {
+   "name": "星链",
+   "bucket": "A3",
+   "tags": [
+    "hazard",
+    "multi_hit",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "phantom"
+  },
+  "50ac6a1514c19abc": {
+   "name": "守护咒",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "damage_reduce",
+    "defense"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "dragon"
+  },
+  "50ad0a305cde96e2": {
+   "name": "火焰切割",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "physical"
+   ],
+   "power": 100,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "fire"
+  },
+  "50b8feb688a5ca82": {
+   "name": "移花接木",
+   "bucket": "A7",
+   "tags": [
+    "defense",
+    "recovery",
+    "status_move",
+    "switch_self"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "grass"
+  },
+  "512827f35cc2d503": {
+   "name": "磁暴",
+   "bucket": "A4",
+   "tags": [
+    "attack",
+    "damage",
+    "magical",
+    "mid_power"
+   ],
+   "power": 70,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "machine"
+  },
+  "517b74fd3c0bd74d": {
+   "name": "薄纱环",
+   "bucket": "A3",
+   "tags": [
+    "hazard",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "phantom"
+  },
+  "5198a9ffab2a9792": {
+   "name": "捆缚",
+   "bucket": "A3",
+   "tags": [
+    "status",
+    "status_move",
+    "status_poison",
+    "team_buff"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "bug"
+  },
+  "52114795f371d2fb": {
+   "name": "月光合奏",
+   "bucket": "A3",
+   "tags": [
+    "attack",
+    "damage",
+    "multi_hit",
+    "physical"
+   ],
+   "power": 30,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "cute"
+  },
+  "522508b3f21f652e": {
+   "name": "画龙点睛",
+   "bucket": null,
+   "tags": [
+    "attack",
+    "damage",
+    "mid_power",
+    "physical",
+    "setup_mixed",
+    "setup_speed"
+   ],
+   "power": 85,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "dragon"
+  },
+  "526d274901e1cfae": {
+   "name": "扬尘",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "magical",
+    "mid_power",
+    "weather"
+   ],
+   "power": 80,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "ground"
+  },
+  "52a10ae340a544f2": {
+   "name": "粒子对撞",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "physical"
+   ],
+   "power": 40,
+   "cost": 0,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "phantom"
+  },
+  "52daacc7e63eeb5a": {
+   "name": "球状闪电",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "mid_power",
+    "physical"
+   ],
+   "power": 60,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "electric"
+  },
+  "530d3e31e3c0daa3": {
+   "name": "委屈",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "damage_reduce",
+    "defense",
+    "hazard"
+   ],
+   "power": 0,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "cute"
+  },
+  "53ffcf0eba242e7f": {
+   "name": "捧杀",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "damage_reduce",
+    "defense"
+   ],
+   "power": 0,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "cute"
+  },
+  "5499802f54a7d64d": {
+   "name": "点亮",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "damage_reduce",
+    "defense",
+    "power_scaling",
+    "setup_attack"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "light"
+  },
+  "551a5e5b2122c996": {
+   "name": "陨石",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "magical"
+   ],
+   "power": 100,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "ground"
+  },
+  "55a782db15ed9832": {
+   "name": "电离爆破",
+   "bucket": "A10",
+   "tags": [
+    "multi_hit",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 2,
+   "category": "status",
+   "type_name": "electric"
+  },
+  "55c453418eed0389": {
+   "name": "养分回流",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "energy_gain",
+    "high_damage_bucket",
+    "magical",
+    "mid_power",
+    "recovery"
+   ],
+   "power": 75,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "grass"
+  },
+  "564b324f6415a2a0": {
+   "name": "天火",
+   "bucket": "A3",
+   "tags": [
+    "counter",
+    "status",
+    "status_burn",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "fire"
+  },
+  "572de13bf18871d6": {
+   "name": "反弹",
+   "bucket": "A10",
+   "tags": [
+    "position",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "cute"
+  },
+  "5862626dc38fecd0": {
+   "name": "泥浆铠甲",
+   "bucket": "A5",
+   "tags": [
+    "additional_effect",
+    "counter",
+    "debuff_double",
+    "setup_attack",
+    "setup_defense",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "ground"
+  },
+  "58794d0e5d939ce8": {
+   "name": "透射",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "mid_power",
+    "physical"
+   ],
+   "power": 60,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "light"
+  },
+  "58ea37071089d338": {
+   "name": "裂石",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "counter",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "physical"
+   ],
+   "power": 95,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "ground"
+  },
+  "591e522f8eaab3da": {
+   "name": "马步",
+   "bucket": "A7",
+   "tags": [
+    "defense",
+    "recovery",
+    "setup_attack",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 3,
+   "priority": -1,
+   "hits": 1,
+   "category": "status",
+   "type_name": "fighting"
+  },
+  "595720f131c7ceba": {
+   "name": "腐蚀酸液",
+   "bucket": "A3",
+   "tags": [
+    "attack",
+    "damage",
+    "magical",
+    "status",
+    "status_poison"
+   ],
+   "power": 35,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "poison"
+  },
+  "59c8c771f45f3518": {
+   "name": "虫击",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "counter",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "ignore",
+    "physical"
+   ],
+   "power": 90,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "bug"
+  },
+  "59cc4a82f34afa6c": {
+   "name": "四维降解",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "hazard",
+    "high_damage_bucket",
+    "high_power",
+    "magical"
+   ],
+   "power": 110,
+   "cost": 7,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "phantom"
+  },
+  "59d253b2306d3a17": {
+   "name": "吞噬",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "energy_gain",
+    "high_damage_bucket",
+    "high_power",
+    "physical",
+    "recovery"
+   ],
+   "power": 150,
+   "cost": 6,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "normal"
+  },
+  "59e91763989e1895": {
+   "name": "汲取",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "life_steal",
+    "magical"
+   ],
+   "power": 30,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "grass"
+  },
+  "5a12ff8cf117ef96": {
+   "name": "放晴",
+   "bucket": "A10",
+   "tags": [
+    "counter",
+    "power_scaling",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "light"
+  },
+  "5a1fbf1abbe0ad16": {
+   "name": "吹火",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "physical",
+    "power_scaling"
+   ],
+   "power": 50,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "fire"
+  },
+  "5a7a74b80ca68ba3": {
+   "name": "掩护",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "damage_reduce",
+    "defense",
+    "switch_self"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "bug"
+  },
+  "5aa3c2ba522e5c8b": {
+   "name": "心灵洞悉",
+   "bucket": "A3",
+   "tags": [
+    "hazard",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 7,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "phantom"
+  },
+  "5b11b9464efa6696": {
+   "name": "甜心续航",
+   "bucket": "A7",
+   "tags": [
+    "defense",
+    "recovery",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "cute"
+  },
+  "5b2ecb49039db72a": {
+   "name": "锐利眼神",
+   "bucket": "A10",
+   "tags": [
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "normal"
+  },
+  "5b771ecff116bf13": {
+   "name": "地震",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "physical"
+   ],
+   "power": 190,
+   "cost": 10,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "ground"
+  },
+  "5bc4dc322b6652c6": {
+   "name": "背袭",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "magical"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "ghost"
+  },
+  "5eb0b7579deb057c": {
+   "name": "彼岸之手",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "energy_control",
+    "high_damage_bucket",
+    "high_power",
+    "physical"
+   ],
+   "power": 150,
+   "cost": 10,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "dark"
+  },
+  "5ed8984effff42c8": {
+   "name": "针状物",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "magical",
+    "multi_hit"
+   ],
+   "power": 30,
+   "cost": 3,
+   "priority": 0,
+   "hits": 3,
+   "category": "magical",
+   "type_name": "phantom"
+  },
+  "5efac99c30aef048": {
+   "name": "可爱",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "magical"
+   ],
+   "power": 100,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "cute"
+  },
+  "5f1ef55c7a468ed6": {
+   "name": "能量守恒",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "damage_reduce",
+    "defense"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "machine"
+  },
+  "5f46a2f6b4327d8c": {
+   "name": "暗突袭",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "counter",
+    "damage",
+    "debuff_double",
+    "life_steal",
+    "mid_power",
+    "physical"
+   ],
+   "power": 70,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "dark"
+  },
+  "5fb261faa0df4696": {
+   "name": "光刃",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "physical"
+   ],
+   "power": 120,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "light"
+  },
+  "5fbf6d95c71bdc18": {
+   "name": "砂糖弹球",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "physical",
+    "power_scaling"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "cute"
+  },
+  "5fc4c90e08e2c55e": {
+   "name": "离子火花",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "mid_power",
+    "physical"
+   ],
+   "power": 80,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "electric"
+  },
+  "5fe2560886262b25": {
+   "name": "后发制人",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "physical"
+   ],
+   "power": 155,
+   "cost": 3,
+   "priority": -1,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "normal"
+  },
+  "601449e66f562518": {
+   "name": "花香",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "magical",
+    "mid_power"
+   ],
+   "power": 60,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "grass"
+  },
+  "606fc2c1204b5801": {
+   "name": "报复",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "damage_reduce",
+    "defense",
+    "energy_control"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "ghost"
+  },
+  "609d62d0f678e643": {
+   "name": "矿物置换",
+   "bucket": null,
+   "tags": [
+    "attack",
+    "physical",
+    "setup_magic"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "ground"
+  },
+  "60c432a201faacfe": {
+   "name": "过载回路",
+   "bucket": "A10",
+   "tags": [
+    "repeat_scaling",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "electric"
+  },
+  "62ad1055f4230d8c": {
+   "name": "逆袭",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "physical"
+   ],
+   "power": 55,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "normal"
+  },
+  "62cf72870d51f19e": {
+   "name": "过敏原",
+   "bucket": "A3",
+   "tags": [
+    "attack",
+    "damage",
+    "magical",
+    "multi_hit",
+    "status",
+    "status_poison"
+   ],
+   "power": 35,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "poison"
+  },
+  "638b26ecd4947b05": {
+   "name": "远程访问",
+   "bucket": "A10",
+   "tags": [
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "electric"
+  },
+  "639b42ec86e95d37": {
+   "name": "热身运动",
+   "bucket": "A10",
+   "tags": [
+    "multi_hit",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "normal"
+  },
+  "641bd59b80b0f9b6": {
+   "name": "掉包",
+   "bucket": "A10",
+   "tags": [
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "dark"
+  },
+  "64371ed7f8ba5397": {
+   "name": "网缚",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "mid_power",
+    "physical"
+   ],
+   "power": 60,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "bug"
+  },
+  "643f29d675411e0f": {
+   "name": "暴打",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "magical"
+   ],
+   "power": 100,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "dark"
+  },
+  "65360fa312d85150": {
+   "name": "镜像反射",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "damage_reduce",
+    "defense"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "light"
+  },
+  "65b207a0be2fb93f": {
+   "name": "蛰针",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "physical"
+   ],
+   "power": 40,
+   "cost": 0,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "bug"
+  },
+  "665d83cf17f9a18d": {
+   "name": "过充电",
+   "bucket": null,
+   "tags": [
+    "attack",
+    "damage",
+    "mid_power",
+    "physical",
+    "power_scaling"
+   ],
+   "power": 65,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "electric"
+  },
+  "67091907b2507b17": {
+   "name": "绵里藏针",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "magical",
+    "mid_power",
+    "power_scaling"
+   ],
+   "power": 60,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "dragon"
+  },
+  "675f879f2b0c122f": {
+   "name": "续杯",
+   "bucket": null,
+   "tags": [
+    "additional_effect",
+    "attack",
+    "physical",
+    "setup_mixed"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "water"
+  },
+  "677400838e307355": {
+   "name": "聒噪",
+   "bucket": "A10",
+   "tags": [
+    "setup_attack",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "normal"
+  },
+  "67a74b60e3ed1743": {
+   "name": "毒泡泡",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "magical"
+   ],
+   "power": 40,
+   "cost": 0,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "poison"
+  },
+  "67e8ffc8d0b3a2bf": {
+   "name": "热气",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "magical"
+   ],
+   "power": 40,
+   "cost": 0,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "fire"
+  },
+  "686f87d308e0e2fa": {
+   "name": "减压阀",
+   "bucket": "A4",
+   "tags": [
+    "additional_effect",
+    "power_scaling",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "machine"
+  },
+  "68fbddf2f0f177c0": {
+   "name": "音波弹",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "magical",
+    "mid_power",
+    "multi_hit"
+   ],
+   "power": 60,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "normal"
+  },
+  "6927e610d77286be": {
+   "name": "蓄水",
+   "bucket": "A10",
+   "tags": [
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "water"
+  },
+  "6992691a8fc592b7": {
+   "name": "光能聚集",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "magical",
+    "power_scaling"
+   ],
+   "power": 100,
+   "cost": 7,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "grass"
+  },
+  "69fbe5432b7ef242": {
+   "name": "龙卷风",
+   "bucket": "A2",
+   "tags": [
+    "attack",
+    "counter",
+    "damage",
+    "mid_power",
+    "physical",
+    "priority",
+    "switch_self"
+   ],
+   "power": 70,
+   "cost": 5,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "flying"
+  },
+  "6a79cc58ce57eeeb": {
+   "name": "音爆",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "magical"
+   ],
+   "power": 130,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "normal"
+  },
+  "6b015be1ca34674d": {
+   "name": "困兽",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "life_steal",
+    "physical"
+   ],
+   "power": 90,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "dark"
+  },
+  "6b323b34863788ea": {
+   "name": "通电",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "mid_power",
+    "physical"
+   ],
+   "power": 75,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "electric"
+  },
+  "6bb98395627344a8": {
+   "name": "相位移动",
+   "bucket": "A7",
+   "tags": [
+    "additional_effect",
+    "counter",
+    "damage_reduce",
+    "defense"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "machine"
+  },
+  "6bce1b7179ac9081": {
+   "name": "溃烂触碰",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "mid_power",
+    "physical"
+   ],
+   "power": 60,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "poison"
+  },
+  "6bed4468ef8aa392": {
+   "name": "鸣沙陷阱",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "mid_power",
+    "physical",
+    "power_scaling"
+   ],
+   "power": 60,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "ground"
+  },
+  "6c0ce444292cf1e7": {
+   "name": "虫结阵",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "damage_reduce",
+    "defense",
+    "team_buff"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "bug"
+  },
+  "6c286b1e252ede4e": {
+   "name": "水弹枪",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "magical",
+    "mid_power"
+   ],
+   "power": 80,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "water"
+  },
+  "6cf861011e09d514": {
+   "name": "追打",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "counter",
+    "damage",
+    "high_damage_bucket",
+    "magical",
+    "mid_power",
+    "multi_hit"
+   ],
+   "power": 75,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "normal"
+  },
+  "6d881708146570aa": {
+   "name": "混合态",
+   "bucket": null,
+   "tags": [
+    "damage",
+    "status_move"
+   ],
+   "power": 1,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "phantom"
+  },
+  "6dc12b3e66cebe0a": {
+   "name": "芳香诱引",
+   "bucket": "A10",
+   "tags": [
+    "additional_effect",
+    "counter",
+    "interrupt",
+    "multi_hit",
+    "setup_defense",
+    "status",
+    "status_move",
+    "status_stun"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "grass"
+  },
+  "6e26f0cf47a3f7f6": {
+   "name": "翼击",
+   "bucket": "A2",
+   "tags": [
+    "attack",
+    "damage",
+    "magical",
+    "priority",
+    "switch_self"
+   ],
+   "power": 50,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "flying"
+  },
+  "6ee7527bce7a1163": {
+   "name": "腐化",
+   "bucket": "A3",
+   "tags": [
+    "setup_mixed",
+    "status",
+    "status_move",
+    "status_poison"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "poison"
+  },
+  "6f8e1687bee2959e": {
+   "name": "防御",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "damage_reduce",
+    "defense"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "normal"
+  },
+  "70105067dcf8060a": {
+   "name": "羽翼庇护",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "damage_reduce",
+    "defense",
+    "multi_hit",
+    "setup_attack"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "flying"
+  },
+  "70233959176e19ef": {
+   "name": "扇风",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "mid_power",
+    "physical"
+   ],
+   "power": 75,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "flying"
+  },
+  "70457e7084ff152b": {
+   "name": "水光冲击",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "magical"
+   ],
+   "power": 140,
+   "cost": 5,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "water"
+  },
+  "709aae7f115b6e7f": {
+   "name": "魔法增效",
+   "bucket": "A5",
+   "tags": [
+    "setup_magic",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 0,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "normal"
+  },
+  "711aafa21578838e": {
+   "name": "以重制重",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "physical",
+    "power_scaling"
+   ],
+   "power": 0,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "normal"
+  },
+  "72319229880984d6": {
+   "name": "牵连",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "magical",
+    "mid_power"
+   ],
+   "power": 85,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "dark"
+  },
+  "728c1c1106c958bc": {
+   "name": "雪球",
+   "bucket": "A10",
+   "tags": [
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "ice"
+  },
+  "7291ecbaf6ad0795": {
+   "name": "黑手",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "magical",
+    "multi_hit"
+   ],
+   "power": 45,
+   "cost": 3,
+   "priority": 0,
+   "hits": 2,
+   "category": "magical",
+   "type_name": "dark"
+  },
+  "72be2784f438e94a": {
+   "name": "错乱",
+   "bucket": "A3",
+   "tags": [
+    "attack",
+    "counter",
+    "damage",
+    "hazard",
+    "magical",
+    "mid_power"
+   ],
+   "power": 65,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "phantom"
+  },
+  "734d49165eff7622": {
+   "name": "急中生智",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "magical",
+    "mid_power"
+   ],
+   "power": 80,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "normal"
+  },
+  "73ba77f25d0768ab": {
+   "name": "拖拉机",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "mid_power",
+    "physical"
+   ],
+   "power": 85,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "machine"
+  },
+  "74065245d60d341a": {
+   "name": "不可接触",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "damage_reduce",
+    "defense",
+    "status",
+    "status_poison"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "poison"
+  },
+  "741960d3396b4aa1": {
+   "name": "加大功率",
+   "bucket": "A7",
+   "tags": [
+    "defense",
+    "energy_gain",
+    "recovery",
+    "status_move",
+    "switch_self"
+   ],
+   "power": 0,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "electric"
+  },
+  "74cfc2d6f1a2f299": {
+   "name": "诋毁",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "mid_power",
+    "physical"
+   ],
+   "power": 80,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "dark"
+  },
+  "750a69dd3edd3744": {
+   "name": "遁地",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "damage_reduce",
+    "defense",
+    "switch_self"
+   ],
+   "power": 0,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "ground"
+  },
+  "7524b07e119c911e": {
+   "name": "金属噪音",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "magical"
+   ],
+   "power": 100,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "machine"
+  },
+  "755c836ba8bac744": {
+   "name": "三连破",
+   "bucket": "A5",
+   "tags": [
+    "multi_hit",
+    "setup_attack",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "normal"
+  },
+  "75829029bd90d9f6": {
+   "name": "透镜实验",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "counter",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "physical"
+   ],
+   "power": 115,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "light"
+  },
+  "7690cd9c005f99b6": {
+   "name": "撕咬",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "multi_hit",
+    "physical"
+   ],
+   "power": 20,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "dark"
+  },
+  "777b02e75e42b1f6": {
+   "name": "风墙",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "damage_reduce",
+    "defense",
+    "priority",
+    "switch_self"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "flying"
+  },
+  "77c65ec8f3cac293": {
+   "name": "先发制人",
+   "bucket": "A2",
+   "tags": [
+    "attack",
+    "damage",
+    "physical",
+    "priority"
+   ],
+   "power": 55,
+   "cost": 2,
+   "priority": 1,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "normal"
+  },
+  "78710586c2476085": {
+   "name": "吓退",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "damage_reduce",
+    "defense",
+    "switch_self"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "normal"
+  },
+  "789f33ca2c45a980": {
+   "name": "大爆炸",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "magical",
+    "multi_hit"
+   ],
+   "power": 100,
+   "cost": 3,
+   "priority": 0,
+   "hits": 3,
+   "category": "magical",
+   "type_name": "phantom"
+  },
+  "78b4344707a893a9": {
+   "name": "踏雷",
+   "bucket": "A10",
+   "tags": [
+    "counter",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "electric"
+  },
+  "793d3f3be7eb1654": {
+   "name": "纺纱",
+   "bucket": "A10",
+   "tags": [
+    "hazard",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "dark"
+  },
+  "79d1e9eda07b6e4e": {
+   "name": "技巧打击",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "counter",
+    "damage",
+    "physical"
+   ],
+   "power": 35,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "fighting"
+  },
+  "79e2481b85f1e98b": {
+   "name": "叶绿光束",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "magical"
+   ],
+   "power": 120,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "grass"
+  },
+  "7a21a16ffaedfd70": {
+   "name": "俯冲",
+   "bucket": "A2",
+   "tags": [
+    "attack",
+    "damage",
+    "high_power",
+    "physical",
+    "priority"
+   ],
+   "power": 105,
+   "cost": 7,
+   "priority": 1,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "flying"
+  },
+  "7a36f054f822e39b": {
+   "name": "灼伤",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "physical"
+   ],
+   "power": 120,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "fire"
+  },
+  "7b622038312f5674": {
+   "name": "伪造账单",
+   "bucket": "A7",
+   "tags": [
+    "defense",
+    "priority",
+    "recovery",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 1,
+   "hits": 1,
+   "category": "status",
+   "type_name": "dark"
+  },
+  "7b98e98c6bc21be8": {
+   "name": "冷冻",
+   "bucket": null,
+   "tags": [
+    "attack",
+    "damage",
+    "high_power",
+    "physical",
+    "status",
+    "status_freeze"
+   ],
+   "power": 100,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "ice"
+  },
+  "7bb6386ca42512be": {
+   "name": "月蚀",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "physical"
+   ],
+   "power": 130,
+   "cost": 5,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "phantom"
+  },
+  "7cd56bdc32b0bddc": {
+   "name": "月影交错",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "multi_hit",
+    "physical",
+    "switch_self"
+   ],
+   "power": 25,
+   "cost": 2,
+   "priority": 0,
+   "hits": 2,
+   "category": "physical",
+   "type_name": "flying"
+  },
+  "7d829d766a2170d2": {
+   "name": "不动如山",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "damage_reduce",
+    "defense",
+    "setup_attack"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "ground"
+  },
+  "7da43d56297d88f4": {
+   "name": "同频",
+   "bucket": "A4",
+   "tags": [
+    "attack",
+    "magical"
+   ],
+   "power": 0,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "normal"
+  },
+  "7deee974f87e9af4": {
+   "name": "缓一缓",
+   "bucket": "A7",
+   "tags": [
+    "defense",
+    "energy_gain",
+    "recovery",
+    "setup_defense",
+    "setup_magic",
+    "setup_speed",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "normal"
+  },
+  "7f1c9416914d4807": {
+   "name": "润泽",
+   "bucket": "A5",
+   "tags": [
+    "setup_magic",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 7,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "water"
+  },
+  "7f4b751fede3b75b": {
+   "name": "水刃",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "counter",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "physical"
+   ],
+   "power": 115,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "water"
+  },
+  "7fc4ede7e3c3a782": {
+   "name": "山火",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "debuff_double",
+    "physical",
+    "power_scaling"
+   ],
+   "power": 15,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "fire"
+  },
+  "801f08aac034f422": {
+   "name": "泡沫",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "mid_power",
+    "physical"
+   ],
+   "power": 60,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "water"
+  },
+  "80434eef703512f4": {
+   "name": "拆礼物",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "physical"
+   ],
+   "power": 50,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "cute"
+  },
+  "806264409c35e824": {
+   "name": "鸩毒",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "counter",
+    "damage",
+    "high_damage_bucket",
+    "magical",
+    "mid_power",
+    "status",
+    "status_poison"
+   ],
+   "power": 75,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "poison"
+  },
+  "80a7daa82f12b94e": {
+   "name": "超级糖果",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "physical"
+   ],
+   "power": 100,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "cute"
+  },
+  "813af24594545ce1": {
+   "name": "二律背反",
+   "bucket": "A3",
+   "tags": [
+    "additional_effect",
+    "counter",
+    "debuff_double",
+    "hazard",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "phantom"
+  },
+  "819f78b15fb76d54": {
+   "name": "阳火增辉",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "debuff_double",
+    "high_damage_bucket",
+    "magical",
+    "mid_power",
+    "power_scaling"
+   ],
+   "power": 75,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "fire"
+  },
+  "8204da4ee751a3e3": {
+   "name": "沉溺",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "physical",
+    "weather"
+   ],
+   "power": 110,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "water"
+  },
+  "830882e51d13dd83": {
+   "name": "孢子爆散",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "multi_hit",
+    "physical"
+   ],
+   "power": 30,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "grass"
+  },
+  "83cd206ad3039466": {
+   "name": "氧输送",
+   "bucket": "A7",
+   "tags": [
+    "defense",
+    "energy_gain",
+    "recovery",
+    "setup_magic",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "grass"
+  },
+  "8409ce0f0882f4aa": {
+   "name": "冰锥",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "physical"
+   ],
+   "power": 40,
+   "cost": 0,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "ice"
+  },
+  "84e0bfff225fd453": {
+   "name": "麻痹",
+   "bucket": "A10",
+   "tags": [
+    "additional_effect",
+    "counter",
+    "setup_mixed",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": -1,
+   "hits": 1,
+   "category": "status",
+   "type_name": "electric"
+  },
+  "84ec62ab8d8ab9dc": {
+   "name": "毒囊",
+   "bucket": "A3",
+   "tags": [
+    "attack",
+    "counter",
+    "damage",
+    "physical",
+    "status",
+    "status_poison"
+   ],
+   "power": 25,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "poison"
+  },
+  "8550713cd0d5f47e": {
+   "name": "能量刃",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "mid_power",
+    "physical",
+    "power_scaling"
+   ],
+   "power": 80,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "normal"
+  },
+  "855ef03799421e97": {
+   "name": "炎打",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "magical"
+   ],
+   "power": 95,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "fire"
+  },
+  "86eb46003bb45338": {
+   "name": "抓挠",
+   "bucket": "A7",
+   "tags": [
+    "attack",
+    "damage",
+    "defense",
+    "energy_gain",
+    "physical",
+    "recovery"
+   ],
+   "power": 35,
+   "cost": 0,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "normal"
+  },
+  "872fe7cc0e39f41f": {
+   "name": "主场优势",
+   "bucket": "A5",
+   "tags": [
+    "hazard",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "normal"
+  },
+  "87b2268b72a921bd": {
+   "name": "猛烈撞击",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "mid_power",
+    "physical"
+   ],
+   "power": 65,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "normal"
+  },
+  "886903f8f4cc433c": {
+   "name": "广播",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "magical"
+   ],
+   "power": 140,
+   "cost": 5,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "machine"
+  },
+  "88901c2e7051f707": {
+   "name": "齿轮扭矩",
+   "bucket": "A4",
+   "tags": [
+    "attack",
+    "damage",
+    "mid_power",
+    "physical",
+    "power_scaling"
+   ],
+   "power": 70,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "machine"
+  },
+  "88be9926e2e22f7b": {
+   "name": "集中",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "damage_reduce",
+    "defense"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "electric"
+  },
+  "88c72e8a13ae90e7": {
+   "name": "抽枝",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "counter",
+    "damage",
+    "energy_gain",
+    "high_damage_bucket",
+    "high_power",
+    "physical",
+    "recovery"
+   ],
+   "power": 90,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "grass"
+  },
+  "88cbe6434818d129": {
+   "name": "淤泥表皮",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "damage_reduce",
+    "defense",
+    "multi_hit"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "ground"
+  },
+  "8924c60ee51e111e": {
+   "name": "偷袭",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "counter",
+    "damage",
+    "high_damage_bucket",
+    "mid_power",
+    "physical"
+   ],
+   "power": 85,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "normal"
+  },
+  "894e4178760780f4": {
+   "name": "碎银",
+   "bucket": null,
+   "tags": [
+    "attack",
+    "damage",
+    "high_power",
+    "magical"
+   ],
+   "power": 170,
+   "cost": 10,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "ground"
+  },
+  "895ef5a35d06c18f": {
+   "name": "天体吸积",
+   "bucket": "A4",
+   "tags": [
+    "attack",
+    "damage",
+    "hazard",
+    "physical"
+   ],
+   "power": 20,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "phantom"
+  },
+  "89e541d0b21d6b4e": {
+   "name": "能量炮",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "magical",
+    "multi_hit"
+   ],
+   "power": 50,
+   "cost": 3,
+   "priority": 0,
+   "hits": 2,
+   "category": "magical",
+   "type_name": "normal"
+  },
+  "8a6a937bfebfd4b2": {
+   "name": "溶解",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "damage_reduce",
+    "defense",
+    "stat_clear"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "poison"
+  },
+  "8a72ca0fdd0a02ec": {
+   "name": "蓄势待发",
+   "bucket": "A5",
+   "tags": [
+    "hazard",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "ground"
+  },
+  "8bce0c13d699fbcb": {
+   "name": "落雷",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "magical",
+    "power_scaling"
+   ],
+   "power": 35,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "electric"
+  },
+  "8bf6887e679475d7": {
+   "name": "富养化",
+   "bucket": "A7",
+   "tags": [
+    "defense",
+    "energy_gain",
+    "recovery",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "grass"
+  },
+  "8c5d9c7c658ec47c": {
+   "name": "剧毒",
+   "bucket": "A3",
+   "tags": [
+    "counter",
+    "status",
+    "status_move",
+    "status_poison"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "poison"
+  },
+  "8c69366ca1de4a71": {
+   "name": "乱打",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "magical",
+    "multi_hit"
+   ],
+   "power": 25,
+   "cost": 4,
+   "priority": 0,
+   "hits": 5,
+   "category": "magical",
+   "type_name": "normal"
+  },
+  "8c7b95a2bb6ab685": {
+   "name": "重启",
+   "bucket": null,
+   "tags": [
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 0,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "electric"
+  },
+  "8d278924c424685a": {
+   "name": "汇流",
+   "bucket": "A8",
+   "tags": [
+    "counter",
+    "status_move",
+    "weather"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "water"
+  },
+  "8df4dc7d8bacd5a9": {
+   "name": "散手",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "counter",
+    "damage",
+    "multi_hit",
+    "physical"
+   ],
+   "power": 35,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "fighting"
+  },
+  "8e206ab4aa0997b2": {
+   "name": "外附传播",
+   "bucket": null,
+   "tags": [
+    "attack",
+    "counter",
+    "physical",
+    "status",
+    "status_parasite"
+   ],
+   "power": 0,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "grass"
+  },
+  "8f83ec324fa20263": {
+   "name": "石肤术",
+   "bucket": "A10",
+   "tags": [
+    "setup_defense",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "ground"
+  },
+  "8f913d1a66de129d": {
+   "name": "幻象",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "mid_power",
+    "physical"
+   ],
+   "power": 60,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "ghost"
+  },
+  "8fa61dae4ba8d9f8": {
+   "name": "毒液渗透",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "magical",
+    "status",
+    "status_poison"
+   ],
+   "power": 120,
+   "cost": 5,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "poison"
+  },
+  "8fc3735bcadb118b": {
+   "name": "量子涨落",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "hazard",
+    "high_damage_bucket",
+    "mid_power",
+    "physical"
+   ],
+   "power": 75,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "phantom"
+  },
+  "906818e2645e0cdb": {
+   "name": "冰爪",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "mid_power",
+    "physical"
+   ],
+   "power": 80,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "ice"
+  },
+  "907848ee523a3027": {
+   "name": "虫刺",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "magical",
+    "multi_hit"
+   ],
+   "power": 15,
+   "cost": 1,
+   "priority": 0,
+   "hits": 3,
+   "category": "magical",
+   "type_name": "bug"
+  },
+  "9086310f9e93d1cc": {
+   "name": "冰锋横扫",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "magical"
+   ],
+   "power": 0,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "ice"
+  },
+  "909cde9099703d5c": {
+   "name": "吃独食",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "magical",
+    "mid_power"
+   ],
+   "power": 80,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "ghost"
+  },
+  "914edb293193feaf": {
+   "name": "暖气",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "damage_reduce",
+    "defense"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "fire"
+  },
+  "91c9e5b49f3eba0c": {
+   "name": "缠丝劲",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "multi_hit",
+    "physical"
+   ],
+   "power": 25,
+   "cost": 1,
+   "priority": 0,
+   "hits": 2,
+   "category": "physical",
+   "type_name": "fighting"
+  },
+  "92167ecc4308742e": {
+   "name": "灵媒",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "magical"
+   ],
+   "power": 100,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "ghost"
+  },
+  "9221844164502b84": {
+   "name": "火焰护盾",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "damage_reduce",
+    "defense",
+    "status",
+    "status_burn"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "fire"
+  },
+  "92a50e9cba9e0a26": {
+   "name": "冷风",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "magical",
+    "mid_power"
+   ],
+   "power": 60,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "ice"
+  },
+  "92eb6cee58e33415": {
+   "name": "强制重启",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "counter",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "magical"
+   ],
+   "power": 90,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "electric"
+  },
+  "930a3f5520676040": {
+   "name": "践踏",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "physical"
+   ],
+   "power": 0,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "normal"
+  },
+  "9324f2d755af82af": {
+   "name": "锁芯",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "magical",
+    "mid_power"
+   ],
+   "power": 75,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "machine"
+  },
+  "9386322136b2d202": {
+   "name": "化劲",
+   "bucket": "A10",
+   "tags": [
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "fighting"
+  },
+  "939935744004ee47": {
+   "name": "诡刺",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "physical"
+   ],
+   "power": 40,
+   "cost": 0,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "ghost"
+  },
+  "945fa0c67d637c6a": {
+   "name": "热身",
+   "bucket": "A10",
+   "tags": [
+    "counter",
+    "debuff_double",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "fire"
+  },
+  "94d0a9ad27ea38f5": {
+   "name": "掠影",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "energy_control",
+    "mid_power",
+    "physical"
+   ],
+   "power": 65,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "ghost"
+  },
+  "9512b3427502b684": {
+   "name": "消毒法",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "magical",
+    "stat_clear"
+   ],
+   "power": 115,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "normal"
+  },
+  "9549461adedfd953": {
+   "name": "摇篮曲",
+   "bucket": "A10",
+   "tags": [
+    "additional_effect",
+    "counter",
+    "interrupt",
+    "setup_defense",
+    "status",
+    "status_move",
+    "status_stun"
+   ],
+   "power": 0,
+   "cost": 5,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "normal"
+  },
+  "95936957554421f5": {
+   "name": "假寐",
+   "bucket": "A7",
+   "tags": [
+    "defense",
+    "energy_gain",
+    "recovery",
+    "status_move",
+    "team_buff"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "bug"
+  },
+  "95dd000e90399237": {
+   "name": "龙吟",
+   "bucket": "A5",
+   "tags": [
+    "charge",
+    "setup_mixed",
+    "setup_speed",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "dragon"
+  },
+  "95ff5ce94e06c7f3": {
+   "name": "盐水浴",
+   "bucket": "A10",
+   "tags": [
+    "counter",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "water"
+  },
+  "96197b15d8066318": {
+   "name": "趁火打劫",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "multi_hit",
+    "physical"
+   ],
+   "power": 40,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "dark"
+  },
+  "974e22edecdeda0b": {
+   "name": "毒誓",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "physical"
+   ],
+   "power": 120,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "poison"
+  },
+  "974ee568efb862b7": {
+   "name": "冷冻",
+   "bucket": null,
+   "tags": [
+    "attack",
+    "damage",
+    "high_power",
+    "physical",
+    "status",
+    "status_freeze"
+   ],
+   "power": 100,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "ice"
+  },
+  "975d0a86248d06e1": {
+   "name": "筑梦",
+   "bucket": null,
+   "tags": [
+    "status_move",
+    "weather"
+   ],
+   "power": 0,
+   "cost": 7,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "cute"
+  },
+  "9796c58aeab16483": {
+   "name": "交叉闪电",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "physical"
+   ],
+   "power": 100,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "electric"
+  },
+  "97ebe5b104b445d6": {
+   "name": "虫蛊",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "magical"
+   ],
+   "power": 100,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "bug"
+  },
+  "980c5b0850dc1c35": {
+   "name": "引雷",
+   "bucket": "A5",
+   "tags": [
+    "attack",
+    "damage",
+    "magical",
+    "multi_hit"
+   ],
+   "power": 35,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "electric"
+  },
+  "98114b97af1566d9": {
+   "name": "当头棒喝",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "mid_power",
+    "physical"
+   ],
+   "power": 80,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "normal"
+  },
+  "9831fb387dc59f97": {
+   "name": "顶端优势",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "physical"
+   ],
+   "power": 100,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "grass"
+  },
+  "986da25c44059fd5": {
+   "name": "坟场搏击",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "physical"
+   ],
+   "power": 180,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "ghost"
+  },
+  "98e2bc5bcb7bdddf": {
+   "name": "彗星",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "magical"
+   ],
+   "power": 240,
+   "cost": 0,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "normal"
+  },
+  "9a95afb2f492ebd4": {
+   "name": "加固",
+   "bucket": "A10",
+   "tags": [
+    "setup_defense",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "normal"
+  },
+  "9ad0359343763497": {
+   "name": "毒针",
+   "bucket": "A3",
+   "tags": [
+    "attack",
+    "damage",
+    "physical",
+    "status",
+    "status_poison"
+   ],
+   "power": 20,
+   "cost": 0,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "poison"
+  },
+  "9ae402ee24f41837": {
+   "name": "震击",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "mid_power",
+    "multi_hit",
+    "physical"
+   ],
+   "power": 80,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "ground"
+  },
+  "9b606c7e37c1b4e5": {
+   "name": "蓄能轰击",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "magical"
+   ],
+   "power": 120,
+   "cost": 6,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "normal"
+  },
+  "9b61c9db0122f04f": {
+   "name": "飞踢",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "physical"
+   ],
+   "power": 110,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "normal"
+  },
+  "9b6bfc5d7f191105": {
+   "name": "纤维化",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "damage_reduce",
+    "defense",
+    "setup_attack",
+    "setup_defense"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "grass"
+  },
+  "9b6ee819dad85254": {
+   "name": "飞叶",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "physical"
+   ],
+   "power": 40,
+   "cost": 0,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "grass"
+  },
+  "9bab0a3d27807819": {
+   "name": "筑梦",
+   "bucket": null,
+   "tags": [
+    "damage",
+    "status_move",
+    "weather"
+   ],
+   "power": 1,
+   "cost": 7,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "cute"
+  },
+  "9bb4ecb9fd1d07ff": {
+   "name": "钢铁洪流",
+   "bucket": "A4",
+   "tags": [
+    "attack",
+    "damage",
+    "mid_power",
+    "physical"
+   ],
+   "power": 70,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "machine"
+  },
+  "9bcbd2d6baa08a17": {
+   "name": "高温回火",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "magical",
+    "switch_self"
+   ],
+   "power": 40,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "fire"
+  },
+  "9d1235f95f097065": {
+   "name": "击鼓传花",
+   "bucket": "A10",
+   "tags": [
+    "status_move",
+    "switch_self"
+   ],
+   "power": 0,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "cute"
+  },
+  "9d52b8e3b96bda56": {
+   "name": "炎息",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "physical"
+   ],
+   "power": 40,
+   "cost": 0,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "fire"
+  },
+  "9d9f2c6056663702": {
+   "name": "冷凝",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "energy_gain",
+    "high_damage_bucket",
+    "high_power",
+    "physical",
+    "recovery",
+    "status",
+    "status_freeze"
+   ],
+   "power": 95,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "ice"
+  },
+  "9dffee2730a943e8": {
+   "name": "穿膛",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "mid_power",
+    "physical"
+   ],
+   "power": 65,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "normal"
+  },
+  "9ed66f264f1a3454": {
+   "name": "耍赖",
+   "bucket": "A10",
+   "tags": [
+    "multi_hit",
+    "setup_mixed",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 2,
+   "category": "status",
+   "type_name": "cute"
+  },
+  "9f3c3ffc2f14f720": {
+   "name": "抛石",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "physical"
+   ],
+   "power": 140,
+   "cost": 30,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "ground"
+  },
+  "a05b51a671568bf0": {
+   "name": "热桥",
+   "bucket": null,
+   "tags": [
+    "damage",
+    "defense"
+   ],
+   "power": 1,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "ice"
+  },
+  "a06ac503377da8ee": {
+   "name": "炙热波动",
+   "bucket": "A3",
+   "tags": [
+    "attack",
+    "counter",
+    "damage",
+    "debuff_double",
+    "magical",
+    "status",
+    "status_burn"
+   ],
+   "power": 55,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "fire"
+  },
+  "a0af73c7a7aecaa1": {
+   "name": "隐藏条款",
+   "bucket": "A10",
+   "tags": [
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 8,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "dark"
+  },
+  "a1e7fbc89e5b3762": {
+   "name": "外附传播",
+   "bucket": null,
+   "tags": [
+    "damage",
+    "defense",
+    "status",
+    "status_parasite"
+   ],
+   "power": 1,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "grass"
+  },
+  "a1efe45a2bbcc667": {
+   "name": "激怒",
+   "bucket": "A10",
+   "tags": [
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "normal"
+  },
+  "a24ebc4554cea422": {
+   "name": "取念",
+   "bucket": "A10",
+   "tags": [
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 0,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "normal"
+  },
+  "a37e87aad0c988c0": {
+   "name": "画龙点睛",
+   "bucket": null,
+   "tags": [
+    "damage",
+    "setup_mixed",
+    "setup_speed",
+    "status_move"
+   ],
+   "power": 1,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "dragon"
+  },
+  "a411af4e39202994": {
+   "name": "气波",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "magical"
+   ],
+   "power": 40,
+   "cost": 0,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "fighting"
+  },
+  "a42c8b13191100c7": {
+   "name": "冰墙",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "damage_reduce",
+    "defense",
+    "status",
+    "status_freeze"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "ice"
+  },
+  "a48639b5afce6880": {
+   "name": "风起",
+   "bucket": "A5",
+   "tags": [
+    "hazard",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "flying"
+  },
+  "a4ac06e46433df2f": {
+   "name": "幽灵爆发",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "magical"
+   ],
+   "power": 140,
+   "cost": 5,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "ghost"
+  },
+  "a4ce9385124b8391": {
+   "name": "虚假破产",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "damage_reduce",
+    "defense"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "dark"
+  },
+  "a4dc68131d394b87": {
+   "name": "藤绞",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "energy_gain",
+    "high_damage_bucket",
+    "mid_power",
+    "physical",
+    "recovery"
+   ],
+   "power": 80,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "grass"
+  },
+  "a50bc2e2f659506b": {
+   "name": "棘刺",
+   "bucket": "A3",
+   "tags": [
+    "hazard",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "normal"
+  },
+  "a5a4afb0e0415eaa": {
+   "name": "折射",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "magical"
+   ],
+   "power": 50,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "light"
+  },
+  "a68590713bb0c853": {
+   "name": "连续爪击",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "counter",
+    "damage",
+    "debuff_double",
+    "multi_hit",
+    "physical"
+   ],
+   "power": 30,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "normal"
+  },
+  "a6da8071e0eb6125": {
+   "name": "灵光",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "debuff_double",
+    "magical",
+    "multi_hit"
+   ],
+   "power": 25,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "ghost"
+  },
+  "a7090b5fbf6a4f26": {
+   "name": "耀眼",
+   "bucket": "A10",
+   "tags": [
+    "multi_hit",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "normal"
+  },
+  "a72bda9cb87f4a91": {
+   "name": "反击拳",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "multi_hit",
+    "physical"
+   ],
+   "power": 25,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "fighting"
+  },
+  "a7683a1328ae0518": {
+   "name": "影袭",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "physical"
+   ],
+   "power": 100,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "fighting"
+  },
+  "a99fa96989cb5aed": {
+   "name": "电磁偏转",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "damage_reduce",
+    "defense",
+    "repeat_scaling"
+   ],
+   "power": 0,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "electric"
+  },
+  "a9bc5b58962da9e2": {
+   "name": "鼓劲",
+   "bucket": "A10",
+   "tags": [
+    "setup_defense",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "normal"
+  },
+  "aaf021c13b54689a": {
+   "name": "暴风雪",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "mid_power",
+    "physical",
+    "status",
+    "status_freeze"
+   ],
+   "power": 85,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "ice"
+  },
+  "ac4f4bfa368a70d7": {
+   "name": "龙之爪牙",
+   "bucket": null,
+   "tags": [
+    "attack",
+    "damage",
+    "multi_hit",
+    "physical"
+   ],
+   "power": 25,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "dragon"
+  },
+  "ac8d2bb426e9f181": {
+   "name": "间歇泉",
+   "bucket": null,
+   "tags": [
+    "attack",
+    "damage",
+    "high_power",
+    "physical"
+   ],
+   "power": 115,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "water"
+  },
+  "ae4eca08cae1bf3a": {
+   "name": "离魂术",
+   "bucket": "A10",
+   "tags": [
+    "energy_control",
+    "status_move",
+    "switch_self"
+   ],
+   "power": 0,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "ghost"
+  },
+  "af005e48824b49df": {
+   "name": "冲撞",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "physical"
+   ],
+   "power": 135,
+   "cost": 7,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "normal"
+  },
+  "af738a262775804f": {
+   "name": "石锁",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "physical"
+   ],
+   "power": 50,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "ground"
+  },
+  "afc2f5211bdd7850": {
+   "name": "种皮爆裂",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "multi_hit",
+    "physical"
+   ],
+   "power": 25,
+   "cost": 1,
+   "priority": 0,
+   "hits": 2,
+   "category": "physical",
+   "type_name": "grass"
+  },
+  "b06a4b53d1322347": {
+   "name": "重组",
+   "bucket": "A10",
+   "tags": [
+    "additional_effect",
+    "counter",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "phantom"
+  },
+  "b1405b0c4acec62f": {
+   "name": "地陷",
+   "bucket": "A1",
+   "tags": [
+    "additional_effect",
+    "attack",
+    "counter",
+    "damage",
+    "debuff_double",
+    "high_damage_bucket",
+    "mid_power",
+    "physical",
+    "setup_defense"
+   ],
+   "power": 80,
+   "cost": 5,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "ground"
+  },
+  "b2fd286f9c136ba9": {
+   "name": "水弹",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "magical"
+   ],
+   "power": 40,
+   "cost": 0,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "water"
+  },
+  "b3741a51627aed29": {
+   "name": "生日蛋糕",
+   "bucket": "A10",
+   "tags": [
+    "debuff_double",
+    "stat_clear",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "cute"
+  },
+  "b389b87a2142ee05": {
+   "name": "脉冲光线",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "magical"
+   ],
+   "power": 40,
+   "cost": 0,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "light"
+  },
+  "b431146f690492eb": {
+   "name": "花火",
+   "bucket": "A3",
+   "tags": [
+    "attack",
+    "damage",
+    "mid_power",
+    "physical",
+    "status",
+    "status_burn"
+   ],
+   "power": 70,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "fire"
+  },
+  "b50189d74a1dab80": {
+   "name": "压扁",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "physical"
+   ],
+   "power": 155,
+   "cost": 5,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "normal"
+  },
+  "b5335e649f8e3024": {
+   "name": "冥想",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "damage_reduce",
+    "defense",
+    "hazard"
+   ],
+   "power": 0,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "phantom"
+  },
+  "b5388ab53fc2e6fb": {
+   "name": "示弱",
+   "bucket": "A5",
+   "tags": [
+    "setup_speed",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "cute"
+  },
+  "b5a6b06bcd94e496": {
+   "name": "应激反应",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "defense",
+    "recovery",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "normal"
+  },
+  "b6522fad39699f11": {
+   "name": "截拳",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "counter",
+    "damage",
+    "energy_gain",
+    "high_damage_bucket",
+    "interrupt",
+    "mid_power",
+    "physical",
+    "recovery"
+   ],
+   "power": 85,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "fighting"
+  },
+  "b6d02129a296f14a": {
+   "name": "激流",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "magical"
+   ],
+   "power": 120,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "water"
+  },
+  "b703825aa77dfd23": {
+   "name": "双联脉冲",
+   "bucket": "A5",
+   "tags": [
+    "attack",
+    "damage",
+    "magical",
+    "repeat_scaling"
+   ],
+   "power": 50,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "electric"
+  },
+  "b703d0d68eaf557b": {
+   "name": "虹光冲击",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "magical"
+   ],
+   "power": 100,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "light"
+  },
+  "b763611284b14723": {
+   "name": "魅惑",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "magical",
+    "mid_power"
+   ],
+   "power": 60,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "cute"
+  },
+  "b7bb50b9ea7e3b17": {
+   "name": "栽赃",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "magical"
+   ],
+   "power": 150,
+   "cost": 6,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "dark"
+  },
+  "b8433edf201c614f": {
+   "name": "焚毁",
+   "bucket": "A4",
+   "tags": [
+    "attack",
+    "damage",
+    "hazard",
+    "hazard_clear",
+    "magical",
+    "setup_attack",
+    "stat_clear"
+   ],
+   "power": 40,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "fire"
+  },
+  "b8dbef9c0fcb884d": {
+   "name": "超声波",
+   "bucket": "A10",
+   "tags": [
+    "counter",
+    "power_scaling",
+    "setup_defense",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "flying"
+  },
+  "b90740b499afd526": {
+   "name": "光合作用",
+   "bucket": "A5",
+   "tags": [
+    "hazard",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "grass"
+  },
+  "b994c9ec46972a35": {
+   "name": "魔能爆",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "magical"
+   ],
+   "power": 1,
+   "cost": 0,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "normal"
+  },
+  "b9f1b0382dd1bb0f": {
+   "name": "潮汐",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "damage_reduce",
+    "defense",
+    "hazard"
+   ],
+   "power": 0,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "water"
+  },
+  "baf0afdac0e4d3d5": {
+   "name": "果粒",
+   "bucket": null,
+   "tags": [
+    "attack",
+    "damage",
+    "magical",
+    "multi_hit"
+   ],
+   "power": 45,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "grass"
+  },
+  "bb09707fe1734fff": {
+   "name": "魔镜",
+   "bucket": "A10",
+   "tags": [
+    "energy_control",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "ghost"
+  },
+  "bb0ee3b4adab05fd": {
+   "name": "无畏之心",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "damage_reduce",
+    "defense",
+    "recovery"
+   ],
+   "power": 0,
+   "cost": 5,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "normal"
+  },
+  "bb3bd29c111e33ec": {
+   "name": "乘胜追击",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "multi_hit",
+    "physical"
+   ],
+   "power": 40,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "normal"
+  },
+  "bba683401b411991": {
+   "name": "轴承支撑",
+   "bucket": "A4",
+   "tags": [
+    "additional_effect",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 6,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "machine"
+  },
+  "bbe159813feb0994": {
+   "name": "腐化",
+   "bucket": "A3",
+   "tags": [
+    "setup_mixed",
+    "status",
+    "status_move",
+    "status_poison"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "poison"
+  },
+  "bc85d00cf3af7e2a": {
+   "name": "友谊满溢",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "counter",
+    "damage",
+    "magical",
+    "mid_power",
+    "power_scaling"
+   ],
+   "power": 70,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "normal"
+  },
+  "bc97fd671c78170b": {
+   "name": "相位移动",
+   "bucket": "A7",
+   "tags": [
+    "additional_effect",
+    "damage_reduce",
+    "defense"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "machine"
+  },
+  "bcab8077dc123bf0": {
+   "name": "叠势",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "magical",
+    "multi_hit"
+   ],
+   "power": 25,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "fighting"
+  },
+  "bcbf53a1273ddc0b": {
+   "name": "流星火雨",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "mid_power",
+    "physical",
+    "power_scaling"
+   ],
+   "power": 85,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "fire"
+  },
+  "bd04d28776f552d2": {
+   "name": "传感器",
+   "bucket": "A4",
+   "tags": [
+    "attack",
+    "damage",
+    "multi_hit",
+    "physical"
+   ],
+   "power": 20,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "machine"
+  },
+  "bd0bc42483535881": {
+   "name": "泥巴喷射",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "magical",
+    "mid_power"
+   ],
+   "power": 60,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "ground"
+  },
+  "bd23a35add5fbbad": {
+   "name": "毒沼",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "mid_power",
+    "physical"
+   ],
+   "power": 80,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "poison"
+  },
+  "bd5afa1420a4710e": {
+   "name": "灵扰",
+   "bucket": null,
+   "tags": [
+    "attack",
+    "damage",
+    "energy_control",
+    "multi_hit",
+    "physical"
+   ],
+   "power": 25,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "ghost"
+  },
+  "bdf6ea05be176ba0": {
+   "name": "极限撕裂",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "physical",
+    "setup_mixed"
+   ],
+   "power": 135,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "dark"
+  },
+  "bfa7171f0a4975cc": {
+   "name": "蒸汽进行曲",
+   "bucket": "A5",
+   "tags": [
+    "setup_attack",
+    "setup_speed",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "machine"
+  },
+  "c0259c4b06d2b44e": {
+   "name": "星轨裂变",
+   "bucket": "A3",
+   "tags": [
+    "hazard",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "phantom"
+  },
+  "c0823d84f2d17138": {
+   "name": "鞭打",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "physical"
+   ],
+   "power": 40,
+   "cost": 0,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "cute"
+  },
+  "c0fc5fe515a5605f": {
+   "name": "瞬间零度",
+   "bucket": "A10",
+   "tags": [
+    "counter",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 0,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "ice"
+  },
+  "c102c849ca36e935": {
+   "name": "飞吻",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "magical",
+    "mid_power"
+   ],
+   "power": 80,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "cute"
+  },
+  "c111e76b4b8aa3e2": {
+   "name": "种子弹",
+   "bucket": "A7",
+   "tags": [
+    "attack",
+    "damage",
+    "defense",
+    "energy_gain",
+    "physical",
+    "recovery"
+   ],
+   "power": 30,
+   "cost": 0,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "grass"
+  },
+  "c1861ea2645cce19": {
+   "name": "圣龙狂斩",
+   "bucket": null,
+   "tags": [
+    "attack",
+    "damage",
+    "high_power",
+    "physical"
+   ],
+   "power": 160,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "dragon"
+  },
+  "c1c85d07117cddda": {
+   "name": "除厄",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "magical",
+    "mid_power",
+    "stat_clear"
+   ],
+   "power": 60,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "fire"
+  },
+  "c2e40fbc992e2083": {
+   "name": "气沉丹田",
+   "bucket": "A7",
+   "tags": [
+    "defense",
+    "recovery",
+    "setup_attack",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 10,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "fighting"
+  },
+  "c3061ab448913473": {
+   "name": "冰捆缚",
+   "bucket": "A10",
+   "tags": [
+    "multi_hit",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "ice"
+  },
+  "c363d0c17a5aee15": {
+   "name": "许愿星",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "magical"
+   ],
+   "power": 110,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "normal"
+  },
+  "c419e46f4f418a69": {
+   "name": "涌泉",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "magical"
+   ],
+   "power": 90,
+   "cost": 6,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "water"
+  },
+  "c42be8089f7a1ed0": {
+   "name": "热砂",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "magical",
+    "mid_power"
+   ],
+   "power": 80,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "ground"
+  },
+  "c436a421ad557e73": {
+   "name": "加油",
+   "bucket": "A4",
+   "tags": [
+    "hazard",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "cute"
+  },
+  "c447fbc86064889b": {
+   "name": "六自由度",
+   "bucket": "A4",
+   "tags": [
+    "additional_effect",
+    "attack",
+    "damage",
+    "magical",
+    "power_scaling"
+   ],
+   "power": 30,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "machine"
+  },
+  "c4f1b4964290ff61": {
+   "name": "疾风涡轮",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "physical"
+   ],
+   "power": 100,
+   "cost": 0,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "flying"
+  },
+  "c4f7a44f776963bc": {
+   "name": "龙炮",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "physical"
+   ],
+   "power": 100,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "dragon"
+  },
+  "c50e8ef1469b10d9": {
+   "name": "主轴",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "mid_power",
+    "physical"
+   ],
+   "power": 75,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "machine"
+  },
+  "c5c54cada22e02a0": {
+   "name": "扬沙",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "mid_power",
+    "physical"
+   ],
+   "power": 60,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "ground"
+  },
+  "c62b2548724e2e8e": {
+   "name": "棘突",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "magical"
+   ],
+   "power": 100,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "grass"
+  },
+  "c6c9f27ba7c1ad71": {
+   "name": "岩土暴击",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "physical"
+   ],
+   "power": 140,
+   "cost": 8,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "ground"
+  },
+  "c79b388d386c3d58": {
+   "name": "风吹雪",
+   "bucket": "A7",
+   "tags": [
+    "attack",
+    "damage",
+    "defense",
+    "energy_gain",
+    "magical",
+    "recovery"
+   ],
+   "power": 30,
+   "cost": 0,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "ice"
+  },
+  "c8362585b6eb108c": {
+   "name": "刺盾",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "damage_reduce",
+    "defense"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "ground"
+  },
+  "c913fb7cf9e099b6": {
+   "name": "壁垒",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "damage_reduce",
+    "defense"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "ground"
+  },
+  "c9810c020ff52fa3": {
+   "name": "骗局",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "magical"
+   ],
+   "power": 110,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "dark"
+  },
+  "c98426b57e1458dc": {
+   "name": "花炮",
+   "bucket": "A5",
+   "tags": [
+    "multi_hit",
+    "setup_magic",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "grass"
+  },
+  "c9dec8f2220c9dae": {
+   "name": "贯手",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "magical",
+    "mid_power"
+   ],
+   "power": 80,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "fighting"
+  },
+  "cb1d5424225d5234": {
+   "name": "背袭",
+   "bucket": null,
+   "tags": [
+    "attack",
+    "damage",
+    "magical"
+   ],
+   "power": 40,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "ghost"
+  },
+  "cb3d2dad33dd5058": {
+   "name": "赤子之心",
+   "bucket": "A10",
+   "tags": [
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "cute"
+  },
+  "cb7f47169c572475": {
+   "name": "伺机而动",
+   "bucket": "A10",
+   "tags": [
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "normal"
+  },
+  "ccd4766922045fde": {
+   "name": "霜降",
+   "bucket": "A3",
+   "tags": [
+    "status",
+    "status_freeze",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "ice"
+  },
+  "cd7bf2dc82293034": {
+   "name": "触底强击",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "magical"
+   ],
+   "power": 95,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "normal"
+  },
+  "ce50772ee53b59be": {
+   "name": "蛋壳",
+   "bucket": null,
+   "tags": [
+    "damage",
+    "defense",
+    "stat_clear"
+   ],
+   "power": 1,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "normal"
+  },
+  "cf3eac60c9561603": {
+   "name": "恶能量",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "mid_power",
+    "physical"
+   ],
+   "power": 60,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "dark"
+  },
+  "cf94cde416dd5b22": {
+   "name": "沙涌",
+   "bucket": "A8",
+   "tags": [
+    "status_move",
+    "weather"
+   ],
+   "power": 0,
+   "cost": 7,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "ground"
+  },
+  "cf978fbe25b83361": {
+   "name": "坍缩",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "magical",
+    "mid_power",
+    "setup_magic"
+   ],
+   "power": 85,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "phantom"
+  },
+  "cf9b4c6361ca98cf": {
+   "name": "岩脉崩毁",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "physical"
+   ],
+   "power": 120,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "ground"
+  },
+  "cfcbb98be3eab519": {
+   "name": "咒火",
+   "bucket": null,
+   "tags": [
+    "damage",
+    "hazard",
+    "status_move"
+   ],
+   "power": 1,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "dragon"
+  },
+  "cfcd4692a459bd41": {
+   "name": "提气",
+   "bucket": "A10",
+   "tags": [
+    "additional_effect",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "fighting"
+  },
+  "cfde1905f2c8a061": {
+   "name": "灾厄",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "counter",
+    "damage",
+    "mid_power",
+    "physical"
+   ],
+   "power": 60,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "dark"
+  },
+  "cfdf6df6889cdad7": {
+   "name": "操控",
+   "bucket": "A10",
+   "tags": [
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "normal"
+  },
+  "d025ff2cf551a30b": {
+   "name": "雾气环绕",
+   "bucket": "A7",
+   "tags": [
+    "defense",
+    "energy_gain",
+    "recovery",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "ice"
+  },
+  "d02c17c46d87499f": {
+   "name": "水波术",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "magical",
+    "power_scaling"
+   ],
+   "power": 90,
+   "cost": 6,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "water"
+  },
+  "d09b384582edffb3": {
+   "name": "雷暴",
+   "bucket": "A5",
+   "tags": [
+    "attack",
+    "damage",
+    "magical"
+   ],
+   "power": 55,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "electric"
+  },
+  "d09ea4a8b637f195": {
+   "name": "撒娇",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "magical",
+    "multi_hit",
+    "power_scaling"
+   ],
+   "power": 30,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "cute"
+  },
+  "d14d4f11b849b265": {
+   "name": "退化",
+   "bucket": "A3",
+   "tags": [
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "normal"
+  },
+  "d1aad5635ae15e64": {
+   "name": "流沙",
+   "bucket": "A10",
+   "tags": [
+    "counter",
+    "setup_mixed",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "ground"
+  },
+  "d2a42374e36808bc": {
+   "name": "暴风眼",
+   "bucket": "A10",
+   "tags": [
+    "multi_hit",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "flying"
+  },
+  "d2f1f268f994acaf": {
+   "name": "疾风刺",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "multi_hit",
+    "physical"
+   ],
+   "power": 25,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "flying"
+  },
+  "d33d01fad7a34fe6": {
+   "name": "倾泻",
+   "bucket": "A4",
+   "tags": [
+    "attack",
+    "damage",
+    "hazard",
+    "hazard_clear",
+    "magical",
+    "mid_power",
+    "stat_clear"
+   ],
+   "power": 70,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "normal"
+  },
+  "d3ad5cfa7d626977": {
+   "name": "垂死反击",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "mid_power",
+    "physical"
+   ],
+   "power": 80,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "normal"
+  },
+  "d44ac2c0cc28cad8": {
+   "name": "龙之爪牙",
+   "bucket": null,
+   "tags": [
+    "attack",
+    "damage",
+    "multi_hit",
+    "physical"
+   ],
+   "power": 25,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "dragon"
+  },
+  "d45c831e43a7d725": {
+   "name": "炎枪",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "magical"
+   ],
+   "power": 100,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "fire"
+  },
+  "d46e3ad30c41e659": {
+   "name": "离子震荡",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "magical"
+   ],
+   "power": 90,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "machine"
+  },
+  "d4c0bc365eae6813": {
+   "name": "天洪",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "counter",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "magical"
+   ],
+   "power": 150,
+   "cost": 7,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "water"
+  },
+  "d5ad0e591bc21cf0": {
+   "name": "流火",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "magical",
+    "multi_hit"
+   ],
+   "power": 15,
+   "cost": 1,
+   "priority": 0,
+   "hits": 3,
+   "category": "magical",
+   "type_name": "fire"
+  },
+  "d65597236fe05a68": {
+   "name": "回收",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "energy_control",
+    "high_damage_bucket",
+    "magical",
+    "mid_power"
+   ],
+   "power": 80,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "ghost"
+  },
+  "d6ee2cf135c0568d": {
+   "name": "落星",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "physical"
+   ],
+   "power": 45,
+   "cost": 0,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "normal"
+  },
+  "d7157449124e23fa": {
+   "name": "过山车",
+   "bucket": "A4",
+   "tags": [
+    "position",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 8,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "machine"
+  },
+  "d76ba82f1a9f8c83": {
+   "name": "蝙蝠",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "life_steal",
+    "mid_power",
+    "physical"
+   ],
+   "power": 65,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "dark"
+  },
+  "d873d14815531b6a": {
+   "name": "龙威",
+   "bucket": "A5",
+   "tags": [
+    "hazard",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "dragon"
+  },
+  "d8e66d45cb354c03": {
+   "name": "无影脚",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "counter",
+    "damage",
+    "high_damage_bucket",
+    "mid_power",
+    "physical"
+   ],
+   "power": 85,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "fighting"
+  },
+  "d921d62e9cd0528f": {
+   "name": "有效预防",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "damage_reduce",
+    "defense",
+    "priority",
+    "setup_attack"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 1,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "normal"
+  },
+  "d93bfa7d14f14f96": {
+   "name": "地缚灵",
+   "bucket": null,
+   "tags": [
+    "additional_effect",
+    "attack",
+    "physical",
+    "setup_mixed"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "ghost"
+  },
+  "d9838db967b09542": {
+   "name": "排气",
+   "bucket": "A10",
+   "tags": [
+    "additional_effect",
+    "multi_hit",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "machine"
+  },
+  "da31cf175b582ea8": {
+   "name": "火焰箭",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "mid_power",
+    "physical"
+   ],
+   "power": 80,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "fire"
+  },
+  "da58b9037744726e": {
+   "name": "钢钻",
+   "bucket": "A4",
+   "tags": [
+    "attack",
+    "physical"
+   ],
+   "power": 0,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "machine"
+  },
+  "dac15adbde78e3f7": {
+   "name": "火焰冲锋",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "mid_power",
+    "physical"
+   ],
+   "power": 60,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "fire"
+  },
+  "db03c72a680ceb74": {
+   "name": "啄击",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "multi_hit",
+    "physical"
+   ],
+   "power": 15,
+   "cost": 0,
+   "priority": 0,
+   "hits": 2,
+   "category": "physical",
+   "type_name": "flying"
+  },
+  "dd36f9be556dc953": {
+   "name": "齿轮切开",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "physical"
+   ],
+   "power": 130,
+   "cost": 5,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "machine"
+  },
+  "dddeae11c6e89913": {
+   "name": "针刺射击",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "energy_gain",
+    "high_damage_bucket",
+    "mid_power",
+    "physical",
+    "recovery"
+   ],
+   "power": 80,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "grass"
+  },
+  "df23125b331c4b46": {
+   "name": "甩水",
+   "bucket": "A7",
+   "tags": [
+    "attack",
+    "damage",
+    "defense",
+    "energy_gain",
+    "magical",
+    "recovery"
+   ],
+   "power": 30,
+   "cost": 0,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "water"
+  },
+  "df42418bb43ed3d8": {
+   "name": "双星",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "physical"
+   ],
+   "power": 100,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "phantom"
+  },
+  "dfcc7188c10b4724": {
+   "name": "虫网",
+   "bucket": "A7",
+   "tags": [
+    "attack",
+    "damage",
+    "defense",
+    "energy_gain",
+    "magical",
+    "recovery"
+   ],
+   "power": 30,
+   "cost": 0,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "bug"
+  },
+  "dfcdaaf81d088f71": {
+   "name": "尾后针",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "mid_power",
+    "physical"
+   ],
+   "power": 80,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "bug"
+  },
+  "dfe26964cf05cc91": {
+   "name": "果粒",
+   "bucket": null,
+   "tags": [
+    "attack",
+    "damage",
+    "magical",
+    "multi_hit"
+   ],
+   "power": 45,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "grass"
+  },
+  "e01a2b89d37e6502": {
+   "name": "怒火",
+   "bucket": "A10",
+   "tags": [
+    "setup_mixed",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "fire"
+  },
+  "e038fe69d525411c": {
+   "name": "间歇泉",
+   "bucket": null,
+   "tags": [
+    "attack",
+    "damage",
+    "high_power",
+    "physical"
+   ],
+   "power": 115,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "water"
+  },
+  "e03e7d2fac5db09a": {
+   "name": "试飞",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "multi_hit",
+    "physical",
+    "power_scaling"
+   ],
+   "power": 20,
+   "cost": 2,
+   "priority": 0,
+   "hits": 2,
+   "category": "physical",
+   "type_name": "flying"
+  },
+  "e19a5daeb3916277": {
+   "name": "闪击折返",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "multi_hit",
+    "physical",
+    "switch_self"
+   ],
+   "power": 45,
+   "cost": 5,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "electric"
+  },
+  "e1aae1cd01f7624c": {
+   "name": "龙吼",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "mid_power",
+    "physical"
+   ],
+   "power": 60,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "dragon"
+  },
+  "e1b8f50eaa83d117": {
+   "name": "夏蛰",
+   "bucket": null,
+   "tags": [
+    "damage",
+    "status_move",
+    "team_buff"
+   ],
+   "power": 1,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "bug"
+  },
+  "e206d83dbc5c4dcf": {
+   "name": "爆米花爆破",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "physical"
+   ],
+   "power": 140,
+   "cost": 5,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "cute"
+  },
+  "e27b7b067adeee1c": {
+   "name": "虫鸣",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "magical",
+    "multi_hit"
+   ],
+   "power": 15,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "bug"
+  },
+  "e28bf7170033b2ac": {
+   "name": "烈焰风暴",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "magical",
+    "mid_power",
+    "status",
+    "status_burn"
+   ],
+   "power": 75,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "fire"
+  },
+  "e2c37fe98d92418a": {
+   "name": "降灵",
+   "bucket": "A3",
+   "tags": [
+    "hazard",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "ghost"
+  },
+  "e30ef2a16279ee8a": {
+   "name": "精神扰乱",
+   "bucket": "A10",
+   "tags": [
+    "counter",
+    "setup_defense",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 0,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "normal"
+  },
+  "e375bffa4e6219fd": {
+   "name": "虚化",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "damage_reduce",
+    "defense",
+    "setup_attack",
+    "setup_defense"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "ghost"
+  },
+  "e3b1a61ce8738edd": {
+   "name": "绞轮",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "multi_hit",
+    "physical"
+   ],
+   "power": 115,
+   "cost": 5,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "machine"
+  },
+  "e419046690854532": {
+   "name": "增程电池",
+   "bucket": "A5",
+   "tags": [
+    "hazard",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "electric"
+  },
+  "e474f410655fb103": {
+   "name": "燃尽",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "magical"
+   ],
+   "power": 155,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "fire"
+  },
+  "e4b51711b107679e": {
+   "name": "筛管奔流",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "mid_power",
+    "physical"
+   ],
+   "power": 80,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "grass"
+  },
+  "e5740e3a7809104c": {
+   "name": "冰裂",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "mid_power",
+    "physical"
+   ],
+   "power": 70,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "ice"
+  },
+  "e5b5344366596bfc": {
+   "name": "冰雹",
+   "bucket": "A1",
+   "tags": [
+    "additional_effect",
+    "attack",
+    "counter",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "physical"
+   ],
+   "power": 105,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "ice"
+  },
+  "e5d4bff45a16a772": {
+   "name": "毒雾",
+   "bucket": "A3",
+   "tags": [
+    "status",
+    "status_move",
+    "status_poison"
+   ],
+   "power": 0,
+   "cost": 7,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "poison"
+  },
+  "e5dfc68a80bb1829": {
+   "name": "滚雪球",
+   "bucket": "A3",
+   "tags": [
+    "additional_effect",
+    "attack",
+    "counter",
+    "damage",
+    "debuff_double",
+    "physical",
+    "status",
+    "status_freeze"
+   ],
+   "power": 55,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "ice"
+  },
+  "e63c3034f7ea7800": {
+   "name": "冰蛋壳",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "damage_reduce",
+    "debuff",
+    "defense",
+    "hazard"
+   ],
+   "power": 0,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "ice"
+  },
+  "e6b2e71095731cb8": {
+   "name": "超导加速",
+   "bucket": "A5",
+   "tags": [
+    "attack",
+    "damage",
+    "magical",
+    "mid_power",
+    "setup_speed"
+   ],
+   "power": 70,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "electric"
+  },
+  "e6bc219cb959177a": {
+   "name": "碰爪",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "mid_power",
+    "physical"
+   ],
+   "power": 60,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "cute"
+  },
+  "e7278a1d5b9b0b05": {
+   "name": "食腐",
+   "bucket": "A4",
+   "tags": [
+    "hazard",
+    "hazard_clear",
+    "recovery",
+    "stat_clear",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "bug"
+  },
+  "e73a8f31ef08c50f": {
+   "name": "撕裂",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "counter",
+    "damage",
+    "high_damage_bucket",
+    "life_steal",
+    "mid_power",
+    "physical"
+   ],
+   "power": 85,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "dark"
+  },
+  "e7b81ddace93b184": {
+   "name": "角击",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "magical",
+    "mid_power"
+   ],
+   "power": 80,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "dragon"
+  },
+  "e879d16117bf0db0": {
+   "name": "恶念交换",
+   "bucket": "A10",
+   "tags": [
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "dark"
+  },
+  "e883e8dd34ad21d6": {
+   "name": "霜冻",
+   "bucket": "A10",
+   "tags": [
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "ice"
+  },
+  "e8db69d58bda4055": {
+   "name": "龙之利爪",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "charge",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "life_steal",
+    "physical"
+   ],
+   "power": 130,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "dragon"
+  },
+  "e8dd781eeafda19c": {
+   "name": "轮班",
+   "bucket": "A4",
+   "tags": [
+    "additional_effect",
+    "attack",
+    "damage",
+    "mid_power",
+    "physical"
+   ],
+   "power": 70,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "machine"
+  },
+  "e8f22f687b6804c4": {
+   "name": "焚尽",
+   "bucket": "A4",
+   "tags": [
+    "hazard",
+    "hazard_clear",
+    "setup_attack",
+    "stat_clear",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "fire"
+  },
+  "e9713249d09258c5": {
+   "name": "突袭",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "counter",
+    "damage",
+    "magical",
+    "mid_power"
+   ],
+   "power": 70,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "normal"
+  },
+  "eb667609dbcc5263": {
+   "name": "蹦跶",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "magical"
+   ],
+   "power": 110,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "cute"
+  },
+  "ebd9432f96487da6": {
+   "name": "羽刃",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "counter",
+    "damage",
+    "high_damage_bucket",
+    "mid_power",
+    "physical",
+    "switch_self"
+   ],
+   "power": 75,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "flying"
+  },
+  "ebe0fa28a814c034": {
+   "name": "爆裂飞弹",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "magical"
+   ],
+   "power": 160,
+   "cost": 7,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "fire"
+  },
+  "ebf721acd2a3dc53": {
+   "name": "水幕冲击",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "physical"
+   ],
+   "power": 100,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "water"
+  },
+  "ebf99a4bbbd482a1": {
+   "name": "泥浆",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "magical"
+   ],
+   "power": 40,
+   "cost": 0,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "ground"
+  },
+  "ec5e2f77f5ec8051": {
+   "name": "星星撞击",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "magical"
+   ],
+   "power": 90,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "normal"
+  },
+  "ec76090ff80e1d72": {
+   "name": "双响炮",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "multi_hit",
+    "physical"
+   ],
+   "power": 25,
+   "cost": 1,
+   "priority": 0,
+   "hits": 2,
+   "category": "physical",
+   "type_name": "fire"
+  },
+  "edede78c16c9befa": {
+   "name": "灵扰",
+   "bucket": null,
+   "tags": [
+    "attack",
+    "damage",
+    "energy_control",
+    "multi_hit",
+    "physical"
+   ],
+   "power": 25,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "ghost"
+  },
+  "eec655b75f523705": {
+   "name": "闪光冲击",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "physical"
+   ],
+   "power": 100,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "light"
+  },
+  "eefd8e5e8fbe6335": {
+   "name": "叠浪",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "multi_hit",
+    "physical"
+   ],
+   "power": 10,
+   "cost": 3,
+   "priority": 0,
+   "hits": 3,
+   "category": "physical",
+   "type_name": "water"
+  },
+  "ef88f9c6a4a0ed4f": {
+   "name": "徒长",
+   "bucket": "A7",
+   "tags": [
+    "defense",
+    "energy_gain",
+    "recovery",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "grass"
+  },
+  "efc44ac59f0ad3ca": {
+   "name": "撒花",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "counter",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "magical",
+    "recovery"
+   ],
+   "power": 95,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "grass"
+  },
+  "eff8a65bace5101f": {
+   "name": "回旋风暴",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "magical"
+   ],
+   "power": 100,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "flying"
+  },
+  "f01c3b88914ee1a4": {
+   "name": "隼鳞",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "physical"
+   ],
+   "power": 140,
+   "cost": 5,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "dragon"
+  },
+  "f01effeb6fef0640": {
+   "name": "多维击打",
+   "bucket": "A3",
+   "tags": [
+    "attack",
+    "damage",
+    "hazard",
+    "magical",
+    "multi_hit"
+   ],
+   "power": 15,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "phantom"
+  },
+  "f02d01112b4ba712": {
+   "name": "咆哮",
+   "bucket": "A10",
+   "tags": [
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "normal"
+  },
+  "f0af9e402b083724": {
+   "name": "盛开",
+   "bucket": "A10",
+   "tags": [
+    "counter",
+    "setup_defense",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "grass"
+  },
+  "f11acd85e45757f5": {
+   "name": "暗箱操作",
+   "bucket": "A10",
+   "tags": [
+    "counter",
+    "setup_mixed",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "dark"
+  },
+  "f1662b8ce7bf3d43": {
+   "name": "跺地",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "mid_power",
+    "physical"
+   ],
+   "power": 80,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "ground"
+  },
+  "f180a6b290a52ee7": {
+   "name": "血气",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "damage_reduce",
+    "defense",
+    "recovery"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "normal"
+  },
+  "f18e1bf7326925ba": {
+   "name": "离岸流",
+   "bucket": null,
+   "tags": [
+    "attack",
+    "damage",
+    "high_power",
+    "physical"
+   ],
+   "power": 125,
+   "cost": 5,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "water"
+  },
+  "f1d25fca5c8bf77c": {
+   "name": "寒风吹",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "magical",
+    "mid_power"
+   ],
+   "power": 70,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "ice"
+  },
+  "f221bae0d2a9df21": {
+   "name": "信息素",
+   "bucket": "A10",
+   "tags": [
+    "additional_effect",
+    "status_move",
+    "team_buff"
+   ],
+   "power": 0,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "bug"
+  },
+  "f28fdf417d56c0a7": {
+   "name": "恐吓",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "magical",
+    "mid_power"
+   ],
+   "power": 80,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "ghost"
+  },
+  "f3123d91f5bb2bf0": {
+   "name": "超新星馈赠",
+   "bucket": "A3",
+   "tags": [
+    "hazard",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "phantom"
+  },
+  "f35ec9ebda42dbca": {
+   "name": "野火",
+   "bucket": "A3",
+   "tags": [
+    "status",
+    "status_burn",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "fire"
+  },
+  "f3765e61dc0d8c2f": {
+   "name": "肥皂泡",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "magical",
+    "mid_power"
+   ],
+   "power": 60,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "water"
+  },
+  "f3e925315debc104": {
+   "name": "冬至",
+   "bucket": "A8",
+   "tags": [
+    "status_move",
+    "weather"
+   ],
+   "power": 0,
+   "cost": 7,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "ice"
+  },
+  "f434791dd82ff300": {
+   "name": "钧势",
+   "bucket": "A5",
+   "tags": [
+    "setup_defense",
+    "setup_speed",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "ground"
+  },
+  "f44f0c2d4767ca83": {
+   "name": "洗礼",
+   "bucket": "A10",
+   "tags": [
+    "stat_clear",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "water"
+  },
+  "f4ed8ea5dff4cc47": {
+   "name": "地缚灵",
+   "bucket": null,
+   "tags": [
+    "additional_effect",
+    "damage",
+    "setup_mixed",
+    "status_move"
+   ],
+   "power": 1,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "ghost"
+  },
+  "f510ace3d34b6e97": {
+   "name": "惊雷",
+   "bucket": "A8",
+   "tags": [
+    "status_move",
+    "weather"
+   ],
+   "power": 0,
+   "cost": 5,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "electric"
+  },
+  "f5288bb2329debcb": {
+   "name": "丰饶",
+   "bucket": "A5",
+   "tags": [
+    "setup_attack",
+    "setup_magic",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "grass"
+  },
+  "f5b9ca74f5cea684": {
+   "name": "触电",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "magical",
+    "mid_power"
+   ],
+   "power": 80,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "electric"
+  },
+  "f5e312374dbfa455": {
+   "name": "振翅",
+   "bucket": "A10",
+   "tags": [
+    "multi_hit",
+    "status_move",
+    "team_buff"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "bug"
+  },
+  "f633959bbac7ee5c": {
+   "name": "火爪",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "magical",
+    "mid_power"
+   ],
+   "power": 60,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "fire"
+  },
+  "f691baedfefa6c49": {
+   "name": "毒肽",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "damage_reduce",
+    "defense"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "poison"
+  },
+  "f7faf51deee8221f": {
+   "name": "冥暗诅咒",
+   "bucket": null,
+   "tags": [
+    "attack",
+    "counter",
+    "energy_control",
+    "physical",
+    "recovery"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "ghost"
+  },
+  "f814ef456fa70bb1": {
+   "name": "维管束重构",
+   "bucket": null,
+   "tags": [
+    "attack",
+    "damage",
+    "energy_gain",
+    "high_power",
+    "magical",
+    "recovery"
+   ],
+   "power": 110,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "grass"
+  },
+  "f826c85ee5037abe": {
+   "name": "飞羽",
+   "bucket": "A10",
+   "tags": [
+    "priority",
+    "stat_clear",
+    "status_move",
+    "switch_self"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "flying"
+  },
+  "f82a2263543220c2": {
+   "name": "打湿",
+   "bucket": "A5",
+   "tags": [
+    "hazard",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "water"
+  },
+  "f91f83454e146418": {
+   "name": "斩断",
+   "bucket": "A10",
+   "tags": [
+    "additional_effect",
+    "attack",
+    "counter",
+    "damage",
+    "interrupt",
+    "mid_power",
+    "physical"
+   ],
+   "power": 70,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "fighting"
+  },
+  "f96f90e15a7dc53b": {
+   "name": "恶作剧",
+   "bucket": "A10",
+   "tags": [
+    "counter",
+    "energy_control",
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 1,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "ghost"
+  },
+  "f9834f70d6cb8346": {
+   "name": "防御反击",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "damage_reduce",
+    "defense",
+    "setup_attack"
+   ],
+   "power": 0,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "fighting"
+  },
+  "f9a7e91dd24f0280": {
+   "name": "硬化",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "damage_reduce",
+    "defense"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "ground"
+  },
+  "f9dc5091948ad854": {
+   "name": "甜蜜陷阱",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "magical"
+   ],
+   "power": 50,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "grass"
+  },
+  "fa3a6b62c78f3ece": {
+   "name": "魔爪",
+   "bucket": "A7",
+   "tags": [
+    "attack",
+    "damage",
+    "defense",
+    "energy_gain",
+    "physical",
+    "recovery"
+   ],
+   "power": 30,
+   "cost": 0,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "dark"
+  },
+  "fa72253915e42b79": {
+   "name": "星痕",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "hazard",
+    "high_damage_bucket",
+    "high_power",
+    "magical"
+   ],
+   "power": 90,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "phantom"
+  },
+  "faae0ac84d3f6d4e": {
+   "name": "蜡质膜",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "damage_reduce",
+    "defense",
+    "energy_gain",
+    "recovery"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "grass"
+  },
+  "fb2387168588b18e": {
+   "name": "潮涌",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "mid_power",
+    "physical"
+   ],
+   "power": 80,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "water"
+  },
+  "fb9f727d96ce28e4": {
+   "name": "火云车",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "high_power",
+    "physical"
+   ],
+   "power": 140,
+   "cost": 5,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "fire"
+  },
+  "fbae60b99927ff0b": {
+   "name": "极寒领域",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "counter",
+    "damage",
+    "debuff_double",
+    "high_damage_bucket",
+    "high_power",
+    "magical",
+    "status",
+    "status_freeze"
+   ],
+   "power": 105,
+   "cost": 6,
+   "priority": 0,
+   "hits": 1,
+   "category": "magical",
+   "type_name": "ice"
+  },
+  "fbef8beaabd70be2": {
+   "name": "假冒",
+   "bucket": "A4",
+   "tags": [
+    "status_move"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "dark"
+  },
+  "fc27325cc19b3af5": {
+   "name": "血契",
+   "bucket": "A1",
+   "tags": [
+    "attack",
+    "damage",
+    "high_damage_bucket",
+    "mid_power",
+    "physical"
+   ],
+   "power": 75,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "physical",
+   "type_name": "dark"
+  },
+  "fc4e9c039bf94b0c": {
+   "name": "旋转突击",
+   "bucket": "A10",
+   "tags": [
+    "attack",
+    "damage",
+    "multi_hit",
+    "physical"
+   ],
+   "power": 35,
+   "cost": 3,
+   "priority": 0,
+   "hits": 3,
+   "category": "physical",
+   "type_name": "normal"
+  },
+  "fd4e217a74dc5c0a": {
+   "name": "听桥",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "damage_reduce",
+    "defense"
+   ],
+   "power": 0,
+   "cost": 4,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "fighting"
+  },
+  "fed69a30615f45d1": {
+   "name": "虫群智慧",
+   "bucket": "A10",
+   "tags": [
+    "status_move",
+    "team_buff"
+   ],
+   "power": 0,
+   "cost": 3,
+   "priority": 0,
+   "hits": 1,
+   "category": "status",
+   "type_name": "bug"
+  },
+  "ff9339f52d5fe00c": {
+   "name": "嗜痛",
+   "bucket": "A7",
+   "tags": [
+    "counter",
+    "damage_reduce",
+    "defense",
+    "setup_attack",
+    "setup_mixed"
+   ],
+   "power": 0,
+   "cost": 2,
+   "priority": 0,
+   "hits": 1,
+   "category": "defense",
+   "type_name": "normal"
+  }
+ },
+ "uncovered": []
+}

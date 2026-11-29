@@ -1,0 +1,215 @@
+{
+  "summary": {
+    "platform": "web",
+    "page": "data_hub_page",
+    "url": "http://localhost:1421/data",
+    "total": 25,
+    "passed": 25,
+    "failed": 0,
+    "skipped": 0,
+    "pass_rate": "100.0%"
+  },
+  "results": [
+    {
+      "id": "tabs_labels",
+      "type": "tabs",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "规格 [精灵 / 阵容] vs DOM [精灵 / 阵容]"
+    },
+    {
+      "id": "element:data_title",
+      "type": "element",
+      "category": "tab_pet",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:tabbar",
+      "type": "element",
+      "category": "tab_pet",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:pet_subtabs",
+      "type": "element",
+      "category": "tab_pet",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:time_filter",
+      "type": "element",
+      "category": "tab_pet",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:data_empty",
+      "type": "element",
+      "category": "tab_pet",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "order:data_title_before_tabbar",
+      "type": "order",
+      "category": "tab_pet",
+      "pass": true,
+      "skipped": false,
+      "message": "y 76 → 122"
+    },
+    {
+      "id": "order:tabbar_before_pet_subtabs",
+      "type": "order",
+      "category": "tab_pet",
+      "pass": true,
+      "skipped": false,
+      "message": "y 122 → 180"
+    },
+    {
+      "id": "order:pet_subtabs_before_time_filter",
+      "type": "order",
+      "category": "tab_pet",
+      "pass": true,
+      "skipped": false,
+      "message": "y 180 → 229"
+    },
+    {
+      "id": "order:time_filter_before_data_empty",
+      "type": "order",
+      "category": "tab_pet",
+      "pass": true,
+      "skipped": false,
+      "message": "y 229 → 288"
+    },
+    {
+      "id": "rel_pet_subtabs_below_tabs",
+      "type": "relation",
+      "category": "tab_pet",
+      "pass": true,
+      "skipped": false,
+      "message": "pet_subtabs(顶 180) 在 tabbar(底 164) 之下"
+    },
+    {
+      "id": "rel_filter_below_subtabs",
+      "type": "relation",
+      "category": "tab_pet",
+      "pass": true,
+      "skipped": false,
+      "message": "time_filter(顶 229) 在 pet_subtabs(底 217) 之下"
+    },
+    {
+      "id": "rel_pet_empty_below_filter",
+      "type": "relation",
+      "category": "tab_pet",
+      "pass": true,
+      "skipped": false,
+      "message": "data_empty(顶 288) 在 time_filter(底 264) 之下"
+    },
+    {
+      "id": "element:data_title",
+      "type": "element",
+      "category": "tab_formation",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:tabbar",
+      "type": "element",
+      "category": "tab_formation",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:formation_subtabs",
+      "type": "element",
+      "category": "tab_formation",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:time_filter",
+      "type": "element",
+      "category": "tab_formation",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:data_empty",
+      "type": "element",
+      "category": "tab_formation",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "order:data_title_before_tabbar",
+      "type": "order",
+      "category": "tab_formation",
+      "pass": true,
+      "skipped": false,
+      "message": "y 76 → 122"
+    },
+    {
+      "id": "order:tabbar_before_formation_subtabs",
+      "type": "order",
+      "category": "tab_formation",
+      "pass": true,
+      "skipped": false,
+      "message": "y 122 → 180"
+    },
+    {
+      "id": "order:formation_subtabs_before_time_filter",
+      "type": "order",
+      "category": "tab_formation",
+      "pass": true,
+      "skipped": false,
+      "message": "y 180 → 229"
+    },
+    {
+      "id": "order:time_filter_before_data_empty",
+      "type": "order",
+      "category": "tab_formation",
+      "pass": true,
+      "skipped": false,
+      "message": "y 229 → 288"
+    },
+    {
+      "id": "rel_formation_subtabs_below_tabs",
+      "type": "relation",
+      "category": "tab_formation",
+      "pass": true,
+      "skipped": false,
+      "message": "formation_subtabs(顶 180) 在 tabbar(底 164) 之下"
+    },
+    {
+      "id": "rel_formation_empty_below_filter",
+      "type": "relation",
+      "category": "tab_formation",
+      "pass": true,
+      "skipped": false,
+      "message": "data_empty(顶 288) 在 time_filter(底 264) 之下"
+    },
+    {
+      "id": "rel_tabs_below_title",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "tabbar(顶 122) 在 data_title(底 106) 之下"
+    }
+  ],
+  "generated_at": "2026-08-22T16:40:54.053Z"
+}

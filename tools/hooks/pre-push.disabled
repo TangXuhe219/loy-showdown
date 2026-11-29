@@ -1,0 +1,28 @@
+#!/bin/sh
+# Git pre-push hook:推送前运行全仓检查(pub get + analyze + test)
+#
+# 触发时机:执行 git push 时,在实际推送前运行。
+# 阻断策略:检查脚本返回非零则阻止推送。
+# 跳过方式:git push --no-verify
+#
+# 本 hook 通过 powershell 调用 tools/check_all.ps1。
+# hook 文件统一纳入版本控制(位于 tools/hooks/),通过 git config core.hooksPath tools/hooks 启用。
+
+ROOT=$(git rev-parse --show-toplevel)
+
+echo '[pre-push] 运行全仓检查 (pub get + analyze + test)...'
+echo ''
+
+powershell -ExecutionPolicy Bypass -NoProfile -File "$ROOT/tools/check_all.ps1"
+status=$?
+
+if [ $status -ne 0 ]; then
+  echo ''
+  echo '[pre-push] 检查未通过,推送已阻止。'
+  echo '[pre-push] 如需强制跳过检查推送,使用: git push --no-verify'
+  exit 1
+fi
+
+echo ''
+echo '[pre-push] 检查通过,继续推送。'
+exit 0

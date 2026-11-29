@@ -1,0 +1,11 @@
+name: example_plugin
+description: 示例 .dill 插件 — 演示 TraitPlugin 接口实现与 Isolate 通信协议。
+version: 1.0.0
+publish_to: 'none'
+
+environment:
+  sdk: ^3.11.0  # 锚定 Flutter 3.41.9（Dart 3.11.5），详见根 pubspec.yaml 注释
+
+dependencies:
+  battle_core:
+    path: ../../packages/battle_core

@@ -1,0 +1,23 @@
+{
+  "summary": {
+    "platform": "web",
+    "page": "settings_page",
+    "url": "http://localhost:1421/settings",
+    "total": 1,
+    "passed": 1,
+    "failed": 0,
+    "skipped": 0,
+    "pass_rate": "100.0%"
+  },
+  "results": [
+    {
+      "id": "element:settings_title",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    }
+  ],
+  "generated_at": "2026-08-22T16:38:55.029Z"
+}

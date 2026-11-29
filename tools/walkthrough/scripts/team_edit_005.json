@@ -1,0 +1,21 @@
+{
+  "contractId": "TEAM-EDIT-005",
+  "title": "保存与重进保持（回归）",
+  "prereq": "数据预置：存在队伍『快速进攻队』（槽位 0 已放精灵 + 共鸣魔法 + 4 基础技能，规避保存前校验弹窗）。",
+  "expect": "编辑已保存队伍改名为『回归测试队』后保存，列表刷新，再次进入队伍编辑页时队伍名/槽位/性格/IV/技能全部保持。",
+  "steps": [
+    { "type": "navigate", "route": "team_list", "desc": "进入队伍列表" },
+    { "type": "waitFor", "key": "scaffold_team_list", "timeout": 6000, "desc": "队伍列表渲染完成" },
+    { "type": "seed", "seedId": "team_quick_attack", "desc": "预置队伍『快速进攻队』" },
+    { "type": "waitFor", "key": "list_team_list", "timeout": 6000, "desc": "队伍列表容器出现（队伍异步加载完成）" },
+    { "type": "tap", "text": "快速进攻队", "within": "list_team_list", "desc": "进入预置队伍编辑页（限定在队伍列表容器内）" },
+    { "type": "waitFor", "key": "scaffold_team_edit", "timeout": 6000, "desc": "队伍编辑页加载" },
+    { "type": "input", "key": "team_name", "value": "回归测试队", "desc": "队伍名改为『回归测试队』" },
+    { "type": "tap", "key": "btn_save_team", "desc": "保存队伍（Android TopAppBar 图标按钮 / Flutter 保存按钮）" },
+    { "type": "waitFor", "key": "scaffold_team_list", "timeout": 6000, "desc": "保存成功自动返回队伍列表" },
+    { "type": "waitFor", "text": "回归测试队", "within": "list_team_list", "timeout": 6000, "desc": "列表刷新出现新队名『回归测试队』" },
+    { "type": "tap", "text": "回归测试队", "within": "list_team_list", "desc": "再次进入该队伍（限定在队伍列表容器内）" },
+    { "type": "waitFor", "key": "scaffold_team_edit", "timeout": 6000, "desc": "队伍编辑页加载" },
+    { "type": "assert", "kind": "contains", "expect": "回归测试队", "desc": "队伍名保持为『回归测试队』（保存后重进未回退）" }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "page_id": "debug_battle_page",
+  "platform": "web",
+  "page_path": "/self-combat",
+  "ready_selector": "[data-testid=self_side0]",
+  "locators": {
+    "self_title": { "sel": "[data-testid=self_title]" },
+    "self_turn": { "sel": "[data-testid=self_turn]" },
+    "self_reset": { "sel": "[data-testid=self_reset]" },
+    "self_result": { "sel": "[data-testid=self_result]" },
+    "self_side0": { "sel": "[data-testid=self_side0]" },
+    "self_side1": { "sel": "[data-testid=self_side1]" },
+    "self_run_turn": { "sel": "[data-testid=self_run_turn]" },
+    "self_log": { "sel": "[data-testid=self_log]" }
+  }
+}

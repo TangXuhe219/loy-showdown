@@ -1,0 +1,111 @@
+{
+  "summary": {
+    "platform": "web",
+    "page": "pet_build_edit_page",
+    "url": "http://localhost:1421/builds/edit?petId=1",
+    "total": 12,
+    "passed": 12,
+    "failed": 0,
+    "skipped": 0,
+    "pass_rate": "100.0%"
+  },
+  "results": [
+    {
+      "id": "element:build_back",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:build_description",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:build_nature",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:build_skills",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:build_save",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "order:build_back_before_build_description",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 79 → 207"
+    },
+    {
+      "id": "order:build_description_before_build_nature",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 207 → 319"
+    },
+    {
+      "id": "order:build_nature_before_build_skills",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 319 → 389"
+    },
+    {
+      "id": "order:build_skills_before_build_save",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 389 → 611"
+    },
+    {
+      "id": "rel_desc_below_back",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "build_description(顶 207) 在 build_back(底 94) 之下"
+    },
+    {
+      "id": "rel_nature_below_desc",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "build_nature(顶 319) 在 build_description(底 259) 之下"
+    },
+    {
+      "id": "rel_save_below_skills",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "build_save(顶 611) 在 build_skills(底 587) 之下"
+    }
+  ],
+  "generated_at": "2026-08-22T15:05:06.031Z"
+}

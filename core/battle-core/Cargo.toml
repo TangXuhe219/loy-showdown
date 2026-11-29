@@ -1,0 +1,18 @@
+[package]
+name = "battle-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Loy Showdown · 洛奕对战平台 — 战斗引擎核心"
+
+[dependencies]
+damage-core = { path = "../damage-core" }
+battle-protocol = { path = "../battle-protocol" }
+serde_json = "1"
+# serde derive：脚本特性 traits.json 解析（scripted_trait/schema.rs，P1）。
+serde = { version = "1", features = ["derive"] }
+# web-time：跨平台时间（native 映射 std::time；wasm32 映射 performance.now/Date.now）。
+# skill_effect_handler 等技能随机种子用 SystemTime 取模，std 在 wasm 平台 panic（2026-08-23 修复）。
+web-time = "1"
+
+[dev-dependencies]

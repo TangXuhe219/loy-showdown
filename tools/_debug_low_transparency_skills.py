@@ -1,0 +1,50 @@
+"""调试低透明度的技能图标。"""
+from pathlib import Path
+
+from remove_icon_background import (
+    PROJECT_ROOT,
+    edge_connected_transparent_ratio,
+    flood_fill_background,
+    grabcut_remove_bg,
+    is_valid_result,
+    kmeans_edge_remove_bg,
+    largest_opaque_component_ratio,
+    opaque_area_ratio,
+    transparent_ratio,
+)
+from PIL import Image
+
+
+def analyze(img: Image.Image, label: str):
+    print(f'\n[{label}] 原始透明占比: {transparent_ratio(img):.1%}')
+
+    ff_img, ff_ok = flood_fill_background(img)
+    print(f'  flood_fill: modified={ff_ok}, transparent={transparent_ratio(ff_img):.1%}, '
+          f'opaque={opaque_area_ratio(ff_img):.1%}, largest={largest_opaque_component_ratio(ff_img):.1%}, '
+          f'edge_conn={edge_connected_transparent_ratio(ff_img):.1%}, valid={is_valid_result(ff_img)}')
+
+    km_img, km_ok = kmeans_edge_remove_bg(img)
+    print(f'  kmeans_edge: ok={km_ok}, transparent={transparent_ratio(km_img):.1%}, '
+          f'opaque={opaque_area_ratio(km_img):.1%}, largest={largest_opaque_component_ratio(km_img):.1%}, '
+          f'edge_conn={edge_connected_transparent_ratio(km_img):.1%}, valid={is_valid_result(km_img)}')
+
+    gc_img, gc_ok = grabcut_remove_bg(img)
+    print(f'  grabcut: ok={gc_ok}, transparent={transparent_ratio(gc_img):.1%}, '
+          f'opaque={opaque_area_ratio(gc_img):.1%}, largest={largest_opaque_component_ratio(gc_img):.1%}, '
+          f'edge_conn={edge_connected_transparent_ratio(gc_img):.1%}, valid={is_valid_result(gc_img)}')
+
+    out_dir = PROJECT_ROOT / 'temp_references' / 'icon_identification' / '_debug_low_skills'
+    out_dir.mkdir(parents=True, exist_ok=True)
+    km_img.save(out_dir / f'{label}_kmeans.png')
+    gc_img.save(out_dir / f'{label}_grabcut.png')
+
+
+files = [
+    'assets/icons/skills/JN_chixugaowen.png',
+    'assets/icons/skills/JN_chixugaowen.png',
+]
+
+for rel in files:
+    p = PROJECT_ROOT / rel
+    img = Image.open(p).convert('RGBA')
+    analyze(img, p.stem)

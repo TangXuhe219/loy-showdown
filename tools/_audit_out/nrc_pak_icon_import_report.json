@@ -1,0 +1,123 @@
+{
+ "generated_at": "2026-10-26T18:10:15.647662+00:00",
+ "parsed_root": "D:\\pak_unpack_test\\parsed",
+ "buff_conf_rows": 3312,
+ "buff_rows_with_icon": 2859,
+ "buff_rows_without_icon": 453,
+ "frames_referenced": 223,
+ "frames_cropped": 223,
+ "frames_missing_rect": [],
+ "frames_out_of_bounds": [],
+ "frames_fully_transparent": [],
+ "combat_atlas_present": false,
+ "weather_icons": 0,
+ "type_icons": 0,
+ "anomalies": [
+  {
+   "kind": "weather_atlas_missing",
+   "id": "1",
+   "stem": "img_qingtian"
+  },
+  {
+   "kind": "weather_atlas_missing",
+   "id": "3",
+   "stem": "img_xiayutian"
+  },
+  {
+   "kind": "weather_atlas_missing",
+   "id": "4",
+   "stem": "img_xiayutian"
+  },
+  {
+   "kind": "weather_atlas_missing",
+   "id": "5",
+   "stem": "img_xuetian"
+  },
+  {
+   "kind": "weather_atlas_missing",
+   "id": "6",
+   "stem": "img_shabaotian"
+  },
+  {
+   "kind": "weather_atlas_missing",
+   "id": "7",
+   "stem": "img_wutian"
+  },
+  {
+   "kind": "weather_atlas_missing",
+   "id": "9",
+   "stem": "img_xuetian"
+  },
+  {
+   "kind": "weather_atlas_missing",
+   "id": "11",
+   "stem": "img_emengtian"
+  },
+  {
+   "kind": "weather_atlas_missing",
+   "id": "12",
+   "stem": "img_emengtian"
+  },
+  {
+   "kind": "weather_atlas_missing",
+   "id": "13",
+   "stem": "img_emengtian"
+  },
+  {
+   "kind": "weather_atlas_missing",
+   "id": "14",
+   "stem": "img_leidian2"
+  },
+  {
+   "kind": "type_atlas_missing",
+   "id": "1",
+   "stem": "img_deduction"
+  },
+  {
+   "kind": "type_atlas_missing",
+   "id": "2",
+   "stem": "img_gain"
+  },
+  {
+   "kind": "type_atlas_missing",
+   "id": "3",
+   "stem": "img_other"
+  },
+  {
+   "kind": "type_atlas_missing",
+   "id": "4",
+   "stem": "img_mark"
+  },
+  {
+   "kind": "type_atlas_missing",
+   "id": "5",
+   "stem": "img_feature"
+  },
+  {
+   "kind": "buff_type_icon_semantics_check",
+   "note": "BUFF_TYPE 1(增益) 指向 img_deduction、2(减益) 指向 img_gain，待人工看图确认"
+  }
+ ],
+ "bufficon_atlas": {
+  "width": 1024,
+  "height": 1024,
+  "sha256_16": "487ed4afc87443b3"
+ },
+ "generic_frames": [
+  "7040010",
+  "7050010",
+  "800019",
+  "800020",
+  "800021",
+  "800035",
+  "810020",
+  "810036"
+ ],
+ "placeholder_frames": {
+  "800019": "通用兜底图标（被 202 个不同名字 / 1345 行引用；黄底双箭头）",
+  "810036": "问号占位图标（免疫 / 作弊？ / 吃坏肚子 / 噩梦污染 共用，语义无关）"
+ },
+ "mode": "stage",
+ "stage_dir": "D:\\VScodeWorkspace\\loy_showdown\\tools\\_staging\\icon_effects",
+ "review_html": "D:\\VScodeWorkspace\\loy_showdown\\tools\\_staging\\icon_effects\\review_by_name.html"
+}

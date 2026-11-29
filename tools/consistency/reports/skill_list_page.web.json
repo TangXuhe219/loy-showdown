@@ -1,0 +1,167 @@
+{
+  "summary": {
+    "platform": "web",
+    "page": "skill_list_page",
+    "url": "http://localhost:1421/skills",
+    "total": 19,
+    "passed": 15,
+    "failed": 0,
+    "skipped": 4,
+    "pass_rate": "78.9%"
+  },
+  "results": [
+    {
+      "id": "element:appbar",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:search_field",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:sort_dropdown",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:type_filter_row",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:category_filter_row",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:skill_list_item",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:empty_state",
+      "type": "element",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "条件元素未出现（结果为空）"
+    },
+    {
+      "id": "element:skeleton",
+      "type": "element",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "条件元素未出现（数据加载中）"
+    },
+    {
+      "id": "order:empty_state",
+      "type": "order",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "无法定位（not-found），顺序无法校验"
+    },
+    {
+      "id": "order:skeleton",
+      "type": "order",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "无法定位（not-found），顺序无法校验"
+    },
+    {
+      "id": "order:appbar_before_search_field",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 76 → 124"
+    },
+    {
+      "id": "order:search_field_before_sort_dropdown",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 124 → 124"
+    },
+    {
+      "id": "order:sort_dropdown_before_type_filter_row",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 124 → 174"
+    },
+    {
+      "id": "order:type_filter_row_before_category_filter_row",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 174 → 208"
+    },
+    {
+      "id": "order:category_filter_row_before_skill_list_item",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 208 → 250"
+    },
+    {
+      "id": "rel_toolbar_below_appbar",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "toolbar(顶 124) 在 appbar(底 112) 之下"
+    },
+    {
+      "id": "rel_typefilter_below_toolbar",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "type_filter_row(顶 174) 在 toolbar(底 162) 之下"
+    },
+    {
+      "id": "rel_catfilter_below_typefilter",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "category_filter_row(顶 208) 在 type_filter_row(底 200) 之下"
+    },
+    {
+      "id": "rel_item_below_catfilter",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "skill_list_item(顶 250) 在 category_filter_row(底 234) 之下"
+    }
+  ],
+  "generated_at": "2026-08-22T15:04:21.911Z"
+}

@@ -1,0 +1,103 @@
+{
+  "summary": {
+    "platform": "web",
+    "page": "pet_compare_select_page",
+    "url": "http://localhost:1421/compare/select",
+    "total": 11,
+    "passed": 7,
+    "failed": 0,
+    "skipped": 4,
+    "pass_rate": "63.6%"
+  },
+  "results": [
+    {
+      "id": "element:compare_title",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:compare_search",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:compare_card",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:compare_selected",
+      "type": "element",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "条件元素未出现（有已选精灵时显示已选区域）"
+    },
+    {
+      "id": "element:compare_empty",
+      "type": "element",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "条件元素未出现（搜索无匹配）"
+    },
+    {
+      "id": "order:compare_selected",
+      "type": "order",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "无法定位（not-found），顺序无法校验"
+    },
+    {
+      "id": "order:compare_empty",
+      "type": "order",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "无法定位（not-found），顺序无法校验"
+    },
+    {
+      "id": "order:compare_title_before_compare_search",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 76 → 118"
+    },
+    {
+      "id": "order:compare_search_before_compare_card",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 118 → 168"
+    },
+    {
+      "id": "rel_search_below_title",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "compare_search(顶 118) 在 compare_title(底 106) 之下"
+    },
+    {
+      "id": "rel_card_below_search",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "compare_card(顶 168) 在 compare_search(底 156) 之下"
+    }
+  ],
+  "generated_at": "2026-08-22T15:05:00.078Z"
+}

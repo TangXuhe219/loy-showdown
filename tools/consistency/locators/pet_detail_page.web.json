@@ -1,0 +1,52 @@
+{
+  "page_id": "pet_detail_page",
+  "platform": "web",
+  "page_path": "/pets/1",
+  "ready_selector": "text=种族值之和",
+  "tabs": {
+    "bar_selector": "button",
+    "spec_to_dom": {
+      "资料": "资料",
+      "技能": "技能",
+      "数据": "数据",
+      "配置": "配置"
+    }
+  },
+  "tab_pre_actions": {
+    "配置": [{ "sel": "text=阵容", "note": "切换到『阵容』子 Tab（养成/阵容互斥）" }]
+  },
+  "locators": {
+    "appbar": { "sel": "h1" },
+    "tabbar": { "sel": "xpath=//button[contains(text(),'技能')]/parent::div", "note": "4 Tab 按钮的父容器" },
+    "tab_content": { "sel": "xpath=//button[contains(text(),'技能')]/parent::div/following-sibling::div[1]", "note": "Tab 内容区（tabbar 之后第一个兄弟 div）" },
+    "tab_top_actions": { "sel": "text=反馈" },
+    "sprite_info_card": { "sel": "xpath=//span[contains(text(),'精灵对比')]/ancestor::div[2]", "note": "整个立绘 HarmonyCard" },
+    "type_chips": { "sel": "xpath=//span[contains(text(),'精灵对比')]/ancestor::div[1]/div[1]/span" },
+    "compare_button": { "sel": "text=精灵对比" },
+    "sprite_image": { "sel": "xpath=//span[contains(text(),'精灵对比')]/ancestor::div[2]/div[2]/div[1]", "note": "立绘区容器（img 或首字色块均含）" },
+    "radar_chart": { "sel": "xpath=//span[contains(text(),'精灵对比')]/ancestor::div[2]/div[2]/div[2]", "note": "雷达图容器（svg 的父 div；xpath 无法按 svg 标签匹配，用容器代替）" },
+    "effective_stats": { "sel": "text=种族值之和" },
+    "form_switcher": { "sel": "xpath=//span[contains(text(),'精灵对比')]/ancestor::div[2]/following-sibling::div[1]//span[role=button]", "note": "形态 chip；限定在精灵卡之后" },
+    "dex_navigator": { "sel": "text=No." },
+    "trait_section": { "sel": "text=特性", "exact": true },
+    "trait_icon": { "sel": "text=特性" },
+    "effectiveness_card": { "sel": "xpath=//div[text()='克制关系']/parent::div", "note": "克制关系 SectionCard 整卡（标题 div 的父节点）" },
+    "effectiveness_groups": { "sel": "text=弱点" },
+    "evolution_chain_card": { "sel": "text=进化链" },
+    "basic_info_card": { "sel": "text=基本信息" },
+    "ad_card": { "sel": "text=广告" },
+    "dex_comment_section": { "sel": "text=评论" },
+    "skill_detail_popup": { "sel": "text=再次点击", "note": "仅选中技能后出现" },
+    "skill_pool_card": { "sel": "xpath=//div[text()='技能池']/parent::div", "note": "技能池 SectionCard 整卡" },
+    "skill_pool_sub_tabs": { "sel": "text=全部（", "note": "技能池子 Tab（全部/基础技能/技能石技能/血脉技能）" },
+    "skill_card_grid": { "sel": "text=威力" },
+    "matchup_mode_switcher": { "sel": "text=实战" },
+    "matchup_intro_card": { "sel": "text=理想模式" },
+    "matchup_groups": { "sel": "text=劣势" },
+    "matchup_sticky_header": { "sel": "text=劣势" },
+    "config_sub_tabbar": { "sel": "text=养成" },
+    "config_training": { "sel": "text=用户分享" },
+    "config_lineup": { "sel": "text=包含该精灵的阵容", "note": "阵容子 Tab 内容区（避免匹配到子 Tab 按钮）" },
+    "temp_lineup_fab": { "sel": "text=+" }
+  }
+}

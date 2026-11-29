@@ -1,0 +1,696 @@
+/**
+ * ADR-206 B2 · 推断页样式（令牌化；主窗把本文件 import 进浮窗样式表）。
+ * 布局口径 = 用户拍板预览定稿：单行 6+6 头像、无 HP 微条、3×3 九格、
+ * 二级窗独立图层（max-height 钉在 tab 上沿）。
+ */
+
+.ip-root {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  position: relative;
+}
+
+/* ── 头像行 ── */
+.ip-roster {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 40px minmax(0, 1fr);
+  gap: 6px;
+  align-items: center;
+}
+/* ★ 2026-11-13 局7 P5（用户设计预期）：每侧 6 只 = **2 行 3 列**（上 3 下 3），
+   不是横排 6 个。DOM 顺序 0..5 天然按行填充；只改容器即可，组件无需改结构。 */
+/* ★ 2026-11-24 用户反馈（B1 包实机）：「精灵小头像的纵向太拥挤了，横向可以再收紧一点
+   （整个窗口还可以再变窄）」。真因两条（样品 bpanel-compact.html 上实测后定稿）：
+   ① 3 列 `1fr` 均分 ⇒ 每格比头像宽得多，头像被推到两侧、角标却挤在一起；
+   ② 等级角标 `bottom:-3px` 从头像底部悬垂进食格间隙，与下一行头像零留白。
+   改：格子按内容宽 + 整组居中向 VS 收拢；角标收进环右下角；行距给足角标高度。 */
+.ip-side {
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  justify-content: center;
+  column-gap: 10px;
+  row-gap: 12px;
+  min-width: 0;
+  align-content: start;
+}
+.ip-avatar {
+  min-width: 0;
+  width: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+/* ADR-391：头像 + 等级角标（相对定位容器，角标贴环右下）。
+   2026-11-24：宽度由 100%/max-width 改为固定 = 头像直径，格子不再撑开。 */
+.ip-avatar-wrap {
+  position: relative;
+  display: inline-flex;
+  width: 36px;
+  max-width: 36px;
+}
+.ip-lv {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  font-size: 8px;
+  line-height: 1.25;
+  padding: 0 2px;
+  border-radius: 3px;
+  background: var(--ov-panel);
+  border: 1px solid var(--ov-line);
+  color: var(--ov-ink);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.ip-lv.unknown { opacity: 0.55; }
+.ip-lv.projected { color: var(--ov-my); border-color: var(--ov-my); }
+.ip-ring {
+  width: 36px;
+  max-width: 36px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  box-shadow: 0 0 0 1.5px var(--ov-line);
+  background: var(--ov-panel2);
+}
+.ip-avatar.on-my .ip-ring { box-shadow: 0 0 0 2px var(--ov-my); }
+.ip-avatar.on-en .ip-ring { box-shadow: 0 0 0 2px var(--ov-en); }
+.ip-avatar.sel .ip-ring {
+  box-shadow:
+    0 0 0 2px var(--ov-panel),
+    0 0 0 3.5px var(--ov-ink);
+}
+.ip-avatar.fainted { opacity: 0.4; filter: grayscale(1); }
+.ip-avatar.unknown .ip-ring { border-style: dashed; }
+.ip-ring img { width: 100%; height: 100%; object-fit: cover; }
+.ip-initial {
+  font-size: 12px;
+  color: var(--ov-ink2);
+}
+
+/* 攻守切换 */
+.ip-swap {
+  border: 1px solid var(--ov-line);
+  border-radius: 9px;
+  background: var(--ov-panel2);
+  color: var(--ov-ink3);
+  font-size: 10px;
+  padding: 4px 0 3px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+}
+.ip-swap .ar {
+  font-size: 14px;
+  line-height: 1;
+  color: var(--ov-ink);
+  transition: transform 0.22s ease;
+}
+.ip-swap.flip .ar { transform: rotate(180deg); }
+
+/* ── 配置条 ── */
+.ip-cfgs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 10px;
+  border-top: 1px dashed var(--ov-line);
+  padding-top: 5px;
+}
+.ip-cfg { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.ip-cfg + .ip-cfg { border-left: 1px dashed var(--ov-line); padding-left: 10px; }
+.ip-cfg-row { display: flex; gap: 5px; font-size: 10px; line-height: 1.4; }
+.ip-cfg-row .k { color: var(--ov-ink3); flex: 0 0 auto; }
+.ip-cfg-row .v {
+  color: var(--ov-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── ADR-390：队伍级奉献累计（我方左 / 敌方右；只画非零 chip） ── */
+.ip-devotions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 10px;
+  padding-top: 3px;
+}
+.ip-devotions-col { display: flex; flex-wrap: wrap; gap: 3px; min-width: 0; }
+.ip-devotions-col.enemy { justify-content: flex-end; }
+.ip-devotion-chip {
+  font-size: 9px;
+  line-height: 1.35;
+  padding: 0 4px;
+  border-radius: 3px;
+  color: var(--ov-ink);
+  border: 1px solid var(--ov-line);
+  white-space: nowrap;
+}
+/* ADR-404 D：与奉献相关的一侧五类全列；未累计的显 0 层并弱化（仍是信息，不隐藏）。 */
+.ip-devotion-chip.zero {
+  color: var(--ov-ink3);
+  border-style: dashed;
+}
+
+/* ── 技能区标题 ── */
+.ip-head {
+  font-size: 10px;
+  color: var(--ov-ink3);
+  margin-bottom: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── 3×3 技能格 ── */
+.ip-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+}
+.ip-tile {
+  position: relative;
+  /* 2026-11-14 局12（用户口径）：**保持横排**——图标 + 内容块。
+     ★ ADR-367（局26 用户裁定）：内容块内部拆两行——**名字一行、伤害在名字下方**；
+     来源短签改右下角角签（不再占名字下方）。格高 46→54 容纳两行。 */
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 6px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: var(--ov-panel2);
+  cursor: pointer;
+  text-align: left;
+  min-width: 0;
+  min-height: 54px;
+  overflow: hidden;
+  font: inherit;
+  color: inherit;
+}
+.ip-tile.sel { border-color: var(--ov-ink); background: var(--ov-panel3); }
+.ip-tile-empty { background: transparent; cursor: default; }
+/* ★ ADR-404 G+H：原 3×3 末行两个交互格（随机范围 / 本回合）的样式已随格删除（用户 2026-11-25 拍板）。 */
+.ip-mk {
+  position: absolute;
+  top: -4px;
+  left: -3px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 8px;
+  line-height: 1;
+  background: var(--ov-panel);
+  border: 1px solid var(--ov-line);
+  color: var(--ov-ink3);
+}
+.mk-confirmed { color: #0f766e; border-color: rgba(15, 118, 110, 0.45); }
+.mk-threat { color: #8b5cf6; border-color: rgba(139, 92, 246, 0.45); }
+.mk-random { color: #0f766e; border-color: rgba(15, 118, 110, 0.45); }
+.ip-tile-icon {
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  font-size: 9px;
+  background: var(--ov-panel3);
+  color: var(--ov-ink2);
+  overflow: hidden;
+}
+.ip-tile-cost {
+  position: absolute;
+  /* ★ ADR-364（局25 实机「角标哪去了」定因）：能耗与角标同钉左上互相盖（两块都是
+     absolute top/left -3px）⇒ ✓/？ 角标被能耗牌压掉。能耗移右上，角标独占左上。 */
+  right: -3px;
+  top: -3px;
+  min-width: 12px;
+  height: 12px;
+  padding: 0 2px;
+  border-radius: 4px;
+  background: var(--ov-panel);
+  border: 1px solid var(--ov-line);
+  color: var(--ov-ink2);
+  font-size: 8px;
+  display: grid;
+  place-items: center;
+}
+.ip-tile-dmg {
+  /* ★ ADR-367：伤害行在名字下方（列内第二行），左对齐跟随名字；过长省略不撑破。 */
+  display: flex;
+  flex-direction: row;
+  align-items: baseline;
+  gap: 3px;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  min-width: 0;
+}
+.ip-tile-dmg b { font-size: 12px; font-weight: 500; color: var(--ov-ink); }
+.ip-tile-dmg i {
+  font-style: normal;
+  font-size: 9px;
+  color: var(--ov-ink3);
+  white-space: nowrap;
+}
+/* ── ADR-404 B：技能格默认呈现「应对成功」伤害，悬停 / 键盘聚焦切到「未应对」值 ──────
+   两套值同时渲染，纯 CSS 切换（悬停不触发数据重算，无闪烁）。
+   口径（用户 2026-11-24 调整）：威胁按保守算——应对成功值更高，默认先让人看到最坏情况。 */
+.ip-tile-view {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: baseline;
+  gap: 3px;
+  min-width: 0;
+  white-space: nowrap;
+}
+.ip-tile-view-base { display: none; }
+.ip-tile:hover .ip-tile-view-base,
+.ip-tile:focus-visible .ip-tile-view-base { display: inline-flex; }
+.ip-tile:hover .ip-tile-view-counter,
+.ip-tile:focus-visible .ip-tile-view-counter { display: none; }
+.ip-tile-tag {
+  flex: none;
+  font-style: normal;
+  font-size: 8.5px;
+  line-height: 1.2;
+  padding: 0 3px;
+  border-radius: 3px;
+  border: 1px solid var(--ov-line);
+  color: var(--ov-ink2);
+  background: var(--ov-panel);
+}
+.ip-tile-tag-muted { color: var(--ov-ink3); }
+/* ★ ADR-404 G+H：受奉献加成技能（啃咬 / 虫群）的当前加成标注——复用 tag 基类，只换「我方色」
+   令牌区分（不新增色值，L1-007 / L2-018）。 */
+.ip-tile-tag-devotion { color: var(--ov-my); border-color: var(--ov-my); }
+/* ★ ADR-423 P0.5：薄预估标记（与「预估」区分的第三态；颜色取令牌变量，不硬编码）。 */
+.ip-tile-tag-estimate { color: var(--ov-ink2); border-style: dashed; }
+
+/* ── ADR-404 G+H：随机候选二级卡（点「随机」格弹出；候选按对所选精灵的预估伤害降序） ── */
+.ip-random-note { font-size: 9.5px; color: var(--ov-ink3); line-height: 1.4; }
+.ip-random-rows { display: flex; flex-direction: column; gap: 2px; }
+.ip-random-row {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: 6px;
+  padding: 2px 4px;
+  border-radius: 5px;
+  background: var(--ov-panel2);
+}
+.ip-random-row .rank { font-size: 9px; color: var(--ov-ink3); }
+.ip-random-row .nm {
+  font-size: 10.5px;
+  color: var(--ov-ink1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ip-random-row .v {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  font-size: 10.5px;
+  color: var(--ov-ink);
+  white-space: nowrap;
+}
+.ip-random-row .v b { font-weight: 500; }
+.ip-random-row .v i { font-style: normal; font-size: 9px; color: var(--ov-ink3); }
+.ip-random-row .v em {
+  font-style: normal;
+  font-size: 8.5px;
+  padding: 0 3px;
+  border-radius: 3px;
+  border: 1px solid var(--ov-line);
+  color: var(--ov-ink2);
+  background: var(--ov-panel);
+}
+.ip-random-row .ev {
+  grid-column: 2 / 4;
+  font-size: 9px;
+  color: var(--ov-ink3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 携带面未揭示的候选（按使用率推的）：技能名降一级，与协议确证的候选区分。 */
+.ip-random-row[data-origin="usage"] .nm { color: var(--ov-ink2); }
+
+/* ── 二级窗（独立图层） ── */
+.ip-pop {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  z-index: 5;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: var(--ov-panel);
+  color: var(--ov-ink);
+  border-radius: 10px;
+  padding: 6px 8px;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.5), 0 0 0 1px var(--ov-line);
+  /* 底边不越过 tab 行：由容器给定 max-height（OverlayRoot 按 100% - tab 高裁）。 */
+  max-height: 46vh;
+}
+.ip-pop-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  cursor: move;
+  user-select: none;
+  touch-action: none;
+}
+.ip-pop-head b { font-weight: 500; }
+.ip-pop-head .src {
+  font-size: 9px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--ov-panel3);
+  color: var(--ov-ink3);
+}
+.ip-pop-head .x {
+  margin-left: auto;
+  border: 0;
+  background: transparent;
+  color: var(--ov-ink3);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+}
+.ip-pop-body { display: flex; flex-direction: column; gap: 3px; font-size: 10px; }
+.ip-scene { display: flex; align-items: baseline; gap: 5px; }
+.ip-scene .k {
+  color: var(--ov-ink3);
+  flex: 0 0 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 55%;
+}
+.ip-scene b { font-weight: 500; color: var(--ov-ink); }
+.ip-scene i { font-style: normal; color: var(--ov-ink3); }
+.ip-pop-foot {
+  font-size: 9px;
+  color: var(--ov-ink3);
+  border-top: 1px dashed var(--ov-line);
+  padding-top: 4px;
+}
+
+/* ── ADR-316 D3：受击威胁条（Rust `threat_ko_rows` 直出，≤4 条）──
+   位置 = 推断页最后一行；空数据整条不渲染。点击 = 切到「敌攻」方向看该技三场景。 */
+.ip-threat {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+  padding-top: 5px;
+  border-top: 1px dashed var(--ov-line);
+  overflow-x: auto;
+}
+.ip-threat .k {
+  flex: 0 0 auto;
+  font-size: 9px;
+  color: var(--ov-ink3);
+}
+.ip-threat-row {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--ov-line);
+  background: var(--ov-panel3);
+  color: var(--ov-ink);
+  font-size: 10px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ip-threat-row .n { color: var(--ov-ink); }
+/* KO 回合数用告警色：这是「还有几回合」的唯一直接读数 */
+.ip-threat-row .v { color: var(--ov-warn, #F0C94A); }
+
+/* ── 窄窗降级（ADR-316 §2 / 稿件契约 A7）──
+   窗口宽 <480：头像两侧改上下两行、配置条竖排（避免 6+6 头像挤成一行看不出）。
+   窗口宽 <420：技能格只留「图标 + 主值」，区间/来源副行进二级窗。 */
+@media (max-width: 480px) {
+  /* 2026-11-13 局9：**不得把 A 版打回单列**（用户选的是左右对称）。
+     窄窗只收间距，列结构由内联样式锁死。 */
+  .ip-roster { gap: 4px; }
+  /* 2026-11-24：窄窗只收**列**间距，行距保持 12px——目标宽 440 正落在本媒体查询内，
+     若把 row-gap 也压回 3px，等级角标会重新压到下一行头像（「纵向太挤」复发）。 */
+  .ip-side { column-gap: 6px; }
+  .ip-swap {
+    align-self: center;
+    min-width: 96px;
+  }
+  .ip-cfgs {
+    flex-direction: column;
+    gap: 4px;
+  }
+  .ip-cfg + .ip-cfg {
+    border-left: none;
+    border-top: 1px dashed var(--ov-line);
+    padding-left: 0;
+    padding-top: 4px;
+  }
+}
+
+@media (max-width: 420px) {
+  .ip-tile-dmg i {
+    display: none;
+  }
+  .ip-tile-cost {
+    display: none;
+  }
+}
+
+/* ── 号位与传动常驻区块（2026-11-12 局3 #7/#9：B 补齐 A 的能力）────────────── */
+.ip-trans {
+  margin-top: 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--ov-line);
+  border-radius: 8px;
+  background: var(--ov-panel2);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ip-trans-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 11px;
+}
+.ip-trans-head b { color: var(--ov-ink1); }
+.ip-trans-head .src { color: var(--ov-ink3); font-size: 10px; }
+.ip-trans-rows { display: flex; flex-direction: column; gap: 2px; }
+.ip-trans-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 10px;
+  line-height: 1.45;
+}
+.ip-trans-row .slot {
+  flex: 0 0 auto;
+  color: var(--ov-ink3);
+  font-variant-numeric: tabular-nums;
+}
+.ip-trans-row .nm { color: var(--ov-ink1); font-weight: 600; }
+.ip-trans-row .meta { color: var(--ov-ink3); }
+.ip-trans-foot { font-size: 9px; color: var(--ov-ink3); line-height: 1.5; }
+
+/* 技能格常显技能名（2026-11-13 局8：此前只在 title，信息量不足）
+   ★ 2026-11-14 局12（用户「技能这样的布局人类能看见信息吗」）：
+   名字是主信息——11px + 允许两行换行（display:-webkit-box 截两行），不再单行省略。 */
+.ip-tile-main {
+  /* ★ ADR-367（局26 用户裁定）：名字一行、**伤害在名字下方**——旧实现名字+伤害同排
+     抢宽互相截断（伤害长时名字只剩一个字）。两行块：①名字 ②伤害/副行。 */
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  padding-right: 30px; /* 右下角来源短签的预留区，防数值压字 */
+  text-align: left;
+}
+.ip-tile-name-txt {
+  font-size: 11.5px;
+  line-height: 1.3;
+  color: var(--ov-ink1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* ★ ADR-367（用户裁定「右下角或者右上角」）：来源短签 = **右下角**角签（能耗留右上，
+   角标留左上）。折叠格不渲染短签。 */
+.ip-tile-src {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  font-size: 8.5px;
+  line-height: 1.2;
+  padding: 0 3px;
+  border-radius: 4px;
+  background: var(--ov-panel);
+  border: 1px solid var(--ov-line);
+  color: var(--ov-ink3);
+  white-space: nowrap;
+  max-width: 62px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* 「＋N 更多」折叠格：中性（不冒充愿力/变化/能耗——ADR-367 自查项） */
+.ip-tile-collapsed { background: transparent; border-style: dashed; }
+.ip-tile-collapsed .ip-tile-icon { opacity: 0.45; }
+
+/* ── A 版左右对称双区（2026-11-13 局8 用户裁决）─────────────────────────
+   一屏同时看「我方→敌方(%)」与「敌方→我方(数值)」，去掉方向切换。
+   每侧 3 列，7 格（4 携带 + 3 补位）自动排成 3+3+1。 */
+.ip-vs {
+  font-size: 10px;
+  color: var(--ov-ink3);
+  text-align: center;
+  letter-spacing: 0.5px;
+  user-select: none;
+}
+/* ★ 2026-11-24 用户拍板（B1 包实机 + 样品确认）：「整页单列对的」——技能区由
+   「我方 | 敌方 左右并排、每侧 2 列格」改为**上下排布、每块单列逐行、块内滚动**。
+   目的：整个浮窗变窄（760 → 440）。格子内部结构（图标/名字/伤害/来源短签）不变，
+   只改容器 ⇒ SkillTile 的全部样式与交互保留。 */
+.ip-dual {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+.ip-dual-col { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.ip-dual-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  color: var(--ov-ink2);
+}
+.ip-dual-head .dot { width: 6px; height: 6px; border-radius: 50%; flex: 0 0 auto; }
+.ip-dual-head.my .dot { background: var(--ov-my); }
+.ip-dual-head.enemy .dot { background: var(--ov-en); }
+.ip-dual-head .sub { color: var(--ov-ink3); font-size: 9px; }
+.ip-dual .ip-grid.dual {
+  /* 单列逐行：一行一格，名字/伤害有整行宽度可用（比原 2 列格更不挤）。 */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  /* 块内滚动：固定高度 = 6 行技能格（4 携带 + 愿力 + 随机 = ADR-404 G+H 的常见情形，全显不滚动）；
+     第 7 行（参考候选补位）超出滚动。两块同高 ⇒ 我方/敌方对称，整页高度可控。
+     ★ 2026-11-25：原 232px = 4 行 + 2 交互格；交互格已删、愿力格上移到第 5 行，随之上调。 */
+  max-height: 264px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+/* 单列行格：一行放下图标+名字+伤害，高度比原 2 列块更紧凑。 */
+.ip-dual .ip-tile { min-height: 40px; padding: 3px 8px; }
+.ip-dual .ip-tile-name-txt { font-size: 11.5px; }
+.ip-dual .ip-tile-dmg b { font-size: 11px; }
+.ip-dual-foot {
+  font-size: 9px;
+  color: var(--ov-ink3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── 双栏不被内容撑破（2026-11-13 局9 实机：右栏被裁）──────────────────
+   根因：grid 子项默认 min-width:auto ⇒ 技能名不换行把列撑宽，整块超出面板宽度。
+   `minmax(0,1fr)` 只护轨道，不护子项 ⇒ 必须给每个格子 min-width:0 + overflow:hidden。 */
+.ip-dual-col,
+.ip-dual .ip-grid.dual,
+.ip-dual .ip-tile {
+  min-width: 0;
+}
+.ip-dual .ip-tile {
+  overflow: hidden;
+}
+.ip-dual .ip-tile-main {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* ── ADR-383：替补入场预估卡（DTO 直出；场下且 changed 才渲染）────────── */
+.ip-bench-preview {
+  border: 1px solid var(--ov-line);
+  border-radius: 8px;
+  background: var(--ov-panel2);
+  padding: 5px 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 9.5px;
+  color: var(--ov-ink);
+  min-width: 0;
+}
+.ip-bench-preview-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.ip-bench-preview-head .tag { font-weight: 600; color: var(--ov-ink); }
+.ip-bench-preview-head .name { color: var(--ov-ink); }
+.ip-bench-preview-head .sub { color: var(--ov-ink2); }
+.ip-bench-preview-trait {
+  color: var(--ov-ink2);
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.ip-bench-preview-rows { display: flex; flex-direction: column; }
+.ip-bench-preview-rows .row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 0;
+  border-top: 1px solid var(--ov-line);
+}
+.ip-bench-preview-rows .n {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ip-bench-preview-rows .c { color: var(--ov-ink2); font-size: 9px; }
+.ip-bench-preview-rows .d {
+  color: var(--ov-my);
+  font-weight: 600;
+  min-width: 34px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.ip-bench-preview-rows .p {
+  color: var(--ov-ink2);
+  min-width: 34px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.ip-bench-preview .warn { color: var(--ov-en); font-size: 9px; }
+.ip-bench-preview .note { color: var(--ov-ink3); font-size: 9px; }

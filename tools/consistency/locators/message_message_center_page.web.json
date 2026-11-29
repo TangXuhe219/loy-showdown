@@ -1,0 +1,17 @@
+{
+  "page_id": "message_message_center_page",
+  "platform": "web",
+  "page_path": "/messages",
+  "ready_selector": "[data-testid=message_title]",
+  "locators": {
+    "message_title": { "sel": "[data-testid=message_title]" },
+    "quick_entries": { "sel": "[data-testid=quick_entries]" },
+    "quick_entry": { "sel": "[data-testid=quick_entry]" },
+    "quick_entry_badge": { "sel": "[data-testid=quick_entry_badge]" },
+    "official_entry": { "sel": "[data-testid=official_entry]" },
+    "official_badge": { "sel": "[data-testid=official_badge]" },
+    "conversation_list": { "sel": "[data-testid=conversation_list]" },
+    "conversation_row": { "sel": "[data-testid=conversation_row]" },
+    "conversation_badge": { "sel": "[data-testid=conversation_badge]" }
+  }
+}

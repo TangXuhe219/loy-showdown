@@ -1,0 +1,55 @@
+[package]
+name = "battle-ai"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Loy Showdown · 洛奕对战平台 — 对战 AI 包"
+
+[dependencies]
+damage-core = { path = "../damage-core" }
+battle-protocol = { path = "../battle-protocol" }
+battle-core = { path = "../battle-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# web-time：跨平台时间（native 映射 std::time；wasm32 映射 performance.now）。
+# std::time::Instant/SystemTime 在 wasm32-unknown-unknown 上调用即 panic（time not implemented），
+# MCTS 时间预算 / 随机种子必须走 web-time（2026-08-23 修复，对齐 L1-015 平台差异治理）。
+web-time = "1"
+# rand = "0.8"  # 网络不可用，暂不引入
+# tract ONNX 推理（ADR-058 AD-5/P3）：value_net 单文件 ONNX 的纯 Rust 推理，
+# feature `value-net` 启用（默认关，不影响无模型构建）。
+tract-onnx = { version = "0.21", optional = true }
+# ort ONNX Runtime（ADR-224 P1 · CUDA 正解路线）：动态加载（load-dynamic）
+# 运行时按 ORT_DYLIB_PATH 载入 GPU 版 onnxruntime.dll（CUDA EP 另需
+# CUDA 12.8+/cuDNN 9 DLL 在 PATH）。api-25 ↔ onnxruntime-gpu 1.25.0
+# （50 系 Blackwell sm_120 在 pip 发布线的起点：1.23 无 sm_120 内核报
+# no kernel image，1.27+ 改要 CUDA 13 栈——Windows 无 cu13 轮子，故钉 1.25）。
+# 仅 feature `value-net-ort` 启用（默认构建零新依赖）。
+ort = { version = "2.0.0-rc.15", optional = true, default-features = false, features = [
+    "std",
+    "ndarray",
+    "load-dynamic",
+    "cuda",
+    "api-25",
+] }
+
+[dev-dependencies]
+# image：examples/eval_avatar_form_top1.rs（Phase 0-2 形态级评测入口）解码样例 .webp → RGBA8。
+# 仅 dev-dependency，不进生产依赖树；features 与 core/battle-server/Cargo.toml 既有先例一致，
+# 且 core/Cargo.lock 已锁定 image 0.25.10 / image-webp 0.2.4 / png 0.18.1（零联网可构建）。
+#
+# jpeg（2026-09-11 新增）：examples/eval_starter_frame_slots.rs（整帧 12 槽首发识别回归入口）需解码
+# 真机回流的 .jpg 首发帧（temp_references/samples/real_device，2670x1200）。image 0.25 的 jpeg 解码走
+# zune-jpeg（→ zune-core），二者已在本机 cargo 缓存（0.5.15 / 0.5.3），仍可零联网构建。
+# 取舍：若改存 PNG 会由 13MB 涨到 ~40MB（实测单帧 jpg 1151KB → png 3337KB），故保留 jpg 原帧。
+image = { version = "0.25", default-features = false, features = ["png", "webp", "jpeg"] }
+
+[features]
+value-net = ["dep:tract-onnx"]
+# ADR-224 P1：ort（ONNX Runtime CUDA）后端，与 tract 后端并列（同 trait 可换）。
+value-net-ort = ["dep:ort"]
+
+# ADR-224 推理基准：依赖 tract 后端，仅在 value-net feature 下参与构建。
+[[example]]
+name = "value_net_gateway_bench"
+required-features = ["value-net"]

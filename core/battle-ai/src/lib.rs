@@ -1,0 +1,104 @@
+#![allow(dead_code)]
+
+//! Loy Showdown · 洛奕对战平台 — 对战 AI 包。
+//!
+//! 基于 MCTS (Monte Carlo Tree Search) 的回合制对战 AI。
+//! 利用 battle_core 的战斗引擎进行 simulation。
+//!
+//! 核心架构：
+//! - [AiAgent]：统一接口（所有 AI 决策器实现此接口）
+//! - [MctsAgent]：MCTS 主循环（选择 → 展开 → 模拟 → 回传）
+//! - [IsmctsAgent]：ISMCTS 扩展（多 world + PoG 融合）
+//! - [RuleBasedAgent]：规则型 AI（低级，只看克制关系，不使用 MCTS）
+//! - [MctsNode]：树节点（UCB1 选择 + 子节点管理）
+//! - [OpponentSampler]：对手动作采样策略（默认随机）
+//! - [StarterSelector]：首发选择器（多维伤害矩阵 + 混合策略概率分布）
+//! - [StarterScorer]：首发评分器（双向伤害矩阵 + 覆盖率 + 速度）
+//!
+//! 设计说明：
+//! - 树只展开己方动作，对手动作在每次 simulation 中采样
+//! - 适配"双方同时提交行动"的引擎模型
+//! - 时间预算控制（默认 5 秒，可配置）
+//! - 支持三级算力分级（免费/标准/高级），适配付费模型
+//! - 支持规则型 AI（[RuleBasedAgent]）用于动态难度调整的最低档位
+
+pub mod rng;
+pub mod ai_agent;
+pub mod ai_config;
+pub mod config_inference;
+pub mod enemy_model;
+pub mod mcts_node;
+pub mod mcts_agent;
+pub mod battle_advisor;
+pub mod experience_db;
+pub mod opponent_sampler;
+pub mod rollout_policy;
+// ADR-244 D4（第一步）：模拟层阵亡补位解析（MCTS/支付矩阵共用）
+pub mod forced_switch;
+// ADR-244 D4②（可验证第一步）：牺牲计划枚举（换 A 送掉 → 强制补位接 B）
+pub mod sacrifice_plan;
+pub mod ismcts_agent;
+pub mod rule_based_agent;
+// state_encoder 已下沉 battle-core（ADR-027：在线对局服务端编码特征需用，battle-core 为纯逻辑层）。
+// 保留模块路径兼容：ffi / wasm / tract_inference 仍引用 battle_ai::state_encoder::StateEncoder。
+pub mod state_encoder {
+    pub use battle_core::state_encoder::StateEncoder;
+}
+pub mod action_pruner;
+pub mod action_value_distribution;
+/// 会话态 → LLM 军师上下文分块请求组装器（wasm/FFI 双端单源，ADR-071 D3 · 2026-10-04 下沉）。
+pub mod advisor_context_request;
+pub mod deep_advisor;
+pub mod game_theory_layer;
+pub mod llm_context;
+pub mod materials;
+pub mod mixed_strategy_sampler;
+pub mod nash_solver;
+/// 支付矩阵构建与纳什混合（ADR-087：补齐博弈层缺失的「矩阵操作层」）。
+pub mod payoff_matrix;
+/// 对手原型层 · 偏移预算（规划_对手原型层：安全底 + 有界偏移；三原型参数化）。
+pub mod offset_policy;
+/// 习惯型对手（原型层 P-c 实验件：有习惯可读的构造对手，仅训练/评测域）。
+pub mod habitual_agent;
+pub mod starter_selector;
+pub mod starter_heuristic;
+pub mod value_network;
+pub mod perception;
+pub mod image_recognition;
+pub mod text_normalize;
+
+pub use ai_agent::AiAgent;
+pub use ai_config::{AiConfig, AiGrade, StarterStrategy};
+pub use battle_advisor::{
+    ActionRecommendationOut, AdvisorMixingMode, AdvisorTimeConfig, AlternativeActionInfo,
+    BattleAdviceOut, BattleAdvisor, EnemyPredictionOut, PredictedAction, TendencyOut,
+};
+pub use enemy_model::{
+    EnemyActionKind, EnemyActionObservation, EnemyModel, TacticalStyle, TendencyConfidence,
+    TendencySummary,
+};
+pub use experience_db::{ExperienceDB, OpponentActionRecord};
+pub use mcts_node::MctsNode;
+pub use mcts_agent::{ActionStats, MctsAgent};
+pub use opponent_sampler::{
+    AggressiveOpponentSampler, ConservativeOpponentSampler, ExperienceDbOpponentSampler,
+    MixedOpponentSampler, OpponentSampler, RandomOpponentSampler, WikiPriorOpponentSampler,
+};
+pub use rollout_policy::{HeuristicRolloutPolicy, RandomRolloutPolicy, RolloutPolicy};
+pub use ismcts_agent::{DefaultWorlds, IsmctsAgent, PossibleWorld};
+pub use rule_based_agent::RuleBasedAgent;
+pub use state_encoder::StateEncoder;
+pub use action_pruner::ActionPruner;
+pub use action_value_distribution::ActionValueDistribution;
+pub use game_theory_layer::GameTheoryLayer;
+pub use mixed_strategy_sampler::MixedStrategySampler;
+pub use nash_solver::{GeneralPayoffMatrix, NashEquilibrium, NashSolver, PayoffMatrix, ZeroSumSolution};
+pub use payoff_matrix::{CellValuation, NashMixAgent, PayoffMatrixBuilder, PayoffMatrixResult};
+pub use starter_selector::StarterSelector;
+pub use starter_heuristic::{StarterScoreWeights, StarterScorer};
+pub use value_network::ValueNetClient;
+pub use perception::belief::{BuildObservation, BuildPriorDB, BuildPriorEntry, TeamBelief};
+pub use perception::intent::{
+    ActionBucket, BeliefEvent, BeliefLedger, BeliefState, Hypothesis, RGateParams, SkillBucketTable,
+    TemplateKind, TemplateVariant,
+};

@@ -1,0 +1,39 @@
+{
+  "summary": {
+    "platform": "web",
+    "page": "battle_assistant_scan_page",
+    "url": "http://localhost:1421/assistant/scan",
+    "total": 3,
+    "passed": 2,
+    "failed": 0,
+    "skipped": 1,
+    "pass_rate": "66.7%"
+  },
+  "results": [
+    {
+      "id": "element:scan_title",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:scan_body",
+      "type": "element",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "无 locator，未断言"
+    },
+    {
+      "id": "rel_heading_below_icon",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "scan_heading(顶 268) 在 scan_icon(底 252) 之下"
+    }
+  ],
+  "generated_at": "2026-08-22T16:40:46.096Z"
+}

@@ -1,0 +1,95 @@
+{
+  "summary": {
+    "platform": "web",
+    "page": "pet_build_detail_page",
+    "url": "http://localhost:1421/builds/build_seed_1",
+    "total": 10,
+    "passed": 10,
+    "failed": 0,
+    "skipped": 0,
+    "pass_rate": "100.0%"
+  },
+  "results": [
+    {
+      "id": "element:detail_back",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:detail_nature",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:detail_skills",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:detail_description",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "order:detail_back_before_detail_nature",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 79 → 187"
+    },
+    {
+      "id": "order:detail_nature_before_detail_skills",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 187 → 214"
+    },
+    {
+      "id": "order:detail_skills_before_detail_description",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 214 → 239"
+    },
+    {
+      "id": "rel_nature_below_back",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "detail_nature(顶 187) 在 detail_back(底 94) 之下"
+    },
+    {
+      "id": "rel_skills_below_nature",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "detail_skills(顶 214) 在 detail_nature(底 206) 之下"
+    },
+    {
+      "id": "rel_desc_below_skills",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "detail_description(顶 239) 在 detail_skills(底 231) 之下"
+    }
+  ],
+  "generated_at": "2026-08-22T15:05:08.399Z"
+}

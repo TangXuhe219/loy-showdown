@@ -1,0 +1,135 @@
+{
+  "summary": {
+    "platform": "web",
+    "page": "user_profile_page",
+    "url": "http://localhost:1421/u/test_user_1",
+    "total": 15,
+    "passed": 13,
+    "failed": 0,
+    "skipped": 2,
+    "pass_rate": "86.7%"
+  },
+  "results": [
+    {
+      "id": "element:profile_back",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:user_nickname",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:user_rating",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:user_stats",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:user_tabs",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:user_tab_empty",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:edit_profile_button",
+      "type": "element",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "条件元素未出现（自己主页且已登录）"
+    },
+    {
+      "id": "order:edit_profile_button",
+      "type": "order",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "无法定位（not-found），顺序无法校验"
+    },
+    {
+      "id": "order:profile_back_before_user_nickname",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 79 → 131"
+    },
+    {
+      "id": "order:user_nickname_before_user_rating",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 131 → 162"
+    },
+    {
+      "id": "order:user_rating_before_user_stats",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 162 → 203"
+    },
+    {
+      "id": "order:user_stats_before_user_tabs",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 203 → 288"
+    },
+    {
+      "id": "order:user_tabs_before_user_tab_empty",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 288 → 342"
+    },
+    {
+      "id": "rel_card_below_back",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "user_card(顶 107) 在 profile_back(底 94) 之下"
+    },
+    {
+      "id": "rel_tabs_below_stats",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "user_tabs(顶 288) 在 user_stats(底 256) 之下"
+    }
+  ],
+  "generated_at": "2026-08-22T15:05:10.480Z"
+}

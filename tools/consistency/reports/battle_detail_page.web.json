@@ -1,0 +1,71 @@
+{
+  "summary": {
+    "platform": "web",
+    "page": "battle_detail_page",
+    "url": "http://localhost:1421/battles/1",
+    "total": 7,
+    "passed": 7,
+    "failed": 0,
+    "skipped": 0,
+    "pass_rate": "100.0%"
+  },
+  "results": [
+    {
+      "id": "element:battle_detail_title",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:battle_header",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:turns_list",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "order:battle_detail_title_before_battle_header",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 76 → 134"
+    },
+    {
+      "id": "order:battle_header_before_turns_list",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 134 → 235"
+    },
+    {
+      "id": "rel_header_below_title",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "battle_header(顶 134) 在 battle_detail_title(底 106) 之下"
+    },
+    {
+      "id": "rel_turns_below_header",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "turns_list(顶 235) 在 battle_header(底 199) 之下"
+    }
+  ],
+  "generated_at": "2026-08-22T16:40:47.336Z"
+}

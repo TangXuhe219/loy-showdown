@@ -1,0 +1,66 @@
+{
+  "schema": "known_issues/v1",
+  "$comment": "已定位并已修的线上报错指纹 → 修复提交 + 已随哪些发布包出货。triage.py 用它把「已知-已修但未发布」与「真未知」分开；shipped_in 为空 = 修复尚未随任何已发布包出货（这类不该当未知缺陷排查，只等发版）。新增条目前先 git log --all -S 确认修复提交真实存在。",
+  "issues": [
+    {
+      "id": "KI-DESKTOP-DIALOG-CONFIRM",
+      "match": {
+        "event": "client_unhandled_rejection",
+        "summary_contains": "dialog|confirm"
+      },
+      "platform": "desktop",
+      "fix_commit": "d12a92fd5",
+      "fix_subject": "fix(desktop): 补 dialog:allow-confirm/allow-ask ACL（数据包就绪确认框被静默拒绝）",
+      "shipped_in": ["1.0.29"],
+      "note": "Tauri capability 缺 dialog:allow-confirm ⇒ 确认框调用被 ACL 拒绝。修复已于 2026-11-09 入库；1.0.27/1.0.28 包构建早于该提交 ⇒ 线上 1.0.26/1.0.28 复现。2026-11-18 已随 Windows 1.0.29 出货（本次临时版回带 d12a92fd5 两行），线上 10 条 pending 报错同批关单。"
+    },
+    {
+      "id": "KI-HUD-COERCEIN",
+      "match": {
+        "event": "native_crash",
+        "summary_contains": "Cannot coerce value to an empty range"
+      },
+      "platform": "android",
+      "fix_commit": "07cb03feb",
+      "fix_subject": "fix(hud): nine-slice 退化尺寸不再打死服务 + 自检模式 + 渲染早退留证",
+      "shipped_in": [],
+      "note": "HUD nine-slice 在一边被量到 1px 时 min(w,h)/2==0 ⇒ coerceIn(1,0) 抛 IllegalArgumentException，打死整个 overlay 服务。守卫已在 HEAD（HudTextures.draw 退化分支），但 1.0.27 包不含该修复。"
+    },
+    {
+      "id": "KI-UNIFFI-CHECKSUM",
+      "match": {
+        "event": "native_crash",
+        "summary_contains": "checksum mismatch"
+      },
+      "platform": "android",
+      "fix_commit": null,
+      "fix_subject": "构建链保证：build_android_rust.ps1 每批重生成 UniFFI 绑定 + 三 ABI .so（不复用旧 .so）",
+      "shipped_in": [],
+      "note": "绑定与 .so 版本漂移（checksum 不一致）⇒ 启动期 JNI 函数查找失败。当前构建链绑定与 .so 同批产出，故新包不会复现；历史包（含旧 .so 复用）会。"
+    },
+    {
+      "id": "KI-GUIDE-NEGATIVE-PADDING",
+      "match": {
+        "event": "native_crash",
+        "summary_contains": "Padding must be non-negative"
+      },
+      "platform": "android",
+      "fix_commit": "303a4246e",
+      "fix_subject": "fix(android): 首次引导浮卡 padding 钳制 [0, screenHeightDp]（AssistantFirstRunGuide.kt）",
+      "shipped_in": [],
+      "note": "AssistantFirstRunSpotlight 用 screenHeightPx - localTarget.top 上推浮卡，localTarget 是引导层本地坐标、screenHeightPx 取自 BoxWithConstraints.maxHeight，目标落在可视区外时为负 ⇒ Compose 抛 IllegalArgumentException。已 coerceIn(0.dp, screenHeightDp)；崩溃栈来自 1.0.27 build 29。注：303a4246e 的提交信息因 shell 反引号替换丢了若干行内代码，完整说明以本字段为准（不 amend 改写历史）。"
+    },
+    {
+      "id": "KI-PERCENT-CORNERSHAPE",
+      "match": {
+        "event": "native_crash",
+        "summary_contains": "percent should be in the range"
+      },
+      "platform": "android",
+      "fix_commit": "a68b4592d",
+      "fix_subject": "fix(Android·图鉴配置Tab闪退): RoundedCornerShape(999) 是 Int 百分比重载(合法0..100)",
+      "shipped_in": [],
+      "note": "BWIKI 参考配装兜底卡用了 `RoundedCornerShape(999)`（Int 重载=百分比，合法 0..100）⇒ 首次组合抛 IllegalArgumentException 杀进程。2026-10-31 已修（改走 Dp 令牌），1.0.26 build 28 早于修复。现全仓已无 Int 重载误用（grep 仅剩两处注释）。"
+    }
+  ]
+}

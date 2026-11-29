@@ -1,0 +1,87 @@
+{
+  "summary": {
+    "platform": "web",
+    "page": "profile_page",
+    "url": "http://localhost:1421/profile",
+    "total": 9,
+    "passed": 7,
+    "failed": 0,
+    "skipped": 2,
+    "pass_rate": "77.8%"
+  },
+  "results": [
+    {
+      "id": "element:appbar",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:account_card",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:logout_button",
+      "type": "element",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "条件元素未出现（已登录）"
+    },
+    {
+      "id": "element:settings",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "order:logout_button",
+      "type": "order",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "无法定位（not-found），顺序无法校验"
+    },
+    {
+      "id": "order:appbar_before_account_card",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 76 → 122"
+    },
+    {
+      "id": "order:account_card_before_settings",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 122 → 480.140625"
+    },
+    {
+      "id": "rel_account_below_appbar",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "account_card(顶 122) 在 appbar(底 106) 之下"
+    },
+    {
+      "id": "rel_settings_below_account",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "settings(顶 480) 在 account_card(底 220) 之下"
+    }
+  ],
+  "generated_at": "2026-08-22T16:06:33.495Z"
+}

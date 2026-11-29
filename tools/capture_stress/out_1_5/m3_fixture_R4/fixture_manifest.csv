@@ -1,0 +1,2 @@
+﻿tier,resolution,scaling,capture_method,timestamp,ok,width,height,png_bytes,ms
+8,2560x1440,1.78,xcap_single_poll,2026-09-14T22:14:51,true,1369,1160,404314,97.1

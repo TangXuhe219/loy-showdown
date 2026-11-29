@@ -1,0 +1,12 @@
+{
+  "page_id": "profile_page",
+  "platform": "web",
+  "page_path": "/profile",
+  "ready_selector": "[data-testid=account_card]",
+  "locators": {
+    "appbar": { "sel": "h1" },
+    "account_card": { "sel": "[data-testid=account_card]" },
+    "logout_button": { "sel": "[data-testid=logout_button]", "note": "仅登录态显示" },
+    "settings": { "sel": "text=外观", "note": "设置区（主题切换行标题『外观』）" }
+  }
+}

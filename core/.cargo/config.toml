@@ -1,0 +1,10 @@
+# Loy Showdown · Rust Core workspace 级 cargo 配置
+#
+# 背景：本机 Windows 注册表残留代理设置（ProxyServer=127.0.0.1:7892，
+# ProxyEnable=0），cargo 在 Windows 上会无视 ProxyEnable 直接读取
+# ProxyServer 并尝试经 127.0.0.1 连接 crates.io，导致
+# "Failed to connect ... via 127.0.0.1" 网络错误。
+# 这里显式置空 http.proxy 禁用代理，恢复直连。
+
+[http]
+proxy = ""

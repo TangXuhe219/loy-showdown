@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "plugins": [
+    {
+      "name": "victory_heal",
+      "trait_name": "胜疗",
+      "dill_file": "example_plugin.dill",
+      "handled_hooks": ["onAfterSkillDamage"]
+    }
+  ]
+}

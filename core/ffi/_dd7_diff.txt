@@ -1,0 +1,82 @@
+﻿diff --git a/core/ffi/src/lib.rs b/core/ffi/src/lib.rs
+index f1c5d189..28af3488 100644
+--- a/core/ffi/src/lib.rs
++++ b/core/ffi/src/lib.rs
+@@ -14,9 +14,16 @@
+ // 鉁?绗﹀悎 L1-013锛堝墠绔姝㈢洿鎺ヨ闂暟鎹簱锛岀粡鏈?crate 鎺ュ彛锛? // 鉁?绗﹀悎 L2-015锛堥敊璇鐞嗙粺涓€锛屾ā鍧楀彲瑙佹€ф渶灏忓寲锛? 
+-uniffi::setup_scaffolding!();
+ 
+-use std::sync::{Mutex, OnceLock};
++
++/// P1-6锛氶殧绂诲紩鎿?panic锛堝榻?wasm 渚?catch_unwind 鍏滃簳锛夈€?+/// 鍦ㄤ細璇濋攣鎸佹湁鏈熼棿鎵ц寮曟搸璋冪敤锛沺anic 琚崟鑾峰墠涓嶄細瓒婅繃 MutexGuard Drop锛?+/// 鍥犳涓嶄細姣掑寲浼氳瘽閿侊紙姣掑寲鍚庢湰灞€ step/start/end 鍏ㄩ儴澶辫触涓旀棤娉曢噸缃級銆?+/// 璋冪敤褰㈠ run_guarded_engine(|| engine.execute_turn(...))?;銆?+pub(crate) fn run_guarded_engine<T>(f: impl FnOnce() -> T) -> Result<T, String> {
++    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f))
++        .map_err(|_| "寮曟搸鎵ц寮傚父锛堝凡闅旂锛屼細璇濇湭涓柇锛?.to_string())
++}
+ 
+ // 鈹€鈹€ 鏁版嵁搴撹繛鎺ワ紙鍏ㄥ眬鍗曚緥锛孧utex 淇濊瘉绾跨▼瀹夊叏锛?鈹€鈹€
+ // rusqlite::Connection 鏄?Send 浣嗛潪 Sync锛岄渶 Mutex 鍖呰浠ュ吋瀹?OnceLock銆?@@ -1560,7 +1567,7 @@ mod battle_session {
+         //锛坧reTurn 闃典骸鏆傚仠鎭㈠鍚庯紝鐜╁鎻愪氦姝ｅ紡鍔ㄤ綔鏃惰烦杩囷紝閬垮厤閲嶅鎵ц 1.5~1.9锛?         if sess.state.turn != sess.last_preaction_turn {
+             sess.last_preaction_turn = sess.state.turn;
+-            if sess.engine.execute_pre_action(&mut sess.state) {
++            if crate::run_guarded_engine(|| sess.engine.execute_pre_action(&mut sess.state))? {
+                 return Ok(finish_json(&sess));
+             }
+             // 1.5 AI 渚ф殏鍋滆嚜鍔ㄦ仮澶嶏紱鐜╁渚ф殏鍋?鈫?杩斿洖绛夊緟鐜╁閫夋嫨
+@@ -1633,7 +1640,7 @@ mod battle_session {
+         sess.pending_action0 = Some(player_action.clone());
+         sess.pending_action1 = Some(ai_action.clone());
+         let actions = [player_action, ai_action];
+-        sess.engine.execute_turn(&mut sess.state, actions[0].clone(), actions[1].clone());
++        crate::run_guarded_engine(|| sess.engine.execute_turn(&mut sess.state, actions[0].clone(), actions[1].clone()))?;
+ 
+         // 5. AI 渚ф殏鍋滆嚜鍔ㄦ仮澶嶏紱鐜╁渚ф殏鍋?鈫?杩斿洖绛夊緟鐜╁閫夋嫨
+         if !auto_resolve_ai_pending(sess) {
+@@ -1759,7 +1766,7 @@ mod battle_session {
+         // 0. 鍥炲悎鍓嶅噯澶囷紙鍚屽洖鍚堝彧鎵ц涓€娆★級
+         if sess.state.turn != sess.last_preaction_turn {
+             sess.last_preaction_turn = sess.state.turn;
+-            if sess.engine.execute_pre_action(&mut sess.state) {
++            if crate::run_guarded_engine(|| sess.engine.execute_pre_action(&mut sess.state))? {
+                 return Ok(finish_json(&sess));
+             }
+             // 浜掓悘锛氬弻鏂归樀浜￠兘鏆傚仠锛堜笉鑷姩瑙ｅ喅锛?@@ -1800,7 +1807,7 @@ mod battle_session {
+         sess.enemy_model.observe(side1_action.clone(), String::new());
+         sess.pending_action0 = Some(side0_action.clone());
+         sess.pending_action1 = Some(side1_action.clone());
+-        sess.engine.execute_turn(&mut sess.state, side0_action, side1_action);
++        crate::run_guarded_engine(|| sess.engine.execute_turn(&mut sess.state, side0_action, side1_action))?;
+ 
+         // 3. 浠讳竴渚ф殏鍋?鈫?杩斿洖绛夊緟鐜╁閫夋嫨锛堜簰鎼忎笉鑷姩瑙ｅ喅锛?         //锛堝惈澶虹洰鎶€鑳介噸閫夛細engine 鍦ㄦ妧鑳介樁娈靛墠鏆傚仠骞惰缃?needs_skill_reselection锛?@@ -1887,7 +1894,7 @@ mod battle_session {
+             }
+             if sess.state.current_turn_phase == TurnPhase::PreTurn {
+                 // preTurn 闃典骸鏆傚仠锛歟xecute_pre_action 鎭㈠锛坕sPreTurnResuming锛?-                sess.engine.execute_pre_action(&mut sess.state);
++                crate::run_guarded_engine(|| sess.engine.execute_pre_action(&mut sess.state))?;
+             } else {
+                 // 鍥炲悎鍐呮殏鍋滐細execute_turn 鎭㈠锛堝鐢ㄦ殏瀛樺姩浣滐紱clone 淇濈暀鍘熷姩浣滐紝
+                 // 渚涙仮澶嶈繃绋嬩腑鍐嶆鏆傚仠鏃剁户缁鐢級
+@@ -1899,7 +1906,7 @@ mod battle_session {
+                     .pending_action1
+                     .clone()
+                     .unwrap_or(BattleAction::ResonanceOnly);
+-                sess.engine.execute_turn(&mut sess.state, a0, a1);
++                crate::run_guarded_engine(|| sess.engine.execute_turn(&mut sess.state, a0, a1))?;
+             }
+             collect_logs(sess);
+             if sess.state.winner.is_some() {
+@@ -1930,7 +1937,7 @@ mod battle_session {
+                 // 瀹屾垚锛堟垨鍒嗚儨璐燂級鍚庣珛鍗宠繑鍥炩€斺€旀湰鍥炲悎鐨勬寮忓姩浣滅敱瀹㈡埛绔湪
+                 // 涓嬩竴娆?step() 鎻愪氦锛坰tep 鍐?last_preaction_turn 瀹堝崼璺宠繃
+                 // 閲嶅鐨?execute_pre_action锛夈€?-                sess.engine.execute_pre_action(&mut sess.state);
++                crate::run_guarded_engine(|| sess.engine.execute_pre_action(&mut sess.state))?;
+                 collect_logs(sess);
+                 return;
+             }
+@@ -1944,7 +1951,7 @@ mod battle_session {
+                 .pending_action1
+                 .clone()
+                 .unwrap_or(BattleAction::ResonanceOnly);
+-            sess.engine.execute_turn(&mut sess.state, a0, a1);
++            crate::run_guarded_engine(|| sess.engine.execute_turn(&mut sess.state, a0, a1))?;
+             collect_logs(sess);
+             if sess.state.winner.is_some() {
+                 return;

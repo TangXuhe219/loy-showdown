@@ -1,0 +1,87 @@
+{
+  "summary": {
+    "platform": "web",
+    "page": "edit_profile_page",
+    "url": "http://localhost:1421/profile/edit",
+    "total": 9,
+    "passed": 9,
+    "failed": 0,
+    "skipped": 0,
+    "pass_rate": "100.0%"
+  },
+  "results": [
+    {
+      "id": "element:edit_title",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:edit_nickname",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:edit_bio",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:edit_save",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "order:edit_title_before_edit_nickname",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 76 → 154"
+    },
+    {
+      "id": "order:edit_nickname_before_edit_bio",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 154 → 224"
+    },
+    {
+      "id": "order:edit_bio_before_edit_save",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 224 → 322"
+    },
+    {
+      "id": "rel_nickname_below_title",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "edit_nickname(顶 154) 在 edit_title(底 106) 之下"
+    },
+    {
+      "id": "rel_save_below_bio",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "edit_save(顶 322) 在 edit_bio(底 294) 之下"
+    }
+  ],
+  "generated_at": "2026-08-22T16:40:56.573Z"
+}

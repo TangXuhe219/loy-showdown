@@ -1,0 +1,17 @@
+{
+  "page_id": "user_profile_page",
+  "platform": "web",
+  "page_path": "/u/test_user_1",
+  "ready_selector": "[data-testid=user_card]",
+  "locators": {
+    "profile_back": { "sel": "[data-testid=profile_back]" },
+    "user_card": { "sel": "[data-testid=user_card]" },
+    "user_nickname": { "sel": "[data-testid=user_nickname]" },
+    "user_rating": { "sel": "[data-testid=user_rating]" },
+    "user_bio": { "sel": "[data-testid=user_bio]", "note": "已设置简介时显示" },
+    "user_stats": { "sel": "[data-testid=user_stats]" },
+    "user_tabs": { "sel": "[data-testid=user_tabs]" },
+    "user_tab_empty": { "sel": "[data-testid=user_tab_empty]" },
+    "edit_profile_button": { "sel": "[data-testid=edit_profile_button]", "note": "自己主页且已登录时显示" }
+  }
+}

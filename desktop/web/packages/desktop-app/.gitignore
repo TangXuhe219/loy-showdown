@@ -1,0 +1,8 @@
+# 生成产物（由 scripts/ 重新生成，不入库）
+dist/
+public/data/
+public/wasm/
+public/fonts/
+
+# 依赖
+node_modules/

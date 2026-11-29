@@ -1,0 +1,63 @@
+[workspace]
+resolver = "2"
+members = [
+    "damage-core",
+    "battle-protocol",
+    "battle-core",
+    "battle-ai",
+    # 对局记录契约层（ADR-293 / ADR-085 D2）：决策快照 + 影子对拍，纯 serde、零内部依赖
+    "battle-record",
+    # 语音术语表与 ASR 提示词构建（ADR-297 P2）：热词表生成 + initial_prompt 预算打包，纯逻辑零内部依赖
+    "voice-terms",
+    # 2026-11-29：`battle-server` / `data-pipeline` 不随公开仓分发（服务端与 pak 数据链），
+    # 从 members 移除；私有覆盖层不恢复它们——公开仓只构建客户端与引擎子集。
+    "team-advisor",
+    # 配队分析引擎（ADR-368）：纯逻辑零 IO，整队打法定位 + 字段级建议
+    "lineup-analysis",
+    # 自对弈训练数据生成器（ADR-058 P0，工具层，不进 ffi/wasm 消费面）
+    "self-play",
+    "protocol-wire",
+    # 阵容码编解码契约单一实现（ADR-064）：纯逻辑，无 IO / 无平台依赖
+    "lineup-code",
+    # 文章正文渲染器（ADR-191）：Quill Delta → 安全 HTML（SSR/GEO 用），
+    # 逐语义镜像 web-app deltaToHtml.ts；纯逻辑，无 IO / 无平台依赖
+    "content-render",
+    # AI 核验规则单源（ADR-421 P1「核验单源」）：接地校验 / 编造名硬闸 / 实体名录，
+    # 纯函数零 IO，battle-server 与 wasm 共用（DB 加载留在调用方）
+    "ai-trust",
+    # FFI/WASM 共享边界层（ADR-047 O-1）：DTO 中间表示 + 共享工具 + 快照组装
+    "boundary-common",
+    # Android VpnService 捕获段（ADR-181）：平台受限层，仅 android 目标引 tun/tun2proxy
+    "android-capture",
+    # 采集 Agent（ADR-226）：独立进程持有采集驱动，主应用经本机 HTTP 契约消费
+    "capture-agent",
+    "ffi",
+    "wasm",
+]
+
+# 2026-11-29（公开仓 P0）：默认构建子集 = 不依赖私有数据表的 crate。
+# `cargo build` / `cargo check` / `cargo test`（不带 -p）只跑这些；
+# 其余成员需要私有覆盖层（见 loy-showdown-private）补齐数值表/协议实现后才能完整构建。
+# 完整 workspace 构建不在公开 CI 的承诺范围内，避免「红叉 ≠ 代码质量」。
+default-members = [
+    "protocol-wire",
+    "battle-protocol",
+    "battle-core",
+    "battle-record",
+    "damage-core",
+    "content-render",
+    "voice-terms",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+# 全局 profile：release 启用 panic=unwind。
+# wasm32-unknown-unknown 默认 panic=abort，abort 会使 catch_unwind 兜底完全失效
+# （引擎偶发 panic → wasm 陷阱 → 前端 "unreachable" 且会话锁永久卡死）。
+# unwind 让 wasm 层的 catch_unwind（battle_session step/step_both）真正捕获 panic，
+# 降级为错误文案而非崩溃整局（2026-08-23 修复）。
+[profile.release]
+panic = "unwind"

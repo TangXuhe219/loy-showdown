@@ -1,0 +1,103 @@
+{
+  "summary": {
+    "platform": "web",
+    "page": "transmission_page",
+    "url": "http://localhost:1421/transmission",
+    "total": 11,
+    "passed": 9,
+    "failed": 0,
+    "skipped": 2,
+    "pass_rate": "81.8%"
+  },
+  "results": [
+    {
+      "id": "element:trans_title",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:pet_selector",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:skill_slot",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:trans_hint",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:trans_result",
+      "type": "element",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "条件元素未出现（4 个技能全部选择后显示结果表）"
+    },
+    {
+      "id": "order:trans_result",
+      "type": "order",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "无法定位（not-found），顺序无法校验"
+    },
+    {
+      "id": "order:trans_title_before_pet_selector",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 76 → 155"
+    },
+    {
+      "id": "order:pet_selector_before_skill_slot",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 155 → 214"
+    },
+    {
+      "id": "order:skill_slot_before_trans_hint",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 214 → 300"
+    },
+    {
+      "id": "rel_selector_below_title",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "pet_selector(顶 155) 在 trans_title(底 106) 之下"
+    },
+    {
+      "id": "rel_slots_below_selector",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "skill_slot(顶 214) 在 pet_selector(底 190) 之下"
+    }
+  ],
+  "generated_at": "2026-08-22T15:05:26.854Z"
+}

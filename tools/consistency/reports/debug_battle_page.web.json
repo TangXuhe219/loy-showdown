@@ -1,0 +1,127 @@
+{
+  "summary": {
+    "platform": "web",
+    "page": "debug_battle_page",
+    "url": "http://localhost:1421/self-combat",
+    "total": 14,
+    "passed": 12,
+    "failed": 0,
+    "skipped": 2,
+    "pass_rate": "85.7%"
+  },
+  "results": [
+    {
+      "id": "element:self_title",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:self_result",
+      "type": "element",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "条件元素未出现（对局已结束（winner 非空））"
+    },
+    {
+      "id": "element:self_side0",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:self_side1",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:self_run_turn",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:self_log",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "order:self_result",
+      "type": "order",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "无法定位（not-found），顺序无法校验"
+    },
+    {
+      "id": "order:self_title_before_self_side0",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 76 → 121.015625"
+    },
+    {
+      "id": "order:self_side0_before_self_side1",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 121.015625 → 121.015625"
+    },
+    {
+      "id": "order:self_side1_before_self_run_turn",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 121.015625 → 526.015625"
+    },
+    {
+      "id": "order:self_run_turn_before_self_log",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 526.015625 → 597.015625"
+    },
+    {
+      "id": "rel_side0_same_row_side1",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "同一行"
+    },
+    {
+      "id": "rel_side_below_title",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "self_side0(顶 121) 在 self_title(底 106) 之下"
+    },
+    {
+      "id": "rel_log_below_run",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "self_log(顶 597) 在 self_run_turn(底 573) 之下"
+    }
+  ],
+  "generated_at": "2026-08-22T16:40:55.322Z"
+}

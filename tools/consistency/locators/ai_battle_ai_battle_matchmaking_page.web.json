@@ -1,0 +1,13 @@
+{
+  "page_id": "ai_battle_ai_battle_matchmaking_page",
+  "platform": "web",
+  "page_path": "/ai-battle?noauto=1",
+  "ready_selector": "[data-testid=match_status]",
+  "locators": {
+    "match_animation": { "sel": "[data-testid=match_animation]" },
+    "match_status": { "sel": "[data-testid=match_status]" },
+    "match_elapsed": { "sel": "[data-testid=match_elapsed]" },
+    "match_cancel": { "sel": "[data-testid=match_cancel]" },
+    "match_hint": { "sel": "[data-testid=match_hint]" }
+  }
+}

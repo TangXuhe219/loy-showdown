@@ -1,0 +1,212 @@
+{
+ "entries": [
+  {
+   "formConf": 200023,
+   "conf": 3397,
+   "petName": "圣羽翼王",
+   "formName": null
+  },
+  {
+   "formConf": 300134,
+   "conf": 3141,
+   "petName": "花衣蝶",
+   "formName": null
+  },
+  {
+   "formConf": 300369,
+   "conf": 3400,
+   "petName": "陨星虫",
+   "formName": null
+  },
+  {
+   "formConf": 300404,
+   "conf": 3437,
+   "petName": "燃薪虫",
+   "formName": null
+  },
+  {
+   "formConf": 410013,
+   "conf": 3013,
+   "petName": "铠甲虫",
+   "formName": null
+  },
+  {
+   "formConf": 410067,
+   "conf": 3071,
+   "petName": "音速犬",
+   "formName": null
+  },
+  {
+   "formConf": 410079,
+   "conf": 3085,
+   "petName": "火焰猿",
+   "formName": null
+  },
+  {
+   "formConf": 410113,
+   "conf": 3117,
+   "petName": "彩蝶鲨",
+   "formName": null
+  },
+  {
+   "formConf": 410141,
+   "conf": 3147,
+   "petName": "幻影灵菇",
+   "formName": null
+  },
+  {
+   "formConf": 410152,
+   "conf": 3156,
+   "petName": "裘卡",
+   "formName": null
+  },
+  {
+   "formConf": 410162,
+   "conf": 3167,
+   "petName": "巨噬针鼹",
+   "formName": null
+  },
+  {
+   "formConf": 410255,
+   "conf": 3259,
+   "petName": "冰钻布鲁斯",
+   "formName": null
+  },
+  {
+   "formConf": 410286,
+   "conf": 3296,
+   "petName": "卡瓦重",
+   "formName": "雪山附近的样子"
+  },
+  {
+   "formConf": 410342,
+   "conf": 3346,
+   "petName": "翠顶夫人",
+   "formName": null
+  },
+  {
+   "formConf": 410377,
+   "conf": 3381,
+   "petName": "深蓝鲸",
+   "formName": null
+  },
+  {
+   "formConf": 410415,
+   "conf": 3420,
+   "petName": "厉毒修萝",
+   "formName": null
+  },
+  {
+   "formConf": 410714,
+   "conf": 3719,
+   "petName": "离心舞者",
+   "formName": null
+  },
+  {
+   "formConf": 410784,
+   "conf": 3776,
+   "petName": "布灵布灵",
+   "formName": null
+  },
+  {
+   "formConf": 425098,
+   "conf": 3179,
+   "petName": "恶魔红钻",
+   "formName": null
+  },
+  {
+   "formConf": 2000672,
+   "conf": 3006,
+   "petName": "火神",
+   "formName": null
+  },
+  {
+   "formConf": 3002001,
+   "conf": 3005,
+   "petName": "水灵",
+   "formName": null
+  },
+  {
+   "formConf": 3011003,
+   "conf": 3011,
+   "petName": "恶魔狼",
+   "formName": null
+  },
+  {
+   "formConf": 3090001,
+   "conf": 3092,
+   "petName": "烈火守护",
+   "formName": null
+  },
+  {
+   "formConf": 3118007,
+   "conf": 3527,
+   "petName": "椰浆布丁",
+   "formName": null
+  },
+  {
+   "formConf": 3136001,
+   "conf": 3472,
+   "petName": "化蝶",
+   "formName": "奇丽花的样子"
+  },
+  {
+   "formConf": 3180001,
+   "conf": 3182,
+   "petName": "龙息帕尔",
+   "formName": null
+  },
+  {
+   "formConf": 3288001,
+   "conf": 3294,
+   "petName": "卡瓦重",
+   "formName": "火山附近的样子"
+  },
+  {
+   "formConf": 3677003,
+   "conf": 3678,
+   "petName": "烟花伯爵",
+   "formName": null
+  },
+  {
+   "formConf": 3704001,
+   "conf": 3705,
+   "petName": "绒光优优",
+   "formName": null
+  },
+  {
+   "formConf": 3733002,
+   "conf": 3735,
+   "petName": "机幕方舟",
+   "formName": null
+  },
+  {
+   "formConf": 3752008,
+   "conf": 3753,
+   "petName": "飞飞钥",
+   "formName": null
+  },
+  {
+   "formConf": 3775003,
+   "conf": 3776,
+   "petName": "布灵布灵",
+   "formName": null
+  }
+ ],
+ "ambiguous": {
+  "1007": [
+   3120,
+   3241,
+   3590,
+   3612
+  ],
+  "20000000": [
+   3012,
+   3174,
+   3216,
+   3557,
+   3664,
+   3751
+  ]
+ }
+}

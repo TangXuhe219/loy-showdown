@@ -1,0 +1,105 @@
+# 公开仓白名单 —— 唯一真相源（ADR-248 §3 D3 / §5 P1）
+#
+# 本文件只回答一个问题：私仓的哪些路径、以什么形态进入 public 仓。
+# 改公开范围 = 只改本文件，然后重跑
+#     python tools/opensource/build_public_tree.py --out <目录>
+# 禁止在别处再维护第二份清单（L1-016 单点；L1-019 近似/降级口径必须显式登记）。
+#
+# 边界纪律（ADR-248 §3 D1）：
+#   1. L2/L3 物料不得以「示例数据 / 测试 fixture / 截图 / issue 附件」形式绕过；
+#   2. public 仓的第一个 commit 就不得含 L2/L3（历史不可撤回，删文件没用）；
+#   3. 「公开」的判定是内容而非文件类型——数值表切成 json 仍属 L3。
+version: 1
+milestone: M1
+
+# ── 私仓导出项（L1 公开层）──────────────────────────────────────────────
+# 每项：from = 私仓路径；to = public 仓路径。
+# 导出是「字节级照抄」：不改一行、不加文件头、不重排，只有路径映射。
+# 这样 public 侧不存在任何私有仓之外的第二实现（L1-016）。
+entries:
+  - id: design-tokens
+    layer: L1
+    from: packages/design-tokens
+    to: packages/design-tokens
+    note: >-
+      纯设计令牌与 schema（tokens.json / tokens.css / 主题包 / 鸿蒙生成物），
+      零游戏内容、零二进制。ADR-248 D1-L1 明列项。
+
+  - id: shared-ui
+    layer: L1
+    from: desktop/web/packages/shared-ui
+    to: packages/shared-ui
+    note: >-
+      共享 React 组件库。已核自包含：外部依赖只有 react / react-dom，
+      全包零 `../../` 出包相对引用，无内嵌图片/字体（图标由调用方传 URL），
+      样式全取令牌。因此导出时剥掉 desktop/web/packages 前缀是安全的目录平移。
+
+  - id: data-pool-contract
+    layer: L1
+    from: docs/开放数据池_接口契约_v0草案_20261026.md
+    to: docs/开放数据池_接口契约_v0草案_20261026.md
+    note: >-
+      契约层（字段定义，不含样本数据）。ADR-248 D1-L1 明列项；
+      原文件名不改名，保持与私仓可追溯对应。
+
+# ── 门面件（非私仓代码，唯一真相源仍在本仓 docs/opensource/m1/）────────
+# 导出时目录内容铺到 public 仓根。
+templates:
+  from: docs/opensource/m1
+  to: .
+  note: LICENSE / NOTICE / README / CONTRIBUTING / CI 闸 / 示例应用 等
+
+# ── 组装期排除（即便落在上面目录里也不导出）──────────────────────────────
+exclude_globs:
+  - "**/node_modules/**"
+  - "**/dist/**"
+  - "**/*.tsbuildinfo"
+  - "**/*.map"
+  - "**/.DS_Store"
+  - "**/Thumbs.db"
+  - "**/__pycache__/**"
+  - "**/*.log"
+  - "**/.mimosa/**"          # 工具插件的会话状态，属本机运行时残留，永不导出
+
+# ── 禁入闸（内容级）：任一条命中即整体失败，不生成可用产物 ────────────────
+# 这些规则同时被 build_public_tree.py（私仓侧，组装前）+ 导出的
+# scripts/check_public_tree.sh（public 侧 CI，clone 后）执行。
+# 两处一致性由 build_public_tree.py 机械校验：正则必须逐条出现在脚本里，
+# 否则报 mirror-drift 失败（防「改了私仓闸、public 侧闸没跟上」）。
+# 注意大小写不敏感：Python 侧写 `(?i)` 前缀，shell 镜像用 `grep -i` 表达（比对时剥掉前缀）。
+deny:
+  content_patterns:
+    - id: protocol-literal
+      regex: '0x1[0-9a-fA-F]{3}'
+      why: 协议层属 L2 闭合层（ADR-248 D1）；P3 验收谓词即 public 侧零命中
+    - id: forbidden-keyword
+      regex: '(?i)external-source|external-client|data-meta|head-templates|evaluation_results|data-package|key-data|key-data'
+      why: 同类工具派生材料 / pak 解码链 / 识别标定真值，L2~L3
+    - id: secret-material
+      regex: '(?i)BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY|LOY_SSH_PASSWORD|LOY_ADMIN_TOKEN'
+      why: 密钥与生产凭据永不入公开产物（ADR-248 D8 C6）
+  deny_extensions:
+    [.png, .jpg, .jpeg, .webp, .gif, .ttf, .otf, .woff, .woff2, .onnx, .bin,
+     .db, .sqlite, .sqlite3, .pcap, .ndjson, .mp4, .wav, .apk, .exe, .dll, .so]
+  max_file_bytes: 262144        # 单文件 256KB（源码/令牌都远低于此；命中说明混进了素材）
+  max_tree_bytes: 5242880       # 整树 5MB（清单 §7 自检第 5 项）
+
+  # 内容扫描豁免：这些文件的**职责**就是内嵌上面的正则（禁入闸本体）。
+  # 豁免方式不是"整文件跳过"，而是先把 manifest 自己声明的那几条正则文本从文件内容里
+  # 剥掉再扫——脚本里若藏了额外的敏感内容，照样被抓。
+  scan_exempt:
+    - scripts/check_public_tree.sh
+
+# public 侧常驻自检脚本（在 templates 里的相对路径；用于上面的 mirror 一致性校验）
+mirror_script: scripts/check_public_tree.sh
+
+# 必带文件（缺一即失败；清单 §7 自检第 6 项）
+required_files:
+  - LICENSE
+  - NOTICE
+  - README.md
+  - CONTRIBUTING.md
+  - CODE_OF_CONDUCT.md
+  - SECURITY.md
+  - ROADMAP.md
+  - package.json

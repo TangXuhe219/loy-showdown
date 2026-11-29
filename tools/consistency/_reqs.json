@@ -1,0 +1,8 @@
+[
+  "http://localhost:1421/src/api/analytics.ts",
+  "http://localhost:1421/api/analytics/seasons",
+  "http://localhost:1421/api/analytics/pets?season_id=0&time_range=season&limit=0",
+  "http://localhost:1421/api/analytics/seasons",
+  "http://localhost:1421/api/analytics/pets?season_id=0&time_range=season&limit=0",
+  "http://localhost:1421/api/analytics/pets?season_id=1&time_range=season&limit=0"
+]

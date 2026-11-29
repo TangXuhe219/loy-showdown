@@ -1,0 +1,1360 @@
+# ============================================================================
+# term_glossaries English Translation Draft (AI初稿)
+# Source: assets/seed_data/term_glossaries.json (221 terms)
+# Generated: 2026-08-25
+# Notes: [TODO] 标注存疑翻译，需人工复核
+# ============================================================================
+
+term_glossaries:
+
+  # ==========================================================================
+  # Status Effects (desc_1001 ~ desc_1036)
+  # ==========================================================================
+
+  - uid: "desc_1001"
+    term_en: "Poison"
+    definition_en: "[Poison] status: Lose a percentage of max HP at the end of each turn. Inflicted by Poison-type skills or certain abilities. Can be removed by cleansing effects or switching out."
+    alias_en: '["Poison", "PSN"]'
+    category: "status"
+
+  - uid: "desc_1002"
+    term_en: "Burn"
+    definition_en: "[Burn] status: Lose a percentage of max HP at the end of each turn, and physical attack is lowered. Inflicted by Fire-type skills or certain abilities."
+    alias_en: '["Burn", "BRN"]'
+    category: "status"
+
+  - uid: "desc_1003"
+    term_en: "Switch Out"
+    definition_en: "The creature leaves the field, and another creature from the team is sent in to replace it. Creatures that entered this turn are immune to this effect."
+    alias_en: 'null'
+    category: "status"
+
+  - uid: "desc_1004"
+    term_en: "Freeze"
+    definition_en: "[Freeze] status: Cannot act. Thawed when hit by Fire-type attacks or certain mechanics. Inflicted by Ice-type skills."
+    alias_en: '["Freeze", "FRZ"]'
+    category: "status"
+
+  - uid: "desc_1005"
+    term_en: "Quick Switch"
+    definition_en: "When entering the field by actively switching creatures, the first skill that meets energy requirements and has the Quick Switch keyword will be used."
+    alias_en: 'null'
+    category: "status"
+
+  - uid: "desc_1006"
+    term_en: "Pacify"
+    definition_en: "[Pacify] status: The creature devolves to its previous evolution stage, with stats and skill loadout temporarily downgraded. Inflicted by certain skills or abilities."
+    alias_en: '["Devolve"]'
+    category: "status"
+
+  - uid: "desc_1007"
+    term_en: "Charge"
+    definition_en: "This skill requires 1 turn of charging before it can be released. During the charge turn, the user is immune to all forced-switch effects."
+    alias_en: 'null'
+    category: "status"
+
+  - uid: "desc_1008"
+    term_en: "Parasite"
+    definition_en: "[Parasite] status: Lose a percentage of max HP at the end of each turn, and the applicator heals for the same amount. Inflicted by Grass-type skills or certain abilities."
+    alias_en: '["Leech"]'
+    category: "status"
+
+  - uid: "desc_1009"
+    term_en: "Dedication"
+    definition_en: "Grants a dedicated enhancement effect to all 'Bite' and 'Swarm' skills used by the allied team."
+    alias_en: 'null'
+    category: "status"
+
+  - uid: "desc_1010"
+    term_en: "Surge"
+    definition_en: "The first action taken after entering the field grants an additional effect."
+    alias_en: 'null'
+    category: "status"
+
+  - uid: "desc_1011"
+    term_en: "Interrupt"
+    definition_en: "Prevents the opponent from using the targeted skill this turn."
+    alias_en: 'null'
+    category: "status"
+
+  - uid: "desc_1012"
+    term_en: "Buff"
+    definition_en: "Effects that increase stats, skill power, hit count, or reduce energy cost, provide lifesteal, overdrive, etc. (Excludes effects categorized as 'Mark', 'Trait', or 'Other'.)"
+    alias_en: 'null'
+    category: "status"
+
+  - uid: "desc_1013"
+    term_en: "Debuff"
+    definition_en: "Effects that decrease stats, skill power, hit count, or increase energy cost, and includes Poison, Burn, Parasite, Freeze, Pacify, etc. (Excludes effects categorized as 'Mark', 'Trait', or 'Other'.)"
+    alias_en: 'null'
+    category: "status"
+
+  - uid: "desc_1014"
+    term_en: "Poison Mark"
+    definition_en: "[Poison Mark]: When Poison-type skills hit a creature holding this mark, damage is increased. Inflicted by Poison-type skills or certain abilities. Persists team-wide. Different from [Poison] (continuous damage status) — marks are team-wide damage bonuses, while Poison is a per-creature damage-over-time status."
+    alias_en: '["Poison Mark", "MarkType.poison"]'
+    category: "mechanic"
+
+  - uid: "desc_1015"
+    term_en: "Counter Status"
+    definition_en: "If the opponent uses a status skill, this skill successfully counters, guaranteeing priority this turn and triggering the counter effect."
+    alias_en: 'null'
+    category: "status"
+
+  - uid: "desc_1016"
+    term_en: "Counter Attack"
+    definition_en: "If the opponent uses an attack skill, this skill successfully counters, guaranteeing priority this turn and triggering the counter effect. After use, the carried defense skill enters a 1-turn cooldown."
+    alias_en: 'null'
+    category: "status"
+
+  - uid: "desc_1017"
+    term_en: "Counter Defense"
+    definition_en: "If the opponent uses a defense skill, this skill successfully counters, guaranteeing priority this turn and triggering the counter effect."
+    alias_en: 'null'
+    category: "status"
+
+  - uid: "desc_1018"
+    term_en: "Attack Mark"
+    definition_en: "[Attack Mark]: Creatures holding this mark gain +10% damage on all skills. Persists team-wide, inflicted by certain skills or abilities."
+    alias_en: '["Attack Mark", "MarkType.attack"]'
+    category: "mechanic"
+
+  - uid: "desc_1019"
+    term_en: "Thorn Mark"
+    definition_en: "[Thorn Mark]: Creatures holding this mark reflect damage when hit by melee attacks. Inflicted by certain skills or abilities. Persists team-wide."
+    alias_en: '["Thorn Mark", "MarkType.thorn"]'
+    category: "mechanic"
+
+  - uid: "desc_1020"
+    term_en: "Priority"
+    definition_en: "The action priority of a skill. Skills with higher priority ignore speed differences between creatures and act first. Priority is stackable."
+    alias_en: 'null'
+    category: "status"
+
+  - uid: "desc_1021"
+    term_en: "Photosynthesis Mark"
+    definition_en: "[Photosynthesis Mark]: When Grass-type skills hit a creature holding this mark, damage is increased. Inflicted by Grass-type skills or certain abilities. Persists team-wide."
+    alias_en: '["Photosynthesis Mark", "MarkType.photo"]'
+    category: "mechanic"
+
+  - uid: "desc_1022"
+    term_en: "Moisture Mark"
+    definition_en: "[Moisture Mark]: When Electric-type skills hit a creature holding this mark, damage is increased. Inflicted by Water-type skills or certain abilities. Persists team-wide."
+    alias_en: '["Moisture Mark", "MarkType.wet"]'
+    category: "mechanic"
+
+  - uid: "desc_1023"
+    term_en: "Charge Mark"
+    definition_en: "[Charge Mark]: When Electric-type skills hit a creature holding this mark, damage is increased. Inflicted by Electric-type skills or certain abilities. Persists team-wide. Similar to [Moisture Mark] but targets Electric-type."
+    alias_en: '["Charge Mark", "MarkType.electric"]'
+    category: "mechanic"
+
+  - uid: "desc_1024"
+    term_en: "Return"
+    definition_en: "The creature leaves the field and immediately re-enters. Creatures that entered this turn are immune to this effect."
+    alias_en: 'null'
+    category: "status"
+
+  - uid: "desc_1026"
+    term_en: "Emergency Switch"
+    definition_en: "The creature leaves the field, and a random creature from the team is sent in to replace it. Creatures that entered this turn are immune to this effect."
+    alias_en: 'null'
+    category: "status"
+
+  - uid: "desc_1027"
+    term_en: "Gale Mark"
+    definition_en: "[Gale Mark]: When Wind-type skills hit a creature holding this mark, damage is increased. Inflicted by Wind-type skills or certain abilities. Persists team-wide."
+    alias_en: '["Gale Mark", "MarkType.wind"]'
+    category: "mechanic"
+
+  - uid: "desc_1028"
+    term_en: "Spirit Mark"
+    definition_en: "[Spirit Mark]: When Ghost-type skills hit a creature holding this mark, damage is increased. Inflicted by Ghost-type skills or certain abilities. Persists team-wide."
+    alias_en: '["Spirit Mark", "MarkType.spirit"]'
+    category: "mechanic"
+
+  - uid: "desc_1029"
+    term_en: "Life Steal"
+    definition_en: "When dealing damage, restore HP based on the lifesteal ratio and the amount of damage dealt."
+    alias_en: 'null'
+    category: "status"
+
+  - uid: "desc_1030"
+    term_en: "Empower Mark"
+    definition_en: "[Empower Mark]: Creatures holding this mark deal increased damage with certain skills. Inflicted by certain skills or abilities. Persists team-wide."
+    alias_en: '["Empower Mark", "MarkType.charge"]'
+    category: "mechanic"
+
+  - uid: "desc_1031"
+    term_en: "Dragon Maw Mark"
+    definition_en: "[Dragon Maw Mark]: When Dragon-type skills hit a creature holding this mark, damage is increased. Inflicted by Dragon-type skills or certain abilities. Persists team-wide."
+    alias_en: '["Dragon Maw Mark", "MarkType.dragon"]'
+    category: "mechanic"
+
+  - uid: "desc_1032"
+    term_en: "Slow Mark"
+    definition_en: "[Slow Mark]: Creatures holding this mark have their speed reduced. Inflicted by certain skills or abilities. Persists team-wide."
+    alias_en: '["Slow Mark", "MarkType.slow"]'
+    category: "mechanic"
+
+  - uid: "desc_1033"
+    term_en: "Shift"
+    definition_en: "At the start of each turn, skills with 'Shift X' move down X positions in the rotation. This effect is stackable."
+    alias_en: 'null'
+    category: "status"
+
+  - uid: "desc_1034"
+    term_en: "Overdrive"
+    definition_en: "[Overdrive] status: Certain skill power is increased, but the user suffers additional side effects (such as self-damage or speed reduction). Triggered by certain skills or abilities."
+    alias_en: '["Overdrive", "BuffType.overdrive"]'
+    category: "mechanic"
+
+  - uid: "desc_1035"
+    term_en: "Meteor Mark"
+    definition_en: "[Meteor Mark]: Creatures holding this mark receive extra damage under certain conditions. Inflicted by certain skills or abilities. Persists team-wide."
+    alias_en: '["Meteor Mark", "MarkType.meteor"]'
+    category: "mechanic"
+
+  - uid: "desc_1036"
+    term_en: "Poison Effect"
+    definition_en: "Includes both Poison status and Poison Mark."
+    alias_en: 'null'
+    category: "status"
+
+  # ==========================================================================
+  # World / Lore Terms (desc_2001 ~ desc_2121, desc_2301 ~ desc_2326)
+  # ==========================================================================
+
+  - uid: "desc_2001"
+    term_en: "Mana Spring"
+    definition_en: "Mana Springs located throughout the world can be activated by throwing a creature at them. Use them to teleport between different locations."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2002"
+    term_en: "Research Stars"
+    definition_en: "Complete creature research tasks in the Bestiary to earn Research Stars! The more skilled the Mage, the more Research Stars obtained."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2003"
+    term_en: "Treasure Chest"
+    definition_en: "According to Mages, unclaimed treasure chests are often found while exploring the world... Who can resist the temptation to open one?"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2004"
+    term_en: "Annie's Shop"
+    definition_en: "Annie's Shop at the center of the Shopping Street sells Gulu Balls and various magical items at fair prices with excellent quality, plus a sweet smile from Annie for every customer."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2005"
+    term_en: "Outdoor Battle"
+    definition_en: "During your adventures, you may encounter many Mages eager to find opponents... Participating in practice battles is an important path to becoming stronger, with bonus rewards for victory."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2006"
+    term_en: "Bode's Shop"
+    definition_en: "You can find a special shop at the Shopping Street plaza. The owner Bode is a quirky old man... but his merchandise is truly excellent."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2007"
+    term_en: "Stamina Cap"
+    definition_en: "Actions like climbing, flying, and swimming consume stamina. To increase your stamina cap, look for Alchemy Cauldrons in the wild and try 'Upgrade Magic'! (Upgrade materials can be obtained from Bestiary rewards and Starlight Duel.)"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2008"
+    term_en: "Rare Beast Flower"
+    definition_en: "Strange flowers blooming in the wild. Use them to obtain creatures with special bloodlines or items to modify bloodlines. But beautiful things are fleeting — take on the challenge before the flower withers."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2009"
+    term_en: "Daily Investigation"
+    definition_en: "Investigation tasks assigned by Teacher Louis, an important way to gain Mage experience. Content refreshes daily at 4 AM, which proves Teacher Louis is still up at that hour."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2010"
+    term_en: "Synthesis"
+    definition_en: "Skilled Mages often trust the items they craft themselves. Alchemy Cauldrons are set up throughout the world — prepare your materials and try 'Alchemy Crafting'!"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2011"
+    term_en: "Evolution"
+    definition_en: "Many creatures can 'evolve' after meeting certain conditions — evolved creatures not only change appearance but also become much stronger!"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2012"
+    term_en: "Growth Level"
+    definition_en: "In the creature interface, select 'Creature Growth' to view and increase a creature's growth level. The items needed to raise growth level can be obtained by releasing creatures!"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2013"
+    term_en: "Creature Travel"
+    definition_en: "Switch to Travel mode on the map to send your creature on a journey! Traveling not only gains experience for your creature, but with the right creature, you might even obtain a Creature Egg!"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2014"
+    term_en: "Magic Level"
+    definition_en: "Magic Level is the Little Rock's current character level. Gain experience through main story, Rare Beast Flowers, Boss Challenges, Bestiary research, etc. At certain levels, a 'Promotion Ritual' is required to break through."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2015"
+    term_en: "Capture Activity"
+    definition_en: "After entering battle, select 'Capture' from the bottom-right button to throw a Gulu Ball and capture a creature. Generally, the lower a creature's HP, the higher the capture rate."
+    alias_en: 'null'
+    category: 'world'
+
+  - uid: "desc_2016"
+    term_en: "Sleepling Star"
+    definition_en: "A star emitting pale blue light, important for enhancing Mage abilities. When you spot stone statues with glowing eyes or totems emitting a pale blue glow, try using Star Magic on them!"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2017"
+    term_en: "Sleepling Sanctuary"
+    definition_en: "These stone statues are called 'Sleepling Sanctuaries'. Place a Creature Fruit inside to attract specific creatures to gather nearby... Don't put weird things in there."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2018"
+    term_en: "Skill Stone"
+    definition_en: "Magical stone tablets inscribed with creature skills. They allow your creature to learn new moves. Note: many moves can only be learned by specific creatures. (Unlock Skill Stone recipes by collecting Bestiary entries.)"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2019"
+    term_en: "Creature Bloodline"
+    definition_en: "Open the creature interface and check the bloodline below the creature's name. Different bloodlines have different effects. When in doubt, tap the bloodline icon to learn more!"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2020"
+    term_en: "Negative Personality"
+    definition_en: "No personality is perfect! Every creature's personality has negative effects. 'Frame Shards' dropped by creature leaders can mitigate this impact."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2021"
+    term_en: "Battle Tower"
+    definition_en: "Introduction text for the Mana Spring, used to test functionality 2."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2022"
+    term_en: "Legendary Creature"
+    definition_en: "Legendary creatures are extremely rare and difficult to capture. To obtain one, check the 'Events' interface and look for 'Legendary Creature Investigation'!"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2023"
+    term_en: "Star Breakthrough"
+    definition_en: "Creature breakthroughs are related to growth level. Every 10 levels of growth level allows one star breakthrough. If you want to get stronger, you must work very hard!"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2024"
+    term_en: "Mage Breakthrough"
+    definition_en: "Complete the Mage promotion quest to achieve 'Mage Breakthrough'. After breakthrough, your Magic Level cap can be raised!"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2025"
+    term_en: "Mana"
+    definition_en: "The green heart in the upper-left corner is your current Mana. To increase its cap, try 'Upgrade Magic' at an Alchemy Cauldron in the wild! (Upgrade materials can be obtained from Bestiary rewards and Starlight Duel.)"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2026"
+    term_en: "Recovery Flask"
+    definition_en: "Select 'Bag' during battle to find the 'Recovery Flask'. Use it to restore your creature's energy. To increase the number of flasks, try 'Upgrade Magic' at an Alchemy Cauldron!"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2027"
+    term_en: "Training Activity"
+    definition_en: "In the creature interface, you can train your creature. To quickly boost your creature's strength, try investing in creature training!"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2028"
+    term_en: "Alchemy Camp"
+    definition_en: "In towns and the wilderness, previous travelers have set up Alchemy Camps for Mage crafters to brew various magical items."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2029"
+    term_en: "Mage Battle"
+    definition_en: "Mages seeking more battle experience through creature duels can find suitable opponents through the Battle Instructor at their outpost."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2030"
+    term_en: "Crescent Town"
+    definition_en: "Crescent Town is located in the southern part of Windslumber Province. The waters of Aubenstein Lake flow through here into the Misty Sea. The town is shaped like a crescent embracing blue waves, where tides and monsoons dance together."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2031"
+    term_en: "Windlistened Town"
+    definition_en: "Windlistened Town backs onto the rolling Windslumber Mountain Range and faces vast plains, renowned for its unique 'wind culture'. Legend says the Wind King dwelling in the mountains blessed the town with an eternal breeze."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2032"
+    term_en: "Apprentice Mage"
+    definition_en: "When your Magic Level reaches 20, visit Lulu at the Windslumber Province Mage Outpost and apply for promotion to 'Apprentice Mage'."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2033"
+    term_en: "Release"
+    definition_en: "When a Mage believes they cannot provide a better future for their creature, they may release it to dissolve the contract."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2034"
+    term_en: "Creature Researcher"
+    definition_en: "When your Magic Level reaches 30, visit Lulu at the Windslumber Province Mage Outpost and apply for promotion to 'Creature Researcher'."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2035"
+    term_en: "Wisdom Sapling"
+    definition_en: "Magical saplings growing in every corner of the world. Only Mages who know enough creatures can earn their favor and receive mysterious fruits."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2036"
+    term_en: "Points Shop"
+    definition_en: "A shop personally run by Academy Headmaster Griffin. Exchange magical items using the Academy's exclusive currency — Points."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2037"
+    term_en: "Regional Creature"
+    definition_en: "Each province has exclusive creatures that only live locally — this is an important reason the Academy encourages students to travel and study abroad."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2038"
+    term_en: "Shadow Agent Challenge"
+    definition_en: "As the Nightmare awakens, the Dark Witch Circle's forces have grown stronger, with traces appearing in both Windslumber Province and Rocklian."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2039"
+    term_en: "Advanced Battle"
+    definition_en: "Seasoned Mages who have mastered combat skills will seek more evenly-matched opponents. The Battle Instructor will recommend Destiny Duel and Torrent Duel for them."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2040"
+    term_en: "Faction Quest"
+    definition_en: "The Rocklian Magic Alliance has four major factions: Silver Knights, Detective Agency, Artisan Guild, and Moon Rabbit Tavern. Note: after completing each faction's errand quest, you must wait one real-time day before accepting the next."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2041"
+    term_en: "Creature Scholar"
+    definition_en: "When your Magic Level reaches 40, visit Lulu at the Academy and apply for promotion to 'Creature Scholar'."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2042"
+    term_en: "Creature Sage"
+    definition_en: "When your Magic Level reaches 50, visit Lulu at the Rocklian Mage Outpost and apply for promotion to 'Creature Sage'."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2043"
+    term_en: "Creature Bestiary"
+    definition_en: "A magical device for recording creature collection progress across all regions. Capturing the same creature multiple times increases the corresponding research progress."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2044"
+    term_en: "Shining Tournament"
+    definition_en: "Open the Mage Handbook, track the Shining Tournament on the creature battle page, or visit the Academy and find the 'Shining Tournament Instructor' to begin your duelist journey!"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2045"
+    term_en: "Windslumber Province"
+    definition_en: "A province in the western Kingdom, from Starfrost Cliffs in the north to the Shopping Street in the south, composed of 13 regions. Said to be the land protected by the Creature King — the Wing King."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2046"
+    term_en: "Rocklian"
+    definition_en: "The largest province in the Kingdom, home to the Kingdom Castle and Peter Avenue. It is said that more than one Creature King exists here."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2047"
+    term_en: "Boss Battle"
+    definition_en: "While exploring the wilderness, you may spot a dazzling pillar of light — a sign that a Boss has appeared. Shatter their shields with Star Magic, then enjoy an exhilarating battle!"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2048"
+    term_en: "Creature Level"
+    definition_en: "Creatures gain experience and level up by adventuring and battling in your party, or by feeding them Cocoa Fruits and other items in the creature interface."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2049"
+    term_en: "Back Attack"
+    definition_en: "Throw a Gulu Ball at a creature from behind to put it in a Back-Facing state, greatly increasing capture success rate."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2050"
+    term_en: "Pika Boutique"
+    definition_en: "The best chain clothing store on the Karosia continent, with branches in the Shopping Street, Peter Avenue, and the Kingdom Castle, selling all kinds of exquisite outfits."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2051"
+    term_en: "Ancient Magic Excerpts"
+    definition_en: "Magical book excerpts containing various spells. Open them anytime from your backpack to view the magic that has been collected."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2052"
+    term_en: "Creature Fruit"
+    definition_en: "When placed in a Sleepling Sanctuary, it attracts a certain type of creature to nest nearby. Observe its pattern to see which creature it will attract."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2053"
+    term_en: "Creature Egg"
+    definition_en: "Defeating a Boss and claiming rewards, or placing suitable creatures in your Home, may yield a Creature Egg. Place the egg in your portable incubator and it will hatch after some time."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2054"
+    term_en: "TA Enzo"
+    definition_en: "A teaching assistant met at the Windslumber Province outpost, highly skilled in alchemy and various magic. But beneath his gentle exterior seems to hide a layer of ice."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2055"
+    term_en: "King's Ball"
+    definition_en: "The most mysterious special Gulu Ball on the Karosia continent, extremely rare. It is said that no creature can refuse the King's Ball's contract."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2056"
+    term_en: "Specialized Gulu Ball"
+    definition_en: "By fusing Gulu Balls with different elemental materials through alchemy, you can create Specialized Gulu Balls designed for capturing creatures of specific types."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2057"
+    term_en: "Retainer — McDuck"
+    definition_en: "A retainer of the Creature King, leader of the Duckjiji clan in the Old Airship Route region. A 'king' known for his sleepiness and irritable temper."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2058"
+    term_en: "Retainer — Farisasha"
+    definition_en: "A retainer of the Creature King, leader of the Rainbow Butterfly Shark clan in the Wind Barrier region. A 'prophet' known for her gentleness and wisdom."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2059"
+    term_en: "Visit"
+    definition_en: "In the mutual-visibility zone near a Mana Spring, interact with other Little Rocks to open the Friendship Tree and request to visit. After approval, you can explore their world together and maybe encounter creatures you've never seen."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2060"
+    term_en: "Creature Egg Exchange"
+    definition_en: "If you have extra common Creature Eggs, you can choose to exchange them with friends, letting those two creatures become a witness to your friendship."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2061"
+    term_en: "TA Corsilia"
+    definition_en: "A rebellious little princess who has given the King headaches since childhood. She successfully brought her talents to Academy life and is now a 'Teaching Assistant' who gives Director Lulu a headache too."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2062"
+    term_en: "Individual Aptitude"
+    definition_en: "Using Individual Aptitude items on a creature can activate or modify its individual aptitude. Different aptitudes determine the creature's talent rating."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2063"
+    term_en: "Resonance Magic"
+    definition_en: "Powerful magic used in battle. Different creatures respond differently to Resonance Magic — pay attention to the synergy between your team and Resonance Magic."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2064"
+    term_en: "Return to Windslumber Sanctum"
+    definition_en: "Both the palace where the Wing King resides and the fortress guarding the Wing King's Star Seal. Neither creatures nor Rocks may enter without the Wing King's trust."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2065"
+    term_en: "Black Star Disc"
+    definition_en: "A magical device used by Dark Witch Circle leader Kulun. He once used the Black Star Disc to control the Wing King, who had been corrupted by the Nightmare."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2066"
+    term_en: "Core Exchange"
+    definition_en: "Open the Compass interface and tap the shopping cart button in the upper-right to enter the Mall. Select the third icon on the left to open Core Exchange."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2067"
+    term_en: "Creature General Store"
+    definition_en: "Annie's branch store on Peter Avenue sells more types of magical items. Complete Rocklian world exploration to obtain currency for purchases."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2068"
+    term_en: "Type Senior Challenge"
+    definition_en: "A freshman battle event held by the Magic Academy. Practice with senior students who specialize in specific creature types to master combat skills. There are 18 Type Seniors, each offering 3 difficulty levels."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2069"
+    term_en: "Academy Uniform"
+    definition_en: "Official Academy uniform set including top, shoes, backpack, hat, and glasses. Available for purchase at Pika Boutique using Wish Stars."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2070"
+    term_en: "Advanced Gulu Ball"
+    definition_en: "A powerful Gulu Ball that can capture creatures with a direct throw. Can be obtained by winning Outdoor Battles."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2071"
+    term_en: "Power of Evolution"
+    definition_en: "A spell learned through Evolution Stone Tablets. Allows a creature to evolve into a special form during battle, but only creatures with the 'Boss Bloodline' can resonate with this magic."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2072"
+    term_en: "Wish Star"
+    definition_en: "Wish Stars condensed through the power of contracts. They have many uses: unlocking Friendship Tree nodes, exchanging items with partners like Corsilia, purchasing outfits, crafting personality items, and more."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2073"
+    term_en: "Follow Me"
+    definition_en: "Approach a friend to send a 'Follow Me' / 'Carry Me' request. Little Rocks holding hands can simultaneously accumulate Starlight! Hold hands with friends to explore the world~"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2074"
+    term_en: "Starlight Duel"
+    definition_en: "A grand tournament hosted by the Academy for Mages unsatisfied with Outdoor Battles. Complete challenges to receive a beautiful portrait of you and your battling creature. Note: only Mages promoted to Apprentice Mage can participate."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2075"
+    term_en: "Conditional Ball"
+    definition_en: "Like the Advanced Gulu Ball, it can capture creatures with a direct throw, but is better suited for capturing creatures of specific types. Crafted through alchemy; different Conditional Ball recipes can be obtained by defeating wild Bosses."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2076"
+    term_en: "Friendship Tree"
+    definition_en: "After becoming friends, you can spend Wish Stars to unlock special features. Go try it out!"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2077"
+    term_en: "Prism Ball"
+    definition_en: "An expensive yet powerful Gulu Ball containing mysterious power that can change a creature's appearance, enhance its talent, and set its individual aptitude to maximum."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2078"
+    term_en: "Prismatic Creature"
+    definition_en: "'Prismatic for life' — through capture or hatching, you may obtain a creature with a prismatic appearance."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2079"
+    term_en: "Traveling Merchant"
+    definition_en: "A merchant who travels across the Karosia continent, selling some very rare items."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2080"
+    term_en: "Message Magic"
+    definition_en: "A spell obtained from Teacher Louis by spending Wish Stars. Leave messages for other Little Rocks on the Karosia continent. Perhaps a kind reminder will help everyone."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2081"
+    term_en: "Starter Creature Fruit"
+    definition_en: "After completing Chapter 1 of the Handbook, you've received the fruit of your starter creature. Place it in a Sleepling Sanctuary to attract creatures nearby."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2082"
+    term_en: "Starter Creature"
+    definition_en: "Meowmee, Spark, and Waterblue. After choosing one to adventure with, visit other Little Rocks' worlds and try your luck near Sleepling Sanctuaries to find the others."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2083"
+    term_en: "Obtaining Wish Stars"
+    definition_en: "Besides accumulating Starlight by capturing creatures and condensing them with the Star Disc, Wish Stars can also be obtained from Bestiary research, battle passes, and various other途径. Explore as much as possible!"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2084"
+    term_en: "Promotion Ritual"
+    definition_en: "After reaching a specific level, visit the location designated by Lulu to undergo the Promotion Ritual. Completing it will break through your Magic Level cap."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2085"
+    term_en: "Add Friend"
+    definition_en: "In the mutual-visibility zone near a Mana Spring, interact with other Little Rocks to open the Friendship Tree and add friends."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2086"
+    term_en: "Using Wish Stars"
+    definition_en: "Spend Wish Stars to unlock special features or items with friends and partners like Louis and Corsilia. Wish Stars can also be used to craft personality items and buy fashionable clothes at Pika Boutique!"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2087"
+    term_en: "Condensation"
+    definition_en: "Capturing creatures accumulates Starlight, which can be condensed into Wish Stars through the Star Disc."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2088"
+    term_en: "Party Capture"
+    definition_en: "Approach a friend to send a 'Follow Me' / 'Carry Me' request. While in a party, capturing creatures grants both parties extra Starlight."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2089"
+    term_en: "Party Gift"
+    definition_en: "While in a party, creatures captured with regular, Advanced, or Conditional Gulu Balls can be gifted to your partner from the top-right corner of the creature interface (within 4 hours)."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2090"
+    term_en: "Friend Egg Gift"
+    definition_en: "After unlocking the fourth Wish Star node with a friend, you can gift non-rare Creature Eggs to them."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2091"
+    term_en: "Random Shop"
+    definition_en: "Open the Compass and tap Pika Fashion to find the Random Shop in the left navigation bar. The shop refreshes every 48 hours. Spend Wish Stars to buy outfit sets, individual pieces, themed wands, accessories, and more."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2092"
+    term_en: "Frame Shard"
+    definition_en: "A magical item that can modify a creature's personality. One can be crafted through alchemy each week."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2093"
+    term_en: "Pika Boutique"
+    definition_en: "The best chain clothing store on the Karosia continent, with branches in the Shopping Street, Peter Avenue, and the Kingdom Castle, selling all kinds of exquisite outfits. It is said the Academy and the main Shopping Street branch have a long-standing partnership."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2094"
+    term_en: "Know-It-All"
+    definition_en: "A merchant frequently found at the center of the Shopping Street, very familiar with all kinds of Kingdom news. He is also happy to trade interesting ornaments for Wish Stars."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2095"
+    term_en: "Little Stool"
+    definition_en: "A single-person stool you can place and sit on anytime. Resting on it is not only very comfortable but also helps you hear what strangers are saying more clearly."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2096"
+    term_en: "Contract Mark"
+    definition_en: "A required token for participating in Rare Beast Flower, wild Boss, and Legendary Creature challenges to claim rewards. Consumed marks regenerate over time."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2097"
+    term_en: "Combat Tutorial"
+    definition_en: "A textbook compiled by the Academy's Duel Studies grand Mages to help students better learn creature dueling."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2098"
+    term_en: "Help Me"
+    definition_en: "When injured in the wild, using 'Help Me' on friendly creatures may yield unexpected results!"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2099"
+    term_en: "Legendary Creature Raid"
+    definition_en: "Team up with friends to fight together and take on the challenge of powerful Legendary Creatures!"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2100"
+    term_en: "Kroxiustus Trial"
+    definition_en: "A giant robot that has slumbered since the Golden Age, still recording ancient duel data. Challenge it!"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2101"
+    term_en: "Points Tournament"
+    definition_en: "Choose a College, complete different assessments, and earn exclusive College outfits!"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2102"
+    term_en: "Ecosystem Hall"
+    definition_en: "An all-weather, all-terrain venue built by the Academy where you can experience different environmental ecosystems. It serves as the classroom for Creature Studies and Potions."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2103"
+    term_en: "Arena"
+    definition_en: "A venue built by the Academy for students to duel with their creatures, also the hosting ground for the Shining Tournament."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2104"
+    term_en: "Quick Duel"
+    definition_en: "A more relaxed and faster magical duel. Participants only need to build a team with 3 creatures. Perfect for learning dueling techniques."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2105"
+    term_en: "Destiny Duel"
+    definition_en: "Participants are paired with 6 random creatures. In this duel, both luck and skill are essential."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2106"
+    term_en: "Ceremony Plaza"
+    definition_en: "A magical plaza built by the Academy. Outworld legends say it possesses immense power capable of inverting the entire world."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2107"
+    term_en: "House Uniform"
+    definition_en: "Each of the four Houses has its own exclusive emblem and colored uniform. Other Houses' uniforms can be obtained through events."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2108"
+    term_en: "Starter Boss"
+    definition_en: "As starter creatures prepared by the Academy for students, the Academy also provides a way to challenge their Boss forms."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2109"
+    term_en: "Griffin"
+    definition_en: "The current Headmaster of the Magic Academy, gentle and magnanimous, with a pair of wise eyes hidden behind thick glasses."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2110"
+    term_en: "Creation Magic"
+    definition_en: "A spell developed by the Academy's Ceremony Studies that can directly summon Alchemy Cauldrons and Mana Springs. Said to be inspired by the Order Squid Ink."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2111"
+    term_en: "Legend of Three Dragons"
+    definition_en: "An incredible legend that has circulated at the Magic Academy for a long time."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2112"
+    term_en: "Liquefaction"
+    definition_en: "An ancient spell developed by the Academy's Ceremony Studies but now lost. Only a few people in the world still master it."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2113"
+    term_en: "Lancelot"
+    definition_en: "The King's Right Hand, Captain of the Silver Knights, Guardian of the Kingdom Castle, Shield of Light."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2114"
+    term_en: "Kingdom Crest"
+    definition_en: "Tokens obtained by completing various exploration activities in the Rocklian region, redeemable for items at specific shops."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2115"
+    term_en: "Destiny Flower"
+    definition_en: "A special flower born when the Wish Tide reaches its peak, containing a creature with a fixed personality inside. Challenging it requires greater strength and reliable partners. Completing a Destiny Flower challenge solo grants the 'Destiny Hero' medal."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2116"
+    term_en: "Tournament Activity"
+    definition_en: "Complete weekly 'Points Tournament' event tasks to earn Tournament Activity. Accumulate enough activity to unlock Points rewards."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2117"
+    term_en: "College Representative"
+    definition_en: "In the 'Points Tournament' event, each College has a corresponding representative to challenge. Victory earns Points and Tournament Activity rewards."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2118"
+    term_en: "Earth Senior"
+    definition_en: "Among the 18 senior students who have prepared special duels for Little Rocks, the one representing the Earth type is Senior Feder."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2119"
+    term_en: "Points"
+    definition_en: "Earn Points by completing College journey tasks, Points Tournaments, the 18 Type Senior challenges, and Lulu Director's errand quests."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2120"
+    term_en: "Rocklian Starter Creature"
+    definition_en: "The Rocklian region starter creatures prepared by Teacher Walker: Brave Lion Cub, Piney, and Droplet Snake."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2121"
+    term_en: "Sparkle Feather"
+    definition_en: "Obtained by completing quests for Rocklian's four factions. Redeemable for various items at Faction Shops."
+    alias_en: 'null'
+    category: "world"
+
+  # --- Season Terms (desc_2301 ~ desc_2326) ---
+
+  - uid: "desc_2301"
+    term_en: "Seasonal Encounter"
+    definition_en: "During a season, capturing creatures has a chance to trigger a Seasonal Encounter. Little Rocks will meet various rare creatures that only appear during the season, and may even encounter even rarer Shiny creatures."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2302"
+    term_en: "Rare Encounter"
+    definition_en: "When chain-capturing triggers a Rare Encounter, the surrounding environment changes dramatically. Rumor has it that a massive surge of magic allows creatures to escape the Nightmare space, causing this phenomenon."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2303"
+    term_en: "Seasonal Battle"
+    definition_en: "A group of elite scholars at the Academy specialize in studying rare creatures, traveling everywhere to investigate magic fluctuations and capture special creatures. Battling them offers a chance to see seasonal creatures and experience different combat strategies."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2304"
+    term_en: "Seasonal Emote"
+    definition_en: "During the season, Little Rocks can purchase brand-new outfits, emotes, and toys at the Ark Circus. Keep an eye on the Ark Circus for new merchandise~~"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2305"
+    term_en: "Seasonal Toy"
+    definition_en: "During the season, Little Rocks can purchase brand-new outfits, emotes, and toys at the Ark Circus. Keep an eye on the Ark Circus for new merchandise~~"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2306"
+    term_en: "Seasonal Furniture"
+    definition_en: "During the season, Little Rocks can purchase brand-new outfits, emotes, and toys at the Ark Circus. Keep an eye on the Ark Circus for new merchandise~~"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2307"
+    term_en: "Seasonal Legendary Creature"
+    definition_en: "Unlike the Creature Kings who guard their territories, Legendary Creatures may appear on the Karosia continent for various reasons. During the season, Little Rocks have the opportunity to befriend powerful seasonal Legendary Creatures."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2308"
+    term_en: "Encounter Creature"
+    definition_en: "Special creatures that only appear in the open world during a specific season. Trigger Seasonal Encounters through chain-capturing to potentially meet them! This season's encounter creatures include 8 types: Firemonkey, Fireworks Puff, Cheer Anemone, Radiant Didi, Cuckoo Hat, Jester Bean, Little Drum Elephant, and Marionette."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2309"
+    term_en: "Corrupted Bloodline"
+    definition_en: "Creatures from Seasonal Encounters have just escaped the Nightmare space and haven't shed the Nightmare's corruption. After weakening a creature's magic, some Nightmare energy may linger, forming a unique Corrupted Bloodline."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2310"
+    term_en: "Creature Personality"
+    definition_en: "Personality affects a creature's aptitude, providing a positive effect while always carrying a negative effect as well. Certain magical items are said to change the impact of a creature's personality."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2311"
+    term_en: "Creature Talent"
+    definition_en: "Talent determines which aptitudes a creature excels in. Having 3 stat bonuses is called 'Pretty Good Talent', and when a personality's positive effect overlaps with one of the 3 bonuses, it becomes 'Amazing Talent'."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2312"
+    term_en: "Pass Creature"
+    definition_en: "Obtain the current season's Pass Creature through the Seasonal Pass by getting fruits or Creature Eggs. By trading with friends or visiting their worlds to capture, you can also get the alternate form."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2313"
+    term_en: "Friendship Level"
+    definition_en: "Adventuring or battling alongside your favorite creature increases its friendship. When friendship reaches a certain level, you can give the creature a unique nickname just between you two."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2314"
+    term_en: "Exhaustion in Battle"
+    definition_en: "During battle, when a creature's mana is depleted, it becomes exhausted and returns to its Gulu Ball to rest. To protect their creatures' health, Mages consume their own mana."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2315"
+    term_en: "Enemy Action Count"
+    definition_en: "During battle, each action by either side counts as one 'turn'. In Rare Beast Flower and Legendary Creature battles, if you persistently don't act, enemies will also attack other participating Rocks."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2316"
+    term_en: "Matchmaking Challenge"
+    definition_en: "Before challenging a Legendary Creature, you can choose to match with Little Rocks from other worlds to jointly take on the powerful Legendary Creature."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2317"
+    term_en: "Shiny Mutant Creature"
+    definition_en: "When chain-capturing triggers a Rare Encounter, there's a chance to encounter an extremely rare Shiny Mutant Creature. While physically identical, their unique fur color makes them stand out among their kind."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2318"
+    term_en: "Seasonal Hall"
+    definition_en: "During the season, Little Rocks can visit the Ark Circus to assist in investigating magic fluctuations and Legendary Creatures. In this special space, purchase new collectibles and interact with various cute creatures."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2319"
+    term_en: "Exotic Bloodline Creature"
+    definition_en: "Exotic Bloodlines grant additional 'Exotic Skills' — due to bloodline mutations, creatures learn skills they normally couldn't. During Seasonal Encounters, Lucky Surprise Boxes may contain wild Exotic Bloodline Creatures."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2320"
+    term_en: "Furniture Merchant"
+    definition_en: "After reaching a certain Seasonal Commission progress, the mysterious Mage Gulala appears in the Seasonal Hall. Her furniture shop sells the most special decorations and furniture. After the season ends, Gulala temporarily leaves and returns with a new furniture set in the next season."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2321"
+    term_en: "Seasonal Token"
+    definition_en: "Seasonal Tokens can be obtained through Seasonal Assignments, Seasonal Battles, weekly Starlight Duel Cheer rewards, and weekly Shining Tournament challenges. This season, capturing Encounter Creatures and limited Shiny creatures also earns more tokens."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2322"
+    term_en: "Token Shop"
+    definition_en: "In the Token Shop, spend carnival tokens to exchange for random Seasonal Prismatic Creature Eggs, 8 rare Seasonal Encounter Creature Eggs, and creature training items. After exchanging all 'Seasonal Prismatic Creature Eggs', you can also infinitely exchange for 'Fun Balls' and 'Ark Marks'."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2323"
+    term_en: "Seasonal Commemorative Gulu Ball"
+    definition_en: "During the season, Little Rocks can obtain specially crafted seasonal Commemorative Gulu Balls. This season's special ball is the guaranteed-capture Fun Ball. Obtainable through Seasonal Assignments, raising Pass levels, Seasonal Battles, and purchasing from the Seasonal Token Shop and Ark Circus Exchange Shop."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2324"
+    term_en: "Surprise Encounter Creature"
+    definition_en: "Some encounter creatures have more special appearances. This season's Fireworks Puff, Radiant Didi, and Jester Bean require special methods to encounter during Seasonal Encounters. Perhaps they have something to do with the Lucky Surprise Boxes?"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2325"
+    term_en: "Seasonal Hall Collectibles"
+    definition_en: "During the season, Little Rocks can purchase brand-new outfits, emotes, and toys at the Ark Circus. Keep an eye on the Ark Circus for new merchandise~~"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2326"
+    term_en: "Seasonal Legendary Challenge"
+    definition_en: "After reaching a certain Seasonal Commission progress, the 'Ark Screen' Legendary Creature Challenge unlocks. Spend 'Contract Marks' or 'Ark Marks' to sign a contract with it. Don't miss the chance to befriend a Legendary Creature!"
+    alias_en: 'null'
+    category: "world"
+
+  # ==========================================================================
+  # Battle Mechanic Terms (desc_3003 ~ desc_3015)
+  # ==========================================================================
+
+  - uid: "desc_3003"
+    term_en: "Accumulate"
+    definition_en: "Can charge for one additional turn. The final skill gains +1 extra cast."
+    alias_en: 'null'
+    category: "mechanic"
+
+  - uid: "desc_3005"
+    term_en: "Hit Count"
+    definition_en: "Changes the number of consecutive hits. Only affects skills that have multi-hit mechanics."
+    alias_en: 'null'
+    category: "mechanic"
+
+  - uid: "desc_3006"
+    term_en: "Sandstorm"
+    definition_en: "When the weather is Sandstorm, both sides' Earth-type skill energy cost is halved."
+    alias_en: 'null'
+    category: "mechanic"
+
+  - uid: "desc_3007"
+    term_en: "Blizzard"
+    definition_en: "When the weather is Blizzard, both sides gain 2 stacks of Freeze at the end of each turn. (Ice-type creatures are immune to this effect.)"
+    alias_en: 'null'
+    category: "mechanic"
+
+  - uid: "desc_3008"
+    term_en: "Rain"
+    definition_en: "When the weather is Rain, both sides' Water-type skill power is increased by +75%."
+    alias_en: 'null'
+    category: "mechanic"
+
+  - uid: "desc_3009"
+    term_en: "Leave Field"
+    definition_en: "Leaving the field by actively switching creatures or triggering a forced-switch effect. (Excludes leaving due to exhaustion.)"
+    alias_en: 'null'
+    category: "mechanic"
+
+  - uid: "desc_3010"
+    term_en: "Mark"
+    definition_en: "Marks do not disappear when a creature leaves the field; the next creature to enter inherits the mark's effect. A creature can have at most 1 positive mark and 1 negative mark simultaneously."
+    alias_en: 'null'
+    category: "mechanic"
+
+  - uid: "desc_3011"
+    term_en: "Adapt"
+    definition_en: "After use, transforms into a random skill within a specified range, with energy cost -1. After using the random skill, reverts to the original skill."
+    alias_en: 'null'
+    category: "mechanic"
+
+  - uid: "desc_3012"
+    term_en: "Sprout Mark"
+    definition_en: "[Sprout Mark]: When Grass-type skills hit a creature holding this mark, additional effects are triggered. Inflicted by certain skills or abilities. Persists team-wide."
+    alias_en: '["Sprout Mark", "MarkType.sprout"]'
+    category: "mechanic"
+
+  - uid: "desc_3013"
+    term_en: "Apply Poison"
+    definition_en: "Using a skill with 'Apply Poison X' causes the target to gain X stacks of [Poison]."
+    alias_en: 'null'
+    category: "mechanic"
+
+  - uid: "desc_3014"
+    term_en: "Stat Buff"
+    definition_en: "A type of buff that increases Physical Attack, Magic Attack, Physical Defense, Magic Defense, or Speed."
+    alias_en: 'null'
+    category: "mechanic"
+
+  - uid: "desc_3015"
+    term_en: "Hybrid Bloodline"
+    definition_en: "A creature with a non-native bloodline, including non-native type bloodlines, Boss Bloodlines, Exotic Bloodlines, Corrupted Bloodlines, etc."
+    alias_en: 'null'
+    category: "mechanic"
+
+  # ==========================================================================
+  # Buff Terms (buff_*)
+  # ==========================================================================
+
+  - uid: "buff_attack"
+    term_en: "Physical ATK Up"
+    definition_en: "Physical Attack level increased. Each stack of [Stat Buff]: Physical ATK +10%. Paired with [Magic ATK Up], canceled by [Physical ATK Down]."
+    alias_en: '["ATK+", "BuffType.attack"]'
+    category: "mechanic"
+
+  - uid: "buff_cost_reduction"
+    term_en: "Cost Reduction"
+    definition_en: "Skill energy cost reduced. Each stack reduces energy cost by 1. Canceled by [Cost Increase]. Note: Universal skills (e.g. 'Concentrate') have a fixed 0 cost and are unaffected."
+    alias_en: '["costReduction", "BuffType.costReduction"]'
+    category: "mechanic"
+
+  - uid: "buff_defense"
+    term_en: "Physical DEF Up"
+    definition_en: "Physical Defense level increased. Each stack of [Stat Buff]: Physical DEF +10%. Paired with [Magic DEF Up], canceled by [Physical DEF Down]."
+    alias_en: '["DEF+", "BuffType.defense"]'
+    category: "mechanic"
+
+  - uid: "buff_hit_count"
+    term_en: "Hit Count Up"
+    definition_en: "Hit count increased. Each stack adds 1 hit. Affects the number of attacks in multi-hit skills. Canceled by [Hit Count Down]."
+    alias_en: '["hitCount", "BuffType.hitCount"]'
+    category: "mechanic"
+
+  - uid: "buff_hit_count_double"
+    term_en: "Hit Count Double"
+    definition_en: "Hit count +100% (Storm Eye effect). Different from [Hit Count Up]: this is a doubling bonus, not a flat count increase."
+    alias_en: '["hitCountDouble", "BuffType.hitCountDouble"]'
+    category: "mechanic"
+
+  - uid: "buff_initiative"
+    term_en: "Priority Up"
+    definition_en: "Priority value increased. Each stack of [Stat Buff]: Priority +1. Creatures with higher priority act first in a turn. Canceled by [Priority Down]. Note: different from [Speed Up] — Speed affects base action order, Priority is a direct order modifier."
+    alias_en: '["initiative", "BuffType.initiative"]'
+    category: "mechanic"
+
+  - uid: "buff_magic_attack"
+    term_en: "Magic ATK Up"
+    definition_en: "Magic Attack level increased. Each stack of [Stat Buff]: Magic ATK +10%. Paired with [Physical ATK Up], canceled by [Magic ATK Down]."
+    alias_en: '["MATK+", "BuffType.magicAttack"]'
+    category: "mechanic"
+
+  - uid: "buff_magic_defense"
+    term_en: "Magic DEF Up"
+    definition_en: "Magic Defense level increased. Each stack of [Stat Buff]: Magic DEF +10%. Paired with [Physical DEF Up], canceled by [Magic DEF Down]."
+    alias_en: '["MDEF+", "BuffType.magicDefense"]'
+    category: "mechanic"
+
+  - uid: "buff_power"
+    term_en: "Skill Power Up"
+    definition_en: "Skill power increased. Each stack adds a flat power value, applied directly to damage calculation. Different from [Skill Power % Up]: this is a flat bonus, not a percentage. Canceled by [Skill Power Down]."
+    alias_en: '["power", "BuffType.power"]'
+    category: "mechanic"
+
+  - uid: "buff_power_percent"
+    term_en: "Skill Power % Up"
+    definition_en: "Skill power increased by percentage. Each stack adds a percentage of skill power. Different from [Skill Power Up]: this is a percentage bonus, not a flat value. Uses the same icon as [Skill Power Up] (official has no separate icon)."
+    alias_en: '["powerPercent", "BuffType.powerPercent"]'
+    category: "mechanic"
+
+  - uid: "buff_speed"
+    term_en: "Speed Up"
+    definition_en: "Speed level increased. Each stack of [Stat Buff]: Speed +10%. Affects action order — faster creatures act first. Canceled by [Speed Down]."
+    alias_en: '["SPD+", "BuffType.speed"]'
+    category: "mechanic"
+
+  - uid: "buff_vampirism"
+    term_en: "Lifesteal"
+    definition_en: "When attacking, restore HP equal to a percentage of damage dealt. The lifesteal ratio is determined by the skill or ability."
+    alias_en: '["vampirism", "BuffType.vampirism"]'
+    category: "mechanic"
+
+  # ==========================================================================
+  # Debuff Terms (debuff_*)
+  # ==========================================================================
+
+  - uid: "debuff_attack_down"
+    term_en: "Physical ATK Down"
+    definition_en: "Physical Attack level decreased. Each stack of [Stat Buff]: Physical ATK -10%. Paired with [Physical ATK Up]."
+    alias_en: '["ATK-", "BuffType.attackDown"]'
+    category: "mechanic"
+
+  - uid: "debuff_cost_increase"
+    term_en: "Cost Increase"
+    definition_en: "Skill energy cost increased. Each stack adds 1 energy cost. Paired with [Cost Reduction]. Note: Universal skills (e.g. 'Concentrate') have a fixed 0 cost and are unaffected."
+    alias_en: '["costIncrease", "BuffType.costIncrease"]'
+    category: "mechanic"
+
+  - uid: "debuff_defense_down"
+    term_en: "Physical DEF Down"
+    definition_en: "Physical Defense level decreased. Each stack of [Stat Buff]: Physical DEF -10%. Paired with [Physical DEF Up]."
+    alias_en: '["DEF-", "BuffType.defenseDown"]'
+    category: "mechanic"
+
+  - uid: "debuff_hit_count_down"
+    term_en: "Hit Count Down"
+    definition_en: "Hit count decreased. Each stack reduces hit count by 1. Affects the number of attacks in multi-hit skills. Paired with [Hit Count Up]."
+    alias_en: '["hitCountDown", "BuffType.hitCountDown"]'
+    category: "mechanic"
+
+  - uid: "debuff_initiative_down"
+    term_en: "Priority Down"
+    definition_en: "Priority value decreased. Each stack: Priority -1. Canceled by [Priority Up]. Note: different from [Speed Down] — Speed affects base action order, Priority is a direct order modifier."
+    alias_en: '["initiativeDown", "BuffType.initiativeDown"]'
+    category: "mechanic"
+
+  - uid: "debuff_magic_attack_down"
+    term_en: "Magic ATK Down"
+    definition_en: "Magic Attack level decreased. Each stack of [Stat Buff]: Magic ATK -10%. Paired with [Magic ATK Up]."
+    alias_en: '["MATK-", "BuffType.magicAttackDown"]'
+    category: "mechanic"
+
+  - uid: "debuff_magic_defense_down"
+    term_en: "Magic DEF Down"
+    definition_en: "Magic Defense level decreased. Each stack of [Stat Buff]: Magic DEF -10%. Paired with [Magic DEF Up]."
+    alias_en: '["MDEF-", "BuffType.magicDefenseDown"]'
+    category: "mechanic"
+
+  - uid: "debuff_power_down"
+    term_en: "Skill Power Down"
+    definition_en: "Skill power decreased. Each stack reduces a flat power value, applied directly to damage calculation. Paired with [Skill Power Up]."
+    alias_en: '["powerDown", "BuffType.powerDown"]'
+    category: "mechanic"
+
+  - uid: "debuff_speed_down"
+    term_en: "Speed Down"
+    definition_en: "Speed level decreased. Each stack of [Stat Buff]: Speed -10%. Affects action order — slower creatures act last. Paired with [Speed Up]."
+    alias_en: '["SPD-", "BuffType.speedDown"]'
+    category: "mechanic"
+
+  # ==========================================================================
+  # Special Mechanic Terms
+  # ==========================================================================
+
+  - uid: "choice"
+    term_en: "Choice"
+    definition_en: "Choose 1 of 2 effects to use. (Both effects are treated as the same skill, recorded as 'Light' and 'Dark' respectively.)"
+    alias_en: '["Two-Choice", "LightDarkChoice"]'
+    category: "mechanic"
+
+  - uid: "dark"
+    term_en: "Dark"
+    definition_en: "The 2nd effect branch of a [Choice] skill. Paired with 'Light'. Using both Light and Dark effects once counts as one complete use of the skill (e.g., the 'Cat Spirit's Gift' ability triggers based on this)."
+    alias_en: '["Dark Side", "Back Effect"]'
+    category: "mechanic"
+
+  - uid: "dark_surge"
+    term_en: "Surge Mark"
+    definition_en: "Negative [Mark]. When a creature with this mark leaves the field, each stack grants the incoming creature 5 random stacks of Stat Debuffs. Can be applied via 'Spinning' skill or by the 'Curse' trait when hit by skills. Mark persists: layers are retained after triggering. Different from [Induction]: Induction is not a mark (independent negative effect), bursts at 2 stacks (consuming 2 layers to deal damage); Surge Mark is a true mark, triggers on switch-out without consuming layers."
+    alias_en: '["Dark Surge"]'
+    category: "mechanic"
+
+  - uid: "electric_induction"
+    term_en: "Induction"
+    definition_en: "Negative effect (not a Mark). When gaining 2 stacks of Induction, immediately take Electric damage equal to 25% max HP and lose 2 stacks. Electric-type creatures are immune to this damage (but still accumulate Induction). Applied via skills like 'Energize'. Note: Induction is not a [Mark] — it is an independent negative effect that consumes stacks upon bursting (2 stacks per burst). Different from [Surge Mark]: Surge Mark is a persistent team-wide mark that triggers on switch-out without consuming layers."
+    alias_en: '["Electric Induction", "MarkType.electricInduction"]'
+    category: "mechanic"
+
+  - uid: "light"
+    term_en: "Light"
+    definition_en: "The 1st effect branch of a [Choice] skill. Paired with 'Dark'. Using both Light and Dark effects once counts as one complete use of the skill (e.g., the 'Cat Spirit's Gift' ability triggers based on this)."
+    alias_en: '["Light Side", "Front Effect"]'
+    category: "mechanic"
+
+  - uid: "thunder_weather"
+    term_en: "Thunder"
+    definition_en: "One of the weather types, triggered by skills like 'Thunderclap', lasting 8 turns. During Thunder weather, Electric-type skill power +50%. Mechanics related to Thunder weather include Induction bursts (Electric damage)."
+    alias_en: '["Thunder Weather", "Thunderstorm"]'
+    category: "mechanic"

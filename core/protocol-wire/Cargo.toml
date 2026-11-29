@@ -1,0 +1,32 @@
+[package]
+name = "protocol-wire"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+description = "Loy Showdown · 洛奕对战平台 — 参考口径/BE21 协议数据提取（纯逻辑层，零平台依赖）"
+
+[dependencies]
+# 注：私有发行版另有协议解密所需的加密原语依赖；公开版**不含**协议解密实现
+# （见根目录 `NOTICE.md`），故此处不声明这些依赖。
+
+# 模板表（`layouts/*.json`）只读解析：JSON 反序列化用 serde / serde_json，
+# 与 core/wasm 同口径（先例：core/wasm/Cargo.toml）。版本同取 core/Cargo.lock
+# 已锁定版本（serde 1.0.229 / serde_json 1.0.151），不新增未锁依赖。
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# 尾块指纹 `tail_sha256`（与 Python `hashlib.sha256(tail).hexdigest()` 同口径）；
+# 版本同取 core/Cargo.lock 已锁定版本（sha2 0.10.9）。
+sha2 = "0.10"
+
+# ADR-308：语料层 B（`battle_replay/v1`）的明文载荷编码。
+# 版本同取 core/Cargo.lock 已锁定版本（base64 0.22.1，core/ffi、core/wasm 同款），
+# 不新增未锁依赖。
+base64 = "0.22"
+
+# 性格 / 血脉中文名：`lineup-code` 是这两张表的唯一真相源（L1-016 单点），
+# 本 crate 只读、不复刻。该 crate 零内部依赖 ⇒ 不构成依赖环。
+loy-showdown-lineup-code = { path = "../lineup-code" }
+
+[dev-dependencies]

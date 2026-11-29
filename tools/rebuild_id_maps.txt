@@ -1,0 +1,22 @@
+读取到 375 pets, 496 skills
+旧映射表: game_pet_id_map=588 行, game_skill_id_map=660 行
+  旧 game_base_conf_id 范围: 3001 ~ 19000006
+  旧 game_skill_id 范围: 200073 ~ 7999999
+已清空映射表
+重建 game_pet_id_map: 579 行, 跳过 0 个形态
+重建 game_skill_id_map: 649 行, 跳过 0 个技能
+已提交事务
+
+=== 重建结果 ===
+game_pet_id_map: 588 -> 579 行
+  game_base_conf_id 范围: 3001~19000006 -> 3001~19000006
+game_skill_id_map: 660 -> 649 行
+  game_skill_id 范围: 200073~7999999 -> 200073~7999999
+
+=== 验证用户报告的 6 个 ID ===
+  game_base_conf_id=3735 -> local_pet_form_id=494 (机幕方舟, pokedex_no=350)
+  game_base_conf_id=3683 -> local_pet_form_id=511 (咕咕帽, pokedex_no=367)
+  game_base_conf_id=3489 -> local_pet_form_id=508 (小丑公爵, pokedex_no=364)
+  game_base_conf_id=3709 -> local_pet_form_id=516 (巨鼓象, pokedex_no=372)
+  game_base_conf_id=3235 -> local_pet_form_id=518 (帅帅魔偶, pokedex_no=374)
+  game_base_conf_id=3660 -> local_pet_form_id=505 (加油蟹, pokedex_no=361)

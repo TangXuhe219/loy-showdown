@@ -1,0 +1,3428 @@
+{
+  "1.33": {
+    "largest": "regions_pc_1_33(2048x1536).json",
+    "regions": {
+      "ally_hp_percent": {
+        "w": 0.1022,
+        "h": 0.0131,
+        "rot": 0.0,
+        "cx": 0.1077,
+        "cy": 0.07415,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "ally_pet_avatar": {
+        "w": 0.0415,
+        "h": 0.0602,
+        "rot": 0.0,
+        "cx": 0.03745,
+        "cy": 0.0601,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "ally_pet_energy": {
+        "w": 0.0253,
+        "h": 0.0145,
+        "rot": 0.0,
+        "cx": 0.14305,
+        "cy": 0.09365,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "ally_pet_name": {
+        "w": 0.0636,
+        "h": 0.0184,
+        "rot": 0.0,
+        "cx": 0.0909,
+        "cy": 0.0543,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_ally_hp_percent": {
+        "w": 0.1003,
+        "h": 0.0139,
+        "rot": 0.0,
+        "cx": 0.10825,
+        "cy": 0.07395,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_ally_pet_avatar": {
+        "w": 0.0394,
+        "h": 0.0569,
+        "rot": 0.0,
+        "cx": 0.04,
+        "cy": 0.05955,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_ally_pet_energy": {
+        "w": 0.0251,
+        "h": 0.0159,
+        "rot": 0.0,
+        "cx": 0.14345,
+        "cy": 0.09345,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_ally_pet_name": {
+        "w": 0.0686,
+        "h": 0.0191,
+        "rot": 0.0,
+        "cx": 0.0945,
+        "cy": 0.05305,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_enemy_hp_percent": {
+        "w": 0.1002,
+        "h": 0.0137,
+        "rot": 0.0,
+        "cx": 0.0778,
+        "cy": 0.07395,
+        "side": "right",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_enemy_pet_avatar": {
+        "w": 0.0376,
+        "h": 0.054,
+        "rot": 0.0,
+        "cx": 0.1465,
+        "cy": 0.0613,
+        "side": "right",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_enemy_pet_energy": {
+        "w": 0.0253,
+        "h": 0.0159,
+        "rot": 0.0,
+        "cx": 0.11305,
+        "cy": 0.09365,
+        "side": "right",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_enemy_pet_name": {
+        "w": 0.0652,
+        "h": 0.0169,
+        "rot": 0.0,
+        "cx": 0.0933,
+        "cy": 0.05285,
+        "side": "right",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_skill_1_damage": {
+        "w": 0.0535,
+        "h": 0.0149,
+        "rot": 0.0,
+        "cx": 0.20105,
+        "cy": 0.42845,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_skill_1_name": {
+        "w": 0.05705,
+        "h": 0.01675,
+        "rot": 0.0,
+        "cx": 0.188125,
+        "cy": 0.443975,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_skill_2_damage": {
+        "w": 0.0518,
+        "h": 0.0152,
+        "rot": -7.11,
+        "cx": 0.1841,
+        "cy": 0.5222,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_skill_2_name": {
+        "w": 0.0546,
+        "h": 0.01775,
+        "rot": -6.0,
+        "cx": 0.1724,
+        "cy": 0.539875,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_skill_3_damage": {
+        "w": 0.0514,
+        "h": 0.0149,
+        "rot": -14.26,
+        "cx": 0.194,
+        "cy": 0.61755,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_skill_3_name": {
+        "w": 0.0536,
+        "h": 0.017,
+        "rot": -14.3,
+        "cx": 0.1847,
+        "cy": 0.6378,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_skill_4_damage": {
+        "w": 0.0536,
+        "h": 0.0148,
+        "rot": -20.0,
+        "cx": 0.2309,
+        "cy": 0.7013,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_skill_4_name": {
+        "w": 0.0537,
+        "h": 0.0186,
+        "rot": -20.2,
+        "cx": 0.22255,
+        "cy": 0.7221,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_skill_5_damage": {
+        "w": 0.0546,
+        "h": 0.0154,
+        "rot": 0.0,
+        "cx": 0.2876,
+        "cy": 0.4782,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_skill_5_name": {
+        "w": 0.0547,
+        "h": 0.01735,
+        "rot": 0.0,
+        "cx": 0.27405,
+        "cy": 0.493475,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_skill_6_damage": {
+        "w": 0.0553,
+        "h": 0.0153,
+        "rot": -7.59,
+        "cx": 0.28045,
+        "cy": 0.57085,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_skill_6_name": {
+        "w": 0.0543,
+        "h": 0.016,
+        "rot": -7.1,
+        "cx": 0.2685,
+        "cy": 0.5886,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_skill_7_damage": {
+        "w": 0.0546,
+        "h": 0.0144,
+        "rot": -15.16,
+        "cx": 0.3162,
+        "cy": 0.6502,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_skill_7_name": {
+        "w": 0.0527,
+        "h": 0.0175,
+        "rot": -15.78,
+        "cx": 0.30615,
+        "cy": 0.66995,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "enemy_hp_percent": {
+        "w": 0.0991,
+        "h": 0.0142,
+        "rot": 0.0,
+        "cx": 0.07745,
+        "cy": 0.0743,
+        "side": "right",
+        "banner": false,
+        "n": 2
+      },
+      "enemy_pet_avatar": {
+        "w": 0.0445,
+        "h": 0.06,
+        "rot": 0.0,
+        "cx": 0.14795,
+        "cy": 0.0625,
+        "side": "right",
+        "banner": false,
+        "n": 2
+      },
+      "enemy_pet_energy": {
+        "w": 0.0254,
+        "h": 0.0163,
+        "rot": 0.0,
+        "cx": 0.1132,
+        "cy": 0.09415,
+        "side": "right",
+        "banner": false,
+        "n": 2
+      },
+      "enemy_pet_name": {
+        "w": 0.067,
+        "h": 0.0187,
+        "rot": 0.0,
+        "cx": 0.092,
+        "cy": 0.05305,
+        "side": "right",
+        "banner": false,
+        "n": 2
+      },
+      "left_pet_1_avatar": {
+        "w": 0.044,
+        "h": 0.0628,
+        "rot": 0.0,
+        "cx": 0.0798,
+        "cy": 0.1876,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "left_pet_2_avatar": {
+        "w": 0.0432,
+        "h": 0.063,
+        "rot": 0.0,
+        "cx": 0.0798,
+        "cy": 0.2559,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "left_pet_3_avatar": {
+        "w": 0.0429,
+        "h": 0.0626,
+        "rot": 0.0,
+        "cx": 0.08005,
+        "cy": 0.3238,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "left_pet_4_avatar": {
+        "w": 0.0436,
+        "h": 0.0628,
+        "rot": 0.0,
+        "cx": 0.0808,
+        "cy": 0.3926,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "left_pet_5_avatar": {
+        "w": 0.0461,
+        "h": 0.0612,
+        "rot": 0.0,
+        "cx": 0.07915,
+        "cy": 0.4606,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "left_pet_6_avatar": {
+        "w": 0.0434,
+        "h": 0.0605,
+        "rot": 0.0,
+        "cx": 0.0797,
+        "cy": 0.52925,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "left_player_rank": {
+        "w": 0.0651,
+        "h": 0.0263,
+        "rot": 0.0,
+        "cx": 0.34655,
+        "cy": 0.06425,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "player_id": {
+        "w": 0.0943,
+        "h": 0.0257,
+        "rot": 0.0,
+        "cx": 0.08545,
+        "cy": 0.98485,
+        "side": "right",
+        "banner": false,
+        "n": 2
+      },
+      "region_54": {
+        "w": 0.2338,
+        "h": 0.1178,
+        "rot": 0.0,
+        "cx": 0.1188,
+        "cy": 0.1635,
+        "side": "left",
+        "banner": true
+      },
+      "region_54_mirror": {
+        "w": 0.2456,
+        "h": 0.1178,
+        "rot": 0.0,
+        "cx": 0.1247,
+        "cy": 0.1626,
+        "side": "right",
+        "banner": true
+      },
+      "region_56": {
+        "w": 0.2953,
+        "h": 0.1178,
+        "rot": 0.0,
+        "cx": 0.14765,
+        "cy": 0.1619,
+        "side": "left",
+        "banner": true
+      },
+      "region_56_mirror": {
+        "w": 0.2953,
+        "h": 0.1178,
+        "rot": 0.0,
+        "cx": 0.14765,
+        "cy": 0.1619,
+        "side": "right",
+        "banner": true
+      },
+      "right_pet_1_avatar": {
+        "w": 0.044,
+        "h": 0.0628,
+        "rot": 0.0,
+        "cx": 0.0797,
+        "cy": 0.1876,
+        "side": "right",
+        "banner": false,
+        "n": 2
+      },
+      "right_pet_2_avatar": {
+        "w": 0.0432,
+        "h": 0.063,
+        "rot": 0.0,
+        "cx": 0.0798,
+        "cy": 0.2559,
+        "side": "right",
+        "banner": false,
+        "n": 2
+      },
+      "right_pet_3_avatar": {
+        "w": 0.0429,
+        "h": 0.0626,
+        "rot": 0.0,
+        "cx": 0.08005,
+        "cy": 0.3238,
+        "side": "right",
+        "banner": false,
+        "n": 2
+      },
+      "right_pet_4_avatar": {
+        "w": 0.0436,
+        "h": 0.0628,
+        "rot": 0.0,
+        "cx": 0.0808,
+        "cy": 0.3926,
+        "side": "right",
+        "banner": false,
+        "n": 2
+      },
+      "right_pet_5_avatar": {
+        "w": 0.0461,
+        "h": 0.0612,
+        "rot": 0.0,
+        "cx": 0.07915,
+        "cy": 0.4606,
+        "side": "right",
+        "banner": false,
+        "n": 2
+      },
+      "right_pet_6_avatar": {
+        "w": 0.0434,
+        "h": 0.0605,
+        "rot": 0.0,
+        "cx": 0.0796,
+        "cy": 0.52925,
+        "side": "right",
+        "banner": false,
+        "n": 2
+      },
+      "right_player_rank": {
+        "w": 0.0651,
+        "h": 0.0263,
+        "rot": 0.0,
+        "cx": 0.34655,
+        "cy": 0.06425,
+        "side": "right",
+        "banner": false,
+        "n": 2
+      },
+      "skill_1_damage": {
+        "w": 0.0546,
+        "h": 0.0155,
+        "rot": 0.0,
+        "cx": 0.2017,
+        "cy": 0.42845,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "skill_1_name": {
+        "w": 0.0573,
+        "h": 0.01745,
+        "rot": 0.0,
+        "cx": 0.18795,
+        "cy": 0.444125,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "skill_2_damage": {
+        "w": 0.0537,
+        "h": 0.0155,
+        "rot": -7.1,
+        "cx": 0.18435,
+        "cy": 0.52175,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "skill_2_name": {
+        "w": 0.0557,
+        "h": 0.0181,
+        "rot": -7.33,
+        "cx": 0.17215,
+        "cy": 0.54035,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "skill_3_damage": {
+        "w": 0.0543,
+        "h": 0.015,
+        "rot": -15.89,
+        "cx": 0.19465,
+        "cy": 0.6177,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "skill_3_name": {
+        "w": 0.056,
+        "h": 0.0182,
+        "rot": -14.32,
+        "cx": 0.1839,
+        "cy": 0.6373,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "skill_4_damage": {
+        "w": 0.0539,
+        "h": 0.0138,
+        "rot": -20.9,
+        "cx": 0.23055,
+        "cy": 0.7016,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "skill_4_name": {
+        "w": 0.0549,
+        "h": 0.0172,
+        "rot": -21.1,
+        "cx": 0.22275,
+        "cy": 0.7226,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      }
+    }
+  },
+  "1.60": {
+    "largest": "regions_pc_1_60(2560x1600).json",
+    "regions": {
+      "ally_hp_percent": {
+        "w": 0.1003,
+        "h": 0.0172,
+        "rot": 0.0,
+        "cx": 0.10725,
+        "cy": 0.0765,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "ally_pet_avatar": {
+        "w": 0.0401,
+        "h": 0.069,
+        "rot": 0.0,
+        "cx": 0.03845,
+        "cy": 0.0581,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "ally_pet_energy": {
+        "w": 0.0248,
+        "h": 0.0181,
+        "rot": 0.0,
+        "cx": 0.1429,
+        "cy": 0.10035,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "ally_pet_name": {
+        "w": 0.0657,
+        "h": 0.0206,
+        "rot": 0.0,
+        "cx": 0.09195,
+        "cy": 0.0534,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_ally_hp_percent": {
+        "w": 0.1001,
+        "h": 0.0171,
+        "rot": 0.0,
+        "cx": 0.10805,
+        "cy": 0.07605,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_ally_pet_avatar": {
+        "w": 0.0383,
+        "h": 0.0692,
+        "rot": 0.0,
+        "cx": 0.03965,
+        "cy": 0.061,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_ally_pet_energy": {
+        "w": 0.025,
+        "h": 0.0197,
+        "rot": 0.0,
+        "cx": 0.1434,
+        "cy": 0.10065,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_ally_pet_name": {
+        "w": 0.069,
+        "h": 0.0205,
+        "rot": 0.0,
+        "cx": 0.0944,
+        "cy": 0.05325,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_enemy_hp_percent": {
+        "w": 0.1007,
+        "h": 0.0163,
+        "rot": 0.0,
+        "cx": 0.07755,
+        "cy": 0.07655,
+        "side": "right",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_enemy_pet_avatar": {
+        "w": 0.0406,
+        "h": 0.0683,
+        "rot": 0.0,
+        "cx": 0.1454,
+        "cy": 0.06115,
+        "side": "right",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_enemy_pet_energy": {
+        "w": 0.025,
+        "h": 0.0194,
+        "rot": 0.0,
+        "cx": 0.1131,
+        "cy": 0.1007,
+        "side": "right",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_enemy_pet_name": {
+        "w": 0.0661,
+        "h": 0.0202,
+        "rot": 0.0,
+        "cx": 0.09285,
+        "cy": 0.0529,
+        "side": "right",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_skill_1_damage": {
+        "w": 0.0553,
+        "h": 0.0179,
+        "rot": 0.0,
+        "cx": 0.20245,
+        "cy": 0.41385,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_skill_1_name": {
+        "w": 0.05565,
+        "h": 0.02055,
+        "rot": 0.0,
+        "cx": 0.187875,
+        "cy": 0.432775,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_skill_2_damage": {
+        "w": 0.0539,
+        "h": 0.0178,
+        "rot": -7.11,
+        "cx": 0.18395,
+        "cy": 0.5267,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_skill_2_name": {
+        "w": 0.05565,
+        "h": 0.02015,
+        "rot": -6.0,
+        "cx": 0.172025,
+        "cy": 0.548475,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_skill_3_damage": {
+        "w": 0.054,
+        "h": 0.0175,
+        "rot": -14.26,
+        "cx": 0.1945,
+        "cy": 0.64155,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_skill_3_name": {
+        "w": 0.0553,
+        "h": 0.0197,
+        "rot": -14.3,
+        "cx": 0.1841,
+        "cy": 0.6657,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_skill_4_damage": {
+        "w": 0.0545,
+        "h": 0.0178,
+        "rot": -20.0,
+        "cx": 0.23115,
+        "cy": 0.7411,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_skill_4_name": {
+        "w": 0.05435,
+        "h": 0.02145,
+        "rot": -20.2,
+        "cx": 0.221975,
+        "cy": 0.766725,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_skill_5_damage": {
+        "w": 0.0553,
+        "h": 0.0183,
+        "rot": 0.0,
+        "cx": 0.28795,
+        "cy": 0.47365,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_skill_5_name": {
+        "w": 0.05515,
+        "h": 0.0202,
+        "rot": 0.0,
+        "cx": 0.273675,
+        "cy": 0.4932,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_skill_6_damage": {
+        "w": 0.0565,
+        "h": 0.0188,
+        "rot": -7.59,
+        "cx": 0.28085,
+        "cy": 0.585,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_skill_6_name": {
+        "w": 0.0552,
+        "h": 0.02075,
+        "rot": -7.1,
+        "cx": 0.2678,
+        "cy": 0.607425,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_skill_7_damage": {
+        "w": 0.0569,
+        "h": 0.0173,
+        "rot": -15.16,
+        "cx": 0.31685,
+        "cy": 0.68005,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_skill_7_name": {
+        "w": 0.05575,
+        "h": 0.0205,
+        "rot": -14.32,
+        "cx": 0.305875,
+        "cy": 0.70415,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "enemy_hp_percent": {
+        "w": 0.1004,
+        "h": 0.0155,
+        "rot": 0.0,
+        "cx": 0.0775,
+        "cy": 0.07625,
+        "side": "right",
+        "banner": false,
+        "n": 2
+      },
+      "enemy_pet_avatar": {
+        "w": 0.0419,
+        "h": 0.0669,
+        "rot": 0.0,
+        "cx": 0.14575,
+        "cy": 0.06205,
+        "side": "right",
+        "banner": false,
+        "n": 2
+      },
+      "enemy_pet_energy": {
+        "w": 0.0253,
+        "h": 0.0189,
+        "rot": 0.0,
+        "cx": 0.11325,
+        "cy": 0.10115,
+        "side": "right",
+        "banner": false,
+        "n": 2
+      },
+      "enemy_pet_name": {
+        "w": 0.0696,
+        "h": 0.0205,
+        "rot": 0.0,
+        "cx": 0.0911,
+        "cy": 0.05345,
+        "side": "right",
+        "banner": false,
+        "n": 2
+      },
+      "left_pet_1_avatar": {
+        "w": 0.0424,
+        "h": 0.0714,
+        "rot": 0.0,
+        "cx": 0.0798,
+        "cy": 0.2245,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "left_pet_2_avatar": {
+        "w": 0.0407,
+        "h": 0.0738,
+        "rot": 0.0,
+        "cx": 0.08065,
+        "cy": 0.3055,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "left_pet_3_avatar": {
+        "w": 0.0407,
+        "h": 0.0703,
+        "rot": 0.0,
+        "cx": 0.07965,
+        "cy": 0.38875,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "left_pet_4_avatar": {
+        "w": 0.0424,
+        "h": 0.0715,
+        "rot": 0.0,
+        "cx": 0.08,
+        "cy": 0.47185,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "left_pet_5_avatar": {
+        "w": 0.0409,
+        "h": 0.07,
+        "rot": 0.0,
+        "cx": 0.07995,
+        "cy": 0.5525,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "left_pet_6_avatar": {
+        "w": 0.0409,
+        "h": 0.0714,
+        "rot": 0.0,
+        "cx": 0.07995,
+        "cy": 0.6356,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "left_player_rank": {
+        "w": 0.0689,
+        "h": 0.0231,
+        "rot": 0.0,
+        "cx": 0.34855,
+        "cy": 0.07495,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "player_id": {
+        "w": 0.0943,
+        "h": 0.0257,
+        "rot": 0.0,
+        "cx": 0.08545,
+        "cy": 0.98485,
+        "side": "right",
+        "banner": false,
+        "n": 2
+      },
+      "region_54": {
+        "w": 0.2772,
+        "h": 0.1178,
+        "rot": 0.0,
+        "cx": 0.1386,
+        "cy": 0.1845,
+        "side": "left",
+        "banner": true
+      },
+      "region_54_mirror": {
+        "w": 0.2747,
+        "h": 0.1178,
+        "rot": 0.0,
+        "cx": 0.13735,
+        "cy": 0.1801,
+        "side": "right",
+        "banner": true
+      },
+      "region_56": {
+        "w": 0.2821,
+        "h": 0.1178,
+        "rot": 0.0,
+        "cx": 0.14105,
+        "cy": 0.183,
+        "side": "left",
+        "banner": true
+      },
+      "region_56_mirror": {
+        "w": 0.2821,
+        "h": 0.1178,
+        "rot": 0.0,
+        "cx": 0.14105,
+        "cy": 0.1789,
+        "side": "right",
+        "banner": true
+      },
+      "right_pet_1_avatar": {
+        "w": 0.0424,
+        "h": 0.0714,
+        "rot": 0.0,
+        "cx": 0.0798,
+        "cy": 0.2245,
+        "side": "right",
+        "banner": false,
+        "n": 2
+      },
+      "right_pet_2_avatar": {
+        "w": 0.0407,
+        "h": 0.0738,
+        "rot": 0.0,
+        "cx": 0.08065,
+        "cy": 0.3055,
+        "side": "right",
+        "banner": false,
+        "n": 2
+      },
+      "right_pet_3_avatar": {
+        "w": 0.0407,
+        "h": 0.0703,
+        "rot": 0.0,
+        "cx": 0.07965,
+        "cy": 0.38875,
+        "side": "right",
+        "banner": false,
+        "n": 2
+      },
+      "right_pet_4_avatar": {
+        "w": 0.0424,
+        "h": 0.0715,
+        "rot": 0.0,
+        "cx": 0.08,
+        "cy": 0.47185,
+        "side": "right",
+        "banner": false,
+        "n": 2
+      },
+      "right_pet_5_avatar": {
+        "w": 0.0409,
+        "h": 0.07,
+        "rot": 0.0,
+        "cx": 0.08005,
+        "cy": 0.5525,
+        "side": "right",
+        "banner": false,
+        "n": 2
+      },
+      "right_pet_6_avatar": {
+        "w": 0.0409,
+        "h": 0.0714,
+        "rot": 0.0,
+        "cx": 0.07995,
+        "cy": 0.6356,
+        "side": "right",
+        "banner": false,
+        "n": 2
+      },
+      "right_player_rank": {
+        "w": 0.0689,
+        "h": 0.0231,
+        "rot": 0.0,
+        "cx": 0.34855,
+        "cy": 0.07495,
+        "side": "right",
+        "banner": false,
+        "n": 2
+      },
+      "skill_1_damage": {
+        "w": 0.054,
+        "h": 0.01655,
+        "rot": 0.0,
+        "cx": 0.2014,
+        "cy": 0.421225,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "skill_1_name": {
+        "w": 0.0564,
+        "h": 0.0187,
+        "rot": 0.0,
+        "cx": 0.1878,
+        "cy": 0.4389,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "skill_2_damage": {
+        "w": 0.0537,
+        "h": 0.01635,
+        "rot": -7.1,
+        "cx": 0.1842,
+        "cy": 0.524425,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "skill_2_name": {
+        "w": 0.05585,
+        "h": 0.0197,
+        "rot": -7.33,
+        "cx": 0.171975,
+        "cy": 0.54425,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "skill_3_damage": {
+        "w": 0.0552,
+        "h": 0.01655,
+        "rot": -15.89,
+        "cx": 0.1949,
+        "cy": 0.629575,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "skill_3_name": {
+        "w": 0.05645,
+        "h": 0.01975,
+        "rot": -14.32,
+        "cx": 0.183725,
+        "cy": 0.651525,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "skill_4_damage": {
+        "w": 0.0539,
+        "h": 0.01565,
+        "rot": -20.9,
+        "cx": 0.2307,
+        "cy": 0.721325,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "skill_4_name": {
+        "w": 0.0557,
+        "h": 0.01895,
+        "rot": -21.1,
+        "cx": 0.22225,
+        "cy": 0.745125,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      }
+    }
+  },
+  "1.77": {
+    "largest": "regions_pc_1_77(1360x768).json",
+    "regions": {
+      "ally_hp_percent": {
+        "w": 0.1004,
+        "h": 0.0175,
+        "rot": 0.0,
+        "cx": 0.1075,
+        "cy": 0.07845,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "ally_pet_avatar": {
+        "w": 0.0404,
+        "h": 0.0779,
+        "rot": 0.0,
+        "cx": 0.0383,
+        "cy": 0.05895,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "ally_pet_energy": {
+        "w": 0.0249,
+        "h": 0.0212,
+        "rot": 0.0,
+        "cx": 0.14315,
+        "cy": 0.1048,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "ally_pet_name": {
+        "w": 0.0661,
+        "h": 0.024,
+        "rot": 0.0,
+        "cx": 0.09195,
+        "cy": 0.0531,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_ally_hp_percent": {
+        "w": 0.1001,
+        "h": 0.0171,
+        "rot": 0.0,
+        "cx": 0.10805,
+        "cy": 0.07865,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_ally_pet_avatar": {
+        "w": 0.0403,
+        "h": 0.0741,
+        "rot": 0.0,
+        "cx": 0.03855,
+        "cy": 0.05845,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_ally_pet_energy": {
+        "w": 0.025,
+        "h": 0.0197,
+        "rot": 0.0,
+        "cx": 0.1439,
+        "cy": 0.10465,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_ally_pet_name": {
+        "w": 0.0704,
+        "h": 0.0231,
+        "rot": 0.0,
+        "cx": 0.0951,
+        "cy": 0.05315,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_enemy_hp_percent": {
+        "w": 0.1003,
+        "h": 0.0196,
+        "rot": 0.0,
+        "cx": 0.07775,
+        "cy": 0.0782,
+        "side": "right",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_enemy_pet_avatar": {
+        "w": 0.0403,
+        "h": 0.0754,
+        "rot": 0.0,
+        "cx": 0.14565,
+        "cy": 0.0633,
+        "side": "right",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_enemy_pet_energy": {
+        "w": 0.0256,
+        "h": 0.0219,
+        "rot": 0.0,
+        "cx": 0.1131,
+        "cy": 0.10495,
+        "side": "right",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_enemy_pet_name": {
+        "w": 0.0685,
+        "h": 0.0241,
+        "rot": 0.0,
+        "cx": 0.09175,
+        "cy": 0.05215,
+        "side": "right",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_skill_1_damage": {
+        "w": 0.0554,
+        "h": 0.0211,
+        "rot": 0.0,
+        "cx": 0.2022,
+        "cy": 0.40375,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_skill_1_name": {
+        "w": 0.0558,
+        "h": 0.0246,
+        "rot": 0.0,
+        "cx": 0.1881,
+        "cy": 0.4255,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_skill_2_damage": {
+        "w": 0.054,
+        "h": 0.0208,
+        "rot": -7.11,
+        "cx": 0.184,
+        "cy": 0.5296,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_skill_2_name": {
+        "w": 0.0563,
+        "h": 0.023,
+        "rot": -6.0,
+        "cx": 0.17235,
+        "cy": 0.554,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_skill_3_damage": {
+        "w": 0.0569,
+        "h": 0.0209,
+        "rot": -14.26,
+        "cx": 0.19535,
+        "cy": 0.65595,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_skill_3_name": {
+        "w": 0.057,
+        "h": 0.0232,
+        "rot": -14.3,
+        "cx": 0.1849,
+        "cy": 0.683,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_skill_4_damage": {
+        "w": 0.0559,
+        "h": 0.0205,
+        "rot": -20.0,
+        "cx": 0.23165,
+        "cy": 0.76645,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_skill_4_name": {
+        "w": 0.0546,
+        "h": 0.0239,
+        "rot": -20.2,
+        "cx": 0.222,
+        "cy": 0.79625,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_skill_5_damage": {
+        "w": 0.055,
+        "h": 0.0206,
+        "rot": 0.0,
+        "cx": 0.2879,
+        "cy": 0.4701,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_skill_5_name": {
+        "w": 0.0561,
+        "h": 0.0241,
+        "rot": 0.0,
+        "cx": 0.27425,
+        "cy": 0.49235,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_skill_6_damage": {
+        "w": 0.0559,
+        "h": 0.0213,
+        "rot": -7.59,
+        "cx": 0.28085,
+        "cy": 0.59445,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_skill_6_name": {
+        "w": 0.0555,
+        "h": 0.0247,
+        "rot": -7.1,
+        "cx": 0.26815,
+        "cy": 0.61785,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_skill_7_damage": {
+        "w": 0.0573,
+        "h": 0.0196,
+        "rot": -15.16,
+        "cx": 0.31725,
+        "cy": 0.6993,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_skill_7_name": {
+        "w": 0.055,
+        "h": 0.0225,
+        "rot": -14.32,
+        "cx": 0.3063,
+        "cy": 0.72575,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "enemy_hp_percent": {
+        "w": 0.1011,
+        "h": 0.0183,
+        "rot": 0.0,
+        "cx": 0.07715,
+        "cy": 0.07825,
+        "side": "right",
+        "banner": false,
+        "n": 1
+      },
+      "enemy_pet_avatar": {
+        "w": 0.0406,
+        "h": 0.0696,
+        "rot": 0.0,
+        "cx": 0.1459,
+        "cy": 0.0644,
+        "side": "right",
+        "banner": false,
+        "n": 1
+      },
+      "enemy_pet_energy": {
+        "w": 0.0255,
+        "h": 0.0206,
+        "rot": 0.0,
+        "cx": 0.11335,
+        "cy": 0.1049,
+        "side": "right",
+        "banner": false,
+        "n": 1
+      },
+      "enemy_pet_name": {
+        "w": 0.0703,
+        "h": 0.0233,
+        "rot": 0.0,
+        "cx": 0.09075,
+        "cy": 0.05315,
+        "side": "right",
+        "banner": false,
+        "n": 1
+      },
+      "left_pet_1_avatar": {
+        "w": 0.0415,
+        "h": 0.0783,
+        "rot": 0.0,
+        "cx": 0.07925,
+        "cy": 0.24665,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "left_pet_2_avatar": {
+        "w": 0.0426,
+        "h": 0.0741,
+        "rot": 0.0,
+        "cx": 0.0802,
+        "cy": 0.33715,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "left_pet_3_avatar": {
+        "w": 0.0422,
+        "h": 0.0797,
+        "rot": 0.0,
+        "cx": 0.0803,
+        "cy": 0.42965,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "left_pet_4_avatar": {
+        "w": 0.0415,
+        "h": 0.0794,
+        "rot": 0.0,
+        "cx": 0.08015,
+        "cy": 0.5208,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "left_pet_5_avatar": {
+        "w": 0.0433,
+        "h": 0.0773,
+        "rot": 0.0,
+        "cx": 0.08015,
+        "cy": 0.61245,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "left_pet_6_avatar": {
+        "w": 0.0435,
+        "h": 0.0778,
+        "rot": 0.0,
+        "cx": 0.07945,
+        "cy": 0.7028,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "left_player_rank": {
+        "w": 0.0801,
+        "h": 0.0299,
+        "rot": 0.0,
+        "cx": 0.34375,
+        "cy": 0.08145,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "player_id": {
+        "w": 0.0943,
+        "h": 0.0257,
+        "rot": 0.0,
+        "cx": 0.08545,
+        "cy": 0.98485,
+        "side": "right",
+        "banner": false,
+        "n": 1
+      },
+      "region_54": {
+        "w": 0.284,
+        "h": 0.1178,
+        "rot": 0.0,
+        "cx": 0.142,
+        "cy": 0.1989,
+        "side": "left",
+        "banner": true
+      },
+      "region_54_mirror": {
+        "w": 0.3195,
+        "h": 0.1178,
+        "rot": 0.0,
+        "cx": 0.15975,
+        "cy": 0.1957,
+        "side": "right",
+        "banner": true
+      },
+      "region_56": {
+        "w": 0.3057,
+        "h": 0.1178,
+        "rot": 0.0,
+        "cx": 0.15285,
+        "cy": 0.198,
+        "side": "left",
+        "banner": true
+      },
+      "region_56_mirror": {
+        "w": 0.2885,
+        "h": 0.1178,
+        "rot": 0.0,
+        "cx": 0.14465,
+        "cy": 0.1947,
+        "side": "right",
+        "banner": true
+      },
+      "right_pet_1_avatar": {
+        "w": 0.0415,
+        "h": 0.0783,
+        "rot": 0.0,
+        "cx": 0.07915,
+        "cy": 0.24665,
+        "side": "right",
+        "banner": false,
+        "n": 1
+      },
+      "right_pet_2_avatar": {
+        "w": 0.0426,
+        "h": 0.0741,
+        "rot": 0.0,
+        "cx": 0.0802,
+        "cy": 0.33715,
+        "side": "right",
+        "banner": false,
+        "n": 1
+      },
+      "right_pet_3_avatar": {
+        "w": 0.0422,
+        "h": 0.0797,
+        "rot": 0.0,
+        "cx": 0.0803,
+        "cy": 0.42965,
+        "side": "right",
+        "banner": false,
+        "n": 1
+      },
+      "right_pet_4_avatar": {
+        "w": 0.0415,
+        "h": 0.0794,
+        "rot": 0.0,
+        "cx": 0.08015,
+        "cy": 0.5208,
+        "side": "right",
+        "banner": false,
+        "n": 1
+      },
+      "right_pet_5_avatar": {
+        "w": 0.0433,
+        "h": 0.0773,
+        "rot": 0.0,
+        "cx": 0.08005,
+        "cy": 0.61245,
+        "side": "right",
+        "banner": false,
+        "n": 1
+      },
+      "right_pet_6_avatar": {
+        "w": 0.0435,
+        "h": 0.0778,
+        "rot": 0.0,
+        "cx": 0.07945,
+        "cy": 0.7028,
+        "side": "right",
+        "banner": false,
+        "n": 1
+      },
+      "right_player_rank": {
+        "w": 0.0801,
+        "h": 0.0299,
+        "rot": 0.0,
+        "cx": 0.34365,
+        "cy": 0.08145,
+        "side": "right",
+        "banner": false,
+        "n": 1
+      },
+      "skill_1_damage": {
+        "w": 0.0544,
+        "h": 0.0196,
+        "rot": 0.0,
+        "cx": 0.202,
+        "cy": 0.4037,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "skill_1_name": {
+        "w": 0.055,
+        "h": 0.0243,
+        "rot": 0.0,
+        "cx": 0.1877,
+        "cy": 0.42575,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "skill_2_damage": {
+        "w": 0.0548,
+        "h": 0.0207,
+        "rot": -7.1,
+        "cx": 0.1852,
+        "cy": 0.52885,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "skill_2_name": {
+        "w": 0.0561,
+        "h": 0.0243,
+        "rot": -7.33,
+        "cx": 0.17195,
+        "cy": 0.55285,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "skill_3_damage": {
+        "w": 0.0568,
+        "h": 0.0204,
+        "rot": -15.09,
+        "cx": 0.1953,
+        "cy": 0.6565,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "skill_3_name": {
+        "w": 0.0558,
+        "h": 0.0236,
+        "rot": -14.32,
+        "cx": 0.184,
+        "cy": 0.6834,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "skill_4_damage": {
+        "w": 0.0562,
+        "h": 0.0196,
+        "rot": -20.9,
+        "cx": 0.2313,
+        "cy": 0.7676,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "skill_4_name": {
+        "w": 0.0567,
+        "h": 0.0239,
+        "rot": -21.1,
+        "cx": 0.22235,
+        "cy": 0.79655,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      }
+    }
+  },
+  "1.78": {
+    "largest": "regions_pc_1_78(2560x1440).json",
+    "regions": {
+      "ally_hp_percent": {
+        "w": 0.1004,
+        "h": 0.0175,
+        "rot": 0.0,
+        "cx": 0.1075,
+        "cy": 0.07845,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "ally_pet_avatar": {
+        "w": 0.0404,
+        "h": 0.0779,
+        "rot": 0.0,
+        "cx": 0.0383,
+        "cy": 0.05895,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "ally_pet_energy": {
+        "w": 0.0249,
+        "h": 0.0212,
+        "rot": 0.0,
+        "cx": 0.14315,
+        "cy": 0.1048,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "ally_pet_name": {
+        "w": 0.0661,
+        "h": 0.024,
+        "rot": 0.0,
+        "cx": 0.09195,
+        "cy": 0.0531,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_ally_hp_percent": {
+        "w": 0.1001,
+        "h": 0.0171,
+        "rot": 0.0,
+        "cx": 0.10805,
+        "cy": 0.07865,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_ally_pet_avatar": {
+        "w": 0.0403,
+        "h": 0.0741,
+        "rot": 0.0,
+        "cx": 0.03855,
+        "cy": 0.05845,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_ally_pet_energy": {
+        "w": 0.025,
+        "h": 0.0197,
+        "rot": 0.0,
+        "cx": 0.1439,
+        "cy": 0.10465,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_ally_pet_name": {
+        "w": 0.0704,
+        "h": 0.0231,
+        "rot": 0.0,
+        "cx": 0.0951,
+        "cy": 0.05315,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_enemy_hp_percent": {
+        "w": 0.1003,
+        "h": 0.0196,
+        "rot": 0.0,
+        "cx": 0.07775,
+        "cy": 0.0782,
+        "side": "right",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_enemy_pet_avatar": {
+        "w": 0.0403,
+        "h": 0.0754,
+        "rot": 0.0,
+        "cx": 0.14565,
+        "cy": 0.0633,
+        "side": "right",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_enemy_pet_energy": {
+        "w": 0.0256,
+        "h": 0.0219,
+        "rot": 0.0,
+        "cx": 0.1131,
+        "cy": 0.10495,
+        "side": "right",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_enemy_pet_name": {
+        "w": 0.0685,
+        "h": 0.0241,
+        "rot": 0.0,
+        "cx": 0.09175,
+        "cy": 0.05215,
+        "side": "right",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_skill_1_damage": {
+        "w": 0.0554,
+        "h": 0.0211,
+        "rot": 0.0,
+        "cx": 0.2026,
+        "cy": 0.40395,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_skill_1_name": {
+        "w": 0.0554,
+        "h": 0.0229,
+        "rot": 0.0,
+        "cx": 0.1886,
+        "cy": 0.42605,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_skill_2_damage": {
+        "w": 0.054,
+        "h": 0.0208,
+        "rot": -7.11,
+        "cx": 0.184,
+        "cy": 0.5296,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_skill_2_name": {
+        "w": 0.0551,
+        "h": 0.0222,
+        "rot": -6.0,
+        "cx": 0.17215,
+        "cy": 0.554,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_skill_3_damage": {
+        "w": 0.0569,
+        "h": 0.0209,
+        "rot": -14.26,
+        "cx": 0.19565,
+        "cy": 0.65725,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_skill_3_name": {
+        "w": 0.0559,
+        "h": 0.0232,
+        "rot": -14.3,
+        "cx": 0.18445,
+        "cy": 0.6841,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_skill_4_damage": {
+        "w": 0.0559,
+        "h": 0.0205,
+        "rot": -20.0,
+        "cx": 0.23195,
+        "cy": 0.76775,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_skill_4_name": {
+        "w": 0.0546,
+        "h": 0.0239,
+        "rot": -20.2,
+        "cx": 0.2222,
+        "cy": 0.79695,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_skill_5_damage": {
+        "w": 0.055,
+        "h": 0.0206,
+        "rot": 0.0,
+        "cx": 0.2878,
+        "cy": 0.4711,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_skill_5_name": {
+        "w": 0.0555,
+        "h": 0.0224,
+        "rot": 0.0,
+        "cx": 0.27395,
+        "cy": 0.4926,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_skill_6_damage": {
+        "w": 0.0559,
+        "h": 0.0213,
+        "rot": -7.59,
+        "cx": 0.28085,
+        "cy": 0.59445,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_skill_6_name": {
+        "w": 0.0552,
+        "h": 0.0237,
+        "rot": -7.1,
+        "cx": 0.268,
+        "cy": 0.61905,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_skill_7_damage": {
+        "w": 0.057,
+        "h": 0.021,
+        "rot": -15.16,
+        "cx": 0.3171,
+        "cy": 0.7,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "battle7_skill_7_name": {
+        "w": 0.05495,
+        "h": 0.0229,
+        "rot": -14.32,
+        "cx": 0.305725,
+        "cy": 0.72735,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "enemy_hp_percent": {
+        "w": 0.1011,
+        "h": 0.0183,
+        "rot": 0.0,
+        "cx": 0.07715,
+        "cy": 0.07825,
+        "side": "right",
+        "banner": false,
+        "n": 2
+      },
+      "enemy_pet_avatar": {
+        "w": 0.0406,
+        "h": 0.0696,
+        "rot": 0.0,
+        "cx": 0.1459,
+        "cy": 0.0644,
+        "side": "right",
+        "banner": false,
+        "n": 2
+      },
+      "enemy_pet_energy": {
+        "w": 0.0255,
+        "h": 0.0206,
+        "rot": 0.0,
+        "cx": 0.11335,
+        "cy": 0.1049,
+        "side": "right",
+        "banner": false,
+        "n": 2
+      },
+      "enemy_pet_name": {
+        "w": 0.0703,
+        "h": 0.0233,
+        "rot": 0.0,
+        "cx": 0.09075,
+        "cy": 0.05315,
+        "side": "right",
+        "banner": false,
+        "n": 2
+      },
+      "left_pet_1_avatar": {
+        "w": 0.0413,
+        "h": 0.0793,
+        "rot": 0.0,
+        "cx": 0.08015,
+        "cy": 0.24915,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "left_pet_2_avatar": {
+        "w": 0.0419,
+        "h": 0.079,
+        "rot": 0.0,
+        "cx": 0.07995,
+        "cy": 0.3401,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "left_pet_3_avatar": {
+        "w": 0.0411,
+        "h": 0.0782,
+        "rot": 0.0,
+        "cx": 0.08065,
+        "cy": 0.433,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "left_pet_4_avatar": {
+        "w": 0.0423,
+        "h": 0.0812,
+        "rot": 0.0,
+        "cx": 0.07995,
+        "cy": 0.5228,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "left_pet_5_avatar": {
+        "w": 0.0409,
+        "h": 0.0785,
+        "rot": 0.0,
+        "cx": 0.08005,
+        "cy": 0.61375,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "left_pet_6_avatar": {
+        "w": 0.0414,
+        "h": 0.0779,
+        "rot": 0.0,
+        "cx": 0.0806,
+        "cy": 0.70485,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "left_player_rank": {
+        "w": 0.0732,
+        "h": 0.0279,
+        "rot": 0.0,
+        "cx": 0.3475,
+        "cy": 0.08825,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "player_id": {
+        "w": 0.0943,
+        "h": 0.0257,
+        "rot": 0.0,
+        "cx": 0.08545,
+        "cy": 0.98485,
+        "side": "right",
+        "banner": false,
+        "n": 2
+      },
+      "region_54": {
+        "w": 0.284,
+        "h": 0.1178,
+        "rot": 0.0,
+        "cx": 0.142,
+        "cy": 0.1989,
+        "side": "left",
+        "banner": true
+      },
+      "region_54_mirror": {
+        "w": 0.3195,
+        "h": 0.1178,
+        "rot": 0.0,
+        "cx": 0.15975,
+        "cy": 0.1957,
+        "side": "right",
+        "banner": true
+      },
+      "region_56": {
+        "w": 0.3019,
+        "h": 0.1178,
+        "rot": 0.0,
+        "cx": 0.15095,
+        "cy": 0.198,
+        "side": "left",
+        "banner": true
+      },
+      "region_56_mirror": {
+        "w": 0.2892,
+        "h": 0.1178,
+        "rot": 0.0,
+        "cx": 0.145,
+        "cy": 0.1947,
+        "side": "right",
+        "banner": true
+      },
+      "right_pet_1_avatar": {
+        "w": 0.0413,
+        "h": 0.0793,
+        "rot": 0.0,
+        "cx": 0.08015,
+        "cy": 0.24915,
+        "side": "right",
+        "banner": false,
+        "n": 2
+      },
+      "right_pet_2_avatar": {
+        "w": 0.0419,
+        "h": 0.079,
+        "rot": 0.0,
+        "cx": 0.07995,
+        "cy": 0.3401,
+        "side": "right",
+        "banner": false,
+        "n": 2
+      },
+      "right_pet_3_avatar": {
+        "w": 0.0411,
+        "h": 0.0782,
+        "rot": 0.0,
+        "cx": 0.08065,
+        "cy": 0.433,
+        "side": "right",
+        "banner": false,
+        "n": 2
+      },
+      "right_pet_4_avatar": {
+        "w": 0.0423,
+        "h": 0.0812,
+        "rot": 0.0,
+        "cx": 0.07995,
+        "cy": 0.5228,
+        "side": "right",
+        "banner": false,
+        "n": 2
+      },
+      "right_pet_5_avatar": {
+        "w": 0.0409,
+        "h": 0.0785,
+        "rot": 0.0,
+        "cx": 0.08005,
+        "cy": 0.61375,
+        "side": "right",
+        "banner": false,
+        "n": 2
+      },
+      "right_pet_6_avatar": {
+        "w": 0.0414,
+        "h": 0.0779,
+        "rot": 0.0,
+        "cx": 0.0805,
+        "cy": 0.70485,
+        "side": "right",
+        "banner": false,
+        "n": 2
+      },
+      "right_player_rank": {
+        "w": 0.0732,
+        "h": 0.0279,
+        "rot": 0.0,
+        "cx": 0.3475,
+        "cy": 0.08825,
+        "side": "right",
+        "banner": false,
+        "n": 2
+      },
+      "skill_1_damage": {
+        "w": 0.0539,
+        "h": 0.0186,
+        "rot": 0.0,
+        "cx": 0.20155,
+        "cy": 0.40885,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "skill_1_name": {
+        "w": 0.0558,
+        "h": 0.02215,
+        "rot": 0.0,
+        "cx": 0.1879,
+        "cy": 0.429025,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "skill_2_damage": {
+        "w": 0.05425,
+        "h": 0.01895,
+        "rot": -7.1,
+        "cx": 0.184625,
+        "cy": 0.527975,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "skill_2_name": {
+        "w": 0.05605,
+        "h": 0.0228,
+        "rot": -7.33,
+        "cx": 0.171875,
+        "cy": 0.5505,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "skill_3_damage": {
+        "w": 0.05645,
+        "h": 0.01925,
+        "rot": -15.49,
+        "cx": 0.195225,
+        "cy": 0.648975,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "skill_3_name": {
+        "w": 0.05635,
+        "h": 0.02245,
+        "rot": -14.32,
+        "cx": 0.183775,
+        "cy": 0.674575,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "skill_4_damage": {
+        "w": 0.05505,
+        "h": 0.01855,
+        "rot": -20.9,
+        "cx": 0.231075,
+        "cy": 0.754325,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      },
+      "skill_4_name": {
+        "w": 0.0566,
+        "h": 0.0223,
+        "rot": -21.1,
+        "cx": 0.22205,
+        "cy": 0.7821,
+        "side": "left",
+        "banner": false,
+        "n": 2
+      }
+    }
+  },
+  "2.37": {
+    "largest": "regions_pc_2_37(2560x1080).json",
+    "regions": {
+      "ally_hp_percent": {
+        "w": 0.0916,
+        "h": 0.021,
+        "rot": 0.0,
+        "cx": 0.1031,
+        "cy": 0.0824,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "ally_pet_avatar": {
+        "w": 0.0368,
+        "h": 0.0935,
+        "rot": 0.0,
+        "cx": 0.0393,
+        "cy": 0.05995,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "ally_pet_energy": {
+        "w": 0.0227,
+        "h": 0.0267,
+        "rot": 0.0,
+        "cx": 0.13575,
+        "cy": 0.11535,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "ally_pet_name": {
+        "w": 0.0663,
+        "h": 0.0282,
+        "rot": 0.0,
+        "cx": 0.09205,
+        "cy": 0.0526,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_ally_hp_percent": {
+        "w": 0.0919,
+        "h": 0.0222,
+        "rot": 0.0,
+        "cx": 0.10365,
+        "cy": 0.0824,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_ally_pet_avatar": {
+        "w": 0.0365,
+        "h": 0.0932,
+        "rot": 0.0,
+        "cx": 0.04015,
+        "cy": 0.0609,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_ally_pet_energy": {
+        "w": 0.0233,
+        "h": 0.028,
+        "rot": 0.0,
+        "cx": 0.13615,
+        "cy": 0.116,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_ally_pet_name": {
+        "w": 0.0655,
+        "h": 0.0298,
+        "rot": 0.0,
+        "cx": 0.09215,
+        "cy": 0.0511,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_enemy_hp_percent": {
+        "w": 0.0926,
+        "h": 0.0226,
+        "rot": 0.0,
+        "cx": 0.0764,
+        "cy": 0.0821,
+        "side": "right",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_enemy_pet_avatar": {
+        "w": 0.0362,
+        "h": 0.0894,
+        "rot": 0.0,
+        "cx": 0.1381,
+        "cy": 0.0644,
+        "side": "right",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_enemy_pet_energy": {
+        "w": 0.0235,
+        "h": 0.0269,
+        "rot": 0.0,
+        "cx": 0.10865,
+        "cy": 0.11525,
+        "side": "right",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_enemy_pet_name": {
+        "w": 0.0583,
+        "h": 0.0285,
+        "rot": 0.0,
+        "cx": 0.09185,
+        "cy": 0.05075,
+        "side": "right",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_skill_1_damage": {
+        "w": 0.0498,
+        "h": 0.0257,
+        "rot": 0.0,
+        "cx": 0.19,
+        "cy": 0.38335,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_skill_1_name": {
+        "w": 0.0506,
+        "h": 0.0295,
+        "rot": 0.0,
+        "cx": 0.1774,
+        "cy": 0.40885,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_skill_2_damage": {
+        "w": 0.0489,
+        "h": 0.0251,
+        "rot": -7.11,
+        "cx": 0.17315,
+        "cy": 0.53575,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_skill_2_name": {
+        "w": 0.0519,
+        "h": 0.0262,
+        "rot": -6.0,
+        "cx": 0.16265,
+        "cy": 0.5663,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_skill_3_damage": {
+        "w": 0.05,
+        "h": 0.0239,
+        "rot": -14.26,
+        "cx": 0.1827,
+        "cy": 0.69175,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_skill_3_name": {
+        "w": 0.0515,
+        "h": 0.0256,
+        "rot": -14.3,
+        "cx": 0.17365,
+        "cy": 0.7225,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_skill_4_damage": {
+        "w": 0.0515,
+        "h": 0.0249,
+        "rot": -20.0,
+        "cx": 0.21675,
+        "cy": 0.82655,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_skill_4_name": {
+        "w": 0.0503,
+        "h": 0.0276,
+        "rot": -20.2,
+        "cx": 0.20855,
+        "cy": 0.8613,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_skill_5_damage": {
+        "w": 0.0509,
+        "h": 0.0236,
+        "rot": 0.0,
+        "cx": 0.26835,
+        "cy": 0.4645,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_skill_5_name": {
+        "w": 0.0514,
+        "h": 0.0289,
+        "rot": 0.0,
+        "cx": 0.2556,
+        "cy": 0.49075,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_skill_6_damage": {
+        "w": 0.0506,
+        "h": 0.0259,
+        "rot": -7.59,
+        "cx": 0.2613,
+        "cy": 0.61495,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_skill_6_name": {
+        "w": 0.0509,
+        "h": 0.0255,
+        "rot": -7.1,
+        "cx": 0.25045,
+        "cy": 0.64275,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_skill_7_damage": {
+        "w": 0.0538,
+        "h": 0.0248,
+        "rot": -15.16,
+        "cx": 0.2947,
+        "cy": 0.7437,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_skill_7_name": {
+        "w": 0.048,
+        "h": 0.0296,
+        "rot": -14.32,
+        "cx": 0.2866,
+        "cy": 0.7743,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "enemy_hp_percent": {
+        "w": 0.0932,
+        "h": 0.0219,
+        "rot": 0.0,
+        "cx": 0.0765,
+        "cy": 0.08265,
+        "side": "right",
+        "banner": false,
+        "n": 1
+      },
+      "enemy_pet_avatar": {
+        "w": 0.0366,
+        "h": 0.0893,
+        "rot": 0.0,
+        "cx": 0.138,
+        "cy": 0.06525,
+        "side": "right",
+        "banner": false,
+        "n": 1
+      },
+      "enemy_pet_energy": {
+        "w": 0.0231,
+        "h": 0.0258,
+        "rot": 0.0,
+        "cx": 0.10875,
+        "cy": 0.1146,
+        "side": "right",
+        "banner": false,
+        "n": 1
+      },
+      "enemy_pet_name": {
+        "w": 0.0636,
+        "h": 0.0268,
+        "rot": 0.0,
+        "cx": 0.0902,
+        "cy": 0.051,
+        "side": "right",
+        "banner": false,
+        "n": 1
+      },
+      "left_pet_1_avatar": {
+        "w": 0.0393,
+        "h": 0.0949,
+        "rot": 0.0,
+        "cx": 0.07335,
+        "cy": 0.30365,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "left_pet_2_avatar": {
+        "w": 0.039,
+        "h": 0.097,
+        "rot": 0.0,
+        "cx": 0.074,
+        "cy": 0.4119,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "left_pet_3_avatar": {
+        "w": 0.0372,
+        "h": 0.0991,
+        "rot": 0.0,
+        "cx": 0.0734,
+        "cy": 0.52645,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "left_pet_4_avatar": {
+        "w": 0.036,
+        "h": 0.0956,
+        "rot": 0.0,
+        "cx": 0.0733,
+        "cy": 0.6381,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "left_pet_5_avatar": {
+        "w": 0.0364,
+        "h": 0.0968,
+        "rot": 0.0,
+        "cx": 0.0732,
+        "cy": 0.7487,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "left_pet_6_avatar": {
+        "w": 0.0364,
+        "h": 0.0959,
+        "rot": 0.0,
+        "cx": 0.0735,
+        "cy": 0.85905,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "left_player_rank": {
+        "w": 0.0623,
+        "h": 0.03,
+        "rot": 0.0,
+        "cx": 0.31915,
+        "cy": 0.107,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "player_id": {
+        "w": 0.0943,
+        "h": 0.0257,
+        "rot": 0.0,
+        "cx": 0.08545,
+        "cy": 0.98485,
+        "side": "right",
+        "banner": false,
+        "n": 1
+      },
+      "region_54": {
+        "w": 0.244,
+        "h": 0.1419,
+        "rot": 0.0,
+        "cx": 0.122,
+        "cy": 0.24055,
+        "side": "left",
+        "banner": true
+      },
+      "region_54_mirror": {
+        "w": 0.3007,
+        "h": 0.1442,
+        "rot": 0.0,
+        "cx": 0.15035,
+        "cy": 0.237,
+        "side": "right",
+        "banner": true
+      },
+      "region_56": {
+        "w": 0.276,
+        "h": 0.1319,
+        "rot": 0.0,
+        "cx": 0.138,
+        "cy": 0.23465,
+        "side": "left",
+        "banner": true
+      },
+      "region_56_mirror": {
+        "w": 0.2864,
+        "h": 0.1416,
+        "rot": 0.0,
+        "cx": 0.1432,
+        "cy": 0.2347,
+        "side": "right",
+        "banner": true
+      },
+      "right_pet_1_avatar": {
+        "w": 0.0393,
+        "h": 0.0949,
+        "rot": 0.0,
+        "cx": 0.07335,
+        "cy": 0.30365,
+        "side": "right",
+        "banner": false,
+        "n": 1
+      },
+      "right_pet_2_avatar": {
+        "w": 0.039,
+        "h": 0.097,
+        "rot": 0.0,
+        "cx": 0.074,
+        "cy": 0.4119,
+        "side": "right",
+        "banner": false,
+        "n": 1
+      },
+      "right_pet_3_avatar": {
+        "w": 0.0372,
+        "h": 0.0991,
+        "rot": 0.0,
+        "cx": 0.0733,
+        "cy": 0.52645,
+        "side": "right",
+        "banner": false,
+        "n": 1
+      },
+      "right_pet_4_avatar": {
+        "w": 0.036,
+        "h": 0.0956,
+        "rot": 0.0,
+        "cx": 0.0733,
+        "cy": 0.6381,
+        "side": "right",
+        "banner": false,
+        "n": 1
+      },
+      "right_pet_5_avatar": {
+        "w": 0.0364,
+        "h": 0.0968,
+        "rot": 0.0,
+        "cx": 0.0732,
+        "cy": 0.7487,
+        "side": "right",
+        "banner": false,
+        "n": 1
+      },
+      "right_pet_6_avatar": {
+        "w": 0.0364,
+        "h": 0.0959,
+        "rot": 0.0,
+        "cx": 0.0736,
+        "cy": 0.85905,
+        "side": "right",
+        "banner": false,
+        "n": 1
+      },
+      "right_player_rank": {
+        "w": 0.0597,
+        "h": 0.0356,
+        "rot": 0.0,
+        "cx": 0.32145,
+        "cy": 0.106,
+        "side": "right",
+        "banner": false,
+        "n": 1
+      },
+      "skill_1_damage": {
+        "w": 0.0522,
+        "h": 0.0255,
+        "rot": 0.0,
+        "cx": 0.1902,
+        "cy": 0.38265,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "skill_1_name": {
+        "w": 0.0511,
+        "h": 0.027,
+        "rot": 0.0,
+        "cx": 0.17635,
+        "cy": 0.4091,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "skill_2_damage": {
+        "w": 0.0501,
+        "h": 0.0231,
+        "rot": -7.1,
+        "cx": 0.17355,
+        "cy": 0.53605,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "skill_2_name": {
+        "w": 0.0523,
+        "h": 0.0289,
+        "rot": -7.33,
+        "cx": 0.16215,
+        "cy": 0.56515,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "skill_3_damage": {
+        "w": 0.0531,
+        "h": 0.0254,
+        "rot": -15.09,
+        "cx": 0.18445,
+        "cy": 0.6896,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "skill_3_name": {
+        "w": 0.0525,
+        "h": 0.0289,
+        "rot": -14.32,
+        "cx": 0.17305,
+        "cy": 0.72325,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "skill_4_damage": {
+        "w": 0.0521,
+        "h": 0.0243,
+        "rot": -20.9,
+        "cx": 0.21735,
+        "cy": 0.82525,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "skill_4_name": {
+        "w": 0.0514,
+        "h": 0.0269,
+        "rot": -21.1,
+        "cx": 0.2083,
+        "cy": 0.86195,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      }
+    }
+  },
+  "2.39": {
+    "largest": "regions_pc_2_39(3440x1440).json",
+    "regions": {
+      "ally_hp_percent": {
+        "w": 0.0916,
+        "h": 0.021,
+        "rot": 0.0,
+        "cx": 0.1031,
+        "cy": 0.0824,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "ally_pet_avatar": {
+        "w": 0.0368,
+        "h": 0.0935,
+        "rot": 0.0,
+        "cx": 0.0393,
+        "cy": 0.05995,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "ally_pet_energy": {
+        "w": 0.0223,
+        "h": 0.0259,
+        "rot": 0.0,
+        "cx": 0.13555,
+        "cy": 0.11495,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "ally_pet_name": {
+        "w": 0.0663,
+        "h": 0.0282,
+        "rot": 0.0,
+        "cx": 0.09205,
+        "cy": 0.0526,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_ally_hp_percent": {
+        "w": 0.0919,
+        "h": 0.0222,
+        "rot": 0.0,
+        "cx": 0.10365,
+        "cy": 0.0824,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_ally_pet_avatar": {
+        "w": 0.0365,
+        "h": 0.0932,
+        "rot": 0.0,
+        "cx": 0.04015,
+        "cy": 0.0609,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_ally_pet_energy": {
+        "w": 0.0233,
+        "h": 0.028,
+        "rot": 0.0,
+        "cx": 0.13615,
+        "cy": 0.116,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_ally_pet_name": {
+        "w": 0.0655,
+        "h": 0.0298,
+        "rot": 0.0,
+        "cx": 0.09215,
+        "cy": 0.0511,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_enemy_hp_percent": {
+        "w": 0.0926,
+        "h": 0.0226,
+        "rot": 0.0,
+        "cx": 0.0764,
+        "cy": 0.0821,
+        "side": "right",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_enemy_pet_avatar": {
+        "w": 0.0362,
+        "h": 0.0894,
+        "rot": 0.0,
+        "cx": 0.1381,
+        "cy": 0.0644,
+        "side": "right",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_enemy_pet_energy": {
+        "w": 0.0235,
+        "h": 0.0269,
+        "rot": 0.0,
+        "cx": 0.10865,
+        "cy": 0.11525,
+        "side": "right",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_enemy_pet_name": {
+        "w": 0.0583,
+        "h": 0.0285,
+        "rot": 0.0,
+        "cx": 0.09185,
+        "cy": 0.05075,
+        "side": "right",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_skill_1_damage": {
+        "w": 0.0498,
+        "h": 0.0237,
+        "rot": 0.0,
+        "cx": 0.1889,
+        "cy": 0.38365,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_skill_1_name": {
+        "w": 0.0498,
+        "h": 0.0271,
+        "rot": 0.0,
+        "cx": 0.1761,
+        "cy": 0.40945,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_skill_2_damage": {
+        "w": 0.0488,
+        "h": 0.0234,
+        "rot": -7.11,
+        "cx": 0.1729,
+        "cy": 0.5362,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_skill_2_name": {
+        "w": 0.0491,
+        "h": 0.0261,
+        "rot": -6.0,
+        "cx": 0.16105,
+        "cy": 0.56545,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_skill_3_damage": {
+        "w": 0.05,
+        "h": 0.0239,
+        "rot": -14.26,
+        "cx": 0.1827,
+        "cy": 0.69175,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_skill_3_name": {
+        "w": 0.05,
+        "h": 0.0273,
+        "rot": -14.3,
+        "cx": 0.1724,
+        "cy": 0.72365,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_skill_4_damage": {
+        "w": 0.0515,
+        "h": 0.0249,
+        "rot": -20.0,
+        "cx": 0.21625,
+        "cy": 0.82505,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_skill_4_name": {
+        "w": 0.0498,
+        "h": 0.0268,
+        "rot": -20.2,
+        "cx": 0.2073,
+        "cy": 0.8607,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_skill_5_damage": {
+        "w": 0.0509,
+        "h": 0.0236,
+        "rot": 0.0,
+        "cx": 0.26695,
+        "cy": 0.4642,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_skill_5_name": {
+        "w": 0.0497,
+        "h": 0.0262,
+        "rot": 0.0,
+        "cx": 0.25365,
+        "cy": 0.4905,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_skill_6_damage": {
+        "w": 0.0491,
+        "h": 0.0242,
+        "rot": -7.59,
+        "cx": 0.25965,
+        "cy": 0.6154,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_skill_6_name": {
+        "w": 0.0492,
+        "h": 0.027,
+        "rot": -7.1,
+        "cx": 0.2481,
+        "cy": 0.6451,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_skill_7_damage": {
+        "w": 0.0516,
+        "h": 0.0248,
+        "rot": -15.16,
+        "cx": 0.2935,
+        "cy": 0.7442,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "battle7_skill_7_name": {
+        "w": 0.0491,
+        "h": 0.0275,
+        "rot": -14.32,
+        "cx": 0.28255,
+        "cy": 0.77685,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "enemy_hp_percent": {
+        "w": 0.0913,
+        "h": 0.0215,
+        "rot": 0.0,
+        "cx": 0.07615,
+        "cy": 0.08225,
+        "side": "right",
+        "banner": false,
+        "n": 1
+      },
+      "enemy_pet_avatar": {
+        "w": 0.0366,
+        "h": 0.0893,
+        "rot": 0.0,
+        "cx": 0.138,
+        "cy": 0.06525,
+        "side": "right",
+        "banner": false,
+        "n": 1
+      },
+      "enemy_pet_energy": {
+        "w": 0.0227,
+        "h": 0.0259,
+        "rot": 0.0,
+        "cx": 0.10825,
+        "cy": 0.11485,
+        "side": "right",
+        "banner": false,
+        "n": 1
+      },
+      "enemy_pet_name": {
+        "w": 0.0635,
+        "h": 0.0298,
+        "rot": 0.0,
+        "cx": 0.08855,
+        "cy": 0.0513,
+        "side": "right",
+        "banner": false,
+        "n": 1
+      },
+      "left_pet_1_avatar": {
+        "w": 0.0408,
+        "h": 0.1001,
+        "rot": 0.0,
+        "cx": 0.0721,
+        "cy": 0.30295,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "left_pet_2_avatar": {
+        "w": 0.0405,
+        "h": 0.0963,
+        "rot": 0.0,
+        "cx": 0.07215,
+        "cy": 0.41325,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "left_pet_3_avatar": {
+        "w": 0.0382,
+        "h": 0.0956,
+        "rot": 0.0,
+        "cx": 0.0723,
+        "cy": 0.5274,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "left_pet_4_avatar": {
+        "w": 0.0392,
+        "h": 0.0978,
+        "rot": 0.0,
+        "cx": 0.0721,
+        "cy": 0.6351,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "left_pet_5_avatar": {
+        "w": 0.0371,
+        "h": 0.092,
+        "rot": 0.0,
+        "cx": 0.07275,
+        "cy": 0.749,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "left_pet_6_avatar": {
+        "w": 0.0384,
+        "h": 0.0927,
+        "rot": 0.0,
+        "cx": 0.073,
+        "cy": 0.86025,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "left_player_rank": {
+        "w": 0.0719,
+        "h": 0.032,
+        "rot": 0.0,
+        "cx": 0.31515,
+        "cy": 0.1081,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "player_id": {
+        "w": 0.0943,
+        "h": 0.0257,
+        "rot": 0.0,
+        "cx": 0.08545,
+        "cy": 0.98485,
+        "side": "right",
+        "banner": false,
+        "n": 1
+      },
+      "region_54": {
+        "w": 0.2889,
+        "h": 0.1494,
+        "rot": 0.0,
+        "cx": 0.14445,
+        "cy": 0.2443,
+        "side": "left",
+        "banner": true
+      },
+      "region_54_mirror": {
+        "w": 0.3014,
+        "h": 0.1685,
+        "rot": 0.0,
+        "cx": 0.1507,
+        "cy": 0.24555,
+        "side": "right",
+        "banner": true
+      },
+      "region_56": {
+        "w": 0.2926,
+        "h": 0.1567,
+        "rot": 0.0,
+        "cx": 0.1463,
+        "cy": 0.24705,
+        "side": "left",
+        "banner": true
+      },
+      "region_56_mirror": {
+        "w": 0.3016,
+        "h": 0.171,
+        "rot": 0.0,
+        "cx": 0.1508,
+        "cy": 0.2494,
+        "side": "right",
+        "banner": true
+      },
+      "right_pet_1_avatar": {
+        "w": 0.0408,
+        "h": 0.1001,
+        "rot": 0.0,
+        "cx": 0.0721,
+        "cy": 0.30295,
+        "side": "right",
+        "banner": false,
+        "n": 1
+      },
+      "right_pet_2_avatar": {
+        "w": 0.0405,
+        "h": 0.0963,
+        "rot": 0.0,
+        "cx": 0.07215,
+        "cy": 0.41325,
+        "side": "right",
+        "banner": false,
+        "n": 1
+      },
+      "right_pet_3_avatar": {
+        "w": 0.0382,
+        "h": 0.0956,
+        "rot": 0.0,
+        "cx": 0.0723,
+        "cy": 0.5274,
+        "side": "right",
+        "banner": false,
+        "n": 1
+      },
+      "right_pet_4_avatar": {
+        "w": 0.0392,
+        "h": 0.0978,
+        "rot": 0.0,
+        "cx": 0.0721,
+        "cy": 0.6351,
+        "side": "right",
+        "banner": false,
+        "n": 1
+      },
+      "right_pet_5_avatar": {
+        "w": 0.0371,
+        "h": 0.092,
+        "rot": 0.0,
+        "cx": 0.07275,
+        "cy": 0.749,
+        "side": "right",
+        "banner": false,
+        "n": 1
+      },
+      "right_pet_6_avatar": {
+        "w": 0.0384,
+        "h": 0.0927,
+        "rot": 0.0,
+        "cx": 0.073,
+        "cy": 0.86025,
+        "side": "right",
+        "banner": false,
+        "n": 1
+      },
+      "right_player_rank": {
+        "w": 0.0617,
+        "h": 0.0354,
+        "rot": 0.0,
+        "cx": 0.31895,
+        "cy": 0.107,
+        "side": "right",
+        "banner": false,
+        "n": 1
+      },
+      "skill_1_damage": {
+        "w": 0.0518,
+        "h": 0.0246,
+        "rot": 0.0,
+        "cx": 0.1892,
+        "cy": 0.3839,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "skill_1_name": {
+        "w": 0.0506,
+        "h": 0.0281,
+        "rot": 0.0,
+        "cx": 0.1757,
+        "cy": 0.40915,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "skill_2_damage": {
+        "w": 0.0501,
+        "h": 0.0231,
+        "rot": -7.1,
+        "cx": 0.17355,
+        "cy": 0.53605,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "skill_2_name": {
+        "w": 0.0509,
+        "h": 0.0275,
+        "rot": -7.33,
+        "cx": 0.16145,
+        "cy": 0.56545,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "skill_3_damage": {
+        "w": 0.0494,
+        "h": 0.0248,
+        "rot": -15.09,
+        "cx": 0.1822,
+        "cy": 0.6918,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "skill_3_name": {
+        "w": 0.0504,
+        "h": 0.0284,
+        "rot": -14.32,
+        "cx": 0.1724,
+        "cy": 0.7235,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "skill_4_damage": {
+        "w": 0.0521,
+        "h": 0.0243,
+        "rot": -20.9,
+        "cx": 0.21595,
+        "cy": 0.82595,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      },
+      "skill_4_name": {
+        "w": 0.0507,
+        "h": 0.0275,
+        "rot": -21.1,
+        "cx": 0.20685,
+        "cy": 0.86195,
+        "side": "left",
+        "banner": false,
+        "n": 1
+      }
+    }
+  }
+}

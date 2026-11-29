@@ -1,0 +1,1604 @@
+[
+ {
+  "cn": "空特性",
+  "rust_file": "no_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "",
+  "fl_file": "no_trait.dart",
+  "fl_lines": 9,
+  "fl_nums": []
+ },
+ {
+  "cn": "绝对秩序",
+  "rust_file": "absolute_order_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "受到非敌方系别的技能攻击时伤害-50%。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "安可",
+  "rust_file": "an_ke_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "使用光系技能后，回合结束时自己返场。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "安眠",
+  "rust_file": "an_mian_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "王国入夜后，进入战斗时获得全技能能耗+2，回合结束时自己回复5%生命和1能量。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "宝剑王牌",
+  "rust_file": "bao_jian_wang_pai_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "仅可使用1号和3号位技能。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "爆裂玉米",
+  "rust_file": "bao_lie_yu_mi_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "草系技能使敌方获得4层灼烧，火系技能使敌方获得1层寄生。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "暴食",
+  "rust_file": "bao_shi_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "携带的龙系技能获得迅捷。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "保卫",
+  "rust_file": "bao_wei_trait.rs",
+  "rust_verdict": "THIN",
+  "desc": "防御技能应对2次后，回满状态，变为棋绮后。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "悲悯",
+  "rust_file": "bei_min_trait.rs",
+  "rust_verdict": "THIN",
+  "desc": "己方队伍中每有1只力竭的精灵，自己获得双攻+30%。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "奔波命",
+  "rust_file": "ben_po_ming_trait.rs",
+  "rust_verdict": "THIN",
+  "desc": "使用防御技能后，回合结束时脱离。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "变形活画",
+  "rust_file": "bian_xing_huo_hua_trait.rs",
+  "rust_verdict": "THIN",
+  "desc": "攻击时，敌方每有1层增益，本次技能威力+10%。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "冰封",
+  "rust_file": "bing_feng_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "在场时，敌方全技能能耗+1。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "冰雪魂魄",
+  "rust_file": "bing_xue_hun_po_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "天气为暴风雪时，敌方队伍中的精灵每有1层冻结，冰系技能威力+10%。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "冰钻",
+  "rust_file": "bing_zuan_trait.rs",
+  "rust_verdict": "THIN",
+  "desc": "敌方携带技能总能耗每有1点，自己攻击时威力+10%。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "博物",
+  "rust_file": "bo_wu_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "入场时，识破敌方精灵的变化效果，解除其伪装。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "不死鸟",
+  "rust_file": "bu_si_niao_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "每场战斗1次，受到致命伤害时保留1血，且敌方获得15层灼烧。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "不朽",
+  "rust_file": "bu_xiu_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "力竭3回合后复活。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "不移",
+  "rust_file": "bu_yi_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "携带的无额外效果的攻击技能，威力+30%。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "长久保存制法",
+  "rust_file": "chang_jiu_bao_cun_zhi_fa_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "自己的聚能获得选择：偷取敌方3能量。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "超负",
+  "rust_file": "chao_fu_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "茶多",
+  "rust_file": "cha_duo_fen_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "虫群鼓舞",
+  "rust_file": "chong_qun_gu_wu_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "队伍中每有1只其他的虫系精灵，自己入场时获得攻防速+10%。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "虫群突袭",
+  "rust_file": "chong_qun_tu_xi_trait.rs",
+  "rust_verdict": "THIN",
+  "desc": "队伍中每有1只其他的虫系精灵，自己入场时获得攻防速+15%。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "悼亡",
+  "rust_file": "dao_wang_trait.rs",
+  "rust_verdict": "THIN",
+  "desc": "双方队伍中每有1只力竭的精灵，自己获得双攻+30%。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "大火",
+  "rust_file": "da_huo_qiu_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "大雪",
+  "rust_file": "da_xue_qiu_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "得寸进尺",
+  "rust_file": "de_cun_jin_chi_trait.rs",
+  "rust_verdict": "THIN",
+  "desc": "天气为雨天，或处于其他水系环境中时，获得双攻+100%。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "电子音乐",
+  "rust_file": "dian_zi_yin_yue_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "天气为雷鸣时，使用电系技能后敌方获得引电。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "地脉",
+  "rust_file": "di_mai_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "初始能量为0，入场前己方精灵每放1次地系技能，回复3能量。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "滴眼",
+  "rust_file": "di_yan_ye_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "冻土",
+  "rust_file": "dong_tu_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "每携带1个冰系技能进入战斗，地系技能威力+10%。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "对流",
+  "rust_file": "dui_liu_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "自己的能耗增加变为能耗降低；能耗降低变为能耗增加。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "多人宿舍",
+  "rust_file": "duo_ren_su_she_trait.rs",
+  "rust_verdict": "THIN",
+  "desc": "自己的能量可以超过能量上限。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "毒蘑",
+  "rust_file": "du_mo_gu_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "毒腺",
+  "rust_file": "du_xian_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "使用能耗小于等于1的技能时，敌方获得4层中毒。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "毒牙",
+  "rust_file": "du_ya_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "使敌方获得中毒时，也会使其获得魔攻和魔防-40%。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "防过载保护",
+  "rust_file": "fang_guo_zai_bao_hu_trait.rs",
+  "rust_verdict": "THIN",
+  "desc": "每次行动后脱离。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "泛音",
+  "rust_file": "fan_yin_lie_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "付给恶魔的赎价",
+  "rust_file": "fu_gei_e_mo_de_shu_jia_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "击败敌方精灵时，敌方额外损失1点魔力。被敌方精灵击败时，自己额外损失1点魔力。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "腐植循环",
+  "rust_file": "fu_zhi_xun_huan_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "每回复1能量，同时回复5%生命。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "高浓生物碱",
+  "rust_file": "gao_nong_sheng_wu_jian_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "使用技能时，敌方获得2层中毒。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "共鸣",
+  "rust_file": "gong_ming_trait.rs",
+  "rust_verdict": "THIN",
+  "desc": "携带的【虫鸣】技能威力+20。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "构装契约者",
+  "rust_file": "gou_zhuang_qi_yue_zhe_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "入场时，若敌方魔力值为1，自己获得双防+50%。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "光度换算",
+  "rust_file": "guang_du_huan_suan_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "携带的火系技能获得选择：使用后失去15%生命，光系技能威力永久+20。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "\"国王\"的威严",
+  "rust_file": "guo_wang_de_wei_yan_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "孤傲",
+  "rust_file": "gu_ao_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "敌方精灵离场后，其增益和减益会被更换入场的精灵继承。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "好象坏象",
+  "rust_file": "hao_xiang_huai_xiang_trait.rs",
+  "rust_verdict": "THIN",
+  "desc": "状态技能应对1次后，回满状态，变为棋绮后。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "衡量",
+  "rust_file": "heng_liang_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "入场时，复制敌方的增益。在场时，若敌方获得增益自己也会获得。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "合拍",
+  "rust_file": "he_pai_trait.rs",
+  "rust_verdict": "THIN",
+  "desc": "若本回合自己与敌方使用的技能在系别/类型/能耗上每有1项相同，回合结束时获得物攻和物防永久+20%。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "和弦共振",
+  "rust_file": "he_xian_gong_zhen_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "双方场上每有1种不同的印记，自己获得魔攻+50%。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "换碟",
+  "rust_file": "huan_die_trait.rs",
+  "rust_verdict": "THIN",
+  "desc": "自己携带的音波弹​/音爆/金属​噪音​/午​夜噪​音​​威力​提升，​且​获得​<desc_id=3011>巧变</>​：同系别技能。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "化茧",
+  "rust_file": "hua_jian_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "受到致命伤害时，获得1层萌化，并免疫此次伤害。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "花精",
+  "rust_file": "hua_jing_ling_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "灰色肖像",
+  "rust_file": "hui_se_xiao_xiang_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "攻击会使敌方已有的减益层数+3。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "洄游",
+  "rust_file": "hui_you_trait.rs",
+  "rust_verdict": "THIN",
+  "desc": "每次进入蓄力状态，获得全技能能耗永久-1。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "坚韧铠甲",
+  "rust_file": "jian_ren_kai_jia_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "每受到1次攻击伤害，己方队伍获得1次随机奉献。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "加个雪球",
+  "rust_file": "jia_ge_xue_qiu_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "使敌方获得冻结时，也会使其获得2层冻结。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "嫁祸",
+  "rust_file": "jia_huo_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "自己每失去25%生命，连击数+2。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "洁癖",
+  "rust_file": "jie_pi_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "离场后，自己的增益和减益会被更换入场的精灵继承。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "警惕",
+  "rust_file": "jing_ti_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "回合结束时，若自己能量为0则脱离。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "惊吓",
+  "rust_file": "jing_xia_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "能量等于0的精灵，无法对自己造成伤害。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "浸润",
+  "rust_file": "jin_run_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "使用水系技能后，全技能能耗-1。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "嫉妒",
+  "rust_file": "ji_du_trait.rs",
+  "rust_verdict": "THIN",
+  "desc": "蓄力状态下，可以使用任一携带技能。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "吉利丁片",
+  "rust_file": "ji_li_ding_pian_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "离场后，更换入场的精灵获得双防+20%且免疫冻结。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "机械变式",
+  "rust_file": "ji_xie_bian_shi_trait.rs",
+  "rust_verdict": "THIN",
+  "desc": "自己携带的技能每回合位置变化时，该技能能耗-1。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "渴求",
+  "rust_file": "ke_qiu_trait.rs",
+  "rust_verdict": "THIN",
+  "desc": "入场时获得50%吸血。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "快充",
+  "rust_file": "kuai_chong_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "离场时回复10能量。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "狂欢开",
+  "rust_file": "kuang_huan_kai_shi_trait.rs",
+  "rust_verdict": "THIN",
+  "desc": "",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "扩散侵蚀",
+  "rust_file": "kuo_san_qin_shi_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "使用水系技能后，敌方获得中毒，获得层数等于中毒印记层数的2倍。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "浪潮",
+  "rust_file": "lang_chao_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "使用水系技能后，全技能能耗-2。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "拉拉队长",
+  "rust_file": "la_la_dui_zhang_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "若自己在萌化状态下再获得萌化会解除萌化。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "连续负荷",
+  "rust_file": "lian_xu_fu_he_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "自己技能的迸发效果延长1回合。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "灵魂灼伤",
+  "rust_file": "ling_hun_zhuo_shang_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "冰系技能使敌方获得4层灼烧，火系技能使敌方获得2层冻结。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "铃兰晚钟",
+  "rust_file": "ling_lan_wan_zhong_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "首次入场时，失去自己一半的当前生命。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "流沙统治者",
+  "rust_file": "liu_sha_tong_zhi_zhe_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "天气为沙暴时，自己获得速度+50。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "留学生",
+  "rust_file": "liu_xue_sheng_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "自己全技能能耗+2，可以学习全部攻击技能石-。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "盲从",
+  "rust_file": "mang_cong_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "可以携带多个复写/借用/取念技能，非幻系技能能耗-2。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "盲拧",
+  "rust_file": "mang_ning_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "回合开始时，技能顺序打乱，4号位的技能能耗-4。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "慢热型",
+  "rust_file": "man_re_xing_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "初始能量为0，入场前己方精灵每成功应对1次，回复5能量。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "猫精灵的礼物",
+  "rust_file": "mao_jing_ling_de_li_wu_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "己方精灵每完整使用1次「选择」技能（「明」和「暗」各1次），自己入场时获得物攻+40%。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "美拉德反",
+  "rust_file": "mei_la_de_fan_ying_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "煤渣草",
+  "rust_file": "mei_zha_cao_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "在场时，所有灼烧的衰减变为增长。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "莫比乌斯",
+  "rust_file": "mo_bi_wu_si_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "回合结束时，若自己的能量为0，则回复10能量。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "魔术帽",
+  "rust_file": "mo_shu_mao_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "在场时，场上双方携带的技能获得<desc_id=3011>巧变</>：同系别技能。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "目空",
+  "rust_file": "mu_kong_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "携带的非光系技能，威力+25%。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "木桶戏法",
+  "rust_file": "mu_tong_xi_fa_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "离场后，更换入场的精灵以木桶状态登场。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "耐活王",
+  "rust_file": "nai_huo_wang_trait.rs",
+  "rust_verdict": "THIN",
+  "desc": "敌方受到中毒效果伤害时，自己回复等量生命。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "盘根",
+  "rust_file": "pan_gen_mu_trait.rs",
+  "rust_verdict": "THIN",
+  "desc": "",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "碰瓷",
+  "rust_file": "peng_ci_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "自己使用恶系技能后，敌方失去2能量。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "噼啪",
+  "rust_file": "pi_pa_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "偏振",
+  "rust_file": "polarization_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "受到自己携带技能系别的攻击伤害-40%。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "破空",
+  "rust_file": "po_kong_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "若先于敌方攻击，本次技能威力+75%。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "强制过滤",
+  "rust_file": "qiang_zhi_guo_lv_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "在场时，所有精灵连击数固定为1。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "倾轧",
+  "rust_file": "qing_ya_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "携带的技能受能耗变化效果的影响翻倍。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "侵蚀",
+  "rust_file": "qin_shi_trait.rs",
+  "rust_verdict": "THIN",
+  "desc": "敌方每有1层中毒效果，自己获得连击数+1。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "穹顶之下",
+  "rust_file": "qiong_ding_zhi_xia_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "使用攻击技能时，敌方所有印记变为星陨。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "齐鸣",
+  "rust_file": "qi_ming_trait.rs",
+  "rust_verdict": "THIN",
+  "desc": "自己携带的「虫鸣」技能威力+20，己方精灵携带的虫系技能获得巧变：虫鸣。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "完全偏振",
+  "rust_file": "quan_bian_zhen_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "抵抗自己携带技能系别的攻击伤害。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "仁心",
+  "rust_file": "ren_xin_trait.rs",
+  "rust_verdict": "THIN",
+  "desc": "敌方受到灼烧伤害时，自己回复等量生命。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "绒粉星光",
+  "rust_file": "rong_fen_xing_guang_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "攻击时，若敌方血脉是非本系的系别血脉，技能威力+100%。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "散热",
+  "rust_file": "san_re_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "初始能量为0，入场前己方精灵每放1次火系技能，回复3能量。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "扫荡",
+  "rust_file": "sao_dang_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "敌方每使用1次「聚能」技能或更换精灵，自己入场时获得魔攻+20%和魔防+10%。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "扫拖一体",
+  "rust_file": "sa_tuo_yi_ti_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "回合结束时驱散敌方1层印记，且驱散后己方队伍获得1次随机奉献。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "上锁",
+  "rust_file": "shang_suo_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "对手本回合使用的技能，冷却1回合。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "珊瑚骨",
+  "rust_file": "shan_hu_gu_trait.rs",
+  "rust_verdict": "THIN",
+  "desc": "敌方精灵离场时，自己获得全技能能耗-3。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "哨兵",
+  "rust_file": "shao_bing_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "回合开始时若敌方技能足够击败自己，自己获得速度+50，行动后脱离。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "缩壳",
+  "rust_file": "shell_tuck_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "携带的防御技能能耗-2。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "生物电",
+  "rust_file": "sheng_wu_dian_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "携带的电系技能获得迸发：能耗-2。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "生物碱",
+  "rust_file": "sheng_wu_jian_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "使用草系技能时，敌方获得2层中毒。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "生长",
+  "rust_file": "sheng_zhang_trait.rs",
+  "rust_verdict": "THIN",
+  "desc": "回合结束时，回复12%生命。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "渗透",
+  "rust_file": "shen_tou_trait.rs",
+  "rust_verdict": "THIN",
+  "desc": "己方精灵每使用1次武系或地系技能，自己入场时获得攻防+5%。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "蚀刻",
+  "rust_file": "shi_ke_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "回合结束时，敌方每2层中毒转化为1层中毒印记。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "石天",
+  "rust_file": "shi_tian_ping_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "守护者",
+  "rust_file": "shou_hu_zhe_trait.rs",
+  "rust_verdict": "THIN",
+  "desc": "己方其他精灵每有1层萌化，自己入场时全技能能耗-1。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "守护之心",
+  "rust_file": "shou_hu_zhi_xin_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "双方场上每有1种不同的增益，自己获得物防+20%。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "守望星",
+  "rust_file": "shou_wang_xing_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "触发星陨时消耗一半层数，仍造成满层伤害。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "守望",
+  "rust_file": "shou_wang_zhe_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "双向光速",
+  "rust_file": "shuang_xiang_guang_su_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "在场时，所有回合结束时触发，触发次数+1。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "顺风",
+  "rust_file": "shun_feng_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "若先于敌方攻击，本次技能威力+50%。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "思维之盾",
+  "rust_file": "si_wei_zhi_dun_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "应对成功后，下次行动技能能耗-5。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "搜刮",
+  "rust_file": "sou_gua_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "敌方每使用1次【聚能】技能或更换精灵，自己入场时获得魔攻+20%。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "贪心算法",
+  "rust_file": "tan_xin_suan_fa_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "1号位技能获得传动1，且使用后使敌方获得6层灼烧。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "腾挪",
+  "rust_file": "teng_nuo_trait.rs",
+  "rust_verdict": "THIN",
+  "desc": "攻击技能应对1次后，回满状态，变为棋绮后。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "特殊清洁场景",
+  "rust_file": "te_shu_qing_jie_chang_jing_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "回合结束时偷取敌方1层印记。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "天通地明",
+  "rust_file": "tian_tong_di_ming_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "攻击时，若敌方血脉是污染血脉，技能威力+100%。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "挺起胸脯",
+  "rust_file": "ting_qi_xiong_pu_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "携带的能耗为1的技能，威力+50%。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "瞳中倒影",
+  "rust_file": "tong_zhong_dao_ying_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "自己或其他精灵离场时，自己与更换入场的精灵交换血量百分比。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "囤积",
+  "rust_file": "tun_ji_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "每有1能量，获得双防+10%。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "图书守卫",
+  "rust_file": "tu_shu_shou_wei_zhe_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "涂鸦",
+  "rust_file": "tu_ya_trait.rs",
+  "rust_verdict": "THIN",
+  "desc": "使用非本系技能时威力+50%。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "王子的诺言",
+  "rust_file": "wang_zi_de_nuo_yan_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "每回合各1次，获得增益时，同时获得全技能能耗-1，获得减益时，同时获得全技能能耗+1。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "威慑",
+  "rust_file": "wei_she_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "打断敌方时，被打断的技能进入2回合冷却。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "无差别过滤",
+  "rust_file": "wu_cha_bie_guo_lv_trait.rs",
+  "rust_verdict": "THIN",
+  "desc": "在场时，所有精灵连击数固定为2。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "无忧无虑",
+  "rust_file": "wu_you_wu_lv_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "可获得的萌化层数不受限制。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "相争",
+  "rust_file": "xiang_zheng_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "本场战斗首次使用的技能获得迅捷。拥有迅捷效果的技能先手+1。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "先知",
+  "rust_file": "xian_zhi_trait.rs",
+  "rust_verdict": "THIN",
+  "desc": "若敌方技能足够击败自己，回合开始时自己获得速度+50，双攻+50%。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "消波块",
+  "rust_file": "xiao_bo_kuai_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "每携带1个水系技能进入战斗，地系技能能耗-1。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "小偷小摸",
+  "rust_file": "xiao_tou_xiao_mo_trait.rs",
+  "rust_verdict": "THIN",
+  "desc": "入场时偷取所有敌方精灵2能量。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "下黑手",
+  "rust_file": "xia_hei_shou_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "敌方精灵离场后，更换入场的精灵获得5层中毒。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "星地善良",
+  "rust_file": "xing_di_shan_liang_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "回合结束时，若场上的己方精灵能量等于0，自己立即替换此精灵。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "吸积盘",
+  "rust_file": "xi_ji_pan_trait.rs",
+  "rust_verdict": "THIN",
+  "desc": "回合结束时，敌方获得2层星陨印记。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "系统发育",
+  "rust_file": "xi_tong_fa_yu_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "获得能量或生命时，会将等量的能量或生命随机分配给场下的精灵。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "血型吸引",
+  "rust_file": "xue_xing_xi_yin_trait.rs",
+  "rust_verdict": "THIN",
+  "desc": "敌方每携带1种系别的技能，自己攻击时威力+10。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "虚假宝箱",
+  "rust_file": "xu_jia_bao_xiang_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "自己力竭时，敌方获得攻防+20%。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "养分内循",
+  "rust_file": "yang_fen_nei_xun_huan_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "养分重吸收",
+  "rust_file": "yang_fen_zhong_xi_shou_trait.rs",
+  "rust_verdict": "THIN",
+  "desc": "回合结束时，回复3能量。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "焰色反应",
+  "rust_file": "yan_se_fan_ying_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "在场时，衰减的<desc_id=1002>灼烧</>变为相同层数的<desc_id=1001>中毒</>。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "迎宾",
+  "rust_file": "ying_bin_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "自己或其他精灵离场时，更换入场的精灵获得萌化。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "营养液泡",
+  "rust_file": "ying_yang_ye_pao_trait.rs",
+  "rust_verdict": "THIN",
+  "desc": "获得增益时，额外获得层数+2。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "吟游之弦",
+  "rust_file": "yin_you_zhi_xian_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "赋予的印记不会替换其他印记，而是同时生效。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "异类",
+  "rust_file": "yi_lei_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "携带的翼系攻击技能获得选择：能耗+1，攻击时吸血50%。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "一意孤行",
+  "rust_file": "yi_yi_gu_xing_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "使用「选择」技能后，会额外使用1次相同的「选择」效果。使用任意技能后，该技能冷却1回合。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "勇敢",
+  "rust_file": "yong_gan_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "携带的能耗大于3的技能，威力+40%。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "有求必应",
+  "rust_file": "you_qiu_bi_ying_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "使用「选择」技能后，会额外使用1次另一种「选择」效果。使用任意技能后，该技能冷却1回合。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "游弋",
+  "rust_file": "you_yi_trait.rs",
+  "rust_verdict": "THIN",
+  "desc": "蓄力时可使用任一携带技能，且获得双防+100%。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "友谊之果",
+  "rust_file": "you_yi_zhi_guo_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "回合结束时，双方队伍中的所有精灵回复1能量。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "月光审判",
+  "rust_file": "yue_guang_shen_pan_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "攻击时，若敌方血脉是首领血脉，技能威力+100%。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "月牙雪糕",
+  "rust_file": "yue_ya_xue_gao_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "使用攻击技能时，敌方每层冻结视为1层额外星陨印记。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "陨落",
+  "rust_file": "yun_luo_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "在场时，双方回合结束时触发的效果，触发次数-1。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "御驾亲征",
+  "rust_file": "yu_jia_qin_zheng_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "棋契陛下大幅提升种族资质，力竭时扣除4魔力。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "预警",
+  "rust_file": "yu_jing_trait.rs",
+  "rust_verdict": "THIN",
+  "desc": "若敌方技能足够击败自己，回合开始时自己获得速度+50。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "张弛有度",
+  "rust_file": "zhang_chi_you_du_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "周末时自己获得双攻+40%，其他时间获得双防+40%。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "展翅",
+  "rust_file": "zhan_chi_trait.rs",
+  "rust_verdict": "THIN",
+  "desc": "在场时，自己携带的普通系技能变为翼系技能，若后于对手行动，自己受到的伤害+25%。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "扎手",
+  "rust_file": "zha_shou_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "每受到1次技能攻击（不含连击），敌方获得1层棘刺印记。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "诈死",
+  "rust_file": "zha_si_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "自己力竭时，少损失1点魔力。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "整点报时",
+  "rust_file": "zheng_dian_bao_shi_trait.rs",
+  "rust_verdict": "THIN",
+  "desc": "回合结束时，若本场战斗累计消耗的能量恰好为12，则回满能量和生命。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "正位宝剑",
+  "rust_file": "zheng_wei_bao_jian_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "仅可以使用1号位技能。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "振奋虫心",
+  "rust_file": "zhen_fen_chong_xin_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "主动击败敌方后，己方队伍获得5次随机奉献。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "壮胆",
+  "rust_file": "zhuang_dan_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "队伍存在虫系精灵，自己获得双攻+50%。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "专注",
+  "rust_file": "zhuan_zhu_li_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "抓到你了",
+  "rust_file": "zhua_dao_ni_le_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "自己入场时敌方获得2层冻结，使敌方获得冻结时，也会使其获得全技能能耗+1。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "坠星",
+  "rust_file": "zhui_xing_trait.rs",
+  "rust_verdict": "THIN",
+  "desc": "敌方每有1层星陨印记，自己的技能威力+15%。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "捉迷",
+  "rust_file": "zhuo_mi_cang_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "逐魂鸟",
+  "rust_file": "zhu_hun_niao_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "能耗小于等于1的攻击技能，无法对自己造成伤害。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "助燃",
+  "rust_file": "zhu_ran_trait.rs",
+  "rust_verdict": "THIN",
+  "desc": "使用火系技能后，获得双攻+20%。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "自由飘",
+  "rust_file": "zi_you_piao_trait.rs",
+  "rust_verdict": "CHECK",
+  "desc": "自己每有1层萌化，获得连击数+2。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "做噩梦",
+  "rust_file": "zuo_e_meng_trait.rs",
+  "rust_verdict": "THIN",
+  "desc": "敌方精灵离场后，更换入场的精灵失去3能量。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ },
+ {
+  "cn": "诅咒",
+  "rust_file": "zu_zhou_trait.rs",
+  "rust_verdict": "EMPTY",
+  "desc": "每受到1次技能攻击（不含连击），敌方获得1层暗涌印记。",
+  "fl_file": null,
+  "fl_lines": 0,
+  "fl_nums": []
+ }
+]

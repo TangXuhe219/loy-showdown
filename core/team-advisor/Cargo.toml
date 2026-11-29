@@ -1,0 +1,13 @@
+[package]
+name = "team-advisor"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Loy Showdown · 队伍编辑建议引擎（ADR-040 · EditProposal 确定性大脑，纯逻辑零 IO）"
+
+[dependencies]
+damage-core = { path = "../damage-core" }
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1"

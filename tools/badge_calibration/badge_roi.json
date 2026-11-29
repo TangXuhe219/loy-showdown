@@ -1,0 +1,83 @@
+{
+  "schema": 2,
+  "purpose": "ADR-225 AD-2 角标 OCR 锚点刷新器的 ROI 标定（玩家 ID 角标 = 当前登录账号自己的 ID，游戏全场景固定右下角，用户 2026-10-29 口径）",
+  "provenance": {
+    "source": "用户实拍原始分辨率截图（未经压缩缩放）：Android 横屏 2670×1200 一张；Windows 整窗 1924×1127 两张（野怪战 PvE + 观战 spectate）",
+    "captured_at": "2026-10-29",
+    "account_on_device": "泡泡糖味猫猫 907128850（Android）/ 棒棒糖味猫猫 604988215（Windows），均与 ADR-225 §2.1 实验账号一致",
+    "verified_id_readback": "像素级高通定位 + 8× 放大人工核对 + 三张图交叉一致；Windows 两图 ID 起点 y=1103 完全相同、ROI 内数字起止位置逐像素一致",
+    "cross_scene_consistency": "野怪战（PvE）与观战（spectate）实测 ID 位置完全一致 ⇒ 按用户口径「对战场景布局全场景一致」，PVP 参战同用本 ROI（PVP 参战未单独实拍，属推定，首次实拍时复核）"
+  },
+  "reference_images": {
+    "android": "ref_android_2670x1200_landscape.jpg",
+    "windows_pve": "ref_windows_1924x1127_pve.png",
+    "windows_spectate": "ref_windows_1924x1127_spectate.png"
+  },
+  "coordinate_space": "ROI 为**紧边界**（数字墨迹外接矩形），坐标为相对**客户区**的比例；客户区比例由代码按实时客户区尺寸换算（`vision_pulse::px_rects_for_hwnd` 同口径）。代码另做对称外扩留字形余量，故本文件只存实测紧边界。",
+  "digit_anchor": "right（ID 右对齐贴右边距；不同位数向左延伸）",
+  "calibrations": [
+    {
+      "platform": "android",
+      "screen": { "width": 2670, "height": 1200, "orientation": "landscape", "space": "client_area" },
+      "roi": { "x0": 2402, "y0": 1172, "x1": 2506, "y1": 1189 },
+      "roi_relative": {
+        "left": 0.899626,
+        "top": 0.976667,
+        "width": 0.039326,
+        "height": 0.015
+      },
+      "margins": { "right_pct": 6.1, "bottom_pct": 0.83 },
+      "digit_metrics": { "count": 9, "digit_width_px": 11, "digit_height_px": 18, "pitch_px": 13 },
+      "notes": "半透明浅灰数字 + 深色描边，无底框；绝对亮度阈值不可靠（部分数字与天空背景差值 <140 灰度），OCR 前建议局部对比度增强（高通 ≈ 原图 − BoxBlur(9)，阈值 +18）或裁剪后 3~6 倍放大"
+    },
+    {
+      "platform": "windows",
+      "screen": { "width": 1924, "height": 1081, "orientation": "landscape", "space": "client_area", "note": "整窗截图 1924×1127 去掉标题栏 46px ⇒ 客户区 1924×1081（窗口化；无左右边框）" },
+      "roi": { "x0": 1719, "y0": 1057, "x1": 1806, "y1": 1069 },
+      "roi_relative": {
+        "left": 0.893451,
+        "top": 0.977798,
+        "width": 0.045738,
+        "height": 0.012026
+      },
+      "margins": { "right_pct": 6.08, "bottom_pct": 1.02 },
+      "digit_metrics": { "count": 9, "digit_width_px": 9, "digit_height_px": 13, "pitch_px": 10 },
+      "scene_evidence": {
+        "pve_bbox_abs": { "x0": 1719, "x1": 1806, "y0": 1103, "y1": 1115 },
+        "spectate_bbox_abs": { "x0": 1719, "x1": 1806, "y0": 1103, "y1": 1115 },
+        "identical": true
+      },
+      "notes": "与 Android 同款视觉样式（浅灰 + 深色描边，无底框），字号约为移动端的 0.72×；窗口化窗口越大/越小时按客户区比例等比缩放（UE UMG 按宽高比缩放，不同宽高比如 21:9 未实测，见 open_questions）"
+    }
+  ],
+  "padding": {
+    "note": "代码侧对称外扩（相对客户区比例，四边各扩），用于覆盖 6~12 位不同长度与描边抗锯齿",
+    "pad_x": 0.006,
+    "pad_y": 0.003
+  },
+  "open_questions": [
+    {
+      "item": "超宽屏 / 非 16:9 客户区",
+      "status": "未实测",
+      "risk": "UE UMG 常按宽度缩放 + 高度锚底；非 16:9 时右下角相对位置可能轻微偏移，ROI 可能裁边",
+      "fallback": "探测读不出 ID ⇒ 返回 unknown（不猜），由 ADR-221 回合置信兜底；首次遇到时按实拍补一段校准"
+    },
+    {
+      "item": "全屏独占（Alt+Enter）模式",
+      "status": "未实测",
+      "risk": "全屏下客户区 = 屏幕分辨率，标题栏为 0，比例应等价；但 WGC 抓独占全屏可能失败",
+      "fallback": "取帧失败 ⇒ unknown + reason（不猜）"
+    },
+    {
+      "item": "UI 缩放设置（游戏内界面缩放选项）",
+      "status": "未实测",
+      "risk": "若游戏提供 UI 缩放滑杆，角标位置与字号会变",
+      "fallback": "同「超宽屏」——读不出即 unknown；实施后按用户实际设置补校准段"
+    }
+  ],
+  "caveats": [
+    "ROI 覆盖率与位数无关：9 位实测 ID 宽 88px（Windows）/ 105px（Android），6 位短号更窄且右对齐 ⇒ 左侧留空由代码外扩吸收",
+    "角标仅在对局名单校验失败（观战 ∨ 换号二义）时读取（ADR-225 AD-2），非常驻识别",
+    "本文件为 ADR-225 的标定产物；改 ROI 必须同步更新本文件并注明新实拍来源（L1-019）"
+  ]
+}

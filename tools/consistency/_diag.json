@@ -1,0 +1,9 @@
+{
+  "res8787": {
+    "err": "TypeError: Failed to fetch"
+  },
+  "resProxy": {
+    "status": 200,
+    "body": "{\"season_id\":1,\"time_range\":\"season\",\"entries\":[{\"pet_name\":\"迪莫\",\"usage_count\":5,\"win_count\":3,\"loss_count\":2,\"win_rate\":0.6,\"total_matches\":0,\"upload"
+  }
+}

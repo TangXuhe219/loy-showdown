@@ -1,0 +1,47 @@
+{
+  "summary": {
+    "platform": "web",
+    "page": "tools_hub_page",
+    "url": "http://localhost:1421/tools",
+    "total": 4,
+    "passed": 4,
+    "failed": 0,
+    "skipped": 0,
+    "pass_rate": "100.0%"
+  },
+  "results": [
+    {
+      "id": "element:appbar",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:entry_card",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "order:appbar_before_entry_card",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 76 → 122"
+    },
+    {
+      "id": "rel_cards_below_appbar",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "entry_card(顶 122) 在 appbar(底 106) 之下"
+    }
+  ],
+  "generated_at": "2026-08-22T15:43:02.275Z"
+}

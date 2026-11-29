@@ -1,0 +1,16 @@
+{
+  "page_id": "pet_compare_select_page",
+  "platform": "web",
+  "page_path": "/compare/select",
+  "ready_selector": "[data-testid=compare_search]",
+  "locators": {
+    "compare_title": { "sel": "[data-testid=compare_title]" },
+    "compare_search": { "sel": "[data-testid=compare_search]" },
+    "compare_card": { "sel": "[data-testid=compare_card]" },
+    "compare_selected": { "sel": "[data-testid=compare_selected]", "note": "有已选精灵时显示" },
+    "confirm_button": { "sel": "[data-testid=confirm_button]" },
+    "clear_button": { "sel": "[data-testid=clear_button]" },
+    "compare_grid": { "sel": "[data-testid=compare_grid]" },
+    "compare_empty": { "sel": "[data-testid=compare_empty]", "note": "搜索无匹配时" }
+  }
+}

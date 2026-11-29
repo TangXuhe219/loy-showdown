@@ -1,0 +1,71 @@
+{
+  "summary": {
+    "platform": "web",
+    "page": "leaderboard_page",
+    "url": "http://localhost:1421/leaderboard",
+    "total": 7,
+    "passed": 7,
+    "failed": 0,
+    "skipped": 0,
+    "pass_rate": "100.0%"
+  },
+  "results": [
+    {
+      "id": "element:leaderboard_title",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:win_rate_card",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:leaderboard_list",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "order:leaderboard_title_before_win_rate_card",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 76 → 134"
+    },
+    {
+      "id": "order:win_rate_card_before_leaderboard_list",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 134 → 216"
+    },
+    {
+      "id": "rel_card_below_title",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "win_rate_card(顶 134) 在 leaderboard_title(底 106) 之下"
+    },
+    {
+      "id": "rel_list_below_card",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "leaderboard_list(顶 216) 在 win_rate_card(底 192) 之下"
+    }
+  ],
+  "generated_at": "2026-08-22T15:05:23.711Z"
+}

@@ -1,0 +1,87 @@
+{
+  "summary": {
+    "platform": "web",
+    "page": "team_list_page",
+    "url": "http://localhost:1421/config",
+    "total": 9,
+    "passed": 6,
+    "failed": 0,
+    "skipped": 3,
+    "pass_rate": "66.7%"
+  },
+  "results": [
+    {
+      "id": "element:appbar",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:create_button",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:team_card",
+      "type": "element",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "条件元素未出现（存在本地队伍）"
+    },
+    {
+      "id": "element:empty_state",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "order:team_card",
+      "type": "order",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "无法定位（not-found），顺序无法校验"
+    },
+    {
+      "id": "order:appbar_before_create_button",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 76 → 180"
+    },
+    {
+      "id": "order:create_button_before_empty_state",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 180 → 231"
+    },
+    {
+      "id": "rel_toolbar_below_appbar",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "create_button(顶 180) 在 appbar(底 106) 之下"
+    },
+    {
+      "id": "rel_list_below_toolbar",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": false,
+      "skipped": true,
+      "message": "无法定位 team_card（not-found）"
+    }
+  ],
+  "generated_at": "2026-08-22T15:04:27.404Z"
+}

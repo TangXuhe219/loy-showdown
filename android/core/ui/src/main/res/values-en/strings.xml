@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 技能机制标签（English）。键与 values/strings.xml 一一对应。 -->
+<resources>
+    <string name="skill_mechanic_charge">Charge</string>
+    <string name="skill_mechanic_swift">Swift</string>
+    <string name="skill_mechanic_qiaobian">Morph</string>
+    <string name="skill_mechanic_combo">Combo</string>
+    <string name="skill_mechanic_interrupt">Interrupt</string>
+    <string name="lineup_code_missing_manual_hint">This lineup code has no annotations, so missing entries must be filled in manually. They will be submitted automatically when you save</string>
+    <string name="lineup_code_missing_pet_item">Unrecognized pet (game ID %1$d)</string>
+    <string name="lineup_code_missing_skill_item">Unrecognized skill of "%1$s" (game ID %2$d)</string>
+    <string name="lineup_code_missing_pick_pet">Pick pet</string>
+    <string name="lineup_code_missing_pick_skill">Pick skill</string>
+    <!-- Trait community rating (ADR-075; shared key consumed by app dialog + tools list) -->
+    <string name="trait_rating_votes">%1$d votes</string>
+    <!-- Saved-build picker sheet (B4-8; moved from feature/tools to core/ui for reuse) -->
+    <string name="build_picker_title">Load a saved pet build</string>
+    <string name="build_picker_subtitle">Load a full training setup from saved pet builds</string>
+    <string name="build_picker_search_hint">Search pet / form name</string>
+    <string name="build_picker_count">%1$d builds</string>
+    <string name="build_picker_empty">No matching builds; save one from the pet build page first</string>
+    <string name="build_picker_default_form">Default form</string>
+    <string name="build_row_title">%1$s (%2$s)</string>
+    <string name="build_picker_skill_count">%1$d/4 skills</string>
+    <!-- Markdown editor shared pieces (B4-8; moved from feature/social) -->
+    <string name="article_editor_toolbar_link">Insert link</string>
+    <string name="article_editor_toolbar_link_display_label">Link text</string>
+    <string name="article_editor_toolbar_link_url_label">Link URL</string>
+    <string name="article_resource_tab_pet">Pets</string>
+    <string name="article_resource_tab_skill">Skills</string>
+    <string name="article_resource_tab_type">Types</string>
+    <string name="article_resource_tab_bloodline">Bloodlines</string>
+    <string name="article_resource_tab_magic">Magics</string>
+    <string name="article_resource_tab_trait">Traits</string>
+    <string name="common_confirm">OK</string>
+    <string name="common_cancel">Cancel</string>
+    <!-- Transmission simulation shared table + team-edit inline preview (ADR-408 AD-1) -->
+    <string name="transmission_table_title">Position changes</string>
+    <string name="transmission_position_stable">Positions do not change</string>
+    <string name="transmission_position_stable_after_fmt">Positions stop changing after round %1$d</string>
+    <string name="transmission_no_effect_hint">None of the selected skills has transmission, so positions do not change.</string>
+    <string name="transmission_round_col">Round</string>
+    <string name="transmission_slot_no_fmt">Slot %1$d</string>
+    <string name="transmission_has_fmt">Transmission %1$d</string>
+    <string name="transmission_initial_state">Initial</string>
+    <string name="transmission_round_label_fmt">Round %1$d</string>
+    <string name="transmission_preview_summary_fmt">%1$d skills with transmission · last change in round %2$d</string>
+    <string name="transmission_preview_stable_fmt">%1$d skills with transmission · order never changes</string>
+    <string name="transmission_preview_computing">Simulating transmission…</string>
+    <string name="transmission_preview_unavailable">Transmission simulation unavailable (engine export missing)</string>
+    <string name="transmission_preview_expand">Expand transmission simulation</string>
+    <string name="transmission_preview_collapse">Collapse transmission simulation</string>
+</resources>

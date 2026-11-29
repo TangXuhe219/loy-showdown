@@ -1,0 +1,17 @@
+{
+  "page_id": "skill_list_page",
+  "platform": "web",
+  "page_path": "/skills",
+  "ready_selector": "text=全部属性",
+  "locators": {
+    "appbar": { "sel": "h1" },
+    "toolbar": { "sel": "[data-testid=toolbar]" },
+    "search_field": { "sel": "[data-testid=search_field]" },
+    "sort_dropdown": { "sel": "[data-testid=sort_dropdown]" },
+    "type_filter_row": { "sel": "[data-testid=type_filter_row]" },
+    "category_filter_row": { "sel": "[data-testid=category_filter_row]" },
+    "skill_list_item": { "sel": "[data-testid=skill_list] [role=button]", "note": "技能项（HarmonyCard onClick → role=button）" },
+    "empty_state": { "sel": "[data-testid=empty_state]", "note": "结果为空时" },
+    "skeleton": { "sel": "[data-testid=skeleton]", "note": "数据加载中" }
+  }
+}

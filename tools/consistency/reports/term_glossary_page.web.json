@@ -1,0 +1,327 @@
+{
+  "summary": {
+    "platform": "web",
+    "page": "term_glossary_page",
+    "url": "http://localhost:1421/terms",
+    "total": 39,
+    "passed": 39,
+    "failed": 0,
+    "skipped": 0,
+    "pass_rate": "100.0%"
+  },
+  "results": [
+    {
+      "id": "tabs_labels",
+      "type": "tabs",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "规格 [印记 / 增益 / 减益 / 天气 / 其他] vs DOM [印记 / 增益 / 减益 / 天气 / 其他]"
+    },
+    {
+      "id": "element:terms_title",
+      "type": "element",
+      "category": "tab_mark",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:tabbar",
+      "type": "element",
+      "category": "tab_mark",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:group_desc",
+      "type": "element",
+      "category": "tab_mark",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:term_card",
+      "type": "element",
+      "category": "tab_mark",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "order:terms_title_before_tabbar",
+      "type": "order",
+      "category": "tab_mark",
+      "pass": true,
+      "skipped": false,
+      "message": "y 76 → 124"
+    },
+    {
+      "id": "order:tabbar_before_group_desc",
+      "type": "order",
+      "category": "tab_mark",
+      "pass": true,
+      "skipped": false,
+      "message": "y 124 → 182"
+    },
+    {
+      "id": "order:group_desc_before_term_card",
+      "type": "order",
+      "category": "tab_mark",
+      "pass": true,
+      "skipped": false,
+      "message": "y 182 → 238.796875"
+    },
+    {
+      "id": "element:terms_title",
+      "type": "element",
+      "category": "tab_buff",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:tabbar",
+      "type": "element",
+      "category": "tab_buff",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:group_desc",
+      "type": "element",
+      "category": "tab_buff",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:term_card",
+      "type": "element",
+      "category": "tab_buff",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "order:terms_title_before_tabbar",
+      "type": "order",
+      "category": "tab_buff",
+      "pass": true,
+      "skipped": false,
+      "message": "y 76 → 124"
+    },
+    {
+      "id": "order:tabbar_before_group_desc",
+      "type": "order",
+      "category": "tab_buff",
+      "pass": true,
+      "skipped": false,
+      "message": "y 124 → 182"
+    },
+    {
+      "id": "order:group_desc_before_term_card",
+      "type": "order",
+      "category": "tab_buff",
+      "pass": true,
+      "skipped": false,
+      "message": "y 182 → 238.796875"
+    },
+    {
+      "id": "element:terms_title",
+      "type": "element",
+      "category": "tab_debuff",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:tabbar",
+      "type": "element",
+      "category": "tab_debuff",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:group_desc",
+      "type": "element",
+      "category": "tab_debuff",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:term_card",
+      "type": "element",
+      "category": "tab_debuff",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "order:terms_title_before_tabbar",
+      "type": "order",
+      "category": "tab_debuff",
+      "pass": true,
+      "skipped": false,
+      "message": "y 76 → 124"
+    },
+    {
+      "id": "order:tabbar_before_group_desc",
+      "type": "order",
+      "category": "tab_debuff",
+      "pass": true,
+      "skipped": false,
+      "message": "y 124 → 182"
+    },
+    {
+      "id": "order:group_desc_before_term_card",
+      "type": "order",
+      "category": "tab_debuff",
+      "pass": true,
+      "skipped": false,
+      "message": "y 182 → 238.796875"
+    },
+    {
+      "id": "element:terms_title",
+      "type": "element",
+      "category": "tab_weather",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:tabbar",
+      "type": "element",
+      "category": "tab_weather",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:group_desc",
+      "type": "element",
+      "category": "tab_weather",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:term_card",
+      "type": "element",
+      "category": "tab_weather",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "order:terms_title_before_tabbar",
+      "type": "order",
+      "category": "tab_weather",
+      "pass": true,
+      "skipped": false,
+      "message": "y 76 → 124"
+    },
+    {
+      "id": "order:tabbar_before_group_desc",
+      "type": "order",
+      "category": "tab_weather",
+      "pass": true,
+      "skipped": false,
+      "message": "y 124 → 182"
+    },
+    {
+      "id": "order:group_desc_before_term_card",
+      "type": "order",
+      "category": "tab_weather",
+      "pass": true,
+      "skipped": false,
+      "message": "y 182 → 238.796875"
+    },
+    {
+      "id": "element:terms_title",
+      "type": "element",
+      "category": "tab_other",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:tabbar",
+      "type": "element",
+      "category": "tab_other",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:group_desc",
+      "type": "element",
+      "category": "tab_other",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:term_card",
+      "type": "element",
+      "category": "tab_other",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "order:terms_title_before_tabbar",
+      "type": "order",
+      "category": "tab_other",
+      "pass": true,
+      "skipped": false,
+      "message": "y 76 → 124"
+    },
+    {
+      "id": "order:tabbar_before_group_desc",
+      "type": "order",
+      "category": "tab_other",
+      "pass": true,
+      "skipped": false,
+      "message": "y 124 → 182"
+    },
+    {
+      "id": "order:group_desc_before_term_card",
+      "type": "order",
+      "category": "tab_other",
+      "pass": true,
+      "skipped": false,
+      "message": "y 182 → 238.796875"
+    },
+    {
+      "id": "rel_tabs_below_title",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "tabbar(顶 124) 在 terms_title(底 106) 之下"
+    },
+    {
+      "id": "rel_desc_below_tabs",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "group_desc(顶 182) 在 tabbar(底 166) 之下"
+    },
+    {
+      "id": "rel_card_below_desc",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "term_card(顶 239) 在 group_desc(底 227) 之下"
+    }
+  ],
+  "generated_at": "2026-08-22T15:04:55.713Z"
+}

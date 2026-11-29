@@ -1,0 +1,7 @@
+{
+  "_doc": "Android UI 基座闸（tools/guards/android_ui_lint.py）存量例外登记。每项必须写理由；新增例外须说明为何不能用基座组件，且不得用于掩盖可迁移项。",
+  "files": {
+    "android/feature/social/src/main/java/com/loyshowdown/feature/social/ui/screens/ProposalSubmitScreen.kt": "ExposedDropdownMenuBox 只读锚点属 TODO-diff编辑器 死分支（expanded=false / onExpandedChange={}），换组件等于改死机制；B54 W1 已登记",
+    "android/feature/account/src/main/java/com/loyshowdown/feature/account/ui/screens/EditProfileScreen.kt": "两处无边框内联输入（colors 全 Transparent / shape=0，对齐 Flutter InputBorder.none）是有意设计；基座需先加 Borderless 变体（B54 W2 已登记）"
+  }
+}

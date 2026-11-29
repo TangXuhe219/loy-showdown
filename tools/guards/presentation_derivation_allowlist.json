@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "updated": "2026-11-17",
+  "note": "呈现层推导守卫闸（tools/guards/presentation_derivation_guard.py · ADR-351 D5① · P3 Batch D-1）存量豁免登记。每条必须写 reason；新命中默认 FAIL——确属排版/布局/登记薄壳才允许登记，语义推导一律下沉 Rust PanelSnapshot（ADR-351）。更新走 --update-allowlist（AUTO 条目须补人工原因）。",
+  "entries": [
+    {
+      "file": "desktop/web/packages/desktop-app/src/overlay/BattleHud.tsx",
+      "rule": "*",
+      "function": "beliefSummary",
+      "reason": "B4 引擎信念包络面（多解集区间/候选数），待用户拍板暂缓迁移——ADR-351 §P3 Batch C 显式登记：与快照 configRow「单配置五槽」语义不同，随 Android B4 一起统一切换，勿在此消费快照（见 BattleHud.tsx:64-66 头注）。当前六条规则零命中，预登记防后续规则收紧误伤。"
+    },
+    {
+      "file": "desktop/web/packages/desktop-app/src/overlay/OverlayRoot.tsx",
+      "rule": "hp-max-arithmetic",
+      "line_contains": "(side.hp / side.hpMax)",
+      "reason": "barPct 血条填充百分比：条形渲染需数值 pct，快照 hpLine 是显示串无法承载——ADR-351 P3 Batch C 登记为「非拼串面，不在收敛范围」（hudLayout.ts:71-72 同款注释口径）。"
+    },
+    {
+      "file": "desktop/web/packages/desktop-app/src/overlay/OverlayRoot.tsx",
+      "rule": "hp-max-arithmetic",
+      "line_contains": "(myHp / myHpMax)",
+      "reason": "parseBattleState 旧扁平镜像兼容归一层：把识别载荷 my_hp/my_hp_max 换算为 DTO hpPct 数值字段（数据面字段归一，非显示文本推导；位于 payload normalizer，非渲染装配）。"
+    },
+    {
+      "file": "desktop/web/packages/desktop-app/src/overlay/hudLayout.ts",
+      "rule": "hp-max-arithmetic",
+      "line_contains": "clamp01(my.hp / my.hpMax)",
+      "reason": "allyBlock 血条 pct（与 OverlayRoot.barPct 同类）：条形需数值，快照 hpLine 为显示串——行旁 ADR-351 B5 注释自证「血条 pct 仍读数值 DTO……非拼串面」。"
+    },
+    {
+      "file": "android/app/src/main/kotlin/com/loyshowdown/app/overlay/BattleOverlayWindow.kt",
+      "rule": "hp-max-arithmetic",
+      "line_contains": "liveHpValue * 100.0 / maxHp",
+      "reason": "withProtocolIdentity 协议身份合并层：协议 liveHp 真值→状态模型 hpPercent 数值字段（数据面字段归一，非显示拼串；B5 的 HP 拼串显示行已删）。边界备注：ADR-351 §分歧登记表 B5 载明百分比应由 Rust 由 hp/hpMax 推导——此字段后续改消费快照时删除本条。"
+    },
+    {
+      "file": "desktop/web/packages/desktop-app/src/lib/skillNameGuards.ts",
+      "rule": "placeholder-set",
+      "line_contains": "ENGINE_PLACEHOLDER_NAMES = new Set([",
+      "reason": "B7 登记在案的薄壳（ADR-351 P3 Batch B）：快照 displaySkills 只覆盖协议携带面，引擎推断面（InferencePage 回落面 + autoPoller 入口闸）仍需本地单源表；收敛路径 = FFI 导出 is_placeholder_skill_name 后改转发并删本地表（登记于该文件头）。往本壳**另起**第二张表不在本条豁免范围。"
+    },
+    {
+      "file": "desktop/web/packages/desktop-app/src/lib/skillNameGuards.ts",
+      "rule": "derivation-fn-def",
+      "function": "isPlaceholderSkillName",
+      "reason": "B7 薄壳的单源谓词本体（2026-11-14 局12 建立，与 Android SkillNameGuards.kt 逐条对齐、与 Rust placeholder_skills.rs 共享 fixture 对拍）；渲染层内新定义 isPlaceholder* 族函数不获豁免。"
+    },
+    {
+      "file": "android/app/src/main/kotlin/com/loyshowdown/app/overlay/SkillNameGuards.kt",
+      "rule": "placeholder-set",
+      "line_contains": "ENGINE_PLACEHOLDER_NAMES = setOf(",
+      "reason": "Android 侧 B7 登记薄壳（与 skillNameGuards.ts 逐条对齐；存活原因与收敛路径登记于该文件头：C 档 HUD 引擎推断面过滤依赖）。往本壳另起第二张表不在豁免范围。"
+    },
+    {
+      "file": "android/app/src/main/kotlin/com/loyshowdown/app/overlay/SkillNameGuards.kt",
+      "rule": "derivation-fn-def",
+      "function": "isPlaceholder",
+      "reason": "Android 侧 B7 薄壳谓词本体（见上条；收敛路径 = FFI 导出 is_placeholder_skill_name 后改转发）。"
+    }
+  ]
+}

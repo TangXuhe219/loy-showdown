@@ -1,0 +1,22 @@
+e: file:///D:/VScodeWorkspace/loy_showdown/android/feature/battle-ui/src/main/java/com/loyshowdown/feature/battleui/OnlineBattleScreen.kt:750:17 Unresolved reference 'FilledButton'.
+e: file:///D:/VScodeWorkspace/loy_showdown/android/feature/battle-ui/src/main/java/com/loyshowdown/feature/battleui/OnlineBattleScreen.kt:758:33 @Composable invocations can only happen from the context of a @Composable function
+e: file:///D:/VScodeWorkspace/loy_showdown/android/feature/battle-ui/src/main/java/com/loyshowdown/feature/battleui/OnlineBattleScreen.kt:780:21 @Composable invocations can only happen from the context of a @Composable function
+e: file:///D:/VScodeWorkspace/loy_showdown/android/feature/battle-ui/src/main/java/com/loyshowdown/feature/battleui/OnlineBattleScreen.kt:781:32 @Composable invocations can only happen from the context of a @Composable function
+e: file:///D:/VScodeWorkspace/loy_showdown/android/feature/battle-ui/src/main/java/com/loyshowdown/feature/battleui/OnlineBattleScreen.kt:805:35 Argument type mismatch: actual type is 'kotlin.Nothing?', but 'kotlin.Function0<kotlin.Unit>' was expected.
+e: file:///D:/VScodeWorkspace/loy_showdown/android/feature/battle-ui/src/main/java/com/loyshowdown/feature/battleui/OnlineBattleScreen.kt:810:35 @Composable invocations can only happen from the context of a @Composable function
+e: file:///D:/VScodeWorkspace/loy_showdown/android/feature/battle-ui/src/main/java/com/loyshowdown/feature/battleui/OnlineBattleScreen.kt:810:40 @Composable invocations can only happen from the context of a @Composable function
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':feature:battle-ui:compileDebugKotlin'.
+> A failure occurred while executing org.jetbrains.kotlin.compilerRunner.GradleCompilerRunnerWithWorkers$GradleKotlinCompilerWorkAction
+   > Compilation error. See log for more details
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+> Run with --info or --debug option to get more log output.
+> Run with --scan to get full insights.
+> Get more help at https://help.gradle.org.
+
+BUILD FAILED in 24s

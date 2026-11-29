@@ -1,0 +1,69 @@
+#!/bin/sh
+# 交付流程 pre-commit（2026-11-20 · RM-ARCH-011）
+#
+# 两件事：
+#   1) **阻断闸**（退出码非 0 即阻止提交）——统一入口 tools/guards/run_gates.py，
+#      按**暂存文件**选择要跑的闸（凭据 / 架构依赖 / 视觉零权级 / 视觉真值审计 /
+#      Android UI 基座 / 呈现层推导）。闸的判定逻辑仍各自脚本，唯一真相源不搬家。
+#   2) 路线图触点提示（只提示，不阻断）——roadmap-kit 的 touch.py。
+#
+# 为什么用 git hook 而不是 agent 钩子：
+#   - agent 侧钩子/AGENTS.md 只在**会话启动**时读入 ⇒ 已经在跑的旧对话读不到；
+#   - git hook 在**每次 commit** 时由 git 执行，与用什么工具、哪个会话无关 ⇒ 旧对话也生效；
+#   - scoped 直接 commit（git add -- <文件> && git commit）同样经过本钩子。
+#
+# 绕过（必须留痕）：
+#   LOY_GATE_ALLOW="<闸名>=<理由>" git commit ...
+#   痕迹写 tools/guards/bypass_log.jsonl（谁/何时/理由/闸名/文件）。
+#   `git commit --no-verify` 是 git 原生口子，本钩子挡不住——但它是显式的。
+#
+# 启用：git config core.hooksPath .githooks
+#       （或 python -I tools/guards/run_gates.py --install-hooks）
+
+# 由 hook 调用：闸失败时给出「怎么绕过 / 怎么修」的提示
+HOOK_FLAG=--hook
+
+root=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+cd "$root" || exit 1
+
+# 解释器：优先 LOY_PYTHON（自测/固定版本），否则按常见名字找
+PY="${LOY_PYTHON:-}"
+if [ -z "$PY" ]; then
+    for c in python python3 py; do
+        if command -v "$c" >/dev/null 2>&1; then
+            PY="$c"
+            break
+        fi
+    done
+fi
+if [ -z "$PY" ]; then
+    echo "[pre-commit] 未找到 python：阻断闸无法执行，提交被拒。" >&2
+    echo "[pre-commit] 安装 Python 后重试；确需跳过（显式动作）：git commit --no-verify" >&2
+    exit 1
+fi
+
+if [ ! -f tools/guards/run_gates.py ]; then
+    echo "[pre-commit] 缺少 tools/guards/run_gates.py：阻断闸无法执行，提交被拒。" >&2
+    echo "[pre-commit] 确需跳过（显式动作）：git commit --no-verify" >&2
+    exit 1
+fi
+
+"$PY" -I -X utf8 tools/guards/run_gates.py --staged "$HOOK_FLAG"
+rc=$?
+if [ "$rc" -ne 0 ]; then
+    echo "" >&2
+    echo "[pre-commit] 阻断闸未通过（退出码 $rc），本次提交已取消。" >&2
+    echo "[pre-commit] 修好再提交；确需绕过（会被留痕）示例：" >&2
+    echo '  LOY_GATE_ALLOW="check_secrets=误报，已登记 XXX" git commit ...' >&2
+    echo "[pre-commit] 闸清单与触发规则：python -I tools/guards/run_gates.py --list" >&2
+    exit "$rc"
+fi
+
+# ── 路线图触点（只提示，不阻断）────────────────────────────────────────────
+# tools/roadmap 已迁出至共享仓 roadmap-kit（RM-ARCH-005），旧路径不再空跑。
+kit="${ROADMAP_KIT_DIR:-D:/VScodeWorkspace/roadmap-kit}"
+if [ -f "$kit/roadmap/touch.py" ]; then
+    "$PY" "$kit/roadmap/touch.py" 2>/dev/null | head -12 || true
+fi
+
+exit 0

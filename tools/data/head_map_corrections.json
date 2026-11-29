@@ -1,0 +1,344 @@
+{
+ "version": 1,
+ "updated": "2026-11-09",
+ "note": "头像映射「文件名≠文件内容」修正层（用户反馈#28 图标与精灵不一致）。生成器(sync_web_assets.py / sync_android_asset_maps.py)解析冻结 Dart 映射后应用本表。依据=wiki 形态官方图标像素审计（tools/_audit_out/head_map_mismatches.json，双向互证）；立绘映射经同法核验正确不在表内。已知剩余数据债见 docs/数据债台账.md DBT-DATA-032。 【2026-10-17】pak 真值导入根治历史错名错拷（根因=旧链「id 相同」假设 vs 游戏 MODEL_CONF 双射分配；实证=圣代甜甜 9 行/海枝枝 4 行循环置换），根治条目移入 retired。 证据口径修正：导入前旧内容无 VCS 副本（assets 不入 git），像素仲裁数值以 tools/_audit_out/data-package_import_report.json 的 arbitration_pre_import 为唯一留存。 【2026-11-09】按 head_map_fixes.json 已裁定条目补 13 条（圣代甜甜 4 口味 4-循环、海枝枝 3 形态 3-循环×2 级、加尔/黑化加尔/苞米仔 3 条）；剩余 336 条「claimed 实为他形态且无正确目标文件」需按 pak 图标重建，见 ADR-321。",
+ "corrections": [
+  {
+   "map": "petHeadAssetMap",
+   "key": "一窝蜂|default|",
+   "file": "headicon_xiaomifeng",
+   "was": "headicon_yiwofeng",
+   "evidence": "wiki真值像素审计 claimed=0.03195 best=0.00355",
+   "action": "override"
+  },
+  {
+   "map": "petHeadBigAssetMap",
+   "key": "香草甜甜|variant|蓝莓饰品",
+   "file": "headicon_256_dingding_lanmei",
+   "was": "headicon_256_xiangcaotiantian_f366",
+   "evidence": "wiki真值像素审计 claimed=0.03724 best=0.00461",
+   "action": "override"
+  },
+  {
+   "map": "petHeadBigAssetMap",
+   "key": "圣代甜甜|variant|杨桃抹茶口味",
+   "file": "headicon_256_shuangqiudingding_yangtaomocha",
+   "was": "headicon_256_shengdaitiantian_f368",
+   "evidence": "wiki真值像素审计 claimed=0.06683 best=0.00587",
+   "action": "override"
+  },
+  {
+   "map": "petHeadBigAssetMap",
+   "key": "圣代甜甜|variant|蓝莓草莓口味",
+   "file": "headicon_256_shuangqiudingding_lanmeicaomei",
+   "was": "headicon_256_shengdaitiantian_f371",
+   "evidence": "wiki真值像素审计 claimed=0.06762 best=0.00665",
+   "action": "override"
+  },
+  {
+   "map": "petHeadBigAssetMap",
+   "key": "刺轮砣|variant|上弦的样子",
+   "file": "headicon_256_ciluntuo_shangxiandeyangzi",
+   "was": "headicon_256_ciluntuo_shangxiandeyangzi_f3582",
+   "evidence": "wiki真值像素审计 claimed=0.02792 best=0.00418",
+   "action": "override"
+  },
+  {
+   "map": "petHeadBigAssetMap",
+   "key": "遁鼠|variant|枯水期的样子",
+   "file": "headicon_256_dundishu",
+   "was": "headicon_256_dunshu_f425",
+   "evidence": "wiki真值像素审计 claimed=0.06596 best=0.00795",
+   "action": "override"
+  },
+  {
+   "map": "petHeadAssetMap",
+   "key": "雷神之子|default|",
+   "file": "headicon_leibaobenben",
+   "was": "headicon_leishenzhizi",
+   "evidence": "wiki真值像素审计 claimed=0.07321 best=0.00619",
+   "action": "override"
+  },
+  {
+   "map": "petHeadAssetMap",
+   "key": "火豆丁|default|",
+   "file": "headicon_xiangcaotiantian",
+   "was": "headicon_huodouding",
+   "evidence": "wiki真值像素审计 claimed=0.09911 best=0.06283 (全局最佳仅 0.0000,无内容相符文件→删条目回落自有立绘)",
+   "action": "remove",
+   "note": "全局最佳匹配仍弱(>0.03),无内容相符文件;删条目让解析链回落该精灵自有立绘缩略图"
+  },
+  {
+   "map": "petHeadAssetMap",
+   "key": "加灵|default|",
+   "file": "headicon_diudiu_shamo",
+   "was": "headicon_jialing",
+   "evidence": "wiki真值像素审计 claimed=0.1507 best=0.05452 (全局最佳仅 0.0000,无内容相符文件→删条目回落自有立绘)",
+   "action": "remove",
+   "note": "全局最佳匹配仍弱(>0.03),无内容相符文件;删条目让解析链回落该精灵自有立绘缩略图"
+  },
+  {
+   "map": "petHeadBigAssetMap",
+   "key": "彩虹独角兽|default|",
+   "file": "headicon_256_caihongdujiaoshou_leader",
+   "evidence": "2026-10-19 用户实机「彩虹独角兽头像显示成小独角兽」；像素对照 headicon_caihongdujiaoshou=小独角兽，headicon_256_caihongdujiaoshou_leader=彩虹（用户确认目标形态）",
+   "action": "add"
+  },
+  {
+   "map": "petHeadBigAssetMap",
+   "key": "彩虹独角兽|leader|",
+   "file": "headicon_256_caihongdujiaoshou_leader",
+   "was": "headicon_256_baijindujiaoshou",
+   "evidence": "2026-10-19 用户实机；Dart 源 leader 条目指向白金头像，正确资产=彩虹首领头像",
+   "action": "override"
+  },
+  {
+   "map": "petHeadAssetMap",
+   "key": "彩虹独角兽|default|",
+   "file": "headicon_caihongdujiaoshou_f5002",
+   "was": "headicon_caihongdujiaoshou",
+   "evidence": "2026-10-19 用户实机；原文件内容为小独角兽（与 headicon_xiaodujiaoshou 同图），普通头像回退改彩虹 f5002，高清 default 由上方新增条目优先",
+   "action": "override"
+  },
+  {
+   "map": "petSpriteAssetMap",
+   "key": "武斗酷猫|leader|",
+   "file": "JL_wudoukumao",
+   "was": "JL_wudoukumao_f3158",
+   "evidence": "2026-11-03 用户反馈「部分首领形态立绘不对，比如武斗酷猫」；人工看图实证：JL_wudoukumao.webp=绿武士猫（真武斗酷猫）、JL_wudoukumao_f3158.webp=魔力猫（肥绿猫+粉蝴蝶结，与同族 JL_molimao 同源）",
+   "action": "override"
+  },
+  {
+   "map": "petHeadBigAssetMap",
+   "key": "圣代甜甜|variant|杨桃巧克力口味",
+   "file": "headicon_256_shengdaitiantian_f370",
+   "was": "headicon_256_shengdaitiantian_f369",
+   "evidence": "像素审计裁定（tools/_audit_out/head_map_fixes.json）·圣代甜甜 4-循环置换",
+   "action": "override"
+  },
+  {
+   "map": "petHeadBigAssetMap",
+   "key": "圣代甜甜|variant|樱桃抹茶口味",
+   "file": "headicon_256_shengdaitiantian_f374",
+   "was": "headicon_256_shengdaitiantian_f370",
+   "evidence": "像素审计裁定（tools/_audit_out/head_map_fixes.json）·圣代甜甜 4-循环置换",
+   "action": "override"
+  },
+  {
+   "map": "petHeadBigAssetMap",
+   "key": "圣代甜甜|variant|樱桃草莓口味",
+   "file": "headicon_256_shengdaitiantian_f369",
+   "was": "headicon_256_shengdaitiantian_f372",
+   "evidence": "像素审计裁定（tools/_audit_out/head_map_fixes.json）·圣代甜甜 4-循环置换",
+   "action": "override"
+  },
+  {
+   "map": "petHeadBigAssetMap",
+   "key": "圣代甜甜|variant|蓝莓巧克力口味",
+   "file": "headicon_256_shengdaitiantian_f372",
+   "was": "headicon_256_shengdaitiantian_f374",
+   "evidence": "像素审计裁定（tools/_audit_out/head_map_fixes.json）·圣代甜甜 4-循环置换",
+   "action": "override"
+  },
+  {
+   "map": "petHeadBigAssetMap",
+   "key": "海枝枝|variant|杏黄百合",
+   "file": "headicon_256_haizhizhi_yanghongshading",
+   "was": "headicon_256_haizhizhi_xinghuangbaihe",
+   "evidence": "像素审计裁定（tools/_audit_out/head_map_fixes.json）·海枝枝 3-循环置换",
+   "action": "override"
+  },
+  {
+   "map": "petHeadAssetMap",
+   "key": "海枝枝|variant|杏黄百合",
+   "file": "headicon_haizhizhi_yanghongshading",
+   "was": "headicon_haizhizhi_xinghuangbaihe",
+   "evidence": "像素审计裁定（tools/_audit_out/head_map_fixes.json）·海枝枝 3-循环置换",
+   "action": "override"
+  },
+  {
+   "map": "petHeadBigAssetMap",
+   "key": "海枝枝|variant|洋红沙丁",
+   "file": "headicon_256_haizhizhi_cuilvlunbu",
+   "was": "headicon_256_haizhizhi_yanghongshading",
+   "evidence": "像素审计裁定（tools/_audit_out/head_map_fixes.json）·海枝枝 3-循环置换",
+   "action": "override"
+  },
+  {
+   "map": "petHeadAssetMap",
+   "key": "海枝枝|variant|洋红沙丁",
+   "file": "headicon_haizhizhi_cuilvlunbu",
+   "was": "headicon_haizhizhi_yanghongshading",
+   "evidence": "像素审计裁定（tools/_audit_out/head_map_fixes.json）·海枝枝 3-循环置换",
+   "action": "override"
+  },
+  {
+   "map": "petHeadBigAssetMap",
+   "key": "海枝枝|variant|翠绿纶布",
+   "file": "headicon_256_haizhizhi_xinghuangbaihe",
+   "was": "headicon_256_haizhizhi_cuilvlunbu",
+   "evidence": "像素审计裁定（tools/_audit_out/head_map_fixes.json）·海枝枝 3-循环置换",
+   "action": "override"
+  },
+  {
+   "map": "petHeadAssetMap",
+   "key": "海枝枝|variant|翠绿纶布",
+   "file": "headicon_haizhizhi_xinghuangbaihe",
+   "was": "headicon_haizhizhi_cuilvlunbu",
+   "evidence": "像素审计裁定（tools/_audit_out/head_map_fixes.json）·海枝枝 3-循环置换",
+   "action": "override"
+  },
+  {
+   "map": "petHeadAssetMap",
+   "key": "加尔|default|",
+   "file": "headicon_heihuajiaer",
+   "was": "headicon_jiaer",
+   "evidence": "像素审计裁定（tools/_audit_out/head_map_fixes.json）·加尔/黑化加尔 配对互换",
+   "action": "override"
+  },
+  {
+   "map": "petHeadAssetMap",
+   "key": "苞米仔|default|",
+   "file": "headicon_paomihua",
+   "was": "headicon_baomizai",
+   "evidence": "像素审计裁定（tools/_audit_out/head_map_fixes.json）·苞米仔→炮米花（真值）",
+   "action": "override"
+  },
+  {
+   "map": "petHeadAssetMap",
+   "key": "黑化加尔|default|",
+   "file": "headicon_jiaer",
+   "was": "headicon_heihuajiaer",
+   "evidence": "像素审计裁定（tools/_audit_out/head_map_fixes.json）·加尔/黑化加尔 配对互换",
+   "action": "override"
+  }
+ ],
+ "retired": [
+  {
+   "map": "petHeadBigAssetMap",
+   "key": "海枝枝|variant|翠绿纶布",
+   "file": "headicon_256_haizhizhi_xinghuangbaihe",
+   "was": "headicon_256_haizhizhi_cuilvlunbu",
+   "evidence": "wiki真值像素审计 claimed=0.0398 best=0.00976",
+   "action": "override",
+   "retired": "2026-10-17 pak真值导入根治（MODEL_CONF 模型链=游戏声明）；仲裁=agree(导入前手工,见报告)"
+  },
+  {
+   "map": "petHeadAssetMap",
+   "key": "海枝枝|variant|翠绿纶布",
+   "file": "headicon_haizhizhi_xinghuangbaihe",
+   "was": "headicon_haizhizhi_cuilvlunbu",
+   "evidence": "wiki真值像素审计 claimed=0.03866 best=0.00926",
+   "action": "override",
+   "retired": "2026-10-17 pak真值导入根治（MODEL_CONF 模型链=游戏声明）；仲裁=agree(导入前手工,见报告)"
+  },
+  {
+   "map": "petHeadBigAssetMap",
+   "key": "海枝枝|variant|洋红沙丁",
+   "file": "headicon_256_haizhizhi_cuilvlunbu",
+   "was": "headicon_256_haizhizhi_yanghongshading",
+   "evidence": "wiki真值像素审计 claimed=0.04062 best=0.00996",
+   "action": "override",
+   "retired": "2026-10-17 pak真值导入根治（MODEL_CONF 模型链=游戏声明）；仲裁=agree(导入前手工,见报告)"
+  },
+  {
+   "map": "petHeadAssetMap",
+   "key": "海枝枝|variant|洋红沙丁",
+   "file": "headicon_haizhizhi_cuilvlunbu",
+   "was": "headicon_haizhizhi_yanghongshading",
+   "evidence": "wiki真值像素审计 claimed=0.03991 best=0.00975",
+   "action": "override",
+   "retired": "2026-10-17 pak真值导入根治（MODEL_CONF 模型链=游戏声明）；仲裁=agree(导入前手工,见报告)"
+  },
+  {
+   "map": "petHeadBigAssetMap",
+   "key": "海枝枝|variant|杏黄百合",
+   "file": "headicon_256_haizhizhi_yanghongshading",
+   "was": "headicon_256_haizhizhi_xinghuangbaihe",
+   "evidence": "wiki真值像素审计 claimed=0.04025 best=0.00978",
+   "action": "override",
+   "retired": "2026-10-17 pak真值导入根治（MODEL_CONF 模型链=游戏声明）；仲裁=agree(导入前手工,见报告)"
+  },
+  {
+   "map": "petHeadAssetMap",
+   "key": "海枝枝|variant|杏黄百合",
+   "file": "headicon_haizhizhi_yanghongshading",
+   "was": "headicon_haizhizhi_xinghuangbaihe",
+   "evidence": "wiki真值像素审计 claimed=0.03959 best=0.01016",
+   "action": "override",
+   "retired": "2026-10-17 pak真值导入根治（MODEL_CONF 模型链=游戏声明）；仲裁=agree(导入前手工,见报告)"
+  },
+  {
+   "map": "petHeadBigAssetMap",
+   "key": "圣代甜甜|variant|杨桃巧克力口味",
+   "file": "headicon_256_shengdaitiantian_f370",
+   "was": "headicon_256_shengdaitiantian_f369",
+   "evidence": "wiki真值像素审计 claimed=0.08159 best=0.00541",
+   "action": "override",
+   "retired": "2026-10-17 pak真值导入根治（MODEL_CONF 模型链=游戏声明）；仲裁=agree(导入前手工,见报告)"
+  },
+  {
+   "map": "petHeadBigAssetMap",
+   "key": "圣代甜甜|variant|樱桃抹茶口味",
+   "file": "headicon_256_shengdaitiantian_f374",
+   "was": "headicon_256_shengdaitiantian_f370",
+   "evidence": "wiki真值像素审计 claimed=0.0573 best=0.00601",
+   "action": "override",
+   "retired": "2026-10-17 pak真值导入根治（MODEL_CONF 模型链=游戏声明）；仲裁=agree(导入前手工,见报告)"
+  },
+  {
+   "map": "petHeadBigAssetMap",
+   "key": "圣代甜甜|variant|樱桃草莓口味",
+   "file": "headicon_256_shengdaitiantian_f369",
+   "was": "headicon_256_shengdaitiantian_f372",
+   "evidence": "wiki真值像素审计 claimed=0.08533 best=0.00677",
+   "action": "override",
+   "retired": "2026-10-17 pak真值导入根治（MODEL_CONF 模型链=游戏声明）；仲裁=agree(导入前手工,见报告)"
+  },
+  {
+   "map": "petHeadBigAssetMap",
+   "key": "圣代甜甜|variant|蓝莓巧克力口味",
+   "file": "headicon_256_shengdaitiantian_f372",
+   "was": "headicon_256_shengdaitiantian_f374",
+   "evidence": "wiki真值像素审计 claimed=0.0588 best=0.00542",
+   "action": "override",
+   "retired": "2026-10-17 pak真值导入根治（MODEL_CONF 模型链=游戏声明）；仲裁=agree(导入前手工,见报告)"
+  },
+  {
+   "map": "petHeadAssetMap",
+   "key": "加尔|default|",
+   "file": "headicon_heihuajiaer",
+   "was": "headicon_jiaer",
+   "evidence": "wiki真值像素审计 claimed=0.07787 best=0.00802",
+   "action": "override",
+   "retired": "2026-10-17 pak真值导入根治（MODEL_CONF 模型链=游戏声明）；仲裁=agree(导入前手工,见报告)"
+  },
+  {
+   "map": "petHeadAssetMap",
+   "key": "黑化加尔|default|",
+   "file": "headicon_jiaer",
+   "was": "headicon_heihuajiaer",
+   "evidence": "wiki真值像素审计 claimed=0.07808 best=0.00589",
+   "action": "override",
+   "retired": "2026-10-17 pak真值导入根治（MODEL_CONF 模型链=游戏声明）；仲裁=agree(导入前手工,见报告)"
+  },
+  {
+   "map": "petHeadAssetMap",
+   "key": "苞米仔|default|",
+   "file": "headicon_paomihua",
+   "was": "headicon_baomizai",
+   "evidence": "wiki真值像素审计 claimed=0.19849 best=0.01899",
+   "action": "override",
+   "retired": "2026-10-17 pak真值导入根治（MODEL_CONF 模型链=游戏声明）；仲裁=agree(导入前手工,见报告)"
+  },
+  {
+   "map": "petHeadBigAssetMap",
+   "key": "月亮砣|variant|上弦的样子",
+   "file": "headicon_256_yueliangtuo_yidi",
+   "was": "headicon_256_yueliangtuo_f379",
+   "evidence": "wiki真值像素审计 claimed=0.06878 best=0.00509",
+   "action": "override",
+   "retired": "2026-10-17 二次根治（C 类共享绑定随来源刷新）；依据=模型链真值 + 导入前像素仲裁 23/23 同向（arbitration_pre_import）"
+  }
+ ]
+}

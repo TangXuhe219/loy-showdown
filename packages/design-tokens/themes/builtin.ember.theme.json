@@ -1,0 +1,102 @@
+{
+  "schemaVersion": 1,
+  "id": "builtin.ember",
+  "name": {
+    "zh-CN": "余烬",
+    "en": "Ember"
+  },
+  "author": {
+    "name": "Loy Team"
+  },
+  "version": "1.0.0",
+  "minTokensVersion": "1.13.0",
+  "modes": {
+    "light": {
+      "colors": {
+        "primary": "#8C4A2F",
+        "primaryHover": "#733A24",
+        "primarySoft": "rgba(140,74,47,0.14)",
+        "secondary": "#C2A38E",
+        "accent": "#C25A16",
+        "background": "#FAF5EE",
+        "backgroundSecondary": "#F3EADF",
+        "surface": "#FFFDF9",
+        "surfaceSecondary": "rgba(46,28,18,0.05)",
+        "surfaceSecondaryStrong": "rgba(46,28,18,0.09)",
+        "navBackground": "rgba(250,245,238,0.90)",
+        "textPrimary": "rgba(40,26,18,0.92)",
+        "textSecondary": "rgba(40,26,18,0.66)",
+        "textTertiary": "rgba(40,26,18,0.46)",
+        "textFourth": "rgba(40,26,18,0.26)",
+        "divider": "rgba(40,26,18,0.18)",
+        "dividerStrong": "rgba(40,26,18,0.26)",
+        "warning": "#8F5300",
+        "warningBg": "rgba(143,83,0,0.10)",
+        "warningBorder": "rgba(143,83,0,0.28)",
+        "error": "#A8332A",
+        "errorBg": "rgba(168,51,42,0.10)",
+        "errorBorder": "rgba(168,51,42,0.28)",
+        "success": "#2F6E45",
+        "info": "#1F5E8F",
+        "traitActive": "#0E5648",
+        "traitActiveBg": "#DDEDE6",
+        "markClear": "#A8332A"
+      },
+      "shadows": {}
+    },
+    "dark": {
+      "colors": {
+        "primary": "#E8956B",
+        "primaryHover": "#F0A883",
+        "primarySoft": "rgba(232,149,107,0.18)",
+        "secondary": "#C2A38E",
+        "accent": "#F2A33C",
+        "background": "#1A1210",
+        "backgroundSecondary": "#221816",
+        "surface": "#2A1D1A",
+        "surfaceSecondary": "rgba(255,240,232,0.06)",
+        "surfaceSecondaryStrong": "rgba(255,240,232,0.10)",
+        "navBackground": "rgba(34,24,22,0.90)",
+        "textPrimary": "rgba(250,240,232,0.92)",
+        "textSecondary": "rgba(250,240,232,0.66)",
+        "textTertiary": "rgba(250,240,232,0.46)",
+        "textFourth": "rgba(250,240,232,0.26)",
+        "divider": "rgba(250,240,232,0.16)",
+        "dividerStrong": "rgba(250,240,232,0.24)",
+        "warning": "#F0B15C",
+        "warningBg": "rgba(240,177,92,0.14)",
+        "warningBorder": "rgba(240,177,92,0.32)",
+        "error": "#FF8A7A",
+        "errorBg": "rgba(255,138,122,0.14)",
+        "errorBorder": "rgba(255,138,122,0.32)",
+        "success": "#7FD3A0",
+        "info": "#7FB8F0",
+        "traitActive": "#8FDCC6",
+        "traitActiveBg": "rgba(143,220,198,0.16)",
+        "markClear": "#FF8A7A"
+      },
+      "shadows": {
+        "card": "0 2px 10px rgba(0,0,0,0.40)",
+        "md": "0 4px 14px rgba(0,0,0,0.44)"
+      }
+    }
+  },
+  "visual": {
+    "radiusScale": 0.85,
+    "motionScale": 1.0,
+    "fontFamily": "harmony",
+    "typeScale": 1.02,
+    "lineHeightScale": 1.0,
+    "spacingScale": 1.0,
+    "borderWidth": 2,
+    "shadowStyle": "crisp"
+  },
+  "meta": {
+    "tags": [
+      "dark",
+      "warm",
+      "large-radius"
+    ],
+    "description": "余烬暖调：深棕底 + 橙红强调 + 大圆角，偏「营地夜谈」气质"
+  }
+}

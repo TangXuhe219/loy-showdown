@@ -1,0 +1,223 @@
+{
+  "summary": {
+    "platform": "web",
+    "page": "config_hub_page",
+    "url": "http://localhost:1421/config",
+    "total": 26,
+    "passed": 24,
+    "failed": 0,
+    "skipped": 2,
+    "pass_rate": "92.3%"
+  },
+  "results": [
+    {
+      "id": "tabs_labels",
+      "type": "tabs",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "规格 [精灵配置 / 阵容配置 / 阵容广场] vs DOM [精灵配置 / 阵容配置 / 阵容广场]"
+    },
+    {
+      "id": "element:appbar",
+      "type": "element",
+      "category": "tab_pet",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:tabbar",
+      "type": "element",
+      "category": "tab_pet",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:pet_build_title",
+      "type": "element",
+      "category": "tab_pet",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:pet_build_create",
+      "type": "element",
+      "category": "tab_pet",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "order:appbar_before_tabbar",
+      "type": "order",
+      "category": "tab_pet",
+      "pass": true,
+      "skipped": false,
+      "message": "y 76 → 122"
+    },
+    {
+      "id": "order:tabbar_before_pet_build_title",
+      "type": "order",
+      "category": "tab_pet",
+      "pass": true,
+      "skipped": false,
+      "message": "y 122 → 200"
+    },
+    {
+      "id": "order:pet_build_title_before_pet_build_create",
+      "type": "order",
+      "category": "tab_pet",
+      "pass": true,
+      "skipped": false,
+      "message": "y 200 → 242"
+    },
+    {
+      "id": "rel_pet_below_tabs",
+      "type": "relation",
+      "category": "tab_pet",
+      "pass": true,
+      "skipped": false,
+      "message": "pet_build_title(顶 200) 在 tabbar(底 164) 之下"
+    },
+    {
+      "id": "element:appbar",
+      "type": "element",
+      "category": "tab_team",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:tabbar",
+      "type": "element",
+      "category": "tab_team",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:team_create_button",
+      "type": "element",
+      "category": "tab_team",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:team_empty_or_card",
+      "type": "element",
+      "category": "tab_team",
+      "pass": false,
+      "skipped": true,
+      "message": "条件元素未出现（本地有队伍时显示 team_card；否则显示 empty_state）"
+    },
+    {
+      "id": "order:team_empty_or_card",
+      "type": "order",
+      "category": "tab_team",
+      "pass": false,
+      "skipped": true,
+      "message": "无法定位（not-found），顺序无法校验"
+    },
+    {
+      "id": "order:appbar_before_tabbar",
+      "type": "order",
+      "category": "tab_team",
+      "pass": true,
+      "skipped": false,
+      "message": "y 76 → 122"
+    },
+    {
+      "id": "order:tabbar_before_team_create_button",
+      "type": "order",
+      "category": "tab_team",
+      "pass": true,
+      "skipped": false,
+      "message": "y 122 → 180"
+    },
+    {
+      "id": "rel_team_below_tabs",
+      "type": "relation",
+      "category": "tab_team",
+      "pass": true,
+      "skipped": false,
+      "message": "team_create_button(顶 180) 在 tabbar(底 164) 之下"
+    },
+    {
+      "id": "element:appbar",
+      "type": "element",
+      "category": "tab_plaza",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:tabbar",
+      "type": "element",
+      "category": "tab_plaza",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:plaza_search",
+      "type": "element",
+      "category": "tab_plaza",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:plaza_tags",
+      "type": "element",
+      "category": "tab_plaza",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "order:appbar_before_tabbar",
+      "type": "order",
+      "category": "tab_plaza",
+      "pass": true,
+      "skipped": false,
+      "message": "y 76 → 122"
+    },
+    {
+      "id": "order:tabbar_before_plaza_search",
+      "type": "order",
+      "category": "tab_plaza",
+      "pass": true,
+      "skipped": false,
+      "message": "y 122 → 180"
+    },
+    {
+      "id": "order:plaza_search_before_plaza_tags",
+      "type": "order",
+      "category": "tab_plaza",
+      "pass": true,
+      "skipped": false,
+      "message": "y 180 → 230"
+    },
+    {
+      "id": "rel_plaza_below_tabs",
+      "type": "relation",
+      "category": "tab_plaza",
+      "pass": true,
+      "skipped": false,
+      "message": "plaza_search(顶 180) 在 tabbar(底 164) 之下"
+    },
+    {
+      "id": "rel_tabs_below_title",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "tabbar(顶 122) 在 appbar(底 106) 之下"
+    }
+  ],
+  "generated_at": "2026-08-22T16:40:50.860Z"
+}

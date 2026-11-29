@@ -1,0 +1,111 @@
+{
+  "summary": {
+    "platform": "web",
+    "page": "battle_assistant_page",
+    "url": "http://localhost:1421/assistant",
+    "total": 12,
+    "passed": 12,
+    "failed": 0,
+    "skipped": 0,
+    "pass_rate": "100.0%"
+  },
+  "results": [
+    {
+      "id": "element:assistant_title",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:my_team",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:enemy_team",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:speed_lines",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:ai_advice_block",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "order:assistant_title_before_my_team",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 76 → 134"
+    },
+    {
+      "id": "order:my_team_before_enemy_team",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 134 → 230"
+    },
+    {
+      "id": "order:enemy_team_before_speed_lines",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 230 → 326"
+    },
+    {
+      "id": "order:speed_lines_before_ai_advice_block",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 326 → 519"
+    },
+    {
+      "id": "rel_my_team_below_title",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "my_team(顶 134) 在 assistant_title(底 106) 之下"
+    },
+    {
+      "id": "rel_enemy_below_my",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "enemy_team(顶 230) 在 my_team(底 194) 之下"
+    },
+    {
+      "id": "rel_advice_below_enemy",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "ai_advice_block(顶 519) 在 enemy_team(底 290) 之下"
+    }
+  ],
+  "generated_at": "2026-08-22T16:40:44.985Z"
+}

@@ -1,0 +1,2230 @@
+{
+ "丢丢|default|": {
+  "big": {
+   "claimed": "headicon_256_diudiu_caodifujindeyangzi",
+   "true_label_of_claimed": "丢丢|variant|草地附近的样子",
+   "target": null
+  }
+ },
+ "乌拉塔|default|": {
+  "big": {
+   "claimed": "headicon_256_wulata_jiyedeyangzi",
+   "true_label_of_claimed": "乌拉塔|variant|极夜的样子",
+   "target": null
+  }
+ },
+ "乌达|default|": {
+  "big": {
+   "claimed": "headicon_256_wuda_jiyedeyangzi",
+   "true_label_of_claimed": "乌达|variant|极夜的样子",
+   "target": null
+  }
+ },
+ "伊兰龙|default|": {
+  "big": {
+   "claimed": "headicon_256_yilanyalong_shouling",
+   "true_label_of_claimed": "伊兰亚龙|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_yilanyalong_shouling",
+   "true_label_of_claimed": "伊兰亚龙|leader|",
+   "target": null
+  }
+ },
+ "伊兰龙|leader|": {
+  "big": {
+   "claimed": "headicon_256_yilanyalong_shouling_f5022",
+   "true_label_of_claimed": "伊兰亚龙|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_yilanyalong_shouling_f5022",
+   "true_label_of_claimed": "伊兰亚龙|leader|",
+   "target": null
+  }
+ },
+ "冬羽雀|default|": {
+  "big": {
+   "claimed": "headicon_256_dongyuque_benlaideyangzi",
+   "true_label_of_claimed": "冬羽雀|variant|本来的样子",
+   "target": null
+  }
+ },
+ "刺盔虫|default|": {
+  "big": {
+   "claimed": "headicon_256_cikuichong_mosundeyangzi",
+   "true_label_of_claimed": "刺盔虫|variant|磨损的样子",
+   "target": null
+  }
+ },
+ "刺轮砣|default|": {
+  "big": {
+   "claimed": "headicon_256_ciluntuo_shangxiandeyangzi",
+   "true_label_of_claimed": "刺轮砣|variant|上弦的样子",
+   "target": null
+  }
+ },
+ "刺轮砣|variant|上弦的样子": {
+  "big": {
+   "claimed": "headicon_256_ciluntuo_shangxiandeyangzi_f3582",
+   "true_label_of_claimed": "刺轮砣|variant|下弦的样子",
+   "target": "headicon_256_ciluntuo_shangxiandeyangzi"
+  }
+ },
+ "加油蟹|default|": {
+  "big": {
+   "claimed": "headicon_256_jiayouxie_danzhihaikuideyangzi",
+   "true_label_of_claimed": "加油蟹|variant|单只海葵的样子",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_jiayouxie",
+   "true_label_of_claimed": "加油蟹|variant|两只海葵的样子",
+   "target": null
+  }
+ },
+ "加油蟹|variant|": {
+  "big": {
+   "claimed": "headicon_256_jiayouxie",
+   "true_label_of_claimed": "加油蟹|variant|两只海葵的样子",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_jiayouxie_f3660",
+   "true_label_of_claimed": "加油蟹|variant|两只海葵的样子",
+   "target": null
+  }
+ },
+ "化蝶|default|": {
+  "big": {
+   "claimed": "headicon_256_huadie_miaomiaodeyangzi",
+   "true_label_of_claimed": "化蝶|variant|喵喵的样子",
+   "target": null
+  }
+ },
+ "千棘海针|default|": {
+  "big": {
+   "claimed": "headicon_256_qianjikui_shouling",
+   "true_label_of_claimed": "千棘盔|leader|磨损的样子",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_qianjikui_shouling",
+   "true_label_of_claimed": "千棘盔|leader|磨损的样子",
+   "target": null
+  }
+ },
+ "千棘海针|leader|本来的样子": {
+  "big": {
+   "claimed": "headicon_256_qianjikui_f166",
+   "true_label_of_claimed": "千棘盔|leader|磨损的样子",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_qianjikui_f166",
+   "true_label_of_claimed": "千棘盔|leader|磨损的样子",
+   "target": null
+  }
+ },
+ "千棘海针|leader|磨损的样子": {
+  "big": {
+   "claimed": "headicon_256_qianjikui_f165",
+   "true_label_of_claimed": "千棘盔|leader|磨损的样子",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_qianjikui_f165",
+   "true_label_of_claimed": "千棘盔|leader|磨损的样子",
+   "target": null
+  }
+ },
+ "千棘盔|variant|本来的样子": {
+  "big": {
+   "claimed": "headicon_256_qianjikui_f163",
+   "true_label_of_claimed": "千棘盔|leader|本来的样子",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_qianjikui_benlaideyangzi",
+   "true_label_of_claimed": "千棘盔|leader|本来的样子",
+   "target": null
+  }
+ },
+ "千棘盔|variant|磨损的样子": {
+  "big": {
+   "claimed": "headicon_256_qianjikui_f164",
+   "true_label_of_claimed": "千棘盔|leader|磨损的样子",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_qianjikui_mosundeyangzi",
+   "true_label_of_claimed": "千棘盔|leader|磨损的样子",
+   "target": null
+  }
+ },
+ "卡卡虫|default|": {
+  "big": {
+   "claimed": "headicon_256_kakachong_caodifujindeyangzi",
+   "true_label_of_claimed": "卡卡虫|variant|草地附近的样子",
+   "target": null
+  }
+ },
+ "卡瓦重|default|": {
+  "big": {
+   "claimed": "headicon_256_kawazhong_caodifujindeyangzi",
+   "true_label_of_claimed": "卡瓦重|variant|草地附近的样子",
+   "target": null
+  }
+ },
+ "叮叮恶魔|default|": {
+  "big": {
+   "claimed": "headicon_256_dingdingemo",
+   "true_label_of_claimed": "叮叮恶魔|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_dingdingemo",
+   "true_label_of_claimed": "叮叮恶魔|leader|",
+   "target": null
+  }
+ },
+ "叶冕魔力猫|default|": {
+  "big": {
+   "claimed": "headicon_256_molimiao_shouling",
+   "true_label_of_claimed": "魔力猫|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_molimiao_shouling",
+   "true_label_of_claimed": "魔力猫|leader|",
+   "target": null
+  }
+ },
+ "叶冕魔力猫|leader|": {
+  "big": {
+   "claimed": "headicon_256_molimiao_shouling_f5003",
+   "true_label_of_claimed": "魔力猫|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_molimiao_shouling_f5003",
+   "true_label_of_claimed": "魔力猫|leader|",
+   "target": null
+  }
+ },
+ "咔咔壳|variant|蜕皮时的样子": {
+  "big": {
+   "claimed": "headicon_256_kakake_benlaideyangzi_f34",
+   "true_label_of_claimed": "咔咔壳|variant|本来的样子",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_kakake_tuipishideyangzi",
+   "true_label_of_claimed": "咔咔壳|variant|本来的样子",
+   "target": null
+  }
+ },
+ "嗜波螺|default|": {
+  "big": {
+   "claimed": "headicon_256_shiboluo",
+   "true_label_of_claimed": "嗜波螺|variant|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_shiboluo",
+   "true_label_of_claimed": "嗜波螺|variant|",
+   "target": null
+  }
+ },
+ "圣代甜甜|variant|杨桃巧克力口味": {
+  "big": {
+   "claimed": "headicon_256_shengdaitiantian_f369",
+   "true_label_of_claimed": "圣代甜甜|variant|樱桃草莓口味",
+   "target": "headicon_256_shengdaitiantian_f370"
+  }
+ },
+ "圣代甜甜|variant|杨桃抹茶口味": {
+  "big": {
+   "claimed": "headicon_256_shengdaitiantian_f368",
+   "true_label_of_claimed": "圣代甜甜|variant|杨桃草莓口味",
+   "target": "headicon_256_shuangqiudingding_yangtaomocha"
+  }
+ },
+ "圣代甜甜|variant|樱桃抹茶口味": {
+  "big": {
+   "claimed": "headicon_256_shengdaitiantian_f370",
+   "true_label_of_claimed": "圣代甜甜|variant|杨桃巧克力口味",
+   "target": "headicon_256_shengdaitiantian_f374"
+  }
+ },
+ "圣代甜甜|variant|樱桃草莓口味": {
+  "big": {
+   "claimed": "headicon_256_shengdaitiantian_f372",
+   "true_label_of_claimed": "圣代甜甜|variant|蓝莓巧克力口味",
+   "target": "headicon_256_shengdaitiantian_f369"
+  }
+ },
+ "圣代甜甜|variant|蓝莓巧克力口味": {
+  "big": {
+   "claimed": "headicon_256_shengdaitiantian_f374",
+   "true_label_of_claimed": "圣代甜甜|variant|樱桃抹茶口味",
+   "target": "headicon_256_shengdaitiantian_f372"
+  }
+ },
+ "圣代甜甜|variant|蓝莓草莓口味": {
+  "big": {
+   "claimed": "headicon_256_shengdaitiantian_f371",
+   "true_label_of_claimed": "圣代甜甜|variant|蓝莓抹茶口味",
+   "target": "headicon_256_shuangqiudingding_lanmeicaomei"
+  }
+ },
+ "圣光迪莫|default|": {
+  "big": {
+   "claimed": "headicon_256_shengguangdimo",
+   "true_label_of_claimed": "迪莫|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_shengguangdimo",
+   "true_label_of_claimed": "迪莫|leader|",
+   "target": null
+  }
+ },
+ "圣光迪莫|leader|": {
+  "big": {
+   "claimed": "headicon_256_shengguangdimo_f103005",
+   "true_label_of_claimed": "迪莫|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_shengguangdimo_f103005",
+   "true_label_of_claimed": "迪莫|leader|",
+   "target": null
+  }
+ },
+ "圣剑骑士|leader|": {
+  "big": {
+   "claimed": "headicon_256_shengjianX_f435",
+   "true_label_of_claimed": "雪巨人|default|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_shengjianX_shouling_f7008",
+   "true_label_of_claimed": "雪巨人|default|",
+   "target": null
+  }
+ },
+ "圣水守护|default|": {
+  "big": {
+   "claimed": "headicon_256_shuiling_shouling",
+   "true_label_of_claimed": "水灵|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_shengshuishouhu",
+   "true_label_of_claimed": "波波拉|default|",
+   "target": null
+  }
+ },
+ "圣水守护|leader|": {
+  "big": {
+   "claimed": "headicon_256_shuiling_shouling_f5010",
+   "true_label_of_claimed": "水灵|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_shengshuishouhu_f5010",
+   "true_label_of_claimed": "波波拉|default|",
+   "target": null
+  }
+ },
+ "圣水迪莫|default|": {
+  "big": {
+   "claimed": "headicon_256_shengshuidimo",
+   "true_label_of_claimed": "迪莫|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_shengshuidimo",
+   "true_label_of_claimed": "迪莫|leader|",
+   "target": null
+  }
+ },
+ "圣水迪莫|leader|": {
+  "big": {
+   "claimed": "headicon_256_shengshuidimo_f5028",
+   "true_label_of_claimed": "迪莫|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_shengshuidimo_f5028",
+   "true_label_of_claimed": "迪莫|leader|",
+   "target": null
+  }
+ },
+ "圣火迪莫|default|": {
+  "big": {
+   "claimed": "headicon_256_shenghuodimo",
+   "true_label_of_claimed": "逗逗|default|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_shenghuodimo",
+   "true_label_of_claimed": "逗逗|default|",
+   "target": null
+  }
+ },
+ "圣火迪莫|leader|": {
+  "big": {
+   "claimed": "headicon_256_shenghuodimo_f5027",
+   "true_label_of_claimed": "逗逗|default|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_shenghuodimo_f5027",
+   "true_label_of_claimed": "逗逗|default|",
+   "target": null
+  }
+ },
+ "圣草迪莫|default|": {
+  "big": {
+   "claimed": "headicon_256_shengcaodimo",
+   "true_label_of_claimed": "地鼠|variant|储水时的样子",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_shengcaodimo",
+   "true_label_of_claimed": "地鼠|variant|储水时的样子",
+   "target": null
+  }
+ },
+ "圣草迪莫|leader|": {
+  "big": {
+   "claimed": "headicon_256_shengcaodimo_f5026",
+   "true_label_of_claimed": "地鼠|variant|储水时的样子",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_shengcaodimo_f5026",
+   "true_label_of_claimed": "地鼠|variant|储水时的样子",
+   "target": null
+  }
+ },
+ "地鼠|variant|储水期的样子": {
+  "big": {
+   "claimed": "headicon_256_dishu_f422",
+   "true_label_of_claimed": "地鼠|variant|储水时的样子",
+   "target": null
+  }
+ },
+ "夜枭|default|": {
+  "big": {
+   "claimed": "headicon_256_yexiao",
+   "true_label_of_claimed": "夜枭|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_yexiao",
+   "true_label_of_claimed": "夜枭|leader|",
+   "target": null
+  }
+ },
+ "奇丽果|default|": {
+  "big": {
+   "claimed": "headicon_256_qilihua_boss",
+   "true_label_of_claimed": "奇丽花|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_qilihua_boss",
+   "true_label_of_claimed": "奇丽花|leader|",
+   "target": null
+  }
+ },
+ "奇丽果|leader|": {
+  "big": {
+   "claimed": "headicon_256_qilihua_boss_f99",
+   "true_label_of_claimed": "奇丽花|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_qilihua_boss_f5005",
+   "true_label_of_claimed": "奇丽花|leader|",
+   "target": null
+  }
+ },
+ "奇丽花|default|": {
+  "big": {
+   "claimed": "headicon_256_qilihua",
+   "true_label_of_claimed": "奇丽花|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_qilihua",
+   "true_label_of_claimed": "奇丽花|leader|",
+   "target": null
+  }
+ },
+ "奇梦咪|default|": {
+  "big": {
+   "claimed": "headicon_256_qimengmi",
+   "true_label_of_claimed": "梦想三三|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_qimengmi",
+   "true_label_of_claimed": "梦想三三|leader|",
+   "target": null
+  }
+ },
+ "奇梦咪|leader|": {
+  "big": {
+   "claimed": "headicon_256_qimengmi_f323",
+   "true_label_of_claimed": "梦想三三|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_qimengmi_f5024",
+   "true_label_of_claimed": "梦想三三|leader|",
+   "target": null
+  }
+ },
+ "女王蜂|default|": {
+  "big": {
+   "claimed": "headicon_256_huakuifenghou_shouling",
+   "true_label_of_claimed": "小狮鹫|variant|高山地的样子",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_nvwangfeng",
+   "true_label_of_claimed": "黄蜂后|default|",
+   "target": null
+  }
+ },
+ "女王蜂|leader|": {
+  "big": {
+   "claimed": "headicon_256_huakuifenghou_shouling_f5015",
+   "true_label_of_claimed": "小狮鹫|variant|高山地的样子",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_nvwangfeng_f5015",
+   "true_label_of_claimed": "黄蜂后|default|",
+   "target": null
+  }
+ },
+ "岚鸟|default|": {
+  "big": {
+   "claimed": "headicon_256_lanniao_xiatiandeyangzi",
+   "true_label_of_claimed": "岚鸟|leader|本来的样子",
+   "target": null
+  }
+ },
+ "岚鸟|variant|夏天的样子": {
+  "big": {
+   "claimed": "headicon_256_lanniao_xiatiandeyangzi_f3286",
+   "true_label_of_claimed": "岚鸟|leader|夏天的样子",
+   "target": null
+  }
+ },
+ "岚鸟|variant|春天的样子": {
+  "big": {
+   "claimed": "headicon_256_lanniao_chuntiandeyangzi",
+   "true_label_of_claimed": "岚鸟|leader|春天的样子",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_lanniao_chuntiandeyangzi",
+   "true_label_of_claimed": "岚鸟|leader|春天的样子",
+   "target": null
+  }
+ },
+ "岚鸟|variant|秋天的样子": {
+  "big": {
+   "claimed": "headicon_256_lanniao_qiutiandeyangzi",
+   "true_label_of_claimed": "岚鸟|leader|秋天的样子",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_lanniao_qiutiandeyangzi",
+   "true_label_of_claimed": "岚鸟|leader|秋天的样子",
+   "target": null
+  }
+ },
+ "幻影荆棘|leader|": {
+  "big": {
+   "claimed": "headicon_256_huanyingjingji_f5019",
+   "true_label_of_claimed": "幽影树|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_huanyingjingji_f5019",
+   "true_label_of_claimed": "幽影树|leader|",
+   "target": null
+  }
+ },
+ "彩虹独角兽|leader|": {
+  "big": {
+   "claimed": "headicon_256_caihongdujiaoshou_f5002",
+   "true_label_of_claimed": "丢丢|variant|雪山附近的样子",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_caihongdujiaoshou_f5002",
+   "true_label_of_claimed": "小独角兽|default|",
+   "target": null
+  }
+ },
+ "彩蝶鲨|default|": {
+  "big": {
+   "claimed": "headicon_256_caidiesha",
+   "true_label_of_claimed": "彩蝶鲨|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_caidiesha",
+   "true_label_of_claimed": "彩蝶鲨|leader|",
+   "target": null
+  }
+ },
+ "恶魔狼|default|": {
+  "big": {
+   "claimed": "headicon_256_emolang",
+   "true_label_of_claimed": "恶魔狼|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_emolang",
+   "true_label_of_claimed": "恶魔狼|leader|",
+   "target": null
+  }
+ },
+ "恶魔狼王|default|": {
+  "big": {
+   "claimed": "headicon_256_emolang_shouling",
+   "true_label_of_claimed": "铠甲虫|default|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_emolang_shouling",
+   "true_label_of_claimed": "铠甲虫|default|",
+   "target": null
+  }
+ },
+ "恶魔狼王|leader|": {
+  "big": {
+   "claimed": "headicon_256_emolang_shouling_f7004",
+   "true_label_of_claimed": "铠甲虫|default|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_emolang_shouling_f7004",
+   "true_label_of_claimed": "铠甲虫|default|",
+   "target": null
+  }
+ },
+ "恶魔男爵|leader|": {
+  "big": {
+   "claimed": "headicon_256_emonanjue_f71",
+   "true_label_of_claimed": "库多西|default|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_emonanjue_f71",
+   "true_label_of_claimed": "恶魔叮|default|",
+   "target": null
+  }
+ },
+ "旋叶虫|default|": {
+  "big": {
+   "claimed": "headicon_256_xuanyechong_kuyedeyangzi",
+   "true_label_of_claimed": "旋叶虫|variant|枯叶的样子",
+   "target": null
+  }
+ },
+ "星光狮|default|": {
+  "big": {
+   "claimed": "headicon_256_xingguangshi_xingguangnengliangdeyangzi",
+   "true_label_of_claimed": "星光狮|variant|星光能量的样子",
+   "target": null
+  }
+ },
+ "晶石蜗|default|": {
+  "big": {
+   "claimed": "headicon_256_jingshiwo_xingcailiushideyangzi",
+   "true_label_of_claimed": "晶石蜗|leader|西瓜碧玺的样子",
+   "target": null
+  }
+ },
+ "晶石蜗|variant|星彩榴石的样子": {
+  "big": {
+   "claimed": "headicon_256_jingshiwo_xingcailiushideyangzi_f3449",
+   "true_label_of_claimed": "晶石蜗|leader|星彩榴石的样子",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_jingshiwo_xingcailiushideyangzi",
+   "true_label_of_claimed": "晶石蜗|leader|星彩榴石的样子",
+   "target": null
+  }
+ },
+ "晶石蜗|variant|火山琉璃的样子": {
+  "big": {
+   "claimed": "headicon_256_jingshiwo_huoshanliulideyangzi",
+   "true_label_of_claimed": "晶石蜗|leader|火山琉璃的样子",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_jingshiwo_huoshanliulideyangzi",
+   "true_label_of_claimed": "晶石蜗|leader|火山琉璃的样子",
+   "target": null
+  }
+ },
+ "晶石蜗|variant|烧蓝黄金的样子": {
+  "big": {
+   "claimed": "headicon_256_jingshiwo_shaolanhuangjindeyangzi",
+   "true_label_of_claimed": "晶石蜗|leader|烧蓝黄金的样子",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_jingshiwo_shaolanhuangjindeyangzi",
+   "true_label_of_claimed": "晶石蜗|leader|烧蓝黄金的样子",
+   "target": null
+  }
+ },
+ "晶石蜗|variant|莲花刚玉的样子": {
+  "big": {
+   "claimed": "headicon_256_jingshiwo_lianhuagangyudeyangzi",
+   "true_label_of_claimed": "晶石蜗|leader|莲花刚玉的样子",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_jingshiwo_lianhuagangyudeyangzi",
+   "true_label_of_claimed": "晶石蜗|leader|莲花刚玉的样子",
+   "target": null
+  }
+ },
+ "晶石蜗|variant|蓝锥矿的样子": {
+  "big": {
+   "claimed": "headicon_256_jingshiwo_lanzhuikuangdeyangzi",
+   "true_label_of_claimed": "晶石蜗|leader|蓝锥矿的样子",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_jingshiwo_lanzhuikuangdeyangzi",
+   "true_label_of_claimed": "晶石蜗|leader|蓝锥矿的样子",
+   "target": null
+  }
+ },
+ "暗夜颅主|leader|": {
+  "big": {
+   "claimed": "headicon_256_yexiao_f480",
+   "true_label_of_claimed": "夜枭|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_yexiao_f480",
+   "true_label_of_claimed": "夜宿颅|default|",
+   "target": null
+  }
+ },
+ "暗影灵面|default|": {
+  "big": {
+   "claimed": "headicon_256_anyinglingmian_zhengyandeyangzi",
+   "true_label_of_claimed": "暗影灵面|variant|睁眼的样子",
+   "target": null
+  }
+ },
+ "暮星辰|default|": {
+  "big": {
+   "claimed": "headicon_256_muxingchen",
+   "true_label_of_claimed": "暮星辰|default|",
+   "target": null
+  }
+ },
+ "暮风隐者|leader|枯叶的样子": {
+  "big": {
+   "claimed": "headicon_256_mufengyinzhe_f219",
+   "true_label_of_claimed": "晶尾蝎|default|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_mufengyinzhe_f219",
+   "true_label_of_claimed": "蓬叶虫|variant|金黄的样子",
+   "target": null
+  }
+ },
+ "暮风隐者|leader|金黄的样子": {
+  "big": {
+   "claimed": "headicon_256_mufengyinzhe_f220",
+   "true_label_of_claimed": "晶尾蝎|default|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_mufengyinzhe_f220",
+   "true_label_of_claimed": "蓬叶虫|variant|金黄的样子",
+   "target": null
+  }
+ },
+ "月亮砣|variant|上弦的样子": {
+  "big": {
+   "claimed": "headicon_256_yueliangtuo_f379",
+   "true_label_of_claimed": "月亮砣|leader|下弦的样子",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_yueliangtuo_shangxiandeyangzi",
+   "true_label_of_claimed": "月亮砣|leader|上弦的样子",
+   "target": null
+  }
+ },
+ "板板壳|variant|蜕皮时的样子": {
+  "big": {
+   "claimed": "headicon_256_banbanke_benlaideyangzi_f32",
+   "true_label_of_claimed": "板板壳|variant|本来的样子",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_banbanke_tuipishideyangzi",
+   "true_label_of_claimed": "板板壳|variant|本来的样子",
+   "target": null
+  }
+ },
+ "柴渣虫|default|": {
+  "big": {
+   "claimed": "headicon_256_chaizhachong",
+   "true_label_of_claimed": "柴渣虫|default|",
+   "target": null
+  }
+ },
+ "棋契陛下|leader|白棋棋祈督分支": {
+  "big": {
+   "claimed": "headicon_256_qiqishi_f314",
+   "true_label_of_claimed": "棋祈督|leader|白棋棋祈督分支",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_qiqidu_f314",
+   "true_label_of_claimed": "棋祈督|leader|白棋棋祈督分支",
+   "target": null
+  }
+ },
+ "棋契陛下|leader|白棋棋绮后分支": {
+  "big": {
+   "claimed": "headicon_256_qiqidu_f306",
+   "true_label_of_claimed": "棋祈督|leader|白棋棋祈督分支",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_qiqidu_f306",
+   "true_label_of_claimed": "棋祈督|leader|白棋棋祈督分支",
+   "target": null
+  }
+ },
+ "棋契陛下|leader|白棋棋骑士分支": {
+  "big": {
+   "claimed": "headicon_256_qiqidu_f302",
+   "true_label_of_claimed": "棋祈督|leader|白棋棋祈督分支",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_qiqidu_f302",
+   "true_label_of_claimed": "棋祈督|leader|白棋棋祈督分支",
+   "target": null
+  }
+ },
+ "棋契陛下|leader|白棋棋齐垒分支": {
+  "big": {
+   "claimed": "headicon_256_qiqidu_f310",
+   "true_label_of_claimed": "棋祈督|leader|白棋棋祈督分支",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_qiqidu_f310",
+   "true_label_of_claimed": "棋祈督|leader|白棋棋祈督分支",
+   "target": null
+  }
+ },
+ "棋契陛下|leader|黑棋棋祈督分支": {
+  "big": {
+   "claimed": "headicon_256_qiqishi_f313",
+   "true_label_of_claimed": "棋祈督|leader|白棋棋祈督分支",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_qiqidu_f313",
+   "true_label_of_claimed": "棋祈督|leader|白棋棋祈督分支",
+   "target": null
+  }
+ },
+ "棋契陛下|leader|黑棋棋绮后分支": {
+  "big": {
+   "claimed": "headicon_256_qiqidu_f305",
+   "true_label_of_claimed": "棋祈督|leader|白棋棋祈督分支",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_qiqidu_f305",
+   "true_label_of_claimed": "棋祈督|leader|白棋棋祈督分支",
+   "target": null
+  }
+ },
+ "棋契陛下|leader|黑棋棋骑士分支": {
+  "big": {
+   "claimed": "headicon_256_qiqidu_f301",
+   "true_label_of_claimed": "棋祈督|leader|白棋棋祈督分支",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_qiqidu_f301",
+   "true_label_of_claimed": "棋祈督|leader|白棋棋祈督分支",
+   "target": null
+  }
+ },
+ "棋契陛下|leader|黑棋棋齐垒分支": {
+  "big": {
+   "claimed": "headicon_256_qiqidu_f309",
+   "true_label_of_claimed": "棋祈督|leader|白棋棋祈督分支",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_qiqidu_f309",
+   "true_label_of_claimed": "棋祈督|leader|白棋棋祈督分支",
+   "target": null
+  }
+ },
+ "武斗酷猫|default|": {
+  "big": {
+   "claimed": "headicon_256_wudoukumao",
+   "true_label_of_claimed": "炽热猿|default|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_wudoukumao",
+   "true_label_of_claimed": "喵呜|default|",
+   "target": null
+  }
+ },
+ "武斗酷猫|leader|": {
+  "big": {
+   "claimed": "headicon_256_wudoukumao_f3158",
+   "true_label_of_claimed": "炽热猿|default|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_wudoukumao_f3158",
+   "true_label_of_claimed": "喵呜|default|",
+   "target": null
+  }
+ },
+ "水泡壳|variant|蜕皮时的样子": {
+  "big": {
+   "claimed": "headicon_256_shuipaoke_benlaideyangzi_f36",
+   "true_label_of_claimed": "水泡壳|variant|本来的样子",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_shuipaoke_tuipishideyangzi",
+   "true_label_of_claimed": "水泡壳|variant|本来的样子",
+   "target": null
+  }
+ },
+ "水灵|default|": {
+  "big": {
+   "claimed": "headicon_256_shuiling",
+   "true_label_of_claimed": "水灵|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_shuiling",
+   "true_label_of_claimed": "水灵|leader|",
+   "target": null
+  }
+ },
+ "波普鹿|leader|": {
+  "big": {
+   "claimed": "headicon_256_bopulu_f357",
+   "true_label_of_claimed": "爵士鹿|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_bopulu_f5020",
+   "true_label_of_claimed": "奔乐鹿|default|",
+   "target": null
+  }
+ },
+ "波波螺|default|": {
+  "big": {
+   "claimed": "headicon_256_boboluo",
+   "true_label_of_claimed": "波波螺|variant|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_boboluo",
+   "true_label_of_claimed": "波波螺|variant|",
+   "target": null
+  }
+ },
+ "泥吼牙|default|": {
+  "big": {
+   "claimed": "headicon_256_nihouya",
+   "true_label_of_claimed": "泥吼牙|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_nihouya",
+   "true_label_of_claimed": "泥吼牙|leader|",
+   "target": null
+  }
+ },
+ "海枝枝|default|": {
+  "big": {
+   "claimed": "headicon_256_haizhizhi_bilanshanhu",
+   "true_label_of_claimed": "海枝枝|variant|碧蓝珊瑚",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_haizhizhi_bilanshanhu",
+   "true_label_of_claimed": "海枝枝|variant|碧蓝珊瑚",
+   "target": null
+  }
+ },
+ "海枝枝|variant|杏黄百合": {
+  "big": {
+   "claimed": "headicon_256_haizhizhi_xinghuangbaihe",
+   "true_label_of_claimed": "海枝枝|variant|翠绿纶布",
+   "target": "headicon_256_haizhizhi_yanghongshading"
+  },
+  "std": {
+   "claimed": "headicon_haizhizhi_xinghuangbaihe",
+   "true_label_of_claimed": "海枝枝|variant|翠绿纶布",
+   "target": "headicon_haizhizhi_yanghongshading"
+  }
+ },
+ "海枝枝|variant|洋红沙丁": {
+  "big": {
+   "claimed": "headicon_256_haizhizhi_yanghongshading",
+   "true_label_of_claimed": "海枝枝|variant|杏黄百合",
+   "target": "headicon_256_haizhizhi_cuilvlunbu"
+  },
+  "std": {
+   "claimed": "headicon_haizhizhi_yanghongshading",
+   "true_label_of_claimed": "海枝枝|variant|杏黄百合",
+   "target": "headicon_haizhizhi_cuilvlunbu"
+  }
+ },
+ "海枝枝|variant|翠绿纶布": {
+  "big": {
+   "claimed": "headicon_256_haizhizhi_cuilvlunbu",
+   "true_label_of_claimed": "海枝枝|variant|洋红沙丁",
+   "target": "headicon_256_haizhizhi_xinghuangbaihe"
+  },
+  "std": {
+   "claimed": "headicon_haizhizhi_cuilvlunbu",
+   "true_label_of_claimed": "海枝枝|variant|洋红沙丁",
+   "target": "headicon_haizhizhi_xinghuangbaihe"
+  }
+ },
+ "消波螺|default|": {
+  "big": {
+   "claimed": "headicon_256_xiaoboluo",
+   "true_label_of_claimed": "消波螺|variant|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_xiaoboluo",
+   "true_label_of_claimed": "消波螺|variant|",
+   "target": null
+  }
+ },
+ "淤泥乌泽|leader|": {
+  "big": {
+   "claimed": "headicon_256_nihouya_f438",
+   "true_label_of_claimed": "泥吼牙|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_yuniwuze_f4102",
+   "true_label_of_claimed": "吸泥鸥|default|",
+   "target": null
+  }
+ },
+ "深渊罗隐|leader|": {
+  "big": {
+   "claimed": "headicon_256_luoyin_f199",
+   "true_label_of_claimed": "古卷匣魔像|default|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_shenyuanluoyin_f13000169",
+   "true_label_of_claimed": "古卷匣魔像|default|",
+   "target": null
+  }
+ },
+ "满月砣|leader|上弦的样子": {
+  "big": {
+   "claimed": "headicon_256_manyuetuo_f626",
+   "true_label_of_claimed": "宝藏小狐|default|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_manyuetuo_f626",
+   "true_label_of_claimed": "小绒茧|default|",
+   "target": null
+  }
+ },
+ "满月砣|leader|下弦的样子": {
+  "big": {
+   "claimed": "headicon_256_manyuetuo_f627",
+   "true_label_of_claimed": "冬羽雀|variant|秋天的样子",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_manyuetuo_f627",
+   "true_label_of_claimed": "小绒茧|default|",
+   "target": null
+  }
+ },
+ "火神|default|": {
+  "big": {
+   "claimed": "headicon_256_huoshen",
+   "true_label_of_claimed": "火神|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_huoshen",
+   "true_label_of_claimed": "火神|leader|",
+   "target": null
+  }
+ },
+ "烈火守护|default|": {
+  "big": {
+   "claimed": "headicon_256_liehuoshouhu",
+   "true_label_of_claimed": "烈火守护|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_liehuoshouhu",
+   "true_label_of_claimed": "烈火守护|leader|",
+   "target": null
+  }
+ },
+ "烈火战神|default|": {
+  "big": {
+   "claimed": "headicon_256_huoshen_shouling",
+   "true_label_of_claimed": "火神|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_liehuozhanshen",
+   "true_label_of_claimed": "焰火|default|",
+   "target": null
+  }
+ },
+ "烈火战神|leader|": {
+  "big": {
+   "claimed": "headicon_256_huoshen_shouling_f5017",
+   "true_label_of_claimed": "火神|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_liehuozhanshen_f5017",
+   "true_label_of_claimed": "焰火|default|",
+   "target": null
+  }
+ },
+ "烈焰狂战士|leader|": {
+  "big": {
+   "claimed": "headicon_256_lieyankuangzhanshi",
+   "true_label_of_claimed": "阿米樱|default|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_lieyankuangzhanshi",
+   "true_label_of_claimed": "小箱怪|default|",
+   "target": null
+  }
+ },
+ "爵士鹿|default|": {
+  "big": {
+   "claimed": "headicon_256_jueshilu",
+   "true_label_of_claimed": "爵士鹿|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_jueshilu",
+   "true_label_of_claimed": "爵士鹿|leader|",
+   "target": null
+  }
+ },
+ "白金独角兽|default|": {
+  "big": {
+   "claimed": "headicon_256_baijindujiaoshou",
+   "true_label_of_claimed": "白金独角兽|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_baijindujiaoshou",
+   "true_label_of_claimed": "白金独角兽|leader|",
+   "target": null
+  }
+ },
+ "石冠王蜥|default|": {
+  "big": {
+   "claimed": "headicon_256_shiguanwangxi_benlaideyangzi",
+   "true_label_of_claimed": "石冠王蜥|variant|本来的样子",
+   "target": null
+  }
+ },
+ "石冠王蜥|variant|球球尾巴的样子": {
+  "big": {
+   "claimed": "headicon_256_shiguanwangxi_qiuqiuweibadeyangzi",
+   "true_label_of_claimed": "石冠王蜥|variant|本来的样子",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_shiguanwangxi_qiuqiuweibadeyangzi",
+   "true_label_of_claimed": "石冠王蜥|variant|本来的样子",
+   "target": null
+  }
+ },
+ "石刺蜥|default|": {
+  "big": {
+   "claimed": "headicon_256_shicixi_benlaideyangzi",
+   "true_label_of_claimed": "石刺蜥|variant|本来的样子",
+   "target": null
+  }
+ },
+ "石刺蜥|variant|球球尾巴的样子": {
+  "big": {
+   "claimed": "headicon_256_shicixi_qiuqiuweibadeyangzi",
+   "true_label_of_claimed": "石刺蜥|variant|本来的样子",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_shicixi_qiuqiuweibadeyangzi",
+   "true_label_of_claimed": "石刺蜥|variant|本来的样子",
+   "target": null
+  }
+ },
+ "神谕鲨|default|": {
+  "big": {
+   "claimed": "headicon_256_caidiesha_shouling",
+   "true_label_of_claimed": "彩蝶鲨|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_shenyusha",
+   "true_label_of_claimed": "蓝蝶鲨|default|",
+   "target": null
+  }
+ },
+ "神谕鲨|leader|": {
+  "big": {
+   "claimed": "headicon_256_caidiesha_shouling_f5011",
+   "true_label_of_claimed": "彩蝶鲨|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_shenyusha_f5011",
+   "true_label_of_claimed": "蓝蝶鲨|default|",
+   "target": null
+  }
+ },
+ "祭礼巨像|leader|": {
+  "big": {
+   "claimed": "headicon_256_jilijuxiang_f5009",
+   "true_label_of_claimed": "火焰猿|default|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_jilijuxiang_f5009",
+   "true_label_of_claimed": "火焰猿|default|",
+   "target": null
+  }
+ },
+ "罗隐|default|": {
+  "big": {
+   "claimed": "headicon_256_luoyin",
+   "true_label_of_claimed": "罗隐|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_luoyin",
+   "true_label_of_claimed": "罗隐|leader|",
+   "target": null
+  }
+ },
+ "花魁蜂后|default|": {
+  "big": {
+   "claimed": "headicon_256_huakuifenghou",
+   "true_label_of_claimed": "花魁蜂后|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_huakuifenghou",
+   "true_label_of_claimed": "花魁蜂后|leader|",
+   "target": null
+  }
+ },
+ "蹦蹦果|default|": {
+  "big": {
+   "claimed": "headicon_256_bengbenghua_shouling",
+   "true_label_of_claimed": "蹦蹦花|leader|海神球形态",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_bengbengguo",
+   "true_label_of_claimed": "蹦蹦草|variant|海神球形态",
+   "target": null
+  }
+ },
+ "蹦蹦果|leader|彩玉球形态": {
+  "big": {
+   "claimed": "headicon_256_bengbenghua_f147",
+   "true_label_of_claimed": "蹦蹦花|leader|海神球形态",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_bengbenghua_f147",
+   "true_label_of_claimed": "蹦蹦草|variant|海神球形态",
+   "target": null
+  }
+ },
+ "蹦蹦果|leader|海神球形态": {
+  "big": {
+   "claimed": "headicon_256_bengbenghua_f146",
+   "true_label_of_claimed": "蹦蹦花|leader|海神球形态",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_bengbenghua_f146",
+   "true_label_of_claimed": "蹦蹦草|variant|海神球形态",
+   "target": null
+  }
+ },
+ "蹦蹦果|leader|短毛球形态": {
+  "big": {
+   "claimed": "headicon_256_bengbenghua_f145",
+   "true_label_of_claimed": "蹦蹦花|leader|海神球形态",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_bengbenghua_f145",
+   "true_label_of_claimed": "蹦蹦草|variant|海神球形态",
+   "target": null
+  }
+ },
+ "蹦蹦果|leader|象牙球形态": {
+  "big": {
+   "claimed": "headicon_256_bengbenghua_f148",
+   "true_label_of_claimed": "蹦蹦花|leader|海神球形态",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_bengbenghua_f148",
+   "true_label_of_claimed": "蹦蹦草|variant|海神球形态",
+   "target": null
+  }
+ },
+ "蹦蹦种子|default|": {
+  "big": {
+   "claimed": "headicon_256_bengbengzhongzi_caiyuqiu",
+   "true_label_of_claimed": "蹦蹦种子|variant|彩玉球形态",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_bengbengzhongzi_caiyuqiu",
+   "true_label_of_claimed": "蹦蹦种子|variant|彩玉球形态",
+   "target": null
+  }
+ },
+ "蹦蹦花|default|": {
+  "big": {
+   "claimed": "headicon_256_bengbenghua_caiyuqiu",
+   "true_label_of_claimed": "蹦蹦花|leader|彩玉球形态",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_bengbenghua_caiyuqiu",
+   "true_label_of_claimed": "蹦蹦花|leader|彩玉球形态",
+   "target": null
+  }
+ },
+ "蹦蹦花|variant|彩玉球形态": {
+  "big": {
+   "claimed": "headicon_256_bengbenghua_caiyuqiu_f3303",
+   "true_label_of_claimed": "蹦蹦花|leader|彩玉球形态",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_bengbenghua_caiyuqiu_f3303",
+   "true_label_of_claimed": "蹦蹦花|leader|彩玉球形态",
+   "target": null
+  }
+ },
+ "蹦蹦花|variant|海神球形态": {
+  "big": {
+   "claimed": "headicon_256_bengbenghua_caiyuqiu_f144",
+   "true_label_of_claimed": "蹦蹦花|leader|海神球形态",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_bengbenghua_haishenqiuxingtai",
+   "true_label_of_claimed": "蹦蹦花|leader|海神球形态",
+   "target": null
+  }
+ },
+ "蹦蹦花|variant|短毛球形态": {
+  "big": {
+   "claimed": "headicon_256_bengbenghua_duanmaoqiu",
+   "true_label_of_claimed": "蹦蹦花|leader|短毛球形态",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_bengbenghua_duanmaoqiu",
+   "true_label_of_claimed": "蹦蹦花|leader|短毛球形态",
+   "target": null
+  }
+ },
+ "蹦蹦花|variant|象牙球形态": {
+  "big": {
+   "claimed": "headicon_256_bengbenghua_xiangyaqiu",
+   "true_label_of_claimed": "蹦蹦花|leader|象牙球形态",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_bengbenghua_xiangyaqiu",
+   "true_label_of_claimed": "蹦蹦花|leader|象牙球形态",
+   "target": null
+  }
+ },
+ "蹦蹦草|default|": {
+  "big": {
+   "claimed": "headicon_256_bengbengcao_caiyuqiu",
+   "true_label_of_claimed": "蹦蹦草|variant|彩玉球形态",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_bengbengcao_caiyuqiu",
+   "true_label_of_claimed": "蹦蹦草|variant|彩玉球形态",
+   "target": null
+  }
+ },
+ "迪莫|default|": {
+  "big": {
+   "claimed": "headicon_256_dimo",
+   "true_label_of_claimed": "迪莫|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_dimo",
+   "true_label_of_claimed": "迪莫|leader|",
+   "target": null
+  }
+ },
+ "迷嶂布莱克|leader|": {
+  "big": {
+   "claimed": "headicon_256_mizhangbulaike_f5008",
+   "true_label_of_claimed": "冬羽雀|variant|秋天的样子",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_mizhangbulaike_f5008",
+   "true_label_of_claimed": "冬羽雀|variant|秋天的样子",
+   "target": null
+  }
+ },
+ "遁地鼠|variant|储水期的样子": {
+  "big": {
+   "claimed": "headicon_256_dundishu_f426",
+   "true_label_of_claimed": "遁地鼠|variant|储水时的样子",
+   "target": null
+  }
+ },
+ "遁鼠|variant|储水期的样子": {
+  "big": {
+   "claimed": "headicon_256_dunshu_f424",
+   "true_label_of_claimed": "遁鼠|variant|储水时的样子",
+   "target": null
+  }
+ },
+ "遁鼠|variant|枯水期的样子": {
+  "big": {
+   "claimed": "headicon_256_dunshu_f425",
+   "true_label_of_claimed": "地鼠|variant|储水时的样子",
+   "target": "headicon_256_dundishu"
+  }
+ },
+ "酷拉|default|": {
+  "big": {
+   "claimed": "headicon_256_kula",
+   "true_label_of_claimed": "酷拉|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_kula",
+   "true_label_of_claimed": "酷拉|leader|",
+   "target": null
+  }
+ },
+ "钻石蜗|default|": {
+  "big": {
+   "claimed": "headicon_256_jingshiwo_shouling",
+   "true_label_of_claimed": "雪灵|default|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_zuanshiwo",
+   "true_label_of_claimed": "矿晶虫|default|",
+   "target": null
+  }
+ },
+ "钻石蜗|leader|星彩榴石的样子": {
+  "big": {
+   "claimed": "headicon_256_zuanshiwo_f91",
+   "true_label_of_claimed": "雪灵|default|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_zuanshiwo_f91",
+   "true_label_of_claimed": "矿晶虫|default|",
+   "target": null
+  }
+ },
+ "钻石蜗|leader|火山琉璃的样子": {
+  "big": {
+   "claimed": "headicon_256_zuanshiwo_f92",
+   "true_label_of_claimed": "雪灵|default|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_zuanshiwo_f92",
+   "true_label_of_claimed": "矿晶虫|default|",
+   "target": null
+  }
+ },
+ "钻石蜗|leader|烧蓝黄金的样子": {
+  "big": {
+   "claimed": "headicon_256_zuanshiwo_f90",
+   "true_label_of_claimed": "雪灵|default|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_zuanshiwo_f90",
+   "true_label_of_claimed": "矿晶虫|default|",
+   "target": null
+  }
+ },
+ "钻石蜗|leader|莲花刚玉的样子": {
+  "big": {
+   "claimed": "headicon_256_zuanshiwo_f94",
+   "true_label_of_claimed": "雪灵|default|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_zuanshiwo_f94",
+   "true_label_of_claimed": "矿晶虫|default|",
+   "target": null
+  }
+ },
+ "钻石蜗|leader|蓝锥矿的样子": {
+  "big": {
+   "claimed": "headicon_256_zuanshiwo_f95",
+   "true_label_of_claimed": "雪灵|default|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_zuanshiwo_f95",
+   "true_label_of_claimed": "矿晶虫|default|",
+   "target": null
+  }
+ },
+ "钻石蜗|leader|西瓜碧玺的样子": {
+  "big": {
+   "claimed": "headicon_256_zuanshiwo_f93",
+   "true_label_of_claimed": "雪灵|default|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_zuanshiwo_f93",
+   "true_label_of_claimed": "矿晶虫|default|",
+   "target": null
+  }
+ },
+ "雪影冰灵|leader|": {
+  "big": {
+   "claimed": "headicon_256_xueyingwawa_f247",
+   "true_label_of_claimed": "雪巨人|default|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_xueyingbingling_f5013",
+   "true_label_of_claimed": "帽兜娃娃|default|",
+   "target": null
+  }
+ },
+ "雪影娃娃|default|": {
+  "big": {
+   "claimed": "headicon_256_xueyingwawa",
+   "true_label_of_claimed": "雪影娃娃|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_xueyingwawa",
+   "true_label_of_claimed": "雪影娃娃|leader|",
+   "target": null
+  }
+ },
+ "雪绒鸟|default|": {
+  "big": {
+   "claimed": "headicon_256_xuerongniao_benlaideyangzi",
+   "true_label_of_claimed": "雪绒鸟|variant|本来的样子",
+   "target": null
+  }
+ },
+ "霜翼领主|default|": {
+  "big": {
+   "claimed": "headicon_256_lanniao_shouling",
+   "true_label_of_claimed": "雪影娃娃|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_shuangyilingzhu",
+   "true_label_of_claimed": "冬羽雀|variant|本来的样子",
+   "target": null
+  }
+ },
+ "霜翼领主|leader|夏天的样子": {
+  "big": {
+   "claimed": "headicon_256_lanniao_f55",
+   "true_label_of_claimed": "雪影娃娃|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_lanniao_f55",
+   "true_label_of_claimed": "冬羽雀|variant|本来的样子",
+   "target": null
+  }
+ },
+ "霜翼领主|leader|春天的样子": {
+  "big": {
+   "claimed": "headicon_256_lanniao_f52",
+   "true_label_of_claimed": "雪影娃娃|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_lanniao_f52",
+   "true_label_of_claimed": "冬羽雀|variant|本来的样子",
+   "target": null
+  }
+ },
+ "霜翼领主|leader|本来的样子": {
+  "big": {
+   "claimed": "headicon_256_lanniao_f53",
+   "true_label_of_claimed": "雪影娃娃|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_lanniao_f53",
+   "true_label_of_claimed": "冬羽雀|variant|本来的样子",
+   "target": null
+  }
+ },
+ "霜翼领主|leader|秋天的样子": {
+  "big": {
+   "claimed": "headicon_256_lanniao_f54",
+   "true_label_of_claimed": "雪影娃娃|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_lanniao_f54",
+   "true_label_of_claimed": "冬羽雀|variant|本来的样子",
+   "target": null
+  }
+ },
+ "音速犬|default|": {
+  "big": {
+   "claimed": "headicon_256_yinsuquan",
+   "true_label_of_claimed": "音速犬|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_yinsuquan",
+   "true_label_of_claimed": "音速犬|leader|",
+   "target": null
+  }
+ },
+ "风暴战犬|default|": {
+  "big": {
+   "claimed": "headicon_256_yinsuquan_shouling",
+   "true_label_of_claimed": "音速犬|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_fengbaozhanquan",
+   "true_label_of_claimed": "音速犬|leader|",
+   "target": null
+  }
+ },
+ "风暴战犬|leader|": {
+  "big": {
+   "claimed": "headicon_256_yinsuquan_shouling_f5018",
+   "true_label_of_claimed": "音速犬|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_fengbaozhanquan_f5018",
+   "true_label_of_claimed": "音速犬|leader|",
+   "target": null
+  }
+ },
+ "风暴酷拉|leader|": {
+  "big": {
+   "claimed": "headicon_256_kula_f331",
+   "true_label_of_claimed": "电咩咩|default|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_kula_f331",
+   "true_label_of_claimed": "拉特|default|",
+   "target": null
+  }
+ },
+ "风滚暮虫|variant|枯叶的样子": {
+  "big": {
+   "claimed": "headicon_256_fenggunmuchong_f217",
+   "true_label_of_claimed": "风滚暮虫|leader|枯叶的样子",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_fenggunmuchong_kuyedeyangzi",
+   "true_label_of_claimed": "风滚暮虫|leader|枯叶的样子",
+   "target": null
+  }
+ },
+ "香草甜甜|default|": {
+  "big": {
+   "claimed": "headicon_256_xiangcaotiantian_yangtaoshipin",
+   "true_label_of_claimed": "香草甜甜|variant|杨桃饰品",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_xiangcaotiantian",
+   "true_label_of_claimed": "脆筒甜甜|default|",
+   "target": null
+  }
+ },
+ "香草甜甜|variant|": {
+  "big": {
+   "claimed": "headicon_256_xiangcaotiantian_f367",
+   "true_label_of_claimed": "香草甜甜|variant|樱桃饰品",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_xiangcaotiantian_f3125",
+   "true_label_of_claimed": "脆筒甜甜|default|",
+   "target": null
+  }
+ },
+ "香草甜甜|variant|蓝莓饰品": {
+  "big": {
+   "claimed": "headicon_256_xiangcaotiantian_f366",
+   "true_label_of_claimed": "香草甜甜|variant|杨桃饰品",
+   "target": "headicon_256_dingding_lanmei"
+  }
+ },
+ "高帽鹬者|leader|": {
+  "big": {
+   "claimed": "headicon_256_gaojiaoyu_f363",
+   "true_label_of_claimed": "高脚鹬|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_gaomaoyuzhe_f13000170",
+   "true_label_of_claimed": "高脚鹬|leader|",
+   "target": null
+  }
+ },
+ "高脚鹬|default|": {
+  "big": {
+   "claimed": "headicon_256_gaojiaoyu_f362",
+   "true_label_of_claimed": "高脚鹬|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_gaojiaoyu",
+   "true_label_of_claimed": "高脚鹬|leader|",
+   "target": null
+  }
+ },
+ "魔力猫|default|": {
+  "big": {
+   "claimed": "headicon_256_molimiao",
+   "true_label_of_claimed": "魔力猫|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_molimiao",
+   "true_label_of_claimed": "魔力猫|leader|",
+   "target": null
+  }
+ },
+ "鸭吉吉|default|": {
+  "big": {
+   "claimed": "headicon_256_yajiji_pengsongdeyangzi",
+   "true_label_of_claimed": "鸭吉吉|leader|蓬松的样子",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_yajiji_ranleya",
+   "true_label_of_claimed": "鸭吉吉|leader|燃了鸭",
+   "target": null
+  }
+ },
+ "鸭吉吉|variant|急急急鸭": {
+  "big": {
+   "claimed": "headicon_256_yajiji_ranleya_f19",
+   "true_label_of_claimed": "鸭吉吉|leader|急急急鸭",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_yajiji_jijijiya",
+   "true_label_of_claimed": "鸭吉吉|leader|急急急鸭",
+   "target": null
+  }
+ },
+ "鸭吉吉|variant|燃了鸭": {
+  "big": {
+   "claimed": "headicon_256_yajiji_ranleya",
+   "true_label_of_claimed": "鸭吉吉|leader|燃了鸭",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_yajiji_ranleya_f3495",
+   "true_label_of_claimed": "鸭吉吉|leader|燃了鸭",
+   "target": null
+  }
+ },
+ "鸭吉吉|variant|等一等鸭": {
+  "big": {
+   "claimed": "headicon_256_yajiji_dengyidengya",
+   "true_label_of_claimed": "鸭吉吉|leader|等一等鸭",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_yajiji_dengyidengya",
+   "true_label_of_claimed": "鸭吉吉|leader|等一等鸭",
+   "target": null
+  }
+ },
+ "鸭吉吉|variant|紧实的样子": {
+  "big": {
+   "claimed": "headicon_256_yajiji_jinshideyangzi",
+   "true_label_of_claimed": "鸭吉吉|leader|紧实的样子",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_yajiji_jinshideyangzi",
+   "true_label_of_claimed": "鸭吉吉|leader|紧实的样子",
+   "target": null
+  }
+ },
+ "鸭吉吉|variant|蓬松的样子": {
+  "big": {
+   "claimed": "headicon_256_yajiji_pengsongdeyangzi_f3012",
+   "true_label_of_claimed": "鸭吉吉|leader|蓬松的样子",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_yajiji_pengsongdeyangzi",
+   "true_label_of_claimed": "鸭吉吉|leader|蓬松的样子",
+   "target": null
+  }
+ },
+ "鸭吉吉|variant|起来鸭": {
+  "big": {
+   "claimed": "headicon_256_yajiji_qilaiya",
+   "true_label_of_claimed": "鸭吉吉|leader|起来鸭",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_yajiji_qilaiya",
+   "true_label_of_claimed": "鸭吉吉|leader|起来鸭",
+   "target": null
+  }
+ },
+ "鸭吉吉国王|default|": {
+  "big": {
+   "claimed": "headicon_256_yajiji_shouling",
+   "true_label_of_claimed": "鸭吉吉|leader|蓬松的样子",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_yajiji_shouling",
+   "true_label_of_claimed": "鸭吉吉|leader|蓬松的样子",
+   "target": null
+  }
+ },
+ "鸭吉吉国王|leader|急急急鸭": {
+  "big": {
+   "claimed": "headicon_256_yajiji_f26",
+   "true_label_of_claimed": "鸭吉吉|leader|蓬松的样子",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_yajiji_f26",
+   "true_label_of_claimed": "鸭吉吉|leader|蓬松的样子",
+   "target": null
+  }
+ },
+ "鸭吉吉国王|leader|燃了鸭": {
+  "big": {
+   "claimed": "headicon_256_yajiji_f29",
+   "true_label_of_claimed": "鸭吉吉|leader|蓬松的样子",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_yajiji_f29",
+   "true_label_of_claimed": "鸭吉吉|leader|蓬松的样子",
+   "target": null
+  }
+ },
+ "鸭吉吉国王|leader|等一等鸭": {
+  "big": {
+   "claimed": "headicon_256_yajiji_f25",
+   "true_label_of_claimed": "鸭吉吉|leader|蓬松的样子",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_yajiji_f25",
+   "true_label_of_claimed": "鸭吉吉|leader|蓬松的样子",
+   "target": null
+  }
+ },
+ "鸭吉吉国王|leader|紧实的样子": {
+  "big": {
+   "claimed": "headicon_256_yajiji_f28",
+   "true_label_of_claimed": "鸭吉吉|leader|蓬松的样子",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_yajiji_f28",
+   "true_label_of_claimed": "鸭吉吉|leader|蓬松的样子",
+   "target": null
+  }
+ },
+ "鸭吉吉国王|leader|蓬松的样子": {
+  "big": {
+   "claimed": "headicon_256_yajiji_f30",
+   "true_label_of_claimed": "鸭吉吉|leader|蓬松的样子",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_yajiji_f30",
+   "true_label_of_claimed": "鸭吉吉|leader|蓬松的样子",
+   "target": null
+  }
+ },
+ "鸭吉吉国王|leader|起来鸭": {
+  "big": {
+   "claimed": "headicon_256_yajiji_f27",
+   "true_label_of_claimed": "鸭吉吉|leader|蓬松的样子",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_yajiji_f27",
+   "true_label_of_claimed": "鸭吉吉|leader|蓬松的样子",
+   "target": null
+  }
+ },
+ "黑猫密探|default|": {
+  "big": {
+   "claimed": "headicon_256_heimaowushi_shouling",
+   "true_label_of_claimed": "黑猫巫师|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_heimaomitan",
+   "true_label_of_claimed": "小黑猫|default|",
+   "target": null
+  }
+ },
+ "黑猫密探|leader|": {
+  "big": {
+   "claimed": "headicon_256_heimaowushi_shouling_f5007",
+   "true_label_of_claimed": "黑猫巫师|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_heimaomitan_f5007",
+   "true_label_of_claimed": "小黑猫|default|",
+   "target": null
+  }
+ },
+ "黑猫巫师|default|": {
+  "big": {
+   "claimed": "headicon_256_heimaowushi",
+   "true_label_of_claimed": "黑猫巫师|leader|",
+   "target": null
+  },
+  "std": {
+   "claimed": "headicon_heimaowushi",
+   "true_label_of_claimed": "黑猫巫师|leader|",
+   "target": null
+  }
+ },
+ "一窝蜂|default|": {
+  "std": {
+   "claimed": "headicon_yiwofeng",
+   "true_label_of_claimed": "一窝蜂|default|",
+   "target": "headicon_xiaomifeng"
+  }
+ },
+ "仪式巨像|default|": {
+  "std": {
+   "claimed": "headicon_yishijuxiang",
+   "true_label_of_claimed": "仪式巨像|leader|",
+   "target": null
+  }
+ },
+ "伊兰亚龙|default|": {
+  "std": {
+   "claimed": "headicon_yilanyalong",
+   "true_label_of_claimed": "伊兰亚龙|leader|",
+   "target": null
+  }
+ },
+ "加尔|default|": {
+  "std": {
+   "claimed": "headicon_jiaer",
+   "true_label_of_claimed": "黑化加尔|default|",
+   "target": "headicon_heihuajiaer"
+  }
+ },
+ "加灵|default|": {
+  "std": {
+   "claimed": "headicon_jialing",
+   "true_label_of_claimed": "溯源钟|default|",
+   "target": null
+  }
+ },
+ "圣代甜甜|default|": {
+  "std": {
+   "claimed": "headicon_shengdaitiantian",
+   "true_label_of_claimed": "圣代甜甜|variant|杨桃抹茶口味",
+   "target": null
+  }
+ },
+ "圣代甜甜|variant|": {
+  "std": {
+   "claimed": "headicon_shengdaitiantian_f3126",
+   "true_label_of_claimed": "圣代甜甜|variant|杨桃抹茶口味",
+   "target": null
+  }
+ },
+ "圣剑骑士|default|": {
+  "std": {
+   "claimed": "headicon_shengjianX_shouling",
+   "true_label_of_claimed": "雪巨人|default|",
+   "target": null
+  }
+ },
+ "岚鸟|variant|本来的样子": {
+  "std": {
+   "claimed": "headicon_lanniao_benlaideyangzi",
+   "true_label_of_claimed": "岚鸟|leader|本来的样子",
+   "target": null
+  }
+ },
+ "布克棱岩|default|": {
+  "std": {
+   "claimed": "headicon_bukelengyan",
+   "true_label_of_claimed": "布克棱岩|leader|",
+   "target": null
+  }
+ },
+ "幻影荆棘|default|": {
+  "std": {
+   "claimed": "headicon_huanyingjingji",
+   "true_label_of_claimed": "幽影树|leader|",
+   "target": null
+  }
+ },
+ "幽影树|default|": {
+  "std": {
+   "claimed": "headicon_youyingshu",
+   "true_label_of_claimed": "幽影树|leader|",
+   "target": null
+  }
+ },
+ "彩虹独角兽|default|": {
+  "std": {
+   "claimed": "headicon_caihongdujiaoshou",
+   "true_label_of_claimed": "小独角兽|default|",
+   "target": null
+  }
+ },
+ "恶魔男爵|default|": {
+  "std": {
+   "claimed": "headicon_emonanjue",
+   "true_label_of_claimed": "恶魔叮|default|",
+   "target": null
+  }
+ },
+ "晶石蜗|variant|西瓜碧玺的样子": {
+  "std": {
+   "claimed": "headicon_jingshiwo_xiguabixideyangzi",
+   "true_label_of_claimed": "晶石蜗|leader|西瓜碧玺的样子",
+   "target": null
+  }
+ },
+ "暗夜颅主|default|": {
+  "std": {
+   "claimed": "headicon_anyeluzhu",
+   "true_label_of_claimed": "夜宿颅|default|",
+   "target": null
+  }
+ },
+ "暮风隐者|default|": {
+  "std": {
+   "claimed": "headicon_mufengyinzhe",
+   "true_label_of_claimed": "蓬叶虫|variant|金黄的样子",
+   "target": null
+  }
+ },
+ "月亮砣|variant|下弦的样子": {
+  "std": {
+   "claimed": "headicon_yueliangtuo_xiaxiandeyangzi",
+   "true_label_of_claimed": "月亮砣|leader|下弦的样子",
+   "target": null
+  }
+ },
+ "梦想三三|default|": {
+  "std": {
+   "claimed": "headicon_mengxiangsansan",
+   "true_label_of_claimed": "梦想三三|leader|",
+   "target": null
+  }
+ },
+ "棋契陛下|default|": {
+  "std": {
+   "claimed": "headicon_qiqibixia",
+   "true_label_of_claimed": "棋祈督|leader|白棋棋祈督分支",
+   "target": null
+  }
+ },
+ "波普鹿|default|": {
+  "std": {
+   "claimed": "headicon_bopulu",
+   "true_label_of_claimed": "奔乐鹿|default|",
+   "target": null
+  }
+ },
+ "淤泥乌泽|default|": {
+  "std": {
+   "claimed": "headicon_yuniwuze",
+   "true_label_of_claimed": "吸泥鸥|default|",
+   "target": null
+  }
+ },
+ "深渊罗隐|default|": {
+  "std": {
+   "claimed": "headicon_shenyuanluoyin",
+   "true_label_of_claimed": "古卷匣魔像|default|",
+   "target": null
+  }
+ },
+ "火豆丁|default|": {
+  "std": {
+   "claimed": "headicon_huodouding",
+   "true_label_of_claimed": "饮雪狂兽|default|",
+   "target": null
+  }
+ },
+ "炮米花|default|": {
+  "std": {
+   "claimed": "headicon_paomihua",
+   "true_label_of_claimed": "苞米仔|default|",
+   "target": null
+  }
+ },
+ "石肤蜥|variant|球球尾巴的样子": {
+  "std": {
+   "claimed": "headicon_shifuxi_qiuqiuweibadeyangzi",
+   "true_label_of_claimed": "石肤蜥|variant|本来的样子",
+   "target": null
+  }
+ },
+ "祭礼巨像|default|": {
+  "std": {
+   "claimed": "headicon_jilijuxiang",
+   "true_label_of_claimed": "火焰猿|default|",
+   "target": null
+  }
+ },
+ "苞米仔|default|": {
+  "std": {
+   "claimed": "headicon_baomizai",
+   "true_label_of_claimed": "徘徊爪爪|default|",
+   "target": "headicon_paomihua"
+  }
+ },
+ "迷嶂布莱克|default|": {
+  "std": {
+   "claimed": "headicon_mizhangbulaike",
+   "true_label_of_claimed": "冬羽雀|variant|秋天的样子",
+   "target": null
+  }
+ },
+ "雪影冰灵|default|": {
+  "std": {
+   "claimed": "headicon_xueyingbingling",
+   "true_label_of_claimed": "帽兜娃娃|default|",
+   "target": null
+  }
+ },
+ "雷神之子|default|": {
+  "std": {
+   "claimed": "headicon_leishenzhizi",
+   "true_label_of_claimed": "雷鸣小子|default|",
+   "target": "headicon_leibaobenben"
+  }
+ },
+ "风暴酷拉|default|": {
+  "std": {
+   "claimed": "headicon_fengbaokula",
+   "true_label_of_claimed": "拉特|default|",
+   "target": null
+  }
+ },
+ "风滚暮虫|variant|金黄的样子": {
+  "std": {
+   "claimed": "headicon_fenggunmuchong_jinhuangdeyangzi",
+   "true_label_of_claimed": "风滚暮虫|leader|金黄的样子",
+   "target": null
+  }
+ },
+ "飞飞钥|default|": {
+  "std": {
+   "claimed": "headicon_feifeiyao",
+   "true_label_of_claimed": "叮叮卯|default|",
+   "target": null
+  }
+ },
+ "高帽鹬者|default|": {
+  "std": {
+   "claimed": "headicon_gaomaoyuzhe",
+   "true_label_of_claimed": "高脚鹬|leader|",
+   "target": null
+  }
+ },
+ "黑化加尔|default|": {
+  "std": {
+   "claimed": "headicon_heihuajiaer",
+   "true_label_of_claimed": "加尔|default|",
+   "target": "headicon_jiaer"
+  }
+ }
+}

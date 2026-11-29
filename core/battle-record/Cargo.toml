@@ -1,0 +1,14 @@
+[package]
+name = "battle-record"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Loy Showdown · 对局记录契约层 — 决策快照（DecisionSnapshot v1）与影子对拍（ADR-293 / ADR-085 D2）"
+
+[dependencies]
+# 纯 serde 契约层：**零内部依赖**（不引 battle-ai / battle-core / 平台 crate）。
+# 理由：本 crate 被四端共同消费（Windows 账本 sidecar / Android / Web / 服务端），
+# 只做 JSON 解析的消费端不应被拖入整条 AI 推理栈；同时保持 battle-record 在
+# 依赖图最底层，避免将来 battle-ai 需要自录决策时形成环。
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

@@ -1,0 +1,3788 @@
+# 英文术语表 — AI 初稿 + 官方术语（ADR-010 S1）
+# 生成时间：2026-08-25（初稿）/ 2026-08-26（官方术语补录）
+# 状态：draft（AI 初稿 + 官方术语已补录，待人工复核）
+# 关联键说明见 ADR-010 §三
+#
+# 复核记录（2026-08-25 · S1 复核）：
+# - resonance_magics（7 条）✅ 已复核：无中文残留，翻译可用
+# - term_glossaries（221 条）✅ 已复核：仅 desc_2083 一处中文残留已修复，其余干净
+# - skills（558 条）⚠️ 部分复核：name_en（技能英文名）质量可用；
+#   description_en 455 条含中文残留（AI 初稿未译完）[TODO: 待人工翻译]，
+#   写库时由 update_english_terms.py 的 CJK 防护自动跳过，不会污染英文列
+# - traits / pet_forms：初稿未生成，待补（精灵名后置以保准确性）
+#
+# 复核记录（2026-08-26 · 官方术语补录）：
+# - official_terms（23 条）✅ 已补录：来源 rocokingdom.com 官网，
+#   覆盖核心术语（精灵/洛克/属性/克制/阵容等）及游戏玩法术语
+# - official_pet_names（6 条）✅ 已补录：迪莫/喵喵/火花/水蓝蓝/恶魔狼/鸭吉吉
+# - 备注：官方术语中「精灵」对应 Jini（非 Pet/Creature），
+#   「属性」对应 Class（非 Element/Type），需全局替换时逐处校验
+#
+# 复核重点：
+# - 精灵名/技能名的官方英文名（如有官方译名优先采用）
+# - 术语描述的游戏语义准确性
+# - 存疑条目标注 [TODO] 不阻塞其余条目
+
+meta:
+  generated_at: "2026-08-26"
+  status: draft
+  version: "1.1"
+
+# ── 官方英文术语（official_terms，来源：rocokingdom.com 2026-08-26） ──
+# 优先级最高：凡涉及以下术语，一律采用此表官方译名，禁止使用 AI 初稿或其他来源的变体。
+# 注意：「精灵」官方为 Jini（非 Pet/Creature），「属性」官方为 Class（非 Element/Type），
+#       全局替换时需逐处校验上下文是否适用。
+official_terms:
+  # ── 核心身份术语 ──
+  - zh: "精灵"
+    en: "Jini"
+    plural: "Jinies"
+    note: "核心术语，非 Pet / Creature；复数为 Jinies"
+  - zh: "洛克（玩家）"
+    en: "Roco"
+    plural: "Rocos"
+    note: "玩家称呼"
+  - zh: "洛克王国"
+    en: "Roco Kingdom"
+    note: "游戏名"
+  - zh: "卡洛西亚"
+    en: "Carosia"
+    note: "游戏世界名"
+
+  # ── 战斗与属性体系 ──
+  - zh: "属性"
+    en: "Class"
+    note: "官方用 Class matchups 描述属性克制；非 Element / Type"
+  - zh: "克制"
+    en: "Matchup"
+    note: "如 Class matchups"
+  - zh: "阵容"
+    en: "Lineup"
+  - zh: "组队"
+    en: "Party"
+  - zh: "首发"
+    en: "Lead-off"
+
+  # ── 精灵养成 ──
+  - zh: "血脉"
+    en: "Bloodline"
+    note: "已正确使用"
+  - zh: "性格"
+    en: "Nature"
+    note: "标准 RPG 术语"
+  - zh: "特性"
+    en: "Trait"
+  - zh: "技能"
+    en: "Skill"
+
+  # ── 玩法模式 ──
+  - zh: "战斗"
+    en: "Battle"
+  - zh: "捕捉"
+    en: "Catch"
+  - zh: "培养"
+    en: "Train"
+  - zh: "回合制"
+    en: "Turn-based"
+  - zh: "PVP"
+    en: "PvP"
+
+  # ── 社交与家园 ──
+  - zh: "家园"
+    en: "Home"
+  - zh: "装饰"
+    en: "Decorating"
+  - zh: "农场"
+    en: "Farming"
+  - zh: "共骑"
+    en: "Co-riding"
+
+# ── 已知精灵官方英文名（official_pet_names，来源：rocokingdom.com 2026-08-26） ──
+# 精灵名后置以保准确性——仅有官方确认的精灵名才列入此表。
+# 后续补录精灵名时追加到此列表，禁止臆造翻译。
+official_pet_names:
+  - zh: "迪莫"
+    en: "Dimo"
+  - zh: "喵喵"
+    en: "Meevy"
+  - zh: "火花"
+    en: "Sparka"
+  - zh: "水蓝蓝"
+    en: "Cerulla"
+  - zh: "恶魔狼"
+    en: "Vargyr"
+  - zh: "鸭吉吉"
+    en: "Duckiji"
+
+# ── 日文官方名（official_pet_names_ja，来源：rocokingdom.com/web/ja/ 2026-08-26） ──
+official_pet_names_ja:
+  - zh: "迪莫"
+    ja: "ディーモ"
+    romaji: "Dīma"
+  - zh: "喵喵"
+    ja: "ニャーブ"
+    romaji: "Nyābu"
+  - zh: "火花"
+    ja: "スパーカ"
+    romaji: "Supāka"
+  - zh: "水蓝蓝"
+    ja: "ポワワ"
+    romaji: "Powawa"
+  - zh: "恶魔狼"
+    ja: "デモルガ"
+    romaji: "Demoruga"
+  - zh: "鸭吉吉"
+    ja: "ダッキージ"
+    romaji: "Dakkīji"
+
+resonance_magics:
+  - id: 7010010
+    name_en: "Photosynthesis"
+    description_en: "Use on any bloodline pet, restoring 50% of its max HP."
+
+  - id: 7010020
+    name_en: "Wish Boost"
+    description_en: "Use on a pet of any element type. This turn, the first skill in the skill bar is replaced with Wish Impact. Can be used twice per battle, with a 3-turn cooldown."
+
+  - id: 7010030
+    name_en: "Flashfire Burst"
+    description_en: "Use on a Fire-element or Fire-bloodline pet. This turn, skill power is increased by 150%."
+
+  - id: 7010040
+    name_en: "Flow Conservation"
+    description_en: "Use on a Water-element or Water-bloodline pet. This turn, skills cost no energy."
+
+  - id: 7010050
+    name_en: "Escape"
+    description_en: "After use, allows the pet to flee from battle. [PVE only, does not work in PVP]"
+
+  - id: 7010060
+    name_en: "Nightmare Entangle"
+    description_en: "Use on a Polluted-bloodline pet. Replaces its carried skills with random skills of the same element and type, and increases all stats by 10%."
+
+  - id: 7010070
+    name_en: "Power of Evolution"
+    description_en: "Use on a Leader-bloodline pet. The pet may evolve during this battle. Some pets require a Leader Relic to activate their Ancient Bloodline."
+
+# ============================================================================
+# term_glossaries English Translation Draft (AI初稿)
+# Source: assets/seed_data/term_glossaries.json (221 terms)
+# Generated: 2026-08-25
+# Notes: [TODO] 标注存疑翻译，需人工复核
+# ============================================================================
+
+term_glossaries:
+
+  # ==========================================================================
+  # Status Effects (desc_1001 ~ desc_1036)
+  # ==========================================================================
+
+  - uid: "desc_1001"
+    term_en: "Poison"
+    definition_en: "[Poison] status: Lose a percentage of max HP at the end of each turn. Inflicted by Poison-type skills or certain abilities. Can be removed by cleansing effects or switching out."
+    alias_en: '["Poison", "PSN"]'
+    category: "status"
+
+  - uid: "desc_1002"
+    term_en: "Burn"
+    definition_en: "[Burn] status: Lose a percentage of max HP at the end of each turn, and physical attack is lowered. Inflicted by Fire-type skills or certain abilities."
+    alias_en: '["Burn", "BRN"]'
+    category: "status"
+
+  - uid: "desc_1003"
+    term_en: "Switch Out"
+    definition_en: "The creature leaves the field, and another creature from the team is sent in to replace it. Creatures that entered this turn are immune to this effect."
+    alias_en: 'null'
+    category: "status"
+
+  - uid: "desc_1004"
+    term_en: "Freeze"
+    definition_en: "[Freeze] status: Cannot act. Thawed when hit by Fire-type attacks or certain mechanics. Inflicted by Ice-type skills."
+    alias_en: '["Freeze", "FRZ"]'
+    category: "status"
+
+  - uid: "desc_1005"
+    term_en: "Quick Switch"
+    definition_en: "When entering the field by actively switching creatures, the first skill that meets energy requirements and has the Quick Switch keyword will be used."
+    alias_en: 'null'
+    category: "status"
+
+  - uid: "desc_1006"
+    term_en: "Pacify"
+    definition_en: "[Pacify] status: The creature devolves to its previous evolution stage, with stats and skill loadout temporarily downgraded. Inflicted by certain skills or abilities."
+    alias_en: '["Devolve"]'
+    category: "status"
+
+  - uid: "desc_1007"
+    term_en: "Charge"
+    definition_en: "This skill requires 1 turn of charging before it can be released. During the charge turn, the user is immune to all forced-switch effects."
+    alias_en: 'null'
+    category: "status"
+
+  - uid: "desc_1008"
+    term_en: "Parasite"
+    definition_en: "[Parasite] status: Lose a percentage of max HP at the end of each turn, and the applicator heals for the same amount. Inflicted by Grass-type skills or certain abilities."
+    alias_en: '["Leech"]'
+    category: "status"
+
+  - uid: "desc_1009"
+    term_en: "Dedication"
+    definition_en: "Grants a dedicated enhancement effect to all 'Bite' and 'Swarm' skills used by the allied team."
+    alias_en: 'null'
+    category: "status"
+
+  - uid: "desc_1010"
+    term_en: "Surge"
+    definition_en: "The first action taken after entering the field grants an additional effect."
+    alias_en: 'null'
+    category: "status"
+
+  - uid: "desc_1011"
+    term_en: "Interrupt"
+    definition_en: "Prevents the opponent from using the targeted skill this turn."
+    alias_en: 'null'
+    category: "status"
+
+  - uid: "desc_1012"
+    term_en: "Buff"
+    definition_en: "Effects that increase stats, skill power, hit count, or reduce energy cost, provide lifesteal, overdrive, etc. (Excludes effects categorized as 'Mark', 'Trait', or 'Other'.)"
+    alias_en: 'null'
+    category: "status"
+
+  - uid: "desc_1013"
+    term_en: "Debuff"
+    definition_en: "Effects that decrease stats, skill power, hit count, or increase energy cost, and includes Poison, Burn, Parasite, Freeze, Pacify, etc. (Excludes effects categorized as 'Mark', 'Trait', or 'Other'.)"
+    alias_en: 'null'
+    category: "status"
+
+  - uid: "desc_1014"
+    term_en: "Poison Mark"
+    definition_en: "[Poison Mark]: When Poison-type skills hit a creature holding this mark, damage is increased. Inflicted by Poison-type skills or certain abilities. Persists team-wide. Different from [Poison] (continuous damage status) — marks are team-wide damage bonuses, while Poison is a per-creature damage-over-time status."
+    alias_en: '["Poison Mark", "MarkType.poison"]'
+    category: "mechanic"
+
+  - uid: "desc_1015"
+    term_en: "Counter Status"
+    definition_en: "If the opponent uses a status skill, this skill successfully counters, guaranteeing priority this turn and triggering the counter effect."
+    alias_en: 'null'
+    category: "status"
+
+  - uid: "desc_1016"
+    term_en: "Counter Attack"
+    definition_en: "If the opponent uses an attack skill, this skill successfully counters, guaranteeing priority this turn and triggering the counter effect. After use, the carried defense skill enters a 1-turn cooldown."
+    alias_en: 'null'
+    category: "status"
+
+  - uid: "desc_1017"
+    term_en: "Counter Defense"
+    definition_en: "If the opponent uses a defense skill, this skill successfully counters, guaranteeing priority this turn and triggering the counter effect."
+    alias_en: 'null'
+    category: "status"
+
+  - uid: "desc_1018"
+    term_en: "Attack Mark"
+    definition_en: "[Attack Mark]: Creatures holding this mark gain +10% damage on all skills. Persists team-wide, inflicted by certain skills or abilities."
+    alias_en: '["Attack Mark", "MarkType.attack"]'
+    category: "mechanic"
+
+  - uid: "desc_1019"
+    term_en: "Thorn Mark"
+    definition_en: "[Thorn Mark]: Creatures holding this mark reflect damage when hit by melee attacks. Inflicted by certain skills or abilities. Persists team-wide."
+    alias_en: '["Thorn Mark", "MarkType.thorn"]'
+    category: "mechanic"
+
+  - uid: "desc_1020"
+    term_en: "Priority"
+    definition_en: "The action priority of a skill. Skills with higher priority ignore speed differences between creatures and act first. Priority is stackable."
+    alias_en: 'null'
+    category: "status"
+
+  - uid: "desc_1021"
+    term_en: "Photosynthesis Mark"
+    definition_en: "[Photosynthesis Mark]: When Grass-type skills hit a creature holding this mark, damage is increased. Inflicted by Grass-type skills or certain abilities. Persists team-wide."
+    alias_en: '["Photosynthesis Mark", "MarkType.photo"]'
+    category: "mechanic"
+
+  - uid: "desc_1022"
+    term_en: "Moisture Mark"
+    definition_en: "[Moisture Mark]: When Electric-type skills hit a creature holding this mark, damage is increased. Inflicted by Water-type skills or certain abilities. Persists team-wide."
+    alias_en: '["Moisture Mark", "MarkType.wet"]'
+    category: "mechanic"
+
+  - uid: "desc_1023"
+    term_en: "Charge Mark"
+    definition_en: "[Charge Mark]: When Electric-type skills hit a creature holding this mark, damage is increased. Inflicted by Electric-type skills or certain abilities. Persists team-wide. Similar to [Moisture Mark] but targets Electric-type."
+    alias_en: '["Charge Mark", "MarkType.electric"]'
+    category: "mechanic"
+
+  - uid: "desc_1024"
+    term_en: "Return"
+    definition_en: "The creature leaves the field and immediately re-enters. Creatures that entered this turn are immune to this effect."
+    alias_en: 'null'
+    category: "status"
+
+  - uid: "desc_1026"
+    term_en: "Emergency Switch"
+    definition_en: "The creature leaves the field, and a random creature from the team is sent in to replace it. Creatures that entered this turn are immune to this effect."
+    alias_en: 'null'
+    category: "status"
+
+  - uid: "desc_1027"
+    term_en: "Gale Mark"
+    definition_en: "[Gale Mark]: When Wind-type skills hit a creature holding this mark, damage is increased. Inflicted by Wind-type skills or certain abilities. Persists team-wide."
+    alias_en: '["Gale Mark", "MarkType.wind"]'
+    category: "mechanic"
+
+  - uid: "desc_1028"
+    term_en: "Spirit Mark"
+    definition_en: "[Spirit Mark]: When Ghost-type skills hit a creature holding this mark, damage is increased. Inflicted by Ghost-type skills or certain abilities. Persists team-wide."
+    alias_en: '["Spirit Mark", "MarkType.spirit"]'
+    category: "mechanic"
+
+  - uid: "desc_1029"
+    term_en: "Life Steal"
+    definition_en: "When dealing damage, restore HP based on the lifesteal ratio and the amount of damage dealt."
+    alias_en: 'null'
+    category: "status"
+
+  - uid: "desc_1030"
+    term_en: "Empower Mark"
+    definition_en: "[Empower Mark]: Creatures holding this mark deal increased damage with certain skills. Inflicted by certain skills or abilities. Persists team-wide."
+    alias_en: '["Empower Mark", "MarkType.charge"]'
+    category: "mechanic"
+
+  - uid: "desc_1031"
+    term_en: "Dragon Maw Mark"
+    definition_en: "[Dragon Maw Mark]: When Dragon-type skills hit a creature holding this mark, damage is increased. Inflicted by Dragon-type skills or certain abilities. Persists team-wide."
+    alias_en: '["Dragon Maw Mark", "MarkType.dragon"]'
+    category: "mechanic"
+
+  - uid: "desc_1032"
+    term_en: "Slow Mark"
+    definition_en: "[Slow Mark]: Creatures holding this mark have their speed reduced. Inflicted by certain skills or abilities. Persists team-wide."
+    alias_en: '["Slow Mark", "MarkType.slow"]'
+    category: "mechanic"
+
+  - uid: "desc_1033"
+    term_en: "Shift"
+    definition_en: "At the start of each turn, skills with 'Shift X' move down X positions in the rotation. This effect is stackable."
+    alias_en: 'null'
+    category: "status"
+
+  - uid: "desc_1034"
+    term_en: "Overdrive"
+    definition_en: "[Overdrive] status: Certain skill power is increased, but the user suffers additional side effects (such as self-damage or speed reduction). Triggered by certain skills or abilities."
+    alias_en: '["Overdrive", "BuffType.overdrive"]'
+    category: "mechanic"
+
+  - uid: "desc_1035"
+    term_en: "Meteor Mark"
+    definition_en: "[Meteor Mark]: Creatures holding this mark receive extra damage under certain conditions. Inflicted by certain skills or abilities. Persists team-wide."
+    alias_en: '["Meteor Mark", "MarkType.meteor"]'
+    category: "mechanic"
+
+  - uid: "desc_1036"
+    term_en: "Poison Effect"
+    definition_en: "Includes both Poison status and Poison Mark."
+    alias_en: 'null'
+    category: "status"
+
+  # ==========================================================================
+  # World / Lore Terms (desc_2001 ~ desc_2121, desc_2301 ~ desc_2326)
+  # ==========================================================================
+
+  - uid: "desc_2001"
+    term_en: "Mana Spring"
+    definition_en: "Mana Springs located throughout the world can be activated by throwing a creature at them. Use them to teleport between different locations."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2002"
+    term_en: "Research Stars"
+    definition_en: "Complete creature research tasks in the Bestiary to earn Research Stars! The more skilled the Mage, the more Research Stars obtained."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2003"
+    term_en: "Treasure Chest"
+    definition_en: "According to Mages, unclaimed treasure chests are often found while exploring the world... Who can resist the temptation to open one?"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2004"
+    term_en: "Annie's Shop"
+    definition_en: "Annie's Shop at the center of the Shopping Street sells Gulu Balls and various magical items at fair prices with excellent quality, plus a sweet smile from Annie for every customer."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2005"
+    term_en: "Outdoor Battle"
+    definition_en: "During your adventures, you may encounter many Mages eager to find opponents... Participating in practice battles is an important path to becoming stronger, with bonus rewards for victory."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2006"
+    term_en: "Bode's Shop"
+    definition_en: "You can find a special shop at the Shopping Street plaza. The owner Bode is a quirky old man... but his merchandise is truly excellent."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2007"
+    term_en: "Stamina Cap"
+    definition_en: "Actions like climbing, flying, and swimming consume stamina. To increase your stamina cap, look for Alchemy Cauldrons in the wild and try 'Upgrade Magic'! (Upgrade materials can be obtained from Bestiary rewards and Starlight Duel.)"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2008"
+    term_en: "Rare Beast Flower"
+    definition_en: "Strange flowers blooming in the wild. Use them to obtain creatures with special bloodlines or items to modify bloodlines. But beautiful things are fleeting — take on the challenge before the flower withers."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2009"
+    term_en: "Daily Investigation"
+    definition_en: "Investigation tasks assigned by Teacher Louis, an important way to gain Mage experience. Content refreshes daily at 4 AM, which proves Teacher Louis is still up at that hour."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2010"
+    term_en: "Synthesis"
+    definition_en: "Skilled Mages often trust the items they craft themselves. Alchemy Cauldrons are set up throughout the world — prepare your materials and try 'Alchemy Crafting'!"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2011"
+    term_en: "Evolution"
+    definition_en: "Many creatures can 'evolve' after meeting certain conditions — evolved creatures not only change appearance but also become much stronger!"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2012"
+    term_en: "Growth Level"
+    definition_en: "In the creature interface, select 'Creature Growth' to view and increase a creature's growth level. The items needed to raise growth level can be obtained by releasing creatures!"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2013"
+    term_en: "Creature Travel"
+    definition_en: "Switch to Travel mode on the map to send your creature on a journey! Traveling not only gains experience for your creature, but with the right creature, you might even obtain a Creature Egg!"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2014"
+    term_en: "Magic Level"
+    definition_en: "Magic Level is the Little Rock's current character level. Gain experience through main story, Rare Beast Flowers, Boss Challenges, Bestiary research, etc. At certain levels, a 'Promotion Ritual' is required to break through."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2015"
+    term_en: "Capture Activity"
+    definition_en: "After entering battle, select 'Capture' from the bottom-right button to throw a Gulu Ball and capture a creature. Generally, the lower a creature's HP, the higher the capture rate."
+    alias_en: 'null'
+    category: 'world'
+
+  - uid: "desc_2016"
+    term_en: "Sleepling Star"
+    definition_en: "A star emitting pale blue light, important for enhancing Mage abilities. When you spot stone statues with glowing eyes or totems emitting a pale blue glow, try using Star Magic on them!"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2017"
+    term_en: "Sleepling Sanctuary"
+    definition_en: "These stone statues are called 'Sleepling Sanctuaries'. Place a Creature Fruit inside to attract specific creatures to gather nearby... Don't put weird things in there."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2018"
+    term_en: "Skill Stone"
+    definition_en: "Magical stone tablets inscribed with creature skills. They allow your creature to learn new moves. Note: many moves can only be learned by specific creatures. (Unlock Skill Stone recipes by collecting Bestiary entries.)"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2019"
+    term_en: "Creature Bloodline"
+    definition_en: "Open the creature interface and check the bloodline below the creature's name. Different bloodlines have different effects. When in doubt, tap the bloodline icon to learn more!"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2020"
+    term_en: "Negative Personality"
+    definition_en: "No personality is perfect! Every creature's personality has negative effects. 'Frame Shards' dropped by creature leaders can mitigate this impact."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2021"
+    term_en: "Battle Tower"
+    definition_en: "Introduction text for the Mana Spring, used to test functionality 2."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2022"
+    term_en: "Legendary Creature"
+    definition_en: "Legendary creatures are extremely rare and difficult to capture. To obtain one, check the 'Events' interface and look for 'Legendary Creature Investigation'!"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2023"
+    term_en: "Star Breakthrough"
+    definition_en: "Creature breakthroughs are related to growth level. Every 10 levels of growth level allows one star breakthrough. If you want to get stronger, you must work very hard!"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2024"
+    term_en: "Mage Breakthrough"
+    definition_en: "Complete the Mage promotion quest to achieve 'Mage Breakthrough'. After breakthrough, your Magic Level cap can be raised!"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2025"
+    term_en: "Mana"
+    definition_en: "The green heart in the upper-left corner is your current Mana. To increase its cap, try 'Upgrade Magic' at an Alchemy Cauldron in the wild! (Upgrade materials can be obtained from Bestiary rewards and Starlight Duel.)"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2026"
+    term_en: "Recovery Flask"
+    definition_en: "Select 'Bag' during battle to find the 'Recovery Flask'. Use it to restore your creature's energy. To increase the number of flasks, try 'Upgrade Magic' at an Alchemy Cauldron!"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2027"
+    term_en: "Training Activity"
+    definition_en: "In the creature interface, you can train your creature. To quickly boost your creature's strength, try investing in creature training!"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2028"
+    term_en: "Alchemy Camp"
+    definition_en: "In towns and the wilderness, previous travelers have set up Alchemy Camps for Mage crafters to brew various magical items."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2029"
+    term_en: "Mage Battle"
+    definition_en: "Mages seeking more battle experience through creature duels can find suitable opponents through the Battle Instructor at their outpost."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2030"
+    term_en: "Crescent Town"
+    definition_en: "Crescent Town is located in the southern part of Windslumber Province. The waters of Aubenstein Lake flow through here into the Misty Sea. The town is shaped like a crescent embracing blue waves, where tides and monsoons dance together."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2031"
+    term_en: "Windlistened Town"
+    definition_en: "Windlistened Town backs onto the rolling Windslumber Mountain Range and faces vast plains, renowned for its unique 'wind culture'. Legend says the Wind King dwelling in the mountains blessed the town with an eternal breeze."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2032"
+    term_en: "Apprentice Mage"
+    definition_en: "When your Magic Level reaches 20, visit Lulu at the Windslumber Province Mage Outpost and apply for promotion to 'Apprentice Mage'."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2033"
+    term_en: "Release"
+    definition_en: "When a Mage believes they cannot provide a better future for their creature, they may release it to dissolve the contract."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2034"
+    term_en: "Creature Researcher"
+    definition_en: "When your Magic Level reaches 30, visit Lulu at the Windslumber Province Mage Outpost and apply for promotion to 'Creature Researcher'."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2035"
+    term_en: "Wisdom Sapling"
+    definition_en: "Magical saplings growing in every corner of the world. Only Mages who know enough creatures can earn their favor and receive mysterious fruits."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2036"
+    term_en: "Points Shop"
+    definition_en: "A shop personally run by Academy Headmaster Griffin. Exchange magical items using the Academy's exclusive currency — Points."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2037"
+    term_en: "Regional Creature"
+    definition_en: "Each province has exclusive creatures that only live locally — this is an important reason the Academy encourages students to travel and study abroad."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2038"
+    term_en: "Shadow Agent Challenge"
+    definition_en: "As the Nightmare awakens, the Dark Witch Circle's forces have grown stronger, with traces appearing in both Windslumber Province and Rocklian."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2039"
+    term_en: "Advanced Battle"
+    definition_en: "Seasoned Mages who have mastered combat skills will seek more evenly-matched opponents. The Battle Instructor will recommend Destiny Duel and Torrent Duel for them."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2040"
+    term_en: "Faction Quest"
+    definition_en: "The Rocklian Magic Alliance has four major factions: Silver Knights, Detective Agency, Artisan Guild, and Moon Rabbit Tavern. Note: after completing each faction's errand quest, you must wait one real-time day before accepting the next."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2041"
+    term_en: "Creature Scholar"
+    definition_en: "When your Magic Level reaches 40, visit Lulu at the Academy and apply for promotion to 'Creature Scholar'."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2042"
+    term_en: "Creature Sage"
+    definition_en: "When your Magic Level reaches 50, visit Lulu at the Rocklian Mage Outpost and apply for promotion to 'Creature Sage'."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2043"
+    term_en: "Creature Bestiary"
+    definition_en: "A magical device for recording creature collection progress across all regions. Capturing the same creature multiple times increases the corresponding research progress."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2044"
+    term_en: "Shining Tournament"
+    definition_en: "Open the Mage Handbook, track the Shining Tournament on the creature battle page, or visit the Academy and find the 'Shining Tournament Instructor' to begin your duelist journey!"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2045"
+    term_en: "Windslumber Province"
+    definition_en: "A province in the western Kingdom, from Starfrost Cliffs in the north to the Shopping Street in the south, composed of 13 regions. Said to be the land protected by the Creature King — the Wing King."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2046"
+    term_en: "Rocklian"
+    definition_en: "The largest province in the Kingdom, home to the Kingdom Castle and Peter Avenue. It is said that more than one Creature King exists here."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2047"
+    term_en: "Boss Battle"
+    definition_en: "While exploring the wilderness, you may spot a dazzling pillar of light — a sign that a Boss has appeared. Shatter their shields with Star Magic, then enjoy an exhilarating battle!"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2048"
+    term_en: "Creature Level"
+    definition_en: "Creatures gain experience and level up by adventuring and battling in your party, or by feeding them Cocoa Fruits and other items in the creature interface."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2049"
+    term_en: "Back Attack"
+    definition_en: "Throw a Gulu Ball at a creature from behind to put it in a Back-Facing state, greatly increasing capture success rate."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2050"
+    term_en: "Pika Boutique"
+    definition_en: "The best chain clothing store on the Karosia continent, with branches in the Shopping Street, Peter Avenue, and the Kingdom Castle, selling all kinds of exquisite outfits."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2051"
+    term_en: "Ancient Magic Excerpts"
+    definition_en: "Magical book excerpts containing various spells. Open them anytime from your backpack to view the magic that has been collected."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2052"
+    term_en: "Creature Fruit"
+    definition_en: "When placed in a Sleepling Sanctuary, it attracts a certain type of creature to nest nearby. Observe its pattern to see which creature it will attract."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2053"
+    term_en: "Creature Egg"
+    definition_en: "Defeating a Boss and claiming rewards, or placing suitable creatures in your Home, may yield a Creature Egg. Place the egg in your portable incubator and it will hatch after some time."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2054"
+    term_en: "TA Enzo"
+    definition_en: "A teaching assistant met at the Windslumber Province outpost, highly skilled in alchemy and various magic. But beneath his gentle exterior seems to hide a layer of ice."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2055"
+    term_en: "King's Ball"
+    definition_en: "The most mysterious special Gulu Ball on the Karosia continent, extremely rare. It is said that no creature can refuse the King's Ball's contract."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2056"
+    term_en: "Specialized Gulu Ball"
+    definition_en: "By fusing Gulu Balls with different elemental materials through alchemy, you can create Specialized Gulu Balls designed for capturing creatures of specific types."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2057"
+    term_en: "Retainer — McDuck"
+    definition_en: "A retainer of the Creature King, leader of the Duckjiji clan in the Old Airship Route region. A 'king' known for his sleepiness and irritable temper."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2058"
+    term_en: "Retainer — Farisasha"
+    definition_en: "A retainer of the Creature King, leader of the Rainbow Butterfly Shark clan in the Wind Barrier region. A 'prophet' known for her gentleness and wisdom."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2059"
+    term_en: "Visit"
+    definition_en: "In the mutual-visibility zone near a Mana Spring, interact with other Little Rocks to open the Friendship Tree and request to visit. After approval, you can explore their world together and maybe encounter creatures you've never seen."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2060"
+    term_en: "Creature Egg Exchange"
+    definition_en: "If you have extra common Creature Eggs, you can choose to exchange them with friends, letting those two creatures become a witness to your friendship."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2061"
+    term_en: "TA Corsilia"
+    definition_en: "A rebellious little princess who has given the King headaches since childhood. She successfully brought her talents to Academy life and is now a 'Teaching Assistant' who gives Director Lulu a headache too."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2062"
+    term_en: "Individual Aptitude"
+    definition_en: "Using Individual Aptitude items on a creature can activate or modify its individual aptitude. Different aptitudes determine the creature's talent rating."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2063"
+    term_en: "Resonance Magic"
+    definition_en: "Powerful magic used in battle. Different creatures respond differently to Resonance Magic — pay attention to the synergy between your team and Resonance Magic."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2064"
+    term_en: "Return to Windslumber Sanctum"
+    definition_en: "Both the palace where the Wing King resides and the fortress guarding the Wing King's Star Seal. Neither creatures nor Rocks may enter without the Wing King's trust."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2065"
+    term_en: "Black Star Disc"
+    definition_en: "A magical device used by Dark Witch Circle leader Kulun. He once used the Black Star Disc to control the Wing King, who had been corrupted by the Nightmare."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2066"
+    term_en: "Core Exchange"
+    definition_en: "Open the Compass interface and tap the shopping cart button in the upper-right to enter the Mall. Select the third icon on the left to open Core Exchange."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2067"
+    term_en: "Creature General Store"
+    definition_en: "Annie's branch store on Peter Avenue sells more types of magical items. Complete Rocklian world exploration to obtain currency for purchases."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2068"
+    term_en: "Type Senior Challenge"
+    definition_en: "A freshman battle event held by the Magic Academy. Practice with senior students who specialize in specific creature types to master combat skills. There are 18 Type Seniors, each offering 3 difficulty levels."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2069"
+    term_en: "Academy Uniform"
+    definition_en: "Official Academy uniform set including top, shoes, backpack, hat, and glasses. Available for purchase at Pika Boutique using Wish Stars."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2070"
+    term_en: "Advanced Gulu Ball"
+    definition_en: "A powerful Gulu Ball that can capture creatures with a direct throw. Can be obtained by winning Outdoor Battles."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2071"
+    term_en: "Power of Evolution"
+    definition_en: "A spell learned through Evolution Stone Tablets. Allows a creature to evolve into a special form during battle, but only creatures with the 'Boss Bloodline' can resonate with this magic."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2072"
+    term_en: "Wish Star"
+    definition_en: "Wish Stars condensed through the power of contracts. They have many uses: unlocking Friendship Tree nodes, exchanging items with partners like Corsilia, purchasing outfits, crafting personality items, and more."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2073"
+    term_en: "Follow Me"
+    definition_en: "Approach a friend to send a 'Follow Me' / 'Carry Me' request. Little Rocks holding hands can simultaneously accumulate Starlight! Hold hands with friends to explore the world~"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2074"
+    term_en: "Starlight Duel"
+    definition_en: "A grand tournament hosted by the Academy for Mages unsatisfied with Outdoor Battles. Complete challenges to receive a beautiful portrait of you and your battling creature. Note: only Mages promoted to Apprentice Mage can participate."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2075"
+    term_en: "Conditional Ball"
+    definition_en: "Like the Advanced Gulu Ball, it can capture creatures with a direct throw, but is better suited for capturing creatures of specific types. Crafted through alchemy; different Conditional Ball recipes can be obtained by defeating wild Bosses."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2076"
+    term_en: "Friendship Tree"
+    definition_en: "After becoming friends, you can spend Wish Stars to unlock special features. Go try it out!"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2077"
+    term_en: "Prism Ball"
+    definition_en: "An expensive yet powerful Gulu Ball containing mysterious power that can change a creature's appearance, enhance its talent, and set its individual aptitude to maximum."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2078"
+    term_en: "Prismatic Creature"
+    definition_en: "'Prismatic for life' — through capture or hatching, you may obtain a creature with a prismatic appearance."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2079"
+    term_en: "Traveling Merchant"
+    definition_en: "A merchant who travels across the Karosia continent, selling some very rare items."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2080"
+    term_en: "Message Magic"
+    definition_en: "A spell obtained from Teacher Louis by spending Wish Stars. Leave messages for other Little Rocks on the Karosia continent. Perhaps a kind reminder will help everyone."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2081"
+    term_en: "Starter Creature Fruit"
+    definition_en: "After completing Chapter 1 of the Handbook, you've received the fruit of your starter creature. Place it in a Sleepling Sanctuary to attract creatures nearby."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2082"
+    term_en: "Starter Creature"
+    definition_en: "Meowmee, Spark, and Waterblue. After choosing one to adventure with, visit other Little Rocks' worlds and try your luck near Sleepling Sanctuaries to find the others."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2083"
+    term_en: "Obtaining Wish Stars"
+    definition_en: "Besides accumulating Starlight by capturing creatures and condensing them with the Star Disc, Wish Stars can also be obtained from Bestiary research, battle passes, and various other means. Explore as much as possible!"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2084"
+    term_en: "Promotion Ritual"
+    definition_en: "After reaching a specific level, visit the location designated by Lulu to undergo the Promotion Ritual. Completing it will break through your Magic Level cap."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2085"
+    term_en: "Add Friend"
+    definition_en: "In the mutual-visibility zone near a Mana Spring, interact with other Little Rocks to open the Friendship Tree and add friends."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2086"
+    term_en: "Using Wish Stars"
+    definition_en: "Spend Wish Stars to unlock special features or items with friends and partners like Louis and Corsilia. Wish Stars can also be used to craft personality items and buy fashionable clothes at Pika Boutique!"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2087"
+    term_en: "Condensation"
+    definition_en: "Capturing creatures accumulates Starlight, which can be condensed into Wish Stars through the Star Disc."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2088"
+    term_en: "Party Capture"
+    definition_en: "Approach a friend to send a 'Follow Me' / 'Carry Me' request. While in a party, capturing creatures grants both parties extra Starlight."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2089"
+    term_en: "Party Gift"
+    definition_en: "While in a party, creatures captured with regular, Advanced, or Conditional Gulu Balls can be gifted to your partner from the top-right corner of the creature interface (within 4 hours)."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2090"
+    term_en: "Friend Egg Gift"
+    definition_en: "After unlocking the fourth Wish Star node with a friend, you can gift non-rare Creature Eggs to them."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2091"
+    term_en: "Random Shop"
+    definition_en: "Open the Compass and tap Pika Fashion to find the Random Shop in the left navigation bar. The shop refreshes every 48 hours. Spend Wish Stars to buy outfit sets, individual pieces, themed wands, accessories, and more."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2092"
+    term_en: "Frame Shard"
+    definition_en: "A magical item that can modify a creature's personality. One can be crafted through alchemy each week."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2093"
+    term_en: "Pika Boutique"
+    definition_en: "The best chain clothing store on the Karosia continent, with branches in the Shopping Street, Peter Avenue, and the Kingdom Castle, selling all kinds of exquisite outfits. It is said the Academy and the main Shopping Street branch have a long-standing partnership."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2094"
+    term_en: "Know-It-All"
+    definition_en: "A merchant frequently found at the center of the Shopping Street, very familiar with all kinds of Kingdom news. He is also happy to trade interesting ornaments for Wish Stars."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2095"
+    term_en: "Little Stool"
+    definition_en: "A single-person stool you can place and sit on anytime. Resting on it is not only very comfortable but also helps you hear what strangers are saying more clearly."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2096"
+    term_en: "Contract Mark"
+    definition_en: "A required token for participating in Rare Beast Flower, wild Boss, and Legendary Creature challenges to claim rewards. Consumed marks regenerate over time."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2097"
+    term_en: "Combat Tutorial"
+    definition_en: "A textbook compiled by the Academy's Duel Studies grand Mages to help students better learn creature dueling."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2098"
+    term_en: "Help Me"
+    definition_en: "When injured in the wild, using 'Help Me' on friendly creatures may yield unexpected results!"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2099"
+    term_en: "Legendary Creature Raid"
+    definition_en: "Team up with friends to fight together and take on the challenge of powerful Legendary Creatures!"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2100"
+    term_en: "Kroxiustus Trial"
+    definition_en: "A giant robot that has slumbered since the Golden Age, still recording ancient duel data. Challenge it!"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2101"
+    term_en: "Points Tournament"
+    definition_en: "Choose a College, complete different assessments, and earn exclusive College outfits!"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2102"
+    term_en: "Ecosystem Hall"
+    definition_en: "An all-weather, all-terrain venue built by the Academy where you can experience different environmental ecosystems. It serves as the classroom for Creature Studies and Potions."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2103"
+    term_en: "Arena"
+    definition_en: "A venue built by the Academy for students to duel with their creatures, also the hosting ground for the Shining Tournament."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2104"
+    term_en: "Quick Duel"
+    definition_en: "A more relaxed and faster magical duel. Participants only need to build a team with 3 creatures. Perfect for learning dueling techniques."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2105"
+    term_en: "Destiny Duel"
+    definition_en: "Participants are paired with 6 random creatures. In this duel, both luck and skill are essential."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2106"
+    term_en: "Ceremony Plaza"
+    definition_en: "A magical plaza built by the Academy. Outworld legends say it possesses immense power capable of inverting the entire world."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2107"
+    term_en: "House Uniform"
+    definition_en: "Each of the four Houses has its own exclusive emblem and colored uniform. Other Houses' uniforms can be obtained through events."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2108"
+    term_en: "Starter Boss"
+    definition_en: "As starter creatures prepared by the Academy for students, the Academy also provides a way to challenge their Boss forms."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2109"
+    term_en: "Griffin"
+    definition_en: "The current Headmaster of the Magic Academy, gentle and magnanimous, with a pair of wise eyes hidden behind thick glasses."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2110"
+    term_en: "Creation Magic"
+    definition_en: "A spell developed by the Academy's Ceremony Studies that can directly summon Alchemy Cauldrons and Mana Springs. Said to be inspired by the Order Squid Ink."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2111"
+    term_en: "Legend of Three Dragons"
+    definition_en: "An incredible legend that has circulated at the Magic Academy for a long time."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2112"
+    term_en: "Liquefaction"
+    definition_en: "An ancient spell developed by the Academy's Ceremony Studies but now lost. Only a few people in the world still master it."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2113"
+    term_en: "Lancelot"
+    definition_en: "The King's Right Hand, Captain of the Silver Knights, Guardian of the Kingdom Castle, Shield of Light."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2114"
+    term_en: "Kingdom Crest"
+    definition_en: "Tokens obtained by completing various exploration activities in the Rocklian region, redeemable for items at specific shops."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2115"
+    term_en: "Destiny Flower"
+    definition_en: "A special flower born when the Wish Tide reaches its peak, containing a creature with a fixed personality inside. Challenging it requires greater strength and reliable partners. Completing a Destiny Flower challenge solo grants the 'Destiny Hero' medal."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2116"
+    term_en: "Tournament Activity"
+    definition_en: "Complete weekly 'Points Tournament' event tasks to earn Tournament Activity. Accumulate enough activity to unlock Points rewards."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2117"
+    term_en: "College Representative"
+    definition_en: "In the 'Points Tournament' event, each College has a corresponding representative to challenge. Victory earns Points and Tournament Activity rewards."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2118"
+    term_en: "Earth Senior"
+    definition_en: "Among the 18 senior students who have prepared special duels for Little Rocks, the one representing the Earth type is Senior Feder."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2119"
+    term_en: "Points"
+    definition_en: "Earn Points by completing College journey tasks, Points Tournaments, the 18 Type Senior challenges, and Lulu Director's errand quests."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2120"
+    term_en: "Rocklian Starter Creature"
+    definition_en: "The Rocklian region starter creatures prepared by Teacher Walker: Brave Lion Cub, Piney, and Droplet Snake."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2121"
+    term_en: "Sparkle Feather"
+    definition_en: "Obtained by completing quests for Rocklian's four factions. Redeemable for various items at Faction Shops."
+    alias_en: 'null'
+    category: "world"
+
+  # --- Season Terms (desc_2301 ~ desc_2326) ---
+
+  - uid: "desc_2301"
+    term_en: "Seasonal Encounter"
+    definition_en: "During a season, capturing creatures has a chance to trigger a Seasonal Encounter. Little Rocks will meet various rare creatures that only appear during the season, and may even encounter even rarer Shiny creatures."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2302"
+    term_en: "Rare Encounter"
+    definition_en: "When chain-capturing triggers a Rare Encounter, the surrounding environment changes dramatically. Rumor has it that a massive surge of magic allows creatures to escape the Nightmare space, causing this phenomenon."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2303"
+    term_en: "Seasonal Battle"
+    definition_en: "A group of elite scholars at the Academy specialize in studying rare creatures, traveling everywhere to investigate magic fluctuations and capture special creatures. Battling them offers a chance to see seasonal creatures and experience different combat strategies."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2304"
+    term_en: "Seasonal Emote"
+    definition_en: "During the season, Little Rocks can purchase brand-new outfits, emotes, and toys at the Ark Circus. Keep an eye on the Ark Circus for new merchandise~~"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2305"
+    term_en: "Seasonal Toy"
+    definition_en: "During the season, Little Rocks can purchase brand-new outfits, emotes, and toys at the Ark Circus. Keep an eye on the Ark Circus for new merchandise~~"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2306"
+    term_en: "Seasonal Furniture"
+    definition_en: "During the season, Little Rocks can purchase brand-new outfits, emotes, and toys at the Ark Circus. Keep an eye on the Ark Circus for new merchandise~~"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2307"
+    term_en: "Seasonal Legendary Creature"
+    definition_en: "Unlike the Creature Kings who guard their territories, Legendary Creatures may appear on the Karosia continent for various reasons. During the season, Little Rocks have the opportunity to befriend powerful seasonal Legendary Creatures."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2308"
+    term_en: "Encounter Creature"
+    definition_en: "Special creatures that only appear in the open world during a specific season. Trigger Seasonal Encounters through chain-capturing to potentially meet them! This season's encounter creatures include 8 types: Firemonkey, Fireworks Puff, Cheer Anemone, Radiant Didi, Cuckoo Hat, Jester Bean, Little Drum Elephant, and Marionette."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2309"
+    term_en: "Corrupted Bloodline"
+    definition_en: "Creatures from Seasonal Encounters have just escaped the Nightmare space and haven't shed the Nightmare's corruption. After weakening a creature's magic, some Nightmare energy may linger, forming a unique Corrupted Bloodline."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2310"
+    term_en: "Creature Personality"
+    definition_en: "Personality affects a creature's aptitude, providing a positive effect while always carrying a negative effect as well. Certain magical items are said to change the impact of a creature's personality."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2311"
+    term_en: "Creature Talent"
+    definition_en: "Talent determines which aptitudes a creature excels in. Having 3 stat bonuses is called 'Pretty Good Talent', and when a personality's positive effect overlaps with one of the 3 bonuses, it becomes 'Amazing Talent'."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2312"
+    term_en: "Pass Creature"
+    definition_en: "Obtain the current season's Pass Creature through the Seasonal Pass by getting fruits or Creature Eggs. By trading with friends or visiting their worlds to capture, you can also get the alternate form."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2313"
+    term_en: "Friendship Level"
+    definition_en: "Adventuring or battling alongside your favorite creature increases its friendship. When friendship reaches a certain level, you can give the creature a unique nickname just between you two."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2314"
+    term_en: "Exhaustion in Battle"
+    definition_en: "During battle, when a creature's mana is depleted, it becomes exhausted and returns to its Gulu Ball to rest. To protect their creatures' health, Mages consume their own mana."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2315"
+    term_en: "Enemy Action Count"
+    definition_en: "During battle, each action by either side counts as one 'turn'. In Rare Beast Flower and Legendary Creature battles, if you persistently don't act, enemies will also attack other participating Rocks."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2316"
+    term_en: "Matchmaking Challenge"
+    definition_en: "Before challenging a Legendary Creature, you can choose to match with Little Rocks from other worlds to jointly take on the powerful Legendary Creature."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2317"
+    term_en: "Shiny Mutant Creature"
+    definition_en: "When chain-capturing triggers a Rare Encounter, there's a chance to encounter an extremely rare Shiny Mutant Creature. While physically identical, their unique fur color makes them stand out among their kind."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2318"
+    term_en: "Seasonal Hall"
+    definition_en: "During the season, Little Rocks can visit the Ark Circus to assist in investigating magic fluctuations and Legendary Creatures. In this special space, purchase new collectibles and interact with various cute creatures."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2319"
+    term_en: "Exotic Bloodline Creature"
+    definition_en: "Exotic Bloodlines grant additional 'Exotic Skills' — due to bloodline mutations, creatures learn skills they normally couldn't. During Seasonal Encounters, Lucky Surprise Boxes may contain wild Exotic Bloodline Creatures."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2320"
+    term_en: "Furniture Merchant"
+    definition_en: "After reaching a certain Seasonal Commission progress, the mysterious Mage Gulala appears in the Seasonal Hall. Her furniture shop sells the most special decorations and furniture. After the season ends, Gulala temporarily leaves and returns with a new furniture set in the next season."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2321"
+    term_en: "Seasonal Token"
+    definition_en: "Seasonal Tokens can be obtained through Seasonal Assignments, Seasonal Battles, weekly Starlight Duel Cheer rewards, and weekly Shining Tournament challenges. This season, capturing Encounter Creatures and limited Shiny creatures also earns more tokens."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2322"
+    term_en: "Token Shop"
+    definition_en: "In the Token Shop, spend carnival tokens to exchange for random Seasonal Prismatic Creature Eggs, 8 rare Seasonal Encounter Creature Eggs, and creature training items. After exchanging all 'Seasonal Prismatic Creature Eggs', you can also infinitely exchange for 'Fun Balls' and 'Ark Marks'."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2323"
+    term_en: "Seasonal Commemorative Gulu Ball"
+    definition_en: "During the season, Little Rocks can obtain specially crafted seasonal Commemorative Gulu Balls. This season's special ball is the guaranteed-capture Fun Ball. Obtainable through Seasonal Assignments, raising Pass levels, Seasonal Battles, and purchasing from the Seasonal Token Shop and Ark Circus Exchange Shop."
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2324"
+    term_en: "Surprise Encounter Creature"
+    definition_en: "Some encounter creatures have more special appearances. This season's Fireworks Puff, Radiant Didi, and Jester Bean require special methods to encounter during Seasonal Encounters. Perhaps they have something to do with the Lucky Surprise Boxes?"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2325"
+    term_en: "Seasonal Hall Collectibles"
+    definition_en: "During the season, Little Rocks can purchase brand-new outfits, emotes, and toys at the Ark Circus. Keep an eye on the Ark Circus for new merchandise~~"
+    alias_en: 'null'
+    category: "world"
+
+  - uid: "desc_2326"
+    term_en: "Seasonal Legendary Challenge"
+    definition_en: "After reaching a certain Seasonal Commission progress, the 'Ark Screen' Legendary Creature Challenge unlocks. Spend 'Contract Marks' or 'Ark Marks' to sign a contract with it. Don't miss the chance to befriend a Legendary Creature!"
+    alias_en: 'null'
+    category: "world"
+
+  # ==========================================================================
+  # Battle Mechanic Terms (desc_3003 ~ desc_3015)
+  # ==========================================================================
+
+  - uid: "desc_3003"
+    term_en: "Accumulate"
+    definition_en: "Can charge for one additional turn. The final skill gains +1 extra cast."
+    alias_en: 'null'
+    category: "mechanic"
+
+  - uid: "desc_3005"
+    term_en: "Hit Count"
+    definition_en: "Changes the number of consecutive hits. Only affects skills that have multi-hit mechanics."
+    alias_en: 'null'
+    category: "mechanic"
+
+  - uid: "desc_3006"
+    term_en: "Sandstorm"
+    definition_en: "When the weather is Sandstorm, both sides' Earth-type skill energy cost is halved."
+    alias_en: 'null'
+    category: "mechanic"
+
+  - uid: "desc_3007"
+    term_en: "Blizzard"
+    definition_en: "When the weather is Blizzard, both sides gain 2 stacks of Freeze at the end of each turn. (Ice-type creatures are immune to this effect.)"
+    alias_en: 'null'
+    category: "mechanic"
+
+  - uid: "desc_3008"
+    term_en: "Rain"
+    definition_en: "When the weather is Rain, both sides' Water-type skill power is increased by +75%."
+    alias_en: 'null'
+    category: "mechanic"
+
+  - uid: "desc_3009"
+    term_en: "Leave Field"
+    definition_en: "Leaving the field by actively switching creatures or triggering a forced-switch effect. (Excludes leaving due to exhaustion.)"
+    alias_en: 'null'
+    category: "mechanic"
+
+  - uid: "desc_3010"
+    term_en: "Mark"
+    definition_en: "Marks do not disappear when a creature leaves the field; the next creature to enter inherits the mark's effect. A creature can have at most 1 positive mark and 1 negative mark simultaneously."
+    alias_en: 'null'
+    category: "mechanic"
+
+  - uid: "desc_3011"
+    term_en: "Adapt"
+    definition_en: "After use, transforms into a random skill within a specified range, with energy cost -1. After using the random skill, reverts to the original skill."
+    alias_en: 'null'
+    category: "mechanic"
+
+  - uid: "desc_3012"
+    term_en: "Sprout Mark"
+    definition_en: "[Sprout Mark]: When Grass-type skills hit a creature holding this mark, additional effects are triggered. Inflicted by certain skills or abilities. Persists team-wide."
+    alias_en: '["Sprout Mark", "MarkType.sprout"]'
+    category: "mechanic"
+
+  - uid: "desc_3013"
+    term_en: "Apply Poison"
+    definition_en: "Using a skill with 'Apply Poison X' causes the target to gain X stacks of [Poison]."
+    alias_en: 'null'
+    category: "mechanic"
+
+  - uid: "desc_3014"
+    term_en: "Stat Buff"
+    definition_en: "A type of buff that increases Physical Attack, Magic Attack, Physical Defense, Magic Defense, or Speed."
+    alias_en: 'null'
+    category: "mechanic"
+
+  - uid: "desc_3015"
+    term_en: "Hybrid Bloodline"
+    definition_en: "A creature with a non-native bloodline, including non-native type bloodlines, Boss Bloodlines, Exotic Bloodlines, Corrupted Bloodlines, etc."
+    alias_en: 'null'
+    category: "mechanic"
+
+  # ==========================================================================
+  # Buff Terms (buff_*)
+  # ==========================================================================
+
+  - uid: "buff_attack"
+    term_en: "Physical ATK Up"
+    definition_en: "Physical Attack level increased. Each stack of [Stat Buff]: Physical ATK +10%. Paired with [Magic ATK Up], canceled by [Physical ATK Down]."
+    alias_en: '["ATK+", "BuffType.attack"]'
+    category: "mechanic"
+
+  - uid: "buff_cost_reduction"
+    term_en: "Cost Reduction"
+    definition_en: "Skill energy cost reduced. Each stack reduces energy cost by 1. Canceled by [Cost Increase]. Note: Universal skills (e.g. 'Concentrate') have a fixed 0 cost and are unaffected."
+    alias_en: '["costReduction", "BuffType.costReduction"]'
+    category: "mechanic"
+
+  - uid: "buff_defense"
+    term_en: "Physical DEF Up"
+    definition_en: "Physical Defense level increased. Each stack of [Stat Buff]: Physical DEF +10%. Paired with [Magic DEF Up], canceled by [Physical DEF Down]."
+    alias_en: '["DEF+", "BuffType.defense"]'
+    category: "mechanic"
+
+  - uid: "buff_hit_count"
+    term_en: "Hit Count Up"
+    definition_en: "Hit count increased. Each stack adds 1 hit. Affects the number of attacks in multi-hit skills. Canceled by [Hit Count Down]."
+    alias_en: '["hitCount", "BuffType.hitCount"]'
+    category: "mechanic"
+
+  - uid: "buff_hit_count_double"
+    term_en: "Hit Count Double"
+    definition_en: "Hit count +100% (Storm Eye effect). Different from [Hit Count Up]: this is a doubling bonus, not a flat count increase."
+    alias_en: '["hitCountDouble", "BuffType.hitCountDouble"]'
+    category: "mechanic"
+
+  - uid: "buff_initiative"
+    term_en: "Priority Up"
+    definition_en: "Priority value increased. Each stack of [Stat Buff]: Priority +1. Creatures with higher priority act first in a turn. Canceled by [Priority Down]. Note: different from [Speed Up] — Speed affects base action order, Priority is a direct order modifier."
+    alias_en: '["initiative", "BuffType.initiative"]'
+    category: "mechanic"
+
+  - uid: "buff_magic_attack"
+    term_en: "Magic ATK Up"
+    definition_en: "Magic Attack level increased. Each stack of [Stat Buff]: Magic ATK +10%. Paired with [Physical ATK Up], canceled by [Magic ATK Down]."
+    alias_en: '["MATK+", "BuffType.magicAttack"]'
+    category: "mechanic"
+
+  - uid: "buff_magic_defense"
+    term_en: "Magic DEF Up"
+    definition_en: "Magic Defense level increased. Each stack of [Stat Buff]: Magic DEF +10%. Paired with [Physical DEF Up], canceled by [Magic DEF Down]."
+    alias_en: '["MDEF+", "BuffType.magicDefense"]'
+    category: "mechanic"
+
+  - uid: "buff_power"
+    term_en: "Skill Power Up"
+    definition_en: "Skill power increased. Each stack adds a flat power value, applied directly to damage calculation. Different from [Skill Power % Up]: this is a flat bonus, not a percentage. Canceled by [Skill Power Down]."
+    alias_en: '["power", "BuffType.power"]'
+    category: "mechanic"
+
+  - uid: "buff_power_percent"
+    term_en: "Skill Power % Up"
+    definition_en: "Skill power increased by percentage. Each stack adds a percentage of skill power. Different from [Skill Power Up]: this is a percentage bonus, not a flat value. Uses the same icon as [Skill Power Up] (official has no separate icon)."
+    alias_en: '["powerPercent", "BuffType.powerPercent"]'
+    category: "mechanic"
+
+  - uid: "buff_speed"
+    term_en: "Speed Up"
+    definition_en: "Speed level increased. Each stack of [Stat Buff]: Speed +10%. Affects action order — faster creatures act first. Canceled by [Speed Down]."
+    alias_en: '["SPD+", "BuffType.speed"]'
+    category: "mechanic"
+
+  - uid: "buff_vampirism"
+    term_en: "Lifesteal"
+    definition_en: "When attacking, restore HP equal to a percentage of damage dealt. The lifesteal ratio is determined by the skill or ability."
+    alias_en: '["vampirism", "BuffType.vampirism"]'
+    category: "mechanic"
+
+  # ==========================================================================
+  # Debuff Terms (debuff_*)
+  # ==========================================================================
+
+  - uid: "debuff_attack_down"
+    term_en: "Physical ATK Down"
+    definition_en: "Physical Attack level decreased. Each stack of [Stat Buff]: Physical ATK -10%. Paired with [Physical ATK Up]."
+    alias_en: '["ATK-", "BuffType.attackDown"]'
+    category: "mechanic"
+
+  - uid: "debuff_cost_increase"
+    term_en: "Cost Increase"
+    definition_en: "Skill energy cost increased. Each stack adds 1 energy cost. Paired with [Cost Reduction]. Note: Universal skills (e.g. 'Concentrate') have a fixed 0 cost and are unaffected."
+    alias_en: '["costIncrease", "BuffType.costIncrease"]'
+    category: "mechanic"
+
+  - uid: "debuff_defense_down"
+    term_en: "Physical DEF Down"
+    definition_en: "Physical Defense level decreased. Each stack of [Stat Buff]: Physical DEF -10%. Paired with [Physical DEF Up]."
+    alias_en: '["DEF-", "BuffType.defenseDown"]'
+    category: "mechanic"
+
+  - uid: "debuff_hit_count_down"
+    term_en: "Hit Count Down"
+    definition_en: "Hit count decreased. Each stack reduces hit count by 1. Affects the number of attacks in multi-hit skills. Paired with [Hit Count Up]."
+    alias_en: '["hitCountDown", "BuffType.hitCountDown"]'
+    category: "mechanic"
+
+  - uid: "debuff_initiative_down"
+    term_en: "Priority Down"
+    definition_en: "Priority value decreased. Each stack: Priority -1. Canceled by [Priority Up]. Note: different from [Speed Down] — Speed affects base action order, Priority is a direct order modifier."
+    alias_en: '["initiativeDown", "BuffType.initiativeDown"]'
+    category: "mechanic"
+
+  - uid: "debuff_magic_attack_down"
+    term_en: "Magic ATK Down"
+    definition_en: "Magic Attack level decreased. Each stack of [Stat Buff]: Magic ATK -10%. Paired with [Magic ATK Up]."
+    alias_en: '["MATK-", "BuffType.magicAttackDown"]'
+    category: "mechanic"
+
+  - uid: "debuff_magic_defense_down"
+    term_en: "Magic DEF Down"
+    definition_en: "Magic Defense level decreased. Each stack of [Stat Buff]: Magic DEF -10%. Paired with [Magic DEF Up]."
+    alias_en: '["MDEF-", "BuffType.magicDefenseDown"]'
+    category: "mechanic"
+
+  - uid: "debuff_power_down"
+    term_en: "Skill Power Down"
+    definition_en: "Skill power decreased. Each stack reduces a flat power value, applied directly to damage calculation. Paired with [Skill Power Up]."
+    alias_en: '["powerDown", "BuffType.powerDown"]'
+    category: "mechanic"
+
+  - uid: "debuff_speed_down"
+    term_en: "Speed Down"
+    definition_en: "Speed level decreased. Each stack of [Stat Buff]: Speed -10%. Affects action order — slower creatures act last. Paired with [Speed Up]."
+    alias_en: '["SPD-", "BuffType.speedDown"]'
+    category: "mechanic"
+
+  # ==========================================================================
+  # Special Mechanic Terms
+  # ==========================================================================
+
+  - uid: "choice"
+    term_en: "Choice"
+    definition_en: "Choose 1 of 2 effects to use. (Both effects are treated as the same skill, recorded as 'Light' and 'Dark' respectively.)"
+    alias_en: '["Two-Choice", "LightDarkChoice"]'
+    category: "mechanic"
+
+  - uid: "dark"
+    term_en: "Dark"
+    definition_en: "The 2nd effect branch of a [Choice] skill. Paired with 'Light'. Using both Light and Dark effects once counts as one complete use of the skill (e.g., the 'Cat Spirit's Gift' ability triggers based on this)."
+    alias_en: '["Dark Side", "Back Effect"]'
+    category: "mechanic"
+
+  - uid: "dark_surge"
+    term_en: "Surge Mark"
+    definition_en: "Negative [Mark]. When a creature with this mark leaves the field, each stack grants the incoming creature 5 random stacks of Stat Debuffs. Can be applied via 'Spinning' skill or by the 'Curse' trait when hit by skills. Mark persists: layers are retained after triggering. Different from [Induction]: Induction is not a mark (independent negative effect), bursts at 2 stacks (consuming 2 layers to deal damage); Surge Mark is a true mark, triggers on switch-out without consuming layers."
+    alias_en: '["Dark Surge"]'
+    category: "mechanic"
+
+  - uid: "electric_induction"
+    term_en: "Induction"
+    definition_en: "Negative effect (not a Mark). When gaining 2 stacks of Induction, immediately take Electric damage equal to 25% max HP and lose 2 stacks. Electric-type creatures are immune to this damage (but still accumulate Induction). Applied via skills like 'Energize'. Note: Induction is not a [Mark] — it is an independent negative effect that consumes stacks upon bursting (2 stacks per burst). Different from [Surge Mark]: Surge Mark is a persistent team-wide mark that triggers on switch-out without consuming layers."
+    alias_en: '["Electric Induction", "MarkType.electricInduction"]'
+    category: "mechanic"
+
+  - uid: "light"
+    term_en: "Light"
+    definition_en: "The 1st effect branch of a [Choice] skill. Paired with 'Dark'. Using both Light and Dark effects once counts as one complete use of the skill (e.g., the 'Cat Spirit's Gift' ability triggers based on this)."
+    alias_en: '["Light Side", "Front Effect"]'
+    category: "mechanic"
+
+  - uid: "thunder_weather"
+    term_en: "Thunder"
+    definition_en: "One of the weather types, triggered by skills like 'Thunderclap', lasting 8 turns. During Thunder weather, Electric-type skill power +50%. Mechanics related to Thunder weather include Induction bursts (Electric damage)."
+    alias_en: '["Thunder Weather", "Thunderstorm"]'
+    category: "mechanic"
+# Auto-generated English translation draft for skills table (558 entries)
+# Source: assets/seed_data/skills.json
+# Generated: 2026-08-25
+# Note: [TODO] annotations mark uncertain translations
+# Terminology: energy=能量, power=威力, combo hits=连击, energy cost=能耗,
+#   mark=印记, bloodline=血脉, element=属性, physical attack=物攻, magic attack=魔攻,
+#   physical defense=物防, magic defense=魔防, speed=速度, HP=生命, leader=首领,
+#   counter=应对, transmission=传动, charge=蓄力, swift=先制, burst=爆裂,
+#   turn=回合, all targets=全体, single target=单体, line=直线
+
+skills:
+  - id: 7000090
+    name_en: "Backstab"
+    description_en: "Deals magic damage, If the target has 0 energy, deals 20x damage."
+    type: ghost
+  - id: 7000320
+    name_en: "Defend"
+    description_en: "70% damage reduction, [[counters attack mark]]."
+    type: normal
+  - id: 7001000
+    name_en: "Home Advantage"
+    description_en: "Gains 1 stack(s) of [attack mark]."
+    type: normal
+  - id: 7001010
+    name_en: "Thorns"
+    description_en: "The target gains 1 stack(s) of [thorns mark]."
+    type: normal
+  - id: 7001020
+    name_en: "Gale Force"
+    description_en: "Gains 1 stack(s) of [gale mark]."
+    type: flying
+  - id: 7001030
+    name_en: "Momentum Build"
+    description_en: "Gains 1 stack(s) of [momentum mark]."
+    type: ground
+  - id: 7001040
+    name_en: "Dragon Aura"
+    description_en: "Gains 1 stack(s) of [dragon fang mark] ."
+    type: dragon
+  - id: 7001050
+    name_en: "Spirit Drain"
+    description_en: "The target gains 1 stack(s) of [spirit drain mark]."
+    type: ghost
+  - id: 7001060
+    name_en: "Photosynthesis"
+    description_en: "Gains 1 stack(s) of [photosynthesis mark]."
+    type: grass
+  - id: 7001070
+    name_en: "Soak"
+    description_en: "Gains 1 stack(s) of [moisture mark]."
+    type: water
+  - id: 7001080
+    name_en: "Flash Freeze"
+    description_en: "The target gains 2 stack(s) of [slowdown mark]."
+    type: ice
+  - id: 7001090
+    name_en: "Extended Battery"
+    description_en: "Gains 1 stack(s) of [charge mark]."
+    type: electric
+  - id: 7001110
+    name_en: "Spatial Crush"
+    description_en: "Deals physical damage, The target gains 1 stack(s) of [meteor mark]."
+    type: phantom
+  - id: 7001120
+    name_en: "Hyper-Dim Project"
+    description_en: "The target gains 4 stack(s) of [meteor mark]."
+    type: phantom
+  - id: 7001130
+    name_en: "Orbital Fission"
+    description_en: "The target gains 2 stack(s) of [meteor mark]."
+    type: phantom
+  - id: 7001140
+    name_en: "Star Chain"
+    description_en: "2 combo hits, Each combo hitmakesThe target gains 1 stack(s) of [meteor mark]."
+    type: phantom
+  - id: 7001150
+    name_en: "Supernova Gift"
+    description_en: "The target gains 2 stack(s) of [meteor mark], Each use, increases [meteor mark] stacks by 1 permanently."
+    type: phantom
+  - id: 7001160
+    name_en: "Mind Read"
+    description_en: "the opponent gains [meteor mark], gains stacks equal to the opponent's [mark] stacks."
+    type: phantom
+  - id: 7001170
+    name_en: "Antinomy"
+    description_en: "The target gains 3 stack(s) of [meteor mark], [counters defense]: additionallymakes the opponent[meteor mark]stacks doubled."
+    type: phantom
+  - id: 7001180
+    name_en: "Meditate"
+    description_en: "80% damage reduction, [[counters attack mark]]: The target gains 2 stack(s) of [meteor mark]."
+    type: phantom
+  - id: 7020360
+    name_en: "Scratch"
+    description_en: "Deals physical damage, Recover 1 energy."
+    type: normal
+  - id: 7020370
+    name_en: "Tackle"
+    description_en: "Deals physical damage."
+    type: normal
+  - id: 7020380
+    name_en: "Flying Kick"
+    description_en: "Deals physical damage."
+    type: normal
+  - id: 7020390
+    name_en: "Tail Swipe"
+    description_en: "Deals physical damage."
+    type: normal
+  - id: 7020400
+    name_en: "Close Strike"
+    description_en: "Deals physical damage.After each use, this skill powerpermanently +45."
+    type: normal
+  - id: 7020410
+    name_en: "Sonic Boom"
+    description_en: "Deals magic damage."
+    type: normal
+  - id: 7020420
+    name_en: "Charge"
+    description_en: "Deals physical damage, end of turn when , Energy cost permanently -1."
+    type: normal
+  - id: 7020430
+    name_en: "Counter Stance"
+    description_en: "Deals physical damage, If a status skill was used last turn, 55% power this turn."
+    type: normal
+  - id: 7020440
+    name_en: "Bottom Strike"
+    description_en: "Deals magic damage, use after  if energy is depleted, 120% power this turn."
+    type: normal
+  - id: 7020450
+    name_en: "Ambush"
+    description_en: "Deals magic damage, [counters status]: Power becomes 3x this turn."
+    type: normal
+  - id: 7020460
+    name_en: "Claw Barrage"
+    description_en: "Deals physical damage, 2 combo hits, [counters status]: this skill's combo hits doubled."
+    type: normal
+  - id: 7020470
+    name_en: "Pursuit"
+    description_en: "Deals magic damage, 1 combo hits, [counters status]: this skillbecomes3 combo hits."
+    type: normal
+  - id: 7020480
+    name_en: "Spin Attack"
+    description_en: "Deals physical damage, 3 combo hits."
+    type: normal
+  - id: 7020490
+    name_en: "Sneak Attack"
+    description_en: "Deals physical damage, [counters status]: Power becomes 3x this turn."
+    type: normal
+  - id: 7020500
+    name_en: "Flurry"
+    description_en: "Deals magic damage, 5 combo hits."
+    type: normal
+  - id: 7020510
+    name_en: "Press the Attack"
+    description_en: "Deals physical damage, 1 combo hits, After each use, this skillcombo hitspermanently +1."
+    type: normal
+  - id: 7020520
+    name_en: "Intercept"
+    description_en: "Deals magic damage, [counters status]: additionallyinterrupts the countered skill."
+    type: normal
+  - id: 7020530
+    name_en: "Piercing Shot"
+    description_en: "Deals physical damage, If the target has 2 or less energy, deals 5x damage."
+    type: normal
+  - id: 7020540
+    name_en: "Heavy Strike"
+    description_en: "Deals physical damage, After each use, Energy cost permanently +1."
+    type: normal
+  - id: 7020550
+    name_en: "Mana Burst"
+    description_en: "Deals magic damage, makes when spends all energy, the higher the cost, the higher the damage."
+    type: normal
+  - id: 7020560
+    name_en: "Death Throes"
+    description_en: "Deals physical damage, For each 5% HP lost, 5% power this turn."
+    type: normal
+  - id: 7020570
+    name_en: "Energy Blade"
+    description_en: "Deals physical damage, each successful counter, this skill powerpermanently +90."
+    type: normal
+  - id: 7020580
+    name_en: "Momentum Strike"
+    description_en: "Deals physical damage, If a counter succeeded last turn, 180% power this turn."
+    type: normal
+  - id: 7020590
+    name_en: "Devour"
+    description_en: "Deals physical damage, If this skill defeats the target, Recover 6 energy."
+    type: normal
+  - id: 7020600
+    name_en: "Energy Barrage"
+    description_en: "Deals magic damage, Each usenormal-type skills, Energy cost permanently -2."
+    type: normal
+  - id: 7020620
+    name_en: "Power Up"
+    description_en: "Gain physical attack+100%."
+    type: normal
+  - id: 7020630
+    name_en: "Magic Up"
+    description_en: "Gain magic attack+70%."
+    type: normal
+  - id: 7020640
+    name_en: "Rest"
+    description_en: "Recover 30% HP."
+    type: normal
+  - id: 7020650
+    name_en: "Racket"
+    description_en: "the opponentgains all attack mark skillsenergy cost +2, Lasts 3 turns."
+    type: normal
+  - id: 7020660
+    name_en: "Enrage"
+    description_en: "the opponentexcept using skills this turn, other skills energy cost +3, Lasts 3 turns."
+    type: normal
+  - id: 7020670
+    name_en: "Roar"
+    description_en: "Enemy gains physical attack-60% and speed-60."
+    type: normal
+  - id: 7020680
+    name_en: "Sharp Eyes"
+    description_en: "Enemy gains physical defense and magic defense-120%."
+    type: normal
+  - id: 7020690
+    name_en: "Quick Dash"
+    description_en: "Gain speed+80, [counters defense]: insteadspeed+160."
+    type: normal
+  - id: 7020700
+    name_en: "Bide"
+    description_en: "next attack mark when , skill power +70."
+    type: normal
+  - id: 7020720
+    name_en: "Manipulate"
+    description_en: "the opponent's skill energy cost +7 this turn, Lasts 3 turns."
+    type: normal
+  - id: 7020730
+    name_en: "Adrenaline"
+    description_en: "Recover 25% HP, [counters defense]: insteadRecover 50% HP."
+    type: normal
+  - id: 7020760
+    name_en: "Mind Rattle"
+    description_en: "Enemy gains all skill energy cost+1, [counters defense]: insteadenergy cost +3."
+    type: normal
+  - id: 7020770
+    name_en: "Devolotion"
+    description_en: "The target gains 1 stack(s) of [cuteness]."
+    type: normal
+  - id: 7020790
+    name_en: "Parry"
+    description_en: "70% damage reduction, [[counters attack mark]]: Gain physical attack and magic attack+70%."
+    type: normal
+  - id: 7020800
+    name_en: "Vitality"
+    description_en: "60% damage reduction, [[counters attack mark]]: this turntakes lethaldamage when , retains 1 HP."
+    type: normal
+  - id: 7020810
+    name_en: "Fearless Heart"
+    description_en: "100% damage reduction, [[counters attack mark]]: damage reduction becomes healing for the user, andenergy cost permanently +2."
+    type: normal
+  - id: 7020840
+    name_en: "Borrow"
+    description_en: "each turn randomly becomes another friendly creature's skill."
+    type: normal
+  - id: 7020850
+    name_en: "Mind Steal"
+    description_en: "each turn randomly becomes any opposing creature's skill, andthis skill's energy cost -2."
+    type: normal
+  - id: 7020860
+    name_en: "Overwrite"
+    description_en: "each turn randomly becomes a skill not carried by the user, andthis skill's energy cost -2."
+    type: normal
+  - id: 7020870
+    name_en: "Falling Star"
+    description_en: "Deals physical damage."
+    type: normal
+  - id: 7020880
+    name_en: "Slap"
+    description_en: "Deals magic damage."
+    type: normal
+  - id: 7020890
+    name_en: "Sonic Shot"
+    description_en: "Deals magic damage, 1 combo hits."
+    type: normal
+  - id: 7020900
+    name_en: "Wishing Star"
+    description_en: "Deals magic damage."
+    type: normal
+  - id: 7020910
+    name_en: "Star Smash"
+    description_en: "Deals magic damage."
+    type: normal
+  - id: 7020920
+    name_en: "Energy Cannon"
+    description_en: "Deals magic damage, 2 combo hits."
+    type: normal
+  - id: 7020930
+    name_en: "Crush"
+    description_en: "Deals physical damage."
+    type: normal
+  - id: 7020940
+    name_en: "Trample"
+    description_en: "Deals physical damage."
+    type: normal
+  - id: 7020950
+    name_en: "Annihilate"
+    description_en: "Deals magic damage."
+    type: normal
+  - id: 7020960
+    name_en: "Snore"
+    description_en: "Deals magic damage."
+    type: normal
+  - id: 7020970
+    name_en: "First Strike"
+    description_en: "Deals physical damage, Swift +1."
+    type: normal
+  - id: 7020980
+    name_en: "Whirlwind"
+    description_en: "Deals physical damage, Swift +1, [burst]: 30% power this turn."
+    type: normal
+  - id: 7020990
+    name_en: "Weight Crush"
+    description_en: "Deals physical damage, the opponentthe lower the weight, the higher the power."
+    type: normal
+  - id: 7021000
+    name_en: "Mass Impact"
+    description_en: "Deals physical damage, the opponentthe higher the weight, the higher the power of this skill."
+    type: normal
+  - id: 7021010
+    name_en: "Wake-Up Call"
+    description_en: "Deals physical damage, If the target switches this turn, 100% power this turn."
+    type: normal
+  - id: 7021020
+    name_en: "Retaliate"
+    description_en: "Deals physical damage, Swift -1."
+    type: normal
+  - id: 7021030
+    name_en: "Fortify"
+    description_en: "Gain physical defense+140%."
+    type: normal
+  - id: 7021040
+    name_en: "Encourage"
+    description_en: "Gain magic defense+170%."
+    type: normal
+  - id: 7021050
+    name_en: "Blinding Light"
+    description_en: "the opponentgains combo hits-4."
+    type: normal
+  - id: 7021060
+    name_en: "Comet"
+    description_en: "Deals magic damage, for every 5% HP lost, this skill's power -10, use after spends all HP."
+    type: normal
+  - id: 7021070
+    name_en: "Purification"
+    description_en: "Deals magic damage, dispels 5 layers of [buffs] from the opponent."
+    type: normal
+  - id: 7021080
+    name_en: "Triple Strike"
+    description_en: "Gain physical attack+30%, 3 combo hits."
+    type: normal
+  - id: 7021090
+    name_en: "Warm Up"
+    description_en: "Gains combo hits+3."
+    type: normal
+  - id: 7021100
+    name_en: "Sunbathe"
+    description_en: "Dispel all enemybuffs."
+    type: normal
+  - id: 7021110
+    name_en: "Preemptive Guard"
+    description_en: "50% damage reduction, [[counters attack mark]]: next1action(s) gainsSwift +1."
+    type: normal
+  - id: 7021120
+    name_en: "Pain Absorb"
+    description_en: "80% damage reduction, [[counters attack mark]]: while the user takes attack mark damage each time, gains both attacks+40%."
+    type: normal
+  - id: 7021130
+    name_en: "Scare Off"
+    description_en: "60% damage reduction, [[counters attack mark]]: the opponentSwitch out."
+    type: normal
+  - id: 7021140
+    name_en: "Ambush Trap"
+    description_en: "Deals magic damage, 3 combo hits, If the target switches this turn, this skillcombo hits+3."
+    type: normal
+  - id: 7021150
+    name_en: "Reversal"
+    description_en: "Deals physical damage, Per +1 energy cost, power +50."
+    type: normal
+  - id: 7021160
+    name_en: "Lullaby"
+    description_en: "Enemy gains all skill energy cost+3, [counters defense]: additionallydealsinterrupt, andthe target is stunned next turn."
+    type: normal
+  - id: 7021170
+    name_en: "Overflow"
+    description_en: "Deals magic damage,  if this attack mark is not countered by a defensive skill, then dispel all from both sidesmark."
+    type: normal
+  - id: 7021220
+    name_en: "Resonance"
+    description_en: "Deals magic damage, [transform]: magic attack skill."
+    type: normal
+  - id: 7030160
+    name_en: "Seed Shot"
+    description_en: "Deals physical damage, Recover 1 energy."
+    type: grass
+  - id: 7030170
+    name_en: "Thorn Claw"
+    description_en: "Deals physical damage."
+    type: grass
+  - id: 7030180
+    name_en: "Cactus Strike"
+    description_en: "Deals physical damage."
+    type: grass
+  - id: 7030190
+    name_en: "Vine Thorn"
+    description_en: "Deals physical damage, 2 combo hits."
+    type: grass
+  - id: 7030200
+    name_en: "Vine Whip"
+    description_en: "Deals physical damage, Recover 5 energy."
+    type: grass
+  - id: 7030210
+    name_en: "Solar Gather"
+    description_en: "Deals magic damage, after each use of another grass-type skill , this skill powerpermanently +60."
+    type: grass
+  - id: 7030220
+    name_en: "Overgrow"
+    description_en: "Recover 10 energy."
+    type: grass
+  - id: 7030230
+    name_en: "Bloom"
+    description_en: "Gain all skill power+30, [counters defense]: insteadpower +60."
+    type: grass
+  - id: 7030240
+    name_en: "Root Absorb"
+    description_en: "Recover 15% HP and 4 energy."
+    type: grass
+  - id: 7030250
+    name_en: "Oxygen Transfer"
+    description_en: "Recover 4 energy, andgains magic attack+70%."
+    type: grass
+  - id: 7030260
+    name_en: "Spore"
+    description_en: "The target gains 1 stack(s) of [leech seed]."
+    type: grass
+  - id: 7030270
+    name_en: "Aroma Lure"
+    description_en: "Gains combo hits+2, [counters defense]: additionallydealsinterrupt, andthe target is stunned next turn."
+    type: grass
+  - id: 7030280
+    name_en: "Abundance"
+    description_en: "Gain physical attack and magic attack+140%."
+    type: grass
+  - id: 7030290
+    name_en: "Graft"
+    description_en: "Recover 15% HP, on switch out."
+    type: grass
+  - id: 7030320
+    name_en: "Enzyme Regulate"
+    description_en: "80% damage reduction, [[counters attack mark]]: Recover 20% HP."
+    type: grass
+  - id: 7030330
+    name_en: "Waxy Coating"
+    description_en: "80% damage reduction, [[counters attack mark]]: Recover 3 energy."
+    type: grass
+  - id: 7030340
+    name_en: "Leech"
+    description_en: "Deals magic damage, andlifesteal 100%."
+    type: grass
+  - id: 7030410
+    name_en: "Razor Leaf"
+    description_en: "Deals physical damage."
+    type: grass
+  - id: 7030420
+    name_en: "Seed Burst"
+    description_en: "Deals physical damage, 2 combo hits."
+    type: grass
+  - id: 7030430
+    name_en: "Floral Scent"
+    description_en: "Deals magic damage."
+    type: grass
+  - id: 7030440
+    name_en: "Thorn Jab"
+    description_en: "Deals magic damage."
+    type: grass
+  - id: 7030450
+    name_en: "Spore Burst"
+    description_en: "Deals physical damage, 1 combo hits, After each use, this skillcombo hitspermanently +2."
+    type: grass
+  - id: 7030460
+    name_en: "Chlorobeam"
+    description_en: "Deals magic damage."
+    type: grass
+  - id: 7030470
+    name_en: "Apical Dominance"
+    description_en: "Deals physical damage."
+    type: grass
+  - id: 7030480
+    name_en: "Vascular Rush"
+    description_en: "Deals physical damage, Your HP is above 80% when , 75% power this turn."
+    type: grass
+  - id: 7030490
+    name_en: "Flower Cannon"
+    description_en: "2 combo hits, Each combo hitGain magic attack+60%."
+    type: grass
+  - id: 7030500
+    name_en: "Salt Accumulation"
+    description_en: "2 combo hits, Each combo hitRecover 8% HP, use after this skillcombo hitspermanently +1."
+    type: grass
+  - id: 7030510
+    name_en: "Eutrophication"
+    description_en: " is each benched creature recovers 3 energy."
+    type: grass
+  - id: 7030520
+    name_en: "Fibrosis"
+    description_en: "80% damage reduction, [[counters attack mark]]: Gain physical defense+70%."
+    type: grass
+  - id: 7030530
+    name_en: "Branch Out"
+    description_en: "Deals physical damage, [counters status]: Recover 50% HP and 5 energy."
+    type: grass
+  - id: 7030610
+    name_en: "Needle Shot"
+    description_en: "Deals physical damage, If the target switches this turn, the userRecover 7 energy."
+    type: grass
+  - id: 7040150
+    name_en: "Flame Charge"
+    description_en: "Deals physical damage."
+    type: fire
+  - id: 7040160
+    name_en: "Flame Lance"
+    description_en: "Deals magic damage."
+    type: fire
+  - id: 7040170
+    name_en: "Ember"
+    description_en: "Deals physical damage, Recover 1 energy."
+    type: fire
+  - id: 7040180
+    name_en: "Flash Burn"
+    description_en: "Deals physical damage, [counters status]: Power becomes 4x this turn."
+    type: fire
+  - id: 7040190
+    name_en: "Double Blast"
+    description_en: "Deals physical damage, 2 combo hits."
+    type: fire
+  - id: 7040200
+    name_en: "Fire Breath"
+    description_en: "Deals physical damage, After each use, this skill powerpermanently +20."
+    type: fire
+  - id: 7040210
+    name_en: "Meteor Shower"
+    description_en: "Deals physical damage, Each time the target is defeated, this skill powerpermanently +75."
+    type: fire
+  - id: 7040220
+    name_en: "Sustained Heat"
+    description_en: "Deals magic damage, [counters status]: nextattack markskill power doubled."
+    type: fire
+  - id: 7040230
+    name_en: "Flammable"
+    description_en: "Deals magic damage, 2 combo hits, Each combo hitmakesThe target gains 2 stack(s) of [burn]."
+    type: fire
+  - id: 7040240
+    name_en: "Backfire"
+    description_en: "Deals magic damage, Switch out."
+    type: fire
+  - id: 7040250
+    name_en: "Wildfire"
+    description_en: "Deals physical damage, Each useother fire-type skills, this skill powerpermanentlydoubledx."
+    type: fire
+  - id: 7040260
+    name_en: "Ignite"
+    description_en: "The target gains 10 stack(s) of [burn]."
+    type: fire
+  - id: 7040270
+    name_en: "Warm Up"
+    description_en: "next attack mark when , skill power doubled, [counters defense]: insteadpower becomes 4x."
+    type: fire
+  - id: 7040280
+    name_en: "Full Combustion"
+    description_en: "makes the opponentburn on them doubled, andtriggers burn damage 1 time(s)."
+    type: fire
+  - id: 7040290
+    name_en: "Sky Fire"
+    description_en: "The target gains 10 stack(s) of [burn], [counters defense]: insteadgains 30 stacks."
+    type: fire
+  - id: 7040300
+    name_en: "Flame Shield"
+    description_en: "70% damage reduction, [[counters attack mark]]: The target gains 6 stack(s) of [burn]."
+    type: fire
+  - id: 7040320
+    name_en: "Fire Cart"
+    description_en: "Deals physical damage."
+    type: fire
+  - id: 7040330
+    name_en: "Blast Missile"
+    description_en: "Deals magic damage."
+    type: fire
+  - id: 7040340
+    name_en: "Hot Air"
+    description_en: "Deals magic damage."
+    type: fire
+  - id: 7040350
+    name_en: "Flowing Flame"
+    description_en: "Deals magic damage, 3 combo hits."
+    type: fire
+  - id: 7040360
+    name_en: "Fire Claw"
+    description_en: "Deals magic damage."
+    type: fire
+  - id: 7040370
+    name_en: "Fire Arrow"
+    description_en: "Deals physical damage."
+    type: fire
+  - id: 7040380
+    name_en: "Blazing Wave"
+    description_en: "Deals magic damage, The target gains 4 stack(s) of [burn], [counters status]: this skill's power and burn application doubled."
+    type: fire
+  - id: 7040390
+    name_en: "Flame Slash"
+    description_en: "Deals physical damage."
+    type: fire
+  - id: 7040400
+    name_en: "Inferno Storm"
+    description_en: "Deals magic damage, The target gains 6 stack(s) of [burn]."
+    type: fire
+  - id: 7040410
+    name_en: "Flame Breath"
+    description_en: "Deals physical damage."
+    type: fire
+  - id: 7040420
+    name_en: "Scorch"
+    description_en: "Deals physical damage."
+    type: fire
+  - id: 7040430
+    name_en: "Flame Fist"
+    description_en: "Deals heavy magic damage, Gain physical defense-40%."
+    type: fire
+  - id: 7040440
+    name_en: "Rage"
+    description_en: "Gains both attacks+120% and both defenses-40%."
+    type: fire
+  - id: 7040450
+    name_en: "Quench"
+    description_en: "80% damage reduction, [[counters attack mark]]: nextattack markskill power doubled."
+    type: fire
+  - id: 7040460
+    name_en: "Burn Out"
+    description_en: "Deals magic damage, the opponenteach time loses5%HP, this skillpower-5."
+    type: fire
+  - id: 7040470
+    name_en: "Incinerate"
+    description_en: "Deals magic damage, Dispel all enemy[mark], eachdispels1stacks, gainsphysical attack+20%."
+    type: fire
+  - id: 7040500
+    name_en: "Brand"
+    description_en: "Dispel all from both sides[mark], eachdispels1stacks, The target gains 5 stack(s) of [burn]."
+    type: fire
+  - id: 7040610
+    name_en: "Exorcise"
+    description_en: "Deals magic damage, dispelsthe userdebuffs."
+    type: fire
+  - id: 7040620
+    name_en: "Solar Blaze"
+    description_en: "Deals magic damage, Each time the target is defeated, this skill powerpermanentlydoubledx."
+    type: fire
+  - id: 7040630
+    name_en: "Spark"
+    description_en: "Deals magic damage, Each time the target is defeated, this skill powerpermanentlydoubledx."
+    type: fire
+  - id: 7050160
+    name_en: "Water Flick"
+    description_en: "Deals magic damage, Recover 1 energy."
+    type: water
+  - id: 7050170
+    name_en: "Water Gun"
+    description_en: "Deals magic damage."
+    type: water
+  - id: 7050180
+    name_en: "Bubble"
+    description_en: "Deals magic damage."
+    type: water
+  - id: 7050190
+    name_en: "Hydro Pump"
+    description_en: "Deals magic damage, After each use, Energy cost permanently -1."
+    type: water
+  - id: 7050200
+    name_en: "Water Blade"
+    description_en: "Deals physical damage, [counters status]: Energy cost permanently -3."
+    type: water
+  - id: 7050210
+    name_en: "Deluge"
+    description_en: "Deals magic damage, [counters status]: Energy cost permanently -6."
+    type: water
+  - id: 7050220
+    name_en: "Moisture"
+    description_en: "Gain magic attack+190%."
+    type: water
+  - id: 7050230
+    name_en: "Stockpile"
+    description_en: "nextuseskill energy cost -6."
+    type: water
+  - id: 7050250
+    name_en: "Rain Dance"
+    description_en: "changes weather toinsteadrain, Lasts 8 turns."
+    type: water
+  - id: 7050260
+    name_en: "Bubble Phantom"
+    description_en: "80% damage reduction, [[counters attack mark]]: Switch out."
+    type: water
+  - id: 7050270
+    name_en: "Bubble Shield"
+    description_en: "80% damage reduction, [[counters attack mark]]: Gain magic attack+70%."
+    type: water
+  - id: 7050280
+    name_en: "Water Ring"
+    description_en: "60% damage reduction, [[counters attack mark]]: Gain all skill energy cost-2."
+    type: water
+  - id: 7050290
+    name_en: "Aqua Impact"
+    description_en: "Deals magic damage."
+    type: water
+  - id: 7050300
+    name_en: "Water Pulse"
+    description_en: "Deals magic damage, end of turn when , this skill powerpermanently +20."
+    type: water
+  - id: 7050320
+    name_en: "Water Bomb"
+    description_en: "Deals magic damage."
+    type: water
+  - id: 7050330
+    name_en: "Foam"
+    description_en: "Deals physical damage."
+    type: water
+  - id: 7050340
+    name_en: "Soap Bubble"
+    description_en: "Deals magic damage."
+    type: water
+  - id: 7050350
+    name_en: "Splash"
+    description_en: "Deals magic damage, 4 combo hits."
+    type: water
+  - id: 7050360
+    name_en: "Tidal Surge"
+    description_en: "Deals physical damage."
+    type: water
+  - id: 7050370
+    name_en: "Water Curtain"
+    description_en: "Deals physical damage."
+    type: water
+  - id: 7050380
+    name_en: "Torrent"
+    description_en: "Deals magic damage."
+    type: water
+  - id: 7050390
+    name_en: "Geyser"
+    description_en: "Deals magic damage, Per -1 energy cost, power +10."
+    type: water
+  - id: 7050400
+    name_en: "Purify"
+    description_en: "dispelsthe userdebuffs, andgains allskill energy cost -1."
+    type: water
+  - id: 7050410
+    name_en: "Brine Bath"
+    description_en: "Gain all skill energy cost-2, [counters defense]: insteadskill energy cost -3."
+    type: water
+  - id: 7050420
+    name_en: "Tide"
+    description_en: "60% damage reduction, [[counters attack mark]]: Gains 1 stack(s) of [moisture mark]."
+    type: water
+  - id: 7060090
+    name_en: "Flash"
+    description_en: "Deals magic damage."
+    type: light
+  - id: 7060100
+    name_en: "Flash Impact"
+    description_en: "Deals physical damage."
+    type: light
+  - id: 7060120
+    name_en: "Overexpose"
+    description_en: "Deals magic damage, eachuseover1other-typeskill, this skill powerpermanently +30."
+    type: light
+  - id: 7060130
+    name_en: "Refraction"
+    description_en: "Deals magic damage, carrying other-typeskillwillgivesthis skillgives different effects.
+本技能光属性不附加效果, 据其他系别技能追加效果: 
+光系: 30%魔攻; 
+水系: 全技能减少1点能耗; 
+电系: +20速度; 
+草系: 恢复15%生命值; 
+火系: 4层[burn]（对手）; 
+普通系: +10技能威力; 
+幻系: 1层meteor mark（对手）; 
+恶系: +30%[吸血]; 
+冰系: 2层[freeze]（对手）; 
+翼系: 连击+1; 
+武系: +30%物攻; 
+虫系: -40%物防（对手）; 
+龙系: -40%魔防（对手）; 
+幽系: -2点能量（对手）; 
+机械系: +30%物防; 
+萌系: -30%both attacks（对手）; 
+毒系: 2层[poison]（对手）; 
+地系: 速度-40, 连击-2（对手）."
+    type: light
+  - id: 7060140
+    name_en: "Diffuse"
+    description_en: "at most1skill, power +35."
+    type: light
+  - id: 7060150
+    name_en: "Mirror Reflect"
+    description_en: "70% damage reduction, [[counters attack mark]]: this skillbecomesiscounterskill."
+    type: light
+  - id: 7060160
+    name_en: "Orb of Light"
+    description_en: "Deals magic damage."
+    type: light
+  - id: 7060170
+    name_en: "Light Lance"
+    description_en: "Deals physical damage, 3 combo hits."
+    type: light
+  - id: 7060180
+    name_en: "Light Blade"
+    description_en: "Deals physical damage."
+    type: light
+  - id: 7060190
+    name_en: "Pulse Beam"
+    description_en: "Deals magic damage."
+    type: light
+  - id: 7060200
+    name_en: "Rainbow Impact"
+    description_en: "Deals magic damage."
+    type: light
+  - id: 7060210
+    name_en: "Zigzag Strike"
+    description_en: "Deals physical damage."
+    type: light
+  - id: 7060220
+    name_en: "Daylight"
+    description_en: "Deals magic damage, this skillsame type as the weather."
+    type: light
+  - id: 7060230
+    name_en: "Transmission"
+    description_en: "Deals physical damage."
+    type: light
+  - id: 7060240
+    name_en: "Clear Skies"
+    description_en: "light-typeskillpowerpermanently +50%, [counters defense]: insteadpermanently +100%."
+    type: light
+  - id: 7070010
+    name_en: "Mech Brawl"
+    description_en: "Deals physical damage, this skillat position1slot when power +60, transmission1."
+    type: machine
+  - id: 7070020
+    name_en: "Gear Torque"
+    description_en: "Deals physical damage, each turnpositionchanges when , this skill powerpermanently +15."
+    type: machine
+  - id: 7070030
+    name_en: "Steel Drill"
+    description_en: "Deals physical damage, skillpower is both sidesskillpower and 3/1, transmission1."
+    type: machine
+  - id: 7070040
+    name_en: "Iron Flood"
+    description_en: "Deals physical damage, this skillat position1slot when power +90, transmission2."
+    type: machine
+  - id: 7070050
+    name_en: "Lever Swap"
+    description_en: "Recover 2 energy, swapboth sidesskillposition."
+    type: machine
+  - id: 7070060
+    name_en: "Bearing Support"
+    description_en: "active: this skillpassivepermanentlyadditionally-1energy cost, passive: both sidesskill energy cost -1, transmission1."
+    type: machine
+  - id: 7070070
+    name_en: "Linkage"
+    description_en: "use after both sidesskillpowerpermanently +20, [counters defense]: becomespowerpermanently +30."
+    type: machine
+  - id: 7070080
+    name_en: "Energy Conservation"
+    description_en: "80% damage reduction, [[counters attack mark]]: both sidesskillenergy costpermanently-1."
+    type: machine
+  - id: 7070100
+    name_en: "Dismantle"
+    description_en: "Deals physical damage."
+    type: machine
+  - id: 7070110
+    name_en: "Ion Oscillation"
+    description_en: "Deals magic damage, this skillat position3slot when power +40, transmission1."
+    type: machine
+  - id: 7070120
+    name_en: "Sensor"
+    description_en: "Deals physical damage, 2 combo hits, this skillat position1slot or 3slot when combo hits+1, transmission1."
+    type: machine
+  - id: 7070130
+    name_en: "Metal Screech"
+    description_en: "Deals magic damage."
+    type: machine
+  - id: 7070140
+    name_en: "Magnetic Storm"
+    description_en: "Deals magic damage, this skillat position1slot or 3slot when power +30, transmission1."
+    type: machine
+  - id: 7070150
+    name_en: "Gear Slash"
+    description_en: "Deals physical damage, this skillat position1slot or 3slot when energy cost -2, transmission1."
+    type: machine
+  - id: 7070160
+    name_en: "Main Shaft"
+    description_en: "Deals physical damage, This skill cannot change position."
+    type: machine
+  - id: 7070170
+    name_en: "Mesh Drive"
+    description_en: "Gain speed+30, this skillat position1slot or 3slot when additionallygainsphysical attack+80%, transmission1."
+    type: machine
+  - id: 7070250
+    name_en: "Iron Spike"
+    description_en: "Deals magic damage, [counters status]: Damage doubles this turn."
+    type: machine
+  - id: 7070280
+    name_en: "Exhaust"
+    description_en: "the opponent gainspower-20, the usereach time takes1time(s) resisteddamage (excludingcombo hits) , the opponentadditionallygainspower-20, Resets after use."
+    type: machine
+  - id: 7070290
+    name_en: "Phase Shift"
+    description_en: "damage reduction50%, thisskill positionat1slot position or 3slot position when , additional damage reduction40%, [[counters attack mark]], [transmission]1."
+    type: machine
+  - id: 7080110
+    name_en: "Sand Blast"
+    description_en: "Deals physical damage."
+    type: ground
+  - id: 7080120
+    name_en: "Stomp"
+    description_en: "Deals physical damage."
+    type: ground
+  - id: 7080130
+    name_en: "Earth Spike"
+    description_en: "Deals physical damage, [counters status]: additionallyinterrupts the countered skill."
+    type: ground
+  - id: 7080140
+    name_en: "Rock Assault"
+    description_en: "Deals physical damage, each time hit byattack mark1 time(s).energy cost permanently -1."
+    type: ground
+  - id: 7080150
+    name_en: "Rock Lock"
+    description_en: "Deals physical damage, the opponent gains3turn ban."
+    type: ground
+  - id: 7080160
+    name_en: "Rock Split"
+    description_en: "Deals physical damage, [counters status]: Enemy gains physical defense-80%."
+    type: ground
+  - id: 7080170
+    name_en: "Rock Throw"
+    description_en: "Deals physical damage, end of turn when , Energy cost permanently -5."
+    type: ground
+  - id: 7080180
+    name_en: "Earthquake"
+    description_en: "Deals physical damage."
+    type: ground
+  - id: 7080190
+    name_en: "Quicksand"
+    description_en: "the opponent gains3turn ban, [counters defense]: the opponent gainsboth defenses-60%."
+    type: ground
+  - id: 7080200
+    name_en: "Mud Armor"
+    description_en: "Gain physical attack and physical defense+60%, [counters defense]: additionallymakesthe userbuffsdoubledx."
+    type: ground
+  - id: 7080210
+    name_en: "Sand Surge"
+    description_en: "changes weather toinsteadsandstorm, Lasts 8 turns."
+    type: ground
+  - id: 7080220
+    name_en: "Spiked Shield"
+    description_en: "70% damage reduction, [[counters attack mark]]: Enemy gains physical attack-70%."
+    type: ground
+  - id: 7080230
+    name_en: "Harden"
+    description_en: "90% damage reduction,  if lastuseattack markthenEnergy cost -2, [[counters attack mark]]."
+    type: ground
+  - id: 7080240
+    name_en: "Barrier"
+    description_en: "90% damage reduction, [[counters attack mark]]: defenseskillcooldown-1."
+    type: ground
+  - id: 7080250
+    name_en: "Burrow"
+    description_en: "50% damage reductionandSwitch out, [[counters attack mark]]."
+    type: ground
+  - id: 7080270
+    name_en: "Sludge"
+    description_en: "Deals magic damage."
+    type: ground
+  - id: 7080280
+    name_en: "Mud Shot"
+    description_en: "Deals magic damage."
+    type: ground
+  - id: 7080290
+    name_en: "Falling Rocks"
+    description_en: "Deals physical damage, 1 combo hits."
+    type: ground
+  - id: 7080300
+    name_en: "Hot Sand"
+    description_en: "Deals magic damage."
+    type: ground
+  - id: 7080310
+    name_en: "Meteor"
+    description_en: "Deals magic damage."
+    type: ground
+  - id: 7080320
+    name_en: "Singing Sand Trap"
+    description_en: "Deals physical damage, physical defensethanthe opponenthigher, this skillpowerhigher."
+    type: ground
+  - id: 7080330
+    name_en: "Sinkhole"
+    description_en: "Deals physical damage, Gain physical defense+70%, [counters status]: Power doubles this turn, andphysical defenseadditionally+70%."
+    type: ground
+  - id: 7080340
+    name_en: "Rock Vein Collapse"
+    description_en: "Deals physical damage, Energy cost fixed at 4."
+    type: ground
+  - id: 7080350
+    name_en: "Tremor"
+    description_en: "Deals physical damage, the opponent gainscombo hits-3."
+    type: ground
+  - id: 7080360
+    name_en: "Stone Skin"
+    description_en: "Gain physical defense+160% and magic defense-60%."
+    type: ground
+  - id: 7080370
+    name_en: "Mighty Stance"
+    description_en: "Gain physical defense+140% and speed-30."
+    type: ground
+  - id: 7080400
+    name_en: "Mudskin"
+    description_en: "80% damage reduction, [[counters attack mark]]: the opponent gainscombo hits-3."
+    type: ground
+  - id: 7080410
+    name_en: "Immovable"
+    description_en: "90% damage reduction, [[counters attack mark]]: Gain physical attack+50%."
+    type: ground
+  - id: 7080470
+    name_en: "Sandstone Ram"
+    description_en: "Deals physical damage, If the target switches this turn, Gain physical defense+100%."
+    type: ground
+  - id: 7090080
+    name_en: "Mist Shroud"
+    description_en: "recoverenergy, recovervalue equal tothe opponentskilltotal energy cost1half."
+    type: ice
+  - id: 7090100
+    name_en: "Snow Gust"
+    description_en: "Deals magic damage, Recover 1 energy."
+    type: ice
+  - id: 7090110
+    name_en: "Blizzard"
+    description_en: "Deals physical damage, The target gains 1 stack(s) of [freeze]."
+    type: ice
+  - id: 7090120
+    name_en: "Ice Shard"
+    description_en: "Deals physical damage, Enemy gains all skill energy cost+1."
+    type: ice
+  - id: 7090130
+    name_en: "Hail"
+    description_en: "Deals physical damage, [counters status]: additionallymakesEnemy gains all skill energy cost+3."
+    type: ice
+  - id: 7090140
+    name_en: "Frozen Domain"
+    description_en: "Deals magic damage,  if the opponenthasfreeze, 60% power this turn, [counters status]: makesfreezedoubledx."
+    type: ice
+  - id: 7090150
+    name_en: "Ice Beam"
+    description_en: "Deals magic damage, Enemy gains all skill energy cost+2."
+    type: ice
+  - id: 7090160
+    name_en: "Frostfall"
+    description_en: "The target gains 4 stack(s) of [freeze]."
+    type: ice
+  - id: 7090170
+    name_en: "Flash Freeze"
+    description_en: "this turnthe opponentuseskill energy cost +3, [counters defense]: insteadallskill energy cost +3."
+    type: ice
+  - id: 7090190
+    name_en: "Frost Sky"
+    description_en: "The target gains 1 stack(s) of [freeze], andeach time there is1stacks[freeze]gains allskill energy cost +1."
+    type: ice
+  - id: 7090200
+    name_en: "Frozen Tundra"
+    description_en: "80% damage reduction, [[counters attack mark]]: iscounterskill energy cost +3."
+    type: ice
+  - id: 7090210
+    name_en: "Ice Wall"
+    description_en: "80% damage reduction, [[counters attack mark]]: The target gains 2 stack(s) of [freeze]."
+    type: ice
+  - id: 7090230
+    name_en: "Ice Spike"
+    description_en: "Deals physical damage."
+    type: ice
+  - id: 7090240
+    name_en: "Cold Wind"
+    description_en: "Deals magic damage."
+    type: ice
+  - id: 7090250
+    name_en: "Ice Claw"
+    description_en: "Deals physical damage."
+    type: ice
+  - id: 7090270
+    name_en: "Snowball"
+    description_en: "Deals physical damage, The target gains 2 stack(s) of [freeze], [counters status]: additionallygains 2 stacks, Power doubles this turn."
+    type: ice
+  - id: 7090280
+    name_en: "Ice Toss"
+    description_en: "Deals physical damage, Enemy gains speed-30."
+    type: ice
+  - id: 7090290
+    name_en: "Chilling Wind"
+    description_en: "Deals magic damage, Enemy gains magic defense-50%."
+    type: ice
+  - id: 7090300
+    name_en: "Snowball"
+    description_en: "Enemy gains speed-90."
+    type: ice
+  - id: 7090310
+    name_en: "Shatter Ice"
+    description_en: "Deals magic damage, For each 1 stack the enemy has[freeze], 20% power this turn."
+    type: ice
+  - id: 7090320
+    name_en: "Ice Bind"
+    description_en: "2 combo hits, Each combo hitEnemy gains all skill energy cost+1."
+    type: ice
+  - id: 7090340
+    name_en: "Ice Shell"
+    description_en: "70% damage reduction, [[counters attack mark]]: The target gains 2 stack(s) of [slowdown mark]."
+    type: ice
+  - id: 7090350
+    name_en: "Snow Decoy"
+    description_en: "70% damage reduction, [[counters attack mark]]: recoverenergy, recovervalue equal to thecounterskillenergy cost2x."
+    type: ice
+  - id: 7090360
+    name_en: "Frost Sweep"
+    description_en: "Deals magic damage, this skill powerequal tothe opponentcreatureskilltotal energy cost10x."
+    type: ice
+  - id: 7090370
+    name_en: "Winter Solstice"
+    description_en: "changes weather toinsteadblizzard, Lasts 8 turns."
+    type: ice
+  - id: 7090390
+    name_en: "Frostbite"
+    description_en: "Enemy gains magic defense-100%."
+    type: ice
+  - id: 7090400
+    name_en: "Freezing Point"
+    description_en: "The target gains 5 stack(s) of [freeze], [counters defense]: additionallygains 5 stacks."
+    type: ice
+  - id: 7100120
+    name_en: "Dragon Roar"
+    description_en: "Deals physical damage."
+    type: dragon
+  - id: 7100130
+    name_en: "Flame Breath"
+    description_en: "charge, Deals physical damage, [counters status]: Power doubles this turn."
+    type: dragon
+  - id: 7100140
+    name_en: "Vengeance Strike"
+    description_en: "charge, Deals magic damage,  if chargetakes duringattack mark, this skill powerbecomesthe opponentskillpower3x."
+    type: dragon
+  - id: 7100150
+    name_en: "Dragon Ascend"
+    description_en: "charge, for the opponentDeals magic damage."
+    type: dragon
+  - id: 7100160
+    name_en: "Dragon Claw"
+    description_en: "charge, Deals physical damageandlifesteal 50%."
+    type: dragon
+  - id: 7100170
+    name_en: "Dragon Song"
+    description_en: "charge, the usergains both attacks+150% and speed+80."
+    type: dragon
+  - id: 7100180
+    name_en: "Dragon Stance"
+    description_en: "Recover 20% HP, Next skill requires no charge."
+    type: dragon
+  - id: 7100190
+    name_en: "Dragon Grip"
+    description_en: "Deals physical damage."
+    type: dragon
+  - id: 7100200
+    name_en: "Dragon Breath Nova"
+    description_en: "Deals magic damage, [counters status]: Next skill requires no charge."
+    type: dragon
+  - id: 7100210
+    name_en: "Horn Attack"
+    description_en: "Deals magic damage."
+    type: dragon
+  - id: 7100220
+    name_en: "Dragon Cannon"
+    description_en: "Deals physical damage."
+    type: dragon
+  - id: 7100230
+    name_en: "Falcon Scale"
+    description_en: "Deals physical damage."
+    type: dragon
+  - id: 7100250
+    name_en: "Dragon Blood"
+    description_en: "70% damage reduction, this skillcanchargestatusnextuse, [[counters attack mark]]: Next skill requires no charge."
+    type: dragon
+  - id: 7100260
+    name_en: "Hidden Needle"
+    description_en: "Deals magic damage,  if the userlast turn did not useattack markskill, this skill power permanently +20."
+    type: dragon
+  - id: 7110010
+    name_en: "Conductive Smash"
+    description_en: "Deals physical damage."
+    type: electric
+  - id: 7110180
+    name_en: "Electric Arc"
+    description_en: "Deals physical damage, [burst]: 40% power this turn."
+    type: electric
+  - id: 7110190
+    name_en: "Shock"
+    description_en: "Deals magic damage."
+    type: electric
+  - id: 7110200
+    name_en: "Superconductor"
+    description_en: "Deals magic damage, [burst]: Energy cost -1."
+    type: electric
+  - id: 7110210
+    name_en: "Lightning Rod"
+    description_en: "Deals magic damage, 2 combo hits, [burst]: 20% power this turn."
+    type: electric
+  - id: 7110220
+    name_en: "Volt Switch"
+    description_en: "Deals physical damage, 2 combo hits, Switch out."
+    type: electric
+  - id: 7110230
+    name_en: "Thunderbolt"
+    description_en: "Deals magic damage, each timeenters the field, this skill powerpermanently +40."
+    type: electric
+  - id: 7110240
+    name_en: "Thunderstorm"
+    description_en: "Deals magic damage, [burst]: this skillgains all triggeredburst, each time gains1type(s), this skillenergy cost +1, power +10."
+    type: electric
+  - id: 7110250
+    name_en: "Paralyze"
+    description_en: "the opponentSwift -1, [counters defense]: additionallymakes the opponent gainsboth attacks-70%."
+    type: electric
+  - id: 7110270
+    name_en: "Power Surge"
+    description_en: "Switch out, enters as a replacementcreatureRecover 8 energy."
+    type: electric
+  - id: 7110280
+    name_en: "Focus"
+    description_en: "80% damage reduction, [[counters attack mark]]: the userend of turnreturns to the field."
+    type: electric
+  - id: 7110290
+    name_en: "Electric Current"
+    description_en: "Deals magic damage."
+    type: electric
+  - id: 7110300
+    name_en: "Ball Lightning"
+    description_en: "Deals physical damage."
+    type: electric
+  - id: 7110310
+    name_en: "Magnetic Disruption"
+    description_en: "Deals magic damage."
+    type: electric
+  - id: 7110320
+    name_en: "Ion Spark"
+    description_en: "Deals physical damage."
+    type: electric
+  - id: 7110330
+    name_en: "Cross Lightning"
+    description_en: "Deals physical damage."
+    type: electric
+  - id: 7110340
+    name_en: "Superconduct Boost"
+    description_en: "Deals magic damage, Gain speed+30."
+    type: electric
+  - id: 7110350
+    name_en: "Twin Pulse"
+    description_en: "Deals magic damage, [burst]: this skill uses+1."
+    type: electric
+  - id: 7110360
+    name_en: "Overload Circuit"
+    description_en: "end of turnthe userreturns to the field, next turnselectedskillusecount+1."
+    type: electric
+  - id: 7110370
+    name_en: "Remote Access"
+    description_en: "makes the opponentcreaturereturns to the field."
+    type: electric
+  - id: 7110380
+    name_en: "Static"
+    description_en: "Deals magic damage, each time leaving1 time(s), this skill uses permanently+1."
+    type: electric
+  - id: 7110390
+    name_en: "Force Reboot"
+    description_en: "Deals magic damage, [counters status]: end of turn when makes the opponentcreaturereturns to the field."
+    type: electric
+  - id: 7110410
+    name_en: "Ionizing Blast"
+    description_en: "Enemy gains magic attack-20%, speed-20, 2 combo hits."
+    type: electric
+  - id: 7110420
+    name_en: "EM Deflect"
+    description_en: "70% damage reduction, [[counters attack mark]]: next turnselectedskillusecount+1."
+    type: electric
+  - id: 7120060
+    name_en: "Poison Sting"
+    description_en: "Deals physical damage, The target gains 1 stack(s) of [poison]."
+    type: poison
+  - id: 7120070
+    name_en: "Corrosive Acid"
+    description_en: "Deals magic damage, The target gains 2 stack(s) of [poison]."
+    type: poison
+  - id: 7120080
+    name_en: "Poison Needle Barrage"
+    description_en: "Deals physical damage, 2 combo hits, Each combo hitmakesThe target gains 1 stack(s) of [poison]."
+    type: poison
+  - id: 7120090
+    name_en: "Poison Sac"
+    description_en: "Deals physical damage, The target gains 2 stack(s) of [poison], [counters status]: insteadgains 6 stacks."
+    type: poison
+  - id: 7120100
+    name_en: "Venom Seep"
+    description_en: "Deals magic damage, For each 1 stack the enemy has[poisoneffect], Energy cost -1, The target gains 1 stack(s) of [poison]."
+    type: poison
+  - id: 7120110
+    name_en: "Infection"
+    description_en: "Deals magic damage, If this defeats the targetthenpoisontransforms is poisonmark."
+    type: poison
+  - id: 7120120
+    name_en: "Toxic Spore"
+    description_en: "The target gains 5 stack(s) of [poison]."
+    type: poison
+  - id: 7120130
+    name_en: "Toxic Mist"
+    description_en: "willthe opponentallbuffs, transforms intopoison."
+    type: poison
+  - id: 7120140
+    name_en: "Toxic"
+    description_en: "The target gains 3 stack(s) of [poison], [counters defense]: insteadgains 8 stacks."
+    type: poison
+  - id: 7120150
+    name_en: "Fight Poison with Poison"
+    description_en: "For each 1 stack the enemy has[poisoneffect], Gain magic attack+30%."
+    type: poison
+  - id: 7120160
+    name_en: "Kick Them While Down"
+    description_en: "makes the opponentcreature[debuffs]stacks doubled."
+    type: poison
+  - id: 7120180
+    name_en: "Poison Bubble"
+    description_en: "Deals magic damage."
+    type: poison
+  - id: 7120190
+    name_en: "Rot Touch"
+    description_en: "Deals physical damage."
+    type: poison
+  - id: 7120200
+    name_en: "Poison Bog"
+    description_en: "Deals physical damage."
+    type: poison
+  - id: 7120210
+    name_en: "Miasma Spray"
+    description_en: "Deals magic damage."
+    type: poison
+  - id: 7120220
+    name_en: "Venom Strike"
+    description_en: "Deals magic damage, For each 1 stack the enemy has[poisoneffect], 10% power this turn, [counters status]: insteadthis time(s)power +40."
+    type: poison
+  - id: 7120230
+    name_en: "Corrupt"
+    description_en: "For each 1 stack the enemy has[poisoneffect], the opponent gainsboth attacks-30%."
+    type: poison
+  - id: 7120240
+    name_en: "Plague Breath"
+    description_en: "The target gains 1 stack(s) of [poisonmark]."
+    type: poison
+  - id: 7120250
+    name_en: "Untouchable"
+    description_en: "50% damage reduction, For each 1 stack the enemy has[poisoneffect], this skilldamage reduction+10%, [[counters attack mark]]."
+    type: poison
+  - id: 7120270
+    name_en: "Corrupt"
+    description_en: "Deals magic damage, For each 1 stack the enemy has[poisoneffect], 10% power this turn, [counters status]: insteadthis time(s)power +20."
+    type: poison
+  - id: 7130100
+    name_en: "Bite"
+    description_en: "Deals physical damage, 1 combo hits, this skillwill takeofferingaffects, each time affected1 time(s), energy costpermanently +1."
+    type: bug
+  - id: 7130110
+    name_en: "Wing Cut"
+    description_en: "Deals physical damage, the friendly teamgains1 time(s)offering: power +20."
+    type: bug
+  - id: 7130120
+    name_en: "Swarm Pass"
+    description_en: "Deals physical damage, 2 combo hits.the friendly teamgains1 time(s)offering: gainscombo hits+1."
+    type: bug
+  - id: 7130130
+    name_en: "Swarm"
+    description_en: "Deals physical damage, 1 combo hits, this skillwill takeofferingaffects."
+    type: bug
+  - id: 7130140
+    name_en: "Bug Net"
+    description_en: "Deals magic damage, Recover 1 energy."
+    type: bug
+  - id: 7130150
+    name_en: "Bug Strike"
+    description_en: "Deals physical damage, [counters status]: Power becomes 2x this turn, ignoresthe opponenttype resistance."
+    type: bug
+  - id: 7130160
+    name_en: "Bug Song"
+    description_en: "Deals magic damage, in the teamcreatureeach carrying1bug chant, this skillcombo hits+1."
+    type: bug
+  - id: 7130170
+    name_en: "Entangle"
+    description_en: "The target gains 2 stack(s) of [poison], gains1 time(s)[offering]: The target gains 2 stack(s) of [poison]."
+    type: bug
+  - id: 7130180
+    name_en: "Doze Off"
+    description_en: "Recover 2 energy, the friendly teamgains1 time(s)offering: energy cost -2."
+    type: bug
+  - id: 7130190
+    name_en: "Cocoon"
+    description_en: "Recover 20% HP, the friendly teamgains1 time(s)offering: gains10%lifesteal."
+    type: bug
+  - id: 7130200
+    name_en: "Swarm Intellect"
+    description_en: "the friendly teamgains2time(s) randomlyoffering."
+    type: bug
+  - id: 7130210
+    name_en: "Stockpile"
+    description_en: "the usergains both attacks+50%, each carrying10energy costskill, additionally+50%."
+    type: bug
+  - id: 7130220
+    name_en: "Cover Fire"
+    description_en: "70% damage reduction, [emergency escape], [[counters attack mark]]: next to entercreaturegains damage reduction."
+    type: bug
+  - id: 7130240
+    name_en: "Sting"
+    description_en: "Deals physical damage."
+    type: bug
+  - id: 7130250
+    name_en: "Bug Spike"
+    description_en: "Deals magic damage, 3 combo hits."
+    type: bug
+  - id: 7130260
+    name_en: "Heart Eater"
+    description_en: "Deals physical damage."
+    type: bug
+  - id: 7130270
+    name_en: "Tail Sting"
+    description_en: "Deals physical damage."
+    type: bug
+  - id: 7130280
+    name_en: "Bug Curse"
+    description_en: "Deals magic damage."
+    type: bug
+  - id: 7130290
+    name_en: "Wing Blade"
+    description_en: "Deals physical damage, Dispel all enemymark, [counters status]: insteadstealmark."
+    type: bug
+  - id: 7130300
+    name_en: "Web Bind"
+    description_en: "Deals physical damage, Enemy gains physical defense-30%."
+    type: bug
+  - id: 7130310
+    name_en: "Scavenge"
+    description_en: "dispelsthe opponent[mark], eachstacks[mark]recoverthe user10%HP."
+    type: bug
+  - id: 7130320
+    name_en: "Bug Formation"
+    description_en: "80% damage reduction, [[counters attack mark]]: the friendly teamgains1time(s) randomlyoffering."
+    type: bug
+  - id: 7130330
+    name_en: "Bug Curse"
+    description_en: "Deals physical damage."
+    type: bug
+  - id: 7130350
+    name_en: "Bug-Grass Rush"
+    description_en: "Deals physical damage, If the target switches this turn, this time(s)power +50andignoresthe opponenttype resistance."
+    type: bug
+  - id: 7140050
+    name_en: "Inch Punch"
+    description_en: "Deals physical damage, Recover 1 energy."
+    type: fighting
+  - id: 7140060
+    name_en: "Crushing Fist"
+    description_en: "Deals physical damage, [counters status]: Gain physical attack+100%."
+    type: fighting
+  - id: 7140070
+    name_en: "Scatter Fist"
+    description_en: "Deals physical damage, 2 combo hits, [counters status]: this skillinstead6 combo hits."
+    type: fighting
+  - id: 7140080
+    name_en: "Shadowless Kick"
+    description_en: "Deals physical damage, [counters status]: Power becomes 2x this turn."
+    type: fighting
+  - id: 7140090
+    name_en: "Sever"
+    description_en: "Deals physical damage, [counters status]: additionallyinterrupts the countered skill."
+    type: fighting
+  - id: 7140100
+    name_en: "Counter Punch"
+    description_en: "Deals physical damage, 2 combo hits,  if  after handattack mark, instead3 combo hits."
+    type: fighting
+  - id: 7140120
+    name_en: "Technique Strike"
+    description_en: "Deals physical damage, [counters status]: Power becomes 10x this turn."
+    type: fighting
+  - id: 7140130
+    name_en: "Intercept Fist"
+    description_en: "Deals physical damage, [counters status]: additionallydealsinterrupt, recoverthisskillenergy costenergy."
+    type: fighting
+  - id: 7140140
+    name_en: "Redirect"
+    description_en: "Gain all skill power+40."
+    type: fighting
+  - id: 7140150
+    name_en: "Opening"
+    description_en: "the opponent gainsboth defenses-70%, [counters defense]: the useradditionallygainsphysical attack+70%."
+    type: fighting
+  - id: 7140160
+    name_en: "Armor Break"
+    description_en: "the opponent gainsboth defenses-70%, [counters defense]: additionallymakesiscounterskillCooldown 2 turns."
+    type: fighting
+  - id: 7140170
+    name_en: "Inner Focus"
+    description_en: "Recover 60% HP, gainsphysical attack+130%, each timecounter after Energy cost -3, Energy cost resets after use."
+    type: fighting
+  - id: 7140180
+    name_en: "Iron Gate"
+    description_en: "[counters attack mark]: interrupts the countered skill, anddeals90powerphysical damage."
+    type: fighting
+  - id: 7140190
+    name_en: "Bridge Listen"
+    description_en: "60% damage reduction, [[counters attack mark]]: Deals fighting-type physical damage to the target, power and iscounterskillequal."
+    type: fighting
+  - id: 7140210
+    name_en: "Ki Wave"
+    description_en: "Deals magic damage."
+    type: fighting
+  - id: 7140220
+    name_en: "Burst Charge"
+    description_en: "Deals physical damage, [counters status]: Power becomes 5x this turn."
+    type: fighting
+  - id: 7140230
+    name_en: "Silk Reel"
+    description_en: "Deals physical damage, 2 combo hits."
+    type: fighting
+  - id: 7140240
+    name_en: "Piercing Hand"
+    description_en: "Deals magic damage."
+    type: fighting
+  - id: 7140250
+    name_en: "Shadow Strike"
+    description_en: "Deals physical damage."
+    type: fighting
+  - id: 7140260
+    name_en: "One Punch"
+    description_en: "Deals physical damage."
+    type: fighting
+  - id: 7140270
+    name_en: "Momentum Stack"
+    description_en: "Deals magic damage, 2 combo hits, each successfulcounter1 time(s), this skillcombo hitspermanently +2."
+    type: fighting
+  - id: 7140280
+    name_en: "Rouse"
+    description_en: "Gain all skill power+40, If the target switches this turn, additionallygainspower +50."
+    type: fighting
+  - id: 7140290
+    name_en: "Ready Stance"
+    description_en: "Gain physical attack+80%, [counters defense]: additionallymakesEnemy gains physical defense-80%."
+    type: fighting
+  - id: 7140300
+    name_en: "Shield Bash"
+    description_en: "80% damage reduction, [[counters attack mark]]: Gain all skill power+40."
+    type: fighting
+  - id: 7140360
+    name_en: "Roundhouse Kick"
+    description_en: "Deals physical damage, If the target switches this turn, Power doubles this turn."
+    type: fighting
+  - id: 7150050
+    name_en: "Peck"
+    description_en: "Deals physical damage, 2 combo hits."
+    type: flying
+  - id: 7150060
+    name_en: "Wing Gust"
+    description_en: "Deals physical damage,  if beforethe opponentattack mark, 50% power this turn%."
+    type: flying
+  - id: 7150080
+    name_en: "Wing Attack"
+    description_en: "Deals magic damage, [swift]."
+    type: flying
+  - id: 7150090
+    name_en: "Gale Thrust"
+    description_en: "Deals physical damage, 1 combo hits,  if beforethe opponentattack mark, instead3 combo hits."
+    type: flying
+  - id: 7150110
+    name_en: "Tornado"
+    description_en: "Deals physical damage, [swift], [counters status]: this skillpowerbecomes1.5x."
+    type: flying
+  - id: 7150120
+    name_en: "Tailwind"
+    description_en: "Gain speed+120."
+    type: flying
+  - id: 7150140
+    name_en: "Storm Eye"
+    description_en: "gainscombo hits+100%."
+    type: flying
+  - id: 7150150
+    name_en: "Wind Wall"
+    description_en: "50% damage reduction, [swift], [[counters attack mark]]."
+    type: flying
+  - id: 7150170
+    name_en: "Gale Turbo"
+    description_en: "Deals physical damage, Cannot be used actively, after using3 time(s)wing-typeskill after willautomatically uses this skill."
+    type: flying
+  - id: 7150180
+    name_en: "Screech"
+    description_en: "Deals magic damage."
+    type: flying
+  - id: 7150190
+    name_en: "Eagle Talon"
+    description_en: "Deals physical damage."
+    type: flying
+  - id: 7150200
+    name_en: "Feather Blade"
+    description_en: "Deals physical damage, [counters status]: end of turnmakesthe opponentemergency escape."
+    type: flying
+  - id: 7150210
+    name_en: "Wind Arrow"
+    description_en: "Deals physical damage."
+    type: flying
+  - id: 7150220
+    name_en: "Gyro Storm"
+    description_en: "Deals magic damage."
+    type: flying
+  - id: 7150240
+    name_en: "Dive Bomb"
+    description_en: "Deals physical damage."
+    type: flying
+  - id: 7150250
+    name_en: "Flash Strike"
+    description_en: "Deals physical damage, speedthanthe opponenthigher, this skillpowerhigher."
+    type: flying
+  - id: 7150260
+    name_en: "Glide"
+    description_en: "swift, dispelsthe opponent1type(s)buffs."
+    type: flying
+  - id: 7150270
+    name_en: "Wind Veil"
+    description_en: "the opponent and the userallSwitch out, Swift -1."
+    type: flying
+  - id: 7150300
+    name_en: "Wing Boost"
+    description_en: "Gain all skill power+20, [swift]."
+    type: flying
+  - id: 7150310
+    name_en: "Wing Shield"
+    description_en: "70% damage reduction, [[counters attack mark]]: Gains combo hits+2."
+    type: flying
+  - id: 7150320
+    name_en: "Gale Barrage"
+    description_en: "releasesthe userhas releasedswiftskill, sum of their energy costs2/1added tothis skillenergy cost, After each useenergy cost +1."
+    type: flying
+  - id: 7160130
+    name_en: "Flying Kiss"
+    description_en: "Deals magic damage."
+    type: cute
+  - id: 7160140
+    name_en: "Super Candy"
+    description_en: "Deals physical damage, the usergainscuteness: 60% power this turn."
+    type: cute
+  - id: 7160150
+    name_en: "Sugar Ball"
+    description_en: "Deals physical damage, the greater the weight difference between both sides, this skillpowerhigher."
+    type: cute
+  - id: 7160160
+    name_en: "Birthday Cake"
+    description_en: "dispelsthe userdebuffs, the userbuffsdoubledx."
+    type: cute
+  - id: 7160170
+    name_en: "Play Weak"
+    description_en: "the usergainscuteness: speedpermanently +150."
+    type: cute
+  - id: 7160180
+    name_en: "Pure Heart"
+    description_en: "the usergainscuteness: allskillenergy costpermanently-3."
+    type: cute
+  - id: 7160190
+    name_en: "Bounce Back"
+    description_en: "willthe usercutenesstransfers tothe opponent."
+    type: cute
+  - id: 7160200
+    name_en: "Sweet Endurance"
+    description_en: "the userand the targetgainscuteness: Recover 40% HP."
+    type: cute
+  - id: 7160210
+    name_en: "Desperate Flail"
+    description_en: "Deals magic damage, the userhasdebuffs when , 60% power this turn."
+    type: cute
+  - id: 7160220
+    name_en: "Whip"
+    description_en: "Deals physical damage."
+    type: cute
+  - id: 7160230
+    name_en: "Charm"
+    description_en: "Deals magic damage."
+    type: cute
+  - id: 7160240
+    name_en: "Paw Touch"
+    description_en: "Deals physical damage."
+    type: cute
+  - id: 7160250
+    name_en: "Cuddle"
+    description_en: "Deals magic damage, 3 combo hits.the usergainscuteness: powerpermanently +20."
+    type: cute
+  - id: 7160260
+    name_en: "Popcorn Burst"
+    description_en: "Deals physical damage."
+    type: cute
+  - id: 7160270
+    name_en: "Pass the Parcel"
+    description_en: "Switch out, next to entercreatureinheritsthe userbuffs."
+    type: cute
+  - id: 7160280
+    name_en: "Moonlight Ensemble"
+    description_en: "Deals physical damage, 1 combo hits, carried by both sidescreatureeach time there is1stacks[cuteness], this skill[combo hits]+1."
+    type: cute
+  - id: 7160290
+    name_en: "Flattery"
+    description_en: "90% damage reduction, [[counters attack mark]]: The target gains 1 stack(s) of [cuteness]."
+    type: cute
+  - id: 7170090
+    name_en: "Will-O-Wisp"
+    description_en: "Deals magic damage, Recover 1 energy."
+    type: ghost
+  - id: 7170100
+    name_en: "Jack-in-the-Box"
+    description_en: "Deals physical damage, [counters status]: makesEnemy loses 6 energy."
+    type: ghost
+  - id: 7170120
+    name_en: "Graveyard Smash"
+    description_en: "Deals physical damage, For each 1 energy the enemy has, this skillpower-10%."
+    type: ghost
+  - id: 7170130
+    name_en: "Prank"
+    description_en: "Enemy loses 3 energy, [counters defense]: insteadEnemy loses 6 energy."
+    type: ghost
+  - id: 7170150
+    name_en: "Revenge"
+    description_en: "70% damage reduction, [[counters attack mark]]: Enemy loses 3 energy."
+    type: ghost
+  - id: 7170160
+    name_en: "Intimidate"
+    description_en: "Deals magic damage."
+    type: ghost
+  - id: 7170170
+    name_en: "Specter Burst"
+    description_en: "Deals magic damage."
+    type: ghost
+  - id: 7170190
+    name_en: "Phantom Spike"
+    description_en: "Deals physical damage."
+    type: ghost
+  - id: 7170200
+    name_en: "Phantom Mirage"
+    description_en: "Deals physical damage."
+    type: ghost
+  - id: 7170210
+    name_en: "Midnight Noise"
+    description_en: "Deals magic damage, 5 combo hits."
+    type: ghost
+  - id: 7170220
+    name_en: "Medium"
+    description_en: "Deals magic damage."
+    type: ghost
+  - id: 7170230
+    name_en: "Spirit Flash"
+    description_en: "Deals magic damage, 3 combo hits, If the target switches this turn, this skill's combo hits doubled."
+    type: ghost
+  - id: 7170240
+    name_en: "Taunt"
+    description_en: "Gain magic attack+90%, If the target switches this turn, Gain speed+70."
+    type: ghost
+  - id: 7170250
+    name_en: "Soul Snare"
+    description_en: "Steal 3 energy from the enemy."
+    type: ghost
+  - id: 7170260
+    name_en: "Phase Out"
+    description_en: "80% damage reduction, [[counters attack mark]]: Gain magic defense+70%."
+    type: ghost
+  - id: 7180070
+    name_en: "Dark Claw"
+    description_en: "Deals physical damage, Recover 1 energy."
+    type: dark
+  - id: 7180080
+    name_en: "Dark Energy"
+    description_en: "Deals physical damage."
+    type: dark
+  - id: 7180090
+    name_en: "Bat"
+    description_en: "Deals physical damage, andlifesteal 100%."
+    type: dark
+  - id: 7180100
+    name_en: "Rend"
+    description_en: "Deals physical damage, [counters status]: this time(s)attack marklifesteal 100%."
+    type: dark
+  - id: 7180110
+    name_en: "Fang"
+    description_en: "Deals physical damage, 3 combo hits,  if the userHPbelow50%, this skillcombo hits+2."
+    type: dark
+  - id: 7180120
+    name_en: "Shadow Strike"
+    description_en: "Deals physical damage, lifesteal 50%, [counters status]: Power doubles this turn."
+    type: dark
+  - id: 7180130
+    name_en: "Extreme Rend"
+    description_en: "Deals physical damage, If your HP is above 50%, use after the usergainsboth attacks-50%."
+    type: dark
+  - id: 7180140
+    name_en: "Calamity"
+    description_en: "for the userDeals physical damage, [counters status]: insteadfor the opponentDeals physical damage, and120% power this turn."
+    type: dark
+  - id: 7180150
+    name_en: "Hand from Beyond"
+    description_en: "Deals physical damage, For each 10% HP lost, Energy cost -1."
+    type: dark
+  - id: 7180170
+    name_en: "Power Drain"
+    description_en: "Enemy gains all skill power-20, Gain all skill power+20."
+    type: dark
+  - id: 7180180
+    name_en: "Fraudulent Pact"
+    description_en: " and the opponentswapbuffs and debuffs."
+    type: dark
+  - id: 7180190
+    name_en: "Malicious Retreat"
+    description_en: "Switch out, [counters defense]: additionallymakes the opponentattack markskill energy cost +4."
+    type: dark
+  - id: 7180200
+    name_en: "Hidden Clause"
+    description_en: " and the opponentswap the held items ofskill."
+    type: dark
+  - id: 7180210
+    name_en: "Fair Trade"
+    description_en: "90% damage reduction, [[counters attack mark]]: the usergains50%lifesteal."
+    type: dark
+  - id: 7180230
+    name_en: "Sinister Swap"
+    description_en: " and the opponentswapHPratio."
+    type: dark
+  - id: 7180240
+    name_en: "Persecute"
+    description_en: "Deals physical damage."
+    type: dark
+  - id: 7180250
+    name_en: "Plunder"
+    description_en: "Deals magic damage."
+    type: dark
+  - id: 7180260
+    name_en: "Black Hand"
+    description_en: "Deals magic damage, 2 combo hits."
+    type: dark
+  - id: 7180270
+    name_en: "Slander"
+    description_en: "Deals physical damage."
+    type: dark
+  - id: 7180280
+    name_en: "Framing"
+    description_en: "Deals magic damage."
+    type: dark
+  - id: 7180290
+    name_en: "Plunge"
+    description_en: "dealslarge physical damage, Gain physical attack-50%, [counters status]: insteadgainsphysical attack+50%."
+    type: dark
+  - id: 7180300
+    name_en: "Scam"
+    description_en: "Deals magic damage, energyif less than when , cost5%HPinstead of 1energy."
+    type: dark
+  - id: 7180310
+    name_en: "Collateral"
+    description_en: "Deals magic damage, the opponenteach time there is1only faintscreature, 30% power this turn."
+    type: dark
+  - id: 7180320
+    name_en: "Rigging"
+    description_en: "the usergainsboth attacks and both defenses-100%, [counters defense]: insteadthe opponent gainsboth attacks and both defenses-100%."
+    type: dark
+  - id: 7180330
+    name_en: "False Bankruptcy"
+    description_en: "80% damage reduction, energyif less than when , cost5%HPinstead of 1energy, [[counters attack mark]]."
+    type: dark
+  - id: 7180340
+    name_en: "Looting"
+    description_en: "Deals physical damage, 2 combo hits, If this defeats the target, this skillcombo hitspermanently +2."
+    type: dark
+  - id: 7180350
+    name_en: "Forged Invoice"
+    description_en: " if the opponentthis turnrecoverHP, insteadloses2x (including overflowrecover amount) .Swift +1."
+    type: dark
+  - id: 7190210
+    name_en: "Psionic Surge"
+    description_en: "Deals physical damage."
+    type: phantom
+  - id: 7190230
+    name_en: "Collapse"
+    description_en: "Deals magic damage, If this defeats the target, Gain magic attack+70%."
+    type: phantom
+  - id: 7190240
+    name_en: "Tetrad Degradation"
+    description_en: "Deals magic damage, For each 1 stack the enemy has[mark], Energy cost -1."
+    type: phantom
+  - id: 7190250
+    name_en: "Steal Technique"
+    description_en: "Deals physical damage, Recover 1 energy."
+    type: phantom
+  - id: 7190260
+    name_en: "Multidim Strike"
+    description_en: "Deals magic damage, 1 combo hits, For each 1 stack the enemy has[meteor mark], this skill[combo hits]+1."
+    type: phantom
+  - id: 7190270
+    name_en: "Disorient"
+    description_en: "Deals magic damage, [counters status]: The target gains 3 stack(s) of [meteor mark]."
+    type: phantom
+  - id: 7190280
+    name_en: "Imposter"
+    description_en: "the userHPratiobecomes and the opponentHPsame ratio, [transform]: dark-typeattack markskill."
+    type: dark
+  - id: 7190350
+    name_en: "Particle Collision"
+    description_en: "Deals physical damage."
+    type: phantom
+  - id: 7190360
+    name_en: "Nebula Vortex"
+    description_en: "Deals physical damage."
+    type: phantom
+  - id: 7190370
+    name_en: "Binary Star"
+    description_en: "Deals physical damage."
+    type: phantom
+  - id: 7190380
+    name_en: "Needle"
+    description_en: "Deals magic damage, 3 combo hits."
+    type: phantom
+  - id: 7190390
+    name_en: "Mega Burst"
+    description_en: "Deals magic damage."
+    type: phantom
+  - id: 7200001
+    name_en: "Mega Burst"
+    description_en: "Deals magic damage, 3 combo hits."
+    type: water
+  - id: 7999108
+    name_en: "Greed"
+    description_en: "the usergains100%lifesteal."
+    type: dark
+  - id: 7999109
+    name_en: "Ultrasonic"
+    description_en: "Gain all skill power+30, [choose]: this time(s)energy cost -1 or counters defense when insteadallskillpowerpermanently +50."
+    type: flying
+  - id: 7999110
+    name_en: "Drive Off"
+    description_en: "Deals magic damage, [choose]: 20% power this turn or counters status when 140% power this turn."
+    type: fighting
+  - id: 7999111
+    name_en: "Spinning"
+    description_en: "The target gains 1 stack(s) of [dark surgemark]."
+    type: dark
+  - id: 7999112
+    name_en: "Drown"
+    description_en: "Deals physical damage, weather is rain when , Energy cost -2."
+    type: water
+  - id: 7999113
+    name_en: "Ghost Encounter"
+    description_en: "Deals physical damage."
+    type: ghost
+  - id: 7999114
+    name_en: "Nutrient Backflow"
+    description_en: "Deals magic damage,  is all benchedcreatureRecover 1 energy."
+    type: grass
+  - id: 7999115
+    name_en: "Toxic Peptide"
+    description_en: "70% damage reduction, [transform]: poison-type statusskill, [[counters attack mark]]."
+    type: poison
+  - id: 7999116
+    name_en: "Dissolve"
+    description_en: "90% damage reduction, [[counters attack mark]]: dispelsthe opponent1type(s)buffs."
+    type: poison
+  - id: 7999117
+    name_en: "Sandstone Formation"
+    description_en: "Gain speed-20, [choose]: andadditionallygainsphysical defense+90% or magic defense+90%."
+    type: ground
+  - id: 7999118
+    name_en: "Blood Pact"
+    description_en: "Deals physical damage, For each 10% HP lost, this skill power+10."
+    type: dark
+  - id: 7999119
+    name_en: "Gambit"
+    description_en: "Deals physical damage, [choose]: 40% power this turn, use after the userHP-10% or the userHPbelow50% when 100% power this turn."
+    type: dark
+  - id: 7999120
+    name_en: "Illuminate"
+    description_en: "90% damage reduction, [[counters attack mark]]: the usergains light-typeskillpowerpermanently +50%."
+    type: light
+  - id: 7999121
+    name_en: "Catch Breath"
+    description_en: "Recover 1 energy and 10%HP, andgainsmagic attack and magic defense+10%, speed+10."
+    type: normal
+  - id: 7999122
+    name_en: "Parasitic"
+    description_en: "Deals magic damage, Steal from enemy1stacks[mark]."
+    type: bug
+  - id: 7999123
+    name_en: "Condense"
+    description_en: "Deals physical damage, For each 1 stack the enemy has[freeze], Recover 1 energy."
+    type: ice
+  - id: 7999124
+    name_en: "Wildfire"
+    description_en: "choose: The target gains 7 stack(s) of [burn] or physical defense-90%."
+    type: fire
+  - id: 7999125
+    name_en: "Spark"
+    description_en: "Deals physical damage, The target gains 4 stack(s) of [burn]."
+    type: fire
+  - id: 7999126
+    name_en: "Dream Walk"
+    description_en: "the opponentnext turnrecoverenergy-5, Cooldown 2 turns."
+    type: ghost
+  - id: 7999127
+    name_en: "Magic Mirror"
+    description_en: "Enemy gains magic defense-50%, andloses3energy."
+    type: ghost
+  - id: 7999128
+    name_en: "Dispersion"
+    description_en: "Deals magic damage, against mixed-bloodcreaturedealsdamage+50%."
+    type: light
+  - id: 7999129
+    name_en: "Adorable"
+    description_en: "Deals magic damage."
+    type: cute
+  - id: 7999130
+    name_en: "Heavy Metal Dust"
+    description_en: "carryingattack markskillgains additionalpoison3, [counters defense]: insteadgains additionalpoison6."
+    type: poison
+  - id: 7999131
+    name_en: "Harvest"
+    description_en: "Deals physical damage, Recover 20% HP."
+    type: grass
+  - id: 7999132
+    name_en: "Catch Up Sleep"
+    description_en: "choose: Recover 25% HP or Recover 8 energy."
+    type: grass
+  - id: 7999133
+    name_en: "Poison Oath"
+    description_en: "Deals physical damage."
+    type: poison
+  - id: 7999134
+    name_en: "Cheer Up"
+    description_en: "Gains 1 stack(s) of [sproutmark]."
+    type: cute
+  - id: 7999135
+    name_en: "Swoop"
+    description_en: "Deals physical damage, Swift +1."
+    type: flying
+  - id: 7999136
+    name_en: "Sweet Trap"
+    description_en: "Deals magic damage, For each 1 energy you have, 10% power this turn."
+    type: grass
+  - id: 7999137
+    name_en: "Horse Stance"
+    description_en: "this skillSwift -1, [choose]: If your HP is below 20%, Recover 60% HP or If your HP is above 80%, gainsphysical attack+150%."
+    type: fighting
+  - id: 7999138
+    name_en: "Wash"
+    description_en: "dispelsthe user[debuffs], the usereach time there is1stacks[debuffs], Energy cost -1, [transform]: water-typeattack markskill."
+    type: water
+  - id: 7999139
+    name_en: "Bounce"
+    description_en: "Deals magic damage, the userhasdebuffs when Energy cost -1, [choose]: the usergainscuteness or removescuteness."
+    type: cute
+  - id: 7999140
+    name_en: "Spin Around"
+    description_en: "Deals magic damage, If the target switches this turn, this time(s)attack markmakes the opponent gainscuteness."
+    type: cute
+  - id: 7999141
+    name_en: "Thunderstep"
+    description_en: "the userend of turn when returns to the field, carryingattack markskillnext turngains1triggeroverbursteffect, [counters defense]: insteadgains alltriggeroverbursteffect."
+    type: electric
+  - id: 7999142
+    name_en: "Lens Experiment"
+    description_en: "Deals physical damage, [choose]: the opponentcarrying light-typeskill when power +50 or counters status when iscounterskillbecomespierces."
+    type: light
+  - id: 7999143
+    name_en: "Cheat"
+    description_en: "the usergainsboth attackspermanently +10%, 2 combo hits.the userhasdebuffs when , this skillcombo hits+1."
+    type: cute
+  - id: 7999144
+    name_en: "Wishing Well"
+    description_en: "Deals magic damage, already on both sides[mark]stacks+1."
+    type: phantom
+  - id: 7999145
+    name_en: "Flying Arrow"
+    description_en: "Deals magic damage, 3 combo hits.[transform]: wing-typedefenseskill."
+    type: flying
+  - id: 7999146
+    name_en: "Test Flight"
+    description_en: "Deals physical damage, 2 combo hits.[choose]: After each usethis skill powerpermanently +10 or combo hitspermanently +1."
+    type: flying
+  - id: 7999147
+    name_en: "Gauze Ring"
+    description_en: "choose: in handrandomly gains1type(s)negative[mark] or the userrandomly gains1type(s)positive[mark]."
+    type: phantom
+  - id: 7999148
+    name_en: "Flutter"
+    description_en: "choose: the friendly teamgains1 time(s)offering: combo hits+1 or power +20."
+    type: bug
+  - id: 7999149
+    name_en: "Cornered Beast"
+    description_en: "Deals physical damage, If your HP is below 50%, this time(s)attack marklifesteal 50%."
+    type: dark
+  - id: 7999150
+    name_en: "Accretion"
+    description_en: "Deals physical damage, For each 1 stack the enemy has[mark], this time(s)attack markpower +20."
+    type: phantom
+  - id: 7999151
+    name_en: "Star Trail"
+    description_en: "Deals magic damage,  if in handhasmark, 40% power this turn."
+    type: phantom
+  - id: 7999152
+    name_en: "Allergen"
+    description_en: "Deals magic damage, 1 combo hits,  if the opponenthaspoisoneffect, this skillcombo hits+2."
+    type: poison
+  - id: 7999153
+    name_en: "Dust Cloud"
+    description_en: "Deals magic damage, weather is sandstorm when , Swift +1."
+    type: ground
+  - id: 7999154
+    name_en: "Quick Wit"
+    description_en: "Deals magic damage, the userhasdebuffs when , 40% power this turn."
+    type: normal
+  - id: 7999155
+    name_en: "Cold Snap"
+    description_en: "Deals magic damage, The target gains 1 stack(s) of [freeze], [counters status]: additionallygains 4 stacks[freeze], [transform]: [freeze]relatedskill."
+    type: ice
+  - id: 7999156
+    name_en: "Overflowing Friendship"
+    description_en: "Deals magic damage, [choose]: After each usepowerpermanently +20 or counters status when 100% power this turn%."
+    type: normal
+  - id: 7999157
+    name_en: "Tundra Hunt"
+    description_en: "Deals physical damage, weather is blizzard when , 50% power this turn%"
+    type: ice
+  - id: 7999158
+    name_en: "Sneeze"
+    description_en: "3 combo hits, Each combo hitThe target gains 1 stack(s) of [freeze]."
+    type: ice
+  - id: 7999159
+    name_en: "Snowball Fight"
+    description_en: "Deals magic damage, 2 combo hits."
+    type: ice
+  - id: 7999160
+    name_en: "Micro Scout"
+    description_en: "Deals magic damage, each time takes1time(s) resistedskillattack mark (excludingcombo hits) , this skill powerpermanently +20."
+    type: machine
+  - id: 7999161
+    name_en: "Rippling Waves"
+    description_en: "Deals physical damage, 3 combo hits, Per -1 energy cost, power +10."
+    type: water
+  - id: 7999162
+    name_en: "Scatter"
+    description_en: "Deals magic damage, [choose]: Dispel all enemy[buffs] or dispelsboth sides1stacks[mark]."
+    type: normal
+  - id: 7999163
+    name_en: "Unwrap Gift"
+    description_en: "Deals physical damage,  if the opponenthascuteness, 100% power this turn."
+    type: cute
+  - id: 7999164
+    name_en: "Pressure Valve"
+    description_en: "active: this skillpassivepermanentlyadditionally+20power, passive: both sidesskill power +10, transmission1."
+    type: machine
+  - id: 7999165
+    name_en: "Steam March"
+    description_en: "choose: Gain speed+60 or physical attack+90%."
+    type: machine
+  - id: 7999166
+    name_en: "Electrify"
+    description_en: "Deals physical damage, The target gains 1 stack(s) of [conductive]."
+    type: electric
+  - id: 7999167
+    name_en: "Superposition"
+    description_en: "the usergains random16stacks[attributebuffs], [transform]: illusion-typeattack markskill."
+    type: phantom
+  - id: 7999168
+    name_en: "Guardian Spell"
+    description_en: "90% damage reduction, [[counters attack mark]].[transform]: dragon-type statusskill."
+    type: dragon
+  - id: 7999169
+    name_en: "Flower Shower"
+    description_en: "Deals magic damage, [choose]: Your HP is above 80% when power +50 or counters status when Recover 35% HP."
+    type: grass
+  - id: 7999170
+    name_en: "Dragon Watch"
+    description_en: "Next skill requires no charge, This skill can be used while charging.[choose]: this time(s)energy cost -1 or counters defense when interrupt, the target is stunned next turn."
+    type: dragon
+  - id: 7999171
+    name_en: "Shift"
+    description_en: "Deals physical damage, transmission1, [choose]: this skillat position1slot when power +65 or this turnadditionallytransmission1."
+    type: machine
+  - id: 7999172
+    name_en: "Phase Shift"
+    description_en: "50% damage reduction, this skillat position1slot or 3slot when , additionally40% damage reduction, [[counters attack mark]], transmission1."
+    type: machine
+  - id: 7999173
+    name_en: "Gear Grind"
+    description_en: "Deals physical damage, each time takes1time(s) resistedskillattack mark (excludingcombo hits) , energy cost permanently -1."
+    type: machine
+  - id: 7999174
+    name_en: "Sojourn"
+    description_en: "Deals magic damage, the userEach time you act before the enemy, this skill powerpermanently +25."
+    type: flying
+  - id: 7999175
+    name_en: "Thunderclap"
+    description_en: "changes weather toinsteadthunderstorm, Lasts 8 turns."
+    type: electric
+  - id: 7999176
+    name_en: "Ice Crack"
+    description_en: "Deals physical damage, [choose]: Enemy gains physical defense-30% or Enemy gains speed-20."
+    type: ice
+  - id: 7999177
+    name_en: "Grievance"
+    description_en: "70% damage reduction, [[counters attack mark]]: Gains 1 stack(s) of [sproutmark]."
+    type: cute
+  - id: 7999178
+    name_en: "Consume"
+    description_en: "Dispel all your[mark], eachdispels1stacks, gainsphysical attack+50%.[transform]: fire-typeattack markskill."
+    type: fire
+  - id: 7999179
+    name_en: "Self-Immolate"
+    description_en: "Deals heavy physical damage, the usernext turngainsstun."
+    type: fire
+  - id: 7999180
+    name_en: "Warm Breeze"
+    description_en: "70% damage reduction, [[counters attack mark]]: next attack mark when , skill power +50."
+    type: fire
+  - id: 7999181
+    name_en: "Juggling"
+    description_en: "Deals magic damage, [transform]: lifestealrelatedskill."
+    type: dark
+  - id: 7999182
+    name_en: "Limited Time Deal"
+    description_en: "Deals magic damage, the opponenteach time there is1only faintscreature, Energy cost -1."
+    type: dark
+  - id: 7999183
+    name_en: "Six DOF"
+    description_en: "Deals magic damage, poweradditionallyincreasesboth sidesskillpowerdifference4/1, transmission1."
+    type: machine
+  - id: 7999184
+    name_en: "Roller Coaster"
+    description_en: "makesthe friendly teaminallcreaturecarryingskillacrosscreaturemoves down1position(s), [transform]: mechanical-typeskill."
+    type: machine
+  - id: 7999185
+    name_en: "Lock Core"
+    description_en: "Deals magic damage, This skill cannot change position."
+    type: machine
+  - id: 7999186
+    name_en: "Good Deed"
+    description_en: "Deals magic damage, the usereachuseover1 time(s)[choose]skill, the usergains 3 stacksrandompermanently[buffs], Resets after use."
+    type: cute
+  - id: 7999187
+    name_en: "Hog It All"
+    description_en: "Deals magic damage, the usereachuseover1 time(s)[choose]skill, the opponent gains3stacksrandompermanently[debuffs], Resets after use."
+    type: ghost

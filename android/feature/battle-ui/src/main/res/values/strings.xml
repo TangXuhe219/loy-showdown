@@ -1,0 +1,194 @@
+<resources>
+    <!-- ── 通用（battle-ui 独立资源，来源：app 壳迁移） ── -->
+    <string name="back">返回</string>
+    <string name="cancel">取消</string>
+    <!-- ADR-294 / CORR-BATTLE-055：能耗不足轻提示（技能格灰显可点，点击只提示不生效） -->
+    <string name="battle_energy_insufficient">能量不足，无法使用该技能</string>
+    <string name="battle_skill_morphed">变形·%1$s</string>
+    <!-- 2026-10-18 Beta：军师建议仅供参考 -->
+    <string name="advice_beta_label">BETA · 仅供参考</string>
+
+    <!-- ── 在线对战（OnlineBattleScreen 迁移资源） ── -->
+    <string name="online_battle_title_matchmaking">在线匹配</string>
+    <string name="online_battle_title_ready">首发确认</string>
+    <string name="online_battle_title_ended">对局结算</string>
+    <string name="online_battle_title_error">对局错误</string>
+    <string name="online_battle_title_default">在线对战</string>
+    <string name="online_battle_content_desc_back">返回</string>
+    <string name="online_battle_loading_entering">正在进入对战…</string>
+    <string name="online_battle_loading_ai_fallback">匹配超时，正在转入本地 AI 对战…</string>
+    <string name="online_battle_loading_lineup">正在加载阵容…</string>
+    <string name="online_battle_loading_battlefield">正在进入战场…</string>
+    <string name="online_battle_loading_settling">正在结算…</string>
+    <string name="online_battle_error_default">对局发生错误</string>
+    <!-- ADR-053 B2-Android：匹配中页统一文案（共用 BattleMatchmaking） -->
+    <string name="online_battle_matchmaking_matching">搜索对手中...</string>
+    <string name="battle_matchmaking_status_ai">正在匹配 AI 对手...</string>
+    <string name="battle_matchmaking_hint_ai">AI 对战模式：正在为你匹配 AI 对手。</string>
+    <string name="battle_matchmaking_hint_online">匹配成功后，双方需在 30 秒内确认首发精灵。</string>
+    <string name="battle_matchmaking_player">玩家：%1$s</string>
+    <string name="online_battle_matchmaking_waited">已等待 %d 秒</string>
+    <string name="online_battle_matchmaking_cancel">取消匹配</string>
+    <string name="online_battle_matchmaking_invite_sent">已向在线玩家发送对战邀请</string>
+    <string name="online_battle_ready_select_starter">选择首发精灵</string>
+    <string name="online_battle_ready_both_confirmed">双方已确认，正在开战…</string>
+    <string name="online_battle_ready_enemy_confirmed">对手已确认首发，请确认…</string>
+    <string name="online_battle_ready_my_confirmed">已确认首发，等待对手…</string>
+    <string name="online_battle_ready_waiting">等待双方确认首发（%d 秒）</string>
+    <string name="online_battle_ready_confirmed">已确认</string>
+    <string name="online_ready_exit">退出对战流程</string>
+    <string name="online_ready_room_chip">房间 %1$s</string>
+    <string name="online_battle_ready_pet_detail">查看精灵详情</string>
+    <string name="ready_unknown_pet">未知精灵</string>
+    <string name="ready_info_hint">点击精灵右侧详情图标查看技能等信息</string>
+    <string name="ready_confirmed_waiting">已确认首发，等待对手…</string>
+    <string name="ready_toggle_portrait">切换竖屏</string>
+    <string name="ready_toggle_landscape">切换横屏</string>
+    <string name="online_battle_ready_confirm_position">确认首发（%d号位）</string>
+    <!-- OP1-1/2/3（2026-09-03）：首发页敌方预览 + 顶栏 + 详情卡 -->
+    <string name="online_battle_ready_enemy_lineup">对手阵容</string>
+    <string name="online_battle_ready_waiting_opponent_join">等待对手加入…</string>
+    <string name="online_battle_ready_countdown_label">对战开始倒计时</string>
+    <string name="online_battle_ready_rank_segment">分段信息</string>
+    <string name="online_battle_ready_detail_hint">点击精灵右侧详情图标查看技能等信息</string>
+    <string name="online_battle_ready_six_stats">六维属性</string>
+    <string name="online_battle_ready_nature_plus">性格+</string>
+    <string name="online_battle_ready_nature_minus">性格-</string>
+    <string name="online_battle_ready_weakness_resist">弱点抵抗</string>
+    <string name="online_battle_ready_weakness_empty">无克制关系</string>
+    <string name="online_battle_ready_bloodline">血脉</string>
+    <string name="online_battle_ready_trait">特性</string>
+    <string name="online_battle_ready_skills">携带技能</string>
+    <string name="online_battle_ready_skills_empty">暂无技能信息</string>
+    <string name="online_battle_ready_power">威力 %1$d</string>
+    <string name="online_battle_ready_power_dash">威力 ——</string>
+    <string name="online_battle_ready_energy_format">能量 %1$d</string>
+    <string name="online_battle_ready_unknown_pet">未知精灵</string>
+    <string name="online_battle_reconnect_opponent_disconnected">对手已断开连接，将在 %d 秒内重连，超时判负</string>
+    <string name="online_battle_reconnect_self_disconnected">连接已断开，正在重连…（%d 秒）</string>
+    <string name="online_battle_reconnect_now">立即重连</string>
+    <string name="online_battle_action_cannot_act">当前精灵无法行动</string>
+    <string name="online_battle_action_no_skill">无可用技能</string>
+    <string name="online_battle_action_switch">换人</string>
+    <string name="online_battle_action_resonance">共鸣</string>
+    <string name="online_battle_action_forfeit">投降</string>
+    <!-- OP1-5（2026-09-03）：两步式回合对齐 Flutter——先选中技能/换人，再点「结束回合」提交 -->
+    <string name="online_battle_action_end_turn">结束回合</string>
+    <string name="online_battle_action_waiting_opponent">等待对手提交操作…</string>
+    <string name="online_battle_action_select_first">请先选择操作</string>
+    <string name="online_battle_confirm_switch">确认换入</string>
+    <string name="online_battle_switch_force_title">强制换人（%s）</string>
+    <string name="online_battle_switch_faint">阵亡</string>
+    <string name="online_battle_switch_switch">换人</string>
+    <string name="online_battle_switch_no_available">无可换精灵</string>
+    <string name="online_battle_switch_select">选择换入精灵</string>
+    <string name="online_battle_evolution_title">选择进化方向</string>
+    <string name="online_battle_skill_choice_title">选择技能分支</string>
+    <string name="online_battle_skill_choice_light">光明</string>
+    <string name="online_battle_skill_choice_dark">黑暗</string>
+    <!-- OP1-14（2026-09-03）：明暗分支强制选择不可关闭，提示点击即选择 -->
+    <string name="online_battle_skill_choice_hint">点击即选择并关闭</string>
+    <!-- OP1-13（2026-09-03）：共鸣魔法 armed 横幅 / 背包 sheet / 愿力冲击（对齐 Flutter action_panel + resonance_magic_sheet） -->
+    <string name="online_battle_resonance_backpack">背包</string>
+    <string name="online_battle_resonance_backpack_title">共鸣魔法（背包）</string>
+    <string name="online_battle_resonance_remaining">剩余 %1$d 次</string>
+    <string name="online_battle_resonance_cooling">共鸣魔法冷却中：剩余 %1$d 回合</string>
+    <string name="online_battle_resonance_used_up">本局共鸣魔法已用尽</string>
+    <string name="online_battle_resonance_cancel">取消</string>
+    <string name="online_battle_resonance_name_photosynthesis">光合治愈</string>
+    <string name="online_battle_resonance_name_evolution">进化之力</string>
+    <string name="online_battle_resonance_name_wish">愿力强化</string>
+    <string name="online_battle_resonance_banner_photosynthesis">光合治愈已就绪 — 提交后恢复50%%生命</string>
+    <string name="online_battle_resonance_banner_evolution">进化之力已就绪 — 提交后触发首领化</string>
+    <string name="online_battle_resonance_banner_wish">愿力强化已就绪 — 首技能已替换为愿力冲击</string>
+    <string name="online_battle_resonance_sub_photosynthesis">恢复精灵50%%生命</string>
+    <string name="online_battle_resonance_sub_evolution">首领血脉精灵进化为首领形态</string>
+    <string name="online_battle_resonance_sub_wish">本回合首技能替换为愿力冲击</string>
+    <string name="online_battle_resonance_wish_strike_name">愿力冲击</string>
+    <string name="online_battle_resonance_wish_strike_sub">血脉技能</string>
+    <string name="online_battle_result_summary">共 %1$d 回合 · 原因：%2$s</string>
+    <string name="online_battle_ended_return">返回</string>
+    <!-- F1 对局点评（2026-08-31 全量对齐检查表） -->
+    <string name="online_battle_review_action">点评阵容</string>
+    <string name="online_battle_report_action">查看战报</string>
+    <string name="online_battle_review_title">阵容点评</string>
+    <string name="online_battle_review_from_battle">来自对战</string>
+    <string name="online_battle_review_opponent_prefix">对方阵容</string>
+    <string name="online_battle_review_like">点赞阵容</string>
+    <string name="online_battle_review_rating">阵容评分</string>
+    <string name="online_battle_review_comment">文字点评（可选）</string>
+    <string name="online_battle_review_comment_hint">说说这个阵容的特点...</string>
+    <string name="online_battle_review_submit">提交</string>
+    <string name="online_battle_review_skip">跳过</string>
+    <string name="online_battle_review_submitted">点评已提交</string>
+    <string name="online_battle_review_failed">网络错误，请稍后重试</string>
+    <string name="online_battle_review_not_synced">对局记录尚未同步，请稍后重试</string>
+    <string name="online_battle_review_login_required">请先登录</string>
+    <string name="online_battle_reason_forfeit">对方投降</string>
+    <string name="online_battle_reason_max_turns">达到回合上限</string>
+    <string name="online_battle_reason_lives_depleted">生命耗尽</string>
+    <string name="online_battle_reason_all_fainted">全部精灵阵亡</string>
+    <string name="online_battle_reason_opponent_timeout">对手超时</string>
+    <string name="online_battle_reason_cancelled">对局取消</string>
+
+    <!-- ── 对战助手（BattleAssistantScreen 迁移资源） ── -->
+    <string name="battle_assistant_title">战斗助手</string>
+    <string name="battle_assistant_reset">重置</string>
+    <string name="battle_assistant_step1_title">我方阵容</string>
+    <string name="battle_assistant_step2_title">敌方精灵</string>
+    <string name="battle_assistant_step3_title">首发选择</string>
+    <string name="battle_assistant_start_analyze">开始分析</string>
+    <string name="battle_assistant_start_analyze_disabled">双方阵容各满 6 只后分析</string>
+    <string name="battle_assistant_enemy_inference_title">敌方性格 IV 推断</string>
+    <string name="battle_assistant_my_starter">我方首发</string>
+    <string name="battle_assistant_enemy_starter">敌方首发</string>
+    <string name="battle_assistant_floating_started">悬浮对战已启动，切换到游戏开始对局</string>
+    <string name="battle_assistant_start_battle">开始对局</string>
+    <string name="battle_assistant_starter_hint">点击双方精灵头像选择首发，双方都选定后可开始对局</string>
+    <string name="battle_assistant_select_team_first">请先选择我方队伍</string>
+    <string name="battle_assistant_local_simulation">本地推演（左右互搏）</string>
+    <string name="battle_assistant_overlay_permission_title">需要悬浮窗权限</string>
+    <string name="battle_assistant_overlay_permission_desc">悬浮对战需要悬浮窗权限，用于在游戏上层显示悬浮球助手并自动识别对局。</string>
+    <string name="battle_assistant_go_authorize">去授权</string>
+    <string name="battle_assistant_speed_line_compare">速度线对比</string>
+    <string name="battle_assistant_close">关闭</string>
+    <string name="battle_assistant_speed_legend_me">我方（确定值）</string>
+    <string name="battle_assistant_speed_legend_enemy">敌方（理论区间）</string>
+    <string name="battle_assistant_click_select_team">点击选择我方阵容</string>
+    <string name="battle_assistant_unnamed_team">未命名队伍</string>
+    <string name="battle_assistant_team_pet_count_format">%d 只精灵 · 点击切换</string>
+    <string name="battle_assistant_remove">移除</string>
+    <string name="battle_assistant_select">选</string>
+    <string name="battle_assistant_locked">锁定</string>
+    <string name="battle_assistant_speed_line">速度线</string>
+    <string name="battle_assistant_speed_fastest_format">我方最快: %1$s（%2$d）</string>
+    <string name="battle_assistant_speed_enemy_count_format"> · 敌方 %1$d 只</string>
+    <string name="battle_assistant_click_to_view">点击查看</string>
+    <string name="battle_assistant_iv_range_format">速度个体: %1$s</string>
+    <string name="battle_assistant_select_team">选择我方阵容</string>
+    <string name="battle_assistant_team_picker_count_full">%1$d 只精灵</string>
+    <string name="battle_assistant_team_picker_count_incomplete">%1$d 只精灵（阵容不足6只）</string>
+    <string name="battle_assistant_lead_suggestion">首发建议</string>
+    <string name="battle_assistant_speed_value_format">速度区间：%s</string>
+    <!-- 广场导入（ADR-064 AD-2；对齐 Web PlazaLineupPickerDialog） -->
+    <string name="battle_assistant_plaza_import">从广场导入</string>
+    <string name="battle_assistant_plaza_picker_title">从广场导入阵容</string>
+    <string name="battle_assistant_plaza_search_placeholder">搜索标题、精灵或描述…</string>
+    <string name="battle_assistant_plaza_sort_latest">最新</string>
+    <string name="battle_assistant_plaza_sort_popular">热门</string>
+    <string name="battle_assistant_plaza_empty">广场暂无阵容</string>
+    <string name="battle_assistant_plaza_load_failed">加载失败</string>
+    <string name="battle_assistant_plaza_retry">重试</string>
+    <string name="battle_assistant_plaza_load_more">上滑加载更多</string>
+    <string name="battle_assistant_loading">正在加载…</string>
+    <string name="battle_assistant_retry">重试</string>
+
+    <!-- AI 对战资格门（B4-1 · 五态对齐 Web ai_perm_*） -->
+    <string name="ai_perm_login">请先登录后再匹配 AI 对手</string>
+    <string name="ai_perm_session_expired">登录已过期，请重新登录</string>
+    <string name="ai_perm_denied">当前账号暂无 AI 对战资格</string>
+    <string name="ai_perm_check_failed">资格校验失败（%1$s）</string>
+    <string name="ai_perm_network">网络异常，请检查网络后重试</string>
+    <string name="ai_perm_retry">重试</string>
+    <string name="ai_perm_go_login">去登录</string>
+</resources>

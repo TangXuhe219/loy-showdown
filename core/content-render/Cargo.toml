@@ -1,0 +1,19 @@
+[package]
+name = "content-render"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Loy Showdown · 文章正文渲染器 — Quill Delta → 安全 HTML（SSR/GEO 用），逐语义镜像 web-app deltaToHtml.ts"
+
+[dependencies]
+# JSON 解析（content 列 / fixtures 消费）
+serde_json = "1"
+# WHATWG URL 解析（与 JS new URL 同源语义；链接/图片白名单判定，ADR-191 D2）
+url = "2"
+
+[dev-dependencies]
+# 仅测试用：fixtures cases.json 反序列化
+serde = { version = "1", features = ["derive"] }
+
+# 纯逻辑 crate（L1-003）：无 IO、无平台依赖、无 tokio/axum——
+# 仅 battle-server（SSR 端点）消费，不进 ffi/wasm 边界。

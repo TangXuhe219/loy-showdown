@@ -1,0 +1,350 @@
+﻿cargo : warning: function `default_level` is never used
+所在位置 行:1 字符: 5
++ & { cargo test test_bian_fu 2>&1 | Out-File -FilePath test_result.txt ...
++     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: functi...` is never used:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+  --> battle-protocol\src\models\pet_runtime.rs:33:4
+   |
+33 | fn default_level() -> i32 {
+   |    ^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `default_type` is never used
+  --> battle-protocol\src\models\pet_spec.rs:19:4
+   |
+19 | fn default_type() -> String {
+   |    ^^^^^^^^^^^^
+
+warning: function `default_purpose` is never used
+  --> battle-protocol\src\models\saved_team_spec.rs:15:4
+   |
+15 | fn default_purpose() -> String {
+   |    ^^^^^^^^^^^^^^^
+
+warning: function `default_lives` is never used
+  --> battle-protocol\src\models\side_runtime.rs:20:4
+   |
+20 | fn default_lives() -> i32 {
+   |    ^^^^^^^^^^^^^
+
+warning: function `default_usable` is never used
+  --> battle-protocol\src\models\skill_runtime.rs:18:4
+   |
+18 | fn default_usable() -> bool {
+   |    ^^^^^^^^^^^^^^
+
+warning: function `default_type` is never used
+  --> battle-protocol\src\models\skill_spec.rs:36:4
+   |
+36 | fn default_type() -> String {
+   |    ^^^^^^^^^^^^
+
+warning: function `default_counter_type` is never used
+  --> battle-protocol\src\models\skill_spec.rs:40:4
+   |
+40 | fn default_counter_type() -> String {
+   |    ^^^^^^^^^^^^^^^^^^^^
+
+warning: function `default_stacks` is never used
+  --> battle-protocol\src\models\team_mark_spec.rs:32:4
+   |
+32 | fn default_stacks() -> i32 {
+   |    ^^^^^^^^^^^^^^
+
+warning: function `default_platform` is never used
+   --> battle-protocol\src\models\update_check.rs:113:4
+    |
+113 | fn default_platform() -> String {
+    |    ^^^^^^^^^^^^^^^^
+
+warning: function `default_category` is never used
+   --> battle-protocol\src\models\update_check.rs:170:4
+    |
+170 | fn default_category() -> String {
+    |    ^^^^^^^^^^^^^^^^
+
+warning: `battle-protocol` (lib) generated 10 warnings
+warning: unused import: `super::battle_pet_spec::BattlePetSpec`
+ --> battle-core\src\models\battle_state.rs:4:5
+  |
+4 | use super::battle_pet_spec::BattlePetSpec;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused imports: `MarkCategory` and `MarkType`
+  --> battle-core\src\models\battle_state.rs:12:24
+   |
+12 | use super::team_mark::{MarkCategory, MarkType, TeamMark};
+   |                        ^^^^^^^^^^^^  ^^^^^^^^
+
+warning: unused import: `HashSet`
+ --> battle-core\src\models\phase_context.rs:1:33
+  |
+1 | use std::collections::{HashMap, HashSet};
+  |                                 ^^^^^^^
+
+warning: unused import: `crate::models::damage_result::DamageResult`
+   --> battle-core\src\abilities\ability_hooks.rs:622:9
+    |
+622 |     use crate::models::damage_result::DamageResult;
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `crate::models::qiao_bian_scope::QiaoBianScope`
+   --> battle-core\src\abilities\ability_hooks.rs:624:9
+    |
+624 |     use crate::models::qiao_bian_scope::QiaoBianScope;
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `crate::models::status_effect::StatusType`
+   --> battle-core\src\abilities\ability_hooks.rs:626:9
+    |
+626 |     use crate::models::status_effect::StatusType;
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `crate::models::damage_result::DamageResult`
+   --> battle-core\src\abilities\skill_effect.rs:421:9
+    |
+421 |     use crate::models::damage_result::DamageResult;
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `BattleSide`
+   --> battle-core\src\abilities\skill_effect_helpers.rs:188:39
+    |
+188 |     use crate::models::battle_state::{BattleSide, BattleState};
+    |                                       ^^^^^^^^^^
+
+warning: unused import: `BattleSide`
+   --> battle-core\src\abilities\skill_effect_registry.rs:730:39
+    |
+730 |     use crate::models::battle_state::{BattleSide, BattleState};
+    |                                       ^^^^^^^^^^
+
+warning: unused import: `crate::models::pet_battle_state::PetBattleState`
+   --> battle-core\src\abilities\skill_effect_registry.rs:732:9
+    |
+732 |     use crate::models::pet_battle_state::PetBattleState;
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `crate::models::damage_result::DamageResult`
+ --> battle-core\src\abilities\skill_effects\remaining_skill_effects_2.rs:4:5
+  |
+4 | use crate::models::damage_result::DamageResult;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `crate::models::battle_pet_spec::BattlePetSpec`
+   --> battle-core\src\abilities\trait_aware_hooks.rs:886:9
+    |
+886 |     use crate::models::battle_pet_spec::BattlePetSpec;
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `BattleSide`
+   --> battle-core\src\abilities\trait_aware_hooks.rs:888:39
+    |
+888 |     use crate::models::battle_state::{BattleSide, BattleState};
+    |                                       ^^^^^^^^^^
+
+warning: unused import: `crate::models::pet_battle_state::PetBattleState`
+   --> battle-core\src\abilities\trait_aware_hooks.rs:889:9
+    |
+889 |     use crate::models::pet_battle_state::PetBattleState;
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `crate::models::battle_skill_spec::BattleSkillSpec`
+   --> battle-core\src\abilities\trait_registry.rs:411:9
+    |
+411 |     use crate::models::battle_skill_spec::BattleSkillSpec;
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `crate::models::battle_state::BattleState`
+   --> battle-core\src\abilities\trait_registry.rs:412:9
+    |
+412 |     use crate::models::battle_state::BattleState;
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `DamageSource`
+ --> battle-core\src\abilities\traits\ci_fu_trait.rs:1:54
+  |
+1 | use crate::abilities::ability_hooks::{CounterAttack, DamageSource};
+  |                                                      ^^^^^^^^^^^^
+
+warning: unused import: `crate::models::battle_skill_spec::BattleSkillSpec`
+ --> battle-core\src\abilities\traits\sheng_yan_trait.rs:2:5
+  |
+2 | use crate::models::battle_skill_spec::BattleSkillSpec;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `crate::models::battle_skill_spec::BattleSkillSpec`
+ --> battle-core\src\abilities\traits\ju_feng_trait.rs:4:5
+  |
+4 | use crate::models::battle_skill_spec::BattleSkillSpec;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `crate::models::battle_skill_spec::BattleSkillSpec`
+ --> battle-core\src\abilities\traits\shi_tou_da_can_trait.rs:2:5
+  |
+2 | use crate::models::battle_skill_spec::BattleSkillSpec;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `super::type_effectiveness_resolver::TypeEffectivenessResolver`
+  --> battle-core\src\engine\battle_engine.rs:16:5
+   |
+16 | use super::type_effectiveness_resolver::TypeEffectivenessResolver;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `crate::models::team_mark::TeamMark`
+  --> battle-core\src\engine\effect_context.rs:10:5
+   |
+10 | use crate::models::team_mark::TeamMark;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `DamageSource`
+ --> battle-core\src\engine\faint_handler.rs:1:53
+  |
+1 | use crate::abilities::ability_hooks::{AbilityHooks, DamageSource};
+  |                                                     ^^^^^^^^^^^^
+
+warning: unused import: `PendingSwitchRequest`
+ --> battle-core\src\engine\faint_handler.rs:3:60
+  |
+3 | use crate::models::battle_state::{BattleSide, BattleState, PendingSwitchRequest};
+  |                                                            ^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `crate::models::pet_battle_state::PetBattleState`
+ --> battle-core\src\engine\faint_handler.rs:4:5
+  |
+4 | use crate::models::pet_battle_state::PetBattleState;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused variable: `t`
+  --> battle-core\src\abilities\dynamic_trait_registry.rs:43:20
+   |
+43 |         for (name, t) in &self.traits {
+   |                    ^ help: if this is intentional, prefix it with an underscore: `_t`
+   |
+   = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unreachable pattern
+   --> battle-core\src\abilities\skill_effect_helpers.rs:135:13
+    |
+135 |             _ => "鏈煡鐘舵€?,
+    |             ^ no value can reach this
+    |
+note: multiple earlier patterns match some of the same values
+   --> battle-core\src\abilities\skill_effect_helpers.rs:135:13
+    |
+129 |             StatusType::Poison => "涓瘨",
+    |             ------------------ matches some of the same values
+130 |             StatusType::Burn => "鐏肩儳",
+    |             ---------------- matches some of the same values
+131 |             StatusType::Freeze => "鍐荤粨",
+    |             ------------------ matches some of the same values
+132 |             StatusType::Parasite => "瀵勭敓",
+    |             -------------------- matches some of the same values
+...
+135 |             _ => "鏈煡鐘舵€?,
+    |             ^ ...and 2 other patterns collectively make this unreachable
+    = note: `#[warn(unreachable_patterns)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `pet`
+   --> battle-core\src\abilities\skill_effect_helpers.rs:145:9
+    |
+145 |         pet: &PetBattleState,
+    |         ^^^ help: if this is intentional, prefix it with an underscore: `_pet`
+
+warning: unused variable: `pet`
+   --> battle-core\src\abilities\skill_effect_helpers.rs:161:9
+    |
+161 |         pet: &PetBattleState,
+    |         ^^^ help: if this is intentional, prefix it with an underscore: `_pet`
+
+warning: unused variable: `attacker_idx`
+   --> battle-core\src\abilities\skill_effects\remaining_skill_effects_2.rs:164:9
+    |
+164 |         attacker_idx: usize,
+    |         ^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_attacker_idx`
+
+warning: unused variable: `state`
+  --> battle-core\src\abilities\trait.rs:87:9
+   |
+87 |         state: &BattleState,
+   |         ^^^^^ help: if this is intentional, prefix it with an underscore: `_state`
+
+warning: unused variable: `pet`
+   --> battle-core\src\abilities\trait_aware_hooks.rs:325:13
+    |
+325 |         let pet = state.sides[side_idx].current_pet();
+    |             ^^^ help: if this is intentional, prefix it with an underscore: `_pet`
+
+warning: unused variable: `stat`
+ --> battle-core\src\abilities\traits\he_xian_gong_zhen_trait.rs:7:116
+  |
+7 | ...size, _pet: &PetBattleState, stat: &str) -> f64 { 0.0 }
+  |                                 ^^^^ help: if this is intentional, prefix it with an underscore: `_stat`
+
+warning: unused variable: `skill`
+  --> battle-core\src\abilities\traits\jia_huo_trait.rs:22:9
+   |
+22 |         skill: &BattleSkillSpec,
+   |         ^^^^^ help: if this is intentional, prefix it with an underscore: `_skill`
+
+warning: unused variable: `stat`
+ --> battle-core\src\abilities\traits\liu_sha_tong_zhi_zhe_trait.rs:7:116
+  |
+7 | ...size, _pet: &PetBattleState, stat: &str) -> f64 { 0.0 }
+  |                                 ^^^^ help: if this is intentional, prefix it with an underscore: `_stat`
+
+warning: unused variable: `skill`
+  --> battle-core\src\abilities\traits\oxygen_cycle_trait.rs:28:9
+   |
+28 |         skill: &BattleSkillSpec,
+   |         ^^^^^ help: if this is intentional, prefix it with an underscore: `_skill`
+
+warning: unused variable: `skill`
+  --> battle-core\src\abilities\traits\peng_ci_trait.rs:29:9
+   |
+29 |         skill: &BattleSkillSpec,
+   |         ^^^^^ help: if this is intentional, prefix it with an underscore: `_skill`
+
+warning: unused variable: `stat`
+ --> battle-core\src\abilities\traits\shou_hu_zhi_xin_trait.rs:7:116
+  |
+7 | ...size, _pet: &PetBattleState, stat: &str) -> f64 { 0.0 }
+  |                                 ^^^^ help: if this is intentional, prefix it with an underscore: `_stat`
+
+warning: unused variable: `engine`
+   --> battle-core\src\engine\battle_engine.rs:602:13
+    |
+602 |         let engine = BattleEngine::new(
+    |             ^^^^^^ help: if this is intentional, prefix it with an underscore: `_engine`
+
+warning: unused variable: `transmissions`
+  --> battle-core\src\engine\transmission_calculator.rs:20:9
+   |
+20 |         transmissions: &[i32],
+   |         ^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_transmissions`
+
+warning: unused variable: `locked_slots`
+  --> battle-core\src\engine\transmission_calculator.rs:21:9
+   |
+21 |         locked_slots: &std::collections::HashSet<i32>,
+   |         ^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_locked_slots`
+
+warning: unused variable: `overrides`
+  --> battle-core\src\engine\transmission_calculator.rs:22:9
+   |
+22 |         overrides: &HashMap<i32, i32>,
+   |         ^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_overrides`
+
+warning: `battle-core` (lib test) generated 42 warnings (run `cargo fix --lib -p battle-core --tests` to apply 41 suggestions)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.37s
+     Running unittests src\lib.rs (D:\VScodeWorkspace\loy_showdown\core\target\debug\deps\battle_core-e7de2fd4185c6012.exe)
+
+running 1 test
+test engine::skill_effect_handler::tests::test_bian_fu ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 181 filtered out; finished in 0.00s
+

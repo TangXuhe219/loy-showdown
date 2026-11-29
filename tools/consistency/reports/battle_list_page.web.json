@@ -1,0 +1,63 @@
+{
+  "summary": {
+    "platform": "web",
+    "page": "battle_list_page",
+    "url": "http://localhost:1421/battles",
+    "total": 6,
+    "passed": 6,
+    "failed": 0,
+    "skipped": 0,
+    "pass_rate": "100.0%"
+  },
+  "results": [
+    {
+      "id": "element:battles_title",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:battles_search",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:battles_empty",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "order:battles_title_before_battles_search",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 76 → 118"
+    },
+    {
+      "id": "order:battles_search_before_battles_empty",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 118 → 165"
+    },
+    {
+      "id": "rel_search_below_title",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "battles_search(顶 118) 在 battles_title(底 106) 之下"
+    }
+  ],
+  "generated_at": "2026-08-22T16:40:48.573Z"
+}

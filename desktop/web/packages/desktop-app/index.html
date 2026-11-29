@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#5E7EA2" />
+    <meta name="description" content="Loy Showdown — 洛奕对战平台（Windows 桌面端）" />
+    <title>Loy Showdown — 洛奕对战平台</title>
+
+    <!-- W27 5A-7④：favicon（原桌面缺 favicon.svg，浏览器标签/分享图 lineupShareCanvas 均落空） -->
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+
+    <script>
+      // W27 5A-7① 主题首帧防闪：先于 React 挂载读 themeStore 持久化键（themeStore.ts
+      // STORAGE_KEY = 'loy_web_theme_mode'，三态 light/dark/system，system 随系统），
+      // 提前落 html data-theme；仅暗色需置属性（缺属性 = :root 浅色默认），与
+      // App.tsx 挂载后 useThemeStore 的写入同键同语义，消除持久化初始化前的首帧闪白。
+      (function () {
+        try {
+          var pref = localStorage.getItem('loy_web_theme_mode');
+          var dark =
+            pref === 'dark' ||
+            (pref === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          if (dark) document.documentElement.setAttribute('data-theme', 'dark');
+        } catch (e) {
+          /* 存储不可用：保持浅色默认 */
+        }
+      })();
+    </script>
+
+    <style>
+      /* 字体（2026-11-28）：弃用华为字体。桌面端离线打包思源黑体/Noto Sans SC
+         （SIL OFL 1.1，单文件 OTF 8.3MB），保证全字符一致；回退走 tokens 的系统链。 */
+      @font-face {
+        font-family: 'Noto Sans SC';
+        src: url('/fonts/NotoSansSC-Regular.otf') format('opentype');
+        font-display: swap;
+      }
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      body {
+        font-family: var(--loy-font-family);
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+      }
+      #root { width: 100vw; height: 100vh; overflow: hidden; }
+
+      /* ── 主题 CSS 变量：由 tools/gen_tokens.py 从 tokens.json 生成（ADR-046）
+         与 web-app/index.html 同源（同一生成器产出），桌面/Web 视觉变量不分叉 */
+      /* ═══ tokens:BEGIN（tools/gen_tokens.py 自动生成，勿手改；改 tokens.json 后重跑生成器）═══ */
+      :root {
+        --loy-primary: #5E7EA2;
+        --loy-primary-hover: #4F6B8C;
+        --loy-primary-soft: rgba(94,126,162,0.20);
+        --loy-secondary: #A8BCD6;
+        --loy-accent: #ED6F21;
+        --loy-on-primary: #FFFFFF;
+        --loy-bg: #FBF8F3;
+        --loy-bg-2: #F4EFE7;
+        --loy-surface: #FFFFFF;
+        --loy-surface-2: rgba(0,0,0,0.05);
+        --loy-surface-3: rgba(0,0,0,0.10);
+        --loy-nav-bg: rgba(255,255,255,0.88);
+        --loy-text: rgba(0,0,0,0.89);
+        --loy-text-2: rgba(0,0,0,0.60);
+        --loy-text-3: rgba(0,0,0,0.40);
+        --loy-text-4: rgba(0,0,0,0.20);
+        --loy-border: rgba(0,0,0,0.20);
+        --loy-border-strong: rgba(0,0,0,0.20);
+        --loy-warning: #ED6F21;
+        --loy-warning-bg: rgba(237,111,33,0.10);
+        --loy-warning-border: rgba(237,111,33,0.30);
+        --loy-error: #E84026;
+        --loy-error-bg: rgba(232,64,38,0.10);
+        --loy-error-border: rgba(232,64,38,0.30);
+        --loy-success: #64BB5C;
+        --loy-info: #2196F3;
+        --loy-trait-active: #00695C;
+        --loy-trait-active-bg: #E0F2F1;
+        --loy-mark-clear: #E84026;
+      }
+
+      [data-theme='dark'] {
+        --loy-primary: #7E9CC0;
+        --loy-primary-hover: #91ACC9;
+        --loy-primary-soft: rgba(126,156,192,0.20);
+        --loy-secondary: #A8BCD6;
+        --loy-accent: #ED6F21;
+        --loy-on-primary: #1B1917;
+        --loy-bg: #1B1917;
+        --loy-bg-2: #26231F;
+        --loy-surface: #2A2E34;
+        --loy-surface-2: rgba(255,255,255,0.05);
+        --loy-surface-3: rgba(255,255,255,0.10);
+        --loy-nav-bg: rgba(42,46,52,0.88);
+        --loy-text: rgba(255,255,255,0.89);
+        --loy-text-2: rgba(255,255,255,0.60);
+        --loy-text-3: rgba(255,255,255,0.40);
+        --loy-text-4: rgba(255,255,255,0.20);
+        --loy-border: rgba(255,255,255,0.20);
+        --loy-border-strong: rgba(255,255,255,0.20);
+        --loy-warning: #ED6F21;
+        --loy-warning-bg: rgba(237,111,33,0.10);
+        --loy-warning-border: rgba(237,111,33,0.30);
+        --loy-error: #E84026;
+        --loy-error-bg: rgba(232,64,38,0.10);
+        --loy-error-border: rgba(232,64,38,0.30);
+        --loy-success: #64BB5C;
+      /* 注：以下键暂无暗色档（挂账待主控裁决），暗色下回落 :root 浅色值：
+         info, traitActive, traitActiveBg, markClear */
+      }
+
+      /* 非颜色变量：主题包可覆盖（圆角倍率 / 阴影 / 动效倍率 / 字体族档）*/
+      :root {
+        --loy-radius-sm: 4px;
+        --loy-radius-md: 8px;
+        --loy-radius-lg: 12px;
+        --loy-radius-xl: 16px;
+        --loy-radius-xxl: 20px;
+        --loy-radius-xxxl: 24px;
+        --loy-radius-card: 28px;
+        --loy-radius-ctrl: 12px;
+        --loy-radius-pill: 20px;
+        --loy-radius-full: 9999px;
+        --loy-radius-ico: 11px;
+        --loy-radius-chip: 9px;
+        --loy-radius-r6: 6px;
+        --loy-radius-r10: 10px;
+        --loy-radius-r14: 14px;
+        --loy-radius-r18: 18px;
+        --loy-radius-round: 999px;
+        --loy-shadow-card: 0 2px 6px rgba(0,0,0,0.06);
+        --loy-shadow-sm: 0 1px 2px rgba(0,0,0,0.05);
+        --loy-shadow-md: 0 3px 8px rgba(0,0,0,0.06);
+        --loy-shadow-lg: 0 6px 14px rgba(0,0,0,0.08);
+        --loy-shadow-xl: 0 12px 24px rgba(0,0,0,0.09);
+        --loy-shadow-product: 3px 5px 30px rgba(0,0,0,0.22);
+        --loy-dur-micro: 100ms;
+        --loy-dur-fast: 150ms;
+        --loy-dur-normal: 300ms;
+        --loy-dur-slow: 500ms;
+        --loy-ease: cubic-bezier(0.4, 0, 0.2, 1);
+        --loy-ease-enter: cubic-bezier(0, 0, 0.2, 1);
+        --loy-ease-exit: cubic-bezier(0.4, 0, 1, 1);
+        --loy-ease-move: cubic-bezier(0.33, 0, 0.25, 1);
+        --loy-dur-collapse: 220ms;
+        --loy-dur-switch: 220ms;
+        --loy-motion-scale-enter: 0.985;
+        --loy-motion-press-scale: 0.96;
+        --loy-motion-lift-hover: 3px;
+        --loy-dur-battle-float-duration: 900ms;
+        --loy-motion-battle-float-rise: 40px;
+        --loy-dur-battle-pop-duration: 150ms;
+        --loy-ease-battle-overshoot: cubic-bezier(0.34, 1.56, 0.64, 1);
+        --loy-dur-battle-lunge-duration: 260ms;
+        --loy-motion-battle-lunge-distance: 18px;
+        --loy-dur-battle-shake-duration: 320ms;
+        --loy-motion-battle-shake-distance: 6px;
+        --loy-dur-battle-flash-duration: 180ms;
+        --loy-dur-battle-swap-duration: 560ms;
+        --loy-motion-battle-swap-distance: 72px;
+        --loy-dur-battle-status-cast-duration: 360ms;
+        --loy-motion-battle-status-cast-rise: 10px;
+        --loy-dur-battle-guard-duration: 300ms;
+        --loy-motion-battle-guard-distance: 10px;
+        --loy-dur-battle-resonance-duration: 620ms;
+        --loy-motion-battle-resonance-rise: 12px;
+        --loy-dur-battle-faint-duration: 520ms;
+        --loy-dur-battle-faint-collapse-duration: 720ms;
+        --loy-motion-battle-faint-shake-distance: 5px;
+        --loy-motion-battle-faint-end-scale: 0.72;
+        --loy-motion-battle-faint-end-opacity: 0.2;
+        --loy-dur-battle-hp-trail-duration: 600ms;
+        --loy-font-family: 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+      }
+      /* ═══ tokens:END ═══ */
+      body, #root { transition: background-color 0.25s ease; }
+    </style>
+    <script>
+      /* ═══ theme-boot:BEGIN（tools/gen_tokens.py 自动生成，勿手改）═══ */
+      /**
+       * 首帧主题应用（ADR-274 §4.3）：读上次解析快照 → 写 :root 变量 → 定 data-theme。
+       * 只做「读 localStorage + 写变量」，不解析主题包、不构建对象树（L1-009）。
+       * 快照缺失/非法时静默跳过，由上方内联令牌块（默认主题）兜底，绝不阻塞渲染。
+       *
+       * ADR-385 宿主深浅色：原生壳会把系统 colorScheme 写入
+       * `window.__LOY_HOST_COLOR_SCHEME__`（手写首帧脚本先于本块执行）。
+       * 若用户偏好 system 且快照 mode 与宿主不一致，**跳过旧快照**，
+       * 保留手写脚本已落的 data-theme，避免「先暗后亮」闪一帧。
+       */
+      (function () {
+        try {
+          var raw = window.localStorage && localStorage.getItem('loy.theme.snapshot');
+          if (!raw) return;
+          var snap = JSON.parse(raw);
+          if (!snap || !snap.vars) return;
+          var pref = null;
+          try {
+            var sel = window.localStorage && localStorage.getItem('loy.theme.v2');
+            if (sel) {
+              var parsed = JSON.parse(sel);
+              if (parsed && parsed.mode) pref = parsed.mode;
+            }
+          } catch (e1) { /* 坏数据：回落旧键 */ }
+          if (!pref) pref = window.localStorage && localStorage.getItem('loy_web_theme_mode');
+          var hostScheme = window.__LOY_HOST_COLOR_SCHEME__;
+          if (pref === 'system' && (hostScheme === 'light' || hostScheme === 'dark') &&
+              snap.mode !== hostScheme) {
+            return; // 旧快照与宿主深浅色不一致：交给手写脚本的首帧结果
+          }
+          var css = ':root{';
+          for (var k in snap.vars) {
+            if (!Object.prototype.hasOwnProperty.call(snap.vars, k)) continue;
+            if (!/^--loy-[a-z0-9-]+$/.test(k)) continue;
+            var v = String(snap.vars[k]);
+            if (/[;{}<>\\]/.test(v)) continue;
+            css += k + ':' + v + ';';
+          }
+          css += '}';
+          var st = document.createElement('style');
+          st.id = 'loy-theme-vars';
+          st.textContent = css;
+          document.head.appendChild(st);
+          if (snap.mode === 'light' || snap.mode === 'dark') {
+            document.documentElement.setAttribute('data-theme', snap.mode);
+          }
+        } catch (e) {
+          /* 首帧主题失败不阻塞渲染 */
+        }
+      })();
+      /* ═══ theme-boot:END ═══ */
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

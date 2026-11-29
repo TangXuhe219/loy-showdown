@@ -1,0 +1,18 @@
+{
+  "contractId": "TEAM-EDIT-001",
+  "title": "编辑已有队伍加载（g1）",
+  "prereq": "数据预置：seed 步骤创建队伍『快速进攻队』（槽位 0 已放精灵 + 共鸣魔法 + 4 基础技能）。",
+  "expect": "点击已保存队伍后进入队伍编辑页并加载该队伍数据（队伍名/槽位/性格/IV 为已保存数据，非新建默认态『我的队伍』）。",
+  "steps": [
+    { "type": "navigate", "route": "team_list", "desc": "进入队伍列表（Android 走 PartyHub 内嵌区 / Flutter 走 TeamListPage）" },
+    { "type": "waitFor", "key": "scaffold_team_list", "timeout": 6000, "desc": "队伍列表页渲染完成" },
+    { "type": "seed", "seedId": "team_quick_attack", "desc": "预置队伍『快速进攻队』（幂等，已存在则跳过）" },
+    { "type": "waitFor", "key": "list_team_list", "timeout": 6000, "desc": "队伍列表容器出现（队伍异步加载完成）" },
+    { "type": "tap", "text": "快速进攻队", "within": "list_team_list", "desc": "点击已保存队伍『快速进攻队』（限定在队伍列表容器内，避免误命中被覆盖的首页出战阵容卡）" },
+    { "type": "waitFor", "key": "scaffold_team_edit", "timeout": 6000, "desc": "进入队伍编辑页" },
+    { "type": "delay", "ms": 2000, "desc": "等待队伍数据异步加载（loadTeamById）完成" },
+    { "type": "dumpState", "page": "team_edit", "desc": "导出队伍编辑页数据状态" },
+    { "type": "assert", "kind": "contains", "expect": "快速进攻队", "desc": "编辑页队伍名 = 已保存队伍名（非默认『我的队伍』）" },
+    { "type": "assert", "kind": "contains", "expect": "我的队伍", "not": true, "desc": "编辑页未显示默认队伍名『我的队伍』（进新建空页则 FAIL）" }
+  ]
+}

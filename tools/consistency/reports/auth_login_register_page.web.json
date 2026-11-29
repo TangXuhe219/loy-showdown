@@ -1,0 +1,343 @@
+{
+  "summary": {
+    "platform": "web",
+    "page": "auth_login_register_page",
+    "url": "http://localhost:1421/login",
+    "total": 41,
+    "passed": 41,
+    "failed": 0,
+    "skipped": 0,
+    "pass_rate": "100.0%"
+  },
+  "results": [
+    {
+      "id": "tabs_labels",
+      "type": "tabs",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "规格 [登录 / 注册] vs DOM [登录 / 注册]"
+    },
+    {
+      "id": "element:appbar",
+      "type": "element",
+      "category": "tab_login",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:tabbar",
+      "type": "element",
+      "category": "tab_login",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:login_heading",
+      "type": "element",
+      "category": "tab_login",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:login_username",
+      "type": "element",
+      "category": "tab_login",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:login_password",
+      "type": "element",
+      "category": "tab_login",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:forgot_password",
+      "type": "element",
+      "category": "tab_login",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:remember_password",
+      "type": "element",
+      "category": "tab_login",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:login_submit",
+      "type": "element",
+      "category": "tab_login",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:go_register",
+      "type": "element",
+      "category": "tab_login",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "order:appbar_before_tabbar",
+      "type": "order",
+      "category": "tab_login",
+      "pass": true,
+      "skipped": false,
+      "message": "y 132 → 178"
+    },
+    {
+      "id": "order:tabbar_before_login_heading",
+      "type": "order",
+      "category": "tab_login",
+      "pass": true,
+      "skipped": false,
+      "message": "y 178 → 241"
+    },
+    {
+      "id": "order:login_heading_before_login_username",
+      "type": "order",
+      "category": "tab_login",
+      "pass": true,
+      "skipped": false,
+      "message": "y 241 → 310"
+    },
+    {
+      "id": "order:login_username_before_login_password",
+      "type": "order",
+      "category": "tab_login",
+      "pass": true,
+      "skipped": false,
+      "message": "y 310 → 388"
+    },
+    {
+      "id": "order:login_password_before_forgot_password",
+      "type": "order",
+      "category": "tab_login",
+      "pass": true,
+      "skipped": false,
+      "message": "y 388 → 439"
+    },
+    {
+      "id": "order:forgot_password_before_remember_password",
+      "type": "order",
+      "category": "tab_login",
+      "pass": true,
+      "skipped": false,
+      "message": "y 439 → 468"
+    },
+    {
+      "id": "order:remember_password_before_login_submit",
+      "type": "order",
+      "category": "tab_login",
+      "pass": true,
+      "skipped": false,
+      "message": "y 468 → 505"
+    },
+    {
+      "id": "order:login_submit_before_go_register",
+      "type": "order",
+      "category": "tab_login",
+      "pass": true,
+      "skipped": false,
+      "message": "y 505 → 570"
+    },
+    {
+      "id": "rel_submit_below_remember",
+      "type": "relation",
+      "category": "tab_login",
+      "pass": true,
+      "skipped": false,
+      "message": "login_submit(顶 505) 在 remember_password(底 485) 之下"
+    },
+    {
+      "id": "element:appbar",
+      "type": "element",
+      "category": "tab_register",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:tabbar",
+      "type": "element",
+      "category": "tab_register",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:register_heading",
+      "type": "element",
+      "category": "tab_register",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:reg_username",
+      "type": "element",
+      "category": "tab_register",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:reg_password",
+      "type": "element",
+      "category": "tab_register",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:reg_email",
+      "type": "element",
+      "category": "tab_register",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:reg_code_row",
+      "type": "element",
+      "category": "tab_register",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:agree_terms",
+      "type": "element",
+      "category": "tab_register",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:register_submit",
+      "type": "element",
+      "category": "tab_register",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:go_login",
+      "type": "element",
+      "category": "tab_register",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "order:appbar_before_tabbar",
+      "type": "order",
+      "category": "tab_register",
+      "pass": true,
+      "skipped": false,
+      "message": "y 132 → 178"
+    },
+    {
+      "id": "order:tabbar_before_register_heading",
+      "type": "order",
+      "category": "tab_register",
+      "pass": true,
+      "skipped": false,
+      "message": "y 178 → 241"
+    },
+    {
+      "id": "order:register_heading_before_reg_username",
+      "type": "order",
+      "category": "tab_register",
+      "pass": true,
+      "skipped": false,
+      "message": "y 241 → 310"
+    },
+    {
+      "id": "order:reg_username_before_reg_password",
+      "type": "order",
+      "category": "tab_register",
+      "pass": true,
+      "skipped": false,
+      "message": "y 310 → 388"
+    },
+    {
+      "id": "order:reg_password_before_reg_email",
+      "type": "order",
+      "category": "tab_register",
+      "pass": true,
+      "skipped": false,
+      "message": "y 388 → 466"
+    },
+    {
+      "id": "order:reg_email_before_reg_code_row",
+      "type": "order",
+      "category": "tab_register",
+      "pass": true,
+      "skipped": false,
+      "message": "y 466 → 521"
+    },
+    {
+      "id": "order:reg_code_row_before_agree_terms",
+      "type": "order",
+      "category": "tab_register",
+      "pass": true,
+      "skipped": false,
+      "message": "y 521 → 576"
+    },
+    {
+      "id": "order:agree_terms_before_register_submit",
+      "type": "order",
+      "category": "tab_register",
+      "pass": true,
+      "skipped": false,
+      "message": "y 576 → 613"
+    },
+    {
+      "id": "order:register_submit_before_go_login",
+      "type": "order",
+      "category": "tab_register",
+      "pass": true,
+      "skipped": false,
+      "message": "y 613 → 678"
+    },
+    {
+      "id": "rel_submit_below_agree",
+      "type": "relation",
+      "category": "tab_register",
+      "pass": true,
+      "skipped": false,
+      "message": "register_submit(顶 613) 在 agree_terms(底 593) 之下"
+    },
+    {
+      "id": "rel_tabs_below_title",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "tabbar(顶 178) 在 appbar(底 162) 之下"
+    },
+    {
+      "id": "rel_card_contains_tabs",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "form_card 包含 tabbar"
+    }
+  ],
+  "generated_at": "2026-08-22T16:40:43.721Z"
+}

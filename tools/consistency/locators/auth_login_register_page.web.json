@@ -1,0 +1,29 @@
+{
+  "page_id": "auth_login_register_page",
+  "platform": "web",
+  "page_path": "/login",
+  "ready_selector": "[data-testid=auth_tabs]",
+  "tabs": {
+    "bar_selector": "[data-testid=auth_tabs] button"
+  },
+  "locators": {
+    "appbar": { "sel": "h1" },
+    "tabbar": { "sel": "[data-testid=auth_tabs]" },
+    "form_card": { "sel": "[data-testid=login_card]" },
+    "login_heading": { "sel": "[data-testid=login_heading]" },
+    "login_username": { "sel": "[data-testid=login_username]" },
+    "login_password": { "sel": "[data-testid=login_password]" },
+    "forgot_password": { "sel": "[data-testid=forgot_password]" },
+    "remember_password": { "sel": "[data-testid=remember_password]" },
+    "login_submit": { "sel": "[data-testid=login_submit]" },
+    "go_register": { "sel": "[data-testid=go_register]" },
+    "register_heading": { "sel": "[data-testid=register_heading]" },
+    "reg_username": { "sel": "[data-testid=reg_username]" },
+    "reg_password": { "sel": "[data-testid=reg_password]" },
+    "reg_email": { "sel": "[data-testid=reg_email]" },
+    "reg_code_row": { "sel": "[data-testid=reg_code_row]" },
+    "agree_terms": { "sel": "[data-testid=agree_terms]" },
+    "register_submit": { "sel": "[data-testid=register_submit]" },
+    "go_login": { "sel": "[data-testid=go_login]" }
+  }
+}

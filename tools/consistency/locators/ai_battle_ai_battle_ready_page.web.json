@@ -1,0 +1,14 @@
+{
+  "page_id": "ai_battle_ai_battle_ready_page",
+  "platform": "web",
+  "page_path": "/ai-battle/ready",
+  "ready_selector": "[data-testid=ready_grid]",
+  "locators": {
+    "ready_title": { "sel": "[data-testid=ready_title]" },
+    "ready_prompt": { "sel": "[data-testid=ready_prompt]" },
+    "ready_grid": { "sel": "[data-testid=ready_grid]" },
+    "starter_option": { "sel": "[data-testid=starter_option]" },
+    "starter_slot": { "sel": "[data-testid=starter_slot]" },
+    "confirm_starter": { "sel": "[data-testid=confirm_starter]" }
+  }
+}

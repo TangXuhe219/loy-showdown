@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  发布版网络安全配置（ADR-426 D3.6）。
+
+  背景：第二屏（盒子）跑在用户自己的局域网里（http://192.168.x.x:49777），
+  Android 9+ 默认禁止明文 HTTP，release 包因此无法配对/推送。
+
+  口径：
+  - 仅对「用户配置的局域网盒子」放开明文——盒子是用户自己的设备，配对需要
+    盒子屏幕上的 6 位码，token 只存本机；
+  - 生产域名（loyshowdown.com 及其子域）继续强制 HTTPS，不允许被误配置降级；
+  - debug 构建另有更宽的 network_security_config_debug.xml（开发联调用）。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">loyshowdown.com</domain>
+    </domain-config>
+</network-security-config>

@@ -1,0 +1,22 @@
+{
+  "page_id": "pet_list_page",
+  "platform": "web",
+  "page_path": "/pets",
+  "ready_selector": "text=条件筛选",
+  "locators": {
+    "appbar": { "sel": "h1" },
+    "toolbar": { "sel": "[data-testid=toolbar]" },
+    "search_field": { "sel": "[data-testid=search_field]" },
+    "search_submit": { "sel": "[data-testid=search_submit]" },
+    "clear_filter": { "sel": "[data-testid=clear_filter]", "note": "仅多条件模式显示" },
+    "sort_dropdown": { "sel": "[data-testid=sort_dropdown]", "note": "多条件模式隐藏" },
+    "feature_filter": { "sel": "[data-testid=feature_filter]", "note": "特征筛选下拉（对齐 Flutter PetFeatureFilter）" },
+    "type_filter": { "sel": "[data-testid=type_filter]", "note": "属性筛选下拉（对齐 Flutter FilterDropdown，2026-08-22 由 TypeChip 行改为下拉）" },
+    "grid": { "sel": "[data-testid=grid]", "note": "普通模式网格" },
+    "pet_card": { "sel": "[data-testid=pet_card]" },
+    "multi_group_bar": { "sel": "[data-testid=multi_group_bar]", "note": "多条件模式分组标签栏" },
+    "multi_group_results": { "sel": "[data-testid=multi_group_results]", "note": "多条件模式分组结果" },
+    "empty_state": { "sel": "[data-testid=empty_state]", "note": "结果为空时" },
+    "skeleton": { "sel": "[data-testid=skeleton]", "note": "数据加载中" }
+  }
+}

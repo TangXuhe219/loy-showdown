@@ -1,0 +1,156 @@
+[package]
+name = "loy-showdown-desktop"
+# 版本门禁（9E-2）：服务端 /api/config 下发 global_min_app_version="1.0.0"（config.rs:53
+# 硬编码），本地版本须 ≥ 该值否则启动即触发强更模态。
+# 2026-09-25：Windows 客户端首次对外发布，版本并入平台发版序列（与 Android versionName 同版本）。
+version = "1.1.1"
+edition = "2021"
+license = "MIT"
+
+[lib]
+name = "loy_showdown_desktop_lib"
+crate-type = ["lib", "cdylib", "staticlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+# `tray-icon`（ADR-118）：系统托盘驻留（图标 + 打开主窗口/开机自启/退出应用菜单）。
+# tray-icon 0.24 / muda 0.19 已在 Cargo.lock 内（tauri 条件依赖常态入锁），启用即离线可编译。
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-shell = "2"
+tauri-plugin-dialog = "2"
+# 应用内更新（2026-10-21）：beta 频繁发版 ⇒ 应用内下载安装重启（签名校验 + 增量走 NSIS updater 包）。
+# `process` 提供安装后 relaunch；两者均为官方 v2 插件。
+tauri-plugin-updater = "2"
+tauri-plugin-process = "2"
+# 悬浮助手全局热键（ADR-018）：一键截图目标窗口；仅 Rust 侧注册，不暴露 JS 插件 API
+tauri-plugin-global-shortcut = "2"
+# 单实例（7F-4/N6）：二开唤起已有实例而非并存，根治 %APPDATA% 下 gateway/teams.json 双实例互踩
+tauri-plugin-single-instance = "2"
+# 助手落盘日志（2026-09-16 用户裁定「新增 tauri-plugin-log 落盘」）：
+# 此前后端零日志框架——悬浮助手「点球无首发面板 / 卡顿」类运行时问题只能靠 DevTools 观察，
+# 关掉窗口即丢；本插件把 `log` crate 输出统一写 %LOCALAPPDATA%\<identifier>\logs\（Target::LogDir）。
+# 附带收益：xcap 内部自身打大量 log::error!/info!（GDI/枚举失败），同源进档。
+tauri-plugin-log = "2"
+# log 门面（tauri-plugin-log 的传递依赖，显式声明以便 Rust 侧直接用 log::info! 宏）
+log = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# battle_ledger/v1：raw sha256 + RFC3339 时间戳。三者均已在 Cargo.lock（sha2 0.10.9 / hex 0.4.3 / chrono 0.4.45），无新增下载面。
+sha2 = "0.10"
+hex = "0.4"
+chrono = "0.4"
+# 版本门禁（9E-2）：启动/手动检查拉 {gateway}/api/config 的 global_min_app_version；
+# tauri 本体已传递依赖 reqwest，同版本复用零新增编译面；rustls 免系统 OpenSSL 依赖（0.13 起特征名去 -tls 后缀）
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "multipart"] }
+# 2026-10-20 Beta 数据管道：账本导出目录 → zip（仅桌面端打包上传；服务端不依赖此包）
+zip = { version = "2", default-features = false, features = ["deflate"] }
+# ADR-364 一键日志包：日志文本行级脱敏（Bearer/JWT/token/password/身份键，与前端
+# `sanitizeLogText` 同规则）。Cargo.lock 已有 regex（传递依赖），无新增下载面。
+regex = "1"
+# Windows 窗口客户区截图：xcap（跨平台屏幕捕获，内部基于 windows crate）+ base64（把 PNG 转 data URL 给前端）
+# 仅 Windows 目标启用（Linux/macOS 编译不拉取 windows 依赖，xcap 用目标平台切片）
+# `wgc`（2026-09-16 用户裁定「选项 4 · WGC 窗口级捕获」为最高优先级）：
+# 开它后 `Window::capture_image()` 由 GDI（PrintWindow/BitBlt）切为 Windows.Graphics.Capture
+# 窗口级抓帧——抓的是该窗口自身合成的帧，**与遮挡无关**（不再需要「游戏必须最前」），
+# 对 DX 渲染窗口也不再返回冻结帧。该 feature 自带 9 个 windows feature（xcap 内部声明），
+# 本项目无需新增任何 windows feature。
+xcap = { version = "0.9", features = ["image", "wgc"] }
+base64 = "0.22"
+damage-core = { path = "../../core/damage-core" }
+battle-protocol = { path = "../../core/battle-protocol" }
+battle-core = { path = "../../core/battle-core" }
+# 赛前首发剧本建议（ADR-068 β③）：suggest_lead 引擎接地规划（native，含 sqlite 种子库读取）
+self-play = { path = "../../core/self-play" }
+battle-ai = { path = "../../core/battle-ai" }
+# 线 B2（Windows live 取流适配，2026-09-18）：协议数据提取唯一实现（R-2b，core 零改动）+ Npcap
+# wpcap.dll 动态加载。protocol-wire 只做字节层纯逻辑（链路层 / IPv4 / TCP 解析），平台取流
+# 适配仍在本 crate（R-2a）；libloading 版本取锁内既有 0.8（Cargo.lock 已锁 0.8.9，无新增资产）。
+protocol-wire = { path = "../../core/protocol-wire" }
+libloading = "0.8"
+
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
+[target.'cfg(windows)'.dependencies]
+# Windows 原生 OCR（7F-3，2026-09-16 引擎替换）：Rust 原生 ort 加载 PP-OCRv5 rec（ONNX）。
+# 背景：Windows.Media.Ocr 对本项目标定 ROI（约 24px 高的中文技能名/精灵名）能力不足——
+# 隔离裁切图整图 / 放大 16x / 二值化 / 反相四种形态全部 0 命中，属引擎能力上限；
+# 改用 RapidOCR 同源的 PP-OCRv5 rec 模型（已有标定 ROI ⇒ 跳过 det/cls，直接单行 rec）。
+# 2026-09-17 v4 → v5：v4 字典 6623 项不含繁体字形（「敵/戰」被吞字），v5 字典 18383 项覆盖。
+# 模型随包（assets/data/ch_PP-OCRv5_rec_mobile.onnx，见 tauri.conf.json bundle.resources），
+# 离线可跑、无外部进程依赖；ort-sys 构建期下载 onnxruntime 预编译库并静态链接。
+# 2026-10-29 rc.13 → rc.15：与 battle-ai（ADR-224 钉版）统一——rc 段 caret 不互通，
+# 双版本并存导致桌面 workspace 依赖解析失败（任何桌面构建都炸）；API 迁移仅
+# try_extract_array → try_extract_tensor（native_ocr.rs）。
+ort = "2.0.0-rc.15"
+# Win32_System_Threading：capture_window 进程映像名匹配（QueryFullProcessImageNameW）；
+# xcap 已启用同 feature，feature 合并后不增加编译面
+# Win32_UI_WindowsAndMessaging / Win32_Graphics_Gdi：capture_window 客户区几何与遮挡检测
+# （GetClientRect / ClientToScreen / WindowFromPoint / GetAncestor / GetWindowThreadProcessId）
+# Win32_UI_HiDpi：探针标注 / 切换进程 DPI 感知（读数与正式 Tauri 应用对齐）
+# Win32_Graphics_Dwm（2026-09-18）：彻底去掉浮窗 / 悬浮球原生框——tao 的 apply_diff 每次都会把
+# WS_CAPTION 写回（见 assistant_overlay.rs#harden_window_frame 文档），仅清样式位会被
+# set_always_on_top / set_ignore_cursor_events 覆盖；改以窗口级 DWM 策略关掉非客户区渲染
+# （DwmSetWindowAttribute：DWMWA_NCRENDERING_POLICY / DWMWA_WINDOW_CORNER_PREFERENCE）
+# Win32_Globalization（2026-09-18 线 B2）：Npcap 设备描述可能为本地 ANSI 码页，
+# assistant_protocol_capture.rs#decode_ansi 第二级降级用 MultiByteToWideChar(CP_ACP) 解码
+# （对齐 tools/protocol/wpcap.py::decode_ansi 的 "mbcs" 分支）；仅 feature 开关，无新增资产。
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    # ADR-182（2026-10-22）：存储位置预检——GetDiskFreeSpaceExW 判断目标盘剩余空间，
+    # 避免用户选了空间不足的盘、复制到一半才失败。windows crate 已在依赖内，无新增下载面。
+    "Win32_Storage_FileSystem",
+    "Win32_System_Threading",
+    # 2026-10-21：tauri 2.12（updater 插件带入）升到 windows 0.62，GetModuleHandleW 的
+    # LibraryLoader 需显式 feature（0.61 下由其他 feature 间接带出）。
+    "Win32_System_LibraryLoader",
+    "Win32_UI_HiDpi",
+    "Win32_UI_WindowsAndMessaging",
+    # 2026-10-16：一键安装随包 Npcap 安装器（ShellExecuteW "runas" 提权启动安装器 GUI，
+    # 见 assistant_protocol_capture::assistant_install_npcap）
+    "Win32_UI_Shell",
+    # 批 11（2026-09-22）：assistant_input.rs 模拟点击/Esc（SendInput）
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_Dwm",
+    "Win32_Globalization",
+    # 批7 持久 WGC 帧池（<100ms 抓帧）：Windows.Graphics.Capture 免 per-call 会话重建
+    "Graphics_Capture",
+    "Graphics",
+    "Graphics_DirectX",
+    "Graphics_DirectX_Direct3D11",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_System_WinRT",
+    "Win32_System_WinRT_Direct3D11",
+    "Win32_System_WinRT_Graphics_Capture",
+    # 热点采集模式批 1（2026-11-18 ADR-355 / docs/规划_热点采集模式_v1.md）：
+    # Networking_NetworkOperators = WinRT 移动热点开关（NetworkOperatorTetheringManager）；
+    # Networking_Connectivity = GetInternetConnectionProfile（热点须共享当前上网连接）；
+    # Foundation = StartTetheringAsync 返回的 IAsyncOperation 投影；
+    # Win32_NetworkManagement_IpHelper = 热点环境探测（GetAdaptersAddresses / GetIpForwardTable2
+    # / GetIpNetTable2：默认路由出口 + 192.168.137.x 邻居 = 手机客户端）；
+    # Win32_Networking_WinSock = 仅取 AF_INET / 地址族类型（不引 socket 面）。
+    "Foundation",
+    "Networking_NetworkOperators",
+    "Networking_Connectivity",
+    "Win32_NetworkManagement_IpHelper",
+    # Ndis：IP Helper 的 MIB_IPFORWARD_ROW2 / NET_LUID_LH 等类型被 cfg 在该 feature 下
+    # （windows 0.62 的跨命名空间类型按引用特性门控；缺它则 GetIpForwardTable2 整组不可见）。
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_WinSock",
+] }
+
+# 开机自启（ADR-118 D5）：HKCU\Software\Microsoft\Windows\CurrentVersion\Run 注册表读写。
+# 版本取 lock 内既有 0.55.0（embed-resource 传递依赖已锁定且已在本机 cargo 缓存），零新增下载面。
+# 边界：MSIX 打包形态下注册表 Run 键受虚拟化限制，需换 StartupTask（ADR-118 §5 已登记）。
+winreg = "0.55"
+
+# 测试专用（合成 0x4013 加密帧用；版本与 core/protocol-wire 同源锁定，不新增第三方构建面）
+[dev-dependencies]
+aes = "0.8"
+cipher = "0.4"

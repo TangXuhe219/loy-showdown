@@ -1,0 +1,12 @@
+[package]
+name = "damage-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+description = "Loy Showdown · 洛奕对战平台 — 伤害计算核心"
+
+[dependencies]
+
+[dev-dependencies]
+serde_json = "1"

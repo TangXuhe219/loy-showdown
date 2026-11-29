@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  观战监控共享库清单（ADR-416 · 2026-11-26）
+  承载监控应用需要的设备能力声明：VPN 采集服务 + 无障碍截屏/手势服务。
+  这些组件只在 :spectate 应用里生效（:app 后续依赖本库时会自行取舍，阶段三）。
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <application>
+        <!-- 设备驱动：截屏 / 手势 / 节点读写（监控导航用；零业务逻辑） -->
+        <service
+            android:name="com.loyshowdown.spectate.core.a11y.SpectateA11yService"
+            android:exported="true"
+            android:label="洛克观战监控 · 界面自动化"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/spectate_a11y_config" />
+        </service>
+
+        <!-- 轻量协议采集（VPN）：只接管目标游戏，语料落应用私有目录 -->
+        <!-- foregroundServiceType 必须含 mediaProjection：API 29 起 createVirtualDisplay 要求
+             调用方处于 MEDIA_PROJECTION 类型前台服务中，否则 SecurityException
+             （2026-11-26 B 端云机实测：Media projections require a foreground service of
+             type FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION） -->
+        <service
+            android:name="com.loyshowdown.spectate.core.capture.SlimCaptureService"
+            android:foregroundServiceType="mediaProjection|specialUse"
+            android:exported="false"
+            android:permission="android.permission.BIND_VPN_SERVICE">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="spectate_protocol_capture" />
+        </service>
+    </application>
+</manifest>

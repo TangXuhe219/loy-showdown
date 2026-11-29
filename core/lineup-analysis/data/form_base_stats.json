@@ -1,0 +1,10281 @@
+{
+ "schema": 1,
+ "generated_at": "2026-11-19T18:19:40Z",
+ "source": "assets/seed_data/pets.json",
+ "forms": {
+  "0099f82123344c3a": {
+   "pet_name": "恶魔狼",
+   "form_name": "",
+   "types": [
+    "dark"
+   ],
+   "base_stats": {
+    "hp": 115,
+    "attack": 114,
+    "magic_attack": 45,
+    "defense": 91,
+    "magic_defense": 63,
+    "speed": 120
+   }
+  },
+  "010116a663a9d635": {
+   "pet_name": "蹦蹦草",
+   "form_name": "海神球形态",
+   "types": [
+    "grass",
+    "poison"
+   ],
+   "base_stats": {
+    "hp": 80,
+    "attack": 85,
+    "magic_attack": 88,
+    "defense": 59,
+    "magic_defense": 84,
+    "speed": 68
+   }
+  },
+  "01669e1096e1959e": {
+   "pet_name": "蹦蹦草",
+   "form_name": "彩玉球形态",
+   "types": [
+    "grass",
+    "poison"
+   ],
+   "base_stats": {
+    "hp": 83,
+    "attack": 81,
+    "magic_attack": 87,
+    "defense": 59,
+    "magic_defense": 84,
+    "speed": 68
+   }
+  },
+  "01848d65b808461f": {
+   "pet_name": "晶石蜗",
+   "form_name": "烧蓝黄金的样子",
+   "types": [
+    "light",
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 95,
+    "attack": 97,
+    "magic_attack": 102,
+    "defense": 130,
+    "magic_defense": 91,
+    "speed": 70
+   }
+  },
+  "023f0336464ada90": {
+   "pet_name": "流浪鼠",
+   "form_name": "",
+   "types": [
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 103,
+    "attack": 46,
+    "magic_attack": 116,
+    "defense": 92,
+    "magic_defense": 122,
+    "speed": 115
+   }
+  },
+  "024032f02192f003": {
+   "pet_name": "巨鼓象",
+   "form_name": "",
+   "types": [
+    "machine"
+   ],
+   "base_stats": {
+    "hp": 130,
+    "attack": 107,
+    "magic_attack": 70,
+    "defense": 153,
+    "magic_defense": 56,
+    "speed": 80
+   }
+  },
+  "0341402e03debf85": {
+   "pet_name": "水泡壳",
+   "form_name": "本来的样子",
+   "types": [
+    "water"
+   ],
+   "base_stats": {
+    "hp": 112,
+    "attack": 46,
+    "magic_attack": 120,
+    "defense": 107,
+    "magic_defense": 134,
+    "speed": 75
+   }
+  },
+  "0381bb78921ab171": {
+   "pet_name": "森豆丁",
+   "form_name": "",
+   "types": [
+    "grass"
+   ],
+   "base_stats": {
+    "hp": 87,
+    "attack": 93,
+    "magic_attack": 42,
+    "defense": 79,
+    "magic_defense": 53,
+    "speed": 42
+   }
+  },
+  "039a2deb6c16c2f6": {
+   "pet_name": "卡瓦重",
+   "form_name": "沙地附近的样子",
+   "types": [
+    "grass",
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 73,
+    "attack": 70,
+    "magic_attack": 20,
+    "defense": 92,
+    "magic_defense": 71,
+    "speed": 125
+   }
+  },
+  "03cb745e93a1667f": {
+   "pet_name": "神圣狮鹫",
+   "form_name": "崖间地的样子",
+   "types": [
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 85,
+    "attack": 93,
+    "magic_attack": 55,
+    "defense": 102,
+    "magic_defense": 52,
+    "speed": 96
+   }
+  },
+  "0426a61ee65ddf34": {
+   "pet_name": "水蛇锁",
+   "form_name": "",
+   "types": [
+    "water",
+    "fighting"
+   ],
+   "base_stats": {
+    "hp": 67,
+    "attack": 89,
+    "magic_attack": 83,
+    "defense": 83,
+    "magic_defense": 83,
+    "speed": 104
+   }
+  },
+  "04519e40e3cf416e": {
+   "pet_name": "奇梦咪",
+   "form_name": "",
+   "types": [
+    "cute"
+   ],
+   "base_stats": {
+    "hp": 81,
+    "attack": 128,
+    "magic_attack": 119,
+    "defense": 123,
+    "magic_defense": 123,
+    "speed": 110
+   }
+  },
+  "0476808747839c37": {
+   "pet_name": "棋棋",
+   "form_name": "白子",
+   "types": [
+    "fighting",
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 72,
+    "attack": 100,
+    "magic_attack": 36,
+    "defense": 70,
+    "magic_defense": 56,
+    "speed": 100
+   }
+  },
+  "047d0b218c82284e": {
+   "pet_name": "权杖-Ⅱ",
+   "form_name": "",
+   "types": [
+    "machine"
+   ],
+   "base_stats": {
+    "hp": 82,
+    "attack": 84,
+    "magic_attack": 78,
+    "defense": 109,
+    "magic_defense": 109,
+    "speed": 60
+   }
+  },
+  "04bd8687baa80d90": {
+   "pet_name": "地鼠",
+   "form_name": "储水时的样子",
+   "types": [
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 67,
+    "attack": 71,
+    "magic_attack": 14,
+    "defense": 51,
+    "magic_defense": 79,
+    "speed": 60
+   }
+  },
+  "04be6a153c2868a2": {
+   "pet_name": "雪顶布鲁斯",
+   "form_name": "",
+   "types": [
+    "ice"
+   ],
+   "base_stats": {
+    "hp": 58,
+    "attack": 81,
+    "magic_attack": 22,
+    "defense": 91,
+    "magic_defense": 70,
+    "speed": 72
+   }
+  },
+  "0632f62c2593261c": {
+   "pet_name": "阿米樱",
+   "form_name": "",
+   "types": [
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 86,
+    "attack": 127,
+    "magic_attack": 62,
+    "defense": 89,
+    "magic_defense": 56,
+    "speed": 60
+   }
+  },
+  "068bd80f7564f433": {
+   "pet_name": "贝加尔",
+   "form_name": "",
+   "types": [
+    "machine",
+    "fire"
+   ],
+   "base_stats": {
+    "hp": 105,
+    "attack": 61,
+    "magic_attack": 104,
+    "defense": 68,
+    "magic_defense": 130,
+    "speed": 44
+   }
+  },
+  "0692fb239dae9af0": {
+   "pet_name": "仪使者",
+   "form_name": "",
+   "types": [
+    "ground",
+    "phantom"
+   ],
+   "base_stats": {
+    "hp": 64,
+    "attack": 50,
+    "magic_attack": 54,
+    "defense": 69,
+    "magic_defense": 71,
+    "speed": 51
+   }
+  },
+  "06ce1d199ad6d384": {
+   "pet_name": "石刺蜥",
+   "form_name": "本来的样子",
+   "types": [
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 92,
+    "attack": 81,
+    "magic_attack": 80,
+    "defense": 96,
+    "magic_defense": 67,
+    "speed": 76
+   }
+  },
+  "06f7e9b8573d0983": {
+   "pet_name": "矿晶虫",
+   "form_name": "",
+   "types": [
+    "light",
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 79,
+    "attack": 77,
+    "magic_attack": 81,
+    "defense": 102,
+    "magic_defense": 75,
+    "speed": 52
+   }
+  },
+  "070e7a6eb00ef1ea": {
+   "pet_name": "幻影荆棘",
+   "form_name": "",
+   "types": [
+    "ghost",
+    "grass"
+   ],
+   "base_stats": {
+    "hp": 113,
+    "attack": 96,
+    "magic_attack": 96,
+    "defense": 66,
+    "magic_defense": 125,
+    "speed": 80
+   }
+  },
+  "070eebe1783a07fb": {
+   "pet_name": "舞动路路",
+   "form_name": "",
+   "types": [
+    "grass",
+    "cute"
+   ],
+   "base_stats": {
+    "hp": 69,
+    "attack": 80,
+    "magic_attack": 86,
+    "defense": 91,
+    "magic_defense": 105,
+    "speed": 76
+   }
+  },
+  "0810e0e9fc6d6b96": {
+   "pet_name": "多啦多",
+   "form_name": "",
+   "types": [
+    "poison",
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 68,
+    "attack": 70,
+    "magic_attack": 70,
+    "defense": 107,
+    "magic_defense": 59,
+    "speed": 72
+   }
+  },
+  "08618db18ded4d7d": {
+   "pet_name": "鸡麻麻",
+   "form_name": "",
+   "types": [
+    "normal",
+    "cute"
+   ],
+   "base_stats": {
+    "hp": 120,
+    "attack": 96,
+    "magic_attack": 95,
+    "defense": 113,
+    "magic_defense": 86,
+    "speed": 65
+   }
+  },
+  "099c68e6966f705e": {
+   "pet_name": "水灵",
+   "form_name": "",
+   "types": [
+    "water"
+   ],
+   "base_stats": {
+    "hp": 125,
+    "attack": 58,
+    "magic_attack": 127,
+    "defense": 94,
+    "magic_defense": 132,
+    "speed": 85
+   }
+  },
+  "09cdc5fc70a7ec9f": {
+   "pet_name": "棋契陛下",
+   "form_name": "黑棋棋祈督分支",
+   "types": [
+    "fighting",
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 126,
+    "attack": 147,
+    "magic_attack": 147,
+    "defense": 143,
+    "magic_defense": 118,
+    "speed": 85
+   }
+  },
+  "0b8daa2c7e0e2b0f": {
+   "pet_name": "皇家狮鹫",
+   "form_name": "崖间地的样子",
+   "types": [
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 107,
+    "attack": 116,
+    "magic_attack": 69,
+    "defense": 127,
+    "magic_defense": 65,
+    "speed": 120
+   }
+  },
+  "0c8c30ac7291943c": {
+   "pet_name": "绒光优优",
+   "form_name": "",
+   "types": [
+    "ground",
+    "light"
+   ],
+   "base_stats": {
+    "hp": 101,
+    "attack": 43,
+    "magic_attack": 111,
+    "defense": 105,
+    "magic_defense": 130,
+    "speed": 115
+   }
+  },
+  "0ca10d750f438f16": {
+   "pet_name": "烟花伯爵",
+   "form_name": "",
+   "types": [
+    "fire",
+    "poison"
+   ],
+   "base_stats": {
+    "hp": 95,
+    "attack": 55,
+    "magic_attack": 129,
+    "defense": 73,
+    "magic_defense": 111,
+    "speed": 95
+   }
+  },
+  "0cab415a15d91b6e": {
+   "pet_name": "钻石蜗",
+   "form_name": "烧蓝黄金的样子",
+   "types": [
+    "light",
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 89,
+    "attack": 97,
+    "magic_attack": 102,
+    "defense": 126,
+    "magic_defense": 88,
+    "speed": 70
+   }
+  },
+  "0db1de4f200684c6": {
+   "pet_name": "鸭吉吉",
+   "form_name": "急急急鸭",
+   "types": [
+    "normal"
+   ],
+   "base_stats": {
+    "hp": 130,
+    "attack": 95,
+    "magic_attack": 35,
+    "defense": 55,
+    "magic_defense": 45,
+    "speed": 110
+   }
+  },
+  "0dbddb195ad10264": {
+   "pet_name": "高脚鹬",
+   "form_name": "",
+   "types": [
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 96,
+    "attack": 98,
+    "magic_attack": 98,
+    "defense": 112,
+    "magic_defense": 87,
+    "speed": 115
+   }
+  },
+  "0e134fb9030a5c5d": {
+   "pet_name": "捕尘长绒",
+   "form_name": "",
+   "types": [
+    "bug",
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 106,
+    "attack": 100,
+    "magic_attack": 34,
+    "defense": 116,
+    "magic_defense": 99,
+    "speed": 110
+   }
+  },
+  "0e1b76591e178e72": {
+   "pet_name": "化蝶",
+   "form_name": "奇丽花的样子",
+   "types": [
+    "bug",
+    "cute"
+   ],
+   "base_stats": {
+    "hp": 55,
+    "attack": 46,
+    "magic_attack": 44,
+    "defense": 62,
+    "magic_defense": 65,
+    "speed": 90
+   }
+  },
+  "0e5799720929e359": {
+   "pet_name": "暮风隐者",
+   "form_name": "枯叶的样子",
+   "types": [
+    "normal",
+    "bug"
+   ],
+   "base_stats": {
+    "hp": 107,
+    "attack": 31,
+    "magic_attack": 122,
+    "defense": 102,
+    "magic_defense": 87,
+    "speed": 125
+   }
+  },
+  "0eb865cbb87e75ca": {
+   "pet_name": "花怨鳗",
+   "form_name": "果壳铃的样子",
+   "types": [
+    "ground",
+    "grass"
+   ],
+   "base_stats": {
+    "hp": 232,
+    "attack": 73,
+    "magic_attack": 73,
+    "defense": 110,
+    "magic_defense": 90,
+    "speed": 52
+   }
+  },
+  "0ec0e300269bb17f": {
+   "pet_name": "圣凯布米龙",
+   "form_name": "",
+   "types": [
+    "fire",
+    "bug"
+   ],
+   "base_stats": {
+    "hp": 79,
+    "attack": 116,
+    "magic_attack": 29,
+    "defense": 120,
+    "magic_defense": 120,
+    "speed": 105
+   }
+  },
+  "0ec0eb43e8a654ba": {
+   "pet_name": "石刺蜥",
+   "form_name": "球球尾巴的样子",
+   "types": [
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 91,
+    "attack": 82,
+    "magic_attack": 80,
+    "defense": 94,
+    "magic_defense": 66,
+    "speed": 80
+   }
+  },
+  "0ed59e494c317d78": {
+   "pet_name": "海盔虫",
+   "form_name": "本来的样子",
+   "types": [
+    "water",
+    "poison"
+   ],
+   "base_stats": {
+    "hp": 71,
+    "attack": 25,
+    "magic_attack": 59,
+    "defense": 46,
+    "magic_defense": 66,
+    "speed": 60
+   }
+  },
+  "0edd2cf213f7fef1": {
+   "pet_name": "风滚暮虫",
+   "form_name": "枯叶的样子",
+   "types": [
+    "normal",
+    "bug"
+   ],
+   "base_stats": {
+    "hp": 95,
+    "attack": 25,
+    "magic_attack": 111,
+    "defense": 102,
+    "magic_defense": 87,
+    "speed": 120
+   }
+  },
+  "0f3c4d241a71f685": {
+   "pet_name": "怒目怂猫",
+   "form_name": "",
+   "types": [
+    "fighting"
+   ],
+   "base_stats": {
+    "hp": 92,
+    "attack": 136,
+    "magic_attack": 130,
+    "defense": 111,
+    "magic_defense": 95,
+    "speed": 95
+   }
+  },
+  "0feda2e193b14c26": {
+   "pet_name": "可爱猿",
+   "form_name": "",
+   "types": [
+    "fire"
+   ],
+   "base_stats": {
+    "hp": 100,
+    "attack": 97,
+    "magic_attack": 43,
+    "defense": 86,
+    "magic_defense": 67,
+    "speed": 36
+   }
+  },
+  "10064fc7687395d0": {
+   "pet_name": "格兰种子",
+   "form_name": "",
+   "types": [
+    "grass"
+   ],
+   "base_stats": {
+    "hp": 65,
+    "attack": 31,
+    "magic_attack": 74,
+    "defense": 48,
+    "magic_defense": 67,
+    "speed": 36
+   }
+  },
+  "101c4c476f09c31a": {
+   "pet_name": "遁鼠",
+   "form_name": "储水时的样子",
+   "types": [
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 89,
+    "attack": 94,
+    "magic_attack": 18,
+    "defense": 68,
+    "magic_defense": 105,
+    "speed": 80
+   }
+  },
+  "1059e8a6cafb52fe": {
+   "pet_name": "蟹蟹椰",
+   "form_name": "",
+   "types": [
+    "water",
+    "grass"
+   ],
+   "base_stats": {
+    "hp": 108,
+    "attack": 102,
+    "magic_attack": 43,
+    "defense": 110,
+    "magic_defense": 81,
+    "speed": 68
+   }
+  },
+  "118ece423cfd4adc": {
+   "pet_name": "半朽蜜果灵",
+   "form_name": "",
+   "types": [
+    "ghost",
+    "grass"
+   ],
+   "base_stats": {
+    "hp": 128,
+    "attack": 54,
+    "magic_attack": 138,
+    "defense": 84,
+    "magic_defense": 106,
+    "speed": 110
+   }
+  },
+  "123aae8920624885": {
+   "pet_name": "蹦蹦果",
+   "form_name": "短毛球形态",
+   "types": [
+    "grass",
+    "poison"
+   ],
+   "base_stats": {
+    "hp": 95,
+    "attack": 103,
+    "magic_attack": 109,
+    "defense": 80,
+    "magic_defense": 112,
+    "speed": 80
+   }
+  },
+  "12671be6b7395be5": {
+   "pet_name": "棋祈督",
+   "form_name": "白子",
+   "types": [
+    "fighting",
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 126,
+    "attack": 87,
+    "magic_attack": 87,
+    "defense": 90,
+    "magic_defense": 72,
+    "speed": 85
+   }
+  },
+  "12693c144820a18c": {
+   "pet_name": "梦悠悠",
+   "form_name": "穿星星睡衣的样子",
+   "types": [
+    "ghost",
+    "light"
+   ],
+   "base_stats": {
+    "hp": 112,
+    "attack": 78,
+    "magic_attack": 150,
+    "defense": 70,
+    "magic_defense": 112,
+    "speed": 110
+   }
+  },
+  "1368fdc7f7367103": {
+   "pet_name": "水滴蛇",
+   "form_name": "",
+   "types": [
+    "water",
+    "fighting"
+   ],
+   "base_stats": {
+    "hp": 50,
+    "attack": 67,
+    "magic_attack": 62,
+    "defense": 62,
+    "magic_defense": 62,
+    "speed": 78
+   }
+  },
+  "1370418200dd41d9": {
+   "pet_name": "稻草人",
+   "form_name": "",
+   "types": [
+    "cute",
+    "fighting"
+   ],
+   "base_stats": {
+    "hp": 103,
+    "attack": 77,
+    "magic_attack": 77,
+    "defense": 97,
+    "magic_defense": 97,
+    "speed": 44
+   }
+  },
+  "1389eef313a76640": {
+   "pet_name": "圣代甜甜",
+   "form_name": "杨桃抹茶口味",
+   "types": [
+    "ice"
+   ],
+   "base_stats": {
+    "hp": 110,
+    "attack": 107,
+    "magic_attack": 110,
+    "defense": 82,
+    "magic_defense": 96,
+    "speed": 105
+   }
+  },
+  "13d08a209935b46a": {
+   "pet_name": "觅觅蝠",
+   "form_name": "",
+   "types": [
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 79,
+    "attack": 62,
+    "magic_attack": 61,
+    "defense": 60,
+    "magic_defense": 76,
+    "speed": 33
+   }
+  },
+  "13eeb42aedcba3ea": {
+   "pet_name": "莫比乌乌",
+   "form_name": "",
+   "types": [
+    "dragon",
+    "cute"
+   ],
+   "base_stats": {
+    "hp": 80,
+    "attack": 40,
+    "magic_attack": 105,
+    "defense": 71,
+    "magic_defense": 90,
+    "speed": 80
+   }
+  },
+  "14af3a14ebdfd511": {
+   "pet_name": "冬虫夏瓜",
+   "form_name": "",
+   "types": [
+    "bug",
+    "grass"
+   ],
+   "base_stats": {
+    "hp": 107,
+    "attack": 62,
+    "magic_attack": 125,
+    "defense": 77,
+    "magic_defense": 129,
+    "speed": 80
+   }
+  },
+  "1539696ce4e46d09": {
+   "pet_name": "化蝶",
+   "form_name": "幽冥眼的样子",
+   "types": [
+    "bug",
+    "cute"
+   ],
+   "base_stats": {
+    "hp": 43,
+    "attack": 42,
+    "magic_attack": 42,
+    "defense": 67,
+    "magic_defense": 70,
+    "speed": 105
+   }
+  },
+  "15695551e42ed9d8": {
+   "pet_name": "炫光迪迪",
+   "form_name": "",
+   "types": [
+    "electric",
+    "light"
+   ],
+   "base_stats": {
+    "hp": 83,
+    "attack": 95,
+    "magic_attack": 111,
+    "defense": 52,
+    "magic_defense": 106,
+    "speed": 104
+   }
+  },
+  "156a603ce730ec81": {
+   "pet_name": "刺电环",
+   "form_name": "",
+   "types": [
+    "electric"
+   ],
+   "base_stats": {
+    "hp": 85,
+    "attack": 65,
+    "magic_attack": 65,
+    "defense": 68,
+    "magic_defense": 67,
+    "speed": 96
+   }
+  },
+  "16155817283d9934": {
+   "pet_name": "鸭吉吉",
+   "form_name": "起来鸭",
+   "types": [
+    "normal"
+   ],
+   "base_stats": {
+    "hp": 107,
+    "attack": 53,
+    "magic_attack": 125,
+    "defense": 80,
+    "magic_defense": 113,
+    "speed": 100
+   }
+  },
+  "1661f971d5e37c16": {
+   "pet_name": "火羽",
+   "form_name": "",
+   "types": [
+    "fire",
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 78,
+    "attack": 65,
+    "magic_attack": 81,
+    "defense": 61,
+    "magic_defense": 106,
+    "speed": 120
+   }
+  },
+  "169561380271cd54": {
+   "pet_name": "鸭吉吉",
+   "form_name": "紧实的样子",
+   "types": [
+    "normal"
+   ],
+   "base_stats": {
+    "hp": 136,
+    "attack": 35,
+    "magic_attack": 95,
+    "defense": 45,
+    "magic_defense": 55,
+    "speed": 105
+   }
+  },
+  "1715a21e8a66a3b8": {
+   "pet_name": "乌拉塔",
+   "form_name": "极夜的样子",
+   "types": [
+    "dark",
+    "ice"
+   ],
+   "base_stats": {
+    "hp": 160,
+    "attack": 158,
+    "magic_attack": 91,
+    "defense": 106,
+    "magic_defense": 57,
+    "speed": 50
+   }
+  },
+  "1721e5bf974c8796": {
+   "pet_name": "沙咔蟹",
+   "form_name": "",
+   "types": [
+    "water",
+    "grass"
+   ],
+   "base_stats": {
+    "hp": 135,
+    "attack": 128,
+    "magic_attack": 54,
+    "defense": 137,
+    "magic_defense": 101,
+    "speed": 85
+   }
+  },
+  "17a7825652978125": {
+   "pet_name": "深蓝鲸",
+   "form_name": "",
+   "types": [
+    "water"
+   ],
+   "base_stats": {
+    "hp": 137,
+    "attack": 44,
+    "magic_attack": 121,
+    "defense": 125,
+    "magic_defense": 141,
+    "speed": 50
+   }
+  },
+  "180da9a7e6db9d90": {
+   "pet_name": "卷毛鸭",
+   "form_name": "",
+   "types": [
+    "grass",
+    "fighting"
+   ],
+   "base_stats": {
+    "hp": 116,
+    "attack": 98,
+    "magic_attack": 29,
+    "defense": 83,
+    "magic_defense": 63,
+    "speed": 115
+   }
+  },
+  "1a0d6cf430339c7c": {
+   "pet_name": "幽冥眼",
+   "form_name": "闭眼的样子",
+   "types": [
+    "ghost"
+   ],
+   "base_stats": {
+    "hp": 105,
+    "attack": 38,
+    "magic_attack": 120,
+    "defense": 104,
+    "magic_defense": 110,
+    "speed": 115
+   }
+  },
+  "1a17fbe18268ee3e": {
+   "pet_name": "瞌睡王",
+   "form_name": "",
+   "types": [
+    "normal",
+    "fighting"
+   ],
+   "base_stats": {
+    "hp": 156,
+    "attack": 167,
+    "magic_attack": 70,
+    "defense": 143,
+    "magic_defense": 117,
+    "speed": 75
+   }
+  },
+  "1a7a6a72c735e6d9": {
+   "pet_name": "熔岩布丁",
+   "form_name": "",
+   "types": [
+    "water",
+    "fire"
+   ],
+   "base_stats": {
+    "hp": 128,
+    "attack": 87,
+    "magic_attack": 33,
+    "defense": 112,
+    "magic_defense": 84,
+    "speed": 120
+   }
+  },
+  "1b03cf2d2e2fc095": {
+   "pet_name": "深渊蛙",
+   "form_name": "",
+   "types": [
+    "water",
+    "fighting"
+   ],
+   "base_stats": {
+    "hp": 113,
+    "attack": 143,
+    "magic_attack": 60,
+    "defense": 116,
+    "magic_defense": 87,
+    "speed": 110
+   }
+  },
+  "1b0a597f88cff1d3": {
+   "pet_name": "卡洛儿",
+   "form_name": "",
+   "types": [
+    "water",
+    "cute"
+   ],
+   "base_stats": {
+    "hp": 114,
+    "attack": 112,
+    "magic_attack": 117,
+    "defense": 90,
+    "magic_defense": 134,
+    "speed": 90
+   }
+  },
+  "1baa2f555ef5ecfa": {
+   "pet_name": "幽星光",
+   "form_name": "",
+   "types": [
+    "phantom"
+   ],
+   "base_stats": {
+    "hp": 49,
+    "attack": 21,
+    "magic_attack": 63,
+    "defense": 48,
+    "magic_defense": 63,
+    "speed": 75
+   }
+  },
+  "1c04c5663a4ef13a": {
+   "pet_name": "魔翼鸟",
+   "form_name": "",
+   "types": [
+    "cute",
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 70,
+    "attack": 85,
+    "magic_attack": 23,
+    "defense": 75,
+    "magic_defense": 70,
+    "speed": 108
+   }
+  },
+  "1c1f213f4e112eac": {
+   "pet_name": "翻翻蝠",
+   "form_name": "",
+   "types": [
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 105,
+    "attack": 82,
+    "magic_attack": 81,
+    "defense": 80,
+    "magic_defense": 101,
+    "speed": 44
+   }
+  },
+  "1c6cc222cda094d5": {
+   "pet_name": "翡翠水母",
+   "form_name": "",
+   "types": [
+    "water",
+    "poison"
+   ],
+   "base_stats": {
+    "hp": 108,
+    "attack": 30,
+    "magic_attack": 68,
+    "defense": 75,
+    "magic_defense": 109,
+    "speed": 76
+   }
+  },
+  "1c80a01e35e9a1c4": {
+   "pet_name": "菇菇丁",
+   "form_name": "",
+   "types": [
+    "ground",
+    "grass"
+   ],
+   "base_stats": {
+    "hp": 89,
+    "attack": 66,
+    "magic_attack": 62,
+    "defense": 75,
+    "magic_defense": 62,
+    "speed": 42
+   }
+  },
+  "1ca58df5b8bbb820": {
+   "pet_name": "影狸",
+   "form_name": "",
+   "types": [
+    "ghost",
+    "poison"
+   ],
+   "base_stats": {
+    "hp": 97,
+    "attack": 109,
+    "magic_attack": 105,
+    "defense": 105,
+    "magic_defense": 70,
+    "speed": 130
+   }
+  },
+  "1cbd0c34024ec39f": {
+   "pet_name": "恶魔狼王",
+   "form_name": "",
+   "types": [
+    "dark"
+   ],
+   "base_stats": {
+    "hp": 115,
+    "attack": 121,
+    "magic_attack": 50,
+    "defense": 91,
+    "magic_defense": 63,
+    "speed": 120
+   }
+  },
+  "1d10224cf8795967": {
+   "pet_name": "森蛮人",
+   "form_name": "",
+   "types": [
+    "grass"
+   ],
+   "base_stats": {
+    "hp": 115,
+    "attack": 124,
+    "magic_attack": 56,
+    "defense": 106,
+    "magic_defense": 70,
+    "speed": 56
+   }
+  },
+  "1daaaf66a2be64d5": {
+   "pet_name": "蒲公英",
+   "form_name": "",
+   "types": [
+    "grass",
+    "cute"
+   ],
+   "base_stats": {
+    "hp": 89,
+    "attack": 99,
+    "magic_attack": 94,
+    "defense": 103,
+    "magic_defense": 78,
+    "speed": 52
+   }
+  },
+  "1db628da6773ef25": {
+   "pet_name": "学院呱呱",
+   "form_name": "",
+   "types": [
+    "fighting"
+   ],
+   "base_stats": {
+    "hp": 132,
+    "attack": 99,
+    "magic_attack": 99,
+    "defense": 92,
+    "magic_defense": 92,
+    "speed": 100
+   }
+  },
+  "1dc17144b85cf6a5": {
+   "pet_name": "公平鸽",
+   "form_name": "",
+   "types": [
+    "normal"
+   ],
+   "base_stats": {
+    "hp": 113,
+    "attack": 93,
+    "magic_attack": 93,
+    "defense": 125,
+    "magic_defense": 125,
+    "speed": 100
+   }
+  },
+  "1e8e9a4663b903c6": {
+   "pet_name": "柴渣虫",
+   "form_name": "",
+   "types": [
+    "fire",
+    "grass"
+   ],
+   "base_stats": {
+    "hp": 108,
+    "attack": 96,
+    "magic_attack": 38,
+    "defense": 82,
+    "magic_defense": 58,
+    "speed": 80
+   }
+  },
+  "2071139149f14c2a": {
+   "pet_name": "寂灭骨龙",
+   "form_name": "",
+   "types": [
+    "dragon",
+    "ghost"
+   ],
+   "base_stats": {
+    "hp": 120,
+    "attack": 137,
+    "magic_attack": 50,
+    "defense": 104,
+    "magic_defense": 81,
+    "speed": 60
+   }
+  },
+  "2137db602dfc0c72": {
+   "pet_name": "游蛇魔使",
+   "form_name": "",
+   "types": [
+    "water",
+    "fighting"
+   ],
+   "base_stats": {
+    "hp": 83,
+    "attack": 112,
+    "magic_attack": 104,
+    "defense": 103,
+    "magic_defense": 103,
+    "speed": 130
+   }
+  },
+  "21447ad7d85ef608": {
+   "pet_name": "星星眼",
+   "form_name": "",
+   "types": [
+    "phantom"
+   ],
+   "base_stats": {
+    "hp": 116,
+    "attack": 97,
+    "magic_attack": 120,
+    "defense": 116,
+    "magic_defense": 71,
+    "speed": 85
+   }
+  },
+  "215fc43f94d47469": {
+   "pet_name": "春花兔",
+   "form_name": "",
+   "types": [
+    "grass"
+   ],
+   "base_stats": {
+    "hp": 102,
+    "attack": 73,
+    "magic_attack": 74,
+    "defense": 103,
+    "magic_defense": 90,
+    "speed": 105
+   }
+  },
+  "217c9e78a126a4c8": {
+   "pet_name": "胆小鳗鱼",
+   "form_name": "",
+   "types": [
+    "electric",
+    "water"
+   ],
+   "base_stats": {
+    "hp": 68,
+    "attack": 92,
+    "magic_attack": 92,
+    "defense": 83,
+    "magic_defense": 90,
+    "speed": 92
+   }
+  },
+  "219e9bf619d83f25": {
+   "pet_name": "卡波",
+   "form_name": "",
+   "types": [
+    "dark"
+   ],
+   "base_stats": {
+    "hp": 94,
+    "attack": 65,
+    "magic_attack": 18,
+    "defense": 66,
+    "magic_defense": 55,
+    "speed": 68
+   }
+  },
+  "22025224fc8a4cea": {
+   "pet_name": "公平鸽",
+   "form_name": "称量的样子",
+   "types": [
+    "normal"
+   ],
+   "base_stats": {
+    "hp": 113,
+    "attack": 93,
+    "magic_attack": 93,
+    "defense": 125,
+    "magic_defense": 125,
+    "speed": 100
+   }
+  },
+  "22e015abfcdac1d9": {
+   "pet_name": "权杖-Ⅴ",
+   "form_name": "",
+   "types": [
+    "machine"
+   ],
+   "base_stats": {
+    "hp": 103,
+    "attack": 105,
+    "magic_attack": 97,
+    "defense": 136,
+    "magic_defense": 136,
+    "speed": 75
+   }
+  },
+  "22f18de617d045fd": {
+   "pet_name": "鲸羽",
+   "form_name": "",
+   "types": [
+    "phantom",
+    "ice"
+   ],
+   "base_stats": {
+    "hp": 108,
+    "attack": 30,
+    "magic_attack": 99,
+    "defense": 58,
+    "magic_defense": 82,
+    "speed": 80
+   }
+  },
+  "2469489c4c04204c": {
+   "pet_name": "尖角蜘蛛",
+   "form_name": "",
+   "types": [
+    "bug",
+    "poison"
+   ],
+   "base_stats": {
+    "hp": 74,
+    "attack": 70,
+    "magic_attack": 70,
+    "defense": 73,
+    "magic_defense": 73,
+    "speed": 88
+   }
+  },
+  "2477b98460afd6db": {
+   "pet_name": "海豹船长",
+   "form_name": "",
+   "types": [
+    "fighting",
+    "water"
+   ],
+   "base_stats": {
+    "hp": 90,
+    "attack": 113,
+    "magic_attack": 109,
+    "defense": 111,
+    "magic_defense": 77,
+    "speed": 100
+   }
+  },
+  "2497aa714c5ead77": {
+   "pet_name": "圣光迪莫",
+   "form_name": "",
+   "types": [
+    "light"
+   ],
+   "base_stats": {
+    "hp": 122,
+    "attack": 84,
+    "magic_attack": 84,
+    "defense": 107,
+    "magic_defense": 107,
+    "speed": 92
+   }
+  },
+  "2525019434c2bed0": {
+   "pet_name": "雪绒鸟",
+   "form_name": "夏天的样子",
+   "types": [
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 59,
+    "attack": 80,
+    "magic_attack": 32,
+    "defense": 58,
+    "magic_defense": 41,
+    "speed": 69
+   }
+  },
+  "253f1edfd45bcee8": {
+   "pet_name": "蹦蹦种子",
+   "form_name": "彩玉球形态",
+   "types": [
+    "grass",
+    "poison"
+   ],
+   "base_stats": {
+    "hp": 62,
+    "attack": 61,
+    "magic_attack": 66,
+    "defense": 44,
+    "magic_defense": 63,
+    "speed": 51
+   }
+  },
+  "255c6eecb1d420f2": {
+   "pet_name": "月亮砣",
+   "form_name": "上弦的样子",
+   "types": [
+    "poison",
+    "cute"
+   ],
+   "base_stats": {
+    "hp": 125,
+    "attack": 100,
+    "magic_attack": 98,
+    "defense": 100,
+    "magic_defense": 81,
+    "speed": 105
+   }
+  },
+  "264924ae585403d6": {
+   "pet_name": "星光狮",
+   "form_name": "星光能量的样子",
+   "types": [
+    "electric"
+   ],
+   "base_stats": {
+    "hp": 75,
+    "attack": 101,
+    "magic_attack": 106,
+    "defense": 90,
+    "magic_defense": 110,
+    "speed": 135
+   }
+  },
+  "2663f090c077a5dd": {
+   "pet_name": "巨噬针鼹",
+   "form_name": "",
+   "types": [
+    "normal"
+   ],
+   "base_stats": {
+    "hp": 158,
+    "attack": 93,
+    "magic_attack": 41,
+    "defense": 117,
+    "magic_defense": 68,
+    "speed": 85
+   }
+  },
+  "266ccdd7cb08d948": {
+   "pet_name": "蓝珠天鹅",
+   "form_name": "",
+   "types": [
+    "flying",
+    "water"
+   ],
+   "base_stats": {
+    "hp": 100,
+    "attack": 76,
+    "magic_attack": 69,
+    "defense": 110,
+    "magic_defense": 78,
+    "speed": 92
+   }
+  },
+  "269eaf63c8edabea": {
+   "pet_name": "小冥龙",
+   "form_name": "",
+   "types": [
+    "ghost",
+    "dragon"
+   ],
+   "base_stats": {
+    "hp": 94,
+    "attack": 102,
+    "magic_attack": 34,
+    "defense": 65,
+    "magic_defense": 51,
+    "speed": 56
+   }
+  },
+  "26c6ac231f6463e2": {
+   "pet_name": "化蝶",
+   "form_name": "平常的样子",
+   "types": [
+    "bug",
+    "cute"
+   ],
+   "base_stats": {
+    "hp": 53,
+    "attack": 46,
+    "magic_attack": 46,
+    "defense": 66,
+    "magic_defense": 66,
+    "speed": 100
+   }
+  },
+  "27444072e77742d5": {
+   "pet_name": "晕晕鸡",
+   "form_name": "",
+   "types": [
+    "fire"
+   ],
+   "base_stats": {
+    "hp": 89,
+    "attack": 96,
+    "magic_attack": 96,
+    "defense": 82,
+    "magic_defense": 70,
+    "speed": 88
+   }
+  },
+  "281a2b8ee6195cc3": {
+   "pet_name": "蹦蹦草",
+   "form_name": "象牙球形态",
+   "types": [
+    "grass",
+    "poison"
+   ],
+   "base_stats": {
+    "hp": 79,
+    "attack": 80,
+    "magic_attack": 88,
+    "defense": 59,
+    "magic_defense": 84,
+    "speed": 72
+   }
+  },
+  "28d75e38be3c38f3": {
+   "pet_name": "霹雳宝宝",
+   "form_name": "",
+   "types": [
+    "electric"
+   ],
+   "base_stats": {
+    "hp": 54,
+    "attack": 66,
+    "magic_attack": 66,
+    "defense": 67,
+    "magic_defense": 56,
+    "speed": 72
+   }
+  },
+  "292a55505935a983": {
+   "pet_name": "电咩咩",
+   "form_name": "",
+   "types": [
+    "electric"
+   ],
+   "base_stats": {
+    "hp": 47,
+    "attack": 49,
+    "magic_attack": 49,
+    "defense": 55,
+    "magic_defense": 57,
+    "speed": 75
+   }
+  },
+  "2a2811a423ebefc0": {
+   "pet_name": "圣代甜甜",
+   "form_name": "杨桃巧克力口味",
+   "types": [
+    "ice"
+   ],
+   "base_stats": {
+    "hp": 110,
+    "attack": 116,
+    "magic_attack": 120,
+    "defense": 73,
+    "magic_defense": 96,
+    "speed": 100
+   }
+  },
+  "2b0f718e223ad16f": {
+   "pet_name": "嗜波螺",
+   "form_name": "被污染的样子",
+   "types": [
+    "ground",
+    "water"
+   ],
+   "base_stats": {
+    "hp": 107,
+    "attack": 95,
+    "magic_attack": 95,
+    "defense": 106,
+    "magic_defense": 144,
+    "speed": 70
+   }
+  },
+  "2c4c013b79bf0e22": {
+   "pet_name": "满月砣",
+   "form_name": "上弦的样子",
+   "types": [
+    "poison",
+    "cute"
+   ],
+   "base_stats": {
+    "hp": 140,
+    "attack": 111,
+    "magic_attack": 108,
+    "defense": 100,
+    "magic_defense": 81,
+    "speed": 105
+   }
+  },
+  "2c9ee48720b33765": {
+   "pet_name": "凡雀",
+   "form_name": "",
+   "types": [
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 71,
+    "attack": 55,
+    "magic_attack": 53,
+    "defense": 52,
+    "magic_defense": 66,
+    "speed": 75
+   }
+  },
+  "2cf943e476217429": {
+   "pet_name": "针叶巡林",
+   "form_name": "",
+   "types": [
+    "grass",
+    "fighting"
+   ],
+   "base_stats": {
+    "hp": 105,
+    "attack": 139,
+    "magic_attack": 57,
+    "defense": 128,
+    "magic_defense": 100,
+    "speed": 105
+   }
+  },
+  "2d9a15c2c3441f8d": {
+   "pet_name": "九幽菇",
+   "form_name": "",
+   "types": [
+    "ground",
+    "grass"
+   ],
+   "base_stats": {
+    "hp": 149,
+    "attack": 110,
+    "magic_attack": 103,
+    "defense": 125,
+    "magic_defense": 103,
+    "speed": 70
+   }
+  },
+  "2eca6a3ee0a9967f": {
+   "pet_name": "棋契陛下",
+   "form_name": "黑棋棋骑士分支",
+   "types": [
+    "fighting",
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 83,
+    "attack": 194,
+    "magic_attack": 88,
+    "defense": 135,
+    "magic_defense": 111,
+    "speed": 125
+   }
+  },
+  "2f6aaa32d477f76c": {
+   "pet_name": "电动长颈鹿",
+   "form_name": "",
+   "types": [
+    "electric"
+   ],
+   "base_stats": {
+    "hp": 55,
+    "attack": 46,
+    "magic_attack": 12,
+    "defense": 72,
+    "magic_defense": 58,
+    "speed": 72
+   }
+  },
+  "2f9c5c07aaa05556": {
+   "pet_name": "恶魔红钻",
+   "form_name": "",
+   "types": [
+    "bug",
+    "dark"
+   ],
+   "base_stats": {
+    "hp": 100,
+    "attack": 147,
+    "magic_attack": 137,
+    "defense": 108,
+    "magic_defense": 89,
+    "speed": 115
+   }
+  },
+  "2fe1c9cf18cf8eae": {
+   "pet_name": "板板壳",
+   "form_name": "本来的样子",
+   "types": [
+    "water"
+   ],
+   "base_stats": {
+    "hp": 67,
+    "attack": 28,
+    "magic_attack": 72,
+    "defense": 64,
+    "magic_defense": 81,
+    "speed": 45
+   }
+  },
+  "300c897861e8b1fb": {
+   "pet_name": "春团",
+   "form_name": "",
+   "types": [
+    "grass"
+   ],
+   "base_stats": {
+    "hp": 61,
+    "attack": 44,
+    "magic_attack": 45,
+    "defense": 62,
+    "magic_defense": 54,
+    "speed": 63
+   }
+  },
+  "3019fb1be0b2b960": {
+   "pet_name": "千棘海针",
+   "form_name": "磨损的样子",
+   "types": [
+    "water",
+    "poison"
+   ],
+   "base_stats": {
+    "hp": 117,
+    "attack": 32,
+    "magic_attack": 86,
+    "defense": 91,
+    "magic_defense": 129,
+    "speed": 105
+   }
+  },
+  "3045de67cf7f488f": {
+   "pet_name": "龙息帕尔",
+   "form_name": "",
+   "types": [
+    "dark"
+   ],
+   "base_stats": {
+    "hp": 130,
+    "attack": 127,
+    "magic_attack": 57,
+    "defense": 131,
+    "magic_defense": 87,
+    "speed": 100
+   }
+  },
+  "3123baf29a23d076": {
+   "pet_name": "琉璃水母",
+   "form_name": "",
+   "types": [
+    "water",
+    "poison"
+   ],
+   "base_stats": {
+    "hp": 134,
+    "attack": 37,
+    "magic_attack": 85,
+    "defense": 93,
+    "magic_defense": 136,
+    "speed": 95
+   }
+  },
+  "31b597561722d88c": {
+   "pet_name": "祭礼巨像",
+   "form_name": "",
+   "types": [
+    "ground",
+    "phantom"
+   ],
+   "base_stats": {
+    "hp": 106,
+    "attack": 96,
+    "magic_attack": 101,
+    "defense": 115,
+    "magic_defense": 119,
+    "speed": 85
+   }
+  },
+  "31f2f55445b7cb20": {
+   "pet_name": "粉粉星",
+   "form_name": "",
+   "types": [
+    "electric",
+    "phantom"
+   ],
+   "base_stats": {
+    "hp": 93,
+    "attack": 54,
+    "magic_attack": 102,
+    "defense": 57,
+    "magic_defense": 101,
+    "speed": 88
+   }
+  },
+  "33706eebb3c47a47": {
+   "pet_name": "友爱天天",
+   "form_name": "",
+   "types": [
+    "normal"
+   ],
+   "base_stats": {
+    "hp": 97,
+    "attack": 30,
+    "magic_attack": 93,
+    "defense": 70,
+    "magic_defense": 80,
+    "speed": 76
+   }
+  },
+  "33dc7541cf34d1ad": {
+   "pet_name": "地鼠",
+   "form_name": "枯水期的样子",
+   "types": [
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 66,
+    "attack": 71,
+    "magic_attack": 31,
+    "defense": 72,
+    "magic_defense": 51,
+    "speed": 66
+   }
+  },
+  "34184cf6a9362655": {
+   "pet_name": "霜翼领主",
+   "form_name": "春天的样子",
+   "types": [
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 93,
+    "attack": 142,
+    "magic_attack": 52,
+    "defense": 97,
+    "magic_defense": 81,
+    "speed": 115
+   }
+  },
+  "3439d79073e70fa0": {
+   "pet_name": "蹦蹦花",
+   "form_name": "彩玉球形态",
+   "types": [
+    "grass",
+    "poison"
+   ],
+   "base_stats": {
+    "hp": 103,
+    "attack": 101,
+    "magic_attack": 109,
+    "defense": 73,
+    "magic_defense": 105,
+    "speed": 85
+   }
+  },
+  "34c7dcfb78b354f0": {
+   "pet_name": "消波螺",
+   "form_name": "",
+   "types": [
+    "ground",
+    "water"
+   ],
+   "base_stats": {
+    "hp": 89,
+    "attack": 78,
+    "magic_attack": 78,
+    "defense": 116,
+    "magic_defense": 88,
+    "speed": 56
+   }
+  },
+  "34f07ea8fbdaf5b0": {
+   "pet_name": "冥古龙",
+   "form_name": "",
+   "types": [
+    "ghost",
+    "dragon"
+   ],
+   "base_stats": {
+    "hp": 118,
+    "attack": 128,
+    "magic_attack": 42,
+    "defense": 81,
+    "magic_defense": 63,
+    "speed": 70
+   }
+  },
+  "35447a69a4b9a4c7": {
+   "pet_name": "圣代甜甜",
+   "form_name": "樱桃抹茶口味",
+   "types": [
+    "ice"
+   ],
+   "base_stats": {
+    "hp": 113,
+    "attack": 112,
+    "magic_attack": 110,
+    "defense": 79,
+    "magic_defense": 92,
+    "speed": 105
+   }
+  },
+  "359a373d7329940b": {
+   "pet_name": "炽心勇狮",
+   "form_name": "",
+   "types": [
+    "fire",
+    "fighting"
+   ],
+   "base_stats": {
+    "hp": 137,
+    "attack": 62,
+    "magic_attack": 126,
+    "defense": 88,
+    "magic_defense": 130,
+    "speed": 80
+   }
+  },
+  "35cad8683ff0c341": {
+   "pet_name": "小雪人",
+   "form_name": "",
+   "types": [
+    "ice"
+   ],
+   "base_stats": {
+    "hp": 101,
+    "attack": 85,
+    "magic_attack": 80,
+    "defense": 78,
+    "magic_defense": 105,
+    "speed": 60
+   }
+  },
+  "361c9379827589b7": {
+   "pet_name": "布是石",
+   "form_name": "",
+   "types": [
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 78,
+    "attack": 86,
+    "magic_attack": 33,
+    "defense": 101,
+    "magic_defense": 95,
+    "speed": 42
+   }
+  },
+  "362e53c14467df23": {
+   "pet_name": "钨丝贝贝",
+   "form_name": "",
+   "types": [
+    "machine"
+   ],
+   "base_stats": {
+    "hp": 62,
+    "attack": 68,
+    "magic_attack": 63,
+    "defense": 78,
+    "magic_defense": 54,
+    "speed": 33
+   }
+  },
+  "3672c68454d66df2": {
+   "pet_name": "优优",
+   "form_name": "",
+   "types": [
+    "ground",
+    "light"
+   ],
+   "base_stats": {
+    "hp": 81,
+    "attack": 35,
+    "magic_attack": 89,
+    "defense": 84,
+    "magic_defense": 104,
+    "speed": 92
+   }
+  },
+  "36ffb24c00739158": {
+   "pet_name": "滴溜豚",
+   "form_name": "",
+   "types": [
+    "poison",
+    "phantom"
+   ],
+   "base_stats": {
+    "hp": 91,
+    "attack": 89,
+    "magic_attack": 89,
+    "defense": 73,
+    "magic_defense": 98,
+    "speed": 80
+   }
+  },
+  "3701bf92365a234a": {
+   "pet_name": "蛋包蛋",
+   "form_name": "",
+   "types": [
+    "normal",
+    "cute"
+   ],
+   "base_stats": {
+    "hp": 96,
+    "attack": 77,
+    "magic_attack": 76,
+    "defense": 91,
+    "magic_defense": 69,
+    "speed": 52
+   }
+  },
+  "37756f989a1ddc16": {
+   "pet_name": "闪电环",
+   "form_name": "",
+   "types": [
+    "electric"
+   ],
+   "base_stats": {
+    "hp": 64,
+    "attack": 49,
+    "magic_attack": 49,
+    "defense": 51,
+    "magic_defense": 50,
+    "speed": 72
+   }
+  },
+  "3790818b2e3a58d5": {
+   "pet_name": "菊花梨",
+   "form_name": "",
+   "types": [
+    "cute"
+   ],
+   "base_stats": {
+    "hp": 120,
+    "attack": 56,
+    "magic_attack": 127,
+    "defense": 84,
+    "magic_defense": 125,
+    "speed": 60
+   }
+  },
+  "38ec3f978ac79994": {
+   "pet_name": "友爱星飞",
+   "form_name": "",
+   "types": [
+    "normal"
+   ],
+   "base_stats": {
+    "hp": 122,
+    "attack": 37,
+    "magic_attack": 116,
+    "defense": 88,
+    "magic_defense": 100,
+    "speed": 95
+   }
+  },
+  "39c72523c3d498e6": {
+   "pet_name": "喵呜",
+   "form_name": "",
+   "types": [
+    "grass"
+   ],
+   "base_stats": {
+    "hp": 86,
+    "attack": 87,
+    "magic_attack": 87,
+    "defense": 65,
+    "magic_defense": 121,
+    "speed": 44
+   }
+  },
+  "3a020c23c4ef09f0": {
+   "pet_name": "水蓝蓝",
+   "form_name": "",
+   "types": [
+    "water"
+   ],
+   "base_stats": {
+    "hp": 75,
+    "attack": 35,
+    "magic_attack": 76,
+    "defense": 56,
+    "magic_defense": 79,
+    "speed": 51
+   }
+  },
+  "3a1b2d7f2b37f85f": {
+   "pet_name": "贝古斯",
+   "form_name": "",
+   "types": [
+    "machine",
+    "fire"
+   ],
+   "base_stats": {
+    "hp": 132,
+    "attack": 76,
+    "magic_attack": 130,
+    "defense": 85,
+    "magic_defense": 163,
+    "speed": 55
+   }
+  },
+  "3a872792b489a078": {
+   "pet_name": "白发懒人",
+   "form_name": "",
+   "types": [
+    "normal"
+   ],
+   "base_stats": {
+    "hp": 94,
+    "attack": 100,
+    "magic_attack": 42,
+    "defense": 86,
+    "magic_defense": 70,
+    "speed": 45
+   }
+  },
+  "3c0f8748b4875947": {
+   "pet_name": "测风蝉",
+   "form_name": "",
+   "types": [
+    "flying",
+    "machine"
+   ],
+   "base_stats": {
+    "hp": 107,
+    "attack": 105,
+    "magic_attack": 103,
+    "defense": 123,
+    "magic_defense": 90,
+    "speed": 120
+   }
+  },
+  "3cba3cd068c8f5cf": {
+   "pet_name": "晶石蜗",
+   "form_name": "西瓜碧玺的样子",
+   "types": [
+    "light",
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 99,
+    "attack": 96,
+    "magic_attack": 101,
+    "defense": 128,
+    "magic_defense": 94,
+    "speed": 65
+   }
+  },
+  "3ce6e0a157d43168": {
+   "pet_name": "小甲虫",
+   "form_name": "",
+   "types": [
+    "bug"
+   ],
+   "base_stats": {
+    "hp": 105,
+    "attack": 76,
+    "magic_attack": 35,
+    "defense": 103,
+    "magic_defense": 65,
+    "speed": 60
+   }
+  },
+  "3d28efbc13bf3979": {
+   "pet_name": "雪怪",
+   "form_name": "",
+   "types": [
+    "ice"
+   ],
+   "base_stats": {
+    "hp": 126,
+    "attack": 107,
+    "magic_attack": 99,
+    "defense": 98,
+    "magic_defense": 131,
+    "speed": 75
+   }
+  },
+  "3d663bd589c13ec7": {
+   "pet_name": "壳栗丝鼠",
+   "form_name": "",
+   "types": [
+    "poison",
+    "normal"
+   ],
+   "base_stats": {
+    "hp": 114,
+    "attack": 77,
+    "magic_attack": 79,
+    "defense": 77,
+    "magic_defense": 111,
+    "speed": 100
+   }
+  },
+  "3d6e82d452d754c4": {
+   "pet_name": "丢丢",
+   "form_name": "火山附近的样子",
+   "types": [
+    "grass",
+    "fire"
+   ],
+   "base_stats": {
+    "hp": 47,
+    "attack": 52,
+    "magic_attack": 11,
+    "defense": 38,
+    "magic_defense": 37,
+    "speed": 78
+   }
+  },
+  "3e0564c01f03c03d": {
+   "pet_name": "拉特",
+   "form_name": "",
+   "types": [
+    "electric"
+   ],
+   "base_stats": {
+    "hp": 67,
+    "attack": 80,
+    "magic_attack": 80,
+    "defense": 62,
+    "magic_defense": 78,
+    "speed": 100
+   }
+  },
+  "3e20dc5dc1391392": {
+   "pet_name": "咔咔鸟",
+   "form_name": "",
+   "types": [
+    "flying",
+    "normal"
+   ],
+   "base_stats": {
+    "hp": 97,
+    "attack": 114,
+    "magic_attack": 110,
+    "defense": 101,
+    "magic_defense": 89,
+    "speed": 120
+   }
+  },
+  "3e774aa383fec3d7": {
+   "pet_name": "满月砣",
+   "form_name": "下弦的样子",
+   "types": [
+    "poison",
+    "cute"
+   ],
+   "base_stats": {
+    "hp": 140,
+    "attack": 108,
+    "magic_attack": 111,
+    "defense": 81,
+    "magic_defense": 100,
+    "speed": 105
+   }
+  },
+  "3f70151694f9b319": {
+   "pet_name": "小浣蛋",
+   "form_name": "",
+   "types": [
+    "dark"
+   ],
+   "base_stats": {
+    "hp": 78,
+    "attack": 93,
+    "magic_attack": 88,
+    "defense": 99,
+    "magic_defense": 92,
+    "speed": 96
+   }
+  },
+  "3f9492a994a63442": {
+   "pet_name": "长尾火鸟",
+   "form_name": "",
+   "types": [
+    "fire",
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 63,
+    "attack": 52,
+    "magic_attack": 65,
+    "defense": 49,
+    "magic_defense": 85,
+    "speed": 96
+   }
+  },
+  "3fff340ca054be3c": {
+   "pet_name": "蹦蹦种子",
+   "form_name": "象牙球形态",
+   "types": [
+    "grass",
+    "poison"
+   ],
+   "base_stats": {
+    "hp": 59,
+    "attack": 60,
+    "magic_attack": 66,
+    "defense": 44,
+    "magic_defense": 63,
+    "speed": 54
+   }
+  },
+  "42653b127589fe24": {
+   "pet_name": "梦游",
+   "form_name": "穿星星睡衣的样子",
+   "types": [
+    "ghost",
+    "light"
+   ],
+   "base_stats": {
+    "hp": 90,
+    "attack": 62,
+    "magic_attack": 120,
+    "defense": 56,
+    "magic_defense": 90,
+    "speed": 88
+   }
+  },
+  "42be376a2f6cca60": {
+   "pet_name": "毛毛",
+   "form_name": "",
+   "types": [
+    "bug",
+    "cute"
+   ],
+   "base_stats": {
+    "hp": 32,
+    "attack": 28,
+    "magic_attack": 28,
+    "defense": 40,
+    "magic_defense": 40,
+    "speed": 60
+   }
+  },
+  "438e2fd6c194cb92": {
+   "pet_name": "食尘短绒",
+   "form_name": "",
+   "types": [
+    "bug",
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 109,
+    "attack": 105,
+    "magic_attack": 37,
+    "defense": 113,
+    "magic_defense": 97,
+    "speed": 115
+   }
+  },
+  "4517ac28147fd31f": {
+   "pet_name": "甜田螺",
+   "form_name": "",
+   "types": [
+    "water",
+    "cute"
+   ],
+   "base_stats": {
+    "hp": 68,
+    "attack": 67,
+    "magic_attack": 70,
+    "defense": 54,
+    "magic_defense": 80,
+    "speed": 54
+   }
+  },
+  "45bffba9a095853e": {
+   "pet_name": "石肤蜥",
+   "form_name": "球球尾巴的样子",
+   "types": [
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 68,
+    "attack": 61,
+    "magic_attack": 60,
+    "defense": 70,
+    "magic_defense": 50,
+    "speed": 60
+   }
+  },
+  "45c3b0573ee32cad": {
+   "pet_name": "神圣狮鹫",
+   "form_name": "高山地的样子",
+   "types": [
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 87,
+    "attack": 88,
+    "magic_attack": 47,
+    "defense": 98,
+    "magic_defense": 56,
+    "speed": 100
+   }
+  },
+  "4662704ac447508d": {
+   "pet_name": "圣羽翼王",
+   "form_name": "",
+   "types": [
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 132,
+    "attack": 109,
+    "magic_attack": 109,
+    "defense": 128,
+    "magic_defense": 83,
+    "speed": 125
+   }
+  },
+  "46cdc5683409ad2e": {
+   "pet_name": "风滚暮虫",
+   "form_name": "金黄的样子",
+   "types": [
+    "normal",
+    "bug"
+   ],
+   "base_stats": {
+    "hp": 93,
+    "attack": 24,
+    "magic_attack": 109,
+    "defense": 105,
+    "magic_defense": 91,
+    "speed": 120
+   }
+  },
+  "46daec6d446bec99": {
+   "pet_name": "棋契陛下",
+   "form_name": "黑棋棋绮后分支",
+   "types": [
+    "fighting",
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 93,
+    "attack": 143,
+    "magic_attack": 143,
+    "defense": 133,
+    "magic_defense": 123,
+    "speed": 90
+   }
+  },
+  "4746b21e02c75ec4": {
+   "pet_name": "黑化加尔",
+   "form_name": "",
+   "types": [
+    "normal",
+    "ghost"
+   ],
+   "base_stats": {
+    "hp": 84,
+    "attack": 35,
+    "magic_attack": 104,
+    "defense": 94,
+    "magic_defense": 124,
+    "speed": 110
+   }
+  },
+  "478ff7bab868da1b": {
+   "pet_name": "奇丽叶",
+   "form_name": "",
+   "types": [
+    "grass"
+   ],
+   "base_stats": {
+    "hp": 90,
+    "attack": 92,
+    "magic_attack": 92,
+    "defense": 97,
+    "magic_defense": 76,
+    "speed": 64
+   }
+  },
+  "47a16ef8feef8f20": {
+   "pet_name": "雪绒鸟",
+   "form_name": "本来的样子",
+   "types": [
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 54,
+    "attack": 77,
+    "magic_attack": 33,
+    "defense": 65,
+    "magic_defense": 44,
+    "speed": 69
+   }
+  },
+  "47c878bfe1ea4512": {
+   "pet_name": "雷鸣小子",
+   "form_name": "",
+   "types": [
+    "electric"
+   ],
+   "base_stats": {
+    "hp": 72,
+    "attack": 88,
+    "magic_attack": 88,
+    "defense": 90,
+    "magic_defense": 74,
+    "speed": 96
+   }
+  },
+  "481629ffcbf73cf7": {
+   "pet_name": "芋香巨角蛛",
+   "form_name": "",
+   "types": [
+    "bug",
+    "poison"
+   ],
+   "base_stats": {
+    "hp": 92,
+    "attack": 88,
+    "magic_attack": 88,
+    "defense": 91,
+    "magic_defense": 91,
+    "speed": 110
+   }
+  },
+  "48b69a4b74af9638": {
+   "pet_name": "云梦豚",
+   "form_name": "",
+   "types": [
+    "water"
+   ],
+   "base_stats": {
+    "hp": 77,
+    "attack": 37,
+    "magic_attack": 101,
+    "defense": 87,
+    "magic_defense": 94,
+    "speed": 84
+   }
+  },
+  "48c5627eeeec2b34": {
+   "pet_name": "红绒十字",
+   "form_name": "",
+   "types": [
+    "fire",
+    "cute"
+   ],
+   "base_stats": {
+    "hp": 137,
+    "attack": 42,
+    "magic_attack": 108,
+    "defense": 100,
+    "magic_defense": 127,
+    "speed": 90
+   }
+  },
+  "48d5c7010edd48d8": {
+   "pet_name": "卡卡虫",
+   "form_name": "草地附近的样子",
+   "types": [
+    "grass"
+   ],
+   "base_stats": {
+    "hp": 59,
+    "attack": 60,
+    "magic_attack": 16,
+    "defense": 65,
+    "magic_defense": 53,
+    "speed": 104
+   }
+  },
+  "48d5d0018f627e5b": {
+   "pet_name": "矮脚爬爬",
+   "form_name": "",
+   "types": [
+    "bug"
+   ],
+   "base_stats": {
+    "hp": 80,
+    "attack": 118,
+    "magic_attack": 109,
+    "defense": 86,
+    "magic_defense": 71,
+    "speed": 92
+   }
+  },
+  "4959239cd0117cb5": {
+   "pet_name": "仪式之星",
+   "form_name": "",
+   "types": [
+    "ground",
+    "phantom"
+   ],
+   "base_stats": {
+    "hp": 85,
+    "attack": 67,
+    "magic_attack": 71,
+    "defense": 92,
+    "magic_defense": 95,
+    "speed": 68
+   }
+  },
+  "4a08f040207d8bdc": {
+   "pet_name": "蓝蝶鲨",
+   "form_name": "",
+   "types": [
+    "water",
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 72,
+    "attack": 78,
+    "magic_attack": 78,
+    "defense": 84,
+    "magic_defense": 84,
+    "speed": 100
+   }
+  },
+  "4aa722f2a229cf37": {
+   "pet_name": "毛头小蛛",
+   "form_name": "",
+   "types": [
+    "bug",
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 85,
+    "attack": 80,
+    "magic_attack": 27,
+    "defense": 93,
+    "magic_defense": 79,
+    "speed": 88
+   }
+  },
+  "4ad564687842be92": {
+   "pet_name": "电球咩咩",
+   "form_name": "",
+   "types": [
+    "electric"
+   ],
+   "base_stats": {
+    "hp": 78,
+    "attack": 82,
+    "magic_attack": 82,
+    "defense": 91,
+    "magic_defense": 95,
+    "speed": 125
+   }
+  },
+  "4ae451a0c121ff70": {
+   "pet_name": "小怂猫",
+   "form_name": "",
+   "types": [
+    "fighting"
+   ],
+   "base_stats": {
+    "hp": 74,
+    "attack": 109,
+    "magic_attack": 104,
+    "defense": 89,
+    "magic_defense": 76,
+    "speed": 76
+   }
+  },
+  "4b057b34236e837e": {
+   "pet_name": "小星光",
+   "form_name": "星光能量的样子",
+   "types": [
+    "electric"
+   ],
+   "base_stats": {
+    "hp": 60,
+    "attack": 81,
+    "magic_attack": 85,
+    "defense": 72,
+    "magic_defense": 88,
+    "speed": 108
+   }
+  },
+  "4b28d16e1c31f42b": {
+   "pet_name": "玳龟",
+   "form_name": "",
+   "types": [
+    "phantom"
+   ],
+   "base_stats": {
+    "hp": 101,
+    "attack": 37,
+    "magic_attack": 85,
+    "defense": 58,
+    "magic_defense": 93,
+    "speed": 40
+   }
+  },
+  "4b52430ae2422abc": {
+   "pet_name": "圣代甜甜",
+   "form_name": "蓝莓草莓口味",
+   "types": [
+    "ice"
+   ],
+   "base_stats": {
+    "hp": 113,
+    "attack": 109,
+    "magic_attack": 100,
+    "defense": 90,
+    "magic_defense": 96,
+    "speed": 100
+   }
+  },
+  "4c4c6f6d720c46ea": {
+   "pet_name": "障眼魔",
+   "form_name": "",
+   "types": [
+    "dark",
+    "water"
+   ],
+   "base_stats": {
+    "hp": 134,
+    "attack": 103,
+    "magic_attack": 98,
+    "defense": 96,
+    "magic_defense": 110,
+    "speed": 75
+   }
+  },
+  "4c5e52d055ff7d0c": {
+   "pet_name": "波多西",
+   "form_name": "",
+   "types": [
+    "machine",
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 106,
+    "attack": 122,
+    "magic_attack": 43,
+    "defense": 136,
+    "magic_defense": 116,
+    "speed": 50
+   }
+  },
+  "4d301089616dd8ec": {
+   "pet_name": "爆焰仔",
+   "form_name": "",
+   "types": [
+    "fire",
+    "dragon"
+   ],
+   "base_stats": {
+    "hp": 89,
+    "attack": 101,
+    "magic_attack": 50,
+    "defense": 105,
+    "magic_defense": 65,
+    "speed": 88
+   }
+  },
+  "4e57603586358fe2": {
+   "pet_name": "画间沉铁兽",
+   "form_name": "",
+   "types": [
+    "normal",
+    "fighting"
+   ],
+   "base_stats": {
+    "hp": 126,
+    "attack": 147,
+    "magic_attack": 63,
+    "defense": 100,
+    "magic_defense": 76,
+    "speed": 92
+   }
+  },
+  "4e7ec9b0693a6e83": {
+   "pet_name": "一窝蜂",
+   "form_name": "",
+   "types": [
+    "bug",
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 87,
+    "attack": 32,
+    "magic_attack": 29,
+    "defense": 27,
+    "magic_defense": 27,
+    "speed": 26
+   }
+  },
+  "4e92e1bfc64460ca": {
+   "pet_name": "石冠王蜥",
+   "form_name": "球球尾巴的样子",
+   "types": [
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 113,
+    "attack": 102,
+    "magic_attack": 100,
+    "defense": 117,
+    "magic_defense": 83,
+    "speed": 100
+   }
+  },
+  "4e9f2d241cd355cc": {
+   "pet_name": "裘洛",
+   "form_name": "",
+   "types": [
+    "poison"
+   ],
+   "base_stats": {
+    "hp": 44,
+    "attack": 56,
+    "magic_attack": 50,
+    "defense": 39,
+    "magic_defense": 48,
+    "speed": 75
+   }
+  },
+  "4ec33a2eb6cec207": {
+   "pet_name": "咔咔壳",
+   "form_name": "本来的样子",
+   "types": [
+    "water"
+   ],
+   "base_stats": {
+    "hp": 90,
+    "attack": 37,
+    "magic_attack": 96,
+    "defense": 85,
+    "magic_defense": 107,
+    "speed": 60
+   }
+  },
+  "4f1e38c3769f0963": {
+   "pet_name": "地银链",
+   "form_name": "",
+   "types": [
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 60,
+    "attack": 32,
+    "magic_attack": 74,
+    "defense": 49,
+    "magic_defense": 72,
+    "speed": 72
+   }
+  },
+  "50290578e38320e6": {
+   "pet_name": "宝藏沙狐",
+   "form_name": "",
+   "types": [
+    "normal"
+   ],
+   "base_stats": {
+    "hp": 96,
+    "attack": 101,
+    "magic_attack": 41,
+    "defense": 124,
+    "magic_defense": 91,
+    "speed": 100
+   }
+  },
+  "5075105501615c82": {
+   "pet_name": "蹦蹦花",
+   "form_name": "象牙球形态",
+   "types": [
+    "grass",
+    "poison"
+   ],
+   "base_stats": {
+    "hp": 99,
+    "attack": 100,
+    "magic_attack": 110,
+    "defense": 73,
+    "magic_defense": 106,
+    "speed": 90
+   }
+  },
+  "509fef920910838a": {
+   "pet_name": "乌达",
+   "form_name": "极昼的样子",
+   "types": [
+    "dark",
+    "fire"
+   ],
+   "base_stats": {
+    "hp": 80,
+    "attack": 95,
+    "magic_attack": 49,
+    "defense": 70,
+    "magic_defense": 42,
+    "speed": 33
+   }
+  },
+  "50e61ae6c07bfcc4": {
+   "pet_name": "冰封怨灵",
+   "form_name": "",
+   "types": [
+    "ice"
+   ],
+   "base_stats": {
+    "hp": 75,
+    "attack": 90,
+    "magic_attack": 90,
+    "defense": 84,
+    "magic_defense": 84,
+    "speed": 92
+   }
+  },
+  "518f0cb72474a6ce": {
+   "pet_name": "圆环鲸羽",
+   "form_name": "",
+   "types": [
+    "phantom",
+    "ice"
+   ],
+   "base_stats": {
+    "hp": 135,
+    "attack": 38,
+    "magic_attack": 123,
+    "defense": 73,
+    "magic_defense": 102,
+    "speed": 100
+   }
+  },
+  "525cfea70add7487": {
+   "pet_name": "利灯鱼",
+   "form_name": "",
+   "types": [
+    "water",
+    "electric"
+   ],
+   "base_stats": {
+    "hp": 128,
+    "attack": 68,
+    "magic_attack": 138,
+    "defense": 71,
+    "magic_defense": 116,
+    "speed": 105
+   }
+  },
+  "52c2af3bfe6a7122": {
+   "pet_name": "咔咔羽毛",
+   "form_name": "",
+   "types": [
+    "flying",
+    "normal"
+   ],
+   "base_stats": {
+    "hp": 58,
+    "attack": 68,
+    "magic_attack": 66,
+    "defense": 61,
+    "magic_defense": 53,
+    "speed": 72
+   }
+  },
+  "52d225633dce606a": {
+   "pet_name": "花怨鳗",
+   "form_name": "",
+   "types": [
+    "ground",
+    "grass"
+   ],
+   "base_stats": {
+    "hp": 232,
+    "attack": 73,
+    "magic_attack": 73,
+    "defense": 110,
+    "magic_defense": 90,
+    "speed": 52
+   }
+  },
+  "5357683f28a0cfb7": {
+   "pet_name": "护主犬",
+   "form_name": "看守麦田的样子",
+   "types": [
+    "fire"
+   ],
+   "base_stats": {
+    "hp": 68,
+    "attack": 92,
+    "magic_attack": 31,
+    "defense": 81,
+    "magic_defense": 66,
+    "speed": 96
+   }
+  },
+  "53713fbaa37d8f77": {
+   "pet_name": "帕帕斯卡",
+   "form_name": "",
+   "types": [
+    "machine",
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 110,
+    "attack": 68,
+    "magic_attack": 10,
+    "defense": 99,
+    "magic_defense": 84,
+    "speed": 100
+   }
+  },
+  "5372a94efbc08a62": {
+   "pet_name": "睡铃雪影娃娃",
+   "form_name": "",
+   "types": [
+    "ice",
+    "grass"
+   ],
+   "base_stats": {
+    "hp": 116,
+    "attack": 42,
+    "magic_attack": 104,
+    "defense": 85,
+    "magic_defense": 116,
+    "speed": 100
+   }
+  },
+  "537ef6995e4eb1e6": {
+   "pet_name": "刺轮砣",
+   "form_name": "上弦的样子",
+   "types": [
+    "poison",
+    "cute"
+   ],
+   "base_stats": {
+    "hp": 100,
+    "attack": 80,
+    "magic_attack": 78,
+    "defense": 80,
+    "magic_defense": 65,
+    "speed": 84
+   }
+  },
+  "53d4bcdf1a2b0944": {
+   "pet_name": "量风碗",
+   "form_name": "",
+   "types": [
+    "flying",
+    "machine"
+   ],
+   "base_stats": {
+    "hp": 85,
+    "attack": 84,
+    "magic_attack": 83,
+    "defense": 98,
+    "magic_defense": 72,
+    "speed": 96
+   }
+  },
+  "54c402253289e684": {
+   "pet_name": "雪灵",
+   "form_name": "",
+   "types": [
+    "ice"
+   ],
+   "base_stats": {
+    "hp": 94,
+    "attack": 112,
+    "magic_attack": 112,
+    "defense": 105,
+    "magic_defense": 105,
+    "speed": 115
+   }
+  },
+  "54d9d456844317a6": {
+   "pet_name": "奇丽果",
+   "form_name": "",
+   "types": [
+    "grass"
+   ],
+   "base_stats": {
+    "hp": 112,
+    "attack": 128,
+    "magic_attack": 128,
+    "defense": 133,
+    "magic_defense": 105,
+    "speed": 80
+   }
+  },
+  "552e57acf2331553": {
+   "pet_name": "加油蟹",
+   "form_name": "单只海葵的样子",
+   "types": [
+    "water",
+    "cute"
+   ],
+   "base_stats": {
+    "hp": 116,
+    "attack": 130,
+    "magic_attack": 58,
+    "defense": 128,
+    "magic_defense": 128,
+    "speed": 95
+   }
+  },
+  "55570851c48356be": {
+   "pet_name": "圣水迪莫",
+   "form_name": "",
+   "types": [
+    "light",
+    "water"
+   ],
+   "base_stats": {
+    "hp": 120,
+    "attack": 80,
+    "magic_attack": 80,
+    "defense": 113,
+    "magic_defense": 113,
+    "speed": 92
+   }
+  },
+  "55f8451aca1dd9e8": {
+   "pet_name": "画间法师手",
+   "form_name": "",
+   "types": [
+    "normal",
+    "phantom"
+   ],
+   "base_stats": {
+    "hp": 101,
+    "attack": 53,
+    "magic_attack": 131,
+    "defense": 94,
+    "magic_defense": 120,
+    "speed": 120
+   }
+  },
+  "5601b98af2c63cd0": {
+   "pet_name": "布瓜蝌",
+   "form_name": "",
+   "types": [
+    "phantom"
+   ],
+   "base_stats": {
+    "hp": 91,
+    "attack": 84,
+    "magic_attack": 35,
+    "defense": 81,
+    "magic_defense": 55,
+    "speed": 96
+   }
+  },
+  "5789a141dea5c388": {
+   "pet_name": "声波缇塔",
+   "form_name": "",
+   "types": [
+    "machine"
+   ],
+   "base_stats": {
+    "hp": 92,
+    "attack": 124,
+    "magic_attack": 48,
+    "defense": 113,
+    "magic_defense": 85,
+    "speed": 105
+   }
+  },
+  "57b9539991533cc8": {
+   "pet_name": "卡瓦重",
+   "form_name": "草地附近的样子",
+   "types": [
+    "grass"
+   ],
+   "base_stats": {
+    "hp": 74,
+    "attack": 75,
+    "magic_attack": 20,
+    "defense": 81,
+    "magic_defense": 67,
+    "speed": 130
+   }
+  },
+  "583b5e4af432f1c5": {
+   "pet_name": "超能阿布",
+   "form_name": "",
+   "types": [
+    "dragon"
+   ],
+   "base_stats": {
+    "hp": 126,
+    "attack": 105,
+    "magic_attack": 45,
+    "defense": 122,
+    "magic_defense": 80,
+    "speed": 100
+   }
+  },
+  "5885fedf840b29d6": {
+   "pet_name": "帅帅魔偶",
+   "form_name": "",
+   "types": [
+    "phantom"
+   ],
+   "base_stats": {
+    "hp": 97,
+    "attack": 104,
+    "magic_attack": 111,
+    "defense": 86,
+    "magic_defense": 133,
+    "speed": 105
+   }
+  },
+  "5906193871aacaa7": {
+   "pet_name": "板板壳",
+   "form_name": "蜕皮时的样子",
+   "types": [
+    "water"
+   ],
+   "base_stats": {
+    "hp": 88,
+    "attack": 24,
+    "magic_attack": 72,
+    "defense": 56,
+    "magic_defense": 59,
+    "speed": 48
+   }
+  },
+  "59ac96f6c01c4ce2": {
+   "pet_name": "圣代甜甜",
+   "form_name": "樱桃草莓口味",
+   "types": [
+    "ice"
+   ],
+   "base_stats": {
+    "hp": 107,
+    "attack": 120,
+    "magic_attack": 110,
+    "defense": 81,
+    "magic_defense": 96,
+    "speed": 100
+   }
+  },
+  "59ee4b518140c892": {
+   "pet_name": "黄蜂后",
+   "form_name": "",
+   "types": [
+    "bug",
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 116,
+    "attack": 43,
+    "magic_attack": 39,
+    "defense": 36,
+    "magic_defense": 36,
+    "speed": 35
+   }
+  },
+  "59fa255a53fc0f0a": {
+   "pet_name": "草头鸭",
+   "form_name": "",
+   "types": [
+    "grass"
+   ],
+   "base_stats": {
+    "hp": 92,
+    "attack": 79,
+    "magic_attack": 24,
+    "defense": 66,
+    "magic_defense": 50,
+    "speed": 92
+   }
+  },
+  "5a615bb468b84c8b": {
+   "pet_name": "彩蝶鲨",
+   "form_name": "",
+   "types": [
+    "water",
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 90,
+    "attack": 98,
+    "magic_attack": 98,
+    "defense": 105,
+    "magic_defense": 105,
+    "speed": 125
+   }
+  },
+  "5b528d0eaa7df1e6": {
+   "pet_name": "新月鹭",
+   "form_name": "",
+   "types": [
+    "flying",
+    "ice"
+   ],
+   "base_stats": {
+    "hp": 50,
+    "attack": 59,
+    "magic_attack": 60,
+    "defense": 62,
+    "magic_defense": 68,
+    "speed": 69
+   }
+  },
+  "5b65c11a366ab528": {
+   "pet_name": "溯源钟",
+   "form_name": "",
+   "types": [
+    "machine",
+    "phantom"
+   ],
+   "base_stats": {
+    "hp": 85,
+    "attack": 84,
+    "magic_attack": 86,
+    "defense": 72,
+    "magic_defense": 116,
+    "speed": 95
+   }
+  },
+  "5b90068f779a0b0b": {
+   "pet_name": "暮风隐者",
+   "form_name": "金黄的样子",
+   "types": [
+    "normal",
+    "bug"
+   ],
+   "base_stats": {
+    "hp": 105,
+    "attack": 30,
+    "magic_attack": 119,
+    "defense": 105,
+    "magic_defense": 91,
+    "speed": 125
+   }
+  },
+  "5c768644f6c4d4da": {
+   "pet_name": "岚鸟",
+   "form_name": "秋天的样子",
+   "types": [
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 90,
+    "attack": 127,
+    "magic_attack": 42,
+    "defense": 98,
+    "magic_defense": 85,
+    "speed": 115
+   }
+  },
+  "5cf5d2a4210ff473": {
+   "pet_name": "九尾狐",
+   "form_name": "",
+   "types": [
+    "fire",
+    "ice"
+   ],
+   "base_stats": {
+    "hp": 92,
+    "attack": 70,
+    "magic_attack": 70,
+    "defense": 67,
+    "magic_defense": 86,
+    "speed": 80
+   }
+  },
+  "5d40d0f6ecad6db2": {
+   "pet_name": "恶魔男爵",
+   "form_name": "",
+   "types": [
+    "dark",
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 117,
+    "attack": 128,
+    "magic_attack": 55,
+    "defense": 103,
+    "magic_defense": 73,
+    "speed": 120
+   }
+  },
+  "5d72aa7891d6bb1b": {
+   "pet_name": "幻影灵菇",
+   "form_name": "",
+   "types": [
+    "ghost",
+    "grass"
+   ],
+   "base_stats": {
+    "hp": 111,
+    "attack": 98,
+    "magic_attack": 98,
+    "defense": 103,
+    "magic_defense": 136,
+    "speed": 75
+   }
+  },
+  "5e35875aba4ea74c": {
+   "pet_name": "烈火战神",
+   "form_name": "",
+   "types": [
+    "fire"
+   ],
+   "base_stats": {
+    "hp": 117,
+    "attack": 175,
+    "magic_attack": 84,
+    "defense": 94,
+    "magic_defense": 72,
+    "speed": 130
+   }
+  },
+  "5e3dfdd36e055872": {
+   "pet_name": "蹦蹦草",
+   "form_name": "短毛球形态",
+   "types": [
+    "grass",
+    "poison"
+   ],
+   "base_stats": {
+    "hp": 76,
+    "attack": 82,
+    "magic_attack": 87,
+    "defense": 64,
+    "magic_defense": 90,
+    "speed": 64
+   }
+  },
+  "5e500e34f00c01a1": {
+   "pet_name": "蹦蹦花",
+   "form_name": "短毛球形态",
+   "types": [
+    "grass",
+    "poison"
+   ],
+   "base_stats": {
+    "hp": 95,
+    "attack": 103,
+    "magic_attack": 109,
+    "defense": 80,
+    "magic_defense": 112,
+    "speed": 80
+   }
+  },
+  "5eaa890086194809": {
+   "pet_name": "松仔",
+   "form_name": "",
+   "types": [
+    "grass",
+    "fighting"
+   ],
+   "base_stats": {
+    "hp": 63,
+    "attack": 83,
+    "magic_attack": 34,
+    "defense": 77,
+    "magic_defense": 60,
+    "speed": 63
+   }
+  },
+  "5f1331c57c51e6c7": {
+   "pet_name": "小丑兔",
+   "form_name": "",
+   "types": [
+    "dark"
+   ],
+   "base_stats": {
+    "hp": 88,
+    "attack": 116,
+    "magic_attack": 118,
+    "defense": 66,
+    "magic_defense": 99,
+    "speed": 96
+   }
+  },
+  "60332252c827588b": {
+   "pet_name": "落星虫",
+   "form_name": "",
+   "types": [
+    "bug"
+   ],
+   "base_stats": {
+    "hp": 65,
+    "attack": 62,
+    "magic_attack": 62,
+    "defense": 61,
+    "magic_defense": 77,
+    "speed": 80
+   }
+  },
+  "60cd19efb4770d1f": {
+   "pet_name": "波波拉",
+   "form_name": "",
+   "types": [
+    "water"
+   ],
+   "base_stats": {
+    "hp": 100,
+    "attack": 46,
+    "magic_attack": 102,
+    "defense": 75,
+    "magic_defense": 106,
+    "speed": 68
+   }
+  },
+  "60e318051177f979": {
+   "pet_name": "呼呼猪",
+   "form_name": "",
+   "types": [
+    "ice",
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 98,
+    "attack": 95,
+    "magic_attack": 33,
+    "defense": 88,
+    "magic_defense": 81,
+    "speed": 68
+   }
+  },
+  "614dbc6ae41f2772": {
+   "pet_name": "牵线木偶",
+   "form_name": "",
+   "types": [
+    "phantom"
+   ],
+   "base_stats": {
+    "hp": 77,
+    "attack": 83,
+    "magic_attack": 89,
+    "defense": 69,
+    "magic_defense": 107,
+    "speed": 84
+   }
+  },
+  "619fbde07ab06d50": {
+   "pet_name": "花衣蝶",
+   "form_name": "",
+   "types": [
+    "bug",
+    "grass"
+   ],
+   "base_stats": {
+    "hp": 132,
+    "attack": 72,
+    "magic_attack": 77,
+    "defense": 89,
+    "magic_defense": 100,
+    "speed": 100
+   }
+  },
+  "61cf3f5c9250ea92": {
+   "pet_name": "烈钻鸟",
+   "form_name": "",
+   "types": [
+    "fire",
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 47,
+    "attack": 39,
+    "magic_attack": 49,
+    "defense": 37,
+    "magic_defense": 64,
+    "speed": 72
+   }
+  },
+  "625ee58b616697ec": {
+   "pet_name": "恶魔叮",
+   "form_name": "",
+   "types": [
+    "dark",
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 90,
+    "attack": 100,
+    "magic_attack": 42,
+    "defense": 80,
+    "magic_defense": 56,
+    "speed": 84
+   }
+  },
+  "627e7586cb369746": {
+   "pet_name": "冬羽雀",
+   "form_name": "夏天的样子",
+   "types": [
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 79,
+    "attack": 107,
+    "magic_attack": 43,
+    "defense": 77,
+    "magic_defense": 55,
+    "speed": 92
+   }
+  },
+  "62b78c7e32c88b81": {
+   "pet_name": "铠甲虫",
+   "form_name": "",
+   "types": [
+    "bug"
+   ],
+   "base_stats": {
+    "hp": 132,
+    "attack": 95,
+    "magic_attack": 43,
+    "defense": 128,
+    "magic_defense": 82,
+    "speed": 75
+   }
+  },
+  "62ca42e499795a44": {
+   "pet_name": "火蛮人",
+   "form_name": "",
+   "types": [
+    "fire"
+   ],
+   "base_stats": {
+    "hp": 60,
+    "attack": 62,
+    "magic_attack": 20,
+    "defense": 65,
+    "magic_defense": 41,
+    "speed": 39
+   }
+  },
+  "6314d2b8fb3a9172": {
+   "pet_name": "棋棋",
+   "form_name": "黑子",
+   "types": [
+    "fighting",
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 66,
+    "attack": 97,
+    "magic_attack": 35,
+    "defense": 67,
+    "magic_defense": 53,
+    "speed": 100
+   }
+  },
+  "6320fa62848b754b": {
+   "pet_name": "旋叶虫",
+   "form_name": "金黄的样子",
+   "types": [
+    "normal",
+    "bug"
+   ],
+   "base_stats": {
+    "hp": 56,
+    "attack": 15,
+    "magic_attack": 65,
+    "defense": 63,
+    "magic_defense": 55,
+    "speed": 72
+   }
+  },
+  "63c8dff9d1ad7c42": {
+   "pet_name": "帽兜娃娃",
+   "form_name": "",
+   "types": [
+    "ice",
+    "cute"
+   ],
+   "base_stats": {
+    "hp": 104,
+    "attack": 83,
+    "magic_attack": 78,
+    "defense": 52,
+    "magic_defense": 104,
+    "speed": 72
+   }
+  },
+  "64290ceebe442726": {
+   "pet_name": "乖乖鹄",
+   "form_name": "",
+   "types": [
+    "flying",
+    "water"
+   ],
+   "base_stats": {
+    "hp": 75,
+    "attack": 57,
+    "magic_attack": 52,
+    "defense": 83,
+    "magic_defense": 58,
+    "speed": 69
+   }
+  },
+  "64b2585a0fe8af76": {
+   "pet_name": "香草甜甜",
+   "form_name": "杨桃饰品",
+   "types": [
+    "ice"
+   ],
+   "base_stats": {
+    "hp": 88,
+    "attack": 92,
+    "magic_attack": 96,
+    "defense": 58,
+    "magic_defense": 77,
+    "speed": 80
+   }
+  },
+  "65790aacf31ed850": {
+   "pet_name": "刺轮砣",
+   "form_name": "下弦的样子",
+   "types": [
+    "poison",
+    "cute"
+   ],
+   "base_stats": {
+    "hp": 100,
+    "attack": 78,
+    "magic_attack": 80,
+    "defense": 65,
+    "magic_defense": 80,
+    "speed": 84
+   }
+  },
+  "662a43cbcb586850": {
+   "pet_name": "棋契陛下",
+   "form_name": "白棋棋骑士分支",
+   "types": [
+    "fighting",
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 90,
+    "attack": 200,
+    "magic_attack": 91,
+    "defense": 140,
+    "magic_defense": 115,
+    "speed": 125
+   }
+  },
+  "663df7bbe46f1d00": {
+   "pet_name": "多西",
+   "form_name": "",
+   "types": [
+    "machine",
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 64,
+    "attack": 73,
+    "magic_attack": 26,
+    "defense": 82,
+    "magic_defense": 70,
+    "speed": 30
+   }
+  },
+  "665034e2aab3ea49": {
+   "pet_name": "魔力猫",
+   "form_name": "",
+   "types": [
+    "grass"
+   ],
+   "base_stats": {
+    "hp": 108,
+    "attack": 109,
+    "magic_attack": 109,
+    "defense": 81,
+    "magic_defense": 151,
+    "speed": 55
+   }
+  },
+  "67b08430d67effed": {
+   "pet_name": "皇家狮鹫",
+   "form_name": "高山地的样子",
+   "types": [
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 109,
+    "attack": 110,
+    "magic_attack": 59,
+    "defense": 123,
+    "magic_defense": 70,
+    "speed": 125
+   }
+  },
+  "67fe82fd599b7d06": {
+   "pet_name": "武斗酷猫",
+   "form_name": "",
+   "types": [
+    "grass"
+   ],
+   "base_stats": {
+    "hp": 126,
+    "attack": 134,
+    "magic_attack": 57,
+    "defense": 110,
+    "magic_defense": 80,
+    "speed": 135
+   }
+  },
+  "68425a8237879585": {
+   "pet_name": "章脑丸",
+   "form_name": "",
+   "types": [
+    "light",
+    "water"
+   ],
+   "base_stats": {
+    "hp": 89,
+    "attack": 42,
+    "magic_attack": 99,
+    "defense": 69,
+    "magic_defense": 99,
+    "speed": 80
+   }
+  },
+  "68f76c4466f28798": {
+   "pet_name": "爆焰喷喷",
+   "form_name": "",
+   "types": [
+    "fire",
+    "dragon"
+   ],
+   "base_stats": {
+    "hp": 112,
+    "attack": 127,
+    "magic_attack": 63,
+    "defense": 131,
+    "magic_defense": 81,
+    "speed": 110
+   }
+  },
+  "695284e36cf11903": {
+   "pet_name": "加益",
+   "form_name": "",
+   "types": [
+    "normal",
+    "cute"
+   ],
+   "base_stats": {
+    "hp": 52,
+    "attack": 29,
+    "magic_attack": 75,
+    "defense": 67,
+    "magic_defense": 99,
+    "speed": 88
+   }
+  },
+  "69bb2c22ab68dd4e": {
+   "pet_name": "丢丢",
+   "form_name": "草地附近的样子",
+   "types": [
+    "grass"
+   ],
+   "base_stats": {
+    "hp": 44,
+    "attack": 45,
+    "magic_attack": 12,
+    "defense": 49,
+    "magic_defense": 40,
+    "speed": 78
+   }
+  },
+  "6a0acf2d196e7041": {
+   "pet_name": "裘卡",
+   "form_name": "",
+   "types": [
+    "poison"
+   ],
+   "base_stats": {
+    "hp": 73,
+    "attack": 93,
+    "magic_attack": 83,
+    "defense": 65,
+    "magic_defense": 81,
+    "speed": 125
+   }
+  },
+  "6ac27e48763509f6": {
+   "pet_name": "梦游",
+   "form_name": "穿旧睡衣的样子",
+   "types": [
+    "ghost"
+   ],
+   "base_stats": {
+    "hp": 90,
+    "attack": 52,
+    "magic_attack": 125,
+    "defense": 60,
+    "magic_defense": 74,
+    "speed": 92
+   }
+  },
+  "6bf22f9422a618ad": {
+   "pet_name": "徘徊爪爪",
+   "form_name": "",
+   "types": [
+    "cute",
+    "poison"
+   ],
+   "base_stats": {
+    "hp": 95,
+    "attack": 100,
+    "magic_attack": 27,
+    "defense": 109,
+    "magic_defense": 95,
+    "speed": 125
+   }
+  },
+  "6c4e7a6e07e948e5": {
+   "pet_name": "古钟蛇",
+   "form_name": "",
+   "types": [
+    "cute",
+    "poison"
+   ],
+   "base_stats": {
+    "hp": 85,
+    "attack": 69,
+    "magic_attack": 69,
+    "defense": 64,
+    "magic_defense": 91,
+    "speed": 80
+   }
+  },
+  "6c9c1b3db785ed19": {
+   "pet_name": "深渊罗隐",
+   "form_name": "",
+   "types": [
+    "ground",
+    "dark"
+   ],
+   "base_stats": {
+    "hp": 107,
+    "attack": 159,
+    "magic_attack": 78,
+    "defense": 167,
+    "magic_defense": 32,
+    "speed": 75
+   }
+  },
+  "6cc2ea980a2cf278": {
+   "pet_name": "海枝枝",
+   "form_name": "翠绿纶布",
+   "types": [
+    "water",
+    "ghost"
+   ],
+   "base_stats": {
+    "hp": 90,
+    "attack": 53,
+    "magic_attack": 135,
+    "defense": 92,
+    "magic_defense": 113,
+    "speed": 120
+   }
+  },
+  "6da3d08fbd8bd25b": {
+   "pet_name": "地绡银龙",
+   "form_name": "",
+   "types": [
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 100,
+    "attack": 53,
+    "magic_attack": 123,
+    "defense": 82,
+    "magic_defense": 120,
+    "speed": 120
+   }
+  },
+  "6e4cc6fdba026fc4": {
+   "pet_name": "西瓜虫",
+   "form_name": "",
+   "types": [
+    "bug",
+    "grass"
+   ],
+   "base_stats": {
+    "hp": 86,
+    "attack": 50,
+    "magic_attack": 100,
+    "defense": 61,
+    "magic_defense": 103,
+    "speed": 64
+   }
+  },
+  "6ea36213cb724782": {
+   "pet_name": "暗影灵面",
+   "form_name": "睁眼的样子",
+   "types": [
+    "ghost"
+   ],
+   "base_stats": {
+    "hp": 74,
+    "attack": 40,
+    "magic_attack": 96,
+    "defense": 78,
+    "magic_defense": 108,
+    "speed": 92
+   }
+  },
+  "6ea3a7a286797ef9": {
+   "pet_name": "鸭吉吉国王",
+   "form_name": "等一等鸭",
+   "types": [
+    "normal"
+   ],
+   "base_stats": {
+    "hp": 137,
+    "attack": 64,
+    "magic_attack": 157,
+    "defense": 66,
+    "magic_defense": 82,
+    "speed": 100
+   }
+  },
+  "6ebc2f54df633197": {
+   "pet_name": "嘟嘟煲",
+   "form_name": "",
+   "types": [
+    "poison"
+   ],
+   "base_stats": {
+    "hp": 110,
+    "attack": 29,
+    "magic_attack": 82,
+    "defense": 71,
+    "magic_defense": 83,
+    "speed": 84
+   }
+  },
+  "6eec56acb93d6a34": {
+   "pet_name": "厉毒修萝",
+   "form_name": "",
+   "types": [
+    "poison",
+    "dark"
+   ],
+   "base_stats": {
+    "hp": 84,
+    "attack": 80,
+    "magic_attack": 21,
+    "defense": 101,
+    "magic_defense": 74,
+    "speed": 135
+   }
+  },
+  "6f0fb9fa0b7a90ce": {
+   "pet_name": "消波螺",
+   "form_name": "被污染的样子",
+   "types": [
+    "ground",
+    "water"
+   ],
+   "base_stats": {
+    "hp": 85,
+    "attack": 76,
+    "magic_attack": 76,
+    "defense": 85,
+    "magic_defense": 115,
+    "speed": 56
+   }
+  },
+  "701a8e96a520c895": {
+   "pet_name": "厉毒小萝",
+   "form_name": "",
+   "types": [
+    "poison",
+    "dark"
+   ],
+   "base_stats": {
+    "hp": 67,
+    "attack": 64,
+    "magic_attack": 17,
+    "defense": 81,
+    "magic_defense": 59,
+    "speed": 108
+   }
+  },
+  "70338faa53bdf82b": {
+   "pet_name": "龙头金",
+   "form_name": "",
+   "types": [
+    "electric"
+   ],
+   "base_stats": {
+    "hp": 116,
+    "attack": 105,
+    "magic_attack": 46,
+    "defense": 102,
+    "magic_defense": 70,
+    "speed": 64
+   }
+  },
+  "716ffc897d6f91cb": {
+   "pet_name": "烈焰狂战士",
+   "form_name": "",
+   "types": [
+    "fire"
+   ],
+   "base_stats": {
+    "hp": 105,
+    "attack": 79,
+    "magic_attack": 13,
+    "defense": 110,
+    "magic_defense": 93,
+    "speed": 65
+   }
+  },
+  "71ad8cf326c43718": {
+   "pet_name": "焰火",
+   "form_name": "",
+   "types": [
+    "fire"
+   ],
+   "base_stats": {
+    "hp": 93,
+    "attack": 111,
+    "magic_attack": 49,
+    "defense": 75,
+    "magic_defense": 58,
+    "speed": 104
+   }
+  },
+  "72fdc8b6db649bb4": {
+   "pet_name": "噼啪鸟",
+   "form_name": "",
+   "types": [
+    "electric",
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 78,
+    "attack": 116,
+    "magic_attack": 109,
+    "defense": 85,
+    "magic_defense": 85,
+    "speed": 145
+   }
+  },
+  "73623978684c01b7": {
+   "pet_name": "多彩方方",
+   "form_name": "",
+   "types": [
+    "machine"
+   ],
+   "base_stats": {
+    "hp": 82,
+    "attack": 108,
+    "magic_attack": 43,
+    "defense": 101,
+    "magic_defense": 80,
+    "speed": 68
+   }
+  },
+  "73a734f8d9f4ffb9": {
+   "pet_name": "古啦多",
+   "form_name": "",
+   "types": [
+    "poison",
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 85,
+    "attack": 88,
+    "magic_attack": 88,
+    "defense": 134,
+    "magic_defense": 74,
+    "speed": 90
+   }
+  },
+  "73a7fe54845983d5": {
+   "pet_name": "咕咕帽",
+   "form_name": "",
+   "types": [
+    "ghost"
+   ],
+   "base_stats": {
+    "hp": 103,
+    "attack": 74,
+    "magic_attack": 72,
+    "defense": 110,
+    "magic_defense": 76,
+    "speed": 80
+   }
+  },
+  "73c10c70be1df25e": {
+   "pet_name": "古卷执政官",
+   "form_name": "",
+   "types": [
+    "normal",
+    "phantom"
+   ],
+   "base_stats": {
+    "hp": 111,
+    "attack": 115,
+    "magic_attack": 115,
+    "defense": 80,
+    "magic_defense": 122,
+    "speed": 95
+   }
+  },
+  "73fc2fbdfa79a56e": {
+   "pet_name": "流明坎德拉",
+   "form_name": "",
+   "types": [
+    "fire",
+    "light"
+   ],
+   "base_stats": {
+    "hp": 121,
+    "attack": 96,
+    "magic_attack": 104,
+    "defense": 108,
+    "magic_defense": 123,
+    "speed": 105
+   }
+  },
+  "74759379669acd39": {
+   "pet_name": "冬羽雀",
+   "form_name": "秋天的样子",
+   "types": [
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 72,
+    "attack": 102,
+    "magic_attack": 34,
+    "defense": 78,
+    "magic_defense": 68,
+    "speed": 92
+   }
+  },
+  "74ac244a5f854317": {
+   "pet_name": "森巨人",
+   "form_name": "",
+   "types": [
+    "grass"
+   ],
+   "base_stats": {
+    "hp": 144,
+    "attack": 155,
+    "magic_attack": 70,
+    "defense": 132,
+    "magic_defense": 88,
+    "speed": 70
+   }
+  },
+  "74eb7b84db292ee3": {
+   "pet_name": "大耳帽兜",
+   "form_name": "",
+   "types": [
+    "ice",
+    "cute"
+   ],
+   "base_stats": {
+    "hp": 78,
+    "attack": 62,
+    "magic_attack": 59,
+    "defense": 39,
+    "magic_defense": 78,
+    "speed": 54
+   }
+  },
+  "756981a9c11e57e5": {
+   "pet_name": "咕德帽帽",
+   "form_name": "",
+   "types": [
+    "ghost"
+   ],
+   "base_stats": {
+    "hp": 128,
+    "attack": 92,
+    "magic_attack": 90,
+    "defense": 137,
+    "magic_defense": 95,
+    "speed": 100
+   }
+  },
+  "757a24d85bf26feb": {
+   "pet_name": "丢丢",
+   "form_name": "沙地附近的样子",
+   "types": [
+    "grass",
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 44,
+    "attack": 42,
+    "magic_attack": 12,
+    "defense": 55,
+    "magic_defense": 43,
+    "speed": 75
+   }
+  },
+  "75c78ba1bb5de07c": {
+   "pet_name": "十字蝌蚪",
+   "form_name": "",
+   "types": [
+    "water"
+   ],
+   "base_stats": {
+    "hp": 68,
+    "attack": 86,
+    "magic_attack": 36,
+    "defense": 70,
+    "magic_defense": 52,
+    "speed": 66
+   }
+  },
+  "75e9698012f625ff": {
+   "pet_name": "锤头鹳",
+   "form_name": "",
+   "types": [
+    "flying",
+    "water"
+   ],
+   "base_stats": {
+    "hp": 128,
+    "attack": 77,
+    "magic_attack": 75,
+    "defense": 101,
+    "magic_defense": 81,
+    "speed": 105
+   }
+  },
+  "769e9f0a494d1a58": {
+   "pet_name": "烈火守护",
+   "form_name": "",
+   "types": [
+    "fire"
+   ],
+   "base_stats": {
+    "hp": 105,
+    "attack": 79,
+    "magic_attack": 13,
+    "defense": 110,
+    "magic_defense": 93,
+    "speed": 65
+   }
+  },
+  "769eb3eb5483cd8b": {
+   "pet_name": "阿瓦鲨",
+   "form_name": "虎纹鲨的样子",
+   "types": [
+    "water"
+   ],
+   "base_stats": {
+    "hp": 90,
+    "attack": 146,
+    "magic_attack": 57,
+    "defense": 120,
+    "magic_defense": 88,
+    "speed": 95
+   }
+  },
+  "76c274d7eda427dd": {
+   "pet_name": "丢丢",
+   "form_name": "雪山附近的样子",
+   "types": [
+    "grass",
+    "ice"
+   ],
+   "base_stats": {
+    "hp": 46,
+    "attack": 41,
+    "magic_attack": 8,
+    "defense": 48,
+    "magic_defense": 44,
+    "speed": 81
+   }
+  },
+  "76ea2b11fbecbff5": {
+   "pet_name": "奔乐鹿",
+   "form_name": "",
+   "types": [
+    "electric"
+   ],
+   "base_stats": {
+    "hp": 74,
+    "attack": 62,
+    "magic_attack": 16,
+    "defense": 96,
+    "magic_defense": 78,
+    "speed": 96
+   }
+  },
+  "76ea9f7a3faa44b7": {
+   "pet_name": "香草甜甜",
+   "form_name": "樱桃饰品",
+   "types": [
+    "ice"
+   ],
+   "base_stats": {
+    "hp": 96,
+    "attack": 90,
+    "magic_attack": 95,
+    "defense": 56,
+    "magic_defense": 74,
+    "speed": 80
+   }
+  },
+  "77a68e025a38e5dc": {
+   "pet_name": "火巨人",
+   "form_name": "",
+   "types": [
+    "fire"
+   ],
+   "base_stats": {
+    "hp": 75,
+    "attack": 77,
+    "magic_attack": 26,
+    "defense": 81,
+    "magic_defense": 51,
+    "speed": 49
+   }
+  },
+  "7807458b282327e1": {
+   "pet_name": "卡瓦重",
+   "form_name": "雪山附近的样子",
+   "types": [
+    "grass",
+    "ice"
+   ],
+   "base_stats": {
+    "hp": 77,
+    "attack": 68,
+    "magic_attack": 14,
+    "defense": 79,
+    "magic_defense": 73,
+    "speed": 135
+   }
+  },
+  "785e2b89a395d97b": {
+   "pet_name": "脆筒甜甜",
+   "form_name": "",
+   "types": [
+    "ice"
+   ],
+   "base_stats": {
+    "hp": 72,
+    "attack": 67,
+    "magic_attack": 72,
+    "defense": 42,
+    "magic_defense": 55,
+    "speed": 60
+   }
+  },
+  "787eb9ae9df0f018": {
+   "pet_name": "多菇丁",
+   "form_name": "",
+   "types": [
+    "ground",
+    "grass"
+   ],
+   "base_stats": {
+    "hp": 119,
+    "attack": 88,
+    "magic_attack": 83,
+    "defense": 100,
+    "magic_defense": 82,
+    "speed": 56
+   }
+  },
+  "789d9362222ded23": {
+   "pet_name": "海枝枝",
+   "form_name": "碧蓝珊瑚",
+   "types": [
+    "water",
+    "ghost"
+   ],
+   "base_stats": {
+    "hp": 78,
+    "attack": 58,
+    "magic_attack": 148,
+    "defense": 96,
+    "magic_defense": 120,
+    "speed": 110
+   }
+  },
+  "78e359330ff3281a": {
+   "pet_name": "雪影娃娃",
+   "form_name": "",
+   "types": [
+    "ice",
+    "cute"
+   ],
+   "base_stats": {
+    "hp": 130,
+    "attack": 103,
+    "magic_attack": 98,
+    "defense": 66,
+    "magic_defense": 130,
+    "speed": 90
+   }
+  },
+  "79e05a88b680c3bb": {
+   "pet_name": "龙嵴金脉",
+   "form_name": "",
+   "types": [
+    "electric"
+   ],
+   "base_stats": {
+    "hp": 145,
+    "attack": 131,
+    "magic_attack": 58,
+    "defense": 127,
+    "magic_defense": 88,
+    "speed": 80
+   }
+  },
+  "79e25647d44191cd": {
+   "pet_name": "蓬叶虫",
+   "form_name": "金黄的样子",
+   "types": [
+    "normal",
+    "bug"
+   ],
+   "base_stats": {
+    "hp": 74,
+    "attack": 19,
+    "magic_attack": 87,
+    "defense": 84,
+    "magic_defense": 73,
+    "speed": 96
+   }
+  },
+  "7aa859d15d1bfa21": {
+   "pet_name": "棋绮后",
+   "form_name": "黑子",
+   "types": [
+    "fighting",
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 93,
+    "attack": 84,
+    "magic_attack": 84,
+    "defense": 82,
+    "magic_defense": 75,
+    "speed": 90
+   }
+  },
+  "7ab2a01daa9e89b1": {
+   "pet_name": "叮叮卯",
+   "form_name": "",
+   "types": [
+    "machine",
+    "bug"
+   ],
+   "base_stats": {
+    "hp": 117,
+    "attack": 45,
+    "magic_attack": 81,
+    "defense": 75,
+    "magic_defense": 136,
+    "speed": 48
+   }
+  },
+  "7b5c531c6912c5e4": {
+   "pet_name": "钻石蜗",
+   "form_name": "星彩榴石的样子",
+   "types": [
+    "light",
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 92,
+    "attack": 101,
+    "magic_attack": 101,
+    "defense": 124,
+    "magic_defense": 88,
+    "speed": 65
+   }
+  },
+  "7beff5a7f853933a": {
+   "pet_name": "海枝枝",
+   "form_name": "洋红沙丁",
+   "types": [
+    "water",
+    "ghost"
+   ],
+   "base_stats": {
+    "hp": 97,
+    "attack": 62,
+    "magic_attack": 136,
+    "defense": 84,
+    "magic_defense": 121,
+    "speed": 110
+   }
+  },
+  "7c592b6e21165497": {
+   "pet_name": "长江豚",
+   "form_name": "",
+   "types": [
+    "water"
+   ],
+   "base_stats": {
+    "hp": 96,
+    "attack": 46,
+    "magic_attack": 126,
+    "defense": 109,
+    "magic_defense": 117,
+    "speed": 105
+   }
+  },
+  "7ce9a560d7456a45": {
+   "pet_name": "小灵菇",
+   "form_name": "",
+   "types": [
+    "ghost"
+   ],
+   "base_stats": {
+    "hp": 67,
+    "attack": 59,
+    "magic_attack": 59,
+    "defense": 62,
+    "magic_defense": 82,
+    "speed": 45
+   }
+  },
+  "7d13cf3ec1c4a498": {
+   "pet_name": "石冠王蜥",
+   "form_name": "本来的样子",
+   "types": [
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 115,
+    "attack": 101,
+    "magic_attack": 100,
+    "defense": 120,
+    "magic_defense": 84,
+    "speed": 95
+   }
+  },
+  "7e0e33efefadcdf6": {
+   "pet_name": "饮雪狂兽",
+   "form_name": "",
+   "types": [
+    "ice"
+   ],
+   "base_stats": {
+    "hp": 104,
+    "attack": 110,
+    "magic_attack": 40,
+    "defense": 111,
+    "magic_defense": 103,
+    "speed": 125
+   }
+  },
+  "7f0043e8c2f2a293": {
+   "pet_name": "棋契陛下",
+   "form_name": "黑棋棋齐垒分支",
+   "types": [
+    "fighting",
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 89,
+    "attack": 157,
+    "magic_attack": 80,
+    "defense": 179,
+    "magic_defense": 125,
+    "speed": 75
+   }
+  },
+  "7f516831c8c3fd78": {
+   "pet_name": "阿瓦鲨",
+   "form_name": "柠檬鲨的样子",
+   "types": [
+    "water"
+   ],
+   "base_stats": {
+    "hp": 123,
+    "attack": 117,
+    "magic_attack": 46,
+    "defense": 120,
+    "magic_defense": 88,
+    "speed": 95
+   }
+  },
+  "7f87bca6c293b1a3": {
+   "pet_name": "蓬叶虫",
+   "form_name": "枯叶的样子",
+   "types": [
+    "normal",
+    "bug"
+   ],
+   "base_stats": {
+    "hp": 76,
+    "attack": 20,
+    "magic_attack": 89,
+    "defense": 82,
+    "magic_defense": 70,
+    "speed": 96
+   }
+  },
+  "80d45de19989cf88": {
+   "pet_name": "咔咔壳",
+   "form_name": "蜕皮时的样子",
+   "types": [
+    "water"
+   ],
+   "base_stats": {
+    "hp": 117,
+    "attack": 31,
+    "magic_attack": 96,
+    "defense": 75,
+    "magic_defense": 79,
+    "speed": 64
+   }
+  },
+  "811068c10072abd1": {
+   "pet_name": "加油蟹",
+   "form_name": "两只海葵的样子",
+   "types": [
+    "water",
+    "cute"
+   ],
+   "base_stats": {
+    "hp": 116,
+    "attack": 92,
+    "magic_attack": 92,
+    "defense": 128,
+    "magic_defense": 128,
+    "speed": 100
+   }
+  },
+  "81bdec15a6081190": {
+   "pet_name": "水泡壳",
+   "form_name": "蜕皮时的样子",
+   "types": [
+    "water"
+   ],
+   "base_stats": {
+    "hp": 146,
+    "attack": 39,
+    "magic_attack": 121,
+    "defense": 93,
+    "magic_defense": 98,
+    "speed": 80
+   }
+  },
+  "82141047c7da6f39": {
+   "pet_name": "嗜光嗡嗡",
+   "form_name": "",
+   "types": [
+    "dark",
+    "light"
+   ],
+   "base_stats": {
+    "hp": 74,
+    "attack": 91,
+    "magic_attack": 91,
+    "defense": 57,
+    "magic_defense": 100,
+    "speed": 92
+   }
+  },
+  "821e50580b96091f": {
+   "pet_name": "光纤兽",
+   "form_name": "",
+   "types": [
+    "light"
+   ],
+   "base_stats": {
+    "hp": 83,
+    "attack": 117,
+    "magic_attack": 54,
+    "defense": 90,
+    "magic_defense": 58,
+    "speed": 88
+   }
+  },
+  "823d39de71cab350": {
+   "pet_name": "火尾瓦特",
+   "form_name": "",
+   "types": [
+    "fire"
+   ],
+   "base_stats": {
+    "hp": 63,
+    "attack": 47,
+    "magic_attack": 8,
+    "defense": 66,
+    "magic_defense": 56,
+    "speed": 39
+   }
+  },
+  "82b59ca822b9ab3e": {
+   "pet_name": "多多",
+   "form_name": "",
+   "types": [
+    "poison",
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 51,
+    "attack": 53,
+    "magic_attack": 53,
+    "defense": 80,
+    "magic_defense": 44,
+    "speed": 54
+   }
+  },
+  "835abc98e66020b6": {
+   "pet_name": "圣代甜甜",
+   "form_name": "杨桃草莓口味",
+   "types": [
+    "ice"
+   ],
+   "base_stats": {
+    "hp": 108,
+    "attack": 110,
+    "magic_attack": 110,
+    "defense": 84,
+    "magic_defense": 99,
+    "speed": 100
+   }
+  },
+  "83fb0c0f89fca911": {
+   "pet_name": "遁鼠",
+   "form_name": "枯水期的样子",
+   "types": [
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 88,
+    "attack": 95,
+    "magic_attack": 41,
+    "defense": 97,
+    "magic_defense": 68,
+    "speed": 88
+   }
+  },
+  "84ac174ca853179d": {
+   "pet_name": "缇塔",
+   "form_name": "",
+   "types": [
+    "machine"
+   ],
+   "base_stats": {
+    "hp": 73,
+    "attack": 99,
+    "magic_attack": 38,
+    "defense": 90,
+    "magic_defense": 68,
+    "speed": 84
+   }
+  },
+  "84b5e88a5cf75a8e": {
+   "pet_name": "双灯鱼",
+   "form_name": "",
+   "types": [
+    "water",
+    "electric"
+   ],
+   "base_stats": {
+    "hp": 102,
+    "attack": 55,
+    "magic_attack": 111,
+    "defense": 57,
+    "magic_defense": 93,
+    "speed": 84
+   }
+  },
+  "85ca6917187d3a1b": {
+   "pet_name": "喵喵",
+   "form_name": "",
+   "types": [
+    "grass"
+   ],
+   "base_stats": {
+    "hp": 65,
+    "attack": 66,
+    "magic_attack": 66,
+    "defense": 49,
+    "magic_defense": 91,
+    "speed": 33
+   }
+  },
+  "85caf0ae18f7943b": {
+   "pet_name": "热团团",
+   "form_name": "",
+   "types": [
+    "fire",
+    "bug"
+   ],
+   "base_stats": {
+    "hp": 48,
+    "attack": 69,
+    "magic_attack": 18,
+    "defense": 72,
+    "magic_defense": 72,
+    "speed": 63
+   }
+  },
+  "8640763183f36dfe": {
+   "pet_name": "不咕钟",
+   "form_name": "",
+   "types": [
+    "machine",
+    "phantom"
+   ],
+   "base_stats": {
+    "hp": 68,
+    "attack": 67,
+    "magic_attack": 68,
+    "defense": 58,
+    "magic_defense": 93,
+    "speed": 76
+   }
+  },
+  "86abff0ed883f197": {
+   "pet_name": "护主犬",
+   "form_name": "",
+   "types": [
+    "fire"
+   ],
+   "base_stats": {
+    "hp": 68,
+    "attack": 92,
+    "magic_attack": 31,
+    "defense": 81,
+    "magic_defense": 66,
+    "speed": 96
+   }
+  },
+  "871402c243338c5b": {
+   "pet_name": "松叶羊",
+   "form_name": "",
+   "types": [
+    "grass",
+    "fighting"
+   ],
+   "base_stats": {
+    "hp": 84,
+    "attack": 111,
+    "magic_attack": 46,
+    "defense": 102,
+    "magic_defense": 80,
+    "speed": 84
+   }
+  },
+  "8717bae964dfd045": {
+   "pet_name": "锥尾羊",
+   "form_name": "",
+   "types": [
+    "ghost"
+   ],
+   "base_stats": {
+    "hp": 67,
+    "attack": 66,
+    "magic_attack": 29,
+    "defense": 72,
+    "magic_defense": 49,
+    "speed": 66
+   }
+  },
+  "87226806fc0dfd2b": {
+   "pet_name": "霜翼领主",
+   "form_name": "本来的样子",
+   "types": [
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 90,
+    "attack": 142,
+    "magic_attack": 63,
+    "defense": 108,
+    "magic_defense": 74,
+    "speed": 115
+   }
+  },
+  "874e128bd8607165": {
+   "pet_name": "小帕尔",
+   "form_name": "",
+   "types": [
+    "dark"
+   ],
+   "base_stats": {
+    "hp": 78,
+    "attack": 76,
+    "magic_attack": 34,
+    "defense": 79,
+    "magic_defense": 52,
+    "speed": 60
+   }
+  },
+  "886714bbe6bd2fca": {
+   "pet_name": "玳塔",
+   "form_name": "",
+   "types": [
+    "phantom"
+   ],
+   "base_stats": {
+    "hp": 127,
+    "attack": 47,
+    "magic_attack": 107,
+    "defense": 72,
+    "magic_defense": 116,
+    "speed": 50
+   }
+  },
+  "88a1279a082c077e": {
+   "pet_name": "嘟嘟锅",
+   "form_name": "",
+   "types": [
+    "poison"
+   ],
+   "base_stats": {
+    "hp": 137,
+    "attack": 36,
+    "magic_attack": 102,
+    "defense": 89,
+    "magic_defense": 104,
+    "speed": 105
+   }
+  },
+  "88dacc90bc003d00": {
+   "pet_name": "机幕方舟",
+   "form_name": "",
+   "types": [
+    "machine"
+   ],
+   "base_stats": {
+    "hp": 104,
+    "attack": 113,
+    "magic_attack": 105,
+    "defense": 130,
+    "magic_defense": 90,
+    "speed": 55
+   }
+  },
+  "895c06b8cb4c835d": {
+   "pet_name": "芽眼魔",
+   "form_name": "",
+   "types": [
+    "dark",
+    "water"
+   ],
+   "base_stats": {
+    "hp": 80,
+    "attack": 62,
+    "magic_attack": 59,
+    "defense": 58,
+    "magic_defense": 66,
+    "speed": 45
+   }
+  },
+  "895c9b50f18881e1": {
+   "pet_name": "波普鹿",
+   "form_name": "",
+   "types": [
+    "electric"
+   ],
+   "base_stats": {
+    "hp": 92,
+    "attack": 81,
+    "magic_attack": 21,
+    "defense": 125,
+    "magic_defense": 101,
+    "speed": 125
+   }
+  },
+  "89dda3aaae368329": {
+   "pet_name": "小翼龙",
+   "form_name": "",
+   "types": [
+    "dragon",
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 66,
+    "attack": 91,
+    "magic_attack": 24,
+    "defense": 73,
+    "magic_defense": 63,
+    "speed": 92
+   }
+  },
+  "8a84d930124ecbf8": {
+   "pet_name": "晶石蜗",
+   "form_name": "火山琉璃的样子",
+   "types": [
+    "light",
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 97,
+    "attack": 97,
+    "magic_attack": 101,
+    "defense": 132,
+    "magic_defense": 91,
+    "speed": 65
+   }
+  },
+  "8bd823bead4c4b70": {
+   "pet_name": "呆小路",
+   "form_name": "",
+   "types": [
+    "grass",
+    "cute"
+   ],
+   "base_stats": {
+    "hp": 52,
+    "attack": 60,
+    "magic_attack": 64,
+    "defense": 68,
+    "magic_defense": 79,
+    "speed": 57
+   }
+  },
+  "8cc062cf95395517": {
+   "pet_name": "卡瓦重",
+   "form_name": "火山附近的样子",
+   "types": [
+    "grass",
+    "fire"
+   ],
+   "base_stats": {
+    "hp": 78,
+    "attack": 86,
+    "magic_attack": 19,
+    "defense": 64,
+    "magic_defense": 62,
+    "speed": 130
+   }
+  },
+  "8dd3ed69520d071f": {
+   "pet_name": "鸭吉吉",
+   "form_name": "蓬松的样子",
+   "types": [
+    "normal"
+   ],
+   "base_stats": {
+    "hp": 136,
+    "attack": 95,
+    "magic_attack": 35,
+    "defense": 55,
+    "magic_defense": 45,
+    "speed": 105
+   }
+  },
+  "8dd686ff12f332cd": {
+   "pet_name": "晶石蜗",
+   "form_name": "星彩榴石的样子",
+   "types": [
+    "light",
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 97,
+    "attack": 101,
+    "magic_attack": 101,
+    "defense": 128,
+    "magic_defense": 91,
+    "speed": 65
+   }
+  },
+  "8ddc22a00a1ca087": {
+   "pet_name": "小黑猫",
+   "form_name": "",
+   "types": [
+    "normal"
+   ],
+   "base_stats": {
+    "hp": 119,
+    "attack": 42,
+    "magic_attack": 99,
+    "defense": 72,
+    "magic_defense": 103,
+    "speed": 56
+   }
+  },
+  "8e0bb37dd8f4df5f": {
+   "pet_name": "兽花蕾",
+   "form_name": "",
+   "types": [
+    "light",
+    "grass"
+   ],
+   "base_stats": {
+    "hp": 70,
+    "attack": 79,
+    "magic_attack": 82,
+    "defense": 70,
+    "magic_defense": 97,
+    "speed": 115
+   }
+  },
+  "8e2a98d3c628ccdf": {
+   "pet_name": "绿草精灵",
+   "form_name": "",
+   "types": [
+    "grass",
+    "phantom"
+   ],
+   "base_stats": {
+    "hp": 87,
+    "attack": 39,
+    "magic_attack": 96,
+    "defense": 92,
+    "magic_defense": 118,
+    "speed": 72
+   }
+  },
+  "8e371f06d2be575c": {
+   "pet_name": "迷嶂布莱克",
+   "form_name": "",
+   "types": [
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 136,
+    "attack": 148,
+    "magic_attack": 57,
+    "defense": 173,
+    "magic_defense": 163,
+    "speed": 70
+   }
+  },
+  "8e4f3f11603f3c38": {
+   "pet_name": "千棘盔",
+   "form_name": "本来的样子",
+   "types": [
+    "water",
+    "poison"
+   ],
+   "base_stats": {
+    "hp": 118,
+    "attack": 41,
+    "magic_attack": 99,
+    "defense": 76,
+    "magic_defense": 111,
+    "speed": 100
+   }
+  },
+  "8e77ca3985ecdcda": {
+   "pet_name": "夜枭",
+   "form_name": "",
+   "types": [
+    "ghost"
+   ],
+   "base_stats": {
+    "hp": 117,
+    "attack": 10,
+    "magic_attack": 61,
+    "defense": 90,
+    "magic_defense": 106,
+    "speed": 80
+   }
+  },
+  "8edddbd5c4890c6b": {
+   "pet_name": "星尘虫",
+   "form_name": "",
+   "types": [
+    "bug"
+   ],
+   "base_stats": {
+    "hp": 49,
+    "attack": 47,
+    "magic_attack": 47,
+    "defense": 46,
+    "magic_defense": 58,
+    "speed": 60
+   }
+  },
+  "8ee4a37fdee2aec1": {
+   "pet_name": "黑羽夫人",
+   "form_name": "",
+   "types": [
+    "flying",
+    "dark"
+   ],
+   "base_stats": {
+    "hp": 132,
+    "attack": 93,
+    "magic_attack": 87,
+    "defense": 130,
+    "magic_defense": 90,
+    "speed": 120
+   }
+  },
+  "8f490685ad505ff0": {
+   "pet_name": "新月狼灵",
+   "form_name": "",
+   "types": [
+    "ghost",
+    "phantom"
+   ],
+   "base_stats": {
+    "hp": 92,
+    "attack": 103,
+    "magic_attack": 41,
+    "defense": 102,
+    "magic_defense": 78,
+    "speed": 104
+   }
+  },
+  "8fbb952a0f0bd1a2": {
+   "pet_name": "混乱鱿彩",
+   "form_name": "",
+   "types": [
+    "ghost",
+    "dark"
+   ],
+   "base_stats": {
+    "hp": 129,
+    "attack": 122,
+    "magic_attack": 53,
+    "defense": 131,
+    "magic_defense": 99,
+    "speed": 70
+   }
+  },
+  "9006cd4942ababcb": {
+   "pet_name": "圣剑骑士",
+   "form_name": "",
+   "types": [
+    "machine"
+   ],
+   "base_stats": {
+    "hp": 187,
+    "attack": 154,
+    "magic_attack": 148,
+    "defense": 183,
+    "magic_defense": 183,
+    "speed": 65
+   }
+  },
+  "91724d01f4c939af": {
+   "pet_name": "蹦蹦种子",
+   "form_name": "海神球形态",
+   "types": [
+    "grass",
+    "poison"
+   ],
+   "base_stats": {
+    "hp": 60,
+    "attack": 64,
+    "magic_attack": 66,
+    "defense": 44,
+    "magic_defense": 63,
+    "speed": 51
+   }
+  },
+  "918dfa936bedd681": {
+   "pet_name": "曜星光",
+   "form_name": "",
+   "types": [
+    "phantom",
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 65,
+    "attack": 28,
+    "magic_attack": 84,
+    "defense": 64,
+    "magic_defense": 84,
+    "speed": 100
+   }
+  },
+  "91fbc61fca68113a": {
+   "pet_name": "栗鼠",
+   "form_name": "",
+   "types": [
+    "poison",
+    "normal"
+   ],
+   "base_stats": {
+    "hp": 91,
+    "attack": 61,
+    "magic_attack": 63,
+    "defense": 62,
+    "magic_defense": 89,
+    "speed": 80
+   }
+  },
+  "92d5096a330aea56": {
+   "pet_name": "雪巨人",
+   "form_name": "",
+   "types": [
+    "ice"
+   ],
+   "base_stats": {
+    "hp": 162,
+    "attack": 174,
+    "magic_attack": 79,
+    "defense": 139,
+    "magic_defense": 104,
+    "speed": 60
+   }
+  },
+  "935b20d3e998eacd": {
+   "pet_name": "蹦蹦果",
+   "form_name": "海神球形态",
+   "types": [
+    "grass",
+    "poison"
+   ],
+   "base_stats": {
+    "hp": 100,
+    "attack": 107,
+    "magic_attack": 110,
+    "defense": 73,
+    "magic_defense": 105,
+    "speed": 85
+   }
+  },
+  "9377e04db3f2de45": {
+   "pet_name": "银月狼王",
+   "form_name": "",
+   "types": [
+    "ghost",
+    "phantom"
+   ],
+   "base_stats": {
+    "hp": 115,
+    "attack": 128,
+    "magic_attack": 51,
+    "defense": 128,
+    "magic_defense": 98,
+    "speed": 130
+   }
+  },
+  "9396b718b83a0b4f": {
+   "pet_name": "可立鸡",
+   "form_name": "",
+   "types": [
+    "fire"
+   ],
+   "base_stats": {
+    "hp": 67,
+    "attack": 72,
+    "magic_attack": 72,
+    "defense": 61,
+    "magic_defense": 52,
+    "speed": 66
+   }
+  },
+  "9513e45f387d2d53": {
+   "pet_name": "稻草人",
+   "form_name": "暖和的样子",
+   "types": [
+    "cute",
+    "fighting"
+   ],
+   "base_stats": {
+    "hp": 103,
+    "attack": 77,
+    "magic_attack": 77,
+    "defense": 97,
+    "magic_defense": 97,
+    "speed": 44
+   }
+  },
+  "951cf6bb68d4fce9": {
+   "pet_name": "伏地兽",
+   "form_name": "",
+   "types": [
+    "normal"
+   ],
+   "base_stats": {
+    "hp": 95,
+    "attack": 56,
+    "magic_attack": 25,
+    "defense": 70,
+    "magic_defense": 41,
+    "speed": 51
+   }
+  },
+  "9614868c02ba10df": {
+   "pet_name": "春兔",
+   "form_name": "",
+   "types": [
+    "grass"
+   ],
+   "base_stats": {
+    "hp": 81,
+    "attack": 59,
+    "magic_attack": 59,
+    "defense": 83,
+    "magic_defense": 72,
+    "speed": 84
+   }
+  },
+  "96280ac1aee96d7e": {
+   "pet_name": "忽幽狸",
+   "form_name": "",
+   "types": [
+    "ghost",
+    "poison"
+   ],
+   "base_stats": {
+    "hp": 78,
+    "attack": 87,
+    "magic_attack": 84,
+    "defense": 84,
+    "magic_defense": 56,
+    "speed": 104
+   }
+  },
+  "96317d3f036add80": {
+   "pet_name": "火神",
+   "form_name": "",
+   "types": [
+    "fire"
+   ],
+   "base_stats": {
+    "hp": 117,
+    "attack": 139,
+    "magic_attack": 61,
+    "defense": 94,
+    "magic_defense": 72,
+    "speed": 130
+   }
+  },
+  "96a1980085f510c1": {
+   "pet_name": "海盔虫",
+   "form_name": "磨损的样子",
+   "types": [
+    "water",
+    "poison"
+   ],
+   "base_stats": {
+    "hp": 70,
+    "attack": 25,
+    "magic_attack": 60,
+    "defense": 44,
+    "magic_defense": 64,
+    "speed": 63
+   }
+  },
+  "96d4f73e47bafd12": {
+   "pet_name": "火豆丁",
+   "form_name": "",
+   "types": [
+    "fire"
+   ],
+   "base_stats": {
+    "hp": 45,
+    "attack": 46,
+    "magic_attack": 15,
+    "defense": 49,
+    "magic_defense": 30,
+    "speed": 29
+   }
+  },
+  "97141a43ec655325": {
+   "pet_name": "动力猿",
+   "form_name": "",
+   "types": [
+    "normal",
+    "fighting"
+   ],
+   "base_stats": {
+    "hp": 125,
+    "attack": 134,
+    "magic_attack": 56,
+    "defense": 114,
+    "magic_defense": 94,
+    "speed": 60
+   }
+  },
+  "97b66c1bfbf9b1ae": {
+   "pet_name": "刺盔虫",
+   "form_name": "本来的样子",
+   "types": [
+    "water",
+    "poison"
+   ],
+   "base_stats": {
+    "hp": 94,
+    "attack": 33,
+    "magic_attack": 79,
+    "defense": 61,
+    "magic_defense": 88,
+    "speed": 80
+   }
+  },
+  "97f8210045c5564b": {
+   "pet_name": "大头骨龙",
+   "form_name": "",
+   "types": [
+    "dragon",
+    "ghost"
+   ],
+   "base_stats": {
+    "hp": 96,
+    "attack": 109,
+    "magic_attack": 40,
+    "defense": 84,
+    "magic_defense": 65,
+    "speed": 48
+   }
+  },
+  "983b53ff53d11a95": {
+   "pet_name": "暗影灵面",
+   "form_name": "闭眼的样子",
+   "types": [
+    "ghost"
+   ],
+   "base_stats": {
+    "hp": 84,
+    "attack": 30,
+    "magic_attack": 96,
+    "defense": 83,
+    "magic_defense": 88,
+    "speed": 92
+   }
+  },
+  "986fc7683fd77f62": {
+   "pet_name": "蹦蹦花",
+   "form_name": "海神球形态",
+   "types": [
+    "grass",
+    "poison"
+   ],
+   "base_stats": {
+    "hp": 100,
+    "attack": 107,
+    "magic_attack": 110,
+    "defense": 73,
+    "magic_defense": 105,
+    "speed": 85
+   }
+  },
+  "98b4338a0aebcfff": {
+   "pet_name": "月使鹭纳",
+   "form_name": "",
+   "types": [
+    "flying",
+    "ice"
+   ],
+   "base_stats": {
+    "hp": 83,
+    "attack": 99,
+    "magic_attack": 100,
+    "defense": 104,
+    "magic_defense": 113,
+    "speed": 115
+   }
+  },
+  "98c83c4eb13def11": {
+   "pet_name": "巨灵石",
+   "form_name": "",
+   "types": [
+    "ground",
+    "ghost"
+   ],
+   "base_stats": {
+    "hp": 95,
+    "attack": 99,
+    "magic_attack": 99,
+    "defense": 126,
+    "magic_defense": 70,
+    "speed": 95
+   }
+  },
+  "9953367597b1325f": {
+   "pet_name": "鸭吉吉国王",
+   "form_name": "急急急鸭",
+   "types": [
+    "normal"
+   ],
+   "base_stats": {
+    "hp": 130,
+    "attack": 160,
+    "magic_attack": 64,
+    "defense": 79,
+    "magic_defense": 64,
+    "speed": 110
+   }
+  },
+  "996a4abe17005292": {
+   "pet_name": "绿耳松鼠",
+   "form_name": "",
+   "types": [
+    "normal"
+   ],
+   "base_stats": {
+    "hp": 69,
+    "attack": 50,
+    "magic_attack": 47,
+    "defense": 67,
+    "magic_defense": 52,
+    "speed": 48
+   }
+  },
+  "998ee9c942f1e8ac": {
+   "pet_name": "猴麦仔",
+   "form_name": "",
+   "types": [
+    "normal",
+    "machine"
+   ],
+   "base_stats": {
+    "hp": 93,
+    "attack": 75,
+    "magic_attack": 121,
+    "defense": 50,
+    "magic_defense": 102,
+    "speed": 88
+   }
+  },
+  "999e7cd88e8a89a3": {
+   "pet_name": "火红尾",
+   "form_name": "",
+   "types": [
+    "fire"
+   ],
+   "base_stats": {
+    "hp": 67,
+    "attack": 56,
+    "magic_attack": 129,
+    "defense": 70,
+    "magic_defense": 89,
+    "speed": 100
+   }
+  },
+  "99d963707bbabbc3": {
+   "pet_name": "沉金兽",
+   "form_name": "",
+   "types": [
+    "electric"
+   ],
+   "base_stats": {
+    "hp": 87,
+    "attack": 79,
+    "magic_attack": 35,
+    "defense": 76,
+    "magic_defense": 53,
+    "speed": 48
+   }
+  },
+  "99e874713e1bf5ef": {
+   "pet_name": "霹雳迪迪",
+   "form_name": "",
+   "types": [
+    "electric",
+    "light"
+   ],
+   "base_stats": {
+    "hp": 104,
+    "attack": 119,
+    "magic_attack": 139,
+    "defense": 65,
+    "magic_defense": 133,
+    "speed": 130
+   }
+  },
+  "99fb1ee99144b8f7": {
+   "pet_name": "月辉鹭",
+   "form_name": "",
+   "types": [
+    "flying",
+    "ice"
+   ],
+   "base_stats": {
+    "hp": 66,
+    "attack": 79,
+    "magic_attack": 80,
+    "defense": 83,
+    "magic_defense": 90,
+    "speed": 92
+   }
+  },
+  "9a1174020f45f530": {
+   "pet_name": "波波螺",
+   "form_name": "被污染的样子",
+   "types": [
+    "ground",
+    "water"
+   ],
+   "base_stats": {
+    "hp": 64,
+    "attack": 57,
+    "magic_attack": 57,
+    "defense": 64,
+    "magic_defense": 86,
+    "speed": 42
+   }
+  },
+  "9aa1a8744ea47f0a": {
+   "pet_name": "粉星仔",
+   "form_name": "",
+   "types": [
+    "phantom"
+   ],
+   "base_stats": {
+    "hp": 80,
+    "attack": 63,
+    "magic_attack": 119,
+    "defense": 58,
+    "magic_defense": 102,
+    "speed": 92
+   }
+  },
+  "9be73e880134de47": {
+   "pet_name": "圆眼蜘蛛",
+   "form_name": "",
+   "types": [
+    "bug"
+   ],
+   "base_stats": {
+    "hp": 55,
+    "attack": 53,
+    "magic_attack": 53,
+    "defense": 55,
+    "magic_defense": 55,
+    "speed": 66
+   }
+  },
+  "9bf003069206ce91": {
+   "pet_name": "梦想三三",
+   "form_name": "",
+   "types": [
+    "cute"
+   ],
+   "base_stats": {
+    "hp": 81,
+    "attack": 117,
+    "magic_attack": 107,
+    "defense": 113,
+    "magic_defense": 113,
+    "speed": 110
+   }
+  },
+  "9c2c277c9ba4758d": {
+   "pet_name": "鸭吉吉国王",
+   "form_name": "起来鸭",
+   "types": [
+    "normal"
+   ],
+   "base_stats": {
+    "hp": 107,
+    "attack": 77,
+    "magic_attack": 163,
+    "defense": 80,
+    "magic_defense": 113,
+    "speed": 100
+   }
+  },
+  "9cda55308504c646": {
+   "pet_name": "小夜",
+   "form_name": "",
+   "types": [
+    "dark"
+   ],
+   "base_stats": {
+    "hp": 60,
+    "attack": 69,
+    "magic_attack": 63,
+    "defense": 62,
+    "magic_defense": 51,
+    "speed": 69
+   }
+  },
+  "9d1f536a44563038": {
+   "pet_name": "小鼓象",
+   "form_name": "",
+   "types": [
+    "machine"
+   ],
+   "base_stats": {
+    "hp": 104,
+    "attack": 85,
+    "magic_attack": 56,
+    "defense": 122,
+    "magic_defense": 45,
+    "speed": 64
+   }
+  },
+  "9d2038cba1c938f6": {
+   "pet_name": "布克棱岩",
+   "form_name": "",
+   "types": [
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 130,
+    "attack": 144,
+    "magic_attack": 54,
+    "defense": 168,
+    "magic_defense": 159,
+    "speed": 70
+   }
+  },
+  "9d316100908b7ca8": {
+   "pet_name": "小箱怪",
+   "form_name": "",
+   "types": [
+    "machine",
+    "phantom"
+   ],
+   "base_stats": {
+    "hp": 111,
+    "attack": 103,
+    "magic_attack": 103,
+    "defense": 122,
+    "magic_defense": 122,
+    "speed": 64
+   }
+  },
+  "9de5e027fe9ea0ae": {
+   "pet_name": "香草甜甜",
+   "form_name": "蓝莓饰品",
+   "types": [
+    "ice"
+   ],
+   "base_stats": {
+    "hp": 91,
+    "attack": 94,
+    "magic_attack": 88,
+    "defense": 63,
+    "magic_defense": 74,
+    "speed": 80
+   }
+  },
+  "9e0f02822ac779a8": {
+   "pet_name": "刨雪鹅",
+   "form_name": "",
+   "types": [
+    "ice"
+   ],
+   "base_stats": {
+    "hp": 127,
+    "attack": 96,
+    "magic_attack": 87,
+    "defense": 134,
+    "magic_defense": 90,
+    "speed": 95
+   }
+  },
+  "9e26978b61b5329a": {
+   "pet_name": "岚鸟",
+   "form_name": "春天的样子",
+   "types": [
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 93,
+    "attack": 128,
+    "magic_attack": 44,
+    "defense": 97,
+    "magic_defense": 81,
+    "speed": 115
+   }
+  },
+  "9e33f407a34e1bdb": {
+   "pet_name": "神谕鲨",
+   "form_name": "",
+   "types": [
+    "water",
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 90,
+    "attack": 98,
+    "magic_attack": 98,
+    "defense": 105,
+    "magic_defense": 105,
+    "speed": 125
+   }
+  },
+  "9e883504c8a9bc0c": {
+   "pet_name": "幻雪兽",
+   "form_name": "",
+   "types": [
+    "ice"
+   ],
+   "base_stats": {
+    "hp": 83,
+    "attack": 88,
+    "magic_attack": 32,
+    "defense": 89,
+    "magic_defense": 82,
+    "speed": 100
+   }
+  },
+  "9e9376e4970b4bb9": {
+   "pet_name": "守夜烛",
+   "form_name": "",
+   "types": [
+    "fire",
+    "light"
+   ],
+   "base_stats": {
+    "hp": 97,
+    "attack": 76,
+    "magic_attack": 83,
+    "defense": 86,
+    "magic_defense": 98,
+    "speed": 84
+   }
+  },
+  "9eae9865c934a738": {
+   "pet_name": "蝎子王",
+   "form_name": "",
+   "types": [
+    "dark",
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 108,
+    "attack": 126,
+    "magic_attack": 117,
+    "defense": 119,
+    "magic_defense": 79,
+    "speed": 95
+   }
+  },
+  "9f044640cf916a29": {
+   "pet_name": "冰钻布鲁斯",
+   "form_name": "",
+   "types": [
+    "ice"
+   ],
+   "base_stats": {
+    "hp": 73,
+    "attack": 101,
+    "magic_attack": 27,
+    "defense": 114,
+    "magic_defense": 88,
+    "speed": 90
+   }
+  },
+  "9f3046c609d87b4b": {
+   "pet_name": "小勇狮",
+   "form_name": "",
+   "types": [
+    "fire",
+    "fighting"
+   ],
+   "base_stats": {
+    "hp": 82,
+    "attack": 37,
+    "magic_attack": 76,
+    "defense": 53,
+    "magic_defense": 78,
+    "speed": 48
+   }
+  },
+  "9f405e004a71a6ed": {
+   "pet_name": "波波螺",
+   "form_name": "",
+   "types": [
+    "ground",
+    "water"
+   ],
+   "base_stats": {
+    "hp": 67,
+    "attack": 59,
+    "magic_attack": 59,
+    "defense": 87,
+    "magic_defense": 66,
+    "speed": 42
+   }
+  },
+  "9f57fdf6d6ba69e6": {
+   "pet_name": "立方人",
+   "form_name": "",
+   "types": [
+    "machine"
+   ],
+   "base_stats": {
+    "hp": 103,
+    "attack": 135,
+    "magic_attack": 54,
+    "defense": 127,
+    "magic_defense": 101,
+    "speed": 85
+   }
+  },
+  "9f6201128d6ec911": {
+   "pet_name": "尖嘴狐仙",
+   "form_name": "",
+   "types": [
+    "fire",
+    "ice"
+   ],
+   "base_stats": {
+    "hp": 115,
+    "attack": 87,
+    "magic_attack": 87,
+    "defense": 84,
+    "magic_defense": 107,
+    "speed": 100
+   }
+  },
+  "9f8969025badfa05": {
+   "pet_name": "窃光蚊",
+   "form_name": "",
+   "types": [
+    "dark",
+    "light"
+   ],
+   "base_stats": {
+    "hp": 93,
+    "attack": 113,
+    "magic_attack": 113,
+    "defense": 71,
+    "magic_defense": 125,
+    "speed": 115
+   }
+  },
+  "9f8bf513b51daf78": {
+   "pet_name": "鳗尾兽",
+   "form_name": "",
+   "types": [
+    "ground",
+    "grass"
+   ],
+   "base_stats": {
+    "hp": 290,
+    "attack": 91,
+    "magic_attack": 91,
+    "defense": 138,
+    "magic_defense": 113,
+    "speed": 65
+   }
+  },
+  "9fb02b23766c037d": {
+   "pet_name": "克莱因龙",
+   "form_name": "",
+   "types": [
+    "dragon",
+    "cute"
+   ],
+   "base_stats": {
+    "hp": 100,
+    "attack": 50,
+    "magic_attack": 131,
+    "defense": 89,
+    "magic_defense": 113,
+    "speed": 100
+   }
+  },
+  "a0379e1ddede2670": {
+   "pet_name": "布是岩",
+   "form_name": "",
+   "types": [
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 104,
+    "attack": 115,
+    "magic_attack": 43,
+    "defense": 134,
+    "magic_defense": 127,
+    "speed": 56
+   }
+  },
+  "a06af99bbe6760e7": {
+   "pet_name": "叶眼魔",
+   "form_name": "",
+   "types": [
+    "dark",
+    "water"
+   ],
+   "base_stats": {
+    "hp": 107,
+    "attack": 82,
+    "magic_attack": 78,
+    "defense": 77,
+    "magic_defense": 88,
+    "speed": 60
+   }
+  },
+  "a0909c262d8a2bc0": {
+   "pet_name": "迷你乌",
+   "form_name": "极昼的样子",
+   "types": [
+    "dark",
+    "fire"
+   ],
+   "base_stats": {
+    "hp": 107,
+    "attack": 126,
+    "magic_attack": 66,
+    "defense": 93,
+    "magic_defense": 56,
+    "speed": 44
+   }
+  },
+  "a192bf4fece6e3fd": {
+   "pet_name": "瑰眼仔",
+   "form_name": "",
+   "types": [
+    "dark",
+    "bug"
+   ],
+   "base_stats": {
+    "hp": 67,
+    "attack": 59,
+    "magic_attack": 60,
+    "defense": 59,
+    "magic_defense": 71,
+    "speed": 57
+   }
+  },
+  "a20ac46e09adefca": {
+   "pet_name": "影子剪纸",
+   "form_name": "",
+   "types": [
+    "ghost"
+   ],
+   "base_stats": {
+    "hp": 123,
+    "attack": 143,
+    "magic_attack": 56,
+    "defense": 104,
+    "magic_defense": 83,
+    "speed": 120
+   }
+  },
+  "a24e70ee5139ddd2": {
+   "pet_name": "怖须菇",
+   "form_name": "",
+   "types": [
+    "phantom"
+   ],
+   "base_stats": {
+    "hp": 99,
+    "attack": 50,
+    "magic_attack": 55,
+    "defense": 40,
+    "magic_defense": 80,
+    "speed": 48
+   }
+  },
+  "a286bf0f4c2edffa": {
+   "pet_name": "格兰花",
+   "form_name": "",
+   "types": [
+    "grass"
+   ],
+   "base_stats": {
+    "hp": 86,
+    "attack": 42,
+    "magic_attack": 99,
+    "defense": 64,
+    "magic_defense": 90,
+    "speed": 48
+   }
+  },
+  "a2fb64d7317b9b68": {
+   "pet_name": "火焰猿",
+   "form_name": "",
+   "types": [
+    "fire"
+   ],
+   "base_stats": {
+    "hp": 167,
+    "attack": 162,
+    "magic_attack": 72,
+    "defense": 143,
+    "magic_defense": 111,
+    "speed": 60
+   }
+  },
+  "a345cc7224f3edc6": {
+   "pet_name": "蹦蹦果",
+   "form_name": "彩玉球形态",
+   "types": [
+    "grass",
+    "poison"
+   ],
+   "base_stats": {
+    "hp": 103,
+    "attack": 101,
+    "magic_attack": 109,
+    "defense": 73,
+    "magic_defense": 105,
+    "speed": 85
+   }
+  },
+  "a389800f2a839d84": {
+   "pet_name": "海豹战士",
+   "form_name": "",
+   "types": [
+    "fighting",
+    "water"
+   ],
+   "base_stats": {
+    "hp": 72,
+    "attack": 91,
+    "magic_attack": 87,
+    "defense": 89,
+    "magic_defense": 62,
+    "speed": 80
+   }
+  },
+  "a3b2c30ed8091150": {
+   "pet_name": "未完虫",
+   "form_name": "",
+   "types": [
+    "ghost",
+    "bug"
+   ],
+   "base_stats": {
+    "hp": 86,
+    "attack": 102,
+    "magic_attack": 111,
+    "defense": 68,
+    "magic_defense": 100,
+    "speed": 100
+   }
+  },
+  "a4255d1d1bc2974c": {
+   "pet_name": "怖哭菇",
+   "form_name": "",
+   "types": [
+    "phantom"
+   ],
+   "base_stats": {
+    "hp": 124,
+    "attack": 63,
+    "magic_attack": 69,
+    "defense": 50,
+    "magic_defense": 100,
+    "speed": 60
+   }
+  },
+  "a5786d2a480b36f0": {
+   "pet_name": "星云旅者",
+   "form_name": "",
+   "types": [
+    "flying",
+    "phantom"
+   ],
+   "base_stats": {
+    "hp": 104,
+    "attack": 32,
+    "magic_attack": 129,
+    "defense": 104,
+    "magic_defense": 83,
+    "speed": 120
+   }
+  },
+  "a5b3733d3025cea2": {
+   "pet_name": "音速犬",
+   "form_name": "",
+   "types": [
+    "fire"
+   ],
+   "base_stats": {
+    "hp": 85,
+    "attack": 116,
+    "magic_attack": 38,
+    "defense": 101,
+    "magic_defense": 82,
+    "speed": 120
+   }
+  },
+  "a5ef6a12fde3ce1c": {
+   "pet_name": "圆号鱼",
+   "form_name": "",
+   "types": [
+    "water"
+   ],
+   "base_stats": {
+    "hp": 113,
+    "attack": 31,
+    "magic_attack": 95,
+    "defense": 95,
+    "magic_defense": 110,
+    "speed": 105
+   }
+  },
+  "a69d64acd7c0e4cc": {
+   "pet_name": "小草虫",
+   "form_name": "",
+   "types": [
+    "bug",
+    "grass"
+   ],
+   "base_stats": {
+    "hp": 79,
+    "attack": 43,
+    "magic_attack": 46,
+    "defense": 54,
+    "magic_defense": 60,
+    "speed": 60
+   }
+  },
+  "a6ad6d502eb121fc": {
+   "pet_name": "灵羽勇士",
+   "form_name": "",
+   "types": [
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 105,
+    "attack": 87,
+    "magic_attack": 87,
+    "defense": 102,
+    "magic_defense": 66,
+    "speed": 100
+   }
+  },
+  "a6f2c938f708479d": {
+   "pet_name": "绒绒",
+   "form_name": "",
+   "types": [
+    "light",
+    "bug"
+   ],
+   "base_stats": {
+    "hp": 58,
+    "attack": 61,
+    "magic_attack": 62,
+    "defense": 49,
+    "magic_defense": 80,
+    "speed": 69
+   }
+  },
+  "a8e1fe2833469008": {
+   "pet_name": "诅咒狼灵",
+   "form_name": "",
+   "types": [
+    "ghost",
+    "phantom"
+   ],
+   "base_stats": {
+    "hp": 69,
+    "attack": 77,
+    "magic_attack": 31,
+    "defense": 77,
+    "magic_defense": 59,
+    "speed": 78
+   }
+  },
+  "a9b2b1e7badff0fd": {
+   "pet_name": "逗逗",
+   "form_name": "",
+   "types": [
+    "cute"
+   ],
+   "base_stats": {
+    "hp": 48,
+    "attack": 70,
+    "magic_attack": 64,
+    "defense": 68,
+    "magic_defense": 68,
+    "speed": 66
+   }
+  },
+  "a9f0174f18a5af3b": {
+   "pet_name": "机械方方",
+   "form_name": "",
+   "types": [
+    "machine"
+   ],
+   "base_stats": {
+    "hp": 62,
+    "attack": 81,
+    "magic_attack": 32,
+    "defense": 76,
+    "magic_defense": 60,
+    "speed": 51
+   }
+  },
+  "a9fb49085914bdc2": {
+   "pet_name": "治愈兔",
+   "form_name": "",
+   "types": [
+    "fire",
+    "cute"
+   ],
+   "base_stats": {
+    "hp": 82,
+    "attack": 25,
+    "magic_attack": 65,
+    "defense": 60,
+    "magic_defense": 76,
+    "speed": 54
+   }
+  },
+  "aa829a499b9a6767": {
+   "pet_name": "滴廿豚",
+   "form_name": "",
+   "types": [
+    "poison",
+    "phantom"
+   ],
+   "base_stats": {
+    "hp": 114,
+    "attack": 112,
+    "magic_attack": 112,
+    "defense": 92,
+    "magic_defense": 122,
+    "speed": 100
+   }
+  },
+  "ab03ffa9e4da9c63": {
+   "pet_name": "雪绒鸟",
+   "form_name": "春天的样子",
+   "types": [
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 56,
+    "attack": 77,
+    "magic_attack": 26,
+    "defense": 58,
+    "magic_defense": 49,
+    "speed": 69
+   }
+  },
+  "ab97da61c04a8094": {
+   "pet_name": "上岸蛙",
+   "form_name": "",
+   "types": [
+    "phantom"
+   ],
+   "base_stats": {
+    "hp": 114,
+    "attack": 106,
+    "magic_attack": 44,
+    "defense": 101,
+    "magic_defense": 69,
+    "speed": 120
+   }
+  },
+  "abfe6d4aa8fcf952": {
+   "pet_name": "小灵面",
+   "form_name": "",
+   "types": [
+    "ghost"
+   ],
+   "base_stats": {
+    "hp": 55,
+    "attack": 30,
+    "magic_attack": 72,
+    "defense": 59,
+    "magic_defense": 81,
+    "speed": 69
+   }
+  },
+  "ac14b680c17ab0af": {
+   "pet_name": "果实立方人",
+   "form_name": "",
+   "types": [
+    "machine",
+    "grass"
+   ],
+   "base_stats": {
+    "hp": 105,
+    "attack": 132,
+    "magic_attack": 50,
+    "defense": 120,
+    "magic_defense": 98,
+    "speed": 95
+   }
+  },
+  "ac9de1810fa186c6": {
+   "pet_name": "红丝绒",
+   "form_name": "",
+   "types": [
+    "fire",
+    "cute"
+   ],
+   "base_stats": {
+    "hp": 109,
+    "attack": 34,
+    "magic_attack": 86,
+    "defense": 80,
+    "magic_defense": 102,
+    "speed": 72
+   }
+  },
+  "ad0a278c6e21ce9d": {
+   "pet_name": "小电企鹅",
+   "form_name": "",
+   "types": [
+    "ice",
+    "electric"
+   ],
+   "base_stats": {
+    "hp": 75,
+    "attack": 45,
+    "magic_attack": 101,
+    "defense": 59,
+    "magic_defense": 87,
+    "speed": 100
+   }
+  },
+  "ad246d5797f21027": {
+   "pet_name": "耳翎瑰魅",
+   "form_name": "",
+   "types": [
+    "dark",
+    "bug"
+   ],
+   "base_stats": {
+    "hp": 89,
+    "attack": 78,
+    "magic_attack": 80,
+    "defense": 79,
+    "magic_defense": 95,
+    "speed": 76
+   }
+  },
+  "ad3ee530ad2ff390": {
+   "pet_name": "粉咩咩",
+   "form_name": "",
+   "types": [
+    "electric"
+   ],
+   "base_stats": {
+    "hp": 62,
+    "attack": 66,
+    "magic_attack": 66,
+    "defense": 73,
+    "magic_defense": 76,
+    "speed": 100
+   }
+  },
+  "ad50a10c16caabd4": {
+   "pet_name": "奇丽草",
+   "form_name": "",
+   "types": [
+    "grass"
+   ],
+   "base_stats": {
+    "hp": 67,
+    "attack": 69,
+    "magic_attack": 69,
+    "defense": 73,
+    "magic_defense": 57,
+    "speed": 48
+   }
+  },
+  "adc2d68c7e430cc0": {
+   "pet_name": "雷神之子",
+   "form_name": "",
+   "types": [
+    "electric"
+   ],
+   "base_stats": {
+    "hp": 90,
+    "attack": 110,
+    "magic_attack": 110,
+    "defense": 112,
+    "magic_defense": 93,
+    "speed": 120
+   }
+  },
+  "adf608b823b7a7b5": {
+   "pet_name": "幽冥眼",
+   "form_name": "睁眼的样子",
+   "types": [
+    "ghost"
+   ],
+   "base_stats": {
+    "hp": 92,
+    "attack": 50,
+    "magic_attack": 120,
+    "defense": 98,
+    "magic_defense": 135,
+    "speed": 115
+   }
+  },
+  "ae075fca9041bb57": {
+   "pet_name": "伊兰龙",
+   "form_name": "",
+   "types": [
+    "dragon"
+   ],
+   "base_stats": {
+    "hp": 112,
+    "attack": 91,
+    "magic_attack": 190,
+    "defense": 69,
+    "magic_defense": 99,
+    "speed": 90
+   }
+  },
+  "aeadbf2625de2000": {
+   "pet_name": "书卷守护",
+   "form_name": "",
+   "types": [
+    "normal"
+   ],
+   "base_stats": {
+    "hp": 89,
+    "attack": 92,
+    "magic_attack": 92,
+    "defense": 64,
+    "magic_defense": 98,
+    "speed": 76
+   }
+  },
+  "af37d2f1d3454f01": {
+   "pet_name": "鸭吉吉国王",
+   "form_name": "紧实的样子",
+   "types": [
+    "normal"
+   ],
+   "base_stats": {
+    "hp": 136,
+    "attack": 64,
+    "magic_attack": 159,
+    "defense": 64,
+    "magic_defense": 79,
+    "speed": 105
+   }
+  },
+  "af7284045264926b": {
+   "pet_name": "白发路路",
+   "form_name": "",
+   "types": [
+    "grass",
+    "cute"
+   ],
+   "base_stats": {
+    "hp": 86,
+    "attack": 100,
+    "magic_attack": 107,
+    "defense": 113,
+    "magic_defense": 132,
+    "speed": 95
+   }
+  },
+  "b0205ec7f5497e08": {
+   "pet_name": "小狮鹫",
+   "form_name": "崖间地的样子",
+   "types": [
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 64,
+    "attack": 70,
+    "magic_attack": 41,
+    "defense": 76,
+    "magic_defense": 39,
+    "speed": 72
+   }
+  },
+  "b0244469395cef93": {
+   "pet_name": "阿米亚特",
+   "form_name": "",
+   "types": [
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 64,
+    "attack": 95,
+    "magic_attack": 47,
+    "defense": 67,
+    "magic_defense": 42,
+    "speed": 45
+   }
+  },
+  "b0709f69a30960cf": {
+   "pet_name": "邪眼巨魔",
+   "form_name": "",
+   "types": [
+    "dark",
+    "bug"
+   ],
+   "base_stats": {
+    "hp": 111,
+    "attack": 98,
+    "magic_attack": 99,
+    "defense": 99,
+    "magic_defense": 119,
+    "speed": 95
+   }
+  },
+  "b0d5a07f98cdb627": {
+   "pet_name": "布鲁斯",
+   "form_name": "",
+   "types": [
+    "ice"
+   ],
+   "base_stats": {
+    "hp": 44,
+    "attack": 60,
+    "magic_attack": 16,
+    "defense": 68,
+    "magic_defense": 53,
+    "speed": 54
+   }
+  },
+  "b0d6a606c115c416": {
+   "pet_name": "圣代甜甜",
+   "form_name": "蓝莓巧克力口味",
+   "types": [
+    "ice"
+   ],
+   "base_stats": {
+    "hp": 114,
+    "attack": 117,
+    "magic_attack": 110,
+    "defense": 79,
+    "magic_defense": 92,
+    "speed": 100
+   }
+  },
+  "b0fa894e70493f9d": {
+   "pet_name": "黑猫巫师",
+   "form_name": "",
+   "types": [
+    "normal"
+   ],
+   "base_stats": {
+    "hp": 149,
+    "attack": 53,
+    "magic_attack": 124,
+    "defense": 90,
+    "magic_defense": 129,
+    "speed": 70
+   }
+  },
+  "b1c5488d7a32ac34": {
+   "pet_name": "吸泥鸥",
+   "form_name": "",
+   "types": [
+    "ground",
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 99,
+    "attack": 89,
+    "magic_attack": 33,
+    "defense": 87,
+    "magic_defense": 71,
+    "speed": 76
+   }
+  },
+  "b26adf5ca8a417df": {
+   "pet_name": "炽热猿",
+   "form_name": "",
+   "types": [
+    "fire"
+   ],
+   "base_stats": {
+    "hp": 133,
+    "attack": 130,
+    "magic_attack": 57,
+    "defense": 115,
+    "magic_defense": 89,
+    "speed": 48
+   }
+  },
+  "b331793a8f15326d": {
+   "pet_name": "炽焰狮",
+   "form_name": "",
+   "types": [
+    "fire",
+    "fighting"
+   ],
+   "base_stats": {
+    "hp": 110,
+    "attack": 50,
+    "magic_attack": 101,
+    "defense": 70,
+    "magic_defense": 104,
+    "speed": 64
+   }
+  },
+  "b4270d7cf27e2371": {
+   "pet_name": "加灵",
+   "form_name": "",
+   "types": [
+    "normal",
+    "cute"
+   ],
+   "base_stats": {
+    "hp": 39,
+    "attack": 22,
+    "magic_attack": 57,
+    "defense": 50,
+    "magic_defense": 74,
+    "speed": 66
+   }
+  },
+  "b4464a6c9e415f63": {
+   "pet_name": "白金独角兽",
+   "form_name": "",
+   "types": [
+    "light"
+   ],
+   "base_stats": {
+    "hp": 99,
+    "attack": 61,
+    "magic_attack": 161,
+    "defense": 77,
+    "magic_defense": 92,
+    "speed": 105
+   }
+  },
+  "b4888f1193d4198a": {
+   "pet_name": "古卷匣魔像",
+   "form_name": "",
+   "types": [
+    "normal",
+    "fighting"
+   ],
+   "base_stats": {
+    "hp": 109,
+    "attack": 109,
+    "magic_attack": 109,
+    "defense": 130,
+    "magic_defense": 86,
+    "speed": 95
+   }
+  },
+  "b4aed0fd96020b37": {
+   "pet_name": "石石",
+   "form_name": "",
+   "types": [
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 76,
+    "attack": 79,
+    "magic_attack": 79,
+    "defense": 101,
+    "magic_defense": 56,
+    "speed": 76
+   }
+  },
+  "b57577bbda209dbf": {
+   "pet_name": "号儿鱼",
+   "form_name": "",
+   "types": [
+    "water"
+   ],
+   "base_stats": {
+    "hp": 90,
+    "attack": 24,
+    "magic_attack": 76,
+    "defense": 76,
+    "magic_defense": 88,
+    "speed": 84
+   }
+  },
+  "b7977ccdf9888d84": {
+   "pet_name": "夜宿颅",
+   "form_name": "",
+   "types": [
+    "ghost"
+   ],
+   "base_stats": {
+    "hp": 94,
+    "attack": 9,
+    "magic_attack": 49,
+    "defense": 72,
+    "magic_defense": 85,
+    "speed": 64
+   }
+  },
+  "b7acd5cb5ef159bc": {
+   "pet_name": "泥吼牙",
+   "form_name": "",
+   "types": [
+    "ground",
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 124,
+    "attack": 112,
+    "magic_attack": 41,
+    "defense": 109,
+    "magic_defense": 88,
+    "speed": 95
+   }
+  },
+  "b7c97bca3aa0a70a": {
+   "pet_name": "布灵布灵",
+   "form_name": "",
+   "types": [
+    "phantom",
+    "light"
+   ],
+   "base_stats": {
+    "hp": 83,
+    "attack": 115,
+    "magic_attack": 40,
+    "defense": 123,
+    "magic_defense": 96,
+    "speed": 125
+   }
+  },
+  "b7e95c1392e53a26": {
+   "pet_name": "珀尔鼬",
+   "form_name": "",
+   "types": [
+    "cute"
+   ],
+   "base_stats": {
+    "hp": 117,
+    "attack": 51,
+    "magic_attack": 105,
+    "defense": 69,
+    "magic_defense": 117,
+    "speed": 100
+   }
+  },
+  "b7ef880211973043": {
+   "pet_name": "书魔虫",
+   "form_name": "",
+   "types": [
+    "normal"
+   ],
+   "base_stats": {
+    "hp": 67,
+    "attack": 69,
+    "magic_attack": 69,
+    "defense": 48,
+    "magic_defense": 73,
+    "speed": 57
+   }
+  },
+  "b8678a9e24c1581d": {
+   "pet_name": "小狮鹫",
+   "form_name": "高山地的样子",
+   "types": [
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 65,
+    "attack": 66,
+    "magic_attack": 35,
+    "defense": 74,
+    "magic_defense": 42,
+    "speed": 75
+   }
+  },
+  "b9190dafb36de958": {
+   "pet_name": "遁地鼠",
+   "form_name": "储水时的样子",
+   "types": [
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 112,
+    "attack": 118,
+    "magic_attack": 23,
+    "defense": 85,
+    "magic_defense": 131,
+    "speed": 100
+   }
+  },
+  "b99ffc8ceb108991": {
+   "pet_name": "抱枕松鼠",
+   "form_name": "",
+   "types": [
+    "normal"
+   ],
+   "base_stats": {
+    "hp": 92,
+    "attack": 67,
+    "magic_attack": 63,
+    "defense": 89,
+    "magic_defense": 70,
+    "speed": 64
+   }
+  },
+  "b9e27f34239885e5": {
+   "pet_name": "辉光幕机",
+   "form_name": "",
+   "types": [
+    "machine"
+   ],
+   "base_stats": {
+    "hp": 83,
+    "attack": 91,
+    "magic_attack": 84,
+    "defense": 104,
+    "magic_defense": 72,
+    "speed": 44
+   }
+  },
+  "b9fddb524503b9d3": {
+   "pet_name": "智辉章脑",
+   "form_name": "",
+   "types": [
+    "light",
+    "water"
+   ],
+   "base_stats": {
+    "hp": 112,
+    "attack": 53,
+    "magic_attack": 123,
+    "defense": 87,
+    "magic_defense": 124,
+    "speed": 100
+   }
+  },
+  "ba2e068759893ab1": {
+   "pet_name": "气球猫",
+   "form_name": "",
+   "types": [
+    "cute"
+   ],
+   "base_stats": {
+    "hp": 64,
+    "attack": 93,
+    "magic_attack": 86,
+    "defense": 90,
+    "magic_defense": 90,
+    "speed": 88
+   }
+  },
+  "ba4d7453ea094de3": {
+   "pet_name": "胡桃王子",
+   "form_name": "",
+   "types": [
+    "machine"
+   ],
+   "base_stats": {
+    "hp": 128,
+    "attack": 127,
+    "magic_attack": 21,
+    "defense": 60,
+    "magic_defense": 115,
+    "speed": 95
+   }
+  },
+  "bab65ec631118866": {
+   "pet_name": "贪食鼹",
+   "form_name": "",
+   "types": [
+    "normal"
+   ],
+   "base_stats": {
+    "hp": 126,
+    "attack": 74,
+    "magic_attack": 33,
+    "defense": 94,
+    "magic_defense": 54,
+    "speed": 68
+   }
+  },
+  "baceb025f1fc5ba7": {
+   "pet_name": "棋契陛下",
+   "form_name": "白棋棋绮后分支",
+   "types": [
+    "fighting",
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 93,
+    "attack": 143,
+    "magic_attack": 143,
+    "defense": 133,
+    "magic_defense": 123,
+    "speed": 90
+   }
+  },
+  "baeb0a2b61664113": {
+   "pet_name": "鸭吉吉",
+   "form_name": "燃了鸭",
+   "types": [
+    "normal"
+   ],
+   "base_stats": {
+    "hp": 108,
+    "attack": 89,
+    "magic_attack": 41,
+    "defense": 74,
+    "magic_defense": 48,
+    "speed": 115
+   }
+  },
+  "baf1d21bce579d1b": {
+   "pet_name": "鳗尾兽",
+   "form_name": "果壳铃的样子",
+   "types": [
+    "ground",
+    "grass"
+   ],
+   "base_stats": {
+    "hp": 290,
+    "attack": 91,
+    "magic_attack": 91,
+    "defense": 138,
+    "magic_defense": 113,
+    "speed": 65
+   }
+  },
+  "bdb91315f04c850c": {
+   "pet_name": "雪绒鸟",
+   "form_name": "秋天的样子",
+   "types": [
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 54,
+    "attack": 76,
+    "magic_attack": 25,
+    "defense": 59,
+    "magic_defense": 51,
+    "speed": 69
+   }
+  },
+  "bde3daeb87b4eaff": {
+   "pet_name": "梦悠悠",
+   "form_name": "穿旧睡衣的样子",
+   "types": [
+    "ghost"
+   ],
+   "base_stats": {
+    "hp": 113,
+    "attack": 65,
+    "magic_attack": 157,
+    "defense": 75,
+    "magic_defense": 93,
+    "speed": 115
+   }
+  },
+  "be1ec2d1909a20f7": {
+   "pet_name": "卡卡虫",
+   "form_name": "火山附近的样子",
+   "types": [
+    "grass",
+    "fire"
+   ],
+   "base_stats": {
+    "hp": 62,
+    "attack": 69,
+    "magic_attack": 15,
+    "defense": 51,
+    "magic_defense": 49,
+    "speed": 104
+   }
+  },
+  "be594de4bad8372b": {
+   "pet_name": "暮星辰",
+   "form_name": "",
+   "types": [
+    "phantom",
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 81,
+    "attack": 35,
+    "magic_attack": 106,
+    "defense": 80,
+    "magic_defense": 105,
+    "speed": 125
+   }
+  },
+  "bf15d7aae0e692f2": {
+   "pet_name": "龙鱼",
+   "form_name": "",
+   "types": [
+    "water",
+    "dragon"
+   ],
+   "base_stats": {
+    "hp": 89,
+    "attack": 103,
+    "magic_attack": 109,
+    "defense": 100,
+    "magic_defense": 104,
+    "speed": 135
+   }
+  },
+  "bf689ba8e75bc943": {
+   "pet_name": "音速犬",
+   "form_name": "看守麦田的样子",
+   "types": [
+    "fire"
+   ],
+   "base_stats": {
+    "hp": 85,
+    "attack": 116,
+    "magic_attack": 38,
+    "defense": 101,
+    "magic_defense": 82,
+    "speed": 120
+   }
+  },
+  "bfdaefdd2625eb33": {
+   "pet_name": "飞飞钥",
+   "form_name": "",
+   "types": [
+    "machine",
+    "bug"
+   ],
+   "base_stats": {
+    "hp": 146,
+    "attack": 57,
+    "magic_attack": 101,
+    "defense": 94,
+    "magic_defense": 170,
+    "speed": 60
+   }
+  },
+  "c017f384048ad9fd": {
+   "pet_name": "哭哭菇",
+   "form_name": "",
+   "types": [
+    "phantom"
+   ],
+   "base_stats": {
+    "hp": 74,
+    "attack": 38,
+    "magic_attack": 41,
+    "defense": 30,
+    "magic_defense": 60,
+    "speed": 36
+   }
+  },
+  "c05b5c82d2709719": {
+   "pet_name": "画精灵",
+   "form_name": "",
+   "types": [
+    "normal"
+   ],
+   "base_stats": {
+    "hp": 61,
+    "attack": 32,
+    "magic_attack": 78,
+    "defense": 56,
+    "magic_defense": 72,
+    "speed": 72
+   }
+  },
+  "c0818441a818e8cb": {
+   "pet_name": "稻草守护者",
+   "form_name": "",
+   "types": [
+    "cute",
+    "fighting"
+   ],
+   "base_stats": {
+    "hp": 128,
+    "attack": 96,
+    "magic_attack": 96,
+    "defense": 121,
+    "magic_defense": 121,
+    "speed": 55
+   }
+  },
+  "c090d39a21824e49": {
+   "pet_name": "圣草迪莫",
+   "form_name": "",
+   "types": [
+    "light",
+    "grass"
+   ],
+   "base_stats": {
+    "hp": 132,
+    "attack": 80,
+    "magic_attack": 80,
+    "defense": 105,
+    "magic_defense": 105,
+    "speed": 92
+   }
+  },
+  "c09a16fd617f2589": {
+   "pet_name": "蹦蹦种子",
+   "form_name": "短毛球形态",
+   "types": [
+    "grass",
+    "poison"
+   ],
+   "base_stats": {
+    "hp": 57,
+    "attack": 62,
+    "magic_attack": 66,
+    "defense": 48,
+    "magic_defense": 67,
+    "speed": 48
+   }
+  },
+  "c09be523510351cb": {
+   "pet_name": "黑猫密探",
+   "form_name": "",
+   "types": [
+    "normal"
+   ],
+   "base_stats": {
+    "hp": 149,
+    "attack": 65,
+    "magic_attack": 143,
+    "defense": 90,
+    "magic_defense": 129,
+    "speed": 70
+   }
+  },
+  "c0b3cc1fc20c74f8": {
+   "pet_name": "淤泥乌泽",
+   "form_name": "",
+   "types": [
+    "ground",
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 124,
+    "attack": 138,
+    "magic_attack": 58,
+    "defense": 132,
+    "magic_defense": 108,
+    "speed": 95
+   }
+  },
+  "c0d0fe96931670d7": {
+   "pet_name": "魔眷鸟",
+   "form_name": "",
+   "types": [
+    "cute",
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 87,
+    "attack": 106,
+    "magic_attack": 29,
+    "defense": 94,
+    "magic_defense": 88,
+    "speed": 135
+   }
+  },
+  "c1a38946ba98ceb0": {
+   "pet_name": "仪式巨像",
+   "form_name": "",
+   "types": [
+    "ground",
+    "phantom"
+   ],
+   "base_stats": {
+    "hp": 106,
+    "attack": 84,
+    "magic_attack": 89,
+    "defense": 115,
+    "magic_defense": 119,
+    "speed": 85
+   }
+  },
+  "c248b97676add3f4": {
+   "pet_name": "椰浆布丁",
+   "form_name": "",
+   "types": [
+    "water",
+    "ice"
+   ],
+   "base_stats": {
+    "hp": 133,
+    "attack": 34,
+    "magic_attack": 89,
+    "defense": 81,
+    "magic_defense": 105,
+    "speed": 120
+   }
+  },
+  "c33fc727bf7c283a": {
+   "pet_name": "草衣虫",
+   "form_name": "",
+   "types": [
+    "bug",
+    "grass"
+   ],
+   "base_stats": {
+    "hp": 105,
+    "attack": 58,
+    "magic_attack": 62,
+    "defense": 72,
+    "magic_defense": 80,
+    "speed": 80
+   }
+  },
+  "c360f927f746757a": {
+   "pet_name": "里奥",
+   "form_name": "",
+   "types": [
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 79,
+    "attack": 65,
+    "magic_attack": 65,
+    "defense": 77,
+    "magic_defense": 50,
+    "speed": 75
+   }
+  },
+  "c386ee49f0307410": {
+   "pet_name": "碎晶蝎",
+   "form_name": "",
+   "types": [
+    "dark",
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 65,
+    "attack": 76,
+    "magic_attack": 70,
+    "defense": 71,
+    "magic_defense": 47,
+    "speed": 57
+   }
+  },
+  "c3981dc6a6d8f616": {
+   "pet_name": "蒲公英娃娃",
+   "form_name": "",
+   "types": [
+    "grass",
+    "cute"
+   ],
+   "base_stats": {
+    "hp": 111,
+    "attack": 123,
+    "magic_attack": 117,
+    "defense": 129,
+    "magic_defense": 97,
+    "speed": 65
+   }
+  },
+  "c43c4e217b05d83c": {
+   "pet_name": "星光狮",
+   "form_name": "月光能量的样子",
+   "types": [
+    "electric",
+    "light"
+   ],
+   "base_stats": {
+    "hp": 80,
+    "attack": 107,
+    "magic_attack": 95,
+    "defense": 90,
+    "magic_defense": 120,
+    "speed": 125
+   }
+  },
+  "c58242f46acf3990": {
+   "pet_name": "迷迷箱怪",
+   "form_name": "",
+   "types": [
+    "machine",
+    "phantom"
+   ],
+   "base_stats": {
+    "hp": 138,
+    "attack": 129,
+    "magic_attack": 129,
+    "defense": 153,
+    "magic_defense": 153,
+    "speed": 80
+   }
+  },
+  "c5af5d74a8467386": {
+   "pet_name": "棋契陛下",
+   "form_name": "白棋棋祈督分支",
+   "types": [
+    "fighting",
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 126,
+    "attack": 147,
+    "magic_attack": 147,
+    "defense": 143,
+    "magic_defense": 118,
+    "speed": 85
+   }
+  },
+  "c6a3257e5ab4064b": {
+   "pet_name": "女王蜂",
+   "form_name": "",
+   "types": [
+    "bug",
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 145,
+    "attack": 50,
+    "magic_attack": 45,
+    "defense": 42,
+    "magic_defense": 42,
+    "speed": 40
+   }
+  },
+  "c796e1acd8e970ed": {
+   "pet_name": "钻石蜗",
+   "form_name": "火山琉璃的样子",
+   "types": [
+    "light",
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 92,
+    "attack": 97,
+    "magic_attack": 101,
+    "defense": 128,
+    "magic_defense": 88,
+    "speed": 65
+   }
+  },
+  "c7971556376b5cbc": {
+   "pet_name": "迷你乌",
+   "form_name": "极夜的样子",
+   "types": [
+    "dark",
+    "ice"
+   ],
+   "base_stats": {
+    "hp": 128,
+    "attack": 126,
+    "magic_attack": 73,
+    "defense": 85,
+    "magic_defense": 46,
+    "speed": 40
+   }
+  },
+  "c8383b0c3ec04287": {
+   "pet_name": "圣火迪莫",
+   "form_name": "",
+   "types": [
+    "light",
+    "fire"
+   ],
+   "base_stats": {
+    "hp": 120,
+    "attack": 88,
+    "magic_attack": 88,
+    "defense": 105,
+    "magic_defense": 105,
+    "speed": 92
+   }
+  },
+  "c86694b866881e42": {
+   "pet_name": "落陨星兔",
+   "form_name": "",
+   "types": [
+    "phantom",
+    "ghost"
+   ],
+   "base_stats": {
+    "hp": 93,
+    "attack": 61,
+    "magic_attack": 125,
+    "defense": 87,
+    "magic_defense": 141,
+    "speed": 130
+   }
+  },
+  "c9d20fd155484051": {
+   "pet_name": "绿翼鸟",
+   "form_name": "",
+   "types": [
+    "cute",
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 52,
+    "attack": 63,
+    "magic_attack": 18,
+    "defense": 56,
+    "magic_defense": 53,
+    "speed": 81
+   }
+  },
+  "ca55a85abe83476c": {
+   "pet_name": "快鳍鱼",
+   "form_name": "",
+   "types": [
+    "water",
+    "dragon"
+   ],
+   "base_stats": {
+    "hp": 71,
+    "attack": 82,
+    "magic_attack": 87,
+    "defense": 80,
+    "magic_defense": 83,
+    "speed": 108
+   }
+  },
+  "caab676b14da3929": {
+   "pet_name": "火花",
+   "form_name": "",
+   "types": [
+    "fire"
+   ],
+   "base_stats": {
+    "hp": 70,
+    "attack": 84,
+    "magic_attack": 37,
+    "defense": 56,
+    "magic_defense": 43,
+    "speed": 78
+   }
+  },
+  "cb01586c9984f6eb": {
+   "pet_name": "果冻",
+   "form_name": "",
+   "types": [
+    "water"
+   ],
+   "base_stats": {
+    "hp": 81,
+    "attack": 26,
+    "magic_attack": 81,
+    "defense": 75,
+    "magic_defense": 78,
+    "speed": 96
+   }
+  },
+  "cb493b1beabbaed7": {
+   "pet_name": "翼龙",
+   "form_name": "",
+   "types": [
+    "dragon",
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 83,
+    "attack": 114,
+    "magic_attack": 31,
+    "defense": 91,
+    "magic_defense": 79,
+    "speed": 115
+   }
+  },
+  "cb91cdc2c87f6a29": {
+   "pet_name": "高帽鹬者",
+   "form_name": "",
+   "types": [
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 96,
+    "attack": 106,
+    "magic_attack": 106,
+    "defense": 119,
+    "magic_defense": 93,
+    "speed": 115
+   }
+  },
+  "cc082315988efb6b": {
+   "pet_name": "晶石蜗",
+   "form_name": "莲花刚玉的样子",
+   "types": [
+    "light",
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 94,
+    "attack": 97,
+    "magic_attack": 101,
+    "defense": 137,
+    "magic_defense": 91,
+    "speed": 65
+   }
+  },
+  "cc240889974e7ca2": {
+   "pet_name": "格兰球",
+   "form_name": "",
+   "types": [
+    "grass"
+   ],
+   "base_stats": {
+    "hp": 108,
+    "attack": 52,
+    "magic_attack": 124,
+    "defense": 80,
+    "magic_defense": 112,
+    "speed": 60
+   }
+  },
+  "cc4a24d655e1a504": {
+   "pet_name": "风铃鲨",
+   "form_name": "",
+   "types": [
+    "water",
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 54,
+    "attack": 59,
+    "magic_attack": 59,
+    "defense": 63,
+    "magic_defense": 63,
+    "speed": 75
+   }
+  },
+  "cca845b6ce367f73": {
+   "pet_name": "小鼠獭",
+   "form_name": "",
+   "types": [
+    "normal",
+    "water"
+   ],
+   "base_stats": {
+    "hp": 73,
+    "attack": 57,
+    "magic_attack": 57,
+    "defense": 60,
+    "magic_defense": 60,
+    "speed": 48
+   }
+  },
+  "ccc0f1d500441422": {
+   "pet_name": "圣水守护",
+   "form_name": "",
+   "types": [
+    "water"
+   ],
+   "base_stats": {
+    "hp": 125,
+    "attack": 67,
+    "magic_attack": 141,
+    "defense": 104,
+    "magic_defense": 145,
+    "speed": 85
+   }
+  },
+  "cd1c033a37b286f6": {
+   "pet_name": "雪蛮人",
+   "form_name": "",
+   "types": [
+    "ice"
+   ],
+   "base_stats": {
+    "hp": 130,
+    "attack": 139,
+    "magic_attack": 63,
+    "defense": 111,
+    "magic_defense": 83,
+    "speed": 48
+   }
+  },
+  "cdb0d3fcba4dcce3": {
+   "pet_name": "棋齐垒",
+   "form_name": "黑子",
+   "types": [
+    "fighting",
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 89,
+    "attack": 94,
+    "magic_attack": 38,
+    "defense": 116,
+    "magic_defense": 77,
+    "speed": 75
+   }
+  },
+  "cdded0c74ba1d162": {
+   "pet_name": "暗夜颅主",
+   "form_name": "",
+   "types": [
+    "ghost"
+   ],
+   "base_stats": {
+    "hp": 117,
+    "attack": 5,
+    "magic_attack": 66,
+    "defense": 95,
+    "magic_defense": 112,
+    "speed": 80
+   }
+  },
+  "cf52fe11759c4c35": {
+   "pet_name": "离心舞者",
+   "form_name": "",
+   "types": [
+    "phantom",
+    "machine"
+   ],
+   "base_stats": {
+    "hp": 114,
+    "attack": 50,
+    "magic_attack": 110,
+    "defense": 77,
+    "magic_defense": 120,
+    "speed": 125
+   }
+  },
+  "cfea59992c14e81d": {
+   "pet_name": "棋契陛下",
+   "form_name": "白棋棋齐垒分支",
+   "types": [
+    "fighting",
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 89,
+    "attack": 157,
+    "magic_attack": 80,
+    "defense": 179,
+    "magic_defense": 125,
+    "speed": 75
+   }
+  },
+  "cff12bef364a95c0": {
+   "pet_name": "圣冠布鲁斯",
+   "form_name": "",
+   "types": [
+    "ice"
+   ],
+   "base_stats": {
+    "hp": 73,
+    "attack": 103,
+    "magic_attack": 28,
+    "defense": 114,
+    "magic_defense": 88,
+    "speed": 90
+   }
+  },
+  "d000ad29741b48cd": {
+   "pet_name": "抹茶布丁",
+   "form_name": "",
+   "types": [
+    "water",
+    "grass"
+   ],
+   "base_stats": {
+    "hp": 101,
+    "attack": 32,
+    "magic_attack": 101,
+    "defense": 94,
+    "magic_defense": 98,
+    "speed": 120
+   }
+  },
+  "d04d8ee9bdad0de8": {
+   "pet_name": "十字蛙",
+   "form_name": "",
+   "types": [
+    "water"
+   ],
+   "base_stats": {
+    "hp": 91,
+    "attack": 115,
+    "magic_attack": 48,
+    "defense": 93,
+    "magic_defense": 70,
+    "speed": 88
+   }
+  },
+  "d05e2676a8dbb066": {
+   "pet_name": "炮米花",
+   "form_name": "",
+   "types": [
+    "grass",
+    "fire"
+   ],
+   "base_stats": {
+    "hp": 115,
+    "attack": 99,
+    "magic_attack": 100,
+    "defense": 110,
+    "magic_defense": 110,
+    "speed": 75
+   }
+  },
+  "d10e5c76b66c97ed": {
+   "pet_name": "鸭吉吉",
+   "form_name": "等一等鸭",
+   "types": [
+    "normal"
+   ],
+   "base_stats": {
+    "hp": 137,
+    "attack": 35,
+    "magic_attack": 94,
+    "defense": 46,
+    "magic_defense": 57,
+    "speed": 100
+   }
+  },
+  "d138111724e711c0": {
+   "pet_name": "叶冕魔力猫",
+   "form_name": "",
+   "types": [
+    "grass"
+   ],
+   "base_stats": {
+    "hp": 108,
+    "attack": 127,
+    "magic_attack": 127,
+    "defense": 81,
+    "magic_defense": 151,
+    "speed": 55
+   }
+  },
+  "d190a957f54e794f": {
+   "pet_name": "圣剑-Ⅹ",
+   "form_name": "",
+   "types": [
+    "machine"
+   ],
+   "base_stats": {
+    "hp": 174,
+    "attack": 144,
+    "magic_attack": 139,
+    "defense": 173,
+    "magic_defense": 173,
+    "speed": 65
+   }
+  },
+  "d257c94ceef185b9": {
+   "pet_name": "千棘盔",
+   "form_name": "磨损的样子",
+   "types": [
+    "water",
+    "poison"
+   ],
+   "base_stats": {
+    "hp": 117,
+    "attack": 41,
+    "magic_attack": 100,
+    "defense": 74,
+    "magic_defense": 107,
+    "speed": 105
+   }
+  },
+  "d2fe87c2414096b0": {
+   "pet_name": "岚鸟",
+   "form_name": "夏天的样子",
+   "types": [
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 99,
+    "attack": 133,
+    "magic_attack": 54,
+    "defense": 96,
+    "magic_defense": 69,
+    "speed": 115
+   }
+  },
+  "d3348f3feefe3ca5": {
+   "pet_name": "雪豆丁",
+   "form_name": "",
+   "types": [
+    "ice"
+   ],
+   "base_stats": {
+    "hp": 97,
+    "attack": 104,
+    "magic_attack": 47,
+    "defense": 83,
+    "magic_defense": 62,
+    "speed": 36
+   }
+  },
+  "d39701af1fc1f902": {
+   "pet_name": "流浪鼠",
+   "form_name": "搬运果实的样子",
+   "types": [
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 103,
+    "attack": 46,
+    "magic_attack": 116,
+    "defense": 92,
+    "magic_defense": 122,
+    "speed": 115
+   }
+  },
+  "d3d55f44498789f9": {
+   "pet_name": "地底银鳞",
+   "form_name": "",
+   "types": [
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 80,
+    "attack": 42,
+    "magic_attack": 98,
+    "defense": 66,
+    "magic_defense": 96,
+    "speed": 96
+   }
+  },
+  "d4084d05df908fcc": {
+   "pet_name": "黑手浣熊",
+   "form_name": "",
+   "types": [
+    "dark"
+   ],
+   "base_stats": {
+    "hp": 97,
+    "attack": 116,
+    "magic_attack": 110,
+    "defense": 124,
+    "magic_defense": 115,
+    "speed": 120
+   }
+  },
+  "d47b822d9c9ad7b4": {
+   "pet_name": "蹦床松鼠",
+   "form_name": "",
+   "types": [
+    "normal"
+   ],
+   "base_stats": {
+    "hp": 114,
+    "attack": 84,
+    "magic_attack": 79,
+    "defense": 111,
+    "magic_defense": 87,
+    "speed": 80
+   }
+  },
+  "d4c305a6549bac43": {
+   "pet_name": "奔波鼠",
+   "form_name": "搬运果实的样子",
+   "types": [
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 82,
+    "attack": 37,
+    "magic_attack": 93,
+    "defense": 74,
+    "magic_defense": 98,
+    "speed": 92
+   }
+  },
+  "d4d7abffdfb907e5": {
+   "pet_name": "烟花团",
+   "form_name": "",
+   "types": [
+    "fire",
+    "poison"
+   ],
+   "base_stats": {
+    "hp": 76,
+    "attack": 44,
+    "magic_attack": 103,
+    "defense": 59,
+    "magic_defense": 89,
+    "speed": 76
+   }
+  },
+  "d5071d51080f1c30": {
+   "pet_name": "伊贝儿",
+   "form_name": "",
+   "types": [
+    "grass"
+   ],
+   "base_stats": {
+    "hp": 94,
+    "attack": 73,
+    "magic_attack": 72,
+    "defense": 88,
+    "magic_defense": 88,
+    "speed": 72
+   }
+  },
+  "d50b2a740c98e0a0": {
+   "pet_name": "记忆石",
+   "form_name": "",
+   "types": [
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 112,
+    "attack": 108,
+    "magic_attack": 97,
+    "defense": 141,
+    "magic_defense": 79,
+    "speed": 70
+   }
+  },
+  "d543da591fa85950": {
+   "pet_name": "雪灵兽",
+   "form_name": "",
+   "types": [
+    "ice"
+   ],
+   "base_stats": {
+    "hp": 62,
+    "attack": 66,
+    "magic_attack": 24,
+    "defense": 67,
+    "magic_defense": 62,
+    "speed": 75
+   }
+  },
+  "d636febef35360ae": {
+   "pet_name": "晶石蜗",
+   "form_name": "蓝锥矿的样子",
+   "types": [
+    "light",
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 99,
+    "attack": 97,
+    "magic_attack": 107,
+    "defense": 124,
+    "magic_defense": 91,
+    "speed": 65
+   }
+  },
+  "d63e0661615afd3e": {
+   "pet_name": "焰米龙",
+   "form_name": "",
+   "types": [
+    "fire",
+    "bug"
+   ],
+   "base_stats": {
+    "hp": 63,
+    "attack": 92,
+    "magic_attack": 23,
+    "defense": 96,
+    "magic_defense": 96,
+    "speed": 84
+   }
+  },
+  "d64e807c18ed7af9": {
+   "pet_name": "绒仙子",
+   "form_name": "",
+   "types": [
+    "light",
+    "bug"
+   ],
+   "base_stats": {
+    "hp": 96,
+    "attack": 101,
+    "magic_attack": 104,
+    "defense": 81,
+    "magic_defense": 133,
+    "speed": 115
+   }
+  },
+  "d728e89e8c8f23d0": {
+   "pet_name": "火尾战士",
+   "form_name": "",
+   "types": [
+    "fire"
+   ],
+   "base_stats": {
+    "hp": 84,
+    "attack": 63,
+    "magic_attack": 11,
+    "defense": 88,
+    "magic_defense": 74,
+    "speed": 52
+   }
+  },
+  "d7805de3c2682ca9": {
+   "pet_name": "小丑公爵",
+   "form_name": "",
+   "types": [
+    "dark"
+   ],
+   "base_stats": {
+    "hp": 111,
+    "attack": 145,
+    "magic_attack": 147,
+    "defense": 82,
+    "magic_defense": 124,
+    "speed": 120
+   }
+  },
+  "d7eaace2459deceb": {
+   "pet_name": "鄙目鹬",
+   "form_name": "",
+   "types": [
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 77,
+    "attack": 79,
+    "magic_attack": 79,
+    "defense": 90,
+    "magic_defense": 70,
+    "speed": 92
+   }
+  },
+  "d8197137fdabf5bc": {
+   "pet_name": "闪电鳗鱼",
+   "form_name": "",
+   "types": [
+    "electric",
+    "water"
+   ],
+   "base_stats": {
+    "hp": 85,
+    "attack": 115,
+    "magic_attack": 115,
+    "defense": 104,
+    "magic_defense": 112,
+    "speed": 115
+   }
+  },
+  "d88f67af20094e23": {
+   "pet_name": "嗜波螺",
+   "form_name": "",
+   "types": [
+    "ground",
+    "water"
+   ],
+   "base_stats": {
+    "hp": 112,
+    "attack": 98,
+    "magic_attack": 98,
+    "defense": 146,
+    "magic_defense": 110,
+    "speed": 70
+   }
+  },
+  "d921f6612160df3b": {
+   "pet_name": "小星光",
+   "form_name": "月光能量的样子",
+   "types": [
+    "electric",
+    "light"
+   ],
+   "base_stats": {
+    "hp": 64,
+    "attack": 85,
+    "magic_attack": 76,
+    "defense": 72,
+    "magic_defense": 96,
+    "speed": 100
+   }
+  },
+  "d96ddf1d92ec4dad": {
+   "pet_name": "犀角鸟",
+   "form_name": "",
+   "types": [
+    "light"
+   ],
+   "base_stats": {
+    "hp": 63,
+    "attack": 88,
+    "magic_attack": 40,
+    "defense": 67,
+    "magic_defense": 44,
+    "speed": 66
+   }
+  },
+  "da12e38791320615": {
+   "pet_name": "翠顶夫人",
+   "form_name": "",
+   "types": [
+    "flying",
+    "water"
+   ],
+   "base_stats": {
+    "hp": 125,
+    "attack": 95,
+    "magic_attack": 86,
+    "defense": 138,
+    "magic_defense": 97,
+    "speed": 115
+   }
+  },
+  "da194b866ad7d59e": {
+   "pet_name": "风暴战犬",
+   "form_name": "看守麦田的样子",
+   "types": [
+    "fire"
+   ],
+   "base_stats": {
+    "hp": 85,
+    "attack": 116,
+    "magic_attack": 38,
+    "defense": 101,
+    "magic_defense": 82,
+    "speed": 120
+   }
+  },
+  "da25f13b55df3666": {
+   "pet_name": "咬咬小子",
+   "form_name": "",
+   "types": [
+    "machine"
+   ],
+   "base_stats": {
+    "hp": 102,
+    "attack": 102,
+    "magic_attack": 17,
+    "defense": 48,
+    "magic_defense": 92,
+    "speed": 76
+   }
+  },
+  "da32bf4fbed737e2": {
+   "pet_name": "绅士鸡",
+   "form_name": "",
+   "types": [
+    "fire",
+    "fighting"
+   ],
+   "base_stats": {
+    "hp": 112,
+    "attack": 120,
+    "magic_attack": 120,
+    "defense": 102,
+    "magic_defense": 87,
+    "speed": 110
+   }
+  },
+  "da336f4bc4352f45": {
+   "pet_name": "画像守护",
+   "form_name": "",
+   "types": [
+    "normal"
+   ],
+   "base_stats": {
+    "hp": 81,
+    "attack": 42,
+    "magic_attack": 104,
+    "defense": 75,
+    "magic_defense": 96,
+    "speed": 96
+   }
+  },
+  "daba37e2e1ef556f": {
+   "pet_name": "獠牙猪",
+   "form_name": "",
+   "types": [
+    "ice",
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 123,
+    "attack": 119,
+    "magic_attack": 41,
+    "defense": 110,
+    "magic_defense": 101,
+    "speed": 85
+   }
+  },
+  "dadec818c9beee9e": {
+   "pet_name": "陨星虫",
+   "form_name": "",
+   "types": [
+    "bug"
+   ],
+   "base_stats": {
+    "hp": 81,
+    "attack": 78,
+    "magic_attack": 78,
+    "defense": 76,
+    "magic_defense": 96,
+    "speed": 100
+   }
+  },
+  "daf26ead2f535069": {
+   "pet_name": "墨鱿士",
+   "form_name": "",
+   "types": [
+    "ghost"
+   ],
+   "base_stats": {
+    "hp": 103,
+    "attack": 97,
+    "magic_attack": 42,
+    "defense": 105,
+    "magic_defense": 79,
+    "speed": 56
+   }
+  },
+  "dafc596428b95328": {
+   "pet_name": "壳乙螺",
+   "form_name": "",
+   "types": [
+    "water",
+    "cute"
+   ],
+   "base_stats": {
+    "hp": 91,
+    "attack": 89,
+    "magic_attack": 94,
+    "defense": 72,
+    "magic_defense": 107,
+    "speed": 72
+   }
+  },
+  "dc441b5e7a91c27e": {
+   "pet_name": "伊雷龙",
+   "form_name": "",
+   "types": [
+    "dragon"
+   ],
+   "base_stats": {
+    "hp": 90,
+    "attack": 73,
+    "magic_attack": 152,
+    "defense": 55,
+    "magic_defense": 79,
+    "speed": 72
+   }
+  },
+  "dcdfa7e0118c356c": {
+   "pet_name": "酷拉",
+   "form_name": "",
+   "types": [
+    "electric"
+   ],
+   "base_stats": {
+    "hp": 83,
+    "attack": 100,
+    "magic_attack": 100,
+    "defense": 78,
+    "magic_defense": 97,
+    "speed": 125
+   }
+  },
+  "dd065fe63696c3da": {
+   "pet_name": "乌拉塔",
+   "form_name": "极昼的样子",
+   "types": [
+    "dark",
+    "fire"
+   ],
+   "base_stats": {
+    "hp": 134,
+    "attack": 158,
+    "magic_attack": 82,
+    "defense": 116,
+    "magic_defense": 70,
+    "speed": 55
+   }
+  },
+  "dd4ff5789f9d7f17": {
+   "pet_name": "燕尾獭",
+   "form_name": "",
+   "types": [
+    "normal",
+    "water"
+   ],
+   "base_stats": {
+    "hp": 97,
+    "attack": 77,
+    "magic_attack": 77,
+    "defense": 81,
+    "magic_defense": 81,
+    "speed": 64
+   }
+  },
+  "dd52a6c7deda06d4": {
+   "pet_name": "裘力",
+   "form_name": "",
+   "types": [
+    "poison"
+   ],
+   "base_stats": {
+    "hp": 59,
+    "attack": 74,
+    "magic_attack": 67,
+    "defense": 52,
+    "magic_defense": 64,
+    "speed": 100
+   }
+  },
+  "dd68d0b20d8e35fd": {
+   "pet_name": "海枝枝",
+   "form_name": "杏黄百合",
+   "types": [
+    "water",
+    "ghost"
+   ],
+   "base_stats": {
+    "hp": 91,
+    "attack": 48,
+    "magic_attack": 125,
+    "defense": 104,
+    "magic_defense": 129,
+    "speed": 110
+   }
+  },
+  "ddb6121961460a34": {
+   "pet_name": "螺旋帕帕",
+   "form_name": "",
+   "types": [
+    "machine",
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 88,
+    "attack": 55,
+    "magic_attack": 8,
+    "defense": 79,
+    "magic_defense": 67,
+    "speed": 80
+   }
+  },
+  "ddc1a51861327792": {
+   "pet_name": "钻石蜗",
+   "form_name": "西瓜碧玺的样子",
+   "types": [
+    "light",
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 93,
+    "attack": 96,
+    "magic_attack": 101,
+    "defense": 124,
+    "magic_defense": 91,
+    "speed": 65
+   }
+  },
+  "de53e10ac1901e1a": {
+   "pet_name": "电企鹅",
+   "form_name": "",
+   "types": [
+    "ice",
+    "electric"
+   ],
+   "base_stats": {
+    "hp": 94,
+    "attack": 56,
+    "magic_attack": 126,
+    "defense": 73,
+    "magic_defense": 109,
+    "speed": 125
+   }
+  },
+  "de776f19a06e3b49": {
+   "pet_name": "幻灵菇",
+   "form_name": "",
+   "types": [
+    "ghost",
+    "grass"
+   ],
+   "base_stats": {
+    "hp": 89,
+    "attack": 79,
+    "magic_attack": 79,
+    "defense": 83,
+    "magic_defense": 109,
+    "speed": 60
+   }
+  },
+  "df1aed1fd2d0c713": {
+   "pet_name": "风暴战犬",
+   "form_name": "",
+   "types": [
+    "fire"
+   ],
+   "base_stats": {
+    "hp": 85,
+    "attack": 116,
+    "magic_attack": 38,
+    "defense": 101,
+    "magic_defense": 82,
+    "speed": 120
+   }
+  },
+  "df6e59386ef02d70": {
+   "pet_name": "棋绮后",
+   "form_name": "白子",
+   "types": [
+    "fighting",
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 93,
+    "attack": 84,
+    "magic_attack": 84,
+    "defense": 82,
+    "magic_defense": 75,
+    "speed": 90
+   }
+  },
+  "df786c260a1fa90e": {
+   "pet_name": "刺盔虫",
+   "form_name": "磨损的样子",
+   "types": [
+    "water",
+    "poison"
+   ],
+   "base_stats": {
+    "hp": 94,
+    "attack": 33,
+    "magic_attack": 80,
+    "defense": 59,
+    "magic_defense": 85,
+    "speed": 84
+   }
+  },
+  "dfa2639a54c89878": {
+   "pet_name": "遁地鼠",
+   "form_name": "枯水期的样子",
+   "types": [
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 110,
+    "attack": 119,
+    "magic_attack": 51,
+    "defense": 121,
+    "magic_defense": 85,
+    "speed": 110
+   }
+  },
+  "e0223a2fe715bdde": {
+   "pet_name": "小剪影",
+   "form_name": "",
+   "types": [
+    "ghost"
+   ],
+   "base_stats": {
+    "hp": 98,
+    "attack": 114,
+    "magic_attack": 44,
+    "defense": 84,
+    "magic_defense": 66,
+    "speed": 96
+   }
+  },
+  "e04374681cad1a39": {
+   "pet_name": "罗隐",
+   "form_name": "",
+   "types": [
+    "ground",
+    "dark"
+   ],
+   "base_stats": {
+    "hp": 107,
+    "attack": 159,
+    "magic_attack": 78,
+    "defense": 112,
+    "magic_defense": 70,
+    "speed": 75
+   }
+  },
+  "e093440a25a82440": {
+   "pet_name": "摇铃魔偶",
+   "form_name": "",
+   "types": [
+    "ghost"
+   ],
+   "base_stats": {
+    "hp": 141,
+    "attack": 55,
+    "magic_attack": 131,
+    "defense": 110,
+    "magic_defense": 144,
+    "speed": 95
+   }
+  },
+  "e097095bfe24a355": {
+   "pet_name": "幽铃",
+   "form_name": "",
+   "types": [
+    "ghost"
+   ],
+   "base_stats": {
+    "hp": 113,
+    "attack": 44,
+    "magic_attack": 104,
+    "defense": 88,
+    "magic_defense": 115,
+    "speed": 76
+   }
+  },
+  "e0dd72f80fc52e8b": {
+   "pet_name": "雪娃娃",
+   "form_name": "",
+   "types": [
+    "ice"
+   ],
+   "base_stats": {
+    "hp": 56,
+    "attack": 67,
+    "magic_attack": 67,
+    "defense": 63,
+    "magic_defense": 63,
+    "speed": 69
+   }
+  },
+  "e16c9551afba9202": {
+   "pet_name": "圣代甜甜",
+   "form_name": "樱桃巧克力口味",
+   "types": [
+    "ice"
+   ],
+   "base_stats": {
+    "hp": 119,
+    "attack": 112,
+    "magic_attack": 119,
+    "defense": 70,
+    "magic_defense": 92,
+    "speed": 100
+   }
+  },
+  "e171f2ec4ed111f1": {
+   "pet_name": "燃薪虫",
+   "form_name": "",
+   "types": [
+    "fire",
+    "grass"
+   ],
+   "base_stats": {
+    "hp": 135,
+    "attack": 120,
+    "magic_attack": 48,
+    "defense": 103,
+    "magic_defense": 73,
+    "speed": 100
+   }
+  },
+  "e20bd26b523044ed": {
+   "pet_name": "霜翼领主",
+   "form_name": "秋天的样子",
+   "types": [
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 90,
+    "attack": 141,
+    "magic_attack": 50,
+    "defense": 98,
+    "magic_defense": 85,
+    "speed": 115
+   }
+  },
+  "e23b45d96ee09ce8": {
+   "pet_name": "乌达",
+   "form_name": "极夜的样子",
+   "types": [
+    "dark",
+    "ice"
+   ],
+   "base_stats": {
+    "hp": 96,
+    "attack": 95,
+    "magic_attack": 55,
+    "defense": 64,
+    "magic_defense": 34,
+    "speed": 30
+   }
+  },
+  "e2f3f6ad771c9583": {
+   "pet_name": "琉璃君主",
+   "form_name": "",
+   "types": [
+    "water",
+    "poison"
+   ],
+   "base_stats": {
+    "hp": 141,
+    "attack": 40,
+    "magic_attack": 89,
+    "defense": 93,
+    "magic_defense": 136,
+    "speed": 95
+   }
+  },
+  "e301d5be867ee341": {
+   "pet_name": "空空颅",
+   "form_name": "",
+   "types": [
+    "ghost"
+   ],
+   "base_stats": {
+    "hp": 70,
+    "attack": 7,
+    "magic_attack": 37,
+    "defense": 54,
+    "magic_defense": 64,
+    "speed": 48
+   }
+  },
+  "e370a4a275a6d38d": {
+   "pet_name": "岚鸟",
+   "form_name": "本来的样子",
+   "types": [
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 90,
+    "attack": 128,
+    "magic_attack": 55,
+    "defense": 108,
+    "magic_defense": 74,
+    "speed": 115
+   }
+  },
+  "e3d25483e63f6bab": {
+   "pet_name": "棋骑士",
+   "form_name": "黑子",
+   "types": [
+    "fighting",
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 83,
+    "attack": 121,
+    "magic_attack": 43,
+    "defense": 84,
+    "magic_defense": 66,
+    "speed": 125
+   }
+  },
+  "e3e10c4c272413ed": {
+   "pet_name": "苞米仔",
+   "form_name": "",
+   "types": [
+    "grass",
+    "fire"
+   ],
+   "base_stats": {
+    "hp": 92,
+    "attack": 79,
+    "magic_attack": 80,
+    "defense": 88,
+    "magic_defense": 88,
+    "speed": 60
+   }
+  },
+  "e40cb3af3ff5e102": {
+   "pet_name": "紫夜",
+   "form_name": "",
+   "types": [
+    "dark"
+   ],
+   "base_stats": {
+    "hp": 80,
+    "attack": 92,
+    "magic_attack": 84,
+    "defense": 83,
+    "magic_defense": 68,
+    "speed": 92
+   }
+  },
+  "e4aa45c81f60ca81": {
+   "pet_name": "点点",
+   "form_name": "",
+   "types": [
+    "cute"
+   ],
+   "base_stats": {
+    "hp": 94,
+    "attack": 41,
+    "magic_attack": 84,
+    "defense": 56,
+    "magic_defense": 94,
+    "speed": 80
+   }
+  },
+  "e64bf08a3332ded8": {
+   "pet_name": "武者鸡",
+   "form_name": "",
+   "types": [
+    "fire",
+    "fighting"
+   ],
+   "base_stats": {
+    "hp": 116,
+    "attack": 137,
+    "magic_attack": 66,
+    "defense": 111,
+    "magic_defense": 70,
+    "speed": 95
+   }
+  },
+  "e6676fe3f43004cc": {
+   "pet_name": "卡卡虫",
+   "form_name": "沙地附近的样子",
+   "types": [
+    "grass",
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 58,
+    "attack": 56,
+    "magic_attack": 16,
+    "defense": 74,
+    "magic_defense": 57,
+    "speed": 100
+   }
+  },
+  "e6b2a99baef67d10": {
+   "pet_name": "幽影树",
+   "form_name": "",
+   "types": [
+    "ghost",
+    "grass"
+   ],
+   "base_stats": {
+    "hp": 111,
+    "attack": 96,
+    "magic_attack": 96,
+    "defense": 65,
+    "magic_defense": 123,
+    "speed": 80
+   }
+  },
+  "e7148648b97e1f4f": {
+   "pet_name": "乐乐鲨",
+   "form_name": "",
+   "types": [
+    "water"
+   ],
+   "base_stats": {
+    "hp": 98,
+    "attack": 94,
+    "magic_attack": 37,
+    "defense": 96,
+    "magic_defense": 70,
+    "speed": 76
+   }
+  },
+  "e74f0390c696b3d4": {
+   "pet_name": "帕尔萨斯",
+   "form_name": "",
+   "types": [
+    "dark"
+   ],
+   "base_stats": {
+    "hp": 104,
+    "attack": 102,
+    "magic_attack": 46,
+    "defense": 105,
+    "magic_defense": 70,
+    "speed": 80
+   }
+  },
+  "e7a84ffd6a6441f3": {
+   "pet_name": "花魁蜂后",
+   "form_name": "",
+   "types": [
+    "bug",
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 145,
+    "attack": 54,
+    "magic_attack": 49,
+    "defense": 45,
+    "magic_defense": 45,
+    "speed": 44
+   }
+  },
+  "e7b05e7a3577e7ed": {
+   "pet_name": "铃兰羊",
+   "form_name": "",
+   "types": [
+    "ghost"
+   ],
+   "base_stats": {
+    "hp": 89,
+    "attack": 89,
+    "magic_attack": 39,
+    "defense": 96,
+    "magic_defense": 65,
+    "speed": 88
+   }
+  },
+  "e8d1881cfdbff640": {
+   "pet_name": "足尖元件",
+   "form_name": "",
+   "types": [
+    "phantom",
+    "machine"
+   ],
+   "base_stats": {
+    "hp": 91,
+    "attack": 40,
+    "magic_attack": 88,
+    "defense": 62,
+    "magic_defense": 96,
+    "speed": 100
+   }
+  },
+  "e9755636345dd85d": {
+   "pet_name": "伊兰亚龙",
+   "form_name": "",
+   "types": [
+    "dragon"
+   ],
+   "base_stats": {
+    "hp": 112,
+    "attack": 91,
+    "magic_attack": 190,
+    "defense": 69,
+    "magic_defense": 99,
+    "speed": 90
+   }
+  },
+  "e977b6bc303cb7b8": {
+   "pet_name": "秩序鱿墨",
+   "form_name": "",
+   "types": [
+    "ghost",
+    "cute"
+   ],
+   "base_stats": {
+    "hp": 78,
+    "attack": 120,
+    "magic_attack": 39,
+    "defense": 124,
+    "magic_defense": 113,
+    "speed": 130
+   }
+  },
+  "e9874f4e1eedc5f2": {
+   "pet_name": "咔咔雀",
+   "form_name": "",
+   "types": [
+    "flying",
+    "normal"
+   ],
+   "base_stats": {
+    "hp": 78,
+    "attack": 91,
+    "magic_attack": 88,
+    "defense": 81,
+    "magic_defense": 71,
+    "speed": 96
+   }
+  },
+  "ea0ff2891ad69513": {
+   "pet_name": "灵狐",
+   "form_name": "",
+   "types": [
+    "fire",
+    "ice"
+   ],
+   "base_stats": {
+    "hp": 69,
+    "attack": 52,
+    "magic_attack": 52,
+    "defense": 50,
+    "magic_defense": 64,
+    "speed": 60
+   }
+  },
+  "ea3384131fb5eeea": {
+   "pet_name": "圣代甜甜",
+   "form_name": "蓝莓抹茶口味",
+   "types": [
+    "ice"
+   ],
+   "base_stats": {
+    "hp": 121,
+    "attack": 100,
+    "magic_attack": 101,
+    "defense": 86,
+    "magic_defense": 92,
+    "speed": 105
+   }
+  },
+  "ea39250f914272b6": {
+   "pet_name": "鸭吉吉国王",
+   "form_name": "燃了鸭",
+   "types": [
+    "normal"
+   ],
+   "base_stats": {
+    "hp": 108,
+    "attack": 150,
+    "magic_attack": 73,
+    "defense": 105,
+    "magic_defense": 69,
+    "speed": 115
+   }
+  },
+  "ea406b3d72e1508e": {
+   "pet_name": "寒音蛇",
+   "form_name": "",
+   "types": [
+    "cute",
+    "poison"
+   ],
+   "base_stats": {
+    "hp": 106,
+    "attack": 87,
+    "magic_attack": 87,
+    "defense": 80,
+    "magic_defense": 114,
+    "speed": 100
+   }
+  },
+  "ea7da86a71103be6": {
+   "pet_name": "雪影冰灵",
+   "form_name": "",
+   "types": [
+    "ice",
+    "cute"
+   ],
+   "base_stats": {
+    "hp": 130,
+    "attack": 120,
+    "magic_attack": 114,
+    "defense": 66,
+    "magic_defense": 130,
+    "speed": 90
+   }
+  },
+  "eacf90dac161ec83": {
+   "pet_name": "加尔",
+   "form_name": "",
+   "types": [
+    "normal",
+    "cute"
+   ],
+   "base_stats": {
+    "hp": 103,
+    "attack": 36,
+    "magic_attack": 94,
+    "defense": 84,
+    "magic_defense": 124,
+    "speed": 110
+   }
+  },
+  "eb6de9759148d998": {
+   "pet_name": "铆钉毛毛",
+   "form_name": "",
+   "types": [
+    "cute",
+    "poison"
+   ],
+   "base_stats": {
+    "hp": 76,
+    "attack": 80,
+    "magic_attack": 21,
+    "defense": 87,
+    "magic_defense": 76,
+    "speed": 100
+   }
+  },
+  "ebab5340681eed69": {
+   "pet_name": "伊贝粉粉",
+   "form_name": "",
+   "types": [
+    "grass"
+   ],
+   "base_stats": {
+    "hp": 117,
+    "attack": 91,
+    "magic_attack": 89,
+    "defense": 110,
+    "magic_defense": 110,
+    "speed": 90
+   }
+  },
+  "ebc78c1d3485f1ff": {
+   "pet_name": "紫翎鹰",
+   "form_name": "",
+   "types": [
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 94,
+    "attack": 74,
+    "magic_attack": 71,
+    "defense": 69,
+    "magic_defense": 88,
+    "speed": 100
+   }
+  },
+  "ebde280b854b6c1e": {
+   "pet_name": "蹦蹦果",
+   "form_name": "象牙球形态",
+   "types": [
+    "grass",
+    "poison"
+   ],
+   "base_stats": {
+    "hp": 99,
+    "attack": 100,
+    "magic_attack": 110,
+    "defense": 73,
+    "magic_defense": 106,
+    "speed": 90
+   }
+  },
+  "ec575735b0d54f50": {
+   "pet_name": "卡拉波斯",
+   "form_name": "",
+   "types": [
+    "dark"
+   ],
+   "base_stats": {
+    "hp": 117,
+    "attack": 81,
+    "magic_attack": 23,
+    "defense": 82,
+    "magic_defense": 68,
+    "speed": 85
+   }
+  },
+  "ed7215203b866b4f": {
+   "pet_name": "朔夜伊芙",
+   "form_name": "",
+   "types": [
+    "dark"
+   ],
+   "base_stats": {
+    "hp": 100,
+    "attack": 115,
+    "magic_attack": 105,
+    "defense": 104,
+    "magic_defense": 85,
+    "speed": 115
+   }
+  },
+  "edbf2561c1914b09": {
+   "pet_name": "魔草巫灵",
+   "form_name": "",
+   "types": [
+    "grass",
+    "phantom"
+   ],
+   "base_stats": {
+    "hp": 109,
+    "attack": 48,
+    "magic_attack": 120,
+    "defense": 115,
+    "magic_defense": 147,
+    "speed": 90
+   }
+  },
+  "ee1d8685e5b427a2": {
+   "pet_name": "稻草守护者",
+   "form_name": "暖和的样子",
+   "types": [
+    "cute",
+    "fighting"
+   ],
+   "base_stats": {
+    "hp": 128,
+    "attack": 96,
+    "magic_attack": 96,
+    "defense": 121,
+    "magic_defense": 121,
+    "speed": 55
+   }
+  },
+  "ef1e3403f169994d": {
+   "pet_name": "阿布",
+   "form_name": "",
+   "types": [
+    "dragon"
+   ],
+   "base_stats": {
+    "hp": 126,
+    "attack": 105,
+    "magic_attack": 45,
+    "defense": 122,
+    "magic_defense": 80,
+    "speed": 100
+   }
+  },
+  "ef6a718aa087ab11": {
+   "pet_name": "彩虹独角兽",
+   "form_name": "",
+   "types": [
+    "light"
+   ],
+   "base_stats": {
+    "hp": 99,
+    "attack": 78,
+    "magic_attack": 192,
+    "defense": 77,
+    "magic_defense": 92,
+    "speed": 105
+   }
+  },
+  "efc6173f17772a68": {
+   "pet_name": "加油海葵",
+   "form_name": "",
+   "types": [
+    "water",
+    "cute"
+   ],
+   "base_stats": {
+    "hp": 92,
+    "attack": 73,
+    "magic_attack": 73,
+    "defense": 103,
+    "magic_defense": 103,
+    "speed": 80
+   }
+  },
+  "efc677ae2308e5a2": {
+   "pet_name": "圣剑侍从",
+   "form_name": "",
+   "types": [
+    "machine"
+   ],
+   "base_stats": {
+    "hp": 139,
+    "attack": 116,
+    "magic_attack": 111,
+    "defense": 139,
+    "magic_defense": 139,
+    "speed": 52
+   }
+  },
+  "f0161f6b3ea39c4b": {
+   "pet_name": "花影羚羊",
+   "form_name": "",
+   "types": [
+    "ghost",
+    "dark"
+   ],
+   "base_stats": {
+    "hp": 112,
+    "attack": 111,
+    "magic_attack": 48,
+    "defense": 120,
+    "magic_defense": 81,
+    "speed": 110
+   }
+  },
+  "f01c7b945576ee42": {
+   "pet_name": "钻石蜗",
+   "form_name": "莲花刚玉的样子",
+   "types": [
+    "light",
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 89,
+    "attack": 97,
+    "magic_attack": 101,
+    "defense": 133,
+    "magic_defense": 88,
+    "speed": 65
+   }
+  },
+  "f01f601d4c2175b5": {
+   "pet_name": "风暴酷拉",
+   "form_name": "",
+   "types": [
+    "electric"
+   ],
+   "base_stats": {
+    "hp": 83,
+    "attack": 100,
+    "magic_attack": 100,
+    "defense": 78,
+    "magic_defense": 97,
+    "speed": 125
+   }
+  },
+  "f0d93c70d68168ad": {
+   "pet_name": "千棘海针",
+   "form_name": "本来的样子",
+   "types": [
+    "water",
+    "poison"
+   ],
+   "base_stats": {
+    "hp": 118,
+    "attack": 32,
+    "magic_attack": 85,
+    "defense": 94,
+    "magic_defense": 133,
+    "speed": 100
+   }
+  },
+  "f19614e01a2bcf16": {
+   "pet_name": "旋叶虫",
+   "form_name": "枯叶的样子",
+   "types": [
+    "normal",
+    "bug"
+   ],
+   "base_stats": {
+    "hp": 57,
+    "attack": 15,
+    "magic_attack": 67,
+    "defense": 61,
+    "magic_defense": 52,
+    "speed": 72
+   }
+  },
+  "f1bf332da2ec2cc3": {
+   "pet_name": "迪莫",
+   "form_name": "",
+   "types": [
+    "light"
+   ],
+   "base_stats": {
+    "hp": 120,
+    "attack": 80,
+    "magic_attack": 80,
+    "defense": 105,
+    "magic_defense": 105,
+    "speed": 92
+   }
+  },
+  "f1fd90dadff7e6b0": {
+   "pet_name": "石肤蜥",
+   "form_name": "本来的样子",
+   "types": [
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 69,
+    "attack": 61,
+    "magic_attack": 60,
+    "defense": 72,
+    "magic_defense": 50,
+    "speed": 57
+   }
+  },
+  "f212451c1193d789": {
+   "pet_name": "布灵",
+   "form_name": "",
+   "types": [
+    "phantom",
+    "light"
+   ],
+   "base_stats": {
+    "hp": 66,
+    "attack": 92,
+    "magic_attack": 32,
+    "defense": 98,
+    "magic_defense": 77,
+    "speed": 100
+   }
+  },
+  "f29540899fb9532a": {
+   "pet_name": "荆棘电环",
+   "form_name": "",
+   "types": [
+    "electric"
+   ],
+   "base_stats": {
+    "hp": 106,
+    "attack": 81,
+    "magic_attack": 81,
+    "defense": 85,
+    "magic_defense": 84,
+    "speed": 120
+   }
+  },
+  "f2d9c867393098c9": {
+   "pet_name": "夜游魔",
+   "form_name": "",
+   "types": [
+    "flying",
+    "dark"
+   ],
+   "base_stats": {
+    "hp": 132,
+    "attack": 103,
+    "magic_attack": 101,
+    "defense": 100,
+    "magic_defense": 127,
+    "speed": 55
+   }
+  },
+  "f34d74f99987b539": {
+   "pet_name": "卷胡巨獭",
+   "form_name": "",
+   "types": [
+    "normal",
+    "water"
+   ],
+   "base_stats": {
+    "hp": 121,
+    "attack": 96,
+    "magic_attack": 96,
+    "defense": 101,
+    "magic_defense": 101,
+    "speed": 80
+   }
+  },
+  "f3f8c0597075a349": {
+   "pet_name": "小丑豆豆",
+   "form_name": "",
+   "types": [
+    "dark"
+   ],
+   "base_stats": {
+    "hp": 66,
+    "attack": 87,
+    "magic_attack": 88,
+    "defense": 49,
+    "magic_defense": 74,
+    "speed": 72
+   }
+  },
+  "f4856992c7c40842": {
+   "pet_name": "蝴蝶陶陶",
+   "form_name": "",
+   "types": [
+    "cute"
+   ],
+   "base_stats": {
+    "hp": 57,
+    "attack": 60,
+    "magic_attack": 16,
+    "defense": 65,
+    "magic_defense": 57,
+    "speed": 75
+   }
+  },
+  "f49e73cc2789a28f": {
+   "pet_name": "斑斑",
+   "form_name": "",
+   "types": [
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 87,
+    "attack": 90,
+    "magic_attack": 90,
+    "defense": 82,
+    "magic_defense": 91,
+    "speed": 92
+   }
+  },
+  "f4b9341f0025d774": {
+   "pet_name": "小鹬",
+   "form_name": "",
+   "types": [
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 58,
+    "attack": 59,
+    "magic_attack": 59,
+    "defense": 67,
+    "magic_defense": 52,
+    "speed": 69
+   }
+  },
+  "f54142b7ff6d32c2": {
+   "pet_name": "里拉鳐",
+   "form_name": "",
+   "types": [
+    "water"
+   ],
+   "base_stats": {
+    "hp": 118,
+    "attack": 82,
+    "magic_attack": 89,
+    "defense": 103,
+    "magic_defense": 147,
+    "speed": 105
+   }
+  },
+  "f59c803eeaeb10d0": {
+   "pet_name": "月亮砣",
+   "form_name": "下弦的样子",
+   "types": [
+    "poison",
+    "cute"
+   ],
+   "base_stats": {
+    "hp": 125,
+    "attack": 98,
+    "magic_attack": 100,
+    "defense": 81,
+    "magic_defense": 100,
+    "speed": 105
+   }
+  },
+  "f5b38db94ebf0cfd": {
+   "pet_name": "奔波鼠",
+   "form_name": "",
+   "types": [
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 82,
+    "attack": 37,
+    "magic_attack": 93,
+    "defense": 74,
+    "magic_defense": 98,
+    "speed": 92
+   }
+  },
+  "f6cbb32433f0d429": {
+   "pet_name": "棋齐垒",
+   "form_name": "白子",
+   "types": [
+    "fighting",
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 89,
+    "attack": 94,
+    "magic_attack": 38,
+    "defense": 116,
+    "magic_defense": 77,
+    "speed": 75
+   }
+  },
+  "f6cfd53691520011": {
+   "pet_name": "卡卡虫",
+   "form_name": "雪山附近的样子",
+   "types": [
+    "grass",
+    "ice"
+   ],
+   "base_stats": {
+    "hp": 62,
+    "attack": 54,
+    "magic_attack": 11,
+    "defense": 64,
+    "magic_defense": 58,
+    "speed": 108
+   }
+  },
+  "f6d42da3b07913cc": {
+   "pet_name": "鸭吉吉国王",
+   "form_name": "蓬松的样子",
+   "types": [
+    "normal"
+   ],
+   "base_stats": {
+    "hp": 136,
+    "attack": 159,
+    "magic_attack": 64,
+    "defense": 79,
+    "magic_defense": 64,
+    "speed": 105
+   }
+  },
+  "f729be8df742a60e": {
+   "pet_name": "库多西",
+   "form_name": "",
+   "types": [
+    "machine",
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 85,
+    "attack": 98,
+    "magic_attack": 34,
+    "defense": 109,
+    "magic_defense": 93,
+    "speed": 40
+   }
+  },
+  "f742178c30015372": {
+   "pet_name": "豆丁鱼",
+   "form_name": "",
+   "types": [
+    "water",
+    "dragon"
+   ],
+   "base_stats": {
+    "hp": 53,
+    "attack": 62,
+    "magic_attack": 65,
+    "defense": 60,
+    "magic_defense": 62,
+    "speed": 81
+   }
+  },
+  "f75186fb9275156b": {
+   "pet_name": "钻石蜗",
+   "form_name": "蓝锥矿的样子",
+   "types": [
+    "light",
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 94,
+    "attack": 97,
+    "magic_attack": 107,
+    "defense": 121,
+    "magic_defense": 88,
+    "speed": 65
+   }
+  },
+  "f7636cdfb3763dd6": {
+   "pet_name": "月牙雪熊",
+   "form_name": "",
+   "types": [
+    "ice",
+    "phantom"
+   ],
+   "base_stats": {
+    "hp": 126,
+    "attack": 97,
+    "magic_attack": 39,
+    "defense": 141,
+    "magic_defense": 103,
+    "speed": 80
+   }
+  },
+  "f789f3859605f64a": {
+   "pet_name": "爵士鹿",
+   "form_name": "",
+   "types": [
+    "electric"
+   ],
+   "base_stats": {
+    "hp": 92,
+    "attack": 77,
+    "magic_attack": 20,
+    "defense": 120,
+    "magic_defense": 97,
+    "speed": 120
+   }
+  },
+  "f7941c27c4970181": {
+   "pet_name": "化蝶",
+   "form_name": "喵喵的样子",
+   "types": [
+    "bug",
+    "cute"
+   ],
+   "base_stats": {
+    "hp": 49,
+    "attack": 47,
+    "magic_attack": 41,
+    "defense": 67,
+    "magic_defense": 67,
+    "speed": 95
+   }
+  },
+  "f796c7af782bb0a2": {
+   "pet_name": "雅丹鬃",
+   "form_name": "",
+   "types": [
+    "fire"
+   ],
+   "base_stats": {
+    "hp": 83,
+    "attack": 70,
+    "magic_attack": 162,
+    "defense": 88,
+    "magic_defense": 111,
+    "speed": 125
+   }
+  },
+  "f81569d22abee89b": {
+   "pet_name": "小绒茧",
+   "form_name": "",
+   "types": [
+    "light",
+    "bug"
+   ],
+   "base_stats": {
+    "hp": 77,
+    "attack": 81,
+    "magic_attack": 83,
+    "defense": 65,
+    "magic_defense": 106,
+    "speed": 92
+   }
+  },
+  "f823424a33b481ae": {
+   "pet_name": "斑枭",
+   "form_name": "",
+   "types": [
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 109,
+    "attack": 112,
+    "magic_attack": 112,
+    "defense": 102,
+    "magic_defense": 114,
+    "speed": 115
+   }
+  },
+  "f896608563997643": {
+   "pet_name": "蜜果骸",
+   "form_name": "",
+   "types": [
+    "ghost",
+    "grass"
+   ],
+   "base_stats": {
+    "hp": 102,
+    "attack": 43,
+    "magic_attack": 110,
+    "defense": 68,
+    "magic_defense": 85,
+    "speed": 88
+   }
+  },
+  "f8cc4d8493151663": {
+   "pet_name": "棋骑士",
+   "form_name": "白子",
+   "types": [
+    "fighting",
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 90,
+    "attack": 126,
+    "magic_attack": 45,
+    "defense": 88,
+    "magic_defense": 69,
+    "speed": 125
+   }
+  },
+  "f91e58fb34fd62cf": {
+   "pet_name": "爬爬",
+   "form_name": "",
+   "types": [
+    "bug",
+    "cute"
+   ],
+   "base_stats": {
+    "hp": 42,
+    "attack": 37,
+    "magic_attack": 37,
+    "defense": 53,
+    "magic_defense": 53,
+    "speed": 80
+   }
+  },
+  "f920b97c7cd40fa0": {
+   "pet_name": "小皮球",
+   "form_name": "",
+   "types": [
+    "electric",
+    "phantom"
+   ],
+   "base_stats": {
+    "hp": 116,
+    "attack": 68,
+    "magic_attack": 127,
+    "defense": 71,
+    "magic_defense": 126,
+    "speed": 110
+   }
+  },
+  "f96ddba878b865ff": {
+   "pet_name": "凡鹰",
+   "form_name": "",
+   "types": [
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 118,
+    "attack": 92,
+    "magic_attack": 89,
+    "defense": 86,
+    "magic_defense": 110,
+    "speed": 125
+   }
+  },
+  "fa714a9dcb7533bb": {
+   "pet_name": "棋祈督",
+   "form_name": "黑子",
+   "types": [
+    "fighting",
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 126,
+    "attack": 87,
+    "magic_attack": 87,
+    "defense": 90,
+    "magic_defense": 72,
+    "speed": 85
+   }
+  },
+  "faa5a086488ed801": {
+   "pet_name": "奇丽花",
+   "form_name": "",
+   "types": [
+    "grass"
+   ],
+   "base_stats": {
+    "hp": 112,
+    "attack": 115,
+    "magic_attack": 115,
+    "defense": 121,
+    "magic_defense": 95,
+    "speed": 80
+   }
+  },
+  "fae7ddf5840fb809": {
+   "pet_name": "冬羽雀",
+   "form_name": "春天的样子",
+   "types": [
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 75,
+    "attack": 103,
+    "magic_attack": 35,
+    "defense": 78,
+    "magic_defense": 65,
+    "speed": 92
+   }
+  },
+  "faed8b9b45506e6d": {
+   "pet_name": "冬羽雀",
+   "form_name": "本来的样子",
+   "types": [
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 72,
+    "attack": 103,
+    "magic_attack": 44,
+    "defense": 86,
+    "magic_defense": 59,
+    "speed": 92
+   }
+  },
+  "fb15c57539913913": {
+   "pet_name": "音碟吼",
+   "form_name": "",
+   "types": [
+    "normal",
+    "machine"
+   ],
+   "base_stats": {
+    "hp": 116,
+    "attack": 94,
+    "magic_attack": 151,
+    "defense": 63,
+    "magic_defense": 127,
+    "speed": 110
+   }
+  },
+  "fbf098415d7fc494": {
+   "pet_name": "霜翼领主",
+   "form_name": "夏天的样子",
+   "types": [
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 99,
+    "attack": 147,
+    "magic_attack": 62,
+    "defense": 96,
+    "magic_defense": 69,
+    "speed": 115
+   }
+  },
+  "fc3bfe9e85dc2936": {
+   "pet_name": "粉耳星兔",
+   "form_name": "",
+   "types": [
+    "phantom"
+   ],
+   "base_stats": {
+    "hp": 100,
+    "attack": 79,
+    "magic_attack": 148,
+    "defense": 73,
+    "magic_defense": 127,
+    "speed": 115
+   }
+  },
+  "fca9cf9d874ca269": {
+   "pet_name": "晶尾蝎",
+   "form_name": "",
+   "types": [
+    "dark",
+    "ground"
+   ],
+   "base_stats": {
+    "hp": 86,
+    "attack": 101,
+    "magic_attack": 94,
+    "defense": 95,
+    "magic_defense": 63,
+    "speed": 76
+   }
+  },
+  "fcf8fe97b1b99494": {
+   "pet_name": "小独角兽",
+   "form_name": "",
+   "types": [
+    "light"
+   ],
+   "base_stats": {
+    "hp": 79,
+    "attack": 48,
+    "magic_attack": 129,
+    "defense": 62,
+    "magic_defense": 74,
+    "speed": 84
+   }
+  },
+  "fd19c5e51af1e59f": {
+   "pet_name": "叮叮恶魔",
+   "form_name": "",
+   "types": [
+    "dark",
+    "flying"
+   ],
+   "base_stats": {
+    "hp": 117,
+    "attack": 125,
+    "magic_attack": 53,
+    "defense": 103,
+    "magic_defense": 73,
+    "speed": 105
+   }
+  },
+  "fd7843cd73b003f9": {
+   "pet_name": "贝瑟",
+   "form_name": "",
+   "types": [
+    "machine",
+    "fire"
+   ],
+   "base_stats": {
+    "hp": 79,
+    "attack": 46,
+    "magic_attack": 78,
+    "defense": 51,
+    "magic_defense": 98,
+    "speed": 33
+   }
+  },
+  "fdf818234e638416": {
+   "pet_name": "疾光千兽",
+   "form_name": "",
+   "types": [
+    "light"
+   ],
+   "base_stats": {
+    "hp": 104,
+    "attack": 146,
+    "magic_attack": 67,
+    "defense": 112,
+    "magic_defense": 73,
+    "speed": 110
+   }
+  },
+  "fea823c1ed1fe2ba": {
+   "pet_name": "宝藏小狐",
+   "form_name": "",
+   "types": [
+    "normal"
+   ],
+   "base_stats": {
+    "hp": 77,
+    "attack": 81,
+    "magic_attack": 33,
+    "defense": 99,
+    "magic_defense": 73,
+    "speed": 80
+   }
+  },
+  "ffe3d58cf4cf152a": {
+   "pet_name": "豆粒鹅",
+   "form_name": "",
+   "types": [
+    "ice"
+   ],
+   "base_stats": {
+    "hp": 102,
+    "attack": 77,
+    "magic_attack": 69,
+    "defense": 107,
+    "magic_defense": 72,
+    "speed": 76
+   }
+  }
+ }
+}

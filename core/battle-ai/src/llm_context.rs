@@ -1,0 +1,1118 @@
+//! LLM 军师上下文组装器（ADR-071 S1 · ContextBuilder）。
+//!
+//! ## 实际实现效果
+//! - **纯函数组装**：[`build_context`] 把分块输入（A 规则 / B 图鉴 / C 动态局面 /
+//!   D 历史 / E 引擎计算 / F 对手先验）组装为确定性文档 [`LlmContextDocument`]，
+//!   同时产出**开箱即用的提示词**（`system_prompt` = G 指令块版本化常量；
+//!   `user_prompt` = A→B→…→F→任务 稳定前缀序列化）。前端零拼装（V42 教训：
+//!   禁止跨窗 JS 模块态拼装上下文）。
+//! - **Provenance 四值**（ADR-071 D6 / L1-019）：`protocol`（协议真值）/
+//!   `engine`（引擎确定性计算 / 我方真实配置）/ `seed_default`（种子库默认 =
+//!   **推测**）/ `unknown`（未知）。推测值以「推测」形态进提示词，禁止以事实
+//!   形态呈现——防 LLM 基于假想敌输出自信结论。
+//! - **官方文本不入 LLM**（用户 2026-09-27 裁定 B②）：特性 / 技能的语义材料
+//!   只接受**规范化材料**（[`LlmContextRequest::trait_materials`] /
+//!   [`skill_materials`]，S2 注入）；未收录时显式标「效果细节未收录」，
+//!   **禁止回落官方描述文本**。
+//! - **前缀稳定契约**（D7 prompt caching）：同一局的 A/B 块逐字节稳定（相同输入
+//!   → 相同序列化；无 HashMap 迭代序泄漏），C/E/F 变化只发生在后缀。
+//! - **快照单测**锁定分块输出与 provenance 标注（ADR-071 §六 S1 验收）。
+//!
+//! ## 口径
+//! - A 块直接消费 `battle_core::rule_export::rule_facts()`（锁定测试防漂移），
+//!   **原样注入、禁止转述臆造**（CORR-BATTLE-005 消费纪律）。
+//! - G 指令块版本化常量（F2）：改动即升 [`G_PROMPT_VERSION`]。
+//! - 热路径无关（每次决策点调用一次），clone / 格式化开销可接受（L1-015 不适用）。
+
+use std::collections::BTreeMap;
+
+use battle_core::rule_export::{rule_facts, RuleFacts};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+/// 文档 schema 版本（输出契约变更时递增）。
+pub const CONTEXT_SCHEMA_VERSION: u32 = 1;
+/// G 指令块版本（提示词常量改动时递增；F2 版本化纪律）。
+/// v4（2026-10-23，ADR-184）：效果材料 40 条特性从白板改为已实现，提示内容变更。
+pub const G_PROMPT_VERSION: &str = "advisor-context-g-v5";
+
+/// 信息来源四值标注（ADR-071 D6）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Provenance {
+    /// 协议真值（0x3bc 名单 / 0x1324 技能 / 0x130b 换人 / f1·f2 阵亡等）。
+    Protocol,
+    /// 引擎确定性计算（伤害 / 胜率 / 我方真实配置 / 会话态）。
+    Engine,
+    /// 种子库默认补全 = **推测**（敌方养成不可知，L1-019 显式近似）。
+    SeedDefault,
+    /// 未知（隐藏特性 / 未揭示技能 / 无记录）。
+    Unknown,
+}
+
+impl Provenance {
+    /// 提示词内的中文标注（推测必须显式带出）。
+    pub fn label(self) -> &'static str {
+        match self {
+            Provenance::Protocol => "协议真值",
+            Provenance::Engine => "引擎真值",
+            Provenance::SeedDefault => "推测·默认配置",
+            Provenance::Unknown => "未知",
+        }
+    }
+}
+
+/// 链路（两链独立配置，用户 2026-09-26 口径）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Chain {
+    /// 赛前首发建议链（`suggest_lead` 域）。
+    Pregame,
+    /// 局内逐回合建议链（`session_advice` 域）。
+    InBattle,
+}
+
+impl Chain {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Chain::Pregame => "pregame",
+            Chain::InBattle => "inbattle",
+        }
+    }
+}
+
+/// 参与档位（ADR-071 D1 三档；纯本地不经 LLM）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Mode {
+    /// 本地决策 + LLM 讲解（S1）。
+    Explain,
+    /// LLM 深度参与 opt-in（S3 · D2）：事实层必供、先验默认不注入、
+    /// 输出受限合法动作集，校验失败回落引擎首选。
+    Deep,
+}
+
+impl Mode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Mode::Explain => "explain",
+            Mode::Deep => "deep",
+        }
+    }
+}
+
+// ══════════════════════════ 输入契约 ══════════════════════════
+
+/// 六维种族值切片。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StatsSlice {
+    pub hp: i32,
+    pub attack: i32,
+    pub magic_attack: i32,
+    pub defense: i32,
+    pub magic_defense: i32,
+    pub speed: i32,
+}
+
+/// 技能切片（数值 = 引擎真值；描述只接受规范化材料）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SkillSlice {
+    pub name: String,
+    /// 属性（中文标签）。
+    #[serde(rename = "type")]
+    pub type_: String,
+    pub power: i32,
+    pub energy_cost: i32,
+    /// 先手度（0 = 常规；正 = 先手）。
+    #[serde(default)]
+    pub priority: i32,
+    /// 传动值（≠0 参与每回合号位轮转——A③ 裁定：号位影响威力，是信息）。
+    #[serde(default)]
+    pub transmission: i32,
+    /// 是否有附加效果（快照 flag；区分「纯数值技」与「有效果但材料未收录」）。
+    #[serde(default)]
+    pub has_additional_effects: bool,
+    /// 规范化材料（S2 注入；None → 按有无附加效果分流渲染，禁止官方文本回落）。
+    #[serde(default)]
+    pub material: Option<String>,
+}
+
+/// 精灵图鉴切片（B 块单元）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PetSlice {
+    pub name: String,
+    #[serde(default)]
+    pub form_name: Option<String>,
+    /// 属性（中文标签，如 ["火"] / ["火","飞行"]）。
+    pub types: Vec<String>,
+    #[serde(default)]
+    pub trait_name: Option<String>,
+    pub base_stats: StatsSlice,
+    /// 该精灵配置的来源（我方 = Engine 真实带入；敌方 = SeedDefault 推测补全）。
+    pub config_source: Provenance,
+    pub skills: Vec<SkillSlice>,
+    /// 热门携带与配置（环境统计先验；ADR-060 common-builds 三级源。
+    /// 结构自由（携带率/主流性格/技能组），仅展示用，禁止作决策真值）。
+    #[serde(default)]
+    pub popular: Option<Value>,
+    /// F-111（2026-10-16 用户拍板）：**未揭示技能先验**（wiki 携带率 top-N 减去已揭示/已知
+    /// 技能；引擎内嵌 wiki 表单源，不依赖网关——common-builds 断网时仍有）。渲染为显式
+    /// 「非真值」行，供 LLM 威胁预判；G 指令 v3 铁律：先验可引用但禁当已确认事实。
+    #[serde(default)]
+    pub prior_skills: Option<Vec<String>>,
+}
+
+/// 动态单精灵状态（C 块单元）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PetDynamic {
+    pub hp: i32,
+    pub max_hp: i32,
+    pub energy: i32,
+    #[serde(default)]
+    pub fainted: bool,
+    /// 状态效果（如 ["中毒×2"]）。
+    #[serde(default)]
+    pub statuses: Vec<String>,
+    /// 能力增益/减益（如 ["攻击+2","速度-1"]）。
+    #[serde(default)]
+    pub buffs: Vec<String>,
+    /// 当前技能槽序（技能名列表，按槽位 1..N——传动轮转的可视化，A③）。
+    #[serde(default)]
+    pub skill_slot_order: Vec<String>,
+    /// 技能冷却（名 + 剩余回合）。
+    #[serde(default)]
+    pub cooldowns: Vec<(String, i32)>,
+}
+
+/// 已揭示信息（只含对局中实际观察到的敌方面）。
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct RevealedInfo {
+    /// 敌方已使用过的技能名（协议 0x1324 真值）。
+    #[serde(default)]
+    pub enemy_skills_seen: Vec<String>,
+    /// 敌方已暴露的特性名。
+    #[serde(default)]
+    pub enemy_traits_revealed: Vec<String>,
+}
+
+/// 动态局面（C 块；赛前链 = None）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DynamicInput {
+    pub turn: i32,
+    /// 天气名（None = 无天气）。
+    pub weather: Option<String>,
+    /// 天气剩余自然回合（持续/冷却——C 裁定：天气有冷却且可被替换）。
+    pub weather_turns: i32,
+    pub my_active: PetDynamic,
+    pub enemy_active: PetDynamic,
+    /// 后备席（存活，含名字/血量比例/状态）。
+    pub my_bench: Vec<BenchPet>,
+    pub enemy_bench: Vec<BenchPet>,
+    pub my_lives: i32,
+    pub enemy_lives: i32,
+    pub revealed: RevealedInfo,
+    /// 敌方动态状态的来源（引擎影子推演 = SeedDefault 推测；协议真值 = Protocol）。
+    pub enemy_state_source: Provenance,
+}
+
+/// 后备席精灵摘要。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BenchPet {
+    pub name: String,
+    /// 血量比例 0~100。
+    pub hp_percent: i32,
+    #[serde(default)]
+    pub fainted: bool,
+    #[serde(default)]
+    pub statuses: Vec<String>,
+}
+
+/// 组装请求（分块输入全显式——宿主层负责从会话态 / 种子库提取，本模块零 IO）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LlmContextRequest {
+    pub chain: Chain,
+    pub mode: Mode,
+    pub my_team: Vec<PetSlice>,
+    pub enemy_team: Vec<PetSlice>,
+    /// 赛前链 = None。
+    #[serde(default)]
+    pub dynamic: Option<DynamicInput>,
+    /// 对局历史（已压缩的逐回合行文；D 块）。
+    #[serde(default)]
+    pub history: Vec<String>,
+    /// 历史行文来源（引擎战报 = Engine；协议行文 = Protocol）。
+    #[serde(default)]
+    pub history_source: Option<Provenance>,
+    /// 引擎计算结果（E 块；讲解档全量——已有建议 JSON 直接嵌入）。
+    #[serde(default)]
+    pub engine_eval: Option<Value>,
+    /// 深度档事实层（合法动作集 + 静态伤害预览；D2 必供，讲解档忽略）。
+    #[serde(default)]
+    pub fact_layer: Option<Value>,
+    /// 深度档先验层（MCTS/value_net；D2 默认不注入，显式开启时才有）。
+    #[serde(default)]
+    pub prior_layer: Option<Value>,
+    /// 对手先验（F 块；无记录 = None → 渲染「无先验」）。
+    #[serde(default)]
+    pub opponent_prior: Option<Value>,
+    /// 特性规范化材料表（名 → 实现级描述；S2 注入，S1 允许为空）。
+    #[serde(default)]
+    pub trait_materials: BTreeMap<String, String>,
+    /// 技能规范化材料表（同上；S1 允许为空并登记临时债）。
+    #[serde(default)]
+    pub skill_materials: BTreeMap<String, String>,
+    /// F-99（2026-10-16）：**在场精灵名**（双方各一）——B 块材料分级注入的判据：
+    /// 在场宠保留全量材料（技能机制解释的主战场）；后备宠省略技能材料文本（保留数值与
+    /// 特性材料）。缺省（空）= 旧行为（全量材料，向后兼容；FFI/旧调用方不受影响）。
+    #[serde(default)]
+    pub active_pet_names: Vec<String>,
+}
+
+// ══════════════════════════ 输出契约 ══════════════════════════
+
+/// 上下文文档（分块 + 开箱即用提示词）。
+#[derive(Debug, Clone, Serialize)]
+pub struct LlmContextDocument {
+    pub schema_version: u32,
+    pub chain: &'static str,
+    pub mode: &'static str,
+    pub g_prompt_version: &'static str,
+    /// 分块结构化形态（快照测试 / UI 调试 / provenance 抽验用）。
+    pub blocks: Blocks,
+    /// G 指令块（system message，直接可用）。
+    pub system_prompt: String,
+    /// A→B→…→F→任务 稳定前缀用户消息（直接可用；同局 A/B 段逐字节稳定）。
+    pub user_prompt: String,
+    /// 体量观测（D7 预算约束）。
+    pub stats: ContextStats,
+}
+
+/// 分块集合（None = 该链路不适用）。
+#[derive(Debug, Clone, Serialize)]
+pub struct Blocks {
+    /// A 规则摘要（实现级，`rule_export` 原样）。
+    pub rule: RuleFacts,
+    /// B 图鉴切片（含热门配置与 provenance）。
+    pub pokedex: PokedexBlock,
+    /// C 动态局面（赛前 = None）。
+    pub dynamic: Option<DynamicInput>,
+    /// D 对局历史（空 = None）。
+    pub history: Option<Vec<String>>,
+    pub history_source: Option<Provenance>,
+    /// E 引擎计算结果（讲解档）。
+    pub engine_eval: Option<Value>,
+    /// 深度档事实层 / 先验层。
+    pub fact_layer: Option<Value>,
+    pub prior_layer: Option<Value>,
+    /// F 对手先验。
+    pub opponent_prior: Option<Value>,
+}
+
+/// B 块（双方切片）。
+#[derive(Debug, Clone, Serialize)]
+pub struct PokedexBlock {
+    pub my: Vec<PetSlice>,
+    pub enemy: Vec<PetSlice>,
+}
+
+/// 体量统计。
+#[derive(Debug, Clone, Serialize)]
+pub struct ContextStats {
+    pub user_prompt_chars: usize,
+    pub system_prompt_chars: usize,
+    /// 分块字符量（块名 → 字符数；BTreeMap 保序）。
+    pub block_chars: BTreeMap<String, usize>,
+    /// 粗估 token（CJK ≈ 1 char/token，上限口径）。
+    pub approx_tokens: usize,
+}
+
+// ══════════════════════════ 组装器 ══════════════════════════
+
+/// 组装上下文文档（纯函数；同输入 → 逐字节同输出）。
+///
+/// 材料合并（S2）：[`crate::materials`] 内嵌材料自动并入 B 块（实现级描述，
+/// 替代官方文本），请求侧 `trait_materials` / `skill_materials` **覆盖优先**
+/// （宿主可临时扩展；合并结果为 BTreeMap，保序确定性）。
+pub fn build_context(req: &LlmContextRequest) -> LlmContextDocument {
+    let mut merged_trait_materials = crate::materials::trait_materials_map();
+    for (k, v) in &req.trait_materials {
+        merged_trait_materials.insert(k.clone(), v.clone());
+    }
+    let mut merged_skill_materials = crate::materials::skill_materials_map();
+    for (k, v) in &req.skill_materials {
+        merged_skill_materials.insert(k.clone(), v.clone());
+    }
+    let rule = rule_facts();
+    // F-99（2026-10-16 用户拍板「文档瘦身」）：B 块先渲染（名词表按需注入的扫描源 =
+    // 图鉴切片文本——名单相关、**局内稳定** ⇒ A 前缀跨回合逐字节稳定，prompt caching
+    // 前提不破，见 `prompt_prefix_stable_across_dynamic_changes`）。
+    let section_b = render_pokedex_section(
+        req,
+        &merged_trait_materials,
+        &merged_skill_materials,
+    );
+    let section_a = render_rule_section(&rule, &section_b.text);
+    let section_c = req.dynamic.as_ref().map(render_dynamic_section);
+    let section_d = (!req.history.is_empty()).then(|| render_history_section(req));
+    let section_e = req.engine_eval.as_ref().map(render_engine_eval_section);
+    let section_f = req.opponent_prior.as_ref().map(render_prior_section);
+    let task = task_instruction(req.chain, req.mode);
+
+    let chars_a = section_a.text.chars().count();
+    let chars_b = section_b.text.chars().count();
+    let mut user_parts: Vec<String> = vec![section_a.text, section_b.text];
+    let mut block_chars = BTreeMap::from([
+        ("A_rule".to_string(), chars_a),
+        ("B_pokedex".to_string(), chars_b),
+    ]);
+    if let Some(s) = &section_c {
+        user_parts.push(s.text.clone());
+        block_chars.insert("C_dynamic".to_string(), s.text.chars().count());
+    }
+    if let Some(s) = &section_d {
+        user_parts.push(s.text.clone());
+        block_chars.insert("D_history".to_string(), s.text.chars().count());
+    }
+    // E 块按档位分流：讲解档 = 引擎计算结果全量；深度档 = 事实层必供 + 先验层仅显式注入（D2）。
+    if req.mode == Mode::Deep {
+        let fact = req
+            .fact_layer
+            .as_ref()
+            .expect("深度档必须携带事实层（合法动作集）");
+        let fact_section = format!(
+            "【引擎事实层·合法动作集】（来源：引擎真值；只能从中选择 action_id）\n{}",
+            compact_json(fact)
+        );
+        block_chars.insert("E_fact".to_string(), fact_section.chars().count());
+        user_parts.push(fact_section);
+        if let Some(prior) = &req.prior_layer {
+            let prior_section = format!(
+                "【引擎先验层】（显式注入；来源=本地 MCTS/value_net，中等置信，仅供参考不可迷信）\n{}",
+                compact_json(prior)
+            );
+            block_chars.insert("E_prior".to_string(), prior_section.chars().count());
+            user_parts.push(prior_section);
+        }
+    } else if let Some(s) = &section_e {
+        user_parts.push(s.text.clone());
+        block_chars.insert("E_engine_eval".to_string(), s.text.chars().count());
+    }
+    if let Some(s) = &section_f {
+        user_parts.push(s.text.clone());
+        block_chars.insert("F_prior".to_string(), s.text.chars().count());
+    }
+    user_parts.push(task);
+    let user_prompt = user_parts.join("\n\n");
+
+    let system_prompt = system_prompt_g(req.mode);
+    let user_chars = user_prompt.chars().count();
+    let system_chars = system_prompt.chars().count();
+
+    LlmContextDocument {
+        schema_version: CONTEXT_SCHEMA_VERSION,
+        chain: req.chain.as_str(),
+        mode: req.mode.as_str(),
+        g_prompt_version: G_PROMPT_VERSION,
+        blocks: Blocks {
+            rule,
+            pokedex: PokedexBlock {
+                my: req.my_team.clone(),
+                enemy: req.enemy_team.clone(),
+            },
+            dynamic: req.dynamic.clone(),
+            history: (!req.history.is_empty()).then(|| req.history.clone()),
+            history_source: req.history_source,
+            engine_eval: req.engine_eval.clone(),
+            fact_layer: req.fact_layer.clone(),
+            prior_layer: req.prior_layer.clone(),
+            opponent_prior: req.opponent_prior.clone(),
+        },
+        system_prompt,
+        user_prompt,
+        stats: ContextStats {
+            user_prompt_chars: user_chars,
+            system_prompt_chars: system_chars,
+            approx_tokens: user_chars + system_chars,
+            block_chars,
+        },
+    }
+}
+
+/// G 指令块（版本化常量；F2：提示词随源码版本化，改动升版本号）。
+fn system_prompt_g(mode: Mode) -> String {
+    let mut base = format!(
+        "你是《洛克王国》对战军师（提示词版本 {G_PROMPT_VERSION}），\
+基于用户消息中的材料工作。\n\
+铁律（违反任何一条即为错误输出）：\n\
+1. 数值（伤害/胜率/血量/能量/威力）只能引用材料中已给出的数字，禁止自行计算或推算新数值；\n\
+2. 材料中标注「推测·默认配置」「先验」「环境统计」「非真值」的信息必须按不确定口径表述——可用于威胁预判与备选预案（F-111），禁止当作已确认事实引用；标注「未知」「未收录」「暂无」的信息禁止臆测补全；\n\
+3. 机制解释只引用【规则摘要】与已收录的效果材料，禁止编造未出现的技能/特性/机制；\n\
+4. 输出简明中文 markdown，面向普通玩家。"
+    );
+    if mode == Mode::Deep {
+        base.push_str("\n\n你的当前任务是【深度参与决策】：从【引擎事实层·合法动作集】中选择一个 action_id，并给出理由。\
+输出必须是一个 JSON 对象（可带 ```json 围栏）：{\"action_id\":\"<合法动作集内之一>\",\"confidence\":<0~1>,\"rationale\":[\"...\"],\"risk_notes\":[\"...\"]}。\
+禁止输出 action_id 之外的任何动作；先给出 JSON，再附不超过两句话的补充说明。");
+    } else {
+        // F-99（2026-10-16 用户拍板「答案长度上限」）→ ADR-421 P2（2026-11-28）放开：
+        // 180 字硬上限会把手牌/威胁/节奏压成一句复读；改为「结论先行 + 3~6 句软目标，
+        // 局面复杂可展开到 10 句」，仍禁复述清单。提示词版本随之 v4→v5。
+        base.push_str(
+            "当前任务：解释引擎给出的建议与局面，不做决策。\
+先给结论（1~2 句），再给关键理由；一般 3~6 句，局面复杂时可展开到 10 句。\
+可引用材料中的关键数值支撑结论，但不要复述材料清单；若给行动建议，一句话给出可执行动作。",
+        );
+    }
+    base
+}
+
+/// 链路任务指令（user_prompt 末尾）。
+fn task_instruction(chain: Chain, mode: Mode) -> String {
+    let mode_text = match mode {
+        Mode::Explain => "解释引擎建议",
+        Mode::Deep => "深度参与决策（在合法动作集中选择）",
+    };
+    match chain {
+        Chain::Pregame => format!(
+            "【任务】以上是赛前分析材料。请{mode_text}：为什么推荐这个出场序、\
+开局应警惕什么、若对手首发不同该如何应变。"
+        ),
+        Chain::InBattle => format!(
+            "【任务】以上是本回合局面材料。请{mode_text}：推荐动作的理由、\
+当前最大的威胁与机会、下回合需要提前准备的点。"
+        ),
+    }
+}
+
+// ══════════════════════════ 分块渲染 ══════════════════════════
+
+struct Section {
+    text: String,
+}
+
+/// A 块：`rule_export` 原样转述（锁定数据，禁止改写条目）。
+/// A 块：规则摘要（`rule_export` 原样 + 名词表**按需**）。
+///
+/// F-99（2026-10-16 用户拍板「文档瘦身」）：名词表（72 条 ≈ 3.7k 字）**按需注入**——
+/// 只保留在 `context_text`（= B 图鉴切片文本：精灵/技能/特性名与材料实现描述）中出现过的
+/// 词条；无匹配整段省略。扫描源取**图鉴切片而非动态/历史**：名单相关 ⇒ 局内逐字节稳定
+///（A 前缀 caching 前提），且本局会出现的机制词都在技能/特性材料文本里。
+fn render_rule_section(rule: &RuleFacts, context_text: &str) -> Section {
+    let mut lines = vec!["【规则摘要·实现级】（来源：引擎实现结构化转述，锁定数据）".to_string()];
+    lines.push("· 回合流程与结算事实：".to_string());
+    for f in &rule.flow {
+        lines.push(format!("  - {}：{}", f.topic, f.fact));
+    }
+    lines.push("· 引擎效果能力域（机制分析时只能引用这些能力）：".to_string());
+    for v in &rule.vocabulary {
+        lines.push(format!("  - {}：{}", v.domain, v.abilities));
+    }
+    lines.push(format!("· 状态类型：{}", rule.statuses.join("、")));
+    lines.push("· 天气：".to_string());
+    for w in &rule.weathers {
+        lines.push(format!("  - {w}"));
+    }
+    // ADR-076 P1：属性克制表（攻击视角）+ 机制细则（伤害公式/克制合成/能量/冷却）。
+    // 属性对局分析（推荐/针对/配队）必须依据本表，禁止用通用宝可梦系经验补充。
+    lines.push("· 属性克制表（攻击视角，克=×2、减半=×0.5、未列=×1）：".to_string());
+    for line in &rule.type_chart {
+        lines.push(format!("  - {line}"));
+    }
+    lines.push("· 机制细则（伤害公式/克制合成/能量/冷却等数值规则）：".to_string());
+    for m in &rule.mechanics {
+        lines.push(format!("  - {}：{}", m.topic, m.fact));
+    }
+    // S2 名词面：战斗相关词库释义（status/mechanic 子集，静态前缀，Bwiki 对账源）。
+    // F-99：按需过滤（见函数注释）——无匹配整段省略；**单词条（暗/明 等）不参与匹配**
+    //（单字在任何文本里都可能撞上，属噪声；多字词条才是真机制提及）。
+    let nouns = crate::materials::noun_materials_map();
+    let matched: Vec<(&String, &String)> = nouns
+        .iter()
+        .filter(|(term, _)| term.chars().count() >= 2 && context_text.contains(term.as_str()))
+        .collect();
+    if !matched.is_empty() {
+        lines.push("· 名词表（对局机制释义）：".to_string());
+        for (term, desc) in matched {
+            lines.push(format!("  - {term}：{desc}"));
+        }
+    }
+    Section {
+        text: lines.join("\n"),
+    }
+}
+
+/// B 块：图鉴切片 + 热门配置 + 材料覆盖标注（材料 = 内嵌材料合并请求侧覆盖）。
+///
+/// F-99（2026-10-16 文档瘦身）：**材料分级**——在场宠（`req.active_pet_names`）全量材料；
+/// 后备宠省略技能材料文本（保留技能数值/先手/传动与特性材料）。缺省空名单 = 旧行为全量。
+fn render_pokedex_section(
+    req: &LlmContextRequest,
+    trait_materials: &BTreeMap<String, String>,
+    skill_materials: &BTreeMap<String, String>,
+) -> Section {
+    let active: std::collections::BTreeSet<&str> =
+        req.active_pet_names.iter().map(|s| s.as_str()).collect();
+    let mut lines = vec!["【图鉴切片】（数值=引擎真值；配置来源逐精灵标注）".to_string()];
+    lines.push("· 我方（真实配置）：".to_string());
+    for p in &req.my_team {
+        let full = active.is_empty() || active.contains(p.name.as_str());
+        render_pet(&mut lines, p, trait_materials, skill_materials, full);
+    }
+    lines.push("· 敌方：".to_string());
+    for p in &req.enemy_team {
+        let full = active.is_empty() || active.contains(p.name.as_str());
+        render_pet(&mut lines, p, trait_materials, skill_materials, full);
+    }
+    Section {
+        text: lines.join("\n"),
+    }
+}
+
+fn render_pet(
+    lines: &mut Vec<String>,
+    p: &PetSlice,
+    trait_materials: &BTreeMap<String, String>,
+    skill_materials: &BTreeMap<String, String>,
+    full_materials: bool,
+) {
+    let form = p.form_name.as_deref().unwrap_or("");
+    let types = p.types.join("/");
+    let s = &p.base_stats;
+    // F-99：后备宠特性材料同为体量项（均 104 字/条）——在场宠给全量材料，后备宠只留特性名。
+    let trait_detail = if full_materials {
+        p.trait_name
+            .as_deref()
+            .and_then(|t| trait_materials.get(t))
+            .map(|m| m.as_str())
+            .unwrap_or("效果细节未收录")
+    } else {
+        "非在场宠：机制材料省略"
+    };
+    lines.push(format!(
+        "  - {}{}【{}】特性：{}（{}）｜种族值 攻{} 魔{} 防{} 魔防{} 速{} 血{}｜配置来源：{}",
+        p.name,
+        if form.is_empty() {
+            String::new()
+        } else {
+            format!("（{form}）")
+        },
+        types,
+        p.trait_name.as_deref().unwrap_or("无"),
+        trait_detail,
+        s.attack,
+        s.magic_attack,
+        s.defense,
+        s.magic_defense,
+        s.speed,
+        s.hp,
+        p.config_source.label(),
+    ));
+    for sk in &p.skills {
+        let extra = format_skill_extras(sk);
+        // F-99：后备宠省略技能材料文本（均 56 字/技为体量大头；机制解释主战场=在场宠）。
+        let material = if !full_materials {
+            String::new()
+        } else {
+            match skill_materials.get(&sk.name) {
+                Some(m) => format!("；效果：{m}"),
+                None if sk.has_additional_effects => "；附加效果细节未收录".to_string(),
+                None => "；无附加效果实现（纯数值结算）".to_string(),
+            }
+        };
+        lines.push(format!(
+            "    · 技能「{}」{}系 威力{} 耗能{}{}{extra}{material}",
+            sk.name, sk.type_, sk.power, sk.energy_cost, priority_text(sk.priority),
+        ));
+    }
+    if let Some(pop) = &p.popular {
+        lines.push(format!(
+            "    · 环境统计（社区对局先验，非真值）：{}",
+            compact_json(pop)
+        ));
+    }
+    // F-111：未揭示技能先验（wiki 携带率，引擎内嵌表；已揭示/已知技能已在填充侧剔除）。
+    if let Some(ps) = &p.prior_skills {
+        if !ps.is_empty() {
+            lines.push(format!(
+                "    · 未揭示技能先验（wiki 携带率，非真值；可用于威胁预判）：{}",
+                ps.join("、")
+            ));
+        }
+    }
+}
+
+fn format_skill_extras(sk: &SkillSlice) -> String {
+    // 先手度已由 priority_text 内联进主格式；此处仅承载传动标注（A③ 裁定）。
+    if sk.transmission != 0 {
+        format!("·传动值{:+}", sk.transmission)
+    } else {
+        String::new()
+    }
+}
+
+fn priority_text(priority: i32) -> String {
+    if priority > 0 {
+        format!(" 先手+{priority}")
+    } else {
+        String::new()
+    }
+}
+
+/// C 块：动态局面（含天气冷却、号位、provenance）。
+fn render_dynamic_section(d: &DynamicInput) -> Section {
+    let mut lines = vec!["【动态局面】".to_string()];
+    let weather = match (&d.weather, d.weather_turns) {
+        (Some(w), n) => format!("{w}（剩余 {n} 回合；可被新天气替换）"),
+        (None, _) => "无".to_string(),
+    };
+    lines.push(format!(
+        "· 回合：{}｜天气：{}｜生命格 我{} 敌{}",
+        d.turn, weather, d.my_lives, d.enemy_lives
+    ));
+    lines.push("· 我方在场：".to_string());
+    render_pet_dynamic(&mut lines, &d.my_active);
+    lines.push(format!(
+        "· 敌方在场（状态来源：{}）：",
+        d.enemy_state_source.label()
+    ));
+    render_pet_dynamic(&mut lines, &d.enemy_active);
+    render_bench(&mut lines, "我方后备", &d.my_bench);
+    render_bench(&mut lines, "敌方后备", &d.enemy_bench);
+    if d.revealed.enemy_skills_seen.is_empty() && d.revealed.enemy_traits_revealed.is_empty() {
+        lines.push("· 敌方已揭示信息：暂无（禁止臆测未揭示的技能/特性）".to_string());
+    } else {
+        lines.push(format!(
+            "· 敌方已揭示信息：技能〔{}〕特性〔{}〕",
+            d.revealed.enemy_skills_seen.join("、"),
+            d.revealed.enemy_traits_revealed.join("、"),
+        ));
+    }
+    Section {
+        text: lines.join("\n"),
+    }
+}
+
+fn render_pet_dynamic(lines: &mut Vec<String>, p: &PetDynamic) {
+    let hp_pct = if p.max_hp > 0 {
+        p.hp * 100 / p.max_hp
+    } else {
+        0
+    };
+    let mut desc = if p.fainted {
+        "已阵亡".to_string()
+    } else {
+        format!("血量 {}/{}（{}%）能量 {}", p.hp, p.max_hp, hp_pct, p.energy)
+    };
+    if !p.statuses.is_empty() {
+        desc.push_str(&format!("｜状态：{}", p.statuses.join("、")));
+    }
+    if !p.buffs.is_empty() {
+        desc.push_str(&format!("｜增减益：{}", p.buffs.join("、")));
+    }
+    if !p.cooldowns.is_empty() {
+        let cds: Vec<String> = p
+            .cooldowns
+            .iter()
+            .map(|(name, turns)| format!("{name} 剩{turns}回合"))
+            .collect();
+        desc.push_str(&format!("｜冷却：{}", cds.join("、")));
+    }
+    lines.push(format!("  - {desc}"));
+    if !p.skill_slot_order.is_empty() {
+        lines.push(format!(
+            "    当前技能槽序（1..N）：{}",
+            p.skill_slot_order.join(" | ")
+        ));
+    }
+}
+
+fn render_bench(lines: &mut Vec<String>, label: &str, bench: &[BenchPet]) {
+    if bench.is_empty() {
+        lines.push(format!("· {label}：无"));
+        return;
+    }
+    let items: Vec<String> = bench
+        .iter()
+        .map(|b| {
+            let status = if b.fainted {
+                "已阵亡".to_string()
+            } else {
+                format!("血量 {}%{}", b.hp_percent, suffix_statuses(&b.statuses))
+            };
+            format!("{}（{status}）", b.name)
+        })
+        .collect();
+    lines.push(format!("· {label}：{}", items.join("、")));
+}
+
+fn suffix_statuses(statuses: &[String]) -> String {
+    if statuses.is_empty() {
+        String::new()
+    } else {
+        format!("｜{}", statuses.join("、"))
+    }
+}
+
+/// D 块：对局历史。
+fn render_history_section(req: &LlmContextRequest) -> Section {
+    let source = req.history_source.unwrap_or(Provenance::Engine);
+    let mut lines = vec![format!("【对局历史】（来源：{}，逐回合）", source.label())];
+    for (i, line) in req.history.iter().enumerate() {
+        lines.push(format!("  {}. {line}", i + 1));
+    }
+    Section {
+        text: lines.join("\n"),
+    }
+}
+
+/// E 块：引擎计算结果（讲解档全量，JSON 原样）。
+fn render_engine_eval_section(eval: &Value) -> Section {
+    Section {
+        text: format!(
+            "【引擎计算结果】（来源：引擎真值；讲解时数值只能引用此处）\n{}",
+            compact_json(eval)
+        ),
+    }
+}
+
+/// F 块：对手先验。
+fn render_prior_section(prior: &Value) -> Section {
+    Section {
+        text: format!(
+            "【对手先验】（来源：历史对局统计，非本场真值）\n{}",
+            compact_json(prior)
+        ),
+    }
+}
+
+/// 紧凑 JSON（serde_json 默认 BTreeMap 键序 → 确定性；F12）。
+fn compact_json(v: &Value) -> String {
+    serde_json::to_string(v).unwrap_or_else(|_| "<序列化失败>".to_string())
+}
+
+// ══════════════════════════ 测试 ══════════════════════════
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn skill(name: &str, ty: &str, power: i32, transmission: i32) -> SkillSlice {
+        SkillSlice {
+            name: name.to_string(),
+            type_: ty.to_string(),
+            power,
+            energy_cost: 2,
+            priority: 0,
+            transmission,
+            has_additional_effects: false,
+            material: None,
+        }
+    }
+
+    fn pet(name: &str, source: Provenance, skills: Vec<SkillSlice>) -> PetSlice {
+        PetSlice {
+            name: name.to_string(),
+            form_name: None,
+            types: vec!["火".to_string()],
+            // 假名特性（必不在材料表/注册表）——保「效果细节未收录」路径确定性。
+            trait_name: Some("不存在特性XYZ".to_string()),
+            base_stats: StatsSlice {
+                hp: 100,
+                attack: 80,
+                magic_attack: 90,
+                defense: 70,
+                magic_defense: 70,
+                speed: 85,
+            },
+            config_source: source,
+            skills,
+            popular: None,
+            prior_skills: None,
+        }
+    }
+
+    fn request(chain: Chain, dynamic: Option<DynamicInput>) -> LlmContextRequest {
+        LlmContextRequest {
+            chain,
+            mode: Mode::Explain,
+            my_team: vec![pet("焰狮", Provenance::Engine, vec![skill("烈焰冲撞", "火", 90, 0)])],
+            enemy_team: vec![pet(
+                "霜狼",
+                Provenance::SeedDefault,
+                vec![skill("寒冰箭", "冰", 70, 1)],
+            )],
+            dynamic,
+            history: vec!["第1回合：我方焰狮使用了【烈焰冲撞】".to_string()],
+            history_source: Some(Provenance::Engine),
+            engine_eval: Some(serde_json::json!({"top_action": "use_skill:0", "win_rate_delta": 0.12})),
+            fact_layer: None,
+            prior_layer: None,
+            opponent_prior: None,
+            trait_materials: BTreeMap::new(),
+            skill_materials: BTreeMap::new(),
+            // 夹具缺省空 = 全量材料（向后兼容路径；分级注入单测另列）。
+            active_pet_names: Vec::new(),
+        }
+    }
+
+    fn dynamic() -> DynamicInput {
+        DynamicInput {
+            turn: 3,
+            weather: Some("雨天".to_string()),
+            weather_turns: 2,
+            my_active: PetDynamic {
+                hp: 80,
+                max_hp: 100,
+                energy: 6,
+                fainted: false,
+                statuses: vec![],
+                buffs: vec!["攻击+1".to_string()],
+                skill_slot_order: vec!["烈焰冲撞".to_string(), "火苗".to_string()],
+                cooldowns: vec![],
+            },
+            enemy_active: PetDynamic {
+                hp: 55,
+                max_hp: 100,
+                energy: 4,
+                fainted: false,
+                statuses: vec![],
+                buffs: vec![],
+                skill_slot_order: vec!["寒冰箭".to_string(), "冰霜护体".to_string()],
+                cooldowns: vec![("冰霜护体".to_string(), 2)],
+            },
+            my_bench: vec![BenchPet {
+                name: "岩龟".to_string(),
+                hp_percent: 100,
+                fainted: false,
+                statuses: vec![],
+            }],
+            enemy_bench: vec![],
+            my_lives: 4,
+            enemy_lives: 3,
+            revealed: RevealedInfo::default(),
+            enemy_state_source: Provenance::SeedDefault,
+        }
+    }
+
+    /// 快照：分块齐备 + provenance 标注 + 提示词结构（S1 验收主测）。
+    #[test]
+    fn explain_document_shape_and_provenance() {
+        let doc = build_context(&request(Chain::InBattle, Some(dynamic())));
+
+        assert_eq!(doc.schema_version, CONTEXT_SCHEMA_VERSION);
+        assert_eq!(doc.chain, "inbattle");
+        assert_eq!(doc.g_prompt_version, G_PROMPT_VERSION);
+        // A 块 = rule_export 锁定数据原样（9 条流程事实 + 11 域）。
+        assert_eq!(doc.blocks.rule.flow.len(), 9);
+        assert_eq!(doc.blocks.rule.vocabulary.len(), 11);
+        // S2 名词面（F-99 瘦身后口径）：**按需注入**——只保留与图鉴切片正文相关的词条；
+        // 夹具材料未提及机制词 ⇒ 整段省略（体量直降）；注入时也必须是子集（≤12 条）。
+        if let Some(pos) = doc.user_prompt.find("· 名词表（对局机制释义）：") {
+            let tail = &doc.user_prompt[pos..];
+            let entries = tail
+                .lines()
+                .filter(|l| l.trim_start().starts_with("- "))
+                .count();
+            assert!(entries <= 12, "F-99：名词表应为相关子集（≤12 条），实际 {entries}");
+        }
+        // F-99 体量契约：夹具文档显著小于瘦身前（旧实现 A 块含 72 条名词表 ≈ 3.7k 字）。
+        assert!(
+            doc.stats.user_prompt_chars < 6500,
+            "F-99 预算：夹具文档 {} 字（应 < 6500）",
+            doc.stats.user_prompt_chars
+        );
+        // B 块 provenance：我方 engine / 敌方 seed_default。
+        assert_eq!(doc.blocks.pokedex.my[0].config_source, Provenance::Engine);
+        assert_eq!(
+            doc.blocks.pokedex.enemy[0].config_source,
+            Provenance::SeedDefault
+        );
+        // C/D/E 在，F 缺（渲染「无先验」缺席即不进块）。
+        assert!(doc.blocks.dynamic.is_some());
+        assert!(doc.blocks.history.is_some());
+        assert!(doc.blocks.engine_eval.is_some());
+        assert!(doc.blocks.opponent_prior.is_none());
+        // 提示词结构：system 含版本与铁律；user 分块按序。
+        assert!(doc.system_prompt.contains(G_PROMPT_VERSION));
+        assert!(doc.system_prompt.contains("禁止自行计算"));
+        let user = &doc.user_prompt;
+        let a = user.find("【规则摘要·实现级】").unwrap();
+        let b = user.find("【图鉴切片】").unwrap();
+        let c = user.find("【动态局面】").unwrap();
+        let d = user.find("【对局历史】").unwrap();
+        let e = user.find("【引擎计算结果】").unwrap();
+        let task = user.find("【任务】").unwrap();
+        assert!(a < b && b < c && c < d && d < e && e < task);
+        // 推测标注必须显式进提示词（L1-019 禁静默近似）。
+        assert!(user.contains("推测·默认配置"));
+        // 材料未收录显式标注，禁止官方文本回落（B② 裁定）。
+        assert!(user.contains("效果细节未收录"));
+        // 未知显式（B②/C：已揭示为空 → 暂无）。
+        assert!(user.contains("暂无"));
+        // 传动值进提示词（A③ 裁定）。
+        assert!(user.contains("传动值+1"));
+        // 天气冷却进提示词（C 裁定）。
+        assert!(user.contains("剩余 2 回合"));
+        // 体量统计自洽。
+        assert_eq!(
+            doc.stats.user_prompt_chars,
+            doc.user_prompt.chars().count()
+        );
+        assert!(doc.stats.approx_tokens > 0);
+    }
+
+    /// F-99（2026-10-16 文档瘦身）：名词表**按需注入**——材料提及机制词 ⇒ 注入该词条；
+    /// 未提及（无关）词条不得出现（子集口径，旧实现全量 72 条）。
+    #[test]
+    fn noun_table_is_conditional_and_subset() {
+        let mut r = request(Chain::InBattle, Some(dynamic()));
+        let mut sm = BTreeMap::new();
+        sm.insert(
+            "烈焰冲撞".to_string(),
+            "命中后施加 2 层灼烧；灼烧每回合按层扣血".to_string(),
+        );
+        r.skill_materials = sm;
+        let doc = build_context(&r);
+        assert!(
+            doc.user_prompt.contains("· 名词表（对局机制释义）："),
+            "材料提及机制词 ⇒ 名词表应注入"
+        );
+        assert!(
+            doc.user_prompt.contains("  - 灼烧："),
+            "被材料提及的词条必须注入"
+        );
+        assert!(
+            !doc.user_prompt.contains("  - 木桶状态："),
+            "未提及的词条不得注入（按需子集）"
+        );
+    }
+
+    /// F-111（2026-10-16 用户拍板）：未揭示技能先验段——带先验 ⇒ 必渲染（显式非真值标注）；
+    /// G 铁律 v3 必含「先验禁当已确认事实」。
+    #[test]
+    fn prior_skills_render_and_g_rule() {
+        let mut r = request(Chain::InBattle, Some(dynamic()));
+        r.enemy_team[0].prior_skills = Some(vec!["冰封万里".to_string(), "寒冰护体".to_string()]);
+        let doc = build_context(&r);
+        assert!(
+            doc.user_prompt.contains("· 未揭示技能先验（wiki 携带率，非真值；可用于威胁预判）：冰封万里、寒冰护体"),
+            "先验行必须按非真值口径渲染"
+        );
+        assert!(
+            doc.system_prompt.contains("禁止当作已确认事实引用"),
+            "G 铁律 v3 必须含先验禁当事实句"
+        );
+        // 先验缺席（None/空）⇒ 不渲染该行（不造空段）。
+        let doc2 = build_context(&request(Chain::InBattle, Some(dynamic())));
+        assert!(!doc2.user_prompt.contains("未揭示技能先验"));
+    }
+
+    /// 前缀稳定契约：同局 A/B 段逐字节稳定（prompt caching 前提，D7）。
+    #[test]
+    fn prompt_prefix_stable_across_dynamic_changes() {        let mut d1 = dynamic();
+        let mut d2 = dynamic();
+        d2.turn = 4;
+        d2.my_active.hp = 60;
+        d2.revealed.enemy_skills_seen = vec!["寒冰箭".to_string()];
+
+        let mut r1 = request(Chain::InBattle, Some(d1));
+        let mut r2 = request(Chain::InBattle, Some(d2));
+        r1.engine_eval = None;
+        r2.engine_eval = Some(serde_json::json!({"changed": true}));
+
+        let p1 = build_context(&r1).user_prompt;
+        let p2 = build_context(&r2).user_prompt;
+        let marker = "【动态局面】";
+        let cut1 = &p1[..p1.find(marker).unwrap()];
+        let cut2 = &p2[..p2.find(marker).unwrap()];
+        assert_eq!(cut1, cut2, "A/B 前缀必须逐字节稳定");
+    }
+
+    /// 赛前链：C 块缺席、任务指令切换、历史可空。
+    #[test]
+    fn pregame_chain_omits_dynamic() {
+        let mut req = request(Chain::Pregame, None);
+        req.history.clear();
+        req.history_source = None;
+        let doc = build_context(&req);
+        assert!(doc.blocks.dynamic.is_none());
+        assert!(doc.blocks.history.is_none());
+        assert!(doc.user_prompt.contains("开局应警惕"));
+        assert!(!doc.user_prompt.contains("【动态局面】"));
+        assert!(!doc.user_prompt.contains("【对局历史】"));
+    }
+
+    /// 双次构建逐字节一致（确定性 / F12）。
+    #[test]
+    fn build_is_deterministic() {
+        let req = request(Chain::InBattle, Some(dynamic()));
+        let d1 = build_context(&req);
+        let d2 = build_context(&req);
+        assert_eq!(d1.user_prompt, d2.user_prompt);
+        assert_eq!(d1.system_prompt, d2.system_prompt);
+        assert_eq!(
+            serde_json::to_string(&d1.blocks).unwrap(),
+            serde_json::to_string(&d2.blocks).unwrap()
+        );
+    }
+
+    /// S3 深度档：事实层必供、先验默认缺席、提示词含 JSON 契约（D2）。
+    #[test]
+    fn deep_mode_fact_layer_and_contract() {
+        let mut req = request(Chain::InBattle, Some(dynamic()));
+        req.mode = Mode::Deep;
+        req.fact_layer = Some(serde_json::json!({
+            "legal_actions": [{"action_id": "use_skill:0", "label": "火苗", "energy_cost": 2}]
+        }));
+        req.prior_layer = None; // 先验默认不注入
+        req.engine_eval = None; // 讲解档 E 不渲染
+        let doc = build_context(&req);
+        assert_eq!(doc.mode, "deep");
+        assert!(doc.system_prompt.contains("深度参与决策"));
+        assert!(doc.system_prompt.contains("action_id"));
+        assert!(doc.user_prompt.contains("【引擎事实层·合法动作集】"));
+        assert!(doc.user_prompt.contains("【任务】以上是本回合局面材料。请深度参与决策"));
+        assert!(!doc.user_prompt.contains("【引擎先验层】"), "先验默认不注入");
+        assert!(!doc.user_prompt.contains("【引擎计算结果】"), "深度档不渲染讲解档 E");
+
+        // 显式开启先验 → 渲染并带置信口径标注。
+        req.prior_layer = Some(serde_json::json!({"mcts_top": "switch_pet:1"}));
+        let doc = build_context(&req);
+        assert!(doc.user_prompt.contains("【引擎先验层】"));
+        assert!(doc.user_prompt.contains("中等置信"));
+    }
+
+    /// 深度档缺事实层 = 契约违约（D2 必供）。
+    #[test]
+    #[should_panic(expected = "深度档必须携带事实层")]
+    fn deep_mode_requires_fact_layer() {
+        let mut req = request(Chain::InBattle, Some(dynamic()));
+        req.mode = Mode::Deep;
+        req.fact_layer = None;
+        let _ = build_context(&req);
+    }
+
+    /// S2 材料合并：内嵌材料自动进 B 块；请求侧同名覆盖优先（宿主扩展口）。
+    #[test]
+    fn compendium_materials_merge_and_override() {
+        let key = crate::materials::trait_materials_map()
+            .keys()
+            .next()
+            .expect("内嵌特性材料表为空")
+            .clone();
+        let compendium_text = crate::materials::trait_materials_map()[&key].clone();
+
+        // ① 内嵌材料自动渲染（精灵带该特性 → 材料文本出现在提示词，无「未收录」）。
+        let mut req = request(Chain::InBattle, Some(dynamic()));
+        req.my_team[0].trait_name = Some(key.clone());
+        let doc = build_context(&req);
+        assert!(doc.user_prompt.contains(&compendium_text), "内嵌材料未渲染");
+        // 该精灵行不再标「未收录」（敌方 fixture 仍带假特性名，属预期路径）。
+
+        // ② 请求侧覆盖优先（宿主临时扩展口）。
+        req.trait_materials.insert(key.clone(), "覆盖材料文本".to_string());
+        let doc = build_context(&req);
+        assert!(doc.user_prompt.contains("覆盖材料文本"));
+        assert!(!doc.user_prompt.contains(&compendium_text), "覆盖未生效");
+    }
+}

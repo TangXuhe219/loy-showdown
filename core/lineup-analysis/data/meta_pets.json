@@ -1,0 +1,1999 @@
+{
+ "schema": 1,
+ "generated_from": "lineup_playbooks.json signature_pets + META_EXTRA 常见环境（pets/skills 图鉴）",
+ "missing": [
+  "女王蜂"
+ ],
+ "pets": {
+  "冥古龙": {
+   "form_uid": "34f07ea8fbdaf5b0",
+   "types": [
+    "ghost",
+    "dragon"
+   ],
+   "stats": {
+    "hp": 118,
+    "attack": 128,
+    "magic_attack": 42,
+    "defense": 81,
+    "magic_defense": 63,
+    "speed": 70
+   },
+   "attacks": [
+    {
+     "name": "坟场搏击",
+     "type": "ghost",
+     "category": "physical",
+     "power": 180
+    },
+    {
+     "name": "吹炎",
+     "type": "dragon",
+     "category": "physical",
+     "power": 170
+    },
+    {
+     "name": "荒芜之噬",
+     "type": "dragon",
+     "category": "physical",
+     "power": 130
+    },
+    {
+     "name": "龙之利爪",
+     "type": "dragon",
+     "category": "physical",
+     "power": 130
+    }
+   ]
+  },
+  "冰钻布鲁斯": {
+   "form_uid": "9f044640cf916a29",
+   "types": [
+    "ice"
+   ],
+   "stats": {
+    "hp": 73,
+    "attack": 101,
+    "magic_attack": 27,
+    "defense": 114,
+    "magic_defense": 88,
+    "speed": 90
+   },
+   "attacks": [
+    {
+     "name": "升龙咆哮",
+     "type": "dragon",
+     "category": "magical",
+     "power": 200
+    },
+    {
+     "name": "冰雹",
+     "type": "ice",
+     "category": "physical",
+     "power": 105
+    },
+    {
+     "name": "灵媒",
+     "type": "ghost",
+     "category": "magical",
+     "power": 100
+    },
+    {
+     "name": "冷凝",
+     "type": "ice",
+     "category": "physical",
+     "power": 95
+    }
+   ]
+  },
+  "化蝶": {
+   "form_uid": "0e1b76591e178e72",
+   "types": [
+    "bug",
+    "cute"
+   ],
+   "stats": {
+    "hp": 55,
+    "attack": 46,
+    "magic_attack": 44,
+    "defense": 62,
+    "magic_defense": 65,
+    "speed": 90
+   },
+   "attacks": [
+    {
+     "name": "升龙咆哮",
+     "type": "dragon",
+     "category": "magical",
+     "power": 200
+    },
+    {
+     "name": "打鼾",
+     "type": "normal",
+     "category": "magical",
+     "power": 165
+    },
+    {
+     "name": "爆米花爆破",
+     "type": "cute",
+     "category": "physical",
+     "power": 140
+    },
+    {
+     "name": "恋恋不舍",
+     "type": "cute",
+     "category": "magical",
+     "power": 110
+    }
+   ]
+  },
+  "卡拉波斯": {
+   "form_uid": "ec575735b0d54f50",
+   "types": [
+    "dark"
+   ],
+   "stats": {
+    "hp": 117,
+    "attack": 81,
+    "magic_attack": 23,
+    "defense": 82,
+    "magic_defense": 68,
+    "speed": 85
+   },
+   "attacks": [
+    {
+     "name": "升龙咆哮",
+     "type": "dragon",
+     "category": "magical",
+     "power": 200
+    },
+    {
+     "name": "彼岸之手",
+     "type": "dark",
+     "category": "physical",
+     "power": 150
+    },
+    {
+     "name": "限时特惠",
+     "type": "dark",
+     "category": "magical",
+     "power": 140
+    },
+    {
+     "name": "极限撕裂",
+     "type": "dark",
+     "category": "physical",
+     "power": 135
+    }
+   ]
+  },
+  "卡瓦重": {
+   "form_uid": "039a2deb6c16c2f6",
+   "types": [
+    "grass",
+    "ground"
+   ],
+   "stats": {
+    "hp": 73,
+    "attack": 70,
+    "magic_attack": 20,
+    "defense": 92,
+    "magic_defense": 71,
+    "speed": 125
+   },
+   "attacks": [
+    {
+     "name": "升龙咆哮",
+     "type": "dragon",
+     "category": "magical",
+     "power": 200
+    },
+    {
+     "name": "岩脉崩毁",
+     "type": "ground",
+     "category": "physical",
+     "power": 120
+    },
+    {
+     "name": "麦芒",
+     "type": "grass",
+     "category": "physical",
+     "power": 105
+    },
+    {
+     "name": "灵媒",
+     "type": "ghost",
+     "category": "magical",
+     "power": 100
+    }
+   ]
+  },
+  "厉毒修萝": {
+   "form_uid": "6eec56acb93d6a34",
+   "types": [
+    "poison",
+    "dark"
+   ],
+   "stats": {
+    "hp": 84,
+    "attack": 80,
+    "magic_attack": 21,
+    "defense": 101,
+    "magic_defense": 74,
+    "speed": 135
+   },
+   "attacks": [
+    {
+     "name": "升龙咆哮",
+     "type": "dragon",
+     "category": "magical",
+     "power": 200
+    },
+    {
+     "name": "跌落",
+     "type": "dark",
+     "category": "physical",
+     "power": 120
+    },
+    {
+     "name": "感染病",
+     "type": "poison",
+     "category": "magical",
+     "power": 110
+    },
+    {
+     "name": "灵媒",
+     "type": "ghost",
+     "category": "magical",
+     "power": 100
+    }
+   ]
+  },
+  "友爱星飞": {
+   "form_uid": "38ec3f978ac79994",
+   "types": [
+    "normal"
+   ],
+   "stats": {
+    "hp": 122,
+    "attack": 37,
+    "magic_attack": 116,
+    "defense": 88,
+    "magic_defense": 100,
+    "speed": 95
+   },
+   "attacks": [
+    {
+     "name": "升龙咆哮",
+     "type": "dragon",
+     "category": "magical",
+     "power": 200
+    },
+    {
+     "name": "湮灭",
+     "type": "normal",
+     "category": "magical",
+     "power": 155
+    },
+    {
+     "name": "音爆",
+     "type": "normal",
+     "category": "magical",
+     "power": 130
+    },
+    {
+     "name": "消毒法",
+     "type": "normal",
+     "category": "magical",
+     "power": 115
+    }
+   ]
+  },
+  "古卷执政官": {
+   "form_uid": "73c10c70be1df25e",
+   "types": [
+    "normal",
+    "phantom"
+   ],
+   "stats": {
+    "hp": 111,
+    "attack": 115,
+    "magic_attack": 115,
+    "defense": 80,
+    "magic_defense": 122,
+    "speed": 95
+   },
+   "attacks": [
+    {
+     "name": "彗星",
+     "type": "normal",
+     "category": "magical",
+     "power": 240
+    },
+    {
+     "name": "升龙咆哮",
+     "type": "dragon",
+     "category": "magical",
+     "power": 200
+    },
+    {
+     "name": "湮灭",
+     "type": "normal",
+     "category": "magical",
+     "power": 155
+    },
+    {
+     "name": "吞噬",
+     "type": "normal",
+     "category": "physical",
+     "power": 150
+    }
+   ]
+  },
+  "咔咔鸟": {
+   "form_uid": "3e20dc5dc1391392",
+   "types": [
+    "flying",
+    "normal"
+   ],
+   "stats": {
+    "hp": 97,
+    "attack": 114,
+    "magic_attack": 110,
+    "defense": 101,
+    "magic_defense": 89,
+    "speed": 120
+   },
+   "attacks": [
+    {
+     "name": "升龙咆哮",
+     "type": "dragon",
+     "category": "magical",
+     "power": 200
+    },
+    {
+     "name": "叶绿光束",
+     "type": "grass",
+     "category": "magical",
+     "power": 120
+    },
+    {
+     "name": "回旋风暴",
+     "type": "flying",
+     "category": "magical",
+     "power": 100
+    },
+    {
+     "name": "灵媒",
+     "type": "ghost",
+     "category": "magical",
+     "power": 100
+    }
+   ]
+  },
+  "圣剑-Ⅹ": {
+   "form_uid": "d190a957f54e794f",
+   "types": [
+    "machine"
+   ],
+   "stats": {
+    "hp": 174,
+    "attack": 144,
+    "magic_attack": 139,
+    "defense": 173,
+    "magic_defense": 173,
+    "speed": 65
+   },
+   "attacks": [
+    {
+     "name": "升龙咆哮",
+     "type": "dragon",
+     "category": "magical",
+     "power": 200
+    },
+    {
+     "name": "齿轮切开",
+     "type": "machine",
+     "category": "physical",
+     "power": 130
+    },
+    {
+     "name": "许愿星",
+     "type": "normal",
+     "category": "magical",
+     "power": 110
+    },
+    {
+     "name": "灵媒",
+     "type": "ghost",
+     "category": "magical",
+     "power": 100
+    }
+   ]
+  },
+  "圣羽翼王": {
+   "form_uid": "4662704ac447508d",
+   "types": [
+    "flying"
+   ],
+   "stats": {
+    "hp": 132,
+    "attack": 109,
+    "magic_attack": 109,
+    "defense": 128,
+    "magic_defense": 83,
+    "speed": 125
+   },
+   "attacks": [
+    {
+     "name": "升龙咆哮",
+     "type": "dragon",
+     "category": "magical",
+     "power": 200
+    },
+    {
+     "name": "后发制人",
+     "type": "normal",
+     "category": "physical",
+     "power": 155
+    },
+    {
+     "name": "俯冲猛击",
+     "type": "flying",
+     "category": "physical",
+     "power": 140
+    },
+    {
+     "name": "水刃",
+     "type": "water",
+     "category": "physical",
+     "power": 115
+    }
+   ]
+  },
+  "夜枭": {
+   "form_uid": "8e77ca3985ecdcda",
+   "types": [
+    "ghost"
+   ],
+   "stats": {
+    "hp": 117,
+    "attack": 10,
+    "magic_attack": 61,
+    "defense": 90,
+    "magic_defense": 106,
+    "speed": 80
+   },
+   "attacks": [
+    {
+     "name": "升龙咆哮",
+     "type": "dragon",
+     "category": "magical",
+     "power": 200
+    },
+    {
+     "name": "幽灵爆发",
+     "type": "ghost",
+     "category": "magical",
+     "power": 140
+    },
+    {
+     "name": "限时特惠",
+     "type": "dark",
+     "category": "magical",
+     "power": 140
+    },
+    {
+     "name": "音爆",
+     "type": "normal",
+     "category": "magical",
+     "power": 130
+    }
+   ]
+  },
+  "寂灭骨龙": {
+   "form_uid": "2071139149f14c2a",
+   "types": [
+    "dragon",
+    "ghost"
+   ],
+   "stats": {
+    "hp": 120,
+    "attack": 137,
+    "magic_attack": 50,
+    "defense": 104,
+    "magic_defense": 81,
+    "speed": 60
+   },
+   "attacks": [
+    {
+     "name": "坟场搏击",
+     "type": "ghost",
+     "category": "physical",
+     "power": 180
+    },
+    {
+     "name": "吹炎",
+     "type": "dragon",
+     "category": "physical",
+     "power": 170
+    },
+    {
+     "name": "隼鳞",
+     "type": "dragon",
+     "category": "physical",
+     "power": 140
+    },
+    {
+     "name": "龙之利爪",
+     "type": "dragon",
+     "category": "physical",
+     "power": 130
+    }
+   ]
+  },
+  "尖嘴狐仙": {
+   "form_uid": "9f6201128d6ec911",
+   "types": [
+    "fire",
+    "ice"
+   ],
+   "stats": {
+    "hp": 115,
+    "attack": 87,
+    "magic_attack": 87,
+    "defense": 84,
+    "magic_defense": 107,
+    "speed": 100
+   },
+   "attacks": [
+    {
+     "name": "升龙咆哮",
+     "type": "dragon",
+     "category": "magical",
+     "power": 200
+    },
+    {
+     "name": "爆裂飞弹",
+     "type": "fire",
+     "category": "magical",
+     "power": 160
+    },
+    {
+     "name": "双星",
+     "type": "phantom",
+     "category": "physical",
+     "power": 100
+    },
+    {
+     "name": "火焰切割",
+     "type": "fire",
+     "category": "physical",
+     "power": 100
+    }
+   ]
+  },
+  "巨噬针鼹": {
+   "form_uid": "2663f090c077a5dd",
+   "types": [
+    "normal"
+   ],
+   "stats": {
+    "hp": 158,
+    "attack": 93,
+    "magic_attack": 41,
+    "defense": 117,
+    "magic_defense": 68,
+    "speed": 85
+   },
+   "attacks": [
+    {
+     "name": "升龙咆哮",
+     "type": "dragon",
+     "category": "magical",
+     "power": 200
+    },
+    {
+     "name": "压扁",
+     "type": "normal",
+     "category": "physical",
+     "power": 155
+    },
+    {
+     "name": "吞噬",
+     "type": "normal",
+     "category": "physical",
+     "power": 150
+    },
+    {
+     "name": "灵媒",
+     "type": "ghost",
+     "category": "magical",
+     "power": 100
+    }
+   ]
+  },
+  "巨灵石": {
+   "form_uid": "98c83c4eb13def11",
+   "types": [
+    "ground",
+    "ghost"
+   ],
+   "stats": {
+    "hp": 95,
+    "attack": 99,
+    "magic_attack": 99,
+    "defense": 126,
+    "magic_defense": 70,
+    "speed": 95
+   },
+   "attacks": [
+    {
+     "name": "升龙咆哮",
+     "type": "dragon",
+     "category": "magical",
+     "power": 200
+    },
+    {
+     "name": "地震",
+     "type": "ground",
+     "category": "physical",
+     "power": 190
+    },
+    {
+     "name": "岩土暴击",
+     "type": "ground",
+     "category": "physical",
+     "power": 140
+    },
+    {
+     "name": "幽灵爆发",
+     "type": "ghost",
+     "category": "magical",
+     "power": 140
+    }
+   ]
+  },
+  "帕帕斯卡": {
+   "form_uid": "53713fbaa37d8f77",
+   "types": [
+    "machine",
+    "flying"
+   ],
+   "stats": {
+    "hp": 110,
+    "attack": 68,
+    "magic_attack": 10,
+    "defense": 99,
+    "magic_defense": 84,
+    "speed": 100
+   },
+   "attacks": [
+    {
+     "name": "升龙咆哮",
+     "type": "dragon",
+     "category": "magical",
+     "power": 200
+    },
+    {
+     "name": "俯冲猛击",
+     "type": "flying",
+     "category": "physical",
+     "power": 140
+    },
+    {
+     "name": "灵媒",
+     "type": "ghost",
+     "category": "magical",
+     "power": 100
+    },
+    {
+     "name": "超级糖果",
+     "type": "cute",
+     "category": "physical",
+     "power": 100
+    }
+   ]
+  },
+  "彩蝶鲨": {
+   "form_uid": "5a615bb468b84c8b",
+   "types": [
+    "water",
+    "flying"
+   ],
+   "stats": {
+    "hp": 90,
+    "attack": 98,
+    "magic_attack": 98,
+    "defense": 105,
+    "magic_defense": 105,
+    "speed": 125
+   },
+   "attacks": [
+    {
+     "name": "升龙咆哮",
+     "type": "dragon",
+     "category": "magical",
+     "power": 200
+    },
+    {
+     "name": "天洪",
+     "type": "water",
+     "category": "magical",
+     "power": 150
+    },
+    {
+     "name": "消毒法",
+     "type": "normal",
+     "category": "magical",
+     "power": 115
+    },
+    {
+     "name": "水炮",
+     "type": "water",
+     "category": "magical",
+     "power": 110
+    }
+   ]
+  },
+  "影狸": {
+   "form_uid": "1ca58df5b8bbb820",
+   "types": [
+    "ghost",
+    "poison"
+   ],
+   "stats": {
+    "hp": 97,
+    "attack": 109,
+    "magic_attack": 105,
+    "defense": 105,
+    "magic_defense": 70,
+    "speed": 130
+   },
+   "attacks": [
+    {
+     "name": "升龙咆哮",
+     "type": "dragon",
+     "category": "magical",
+     "power": 200
+    },
+    {
+     "name": "坟场搏击",
+     "type": "ghost",
+     "category": "physical",
+     "power": 180
+    },
+    {
+     "name": "幽灵爆发",
+     "type": "ghost",
+     "category": "magical",
+     "power": 140
+    },
+    {
+     "name": "毒液渗透",
+     "type": "poison",
+     "category": "magical",
+     "power": 120
+    }
+   ]
+  },
+  "恶魔狼王": {
+   "form_uid": "1cbd0c34024ec39f",
+   "types": [
+    "dark"
+   ],
+   "stats": {
+    "hp": 115,
+    "attack": 121,
+    "magic_attack": 50,
+    "defense": 91,
+    "magic_defense": 63,
+    "speed": 120
+   },
+   "attacks": [
+    {
+     "name": "升龙咆哮",
+     "type": "dragon",
+     "category": "magical",
+     "power": 200
+    },
+    {
+     "name": "坟场搏击",
+     "type": "ghost",
+     "category": "physical",
+     "power": 180
+    },
+    {
+     "name": "吞噬",
+     "type": "normal",
+     "category": "physical",
+     "power": 150
+    },
+    {
+     "name": "彼岸之手",
+     "type": "dark",
+     "category": "physical",
+     "power": 150
+    }
+   ]
+  },
+  "星光狮": {
+   "form_uid": "264924ae585403d6",
+   "types": [
+    "electric"
+   ],
+   "stats": {
+    "hp": 75,
+    "attack": 101,
+    "magic_attack": 106,
+    "defense": 90,
+    "magic_defense": 110,
+    "speed": 135
+   },
+   "attacks": [
+    {
+     "name": "升龙咆哮",
+     "type": "dragon",
+     "category": "magical",
+     "power": 200
+    },
+    {
+     "name": "光刃",
+     "type": "light",
+     "category": "physical",
+     "power": 120
+    },
+    {
+     "name": "交叉闪电",
+     "type": "electric",
+     "category": "physical",
+     "power": 100
+    },
+    {
+     "name": "虹光冲击",
+     "type": "light",
+     "category": "magical",
+     "power": 100
+    }
+   ]
+  },
+  "月牙雪熊": {
+   "form_uid": "f7636cdfb3763dd6",
+   "types": [
+    "ice",
+    "phantom"
+   ],
+   "stats": {
+    "hp": 126,
+    "attack": 97,
+    "magic_attack": 39,
+    "defense": 141,
+    "magic_defense": 103,
+    "speed": 80
+   },
+   "attacks": [
+    {
+     "name": "升龙咆哮",
+     "type": "dragon",
+     "category": "magical",
+     "power": 200
+    },
+    {
+     "name": "压扁",
+     "type": "normal",
+     "category": "physical",
+     "power": 155
+    },
+    {
+     "name": "冰雹",
+     "type": "ice",
+     "category": "physical",
+     "power": 105
+    },
+    {
+     "name": "双星",
+     "type": "phantom",
+     "category": "physical",
+     "power": 100
+    }
+   ]
+  },
+  "水灵": {
+   "form_uid": "099c68e6966f705e",
+   "types": [
+    "water"
+   ],
+   "stats": {
+    "hp": 125,
+    "attack": 58,
+    "magic_attack": 127,
+    "defense": 94,
+    "magic_defense": 132,
+    "speed": 85
+   },
+   "attacks": [
+    {
+     "name": "升龙咆哮",
+     "type": "dragon",
+     "category": "magical",
+     "power": 200
+    },
+    {
+     "name": "天洪",
+     "type": "water",
+     "category": "magical",
+     "power": 150
+    },
+    {
+     "name": "水炮",
+     "type": "water",
+     "category": "magical",
+     "power": 110
+    },
+    {
+     "name": "气泡",
+     "type": "water",
+     "category": "magical",
+     "power": 100
+    }
+   ]
+  },
+  "火神": {
+   "form_uid": "96317d3f036add80",
+   "types": [
+    "fire"
+   ],
+   "stats": {
+    "hp": 117,
+    "attack": 139,
+    "magic_attack": 61,
+    "defense": 94,
+    "magic_defense": 72,
+    "speed": 130
+   },
+   "attacks": [
+    {
+     "name": "升龙咆哮",
+     "type": "dragon",
+     "category": "magical",
+     "power": 200
+    },
+    {
+     "name": "压扁",
+     "type": "normal",
+     "category": "physical",
+     "power": 155
+    },
+    {
+     "name": "火云车",
+     "type": "fire",
+     "category": "physical",
+     "power": 140
+    },
+    {
+     "name": "龙之利爪",
+     "type": "dragon",
+     "category": "physical",
+     "power": 130
+    }
+   ]
+  },
+  "火羽": {
+   "form_uid": "1661f971d5e37c16",
+   "types": [
+    "fire",
+    "flying"
+   ],
+   "stats": {
+    "hp": 78,
+    "attack": 65,
+    "magic_attack": 81,
+    "defense": 61,
+    "magic_defense": 106,
+    "speed": 120
+   },
+   "attacks": [
+    {
+     "name": "升龙咆哮",
+     "type": "dragon",
+     "category": "magical",
+     "power": 200
+    },
+    {
+     "name": "幽灵爆发",
+     "type": "ghost",
+     "category": "magical",
+     "power": 140
+    },
+    {
+     "name": "双星",
+     "type": "phantom",
+     "category": "physical",
+     "power": 100
+    },
+    {
+     "name": "回旋风暴",
+     "type": "flying",
+     "category": "magical",
+     "power": 100
+    }
+   ]
+  },
+  "爵士鹿": {
+   "form_uid": "f789f3859605f64a",
+   "types": [
+    "electric"
+   ],
+   "stats": {
+    "hp": 92,
+    "attack": 77,
+    "magic_attack": 20,
+    "defense": 120,
+    "magic_defense": 97,
+    "speed": 120
+   },
+   "attacks": [
+    {
+     "name": "升龙咆哮",
+     "type": "dragon",
+     "category": "magical",
+     "power": 200
+    },
+    {
+     "name": "光刃",
+     "type": "light",
+     "category": "physical",
+     "power": 120
+    },
+    {
+     "name": "灵媒",
+     "type": "ghost",
+     "category": "magical",
+     "power": 100
+    },
+    {
+     "name": "裂石",
+     "type": "ground",
+     "category": "physical",
+     "power": 95
+    }
+   ]
+  },
+  "琉璃水母": {
+   "form_uid": "3123baf29a23d076",
+   "types": [
+    "water",
+    "poison"
+   ],
+   "stats": {
+    "hp": 134,
+    "attack": 37,
+    "magic_attack": 85,
+    "defense": 93,
+    "magic_defense": 136,
+    "speed": 95
+   },
+   "attacks": [
+    {
+     "name": "升龙咆哮",
+     "type": "dragon",
+     "category": "magical",
+     "power": 200
+    },
+    {
+     "name": "湮灭",
+     "type": "normal",
+     "category": "magical",
+     "power": 155
+    },
+    {
+     "name": "天洪",
+     "type": "water",
+     "category": "magical",
+     "power": 150
+    },
+    {
+     "name": "毒液渗透",
+     "type": "poison",
+     "category": "magical",
+     "power": 120
+    }
+   ]
+  },
+  "白发路路": {
+   "form_uid": "af7284045264926b",
+   "types": [
+    "grass",
+    "cute"
+   ],
+   "stats": {
+    "hp": 86,
+    "attack": 100,
+    "magic_attack": 107,
+    "defense": 113,
+    "magic_defense": 132,
+    "speed": 95
+   },
+   "attacks": [
+    {
+     "name": "升龙咆哮",
+     "type": "dragon",
+     "category": "magical",
+     "power": 200
+    },
+    {
+     "name": "龙之利爪",
+     "type": "dragon",
+     "category": "physical",
+     "power": 130
+    },
+    {
+     "name": "光能聚集",
+     "type": "grass",
+     "category": "magical",
+     "power": 100
+    },
+    {
+     "name": "虹光冲击",
+     "type": "light",
+     "category": "magical",
+     "power": 100
+    }
+   ]
+  },
+  "石冠王蜥": {
+   "form_uid": "4e92e1bfc64460ca",
+   "types": [
+    "ground"
+   ],
+   "stats": {
+    "hp": 113,
+    "attack": 102,
+    "magic_attack": 100,
+    "defense": 117,
+    "magic_defense": 83,
+    "speed": 100
+   },
+   "attacks": [
+    {
+     "name": "升龙咆哮",
+     "type": "dragon",
+     "category": "magical",
+     "power": 200
+    },
+    {
+     "name": "后发制人",
+     "type": "normal",
+     "category": "physical",
+     "power": 155
+    },
+    {
+     "name": "岩土暴击",
+     "type": "ground",
+     "category": "physical",
+     "power": 140
+    },
+    {
+     "name": "冲撞",
+     "type": "normal",
+     "category": "physical",
+     "power": 135
+    }
+   ]
+  },
+  "绒光优优": {
+   "form_uid": "0c8c30ac7291943c",
+   "types": [
+    "ground",
+    "light"
+   ],
+   "stats": {
+    "hp": 101,
+    "attack": 43,
+    "magic_attack": 111,
+    "defense": 105,
+    "magic_defense": 130,
+    "speed": 115
+   },
+   "attacks": [
+    {
+     "name": "升龙咆哮",
+     "type": "dragon",
+     "category": "magical",
+     "power": 200
+    },
+    {
+     "name": "音爆",
+     "type": "normal",
+     "category": "magical",
+     "power": 130
+    },
+    {
+     "name": "虹光冲击",
+     "type": "light",
+     "category": "magical",
+     "power": 100
+    },
+    {
+     "name": "天光",
+     "type": "light",
+     "category": "magical",
+     "power": 95
+    }
+   ]
+  },
+  "罗隐": {
+   "form_uid": "e04374681cad1a39",
+   "types": [
+    "ground",
+    "dark"
+   ],
+   "stats": {
+    "hp": 107,
+    "attack": 159,
+    "magic_attack": 78,
+    "defense": 112,
+    "magic_defense": 70,
+    "speed": 75
+   },
+   "attacks": [
+    {
+     "name": "升龙咆哮",
+     "type": "dragon",
+     "category": "magical",
+     "power": 200
+    },
+    {
+     "name": "地震",
+     "type": "ground",
+     "category": "physical",
+     "power": 190
+    },
+    {
+     "name": "后发制人",
+     "type": "normal",
+     "category": "physical",
+     "power": 155
+    },
+    {
+     "name": "彼岸之手",
+     "type": "dark",
+     "category": "physical",
+     "power": 150
+    }
+   ]
+  },
+  "翠顶夫人": {
+   "form_uid": "da12e38791320615",
+   "types": [
+    "flying",
+    "water"
+   ],
+   "stats": {
+    "hp": 125,
+    "attack": 95,
+    "magic_attack": 86,
+    "defense": 138,
+    "magic_defense": 97,
+    "speed": 115
+   },
+   "attacks": [
+    {
+     "name": "升龙咆哮",
+     "type": "dragon",
+     "category": "magical",
+     "power": 200
+    },
+    {
+     "name": "俯冲猛击",
+     "type": "flying",
+     "category": "physical",
+     "power": 140
+    },
+    {
+     "name": "光刃",
+     "type": "light",
+     "category": "physical",
+     "power": 120
+    },
+    {
+     "name": "水刃",
+     "type": "water",
+     "category": "physical",
+     "power": 115
+    }
+   ]
+  },
+  "翡翠水母": {
+   "form_uid": "1c6cc222cda094d5",
+   "types": [
+    "water",
+    "poison"
+   ],
+   "stats": {
+    "hp": 108,
+    "attack": 30,
+    "magic_attack": 68,
+    "defense": 75,
+    "magic_defense": 109,
+    "speed": 76
+   },
+   "attacks": [
+    {
+     "name": "升龙咆哮",
+     "type": "dragon",
+     "category": "magical",
+     "power": 200
+    },
+    {
+     "name": "湮灭",
+     "type": "normal",
+     "category": "magical",
+     "power": 155
+    },
+    {
+     "name": "天洪",
+     "type": "water",
+     "category": "magical",
+     "power": 150
+    },
+    {
+     "name": "毒液渗透",
+     "type": "poison",
+     "category": "magical",
+     "power": 120
+    }
+   ]
+  },
+  "翼龙": {
+   "form_uid": "cb493b1beabbaed7",
+   "types": [
+    "dragon",
+    "flying"
+   ],
+   "stats": {
+    "hp": 83,
+    "attack": 114,
+    "magic_attack": 31,
+    "defense": 91,
+    "magic_defense": 79,
+    "speed": 115
+   },
+   "attacks": [
+    {
+     "name": "吹炎",
+     "type": "dragon",
+     "category": "physical",
+     "power": 170
+    },
+    {
+     "name": "俯冲猛击",
+     "type": "flying",
+     "category": "physical",
+     "power": 140
+    },
+    {
+     "name": "龙之利爪",
+     "type": "dragon",
+     "category": "physical",
+     "power": 130
+    },
+    {
+     "name": "龙爪",
+     "type": "dragon",
+     "category": "physical",
+     "power": 120
+    }
+   ]
+  },
+  "花魁蜂后": {
+   "form_uid": "e7a84ffd6a6441f3",
+   "types": [
+    "bug",
+    "flying"
+   ],
+   "stats": {
+    "hp": 145,
+    "attack": 54,
+    "magic_attack": 49,
+    "defense": 45,
+    "magic_defense": 45,
+    "speed": 44
+   },
+   "attacks": [
+    {
+     "name": "升龙咆哮",
+     "type": "dragon",
+     "category": "magical",
+     "power": 200
+    },
+    {
+     "name": "瘴气喷射",
+     "type": "poison",
+     "category": "magical",
+     "power": 100
+    },
+    {
+     "name": "虹光冲击",
+     "type": "light",
+     "category": "magical",
+     "power": 100
+    },
+    {
+     "name": "离子震荡",
+     "type": "machine",
+     "category": "magical",
+     "power": 90
+    }
+   ]
+  },
+  "荆棘电环": {
+   "form_uid": "f29540899fb9532a",
+   "types": [
+    "electric"
+   ],
+   "stats": {
+    "hp": 106,
+    "attack": 81,
+    "magic_attack": 81,
+    "defense": 85,
+    "magic_defense": 84,
+    "speed": 120
+   },
+   "attacks": [
+    {
+     "name": "升龙咆哮",
+     "type": "dragon",
+     "category": "magical",
+     "power": 200
+    },
+    {
+     "name": "交叉闪电",
+     "type": "electric",
+     "category": "physical",
+     "power": 100
+    },
+    {
+     "name": "灵媒",
+     "type": "ghost",
+     "category": "magical",
+     "power": 100
+    },
+    {
+     "name": "虹光冲击",
+     "type": "light",
+     "category": "magical",
+     "power": 100
+    }
+   ]
+  },
+  "裘卡": {
+   "form_uid": "6a0acf2d196e7041",
+   "types": [
+    "poison"
+   ],
+   "stats": {
+    "hp": 73,
+    "attack": 93,
+    "magic_attack": 83,
+    "defense": 65,
+    "magic_defense": 81,
+    "speed": 125
+   },
+   "attacks": [
+    {
+     "name": "升龙咆哮",
+     "type": "dragon",
+     "category": "magical",
+     "power": 200
+    },
+    {
+     "name": "毒液渗透",
+     "type": "poison",
+     "category": "magical",
+     "power": 120
+    },
+    {
+     "name": "感染病",
+     "type": "poison",
+     "category": "magical",
+     "power": 110
+    },
+    {
+     "name": "瘴气喷射",
+     "type": "poison",
+     "category": "magical",
+     "power": 100
+    }
+   ]
+  },
+  "贝古斯": {
+   "form_uid": "3a1b2d7f2b37f85f",
+   "types": [
+    "machine",
+    "fire"
+   ],
+   "stats": {
+    "hp": 132,
+    "attack": 76,
+    "magic_attack": 130,
+    "defense": 85,
+    "magic_defense": 163,
+    "speed": 55
+   },
+   "attacks": [
+    {
+     "name": "升龙咆哮",
+     "type": "dragon",
+     "category": "magical",
+     "power": 200
+    },
+    {
+     "name": "燃尽",
+     "type": "fire",
+     "category": "magical",
+     "power": 155
+    },
+    {
+     "name": "四维降解",
+     "type": "phantom",
+     "category": "magical",
+     "power": 110
+    },
+    {
+     "name": "灵媒",
+     "type": "ghost",
+     "category": "magical",
+     "power": 100
+    }
+   ]
+  },
+  "迪莫": {
+   "form_uid": "f1bf332da2ec2cc3",
+   "types": [
+    "light"
+   ],
+   "stats": {
+    "hp": 120,
+    "attack": 80,
+    "magic_attack": 80,
+    "defense": 105,
+    "magic_defense": 105,
+    "speed": 92
+   },
+   "attacks": [
+    {
+     "name": "升龙咆哮",
+     "type": "dragon",
+     "category": "magical",
+     "power": 200
+    },
+    {
+     "name": "天洪",
+     "type": "water",
+     "category": "magical",
+     "power": 150
+    },
+    {
+     "name": "光刃",
+     "type": "light",
+     "category": "physical",
+     "power": 120
+    },
+    {
+     "name": "棘突",
+     "type": "grass",
+     "category": "magical",
+     "power": 100
+    }
+   ]
+  },
+  "邪眼巨魔": {
+   "form_uid": "b0709f69a30960cf",
+   "types": [
+    "dark",
+    "bug"
+   ],
+   "stats": {
+    "hp": 111,
+    "attack": 98,
+    "magic_attack": 99,
+    "defense": 99,
+    "magic_defense": 119,
+    "speed": 95
+   },
+   "attacks": [
+    {
+     "name": "升龙咆哮",
+     "type": "dragon",
+     "category": "magical",
+     "power": 200
+    },
+    {
+     "name": "彼岸之手",
+     "type": "dark",
+     "category": "physical",
+     "power": 150
+    },
+    {
+     "name": "骗局",
+     "type": "dark",
+     "category": "magical",
+     "power": 110
+    },
+    {
+     "name": "暴打",
+     "type": "dark",
+     "category": "magical",
+     "power": 100
+    }
+   ]
+  },
+  "银月狼王": {
+   "form_uid": "9377e04db3f2de45",
+   "types": [
+    "ghost",
+    "phantom"
+   ],
+   "stats": {
+    "hp": 115,
+    "attack": 128,
+    "magic_attack": 51,
+    "defense": 128,
+    "magic_defense": 98,
+    "speed": 130
+   },
+   "attacks": [
+    {
+     "name": "升龙咆哮",
+     "type": "dragon",
+     "category": "magical",
+     "power": 200
+    },
+    {
+     "name": "坟场搏击",
+     "type": "ghost",
+     "category": "physical",
+     "power": 180
+    },
+    {
+     "name": "吞噬",
+     "type": "normal",
+     "category": "physical",
+     "power": 150
+    },
+    {
+     "name": "极限撕裂",
+     "type": "dark",
+     "category": "physical",
+     "power": 135
+    }
+   ]
+  },
+  "雪影娃娃": {
+   "form_uid": "78e359330ff3281a",
+   "types": [
+    "ice",
+    "cute"
+   ],
+   "stats": {
+    "hp": 130,
+    "attack": 103,
+    "magic_attack": 98,
+    "defense": 66,
+    "magic_defense": 130,
+    "speed": 90
+   },
+   "attacks": [
+    {
+     "name": "升龙咆哮",
+     "type": "dragon",
+     "category": "magical",
+     "power": 200
+    },
+    {
+     "name": "爆米花爆破",
+     "type": "cute",
+     "category": "physical",
+     "power": 140
+    },
+    {
+     "name": "双星",
+     "type": "phantom",
+     "category": "physical",
+     "power": 100
+    },
+    {
+     "name": "虹光冲击",
+     "type": "light",
+     "category": "magical",
+     "power": 100
+    }
+   ]
+  },
+  "霹雳迪迪": {
+   "form_uid": "99e874713e1bf5ef",
+   "types": [
+    "electric",
+    "light"
+   ],
+   "stats": {
+    "hp": 104,
+    "attack": 119,
+    "magic_attack": 139,
+    "defense": 65,
+    "magic_defense": 133,
+    "speed": 130
+   },
+   "attacks": [
+    {
+     "name": "升龙咆哮",
+     "type": "dragon",
+     "category": "magical",
+     "power": 200
+    },
+    {
+     "name": "灵媒",
+     "type": "ghost",
+     "category": "magical",
+     "power": 100
+    },
+    {
+     "name": "虹光冲击",
+     "type": "light",
+     "category": "magical",
+     "power": 100
+    },
+    {
+     "name": "金属噪音",
+     "type": "machine",
+     "category": "magical",
+     "power": 100
+    }
+   ]
+  },
+  "音速犬": {
+   "form_uid": "a5b3733d3025cea2",
+   "types": [
+    "fire"
+   ],
+   "stats": {
+    "hp": 85,
+    "attack": 116,
+    "magic_attack": 38,
+    "defense": 101,
+    "magic_defense": 82,
+    "speed": 120
+   },
+   "attacks": [
+    {
+     "name": "升龙咆哮",
+     "type": "dragon",
+     "category": "magical",
+     "power": 200
+    },
+    {
+     "name": "吞噬",
+     "type": "normal",
+     "category": "physical",
+     "power": 150
+    },
+    {
+     "name": "火云车",
+     "type": "fire",
+     "category": "physical",
+     "power": 140
+    },
+    {
+     "name": "灼伤",
+     "type": "fire",
+     "category": "physical",
+     "power": 120
+    }
+   ]
+  },
+  "飞飞钥": {
+   "form_uid": "bfdaefdd2625eb33",
+   "types": [
+    "machine",
+    "bug"
+   ],
+   "stats": {
+    "hp": 146,
+    "attack": 57,
+    "magic_attack": 101,
+    "defense": 94,
+    "magic_defense": 170,
+    "speed": 60
+   },
+   "attacks": [
+    {
+     "name": "升龙咆哮",
+     "type": "dragon",
+     "category": "magical",
+     "power": 200
+    },
+    {
+     "name": "消毒法",
+     "type": "normal",
+     "category": "magical",
+     "power": 115
+    },
+    {
+     "name": "虹光冲击",
+     "type": "light",
+     "category": "magical",
+     "power": 100
+    },
+    {
+     "name": "离子震荡",
+     "type": "machine",
+     "category": "magical",
+     "power": 90
+    }
+   ]
+  },
+  "饮雪狂兽": {
+   "form_uid": "7e0e33efefadcdf6",
+   "types": [
+    "ice"
+   ],
+   "stats": {
+    "hp": 104,
+    "attack": 110,
+    "magic_attack": 40,
+    "defense": 111,
+    "magic_defense": 103,
+    "speed": 125
+   },
+   "attacks": [
+    {
+     "name": "升龙咆哮",
+     "type": "dragon",
+     "category": "magical",
+     "power": 200
+    },
+    {
+     "name": "龙之利爪",
+     "type": "dragon",
+     "category": "physical",
+     "power": 130
+    },
+    {
+     "name": "光刃",
+     "type": "light",
+     "category": "physical",
+     "power": 120
+    },
+    {
+     "name": "冰雹",
+     "type": "ice",
+     "category": "physical",
+     "power": 105
+    }
+   ]
+  },
+  "鸡麻麻": {
+   "form_uid": "08618db18ded4d7d",
+   "types": [
+    "normal",
+    "cute"
+   ],
+   "stats": {
+    "hp": 120,
+    "attack": 96,
+    "magic_attack": 95,
+    "defense": 113,
+    "magic_defense": 86,
+    "speed": 65
+   },
+   "attacks": [
+    {
+     "name": "升龙咆哮",
+     "type": "dragon",
+     "category": "magical",
+     "power": 200
+    },
+    {
+     "name": "压扁",
+     "type": "normal",
+     "category": "physical",
+     "power": 155
+    },
+    {
+     "name": "蹦跶",
+     "type": "cute",
+     "category": "magical",
+     "power": 110
+    },
+    {
+     "name": "回旋风暴",
+     "type": "flying",
+     "category": "magical",
+     "power": 100
+    }
+   ]
+  },
+  "黄蜂后": {
+   "form_uid": "59ee4b518140c892",
+   "types": [
+    "bug",
+    "flying"
+   ],
+   "stats": {
+    "hp": 116,
+    "attack": 43,
+    "magic_attack": 39,
+    "defense": 36,
+    "magic_defense": 36,
+    "speed": 35
+   },
+   "attacks": [
+    {
+     "name": "升龙咆哮",
+     "type": "dragon",
+     "category": "magical",
+     "power": 200
+    },
+    {
+     "name": "瘴气喷射",
+     "type": "poison",
+     "category": "magical",
+     "power": 100
+    },
+    {
+     "name": "虹光冲击",
+     "type": "light",
+     "category": "magical",
+     "power": 100
+    },
+    {
+     "name": "离子震荡",
+     "type": "machine",
+     "category": "magical",
+     "power": 90
+    }
+   ]
+  },
+  "黑猫巫师": {
+   "form_uid": "b0fa894e70493f9d",
+   "types": [
+    "normal"
+   ],
+   "stats": {
+    "hp": 149,
+    "attack": 53,
+    "magic_attack": 124,
+    "defense": 90,
+    "magic_defense": 129,
+    "speed": 70
+   },
+   "attacks": [
+    {
+     "name": "彗星",
+     "type": "normal",
+     "category": "magical",
+     "power": 240
+    },
+    {
+     "name": "升龙咆哮",
+     "type": "dragon",
+     "category": "magical",
+     "power": 200
+    },
+    {
+     "name": "音爆",
+     "type": "normal",
+     "category": "magical",
+     "power": 130
+    },
+    {
+     "name": "许愿星",
+     "type": "normal",
+     "category": "magical",
+     "power": 110
+    }
+   ]
+  }
+ }
+}

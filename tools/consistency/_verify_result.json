@@ -1,0 +1,42 @@
+{
+  "startedAt": "2026-08-22T17:19:23.095Z",
+  "steps": {
+    "dataHub_gradient": {
+      "status": "ok",
+      "hasT0": true,
+      "petCount": 3,
+      "empty": false
+    },
+    "dataHub_table": {
+      "status": "ok",
+      "hasCols": true,
+      "rowCount": 6,
+      "hasPet": true
+    },
+    "home_articles": {
+      "status": "ok",
+      "cards": 3,
+      "empty": false,
+      "hasGuide": true
+    },
+    "articleZone": {
+      "status": "ok",
+      "cards": 3,
+      "hasGuide": true,
+      "hasCol": true
+    },
+    "articleDetail": {
+      "status": "ok",
+      "hasTitle": true,
+      "hasBody": true,
+      "hasCommentInput": true
+    },
+    "plazaLineup": {
+      "status": "ok",
+      "cards": 3,
+      "hasL1": true
+    }
+  },
+  "errors": [],
+  "finishedAt": "2026-08-22T17:19:37.866Z"
+}

@@ -1,0 +1,3282 @@
+{
+ "absoluteorder": {
+  "rust": {
+   "file": "absolute_order_trait.rs",
+   "lines": 42,
+   "code_lines": 27,
+   "substance": 1,
+   "verdict": "CHECK"
+  },
+  "flutter": {
+   "file": "282_absolute_order_trait.dart",
+   "lines": 88,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "anke": {
+  "rust": {
+   "file": "an_ke_trait.rs",
+   "lines": 8,
+   "code_lines": 7,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "3736_an_ke_trait.dart",
+   "lines": 126,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "anmian": {
+  "rust": {
+   "file": "an_mian_trait.rs",
+   "lines": 10,
+   "code_lines": 9,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "440_an_mian_trait.dart",
+   "lines": 96,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "baojianwangpai": {
+  "rust": {
+   "file": "bao_jian_wang_pai_trait.rs",
+   "lines": 13,
+   "code_lines": 8,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "286_baojian_wangpai_trait.dart",
+   "lines": 59,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "baolieyumi": {
+  "rust": {
+   "file": "bao_lie_yu_mi_trait.rs",
+   "lines": 8,
+   "code_lines": 7,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": null
+ },
+ "baoran": {
+  "rust": {
+   "file": "bao_ran_trait.rs",
+   "lines": 24,
+   "code_lines": 16,
+   "substance": 3,
+   "verdict": "OK"
+  },
+  "flutter": null
+ },
+ "baoshi": {
+  "rust": {
+   "file": "bao_shi_trait.rs",
+   "lines": 35,
+   "code_lines": 25,
+   "substance": 1,
+   "verdict": "CHECK"
+  },
+  "flutter": {
+   "file": "224_baoshi_trait.dart",
+   "lines": 132,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "baoshoupai": {
+  "rust": {
+   "file": "bao_shou_pai_trait.rs",
+   "lines": 52,
+   "code_lines": 33,
+   "substance": 1,
+   "verdict": "OK"
+  },
+  "flutter": {
+   "file": "36_baoshoupai_trait.dart",
+   "lines": 94,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "baowei": {
+  "rust": {
+   "file": "bao_wei_trait.rs",
+   "lines": 13,
+   "code_lines": 9,
+   "substance": 1,
+   "verdict": "THIN"
+  },
+  "flutter": {
+   "file": "190_baowei_trait.dart",
+   "lines": 134,
+   "emits": true,
+   "add_events": 3
+  }
+ },
+ "beimin": {
+  "rust": {
+   "file": "bei_min_trait.rs",
+   "lines": 20,
+   "code_lines": 15,
+   "substance": 0,
+   "verdict": "THIN"
+  },
+  "flutter": {
+   "file": "131_beimin_trait.dart",
+   "lines": 89,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "benpoming": {
+  "rust": {
+   "file": "ben_po_ming_trait.rs",
+   "lines": 18,
+   "code_lines": 14,
+   "substance": 1,
+   "verdict": "THIN"
+  },
+  "flutter": {
+   "file": "193_benpoming_trait.dart",
+   "lines": 81,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "bianxinghuohua": {
+  "rust": {
+   "file": "bian_xing_huo_hua_trait.rs",
+   "lines": 15,
+   "code_lines": 13,
+   "substance": 1,
+   "verdict": "THIN"
+  },
+  "flutter": {
+   "file": "446_bian_xing_huo_hua_trait.dart",
+   "lines": 116,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "bingfeng": {
+  "rust": {
+   "file": "bing_feng_trait.rs",
+   "lines": 25,
+   "code_lines": 17,
+   "substance": 1,
+   "verdict": "CHECK"
+  },
+  "flutter": {
+   "file": "139_bingfeng_trait.dart",
+   "lines": 39,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "bingxuehunpo": {
+  "rust": {
+   "file": "bing_xue_hun_po_trait.rs",
+   "lines": 8,
+   "code_lines": 7,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": null
+ },
+ "bingzuan": {
+  "rust": {
+   "file": "bing_zuan_trait.rs",
+   "lines": 19,
+   "code_lines": 14,
+   "substance": 0,
+   "verdict": "THIN"
+  },
+  "flutter": {
+   "file": "252_bingzuan_trait.dart",
+   "lines": 63,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "bolanggu": {
+  "rust": {
+   "file": "bo_lang_gu_trait.rs",
+   "lines": 25,
+   "code_lines": 19,
+   "substance": 3,
+   "verdict": "OK"
+  },
+  "flutter": {
+   "file": "212_bolanggu_trait.dart",
+   "lines": 121,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "bowu": {
+  "rust": {
+   "file": "bo_wu_trait.rs",
+   "lines": 7,
+   "code_lines": 6,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "bo_wu_trait.dart",
+   "lines": 41,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "businiao": {
+  "rust": {
+   "file": "bu_si_niao_trait.rs",
+   "lines": 8,
+   "code_lines": 7,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": null
+ },
+ "buxiu": {
+  "rust": {
+   "file": "bu_xiu_trait.rs",
+   "lines": 37,
+   "code_lines": 25,
+   "substance": 1,
+   "verdict": "CHECK"
+  },
+  "flutter": {
+   "file": "289_buxiu_trait.dart",
+   "lines": 75,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "buyi": {
+  "rust": {
+   "file": "bu_yi_trait.rs",
+   "lines": 33,
+   "code_lines": 23,
+   "substance": 0,
+   "verdict": "CHECK"
+  },
+  "flutter": {
+   "file": "95_buyi_trait.dart",
+   "lines": 39,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "caijue": {
+  "rust": {
+   "file": "cai_jue_trait.rs",
+   "lines": 32,
+   "code_lines": 26,
+   "substance": 2,
+   "verdict": "OK"
+  },
+  "flutter": null
+ },
+ "caomusuxingshi": {
+  "rust": {
+   "file": "cao_mu_su_xing_shi_trait.rs",
+   "lines": 27,
+   "code_lines": 22,
+   "substance": 2,
+   "verdict": "OK"
+  },
+  "flutter": null
+ },
+ "changjiubaocunzhifa": {
+  "rust": {
+   "file": "chang_jiu_bao_cun_zhi_fa_trait.rs",
+   "lines": 11,
+   "code_lines": 10,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": null
+ },
+ "chaofu": {
+  "rust": {
+   "file": "chao_fu_trait.rs",
+   "lines": 28,
+   "code_lines": 23,
+   "substance": 0,
+   "verdict": "CHECK"
+  },
+  "flutter": {
+   "file": "132_chaofu_trait.dart",
+   "lines": 156,
+   "emits": true,
+   "add_events": 2
+  }
+ },
+ "chaojidianchi": {
+  "rust": {
+   "file": "chao_ji_dian_chi_trait.rs",
+   "lines": 45,
+   "code_lines": 33,
+   "substance": 3,
+   "verdict": "OK"
+  },
+  "flutter": {
+   "file": "228_chaojidianchi_trait.dart",
+   "lines": 94,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "chaduofen": {
+  "rust": {
+   "file": "cha_duo_fen_trait.rs",
+   "lines": 8,
+   "code_lines": 6,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "313_cha_duo_fen_trait.dart",
+   "lines": 46,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "chengfenglianji": {
+  "rust": {
+   "file": "cheng_feng_lian_ji_trait.rs",
+   "lines": 58,
+   "code_lines": 41,
+   "substance": 1,
+   "verdict": "OK"
+  },
+  "flutter": {
+   "file": "165_chengfeng_lianji_trait.dart",
+   "lines": 87,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "chongqunguwu": {
+  "rust": {
+   "file": "chong_qun_gu_wu_trait.rs",
+   "lines": 23,
+   "code_lines": 17,
+   "substance": 1,
+   "verdict": "CHECK"
+  },
+  "flutter": {
+   "file": "82_chongqun_guwu_trait.dart",
+   "lines": 112,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "chongquntuxi": {
+  "rust": {
+   "file": "chong_qun_tu_xi_trait.rs",
+   "lines": 12,
+   "code_lines": 10,
+   "substance": 1,
+   "verdict": "THIN"
+  },
+  "flutter": {
+   "file": "169_chong_qun_tu_xi_trait.dart",
+   "lines": 88,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "cifu": {
+  "rust": {
+   "file": "ci_fu_trait.rs",
+   "lines": 48,
+   "code_lines": 31,
+   "substance": 2,
+   "verdict": "OK"
+  },
+  "flutter": {
+   "file": "24_cifu_trait.dart",
+   "lines": 112,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "cuilianhuo": {
+  "rust": {
+   "file": "cui_lian_huo_trait.rs",
+   "lines": 70,
+   "code_lines": 57,
+   "substance": 3,
+   "verdict": "OK"
+  },
+  "flutter": {
+   "file": "393_cui_lian_huo_trait.dart",
+   "lines": 85,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "daowang": {
+  "rust": {
+   "file": "dao_wang_trait.rs",
+   "lines": 20,
+   "code_lines": 15,
+   "substance": 0,
+   "verdict": "THIN"
+  },
+  "flutter": {
+   "file": "131_daowang_trait.dart",
+   "lines": 98,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "dahuoqiu": {
+  "rust": {
+   "file": "da_huo_qiu_trait.rs",
+   "lines": 8,
+   "code_lines": 7,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "356_da_huo_qiu_trait.dart",
+   "lines": 71,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "dalaoyibi": {
+  "rust": {
+   "file": "da_lao_yi_bi_trait.rs",
+   "lines": 43,
+   "code_lines": 31,
+   "substance": 2,
+   "verdict": "OK"
+  },
+  "flutter": {
+   "file": "35_dalaoyibi_trait.dart",
+   "lines": 80,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "daxueqiu": {
+  "rust": {
+   "file": "da_xue_qiu_trait.rs",
+   "lines": 8,
+   "code_lines": 7,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "354_da_xue_qiu_trait.dart",
+   "lines": 103,
+   "emits": false,
+   "add_events": 1
+  }
+ },
+ "daxuezhang": {
+  "rust": {
+   "file": "da_xue_zhang_trait.rs",
+   "lines": 45,
+   "code_lines": 32,
+   "substance": 2,
+   "verdict": "OK"
+  },
+  "flutter": {
+   "file": "134_daxuezhang_trait.dart",
+   "lines": 75,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "deepoxygencycle": {
+  "rust": {
+   "file": "deep_oxygen_cycle_trait.rs",
+   "lines": 21,
+   "code_lines": 16,
+   "substance": 2,
+   "verdict": "OK"
+  },
+  "flutter": {
+   "file": "4_deep_oxygen_cycle_trait.dart",
+   "lines": 50,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "decunjinchi": {
+  "rust": {
+   "file": "de_cun_jin_chi_trait.rs",
+   "lines": 20,
+   "code_lines": 15,
+   "substance": 0,
+   "verdict": "THIN"
+  },
+  "flutter": {
+   "file": "179_de_cun_jin_chi_trait.dart",
+   "lines": 70,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "dianliuciji": {
+  "rust": {
+   "file": "dian_liu_ci_ji_trait.rs",
+   "lines": 38,
+   "code_lines": 32,
+   "substance": 0,
+   "verdict": "OK"
+  },
+  "flutter": {
+   "file": "80_dian_liu_ci_ji_trait.dart",
+   "lines": 104,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "dianran": {
+  "rust": {
+   "file": "dian_ran_trait.rs",
+   "lines": 32,
+   "code_lines": 26,
+   "substance": 2,
+   "verdict": "OK"
+  },
+  "flutter": null
+ },
+ "dianziyinyue": {
+  "rust": {
+   "file": "dian_zi_yin_yue_trait.rs",
+   "lines": 35,
+   "code_lines": 26,
+   "substance": 1,
+   "verdict": "CHECK"
+  },
+  "flutter": {
+   "file": "387_dian_zi_yin_yue_trait.dart",
+   "lines": 72,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "dingxiangjinglian": {
+  "rust": {
+   "file": "ding_xiang_jing_lian_trait.rs",
+   "lines": 25,
+   "code_lines": 19,
+   "substance": 3,
+   "verdict": "OK"
+  },
+  "flutter": {
+   "file": "221_dingxiang_jinglian_trait.dart",
+   "lines": 113,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "dimaikuizeng": {
+  "rust": {
+   "file": "di_mai_kui_zeng_trait.rs",
+   "lines": 45,
+   "code_lines": 33,
+   "substance": 2,
+   "verdict": "OK"
+  },
+  "flutter": null
+ },
+ "dimai": {
+  "rust": {
+   "file": "di_mai_trait.rs",
+   "lines": 40,
+   "code_lines": 27,
+   "substance": 1,
+   "verdict": "CHECK"
+  },
+  "flutter": {
+   "file": "27_dimai_trait.dart",
+   "lines": 102,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "diyanye": {
+  "rust": {
+   "file": "di_yan_ye_trait.rs",
+   "lines": 8,
+   "code_lines": 7,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": null
+ },
+ "dongtu": {
+  "rust": {
+   "file": "dong_tu_trait.rs",
+   "lines": 45,
+   "code_lines": 30,
+   "substance": 1,
+   "verdict": "CHECK"
+  },
+  "flutter": {
+   "file": "137_dongtu_trait.dart",
+   "lines": 72,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "douji": {
+  "rust": {
+   "file": "dou_ji_trait.rs",
+   "lines": 36,
+   "code_lines": 28,
+   "substance": 3,
+   "verdict": "OK"
+  },
+  "flutter": {
+   "file": "269_douji_trait.dart",
+   "lines": 95,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "duiliu": {
+  "rust": {
+   "file": "dui_liu_trait.rs",
+   "lines": 7,
+   "code_lines": 6,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "320_dui_liu_trait.dart",
+   "lines": 45,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "duomu": {
+  "rust": {
+   "file": "duo_mu_trait.rs",
+   "lines": 41,
+   "code_lines": 25,
+   "substance": 2,
+   "verdict": "OK"
+  },
+  "flutter": {
+   "file": "117_duo_mu_trait.dart",
+   "lines": 280,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "duorensushe": {
+  "rust": {
+   "file": "duo_ren_su_she_trait.rs",
+   "lines": 10,
+   "code_lines": 7,
+   "substance": 1,
+   "verdict": "THIN"
+  },
+  "flutter": {
+   "file": "174_duoren_sushe_trait.dart",
+   "lines": 41,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "dumogu": {
+  "rust": {
+   "file": "du_mo_gu_trait.rs",
+   "lines": 27,
+   "code_lines": 18,
+   "substance": 1,
+   "verdict": "CHECK"
+  },
+  "flutter": {
+   "file": "21_du_mo_gu_trait.dart",
+   "lines": 91,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "duxian": {
+  "rust": {
+   "file": "du_xian_trait.rs",
+   "lines": 38,
+   "code_lines": 27,
+   "substance": 1,
+   "verdict": "CHECK"
+  },
+  "flutter": {
+   "file": "168_duxian_trait.dart",
+   "lines": 81,
+   "emits": true,
+   "add_events": 2
+  }
+ },
+ "duya": {
+  "rust": {
+   "file": "du_ya_trait.rs",
+   "lines": 36,
+   "code_lines": 23,
+   "substance": 1,
+   "verdict": "CHECK"
+  },
+  "flutter": {
+   "file": "125_duya_trait.dart",
+   "lines": 113,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "emodewanyan": {
+  "rust": {
+   "file": "e_mo_de_wan_yan_trait.rs",
+   "lines": 32,
+   "code_lines": 24,
+   "substance": 2,
+   "verdict": "OK"
+  },
+  "flutter": {
+   "file": "258_emode_wanyan_trait.dart",
+   "lines": 71,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "fangguozaibaohu": {
+  "rust": {
+   "file": "fang_guo_zai_bao_hu_trait.rs",
+   "lines": 11,
+   "code_lines": 8,
+   "substance": 1,
+   "verdict": "THIN"
+  },
+  "flutter": {
+   "file": "207_fangguozai_baohu_trait.dart",
+   "lines": 36,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "fanyinlie": {
+  "rust": {
+   "file": "fan_yin_lie_trait.rs",
+   "lines": 20,
+   "code_lines": 16,
+   "substance": 0,
+   "verdict": "CHECK"
+  },
+  "flutter": {
+   "file": "183_fanyinlie_trait.dart",
+   "lines": 121,
+   "emits": true,
+   "add_events": 2
+  }
+ },
+ "fufangtangji": {
+  "rust": {
+   "file": "fu_fang_tang_ji_trait.rs",
+   "lines": 28,
+   "code_lines": 19,
+   "substance": 2,
+   "verdict": "OK"
+  },
+  "flutter": {
+   "file": "52_fu_fang_tang_ji_trait.dart",
+   "lines": 63,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "fugeiemodeshujia": {
+  "rust": {
+   "file": "fu_gei_e_mo_de_shu_jia_trait.rs",
+   "lines": 30,
+   "code_lines": 18,
+   "substance": 0,
+   "verdict": "CHECK"
+  },
+  "flutter": {
+   "file": "293_fu_gei_e_mo_de_shu_jia_trait.dart",
+   "lines": 116,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "fuzhixunhuan": {
+  "rust": {
+   "file": "fu_zhi_xun_huan_trait.rs",
+   "lines": 11,
+   "code_lines": 7,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "71_fu_zhi_xun_huan_trait.dart",
+   "lines": 55,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "gaonongshengwujian": {
+  "rust": {
+   "file": "gao_nong_sheng_wu_jian_trait.rs",
+   "lines": 36,
+   "code_lines": 23,
+   "substance": 1,
+   "verdict": "CHECK"
+  },
+  "flutter": {
+   "file": "65_gao_nong_sheng_wu_jian_trait.dart",
+   "lines": 87,
+   "emits": false,
+   "add_events": 1
+  }
+ },
+ "gongming": {
+  "rust": {
+   "file": "gong_ming_trait.rs",
+   "lines": 19,
+   "code_lines": 14,
+   "substance": 0,
+   "verdict": "THIN"
+  },
+  "flutter": {
+   "file": "118_gongming_trait.dart",
+   "lines": 42,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "gouzhuangqiyuezhe": {
+  "rust": {
+   "file": "gou_zhuang_qi_yue_zhe_trait.rs",
+   "lines": 11,
+   "code_lines": 9,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "450_gou_zhuang_qi_yue_zhe_trait.dart",
+   "lines": 90,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "guangduhuansuan": {
+  "rust": {
+   "file": "guang_du_huan_suan_trait.rs",
+   "lines": 11,
+   "code_lines": 10,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": null
+ },
+ "guanxing": {
+  "rust": {
+   "file": "guan_xing_trait.rs",
+   "lines": 46,
+   "code_lines": 31,
+   "substance": 1,
+   "verdict": "OK"
+  },
+  "flutter": {
+   "file": "113_guanxing_trait.dart",
+   "lines": 74,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "guowangdeweiyan": {
+  "rust": {
+   "file": "guo_wang_de_wei_yan_trait.rs",
+   "lines": 25,
+   "code_lines": 18,
+   "substance": 1,
+   "verdict": "CHECK"
+  },
+  "flutter": null
+ },
+ "guao": {
+  "rust": {
+   "file": "gu_ao_trait.rs",
+   "lines": 24,
+   "code_lines": 11,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "91_guao_trait.dart",
+   "lines": 180,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "guqi": {
+  "rust": {
+   "file": "gu_qi_trait.rs",
+   "lines": 42,
+   "code_lines": 31,
+   "substance": 3,
+   "verdict": "OK"
+  },
+  "flutter": {
+   "file": "198_guqi_trait.dart",
+   "lines": 82,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "haoxianghuaixiang": {
+  "rust": {
+   "file": "hao_xiang_huai_xiang_trait.rs",
+   "lines": 13,
+   "code_lines": 9,
+   "substance": 1,
+   "verdict": "THIN"
+  },
+  "flutter": {
+   "file": "191_haoxiang_huaixiang_trait.dart",
+   "lines": 125,
+   "emits": true,
+   "add_events": 2
+  }
+ },
+ "hengliang": {
+  "rust": {
+   "file": "heng_liang_trait.rs",
+   "lines": 47,
+   "code_lines": 27,
+   "substance": 0,
+   "verdict": "CHECK"
+  },
+  "flutter": {
+   "file": "162_hengliang_trait.dart",
+   "lines": 168,
+   "emits": true,
+   "add_events": 2
+  }
+ },
+ "hepai": {
+  "rust": {
+   "file": "he_pai_trait.rs",
+   "lines": 13,
+   "code_lines": 12,
+   "substance": 1,
+   "verdict": "THIN"
+  },
+  "flutter": {
+   "file": "371_he_pai_trait.dart",
+   "lines": 170,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "hexiangongzhen": {
+  "rust": {
+   "file": "he_xian_gong_zhen_trait.rs",
+   "lines": 8,
+   "code_lines": 7,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": null
+ },
+ "huandie": {
+  "rust": {
+   "file": "huan_die_trait.rs",
+   "lines": 12,
+   "code_lines": 11,
+   "substance": 1,
+   "verdict": "THIN"
+  },
+  "flutter": {
+   "file": "3729_huan_die_trait.dart",
+   "lines": 84,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "huajian": {
+  "rust": {
+   "file": "hua_jian_trait.rs",
+   "lines": 47,
+   "code_lines": 26,
+   "substance": 1,
+   "verdict": "CHECK"
+  },
+  "flutter": {
+   "file": "32_huajian_trait.dart",
+   "lines": 96,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "huajingling": {
+  "rust": {
+   "file": "hua_jing_ling_trait.rs",
+   "lines": 10,
+   "code_lines": 6,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "185_hua_jing_ling_trait.dart",
+   "lines": 53,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "huisexiaoxiang": {
+  "rust": {
+   "file": "hui_se_xiao_xiang_trait.rs",
+   "lines": 33,
+   "code_lines": 19,
+   "substance": 0,
+   "verdict": "CHECK"
+  },
+  "flutter": {
+   "file": "299_huise_xiaoxiang_trait.dart",
+   "lines": 128,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "huiyou": {
+  "rust": {
+   "file": "hui_you_trait.rs",
+   "lines": 25,
+   "code_lines": 15,
+   "substance": 2,
+   "verdict": "THIN"
+  },
+  "flutter": null
+ },
+ "jianrenkaijia": {
+  "rust": {
+   "file": "jian_ren_kai_jia_trait.rs",
+   "lines": 39,
+   "code_lines": 22,
+   "substance": 0,
+   "verdict": "CHECK"
+  },
+  "flutter": {
+   "file": "283_jianren_kaijia_trait.dart",
+   "lines": 86,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "jiagexueqiu": {
+  "rust": {
+   "file": "jia_ge_xue_qiu_trait.rs",
+   "lines": 16,
+   "code_lines": 12,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "234_jia_ge_xue_qiu_trait.dart",
+   "lines": 94,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "jiahuo": {
+  "rust": {
+   "file": "jia_huo_trait.rs",
+   "lines": 46,
+   "code_lines": 29,
+   "substance": 0,
+   "verdict": "CHECK"
+  },
+  "flutter": {
+   "file": "85_jiahuo_trait.dart",
+   "lines": 75,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "jiejingshui": {
+  "rust": {
+   "file": "jie_jing_shui_trait.rs",
+   "lines": 156,
+   "code_lines": 125,
+   "substance": 2,
+   "verdict": "OK"
+  },
+  "flutter": null
+ },
+ "jiepi": {
+  "rust": {
+   "file": "jie_pi_trait.rs",
+   "lines": 24,
+   "code_lines": 11,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "88_jiepi_trait.dart",
+   "lines": 253,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "jinghua": {
+  "rust": {
+   "file": "jing_hua_trait.rs",
+   "lines": 32,
+   "code_lines": 26,
+   "substance": 2,
+   "verdict": "OK"
+  },
+  "flutter": null
+ },
+ "jingti": {
+  "rust": {
+   "file": "jing_ti_trait.rs",
+   "lines": 11,
+   "code_lines": 8,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "277_jingti_trait.dart",
+   "lines": 53,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "jingxia": {
+  "rust": {
+   "file": "jing_xia_trait.rs",
+   "lines": 35,
+   "code_lines": 25,
+   "substance": 1,
+   "verdict": "CHECK"
+  },
+  "flutter": {
+   "file": "54_jingxia_trait.dart",
+   "lines": 84,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "jinrun": {
+  "rust": {
+   "file": "jin_run_trait.rs",
+   "lines": 24,
+   "code_lines": 19,
+   "substance": 1,
+   "verdict": "CHECK"
+  },
+  "flutter": null
+ },
+ "jidu": {
+  "rust": {
+   "file": "ji_du_trait.rs",
+   "lines": 13,
+   "code_lines": 8,
+   "substance": 1,
+   "verdict": "THIN"
+  },
+  "flutter": {
+   "file": "203_jidu_trait.dart",
+   "lines": 50,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "jilidingpian": {
+  "rust": {
+   "file": "ji_li_ding_pian_trait.rs",
+   "lines": 8,
+   "code_lines": 6,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "315_ji_li_ding_pian_trait.dart",
+   "lines": 57,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "jixiebianshi": {
+  "rust": {
+   "file": "ji_xie_bian_shi_trait.rs",
+   "lines": 17,
+   "code_lines": 14,
+   "substance": 1,
+   "verdict": "THIN"
+  },
+  "flutter": {
+   "file": "145_jixie_bianshi_trait.dart",
+   "lines": 77,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "jufeng": {
+  "rust": {
+   "file": "ju_feng_trait.rs",
+   "lines": 97,
+   "code_lines": 64,
+   "substance": 1,
+   "verdict": "OK"
+  },
+  "flutter": {
+   "file": "150_jufeng_trait.dart",
+   "lines": 194,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "kakachongci": {
+  "rust": {
+   "file": "ka_ka_chong_ci_trait.rs",
+   "lines": 55,
+   "code_lines": 39,
+   "substance": 1,
+   "verdict": "OK"
+  },
+  "flutter": {
+   "file": "96_kaka_chongci_trait.dart",
+   "lines": 80,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "keqiu": {
+  "rust": {
+   "file": "ke_qiu_trait.rs",
+   "lines": 22,
+   "code_lines": 15,
+   "substance": 1,
+   "verdict": "THIN"
+  },
+  "flutter": {
+   "file": "30_keqiu_trait.dart",
+   "lines": 56,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "kuaichong": {
+  "rust": {
+   "file": "kuai_chong_trait.rs",
+   "lines": 15,
+   "code_lines": 11,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "66_kuaichong_trait.dart",
+   "lines": 70,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "kuaichui": {
+  "rust": {
+   "file": "kuai_chui_trait.rs",
+   "lines": 80,
+   "code_lines": 49,
+   "substance": 0,
+   "verdict": "OK"
+  },
+  "flutter": {
+   "file": "92_kuaichui_trait.dart",
+   "lines": 120,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "kuanghuankaishi": {
+  "rust": {
+   "file": "kuang_huan_kai_shi_trait.rs",
+   "lines": 12,
+   "code_lines": 11,
+   "substance": 1,
+   "verdict": "THIN"
+  },
+  "flutter": {
+   "file": "3473_kuang_huan_kai_shi_trait.dart",
+   "lines": 155,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "kuosanqinshi": {
+  "rust": {
+   "file": "kuo_san_qin_shi_trait.rs",
+   "lines": 9,
+   "code_lines": 7,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "381_kuo_san_qin_shi_trait.dart",
+   "lines": 75,
+   "emits": false,
+   "add_events": 1
+  }
+ },
+ "langchao": {
+  "rust": {
+   "file": "lang_chao_trait.rs",
+   "lines": 24,
+   "code_lines": 18,
+   "substance": 1,
+   "verdict": "CHECK"
+  },
+  "flutter": {
+   "file": "14_lang_chao_trait.dart",
+   "lines": 76,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "laladuizhang": {
+  "rust": {
+   "file": "la_la_dui_zhang_trait.rs",
+   "lines": 7,
+   "code_lines": 6,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "360_la_la_dui_zhang_trait.dart",
+   "lines": 61,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "lengguangyuan": {
+  "rust": {
+   "file": "leng_guang_yuan_trait.rs",
+   "lines": 78,
+   "code_lines": 63,
+   "substance": 1,
+   "verdict": "OK"
+  },
+  "flutter": null
+ },
+ "lianxufuhe": {
+  "rust": {
+   "file": "lian_xu_fu_he_trait.rs",
+   "lines": 8,
+   "code_lines": 3,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "272_lianxu_fuhe_trait.dart",
+   "lines": 68,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "linghunzhuoshang": {
+  "rust": {
+   "file": "ling_hun_zhuo_shang_trait.rs",
+   "lines": 20,
+   "code_lines": 16,
+   "substance": 0,
+   "verdict": "CHECK"
+  },
+  "flutter": {
+   "file": "147_linghun_zhuoshang_trait.dart",
+   "lines": 106,
+   "emits": false,
+   "add_events": 1
+  }
+ },
+ "linglanwanzhong": {
+  "rust": {
+   "file": "ling_lan_wan_zhong_trait.rs",
+   "lines": 19,
+   "code_lines": 16,
+   "substance": 1,
+   "verdict": "CHECK"
+  },
+  "flutter": {
+   "file": "201_linglan_wanzhong_trait.dart",
+   "lines": 64,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "liushatongzhizhe": {
+  "rust": {
+   "file": "liu_sha_tong_zhi_zhe_trait.rs",
+   "lines": 24,
+   "code_lines": 19,
+   "substance": 1,
+   "verdict": "CHECK"
+  },
+  "flutter": null
+ },
+ "liuxuesheng": {
+  "rust": {
+   "file": "liu_xue_sheng_trait.rs",
+   "lines": 8,
+   "code_lines": 7,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "375_liu_xue_sheng_trait.dart",
+   "lines": 44,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "mangcong": {
+  "rust": {
+   "file": "mang_cong_trait.rs",
+   "lines": 10,
+   "code_lines": 9,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "373_mang_cong_trait.dart",
+   "lines": 41,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "mangning": {
+  "rust": {
+   "file": "mang_ning_trait.rs",
+   "lines": 13,
+   "code_lines": 7,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "263_mangning_trait.dart",
+   "lines": 93,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "manrexing": {
+  "rust": {
+   "file": "man_re_xing_trait.rs",
+   "lines": 10,
+   "code_lines": 7,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "73_manrexing_trait.dart",
+   "lines": 71,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "maojinglingdeliwu": {
+  "rust": {
+   "file": "mao_jing_ling_de_li_wu_trait.rs",
+   "lines": 7,
+   "code_lines": 6,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": null
+ },
+ "meiladefanying": {
+  "rust": {
+   "file": "mei_la_de_fan_ying_trait.rs",
+   "lines": 8,
+   "code_lines": 6,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "316_mei_la_de_fan_ying_trait.dart",
+   "lines": 57,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "meizhacao": {
+  "rust": {
+   "file": "mei_zha_cao_trait.rs",
+   "lines": 8,
+   "code_lines": 6,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "325_mei_zha_cao_trait.dart",
+   "lines": 45,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "mobiwusi": {
+  "rust": {
+   "file": "mo_bi_wu_si_trait.rs",
+   "lines": 7,
+   "code_lines": 6,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": null
+ },
+ "moshumao": {
+  "rust": {
+   "file": "mo_shu_mao_trait.rs",
+   "lines": 9,
+   "code_lines": 8,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "3683_mo_shu_mao_trait.dart",
+   "lines": 57,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "mukong": {
+  "rust": {
+   "file": "mu_kong_trait.rs",
+   "lines": 31,
+   "code_lines": 20,
+   "substance": 1,
+   "verdict": "CHECK"
+  },
+  "flutter": {
+   "file": "116_mukong_trait.dart",
+   "lines": 62,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "mutongxifa": {
+  "rust": {
+   "file": "mu_tong_xi_fa_trait.rs",
+   "lines": 25,
+   "code_lines": 11,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "93_mutong_xifa_trait.dart",
+   "lines": 61,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "naihuowang": {
+  "rust": {
+   "file": "nai_huo_wang_trait.rs",
+   "lines": 16,
+   "code_lines": 11,
+   "substance": 1,
+   "verdict": "THIN"
+  },
+  "flutter": {
+   "file": "237_naihuo_wang_trait.dart",
+   "lines": 67,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "no": {
+  "rust": {
+   "file": "no_trait.rs",
+   "lines": 8,
+   "code_lines": 3,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "no_trait.dart",
+   "lines": 8,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "oxygencycle": {
+  "rust": {
+   "file": "oxygen_cycle_trait.rs",
+   "lines": 33,
+   "code_lines": 24,
+   "substance": 2,
+   "verdict": "OK"
+  },
+  "flutter": {
+   "file": "2_oxygen_cycle_trait.dart",
+   "lines": 58,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "pangenmu": {
+  "rust": {
+   "file": "pan_gen_mu_trait.rs",
+   "lines": 12,
+   "code_lines": 11,
+   "substance": 1,
+   "verdict": "THIN"
+  },
+  "flutter": {
+   "file": "384_pan_gen_mu_trait.dart",
+   "lines": 88,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "pengci": {
+  "rust": {
+   "file": "peng_ci_trait.rs",
+   "lines": 29,
+   "code_lines": 21,
+   "substance": 1,
+   "verdict": "CHECK"
+  },
+  "flutter": {
+   "file": "15_peng_ci_trait.dart",
+   "lines": 70,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "pipa": {
+  "rust": {
+   "file": "pi_pa_trait.rs",
+   "lines": 35,
+   "code_lines": 23,
+   "substance": 1,
+   "verdict": "CHECK"
+  },
+  "flutter": {
+   "file": "205_pipa_trait.dart",
+   "lines": 83,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "polarization": {
+  "rust": {
+   "file": "polarization_trait.rs",
+   "lines": 36,
+   "code_lines": 26,
+   "substance": 0,
+   "verdict": "CHECK"
+  },
+  "flutter": {
+   "file": "39_polarization_trait.dart",
+   "lines": 88,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "pokong": {
+  "rust": {
+   "file": "po_kong_trait.rs",
+   "lines": 29,
+   "code_lines": 20,
+   "substance": 1,
+   "verdict": "CHECK"
+  },
+  "flutter": {
+   "file": "20_pokong_trait.dart",
+   "lines": 61,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "qiangzhiguolv": {
+  "rust": {
+   "file": "qiang_zhi_guo_lv_trait.rs",
+   "lines": 8,
+   "code_lines": 7,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": null
+ },
+ "qingya": {
+  "rust": {
+   "file": "qing_ya_trait.rs",
+   "lines": 13,
+   "code_lines": 8,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "273_qingya_trait.dart",
+   "lines": 47,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "qinshi": {
+  "rust": {
+   "file": "qin_shi_trait.rs",
+   "lines": 19,
+   "code_lines": 14,
+   "substance": 0,
+   "verdict": "THIN"
+  },
+  "flutter": {
+   "file": "291_qinshi_trait.dart",
+   "lines": 89,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "qiongdingzhixia": {
+  "rust": {
+   "file": "qiong_ding_zhi_xia_trait.rs",
+   "lines": 8,
+   "code_lines": 7,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": null
+ },
+ "qifeijiasu": {
+  "rust": {
+   "file": "qi_fei_jia_su_trait.rs",
+   "lines": 55,
+   "code_lines": 41,
+   "substance": 2,
+   "verdict": "OK"
+  },
+  "flutter": {
+   "file": "231_qifei_jiasu_trait.dart",
+   "lines": 78,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "qiming": {
+  "rust": {
+   "file": "qi_ming_trait.rs",
+   "lines": 10,
+   "code_lines": 9,
+   "substance": 1,
+   "verdict": "THIN"
+  },
+  "flutter": {
+   "file": "120_qi_ming_trait.dart",
+   "lines": 59,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "qiyuedexingzhuang": {
+  "rust": {
+   "file": "qi_yue_de_xing_zhuang_trait.rs",
+   "lines": 315,
+   "code_lines": 263,
+   "substance": 3,
+   "verdict": "OK"
+  },
+  "flutter": {
+   "file": "3398_qi_yue_de_xing_zhuang_trait.dart",
+   "lines": 546,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "quanbianzhen": {
+  "rust": {
+   "file": "quan_bian_zhen_trait.rs",
+   "lines": 36,
+   "code_lines": 26,
+   "substance": 0,
+   "verdict": "CHECK"
+  },
+  "flutter": {
+   "file": "40_quan_bian_zhen_trait.dart",
+   "lines": 92,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "quanshenguanzhu": {
+  "rust": {
+   "file": "quan_shen_guan_zhu_trait.rs",
+   "lines": 40,
+   "code_lines": 33,
+   "substance": 1,
+   "verdict": "OK"
+  },
+  "flutter": {
+   "file": "48_quan_shen_guan_zhu_trait.dart",
+   "lines": 159,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "renxin": {
+  "rust": {
+   "file": "ren_xin_trait.rs",
+   "lines": 16,
+   "code_lines": 11,
+   "substance": 1,
+   "verdict": "THIN"
+  },
+  "flutter": {
+   "file": "255_renxin_trait.dart",
+   "lines": 63,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "rechengxiang": {
+  "rust": {
+   "file": "re_cheng_xiang_trait.rs",
+   "lines": 81,
+   "code_lines": 65,
+   "substance": 1,
+   "verdict": "OK"
+  },
+  "flutter": null
+ },
+ "rongfenxingguang": {
+  "rust": {
+   "file": "rong_fen_xing_guang_trait.rs",
+   "lines": 13,
+   "code_lines": 10,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "451_rong_fen_xing_guang_trait.dart",
+   "lines": 55,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "rongjiefushi": {
+  "rust": {
+   "file": "rong_jie_fu_shi_trait.rs",
+   "lines": 52,
+   "code_lines": 34,
+   "substance": 1,
+   "verdict": "OK"
+  },
+  "flutter": {
+   "file": "78_rong_jie_fu_shi_trait.dart",
+   "lines": 181,
+   "emits": false,
+   "add_events": 1
+  }
+ },
+ "rongjiekuosan": {
+  "rust": {
+   "file": "rong_jie_kuo_san_trait.rs",
+   "lines": 47,
+   "code_lines": 32,
+   "substance": 1,
+   "verdict": "OK"
+  },
+  "flutter": {
+   "file": "76_rong_jie_kuo_san_trait.dart",
+   "lines": 154,
+   "emits": false,
+   "add_events": 1
+  }
+ },
+ "sanguzuoqi": {
+  "rust": {
+   "file": "san_gu_zuo_qi_trait.rs",
+   "lines": 42,
+   "code_lines": 28,
+   "substance": 3,
+   "verdict": "OK"
+  },
+  "flutter": {
+   "file": "200_sanguzuoqi_trait.dart",
+   "lines": 89,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "sanre": {
+  "rust": {
+   "file": "san_re_trait.rs",
+   "lines": 34,
+   "code_lines": 23,
+   "substance": 1,
+   "verdict": "CHECK"
+  },
+  "flutter": {
+   "file": "249_sanre_trait.dart",
+   "lines": 88,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "saodang": {
+  "rust": {
+   "file": "sao_dang_trait.rs",
+   "lines": 9,
+   "code_lines": 8,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": null
+ },
+ "satuoyiti": {
+  "rust": {
+   "file": "sa_tuo_yi_ti_trait.rs",
+   "lines": 20,
+   "code_lines": 7,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "296_sa_tuo_yi_ti_trait.dart",
+   "lines": 102,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "shangsuo": {
+  "rust": {
+   "file": "shang_suo_trait.rs",
+   "lines": 8,
+   "code_lines": 7,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": null
+ },
+ "shanhugu": {
+  "rust": {
+   "file": "shan_hu_gu_trait.rs",
+   "lines": 13,
+   "code_lines": 10,
+   "substance": 1,
+   "verdict": "THIN"
+  },
+  "flutter": {
+   "file": "220_shanhugu_trait.dart",
+   "lines": 61,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "shaobing": {
+  "rust": {
+   "file": "shao_bing_trait.rs",
+   "lines": 25,
+   "code_lines": 18,
+   "substance": 1,
+   "verdict": "CHECK"
+  },
+  "flutter": {
+   "file": "270_shaobing_trait.dart",
+   "lines": 77,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "shelltuck": {
+  "rust": {
+   "file": "shell_tuck_trait.rs",
+   "lines": 20,
+   "code_lines": 6,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "12_shell_tuck_trait.dart",
+   "lines": 39,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "shenghuoqishi": {
+  "rust": {
+   "file": "sheng_huo_qi_shi_trait.rs",
+   "lines": 58,
+   "code_lines": 42,
+   "substance": 1,
+   "verdict": "OK"
+  },
+  "flutter": {
+   "file": "156_shenghuoqishi_trait.dart",
+   "lines": 100,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "shengwudian": {
+  "rust": {
+   "file": "sheng_wu_dian_trait.rs",
+   "lines": 41,
+   "code_lines": 27,
+   "substance": 1,
+   "verdict": "CHECK"
+  },
+  "flutter": {
+   "file": "242_shengwudian_trait.dart",
+   "lines": 98,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "shengwujian": {
+  "rust": {
+   "file": "sheng_wu_jian_trait.rs",
+   "lines": 35,
+   "code_lines": 23,
+   "substance": 1,
+   "verdict": "CHECK"
+  },
+  "flutter": {
+   "file": "63_sheng_wu_jian_trait.dart",
+   "lines": 88,
+   "emits": false,
+   "add_events": 1
+  }
+ },
+ "shengyan": {
+  "rust": {
+   "file": "sheng_yan_trait.rs",
+   "lines": 43,
+   "code_lines": 29,
+   "substance": 3,
+   "verdict": "OK"
+  },
+  "flutter": null
+ },
+ "shengzhang": {
+  "rust": {
+   "file": "sheng_zhang_trait.rs",
+   "lines": 24,
+   "code_lines": 15,
+   "substance": 2,
+   "verdict": "THIN"
+  },
+  "flutter": {
+   "file": "274_sheng_zhang_trait.dart",
+   "lines": 74,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "shenjingbailian": {
+  "rust": {
+   "file": "shen_jing_bai_lian_trait.rs",
+   "lines": 35,
+   "code_lines": 29,
+   "substance": 3,
+   "verdict": "OK"
+  },
+  "flutter": {
+   "file": "181_shenjingbailian_trait.dart",
+   "lines": 103,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "shentou": {
+  "rust": {
+   "file": "shen_tou_trait.rs",
+   "lines": 17,
+   "code_lines": 12,
+   "substance": 2,
+   "verdict": "THIN"
+  },
+  "flutter": {
+   "file": "192_shentou_trait.dart",
+   "lines": 101,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "shike": {
+  "rust": {
+   "file": "shi_ke_trait.rs",
+   "lines": 24,
+   "code_lines": 10,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "246_shike_trait.dart",
+   "lines": 109,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "shitianping": {
+  "rust": {
+   "file": "shi_tian_ping_trait.rs",
+   "lines": 32,
+   "code_lines": 22,
+   "substance": 1,
+   "verdict": "CHECK"
+  },
+  "flutter": {
+   "file": "111_shitianping_trait.dart",
+   "lines": 69,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "shitoudacan": {
+  "rust": {
+   "file": "shi_tou_da_can_trait.rs",
+   "lines": 49,
+   "code_lines": 32,
+   "substance": 3,
+   "verdict": "OK"
+  },
+  "flutter": {
+   "file": "105_shitou_dacan_trait.dart",
+   "lines": 78,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "shouhuzhe": {
+  "rust": {
+   "file": "shou_hu_zhe_trait.rs",
+   "lines": 14,
+   "code_lines": 11,
+   "substance": 1,
+   "verdict": "THIN"
+  },
+  "flutter": {
+   "file": "185_shouhuzhe_trait.dart",
+   "lines": 103,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "shouhuzhixin": {
+  "rust": {
+   "file": "shou_hu_zhi_xin_trait.rs",
+   "lines": 8,
+   "code_lines": 7,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": null
+ },
+ "shouwangxing": {
+  "rust": {
+   "file": "shou_wang_xing_trait.rs",
+   "lines": 7,
+   "code_lines": 6,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "345_shou_wang_xing_trait.dart",
+   "lines": 40,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "shouwangzhe": {
+  "rust": {
+   "file": "shou_wang_zhe_trait.rs",
+   "lines": 7,
+   "code_lines": 6,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": null
+ },
+ "shuangxiangguangsu": {
+  "rust": {
+   "file": "shuang_xiang_guang_su_trait.rs",
+   "lines": 7,
+   "code_lines": 6,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "3320_shuang_xiang_guang_su_trait.dart",
+   "lines": 59,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "shuiyifeisheng": {
+  "rust": {
+   "file": "shui_yi_fei_sheng_trait.rs",
+   "lines": 55,
+   "code_lines": 42,
+   "substance": 3,
+   "verdict": "OK"
+  },
+  "flutter": {
+   "file": "110_shuiyi_feisheng_trait.dart",
+   "lines": 123,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "shuiyituijin": {
+  "rust": {
+   "file": "shui_yi_tui_jin_trait.rs",
+   "lines": 34,
+   "code_lines": 25,
+   "substance": 3,
+   "verdict": "OK"
+  },
+  "flutter": {
+   "file": "108_shuiyi_tuijin_trait.dart",
+   "lines": 79,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "shunfeng": {
+  "rust": {
+   "file": "shun_feng_trait.rs",
+   "lines": 30,
+   "code_lines": 20,
+   "substance": 0,
+   "verdict": "CHECK"
+  },
+  "flutter": {
+   "file": "18_shunfeng_trait.dart",
+   "lines": 59,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "siweizhidun": {
+  "rust": {
+   "file": "si_wei_zhi_dun_trait.rs",
+   "lines": 30,
+   "code_lines": 23,
+   "substance": 1,
+   "verdict": "CHECK"
+  },
+  "flutter": {
+   "file": "159_siwei_zhidun_trait.dart",
+   "lines": 78,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "sougua": {
+  "rust": {
+   "file": "sou_gua_trait.rs",
+   "lines": 9,
+   "code_lines": 8,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "3148_sou_gua_trait.dart",
+   "lines": 179,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "tandewuyan": {
+  "rust": {
+   "file": "tan_de_wu_yan_trait.rs",
+   "lines": 106,
+   "code_lines": 74,
+   "substance": 2,
+   "verdict": "OK"
+  },
+  "flutter": {
+   "file": "031_tan_de_wu_yan_trait.dart",
+   "lines": 127,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "tanxinsuanfa": {
+  "rust": {
+   "file": "tan_xin_suan_fa_trait.rs",
+   "lines": 12,
+   "code_lines": 11,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "332_tan_xin_suan_fa_trait.dart",
+   "lines": 107,
+   "emits": true,
+   "add_events": 2
+  }
+ },
+ "tengnuo": {
+  "rust": {
+   "file": "teng_nuo_trait.rs",
+   "lines": 13,
+   "code_lines": 9,
+   "substance": 1,
+   "verdict": "THIN"
+  },
+  "flutter": {
+   "file": "188_tengnuo_trait.dart",
+   "lines": 137,
+   "emits": true,
+   "add_events": 2
+  }
+ },
+ "teshuqingjiechangjing": {
+  "rust": {
+   "file": "te_shu_qing_jie_chang_jing_trait.rs",
+   "lines": 25,
+   "code_lines": 10,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "298_teshu_qing_jie_chang_jing_trait.dart",
+   "lines": 104,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "tiantongdiming": {
+  "rust": {
+   "file": "tian_tong_di_ming_trait.rs",
+   "lines": 8,
+   "code_lines": 3,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": null
+ },
+ "tingqixiongpu": {
+  "rust": {
+   "file": "ting_qi_xiong_pu_trait.rs",
+   "lines": 35,
+   "code_lines": 20,
+   "substance": 0,
+   "verdict": "CHECK"
+  },
+  "flutter": {
+   "file": "11_ting_qi_xiong_pu_trait.dart",
+   "lines": 50,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "tongzhongdaoying": {
+  "rust": {
+   "file": "tong_zhong_dao_ying_trait.rs",
+   "lines": 8,
+   "code_lines": 7,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "400_tong_zhong_dao_ying_trait.dart",
+   "lines": 102,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "tunji": {
+  "rust": {
+   "file": "tun_ji_trait.rs",
+   "lines": 40,
+   "code_lines": 28,
+   "substance": 1,
+   "verdict": "CHECK"
+  },
+  "flutter": {
+   "file": "49_tun_ji_trait.dart",
+   "lines": 81,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "tushushouweizhe": {
+  "rust": {
+   "file": "tu_shu_shou_wei_zhe_trait.rs",
+   "lines": 8,
+   "code_lines": 6,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "447_tu_shu_shou_wei_zhe_trait.dart",
+   "lines": 88,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "tuya": {
+  "rust": {
+   "file": "tu_ya_trait.rs",
+   "lines": 19,
+   "code_lines": 14,
+   "substance": 0,
+   "verdict": "THIN"
+  },
+  "flutter": {
+   "file": "280_tuya_trait.dart",
+   "lines": 68,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "wangzidenuoyan": {
+  "rust": {
+   "file": "wang_zi_de_nuo_yan_trait.rs",
+   "lines": 8,
+   "code_lines": 7,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "427_wang_zi_de_nuo_yan_trait.dart",
+   "lines": 128,
+   "emits": true,
+   "add_events": 2
+  }
+ },
+ "weishe": {
+  "rust": {
+   "file": "wei_she_trait.rs",
+   "lines": 33,
+   "code_lines": 18,
+   "substance": 1,
+   "verdict": "CHECK"
+  },
+  "flutter": {
+   "file": "163_weishe_trait.dart",
+   "lines": 75,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "wuchabieguolv": {
+  "rust": {
+   "file": "wu_cha_bie_guo_lv_trait.rs",
+   "lines": 19,
+   "code_lines": 14,
+   "substance": 0,
+   "verdict": "THIN"
+  },
+  "flutter": {
+   "file": "287_wu_cha_bie_guo_lv_trait.dart",
+   "lines": 62,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "wuguitalilun": {
+  "rust": {
+   "file": "wu_gui_ta_li_lun_trait.rs",
+   "lines": 123,
+   "code_lines": 102,
+   "substance": 2,
+   "verdict": "OK"
+  },
+  "flutter": null
+ },
+ "wuyouwulv": {
+  "rust": {
+   "file": "wu_you_wu_lv_trait.rs",
+   "lines": 8,
+   "code_lines": 3,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "79_wuyou_wulv_trait.dart",
+   "lines": 38,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "xiangxinli": {
+  "rust": {
+   "file": "xiang_xin_li_trait.rs",
+   "lines": 39,
+   "code_lines": 35,
+   "substance": 1,
+   "verdict": "OK"
+  },
+  "flutter": {
+   "file": "229_xiangxinli_trait.dart",
+   "lines": 98,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "xiangzheng": {
+  "rust": {
+   "file": "xiang_zheng_trait.rs",
+   "lines": 15,
+   "code_lines": 8,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "233_xiangzheng_trait.dart",
+   "lines": 59,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "xianzhi": {
+  "rust": {
+   "file": "xian_zhi_trait.rs",
+   "lines": 17,
+   "code_lines": 11,
+   "substance": 1,
+   "verdict": "THIN"
+  },
+  "flutter": {
+   "file": "122_xianzhi_trait.dart",
+   "lines": 66,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "xiaobokuai": {
+  "rust": {
+   "file": "xiao_bo_kuai_trait.rs",
+   "lines": 15,
+   "code_lines": 3,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "171_xiaobokuai_trait.dart",
+   "lines": 45,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "xiaotouxiaomo": {
+  "rust": {
+   "file": "xiao_tou_xiao_mo_trait.rs",
+   "lines": 34,
+   "code_lines": 14,
+   "substance": 0,
+   "verdict": "THIN"
+  },
+  "flutter": {
+   "file": "35_xiaotou_xiaomo_trait.dart",
+   "lines": 78,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "xiaheishou": {
+  "rust": {
+   "file": "xia_hei_shou_trait.rs",
+   "lines": 29,
+   "code_lines": 16,
+   "substance": 1,
+   "verdict": "CHECK"
+  },
+  "flutter": null
+ },
+ "xingdishanliang": {
+  "rust": {
+   "file": "xing_di_shan_liang_trait.rs",
+   "lines": 7,
+   "code_lines": 6,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "3198_xing_di_shan_liang_trait.dart",
+   "lines": 74,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "xijipan": {
+  "rust": {
+   "file": "xi_ji_pan_trait.rs",
+   "lines": 24,
+   "code_lines": 13,
+   "substance": 1,
+   "verdict": "THIN"
+  },
+  "flutter": {
+   "file": "128_xijipan_trait.dart",
+   "lines": 63,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "xishouhuabao": {
+  "rust": {
+   "file": "xi_shou_hua_bao_trait.rs",
+   "lines": 46,
+   "code_lines": 40,
+   "substance": 2,
+   "verdict": "OK"
+  },
+  "flutter": {
+   "file": "59_xi_shou_hua_bao_trait.dart",
+   "lines": 241,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "xishua": {
+  "rust": {
+   "file": "xi_shua_trait.rs",
+   "lines": 166,
+   "code_lines": 124,
+   "substance": 3,
+   "verdict": "OK"
+  },
+  "flutter": {
+   "file": "3487_xi_shua_trait.dart",
+   "lines": 115,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "xitongfayu": {
+  "rust": {
+   "file": "xi_tong_fa_yu_trait.rs",
+   "lines": 8,
+   "code_lines": 7,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "3161_xi_tong_fa_yu_trait.dart",
+   "lines": 112,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "xuexingxiyin": {
+  "rust": {
+   "file": "xue_xing_xi_yin_trait.rs",
+   "lines": 13,
+   "code_lines": 11,
+   "substance": 1,
+   "verdict": "THIN"
+  },
+  "flutter": {
+   "file": "467_xue_xing_xi_yin_trait.dart",
+   "lines": 49,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "xudianchi": {
+  "rust": {
+   "file": "xu_dian_chi_trait.rs",
+   "lines": 53,
+   "code_lines": 32,
+   "substance": 3,
+   "verdict": "OK"
+  },
+  "flutter": {
+   "file": "226_xudianchi_trait.dart",
+   "lines": 102,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "xujiabaoxiang": {
+  "rust": {
+   "file": "xu_jia_bao_xiang_trait.rs",
+   "lines": 26,
+   "code_lines": 16,
+   "substance": 1,
+   "verdict": "CHECK"
+  },
+  "flutter": {
+   "file": "210_xujia_baoxiang_trait.dart",
+   "lines": 89,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "yangfenneixunhuan": {
+  "rust": {
+   "file": "yang_fen_nei_xun_huan_trait.rs",
+   "lines": 10,
+   "code_lines": 6,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "94_yang_fen_nei_xun_huan_trait.dart",
+   "lines": 61,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "yangfenzhongxishou": {
+  "rust": {
+   "file": "yang_fen_zhong_xi_shou_trait.rs",
+   "lines": 25,
+   "code_lines": 11,
+   "substance": 1,
+   "verdict": "THIN"
+  },
+  "flutter": {
+   "file": "41_yang_fen_zhong_xi_shou_trait.dart",
+   "lines": 69,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "yansefanying": {
+  "rust": {
+   "file": "yan_se_fan_ying_trait.rs",
+   "lines": 8,
+   "code_lines": 6,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "365_yan_se_fan_ying_trait.dart",
+   "lines": 47,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "yexingganguan": {
+  "rust": {
+   "file": "ye_xing_gan_guan_trait.rs",
+   "lines": 55,
+   "code_lines": 39,
+   "substance": 1,
+   "verdict": "OK"
+  },
+  "flutter": {
+   "file": "153_ye_xing_gan_guan_trait.dart",
+   "lines": 83,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "yingbin": {
+  "rust": {
+   "file": "ying_bin_trait.rs",
+   "lines": 8,
+   "code_lines": 7,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": null
+ },
+ "yingyangyepao": {
+  "rust": {
+   "file": "ying_yang_ye_pao_trait.rs",
+   "lines": 23,
+   "code_lines": 12,
+   "substance": 1,
+   "verdict": "THIN"
+  },
+  "flutter": {
+   "file": "195_yingyang_yepao_trait.dart",
+   "lines": 109,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "yinyouzhixian": {
+  "rust": {
+   "file": "yin_you_zhi_xian_trait.rs",
+   "lines": 6,
+   "code_lines": 3,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "219_yinyouzhixian_trait.dart",
+   "lines": 31,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "yilei": {
+  "rust": {
+   "file": "yi_lei_trait.rs",
+   "lines": 11,
+   "code_lines": 10,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": null
+ },
+ "yiyiguxing": {
+  "rust": {
+   "file": "yi_yi_gu_xing_trait.rs",
+   "lines": 10,
+   "code_lines": 9,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": null
+ },
+ "yizhou": {
+  "rust": {
+   "file": "yi_zhou_trait.rs",
+   "lines": 76,
+   "code_lines": 48,
+   "substance": 1,
+   "verdict": "OK"
+  },
+  "flutter": {
+   "file": "261_yizhou_trait.dart",
+   "lines": 156,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "yonggan": {
+  "rust": {
+   "file": "yong_gan_trait.rs",
+   "lines": 32,
+   "code_lines": 20,
+   "substance": 0,
+   "verdict": "CHECK"
+  },
+  "flutter": {
+   "file": "69_yonggan_trait.dart",
+   "lines": 50,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "youqiubiying": {
+  "rust": {
+   "file": "you_qiu_bi_ying_trait.rs",
+   "lines": 10,
+   "code_lines": 9,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": null
+ },
+ "youyi": {
+  "rust": {
+   "file": "you_yi_trait.rs",
+   "lines": 18,
+   "code_lines": 12,
+   "substance": 1,
+   "verdict": "THIN"
+  },
+  "flutter": {
+   "file": "204_youyi_trait.dart",
+   "lines": 75,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "youyizhiguo": {
+  "rust": {
+   "file": "you_yi_zhi_guo_trait.rs",
+   "lines": 7,
+   "code_lines": 6,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": null
+ },
+ "yueguangshenpan": {
+  "rust": {
+   "file": "yue_guang_shen_pan_trait.rs",
+   "lines": 13,
+   "code_lines": 10,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "454_yue_guang_shen_pan_trait.dart",
+   "lines": 49,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "yueyaxuegao": {
+  "rust": {
+   "file": "yue_ya_xue_gao_trait.rs",
+   "lines": 9,
+   "code_lines": 7,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "322_yue_ya_xue_gao_trait.dart",
+   "lines": 81,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "yunluo": {
+  "rust": {
+   "file": "yun_luo_trait.rs",
+   "lines": 7,
+   "code_lines": 6,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "3485_yun_luo_trait.dart",
+   "lines": 60,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "yujiaqinzheng": {
+  "rust": {
+   "file": "yu_jia_qin_zheng_trait.rs",
+   "lines": 14,
+   "code_lines": 11,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "192_yujia_qinzheng_trait.dart",
+   "lines": 194,
+   "emits": true,
+   "add_events": 2
+  }
+ },
+ "yujing": {
+  "rust": {
+   "file": "yu_jing_trait.rs",
+   "lines": 20,
+   "code_lines": 14,
+   "substance": 1,
+   "verdict": "THIN"
+  },
+  "flutter": {
+   "file": "121_yujing_trait.dart",
+   "lines": 84,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "yuzhouzhiyan": {
+  "rust": {
+   "file": "yu_zhou_zhi_yan_trait.rs",
+   "lines": 140,
+   "code_lines": 122,
+   "substance": 1,
+   "verdict": "OK"
+  },
+  "flutter": null
+ },
+ "zhangchiyoudu": {
+  "rust": {
+   "file": "zhang_chi_you_du_trait.rs",
+   "lines": 10,
+   "code_lines": 8,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "482_zhang_chi_you_du_trait.dart",
+   "lines": 83,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "zhanchi": {
+  "rust": {
+   "file": "zhan_chi_trait.rs",
+   "lines": 14,
+   "code_lines": 13,
+   "substance": 1,
+   "verdict": "THIN"
+  },
+  "flutter": {
+   "file": "351_zhan_chi_trait.dart",
+   "lines": 83,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "zhashou": {
+  "rust": {
+   "file": "zha_shou_trait.rs",
+   "lines": 9,
+   "code_lines": 8,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": null
+ },
+ "zhasi": {
+  "rust": {
+   "file": "zha_si_trait.rs",
+   "lines": 20,
+   "code_lines": 12,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "44_zha_si_trait.dart",
+   "lines": 49,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "zhengdianbaoshi": {
+  "rust": {
+   "file": "zheng_dian_bao_shi_trait.rs",
+   "lines": 8,
+   "code_lines": 7,
+   "substance": 1,
+   "verdict": "THIN"
+  },
+  "flutter": {
+   "file": "412_zheng_dian_bao_shi_trait.dart",
+   "lines": 76,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "zhengqipengzhang": {
+  "rust": {
+   "file": "zheng_qi_peng_zhang_trait.rs",
+   "lines": 56,
+   "code_lines": 38,
+   "substance": 3,
+   "verdict": "OK"
+  },
+  "flutter": {
+   "file": "216_zhengqi_pengzhang_trait.dart",
+   "lines": 84,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "zhengweibaojian": {
+  "rust": {
+   "file": "zheng_wei_bao_jian_trait.rs",
+   "lines": 13,
+   "code_lines": 8,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "285_zhengwei_baojian_trait.dart",
+   "lines": 66,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "zhenfenchongxin": {
+  "rust": {
+   "file": "zhen_fen_chong_xin_trait.rs",
+   "lines": 35,
+   "code_lines": 22,
+   "substance": 1,
+   "verdict": "CHECK"
+  },
+  "flutter": {
+   "file": "214_zhenfen_chongxin_trait.dart",
+   "lines": 80,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "zhihuijia": {
+  "rust": {
+   "file": "zhi_hui_jia_trait.rs",
+   "lines": 29,
+   "code_lines": 16,
+   "substance": 3,
+   "verdict": "OK"
+  },
+  "flutter": {
+   "file": "266_zhihuijia_trait.dart",
+   "lines": 74,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "zhuangdan": {
+  "rust": {
+   "file": "zhuang_dan_trait.rs",
+   "lines": 43,
+   "code_lines": 30,
+   "substance": 1,
+   "verdict": "CHECK"
+  },
+  "flutter": {
+   "file": "60_zhuangdan_trait.dart",
+   "lines": 93,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "zhuanzhuli": {
+  "rust": {
+   "file": "zhuan_zhu_li_trait.rs",
+   "lines": 30,
+   "code_lines": 24,
+   "substance": 1,
+   "verdict": "CHECK"
+  },
+  "flutter": {
+   "file": "47_zhuan_zhu_li_trait.dart",
+   "lines": 131,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "zhuadaonile": {
+  "rust": {
+   "file": "zhua_dao_ni_le_trait.rs",
+   "lines": 24,
+   "code_lines": 19,
+   "substance": 0,
+   "verdict": "CHECK"
+  },
+  "flutter": {
+   "file": "144_zhua_dao_ni_le_trait.dart",
+   "lines": 188,
+   "emits": true,
+   "add_events": 3
+  }
+ },
+ "zhuixing": {
+  "rust": {
+   "file": "zhui_xing_trait.rs",
+   "lines": 19,
+   "code_lines": 14,
+   "substance": 0,
+   "verdict": "THIN"
+  },
+  "flutter": {
+   "file": "115_zhuixing_trait.dart",
+   "lines": 74,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "zhuomicang": {
+  "rust": {
+   "file": "zhuo_mi_cang_trait.rs",
+   "lines": 16,
+   "code_lines": 12,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "142_zhuomicang_trait.dart",
+   "lines": 99,
+   "emits": true,
+   "add_events": 1
+  }
+ },
+ "zhuhunniao": {
+  "rust": {
+   "file": "zhu_hun_niao_trait.rs",
+   "lines": 31,
+   "code_lines": 23,
+   "substance": 0,
+   "verdict": "CHECK"
+  },
+  "flutter": null
+ },
+ "zhuran": {
+  "rust": {
+   "file": "zhu_ran_trait.rs",
+   "lines": 21,
+   "code_lines": 15,
+   "substance": 2,
+   "verdict": "THIN"
+  },
+  "flutter": null
+ },
+ "ziyang": {
+  "rust": {
+   "file": "zi_yang_trait.rs",
+   "lines": 32,
+   "code_lines": 26,
+   "substance": 2,
+   "verdict": "OK"
+  },
+  "flutter": null
+ },
+ "ziyoupiao": {
+  "rust": {
+   "file": "zi_you_piao_trait.rs",
+   "lines": 37,
+   "code_lines": 25,
+   "substance": 0,
+   "verdict": "CHECK"
+  },
+  "flutter": {
+   "file": "102_ziyou_piao_trait.dart",
+   "lines": 62,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "zuihaodehuoban": {
+  "rust": {
+   "file": "zui_hao_de_huo_ban_trait.rs",
+   "lines": 20,
+   "code_lines": 16,
+   "substance": 2,
+   "verdict": "OK"
+  },
+  "flutter": null
+ },
+ "zuoemeng": {
+  "rust": {
+   "file": "zuo_e_meng_trait.rs",
+   "lines": 27,
+   "code_lines": 15,
+   "substance": 1,
+   "verdict": "THIN"
+  },
+  "flutter": {
+   "file": "57_zuo_e_meng_trait.dart",
+   "lines": 69,
+   "emits": false,
+   "add_events": 0
+  }
+ },
+ "zuzhou": {
+  "rust": {
+   "file": "zu_zhou_trait.rs",
+   "lines": 9,
+   "code_lines": 8,
+   "substance": 0,
+   "verdict": "EMPTY"
+  },
+  "flutter": {
+   "file": "430_zu_zhou_trait.dart",
+   "lines": 61,
+   "emits": false,
+   "add_events": 0
+  }
+ }
+}

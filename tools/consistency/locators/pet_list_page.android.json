@@ -1,0 +1,22 @@
+{
+  "page_id": "pet_list_page",
+  "platform": "android",
+  "locators": {
+    "_note": "2026-08-22 草稿（基于 PetListScreen.kt 源码静态核对，待真机 uiautomator dump 验证）。testTagAsResourceId 已移除（MainActivity），锚点全部基于 text=/desc=。规格已同步：属性筛选为下拉（Flutter/Android），web TypeChip 行记为 known_gaps。",
+    "appbar": { "sel": "desc=返回", "note": "AppBar 返回按钮；AppBar 标题为『精灵图鉴』" },
+    "appbar_title": { "sel": "text=精灵图鉴", "note": "AppBar 标题" },
+    "toolbar": { "sel": "text=特征", "note": "工具行：3 下拉（属性/特征/排序）等宽排布；特征下拉 label 代表工具行位置" },
+    "search_field": { "sel": "desc=搜索", "note": "AppBar 内胶囊搜索框（leading 放大镜 contentDescription=搜索）；placeholder『支持多词、模糊搜索』" },
+    "search_submit": { "sel": "desc=查询", "note": "搜索框 trailing 提交按钮（触发多条件筛选，对齐 Flutter onSubmitted）" },
+    "clear_filter": { "sel": "text=清除筛选", "note": "筛选栏计数行『清除筛选』按钮（hasFilter 任一筛选激活时显示）；搜索框 trailing 清除图标为 desc=清除筛选，锚点区分" },
+    "sort_dropdown": { "sel": "text=排序", "note": "3 下拉中排序下拉 label（多条件模式隐藏）" },
+    "feature_filter": { "sel": "text=特征", "note": "特征筛选下拉 label（不限/不可进化/最高阶/多形态/分支进化/首领化）" },
+    "type_filter": { "sel": "text=属性", "note": "属性筛选下拉 label（常驻，选中后值变为属性名如『水系』）；真机已确认 text=属性 可命中（2026-08-22）——规格已由 TypeChip 行修正为下拉" },
+    "grid": { "sel": "text=#001", "note": "网格首项 #001 编号文本（testTag grid_pet_list 不暴露给 uiautomator）" },
+    "pet_card": { "sel": "text=迪莫", "note": "#001 迪莫卡锚点样例（点击进详情）" },
+    "multi_group_bar": { "sel": "/", "note": "分组标签栏『M/N』命中数（对齐 Flutter matchedKeywordCount/totalKeywordCount；Android 叠加『X只』行）；条件元素，默认态断言自动跳过" },
+    "multi_group_results": { "sel": "text=全命中", "note": "分组结果区锚点：Android GroupHeader『全命中（N只）』；Flutter 分组区无标题（P2 差异）；条件元素，默认态跳过" },
+    "empty_state": { "sel": "text=精灵列表为空", "note": "空态提示（对齐 Flutter _EmptyState）" },
+    "skeleton": { "sel": "class=Image", "note": "骨架网格为图形元素无文本，uiautomator 无法定位", "skip_when_missing": true }
+  }
+}

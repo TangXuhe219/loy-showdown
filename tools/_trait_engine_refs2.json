@@ -1,0 +1,1162 @@
+{
+ "absolute_order_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "绝对秩序",
+  "engine_refs": 1
+ },
+ "an_ke_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "安可",
+  "engine_refs": 2
+ },
+ "an_mian_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "安眠",
+  "engine_refs": 1
+ },
+ "bao_jian_wang_pai_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "宝剑王牌",
+  "engine_refs": 0
+ },
+ "bao_lie_yu_mi_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "爆裂玉米",
+  "engine_refs": 0
+ },
+ "bao_ran_trait.rs": {
+  "verdict": "OK",
+  "cn": "爆燃",
+  "engine_refs": 1
+ },
+ "bao_shi_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "暴食",
+  "engine_refs": 1
+ },
+ "bao_shou_pai_trait.rs": {
+  "verdict": "OK",
+  "cn": "保守派",
+  "engine_refs": 2
+ },
+ "bao_wei_trait.rs": {
+  "verdict": "THIN",
+  "cn": "保卫",
+  "engine_refs": 0
+ },
+ "bei_min_trait.rs": {
+  "verdict": "THIN",
+  "cn": "悲悯",
+  "engine_refs": 0
+ },
+ "ben_po_ming_trait.rs": {
+  "verdict": "THIN",
+  "cn": "奔波命",
+  "engine_refs": 0
+ },
+ "bian_xing_huo_hua_trait.rs": {
+  "verdict": "THIN",
+  "cn": "变形活画",
+  "engine_refs": 4
+ },
+ "bing_feng_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "冰封",
+  "engine_refs": 3
+ },
+ "bing_xue_hun_po_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "冰雪魂魄",
+  "engine_refs": 0
+ },
+ "bing_zuan_trait.rs": {
+  "verdict": "THIN",
+  "cn": "冰钻",
+  "engine_refs": 0
+ },
+ "bo_lang_gu_trait.rs": {
+  "verdict": "OK",
+  "cn": "拨浪鼓",
+  "engine_refs": 0
+ },
+ "bo_wu_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "博物",
+  "engine_refs": 0
+ },
+ "bu_si_niao_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "不死鸟",
+  "engine_refs": 0
+ },
+ "bu_xiu_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "不朽",
+  "engine_refs": 1
+ },
+ "bu_yi_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "不移",
+  "engine_refs": 1
+ },
+ "cai_jue_trait.rs": {
+  "verdict": "OK",
+  "cn": "裁决",
+  "engine_refs": 0
+ },
+ "cao_mu_su_xing_shi_trait.rs": {
+  "verdict": "OK",
+  "cn": "草木苏醒时",
+  "engine_refs": 0
+ },
+ "chang_jiu_bao_cun_zhi_fa_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "长久保存制法",
+  "engine_refs": 0
+ },
+ "chao_fu_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "迸发型",
+  "engine_refs": 0
+ },
+ "chao_ji_dian_chi_trait.rs": {
+  "verdict": "OK",
+  "cn": "超级电池",
+  "engine_refs": 0
+ },
+ "cha_duo_fen_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": null,
+  "engine_refs": -1
+ },
+ "cheng_feng_lian_ji_trait.rs": {
+  "verdict": "OK",
+  "cn": "乘风连击",
+  "engine_refs": 1
+ },
+ "chong_qun_gu_wu_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "虫群鼓舞",
+  "engine_refs": 0
+ },
+ "chong_qun_tu_xi_trait.rs": {
+  "verdict": "THIN",
+  "cn": "虫群突袭",
+  "engine_refs": 0
+ },
+ "ci_fu_trait.rs": {
+  "verdict": "OK",
+  "cn": "刺肤",
+  "engine_refs": 9
+ },
+ "cui_lian_huo_trait.rs": {
+  "verdict": "OK",
+  "cn": "淬炼火",
+  "engine_refs": 0
+ },
+ "dao_wang_trait.rs": {
+  "verdict": "THIN",
+  "cn": "悼亡",
+  "engine_refs": 0
+ },
+ "da_huo_qiu_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": null,
+  "engine_refs": -1
+ },
+ "da_lao_yi_bi_trait.rs": {
+  "verdict": "OK",
+  "cn": null,
+  "engine_refs": -1
+ },
+ "da_xue_qiu_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": null,
+  "engine_refs": -1
+ },
+ "da_xue_zhang_trait.rs": {
+  "verdict": "OK",
+  "cn": "通知型特性",
+  "engine_refs": 3
+ },
+ "deep_oxygen_cycle_trait.rs": {
+  "verdict": "OK",
+  "cn": "深层氧循环",
+  "engine_refs": 0
+ },
+ "de_cun_jin_chi_trait.rs": {
+  "verdict": "THIN",
+  "cn": "得寸进尺",
+  "engine_refs": 0
+ },
+ "dian_liu_ci_ji_trait.rs": {
+  "verdict": "OK",
+  "cn": "电流刺激",
+  "engine_refs": 0
+ },
+ "dian_ran_trait.rs": {
+  "verdict": "OK",
+  "cn": "点燃",
+  "engine_refs": 0
+ },
+ "dian_zi_yin_yue_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "电子音乐",
+  "engine_refs": 1
+ },
+ "ding_xiang_jing_lian_trait.rs": {
+  "verdict": "OK",
+  "cn": "定向精炼",
+  "engine_refs": 0
+ },
+ "di_mai_kui_zeng_trait.rs": {
+  "verdict": "OK",
+  "cn": "地脉馈赠",
+  "engine_refs": 3
+ },
+ "di_mai_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "地脉",
+  "engine_refs": 7
+ },
+ "di_yan_ye_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": null,
+  "engine_refs": -1
+ },
+ "dong_tu_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "冻土",
+  "engine_refs": 1
+ },
+ "dou_ji_trait.rs": {
+  "verdict": "OK",
+  "cn": "斗技",
+  "engine_refs": 0
+ },
+ "dui_liu_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "对流",
+  "engine_refs": 0
+ },
+ "duo_mu_trait.rs": {
+  "verdict": "OK",
+  "cn": "夺目",
+  "engine_refs": 7
+ },
+ "duo_ren_su_she_trait.rs": {
+  "verdict": "THIN",
+  "cn": "多人宿舍",
+  "engine_refs": 1
+ },
+ "du_mo_gu_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "通知型特性",
+  "engine_refs": 3
+ },
+ "du_xian_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "毒腺",
+  "engine_refs": 0
+ },
+ "du_ya_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "毒牙",
+  "engine_refs": 9
+ },
+ "e_mo_de_wan_yan_trait.rs": {
+  "verdict": "OK",
+  "cn": "通知型特性",
+  "engine_refs": 3
+ },
+ "fang_guo_zai_bao_hu_trait.rs": {
+  "verdict": "THIN",
+  "cn": "防过载保护",
+  "engine_refs": 0
+ },
+ "fan_yin_lie_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "通知型",
+  "engine_refs": 7
+ },
+ "fu_fang_tang_ji_trait.rs": {
+  "verdict": "OK",
+  "cn": "复方汤剂",
+  "engine_refs": 1
+ },
+ "fu_gei_e_mo_de_shu_jia_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "付给恶魔的赎价",
+  "engine_refs": 3
+ },
+ "fu_zhi_xun_huan_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "腐植循环",
+  "engine_refs": 0
+ },
+ "gao_nong_sheng_wu_jian_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "高浓生物碱",
+  "engine_refs": 0
+ },
+ "gong_ming_trait.rs": {
+  "verdict": "THIN",
+  "cn": "共鸣",
+  "engine_refs": 75
+ },
+ "gou_zhuang_qi_yue_zhe_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "构装契约者",
+  "engine_refs": 0
+ },
+ "guang_du_huan_suan_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "光度换算",
+  "engine_refs": 0
+ },
+ "guan_xing_trait.rs": {
+  "verdict": "OK",
+  "cn": "观星",
+  "engine_refs": 2
+ },
+ "guo_wang_de_wei_yan_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "复用",
+  "engine_refs": 11
+ },
+ "gu_ao_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "孤傲",
+  "engine_refs": 1
+ },
+ "gu_qi_trait.rs": {
+  "verdict": "OK",
+  "cn": "鼓气",
+  "engine_refs": 0
+ },
+ "hao_xiang_huai_xiang_trait.rs": {
+  "verdict": "THIN",
+  "cn": "好象坏象",
+  "engine_refs": 0
+ },
+ "heng_liang_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "衡量",
+  "engine_refs": 1
+ },
+ "he_pai_trait.rs": {
+  "verdict": "THIN",
+  "cn": "合拍",
+  "engine_refs": 0
+ },
+ "he_xian_gong_zhen_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "和弦共振",
+  "engine_refs": 0
+ },
+ "huan_die_trait.rs": {
+  "verdict": "THIN",
+  "cn": "换碟",
+  "engine_refs": 0
+ },
+ "hua_jian_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "化茧",
+  "engine_refs": 3
+ },
+ "hua_jing_ling_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "通知型",
+  "engine_refs": 7
+ },
+ "hui_se_xiao_xiang_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "灰色肖像",
+  "engine_refs": 0
+ },
+ "hui_you_trait.rs": {
+  "verdict": "THIN",
+  "cn": "洄游",
+  "engine_refs": 0
+ },
+ "jian_ren_kai_jia_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "坚韧铠甲",
+  "engine_refs": 0
+ },
+ "jia_ge_xue_qiu_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "加个雪球",
+  "engine_refs": 1
+ },
+ "jia_huo_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "嫁祸",
+  "engine_refs": 2
+ },
+ "jie_jing_shui_trait.rs": {
+  "verdict": "OK",
+  "cn": "结晶水",
+  "engine_refs": 5
+ },
+ "jie_pi_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "洁癖",
+  "engine_refs": 0
+ },
+ "jing_hua_trait.rs": {
+  "verdict": "OK",
+  "cn": "净化",
+  "engine_refs": 0
+ },
+ "jing_ti_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "警惕",
+  "engine_refs": 0
+ },
+ "jing_xia_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "惊吓",
+  "engine_refs": 3
+ },
+ "jin_run_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "浸润",
+  "engine_refs": 1
+ },
+ "ji_du_trait.rs": {
+  "verdict": "THIN",
+  "cn": "嫉妒",
+  "engine_refs": 2
+ },
+ "ji_li_ding_pian_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "吉利丁片",
+  "engine_refs": 0
+ },
+ "ji_xie_bian_shi_trait.rs": {
+  "verdict": "THIN",
+  "cn": "机械变式",
+  "engine_refs": 6
+ },
+ "ju_feng_trait.rs": {
+  "verdict": "OK",
+  "cn": "飓风",
+  "engine_refs": 1
+ },
+ "ka_ka_chong_ci_trait.rs": {
+  "verdict": "OK",
+  "cn": "咔咔冲刺",
+  "engine_refs": 1
+ },
+ "ke_qiu_trait.rs": {
+  "verdict": "THIN",
+  "cn": "渴求",
+  "engine_refs": 5
+ },
+ "kuai_chong_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "快充",
+  "engine_refs": 0
+ },
+ "kuai_chui_trait.rs": {
+  "verdict": "OK",
+  "cn": "快锤",
+  "engine_refs": 1
+ },
+ "kuang_huan_kai_shi_trait.rs": {
+  "verdict": "THIN",
+  "cn": null,
+  "engine_refs": -1
+ },
+ "kuo_san_qin_shi_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "扩散侵蚀",
+  "engine_refs": 0
+ },
+ "lang_chao_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "浪潮",
+  "engine_refs": 0
+ },
+ "la_la_dui_zhang_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "拉拉队长",
+  "engine_refs": 0
+ },
+ "leng_guang_yuan_trait.rs": {
+  "verdict": "OK",
+  "cn": "冷光源",
+  "engine_refs": 3
+ },
+ "lian_xu_fu_he_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "连续负荷",
+  "engine_refs": 3
+ },
+ "ling_hun_zhuo_shang_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "灵魂灼伤",
+  "engine_refs": 0
+ },
+ "ling_lan_wan_zhong_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "铃兰晚钟",
+  "engine_refs": 0
+ },
+ "liu_sha_tong_zhi_zhe_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "流沙统治者",
+  "engine_refs": 1
+ },
+ "liu_xue_sheng_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "留学生",
+  "engine_refs": 1
+ },
+ "mang_cong_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "盲从",
+  "engine_refs": 1
+ },
+ "mang_ning_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "盲拧",
+  "engine_refs": 0
+ },
+ "man_re_xing_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "慢热型",
+  "engine_refs": 0
+ },
+ "mao_jing_ling_de_li_wu_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "猫精灵的礼物",
+  "engine_refs": 0
+ },
+ "mei_la_de_fan_ying_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": null,
+  "engine_refs": -1
+ },
+ "mei_zha_cao_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "煤渣草",
+  "engine_refs": 1
+ },
+ "mo_bi_wu_si_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "莫比乌斯",
+  "engine_refs": 0
+ },
+ "mo_shu_mao_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "魔术帽",
+  "engine_refs": 0
+ },
+ "mu_kong_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "目空",
+  "engine_refs": 1
+ },
+ "mu_tong_xi_fa_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "木桶戏法",
+  "engine_refs": 0
+ },
+ "nai_huo_wang_trait.rs": {
+  "verdict": "THIN",
+  "cn": "耐活王",
+  "engine_refs": 1
+ },
+ "no_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "空特性",
+  "engine_refs": 3
+ },
+ "oxygen_cycle_trait.rs": {
+  "verdict": "OK",
+  "cn": "通知型特性",
+  "engine_refs": 3
+ },
+ "pan_gen_mu_trait.rs": {
+  "verdict": "THIN",
+  "cn": null,
+  "engine_refs": -1
+ },
+ "peng_ci_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "碰瓷",
+  "engine_refs": 1
+ },
+ "pi_pa_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "实际实现效果",
+  "engine_refs": 107
+ },
+ "polarization_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "偏振",
+  "engine_refs": 16
+ },
+ "po_kong_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "破空",
+  "engine_refs": 2
+ },
+ "qiang_zhi_guo_lv_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "强制过滤",
+  "engine_refs": 0
+ },
+ "qing_ya_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "倾轧",
+  "engine_refs": 0
+ },
+ "qin_shi_trait.rs": {
+  "verdict": "THIN",
+  "cn": "侵蚀",
+  "engine_refs": 0
+ },
+ "qiong_ding_zhi_xia_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "穹顶之下",
+  "engine_refs": 0
+ },
+ "qi_fei_jia_su_trait.rs": {
+  "verdict": "OK",
+  "cn": "起飞加速",
+  "engine_refs": 0
+ },
+ "qi_ming_trait.rs": {
+  "verdict": "THIN",
+  "cn": "齐鸣",
+  "engine_refs": 0
+ },
+ "qi_yue_de_xing_zhuang_trait.rs": {
+  "verdict": "OK",
+  "cn": "契约的形状",
+  "engine_refs": 7
+ },
+ "quan_bian_zhen_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "完全偏振",
+  "engine_refs": 3
+ },
+ "quan_shen_guan_zhu_trait.rs": {
+  "verdict": "OK",
+  "cn": "全神贯注",
+  "engine_refs": 0
+ },
+ "ren_xin_trait.rs": {
+  "verdict": "THIN",
+  "cn": "仁心",
+  "engine_refs": 0
+ },
+ "re_cheng_xiang_trait.rs": {
+  "verdict": "OK",
+  "cn": "热成像",
+  "engine_refs": 3
+ },
+ "rong_fen_xing_guang_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "绒粉星光",
+  "engine_refs": 0
+ },
+ "rong_jie_fu_shi_trait.rs": {
+  "verdict": "OK",
+  "cn": "溶解腐蚀",
+  "engine_refs": 0
+ },
+ "rong_jie_kuo_san_trait.rs": {
+  "verdict": "OK",
+  "cn": "溶解扩散",
+  "engine_refs": 0
+ },
+ "san_gu_zuo_qi_trait.rs": {
+  "verdict": "OK",
+  "cn": "三鼓作气",
+  "engine_refs": 0
+ },
+ "san_re_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "散热",
+  "engine_refs": 0
+ },
+ "sao_dang_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "扫荡",
+  "engine_refs": 1
+ },
+ "sa_tuo_yi_ti_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "扫拖一体",
+  "engine_refs": 0
+ },
+ "shang_suo_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "上锁",
+  "engine_refs": 0
+ },
+ "shan_hu_gu_trait.rs": {
+  "verdict": "THIN",
+  "cn": "珊瑚骨",
+  "engine_refs": 0
+ },
+ "shao_bing_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "哨兵",
+  "engine_refs": 2
+ },
+ "shell_tuck_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "缩壳",
+  "engine_refs": 2
+ },
+ "sheng_huo_qi_shi_trait.rs": {
+  "verdict": "OK",
+  "cn": "圣火骑士",
+  "engine_refs": 0
+ },
+ "sheng_wu_dian_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "生物电",
+  "engine_refs": 0
+ },
+ "sheng_wu_jian_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "生物碱",
+  "engine_refs": 0
+ },
+ "sheng_yan_trait.rs": {
+  "verdict": "OK",
+  "cn": "盛宴",
+  "engine_refs": 1
+ },
+ "sheng_zhang_trait.rs": {
+  "verdict": "THIN",
+  "cn": "生长",
+  "engine_refs": 1
+ },
+ "shen_jing_bai_lian_trait.rs": {
+  "verdict": "OK",
+  "cn": "身经百练",
+  "engine_refs": 0
+ },
+ "shen_tou_trait.rs": {
+  "verdict": "THIN",
+  "cn": "渗透",
+  "engine_refs": 1
+ },
+ "shi_ke_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "蚀刻",
+  "engine_refs": 0
+ },
+ "shi_tian_ping_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "通知型特性",
+  "engine_refs": 3
+ },
+ "shi_tou_da_can_trait.rs": {
+  "verdict": "OK",
+  "cn": "石头大餐",
+  "engine_refs": 4
+ },
+ "shou_hu_zhe_trait.rs": {
+  "verdict": "THIN",
+  "cn": "守护者",
+  "engine_refs": 0
+ },
+ "shou_hu_zhi_xin_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "守护之心",
+  "engine_refs": 0
+ },
+ "shou_wang_xing_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "守望星",
+  "engine_refs": 1
+ },
+ "shou_wang_zhe_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": null,
+  "engine_refs": -1
+ },
+ "shuang_xiang_guang_su_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "双向光速",
+  "engine_refs": 1
+ },
+ "shui_yi_fei_sheng_trait.rs": {
+  "verdict": "OK",
+  "cn": "水翼飞升",
+  "engine_refs": 0
+ },
+ "shui_yi_tui_jin_trait.rs": {
+  "verdict": "OK",
+  "cn": "水翼推进",
+  "engine_refs": 0
+ },
+ "shun_feng_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "顺风",
+  "engine_refs": 6
+ },
+ "si_wei_zhi_dun_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "思维之盾",
+  "engine_refs": 0
+ },
+ "sou_gua_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "搜刮",
+  "engine_refs": 1
+ },
+ "tan_de_wu_yan_trait.rs": {
+  "verdict": "OK",
+  "cn": "贪得无厌",
+  "engine_refs": 16
+ },
+ "tan_xin_suan_fa_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "贪心算法",
+  "engine_refs": 0
+ },
+ "teng_nuo_trait.rs": {
+  "verdict": "THIN",
+  "cn": "腾挪",
+  "engine_refs": 0
+ },
+ "te_shu_qing_jie_chang_jing_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "特殊清洁场景",
+  "engine_refs": 0
+ },
+ "tian_tong_di_ming_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "天通地明",
+  "engine_refs": 0
+ },
+ "ting_qi_xiong_pu_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "挺起胸脯",
+  "engine_refs": 1
+ },
+ "tong_zhong_dao_ying_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "瞳中倒影",
+  "engine_refs": 0
+ },
+ "tun_ji_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "囤积",
+  "engine_refs": 1
+ },
+ "tu_shu_shou_wei_zhe_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": null,
+  "engine_refs": -1
+ },
+ "tu_ya_trait.rs": {
+  "verdict": "THIN",
+  "cn": "涂鸦",
+  "engine_refs": 0
+ },
+ "wang_zi_de_nuo_yan_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "王子的诺言",
+  "engine_refs": 0
+ },
+ "wei_she_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "威慑",
+  "engine_refs": 0
+ },
+ "wu_cha_bie_guo_lv_trait.rs": {
+  "verdict": "THIN",
+  "cn": "无差别过滤",
+  "engine_refs": 1
+ },
+ "wu_you_wu_lv_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "无忧无虑",
+  "engine_refs": 0
+ },
+ "xiang_xin_li_trait.rs": {
+  "verdict": "OK",
+  "cn": "向心力",
+  "engine_refs": 0
+ },
+ "xiang_zheng_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "相争",
+  "engine_refs": 1
+ },
+ "xian_zhi_trait.rs": {
+  "verdict": "THIN",
+  "cn": "先知",
+  "engine_refs": 2
+ },
+ "xiao_bo_kuai_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "消波块",
+  "engine_refs": 2
+ },
+ "xiao_tou_xiao_mo_trait.rs": {
+  "verdict": "THIN",
+  "cn": "小偷小摸",
+  "engine_refs": 0
+ },
+ "xia_hei_shou_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "下黑手",
+  "engine_refs": 7
+ },
+ "xing_di_shan_liang_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "星地善良",
+  "engine_refs": 0
+ },
+ "xi_ji_pan_trait.rs": {
+  "verdict": "THIN",
+  "cn": "吸积盘",
+  "engine_refs": 0
+ },
+ "xi_shou_hua_bao_trait.rs": {
+  "verdict": "OK",
+  "cn": "稀兽花宝",
+  "engine_refs": 0
+ },
+ "xi_shua_trait.rs": {
+  "verdict": "OK",
+  "cn": "戏耍",
+  "engine_refs": 25
+ },
+ "xi_tong_fa_yu_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "系统发育",
+  "engine_refs": 6
+ },
+ "xue_xing_xi_yin_trait.rs": {
+  "verdict": "THIN",
+  "cn": "血型吸引",
+  "engine_refs": 0
+ },
+ "xu_dian_chi_trait.rs": {
+  "verdict": "OK",
+  "cn": "蓄电池",
+  "engine_refs": 1
+ },
+ "xu_jia_bao_xiang_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "虚假宝箱",
+  "engine_refs": 0
+ },
+ "yang_fen_nei_xun_huan_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "通知型",
+  "engine_refs": 7
+ },
+ "yang_fen_zhong_xi_shou_trait.rs": {
+  "verdict": "THIN",
+  "cn": "养分重吸收",
+  "engine_refs": 1
+ },
+ "yan_se_fan_ying_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "焰色反应",
+  "engine_refs": 1
+ },
+ "ye_xing_gan_guan_trait.rs": {
+  "verdict": "OK",
+  "cn": "野性感官",
+  "engine_refs": 0
+ },
+ "ying_bin_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "迎宾",
+  "engine_refs": 0
+ },
+ "ying_yang_ye_pao_trait.rs": {
+  "verdict": "THIN",
+  "cn": "营养液泡",
+  "engine_refs": 5
+ },
+ "yin_you_zhi_xian_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "吟游之弦",
+  "engine_refs": 5
+ },
+ "yi_lei_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "异类",
+  "engine_refs": 0
+ },
+ "yi_yi_gu_xing_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "一意孤行",
+  "engine_refs": 0
+ },
+ "yi_zhou_trait.rs": {
+  "verdict": "OK",
+  "cn": "翼轴",
+  "engine_refs": 1
+ },
+ "yong_gan_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "勇敢",
+  "engine_refs": 1
+ },
+ "you_qiu_bi_ying_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "有求必应",
+  "engine_refs": 0
+ },
+ "you_yi_trait.rs": {
+  "verdict": "THIN",
+  "cn": "游弋",
+  "engine_refs": 0
+ },
+ "you_yi_zhi_guo_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "友谊之果",
+  "engine_refs": 0
+ },
+ "yue_guang_shen_pan_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "月光审判",
+  "engine_refs": 0
+ },
+ "yue_ya_xue_gao_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "月牙雪糕",
+  "engine_refs": 1
+ },
+ "yun_luo_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "陨落",
+  "engine_refs": 3
+ },
+ "yu_jia_qin_zheng_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "御驾亲征",
+  "engine_refs": 0
+ },
+ "yu_jing_trait.rs": {
+  "verdict": "THIN",
+  "cn": "预警",
+  "engine_refs": 4
+ },
+ "yu_zhou_zhi_yan_trait.rs": {
+  "verdict": "OK",
+  "cn": "宇宙之眼",
+  "engine_refs": 1
+ },
+ "zhang_chi_you_du_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "张弛有度",
+  "engine_refs": 0
+ },
+ "zhan_chi_trait.rs": {
+  "verdict": "THIN",
+  "cn": "展翅",
+  "engine_refs": 0
+ },
+ "zha_shou_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "扎手",
+  "engine_refs": 0
+ },
+ "zha_si_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "诈死",
+  "engine_refs": 1
+ },
+ "zheng_dian_bao_shi_trait.rs": {
+  "verdict": "THIN",
+  "cn": "整点报时",
+  "engine_refs": 0
+ },
+ "zheng_qi_peng_zhang_trait.rs": {
+  "verdict": "OK",
+  "cn": "蒸汽膨胀",
+  "engine_refs": 0
+ },
+ "zheng_wei_bao_jian_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "正位宝剑",
+  "engine_refs": 0
+ },
+ "zhen_fen_chong_xin_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "振奋虫心",
+  "engine_refs": 0
+ },
+ "zhi_hui_jia_trait.rs": {
+  "verdict": "OK",
+  "cn": "指挥家",
+  "engine_refs": 0
+ },
+ "zhuang_dan_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "壮胆",
+  "engine_refs": 1
+ },
+ "zhuan_zhu_li_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "通知型特性",
+  "engine_refs": 3
+ },
+ "zhua_dao_ni_le_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "抓到你了",
+  "engine_refs": 3
+ },
+ "zhui_xing_trait.rs": {
+  "verdict": "THIN",
+  "cn": "坠星",
+  "engine_refs": 0
+ },
+ "zhuo_mi_cang_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "通知型",
+  "engine_refs": 7
+ },
+ "zhu_hun_niao_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "逐魂鸟",
+  "engine_refs": 1
+ },
+ "zhu_ran_trait.rs": {
+  "verdict": "THIN",
+  "cn": "助燃",
+  "engine_refs": 0
+ },
+ "zi_yang_trait.rs": {
+  "verdict": "OK",
+  "cn": "滋养",
+  "engine_refs": 0
+ },
+ "zi_you_piao_trait.rs": {
+  "verdict": "CHECK",
+  "cn": "自由飘",
+  "engine_refs": 1
+ },
+ "zui_hao_de_huo_ban_trait.rs": {
+  "verdict": "OK",
+  "cn": "最好的伙伴",
+  "engine_refs": 0
+ },
+ "zuo_e_meng_trait.rs": {
+  "verdict": "THIN",
+  "cn": "做噩梦",
+  "engine_refs": 0
+ },
+ "zu_zhou_trait.rs": {
+  "verdict": "EMPTY",
+  "cn": "诅咒",
+  "engine_refs": 0
+ }
+}

@@ -1,0 +1,66 @@
+# ============================================================
+# Loy Showdown — Web 前端校验（公开仓）
+# ============================================================
+# 创建：2026-11-29（审计后补网：此前公开仓 CI 只覆盖 core/，Web/Android 改动无机械验证）
+#
+# 口径：
+# - 只跑「不需要私有数据」的检查：web-app 全量 tsc + shared-ui 构建；
+# - 不跑 `pnpm build`（prebuild 需要种子数据，公开仓不含）；
+# - 依赖安装用 --no-frozen-lockfile：公开仓锁文件与服务端/数据链解耦，可能与
+#   私有仓 package.json 演进节奏不同步，锁死会变成「红叉但不代表代码坏」。
+# ============================================================
+name: Web Check
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/web.yml'
+  pull_request:
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/web.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    name: tsc + shared-ui build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          # pnpm 11 requires Node >= 22 (uses node:sqlite); Node 20 fails at setup.
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: desktop/pnpm-lock.yaml
+
+      - name: Install (desktop workspace)
+        working-directory: desktop
+        run: pnpm install --no-frozen-lockfile
+
+      - name: Typecheck web-app
+        working-directory: desktop/web/packages/web-app
+        run: npx tsc --noEmit
+
+      - name: Typecheck shared-ui
+        working-directory: desktop/web/packages/shared-ui
+        run: pnpm run typecheck

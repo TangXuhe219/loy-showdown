@@ -1,0 +1,133 @@
+/*
+ * tokens.css — 由 tools/gen_tokens.py 从 tokens.json (v1.18) 生成，禁止手改。
+ * 单一真相源：packages/design-tokens/tokens.json；改视觉 → 先改 tokens.json → 重跑生成器。
+ * 变量命名 --loy-*：与运行时消费命名（shared-ui tokens.ts / index.html）一致。
+ * 本文件只含颜色变量（主题切换必需）；间距/圆角/字号等经 tokens.generated.ts / Tokens.kt 消费。
+ * Web 宿主 index.html 内联同源块（首帧防闪），本文件为规范产物与未来 <link> 接入预留。
+ */
+
+:root {
+  --loy-primary: #5E7EA2;
+  --loy-primary-hover: #4F6B8C;
+  --loy-primary-soft: rgba(94,126,162,0.20);
+  --loy-secondary: #A8BCD6;
+  --loy-accent: #ED6F21;
+  --loy-on-primary: #FFFFFF;
+  --loy-bg: #FBF8F3;
+  --loy-bg-2: #F4EFE7;
+  --loy-surface: #FFFFFF;
+  --loy-surface-2: rgba(0,0,0,0.05);
+  --loy-surface-3: rgba(0,0,0,0.10);
+  --loy-nav-bg: rgba(255,255,255,0.88);
+  --loy-text: rgba(0,0,0,0.89);
+  --loy-text-2: rgba(0,0,0,0.60);
+  --loy-text-3: rgba(0,0,0,0.40);
+  --loy-text-4: rgba(0,0,0,0.20);
+  --loy-border: rgba(0,0,0,0.20);
+  --loy-border-strong: rgba(0,0,0,0.20);
+  --loy-warning: #ED6F21;
+  --loy-warning-bg: rgba(237,111,33,0.10);
+  --loy-warning-border: rgba(237,111,33,0.30);
+  --loy-error: #E84026;
+  --loy-error-bg: rgba(232,64,38,0.10);
+  --loy-error-border: rgba(232,64,38,0.30);
+  --loy-success: #64BB5C;
+  --loy-info: #2196F3;
+  --loy-trait-active: #00695C;
+  --loy-trait-active-bg: #E0F2F1;
+  --loy-mark-clear: #E84026;
+}
+
+[data-theme='dark'] {
+  --loy-primary: #7E9CC0;
+  --loy-primary-hover: #91ACC9;
+  --loy-primary-soft: rgba(126,156,192,0.20);
+  --loy-secondary: #A8BCD6;
+  --loy-accent: #ED6F21;
+  --loy-on-primary: #1B1917;
+  --loy-bg: #1B1917;
+  --loy-bg-2: #26231F;
+  --loy-surface: #2A2E34;
+  --loy-surface-2: rgba(255,255,255,0.05);
+  --loy-surface-3: rgba(255,255,255,0.10);
+  --loy-nav-bg: rgba(42,46,52,0.88);
+  --loy-text: rgba(255,255,255,0.89);
+  --loy-text-2: rgba(255,255,255,0.60);
+  --loy-text-3: rgba(255,255,255,0.40);
+  --loy-text-4: rgba(255,255,255,0.20);
+  --loy-border: rgba(255,255,255,0.20);
+  --loy-border-strong: rgba(255,255,255,0.20);
+  --loy-warning: #ED6F21;
+  --loy-warning-bg: rgba(237,111,33,0.10);
+  --loy-warning-border: rgba(237,111,33,0.30);
+  --loy-error: #E84026;
+  --loy-error-bg: rgba(232,64,38,0.10);
+  --loy-error-border: rgba(232,64,38,0.30);
+  --loy-success: #64BB5C;
+/* 注：以下键暂无暗色档（挂账待主控裁决），暗色下回落 :root 浅色值：
+   info, traitActive, traitActiveBg, markClear */
+}
+
+/* 非颜色变量：主题包可覆盖（圆角倍率 / 阴影 / 动效倍率 / 字体族档）*/
+:root {
+  --loy-radius-sm: 4px;
+  --loy-radius-md: 8px;
+  --loy-radius-lg: 12px;
+  --loy-radius-xl: 16px;
+  --loy-radius-xxl: 20px;
+  --loy-radius-xxxl: 24px;
+  --loy-radius-card: 28px;
+  --loy-radius-ctrl: 12px;
+  --loy-radius-pill: 20px;
+  --loy-radius-full: 9999px;
+  --loy-radius-ico: 11px;
+  --loy-radius-chip: 9px;
+  --loy-radius-r6: 6px;
+  --loy-radius-r10: 10px;
+  --loy-radius-r14: 14px;
+  --loy-radius-r18: 18px;
+  --loy-radius-round: 999px;
+  --loy-shadow-card: 0 2px 6px rgba(0,0,0,0.06);
+  --loy-shadow-sm: 0 1px 2px rgba(0,0,0,0.05);
+  --loy-shadow-md: 0 3px 8px rgba(0,0,0,0.06);
+  --loy-shadow-lg: 0 6px 14px rgba(0,0,0,0.08);
+  --loy-shadow-xl: 0 12px 24px rgba(0,0,0,0.09);
+  --loy-shadow-product: 3px 5px 30px rgba(0,0,0,0.22);
+  --loy-dur-micro: 100ms;
+  --loy-dur-fast: 150ms;
+  --loy-dur-normal: 300ms;
+  --loy-dur-slow: 500ms;
+  --loy-ease: cubic-bezier(0.4, 0, 0.2, 1);
+  --loy-ease-enter: cubic-bezier(0, 0, 0.2, 1);
+  --loy-ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --loy-ease-move: cubic-bezier(0.33, 0, 0.25, 1);
+  --loy-dur-collapse: 220ms;
+  --loy-dur-switch: 220ms;
+  --loy-motion-scale-enter: 0.985;
+  --loy-motion-press-scale: 0.96;
+  --loy-motion-lift-hover: 3px;
+  --loy-dur-battle-float-duration: 900ms;
+  --loy-motion-battle-float-rise: 40px;
+  --loy-dur-battle-pop-duration: 150ms;
+  --loy-ease-battle-overshoot: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --loy-dur-battle-lunge-duration: 260ms;
+  --loy-motion-battle-lunge-distance: 18px;
+  --loy-dur-battle-shake-duration: 320ms;
+  --loy-motion-battle-shake-distance: 6px;
+  --loy-dur-battle-flash-duration: 180ms;
+  --loy-dur-battle-swap-duration: 560ms;
+  --loy-motion-battle-swap-distance: 72px;
+  --loy-dur-battle-status-cast-duration: 360ms;
+  --loy-motion-battle-status-cast-rise: 10px;
+  --loy-dur-battle-guard-duration: 300ms;
+  --loy-motion-battle-guard-distance: 10px;
+  --loy-dur-battle-resonance-duration: 620ms;
+  --loy-motion-battle-resonance-rise: 12px;
+  --loy-dur-battle-faint-duration: 520ms;
+  --loy-dur-battle-faint-collapse-duration: 720ms;
+  --loy-motion-battle-faint-shake-distance: 5px;
+  --loy-motion-battle-faint-end-scale: 0.72;
+  --loy-motion-battle-faint-end-opacity: 0.2;
+  --loy-dur-battle-hp-trail-duration: 600ms;
+  --loy-font-family: 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+}

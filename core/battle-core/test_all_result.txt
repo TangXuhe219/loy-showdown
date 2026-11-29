@@ -1,0 +1,669 @@
+﻿cargo : warning: function `default_level` is never used
+所在位置 行:1 字符: 5
++ & { cargo test 2>&1 | Out-File -FilePath test_all_result.txt -Encodin ...
++     ~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: functi...` is never used:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+  --> battle-protocol\src\models\pet_runtime.rs:33:4
+   |
+33 | fn default_level() -> i32 {
+   |    ^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `default_type` is never used
+  --> battle-protocol\src\models\pet_spec.rs:19:4
+   |
+19 | fn default_type() -> String {
+   |    ^^^^^^^^^^^^
+
+warning: function `default_purpose` is never used
+  --> battle-protocol\src\models\saved_team_spec.rs:15:4
+   |
+15 | fn default_purpose() -> String {
+   |    ^^^^^^^^^^^^^^^
+
+warning: function `default_lives` is never used
+  --> battle-protocol\src\models\side_runtime.rs:20:4
+   |
+20 | fn default_lives() -> i32 {
+   |    ^^^^^^^^^^^^^
+
+warning: function `default_usable` is never used
+  --> battle-protocol\src\models\skill_runtime.rs:18:4
+   |
+18 | fn default_usable() -> bool {
+   |    ^^^^^^^^^^^^^^
+
+warning: function `default_type` is never used
+  --> battle-protocol\src\models\skill_spec.rs:36:4
+   |
+36 | fn default_type() -> String {
+   |    ^^^^^^^^^^^^
+
+warning: function `default_counter_type` is never used
+  --> battle-protocol\src\models\skill_spec.rs:40:4
+   |
+40 | fn default_counter_type() -> String {
+   |    ^^^^^^^^^^^^^^^^^^^^
+
+warning: function `default_stacks` is never used
+  --> battle-protocol\src\models\team_mark_spec.rs:32:4
+   |
+32 | fn default_stacks() -> i32 {
+   |    ^^^^^^^^^^^^^^
+
+warning: function `default_platform` is never used
+   --> battle-protocol\src\models\update_check.rs:113:4
+    |
+113 | fn default_platform() -> String {
+    |    ^^^^^^^^^^^^^^^^
+
+warning: function `default_category` is never used
+   --> battle-protocol\src\models\update_check.rs:170:4
+    |
+170 | fn default_category() -> String {
+    |    ^^^^^^^^^^^^^^^^
+
+warning: `battle-protocol` (lib) generated 10 warnings
+   Compiling battle-core v0.1.0 (D:\VScodeWorkspace\loy_showdown\core\battle-core)
+warning: unused import: `super::battle_pet_spec::BattlePetSpec`
+ --> battle-core\src\models\battle_state.rs:4:5
+  |
+4 | use super::battle_pet_spec::BattlePetSpec;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused imports: `MarkCategory` and `MarkType`
+  --> battle-core\src\models\battle_state.rs:12:24
+   |
+12 | use super::team_mark::{MarkCategory, MarkType, TeamMark};
+   |                        ^^^^^^^^^^^^  ^^^^^^^^
+
+warning: unused import: `HashSet`
+ --> battle-core\src\models\phase_context.rs:1:33
+  |
+1 | use std::collections::{HashMap, HashSet};
+  |                                 ^^^^^^^
+
+warning: unused import: `crate::models::damage_result::DamageResult`
+   --> battle-core\src\abilities\ability_hooks.rs:622:9
+    |
+622 |     use crate::models::damage_result::DamageResult;
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `crate::models::qiao_bian_scope::QiaoBianScope`
+   --> battle-core\src\abilities\ability_hooks.rs:624:9
+    |
+624 |     use crate::models::qiao_bian_scope::QiaoBianScope;
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `crate::models::status_effect::StatusType`
+   --> battle-core\src\abilities\ability_hooks.rs:626:9
+    |
+626 |     use crate::models::status_effect::StatusType;
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `crate::models::damage_result::DamageResult`
+   --> battle-core\src\abilities\skill_effect.rs:421:9
+    |
+421 |     use crate::models::damage_result::DamageResult;
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `BattleSide`
+   --> battle-core\src\abilities\skill_effect_helpers.rs:188:39
+    |
+188 |     use crate::models::battle_state::{BattleSide, BattleState};
+    |                                       ^^^^^^^^^^
+
+warning: unused import: `BattleSide`
+   --> battle-core\src\abilities\skill_effect_registry.rs:730:39
+    |
+730 |     use crate::models::battle_state::{BattleSide, BattleState};
+    |                                       ^^^^^^^^^^
+
+warning: unused import: `crate::models::pet_battle_state::PetBattleState`
+   --> battle-core\src\abilities\skill_effect_registry.rs:732:9
+    |
+732 |     use crate::models::pet_battle_state::PetBattleState;
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `crate::models::damage_result::DamageResult`
+ --> battle-core\src\abilities\skill_effects\remaining_skill_effects_2.rs:4:5
+  |
+4 | use crate::models::damage_result::DamageResult;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `crate::models::battle_pet_spec::BattlePetSpec`
+   --> battle-core\src\abilities\trait_aware_hooks.rs:886:9
+    |
+886 |     use crate::models::battle_pet_spec::BattlePetSpec;
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `BattleSide`
+   --> battle-core\src\abilities\trait_aware_hooks.rs:888:39
+    |
+888 |     use crate::models::battle_state::{BattleSide, BattleState};
+    |                                       ^^^^^^^^^^
+
+warning: unused import: `crate::models::pet_battle_state::PetBattleState`
+   --> battle-core\src\abilities\trait_aware_hooks.rs:889:9
+    |
+889 |     use crate::models::pet_battle_state::PetBattleState;
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `crate::models::battle_skill_spec::BattleSkillSpec`
+   --> battle-core\src\abilities\trait_registry.rs:411:9
+    |
+411 |     use crate::models::battle_skill_spec::BattleSkillSpec;
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `crate::models::battle_state::BattleState`
+   --> battle-core\src\abilities\trait_registry.rs:412:9
+    |
+412 |     use crate::models::battle_state::BattleState;
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `DamageSource`
+ --> battle-core\src\abilities\traits\ci_fu_trait.rs:1:54
+  |
+1 | use crate::abilities::ability_hooks::{CounterAttack, DamageSource};
+  |                                                      ^^^^^^^^^^^^
+
+warning: unused import: `crate::models::battle_skill_spec::BattleSkillSpec`
+ --> battle-core\src\abilities\traits\sheng_yan_trait.rs:2:5
+  |
+2 | use crate::models::battle_skill_spec::BattleSkillSpec;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `crate::models::battle_skill_spec::BattleSkillSpec`
+ --> battle-core\src\abilities\traits\ju_feng_trait.rs:4:5
+  |
+4 | use crate::models::battle_skill_spec::BattleSkillSpec;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `crate::models::battle_skill_spec::BattleSkillSpec`
+ --> battle-core\src\abilities\traits\shi_tou_da_can_trait.rs:2:5
+  |
+2 | use crate::models::battle_skill_spec::BattleSkillSpec;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `super::type_effectiveness_resolver::TypeEffectivenessResolver`
+  --> battle-core\src\engine\battle_engine.rs:16:5
+   |
+16 | use super::type_effectiveness_resolver::TypeEffectivenessResolver;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `crate::models::team_mark::TeamMark`
+  --> battle-core\src\engine\effect_context.rs:10:5
+   |
+10 | use crate::models::team_mark::TeamMark;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `DamageSource`
+ --> battle-core\src\engine\faint_handler.rs:1:53
+  |
+1 | use crate::abilities::ability_hooks::{AbilityHooks, DamageSource};
+  |                                                     ^^^^^^^^^^^^
+
+warning: unused import: `PendingSwitchRequest`
+ --> battle-core\src\engine\faint_handler.rs:3:60
+  |
+3 | use crate::models::battle_state::{BattleSide, BattleState, PendingSwitchRequest};
+  |                                                            ^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `crate::models::pet_battle_state::PetBattleState`
+ --> battle-core\src\engine\faint_handler.rs:4:5
+  |
+4 | use crate::models::pet_battle_state::PetBattleState;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused variable: `t`
+  --> battle-core\src\abilities\dynamic_trait_registry.rs:43:20
+   |
+43 |         for (name, t) in &self.traits {
+   |                    ^ help: if this is intentional, prefix it with an underscore: `_t`
+   |
+   = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unreachable pattern
+   --> battle-core\src\abilities\skill_effect_helpers.rs:135:13
+    |
+135 |             _ => "鏈煡鐘舵€?,
+    |             ^ no value can reach this
+    |
+note: multiple earlier patterns match some of the same values
+   --> battle-core\src\abilities\skill_effect_helpers.rs:135:13
+    |
+129 |             StatusType::Poison => "涓瘨",
+    |             ------------------ matches some of the same values
+130 |             StatusType::Burn => "鐏肩儳",
+    |             ---------------- matches some of the same values
+131 |             StatusType::Freeze => "鍐荤粨",
+    |             ------------------ matches some of the same values
+132 |             StatusType::Parasite => "瀵勭敓",
+    |             -------------------- matches some of the same values
+...
+135 |             _ => "鏈煡鐘舵€?,
+    |             ^ ...and 2 other patterns collectively make this unreachable
+    = note: `#[warn(unreachable_patterns)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `pet`
+   --> battle-core\src\abilities\skill_effect_helpers.rs:145:9
+    |
+145 |         pet: &PetBattleState,
+    |         ^^^ help: if this is intentional, prefix it with an underscore: `_pet`
+
+warning: unused variable: `pet`
+   --> battle-core\src\abilities\skill_effect_helpers.rs:161:9
+    |
+161 |         pet: &PetBattleState,
+    |         ^^^ help: if this is intentional, prefix it with an underscore: `_pet`
+
+warning: unused variable: `attacker_idx`
+   --> battle-core\src\abilities\skill_effects\remaining_skill_effects_2.rs:164:9
+    |
+164 |         attacker_idx: usize,
+    |         ^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_attacker_idx`
+
+warning: unused variable: `state`
+  --> battle-core\src\abilities\trait.rs:87:9
+   |
+87 |         state: &BattleState,
+   |         ^^^^^ help: if this is intentional, prefix it with an underscore: `_state`
+
+warning: unused variable: `pet`
+   --> battle-core\src\abilities\trait_aware_hooks.rs:325:13
+    |
+325 |         let pet = state.sides[side_idx].current_pet();
+    |             ^^^ help: if this is intentional, prefix it with an underscore: `_pet`
+
+warning: unused variable: `stat`
+ --> battle-core\src\abilities\traits\he_xian_gong_zhen_trait.rs:7:116
+  |
+7 | ...size, _pet: &PetBattleState, stat: &str) -> f64 { 0.0 }
+  |                                 ^^^^ help: if this is intentional, prefix it with an underscore: `_stat`
+
+warning: unused variable: `skill`
+  --> battle-core\src\abilities\traits\jia_huo_trait.rs:22:9
+   |
+22 |         skill: &BattleSkillSpec,
+   |         ^^^^^ help: if this is intentional, prefix it with an underscore: `_skill`
+
+warning: unused variable: `stat`
+ --> battle-core\src\abilities\traits\liu_sha_tong_zhi_zhe_trait.rs:7:116
+  |
+7 | ...size, _pet: &PetBattleState, stat: &str) -> f64 { 0.0 }
+  |                                 ^^^^ help: if this is intentional, prefix it with an underscore: `_stat`
+
+warning: unused variable: `skill`
+  --> battle-core\src\abilities\traits\oxygen_cycle_trait.rs:28:9
+   |
+28 |         skill: &BattleSkillSpec,
+   |         ^^^^^ help: if this is intentional, prefix it with an underscore: `_skill`
+
+warning: unused variable: `skill`
+  --> battle-core\src\abilities\traits\peng_ci_trait.rs:29:9
+   |
+29 |         skill: &BattleSkillSpec,
+   |         ^^^^^ help: if this is intentional, prefix it with an underscore: `_skill`
+
+warning: unused variable: `stat`
+ --> battle-core\src\abilities\traits\shou_hu_zhi_xin_trait.rs:7:116
+  |
+7 | ...size, _pet: &PetBattleState, stat: &str) -> f64 { 0.0 }
+  |                                 ^^^^ help: if this is intentional, prefix it with an underscore: `_stat`
+
+warning: unused variable: `engine`
+   --> battle-core\src\engine\battle_engine.rs:602:13
+    |
+602 |         let engine = BattleEngine::new(
+    |             ^^^^^^ help: if this is intentional, prefix it with an underscore: `_engine`
+
+warning: unused variable: `transmissions`
+  --> battle-core\src\engine\transmission_calculator.rs:20:9
+   |
+20 |         transmissions: &[i32],
+   |         ^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_transmissions`
+
+warning: unused variable: `locked_slots`
+  --> battle-core\src\engine\transmission_calculator.rs:21:9
+   |
+21 |         locked_slots: &std::collections::HashSet<i32>,
+   |         ^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_locked_slots`
+
+warning: unused variable: `overrides`
+  --> battle-core\src\engine\transmission_calculator.rs:22:9
+   |
+22 |         overrides: &HashMap<i32, i32>,
+   |         ^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_overrides`
+
+warning: `battle-core` (lib test) generated 42 warnings (run `cargo fix --lib -p battle-core --tests` to apply 41 suggestions)
+warning: `battle-core` (lib) generated 29 warnings (29 duplicates)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.48s
+     Running unittests src\lib.rs (D:\VScodeWorkspace\loy_showdown\core\target\debug\deps\battle_core-e7de2fd4185c6012.exe)
+
+running 182 tests
+test abilities::ability_hooks::tests::test_box_ability_hooks_delegation ... ok
+test abilities::ability_hooks::tests::test_box_empty_hooks_delegation ... ok
+test abilities::ability_hooks::tests::test_empty_hooks_defaults ... ok
+test abilities::ability_hooks::tests::test_get_extra_starfall_stacks_default ... ok
+test abilities::ability_hooks::tests::test_get_granted_qiao_bian_scope_default ... ok
+test abilities::ability_hooks::tests::test_get_hit_count_default ... ok
+test abilities::ability_hooks::tests::test_get_hit_count_override ... ok
+test abilities::ability_hooks::tests::test_get_meteor_consumption_count_default ... ok
+test abilities::ability_hooks::tests::test_get_skill_type_override_default ... ok
+test abilities::ability_hooks::tests::test_get_transmission_overrides_default ... ok
+test abilities::ability_hooks::tests::test_on_burn_tick_default ... ok
+test abilities::ability_hooks::tests::test_hooks_overrides ... ok
+test abilities::r#trait::tests::test_get_conditional_stat_bonus_with_state_delegates ... ok
+test abilities::r#trait::tests::test_get_extra_choice_to_trigger_default ... ok
+test abilities::r#trait::tests::test_get_granted_qiao_bian_scope_default ... ok
+test abilities::r#trait::tests::test_get_granted_skill_choice_default ... ok
+test abilities::r#trait::tests::test_get_hit_count_default ... ok
+test abilities::r#trait::tests::test_get_hit_count_override ... ok
+test abilities::r#trait::tests::test_get_transmission_overrides_default ... ok
+test abilities::r#trait::tests::test_trait_defaults ... ok
+test abilities::r#trait::tests::test_trait_overrides ... ok
+test abilities::skill_effect::tests::test_skill_effect_defaults ... ok
+test abilities::skill_effect::tests::test_skill_effect_overrides ... ok
+test abilities::skill_effect_helpers::tests::test_add_status_accumulate ... ok
+test abilities::skill_effect_helpers::tests::test_add_status_new ... ok
+test abilities::skill_effect_helpers::tests::test_add_status_with_parasited_by ... ok
+test abilities::skill_effect_helpers::tests::test_add_status_zero_stacks ... ok
+test abilities::skill_effect_helpers::tests::test_apply_stat_buff_accumulate ... ok
+test abilities::skill_effect_helpers::tests::test_apply_stat_buff_cancel_out ... ok
+test abilities::skill_effect_helpers::tests::test_apply_stat_buff_negative ... ok
+test abilities::skill_effect_helpers::tests::test_apply_stat_buff_positive ... ok
+test abilities::skill_effect_helpers::tests::test_apply_stat_buff_zero ... ok
+test abilities::skill_effect_helpers::tests::test_effective_cost_default ... ok
+test abilities::skill_effect_helpers::tests::test_effective_cost_min_zero ... ok
+test abilities::skill_effect_helpers::tests::test_effective_power_default ... ok
+test abilities::skill_effect_helpers::tests::test_effective_power_min_zero ... ok
+test abilities::skill_effect_helpers::tests::test_get_sprout_bonus_default ... ok
+test abilities::skill_effect_registry::tests::test_empty_registry ... ok
+test abilities::skill_effect_registry::tests::test_invoke_after_skill_used ... ok
+test abilities::skill_effect_registry::tests::test_invoke_after_taken_damage ... ok
+test abilities::skill_effect_registry::tests::test_invoke_any_counter_success ... ok
+test abilities::skill_effect_registry::tests::test_invoke_initial_entry ... ok
+test abilities::skill_effect_registry::tests::test_invoke_switch_out ... ok
+test abilities::skill_effect_registry::tests::test_invoke_transmission_changed_empty ... ok
+test abilities::skill_effect_registry::tests::test_invoke_transmission_changed_non_empty ... ok
+test abilities::skill_effect_registry::tests::test_invoke_turn_end ... ok
+test abilities::skill_effect_registry::tests::test_invoke_turn_start ... ok
+test abilities::skill_effect_registry::tests::test_register_and_resolve ... ok
+test abilities::trait_aware_hooks::tests::test_check_bench_switch_in_at_turn_end_empty ... ok
+test abilities::trait_aware_hooks::tests::test_get_extra_choice_to_trigger_empty ... ok
+test abilities::trait_aware_hooks::tests::test_check_swift_no_trait ... ok
+test abilities::trait_aware_hooks::tests::test_get_granted_qiao_bian_scope_empty ... ok
+test abilities::trait_aware_hooks::tests::test_get_granted_skill_choice_empty ... ok
+test abilities::trait_aware_hooks::tests::test_get_hit_count_override ... ok
+test abilities::trait_aware_hooks::tests::test_get_poison_tick_extra_count ... ok
+test abilities::trait_aware_hooks::tests::test_get_transmission_overrides_empty ... ok
+test abilities::trait_aware_hooks::tests::test_notify_opponent_skill_used_empty ... ok
+test abilities::trait_aware_hooks::tests::test_notify_opponent_switch_in_empty ... ok
+test abilities::trait_aware_hooks::tests::test_on_ally_switch_out_skips_leaving_pet ... ok
+test abilities::trait_aware_hooks::tests::test_on_opponent_switch_out_queries_my_side ... ok
+test abilities::trait_aware_hooks::tests::test_on_switch_in_triggers_both_sides ... ok
+test abilities::trait_aware_hooks::tests::test_trait_of_nonexistent ... ok
+test abilities::trait_registry::tests::test_conditional_stat_bonus_for ... ok
+test abilities::trait_registry::tests::test_empty_registry ... ok
+test abilities::trait_registry::tests::test_energy_cap_for ... ok
+test abilities::trait_registry::tests::test_initial_energy_for ... ok
+test abilities::trait_registry::tests::test_is_permanent ... ok
+test abilities::trait_registry::tests::test_initial_hp_percent_for ... ok
+test abilities::trait_registry::tests::test_register_and_resolve ... ok
+test engine::battle_engine::tests::test_engine_creation ... ok
+test engine::battle_engine::tests::test_faint_processing ... ok
+test engine::battle_engine::tests::test_execute_turn_no_action ... ok
+test engine::battle_engine::tests::test_execute_pre_action ... ok
+test engine::battle_engine::tests::test_max_turns ... ok
+test engine::battle_engine::tests::test_sort_by_speed ... ok
+test engine::skill_effect_handler::tests::test_bian_fu ... ok
+test engine::skill_effect_handler::tests::test_bao_fu ... ok
+test engine::skill_effect_handler::tests::test_blizzard ... ok
+test engine::skill_effect_handler::tests::test_buff_cancel ... ok
+test engine::skill_effect_handler::tests::test_bu_ke_jie_chu ... ok
+test engine::skill_effect_handler::tests::test_buff_remove_on_zero ... ok
+test engine::skill_effect_handler::tests::test_bu_dong_ru_shan ... FAILED
+test engine::skill_effect_handler::tests::test_chong_fen_ran_shao ... ok
+test engine::skill_effect_handler::tests::test_chao_dao_jia_su ... ok
+test engine::skill_effect_handler::tests::test_chou_zhi ... ok
+test engine::skill_effect_handler::tests::test_corrosive_acid ... ok
+test engine::skill_effect_handler::tests::test_chu_e ... FAILED
+test engine::skill_effect_handler::tests::test_defense_skill ... ok
+test engine::skill_effect_handler::tests::test_dian_li_bao_po ... ok
+test engine::skill_effect_handler::tests::test_diu_bing_kuai ... ok
+test engine::skill_effect_handler::tests::test_dragon_claw_lifesteal ... ok
+test engine::skill_effect_handler::tests::test_du_wu ... FAILED
+test engine::skill_effect_handler::tests::test_energy_cap ... ok
+test engine::skill_effect_handler::tests::test_fei_yu ... FAILED
+test engine::skill_effect_handler::tests::test_fen_hui ... FAILED
+test engine::skill_effect_handler::tests::test_fen_jin ... FAILED
+test engine::skill_effect_handler::tests::test_fen_shao_lao_yin ... FAILED
+test engine::skill_effect_handler::tests::test_feng_rao ... ok
+test engine::skill_effect_handler::tests::test_feng_shou ... ok
+test engine::skill_effect_handler::tests::test_fire_shield ... ok
+test engine::skill_effect_handler::tests::test_flammable ... ok
+test engine::skill_effect_handler::tests::test_flash_retreat ... FAILED
+test engine::skill_effect_handler::tests::test_frost_fall ... ok
+test engine::skill_effect_handler::tests::test_fu_yang ... FAILED
+test engine::skill_effect_handler::tests::test_fury ... ok
+test engine::skill_effect_handler::tests::test_gather_energy ... ok
+test engine::skill_effect_handler::tests::test_gather_energy_twice ... ok
+test engine::skill_effect_handler::tests::test_gou_hun ... ok
+test engine::skill_effect_handler::tests::test_han_feng_chui ... ok
+test engine::skill_effect_handler::tests::test_heal_cap ... ok
+test engine::skill_effect_handler::tests::test_hua_huo ... ok
+test engine::skill_effect_handler::tests::test_hua_jin ... ok
+test engine::skill_effect_handler::tests::test_hua_pao ... ok
+test engine::skill_effect_handler::tests::test_ice_wall ... ok
+test engine::skill_effect_handler::tests::test_huan_yi_huan ... ok
+test engine::skill_effect_handler::tests::test_ignite ... ok
+test engine::skill_effect_handler::tests::test_ji_qu ... ok
+test engine::skill_effect_handler::tests::test_jia_mao ... ok
+test engine::skill_effect_handler::tests::test_ji_xian_si_lie ... FAILED
+test engine::skill_effect_handler::tests::test_jie_quan ... FAILED
+test engine::skill_effect_handler::tests::test_ju_du ... ok
+test engine::skill_effect_handler::tests::test_la_zhi_mo ... ok
+test engine::skill_effect_handler::tests::test_ju_yan ... ok
+test engine::skill_effect_handler::tests::test_leng_ning ... ok
+test engine::skill_effect_handler::tests::test_li_liang_tun_shi ... ok
+test engine::skill_effect_handler::tests::test_lian_xu_du_zhen ... FAILED
+test engine::skill_effect_handler::tests::test_lie_yan_feng_bao ... ok
+test engine::skill_effect_handler::tests::test_long_xue ... ok
+test engine::skill_effect_handler::tests::test_luo_jing_xia_du ... FAILED
+test engine::skill_effect_handler::tests::test_magic_enhance ... ok
+test engine::skill_effect_handler::tests::test_magic_enhance_twice ... ok
+test engine::skill_effect_handler::tests::test_mo_jing ... ok
+test engine::skill_effect_handler::tests::test_mo_neng_bao ... FAILED
+test engine::skill_effect_handler::tests::test_nie_he_chuan_di ... ok
+test engine::skill_effect_handler::tests::test_oxygen_transport ... ok
+test engine::skill_effect_handler::tests::test_pao_mo_huan_ying ... ok
+test engine::skill_effect_handler::tests::test_pao_xiao ... ok
+test engine::skill_effect_handler::tests::test_poison_needle ... ok
+test engine::skill_effect_handler::tests::test_poison_spore ... ok
+test engine::skill_effect_handler::tests::test_poison_stacks ... ok
+test engine::skill_effect_handler::tests::test_power_enhance ... ok
+test engine::skill_effect_handler::tests::test_qing_xie ... FAILED
+test engine::skill_effect_handler::tests::test_qi_chen_dan_tian ... ok
+test engine::skill_effect_handler::tests::test_rain ... ok
+test engine::skill_effect_handler::tests::test_rong_jie ... ok
+test engine::skill_effect_handler::tests::test_rest_recovery ... ok
+test engine::skill_effect_handler::tests::test_root_absorb ... ok
+test engine::skill_effect_handler::tests::test_rui_li_yan_shen ... ok
+test engine::skill_effect_handler::tests::test_run_ze ... ok
+test engine::skill_effect_handler::tests::test_san_lian_po ... ok
+test engine::skill_effect_handler::tests::test_sandstorm ... ok
+test engine::skill_effect_handler::tests::test_shi_fu ... FAILED
+test engine::skill_effect_handler::tests::test_shi_fu_shu ... ok
+test engine::skill_effect_handler::tests::test_shi_suo ... ok
+test engine::skill_effect_handler::tests::test_si_ji_er_dong ... ok
+test engine::skill_effect_handler::tests::test_spore ... ok
+test engine::skill_effect_handler::tests::test_tan_suo ... ok
+test engine::skill_effect_handler::tests::test_super_candy ... FAILED
+test engine::skill_effect_handler::tests::test_teng_jiao ... ok
+test engine::skill_effect_handler::tests::test_thunder ... ok
+test engine::skill_effect_handler::tests::test_tou_shi ... ok
+test engine::skill_effect_handler::tests::test_tu_zhang ... ok
+test engine::skill_effect_handler::tests::test_unknown_skill ... ok
+test engine::skill_effect_handler::tests::test_tun_shi ... ok
+test engine::skill_effect_handler::tests::test_wang_fu ... ok
+test engine::skill_effect_handler::tests::test_weather_change ... ok
+test engine::skill_effect_handler::tests::test_wei_qu ... ok
+test engine::skill_effect_handler::tests::test_wind_wall ... ok
+test engine::skill_effect_handler::tests::test_wu_qi_huan_rao ... ok
+test engine::skill_effect_handler::tests::test_xia_tui ... ok
+test engine::skill_effect_handler::tests::test_xian_wei_hua ... ok
+test engine::skill_effect_handler::tests::test_xiao_du_fa ... FAILED
+test engine::skill_effect_handler::tests::test_xiang_wei_yi_dong ... ok
+test engine::skill_effect_handler::tests::test_xue_qi ... ok
+test engine::skill_effect_handler::tests::test_yan_da ... ok
+test engine::skill_effect_handler::tests::test_yi_du_gong_du ... ok
+test engine::skill_effect_handler::tests::test_yang_fen_hui_liu ... ok
+test engine::skill_effect_handler::tests::test_yu_bei_shi ... ok
+test engine::skill_effect_handler::tests::test_zhen_ci_she_ji ... ok
+test engine::skill_effect_handler::tests::test_zhu_cang ... ok
+test engine::skill_effect_handler::tests::test_zuo_hao_shi ... ok
+test engine::skill_effect_handler::tests::test_鍔犲浐 ... ok
+
+failures:
+
+---- engine::skill_effect_handler::tests::test_bu_dong_ru_shan stdout ----
+
+thread 'engine::skill_effect_handler::tests::test_bu_dong_ru_shan' (35804) panicked at battle-core\src\engine\skill_effect_handler.rs:1585:9:
+assertion `left == right` failed
+  left: Some(8)
+ right: Some(13)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- engine::skill_effect_handler::tests::test_chu_e stdout ----
+
+thread 'engine::skill_effect_handler::tests::test_chu_e' (8056) panicked at battle-core\src\engine\skill_effect_handler.rs:1999:9:
+assertion `left == right` failed
+  left: 2
+ right: 1
+
+---- engine::skill_effect_handler::tests::test_du_wu stdout ----
+
+thread 'engine::skill_effect_handler::tests::test_du_wu' (10276) panicked at battle-core\src\engine\skill_effect_handler.rs:2050:9:
+assertion failed: state.sides[1].current_pet().buffs.iter().all(|(_, e)|
+        e.polarity == crate::models::buff::BuffPolarity::Negative)
+
+---- engine::skill_effect_handler::tests::test_fei_yu stdout ----
+
+thread 'engine::skill_effect_handler::tests::test_fei_yu' (12688) panicked at battle-core\src\engine\skill_effect_handler.rs:1973:9:
+assertion `left == right` failed
+  left: 2
+ right: 1
+
+---- engine::skill_effect_handler::tests::test_fen_hui stdout ----
+
+thread 'engine::skill_effect_handler::tests::test_fen_hui' (46896) panicked at battle-core\src\engine\skill_effect_handler.rs:1916:9:
+assertion failed: state.sides[1].pos_mark.is_none()
+
+---- engine::skill_effect_handler::tests::test_fen_jin stdout ----
+
+thread 'engine::skill_effect_handler::tests::test_fen_jin' (36120) panicked at battle-core\src\engine\skill_effect_handler.rs:2368:9:
+assertion failed: state.sides[0].pos_mark.is_none()
+
+---- engine::skill_effect_handler::tests::test_fen_shao_lao_yin stdout ----
+
+thread 'engine::skill_effect_handler::tests::test_fen_shao_lao_yin' (25080) panicked at battle-core\src\engine\skill_effect_handler.rs:2309:9:
+assertion failed: state.sides[0].pos_mark.is_none()
+
+---- engine::skill_effect_handler::tests::test_flash_retreat stdout ----
+
+thread 'engine::skill_effect_handler::tests::test_flash_retreat' (10128) panicked at battle-core\src\engine\skill_effect_handler.rs:2089:9:
+assertion failed: state.sides[0].current_pet().pending_switch_out
+
+---- engine::skill_effect_handler::tests::test_fu_yang stdout ----
+
+thread 'engine::skill_effect_handler::tests::test_fu_yang' (20316) panicked at battle-core\src\engine\skill_effect_handler.rs:2518:9:
+assertion `left == right` failed
+  left: 2
+ right: 5
+
+---- engine::skill_effect_handler::tests::test_ji_xian_si_lie stdout ----
+
+thread 'engine::skill_effect_handler::tests::test_ji_xian_si_lie' (32236) panicked at battle-core\src\engine\skill_effect_handler.rs:1870:9:
+assertion `left == right` failed
+  left: None
+ right: Some(-5)
+
+---- engine::skill_effect_handler::tests::test_jie_quan stdout ----
+
+thread 'engine::skill_effect_handler::tests::test_jie_quan' (11000) panicked at battle-core\src\engine\skill_effect_handler.rs:2117:9:
+assertion `left == right` failed
+  left: 5
+ right: 8
+
+---- engine::skill_effect_handler::tests::test_lian_xu_du_zhen stdout ----
+
+thread 'engine::skill_effect_handler::tests::test_lian_xu_du_zhen' (30636) panicked at battle-core\src\engine\skill_effect_handler.rs:2661:38:
+index out of bounds: the len is 0 but the index is 0
+
+---- engine::skill_effect_handler::tests::test_luo_jing_xia_du stdout ----
+
+thread 'engine::skill_effect_handler::tests::test_luo_jing_xia_du' (12536) panicked at battle-core\src\engine\skill_effect_handler.rs:2028:9:
+assertion `left == right` failed
+  left: Some(-3)
+ right: Some(-6)
+
+---- engine::skill_effect_handler::tests::test_mo_neng_bao stdout ----
+
+thread 'engine::skill_effect_handler::tests::test_mo_neng_bao' (14760) panicked at battle-core\src\engine\skill_effect_handler.rs:2067:9:
+assertion `left == right` failed
+  left: 8
+ right: 0
+
+---- engine::skill_effect_handler::tests::test_qing_xie stdout ----
+
+thread 'engine::skill_effect_handler::tests::test_qing_xie' (41280) panicked at battle-core\src\engine\skill_effect_handler.rs:1893:9:
+assertion failed: state.sides[0].pos_mark.is_none()
+
+---- engine::skill_effect_handler::tests::test_shi_fu stdout ----
+
+thread 'engine::skill_effect_handler::tests::test_shi_fu' (33356) panicked at battle-core\src\engine\skill_effect_handler.rs:2339:9:
+assertion failed: state.sides[1].pos_mark.is_none()
+
+---- engine::skill_effect_handler::tests::test_super_candy stdout ----
+
+thread 'engine::skill_effect_handler::tests::test_super_candy' (21300) panicked at battle-core\src\engine\skill_effect_handler.rs:2078:9:
+assertion `left == right` failed
+  left: 0
+ right: 1
+
+---- engine::skill_effect_handler::tests::test_xiao_du_fa stdout ----
+
+thread 'engine::skill_effect_handler::tests::test_xiao_du_fa' (45676) panicked at battle-core\src\engine\skill_effect_handler.rs:1946:9:
+assertion `left == right` failed
+  left: 6
+ right: 1
+
+
+failures:
+    engine::skill_effect_handler::tests::test_bu_dong_ru_shan
+    engine::skill_effect_handler::tests::test_chu_e
+    engine::skill_effect_handler::tests::test_du_wu
+    engine::skill_effect_handler::tests::test_fei_yu
+    engine::skill_effect_handler::tests::test_fen_hui
+    engine::skill_effect_handler::tests::test_fen_jin
+    engine::skill_effect_handler::tests::test_fen_shao_lao_yin
+    engine::skill_effect_handler::tests::test_flash_retreat
+    engine::skill_effect_handler::tests::test_fu_yang
+    engine::skill_effect_handler::tests::test_ji_xian_si_lie
+    engine::skill_effect_handler::tests::test_jie_quan
+    engine::skill_effect_handler::tests::test_lian_xu_du_zhen
+    engine::skill_effect_handler::tests::test_luo_jing_xia_du
+    engine::skill_effect_handler::tests::test_mo_neng_bao
+    engine::skill_effect_handler::tests::test_qing_xie
+    engine::skill_effect_handler::tests::test_shi_fu
+    engine::skill_effect_handler::tests::test_super_candy
+    engine::skill_effect_handler::tests::test_xiao_du_fa
+
+test result: FAILED. 164 passed; 18 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+error: test failed, to rerun pass `--lib`

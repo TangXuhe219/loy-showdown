@@ -1,0 +1,191 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://loy.local/schemas/theme.schema.json",
+  "title": "Loy Showdown Theme Pack",
+  "description": "ADR-274 主题包 schema v1（受控令牌覆盖层）。运行时校验以 shared-ui/src/theme/validateTheme.ts 为准；本文件为人读契约与 CI 交叉校验。禁止任何可执行内容（css/js/script/url）。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "id",
+    "name",
+    "version",
+    "modes"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1,
+      "description": "单向前进；不兼容变更时 +1 并提供迁移"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^(builtin|user)\\.[a-z0-9][a-z0-9-]{1,40}$",
+      "description": "命名空间：builtin.* 仅生成器可产出；用户包必须 user.*"
+    },
+    "name": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 40
+      },
+      "required": [
+        "zh-CN"
+      ],
+      "description": "名称 i18n map（zh-CN 必填）"
+    },
+    "author": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "contact": {
+          "type": "string",
+          "maxLength": 128
+        }
+      }
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$"
+    },
+    "minTokensVersion": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "description": "要求的最低 tokens.json 版本；高于当前版本则拒绝导入"
+    },
+    "modes": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "light": {
+          "$ref": "#/$defs/modeSegment"
+        },
+        "dark": {
+          "$ref": "#/$defs/modeSegment"
+        }
+      }
+    },
+    "visual": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "radiusScale": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 1.5
+        },
+        "motionScale": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1.5
+        },
+        "fontFamily": {
+          "enum": [
+            "harmony",
+            "system",
+            "serif",
+            "mono"
+          ]
+        },
+        "typeScale": {
+          "type": "number",
+          "minimum": 0.85,
+          "maximum": 1.25,
+          "description": "字号整体倍率（字阶比例不变）"
+        },
+        "lineHeightScale": {
+          "type": "number",
+          "minimum": 0.9,
+          "maximum": 1.35,
+          "description": "行高倍率"
+        },
+        "spacingScale": {
+          "type": "number",
+          "minimum": 0.85,
+          "maximum": 1.25,
+          "description": "间距节奏倍率"
+        },
+        "borderWidth": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 3,
+          "description": "描边基准宽度（px）"
+        },
+        "shadowStyle": {
+          "type": "string",
+          "enum": [
+            "soft",
+            "flat",
+            "crisp"
+          ],
+          "description": "阴影语言：柔和/无（靠描边）/硬边"
+        }
+      }
+    },
+    "meta": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tags": {
+          "type": "array",
+          "maxItems": 12,
+          "items": {
+            "type": "string",
+            "maxLength": 24
+          }
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "preview": {
+          "type": "string",
+          "pattern": "^data:image/(webp|png);base64,[A-Za-z0-9+/=]+$",
+          "maxLength": 34000,
+          "description": "内联预览图（≤24KB 二进制）；禁远程 URL（首帧/隐私）"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "colorValue": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^(#[0-9a-fA-F]{3}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgba?\\(\\s*\\d{1,3}\\s*,\\s*\\d{1,3}\\s*,\\s*\\d{1,3}\\s*(,\\s*(0|1|0?\\.\\d+)\\s*)?\\))$",
+      "not": {
+        "pattern": "(url\\s*\\(|expression\\s*\\(|var\\s*\\(|javascript:|[;{}<>\\\\])"
+      }
+    },
+    "shadowValue": {
+      "type": "string",
+      "maxLength": 160,
+      "not": {
+        "pattern": "(url\\s*\\(|expression\\s*\\(|var\\s*\\(|javascript:|[;{}<>\\\\])"
+      }
+    },
+    "modeSegment": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "colors": {
+          "type": "object",
+          "description": "稀疏覆盖：键必须存在于 tokens.json colors/colorsDark（未知键 = 校验错误）",
+          "additionalProperties": {
+            "$ref": "#/$defs/colorValue"
+          }
+        },
+        "shadows": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/shadowValue"
+          }
+        }
+      }
+    }
+  }
+}

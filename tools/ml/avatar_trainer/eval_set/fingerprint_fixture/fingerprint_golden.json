@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "generator": "cargo run -p battle-ai --example dump_fingerprint",
+  "source_image": "fingerprint_fixture.png",
+  "image_width": 120,
+  "image_height": 80,
+  "code_revision": "55f45b39",
+  "config": {
+    "bins": 12,
+    "s_min": 0.2,
+    "v_min": 0.15,
+    "center_ratio": 0.7
+  },
+  "frame_masks": [
+    {
+      "name": "leftTeal",
+      "h_min": 0.545,
+      "h_max": 0.57,
+      "s_min": 0.55,
+      "v_min": 0.25,
+      "v_max": 0.75
+    },
+    {
+      "name": "rightOrange",
+      "h_min": 0.06,
+      "h_max": 0.085,
+      "s_min": 0.6,
+      "v_min": 0.25,
+      "v_max": 0.8
+    },
+    {
+      "name": "slotDark",
+      "h_min": 0.0,
+      "h_max": 1.0,
+      "s_min": 0.0,
+      "v_min": 0.0,
+      "v_max": 0.25
+    },
+    {
+      "name": "hpGreen",
+      "h_min": 0.225,
+      "h_max": 0.255,
+      "s_min": 0.48,
+      "v_min": 0.45,
+      "v_max": 0.85
+    },
+    {
+      "name": "highlightYellow",
+      "h_min": 0.115,
+      "h_max": 0.155,
+      "s_min": 0.4,
+      "v_min": 0.7,
+      "v_max": 1.0
+    }
+  ],
+  "histogram": [
+    0.403226,
+    0.0,
+    0.0,
+    0.317204,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.27957,
+    0.0,
+    0.0,
+    0.0
+  ]
+}

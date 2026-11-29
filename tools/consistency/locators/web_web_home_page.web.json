@@ -1,0 +1,28 @@
+{
+  "page_id": "web_web_home_page",
+  "platform": "web",
+  "page_path": "/",
+  "ready_selector": "[data-testid=brand_main]",
+  "locators": {
+    "brand_main": { "sel": "[data-testid=brand_main]" },
+    "brand_sub": { "sel": "[data-testid=brand_sub]" },
+    "brand_subtitle": { "sel": "[data-testid=brand_subtitle]" },
+    "hero_band": { "sel": "[data-testid=hero_band]" },
+    "hero_engine_note": { "sel": "[data-testid=hero_engine_note]" },
+    "hero_search_global": { "sel": "[data-testid=hero_search_global]" },
+    "hero_search_team": { "sel": "[data-testid=hero_search_team]" },
+    "battle_panel": { "sel": "[data-testid=battle_panel]" },
+    "battle_panel_label": { "sel": "[data-testid=battle_panel_label]" },
+    "battle_mode": { "sel": "[data-testid=battle_mode]" },
+    "start_match_button": { "sel": "[data-testid=start_match_button]" },
+    "team_slots": { "sel": "[data-testid=team_slots]" },
+    "tools_section": { "sel": "[data-testid=tools_section]" },
+    "tools_panel_label": { "sel": "[data-testid=tools_panel_label]" },
+    "tool_row": { "sel": "[data-testid=tool_row]" },
+    "articles_section": { "sel": "[data-testid=articles_section]" },
+    "articles_heading": { "sel": "[data-testid=articles_heading]" },
+    "articles_view_all": { "sel": "[data-testid=articles_view_all]" },
+    "articles_empty": { "sel": "[data-testid=articles_empty]" },
+    "web_notice": { "sel": "[data-testid=web_notice]" }
+  }
+}

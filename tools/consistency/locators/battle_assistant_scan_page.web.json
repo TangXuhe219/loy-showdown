@@ -1,0 +1,14 @@
+{
+  "page_id": "battle_assistant_scan_page",
+  "platform": "web",
+  "page_path": "/assistant/scan",
+  "ready_selector": "[data-testid=scan_title]",
+  "locators": {
+    "scan_title": { "sel": "[data-testid=scan_title]" },
+    "scan_icon": { "sel": "[data-testid=scan_icon]" },
+    "scan_heading": { "sel": "[data-testid=scan_heading]" },
+    "scan_desc": { "sel": "[data-testid=scan_desc]" },
+    "scan_pick_photo": { "sel": "[data-testid=scan_pick_photo]" },
+    "scan_take_photo": { "sel": "[data-testid=scan_take_photo]" }
+  }
+}

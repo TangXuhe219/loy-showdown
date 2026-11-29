@@ -1,0 +1,519 @@
+{
+  "summary": {
+    "platform": "android",
+    "page": "pet_detail_page",
+    "total": 63,
+    "passed": 32,
+    "failed": 11,
+    "skipped": 20,
+    "pass_rate": "50.8%",
+    "mode": "device"
+  },
+  "results": [
+    {
+      "id": "tabs_labels",
+      "type": "tabs",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "规格 [资料 / 技能 / 数据 / 配置] vs dump [资料 / 技能 / 数据 / 配置]"
+    },
+    {
+      "id": "element:tab_top_actions",
+      "type": "element",
+      "category": "profile_tab",
+      "pass": false,
+      "skipped": false,
+      "message": "元素缺失（not-found）"
+    },
+    {
+      "id": "element:sprite_info_card",
+      "type": "element",
+      "category": "profile_tab",
+      "pass": false,
+      "skipped": false,
+      "message": "元素缺失（not-found）"
+    },
+    {
+      "id": "element:form_switcher",
+      "type": "element",
+      "category": "profile_tab",
+      "pass": false,
+      "skipped": true,
+      "message": "条件元素未出现（pet 有多形态或有首领形态）"
+    },
+    {
+      "id": "element:dex_navigator",
+      "type": "element",
+      "category": "profile_tab",
+      "pass": true,
+      "skipped": false,
+      "message": "存在"
+    },
+    {
+      "id": "element:trait_section",
+      "type": "element",
+      "category": "profile_tab",
+      "pass": false,
+      "skipped": true,
+      "message": "条件元素未出现（当前形态有特性）"
+    },
+    {
+      "id": "element:effectiveness_card",
+      "type": "element",
+      "category": "profile_tab",
+      "pass": true,
+      "skipped": false,
+      "message": "存在"
+    },
+    {
+      "id": "element:evolution_chain_card",
+      "type": "element",
+      "category": "profile_tab",
+      "pass": true,
+      "skipped": false,
+      "message": "存在"
+    },
+    {
+      "id": "element:basic_info_card",
+      "type": "element",
+      "category": "profile_tab",
+      "pass": true,
+      "skipped": false,
+      "message": "存在"
+    },
+    {
+      "id": "element:ad_card",
+      "type": "element",
+      "category": "profile_tab",
+      "pass": true,
+      "skipped": false,
+      "message": "存在"
+    },
+    {
+      "id": "element:dex_comment_section",
+      "type": "element",
+      "category": "profile_tab",
+      "pass": true,
+      "skipped": false,
+      "message": "存在"
+    },
+    {
+      "id": "order:tab_top_actions",
+      "type": "order",
+      "category": "profile_tab",
+      "pass": false,
+      "skipped": false,
+      "message": "无法定位（not-found），顺序无法校验"
+    },
+    {
+      "id": "order:sprite_info_card",
+      "type": "order",
+      "category": "profile_tab",
+      "pass": false,
+      "skipped": false,
+      "message": "无法定位（not-found），顺序无法校验"
+    },
+    {
+      "id": "order:form_switcher",
+      "type": "order",
+      "category": "profile_tab",
+      "pass": false,
+      "skipped": true,
+      "message": "无法定位（not-found），顺序无法校验"
+    },
+    {
+      "id": "order:trait_section",
+      "type": "order",
+      "category": "profile_tab",
+      "pass": false,
+      "skipped": true,
+      "message": "无法定位（not-found），顺序无法校验"
+    },
+    {
+      "id": "order:dex_navigator_before_effectiveness_card",
+      "type": "order",
+      "category": "profile_tab",
+      "pass": true,
+      "skipped": false,
+      "message": "y 399 → 555"
+    },
+    {
+      "id": "order:effectiveness_card_before_evolution_chain_card",
+      "type": "order",
+      "category": "profile_tab",
+      "pass": true,
+      "skipped": false,
+      "message": "y 555 → 1095"
+    },
+    {
+      "id": "order:evolution_chain_card_before_basic_info_card",
+      "type": "order",
+      "category": "profile_tab",
+      "pass": true,
+      "skipped": false,
+      "message": "y 1095 → 1629"
+    },
+    {
+      "id": "order:basic_info_card_before_ad_card",
+      "type": "order",
+      "category": "profile_tab",
+      "pass": true,
+      "skipped": false,
+      "message": "y 1629 → 2239"
+    },
+    {
+      "id": "order:ad_card_before_dex_comment_section",
+      "type": "order",
+      "category": "profile_tab",
+      "pass": true,
+      "skipped": false,
+      "message": "y 2239 → 2515"
+    },
+    {
+      "id": "rel_sprite_top_row",
+      "type": "relation",
+      "category": "profile_tab",
+      "pass": false,
+      "skipped": false,
+      "message": "无法定位 compare_button（not-found）"
+    },
+    {
+      "id": "rel_compare_right",
+      "type": "relation",
+      "category": "profile_tab",
+      "pass": false,
+      "skipped": false,
+      "message": "无法定位 compare_button（not-found）"
+    },
+    {
+      "id": "rel_sprite_row",
+      "type": "relation",
+      "category": "profile_tab",
+      "pass": false,
+      "skipped": true,
+      "message": "锚点缺失（sprite_image 无语义，待 Android 补 testTag/contentDescription 后断言）"
+    },
+    {
+      "id": "rel_radar_right",
+      "type": "relation",
+      "category": "profile_tab",
+      "pass": false,
+      "skipped": true,
+      "message": "锚点缺失（radar_chart 无语义，待 Android 补 testTag/contentDescription 后断言）"
+    },
+    {
+      "id": "rel_top_row_above_sprite_row",
+      "type": "relation",
+      "category": "profile_tab",
+      "pass": false,
+      "skipped": true,
+      "message": "锚点缺失（sprite_image 无语义，待 Android 补 testTag/contentDescription 后断言）"
+    },
+    {
+      "id": "rel_sprite_row_above_stats",
+      "type": "relation",
+      "category": "profile_tab",
+      "pass": false,
+      "skipped": true,
+      "message": "锚点缺失（sprite_image 无语义，待 Android 补 testTag/contentDescription 后断言）"
+    },
+    {
+      "id": "rel_stats_in_card",
+      "type": "relation",
+      "category": "profile_tab",
+      "pass": false,
+      "skipped": true,
+      "message": "关系 rel_stats_in_card 涉及容器锚点 sprite_info_card，Android uiautomator 无语义，跳过"
+    },
+    {
+      "id": "rel_form_below_sprite",
+      "type": "relation",
+      "category": "profile_tab",
+      "pass": false,
+      "skipped": true,
+      "message": "关系 rel_form_below_sprite 涉及容器锚点 sprite_info_card，Android uiautomator 无语义，跳过"
+    },
+    {
+      "id": "rel_dex_below_form",
+      "type": "relation",
+      "category": "profile_tab",
+      "pass": false,
+      "skipped": true,
+      "message": "无法定位 form_switcher（not-found）"
+    },
+    {
+      "id": "rel_trait_below_dex",
+      "type": "relation",
+      "category": "profile_tab",
+      "pass": false,
+      "skipped": true,
+      "message": "无法定位 trait_section（not-found）"
+    },
+    {
+      "id": "rel_effect_below_trait",
+      "type": "relation",
+      "category": "profile_tab",
+      "pass": false,
+      "skipped": true,
+      "message": "关系 rel_effect_below_trait 涉及容器锚点 effectiveness_card，Android uiautomator 无语义，跳过"
+    },
+    {
+      "id": "rel_evo_below_effect",
+      "type": "relation",
+      "category": "profile_tab",
+      "pass": false,
+      "skipped": true,
+      "message": "关系 rel_evo_below_effect 涉及容器锚点 effectiveness_card，Android uiautomator 无语义，跳过"
+    },
+    {
+      "id": "rel_basic_below_evo",
+      "type": "relation",
+      "category": "profile_tab",
+      "pass": true,
+      "skipped": false,
+      "message": "成立"
+    },
+    {
+      "id": "rel_ad_below_basic",
+      "type": "relation",
+      "category": "profile_tab",
+      "pass": true,
+      "skipped": false,
+      "message": "成立"
+    },
+    {
+      "id": "rel_comment_below_ad",
+      "type": "relation",
+      "category": "profile_tab",
+      "pass": true,
+      "skipped": false,
+      "message": "成立"
+    },
+    {
+      "id": "rel_trait_parts",
+      "type": "relation",
+      "category": "profile_tab",
+      "pass": false,
+      "skipped": false,
+      "message": "无法定位 trait_section（not-found）"
+    },
+    {
+      "id": "rel_effect_parts",
+      "type": "relation",
+      "category": "profile_tab",
+      "pass": false,
+      "skipped": true,
+      "message": "关系 rel_effect_parts 涉及容器锚点 effectiveness_card，Android uiautomator 无语义，跳过"
+    },
+    {
+      "id": "element:tab_top_actions",
+      "type": "element",
+      "category": "skills_tab",
+      "pass": true,
+      "skipped": false,
+      "message": "存在"
+    },
+    {
+      "id": "element:skill_detail_popup",
+      "type": "element",
+      "category": "skills_tab",
+      "pass": false,
+      "skipped": true,
+      "message": "条件元素未出现（当前选中了某个技能）"
+    },
+    {
+      "id": "element:skill_pool_card",
+      "type": "element",
+      "category": "skills_tab",
+      "pass": true,
+      "skipped": false,
+      "message": "存在"
+    },
+    {
+      "id": "order:skill_detail_popup",
+      "type": "order",
+      "category": "skills_tab",
+      "pass": false,
+      "skipped": true,
+      "message": "无法定位（not-found），顺序无法校验"
+    },
+    {
+      "id": "order:tab_top_actions_before_skill_pool_card",
+      "type": "order",
+      "category": "skills_tab",
+      "pass": true,
+      "skipped": false,
+      "message": "y 446 → 566"
+    },
+    {
+      "id": "rel_popup_above_pool",
+      "type": "relation",
+      "category": "skills_tab",
+      "pass": false,
+      "skipped": true,
+      "message": "无法定位 skill_detail_popup（not-found）"
+    },
+    {
+      "id": "rel_pool_subtabs",
+      "type": "relation",
+      "category": "skills_tab",
+      "pass": true,
+      "skipped": false,
+      "message": "成立"
+    },
+    {
+      "id": "rel_grid_in_pool",
+      "type": "relation",
+      "category": "skills_tab",
+      "pass": false,
+      "skipped": false,
+      "message": "不成立"
+    },
+    {
+      "id": "element:matchup_mode_switcher",
+      "type": "element",
+      "category": "data_tab",
+      "pass": true,
+      "skipped": false,
+      "message": "存在"
+    },
+    {
+      "id": "element:matchup_intro_card",
+      "type": "element",
+      "category": "data_tab",
+      "pass": true,
+      "skipped": false,
+      "message": "存在"
+    },
+    {
+      "id": "element:matchup_groups",
+      "type": "element",
+      "category": "data_tab",
+      "pass": true,
+      "skipped": false,
+      "message": "存在"
+    },
+    {
+      "id": "order:matchup_mode_switcher_before_matchup_intro_card",
+      "type": "order",
+      "category": "data_tab",
+      "pass": true,
+      "skipped": false,
+      "message": "y 446 → 686"
+    },
+    {
+      "id": "order:matchup_intro_card_before_matchup_groups",
+      "type": "order",
+      "category": "data_tab",
+      "pass": true,
+      "skipped": false,
+      "message": "y 686 → 1041"
+    },
+    {
+      "id": "rel_mode_above_intro",
+      "type": "relation",
+      "category": "data_tab",
+      "pass": true,
+      "skipped": false,
+      "message": "成立"
+    },
+    {
+      "id": "rel_intro_above_groups",
+      "type": "relation",
+      "category": "data_tab",
+      "pass": true,
+      "skipped": false,
+      "message": "成立"
+    },
+    {
+      "id": "rel_header_sticky",
+      "type": "relation",
+      "category": "data_tab",
+      "pass": false,
+      "skipped": true,
+      "message": "关系类型 sticky Android v1 未实现"
+    },
+    {
+      "id": "element:config_sub_tabbar",
+      "type": "element",
+      "category": "config_tab",
+      "pass": true,
+      "skipped": false,
+      "message": "存在"
+    },
+    {
+      "id": "element:config_training",
+      "type": "element",
+      "category": "config_tab",
+      "pass": true,
+      "skipped": false,
+      "message": "存在"
+    },
+    {
+      "id": "element:config_lineup",
+      "type": "element",
+      "category": "config_tab",
+      "pass": true,
+      "skipped": false,
+      "message": "存在"
+    },
+    {
+      "id": "order:config_sub_tabbar_before_config_training",
+      "type": "order",
+      "category": "config_tab",
+      "pass": true,
+      "skipped": false,
+      "message": "y 422 → 590"
+    },
+    {
+      "id": "order:config_training_before_config_lineup",
+      "type": "order",
+      "category": "config_tab",
+      "pass": false,
+      "skipped": false,
+      "message": "config_training(y=590) 应在 config_lineup(y=422) 之前"
+    },
+    {
+      "id": "rel_subtab_above_training",
+      "type": "relation",
+      "category": "config_tab",
+      "pass": true,
+      "skipped": false,
+      "message": "成立"
+    },
+    {
+      "id": "rel_subtab_above_lineup",
+      "type": "relation",
+      "category": "config_tab",
+      "pass": false,
+      "skipped": false,
+      "message": "不成立"
+    },
+    {
+      "id": "rel_appbar_above_tabbar",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "成立"
+    },
+    {
+      "id": "rel_tabbar_above_content",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": false,
+      "skipped": false,
+      "message": "无法定位 tab_content（not-found）"
+    },
+    {
+      "id": "rel_tabbar_sticky",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": false,
+      "skipped": true,
+      "message": "关系类型 sticky Android v1 未实现"
+    }
+  ],
+  "generated_at": "2026-08-22T13:09:45.099Z"
+}

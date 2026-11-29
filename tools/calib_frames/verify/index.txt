@@ -1,0 +1,54 @@
+timestamp          scene              my_banner | enemy_banner
+1787941238304      battle_4skills     00oooo日 | ⑤血量
+1787941255487      battle_4skills     春囊 | ⑤血量
+1787942808536      starter_select      | 
+1787942837721      battle_4skills      | 
+1787942839668      battle_4skills      | 
+1787942841678      battle_4skills      | 
+1787942843522      battle_4skills      | 
+1787942845418      battle_4skills      | 
+1787942850416      battle_4skills      | 
+1787942852357      unknown             | 
+1787942854451      battle_result       | 
+1787943033007      battle_4skills      | 
+1787943039119      battle_4skills      | 
+1787943158696      battle_4skills      | 
+1787943387811      battle_4skills      | 
+1787943647205      starter_select      | 
+1787943658073      battle_4skills      | 
+1787943659114      battle_4skills      | 
+1787943660397      battle_4skills      | 
+1787943665279      battle_4skills      | 
+1787943666604      battle_4skills      | 
+1787943668182      battle_4skills      | 
+1787943669716      battle_4skills      | 
+1787943671668      battle_4skills      | 
+1787943674403      battle_4skills      | 
+1787943676979      battle_4skills      | 
+1787943679573      battle_result       | 
+1787943724245      battle_4skills      | 
+1787943768904      battle_4skills      | 
+1787944246369      battle_4skills      | 
+1787944503799      battle_4skills     裴卡 | 泡泡糖味猫猫
+1787944504514      battle_4skills      | 
+1787944508402      starter_select      | 
+1787944546652      battle_4skills      | 
+1787944550786      battle_4skills      | 
+1787944554172      battle_4skills      | 
+1787944557293      battle_4skills      | 
+1787944561768      battle_4skills      | 
+1787944567589      battle_4skills      | 
+1787944572513      battle_4skills      | 
+1787944576729      battle_4skills      | 
+1787944579421      battle_4skills      | 
+1787944581615      battle_4skills      | 
+1787944584290      battle_4skills      | 
+1787944587142      battle_4skills      | 
+1787944588976      battle_4skills      | 
+1787944593015      battle_4skills      | 
+1787944599071      battle_4skills      | 
+1787944605128      battle_4skills      | 
+1787944608646      battle_4skills      | 
+1787944611560      battle_4skills      | 
+1787944614024      battle_4skills      | 
+1787945190157      battle_result       | 

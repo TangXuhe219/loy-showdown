@@ -1,0 +1,63 @@
+{
+  "summary": {
+    "platform": "web",
+    "page": "plaza_lineup_detail_page",
+    "url": "http://localhost:1421/lineups/lineup_seed_1",
+    "total": 6,
+    "passed": 0,
+    "failed": 0,
+    "skipped": 6,
+    "pass_rate": "0.0%"
+  },
+  "results": [
+    {
+      "id": "element:lineup_back",
+      "type": "element",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "条件元素未出现（阵容存在（错误态不渲染））"
+    },
+    {
+      "id": "element:lineup_detail_title",
+      "type": "element",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "条件元素未出现（阵容存在）"
+    },
+    {
+      "id": "element:lineup_pets",
+      "type": "element",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "条件元素未出现（阵容存在）"
+    },
+    {
+      "id": "order:lineup_back",
+      "type": "order",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "无法定位（not-found），顺序无法校验"
+    },
+    {
+      "id": "order:lineup_detail_title",
+      "type": "order",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "无法定位（not-found），顺序无法校验"
+    },
+    {
+      "id": "order:lineup_pets",
+      "type": "order",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "无法定位（not-found），顺序无法校验"
+    }
+  ],
+  "generated_at": "2026-08-22T16:52:33.325Z"
+}

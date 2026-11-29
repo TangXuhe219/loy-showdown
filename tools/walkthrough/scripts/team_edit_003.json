@@ -1,0 +1,20 @@
+{
+  "contractId": "TEAM-EDIT-003",
+  "title": "性格配置（g3）",
+  "prereq": "数据预置：存在队伍『快速进攻队』，槽位 0 已放精灵。",
+  "expect": "槽位配置面板中出现性格区域（可编辑）。差异登记：性格选择交互双端未统一（Flutter 用『加/减属性』弹出式，Android 用下拉列表），深度选择流程不共享，本契约验证性格区域渲染与状态导出。",
+  "steps": [
+    { "type": "navigate", "route": "team_list", "desc": "进入队伍列表" },
+    { "type": "waitFor", "key": "scaffold_team_list", "timeout": 6000, "desc": "队伍列表渲染完成" },
+    { "type": "seed", "seedId": "team_quick_attack", "desc": "预置队伍『快速进攻队』" },
+    { "type": "waitFor", "key": "list_team_list", "timeout": 6000, "desc": "队伍列表容器出现" },
+    { "type": "tap", "text": "快速进攻队", "within": "list_team_list", "desc": "进入预置队伍（限定在队伍列表容器内）" },
+    { "type": "waitFor", "key": "scaffold_team_edit", "timeout": 6000, "desc": "队伍编辑页加载" },
+    { "type": "tap", "keyPrefix": "slot_pos_", "index": 0, "desc": "点击已填充槽位 0 打开配置面板" },
+    { "type": "delay", "ms": 500, "desc": "等待编辑面板展开" },
+    { "type": "scrollTo", "text": "性格", "desc": "滚动到性格区域（编辑面板可能在视口外）" },
+    { "type": "waitFor", "text": "性格", "timeout": 5000, "desc": "配置面板出现性格区域" },
+    { "type": "dumpState", "page": "team_edit", "desc": "导出状态（含性格展示）" },
+    { "type": "assert", "kind": "contains", "expect": "性格", "desc": "配置面板性格区域渲染成功" }
+  ]
+}

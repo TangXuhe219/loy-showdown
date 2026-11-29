@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "CI 版本锁定矩阵 — 单一真实来源（AD-CI-004）",
+  "$comment2": "所有 CI workflow 通过 jq/ConvertFrom-Json 读取此文件，禁止在 workflow 中硬编码版本号",
+  "$comment3": "修改版本时需同步更新对应配置文件并运行 dart analyze + flutter test 验证",
+  "$comment4": "2026-07-29 架构重构（v2）：Flutter 3.44.2 + Gradle 8.12 — 规避 3.41.9 的 kotlin-dsl 5.1.2 版本锁定问题",
+  "flutter": {
+    "channel": "stable",
+    "version": "3.44.2",
+    "$comment": "Flutter 3.44.2（2026-06-10 发布，Dart 3.12.2）",
+    "$comment2": "选定理由（2026-07-29 v2 修订，修复 CI Run 25 kotlin-dsl 5.1.2 解析失败）：",
+    "$comment3": "1. Flutter 3.44.2 的 build.gradle.kts 使用 `kotlin-dsl` 不带版本号，",
+    "$comment4": "   Gradle 8.12 自动使用 bundled 版本（4.2.x），无需外部解析",
+    "$comment5": "2. Flutter 3.41.9 的 build.gradle.kts 指定 kotlin-dsl version '5.1.2'，",
+    "$comment6": "   该版本仅在 Gradle 9.x 中可用，Gradle 8.12 无法解析（CI Run 25 根因）",
+    "$comment7": "3. Gradle 8.12 + AGP 8.7.3 + Kotlin 2.0.21 兼容矩阵保持不变",
+    "$comment8": "4. pubspec.yaml sdk: ^3.11.0 允许 Dart 3.12.2（Flutter 3.44.2）"
+  },
+  "android": {
+    "gradle": "8.12",
+    "agp": "8.7.3",
+    "kotlin": "2.0.21",
+    "java": {
+      "distribution": "temurin",
+      "version": "17"
+    },
+    "gradle_wrapper_properties": "android/gradle/wrapper/gradle-wrapper.properties",
+    "settings_gradle_kts": "android/settings.gradle.kts",
+    "$comment": "Gradle 8.12 + AGP 8.7.3 + Kotlin 2.0.21 兼容矩阵（2026-07-29 最终锁定）",
+    "$comment2": "版本选择依据：",
+    "$comment3": "- Gradle 8.12：Gradle 8.x 最新稳定版，完全兼容 AGP 8.7.x，无 kotlin-dsl 解析 Bug",
+    "$comment4": "- AGP 8.7.3：AGP 8.x 最新补丁，保留 Transform API 等已废弃接口，确保插件兼容性",
+    "$comment5": "- Kotlin 2.0.21：与 AGP 8.7.x 官方测试通过的稳定版本，广泛用于生产环境",
+    "$comment6": "- Java 17 LTS：AGP 8.x 最低要求 Java 17，使用 Temurin 发行版",
+    "$comment7": "CI 层面隔离：Android CI 独立使用此环境，与 Windows CI 完全隔离"
+  },
+  "windows": {
+    "inno_setup": "6",
+    "$comment": "通过 chocolatey 安装 Inno Setup 6（choco install innosetup -y）",
+    "$comment2": "Windows CI 不使用 Gradle/AGP/Kotlin，使用 CMake + Visual Studio Build Tools",
+    "$comment3": "CI 层面隔离：Windows CI 独立使用此环境，与 Android CI 完全隔离"
+  },
+  "python": {
+    "version": null,
+    "$comment": "version=null 表示使用 runner 预装版本",
+    "utf8_mode": true,
+    "$comment2": "PYTHONUTF8=1 环境变量在 CI workflow 的 env 层设定（AD-CI-003）"
+  },
+  "ci_cache": {
+    "gradle_distribution_key": "gradle-${{ runner.os }}-${{ hashFiles('**/gradle-wrapper.properties') }}",
+    "$comment": "Gradle 缓存 key：基于 gradle-wrapper.properties 文件 hash，wrapper 变更时自动失效",
+    "$comment2": "2026-07-29 v5 方案：移除 gradle.properties 代理设置 + actions/cache@v4 + hashFiles key",
+    "$comment3": "根因修复：原 gradle.properties 包含本地代理 127.0.0.1:7892，CI 读取后所有网络请求路由到不存在的代理",
+    "$comment4": "缓存路径：~/.gradle/caches（依赖 jar）+ ~/.gradle/wrapper（Gradle 分发 ZIP）",
+    "$comment5": "首次构建：curl 多镜像源预下载到 /tmp 作为 fallback，Wrapper 自带下载器直连 services.gradle.org"
+  },
+  "metadata": {
+    "created": "2026-07-28",
+    "last_updated": "2026-07-29",
+    "maintainer": "CI Stability Spec AD-CI-004",
+    "spec_document": "docs/ci/CI_STABILITY_SPEC.md"
+  }
+}

@@ -1,0 +1,4121 @@
+{
+ "schema": 1,
+ "generated_at": "2026-11-21T02:21:48Z",
+ "source": "core/battle-ai/src/materials/trait_materials.json + assets/seed_data/pets.json",
+ "rules_version": 1,
+ "coverage": {
+  "unique_names": 258,
+  "with_material": 243,
+  "ratio": 0.9419
+ },
+ "traits": {
+  "“国王”的威严": {
+   "tags": [
+    "damage_up"
+   ],
+   "numbers": {
+    "power_bonus": 0.5
+   },
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "guo_wang_de_wei_yan_trait.rs",
+    "get_power_modifier",
+    "POWER_BONUS"
+   ]
+  },
+  "一意孤行": {
+   "tags": [
+    "trait_unknown"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "yi_yi_gu_xing_trait.rs",
+    "get_extra_choice_to_trigger/should_cooldown_skill"
+   ]
+  },
+  "三鼓作气": {
+   "tags": [
+    "bulk_up",
+    "on_switch"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "san_gu_zuo_qi_trait.rs",
+    "on_after_skill_damage/get_conditional_stat_bonus"
+   ]
+  },
+  "上锁": {
+   "tags": [
+    "damage_up"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "shang_suo_trait.rs",
+    "on_after_taking_damage_mut"
+   ]
+  },
+  "下黑手": {
+   "tags": [
+    "on_switch",
+    "status_interaction"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "xia_hei_shou_trait.rs",
+    "on_opponent_switch_out_after_clear"
+   ]
+  },
+  "不朽": {
+   "tags": [
+    "revive"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "bu_xiu_trait.rs",
+    "on_faint",
+    "get_revive_hp"
+   ]
+  },
+  "不死鸟": {
+   "tags": [
+    "status_interaction"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "bu_si_niao_trait.rs",
+    "retains_hp_on_fatal_damage/on_fatal_damage_immunized"
+   ]
+  },
+  "不移": {
+   "tags": [
+    "damage_up",
+    "status_interaction"
+   ],
+   "numbers": {
+    "power_pct": 30.0
+   },
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "enabler",
+   "anchors": [
+    "bu_yi_trait.rs",
+    "get_power_modifier",
+    "POWER_BONUS=0.3"
+   ]
+  },
+  "专注力": {
+   "tags": [
+    "bulk_up",
+    "on_switch",
+    "speed_up",
+    "status_immune"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "zhuan_zhu_li_trait.rs",
+    "on_switch_in",
+    "on_after_skill_damage",
+    "BONUS_PER_STACK=0.20"
+   ]
+  },
+  "乌龟塔理论": {
+   "tags": [
+    "hazard_interaction",
+    "multi_hit"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "wu_gui_ta_li_lun_trait.rs",
+    "on_after_taking_damage_mut",
+    "add_mark(Meteor)"
+   ]
+  },
+  "乘风连击": {
+   "tags": [
+    "multi_hit",
+    "on_switch"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [
+    {
+     "kind": "ally_skill_type",
+     "subject": "ally",
+     "value": "flying"
+    }
+   ],
+   "readiness": "needs_setup",
+   "role": "payoff",
+   "anchors": [
+    "cheng_feng_lian_ji_trait.rs",
+    "on_after_skill_damage",
+    "get_hit_count"
+   ]
+  },
+  "仁心": {
+   "tags": [
+    "recovery",
+    "status_interaction"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "ren_xin_trait.rs",
+    "on_opponent_status_tick",
+    "ctx.heal"
+   ]
+  },
+  "付给恶魔的赎价": {
+   "tags": [
+    "trait_unknown"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "fu_gei_e_mo_de_shu_jia_trait.rs",
+    "get_opponent_life_loss_extra_on_faint",
+    "get_life_loss_reduction_on_faint"
+   ]
+  },
+  "侵蚀": {
+   "tags": [
+    "hazard_interaction",
+    "multi_hit",
+    "status_interaction"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [
+    {
+     "kind": "enemy_status_stacks",
+     "subject": "enemy",
+     "value": "poison"
+    }
+   ],
+   "readiness": "needs_setup",
+   "role": "payoff",
+   "anchors": [
+    "qin_shi_trait.rs",
+    "get_hit_count",
+    "StatusType::Poison",
+    "MarkType::Poison"
+   ]
+  },
+  "保卫": {
+   "tags": [
+    "bulk_up",
+    "energy_gain"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "bao_wei_trait.rs",
+    "on_counter_success",
+    "apply_evolution_transform"
+   ]
+  },
+  "保守派": {
+   "tags": [
+    "bulk_up"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "bao_shou_pai_trait.rs",
+    "get_conditional_stat_bonus",
+    "TOTAL_ENERGY_THRESHOLD=4"
+   ]
+  },
+  "倾轧": {
+   "tags": [
+    "trait_unknown"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "qing_ya_trait.rs",
+    "get_energy_cost_change_multiplier"
+   ]
+  },
+  "偏振": {
+   "tags": [
+    "bulk_up"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "polarization_trait.rs",
+    "get_incoming_damage_modifier",
+    "DAMAGE_REDUCE_MODIFIER=0.6"
+   ]
+  },
+  "做噩梦": {
+   "tags": [
+    "on_switch"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "zuo_e_meng_trait.rs",
+    "on_opponent_switch_in",
+    "LOSE_AMOUNT=3"
+   ]
+  },
+  "先知": {
+   "tags": [
+    "damage_up",
+    "speed_up"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "xian_zhi_trait.rs",
+    "on_turn_start",
+    "get_conditional_stat_bonus"
+   ]
+  },
+  "光度换算": {
+   "tags": [
+    "damage_up",
+    "on_switch"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "guang_du_huan_suan_trait.rs",
+    "get_granted_skill_choice/apply_dark_effect/get_fixed_power_modifier"
+   ]
+  },
+  "全神贯注": {
+   "tags": [
+    "on_switch"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "quan_shen_guan_zhu_trait.rs",
+    "on_switch_in",
+    "on_leader_transform"
+   ]
+  },
+  "共鸣": {
+   "tags": [
+    "damage_up"
+   ],
+   "numbers": {},
+   "conditional": false,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "gong_ming_trait.rs",
+    "get_fixed_power_modifier",
+    "POWER_BONUS=20"
+   ]
+  },
+  "养分内循环": {
+   "tags": [
+    "energy_gain",
+    "recovery"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "yang_fen_nei_xun_huan_trait.rs",
+    "on_turn_end",
+    "ENERGY_GAIN=6"
+   ]
+  },
+  "养分重吸收": {
+   "tags": [
+    "energy_gain"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "yang_fen_zhong_xi_shou_trait.rs",
+    "on_turn_end",
+    "ENERGY_GAIN=3"
+   ]
+  },
+  "冰封": {
+   "tags": [
+    "trait_unknown"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "bing_feng_trait.rs",
+    "on_turn_start",
+    "get_opponent_energy_cost_increase"
+   ]
+  },
+  "冰钻": {
+   "tags": [
+    "cost_reduce",
+    "damage_up"
+   ],
+   "numbers": {
+    "power_pct": 10.0
+   },
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "bing_zuan_trait.rs",
+    "get_power_modifier",
+    "POWER_BONUS_PER_COST=0.10"
+   ]
+  },
+  "冰雪魂魄": {
+   "tags": [
+    "damage_up",
+    "status_interaction",
+    "team_support",
+    "weather_set"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [
+    {
+     "kind": "ally_fainted",
+     "subject": "ally",
+     "value": ""
+    },
+    {
+     "kind": "enemy_status_stacks",
+     "subject": "enemy",
+     "value": "freeze"
+    },
+    {
+     "kind": "ally_status_stacks",
+     "subject": "ally",
+     "value": "freeze"
+    }
+   ],
+   "readiness": "late_game",
+   "role": "payoff",
+   "anchors": [
+    "bing_xue_hun_po_trait.rs",
+    "get_power_percent_delta"
+   ]
+  },
+  "冷光源": {
+   "tags": [
+    "damage_up",
+    "status_immune"
+   ],
+   "numbers": {
+    "power_pct": 100.0
+   },
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "leng_guang_yuan_trait.rs",
+    "get_power_modifier",
+    "last_turn_used_skill_types"
+   ]
+  },
+  "冻土": {
+   "tags": [
+    "damage_up"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "dong_tu_trait.rs",
+    "get_power_percent_delta",
+    "POWER_BONUS_PER_ICE_SKILL=0.10"
+   ]
+  },
+  "净化": {
+   "tags": [
+    "damage_up",
+    "energy_gain",
+    "recovery",
+    "super_effective_synergy"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "jing_hua_trait.rs",
+    "on_after_skill_damage/get_conditional_stat_bonus_with_state"
+   ]
+  },
+  "刺肤": {
+   "tags": [
+    "counter_damage",
+    "multi_hit"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "ci_fu_trait.rs",
+    "on_after_damage_taken",
+    "CounterAttack(power=50,type=none,physical)"
+   ]
+  },
+  "加个雪球": {
+   "tags": [
+    "status_interaction"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "jia_ge_xue_qiu_trait.rs",
+    "on_opponent_status_applied",
+    "EXTRA_FREEZE=2"
+   ]
+  },
+  "助燃": {
+   "tags": [
+    "on_switch"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [
+    {
+     "kind": "ally_skill_type",
+     "subject": "ally",
+     "value": "fire"
+    }
+   ],
+   "readiness": "needs_setup",
+   "role": "payoff",
+   "anchors": [
+    "zhu_ran_trait.rs",
+    "on_after_skill_damage",
+    "get_conditional_stat_bonus"
+   ]
+  },
+  "勇敢": {
+   "tags": [
+    "cost_reduce",
+    "damage_up",
+    "status_immune"
+   ],
+   "numbers": {
+    "power_pct": 40.0
+   },
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "yong_gan_trait.rs",
+    "get_power_modifier",
+    "POWER_BONUS=0.4"
+   ]
+  },
+  "化茧": {
+   "tags": [
+    "status_immune"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "hua_jian_trait.rs",
+    "on_before_fatal_damage",
+    "MAX_TRIGGERS=2"
+   ]
+  },
+  "博物": {
+   "tags": [
+    "on_switch"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "bo_wu_trait.rs",
+    "on_switch_in",
+    "on_opponent_switch_in",
+    "set_pet_disguised"
+   ]
+  },
+  "友谊之果": {
+   "tags": [
+    "energy_gain",
+    "team_support"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "you_yi_zhi_guo_trait.rs",
+    "on_turn_end",
+    "gain_energy_by_pet_idx"
+   ]
+  },
+  "双向光速": {
+   "tags": [
+    "trait_unknown"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "shuang_xiang_guang_su_trait.rs",
+    "get_turn_end_trigger_count_modifier"
+   ]
+  },
+  "变形活画": {
+   "tags": [
+    "damage_up"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "bian_xing_huo_hua_trait.rs",
+    "get_power_percent_delta"
+   ]
+  },
+  "合拍": {
+   "tags": [
+    "cost_reduce"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "he_pai_trait.rs",
+    "on_turn_end",
+    "get_conditional_stat_bonus_with_state",
+    "STAT_BONUS_PER_MATCH=0.10"
+   ]
+  },
+  "吉利丁片": {
+   "tags": [
+    "on_switch",
+    "status_immune"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "ji_li_ding_pian_trait.rs",
+    "on_switch_out/set_inherited_switch_in_buff"
+   ]
+  },
+  "向心力": {
+   "tags": [
+    "damage_up"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "xiang_xin_li_trait.rs",
+    "get_transmission_overrides",
+    "get_fixed_power_modifier"
+   ]
+  },
+  "吟游之弦": {
+   "tags": [
+    "hazard_interaction"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "yin_you_zhi_xian_trait.rs",
+    "BattleState::apply_mark",
+    "_addCoexistingMark对齐注释"
+   ]
+  },
+  "吸积盘": {
+   "tags": [
+    "hazard_interaction",
+    "on_switch",
+    "team_support"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "xi_ji_pan_trait.rs",
+    "on_turn_end",
+    "STACKS_PER_TURN=2"
+   ]
+  },
+  "和弦共振": {
+   "tags": [
+    "hazard_interaction"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "he_xian_gong_zhen_trait.rs",
+    "get_conditional_stat_bonus_with_state",
+    "MAGIC_ATTACK_BONUS_PER_MARK_TYPE=0.5"
+   ]
+  },
+  "咔咔冲刺": {
+   "tags": [
+    "multi_hit",
+    "on_switch"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "ka_ka_chong_ci_trait.rs",
+    "on_after_skill_damage",
+    "get_hit_count"
+   ]
+  },
+  "哨兵": {
+   "tags": [
+    "damage_up",
+    "speed_up"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "shao_bing_trait.rs",
+    "on_turn_start",
+    "should_force_switch_after_action"
+   ]
+  },
+  "噼啪噼啪！": {
+   "tags": [
+    "on_switch"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "pi_pa_trait.rs",
+    "on_switch_in"
+   ]
+  },
+  "噼啪！": {
+   "tags": [
+    "on_switch"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "pi_pa_trait.rs",
+    "on_switch_in/on_after_skill_damage"
+   ]
+  },
+  "囤积": {
+   "tags": [
+    "bulk_up",
+    "energy_gain"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "tun_ji_trait.rs",
+    "get_conditional_stat_bonus",
+    "DEFENSE_BONUS_PER_ENERGY=0.10"
+   ]
+  },
+  "图书守卫者": {
+   "tags": [
+    "on_switch",
+    "team_support"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "tu_shu_shou_wei_zhe_trait.rs",
+    "on_switch_in/get_conditional_stat_bonus"
+   ]
+  },
+  "圣火骑士": {
+   "tags": [
+    "damage_up"
+   ],
+   "numbers": {
+    "power_pct": 100.0
+   },
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "sheng_huo_qi_shi_trait.rs",
+    "on_counter_success",
+    "get_power_modifier",
+    "on_after_skill_damage"
+   ]
+  },
+  "地脉": {
+   "tags": [
+    "energy_gain"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "di_mai_trait.rs",
+    "on_after_skill_damage",
+    "initial_energy"
+   ]
+  },
+  "地脉馈赠": {
+   "tags": [
+    "energy_gain"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "di_mai_kui_zeng_trait.rs",
+    "on_leader_transform",
+    "on_after_skill_damage"
+   ]
+  },
+  "坚韧铠甲": {
+   "tags": [
+    "counter_damage"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "jian_ren_kai_jia_trait.rs",
+    "on_after_damage_taken"
+   ]
+  },
+  "坠星": {
+   "tags": [
+    "damage_up",
+    "hazard_interaction"
+   ],
+   "numbers": {
+    "power_pct": 20.0
+   },
+   "conditional": true,
+   "conditions": [
+    {
+     "kind": "enemy_mark_stacks",
+     "subject": "enemy",
+     "value": ""
+    }
+   ],
+   "readiness": "needs_setup",
+   "role": "payoff",
+   "anchors": [
+    "zhui_xing_trait.rs",
+    "get_power_modifier",
+    "POWER_BONUS_PER_STACK=0.20"
+   ]
+  },
+  "基因编辑": {
+   "tags": [
+    "cost_reduce"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "ji_yin_bian_ji_trait.rs",
+    "get_self_cost_increase",
+    "last_turn_used_skill_energy_cost_sum"
+   ]
+  },
+  "壮胆": {
+   "tags": [
+    "team_support"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "zhuang_dan_trait.rs",
+    "get_conditional_stat_bonus",
+    "ATTACK_BONUS_RATE=0.5"
+   ]
+  },
+  "复方汤剂": {
+   "tags": [
+    "recovery",
+    "status_interaction"
+   ],
+   "numbers": {
+    "heal_pct": 10.0
+   },
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "fu_fang_tang_ji_trait.rs",
+    "on_turn_end",
+    "get_poison_tick_extra_count"
+   ]
+  },
+  "多人宿舍": {
+   "tags": [
+    "trait_unknown"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "duo_ren_su_she_trait.rs",
+    "energy_cap"
+   ]
+  },
+  "大捞一笔": {
+   "tags": [
+    "on_switch"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "da_lao_yi_bi_trait.rs",
+    "on_switch_in",
+    "STEAL_AMOUNT=3"
+   ]
+  },
+  "大火球": {
+   "tags": [
+    "trait_unknown"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [
+    {
+     "kind": "ally_skill_type",
+     "subject": "ally",
+     "value": "fire"
+    }
+   ],
+   "readiness": "needs_setup",
+   "role": "support",
+   "anchors": [
+    "da_huo_qiu_trait.rs",
+    "on_after_skill_damage/set_pending_no_charge_next_skill"
+   ]
+  },
+  "大雪球": {
+   "tags": [
+    "status_interaction"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [
+    {
+     "kind": "ally_skill_type",
+     "subject": "ally",
+     "value": "ice"
+    }
+   ],
+   "readiness": "needs_setup",
+   "role": "support",
+   "anchors": [
+    "da_xue_qiu_trait.rs",
+    "on_after_skill_damage/add_status"
+   ]
+  },
+  "天通地明": {
+   "tags": [
+    "trait_unknown"
+   ],
+   "numbers": {},
+   "conditional": false,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "tian_tong_di_ming_trait.rs",
+    "impl Trait（空）"
+   ]
+  },
+  "夺目": {
+   "tags": [
+    "damage_up"
+   ],
+   "numbers": {
+    "power_pct": 25.0
+   },
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "duo_mu_trait.rs",
+    "on_leader_transform",
+    "get_power_percent_delta"
+   ]
+  },
+  "契约的形状": {
+   "tags": [
+    "cost_reduce",
+    "energy_gain",
+    "multi_hit",
+    "on_switch",
+    "speed_down",
+    "speed_up",
+    "status_interaction"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "qi_yue_de_xing_zhuang_trait.rs",
+    "on_switch_in/apply_ball_effect"
+   ]
+  },
+  "奔波命": {
+   "tags": [
+    "on_switch"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "ben_po_ming_trait.rs",
+    "on_after_skill_damage",
+    "should_force_switch_at_turn_end"
+   ]
+  },
+  "好象坏象": {
+   "tags": [
+    "trait_unknown"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "hao_xiang_huai_xiang_trait.rs",
+    "on_counter_success",
+    "apply_evolution_transform"
+   ]
+  },
+  "威慑": {
+   "tags": [
+    "on_switch"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "wei_she_trait.rs",
+    "on_interrupt_enemy",
+    "add_skill_cooldown"
+   ]
+  },
+  "嫁祸": {
+   "tags": [
+    "multi_hit"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "jia_huo_trait.rs",
+    "get_hit_count",
+    "EXTRA_HITS_PER_INTERVAL=2"
+   ]
+  },
+  "嫉妒": {
+   "tags": [
+    "trait_unknown"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "ji_du_trait.rs",
+    "can_use_any_skill_while_charging"
+   ]
+  },
+  "孤傲": {
+   "tags": [
+    "trait_unknown"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "gu_ao_trait.rs",
+    "on_opponent_switch_out",
+    "transfer_buffs"
+   ]
+  },
+  "宇宙之眼": {
+   "tags": [
+    "bulk_up",
+    "hazard_interaction",
+    "team_support"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [
+    {
+     "kind": "enemy_mark_stacks",
+     "subject": "enemy",
+     "value": ""
+    }
+   ],
+   "readiness": "needs_setup",
+   "role": "payoff",
+   "anchors": [
+    "yu_zhou_zhi_yan_trait.rs",
+    "get_conditional_stat_bonus_with_state",
+    "stacks_of(Meteor)"
+   ]
+  },
+  "守护之心": {
+   "tags": [
+    "trait_unknown"
+   ],
+   "numbers": {},
+   "conditional": false,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "shou_hu_zhi_xin_trait.rs",
+    "get_conditional_stat_bonus_with_state",
+    "DEFENSE_BONUS_PER_BUFF_TYPE=0.2"
+   ]
+  },
+  "守护者": {
+   "tags": [
+    "cost_reduce",
+    "on_switch",
+    "team_support"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "shou_hu_zhe_trait.rs",
+    "on_switch_in",
+    "count_ally_moe_stacks"
+   ]
+  },
+  "守望星": {
+   "tags": [
+    "trait_unknown"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "shou_wang_xing_trait.rs",
+    "get_meteor_consumption_count"
+   ]
+  },
+  "守望者": {
+   "tags": [
+    "trait_unknown"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "shou_wang_zhe_trait.rs",
+    "on_counter_success",
+    "add_moe_stacks"
+   ]
+  },
+  "安可": {
+   "tags": [
+    "on_switch"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "an_ke_trait.rs",
+    "on_after_skill_damage/set_pending_an_ke_switch"
+   ]
+  },
+  "安眠": {
+   "tags": [
+    "energy_gain",
+    "recovery"
+   ],
+   "numbers": {
+    "heal_pct": 5.0
+   },
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "an_mian_trait.rs",
+    "get_self_cost_increase",
+    "on_turn_end"
+   ]
+  },
+  "完全偏振": {
+   "tags": [
+    "super_effective_synergy"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "quan_bian_zhen_trait.rs",
+    "get_type_modifier_override",
+    "RESIST_MODIFIER=0.5"
+   ]
+  },
+  "定向精炼": {
+   "tags": [
+    "bulk_up",
+    "damage_up",
+    "on_switch",
+    "team_support"
+   ],
+   "numbers": {
+    "power_pct": 10.0
+   },
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "ding_xiang_jing_lian_trait.rs",
+    "on_ally_after_skill_damage",
+    "get_power_percent_delta"
+   ]
+  },
+  "宝剑王牌": {
+   "tags": [
+    "trait_unknown"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "bao_jian_wang_pai_trait.rs",
+    "is_skill_slot_disabled"
+   ]
+  },
+  "对流": {
+   "tags": [
+    "cost_reduce"
+   ],
+   "numbers": {},
+   "conditional": false,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "dui_liu_trait.rs",
+    "get_energy_cost_change_multiplier"
+   ]
+  },
+  "小偷小摸": {
+   "tags": [
+    "on_switch"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "xiao_tou_xiao_mo_trait.rs",
+    "on_switch_in",
+    "STEAL_AMOUNT=2"
+   ]
+  },
+  "展翅": {
+   "tags": [
+    "damage_up"
+   ],
+   "numbers": {},
+   "conditional": false,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "zhan_chi_trait.rs",
+    "get_skill_type_override/get_incoming_damage_modifier"
+   ]
+  },
+  "异类": {
+   "tags": [
+    "cost_reduce"
+   ],
+   "numbers": {},
+   "conditional": false,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "yi_lei_trait.rs",
+    "get_granted_skill_choice",
+    "apply_granted_choice_after_damage",
+    "LIFE_STEAL_RATIO=0.5"
+   ]
+  },
+  "张弛有度": {
+   "tags": [
+    "bulk_up"
+   ],
+   "numbers": {},
+   "conditional": false,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "zhang_chi_you_du_trait.rs",
+    "get_conditional_stat_bonus"
+   ]
+  },
+  "强制过滤": {
+   "tags": [
+    "multi_hit"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "qiang_zhi_guo_lv_trait.rs",
+    "get_hit_count_override"
+   ]
+  },
+  "得寸进尺": {
+   "tags": [
+    "weather_set"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [
+    {
+     "kind": "weather",
+     "subject": "field",
+     "value": ""
+    }
+   ],
+   "readiness": "needs_setup",
+   "role": "support",
+   "anchors": [
+    "de_cun_jin_chi_trait.rs",
+    "get_conditional_stat_bonus_with_state",
+    "RAIN_ATTACK_BONUS"
+   ]
+  },
+  "御驾亲征": {
+   "tags": [
+    "trait_unknown"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "yu_jia_qin_zheng_trait.rs",
+    "get_life_loss_reduction_on_faint"
+   ]
+  },
+  "快充": {
+   "tags": [
+    "energy_gain",
+    "on_switch",
+    "recovery"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "kuai_chong_trait.rs",
+    "on_switch_out",
+    "ENERGY_GAIN=10"
+   ]
+  },
+  "快锤": {
+   "tags": [
+    "energy_gain",
+    "multi_hit",
+    "on_switch"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "kuai_chui_trait.rs",
+    "check_swift",
+    "get_hit_count",
+    "on_switch_in"
+   ]
+  },
+  "思维之盾": {
+   "tags": [
+    "cost_reduce"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "si_wei_zhi_dun_trait.rs",
+    "on_counter_success",
+    "on_after_skill_damage"
+   ]
+  },
+  "恶魔的晚宴": {
+   "tags": [
+    "on_switch"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "e_mo_de_wan_yan_trait.rs",
+    "on_after_skill_damage/get_conditional_stat_bonus"
+   ]
+  },
+  "悲悯": {
+   "tags": [
+    "on_switch",
+    "team_support"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [
+    {
+     "kind": "ally_fainted",
+     "subject": "ally",
+     "value": ""
+    }
+   ],
+   "readiness": "late_game",
+   "role": "payoff",
+   "anchors": [
+    "bei_min_trait.rs",
+    "get_conditional_stat_bonus_with_state"
+   ]
+  },
+  "悼亡": {
+   "tags": [
+    "trait_unknown"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "dao_wang_trait.rs",
+    "get_conditional_stat_bonus_with_state"
+   ]
+  },
+  "惊吓": {
+   "tags": [
+    "status_immune"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "jing_xia_trait.rs",
+    "get_incoming_damage_modifier"
+   ]
+  },
+  "慢热型": {
+   "tags": [
+    "energy_gain",
+    "on_switch",
+    "recovery",
+    "team_support"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "man_re_xing_trait.rs",
+    "initial_energy"
+   ]
+  },
+  "戏耍": {
+   "tags": [
+    "hazard_interaction",
+    "recovery"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "xi_shua_trait.rs",
+    "on_before_heal"
+   ]
+  },
+  "扎手": {
+   "tags": [
+    "hazard_interaction",
+    "multi_hit"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "zha_shou_trait.rs",
+    "on_after_taking_damage_mut",
+    "MarkType::Thorn"
+   ]
+  },
+  "扩散侵蚀": {
+   "tags": [
+    "hazard_interaction",
+    "on_switch",
+    "status_immune",
+    "status_interaction"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [
+    {
+     "kind": "enemy_status_stacks",
+     "subject": "enemy",
+     "value": "poison"
+    },
+    {
+     "kind": "enemy_mark_stacks",
+     "subject": "enemy",
+     "value": ""
+    },
+    {
+     "kind": "ally_skill_type",
+     "subject": "ally",
+     "value": "water"
+    },
+    {
+     "kind": "ally_skill_type",
+     "subject": "ally",
+     "value": "poison"
+    }
+   ],
+   "readiness": "needs_setup",
+   "role": "payoff",
+   "anchors": [
+    "kuo_san_qin_shi_trait.rs",
+    "on_after_skill_damage",
+    "MarkType::Poison",
+    "POISON_PER_MARK=2"
+   ]
+  },
+  "扫拖一体": {
+   "tags": [
+    "hazard_interaction",
+    "team_support"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "sa_tuo_yi_ti_trait.rs",
+    "on_turn_end",
+    "reduce_mark",
+    "grant_random_devotion"
+   ]
+  },
+  "扫荡": {
+   "tags": [
+    "on_switch"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "sao_dang_trait.rs",
+    "on_opponent_skill_used_from_bench",
+    "on_opponent_switch_in_from_bench",
+    "get_conditional_stat_bonus_with_state"
+   ]
+  },
+  "抓到你了": {
+   "tags": [
+    "cost_reduce",
+    "on_switch",
+    "status_interaction"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [
+    {
+     "kind": "enemy_status_stacks",
+     "subject": "enemy",
+     "value": "freeze"
+    }
+   ],
+   "readiness": "needs_setup",
+   "role": "payoff",
+   "anchors": [
+    "zhua_dao_ni_le_trait.rs",
+    "on_switch_in",
+    "on_opponent_status_applied",
+    "ENTRY_FREEZE_STACKS=2"
+   ]
+  },
+  "护犊": {
+   "tags": [
+    "bulk_up",
+    "on_switch",
+    "team_support"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [
+    {
+     "kind": "team_status",
+     "subject": "team",
+     "value": "moe"
+    }
+   ],
+   "readiness": "needs_setup",
+   "role": "support",
+   "anchors": [
+    "hu_du_trait.rs",
+    "get_conditional_stat_bonus_with_state",
+    "BONUS=0.50",
+    "team_has_moe"
+   ]
+  },
+  "拉拉队长": {
+   "tags": [
+    "trait_unknown"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "la_la_dui_zhang_trait.rs",
+    "on_before_moe_gain"
+   ]
+  },
+  "拨浪鼓": {
+   "tags": [
+    "damage_up",
+    "on_switch",
+    "team_support"
+   ],
+   "numbers": {
+    "power_pct": 10.0
+   },
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "bo_lang_gu_trait.rs",
+    "on_ally_after_skill_damage",
+    "get_power_percent_delta"
+   ]
+  },
+  "指挥家": {
+   "tags": [
+    "on_switch"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "zhi_hui_jia_trait.rs",
+    "on_counter_success",
+    "get_conditional_stat_bonus"
+   ]
+  },
+  "振奋虫心": {
+   "tags": [
+    "team_support"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "zhen_fen_chong_xin_trait.rs",
+    "on_after_skill_damage/add_devotion"
+   ]
+  },
+  "挺起胸脯": {
+   "tags": [
+    "cost_reduce",
+    "damage_up",
+    "hazard_interaction"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "ting_qi_xiong_pu_trait.rs",
+    "get_power_modifier",
+    "POWER_BONUS=0.5"
+   ]
+  },
+  "捉迷藏": {
+   "tags": [
+    "cost_reduce",
+    "status_interaction",
+    "weather_set"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [
+    {
+     "kind": "enemy_status_stacks",
+     "subject": "enemy",
+     "value": "freeze"
+    },
+    {
+     "kind": "weather",
+     "subject": "field",
+     "value": ""
+    }
+   ],
+   "readiness": "needs_setup",
+   "role": "payoff",
+   "anchors": [
+    "zhuo_mi_cang_trait.rs",
+    "on_opponent_status_applied",
+    "apply_freeze_cost",
+    "COST_DELTA=1"
+   ]
+  },
+  "换碟": {
+   "tags": [
+    "damage_up"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "huan_die_trait.rs",
+    "get_fixed_power_modifier/get_granted_qiao_bian_scope"
+   ]
+  },
+  "搜刮": {
+   "tags": [
+    "on_switch"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "sou_gua_trait.rs",
+    "on_opponent_skill_used_from_bench/get_conditional_stat_bonus"
+   ]
+  },
+  "散热": {
+   "tags": [
+    "energy_gain",
+    "team_support"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [
+    {
+     "kind": "ally_skill_type",
+     "subject": "ally",
+     "value": "fire"
+    }
+   ],
+   "readiness": "needs_setup",
+   "role": "support",
+   "anchors": [
+    "san_re_trait.rs",
+    "on_ally_after_skill_damage",
+    "initial_energy"
+   ]
+  },
+  "整点报时": {
+   "tags": [
+    "trait_unknown"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "zheng_dian_bao_shi_trait.rs",
+    "on_turn_end"
+   ]
+  },
+  "斗技": {
+   "tags": [
+    "damage_up",
+    "on_switch"
+   ],
+   "numbers": {
+    "power_bonus_per_stack": 20.0
+   },
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "dou_ji_trait.rs",
+    "on_counter_success",
+    "get_fixed_power_modifier"
+   ]
+  },
+  "无差别过滤": {
+   "tags": [
+    "multi_hit"
+   ],
+   "numbers": {},
+   "conditional": false,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "wu_cha_bie_guo_lv_trait.rs",
+    "get_hit_count",
+    "trait_aware_hooks.rs get_hit_count"
+   ]
+  },
+  "无忧无虑": {
+   "tags": [
+    "status_immune"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "wu_you_wu_lv_trait.rs",
+    "无钩子覆写"
+   ]
+  },
+  "旧玩具": {
+   "tags": [
+    "on_switch",
+    "team_support"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "jiu_wan_ju_trait.rs",
+    "on_switch_in",
+    "get_conditional_stat_bonus_with_state"
+   ]
+  },
+  "星地善良": {
+   "tags": [
+    "on_switch",
+    "team_support"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "xing_di_shan_liang_trait.rs",
+    "should_switch_in_at_turn_end"
+   ]
+  },
+  "暴食": {
+   "tags": [
+    "on_switch"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "bao_shi_trait.rs",
+    "on_switch_in",
+    "check_swift"
+   ]
+  },
+  "最好的伙伴": {
+   "tags": [
+    "damage_up",
+    "energy_gain",
+    "on_switch",
+    "super_effective_synergy"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "zui_hao_de_huo_ban_trait.rs",
+    "on_after_skill_damage",
+    "get_conditional_stat_bonus"
+   ]
+  },
+  "月光审判": {
+   "tags": [
+    "damage_up"
+   ],
+   "numbers": {
+    "power_pct": 100.0
+   },
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "yue_guang_shen_pan_trait.rs",
+    "get_power_percent_delta"
+   ]
+  },
+  "月牙雪糕": {
+   "tags": [
+    "hazard_interaction",
+    "status_interaction"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [
+    {
+     "kind": "enemy_status_stacks",
+     "subject": "enemy",
+     "value": "freeze"
+    },
+    {
+     "kind": "enemy_mark_stacks",
+     "subject": "enemy",
+     "value": ""
+    }
+   ],
+   "readiness": "needs_setup",
+   "role": "payoff",
+   "anchors": [
+    "yue_ya_xue_gao_trait.rs",
+    "on_before_skill_damage",
+    "add_mark"
+   ]
+  },
+  "月相": {
+   "tags": [
+    "damage_up",
+    "recovery",
+    "status_interaction"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [
+    {
+     "kind": "enemy_status_stacks",
+     "subject": "enemy",
+     "value": "poison"
+    },
+    {
+     "kind": "enemy_status_stacks",
+     "subject": "enemy",
+     "value": "burn"
+    }
+   ],
+   "readiness": "needs_setup",
+   "role": "payoff",
+   "anchors": [
+    "yue_xiang_trait.rs",
+    "on_opponent_status_tick",
+    "OVERHEAL_RATIO_PER_STACK"
+   ]
+  },
+  "有求必应": {
+   "tags": [
+    "trait_unknown"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "you_qiu_bi_ying_trait.rs",
+    "get_extra_choice_to_trigger/should_cooldown_skill"
+   ]
+  },
+  "木桶戏法": {
+   "tags": [
+    "damage_up",
+    "team_support"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "mu_tong_xi_fa_trait.rs",
+    "on_switch_out",
+    "set_pet_concealed"
+   ]
+  },
+  "机械变式": {
+   "tags": [
+    "cost_reduce",
+    "on_switch"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "ji_xie_bian_shi_trait.rs",
+    "on_after_transmission",
+    "add_mechanical_variant_reduction"
+   ]
+  },
+  "构装契约者": {
+   "tags": [
+    "bulk_up"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "gou_zhuang_qi_yue_zhe_trait.rs",
+    "get_conditional_stat_bonus_with_state"
+   ]
+  },
+  "正位宝剑": {
+   "tags": [
+    "trait_unknown"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "zheng_wei_bao_jian_trait.rs",
+    "is_skill_slot_disabled"
+   ]
+  },
+  "毒牙": {
+   "tags": [
+    "status_interaction"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [
+    {
+     "kind": "enemy_status_stacks",
+     "subject": "enemy",
+     "value": "poison"
+    }
+   ],
+   "readiness": "needs_setup",
+   "role": "payoff",
+   "anchors": [
+    "du_ya_trait.rs",
+    "on_opponent_status_applied"
+   ]
+  },
+  "毒腺": {
+   "tags": [
+    "status_interaction"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "du_xian_trait.rs",
+    "on_after_skill_damage"
+   ]
+  },
+  "毒蘑菇": {
+   "tags": [
+    "energy_gain"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "du_mo_gu_trait.rs",
+    "on_turn_end",
+    "ENERGY_STEAL=1"
+   ]
+  },
+  "氧循环": {
+   "tags": [
+    "recovery"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [
+    {
+     "kind": "ally_skill_type",
+     "subject": "ally",
+     "value": "grass"
+    }
+   ],
+   "readiness": "needs_setup",
+   "role": "payoff",
+   "anchors": [
+    "oxygen_cycle_trait.rs",
+    "on_after_skill_damage",
+    "HEAL_RATIO=0.10"
+   ]
+  },
+  "水翼推进": {
+   "tags": [
+    "cost_reduce",
+    "on_switch",
+    "team_support"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [
+    {
+     "kind": "ally_skill_type",
+     "subject": "ally",
+     "value": "water"
+    }
+   ],
+   "readiness": "needs_setup",
+   "role": "support",
+   "anchors": [
+    "shui_yi_tui_jin_trait.rs",
+    "on_ally_after_skill_damage",
+    "is_permanent"
+   ]
+  },
+  "水翼飞升": {
+   "tags": [
+    "cost_reduce",
+    "damage_up",
+    "on_switch",
+    "team_support"
+   ],
+   "numbers": {
+    "power_bonus": 0.3,
+    "power_pct": 30.0
+   },
+   "conditional": true,
+   "conditions": [
+    {
+     "kind": "ally_skill_type",
+     "subject": "ally",
+     "value": "water"
+    }
+   ],
+   "readiness": "needs_setup",
+   "role": "payoff",
+   "anchors": [
+    "shui_yi_fei_sheng_trait.rs",
+    "on_ally_after_skill_damage",
+    "get_power_modifier"
+   ]
+  },
+  "泛音列": {
+   "tags": [
+    "cost_reduce",
+    "on_switch"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "fan_yin_lie_trait.rs",
+    "on_after_skill_damage",
+    "on_turn_end",
+    "attackCostIncrease"
+   ]
+  },
+  "洁癖": {
+   "tags": [
+    "trait_unknown"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "jie_pi_trait.rs",
+    "on_switch_out",
+    "transfer_buffs"
+   ]
+  },
+  "洄游": {
+   "tags": [
+    "cost_reduce"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "hui_you_trait.rs",
+    "on_enter_charging_state"
+   ]
+  },
+  "流沙统治者": {
+   "tags": [
+    "speed_up",
+    "weather_set"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "liu_sha_tong_zhi_zhe_trait.rs",
+    "get_conditional_stat_bonus_with_state"
+   ]
+  },
+  "浪潮": {
+   "tags": [
+    "cost_reduce",
+    "on_switch"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [
+    {
+     "kind": "ally_skill_type",
+     "subject": "ally",
+     "value": "water"
+    }
+   ],
+   "readiness": "needs_setup",
+   "role": "support",
+   "anchors": [
+    "lang_chao_trait.rs",
+    "on_after_skill_damage"
+   ]
+  },
+  "浸润": {
+   "tags": [
+    "cost_reduce"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [
+    {
+     "kind": "ally_skill_type",
+     "subject": "ally",
+     "value": "water"
+    }
+   ],
+   "readiness": "needs_setup",
+   "role": "payoff",
+   "anchors": [
+    "jin_run_trait.rs",
+    "on_after_skill_damage"
+   ]
+  },
+  "涂鸦": {
+   "tags": [
+    "damage_up"
+   ],
+   "numbers": {
+    "power_pct": 50.0
+   },
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "tu_ya_trait.rs",
+    "get_power_modifier",
+    "POWER_BONUS=0.5"
+   ]
+  },
+  "消波块": {
+   "tags": [
+    "cost_reduce"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "xiao_bo_kuai_trait.rs",
+    "get_self_cost_increase",
+    "water_skill_count"
+   ]
+  },
+  "淬炼火": {
+   "tags": [
+    "team_support"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [
+    {
+     "kind": "ally_skill_type",
+     "subject": "ally",
+     "value": "fire"
+    }
+   ],
+   "readiness": "needs_setup",
+   "role": "payoff",
+   "anchors": [
+    "cui_lian_huo_trait.rs",
+    "on_ally_after_skill_damage",
+    "get_conditional_stat_bonus_with_state"
+   ]
+  },
+  "深层氧循环": {
+   "tags": [
+    "damage_up",
+    "recovery"
+   ],
+   "numbers": {
+    "heal_pct": 15.0
+   },
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "deep_oxygen_cycle_trait.rs",
+    "on_after_skill_damage"
+   ]
+  },
+  "渗透": {
+   "tags": [
+    "bulk_up",
+    "on_switch",
+    "team_support"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "shen_tou_trait.rs",
+    "on_ally_after_skill_damage",
+    "get_conditional_stat_bonus"
+   ]
+  },
+  "渴求": {
+   "tags": [
+    "on_switch"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "ke_qiu_trait.rs",
+    "on_switch_in",
+    "LIFE_STEAL_RATE_PER_STACK=0.5"
+   ]
+  },
+  "游弋": {
+   "tags": [
+    "bulk_up"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "you_yi_trait.rs",
+    "can_use_any_skill_while_charging/get_conditional_stat_bonus"
+   ]
+  },
+  "溶解扩散": {
+   "tags": [
+    "on_switch",
+    "status_interaction"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [
+    {
+     "kind": "enemy_status_stacks",
+     "subject": "enemy",
+     "value": "poison"
+    },
+    {
+     "kind": "ally_skill_type",
+     "subject": "ally",
+     "value": "water"
+    },
+    {
+     "kind": "ally_skill_type",
+     "subject": "ally",
+     "value": "poison"
+    }
+   ],
+   "readiness": "needs_setup",
+   "role": "payoff",
+   "anchors": [
+    "rong_jie_kuo_san_trait.rs",
+    "on_switch_in",
+    "on_after_skill_damage"
+   ]
+  },
+  "溶解腐蚀": {
+   "tags": [
+    "on_switch",
+    "status_interaction"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [
+    {
+     "kind": "ally_skill_type",
+     "subject": "ally",
+     "value": "water"
+    },
+    {
+     "kind": "ally_skill_type",
+     "subject": "ally",
+     "value": "poison"
+    }
+   ],
+   "readiness": "needs_setup",
+   "role": "support",
+   "anchors": [
+    "rong_jie_fu_shi_trait.rs",
+    "on_switch_in",
+    "on_after_skill_damage"
+   ]
+  },
+  "滋养": {
+   "tags": [
+    "damage_up",
+    "energy_gain",
+    "recovery",
+    "super_effective_synergy"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "zi_yang_trait.rs",
+    "on_after_skill_damage/get_conditional_stat_bonus_with_state"
+   ]
+  },
+  "滴眼液": {
+   "tags": [
+    "damage_up",
+    "recovery",
+    "weather_set"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [
+    {
+     "kind": "ally_skill_type",
+     "subject": "ally",
+     "value": "water"
+    },
+    {
+     "kind": "weather",
+     "subject": "field",
+     "value": ""
+    }
+   ],
+   "readiness": "needs_setup",
+   "role": "support",
+   "anchors": [
+    "di_yan_ye_trait.rs",
+    "on_after_skill_damage",
+    "LIFE_STEAL_RATIO=0.5"
+   ]
+  },
+  "灰色肖像": {
+   "tags": [
+    "trait_unknown"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "hui_se_xiao_xiang_trait.rs",
+    "on_after_skill_damage",
+    "amplify_negative_buffs"
+   ]
+  },
+  "灵魂灼伤": {
+   "tags": [
+    "status_interaction"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "ling_hun_zhuo_shang_trait.rs",
+    "on_after_skill_damage",
+    "BURN_ON_ICE=4",
+    "FREEZE_ON_FIRE=2"
+   ]
+  },
+  "点燃": {
+   "tags": [
+    "damage_up",
+    "energy_gain",
+    "recovery",
+    "super_effective_synergy"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "dian_ran_trait.rs",
+    "on_after_skill_damage/get_conditional_stat_bonus_with_state"
+   ]
+  },
+  "热成像": {
+   "tags": [
+    "damage_up",
+    "status_immune"
+   ],
+   "numbers": {
+    "power_pct": 100.0
+   },
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "re_cheng_xiang_trait.rs",
+    "get_power_modifier",
+    "last_turn_used_skill_types"
+   ]
+  },
+  "焰色反应": {
+   "tags": [
+    "status_interaction"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "yan_se_fan_ying_trait.rs",
+    "on_burn_tick"
+   ]
+  },
+  "煤渣草": {
+   "tags": [
+    "damage_up",
+    "status_interaction"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "mei_zha_cao_trait.rs",
+    "on_burn_tick"
+   ]
+  },
+  "爆燃": {
+   "tags": [
+    "on_switch"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [
+    {
+     "kind": "ally_skill_type",
+     "subject": "ally",
+     "value": "fire"
+    }
+   ],
+   "readiness": "needs_setup",
+   "role": "support",
+   "anchors": [
+    "bao_ran_trait.rs",
+    "on_after_skill_damage",
+    "is_permanent"
+   ]
+  },
+  "爆裂玉米": {
+   "tags": [
+    "bulk_up",
+    "recovery",
+    "status_interaction"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "enabler",
+   "anchors": [
+    "bao_lie_yu_mi_trait.rs",
+    "on_after_skill_damage"
+   ]
+  },
+  "特殊清洁场景": {
+   "tags": [
+    "hazard_interaction",
+    "team_support"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "te_shu_qing_jie_chang_jing_trait.rs",
+    "on_turn_end"
+   ]
+  },
+  "狂欢开始": {
+   "tags": [
+    "super_effective_synergy"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "kuang_huan_kai_shi_trait.rs",
+    "on_switch_in/get_type_modifier_override"
+   ]
+  },
+  "猫精灵的礼物": {
+   "tags": [
+    "on_switch",
+    "team_support"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "mao_jing_ling_de_li_wu_trait.rs",
+    "on_switch_in",
+    "count_complete_choice_uses",
+    "ATTACK_BONUS_PER_USE=0.4"
+   ]
+  },
+  "王子的诺言": {
+   "tags": [
+    "cost_reduce"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "wang_zi_de_nuo_yan_trait.rs",
+    "on_stat_buff_gained",
+    "on_stat_buff_lost",
+    "costReduction"
+   ]
+  },
+  "珊瑚骨": {
+   "tags": [
+    "cost_reduce",
+    "on_switch",
+    "team_support"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "shan_hu_gu_trait.rs",
+    "on_opponent_switch_out"
+   ]
+  },
+  "生物电": {
+   "tags": [
+    "cost_reduce",
+    "on_switch"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "sheng_wu_dian_trait.rs",
+    "on_switch_in/on_after_skill_damage"
+   ]
+  },
+  "生物碱": {
+   "tags": [
+    "status_interaction"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [
+    {
+     "kind": "ally_skill_type",
+     "subject": "ally",
+     "value": "grass"
+    }
+   ],
+   "readiness": "needs_setup",
+   "role": "support",
+   "anchors": [
+    "sheng_wu_jian_trait.rs",
+    "on_after_skill_damage"
+   ]
+  },
+  "生长": {
+   "tags": [
+    "recovery"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "sheng_zhang_trait.rs",
+    "on_turn_end",
+    "HEAL_RATIO=0.12"
+   ]
+  },
+  "电子音乐": {
+   "tags": [
+    "hazard_interaction",
+    "weather_set"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [
+    {
+     "kind": "ally_skill_type",
+     "subject": "ally",
+     "value": "electric"
+    },
+    {
+     "kind": "weather",
+     "subject": "field",
+     "value": ""
+    }
+   ],
+   "readiness": "needs_setup",
+   "role": "support",
+   "anchors": [
+    "dian_zi_yin_yue_trait.rs",
+    "on_after_skill_damage",
+    "add_mark"
+   ]
+  },
+  "电流刺激": {
+   "tags": [
+    "damage_up"
+   ],
+   "numbers": {},
+   "conditional": false,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "dian_liu_ci_ji_trait.rs",
+    "grants_burst",
+    "get_fixed_power_modifier",
+    "BURST_POWER_BONUS=40"
+   ]
+  },
+  "留学生": {
+   "tags": [
+    "trait_unknown"
+   ],
+   "numbers": {},
+   "conditional": false,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "liu_xue_sheng_trait.rs",
+    "get_self_cost_increase"
+   ]
+  },
+  "盗魂铃": {
+   "tags": [
+    "energy_gain",
+    "on_switch"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "dao_hun_ling_trait.rs",
+    "initial_energy",
+    "on_opponent_skill_used_from_bench",
+    "effect_context.rs gain_energy"
+   ]
+  },
+  "盘根木": {
+   "tags": [
+    "on_switch",
+    "recovery"
+   ],
+   "numbers": {
+    "heal_pct": 10.0
+   },
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "pan_gen_mu_trait.rs",
+    "initial_hp_percent/on_ally_after_skill_damage"
+   ]
+  },
+  "盛宴": {
+   "tags": [
+    "trait_unknown"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "sheng_yan_trait.rs",
+    "on_energy_shortfall"
+   ]
+  },
+  "目空": {
+   "tags": [
+    "damage_up"
+   ],
+   "numbers": {
+    "power_pct": 25.0
+   },
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "mu_kong_trait.rs",
+    "get_power_percent_delta",
+    "POWER_BONUS=0.25"
+   ]
+  },
+  "盲从": {
+   "tags": [
+    "cost_reduce"
+   ],
+   "numbers": {},
+   "conditional": false,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "mang_cong_trait.rs",
+    "get_self_cost_increase"
+   ]
+  },
+  "盲拧": {
+   "tags": [
+    "trait_unknown"
+   ],
+   "numbers": {},
+   "conditional": false,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "mang_ning_trait.rs",
+    "on_pre_transmission",
+    "shuffle_skill_slots",
+    "get_self_cost_increase"
+   ]
+  },
+  "相争": {
+   "tags": [
+    "trait_unknown"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "xiang_zheng_trait.rs",
+    "get_priority_modifier"
+   ]
+  },
+  "瞳中倒影": {
+   "tags": [
+    "on_switch",
+    "team_support"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "tong_zhong_dao_ying_trait.rs",
+    "on_switch_out",
+    "on_opponent_switch_out",
+    "on_ally_switch_out",
+    "swap_hp_ratio"
+   ]
+  },
+  "石天平": {
+   "tags": [
+    "cost_reduce"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "shi_tian_ping_trait.rs",
+    "on_after_skill_damage"
+   ]
+  },
+  "石头大餐": {
+   "tags": [
+    "trait_unknown"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "shi_tou_da_can_trait.rs",
+    "on_energy_shortfall"
+   ]
+  },
+  "破空": {
+   "tags": [
+    "damage_up"
+   ],
+   "numbers": {
+    "power_pct": 75.0
+   },
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "po_kong_trait.rs",
+    "get_power_modifier",
+    "POWER_BONUS=0.75"
+   ]
+  },
+  "碰瓷": {
+   "tags": [
+    "trait_unknown"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [
+    {
+     "kind": "ally_skill_type",
+     "subject": "ally",
+     "value": "dark"
+    }
+   ],
+   "readiness": "needs_setup",
+   "role": "payoff",
+   "anchors": [
+    "peng_ci_trait.rs",
+    "on_after_skill_damage",
+    "ENERGY_LOSS=2"
+   ]
+  },
+  "秋收": {
+   "tags": [
+    "trait_unknown"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "no_trait.rs",
+    "impl Trait for NoTrait（空）",
+    "trait_registry.rs"
+   ]
+  },
+  "稀兽花宝": {
+   "tags": [
+    "bulk_up",
+    "damage_up",
+    "energy_gain",
+    "on_switch",
+    "speed_down",
+    "speed_up",
+    "status_interaction"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "xi_shou_hua_bao_trait.rs",
+    "on_switch_in",
+    "get_bloodline_element"
+   ]
+  },
+  "穹顶之下": {
+   "tags": [
+    "hazard_interaction"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "qiong_ding_zhi_xia_trait.rs",
+    "on_before_skill_damage",
+    "clear_all_marks",
+    "add_mark"
+   ]
+  },
+  "系统发育": {
+   "tags": [
+    "energy_gain"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "xi_tong_fa_yu_trait.rs",
+    "on_energy_gained",
+    "on_healed",
+    "heal_by_pet_idx"
+   ]
+  },
+  "绒粉星光": {
+   "tags": [
+    "damage_up"
+   ],
+   "numbers": {
+    "power_pct": 100.0
+   },
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "rong_fen_xing_guang_trait.rs",
+    "get_power_percent_delta"
+   ]
+  },
+  "结晶水": {
+   "tags": [
+    "energy_gain",
+    "on_switch",
+    "team_support"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "jie_jing_shui_trait.rs",
+    "initial_energy",
+    "on_switch_in",
+    "get_skill_type_use_count"
+   ]
+  },
+  "绝对秩序": {
+   "tags": [
+    "bulk_up"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "absolute_order_trait.rs",
+    "get_incoming_damage_modifier",
+    "DAMAGE_REDUCE_MODIFIER=0.5"
+   ]
+  },
+  "缩壳": {
+   "tags": [
+    "cost_reduce",
+    "on_switch"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "shell_tuck_trait.rs",
+    "get_self_cost_increase",
+    "COST_REDUCTION=2"
+   ]
+  },
+  "美拉德反应": {
+   "tags": [
+    "on_switch",
+    "status_immune"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "mei_la_de_fan_ying_trait.rs",
+    "on_switch_out/set_inherited_switch_in_buff"
+   ]
+  },
+  "翻垃圾桶": {
+   "tags": [
+    "cost_reduce",
+    "on_switch"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "fan_la_ji_tong_trait.rs",
+    "on_switch_in",
+    "fill_empty_skill_slots",
+    "get_last_used_skill_of"
+   ]
+  },
+  "翼轴": {
+   "tags": [
+    "energy_gain",
+    "on_switch"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "yi_zhou_trait.rs",
+    "on_switch_in",
+    "check_swift",
+    "get_transmission_overrides"
+   ]
+  },
+  "耐活王": {
+   "tags": [
+    "recovery",
+    "status_interaction"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "nai_huo_wang_trait.rs",
+    "on_opponent_status_tick",
+    "ctx.heal"
+   ]
+  },
+  "腐植循环": {
+   "tags": [
+    "energy_gain",
+    "recovery"
+   ],
+   "numbers": {
+    "heal_pct": 5.0
+   },
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "fu_zhi_xun_huan_trait.rs",
+    "on_energy_gained",
+    "HEAL_RATIO_PER_ENERGY=0.05"
+   ]
+  },
+  "腾挪": {
+   "tags": [
+    "trait_unknown"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "teng_nuo_trait.rs",
+    "on_counter_success",
+    "apply_evolution_transform"
+   ]
+  },
+  "自由飘": {
+   "tags": [
+    "multi_hit",
+    "on_switch"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "zi_you_piao_trait.rs",
+    "get_hit_count",
+    "EXTRA_HITS_PER_MOE=2"
+   ]
+  },
+  "花精灵": {
+   "tags": [
+    "team_support"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "hua_jing_ling_trait.rs",
+    "on_turn_end",
+    "grant_random_devotion"
+   ]
+  },
+  "茶多酚": {
+   "tags": [
+    "on_switch",
+    "recovery",
+    "status_immune",
+    "status_interaction"
+   ],
+   "numbers": {
+    "heal_pct": 20.0
+   },
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "cha_duo_fen_trait.rs",
+    "on_switch_out/set_inherited_switch_in_buff"
+   ]
+  },
+  "草木苏醒时": {
+   "tags": [
+    "energy_gain",
+    "on_switch",
+    "recovery"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "cao_mu_su_xing_shi_trait.rs",
+    "on_energy_gained/on_after_skill_damage/get_conditional_stat_bonus_with_state"
+   ]
+  },
+  "莫比乌斯": {
+   "tags": [
+    "energy_gain",
+    "recovery"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "mo_bi_wu_si_trait.rs",
+    "on_turn_end",
+    "ENERGY_GAIN=10"
+   ]
+  },
+  "营养液泡": {
+   "tags": [
+    "on_switch"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "ying_yang_ye_pao_trait.rs",
+    "on_stat_buff_gained"
+   ]
+  },
+  "蒸汽膨胀": {
+   "tags": [
+    "damage_up",
+    "on_switch",
+    "team_support"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [
+    {
+     "kind": "ally_skill_type",
+     "subject": "ally",
+     "value": "fire"
+    }
+   ],
+   "readiness": "needs_setup",
+   "role": "support",
+   "anchors": [
+    "zheng_qi_peng_zhang_trait.rs",
+    "on_ally_after_skill_damage",
+    "get_fixed_power_modifier"
+   ]
+  },
+  "蒸汽革命": {
+   "tags": [
+    "damage_up",
+    "on_switch",
+    "team_support"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "zheng_qi_ge_ming_trait.rs",
+    "on_switch_in",
+    "get_fixed_power_modifier",
+    "get_conditional_stat_bonus_with_state"
+   ]
+  },
+  "蓄电池": {
+   "tags": [
+    "on_switch"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "xu_dian_chi_trait.rs",
+    "on_switch_in/on_switch_out/get_conditional_stat_bonus"
+   ]
+  },
+  "虚假宝箱": {
+   "tags": [
+    "on_switch"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "xu_jia_bao_xiang_trait.rs",
+    "on_faint"
+   ]
+  },
+  "虫群突袭": {
+   "tags": [
+    "team_support"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "chong_qun_tu_xi_trait.rs",
+    "get_conditional_stat_bonus"
+   ]
+  },
+  "虫群鼓舞": {
+   "tags": [
+    "on_switch",
+    "team_support"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "chong_qun_gu_wu_trait.rs",
+    "on_switch_in",
+    "get_conditional_stat_bonus"
+   ]
+  },
+  "蚀刻": {
+   "tags": [
+    "hazard_interaction",
+    "status_interaction"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [
+    {
+     "kind": "enemy_status_stacks",
+     "subject": "enemy",
+     "value": "poison"
+    },
+    {
+     "kind": "enemy_mark_stacks",
+     "subject": "enemy",
+     "value": ""
+    }
+   ],
+   "readiness": "needs_setup",
+   "role": "payoff",
+   "anchors": [
+    "shi_ke_trait.rs",
+    "on_turn_end",
+    "consume_status_stacks",
+    "POISON_PER_MARK=2"
+   ]
+  },
+  "血型吸引": {
+   "tags": [
+    "damage_up"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "xue_xing_xi_yin_trait.rs",
+    "get_fixed_power_modifier"
+   ]
+  },
+  "衡量": {
+   "tags": [
+    "on_switch"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "heng_liang_trait.rs",
+    "on_switch_in",
+    "on_opponent_stat_buff_gained",
+    "copy_positive_buffs",
+    "copy_buff_by_label"
+   ]
+  },
+  "裁决": {
+   "tags": [
+    "damage_up",
+    "energy_gain",
+    "recovery",
+    "super_effective_synergy"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "cai_jue_trait.rs",
+    "on_after_skill_damage/get_conditional_stat_bonus_with_state"
+   ]
+  },
+  "观星": {
+   "tags": [
+    "damage_up",
+    "hazard_interaction"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [
+    {
+     "kind": "enemy_mark_stacks",
+     "subject": "enemy",
+     "value": ""
+    }
+   ],
+   "readiness": "needs_setup",
+   "role": "payoff",
+   "anchors": [
+    "guan_xing_trait.rs",
+    "get_power_percent_delta",
+    "POWER_BONUS_PER_STACK=0.20"
+   ]
+  },
+  "警惕": {
+   "tags": [
+    "trait_unknown"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "jing_ti_trait.rs",
+    "should_force_switch_at_turn_end"
+   ]
+  },
+  "诅咒": {
+   "tags": [
+    "hazard_interaction",
+    "multi_hit"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "zu_zhou_trait.rs",
+    "on_after_taking_damage_mut",
+    "MarkType::DarkSurge"
+   ]
+  },
+  "诈死": {
+   "tags": [
+    "trait_unknown"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "zha_si_trait.rs",
+    "get_life_loss_reduction_on_faint"
+   ]
+  },
+  "贪得无厌": {
+   "tags": [
+    "multi_hit",
+    "on_switch",
+    "recovery"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "tan_de_wu_yan_trait.rs",
+    "on_switch_in",
+    "on_healed",
+    "get_conditional_stat_bonus_with_state"
+   ]
+  },
+  "贪心算法": {
+   "tags": [
+    "status_interaction"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "tan_xin_suan_fa_trait.rs",
+    "get_transmission_overrides/on_after_skill_damage"
+   ]
+  },
+  "起飞加速": {
+   "tags": [
+    "on_switch"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "qi_fei_jia_su_trait.rs",
+    "get_priority_modifier",
+    "on_after_skill_damage"
+   ]
+  },
+  "超级电池": {
+   "tags": [
+    "on_switch"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "chao_ji_dian_chi_trait.rs",
+    "on_switch_in/get_conditional_stat_bonus"
+   ]
+  },
+  "超负荷": {
+   "tags": [
+    "cost_reduce",
+    "on_switch"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "chao_fu_trait.rs",
+    "grants_burst",
+    "on_burst_triggered",
+    "costIncrease"
+   ]
+  },
+  "身经百练": {
+   "tags": [
+    "damage_up",
+    "on_switch",
+    "team_support"
+   ],
+   "numbers": {
+    "power_pct": 20.0
+   },
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "shen_jing_bai_lian_trait.rs",
+    "on_ally_counter_success",
+    "get_power_percent_delta"
+   ]
+  },
+  "迎宾": {
+   "tags": [
+    "on_switch",
+    "team_support"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "ying_bin_trait.rs",
+    "on_switch_out",
+    "on_opponent_switch_out",
+    "on_ally_switch_out",
+    "add_moe_stacks_by_pet_idx"
+   ]
+  },
+  "连续负荷": {
+   "tags": [
+    "on_switch"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "lian_xu_fu_he_trait.rs",
+    "on_switch_in",
+    "add_trait_buff",
+    "skill_phase_resolver burst_extend"
+   ]
+  },
+  "逐魂鸟": {
+   "tags": [
+    "cost_reduce",
+    "status_immune"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "zhu_hun_niao_trait.rs",
+    "get_incoming_damage_modifier"
+   ]
+  },
+  "野性感官": {
+   "tags": [
+    "trait_unknown"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "ye_xing_gan_guan_trait.rs",
+    "on_counter_success",
+    "get_priority_modifier",
+    "on_after_skill_damage"
+   ]
+  },
+  "铃兰晚钟": {
+   "tags": [
+    "on_switch",
+    "self_damage"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "ling_lan_wan_zhong_trait.rs",
+    "on_switch_in",
+    "take_damage_by_pet_idx"
+   ]
+  },
+  "铭记于月亮": {
+   "tags": [
+    "damage_up"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "ming_ji_yu_yue_liang_trait.rs",
+    "on_after_skill_damage",
+    "add_stolen_trait",
+    "damage_current_pet"
+   ]
+  },
+  "长久保存制法": {
+   "tags": [
+    "energy_gain"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "chang_jiu_bao_cun_zhi_fa_trait.rs",
+    "get_granted_skill_choice",
+    "apply_granted_choice_status_effect",
+    "STEAL_AMOUNT=3"
+   ]
+  },
+  "防过载保护": {
+   "tags": [
+    "on_switch"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "fang_guo_zai_bao_hu_trait.rs",
+    "should_force_switch_after_action"
+   ]
+  },
+  "陨落": {
+   "tags": [
+    "trait_unknown"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "yun_luo_trait.rs",
+    "get_turn_end_trigger_count_modifier"
+   ]
+  },
+  "顺风": {
+   "tags": [
+    "damage_up"
+   ],
+   "numbers": {
+    "power_pct": 50.0
+   },
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "shun_feng_trait.rs",
+    "get_power_modifier",
+    "POWER_BONUS=0.5"
+   ]
+  },
+  "预警": {
+   "tags": [
+    "damage_up",
+    "speed_up"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "yu_jing_trait.rs",
+    "on_turn_start"
+   ]
+  },
+  "风速仪": {
+   "tags": [
+    "hazard_interaction",
+    "on_switch"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "feng_su_yi_trait.rs",
+    "on_turn_end",
+    "drain_transmission_marks",
+    "add_mark(Wind)"
+   ]
+  },
+  "飓风": {
+   "tags": [
+    "on_switch",
+    "team_support"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "ju_feng_trait.rs",
+    "on_switch_in",
+    "check_swift",
+    "get_life_loss_reduction_on_faint"
+   ]
+  },
+  "高浓生物碱": {
+   "tags": [
+    "status_interaction"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [
+    {
+     "kind": "ally_skill_type",
+     "subject": "ally",
+     "value": "grass"
+    }
+   ],
+   "readiness": "needs_setup",
+   "role": "support",
+   "anchors": [
+    "gao_nong_sheng_wu_jian_trait.rs",
+    "on_after_skill_damage"
+   ]
+  },
+  "魔术帽": {
+   "tags": [
+    "trait_unknown"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "mo_shu_mao_trait.rs",
+    "get_granted_qiao_bian_scope"
+   ]
+  },
+  "鼓气": {
+   "tags": [
+    "bulk_up",
+    "on_switch"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "gu_qi_trait.rs",
+    "on_after_skill_damage/get_conditional_stat_bonus"
+   ]
+  },
+  "齐鸣": {
+   "tags": [
+    "damage_up"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [],
+   "readiness": "ready",
+   "role": "support",
+   "anchors": [
+    "qi_ming_trait.rs",
+    "get_fixed_power_modifier"
+   ]
+  },
+  "恶龙的奢望": {
+   "tags": [
+    "dynamic_level"
+   ],
+   "numbers": {},
+   "conditional": true,
+   "conditions": [
+    {
+     "kind": "turn_end",
+     "subject": "self",
+     "value": "level"
+    }
+   ],
+   "readiness": "ready",
+   "role": "payoff",
+   "anchors": []
+  }
+ },
+ "missing": [
+  "储备金",
+  "剪影",
+  "吐水",
+  "圣龙的守护",
+  "圣龙的心愿",
+  "换牙",
+  "正模标本",
+  "沙滩节拍",
+  "深层侵蚀",
+  "游戏的本质",
+  "烈冰钻",
+  "环天顶弧",
+  "虫草多糖",
+  "银头寸",
+  "高吹雪"
+ ]
+}

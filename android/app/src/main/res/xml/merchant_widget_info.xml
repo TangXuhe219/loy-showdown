@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 远行商人小部件 provider 配置（2026-08-07）。
+     updatePeriodMillis=1800000（30 分钟，Android 系统下限）：
+     小部件刷新以「事件驱动 + 手动 + App 打开推送」为主，周期刷新仅兜底。
+     widgetCategory=home_screen：仅桌面（不占锁屏）。
+     previewLayout 指向实际布局：Android 12+ 桌面添加预览显示真实外观。 -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="180dp"
+    android:minHeight="90dp"
+    android:targetCellWidth="3"
+    android:targetCellHeight="2"
+    android:updatePeriodMillis="1800000"
+    android:initialLayout="@layout/widget_merchant"
+    android:previewLayout="@layout/widget_merchant"
+    android:resizeMode="horizontal|vertical"
+    android:widgetCategory="home_screen"
+    android:description="@string/merchant_widget_description" />

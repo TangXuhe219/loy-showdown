@@ -1,0 +1,31 @@
+{
+  "schema": "named_form_confirmations_v1",
+  "date": "2026-10-07",
+  "source": "用户人工看图裁定（对照板 exports/named_form_confirm_board.png 23 格，基于 ml_avatar_pack_v2/audit/named_only_manifest.csv 顺序编号 #1~#23）",
+  "note": "label_file 为 ml_avatar_pack_v2/images_named_only 内文件名；form_id 为升格目标；indistinguishable=多形态共用同一小头像，人工无法按图分辨形态，不得作为 form 级训练样本。命名错配记录：#12 标'暮风隐者默认图'实为蓬叶虫·金黄的样子(215)；#19 标'钻石蜗默认图'实为矿晶虫本体(83)；#15 蹦蹦果默认图=蹦蹦种子·海神球(135，家族球形态共用)；#21/#22 香草甜甜图=脆筒甜甜本体(365，家族前一阶)。",
+  "confirmations": [
+    {"slot": 1,  "label_file": "e0039.webp", "registered_name": "刺轮砣",   "form_id": 378},
+    {"slot": 2,  "label_file": "e0044.webp", "registered_name": "加油蟹",   "form_id": 516},
+    {"slot": 3,  "label_file": "e0176.webp", "registered_name": "岚鸟",     "form_id": 51},
+    {"slot": 4,  "label_file": "e0220.webp", "registered_name": "晶石蜗",   "form_id": 85},
+    {"slot": 5,  "label_file": "e0449.webp", "registered_name": "遁地鼠",   "form_id": 429},
+    {"slot": 6,  "label_file": "e0451.webp", "registered_name": "遁鼠",     "form_id": 427},
+    {"slot": 7,  "label_file": "e0508.webp", "registered_name": "香草甜甜", "form_id": 367},
+    {"slot": 8,  "label_file": "e0570.webp", "registered_name": "加油蟹",   "form_id": 516},
+    {"slot": 9,  "label_file": "e0576.webp", "registered_name": "千棘海针", "form_id": null, "verdict": "indistinguishable"},
+    {"slot": 10, "label_file": "e0622.webp", "registered_name": "圣代甜甜", "form_id": 369},
+    {"slot": 11, "label_file": "e0623.webp", "registered_name": "圣代甜甜", "form_id": 369},
+    {"slot": 12, "label_file": "e0745.webp", "registered_name": "暮风隐者", "form_id": 215, "note": "实为蓬叶虫·金黄的样子（资源命名错配）"},
+    {"slot": 13, "label_file": "e0764.webp", "registered_name": "棋契陛下", "form_id": null, "verdict": "indistinguishable"},
+    {"slot": 14, "label_file": "e0797.webp", "registered_name": "海枝枝",   "form_id": 347},
+    {"slot": 15, "label_file": "e0945.webp", "registered_name": "蹦蹦果",   "form_id": 135, "note": "蹦蹦种子·海神球（家族球形态共用图）"},
+    {"slot": 16, "label_file": "e0950.webp", "registered_name": "蹦蹦种子", "form_id": 133},
+    {"slot": 17, "label_file": "e0954.webp", "registered_name": "蹦蹦花",   "form_id": 141},
+    {"slot": 18, "label_file": "e0958.webp", "registered_name": "蹦蹦草",   "form_id": 138},
+    {"slot": 19, "label_file": "e0975.webp", "registered_name": "钻石蜗",   "form_id": 83,  "note": "实为矿晶虫本体（资源命名错配）"},
+    {"slot": 20, "label_file": "e1008.webp", "registered_name": "霜翼领主", "form_id": 53},
+    {"slot": 21, "label_file": "e1025.webp", "registered_name": "香草甜甜", "form_id": 365, "note": "脆筒甜甜本体（家族前一阶图）"},
+    {"slot": 22, "label_file": "e1026.webp", "registered_name": "香草甜甜", "form_id": 365, "note": "脆筒甜甜本体（家族前一阶图）"},
+    {"slot": 23, "label_file": "e1038.webp", "registered_name": "鸭吉吉国王", "form_id": null, "verdict": "indistinguishable"}
+  ]
+}

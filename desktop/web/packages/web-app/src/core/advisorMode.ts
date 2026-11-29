@@ -1,0 +1,46 @@
+/**
+ * AI 军师模式三档（用户 2026-09-29 口径：设置页显式切换，浮窗联动；2026-10-04 起
+ * Web 对战助手同样消费——本模块为 Web/Windows **单一共享实现**（L1-016），desktop-app
+ * 经 `@web/core/advisorMode` 引用，原 `desktop-app/src/lib/advisorMode.ts` 已删除，
+ * 禁止再建第二份）。
+ *
+ * 档位（ADR-071 D1）：
+ * - 'local'  纯本地：MCTS 引擎决策，零上传（LLM 讲解区收起）；
+ * - 'explain' 本地决策 + LLM 讲解：默认档（与既有行为一致）；
+ * - 'deep'   LLM 深度参与：LLM 在引擎合法动作集内选招 + 校验回落 + 偏好上报
+ *   （Web 端上报服务端，2026-10-04 用户拍板修订 ADR-074 D3；Windows 浮窗维持本地
+ *   JSONL 落盘）。
+ *
+ * 存储：localStorage 键 `assistant_advisor_mode`（canonical，设置页 / 浮窗 / Web 对战
+ * 助手页同键读写；跨窗跨标签同源共享）。旧键 `assistant_deep_mode`（'1'=deep）只作
+ * 读取迁移与双写兼容，禁止新读点直接消费旧键。
+ */
+export type AdvisorMode = 'local' | 'explain' | 'deep';
+
+const MODE_KEY = 'assistant_advisor_mode';
+const LEGACY_DEEP_KEY = 'assistant_deep_mode';
+
+export function readAdvisorMode(): AdvisorMode {
+  try {
+    const v = localStorage.getItem(MODE_KEY);
+    if (v === 'local' || v === 'explain' || v === 'deep') return v;
+    // 未设置过 = 保持既有默认（讲解可用；旧 deep 开关若开过则迁移为 deep 档）。
+    return localStorage.getItem(LEGACY_DEEP_KEY) === '1' ? 'deep' : 'explain';
+  } catch {
+    return 'explain';
+  }
+}
+
+export function writeAdvisorMode(mode: AdvisorMode): void {
+  try {
+    localStorage.setItem(MODE_KEY, mode);
+  } catch {
+    /* 存储不可用：内存态照常生效 */
+  }
+  // 双写旧键（S3 前的读点/降级路径），防新旧分叉。
+  try {
+    localStorage.setItem(LEGACY_DEEP_KEY, mode === 'deep' ? '1' : '0');
+  } catch {
+    /* 同上 */
+  }
+}

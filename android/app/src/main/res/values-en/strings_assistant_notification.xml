@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Notification card strings (2026-10-26).
+  Separate file so it does not collide with parallel edits to the main strings.xml.
+-->
+<resources>
+    <string name="assistant_notification_channel_name">Notification card</string>
+    <string name="assistant_notification_channel_desc">Quick status and switch for the assistant / merchant</string>
+
+    <string name="assistant_notification_title">Floating Assistant</string>
+    <string name="assistant_notification_on">Running · tap to stop</string>
+    <string name="assistant_notification_ready">Ready · tap to start</string>
+    <string name="assistant_notification_ball_only">Ball running · tap to enable</string>
+    <string name="assistant_notification_missing_title">Assistant needs setup</string>
+    <string name="assistant_notification_missing_text">Missing %1$d · tap to fix</string>
+    <string name="assistant_notification_error_title">Assistant recognition error</string>
+    <string name="assistant_notification_error_text">Start failed · tap to retry</string>
+
+    <string name="assistant_notification_enable_body">The on-device recognition service will read game data (a connection icon appears in the status bar). Processing stays on-device; no screen data is uploaded. Do not use other accelerators at the same time.\n\nIf the game is already running, fully quit it and sign in again.</string>
+    <string name="assistant_notification_stop_title">Turn off assistant recognition?</string>
+    <string name="assistant_notification_stop_body">This stops recognition and the floating ball. If the current match lost capture, restart the game in order.</string>
+    <string name="assistant_notification_stop_ok">Turn off</string>
+    <!-- ADR-235 AD-4: confirm dialog for the ball-only state (recognition off, ball running) -->
+    <string name="assistant_notification_stop_ball_title">Turn off the floating ball?</string>
+    <string name="assistant_notification_stop_ball_body">Recognition is off; this only stops the floating ball.</string>
+    <string name="assistant_notification_stop_ball_ok">Turn off ball</string>
+    <string name="assistant_notification_missing_body">Missing permissions: %1$d (overlay / accessibility, etc.).</string>
+    <string name="assistant_notification_missing_ok">Prepare</string>
+    <string name="assistant_notification_beta_title">Closed beta</string>
+    <string name="assistant_notification_beta_body">This account has no Android beta entitlement, so the assistant cannot start.</string>
+    <string name="assistant_notification_beta_ok">Apply</string>
+    <string name="assistant_notification_cancel">Cancel</string>
+    <string name="assistant_notification_vpn_denied">Required permission denied</string>
+    <!-- 2026-11-27 native home row (option B: works offline, independent of web bundle) -->
+    <string name="assistant_home_title">Floating assistant</string>
+    <string name="assistant_home_permission">Permissions</string>
+    <string name="assistant_home_status_running">Running · ball and protocol capture on</string>
+    <string name="assistant_home_status_idle">Off</string>
+    <string name="assistant_home_status_ball_only">Ball on, protocol capture not started</string>
+    <string name="assistant_home_status_vpn_leak">Capture stopped, VPN disconnecting</string>
+    <string name="assistant_home_status_no_beta">This account is not in the beta</string>
+    <string name="assistant_home_status_not_running">Enabled · service not running (check permissions)</string>
+    <string name="assistant_home_status_capture_only">Capture on · ball not running (toggle to restore)</string>
+    <string name="assistant_home_perm_title">Assistant permissions</string>
+    <string name="assistant_home_perm_overlay">Overlay</string>
+    <string name="assistant_home_perm_accessibility">Accessibility</string>
+    <string name="assistant_home_perm_vpn">VPN capture consent</string>
+    <string name="assistant_home_perm_vpn_hint">VPN consent is requested by the system when enabling the assistant</string>
+</resources>

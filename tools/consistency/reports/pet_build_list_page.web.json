@@ -1,0 +1,119 @@
+{
+  "summary": {
+    "platform": "web",
+    "page": "pet_build_list_page",
+    "url": "http://localhost:1421/builds",
+    "total": 13,
+    "passed": 11,
+    "failed": 0,
+    "skipped": 2,
+    "pass_rate": "84.6%"
+  },
+  "results": [
+    {
+      "id": "element:builds_title",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:builds_count",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:builds_search",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:builds_create",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "element:build_card",
+      "type": "element",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "条件元素未出现（本地有配置时显示配置卡）"
+    },
+    {
+      "id": "element:builds_empty",
+      "type": "element",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "存在且可见"
+    },
+    {
+      "id": "order:build_card",
+      "type": "order",
+      "category": "main_content",
+      "pass": false,
+      "skipped": true,
+      "message": "无法定位（not-found），顺序无法校验"
+    },
+    {
+      "id": "order:builds_title_before_builds_count",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 76 → 84"
+    },
+    {
+      "id": "order:builds_count_before_builds_search",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 84 → 120"
+    },
+    {
+      "id": "order:builds_search_before_builds_create",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 120 → 118"
+    },
+    {
+      "id": "order:builds_create_before_builds_empty",
+      "type": "order",
+      "category": "main_content",
+      "pass": true,
+      "skipped": false,
+      "message": "y 118 → 169"
+    },
+    {
+      "id": "rel_search_below_title",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "builds_search(顶 120) 在 builds_title(底 106) 之下"
+    },
+    {
+      "id": "rel_create_below_count",
+      "type": "relation",
+      "category": "scaffold",
+      "pass": true,
+      "skipped": false,
+      "message": "builds_create(顶 118) 在 builds_count(底 104) 之下"
+    }
+  ],
+  "generated_at": "2026-08-22T15:05:03.465Z"
+}

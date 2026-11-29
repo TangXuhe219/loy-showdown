@@ -1,0 +1,506 @@
+{
+"中毒": {
+"text": "回合结束时，造成3%生命的毒系伤害。（毒系精灵免疫此效果）",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:desc_1001(official)"
+]
+},
+"灼烧": {
+"text": "回合结束时，造成2%生命的火系伤害，并衰减一半层数。（火系精灵免疫此效果）",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:desc_1002(official)"
+]
+},
+"脱离": {
+"text": "精灵离场，并选择队伍里一只其他精灵替换入场。本回合入场的精灵免疫此效果。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:desc_1003(official)"
+]
+},
+"冻结": {
+"text": "冻结5%生命，若当前生命低于冻结比例，则力竭。（冰系精灵免疫此效果）",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:desc_1004(official)"
+]
+},
+"迅捷": {
+"text": "通过主动更换精灵的方式入场时，使用第一个能量满足要求，并带有迅捷的技能。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:desc_1005(official)"
+]
+},
+"萌化": {
+"text": "退化到上一阶，种族资质相应降低。（可退化的精灵才可以获得萌化，下场不会消失）",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:desc_1006(official)"
+]
+},
+"蓄力": {
+"text": "该技能需要先蓄力1回合，下回合才能释放。蓄力期间免疫所有离场效果。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:desc_1007(official)"
+]
+},
+"寄生": {
+"text": "回合结束时，从寄生来源吸收2%生命。（草系精灵免疫此效果）",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:desc_1008(official)"
+]
+},
+"奉献": {
+"text": "使己方队伍中所有的「啃咬」和「虫群」技能获得奉献对应的强化效果。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:desc_1009(official)"
+]
+},
+"迸发": {
+"text": "入场后的首次行动，会获得额外效果。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:desc_1010(official)"
+]
+},
+"打断": {
+"text": "使敌方本次无法释放对应技能。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:desc_1011(official)"
+]
+},
+"中毒印记": {
+"text": "<desc_id=3010>印记</>效果，回合结束造成3%生命的毒系伤害。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:desc_1014(official)"
+]
+},
+"应对状态": {
+"text": "若敌方使用状态技能，则本技能应对成功，本次行动必定先手，且触发应对效果。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:desc_1015(official)"
+]
+},
+"应对攻击": {
+"text": "若敌方使用攻击技能，则本技能应对成功，本次行动必定先手，且触发应对效果。使用后，携带的防御技能进入1回合冷却。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:desc_1016(official)"
+]
+},
+"应对防御": {
+"text": "若敌方使用防御技能，则本技能应对成功，本次行动必定先手，且触发应对效果。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:desc_1017(official)"
+]
+},
+"攻击印记": {
+"text": "<desc_id=3010>印记</>效果，全技能威力+10%。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:desc_1018(official)"
+]
+},
+"棘刺印记": {
+"text": "<desc_id=3010>印记</>效果，场上的精灵<desc_id=3009>离场</>后，更换入场的精灵失去6%生命。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:desc_1019(official)"
+]
+},
+"先手": {
+"text": "先手值提升。每层 <desc_id=3014>属性增益</>：先手 +1。先手值高的精灵在回合中优先行动。被<desc_id=9020>先手降低</>抵消。注意：与<desc_id=9011>速度增加</>不同，速度是影响行动顺序的基础数值，先手是直接的顺序修正值。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:buff_initiative(custom)"
+]
+},
+"光合印记": {
+"text": "<desc_id=3010>印记</>效果，回合结束时获得1能量。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:desc_1021(official)"
+]
+},
+"湿润印记": {
+"text": "<desc_id=3010>印记</>效果，全技能能耗-1。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:desc_1022(official)"
+]
+},
+"蓄电印记": {
+"text": "<desc_id=3010>印记</>效果，攻击技能获得<desc_id=1010>迸发</>：本次威力+10。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:desc_1023(official)"
+]
+},
+"返场": {
+"text": "精灵离场，并立即入场。本回合入场的精灵免疫此效果。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:desc_1024(official)"
+]
+},
+"紧急脱离": {
+"text": "精灵离场，并随机选择队伍里一只其他精灵替换入场。本回合入场的精灵免疫此效果。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:desc_1026(official)"
+]
+},
+"风起印记": {
+"text": "<desc_id=3010>印记</>效果，先手攻击时，本次技能威力+20%。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:desc_1027(official)"
+]
+},
+"降灵印记": {
+"text": "<desc_id=3010>印记</>效果，场上的精灵<desc_id=3009>离场</>后，更换入场的精灵失去1能量。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:desc_1028(official)"
+]
+},
+"吸血": {
+"text": "攻击时回复造成伤害一定比例的生命值。吸血比例由技能或特性决定。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:buff_vampirism(custom)"
+]
+},
+"蓄势印记": {
+"text": "<desc_id=3010>印记</>效果，全攻击技能威力+30%，且能耗+1。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:desc_1030(official)"
+]
+},
+"龙噬印记": {
+"text": "<desc_id=3010>印记</>效果，释放3能耗技能后，获得双攻+40%。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:desc_1031(official)"
+]
+},
+"减速印记": {
+"text": "<desc_id=3010>印记</>效果，速度-10。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:desc_1032(official)"
+]
+},
+"传动": {
+"text": "回合开始时，带有“传动X”的技能会向下移动X个位置，该效果可叠加。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:desc_1033(official)"
+]
+},
+"过载": {
+"text": "本回合所选技能释放2次，随后消耗1层过载。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:desc_1034(official)"
+]
+},
+"星陨印记": {
+"text": "<desc_id=3010>印记</>效果，使用非幻系技能攻击拥有此印记的精灵时，会触发星陨印记，消耗全部星陨层数，对其造成额外的幻系伤害。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:desc_1035(official)"
+]
+},
+"中毒效果": {
+"text": "包括中毒和中毒印记。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:desc_1036(official)"
+]
+},
+"积蓄": {
+"text": "可继续蓄力一回合，最终技能可额外释放次数+1。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:desc_3003(official)"
+]
+},
+"连击数": {
+"text": "改变连击次数，仅对有连击的技能生效。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:desc_3005(official)"
+]
+},
+"沙暴": {
+"text": "天气为沙暴时，双方的地系技能能耗减半。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:desc_3006(official)"
+]
+},
+"暴风雪": {
+"text": "天气为暴风雪时，双方每回合结束获得2层冻结。（冰系精灵免疫此效果）",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:desc_3007(official)"
+]
+},
+"雨天": {
+"text": "天气为雨天时，双方的水系技能威力+75%。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:desc_3008(official)"
+]
+},
+"离场": {
+"text": "通过主动更换精灵或触发脱离效果的方式下场。（不包括精灵力竭后下场）",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:desc_3009(official)"
+]
+},
+"印记": {
+"text": "精灵下场后印记不会消失，新入场的精灵会继承印记效果。精灵最多同时拥有1种正面印记和1种负面印记。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:desc_3010(official)"
+]
+},
+"巧变": {
+"text": "使用后会变为指定范围内的随机技能，且能耗-1。使用该随机技能后会变回原技能。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:desc_3011(official)"
+]
+},
+"萌芽印记": {
+"text": "获得<desc_id=1012>增益</>时，会额外获得1层。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:desc_3012(official)"
+]
+},
+"混血精灵": {
+"text": "非本系血脉的精灵，包括非本系的系别血脉、首领血脉、奇异血脉、污染血脉等。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:desc_3015(official)"
+]
+},
+"物攻增加": {
+"text": "物攻等级提升。每层 <desc_id=3014>属性增益</>：物攻 +10%。与<desc_id=9007>魔攻增加</>对应，被<desc_id=9016>物攻降低</>抵消。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:buff_attack(custom)"
+]
+},
+"能耗减少": {
+"text": "技能能耗降低。每层减少 1 点能耗。被<desc_id=9017>能耗增加</>抵消。注意：通用技能（如\"聚能\"）固定 0 能耗，不受此效果影响。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:buff_cost_reduction(custom)"
+]
+},
+"物防增加": {
+"text": "物防等级提升。每层 <desc_id=3014>属性增益</>：物防 +10%。与<desc_id=9008>魔防增加</>对应，被<desc_id=9018>物防降低</>抵消。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:buff_defense(custom)"
+]
+},
+"连击次数增加": {
+"text": "连击次数提升。每层增加 1 次连击。影响多段攻击技能的出手次数。被<desc_id=9019>连击减少</>抵消。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:buff_hit_count(custom)"
+]
+},
+"连击翻倍": {
+"text": "连击数 +100%（暴风眼效果）。与<desc_id=9004>连击次数增加</>不同：本效果为翻倍加成，非固定次数加成。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:buff_hit_count_double(custom)"
+]
+},
+"魔攻增加": {
+"text": "魔攻等级提升。每层 <desc_id=3014>属性增益</>：魔攻 +10%。与<desc_id=9001>物攻增加</>对应，被<desc_id=9021>魔攻降低</>抵消。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:buff_magic_attack(custom)"
+]
+},
+"魔防增加": {
+"text": "魔防等级提升。每层 <desc_id=3014>属性增益</>：魔防 +10%。与<desc_id=9003>物防增加</>对应，被<desc_id=9022>魔防降低</>抵消。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:buff_magic_defense(custom)"
+]
+},
+"技能威力增加": {
+"text": "技能威力提升。每层增加固定威力值，直接作用于伤害计算。与<desc_id=9010>技能威力百分比增加</>不同：本效果为固定数值加成，非百分比加成。被<desc_id=9023>技能威力降低</>抵消。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:buff_power(custom)"
+]
+},
+"技能威力百分比增加": {
+"text": "技能威力按百分比提升。每层增加一定百分比的技能威力。与<desc_id=9009>技能威力增加</>不同：本效果为百分比加成，非固定数值加成。图标复用<desc_id=9009>技能威力增加</>（官方无独立图标）。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:buff_power_percent(custom)"
+]
+},
+"速度增加": {
+"text": "速度等级提升。每层 <desc_id=3014>属性增益</>：速度 +10%。影响出手顺序，速度高者优先行动。被<desc_id=9024>速度降低</>抵消。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:buff_speed(custom)"
+]
+},
+"选择": {
+"text": "可以从2个效果中选择1个使用。（2个效果视为相同技能，分别记为「<desc_id=9026>明</>」和「<desc_id=9014>暗</>」）",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:choice(official)"
+]
+},
+"暗": {
+"text": "「<desc_id=9013>选择</>」技能的第2个效果分支。与「<desc_id=9026>明</>」相对，同一选择技能的明暗效果各使用1次算作完整使用1次（如\"猫精灵的礼物\"特性据此触发）。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:dark(custom)"
+]
+},
+"暗涌印记": {
+"text": "<desc_id=3010>印记</>效果，场上的精灵离场后，更换入场的精灵获得随机5层属性减益。注意：可通过\"纺纱\"施加，或被\"诅咒\"特性在受击时施加给攻击方；印记常驻不消耗，每次离场都按当前层数触发（不同于会爆发消耗的<desc_id=3022>引电</>）。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:dark_surge(official)"
+]
+},
+"物攻降低": {
+"text": "物攻等级降低。每层 <desc_id=3014>属性增益</>：物攻 -10%。与<desc_id=9001>物攻增加</>对应。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:debuff_attack_down(custom)"
+]
+},
+"能耗增加": {
+"text": "技能能耗增加。每层增加 1 点能耗。与<desc_id=9002>能耗减少</>对应。注意：通用技能（如\"聚能\"）固定 0 能耗，不受此效果影响。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:debuff_cost_increase(custom)"
+]
+},
+"物防降低": {
+"text": "物防等级降低。每层 <desc_id=3014>属性增益</>：物防 -10%。与<desc_id=9003>物防增加</>对应。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:debuff_defense_down(custom)"
+]
+},
+"连击减少": {
+"text": "连击次数降低。每层减少 1 次连击。影响多段攻击技能的出手次数。与<desc_id=9004>连击次数增加</>对应。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:debuff_hit_count_down(custom)"
+]
+},
+"先手降低": {
+"text": "先手值降低。每层先手 -1。被<desc_id=9006>先手</>抵消。注意：与<desc_id=9024>速度降低</>不同，速度降低影响行动顺序的基础数值，先手降低是直接的顺序修正值。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:debuff_initiative_down(custom)"
+]
+},
+"魔攻降低": {
+"text": "魔攻等级降低。每层 <desc_id=3014>属性增益</>：魔攻 -10%。与<desc_id=9007>魔攻增加</>对应。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:debuff_magic_attack_down(custom)"
+]
+},
+"魔防降低": {
+"text": "魔防等级降低。每层 <desc_id=3014>属性增益</>：魔防 -10%。与<desc_id=9008>魔防增加</>对应。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:debuff_magic_defense_down(custom)"
+]
+},
+"技能威力降低": {
+"text": "技能威力降低。每层减少固定威力值，直接作用于伤害计算。与<desc_id=9009>技能威力增加</>对应。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:debuff_power_down(custom)"
+]
+},
+"速度降低": {
+"text": "速度等级降低。每层 <desc_id=3014>属性增益</>：速度 -10%。影响出手顺序，速度低者后手行动。与<desc_id=9011>速度增加</>对应。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:debuff_speed_down(custom)"
+]
+},
+"引电": {
+"text": "获得2层引电时，立即受到25%生命的电系伤害，并失去2层引电。（电系精灵免疫此效果）注意：电系精灵免疫的是爆发伤害，但仍会累积并消耗引电层数。与常驻不消耗的<desc_id=3020>暗涌印记</>不同。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:electric_induction(official)"
+]
+},
+"明": {
+"text": "「<desc_id=9013>选择</>」技能的第1个效果分支。与「<desc_id=9014>暗</>」相对，同一选择技能的明暗效果各使用1次算作完整使用1次（如\"猫精灵的礼物\"特性据此触发）。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:light(custom)"
+]
+},
+"雷鸣": {
+"text": "天气为雷鸣时，双方每回合结束获得1层<desc_id=3022>引电</>。（电系精灵免疫此效果）",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:thunder_weather(official)"
+]
+},
+"禁足": {
+"text": "处于禁足状态时，精灵无法离场，且无法获得新的禁足状态。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:desc_3023(official)"
+]
+},
+"木桶状态": {
+"text": "该状态下会隐藏精灵的信息，自己行动或被敌方攻击时解除。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:desc_3024(official)"
+]
+},
+"月陨星状态": {
+"text": "该状态下会隐藏精灵的信息，自己行动或被敌方攻击时解除。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:desc_3025(official)"
+]
+},
+"透射": {
+"text": "光系技能，1能耗，对敌方造成60威力物伤。",
+"anchors": [
+"assets/seed_data/term_glossaries.json",
+"glossary:desc_3026(official)"
+]
+}
+}

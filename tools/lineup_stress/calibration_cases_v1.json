@@ -1,0 +1,55 @@
+{
+  "cases": [
+    {
+      "a": "c1_a_original.json",
+      "case_id": "C-1",
+      "description": "原阵容（芋香巨角蛛挂毒+影狸+燃薪虫引燃）vs 力增龙息帕尔（技能：蝙蝠/火云车）——用户实战被通关，期望显著劣势",
+      "expectation": {
+        "type": "max_win_rate",
+        "value": 0.45
+      },
+      "pool": "c1c2_pool.json"
+    },
+    {
+      "a": "c2_a_fixed.json",
+      "case_id": "C-2",
+      "description": "影狸→黑羽夫人（恶抗恶+速度线+飞羽，不怕力增，火云车被水抵抗）——期望相对 C-1 显著改善",
+      "expectation": {
+        "min_delta": 0.15,
+        "ref": "C-1",
+        "type": "improve_vs"
+      },
+      "pool": "c1c2_pool.json"
+    },
+    {
+      "a": "c3_a_original.json",
+      "case_id": "C-3a",
+      "description": "寂灭骨龙 vs 银月狼王队——「骨龙被银月狼王吃」基线",
+      "expectation": {
+        "type": "max_win_rate",
+        "value": 0.55
+      },
+      "pool": "c3_pool.json"
+    },
+    {
+      "a": "c3_a_fixed.json",
+      "case_id": "C-3b",
+      "description": "加入贝古斯（技能：灵媒）——期望被吃路径收敛",
+      "expectation": {
+        "min_delta": 0.1,
+        "ref": "C-3a",
+        "type": "improve_vs"
+      },
+      "pool": "c3_pool.json"
+    }
+  ],
+  "confirmed_by": "pending-user（配置为启发式近似，待用户自测确认升格）",
+  "fillers": [
+    "捕尘长绒",
+    "熔岩布丁",
+    "睡铃雪影娃娃",
+    "巨噬针鼹",
+    "椰浆布丁"
+  ],
+  "version": 1
+}

@@ -1,0 +1,16 @@
+{
+  "page_id": "battle_assistant_page",
+  "platform": "web",
+  "page_path": "/assistant",
+  "ready_selector": "[data-testid=assistant_title]",
+  "locators": {
+    "assistant_title": { "sel": "[data-testid=assistant_title]" },
+    "my_team": { "sel": "[data-testid=my_team]" },
+    "enemy_team": { "sel": "[data-testid=enemy_team]" },
+    "speed_lines": { "sel": "[data-testid=speed_lines]" },
+    "speed_line": { "sel": "[data-testid=speed_line]" },
+    "ai_advice_block": { "sel": "[data-testid=ai_advice_block]" },
+    "request_advice": { "sel": "[data-testid=request_advice]" },
+    "ai_advice": { "sel": "[data-testid=ai_advice]" }
+  }
+}

@@ -1,0 +1,27 @@
+{
+  // 客户端启动配置（VSCode launch.json）。
+  //
+  // 使用方式：
+  // - F5 或 Run and Debug 面板选择 "Loy Showdown（客户端）" 启动
+  //
+  // 数据库路径：
+  // - 客户端使用默认 AppData 路径（生产环境）
+  // - 开发时可用 start_client.ps1 设置 LOY_DATA_DIR=.dev_data 隔离运行时 DB
+  // - 数据编辑器已迁移为独立项目（d:/VScodeWorkspace/loy_data_editor）
+  //
+  // 命令行等价：
+  // - 客户端：flutter run
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Loy Showdown（客户端）",
+      "type": "dart",
+      "request": "launch",
+      "program": "lib/main.dart",
+      "args": [],
+      "env": {
+        "LOY_LOG_LEVEL": "info"
+      }
+    }
+  ]
+}

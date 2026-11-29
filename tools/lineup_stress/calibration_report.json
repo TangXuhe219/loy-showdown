@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "calibration_status": "failed",
+  "seed": 20260924,
+  "games_per_opponent": 20,
+  "engine_rev": "722ac881a31e9c869d09e1f6acafee476e4527ad",
+  "db_hash": "c3c40a999dc9ff6c",
+  "cases": [
+    {
+      "case_id": "C-1",
+      "win_rate": 0.0,
+      "games": 20,
+      "engine_errors": 0,
+      "expectation": "win_rate ≤ 0.45",
+      "pass": true,
+      "detail": "win_rate ≤ 0.45: 实测 0.0%（20 局 / 0 异常）",
+      "top_loss_reason": "龙息帕尔·火云车 ×40击杀"
+    },
+    {
+      "case_id": "C-2",
+      "win_rate": 0.0,
+      "games": 20,
+      "engine_errors": 0,
+      "expectation": "win_rate ≥ C-1 + 0.15",
+      "pass": false,
+      "detail": "win_rate ≥ C-1 + 0.15: 实测 0.0%（20 局 / 0 异常）",
+      "top_loss_reason": "龙息帕尔·火云车 ×40击杀"
+    },
+    {
+      "case_id": "C-3a",
+      "win_rate": 1.0,
+      "games": 20,
+      "engine_errors": 0,
+      "expectation": "win_rate ≤ 0.55",
+      "pass": false,
+      "detail": "win_rate ≤ 0.55: 实测 100.0%（20 局 / 0 异常）",
+      "top_loss_reason": "芋香巨角蛛·升龙咆哮 ×20击杀"
+    },
+    {
+      "case_id": "C-3b",
+      "win_rate": 1.0,
+      "games": 20,
+      "engine_errors": 0,
+      "expectation": "win_rate ≥ C-3a + 0.10",
+      "pass": false,
+      "detail": "win_rate ≥ C-3a + 0.10: 实测 100.0%（20 局 / 0 异常）",
+      "top_loss_reason": "珀尔鼬·升龙咆哮 ×6击杀"
+    }
+  ]
+}
