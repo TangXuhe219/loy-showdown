@@ -1,0 +1,16 @@
+{
+  "_meta": "公开仓合成样本（2026-11-30）。真实技能名单属游戏数据，不随公开仓分发；本文件只用于 Rust/TS 双端判据一致性测试（core/protocol-wire/src/placeholder_skills.rs 与 desktop-app/tests/placeholderSkillsParity.test.ts 共读）。样本按结构特征选（引擎占位名 / 效果# 前缀 / pak 代号 / 测试用），不含真实技能名。",
+  "placeholder": [
+    "文本待补充",
+    "效果#1",
+    "效果#42",
+    "S3技能",
+    "水星水1",
+    "测试用技能"
+  ],
+  "real": [
+    "测试技能甲",
+    "测试技能乙",
+    "测试技能丙"
+  ]
+}

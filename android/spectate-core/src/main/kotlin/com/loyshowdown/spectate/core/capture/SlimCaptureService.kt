@@ -239,6 +239,22 @@ class SlimCaptureService : VpnService() {
     private var job: Job? = null
     private var tunnel: ParcelFileDescriptor? = null
     private var capture: FfiAndroidCapture? = null
+
+    /**
+     * 羁绊采集进行中（ADR-431）：暂停 5s 轮询的「结算封存」。
+     *
+     * 排行页面每页只有几十帧，轮询的 [maybeArchive] 会把它当对局语料取走，
+     * 再因 [MIN_FRAMES] 门槛直接丢弃（主应用同位置刻意不做该过滤）。
+     */
+    @Volatile
+    private var harvestMode = false
+
+    /** 封存槽互斥：轮询封存与按需快照都做 take，必须串行（单槽先到先得）。 */
+    private val archiveLock = Any()
+
+    fun setHarvestMode(on: Boolean) {
+        harvestMode = on
+    }
     private var lastArchivedAt = 0L
     private var diagTick = 0L
     /** 最后一帧墙钟锚点 + 变化时刻（冻结判据：帧不走就重建隧道）。 */
@@ -427,11 +443,65 @@ class SlimCaptureService : VpnService() {
                 val now = System.currentTimeMillis()
                 if (now - lastArchiveCheck >= ARCHIVE_CHECK_MS) {
                     lastArchiveCheck = now
-                    maybeArchive(h)
+                    // 羁绊采集期间不抢封存槽（排行分块只能由按需快照取走）
+                    if (!harvestMode) maybeArchive(h)
                 }
                 // ③ 不轮询时抽空让出（delay 已让出）
             }
         }
+    }
+
+    /**
+     * 按需封存一段协议帧（ADR-431，供羁绊排行采集分页导出）。
+     *
+     * 顺序要紧：`close` → `stats` → `take`。`take` 会清空封存槽，stats 必须在它之前读，
+     * 否则 `archived_dropped` 恒 0。口径与主应用 `exportReplaySnapshot` 一致
+     * （`ProtocolCaptureVpnService.kt`），但落监控 app 自己的外部 files 目录。
+     *
+     * @return 写入的 `.jsonl` 绝对路径；失败返回 `ERR:<原因>`
+     */
+    fun exportReplaySnapshot(label: String): String {
+        val h = capture ?: return "ERR:NO_CAPTURE"
+        return try {
+            val (stats, jsonl) = synchronized(archiveLock) {
+                h.battleReplayCloseGame()
+                val s = runCatching { JSONObject(h.battleReplayStatsJson()) }.getOrNull()
+                s to h.battleReplayTakeArchiveJsonl()
+            }
+            if (jsonl.isBlank()) return "ERR:NO_FRAMES"
+            val frames = jsonl.lineSequence().count { it.isNotBlank() }
+            val dropped = stats?.optLong("archived_dropped", 0L) ?: 0L
+            val root = getExternalFilesDir(null) ?: return "ERR:NO_DIR"
+            val dir = java.io.File(root, "harvest")
+            if (!dir.exists() && !dir.mkdirs()) return "ERR:NO_DIR"
+            val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US)
+                .format(java.util.Date())
+            val base = "${stamp}_${label.ifBlank { "auto" }}"
+            val out = java.io.File(dir, "$base.jsonl")
+            out.writeText(jsonl)
+            java.io.File(dir, "$base.meta.json").writeText(
+                JSONObject()
+                    .put("schema", "harvest_replay/v1")
+                    .put("label", label)
+                    .put("frames", frames)
+                    .put("dropped", dropped)
+                    .put("captured_at", java.time.Instant.now().toString())
+                    .toString(),
+            )
+            out.absolutePath
+        } catch (t: Throwable) {
+            Log.w(TAG, "按需封存失败 label=$label: ${t.javaClass.simpleName}")
+            "ERR:" + t.javaClass.simpleName
+        }
+    }
+
+    /** 排行榜列表响应累计数（点一格等它 +1）；-1 = 采集未就绪。 */
+    fun rankResponseCount(): Long = try {
+        capture?.let {
+            JSONObject(it.battleReplayStatsJson()).optLong("rank_responses", -1L)
+        } ?: -1L
+    } catch (_: Throwable) {
+        -1L
     }
 
     private fun stopCapture() {
@@ -474,7 +544,10 @@ class SlimCaptureService : VpnService() {
     }
 
     private fun maybeArchive(h: FfiAndroidCapture) {
-        val archive = runCatching { h.battleReplayTakeArchiveJsonl() }.getOrNull().orEmpty()
+        // take 是单槽先到先得：与按需快照（exportReplaySnapshot）互斥，避免两边各取一半
+        val archive = synchronized(archiveLock) {
+            runCatching { h.battleReplayTakeArchiveJsonl() }.getOrNull().orEmpty()
+        }
         if (archive.isBlank() || archive == "[]") return
         val lines = archive.lineSequence().filter { it.isNotBlank() }.toList()
         if (lines.size < MIN_FRAMES) {

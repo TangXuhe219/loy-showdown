@@ -28,7 +28,11 @@ import sys
 import zipfile
 from pathlib import Path
 
-CHECKSUM_RE = re.compile(rb"uniffi_loy_showdown_ffi_checksum_(?:method|constructor|function)_[A-Za-z0-9_]+")
+# 2026-11-29 第三层事故：原模式写的是 `function`，而 UniFFI 导出的实际符号是
+# `checksum_func_<name>`（无 -tion）⇒ 符号级闸只覆盖 method/constructor（81 个），
+# 198 个函数级 checksum 从未被检查。1.0.31/vc49 装机闪退正是缺 `checksum_func_quick_damage`：
+# 值级闸（--regen-so）能查到，但「只跑符号级/只查 APK」的路径全绿放行。
+CHECKSUM_RE = re.compile(rb"uniffi_loy_showdown_ffi_checksum_(?:method|constructor|func)_[A-Za-z0-9_]+")
 ANY_SYM_RE = re.compile(rb"uniffi_loy_showdown_ffi_(?:checksum|fn)_[A-Za-z0-9_]+")
 
 ABIS = ("arm64-v8a", "armeabi-v7a", "x86_64")

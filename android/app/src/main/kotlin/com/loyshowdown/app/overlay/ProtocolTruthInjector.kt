@@ -29,7 +29,34 @@ internal fun buildProtocolLivePayload(probe: ProtocolCaptureProbe.State): String
     val myActiveKnown = probe.myActiveSlot in 1..6
     val enemyActiveKnown = probe.enemyActiveSlot in 1..6
 
-    fun rows(side: String, activeKnown: Boolean): JSONArray = JSONArray().apply {
+    // ADR-429 批2：簇 → 槽映射（buff 账按 clusterId 键，载荷按槽键；roster 缺席的簇
+    // 映射不到槽 ⇒ 效果不下发，不猜——大师以下敌方无 roster 属预期降级）。
+    val clusterToSlotMy = probe.myRoster.filter { it.clusterId > 0 }.associate { it.clusterId to it.slot }
+    val clusterToSlotEnemy = probe.enemyRoster.filter { it.clusterId > 0 }.associate { it.clusterId to it.slot }
+
+    /** 槽 → 效果账 JSON（id/stacks/name；键名与 wasm 现行契约一致）。空 = 无观测。 */
+    fun effectsJson(slot: Int, clusterToSlot: Map<Long, Int>): JSONArray? {
+        val clusters = clusterToSlot.filterValues { it == slot }.keys
+        if (clusters.isEmpty()) return null
+        val buffs = probe.buffPets
+            .filter { it.clusterId in clusters }
+            .flatMap { it.buffs }
+            .filter { it.buffId > 0L }
+        if (buffs.isEmpty()) return null
+        return JSONArray().apply {
+            buffs.forEach { b ->
+                put(
+                    JSONObject().apply {
+                        put("id", b.buffId)
+                        put("stacks", b.stacks)
+                        if (b.name.isNotBlank()) put("name", b.name)
+                    },
+                )
+            }
+        }
+    }
+
+    fun rows(side: String, activeKnown: Boolean, clusterToSlot: Map<Long, Int>): JSONArray = JSONArray().apply {
         probe.liveHp
             .filter { it.side == side && it.slot in 1..6 }
             .sortedBy { it.slot }
@@ -49,13 +76,16 @@ internal fun buildProtocolLivePayload(probe: ProtocolCaptureProbe.State): String
                         if (activeKnown) {
                             row.hp?.let { put("fainted", it <= 0) }
                         }
+                        // ADR-429 批2：效果账随行（状态系/特性层/能力等级/能耗/吸血/湿印记；
+                        // Rust 单点 protocol_effects 消费，未映射族留痕不猜）。
+                        effectsJson(row.slot, clusterToSlot)?.let { put("effects", it) }
                     },
                 )
             }
     }
 
-    val my = rows("my", myActiveKnown)
-    val enemy = rows("enemy", enemyActiveKnown)
+    val my = rows("my", myActiveKnown, clusterToSlotMy)
+    val enemy = rows("enemy", enemyActiveKnown, clusterToSlotEnemy)
     if (my.length() == 0 && enemy.length() == 0) return null
     val payload = JSONObject()
         .put("myIndex", 0)
@@ -64,6 +94,17 @@ internal fun buildProtocolLivePayload(probe: ProtocolCaptureProbe.State): String
         // `roundNo + 1`；`roundNo <= 0`（未收束）不带键，开局 turn 保持 battleStart=1。
         // Rust 侧 `TruthFrame.turn` 只进不退。
         .apply { if (probe.roundNo > 0) put("turn", probe.roundNo + 1) }
+        // ADR-429 批2：天气真值（账本 weather 块；Rust apply_weather_truth 单点拒写未建模键）。
+        .apply {
+            if (probe.weatherKey.isNotBlank()) {
+                put(
+                    "weather",
+                    JSONObject().put("key", probe.weatherKey).apply {
+                        if (probe.weatherExpireRound >= 0) put("expireRound", probe.weatherExpireRound)
+                    },
+                )
+            }
+        }
         .put("sides", JSONObject().put("my", my).put("enemy", enemy))
     val slots = JSONObject()
     if (myActiveKnown) slots.put("my", probe.myActiveSlot)

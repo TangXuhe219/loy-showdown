@@ -32,6 +32,9 @@ from fnmatch import fnmatch
 from pathlib import Path
 
 CODE_DIRS = ("android", "desktop", "core", "packages", "tools", "scripts")
+# 仓库根的 pnpm 三件套：不在 CODE_DIRS 里，曾被同步整体漏掉 ⇒
+# 公开仓 pnpm-lock.yaml 长期停在旧版，公开 clone 的 `pnpm install --frozen-lockfile` 必失败。
+ROOT_FILES = ("package.json", "pnpm-workspace.yaml", "pnpm-lock.yaml")
 SAFE_REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,200}$")
 
 STRIP_PREFIXES = (
@@ -47,6 +50,9 @@ STRIP_GLOBS = (
     "*/target/*", "*/node_modules/*", "*/dist/*", "*/build/*", "*/.gradle/*",
     "*/__pycache__/*", "*/.mimosa/*",
     "*.so", "*.dll", "*.apk", "*.jar", "*.onnx", "*.db", "*.sqlite",
+    # 训练权重/模型产物：L3 受限（OWNERSHIP §1），公开仓一行都不该有
+    "*.pt", "*.onnx.data", "*.pkl", "*.npz", "*.safetensors", "*.gguf",
+    "tools/ml/models/*",
     "*.png", "*.jpg", "*.jpeg", "*.webp", "*.gif", "*.ico", "*.ttf", "*.otf", "*.woff2",
     "*.jsonl", "*.ndjson", "smoke_*.out.mjs", "*_real_frame*", "stage_c_double_source*",
     "*/.tmp_*", "*_m4b_*.txt", "*/test_output*.txt",
@@ -95,6 +101,14 @@ PRUNE_SUFFIXES = {
     ".txt", ".bat", ".ps1", ".sh", ".css", ".scss", ".xml", ".gradle",
     ".pro", ".properties",
 }
+# 受限二进制也必须能删：基线建立时（2026-11-29 前）混进过模型权重与真实协议帧，
+# 它们在 STRIP 之后不再同步、但也不会自己消失 ⇒ 显式列路径/后缀，不按扩展名一刀切
+# （字体/图标/jar 是编译必需，不能删）。
+PRUNE_BLOCKED_PREFIXES = (
+    "tools/ml/models/",
+    "core/protocol-wire/tests/data/",
+)
+PRUNE_BLOCKED_SUFFIXES = (".pt", ".onnx", ".onnx.data", ".pkl", ".npz", ".safetensors", ".gguf")
 
 SCRUB = [
     (re.compile(r"参考口径"), "参考口径"),
@@ -132,7 +146,7 @@ def export_ref(ref: str) -> Path:
     if not SAFE_REF.match(ref):
         raise SystemExit(f"[fail] 非法 ref：{ref}")
     proc = subprocess.run(
-        ["git", "archive", "--format=tar", ref, "--", *CODE_DIRS],
+        ["git", "archive", "--format=tar", ref, "--", *CODE_DIRS, *ROOT_FILES],
         capture_output=True,
         shell=False,
     )
@@ -177,6 +191,15 @@ def tracked_code_paths(target: Path) -> set[str]:
     return {p.replace("\\", "/") for p in out.split("\0") if p.strip()}
 
 
+def prunable(path: str) -> bool:
+    """公开仓里该删的存量文件：源码/文本类，或显式登记的受限二进制。"""
+    if any(path.startswith(p) for p in PRUNE_BLOCKED_PREFIXES):
+        return True
+    if any(path.endswith(s) for s in PRUNE_BLOCKED_SUFFIXES):
+        return True
+    return Path(path).suffix.lower() in PRUNE_SUFFIXES
+
+
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description="同步私有仓可公开代码到公开仓")
     ap.add_argument("--target", required=True, help="公开仓工作区根")
@@ -201,13 +224,13 @@ def main(argv: list[str]) -> int:
         synced.add(path)
         blob = src.read_bytes()
         dst = target / path
-        if dst.is_file() and dst.read_bytes() == blob:
-            continue
         text = blob.decode("utf-8", "replace")
         for pat, rep in SCRUB:
             text = pat.sub(rep, text)
         for pat, rep in INFRA_SCRUB:
             text = pat.sub(rep, text)
+        # 闸必须对**所有**待同步文件生效：若放在「无变更就跳过」之后，
+        # 新加的禁词规则永远查不到已经同步进公开仓的存量文件。
         if src.name not in SKIP_SCRUB_FILES:
             m = BAN.search(text)
             if m:
@@ -217,6 +240,10 @@ def main(argv: list[str]) -> int:
             if m:
                 print(f"[infra] {path}: 仍含基建标识 {m.group(0)}")
                 return 1
+        # 与**洗词后**的文本比较：拿源字节比会让每个含被洗词的文件每次都算“有变更”，
+        # 公开仓每轮同步都会凭空多出上百个 M（实测 209 vs 真实差异 2）。
+        if dst.is_file() and dst.read_text(encoding="utf-8", errors="replace") == text:
+            continue
         if not args.dry_run:
             dst.parent.mkdir(parents=True, exist_ok=True)
             dst.write_bytes(text.encode("utf-8"))
@@ -230,8 +257,7 @@ def main(argv: list[str]) -> int:
 
     if not args.no_prune:
         prune = [p for p in sorted(tracked_code_paths(target) - synced)
-                 if p not in PROTECT and not public_only(p)
-                 and Path(p).suffix.lower() in PRUNE_SUFFIXES]
+                 if p not in PROTECT and not public_only(p) and prunable(p)]
         print(f"[{'dry-run' if args.dry_run else 'ok'}] 需删除 {len(prune)} 个文件"
               f"（私有仓已不存在）")
         for p in prune[:40]:
