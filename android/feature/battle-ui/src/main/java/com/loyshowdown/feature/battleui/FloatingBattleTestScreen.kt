@@ -90,8 +90,8 @@ fun FloatingBattleTestScreen(
     var usageAccessGranted by remember { mutableStateOf(hasUsageAccess(context)) }
     var serviceRunning by remember { mutableStateOf(isServiceRunning(context, floatingBallController)) }
 
-    // ── B3（ADR-201 D2）：权限页补齐三行——内测资格 / VPN 授权 / 通知权限 ──
-    var betaAllowed by remember { mutableStateOf(floatingBallController.isBetaAllowed()) }
+    // ── B3（ADR-201 D2）：权限页补齐三行——使用资格 / VPN 授权 / 通知权限 ──
+    var capabilityAllowed by remember { mutableStateOf(floatingBallController.isCapabilityAllowed()) }
     var vpnConsentGranted by remember { mutableStateOf(floatingBallController.isVpnConsentGranted(context)) }
     var notificationsEnabled by remember { mutableStateOf(areNotificationsEnabled(context)) }
     // VPN 授权：VpnService.prepare 返回 Intent 时弹系统确认窗，onActivityResult 后刷新状态。
@@ -115,7 +115,7 @@ fun FloatingBattleTestScreen(
             }
         }
         startPolling = false
-        snackbarHostState.showSnackbar("启动未完成：请检查悬浮窗权限或内测资格")
+        snackbarHostState.showSnackbar("启动未完成：请检查悬浮窗权限或使用资格")
     }
 
     // ── 无障碍截屏后端（唯一截图后端；API 30+ 支持 takeScreenshot）──
@@ -142,7 +142,7 @@ fun FloatingBattleTestScreen(
                 // 无障碍截屏后端状态同步（实时查询服务实例绑定态；从系统设置页开启/关闭后返回即刷新）
                 a11yCaptureEnabled = floatingBallController.isAccessibilityCaptureAvailable()
                 // B3：新增三行状态同步（资格缓存刷新 / 从系统 VPN、通知设置页返回）
-                betaAllowed = floatingBallController.isBetaAllowed()
+                capabilityAllowed = floatingBallController.isCapabilityAllowed()
                 vpnConsentGranted = floatingBallController.isVpnConsentGranted(context)
                 notificationsEnabled = areNotificationsEnabled(context)
             }
@@ -193,11 +193,11 @@ fun FloatingBattleTestScreen(
                 StepGroupLabel("准入")
                 StepItem(
                     index = 1,
-                    title = "内测资格",
-                    granted = betaAllowed,
-                    statusText = if (betaAllowed) "已获资格" else "未获资格",
+                    title = "使用资格",
+                    granted = capabilityAllowed,
+                    statusText = if (capabilityAllowed) "已获资格" else "未获资格",
                     actionText = "去申请",
-                    onAction = if (betaAllowed) null else {
+                    onAction = if (capabilityAllowed) null else {
                         { navController.navigate("showdown") }
                     },
                 )
@@ -236,11 +236,11 @@ fun FloatingBattleTestScreen(
                     granted = vpnConsentGranted,
                     statusText = when {
                         vpnConsentGranted -> "已授权（授权一次持久）"
-                        !betaAllowed -> "需先获得内测资格"
+                        !capabilityAllowed -> "需先获得使用资格"
                         else -> "未授权（回合/血量/技能真值需要）"
                     },
                     actionText = "去授权",
-                    onAction = if (vpnConsentGranted || !betaAllowed) null else {
+                    onAction = if (vpnConsentGranted || !capabilityAllowed) null else {
                         {
                             runCatching {
                                 VpnService.prepare(context)?.let { intent -> vpnConsentLauncher.launch(intent) }
@@ -332,9 +332,9 @@ fun FloatingBattleTestScreen(
 
             // ── 控制卡：真实启停悬浮球服务（对齐 Flutter _buildControlButtons）──
             FloatingTestCard(title = "控制") {
-                if (!betaAllowed) {
+                if (!capabilityAllowed) {
                     Text(
-                        text = "未获内测资格：启动不可用。请回首页申请资格。",
+                        text = "未获使用资格：启动不可用。请回首页申请资格。",
                         fontSize = Tokens.Text.CaptionSize,
                         color = LoyThemeColors.Warning,
                         lineHeight = 18.sp,
@@ -349,7 +349,7 @@ fun FloatingBattleTestScreen(
                             floatingBallController.start(context)
                             startPolling = true
                         },
-                        enabled = !serviceRunning && !startPolling && betaAllowed,
+                        enabled = !serviceRunning && !startPolling && capabilityAllowed,
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(Tokens.Radius.Pill),
                         colors = ButtonDefaults.buttonColors(
