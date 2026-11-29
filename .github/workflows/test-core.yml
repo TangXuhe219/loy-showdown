@@ -38,7 +38,7 @@ concurrency:
 
 jobs:
   cargo-test:
-    name: cargo test --workspace
+    name: cargo check + protocol-wire lib tests
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
