@@ -116,8 +116,8 @@ class FloatingBallControllerImpl @Inject constructor(
 
     // ── B3（2026-10-27 · ADR-201 D2）：权限页「唯一真源」实现 ──
 
-    /** 内测资格（转发 app 壳 CapabilityGate，fail-closed）。 */
-    override fun isBetaAllowed(): Boolean = com.loyshowdown.app.data.CapabilityGate.isAllowed()
+    /** 能力资格（转发 app 壳 CapabilityGate，fail-closed）。 */
+    override fun isCapabilityAllowed(): Boolean = com.loyshowdown.app.data.CapabilityGate.isAllowed()
 
     /**
      * VPN 采集授权（读缓存；**不再调 `VpnService.prepare()`**）。

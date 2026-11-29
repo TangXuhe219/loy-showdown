@@ -67,7 +67,7 @@ export interface HostInfo {
    * 宿主是否**具备**悬浮助手能力（v1 加法，可选；缺失视为 true）。
    *
    * 语义自 2026-11-25 收窄为**平台能力存在性**（不是「当前账号能否用」）：
-   * - true：本宿主有原生悬浮球链路（如 Android），账号门禁见 `assistantStatus.betaAllowed`；
+   * - true：本宿主有原生悬浮球链路（如 Android），账号门禁见 `assistantStatus.capabilityAllowed`；
    * - false：平台根本没有该能力（如纯 Web），不得展示「战斗助手（客户端）」等原生引流入口。
    */
   assistantEnabled?: boolean;
@@ -86,7 +86,7 @@ export interface HostInfo {
 /**
  * 悬浮助手状态（`assistantStatus` 结果，v1 加法 2026-11-25）。
  *
- * 门禁口径：`betaAllowed` 为服务端 entitlement + 离线缓存的**账号级**资格
+ * 门禁口径：`capabilityAllowed` 为服务端 entitlement + 离线缓存的**账号级**资格
  * （fail-closed：未确认 = false），与原生启动闸 `FloatingBallController.start` 同源；
  * 页面据此决定开关是否可交互，**不得**用它替代原生闸（改包可绕过 UI 但绕不过服务端）。
  *

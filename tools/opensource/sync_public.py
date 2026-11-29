@@ -59,6 +59,12 @@ STRIP_GLOBS = (
     "*/_tmp_corpus/*", "*/_tmp_*", "android/analysis_rec*", "*.partial.json",
     # 测试夹具/金标准/二进制样本：属游戏数据或采集证据，不随公开仓
     "*/tests/fixtures/*", "*/tests/golden/*", "*.bin",
+    # 依赖私有语料/私有 CLI 的集成测试：公开仓里编译不过（include_bytes 缺文件、
+    # env!(CARGO_BIN_EXE_battle_replay_gate) 未定义），整文件剥离；lib 内联测试照常公开。
+    "core/protocol-wire/tests/*_real_frame.rs",
+    "core/protocol-wire/tests/probe_gate_e2e.rs",
+    "core/protocol-wire/tests/corpus_turn_boundary_probe.rs",
+    "core/protocol-wire/tests/panel_truth_replay.rs",
     # 运维/部署/备份/存储脚本：公开仓不含（含服务器地址与凭据名）
     "scripts/deploy_*", "scripts/nas_*", "scripts/reconcile_core_deploy*",
     "scripts/verify_patch_notes_deploy*", "scripts/restore_adr416_server_tree*",
@@ -87,6 +93,9 @@ PROTECT = {
 PUBLIC_ONLY_KEEP = {
     "android/app/src/main/res/mipmap-anydpi/ic_launcher_foreground.xml",
     "android/app/src/main/res/mipmap-anydpi/ic_launcher_transparent.xml",
+    # 公开仓合成 fixture：真实技能名单属游戏数据被剥离，但 Rust/TS 双端一致性测试
+    # 共读这一个文件（缺它 lib test 直接编译失败，2026-11-30 实测）。
+    "core/protocol-wire/tests/fixtures/placeholder_skill_names.json",
 }
 PUBLIC_ONLY_KEEP_GLOBS = (
     # 各 feature 模块缺失 drawable 的矢量占位（真实图标是游戏素材，走私有覆盖层）

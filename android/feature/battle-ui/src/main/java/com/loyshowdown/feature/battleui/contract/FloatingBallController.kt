@@ -65,10 +65,10 @@ interface FloatingBallController {
     // 默认实现保守（fail-closed / no-op），实现侧由 app 壳覆写转发真实状态。
 
     /**
-     * 内测资格是否通过（fail-closed）。实现转发 app 壳 CapabilityGate；
+     * 能力资格是否通过（fail-closed）。实现转发 app 壳 CapabilityGate；
      * 权限检查页资格行据此显示「已获资格 / 去首页申请」并禁用启动按钮。
      */
-    fun isBetaAllowed(): Boolean = false
+    fun isCapabilityAllowed(): Boolean = false
 
     /** VPN 采集授权是否已授予（VpnService.prepare()==null 即已授权且持久）。 */
     fun isVpnConsentGranted(context: Context): Boolean = false

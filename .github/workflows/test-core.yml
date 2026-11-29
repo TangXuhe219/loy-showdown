@@ -69,8 +69,13 @@ jobs:
         run: |
           cargo check
 
-      # 单测需要私有覆盖层补齐 fixtures/数值表（不在公开仓），故此处只做编译门。
-      # 覆盖层接入后本地可跑：`cargo test -p protocol-wire --lib`。
+      # 单测基线（2026-11-30 起公开仓可直接跑）：
+      # 依赖私有语料/私有 CLI 的集成测试已在同步时整文件剥离，lib 内联测试自带合成 fixture
+      # （core/protocol-wire/tests/fixtures/placeholder_skill_names.json），无需覆盖层。
+      - name: Run protocol-wire lib tests
+        working-directory: core
+        run: |
+          cargo test -p protocol-wire --lib
 
       # ── 5. 测试摘要 ──
       - name: Test summary
@@ -81,7 +86,7 @@ jobs:
           echo "- **触发分支**: ${{ github.ref_name }}" >> $GITHUB_STEP_SUMMARY
           echo "- **Commit**: ${{ github.sha }}" >> $GITHUB_STEP_SUMMARY
           if [ "${{ job.status }}" = "success" ]; then
-            echo "- **状态**: ✅ cargo test --workspace 全绿" >> $GITHUB_STEP_SUMMARY
+            echo "- **状态**: ✅ cargo check + protocol-wire lib tests 全绿" >> $GITHUB_STEP_SUMMARY
           else
             echo "- **状态**: ❌ 核心测试失败，请检查 Actions 日志" >> $GITHUB_STEP_SUMMARY
           fi
