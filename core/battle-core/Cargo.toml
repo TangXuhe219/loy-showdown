@@ -8,6 +8,9 @@ description = "Loy Showdown · 洛奕对战平台 — 战斗引擎核心"
 [dependencies]
 damage-core = { path = "../damage-core" }
 battle-protocol = { path = "../battle-protocol" }
+# ADR-434 D11-3 / T2b：逐回合上下文契约（纯 serde 契约层，零内部依赖）——
+# 驱动器从 bundle 建引擎态，不在这里另定义一份回放结构。
+battle-record = { path = "../battle-record" }
 serde_json = "1"
 # serde derive：脚本特性 traits.json 解析（scripted_trait/schema.rs，P1）。
 serde = { version = "1", features = ["derive"] }

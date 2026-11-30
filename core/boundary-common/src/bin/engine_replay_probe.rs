@@ -42,7 +42,7 @@ use protocol_wire::turn::{extract_turn_observation, extract_turn_skill_pools, TU
 
 // ADR-434 §13 T1：种子/动作类型与回放包装配单点都在 `replay_bundle`，本 bin 只做探测编排。
 use boundary_common::replay_bundle::{
-    build_session_replay, ActionsByTurn, BundleInput, FedAction, Observed, SeedPet,
+    build_session_replay, load_skill_specs, ActionsByTurn, BundleInput, FedAction, Observed, SeedPet,
 };
 use battle_record::session_replay::{ActionKind, Provenance, SessionReplay};
 
@@ -301,49 +301,8 @@ fn main() {
         std::process::exit(2);
     });
 
-    // ── 技能表：id → BattleSkillSpec ──────────────────────────────────────
-    let skills_path = req["skills_path"].as_str().map(String::from).unwrap_or_else(|| {
-        // 与 battle_replay_gate 同源缺省：core/protocol-wire/../../assets/seed_data/skills.json
-        // 本 bin 位于 boundary-common ⇒ 上两级再进 assets。
-        let mut p = std::env::current_exe().unwrap_or_default();
-        for _ in 0..4 {
-            p.pop();
-        }
-        p.join("assets/seed_data/skills.json").to_string_lossy().to_string()
-    });
-    let mut skill_specs: BTreeMap<u64, BattleSkillSpec> = BTreeMap::new();
-    let mut skills_loaded = false;
-    if let Ok(text) = std::fs::read_to_string(&skills_path) {
-        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
-            if let Some(arr) = v.get("skills").and_then(|s| s.as_array()) {
-                for s in arr {
-                    let (Some(id), Some(name)) = (
-                        s.get("id").and_then(|x| x.as_u64()),
-                        s.get("name").and_then(|x| x.as_str()),
-                    ) else {
-                        continue;
-                    };
-                    skill_specs.insert(
-                        id,
-                        BattleSkillSpec {
-                            id: format!("skill_{id}"),
-                            name: name.to_string(),
-                            r#type: s.get("type").and_then(|x| x.as_str()).unwrap_or("normal").to_string(),
-                            category: s.get("category").and_then(|x| x.as_str()).unwrap_or("physical").to_string(),
-                            power: s.get("power").and_then(|x| x.as_i64()).unwrap_or(0) as i32,
-                            energy_cost: s
-                                .get("cost")
-                                .and_then(|c| c.get("base"))
-                                .and_then(|x| x.as_i64())
-                                .unwrap_or(2) as i32,
-                            ..Default::default()
-                        },
-                    );
-                }
-                skills_loaded = true;
-            }
-        }
-    }
+    // ── 技能表：id → BattleSkillSpec（单点在 replay_bundle） ──────────────
+    let (skill_specs, skills_loaded) = load_skill_specs(req["skills_path"].as_str());
 
     // ── 锚与播种材料（口径与 replay_facts_probe 一致：roster 实体锚 + 131a 增补） ──
     // 批 0 诊断开关（只影响输出体积，不影响语义）。
@@ -1497,6 +1456,8 @@ fn main() {
         fed_actions: &fed_actions,
         facts: &facts,
         skill_names: &skill_names,
+        initial_my_on_field: first_on_field[0],
+        initial_enemy_on_field: first_on_field[1],
         capture_started_mid_game,
     });
     let bundle_written = if let Some(path) = req["bundle_out"].as_str() {

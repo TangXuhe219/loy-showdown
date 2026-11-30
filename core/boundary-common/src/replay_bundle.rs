@@ -19,11 +19,69 @@
 
 use std::collections::BTreeMap;
 
+use battle_core::models::BattleSkillSpec;
 use battle_core::replay_facts::ReplayFacts;
 use battle_record::session_replay::{
-    ActionKind, ActionRecord, Comparable, EnergyInit, HpObs, Measurement, Meta, PetSeed,
+    ActionKind, ActionRecord, Comparable, EnergyInit, HpObs, Initial, Measurement, Meta, PetSeed,
     Provenance, SessionReplay, SideSeed, SkillSeed, SlotRef, TurnObserved, TurnRecord, TypeChart,
 };
+
+/// 技能表：id → `BattleSkillSpec`（探针与 bundle 驱动器共用的单点）。
+///
+/// `path` 为空时按仓库相对路径取 `assets/seed_data/skills.json`；返回
+/// `(表, 是否成功加载)`——加载失败不 panic，由调用方在输出里如实登记。
+pub fn load_skill_specs(path: Option<&str>) -> (BTreeMap<u64, BattleSkillSpec>, bool) {
+    let path = path.map(str::to_string).unwrap_or_else(|| {
+        let mut p = std::env::current_exe().unwrap_or_default();
+        for _ in 0..4 {
+            p.pop();
+        }
+        p.join("assets/seed_data/skills.json").to_string_lossy().to_string()
+    });
+    let mut specs = BTreeMap::new();
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return (specs, false);
+    };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return (specs, false);
+    };
+    let Some(rows) = value.get("skills").and_then(|s| s.as_array()) else {
+        return (specs, false);
+    };
+    for row in rows {
+        let (Some(id), Some(name)) = (
+            row.get("id").and_then(|x| x.as_u64()),
+            row.get("name").and_then(|x| x.as_str()),
+        ) else {
+            continue;
+        };
+        specs.insert(
+            id,
+            BattleSkillSpec {
+                id: format!("skill_{id}"),
+                name: name.to_string(),
+                r#type: row
+                    .get("type")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("normal")
+                    .to_string(),
+                category: row
+                    .get("category")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("physical")
+                    .to_string(),
+                power: row.get("power").and_then(|x| x.as_i64()).unwrap_or(0) as i32,
+                energy_cost: row
+                    .get("cost")
+                    .and_then(|c| c.get("base"))
+                    .and_then(|x| x.as_i64())
+                    .unwrap_or(2) as i32,
+                ..Default::default()
+            },
+        );
+    }
+    (specs, true)
+}
 
 /// 静态种子：一局开始前的一侧材料（与 `engine_replay_probe` 既有口径一致）。
 #[derive(Default, Clone, Debug)]
@@ -71,6 +129,9 @@ pub struct BundleInput<'a> {
     pub facts: &'a ReplayFacts,
     /// 技能 id → 名称（缺失记 None，不猜）。
     pub skill_names: &'a BTreeMap<u64, String>,
+    /// 局初在场位（协议首帧锚；None = 未观测，驱动器回退首回合观测）。
+    pub initial_my_on_field: Option<u8>,
+    pub initial_enemy_on_field: Option<u8>,
     /// 采集是否从局中开始（首回合 > 1）。
     pub capture_started_mid_game: bool,
 }
@@ -155,6 +216,10 @@ pub fn build_session_replay(input: BundleInput<'_>) -> SessionReplay {
     if input.capture_started_mid_game {
         replay.notes.push("capture_started_mid_game".into());
     }
+    replay.initial = Initial {
+        my_on_field: input.initial_my_on_field,
+        enemy_on_field: input.initial_enemy_on_field,
+    };
     if input.facts.turns().is_empty() {
         replay.notes.push("empty_capture".into());
     }
@@ -307,6 +372,8 @@ mod tests {
             fed_actions: fed,
             facts,
             skill_names: names,
+            initial_my_on_field: None,
+            initial_enemy_on_field: None,
             capture_started_mid_game: mid,
         }
     }

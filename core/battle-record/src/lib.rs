@@ -30,7 +30,7 @@ mod validate;
 
 pub use review::{ShadowTurnVerdict, ShadowVerdictState};
 pub use session_replay::{
-    ActionKind, ActionRecord, Comparable, EnergyInit, HpObs, Measurement, Meta, PetSeed,
+    ActionKind, ActionRecord, Comparable, EnergyInit, HpObs, Initial, Measurement, Meta, PetSeed,
     Provenance, SessionReplay, SideSeed, SkillSeed, SlotRef, Stats6, TurnObserved, TurnRecord,
     TypeChart, SCHEMA as BATTLE_SESSION_REPLAY_SCHEMA,
 };

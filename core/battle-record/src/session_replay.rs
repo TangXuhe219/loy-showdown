@@ -242,6 +242,16 @@ pub struct TurnRecord {
     pub comparable: Comparable,
 }
 
+/// 局初状态（bundle 没有独立字段时，驱动器只能拿首回合观测凑——会差一个换人）。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Initial {
+    #[serde(default)]
+    pub my_on_field: Option<u8>,
+    #[serde(default)]
+    pub enemy_on_field: Option<u8>,
+}
+
 /// 一局回放包。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -250,6 +260,9 @@ pub struct SessionReplay {
     pub meta: Meta,
     #[serde(default)]
     pub notes: Vec<String>,
+    /// 局初在场位（协议首帧锚；缺失 = 未知，驱动器回退首回合观测）。
+    #[serde(default)]
+    pub initial: Initial,
     pub measurement: Measurement,
     /// 下标 0 = 我方，1 = 敌方。
     pub sides: [SideSeed; 2],
@@ -262,6 +275,7 @@ impl SessionReplay {
             schema: SCHEMA.to_string(),
             meta,
             notes: Vec::new(),
+            initial: Initial::default(),
             measurement,
             sides,
             turns: Vec::new(),
@@ -299,6 +313,14 @@ impl SessionReplay {
                     return Err(format!("side{side} 槽位重复: {}", pet.slot));
                 }
                 slots[pet.slot as usize] = true;
+            }
+        }
+        for (label, slot) in [
+            ("initial.myOnField", self.initial.my_on_field),
+            ("initial.enemyOnField", self.initial.enemy_on_field),
+        ] {
+            if slot.map(|slot| slot > 5).unwrap_or(false) {
+                return Err(format!("{label} 越界: {slot:?}"));
             }
         }
         let mut previous = 0i32;

@@ -59,6 +59,9 @@ pub mod replay_facts;
 
 // `battle_session_replay/v1` 契约已迁至 `battle-record`（ADR-434 D11-2 / §13 T0）；
 // 本 crate 只保留驱动器（D11-3），不再定义该契约。
+/// 回放驱动器单点（**ADR-434 §13 T2b**）：bundle → 引擎步进 → HP/在场/阵亡三域对拍。
+/// 观测只做锚定与对照，不回喂引擎（防循环论证）。
+pub mod session_replay_driver;
 
 // ── 游戏客户端伤害公式 oracle（ADR-423 D5：旁路模块，**不进引擎主链**；只允许测试/离线对账调用） ──
 pub mod game_formula;
