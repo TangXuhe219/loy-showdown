@@ -5,13 +5,13 @@
 # 创建日期：2026-08-25（ADR6789 Track B：核心测试基线入 CI）
 #
 # 实际实现效果：
-# - core/ 路径变更（push / PR）或手动触发时，运行 cargo test --workspace
+# - core/ 路径变更（push）或任意 PR / 手动触发时，运行 cargo test --workspace
 # - 覆盖 8 个 crate：damage-core / battle-protocol / battle-core /
 #   battle-ai / battle-server / data-pipeline / ffi / wasm
 # - 确认核心计算可脱离平台独立单测（L2-004）：本 workflow 不依赖任何
 #   Android / Web / Flutter 环境，仅需 Rust 工具链
-# - 角色为「观察员」：CI 失败不阻断发版（对齐 docs/SOP_RELEASE.md 三阶段策略），
-#   但会在 PR 上提示核心测试状态
+# - 角色（2026-11-30 起）：对 PR 是**合并闸**（branch protection required
+#   check）；对发版仍是观察员（发版闸另有 tools/release/impact.py + verify.py）
 #
 # 与迁仓的关系（docs/loy-core迁仓执行清单.md §三）：
 # - 正式迁仓时本 workflow 迁入 loy-core 私有仓，路径触发改仓库根触发
@@ -24,9 +24,10 @@ on:
     branches: [master]
     paths:
       - 'core/**'
+  # PR 不设 paths（2026-11-30）：required status checks 要求「必报到」——
+  # 带 paths 的 workflow 在路径不命中时不产生 check，PR 会被「永远等不来的
+  # check」挂死。代价：文档 PR 也跑一次（分钟级，可接受）。
   pull_request:
-    paths:
-      - 'core/**'
   workflow_dispatch:
 
 permissions:
