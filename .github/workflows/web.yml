@@ -17,10 +17,9 @@ on:
     paths:
       - 'desktop/**'
       - '.github/workflows/web.yml'
+  # PR 不设 paths（2026-11-30）：required status checks 要求 check「必报到」，
+  # paths 不命中时不产生 check 会把 PR 挂死。口径同 test-core.yml 同节。
   pull_request:
-    paths:
-      - 'desktop/**'
-      - '.github/workflows/web.yml'
   workflow_dispatch:
 
 permissions:
