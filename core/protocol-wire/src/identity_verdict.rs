@@ -121,15 +121,39 @@ pub fn mask_stale_anchor(anchor: Option<u64>, age_secs: Option<u64>) -> Option<u
     }
 }
 
-/// AD-2 角标裁决：二义局拿到「角标读数（= 当前登录账号自己的 id）」后定案。
+/// 锚点新鲜度分层（ADR-433 D1 / ADR-392 修订）：陈旧锚点**降权不锁侧**。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AnchorTier {
+    /// 未配置 / 读不到。
+    Absent,
+    /// 新鲜（≤ `ANCHOR_STALE_AFTER_SECS`）：可参与 AD-1 侧别锁定。
+    Fresh(u64),
+    /// 陈旧：只贡献「参战」布尔 + 侧别末位兜底，不单独锁侧（防两号互打事故复发）。
+    Stale(u64),
+}
+
+/// 锚点新鲜度分层（`age_secs=None` = 读不到 mtime/时钟回拨 ⇒ 视为陈旧，宁缺毋假）。
+pub fn anchor_tier(anchor: Option<u64>, age_secs: Option<u64>) -> AnchorTier {
+    match anchor.filter(|id| *id > 0) {
+        None => AnchorTier::Absent,
+        Some(id) => match age_secs {
+            Some(age) if age <= ANCHOR_STALE_AFTER_SECS => AnchorTier::Fresh(id),
+            _ => AnchorTier::Stale(id),
+        },
+    }
+}
+
+/// AD-2 角标裁决：拿到「角标读数（= 当前登录账号自己的 id）」后的**参战侧**出口。
 ///
-/// 入参 `badge_id` = 角标 OCR 结果（已归一为 u64）。三条出口：
-/// 1. 角标命中某侧 ⇒ **换号参战**：`Participate`，且调用方应刷新锚点（`RefreshAnchor`）；
-/// 2. 角标存在但不在场 ⇒ **真观战**：`Spectate`（角标证明「我登录的是这个号，而它没下场」）；
-/// 3. 角标读不出（None）⇒ 维持 `Unresolved`，**不猜**。
+/// 入参 `badge_id` = 角标 OCR 结果（已归一为 u64）。两条出口：
+/// 1. 角标命中某侧 ⇒ **参战**：`Participate`，且调用方应刷新锚点（`RefreshAnchor`）；
+/// 2. 角标不在场 / 读不出 ⇒ `Unresolved`，**不判观战**。
 ///
-/// 注意与 AD-1 的对称性：AD-1 用「已知锚点」判参战；AD-2 用「角标读数」判参战或观战。
-/// 两者都不推断侧别以外的信息（不猜段位、不猜对手）。
+/// ★ ADR-433 D1（2026-11-30）：**角标「不等」不再等于观战**。事故形态
+/// （`ledger_1796024449507_925548_1`）：锚点正确、`0x3bc` 正证在手，仅因角标高光把
+/// `988` 读成 `9R8` ⇒ 旧实现直接判 `Spectate` ⇒ 观战自锁 ⇒ 敌方揭示/技能面/伤害推断
+/// 整局消失。观战只能由**负向置信**（无任何参战正证 + 回合照常收束）判定，见
+/// [`judge_identity`]；单一弱证据（角标读数）没有否决正证的权级（L1-019 证据权级）。
 pub fn judge_badge_verdict(badge_id: Option<u64>, side_player_ids: &[u64]) -> BadgeVerdict {
     let sides = valid_side_ids(side_player_ids);
     match badge_id.filter(|id| *id > 0) {
@@ -139,12 +163,7 @@ pub fn judge_badge_verdict(badge_id: Option<u64>, side_player_ids: &[u64]) -> Ba
             // `should_refresh_anchor` 决定是否落盘，避免每局都写文件。
             should_refresh_anchor: true,
         },
-        Some(_) => BadgeVerdict {
-            identity: FrameIdentity::Spectate,
-            // 观战不改锚点：锚点代表「本机主用账号」，观战别人的局不该把它抹掉。
-            should_refresh_anchor: false,
-        },
-        None => BadgeVerdict {
+        _ => BadgeVerdict {
             identity: FrameIdentity::Unresolved { anchor: None },
             should_refresh_anchor: false,
         },
@@ -181,6 +200,318 @@ pub fn parse_badge_text(raw: &str) -> Option<u64> {
         return None;
     }
     normalized.parse::<u64>().ok().filter(|id| *id > 0)
+}
+
+// ── ADR-433 D1：角标容错匹配 + 身份裁决两步法（参战 ∨ 观战 → 我是哪一侧）──────────
+//
+// 事故 `ledger_1796024449507_925548_1`（2026-11-30）：锚点正确且 `0x3bc` 正证在手，
+// 角标 OCR 把 `988` 读成 `9R8`（原文 `6049R8215`，conf=0.812）⇒ 旧实现只保留 ASCII
+// 数字 ⇒ `60498215` ∉ roster ⇒ 判 `Spectate` ⇒ 观战自锁（TS 侧 `myPlayerId` 永不写入、
+// 揭示循环全否决）⇒ 敌方 6 只/技能面/伤害推断整局消失。
+//
+// 修法（两步，证据集不同——复核洞见：`AD-1` 的语义含侧别锁定，陈旧锚点不能单独锁侧）：
+// 1. **是否参战**：只看「参战方专属」正证（`0x3bc` / `0x130b` / 角标命中 / 新鲜锚点命中 /
+//    陈旧锚点命中）。任一命中 ⇒ 参战；此时角标任何读数都**不得**判观战。
+// 2. **我是哪一侧**：角标精确（含容错）> 技能池唯一簇主 > 新鲜锚点 > 陈旧锚点兜底。
+// 3. 全无正证 ⇒ 沿 ADR-414 ② 负向置信（回合收束 ≥ [`NEGATIVE_CONFIDENCE_ROUNDS`]）才判观战，
+//    否则维持 `Unresolved`——**观战不再是单一弱证据的直接结论**。
+
+/// 角标原文 × 本局 roster 的匹配结论（ADR-433 D1 容错口径）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BadgeMatch {
+    /// 唯一命中该侧 id（剥字母精确 或 唯一编辑距离 1）。
+    Hit(u64),
+    /// ≥2 个候选同距（连续注册号 `…215/…216` 平局）⇒ 不判。
+    Ambiguous,
+    /// 读得出（长度合法）但不在 roster 任何一侧。
+    Absent,
+    /// 读不出（空/长度越界/全非数字）。
+    NoReading,
+}
+
+impl BadgeMatch {
+    /// 命中侧 id（仅 `Hit`）。
+    pub fn hit(self) -> Option<u64> {
+        match self {
+            BadgeMatch::Hit(id) => Some(id),
+            _ => None,
+        }
+    }
+}
+
+/// 角标原文归一：全角数字 → ASCII，仅保留 ASCII 字母数字，字母转小写。
+///
+/// 保留字母是关键：OCR 误识常是**单字符替换**（`988` → `9R8`），若先剥字母再比对，
+/// 位数就少一位、永远匹配不上；保留字母后可与 roster id 做「同位数 + 编辑距离 1」比对。
+fn normalize_badge_alnum(raw: &str) -> String {
+    raw.chars()
+        .map(|c| match c {
+            '０'..='９' => char::from_u32(c as u32 - '０' as u32 + '0' as u32).unwrap_or(c),
+            'Ａ'..='Ｚ' => char::from_u32(c as u32 - 'Ａ' as u32 + 'A' as u32).unwrap_or(c),
+            'ａ'..='ｚ' => char::from_u32(c as u32 - 'ａ' as u32 + 'a' as u32).unwrap_or(c),
+            other => other,
+        })
+        .filter(|c| c.is_ascii_alphanumeric())
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
+}
+
+/// 同长度字符串是否恰有 1 个位置不同（编辑距离 = 1 的替换型）。
+fn single_substitution(a: &str, b: &str) -> bool {
+    let mut diff = 0usize;
+    for (x, y) in a.chars().zip(b.chars()) {
+        if x != y {
+            diff += 1;
+            if diff > 1 {
+                return false;
+            }
+        }
+    }
+    diff == 1
+}
+
+/// 角标 OCR 原文 → 本局阵营的匹配（ADR-433 D1 容错规则）。
+///
+/// - (a) 剥字母后与 roster id **精确相等** ⇒ 命中；
+/// - (b) 否则原文与 roster id **同字符数且编辑距离 = 1** ⇒ 命中，**仅当恰有 1 个候选**
+///   （≥2 ⇒ `Ambiguous`，防连续注册号平局）；
+/// - (c) 其余 ⇒ `Absent` / `NoReading`。
+///
+/// **不做**前缀/包含匹配（`6049` 不得命中 `604988215`）。
+pub fn match_badge_to_sides(raw: &str, side_player_ids: &[u64]) -> BadgeMatch {
+    let sides = valid_side_ids(side_player_ids);
+    let alnum = normalize_badge_alnum(raw);
+    let digits: String = alnum.chars().filter(|c| c.is_ascii_digit()).collect();
+    // 长度闸沿用 parse_badge_text 口径（5..=12），字母算位数（`6049r8215` = 9 位）。
+    if !(5..=12).contains(&alnum.chars().count()) || !(5..=12).contains(&digits.len()) {
+        return BadgeMatch::NoReading;
+    }
+    // (a) 剥字母精确命中（老号 6 位 / 新号 9 位；`907l2885O` 这类混字母也走这里）。
+    if let Some(id) = sides.iter().copied().find(|id| id.to_string() == digits) {
+        return BadgeMatch::Hit(id);
+    }
+    // (b) 同位数 + 单字符替换。
+    let mut hits: Vec<u64> = Vec::new();
+    for id in &sides {
+        let id_str = id.to_string();
+        if id_str.chars().count() == alnum.chars().count() && single_substitution(&alnum, &id_str) {
+            hits.push(*id);
+        }
+    }
+    hits.sort_unstable();
+    hits.dedup();
+    match hits.as_slice() {
+        [only] => BadgeMatch::Hit(*only),
+        [] => BadgeMatch::Absent,
+        _ => BadgeMatch::Ambiguous,
+    }
+}
+
+/// 负向置信阈值（ADR-414 AD-3 ②）：无任何参战正证时，回合收束 ≥ 本值才判观战。
+pub const NEGATIVE_CONFIDENCE_ROUNDS: u32 = 2;
+
+/// 第一步证据集（ADR-433 D1）。**参战方专属**的协议/登录正证，任一命中即参战。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ParticipationEvidence {
+    pub saw_starter: bool,
+    pub saw_action_lock: bool,
+    pub badge_hit_roster: bool,
+    pub fresh_anchor_in_roster: bool,
+    pub stale_anchor_in_roster: bool,
+}
+
+impl ParticipationEvidence {
+    /// 是否参战（任一正证命中）。
+    pub fn is_participating(self) -> bool {
+        self.saw_starter
+            || self.saw_action_lock
+            || self.badge_hit_roster
+            || self.fresh_anchor_in_roster
+            || self.stale_anchor_in_roster
+    }
+}
+
+/// 第一步：是否参战（ADR-433 D1 表）。
+///
+/// 技能池簇主**不用于本步**（「池只发我方」仅参战局结论；观战流池归属无证据），只作
+/// 第二步侧别选择器。
+pub fn am_i_participating(
+    side_player_ids: &[u64],
+    saw_starter: bool,
+    saw_action_lock: bool,
+    badge: BadgeMatch,
+    fresh_anchor: Option<u64>,
+    stale_anchor: Option<u64>,
+) -> ParticipationEvidence {
+    let sides = valid_side_ids(side_player_ids);
+    let in_roster = |id: Option<u64>| id.filter(|pid| *pid > 0 && sides.contains(pid)).is_some();
+    ParticipationEvidence {
+        saw_starter,
+        saw_action_lock,
+        badge_hit_roster: badge.hit().is_some(),
+        fresh_anchor_in_roster: in_roster(fresh_anchor),
+        stale_anchor_in_roster: in_roster(stale_anchor),
+    }
+}
+
+/// 第二步：我是哪一侧（仅在第一步已判参战后调用）。按证据强度排序：
+/// 1. 角标命中（ADR-392 取证二：正常 conf 0.99+，是**当前登录号**的直接读数）；
+/// 2. 技能池唯一簇主命中 roster（ADR-393 规则 A，下沉采集侧）；
+/// 3. 新鲜锚点命中 roster（AD-1 原语义）；
+/// 4. 陈旧锚点兜底（仅当 ①②③ 全缺席；ADR-392 修订：降权不锁侧）。
+pub fn resolve_my_side(
+    side_player_ids: &[u64],
+    badge: BadgeMatch,
+    pool_owner: Option<u64>,
+    fresh_anchor: Option<u64>,
+    stale_anchor: Option<u64>,
+) -> Option<(u64, &'static str)> {
+    let sides = valid_side_ids(side_player_ids);
+    let in_roster = |id: u64| id > 0 && sides.contains(&id);
+    if let Some(pid) = badge.hit().filter(|pid| in_roster(*pid)) {
+        return Some((pid, "badge"));
+    }
+    if let Some(pid) = pool_owner.filter(|pid| in_roster(*pid)) {
+        return Some((pid, "pool_owner"));
+    }
+    if let Some(pid) = fresh_anchor.filter(|pid| in_roster(*pid)) {
+        return Some((pid, "fresh_anchor"));
+    }
+    if let Some(pid) = stale_anchor.filter(|pid| in_roster(*pid)) {
+        return Some((pid, "stale_anchor"));
+    }
+    None
+}
+
+/// 两步法入参（单一裁决入口，Windows 采集侧 / Android FFI / 离线重放共用）。
+#[derive(Debug, Clone, Copy)]
+pub struct IdentityEvidence<'a> {
+    /// 本局 roster 两侧 playerId（可重复、可含 0）。
+    pub side_player_ids: &'a [u64],
+    /// 本局是否命中 `0x3bc`（参战方专属；观战局实测 0 命中）。
+    pub saw_starter: bool,
+    /// 本局是否命中 `0x130b` 锁招（采集面通常不可得，TS 侧自有）。
+    pub saw_action_lock: bool,
+    /// 角标 OCR 原文（优先；容错匹配用）。
+    pub badge_text: Option<&'a str>,
+    /// 已解析的角标 id（无原文时的兼容路径，仅精确匹配）。
+    pub badge_id: Option<u64>,
+    /// 技能池唯一簇主（第二步选择器；不确定 = None）。
+    pub pool_owner: Option<u64>,
+    /// 新鲜锚点（≤ `ANCHOR_STALE_AFTER_SECS`）。
+    pub fresh_anchor: Option<u64>,
+    /// 陈旧锚点（只保参战布尔 + 末位兜底，不锁侧）。
+    pub stale_anchor: Option<u64>,
+    /// 本局已收束回合数（负向置信判观战用；采集侧未知 = 0）。
+    pub rounds_closed: u32,
+}
+
+/// 裁决结果（含留痕字段，供日志/诊断消费）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IdentityDecision {
+    pub identity: FrameIdentity,
+    /// 第一步布尔（`identity` 可能因侧别未定而仍是 `Unresolved`，但参战事实已成立）。
+    pub participating: bool,
+    pub badge: BadgeMatch,
+    /// 侧别来源（`badge` / `pool_owner` / `fresh_anchor` / `stale_anchor`）。
+    pub side_source: Option<&'static str>,
+    /// 非空 = 建议把该 id 写回锚点（角标/池主给侧时刷新，防陈旧锁侧）。
+    pub refresh_anchor_with: Option<u64>,
+    /// 是否需要角标复核（侧别未定 或 陈旧锚点待刷新）。
+    pub needs_badge_probe: bool,
+}
+
+/// 两步法单点裁决（ADR-433 D1）。
+pub fn judge_identity(ev: &IdentityEvidence<'_>) -> IdentityDecision {
+    let sides = valid_side_ids(ev.side_player_ids);
+    let badge = match ev.badge_text {
+        Some(raw) => match_badge_to_sides(raw, &sides),
+        None => match ev.badge_id.filter(|id| *id > 0) {
+            Some(id) if sides.contains(&id) => BadgeMatch::Hit(id),
+            Some(_) => BadgeMatch::Absent,
+            None => BadgeMatch::NoReading,
+        },
+    };
+    let evidence = am_i_participating(
+        &sides,
+        ev.saw_starter,
+        ev.saw_action_lock,
+        badge,
+        ev.fresh_anchor,
+        ev.stale_anchor,
+    );
+    if evidence.is_participating() {
+        if let Some((pid, src)) = resolve_my_side(
+            &sides,
+            badge,
+            ev.pool_owner,
+            ev.fresh_anchor,
+            ev.stale_anchor,
+        ) {
+            return IdentityDecision {
+                identity: FrameIdentity::Participate { my_player_id: pid },
+                participating: true,
+                badge,
+                side_source: Some(src),
+                refresh_anchor_with: matches!(src, "badge" | "pool_owner").then_some(pid),
+                // 陈旧锚点仍请求一次复核：只为刷新 mtime（本局判定不依赖它）。
+                needs_badge_probe: ev.stale_anchor.is_some(),
+            };
+        }
+        // 参战成立但侧别无证据 ⇒ 不猜侧（仍请求角标把侧别读出来）。
+        return IdentityDecision {
+            identity: FrameIdentity::Unresolved {
+                anchor: ev.fresh_anchor.or(ev.stale_anchor),
+            },
+            participating: true,
+            badge,
+            side_source: None,
+            refresh_anchor_with: None,
+            needs_badge_probe: true,
+        };
+    }
+    // 无任何参战正证：只有负向置信（回合照常收束）才判观战；否则维持二义。
+    let identity = if ev.rounds_closed >= NEGATIVE_CONFIDENCE_ROUNDS {
+        FrameIdentity::Spectate
+    } else {
+        FrameIdentity::Unresolved {
+            anchor: ev.fresh_anchor.or(ev.stale_anchor),
+        }
+    };
+    IdentityDecision {
+        identity,
+        participating: false,
+        badge,
+        side_source: None,
+        refresh_anchor_with: None,
+        needs_badge_probe: matches!(identity, FrameIdentity::Unresolved { .. }),
+    }
+}
+
+/// 两步法裁决 → `identity_verdict` 事件载荷（含留痕字段；在 [`identity_feed_json`] 基础上
+/// 增补 `participating` / `sideSource` / `badgeMatch`，**只增不改**，旧消费端不受影响）。
+pub fn identity_decision_json(
+    decision: &IdentityDecision,
+    anchor: Option<u64>,
+    side_player_ids: &[u64],
+) -> String {
+    let badge = match decision.badge {
+        BadgeMatch::Hit(id) => serde_json::json!({ "state": "hit", "playerId": id }),
+        BadgeMatch::Ambiguous => serde_json::json!({ "state": "ambiguous" }),
+        BadgeMatch::Absent => serde_json::json!({ "state": "absent" }),
+        BadgeMatch::NoReading => serde_json::json!({ "state": "no_reading" }),
+    };
+    serde_json::json!({
+        "mode": decision.identity.mode_str(),
+        "myPlayerId": decision.identity.my_side(),
+        "anchor": anchor,
+        "needsBadgeProbe": decision.needs_badge_probe,
+        "sidePlayerIds": side_player_ids,
+        "participating": decision.participating,
+        "sideSource": decision.side_source,
+        "badgeMatch": badge,
+    })
+    .to_string()
 }
 
 /// 身份判定 → `identity_verdict` 事件载荷 JSON（三端消费面契约，单源）。
@@ -277,12 +608,16 @@ mod tests {
         assert!(v.should_refresh_anchor, "换号必须刷新锚点，否则下局仍二义");
     }
 
-    /// 角标存在但不在场 ⇒ 真观战；**不刷新锚点**（观战不该抹掉本机主用账号）。
+    /// 角标存在但不在场 ⇒ **不再直接判观战**（ADR-433 D1）：单一弱证据没有否决正证的权级，
+    /// 维持二义，观战只能由负向置信（[`judge_identity`]）判定；**不刷新锚点**。
     #[test]
-    fn badge_absent_means_spectate_without_touching_anchor() {
+    fn badge_absent_is_ambiguous_not_spectate() {
         let v = judge_badge_verdict(Some(604_988_215), &[584_966, 907_128_850]);
-        assert_eq!(v.identity, FrameIdentity::Spectate);
-        assert_eq!(v.identity.mode_str(), "spectate");
+        assert!(
+            matches!(v.identity, FrameIdentity::Unresolved { .. }),
+            "角标不等不得判 spectate（ADR-433：0x3bc 正证在手时角标只是弱证据）"
+        );
+        assert_eq!(v.identity.mode_str(), "unknown");
         assert!(!v.should_refresh_anchor);
         assert!(!v.identity.is_participant());
     }
@@ -362,5 +697,195 @@ mod tests {
         let v = serde_json::to_value(FrameIdentity::Unresolved { anchor: None }).unwrap();
         assert_eq!(v["kind"], "unresolved");
         assert!(v["anchor"].is_null());
+    }
+
+    // ── ADR-433 D1：角标容错 + 两步法（证据局 ledger_1796024449507_925548_1）──────────
+
+    /// 事故帧原文：`6049R8215`（`988` 被 OCR 读成 `9R8`，conf 0.812）必须命中本局。
+    #[test]
+    fn badge_tolerant_match_rescues_single_char_misread() {
+        let sides = [3_247_723_u64, 604_988_215];
+        assert_eq!(match_badge_to_sides("6049R8215", &sides), BadgeMatch::Hit(604_988_215));
+        // 大小写/空格/全角同口径。
+        assert_eq!(match_badge_to_sides(" 6049r8215 ", &sides), BadgeMatch::Hit(604_988_215));
+        assert_eq!(match_badge_to_sides("６０４９Ｒ８２１５", &sides), BadgeMatch::Hit(604_988_215));
+        // 剥字母精确（legacy 形态）优先。
+        assert_eq!(match_badge_to_sides("907l2885O", &[9072885]), BadgeMatch::Hit(9072885));
+    }
+
+    /// 不做前缀/包含匹配；长度不符 ⇒ Absent，读不出 ⇒ NoReading。
+    #[test]
+    fn badge_match_rejects_prefix_and_noise() {
+        let sides = [604_988_215_u64, 3_247_723];
+        assert_eq!(match_badge_to_sides("604988", &sides), BadgeMatch::Absent, "前缀不得命中");
+        assert_eq!(match_badge_to_sides("6049882150", &sides), BadgeMatch::Absent, "多一位不等距");
+        assert_eq!(match_badge_to_sides("", &sides), BadgeMatch::NoReading);
+        assert_eq!(match_badge_to_sides("1234", &sides), BadgeMatch::NoReading);
+        assert_eq!(match_badge_to_sides("abcdefghij", &sides), BadgeMatch::NoReading);
+    }
+
+    /// 连续注册号同距 ⇒ Ambiguous（防 …215/…216 平局猜错号）。
+    #[test]
+    fn badge_match_ambiguous_when_two_candidates_equidistant() {
+        let sides = [604_988_215_u64, 604_988_216];
+        assert_eq!(match_badge_to_sides("604988217", &sides), BadgeMatch::Ambiguous);
+    }
+
+    /// 两步法·事故形态：陈旧锚点 + 0x3bc 正证 + 角标容错命中 ⇒ participate（侧=角标）。
+    #[test]
+    fn incident_shape_resolves_to_participate_via_badge_and_starter() {
+        let sides = [3_247_723_u64, 604_988_215];
+        let d = judge_identity(&IdentityEvidence {
+            side_player_ids: &sides,
+            saw_starter: true,
+            saw_action_lock: false,
+            badge_text: Some("6049R8215"),
+            badge_id: None,
+            pool_owner: None,
+            fresh_anchor: None,
+            stale_anchor: Some(604_988_215),
+            rounds_closed: 0,
+        });
+        assert_eq!(d.identity, FrameIdentity::Participate { my_player_id: 604_988_215 });
+        assert!(d.participating);
+        assert_eq!(d.side_source, Some("badge"));
+        assert_eq!(d.badge, BadgeMatch::Hit(604_988_215));
+        assert_eq!(d.refresh_anchor_with, Some(604_988_215));
+        // 陈旧锚点仍请求一次复核刷新 mtime（本局判定不依赖它）。
+        assert!(d.needs_badge_probe);
+    }
+
+    /// 角标判观战的旧形态（正证在手 + 角标不等）**不得**变成 spectate。
+    #[test]
+    fn positive_evidence_overrides_badge_mismatch() {
+        let sides = [3_247_723_u64, 604_988_215];
+        let d = judge_identity(&IdentityEvidence {
+            side_player_ids: &sides,
+            saw_starter: true,
+            saw_action_lock: false,
+            badge_text: Some("111111111"),
+            badge_id: None,
+            pool_owner: None,
+            fresh_anchor: None,
+            stale_anchor: Some(604_988_215),
+            rounds_closed: 0,
+        });
+        assert_eq!(d.identity, FrameIdentity::Participate { my_player_id: 604_988_215 });
+        assert_eq!(d.badge, BadgeMatch::Absent);
+        assert_eq!(d.side_source, Some("stale_anchor"));
+    }
+
+    /// ADR-392 事故不复发：自己两号互打 + 陈旧锚点锁在另一个号 ⇒ 角标精确读数优先。
+    #[test]
+    fn badge_wins_over_stale_anchor_on_side_selection() {
+        let sides = [604_988_215_u64, 907_128_850];
+        let d = judge_identity(&IdentityEvidence {
+            side_player_ids: &sides,
+            saw_starter: false,
+            saw_action_lock: false,
+            badge_text: Some("604988215"),
+            badge_id: None,
+            pool_owner: None,
+            fresh_anchor: None,
+            stale_anchor: Some(907_128_850),
+            rounds_closed: 0,
+        });
+        assert_eq!(d.identity, FrameIdentity::Participate { my_player_id: 604_988_215 });
+        assert_eq!(d.side_source, Some("badge"));
+    }
+
+    /// 第二步优先级：角标 > 池主 > 新鲜锚点 > 陈旧锚点。
+    #[test]
+    fn side_selection_priority_order() {
+        let sides = [11_u64, 22, 33, 44];
+        assert_eq!(
+            resolve_my_side(&sides, BadgeMatch::Hit(11), Some(22), Some(33), Some(44)),
+            Some((11, "badge"))
+        );
+        assert_eq!(
+            resolve_my_side(&sides, BadgeMatch::Absent, Some(22), Some(33), Some(44)),
+            Some((22, "pool_owner"))
+        );
+        assert_eq!(
+            resolve_my_side(&sides, BadgeMatch::NoReading, None, Some(33), Some(44)),
+            Some((33, "fresh_anchor"))
+        );
+        assert_eq!(
+            resolve_my_side(&sides, BadgeMatch::NoReading, None, None, Some(44)),
+            Some((44, "stale_anchor"))
+        );
+        // 不在 roster ⇒ 不选（不猜）。
+        assert_eq!(
+            resolve_my_side(&sides, BadgeMatch::Hit(99), Some(98), Some(97), Some(96)),
+            None
+        );
+    }
+
+    /// 参战成立但侧别无证据 ⇒ 不猜侧（仍 Unresolved，但 participating=true 且请求角标）。
+    #[test]
+    fn participating_without_side_evidence_is_unresolved() {
+        let d = judge_identity(&IdentityEvidence {
+            side_player_ids: &[1, 2],
+            saw_starter: true,
+            saw_action_lock: false,
+            badge_text: None,
+            badge_id: None,
+            pool_owner: None,
+            fresh_anchor: None,
+            stale_anchor: None,
+            rounds_closed: 0,
+        });
+        assert!(d.participating);
+        assert!(matches!(d.identity, FrameIdentity::Unresolved { .. }));
+        assert!(d.needs_badge_probe);
+        assert_eq!(d.side_source, None);
+    }
+
+    /// 无正证 ⇒ 负向置信：回合收束 ≥2 才判观战（ADR-414 ②），否则维持二义。
+    #[test]
+    fn negative_confidence_only_after_two_rounds() {
+        let base = IdentityEvidence {
+            side_player_ids: &[1, 2],
+            saw_starter: false,
+            saw_action_lock: false,
+            badge_text: Some("604988215"),
+            badge_id: None,
+            pool_owner: None,
+            fresh_anchor: None,
+            stale_anchor: None,
+            rounds_closed: 1,
+        };
+        let d = judge_identity(&base);
+        assert!(matches!(d.identity, FrameIdentity::Unresolved { .. }));
+        assert!(!d.participating);
+        let d = judge_identity(&IdentityEvidence { rounds_closed: 2, ..base });
+        assert_eq!(d.identity, FrameIdentity::Spectate);
+        assert!(!d.participating);
+    }
+
+    /// 裁决载荷只增不改：旧键仍在，新键带留痕。
+    #[test]
+    fn identity_decision_json_adds_fields_without_breaking_shape() {
+        let sides = [3_247_723_u64, 604_988_215];
+        let d = judge_identity(&IdentityEvidence {
+            side_player_ids: &sides,
+            saw_starter: true,
+            saw_action_lock: false,
+            badge_text: Some("6049R8215"),
+            badge_id: None,
+            pool_owner: None,
+            fresh_anchor: None,
+            stale_anchor: Some(604_988_215),
+            rounds_closed: 0,
+        });
+        let v: serde_json::Value =
+            serde_json::from_str(&identity_decision_json(&d, None, &sides)).unwrap();
+        assert_eq!(v["mode"], "participate");
+        assert_eq!(v["myPlayerId"], 604_988_215);
+        assert_eq!(v["needsBadgeProbe"], true);
+        assert_eq!(v["participating"], true);
+        assert_eq!(v["sideSource"], "badge");
+        assert_eq!(v["badgeMatch"]["state"], "hit");
+        assert_eq!(v["badgeMatch"]["playerId"], 604_988_215);
     }
 }

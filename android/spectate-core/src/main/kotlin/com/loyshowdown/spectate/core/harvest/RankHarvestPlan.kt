@@ -103,11 +103,15 @@ class RankHarvestPlan(
             return true
         }
         retried = false
-        missStreak += 1
-        if (missStreak >= MAX_CONSECUTIVE_MISSES) {
-            phase = Phase.FAILED
-            failReason = "连续 $missStreak 格未收到榜单响应，采集中止"
-            return false
+        // 到底后的尾部位（7..11）是空族系，本来就不会回榜——只补点、不计漏点、不中止
+        //（主应用同口径；2026-11-30 实机：尾部空位把整轮判成 FAILED）。
+        if (phase == Phase.CELL) {
+            missStreak += 1
+            if (missStreak >= MAX_CONSECUTIVE_MISSES) {
+                phase = Phase.FAILED
+                failReason = "连续 $missStreak 格未收到榜单响应，采集中止"
+                return false
+            }
         }
         advance()
         return false

@@ -53,6 +53,17 @@ class SpectateA11yService : AccessibilityService() {
             return svc.dispatchTap(x, y)
         }
 
+        /**
+         * 原地点击（零位移 + 120ms）：给游戏内小图标按钮用。
+         *
+         * 为什么与 [tap] 分开：`tap` 带 4px 位移（为原生 EditText 覆盖层设计），
+         * 部分游戏按钮会把位移识别成滑动而忽略点击（2026-11-30 K20 Pro 小奖杯实测）。
+         */
+        fun tapExact(x: Float, y: Float): Boolean {
+            val svc = instance ?: return false
+            return svc.dispatchSwipe(x, y, x, y, 120L)
+        }
+
         /** 注入长按（同起止点 + duration；零位移在部分机型不触发长按，故带 2px 位移）。 */
         fun longPress(x: Float, y: Float, durationMs: Long = 900L): Boolean {
             val svc = instance ?: return false

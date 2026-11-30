@@ -91,6 +91,7 @@ import {
 import {
   isTauri,
   diagLog,
+  diagWarn,
   getTargetProcessName,
   isSampleContributionEnabled,
   isSamplePushEnabled,
@@ -1669,6 +1670,8 @@ function enemyStatStageMap(petName: string): Record<string, number> | undefined 
   }
   return Object.keys(out).length > 0 ? out : undefined;
 }
+/** ADR-433 D5：同一技能**连续** contradiction 计数（非矛盾回执即清零；随局重置）。 */
+const contradictionStreakBySkill = new Map<string, number>();
 export function applyProtocolDamageObservations(recs: ProtocolDamageObs[]): void {
   if (recs.length === 0) return;
   // ADR-172：观测到达前确保当前回合轨迹已存在（伤害按 roundNo 归回合）。
@@ -1691,6 +1694,25 @@ export function applyProtocolDamageObservations(recs: ProtocolDamageObs[]): void
   const enemyRoster = getProtocolSideTruth('enemy')?.rosterNames ?? [];
   let droppedNoSlot = 0;
   for (const r of recs) {
+    // ★ ADR-433 D3：连击/多段技的**后续段**（目标已死 = 打尸体）只入 trace，不喂信念。
+    // 判据在采集侧冻结（`damage + overflow ≤ 0`）；`damage` 是「若目标仍在」的名义值，
+    // 对属性反解无新约束——旧实现每段各计一条观测/一次矛盾，一次 5 段施放被灌成 5 条。
+    if (r.comboFollowup) {
+      recordTraceDamage({
+        atMs: r.atMs,
+        roundNo: traceRoundNo,
+        attackerSide: r.direction === 'attacker' ? 'enemy' : 'my',
+        skill: r.skillName,
+        skillId: r.skillId,
+        observed: r.damage,
+        hpAfter: r.hpAfter,
+        overflow: r.overflow,
+        beliefStatus: 'dropped',
+        beliefReason: 'combo_followup',
+        rowKey: r.rowKey,
+      });
+      continue;
+    }
     // ADR-112 防线1/3：归属只读冻结值——槽位解不出丢弃留痕（不猜）。
     if (r.enemySlot == null || r.enemySlot < 0) {
       droppedNoSlot += 1;
@@ -1738,6 +1760,22 @@ export function applyProtocolDamageObservations(recs: ProtocolDamageObs[]): void
       ...(r.defenderDefenseSkill ? { defender_defense_skill: r.defenderDefenseSkill } : {}),
     };
     const resp = recordBeliefObs(r.rowKey, ev, '协议观测');
+    // ★ ADR-433 D5：反解 contradiction 连续 ≥5 条同一技能 ⇒ **WARN**（此前全链 INFO，
+    // 真故障混在信息流里筛不出来）。连续计数只按「同一 skillId 连续观测」；任何非矛盾
+    // 回执或换技能都会清零——避免把整局累计矛盾当成连续故障。
+    if (resp?.status === 'contradiction') {
+      const streakKey = String(r.skillId ?? r.skillName);
+      const streak = (contradictionStreakBySkill.get(streakKey) ?? 0) + 1;
+      contradictionStreakBySkill.set(streakKey, streak);
+      if (streak === 5) {
+        diagWarn(
+          'panel',
+          `[信念·协议] 连续 ${streak} 条矛盾【${r.skillName}】——乘区/技能面可能缺位（ADR-433 D4/D5；本局后续同类不再升级）`,
+        );
+      }
+    } else {
+      contradictionStreakBySkill.delete(String(r.skillId ?? r.skillName));
+    }
     // ADR-172：伤害公式阶段证据——观测值 + 当时引擎预估 + 信念回执。
     // 预估按快照缓存（previewsFor），同一快照内不重复全枚举；口径 = 观测到达后引擎已推进，
     // 因此标记 predictedAt=post-observation（离线差分时可选择重放时刻）。
@@ -2065,6 +2103,8 @@ export function resetBattleMirrorForNewGame(): void {
   lastSnapshot = null;
   mirrored = false;
   authoritativeSettled = false;
+  // ADR-433 D5：矛盾连续计数随局清（跨局累计会把上一局的 4 条算进本局）。
+  contradictionStreakBySkill.clear();
   // 2026-11-04：共鸣魔法补注账随新局清（上一局的愿力强化不得跳过新局的补注）。
   engineResonanceApplied = '';
   visualFainted.my.clear();

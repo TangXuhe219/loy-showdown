@@ -5,7 +5,9 @@
 //! 直接真值，而不是推断：
 //!
 //! - 角标 id ∈ 本局 roster 某一侧 ⇒ 我用这个号参战（若与原锚点不同 = **换号**，刷新锚点）；
-//! - 角标 id ∉ roster ⇒ 我登录的号没下场 ⇒ **真观战**；
+//! - 角标 id ∉ roster ⇒ **不再直接判观战**（ADR-433 D1）：角标是弱证据，不得否决
+//!   `0x3bc`/`0x130b`/锚点等参战正证；此时只返回 unknown，观战由负向置信
+//!   （`protocol_wire::identity_verdict::judge_identity`）判定；
 //! - 读不出 ⇒ 维持 unknown（不猜，L1-019）。
 //!
 //! 触发纪律：**只在 AD-1 判定为二义（`needsBadgeProbe`）时调用，每局至多一次**——角标本身
@@ -22,9 +24,7 @@
 
 use serde::Serialize;
 
-use crate::assistant_identity_verdict::{
-    judge_badge_verdict, parse_badge_text, BadgeVerdict, FrameIdentity,
-};
+use crate::assistant_identity_verdict::{judge_badge_verdict, BadgeVerdict, FrameIdentity};
 
 /// 内嵌标定 JSON（单源；`tools/badge_calibration/badge_roi.json`）。
 const BADGE_ROI_JSON: &str =
@@ -165,9 +165,20 @@ impl BadgeProbeOutcome {
 /// 纯逻辑段：OCR 原文 + roster 侧 id ⇒ (裁决, 解析出的 id)。
 ///
 /// 抽出来是为了让「文本解析 + 三条出口」可单测（截图/OCR 部分必须实机才能验）。
+/// ADR-433 D1：匹配走容错口径（`match_badge_to_sides`：剥字母精确 / 同位数编辑距离 1 /
+/// 连续号平局不判），事故原文 `6049R8215` 因此能命中 `604988215`。
 pub fn verdict_from_ocr_text(raw: &str, side_player_ids: &[u64]) -> (BadgeVerdict, Option<u64>) {
-    let badge_id = parse_badge_text(raw);
-    (judge_badge_verdict(badge_id, side_player_ids), badge_id)
+    use crate::assistant_identity_verdict::{match_badge_to_sides, BadgeMatch};
+    let badge = match_badge_to_sides(raw, side_player_ids);
+    let badge_id = match badge {
+        BadgeMatch::Hit(id) => Some(id),
+        BadgeMatch::Ambiguous | BadgeMatch::Absent => {
+            // 读得出但匹配不上/平局：保留 legacy 解析值供诊断，但**不据此定案**。
+            crate::assistant_identity_verdict::parse_badge_text(raw)
+        }
+        BadgeMatch::NoReading => None,
+    };
+    (judge_badge_verdict(badge.hit(), side_player_ids), badge_id)
 }
 
 /// 读取角标（Windows 实机路径：找窗 → ROI 换算 → 取帧 → rec-only OCR）。
@@ -224,21 +235,36 @@ pub fn read_badge_text(
 // 观战判定只在角标裁决 AD-2 产生）。此处进程级槽位接线：命令侧 note、采集线程
 // 每批 take、换账本 clear（防上一局迟到裁决误贴新账本）。序号单调消费。
 
-static BADGE_VERDICT_SLOT: std::sync::Mutex<Option<(u64, FrameIdentity)>> =
+static BADGE_VERDICT_SLOT: std::sync::Mutex<Option<(u64, BadgeProbeNote)>> =
     std::sync::Mutex::new(None);
 static BADGE_VERDICT_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+/// 角标探测的交接口径（ADR-433 D1）：**原文**一并交出，采集侧用两步法重判。
+///
+/// 为什么不是只交出裁决：命令侧看不到 `0x3bc` / 锚点/回合证据，单凭角标判 spectate 正是
+/// 事故根因；采集侧持有全部证据，才是单一裁决点。
+#[derive(Debug, Clone)]
+pub struct BadgeProbeNote {
+    /// 命令侧按「角标 + roster」单独算出的裁决（无名单时的兜底）。
+    pub identity: FrameIdentity,
+    /// OCR 原文（容错匹配的输入）。
+    pub raw: String,
+}
+
 /// 角标裁决落槽（`assistant_badge_probe` 命令侧调用；裁决属本局，供采集侧同步 view 口径）。
-pub fn note_badge_verdict(identity: FrameIdentity) {
+pub fn note_badge_verdict(identity: FrameIdentity, raw: String) {
     use std::sync::atomic::Ordering;
     let seq = BADGE_VERDICT_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
-    *BADGE_VERDICT_SLOT.lock().unwrap_or_else(|e| e.into_inner()) = Some((seq, identity));
+    *BADGE_VERDICT_SLOT.lock().unwrap_or_else(|e| e.into_inner()) =
+        Some((seq, BadgeProbeNote { identity, raw }));
 }
 
 /// 消费 seq > last_seq 的新裁决（采集线程每批一次）；无新裁决返回 None。
-pub fn take_badge_verdict_after(last_seq: u64) -> Option<(u64, FrameIdentity)> {
+pub fn take_badge_verdict_after(last_seq: u64) -> Option<(u64, BadgeProbeNote)> {
     let slot = BADGE_VERDICT_SLOT.lock().unwrap_or_else(|e| e.into_inner());
-    slot.filter(|(seq, _)| *seq > last_seq)
+    slot.as_ref()
+        .filter(|(seq, _)| *seq > last_seq)
+        .cloned()
 }
 
 /// 换账本/新局：作废在途裁决（防上一局裁决误贴新账本）。
@@ -324,21 +350,26 @@ mod tests {
         assert!(clamped.top + clamped.height <= 1.0 + 1e-9, "下界必须夹回 1.0");
     }
 
-    /// 端到端纯逻辑：OCR 原文 → 三条出口（这是实机跑通前唯一可验的正确性）。
+    /// 端到端纯逻辑：OCR 原文 → 出口（这是实机跑通前唯一可验的正确性）。
     #[test]
-    fn verdict_from_ocr_covers_three_outcomes() {
+    fn verdict_from_ocr_covers_four_outcomes() {
         let sides = [584_966_u64, 907_128_850];
         // ① 换号参战：角标命中一侧 ⇒ participate + 要刷新锚点。
         let (v, id) = verdict_from_ocr_text("907128850", &sides);
         assert_eq!(id, Some(907_128_850));
         assert_eq!(v.identity, FrameIdentity::Participate { my_player_id: 907_128_850 });
         assert!(v.should_refresh_anchor);
-        // ② 真观战：角标存在但不在场（ADR-225 §2.1 实验形态）⇒ spectate + 不改锚点。
+        // ② 角标不在场 ⇒ **不再判观战**（ADR-433 D1：弱证据不得否决正证）⇒ unknown + 不改锚点。
         let (v, id) = verdict_from_ocr_text("604988215", &sides);
         assert_eq!(id, Some(604_988_215));
-        assert_eq!(v.identity, FrameIdentity::Spectate);
+        assert!(matches!(v.identity, FrameIdentity::Unresolved { .. }));
         assert!(!v.should_refresh_anchor);
-        // ③ 读不出 ⇒ unknown（不猜）。
+        // ③ 单字符误读（事故原文）⇒ 容错命中我方。
+        let (v, id) = verdict_from_ocr_text("6049R8215", &[3_247_723, 604_988_215]);
+        assert_eq!(id, Some(604_988_215));
+        assert_eq!(v.identity, FrameIdentity::Participate { my_player_id: 604_988_215 });
+        assert!(v.should_refresh_anchor);
+        // ④ 读不出 ⇒ unknown（不猜）。
         let (v, id) = verdict_from_ocr_text("", &sides);
         assert_eq!(id, None);
         assert!(matches!(v.identity, FrameIdentity::Unresolved { .. }));

@@ -4375,47 +4375,8 @@ pub(crate) mod battle_session {
         Some(serde_json::json!({ "natures": natures, "iv_ranges": iv_ranges }))
     }
 
-    /// 2026-10-20（ADR-170 P1,F-187）：协议能力等级 id → 引擎 BuffType/方向。
-    /// 与 TS `effectNames.generated.ts::STAT_STAGE_MAP` 同表（2001xxxx 族）；命中/闪避/
-    /// 暴击引擎无对应 buff 通道，暂不入（计未映射，不猜）。
-    pub(crate) fn protocol_stat_stage_buff(
-        id: u64,
-    ) -> Option<(battle_core::models::buff::BuffType, i32)> {
-        use battle_core::models::buff::BuffType;
-        Some(match id {
-            20010010 => (BuffType::Attack, 1),
-            20010013 => (BuffType::Attack, 1),
-            20010017 => (BuffType::Attack, 1),
-            20010020 => (BuffType::MagicAttack, 1),
-            20010022 => (BuffType::MagicAttack, 1),
-            20010024 => (BuffType::MagicAttack, 1),
-            20010030 => (BuffType::Attack, -1),
-            20010031 => (BuffType::Attack, -1),
-            20010033 => (BuffType::Attack, -1),
-            20010037 => (BuffType::Attack, -1),
-            20010040 => (BuffType::MagicAttack, -1),
-            20010041 => (BuffType::MagicAttack, -1),
-            20010042 => (BuffType::MagicAttack, -1),
-            20010043 => (BuffType::MagicAttack, -1),
-            20010050 => (BuffType::Defense, 1),
-            20010051 => (BuffType::Defense, 1),
-            20010055 => (BuffType::Defense, 1),
-            20010057 => (BuffType::Defense, 1),
-            20010060 => (BuffType::MagicDefense, 1),
-            20010061 => (BuffType::MagicDefense, 1),
-            20010062 => (BuffType::MagicDefense, 1),
-            20010070 => (BuffType::Defense, -1),
-            20010071 => (BuffType::Defense, -1),
-            20010072 => (BuffType::Defense, -1),
-            20010080 => (BuffType::MagicDefense, -1),
-            20010081 => (BuffType::MagicDefense, -1),
-            20010082 => (BuffType::MagicDefense, -1),
-            20010330 => (BuffType::Speed, 1),
-            20010420 => (BuffType::Attack, 1),
-            20010580 => (BuffType::Defense, 1),
-            _ => return None,
-        })
-    }
+    // ADR-429 批3：协议能力等级 id 映射已下沉 battle-core 单点
+    //（`protocol_effects::protocol_stat_stage_buff`）；本侧私有副本删除（L1-016）。
 
     /// 伤害观测通道：敌攻我（attacker）/ 我攻敌（defender）→ 敌方对应维候选。
     ///
@@ -4922,6 +4883,23 @@ fn apply_protocol_truth_in(sess: &mut battle_session::SessionState, v: &serde_js
     let my_idx = v.get("myIndex").and_then(|x| x.as_u64()).unwrap_or(0) as usize;
     let my_idx = my_idx.min(1);
     let mut applied = 0usize;
+    // ADR-429 批3：**回合合成键**——`turn`（引擎语义 =「正在决策的回合」= 已收束 + 1；
+    // 与 ffi 载荷同契约，只进不退）。TS 侧回合机（roundNo 收束计数）喂入后，
+    // wasm 会话 turn 与协议收束点对齐（对齐 Android 真值合成基座）。
+    if let Some(t) = v.get("turn").and_then(|x| x.as_i64()).filter(|&t| t > 0) {
+        let t = t as i32;
+        if t > sess.state.turn {
+            sess.state.turn = t;
+        }
+    }
+    // ADR-429 批3：**天气合成键**——`weather: {key, expireRound}`（账本 weather 块原样；
+    // 未建模键单点拒写，不猜）。此前 wasm 天气只有人工校准通道（battle_override_state）。
+    if let Some(w) = v.get("weather").and_then(|x| x.as_object()) {
+        if let Some(key) = w.get("key").and_then(|x| x.as_str()) {
+            let expire = w.get("expireRound").and_then(|x| x.as_i64());
+            battle_core::protocol_effects::apply_weather_truth(&mut sess.state, key, expire);
+        }
+    }
     // ADR-132 P2 · L4b：协议效果应用计数（回执透出，L4c 未映射留痕面）。
     let mut effects_applied = 0usize;
     let mut effects_unmapped = 0usize;
@@ -5060,7 +5038,7 @@ fn apply_protocol_truth_in(sess: &mut battle_session::SessionState, v: &serde_js
         // 吸血观测宠物（L4b 真实状态，供「等价交换应对成功」与偷取类效果仿真）。
         let mut protocol_dead = 0usize;
         let mut wet_stacks = 0i32;
-        let mut lifesteal_pets: Vec<(usize, i32)> = Vec::new();
+        // ADR-429 批3：吸血收集表已退役（battle-core 单点行内直写 + 会话台账）。
         for row in rows {
             let name = row.get("name").and_then(|x| x.as_str()).unwrap_or("");
             if name.is_empty() {
@@ -5212,159 +5190,68 @@ fn apply_protocol_truth_in(sess: &mut battle_session::SessionState, v: &serde_js
                 });
             }
             if let Some(effects) = row.get("effects").and_then(|x| x.as_array()) {
-                // ADR-401 批B-2：本行状态层更新（协议 buff 账 → 中毒/灼烧/冻结），
-                // 循环内收集、循环后按快照重建（同类型取最大层数，防同帧重复条目）。
-                let mut status_updates: Vec<(
-                    battle_core::models::status_effect::StatusType,
-                    i32,
-                )> = Vec::new();
-                // 2026-10-20（F-188）：清已注册特性名的 trait_buffs（协议快照权威重建；
-                // 保留非特性键如「契约的形状-speedFlat」）。两侧都做：敌我特性均进伤害公式。
-                {
-                    let registry = battle_core::abilities::trait_registry_singleton();
-                    pet.trait_buffs.retain(|k, _| registry.resolve(k).is_none());
-                }
-                for eff in effects {
-                    let id = eff.get("id").and_then(|x| x.as_u64()).unwrap_or(0);
-                    let stacks = eff
-                        .get("stacks")
-                        .and_then(|x| x.as_i64())
-                        .unwrap_or(1)
-                        .clamp(1, 9) as i32;
-                    // 有名效果且命中已注册特性 ⇒ 写 trait_buffs 层数（如「恶魔的晚宴」）。
-                    if let Some(nm) = eff.get("name").and_then(|x| x.as_str()) {
-                        if battle_core::abilities::trait_registry_singleton()
-                            .resolve(nm)
-                            .is_some()
-                        {
-                            let entry = pet.trait_buffs.entry(nm.to_string()).or_insert(0);
-                            *entry = (*entry).max(stacks);
-                            effects_applied += 1;
-                            continue;
+                // **ADR-429 批3：效果应用收敛到 battle-core 单点**
+                //（`protocol_effects::apply_effects_to_pet`——本块原 wasm 私有实现已删除，
+                // 语义逐句迁入单点：特性层 / 状态系三族 / 能力等级仅我方防双计 / 能耗两族 /
+                // 吸血帧内最大·循环后覆写 / 湿印记返回侧级聚合）。此处只做 JSON→结构 +
+                // 计数/留痕聚合（L1-016：业务规则只有一个实现）。
+                let parsed: Vec<battle_core::protocol_effects::ProtocolEffect> = effects
+                    .iter()
+                    .filter_map(|eff| {
+                        let id = eff.get("id").and_then(|x| x.as_u64()).unwrap_or(0);
+                        if id == 0 {
+                            return None;
                         }
-                    }
-                    // ADR-401 批B-2（状态系，审计族2）：协议 buff 账 → 中毒/灼烧/冻结。
-                    // 只做「协议 id → 引擎状态」一跳；层数 = 协议 stacks（add_max 99），
-                    // 回合末 tick（中毒 3%×层 / 灼烧 2%×层·衰减半）与冻毙线（maxHp×层/20）、
-                    // 系别免疫均走引擎既有实现（CORR-BATTLE-011/012），禁止在此复制公式。
-                    if let Some(st) =
-                        battle_core::protocol_apply::status_type_of_protocol_buff(id)
-                    {
-                        match status_updates.iter_mut().find(|(t, _)| *t == st) {
-                            Some(e) => e.1 = e.1.max(stacks),
-                            None => status_updates.push((st, stacks)),
-                        }
-                        effects_applied += 1;
-                        continue;
-                    }
-                    // 能力等级族：协议 id → 引擎 BuffType（同 TS STAT_STAGE_MAP）；层数带方向。
-                    // 2026-10-20（ADR-170 P1 双计闸）：**敌方**能力等级不走 truth 注入——
-                    // 敌方等级由观测 `enemy_stages` 显式入反解，注入引擎会双计；但要区分
-                    // 「有意由观测通道处理」与「真未映射」，不能记进 effectsUnmappedIds。
-                    if let Some((buff_type, dir)) = battle_session::protocol_stat_stage_buff(id) {
-                        if side_idx == my_idx {
-                            let key = battle_core::models::buff::BuffKey::Typed {
-                                buff_type,
-                                halved: false,
-                                source: Some("protocol".to_string()),
-                                from_trait: false,
-                            };
-                            let entry = pet.buffs.entry(key).or_insert_with(|| {
-                                battle_core::models::buff::BuffEntry {
-                                    stacks: 0,
-                                    polarity: battle_core::models::buff::BuffPolarity::Positive,
-                                    parasite_source: None,
-                                    duration: None,
-                                }
-                            });
-                            entry.stacks += dir * stacks;
-                            effects_applied += 1;
-                        }
-                        continue;
-                    }
-                    let base = id / 10;
-                    match base {
-                        // 2026-11-03（CORR-BATTLE-046②·用户「引擎有问题应该修」）：base 2032022
-                        //（折射授予的「能耗减少」20320220/24、伊雷龙能耗 21/23、洄游/水翼/
-                        // 珊瑚骨/浸润/水翼飞升——名字表 bases 全归 [2032007] 能耗族）⇒
-                        // 与 2032007 同语义：全技能 cost_delta = -层数。不记 wet_stacks
-                        //（该族实机语义是能耗降低，不是湿润印记）；未对表族（2032027/28/29、
-                        // 2064010 等其它「能耗减少」段）仍走 unmapped 留痕，待实机样本。
-                        203_2022 => {
-                            let names: Vec<String> =
-                                pet.spec.skills.iter().map(|s| s.name.clone()).collect();
-                            for name in names {
-                                let entry = pet.skill_overrides.entry(name).or_default();
-                                entry.cost_delta = -stacks;
-                            }
-                            effects_applied += 1;
-                        }
-                        203_2007 => {
-                            // 2026-10-18：除能耗覆写外，**同时记为真印记**（下方写
-                            // `side.pos_mark`）——偷取类特性/技能（特殊清洁场景/翅刃）
-                            // 必须有真实印记状态才能仿真「被偷」。
-                            wet_stacks = wet_stacks.max(stacks);
-                            let names: Vec<String> =
-                                pet.spec.skills.iter().map(|s| s.name.clone()).collect();
-                            for name in names {
-                                let entry = pet
-                                    .skill_overrides
-                                    .entry(name)
-                                    .or_default();
-                                entry.cost_delta = -stacks;
-                            }
-                            effects_applied += 1;
-                        }
-                        // 2026-10-18 · L4b 第二族：20540010「吸血」（等价交换应对成功等）。
-                        // 2026-10-31 修正（用户实机「吸血 30 变成吸血 50」）：**层数取协议
-                        // stacks**，禁止写死 5 层。协议 `stacks` 就是「10% 的倍数」
-                        // （实机 迪莫 #20540010 stacks=3 = 30%），写死 5 = 强行 50%。
-                        // 不同吸血额度用**不同 id** 区分（20540020/21=吸血、2054002=
-                        // 吸血百分之50、2054003=百分之100），同一 id 内层数即额度。
-                        // 消费点 `PetBattleState::life_steal_rate`（每层 +10%）。嫁祸
-                        // 20540011 同 base 但语义不同，不入（计未映射）。
-                        2_054_001 if id % 10 == 0 => {
-                            match lifesteal_pets.iter_mut().find(|(pi, _)| *pi == pet_idx) {
-                                Some(slot) => slot.1 = slot.1.max(stacks),
-                                None => lifesteal_pets.push((pet_idx, stacks)),
-                            }
-                            effects_applied += 1;
-                        }
-                        _ => {
-                            effects_unmapped += 1;
-                            // 逐条留痕（同帧同 id 只记一次，带层数/名称/侧别/宠物）——
-                            // 机制覆盖审计的原始输入，禁止只留计数（L1-019 静默近似）。
-                            let already = effects_unmapped_ids.iter().any(|v| {
-                                v.get("id").and_then(|x| x.as_u64()) == Some(id)
-                                    && v.get("side").and_then(|x| x.as_u64()) == Some(side_idx as u64)
-                            });
-                            if !already {
-                                effects_unmapped_ids.push(serde_json::json!({
-                                    "id": id,
-                                    "base": base,
-                                    "stacks": stacks,
-                                    "name": eff.get("name").and_then(|x| x.as_str()).unwrap_or(""),
-                                    "pet": pet.spec.name,
-                                    "side": side_idx,
-                                }));
-                            }
-                        }
-                    }
-                }
-                // ADR-401 批B-2：状态层按协议快照重建（权威、幂等）——先清三类再按
-                // 快照写回（含清除，覆盖洗礼类驱散）；只做在场精灵（见 `pet_on_field`）。
-                if pet_on_field {
-                    use battle_core::models::status_effect::{StatusEffect, StatusType};
-                    for st in [StatusType::Poison, StatusType::Burn, StatusType::Freeze] {
-                        pet.status_effects.retain(|s| s.r#type != st);
-                    }
-                    for (st, stacks) in status_updates.drain(..) {
-                        pet.status_effects.push(StatusEffect {
-                            r#type: st,
-                            stacks: stacks.clamp(1, 99),
-                            parasited_by: None,
+                        Some(battle_core::protocol_effects::ProtocolEffect {
+                            id,
+                            stacks: eff
+                                .get("stacks")
+                                .and_then(|x| x.as_i64())
+                                .unwrap_or(1) as i32,
+                            name: eff
+                                .get("name")
+                                .and_then(|x| x.as_str())
+                                .filter(|s| !s.is_empty())
+                                .map(|s| s.to_string()),
+                        })
+                    })
+                    .collect();
+                let eff_receipt = battle_core::protocol_effects::apply_effects_to_pet(
+                    pet,
+                    side_idx == my_idx,
+                    pet_on_field,
+                    &parsed,
+                );
+                effects_applied += eff_receipt.applied;
+                effects_unmapped += eff_receipt.unmapped;
+                // 逐条留痕（同帧同 id 只记一次，带层数/名称/侧别/宠物）——机制覆盖审计
+                // 的原始输入（名称从原始 JSON 反查，回执只带 id/层数）。
+                for (id, stacks) in &eff_receipt.unmapped_ids {
+                    let already = effects_unmapped_ids.iter().any(|v| {
+                        v.get("id").and_then(|x| x.as_u64()) == Some(*id)
+                            && v.get("side").and_then(|x| x.as_u64()) == Some(side_idx as u64)
+                    });
+                    if !already {
+                        let name = effects.iter().find_map(|eff| {
+                            (eff.get("id").and_then(|x| x.as_u64()) == Some(*id))
+                                .then(|| eff.get("name").and_then(|x| x.as_str()).unwrap_or(""))
                         });
+                        effects_unmapped_ids.push(serde_json::json!({
+                            "id": id,
+                            "base": id / 10,
+                            "stacks": stacks,
+                            "name": name.unwrap_or(""),
+                            "pet": pet.spec.name,
+                            "side": side_idx,
+                        }));
                     }
+                }
+                wet_stacks = wet_stacks.max(eff_receipt.wet_stacks);
+                // 吸血：单点已直接写宠（本侧协议键由上方 kept_vamp 预清 ⇒ 覆写即
+                // 快照重建）；此处只补会话台账（下一帧清旧依据）与计数。
+                if eff_receipt.lifesteal_layers > 0 {
+                    new_protocol_vampirism.push((side_idx, pet_idx));
+                    vampirism_applied += 1;
                 }
             }
             applied += 1;
@@ -5404,23 +5291,9 @@ fn apply_protocol_truth_in(sess: &mut battle_session::SessionState, v: &serde_js
             own.pos_mark = None;
             marks_applied += 1;
         }
-        // ③ 吸血（20540010）：协议观测 → 能力等级 buff **协议层数**（每层 +10%，
-        //    消费点 life_steal_rate）。先清后建（本侧协议账已在上方清空）。
-        for &(pi, layers) in &lifesteal_pets {
-            if let Some(p) = own.pets.get_mut(pi) {
-                p.buffs.insert(
-                    battle_core::models::buff::BuffKey::Typed {
-                        buff_type: battle_core::models::buff::BuffType::Vampirism,
-                        halved: false,
-                        source: Some("protocol".to_string()),
-                        from_trait: false,
-                    },
-                    battle_core::models::buff::BuffEntry::positive(layers),
-                );
-                new_protocol_vampirism.push((side_idx, pi));
-                vampirism_applied += 1;
-            }
-        }
+        // ③ 吸血（20540010）：**已并入行级单点应用**（ADR-429 批3）——battle-core
+        //    `apply_effects_to_pet` 循环后覆写协议键，本侧预清由上方 kept_vamp 承担；
+        //    会话台账（new_protocol_vampirism）与计数在行块内维护。
         // ADR-132 P1b（2026-10-16 实机「雪影娃娃(基名)↔雪影冰灵(形态名)」错位根治）：
         // **槽位 + 名字互证**出战位切换——`activeSlots[侧]`+`slotMaps[侧]` 直接定位引擎下标
         // （绕开名字相似度）；`activeNames[侧]` 由协议层给出（同为真值）。2026-10-18 实机
@@ -8550,6 +8423,45 @@ mod tests {
             after_damage,
             "同一协议快照重复注入不得叠加能力等级"
         );
+        let _ = battle_session::end();
+    }
+
+    /// ADR-429 批3：回合/天气合成键——`turn` 只进不退（引擎语义 = 已收束 + 1，
+    /// 与 Android 载荷同契约）；`weather.key` 未建模拒写（不猜）。
+    #[test]
+    fn protocol_turn_and_weather_truth_keys() {
+        let _guard = test_session_lock();
+        let _ = battle_session::end();
+        let (snap, _) = belief_test_snap();
+        battle_session::start(&snap, "Free", None).expect("开局成功");
+
+        let read_turn = || {
+            let fs: serde_json::Value =
+                serde_json::from_str(&battle_read_field_state().expect("field state")).unwrap();
+            fs["turn"].as_i64()
+        };
+        let read_weather = || {
+            let fs: serde_json::Value =
+                serde_json::from_str(&battle_read_field_state().expect("field state")).unwrap();
+            fs["weather"].as_str().map(|s| s.to_string())
+        };
+        let t0 = read_turn().unwrap_or(1);
+
+        // 已收束 3 回合 ⇒ turn = 4；同值/回退不写。
+        battle_apply_protocol_truth(r#"{"turn":4,"weather":{"key":"rain","expireRound":50}}"#)
+            .expect("注入成功");
+        assert_eq!(read_turn(), Some(t0.max(4)));
+        assert_eq!(read_weather().as_deref(), Some("Rain"));
+        battle_apply_protocol_truth(r#"{"turn":4}"#).expect("同值");
+        assert_eq!(read_turn(), Some(t0.max(4)), "同值不重复计");
+        battle_apply_protocol_truth(r#"{"turn":2}"#).expect("回退");
+        assert_eq!(read_turn(), Some(t0.max(4)), "回退不写");
+        // 未建模键拒写（保持 Rain）；"none" 清天气。
+        battle_apply_protocol_truth(r#"{"weather":{"key":"dreamland"}}"#).expect("未建模键");
+        assert_eq!(read_weather().as_deref(), Some("Rain"), "未建模键不动引擎");
+        battle_apply_protocol_truth(r#"{"weather":{"key":"none"}}"#).expect("清天气");
+        assert_eq!(read_weather().as_deref(), Some("None"));
+
         let _ = battle_session::end();
     }
 

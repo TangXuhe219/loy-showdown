@@ -85,20 +85,8 @@ fun AboutScreen(navController: NavController) {
     val aboutViewModel: AboutViewModel = hiltViewModel()
     val aboutState by aboutViewModel.uiState.collectAsStateWithLifecycle()
 
-    // 开发者选项：版本号连点 7 次解锁（2026-11-20 用户拍板）。
-    // 解锁态持久化在 SharedPreferences（dev_options），解锁后本页常驻展示开发者卡片。
-    val devContext = LocalContext.current
-    var devUnlocked by remember { mutableStateOf(DevRankHarvestPrefs.isUnlocked(devContext)) }
-    var devTapCount by remember { mutableIntStateOf(0) }
-    /**
-     * debug/harvest 构建（`FLAG_DEBUGGABLE`）**直接展示**开发者卡：采集验证不依赖连点手势
-     * （2026-11-23 用户实机反馈「连点 7 下啥也没有」——手势易被节奏/误触干扰，调试构建本就不该设门）。
-     * 正式 release 包仍只由连点解锁（`dev_options.dev_unlocked` 持久化）。
-     */
-    val devDebuggable = remember {
-        (devContext.applicationInfo.flags and
-            android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
-    }
+    // 开发者选项（羁绊采集）已于 2026-11-30 随 ADR-431 迁出主应用：
+    // 本页不再有连点解锁与采集开发者卡（采集端 = 洛克监控 app）。
 
     // 登录态刷新：从登录页返回后本页会重新组合，此处重新取值，门禁不会停在过期状态
     LaunchedEffect(Unit) { aboutViewModel.refreshLoginState() }
@@ -170,51 +158,12 @@ fun AboutScreen(navController: NavController) {
 
             Spacer(Modifier.height(Tokens.Spacing.Xs))
 
-            // ── 开发者选项（2026-11-23：debug/harvest 构建**置顶**展示，避免"找不到"）──
-            // 用户连续反馈"打开就没有开发者模式"——根因是卡片在长页底部且定位困难；
-            // 调试构建直接放在版本号上方（第一屏可见），release 包仍靠连点解锁后显示在底部。
-            if (devDebuggable) {
-                DevRankHarvestSection()
-                Spacer(Modifier.height(Tokens.Spacing.Lg))
-            }
-
-            // ── 版本号 + 数据包版本 = **一整块可点区域**（2026-11-23 用户要求）──
-            // 之前只有「App 版本：vX」那行小字可点，字号小、手指难命中；现在把「App 版本 + 数据包版本」
-            // 合并成一个填满宽度、带内边距的 Column，整块区域都响应连点（更容易点中）。
-            // 7 次累计（**无超时清零**）；第 4 下起提示还差点几下；已解锁后不再计数。
+            // ── 版本号 + 数据包版本（纯展示；采集开发者卡已迁出，见 ADR-431）──
             val packVersion = aboutState.packVersion
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(Tokens.Radius.Md))
-                    .clickable {
-                        if (devUnlocked || devDebuggable) {
-                            // 调试构建本来就不用解锁；给一次明确反馈，避免「点了没反应」的误解
-                            android.widget.Toast.makeText(
-                                devContext,
-                                "开发者选项已在页面上方（调试包无需解锁）",
-                                android.widget.Toast.LENGTH_SHORT,
-                            ).show()
-                            return@clickable
-                        }
-                        devTapCount += 1
-                        if (devTapCount >= 7) {
-                            DevRankHarvestPrefs.unlock(devContext)
-                            devUnlocked = true
-                            devTapCount = 0
-                            android.widget.Toast.makeText(
-                                devContext,
-                                "开发者选项已开启",
-                                android.widget.Toast.LENGTH_SHORT,
-                            ).show()
-                        } else if (devTapCount >= 4) {
-                            android.widget.Toast.makeText(
-                                devContext,
-                                "再点 ${7 - devTapCount} 下开启开发者选项",
-                                android.widget.Toast.LENGTH_SHORT,
-                            ).show()
-                        }
-                    }
                     .padding(vertical = Tokens.Spacing.Sm),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -237,12 +186,6 @@ fun AboutScreen(navController: NavController) {
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-            }
-
-            // ── 开发者选项（版本号连点 7 次解锁；未解锁不出现在页面上）──
-            if (devUnlocked && !devDebuggable) {
-                Spacer(Modifier.height(Tokens.Spacing.Lg))
-                DevRankHarvestSection()
             }
 
             Spacer(Modifier.height(Tokens.Spacing.Xl))

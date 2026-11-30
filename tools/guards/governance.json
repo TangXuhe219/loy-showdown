@@ -7,9 +7,15 @@
     "desktop/",
     "packages/",
     "tools/",
-    "scripts/"
+    "scripts/",
+    "core/"
   ],
-  "l1_note": "L1 路径的真相源 = 公开仓；私有仓只做构建编排与发布。详见 docs/OWNERSHIP.md §2。",
+  "l1_paths_exclude": [
+    "core/battle-server/",
+    "core/data-pipeline/",
+    "core/protocol-wire/src/bin/"
+  ],
+  "l1_note": "L1 路径的真相源 = 公开仓；私有仓只做构建编排与发布。详见 docs/OWNERSHIP.md §2。core/ 为引擎开放层（OWNERSHIP §2「core/ 除 battle-server、data-pipeline」），排除项=私有专属域。",
   "enforce_from": "2026-12-06",
   "enforce_note": "此日期前只告警（迁移期）；之后阻断私有仓对 L1 路径的新增开发提。改期 = 推进阶段 3 的节点。",
   "override_env": "LOY_ALLOW_PRIVATE_L1"

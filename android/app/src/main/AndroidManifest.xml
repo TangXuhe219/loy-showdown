@@ -126,20 +126,8 @@
             android:foregroundServiceType="specialUse|mediaProjection|microphone"
             android:exported="false" />
 
-        <!-- 开发者模式 ·「羁绊排行」自动采集（2026-11-20）：
-             独立于悬浮助手；专用采集球 + 无障碍手势点按 + 协议帧分页导出。
-             2026-11-29：仅 debug/probe/harvest 启用（占位符 rankHarvestEnabled）；
-             首发公开版与后续正式版该组件 `android:enabled=false`（能力后续并入洛克监控）。
-             specialUse：用途不落在系统既有类型（dataSync/mediaProjection）语义内。 -->
-        <service
-            android:name=".harvest.RankHarvestService"
-            android:enabled="${rankHarvestEnabled}"
-            android:foregroundServiceType="specialUse"
-            android:exported="false">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="dev_rank_harvest" />
-        </service>
+        <!-- 2026-11-30（ADR-431）：羁绊排行自动采集服务已迁出主应用（洛克监控 app），
+             主应用不再声明该组件。 -->
 
         <!-- ADR-297 麦克风探针（P2 前置实验，**非产品代码**，测完即删）：
              独立于悬浮助手主链路，只做「录固定秒数 + 落盘 + verdict 日志」，

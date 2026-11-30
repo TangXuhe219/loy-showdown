@@ -59,6 +59,11 @@
 //!    L1-019（不可判定 ≠ 不生效）、L2-004（脱离平台单测）
 
 use std::collections::{BTreeSet, HashMap};
+use std::path::Path;
+
+// 缺夹具显式跳过（公开仓导出策略剥除 assets/seed_data 游戏数据表，见 tools/test_support/fixture_gate.rs）。
+#[path = "../../../tools/test_support/fixture_gate.rs"]
+mod fixture_gate;
 
 use battle_core::abilities::trait_power_query::{
     query_trait_power, TraitContextField, TraitPowerQuery, TraitPowerResult,
@@ -86,14 +91,14 @@ struct SkillProbe {
 }
 
 /// 读取仓库内真实技能配置表并去重（同一技能的不同 id 收成一条）。
-fn skill_probes() -> Vec<SkillProbe> {
+/// 缺表显式跳过（返回 None，调用方直接 return）：本测试要求真实配置、禁止退化成自造夹具，
+/// 但「缺文件跳过」≠「自造数据」——公开仓导出策略剥除 seed_data，跳过行带 [fixture-skip] 标记。
+fn skill_probes() -> Option<Vec<SkillProbe>> {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../assets/seed_data/skills.json"
     );
-    let raw = std::fs::read_to_string(path).unwrap_or_else(|e| {
-        panic!("读不到真实技能配置表 {path}: {e}（本测试要求真实配置，禁止退化成自造夹具）")
-    });
+    let raw = fixture_gate::read_text_or_skip(Path::new(path))?;
     let json: serde_json::Value = serde_json::from_str(&raw)
         .unwrap_or_else(|e| panic!("技能配置表 {path} 解析失败: {e}"));
     let rows = json["skills"]
@@ -129,7 +134,7 @@ fn skill_probes() -> Vec<SkillProbe> {
         probes.len(),
         SKILL_PROBE_FLOOR
     );
-    probes
+    Some(probes)
 }
 
 /// 全 18 系别（取 `damage_core::ElementType::ALL`，不在此另抄一份系别表）。
@@ -346,7 +351,7 @@ fn first_spurious_firing(trait_name: &str, probes: &[SkillProbe]) -> Option<Firi
 /// **本次扫描的主断言**：全量特性 × 真实技能探针 × 三通道。
 #[test]
 fn trait_power_three_channel_sweep() {
-    let probes = skill_probes();
+    let Some(probes) = skill_probes() else { return; }; // 缺表显式跳过（已打 [fixture-skip] 标记）
     let fixture = ContextFixture::new();
     let registry = trait_registry_singleton();
     let mut names = registry.registered_names();
@@ -480,7 +485,7 @@ fn trait_power_three_channel_sweep() {
 /// 断言③ 的独立版：两条静态不可判定特性必须「灰 = 未知」，不是「灰 = 不生效」。
 #[test]
 fn unsupported_traits_stay_undetermined() {
-    let probes = skill_probes();
+    let Some(probes) = skill_probes() else { return; }; // 缺表显式跳过（已打 [fixture-skip] 标记）
     let fixture = ContextFixture::new();
     for &(name, fields) in TRAIT_POWER_REQUIREMENTS {
         if !fields.contains(&TraitContextField::Unsupported) {

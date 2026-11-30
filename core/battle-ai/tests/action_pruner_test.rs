@@ -1,7 +1,8 @@
 //! ActionPruner 单测（2026-09-25 七组件专项批2：R1-R4 补实后首次有测试）。
 //!
-//! 覆盖：R1 非法换人剔除、R2 能量充足剔聚能、R3 有伤害技剔状态/防御、
-//! R4 严格占优剔除（矩阵后处理）、R5 启发式 Top-N 与索引空间（聚能非槽位 0）。
+//! 覆盖：R1 非法换人剔除、R2 能量充足剔聚能、R3 有伤害技时状态技降权不删除
+//! （ADR-298 D3，2026-11-07 起即为排序语义）、R4 严格占优剔除（矩阵后处理）、
+//! R5 启发式 Top-N 与索引空间（聚能非槽位 0）。
 use battle_ai::action_pruner::ActionPruner;
 use battle_core::models::battle_action::BattleAction;
 use battle_core::models::battle_pet_spec::{BattlePetSpec, PetStatsSpec};
@@ -140,8 +141,13 @@ fn r2_removes_gather_when_energy_saturated() {
 }
 
 /// R3：有伤害技能时纯状态技被剔除。
+/// R3：有伤害技能时纯状态技**降权不删除**（ADR-298 D3，2026-11-07 起）。
+///
+/// 旧断言（`out.len() == 1`，删除语义）自 ADR-298 P2「裁剪降权」落地后即失效：
+/// 现行为是**数量守恒 + 排序**——伤害技在前、纯状态技排尾，由 R5 超限时优先淘汰
+/// （DBT-ML-014 ③：直接删除会让 teacher 候选掩码永不含「叠增益」）。
 #[test]
-fn r3_removes_status_when_damage_available() {
+fn r3_demotes_status_when_damage_available() {
     let state = make_state(3); // 能量不足，避免 R2 干扰
     let pruner = ActionPruner::new(4, 8.0);
     let actions = vec![
@@ -149,8 +155,17 @@ fn r3_removes_status_when_damage_available() {
         BattleAction::UseSkill { skill_index: 1, use_resonance: false, skill_choice: None }, // 威吓（状态）
     ];
     let out = pruner.prune_one_side(&state, 0, &actions);
-    assert_eq!(out.len(), 1, "R3：仅保留伤害技能（实际 {:?}）", out);
-    assert!(matches!(&out[0], BattleAction::UseSkill { skill_index, .. } if *skill_index == 0));
+    assert_eq!(out.len(), 2, "R3 只降权不删除：数量守恒（实际 {:?}）", out);
+    assert!(
+        matches!(&out[0], BattleAction::UseSkill { skill_index, .. } if *skill_index == 0),
+        "伤害技应排在前面（实际 {:?}）",
+        out
+    );
+    assert!(
+        matches!(&out[1], BattleAction::UseSkill { skill_index, .. } if *skill_index == 1),
+        "纯状态技降权到尾部而非删除（实际 {:?}）",
+        out
+    );
 }
 
 /// R4：严格占优剔除（矩阵后处理）——B 全列 ≥ A 且至少一列严格 → A 被剔。

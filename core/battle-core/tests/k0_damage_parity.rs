@@ -28,6 +28,10 @@ use damage_core::damage_core::{
 };
 use serde::Deserialize;
 
+// 缺夹具显式跳过（公开仓导出策略剥除 tests/golden，见 tools/test_support/fixture_gate.rs 口径）。
+#[path = "../../../tools/test_support/fixture_gate.rs"]
+mod fixture_gate;
+
 #[derive(Debug, Deserialize)]
 struct Fixture {
     schema: String,
@@ -81,13 +85,12 @@ fn fixture_path() -> PathBuf {
         .join("k0_damage_parity.json")
 }
 
-fn load_fixture() -> Fixture {
+fn load_fixture() -> Option<Fixture> {
     let path = fixture_path();
-    let text = std::fs::read_to_string(&path)
-        .unwrap_or_else(|e| panic!("读不到夹具 {}: {e}", path.display()));
+    let text = fixture_gate::read_text_or_skip(&path)?;
     let fixture: Fixture = serde_json::from_str(&text)
         .unwrap_or_else(|e| panic!("夹具解析失败 {}: {e}", path.display()));
-    fixture
+    Some(fixture)
 }
 
 fn options_of(case: &Case) -> K0Options {
@@ -156,7 +159,8 @@ fn engine_damage(case: &Case, base_power: i32, fixed_power_delta: i32, power_per
 
 #[test]
 fn k0_port_matches_js_fixture_bit_exact() {
-    let fixture = load_fixture();
+    // 缺夹具显式跳过（load_fixture 已打 [fixture-skip] 标记），不静默通过。
+    let Some(fixture) = load_fixture() else { return; };
     assert_eq!(fixture.schema, "k0_damage_parity/v1");
     assert_eq!(
         fixture.cases.len(),
@@ -208,7 +212,8 @@ fn k0_port_matches_js_fixture_bit_exact() {
 /// 分桶与文档后再继续，禁止默默放行。
 #[test]
 fn engine_vs_k0_divergence_report() {
-    let fixture = load_fixture();
+    // 缺夹具显式跳过（load_fixture 已打 [fixture-skip] 标记），不静默通过。
+    let Some(fixture) = load_fixture() else { return; };
 
     let mut comparable = 0usize;
     let mut exact = 0usize;

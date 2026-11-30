@@ -31,6 +31,13 @@ class RankUploader(
     private val accessTokenProvider: () -> String?,
     private val baseUrl: String = SpectateServer.BASE_URL,
     private val http: OkHttpClient = SpectateServer.http,
+    /**
+     * access token 过期时刷新会话（SpectateSession.refresh）。
+     *
+     * 2026-11-30 实机：登录后隔 20 分钟才点采集球，access token（15 分钟）已过期，
+     * 取上传令牌恒 401。没有这个回调，整轮分块都传不上去。
+     */
+    private val refreshAccessToken: (() -> Boolean)? = null,
 ) {
 
     sealed interface Outcome {
@@ -63,6 +70,18 @@ class RankUploader(
     fun ensureToken(force: Boolean = false): String? {
         val cached = token
         if (!force && cached != null && System.currentTimeMillis() < tokenExpiresAtMs) return cached
+        var issued = requestToken()
+        // access token 过期（401）：刷新会话后重试一次（refresh token 有效即可续上）
+        if (issued == null && lastError == "token_http_401" &&
+            refreshAccessToken?.invoke() == true
+        ) {
+            issued = requestToken()
+        }
+        return issued
+    }
+
+    /** 单次取令牌（不含缓存与刷新逻辑）。 */
+    private fun requestToken(): String? {
         val access = accessTokenProvider()?.trim().orEmpty()
         if (access.isEmpty()) {
             lastError = "not_logged_in"
@@ -81,17 +100,17 @@ class RankUploader(
                     return null
                 }
                 val json = runCatching { JSONObject(text) }.getOrNull()
-                val issued = json?.optString("token").orEmpty()
-                if (issued.isBlank()) {
+                val value = json?.optString("token").orEmpty()
+                if (value.isBlank()) {
                     lastError = "token_empty"
                     return null
                 }
                 val ttl = json?.optLong("ttlSeconds", DEFAULT_TTL_SECONDS) ?: DEFAULT_TTL_SECONDS
-                token = issued
+                token = value
                 tokenExpiresAtMs = System.currentTimeMillis() +
                     ((ttl - 60L).coerceAtLeast(60L)) * 1000L
                 lastError = null
-                issued
+                value
             }
         } catch (t: Throwable) {
             lastError = "token_io:${t.javaClass.simpleName}"

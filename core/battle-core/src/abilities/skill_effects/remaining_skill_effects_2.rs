@@ -847,15 +847,17 @@ impl SkillEffect for FenHuiSkillEffect {
     }
 }
 /// 焚烧烙印 — 驱散双方印记，每层敌方+5层灼烧。
+///
+/// 状态技能（`category = status`，无伤害）：引擎对状态技能只派发
+/// `apply_status_effect`（`SkillEffectHandler::handle_status_effect`），
+/// 旧实现写在 `apply_after_damage` ⇒ 真实回合内从不触发（2026-11-30 修正）。
 pub struct FenShaoLaoYinSkillEffect;
 impl SkillEffect for FenShaoLaoYinSkillEffect {
-    fn apply_after_damage(
+    fn apply_status_effect(
         &self,
         ctx: &mut dyn EffectContext,
         attacker_idx: usize,
-        _defender_idx: usize,
         _skill: &BattleSkillSpec,
-        _result: &DamageResult,
     ) {
         let cleared = ctx.clear_all_marks_both();
         ctx.add_status(ctx.opponent_index(attacker_idx), StatusType::Burn, cleared * 5);
@@ -864,13 +866,13 @@ impl SkillEffect for FenShaoLaoYinSkillEffect {
 /// 食腐 — 驱散敌方印记，每层回复10%生命。
 pub struct ShiFuSkillEffect;
 impl SkillEffect for ShiFuSkillEffect {
-    fn apply_after_damage(
+    /// 状态技能：钩子归属见 [FenShaoLaoYinSkillEffect] 同注
+    /// （旧实现写在 `apply_after_damage` ⇒ 真实回合内从不触发，2026-11-30 修正）。
+    fn apply_status_effect(
         &self,
         ctx: &mut dyn EffectContext,
         attacker_idx: usize,
-        _defender_idx: usize,
         _skill: &BattleSkillSpec,
-        _result: &DamageResult,
     ) {
         let def_idx = ctx.opponent_index(attacker_idx);
         let cleared = ctx.clear_all_marks(def_idx);
@@ -880,13 +882,13 @@ impl SkillEffect for ShiFuSkillEffect {
 /// 焚尽 — 驱散自己印记，每层+物攻50%。
 pub struct FenJinSkillEffect;
 impl SkillEffect for FenJinSkillEffect {
-    fn apply_after_damage(
+    /// 状态技能：钩子归属见 [FenShaoLaoYinSkillEffect] 同注
+    /// （旧实现写在 `apply_after_damage` ⇒ 真实回合内从不触发，2026-11-30 修正）。
+    fn apply_status_effect(
         &self,
         ctx: &mut dyn EffectContext,
         attacker_idx: usize,
-        _defender_idx: usize,
         _skill: &BattleSkillSpec,
-        _result: &DamageResult,
     ) {
         let cleared = ctx.clear_all_marks(attacker_idx);
         ctx.apply_buff(attacker_idx, "attack", cleared * 5);
@@ -926,13 +928,13 @@ impl SkillEffect for XiaoDuFaSkillEffect {
 /// 飞羽 — 迅捷+驱散敌方1种增益。
 pub struct FeiYuSkillEffect;
 impl SkillEffect for FeiYuSkillEffect {
-    fn apply_after_damage(
+    /// 状态技能：钩子归属见 [FenShaoLaoYinSkillEffect] 同注
+    /// （旧实现写在 `apply_after_damage` ⇒ 真实回合内从不触发，2026-11-30 修正）。
+    fn apply_status_effect(
         &self,
         ctx: &mut dyn EffectContext,
         attacker_idx: usize,
-        _defender_idx: usize,
         _skill: &BattleSkillSpec,
-        _result: &DamageResult,
     ) {
         ctx.remove_one_positive_buff(ctx.opponent_index(attacker_idx));
     }
@@ -1259,13 +1261,13 @@ impl SkillEffect for TanLanSkillEffect {
 /// 落井下毒 — 敌方减益层数翻倍。
 pub struct LuoJingXiaDuSkillEffect;
 impl SkillEffect for LuoJingXiaDuSkillEffect {
-    fn apply_after_damage(
+    /// 状态技能：钩子归属见 [FenShaoLaoYinSkillEffect] 同注
+    /// （旧实现写在 `apply_after_damage` ⇒ 真实回合内从不触发，2026-11-30 修正）。
+    fn apply_status_effect(
         &self,
         ctx: &mut dyn EffectContext,
         attacker_idx: usize,
-        _defender_idx: usize,
         _skill: &BattleSkillSpec,
-        _result: &DamageResult,
     ) {
         ctx.double_negative_buffs(ctx.opponent_index(attacker_idx));
     }
@@ -1273,13 +1275,13 @@ impl SkillEffect for LuoJingXiaDuSkillEffect {
 /// 毒雾 — 敌方增益层数N→清除增益→施加N层中毒。
 pub struct DuWuSkillEffect;
 impl SkillEffect for DuWuSkillEffect {
-    fn apply_after_damage(
+    /// 状态技能：钩子归属见 [FenShaoLaoYinSkillEffect] 同注
+    /// （旧实现写在 `apply_after_damage` ⇒ 真实回合内从不触发，2026-11-30 修正）。
+    fn apply_status_effect(
         &self,
         ctx: &mut dyn EffectContext,
         attacker_idx: usize,
-        _defender_idx: usize,
         _skill: &BattleSkillSpec,
-        _result: &DamageResult,
     ) {
         ctx.convert_positive_buffs_to_poison(ctx.opponent_index(attacker_idx));
     }

@@ -76,7 +76,8 @@ class RankHarvestRunner(
                     }
 
                     RankHarvestPlan.Phase.TAIL_END -> {
-                        upload(snapshot("tail"))
+                        // 尾部可能没有新帧（空族系）：无帧不算失败
+                        upload(snapshot("tail"), allowNoFrames = true)
                         plan.onTailSnapshot()
                     }
 
@@ -90,7 +91,7 @@ class RankHarvestRunner(
                 }
             }
 
-            upload(snapshot("end"))
+            upload(snapshot("end"), allowNoFrames = true)
             retryFailedChunks()
 
             lastError?.let { return Result.Failed(it) }
@@ -135,8 +136,13 @@ class RankHarvestRunner(
         return path
     }
 
-    private suspend fun upload(path: String) {
+    private suspend fun upload(path: String, allowNoFrames: Boolean = false) {
         if (!path.startsWith("/")) {
+            // 尾部/收尾快照「无帧」是正常收尾（帧已被上一块取完），不算失败
+            if (allowNoFrames && path.endsWith("NO_FRAMES")) {
+                Log.i(TAG, "快照无新帧，跳过上传（正常收尾）")
+                return
+            }
             lastError = "快照失败：$path"
             onStatus(lastError!!)
             return
@@ -157,6 +163,11 @@ class RankHarvestRunner(
             }
 
             is RankUploader.Outcome.Failed -> {
+                // 尾部/收尾快照的空块：服务端「无族系」回 400，属正常收尾，不算失败
+                if (allowNoFrames && outcome.reason.startsWith("http_400")) {
+                    Log.i(TAG, "收尾空块被服务端拒收（正常），跳过")
+                    return
+                }
                 // 4xx（令牌/参数/期次问题）重试无用；只有 5xx/IO 才进补传队列
                 if (outcome.retryable) failedChunks += path
                 lastError = "上传失败：${outcome.reason}"

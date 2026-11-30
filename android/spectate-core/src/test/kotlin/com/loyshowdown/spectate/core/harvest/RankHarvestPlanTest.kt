@@ -121,6 +121,24 @@ class RankHarvestPlanTest {
     }
 
     @Test
+    fun `到底后的尾部空位不回榜也不中止`() {
+        val p = plan()
+        p.onTabAllDone()
+        p.runOneRound()
+        p.onRoundSnapshot(fresh = 0)
+        assertEquals(RankHarvestPlan.Phase.TAIL, p.phase)
+
+        // 尾部 7..11 是空族系：每格两次都不回榜，也不应判 FAILED（主应用同口径）
+        repeat(5) {
+            p.onCellResult(got = false)
+            p.onCellResult(got = false)
+        }
+
+        assertEquals(RankHarvestPlan.Phase.TAIL_END, p.phase)
+        assertNull(p.failReason)
+    }
+
+    @Test
     fun `到达轮次上限以非失败原因结束`() {
         val p = plan(maxRounds = 2)
         p.onTabAllDone()
@@ -138,6 +156,7 @@ class RankHarvestPlanTest {
     @Test
     fun `只认标定分辨率 其他一律拒绝`() {
         assertNotNull(HarvestProfiles.forScreen(2670, 1200))
+        assertNotNull(HarvestProfiles.forScreen(2340, 1080))
         assertNull(HarvestProfiles.forScreen(1200, 2670))
         assertNull(HarvestProfiles.forScreen(2400, 1080))
         assertNull(HarvestProfiles.forScreen(2671, 1200))

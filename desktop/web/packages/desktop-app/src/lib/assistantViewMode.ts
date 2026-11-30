@@ -163,17 +163,30 @@ export function getViewModeEvidence(): {
   };
 }
 
+/**
+ * ADR-433 D1（2026-11-30）：**参战正证位**（第一步布尔）——`0x3bc` / `0x130b` 任一命中即
+ * 「我在打这局」。此时角标 OCR 的任何读数（含不等、含读不出）都不得把本局判成观战。
+ *
+ * 为什么单独出函数：`setMyPlayerId` 的观战闸（ADR-221 D3）必须在**闸前**看这一位，
+ * 而不是只看 `getViewMode()`——身份判定（角标）可能先于正证到达并落到 spectate，
+ * 那一瞬间闸会误拦我方 playerId（事故局：07:41:23 角标判 spectate ⇒ setMyPlayerId 拒写
+ * ⇒ 整局 myPlayerId=null ⇒ 敌方揭示/技能面/伤害推断全断）。
+ */
+export function hasParticipationPositiveEvidence(): boolean {
+  return (
+    state.stickyParticipate
+    || state.saw0x130b
+    || state.saw0x3bc
+    || state.epochHighWater > state.epochAtBattleStart
+  );
+}
+
 /** 当前模式（含手动锁定；纯函数读，任何窗口态消费方一致）。 */
 export function getViewMode(): AssistantViewMode {
   if (state.locked && state.override) return state.override;
   // ADR-414 AD-3 ①：正证粘滞——0x3bc / 0x130b 任一命中 ⇒ participate，本局不降级。
   // （0x130b = 行动级铁证，0x3bc = 本局首发帧；两者都排在任何推断/身份判定之前。）
-  if (
-    state.stickyParticipate ||
-    state.saw0x130b ||
-    state.saw0x3bc ||
-    state.epochHighWater > state.epochAtBattleStart
-  ) {
+  if (hasParticipationPositiveEvidence()) {
     return 'participate';
   }
   // ADR-225：Rust 每局判定（锚点 × roster / 角标裁决）——观战的唯一**直接**判定来源。

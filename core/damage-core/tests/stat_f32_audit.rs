@@ -15,6 +15,11 @@ use damage_core::cultivation::{effective_iv, Cultivation};
 use damage_core::damage_core::{
     calculate_pet_stats_at, IndividualValues, NatureModifier, PetBaseStats, RoundingMode, StatType,
 };
+use std::path::Path;
+
+// 缺夹具显式跳过（公开仓导出策略剥除 tests/fixtures，见 tools/test_support/fixture_gate.rs）。
+#[path = "../../../tools/test_support/fixture_gate.rs"]
+mod fixture_gate;
 
 #[derive(Debug)]
 struct Row {
@@ -90,14 +95,15 @@ fn exact_raw(stat: StatType, race: i32, formula_iv: i32, level: i32) -> f64 {
     }
 }
 
-fn load_rows() -> Vec<Row> {
+fn load_rows() -> Option<Vec<Row>> {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/stat_f32_audit.json");
-    let raw = std::fs::read_to_string(path).expect("fixture 存在（tools/fetch_stat_f32_fixture.py 生成）");
+    // 缺夹具显式跳过（返回 None）；fixture 由 tools/fetch_stat_f32_fixture.py 生成。
+    let raw = fixture_gate::read_text_or_skip(Path::new(path))?;
     let doc: serde_json::Value = serde_json::from_str(&raw).expect("fixture JSON 合法");
     let arr = doc["combinations"]
         .as_array()
         .expect("combinations 为数组");
-    arr.iter()
+    let rows = arr.iter()
         .map(|v| {
             let s = |k: &str| v[k].as_str().unwrap_or_default().to_string();
             let i = |k: &str| v[k].as_i64().expect("整数字段") as i32;
@@ -116,12 +122,14 @@ fn load_rows() -> Vec<Row> {
                 server_rounded_with_growth: i("server_rounded_with_growth"),
             }
         })
-        .collect()
+        .collect();
+    Some(rows)
 }
 
 #[test]
 fn stat_f32_audit_846_rows_full_parity() {
-    let rows = load_rows();
+    // 缺夹具显式跳过（已打 [fixture-skip] 标记），不静默通过。
+    let Some(rows) = load_rows() else { return; };
     assert_eq!(rows.len(), 846, "fixture 行数漂移：数据集更新须重跑蒸馏脚本并复核");
 
     let mut exact_mismatch = 0;
@@ -183,7 +191,9 @@ fn stat_f32_audit_846_rows_full_parity() {
 /// 实现与游戏在这些行上恒差 1，是本批取整语义升级的直接动因。
 #[test]
 fn stat_f32_audit_documents_half_down_rule() {
-    for row in load_rows() {
+    // 缺夹具显式跳过（已打 [fixture-skip] 标记），不静默通过。
+    let Some(rows) = load_rows() else { return; };
+    for row in rows {
         let dataset_exact: f64 = row.exact_raw_value.parse().expect("exact_raw_value 数字");
         assert_eq!(dataset_exact.fract(), 0.5, "金标准集只收录恰 .5 行：{row:?}");
         assert_eq!(

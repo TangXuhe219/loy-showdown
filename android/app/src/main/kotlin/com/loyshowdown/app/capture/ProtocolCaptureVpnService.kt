@@ -1693,9 +1693,30 @@ class ProtocolCaptureVpnService : VpnService() {
                     myPlayerId = myPlayerId,
                     myClusterBase = myClusterBase,
                     identityRule = identityRule,
-                    // ADR-268：手动覆盖优先级高于自动判定（用户一锤定音）；
-                    // identityMode 仍照常计算并留日志，供诊断「自动判成了什么」。
-                    viewMode = ProtocolCaptureProbe.viewModeOverride() ?: identityMode,
+                    // ADR-433 D1（三端收敛，展示层口径与 Windows assistantViewMode.getViewMode 同义）：
+                    // Rust `protocol_judge_identity` 只回答「锚点 × roster」的**侧别**结论；本局
+                    // 是否参战在展示层按「正证位 → 负向置信」收口：
+                    //   ① 已判 participate ⇒ participate；
+                    //   ② 0x3bc / 0x130b 正证 ⇒ participate（即使锚点缺失/换号未决）；
+                    //   ③ 无任何正证且已出现 ≥2 个回合桶 ⇒ spectate（ADR-414 ② 负向置信）；
+                    //   ④ 其余 ⇒ unknown（不猜）。
+                    // 角标「不等」不再直接判观战（ADR-433 D1）——否则单字符误读会把整局锁成观战。
+                    // ADR-268：手动覆盖优先级最高；identityMode 仍照常留日志。
+                    viewMode = ProtocolCaptureProbe.viewModeOverride() ?: run {
+                        val autoMode = when {
+                            identityMode == "participate" -> "participate"
+                            starterSeen || lockInSeen -> "participate"
+                            protocolRounds.size >= 2 -> "spectate"
+                            else -> identityMode.ifBlank { "unknown" }
+                        }
+                        if (autoMode != identityMode && autoMode == "spectate") {
+                            Log.i(
+                                TAG,
+                                "身份展示口径（ADR-433 D1）：Rust=$identityMode 无正证 + 回合桶=${protocolRounds.size} ⇒ spectate",
+                            )
+                        }
+                        autoMode
+                    },
                     viewModeOverride = ProtocolCaptureProbe.viewModeOverride(),
                     sessionStartMs = captureStartWallMs,
                     starterSeen = starterSeen,
@@ -2376,7 +2397,8 @@ class ProtocolCaptureVpnService : VpnService() {
     }
 
     /**
-     * **开发者模式 · 协议采集导出**（仅 `harvest` 构建的 `HarvestReceiver` / `RankHarvestService` 调用）。
+     * **开发者模式 · 协议采集导出**（仅 `harvest` 构建的 `HarvestReceiver` 调用；羁绊排行采集
+     * 已迁出主应用，见 ADR-431）。
      *
      * 语义：把当前录制缓冲**封存并按 `battle_replay/v1` 格式**写到外部私有目录
      * `Android/data/<pkg>/files/harvest/<时间>_<label>.jsonl`，并写 `.meta.json`（帧数 / 是否截断）。

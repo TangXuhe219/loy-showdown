@@ -11,12 +11,16 @@ use std::time::Instant;
 
 use lineup_analysis::model::*;
 use serde_json::Value;
+use std::path::Path;
 
-fn repo_json(path: &str) -> Value {
+// 缺夹具显式跳过（公开仓导出策略剥除 assets/seed_data 游戏数据表，见 tools/test_support/fixture_gate.rs）。
+#[path = "../../../tools/test_support/fixture_gate.rs"]
+mod fixture_gate;
+
+fn repo_json(path: &str) -> Option<Value> {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
-    let text = std::fs::read_to_string(format!("{root}/{path}"))
-        .unwrap_or_else(|e| panic!("读取 {path} 失败：{e}"));
-    serde_json::from_str(&text).unwrap_or_else(|e| panic!("解析 {path} 失败：{e}"))
+    let text = fixture_gate::read_text_or_skip(Path::new(&format!("{root}/{path}")))?;
+    Some(serde_json::from_str(&text).unwrap_or_else(|e| panic!("解析 {path} 失败：{e}")))
 }
 
 #[derive(Clone)]
@@ -26,8 +30,8 @@ struct SkillData {
     power: i64,
 }
 
-fn load_skills() -> HashMap<i64, SkillData> {
-    let json = repo_json("assets/seed_data/skills.json");
+fn load_skills() -> Option<HashMap<i64, SkillData>> {
+    let json = repo_json("assets/seed_data/skills.json")?;
     let mut out = HashMap::new();
     for skill in json["skills"].as_array().unwrap() {
         let id = skill["id"].as_i64().unwrap_or(0);
@@ -58,7 +62,7 @@ fn load_skills() -> HashMap<i64, SkillData> {
             },
         );
     }
-    out
+    Some(out)
 }
 
 fn form_skills(form: &Value, skills: &HashMap<i64, SkillData>) -> Vec<SkillInput> {
@@ -211,9 +215,9 @@ fn candidate_of(form: &Value, skills: &HashMap<i64, SkillData>) -> team_advisor:
     }
 }
 
-fn build_input() -> LineupAnalysisInput {
-    let pets = repo_json("assets/seed_data/pets.json");
-    let skills = load_skills();
+fn build_input() -> Option<LineupAnalysisInput> {
+    let pets = repo_json("assets/seed_data/pets.json")?;
+    let skills = load_skills()?;
     let mut chosen: Vec<(Value, usize)> = Vec::new();
     let mut used_species = BTreeSet::new();
     for pet in pets["pets"].as_array().unwrap() {
@@ -279,7 +283,7 @@ fn build_input() -> LineupAnalysisInput {
         }
     }
 
-    LineupAnalysisInput {
+    Some(LineupAnalysisInput {
         version: 1,
         source: AnalysisSource::OwnTeam,
         config: AnalysisConfig::default(),
@@ -288,12 +292,13 @@ fn build_input() -> LineupAnalysisInput {
         opponent: Vec::new(),
         threats,
         candidates,
-    }
+    })
 }
 
 #[test]
 fn analysis_is_deterministic_and_legal() {
-    let input = build_input();
+    // 缺 seed 表显式跳过（已打 [fixture-skip] 标记），不静默通过。
+    let Some(input) = build_input() else { return; };
     let start = Instant::now();
     let first = lineup_analysis::analyze(&input);
     let elapsed = start.elapsed();

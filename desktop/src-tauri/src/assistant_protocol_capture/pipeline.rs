@@ -306,6 +306,19 @@ struct SharedParse {
     ledger_kind_conf_id: Option<u64>,
     /// ADR-409：角标裁决槽已消费序号（`assistant_identity_badge::take_badge_verdict_after`）。
     badge_verdict_seq: u64,
+    /// ADR-433 D1：本局是否命中 `0x3bc`——**参战方专属正证**（观战局 10 局实测 0 命中，
+    /// ADR-220 §2.3-1）。换钥 / 无 `0x3bc` 的新局边界复位（防上一局正证跨局）。
+    saw_starter_this_battle: bool,
+    /// ADR-433 D1：最近一次身份判定使用的 roster 侧 id（角标复核重判时复用同一份名单）。
+    identity_sides: Vec<u64>,
+    /// ADR-433 D1：最近一次角标 OCR 原文（两步法重判用；文本是弱证据，但容错匹配后可
+    /// 把「本机登录号」读出来，见 `match_badge_to_sides`）。
+    last_badge_text: Option<String>,
+    /// ADR-433 D1：最近一次裁决结果（留痕字段；消费面仍读 `frame_identity`）。
+    identity_decision: Option<protocol_wire::identity_verdict::IdentityDecision>,
+    /// ADR-433 D1：结算块对局总回合（`0x132c f1.f37`）——无 0x131a 回合流的观战局用它
+    /// 参与「负向置信」判观战（否则回合收束恒 0 ⇒ 真观战永远 unknown）。
+    settle_rounds_hint: Option<u64>,
     /// ADR-409：本进程已结算过的 battle_id（外来/重复结算防重，**不随换账本清**——
     /// 跨局防重记忆；有界 8 条）。重复结算不得写账/关闸（否则新账本被上一局结算封死）。
     ledger_settled_ids: std::collections::VecDeque<u64>,
@@ -416,6 +429,11 @@ impl ProtocolPipeline {
                 ledger_kind_view: None,
                 ledger_kind_conf_id: None,
                 badge_verdict_seq: 0,
+                saw_starter_this_battle: false,
+                identity_sides: Vec::new(),
+                last_badge_text: None,
+                identity_decision: None,
+                settle_rounds_hint: None,
                 ledger_settled_ids: std::collections::VecDeque::new(),
                 identity_path: None,
                 identity_attempted: false,
@@ -450,16 +468,30 @@ impl ProtocolPipeline {
     /// 「同一 run 内去重」节流）。调用方（采集线程 / 回放测试）随后按 capture 健康度
     /// 闸门决定是否发射（degraded ⇒ 停发，§B2-3）。
     pub(crate) fn ingest(&mut self, segments: &[TcpSegment]) -> Vec<ProtocolFeedPayload> {
-        // ADR-409：角标裁决回写消费（view=spectate 的唯一正面来源）——命令侧落槽，
-        // 此处每批取一次。只在本局已判过身份时消费（裁决确属本局；换账本已清槽 +
-        // 复位 identity_attempted，迟到裁决不会误贴新账本）。
+        // ADR-433 D1：角标复核回写消费——命令侧只交出「OCR 原文 + 其单独裁决」，
+        // **最终裁决在采集侧两步法**（角标原文 + 本局 0x3bc/锚点证据一起判）。这样
+        // 角标读错/读不出时不会覆盖已成立的参战正证；角标精确命中时可校正陈旧锚点锁错的侧。
+        let mut badge_payloads: Vec<ProtocolFeedPayload> = Vec::new();
         if self.shared.identity_attempted {
-            if let Some((seq, ident)) =
+            if let Some((seq, note)) =
                 crate::assistant_identity_badge::take_badge_verdict_after(self.shared.badge_verdict_seq)
             {
                 self.shared.badge_verdict_seq = seq;
-                self.shared.frame_identity = Some(ident);
-                sync_battle_kind(&mut self.shared);
+                self.shared.last_badge_text = Some(note.raw.clone());
+                if self.shared.identity_sides.is_empty() {
+                    // 无名单（理论不可达：identity_attempted 必先有 0x1316/0x132c）⇒
+                    // 退化为采信命令侧裁决，保底不丢观战视图。
+                    self.shared.frame_identity = Some(note.identity);
+                    sync_battle_kind(&mut self.shared);
+                } else {
+                    let sides = self.shared.identity_sides.clone();
+                    try_resolve_identity_inner(
+                        &mut self.shared,
+                        &sides,
+                        &mut badge_payloads,
+                        true,
+                    );
+                }
             }
         }
         // ① 逐段入重组器（增量；不整流重扫）；本批有新段到达的流全部进入待扫描清单
@@ -519,6 +551,11 @@ impl ProtocolPipeline {
                     state.scanned_to.push(cursor + stats.stopped_at);
                 }
             }
+        }
+        // 角标重判产出（identity_verdict）先于本批帧载荷下发（消费端按到达序取最新）。
+        if !badge_payloads.is_empty() {
+            badge_payloads.append(&mut payloads);
+            return badge_payloads;
         }
         payloads
     }
@@ -813,6 +850,13 @@ fn sync_battle_kind(shared: &mut SharedParse) {
         .frame_identity
         .map(|id| id.mode_str())
         .unwrap_or("unknown");
+    // ADR-433 D5：身份裁决与正证位不一致 ⇒ WARN（用户口径「所有问题都要能日志验证」）。
+    // D1 的两步法下 view=spectate 且 0x3bc 命中在构造上不可能——真出现即接线回归。
+    if view == "spectate" && shared.saw_starter_this_battle {
+        log::warn!(
+            "[identity] 裁决不一致：view=spectate 而本局 0x3bc 命中（参战正证）——ADR-433 D1 两步法接线异常，请查 judge_identity 调用"
+        );
+    }
     if shared.ledger_kind_mode == Some(mode) && shared.ledger_kind_view == Some(view) {
         return;
     }
@@ -890,6 +934,16 @@ fn flush_ledger_frame(
         // identity_attempted 早退，view 口径永远停在上一局（观战/换号判不出）。
         shared.identity_attempted = false;
         shared.frame_identity = None;
+        // ADR-433 D1：参战正证随局失效。0x3bc 本帧开的新账本由 process_starter 在 flush
+        // **之前**置位，不能在这里清；无 0x3bc 的新局（观战流 / 0x1316 开账）必须清——
+        // 否则上一局的 0x3bc 会把真观战局误判成参战（正证跨局污染）。
+        if mt != STARTER_MSG_TYPE {
+            shared.saw_starter_this_battle = false;
+        }
+        shared.identity_sides.clear();
+        shared.last_badge_text = None;
+        shared.identity_decision = None;
+        shared.settle_rounds_hint = None;
         // 名单硬复位（同 0x3bc「名单硬复位」口径）：不清则 ADR-405 D3 的
         // creature_snapshot 首结算守卫被上一局残留 shared.roster.settle 抑制。
         shared.roster = BattleRoster::default();
@@ -1021,6 +1075,9 @@ fn process_packet(
                     // 失明（行动行无精灵名 / 敌方配置只剩名 / 死讯无法附名）。改为：roster 保留，
                     // 由**下一个 0x3bc（只在对局开始发送）**作为新对局信号再清（见 process_starter）。
                     shared.starter_seen_since_key = false;
+                    // ADR-433 D1：换钥 = 新对局窗口 ⇒ 上一局的 0x3bc 正证作废（否则真观战局
+                    // 会继承上一局的「参战」布尔）。
+                    shared.saw_starter_this_battle = false;
                     // V30：0x131a 帧序号归零（新局滚动覆盖从头开始）。
                     #[cfg(debug_assertions)]
                     {
@@ -1981,6 +2038,10 @@ fn process_starter(
         return; // 走查未得 / 无名：不猜不发（L1-019；对账口径 = 提取出 ≥1 名才计 hit）
     }
     shared.starter_hits_total += 1;
+    // ADR-433 D1：`0x3bc` 是**参战方专属**正证（观战局 10 局实测 0 命中）。必须在
+    // 「同内容重复帧」早退**之前**置位——实机事故局的首发帧正是被判为重复推送而早退，
+    // 若在其后置位，本局仍会退化为「无正证」。
+    shared.saw_starter_this_battle = true;
     if let Some(flow_key) = flow_key {
         shared.note_flow_hit(flow_key, FlowHitKind::Starter);
     }
@@ -2289,12 +2350,36 @@ fn try_resolve_identity(
     ids: &[u64],
     payloads: &mut Vec<ProtocolFeedPayload>,
 ) {
-    if shared.identity_attempted {
+    try_resolve_identity_inner(shared, ids, payloads, false);
+}
+
+/// ADR-433 D1：两步法身份裁决（参战 ∨ 观战 → 我是哪一侧）的采集侧入口。
+///
+/// `force=true` = 角标复核到达后的**重判**（允许按第二步优先级校正侧别；陈旧锚点锁错
+/// 的侧必须能被角标覆盖——ADR-392 两号互打事故形态）。
+fn try_resolve_identity_inner(
+    shared: &mut SharedParse,
+    ids: &[u64],
+    payloads: &mut Vec<ProtocolFeedPayload>,
+    force: bool,
+) {
+    use crate::assistant_identity_verdict::{
+        anchor_tier, identity_decision_json, judge_identity, valid_side_ids, AnchorTier,
+        FrameIdentity, IdentityEvidence,
+    };
+    // 已判参战且侧别锁定 ⇒ 不重算（防逐帧读盘/重复发事件）；未定/二义 ⇒ 允许被后续
+    // 正证升格（单向升格，不反向降级——ADR-414 AD-3 ①）。
+    if !force
+        && shared.identity_attempted
+        && matches!(shared.frame_identity, Some(FrameIdentity::Participate { .. }))
+    {
         return;
     }
-    shared.identity_attempted = true;
 
-    let sides = crate::assistant_identity_verdict::valid_side_ids(ids);
+    let sides = valid_side_ids(ids);
+    if sides.is_empty() {
+        return;
+    }
 
     // 读锚点（只读；离线回放/单测无 identity_path ⇒ 视为未配置）。
     let anchor: Option<u64> = shared
@@ -2305,10 +2390,9 @@ fn try_resolve_identity(
         .and_then(|v| v.get("playerId").and_then(|p| p.as_u64()))
         .filter(|pid| *pid > 0);
 
-    // ADR-392 新鲜度门：mtime 超过 ANCHOR_STALE_AFTER_SECS 的锚点本局不采信。
-    // 事故形态（2026-11-23 好友对战）：自己两号互打时陈旧锚点必然命中 roster 两侧之一
-    // ⇒ AD-1 判「有效」⇒ 角标复核被压制 ⇒ 整局侧别判反。陈旧 ⇒ 按 None 判 ⇒ 必然
-    // 二义 ⇒ 触发角标复核 ⇒ 复核即刷新文件（自愈）。
+    // ADR-392 新鲜度门 + ADR-433 修订：陈旧锚点**降权不锁侧**——只贡献第一步「参战」
+    // 布尔 + 第二步末位兜底。事故形态（2026-11-30）：正确锚点因 7 天未刷新被掩蔽为
+    // None ⇒ 二义 ⇒ 角标单字符误读即定案 spectate ⇒ 整局自锁。
     let anchor_age_secs: Option<u64> = shared.identity_path.as_ref().and_then(|path| {
         std::fs::metadata(path)
             .ok()
@@ -2316,21 +2400,21 @@ fn try_resolve_identity(
             .and_then(|t| std::time::SystemTime::now().duration_since(t).ok())
             .map(|d| d.as_secs())
     });
-    let anchor_for_judge =
-        crate::assistant_identity_verdict::mask_stale_anchor(anchor, anchor_age_secs);
-    if anchor_for_judge != anchor {
+    let tier = anchor_tier(anchor, anchor_age_secs);
+    let mut anchor_after = anchor;
+    let (mut fresh_anchor, mut stale_anchor) = match tier {
+        AnchorTier::Fresh(id) => (Some(id), None),
+        AnchorTier::Stale(id) => (None, Some(id)),
+        AnchorTier::Absent => (None, None),
+    };
+    if let AnchorTier::Stale(id) = tier {
         log::info!(
-            "[identity] 锚点 {anchor:?} 已陈旧（age={anchor_age_secs:?}s > {}s）⇒ 本局不采信，标记角标复核（ADR-392 新鲜度门）",
+            "[identity] 锚点 {id} 已陈旧（age={anchor_age_secs:?}s > {}s）⇒ 降权：只保参战布尔 + 侧别末位兜底，不单独锁侧（ADR-392 修订 / ADR-433 D1）",
             crate::assistant_identity_verdict::ANCHOR_STALE_AFTER_SECS
         );
     }
 
-    // AD-1：锚点 × roster ⇒ 本局身份（陈旧锚点已按 None 掩蔽）。
-    let identity = crate::assistant_identity_verdict::judge_frame_identity(anchor_for_judge, &sides);
-
-    // 无锚点 ⇒ 保留 ADR-177 D3 的对称消除自动收敛（首装用户）；有锚点但不在场 ⇒ 不猜，
-    // 交角标（否则会拿「上一局对手」推断出错误主体，正是本 ADR 要根治的）。
-    let mut anchor_after = anchor;
+    // 无锚点 ⇒ 保留 ADR-177 D3 的对称消除自动收敛（首装用户）；有锚点但不在场 ⇒ 不猜。
     if anchor.is_none() {
         let opponent = super::opponent_profile_role_id();
         if let (Some(path), Some(pid)) = (
@@ -2343,48 +2427,82 @@ fn try_resolve_identity(
                         "[identity] 自动锚定 playerId={pid}（opponent_role_id={opponent:?}，roster 分组={ids:?}）"
                     );
                     anchor_after = Some(pid);
+                    fresh_anchor = Some(pid);
+                    stale_anchor = None;
                 }
                 Err(e) => log::warn!("[identity] 自动锚点写入失败（本局不重试）：{e}"),
             }
         }
     }
 
-    // 自动锚点可能刚好命中名单 ⇒ 用新锚点重算一次（避免"本局仍判 unknown、下局才生效"）。
-    let identity = if anchor_after != anchor {
-        crate::assistant_identity_verdict::judge_frame_identity(anchor_after, &sides)
-    } else {
-        identity
-    };
+    // ADR-414 AD-3 ②：负向置信的「回合收束」口径 = 最后观测回合 − 1（turn 1 = 尚未收束）；
+    // 结算帧到达时并入 `f1.f37` 总回合（无 0x131a 回合流的观战局唯一来源）。
+    let rounds_closed = shared
+        .last_turn
+        .map(|turn| turn.saturating_sub(1))
+        .unwrap_or(0)
+        .max(
+            shared
+                .settle_rounds_hint
+                .map(|r| u32::try_from(r).unwrap_or(u32::MAX))
+                .unwrap_or(0),
+        );
 
-    let needs_badge_probe = matches!(
-        identity,
-        crate::assistant_identity_verdict::FrameIdentity::Unresolved { .. }
-    );
-    if needs_badge_probe {
-        log::info!(
-            "[identity] 本局二义（anchor={anchor_after:?} 不在 roster 两侧 {sides:?}）——\
-             标记角标裁决（观战 ∨ 换号，纯协议不可区分）"
-        );
-    } else {
-        log::info!(
-            "[identity] 本局判定 {}（myPlayerId={:?}，anchor={anchor_after:?}，两侧={sides:?}）",
-            identity.mode_str(),
-            identity.my_side()
-        );
+    let decision = judge_identity(&IdentityEvidence {
+        side_player_ids: &sides,
+        // 参战方专属正证（0x3bc / 0x130b）；0x130b 在采集面结构性不可得（DBT-PROTO-032），
+        // TS 侧自有该证据，采集侧只用 0x3bc。
+        saw_starter: shared.saw_starter_this_battle,
+        saw_action_lock: false,
+        // 角标原文（弱证据，但容错后是「本机登录号」的唯一直接读数）。
+        badge_text: shared.last_badge_text.as_deref(),
+        badge_id: None,
+        // 技能池簇主不进第一步；采集侧不持有唯一簇主结论（TS 侧 ADR-393 规则 A 另算）。
+        pool_owner: None,
+        fresh_anchor,
+        stale_anchor,
+        rounds_closed,
+    });
+
+    let changed = shared.frame_identity != Some(decision.identity) || force;
+    shared.identity_attempted = true;
+    shared.identity_sides = sides.clone();
+    shared.identity_decision = Some(decision);
+    shared.frame_identity = Some(decision.identity);
+
+    if changed {
+        match decision.identity {
+            FrameIdentity::Participate { my_player_id } => log::info!(
+                "[identity] 本局判定 participate（myPlayerId={my_player_id} sideSource={:?} badge={:?} freshAnchor={fresh_anchor:?} staleAnchor={stale_anchor:?} 两侧={sides:?} 0x3bc={} rounds={rounds_closed}）",
+                decision.side_source,
+                decision.badge,
+                shared.saw_starter_this_battle
+            ),
+            FrameIdentity::Spectate => log::info!(
+                "[identity] 本局观战（负向置信：无参战正证 0x3bc={} badge={:?} freshAnchor={fresh_anchor:?} staleAnchor={stale_anchor:?}，回合收束 {rounds_closed} ≥ {}）",
+                shared.saw_starter_this_battle,
+                decision.badge,
+                crate::assistant_identity_verdict::NEGATIVE_CONFIDENCE_ROUNDS
+            ),
+            FrameIdentity::Unresolved { .. } => log::info!(
+                "[identity] 本局二义（participating={} badge={:?} anchor={anchor_after:?} 两侧={sides:?} 0x3bc={}）⇒ {}",
+                decision.participating,
+                decision.badge,
+                shared.saw_starter_this_battle,
+                if decision.needs_badge_probe {
+                    "标记角标裁决（观战 ∨ 换号，纯协议不可区分）"
+                } else {
+                    "等待正证"
+                }
+            ),
+        }
+        // ADR-409：view 口径随身份判定落 battle_kind（mode 待结算块补）。
+        sync_battle_kind(shared);
+        payloads.push(ProtocolFeedPayload::identity_verdict(
+            identity_decision_json(&decision, anchor_after, &sides),
+            None,
+        ));
     }
-
-    shared.frame_identity = Some(identity);
-    // ADR-409：view 口径随身份判定落 battle_kind（mode 待结算块补）。
-    sync_battle_kind(shared);
-    payloads.push(ProtocolFeedPayload::identity_verdict(
-        crate::assistant_identity_verdict::identity_feed_json(
-            identity,
-            anchor_after,
-            &sides,
-            needs_badge_probe,
-        ),
-        None,
-    ));
 }
 
 /// `0x132c` 全量快照：双方 12 只名单 + 簇↔实体映射存 SharedParse（V17）；
@@ -2453,6 +2571,8 @@ fn process_battle_roster(
                     shared.ledger_settle_json = Some(roster.settle_json());
                     // ADR-409：mode 口径随结算块落 battle_kind（battleConfId 单源，
                     // 见 battle_mode_str；view 已由身份判定先发或随本次补发）。
+                    // ADR-433 D1：结算块总回合参与「负向置信判观战」（无回合流的观战局）。
+                    shared.settle_rounds_hint = settle.rounds;
                     shared.ledger_kind_conf_id = settle.battle_conf_id;
                     sync_battle_kind(shared);
                     shared.ledger_finish_reason = Some("settle".to_string());

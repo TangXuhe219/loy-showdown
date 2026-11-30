@@ -146,12 +146,21 @@ export function isTauri(): boolean {
  *
  * 仅用于**状态节点**埋点（点球 / 收帧 / 场景判定 / 面板推送 / 看门狗超时），不用于热路径逐帧打点。
  */
-export function diagLog(scope: string, message: string): void {
-  console.info(`[assistant][${scope}] ${message}`);
+export function diagLog(scope: string, message: string, level: 'info' | 'warn' = 'info'): void {
+  if (level === 'warn') console.warn(`[assistant][${scope}] ${message}`);
+  else console.info(`[assistant][${scope}] ${message}`);
   if (!isTauri()) return;
-  void invoke('assistant_diag_log', { scope, message }).catch(() => {
+  void invoke('assistant_diag_log', { scope, message, level }).catch(() => {
     /* 诊断链路失败不干扰主流程 */
   });
+}
+
+/**
+ * ADR-433 D5：**告警级**诊断埋点——用户口径「所有问题都要能日志验证」，此前全链只有
+ * INFO，身份判错/矛盾灌入这类真故障混在 INFO 里无法按级别筛。仅用于故障态，不用于常规节点。
+ */
+export function diagWarn(scope: string, message: string): void {
+  diagLog(scope, message, 'warn');
 }
 
 // ── 配置变更通知（批9C-1：assistantPersistence 经此挂钩写文件镜像，未注册时 no-op） ──

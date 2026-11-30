@@ -3,14 +3,12 @@
  *
  * 结构（2026-09-30 二次拍板 · 高频入口移动至「我的」页后的收敛形态）：
  * - 应用图标 + 名称 + App 版本 + 数据包版本
- *   （版本行+数据包行 = 开发者模式连点触发区：3 秒内连点 7 次解锁，2026-11-23 用户口径）
  * - 关于：功能介绍 / 检查更新 / 支持作者
  *   （原「公告与支持」分区——更新公告/邀请有礼/反馈——已整体移动至「我的」页直达行，
  *   移动而非复制，避免双入口漂移；邀请红点随迁直达行）
  * - 法律条款 3 条：软件许可及服务协议 / 隐私保护指引摘要 / 隐私保护指引
  * - 底部备案与版权信息（联系方式外链 → externalLinks.ts）
- * - 开发者区（连点解锁门）：解锁后页尾才渲染羁绊排行采集控制
- *   （RankHarvestDevSection = 开关/上传配置/补传服务器；未解锁时完全不出现）
+ * - 采集开发者区已于 2026-11-30 迁出（ADR-431 → 洛克监控 app），本页不再有连点解锁门
  *
  * Web 版本语义特化（清单 §平台不适用 已认可）：
  * - App 版本 = 构建期注入的 VITE_APP_BUILD_ID（web 以版本探针 build_id 为版本语义）
@@ -20,7 +18,7 @@
  *
  * ✅ 符合 L1-003（UI 仅渲染）、L1-007/008（样式取 shared-ui tokens）
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -44,8 +42,6 @@ import {
 import { seedDataSource } from '../data/seedDataSource';
 import { CONTACT_WEBSITE_URL } from '../config/externalLinks';
 import { unlockEasterEgg } from '../api/easterEgg';
-import { RankHarvestDevSection } from '../components/about/RankHarvestDevSection';
-import { evaluateDevTaps } from '../utils/devUnlock';
 import { useAuthStore } from '../stores/authStore';
 import EasterEggOverlay from '../components/EasterEggOverlay';
 
@@ -207,52 +203,9 @@ export default function AboutPage() {
   const [checkingPasscode, setCheckingPasscode] = useState(false);
   // 彩蛋界面是否打开（**不是路由**：全屏覆盖层，没有地址可直入、没有历史项可后退回来）
   const [showEasterEgg, setShowEasterEgg] = useState(false);
-  // 开发者模式解锁态（2026-11-23 用户口径：版本行+数据包行两块都算触发区，3 秒内连点 7 次；
-  // 解锁后持久化 localStorage `loy.about.devUnlocked`，永久生效、重启不丢，对齐原生 dev_options.dev_unlocked 语义）
-  const [devUnlocked, setDevUnlocked] = useState(() => {
-    try {
-      return localStorage.getItem('loy.about.devUnlocked') === '1';
-    } catch {
-      return false;
-    }
-  });
-  // 「再点 N 下」提示剩余次数（null = 不显示；解锁后改显「已开启」，见版本块下方渲染）
-  const [devHint, setDevHint] = useState<number | null>(null);
-  // 窗口内有效点击时间戳（滚动窗口续算，见 evaluateDevTaps）
-  const devTapTimesRef = useRef<number[]>([]);
-  // 页尾开发者区容器（解锁后 scrollIntoView 用）
-  const devSectionRef = useRef<HTMLDivElement | null>(null);
 
-  /** 连点解锁入口：版本行/数据包行任一块点击都累计（3 秒滚动窗口内 7 次解锁，超窗自动清零）；
-   *  已解锁时再连点 7 次给「已是开发者模式」轻提示（2026-11-24 用户口径：不静默吞掉，
-   *  否则用户搞不清当前处于什么状态） */
-  const onDevTap = () => {
-    const now = Date.now();
-    const state = evaluateDevTaps([...devTapTimesRef.current, now], now);
-    devTapTimesRef.current = state.taps;
-    if (devUnlocked) {
-      if (state.unlocked) {
-        devTapTimesRef.current = [];
-        toast(t('about_dev_already_unlocked'));
-      }
-      return;
-    }
-    if (state.unlocked) {
-      setDevUnlocked(true);
-      setDevHint(null);
-      try {
-        localStorage.setItem('loy.about.devUnlocked', '1');
-      } catch {
-        // 存储不可用（隐私模式等）：本次会话仍生效，只是不持久
-      }
-      // 开发者区在页尾，解锁后滚进视野——防原生踩过的「连点 7 下啥也没有」（区在折叠线下看不见）
-      window.setTimeout(() => {
-        devSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }, 0);
-    } else {
-      setDevHint(state.hintRemaining);
-    }
-  };
+  // 2026-11-30（ADR-431）：羁绊排行采集开发者区已迁出主应用（洛克监控 app），
+  // 本页不再有连点解锁门与采集控制区。
 
   // 数据包版本（manifest.json；pack_version 缺失时不显示，对齐 Flutter packVersion == null 分支）
   useEffect(() => {
@@ -391,9 +344,8 @@ export default function AboutPage() {
         <div style={{ ...typography.h3, color: colors.text, marginTop: spacing.md, fontWeight: 700 }}>
           {t('about_app_name')}
         </div>
-        {/* 开发者模式连点触发区（2026-11-23 用户口径）：版本行+数据包行两块都算，
-            3 秒内连点 7 次解锁；第 4 下起内联提示剩余次数（内联而非 toast，跨宿主一致） */}
-        <div onClick={onDevTap} style={{ marginTop: 6 }}>
+        {/* 版本行 + 数据包行（纯展示；采集开发者区已迁出，见 ADR-431） */}
+        <div style={{ marginTop: 6 }}>
           <div style={{ ...typography.caption, color: colors.textSecondary }}>
             {t('about_version_format', { version: BUILD_ID })}
           </div>
@@ -403,15 +355,6 @@ export default function AboutPage() {
               {pack.buildId ? ` · ${pack.buildId}` : ''}
             </div>
           )}
-          {devUnlocked ? (
-            <div style={{ ...typography.caption, color: colors.textSecondary, marginTop: 2 }}>
-              {t('about_dev_unlocked')}
-            </div>
-          ) : devHint !== null ? (
-            <div style={{ ...typography.caption, color: colors.textSecondary, marginTop: 2 }}>
-              {t('about_dev_hint_remaining', { left: devHint })}
-            </div>
-          ) : null}
         </div>
       </div>
 
@@ -588,13 +531,7 @@ export default function AboutPage() {
         </CenterModal>
       )}
 
-      {/* ADR-385 §6.8：采集开发者区在**web 页**（原生不再有第二份）；宿主无能力时显式降级。
-          2026-11-23：整个开发者区收进连点门——未解锁（版本+数据包 3 秒内连点 7 次）完全不渲染 */}
-      {devUnlocked && (
-        <div ref={devSectionRef} style={{ marginTop: spacing.lg }}>
-          <RankHarvestDevSection />
-        </div>
-      )}
+      {/* 2026-11-30（ADR-431）：采集开发者区已迁出主应用（洛克监控 app），本页不再渲染。 */}
 
     </div>
   );

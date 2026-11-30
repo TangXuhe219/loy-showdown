@@ -49,6 +49,9 @@ pub struct PetEffectReceipt {
     pub unmapped_ids: Vec<(u64, i32)>,
     /// 湿印记层数（侧级聚合后由 [`apply_wet_mark`] 写队伍印记）。
     pub wet_stacks: i32,
+    /// 吸血层数（>0 = 已写协议键；调用方据此维护跨帧清旧台账，如 wasm
+    /// `protocol_vampirism` 会话表）。帧内重复条目取最大。
+    pub lifesteal_layers: i32,
 }
 
 /// 协议效果 id → 引擎能力等级（BuffType ± 层向）。**单点**（自 wasm
@@ -94,6 +97,9 @@ pub fn apply_effects_to_pet(
 
     // 状态系（ADR-401 批B-2）：同类型取最大层数，循环后按快照重建。
     let mut status_updates: Vec<(StatusType, i32)> = Vec::new();
+    // 吸血层数帧内取最大、循环后单次覆写（对齐 wasm 历史先收后写语义：协议权威，
+    // 覆写而非累加——上一帧的额度消失就降，不吃旧值）。
+    let mut lifesteal_layers: i32 = 0;
     for eff in effects {
         let stacks = eff.stacks.clamp(1, 9);
         // 有名效果且命中已注册特性 ⇒ trait_buffs 层数（快照权威，max 幂等）。
@@ -151,15 +157,9 @@ pub fn apply_effects_to_pet(
             }
             // 吸血族（2054001x，id%10==0 才是吸血；嫁祸 20540011 同 base 不入）：
             // 层数 = 10% 倍数（协议 stacks 即额度，禁写死——2026-10-31 修正口径）。
+            // 帧内取最大、循环后单次覆写。
             2_054_001 if eff.id % 10 == 0 => {
-                let key = BuffKey::Typed {
-                    buff_type: BuffType::Vampirism,
-                    halved: false,
-                    source: Some("protocol".to_string()),
-                    from_trait: false,
-                };
-                let entry = pet.buffs.entry(key).or_insert_with(|| BuffEntry::positive(stacks));
-                entry.stacks = entry.stacks.max(stacks);
+                lifesteal_layers = lifesteal_layers.max(stacks);
                 receipt.applied += 1;
             }
             _ => {
@@ -181,6 +181,20 @@ pub fn apply_effects_to_pet(
                 parasited_by: None,
             });
         }
+    }
+    // 吸血：循环后单次覆写（先清后建的帧语义由调用方预清承担——wasm kept_vamp /
+    // Android 每帧行级重建；此处覆写保证协议权威降额不吃旧值）。
+    if lifesteal_layers > 0 {
+        pet.buffs.insert(
+            BuffKey::Typed {
+                buff_type: BuffType::Vampirism,
+                halved: false,
+                source: Some("protocol".to_string()),
+                from_trait: false,
+            },
+            BuffEntry::positive(lifesteal_layers),
+        );
+        receipt.lifesteal_layers = lifesteal_layers;
     }
     receipt
 }

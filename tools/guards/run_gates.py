@@ -29,6 +29,7 @@ Android UI 基座）**只活在** `scripts/git_auto_commit.ps1` 里，而该脚�
 | vision_truth_audit | `tools/guards/vision_truth_audit.py` | 改动落在它自己的 DEFAULT_ROOTS | 0/1；3=未落地（告警不阻断） |
 | android_ui_lint | `tools/guards/android_ui_lint.py` | `android/**/*.kt` | 0/1（`--all` 为存量盘点，只报告） |
 | presentation_derivation_guard | `tools/guards/presentation_derivation_guard.py` | 它自己登记的管控/观察文件 | 0/2 |
+| test_fixture_gate | `tools/guards/check_test_fixtures.py` | 测试树 / 夹具 / seed 表 / 清单与跳过接线 / 导出剥离配置 | 0/2 |
 
 触发常量（扫描根 / 后缀 / 受控文件清单）**不在本文件复制**：运行时用 importlib 从各闸
 源文件读取，闸改了口径这里自动跟随（L1-016 单一真相源）。
@@ -280,6 +281,23 @@ def _match_verify_ledger(files: Sequence[str]) -> str:
     return f"验证账本 {len(hits)} 个文件" if hits else ""
 
 
+def _match_test_fixtures(files: Sequence[str]) -> str:
+    # 测试夹具矩阵变动必审：夹具本体、吃夹具的测试、清单/跳过接线、导出剥离配置
+    hits = []
+    for f in files:
+        p = _posix(f)
+        if (
+            ("/tests/" in f"/{p}" and p.endswith(".rs"))
+            or p.startswith("assets/seed_data/")
+            or p.startswith("tools/test_support/")
+            or p.startswith("tools/guards/check_test_fixtures")
+            or p == "tools/opensource/sync_public.py"
+            or "/fixtures/" in f"/{p}"
+        ):
+            hits.append(p)
+    return f"测试夹具面 {len(hits)} 个文件" if hits else ""
+
+
 GATES: tuple[Gate, ...] = (
     Gate(
         name="check_secrets",
@@ -346,6 +364,15 @@ GATES: tuple[Gate, ...] = (
         all_args=("--audit",),
         match=_match_verify_ledger,
         blocking_codes=(1,),
+    ),
+    Gate(
+        name="test_fixture_gate",
+        title="测试夹具清单闸（缺夹具=红 · 显式跳过接线 · 公开仓剥除口径单源）",
+        script="tools/guards/check_test_fixtures.py",
+        staged_args=("--check",),
+        all_args=("--check",),
+        match=_match_test_fixtures,
+        blocking_codes=(1, 2),
     ),
 )
 

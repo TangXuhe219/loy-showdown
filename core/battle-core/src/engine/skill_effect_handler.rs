@@ -590,23 +590,13 @@ impl SkillEffectHandler {
                 pet.incoming_damage_multiplier_this_turn = Some(0.10);
             }
 
-            // ── 多效果叠加状态技能（阶段3.4）──
-            "毒囊" => {
-                let def_idx = state.opponent_index(attacker_idx);
-                add_status_to_defender(state, def_idx, StatusType::Poison, 2);
-            }
-            "炙热波动" => {
-                let def_idx = state.opponent_index(attacker_idx);
-                add_status_to_defender(state, def_idx, StatusType::Burn, 4);
-            }
-            "滚雪球" => {
-                let def_idx = state.opponent_index(attacker_idx);
-                add_status_to_defender(state, def_idx, StatusType::Freeze, 2);
-            }
-            "寒潮" => {
-                let def_idx = state.opponent_index(attacker_idx);
-                add_status_to_defender(state, def_idx, StatusType::Freeze, 1);
-            }
+            // 注（2026-11-30）：「毒囊 / 炙热波动 / 滚雪球 / 寒潮」均为**攻击技能**
+            // （category = physical/magical，含 counter_status 应对标记），引擎不会把
+            // 它们送到本状态/防御处理器（调用点见 skill_phase_resolver 的
+            // `is_status() || is_defense()` 门），其状态施加由注册表 SkillEffect 的
+            // 攻击路径钩子（apply_after_damage / apply_on_counter_success）承载。
+            // 此前四个技能只写在本 match（注册表又有同名效果 ⇒ 本分支本就不可达）⇒
+            // 中毒/灼烧/冻结从不生效；复制回本处会再次制造双份真相（L1-016）。
             "暗突袭" => {}
 
             // ── 状态类连击（阶段3.12）──
@@ -866,21 +856,12 @@ impl SkillEffectHandler {
                 let atk = &mut state.sides[attacker_idx].current_pet_mut();
                 apply_buff_simple(atk, "attack", cleared as i32 * 2);
             }
-            "焚烧烙印" => {
-                let total = state.sides[0].clear_all_marks() + state.sides[1].clear_all_marks();
-                add_status_to_defender(state, defender_idx, StatusType::Burn, total as i32 * 5);
-            }
-            "食腐" => {
-                let cleared = state.sides[defender_idx].clear_all_marks();
-                let atk = &mut state.sides[attacker_idx].current_pet_mut();
-                let heal = (atk.max_hp as f64 * 0.10 * cleared as f64) as i32;
-                atk.heal(heal);
-            }
-            "焚尽" => {
-                let cleared = state.sides[attacker_idx].clear_all_marks();
-                let atk = &mut state.sides[attacker_idx].current_pet_mut();
-                apply_buff_simple(atk, "attack", cleared as i32 * 5);
-            }
+            // 注（2026-11-30）：「焚烧烙印 / 食腐 / 焚尽 / 飞羽 / 落井下毒 / 毒雾」是
+            // **状态技能**（category = status，无伤害），引擎不会把它们送到本攻击后处理器
+            // （走 handle_status_effect → apply_status_effect）；其效果已迁到注册表
+            // SkillEffect 的 apply_status_effect（旧实现写在本 match + 注册表
+            // apply_after_damage，两处都不可达 ⇒ 真实回合内从不触发）。
+            // 复制回本处会再次制造双份真相（L1-016）。
             "消毒法" => {
                 let def = &mut state.sides[defender_idx].current_pet_mut();
                 let mut removed = 0;
@@ -890,12 +871,6 @@ impl SkillEffectHandler {
                         false
                     } else { true }
                 });
-            }
-            "飞羽" => {
-                let def = &mut state.sides[defender_idx].current_pet_mut();
-                if let Some(key) = def.buffs.iter().find(|(_, e)| e.polarity == crate::models::buff::BuffPolarity::Positive).map(|(k, _)| k.clone()) {
-                    def.buffs.remove(&key);
-                }
             }
             "除厄" => {
                 let atk = &mut state.sides[attacker_idx].current_pet_mut();
@@ -907,23 +882,6 @@ impl SkillEffectHandler {
 
             // ── 印记类攻击（阶段3.16-10）──
             "空间压迫" => {}
-            "落井下毒" => {
-                let def = &mut state.sides[defender_idx].current_pet_mut();
-                for (_, e) in def.buffs.iter_mut() {
-                    if e.polarity == crate::models::buff::BuffPolarity::Negative {
-                        e.stacks *= 2;
-                    }
-                }
-            }
-            "毒雾" => {
-                let def = &mut state.sides[defender_idx].current_pet_mut();
-                let buff_stacks: i32 = def.buffs.iter()
-                    .filter(|(_, e)| e.polarity == crate::models::buff::BuffPolarity::Positive)
-                    .map(|(_, e)| e.stacks)
-                    .sum();
-                def.buffs.retain(|_, e| e.polarity == crate::models::buff::BuffPolarity::Negative);
-                add_status_to_defender(state, defender_idx, StatusType::Poison, buff_stacks);
-            }
 
             // ── 交换/锁定类攻击（阶段3.16-12）──
             "石锁" => {
@@ -2065,8 +2023,8 @@ mod tests {
             });
         }
         let skill = BattleSkillSpec { name: "飞羽".to_string(), power: 40, ..Default::default() };
-        let result = DamageResult::new(40, 40, 40, 1.0, 1, 40);
-        SkillEffectHandler::handle_after_damage(&mut state, &registry, 0, 1, &skill, &result);
+        // 飞羽是状态技能（category = status）⇒ 走状态处理器（2026-11-30 修正）
+        SkillEffectHandler::handle_status_effect(&mut state, &registry, 0, &skill);
         // 应移除1个，剩余1个
         assert_eq!(state.sides[1].current_pet().buffs.len(), 1);
     }
@@ -2117,8 +2075,8 @@ mod tests {
             stacks: -2, polarity: crate::models::buff::BuffPolarity::Negative, parasite_source: None, duration: None,
         });
         let skill = BattleSkillSpec { name: "落井下毒".to_string(), power: 40, ..Default::default() };
-        let result = DamageResult::new(40, 40, 40, 1.0, 1, 40);
-        SkillEffectHandler::handle_after_damage(&mut state, &registry, 0, 1, &skill, &result);
+        // 落井下毒是状态技能 ⇒ 走状态处理器（2026-11-30 修正）
+        SkillEffectHandler::handle_status_effect(&mut state, &registry, 0, &skill);
         let def = state.sides[1].current_pet();
         // 防御 -3 → -6, 速度 -2 → -4
         let dk = buff_key(crate::models::buff::BuffType::Defense);
@@ -2142,8 +2100,8 @@ mod tests {
             stacks: 1, polarity: crate::models::buff::BuffPolarity::Positive, parasite_source: None, duration: None,
         });
         let skill = BattleSkillSpec { name: "毒雾".to_string(), power: 40, ..Default::default() };
-        let result = DamageResult::new(40, 40, 40, 1.0, 1, 40);
-        SkillEffectHandler::handle_after_damage(&mut state, &registry, 0, 1, &skill, &result);
+        // 毒雾是状态技能 ⇒ 走状态处理器（2026-11-30 修正）
+        SkillEffectHandler::handle_status_effect(&mut state, &registry, 0, &skill);
         // 正面buff应被清除，敌方获得 3+1=4 层中毒
         assert!(state.sides[1].current_pet().buffs.iter().all(|(_, e)| e.polarity == crate::models::buff::BuffPolarity::Negative));
         let def = state.sides[1].current_pet();
@@ -2407,8 +2365,8 @@ mod tests {
             stacks: 1,
         });
         let skill = BattleSkillSpec { name: "焚烧烙印".to_string(), power: 40, ..Default::default() };
-        let result = DamageResult::new(40, 40, 40, 1.0, 1, 40);
-        SkillEffectHandler::handle_after_damage(&mut state, &registry, 0, 1, &skill, &result);
+        // 焚烧烙印是状态技能 ⇒ 走状态处理器（2026-11-30 修正）
+        SkillEffectHandler::handle_status_effect(&mut state, &registry, 0, &skill);
         assert!(state.sides[0].pos_mark.is_none());
         assert!(state.sides[0].neg_mark.is_none());
         assert!(state.sides[1].pos_mark.is_none());
@@ -2437,8 +2395,8 @@ mod tests {
         });
         let skill = BattleSkillSpec { name: "食腐".to_string(), power: 40, ..Default::default() };
         state.sides[0].current_pet_mut().current_hp = 60;
-        let result = DamageResult::new(40, 40, 40, 1.0, 1, 40);
-        SkillEffectHandler::handle_after_damage(&mut state, &registry, 0, 1, &skill, &result);
+        // 食腐是状态技能 ⇒ 走状态处理器（2026-11-30 修正）
+        SkillEffectHandler::handle_status_effect(&mut state, &registry, 0, &skill);
         assert!(state.sides[1].pos_mark.is_none());
         assert!(state.sides[1].neg_mark.is_none());
         // 2个印记 → 回 100*0.1*2 = 20 HP
@@ -2466,8 +2424,8 @@ mod tests {
             stacks: 1,
         });
         let skill = BattleSkillSpec { name: "焚尽".to_string(), power: 40, ..Default::default() };
-        let result = DamageResult::new(40, 40, 40, 1.0, 1, 40);
-        SkillEffectHandler::handle_after_damage(&mut state, &registry, 0, 1, &skill, &result);
+        // 焚尽是状态技能 ⇒ 走状态处理器（2026-11-30 修正）
+        SkillEffectHandler::handle_status_effect(&mut state, &registry, 0, &skill);
         assert!(state.sides[0].pos_mark.is_none());
         assert!(state.sides[0].neg_mark.is_none());
         assert!(state.sides[0].extra_pos_marks.is_empty());

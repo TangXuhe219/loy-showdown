@@ -60,28 +60,18 @@ android {
         //   `trait_power_preview` 期望值 32786≠实际 36255、且缺 `quick_damage` 函数）——
         //   即「FFI 改了但 Kotlin 绑定没重生成」。已按出货 .so 重生成绑定
         //   （278 条 checksum 值与生成器输出逐条一致）。同版本号不同内容 ⇒ 再前移一版。
-        versionCode = 50
-        versionName = "1.0.32"
+        // 2026-11-30 采集迁出批（+51）：羁绊排行采集迁入洛克监控 app（ADR-431），
+        //   主应用删除采集服务/开发者卡/网页开发者区与采集专属 HostBridge 方法；
+        //   保留采集 VPN 授权/权限入口（悬浮助手首页与权限页在用）。
+        versionCode = 51
+        versionName = "1.0.33"
 
         // 悬浮助手尚未通过测试：发布版隐藏全部相关 UI（采集/悬浮服务代码保留但不暴露入口）。
         // debug 覆盖为 true，供内部测试；probe/harvest 继承 debug。
         buildConfigField("boolean", "ENABLE_FLOATING_ASSISTANT", "false")
 
-        // 2026-11-29（用户口径）：首发公开版**不带羁绊排行采集**。
-        // 该能力只服务内部取数，后续并入「洛克监控」应用；public/release 变体：
-        //  - BuildConfig 关死（服务内 early-return，扩展函数 no-op）；
-        //  - 清单占位 rankHarvestEnabled=false（服务组件在 release 里 `android:enabled=false`）。
-        buildConfigField("boolean", "ENABLE_RANK_HARVEST", "false")
-        manifestPlaceholders["rankHarvestEnabled"] = "false"
-
-        // 2026-11-24（用户口径：采集凭据预置，开发者自用）：羁绊排行采集上传令牌走**构建环境变量**
-        // LOY_HARVEST_UPLOAD_TOKEN 注入 BuildConfig——源码/仓库零字面量（凭据约束）；
-        // 未注入 = 空串 ⇒ 退回面板手填语义（effectiveToken 面板优先）。
-        buildConfigField(
-            "String",
-            "HARVEST_UPLOAD_TOKEN",
-            "\"${System.getenv("LOY_HARVEST_UPLOAD_TOKEN") ?: ""}\"",
-        )
+        // 2026-11-30（ADR-431）：羁绊排行采集已迁出主应用（洛克监控 app），
+        // 主应用不再有采集服务 / 开关 / 上传配置 / 开发者卡。
 
         // B3 走查框架：Compose UI Test instrumentation runner。
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -126,9 +116,6 @@ android {
         debug {
             // 内部测试保留悬浮助手入口；发布版 defaultConfig 为 false（ADR-385）。
             buildConfigField("boolean", "ENABLE_FLOATING_ASSISTANT", "true")
-            // 内部/开发变体保留羁绊采集（公开发布版关死，见 defaultConfig）。
-            buildConfigField("boolean", "ENABLE_RANK_HARVEST", "true")
-            manifestPlaceholders["rankHarvestEnabled"] = "true"
         }
         /**
          * ADR-297 探针专用构建（**非发布变体**）：debug 行为 + **release 签名**。
@@ -141,14 +128,13 @@ android {
             initWith(getByName("debug"))
             signingConfig = signingConfigs.getByName("release")
             matchingFallbacks += listOf("debug")
-            buildConfigField("boolean", "ENABLE_RANK_HARVEST", "true")
-            manifestPlaceholders["rankHarvestEnabled"] = "true"
         }
         /**
          * 开发者模式 · 协议采集导出（**非发布变体**）：debug 行为 + **release 签名**。
          *
-         * 用途：把「羁绊排行」等非对局页面的协议帧**按需导出**到
-         * `Android/data/<pkg>/files/harvest/`，供 PC 侧离线解码（`tools/protocol/rank_dump.py`）。
+         * 用途：把非对局页面的协议帧**按需导出**到 `Android/data/<pkg>/files/harvest/`，
+         * 供离线解码。羁绊排行采集已迁出主应用（ADR-431），本变体现在只承载
+         * `src/harvest/` 的观战采集控制面（ADR-411）。
          *
          * 为什么用 release 签名：与已装正式包同签名 ⇒ `adb install -r` 原位覆盖，
          * 用户的登录态 / 阵容 / VPN 授权全部保留（ADR-181 采集链已在真机授权过）。
@@ -158,8 +144,6 @@ android {
             initWith(getByName("debug"))
             signingConfig = signingConfigs.getByName("release")
             matchingFallbacks += listOf("debug")
-            buildConfigField("boolean", "ENABLE_RANK_HARVEST", "true")
-            manifestPlaceholders["rankHarvestEnabled"] = "true"
         }
     }
 

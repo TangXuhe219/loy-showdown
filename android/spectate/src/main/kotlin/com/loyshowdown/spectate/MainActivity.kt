@@ -20,6 +20,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -43,6 +45,8 @@ import androidx.compose.ui.unit.dp
 import com.loyshowdown.spectate.core.a11y.SpectateA11yService
 import com.loyshowdown.spectate.core.capture.ProjectionCapture
 import com.loyshowdown.spectate.core.capture.SlimCaptureService
+import com.loyshowdown.spectate.core.harvest.HarvestAutoPilotScheduler
+import com.loyshowdown.spectate.core.harvest.HarvestAutoPilotService
 import com.loyshowdown.spectate.core.harvest.HarvestRunnerService
 import com.loyshowdown.spectate.core.harvest.HarvestScheduler
 import com.loyshowdown.spectate.core.net.SpectatePoolClient
@@ -88,6 +92,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         session = SpectateSession(applicationContext)
         poolClient = SpectatePoolClient(session)
+        // ADR-432：应用更新会清掉 AlarmManager 里的闹钟——每次打开 app 时按已存配置重挂
+        if (HarvestAutoPilotScheduler.isEnabled(this)) {
+            HarvestAutoPilotScheduler.scheduleNext(this)
+        }
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
@@ -132,6 +140,14 @@ class MainActivity : ComponentActivity() {
         var schedOn by remember { mutableStateOf(HarvestScheduler.isEnabled(this@MainActivity)) }
         var schedHour by remember { mutableStateOf(HarvestScheduler.hour(this@MainActivity)) }
         var schedMinute by remember { mutableStateOf(HarvestScheduler.minute(this@MainActivity)) }
+
+        // ADR-432：定时全自动（16:00 默认）
+        var autoOn by remember { mutableStateOf(HarvestAutoPilotScheduler.isEnabled(this@MainActivity)) }
+        var autoHour by remember { mutableStateOf(HarvestAutoPilotScheduler.hour(this@MainActivity)) }
+        var autoMinute by remember { mutableStateOf(HarvestAutoPilotScheduler.minute(this@MainActivity)) }
+        var autoRunning by remember { mutableStateOf(HarvestAutoPilotService.running) }
+        var autoStatus by remember { mutableStateOf(HarvestAutoPilotService.status) }
+        var autoLast by remember { mutableStateOf(HarvestAutoPilotService.lastResult) }
         // 无障碍/采集状态必须**轮询**：服务是异步连接的，组合期读一次会永久停在旧值
         //（2026-11-26 B 端实测：服务已连接但按钮仍显示「去开启无障碍」，点到就跳设置页）。
         androidx.compose.runtime.LaunchedEffect(Unit) {
@@ -142,6 +158,9 @@ class MainActivity : ComponentActivity() {
                 harvestRunning = HarvestRunnerService.running
                 harvestStatus = HarvestRunnerService.status
                 harvestLast = HarvestRunnerService.lastResult
+                autoRunning = HarvestAutoPilotService.running
+                autoStatus = HarvestAutoPilotService.status
+                autoLast = HarvestAutoPilotService.lastResult
                 delay(1_000)
             }
         }
@@ -215,6 +234,7 @@ class MainActivity : ComponentActivity() {
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
+                .verticalScroll(rememberScrollState())
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -407,14 +427,40 @@ class MainActivity : ComponentActivity() {
                     },
                 )
 
+                // ADR-432：定时全自动采集（常电常开 + 常驻大厅）
+                AutoPilotCard(
+                    enabled = autoOn,
+                    hour = autoHour,
+                    minute = autoMinute,
+                    running = autoRunning,
+                    status = autoStatus,
+                    lastResult = autoLast,
+                    onToggle = { on ->
+                        if (on) {
+                            HarvestAutoPilotScheduler.enable(this@MainActivity, autoHour, autoMinute)
+                        } else {
+                            HarvestAutoPilotScheduler.disable(this@MainActivity)
+                            if (autoRunning) HarvestAutoPilotService.stop(this@MainActivity)
+                        }
+                        autoOn = on
+                    },
+                    onTime = { h, m ->
+                        autoHour = h
+                        autoMinute = m
+                        if (autoOn) HarvestAutoPilotScheduler.enable(this@MainActivity, h, m)
+                    },
+                    onTestRun = { HarvestAutoPilotService.start(this@MainActivity) },
+                )
+
                 Text("状态：$engineState", style = MaterialTheme.typography.bodyMedium)
                 Text("已完成：$rounds 局", style = MaterialTheme.typography.bodySmall)
                 if (status.isNotEmpty()) {
                     Text(status, style = MaterialTheme.typography.bodySmall)
                 }
 
-                LazyColumn(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                    items(pools) { p ->
+                // 页面整体可滚动（ADR-432 加了自动采集卡）：池子列表改为普通列，避免嵌套惰性列表
+                Column(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                    pools.forEach { p ->
                         Text("· $p", style = MaterialTheme.typography.bodySmall)
                     }
                 }

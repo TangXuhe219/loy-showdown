@@ -24,10 +24,16 @@
 //! 无 IO、无平台依赖、不引用 AI/引擎类型、不存自由文本理由（P3 再议，见 ADR-293 §8）。
 
 mod review;
+pub mod session_replay;
 mod types;
 mod validate;
 
 pub use review::{ShadowTurnVerdict, ShadowVerdictState};
+pub use session_replay::{
+    ActionKind, ActionRecord, Comparable, EnergyInit, HpObs, Measurement, Meta, PetSeed,
+    Provenance, SessionReplay, SideSeed, SkillSeed, SlotRef, Stats6, TurnObserved, TurnRecord,
+    TypeChart, SCHEMA as BATTLE_SESSION_REPLAY_SCHEMA,
+};
 pub use types::{
     ActionValue, ActiveFacts, ActivePetFact, AdviceSnapshot, BattleRef, BattleSource, ChosenAction,
     ChosenSource, DecisionAction, DecisionSnapshot, DecisionWindow, FactLayer, FactSource,

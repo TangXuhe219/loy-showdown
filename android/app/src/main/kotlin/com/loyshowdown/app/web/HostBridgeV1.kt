@@ -84,90 +84,8 @@ class HostBridgeV1(
                     put("left", area.left)
                 },
             )
-            "harvestStatus" -> ok(harvestStatusJson())
-            "harvestSetEnabled" -> {
-                val on = params.optBoolean("enabled", false)
-                // 2026-11-24（对齐旧原生联动）：写/清「用户启停意图」位——VPN 服务
-                // START_STICKY 重启守卫按意图决定是否复活（开启的复活，关掉的不复活）。
-                com.loyshowdown.app.data.AssistantPowerStore.setEnabled(context, on)
-                com.loyshowdown.feature.account.harvest.RankHarvestControl.setEnabled(context, on)
-                if (on) {
-                    // 2026-11-24 可观测性：1.5s 后校验采集服务是否真的起来，把结果写回
-                    // dev_options.rank_start_result（About 面板显示）——防「开关开了但球没出来」无声失败。
-                    main.postDelayed({
-                        val running = com.loyshowdown.app.harvest.RankHarvestService.instance != null
-                        val msg = if (running) "采集服务已启动（游戏内应出现采集球）" else
-                            "采集服务未启动：请检查悬浮窗权限与无障碍，并重试（日志 LoyRankHarvest/RankHarvestCtl）"
-                        context.applicationContext
-                            .getSharedPreferences("dev_options", Context.MODE_PRIVATE)
-                            .edit().putString("rank_start_result", msg).apply()
-                    }, 1500)
-                } else {
-                    context.applicationContext
-                        .getSharedPreferences("dev_options", Context.MODE_PRIVATE)
-                        .edit().remove("rank_start_result").apply()
-                }
-                ok(harvestStatusJson())
-            }
-            "harvestSetUploadConfig" -> {
-                com.loyshowdown.feature.account.harvest.RankHarvestControl.setUploadConfig(
-                    context,
-                    url = if (params.has("url")) params.optString("url") else null,
-                    token = if (params.has("token")) params.optString("token") else null,
-                    autoUpload = if (params.has("autoUpload")) params.optBoolean("autoUpload") else null,
-                )
-                ok(harvestStatusJson())
-            }
-            "harvestUploadLatest" -> ok(
-                JSONObject().apply {
-                    put(
-                        "result",
-                        com.loyshowdown.feature.account.harvest.RankHarvestControl
-                            .uploadLatest(context),
-                    )
-                },
-            )
-            // 2026-11-24：采集 VPN 独立开关/授权（发布版悬浮助手 UI 硬禁用后，采集链需要
-            // 自己的授权入口与状态面；授权走 HarvestVpnConsentActivity 显式用户流程）
-            "harvestVpnSetEnabled" -> {
-                val on = params.optBoolean("enabled", false)
-                if (on) {
-                    com.loyshowdown.app.data.AssistantPowerStore.setEnabled(context, true)
-                    if (com.loyshowdown.app.data.VpnConsentStore.isGranted(context)) {
-                        startHarvestVpnCapture()
-                    } else {
-                        launchHarvestVpnConsent()
-                    }
-                } else {
-                    // 对齐旧原生联动（2026-11-24）：关 VPN = 意图位清空 + 采集球一并停止
-                    //（球没有 VPN 即无法抓帧，留着只会「请先开启采集」空转）。
-                    com.loyshowdown.app.data.AssistantPowerStore.setEnabled(context, false)
-                    runCatching {
-                        context.startService(
-                            Intent().apply {
-                                component = ComponentName(context.packageName, "com.loyshowdown.app.harvest.RankHarvestService")
-                                action = "com.loyshowdown.app.harvest.DISARM"
-                            },
-                        )
-                    }
-                    runCatching {
-                        context.stopService(
-                            Intent().apply {
-                                component = ComponentName(context.packageName, "com.loyshowdown.app.harvest.RankHarvestService")
-                            },
-                        )
-                    }
-                    runCatching {
-                        context.startService(
-                            Intent().apply {
-                                component = ComponentName(context.packageName, CAPTURE_SERVICE_CLASS)
-                                action = CAPTURE_ACTION_STOP
-                            },
-                        )
-                    }
-                }
-                ok(harvestStatusJson())
-            }
+            // 2026-11-30（ADR-431）：羁绊采集已迁出主应用（洛克监控 app），
+            // 此处只保留**采集 VPN 的授权/权限入口**（悬浮助手首页与权限页仍在用）。
             "harvestVpnConsent" -> {
                 launchHarvestVpnConsent()
                 ok(harvestStatusJson())
@@ -362,32 +280,16 @@ class HostBridgeV1(
         return key
     }
 
-    /** 羁绊排行采集状态（web About 页渲染用；token 只回布尔，不回明文）。 */
-    private fun harvestStatusJson(): JSONObject {
-        val st = com.loyshowdown.feature.account.harvest.RankHarvestControl.status(context)
-        return JSONObject().apply {
-            put("enabled", st.enabled)
-            put("uploadUrl", st.uploadUrl)
-            put("uploadTokenConfigured", st.uploadTokenConfigured)
-            put("autoUpload", st.autoUpload)
-            put("lastUploadResult", st.lastUploadResult)
-            put("configReady", st.configReady)
-            // 2026-11-24：VPN 采集状态面（独立开关 + 授权状态；运行与否看服务实例）
-            // 2026-11-25：补系统侧真值（`vpnSystemUp`）——实例没了但接口还在时，
-            // 采集页也要能如实显示「VPN 仍连接」，与首页 assistantStatus 同口径。
-            put("vpnRunning", com.loyshowdown.app.capture.ProtocolCaptureVpnService.instance != null)
-            put(
-                "vpnSystemUp",
-                com.loyshowdown.app.capture.ProtocolCaptureProbe.ownVpnUp(context),
-            )
-            put("vpnConsentGranted", com.loyshowdown.app.data.VpnConsentStore.isGranted(context))
-            // 2026-11-24：采集服务启动结果（1.5s 存活校验写回；空=未尝试/已关闭）
-            put(
-                "startResult",
-                context.getSharedPreferences("dev_options", Context.MODE_PRIVATE)
-                    .getString("rank_start_result", "") ?: "",
-            )
-        }
+    /** 采集 VPN 状态（web 权限页渲染用；羁绊采集字段已随 ADR-431 迁出，不再下发）。 */
+    private fun harvestStatusJson(): JSONObject = JSONObject().apply {
+        // 2026-11-25：补系统侧真值（`vpnSystemUp`）——实例没了但接口还在时，
+        // 采集页也要能如实显示「VPN 仍连接」，与首页 assistantStatus 同口径。
+        put("vpnRunning", com.loyshowdown.app.capture.ProtocolCaptureVpnService.instance != null)
+        put(
+            "vpnSystemUp",
+            com.loyshowdown.app.capture.ProtocolCaptureProbe.ownVpnUp(context),
+        )
+        put("vpnConsentGranted", com.loyshowdown.app.data.VpnConsentStore.isGranted(context))
     }
 
     /**
@@ -494,7 +396,7 @@ class HostBridgeV1(
             .fromApplication(context, com.loyshowdown.app.ActivityEntryPoint::class.java)
             .authRepository()
 
-    /** 起采集 VPN（目标游戏包；与 RankHarvestControl.start 同口径，供独立 VPN 开关使用）。 */
+    /** 起采集 VPN（目标游戏包；供悬浮助手的独立 VPN 开关使用）。 */
     private fun startHarvestVpnCapture() {
         val intent = Intent().apply {
             component = ComponentName(context.packageName, CAPTURE_SERVICE_CLASS)
@@ -623,13 +525,8 @@ class HostBridgeV1(
         private const val MAX_TEXT = 100_000
         private const val MAX_URL = 2_048
         private val METHODS = listOf(
-            // ADR-385 §6.8：采集控制面从原生 About 页收敛到 Host Bridge（web 页调用）
-            "harvestStatus",
-            "harvestSetEnabled",
-            "harvestSetUploadConfig",
-            "harvestUploadLatest",
-            // 2026-11-24：采集 VPN 独立开关 / 授权（发布版悬浮助手 UI 禁用后的补链）
-            "harvestVpnSetEnabled",
+            // 2026-11-30（ADR-431）：羁绊采集控制面已迁出主应用（洛克监控 app）；
+            // 这里只保留采集 VPN 的授权/权限入口（首页 + 权限页在用）。
             "harvestVpnConsent",
             // 2026-11-24：采集链权限检查（悬浮窗 / 无障碍 / VPN 授权状态与设置入口）
             "harvestPermissions",

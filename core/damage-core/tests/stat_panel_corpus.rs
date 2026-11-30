@@ -24,6 +24,11 @@ use damage_core::cultivation::Cultivation;
 use damage_core::damage_core::{
     calculate_pet_stats_at, IndividualValues, NatureModifier, PetBaseStats, RoundingMode, StatType,
 };
+use std::path::Path;
+
+// 缺夹具显式跳过（公开仓导出策略剥除 tests/fixtures，见 tools/test_support/fixture_gate.rs）。
+#[path = "../../../tools/test_support/fixture_gate.rs"]
+mod fixture_gate;
 
 const STAT_KEYS: [&str; 6] = [
     "hp",
@@ -68,9 +73,9 @@ fn opt_stat(value: &serde_json::Value) -> Option<StatType> {
     value.as_str().map(stat_of)
 }
 
-fn load() -> (serde_json::Value, Vec<Pet>) {
+fn load() -> Option<(serde_json::Value, Vec<Pet>)> {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/stat_panel_corpus.json");
-    let raw = std::fs::read_to_string(path).expect("语料 fixture 存在");
+    let raw = fixture_gate::read_text_or_skip(Path::new(path))?;
     let doc: serde_json::Value = serde_json::from_str(&raw).expect("语料 JSON 合法");
     let pets = doc["pets"]
         .as_array()
@@ -88,7 +93,7 @@ fn load() -> (serde_json::Value, Vec<Pet>) {
             panel: arr6(&p["panel"], "panel"),
         })
         .collect();
-    (doc, pets)
+    Some((doc, pets))
 }
 
 fn collect_stats(p: &Pet) -> [i32; 6] {
@@ -119,7 +124,8 @@ fn collect_stats(p: &Pet) -> [i32; 6] {
 /// 主断言：126 点命中 124，且**偏离点恰好是 fixture 里登记的那 2 个**。
 #[test]
 fn panel_corpus_hits_124_of_126_with_documented_deviations() {
-    let (doc, pets) = load();
+    // 缺夹具显式跳过（已打 [fixture-skip] 标记），不静默通过。
+    let Some((doc, pets)) = load() else { return; };
     assert_eq!(pets.len(), 21, "语料规模漂移：新增实机样本须同步更新 expected_total");
 
     let expected_hits = doc["expected_hits"].as_i64().expect("expected_hits") as usize;
@@ -178,7 +184,8 @@ fn panel_corpus_hits_124_of_126_with_documented_deviations() {
 /// 「漂移到 .5 下方（向下）」「弹回精确 .5（向上）」「精确 .5（向上）」。
 #[test]
 fn panel_corpus_pins_f32_tie_semantics() {
-    let (_, pets) = load();
+    // 缺夹具显式跳过（已打 [fixture-skip] 标记），不静默通过。
+    let Some((_, pets)) = load() else { return; };
     let by_name = |name: &str| {
         pets.iter()
             .find(|p| p.name == name)

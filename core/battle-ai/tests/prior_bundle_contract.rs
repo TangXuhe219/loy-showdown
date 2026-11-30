@@ -4,17 +4,24 @@
 //! --generated-at 2026-10-18T00:00:00+00:00` 生成；导出器改动后需重生成，
 //! 本测试同时锁住「新物种无自身样本时按同族/属性/全局回退」的行为。
 
+use std::path::Path;
+
 use battle_ai::perception::belief::{PriorBundle, PriorLevel, PRIOR_BUNDLE_SCHEMA_VERSION};
 
-const FIXTURE: &str = include_str!("fixtures/prior_bundle_export_v1.json");
+// 缺夹具显式跳过（公开仓导出策略剥除 tests/fixtures，见 tools/test_support/fixture_gate.rs）。
+#[path = "../../../tools/test_support/fixture_gate.rs"]
+mod fixture_gate;
 
-fn bundle() -> PriorBundle {
-    PriorBundle::from_json(FIXTURE).expect("导出器产物必须可被 Rust 消费")
+fn bundle() -> Option<PriorBundle> {
+    // 夹具改运行期读取：公开仓 clone 无此文件时显式跳过（原 include_str! 会编译期断掉整包测试）。
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/prior_bundle_export_v1.json");
+    let text = fixture_gate::read_text_or_skip(&path)?;
+    Some(PriorBundle::from_json(&text).expect("导出器产物必须可被 Rust 消费"))
 }
 
 #[test]
 fn exported_bundle_is_contract_compatible() {
-    let b = bundle();
+    let Some(b) = bundle() else { return; }; // 缺夹具显式跳过（已打 [fixture-skip] 标记）
     assert_eq!(b.schema_version, PRIOR_BUNDLE_SCHEMA_VERSION);
     assert_eq!(b.segment, "rank:top1000");
     assert_eq!(b.season.id, Some(3));
@@ -34,7 +41,7 @@ fn exported_bundle_is_contract_compatible() {
 
 #[test]
 fn exported_bundle_backoff_matches_runtime_expectation() {
-    let b = bundle();
+    let Some(b) = bundle() else { return; }; // 缺夹具显式跳过（已打 [fixture-skip] 标记）
     assert_eq!(b.level_of("甲"), PriorLevel::Species);
     assert_eq!(b.level_of("乙"), PriorLevel::Family);
     assert_eq!(b.level_of("丙"), PriorLevel::Global);
@@ -69,7 +76,7 @@ fn exported_bundle_backoff_matches_runtime_expectation() {
 
 #[test]
 fn exported_bundle_materializes_legacy_consumer() {
-    let db = bundle().to_build_prior_db();
+    let Some(db) = bundle().map(|b| b.to_build_prior_db()) else { return; }; // 缺夹具显式跳过
     assert!((db.skill_share_for("丙", "A").unwrap() - 0.75).abs() < 1e-9);
     assert!(db.skill_prior_for("乙").is_some());
     assert!(db.skill_prior_for("丙").is_some(), "丙应继承全局组建");

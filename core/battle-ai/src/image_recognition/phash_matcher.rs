@@ -12,6 +12,11 @@
 
 use std::collections::HashMap;
 
+// 缺夹具显式跳过（公开仓导出策略剥除 tests/fixtures，见 tools/test_support/fixture_gate.rs）。
+#[cfg(test)]
+#[path = "../../../../tools/test_support/fixture_gate.rs"]
+mod fixture_gate;
+
 /// pHash 匹配结果。
 #[derive(Debug, Clone)]
 pub struct PhashMatch {
@@ -460,7 +465,10 @@ mod tests {
             env!("CARGO_MANIFEST_DIR"),
             "/tests/fixtures/yiwofeng_gray32.bin"
         );
-        let gray = std::fs::read(fixture).expect("读取 pHash 参考灰度 fixture 失败");
+        let Some(gray) = super::fixture_gate::read_bytes_or_skip(std::path::Path::new(fixture))
+        else {
+            return; // 缺夹具显式跳过（已打 [fixture-skip] 标记），不静默通过
+        };
         assert_eq!(gray.len(), 32 * 32);
 
         let hash = compute_phash_from_gray(&gray, 32, 32);

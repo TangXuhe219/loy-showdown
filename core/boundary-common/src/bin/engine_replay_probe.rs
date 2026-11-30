@@ -32,13 +32,19 @@ use battle_core::engine::legal_action_generator::LegalActionGenerator;
 use battle_core::engine::BattleEngine;
 use battle_core::models::battle_action::{action_slot, BattleAction, ACTION_SLOT_COUNT};
 use battle_core::models::{BattlePetSpec, BattleSide, BattleSkillSpec, BattleState, BattleTeamSpec, PetBattleState};
-use battle_core::replay_facts::ReplayFacts;
+use battle_core::replay_facts::{ReplayFacts, TurnFact};
 use battle_core::state_encoder::StateEncoder;
 use protocol_wire::battle_action::{extract_battle_action, ACTION_DECLARE_MSG_TYPE};
 use protocol_wire::battle_creatures::{extract_lineup_creatures, extract_round_creatures};
 use protocol_wire::battle_roster::{battle_result_name, extract_battle_roster};
 use protocol_wire::faint::{extract_perform_events, PERFORM_MSG_TYPE};
 use protocol_wire::turn::{extract_turn_observation, extract_turn_skill_pools, TURN_MSG_TYPE};
+
+// ADR-434 §13 T1：种子/动作类型与回放包装配单点都在 `replay_bundle`，本 bin 只做探测编排。
+use boundary_common::replay_bundle::{
+    build_session_replay, ActionsByTurn, BundleInput, FedAction, Observed, SeedPet,
+};
+use battle_record::session_replay::{ActionKind, Provenance, SessionReplay};
 
 const LINEUP_MSG: u16 = 0x1316;
 const SETTLE_MSG: u16 = 0x132c;
@@ -48,23 +54,102 @@ fn neutral_type_resolver(_attack: &str, _defenders: &[String]) -> f64 {
     1.0
 }
 
-/// 播种材料：一側一槽。
-#[derive(Default, Clone)]
-struct SeedPet {
-    name: String,
-    hp_max: i32,
-    level: i32,
-    skill_ids: Vec<u64>,
-    /// 携带 4 技（`f44.f25`，按槽位序；批 0 样本的**可选面**基准）。
-    equipped: Vec<u64>,
-    /// 观测施放学到的技能（号位/变体技只在这里出现）。
-    observed: Vec<u64>,
+/// ADR-434 T2：把一回合的**协议观测**写入引擎态（起始锚 / 逐回合重锚用）。
+/// 只写观测到的槽位；未观测的不动（不猜）。
+fn apply_fact_to_state(state: &mut BattleState, fact: &TurnFact) {
+    for (side, slot, hp) in &fact.hp {
+        if let Some(pet) = state
+            .sides
+            .get_mut(side.index() as usize)
+            .and_then(|sd| sd.pets.get_mut(*slot as usize))
+        {
+            pet.current_hp = *hp;
+            if pet.current_hp > pet.max_hp {
+                pet.max_hp = pet.current_hp;
+            }
+        }
+    }
+    for (side, slot) in &fact.deaths {
+        if let Some(pet) = state
+            .sides
+            .get_mut(side.index() as usize)
+            .and_then(|sd| sd.pets.get_mut(*slot as usize))
+        {
+            pet.fainted = true;
+            pet.current_hp = 0;
+        }
+    }
+    if let Some(slot) = fact.my_on_field {
+        state.sides[0].current_idx = slot as usize;
+    }
+    if let Some(slot) = fact.enemy_on_field {
+        state.sides[1].current_idx = slot as usize;
+    }
+    state.turn = fact.turn;
+    state.natural_round = fact.turn;
 }
 
-/// 单回合某侧动作（观测）。
-enum Observed {
-    Cast { skill_id: u64 },
-    Switch { to_slot: u8 },
+/// 首分叉记录：整体只留最早一条，分域各留最早一条。
+fn record_divergence(
+    first_overall: &mut Option<serde_json::Value>,
+    by_domain: &mut BTreeMap<&'static str, serde_json::Value>,
+    domain: &'static str,
+    value: serde_json::Value,
+) {
+    if first_overall.is_none() {
+        *first_overall = Some(value.clone());
+    }
+    by_domain.entry(domain).or_insert(value);
+}
+
+/// 给首分叉补上该回合的 `comparable`（来自 bundle 的机械判定，不手写）。
+fn enrich_divergence(mut value: serde_json::Value, replay: &SessionReplay) -> serde_json::Value {
+    if let Some(turn) = value.get("turn").and_then(|v| v.as_i64()) {
+        if let Some(record) = replay.turns.iter().find(|t| t.turn as i64 == turn) {
+            value["comparable"] = serde_json::json!(record.comparable);
+        }
+    }
+    value
+}
+
+fn fed_action_record(
+    state: &BattleState,
+    side: usize,
+    action: &BattleAction,
+    source: Provenance,
+) -> FedAction {
+    match action {
+        BattleAction::UseSkill { skill_index, .. } => {
+            let spec = state
+                .sides
+                .get(side)
+                .and_then(|sd| sd.pets.get(sd.current_idx))
+                .and_then(|pet| pet.spec.skills.get(*skill_index));
+            FedAction {
+                kind: ActionKind::Cast,
+                skill_id: spec
+                    .and_then(|s| s.id.strip_prefix("skill_"))
+                    .and_then(|v| v.parse().ok()),
+                skill_name: spec.map(|s| s.name.clone()),
+                to_slot: None,
+                source,
+            }
+        }
+        BattleAction::SwitchPet { pet_index, .. } => FedAction {
+            kind: ActionKind::Switch,
+            skill_id: None,
+            skill_name: None,
+            to_slot: u8::try_from(*pet_index).ok(),
+            source,
+        },
+        _ => FedAction {
+            kind: ActionKind::Cast,
+            skill_id: None,
+            skill_name: None,
+            to_slot: None,
+            source,
+        },
+    }
 }
 
 /// 批 0 决策样本导出计数（RM-ML-001；全部如实上报，L1-019）。
@@ -199,6 +284,12 @@ fn main() {
 
     let dir = std::path::PathBuf::from(path);
     let mode = req["mode"].as_str().unwrap_or("corpus");
+    // ADR-434 T2：锚定模式。默认 start（局中开始的采集不再满血起跑）。
+    let anchor = req["anchor"].as_str().unwrap_or("start");
+    if !matches!(anchor, "none" | "start" | "each_turn") {
+        eprintln!("anchor 只支持 none|start|each_turn，收到: {anchor}");
+        std::process::exit(2);
+    }
     let wanted = [LINEUP_MSG, TURN_MSG_TYPE, PERFORM_MSG_TYPE, SETTLE_MSG, ACTION_DECLARE_MSG_TYPE];
     let (frames, _skipped) = if mode == "ledger" {
         boundary_common::probe_io::load_ledger_frames(&dir, &wanted)
@@ -775,7 +866,7 @@ fn main() {
     }
 
     // ── 动作流：0x1324 et=1 施放 / et=13 换人，按回合窗聚合 ────────────────
-    let mut actions_by_turn: BTreeMap<i32, [Vec<(usize, Observed)>; 2]> = BTreeMap::new();
+    let mut actions_by_turn: ActionsByTurn = BTreeMap::new();
     let mut cur_turn: i32 = 0;
     let mut unhandled_switch = 0u64;
     let mut unknown_actor = 0u64;
@@ -846,6 +937,14 @@ fn main() {
     let mut deaths_match_turns = 0u64;
     let mut truth_dead: std::collections::BTreeSet<(u8, u8)> = Default::default();
     let mut examples: Vec<String> = Vec::new();
+    // ADR-434 T1：本回合实际喂给引擎的动作（bundle 的 input 侧）与采集窗口原点。
+    let mut fed_actions: BTreeMap<i32, [Option<FedAction>; 2]> = BTreeMap::new();
+    let capture_started_mid_game = facts.turns().first().map(|f| f.turn > 1).unwrap_or(false);
+    // ADR-434 T2：锚定与前序回合、首分叉（整体 + 分域）。
+    let mut prev_fact: Option<&TurnFact> = None;
+    let mut initial_anchor: Option<serde_json::Value> = None;
+    let mut first_overall: Option<serde_json::Value> = None;
+    let mut first_by_domain: BTreeMap<&'static str, serde_json::Value> = BTreeMap::new();
 
     let fallback_action = |state: &BattleState, side: usize| -> BattleAction {
         let pet = state.sides[side]
@@ -905,6 +1004,9 @@ fn main() {
 
     for fact in facts.turns() {
         let turn = fact.turn;
+        // 锚定用的「上一回合」必须在任何 continue 之前固定（样本分支里的 continue 不得吃掉）。
+        let previous = prev_fact;
+        prev_fact = Some(fact);
 
         // ── 决策样本：本回合**开始前**的真值锚定状态（先发样本，再应用本回合结果）──
         if samples_enabled {
@@ -1202,6 +1304,34 @@ fn main() {
             }
         }
 
+        // ── ADR-434 T2 锚定（放在样本之后：样本只读协议真值，不受引擎态影响）──
+        // 局中开始（首回合 > 1）时，回合开始前的状态不可知：
+        //   start    = 用首回合观测锚定一次，跳过该回合比较，后续自由跑；
+        //   each_turn= 每回合用**上一回合观测**重锚，只比本回合转移（步进定位，不继承漂移）。
+        match anchor {
+            "start" if previous.is_none() && turn > 1 => {
+                apply_fact_to_state(&mut state, fact);
+                initial_anchor = Some(serde_json::json!({
+                    "turn": turn,
+                    "reason": "capture_started_mid_game",
+                }));
+                continue;
+            }
+            "each_turn" => {
+                if let Some(prev) = previous {
+                    apply_fact_to_state(&mut state, prev);
+                } else if turn > 1 {
+                    apply_fact_to_state(&mut state, fact);
+                    initial_anchor = Some(serde_json::json!({
+                        "turn": turn,
+                        "reason": "capture_started_mid_game",
+                    }));
+                    continue;
+                }
+            }
+            _ => {}
+        }
+
         // 驱动第 turn 回合（观测 = 收束后 ⇒ 先推演再对拍）。
         for _ in 0..4 {
             if !engine.execute_pre_action(&mut state) {
@@ -1220,18 +1350,22 @@ fn main() {
         let acts = actions_by_turn.get(&turn);
         let my_obs: &[(usize, Observed)] = acts.map(|a| &a[0]).map(|v| v.as_slice()).unwrap_or(&empty);
         let en_obs: &[(usize, Observed)] = acts.map(|a| &a[1]).map(|v| v.as_slice()).unwrap_or(&empty);
-        let mut action_of = |state: &BattleState, side: usize, obs: &[(usize, Observed)]| -> BattleAction {
+        let mut action_of = |state: &BattleState, side: usize, obs: &[(usize, Observed)]| -> (BattleAction, FedAction) {
             if let Some((_, o)) = obs.first() {
                 if let Some(a) = observed_to_action(state, side, o, &mut miss_examples, turn) {
-                    return a;
+                    let record = fed_action_record(state, side, &a, Provenance::Observed);
+                    return (a, record);
                 }
                 skill_missing += 1;
             }
             fallback_actions += 1;
-            fallback_action(state, side)
+            let action = fallback_action(state, side);
+            let record = fed_action_record(state, side, &action, Provenance::Fallback);
+            (action, record)
         };
-        let a0 = action_of(&state, 0, my_obs);
-        let a1 = action_of(&state, 1, en_obs);
+        let (a0, r0) = action_of(&state, 0, my_obs);
+        let (a1, r1) = action_of(&state, 1, en_obs);
+        fed_actions.insert(turn, [Some(r0), Some(r1)]);
         let _ = engine.execute_turn(&mut state, a0, a1);
 
         // ── 对拍本回合真值 ──
@@ -1250,6 +1384,19 @@ fn main() {
             } else {
                 all_ok = false;
                 hp_drift_abs += (pet.current_hp - *truth_hp).abs() as i64;
+                record_divergence(
+                    &mut first_overall,
+                    &mut first_by_domain,
+                    "hp",
+                    serde_json::json!({
+                        "turn": turn,
+                        "domain": "hp",
+                        "side": side_idx,
+                        "slot": slot,
+                        "engine": pet.current_hp,
+                        "truth": truth_hp,
+                    }),
+                );
                 if examples.len() < 5 {
                     examples.push(format!(
                         "T{turn} hp[{side_idx}][{slot}] 引擎={} 真值={}",
@@ -1269,6 +1416,19 @@ fn main() {
                     of_match += 1;
                 } else {
                     all_ok = false;
+                    let domain = if label == "my" { "on_field_my" } else { "on_field_enemy" };
+                    record_divergence(
+                        &mut first_overall,
+                        &mut first_by_domain,
+                        domain,
+                        serde_json::json!({
+                            "turn": turn,
+                            "domain": domain,
+                            "side": if label == "my" { 0 } else { 1 },
+                            "engine": e,
+                            "truth": t,
+                        }),
+                    );
                     if examples.len() < 8 {
                         examples.push(format!("T{turn} onField[{label}] 引擎={e} 真值={t}"));
                     }
@@ -1290,6 +1450,21 @@ fn main() {
             deaths_match_turns += 1;
         } else {
             all_ok = false;
+            let engine_list: Vec<String> =
+                engine_dead.iter().map(|(s, sl)| format!("{s}:{sl}")).collect();
+            let truth_list: Vec<String> =
+                truth_dead.iter().map(|(s, sl)| format!("{s}:{sl}")).collect();
+            record_divergence(
+                &mut first_overall,
+                &mut first_by_domain,
+                "deaths",
+                serde_json::json!({
+                    "turn": turn,
+                    "domain": "deaths",
+                    "engine": engine_list,
+                    "truth": truth_list,
+                }),
+            );
         }
         if all_ok {
             full_match += 1;
@@ -1298,6 +1473,55 @@ fn main() {
 
     let session = dir.file_name().and_then(|s| s.to_str()).unwrap_or("session").to_string();
     // （上面 for 循环的收口在上一行——首版手滑漏了一层，深度检查器抓的。）
+    // ADR-434 T1/T2：bundle 恒定装配（首分叉的 comparable 也取自它），写盘可选。
+    let meta_json: Option<serde_json::Value> = std::fs::read_to_string(dir.join("meta.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok());
+    let read_meta = |key: &str| -> Option<String> {
+        meta_json
+            .as_ref()
+            .and_then(|v| v.get(key))
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
+    };
+    let skill_names: BTreeMap<u64, String> = skill_specs
+        .iter()
+        .map(|(id, spec)| (*id, spec.name.clone()))
+        .collect();
+    let bundle = build_session_replay(BundleInput {
+        battle_id: facts.battle_id().to_string(),
+        source: read_meta("source").unwrap_or_else(|| "unknown".into()),
+        fidelity: read_meta("fidelity"),
+        captured_at: read_meta("started_at"),
+        seeds: &seeds,
+        fed_actions: &fed_actions,
+        facts: &facts,
+        skill_names: &skill_names,
+        capture_started_mid_game,
+    });
+    let bundle_written = if let Some(path) = req["bundle_out"].as_str() {
+        match std::fs::write(path, bundle.to_json()) {
+            Ok(()) => Some(path.to_string()),
+            Err(e) => {
+                eprintln!("bundle 写盘失败（{path}）：{e}");
+                std::process::exit(2);
+            }
+        }
+    } else {
+        None
+    };
+    let comparable_turns = bundle.turns.iter().filter(|t| t.comparable.ok).count() as u64;
+    let mut reasons_histogram: BTreeMap<String, u64> = BTreeMap::new();
+    for turn in &bundle.turns {
+        for reason in &turn.comparable.reasons {
+            *reasons_histogram.entry(reason.clone()).or_insert(0) += 1;
+        }
+    }
+    let first_divergence = first_overall.map(|value| enrich_divergence(value, &bundle));
+    let first_by_domain: serde_json::Map<String, serde_json::Value> = first_by_domain
+        .into_iter()
+        .map(|(domain, value)| (domain.to_string(), enrich_divergence(value, &bundle)))
+        .collect();
     // 样本落盘（可选）：一次写盘，失败如实报错不退 0。
     let mut samples_written = 0u64;
     if samples_enabled {
@@ -1317,6 +1541,25 @@ fn main() {
         "schema": "engine_replay_probe/v1",
         "session": session,
         "skills_table_loaded": skills_loaded,
+        "bundle_written": bundle_written,
+        "capture_started_mid_game": capture_started_mid_game,
+        "anchor": anchor,
+        "initial_anchor": initial_anchor,
+        "first_divergence": {
+            "step": if anchor == "each_turn" {
+                first_divergence.clone().unwrap_or(serde_json::Value::Null)
+            } else {
+                serde_json::Value::Null
+            },
+            "cumulative": if anchor != "each_turn" {
+                first_divergence.clone().unwrap_or(serde_json::Value::Null)
+            } else {
+                serde_json::Value::Null
+            },
+        },
+        "first_divergence_by_domain": first_by_domain,
+        "comparable_turns": comparable_turns,
+        "reasons_histogram": reasons_histogram,
         "turns_compared": turns_compared,
         "full_match": full_match,
         "full_match_rate_pct": rate(full_match, turns_compared),

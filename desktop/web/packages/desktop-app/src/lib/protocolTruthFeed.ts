@@ -44,6 +44,7 @@ import {
 // ADR-221 D2：显示层模式三态机（零依赖叶子；证据钩子 + 身份闸消费点在本模块）。
 import {
   getViewMode,
+  hasParticipationPositiveEvidence,
   noteEpochForViewMode,
   noteEvidence0x130b,
   noteRoundClosed,
@@ -55,6 +56,8 @@ import {
 } from './assistantIdentityProbe';
 // 2026-11-12 局4：归属 P0（playerId 判侧）单一实现（纯函数，单测 side_by_player_id.test.ts）。
 import { sideByPlayerId } from './sideByPlayerId';
+// ADR-433 D3：连击后续段判据（纯函数，零依赖；单测 combo_followup.test.ts）。
+import { isComboFollowup } from './comboFollowup';
 // ADR-393：身份仲裁纯函数（唯一簇主 / 死讯反证；零依赖，单测见 tests/identity_arbiter.test.ts）。
 import { deathIdentityVerdict, soleOwnerIdentity } from './identityArbiter';
 import { loadSkillCatalog } from '@web/data/skillCatalog';
@@ -1006,13 +1009,36 @@ export function noteVisualActivePet(side: 'my' | 'enemy', petName: string): bool
   return true;
 }
 
-export function noteActivePet(side: 'my' | 'enemy', petName: string): void {
+export function noteActivePet(
+  side: 'my' | 'enemy',
+  petName: string,
+  opts?: { deriveSwitch?: boolean },
+): void {
   if (!petName) return;
   if (isProtocolPetDead(side, petName)) return; // 死宠不得重新成为出战位
+  // ★ ADR-433 D1（2026-11-30 实机 Q3）：「出战位连续」前提——观察到的名字必须是**本局
+  // 名单内**的宠。事故形态：击杀者/陈旧簇名「花衣螺」不在本局名单，却被当作我方新出战
+  // ⇒ 派生「花衣蝶 → 花衣螺（换人·阵亡强制）」假换人行（后被审计修正为椰浆布丁）。
+  // 名单不足 2 名（未装配）时不拦（保持旧行为，不制造新的空转）。
+  const lineup = getProtocolLineupNames(side).filter(Boolean);
+  if (lineup.length >= 2 && !lineup.some((n) => samePetIdentity(n, petName))) {
+    diagLog(
+      'proto-truth',
+      `出战位观察拒绝（ADR-433：不在本局名单）：${side === 'my' ? '我' : '敌'}「${petName}」∉ [${lineup.join('、')}]`,
+    );
+    return;
+  }
   const prevActive = activePetOverride[side] || truth[side]?.activeName || '';
+  // ADR-433 D1「出战位连续」：只有协议观测（et=13 换人 / 阵亡时刻双出战位）才允许
+  // **派生换人行**；视觉补写 / 击杀者观察只是「当前出战位事实」，不是一次换人动作
+  //（visual fill 的前提恰恰是出战位断流 ⇒ 不连续，不得借它回填叙事行）。
+  const deriveSwitch = opts?.deriveSwitch !== false;
   if (
-    prevActive
-    && nameKey(resolvePetName(prevActive)) !== nameKey(resolvePetName(petName))
+    deriveSwitch
+    && prevActive
+    // ADR-433：身份级比较（昵称↔物种/进化形态互通）——同名宠物换名（花衣蝶/花衣螺）
+    // 不得被当成一次换人，否则会派生出「A→A」的假换人行。
+    && !samePetIdentity(prevActive, petName)
   ) {
     // 2026-10-20（F-164 单一漏斗）：**出战位变化派生换人行**——旧实现换人行只由 et=13 /
     // 施放者变化两个通道产生，阵亡强制换人（多一个选宠步骤）经常两个通道都没行 ⇒ 面板
@@ -1338,8 +1364,15 @@ function flushEngineTruthInjection(force = false): void {
               },
             }
           : {}),
-        // ADR-390：协议奉献累计（按侧；只带已观测且侧别可证的 target 聚合）。
-        ...(protocolDevotions ? { devotions: protocolDevotions } : {}),
+      // ADR-390：协议奉献累计（按侧；只带已观测且侧别可证的 target 聚合）。
+      ...(protocolDevotions ? { devotions: protocolDevotions } : {}),
+      // ADR-429 批3：**回合合成键**——引擎 turn 语义 =「正在决策的回合」= 已收束 + 1
+      //（与 Android 载荷同契约；wasm 侧只进不退，未收束不带键）。
+      ...(truth.roundNo > 0 ? { turn: truth.roundNo + 1 } : {}),
+      // ADR-429 批3：**天气合成键**——账本 weather 块原样（key 为 weather_key 单源产物；
+      // 未建模 key 由 wasm 单点拒写，不猜）。跨局边界：账本随新局 reset，天气缺席 =
+      // 不带键（引擎保持，开局 0x1316 init 天气会覆盖）。
+      ...(protocolWeatherTruth()),
       };
       const sig = JSON.stringify(payload);
       // 2026-10-20（F-136 根因）：**协议内容未变 ≠ 引擎态未变**。旧实现按载荷签名去重，
@@ -4880,6 +4913,13 @@ export interface ProtocolDamageObs {
    *  事后喂入的观测在引擎里读不到（实机「风墙」减伤未入模，日志显示「减伤×1.00」）⇒
    *  随观测把这一协议事实带进去，由共享信念模型在状态副本上重放引擎自己的防御技效果。 */
   defenderDefenseSkill: string | null;
+  /** ★ ADR-433 D3：**连击/多段技的后续段**（目标已死 = 打尸体）。
+   *
+   *  判据 = 带符号域 `damage + overflow ≤ 0`（`overflow` = 剩余血 − 伤害，击杀后剩余 0
+   *  ⇒ overflow = −damage）。这类段的 `damage` 是「若目标仍在」的名义值，对受击方六维
+   *  反解**没有新约束**（首段已约束），只入 trace 留痕、不喂信念——否则一次 5 段施放会被
+   *  计成 5 条观测/5 次矛盾（事故局：虫群一次施放 5~7 段，6 条矛盾实为 2 次施放）。 */
+  comboFollowup: boolean;
 }
 
 /** 伤害观测环（poller 每轮 drain 消费；新局 resetClusterMaps 清）。 */
@@ -5706,6 +5746,11 @@ function applyPerformSync(e: PerformEventRow): boolean {
             if (fbDec && fbDec.side === 'enemy') enemySlot = fbDec.slot;
           }
           if (protocolDamageQueue.length >= PROTOCOL_DAMAGE_QUEUE_MAX) protocolDamageQueue.shift();
+          const overflowValue = typeof s.overflow === 'number' ? s.overflow : null;
+          // ★ ADR-433 D3：击杀后的后续段（打尸体）= 带符号域 damage + overflow ≤ 0。
+          // 只有**已死目标**的段满足（击杀瞬间剩余血 > 0 ⇒ 和为正）；damage 仍按协议
+          // 语义（未截断真伤害）保留，不做截断校正。
+          const comboFollowup = isComboFollowup(s.damage, overflowValue);
           protocolDamageQueue.push({
             atMs: Date.now(),
             actorSlot,
@@ -5713,7 +5758,7 @@ function applyPerformSync(e: PerformEventRow): boolean {
             skillId: e.skillId,
             skillName: rawName,
             damage: s.damage,
-            overflow: typeof s.overflow === 'number' ? s.overflow : null,
+            overflow: overflowValue,
             hpAfter: typeof s.hpAfter === 'number' ? s.hpAfter : null,
             rowKey: `dmg:${sig}`,
             enemySlot,
@@ -5723,6 +5768,7 @@ function applyPerformSync(e: PerformEventRow): boolean {
             // ADR-404 A5：受击精灵本回合被击前最后一次防御技（采集时刻冻结；受击方不可定 = null）。
             defenderDefenseSkill:
               side === 'unknown' || !name ? null : (lastDefenseCastByPet.get(sideNameKey(side, name)) ?? null),
+            comboFollowup,
           });
         }
       } else if (!protocolDamageGateLogged) {
@@ -5824,6 +5870,28 @@ export interface ProtocolBuffPet {
 let protocolBuffPets: ProtocolBuffPet[] = [];
 /** 上次采信的原始 JSON（值级去重：同内容不重建、不误报 changed）。 */
 let protocolBuffsRaw = '';
+
+/** ADR-429 批3：账本 weather 块 → 引擎真值载荷片段（`{weather:{key,expireRound}}`）。
+ *  key 缺席/非字符串 = 本局未观测（返回空对象，不带键——不猜）。每次注入时从
+ *  `protocolBuffsRaw` 现解析（账本已值级去重，parse 成本可忽略；避免再养一份缓存态）。 */
+function protocolWeatherTruth(): { weather?: { key: string; expireRound?: number } } {
+  try {
+    const wx = protocolBuffsRaw
+      ? (JSON.parse(protocolBuffsRaw) as { weather?: { key?: unknown; expireRound?: unknown } }).weather
+      : null;
+    if (wx && typeof wx.key === 'string' && wx.key) {
+      return {
+        weather: {
+          key: wx.key,
+          ...(typeof wx.expireRound === 'number' ? { expireRound: wx.expireRound } : {}),
+        },
+      };
+    }
+  } catch {
+    /* 旧载荷无天气 = 不带键 */
+  }
+  return {};
+}
 
 /** 只读快照（军师/诊断消费；勿改）。 */
 export function getProtocolBuffPets(): ReadonlyArray<ProtocolBuffPet> {
@@ -6692,17 +6760,31 @@ export function sideOfCluster(cluster: number): 'my' | 'enemy' | 'unknown' {
   return decodeClusterSlot(cluster)?.side ?? 'unknown';
 }
 
+/**
+ * ADR-433 D1：观战闸**暂缓**的我方 playerId（正证位尚未到达）。
+ *
+ * 事故链（`ledger_1796024449507_925548_1`）：角标误读判 spectate 先到 ⇒ 本闸拦截
+ * `setMyPlayerId` ⇒ 随后 `0x3bc` 正证把显示层升为 participate，但被拦的 id **没有重放
+ * 入口** ⇒ 整局 `myPlayerId=null`。暂缓 = 正证到达后由 `judgeMyPlayerId` 补写。
+ */
+let pendingMyPlayerId: { pid: number; via: string } | null = null;
+
 /** V46.4：我方 playerId 统一设置口（判明即持久化；账号级稳定值跨局复用）。 */
 function setMyPlayerId(pid: number, via: string): void {
   if (!(pid > 0) || pid === myPlayerId) return;
-  // ADR-221 D3/D5（观战身份闸）：观战局「我方 playerId」不存在——任何来源的判定
-  // 都不写（含内存；显示层不消费观战身份）。unknown 期允许内存判定（参战开局需要），
-  // 但**禁写持久化**（写错即跨局污染，反馈 42 第三环）；仅 participate 落盘。
-  if (getViewMode() === 'spectate') {
-    diagLog('proto-truth', `观战局身份判定已拦截（ADR-221）：playerId=${pid}（${via}）不采用`);
+  // ADR-221 D3/D5（观战身份闸）+ ADR-433 D1（闸前判正证位）：只有「无任何参战正证」时
+  // 才拦；`0x3bc`/`0x130b` 任一命中 = 我在打这局，身份判定的 spectate 不得否决本次写入。
+  // 未到正证 ⇒ 暂缓（不是丢弃），正证到达后由 judgeMyPlayerId 补写。
+  if (getViewMode() === 'spectate' && !hasParticipationPositiveEvidence()) {
+    pendingMyPlayerId = { pid, via };
+    diagLog(
+      'proto-truth',
+      `观战闸暂缓（ADR-433 D1：无参战正证）：playerId=${pid}（${via}）——正证到达即补写`,
+    );
     return;
   }
   myPlayerId = pid;
+  pendingMyPlayerId = null;
   if (getViewMode() === 'participate') {
     try {
       localStorage.setItem('loyshowdown_desktop_assistant.myPlayerId', String(pid));
@@ -6856,6 +6938,8 @@ export function resetProtocolTruthForNewGame(): void {
   // 恢复分支会在本局首个 roster 到达时立即读回正确值（每局幂等）。
   myPlayerId = null;
   myPlayerIdRestored = false;
+  // ADR-433 D1：暂缓的写入随局失效（迟到的上局正证不得把 id 补进新局）。
+  pendingMyPlayerId = null;
   statBuffStacks.clear();
   activeEffectsByPet.clear();
   // ADR-198：协议 buff 账随新局清（Rust 侧同口径 reset；此处防两端轮询间隙残留）。
@@ -8402,6 +8486,13 @@ function judgeByClusterOwnerNames(names: string[]): number | null {
 }
 
 function judgeMyPlayerId(): void {
+  // ADR-433 D1：观战闸暂缓的 playerId——参战正证（0x3bc/0x130b）到达即补写。
+  // 必须排在所有早退之前（无 roster/owner 时也要补：正证本身已足够重放这次写入）。
+  if (pendingMyPlayerId && hasParticipationPositiveEvidence()) {
+    const { pid, via } = pendingMyPlayerId;
+    pendingMyPlayerId = null;
+    setMyPlayerId(pid, `${via}·正证补写（ADR-433 D1）`);
+  }
   // ★ 2026-11-14：门槛从「必须有 roster（=0x132c 结算帧）」放宽为「有任一 playerId 证据」。
   // 0x132c 是 FinishNotify（局末才到）⇒ 旧门槛使整局 myPlayerId 恒 null ⇒
   // sideOfPlayer 全 unknown ⇒ 换人/供给/0x1322 行全部「侧别缺席」被丢（用户实测局）。

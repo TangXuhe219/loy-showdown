@@ -435,10 +435,10 @@ async fn assistant_badge_probe(
     };
 
     let (verdict, badge_id) = verdict_from_ocr_text(&text, &side_player_ids);
-    // ADR-409：裁决回写采集侧——battle_kind.view 的 spectate 只能从角标裁决来
-    //（judge_frame_identity 永不返回 Spectate；复核判据 4），不回写则观战账本
-    // 的 view 永远 unknown。
-    assistant_identity_badge::note_badge_verdict(verdict.identity);
+    // ADR-409 / ADR-433 D1：裁决 + OCR 原文回写采集侧——采集侧持有 0x3bc/锚点/回合证据，
+    // 是身份判定的**单点**；命令侧裁决只在无名单时兜底。回写原文后由两步法重判，
+    // 角标读错/不等不会覆盖已成立的参战正证。
+    assistant_identity_badge::note_badge_verdict(verdict.identity, text.clone());
     let mut anchor_written = false;
     let mut note: Option<String> = None;
     if verdict.should_refresh_anchor {

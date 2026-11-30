@@ -2766,7 +2766,11 @@ function consumeProtocolDeaths(via = '轮询'): void {
       const killerSlot = killerDec ? killerDec.slot : killerId >= 401 ? killerId - 401 : killerId - 1;
       // ADR-132 P1c：击杀者名同口径按簇直取（名册下标兜底）。
       const killerName = getProtocolNameByCluster(killerId) ?? rosters[killerSide]?.[killerSlot] ?? null;
-      if (killerName && killerId != deadId) noteActivePet(killerSide, killerName);
+      // ADR-433 D1：击杀者只是「阵亡时刻对侧在场」的观察，不是一次换人动作 ⇒ 不得派生
+      // 换人行（否则把击杀者名当成本侧新出战，造出「A→B（阵亡强制）」假行）。
+      if (killerName && killerId != deadId) {
+        noteActivePet(killerSide, killerName, { deriveSwitch: false });
+      }
       const killerShow = killerName ?? (killerId === deadId ? '自身' : `簇${killerId}`);
       const killerSideShow = killerSide === 'enemy' ? '敌' : '我';
       faintLogProtocol.push(`${side}=${fallbackName}(阵亡id${deadId}←击杀者${killerId == deadId ? '自身' : `${killerSideShow}${killerShow}`})`);
@@ -8585,7 +8589,8 @@ function applyEngineHpSync(field: BattleFieldRecognitionResult): void {
       const nm = (idx != null ? lineup[idx] ?? '' : '') || (name ?? '').trim();
       if (!nm) return;
       if (!lineup.some((n) => n && nameMatches(n, nm))) return;
-      noteActivePet(side, nm);
+      // ADR-433 D1：视觉补写只回填「当前出战位」，不派生换人行（断流后的补写不是动作）。
+      noteActivePet(side, nm, { deriveSwitch: false });
     };
     noteVisualActive('my', field.myActiveIdx, field.myPetName);
     noteVisualActive('enemy', field.enemyActiveIdx, field.enemyPetName);

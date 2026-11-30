@@ -8,12 +8,19 @@
 
 use battle_ai::value_network::{TractValueNetClient, ValueNetClient};
 
+// 缺夹具显式跳过（公开仓导出策略剥除 tests/fixtures，见 tools/test_support/fixture_gate.rs）。
+#[path = "../../../tools/test_support/fixture_gate.rs"]
+mod fixture_gate;
+
 #[test]
 fn tract_matches_onnxruntime_within_1e5() {
     let root = env!("CARGO_MANIFEST_DIR");
-    let fixture_raw =
-        std::fs::read_to_string(format!("{root}/tests/fixtures/value_net_parity.json"))
-            .expect("读取对拍夹具失败");
+    // 缺夹具显式跳过（已打 [fixture-skip] 标记），不静默通过。
+    let Some(fixture_raw) = fixture_gate::read_text_or_skip(std::path::Path::new(&format!(
+        "{root}/tests/fixtures/value_net_parity.json"
+    ))) else {
+        return;
+    };
     let fixture: serde_json::Value = serde_json::from_str(&fixture_raw).unwrap();
 
     for (tag, key) in [("a2", "output_a2"), ("b", "output_b")] {

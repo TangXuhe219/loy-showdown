@@ -14307,8 +14307,10 @@ impl FfiFlowCollector {
     /// ADR-225 AD-2（2026-10-29）：**角标裁决**（二义局用「角标 OCR 原文」定案）。
     ///
     /// - `anchor_player_id`：同 [`Self::protocol_judge_identity`]（用于回传 `anchor` 字段）；
-    /// - `badge_text`：角标 OCR 原文（`protocol_wire::identity_verdict::parse_badge_text`
-    ///   做全角归一 / 只保留数字 / 长度 5..=12 闸；读不出 ⇒ unknown，不猜）。
+    /// - `badge_text`：角标 OCR 原文。ADR-433 D1 容错口径：全角归一 + 保留字母，
+    ///   剥字母精确 / 同位数编辑距离 1 / 连续注册号平局不判（`match_badge_to_sides`）。
+    ///   角标**不在场不再直接判观战**——返回 unknown（观战由负向置信判定，见
+    ///   `protocol_wire::identity_verdict::judge_identity`）。
     ///
     /// 返回形状同上（`mode` 为终态）。**本函数不写锚点**——「换号参战要不要把锚点改成
     /// 角标值」是产品决策（Windows 侧有 manual/badge 优先级规则），由 Kotlin 侧按
@@ -14316,13 +14318,13 @@ impl FfiFlowCollector {
     pub fn protocol_judge_badge(&self, anchor_player_id: u64, badge_text: String) -> String {
         let state = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         use protocol_wire::identity_verdict::{
-            identity_feed_json, judge_badge_verdict, parse_badge_text, valid_side_ids,
+            identity_feed_json, judge_badge_verdict, match_badge_to_sides, valid_side_ids,
         };
         let anchor = (anchor_player_id > 0).then_some(anchor_player_id);
         let sides_raw: Vec<u64> = state.roster.iter().map(|r| r.player_id).collect();
         let sides = valid_side_ids(&sides_raw);
-        let badge_id = parse_badge_text(&badge_text);
-        let verdict = judge_badge_verdict(badge_id, &sides);
+        let badge = match_badge_to_sides(&badge_text, &sides);
+        let verdict = judge_badge_verdict(badge.hit(), &sides);
         // 裁决是终态：`needsBadgeProbe` 恒 false（避免消费端再次触发探测循环）。
         identity_feed_json(verdict.identity, anchor, &sides, false)
     }

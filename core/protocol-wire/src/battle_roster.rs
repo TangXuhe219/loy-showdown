@@ -82,6 +82,13 @@ const USED_FIELD_COUNT: u32 = 2;
 const MAX_USED_SKILLS_PER_PET: usize = 32;
 /// 共鸣魔法块字段号（`f1.f35`）。
 const ROSTER_FIELD_MAGIC: u32 = 35;
+/// 对局玩家块（`f1.f30`：实测 `f7` = 客户端玩家 uin、`f8` = 对手 uin）。
+///
+/// 锚定证据（2026-11-30，107 局语料 106/106，1 局缺 0x1316）：`f30.f7` 与 `0x1316`
+/// 我方 team 的 `pet.player_id` 完全一致 ⇒ 用它把 `f35` 共鸣携带归到正确一侧。
+const ROSTER_FIELD_PLAYERS: u32 = 30;
+/// `f30.f7` = 客户端玩家 uin。
+const PLAYERS_FIELD_CLIENT_UIN: u32 = 7;
 /// PvpModeCtl（`f1.f5`；match_infos 在其 .5）。
 const ROSTER_FIELD_PVP_MODE: u32 = 5;
 /// MatchSuccInfo（`f1.f5.f5[]`）。
@@ -275,6 +282,11 @@ pub struct BattleRoster {
     pub resonance_magic_skill_id: Option<u64>,
     /// 共鸣魔法 magic_id（`f1.f35.f2`，语义待定）。
     pub resonance_magic_id: Option<u64>,
+    /// 客户端玩家 uin（`f1.f30.f7`；`0x1316` 我方 team `pet.player_id` 全量一致 106/106）。
+    ///
+    /// 用途：`f35` 共鸣携带**只下发客户端己方**，需要本字段才能把携带归到正确一侧（L1-019：
+    /// 对手侧协议未给 ⇒ 消费端必须显式留空，不得当成「未携带」）。
+    pub client_uin: Option<u64>,
     /// 结算字段（ADR-081：`f1.f6` 命中才置 Some——0x132c = ZoneBattleFinishNotify 结算帧，
     /// 2026-10-03 实机验证 result=68/LOSE_HP、rounds、seconds 与终态名单同帧）。
     pub settle: Option<BattleSettle>,
@@ -681,6 +693,22 @@ pub fn extract_battle_roster(payload: &[u8], msg_type: Option<u16>) -> BattleRos
             }
         }
     }
+    // f30 = 对局玩家块：`f7` = 客户端玩家 uin（锚定见 `PLAYERS_FIELD_CLIENT_UIN` 注释）——
+    // 用于把 f35 共鸣携带归到正确一侧；缺块 = None（不猜侧别）。
+    for players_raw in children(&cmd, ROSTER_FIELD_PLAYERS) {
+        let Ok(pw) = walk_proto(&players_raw, 0, players_raw.len()) else {
+            continue;
+        };
+        for (field, value) in pw.fields.iter().zip(pw.values.iter()) {
+            if field.1 != WIRE_VARINT || field.0 != PLAYERS_FIELD_CLIENT_UIN {
+                continue;
+            }
+            let WireValue::Varint(n) = value else {
+                continue;
+            };
+            out.client_uin = Some(u64::try_from(*n).unwrap_or(0));
+        }
+    }
     // ADR-081：结算字段（cmd 顶层 varint——f6 字段存在才算结算块；f6=0(NULL) 也是合法码值，
     // 存在性以「字段出现」判，不以值判，L1-019）。
     let mut usage_capped = false;
@@ -905,6 +933,27 @@ mod tests {
         assert_eq!(roster.pet_of_cluster(1).map(|p| p.conf_id), Some(3077));
         assert_eq!(roster.pet_of_cluster(999), None);
         assert!(roster.roster_json().contains("confId"));
+    }
+
+    /// 2026-11-30：`f30.f7` = 客户端玩家 uin（锚定 0x1316 我方 team），与 `f35` 携带同帧解析。
+    #[test]
+    fn client_uin_and_resonance_carry_roundtrip() {
+        let players = [
+            varint(PLAYERS_FIELD_CLIENT_UIN, 604988215),
+            varint(8, 940983336),
+        ]
+        .concat();
+        let magic = [varint(1, 7_010_070), varint(2, 1)].concat();
+        let cmd = [
+            bytes(ROSTER_FIELD_PLAYERS, &players),
+            bytes(ROSTER_FIELD_MAGIC, &magic),
+        ]
+        .concat();
+        let frame = bytes(ROSTER_FIELD_CMD, &cmd);
+        let roster = extract_battle_roster(&frame, Some(ROSTER_MSG_TYPE));
+        assert_eq!(roster.client_uin, Some(604988215));
+        assert_eq!(roster.resonance_magic_skill_id, Some(7_010_070));
+        assert_eq!(roster.resonance_magic_id, Some(1));
     }
 
     #[test]

@@ -36,6 +36,9 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--overlay", default=str(repo.parent / "_loy_private_stage"),
                     help="覆盖层仓根（默认同级 _loy_private_stage）")
     ap.add_argument("--quiet", action="store_true", help="只在有问题时输出")
+    ap.add_argument("--apply", action="store_true",
+                    help="刷新覆盖层（默认只检查）：过期/缺失文件从源仓拷贝，源仓已删的条目摘除，"
+                         "并重写清单为排序后的 POSIX 路径")
     args = ap.parse_args(argv)
 
     source = Path(args.source).resolve()
@@ -47,8 +50,9 @@ def main(argv: list[str]) -> int:
 
     # 清单历史条目混用反斜杠（Windows 生成）；统一成正斜杠再比对，
     # 否则「未登记」会把全部 7k 条误报成新增（2026-11-30 实测）。
-    listed = [line.strip().replace("\\", "/") for line in
-              manifest.read_text(encoding="utf-8").splitlines() if line.strip()]
+    raw_lines = [line.strip() for line in
+                 manifest.read_text(encoding="utf-8").splitlines() if line.strip()]
+    listed = [line.replace("\\", "/") for line in raw_lines]
     listed = [p for p in listed if ".mimosa" not in p]
 
     missing_overlay: list[str] = []
@@ -81,6 +85,23 @@ def main(argv: list[str]) -> int:
             if rel not in listed_set and ".mimosa" not in rel:                unlisted.append(rel)
 
     ok = not (missing_overlay or missing_source or stale)
+    if args.apply:
+        refreshed = 0
+        for rel in stale + missing_overlay:
+            src = source / rel
+            if not src.is_file():
+                continue
+            dst = overlay / "overlay" / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_bytes(src.read_bytes())
+            refreshed += 1
+        # 源仓已删的条目不能留在清单里（否则覆盖器报 missing overlay）。
+        # 保留原有行文本（含反斜杠写法）：整表重排会产生 15k 行 diff，纯噪音。
+        drop = set(missing_source)
+        keep_raw = [line for line in raw_lines if line.replace("\\", "/") not in drop]
+        manifest.write_text("\n".join(keep_raw) + "\n", encoding="utf-8")
+        print(f"[apply] 刷新 {refreshed} 个文件；清单 {len(raw_lines)} → {len(keep_raw)} 条")
+        return 0
     if ok and args.quiet:
         print(f"[ok] 覆盖层一致：{fresh}/{len(listed)} 文件哈希相同"
               + (f"；未登记 {len(unlisted)}" if unlisted else ""))

@@ -10,8 +10,9 @@
 //! 线程：writer 由采集线程独占；跨线程只读 [`current_info`]（状态快照）。
 //!
 //! 已知限制（v1）：
-//! - `round_no` 恒 0：采集线程未持有 `round_assembly` 的收束回合；重放/分析侧用
-//!   `turn_hint` + 收束事件重建。`turn_hint` 是原始观测量，不是权威回合号（ADR-094）。
+//! - `round_no` = 采集侧回合机真值（`0x131a` 最后观测 `turn`；尚无回合观测 ⇒ 0）。
+//!   ADR-433 D5 前该字段恒 0（假值）；权威的「动作归属回合」仍由收束事件重建
+//!   （`battle-server::truth_replay`），本字段只回答「这条事件发生在第几回合附近」。
 //! - 不写 `snapshot` / `advice`：引擎投影与建议在主窗 wasm/TS 侧；后续由主窗补写或离线重放生成。
 //! - `data_rev` 当前为 `seed_db@app-<版本>`：种子库随应用构建分发，暂以应用版本为代理；
 //!   种子库热更独立于应用版本时应升级为真实数据版本戳。
@@ -318,7 +319,9 @@ impl LedgerWriter {
         self.ensure_started(t_wall_us)?;
         let mut extra = Map::new();
         extra.insert("event_kind".into(), json!(event_kind));
-        extra.insert("round_no".into(), json!(0));
+        // ADR-433 D5：round_no 取采集侧回合机真值（0x131a 最后观测 turn；本局尚无回合
+        // 观测 ⇒ 0）。不再写恒 0 的假值；权威动作归属仍由收束事件重建。
+        extra.insert("round_no".into(), json!(turn_hint.unwrap_or(0)));
         extra.insert("msg_type".into(), json!(format!("0x{msg_type:04x}")));
         extra.insert("direction".into(), json!(direction));
         if let Some(turn) = turn_hint {
@@ -911,6 +914,8 @@ mod tests {
         w.start_new_battle(1).unwrap();
         let rr = w.write_raw(0x1324, "s2c", 1_000, b"payload").unwrap();
         w.write_event(1_000, 0x1324, "s2c", "battle_action", Some(3), &rr, json!({"k": 1})).unwrap();
+        // ADR-433 D5：无回合观测的事件 round_no = 0（不发明），有观测 = turn 原值。
+        w.write_event(1_050, 0x131a, "s2c", "turn_observation", None, &rr, json!({"t": 1})).unwrap();
         w.write_identity(1_100, "123456789", &rr).unwrap();
         w.write_settle(2_000, &json!({"resultCode": 66, "rounds": 3, "realPvp": true, "battleId": 123456789u64}), &rr).unwrap();
         w.finish("settle");
@@ -918,10 +923,15 @@ mod tests {
         assert_eq!(truth["schema"], "replayable_truth/v1");
         assert_eq!(truth["battleUid"], "gb_123456789");
         let ev = truth["events"].as_array().expect("events 数组");
-        assert_eq!(ev.len(), 1);
+        assert_eq!(ev.len(), 2);
         assert_eq!(ev[0]["direction"], "s2c", "D3：direction 必须在事件记录上");
         assert_eq!(ev[0]["msg_type"], "0x1324");
         assert_eq!(ev[0]["turn_hint"], 3);
+        assert_eq!(
+            ev[0]["round_no"], 3,
+            "ADR-433 D5：round_no 取采集侧回合机真值（0x131a 最后观测 turn），不再恒 0"
+        );
+        assert_eq!(ev[1]["round_no"], 0, "无回合观测 ⇒ 0（不发明回合号）");
         assert!(truth["settle"]["resultCode"].as_i64() == Some(66), "settle 入顶层");
         let s = truth.to_string();
         assert!(!s.contains("token"), "无令牌（脱敏子集纪律）");

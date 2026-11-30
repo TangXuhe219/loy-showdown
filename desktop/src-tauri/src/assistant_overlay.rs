@@ -2445,8 +2445,17 @@ pub async fn overlay_auto_loop(app: AppHandle, action: Option<String>) -> Result
 /// 场景判定、首发面板推送）写入 Rust 日志，与 xcap / OCR 的后端日志同档落盘：
 /// Windows `%LOCALAPPDATA%\com.loyshowdown.desktop\logs\assistant.log`。
 #[tauri::command]
-pub async fn assistant_diag_log(scope: String, message: String) -> Result<(), String> {
-    log::info!(target: "loy::assistant", "[{scope}] {message}");
+pub async fn assistant_diag_log(
+    scope: String,
+    message: String,
+    level: Option<String>,
+) -> Result<(), String> {
+    // ADR-433 D5：前端故障态可按级别落盘（此前全链 INFO，「真故障」无法按级别筛）。
+    if level.as_deref() == Some("warn") {
+        log::warn!(target: "loy::assistant", "[{scope}] {message}");
+    } else {
+        log::info!(target: "loy::assistant", "[{scope}] {message}");
+    }
     Ok(())
 }
 

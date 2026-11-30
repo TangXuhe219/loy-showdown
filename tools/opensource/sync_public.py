@@ -179,7 +179,11 @@ def export_ref(ref: str) -> Path:
 def stripped(path: str) -> bool:
     if any(path.startswith(p) for p in STRIP_PREFIXES):
         return True
-    return any(fnmatch(path, g) for g in STRIP_GLOBS)
+    # 基名也要比对：`stage_c_double_source*` 这类无 `*/` 前缀的模式按 fnmatch
+    # 匹配不到带目录的完整路径，曾导致该测试漏剥进公开仓（夹具又被 *.ndjson 剥掉
+    # ⇒ 公开 clone 跑测试必红）。模式含 `/` 的仍只按全路径匹配，不会误伤。
+    name = path.rsplit("/", 1)[-1]
+    return any(fnmatch(path, g) or fnmatch(name, g) for g in STRIP_GLOBS)
 
 
 def public_only(path: str) -> bool:

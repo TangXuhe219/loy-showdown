@@ -46,6 +46,28 @@ pub fn devotion_buff_kind(buff_id: u64) -> Option<DevotionBuffKind> {
     }
 }
 
+/// 奉献「累计层数」真源：**base 族 buff id**（协议 `206400x0`）→ 类型。
+///
+/// ★ ADR-433 D2 修订（2026-11-30 事故局 `ledger_1796024449507_925548_1` 逐帧核对）：
+/// 同一帧里存在**两套编码**——
+/// - `2017245x`（实例族）：每次使用 = ADD stack=1 + 同帧 REMOVE（`left_round=1`）；
+///   只回答「用了几次」，**不是**游戏显示的 ×N；
+/// - `206400x0`（base 族）：ADD/CHANGE 的 `sync.stack_result` 是**累计层数绝对值**，
+///   与游戏内 ×N 逐一吻合（第 15 回合：威力 6 / 连击 4 / 中毒 3 / 能耗 2，用户报值同）。
+///
+/// 故 ×N 取 base 族 `stack_result`（单调取大）；实例族累计降为**fallback**（base 帧
+/// 尚未到达时用）。`20640090` 是共享计数（全奉献总层），不映射到五类。
+pub fn devotion_base_kind(buff_id: u64) -> Option<DevotionBuffKind> {
+    match buff_id {
+        20640010 => Some(DevotionBuffKind::Power),
+        20640020 => Some(DevotionBuffKind::Combo),
+        20640030 => Some(DevotionBuffKind::Poison),
+        20640040 => Some(DevotionBuffKind::Energy),
+        20640050 => Some(DevotionBuffKind::Lifesteal),
+        _ => None,
+    }
+}
+
 /// 是否属于已识别的奉献 buff 区间（含未映射的 20920030..70 不算）。
 pub fn is_devotion_buff(buff_id: u64) -> bool {
     devotion_buff_kind(buff_id).is_some()
@@ -70,5 +92,18 @@ mod tests {
         for id in 20920030..=20920070 {
             assert_eq!(devotion_buff_kind(id), None, "id={id}");
         }
+    }
+
+    /// ADR-433 D2 修订：base 族 `206400x0` = 游戏内 ×N 的累计层数真源。
+    #[test]
+    fn maps_base_family_cumulative_stacks() {
+        assert_eq!(devotion_base_kind(20640010), Some(DevotionBuffKind::Power));
+        assert_eq!(devotion_base_kind(20640020), Some(DevotionBuffKind::Combo));
+        assert_eq!(devotion_base_kind(20640030), Some(DevotionBuffKind::Poison));
+        assert_eq!(devotion_base_kind(20640040), Some(DevotionBuffKind::Energy));
+        assert_eq!(devotion_base_kind(20640050), Some(DevotionBuffKind::Lifesteal));
+        // 20640090 = 全奉献共享计数（事故局到 21），不属于五类，不猜。
+        assert_eq!(devotion_base_kind(20640090), None);
+        assert_eq!(devotion_base_kind(20172450), None, "实例族不是 base 族");
     }
 }

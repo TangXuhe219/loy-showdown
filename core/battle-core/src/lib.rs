@@ -57,6 +57,9 @@ pub mod truth_winner;
 /// 观测到的事实，不驱动引擎；三端采集层喂 `TurnFact`，回放端按序重建。
 pub mod replay_facts;
 
+// `battle_session_replay/v1` 契约已迁至 `battle-record`（ADR-434 D11-2 / §13 T0）；
+// 本 crate 只保留驱动器（D11-3），不再定义该契约。
+
 // ── 游戏客户端伤害公式 oracle（ADR-423 D5：旁路模块，**不进引擎主链**；只允许测试/离线对账调用） ──
 pub mod game_formula;
 

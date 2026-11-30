@@ -55,6 +55,9 @@ pub mod state_json;
 pub mod wish_strike;
 /// 传动（技能槽轮换）模拟单点（ADR-335：工具页退役本地实现，两边界只做薄壳）。
 pub mod transmission;
+/// 回放包装配单点（**ADR-434 §13 T1**）：`battle_session_replay/v1` 的唯一构建实现——
+/// 输入 = 已提取的种子/动作/`ReplayFacts`，输出 = 契约包；不解析协议、不驱动引擎。
+pub mod replay_bundle;
 /// RM-ARCH-007 探针共用 IO（ledger / 语料会话 → 有序帧序列；两个探针单点复用）。
 pub mod probe_io;
 

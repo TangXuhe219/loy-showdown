@@ -1,9 +1,12 @@
-//! 奉献层数累计（DBT-PROTO-077 · 2026-11-20 实机对表收敛）。
+//! 奉献层数累计（DBT-PROTO-077 · 2026-11-20 实机对表收敛；ADR-433 修订 2026-11-30）。
 //!
 //! 实机口径（`ledger_1795162710631_191992_1`，用户报值 vs 协议逐回合累加五项全中）：
 //! - 游戏内显示的 `×N` = **本局累计获得层数**，不是当前 buff 瞬时层，也不是本回合增量；
-//! - 每个 buff 实例（`left_round=1`）内，按 `ADD/CHANGE` 的**正向 stack 增量**累加；
-//! - `REMOVE` 只清当前实例，不回退累计；
+//! - ★ ADR-433 修订：`×N` 的协议真源 = **base 族 `206400x0` 的 `sync.stack_result`**
+//!   （绝对值，与游戏显示逐回合吻合）；`2017245x` 实例族的 ADD/REMOVE 只回答「用了几次」，
+//!   降为 fallback（详见 `devotion_buff::devotion_base_kind`）；
+//! - 实例族（fallback）：`left_round=1` 的独立实例内，按 `ADD/CHANGE` 的**正向 stack 增量**
+//!   累加；`REMOVE` 只清当前实例，不回退累计；
 //! - 例：连击第 6 回合 `ADD stack=1 → CHANGE stack=2` 记 2 层（画面显示 2）。
 //!
 //! 用途：给 `BattleSide.devotions` / 面板/军师提供协议真值层数；纯逻辑、零 IO。
@@ -13,19 +16,21 @@
 use std::collections::BTreeMap;
 
 use crate::buff_state::{CHANGE_ADD, CHANGE_CHANGE, CHANGE_REMOVE};
-use crate::devotion_buff::is_devotion_buff;
+use crate::devotion_buff::{devotion_base_kind, is_devotion_buff};
 use crate::faint::PerformEvent;
 
 /// 奉献累计器：当前实例层（key = target 簇 + buff id）+ 本局累计总量。
 ///
 /// - `totals`（key = buff id）：跨侧全局累计（对表/探针口径）；
 /// - `totals_by_target`（key = target 簇 + buff id）：**按承受方簇**累计，供面板按侧聚合
-///   （ADR-390：协议层数 → `BattleSide.devotions`；侧别由消费端用 roster/簇主证据映射）。
+///   （ADR-390：协议层数 → `BattleSide.devotions`；侧别由消费端用 roster/簇主证据映射）；
+/// - `base_totals`（key = target 簇 + 类型名）：base 族 `206400x0` 的累计绝对值（真源）。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DevotionCounter {
     current: BTreeMap<(u64, u64), i64>,
     totals: BTreeMap<u64, i64>,
     totals_by_target: BTreeMap<(u64, u64), i64>,
+    base_totals: BTreeMap<(u64, &'static str), i64>,
 }
 
 impl DevotionCounter {
@@ -38,6 +43,7 @@ impl DevotionCounter {
         self.current.clear();
         self.totals.clear();
         self.totals_by_target.clear();
+        self.base_totals.clear();
     }
 
     /// 本局累计层数（游戏内 `×N` 口径）。
@@ -58,14 +64,28 @@ impl DevotionCounter {
         &self.totals_by_target
     }
 
+    /// base 族累计（真源）：`(target 簇, 类型名) → 累计层数`（协议 `stack_result` 绝对值）。
+    pub fn base_totals(&self) -> &BTreeMap<(u64, &'static str), i64> {
+        &self.base_totals
+    }
+
+    /// 某承受方簇的 base 累计（未出现 = 0）。
+    pub fn base_total(&self, target: u64, kind: &str) -> i64 {
+        self.base_totals
+            .get(&(target, kind))
+            .copied()
+            .unwrap_or(0)
+    }
+
     /// 面板/引擎注入载荷（ADR-390）：
     /// `{"targets":[{"target":401,"devotions":{"power":1,"combo":2}}, ...]}`。
     ///
-    /// 只输出已识别的 5 类奉献且累计 >0；target 升序（稳定载荷，前端内容级去重）。
+    /// 取值优先级：**base 族累计（游戏内 ×N 真源）> 实例族累计（fallback）**；只输出已识别
+    /// 的 5 类奉献且累计 >0；target 升序（稳定载荷，前端内容级去重）。
     pub fn targets_json(&self) -> String {
         use crate::devotion_buff::devotion_buff_kind;
-        let mut by_target: BTreeMap<u64, serde_json::Map<String, serde_json::Value>> =
-            BTreeMap::new();
+        let mut by_target: BTreeMap<u64, BTreeMap<&'static str, i64>> = BTreeMap::new();
+        // ① 实例族（fallback；base 帧尚未到达时用）。
         for ((target, buff_id), total) in &self.totals_by_target {
             if *total <= 0 {
                 continue;
@@ -73,10 +93,14 @@ impl DevotionCounter {
             let Some(kind) = devotion_buff_kind(*buff_id) else {
                 continue;
             };
-            by_target
-                .entry(*target)
-                .or_default()
-                .insert(kind.as_str().to_string(), serde_json::json!(total));
+            by_target.entry(*target).or_default().insert(kind.as_str(), *total);
+        }
+        // ② base 族（真源）覆盖同 target 同类型。
+        for ((target, kind), total) in &self.base_totals {
+            if *total <= 0 {
+                continue;
+            }
+            by_target.entry(*target).or_default().insert(*kind, *total);
         }
         let targets: Vec<serde_json::Value> = by_target
             .into_iter()
@@ -133,15 +157,45 @@ impl DevotionCounter {
             let Some(effect) = event.effect.as_ref() else {
                 continue;
             };
-            let Some(buff) = effect.buff.as_ref() else {
+            let change_type = effect.change_type.unwrap_or(0);
+            // ★ ADR-433 D2 修订（2026-11-30 事故局逐帧核对）：`206400x0` base 族的
+            // `stack_result` 是**累计层数绝对值**，与游戏内 ×N 逐回合吻合（第 15 回合
+            // 威力 6/连击 4/中毒 3/能耗 2）。取「单调取大」——REMOVE/回退不撤销已获得层数。
+            if let Some(kind) = devotion_base_kind(effect.effect_id) {
+                if let Some(next) = event
+                    .sync
+                    .iter()
+                    .find(|sync| sync.buff_id == Some(effect.effect_id))
+                    .and_then(|sync| sync.stack_result)
+                {
+                    let key = (effect.target.unwrap_or(0), kind.as_str());
+                    let next = i64::try_from(next).unwrap_or(i64::MAX);
+                    if next > self.base_totals.get(&key).copied().unwrap_or(0) {
+                        self.base_totals.insert(key, next);
+                        applied += 1;
+                    }
+                }
                 continue;
+            }
+            // ① 实例族（2017245x，fallback）：REMOVE 帧的 `buff_info` **常缺席**（实机形状 =
+            // `buff=None` + 同帧 `sync=[buff=20172450 chg=0 res=0]`）。旧实现整条跳过
+            // ⇒ `current` 永不清 ⇒ 下一次 ADD `stack=1` 时 `prev=1`、增量 0 ⇒ 卡在 ×1。
+            //
+            // 键取 `sync` 首个 f14（与 ADD 路径的 `buff.buff_id` 同源；证据帧两者相等，
+            // 但「恒等」未被证明，故 sync 优先、`effect_id`(f3) 兜底）。累计器逻辑不动。
+            let (buff_id, stack) = match effect.buff.as_ref() {
+                Some(buff) => (buff.buff_id, Some(buff.stacks)),
+                None if change_type == CHANGE_REMOVE => {
+                    let buff_id = event
+                        .sync
+                        .iter()
+                        .find_map(|sync| sync.buff_id)
+                        .unwrap_or(effect.effect_id);
+                    (buff_id, None)
+                }
+                None => continue,
             };
-            if self.apply_change(
-                effect.target.unwrap_or(0),
-                buff.buff_id,
-                effect.change_type.unwrap_or(0),
-                Some(buff.stacks),
-            ) {
+            if self.apply_change(effect.target.unwrap_or(0), buff_id, change_type, stack) {
                 applied += 1;
             }
         }
@@ -207,6 +261,7 @@ mod tests {
         c.reset();
         assert!(c.totals().is_empty());
         assert!(c.totals_by_target().is_empty());
+        assert!(c.base_totals().is_empty(), "base 族累计也必须随局清");
     }
 
     #[test]
@@ -240,8 +295,7 @@ mod tests {
     }
 
     #[test]
-    fn reproduces_live_round_18_and_20() {
-        // 实机账本 ledger_1795162710631_191992_1 的累加点（用户报值 round18/20）。
+    fn reproduces_live_round_18_and_20() {        // 实机账本 ledger_1795162710631_191992_1 的累加点（用户报值 round18/20）。
         let mut c = DevotionCounter::new();
         // R1/R5 中毒各 1
         for _ in 0..2 {
@@ -280,5 +334,189 @@ mod tests {
         assert_eq!(c.total(ENERGY), 3);
         // 名称映射也锁一下（20172470 就是中毒）
         assert_eq!(devotion_buff_kind(POISON), Some(DevotionBuffKind::Poison));
+    }
+
+    /// ADR-433 D2：REMOVE 帧 `buff_info` 缺席（实机帧形状）时取 `sync.buff_id`，
+    /// `ADD → REMOVE → ADD` 必须累到 2（旧实现第一次 REMOVE 被整条跳过 ⇒ 卡在 1）。
+    #[test]
+    fn perform_remove_without_buff_info_uses_sync_buff_id() {
+        use crate::faint::{
+            PerformBuffInfo, PerformEffect, PerformEvent, PetSyncInfo,
+        };
+
+        fn event(
+            change_type: u64,
+            buff: Option<PerformBuffInfo>,
+            sync_buff_id: Option<u64>,
+        ) -> PerformEvent {
+            PerformEvent {
+                event_type: 2,
+                index: 0,
+                ordinal: 0,
+                packet_index: 1,
+                skill_id: None,
+                actor_slot: None,
+                actor_side: None,
+                actor_player_id: None,
+                target_side: None,
+                target_cluster: None,
+                dead: None,
+                sync: sync_buff_id
+                    .map(|id| PetSyncInfo {
+                        target: Some(1),
+                        hp_change: None,
+                        hp_after: None,
+                        damage: None,
+                        overflow: None,
+                        energy_delta: None,
+                        energy_after: None,
+                        buff_id: Some(id),
+                        stack_change: None,
+                        stack_result: None,
+                    })
+                    .into_iter()
+                    .collect(),
+                effect: Some(PerformEffect {
+                    effect_id: POWER,
+                    change_type: Some(change_type),
+                    effect_base: None,
+                    actor: Some(1),
+                    target: Some(1),
+                    buff,
+                    perform_type: None,
+                }),
+                change: None,
+                revive: None,
+                supply: None,
+                resonance: None,
+                pet_id: None,
+                skill_bar: Vec::new(),
+                weather: None,
+            }
+        }
+
+        let add = PerformBuffInfo {
+            buff_id: POWER,
+            stacks: 1,
+            category: None,
+            left_round: Some(1),
+            hidden: false,
+            append_round: None,
+        };
+        // 实机 raw：ADD 带 buff_info；REMOVE 无 buff_info、sync 带 f14。
+        let add_event = event(CHANGE_ADD, Some(add.clone()), None);
+        let remove_event = event(CHANGE_REMOVE, None, Some(POWER));
+
+        let mut c = DevotionCounter::new();
+        assert_eq!(c.apply_perform(&[add_event.clone(), remove_event.clone()]), 2);
+        assert_eq!(c.total(POWER), 1);
+        // 第二次飞断：REMOVE 后 current 已清 ⇒ 新实例 ADD 必须再 +1（旧实现恒 0 增量）。
+        assert_eq!(c.apply_perform(&[add_event, remove_event]), 2);
+        assert_eq!(c.total(POWER), 2);
+
+        // REMOVE 无 sync 时回落 effect_id（f3）——本帧 effect_id 与 buff id 同值。
+        let mut c2 = DevotionCounter::new();
+        c2.apply_perform(&[event(CHANGE_ADD, Some(add.clone()), None)]);
+        c2.apply_perform(&[event(CHANGE_REMOVE, None, None)]);
+        c2.apply_perform(&[event(CHANGE_ADD, Some(add), None)]);
+        assert_eq!(
+            c2.total(POWER),
+            2,
+            "REMOVE 回落 effect_id 后 current 必须清空，下一次 ADD 再 +1"
+        );
+    }
+
+    /// ADR-433 D2 修订：×N 真源 = base 族 `206400x0` 的 `stack_result`（绝对值）。
+    ///
+    /// 事故局第 15 回合：power base 累计 6（用户报 ×6），而实例族只有 5 次使用——
+    /// 旧「实例累加」口径差 1；base 族逐回合与游戏显示吻合。
+    #[test]
+    fn base_family_stack_is_the_game_display_total() {
+        use crate::faint::{PerformEffect, PerformEvent, PetSyncInfo};
+
+        fn base_event(target: u64, id: u64, change_type: u64, stack: i64) -> PerformEvent {
+            PerformEvent {
+                event_type: 2,
+                index: 0,
+                ordinal: 0,
+                packet_index: 1,
+                skill_id: None,
+                actor_slot: None,
+                actor_side: None,
+                actor_player_id: None,
+                target_side: None,
+                target_cluster: None,
+                dead: None,
+                sync: vec![PetSyncInfo {
+                    target: Some(target),
+                    hp_change: None,
+                    hp_after: None,
+                    damage: None,
+                    overflow: None,
+                    energy_delta: None,
+                    energy_after: None,
+                    buff_id: Some(id),
+                    stack_change: Some(1),
+                    stack_result: Some(u64::try_from(stack).unwrap_or(0)),
+                }],
+                effect: Some(PerformEffect {
+                    effect_id: id,
+                    change_type: Some(change_type),
+                    effect_base: None,
+                    actor: Some(target),
+                    target: Some(target),
+                    buff: None,
+                    perform_type: None,
+                }),
+                change: None,
+                revive: None,
+                supply: None,
+                resonance: None,
+                pet_id: None,
+                skill_bar: Vec::new(),
+                weather: None,
+            }
+        }
+
+        let mut c = DevotionCounter::new();
+        // power base：ADD 1 → CHANGE 2..6（逐回合单调上升）。
+        for (ct, n) in [
+            (CHANGE_ADD, 1_i64),
+            (CHANGE_CHANGE, 2),
+            (CHANGE_CHANGE, 3),
+            (CHANGE_CHANGE, 4),
+            (CHANGE_CHANGE, 5),
+            (CHANGE_CHANGE, 6),
+        ] {
+            assert_eq!(c.apply_perform(&[base_event(402, 20640010, ct, n)]), 1);
+        }
+        assert_eq!(c.base_total(402, "power"), 6);
+        let v: serde_json::Value =
+            serde_json::from_str(&c.targets_json()).expect("targets_json 必须是合法 JSON");
+        assert_eq!(
+            v["targets"][0]["devotions"]["power"].as_i64(),
+            Some(6),
+            "游戏内 ×N = base 累计绝对值（不是实例使用次数 5）"
+        );
+
+        // REMOVE/回退不撤销已获得层数（单调取大）。
+        assert_eq!(c.apply_perform(&[base_event(402, 20640010, CHANGE_REMOVE, 0)]), 0);
+        assert_eq!(c.base_total(402, "power"), 6);
+
+        // base 与实例族并存时，base 覆盖同 target 同类型。
+        let mut d = DevotionCounter::new();
+        for _ in 0..5 {
+            d.apply_change(402, POWER, CHANGE_ADD, Some(1));
+            d.apply_change(402, POWER, CHANGE_REMOVE, None);
+        }
+        assert_eq!(d.total(POWER), 5, "实例族 fallback = 使用次数");
+        d.apply_perform(&[base_event(402, 20640010, CHANGE_CHANGE, 6)]);
+        let v: serde_json::Value =
+            serde_json::from_str(&d.targets_json()).expect("targets_json 必须是合法 JSON");
+        assert_eq!(
+            v["targets"][0]["devotions"]["power"].as_i64(),
+            Some(6),
+            "base 真源覆盖实例 fallback"
+        );
     }
 }

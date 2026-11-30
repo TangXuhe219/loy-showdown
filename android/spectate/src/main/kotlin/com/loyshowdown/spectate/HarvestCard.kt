@@ -55,8 +55,9 @@ internal fun HarvestCard(
     ) {
         Text("羁绊排行采集", style = MaterialTheme.typography.titleMedium)
         Text(
-            "前置：登录 + 无障碍 + VPN 采集；只认 2670×1200 横屏（其他分辨率会显式拒绝）。" +
-                "开始前请把游戏切到「羁绊排行 · 全服排行」页。",
+            "前置：登录 + 无障碍 + VPN 采集 + 悬浮窗；只认已标定分辨率（" +
+                "2670×1200 / 2340×1080，其他会显式拒绝）。" +
+                "点「启动采集」后出现采集球：进游戏到「羁绊排行 · 全服排行」页，再点采集球开始。",
             style = MaterialTheme.typography.bodySmall,
         )
 
