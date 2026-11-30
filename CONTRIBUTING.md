@@ -36,8 +36,10 @@
 ## 3. 分支与 PR
 
 - `master` 是主线（受保护，只接受 PR）；建议用短生命分支（`feat/*`、`fix/*`）。
+- **先开 issue 再动手**：缺陷/需求一律先有 issue——包括协作方 QQ/群里的口头报告（先转档进 issue 再修，写明来源/定因/修复/遗留）；PR「为什么」必须挂 `Fixes #N` / `Refs #N`。
 - 一个 PR 只做一件事；跨端改动请拆成「契约/核心」与「各端消费」两个 PR 并互相链接。
 - PR 正文写清「改了什么 / 为什么 / 怎么验证」；没有验证证据的 PR 视为未完成。
+- **机械闸已生效（绕不过）**：① `pr-intake` CI——PR 未挂 issue、或模板占位注释未清（=证据没填）即红；② 本地 pre-push 闸——`master` 直推一律拒（`tools/opensource/sync_public.py` 自动安装进克隆）；机械同步出口 = `sync_public.py --target <公开仓> --pr`（打印分支 + PR 标准命令）；③ 紧急绕过须留痕：`LOY_PUBLIC_DIRECT_PUSH=<理由> git push ...`（记录于 `.git/direct_push_log`），事后在对应 issue 补记。
 - **细粒度入库**：修复/功能按 PR 独立合入、合入即入库交付（不攒发版批）；发版（打包 + 实机验证）是独立的分发节奏，可批量验证多个已合入 PR，不回堵合入。
 - 不要提交构建产物（`target/`、`dist/`、`node_modules/`、生成的 `*.wasm`）。
 
