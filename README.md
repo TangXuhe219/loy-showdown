@@ -65,6 +65,7 @@ cd desktop && pnpm install && pnpm -C web/packages/shared-ui build
 
 ## 参与贡献
 
+- 先读[致协作开发者的一封信](docs/致协作开发者的一封信.md)：这个项目为什么存在、这条路怎么走过来的——协作细则以本文档与 CONTRIBUTING 为准，那封信讲的是写不进 README 的部分。
 - 缺陷与建议走 Issue；代码走 PR（`master` 受保护，需 1 次 review + CI 通过）。
 - 安全漏洞请**不要**公开提 Issue，见 [SECURITY.md](SECURITY.md)。
 - 贡献即表示同意按本仓库许可发布你的贡献。
