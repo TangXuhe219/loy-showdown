@@ -30,6 +30,7 @@ Android UI 基座）**只活在** `scripts/git_auto_commit.ps1` 里，而该脚�
 | android_ui_lint | `tools/guards/android_ui_lint.py` | `android/**/*.kt` | 0/1（`--all` 为存量盘点，只报告） |
 | presentation_derivation_guard | `tools/guards/presentation_derivation_guard.py` | 它自己登记的管控/观察文件 | 0/2 |
 | test_fixture_gate | `tools/guards/check_test_fixtures.py` | 测试树 / 夹具 / seed 表 / 清单与跳过接线 / 导出剥离配置 | 0/2 |
+| public_material_gate | `tools/opensource/public_tree_gate.py` | 导出根任意入库（android/desktop/core/packages/tools/scripts） | 0/2 |
 
 触发常量（扫描根 / 后缀 / 受控文件清单）**不在本文件复制**：运行时用 importlib 从各闸
 源文件读取，闸改了口径这里自动跟随（L1-016 单一真相源）。
@@ -298,6 +299,18 @@ def _match_test_fixtures(files: Sequence[str]) -> str:
     return f"测试夹具面 {len(hits)} 个文件" if hits else ""
 
 
+def _match_public_material(files: Sequence[str]) -> str:
+    # 公开面材料闸：导出根下的任何入库都要过分类/形态/语义（未分类=不放行）
+    roots = ("android/", "desktop/", "core/", "packages/", "tools/", "scripts/")
+    hits = sorted({
+        _posix(f) for f in files
+        if _posix(f).startswith(roots)
+        or _posix(f).startswith("tools/opensource/public_tree_gate")
+        or _posix(f).startswith("tools/opensource/sync_public")
+    })
+    return f"公开面材料 {len(hits)} 个文件" if hits else ""
+
+
 GATES: tuple[Gate, ...] = (
     Gate(
         name="check_secrets",
@@ -373,6 +386,16 @@ GATES: tuple[Gate, ...] = (
         all_args=("--check",),
         match=_match_test_fixtures,
         blocking_codes=(1, 2),
+    ),
+    Gate(
+        name="public_material_gate",
+        title="公开面材料闸（未分类=不放行 · L2/L3 防漏总闸）",
+        script="tools/opensource/public_tree_gate.py",
+        staged_args=("--staged",),
+        all_args=("--staged",),
+        match=_match_public_material,
+        blocking_codes=(1, 2),
+        all_blocking=False,
     ),
 )
 

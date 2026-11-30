@@ -5576,6 +5576,8 @@
   "game_rank_col_total_score": "Total",
   "game_rank_col_best_rank": "Best rank",
   "game_rank_platform_user": "Platform user",
+  "game_rank_spirits_toggle": "Spirit avatars",
+  "game_rank_spirits_more_label": "{{name}} has {{n}} more ranked spirits — view details",
   "game_rank_players_empty_period": "No players ranked in {{period}}",
   "game_rank_players_empty": "No players ranked this period",
   "game_rank_title": "Bond Ranking",

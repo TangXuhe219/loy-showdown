@@ -42,7 +42,8 @@ use protocol_wire::turn::{extract_turn_observation, extract_turn_skill_pools, TU
 
 // ADR-434 §13 T1：种子/动作类型与回放包装配单点都在 `replay_bundle`，本 bin 只做探测编排。
 use boundary_common::replay_bundle::{
-    build_session_replay, load_skill_specs, ActionsByTurn, BundleInput, FedAction, Observed, SeedPet,
+    build_session_replay, load_form_traits, load_skill_specs, ActionsByTurn, BundleInput, FedAction,
+    Observed, SeedPet,
 };
 use battle_record::session_replay::{ActionKind, Provenance, SessionReplay};
 
@@ -117,6 +118,7 @@ fn fed_action_record(
     side: usize,
     action: &BattleAction,
     source: Provenance,
+    actor_slot: Option<u8>,
 ) -> FedAction {
     match action {
         BattleAction::UseSkill { skill_index, .. } => {
@@ -127,6 +129,7 @@ fn fed_action_record(
                 .and_then(|pet| pet.spec.skills.get(*skill_index));
             FedAction {
                 kind: ActionKind::Cast,
+                actor_slot,
                 skill_id: spec
                     .and_then(|s| s.id.strip_prefix("skill_"))
                     .and_then(|v| v.parse().ok()),
@@ -137,6 +140,7 @@ fn fed_action_record(
         }
         BattleAction::SwitchPet { pet_index, .. } => FedAction {
             kind: ActionKind::Switch,
+            actor_slot,
             skill_id: None,
             skill_name: None,
             to_slot: u8::try_from(*pet_index).ok(),
@@ -144,11 +148,18 @@ fn fed_action_record(
         },
         _ => FedAction {
             kind: ActionKind::Cast,
+            actor_slot,
             skill_id: None,
             skill_name: None,
             to_slot: None,
             source,
         },
+    }
+}
+
+fn observed_actor_slot(observed: &Observed) -> Option<u8> {
+    match observed {
+        Observed::Cast { actor_slot, .. } | Observed::Switch { actor_slot, .. } => *actor_slot,
     }
 }
 
@@ -303,6 +314,8 @@ fn main() {
 
     // ── 技能表：id → BattleSkillSpec（单点在 replay_bundle） ──────────────
     let (skill_specs, skills_loaded) = load_skill_specs(req["skills_path"].as_str());
+    // PF-002：confId → 特性名（协议不给特性；缺失 = 未知，不猜）。
+    let form_traits = load_form_traits(req["form_traits_path"].as_str());
 
     // ── 锚与播种材料（口径与 replay_facts_probe 一致：roster 实体锚 + 131a 增补） ──
     // 批 0 诊断开关（只影响输出体积，不影响语义）。
@@ -399,6 +412,10 @@ fn main() {
                 .cloned()
                 .or_else(|| lineup_names[side].get(slot as usize).cloned())
                 .unwrap_or_else(|| format!("pet{}_{}", side, slot));
+            if let Some(info) = form_traits.get(&pet.conf_id) {
+                seed.trait_name = info.trait_name.clone();
+                seed.trait_uid = info.trait_uid.clone();
+            }
             *next += 1;
         }
         break;
@@ -854,11 +871,12 @@ fn main() {
                             },
                         };
                         match side {
-                            Some((side, _slot)) => {
+                            Some((side, slot)) => {
+                                let actor_slot = (slot != u8::MAX).then_some(slot);
                                 actions_by_turn
                                     .entry(cur_turn.max(1))
                                     .or_default()[side]
-                                    .push((side, Observed::Cast { skill_id }));
+                                    .push((side, Observed::Cast { skill_id, actor_slot }));
                             }
                             None => unknown_actor += 1,
                         }
@@ -872,7 +890,7 @@ fn main() {
                                 actions_by_turn
                                     .entry(cur_turn.max(1))
                                     .or_default()[side]
-                                    .push((side, Observed::Switch { to_slot: slot }));
+                                    .push((side, Observed::Switch { to_slot: slot, actor_slot: None }));
                             }
                             None => unhandled_switch += 1,
                         }
@@ -928,7 +946,7 @@ fn main() {
     let observed_to_action = |state: &BattleState, side: usize, obs: &Observed,
                               miss_examples: &mut Vec<String>, turn: i32| -> Option<BattleAction> {
         match obs {
-            Observed::Cast { skill_id } => {
+            Observed::Cast { skill_id, .. } => {
                 let cur = state.sides[side].current_idx;
                 let Some(pet) = state.sides[side].pets.get(cur) else {
                     return None;
@@ -954,7 +972,7 @@ fn main() {
                     }
                 }
             }
-            Observed::Switch { to_slot } => Some(BattleAction::SwitchPet {
+            Observed::Switch { to_slot, .. } => Some(BattleAction::SwitchPet {
                 pet_index: *to_slot as usize,
                 use_resonance: false,
             }),
@@ -1311,15 +1329,20 @@ fn main() {
         let en_obs: &[(usize, Observed)] = acts.map(|a| &a[1]).map(|v| v.as_slice()).unwrap_or(&empty);
         let mut action_of = |state: &BattleState, side: usize, obs: &[(usize, Observed)]| -> (BattleAction, FedAction) {
             if let Some((_, o)) = obs.first() {
+                let actor_slot = observed_actor_slot(o);
                 if let Some(a) = observed_to_action(state, side, o, &mut miss_examples, turn) {
-                    let record = fed_action_record(state, side, &a, Provenance::Observed);
+                    let record = fed_action_record(state, side, &a, Provenance::Observed, actor_slot);
                     return (a, record);
                 }
                 skill_missing += 1;
+                fallback_actions += 1;
+                let action = fallback_action(state, side);
+                let record = fed_action_record(state, side, &action, Provenance::Fallback, actor_slot);
+                return (action, record);
             }
             fallback_actions += 1;
             let action = fallback_action(state, side);
-            let record = fed_action_record(state, side, &action, Provenance::Fallback);
+            let record = fed_action_record(state, side, &action, Provenance::Fallback, None);
             (action, record)
         };
         let (a0, r0) = action_of(&state, 0, my_obs);

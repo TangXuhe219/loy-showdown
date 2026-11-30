@@ -1,0 +1,23 @@
+name: public-tree
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  material-gate:
+    name: 材料闸（未分类=不放行 + 内容存量基线）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # 单一真相源 = tools/opensource/public_tree_gate.py（私有仓同步而来）：
+      # 分类注册表 / 形态 / 语义 / 内容禁入（存量基线只减不增）四层。
+      - name: Run public_tree_gate
+        run: python -I tools/opensource/public_tree_gate.py --check --tree .

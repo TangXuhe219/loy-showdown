@@ -115,6 +115,7 @@ fn main() {
         "deaths_match_turns": result.deaths_match_turns,
         "fallback_actions": result.fallback_actions,
         "skill_missing": result.skill_missing,
+        "actor_overrides": result.actor_overrides,
         "initial_anchor": result.initial_anchor,
         "first_divergence": {
             "step": if req["anchor"].as_str().unwrap_or("start") == "each_turn" {
@@ -137,6 +138,17 @@ fn main() {
             "slot": snap.slot,
             "status": snap.status,
             "stacks": snap.stacks,
+        })).collect::<Vec<_>>(),
+        "logs": result.logs.iter().map(|log| serde_json::json!({
+            "turn": log.turn,
+            "lines": log.lines,
+        })).collect::<Vec<_>>(),
+        "trait_buffs": result.trait_buffs.iter().map(|buff| serde_json::json!({
+            "turn": buff.turn,
+            "side": buff.side,
+            "slot": buff.slot,
+            "key": buff.key,
+            "stacks": buff.stacks,
         })).collect::<Vec<_>>(),
         "turns": result.turns.iter().map(|turn| serde_json::json!({
             "turn": turn.turn,

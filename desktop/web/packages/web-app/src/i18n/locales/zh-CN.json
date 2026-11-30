@@ -5576,6 +5576,8 @@
   "game_rank_col_total_score": "总羁绊分",
   "game_rank_col_best_rank": "最佳名次",
   "game_rank_platform_user": "平台用户",
+  "game_rank_spirits_toggle": "精灵头像",
+  "game_rank_spirits_more_label": "{{name}} 还有 {{n}} 只上榜精灵，查看详情",
   "game_rank_players_empty_period": "{{period}} 当期没有玩家上榜",
   "game_rank_players_empty": "当期没有玩家上榜",
   "game_rank_title": "羁绊排行",

@@ -1,0 +1,486 @@
+#!/usr/bin/env python3
+"""公开面材料闸（防漏总闸：未分类 = 不放行）。
+
+为什么存在（2026-11-30 事故链）：识别标定真值（tools/calib_frames）随基线进入公开仓历史，
+`.json`/`.tar` 形态绕过禁入扩展名名单；扫面又发现 recognition_eval 人工标注、游戏数值表
+CSV、队伍数据池等同类存量。病根 = 导出**默认放行**（CODE_DIRS 全量减去已知坏名单）+ 新材料
+进库时没有任何分类仪式。本闸把「默认放行」反转成「默认拒绝」：**导出根下 core/、tools/ 的
+每个二级目录必须登记分类，未登记 = 不放行**。
+
+单一真相源 = 本文件的注册表（L2_REGISTRY / STRIP_OK / PUBLIC_KEEP / SEMANTIC / 豁免表）。
+四处消费同一份代码（公开仓经同步字节级获得本文件）：
+  - 入库闸（run_gates `public_material_gate`）：`--staged <files...>`
+  - 出口闸（tools/opensource/sync_public.py）：classify()==strip 即不出；
+    逐文件 `check_export_path()` 过形态/语义闸
+  - 尽头闸（公开仓 CI）与月度巡检（leak_audit）：`--check [--tree DIR]`
+
+判定口径：
+  1. 命中 STRIP_OK（私有专用面）→ 私有可存、公开树**出现即违规**；
+     PUBLIC_KEEP 例外（公开仓专属占位件，如 placeholder_skill_names.json）；
+  2. core/、tools/ 的二级目录必须在 L2_REGISTRY 登记 export/strip；未登记 = 违规
+     （新目录逼你当场表态 L1 还是受限）；
+  3. 登记 export 的还要过形态闸：归档永不导出、二进制须豁免、数据类超 256KB 须豁免；
+  4. 语义名闸：数据类文件命中材料语义名（calib/shot/corpus/…）须豁免。
+
+用法：
+    python -I tools/opensource/public_tree_gate.py --staged
+    python -I tools/opensource/public_tree_gate.py --check [--tree DIR]
+
+退出码：0 通过 / 1 违规 / 2 用法错误。
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import subprocess
+import sys
+from fnmatch import fnmatch
+from pathlib import Path
+
+TAG = "[material-gate]"
+ROOT = Path(__file__).resolve().parents[2]
+
+# ── 形态口径 ────────────────────────────────────────────────────────────────
+ARCHIVE_EXTS = {".tar", ".tgz", ".gz", ".zip", ".7z", ".bz2", ".xz", ".rar"}
+DATA_EXTS = {
+    ".json", ".jsonl", ".ndjson", ".txt", ".csv", ".bin", ".dat", ".npz",
+    ".pkl", ".pt", ".onnx", ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".mp4",
+    ".wav", ".sqlite", ".db",
+}
+MAX_BYTES = 256 * 1024
+
+# ── 语义名闸（数据类文件命中须豁免；代码后缀不受限，防 *_dump.rs 误伤）────────
+SEMANTIC_RE = (
+    r"(^|[^a-z])(calib|calibration|shot|screenshot|corpus|ground[_-]?truth"
+    r"|labeled|training|weights|pcap|recog_verify)([^a-z]|$)"
+)
+SEMANTIC_ALLOW = {
+    # 公开代码 include_str! 编译依赖（core/ffi、protocol-wire identity_verdict）：
+    # 角标 ROI 属标定参数而非标定真值样本，登记豁免后放行。
+    "tools/badge_calibration/badge_roi.json",
+}
+
+# ── 二进制/体积豁免（编译必需或公开内容资产，逐个登记）──────────────────────
+BINARY_ALLOW = {
+    "desktop/src-tauri/icons/icon.icns",
+    "desktop/src-tauri/icons/icon.ico",
+    "desktop/src-tauri/icons/icon.png",
+    # 编译必需资产（PRUNE 口径：字体/图标/jar 不随删除传播清退）
+    "android/app/libs/PaddlePredictor.jar",
+    "android/app/src/main/res/font/hud_tangyuan.ttf",
+    "android/core/ui/src/main/res/font/noto_sans_sc.otf",
+    # 公开内容资产（OFL 字体 / 捐赠码）与已登记测试样本（见 check_test_fixtures 清单）
+    "assets/fonts/猫啃网糖圆体(测试版)0.11.ttf",
+    "fonts/NotoSansSC-Regular.otf",
+    "docs/assets/donation/alipay.jpg",
+    "docs/assets/donation/donation-qr.png",
+    "docs/assets/donation/wechat-pay.png",
+    "core/battle-ai/tests/fixtures/hp_330_330.raw",
+    "core/battle-ai/tests/fixtures/synthetic_330330.raw",
+}
+SIZE_ALLOW = {
+    "android/app/libs/PaddlePredictor.jar",
+    "android/app/src/main/res/font/hud_tangyuan.ttf",
+    "android/core/ui/src/main/res/font/noto_sans_sc.otf",
+    "assets/fonts/猫啃网糖圆体(测试版)0.11.ttf",
+    "fonts/NotoSansSC-Regular.otf",
+    "desktop/src-tauri/icons/icon.icns",
+    # 语言包与代码内嵌数据（编译依赖 include_str!）
+    "desktop/web/packages/web-app/src/i18n/locales/en-US.json",
+    "desktop/web/packages/web-app/src/i18n/locales/zh-CN.json",
+    "core/battle-ai/src/data/wiki_build_priors.json",
+    "core/lineup-analysis/data/bloodline_moves.json",
+    # 待裁决（游戏数据派生但工具输入，见交付说明裁决清单）
+    "tools/lineup_stress/cloud_sync_pool.json",
+}
+
+# ── 公开仓专属占位件（strip 命中也放行；PUBLIC_ONLY_KEEP 同源）──────────────
+PUBLIC_KEEP = {
+    "core/protocol-wire/tests/fixtures/placeholder_skill_names.json",
+}
+
+# ── 内容禁入（与 public_manifest deny.content_patterns 同源镜像）─────────────
+# 携带正则的两个文件（本文件与 sync_public.py）扫自身时跳过——它们的职责就是内嵌这些正则。
+CONTENT_SCAN_SKIP = {
+    "tools/opensource/public_tree_gate.py",
+    "tools/opensource/sync_public.py",
+    "tools/opensource/public_manifest.yaml",  # 职责即内嵌禁词正则（与 sync SKIP_SCRUB 同源）
+    "tools/opensource/public_tree_content_baseline.txt",  # 存量登记本体
+}
+CONTENT_BAN = [
+    (re.compile(r"0x1[0-9a-fA-F]{3}"), "协议型号字面量"),
+    (re.compile(r"(?i)external-source|external-client|data-meta|head-templates|evaluation_results|data-package|key-data|key-data"), "禁词"),
+    (re.compile(r"(?i)BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY|LOY_SSH_PASSWORD|LOY_ADMIN_TOKEN"), "凭据"),
+]
+SECRET_FILENAMES = re.compile(
+    r"(^|/)(\.env|\.env\.local|id_rsa|id_ed25519|temp_deploy_key)$|\.(pem|key|p12|pfx)$"
+)
+REQUIRED_FILES = (
+    "LICENSE", "NOTICE", "README.md", "CONTRIBUTING.md",
+    "CODE_OF_CONDUCT.md", "SECURITY.md", "ROADMAP.md", "package.json",
+)
+
+# ── 内容存量基线（只减不增，L1-019 显式登记）──────────────────────────────────
+# 2026-12-01 首批登记 ≈300 项：①消费侧代码/注释里的协议号（0x132c 等；BSL 源码可见
+# 口径下待用户裁决是否收紧）②受保护的真实 crypto/be21（T3 协议 stub 未落地，见
+# opensource 决策待办）③evaluation_results 一族措辞 ④脚本里的环境变量名引用
+# （LOY_SSH_PASSWORD 读取名，非内嵌密钥）。**新增命中不进基线即红**；基线条目
+# 清零后请从文件删除，禁止反向添加。
+BASELINE_PATH = Path(__file__).resolve().parent / "public_tree_content_baseline.txt"
+
+
+def content_baseline() -> set[str]:
+    if not BASELINE_PATH.is_file():
+        return set()
+    return {
+        line.strip()
+        for line in BASELINE_PATH.read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.startswith("#")
+    }
+
+
+def check_content(rel: str, data: bytes) -> list[str]:
+    """内容禁入：协议字面量/禁词/凭据（文本面扫描；二进制另归形态闸）。"""
+    if rel in CONTENT_SCAN_SKIP:
+        return []
+    if SECRET_FILENAMES.search(rel):
+        return [f"凭据文件名：{rel}"]
+    if b"\x00" in data[:4096]:
+        return []  # 二进制：形态闸管
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return []
+    bad = []
+    for pat, what in CONTENT_BAN:
+        if pat.search(text):
+            bad.append(f"{what}：{rel}")
+    return bad
+
+# ── 私有专用面（私有可存；公开树出现即违规）─────────────────────────────────
+# 路径规则：以 / 结尾=目录前缀；以 _ 结尾=前缀族；以 * 开头=后缀；其余=精确/带边界。
+# 与 sync_public.py 的剥离清单同源对齐（那里管「不出去」，这里管「出去了就是漏」）。
+STRIP_OK = [
+    # 既有受限面（协议/服务端/数据链/标定）
+    "core/battle-server/",
+    "core/data-pipeline/",
+    "core/protocol-wire/src/bin/",
+    "core/protocol-wire/tests/",
+    "*/tests/fixtures/",
+    "*/tests/golden/",
+    "tools/protocol/",
+    "tools/report",
+    "tools/reports/",
+    "tools/ml/models/",
+    "tools/calib_frames/",
+    "deploy/",
+    "admin_web/",
+    # scratch 约定：下划线目录/文件不导出
+    "tools/_",
+    "*/_*.txt",
+    # 识别标定/训练/数据集派生（2026-12-01 审计裁决）
+    "tools/recognition_eval/labels/",
+    "tools/recognition_eval/out/",
+    "tools/csv_export/",
+    "tools/data/head_icon_by_conf.json",
+    "tools/data/head_map_corrections.json",
+    "tools/dataset.csv",
+    "tools/lineup_stress/cloud_sync_pool.json",
+    "tools/lineup_stress/calibration_cases_v1.json",
+    "tools/lineup_stress/calibration_report.json",
+    "tools/qiyu/shell_calibration.json",
+    # 转储/输出物（不导出）
+    "tools/consistency/_",
+    "tools/consistency/reports/",
+    "tools/capture_stress/out_",
+    "tools/diff_history/",
+    "tools/docs_gen/_",
+    "tools/ui_compare/p1geo_settings.txt",
+    "core/data/m2c/server.err",
+    # 真机识别标定样本（androidTest 基准素材；shot.png 早已剥，json 元数据同批）
+    "*/bench_samples/",
+    "*.err",
+    # 训练权重/模型/流量采集（后缀族）
+    "*.pt", "*.onnx", "*.onnx.data", "*.pkl", "*.npz", "*.safetensors",
+    "*.gguf", "*.pcap",
+    # 调试/构建转储（与 sync_public 剥离清单对齐）
+    "*/build_output*.txt", "*/compile_log.txt", "*/install_log.txt",
+    "*logcat*.txt", "*/loglen.txt", "*/apk_check.txt", "*/cpu2.txt",
+    "*/test_all_result.txt", "*/test_debug.txt", "*/test_result.txt",
+    "*/test_full.txt", "*/test_pb.txt", "*/check_p*.txt",
+    "*/android_build_err.txt", "*_raw.txt",
+]
+
+# ── 二级目录注册表（core/、tools/ 必须逐目录登记；未登记 = 不放行）──────────
+# kind: export = 可导出（仍过形态/语义闸）；strip = 私有专用。
+L2_REGISTRY: dict[str, str] = {
+    # core/
+    "core/.cargo": "export",
+    "core/ai-trust": "export",
+    "core/android-capture": "export",
+    "core/battle-ai": "export",
+    "core/battle-core": "export",
+    "core/battle-protocol": "export",
+    "core/battle-record": "export",
+    "core/battle-server": "strip",
+    "core/boundary-common": "export",
+    "core/capture-agent": "export",
+    "core/content-render": "export",
+    "core/damage-core": "export",
+    "core/data": "export",
+    "core/data-pipeline": "strip",
+    "core/ffi": "export",
+    "core/lineup-analysis": "export",
+    "core/lineup-code": "export",
+    "core/protocol-wire": "export",
+    "core/self-play": "export",
+    "core/team-advisor": "export",
+    "core/voice-terms": "export",
+    "core/wasm": "export",
+    # tools/
+    "tools/ai_eval": "export",
+    "tools/archive": "export",
+    "tools/asset_pack": "export",
+    "tools/asr": "export",
+    "tools/audit": "export",
+    "tools/badge_calibration": "export",
+    "tools/box": "export",
+    "tools/capture_stress": "export",
+    "tools/collab": "export",
+    "tools/consistency": "export",
+    "tools/csv_export": "export",
+    "tools/data": "export",
+    "tools/debug": "export",
+    "tools/dev": "export",
+    "tools/diff_history": "strip",
+    "tools/docs_gen": "export",
+    "tools/errors": "export",
+    "tools/evaluator": "export",
+    "tools/export": "export",
+    "tools/font_compare": "export",
+    "tools/formula_oracle": "export",
+    "tools/gallery": "export",
+    "tools/guards": "export",
+    "tools/hooks": "export",
+    "tools/hud": "export",
+    "tools/i18n": "export",
+    "tools/kb": "export",
+    "tools/lineup": "export",
+    "tools/lineup_stress": "export",
+    "tools/mcp": "export",
+    "tools/ml": "export",
+    "tools/net_diag": "export",
+    "tools/ocr": "export",
+    "tools/opensource": "export",
+    "tools/playbook": "export",
+    "tools/probe": "export",
+    "tools/proofs": "export",
+    "tools/protocol": "strip",
+    "tools/protocol_verify": "export",
+    "tools/qiyu": "export",
+    "tools/recognition_eval": "export",
+    "tools/recognition_train": "export",
+    "tools/region_layout": "export",
+    "tools/release": "export",
+    "tools/report": "strip",
+    "tools/reports": "strip",
+    "tools/roadmap": "export",
+    "tools/seed": "strip",
+    "tools/spectate": "export",
+    "tools/support": "export",
+    "tools/test_support": "export",
+    "tools/tests": "export",
+    "tools/truth": "export",
+    "tools/ui_compare": "export",
+    "tools/verify": "export",
+    "tools/vision": "export",
+    "tools/vision_dataset": "export",
+    "tools/visual_event_chain_pc": "export",
+    "tools/walkthrough": "export",
+    "tools/window_capture": "export",
+}
+
+# 其余导出根：纯代码树，二级目录按 export 放行（形态/语义闸仍生效）。
+WILDCARD_ROOTS = {"android", "desktop", "packages", "scripts"}
+EXPORT_ROOTS = {"android", "desktop", "core", "packages", "tools", "scripts"}
+
+
+def _norm(p: str) -> str:
+    p = p.replace("\\", "/")
+    while p.startswith("./"):
+        p = p[2:]
+    return p
+
+
+def _hit_strip(path: str) -> bool:
+    name = path.rsplit("/", 1)[-1]
+    for pat in STRIP_OK:
+        if pat.startswith("*"):
+            # 后缀/通配族（*logcat*.txt 这类内嵌星号走 fnmatch，不能字面 endswith）
+            if fnmatch(path, pat) or fnmatch(name, pat):
+                return True
+        elif pat.endswith("/"):
+            if path.startswith(pat) or f"/{pat}" in f"/{path}":
+                return True
+        elif pat.endswith("_"):
+            # 前缀族（如 tools/_ = 全部下划线 scratch）
+            if path.startswith(pat) or f"/{pat}" in f"/{path}":
+                return True
+        else:
+            if path == pat or path.startswith(pat + ".") or path.startswith(pat + "/"):
+                return True
+    return False
+
+
+def classify(path: str) -> str:
+    """返回 strip / export / unclassified。"""
+    path = _norm(path)
+    if path in PUBLIC_KEEP:
+        return "export"
+    if _hit_strip(path):
+        return "strip"
+    parts = path.split("/")
+    if parts[0] not in EXPORT_ROOTS:
+        # 导出根之外 = 公开侧内容（LICENSE/.github/docs 等）：不归注册表管，
+        # 仍受形态/语义闸兜底。
+        return "export"
+    if len(parts) == 1:
+        return "export"  # ROOT_FILES
+    key = f"{parts[0]}/{parts[1]}"
+    is_dir_nested = len(parts) >= 3 or "." not in parts[1]
+    if parts[0] in ("core", "tools") and is_dir_nested:
+        return L2_REGISTRY.get(key, "unclassified")
+    return "export"
+
+
+def check_export_path(path: str, size: int, is_binary: bool) -> list[str]:
+    """出口闸：一条路径能否进入公开树。返回违规说明（空 = 放行）。"""
+    path = _norm(path)
+    bad: list[str] = []
+    cls = classify(path)
+    if cls == "strip":
+        bad.append(f"strip 类材料不得导出：{path}")
+        return bad
+    if cls == "unclassified":
+        bad.append(
+            f"未分类路径：{path}（core/tools 二级目录须在 public_tree_gate.py L2_REGISTRY 登记）"
+        )
+        return bad
+    ext = Path(path).suffix.lower()
+    if ext in ARCHIVE_EXTS:
+        bad.append(f"归档永不导出（内容扫描盲区）：{path}")
+    if is_binary and path not in BINARY_ALLOW:
+        bad.append(f"二进制未豁免：{path}（登记 BINARY_ALLOW 或移出导出面）")
+    # 体积闸只管数据/资产类：代码大文件（生成绑定、大 ViewModel）是常态，
+    # 素材混入的担心集中在数据/二进制面。
+    if ext in DATA_EXTS or is_binary:
+        if size > MAX_BYTES and path not in SIZE_ALLOW:
+            bad.append(f"超 {MAX_BYTES // 1024}KB 未豁免：{path}（登记 SIZE_ALLOW 或拆分）")
+    if ext in DATA_EXTS and path not in SEMANTIC_ALLOW:
+        if re.search(SEMANTIC_RE, path.lower()):
+            bad.append(f"材料语义名未豁免：{path}（登记 SEMANTIC_ALLOW 或移出导出面）")
+    return bad
+
+
+def check_tree(root: Path) -> list[str]:
+    """尽头闸/巡检：公开树里不该有的东西。"""
+    bad: list[str] = []
+    baseline = content_baseline()
+    for f in sorted(root.rglob("*")):
+        if not f.is_file():
+            continue
+        rel = f.relative_to(root).as_posix()
+        if rel.startswith(".git/") or "/.git/" in rel:
+            continue
+        if rel.startswith("node_modules/") or "/node_modules/" in rel:
+            continue
+        if _hit_strip(rel) and rel not in PUBLIC_KEEP:
+            bad.append(f"{TAG} FAIL strip 类材料出现在公开树：{rel}")
+            continue
+        try:
+            data = f.read_bytes()
+        except OSError:
+            continue
+        bad.extend(
+            f"{TAG} FAIL {m}"
+            for m in check_export_path(rel, len(data), b"\x00" in data[:4096])
+        )
+        for m in check_content(rel, data):
+            # 内容存量走基线（只减不增）：登记过的只告警，新增命中即红
+            if rel in baseline:
+                print(f"{TAG} WARN 存量基线：{m}")
+            else:
+                bad.append(f"{TAG} FAIL {m}")
+    for req in REQUIRED_FILES:
+        if not (root / req).is_file():
+            bad.append(f"{TAG} FAIL 缺必备文件：{req}")
+    return bad
+
+
+def staged_files() -> list[str]:
+    """暂存索引里的新增/修改文件（删除项不查——已离场）。"""
+    out = subprocess.run(
+        ["git", "diff", "--cached", "--name-only", "--diff-filter=ACMR"],
+        capture_output=True, text=True, cwd=ROOT, check=False,
+    )
+    return [line for line in out.stdout.splitlines() if line.strip()]
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--staged", action="store_true", help="入库闸：自查 git 暂存区")
+    ap.add_argument("--check", action="store_true", help="全树体检（CI / 巡检）")
+    ap.add_argument("--tree", default=".", help="体检树根（默认当前目录）")
+    args = ap.parse_args()
+
+    if args.staged:
+        files = staged_files()
+        bad = []
+        for rel in files:
+            rel = _norm(rel)
+            if classify(rel) == "strip":
+                continue  # 私有专用面：允许进库，出口/尽头闸负责拦
+            p = ROOT / rel
+            size = p.stat().st_size if p.is_file() else 0
+            is_binary = False
+            data = b""
+            if p.is_file():
+                data = p.read_bytes()
+                is_binary = b"\x00" in data[:4096]
+            bad.extend(
+                f"{TAG} FAIL {m}" for m in check_export_path(rel, size, is_binary)
+            )
+            if data:
+                baseline = content_baseline()
+                for m in check_content(rel, data):
+                    if rel in baseline:
+                        print(f"{TAG} WARN 存量基线：{m}")
+                    else:
+                        bad.append(f"{TAG} FAIL {m}")
+        for line in bad:
+            print(line)
+        if bad:
+            print(
+                f"{TAG} FAIL 共 {len(bad)} 项（未分类的新目录请到 public_tree_gate.py L2_REGISTRY 登记）"
+            )
+            return 1
+        print(f"{TAG} OK 入库 {len(files)} 个文件已分类且形态合规")
+        return 0
+
+    if args.check:
+        bad = check_tree(Path(args.tree).resolve())
+        for line in bad:
+            print(line)
+        if bad:
+            print(f"{TAG} FAIL 共 {len(bad)} 项")
+            return 1
+        print(f"{TAG} OK 公开树无未分类路径/越界材料")
+        return 0
+
+    print(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

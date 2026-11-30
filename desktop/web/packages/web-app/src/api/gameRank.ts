@@ -246,6 +246,23 @@ export interface GameRankPlayer {
   avgScore?: number | null;
   firstPeriod?: string;
   lastPeriod?: string;
+  // ── ADR-435 上榜精灵族系摘要（`includeSpirits=1` 时下发）──
+  /** 区间内去重族系总数（截断前，用于「+N」） */
+  spiritFamilyCount?: number;
+  /** 族系摘要（服务端按 在榜期数↓→最佳名次↑→最高分↓→族系id↑ 定序，截断 = 展示上限 10；「+N」用 spiritFamilyCount） */
+  spiritFamilies?: GameRankPlayerSpiritFamily[];
+}
+
+/** ADR-435：玩家榜行内「上榜精灵」族系摘要条目 */
+export interface GameRankPlayerSpiritFamily {
+  familyId: number;
+  familyName: string;
+  nameResolved: boolean;
+  pokedexNo: number | null;
+  /** 在榜期数 */
+  periods: number;
+  bestRank: number;
+  topScore: number;
 }
 
 /** 玩家榜范围（ADR-415）：本期 / 近7天 / 近2周 / 近1月 / 当前赛季 / 总。 */
@@ -350,9 +367,11 @@ export function fetchGameRankPlayers(
   sort: PlayerSortKey = 'totalScore',
   dir: PlayerSortDir = 'desc',
   period?: string,
+  /** ADR-435：附带每玩家上榜精灵族系摘要（缺省不带，响应与旧版一致） */
+  includeSpirits = false,
 ): Promise<PlayersResponse> {
   return cached(
-    `players:${range}:${period ?? 'latest'}:${limit}:${sort}:${dir}:${authScope()}`,
+    `players:${range}:${period ?? 'latest'}:${limit}:${sort}:${dir}:${includeSpirits ? 'sp' : '-'}:${authScope()}`,
     async () => {
       const { data } = await client.get<PlayersResponse>('/game-rank/players', {
         params: {
@@ -361,6 +380,7 @@ export function fetchGameRankPlayers(
           limit,
           sort,
           dir,
+          ...(includeSpirits ? { includeSpirits: 1 } : {}),
         },
       });
       return data;

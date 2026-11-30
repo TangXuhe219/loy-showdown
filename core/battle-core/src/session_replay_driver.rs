@@ -42,7 +42,7 @@ pub enum Anchor {
 #[derive(Debug, Clone, Copy)]
 pub struct DriveOptions {
     pub anchor: Anchor,
-    /// 每回合结束后快照全部状态层数（PF-001 等机制证明用的只读观测；默认关）。
+    /// 每回合结束后快照状态层数 + 采集本回合新增引擎日志（PF-001/PF-002 的只读观测；默认关）。
     pub watch_status: bool,
 }
 
@@ -53,6 +53,23 @@ pub struct StatusSnapshot {
     pub side: u8,
     pub slot: u8,
     pub status: String,
+    pub stacks: i32,
+}
+
+/// 单回合新增引擎日志（只读观测；用于读「连击 N 段」等事实，不改引擎行为）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TurnLog {
+    pub turn: i32,
+    pub lines: Vec<String>,
+}
+
+/// 一条特性 buff 快照（`hitCount` / `hitCountDouble` 等；只读观测）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TraitBuffSnapshot {
+    pub turn: i32,
+    pub side: u8,
+    pub slot: u8,
+    pub key: String,
     pub stacks: i32,
 }
 
@@ -90,6 +107,10 @@ pub struct DriveResult {
     pub first_overall: Option<Divergence>,
     pub first_by_domain: BTreeMap<&'static str, Divergence>,
     pub status_snapshots: Vec<StatusSnapshot>,
+    pub logs: Vec<TurnLog>,
+    pub trait_buffs: Vec<TraitBuffSnapshot>,
+    /// 按协议施放者槽位纠正当前宠的次数（换人回合/在场位错位时）。
+    pub actor_overrides: u64,
 }
 
 /// 驱动一局并做三域对拍。
@@ -141,11 +162,28 @@ pub fn drive(
             request.choice = Some(request.alive_indices.first().copied().unwrap_or(0));
         }
 
+        // 协议施放者槽位优先：与当前宠不一致时纠正（计数留痕，不静默按错宠施放）。
+        for (side, action) in turn.actions.iter().enumerate() {
+            if let Some(slot) = action.as_ref().and_then(|action| action.actor_slot) {
+                if (slot as usize) < state.sides[side].pets.len()
+                    && state.sides[side].current_idx != slot as usize
+                {
+                    state.sides[side].current_idx = slot as usize;
+                    result.actor_overrides += 1;
+                }
+            }
+        }
+
         let my_action = action_for(&state, 0, turn.actions[0].as_ref(), &mut result);
         let enemy_action = action_for(&state, 1, turn.actions[1].as_ref(), &mut result);
+        let log_start = state.log.len();
         let _ = engine.execute_turn(&mut state, my_action, enemy_action);
         if opts.watch_status {
             snapshot_statuses(&mut result, &state, turn.turn);
+            result.logs.push(TurnLog {
+                turn: turn.turn,
+                lines: state.log[log_start..].to_vec(),
+            });
         }
 
         result.turns_compared += 1;
@@ -250,6 +288,19 @@ fn snapshot_statuses(result: &mut DriveResult, state: &BattleState, turn: i32) {
                     });
                 }
             }
+            let mut buffs: Vec<_> = pet.trait_buffs.iter().collect();
+            buffs.sort_by_key(|(key, _)| (*key).clone());
+            for (key, stacks) in buffs {
+                if *stacks != 0 {
+                    result.trait_buffs.push(TraitBuffSnapshot {
+                        turn,
+                        side: side as u8,
+                        slot: slot as u8,
+                        key: key.clone(),
+                        stacks: *stacks,
+                    });
+                }
+            }
         }
     }
 }
@@ -312,6 +363,9 @@ fn build_state(
                     .unwrap_or_else(|| format!("pet{side}_{index}")),
                 // 契约 v1 不带属性；与既有探针同口径（中性属性），已登记为测量近似。
                 types: vec!["normal".into()],
+                // PF-002：特性注入（confId → form_traits 生成表；缺失 = None，不猜）。
+                trait_name: pet_seed.trait_name.clone(),
+                trait_uid: pet_seed.trait_uid.clone(),
                 level: pet_seed.level.unwrap_or(60),
                 skills: pet_skills,
                 ..Default::default()
@@ -548,6 +602,8 @@ mod tests {
             level: Some(60),
             max_hp: Some(300),
             skills: vec![SkillSeed { id: Some(1), name: None }],
+            trait_name: None,
+            trait_uid: None,
             stats: None,
             stats_provenance: Provenance::Absent,
             skills_provenance: Provenance::Protocol,
@@ -558,6 +614,8 @@ mod tests {
             level: Some(60),
             max_hp: Some(300),
             skills: vec![SkillSeed { id: Some(2), name: None }],
+            trait_name: None,
+            trait_uid: None,
             stats: None,
             stats_provenance: Provenance::Absent,
             skills_provenance: Provenance::Observed,
@@ -586,6 +644,7 @@ mod tests {
                 action,
                 Some(ActionRecord {
                     kind: ActionKind::Cast,
+                    actor_slot: Some(0),
                     skill_id: Some(2),
                     skill_name: None,
                     to_slot: None,
@@ -606,6 +665,7 @@ mod tests {
     fn action(id: u64) -> ActionRecord {
         ActionRecord {
             kind: ActionKind::Cast,
+            actor_slot: Some(0),
             skill_id: Some(id),
             skill_name: None,
             to_slot: None,

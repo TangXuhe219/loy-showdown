@@ -8,12 +8,15 @@
  *
  * 口径：服务端已聚合并在**截断前排序**（避免「假榜」），本组件只渲染与格式化（L1-003）。
  * 小红花 = `platformUser`（强证据：账号绑定 ∪ 实战记录本人）；**只标不露名**（ADR-385 D4）。
+ * ADR-435：两行式——第一行排名数据（原 UI 原样），第二行上榜精灵小头像条
+ * （上限 10 + 「+N」直达玩家详情）；`showSpirits=false` 不渲染第二行 = 原本 UI。
  */
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { colors, spacing, HarmonyCard, EmptyState } from '@loyshowdown/shared-ui';
+import { colors, spacing, HarmonyCard, EmptyState, PetAvatar } from '@loyshowdown/shared-ui';
 import type { GameRankPlayer, PlayerSortKey } from '../../api/gameRank';
 import { formatInt, type RankSortDir } from '../../data/gameRankView';
+import { LoySwitch } from '../ui/LoySwitch';
 import { SortHeader, SortSelect } from './GameRankSortHeader';
 
 export interface GameRankPlayersTableProps {
@@ -33,7 +36,15 @@ export interface GameRankPlayersTableProps {
   sortKey: PlayerSortKey;
   sortDir: RankSortDir;
   onSort: (key: PlayerSortKey) => void;
+  /** ADR-435：精灵小头像开关（关闭 = 原本 UI，不渲染第二行） */
+  showSpirits: boolean;
+  onShowSpiritsChange: (next: boolean) => void;
+  /** 族系 id → 头像 URL（复用族系榜 avatarByFamily；缺图回退首字） */
+  avatarOf: (familyId: number) => string | null;
 }
+
+/** ADR-435：每行头像条展示上限（宽窄屏同一上限；超出走「+N」）。 */
+const SPIRITS_DISPLAY_CAP = 10;
 
 /** 生涯宽屏列（名次 + 玩家 + 9 个指标）；窄屏只显示当前排序指标。 */
 const CAREER_GRID = '44px minmax(120px, 1fr) 72px 64px 64px 76px 96px 104px 96px 84px 104px';
@@ -69,6 +80,9 @@ export function GameRankPlayersTable({
   sortKey,
   sortDir,
   onSort,
+  showSpirits,
+  onShowSpiritsChange,
+  avatarOf,
 }: GameRankPlayersTableProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -178,18 +192,33 @@ export function GameRankPlayersTable({
 
   return (
     <HarmonyCard padding="0">
-      {rangeSummary && (
-        <div
+      {/* ADR-435：范围说明 + 精灵小头像开关（关 = 原本 UI） */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: spacing.sm,
+          flexWrap: 'wrap',
+          padding: '8px 14px 0',
+        }}
+      >
+        <span
           data-testid="game_rank_players_range_summary"
-          style={{
-            padding: '8px 14px 0',
-            fontSize: 11,
-            color: colors.textTertiary,
-          }}
+          style={{ fontSize: 11, color: colors.textTertiary }}
         >
           {rangeSummary}
-        </div>
-      )}
+        </span>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11, color: colors.textSecondary }}>
+          {t('game_rank_spirits_toggle')}
+          <LoySwitch
+            checked={showSpirits}
+            onChange={onShowSpiritsChange}
+            ariaLabel={t('game_rank_spirits_toggle')}
+            testId="game_rank_spirits_toggle"
+          />
+        </span>
+      </div>
       {/* 生涯列较宽：宽屏整体横向滚动（表头与行同容器，避免错位/撑破卡片） */}
       <div style={{ overflowX: career && !isCompact ? 'auto' : 'visible' }}>
         <div style={{ minWidth: career && !isCompact ? 900 : undefined }}>
@@ -241,21 +270,28 @@ export function GameRankPlayersTable({
             if (p.infoId) navigate(`/game-rank/player/${p.infoId}`);
           }}
           onKeyDown={(e) => {
+            // 只处理行自身焦点的激活；子按钮（+N）自带激活，避免键盘双触发双导航
+            if (e.target !== e.currentTarget) return;
             if (p.infoId && (e.key === 'Enter' || e.key === ' ')) {
               navigate(`/game-rank/player/${p.infoId}`);
             }
           }}
           style={{
-            display: 'grid',
-            gridTemplateColumns: isCompact ? '34px 1fr 72px' : career ? CAREER_GRID : PERIOD_GRID,
-            alignItems: 'center',
-            gap: isCompact ? 8 : spacing.md,
             padding: '10px 14px',
             borderTop: `1px solid ${colors.border}`,
-            fontSize: 12,
             cursor: p.infoId ? 'pointer' : 'default',
           }}
         >
+          {/* 第一行：排名数据（原 UI 原样）；第二行：上榜精灵头像条（ADR-435，开关控制） */}
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: isCompact ? '34px 1fr 72px' : career ? CAREER_GRID : PERIOD_GRID,
+              alignItems: 'center',
+              gap: isCompact ? 8 : spacing.md,
+              fontSize: 12,
+            }}
+          >
           <span style={{ fontWeight: 700, color: colors.textSecondary, fontVariantNumeric: 'tabular-nums' }}>
             {i + 1}
           </span>
@@ -381,6 +417,60 @@ export function GameRankPlayersTable({
                 </span>
               );
             })()}
+          </div>
+          {/* 第二行：上榜精灵小头像条（上限 10 + 「+N」；+N 直达玩家详情页） */}
+          {showSpirits && p.spiritFamilies && p.spiritFamilies.length > 0 && (
+            <div
+              data-testid="game_rank_player_spirits"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 4,
+                paddingTop: 6,
+                // 缩进对齐「玩家」列起点 = 名次列宽 + 列间距
+                paddingLeft: isCompact ? 42 : career ? 56 : 60,
+              }}
+            >
+              {p.spiritFamilies.slice(0, SPIRITS_DISPLAY_CAP).map((f) => (
+                <span key={f.familyId} title={f.familyName} style={{ lineHeight: 0 }}>
+                  <PetAvatar src={avatarOf(f.familyId) ?? undefined} name={f.familyName} size={24} />
+                </span>
+              ))}
+              {(p.spiritFamilyCount ?? 0) > SPIRITS_DISPLAY_CAP && p.infoId && (
+                <button
+                  type="button"
+                  data-testid="game_rank_player_spirits_more"
+                  title={t('game_rank_spirits_more_label', {
+                    name: p.name ?? p.infoId,
+                    n: (p.spiritFamilyCount ?? 0) - SPIRITS_DISPLAY_CAP,
+                  })}
+                  aria-label={t('game_rank_spirits_more_label', {
+                    name: p.name ?? p.infoId,
+                    n: (p.spiritFamilyCount ?? 0) - SPIRITS_DISPLAY_CAP,
+                  })}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    navigate(`/game-rank/player/${p.infoId}`);
+                  }}
+                  style={{
+                    minWidth: 26,
+                    height: 24,
+                    padding: '0 6px',
+                    borderRadius: 999,
+                    border: `1px dashed ${colors.borderStrong}`,
+                    background: 'transparent',
+                    color: colors.textSecondary,
+                    fontSize: 11,
+                    fontWeight: 600,
+                    fontVariantNumeric: 'tabular-nums',
+                    cursor: 'pointer',
+                  }}
+                >
+                  +{(p.spiritFamilyCount ?? 0) - SPIRITS_DISPLAY_CAP}
+                </button>
+              )}
+            </div>
+          )}
         </div>
       ))}
         </div>

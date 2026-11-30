@@ -122,6 +122,8 @@ export function PetAvatar({
         <img
           src={src}
           alt={name}
+          // L3-008：懒加载——长列表（如玩家榜 200 行 × 10 头像）不一次性急加载
+          loading="lazy"
           style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }}
           onError={() => setImgError(true)}
         />

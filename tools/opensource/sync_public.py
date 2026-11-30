@@ -37,12 +37,23 @@ CODE_DIRS = ("android", "desktop", "core", "packages", "tools", "scripts")
 ROOT_FILES = ("package.json", "pnpm-workspace.yaml", "pnpm-lock.yaml")
 SAFE_REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,200}$")
 
+# 公开面材料闸（同目录单源）：分类注册表 / 形态 / 语义判定以它为准。
+# 本文件只管「怎么导出」，「能不能导出」归闸（importlib 载入：-I 隔离模式 sys.path
+# 不含脚本目录）。
+import importlib.util
+
+_GATE_PATH = Path(__file__).resolve().parent / "public_tree_gate.py"
+_gate_spec = importlib.util.spec_from_file_location("public_tree_gate", _GATE_PATH)
+public_tree_gate = importlib.util.module_from_spec(_gate_spec)
+_gate_spec.loader.exec_module(public_tree_gate)
+
 STRIP_PREFIXES = (
     "core/battle-server",
     "core/data-pipeline",
     "core/protocol-wire/src/bin/",
     "tools/protocol/",
     "tools/report",
+    "tools/calib_frames",   # 识别标定真值（L2，ADR-248 L2 表明列）：整目录不导出
     "deploy/",
     "admin_web/",
 )
@@ -59,6 +70,13 @@ STRIP_GLOBS = (
     "*/_tmp_corpus/*", "*/_tmp_*", "android/analysis_rec*", "*.partial.json",
     # 测试夹具/金标准/二进制样本：属游戏数据或采集证据，不随公开仓
     "*/tests/fixtures/*", "*/tests/golden/*", "*.bin",
+    # 调试/构建/测试输出转储（*.log 已剥；以下是 .txt 形态的同类产物。2026-11-30 审计：
+    # tracked 的 android/core/tools txt 全属此类，曾随基线漏进公开仓）
+    "*/build_output*.txt", "*/compile_log.txt", "*/install_log.txt", "*logcat*.txt",
+    "*/loglen.txt", "*/apk_check.txt", "*/cpu2.txt",
+    "*/test_all_result.txt", "*/test_debug.txt", "*/test_result.txt", "*/test_full.txt",
+    "*/test_pb.txt", "*/check_p*.txt", "*/android_build_err.txt",
+    "*/_*.txt", "*_raw.txt",
     # 依赖私有语料/私有 CLI 的集成测试：公开仓里编译不过（include_bytes 缺文件、
     # env!(CARGO_BIN_EXE_battle_replay_gate) 未定义），整文件剥离；lib 内联测试照常公开。
     "core/protocol-wire/tests/*_real_frame.rs",
@@ -108,7 +126,7 @@ PRUNE_SUFFIXES = {
     ".rs", ".kt", ".kts", ".java", ".ts", ".tsx", ".js", ".mjs", ".cjs", ".py",
     ".md", ".json", ".jsonl", ".ndjson", ".yaml", ".yml", ".toml", ".html",
     ".txt", ".bat", ".ps1", ".sh", ".css", ".scss", ".xml", ".gradle",
-    ".pro", ".properties",
+    ".pro", ".properties", ".tar",
 }
 # 受限二进制也必须能删：基线建立时（2026-11-29 前）混进过模型权重与真实协议帧，
 # 它们在 STRIP 之后不再同步、但也不会自己消失 ⇒ 显式列路径/后缀，不按扩展名一刀切
@@ -116,6 +134,9 @@ PRUNE_SUFFIXES = {
 PRUNE_BLOCKED_PREFIXES = (
     "tools/ml/models/",
     "core/protocol-wire/tests/data/",
+    # 识别标定真值曾随基线漏进公开仓（json/tar 绕过禁入扩展名名单）——不受
+    # PRUNE_SUFFIXES 限制、显式强制清退（含 png 等资产后缀）。
+    "tools/calib_frames/",
 )
 PRUNE_BLOCKED_SUFFIXES = (".pt", ".onnx", ".onnx.data", ".pkl", ".npz", ".safetensors", ".gguf")
 
@@ -179,6 +200,9 @@ def export_ref(ref: str) -> Path:
 def stripped(path: str) -> bool:
     if any(path.startswith(p) for p in STRIP_PREFIXES):
         return True
+    # 材料闸注册表的 strip 面（识别标定/数值表/转储/scratch）同样不出去
+    if public_tree_gate.classify(path) == "strip":
+        return True
     # 基名也要比对：`stage_c_double_source*` 这类无 `*/` 前缀的模式按 fnmatch
     # 匹配不到带目录的完整路径，曾导致该测试漏剥进公开仓（夹具又被 *.ndjson 剥掉
     # ⇒ 公开 clone 跑测试必红）。模式含 `/` 的仍只按全路径匹配，不会误伤。
@@ -236,8 +260,28 @@ def main(argv: list[str]) -> int:
             continue
         synced.add(path)
         blob = src.read_bytes()
+        # 出口闸（材料闸）：分类/形态/语义违规即中止——禁止带病同步。
+        gate_bad = public_tree_gate.check_export_path(
+            path, len(blob), b"\x00" in blob[:4096]
+        )
+        if gate_bad:
+            for msg in gate_bad:
+                print(f"[material] {msg}")
+            print("[fail] 出口闸拦截：违规文件不得进公开树（修注册表或移出导出面）")
+            return 1
         dst = target / path
-        text = blob.decode("utf-8", "replace")
+        try:
+            text = blob.decode("utf-8")  # 严格解码：无损可解的才算文本
+        except UnicodeDecodeError:
+            # 二进制按字节照抄（图标/字体等）：换词与禁词闸只作用于文本。
+            # 曾经对二进制走 utf-8 往返——icns/tar 被 U+FFFD 打坏且永不收敛。
+            if dst.is_file() and dst.read_bytes() == blob:
+                continue
+            if not args.dry_run:
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                dst.write_bytes(blob)
+            changed.append(path)
+            continue
         for pat, rep in SCRUB:
             text = pat.sub(rep, text)
         for pat, rep in INFRA_SCRUB:
@@ -255,7 +299,9 @@ def main(argv: list[str]) -> int:
                 return 1
         # 与**洗词后**的文本比较：拿源字节比会让每个含被洗词的文件每次都算“有变更”，
         # 公开仓每轮同步都会凭空多出上百个 M（实测 209 vs 真实差异 2）。
-        if dst.is_file() and dst.read_text(encoding="utf-8", errors="replace") == text:
+        # 判等用字节解码而非 read_text：后者的换行翻译（\r\n→\n）会让含 CRLF 的
+        # 文件永不收敛。
+        if dst.is_file() and dst.read_bytes().decode("utf-8", "replace") == text:
             continue
         if not args.dry_run:
             dst.parent.mkdir(parents=True, exist_ok=True)
@@ -282,6 +328,32 @@ def main(argv: list[str]) -> int:
                 f = target / p
                 if f.is_file():
                     f.unlink()
+        # 剥离面下游离文件清退（不在 git 索引，上面的 prune 看不见）：
+        # 识别标定素材曾以该形态滞留导出树（202 个文件实测）；范围扩到全树，
+        # 凡 stripped() 命中的残留一律清（PUBLIC_KEEP/PROTECT 除外）。
+        residue = []
+        for f in sorted(target.rglob("*")):
+            if not f.is_file():
+                continue
+            rel = f.relative_to(target).as_posix()
+            if rel.split("/", 1)[0] in {".git", "node_modules"} or "/node_modules/" in rel:
+                continue
+            if rel in PROTECT or public_only(rel):
+                continue
+            if stripped(rel):
+                residue.append(rel)
+        if residue:
+            print(f"[{'dry-run' if args.dry_run else 'ok'}] 需清退游离文件 {len(residue)} 个"
+                  f"（剥离前缀下、不入公开树）")
+            for p in residue[:10]:
+                print("  -", p)
+            if len(residue) > 10:
+                print(f"   … 另 {len(residue) - 10} 个")
+            if not args.dry_run:
+                for p in residue:
+                    f = target / p
+                    if f.is_file():
+                        f.unlink()
     return 0
 
 

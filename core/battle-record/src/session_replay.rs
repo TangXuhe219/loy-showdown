@@ -126,6 +126,11 @@ pub struct PetSeed {
     pub slot: u8,
     #[serde(default)]
     pub name: Option<String>,
+    /// 特性名（协议不给；由 confId → `form_traits` 生成表解析，缺失 = 未知）。
+    #[serde(default)]
+    pub trait_name: Option<String>,
+    #[serde(default)]
+    pub trait_uid: Option<String>,
     #[serde(default)]
     pub level: Option<i32>,
     #[serde(default)]
@@ -158,6 +163,9 @@ pub enum ActionKind {
 #[serde(rename_all = "camelCase")]
 pub struct ActionRecord {
     pub kind: ActionKind,
+    /// 施放者槽位（0..=5；None = 协议未给或换人动作）。
+    #[serde(default)]
+    pub actor_slot: Option<u8>,
     /// 施放技能 id（`kind = cast`；兜底聚能可能没有协议 id）。
     #[serde(default)]
     pub skill_id: Option<u64>,
@@ -330,6 +338,11 @@ impl SessionReplay {
             }
             previous = turn.turn;
             for action in turn.actions.iter().flatten() {
+                if let Some(slot) = action.actor_slot {
+                    if slot > 5 {
+                        return Err(format!("T{} 施放者槽位越界: {slot}", turn.turn));
+                    }
+                }
                 if let Some(slot) = action.to_slot {
                     if slot > 5 {
                         return Err(format!("T{} 换人槽位越界: {slot}", turn.turn));

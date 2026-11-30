@@ -49,6 +49,7 @@ import { syncPetBuildsNow } from './core/petBuildSync';
 import { syncDamageCalcModeOnBoot } from './core/uiPreferencesSync';
 import { syncUiHintsOnBoot } from './core/uiHints';
 import { syncSlotCardsExpandedOnBoot } from './core/slotCardsPreference';
+import { syncGameRankSpiritsShownOnBoot } from './core/gameRankSpiritsPreference';
 // 2026-11-26：账号级「不再弹出每日特性评价」开关（/settings/ui-hints 键 daily_quiz_opt_out）
 import { syncDailyQuizOptOutOnBoot } from './core/dailyQuizPreference';
 import { useToolsHubOrderStore } from './stores/toolsHubOrderStore';
@@ -770,6 +771,8 @@ export default function App() {
     void useToolsHubOrderStore.getState().syncOnBoot();
     // 2026-11-24：成员卡片组「展开/收起全部配置」账号级偏好（编辑页 ↔ 阵容广场互通）
     void syncSlotCardsExpandedOnBoot();
+    // ADR-435：玩家榜精灵小头像显示账号级偏好（关 = 原本 UI）
+    void syncGameRankSpiritsShownOnBoot();
     // 2026-11-26：每日特性快评「不再弹出」账号级开关（关掉 = 连 today 都不拉）
     void syncDailyQuizOptOutOnBoot();
   }, [authAccount]);

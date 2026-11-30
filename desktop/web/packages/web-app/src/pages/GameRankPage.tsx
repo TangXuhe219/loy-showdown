@@ -51,6 +51,11 @@ import {
 } from '../data/gameRankReturnState';
 import { findScrollContainer } from '../utils/scrollContainer';
 import { GameRankPlayersTable } from '../components/gameRank/GameRankPlayersTable';
+import {
+  getGameRankSpiritsShown,
+  setGameRankSpiritsShown,
+  subscribeGameRankSpiritsShown,
+} from '../core/gameRankSpiritsPreference';
 import { GameRankLoginGate, GameRankPreviewLock } from '../components/gameRank/GameRankLoginGate';
 import { SortHeader, SortSelect } from '../components/gameRank/GameRankSortHeader';
 import { Lock } from 'lucide-react';
@@ -133,6 +138,9 @@ export default function GameRankPage() {
   /** 排序方向（表头点击切换；名次默认升序、指标默认降序）。 */
   const [sortDir, setSortDir] = useState<RankSortDir>('desc');
   const [pokedexIndex, setPokedexIndex] = useState<Map<number, FamilyAvatarHit>>(new Map());
+  // ADR-435：精灵小头像开关（账号级偏好，boot 由 App 同步；默认关 = 原本 UI）
+  const [showSpirits, setShowSpirits] = useState(getGameRankSpiritsShown());
+  useEffect(() => subscribeGameRankSpiritsShown(setShowSpirits), []);
   /** 视图：族系榜 / 飙升榜 / 玩家榜（同一路由内切换） */
   const [view, setView] = useState<ViewKey>('families');
   /** 对比窗口（ADR-395 D2） */
@@ -391,7 +399,7 @@ export default function GameRankPage() {
     setPlayersError(false);
     // 单期视角才把期次传给服务端；聚合范围由 range 决定（ADR-415）
     const scopePeriod = playerRange === 'period' ? period || undefined : undefined;
-    void fetchGameRankPlayers(playerRange, 200, playerSort, playerDir, scopePeriod)
+    void fetchGameRankPlayers(playerRange, 200, playerSort, playerDir, scopePeriod, showSpirits)
       .then((res) => {
         if (!alive) return;
         setPlayers(res.players);
@@ -414,7 +422,7 @@ export default function GameRankPage() {
     return () => {
       alive = false;
     };
-  }, [view, period, playersReloadKey, anonymous, playerSort, playerDir, playerRange]);
+  }, [view, period, playersReloadKey, anonymous, playerSort, playerDir, playerRange, showSpirits]);
 
   const rows = useMemo(() => {
     if (!data) return [];
@@ -894,6 +902,9 @@ export default function GameRankPage() {
             sortKey={playerSort}
             sortDir={playerDir}
             onSort={handlePlayerSort}
+            showSpirits={showSpirits}
+            onShowSpiritsChange={setGameRankSpiritsShown}
+            avatarOf={(familyId) => avatarByFamily.get(familyId) ?? null}
             onRetry={() => {
               clearGameRankCache();
               setPlayersReloadKey((k) => k + 1);

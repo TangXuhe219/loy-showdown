@@ -80,7 +80,82 @@ pub fn load_skill_specs(path: Option<&str>) -> (BTreeMap<u64, BattleSkillSpec>, 
             },
         );
     }
+    // PF-002 输入补全：基础段数表（`skill_base_hits.json`，与 skills.json 同目录）。
+    // 表缺失 = 不覆盖（保持旧行为）；表存在但条目冲突由生成器负责（`--check` 闸）。
+    if let Some(parent) = std::path::Path::new(&path).parent() {
+        let overlay = parent.join("skill_base_hits.json");
+        if let Ok(text) = std::fs::read_to_string(&overlay) {
+            if let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) {
+                for row in value.get("skills").and_then(|s| s.as_array()).into_iter().flatten() {
+                    let Some(id) = row.get("id").and_then(|x| x.as_u64()) else {
+                        continue;
+                    };
+                    let base = row
+                        .get("baseHits")
+                        .and_then(|x| x.as_i64())
+                        .map(|v| v.max(1) as i32);
+                    let is_combo = row
+                        .get("isCombo")
+                        .and_then(|x| x.as_bool())
+                        .unwrap_or_else(|| base.map(|v| v > 1).unwrap_or(false));
+                    if let Some(spec) = specs.get_mut(&id) {
+                        if let Some(base) = base {
+                            spec.max_hits = Some(base);
+                        }
+                        spec.is_combo = is_combo || base.map(|v| v > 1).unwrap_or(false);
+                    }
+                }
+            }
+        }
+    }
     (specs, true)
+}
+
+/// confId → 特性（`form_traits/v1` 生成表的投影；缺失 = 未知）。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FormTrait {
+    pub trait_name: Option<String>,
+    pub trait_uid: Option<String>,
+}
+
+/// 读取 confId → 特性映射（`assets/seed_data/form_traits.json`，与 skills.json 同目录）。
+///
+/// `path` 为空时按仓库相对路径取；加载失败返回空表（不 panic），由调用方把
+/// 「特性未注入」如实反映到 `comparable`/报告，而不是猜。
+pub fn load_form_traits(path: Option<&str>) -> BTreeMap<u64, FormTrait> {
+    let path = path.map(str::to_string).unwrap_or_else(|| {
+        let mut p = std::env::current_exe().unwrap_or_default();
+        for _ in 0..4 {
+            p.pop();
+        }
+        p.join("assets/seed_data/form_traits.json").to_string_lossy().to_string()
+    });
+    let mut out = BTreeMap::new();
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return out;
+    };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return out;
+    };
+    for row in value.get("forms").and_then(|rows| rows.as_array()).into_iter().flatten() {
+        let Some(conf_id) = row.get("confId").and_then(|x| x.as_u64()) else {
+            continue;
+        };
+        out.insert(
+            conf_id,
+            FormTrait {
+                trait_name: row
+                    .get("traitName")
+                    .and_then(|x| x.as_str())
+                    .map(str::to_string),
+                trait_uid: row
+                    .get("traitUid")
+                    .and_then(|x| x.as_str())
+                    .map(str::to_string),
+            },
+        );
+    }
+    out
 }
 
 /// 静态种子：一局开始前的一侧材料（与 `engine_replay_probe` 既有口径一致）。
@@ -89,6 +164,9 @@ pub struct SeedPet {
     pub name: String,
     pub hp_max: i32,
     pub level: i32,
+    /// 特性名/uid（confId → form_traits 生成表；协议不给，缺失 = 未知）。
+    pub trait_name: Option<String>,
+    pub trait_uid: Option<String>,
     /// 携带 ∪ 池（我方来自 0x131a 技能池；敌方来自观测施放学习）。
     pub skill_ids: Vec<u64>,
     /// 携带 4 技（`f44.f25`，可选面基准；本模块只透传，不解释）。
@@ -100,8 +178,16 @@ pub struct SeedPet {
 /// 一回合某侧**观测到**的动作（尚未映射到引擎技能槽）。
 #[derive(Clone, Debug)]
 pub enum Observed {
-    Cast { skill_id: u64 },
-    Switch { to_slot: u8 },
+    Cast {
+        skill_id: u64,
+        /// 协议施放者槽位（0..=5；None = 协议未给）。
+        actor_slot: Option<u8>,
+    },
+    Switch {
+        to_slot: u8,
+        /// 换人动作的施放者 = 当前在场宠（协议不另给）。
+        actor_slot: Option<u8>,
+    },
 }
 
 /// 按回合聚合的动作流：`[我方, 敌方]`，每侧保留全部观测。
@@ -111,6 +197,7 @@ pub type ActionsByTurn = BTreeMap<i32, [Vec<(usize, Observed)>; 2]>;
 #[derive(Clone, Debug)]
 pub struct FedAction {
     pub kind: ActionKind,
+    pub actor_slot: Option<u8>,
     pub skill_id: Option<u64>,
     pub skill_name: Option<String>,
     pub to_slot: Option<u8>,
@@ -188,6 +275,8 @@ fn side_seed(seeds: &[SeedPet], skill_names: &BTreeMap<u64, String>, side: usize
         pets.push(PetSeed {
             slot: slot as u8,
             name: (!seed.name.trim().is_empty()).then(|| seed.name.clone()),
+            trait_name: seed.trait_name.clone(),
+            trait_uid: seed.trait_uid.clone(),
             level: (seed.level > 0).then_some(seed.level),
             max_hp: (seed.hp_max > 0).then_some(seed.hp_max),
             skills,
@@ -311,6 +400,7 @@ fn side_label(side: usize) -> &'static str {
 fn to_action_record(action: FedAction) -> ActionRecord {
     ActionRecord {
         kind: action.kind,
+        actor_slot: action.actor_slot,
         skill_id: action.skill_id,
         skill_name: action.skill_name,
         to_slot: action.to_slot,
@@ -390,6 +480,7 @@ mod tests {
             [
                 Some(FedAction {
                     kind: ActionKind::Cast,
+                    actor_slot: None,
                     skill_id: Some(1),
                     skill_name: Some("聚能".into()),
                     to_slot: None,
@@ -397,6 +488,7 @@ mod tests {
                 }),
                 Some(FedAction {
                     kind: ActionKind::Switch,
+                    actor_slot: None,
                     skill_id: None,
                     skill_name: None,
                     to_slot: Some(1),
@@ -437,6 +529,7 @@ mod tests {
             [
                 Some(FedAction {
                     kind: ActionKind::Cast,
+                    actor_slot: None,
                     skill_id: None,
                     skill_name: Some("聚能".into()),
                     to_slot: None,
@@ -444,6 +537,7 @@ mod tests {
                 }),
                 Some(FedAction {
                     kind: ActionKind::Cast,
+                    actor_slot: None,
                     skill_id: None,
                     skill_name: Some("聚能".into()),
                     to_slot: None,
@@ -481,9 +575,43 @@ mod tests {
         assert_eq!(replay.turns[0].observed.hp[0].hp, 7, "同槽取帧序最后一条");
     }
 
+    /// PF-002 输入补全：基础段数表覆盖到 `BattleSkillSpec`（7120080 = 2 连击）。
     #[test]
-    fn side_seed_keeps_unknowns_as_none() {
-        let seeds = seeds();
+    fn base_hits_overlay_is_applied() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../assets/seed_data/skills.json"
+        );
+        let (specs, loaded) = load_skill_specs(Some(path));
+        assert!(loaded);
+        let spec = specs.get(&7120080).expect("7120080 应在技能表");
+        assert_eq!(spec.max_hits, Some(2));
+        assert!(spec.is_combo);
+        let single = specs.get(&7020890).expect("7020890 应在技能表");
+        assert_eq!(single.max_hits, Some(1));
+        assert!(!single.is_combo);
+    }
+
+    /// PF-002：confId → 特性生成表（厉毒修萝=侵蚀、石冠王蜥=刺肤）。
+    #[test]
+    fn form_traits_resolve_by_conf_id() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../assets/seed_data/form_traits.json"
+        );
+        let map = load_form_traits(Some(path));
+        assert_eq!(
+            map.get(&3420).and_then(|info| info.trait_name.as_deref()),
+            Some("侵蚀")
+        );
+        assert_eq!(
+            map.get(&3108).and_then(|info| info.trait_name.as_deref()),
+            Some("刺肤")
+        );
+    }
+
+    #[test]
+    fn side_seed_keeps_unknowns_as_none() {        let seeds = seeds();
         let facts = facts();
         let names = BTreeMap::new();
         let fed = BTreeMap::new();
