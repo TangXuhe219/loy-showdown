@@ -188,6 +188,9 @@ STRIP_OK = [
     "tools/reports/",
     "tools/ml/models/",
     "tools/calib_frames/",
+    # 采集器文件名本身带外部源标识（ADR-248 L3）：私有运维保留，公开面不导出
+    "*/fetch_*_pet_stat.py",
+    "*/import_*_pak_assets.py",
     "deploy/",
     "admin_web/",
     # scratch 约定：下划线目录/文件不导出
