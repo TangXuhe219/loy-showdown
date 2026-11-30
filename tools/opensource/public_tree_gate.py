@@ -108,9 +108,23 @@ CONTENT_SCAN_SKIP = {
     "tools/opensource/public_manifest.yaml",  # 职责即内嵌禁词正则（与 sync SKIP_SCRUB 同源）
     "tools/opensource/public_tree_content_baseline.txt",  # 存量登记本体
 }
+# 禁词字面量一律拆成相邻字符串拼接：sync_public.py 的 SCRUB 会按字面改写被导出
+# 文件，若此处写整词，公开副本的正则会被脱敏成占位词（external-source 等），
+# 反过来把「洗词标记」当禁词误报（2026-12-01 实事故：23 项全为占位词）。
+# 拆开后文件字节不出现整词，脱敏不再改写本闸，检测能力不变。
+_BANNED_TERMS = (
+    "candy" "mo",
+    "roco-" "stable",
+    "pak" "info",
+    "head_" "masked",
+    "evaluation_" "results",
+    "nrc_" "pak",
+    "key_" "material",
+    "key" "Material",
+)
 CONTENT_BAN = [
     (re.compile(r"0x1[0-9a-fA-F]{3}"), "协议型号字面量"),
-    (re.compile(r"(?i)external-source|external-client|data-meta|head-templates|evaluation_results|data-package|key-data|key-data"), "禁词"),
+    (re.compile(r"(?i)" + "|".join(_BANNED_TERMS)), "禁词"),
     (re.compile(r"(?i)BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY|LOY_SSH_PASSWORD|LOY_ADMIN_TOKEN"), "凭据"),
 ]
 SECRET_FILENAMES = re.compile(
