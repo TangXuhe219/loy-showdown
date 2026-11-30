@@ -17,6 +17,7 @@
 <!-- 没有证据的 PR 视为未完成。至少给一项： -->
 
 - 单测 / 闸：`python -I tools/guards/run_gates.py` 结果
+- 引擎 / 契约类改动：附相关 crate 全量测试输出（如 `cargo test -p battle-core`；公开 CI 只跑可构建子集）
 - 车·站：`python tools/verify/plan.py --list` 中对应条目 + 判据 + 证据路径
 - 实机 / 线上：截图、日志路径、指标前后对比
 - 出包：`_loy_build/artifacts/...` 路径 + `BUILD_INFO.json` 的 commit
