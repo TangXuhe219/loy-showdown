@@ -220,15 +220,23 @@ BAN = re.compile(
     "|head_" "masked|nrc_" "pak|key_" "material|key" "Material",
     re.I,
 )
-INFRA = re.compile(
-    r"38\.190\.|100\.126\.226|100\.110\.44|BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY"
-)
-INFRA_SCRUB = [
-    (re.compile(r"38\.190\.\d{1,3}\.\d{1,3}"), "<server-ip>"),
-    (re.compile(r"100\.126\.226\.\d{1,3}"), "<tailscale-ip>"),
-    (re.compile(r"100\.110\.44\.\d{1,3}"), "<nas-ip>"),
-    (re.compile(r"root@[A-Za-z0-9._\-]+"), "<user>@<host>"),
-]
+# 基础设施标识（服务器 / Tailscale / NAS 地址段）**不随公开仓导出**：规则本体在
+# `deploy/infra_scrub.py`（deploy/ 属剥离面，git archive 不含）。此前内联在本文件里，
+# 随工具一起进了公开副本（基线遗留事故）。公开克隆没有该文件 ⇒ 退化为「永不命中」：
+# 公开副本不承担导出职责；私有侧若文件缺失则说明仓库不完整（调用方会报错）。
+def _load_infra_rules() -> tuple[re.Pattern[str], list[tuple[re.Pattern[str], str]]]:
+    path = Path(__file__).resolve().parents[2] / "deploy" / "infra_scrub.py"
+    if not path.is_file():
+        return re.compile(r"(?!x)x"), []
+    spec = importlib.util.spec_from_file_location("infra_scrub", path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"deploy/infra_scrub.py 无法加载：{path}")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.INFRA, mod.INFRA_SCRUB
+
+
+INFRA, INFRA_SCRUB = _load_infra_rules()
 SKIP_SCRUB_FILES = {"pnpm-lock.yaml", "check_public_tree.sh", "public_manifest.yaml"}
 
 
