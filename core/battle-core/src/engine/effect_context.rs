@@ -879,19 +879,6 @@ pub trait EffectContext {
     /// 对齐 Dart `state.usedAttackSkillThisTurn.contains(sideIdx)`。
     fn has_used_attack_skill_this_turn(&self, side: usize) -> bool;
 
-    /// 落雷入场标记：写入 pending_entry_bonus = true（入场当回合不叠加威力，
-    /// 下场时经 [Self::settle_skill_pending_entry_bonus] 结算）。
-    fn mark_skill_pending_entry_bonus(&mut self, side_idx: usize, skill_name: &str);
-
-    /// 落雷下场结算：pending_entry_bonus 为 true 时清除标记并按 power_delta
-    /// 累加威力，返回是否完成结算（无覆写/无标记时返回 false，不改状态）。
-    fn settle_skill_pending_entry_bonus(
-        &mut self,
-        side_idx: usize,
-        skill_name: &str,
-        power_delta: i32,
-    ) -> bool;
-
     // ── 复杂机制技能支持（阶段3.16 空壳技能修复批次）──
 
     /// 查询指定 side 本回合是否换人（砂石冲撞用）。
@@ -2640,34 +2627,6 @@ impl<'a> EffectContext for EngineContext<'a> {
 
     fn has_used_attack_skill_this_turn(&self, side: usize) -> bool {
         self.state.used_attack_skill_this_turn.contains(&side)
-    }
-
-    fn mark_skill_pending_entry_bonus(&mut self, side_idx: usize, skill_name: &str) {
-        let pet = &mut self.state.sides[side_idx].current_pet_mut();
-        let entry = pet
-            .skill_overrides
-            .entry(skill_name.to_string())
-            .or_insert_with(SkillOverride::new);
-        entry.pending_entry_bonus = true;
-    }
-
-    fn settle_skill_pending_entry_bonus(
-        &mut self,
-        side_idx: usize,
-        skill_name: &str,
-        power_delta: i32,
-    ) -> bool {
-        let pet = &mut self.state.sides[side_idx].current_pet_mut();
-        // 无覆写或无待结算标记，跳过（对齐 Dart onSwitchOut 判定）
-        let Some(entry) = pet.skill_overrides.get_mut(skill_name) else {
-            return false;
-        };
-        if !entry.pending_entry_bonus {
-            return false;
-        }
-        entry.pending_entry_bonus = false;
-        entry.power_delta += power_delta;
-        true
     }
 
     fn remove_all_positive_buffs(&mut self, side: usize) {
