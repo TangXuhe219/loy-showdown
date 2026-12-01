@@ -305,3 +305,40 @@ fn trait_channel_attribution_names_the_trait_and_counts_enemy_gain_layers() {
         ch.percent_delta
     );
 }
+
+#[test]
+fn magic_burst_uses_energy_table_and_drains_on_a_knockout() {
+    let engine = engine();
+    for (energy, ordinary_cost, expected_power, knockout) in [
+        (0, 0, 46, false),
+        (6, 2, 166, false),
+        (10, 0, 211, true),
+        (12, 0, 211, false),
+    ] {
+        let mut state = battle(
+            vec![skill("魔能爆", 1, ordinary_cost, "magical")],
+            vec![skill("待机", 0, 0, "status")],
+        );
+        state.sides[0].current_pet_mut().energy = energy;
+        if knockout {
+            state.sides[1].current_pet_mut().current_hp = 1;
+        }
+        engine.execute_pre_action(&mut state);
+        engine.execute_turn(&mut state, use_skill(0), use_skill(0));
+        let derivation = state.events.iter()
+            .find_map(|event| match event {
+                BattleEvent::Damage { skill_name, derivation, .. } if skill_name == "魔能爆" => {
+                    derivation.as_deref()
+                }
+                _ => None,
+            })
+            .expect("魔能爆应产生伤害推演");
+        assert_eq!(
+            derivation.inputs.base_power + derivation.inputs.fixed_power_delta,
+            expected_power,
+        );
+        assert_eq!(state.sides[0].current_pet().energy, 0);
+        assert_eq!(state.sides[0].current_pet().cumulative_energy_spent, energy);
+        assert_eq!(state.total_energy_spent, energy);
+    }
+}
