@@ -324,6 +324,9 @@ export interface BattlePetView {
   levelDownStacks?: number;
   trait_name: string | null;
   nature_name: string | null;
+  /** ★ ADR-442：咕噜球引擎键（normal/advanced/king/insulated/…；null = 未配置/未知）。
+   *  「契约的形状」速度项按球种取，速度线消费。旧产物缺省。 */
+  ball_type?: string | null;
   hp: number;
   max_hp: number;
   energy: number;

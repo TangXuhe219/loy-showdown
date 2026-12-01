@@ -1,22 +1,47 @@
-/* AI 军师页（ADR-206 D4 · B5）—— 令牌走 --ov-*。 */
+/* AI 军师页（ADR-436 D4 · 游戏锚定字号 + 推荐主卡 + 精简双列） */
 
 .ad-page {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 8px;
   min-height: 150px;
 }
 
-.ad-head {
+.ad-hero {
   display: flex;
   align-items: center;
-  gap: 6px;
-  font-size: 9.5px;
-  color: var(--ov-ink3);
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 9px 11px;
+  border-radius: 9px;
+  background: linear-gradient(135deg, rgba(90, 163, 240, 0.2), rgba(36, 51, 70, 0.85));
+  border: 1px solid rgba(90, 163, 240, 0.45);
 }
-.ad-title { color: var(--ov-ink2); }
-.ad-hint { color: var(--ov-ink3); }
-.ad-flex { flex: 1; }
+
+.ad-hero-act {
+  font-size: var(--ov-fs-hero);
+  font-weight: 800;
+  color: var(--ov-ink);
+  line-height: 1.25;
+}
+
+.ad-hero-rate {
+  font-size: var(--ov-fs-meta);
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(76, 201, 112, 0.16);
+  color: var(--ov-dmg-my);
+  font-variant-numeric: tabular-nums;
+}
+
+.ad-hero-r {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
 .ad-modes {
   display: inline-flex;
   border: 1px solid var(--ov-line);
@@ -27,20 +52,54 @@
   appearance: none;
   border: 0;
   background: transparent;
-  color: var(--ov-ink3);
+  color: var(--ov-ink2);
   font: inherit;
-  font-size: 9px;
-  padding: 2px 7px;
+  font-size: var(--ov-fs-meta);
+  padding: 3px 8px;
   cursor: pointer;
 }
 .ad-modes button + button { border-left: 1px solid var(--ov-line); }
-.ad-modes button.on { background: var(--ov-panel3); color: var(--ov-ink); }
+.ad-modes button.on { background: var(--ov-panel3); color: var(--ov-ink); font-weight: 600; }
 
-/* 双列：永远左右并排（不堆叠、不切 Tab） */
+.ad-pill-btn {
+  appearance: none;
+  border: 1px solid var(--ov-line);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--ov-ink2);
+  font: inherit;
+  font-size: var(--ov-fs-meta);
+  padding: 3px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.ad-pill-btn.on {
+  border-color: var(--ov-my);
+  background: rgba(90, 163, 240, 0.2);
+  color: #cfe6ff;
+  font-weight: 600;
+}
+
+.ad-starter-card {
+  background: var(--ov-panel2);
+  border: 1px solid var(--ov-line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ad-starter-title {
+  font-size: var(--ov-fs-sub);
+  font-weight: 700;
+  color: #8fc5ff;
+}
+.ad-starter-sec { margin-top: 2px; }
+
+/* 双列：左右并排 */
 .ad-cols {
   display: grid;
-  grid-template-columns: 1fr 1px 1fr;
-  gap: 8px;
+  grid-template-columns: minmax(0, 1fr) 1px minmax(0, 1fr);
+  gap: 10px;
   align-items: start;
 }
 .ad-divider {
@@ -49,30 +108,34 @@
   min-height: 60px;
 }
 
-.ad-col { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ad-col { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .ad-col-title {
-  font-size: 8.5px;
-  font-weight: 600;
-  color: var(--ov-ink3);
+  font-size: var(--ov-fs-meta);
+  font-weight: 700;
+  color: var(--ov-ink2);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   margin-bottom: 1px;
 }
-.ad-col-my .ad-col-title { color: var(--ov-my); }
-.ad-col-enemy .ad-col-title { color: var(--ov-en); }
+.ad-col-my .ad-col-title { color: #8ec5ff; }
+.ad-col-enemy .ad-col-title { color: #f69c9c; }
 
 .ad-row {
   display: flex;
   align-items: center;
-  gap: 4px;
-  font-size: 9px;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: var(--ov-panel2);
+  font-size: var(--ov-fs-sub);
   min-width: 0;
 }
 .ad-label {
   flex: 1;
   min-width: 0;
   color: var(--ov-ink);
+  font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -80,84 +143,67 @@
 .ad-rate {
   font-variant-numeric: tabular-nums;
   color: var(--ov-ink);
-  font-size: 9.5px;
+  font-size: var(--ov-fs-sub);
+  font-weight: 800;
+  flex-shrink: 0;
 }
-.ad-rate.dim { color: var(--ov-ink3); font-size: 9px; }
-.ad-delta { font-size: 8px; }
-.ad-delta.up { color: #2e9e5b; }
-.ad-delta.down { color: #d35048; }
+.ad-rate.dim { color: var(--ov-ink3); font-weight: 600; }
+.ad-delta { font-size: var(--ov-fs-meta); font-variant-numeric: tabular-nums; flex-shrink: 0; }
+.ad-delta.up { color: var(--ov-dmg-my); }
+.ad-delta.down { color: var(--ov-dmg-en); }
 .ad-best {
-  font-size: 7.5px;
-  color: var(--ov-ink3);
-  max-width: 52px;
+  font-size: var(--ov-fs-meta);
+  color: var(--ov-ink2);
+  max-width: 110px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-/* 文本区：指挥档一句结论 + 倾向条（每条带证据锚点）+ 风险 */
+.ad-more-btn {
+  align-self: center;
+  appearance: none;
+  border: 1px solid var(--ov-line);
+  background: transparent;
+  color: var(--ov-ink3);
+  font: inherit;
+  font-size: var(--ov-fs-meta);
+  padding: 2px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.ad-more-btn:hover { color: var(--ov-ink); border-color: var(--ov-ink3); }
+
+/* 极简倾向与风险 */
 .ad-text {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
   border-top: 1px dashed var(--ov-line);
-  padding-top: 4px;
+  padding-top: 6px;
 }
-.ad-line { font-size: 9.5px; color: var(--ov-ink2); line-height: 1.45; }
-.ad-line.strong { color: var(--ov-ink); font-weight: 500; }
+.ad-line { font-size: var(--ov-fs-sub); color: var(--ov-ink2); line-height: 1.45; }
+.ad-line.strong { color: var(--ov-ink); font-weight: 600; }
 .ad-line.dim { color: var(--ov-ink3); }
-.ad-line.risk { color: #d35048; }
+.ad-line.risk { color: var(--ov-dmg-en); font-weight: 600; }
 
-.ad-tend { display: flex; align-items: baseline; gap: 3px; font-size: 9px; color: var(--ov-ink2); }
+.ad-tend {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  font-size: var(--ov-fs-sub);
+  color: var(--ov-ink2);
+  line-height: 1.45;
+}
 .ad-dot { color: var(--ov-ink3); }
 .ad-tend-text {
   flex: 1;
   min-width: 0;
-  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-.ad-ev { color: var(--ov-ink3); font-size: 7.5px; white-space: nowrap; }
-
-/* 军师前提条（2026-11-13 局9）：先看前提再看结论 */
-.ad-premises {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 6px;
-  padding: 5px 8px;
-  border-bottom: 1px dashed var(--ov-line);
-  font-size: 10px;
-}
-.ad-prem {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 1px 6px;
-  border-radius: 999px;
-  border: 1px solid var(--ov-line);
-  color: var(--ov-ink2);
   white-space: nowrap;
 }
-.ad-prem i { font-style: normal; font-weight: 700; }
-.ad-prem-ok { border-color: #3f7a52; color: #8fd6a5; }
-.ad-prem-degraded { border-color: #8a6f22; color: #e6c76a; }
-.ad-prem-unknown { border-color: #7a3f3f; color: #e69a9a; }
 
-/* ★ ADR-369：战前分析常驻区（军师 tab；可折叠，开局生成、对局后保留可回看） */
-.ad-starter {
-  margin-top: 6px;
-  border-top: 1px dashed var(--ov-line);
-  padding-top: 4px;
+@container ov (max-width: 520px) {
+  .ad-best { max-width: 68px; }
 }
-.ad-starter-head {
-  cursor: pointer;
-  color: var(--ov-ink2);
-  font-size: 10px;
-  list-style: none;
-}
-.ad-starter-head::-webkit-details-marker { display: none; }
-.ad-starter-sec { margin-top: 3px; }
-/* ★ ADR-377 G27-5：折叠指示（默认收起，details[open] 时 ▸ 转 ▾） */
-.ad-starter[open] > .ad-starter-head::first-line { /* no-op 占位 */ }
-.ad-starter-head::before { content: '▸ '; color: var(--ov-ink3); }
-.ad-starter[open] .ad-starter-head::before { content: '▾ '; }

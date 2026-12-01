@@ -113,6 +113,11 @@ export default function AdvisorExplainSection({
   const [phase, setPhase] = useState<Phase>('idle');
   const [text, setText] = useState('');
   const [notice, setNotice] = useState('');
+  // ADR-436 D4（2026-12-01 用户拍板）：实时订阅模型档案，有配置 LLM 直接呈现模型解读，
+  // 未配置直接呈现「请先配置模型 API」+「前往配置」（必须置于所有早返回之前，严守 Rules of Hooks）。
+  const activeProfile = useAiAssistantStore(selectActiveProfile);
+  const profilesLoading = useAiAssistantStore((s) => s.profilesLoading);
+  const profilesError = useAiAssistantStore((s) => s.profilesError);
   // 军师模式三档（用户 2026-09-29：设置页显式切换，浮窗联动）——canonical 键
   // `assistant_advisor_mode`；storage 事件 + 2s 轮询双通道跟随设置页变更（跨窗同源）。
   const [mode, setMode] = useState<AdvisorMode>(() => readAdvisorMode());
@@ -230,11 +235,77 @@ export default function AdvisorExplainSection({
     });
   };
 
-  // 纯本地档：讲解区整体收起（只留一行提示 + 隐私边界消失 = 无上传通道）。
+  // ADR-436 D4：二态直白呈现——未配置模型 API 时给出简洁单行引导，点击直达主窗模型配置页。
+  const openModelSettings = () => {
+    void emit(EV_OVERLAY_USER_ACTION, {
+      json: JSON.stringify({ action: 'openModelSettings' }),
+    }).catch(() => {});
+  };
+
+  if (!activeProfile) {
+    return (
+      <div
+        data-testid="overlay_llm_unconfigured"
+        style={{
+          marginTop: 8,
+          padding: '8px 10px',
+          borderRadius: 9,
+          border: '1px solid var(--ov-line)',
+          background: 'rgba(255,255,255,0.04)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 10,
+          fontSize: 'var(--ov-fs-sub)',
+          color: 'var(--ov-ink2)',
+        }}
+      >
+        <span>
+          {profilesLoading
+            ? '正在检查模型 API 配置…'
+            : profilesError
+              ? '模型配置拉取失败，请检查登录或网络'
+              : '请先配置模型 API'}
+        </span>
+        {!profilesLoading && (
+          <button
+            type="button"
+            data-testid="overlay_llm_open_settings"
+            onClick={openModelSettings}
+            style={{
+              padding: '4px 10px',
+              borderRadius: 7,
+              border: '1px solid rgba(90,163,240,0.55)',
+              background: 'rgba(90,163,240,0.16)',
+              color: '#cde5ff',
+              fontSize: 'var(--ov-fs-meta)',
+              fontWeight: 600,
+              cursor: 'pointer',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            前往配置
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  // 纯本地档：已配置档案但用户主动选择了仅本地模式时给极简提示。
   if (mode === 'local') {
     return (
-      <div style={{ marginTop: 8, borderTop: '1px solid rgba(128,128,128,0.25)', paddingTop: 8 }}>
-        <div style={{ fontSize: 10, color: TEXT_DIM }}>{t('win_overlay_llm_local_mode_note')}</div>
+      <div
+        style={{
+          marginTop: 8,
+          padding: '7px 10px',
+          borderRadius: 9,
+          border: '1px solid var(--ov-line)',
+          background: 'rgba(255,255,255,0.03)',
+          fontSize: 'var(--ov-fs-meta)',
+          color: TEXT_DIM,
+        }}
+      >
+        {t('win_overlay_llm_local_mode_note')}
       </div>
     );
   }
@@ -352,38 +423,95 @@ export default function AdvisorExplainSection({
 
   const busy = phase === 'streaming';
   return (
-    <div style={{ marginTop: 8, borderTop: '1px solid rgba(128,128,128,0.25)', paddingTop: 8 }}>
-      <label style={{ fontSize: 11, color: 'inherit', display: 'flex', alignItems: 'center', gap: 4, marginBottom: 4 }}>
-        <input type="checkbox" checked={deep} onChange={toggleDeep} />
-        {t('win_overlay_llm_deep_toggle')}
-      </label>
-      {deep && (
-        <label style={{ fontSize: 11, color: 'inherit', display: 'flex', alignItems: 'center', gap: 4, marginBottom: 4, marginLeft: 14 }}>
-          <input type="checkbox" checked={prior} onChange={togglePrior} />
-          {t('win_overlay_llm_prior_toggle')}
-        </label>
-      )}
-      <div style={{ fontSize: 10, color: TEXT_DIM, marginTop: 4 }}>{t('win_overlay_llm_privacy_note')}</div>
-      <button
-        type="button"
-        onClick={() => {
-          void run();
-        }}
-        disabled={busy}
+    <div
+      data-testid="overlay_llm_configured"
+      style={{
+        marginTop: 8,
+        padding: '9px 11px',
+        borderRadius: 9,
+        border: '1px solid var(--ov-line)',
+        background: 'rgba(255,255,255,0.04)',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 6,
+      }}
+    >
+      <div
         style={{
-          fontSize: 12,
-          padding: '4px 10px',
-          borderRadius: 8,
-          border: 'none',
-          cursor: busy ? 'default' : 'pointer',
-          opacity: busy ? 0.6 : 1,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 8,
+          flexWrap: 'wrap',
         }}
       >
-        {busy ? t('win_overlay_llm_explain_streaming') : t('win_overlay_llm_explain')}
-      </button>
-      {notice && <div style={{ fontSize: 12, color: WARN, marginTop: 4 }}>{notice}</div>}
+        <span style={{ fontSize: 'var(--ov-fs-meta)', fontWeight: 700, color: '#9bc8ff' }}>
+          模型解读（{activeProfile.name || activeProfile.model}）
+        </span>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+          <label
+            style={{
+              fontSize: 'var(--ov-fs-meta)',
+              color: 'var(--ov-ink2)',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 4,
+              cursor: 'pointer',
+            }}
+            title={t('win_overlay_llm_privacy_note')}
+          >
+            <input type="checkbox" checked={deep} onChange={toggleDeep} />
+            深度
+          </label>
+          {deep && (
+            <label
+              style={{
+                fontSize: 'var(--ov-fs-meta)',
+                color: 'var(--ov-ink2)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4,
+                cursor: 'pointer',
+              }}
+            >
+              <input type="checkbox" checked={prior} onChange={togglePrior} />
+              先验
+            </label>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              void run();
+            }}
+            disabled={busy}
+            style={{
+              fontSize: 'var(--ov-fs-meta)',
+              fontWeight: 600,
+              padding: '3px 10px',
+              borderRadius: 7,
+              border: '1px solid rgba(90,163,240,0.45)',
+              background: 'rgba(90,163,240,0.16)',
+              color: '#cfe6ff',
+              cursor: busy ? 'default' : 'pointer',
+              opacity: busy ? 0.6 : 1,
+            }}
+          >
+            {busy ? t('win_overlay_llm_explain_streaming') : text ? '重跑' : t('win_overlay_llm_explain')}
+          </button>
+        </span>
+      </div>
+      {notice && (
+        <div style={{ fontSize: 'var(--ov-fs-meta)', color: WARN, lineHeight: 1.45 }}>{notice}</div>
+      )}
       {text && (
-        <div style={{ fontSize: 12, color: 'inherit', marginTop: 6, whiteSpace: 'pre-wrap' }}>
+        <div
+          style={{
+            fontSize: 'var(--ov-fs-sub)',
+            color: 'var(--ov-ink)',
+            lineHeight: 1.5,
+            whiteSpace: 'pre-wrap',
+          }}
+        >
           {text}
         </div>
       )}

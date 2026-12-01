@@ -1,5 +1,5 @@
 // @theme-fixed: 浮窗 HUD 固定深色视觉语境（压在游戏画面上，独立于应用主题；ADR-274 §3.3 overlay 组）
-import React from 'react';
+import React, { useState } from 'react';
 import type { AdvisorActionRow, AdvisorPageModel } from './pageModel';
 import './advisorPage.css';
 
@@ -38,115 +38,69 @@ export interface AdvisorPageProps {
 
 export function AdvisorPage(props: AdvisorPageProps): React.ReactElement {
   const { model } = props;
+  const [starterOpen, setStarterOpen] = useState(false);
+  const [showAllActions, setShowAllActions] = useState(false);
+
+  // ADR-436 D4 / CORR-UI-039：前提 4 徽章已整体迁入「诊断」页，实战主画面不再挂出，
+  // 聚焦「推荐主卡 + 左右双列 Top4 + 极简 1~2 行倾向」。
+  const topAction = model.myActions[0];
+  const heroHeadline = model.blocked
+    ? model.blocked.conclusion
+    : topAction
+      ? `推荐：${topAction.label}`
+      : model.briefing.conclusion;
+  const maxRows = showAllActions ? 20 : 4;
+  const hasMoreRows = model.myActions.length > 4 || model.enemyActions.length > 4;
+
   return (
     <div className="ad-page" data-testid="advisor_page">
-      {/* ★ 2026-11-13 局9：**前提条**（先呈现"基于什么"，再呈现结论）。
-          旧实现只给结论/或直接停发不说原因 ⇒ 用户无法判断建议是否可信。 */}
-      {props.premises && props.premises.length > 0 && (
-        <div className="ad-premises" data-testid="advisor_premises">
-          {props.premises.map((p) => (
-            <span key={p.key} className={`ad-prem ad-prem-${p.status}`} title={p.detail || ''}>
-              <i>{p.status === 'ok' ? '✓' : p.status === 'degraded' ? '△' : '?'}</i>
-              {p.label}
-            </span>
-          ))}
-        </div>
-      )}
-      <div className="ad-head">
-        <span className="ad-title">AI 军师</span>
-        {/* ★ ADR-423 D2：能力矩阵停发时不提示「双列胜率」（双列已整体不渲染）。 */}
-        {!model.blocked && (
-          <span className="ad-hint">
-            {model.enemyEstimated ? '敌列：暂无价值估算' : '双列同视角：我方胜率'}
-          </span>
+      {/* 顶置推荐主卡：1 秒扫清本回合首要动作 + 指挥/分析/战前轻量切换 */}
+      <div className="ad-hero" data-testid="advisor_conclusion">
+        <span className="ad-hero-act">{heroHeadline}</span>
+        {!model.blocked && topAction?.winRate != null && (
+          <span className="ad-hero-rate">{(topAction.winRate * 100).toFixed(0)}%</span>
         )}
-        <span className="ad-flex" />
-        <div className="ad-modes">
-          {(['command', 'analysis'] as const).map((m) => (
+        <div className="ad-hero-r">
+          <div className="ad-modes">
+            {(['command', 'analysis'] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                data-testid={`advisor_mode_${m}`}
+                className={props.mode === m ? 'on' : ''}
+                onClick={() => props.onModeChange(m)}
+              >
+                {m === 'command' ? '指挥' : '分析'}
+              </button>
+            ))}
+          </div>
+          {model.starterAnalysis && (
             <button
-              key={m}
-              data-testid={`advisor_mode_${m}`}
-              className={props.mode === m ? 'on' : ''}
-              onClick={() => props.onModeChange(m)}
+              type="button"
+              data-testid="advisor_starter_toggle"
+              className={`ad-pill-btn${starterOpen ? ' on' : ''}`}
+              onClick={() => setStarterOpen((v) => !v)}
+              title="查看开局战前分析摘要"
             >
-              {m === 'command' ? '指挥' : '分析'}
+              战前
             </button>
-          ))}
+          )}
         </div>
       </div>
 
-      {/* ★ ADR-423 D2：模式级停发 ⇒ 双列**整体不渲染**（不是空表 + 占位文案：空列仍会
-          暗示「有数据但没算完」，而真实原因是该模式没有回合流）。 */}
-      {!model.blocked && (
-        <div className="ad-cols">
-          <ActionColumn
-            title="我方 · 动作价值"
-            side="my"
-            rows={model.myActions}
-            empty="暂无建议"
-            showDelta
-          />
-          <div className="ad-divider" />
-          <ActionColumn
-            title={model.enemyEstimated ? '敌方 · 预测（无价值估算）' : '敌方 · 若这么做我方胜率'}
-            side="enemy"
-            rows={model.enemyActions}
-            empty="暂无预测"
-            showDelta={false}
-          />
-        </div>
-      )}
-
-      <div className="ad-text" data-testid="advisor_text">
-        {props.mode === 'analysis' ? (
-          <>
-            <div className="ad-line strong">{props.analysis.summary || '暂无局面总结'}</div>
-            {props.analysis.reason && <div className="ad-line">{props.analysis.reason}</div>}
-            {props.analysis.annotations.slice(0, 3).map((a) => (
-              <div className="ad-line dim" key={a}>· {a}</div>
-            ))}
-          </>
-        ) : (
-          <>
-            <div className="ad-line strong" data-testid="advisor_conclusion">
-              {model.blocked ? model.blocked.conclusion : model.briefing.conclusion}
-            </div>
-            {model.briefing.enemyTendencies.map((t, i) => (
-              <div className="ad-tend" key={`${t.text}-${i}`}>
-                <span className="ad-dot">·</span>
-                <span className="ad-tend-text">{t.text}</span>
-                {t.evidence.length > 0 && (
-                  <span className="ad-ev" title={t.evidence.join(' / ')}>
-                    〔{t.evidence[0].replace(/^模型输出：/, '').replace(/^协议账本：/, '')}〕
-                  </span>
-                )}
-              </div>
-            ))}
-            {model.briefing.risk && (
-              <div className="ad-line risk">风险：{model.briefing.risk}</div>
-            )}
-          </>
-        )}
-      </div>
-
-      {/* ★ ADR-369（用户拍板）：**战前分析常驻区**——开局生成、可随时展开查看、对局后
-          保留（主窗留存在本地仓，DTO 下发最新一条 + 历史摘要）。内容是先验假设，来源
-          随附（dataNotes），不是真值。 */}
-      {model.starterAnalysis && (
-        <details className="ad-starter" data-testid="advisor_starter_analysis">
-          {/* ★ ADR-377 G27-5（用户：「这个区域应该要可以折叠才对」）：默认收起，点击展开；
-              去掉 open —— 常驻区默认折叠省高度，要看再点。 */}
-          <summary className="ad-starter-head">
-            ▸ 战前分析 · {new Date(model.starterAnalysis.at).toLocaleString()} · {model.starterAnalysis.mySummary}
-            ｜{model.starterAnalysis.enemySummary}
+      {/* 战前分析按需展开（角部按钮触发，不再带长时间戳横插在正文中间） */}
+      {starterOpen && model.starterAnalysis && (
+        <div className="ad-starter-card" data-testid="advisor_starter_analysis">
+          <div className="ad-starter-title">
+            战前分析
             {model.starterAnalysis.recommendedSlot != null
               ? ` · 建议首发 ${model.starterAnalysis.recommendedSlot + 1} 号位`
               : ''}
-          </summary>
+          </div>
           {model.starterAnalysis.sections.map((s) => (
             <div className="ad-starter-sec" key={s.title}>
               <div className="ad-line strong">{s.title}</div>
-              {s.lines.map((l, i) => (
+              {s.lines.slice(0, 3).map((l, i) => (
                 <div className="ad-line dim" key={`${s.title}-${i}`}>
                   · {l}
                 </div>
@@ -156,20 +110,68 @@ export function AdvisorPage(props: AdvisorPageProps): React.ReactElement {
           {model.starterAnalysis.sections.length === 0 && (
             <div className="ad-line">{model.starterAnalysis.text}</div>
           )}
-          {model.starterAnalysis.dataNotes.length > 0 && (
-            <div className="ad-line dim">来源：{model.starterAnalysis.dataNotes.join('；')}</div>
-          )}
-          {model.starterAnalysis.history.length > 1 && (
-            <div className="ad-line dim">
-              历史：
-              {model.starterAnalysis.history
-                .slice(1, 5)
-                .map((h) => `${new Date(h.at).toLocaleString()}（${h.mySummary}/${h.enemySummary}）`)
-                .join(' · ')}
-            </div>
-          )}
-        </details>
+        </div>
       )}
+
+      {/* ADR-423 D2：模式级停发 ⇒ 双列整体不渲染 */}
+      {!model.blocked && (
+        <>
+          <div className="ad-cols">
+            <ActionColumn
+              title="我方动作（胜率）"
+              side="my"
+              rows={model.myActions.slice(0, maxRows)}
+              empty="暂无建议"
+              showDelta
+            />
+            <div className="ad-divider" />
+            <ActionColumn
+              title={model.enemyEstimated ? '敌方预测' : '敌方动作（我胜率/应对）'}
+              side="enemy"
+              rows={model.enemyActions.slice(0, maxRows)}
+              empty="暂无预测"
+              showDelta={false}
+            />
+          </div>
+          {hasMoreRows && (
+            <button
+              type="button"
+              className="ad-more-btn"
+              onClick={() => setShowAllActions((v) => !v)}
+            >
+              {showAllActions ? '只看前 4 项 ▴' : '展开全部动作 ▾'}
+            </button>
+          )}
+        </>
+      )}
+
+      <div className="ad-text" data-testid="advisor_text">
+        {props.mode === 'analysis' ? (
+          <>
+            <div className="ad-line strong">{props.analysis.summary || '暂无局面总结'}</div>
+            {props.analysis.reason && <div className="ad-line">{props.analysis.reason}</div>}
+            {props.analysis.annotations.slice(0, 2).map((a) => (
+              <div className="ad-line dim" key={a}>· {a}</div>
+            ))}
+          </>
+        ) : (
+          <>
+            {model.briefing.enemyTendencies.slice(0, 2).map((t, i) => (
+              <div
+                className="ad-tend"
+                key={`${t.text}-${i}`}
+                title={t.evidence.length > 0 ? `依据：${t.evidence.join(' / ')}` : undefined}
+              >
+                <span className="ad-dot">·</span>
+                <span className="ad-tend-text">{t.text}</span>
+              </div>
+            ))}
+            {model.briefing.risk && (
+              <div className="ad-line risk">风险：{model.briefing.risk}</div>
+            )}
+          </>
+        )}
+      </div>
     </div>
   );
 }

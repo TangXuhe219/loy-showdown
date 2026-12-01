@@ -87,16 +87,18 @@ test('渲染侧闸①：受击预估表只在非观战渲染（不得退回无�
   );
 });
 
-test('渲染侧闸②：数据缺口横幅在确认观战时不渲染', () => {
-  assert.match(
-    overlay,
-    /\{estimatesMode && gapLabels\.length > 0 &&/,
-    '「数据缺口：…」行必须带 estimatesMode 条件',
-  );
+test('渲染侧闸②：数据缺口横幅已整体迁入诊断页（主视图与观战态均不渲染）', () => {
+  // ADR-436 D4（2026-12-01 用户拍板）：顶栏数据缺口长句已从主视图彻底移除、收口至 DiagnosisPage，
+  // 且 DiagnosisPage 入口本身带 `!spectateMode` 门控 ⇒ 比旧「仅观战态隐藏」约束更强。
   assert.doesNotMatch(
     overlay,
-    /\{gapLabels\.length > 0 &&/,
-    '不得存在无模式判断的 gaps 横幅分支',
+    /data-testid="overlay_panel_gaps"/,
+    '主视图不得再渲染 overlay_panel_gaps 数据缺口横幅（须收口在 DiagnosisPage）',
+  );
+  assert.match(
+    overlay,
+    /diagOpen && !spectateMode/,
+    'DiagnosisPage 入口必须带 !spectateMode 门控',
   );
 });
 

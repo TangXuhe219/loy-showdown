@@ -77,6 +77,29 @@ impl Default for BallType {
     }
 }
 
+impl BallType {
+    /// 引擎键（与 `From<&str>` 同一词表；快照导出 / 预览入参用，2026-12-01 ADR-442）。
+    pub fn key(self) -> &'static str {
+        match self {
+            BallType::None => "none",
+            BallType::Normal => "normal",
+            BallType::Advanced => "advanced",
+            BallType::King => "king",
+            BallType::Beautiful => "beautiful",
+            BallType::Thermo => "thermo",
+            BallType::Photo => "photo",
+            BallType::Net => "net",
+            BallType::Insulated => "insulated",
+            BallType::SandWashing => "sandWashing",
+            BallType::Transform => "transform",
+            BallType::DarkStar => "darkStar",
+            BallType::Bellicose => "bellicose",
+            BallType::LightCatching => "lightCatching",
+            BallType::Prism => "prism",
+        }
+    }
+}
+
 impl From<&str> for BallType {
     /// 从字符串解析（前端/FFI 快照传入，取值与 Flutter `BallType.parse` 等价）：
     /// - null/空 → None

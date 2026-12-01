@@ -186,10 +186,19 @@ export function toWasmPetForm(
     .map(toSnapSkill);
   // B3（2026-10-27 · 审计 B3-1）：可学习技能池（夺目授予候选）——此前 wasm 快照无
   // skill_pool ⇒ 引擎池=携带 4 技，候选恒空（「进化后没有额外 3 技能」Web/Windows 根因）。
-  const skillPool = (form.skills ?? [])
-    .map((link) => skills.get(link.skillId))
-    .filter((s): s is SkillEntry => Boolean(s))
-    .map(toSnapSkill);
+  // ★ ADR-439 D3（2026-12-01）：`pets.json` 学习面 89.8% 形态整表重复（同一 skill link ×2）
+  // ⇒ 池内按 skill id 唯一化（否则引擎候选池与技能面出现同名重复）。
+  const skillPool = (() => {
+    const seen = new Set<number>();
+    const out: SkillEntry[] = [];
+    for (const link of form.skills ?? []) {
+      if (seen.has(link.skillId)) continue;
+      seen.add(link.skillId);
+      const s = skills.get(link.skillId);
+      if (s) out.push(s);
+    }
+    return out.map(toSnapSkill);
+  })();
   return {
     name: form.petName,
     types: [form.primaryType, form.secondaryType].filter((t): t is string => Boolean(t)),

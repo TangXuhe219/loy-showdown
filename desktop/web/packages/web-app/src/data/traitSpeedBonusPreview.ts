@@ -38,15 +38,25 @@ export function computeBonusSpeed(baseSpeed: number, bonus: TraitSpeedBonus): nu
 let warned = false;
 
 /**
- * 根据特性名获取速度加成预览条目（引擎 WASM 查询）。
+ * 根据特性名（可选：咕噜球）获取速度加成预览条目（引擎 WASM 查询）。
  * 返回空数组 = 该特性无速度加成（或 WASM 未就绪——此时告警一次）。
+ *
+ * ★ ADR-442（2026-12-01）：传 `ball` 时走引擎 `trait_speed_bonus_preview_for_ball`——
+ * 「契约的形状」的速度项取决于球种（normal/advanced/king +5/10/15%、insulated +50）；
+ * 未配置/未知球 ⇒ 空（不猜）。不传 `ball` 的旧调用方行为不变。
  */
-export function getTraitSpeedBonuses(traitName: string | null | undefined): TraitSpeedBonus[] {
+export function getTraitSpeedBonuses(
+  traitName: string | null | undefined,
+  ball?: string | null,
+): TraitSpeedBonus[] {
   if (!traitName) return [];
   const wasm = getCachedWasmModule('damage-core') as {
     trait_speed_bonus_preview?: (name: string) => string;
+    trait_speed_bonus_preview_for_ball?: (name: string, ball: string) => string;
   } | null;
-  const raw = wasm?.trait_speed_bonus_preview?.(traitName);
+  const raw = typeof ball === 'string' && wasm?.trait_speed_bonus_preview_for_ball
+    ? wasm.trait_speed_bonus_preview_for_ball(traitName, ball)
+    : wasm?.trait_speed_bonus_preview?.(traitName);
   if (raw == null) {
     if (!warned) {
       console.warn('[traitSpeedBonusPreview] WASM 未就绪，速度加成预览按无加成展示');

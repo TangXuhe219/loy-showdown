@@ -75,6 +75,7 @@ import { TrackEvents } from '@web/analytics/trackEvents.generated';
 import { isLeaderForm, loadPetCatalog, normalizeNameForLookup, type PetFormEntry } from '@web/data/petCatalog';
 import { loadSkillCatalog, type SkillEntry } from '@web/data/skillCatalog';
 import {
+  getFormTrainingRef,
   loadTrainingReferenceCached,
   usageSkillFaces,
   type TrainingReferenceData,
@@ -152,6 +153,7 @@ import {
   getProtocolSkillMeta,
   // ADR-260 单一真相：出战位显示优先读 Rust 仲裁快照（TS 侧 proto 只作补充）。
   getTruthActive,
+  getTruthSnapshotAt,
   protocolSkillsByPet,
   protocolSkillsByPetBySide,
   // ADR-257 D1：逐只协议携带面（PetData.f12 is_equipped）——「这一只」真值
@@ -185,6 +187,10 @@ import { sortByProtocolSlots } from './skillSlotComposition';
 // ★ ADR-404 G+H：技能条新增格（随机技候选 / 敌方愿力「威胁最高」/ 奉献消费方规则）——
 // 主窗适配层按「当前选中的精灵」装配，随镜像 DTO 下发。
 import { computeSkillStrip, type SkillStripExtras } from './assistantSkillStrip';
+import { remapQuickDamageBySlot } from './quickDamageSlots';
+import { commonBuildForEngineIdx, getEnemyCommonBySlot } from './enemyCommonBuild';
+import { chooseActiveName } from './activeTruthMerge';
+import { computeBonusSpeed, getTraitSpeedBonuses } from '@web/data/traitSpeedBonusPreview';
 // ADR-377 G27-6：愿力冲击 → 引擎伤害预览条目（索引优先 + 名字回落，纯函数可单测）
 import { pickWishStrikePreview } from './wishStrikePreview';
 // ADR-358：能耗偏差进自审计（展示已用协议真值；偏差本身留痕供离线统计）
@@ -447,6 +453,7 @@ function buildQuickDamage(
   const homeIdx = typeof snap.home_side_idx === 'number' ? snap.home_side_idx : 0;
   const engineSide = (side: 'my' | 'enemy'): number => (side === 'my' ? homeIdx : 1 - homeIdx);
   const out: QuickDamageMap = { my: {}, enemy: {} };
+  const enemySlotMap = getEngineSlotMap().enemy;
   /** 跳过原因计数（实机「满屏横线」时一行日志就能定位是哪个前提缺）。 */
   const skipped: Record<string, number> = {};
   const skip = (k: string): void => {
@@ -471,6 +478,20 @@ function buildQuickDamage(
       continue;
     }
     /**
+     * ★ 2026-12-01（ADR-441 / F2）：敌方六维优先用**常见配装**重算值（base + 个体 + 性格，
+     * `matchEnemyConfigs` 产物）。攻守两侧都换——用满个体/中性性格算「我方打敌方」会系统性
+     * 低估/高估。只进估算载荷（`battle_quick_damage`），不写回引擎真值态（CORR-BATTLE-052④）。
+     */
+    const commonAttacker =
+      side === 'enemy' ? commonBuildForEngineIdx('enemy', attackerIdx, enemySlotMap) : undefined;
+    const commonDefender =
+      other === 'enemy' ? commonBuildForEngineIdx('enemy', defenderIdx, enemySlotMap) : undefined;
+    const attackerStats = commonAttacker?.stats ?? attacker.stats;
+    const defenderStats = commonDefender?.stats ?? defender.stats;
+    const configNote = commonAttacker || commonDefender
+      ? '估算：敌方配置=常见配装（性格/个体）'
+      : '估算：配置按当前已知值（敌方性格/个体未定）';
+    /**
      * ★ 占位宠（`未知精灵N`，120HP/空技能面）**禁止**出估算——引擎给空面兜「撞击」，
      * 按它算出的数字是假真值（L1-019「错数字比没数字更贵」）。占位只说明「这只还没识别」，
      * 呈现层照旧显示「—」与识别缺口，不出数。
@@ -480,7 +501,7 @@ function buildQuickDamage(
       skip('placeholder');
       continue;
     }
-    if (!attacker.stats || !defender.stats) {
+    if (!attackerStats || !defenderStats) {
       skip('no_stats');
       continue;
     }
@@ -510,8 +531,8 @@ function buildQuickDamage(
       const rowName = typeof row.name === 'string' ? row.name : undefined;
       const h = quickHits(skillId, rowName);
       const payload = {
-        attacker: { ...attacker.stats, types: attacker.types ?? [] },
-        defender: { ...defender.stats, types: defender.types ?? [] },
+        attacker: { ...attackerStats, types: attacker.types ?? [] },
+        defender: { ...defenderStats, types: defender.types ?? [] },
         skill: { power, category, ...(element ? { element } : {}), hits: h.hits },
         attacker_level: attacker.battleLevel ?? attacker.level ?? 60,
         // 统一口径：用 spec 六维（pet.stats）+ **协议能力等级**重建，双方对称；
@@ -529,7 +550,7 @@ function buildQuickDamage(
           magic_defense: protocolStageOf(other, defender.name, '魔防'),
         },
         assumptions: [
-          '估算：配置按当前已知值（敌方性格/个体未定）',
+          configNote,
           '未计特性与天气',
           ...(h.assumed ? [`连击按图鉴上限 ${h.hits} 段（实际可能更少）`] : []),
         ],
@@ -558,8 +579,8 @@ function buildQuickDamage(
         if (!nm || power <= 0 || (category !== 'physical' && category !== 'magical')) continue;
         const h = quickHits(undefined, face?.name ?? nm);
         const payload = {
-          attacker: { ...attacker.stats, types: attacker.types ?? [] },
-          defender: { ...defender.stats, types: defender.types ?? [] },
+          attacker: { ...attackerStats, types: attacker.types ?? [] },
+          defender: { ...defenderStats, types: defender.types ?? [] },
           skill: {
             power,
             category,
@@ -596,6 +617,59 @@ function buildQuickDamage(
       }
     } catch {
       /* 使用率面不可用 ⇒ 不出估算（不猜） */
+    }
+    /**
+     * ★ 2026-12-01（ADR-441 / F2）：常见配装技能面逐条估算——使用率面缺席（BWIKI 无样本/
+     * L1 队伍模板才有）时，用 `matchEnemyConfigs` 的技能名补候选格数字。只读、标「估算」，
+     * 不写引擎真值态（CORR-BATTLE-052④）。按名去重，已由板行/使用率算过的不重复。
+     */
+    if (commonAttacker && commonAttacker.skills.length > 0) {
+      const boardNameKeys = new Set(
+        Object.keys(perSlot.byId).map((k) => canonSkillName(k)).filter(Boolean),
+      );
+      for (const face of commonAttacker.skills.slice(0, 8)) {
+        const nm = canonSkillName(face.name);
+        const category = String(face.category ?? '');
+        if (!nm || face.power <= 0 || (category !== 'physical' && category !== 'magical')) continue;
+        if (perSlot.byName[nm] || boardNameKeys.has(nm)) continue;
+        const h = quickHits(undefined, face.name);
+        const payload = {
+          attacker: { ...attackerStats, types: attacker.types ?? [] },
+          defender: { ...defenderStats, types: defender.types ?? [] },
+          skill: {
+            power: face.power,
+            category,
+            ...(face.type ? { element: face.type } : {}),
+            hits: h.hits,
+          },
+          attacker_level: attacker.battleLevel ?? attacker.level ?? 60,
+          attacker_stages: {
+            attack: protocolStageOf(side, attacker.name, '物攻'),
+            magic_attack: protocolStageOf(side, attacker.name, '魔攻'),
+            defense: 0,
+            magic_defense: 0,
+          },
+          defender_stages: {
+            attack: 0,
+            magic_attack: 0,
+            defense: protocolStageOf(other, defender.name, '物防'),
+            magic_defense: protocolStageOf(other, defender.name, '魔防'),
+          },
+          assumptions: [
+            '估算：技能面来自常见配装（未观测携带）',
+            '未计特性与天气',
+            ...(h.assumed ? [`连击按图鉴上限 ${h.hits} 段（实际可能更少）`] : []),
+          ],
+        };
+        const res = battleQuickDamage(JSON.stringify(payload));
+        if (!res?.ok || typeof res.total_damage !== 'number') continue;
+        perSlot.byName[nm] = {
+          damage: typeof res.damage === 'number' ? res.damage : res.total_damage,
+          totalDamage: res.total_damage,
+          hpPercent: typeof res.hp_percent === 'number' ? res.hp_percent : 0,
+          assumptions: Array.isArray(res.assumptions) ? res.assumptions : [],
+        };
+      }
     }
     if (Object.keys(perSlot.byId).length + Object.keys(perSlot.byName).length > 0) {
       out[side][String(attackerIdx)] = perSlot;
@@ -677,6 +751,8 @@ import type { BenchEntryPreviews } from '../overlay/pageModel';
 import {
   describeDevotionHit,
   sideDevotionHit,
+  sideDevotionHitByCommonSkills,
+  topCommonSkillNames,
   type DevotionRelatedNames,
 } from './devotionRelevance';
 
@@ -706,6 +782,16 @@ export interface OverlaySpeedRow {
   uncertain: boolean;
   /** 依据（如「区间已收窄 104~120（信念 3 解）」）。 */
   obsBasis: string | null;
+  /** ★ 2026-12-01（ADR-441 / E2）：特性速度加成（主值+有效值两段；排序用有效值）。 */
+  myTraitName?: string;
+  mySpeedBonus?: number;
+  mySpeedEffective?: number;
+  enemyTraitName?: string;
+  enemyTraitBonusText?: string;
+  enemyTheoryMinEffective?: number;
+  enemyTheoryMaxEffective?: number;
+  enemyObsMinEffective?: number;
+  enemyObsMaxEffective?: number;
 }
 
 export interface OverlaySpeedPage {
@@ -1324,6 +1410,8 @@ export interface OverlayBattleState {
     usageSkillsBySide?: { my: UsageSideFaces; enemy: UsageSideFaces };
     /** 2026-10-19：使用率剩余候选（高威胁攻击 + 防御，最多 3；不冒充携带）。 */
     candidateSkillsBySide?: { my: UsageSideFaces; enemy: UsageSideFaces };
+    /** ★ 2026-12-01（ADR-441 / F2）：敌方常见配装技能名（按名单名；候选格呈现，不冒充携带）。 */
+    commonSkillsBySide?: { enemy: Record<string, string[]> };
     /** ADR-105：逐宠协议血量（petCard 协议叠加；键=精灵名）。 */
     hpByName?: Record<string, { hp: number; hpMax: number }>;
     /** ADR-105：逐宠协议能量（et=1 f26 终值）。 */
@@ -1997,6 +2085,19 @@ void (async () => {
  * 当前名单的逐宠使用率技能面（主窗同步计算；数据未就绪/无使用率命中 → 空表）。
  * 口径见 `usageSkillFaces`：前 4 = 携带样本计数前 4；候选 = 剩余 3（高威力攻击 + 防御）。
  */
+/**
+ * ★ 2026-12-01（ADR-441 / F2）：敌方常见配装技能名（按名单名）。仅作候选面呈现依据；
+ * 空配置/空技能面 ⇒ 不出键（浮窗回落「无使用率数据」的诚实空态）。
+ */
+function commonSkillsBySideForDto(): { enemy: Record<string, string[]> } {
+  const enemy: Record<string, string[]> = {};
+  for (const cfg of getEnemyCommonBySlot().values()) {
+    if (!cfg.name || cfg.skills.length === 0) continue;
+    enemy[cfg.name] = cfg.skills.map((s) => s.name);
+  }
+  return { enemy };
+}
+
 function usageFacesForDto(): typeof usageFacesCache {
   if (!usageTrainingData || !usageFormByKey || !usageFormByPet || !usageSkillMap) {
     return usageFacesCache;
@@ -2553,6 +2654,37 @@ function devotionRelevanceFields(
 }
 
 /**
+ * ★ 用户口径（2026-12-01）：**敌方**奉献面板按「敌方 6 只的常见技能前 10 是否含奉献
+ * 消费技（啃咬 / 虫群）」判定——不再用学习面「可能携带」（那样敌方几乎恒亮空区）。
+ *
+ * 数据源 = 训练参考 `scenes.pvp.skills`（携带样本计数，DBT-DATA-019）；名单 = 引擎
+ * `devotionConsumers`（L1-018 不自备字面量）。数据未就绪 ⇒ 不发键（不显示，不猜）。
+ */
+function enemyDevotionRelevanceByCommonSkills(
+  roster: Array<{ name: string; speciesName?: string; form?: string }>,
+): { devotionRelevant?: boolean; devotionSource?: string } {
+  ensureDevotionIndex();
+  const consumers = devotionNames?.consumers ?? [];
+  if (consumers.length === 0 || !usageTrainingData) return {};
+  const pets = roster.map((r) => {
+    const petKey = bareName((r.speciesName ?? r.name) || r.name);
+    const formName = r.form ?? '';
+    const form =
+      (formName ? usageFormByKey?.get(`${petKey}|${bareName(formName)}`) : undefined)
+      ?? usageFormByPet?.get(petKey)
+      ?? usageFormByPet?.get(bareName(r.name));
+    if (!form) return { pet: r.name, commonSkills: [] };
+    const ref = getFormTrainingRef(usageTrainingData, form);
+    return {
+      pet: r.name,
+      commonSkills: topCommonSkillNames(ref?.scenes?.pvp?.skills ?? [], 10),
+    };
+  });
+  const hit = sideDevotionHitByCommonSkills(pets, consumers.map((c) => c.name));
+  return hit ? { devotionRelevant: true, devotionSource: `常见技能前10「${hit.name}」` } : {};
+}
+
+/**
  * ★ ADR-423 D1：技能项的实际伤害字段（协议 et=4 直读；无观测 ⇒ 不出现该键）。
  *
  * 只做形状转换（去掉 skillId/actorSlot 等账本内部字段）：数值本身由 Rust 单源聚合，
@@ -2655,7 +2787,16 @@ function buildSide(
   // 口径（CORR-BATTLE-052③ 补齐）：**出战名只认协议真值**；协议没给就空态（待判定），
   // 不再用引擎/名单槽/旧败血启发式补——那些都是推断，会把别的宠当场上。
   const rustActiveName = getTruthActive(sideKey) ?? '';
-  const protoActiveName = rustActiveName || proto?.activeName || '';
+  // ★ 2026-12-01（ADR-441 / C2）：TS 协议观察**晚于** Rust 快照读取 ⇒ 以 TS 为准。
+  // 旧实现无条件 `rust || ts`，Rust 快照轮询慢 ⇒ 活宠换人面板滞后 3–7s（本局 12:17:50→57）。
+  // 视觉补写不写时间戳（L1-020），死亡名两侧都不上屏（isDead 在合并里判）。
+  const protoActiveName = chooseActiveName({
+    rustName: rustActiveName,
+    tsName: proto?.activeName ?? '',
+    tsObservedAt: proto?.activeObservedAt ?? 0,
+    rustSnapshotAt: getTruthSnapshotAt(),
+    isDead: (nm) => isProtocolPetDead(sideKey, nm),
+  });
   // 2026-10-19（用户实机：化茧免疫后不萌化 / 赤子之心萌化&永久减能不上屏）：
   // 萌化由引擎 `add_moe_stacks` 执行退化（spec.name/六维/maxHp 全变），协议名单
   // 仍是原形态名。此处透传引擎真身与效果层，显示层在 moe>0 时优先
@@ -3072,15 +3213,18 @@ function buildSide(
       const chosen = protoDev && Object.keys(protoDev).length > 0 ? protoDev : side?.devotions;
       return chosen && Object.keys(chosen).length > 0 ? { devotions: { ...chosen } } : {};
     })(),
-    // ★ ADR-404 D：该侧是否与奉献相关（引擎名单 × 图鉴学习面/特性 × 出战位已观测技能面）。
-    // 协议技能面是显示名（可能带「应对！」/「（X系）」修饰）⇒ 先归一到引擎名再比对。
-    ...devotionRelevanceFields(
-      roster,
-      resolvedActiveName,
-      [...(pet?.skills ?? []).map((sk) => sk.name), ...(proto?.skills ?? []).map((sk) => sk.name)].map(
-        (n) => protocolSkillNameToEngine(n),
-      ),
-    ),
+    // ★ ADR-404 D + 用户口径（2026-12-01）：我方按「携带/特性/学习面」判定；**敌方**按
+    // 「6 只的常见技能前 10 是否含奉献消费技（啃咬/虫群）」判定——学习面几乎人人可学，
+    // 用它会让敌方常驻空奉献区。
+    ...(sideKey === 'enemy'
+      ? enemyDevotionRelevanceByCommonSkills(roster)
+      : devotionRelevanceFields(
+          roster,
+          resolvedActiveName,
+          [...(pet?.skills ?? []).map((sk) => sk.name), ...(proto?.skills ?? []).map((sk) => sk.name)].map(
+            (n) => protocolSkillNameToEngine(n),
+          ),
+        )),
     // 第 5 条（2026-10-13 用户反馈）：敌方性格/个体推算（ADR-097 P2 信念解区间；我方已知不推算）。
     ...(sideKey === 'enemy' ? { belief: enemyBeliefForDisplay(), beliefsBySlot: enemyBeliefsBySlot() } : {}),
     // V42d：协议出战簇名 > 协议名单**互校**后的引擎名（消「圣火迪莫」类视觉错形）> 引擎原值
@@ -3089,7 +3233,13 @@ function buildSide(
     activeName: resolvedActiveName,
     // ★ 2026-11-28：**出战槽（0 基）随 DTO 下发**——浮窗跟随换人/推断页取当前对不再靠
     // 名字匹配（昵称/物种/形态三套命名空间；敌方换人后名字未归一时恒 -1 ⇒ 不跟随的根因）。
-    ...(typeof proto?.activeSlot === 'number' && proto.activeSlot >= 0
+    // ★ 2026-12-01（实机 12:18:29 阵亡后到 12:18:43 仍「实显 敌=恶魔狼(技5 命0)」）：
+    // **阵亡槽不得作为显示焦点下发**——`clearStaleActiveOnDeath` 只清 activeName，slot 会
+    // 留到下一只被观测（3–12s）；推断页优先信 activeSlot ⇒ 焦点/技能面钉在尸体上。
+    // 引擎侧 current_idx 的阵亡回合保留由注入载荷负责（回放不变量），这里只收显示面。
+    ...(typeof proto?.activeSlot === 'number'
+      && proto.activeSlot >= 0
+      && roster[proto.activeSlot]?.fainted !== true
       ? { activeSlot: proto.activeSlot }
       : {}),
     // ★ ADR-364：出战名的物种桥（昵称「罗隐」→ 图鉴「翠顶夫人」）——浮窗按它与
@@ -3518,6 +3668,9 @@ function protocolTruthBlock(
     petEvolutionAliasesBySide,
     usageSkillsBySide: usageFaces.usage,
     candidateSkillsBySide: usageFaces.candidates,
+    // ★ 2026-12-01（ADR-441 / F2）：敌方常见配装技能名（按名单名下发）——浮窗作**候选格**
+    // 呈现（标「常见配装·未观测」）；数字来自主窗薄预估（byName），不写引擎真值态。
+    commonSkillsBySide: commonSkillsBySideForDto(),
     // ADR-206 D7 第一级：只有达样本闸的才下发（阈值以下必须在视图侧回落，L1-019）。
     ...(skillUsageForActive && skillUsageForActive.sufficient
       ? {
@@ -4049,6 +4202,32 @@ function buildSpeedPage(snap: BattleSnapshot): OverlaySpeedPage | null {
   if (!mine && !theirs) return null;
   const myPets = snap.sides[homeIdx]?.pets ?? [];
   const enemyPets = snap.sides[1 - homeIdx]?.pets ?? [];
+  /**
+   * ★ 2026-12-01（ADR-441 / E2）：特性速度加成。数值单源 = 引擎 WASM
+   * `trait_speed_bonus_preview`（`traitSpeedBonusPreview.ts` 只算式不持表）。
+   * 速度线此前主值口径不含特性 ⇒ 用户「迪莫特性加攻防速，速度线没变化」。
+   * 现按「主值（配置）+ 含特性有效值」两段给：排序用有效值，显示主值+`+N`。
+   */
+  const traitDelta = (
+    traitName: string | null | undefined,
+    base: number,
+    ball: string | null | undefined,
+  ): { delta: number; text: string; name: string } | null => {
+    if (!traitName || base <= 0) return null;
+    // ★ ADR-442：带球种查询——「契约的形状」按球取档；未知/未配置 ⇒ 空（不猜）。
+    const bonuses = getTraitSpeedBonuses(traitName, ball ?? '');
+    if (bonuses.length === 0) return null;
+    let delta = 0;
+    const parts: string[] = [];
+    for (const b of bonuses) {
+      delta += computeBonusSpeed(base, b);
+      const pct = b.type === 'multiplier'
+        ? Math.round((b.multiplier ?? 0) * b.stacks * 100)
+        : null;
+      parts.push(pct != null ? `+${pct}%` : `+${(b.flatValue ?? 0) * b.stacks}`);
+    }
+    return { delta, text: parts.join('·'), name: traitName };
+  };
   const count = Math.max(mine?.length ?? 0, theirs?.length ?? 0, myPets.length, enemyPets.length);
   const rows: OverlaySpeedRow[] = [];
   for (let i = 0; i < count && i < 6; i += 1) {
@@ -4071,6 +4250,18 @@ function buildSpeedPage(snap: BattleSnapshot): OverlaySpeedPage | null {
         : theoryMax > 0
           ? `理论 ${theoryMin}~${theoryMax}`
           : null;
+    // 特性来源：速度行名命中的引擎宠（名字对不上时按同槽兜底）。
+    const myPetForTrait = myPets.find((p) => m?.name && p.name === m.name) ?? myPets[i];
+    const enemyPetForTrait = enemyPets.find((p) => e?.name && p.name === e.name) ?? enemyPets[i];
+    const myTrait = traitDelta(myPetForTrait?.trait_name, mySpeed ?? 0, myPetForTrait?.ball_type);
+    const enemyTraitMin = traitDelta(enemyPetForTrait?.trait_name, theoryMin, enemyPetForTrait?.ball_type);
+    const enemyTraitMax = traitDelta(enemyPetForTrait?.trait_name, theoryMax, enemyPetForTrait?.ball_type);
+    const enemyTraitObsMin = obsMin != null
+      ? traitDelta(enemyPetForTrait?.trait_name, obsMin, enemyPetForTrait?.ball_type)
+      : null;
+    const enemyTraitObsMax = obsMax != null
+      ? traitDelta(enemyPetForTrait?.trait_name, obsMax, enemyPetForTrait?.ball_type)
+      : null;
     rows.push({
       myIdx: i,
       enemyIdx: i,
@@ -4083,6 +4274,27 @@ function buildSpeedPage(snap: BattleSnapshot): OverlaySpeedPage | null {
       enemyObsMax: obsMax,
       uncertain,
       obsBasis: basis,
+      ...(myTrait
+        ? {
+            myTraitName: myTrait.name,
+            mySpeedBonus: myTrait.delta,
+            mySpeedEffective: (mySpeed ?? 0) + myTrait.delta,
+          }
+        : {}),
+      ...(enemyTraitMax
+        ? {
+            enemyTraitName: enemyTraitMax.name,
+            enemyTraitBonusText: enemyTraitMax.text,
+            enemyTheoryMinEffective: theoryMin + (enemyTraitMin?.delta ?? 0),
+            enemyTheoryMaxEffective: theoryMax + (enemyTraitMax.delta ?? 0),
+            ...(obsMin != null && enemyTraitObsMin
+              ? { enemyObsMinEffective: obsMin + enemyTraitObsMin.delta }
+              : {}),
+            ...(obsMax != null && enemyTraitObsMax
+              ? { enemyObsMaxEffective: obsMax + enemyTraitObsMax.delta }
+              : {}),
+          }
+        : {}),
     });
   }
   if (rows.length === 0) return null;
@@ -4125,6 +4337,8 @@ function setStripFocusPin(side: 'my' | 'enemy', slot: number | null): void {
     slot != null && Number.isInteger(slot) && slot >= 1 && slot <= 6 ? slot : null;
   if (stripFocusPins[side] === v) return;
   stripFocusPins[side] = v;
+  // ★ ADR-442 诊断：推断页选中回流是否到达、值是多少（换人后「—」定因用）。
+  diagLog('skill-panel', `[strip-focus] ${side} pin=${v ?? 'null'}（推断页选中回流）`);
   pushCurrent();
 }
 
@@ -4299,7 +4513,9 @@ function buildPanelSnapshotAttach(
     const engineSideIdx = sideKey === 'my' ? homeIdx : 1 - homeIdx;
     const fieldPets = sidesPets[engineSideIdx]?.pets ?? [];
     return names.map((name, i): Record<string, unknown> => {
-      const isActive = truthActiveSlot === i;
+      // ★ 2026-12-01：阵亡槽不得再标 onField——死亡到补位之间是**诚实空态**，
+      // 不能让焦点环/速度线继续跟随尸体（activeSlot 本身仍留着给引擎注入用）。
+      const isActive = truthActiveSlot === i && mirror.roster?.[i]?.fainted !== true;
       const hpTruth = name ? hpByName[name] : undefined;
       // 出战槽 HP = 镜像合并值（协议 > 引擎 > 人工纠偏——与面板当前显示同源，仅拼串
       // 下沉）；替补槽 = 协议逐宠真值（缺席 ⇒ 不带键 = unknown，不猜）。
@@ -4646,7 +4862,9 @@ export function snapshotToMirrorJson(snap: BattleSnapshot): string | null {  if 
     enemy: stripFocusOf(snap, 'enemy', stripFocusPins.enemy),
   };
   // ★ ADR-423 P0.5：薄预估（选中对 × 板行；引擎真值预估缺席时的兜底，只读展示）。
-  const quickDamage = buildQuickDamage(snap, stripFocus);
+  // ★ 2026-12-01：产出键 = **引擎下标**，浮窗按**名单槽**读（首发旋转后两者不同空间）
+  // ⇒ DTO 出口单点换算成名单槽键（`quickDamageSlots.ts`），否则每卡读的是另一只宠的估算。
+  const quickDamage = remapQuickDamageBySlot(buildQuickDamage(snap, stripFocus), getEngineSlotMap());
   const strip = computeSkillStrip(snap, {
     my: stripFocus.my.idx,
     enemy: stripFocus.enemy.idx,
@@ -4829,9 +5047,12 @@ export function snapshotToMirrorJson(snap: BattleSnapshot): string | null {  if 
   {
     const alive = (s: OverlaySideState) =>
       `${s.activeName || '-'}@${Math.round(s.hp)}/${Math.round(s.hpMax)} 技${s.skills.length} 亡${s.roster.filter((r) => r.fainted).length}/${s.roster.length} 命${s.aliveCount}`;
+    const homeIdxLog = typeof snap.home_side_idx === 'number' ? snap.home_side_idx : 0;
     diagLog(
       'panel',
-      `战斗卡[引擎] 回合${dto.turn} ${phase} 我(${alive(dto.my)}) 敌(${alive(dto.enemy)}) 速度线${speedLine.length}点 军师${advice.summary ? '在' : advice.thinking ? '算' : '空'}`,
+      `战斗卡[引擎] 回合${dto.turn} ${phase} 我(${alive(dto.my)}) 敌(${alive(dto.enemy)}) 速度线${speedLine.length}点 军师${advice.summary ? '在' : advice.thinking ? '算' : '空'}`
+        // ★ ADR-442 诊断：引擎**内部**出战下标（与 DTO 的协议出战名是两套；换人卡死时这里先露馅）。
+        + ` 引擎位 我=${snap.sides[homeIdxLog]?.current_idx ?? '-'}/敌=${snap.sides[1 - homeIdxLog]?.current_idx ?? '-'}`,
     );
     // F-47 面板黑匣子（用户口径 2026-10-08：「面板上任何一个东西动了，都要快照一下……应当
     // 消费什么，和实际显示什么都要有」）：每次**内容变化**的推送（pushBattleStateCoalesced
@@ -5199,6 +5420,14 @@ export function pushProtocolOnlyBattleState(reason: string): void {
       // ADR-114 A2：降级快照侧无 creature 动态栏数据（不猜）。
       wishReplacement: null,
       roster,
+      // ★ 2026-12-01：协议专用卡同样带协议奉献聚合（此前缺此键 ⇒ 引擎未镜像时
+      // 芯片恒 0，用户观感「奉献不叠加」；与引擎路径同源单点）。
+      ...(() => {
+        const dev = getProtocolDevotionsBySide()?.[side];
+        return dev && Object.keys(dev).length > 0 ? { devotions: { ...dev } } : {};
+      })(),
+      // 敌方奉献区按「常见技能前 10 含啃咬/虫群」判定（与引擎路径同口径）。
+      ...(side === 'enemy' ? enemyDevotionRelevanceByCommonSkills(roster) : {}),
     };
   };
   // 速度线：引擎速度真值缺席 ⇒ 图鉴种族值区间（V42e 同口径：区间=结构推算非近似）。
@@ -6200,6 +6429,21 @@ export function handleOverlayUserAction(payload: string): void {
           diagLog('panel', `[LLM讲解·取数] 主窗组装失败：${String(e)}`);
           reply(false);
         }
+      }
+      break;
+    }
+    case 'openModelSettings': {
+      // ADR-436 D4：浮窗 LLM 区未配置模型 API 时点击「前往配置」→ 唤起主窗并直达模型配置页。
+      void import('@tauri-apps/api/window')
+        .then(async ({ getCurrentWindow }) => {
+          const w = getCurrentWindow();
+          await w.unminimize().catch(() => {});
+          await w.show().catch(() => {});
+          await w.setFocus().catch(() => {});
+        })
+        .catch(() => {});
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('loy:main-navigate', { detail: '/ai-assistant/models' }));
       }
       break;
     }

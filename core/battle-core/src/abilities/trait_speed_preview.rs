@@ -22,7 +22,7 @@ use serde::Serialize;
 /// 单条速度加成预览（`kind`：
 /// `flat` = 固定值 `flat_value` × `stacks`；
 /// `multiplier` = 基础速度 × `multiplier` × `stacks`）。
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct TraitSpeedBonusEntry {
     pub trait_name: &'static str,
     pub kind: &'static str,
@@ -32,6 +32,43 @@ pub struct TraitSpeedBonusEntry {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub multiplier: Option<f64>,
     pub description: &'static str,
+}
+
+/// 按咕噜球过滤的速度加成预览（ADR-442：契约的形状的速度项取决于球种）。
+///
+/// 背景（2026-12-01 实机）：`trait_speed_bonus_preview("契约的形状")` 恒返回「绝缘球+50」，
+/// 但游戏规则是**以捕捉时使用的咕噜球为准**——队伍未配置咕噜球时该特性不触发
+/// （`qi_yue_de_xing_zhuang_trait.rs` 同口径：`BallType::None` ⇒ return + 日志）。
+/// 速度线/排行这类非对局查询必须带球种，否则会把「未配置」显示成 +50。
+///
+/// - 非球种相关特性：与 [trait_speed_bonus_preview] 完全同表（球种无影响）；
+/// - 契约的形状：`ball` = 引擎键（normal/advanced/king/insulated）；
+///   未配置/未知/无速度项的球 ⇒ **空**（不猜）；棱镜球实际是随机球减半，预览无法确定 ⇒ 空。
+pub fn trait_speed_bonus_preview_for_ball(
+    trait_name: &str,
+    ball: &str,
+) -> Vec<TraitSpeedBonusEntry> {
+    if trait_name != "契约的形状" {
+        return trait_speed_bonus_preview(trait_name);
+    }
+    use crate::models::ball_type::BallType;
+    let entry = |kind: &'static str, flat: Option<i32>, mult: Option<f64>, desc: &'static str| {
+        TraitSpeedBonusEntry {
+            trait_name: "契约的形状",
+            kind,
+            stacks: 1,
+            flat_value: flat,
+            multiplier: mult,
+            description: desc,
+        }
+    };
+    match BallType::from(ball) {
+        BallType::Normal => vec![entry("multiplier", None, Some(0.05), "普通球+5%")],
+        BallType::Advanced => vec![entry("multiplier", None, Some(0.10), "高级球+10%")],
+        BallType::King => vec![entry("multiplier", None, Some(0.15), "国王球+15%")],
+        BallType::Insulated => vec![entry("flat", Some(50), None, "绝缘球+50")],
+        _ => Vec::new(),
+    }
 }
 
 /// 查询特性速度加成预览条目（顺序即 UI 展示顺序，通常从低到高）。
@@ -147,5 +184,30 @@ mod tests {
         for name in ["最好的伙伴", "裁决", "滋养", "点燃", "净化"] {
             assert_eq!(trait_speed_bonus_preview(name)[0].multiplier, Some(0.2));
         }
+    }
+
+    /// ADR-442：契约的形状按球种取速度项；未配置/未知球 ⇒ 空（不猜）。
+    #[test]
+    fn contract_trait_speed_depends_on_ball() {
+        let ins = trait_speed_bonus_preview_for_ball("契约的形状", "insulated");
+        assert_eq!(ins.len(), 1);
+        assert_eq!(ins[0].flat_value, Some(50));
+        assert_eq!(ins[0].description, "绝缘球+50");
+        for (ball, mult) in [("normal", 0.05), ("advanced", 0.10), ("king", 0.15)] {
+            let v = trait_speed_bonus_preview_for_ball("契约的形状", ball);
+            assert_eq!(v.len(), 1, "{ball} 应有一档");
+            assert_eq!(v[0].multiplier, Some(mult), "{ball}");
+        }
+        for ball in ["", "none", "beautiful", "prism", "unknown-ball"] {
+            assert!(
+                trait_speed_bonus_preview_for_ball("契约的形状", ball).is_empty(),
+                "{ball} 无速度项 / 未配置 ⇒ 不猜"
+            );
+        }
+        // 非球种相关特性不受球种影响。
+        assert_eq!(
+            trait_speed_bonus_preview_for_ball("哨兵", ""),
+            trait_speed_bonus_preview("哨兵")
+        );
     }
 }

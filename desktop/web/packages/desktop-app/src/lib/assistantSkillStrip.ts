@@ -114,6 +114,8 @@ interface StripIndex {
   /** 归一物种名 → 家族内各形态（图鉴顺序）。 */
   formsByPetName: Map<string, PetFormEntry[]>;
   skillsById: Map<number, SkillEntry>;
+  /** ADR-439 D4-②：正名 → 技能（板行 `skillId` 可能是技能名而非数字 id 时的兜底索引）。 */
+  skillsByName: Map<string, SkillEntry>;
   training: TrainingReferenceData | null;
 }
 
@@ -168,6 +170,10 @@ function ensureStripIndex(): void {
       stripIndex = {
         formsByPetName,
         skillsById: new Map(skills.map((s) => [s.id, s] as const)),
+        // ADR-439 D4-②：按正名建索引（同名取首个；图鉴内正名唯一，重名属数据债）。
+        skillsByName: new Map(
+          skills.filter((s) => !!s.name).map((s) => [canonSkillName(s.name), s] as const),
+        ),
         training:
           training ?? {
             // ★ 2026-11-28 热修：必须是**合法空形状**——`getFormTrainingRef` 会读
@@ -357,14 +363,24 @@ function buildSelectionPreview(
   let rows: Array<{ skillId: number; name: string }> = [];
   if (boardRaw) {
     try {
-      const parsed = JSON.parse(boardRaw) as { skills?: Array<{ slot?: unknown; skillId?: unknown }> };
+      const parsed = JSON.parse(boardRaw) as {
+        skills?: Array<{ slot?: unknown; skillId?: unknown; name?: unknown }>;
+      };
       rows = (parsed.skills ?? [])
         .slice()
         .sort((a, b) => Number(a.slot ?? 0) - Number(b.slot ?? 0))
         .map((r) => {
-          const id = Number(r.skillId);
-          const entry = Number.isFinite(id) ? index.skillsById.get(id) : undefined;
-          return { skillId: Number.isFinite(id) ? id : 0, name: entry ? canonSkillName(entry.name) : '' };
+          // ★ ADR-439 D4-②（2026-12-01 定因）：板行 `skill_id` 来自 `BattleSkillSpec.id`，
+          // 而快照构造把它设成**技能名**（snapshot.rs `to_skill_spec`）⇒ `Number("热砂")=NaN`
+          // ⇒ 整面 `no_catalog_entries`。改为：数字 id 优先，失败按板行 name 查图鉴（正名比对）。
+          const rawId = Number(r.skillId);
+          const byId = Number.isFinite(rawId) && rawId > 0 ? index.skillsById.get(rawId) : undefined;
+          const byName =
+            typeof r.name === 'string' && r.name
+              ? index.skillsByName.get(canonSkillName(r.name))
+              : undefined;
+          const entry = byId ?? byName;
+          return { skillId: entry ? entry.id : 0, name: entry ? canonSkillName(entry.name) : '' };
         });
     } catch {
       return empty('board_parse_error');

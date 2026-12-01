@@ -43,6 +43,7 @@ import {
   EV_OVERLAY_READY,
   getTargetProcessName,
   isTauri,
+  isVisionCaptureEnabled,
   readStarterInspectScope,
   type WindowCapture,
 } from './assistantCapture';
@@ -351,6 +352,12 @@ import { natureIdToName } from '@web/core/lineupCodeCore';
 import { seedDataSource } from '@web/data/seedDataSource';
 import { getFormTrainingRef } from '@web/data/trainingReference';
 import { toWasmPetForm } from '@web/core/teamToWasm';
+import { balancedIvs, calculatePetStats, parseNatureModifier, type Stats } from '@web/wasm/damageCore';
+import {
+  resetEnemyCommonBuild,
+  setEnemyCommonBySlot,
+  type EnemyCommonBuildSlot,
+} from './enemyCommonBuild';
 import { isRandomFormConf } from '@web/core/randomSlot';
 import { upsertSidePet, battleCurrentSnapshot, battlePrepareTurn } from '@web/wasm/battleCore';
 // RM-REC-001（2026-11-10）：引擎写入口的来源收窄类型（L1-020 视觉零权级）。
@@ -1247,6 +1254,7 @@ async function startAssistantAutoLoopNow(opts?: {
   battleFramesTotal = 0;
   enemySkillNamesBySlot = new Map();
   enemyPriorSampleBySlot = new Map();
+  resetEnemyCommonBuild();
   engineSeedAttempted = false;
   // 2026-10-20：用户主动开循环 = 显式会话入口（不阻塞在「等 0x3bc」——中盘启动无该帧）。
   awaitingNewBattleStarter = false;
@@ -3123,6 +3131,15 @@ async function runPollCycle(): Promise<void> {
   }
   // ADR-257 D2：技能面校准态与写回态分开刷新——未配置队伍且协议携带面未到 ⇒ 军师停发。
   refreshSkillFaceCalibration();
+  // ADR-437：画面识别关闭（纯协议模式）——上面的协议真源链已全部跑完，从这里起整段
+  // 视觉链（抓帧/哨兵/场景/识别/OCR/视觉对拍）跳过；对局推进仍由协议驱动。
+  // 位置在协议前置块之后、抓帧之前：既保留纯协议能力，又保证一次取帧都不会发生
+  // （Rust 侧另有同口径硬闸兜底，两层都拒才叫「承诺不读屏」）。
+  if (!isVisionCaptureEnabled()) {
+    protocolCatchupOnStaticFrame();
+    poller.notifyFrameSkipped();
+    return;
+  }
   const startedAt = Date.now();
   try {
     const capStart = Date.now();
@@ -5525,11 +5542,21 @@ async function enemyDefaultSkillIds<T extends { id: number; name: string; power?
   const pool = form.skills
     .map((l) => skillById.get(l.skillId))
     .filter((x): x is T => x != null && x.name !== '撞击');
-  const hits = pool.reduce((n, s) => n + ((usage?.get(s.id) ?? 0) > 0 ? 1 : 0), 0);
+  // ★ ADR-439 D3（2026-12-01 定因）：`pets.json` 学习面 89.8% 形态整表重复（同一技能 link
+  // 出现两次）⇒ 不按 id 去重时 top-4 会装成 [热砂, 热砂, 天光, 天光]。此处按 id 唯一化
+  // （数据层修复上线前的双保险，且对任何来源的重复 link 都成立）。
+  const unique: T[] = [];
+  const seenIds = new Set<number>();
+  for (const s of pool) {
+    if (seenIds.has(s.id)) continue;
+    seenIds.add(s.id);
+    unique.push(s);
+  }
+  const hits = unique.reduce((n, s) => n + ((usage?.get(s.id) ?? 0) > 0 ? 1 : 0), 0);
   const sorted = usage && hits > 0
-    ? [...pool].sort((a, b) => (usage.get(b.id) ?? 0) - (usage.get(a.id) ?? 0)
+    ? [...unique].sort((a, b) => (usage.get(b.id) ?? 0) - (usage.get(a.id) ?? 0)
         || (b.power ?? 0) - (a.power ?? 0) || a.name.localeCompare(b.name))
-    : [...pool].sort((a, b) => (b.power ?? 0) - (a.power ?? 0));
+    : [...unique].sort((a, b) => (b.power ?? 0) - (a.power ?? 0));
   return sorted.slice(0, 4).map((x) => x.id);
 }
 
@@ -6885,9 +6912,11 @@ async function ensureEngineSessionInner(field: StarterFieldEvidence): Promise<vo
     const skillById = new Map(skillList.map((s) => [s.id, s] as const));
 
     // 敌方配置匹配（网关/登录态不可用时空表；技能名 → 引擎技能 ID）。
-    const enemyNames = mergedEnemy.filter((n): n is string => Boolean(n));
-    if (enemyNames.length > 0) {
-      const enemyPetsForMatch = await buildEnemyMatchPets(enemyNames, async (name) => {
+    // ★ 2026-12-01（ADR-441 / F2）：**传未过滤的 mergedEnemy**——旧实现先 filter(Boolean)
+    // 再匹配，隐藏局（0x132c 揭示前有 null 洞）下 index 被压缩 ⇒ matched 的 slot 与名单槽
+    // 错位（此前只写不读没暴露；现在要消费，必须修）。
+    if (mergedEnemy.some(Boolean)) {
+      const enemyPetsForMatch = await buildEnemyMatchPets(mergedEnemy, async (name) => {
         const hit = byName.get(catalogNameKey(name));
         if (!hit) return null;
         // G5 wiki 常见配装兜底（2026-10-14 用户口径：携带率高的几项 > 空技能兜底；
@@ -6905,18 +6934,60 @@ async function ensureEngineSessionInner(field: StarterFieldEvidence): Promise<vo
       // EnemyConfigMatcher 汇总日志同口径（fallback=读库兜底 / 无配置=完全空，
       // 引擎对无配置槽走裸种族值+技能池兜底）——禁止以「匹配完成」掩盖配置不完整。
       let fallbackCount = 0;
+      // ★ 2026-12-01：完整常见配装随槽留存（性格/个体/技能元数据）——**只读估算沙箱**用，
+      // 不进引擎真值态（CORR-BATTLE-052④）。六维 = base + 个体 + 性格重算。
+      const nextCommon = new Map<number, EnemyCommonBuildSlot>();
       matched.forEach((cfg, slot) => {
         if (cfg.source === 'fallback') fallbackCount += 1;
         enemySkillNamesBySlot.set(slot, cfg.skillNames);
         // F-85/D1：先验样本量随槽记录（L2 单形态聚合 / 缓存回放 / L1 整队 usage；FALLBACK=0）
         enemyPriorSampleBySlot.set(slot, cfg.sampleCount ?? 0);
+        const name = mergedEnemy[slot] ?? '';
+        const form = name ? byName.get(catalogNameKey(name))?.form : undefined;
+        const ivs = cfg.ivValues
+          ? {
+              hp: cfg.ivValues.hp ?? 0,
+              attack: cfg.ivValues.attack ?? 0,
+              magicAttack: cfg.ivValues.magic_attack ?? 0,
+              defense: cfg.ivValues.defense ?? 0,
+              magicDefense: cfg.ivValues.magic_defense ?? 0,
+              speed: cfg.ivValues.speed ?? 0,
+            }
+          : undefined;
+        // 缺个体 ⇒ 与引擎播种同口径（满个体）；缺性格 ⇒ 中性。两者都缺 = 与引擎值等价，
+        // 不会把「未知」伪装成新信息（assumptions 里会写清来源）。
+        const stats = form
+          ? (calculatePetStats(form.baseStats, ivs ?? balancedIvs(), parseNatureModifier(cfg.natureName)) as Stats)
+          : null;
+        const skills = cfg.skillNames
+          .map((n) => skillIdByName.get(catalogNameKey(n)))
+          .filter((id): id is number => id != null)
+          .map((id) => skillById.get(id))
+          .filter((s): s is NonNullable<typeof s> => !!s)
+          .map((s) => ({
+            name: s.name,
+            power: s.power ?? 0,
+            type: s.type,
+            category: s.category,
+          }));
+        nextCommon.set(slot, {
+          name,
+          natureName: cfg.natureName,
+          ivValues: cfg.ivValues,
+          stats,
+          skills,
+          source: cfg.source,
+          sampleCount: cfg.sampleCount ?? 0,
+        });
       });
-      const unconfigured = enemyPetsForMatch.length - matched.size;
+      setEnemyCommonBySlot(nextCommon);
+      const configured = enemyPetsForMatch.filter((p) => p.name).length;
+      const unconfigured = configured - matched.size;
       if (fallbackCount > 0 || unconfigured > 0) {
         diagLog(
           'auto',
           `敌方配置不完整：FALLBACK=${fallbackCount} 无配置=${unconfigured}` +
-            `/${enemyPetsForMatch.length}（无配置槽引擎走裸种族值+技能池；Z-6 完整收口归 M3）`,
+            `/${configured}（无配置槽引擎走裸种族值+技能池；Z-6 完整收口归 M3）`,
         );
       }
     }
@@ -6971,6 +7042,18 @@ async function ensureEngineSessionInner(field: StarterFieldEvidence): Promise<vo
         return loose ?? null;
       };
       const pets: Record<string, unknown>[] = [];
+      // ★ ADR-442（2026-12-01 实机「我的队伍带入却按满个体/中性/无球算」）：
+      // 带入队的 pet 对象已含 nature/ivs/bloodline/ball/skills，但播种旧实现恒传
+      // null/undefined（`applyImportedTeamToEngine` 又因「会话未建」被跳过）⇒ 引擎从开局
+      // 起就没吃用户配置。这里按名建索引，播种时逐槽代入（form 仍取协议形态）。
+      const importedByName = new Map<string, Record<string, unknown>>();
+      if (!enemy && imported) {
+        for (const p of imported) {
+          if (!p) continue;
+          const n = typeof p.name === 'string' ? p.name : '';
+          if (n) importedByName.set(catalogNameKey(n), p);
+        }
+      }
       names.forEach((name, i) => {
         if (!name) return;
         const hit = byName.get(catalogNameKey(name));
@@ -6982,6 +7065,38 @@ async function ensureEngineSessionInner(field: StarterFieldEvidence): Promise<vo
           diagLog('auto', `播种形态（F-50③）：${name} → ${formEntry.formName || 'default'}（${slotForms[i] || '协议缺'}）——技能池/种族值随形态`);
         }
         const isSlot = activeIdx != null && i === activeIdx;
+        // 带入配置（仅我方；按名精确命中，缺省 null = 走原兜底）。
+        const imp = !enemy ? importedByName.get(catalogNameKey(name)) : undefined;
+        const impNature = typeof imp?.nature_name === 'string' && imp.nature_name ? imp.nature_name : null;
+        const impBall = typeof imp?.ball_type === 'string' && imp.ball_type && imp.ball_type !== 'none'
+          ? imp.ball_type
+          : undefined;
+        const impIvs = (() => {
+          const raw = imp?.ivs as Record<string, unknown> | undefined;
+          if (!raw) return undefined;
+          const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+          return {
+            hp: num(raw.hp),
+            attack: num(raw.attack),
+            magicAttack: num(raw.magic_attack),
+            defense: num(raw.defense),
+            magicDefense: num(raw.magic_defense),
+            speed: num(raw.speed),
+          };
+        })();
+        const impBloodline = (() => {
+          const t = typeof imp?.bloodline_type === 'string' ? imp.bloodline_type : '';
+          const el = typeof imp?.bloodline_element === 'string' ? imp.bloodline_element : '';
+          if (t === 'leader') return 'leader';
+          if (t === 'type' && el) return `type:${el}`;
+          return null;
+        })();
+        // 带入技能（SnapSkill.name）→ 图鉴 id；≥4 技才认整面（残缺面不写，同下方口径）。
+        const impSkillIds = Array.isArray(imp?.skills)
+          ? (imp.skills as Array<{ name?: unknown }>)
+              .map((s) => (typeof s?.name === 'string' ? skillIdByName.get(catalogNameKey(s.name)) : undefined))
+              .filter((id): id is number => id != null)
+          : [];
         // 2026-11-04（CORR-BATTLE-052④ · 实机「敌方技能总是暂无伤害预估」）：
         // **敌方播种技能面只认协议**，不再用配置推断（`enemySkillNamesBySlot` 来自广场/使用率匹配）。
         // 证据：实机敌方「梦想三三」协议面 = 顶端优势/丛花陷阱…，而引擎播种面 =
@@ -6993,9 +7108,15 @@ async function ensureEngineSessionInner(field: StarterFieldEvidence): Promise<vo
           : (popupSkills?.get(i) ?? (isSlot ? activeSkills : []));
         // 技能名 → id：**两侧同归一化**（2026-09-21 实机「面板上一个技能都没有」）：OCR 出的
         // 技能名可能是繁体（美术字体），而图鉴名是简体 ⇒ 只归一化一侧必然全量失配、静默丢光技能。
-        let selectedSkillIds = skillNames
-          .map((n) => skillIdByName.get(catalogNameKey(n)))
-          .filter((id): id is number => id != null);
+        // ★ ADR-442：我方带入队有完整 4 技面时以带入为准（用户配置 > 弹窗/视觉）。
+        let selectedSkillIds = !enemy && impSkillIds.length >= 4
+          ? impSkillIds
+          : skillNames
+              .map((n) => skillIdByName.get(catalogNameKey(n)))
+              .filter((id): id is number => id != null);
+        if (!enemy && impSkillIds.length >= 4 && selectedSkillIds === impSkillIds) {
+          diagLog('auto', `播种技能面（我·带入队伍）：${name} ${impSkillIds.length} 技${impBall ? ` · 咕噜球=${impBall}` : ''}${impNature ? ` · 性格=${impNature}` : ''}`);
+        }
         // 留痕：读到几个技能名、解析出几个 id、没命中的是哪些（未命中即「面板无技能」的直接原因）
         if (skillNames.length > 0 && selectedSkillIds.length < skillNames.length) {
           const missed = skillNames.filter((n) => skillIdByName.get(catalogNameKey(n)) == null);
@@ -7051,12 +7172,12 @@ async function ensureEngineSessionInner(field: StarterFieldEvidence): Promise<vo
         pets.push(
           toWasmPetForm(
             formEntry,
-            null,
+            impNature,
             skillById,
-            undefined,
-            null,
+            impIvs,
+            impBloodline,
             selectedSkillIds,
-            undefined,
+            impBall,
             hit.family.forms,
             faceAssumed ? 'assumed' : undefined,
           ),
@@ -8590,7 +8711,8 @@ function applyEngineHpSync(field: BattleFieldRecognitionResult): void {
       if (!nm) return;
       if (!lineup.some((n) => n && nameMatches(n, nm))) return;
       // ADR-433 D1：视觉补写只回填「当前出战位」，不派生换人行（断流后的补写不是动作）。
-      noteActivePet(side, nm, { deriveSwitch: false });
+      // ★ ADR-441 / C2：标 `source:'visual'`——视觉补写不参与新鲜度竞速（L1-020 零权级）。
+      noteActivePet(side, nm, { deriveSwitch: false, source: 'visual' });
     };
     noteVisualActive('my', field.myActiveIdx, field.myPetName);
     noteVisualActive('enemy', field.enemyActiveIdx, field.enemyPetName);
@@ -8663,6 +8785,7 @@ export function resetSharedEngineSession(): void {
   resetReconcileState();
   enemySkillNamesBySlot = new Map();
   enemyPriorSampleBySlot = new Map();
+  resetEnemyCommonBuild();
   engineSeedAttempted = false;
   // 2026-10-20（跨局身份沿用）：会话复位 = 边界 ⇒ 未收到新局 0x3bc 前禁止协议播种。
   awaitingNewBattleStarter = true;

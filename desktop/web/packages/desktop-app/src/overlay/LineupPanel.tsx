@@ -296,10 +296,36 @@ export default function LineupPanel({
     const fam = catalog.find((f) => (f.forms ?? []).some((fm) => (fm.petName ?? '') === cur));
     const forms = fam?.forms ?? [];
     if (forms.length <= 1) return [];
-    return forms.map((fm) => ({
-      label: fm.formName ? `${fm.petName}（${fm.formName}）` : fm.petName,
-      formType: fm.formType ?? '',
-    }));
+    // ★ ADR-439 D1：配队硬规则不可能有首领化精灵 ⇒ 形态选择器排除 leader/variant_leader，
+    // 与组队侧 `PetFormSelectionDialog` 同口径（旧实现把迪莫 4 个首领列为可选项）。
+    return forms
+      .filter((fm) => {
+        const ft = fm.formType ?? '';
+        return ft !== 'leader' && ft !== 'variant_leader';
+      })
+      .map((fm) => ({
+        label: fm.formName ? `${fm.petName}（${fm.formName}）` : fm.petName,
+        formType: fm.formType ?? '',
+      }));
+  };
+
+  /**
+   * ★ ADR-439 D1（2026-12-01）：协议名命中**首领化形态名**时返回同族常规（default）形态名
+   * （如「圣火迪莫」→「迪莫」）；否则 null（原样显示）。依据 = 配队硬规则不含首领化精灵，
+   * 该串只可能来自玩家昵称（0x3bc f29 实测下发昵称）。
+   */
+  const leaderSpeciesName = (name: string): string | null => {
+    if (!name) return null;
+    for (const fam of catalog) {
+      const forms = fam.forms ?? [];
+      const hit = forms.find((fm) => (fm.petName ?? '') === name);
+      if (!hit) continue;
+      const ft = hit.formType ?? '';
+      if (ft !== 'leader' && ft !== 'variant_leader') return null;
+      const base = forms.find((fm) => (fm.formType ?? '') === 'default');
+      return base?.petName ?? null;
+    }
+    return null;
   };
 
   /**
@@ -457,6 +483,11 @@ export default function LineupPanel({
   ): { shown: string; nickname: string | null; renamedToOther: boolean } => {
     const proto = (protName ?? '').trim();
     const vision = (pet.name ?? '').trim();
+    // ★ ADR-439 D1（2026-12-01 用户拍板「显示物种名 + 昵称小字」）：配队硬规则**不可能**出现
+    // 首领化精灵 ⇒ 协议名若命中首领形态名（实测对手把昵称改成「圣火迪莫」，0x3bc f29 原样
+    // 下发），主名降级为同族常规（default）形态名，原串作昵称副标——避免「看起来像首领化」。
+    const protoBase = leaderSpeciesName(proto);
+    if (protoBase) return { shown: protoBase, nickname: proto, renamedToOther: false };
     // V42k：玩家把 A 改成 B 的名字时，名字**能对上图鉴**（看起来正常）却物种错了 ⇒
     // 必须用 confId 反查名单交叉校验：名字不在确证集合里 ⇒ 改名，以 confId 名称为准（真值）。
     const confirmed = side === 'my' ? protoConfirmed.my : protoConfirmed.enemy;
@@ -988,16 +1019,16 @@ export default function LineupPanel({
         ) : (
           <>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <div style={{ color: C.text, fontSize: 15, fontWeight: 700 }}>
+              <div style={{ color: C.text, fontSize: 'var(--ov-fs-hero)', fontWeight: 700 }}>
                 {t(lead ? 'win_overlay_lineup_title_lead' : 'win_overlay_lineup_title_result')}
               </div>
               {truthBadge && (
                 <span
                   data-testid="overlay_lineup_truth_source_badge"
                   style={{
-                    padding: '1px 4px',
-                    borderRadius: 4,
-                    fontSize: 10,
+                    padding: '1px 6px',
+                    borderRadius: 5,
+                    fontSize: 'var(--ov-fs-meta)',
                     color: truthBadge.color,
                     background: `${truthBadge.color}33`,
                   }}
@@ -1006,16 +1037,12 @@ export default function LineupPanel({
                 </span>
               )}
             </div>
-            {/* 首发建议区：lead 态先占位「正在分析首发…」，分析完成经 lead_analysis 下发文案。
-                2026-10-19：结构化分区优先（对手阵容/敌方首发/首回合/我方首发/方案/依据）；
-                旧载荷只有 analysisText 时仍按单段文本渲染。 */}
+            {/* 首发建议区：ADR-436 D4 去重 BETA、过滤无样本空话、字号切 --ov-fs-* */}
             {analysisText === null && analysisSections === null ? (
-              // 2026-11-02：无分析结果时，只有「已触发分析」才显示占位（否则整块不渲染，
-              // 避免出现空白块——用户截图「整块只剩背景色」的直接成因）。
               lead || analysisPending ? (
                 <div
                   data-testid="overlay_lineup_analysis_pending"
-                  style={{ padding: 8, borderRadius: 8, background: 'rgba(255,255,255,0.06)', color: C.textDim, fontSize: 12 }}
+                  style={{ padding: 10, borderRadius: 8, background: 'rgba(255,255,255,0.06)', color: C.textDim, fontSize: 'var(--ov-fs-sub)' }}
                 >
                   首发分析生成中…
                 </div>
@@ -1024,31 +1051,40 @@ export default function LineupPanel({
               <div
                 data-testid="overlay_lineup_analysis"
                 style={{
-                  padding: 8,
-                  borderRadius: 8,
+                  padding: 10,
+                  borderRadius: 9,
                   background: C.okBg,
                   color: C.ok,
-                  fontSize: 12,
-                  maxHeight: 220,
+                  fontSize: 'var(--ov-fs-sub)',
+                  maxHeight: 260,
                   overflowY: 'auto',
                 }}
               >
-                {/* 2026-10-18 Beta：首发建议同样仅供参考 */}
-                <div style={{ fontSize: 10, fontWeight: 800, color: C.warn, marginBottom: 4 }}>
-                  BETA · {t('win_overlay_advice_beta')}
+                {/* ADR-436 D4：t('win_overlay_advice_beta') 本身已含「BETA ·」，不再硬拼重复前缀 */}
+                <div style={{ fontSize: 'var(--ov-fs-meta)', fontWeight: 800, color: C.warn, marginBottom: 4 }}>
+                  {t('win_overlay_advice_beta')}
                 </div>
                 {analysisSections ? (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                    {analysisSections.map((sec, si) => (
-                      <div key={`${sec.title}-${si}`}>
-                        <div style={{ fontWeight: 800, marginBottom: 1 }}>{sec.title}</div>
-                        {sec.lines.map((line, li) => (
-                          <div key={li} style={{ lineHeight: 1.45 }}>
-                            · {line}
-                          </div>
-                        ))}
-                      </div>
-                    ))}
+                    {analysisSections
+                      .map((sec) => {
+                        // 过滤纯「无样本/未匹配」兜底废话（仅保留有实质信号的条目；整段全过滤时回退保留原行）
+                        const kept = sec.lines.filter(
+                          (l) => !/未匹配到环境热门阵容|无历史\/环境样本/.test(l),
+                        );
+                        return { title: sec.title, lines: kept.length > 0 ? kept : sec.lines.slice(0, 1) };
+                      })
+                      .filter((sec) => sec.lines.length > 0)
+                      .map((sec, si) => (
+                        <div key={`${sec.title}-${si}`}>
+                          <div style={{ fontWeight: 800, marginBottom: 2 }}>{sec.title}</div>
+                          {sec.lines.map((line, li) => (
+                            <div key={li} style={{ lineHeight: 1.45 }}>
+                              · {line}
+                            </div>
+                          ))}
+                        </div>
+                      ))}
                   </div>
                 ) : (
                   <div style={{ whiteSpace: 'pre-wrap', lineHeight: 1.45 }}>
@@ -1057,82 +1093,98 @@ export default function LineupPanel({
                 )}
               </div>
             )}
-            {/* 2026-11-02 实机（「出现奇怪的精灵」）：协议我方名单未到 ⇒ 本面板是**纯视觉推测**，
-                必须显式声明，不能当事实呈现（用户口径：视觉只作辅助、不得冒充真值）。 */}
-            {visionOnly && (
+            {/* ADR-436 D4：lead 态且协议名单尚未到达时，收成 1 行等待提示（告别 12 个截断「待定(协议…」） */}
+            {visionOnly && lead ? (
               <div
                 data-testid="overlay_lineup_vision_only"
                 style={{
-                  marginTop: 4,
-                  padding: '4px 8px',
-                  borderRadius: 6,
-                  background: 'rgba(240,170,60,0.16)',
+                  padding: '10px 12px',
+                  borderRadius: 8,
+                  border: '1px dashed rgba(240,201,74,0.45)',
+                  background: 'rgba(240,170,60,0.1)',
                   color: C.warn,
-                  fontSize: 11,
+                  fontSize: 'var(--ov-fs-sub)',
+                  textAlign: 'center',
                   lineHeight: 1.5,
                 }}
               >
-                视觉推测（协议名单未到）——名字可能不准，仅作参考；确认后请以对局内实测为准
+                等待对局协议名单到达…（到位后自动呈现双方 6v6 头像）
               </div>
+            ) : (
+              <>
+                {visionOnly && (
+                  <div
+                    data-testid="overlay_lineup_vision_only"
+                    style={{
+                      marginTop: 4,
+                      padding: '4px 8px',
+                      borderRadius: 6,
+                      background: 'rgba(240,170,60,0.16)',
+                      color: C.warn,
+                      fontSize: 'var(--ov-fs-meta)',
+                      lineHeight: 1.5,
+                    }}
+                  >
+                    协议名单未到，当前为视觉参考
+                  </div>
+                )}
+                {resultPayload?.enemyIsAi && (
+                  <div
+                    data-testid="overlay_lineup_enemy_ai"
+                    title="开局 0x3bc 未给对手 uin ⇒ 疑似 AI；结算帧 ai_desc 才是硬确认"
+                    style={{
+                      marginTop: 4,
+                      padding: '4px 8px',
+                      borderRadius: 6,
+                      background: 'rgba(240,201,74,0.14)',
+                      color: C.warn,
+                      fontSize: 'var(--ov-fs-meta)',
+                      lineHeight: 1.5,
+                    }}
+                  >
+                    疑似 AI 对手（结算确认）
+                  </div>
+                )}
+                <SideColumn
+                  label={t('win_overlay_lineup_my')}
+                  list={resultPayload.myLineup}
+                  interactive={!lead && !visionOnly}
+                  maskNames={visionOnly}
+                  protocolNames={resultPayload.protocolMyNames}
+                  protocolTrusted={
+                    resultPayload.protocolMyNames ? new Set(resultPayload.protocolMyNames) : undefined
+                  }
+                  protocolForms={protoForms.my}
+                  onPickForm={lead ? undefined : (index) => setFormPickFor({ side: 'my', index })}
+                  multiForm={slotIsMultiForm}
+                  resolveSlotName={resolveSlotName}
+                  multiForm2={slotIsMultiFormByName}
+                  side="my"
+                  onEdit={(index) => setEdit({ side: 'my', index, keyword: '' })}
+                  onRandom={(index) => applyRandom('my', index)}
+                />
+                <SideColumn
+                  label={t('win_overlay_lineup_enemy')}
+                  list={resultPayload.enemyLineup}
+                  interactive={!lead && !visionOnly}
+                  maskNames={visionOnly}
+                  protocolNames={resultPayload.protocolEnemyNames}
+                  protocolForms={protoForms.enemy}
+                  onPickForm={lead ? undefined : (index) => setFormPickFor({ side: 'enemy', index })}
+                  multiForm={slotIsMultiForm}
+                  resolveSlotName={resolveSlotName}
+                  multiForm2={slotIsMultiFormByName}
+                  side="enemy"
+                  protocolTrusted={
+                    resultPayload.protocolEnemyNames
+                      ? new Set(resultPayload.protocolEnemyNames)
+                      : undefined
+                  }
+                  onEdit={(index) => setEdit({ side: 'enemy', index, keyword: '' })}
+                  onRandom={(index) => applyRandom('enemy', index)}
+                />
+              </>
             )}
-            {/* 2026-11-10：开局 AI 近似提示——首发帧 0x3bc 无对手 uin；硬确认在结算帧 ai_desc。 */}
-            {resultPayload?.enemyIsAi && (
-              <div
-                data-testid="overlay_lineup_enemy_ai"
-                title="开局 0x3bc 未给对手 uin ⇒ 疑似 AI；结算帧 ai_desc 才是硬确认"
-                style={{
-                  marginTop: 4,
-                  padding: '4px 8px',
-                  borderRadius: 6,
-                  background: 'rgba(240,201,74,0.14)',
-                  color: C.warn,
-                  fontSize: 11,
-                  lineHeight: 1.5,
-                }}
-              >
-                疑似 AI 对手（结算确认）
-              </div>
-            )}
-            {/* result 态：chip 点击进编辑（修正识别结果），长按快速标随机；
-                lead 态：纯参考呈现，chip 不可交互（对齐 Android STAGE_LEAD 点击无效） */}
-            <SideColumn
-              label={t('win_overlay_lineup_my')}
-              list={resultPayload.myLineup}
-              interactive={!lead && !visionOnly}
-              maskNames={visionOnly}
-              protocolNames={resultPayload.protocolMyNames}
-              protocolTrusted={
-                resultPayload.protocolMyNames ? new Set(resultPayload.protocolMyNames) : undefined
-              }
-              protocolForms={protoForms.my}
-              onPickForm={lead ? undefined : (index) => setFormPickFor({ side: 'my', index })}
-              multiForm={slotIsMultiForm}
-              resolveSlotName={resolveSlotName}
-              multiForm2={slotIsMultiFormByName}
-              side="my"
-              onEdit={(index) => setEdit({ side: 'my', index, keyword: '' })}
-              onRandom={(index) => applyRandom('my', index)}
-            />
-            <SideColumn
-              label={t('win_overlay_lineup_enemy')}
-              list={resultPayload.enemyLineup}
-              interactive={!lead && !visionOnly}
-              maskNames={visionOnly}
-              protocolNames={resultPayload.protocolEnemyNames}
-              protocolForms={protoForms.enemy}
-              onPickForm={lead ? undefined : (index) => setFormPickFor({ side: 'enemy', index })}
-              multiForm={slotIsMultiForm}
-              resolveSlotName={resolveSlotName}
-              multiForm2={slotIsMultiFormByName}
-              side="enemy"
-              protocolTrusted={
-                resultPayload.protocolEnemyNames
-                  ? new Set(resultPayload.protocolEnemyNames)
-                  : undefined
-              }
-              onEdit={(index) => setEdit({ side: 'enemy', index, keyword: '' })}
-              onRandom={(index) => applyRandom('enemy', index)}
-            />
             {/* 敌方不可见开关：lead 态隐藏（对齐 Android enterLead 的 enemyHiddenToggle GONE） */}
             {!lead && (
               <label
@@ -1628,9 +1680,9 @@ function SlotChip({
       {nickname ? (
         <span
           data-testid="overlay_lineup_slot_nickname"
-          style={{ maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 10, color: C.danger }}
+          style={{ maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 10, color: C.textDim }}
         >
-          昵称·点我改名
+          昵称「{nickname}」
         </span>
       ) : null}
       {formName ? (

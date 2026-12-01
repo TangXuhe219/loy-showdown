@@ -96,7 +96,7 @@ import {
   defaultDamageView,
   DEVOTION_LABELS,
   DEVOTION_ORDER,
-  devotionBonusText,
+  devotionBonusParts,
   formatSkillDamage,
   hasSkillDamage,
   mergedDevotionStacks,
@@ -193,20 +193,19 @@ interface InferencePageProps {
    * 敌方愿力威胁格在主窗按它算——主窗另有 HUD / 存活面板的钉选状态，和这里点头像是两回事。
    */
   onStripFocusChange?: (side: 'my' | 'enemy', slot: number | null) => void;
+  /**
+   * ★ ADR-439 D2（2026-12-01 用户拍板「单一焦点：选中槽为唯一源」）：把本页**实际选中的槽**
+   * （`effMySlot` / `effEnemySlot`，含 -1/越界）上抛给浮窗壳层，供速度线等其它页共享同一焦点。
+   * 与 `onStripFocusChange` 的区别：那个只发「可回流 roster 的槽」给主窗装配用；这里如实发
+   * 页面当前看到的那一格（-1 表示该侧无可选槽）。
+   */
+  onEffectiveSlots?: (my: number, enemy: number) => void;
 }
 
 /** 可回流的选中槽（名单 0..5 内才是真槽位；供给区等追加位不算）。 */
 function pinSlotOrNull(slot: number): number | null {
   return slot >= 0 && slot < 6 ? slot : null;
 }
-
-const MARKER_ICON: Record<SkillCell['marker'], string> = {
-  confirmed: '✓',
-  unknown: '?',
-  threat: '!',
-  random: '↻',
-  extra: '＋',
-};
 
 /**
  * ADR-390：队伍级奉献累计（协议 0x1324 → 引擎 → 快照）。
@@ -347,15 +346,17 @@ function Avatar({
 
 /** 技能格（3×3 内一格；点击 → 二级窗）。 */
 function SkillTile({
-  cell, selected, onClick, direction, devotionBonus,
+  cell, selected, onClick, direction, devotionBonus, devotionBonusDetail,
 }: {
   cell: SkillCell | null;
   selected: boolean;
   /** my = 我方出手打敌方（口径：**百分比**）；enemy = 敌方打我（口径：**数值**）。 */
   direction: 'my' | 'enemy';
   onClick(): void;
-  /** ★ ADR-404 G+H：受奉献加成技能的当前加成标注（如「奉献 威力+40·连击+2」）；无 = 不标。 */
+  /** ★ ADR-439 D6（用户 2026-12-01）：技能格只标「奉献」（顶部已有层数明细）；无 = 不标。 */
   devotionBonus?: string | null;
+  /** 奉献加成明细（如「威力+80·连击+7·能耗−2」；ADR-439 D6 起只进 title/hover，不上格）。 */
+  devotionBonusDetail?: string | null;
 }) {
   if (!cell) {
     return <div className="ip-tile ip-tile-empty" aria-hidden="true" />;
@@ -368,107 +369,132 @@ function SkillTile({
   // 算），未应对值悬停 / 键盘聚焦才切换。旧口径默认未应对，且应对值在页模型里没有出口。
   const hasDamage = hasSkillDamage(dmg);
   const counterView = hasDamage ? counterDamageOf(dmg) : undefined;
-  const dmgText = hasDamage ? formatSkillDamage(counterView ?? dmg, direction) : null;
+  const dmgView = hasDamage ? (counterView ?? dmg) : null;
+  const dmgText = hasDamage && dmgView ? formatSkillDamage(dmgView, direction) : null;
   const baseText = hasDamage && counterView ? formatSkillDamage(dmg, direction) : null;
+  const isLethal = !!(dmgView && dmgView.pct >= 100);
+  const srcKind = cell.isWishStrike
+    ? 'wish'
+    : cell.evidence === 'observed' || cell.marker === 'confirmed'
+      ? 'carried'
+      : 'ref';
+  const dmgToneClass = dmgText
+    ? direction === 'my'
+      ? isLethal
+        ? ' dmg-my-lethal'
+        : ' dmg-my'
+      : isLethal
+        ? ' dmg-en-lethal'
+        : ' dmg-en'
+    : ' dmg-status';
   // ★ 2026-11-28（用户纠正）：**推断 tab 只呈现预估**。协议「已发生」伤害不属于推断，
   // 不在此呈现（已发生值保留在回合记录/账本，供校对与语料）。
   return (
     <button
       type="button"
-      className={`ip-tile${selected ? ' sel' : ''}${cell.collapsed ? ' ip-tile-collapsed' : ''}`}
+      className={`ip-tile${selected ? ' sel' : ''}${cell.collapsed ? ' ip-tile-collapsed' : ''}${srcKind === 'ref' ? ' ip-tile-ref' : ''}`}
       onClick={onClick}
       aria-pressed={selected}
       data-testid={`infer_skill_${cell.key}`}
       data-counter={counterView ? 'default' : undefined}
       title={`${cell.name}${cell.sourceText ? ` · ${cell.sourceText}` : ''}${
+        !cell.collapsed ? `（${sourceLabelOf(cell)}）` : ''
+      }${
         counterView && baseText
           ? `｜应对成功 ${dmgText!.main}${dmgText!.sub ? ` / ${dmgText!.sub}` : ''} · 未应对 ${baseText.main}${baseText.sub ? ` / ${baseText.sub}` : ''}`
           : ''
       }${cell.estimated ? `｜估算（${(cell.estimateAssumptions ?? []).join('；') || '按当前已知配置'}）` : ''}${
-        devotionBonus ? `｜${devotionBonus}（伤害预估已含）` : ''
+        devotionBonus
+          ? `｜奉献加成${devotionBonusDetail ? ` ${devotionBonusDetail}` : ''}（伤害预估已含）`
+          : ''
       }`}
     >
-      <span className={`ip-mk mk-${cell.marker}`} aria-hidden="true">
-        {MARKER_ICON[cell.marker]}
-      </span>
-      {/* 2026-11-12（局4 实机「技能只呈现文字占位」）：此处原为 `name.slice(0,2)` 纯文字，
-          从未接过图标。改为真图标：webp（Web 端产物）→ png（桌面包内资产）→ 首字兜底。 */}
       <span className="ip-tile-icon">
         <SkillIcon name={cell.iconKey || cell.name} type={cell.type} isWishStrike={cell.isWishStrike} />
+        {typeof cell.energyCost === 'number' && !cell.collapsed && (
+          <span className="ip-tile-cost">{cell.energyCost}</span>
+        )}
       </span>
-      {/* ★ ADR-367：能耗未知不渲染徽章（旧实现 0 冒充已知）；折叠格无能耗。 */}
-      {typeof cell.energyCost === 'number' && (
-        <span className="ip-tile-cost">{cell.energyCost}</span>
-      )}
-      {/* ★ ADR-367（局26 用户裁定）：名字一行、**伤害在名字下方**；来源短签挪右下角
-          （已在下方独立渲染）——旧实现名字+伤害同排互相截断。 */}
-      <span className="ip-tile-main" title={`${cell.name}${cell.sourceText ? ` · ${cell.sourceText}` : ''}`}>
-        <span className="ip-tile-name-txt">{cell.name}</span>
-        <span className="ip-tile-dmg">
-          {cell.collapsed ? (
-            <b>…</b>
-          ) : dmgText ? (
-            counterView && baseText ? (
-              <>
-                {/* ★ ADR-404 B：默认 = 应对成功值（带「应对」标签，明示这是保守口径）；
-                    悬停 / 聚焦时由 CSS 切到「未应对」值。两套值同时渲染，避免悬停时因
-                    数据重算产生闪烁（纯 CSS 切换）。 */}
-                <span className="ip-tile-view ip-tile-view-counter">
-                  <em className="ip-tile-tag">应对</em>
-                  {/* ★ 2026-11-13 局8（用户口径）：我方打敌方用百分比、敌方打我方用数值。 */}
-                  <b>{dmgText.main}</b>
-                  {dmgText.sub && <i>{dmgText.sub}</i>}
-                </span>
-                <span className="ip-tile-view ip-tile-view-base">
-                  <em className="ip-tile-tag ip-tile-tag-muted">未应对</em>
-                  <b>{baseText.main}</b>
-                  {baseText.sub && <i>{baseText.sub}</i>}
-                </span>
-              </>
-            ) : (
-              <>
-                {/* ★ 2026-11-13 局8（用户口径，Android 已定）：**我方打敌方用百分比、
-                    敌方打我方用数值**——输出要能跨对手比"打掉几成"，威胁必须能看出
-                    "会不会打死我"。主值按 direction 取，另一口径作副行保留，信息不丢。 */}
-                <b>{dmgText.main}</b>
-                {dmgText.sub && <i>{dmgText.sub}</i>}
-              </>
-            )
-          ) : cell.defense ? (
-            <b>−{Math.round(cell.defense.reduction * 100)}%</b>
+      <span className="ip-tile-main">
+        <span className="ip-tile-name-line">
+          {!cell.collapsed && (
+            <span
+              className={`ip-src-dot src-${srcKind}`}
+              title={sourceLabelOf(cell)}
+              aria-hidden="true"
+            />
+          )}
+          <span className="ip-tile-name-txt">{cell.name}</span>
+        </span>
+        {(devotionBonus || cell.estimated) && !cell.collapsed && (
+          <span className="ip-tile-tags-inline">
+            {cell.estimated && (
+              <em
+                className="ip-tile-tag ip-tile-tag-estimate"
+                data-testid="infer_estimate_tag"
+                title={(cell.estimateAssumptions ?? []).join(' / ') || '按当前已知配置估算'}
+              >
+                估算
+              </em>
+            )}
+            {devotionBonus && (
+              <em className="ip-tile-tag ip-tile-tag-devotion" data-testid="infer_devotion_bonus">
+                {devotionBonus}
+              </em>
+            )}
+          </span>
+        )}
+      </span>
+      <span className={`ip-tile-dmg${dmgToneClass}`}>
+        {cell.collapsed ? (
+          <b>…</b>
+        ) : dmgText ? (
+          counterView && baseText ? (
+            <>
+              <span className="ip-tile-view ip-tile-view-counter">
+                <b>
+                  {dmgText.main}
+                  {isLethal && (
+                    <span className={`ip-lethal-pill ${direction}`}>
+                      {direction === 'my' ? '斩杀' : '致死'}
+                    </span>
+                  )}
+                </b>
+                <i>应对{dmgText.sub ? ` · ${dmgText.sub}` : ''}</i>
+              </span>
+              <span className="ip-tile-view ip-tile-view-base">
+                <b>{baseText.main}</b>
+                <i>未应对{baseText.sub ? ` · ${baseText.sub}` : ''}</i>
+              </span>
+            </>
           ) : (
             <>
-              <b>{cell.category === 'status' ? cell.statusEffectText ?? '变化' : '—'}</b>
-              {/* ★ ADR-367：无预估不冒充——威力如实标「威力 N」（旧实现把威力当伤害值
-                  显示成裸数字「130」，用户读作「还是没有预估」）。
-                  ADR-206 D7：候选格副行显示携带率来源（本服 X% / 参考）。 */}
-              {cell.power ? (
-                <i>威力 {cell.power}</i>
-              ) : cell.shareText ? (
-                <i>{cell.shareText}</i>
-              ) : null}
+              <b>
+                {dmgText.main}
+                {isLethal && (
+                  <span className={`ip-lethal-pill ${direction}`}>
+                    {direction === 'my' ? '斩杀' : '致死'}
+                  </span>
+                )}
+              </b>
+              {dmgText.sub && <i>{dmgText.sub}</i>}
             </>
-          )}
-          {/* ★ ADR-404 G+H（用户 2026-11-25）：受奉献加成的技能（啃咬 / 虫群）把**当前加成**标出来。
-              伤害预估本来就已含加成（引擎按威力 / 连击 / 能耗三类奉献层数结算），缺的只是可见标注。 */}
-          {cell.estimated && !cell.collapsed ? (
-            <em
-              className="ip-tile-tag ip-tile-tag-estimate"
-              data-testid="infer_estimate_tag"
-              title={(cell.estimateAssumptions ?? []).join(' / ') || '按当前已知配置估算'}
-            >
-              估算
-            </em>
-          ) : null}
-          {devotionBonus && !cell.collapsed ? (
-            <em className="ip-tile-tag ip-tile-tag-devotion" data-testid="infer_devotion_bonus">
-              {devotionBonus}
-            </em>
-          ) : null}
-        </span>
+          )
+        ) : cell.defense ? (
+          <b>−{Math.round(cell.defense.reduction * 100)}%</b>
+        ) : (
+          <>
+            <b className={cell.damageNote ? 'ip-dmg-note' : undefined}>
+              {cell.category === 'status' ? cell.statusEffectText ?? '变化' : cell.damageNote ?? '—'}
+            </b>
+            {cell.power ? (
+              <i>威力 {cell.power}</i>
+            ) : cell.shareText ? (
+              <i>{cell.shareText}</i>
+            ) : null}
+          </>
+        )}
       </span>
-      {/* ★ ADR-367：来源短签钉右下角（用户裁定「右下角或者右上角」）；折叠格中性无短签。 */}
-      {!cell.collapsed && <span className="ip-tile-src">{sourceLabelOf(cell)}</span>}
     </button>
   );
 }
@@ -669,9 +695,10 @@ export default function InferencePage(props: InferencePageProps) {
   }, [activeMySlot, activeEnemySlot, focusAuto]);
   const effMySlot = pinMy || activeMySlot < 0 ? mySlot : activeMySlot;
   const effEnemySlot = pinEnemy || activeEnemySlot < 0 ? enemySlot : activeEnemySlot;
-  // 关自动跟随时：钉住的那只阵亡 / 不在名单里 ⇒ 释放（回场上），别无脑钉一只死人。
+  // ★ ADR-442（2026-12-01 实机 T6「切我方精灵没有伤害预估」）：**钉选目标阵亡 ⇒ 立刻释放**，
+  // 不再只在「关闭自动跟随」时检查。事故：敌方钉在已阵亡的龙息帕尔上，选中我方后备精灵
+  // 时主窗按「打尸体」算 ⇒ `pet not combatant` ⇒ 整面「—」；页面 VS 却显示当前场上。
   useEffect(() => {
-    if (focusAuto) return;
     if (pinMy) {
       const p = model.mySide.pets[effMySlot];
       if (!p || p.fainted) setPinMy(false);
@@ -681,7 +708,7 @@ export default function InferencePage(props: InferencePageProps) {
       if (!p || p.fainted) setPinEnemy(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [focusAuto, pinMy, pinEnemy, effMySlot, effEnemySlot, model.mySide.pets, model.enemySide.pets]);
+  }, [pinMy, pinEnemy, effMySlot, effEnemySlot, model.mySide.pets, model.enemySide.pets]);
   // ★ ADR-404 G+H：把「当前选中的精灵」回流主窗（钉选了场下精灵 ⇒ 该槽；否则 null = 跟随场上）。
   // 随机技格与敌方愿力威胁格在主窗按它算，所以选中的精灵一变就要重算（主窗收到即重建 DTO）。
   const { onStripFocusChange } = props;
@@ -693,6 +720,11 @@ export default function InferencePage(props: InferencePageProps) {
   useEffect(() => {
     onStripFocusChange?.('enemy', pinSlotOrNull(effEnemySlot));
   }, [onStripFocusChange, effEnemySlot]);
+  // ★ ADR-439 D2：把「本页实际选中的槽」上抛（速度线据此高亮同一只；含初始值，不只变化时）。
+  const { onEffectiveSlots } = props;
+  useEffect(() => {
+    onEffectiveSlots?.(effMySlot, effEnemySlot);
+  }, [onEffectiveSlots, effMySlot, effEnemySlot]);
   const buildCells = (side: 'my' | 'enemy', slot: number): SkillCell[] => {
     const board = (side === 'my' ? model.skillBoards?.my : model.skillBoards?.enemy)?.[
       String(slot)
@@ -949,8 +981,24 @@ export default function InferencePage(props: InferencePageProps) {
       };
     });
   };
-  const myCells = withFaceEvidence('my', effMySlot, buildCells('my', effMySlot));
-  const enemyCells = withFaceEvidence('enemy', effEnemySlot, buildCells('enemy', effEnemySlot));
+  // ★ ADR-442：选中对不可算的**可读原因**（目标阵亡 / 我方阵亡）——旧实现只有裸「—」，
+  // 用户无法区分「引擎没数据」与「这一对本来就不该算」。
+  const pairDamageNote = (() => {
+    const mp = model.mySide.pets[effMySlot];
+    const ep = model.enemySide.pets[effEnemySlot];
+    const myDead = !mp || mp.fainted;
+    const enDead = !ep || ep.fainted;
+    if (myDead && enDead) return '双方已阵亡';
+    if (enDead) return '目标已阵亡';
+    if (myDead) return '我方已阵亡';
+    return undefined;
+  })();
+  const withDamageNote = (list: SkillCell[]): SkillCell[] =>
+    pairDamageNote
+      ? list.map((c) => (!c.damage && !c.estimated && c.category !== 'status' ? { ...c, damageNote: pairDamageNote } : c))
+      : list;
+  const myCells = withDamageNote(withFaceEvidence('my', effMySlot, buildCells('my', effMySlot)));
+  const enemyCells = withDamageNote(withFaceEvidence('enemy', effEnemySlot, buildCells('enemy', effEnemySlot)));
   /** 兼容旧引用（威胁条定位仍用当前方向的面）。 */
   const actingCells = direction === 'my' ? myCells : enemyCells;
 
@@ -1035,12 +1083,20 @@ export default function InferencePage(props: InferencePageProps) {
    * **当前加成**标注。名单与每层规则值 = 引擎导出（`devotionConsumers`，前端不自备名单）；
    * 层数 = 该侧队伍级奉献累计（与奉献面板同一份归并）。引擎未就绪 / 相关三类都 0 层 ⇒ 不标。
    */
-  const devotionBonusFor = (side: 'my' | 'enemy', cell: SkillCell | null): string | null => {
+  const devotionBonusFor = (
+    side: 'my' | 'enemy',
+    cell: SkillCell | null,
+  ): { tag: string; detail: string } | null => {
     if (!cell || cell.collapsed) return null;
     const name = canonSkillName(cell.name);
     const rule = (model.devotionConsumers ?? []).find((c) => c.name === name);
     if (!rule) return null;
-    return devotionBonusText(rule, side === 'my' ? model.mySide.devotions : model.enemySide.devotions);
+    // ADR-439 D6：格上只标「奉献」（tag），明细走 hover（detail）。
+    const detail = devotionBonusParts(
+      rule,
+      side === 'my' ? model.mySide.devotions : model.enemySide.devotions,
+    );
+    return detail ? { tag: '奉献', detail } : null;
   };
 
   /** ADR-383：场下替补「若现在换上」的预估等级（仅 supported + changed 时给头像角标）。 */
@@ -1061,36 +1117,32 @@ export default function InferencePage(props: InferencePageProps) {
    * (reading 'natureText')`，把「数据暂空」升级成「面板全灭」）。数据暂空是合法态 ⇒ 显式
    * 空态，不猜值（L1-019）。
    */
-  const cfgRow = (p: InferencePet | undefined, side: 'my' | 'enemy') => {
-    if (!p) {
-      return (
-        <div className={`ip-cfg${side === 'enemy' ? ' en' : ''}`} data-testid={`infer_cfg_${side}`} data-empty="true">
-          <div className="ip-cfg-row">
-            <span className="k">状态</span>
-            <span className="v">名单未就绪</span>
-          </div>
-        </div>
-      );
-    }
-    return (
-      <div className={`ip-cfg${side === 'enemy' ? ' en' : ''}`} data-testid={`infer_cfg_${side}`}>
-        <div className="ip-cfg-row">
-          <span className="k">性格</span>
-          <span className="v">
-            {side === 'my' ? (p.natureText || '—') : p.natureKnown ? p.natureText : '未知'}
-          </span>
-        </div>
-        <div className="ip-cfg-row">
-          <span className="k">个体</span>
-          <span className="v">{side === 'my' ? (p.ivText || '—') : p.obsBasis || '推断中'}</span>
-        </div>
-        <div className="ip-cfg-row">
-          <span className="k">特性</span>
-          <span className="v">{(side === 'enemy' ? p.traitNameByForm : p.traitName) || '按形态'}</span>
-        </div>
-      </div>
-    );
+  // ADR-436 D4 / CORR-UI-039：性格/特性仅呈现已确定非空项（未定不铺 6 行占位），
+  // 并且与下方「奉献独立行」在语义与布局上彻底分隔。
+  const cfgTagsOf = (p: InferencePet | undefined, side: 'my' | 'enemy'): string[] => {
+    if (!p) return [];
+    const tags: string[] = [];
+    // ★ 2026-12-01（用户「从来没看到过敌方性格个体推断」的显示层定因二）：
+    // 旧实现对敌方要求 `natureKnown`（= 候选去重后**恰好 1 个**）才显示性格，多候选被
+    // 整段隐藏；现按页模型已有的诚实文案显示（单解=「性格 X+/Y-」，多解=「性格候选×N」）。
+    const nat = p.natureText ?? '';
+    if (nat && nat !== '—' && nat !== '未知') tags.push(nat);
+    const trait = side === 'enemy' ? p.traitNameByForm : p.traitName;
+    if (trait && trait !== '按形态' && trait !== '—') tags.push(trait);
+    // 个体：敌方优先显示 belief 反解区间（已按用户刻度、只列收窄维），无 belief 才回落
+    // obsBasis（未揭示槽的占位说明）。旧实现只读 obsBasis ⇒ 已算好的 ivText 永远不上屏。
+    const iv = p.ivText ?? p.obsBasis;
+    if (iv && iv !== '—' && iv !== '推断中') tags.push(iv);
+    return tags;
   };
+  const myCfgTags = cfgTagsOf(myPet, 'my');
+  const enCfgTags = cfgTagsOf(enemyPet, 'enemy');
+  const hasAnyCfg = myCfgTags.length > 0 || enCfgTags.length > 0;
+
+  // ADR-436 D4：奉献独立成行，且默认仅展示 >0 层（全 0 时整行隐藏，消除开局 10 个 ×0 噪声）。
+  const myDevNonZero = devotionChips(model.mySide.devotions, false);
+  const enDevNonZero = devotionChips(model.enemySide.devotions, false);
+  const hasAnyDevotion = myDevNonZero.length > 0 || enDevNonZero.length > 0;
 
   const popStyle: CSSProperties | undefined = popAnchor
     ? { top: popAnchor.top }
@@ -1098,148 +1150,126 @@ export default function InferencePage(props: InferencePageProps) {
 
   return (
     <div className="ip-root" ref={rootRef} data-testid="inference_page">
-      {/* ★ 2026-11-13 局9 回归修复：用户选 A（左右对称）却渲染成上下堆叠——
-          根因是 `.ip-roster` 的列布局受 @media(max-width:480px) 影响（浮窗实际 CSS 宽
-          可能 <480）⇒ 单列堆叠。`.ip-roster` 用**内联样式锁死**两列，任何外部规则都盖不掉。
-          ★ 2026-11-24（ADR-399）：`.ip-side` 的列定义**交回 CSS 单点**（`repeat(3,auto)` +
-          居中收拢，见 inferencePage.css）——原内联 `repeat(3,minmax(0,1fr))` 优先级更高，
-          会盖掉 CSS 的收拢规则（头像被均分推到两侧 = 「横向没收紧」）。480px 媒体查询
-          已改为只收列距、不动列结构，不会再打回单列。 */}
-      <div
-        className="ip-roster"
-        style={{ gridTemplateColumns: 'minmax(0,1fr) 26px minmax(0,1fr)' }}
-      >
-        <div className="ip-side">
-          {model.mySide.pets.map((p, i) => (
-            <Avatar key={`my${p.slot}`} pet={p} side="my" selected={i === effMySlot}
-              imgUrl={avatarUrlForPet(p)}
-              projectedLevel={projectedLevelOf('my', i, p.onField)}
-              onClick={() => {
-                props.onSlotChange('my', i);
-                // 点回「场上那只」= 解除钉选、恢复跟随（2026-11-13 局7 P2）
-                setPinMy(i !== activeMySlot);
-                // 2026-11-24 用户裁定：点头像不再弹二级窗（「没用，还挡视线」）。
-              }} />
-          ))}
+      {/* ADR-436 D4：顶部固定区（头像带 + 性格/特性非空行 + 独立奉献行），
+          下方左右技能列各自独立滚动，滚技能时不把头像滚出视野。 */}
+      <div className="ip-top-fixed">
+        <div
+          className="ip-roster"
+          style={{ gridTemplateColumns: 'minmax(0,1fr) 26px minmax(0,1fr)' }}
+        >
+          <div className="ip-side">
+            {model.mySide.pets.map((p, i) => (
+              <Avatar key={`my${p.slot}`} pet={p} side="my" selected={i === effMySlot}
+                imgUrl={avatarUrlForPet(p)}
+                projectedLevel={projectedLevelOf('my', i, p.onField)}
+                onClick={() => {
+                  props.onSlotChange('my', i);
+                  setPinMy(i !== activeMySlot);
+                }} />
+            ))}
+          </div>
+          <span className="ip-vs" aria-hidden="true">VS</span>
+          <div className="ip-side">
+            {model.enemySide.pets.map((p, i) => (
+              <Avatar key={`en${p.slot}`} pet={p} side="enemy" selected={i === effEnemySlot}
+                imgUrl={avatarUrlForPet(p)}
+                projectedLevel={projectedLevelOf('enemy', i, p.onField)}
+                onClick={() => {
+                  props.onSlotChange('enemy', i);
+                  setPinEnemy(i !== activeEnemySlot);
+                }} />
+            ))}
+          </div>
         </div>
-        {/* ★ 2026-11-13 局8（用户裁决 A 版）：**左右对称双区**，一屏同时看两侧伤害
-            ⇒ 不再需要「我攻/敌攻」切换。此处仅保留静态 VS 分隔。 */}
-        <span className="ip-vs" aria-hidden="true">VS</span>
-        <div className="ip-side">
-          {model.enemySide.pets.map((p, i) => (
-            <Avatar key={`en${p.slot}`} pet={p} side="enemy" selected={i === effEnemySlot}
-              imgUrl={avatarUrlForPet(p)}
-              projectedLevel={projectedLevelOf('enemy', i, p.onField)}
-              onClick={() => {
-                props.onSlotChange('enemy', i);
-                setPinEnemy(i !== activeEnemySlot);
-              }} />
-          ))}
-        </div>
-      </div>
-      <div className="ip-cfgs">
-        {cfgRow(myPet, 'my')}
-        {cfgRow(enemyPet, 'enemy')}
-      </div>
-      {/* ADR-390：队伍级奉献累计。
-          ★ ADR-404 D（用户口径 2026-11-24）：该侧队伍里有奉献相关的特性 / 技能（观测或
-          可能携带）才呈现该侧的奉献统计，呈现时五类全列（含 0 层）；不相关的一侧不画。
-          名单 / 图鉴不可用（判定缺席）时回退旧口径：有层数才显示，不补 0。 */}
-      {(() => {
-        const myRelevant = model.mySide.devotionRelevant === true;
-        const enRelevant = model.enemySide.devotionRelevant === true;
-        const myDev = devotionChips(model.mySide.devotions, myRelevant);
-        const enDev = devotionChips(model.enemySide.devotions, enRelevant);
-        if (myDev.length === 0 && enDev.length === 0) return null;
-        const sideTitle = (relevant: boolean, source: string | null | undefined, chips: typeof myDev): string => {
-          if (!relevant) return chips.map((c) => `奉献·${c.label}×${c.count}`).join('　');
-          return `该队与奉献相关（${source ?? '引擎名单'}）——五类全列，未累计的为 0 层`;
-        };
-        return (
+
+        {/* 语义行①：单宠性格/特性（仅显已确定非空项，未定不占位） */}
+        {hasAnyCfg && (
+          <div className="ip-cfgs" data-testid="infer_cfg_strip">
+            <div className="ip-cfg my" data-testid="infer_cfg_my">
+              {myCfgTags.map((tag, i) => (
+                <span className="ip-cfg-pill my" key={`mc-${i}`}>{tag}</span>
+              ))}
+            </div>
+            <div className="ip-cfg en" data-testid="infer_cfg_enemy">
+              {enCfgTags.map((tag, i) => (
+                <span className="ip-cfg-pill en" key={`ec-${i}`}>{tag}</span>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* 语义行②：队伍级奉献（独立成行，与单宠性格/特性分隔；全 0 时默认隐藏） */}
+        {hasAnyDevotion && (
           <div className="ip-devotions" data-testid="infer_devotions">
-            <div
-              className="ip-devotions-col my"
-              data-testid="infer_devotions_my"
-              data-relevant={myRelevant ? 'true' : undefined}
-              title={sideTitle(myRelevant, model.mySide.devotionSource, myDev)}
-            >
-              {myDev.map((c) => (
-                <span
-                  className={`ip-devotion-chip${c.count === 0 ? ' zero' : ''}`}
-                  key={c.key}
-                  title={c.count === 0 ? `奉献·${c.label}：尚未累计` : `奉献·${c.label}×${c.count}`}
-                >
+            <span className="ip-devotions-label">奉献</span>
+            <div className="ip-devotions-col my" data-testid="infer_devotions_my">
+              {myDevNonZero.map((c) => (
+                <span className="ip-devotion-chip my" key={c.key} title={`我方奉献 · ${c.label}×${c.count}`}>
                   {c.label}×{c.count}
                 </span>
               ))}
             </div>
-            <div
-              className="ip-devotions-col enemy"
-              data-testid="infer_devotions_enemy"
-              data-relevant={enRelevant ? 'true' : undefined}
-              title={sideTitle(enRelevant, model.enemySide.devotionSource, enDev)}
-            >
-              {enDev.map((c) => (
-                <span
-                  className={`ip-devotion-chip${c.count === 0 ? ' zero' : ''}`}
-                  key={c.key}
-                  title={c.count === 0 ? `奉献·${c.label}：尚未累计` : `奉献·${c.label}×${c.count}`}
-                >
+            <span className="ip-devotions-div" aria-hidden="true" />
+            <div className="ip-devotions-col enemy" data-testid="infer_devotions_enemy">
+              {enDevNonZero.map((c) => (
+                <span className="ip-devotion-chip en" key={c.key} title={`敌方奉献 · ${c.label}×${c.count}`}>
                   {c.label}×{c.count}
                 </span>
               ))}
             </div>
           </div>
-        );
-      })()}
-      {/* ADR-383：场下替补的「若现在换上」预估（只读 DTO；仅 changed 时显示）。 */}
-      {(['my', 'enemy'] as const).map((side) => {
-        const slot = side === 'my' ? effMySlot : effEnemySlot;
-        const preview = model.benchEntryPreviews?.[side]?.[String(slot)];
-        const pet = side === 'my' ? myPet : enemyPet;
-        if (!preview?.supported || !preview.changed || !pet || pet.onField) return null;
-        return (
-          <BenchEntryPreviewCard
-            key={`bench-${side}`}
-            side={side}
-            petName={pet.name}
-            preview={preview}
-          />
-        );
-      })}
-      {/* ★ 2026-11-13 局8（用户裁决 A 版·左右对称）：
-          一屏同时呈现「我方 → 敌方（占其 HP%）」与「敌方 → 我方（对当前出战的数值）」，
-          左右各 3 列网格；不再需要方向切换按钮。口径沿用 Android 已定：
-          **我方出手看百分比（跨对手可比"打掉几成"）、敌方出手看数值（判断会不会被打死）**。 */}
+        )}
+
+        {/* ADR-383：场下替补的「若现在换上」预估（只读 DTO；仅 changed 时显示）。 */}
+        {(['my', 'enemy'] as const).map((side) => {
+          const slot = side === 'my' ? effMySlot : effEnemySlot;
+          const preview = model.benchEntryPreviews?.[side]?.[String(slot)];
+          const pet = side === 'my' ? myPet : enemyPet;
+          if (!preview?.supported || !preview.changed || !pet || pet.onField) return null;
+          return (
+            <BenchEntryPreviewCard
+              key={`bench-${side}`}
+              side={side}
+              petName={pet.name}
+              preview={preview}
+            />
+          );
+        })}
+      </div>
+
+      {/* 下方技能区：横宽 ≥640px 左右并排各自独立滚动；窄竖 <640px 上下排布各自独立滚动 */}
       <div className="ip-dual">
         {(['my', 'enemy'] as const).map((side) => {
           const cells = side === 'my' ? myCells : enemyCells;
-          const pet = side === 'my' ? myPet : enemyPet;
+          const atkPet = side === 'my' ? myPet : enemyPet;
+          const defPet = side === 'my' ? enemyPet : myPet;
+          const atkName = atkPet?.displayName || atkPet?.name || (side === 'my' ? '我方' : '敌方');
+          const defName = defPet?.displayName || defPet?.name || (side === 'my' ? '敌方' : '我方');
           return (
             <section className="ip-dual-col" key={`dual-${side}`}>
               <div className={`ip-dual-head ${side}`}>
                 <span className="dot" />
-                {side === 'my' ? '我方 → 敌方' : '敌方 → 我方'}
+                <span className="pair">{atkName} → {defName}</span>
                 <span className="sub">
-                  {/* ★ 2026-11-26：伤害现在跟随**选中的**受击精灵（不只是场上那只）——
-                      旧副标题写死「对当前出战」，选了场下精灵时就是假指路。 */}
-                  {side === 'my' ? '占其 HP%' : '数值 · 对选中精灵'}
+                  {side === 'my' ? '占敌HP%' : '对己伤害'}
                 </span>
               </div>
               <div className="ip-grid dual" data-testid={`infer_grid_${side}`}>
-                {cells.slice(0, 7).map((cell, i) => (
+                {cells.slice(0, 7).map((cell, i) => {
+                  const devotion = devotionBonusFor(side, cell);
+                  return (
                   <SkillTile
                     key={cell.key ?? `empty${side}${i}`}
                     direction={side}
                     cell={cell}
                     selected={randomCard?.key === cell.key || selectedSkill === cell.key}
-                    devotionBonus={devotionBonusFor(side, cell)}
+                    devotionBonus={devotion?.tag ?? null}
+                    devotionBonusDetail={devotion?.detail ?? null}
                     onClick={() => {
                       const el = rootRef.current?.querySelector<HTMLElement>(
                         `[data-testid="infer_skill_${cell.key}"]`,
                       );
                       if (!cell || !el) return;
-                      // ★ ADR-404 G+H：「随机」格点击 = 候选二级卡（数据随 DTO 已到）；其余格 = E1 三场景。
                       if (cell.marker === 'random') {
                         openRandomCard(side, cell, el);
                         return;
@@ -1247,15 +1277,9 @@ export default function InferencePage(props: InferencePageProps) {
                       void onSkillClick(cell, el);
                     }}
                   />
-                ))}
-                {/* 空格补足 7 格（每侧最多 7 格；技能格位置固定，保持两侧对齐）。
-                    ★ ADR-404 G+H：原 3×3 末行的两个交互格（随机范围 / 本回合）已按用户
-                    2026-11-25 拍板删除——没观测到随机技时它们恒显示灰色「未观测随机技」。 */}
-                {Array.from({ length: Math.max(0, 7 - cells.length) }, (_, i) => (
-                  <div className="ip-tile ip-tile-empty" key={`pad-${side}-${i}`} aria-hidden="true" />
-                ))}
+                  );
+                })}
               </div>
-              <div className="ip-dual-foot">{pet?.displayName || pet?.name || '—'}</div>
             </section>
           );
         })}

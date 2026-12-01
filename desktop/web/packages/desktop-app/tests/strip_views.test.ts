@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   candidateEvidence,
+  devotionBonusParts,
   devotionBonusText,
   mergedDevotionStacks,
   parseDevotionConsumers,
@@ -219,10 +220,15 @@ test('mergedDevotionStacks：旧别名归并到语义键，同名相加不出两
   assert.deepEqual(mergedDevotionStacks(undefined), {});
 });
 
-test('devotionBonusText：规则值 × 当前层数（威力 / 连击 / 能耗三类）；0 层不带；引擎规则原样不换算', () => {
-  assert.equal(devotionBonusText(RULE, { power: 2, combo: 2 }), '奉献 威力+40·连击+2');
-  assert.equal(devotionBonusText(RULE, { fly_cut: 1, doze: 1 }), '奉献 威力+20·能耗−2');
+test('devotionBonusText：格上只标「奉献」（ADR-439 D6），明细由 devotionBonusParts 提供；0 层不带', () => {
+  // ADR-439 D6（2026-12-01 用户口径「标一个奉献就可以了，顶部有具体的奉献项目」）：
+  // tag 恒为「奉献」，明细拆到 devotionBonusParts（title/hover 用）。
+  assert.equal(devotionBonusText(RULE, { power: 2, combo: 2 }), '奉献');
+  assert.equal(devotionBonusParts(RULE, { power: 2, combo: 2 }), '威力+40·连击+2');
+  assert.equal(devotionBonusText(RULE, { fly_cut: 1, doze: 1 }), '奉献');
+  assert.equal(devotionBonusParts(RULE, { fly_cut: 1, doze: 1 }), '威力+20·能耗−2');
   assert.equal(devotionBonusText(RULE, { lifesteal: 3, poison: 2 }), null, '吸血 / 中毒不影响伤害公式 ⇒ 不标');
+  assert.equal(devotionBonusParts(RULE, { lifesteal: 3, poison: 2 }), null);
   assert.equal(devotionBonusText(RULE, undefined), null);
   assert.equal(devotionBonusText({ name: 'x', power_per_stack: 0, hits_per_stack: 0, cost_per_stack: 0 }, { power: 5 }), null);
 });

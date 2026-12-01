@@ -49,20 +49,39 @@
         scrollbar-color: rgba(154, 167, 180, 0.38) transparent;
         -ms-overflow-style: none;
       }
-      /* ADR-206 B2：推断页令牌变量（与 OverlayRoot 主题常量 C 同源语义；
-         inferencePage.css 只消费变量，不写死颜色——主题仍由 C 单点驱动）。 */
+      /* ADR-206 B2 + ADR-436 D3：浮窗深色语境令牌 + 游戏锚定字号阶梯。
+         修复旧版悬空 `--ov-ink1`；字号统一经 `--ov-fs-*` 消费，最小下限 11px（消灭蚂蚁字）；
+         字体按 CORR-UI-038 走思源黑体 / Noto Sans SC。 */
       :root {
-        --ov-panel: rgba(31, 41, 51, 0.94);
-        --ov-panel2: #263548;
-        --ov-panel3: #2f4056;
-        --ov-ink: #e8edf2;
-        --ov-ink2: #b7c2d6;
-        --ov-ink3: #9aa7b4;
-        --ov-line: #3a4a63;
-        --ov-my: #4a90d9;
-        --ov-en: #e05a5a;
-        /* ADR-316 D3：威胁条 KO 读数用告警色（与 OverlayRoot C.warn 同值） */
+        --ov-font-ui: 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+        --ov-panel: rgba(24, 33, 44, 0.94);
+        --ov-panel2: #243346;
+        --ov-panel3: #2e4056;
+        --ov-ink: #eef3f8;
+        --ov-ink1: #eef3f8;
+        --ov-ink2: #b4c2d4;
+        --ov-ink3: #8fa0b5;
+        --ov-line: rgba(138, 164, 196, 0.28);
+        --ov-my: #5aa3f0;
+        --ov-en: #f06e6e;
+        /* ADR-436 D4：敌我伤害红绿语义色（绿=我打敌有利，红=敌打我威胁） */
+        --ov-dmg-my: #7ce89d;
+        --ov-dmg-my-lethal: #43eb7b;
+        --ov-dmg-en: #f79b9b;
+        --ov-dmg-en-lethal: #ff6666;
+        /* ADR-316 D3：威胁条 KO / 告警色 */
         --ov-warn: #f0c94a;
+        --ov-good: #4cc970;
+        /* ADR-436 D3：字号缩放倍率（OverlayRoot 按屏幕分辨率自适应 × 用户滑块百分比实时写入） */
+        --ov-fs-k: 1;
+        --ov-fs-hero: max(15px, calc(18px * var(--ov-fs-k)));
+        --ov-fs-main: max(13px, calc(15px * var(--ov-fs-k)));
+        --ov-fs-sub: max(12px, calc(13px * var(--ov-fs-k)));
+        --ov-fs-meta: max(11px, calc(12px * var(--ov-fs-k)));
+        --ov-fs-micro: max(11px, calc(11px * var(--ov-fs-k)));
+      }
+      body {
+        font-family: var(--ov-font-ui);
       }
     </style>
   </head>
