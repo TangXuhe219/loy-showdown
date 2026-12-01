@@ -851,7 +851,7 @@ impl TurnEndPhaseResolver {
     /// - `pending_detached_switch_in == true` → 完整入场（performDetachedSwitchIn）：
     ///   触发 on_switch_in（Active，对方响应特性如"抓到你了"）+ 入场印记
     ///   （棘刺/降灵）+ `_activeSwitchEntry`（迅捷入场标记）+ burstEntryTurn +
-    ///   invoke_initial_entry（落雷重记 pendingEntryBonus）+ 阵亡检查
+    ///   invoke_initial_entry（落雷等叠加威力）+ 阵亡检查
     /// - `false` → 简单返场（仅清标记 + 日志；被「远程访问」强制返场时走此路径）
     ///
     /// 清除标记：is_off_field / pending_return_this_turn / pending_detached_switch_in
@@ -900,7 +900,7 @@ impl TurnEndPhaseResolver {
                 .insert("_activeSwitchEntry".to_string(), 1);
             state.sides[side_idx].current_pet_mut().burst_entry_turn = state.turn;
         }
-        // 被动监听技能入场钩子（落雷等入场时重新记录 pendingEntryBonus 标记）
+        // 被动监听技能入场钩子（落雷等在入场时叠加威力）
         engine.skill_effect_registry.invoke_initial_entry(state, side_idx, state.turn);
 
         // 分离式脱离返场按普通换人口径结算入场印记（CORR-BATTLE-012 接线，
