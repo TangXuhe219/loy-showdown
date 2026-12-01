@@ -11,7 +11,12 @@ impl Trait for DianRanTrait {
     fn on_after_skill_damage(&self, ctx: &mut dyn EffectContext, attacker_idx: usize, _defender_idx: usize, _skill: &BattleSkillSpec, type_modifier: f64, _effective_cost: i32, _defender_defeated: bool, _actual_damage: i32) {
         if type_modifier <= 1.0 { return; }
         let current = ctx.get_trait_buff_stacks(attacker_idx, "点燃");
-        if current > 0 { return; } // 每场1次
+        if current > 0 {
+            let limit = super::zui_hao_de_huo_ban_trait::ZuiHaoDeHuoBanTrait::MAX_STACKS;
+            ctx.add_trait_buff(attacker_idx, "点燃", (current + 1).min(limit));
+            ctx.gain_energy(attacker_idx, 2);
+            return;
+        }
         ctx.add_trait_buff(attacker_idx, "点燃", 1);
         ctx.gain_energy(attacker_idx, 2);
         // 首个技能替换为fire系愿力冲击（ADR-108 P0-4，官方描述末句）

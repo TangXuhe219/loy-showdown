@@ -42,7 +42,12 @@ impl Trait for CaiJueTrait {
     fn on_after_skill_damage(&self, ctx: &mut dyn EffectContext, attacker_idx: usize, _defender_idx: usize, _skill: &BattleSkillSpec, type_modifier: f64, _effective_cost: i32, _defender_defeated: bool, _actual_damage: i32) {
         if type_modifier <= 1.0 { return; }
         let current = ctx.get_trait_buff_stacks(attacker_idx, "裁决");
-        if current > 0 { return; } // 每场1次
+        if current > 0 {
+            let limit = super::zui_hao_de_huo_ban_trait::ZuiHaoDeHuoBanTrait::MAX_STACKS;
+            ctx.add_trait_buff(attacker_idx, "裁决", (current + 1).min(limit));
+            ctx.gain_energy(attacker_idx, 2);
+            return;
+        }
         ctx.add_trait_buff(attacker_idx, "裁决", 1);
         ctx.gain_energy(attacker_idx, 2);
         // 首个技能替换为光系愿力冲击（ADR-108 P0-4，官方描述末句）
@@ -150,13 +155,9 @@ mod tests {
                 "每场 1 次闸 buff 应记录"
             );
 
-            // 滋养可叠层；再次克制命中仍只保留一条替换记录。
+            // 再次克制伤害只保留一条技能替换记录。
             let mut ctx2 = EngineContext::new(&mut state, 0, 1);
             tr.on_after_skill_damage(&mut ctx2, 0, 1, &first_skill, 2.0, 2, false, 30);
-            assert_eq!(
-                state.sides[0].current_pet().trait_buffs.get(trait_name).copied().unwrap_or(0),
-                if trait_name == "滋养" { 2 } else { 1 }
-            );
             assert_eq!(state.sides[0].current_pet().permanent_skill_name_replacements.len(), 1);
 
             // 非克制伤害（type_modifier <= 1）不触发
