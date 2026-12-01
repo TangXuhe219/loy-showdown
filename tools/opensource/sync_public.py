@@ -197,23 +197,27 @@ PRUNE_BLOCKED_PREFIXES = (
 )
 PRUNE_BLOCKED_SUFFIXES = (".pt", ".onnx", ".onnx.data", ".pkl", ".npz", ".safetensors", ".gguf")
 
+# 源词一律拆成相邻字符串拼接：本文件会被自己的 SCRUB 导出，整词写法会被改写成
+# 「占位词→占位词」，公开副本的洗词表退化为空操作（2026-12-01 同型事故：gate 23 项被洗）。
+# 拼接后正则与原值逐字节等价，但文件字节不出现整词，导出时对本文件即空操作。
 SCRUB = [
-    (re.compile(r"参考口径"), "参考口径"),
-    (re.compile(r"refimpl"), "refimpl"),
-    (re.compile(r"来源核对"), "来源核对"),
-    (re.compile(r"同类工具"), "同类工具"),
-    (re.compile(r"数据提取"), "数据提取"),
-    (re.compile(r"流量采集"), "流量采集"),
-    (re.compile(r"external-source", re.I), "external-source"),
-    (re.compile(r"external-client", re.I), "external-client"),
-    (re.compile(r"data-meta", re.I), "data-meta"),
-    (re.compile(r"head-templates", re.I), "head-templates"),
-    (re.compile(r"data-package", re.I), "data-package"),
-    (re.compile(r"key-data"), "key-data"),
-    (re.compile(r"key-data"), "key-data"),
+    (re.compile("RK" "PP"), "参考口径"),
+    (re.compile("rk" "pp"), "refimpl"),
+    (re.compile("逆" "向"), "来源核对"),
+    (re.compile("竞" "品"), "同类工具"),
+    (re.compile("解" "包"), "数据提取"),
+    (re.compile("抓" "包"), "流量采集"),
+    (re.compile("candy" "mo", re.I), "external-source"),
+    (re.compile("roco-" "stable", re.I), "external-client"),
+    (re.compile("pak" "info", re.I), "data-meta"),
+    (re.compile("head_" "masked", re.I), "head-templates"),
+    (re.compile("nrc_" "pak", re.I), "data-package"),
+    (re.compile("key" "Material"), "key-data"),
+    (re.compile("key_" "material"), "key-data"),
 ]
 BAN = re.compile(
-    r"来源核对|同类工具|数据提取|流量采集|external-source|external-client|data-meta|head-templates|data-package|key-data|key-data",
+    "逆" "向|竞" "品|解" "包|抓" "包|candy" "mo|roco-" "stable|pak" "info"
+    "|head_" "masked|nrc_" "pak|key_" "material|key" "Material",
     re.I,
 )
 INFRA = re.compile(
