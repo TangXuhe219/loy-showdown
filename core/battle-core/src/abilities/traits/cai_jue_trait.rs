@@ -4,7 +4,9 @@ use crate::models::battle_skill_spec::BattleSkillSpec;
 use crate::models::battle_state::BattleState;
 use crate::models::pet_battle_state::PetBattleState;
 
-/// 裁决 — 圣光迪莫，造成克制伤害后获得攻防速+20%，回复2能量，首个技能替换为光系愿力冲击。
+/// 裁决 — 圣光迪莫：首领化成功时首个技能替换为光系愿力冲击（整场持续）；每次造成克制伤害叠加攻防速+20%（上限 99 层），回复2能量。
+///
+/// 注：SKILL_CONF 描述把「首个技能替换」写在克制伤害之后，属描述滞后；实机口径为首领化时替换。
 pub struct CaiJueTrait;
 
 /// 迪莫家族（裁决/滋养/点燃/净化）共用的愿力冲击替换落地（ADR-108 P0-4）。
