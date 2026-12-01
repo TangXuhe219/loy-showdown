@@ -9,7 +9,7 @@ pub struct CaiJueTrait;
 
 /// 迪莫家族（裁决/滋养/点燃/净化）共用的愿力冲击替换落地（ADR-108 P0-4）。
 ///
-/// 官方描述「首个技能替换为 X 系愿力冲击」：无时限措辞 + 每场 1 次闸 ⇒ 整场持续，
+/// 首领化成功时替换首个技能，替换整场持续。
 /// 复用 DBT-ENGINE-016 身份键整场替换通道（`permanent_skill_name_replacements`，
 /// 按技能名替换、传动不漂移）；愿力冲击 spec 由单一构造原语生成（威力 80/能耗 2/
 /// counterStatus/双攻更高方定伤害类型，属性 = 特性对应系）。
@@ -39,6 +39,10 @@ pub(crate) fn apply_willpower_replacement(
 }
 
 impl Trait for CaiJueTrait {
+    fn on_leader_transform(&self, ctx: &mut dyn EffectContext, side_idx: usize) {
+        super::cai_jue_trait::apply_willpower_replacement(ctx, side_idx, "light", "裁决");
+    }
+
     fn on_after_skill_damage(&self, ctx: &mut dyn EffectContext, attacker_idx: usize, _defender_idx: usize, _skill: &BattleSkillSpec, type_modifier: f64, _effective_cost: i32, _defender_defeated: bool, _actual_damage: i32) {
         if type_modifier <= 1.0 { return; }
         let current = ctx.get_trait_buff_stacks(attacker_idx, "裁决");
@@ -50,8 +54,6 @@ impl Trait for CaiJueTrait {
         }
         ctx.add_trait_buff(attacker_idx, "裁决", 1);
         ctx.gain_energy(attacker_idx, 2);
-        // 首个技能替换为光系愿力冲击（ADR-108 P0-4，官方描述末句）
-        super::cai_jue_trait::apply_willpower_replacement(ctx, attacker_idx, "light", "裁决");
     }
 
     fn get_conditional_stat_bonus_with_state(&self, state: &BattleState, side_idx: usize, _pet: &PetBattleState, stat: &str) -> f64 {
@@ -71,15 +73,18 @@ impl Trait for CaiJueTrait {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::abilities::trait_aware_hooks::TraitAwareHooks;
     use crate::abilities::trait_registry::TraitRegistry;
     use crate::engine::effect_context::EngineContext;
-    use crate::models::battle_pet_spec::{BattlePetSpec, PetStatsSpec};
+    use crate::engine::BattleEngine;
+    use crate::models::battle_action::BattleAction;
+    use crate::models::battle_pet_spec::{BattlePetSpec, LeaderFormInfo, PetStatsSpec};
     use crate::models::battle_skill_spec::BattleSkillSpec;
     use crate::models::battle_state::BattleSide;
     use crate::models::battle_state::BattleState;
     use crate::models::pet_battle_state::PetBattleState;
 
-    /// ADR-108 P0-4：迪莫家族四特性（裁决/滋养/点燃/净化）克制伤害触发后，
+    /// 迪莫四个首领分支的技能属性与克制回调。
     /// 首个技能整场替换为对应系愿力冲击（威力 80/能耗 2/counterStatus/双攻取高）。
     #[test]
     fn dimo_family_replaces_first_skill_with_elemental_willpower_strike() {
@@ -130,7 +135,8 @@ mod tests {
             let registry = TraitRegistry::default_registry();
             let tr = registry.resolve(trait_name).expect("迪莫特性应已注册");
             let mut ctx = EngineContext::new(&mut state, 0, 1);
-            // 克制伤害（type_modifier > 1）触发
+            tr.on_leader_transform(&mut ctx, 0);
+            // 克制伤害（type_modifier > 1）触发属性加成。
             tr.on_after_skill_damage(&mut ctx, 0, 1, &first_skill, 2.0, 2, false, 30);
 
             let pet = state.sides[0].current_pet();
@@ -177,6 +183,89 @@ mod tests {
                     .is_empty(),
                 "非克制伤害不应触发替换"
             );
+        }
+    }
+
+    #[test]
+    fn dimo_leader_transform_grants_permanent_willpower_before_damage() {
+        use crate::test_helpers::test_helpers::create_test_battle_state;
+        for (trait_name, element) in [
+            ("裁决", "light"),
+            ("滋养", "grass"),
+            ("点燃", "fire"),
+            ("净化", "water"),
+        ] {
+            let mut spec = create_test_battle_state().sides[0].current_pet().spec.clone();
+            spec.skills[0].name = "撞击".into();
+            spec.has_leader_form = true;
+            spec.leader_trait_name = Some(trait_name.into());
+            spec.trait_name = Some("最好的伙伴".into());
+            let mut state = create_test_battle_state();
+            state.sides[0].current_pet_mut().spec = spec;
+
+            let engine = BattleEngine::new(
+                Some(Box::new(TraitAwareHooks::new(
+                    TraitRegistry::default_registry(),
+                ))),
+                None,
+                |_, _| 1.0,
+            );
+            assert_eq!(
+                state.sides[0].current_pet().runtime_skills()[0].name,
+                "撞击"
+            );
+            let mut branch_state = state.clone();
+            let branch = branch_state.sides[0].current_pet_mut();
+            branch.spec.has_branch_evolution = true;
+            branch.spec.leader_forms = Some(vec!["未选择".into(), trait_name.into()]);
+            branch.spec.leader_form_infos = vec![
+                LeaderFormInfo::default(),
+                LeaderFormInfo {
+                    name: format!("{trait_name}迪莫"),
+                    trait_name: Some(trait_name.to_string()),
+                    types: vec![element.to_string()],
+                },
+            ];
+            branch_state.sides[0].team_spec.resonance_magic = Some("进化之力".into());
+            branch_state.sides[0].resonance_uses_left = 1;
+            engine.execute_turn(
+                &mut branch_state,
+                BattleAction::ResonanceOnly,
+                BattleAction::Wait,
+            );
+            assert_eq!(
+                branch_state.sides[0].current_pet().runtime_skills()[0].name,
+                "撞击"
+            );
+            branch_state
+                .pending_evolution_direction
+                .as_mut()
+                .unwrap()
+                .choice = Some(1);
+            engine.execute_turn(
+                &mut branch_state,
+                BattleAction::ResonanceOnly,
+                BattleAction::Wait,
+            );
+            assert_eq!(
+                branch_state.sides[0].current_pet().runtime_skills()[0].r#type,
+                element
+            );
+            assert_eq!(
+                branch_state.sides[0].current_pet().runtime_skills()[0].name,
+                "愿力冲击"
+            );
+
+            assert!(!engine.activate_evolution_power(&mut state, 0));
+            let pet = state.sides[0].current_pet();
+
+            assert_eq!(pet.runtime_skills()[0].name, "愿力冲击");
+            assert_eq!(pet.runtime_skills()[0].r#type, element);
+            assert!(pet.trait_buffs.is_empty());
+            let pet = state.sides[0].current_pet_mut();
+            pet.clear_trait_buffs(&|_| false, false);
+            assert_eq!(pet.runtime_skills()[0].r#type, element);
+            assert_eq!(pet.runtime_skills()[0].name, "愿力冲击");
         }
     }
 }
