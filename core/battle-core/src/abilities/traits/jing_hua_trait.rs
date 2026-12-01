@@ -8,14 +8,16 @@ use crate::models::pet_battle_state::PetBattleState;
 pub struct JingHuaTrait;
 
 impl Trait for JingHuaTrait {
+    fn on_leader_transform(&self, ctx: &mut dyn EffectContext, side_idx: usize) {
+        super::cai_jue_trait::apply_willpower_replacement(ctx, side_idx, "water", "净化");
+    }
+
     fn on_after_skill_damage(&self, ctx: &mut dyn EffectContext, attacker_idx: usize, _defender_idx: usize, _skill: &BattleSkillSpec, type_modifier: f64, _effective_cost: i32, _defender_defeated: bool, _actual_damage: i32) {
         if type_modifier <= 1.0 { return; }
         let current = ctx.get_trait_buff_stacks(attacker_idx, "净化");
         if current > 0 { return; } // 每场1次
         ctx.add_trait_buff(attacker_idx, "净化", 1);
         ctx.gain_energy(attacker_idx, 2);
-        // 首个技能替换为water系愿力冲击（ADR-108 P0-4，官方描述末句）
-        crate::abilities::traits::cai_jue_trait::apply_willpower_replacement(ctx, attacker_idx, "water", "净化");
     }
 
     fn get_conditional_stat_bonus_with_state(&self, state: &BattleState, side_idx: usize, _pet: &PetBattleState, stat: &str) -> f64 {
