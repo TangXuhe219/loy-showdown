@@ -1,0 +1,32 @@
+name: pr-intake
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  intake:
+    name: PR 必须挂 issue 且模板已填
+    runs-on: ubuntu-latest
+    steps:
+      # 入库流机械闸（BRANCHING §6）：① PR 必须关联 issue（先开 issue 再修）；
+      # ② 模板占位注释不得残留（=「改了什么/为什么/验证证据」真填了）。
+      - name: Check PR body
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          python3 - <<'PYEOF'
+          import os, re, sys
+          body = os.environ.get("PR_BODY") or ""
+          placeholders = ["一句话说明", "没有背景的 PR", "没有证据的 PR", "关联的需求 / 缺陷"]
+          if any(p in body for p in placeholders):
+              print("FAIL: PR 模板占位注释未清理——「改了什么/为什么/验证证据」三段都要真实填写")
+              sys.exit(1)
+          if not re.search(r"(Fixes|Closes|Refs|关联)\s*#\d+|#\d+", body):
+              print("FAIL: PR 必须关联 issue（Refs #N / Fixes #N）——先开 issue 再修（BRANCHING §6）")
+              sys.exit(1)
+          print("OK: issue 已关联，模板已填")
+          PYEOF
