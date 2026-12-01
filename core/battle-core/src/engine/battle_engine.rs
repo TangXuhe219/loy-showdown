@@ -841,6 +841,7 @@ impl BattleEngine {
 
         // 重置本回合字段
         state.counter_success_side_this_turn = None;
+        state.protocol_counter_success_hint = None;
         state.used_attack_skill_this_turn.clear();
         state.used_status_skill_this_turn.clear();
         state.used_skill_types_this_turn.clear();
@@ -850,6 +851,8 @@ impl BattleEngine {
         state.speed_duel_pet_ids_this_turn = None;
         state.speed_duel_speeds_this_turn = None;
         state.switched_in_this_turn.clear();
+        // 先转存再清空：回放对拍要读「上一回合触发了哪些特性」（ADR-434 C30）。
+        state.last_turn_triggered_traits = state.pets_triggered_trait_this_turn.clone();
         state.pets_triggered_trait_this_turn.clear();
 
         // 重置双方当前精灵本回合回复量（对齐 Dart snapshotAndResetTurnHistory）：

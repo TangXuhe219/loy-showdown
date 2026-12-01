@@ -303,6 +303,21 @@ pub trait AbilityHooks: Send + Sync {
         None
     }
 
+    /// **只读诊断**（ADR-434 特性生效点）：逐特性列出本回合的条件属性加成
+    /// `(特性名, 属性, 加成值)`，只含非中性项。
+    ///
+    /// 为什么需要：协议 `et=9` 能告诉我们「哪个特性触发了」，但引擎侧此前只有
+    /// `mark_trait_triggered`（**只服务 UI 高亮**，特性被查询就标）——两者语义不同，
+    /// 不能对拍（C31）。本方法导出的是**真正生效的数值贡献**，才是可比信号。
+    /// 默认空（未接线的实现不受影响）。
+    fn explain_stat_bonus(
+        &self,
+        _state: &BattleState,
+        _side_idx: usize,
+    ) -> Vec<(String, String, f64)> {
+        Vec::new()
+    }
+
     /// 查询当前技能的连击次数。
     fn get_hit_count(
         &self,
@@ -1062,6 +1077,13 @@ impl<T: AbilityHooks + ?Sized> AbilityHooks for Box<T> {
     }
     fn get_hit_count(&self, state: &BattleState, side_idx: usize, skill: &BattleSkillSpec) -> i32 {
         (**self).get_hit_count(state, side_idx, skill)
+    }
+    fn explain_stat_bonus(
+        &self,
+        state: &BattleState,
+        side_idx: usize,
+    ) -> Vec<(String, String, f64)> {
+        (**self).explain_stat_bonus(state, side_idx)
     }
     fn get_priority_modifier(&self, state: &BattleState, side_idx: usize, skill_index: Option<i32>) -> i32 {
         (**self).get_priority_modifier(state, side_idx, skill_index)

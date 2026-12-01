@@ -30,6 +30,14 @@ use crate::models::status_effect::{StatusEffect, StatusType};
 use crate::models::team_mark::{MarkType, TeamMark};
 use crate::protocol_apply::status_type_of_protocol_buff;
 
+/// 毒印族（队伍级印记；`20070011/12` = 中毒印记及其变体）。
+///
+/// **单点**：驱动器注入（按簇→侧聚合）与边界探针（最新写入跟踪）共用，
+/// 禁各处另抄 id 清单。
+pub fn is_poison_mark(id: u64) -> bool {
+    matches!(id, 20070011 | 20070012)
+}
+
 /// 一条协议效果观测（来自 buff 状态账：id + 层数 + 可选名）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProtocolEffect {
@@ -102,6 +110,17 @@ pub fn apply_effects_to_pet(
     let mut lifesteal_layers: i32 = 0;
     for eff in effects {
         let stacks = eff.stacks.clamp(1, 9);
+        // 通用「连击」（20450050）：协议 k 层 = 连击技 +k 段，对应引擎 `hitCount`
+        // trait_buff（`derive_hit_count` 同门槛：仅连击技能生效）。协议实证（ADR-434 §5.8）：
+        // 施放前持 k 层的 19 次连击技施放全部 = 基础 + k，54 次已知非连击技全部 1 段。
+        // 快照权威取 max（与特性层同口径）。同族 20450010 / 20450090 名字也叫「连击」，
+        // 但语料没有连击技样本，不映射（留痕不猜）。
+        if eff.id == 204_50050 {
+            let entry = pet.trait_buffs.entry("hitCount".to_string()).or_insert(0);
+            *entry = (*entry).max(stacks);
+            receipt.applied += 1;
+            continue;
+        }
         // 有名效果且命中已注册特性 ⇒ trait_buffs 层数（快照权威，max 幂等）。
         if let Some(nm) = eff.name.as_deref() {
             if registry.resolve(nm).is_some() {
@@ -285,6 +304,33 @@ mod tests {
             stacks,
             name: None,
         }
+    }
+
+    /// 通用「连击」20450050 → hitCount（协议 k 层 = 连击技 +k 段）；快照权威取 max。
+    /// 同族 20450090 无实证不映射（留痕）；有名且命中已注册特性的效果（如 咔咔冲刺）
+    /// 走 trait_buffs[特性名] 既有路径——回放驱动器此前恒传无名，这条路径从未生效。
+    #[test]
+    fn generic_combo_buff_maps_to_hit_count() {
+        let mut p = pet_with_skills(&["撞击"]);
+        let r = apply_effects_to_pet(&mut p, true, true, &[eff(20450050, 3)]);
+        assert_eq!(r.applied, 1);
+        assert_eq!(p.trait_buffs.get("hitCount"), Some(&3));
+        // 引擎自建值更高时不降（max 幂等，与特性层同口径）
+        apply_effects_to_pet(&mut p, true, true, &[eff(20450050, 2)]);
+        assert_eq!(p.trait_buffs.get("hitCount"), Some(&3));
+        // 20450090：未映射留痕
+        let r = apply_effects_to_pet(&mut p, true, true, &[eff(20450090, 2)]);
+        assert_eq!(r.unmapped, 1);
+        assert_eq!(r.unmapped_ids, vec![(20450090, 2)]);
+        // 有名效果命中已注册特性 ⇒ trait_buffs[特性名]
+        let named = ProtocolEffect {
+            id: 20450052,
+            stacks: 1,
+            name: Some("咔咔冲刺".to_string()),
+        };
+        let r = apply_effects_to_pet(&mut p, true, true, &[named]);
+        assert_eq!(r.applied, 1);
+        assert_eq!(p.trait_buffs.get("咔咔冲刺"), Some(&1));
     }
 
     /// 状态系三族：在场重建、同类型取最大层、快照缺席即清除。

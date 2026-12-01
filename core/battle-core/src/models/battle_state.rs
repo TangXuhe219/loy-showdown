@@ -691,8 +691,20 @@ pub struct BattleState {
     /// 每侧待施加的登场状态名（ADR-042 基建，观测者效应「月陨星状态登场」用）：
     /// 技能置入 → 下次换人入场时写入入场精灵 traitBuffs（具名标记，同木桶戏法模式）。
     pub pending_entry_state_by_side: [Option<String>; 2],
+    /// 上一回合「触发过特性」的精灵 instance_id 集合（回合末由本回合集合转存，ADR-434）。
+    /// 为什么需要：`pets_triggered_trait_this_turn` 在回合末被清空，回合外看不到；
+    /// 回放对拍要拿它和协议的 `et=9` 特性触发链路比，故按既有 `last_turn_*` 模式留一份。
+    pub last_turn_triggered_traits: HashSet<i32>,
     /// 本回合应对成功方索引。
     pub counter_success_side_this_turn: Option<usize>,
+    /// 回放专用（ADR-434，2026-12-01）：协议观测的应对成功提示——**生产恒 None**。
+    ///
+    /// 协议下发变体施放（id 配对族「应对！X」）= 「这次施放按应对成功结算」的
+    /// 协议事实（battle_skill_spec.rs 单点口径）。引擎自己的 `check_counter_success`
+    /// 是技能对启发式（防御克攻击等），推不出攻击型应对（追打/连续爪击的应对翻倍）；
+    /// 回放路径观察到变体施放时由驱动器/探针设置本字段，`check_counter_success`
+    /// 优先消费——协议事实高于启发式。回合末与其他本回合字段一并复位。
+    pub protocol_counter_success_hint: Option<usize>,
     /// 本回合技能阶段先手方索引。
     pub skill_first_idx_this_turn: Option<usize>,
     /// 本回合先手是否由 priority/应对决定。
@@ -984,7 +996,9 @@ impl BattleState {
             last_turn_used_skill_energy_cost_sum: 0,
             last_used_skill_by_side: [None, None],
             pending_entry_state_by_side: [None, None],
+            last_turn_triggered_traits: HashSet::new(),
             counter_success_side_this_turn: None,
+            protocol_counter_success_hint: None,
             skill_first_idx_this_turn: None,
             had_priority_decision_this_turn: false,
             speed_duel_pet_ids_this_turn: None,

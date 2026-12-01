@@ -33,15 +33,11 @@ impl Trait for KuaiChuiTrait {
         // 写入 traitBuffs['_快锤_入场标记'] = 1）。
     }
 
-    fn get_hit_count(
-        &self,
-        _state: &BattleState,
-        _side_idx: usize,
-        skill: &BattleSkillSpec,
-    ) -> i32 {
-        // 连击+2
-        skill.max_hits.unwrap_or(1).max(1) + 2
-    }
+    // 注：**不实现 `get_hit_count`**。快锤只有迅捷语义，没有连击加成——
+    // ADR-434 PF-007（2026-12-01 disproved）：此前本类有 `max_hits + 2` 的覆写，
+    // 与官方文本不符、与协议实测不符（持有者 52 次施放 Δ=0）、Dart 参考端
+    // （92_kuaichui_trait.dart）亦无此钩子——属 Rust 迁移期多写，已删除。
+    // 段数一律回落 `AbilityHooks::get_hit_count` 默认值（skill.max_hits）。
 
     fn check_swift(&self, state: &BattleState, side_idx: usize) -> Option<SwiftResult> {
         let pet = &state.sides[side_idx].current_pet();

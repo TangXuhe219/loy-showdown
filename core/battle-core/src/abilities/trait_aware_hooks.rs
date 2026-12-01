@@ -671,6 +671,38 @@ impl AbilityHooks for TraitAwareHooks {
         trait_hit_count.max(1).min(999)
     }
 
+    /// 只读诊断（ADR-434 特性生效点）：逐特性 × 六维列出**非中性**的条件加成。
+    ///
+    /// 与 [`Self::get_conditional_stat_bonus`] 同源（后者是「总和」，这里摊开成「谁贡献了多少」），
+    /// 供回放对拍与协议 `et=9` 的特性触发链路比对——这是「引擎侧真正生效的信号」，
+    /// 不是 UI 高亮标记（C31 已证后者不可用）。
+    fn explain_stat_bonus(
+        &self,
+        state: &BattleState,
+        side_idx: usize,
+    ) -> Vec<(String, String, f64)> {
+        const STATS: [&str; 6] = [
+            "attack",
+            "magic_attack",
+            "defense",
+            "magic_defense",
+            "speed",
+            "hp",
+        ];
+        let mut out = Vec::new();
+        let pet = state.sides[side_idx].current_pet();
+        for name in trait_names_of(state, side_idx) {
+            let Some(t) = self.registry.resolve(&name) else { continue };
+            for stat in STATS {
+                let value = t.get_conditional_stat_bonus_with_state(state, side_idx, pet, stat);
+                if value.abs() > 1e-9 {
+                    out.push((name.clone(), stat.to_string(), value));
+                }
+            }
+        }
+        out
+    }
+
     fn get_priority_modifier(
         &self,
         state: &BattleState,
