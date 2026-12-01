@@ -3,8 +3,8 @@ use crate::engine::effect_context::EffectContext;
 use crate::models::battle_skill_spec::BattleSkillSpec;
 use crate::models::battle_state::BattleState;
 
-/// 拨浪鼓 — 己方精灵每使用1次状态技能，自己入场时毒系和萌系技能威力+10%。
-/// 场下累积计数器（永久），入场后毒系/萌系技能威力 +10%/层。
+/// 拨浪鼓 — 己方精灵每使用1次状态技能，自己入场时毒系和萌系技能威力+10。
+/// 场下累积计数器（永久），入场后毒系/萌系技能威力 +10/层。
 pub struct BoLangGuTrait;
 
 impl Trait for BoLangGuTrait {
@@ -16,10 +16,53 @@ impl Trait for BoLangGuTrait {
         ctx.set_trait_buff_by_pet_idx(_side_idx, my_idx, "拨浪鼓", current + 1);
     }
 
-    fn get_power_percent_delta(&self, state: &BattleState, side_idx: usize, skill: &BattleSkillSpec) -> f64 {
-        if skill.r#type != "poison" && skill.r#type != "cute" { return 0.0; }
-        let stacks = state.sides[side_idx].current_pet().trait_buffs.get("拨浪鼓").copied().unwrap_or(0);
-        if stacks <= 0 { return 0.0; }
-        stacks as f64 * 0.10
+    fn get_fixed_power_modifier(
+        &self,
+        state: &BattleState,
+        side_idx: usize,
+        skill: &BattleSkillSpec,
+    ) -> i32 {
+        if skill.r#type != "poison" && skill.r#type != "cute" {
+            return 0;
+        }
+        let stacks = state.sides[side_idx]
+            .current_pet()
+            .trait_buffs
+            .get("拨浪鼓")
+            .copied()
+            .unwrap_or(0);
+        stacks.max(0) * 10
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_helpers::test_helpers::create_test_battle_state;
+
+    #[test]
+    fn bo_lang_gu_uses_fixed_power_for_poison_and_cute() {
+        let mut state = create_test_battle_state();
+        state.sides[0]
+            .current_pet_mut()
+            .trait_buffs
+            .insert("拨浪鼓".to_string(), 20);
+
+        for (element, expected) in [("poison", 200), ("cute", 200), ("fire", 0)] {
+            let skill = BattleSkillSpec {
+                r#type: element.to_string(),
+                power: 30,
+                category: "physical".to_string(),
+                ..Default::default()
+            };
+            assert_eq!(
+                BoLangGuTrait.get_fixed_power_modifier(&state, 0, &skill),
+                expected
+            );
+            assert_eq!(
+                BoLangGuTrait.get_power_percent_delta(&state, 0, &skill),
+                0.0
+            );
+        }
     }
 }
