@@ -10,6 +10,24 @@ use crate::models::status_effect::StatusType;
 use super::battle_engine::BattleEngine;
 use super::skill_effect_handler::SkillEffectHandler;
 
+/// 连击段数逐通道分解（[`SkillPhaseResolver::explain_hit_count`] 的返回值；只读诊断）。
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HitCountExplanation {
+    pub skill_name: String,
+    pub is_combo: bool,
+    pub table_max_hits: i32,
+    /// 特性钩子给出的基础段数（含覆写；无特性时 = `table_max_hits`）。
+    pub trait_hook: i32,
+    pub counter_override: Option<i32>,
+    pub hit_count_buff: i32,
+    pub hit_count_double: i32,
+    pub dice: i32,
+    pub skill_conditional: Option<i32>,
+    pub skill_override: i32,
+    pub total: i32,
+}
+
 /// 技能阶段解析器（2.4）。
 ///
 /// 负责：
@@ -3165,6 +3183,77 @@ impl SkillPhaseResolver {
         hit_count.max(1).min(999)
     }
 
+    /// 连击段数的**逐通道分解**（只读诊断，ADR-434 §5.8 段数对拍用）。
+    ///
+    /// 与 [`Self::derive_hit_count`] 完全同序同口径，只是把每一步的贡献摊开；
+    /// **不改变任何状态**，生产路径不调用。用于把「引擎给了 N 段」从猜测变成
+    /// 「哪条通道贡献了几段」——此前对拍不一致时只能读日志猜来源（快锤 / 大爆炸
+    /// 各猜了一轮），这里把它做成机械可读。
+    pub fn explain_hit_count(
+        state: &BattleState,
+        engine: &BattleEngine,
+        attacker_idx: usize,
+        skill: &BattleSkillSpec,
+    ) -> HitCountExplanation {
+        let mut out = HitCountExplanation::default();
+        out.skill_name = skill.name.clone();
+        out.is_combo = skill.is_combo;
+        out.table_max_hits = skill.max_hits.unwrap_or(1).max(1);
+        let trait_base = engine
+            .ability_hooks
+            .get_hit_count(state, attacker_idx, skill)
+            .max(1)
+            .min(999);
+        out.trait_hook = trait_base;
+        let mut hit_count = trait_base;
+        // 应对成功判定：执行路径读 phase_context（执行中已由 check_counter_success 设置）；
+        // 驱动器的解释快照在 execute_turn **之前**取，phase_context 还是上回合残留 ⇒
+        // 回退读协议提示（ADR-434：变体施放 = 按应对成功结算的协议事实）。
+        let counter_success = state
+            .phase_context
+            .counter_success_side
+            .or(state.protocol_counter_success_hint);
+        if counter_success == Some(attacker_idx) {
+            if let Some(effect) = engine.skill_effect_registry.resolve(&skill.name) {
+                let overridden =
+                    effect.get_counter_success_hit_count(state, attacker_idx, skill, hit_count);
+                if overridden != hit_count {
+                    out.counter_override = Some(overridden);
+                    hit_count = overridden.clamp(1, 999);
+                }
+            }
+        }
+        if skill.is_combo {
+            let pet = &state.sides[attacker_idx].current_pet();
+            let hit_delta = pet.trait_buffs.get("hitCount").copied().unwrap_or(0);
+            let double_stacks = pet.trait_buffs.get("hitCountDouble").copied().unwrap_or(0);
+            let dice = state.dice_hit_delta(attacker_idx);
+            out.hit_count_buff = hit_delta;
+            out.dice = dice;
+            hit_count += hit_delta + dice;
+            if double_stacks > 0 {
+                let base = skill.max_hits.unwrap_or(1).max(1);
+                out.hit_count_double = base * double_stacks;
+                hit_count += base * double_stacks;
+            }
+        }
+        if let Some(effect) = engine.skill_effect_registry.resolve(&skill.name) {
+            out.skill_conditional = Some(
+                effect.get_conditional_hit_count_delta(state, attacker_idx, skill, hit_count),
+            );
+            hit_count += out.skill_conditional.unwrap_or(0);
+        }
+        out.skill_override = state.sides[attacker_idx]
+            .current_pet()
+            .skill_overrides
+            .get(&skill.name)
+            .map(|o| o.hit_count_delta)
+            .unwrap_or(0);
+        hit_count += out.skill_override;
+        out.total = hit_count.max(1).min(999);
+        out
+    }
+
     /// 计算主技能伤害（对齐 Dart _resolveSkill：仅计算，不应用伤害）。
     ///
     /// 委托 [BattleEngine::calculate_skill_damage]：
@@ -3591,6 +3680,12 @@ impl SkillPhaseResolver {
         _engine: &BattleEngine,
         skill_actions: &[Option<usize>; 2],
     ) -> Option<usize> {
+        // 协议事实优先（回放路径，ADR-434）：变体施放 = 本次按应对成功结算——
+        // 技能对启发式推不出的场景（追打应对→3连击、连续爪击应对翻倍）靠它。
+        // 生产恒 None（字段只由回放驱动器/探针设置）。
+        if let Some(side) = state.protocol_counter_success_hint {
+            return Some(side);
+        }
         let skill_a = Self::resolve_skill_at(state, 0, skill_actions[0].unwrap());
         let skill_b = Self::resolve_skill_at(state, 1, skill_actions[1].unwrap());
 

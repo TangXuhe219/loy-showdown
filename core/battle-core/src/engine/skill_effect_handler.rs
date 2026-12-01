@@ -1186,6 +1186,30 @@ mod tests {
         assert_eq!(state.sides[0].current_pet().energy, 10);
     }
 
+    /// 气沉丹田：回复 60% 生命（ADR-434 HP 变化域对拍发现回放里恒 0，先证引擎自身）。
+    #[test]
+    fn test_qi_chen_dan_tian_heals_sixty_percent() {
+        let mut state = create_test_state();
+        let registry = make_registry();
+        let skill = BattleSkillSpec {
+            name: "气沉丹田".to_string(),
+            category: "status".to_string(),
+            energy_cost: 6,
+            ..Default::default()
+        };
+        {
+            let pet = state.sides[0].current_pet_mut();
+            pet.max_hp = 400;
+            pet.current_hp = 100;
+        }
+        SkillEffectHandler::handle_status_effect(&mut state, &registry, 0, &skill);
+        assert_eq!(
+            state.sides[0].current_pet().current_hp,
+            340,
+            "气沉丹田应回复 60% maxHp（400 → 100+240）"
+        );
+    }
+
     /// 测试氧输送：回复4能量+魔攻+70%。
     #[test]
     fn test_oxygen_transport() {

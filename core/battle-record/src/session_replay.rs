@@ -124,6 +124,9 @@ pub struct SkillSeed {
 #[serde(rename_all = "camelCase")]
 pub struct PetSeed {
     pub slot: u8,
+    /// 协议簇号（`cluster_id`；效果快照按它归属到精灵。`None` = 未知）。
+    #[serde(default)]
+    pub cluster: Option<u64>,
     #[serde(default)]
     pub name: Option<String>,
     /// 特性名（协议不给；由 confId → `form_traits` 生成表解析，缺失 = 未知）。
@@ -137,8 +140,21 @@ pub struct PetSeed {
     pub max_hp: Option<i32>,
     #[serde(default)]
     pub skills: Vec<SkillSeed>,
+    /// 精灵属性（如 `["grass", "fire"]`；form confId → 种子库形态表）。
+    ///
+    /// **空 = 未观测**：驱动器回退 `["normal"]`（中性）。协议帧不带属性，此字段由边界层
+    /// 用静态游戏数据（`pets.json` 形态表）填充——它决定**属性克制**，直接影响伤害与
+    /// 中毒/灼烧 tick（引擎 `type_resolver("poison", types)` 已消费；2026-12-01 实测
+    /// 不注入时回放毒 tick 恒按中性算，与协议实测的 1.5×/2× 对不上）。
+    #[serde(default)]
+    pub types: Vec<String>,
+    /// **面板终值**六维（协议 f14 `StatValue.total = calc + bonus`）。
     #[serde(default)]
     pub stats: Option<Stats6>,
+    /// **种族值**六维（协议 f14 `StatValue.base`）。与 `stats` 是不同口径——把面板值
+    /// 填进这里会与等级/个体缩放叠加，重复放大伤害（2026-12-01 实测 6 倍）。
+    #[serde(default)]
+    pub base_stats: Option<Stats6>,
     pub stats_provenance: Provenance,
     pub skills_provenance: Provenance,
 }
@@ -171,6 +187,11 @@ pub struct ActionRecord {
     pub skill_id: Option<u64>,
     #[serde(default)]
     pub skill_name: Option<String>,
+    /// 本次施放是否为**应对变体**（协议下发变体 id = 「这次施放按应对成功结算」的
+    /// 协议事实，battle_skill_spec.rs 单点口径；探针归一到基础技能后由此字段保留事实，
+    /// 驱动器据此设置引擎的应对成功提示——技能对启发式推不出时协议事实优先）。
+    #[serde(default)]
+    pub counter_variant: bool,
     /// 换人目标槽（`kind = switch`）。
     #[serde(default)]
     pub to_slot: Option<u8>,
@@ -207,6 +228,23 @@ pub struct TurnObserved {
     /// 本回合新增阵亡（增量；累计由消费方按回合折叠）。
     #[serde(default)]
     pub deaths: Vec<SlotRef>,
+    /// 回合开始前各精灵身上的协议效果快照（驱动器注入用；`None` = 该回合未采集）。
+    /// 键 = `"{cluster}"`（协议簇号原样），值 = `效果id → 层数`。
+    #[serde(default)]
+    pub effects_before_turn: Option<std::collections::BTreeMap<String, std::collections::BTreeMap<u64, i32>>>,
+    /// 回合开始前各**侧**的队伍级印记（毒印族 20070011/12；2026-12-01 ADR-434）。
+    ///
+    /// 为什么单独一个字段：协议按簇下发印记，但语义是**队伍级单值**（用户口径：
+    /// 不存在多只各带毒印）——各簇上的残值是不同时刻的陈旧快照（s060：401=11 写于
+    /// T26 / 403=9 写于 T25 / 405=1 写于 T14，同时存在于同一份按簇快照里）。按簇取
+    /// max / last-wins 都是猜；正确口径 = **最新写入**（探针按帧序逐侧跟踪后快照）。
+    /// `None` = 旧包无此字段，驱动器回退按簇路径（按侧取 max）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub marks_before_turn: Option<std::collections::BTreeMap<u8, std::collections::BTreeMap<u64, i32>>>,
+    /// 回合开始前各精灵能量 `{side,slot} → energy`（协议 `energy_after` 终值回看；
+    /// 缺 = 未观测，引擎保留自身值）。
+    #[serde(default)]
+    pub energy_before_turn: Option<std::collections::BTreeMap<u8, Vec<Option<i32>>>>,
 }
 
 /// 可归因性：三者同时成立才允许把本回合差异当「引擎问题」。
@@ -217,6 +255,10 @@ pub struct Comparable {
     pub input_complete: bool,
     pub measurement_complete: bool,
     pub observations_complete: bool,
+    /// **计数域**可判（段数 / 层数 / 触发与否 / 顺序）：不依赖六维与克制表，
+    /// 只要求输入动作完整 + 状态层已注入 + 观测完整。伤害数值域仍看 `ok`。
+    #[serde(default)]
+    pub count_domain_ok: bool,
     #[serde(default)]
     pub reasons: Vec<String>,
 }
@@ -231,6 +273,7 @@ impl Comparable {
     ) -> Self {
         Self {
             ok: input_complete && measurement_complete && observations_complete,
+            count_domain_ok: input_complete && observations_complete,
             input_complete,
             measurement_complete,
             observations_complete,
@@ -275,6 +318,15 @@ pub struct SessionReplay {
     /// 下标 0 = 我方，1 = 敌方。
     pub sides: [SideSeed; 2],
     pub turns: Vec<TurnRecord>,
+    /// 协议效果显示名（效果 id → 名，如 `20450052 → 咔咔冲刺`）。
+    ///
+    /// **可空、additive**：旧包没有此字段 ⇒ 注入按无名处理（与此前行为一致）。
+    /// 驱动器用它把「有名且命中已注册特性」的效果落到 `trait_buffs[特性名]`
+    /// （`apply_effects_to_pet` 既有路径）；缺失 = 这条路径不生效，只留痕。
+    /// 为什么放在包里而不是让 battle-core 查表：battle-core 不依赖 protocol-wire
+    /// （L1-001），名字由边界层装配时带上——与 wasm/ffi 由协议层传 `name` 同构。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effect_names: Option<std::collections::BTreeMap<u64, String>>,
 }
 
 impl SessionReplay {
@@ -287,6 +339,7 @@ impl SessionReplay {
             measurement,
             sides,
             turns: Vec::new(),
+            effect_names: None,
         }
     }
 
@@ -388,6 +441,10 @@ impl SessionReplay {
             if turn.comparable.ok != expected {
                 return Err(format!("T{} comparable.ok 与三项不一致", turn.turn));
             }
+            let expected_count = turn.comparable.input_complete && turn.comparable.observations_complete;
+            if turn.comparable.count_domain_ok != expected_count {
+                return Err(format!("T{} comparable.count_domain_ok 与输入/观测不一致", turn.turn));
+            }
         }
         Ok(())
     }
@@ -400,14 +457,19 @@ mod tests {
     fn sample() -> SessionReplay {
         let pet = PetSeed {
             slot: 0,
+            cluster: None,
             name: Some("迪莫".into()),
+            trait_name: None,
+            trait_uid: None,
             level: Some(60),
             max_hp: Some(374),
             skills: vec![SkillSeed {
                 id: Some(7000030),
                 name: Some("聚能".into()),
             }],
+            types: Vec::new(),
             stats: None,
+            base_stats: None,
             stats_provenance: Provenance::Absent,
             skills_provenance: Provenance::Protocol,
         };
@@ -432,8 +494,10 @@ mod tests {
             actions: [
                 Some(ActionRecord {
                     kind: ActionKind::Cast,
+                    actor_slot: None,
                     skill_id: Some(7000030),
                     skill_name: Some("聚能".into()),
+                    counter_variant: false,
                     to_slot: None,
                     source: Provenance::Observed,
                 }),
@@ -444,6 +508,9 @@ mod tests {
                 enemy_on_field: None,
                 hp: vec![HpObs { side: 0, slot: 0, hp: 300 }],
                 deaths: Vec::new(),
+                effects_before_turn: None,
+                marks_before_turn: None,
+                energy_before_turn: None,
             },
             comparable: Comparable::new(
                 true,

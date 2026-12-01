@@ -282,6 +282,19 @@ def _match_verify_ledger(files: Sequence[str]) -> str:
     return f"验证账本 {len(hits)} 个文件" if hits else ""
 
 
+def _match_adr434_proofs(files: Sequence[str]) -> str:
+    """ADR-434 证明链：分析/探针脚本或验证器本体变动时，跑一遍「纯协议断言 + 对拍 + DOT + 治疗」四闸。"""
+    hits = sorted(
+        {
+            _posix(f)
+            for f in files
+            if _posix(f).startswith("tools/proofs/")
+            or _posix(f).startswith("core/boundary-common/")
+        }
+    )
+    return f"ADR-434 证明链 {len(hits)} 个文件" if hits else ""
+
+
 def _match_test_fixtures(files: Sequence[str]) -> str:
     # 测试夹具矩阵变动必审：夹具本体、吃夹具的测试、清单/跳过接线、导出剥离配置
     hits = []
@@ -386,6 +399,15 @@ GATES: tuple[Gate, ...] = (
         all_args=("--check",),
         match=_match_test_fixtures,
         blocking_codes=(1, 2),
+    ),
+    Gate(
+        name="adr434_verify",
+        title="ADR-434 证明链闸（纯协议断言 7 组 + 段数对拍 + DOT tick + 治疗量）",
+        script="tools/proofs/run_all.py",
+        staged_args=("--fast",),
+        all_args=("--fast",),
+        match=_match_adr434_proofs,
+        blocking_codes=(1,),
     ),
     Gate(
         name="public_material_gate",

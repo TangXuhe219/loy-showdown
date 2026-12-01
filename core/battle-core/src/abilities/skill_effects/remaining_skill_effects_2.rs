@@ -425,7 +425,7 @@ impl SkillEffect for ZhenJiSkillEffect {
         ctx.add_trait_buff(defender_idx, "hitCount", cur - 3);
     }
 }
-/// 虫鸣 — 队伍每携带1个虫鸣+1连击。
+/// 虫鸣 — 队伍每携带1个虫鸣+1连击（**不计施放者自己**）。
 pub struct ChongMingSkillEffect;
 impl SkillEffect for ChongMingSkillEffect {
     fn get_conditional_hit_count_delta(
@@ -435,9 +435,18 @@ impl SkillEffect for ChongMingSkillEffect {
         _skill: &BattleSkillSpec,
         _current_hit_count: i32,
     ) -> i32 {
-        // 队伍中每携带1个虫鸣技能（含自己、含场下），本次连击数+1
+        // 队伍中每携带 1 个虫鸣技能（**不含施放者自己**、含场下），本次连击数 +1。
+        // ADR-434 PF-011（2026-12-01 disproved，n=1）：此前含自己——Dart 参考端
+        // `hit_count_modifier_skill_effects.dart` 的「设计说明」按字面假定「含自己」，未经
+        // 实测。协议 s034 T9：队里唯一携带者风滚暮虫（协议技能栏 skill_bar 确证）施放
+        // 虫鸣 = 1 段；含自己应为 2 段。备择解释「加成完全不生效」尚无第二携带者样本
+        // 可分，先取最小改动（不计自己），样本补齐后复核。
+        let caster = state.sides[attacker_idx].current_idx;
         let mut count = 0;
-        for pet in &state.sides[attacker_idx].pets {
+        for (index, pet) in state.sides[attacker_idx].pets.iter().enumerate() {
+            if index == caster {
+                continue;
+            }
             for s in &pet.spec.skills {
                 if s.name == "虫鸣" {
                     count += 1;
@@ -1286,6 +1295,7 @@ impl SkillEffect for DuWuSkillEffect {
         ctx.convert_positive_buffs_to_poison(ctx.opponent_index(attacker_idx));
     }
 }
+
 /// 心灵洞悉 — 敌方星陨N层→再施加N层。
 ///
 /// 实际实现效果（对齐 Dart `XinLingDongXiSkillEffect`）：
@@ -1348,5 +1358,62 @@ impl SkillEffect for KunFuSkillEffect {
         _skill: &BattleSkillSpec,
     ) {
         ctx.add_devotion(attacker_idx, DevotionType::Bind, 1);
+    }
+}
+
+// 测试模块必须放在文件**末尾**：`rule_export::every_devotion_granting_effect_declares_capability`
+// 用 `split("#[cfg(test)]").next()` 截掉测试代码后扫描 `add_devotion(` 调用点，放在中段会把
+// 其后的奉献授予点一并挡掉（2026-12-01 实测：应 ≥15，插在中段时实际 11）。
+#[cfg(test)]
+mod chong_ming_tests {
+    use super::*;
+    use crate::models::battle_pet_spec::BattlePetSpec;
+    use crate::models::battle_state::BattleSide;
+    use crate::models::pet_battle_state::PetBattleState;
+
+    fn pet(name: &str, skills: &[&str]) -> PetBattleState {
+        PetBattleState {
+            spec: BattlePetSpec {
+                id: name.to_string(),
+                name: name.to_string(),
+                skills: skills
+                    .iter()
+                    .map(|n| BattleSkillSpec { name: n.to_string(), ..Default::default() })
+                    .collect(),
+                ..Default::default()
+            },
+            instance_id: 1,
+            max_hp: 100,
+            current_hp: 100,
+            ..Default::default()
+        }
+    }
+
+    fn state(caster_skills: &[&str], bench_skills: &[&[&str]]) -> BattleState {
+        let mut pets = vec![pet("施放者", caster_skills)];
+        for (i, skills) in bench_skills.iter().enumerate() {
+            pets.push(pet(&format!("替补{i}"), skills));
+        }
+        BattleState {
+            sides: vec![
+                BattleSide { pets, current_idx: 0, lives: 4, ..Default::default() },
+                BattleSide { pets: vec![pet("敌方", &["撞击"])], current_idx: 0, lives: 4, ..Default::default() },
+            ],
+            ..Default::default()
+        }
+    }
+
+    /// 协议 s034 T9：队里唯一携带者自己施放虫鸣 ⇒ +0（1 段）。
+    #[test]
+    fn caster_itself_is_not_counted() {
+        let s = state(&["虫鸣", "大爆炸"], &[&["聚能"], &["撞击"]]);
+        assert_eq!(ChongMingSkillEffect.get_conditional_hit_count_delta(&s, 0, &BattleSkillSpec::default(), 1), 0);
+    }
+
+    /// 场下队友每携带 1 个虫鸣 +1（含未上场者）。
+    #[test]
+    fn bench_carriers_are_counted() {
+        let s = state(&["虫鸣"], &[&["虫鸣", "聚能"], &["撞击"], &["虫鸣"]]);
+        assert_eq!(ChongMingSkillEffect.get_conditional_hit_count_delta(&s, 0, &BattleSkillSpec::default(), 1), 2);
     }
 }

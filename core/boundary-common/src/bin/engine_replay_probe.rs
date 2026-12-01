@@ -42,17 +42,21 @@ use protocol_wire::turn::{extract_turn_observation, extract_turn_skill_pools, TU
 
 // ADR-434 §13 T1：种子/动作类型与回放包装配单点都在 `replay_bundle`，本 bin 只做探测编排。
 use boundary_common::replay_bundle::{
-    build_session_replay, load_form_traits, load_skill_specs, ActionsByTurn, BundleInput, FedAction,
-    Observed, SeedPet,
+    build_session_replay, load_alias_names, load_counter_pairs, load_form_traits, load_form_types,
+    load_skill_specs, ActionsByTurn, BundleInput, FedAction, Observed, SeedPet,
 };
-use battle_record::session_replay::{ActionKind, Provenance, SessionReplay};
+use battle_record::session_replay::{ActionKind, Provenance, SessionReplay, TypeChart};
 
 const LINEUP_MSG: u16 = 0x1316;
 const SETTLE_MSG: u16 = 0x132c;
 
-/// 中性克制（无平台注入的克制表——漂移源，输出里登记）。
-fn neutral_type_resolver(_attack: &str, _defenders: &[String]) -> f64 {
-    1.0
+/// 克制：`damage-core` 单点表（双属性复合口径，与 ffi/wasm 生产路径同源）。
+///
+/// ADR-434 伤害域：此前恒 1.0（中性）——伤害数值域因此没有判定资格。接上后
+/// bundle 的 measurement 声明 `type_chart = Table`；仍缺的是**敌方六维**
+/// （0x1316 敌侧结构性不带），见近似登记。
+fn neutral_type_resolver(attack: &str, defenders: &[String]) -> f64 {
+    boundary_common::parse::type_multiplier(attack, defenders)
 }
 
 /// ADR-434 T2：把一回合的**协议观测**写入引擎态（起始锚 / 逐回合重锚用）。
@@ -119,6 +123,7 @@ fn fed_action_record(
     action: &BattleAction,
     source: Provenance,
     actor_slot: Option<u8>,
+    counter_variant: bool,
 ) -> FedAction {
     match action {
         BattleAction::UseSkill { skill_index, .. } => {
@@ -134,6 +139,7 @@ fn fed_action_record(
                     .and_then(|s| s.id.strip_prefix("skill_"))
                     .and_then(|v| v.parse().ok()),
                 skill_name: spec.map(|s| s.name.clone()),
+                counter_variant,
                 to_slot: None,
                 source,
             }
@@ -143,6 +149,7 @@ fn fed_action_record(
             actor_slot,
             skill_id: None,
             skill_name: None,
+            counter_variant: false,
             to_slot: u8::try_from(*pet_index).ok(),
             source,
         },
@@ -151,6 +158,7 @@ fn fed_action_record(
             actor_slot,
             skill_id: None,
             skill_name: None,
+            counter_variant: false,
             to_slot: None,
             source,
         },
@@ -316,6 +324,8 @@ fn main() {
     let (skill_specs, skills_loaded) = load_skill_specs(req["skills_path"].as_str());
     // PF-002：confId → 特性名（协议不给特性；缺失 = 未知，不猜）。
     let form_traits = load_form_traits(req["form_traits_path"].as_str());
+    // confId → 属性（静态游戏数据；协议帧不带属性，缺了克制就恒中性）。
+    let form_types = load_form_types(req["form_types_path"].as_str());
 
     // ── 锚与播种材料（口径与 replay_facts_probe 一致：roster 实体锚 + 131a 增补） ──
     // 批 0 诊断开关（只影响输出体积，不影响语义）。
@@ -331,6 +341,9 @@ fn main() {
     let mut seeds: [Vec<SeedPet>; 2] = [vec![SeedPet::default(); 6], vec![SeedPet::default(); 6]];
     let mut my_entities: std::collections::BTreeSet<u64> = Default::default();
     let mut names_by_entity: BTreeMap<u64, String> = BTreeMap::new();
+    // entity → 六维原始块（面板终值 + 种族值；dim 1..6，语义序在回填处按 HP 吻合判定）。
+    let mut stats_by_entity: BTreeMap<u64, ([i32; 6], [i32; 6])> = BTreeMap::new();
+    let mut stats_hp_mismatch: u64 = 0;
     for frame in &frames {
         if frame.msg_type != TURN_MSG_TYPE {
             continue;
@@ -347,9 +360,37 @@ fn main() {
         for c in rc.my_on_field.iter().chain(rc.enemy.iter()) {
             names_by_entity.entry(c.entity_id).or_insert_with(|| c.name.clone());
         }
+        // 六维（ADR-434 伤害域）：f14 六维块，**我方侧实测带、敌侧实测不带**。
+        // 取 `StatValue.total = calc + bonus`（面板终值）。dim 序在回填处按 HP 吻合
+        // 自检判定（对不上就丢弃并计数，不猜顺序）。
+        for c in rc.my_on_field.iter().chain(rc.enemy.iter()) {
+            if let Some(dims) = &c.stats {
+                if dims.len() == 6 {
+                    stats_by_entity.entry(c.entity_id).or_insert_with(|| {
+                        let panel = [
+                            dims[0].total as i32,
+                            dims[1].total as i32,
+                            dims[2].total as i32,
+                            dims[3].total as i32,
+                            dims[4].total as i32,
+                            dims[5].total as i32,
+                        ];
+                        let base = [
+                            dims[0].base as i32,
+                            dims[1].base as i32,
+                            dims[2].base as i32,
+                            dims[3].base as i32,
+                            dims[4].base as i32,
+                            dims[5].base as i32,
+                        ];
+                        (panel, base)
+                    });
+                }
+            }
+        }
     }
-    // 1316 名字序（我方主源；敌方残缺可后补）。六维采集不做（本探针未注入 stats，
-    // 敌方六维协议本就不带——registered_approximations 已登记）。
+    // 1316 名字序（我方主源；敌方残缺可后补）。六维由上面的 stats_by_entity 按
+    // entity 回填（敌侧 0x1316 结构性不带 ⇒ 缺失走近似登记）。
     let mut lineup_names: [Vec<String>; 2] = [Vec::new(), Vec::new()];
     for frame in &frames {
         if frame.msg_type != LINEUP_MSG {
@@ -405,6 +446,9 @@ fn main() {
                 ));
             }
             let seed = &mut seeds[side][slot as usize];
+            if pet.cluster_id > 0 {
+                seed.cluster = Some(pet.cluster_id);
+            }
             seed.hp_max = pet.hp_max.max(1) as i32;
             seed.level = pet.level.clamp(1, 100) as i32;
             seed.name = names_by_entity
@@ -415,6 +459,49 @@ fn main() {
             if let Some(info) = form_traits.get(&pet.conf_id) {
                 seed.trait_name = info.trait_name.clone();
                 seed.trait_uid = info.trait_uid.clone();
+            }
+            // 属性回填（决定克制：伤害 + 中毒/灼烧 tick）。缺失 ⇒ 空，驱动器回退中性。
+            if let Some(types) = form_types.get(&pet.conf_id) {
+                seed.types = types.clone();
+            }
+            // 六维回填（我方路径有数据）：dim 序按「含 maxHp 的那一维」自检后映射。
+            // dims 原始序与 Stats6 字段序若不一致会被 HP 自检抓出（丢弃 + 计数），
+            // 不猜顺序（数据债可查 stats_hp_mismatch）。
+            if let Some((panel, base)) = stats_by_entity.get(&pet.entity_id) {
+                let hp_idx = panel.iter().position(|v| *v == pet.hp_max as i32);
+                match hp_idx {
+                    // 契约 Stats6 序：hp, attack, magic_attack, defense, magic_defense, speed。
+                    // 协议 dim 序若以 hp 起头（idx 0）则同序直取；其它位置视为未验证 ⇒ 丢弃。
+                    Some(0) => {
+                        let s = battle_record::session_replay::Stats6 {
+                            hp: panel[0],
+                            attack: panel[1],
+                            magic_attack: panel[2],
+                            defense: panel[3],
+                            magic_defense: panel[4],
+                            speed: panel[5],
+                        };
+                        let b = battle_record::session_replay::Stats6 {
+                            hp: base[0],
+                            attack: base[1],
+                            magic_attack: base[2],
+                            defense: base[3],
+                            magic_defense: base[4],
+                            speed: base[5],
+                        };
+                        seed.stats = Some(s);
+                        seed.base_stats = Some(b);
+                    }
+                    _ => {
+                        stats_hp_mismatch += 1;
+                        if seed_debug.len() < 60 {
+                            seed_debug.push(format!(
+                                "stats dropped entity={} hp_max={} panel={panel:?}",
+                                pet.entity_id, pet.hp_max
+                            ));
+                        }
+                    }
+                }
             }
             *next += 1;
         }
@@ -483,6 +570,42 @@ fn main() {
                     "pool pid={} side{side} slot{slot} cluster={} my_of={my_of:?} en_of={en_of:?} equipped={:?}",
                     pool.player_id, pool.cluster_id, pool.equipped_ids
                 ));
+            }
+        }
+    }
+    // 技能栏（et=35）补全：协议下发**双方**每只精灵的完整技能栏（权威真值），而
+    // 0x131a 池只覆盖出战精灵 ⇒ 面缺失（2026-12-01 实测 855 只里 441 只面缺，含全空）。
+    // 按簇锚并集进技能面，补全敌方与未出场精灵。**id 口径**：该族对 200xxxxx 段是 ×100
+    // 的（栏 `20028800` ↔ 表 `200288`），≥1e7 时 ÷100 归一。
+    let mut bar_faces_filled = 0u64;
+    let mut bar_skill_ids = 0u64;
+    // A/B 开关：`skip_skill_bar=true` 时退回「只靠 0x131a 池」的旧口径（仅供对照测量）。
+    let skip_skill_bar = req["skip_skill_bar"].as_bool().unwrap_or(false);
+    for frame in &frames {
+        if skip_skill_bar {
+            break;
+        }
+        if frame.msg_type != PERFORM_MSG_TYPE {
+            continue;
+        }
+        for event in extract_perform_events(&frame.proto, Some(PERFORM_MSG_TYPE)) {
+            if event.event_type != 35 || event.skill_bar.is_empty() {
+                continue;
+            }
+            let Some(cluster) = event.pet_id else { continue };
+            let Some((side, slot)) = clusters.get(&cluster).copied() else { continue };
+            let seed = &mut seeds[side as usize][slot as usize];
+            let before = seed.skill_ids.len();
+            for entry in &event.skill_bar {
+                let raw = entry.skill_id;
+                let id = if raw >= 10_000_000 { raw / 100 } else { raw };
+                if id > 0 && !seed.skill_ids.contains(&id) {
+                    seed.skill_ids.push(id);
+                    bar_skill_ids += 1;
+                }
+            }
+            if seed.skill_ids.len() > before {
+                bar_faces_filled += 1;
             }
         }
     }
@@ -607,7 +730,13 @@ fn main() {
             let spec = BattlePetSpec {
                 id: format!("s{side}p{slot}"),
                 name: seed.name.clone(),
-                types: vec!["normal".into()],
+                // 属性：种子库形态表（confId → types）。空 = 未观测 ⇒ 中性。
+                // 克制直接影响伤害与中毒/灼烧 tick（引擎 `type_resolver("poison", types)`）。
+                types: if seed.types.is_empty() {
+                    vec!["normal".into()]
+                } else {
+                    seed.types.clone()
+                },
                 level: if seed.level > 0 { seed.level } else { 60 },
                 skills,
                 ..Default::default()
@@ -689,14 +818,39 @@ fn main() {
     let mut my_cmds: BTreeMap<i32, MyCommand> = BTreeMap::new();
     let mut perf_casts: BTreeMap<i32, Vec<u64>> = BTreeMap::new();
     let mut energy_by_turn: BTreeMap<i32, Vec<(u8, u8, u64)>> = BTreeMap::new();
+    // 协议效果账（2026-12-01 注入批）：簇 → 效果id → 层数，按时序维护；每个回合帧
+    // 收束点**先**拍「回合开始前」快照（给驱动器注入），再推进回合号。
+    // 口径：毒减益(20070010) 换下清（switch from）；毒印(20070011/12) 队伍级不清；
+    // 其余效果按协议 ADD/CHANGE 设值、REMOVE 清。
+    let mut effects_before_turn: BTreeMap<i32, BTreeMap<u64, BTreeMap<u64, i32>>> = BTreeMap::new();
+    // 队伍级印记（**最新写入**口径）：协议按簇下发印记，但语义是队伍级单值——各簇
+    // 残值是不同时刻的陈旧快照（s060：401=11 写于 T26 / 403=9 写于 T25 / 405=1 写于
+    // T14，同时共存于按簇账）。按帧序逐侧跟踪最新值，快照进 marks_before_turn；
+    // 驱动器优先消费它（按簇路径只是旧包回退，max/last 都是猜）。
+    let mut marks_fresh: [BTreeMap<u64, i32>; 2] = Default::default();
+    let mut marks_before_turn: BTreeMap<i32, BTreeMap<u8, BTreeMap<u64, i32>>> = BTreeMap::new();
+    // 回合开始前能量快照（A 档：协议权威覆盖）：ledger 按 (side, slot) 记最新 energy_after。
+    let mut energy_before_turn: BTreeMap<i32, [Vec<Option<i32>>; 2]> = BTreeMap::new();
     {
         let mut cur: i32 = 0;
+        let mut effect_ledger: BTreeMap<u64, BTreeMap<u64, i32>> = BTreeMap::new();
+        let mut energy_ledger: [Vec<Option<i32>>; 2] = [vec![None; 6], vec![None; 6]];
         for frame in &frames {
             match frame.msg_type {
                 TURN_MSG_TYPE => {
                     let obs = extract_turn_observation(&frame.proto, Some(TURN_MSG_TYPE));
                     if let Some(t) = obs.turn {
-                        cur = cur.max(t as i32);
+                        let t = t as i32;
+                        if t > cur {
+                            effects_before_turn.entry(t).or_insert_with(|| effect_ledger.clone());
+                            marks_before_turn.entry(t).or_insert_with(|| {
+                                (0..2)
+                                    .map(|side| (side as u8, marks_fresh[side].clone()))
+                                    .collect()
+                            });
+                            energy_before_turn.entry(t).or_insert_with(|| energy_ledger.clone());
+                            cur = t;
+                        }
                     }
                 }
                 PERFORM_MSG_TYPE => {
@@ -715,22 +869,71 @@ fn main() {
                                 ));
                             }
                         }
+                        // 效果账：et=2/3/10 效果行（change_type 1/2 设值、3 清）。
+                        if let Some(effect) = &ev.effect {
+                            if let Some(target) = effect.target {
+                                let eid = effect.effect_id;
+                                // 队伍级印记：逐侧跟踪最新写入（簇只用于判侧，不承载值）。
+                                if battle_core::protocol_effects::is_poison_mark(eid) {
+                                    if let Some((side, _)) = clusters.get(&target) {
+                                        match effect.change_type {
+                                            Some(1) | Some(2) => {
+                                                let stacks = effect
+                                                    .buff
+                                                    .as_ref()
+                                                    .map(|b| b.stacks as i32)
+                                                    .unwrap_or(1);
+                                                marks_fresh[*side as usize].insert(eid, stacks);
+                                            }
+                                            Some(3) => {
+                                                marks_fresh[*side as usize].remove(&eid);
+                                            }
+                                            _ => {}
+                                        }
+                                    }
+                                }
+                                match effect.change_type {
+                                    Some(1) | Some(2) => {
+                                        let stacks = effect
+                                            .buff
+                                            .as_ref()
+                                            .map(|b| b.stacks as i32)
+                                            .unwrap_or(1);
+                                        effect_ledger.entry(target).or_default().insert(eid, stacks);
+                                    }
+                                    Some(3) => {
+                                        if let Some(m) = effect_ledger.get_mut(&target) {
+                                            m.remove(&eid);
+                                        }
+                                    }
+                                    _ => {}
+                                }
+                            }
+                        }
+                        // 换人（et=13）：毒减益换下清；毒印队伍级不清。
+                        if ev.event_type == 13 {
+                            if let Some(change) = &ev.change {
+                                if let Some(from) = change.from_cluster {
+                                    if let Some(m) = effect_ledger.get_mut(&from) {
+                                        m.remove(&20070010);
+                                    }
+                                }
+                            }
+                        }
                         for s in &ev.sync {
                             let (Some(target), Some(e)) = (s.target, s.energy_after) else {
                                 continue;
                             };
-                            let slot = if (1..=6).contains(&target) {
-                                Some((0u8, (target - 1) as u8))
-                            } else if (401..=406).contains(&target) {
-                                Some((1u8, (target - 401) as u8))
-                            } else {
-                                None
-                            };
+                            // 同动作装配：侧别单源 = roster cluster 映射，不按簇号段位推断。
+                            let slot = clusters.get(&target).map(|(s, sl)| (*s as u8, *sl));
                             if let Some((side, slot)) = slot {
                                 energy_by_turn
                                     .entry(cur.max(1))
                                     .or_default()
                                     .push((side, slot, e));
+                                if let Some(cell) = energy_ledger[side as usize].get_mut(slot as usize) {
+                                    *cell = Some(e as i32);
+                                }
                             }
                         }
                     }
@@ -779,6 +982,17 @@ fn main() {
                 _ => {}
             }
         }
+    }
+    if std::env::var("LOY_PROBE_DEBUG_EFFECTS").is_ok() {
+        eprintln!(
+            "[effects] snapshots={} last_snapshot_clusters={}",
+            effects_before_turn.len(),
+            effects_before_turn
+                .values()
+                .next_back()
+                .map(|m| m.len())
+                .unwrap_or(0)
+        );
     }
     // 移位诊断：技能标签在「cur+1」与「cur」两个假设下能否命中同回合施放序列。
     for (turn, cmd) in &my_cmds {
@@ -843,6 +1057,8 @@ fn main() {
 
     // ── 动作流：0x1324 et=1 施放 / et=13 换人，按回合窗聚合 ────────────────
     let mut actions_by_turn: ActionsByTurn = BTreeMap::new();
+    let mut side_fallback_numeric: u64 = 0;
+    let mut trait_cast_rows: u64 = 0;
     let mut cur_turn: i32 = 0;
     let mut unhandled_switch = 0u64;
     let mut unknown_actor = 0u64;
@@ -859,15 +1075,34 @@ fn main() {
                 for ev in extract_perform_events(payload, Some(PERFORM_MSG_TYPE)) {
                     if ev.event_type == 1 {
                         let Some(skill_id) = ev.skill_id else { continue };
+                        // 特性触发行（et=1 也会发：id 为 6 位 trait_id，如 200204 侵蚀）不是技能施放，
+                        // 跳过——否则会抢占「同回合第一条动作」导致真技能映射不到（s060 T31 根因）。
+                        if skill_id < 1_000_000 {
+                            trait_cast_rows += 1;
+                            continue;
+                        }
                         // actor_slot：1..6=我方槽 / 401..406=敌方槽（F-80 口径）。
-                        let side = match ev.actor_slot {
-                            Some(s @ 1..=6) => Some((0usize, (s - 1) as u8)),
-                            Some(s @ 401..=406) => Some((1usize, (s - 401) as u8)),
-                            // actor_slot 缺席时按 actor_side（1/401）判侧、槽位未知。
-                            _ => match ev.actor_side {
-                                Some(1) => Some((0usize, u8::MAX)),
-                                Some(401) => Some((1usize, u8::MAX)),
-                                _ => None,
+                        // 侧别单源 = roster 的 cluster 映射（0x1316 分组 + 0x131a my_on_field 判我方）。
+                        // **禁止**按「簇号 < 400 = 我方」推断——ADR-409 实证每局不固定；
+                        // 此处旧实现正是该假设，s005 等局动作被整体装到对侧。
+                        // 映射查不到（roster 缺席 / 额外簇）才回落数值假设并计数。
+                        let side = match ev.actor_slot.and_then(|c| clusters.get(&c).copied()) {
+                            Some((side, slot)) => Some((side, slot)),
+                            None => match ev.actor_slot {
+                                Some(s @ 1..=6) => {
+                                    side_fallback_numeric += 1;
+                                    Some((0usize, (s - 1) as u8))
+                                }
+                                Some(s @ 401..=406) => {
+                                    side_fallback_numeric += 1;
+                                    Some((1usize, (s - 401) as u8))
+                                }
+                                // actor_slot 缺席时按 actor_side（1/401）判侧、槽位未知。
+                                _ => match ev.actor_side {
+                                    Some(1) => Some((0usize, u8::MAX)),
+                                    Some(401) => Some((1usize, u8::MAX)),
+                                    _ => None,
+                                },
                             },
                         };
                         match side {
@@ -943,6 +1178,66 @@ fn main() {
     };
 
     let mut miss_examples: Vec<String> = Vec::new();
+    let mut skill_face_learned: u64 = 0;
+    let mut miss_out_of_table: u64 = 0;
+    let mut miss_no_pet: u64 = 0;
+    let mut miss_after_learn: u64 = 0;
+    let mut miss_in_face_unmapped: u64 = 0;
+    // ── 应对变体归一（ADR-434 · 2026-12-01）：协议施放行可能下发变体 id（显示名带
+    // 「应对！」前缀，= 基础 id + 1 的配对族）。此前直接查 specs 查不到 ⇒ 整回合兜底
+    // ⇒ input_complete=false ⇒ 回合失去计数域判定资格（s060 T31「应对！防御」实证，
+    // 全语料 279 次变体施放 / 78 局）。归一口径 = alias policy ④：显示按游戏原名，
+    // 归属归一到基础技能。路由顺序：
+    //   ① 变体名剥前缀后按名**唯一**命中 specs（60/66 覆盖；引擎效果本就按名分发）；
+    //   ② counterPairs 的 id 配对（重名行如 铁蒺藜/相位移动 各 2 行时名字路由不可用）；
+    // 两者都不中 ⇒ 维持原 miss 计数（愿力冲击 7700xxx 族表外，登记不猜）。
+    // 应对成功语义不在此注入：引擎 `check_counter_success` 按技能对自行推导，分歧会
+    // 显现在 explain_hit_count 的 counter_override 通道（可归因）。
+    let specs_by_name: BTreeMap<&str, Vec<&BattleSkillSpec>> = {
+        let mut m: BTreeMap<&str, Vec<&BattleSkillSpec>> = BTreeMap::new();
+        for sp in skill_specs.values() {
+            m.entry(sp.name.as_str()).or_default().push(sp);
+        }
+        m
+    };
+    let counter_pairs = load_counter_pairs(None);
+    // SKILL_CONF 名字基线（policy ①）：id 在基线里有**非**「应对！」名 ⇒ 它不是变体
+    // （防陈旧回填名误判：7090430 回填「应对！冰点」vs 基线「冷凝」——按基线是表外
+    // 基础技，走 miss 计数，不猜成 冰点 的变体）。
+    let alias_names = load_alias_names(None);
+    // Cell：闭包内累加、闭包外读取（避免 FnMut 互斥借用挡住输出 JSON）。
+    let counter_variant_mapped = std::cell::Cell::new(0u64);
+    let resolve_cast_spec = |skill_id: u64| -> Option<&BattleSkillSpec> {
+        if let Some(sp) = skill_specs.get(&skill_id) {
+            return Some(sp);
+        }
+        // ① 名字路由：变体显示名剥「应对！」前缀 ⇒ 基础名，唯一命中才用。
+        // 前置守卫：SKILL_CONF 基线已给这个 id 一个非变体名 ⇒ 回填名陈旧，不路由。
+        let baseline_conflict = alias_names
+            .get(&skill_id)
+            .is_some_and(|n| !n.starts_with(BattleSkillSpec::COUNTER_SKILL_PREFIX));
+        if !baseline_conflict {
+            if let Some(name) = protocol_wire::skill_names_extra_generated::skill_name_extra(skill_id as u32) {
+                if let Some(base) = name.strip_prefix(BattleSkillSpec::COUNTER_SKILL_PREFIX) {
+                    if let Some(hits) = specs_by_name.get(base) {
+                        if hits.len() == 1 {
+                            counter_variant_mapped.set(counter_variant_mapped.get() + 1);
+                            return Some(hits[0]);
+                        }
+                    }
+                }
+            }
+        }
+        // ② counterPairs id 路由。
+        if let Some(base_id) = counter_pairs.get(&skill_id) {
+            if let Some(sp) = skill_specs.get(base_id) {
+                counter_variant_mapped.set(counter_variant_mapped.get() + 1);
+                return Some(sp);
+            }
+        }
+        None
+    };
+
     let observed_to_action = |state: &BattleState, side: usize, obs: &Observed,
                               miss_examples: &mut Vec<String>, turn: i32| -> Option<BattleAction> {
         match obs {
@@ -951,7 +1246,7 @@ fn main() {
                 let Some(pet) = state.sides[side].pets.get(cur) else {
                     return None;
                 };
-                let Some(sp) = skill_specs.get(skill_id) else {
+                let Some(sp) = resolve_cast_spec(*skill_id) else {
                     if miss_examples.len() < 3 {
                         miss_examples.push(format!("T{turn} 表外技能 {skill_id}"));
                     }
@@ -1327,26 +1622,88 @@ fn main() {
         let acts = actions_by_turn.get(&turn);
         let my_obs: &[(usize, Observed)] = acts.map(|a| &a[0]).map(|v| v.as_slice()).unwrap_or(&empty);
         let en_obs: &[(usize, Observed)] = acts.map(|a| &a[1]).map(|v| v.as_slice()).unwrap_or(&empty);
-        let mut action_of = |state: &BattleState, side: usize, obs: &[(usize, Observed)]| -> (BattleAction, FedAction) {
-            if let Some((_, o)) = obs.first() {
-                let actor_slot = observed_actor_slot(o);
+        // 协议施放者槽位优先：当前宠与 actor 不一致时先纠正（否则技能在错误宠的面上找不到，
+        // 整回合兜底——s060 T31 厉毒修萝的 7140230 被裘卡面挡掉的根因）。
+        for (side, obs) in [(0usize, my_obs), (1usize, en_obs)] {
+            if let Some(slot) = obs.first().and_then(|(_, observed)| observed_actor_slot(observed)) {
+                if (slot as usize) < state.sides[side].pets.len() {
+                    state.sides[side].current_idx = slot as usize;
+                }
+            }
+        }
+        let mut action_of = |state: &mut BattleState, side: usize, obs: &[(usize, Observed)]| -> (BattleAction, FedAction) {
+            // 同一回合可能有多条 et=1（特性触发如 200204 + 真正技能）；只取第一条会
+            // 把不可映射的特性行当技能、导致整回合兜底。这里按序找到**第一条可映射**的技能。
+            let mut actor_slot = None;
+            for (_, o) in obs {
+                if actor_slot.is_none() {
+                    actor_slot = observed_actor_slot(o);
+                }
+                // 变体施放判定（协议事实，随 FedAction 透传给 bundle/驱动器）：
+                // id 不在 specs 且经归一路由映射成功 ⇒ 应对变体（「应对！X」）。
+                let is_variant = match o {
+                    Observed::Cast { skill_id, .. } => {
+                        skill_specs.get(skill_id).is_none() && resolve_cast_spec(*skill_id).is_some()
+                    }
+                    _ => false,
+                };
                 if let Some(a) = observed_to_action(state, side, o, &mut miss_examples, turn) {
-                    let record = fed_action_record(state, side, &a, Provenance::Observed, actor_slot);
+                    let record = fed_action_record(state, side, &a, Provenance::Observed, actor_slot, is_variant);
                     return (a, record);
                 }
+                // 技能在表里但不在该宠当前技能面（过山车/传动/形态切换/观测学习）：
+                // 协议说「它用了 X」就是技能面事实 ⇒ 把 X 补进这只宠的面再映射。
+                // 不是猜——观测施放是技能面的真源（与敌方技能面「观测学习」同口径）。
+                if let Observed::Cast { skill_id, actor_slot: aslot } = o {
+                    match resolve_cast_spec(*skill_id) {
+                        None => miss_out_of_table += 1,
+                        Some(sp) => {
+                            let slot = aslot.map(|v| v as usize).unwrap_or(state.sides[side].current_idx);
+                            let learned_here = match state.sides[side].pets.get_mut(slot) {
+                                Some(pet) if !pet.spec.skills.iter().any(|s| s.name == sp.name) => {
+                                    pet.spec.skills.push(sp.clone());
+                                    skill_face_learned += 1;
+                                    true
+                                }
+                                Some(_) => false,
+                                None => {
+                                    miss_no_pet += 1;
+                                    false
+                                }
+                            };
+                            if learned_here {
+                                if let Some(a) = observed_to_action(state, side, o, &mut miss_examples, turn) {
+                                    let record = fed_action_record(state, side, &a, Provenance::Observed, actor_slot, is_variant);
+                                    return (a, record);
+                                }
+                                miss_after_learn += 1;
+                            } else if miss_no_pet == 0 {
+                                // 技能已在面上却没映射到 = observed_to_action 走了别的分支（如 actor 不在场）。
+                                miss_in_face_unmapped += 1;
+                            }
+                        }
+                    }
+                }
+            }
+            if !obs.is_empty() {
                 skill_missing += 1;
-                fallback_actions += 1;
-                let action = fallback_action(state, side);
-                let record = fed_action_record(state, side, &action, Provenance::Fallback, actor_slot);
-                return (action, record);
             }
             fallback_actions += 1;
             let action = fallback_action(state, side);
-            let record = fed_action_record(state, side, &action, Provenance::Fallback, None);
+            let record = fed_action_record(state, side, &action, Provenance::Fallback, actor_slot, false);
             (action, record)
         };
-        let (a0, r0) = action_of(&state, 0, my_obs);
-        let (a1, r1) = action_of(&state, 1, en_obs);
+        let (a0, r0) = action_of(&mut state, 0, my_obs);
+        let (a1, r1) = action_of(&mut state, 1, en_obs);
+        // 协议应对事实（ADR-434）：本回合有变体施放 ⇒ 该侧按应对成功结算（引擎
+        // check_counter_success 优先消费；技能对启发式推不出攻击型应对）。
+        state.protocol_counter_success_hint = if r0.counter_variant {
+            Some(0)
+        } else if r1.counter_variant {
+            Some(1)
+        } else {
+            None
+        };
         fed_actions.insert(turn, [Some(r0), Some(r1)]);
         let _ = engine.execute_turn(&mut state, a0, a1);
 
@@ -1479,9 +1836,15 @@ fn main() {
         fed_actions: &fed_actions,
         facts: &facts,
         skill_names: &skill_names,
+        effects_before_turn: &effects_before_turn,
+        marks_before_turn: &marks_before_turn,
+        energy_before_turn: &energy_before_turn,
         initial_my_on_field: first_on_field[0],
         initial_enemy_on_field: first_on_field[1],
         capture_started_mid_game,
+        // 探针运行时的引擎/驱动器都用 damage-core 单点克制表（`type_multiplier`），
+        // 故 bundle 的测量口径如实声明 Table（此前恒 neutral 是「没接」而不是「表不对」）。
+        type_chart: TypeChart::Table,
     });
     let bundle_written = if let Some(path) = req["bundle_out"].as_str() {
         match std::fs::write(path, bundle.to_json()) {
@@ -1553,9 +1916,19 @@ fn main() {
         "counters": {
             "fallback_actions": fallback_actions,
             "skill_missing_on_pet": skill_missing,
+        "skill_face_learned": skill_face_learned,
+        "miss_out_of_table": miss_out_of_table,
+        "miss_no_pet": miss_no_pet,
+        "miss_after_learn": miss_after_learn,
+        "miss_in_face_unmapped": miss_in_face_unmapped,
             "skills_missing_in_table": skills_missing_in_table,
             "unhandled_switch": unhandled_switch,
             "unknown_actor": unknown_actor,
+        "trait_cast_rows_skipped": trait_cast_rows,
+        "side_fallback_numeric": side_fallback_numeric,
+        "counter_variant_mapped": counter_variant_mapped.get(),
+        "skill_bar_faces_filled": bar_faces_filled,
+        "skill_bar_ids_added": bar_skill_ids,
         },
         "samples": if samples_enabled {
             let mut v = stats.json();
