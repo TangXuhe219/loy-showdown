@@ -78,6 +78,35 @@ BINARY_ALLOW = {
     "docs/assets/donation/wechat-pay.png",
     "core/battle-ai/tests/fixtures/hp_330_330.raw",
     "core/battle-ai/tests/fixtures/synthetic_330330.raw",
+    # b_panel_v2_sample 交互样品图标（ADR-436）：web-app public/assets 同字节副本
+    # （公开包既有资产，非新增游戏素材；样品背景 jpg 为游戏画面，不入库——.gitignore）
+    "docs/reviews/assets/b_panel_v2_sample/assets/JN_bianzhishou.webp",
+    "docs/reviews/assets/b_panel_v2_sample/assets/JN_dici.webp",
+    "docs/reviews/assets/b_panel_v2_sample/assets/JN_dizhen.webp",
+    "docs/reviews/assets/b_panel_v2_sample/assets/JN_guanghezuoyong.webp",
+    "docs/reviews/assets/b_panel_v2_sample/assets/JN_liliangzengxiao.webp",
+    "docs/reviews/assets/b_panel_v2_sample/assets/JN_mingshaxianjing.webp",
+    "docs/reviews/assets/b_panel_v2_sample/assets/JN_nijiangkaijia.webp",
+    "docs/reviews/assets/b_panel_v2_sample/assets/JN_shenglongpaoxiao.webp",
+    "docs/reviews/assets/b_panel_v2_sample/assets/JN_tanlan.webp",
+    "docs/reviews/assets/b_panel_v2_sample/assets/JN_xianfazhiren.webp",
+    "docs/reviews/assets/b_panel_v2_sample/assets/JN_youxiaoyufang.webp",
+    "docs/reviews/assets/b_panel_v2_sample/assets/JN_yuanlichongji_ground.webp",
+    "docs/reviews/assets/b_panel_v2_sample/assets/headicon_caidiesha.webp",
+    "docs/reviews/assets/b_panel_v2_sample/assets/headicon_daermaodou.webp",
+    "docs/reviews/assets/b_panel_v2_sample/assets/headicon_dianqie.webp",
+    "docs/reviews/assets/b_panel_v2_sample/assets/headicon_dimo.webp",
+    "docs/reviews/assets/b_panel_v2_sample/assets/headicon_huajianchentieshou.webp",
+    "docs/reviews/assets/b_panel_v2_sample/assets/headicon_huoshen.webp",
+    "docs/reviews/assets/b_panel_v2_sample/assets/headicon_jushizhenyan.webp",
+    "docs/reviews/assets/b_panel_v2_sample/assets/headicon_luoyin.webp",
+    "docs/reviews/assets/b_panel_v2_sample/assets/headicon_minggulong.webp",
+    "docs/reviews/assets/b_panel_v2_sample/assets/headicon_papasika.webp",
+    "docs/reviews/assets/b_panel_v2_sample/assets/headicon_shuiling.webp",
+    "docs/reviews/assets/b_panel_v2_sample/assets/headicon_xingyunlvzhe.webp",
+    "docs/reviews/assets/b_panel_v2_sample/assets/headicon_yaoyaoxiaozi.webp",
+    "docs/reviews/assets/b_panel_v2_sample/assets/headicon_yejiangbuding.webp",
+    "docs/reviews/assets/b_panel_v2_sample/assets/headicon_zhenyexunlin.webp",
 }
 SIZE_ALLOW = {
     "android/app/libs/PaddlePredictor.jar",
@@ -93,6 +122,12 @@ SIZE_ALLOW = {
     "core/lineup-analysis/data/bloodline_moves.json",
     # 待裁决（游戏数据派生但工具输入，见交付说明裁决清单）
     "tools/lineup_stress/cloud_sync_pool.json",
+    # 图鉴技能表（存量，游戏数据派生；引擎/工具输入，公开包既有文件）——PF-008 改两行时
+    # 被本闸拦下，按闸提示登记；assets/seed_data 其余超限存量文件未动，触碰时再逐个登记
+    "assets/seed_data/skills.json",
+    # ADR-441/A（2026-12-01）：图鉴主表同源存量（学习面唯一化后触碰；7.06MB→5.21MB），
+    # 与 skills.json 同类：游戏数据派生的运行时图鉴，公开包既有文件。
+    "assets/seed_data/pets.json",
 }
 
 # ── 公开仓专属占位件（strip 命中也放行；PUBLIC_ONLY_KEEP 同源）──────────────
