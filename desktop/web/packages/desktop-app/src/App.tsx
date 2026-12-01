@@ -25,6 +25,7 @@ import { Sun, Moon } from 'lucide-react';
 // O-6（ADR-047）：Skeleton 供路由级 lazy 分割的加载占位（RouteChunkFallback）
 import { colors, spacing, borderRadius, animation, dimensions, ResponsiveLayout, ErrorBoundary, Skeleton } from '@loyshowdown/shared-ui';
 import { useThemeStore } from '@web/stores/themeStore';
+import { useToolsHubOrderStore } from '@web/stores/toolsHubOrderStore';
 import { useLanguage } from '@web/i18n/useLanguage';
 // 全站面包屑（2026-10-28）：与 Web 共用同一组件与路由层级表（@web 别名直连）。
 import { AppBreadcrumb } from '@web/components/AppBreadcrumb';
@@ -117,6 +118,13 @@ const PetBuildListPage = lazy(() => import('@web/pages/PetBuildListPage'));
 const PetBuildEditPage = lazy(() => import('@web/pages/PetBuildEditPage'));
 const PetBuildDetailPage = lazy(() => import('@web/pages/PetBuildDetailPage'));
 const ProfilePage = lazy(() => import('@web/pages/ProfilePage'));
+// ADR-384/435 羁绊排行（工具页卡片直达；此前桌面独立路由表漏搬 ⇒ 点卡片 404「页面走丢了」）
+const GameRankPage = lazy(() => import('@web/pages/GameRankPage'));
+const GameRankFamilyPage = lazy(() => import('@web/pages/GameRankFamilyPage'));
+const GameRankPlayerPage = lazy(() => import('@web/pages/GameRankPlayerPage'));
+// 我的页跳转目标（ProfilePage 内 /coins、/community 链接；漏搬同样 404）
+const CoinsPage = lazy(() => import('@web/pages/CoinsPage'));
+const CommunityPage = lazy(() => import('@web/pages/CommunityPage'));
 const EditProfilePage = lazy(() => import('@web/pages/EditProfilePage'));
 const UserProfilePage = lazy(() => import('@web/pages/UserProfilePage'));
 const FollowListPage = lazy(() => import('@web/pages/FollowListPage'));
@@ -181,8 +189,7 @@ const NotFoundPage = lazy(() => import('@web/pages/NotFoundPage'));
 // 截图识别」三入口）已移除；Hub 助手卡直进 /assistant/onboarding，其内保留 /assistant/scan 次级入口。
 const DesktopAssistantScanPage = lazy(() => import('./pages/assistant/DesktopAssistantScanPage'));
 const AssistantOnboardingPage = lazy(() => import('./pages/assistant/AssistantOnboardingPage'));
-// 2026-10-18 Beta 入口门禁：/assistant/* 路由先校验 entitlement（门禁在入口，不在功能内部）
-import BetaEntryGuard from './components/BetaEntryGuard';
+// 2026-12-01（ADR-438 D1）：/assistant/* 入口 beta 门禁已退役（助手 = 平台能力，离线可用）
 import AssistantPreflightGate from './components/AssistantPreflightGate';
 
 // ── W23 桌面壳层全局挂载批（2026-09-09）：对齐 web App.tsx:423-517 全局层（种子预热/
@@ -260,18 +267,18 @@ const HudBindingCalibratorPage: ComponentType = lazy(() => import('./pages/debug
 
 const allNavItems: NavItem[] = [
   // W1 A9：左右互搏/AI 对战/对局记录为首页（Showdown Hub 语义）入口，归属首页高亮
-  { path: '/', labelKey: 'nav_showdown', label: '首页', match: ['/', '/self-combat', '/ai-battle', '/battles', '/beta'] },
+  { path: '/', labelKey: 'nav_showdown', label: '首页', match: ['/', '/self-combat', '/ai-battle', '/battles'] },
   {
     path: '/tools',
     labelKey: 'nav_tools',
     label: '工具',
-    match: ['/tools', '/tools/pet-box', '/data', '/pets', '/skills', '/trait-rating', '/type-chart', '/terms', '/calculator', '/compare', '/speed-ranking', '/version-adjustments', '/data-proposals', '/transmission', '/ai-assistant'],
+    match: ['/tools', '/tools/pet-box', '/data', '/pets', '/skills', '/trait-rating', '/type-chart', '/terms', '/calculator', '/compare', '/speed-ranking', '/version-adjustments', '/data-proposals', '/transmission', '/ai-assistant', '/game-rank'],
   },
   { path: '/party', labelKey: 'nav_party', label: '队伍', match: ['/party', '/teams', '/builds', '/lineups'] },
   // W5 消息域（相位2）：入口标签复用 @web/i18n 既有 msg_center_title 键（navLabel 机制消费）
   { path: '/messages', labelKey: 'msg_center_title', label: '消息', match: ['/messages'] },
   // W6（相位2）：「我的」Tab（对齐 Flutter 4 Tab 之 我的=ProfilePage）；/u、/follow、/articles 随组高亮
-  { path: '/profile', labelKey: 'nav_profile', label: '我的', match: ['/profile', '/u/', '/follow', '/articles'] },
+  { path: '/profile', labelKey: 'nav_profile', label: '我的', match: ['/profile', '/u/', '/follow', '/articles', '/coins', '/community'] },
   { path: '/recognition-review', label: '识别对照', match: ['/recognition-review'], devOnly: true },
   // ADR-223：战争 HUD 合成态预览（仅开发构建；不开游戏验版式）
   { path: '/hud-preview', label: 'HUD 预览', match: ['/hud-preview'], devOnly: true },
@@ -503,6 +510,12 @@ function AppLayout({ children }: { children: ReactNode }) {
   // Ctrl+Alt+C 直达 /region-calibrator（dev 构建另有侧栏入口，快捷键同样生效）。
   // 输入控件聚焦时不拦截（避开设置页快捷键录制等场景）。
   useEffect(() => {
+    // ADR-386 工具页入口排序 · 账号级同步（2026-12-01 用户报「工具没有账号级的排序」定因）：
+    // web-app 在自身 App.tsx 里挂 `syncOnBoot()`（与账号偏好按键 LWW 合并），desktop-app 是独立
+    // 入口、此前漏挂 ⇒ 桌面端只写本地 localStorage、启动不拉账号顺序。本地即真相，失败静默。
+    void useToolsHubOrderStore.getState().syncOnBoot();
+  }, []);
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
@@ -517,7 +530,17 @@ function AppLayout({ children }: { children: ReactNode }) {
       }
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    const onMainNav = (ev: Event) => {
+      const target = (ev as CustomEvent<string>).detail;
+      if (typeof target === 'string' && target.startsWith('/')) {
+        navigate(target);
+      }
+    };
+    window.addEventListener('loy:main-navigate', onMainNav);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('loy:main-navigate', onMainNav);
+    };
   }, [navigate]);
 
   // ADR-048 W-2：页面浏览埋点。desktop-app 有独立 App.tsx（不 import @web/App），
@@ -799,6 +822,14 @@ export default function App() {
         <Route path="/builds/:buildId" element={<PetBuildDetailPage />} />
         <Route path="/u/:userId" element={<UserProfilePage />} />
         <Route path="/profile" element={<ProfilePage />} />
+        {/* 桌面路由表补齐（2026-12-01 用户报「工具-羁绊排行打不开 / 页面走丢了」定因：
+            web-app 有、desktop-app 独立路由表漏搬 ⇒ ToolsHub 卡片与我的页链接全 404）。
+            同批补 /coins、/community：ProfilePage 与 AboutPage 是 @web 共享页，桌面渲染它们就有这两个链接。 */}
+        <Route path="/game-rank" element={<GameRankPage />} />
+        <Route path="/game-rank/family/:familyId" element={<GameRankFamilyPage />} />
+        <Route path="/game-rank/player/:infoId" element={<GameRankPlayerPage />} />
+        <Route path="/coins" element={<CoinsPage />} />
+        <Route path="/community" element={<CommunityPage />} />
         <Route path="/profile/edit" element={<EditProfilePage />} />
         <Route path="/follow/:userId" element={<FollowListPage />} />
         <Route path="/leaderboard" element={<LeaderboardPage />} />
@@ -878,8 +909,8 @@ export default function App() {
               原 E2 `/assistant` 桌面包装页（web 版正文 + 桌面截图工具条）已移除。
             /assistant/scan 桌面截图识别（capture_window/capture_screen 原生捕获）——保留为引导页次级入口。
             全部纯本地命令（Tauri capture/hotkey/浮窗），无 API 依赖，离线闸门不涉及。 */}
-        <Route path="/assistant/scan" element={<BetaEntryGuard><AssistantPreflightGate><DesktopAssistantScanPage /></AssistantPreflightGate></BetaEntryGuard>} />
-        <Route path="/assistant/onboarding" element={<BetaEntryGuard><AssistantPreflightGate><AssistantOnboardingPage /></AssistantPreflightGate></BetaEntryGuard>} />
+        <Route path="/assistant/scan" element={<AssistantPreflightGate><DesktopAssistantScanPage /></AssistantPreflightGate>} />
+        <Route path="/assistant/onboarding" element={<AssistantPreflightGate><AssistantOnboardingPage /></AssistantPreflightGate>} />
         {/* ═══ W8 壳层全局收尾批（相位1，2026-09-08）路由块：只在本分段内追加，勿动他人分段 ═══
             G3 /forgot-password：LoginPage「忘记密码」navigate 目标（此前死链 404）；
             G4 /teams alias 到队伍中心（web App.tsx:479 同款；nav match 已含 '/teams'，此前深链 404）。

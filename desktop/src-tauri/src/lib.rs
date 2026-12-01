@@ -10,14 +10,14 @@ mod assistant_overlay;
 mod hud_native;
 // ADR-177 D4：助手运行模式（assist/record）持久化与启动读取
 mod assistant_mode;
-/// Beta 授权态（2026-10-25）：桌面端进程级硬闸（球窗/协议采集/热键入口）。
-mod assistant_beta_gate;
 // 视觉对账调试浮窗（ADR-098）：独立窗 + 识别流 JSONL 落盘/尾缓存
 mod vision_debug;
 /// 协议开发者视图（ADR-213）：热键开发者模式 + 逐帧解码流窗 + 通用字段树
 mod protocol_dev;
 /// 开发者模式硬闸（ADR-323）：账号门禁 + 热键开关，普通用户不建窗/不注册热键。
 mod dev_gate;
+/// 付费模型闸口（ADR-438 D2）：单点 feature gate，当前恒 Free（付费单点预留）。
+mod feature_gate;
 mod frame_pool;
 // ADR-182（2026-10-22）：存储根目录——用户可选对局记录/日志/网页缓存的落盘位置。
 // 引导指针 + 两段迁移 + 不可达只读降级，全部收敛在本模块（L1-016 单一解析器）。
@@ -501,6 +501,34 @@ fn assistant_set_record_mode(app: AppHandle, enabled: bool) -> Result<(), String
 #[tauri::command]
 fn assistant_get_auto_start_mode(app: AppHandle) -> bool {
     assistant_mode::read_auto_start_mode(&app)
+}
+
+/// ADR-437（2026-12-01）：读取「画面识别」总开关（缺省 true = 读屏识别可用）。
+#[tauri::command]
+fn assistant_get_vision_capture(app: AppHandle) -> bool {
+    assistant_mode::read_vision_capture_enabled(&app)
+}
+
+/// ADR-437：切换「画面识别」总开关——落盘 + 立即同步执行侧闸。
+///
+/// 关闭（纯协议模式）= 助手不再读取游戏画面：帧池 / xcap 兜底 / ROI 直采 / 脉冲 watcher
+/// 全部拒绝取帧，**并当场释放常驻 GraphicsCaptureSession** ⇒ Windows 11 沿被采集窗口画的
+/// 黄色「正在被采集」边框消失。协议采集、账本、统计上报、对局记录不受影响。
+/// 返回归一化后的实际值（前端据此回显，避免与执行侧分叉）。
+#[tauri::command]
+fn assistant_set_vision_capture(app: AppHandle, enabled: bool) -> Result<bool, String> {
+    assistant_mode::write_vision_capture_enabled(&app, enabled)?;
+    frame_pool::set_vision_capture_enabled(enabled);
+    log::info!(
+        target: "loy::assistant",
+        "[mode] 画面识别={enabled}（{}）",
+        if enabled {
+            "读屏识别可用"
+        } else {
+            "纯协议模式：全部取帧已停，采集会话已释放"
+        }
+    );
+    Ok(enabled)
 }
 
 /// ADR-214：切换自动开局 / 手动开局——只落盘，前端每次 0x3bc 现读现判（无需重启）。
@@ -1702,6 +1730,13 @@ fn find_target_window(needle: &str) -> Result<xcap::Window, String> {
 /// 返回 (客户区帧, 是否走池)。池路径任何失败静默回退（行为与批6 一致）。
 #[cfg(windows)]
 fn capture_frame_pool_first(needle: &str) -> Result<(xcap::image::RgbaImage, bool), String> {
+    // ADR-437：画面识别关闭 → 池路径与 xcap 兜底一起拒（xcap 也是 WGC，同样点亮黄框）。
+    if !frame_pool::vision_capture_enabled() {
+        return Err(
+            "画面识别已关闭（纯协议模式）：到「设置 → 悬浮战斗助手 → 画面识别」开启后再试"
+                .to_string(),
+        );
+    }
     if let Some(hwnd) = frame_pool::find_target_hwnd(needle) {
         if let Some((rgba, w, h)) = frame_pool::capture_latest(hwnd, 120) {
             if let Some(img) = xcap::image::RgbaImage::from_raw(w, h, rgba) {
@@ -2607,6 +2642,13 @@ async fn capture_screen() -> Result<DtoWindowCapture, String> {
 fn capture_screen_impl() -> Result<DtoWindowCapture, String> {
     if cfg!(not(target_os = "windows")) {
         return Err("整屏截图仅 Windows 平台可用".to_string());
+    }
+    // ADR-437：整屏捕获同样是 WGC 显示器会话（会在整块屏幕上画黄框），同受总开关约束。
+    if !frame_pool::vision_capture_enabled() {
+        return Err(
+            "画面识别已关闭（纯协议模式）：到「设置 → 悬浮战斗助手 → 画面识别」开启后再试"
+                .to_string(),
+        );
     }
     // 2026-09-18 补锁：本路径此前是**唯一**未持 [`XCAP_LOCK`] 就进 xcap 的运行时入口
     // （`Monitor::all()` + `capture_image()` 均可与 `capture_window_impl` /
@@ -3753,6 +3795,15 @@ pub fn run() {
             // ADR-177 D4：记录模式（球窗自隐藏；局内识别由前端启动闸拦截）。
             let record_mode = assistant_mode::read_record_mode(app.handle());
             boot_note(if record_mode { "setup:mode=record" } else { "setup:mode=assist" });
+            // ADR-437（2026-12-01）：画面识别总开关——默认开。纯协议模式下启动即闸死全部
+            // 取帧路径（帧池/xcap 兜底/ROI/脉冲），Windows 11 的黄色采集边框不会出现。
+            let vision_capture = assistant_mode::read_vision_capture_enabled(app.handle());
+            frame_pool::set_vision_capture_enabled(vision_capture);
+            boot_note(if vision_capture {
+                "setup:vision=on"
+            } else {
+                "setup:vision=protocol-only"
+            });
             // 悬浮助手浮窗随应用创建（主线程，规避命令线程建窗死锁），初始隐藏
 assistant_overlay::create_overlay_at_setup(app.handle())
             .map_err(|e| Box::<dyn std::error::Error>::from(e))?;
@@ -3826,13 +3877,20 @@ assistant_overlay::create_overlay_at_setup(app.handle())
             assistant_set_record_mode,
             assistant_get_auto_start_mode,
             assistant_set_auto_start_mode,
+            // ADR-437：画面识别总开关（纯协议模式；关闭即释放 WGC 采集会话）
+            assistant_get_vision_capture,
+            assistant_set_vision_capture,
             // ADR-223 D1 二次修订：面板形态下沉 Rust 单源（三个 WebView2 profile 各自
             // localStorage 会分叉 ⇒ 设置页与浮窗/技能池窗档位不一致、重启回旧档）
             assistant_mode::assistant_panel_form_get,
             assistant_mode::assistant_panel_form_set,
-            assistant_beta_gate::assistant_set_beta_allowed,
-            // ADR-323：开发者模式（账号门禁）——只由前端资格闸在下发 beta 态时同步调用。
+            // ADR-436 D3：浮窗字号百分比（80%~150%）同文件单源持久化 + 跨窗广播
+            assistant_mode::assistant_overlay_font_scale_get,
+            assistant_mode::assistant_overlay_font_scale_set,
+            // ADR-323：开发者模式（账号门禁）——由前端 dev 闸在账号态变化时同步调用。
             dev_gate::assistant_set_dev_allowed,
+            // ADR-438 D2：付费模型闸口（单点；当前恒 Free）。
+            feature_gate::feature_gate_get,
             check_app_update,
             open_release_download,
             save_truth,
@@ -3910,6 +3968,7 @@ assistant_overlay::create_overlay_at_setup(app.handle())
             assistant_overlay::overlay_resize_height,
             assistant_overlay::overlay_resume_auto_size,
             assistant_overlay::overlay_set_width,
+            assistant_overlay::overlay_set_size,
             assistant_overlay::overlay_request_focus,
             assistant_overlay::set_assistant_target_process,
             assistant_overlay::set_assistant_hotkey,
@@ -4074,6 +4133,21 @@ assistant_overlay::create_overlay_at_setup(app.handle())
                 // 不常驻、不留后台进程」）
                 #[cfg(windows)]
                 assistant_protocol_capture::stop_for_exit();
+                // ADR-438 附带修复（2026-12-01 僵尸实证）：退出流程走完之后，WebView2 子进程 /
+                // Npcap 驱动 / tokio runtime 的析构仍可能卡住主线程，进程停在 terminating 状态
+                // （run_history 有 exit 记录、Get-Process 仍在、StartTime 不变，Stop-Process
+                // 报成功但杀不掉）。这类僵尸占着共享 WebView2 profile，会让下一个实例
+                // **主窗白屏**（2026-12-01 实机：5 个 11-20~11-28 残留 + 新车主窗无前端启动日志）。
+                // 修法：Exit 后 8 秒宽限强制终止（正常退出应远早于此：stop_for_exit 自带 3s 上限）。
+                std::thread::spawn(|| {
+                    std::thread::sleep(std::time::Duration::from_secs(8));
+                    log::warn!(
+                        target: "loy::assistant",
+                        "[exit] 8s 内未完成退出 ⇒ 强制终止进程（防僵尸占 WebView2 profile 导致下次白屏）"
+                    );
+                    crate::crash_forensics::mark_exit(None, "exit_forced");
+                    std::process::exit(0);
+                });
             }
             _ => {}
         });
