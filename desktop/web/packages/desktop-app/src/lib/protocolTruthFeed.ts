@@ -95,6 +95,7 @@ import { decisionSamplerTick } from './decisionSampler';
 // ADR-199：自动诊断汇总（归一化事实 → spool → /diagnostics/reports）。
 import { reportDiagnostic } from './assistantDiagnostics';
 import { getProtocolSnapshot, getRecognitionWhitelist, getEnterLineup } from './assistantProtocolSeam';
+import { aggregateDevotionsBySide } from './devotionAggregate';
 // ADR-099：横幅闭集对齐候选收集（纯函数叶子）
 import { collectBannerSkillCandidates, fuzzyMatchBest } from './bannerFuzzyAlign';
 // ADR-210：横幅施放证据留存（未匹配在册名也记——未收录 id 的唯一名字来源；纯模块可 smoke）
@@ -138,6 +139,12 @@ export interface ProtocolSideTruth {
   activeCluster: number;
   /** 出战精灵名（簇 → 0x132c 名单 → 图鉴 confId 映射；空 = 未知）。 */
   activeName: string;
+  /**
+   * ★ 2026-12-01（ADR-441 / C2）：**协议级**出战观察时间戳（ms；0 = 无）。
+   * 只由 `noteActivePet` 的协议路径写入——视觉补写/身份纠正不写（L1-020 零权级）。
+   * 显示层据此与 Rust 真相快照比新鲜度（`activeTruthMerge.ts`），消换人 3–7s 滞后。
+   */
+  activeObservedAt?: number;
   /** 出战精灵的真实技能名（协议技能池；空 = 未就绪）。 */
   skillNames: string[];
   /** 出战精灵的真实技能（含图鉴元数据；消费端优先用这个）。 */
@@ -1012,7 +1019,11 @@ export function noteVisualActivePet(side: 'my' | 'enemy', petName: string): bool
 export function noteActivePet(
   side: 'my' | 'enemy',
   petName: string,
-  opts?: { deriveSwitch?: boolean },
+  opts?: {
+    deriveSwitch?: boolean;
+    /** 观察来源：协议（dead_info/换人行）打新鲜度时间戳；视觉补写**不打**（L1-020）。 */
+    source?: 'protocol' | 'visual';
+  },
 ): void {
   if (!petName) return;
   if (isProtocolPetDead(side, petName)) return; // 死宠不得重新成为出战位
@@ -1114,6 +1125,8 @@ export function noteActivePet(
       t.activeName = petName;
       if (slot >= 0) t.activeSlot = slot;
       t.activeForm = t.formByName[petName] ?? '';
+      // ★ ADR-441 / C2：协议级观察时间戳（视觉补写不写 ⇒ 不让视觉借新鲜度压过协议）。
+      if (opts?.source !== 'visual') t.activeObservedAt = Date.now();
     }
     notify();
     // ADR-132 P0-②：出战位观测即注入（不等 3s 轮询）——阵亡强制换人的新出战同帧入引擎
@@ -1163,8 +1176,13 @@ export function getEngineSlotMap(): { my: number[] | null; enemy: number[] | nul
  * - target 侧别证据：`clusterOwner`（0x131a 池 playerId）优先 → roster 行归属；
  *   都无证据 ⇒ 跳过（不猜侧别，L1-019）。
  * - 只输出**至少有一个已映射 target** 的侧；无观测的侧不写（避免把「未观测」当 0
- *   清掉引擎值）。有一个 target 即整侧写「这些 target 的累计和」——每个 buff_change
- *   事件只计一次（实机对表口径：游戏内 ×N = 本局累计获得层数）。
+ *   清掉引擎值）。
+ *
+ * ★ 2026-12-01（本局账本 `ledger_1796127132661_735904_1` 实证）：旧实现「同侧所有
+ * target 相加」是错的——base 族 `206400x0` 的 `stack_result` 是**队伍级绝对值**，
+ * 同一时刻挂在同侧某一个簇上（吸血 target1=5 / target3=4 是同一计数器的两次快照），
+ * 相加得 9，游戏真值 5。聚合口径按族别分流（`devotionAggregate.ts` + Rust
+ * `targets_json` 的 `base` 标注）：base 同侧取 max、实例族同侧求和。
  */
 function protocolDevotionsBySide():
   | { my?: Record<string, number>; enemy?: Record<string, number> }
@@ -1189,45 +1207,36 @@ function protocolDevotionsBySide():
     }
     return 'unknown';
   };
-  const totals: { my: Record<string, number>; enemy: Record<string, number> } = {
-    my: {},
-    enemy: {},
-  };
-  const mapped = { my: 0, enemy: 0 };
+  const rows = Object.entries(devByTarget)
+    .map(([targetKey, row]) => ({
+      target: Number(targetKey),
+      devotions: row.devotions,
+      base: row.base,
+    }))
+    .filter((row) => Number.isFinite(row.target) && row.target > 0);
+  const agg = aggregateDevotionsBySide(rows, sideOfCluster);
+  const totals = { my: agg.my, enemy: agg.enemy };
+  const unmapped = agg.unmapped;
   // ADR-390 诊断（L1-019：降级禁静默）：逐 target 的定侧结果留痕——「抓到了但没显示」
   // 时能从日志直接判是哪一环断的（采集 / 侧别映射 / 注入），不必再翻原始帧。
-  const unmapped: number[] = [];
-  const trace: string[] = [];
-  for (const [targetKey, counts] of Object.entries(devByTarget)) {
-    const target = Number(targetKey);
-    if (!Number.isFinite(target) || target <= 0) continue;
-    const side = sideOfCluster(target);
-    if (side === 'unknown') {
-      unmapped.push(target);
-      trace.push(`${target}→?`);
-      continue;
-    }
-    mapped[side] += 1;
-    trace.push(`${target}→${side}`);
-    for (const [kind, n] of Object.entries(counts)) {
-      if (!Number.isFinite(n) || n <= 0) continue;
-      totals[side][kind] = (totals[side][kind] ?? 0) + n;
-    }
-  }
+  const trace = [
+    ...agg.resolved.map((r) => `${r.target}→${r.side}`),
+    ...unmapped.map((t) => `${t}→?`),
+  ];
   {
     const sig = trace.join(' ') + `|my=${JSON.stringify(totals.my)}|enemy=${JSON.stringify(totals.enemy)}`;
     if (sig !== lastDevotionMapSig) {
       lastDevotionMapSig = sig;
       diagLog(
         'proto-truth',
-        `奉献侧别映射（ADR-390）：${trace.join(' / ') || '无 target'}；我方=${JSON.stringify(totals.my)} 敌方=${JSON.stringify(totals.enemy)}`
+        `奉献侧别映射（ADR-390·base 取 max / 实例求和）：${trace.join(' / ') || '无 target'}；我方=${JSON.stringify(totals.my)} 敌方=${JSON.stringify(totals.enemy)}`
           + (unmapped.length > 0 ? `；⚠ 侧别不可证跳过 ${unmapped.length} 个簇=[${unmapped.join(',')}]（不注入，不猜）` : ''),
       );
     }
   }
   const out: { my?: Record<string, number>; enemy?: Record<string, number> } = {};
-  if (mapped.my > 0) out.my = totals.my;
-  if (mapped.enemy > 0) out.enemy = totals.enemy;
+  if (agg.mapped.my > 0) out.my = totals.my;
+  if (agg.mapped.enemy > 0) out.enemy = totals.enemy;
   return Object.keys(out).length > 0 ? out : null;
 }
 
@@ -1809,6 +1818,13 @@ interface TruthSnapshot {
 }
 let truthSnap: TruthSnapshot | null = null;
 let truthSnapEpoch = -1;
+/** ★ ADR-441 / C2：最近一次 Rust 真相快照读取时刻（ms；0 = 尚未读取）。 */
+let truthSnapAt = 0;
+
+/** 出战名新鲜度合并用：Rust 真相快照的读取时刻（见 `activeTruthMerge.ts`）。 */
+export function getTruthSnapshotAt(): number {
+  return truthSnapAt;
+}
 
 /** 拉取 Rust 真相快照并在**单点**合并进既有消费面（死亡→protocolDeaths；HP→hpByNameAll）。 */
 async function pollBattleTruthSnapshot(): Promise<void> {
@@ -1821,6 +1837,8 @@ async function pollBattleTruthSnapshot(): Promise<void> {
       diagLog('proto-truth', `[真相快照] 新对局 epoch=${snap.epoch} roster=${snap.roster.length} 只`);
     }
     truthSnap = snap;
+    // ★ ADR-441 / C2：记录读取时刻——TS 协议观察晚于它才允许压过 Rust 名。
+    truthSnapAt = Date.now();
     // 死亡合并（Rust 终态 → 显示/注入同源）：death_atom/hp_zero 均入册。
     for (const d of snap.deaths) {
       const key = sideNameKey(d.side, d.pet);
@@ -2179,7 +2197,11 @@ function deriveSpeedObservation(roundNo: number): { roundNo: number; enemyFirst:
   if (roundBuckets.magic.length > 0 || roundBuckets.switch.length > 0) {
     return null;
   }
-  const skills = roundBuckets.skill;
+  // ★ 2026-12-01（本局实机：整局只出 1 条先手观测，敌方性格 31 候选不坍缩）：
+  // 伤害行也进 `skill` 桶（`pushAction(..., 'skill', { damageLine: true })`），旧判据
+  // 要求桶长**恰好 2** ⇒ 凡有伤害的回合（实战绝大多数）先手观测恒 null。统计前剔除
+  // 伤害行，只留真正的施放行；其余门控（异侧 / priority===0 / 目录元数据）不变。
+  const skills = roundBuckets.skill.filter((row) => !row.damageLine);
   if (skills.length !== 2) return null;
   const [a, b] = skills;
   if (a.side === 'unknown' || b.side === 'unknown' || a.side === b.side) return null;
@@ -5230,7 +5252,10 @@ function renamePetEverywhere(
       statBuffStacks.set(sideNameKey(s, newName), st);
     }
     const dk = sideNameKey(s, oldName);
-    if (protocolDeaths.delete(dk)) protocolDeaths.add(sideNameKey(s, newName));
+    // ★ 2026-12-01（实机 12:18:30 恶魔狼阵亡后进化成恶魔狼王）：死亡是**终态**，改名
+    // 保留旧键并补登新名。旧实现 delete+add 把死亡键迁到新名，而引擎/显示名还停在旧名
+    // 的那一拍 `deadOrEmpty(旧名)` 判活 ⇒ 面板把尸体继续当出战、薄预估同拍恢复。
+    if (protocolDeaths.has(dk)) protocolDeaths.add(sideNameKey(s, newName));
     const kc = killerClusterByVictim.get(dk);
     if (kc !== undefined) {
       killerClusterByVictim.delete(dk);

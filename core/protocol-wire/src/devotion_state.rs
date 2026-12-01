@@ -13,7 +13,7 @@
 //!
 //! ✅ 符合 L1-016（单一实现）、L1-019（只认事件字段，不猜）
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::buff_state::{CHANGE_ADD, CHANGE_CHANGE, CHANGE_REMOVE};
 use crate::devotion_buff::{devotion_base_kind, is_devotion_buff};
@@ -59,7 +59,13 @@ impl DevotionCounter {
     /// 按承受方簇的累计（key = target 簇 + buff id；只含出现过的组合）。
     ///
     /// 同一 `buff_id` 在不同 target 下分别累计；消费端按 roster/簇主证据把 target
-    /// 映射到侧后再求和（不在此处猜侧别，L1-019）。
+    /// 映射到侧后再聚合（不在此处猜侧别，L1-019）。
+    ///
+    /// ★ 2026-12-01（本局账本实证：target1 与 target3 各带同一队伍级绝对值，前端相加
+    /// 得吸血 9，真值 5+4 取最大 = 5）：**聚合口径按族别不同**——base 族是队伍级
+    /// 绝对值（同一时刻挂一个簇），同侧多簇必须取 **max**；实例族是「获得次数」，
+    /// 同侧多簇 **sum** 才等于本局总授予次数。`targets_json` 用 `base` 字段标出每行
+    /// 哪些类型来自 base，消费端据此分流（`devotionAggregate.ts`）。
     pub fn totals_by_target(&self) -> &BTreeMap<(u64, u64), i64> {
         &self.totals_by_target
     }
@@ -78,13 +84,18 @@ impl DevotionCounter {
     }
 
     /// 面板/引擎注入载荷（ADR-390）：
-    /// `{"targets":[{"target":401,"devotions":{"power":1,"combo":2}}, ...]}`。
+    /// `{"targets":[{"target":401,"devotions":{"power":1,"combo":2},"base":["power"]}, ...]}`。
     ///
     /// 取值优先级：**base 族累计（游戏内 ×N 真源）> 实例族累计（fallback）**；只输出已识别
     /// 的 5 类奉献且累计 >0；target 升序（稳定载荷，前端内容级去重）。
+    ///
+    /// `base`（2026-12-01 新增）：该行里**来自 base 族**的类型名列表（空则不带键）。
+    /// 消费端聚合必须分流：base 类型同侧取 max（队伍级绝对值），实例类型同侧求和
+    /// （获得次数）。旧消费端忽略该键不会崩，但会退回相加口径（可能重复计数）。
     pub fn targets_json(&self) -> String {
         use crate::devotion_buff::devotion_buff_kind;
         let mut by_target: BTreeMap<u64, BTreeMap<&'static str, i64>> = BTreeMap::new();
+        let mut base_kinds: BTreeMap<u64, BTreeSet<&'static str>> = BTreeMap::new();
         // ① 实例族（fallback；base 帧尚未到达时用）。
         for ((target, buff_id), total) in &self.totals_by_target {
             if *total <= 0 {
@@ -95,17 +106,23 @@ impl DevotionCounter {
             };
             by_target.entry(*target).or_default().insert(kind.as_str(), *total);
         }
-        // ② base 族（真源）覆盖同 target 同类型。
+        // ② base 族（真源）覆盖同 target 同类型，并登记类型来源。
         for ((target, kind), total) in &self.base_totals {
             if *total <= 0 {
                 continue;
             }
             by_target.entry(*target).or_default().insert(*kind, *total);
+            base_kinds.entry(*target).or_default().insert(*kind);
         }
         let targets: Vec<serde_json::Value> = by_target
             .into_iter()
             .map(|(target, devotions)| {
-                serde_json::json!({ "target": target, "devotions": devotions })
+                let base = base_kinds.get(&target);
+                let mut row = serde_json::json!({ "target": target, "devotions": devotions });
+                if let Some(base) = base.filter(|b| !b.is_empty()) {
+                    row["base"] = serde_json::json!(base.iter().copied().collect::<Vec<_>>());
+                }
+                row
             })
             .collect();
         serde_json::json!({ "targets": targets }).to_string()
@@ -280,6 +297,10 @@ mod tests {
             .expect("401 行");
         assert_eq!(row401["devotions"]["power"].as_i64(), Some(1));
         assert_eq!(row401["devotions"]["combo"].as_i64(), Some(2));
+        assert!(
+            row401.get("base").is_none(),
+            "纯实例族的行不带 base 键（消费端按求和口径）"
+        );
         let row1 = targets
             .iter()
             .find(|t| t["target"].as_u64() == Some(1))
@@ -497,6 +518,11 @@ mod tests {
             v["targets"][0]["devotions"]["power"].as_i64(),
             Some(6),
             "游戏内 ×N = base 累计绝对值（不是实例使用次数 5）"
+        );
+        assert_eq!(
+            v["targets"][0]["base"],
+            serde_json::json!(["power"]),
+            "2026-12-01：base 类型必须标注来源（消费端据此取 max 而非相加）"
         );
 
         // REMOVE/回退不撤销已获得层数（单调取大）。

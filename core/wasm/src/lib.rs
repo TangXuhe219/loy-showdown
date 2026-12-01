@@ -4985,6 +4985,16 @@ fn apply_protocol_truth_in(sess: &mut battle_session::SessionState, v: &serde_js
     let mut marks_applied = 0usize;
     let mut vampirism_applied = 0usize;
     let mut slot_name_mismatch = 0usize;
+    // ★ ADR-442：亡宠恢复计数（回执不变；详情走引擎 state.log，见侧循环内注释）。
+    let mut active_recovered = 0usize;
+    let mut active_recovery_logs: Vec<String> = Vec::new();
+    // 本拍各侧是否已有「待选补位」（pending 且未选）——有则说明引擎正等换人，不能抢答。
+    let pending_sides: [bool; 2] = [0, 1].map(|i| {
+        sess.state
+            .pending_switch
+            .as_ref()
+            .is_some_and(|r| r.side_idx == i && r.choice.is_none())
+    });
     // ADR-338：协议等级真值写入计数（state.f91 → level_truth）。
     let mut level_truth_set = 0usize;
     let initial_lives = sess.initial_lives;
@@ -5038,6 +5048,9 @@ fn apply_protocol_truth_in(sess: &mut battle_session::SessionState, v: &serde_js
         // 吸血观测宠物（L4b 真实状态，供「等价交换应对成功」与偷取类效果仿真）。
         let mut protocol_dead = 0usize;
         let mut wet_stacks = 0i32;
+        // ★ ADR-442：本拍是否有「阵亡转换」（false→true）。有则本拍不做亡宠恢复顶位——
+        // 阵亡回合的卡面出战 = 死者（回放不变量，ADR-440 D1），恢复推迟到下一拍。
+        let mut just_fainted_this_payload = false;
         // ADR-429 批3：吸血收集表已退役（battle-core 单点行内直写 + 会话台账）。
         for row in rows {
             let name = row.get("name").and_then(|x| x.as_str()).unwrap_or("");
@@ -5156,6 +5169,7 @@ fn apply_protocol_truth_in(sess: &mut battle_session::SessionState, v: &serde_js
                         pet.fainted = true;
                         pet.current_hp = 0;
                         pet.faint_accounted = true;
+                        just_fainted_this_payload = true;
                     } else {
                         pet.fainted = false;
                         pet.faint_accounted = false;
@@ -5361,6 +5375,34 @@ fn apply_protocol_truth_in(sess: &mut battle_session::SessionState, v: &serde_js
                 own.current_idx = idx;
             }
         }
+        // ★ ADR-442（2026-12-01 实机 T4–T10「军师无合法动作 / 薄预估全空」定因）：
+        // 协议已判本侧出战阵亡、换人观测又没解析成功时，引擎 current_idx 会停在亡宠上；
+        // `legal_action_generator` 对「当前精灵阵亡 + 无 pending」直接返回空集
+        // （core/battle-core/src/engine/legal_action_generator.rs:89-91）⇒ 军师/预估整段空白。
+        // 这里做**临时**恢复：挑「存活且非占位」的下标最小者顶位，并在回执 activeRecovered
+        // 留痕；协议出战名一旦解析成功，上面的 chosen_idx 会立即覆盖回正（不猜具体是哪只，
+        // 只保证引擎不停摆）。pending 已存在时不抢答（合法动作会返回换人候选）；
+        // **阵亡转换拍（just_fainted_this_payload）不恢复**——阵亡回合卡面出战=死者是回放
+        // 不变量（ADR-440 D1），恢复推迟到下一拍。
+        let current_dead = own
+            .pets
+            .get(own.current_idx)
+            .map(|p| p.fainted || p.is_placeholder)
+            .unwrap_or(true);
+        if current_dead && !pending_sides[side_idx] && !just_fainted_this_payload {
+            if let Some(idx) = own.pets.iter().position(|p| !p.fainted && !p.is_placeholder) {
+                if own.current_idx != idx {
+                    let prev = own.current_idx;
+                    own.current_idx = idx;
+                    // 阵亡回合的 skip_to_end 会让合法动作继续为空，恢复时一并清掉。
+                    own.skip_to_end = false;
+                    active_recovered += 1;
+                    active_recovery_logs.push(format!(
+                        "[ADR-442] {key} 出战位临时恢复：亡宠/占位 #{prev} → #{idx}（协议换人未解析；协议出战名到达即覆盖）"
+                    ));
+                }
+            }
+        }
     }
     // 2026-10-18：胜负态按协议真值回正——影子仿真自死会置 `winner`（引擎冻结根因：
     // 实机 R17 起恒 17 回合）。双方仍有存活宠 ⇒ **清 winner**（协议仍在打）；一侧全灭
@@ -5410,6 +5452,13 @@ fn apply_protocol_truth_in(sess: &mut battle_session::SessionState, v: &serde_js
     // ADR-178：本拍实例锚回填统一写入会话表（行循环内只收集不写——借用分离）。
     for (k, e) in entity_new_binds {
         sess.pet_entity_ids.insert(k, e);
+    }
+    // ★ ADR-442：临时恢复留痕（引擎 state.log；回执键冻结不加新键）。
+    if active_recovered > 0 {
+        sess.state.log.extend(active_recovery_logs);
+        sess.state
+            .log
+            .push(format!("[ADR-442] 本拍出战位临时恢复 {active_recovered} 侧（协议换人未解析）"));
     }
     // ADR-298 D4-4（RM-OVL-006 / 1.1.0 执行单 P0-4）：协议真值应用完后刷新
     // pending_switch 补位候选快照——真值可能在快照之后改写「某只已阵亡/占位」，
@@ -7083,6 +7132,20 @@ pub fn encode_state_features(side_idx: u32) -> String {
 pub fn trait_speed_bonus_preview(trait_name: &str) -> String {
     serde_json::to_string(
         &battle_core::abilities::trait_speed_preview::trait_speed_bonus_preview(trait_name),
+    )
+    .unwrap_or_else(|_| "[]".to_string())
+}
+
+/// 按咕噜球过滤的特性速度加成预览（ADR-442）。
+///
+/// 「契约的形状」的速度项取决于咕噜球（普通/高级/国王 +5/10/15%、绝缘 +50）；
+/// 未配置/未知球 ⇒ `[]`（不猜）。其余特性与 [trait_speed_bonus_preview] 同表。
+#[wasm_bindgen]
+pub fn trait_speed_bonus_preview_for_ball(trait_name: &str, ball: &str) -> String {
+    serde_json::to_string(
+        &battle_core::abilities::trait_speed_preview::trait_speed_bonus_preview_for_ball(
+            trait_name, ball,
+        ),
     )
     .unwrap_or_else(|_| "[]".to_string())
 }

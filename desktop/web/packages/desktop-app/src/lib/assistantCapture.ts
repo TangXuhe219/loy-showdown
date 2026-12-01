@@ -38,6 +38,11 @@ export const EV_ASSISTANT_AUTO_QUERY = 'loy:assistant:auto-state-query';
  * localStorage 不保证同刻可见（且设置页改动时浮窗常已在跑）⇒ 走事件显式同步。
  */
 export const EV_ASSISTANT_PANEL_FORM = 'loy:assistant:panel-form';
+/**
+ * ADR-436 D3：浮窗字号百分比变更广播（Rust → 全部窗口，载荷 `{ scale: number }`）。
+ * 与 `assistant_mode.rs::assistant_overlay_font_scale_set` 事件名逐字一致。
+ */
+export const EV_OVERLAY_FONT_SCALE = 'loy:assistant:overlay-font-scale';
 /** 浮窗就绪（浮窗 → 主窗，主窗据此重推最近战斗状态，对齐 requestInitialState） */
 export const EV_OVERLAY_READY = 'loy:overlay:ready';
 /** 「结束对局？」确认弹窗（球窗单击 → Rust 中转 → 浮窗渲染，对齐 Android showEndBattleConfirm）。
@@ -295,6 +300,47 @@ export function setSamplePushEnabled(on: boolean): void {
   writeSwitch(SAMPLE_PUSH_KEY, on);
 }
 
+// ── 画面识别总开关（ADR-437 · 2026-12-01）────────────────────────────────────
+//
+// 执行侧真值在 Rust：`assistant_mode.json::visionCaptureEnabled` + `frame_pool` 全局原子。
+// 关闭 = **纯协议模式**——Rust 拒绝一切取帧（帧池 / xcap 兜底 / ROI 直采 / 脉冲 / 整屏），
+// 并在同一调用内释放常驻 GraphicsCaptureSession ⇒ Windows 11 沿被采集窗口画的黄框消失。
+//
+// 前端只缓存一份**只读镜像**，用途有二：
+//   ① 设置页回显与纯协议模式提示；
+//   ② 跳过明知会失败的视觉调用（横幅监听 / 后台取样 / 轮询视觉段），避免每轮刷「取帧失败」。
+// 刷新点：启动（assistantBackgroundBoot）与设置页挂载/写入后。**不落 localStorage**——
+// 三个 WebView2 profile 各有一份 localStorage，双写必然分叉（与面板形态同因，L1-016）。
+let visionCaptureEnabled = true;
+
+/** 当前是否允许读取游戏画面（缺省 true；仅缓存，权威值在 Rust）。 */
+export function isVisionCaptureEnabled(): boolean {
+  return visionCaptureEnabled;
+}
+
+/** 从 Rust 拉取权威值并更新缓存（失败保持现值：非 Tauri/旧命令不反转默认）。 */
+export async function refreshVisionCaptureEnabled(): Promise<boolean> {
+  try {
+    const v = await invoke<boolean>('assistant_get_vision_capture');
+    visionCaptureEnabled = v === true;
+  } catch {
+    /* 非 Tauri 环境或命令缺失：保持缺省（与旧行为一致） */
+  }
+  return visionCaptureEnabled;
+}
+
+/**
+ * 写入画面识别总开关（Rust 落盘 + 执行侧立即生效 + 释放采集会话）。
+ *
+ * 与读不同，写**必须**把错误抛给调用方：静默失败会让设置页显示「已关」而黄框还在，
+ * 比不提供开关更糟（映射 L1-019 禁止静默）。返回归一化后的实际值。
+ */
+export async function setVisionCaptureEnabled(enabled: boolean): Promise<boolean> {
+  const actual = await invoke<boolean>('assistant_set_vision_capture', { enabled });
+  visionCaptureEnabled = actual === true;
+  return visionCaptureEnabled;
+}
+
 // ── 首发配置读取范围（ADR-086 AD-4 · 2026-10-05）──
 // 两档：all=全部 6 只（默认，用户拍板：阵容代入错误也能用局内真值二次纠正）/
 // random_only=仅随机宠（? 槽，倒计时紧张场景）。槽位筛选证据 = random_mark 问号
@@ -511,5 +557,27 @@ export async function syncAssistantConfigToRust(): Promise<void> {
     await invoke('set_assistant_close_behavior', { behavior: getCloseBehavior() });
   } catch {
     /* 命令失败静默：配置项在消费处有独立错误反馈 */
+  }
+}
+
+/** 读取浮窗字号百分比（ADR-436 D3，Rust 单源，默认 100，范围 80~150）。 */
+export async function getOverlayFontScale(): Promise<number> {
+  if (!isTauri()) return 100;
+  try {
+    const v = await invoke<number>('assistant_overlay_font_scale_get');
+    return typeof v === 'number' && Number.isFinite(v) ? v : 100;
+  } catch {
+    return 100;
+  }
+}
+
+/** 写入浮窗字号百分比并广播给浮窗实时生效（ADR-436 D3）。 */
+export async function setOverlayFontScale(scale: number): Promise<number> {
+  const clamped = Math.max(80, Math.min(150, Math.round(scale)));
+  if (!isTauri()) return clamped;
+  try {
+    return await invoke<number>('assistant_overlay_font_scale_set', { scale: clamped });
+  } catch {
+    return clamped;
   }
 }

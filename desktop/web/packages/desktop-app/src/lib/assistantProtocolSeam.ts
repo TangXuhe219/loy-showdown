@@ -165,6 +165,14 @@ export type WhitelistPairs = ReadonlyArray<readonly [string, string]>;
 /** ADR-390：单个承受方簇的奉献累计（协议 kind → 本局累计层数）。 */
 export type ProtocolDevotionCounts = Readonly<Record<string, number>>;
 
+/** ADR-390 + 2026-12-01：单簇奉献行（数值 + 来源标注）。
+ *  `base` = 该行这些 kind 来自 base 族 `206400x0` 的队伍级绝对值（同侧多簇须取 max）；
+ *  缺省/空 = 纯实例族（同侧多簇求和 = 本局总授予次数）。 */
+export interface ProtocolDevotionTarget {
+  devotions: ProtocolDevotionCounts;
+  base: readonly string[];
+}
+
 /** 协议快照（B1-1 白名单注入 / B1-2 闸门真值缓存 / B1-4 溯源 的只读取数面）。 */
 export interface ProtocolSnapshot {
   /** 我方白名单；`null` = 本会话未注入（全量匹配）。 */
@@ -180,9 +188,9 @@ export interface ProtocolSnapshot {
   starterLineupAt: number | null;
   status: 'running' | 'idle' | 'degraded';
   degradedReason: string | null;
-  /** ADR-390：协议奉献累计（按承受方簇；键 = target 簇字符串，值 = kind→层数）。
+  /** ADR-390：协议奉献累计（按承受方簇；键 = target 簇字符串，值 = 层数 + base 来源标注）。
    *  空 = 本局尚未见到奉献事件；侧别由消费端按 roster/簇主证据映射。 */
-  devotionsByTarget: Readonly<Record<string, ProtocolDevotionCounts>>;
+  devotionsByTarget: Readonly<Record<string, ProtocolDevotionTarget>>;
 }
 
 // ── B1-4 溯源契约（D-06 混源收敛；规范 §三逐字，禁增删改） ──────────────
@@ -315,7 +323,7 @@ let starterOpponentUin: string | null = null;
 let tWallUsec: number | null = null;
 let turnHint: number | null = null;
 /** ADR-390：协议奉献累计（按承受方簇；随新局清空）。 */
-let devotionsByTarget: Record<string, Record<string, number>> = {};
+let devotionsByTarget: Record<string, ProtocolDevotionTarget> = {};
 let status: ProtocolSnapshot['status'] = 'idle';
 let degradedReason: string | null = null;
 /** F-56：最近一次新局重置墙钟（陈旧回合观测丢弃窗口的锚点）。 */
@@ -537,10 +545,11 @@ function applyDevotionsJson(raw: string): void {
     diagLog('protocol-seam', 'devotions JSON targets 非数组（devotion_state），本帧丢弃');
     return;
   }
-  const next: Record<string, Record<string, number>> = {};
+  const next: Record<string, ProtocolDevotionTarget> = {};
   let rows = 0;
+  let baseRows = 0;
   for (const item of targets) {
-    const rec = item as { target?: unknown; devotions?: unknown };
+    const rec = item as { target?: unknown; devotions?: unknown; base?: unknown };
     const target = Number(rec?.target);
     if (!Number.isFinite(target) || target <= 0) continue;
     const src = rec?.devotions;
@@ -551,11 +560,19 @@ function applyDevotionsJson(raw: string): void {
       if (Number.isFinite(n) && n > 0) kinds[kind] = n;
     }
     if (Object.keys(kinds).length === 0) continue;
-    next[String(target)] = kinds;
+    // 2026-12-01：来源标注（base 族 = 队伍级绝对值；消费端必须取 max 而不是相加）。
+    const base = Array.isArray(rec.base)
+      ? rec.base.filter((k): k is string => typeof k === 'string' && k.length > 0 && k in kinds)
+      : [];
+    if (base.length > 0) baseRows += 1;
+    next[String(target)] = { devotions: kinds, base };
     rows += 1;
   }
   devotionsByTarget = next;
-  diagLog('protocol-seam', `协议奉献累计更新：${rows} 个承受方簇`);
+  diagLog(
+    'protocol-seam',
+    `协议奉献累计更新：${rows} 个承受方簇${baseRows > 0 ? `（其中 ${baseRows} 簇带 base 族真值，同侧须取 max）` : ''}`,
+  );
 }
 
 /**

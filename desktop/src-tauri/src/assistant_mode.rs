@@ -70,6 +70,20 @@ pub(crate) fn read_auto_start_mode(app: &AppHandle) -> bool {
     value_bool(&read_mode_json(app), "autoStartMode").unwrap_or(true)
 }
 
+/// 解析「画面识别」总开关；缺键/损坏/非 bool ⇒ **true**（默认开，与既有行为一致）。
+///
+/// 语义（ADR-437）：`false` = 纯协议模式——助手不再读取游戏画面（WGC/xcap 全部拒绝），
+/// 采集会话随之下线（Windows 11 的黄色「正在被采集」边框消失），横幅识别 / 首发识别 /
+/// 换人按钮判定 / 小头像采样全部不可用；协议采集、账本、统计上报不受影响。
+pub(crate) fn parse_vision_capture_enabled(content: &str) -> bool {
+    parse_bool_key(content, "visionCaptureEnabled").unwrap_or(true)
+}
+
+/// 读取画面识别总开关（setup 初始化执行侧闸 + 设置页回显共用）。
+pub(crate) fn read_vision_capture_enabled(app: &AppHandle) -> bool {
+    value_bool(&read_mode_json(app), "visionCaptureEnabled").unwrap_or(true)
+}
+
 /// 写单个键（读-合并-写，保留同文件其他键；atomic_write 防半截文件）。
 fn write_bool_key(app: &AppHandle, key: &str, value: bool) -> Result<(), String> {
     crate::storage::ensure_writable()?;
@@ -90,6 +104,11 @@ pub(crate) fn write_record_mode(app: &AppHandle, enabled: bool) -> Result<(), St
 /// 写入自动开局开关（ADR-214）。
 pub(crate) fn write_auto_start_mode(app: &AppHandle, enabled: bool) -> Result<(), String> {
     write_bool_key(app, "autoStartMode", enabled)
+}
+
+/// 写入画面识别总开关（ADR-437；读-合并-写保留同文件其他键）。
+pub(crate) fn write_vision_capture_enabled(app: &AppHandle, enabled: bool) -> Result<(), String> {
+    write_bool_key(app, "visionCaptureEnabled", enabled)
 }
 
 // ── 面板形态（ADR-223 D1 二次修订 · 2026-10-30）───────────────────────────────
@@ -168,6 +187,71 @@ pub async fn assistant_panel_form_set(
     Ok(())
 }
 
+// ── 浮窗字号百分比（ADR-436 D3 · 2026-12-01）──────────────────────────────────
+//
+// 用户滑块档位（80% ~ 150%，默认 100%，叠加在按屏幕分辨率自适应的默认字号基准上）。
+// 与 panelForm 同原因下沉 Rust 单源：主窗与浮窗分属独立 WebView2 profile，
+// 不共享 localStorage；写入同文件 `assistant_mode.json`（读-合并-写）并广播事件实时同步。
+
+pub(crate) const OVERLAY_FONT_SCALE_DEFAULT: u32 = 100;
+pub(crate) const OVERLAY_FONT_SCALE_MIN: u32 = 80;
+pub(crate) const OVERLAY_FONT_SCALE_MAX: u32 = 150;
+
+/// 钳制浮窗字号百分比到合法范围 [80, 150]。
+pub(crate) fn clamp_overlay_font_scale(scale: u32) -> u32 {
+    scale.clamp(OVERLAY_FONT_SCALE_MIN, OVERLAY_FONT_SCALE_MAX)
+}
+
+/// 解析浮窗字号百分比；缺键/损坏/非数值 ⇒ 100。
+pub(crate) fn parse_overlay_font_scale(content: &str) -> u32 {
+    serde_json::from_str::<serde_json::Value>(content)
+        .ok()
+        .and_then(|v| v.get("overlayFontScale").and_then(|n| n.as_u64()))
+        .map(|n| clamp_overlay_font_scale(n.min(u32::MAX as u64) as u32))
+        .unwrap_or(OVERLAY_FONT_SCALE_DEFAULT)
+}
+
+/// 读取浮窗字号百分比（Rust 单源）。
+pub(crate) fn read_overlay_font_scale(app: &AppHandle) -> u32 {
+    mode_path(app)
+        .ok()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .map(|c| parse_overlay_font_scale(&c))
+        .unwrap_or(OVERLAY_FONT_SCALE_DEFAULT)
+}
+
+/// 写入浮窗字号百分比（读-合并-写，保留同文件其他键）。
+pub(crate) fn write_overlay_font_scale(app: &AppHandle, scale: u32) -> Result<u32, String> {
+    let clamped = clamp_overlay_font_scale(scale);
+    crate::storage::ensure_writable()?;
+    let path = mode_path(app)?;
+    let mut obj = read_mode_json(app);
+    obj["overlayFontScale"] = serde_json::Value::Number(serde_json::Number::from(clamped));
+    let _guard = crate::PERSISTENCE_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    crate::atomic_write(&path, &obj.to_string())?;
+    Ok(clamped)
+}
+
+/// 读浮窗字号百分比（主窗设置页与浮窗启动时同读，保证跨 profile 一致）。
+#[tauri::command]
+pub async fn assistant_overlay_font_scale_get(app: AppHandle) -> Result<u32, String> {
+    Ok(read_overlay_font_scale(&app))
+}
+
+/// 写浮窗字号百分比 + 广播给全部窗口（前端 `EV_OVERLAY_FONT_SCALE` 消费）。
+#[tauri::command]
+pub async fn assistant_overlay_font_scale_set(app: AppHandle, scale: u32) -> Result<u32, String> {
+    let clamped = write_overlay_font_scale(&app, scale)?;
+    use tauri::Emitter;
+    let _ = app.emit(
+        "loy:assistant:overlay-font-scale",
+        serde_json::json!({ "scale": clamped }),
+    );
+    Ok(clamped)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -200,5 +284,37 @@ mod tests {
         let json = r#"{"recordMode":true,"autoStartMode":false}"#;
         assert!(parse_record_mode(json));
         assert!(!parse_auto_start_mode(json));
+    }
+
+    /// ADR-437：画面识别缺省 = true（既有行为不变）；显式 false 才进纯协议模式。
+    #[test]
+    fn parse_vision_capture_defaults_true_on_missing_or_bad() {
+        assert!(parse_vision_capture_enabled(""));
+        assert!(parse_vision_capture_enabled("not-json"));
+        assert!(parse_vision_capture_enabled("{}"));
+        assert!(parse_vision_capture_enabled(r#"{"recordMode":true}"#));
+        assert!(parse_vision_capture_enabled(r#"{"visionCaptureEnabled":"yes"}"#));
+        assert!(!parse_vision_capture_enabled(r#"{"visionCaptureEnabled":false}"#));
+        assert!(parse_vision_capture_enabled(r#"{"visionCaptureEnabled":true}"#));
+        // 与既有键共存：关画面识别不影响记录模式/自动开局读取。
+        let json = r#"{"recordMode":true,"autoStartMode":false,"visionCaptureEnabled":false}"#;
+        assert!(parse_record_mode(json));
+        assert!(!parse_auto_start_mode(json));
+        assert!(!parse_vision_capture_enabled(json));
+    }
+
+    /// ADR-436 D3：浮窗字号百分比缺省 100，越界钳到 [80, 150]，与其他键共存。
+    #[test]
+    fn parse_overlay_font_scale_defaults_and_clamps() {
+        assert_eq!(parse_overlay_font_scale(""), 100);
+        assert_eq!(parse_overlay_font_scale("not-json"), 100);
+        assert_eq!(parse_overlay_font_scale("{}"), 100);
+        assert_eq!(parse_overlay_font_scale(r#"{"overlayFontScale":"120"}"#), 100);
+        assert_eq!(parse_overlay_font_scale(r#"{"overlayFontScale":50}"#), 80);
+        assert_eq!(parse_overlay_font_scale(r#"{"overlayFontScale":240}"#), 150);
+        assert_eq!(
+            parse_overlay_font_scale(r#"{"recordMode":true,"overlayFontScale":125}"#),
+            125
+        );
     }
 }

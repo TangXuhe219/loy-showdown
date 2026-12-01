@@ -1,211 +1,316 @@
-/* 速度线页（ADR-206 D3 · B4）—— 令牌走 --ov-*（overlay.html :root）。 */
-
+/* 悬浮助手 · 速度线页（ADR-436 D5 / CORR-UI-039 · Web SpeedLineChart 同源 12 宠混排鱼骨图） */
 .sp-page {
-  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  min-height: 120px;
+  gap: 6px;
+  color: var(--ov-ink);
+  height: 100%;
+  min-height: 200px;
 }
 
-.sp-head {
+.sp-top {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
-  gap: 6px;
-  font-size: 9.5px;
-  color: var(--ov-ink3);
-}
-.sp-title { color: var(--ov-ink2); }
-.sp-flex { flex: 1; }
-.sp-dream {
-  padding: 0 5px;
-  border-radius: 4px;
-  font-size: 9px;
-  color: #8b5cf6;
-  background: color-mix(in srgb, #8b5cf6 14%, transparent);
-}
-.sp-sort {
-  appearance: none;
-  border: 1px solid var(--ov-line);
-  background: var(--ov-panel2);
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: var(--ov-fs-meta);
   color: var(--ov-ink2);
-  font: inherit;
-  font-size: 9px;
-  padding: 2px 6px;
-  border-radius: 5px;
-  cursor: pointer;
-  white-space: nowrap;
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--ov-line);
 }
 
-.sp-body {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  /* ★ 2026-11-24 用户反馈（B1 包实机「速度线 tab 界面为什么高度那么低」）：旧值写死
-     `max-height: 300px` + 自带滚动。12 只 × 30px 行 = 360px，被截成一侧可见、另一侧要滚。
-     而浮窗内容区本就内容驱动（`bodyCap='none'`）、外层可滚、高度由仲裁量定 ⇒ 这里是
-     **多余的第二层滚动**。改为按内容自然展开。
-     ★ ADR-404 E（2026-11-25 用户口径「浮窗高度按推断页的高度来」）：窗口高度固定为推断页
-     高、不随 tab 变 ⇒ 速度线内容超出窗口时由**外层统一滚动**。此处不再自设上限——
-     旧的 `70vh` 上限会在固定窗高下让上半截自己滚、下半截留白。 */
-  max-height: none;
-  overflow: visible;
-  padding: 2px 2px 4px;
+.sp-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.sp-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.sp-dot.my { background: var(--ov-my); }
+.sp-dot.en { background: var(--ov-en); }
+
+.sp-dream {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(196, 128, 255, 0.22);
+  color: #e2b8ff;
+  font-weight: 700;
+  font-size: var(--ov-fs-meta);
+}
+
+.sp-hint {
+  margin-left: auto;
+  color: var(--ov-ink3);
 }
 
 .sp-empty {
-  padding: 14px 0;
+  padding: 28px 8px;
   text-align: center;
-  font-size: 11px;
   color: var(--ov-ink3);
+  font-size: var(--ov-fs-sub);
 }
 
-/* 行：左列（我）— 引导线 — 右列（敌 + 名字标签）；两列紧邻，不铺到两端 */
-.sp-row {
-  display: grid;
-  grid-template-columns: 44px 1px 1fr;
-  align-items: center;
-  gap: 6px;
-  min-height: 30px;
-  padding: 1px 0;
-}
-.sp-row[data-uncertain='1'] .sp-avatar { border-style: dashed; }
-
-.sp-col { display: flex; align-items: center; min-width: 0; }
-.sp-col-my { justify-content: flex-end; }
-.sp-col-en { gap: 6px; }
-
-.sp-guide {
-  align-self: stretch;
-  border-left: 1px dashed var(--ov-line);
+.sp-chart-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  position: relative;
 }
 
-.sp-avatar {
-  appearance: none;
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  border: 1px solid color-mix(in srgb, var(--ov-my) 55%, transparent);
-  background: color-mix(in srgb, var(--ov-my) 12%, var(--ov-panel2));
-  color: var(--ov-ink);
-  font: inherit;
-  font-size: 9.5px;
-  cursor: pointer;
-  transition: transform 220ms ease, box-shadow 160ms ease;
-  flex: 0 0 auto;
-}
-.sp-avatar.en {
-  border-color: color-mix(in srgb, var(--ov-en) 55%, transparent);
-  background: color-mix(in srgb, var(--ov-en) 12%, var(--ov-panel2));
-}
-.sp-avatar.sel {
-  box-shadow: 0 0 0 2px var(--ov-panel), 0 0 0 3.5px var(--ov-ink);
+.sp-canvas {
+  position: relative;
+  width: 100%;
+  padding-bottom: 8px;
 }
 
-/* 名字标签：与敌方头像同一水平线（随敌方一起错位） */
-.sp-names {
-  font-size: 9px;
+/* 中央纯竖线（无刻度无数字） */
+.sp-axis {
+  position: absolute;
+  left: 50%;
+  top: 4px;
+  bottom: 4px;
+  width: 2px;
+  transform: translateX(-1px);
+  background: rgba(169, 184, 202, 0.36);
+  pointer-events: none;
+}
+
+/* 选中敌方的中线纵向速度范围粗段 */
+.sp-range-bar {
+  position: absolute;
+  left: calc(50% + 4px);
+  width: 7px;
+  border-radius: 4px;
+  background: var(--ov-en);
+  box-shadow: 0 0 10px rgba(240, 110, 110, 0.45);
+  pointer-events: none;
+  z-index: 6;
+  transition: top 0.16s ease, height 0.16s ease;
+}
+
+.sp-range-cap {
+  position: absolute;
+  left: -4px;
+  width: 15px;
+  height: 2.5px;
+  background: #ff8f8f;
+  border-radius: 2px;
+}
+.sp-range-cap.top { top: 0; }
+.sp-range-cap.bot { bottom: 0; }
+
+.sp-range-lbl {
+  position: absolute;
+  left: calc(50% + 18px);
+  transform: translateY(-50%);
+  background: rgba(24, 16, 20, 0.94);
+  border: 1px solid rgba(240, 110, 110, 0.65);
+  border-radius: 7px;
+  padding: 4px 9px;
+  font-size: var(--ov-fs-meta);
+  color: #ffb8b8;
+  font-weight: 700;
+  white-space: nowrap;
+  z-index: 8;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.48);
+}
+
+.sp-range-lbl small {
+  display: block;
+  font-size: var(--ov-fs-micro);
+  font-weight: 500;
   color: var(--ov-ink2);
+  margin-top: 1px;
+}
+
+/* 12 宠混排等距行：一行只放 1 只精灵 */
+.sp-fish-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  z-index: 2;
+}
+
+.sp-fish-row.en-row {
+  cursor: pointer;
+}
+.sp-fish-row.en-row:hover {
+  background: rgba(240, 110, 110, 0.08);
+  border-radius: 7px;
+}
+.sp-fish-row.en-row.selected {
+  background: rgba(240, 110, 110, 0.15);
+  border-radius: 7px;
+}
+
+.sp-cell-left {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.sp-cell-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  min-width: 0;
+}
+
+.sp-pet-grp {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  max-width: calc(100% - 56px);
+}
+
+.sp-av-fish {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  overflow: hidden;
+  flex-shrink: 0;
+  border: 1.5px solid var(--ov-line);
+  background: rgba(255, 255, 255, 0.04);
+  display: grid;
+  place-items: center;
+}
+.sp-av-fish img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.sp-av-fish.my { border-color: var(--ov-my); }
+.sp-av-fish.en { border-color: var(--ov-en); }
+/* ADR-439 D2：场上 = 细环（我方蓝 / 敌方红）；选中 = 粗黄环（与推断页选中环同语义）。
+   旧实现把「场上」画成黄框，用户误以为它是选中态且「不跟随」。 */
+.sp-av-fish.onfield { box-shadow: 0 0 0 2px var(--ov-line-strong); }
+.sp-av-fish.my.onfield { box-shadow: 0 0 0 2px var(--ov-my); }
+.sp-av-fish.en.onfield { box-shadow: 0 0 0 2px var(--ov-en); }
+.sp-av-fish.selected {
+  box-shadow:
+    0 0 0 2px var(--ov-panel),
+    0 0 0 4px var(--ov-warn);
+}
+.sp-av-fish.my.onfield.selected,
+.sp-av-fish.en.onfield.selected {
+  box-shadow:
+    0 0 0 2px var(--ov-panel),
+    0 0 0 4px var(--ov-warn);
+}
+
+.sp-av-fallback {
+  font-size: var(--ov-fs-meta);
+  font-weight: 700;
+  color: var(--ov-ink2);
+}
+
+.sp-nm {
+  font-size: var(--ov-fs-sub);
+  font-weight: 600;
+  color: var(--ov-ink);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.sp-q {
-  margin-left: 3px;
-  color: var(--ov-ink);
-  font-weight: 600;
-}
 
-/* 二级窗：落在页面内、可拖动；调用方负责不压住 tab 行（父容器已排除底栏） */
-.sp-pop {
-  position: absolute;
-  left: 6px;
-  top: 0;
-  z-index: 6;
-  width: 232px;
-  min-height: 120px;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 6px 8px;
-  border-radius: 10px;
-  background: var(--ov-panel);
-  color: var(--ov-ink);
-  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.5), 0 0 0 1px var(--ov-line);
-  cursor: move;
-  touch-action: none;
-}
-.sp-pop-head {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 11px;
-}
-.sp-pop-head b { font-weight: 500; }
-.sp-grip { color: var(--ov-ink3); font-size: 10px; letter-spacing: 1px; }
-.sp-tag {
-  font-size: 8.5px;
-  padding: 0 4px;
-  border-radius: 3px;
-  background: var(--ov-panel3);
-  color: var(--ov-ink3);
-}
-.sp-x {
-  border: 0;
-  background: transparent;
-  color: var(--ov-ink3);
-  font-size: 14px;
-  line-height: 1;
-  cursor: pointer;
-  padding: 0 2px;
-}
-.sp-big {
-  font-size: 22px;
-  font-weight: 500;
-  line-height: 1.1;
-  font-variant-numeric: tabular-nums;
-}
-.sp-big small {
-  margin-left: 5px;
-  font-size: 8.5px;
-  font-weight: 400;
-  color: var(--ov-ink3);
-}
-.sp-line { font-size: 9.5px; color: var(--ov-ink2); line-height: 1.45; }
-.sp-line.dim { color: var(--ov-ink3); }
-.sp-foot {
-  margin-top: 2px;
-  padding-top: 4px;
-  border-top: 1px dashed var(--ov-line);
-  font-size: 8.5px;
-  color: var(--ov-ink3);
-  line-height: 1.5;
-}
-
-/* 区间条（ADR-206 D3 遗留）：灰=理论、橙=已收窄、竖线=我方速度 */
-.sp-rng-wrap { display: flex; flex-direction: column; gap: 1px; margin: 2px 0 1px; }
-.sp-rng {
+/* 短横线连接精灵与中线；我方横线下标实际速度值 */
+.sp-arm {
   position: relative;
-  height: 8px;
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--ov-line) 55%, transparent);
-  overflow: hidden;
+  width: 50px;
+  height: 2px;
+  flex-shrink: 0;
 }
-.sp-rng i.theory,
-.sp-rng b.obs {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  border-radius: 4px;
-}
-.sp-rng i.theory { background: color-mix(in srgb, var(--ov-en) 32%, transparent); }
-.sp-rng b.obs { background: color-mix(in srgb, #ed6f21 62%, transparent); }
-.sp-rng u.me {
-  position: absolute;
-  top: -2px;
-  width: 2px;
-  height: 12px;
+.sp-arm.my {
   background: var(--ov-my);
-  border-radius: 1px;
+  margin-left: 6px;
 }
-.sp-rng-legend { font-size: 7.5px; color: var(--ov-ink3); line-height: 1.3; }
+.sp-arm.en {
+  background: var(--ov-en);
+  margin-right: 6px;
+}
+.sp-fish-row.selected .sp-arm.en {
+  height: 3px;
+  background: #ff8585;
+}
+.sp-arm::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  transform: translateY(-50%);
+}
+.sp-arm.my::after { right: -3.5px; background: var(--ov-my); }
+.sp-arm.en::after { left: -3.5px; background: var(--ov-en); }
+
+.sp-val-under {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 4px;
+  text-align: center;
+  font-size: var(--ov-fs-micro);
+  font-weight: 800;
+  color: #8ec5ff;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+/* ★ ADR-441/E2：特性速度加成徽标（主值旁小号 +N；不占排序位） */
+.sp-trait-bonus {
+  position: absolute;
+  right: 2px;
+  top: 3px;
+  font-size: var(--ov-fs-micro);
+  font-weight: 700;
+  color: var(--ov-warn);
+  opacity: 0.9;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+/* 敌方区间内未测我方小头像括号 */
+.sp-advs {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 6px;
+  color: var(--ov-ink3);
+  font-size: var(--ov-fs-meta);
+  flex-shrink: 0;
+}
+.sp-adv-mini {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  overflow: hidden;
+  border: 1px solid rgba(90, 163, 240, 0.6);
+  display: inline-grid;
+  place-items: center;
+  font-size: 11px;
+  color: var(--ov-ink);
+}
+.sp-adv-mini img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+@container ov (max-width: 520px) {
+  .sp-arm { width: 34px; }
+  .sp-advs { display: none; }
+  .sp-av-fish { width: 28px; height: 28px; }
+}

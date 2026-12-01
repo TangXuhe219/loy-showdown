@@ -13,6 +13,8 @@
 export interface DevotionRelatedNames {
   skills: string[];
   traits: string[];
+  /** 受奉献加成的消费技（啃咬 / 虫群；旧包未导出 = 缺省）。 */
+  consumers?: Array<{ name: string }>;
 }
 
 /** 一只精灵与奉献相关的证据（`via` 即来源；用于面板 tooltip 说明「为什么显示」）。 */
@@ -85,4 +87,49 @@ export function sideDevotionHit(
 /** 证据的人话文案（面板 tooltip：「因 特性「振奋虫心」」）。 */
 export function describeDevotionHit(hit: DevotionHit): string {
   return `${HIT_LABEL[hit.via]}「${hit.name}」`;
+}
+
+// ── 用户口径补充（2026-12-01）：敌方奉献区按「常见技能前 10」判定 ───────────────
+//
+// 用户原话：「敌方是否应该有奉献区，判定口径应该是敌方 6 只精灵中任意精灵的常见技能
+// 前 10 是否有奉献类的消费技能（2 个，啃咬和虫群）」。
+//
+// 与上方 ADR-404 D「学习面可能携带」的区别：学习面几乎人人可学 ⇒ 敌方常驻空奉献区；
+// 新口径只认**常见技能样本前 10**（训练参考 `scenes.pvp.skills` 的携带样本计数），
+// 没有实际携带倾向就不显示。
+
+/** 常见技能前 N：按携带样本计数降序、同计数按名称升序（确定性）；缺数据 = 空数组。 */
+export function topCommonSkillNames(
+  usage: ReadonlyArray<{ name?: string; count?: number }> | null | undefined,
+  limit = 10,
+): string[] {
+  if (!usage || usage.length === 0) return [];
+  return [...usage]
+    .filter(
+      (u): u is { name: string; count: number } =>
+        typeof u.count === 'number' && u.count > 0 && typeof u.name === 'string' && u.name.trim() !== '',
+    )
+    .sort((a, b) => b.count - a.count || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+    .slice(0, Math.max(1, limit))
+    .map((u) => u.name.trim());
+}
+
+/**
+ * 一侧队伍按「常见技能前 N」是否含奉献**消费**技（啃咬 / 虫群；名单来自引擎
+ * `devotionConsumers`，不在本模块写字面量）。
+ *
+ * 返回首个命中；无命中 / 名单不可用 ⇒ null。
+ */
+export function sideDevotionHitByCommonSkills(
+  pets: ReadonlyArray<{ pet: string; commonSkills: ReadonlyArray<string> }>,
+  consumerNames: ReadonlyArray<string> | null | undefined,
+): { pet: string; name: string } | null {
+  if (!consumerNames || consumerNames.length === 0) return null;
+  const consumers = new Set(consumerNames.map(normalizeRuleName));
+  for (const { pet, commonSkills } of pets) {
+    for (const name of commonSkills) {
+      if (consumers.has(normalizeRuleName(name))) return { pet, name };
+    }
+  }
+  return null;
 }

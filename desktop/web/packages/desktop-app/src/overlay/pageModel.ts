@@ -246,6 +246,11 @@ export interface SkillCell {
   /** 来源说明（如「本服统计」「参考先验」「学习面 · 威胁」）。 */
   sourceText?: string;
   /**
+   * ★ ADR-442（2026-12-01）：不可算的**可读原因**（如「目标已阵亡」）——渲染在伤害位，
+   * 替代裸「—」。只对无伤害的攻击格生效（变化/防御格不占位）。
+   */
+  damageNote?: string;
+  /**
    * ★ ADR-377 G27-2（2026-11-21）：**变形槽来源短签**（借用/复写/取念）。
    *
    * 该格 = 变形技本回合随机到的技能（如深蓝鲸「借用」抽到裘卡的毒囊）——不是串宠。
@@ -563,6 +568,20 @@ export interface SpeedRow {
   enemyObsMin?: number;
   enemyObsMax?: number;
   obsBasis?: string;
+  /**
+   * ★ 2026-12-01（ADR-441 / E2）：特性速度加成（引擎单点 `trait_speed_bonus_preview`，
+   * 禁止客户端另建静态表）。`*Effective` = 含特性的排序值——速度线按它排先后手；
+   * 主值仍是配置速度（显示「主值 +N」两段，一眼看出特性带来的变化）。
+   */
+  myTraitName?: string;
+  mySpeedBonus?: number;
+  mySpeedEffective?: number;
+  enemyTraitName?: string;
+  enemyTraitBonusText?: string;
+  enemyTheoryMinEffective?: number;
+  enemyTheoryMaxEffective?: number;
+  enemyObsMinEffective?: number;
+  enemyObsMaxEffective?: number;
 }
 
 export interface SpeedPageModel {
@@ -1038,13 +1057,13 @@ export function mergedDevotionStacks(devotions: Record<string, number> | undefin
 }
 
 /**
- * 受奉献加成技能的标注（用户 2026-11-25：「技能受奉献影响的伤害主要是啃咬和虫群」）。
+ * 受奉献加成技能的标注明细（ADR-439 D6：用户 2026-12-01「技能标一个奉献就可以了，因为顶部
+ * 有具体的奉献项目了，重复标有点没必要」——明细不再上格，改入 title/hover）。
  *
- * 伤害预估**已含**加成（引擎按威力 / 连击 / 能耗三类奉献层数结算）；这里只把「当前层数 × 引擎导出
- * 的每层规则值」写成可见标注：威力读「威力奉献」、连击读「连击奉献」、能耗读「能耗奉献」的层数。
- * 当前三类都是 0 层 ⇒ `null`（不挂空标注）。
+ * 返回「层数 × 引擎导出的每层规则值」的可读明细（如 `威力+80·连击+7·能耗−2`）；
+ * 三类都 0 层 ⇒ `null`。
  */
-export function devotionBonusText(
+export function devotionBonusParts(
   rule: DevotionConsumerRule,
   devotions: Record<string, number> | undefined,
 ): string | null {
@@ -1056,5 +1075,16 @@ export function devotionBonusText(
   if (hits > 0) parts.push(`连击+${hits}`);
   const cost = (stacks.energy ?? 0) * rule.cost_per_stack;
   if (cost > 0) parts.push(`能耗−${cost}`);
-  return parts.length > 0 ? `奉献 ${parts.join('·')}` : null;
+  return parts.length > 0 ? parts.join('·') : null;
+}
+
+/**
+ * 技能格上的奉献标记（ADR-439 D6）：有加成时只返回「奉献」二字（明细见
+ * [`devotionBonusParts`]，消费点放 title）；0 层 ⇒ `null`（不挂空标注）。
+ */
+export function devotionBonusText(
+  rule: DevotionConsumerRule,
+  devotions: Record<string, number> | undefined,
+): string | null {
+  return devotionBonusParts(rule, devotions) ? '奉献' : null;
 }

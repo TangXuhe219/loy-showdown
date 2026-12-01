@@ -316,6 +316,21 @@ def apply_db(db_path: Path, changes: list[dict]) -> Path:
     return backup
 
 
+def _dedupe_form_skills(skills: list[dict]) -> int:
+    """按 skill_id 唯一化（保留首见；ADR-441/A 数据层收口）。返回移除条数。"""
+    seen: set = set()
+    kept: list[dict] = []
+    for s in skills:
+        sid = s.get("skill_id")
+        if sid is None or sid not in seen:
+            kept.append(s)
+            if sid is not None:
+                seen.add(sid)
+    removed = len(skills) - len(kept)
+    skills[:] = kept
+    return removed
+
+
 def apply_pets_json(pets_path: Path, changes: list[dict]) -> int:
     """把同一批变更应用到 pets.json 的 forms[].skills（单文件 compact 写回）。"""
     data = json.loads(pets_path.read_text(encoding="utf-8"))
@@ -324,6 +339,7 @@ def apply_pets_json(pets_path: Path, changes: list[dict]) -> int:
         by_form[ch["form_id"]].append(ch)
 
     touched = 0
+    removed = 0
     for pet in data.get("pets", []):
         for form in pet.get("forms", []):
             fid = form.get("id")
@@ -350,7 +366,12 @@ def apply_pets_json(pets_path: Path, changes: list[dict]) -> int:
                         "learn_level": ch["level"],
                     }
                 )
+            # ★ ADR-441 / A：回填只增改链接，历史重复（同 id 多 method）仍在 ⇒ 写回前按
+            # skill_id 唯一化，防「回填一次 = 重复回来一次」（消费端/图鉴都按集合消费）。
+            removed += _dedupe_form_skills(skills)
             touched += 1
+    if removed > 0:
+        print(f"[pets.json] 学习面按 skill_id 唯一化：移除 {removed} 条重复链接（ADR-441/A）")
     pets_path.write_text(
         json.dumps(data, ensure_ascii=False, separators=(",", ":")),
         encoding="utf-8",

@@ -84,6 +84,7 @@ import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import {
   EV_ASSISTANT_AUTO_STATE,
   EV_ASSISTANT_PANEL_FORM,
+  EV_OVERLAY_FONT_SCALE,
   EV_ASSISTANT_CAPTURE_ERROR,
   EV_ASSISTANT_TARGET_MISSING,
   EV_OVERLAY_BATTLE_HIDE,
@@ -103,6 +104,7 @@ import {
   EV_OVERLAY_WHO_FIRST_SELECTED,
   EV_OVERLAY_WHO_FIRST_SHOW,
   diagLog,
+  getOverlayFontScale,
   isTauri,
 } from '../lib/assistantCapture';
 import { EV_ASSISTANT_FOREGROUND, EV_OVERLAY_REOPEN } from '../lib/assistantOverlayBridge';
@@ -134,12 +136,19 @@ import WildcardWindow from './WildcardWindow';
 // ADR-206 B2：推断页（三页 IA 第 1 页；纯组件，只吃页模型 + 回调）。
 import InferencePage, { type AttackDirection, type VariantsRequest } from './InferencePage';
 import { SpeedPage } from './SpeedPage';
-// ADR-399：浮窗宽度偏好解析（含 v1→v2 一次性迁移）；纯函数，单测见 tests/overlay_width_pref.test.ts。
+// ADR-436 D2：浮窗宽/高偏好解析（含 v3 迁移 440→760）；纯函数，单测见 tests/overlay_width_pref.test.ts。
 import {
+  OVERLAY_HEIGHT_DEFAULT,
+  OVERLAY_HEIGHT_MIN,
+  OVERLAY_WIDTH_DEFAULT,
   OVERLAY_WIDTH_MIN,
   OVERLAY_WIDTH_PREF_KEY,
+  resolveOverlayHeight,
   resolveOverlayWidth,
+  saveOverlayHeight,
 } from './overlayWidthPref';
+// ADR-436 D3：浮窗字号分辨率自适应与滑块倍率纯函数（单测见 tests/overlay_font_scale.test.ts）。
+import { effectiveOverlayFontK } from './overlayFontScale';
 // ADR-404 E：窗口高度只跟随推断页（纯函数，单测见 tests/overlay_fixed_height.test.ts）
 import { loadInferenceBase, nextOverlayHeight, saveInferenceBase } from './overlayFixedHeight';
 import { AdvisorPage, buildAdvisorPageModel, type AdvisorPremise } from './AdvisorPage';
@@ -175,6 +184,8 @@ import DiagnosisPage from './DiagnosisPage';
 import { isNoiseStatusName } from '../lib/statusDisplayPolicy';
 // ADR-362：敌方先验技能面渲染前过占位名单源闸（水1/撞击类不上屏）
 import { isPlaceholderSkillName } from '../lib/skillNameGuards';
+// ADR-438 D2：付费模型闸口（单点；当前恒 free，locked 仅在付费上线后出现）。
+import { getFeatureState, type FeatureState } from '../lib/featureGate';
 // ADR-351 P3 Batch C（2026-11-17）：PanelSnapshot/v2 消费视图（B2/B3/B5/B6/B10 显示串/
 // 折算/焦点裁决只读快照，禁止本地推导副本——L1-016）。
 import {
@@ -718,12 +729,26 @@ function buildInferenceModelFromView(s: BattleStateView): InferencePageModel | n
     ivText:
       side === 'my'
         ? r.ivText
-        : belief?.configs?.iv_ranges
-          ? `个体 ${Object.entries(belief.configs.iv_ranges)
-              .slice(0, 3)
-              .map(([k, [lo, hi]]) => `${k}${lo}~${hi}`)
-              .join(' ')}`
-          : undefined,
+        // ★ 2026-12-01（用户「从来没看到过敌方性格个体推断」的显示层定因一）：
+        // 旧实现把 belief 的 `iv_ranges` 按**内部刻度 0..60** 原样拼前三维输出，推断页
+        // 又只读恒空的 `obsBasis` ⇒ 算出来的区间永远不上屏。现按用户刻度（÷6，0~10）
+        // 输出**已收窄**的维度（全开 0~10 的维不占位），推断页直接消费。
+        : (() => {
+            const ranges = belief?.configs?.iv_ranges;
+            if (!ranges) return undefined;
+            const labels: Record<string, string> = {
+              hp: '生命', attack: '物攻', magic_attack: '魔攻', defense: '物防', magic_defense: '魔防', speed: '速度',
+            };
+            const parts: string[] = [];
+            for (const k of ['hp', 'attack', 'magic_attack', 'defense', 'magic_defense', 'speed']) {
+              const raw = ranges[k];
+              if (!raw) continue;
+              const [lo, hi] = ivRangeUser(raw as readonly [number, number]);
+              if (lo <= 0 && hi >= 10) continue;
+              parts.push(`${labels[k]}${lo === hi ? lo : `${lo}~${hi}`}`);
+            }
+            return parts.length > 0 ? `个体 ${parts.join(' ')}` : undefined;
+          })(),
     speedKnown: (speed ?? 0) > 0,
     speed: speed && speed > 0 ? speed : undefined,
     traitNameByForm: side === 'enemy' ? (r.traitName ?? undefined) : undefined,
@@ -877,6 +902,29 @@ function buildInferenceModelFromView(s: BattleStateView): InferencePageModel | n
     collapsed: true,
   });
   /**
+   * ADR-439 D4-①（2026-12-01 用户「只有愿力冲击有伤害预估」定因）：
+   * 同名格若已存在且**没有** damage（bare 格：带入配置 / 使用率 / 威胁候选先占名），
+   * 用带预估的引擎行**补 damage**，而不是被 `seenHas` 直接跳过整行。
+   * 旧实现 bare 先 markSeen ⇒ 后续带 `mostLikely/hpPct` 的 skillCell 被丢弃 ⇒ 整列「—」。
+   * 保留原来源文案（「已携带（带入配置）」等）与能耗，只补伤害与引擎槽下标。
+   */
+  const mergeDamageIntoExisting = (list: SkillCell[], cell: SkillCell): boolean => {
+    if (!cell.damage) return false;
+    const idx = list.findIndex((c) => canonSkillName(c.name) === canonSkillName(cell.name));
+    if (idx < 0) return false;
+    const prev = list[idx];
+    if (prev.damage) return true;
+    list[idx] = {
+      ...prev,
+      damage: cell.damage,
+      ...(typeof cell.skillIndex === 'number' ? { skillIndex: cell.skillIndex } : {}),
+      ...(typeof cell.energyCost === 'number' && typeof prev.energyCost !== 'number'
+        ? { energyCost: cell.energyCost }
+        : {}),
+    };
+    return true;
+  };
+  /**
    * ★ ADR-404 G+H（用户 2026-11-25：「即使协议里有，我们也不应该呈现随机技能的本身，而是呈现
    * 某个威胁最高的或符合随机条件的技能」）：变形技（借用 / 复写 / 取念）本体不占技能格，
    * 它的格位由「随机 · 威胁最高」候选格接管（[`randomCellsOf`]）。主窗没给出随机格数据时
@@ -964,7 +1012,12 @@ function buildInferenceModelFromView(s: BattleStateView): InferencePageModel | n
       // ★ ADR-369 全展（首领化 7 技）：带入面只有 4 技；主窗已把动态技能栏（进化后
       // 7 技真值）有而面里没有的技能并入 s.my.skills ⇒ 这里一并上格（来源如实标动态面）。
       for (const sk of s.my.skills) {
-        if (isPlaceholderSkillName(sk.name) || seenHas(sk.name) || isMorphReplaced(sk.name, activeRandomOf(s.my))) continue;
+        if (isPlaceholderSkillName(sk.name) || isMorphReplaced(sk.name, activeRandomOf(s.my))) continue;
+        // ★ ADR-439 D4-①：同名已在带入面（bare 无预估）⇒ 补 damage 而不是整行丢弃。
+        if (seenHas(sk.name)) {
+          mergeDamageIntoExisting(observed, skillCell(sk, 'confirmed', 'observed', '已观测（协议/动态面）'));
+          continue;
+        }
         markSeen(sk.name);
         observed.push(skillCell(sk, 'confirmed', 'observed', '已观测（协议/动态面）'));
       }
@@ -1125,9 +1178,25 @@ function buildInferenceModelFromView(s: BattleStateView): InferencePageModel | n
     }
     if (s.enemy.skillsSource !== 'protocol') {
       for (const sk of s.enemy.skills) {
-        if (isPlaceholderSkillName(sk.name) || seenHas(sk.name) || isMorphReplaced(sk.name, activeRandomOf(s.enemy))) continue;
+        if (isPlaceholderSkillName(sk.name) || isMorphReplaced(sk.name, activeRandomOf(s.enemy))) continue;
+        // ★ ADR-439 D4-①：使用率 bare 格先占名时，引擎面带预估的行补 damage（不再整行丢弃）。
+        if (seenHas(sk.name)) {
+          mergeDamageIntoExisting(usageCells, skillCell(sk, 'unknown', 'prior', '引擎推演（使用率先验）'));
+          continue;
+        }
         markSeen(sk.name);
         usageCells.push(skillCell(sk, 'unknown', 'prior', '引擎推演（使用率先验）'));
+      }
+    }
+    // ★ 2026-12-01（ADR-441 / F2）：常见配装候选（未观测携带）——使用率/引擎面缺席时的
+    // 诚实候选面：只说明「按该形态最常见配装，可能带这些」，不冒充携带，数字走主窗薄预估。
+    for (const k of keys) {
+      const common = s.protocol?.commonSkillsBySide?.enemy?.[k] ?? [];
+      for (const rawName of common) {
+        const nm = canonSkillName(rawName);
+        if (!nm || seen.has(nm) || isPlaceholderSkillName(nm) || isMorphReplaced(nm, activeRandomOf(s.enemy))) continue;
+        seen.add(nm);
+        usageCells.push(bareCell(nm, 'unknown', 'prior', '常见配装（未观测携带）'));
       }
     }
     if (usageCells.length === 0 && observed.length === 0) {
@@ -1548,6 +1617,11 @@ export interface BattleStateView {  turn: number | null;
     candidateSkillsBySide?: {
       my: Record<string, UsageSkillFaceView[]>;
       enemy: Record<string, UsageSkillFaceView[]>;
+    };
+    /** ★ 2026-12-01（ADR-441 / F2）：敌方常见配装技能名（按名单名）——作候选格呈现
+     *  （「常见配装·未观测携带」）；数字来自主窗薄预估（byName）。 */
+    commonSkillsBySide?: {
+      enemy: Record<string, string[]>;
     };
     /**
      * ADR-206 D7 第一级：本服真实单技能携带率（`/analytics/pet-skill-usage`）。
@@ -2002,6 +2076,18 @@ function parseBattleState(json: string): BattleStateView {
       if (Array.isArray(supZone.my)) view.my.supply = supZone.my as SideView['supply'];
       if (Array.isArray(supZone.enemy)) view.enemy.supply = supZone.enemy as SideView['supply'];
     }
+    // ★ ADR-439 D4-③（2026-12-01 定因）：薄预估由主窗写在**顶层** `quickDamage.{my,enemy}`
+    // （语义侧 + 引擎下标键控，`assistantBattleMirror.buildQuickDamage`），而页面按**每侧**
+    // 读（`mySide.quickDamage[slot]`）⇒ 此前整条兜底零消费点。照 supply 同款分发到侧。
+    const qdZone = obj.quickDamage as Record<string, unknown> | undefined;
+    if (qdZone && typeof qdZone === 'object') {
+      if (qdZone.my && typeof qdZone.my === 'object') {
+        view.my.quickDamage = qdZone.my as SideView['quickDamage'];
+      }
+      if (qdZone.enemy && typeof qdZone.enemy === 'object') {
+        view.enemy.quickDamage = qdZone.enemy as SideView['quickDamage'];
+      }
+    }
     // ★ ADR-423 D2：能力矩阵（顶层；旧载荷无该键 ⇒ null = 未知，不冒充可用）。
     if (obj.capability && typeof obj.capability === 'object') {
       const cap = obj.capability as Record<string, unknown>;
@@ -2228,6 +2314,10 @@ function parseBattleState(json: string): BattleStateView {
         candidateSkillsBySide: (pr.candidateSkillsBySide ?? undefined) as
           | { my: Record<string, UsageSkillFaceView[]>; enemy: Record<string, UsageSkillFaceView[]> }
           | undefined,
+        // ★ ADR-441 / F2：敌方常见配装技能名（候选格呈现；不冒充携带面）。
+        commonSkillsBySide: (pr.commonSkillsBySide ?? undefined) as
+          | { enemy: Record<string, string[]> }
+          | undefined,
         // ADR-105：血量/能量透传。
         hpByName: (pr.hpByName ?? {}) as Record<string, { hp: number; hpMax: number }>,
         energyByName: (pr.energyByName ?? {}) as Record<string, number>,
@@ -2367,6 +2457,17 @@ function parseBattleState(json: string): BattleStateView {
             enemyObsMin: typeof r.enemyObsMin === 'number' ? r.enemyObsMin : undefined,
             enemyObsMax: typeof r.enemyObsMax === 'number' ? r.enemyObsMax : undefined,
             obsBasis: typeof r.obsBasis === 'string' ? r.obsBasis : undefined,
+            // ★ ADR-442：特性速度档位字段必须透传——旧解析逐字段重建，生产端写了也会
+            // 在这里被丢掉（「速度线没有 +N」的直接原因）。
+            ...(typeof r.myTraitName === 'string' ? { myTraitName: r.myTraitName } : {}),
+            ...(typeof r.mySpeedBonus === 'number' ? { mySpeedBonus: r.mySpeedBonus } : {}),
+            ...(typeof r.mySpeedEffective === 'number' ? { mySpeedEffective: r.mySpeedEffective } : {}),
+            ...(typeof r.enemyTraitName === 'string' ? { enemyTraitName: r.enemyTraitName } : {}),
+            ...(typeof r.enemyTraitBonusText === 'string' ? { enemyTraitBonusText: r.enemyTraitBonusText } : {}),
+            ...(typeof r.enemyTheoryMinEffective === 'number' ? { enemyTheoryMinEffective: r.enemyTheoryMinEffective } : {}),
+            ...(typeof r.enemyTheoryMaxEffective === 'number' ? { enemyTheoryMaxEffective: r.enemyTheoryMaxEffective } : {}),
+            ...(typeof r.enemyObsMinEffective === 'number' ? { enemyObsMinEffective: r.enemyObsMinEffective } : {}),
+            ...(typeof r.enemyObsMaxEffective === 'number' ? { enemyObsMaxEffective: r.enemyObsMaxEffective } : {}),
           })),
       };
     }
@@ -2808,34 +2909,84 @@ function OverlayMain() {
   // 一并删除——B 三页只做页切换（ADR-316 §2 口径），battleLayout 状态不再存在；
   // IA 开关（'3page'/'5page'）与 storage 监听随档位概念一并删除（键废弃，不迁移）。
   /**
-   * ADR-316 D2：浮窗宽度偏好（默认 520，可拖 280~720）持久化。
-   *
-   * 宽度属**用户偏好**（高度属内容，由仲裁自动量高）：建窗后回灌一次，拖动结束时记一次。
-   * Rust 侧 `overlay_set_width` 会同步仲裁基准，避免这次程序性 set_size 被误判成拖拽。
+   * ADR-436 D2：浮窗宽/高偏好持久化（横宽默认 760×500，宽 ≥640 走横宽左右双列，<640 切窄竖单列）。
+   * 建窗后回灌一次宽+高，拖拽缩放结束 400ms 防抖落盘，重启保持用户自定义宽高。
    */
   useEffect(() => {
     if (!isTauri()) return;
-    /* ★ 2026-11-24 宽度偏好 v2 迁移（ADR-399）：解析逻辑抽为纯函数 `resolveOverlayWidth`
-       （单测 tests/overlay_width_pref.test.ts 覆盖迁移/尊重用户偏好/幂等/脏值）。
-       要点：v1 的 `Math.max(saved, 760)` 是**下限**语义，单改常量对已存 760 的用户无效；
-       v2 只迁移「恰等于旧迁移值 760」的（= 当年被程序抬上去的），其余一律尊重。 */
     const KEY = OVERLAY_WIDTH_PREF_KEY;
-    const { effective } = resolveOverlayWidth(localStorage);
-    if (Number.isFinite(effective) && effective >= OVERLAY_WIDTH_MIN) {
-      void invoke('overlay_set_width', { width: effective }).catch(() => {});
+    const { effective: effW } = resolveOverlayWidth(localStorage);
+    const { effective: effH } = resolveOverlayHeight(localStorage);
+    if (Number.isFinite(effW) && effW >= OVERLAY_WIDTH_MIN) {
+      // ADR-436 D2：按默认 760×500 或用户已保存宽高精确恢复并交由手动态管理，
+      // 防止旧自动量高下限（600）把横宽默认 760×500 强行拉高。
+      sizeModeRef.current = 'manual';
+      setSizeMode('manual');
+      void invoke('overlay_set_size', {
+        width: effW,
+        height: effH,
+        manual: true,
+      }).catch(() => {});
     }
     let timer: ReturnType<typeof setTimeout> | null = null;
     const onResize = () => {
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => {
         const w = Math.round(window.innerWidth);
+        const h = Math.round(window.innerHeight);
         if (w >= OVERLAY_WIDTH_MIN) localStorage.setItem(KEY, String(w));
+        // 收起态缩窗高度（~116px）绝不覆盖用户保存的展开高度偏好
+        if (!cardCollapsedRef.current && h >= OVERLAY_HEIGHT_MIN) {
+          saveOverlayHeight(localStorage, h);
+        }
       }, 400);
     };
     window.addEventListener('resize', onResize);
     return () => {
       window.removeEventListener('resize', onResize);
       if (timer) clearTimeout(timer);
+    };
+  }, []);
+
+  /**
+   * ADR-436 D3：浮窗字号自适应（按屏幕分辨率锚定游戏字号）+ 设置页滑块百分比跨窗同步。
+   * 写入 `:root` CSS 变量 `--ov-fs-k`，驱动全浮窗 5 档字号实时缩放（下限 ≥11px）。
+   */
+  useEffect(() => {
+    let alive = true;
+    let userPct = 100;
+    const apply = () => {
+      const screenH = typeof window !== 'undefined' ? window.screen.height : 1080;
+      const k = effectiveOverlayFontK(screenH, userPct);
+      document.documentElement.style.setProperty('--ov-fs-k', String(k));
+    };
+    apply();
+    let unlisten: (() => void) | null = null;
+    if (isTauri()) {
+      void getOverlayFontScale().then((pct) => {
+        if (!alive) return;
+        userPct = pct;
+        apply();
+      });
+      void listen<{ scale?: number }>(EV_OVERLAY_FONT_SCALE, (ev) => {
+        if (!alive) return;
+        const sc = ev.payload?.scale;
+        if (typeof sc === 'number' && Number.isFinite(sc)) {
+          userPct = sc;
+          apply();
+        }
+      })
+        .then((u) => {
+          if (alive) unlisten = u;
+          else u();
+        })
+        .catch(() => {});
+    }
+    window.addEventListener('resize', apply);
+    return () => {
+      alive = false;
+      window.removeEventListener('resize', apply);
+      if (unlisten) unlisten();
     };
   }, []);
   // ADR-223 D1（H-P1）：面板形态开关（'hud' 战场 HUD 紧凑档 / 'full' 完整面板）。
@@ -3181,15 +3332,24 @@ function OverlayMain() {
    * 单命令原子完成「开自动 + set_size 基准登记 + 重设尺寸」（Rust overlay_resume_auto_size）；
    * 本地乐观切回 auto 并强制重测（无视 F-68 小高守卫——显式用户意图优先）。
    */
+  /**
+   * ADR-436 D2：重置浮窗尺寸回默认横宽（760×500），双击右下角斜向抓手触发（不再用左下浮钮遮挡底栏）。
+   */
   const resumeAutoSize = useCallback(() => {
-    sizeModeRef.current = 'auto';
-    setSizeMode('auto');
-    const h = targetWindowHeight(
-      Math.ceil(contentRootRef.current?.getBoundingClientRect().height ?? 0),
-    );
-    lastSentRef.current = h;
-    void invoke('overlay_resume_auto_size', { height: h }).catch(() => {});
-  }, [targetWindowHeight]);
+    try {
+      localStorage.setItem(OVERLAY_WIDTH_PREF_KEY, String(OVERLAY_WIDTH_DEFAULT));
+      saveOverlayHeight(localStorage, OVERLAY_HEIGHT_DEFAULT);
+    } catch {
+      /* 忽略持久化失败 */
+    }
+    sizeModeRef.current = 'manual';
+    setSizeMode('manual');
+    void invoke('overlay_set_size', {
+      width: OVERLAY_WIDTH_DEFAULT,
+      height: OVERLAY_HEIGHT_DEFAULT,
+      manual: true,
+    }).catch(() => {});
+  }, []);
 
   /** 窗口可见性与点击穿透随内容联动（对齐 _showWindowIfNeeded / _maybeHideWindow / uiMode） */
   const syncWindow = useCallback(async (anyVisible: boolean, interactive: boolean) => {
@@ -3564,6 +3724,23 @@ function OverlayMain() {
   // 引擎快照出现 `phase=battle 且 turn≥1` 本身就是「正在对局」的强证据 ⇒ 放行。
   (battleState.battleLive !== false ||
     (phase === 'battle' && (typeof battleState.turn === 'number' ? battleState.turn : 0) >= 1));
+
+  // ADR-436 D2：收起态自动缩窗到 ~116px（让出游戏区域不吞点击），展开态精准还原用户宽高。
+  const prevCollapsedRef = useRef<boolean>(false);
+  useEffect(() => {
+    if (!isTauri() || !battleCardVisible) return;
+    if (prevCollapsedRef.current === cardCollapsed) return;
+    prevCollapsedRef.current = cardCollapsed;
+    const { effective: effW } = resolveOverlayWidth(localStorage);
+    const { effective: effH } = resolveOverlayHeight(localStorage);
+    const curW = window.innerWidth >= OVERLAY_WIDTH_MIN ? Math.round(window.innerWidth) : effW;
+    if (cardCollapsed) {
+      void invoke('overlay_set_size', { width: curW, height: 116, manual: true }).catch(() => {});
+    } else {
+      void invoke('overlay_set_size', { width: curW, height: effH, manual: true }).catch(() => {});
+    }
+  }, [cardCollapsed, battleCardVisible]);
+
   /**
    * ADR-288 §八：PVE 野怪卡可见性。PVE 没有 0x3bc，也不开显示会话，故不走战斗卡的会话门；
    * 协议只在野怪战斗中产出数据（开局出现、结算清空），手动隐藏同样生效。
@@ -3869,8 +4046,72 @@ function OverlayMain() {
         position: 'relative',
         overflow: 'hidden',
         boxSizing: 'border-box',
+        // ADR-436 D2：CSS Container Query 宿主（@container ov (min-width: 640px) 切换横宽/窄竖）
+        containerType: 'inline-size',
+        containerName: 'ov',
       }}
     >
+    {/* ADR-436 D1：8 向边缘 6px 隐形缩放热区 + 右下角克制视觉斜向抓手。
+        根治 `.shadow(true)` + `nc_guard` 下 Tauri 原生拖缩子窗仅剩顶边（only_top=true）的问题，
+        直接走 Tauri v2 原生 `startResizeDragging(direction)`（Win32 SC_SIZE），不破白框防线。 */}
+    {isTauri() && (battleCardVisible || lineupShowing || whoShowing) && (
+      <>
+        {(
+          [
+            { dir: 'North', style: { top: 0, left: 10, right: 10, height: 6, cursor: 'ns-resize' } },
+            { dir: 'South', style: { bottom: 0, left: 10, right: 16, height: 6, cursor: 'ns-resize' } },
+            { dir: 'West', style: { left: 0, top: 10, bottom: 10, width: 6, cursor: 'ew-resize' } },
+            { dir: 'East', style: { right: 0, top: 10, bottom: 16, width: 6, cursor: 'ew-resize' } },
+            { dir: 'NorthWest', style: { top: 0, left: 0, width: 12, height: 12, cursor: 'nwse-resize' } },
+            { dir: 'NorthEast', style: { top: 0, right: 0, width: 12, height: 12, cursor: 'nesw-resize' } },
+            { dir: 'SouthWest', style: { bottom: 0, left: 0, width: 12, height: 12, cursor: 'nesw-resize' } },
+          ] as const
+        ).map((h) => (
+          <div
+            key={h.dir}
+            data-testid={`overlay_resize_${h.dir}`}
+            onMouseDown={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              void getCurrentWebviewWindow().startResizeDragging(h.dir).catch(() => {});
+            }}
+            style={{ position: 'fixed', zIndex: 90, ...h.style }}
+          />
+        ))}
+        <div
+          data-testid="overlay_resize_SouthEast"
+          title="斜向拖拽调整窗口大小（双击恢复默认 760×500）"
+          onDoubleClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            resumeAutoSize();
+          }}
+          onMouseDown={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            void getCurrentWebviewWindow().startResizeDragging('SouthEast').catch(() => {});
+          }}
+          style={{
+            position: 'fixed',
+            right: 0,
+            bottom: 0,
+            width: 18,
+            height: 18,
+            zIndex: 95,
+            cursor: 'nwse-resize',
+            display: 'grid',
+            placeItems: 'end',
+            padding: 3,
+            color: 'rgba(180, 198, 220, 0.58)',
+          }}
+        >
+          <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
+            <line x1="4" y1="11" x2="11" y2="4" />
+            <line x1="7.5" y1="11" x2="11" y2="7.5" />
+          </svg>
+        </div>
+      </>
+    )}
     <div
       style={{
         height: '100%',
@@ -3888,34 +4129,8 @@ function OverlayMain() {
         boxSizing: 'border-box',
       }}
     >
-      {/* ADR-101 D1 恢复入口：用户拖边改过尺寸（manual）才出现，点击回「高度随内容收放」。
-          各阶段面板（首发/战斗/谁先手）都在此内容根内 ⇒ 任何阶段都可恢复。
-          2026-11-01 实机（用户截图：空面板只剩这个按钮）：**无内容时不显示**——
-          它曾独立于内容渲染，manual 态下窗口无卡片可画却仍留着这个按钮，看起来像一块空白板。 */}
-      {sizeMode === 'manual' &&
-        (battleCardVisible || lineupShowing || whoShowing || briefNote !== null || endConfirm) && (
-        <button
-          data-testid="overlay_size_resume_auto"
-          onClick={resumeAutoSize}
-          style={{
-            // fixed 钉窗口左下角：内容滚到哪都够得着，且不与吸顶标题行抢位；
-            // 不透明底色遮住从下方滚过的内容（CORR-UI-005 配套）
-            position: 'fixed',
-            left: 8,
-            bottom: 8,
-            zIndex: 30,
-            padding: '2px 8px',
-            borderRadius: 6,
-            border: `1px solid ${C.cardBorder}`,
-            background: C.panel,
-            color: C.textDim,
-            fontSize: 11,
-            cursor: 'pointer',
-          }}
-        >
-          {t('win_overlay_size_resume_auto')}
-        </button>
-      )}
+      {/* ADR-436 D2：原左下角悬浮「恢复自适应」按钮在自由斜向缩放下会压住底栏「推断」tab
+          （违反 CORR-UI-016⑤），已改为双击右下角斜向抓手一键重置默认 760×500。 */}
       {/* PVE 野怪卡（ADR-288 §八）：只读展示，不参与窗口交互位（整窗点击穿透，不挡游戏）。 */}
 
       {/* 首发面板（四态：loading/result/lead/error，回传确认=分析 / 取消） */}
@@ -4258,26 +4473,58 @@ function BattleCard(props: BattleCardProps) {
     },
     [],
   );
+  // ADR-438 D2：付费模型闸（本地模型军师）。当前恒 free ⇒ locked 分支不出现；
+  // 付费上线后 Rust 单点返回 locked 即在此渲染「即将上线」占位（不影响其余两页）。
+  const [advisorFeature, setAdvisorFeature] = useState<FeatureState>('free');
+  useEffect(() => {
+    let alive = true;
+    void getFeatureState('local_model_advisor').then((state) => {
+      if (alive) setAdvisorFeature(state);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   // ── 2026-10-19 分区/技能联动状态 ──
   // ADR-206 B2：推断页 UI 态（方向/两侧选中槽；不进页模型——模型只承载数据）。
   const [inferDirection, setInferDirection] = useState<AttackDirection>('my');
   const [inferMySlot, setInferMySlot] = useState(0);
   const [inferEnemySlot, setInferEnemySlot] = useState(0);
-  /** ADR-316 D5：军师讲解折叠区展开态（默认收起 ⇒ 不自动生成，省 token）。 */
-  const [explainOpen, setExplainOpen] = useState(false);
-  // ADR-206 D4/B5：军师页（双列同视角 + 指挥/分析两档；分析档喂原五区块文本）。
-  const advisorSection = (
+  // ADR-436 D4（2026-12-01 用户拍板）：
+  // 1) 合法动作属开发对账能力，整体迁入诊断页默认折叠区（不再占军师主画面 1/3 屏高）；
+  // 2) LLM 讲解区二态直白呈现：有配置模型 API 直接呈现解读，无配置呈现「请先配置模型 API + 前往配置」，
+  //    去掉旧折叠按钮与 39 字折行教程。
+  const legalActionsForDiag = s.my.activeUnconfirmed ? (
+    <div style={{ fontSize: 'var(--ov-fs-meta)', color: C.warn, lineHeight: 1.5 }}>
+      {t('win_overlay_legal_actions_active_unconfirmed')}
+    </div>
+  ) : (
+    <LegalActionsPanel
+      data={s.legalActions}
+      uncalibrated={s.advice.degradedReason === 'skill_uncalibrated'}
+    />
+  );
+  // ADR-206 D4/B5 + ADR-436 D4：军师页（顶置推荐主卡 + 双列 Top4 + LLM 二态）。
+  // ADR-438 D2：付费闸 locked ⇒ 军师页位置渲染简洁占位（当前恒 free，零可见变化）。
+  const advisorSection =
+    advisorFeature === 'locked' ? (
+      <div
+        data-testid="overlay_advisor_locked"
+        style={{ padding: '14px 0', textAlign: 'center', color: C.textDim, fontSize: 'var(--ov-fs-sub)' }}
+      >
+        本地模型军师 · 功能即将上线
+      </div>
+    ) : (
       <>
       <ForcedSwitchPanel data={s.forcedSwitch} />
       {s.forcedSwitch?.active ? (
-        <div style={{ padding: '10px 0', fontSize: 12, color: C.textDim }}>
+        <div style={{ padding: '10px 0', fontSize: 'var(--ov-fs-sub)', color: C.textDim }}>
           {t('overlay_forced_switch_advice_paused')}
         </div>
       ) : props.advisorModel ? (
         <AdvisorPage
           model={props.advisorModel}
-          premises={props.advisorPremises}
           mode={props.advisorMode}
           onModeChange={props.onAdvisorModeChange}
           analysis={{
@@ -4287,77 +4534,53 @@ function BattleCard(props: BattleCardProps) {
           }}
         />
       ) : (
-        <div style={{ padding: '14px 0', textAlign: 'center', color: C.textDim, fontSize: 12 }}>
+        <div style={{ padding: '14px 0', textAlign: 'center', color: C.textDim, fontSize: 'var(--ov-fs-sub)' }}>
           军师装配中（等待本回合建议）
         </div>
       )}
-      {s.my.activeUnconfirmed ? (
-        <div style={{ fontSize: 11, color: C.warn, lineHeight: 1.5 }}>
-          {t('win_overlay_legal_actions_active_unconfirmed')}
-        </div>
-      ) : (
-        <LegalActionsPanel
-          data={s.legalActions}
-          uncalibrated={s.advice.degradedReason === 'skill_uncalibrated'}
-        />
-      )}
-      {/* ADR-316 D5：讲解块 = 军师页尾部**折叠区**（端能力位 explainAvailable 才渲染；
-          不可用时整块不出现，连按钮都不留——禁用态按钮是假开关，L1-019）。 */}
       {props.advisorModel?.explainAvailable ? (
-        <div
-          data-testid="overlay_explain_block"
-          style={{ marginTop: 8, borderTop: `1px solid ${C.cardBorder}`, paddingTop: 6 }}
-        >
-          <button
-            type="button"
-            data-testid="overlay_explain_toggle"
-            onClick={() => setExplainOpen((v) => !v)}
-            title={
-              explainOpen
-                ? '收起讲解（收起后不自动生成，省 token）'
-                : '展开讲解：每回合自动生成一次（BYOK）'
-            }
-            style={{
-              width: '100%',
-              minHeight: 36,
-              borderRadius: 8,
-              border: `1px solid ${explainOpen ? C.accent : C.cardBorder}`,
-              background: explainOpen ? 'rgba(74,144,217,0.18)' : C.rowBg,
-              color: explainOpen ? C.accent : C.textDim,
-              fontSize: 11,
-              cursor: 'pointer',
-            }}
-          >
-            {explainOpen ? '收起讲解' : '讲解（BYOK）· 展开'}
-          </button>
-          {!explainOpen ? (
-            <div style={{ fontSize: 10, color: C.textDim, marginTop: 4, lineHeight: 1.5 }}>
-              收起态不自动生成（避免「看不见还在花 token」）；展开后每回合自动跑一次，也可随时手动重试。
-            </div>
-          ) : null}
-          {/* 保持挂载：收起时只隐藏 + 停自动触发，展开后原有文本仍在（不丢结果）。 */}
-          <div style={{ display: explainOpen ? 'block' : 'none' }}>
-            <AdvisorExplainSection
-              turnEcho={s.turnEcho}
-              enemyNames={[s.enemy.activeName, ...(s.enemy.switchPetNames ?? [])].filter(Boolean)}
-              enginePick={s.advice.bestAction || ''}
-              protocolTail={s.protocol ?? null}
-              autoExplain={explainOpen}
-            />
-          </div>
+        <div data-testid="overlay_explain_block">
+          <AdvisorExplainSection
+            turnEcho={s.turnEcho}
+            enemyNames={[s.enemy.activeName, ...(s.enemy.switchPetNames ?? [])].filter(Boolean)}
+            enginePick={s.advice.bestAction || ''}
+            protocolTail={s.protocol ?? null}
+            autoExplain={true}
+          />
         </div>
       ) : null}
       </>
-  );
+    );
 
-  // ADR-206 B4：3page IA = 推断 / 速度线 / AI军师 + 页头「验证」（回合动态 ↔ 血能与场面）。
+  // ADR-206 B4：3page IA = 推断 / 速度线 / AI军师 + 页头「诊断」。
   const [verifyMode, setVerifyMode] = useState<'off' | 'turns' | 'field'>('off');
-  /** ADR-316 D1：诊断页开关（页头「诊断」图标；取代旧页头「验证」三段循环）。 */
+  /** ADR-316 D1：诊断页开关（页头「诊断」入口）。 */
   const [diagOpen, setDiagOpen] = useState(false);
+  const myActiveSpeedSlot = useMemo(() => {
+    const idx = props.inferenceModel?.mySide.pets.findIndex((p) => p.onField) ?? -1;
+    return idx >= 0 ? idx : undefined;
+  }, [props.inferenceModel]);
+  const enemyActiveSpeedSlot = useMemo(() => {
+    const idx = props.inferenceModel?.enemySide.pets.findIndex((p) => p.onField) ?? -1;
+    return idx >= 0 ? idx : undefined;
+  }, [props.inferenceModel]);
+  // ★ ADR-439 D2（2026-12-01 用户拍板「选中槽为唯一焦点」）：推断页把实际选中槽上抛到壳层，
+  // 速度线据此高亮同一只——旧实现速度线只标「场上」（findIndex(onField)），与推断页选中脱节。
+  const [focusMySlot, setFocusMySlot] = useState<number | null>(null);
+  const [focusEnemySlot, setFocusEnemySlot] = useState<number | null>(null);
+  const handleEffectiveSlots = useCallback((my: number, enemy: number) => {
+    setFocusMySlot(my >= 0 ? my : null);
+    setFocusEnemySlot(enemy >= 0 ? enemy : null);
+  }, []);
   const speedSection = props.speedPage ? (
     <SpeedPage
       rows={props.speedPage.rows}
       dreamland={props.speedPage.dreamland}
+      myActiveSlot={myActiveSpeedSlot}
+      enemyActiveSlot={enemyActiveSpeedSlot}
+      // ★ ADR-439 D2：与推断页共享同一焦点（选中槽为唯一源）。
+      selectedMySlot={focusMySlot ?? undefined}
+      selectedEnemySlot={focusEnemySlot ?? undefined}
       myNature={s.my.roster.map((r) => r.natureName)}
       enemyNature={s.enemy.roster.map((r) => r.natureName)}
       myTrait={s.my.roster.map((r) => r.traitName)}
@@ -4366,7 +4589,7 @@ function BattleCard(props: BattleCardProps) {
       enemyIv={s.enemy.roster.map((r) => r.ivText)}
     />
   ) : (
-    <div style={{ padding: '14px 0', textAlign: 'center', color: C.textDim, fontSize: 12 }}>
+    <div style={{ padding: '14px 0', textAlign: 'center', color: C.textDim, fontSize: 'var(--ov-fs-sub)' }}>
       未在局（等待引擎会话）
     </div>
   );
@@ -4383,6 +4606,7 @@ function BattleCard(props: BattleCardProps) {
       }}
       requestVariants={props.onRequestVariants}
       onStripFocusChange={props.onStripFocusChange}
+      onEffectiveSlots={handleEffectiveSlots}
     />
   ) : (
     <div style={{ padding: '14px 0', textAlign: 'center', color: C.textDim, fontSize: 12 }}>
@@ -4664,15 +4888,15 @@ function BattleCard(props: BattleCardProps) {
             title={seg.title}
             style={{
               flex: 1,
-              // 触控/点击目标 ≥44：底栏是最高频交互面（稿件契约 §2 触控行）
-              minHeight: 44,
+              minHeight: 40,
               padding: '6px 4px',
               borderRadius: 8,
-              fontSize: 11,
+              fontSize: 'var(--ov-fs-sub)',
+              fontWeight: seg.active ? 700 : 500,
               cursor: 'pointer',
-              background: seg.active ? 'rgba(74,144,217,0.25)' : C.rowBg,
+              background: seg.active ? 'rgba(90,163,240,0.22)' : C.rowBg,
               border: `1px solid ${seg.active ? C.accent : C.cardBorder}`,
-              color: seg.active ? C.accent : C.textDim,
+              color: seg.active ? '#bfe0ff' : C.textDim,
               whiteSpace: 'nowrap',
               overflow: 'hidden',
               textOverflow: 'ellipsis',
@@ -4690,11 +4914,11 @@ function BattleCard(props: BattleCardProps) {
               : '收起（窗口只剩页头 + 本底栏）'
           }
           style={{
-            flex: 1,
-            minHeight: 44,
+            flex: 0.8,
+            minHeight: 40,
             padding: '6px 4px',
             borderRadius: 8,
-            fontSize: 11,
+            fontSize: 'var(--ov-fs-sub)',
             cursor: 'pointer',
             background: C.rowBg,
             border: `1px solid ${props.collapsed ? C.accent : C.cardBorder}`,
@@ -4707,6 +4931,15 @@ function BattleCard(props: BattleCardProps) {
     </div>
   );
 
+  // ADR-436 D4：推断页与速度线页内部精确分区域滚动（顶部固定+双列独立滚动 / 鱼骨图滚动），
+  // 非收起态卡片填满窗口高度（calc(100vh - 16px)），随用户斜向拖拽实时伸展。
+  const fillViewportCard = !props.collapsed && (spectateMode || props.activeTab >= 0);
+  const lockedInnerScroll =
+    fillViewportCard &&
+    !diagOpen &&
+    verifyMode === 'off' &&
+    (activeSection === 'inference' || activeSection === 'speed');
+
   return (
     <div
       data-testid="overlay_battle_card"
@@ -4716,9 +4949,10 @@ function BattleCard(props: BattleCardProps) {
         border: `1px solid ${C.cardBorder}`,
         borderRadius: 14,
         color: C.text,
-        // overflow: clip（非 hidden）：裁圆角但**不产生滚动容器**——吸顶标题行才能绑定到
-        // 外层滚动区（overflow: hidden 的祖先会让 position: sticky 失效，CORR-UI-005）
         overflow: 'clip',
+        display: 'flex',
+        flexDirection: 'column',
+        ...(fillViewportCard ? { height: 'calc(100vh - 16px)' } : {}),
       }}
     >
       {/* 吸顶标题区（CORR-UI-005）：标题行 + tab 条钉在滚动区顶部，内容从其下方滚过。 */}
@@ -4746,8 +4980,9 @@ function BattleCard(props: BattleCardProps) {
           justifyContent: 'space-between',
           padding: '8px 12px',
           borderBottom: `1px solid ${C.cardBorder}`,
-          fontSize: 12,
-          color: C.textDim,
+          fontSize: 'var(--ov-fs-sub)',
+          fontWeight: 600,
+          color: C.text,
           cursor: 'move',
           userSelect: 'none',
         }}
@@ -4860,58 +5095,36 @@ function BattleCard(props: BattleCardProps) {
           2026-11-28：`unknown` 已有页签，按 `activeTab` 正常渲染。 */}
       {!props.collapsed && (spectateMode || props.activeTab >= 0) && (
         <>
-          {/* ★ ADR-423 D2：**能力矩阵结论**（一句话，非原因罗列）。本地模拟 / 未接密钥 /
-              回合流停滞时，用户一眼知道「这个模式该有什么、什么已停」——旧实现只有零散
-              缺口码与「功能整块消失」。恒定显示在数据缺口之上（更高优先级解释）。 */}
-          {estimatesMode && s.capability?.conclusionText && s.capability.conclusion !== 'turn_stream_active' && (
-            <div
-              data-testid="overlay_capability_conclusion"
-              data-capability-mode={s.capability.mode}
-              data-capability-conclusion={s.capability.conclusion}
-              title={s.capability.rows.map((r) => `${r.feature}: ${r.status}`).join('\n')}
-              style={{
-                margin: '6px 8px 0',
-                padding: '3px 8px',
-                borderRadius: 6,
-                fontSize: 10,
-                lineHeight: 1.5,
-                color: C.warn,
-                background: 'rgba(255,255,255,0.06)',
-              }}
-            >
-              {s.capability.conclusionText}
-            </div>
-          )}
-          {/* P2.3d 面板数据缺口（来自 Rust `PanelSnapshot.gaps`）：与「流量采集通道未建立」分开——
-              采集正常但字段无证据时，这一行是唯一能解释「为什么这里是未知」的地方。
-              ADR-414 AD-3（2026-11-26 用户拍板 T-02b）：**观战/判定中不渲染**——那是解释性
-              文本，观战态最终形态只有头行 + 回合动态（空回合不附解释文案）。 */}
-          {estimatesMode && gapLabels.length > 0 && (
-            <div
-              data-testid="overlay_panel_gaps"
-              title={(s.protocol?.panelGaps ?? []).join('\n')}
-              style={{
-                margin: '6px 8px 0',
-                padding: '3px 8px',
-                borderRadius: 6,
-                fontSize: 10,
-                color: C.textDim,
-                background: 'rgba(255,255,255,0.05)',
-              }}
-            >
-              数据缺口：{gapLabels.join(' · ')}
-            </div>
-          )}
-          <div style={{ height: 1, background: C.cardBorder, margin: '6px 0 0' }} />
-          <div style={{ padding: 8, maxHeight: bodyCap, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
+          {/* ADR-436 D4 / CORR-UI-039（2026-12-01 用户拍板）：
+              「顶栏缺口 + 前提 4 徽章，进『诊断』看明细就好，实际上用户根本不需要看这种东西」——
+              原能力矩阵结论条与数据缺口长句已整体迁入 DiagnosisPage，战斗主画面零工程报错。 */}
+          <div
+            style={{
+              flex: 1,
+              minHeight: 0,
+              padding: lockedInnerScroll ? '8px 10px 6px' : 10,
+              maxHeight: bodyCap,
+              overflowY: lockedInnerScroll ? 'hidden' : 'auto',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+            }}
+          >
             {diagOpen && !spectateMode && verifyMode === 'off' ? (
-              /* ADR-316 D1/D6：诊断页 = 旧验证面的分流落点（页面本体零对账内容）。
-                 回合动态/场面修正仍是既有 section，只能从这里进入（单一修正入口）。 */
               <DiagnosisPage
                 supervision={s.supervision ?? undefined}
                 protocol={s.protocol ?? null}
                 gaps={gapLabels}
+                capabilityConclusion={
+                  estimatesMode &&
+                  s.capability?.conclusionText &&
+                  s.capability.conclusion !== 'turn_stream_active'
+                    ? s.capability.conclusionText
+                    : null
+                }
+                premises={props.advisorPremises}
                 truthBadge={truthBadge?.text ?? null}
+                legalActionsNode={legalActionsForDiag}
                 onOpenTurns={() => setVerifyMode('turns')}
                 onOpenField={() => setVerifyMode('field')}
                 actions={
@@ -4922,7 +5135,18 @@ function BattleCard(props: BattleCardProps) {
                 }
               />
             ) : (
-              activeSection && <div data-testid={`overlay_section_${activeSection}`}>{renderSection(activeSection)}</div>
+              activeSection && (
+                <div
+                  data-testid={`overlay_section_${activeSection}`}
+                  style={
+                    lockedInnerScroll
+                      ? { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }
+                      : undefined
+                  }
+                >
+                  {renderSection(activeSection)}
+                </div>
+              )
             )}
           </div>
         </>

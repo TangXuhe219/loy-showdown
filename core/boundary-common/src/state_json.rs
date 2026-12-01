@@ -285,6 +285,9 @@ pub fn state_to_json(state: &BattleState) -> serde_json::Value {
                     "levelDownStacks": pet.level_down_stacks,
                     "trait_name": spec.trait_name,
                     "nature_name": spec.nature_name,
+                    // ★ ADR-442：咕噜球类型（「契约的形状」速度项按球种取；none/缺省 = 未配置）。
+                    // 前端速度线据此选档，禁止客户端另建球种规则表（L1-018）。
+                    "ball_type": spec.ball_type.map(|b| b.key()),
                     "hp": pet.current_hp,
                     "max_hp": pet.max_hp,
                     "energy": pet.energy,
