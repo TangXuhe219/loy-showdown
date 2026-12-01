@@ -47,6 +47,63 @@ _gate_spec = importlib.util.spec_from_file_location("public_tree_gate", _GATE_PA
 public_tree_gate = importlib.util.module_from_spec(_gate_spec)
 _gate_spec.loader.exec_module(public_tree_gate)
 
+# ── 入库流闸（BRANCHING §6）：master 禁直推，缺陷→issue、修复→PR ─────────────
+PUSH_HOOK = """#!/bin/sh
+# 公开仓入库流闸（BRANCHING §6）：master 禁直推。由 sync_public.py 自动安装，勿手改。
+# 紧急绕过（会留痕）：LOY_PUBLIC_DIRECT_PUSH=<理由> git push ...
+log="$(git rev-parse --git-dir)/direct_push_log"
+while read -r local_ref local_sha remote_ref remote_sha; do
+  case "$remote_ref" in
+    refs/heads/master|refs/heads/main)
+      if [ -n "$LOY_PUBLIC_DIRECT_PUSH" ]; then
+        echo "$(date '+%Y-%m-%dT%H:%M:%S') BYPASS reason=$LOY_PUBLIC_DIRECT_PUSH $local_ref $remote_ref" >> "$log"
+        echo "[pre-push] 直推放行（LOY_PUBLIC_DIRECT_PUSH 已留痕 $log）" >&2
+      else
+        echo "[pre-push] 禁止直推 $remote_ref：入库走 issue → PR（BRANCHING §6）。" >&2
+        echo "           缺陷/需求先开 issue；修复 = 短分支 + PR（验证证据缺 = 不合入）。" >&2
+        echo "           机械同步出口：python -I tools/opensource/sync_public.py --target <公开仓> --pr" >&2
+        echo "           紧急绕过：LOY_PUBLIC_DIRECT_PUSH=<理由> git push ...（会留痕）" >&2
+        exit 1
+      fi
+      ;;
+  esac
+done
+exit 0
+"""
+
+
+def install_push_hook(target: Path) -> None:
+    """公开仓克隆的 pre-push 闸（缺则装；已装不动）。纯文件写入，不执行任何命令。"""
+    git_dir = target / ".git"
+    if not git_dir.is_dir():
+        return  # worktree 形态（.git 为文件）不装
+    hook = git_dir / "hooks" / "pre-push"
+    if hook.exists():
+        return
+    hook.parent.mkdir(parents=True, exist_ok=True)
+    hook.write_text(PUSH_HOOK, encoding="utf-8", newline="\n")
+    try:
+        hook.chmod(0o755)
+    except OSError:
+        pass  # Windows 无执行位
+    print(f"[ok] 已安装 pre-push 入库流闸：{hook}")
+
+
+def print_sync_pr_recipe(target: Path) -> int:
+    """机械同步的 PR 出口：打印标准命令序列，不代执行（CLI 参数→subprocess 是注入闸红线，
+    按仓库既有口径文档化命令）；pre-push 闸保证即便漏跑本流程也无法直推 master。"""
+    import datetime
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M")
+    branch = f"sync/{stamp}"
+    print("[pr] 机械同步出口（BRANCHING §6：分支 + PR，master 被 pre-push 闸拦）：")
+    print(f"  git -C {target} checkout -b {branch}")
+    print(f"  git -C {target} add -A")
+    print(f'  git -C {target} commit -m "sync: 机械同步导出（迁移期 §6.2 · 经 sync_public --pr）"')
+    print(f"  git -C {target} push -u origin {branch}")
+    print(f'  gh pr create --base master --head {branch} --title "sync: 机械同步导出 {stamp}" '
+          f'--body "机械同步导出（迁移期 §6.2）。证据：材料闸 CI 随 PR 运行。关联 #8"')
+    return 0
+
 STRIP_PREFIXES = (
     "core/battle-server",
     "core/data-pipeline",
@@ -228,6 +285,21 @@ def tracked_code_paths(target: Path) -> set[str]:
     return {p.replace("\\", "/") for p in out.split("\0") if p.strip()}
 
 
+def tracked_all_paths(target: Path) -> set[str]:
+    """公开仓已跟踪的**全部**路径（不限 CODE_DIRS）。
+
+    游离清退只该针对未跟踪残留；公开仓自己维护的编译资产（`fonts/*.otf` 不在
+    CODE_DIRS、`android/app/libs/*.jar`、`desktop/src-tauri/icons/*.ico` 等按扩展名
+    命中 STRIP_GLOBS）被误当残留删掉会直接打断公开仓编译与打包。
+    """
+    out = subprocess.check_output(
+        ["git", "-C", str(target), "-c", "core.quotepath=false",
+         "ls-files", "-z"],
+        text=True, encoding="utf-8", errors="replace", shell=False,
+    )
+    return {p.replace("\\", "/") for p in out.split("\0") if p.strip()}
+
+
 def prunable(path: str) -> bool:
     """公开仓里该删的存量文件：源码/文本类，或显式登记的受限二进制。"""
     if any(path.startswith(p) for p in PRUNE_BLOCKED_PREFIXES):
@@ -244,12 +316,15 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--no-prune", action="store_true",
                     help="不做删除传播（默认：公开仓里私有仓已不存在的代码文件会被删除）")
+    ap.add_argument("--pr", action="store_true",
+                    help="同步后开分支+PR（入库流 §6 的唯一机械出口；master 会被 pre-push 闸拦）")
     args = ap.parse_args(argv)
 
     target = Path(args.target).resolve()
     if not (target / ".git").exists():
         print(f"[fail] 目标不是 git 工作区：{target}")
         return 2
+    install_push_hook(target)
 
     exported = export_ref(args.ref)
     synced: set[str] = set()
@@ -328,10 +403,13 @@ def main(argv: list[str]) -> int:
                 f = target / p
                 if f.is_file():
                     f.unlink()
-        # 剥离面下游离文件清退（不在 git 索引，上面的 prune 看不见）：
-        # 识别标定素材曾以该形态滞留导出树（202 个文件实测）；范围扩到全树，
-        # 凡 stripped() 命中的残留一律清（PUBLIC_KEEP/PROTECT 除外）。
+        # 剥离面下游离文件清退（**只清未跟踪残留**）：
+        # 识别标定素材曾以该形态滞留导出树（202 个文件实测）；凡 stripped() 命中的
+        # 未跟踪残留一律清（PUBLIC_KEEP/PROTECT 除外）。
+        # 已跟踪文件不在此列：它们归上面的 prune 管，受 PRUNE_SUFFIXES /
+        # PRUNE_BLOCKED_* 保护（字体/图标/jar 是公开仓编译与打包必需，删了直接断）。
         residue = []
+        tracked = tracked_all_paths(target)
         for f in sorted(target.rglob("*")):
             if not f.is_file():
                 continue
@@ -339,6 +417,8 @@ def main(argv: list[str]) -> int:
             if rel.split("/", 1)[0] in {".git", "node_modules"} or "/node_modules/" in rel:
                 continue
             if rel in PROTECT or public_only(rel):
+                continue
+            if rel in tracked:
                 continue
             if stripped(rel):
                 residue.append(rel)
@@ -354,6 +434,8 @@ def main(argv: list[str]) -> int:
                     f = target / p
                     if f.is_file():
                         f.unlink()
+    if args.pr and not args.dry_run:
+        return print_sync_pr_recipe(target)
     return 0
 
 
