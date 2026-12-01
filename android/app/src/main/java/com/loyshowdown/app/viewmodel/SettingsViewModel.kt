@@ -114,8 +114,6 @@ internal class SettingsViewModel @Inject constructor(
         // ── 登录态 ──
         val isLoggedIn: Boolean = false,
         val appVersion: String = "0.1.0",
-        /** 能力准入：2026-11-29 起 beta 全放开，默认 true（保留字段供灰测时下发 false）。 */
-        val capabilityAllowed: Boolean = true,
         // ── 头像真值上传诊断（独立于 beta 门禁；数据在本地时永远可查） ──
         val avatarTruthPending: Int = 0,
         val avatarTruthBusy: Boolean = false,
@@ -228,7 +226,7 @@ internal class SettingsViewModel @Inject constructor(
         }
         // 登录态（对局分析/隐私设置入口）。B1 修正（2026-10-27）：改为订阅 sessionFlow 响应式
         // 更新——此前只在 init 读一次，登录页成功后 popBackStack 返回本页时 isLoggedIn 仍为
-        // false，账号安全/隐私区不出现、Beta 分支仍引导去登录（循环）。
+        // false，账号安全/隐私区不出现、分支仍引导去登录（循环）。
         viewModelScope.launch {
             authRepository.sessionFlow.collect { session ->
                 val loggedIn = session != null

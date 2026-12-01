@@ -58,7 +58,7 @@ import com.loyshowdown.core.ui.theme.Tokens
  * - [guided] = 首次使用引导态：顶部展示引导徽标，全部说明默认展开。
  *
  * 分组（按功能深度，不是一次性全要）：
- * - 基础能力：内测资格 / 悬浮窗
+ * - 基础能力：悬浮窗
  * - 协议真值：VPN 采集授权
  * - 视觉增强：无障碍截屏
  * - 通知与保活：通知 / 电池优化 / 自启动
@@ -80,7 +80,6 @@ fun FloatingAssistantPreflightSheet(
     onAuthorizeVpn: () -> Unit,
     onFixBattery: () -> Unit,
     onOpenAutostart: () -> Unit,
-    onApplyBeta: () -> Unit,
     onOpenFullPage: () -> Unit,
     onEnable: () -> Unit,
     onFinishGuide: () -> Unit,
@@ -170,16 +169,6 @@ fun FloatingAssistantPreflightSheet(
 
             Spacer(Modifier.height(Tokens.Spacing.Lg))
             GateGroupLabel(stringResource(R.string.showdown_floating_preflight_group_base))
-            GateCheckRow(
-                ok = gate.capabilityAllowed,
-                title = stringResource(R.string.showdown_floating_preflight_beta),
-                detail = stringResource(
-                    if (gate.capabilityAllowed) R.string.showdown_floating_preflight_beta_ok
-                    else R.string.showdown_floating_preflight_beta_missing,
-                ),
-                actionText = if (gate.capabilityAllowed) null else stringResource(R.string.showdown_floating_preflight_apply),
-                onAction = if (gate.capabilityAllowed) null else onApplyBeta,
-            )
             GateCheckRow(
                 ok = gate.overlayGranted,
                 title = stringResource(R.string.showdown_floating_preflight_overlay),

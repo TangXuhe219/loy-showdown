@@ -298,8 +298,9 @@ private class AuthHeaderNormalizer : okhttp3.Interceptor {
         } else {
             req
         }
-        // 2026-10-25 Beta 硬闸：Android 客户端统一声明运行端，服务端按端收窄 entitlement
-        // （`services/beta_gate.rs`；缺省不声明 = 不区分端，故必须在 client 层单点补）。
+        // Android 客户端统一声明运行端（ADR-438 D4 保留：服务端 battle_truth / pvp_records
+        // 经 `platform_from_headers` 消费平台字段，属数据归属语义、非 beta entitlement；
+        // 服务端把该函数迁出 beta_gate.rs 后重新评估此头）。
         val withPlatform = if (normalized.header("X-Client-Platform") == null) {
             normalized.newBuilder().header("X-Client-Platform", "android").build()
         } else {

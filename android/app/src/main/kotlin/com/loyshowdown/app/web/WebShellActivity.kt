@@ -230,11 +230,9 @@ class WebShellActivity : ComponentActivity() {
             colorScheme = { if (isSystemDark) "dark" else "light" },
             apiBase = if (bundledMode) API_BASE else null,
             bundledAssets = bundledMode,
-            // 2026-11-25：语义收窄为**平台能力存在性**（不再是「当前账号能否用」）。
+            // 语义 = **平台能力存在性**（不是「当前账号能否用」）。
             // Android 有原生悬浮球链路（ADR-385 §6.8 永久原生边界）⇒ 恒 true；
-            // 账号门禁改由 `assistantStatus.capabilityAllowed` 决定（CapabilityGate fail-closed，
-            // 服务端 entitlement + 7 天离线缓存）。此前硬编码 false 把整条原生链路从
-            // 发布版切断，内部账号也用不了（用户 2026-11-25 报障）。
+            // ADR-438 D1（2026-12-01）：资格闸退役，助手本体与账号彻底解耦。
             assistantEnabled = true,
             resolveAsync = { callbackId, envelope ->
                 post {
@@ -571,7 +569,6 @@ class WebShellActivity : ComponentActivity() {
         val now = System.currentTimeMillis()
         if (now - lastAssistantRecoverAt < 10_000L) return
         val status = runCatching { hostBridge.assistantStatusJson() }.getOrNull() ?: return
-        if (!status.optBoolean("capabilityAllowed", false)) return
         if (!status.optBoolean("powerIntent", false)) return
         if (status.optBoolean("running", false)) return
         lastAssistantRecoverAt = now

@@ -61,27 +61,8 @@ object ServerConfig {
     /** 问答（SSE 流式：meta/delta/thinking/proposal/grounded_warning/done/error）。 */
     val AI_ASSISTANT_ASK: String get() = "$BASE_URL/ai/assistant/ask"
 
-    // ── Beta 内测资格（2026-10-25 服务端硬闸：客户端启动闸按端查询）──
-    /**
-     * `GET /beta/entitlement?platform=android`。
-     *
-     * 服务端按平台收窄（approved 且未过期且资格覆盖 android）；与
-     * `services/beta_gate.rs` 同一判定。未登录 401；无资格返回 allowed=false。
-     */
-    val BETA_ENTITLEMENT: String get() = "$BASE_URL/beta/entitlement?platform=android"
-    /** 提交内测申请（POST /beta/apply；platform 固定 android + 客户端自动采集环境）。 */
-    val BETA_APPLY: String get() = "$BASE_URL/beta/apply"
-    /** 我的申请/资格状态（GET /beta/my-application?platform=android）。 */
-    val BETA_MY_APPLICATION: String get() = "$BASE_URL/beta/my-application?platform=android"
-    /**
-     * 内测申请 Web 页（B1 2026-10-27 收敛为单一常量）。
-     *
-     * Web 功能站部署在 `/app/` 前缀下（SPA basename=/app）；根路径 `/beta` 会被 nginx
-     * `location /` 反代到 battle-server（无页面路由）⇒ 裸 401「打不开」。此前
-     * FloatingAssistantGate 与 ShowdownHubScreen 各硬编码一份 URL，曾漂移出无效链接；
-     * 禁止在调用点再写字面量。
-     */
-    val BETA_APPLY_PAGE: String get() = "$BASE_URL/app/beta"
+    // ADR-438（2026-12-01）：beta entitlement/apply 相关端点常量已删除（客户端无消费方；
+    // 服务端 /beta/* 退役由批 C 独立处理）。助手为平台能力，不再查询任何资格端点。
     /** 模型档案列表（默认优先排序）；档案 CRUD 经 profiles/{id}（ADR-045 AD-7 对齐批 2026-10-24）。 */
     val AI_ASSISTANT_PROFILES: String get() = "$BASE_URL/ai/assistant/profiles"
     fun aiAssistantProfile(id: String): String = "$BASE_URL/ai/assistant/profiles/$id"

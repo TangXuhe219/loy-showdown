@@ -81,13 +81,19 @@ pub const OVERLAY_LABEL: &str = "overlay";
 /// 760 才能放下名字。默认 760 → **440**。可拖上下限（280 / 1000）不变，用户仍可自由拖。
 /// 前端 `overlay.width.v2` 迁移会把当年被程序抬到 760 的偏好降回 440（见 OverlayRoot）。
 /// 本常量只作建窗初值，与前端迁移目标同值，避免建窗 760 再被 JS 收窄的闪动。
-const OVERLAY_WIDTH: f64 = 440.0;
-/// 浮窗宽度可拖上限（逻辑像素）：再宽就压住游戏右侧信息（ADR-316 §2）。
-const OVERLAY_WIDTH_MAX: f64 = 1000.0;
-/// 浮窗宽度可拖下限（= 建窗 `min_inner_size` 的 280；<480 由前端切窄版布局，见稿件契约 A7）。
-const OVERLAY_WIDTH_MIN: f64 = 280.0;
-/// 浮窗最小高度（对齐 `max(420.0, screen.height - 16)` 下限）。
-const OVERLAY_MIN_HEIGHT: f64 = 420.0;
+/// ★ 2026-12-01（ADR-436 D2，用户拍板「两套 UI 适应不同宽高比 + 横宽头像单行/技能左右分列」）：
+/// 默认建窗改为横宽形态 **760×500**（宽 ≥640 走横宽左右分栏，拖窄 <640 前端自动切窄竖单列）；
+/// 可拖上限放宽至 1200、下限 340×280。前端 `overlay.width.v3` 迁移会把旧默认 440 升回 760，
+/// 尊重用户自定义拖拽尺寸；建窗与前端迁移同值 760，防闪动。
+const OVERLAY_WIDTH: f64 = 760.0;
+/// 浮窗默认高度（逻辑像素，ADR-436 D2 横宽态默认高 500，不再初始拉成全屏高）。
+const OVERLAY_HEIGHT_DEFAULT: f64 = 500.0;
+/// 浮窗宽度可拖上限（逻辑像素；ADR-436 D2：2K 屏宽版拉宽需求 1000→1200）。
+const OVERLAY_WIDTH_MAX: f64 = 1200.0;
+/// 浮窗宽度可拖下限（= 建窗 `min_inner_size` 宽 340；<640 前端自动切窄竖单列）。
+const OVERLAY_WIDTH_MIN: f64 = 340.0;
+/// 浮窗最小高度（= 建窗 `min_inner_size` 高 280）。
+const OVERLAY_MIN_HEIGHT: f64 = 280.0;
 /// 悬浮球边长（逻辑像素，对齐参考端 FloatingBall 小载体）。
 /// 悬浮球右侧停靠留白（逻辑像素；对齐浮窗 `logical_w - OVERLAY_WIDTH - 8.0` 的 8px 边距）。
 /// 目标进程默认值（对齐 Flutter `TargetAppConfig.targetProcessName`）。
@@ -281,12 +287,6 @@ pub async fn set_assistant_hotkey(
     if !enabled {
         return Ok(());
     }
-    // 2026-10-25 Beta 硬闸：资格未确认不注册热键（前端授权后由 syncAssistantConfigToRust
-    // 重新调用本命令完成注册）。返回 Ok 而非 Err——配置同步不应把「未授权」当失败。
-    if !crate::assistant_beta_gate::is_allowed() {
-        log::info!(target: "loy::assistant", "[beta] 资格未确认：跳过热键注册");
-        return Ok(());
-    }
     let combo = normalize_combo(&modifiers, &key)?;
     // Pressed 触发一次（key-up 不重复触发，对齐 RegisterHotKey WM_HOTKEY 语义）。
     // 2026-10-13 用户口径「快捷键应该只截图不调起」：热键 = **仅单发截图**（对齐设置页
@@ -296,10 +296,6 @@ pub async fn set_assistant_hotkey(
     // 「结束对局」确认（stop_only）；扫描页启停按钮直调 toggleAssistantAutoLoop 不受影响。
     gs.on_shortcut(combo.as_str(), |app, _shortcut, event| {
         if event.state() == ShortcutState::Pressed {
-            // 2026-10-25 Beta 硬闸：撤销后残留的热键（注销失败/竞态）也不得触发截图链。
-            if !crate::assistant_beta_gate::is_allowed() {
-                return;
-            }
             // purpose=hotkey_shot（2026-10-13 用户口径「快捷键只截图不调起」第二段）：
             // 带 purpose 的帧被 lineupFlow 跳过（V50 既有语义）⇒ 热键帧不进首发识别管线、
             // 不推浮窗面板，仅落盘采样 + 广播；落盘文件名前缀 shot_（与自动会话帧区分）。
@@ -935,8 +931,10 @@ fn build_overlay_window(app: &AppHandle) -> Result<WebviewWindow, String> {
             (size.width as f64 / scale, size.height as f64 / scale)
         })
         .unwrap_or((1280.0, 800.0));
-    let height = OVERLAY_MIN_HEIGHT.max(logical_h - 16.0);
-    let x = (logical_w - OVERLAY_WIDTH - 8.0).max(0.0);
+    // ADR-436 D2：默认建窗采用横宽舒适尺寸（760×500），不再初始拉成全屏高；
+    // 右上角留少量边距，避开游戏顶部栏与右侧按钮，且用户可任意移动与斜向缩放。
+    let height = OVERLAY_HEIGHT_DEFAULT.min((logical_h - 16.0).max(OVERLAY_MIN_HEIGHT));
+    let x = (logical_w - OVERLAY_WIDTH - 24.0).max(8.0);
 
     WebviewWindowBuilder::new(app, OVERLAY_LABEL, WebviewUrl::App("overlay.html".into()))
         .title("战斗助手浮窗")
@@ -944,15 +942,13 @@ fn build_overlay_window(app: &AppHandle) -> Result<WebviewWindow, String> {
         .transparent(true)
         .always_on_top(true)
         .skip_taskbar(true)
-        // ADR-101 D2：可手动调整大小（对齐记录窗/对账窗体验，推翻 ADR-099 D2「不引入
-        // 手动 resize」）。边缘拖拽的真实机制 = Tauri 运行时挂的 TAURI_DRAG_RESIZE_BORDERS
-        // 子窗口（tauri-runtime-wry undecorated_resizing.rs），命中判定查父窗 WS_SIZEBOX
-        //（=WS_THICKFRAME）样式位——故 harden 严禁剥该位（HARDEN_STRIP_STYLE_MASK）。
-        // 2026-10-13 前 harden 连该位一起剥，浮窗/对账窗拖边从未生效；记录窗因 show 路径
-        // 漏跑 harden 侥幸可用（ADR-101 v1.1 实机复盘）。
+        // ADR-101 D2 + ADR-436 D1：可手动调整大小。
+        // 附记（ADR-436）：`.shadow(true)` + `nc_guard` 下 Tauri 拖缩子窗仅保顶边（only_top=true），
+        // 四边与四角斜向缩放由前端 8 向热区 + 右下角抓手走 `startResizeDragging` 承接。
         .resizable(true)
-        // 防拖到不可用的极小尺寸（内容区最小可读宽高）。
-        .min_inner_size(280.0, 160.0)
+        // 防拖到不可用的极小尺寸（宽度下限 340；高度保留 110 下限以支持「收起态」缩窗不吞游戏点击，
+        // 展开态最小舒适高 280 由前端持久化与恢复逻辑保证）。
+        .min_inner_size(OVERLAY_WIDTH_MIN, 110.0)
         // 2026-10-30 实验：透明无边框窗在本机出现「子窗齐全、窗口可见、屏幕零像素」。
         // 部分驱动/DWM 组合下 `shadow(false)` 会破坏透明窗合成 ⇒ 打开阴影（透传由
         // WebView2 透明背景保证，阴影只影响 DWM 边缘，不影响内部像素）。
@@ -970,7 +966,7 @@ fn build_overlay_window(app: &AppHandle) -> Result<WebviewWindow, String> {
         // （HUD 窗早有同样经验，见其 `.data_directory(hud_webview)`）。浮窗独立一份，互不牵连。
         .data_directory(crate::storage::data_dir().join("overlay_webview"))
         .inner_size(OVERLAY_WIDTH, height)
-        .position(x, 8.0)
+        .position(x, 110.0)
         // 关闭 OS 级拖放处理器，避免吞掉 webview 内 HTML5 拖放事件（Windows 必需，同主窗）
         .disable_drag_drop_handler()
         .build()
@@ -1005,10 +1001,6 @@ fn build_overlay_window(app: &AppHandle) -> Result<WebviewWindow, String> {
 /// 与前端 syncWindow 的隐藏结论互相覆盖 ⇒ 首发面板刚推即被隐藏（症状：点球后无首发纠正页）。
 #[tauri::command]
 pub async fn overlay_show(app: AppHandle, passive: Option<bool>) -> Result<(), String> {
-    // 2026-10-25 Beta 硬闸：未授权（撤销后残留推送/devtools 直调）一律不显示。
-    if !crate::assistant_beta_gate::is_allowed() {
-        return Err("内测资格未通过：浮窗不可显示".to_string());
-    }
     // ADR-223 D1 二次修订（2026-10-30）：`passive=true` = HUD 分散叠层档。
     // 叠层必须**整窗穿透**，交互由 `hud_hit` 的矩形轮询接管；若沿用默认路径，
     // 每次状态推送都会把穿透位清成可交互（历史上「HUD 挡一片、点不到游戏」的根因）。
@@ -1821,6 +1813,48 @@ pub async fn overlay_set_width(app: AppHandle, width: f64) -> Result<f64, String
     Ok(clamped)
 }
 
+/// 同时设定浮窗宽与高（ADR-436 D2：持久化宽+高恢复，支持用户斜向拖拽后的形态记忆）。
+///
+/// 同步更新 `SIZE_ARBITER` 基准与可选 `manual` 标志，避免本次程序性恢复触发误判，
+/// 且当 `manual=Some(true)` 时保持用户手拖尺寸不被自动量高链覆盖。
+#[tauri::command]
+pub async fn overlay_set_size(
+    app: AppHandle,
+    width: f64,
+    height: f64,
+    manual: Option<bool>,
+) -> Result<(f64, f64), String> {
+    let w = app
+        .get_webview_window(OVERLAY_LABEL)
+        .ok_or_else(|| "浮窗不存在".to_string())?;
+    let max_h = w
+        .current_monitor()
+        .ok()
+        .flatten()
+        .map(|m| (m.size().height as f64 / m.scale_factor()) - 16.0)
+        .unwrap_or(1000.0)
+        .max(OVERLAY_MIN_HEIGHT);
+    let clamped_w = width.clamp(OVERLAY_WIDTH_MIN, OVERLAY_WIDTH_MAX);
+    // 允许收起态缩到 110px 不吞游戏点击（展开态由前端传 ≥ OVERLAY_MIN_HEIGHT）。
+    let clamped_h = height.clamp(110.0, max_h);
+    {
+        let mut st = SIZE_ARBITER.lock().unwrap();
+        st.width = clamped_w;
+        if let Some(m) = manual {
+            st.auto = !m;
+        }
+        st.last_auto = Some((clamped_w, clamped_h));
+    }
+    w.set_size(tauri::LogicalSize::new(clamped_w, clamped_h))
+        .map_err(|e| format!("调整浮窗尺寸失败: {e}"))?;
+    keep_overlay_on_screen(&w, clamped_w);
+    harden_window_frame(OVERLAY_LABEL, &w);
+    if let Some(m) = manual {
+        let _ = w.emit(EV_SIZE_MODE, serde_json::json!({ "auto": !m }));
+    }
+    Ok((clamped_w, clamped_h))
+}
+
 /// 浮窗 `Resized` 仲裁入口（`lib.rs` 的 `on_window_event` 转发；ADR-101 D1）。
 /// 判为用户拖拽 → 自动量高停用 + 广播 [`EV_SIZE_MODE`]（前端据此放开内部分区上限、
 /// 显示「恢复自适应」按钮）。
@@ -1946,9 +1980,6 @@ pub async fn overlay_request_focus(app: AppHandle) -> Result<(), String> {
 /// `{"state":"error","message":...}` / `{"state":"lead_analysis","analysisText":...}`。
 #[tauri::command]
 pub async fn overlay_show_lineup_panel(app: AppHandle, json: String) -> Result<(), String> {
-    if !crate::assistant_beta_gate::is_allowed() {
-        return Err("内测资格未通过：首发面板不可显示".to_string());
-    }
     deliver(&app, EV_LINEUP_SHOW, serde_json::json!({ "json": json }));
     Ok(())
 }
@@ -1963,9 +1994,6 @@ pub async fn overlay_hide_lineup_panel(app: AppHandle) -> Result<(), String> {
 /// 显示谁先手弹窗（对齐 `showWhoFirstPanel`：载荷 = `{myMayDie,enemyMayDie}` 击杀预判）。
 #[tauri::command]
 pub async fn overlay_show_who_first_panel(app: AppHandle, json: String) -> Result<(), String> {
-    if !crate::assistant_beta_gate::is_allowed() {
-        return Err("内测资格未通过：先手面板不可显示".to_string());
-    }
     deliver(&app, EV_WHO_FIRST_SHOW, serde_json::json!({ "json": json }));
     Ok(())
 }
@@ -2100,10 +2128,6 @@ const HUD_MARGIN: i32 = 8;
 /// 显示（首次则创建）**敌方技能池**独立小窗，并按标定锚点贴到敌方血条右侧。
 #[tauri::command]
 pub async fn hud_window_show(app: AppHandle) -> Result<(), String> {
-    // 与 `overlay_show` 同闸（此前本路径漏闸，属显示入口不统一）
-    if !crate::assistant_beta_gate::is_allowed() {
-        return Err("内测资格未通过：技能池窗不可显示".to_string());
-    }
     if let Some(w) = app.get_webview_window(HUD_LABEL) {
         position_hud_window(&app, &w);
         show_overlay_window(&w);

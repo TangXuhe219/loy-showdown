@@ -9,7 +9,8 @@ package com.loyshowdown.core.common.platform
  *
  * 能力语义 =「平台 / 构建是否提供该功能面」，**不是**「是否已授权」——
  * 权限行必须在未授权时仍然可见（否则用户无从授权）；授权态由各设置项运行时自查。
- * 运行时资格门禁（内测 entitlement、登录态、debug 门禁）与能力声明互补，不互相替代。
+ * 运行时门禁（登录态、debug 门禁）与能力声明互补，不互相替代。
+ * ADR-438 D1（2026-12-01）：内测资格（beta entitlement）语义已退役，`BetaApply` 能力项删除。
  */
 enum class PlatformCapability {
     /** VPN 授权通道（`VpnService.prepare`）。消费者：设置「助手与权限」页本地识别服务开关。 */
@@ -30,8 +31,6 @@ enum class PlatformCapability {
     /** 应用内检查更新（`ServerApi.checkUpdate`，APK 强更 + 数据热更）。消费者：设置一级页「检查更新」行。 */
     NativeUpdate,
 
-    /** Beta 内测准入（entitlement）。消费者：设置「助手与权限」页无资格状态行（申请入口只在 Showdown 首页，CORR-UI-013）。 */
-    BetaApply,
 }
 
 /** 平台能力表单一真相源：设置项声明能力，渲染器统一过滤（审计 §8「每项有消费者 / 平台声明」）。 */

@@ -20,8 +20,6 @@ import com.loyshowdown.app.MainActivity
 import com.loyshowdown.app.R
 import com.loyshowdown.app.capture.ProtocolCaptureProbe
 import com.loyshowdown.app.data.AssistantPowerStore
-import com.loyshowdown.app.data.CapabilityGate
-import com.loyshowdown.app.ui.components.openBetaApplyPage
 import com.loyshowdown.app.ui.components.readAssistantGate
 import com.loyshowdown.core.ui.theme.LoyShowdownTheme
 import com.loyshowdown.feature.battleui.contract.FloatingBallController
@@ -37,8 +35,9 @@ import javax.inject.Inject
  * 四种入口态（打开时按实时状态决定）：
  * - 已开启 → 关闭确认（点击确认才停 VPN + 悬浮球）；
  * - 未开启且权限齐备 → 开启确认（本应用 → 系统 VPN 授权）；
- * - 权限缺失 → 引导到完整权限检查页；
- * - 无内测资格 → 引导申请。
+ * - 权限缺失 → 引导到完整权限检查页。
+ *
+ * ADR-438 D1（2026-12-01）：无内测资格态（原 BETA 分支）已删除——助手为平台能力，恒可用。
  *
  * 实现为透明 Activity + Compose AlertDialog；从通知栏点击时表现为居中确认窗，
  * 不整页切走 App。
@@ -89,10 +88,8 @@ class AssistantVpnToggleActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         cardManager.start()
-        val beta = CapabilityGate.isAllowed()
-        val gate = readAssistantGate(this, beta, controller)
+        val gate = readAssistantGate(this, controller)
         mode = when {
-            !beta -> ToggleMode.BETA
             // 实机 2026-11-02：判据改成**服务真实在不在**（ActivityManager），不再读内存状态位
             // ——状态位脱节时会误判成「只关球」，于是 STOP_BALL 分支把 VPN 落下（用户看到
             // 「提示已关闭」但 VPN 仍常驻）。
@@ -204,26 +201,6 @@ class AssistantVpnToggleActivity : ComponentActivity() {
                         },
                     )
 
-                    ToggleMode.BETA -> AlertDialog(
-                        onDismissRequest = dismiss,
-                        title = { Text(stringResource(R.string.assistant_notification_beta_title)) },
-                        text = { Text(stringResource(R.string.assistant_notification_beta_body)) },
-                        confirmButton = {
-                            TextButton(
-                                onClick = {
-                                    openBetaApplyPage(this@AssistantVpnToggleActivity)
-                                    finish()
-                                },
-                            ) {
-                                Text(stringResource(R.string.assistant_notification_beta_ok))
-                            }
-                        },
-                        dismissButton = {
-                            TextButton(onClick = dismiss) {
-                                Text(stringResource(R.string.assistant_notification_cancel))
-                            }
-                        },
-                    )
                 }
             }
         }
@@ -291,5 +268,5 @@ class AssistantVpnToggleActivity : ComponentActivity() {
         finish()
     }
 
-    private enum class ToggleMode { ENABLE, STOP, STOP_BALL, MISSING, BETA }
+    private enum class ToggleMode { ENABLE, STOP, STOP_BALL, MISSING }
 }

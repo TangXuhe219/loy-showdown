@@ -80,6 +80,34 @@ unsafe impl Send for SendState {}
 
 static POOL: Mutex<Option<SendState>> = Mutex::new(None);
 
+/// 「画面识别」总开关（ADR-437 · 2026-12-01）。
+///
+/// `false` = 纯协议模式：本模块与 xcap 兜底路径一律拒绝取帧，且开关关闭的同一调用内
+/// 释放常驻帧池——`GraphicsCaptureSession` 随 `PoolState` 析构而关闭，Windows 11 沿被
+/// 采集窗口外沿画的**黄色「正在被采集」边框**随之消失。
+///
+/// 为什么闸设在这里（而不是只在前端）：WGC 采集入口分散在帧池 / xcap 兜底 / ROI 直采 /
+/// 脉冲 watcher 四五条链，前端拦不干净（任何一条漏网都会把黄框重新点亮）。本模块是所有
+/// 帧池路径的唯一收口点，xcap 兜底由 `lib.rs::capture_frame_pool_first` 同口径拦截（L1-016）。
+static VISION_CAPTURE_ENABLED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(true);
+
+/// 当前是否允许读取游戏画面（缺省 true；设置页「画面识别」开关写入）。
+pub fn vision_capture_enabled() -> bool {
+    VISION_CAPTURE_ENABLED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// 设置画面识别总开关；关闭时立即释放采集会话（黄框随会话关闭消失）。
+///
+/// 注意：这里**不能**在持有 `POOL` 锁的路径里调用（`invalidate` 会再取同一把锁）——
+/// 当前调用方只有设置命令与启动初始化，均在锁外。
+pub fn set_vision_capture_enabled(enabled: bool) {
+    VISION_CAPTURE_ENABLED.store(enabled, std::sync::atomic::Ordering::Relaxed);
+    if !enabled {
+        invalidate();
+    }
+}
+
 fn create_d3d_device() -> Result<ID3D11Device, String> {
     unsafe {
         let mut device = None;
@@ -241,6 +269,10 @@ const NEW_FRAME_SETTLE_MS: u64 = 30;
 /// 「立即排空缓冲取最新 + 30ms 稳定窗等更新帧」：活跃窗口 ~40ms 内返回当帧；
 /// 停渲染窗口回落已缓冲帧（与旧行为一致，不再更差）；延迟对短命横幅友好。
 pub fn capture_latest(hwnd: HWND, wait_ms: u32) -> Option<(Vec<u8>, u32, u32)> {
+    // ADR-437：画面识别关闭时连池都不建（建池 = 开 WGC 会话 = 点亮黄框）。
+    if !vision_capture_enabled() {
+        return None;
+    }
     let mut guard = POOL.lock().ok()?;
     if !ensure_pool_locked(&mut guard, hwnd) {
         return None;
@@ -362,6 +394,10 @@ pub fn capture_rois_latest(
     wait_ms: u32,
     rois: &[PxRect],
 ) -> Option<(u32, u32, Vec<Option<xcap::image::RgbImage>>)> {
+    // ADR-437：画面识别关闭 → 不取帧（调用方按「本帧无图」降级，不建池）。
+    if !vision_capture_enabled() {
+        return None;
+    }
     let mut guard = POOL.lock().ok()?;
     if !ensure_pool_locked(&mut guard, hwnd) {
         return None;

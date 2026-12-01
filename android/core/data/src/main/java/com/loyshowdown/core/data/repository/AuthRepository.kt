@@ -509,15 +509,13 @@ class AuthRepository @Inject constructor(
      *
      * ## 为什么需要
      * ADR-385 薄壳后登录发生在 WebView 的 web-app 里（token 存 WebView localStorage），
-     * 原生 [AuthRepository] 完全不知情 ⇒ `sessionFlow` 恒 null ⇒
-     * `BetaEntitlementManager.observeSession` 从不触发 `refresh()` ⇒ `CapabilityGate`
-     * 永远 fail-closed。实机 2026-11-25：admin 账号（tangxuhe）登录后仍被判「无内测资格」，
-     * logcat 只有「缓存播种 allowed=false」而无任何 `refresh()` 分支日志（那三分支必打）。
+     * 原生 [AuthRepository] 完全不知情 ⇒ `sessionFlow` 恒 null，原生会话与 Web 不一致
+     *（实机 2026-11-25：admin 账号登录后原生仍视为未登录）。ADR-438 D1 起助手本体已与
+     * 账号解耦，本方法只保证登录态一致（云增强 / 队伍同步等仍依赖会话）。
      *
      * ## 实际实现效果
      * 落 `accessToken`/`refreshToken`/`sessionJson` 三键（与 [login] 同一套持久化），
-     * 并发布 `_sessionFlow`——既有 `observeSession → refresh() → CapabilityGate` 链路
-     * **自然生效**，不绕闸、不改门禁语义。会话 JSON 用 [parseSession] 同一校验
+     * 并发布 `_sessionFlow`，原生会话与 Web 保持一致。会话 JSON 用 [parseSession] 同一校验
      * （毒快照防护：account.id/username 缺失即拒绝，见 [localSession]）。
      *
      * ## 口径（L1-019）

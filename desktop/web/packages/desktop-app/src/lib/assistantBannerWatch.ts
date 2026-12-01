@@ -30,6 +30,7 @@ import {
   EV_VISION_KICK,
   getTargetProcessName,
   isTauri,
+  isVisionCaptureEnabled,
   visionWatchStart,
   visionWatchStop,
   type BannerPulseResult,
@@ -105,6 +106,8 @@ export interface BannerWatchDeps {
 let watchTimer: ReturnType<typeof setTimeout> | null = null;
 let tickInFlight = false;
 let currentDeps: BannerWatchDeps | null = null;
+/** ADR-437：纯协议模式日志一次性（poller 每帧 ensure 本通道，不能每帧刷）。 */
+let visionOffLogged = false;
 /** 当前档位间隔（默认 800；降频后 1200，新对局重启时复位）。 */
 let intervalMs = BANNER_WATCH_INTERVAL_MS;
 let slowCaptureStreak = 0;
@@ -136,6 +139,16 @@ let pulseWatcherCount = 0;
  *  非 Tauri 环境（纯浏览器 dev / node 冒烟）不挂定时器（capture_window 本就不可用，
  *  且残留定时器会拖住 node 冒烟进程退出）。 */
 export function startBannerWatch(deps: BannerWatchDeps): void {
+  // ADR-437：纯协议模式不启动横幅通道（否则每轮脉冲都被 Rust 闸拒，纯刷错误日志）。
+  // 一次会话只留一条日志（poller 每帧 ensure，不能每帧刷）。
+  if (!isVisionCaptureEnabled()) {
+    if (!visionOffLogged) {
+      visionOffLogged = true;
+      diagLog('banner', '横幅监听未启动：画面识别已关闭（纯协议模式）');
+    }
+    return;
+  }
+  visionOffLogged = false;
   const restart = currentDeps === null;
   currentDeps = deps;
   if (restart) {
@@ -191,6 +204,12 @@ function schedule(delayMs: number): void {
 async function tick(): Promise<void> {
   const deps = currentDeps;
   if (deps === null) return; // 已停止
+  // ADR-437：运行中关闭画面识别 → 整条通道停止（含 Rust watcher 退订）。
+  if (!isVisionCaptureEnabled()) {
+    diagLog('banner', '横幅监听停止：画面识别已关闭（纯协议模式）');
+    stopBannerWatch();
+    return;
+  }
   if (tickInFlight) {
     schedule(intervalMs); // 上一轮未收敛：让位重排（对齐主轮询防重链语义）
     return;

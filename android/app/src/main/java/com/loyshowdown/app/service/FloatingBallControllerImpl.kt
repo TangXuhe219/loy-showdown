@@ -33,11 +33,7 @@ class FloatingBallControllerImpl @Inject constructor(
     override var onStopRequested: (() -> Unit)? = null
 
     override fun start(context: Context) {
-        // 2026-10-25 Beta 启动闸：未确认内测资格不拉起悬浮助手（fail-closed）。
-        if (!com.loyshowdown.app.data.CapabilityGate.isAllowed()) {
-            android.util.Log.i("LoyBeta", "FloatingBallController.start: 无内测资格，忽略")
-            return
-        }
+        // ADR-438 D1：悬浮助手是平台能力，恒可用（资格闸已退役）。
         context.startForegroundService(buildIntent(context))
     }
 
@@ -51,11 +47,7 @@ class FloatingBallControllerImpl @Inject constructor(
      * 返回的 ServiceConnection 供调用方持有；调用方负责在适当时机 unbindService。
      */
     override fun startWithBattleData(context: Context, battleContextExtras: android.os.Bundle) {
-        // 2026-10-25 Beta 启动闸：同 [start]（对局带入路径也不得绕过）。
-        if (!com.loyshowdown.app.data.CapabilityGate.isAllowed()) {
-            android.util.Log.i("LoyBeta", "FloatingBallController.startWithBattleData: 无内测资格，忽略")
-            return
-        }
+        // ADR-438 D1：同 [start]，对局带入路径也恒可用（资格闸已退役）。
         val intent = buildIntent(context).apply {
             putExtras(battleContextExtras)
         }
@@ -115,9 +107,6 @@ class FloatingBallControllerImpl @Inject constructor(
     }
 
     // ── B3（2026-10-27 · ADR-201 D2）：权限页「唯一真源」实现 ──
-
-    /** 能力资格（转发 app 壳 CapabilityGate，fail-closed）。 */
-    override fun isCapabilityAllowed(): Boolean = com.loyshowdown.app.data.CapabilityGate.isAllowed()
 
     /**
      * VPN 采集授权（读缓存；**不再调 `VpnService.prepare()`**）。

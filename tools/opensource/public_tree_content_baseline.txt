@@ -311,3 +311,9 @@ tools/visual_event_chain_pc/stage4_reconcile.py
 tools/visual_event_chain_pc/tests_chain.py
 tools/win_probe.py
 tools/win_probe_win32.py
+
+# 2026-12-01 ADR-436 批：append-only 纠偏台账首次入库即触发（历史条目协议号 0x130b/0x1322/0x1316/0x132c/0x1002 等，记录性引用）
+docs/corrections/corrections_ui.md
+
+# 2026-12-01 ADR-438 批：识别域纠偏台账首次入库即触发（历史条目协议号/禁词为记录性引用，文件含 5c356225e 前的 beta 链路史）
+docs/corrections/corrections_recognition_core.md

@@ -66,9 +66,7 @@ android {
         versionCode = 51
         versionName = "1.0.33"
 
-        // 悬浮助手尚未通过测试：发布版隐藏全部相关 UI（采集/悬浮服务代码保留但不暴露入口）。
-        // debug 覆盖为 true，供内部测试；probe/harvest 继承 debug。
-        buildConfigField("boolean", "ENABLE_FLOATING_ASSISTANT", "false")
+        // ADR-438 D3（2026-12-01）：悬浮助手入口开关已删除（发布版恒展示，与 debug 一致）。
 
         // 2026-11-30（ADR-431）：羁绊排行采集已迁出主应用（洛克监控 app），
         // 主应用不再有采集服务 / 开关 / 上传配置 / 开发者卡。
@@ -114,8 +112,7 @@ android {
             )
         }
         debug {
-            // 内部测试保留悬浮助手入口；发布版 defaultConfig 为 false（ADR-385）。
-            buildConfigField("boolean", "ENABLE_FLOATING_ASSISTANT", "true")
+            // ADR-438 D3：悬浮助手入口不再有构建开关（发布/调试行为一致）。
         }
         /**
          * ADR-297 探针专用构建（**非发布变体**）：debug 行为 + **release 签名**。

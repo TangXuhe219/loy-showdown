@@ -90,8 +90,7 @@ fun FloatingBattleTestScreen(
     var usageAccessGranted by remember { mutableStateOf(hasUsageAccess(context)) }
     var serviceRunning by remember { mutableStateOf(isServiceRunning(context, floatingBallController)) }
 
-    // ── B3（ADR-201 D2）：权限页补齐三行——使用资格 / VPN 授权 / 通知权限 ──
-    var capabilityAllowed by remember { mutableStateOf(floatingBallController.isCapabilityAllowed()) }
+    // ── B3（ADR-201 D2）：权限页补齐 VPN 授权 / 通知权限（ADR-438 D1：使用资格闸已退役）──
     var vpnConsentGranted by remember { mutableStateOf(floatingBallController.isVpnConsentGranted(context)) }
     var notificationsEnabled by remember { mutableStateOf(areNotificationsEnabled(context)) }
     // VPN 授权：VpnService.prepare 返回 Intent 时弹系统确认窗，onActivityResult 后刷新状态。
@@ -115,7 +114,7 @@ fun FloatingBattleTestScreen(
             }
         }
         startPolling = false
-        snackbarHostState.showSnackbar("启动未完成：请检查悬浮窗权限或使用资格")
+        snackbarHostState.showSnackbar("启动未完成：请检查悬浮窗权限")
     }
 
     // ── 无障碍截屏后端（唯一截图后端；API 30+ 支持 takeScreenshot）──
@@ -141,8 +140,7 @@ fun FloatingBattleTestScreen(
                 serviceRunning = isServiceRunning(context, floatingBallController)
                 // 无障碍截屏后端状态同步（实时查询服务实例绑定态；从系统设置页开启/关闭后返回即刷新）
                 a11yCaptureEnabled = floatingBallController.isAccessibilityCaptureAvailable()
-                // B3：新增三行状态同步（资格缓存刷新 / 从系统 VPN、通知设置页返回）
-                capabilityAllowed = floatingBallController.isCapabilityAllowed()
+                // B3：状态同步（从系统 VPN、通知设置页返回）
                 vpnConsentGranted = floatingBallController.isVpnConsentGranted(context)
                 notificationsEnabled = areNotificationsEnabled(context)
             }
@@ -189,22 +187,10 @@ fun FloatingBattleTestScreen(
                     lineHeight = 18.sp,
                 )
                 Spacer(Modifier.height(Tokens.Spacing.Sm))
-                // B3（ADR-201 D2）：权限页成为唯一权限真源——补「准入 / 协议真值 / 通知」三段。
-                StepGroupLabel("准入")
-                StepItem(
-                    index = 1,
-                    title = "使用资格",
-                    granted = capabilityAllowed,
-                    statusText = if (capabilityAllowed) "已获资格" else "未获资格",
-                    actionText = "去申请",
-                    onAction = if (capabilityAllowed) null else {
-                        { navController.navigate("showdown") }
-                    },
-                )
-                HorizontalDivider(modifier = Modifier.padding(vertical = Tokens.Spacing.Sm))
+                // B3（ADR-201 D2）：权限页成为唯一权限真源——补「基础 / 协议真值 / 通知」三段。
                 StepGroupLabel("基础能力")
                 StepItem(
-                    index = 2,
+                    index = 1,
                     title = "获取悬浮窗权限",
                     granted = overlayGranted,
                     statusText = if (overlayGranted) "已授权" else "未授权",
@@ -215,7 +201,7 @@ fun FloatingBattleTestScreen(
                 // 无障碍截屏（唯一截图后端）：一次开启永久有效，悬浮球截图零授权弹窗。
                 StepGroupLabel("视觉增强（推荐）")
                 StepItem(
-                    index = 3,
+                    index = 2,
                     title = "无障碍截屏",
                     granted = a11yCaptureEnabled,
                     statusText = when {
@@ -231,16 +217,16 @@ fun FloatingBattleTestScreen(
                 HorizontalDivider(modifier = Modifier.padding(vertical = Tokens.Spacing.Sm))
                 StepGroupLabel("协议真值")
                 StepItem(
-                    index = 4,
+                    index = 3,
                     title = "VPN 采集授权",
                     granted = vpnConsentGranted,
-                    statusText = when {
-                        vpnConsentGranted -> "已授权（授权一次持久）"
-                        !capabilityAllowed -> "需先获得使用资格"
-                        else -> "未授权（回合/血量/技能真值需要）"
+                    statusText = if (vpnConsentGranted) {
+                        "已授权（授权一次持久）"
+                    } else {
+                        "未授权（回合/血量/技能真值需要）"
                     },
                     actionText = "去授权",
-                    onAction = if (vpnConsentGranted || !capabilityAllowed) null else {
+                    onAction = if (vpnConsentGranted) null else {
                         {
                             runCatching {
                                 VpnService.prepare(context)?.let { intent -> vpnConsentLauncher.launch(intent) }
@@ -251,7 +237,7 @@ fun FloatingBattleTestScreen(
                 HorizontalDivider(modifier = Modifier.padding(vertical = Tokens.Spacing.Sm))
                 StepGroupLabel("自动化（可选）")
                 StepItem(
-                    index = 5,
+                    index = 4,
                     title = "使用情况访问",
                     granted = usageAccessGranted,
                     statusText = if (usageAccessGranted) "已授权" else "未授权",
@@ -332,24 +318,15 @@ fun FloatingBattleTestScreen(
 
             // ── 控制卡：真实启停悬浮球服务（对齐 Flutter _buildControlButtons）──
             FloatingTestCard(title = "控制") {
-                if (!capabilityAllowed) {
-                    Text(
-                        text = "未获使用资格：启动不可用。请回首页申请资格。",
-                        fontSize = Tokens.Text.CaptionSize,
-                        color = LoyThemeColors.Warning,
-                        lineHeight = 18.sp,
-                        modifier = Modifier.padding(bottom = Tokens.Spacing.Sm),
-                    )
-                }
                 Row(horizontalArrangement = Arrangement.spacedBy(Tokens.Spacing.Sm)) {
                     Button(
                         onClick = {
                             // B3（ADR-201 D2）启停结果化：不再乐观置 true，以真实服务回写为准
-                            //（最长 8s 轮询；无资格/缺悬浮窗权限时给出失败提示）。
+                            //（最长 8s 轮询；缺悬浮窗权限时给出失败提示）。
                             floatingBallController.start(context)
                             startPolling = true
                         },
-                        enabled = !serviceRunning && !startPolling && capabilityAllowed,
+                        enabled = !serviceRunning && !startPolling,
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(Tokens.Radius.Pill),
                         colors = ButtonDefaults.buttonColors(

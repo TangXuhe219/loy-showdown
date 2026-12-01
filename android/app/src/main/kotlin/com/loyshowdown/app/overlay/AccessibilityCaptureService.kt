@@ -66,6 +66,9 @@ class AccessibilityCaptureService : AccessibilityService() {
          */
         fun takeScreenshot(callback: (Bitmap?) -> Unit): Boolean {
             val service = instance ?: return false
+            // ADR-437：画面识别关闭 = 纯协议模式，无障碍截屏后端同口径拒绝受理
+            // （返回 false 让调用方按「本帧不可用」降级，不回落投影、不点亮系统提示）。
+            if (!VisionCapturePrefs.isEnabled(service)) return false
             return service.capture(callback)
         }
 

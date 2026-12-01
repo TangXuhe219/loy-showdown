@@ -887,6 +887,8 @@ class FloatingBallService : Service() {
      * （轮询下一轮重试，不触发授权弹窗打扰用户）。
      */
     private fun captureScreenAuto(): Boolean {
+        // ADR-437：画面识别关闭 = 纯协议模式——自动轮询不截图、不碰授权（静默降级）。
+        if (!VisionCapturePrefs.isEnabled(this)) return false
         if (tryAccessibilityBackend(manual = false)) {
             trackScanTrigger(manual = false)
             return true
@@ -950,6 +952,9 @@ class FloatingBallService : Service() {
                     "error=${probe.error ?: "无"}",
             )
             appendLine("面板形态=${battleOverlayWindow?.currentPanelForm() ?: "未创建"}")
+            // ADR-437：纯协议模式下用户反馈常问「为什么没有横幅识别」——诊断摘要带上状态。
+            // 注：本行在 `buildString { }` 内，`this` 是 StringBuilder，必须显式指向 Service。
+            appendLine("画面识别=${if (VisionCapturePrefs.isEnabled(this@FloatingBallService)) "开" else "关（纯协议模式，不读屏）"}")
         }
     }
 
@@ -2074,6 +2079,13 @@ class FloatingBallService : Service() {
      * 2. 未开启无障碍 → 走 MediaProjection 投影：已授权直接截屏；未授权拉起授权。
      */
     fun captureScreen() {
+        // ADR-437：画面识别关闭 = 纯协议模式——手动点球也不截图、不拉投影授权窗，
+        // 只轻提示去设置开启（否则 a11y 被闸后仍会走投影分支重新点亮系统提示）。
+        if (!VisionCapturePrefs.isEnabled(this)) {
+            android.util.Log.i("LoyFloating", "captureScreen: 画面识别已关闭（纯协议模式），本帧跳过")
+            showBriefNote("画面识别已关闭：到「设置 → 助手与权限」开启后再试")
+            return
+        }
         android.util.Log.i(
             "LoyFloating",
             "captureScreen: a11y=${AccessibilityCaptureService.isAvailable} projAuth=${screenCaptureManager.isAuthorized}"

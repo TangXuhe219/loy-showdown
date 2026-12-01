@@ -38,8 +38,10 @@ import { initTeamPersistence } from './lib/tauriTeamPersistence';
 // 批10B-5（2026-09-10）：助手域后台常驻挂载（自动循环热键 toggle 监听 + 模板热更首触发 +
 // 浮窗确认纠正帧 relay + 样本贡献器单例）。原先仅 /assistant/scan 页挂载，冷启动未访问
 // 扫描页时热键 toggle 广播丢失；本挂载在 9C 播种门完成后执行，不改变 render 门时序。
-// 2026-10-25 Beta 启动闸：改为经 `startBetaGate` 确认 entitlement 后再启动（不再无条件挂载）。
-import { startBetaGate } from './lib/betaGate';
+// 2026-12-01（ADR-438 D1）：beta 闸退役 ⇒ 后台服务恢复**无条件**挂载（助手 = 平台能力，
+// 离线可用）；开发者模式（ADR-323）改由 `startDevGate` 单独播种。
+import { startAssistantBackgroundServices } from './lib/assistantBackgroundBoot';
+import { startDevGate } from './lib/devGate';
 import { installTauriThemeIO } from './lib/tauriThemeIO';
 import { installScanImageBridge } from './lib/scanImageBridge';
 // W8 G2（2026-09-08）：ToastProvider 挂根（对齐 web main.tsx:35）。此前仅 SettingsPage 等页
@@ -63,9 +65,10 @@ void Promise.all([initTeamPersistence(), initAssistantPersistence()]).finally(()
   // web-app 只持接口，浏览器态不注册 → 扫图入口按「不支持」隐藏，L1-012）。
   installScanImageBridge();
   startServerHealthMonitor();
-  // 2026-10-25 Beta 启动闸：先查 entitlement，通过才启动后台服务（幂等，非 Tauri 空操作）；
-  // 不阻塞渲染——gate 内部异步查询，未确认期间助手能力保持关闭（Rust 侧 fail-closed）。
-  startBetaGate();
+  // 2026-12-01（ADR-438 D1）：助手后台服务无条件启动（不再有 beta 资格门）；
+  // 开发者模式（ADR-323）按账号角色单独下发，离线一律关闭。
+  startAssistantBackgroundServices();
+  startDevGate();
   createRoot(root).render(
     // W19/Q2（2026-09-09）：恢复 StrictMode（双开回归通过，带两条前置）。
     // 历史：W4 关闭是因为开发态 effect 双调用让对局 WS 连两断一，命中当时 referee 的

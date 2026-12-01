@@ -13,7 +13,12 @@
  *
  * 纪律：本模块**只产出样本**，绝不回写名单/形态/血量/回合等任何真值面（设计文档 §6）。
  */
-import { diagLog, isSampleContributionEnabled, isSamplePushEnabled } from './assistantCapture';
+import {
+  diagLog,
+  isSampleContributionEnabled,
+  isSamplePushEnabled,
+  isVisionCaptureEnabled,
+} from './assistantCapture';
 
 /** 单槽头像样本（元数据 + PNG base64；图像以裁剪后的实际像素为准）。 */
 export interface AvatarPatch {
@@ -75,9 +80,9 @@ export function markCalibrationFrameUploaded(
   }
 }
 
-/** 样本上传门禁是否开启（与既有管道同口径：本地开关 或 远端推送开关）。 */
+/** 样本上传门禁是否开启（与既有管道同口径：本地开关 或 远端推送开关；ADR-437 画面识别为总闸）。 */
 export function avatarSamplingEnabled(): boolean {
-  return isSampleContributionEnabled() || isSamplePushEnabled();
+  return isVisionCaptureEnabled() && (isSampleContributionEnabled() || isSamplePushEnabled());
 }
 
 /**

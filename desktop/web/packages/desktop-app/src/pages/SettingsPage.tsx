@@ -34,15 +34,28 @@ import {
   writeStarterInspectScope,
   isSampleContributionEnabled,
   setSampleContributionEnabled,
+  // ADR-437：画面识别总开关（Rust 单源；关闭 = 纯协议模式，释放 WGC 采集会话）
+  refreshVisionCaptureEnabled,
+  setVisionCaptureEnabled,
   diagLog,
   isTauri,
   // ADR-118 D5/D6：关闭主窗行为（本地键 + Rust 同步）与开机自启（真相源=注册表）
   getCloseBehavior,
   setCloseBehavior,
+  // ADR-436 D3：浮窗字号百分比（Rust 单源跨 profile 持久化 + 实时广播）
+  getOverlayFontScale,
+  setOverlayFontScale,
   type CloseBehavior,
   type HotkeySettings,
   type StarterInspectScope,
 } from '../lib/assistantCapture';
+import {
+  OVERLAY_FONT_SCALE_DEFAULT,
+  OVERLAY_FONT_SCALE_MAX,
+  OVERLAY_FONT_SCALE_MIN,
+  OVERLAY_FONT_SCALE_STEP,
+  previewMainFontPx,
+} from '../overlay/overlayFontScale';
 // W9/H2+H3：登录态与隐私/账号数据层复用 @web（与 web SettingsPage 同源照用）
 import { useAuthStore } from '@web/stores/authStore';
 import { useUiPreferencesStore } from '@web/stores/uiPreferencesStore';
@@ -81,8 +94,8 @@ import { clearReplays, getReplayCapMb, getReplayUsage, setReplayCapMb } from '@w
 // ADR-177 D4：记录模式（隐藏球窗 + 启动闸）；运行中禁止切换（先结束当前对局）。
 import { getAssistantAutoLoopState, setAssistantRecordMode } from '../lib/assistantAutoPoller';
 import { loadPanelForm, readPanelForm, readInteractModifier, subscribePanelForm, writePanelForm, writeInteractModifier, type PanelForm, type InteractModifier } from '../lib/assistantPanelForm';
-import { getBetaGateState, getDevModeState, onBetaGateChange, onDevModeChange } from '../lib/betaGate';
-import BetaAccessNotice from '../components/BetaAccessNotice';
+// 2026-12-01（ADR-438 D1/D2）：beta 闸退役，开发者模式改由 devGate 单点（ADR-323 保留）。
+import { readDevAllowed, subscribeDevAllowed } from '../lib/devGate';
 
 /**
  * 2026-10-28 用户口径（CORR-BETA-002）：截图热键冻结退化——协议全自动采集已无需手动
@@ -139,14 +152,11 @@ function SettingsContent() {
   const [replayClearOpen, setReplayClearOpen] = useState(false);
   // 2026-10-28 用户口径：用户不需要知道游戏进程名 ⇒ 设置页进程名输入已移除
   //（采集仍用 lib 内部默认值 NRC-Win64-Shipping，见 assistantCapture）。
-  // 2026-10-28 用户口径：内测闸——未获批时助手分区须有明显「未开通」提示（对齐 Android
-  // 仅 capabilityAllowed 渲染助手分区；null = 启动闸尚在核对，按未通过呈现，fail-closed）。
-  const [betaGate, setBetaGate] = useState<boolean | null>(getBetaGateState());
-  useEffect(() => onBetaGateChange(setBetaGate), []);
+  // ADR-438 D1（2026-12-01）：助手 = 平台能力，助手分区恒渲染（不再有内测资格门）。
   // ADR-323：开发者模式（服务端只对 admin/maintainer 置 true）。null/失败一律按未授权，
   // 两个调试入口在未授权时整行不渲染（普通用户看不到协议窗/视觉对账窗）。
-  const [devAllowed, setDevAllowed] = useState<boolean | null>(getDevModeState());
-  useEffect(() => onDevModeChange(setDevAllowed), []);
+  const [devAllowed, setDevAllowed] = useState<boolean | null>(readDevAllowed());
+  useEffect(() => subscribeDevAllowed(setDevAllowed), []);
   // ADR-351 P1（2026-11-17）：面板样式（IA 档位）切换随 Windows A 档（5page）下线删除——
   // B（三页）为唯一档；紧凑 HUD（C）入口 = 下方「面板形态」行（assistantPanelForm 单源）。
   // 旧存储键 `loyshowdown_desktop_assistant.overlay.ia` 废弃：存量 '5page' 不再读取、不迁移。
@@ -155,6 +165,10 @@ function SettingsContent() {
   const [recordModeBusy, setRecordModeBusy] = useState(false);
   // ADR-214：自动开局 / 手动开局（Rust 持久化；缺省自动。前端每次 0x3bc 现读现判，无需重启）。
   const [autoStartMode, setAutoStartModeState] = useState(true);
+  // ADR-437：画面识别总开关（Rust 持久化，缺省开）——关闭 = 纯协议模式，Rust 释放 WGC
+  // 采集会话（Windows 11 的黄色「正在被采集」边框消失）；协议采集/上报不受影响。
+  const [visionCapture, setVisionCaptureState] = useState(true);
+  const [visionCaptureBusy, setVisionCaptureBusy] = useState(false);
   /** PVE 野怪卡开关（只影响 PVE，不影响 PVP）。 */
   const [wildCardEnabled, setWildCardEnabledState] = useState(true);
   const [wildCardBusy, setWildCardBusy] = useState(false);
@@ -174,6 +188,22 @@ function SettingsContent() {
       un();
     };
   }, []);
+  // ADR-436 D3：浮窗字号百分比（80%~150%，默认 100%，叠加在按屏幕分辨率自适应的默认字号上）。
+  const [overlayFontScale, setOverlayFontScaleState] = useState<number>(OVERLAY_FONT_SCALE_DEFAULT);
+  useEffect(() => {
+    let alive = true;
+    void getOverlayFontScale().then((v) => {
+      if (alive) setOverlayFontScaleState(v);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const handleOverlayFontScaleChange = useCallback((next: number) => {
+    setOverlayFontScaleState(next);
+    void setOverlayFontScale(next);
+  }, []);
+
   // ADR-223：HUD 交互修饰键（按住临时接管点击；缺省 Alt）
   /** ADR-223 三次修订：原生 HUD 未开放时**整行不呈现**（用户 2026-10-30：新 UI 先不给用户）。 */
   const [hudNativeAllowed, setHudNativeAllowed] = useState(false);
@@ -406,6 +436,12 @@ function SettingsContent() {
       .catch(() => {});
   }, []);
 
+  // ADR-437：读取画面识别总开关（失败保持缺省 true——与 Rust 缺省同口径；
+  // 保存走 setVisionCaptureEnabled，Rust 落盘 + 执行侧立即生效）。
+  useEffect(() => {
+    void refreshVisionCaptureEnabled().then((enabled) => setVisionCaptureState(enabled));
+  }, []);
+
 
   // PVE 野怪卡开关（独立于 PVP）
   useEffect(() => {
@@ -552,7 +588,6 @@ function SettingsContent() {
     }
   };
 
-  /** B5：保存目标进程名（空输入按 assistantCapture 语义 = 恢复默认值）并同步 Rust（capture_window 参数源） */
   /** ADR-177 D4：切换记录模式（运行中禁止——先结束当前对局，避免切模式把会话打断）。 */
   const handleToggleRecordMode = async () => {
     if (getAssistantAutoLoopState().running) {
@@ -570,6 +605,32 @@ function SettingsContent() {
       toast(String(e), 'error');
     } finally {
       setRecordModeBusy(false);
+    }
+  };
+
+  /**
+   * ADR-437：切换画面识别总开关。
+   *
+   * 与记录模式不同**不做运行中拦截**：关闭时 Rust 立即释放采集会话，前端视觉链在下一拍
+   * 自行停止（横幅监听 / 轮询视觉段 / 后台取样各自有闸），协议链全程无感。失败必须把
+   * 错误抛给用户——静默失败会留下「设置显示已关、黄框还在」的假象（L1-019）。
+   */
+  const handleToggleVisionCapture = async () => {
+    if (visionCaptureBusy) return;
+    const next = !visionCapture;
+    setVisionCaptureBusy(true);
+    try {
+      const actual = await setVisionCaptureEnabled(next);
+      setVisionCaptureState(actual);
+      diagLog('vision', `画面识别 → ${actual ? '开（读屏识别可用）' : '关（纯协议模式，采集会话已释放）'}`);
+      toast(
+        t(actual ? 'win_assistant_vision_capture_on_toast' : 'win_assistant_vision_capture_off_toast'),
+        'success',
+      );
+    } catch (e) {
+      toast(t('win_assistant_vision_capture_fail', { message: String(e) }), 'error');
+    } finally {
+      setVisionCaptureBusy(false);
     }
   };
 
@@ -1148,13 +1209,7 @@ function SettingsContent() {
         <div style={{ fontSize: 15, fontWeight: 600, color: colors.text, marginBottom: spacing.md }}>
           {t('win_assistant_group')}
         </div>
-        {/* 2026-10-28 用户口径：未获批用户不得产生「已可用」错觉——闸未通过时在分区顶部
-            置明显未开通提示（Rust 侧能力启动点同样 fail-closed，下方开关实际不生效）。 */}
-        {betaGate !== true && (
-          <div style={{ marginBottom: spacing.md }}>
-            <BetaAccessNotice />
-          </div>
-        )}
+        {/* 2026-12-01（ADR-438 D1）：beta 资格提示已移除——助手分区恒渲染、能力恒可用。 */}
         {/* 2026-10-19 用户口径：启动顺序是助手可用的前置条件（已有用户不再走首次引导，设置页也须提示）。 */}
         <div
           data-testid="assistant_launch_order_hint"
@@ -1175,6 +1230,57 @@ function SettingsContent() {
             {t('win_assistant_launch_order_title')}
           </span>
           <span>{t('win_assistant_launch_order_short')}</span>
+        </div>
+        {/* ADR-437（2026-12-01）：画面识别总开关——关闭 = 纯协议模式。
+            用户口径：既有用户问「屏幕上黄黄的框是什么」——那是 Windows 11 对「窗口正在被
+            读取画面」的系统提示（不是本应用画的），关闭本项即释放采集会话，框当场消失；
+            顺带作为「不依赖画面识别」能力的独立验证入口（协议链全程不受影响）。 */}
+        <div
+          data-testid="assistant_vision_capture_row"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: spacing.md,
+            padding: '10px 0',
+            borderBottom: `1px solid ${colors.border}`,
+          }}
+        >
+          <span style={{ minWidth: 0 }}>
+            <span style={{ display: 'block', fontSize: 14, color: colors.text, fontWeight: 500 }}>
+              {t('win_assistant_vision_capture_title')}
+            </span>
+            <span
+              style={{ display: 'block', fontSize: 12, color: colors.textSecondary, marginTop: 2, lineHeight: 1.6 }}
+            >
+              {t(
+                visionCapture
+                  ? 'win_assistant_vision_capture_desc_on'
+                  : 'win_assistant_vision_capture_desc_off',
+              )}
+            </span>
+          </span>
+          <button
+            data-testid="assistant_vision_capture_toggle"
+            onClick={() => void handleToggleVisionCapture()}
+            disabled={visionCaptureBusy}
+            style={{
+              padding: '6px 16px',
+              borderRadius: borderRadius.round,
+              border: `1px solid ${visionCapture ? colors.primary : colors.border}`,
+              background: visionCapture ? colors.primarySoft : colors.surfaceSecondaryStrong,
+              color: visionCapture ? colors.primary : colors.textSecondary,
+              fontSize: 13,
+              cursor: visionCaptureBusy ? 'not-allowed' : 'pointer',
+              flexShrink: 0,
+            }}
+          >
+            {t(
+              visionCapture
+                ? 'win_assistant_vision_capture_action_on'
+                : 'win_assistant_vision_capture_action_off',
+            )}
+          </button>
         </div>
         {/* ADR-177 D4：记录模式（隐藏悬浮球 + 不启动局内识别；采集/上报照常） */}
         <div
@@ -1348,6 +1454,85 @@ function SettingsContent() {
           </button>
         </div>
         )}
+        {/* ADR-436 D3：浮窗字号滑块 + 百分比组合（默认按当前屏幕/游戏分辨率比例自适应） */}
+        <div
+          data-testid="assistant_overlay_font_scale_row"
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: spacing.xs,
+            padding: '10px 0',
+            borderBottom: `1px solid ${colors.border}`,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md }}>
+            <span style={{ minWidth: 0 }}>
+              <span style={{ display: 'block', fontSize: 14, color: colors.text, fontWeight: 500 }}>
+                战斗浮窗字号
+              </span>
+              <span style={{ display: 'block', fontSize: 12, color: colors.textSecondary, marginTop: 2 }}>
+                默认按屏幕分辨率自动贴合游戏字号；拖动滑块微调（主读数当前约{' '}
+                {previewMainFontPx(
+                  typeof window !== 'undefined' ? window.screen.height : 1080,
+                  overlayFontScale,
+                )}
+                px），改完立即生效。
+              </span>
+            </span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: spacing.xs, flexShrink: 0 }}>
+              <span
+                data-testid="assistant_overlay_font_scale_pct"
+                style={{
+                  minWidth: 44,
+                  textAlign: 'right',
+                  fontSize: 13,
+                  fontWeight: 700,
+                  color: colors.primary,
+                  fontVariantNumeric: 'tabular-nums',
+                }}
+              >
+                {overlayFontScale}%
+              </span>
+              {overlayFontScale !== OVERLAY_FONT_SCALE_DEFAULT && (
+                <button
+                  type="button"
+                  data-testid="assistant_overlay_font_scale_reset"
+                  onClick={() => handleOverlayFontScaleChange(OVERLAY_FONT_SCALE_DEFAULT)}
+                  style={{
+                    padding: '3px 10px',
+                    borderRadius: borderRadius.round,
+                    border: `1px solid ${colors.border}`,
+                    background: colors.surfaceSecondaryStrong,
+                    color: colors.textSecondary,
+                    fontSize: 12,
+                    cursor: 'pointer',
+                  }}
+                >
+                  重置
+                </button>
+              )}
+            </span>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: spacing.sm }}>
+            <span style={{ fontSize: 11, color: colors.textTertiary, fontVariantNumeric: 'tabular-nums' }}>
+              {OVERLAY_FONT_SCALE_MIN}%
+            </span>
+            <input
+              type="range"
+              data-testid="assistant_overlay_font_scale_slider"
+              aria-label="战斗浮窗字号百分比"
+              min={OVERLAY_FONT_SCALE_MIN}
+              max={OVERLAY_FONT_SCALE_MAX}
+              step={OVERLAY_FONT_SCALE_STEP}
+              value={overlayFontScale}
+              onChange={(e) => handleOverlayFontScaleChange(Number(e.target.value))}
+              style={{ flex: 1, accentColor: colors.primary, cursor: 'pointer' }}
+            />
+            <span style={{ fontSize: 11, color: colors.textTertiary, fontVariantNumeric: 'tabular-nums' }}>
+              {OVERLAY_FONT_SCALE_MAX}%
+            </span>
+          </div>
+        </div>
         {/* ADR-223：HUD 交互修饰键——HUD 平时整窗穿透（不挡游戏点击），按住该键临时接管交互 */}
         <div
           data-testid="assistant_hud_modifier_row"

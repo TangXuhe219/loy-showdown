@@ -7,22 +7,21 @@
  * 权限检查页」，我此前把三行权限内嵌进首页卡片是自作主张，且对无资格用户毫无意义
  * （他们要无障碍干什么）——已撤。
  *
- * ## 门禁分层（页面进入权 + 开关，都受门禁）
- * - **页面进入权**：`capabilityAllowed=false` 时本页只显示「需要内测资格」，**不渲染权限行**
- *   （没资格的人不该被引导去开无障碍/VPN）；
- * - **开关**：同门禁（首页卡片的 Switch），无资格点击弹轻提示。
+ * ## 页面语义（2026-12-01 · ADR-438 D1）
+ * 助手 = 平台能力，恒可用：原「无内测资格 ⇒ 只显示资格说明 + 申请入口」分支已删除
+ * （`capabilityAllowed` 恒 true 后是死分支）。本页只呈现权限检查本身。
  *
- * 实际实现效果：有资格时显示三项权限（悬浮窗 / 无障碍 / VPN 授权）+ 状态徽标 + 修复按钮，
- * 顶部给当前运行态（悬浮球 / 协议采集）；无资格时只给资格说明与申请入口。
+ * 实际实现效果：显示三项权限（悬浮窗 / 无障碍 / VPN 授权）+ 状态徽标 + 修复按钮，
+ * 顶部给当前运行态（悬浮球 / 协议采集）；无原生宿主时显式降级。
  *
- * ✅ 符合 L1-003（UI 仅渲染）、L1-019（无资格不假装可配）、L1-007/008（tokens）、
+ * ✅ 符合 L1-003（UI 仅渲染）、L1-019（无宿主不假装可配）、L1-007/008（tokens）、
  * L2-011（PermissionRow 复用共享组件）
  */
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { ChevronLeft } from 'lucide-react';
-import { colors, spacing, borderRadius, typography, useToast, HarmonyCard } from '@loyshowdown/shared-ui';
+import { colors, spacing, typography, useToast, HarmonyCard } from '@loyshowdown/shared-ui';
 import { assistantStatus, hostInvoke } from '../host/hostBridge';
 import type { AssistantStatus } from '@loyshowdown/host-contract';
 import { PermissionRow } from '../components/ui/PermissionRow';
@@ -92,35 +91,9 @@ export default function AssistantPermissionsPage() {
             {t('assistant_perm_unavailable')}
           </div>
         </HarmonyCard>
-      ) : !status.capabilityAllowed ? (
-        // ── 门禁：无资格 ⇒ 不渲染权限行 ──
-        <HarmonyCard style={{ padding: spacing.md }} data-testid="assistant_perm_no_beta">
-          <div style={{ ...typography.body, fontWeight: 600, color: colors.text, marginBottom: spacing.xs }}>
-            {t('home_assistant_no_beta')}
-          </div>
-          <div style={{ ...typography.bodySmall, color: colors.textSecondary, marginBottom: spacing.md }}>
-            {t('assistant_perm_no_beta_desc')}
-          </div>
-          <button
-            type="button"
-            onClick={() => navigate('/download')}
-            style={{
-              background: colors.primary,
-              color: '#fff',
-              border: 'none',
-              borderRadius: borderRadius.md,
-              padding: '8px 16px',
-              fontSize: 13,
-              cursor: 'pointer',
-            }}
-            data-testid="assistant_perm_go_beta"
-          >
-            {t('assistant_perm_go_beta')}
-          </button>
-        </HarmonyCard>
       ) : (
         <>
-          {/* 运行态摘要（有资格才有意义） */}
+          {/* 运行态摘要 */}
           <HarmonyCard style={{ padding: spacing.md, marginBottom: spacing.md }}>
             <div style={{ fontSize: 11, fontWeight: 700, color: colors.textSecondary, marginBottom: spacing.xs }}>
               {t('assistant_perm_status_title')}

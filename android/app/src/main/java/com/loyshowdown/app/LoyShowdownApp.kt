@@ -124,18 +124,14 @@ class LoyShowdownApp : Application(), ImageLoaderFactory {
         // Initialize Rust core (load native library)
         System.loadLibrary("loy_showdown_ffi")
         startupMark("loadLibrary", t0Ns)
-        // 2026-10-25 Beta 启动闸：先按本地缓存播种（7 天内已通过 = 离线放行），
-        // 再跟随登录态复查服务端（登录即查、登出即收回）。
-        // [ADR-378 D3] 播种保留同步：这是 fail-closed 闸，UI/Service 会同步读
-        // `CapabilityGate.isAllowed()`，不能等协程。
-        com.loyshowdown.app.data.CapabilityGate.seedFromCache(this)
-        startupMark("BetaGate", t0Ns)
+        // ADR-438 D1（2026-12-01）：beta 资格闸已整体退役（助手 = 平台能力，恒可用），
+        // 启动阶段不再需要同步播种任何资格缓存。
         // 2026-11-21（B54 二期 ANR 登记收口 · ADR-378 D3）：以下全部是「best-effort、
         // 不得阻断启动」的后台初始化。旧写法虽然都是 fire-and-forget，但
         // `EntryPointAccessors.fromApplication` 在**调用线程**构造 Hilt 单例
         //（OkHttp / Retrofit / ErrorReportService / EventTrack…）⇒ 主线程被网络栈类加载
         // 占掉约 0.47s（模拟器 StrictMode 实测：+379ms loadLibrary → +846ms ErrorReport）。
-        // 现统一派发到 startupScope(IO)：主线程只剩语言/主题订阅、loadLibrary 与 Beta 闸；
+        // 现统一派发到 startupScope(IO)：主线程只剩语言/主题订阅与 loadLibrary；
         // 各项失败静默、不阻断启动的语义零改动。
         startupScope.launch {
             installErrorReporting()

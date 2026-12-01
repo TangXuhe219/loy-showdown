@@ -844,13 +844,12 @@ pub(crate) fn unregister_hotkey(app: &AppHandle) {
 
 /// 注册（或重注册）开发者热键。**幂等**：先注销同名再注册，可安全重复调用。
 ///
-/// 必须在这两处 `unregister_all()` 之后重新调用，否则「在别处改一次热键/撤销授权」会让
-/// 开发者入口静默消失：`assistant_overlay::set_assistant_hotkey`、
-/// `assistant_beta_gate::assistant_set_beta_allowed` 的撤销分支。
+/// 必须在该处 `unregister_all()` 之后重新调用，否则「改一次热键」会让
+/// 开发者入口静默消失：`assistant_overlay::set_assistant_hotkey`。
 pub fn ensure_hotkey(app: &AppHandle) {
     let gs = app.global_shortcut();
     let _ = gs.unregister(DEV_HOTKEY);
-    // ADR-323：账号门禁未通过时不注册（beta 撤销分支/截图热键重设都会调用本函数，
+    // ADR-323：账号门禁未通过时不注册（截图热键重设会调用本函数，
     // 必须在这里收口，否则普通用户会被重新注册开发者热键）。
     if !crate::dev_gate::is_allowed() {
         return;

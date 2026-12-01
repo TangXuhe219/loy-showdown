@@ -4430,13 +4430,8 @@ fn status_dto() -> CaptureStatusDto {
 }
 
 /// 起采（幂等；句柄生命周期 = 进程级，重复调用不重开）。
-///
-/// 2026-10-25：命令入口加 Beta 硬闸（前端/设置页均可能调；未授权一律拒绝）。
 #[tauri::command]
 pub async fn assistant_protocol_capture_start(app: AppHandle) -> Result<CaptureStatusDto, String> {
-    if !crate::assistant_beta_gate::is_allowed() {
-        return Err("内测资格未通过：数据读取不可启动".to_string());
-    }
     start_impl(app).await?;
     Ok(status_dto())
 }
@@ -5355,12 +5350,6 @@ pub(crate) fn stop_for_exit() {    let sess = {
 ///   2026-09-18 用户裁定②；探测线程化 = xcap 枚举需抢 `XCAP_LOCK` 且启动期看门狗 /
 ///   前台检测在竞争，setup 不得等待）。
 pub(crate) fn autostart_at_setup(app: AppHandle) {
-    // 2026-10-25 Beta 硬闸：资格未确认（默认态）不自动起采。授予后由
-    // `assistant_beta_gate::assistant_set_beta_allowed(true)` 补启。
-    if !crate::assistant_beta_gate::is_allowed() {
-        log::info!(target: "loy::assistant", "[protocol-capture] 内测资格未确认：启动期不起采");
-        return;
-    }
     let probe_app = app.clone();
     std::thread::spawn(move || {
         let target = probe_app

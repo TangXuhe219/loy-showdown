@@ -64,12 +64,6 @@ interface FloatingBallController {
     // ── B3（2026-10-27 · ADR-201 D2）：权限页「唯一真源」所需查询/动作 ──
     // 默认实现保守（fail-closed / no-op），实现侧由 app 壳覆写转发真实状态。
 
-    /**
-     * 能力资格是否通过（fail-closed）。实现转发 app 壳 CapabilityGate；
-     * 权限检查页资格行据此显示「已获资格 / 去首页申请」并禁用启动按钮。
-     */
-    fun isCapabilityAllowed(): Boolean = false
-
     /** VPN 采集授权是否已授予（VpnService.prepare()==null 即已授权且持久）。 */
     fun isVpnConsentGranted(context: Context): Boolean = false
 

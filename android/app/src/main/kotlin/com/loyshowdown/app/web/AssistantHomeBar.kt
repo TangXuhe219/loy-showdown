@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
-import android.view.View
 import android.widget.CompoundButton
 import android.widget.LinearLayout
 import android.widget.Switch
@@ -24,13 +23,12 @@ import com.loyshowdown.core.ui.theme.Tokens
  * 形态（2026-11-27 用户反馈「顶部通栏太突兀，应该在页面内部」）：
  * - 视觉上按**页面内容卡片**渲染：圆角 + 左右/上下留白 + 表面色 + 1dp 描边，
  *   与首页文章/对局卡同风格（令牌取 `Tokens.Colors.Surface` / `Radius.Card` / `Divider`）；
- * - **无内测资格整卡不渲染**（用户 2026-11-25 口径「没有资格的要权限检查看什么」的延伸：
- *   没有资格就不该占首屏），普通用户零打扰；
+ * - 整卡恒渲染（ADR-438 D1：助手是平台能力，无资格闸），普通用户零打扰；
  * - 技术仍是原生（离线/不漂移不变），只是外观融入内容流。
  *
  * 口径（与 HostBridgeV1 同一实现，禁止双份逻辑）：
- * - 开/关都走 [HostBridgeV1.setAssistantEnabledNative]（门禁 CapabilityGate fail-closed）；
- * - 状态显示与 `assistantStatus` 同源（running / vpnRunning / powerIntent / capabilityAllowed）；
+ * - 开/关都走 [HostBridgeV1.setAssistantEnabledNative]（ADR-438 D1：无资格闸）；
+ * - 状态显示与 `assistantStatus` 同源（running / vpnRunning / powerIntent）；
  * - 权限入口由壳层提供（系统设置跳转），不依赖 web 路由。
  */
 class AssistantHomeBar(
@@ -124,7 +122,6 @@ class AssistantHomeBar(
     /** 从原生状态面刷新（与桥 `assistantStatus` 同源）。 */
     fun refresh() {
         val status = runCatching { bridge.assistantStatusJson() }.getOrNull() ?: return
-        val beta = status.optBoolean("capabilityAllowed", false)
         val running = status.optBoolean("running", false)
         val vpn = status.optBoolean("vpnRunning", false)
         val power = status.optBoolean("powerIntent", false)
@@ -132,13 +129,8 @@ class AssistantHomeBar(
         suppress = true
         toggle.isChecked = running || power
         suppress = false
-        toggle.isEnabled = beta
-        // 用户 2026-11-25 纠偏：「没有资格的要权限检查看什么？」⇒ 无资格不渲染权限入口
-        // （ADR-406 §4）。有资格但未授权时，点权限可跳系统设置逐项开。
-        permsView.visibility = if (beta) View.VISIBLE else View.GONE
 
         statusView.text = when {
-            !beta -> context.getString(R.string.assistant_home_status_no_beta)
             running && vpn -> context.getString(R.string.assistant_home_status_running)
             running && !vpn -> context.getString(R.string.assistant_home_status_ball_only)
             // 2026-11-27 实机首验：`!running && vpn` 有两种语义，必须按意图位分开——
@@ -152,8 +144,6 @@ class AssistantHomeBar(
             power -> context.getString(R.string.assistant_home_status_not_running)
             else -> context.getString(R.string.assistant_home_status_idle)
         }
-        // 无内测资格整卡不显示（用户 2026-11-27 反馈：不该占首屏）；有资格才进内容流。
-        visibility = if (beta) View.VISIBLE else View.GONE
     }
 
     private fun dp(v: Int): Int =

@@ -1,8 +1,5 @@
 <resources>
     <string name="app_name">Loy Showdown</string>
-    <string name="beta_banner_title">Beta build · Advisor suggestions are for reference only</string>
-    <string name="beta_banner_desc">This is a small-scale beta: battle recognition, engine projection, and advisor suggestions may be wrong. Please report issues via Settings → Feedback.</string>
-    <string name="beta_banner_android">The floating assistant requires beta entitlement: sign in, get approved on the beta application page, then enable it here.</string>
     <string name="settings_avatar_truth_diag">Avatar truth upload diagnostics</string>
     <string name="settings_avatar_truth_diag_action">Diagnose / retry upload</string>
     <string name="settings_avatar_truth_diag_desc">Check login, push flag, pending count and server response (VPN not required)</string>
@@ -133,8 +130,14 @@
     <string name="settings_auto_record_on">Fully automatic: scene recognition drives auto-detection of lead-off / battle / settlement</string>
     <string name="settings_auto_record_off">Manual: tap the floating ball to trigger recognition, results can be edited</string>
     <string name="settings_floating_test">Assistant Permission Check</string>
-    <string name="settings_floating_beta_need_home">Beta access required · apply or check status on the Showdown tab</string>
     <string name="settings_floating_test_desc">Check overlay / accessibility / usage access and recognition status</string>
+    <!-- Screen reading master switch (ADR-437): off = protocol-only mode; system capture indicator disappears -->
+    <string name="settings_vision_capture_title">Screen reading (game window capture)</string>
+    <string name="settings_vision_capture_desc_on">The assistant reads the game screen to recognize banners, lineups, switch buttons and avatar samples. The system shows a “screen is being captured” indicator (status-bar chip or screen border) — that is a system privacy indicator, not drawn by this app; it disappears when you turn this off or exit the app.</string>
+    <string name="settings_vision_capture_desc_off">Off: the assistant uses protocol data only and reads no screen (banner/lineup/button/avatar recognition unavailable). Useful for verifying the protocol-only path; the system capture indicator will not appear.</string>
+    <string name="settings_vision_capture_off_toast">Screen reading disabled: protocol-only mode, system capture indicator will disappear</string>
+    <string name="settings_vision_capture_on_toast">Screen reading enabled: game screen capture resumed</string>
+    <string name="settings_vision_capture_note">Protocol capture, match records and statistics are unaffected — the assistant simply stops reading the screen.</string>
     <!-- Accessibility guide (2026-10-26: accessibility is the only screenshot backend; no temporary recording grant) -->
     <string name="a11y_guide_title">Accessibility capture is not active</string>
     <string name="a11y_guide_message">Enable the “Floating Battle Assistant” accessibility service to capture the screen directly without a temporary screen-recording grant.\n\nIf it was already enabled, an app update may have turned it off — turn it off and on again.</string>
@@ -199,8 +202,6 @@
     <string name="showdown_floating_desc_running">Recognition running · use the switch to stop</string>
     <string name="showdown_floating_desc_ball_only">Floating ball running · use the switch to start recognition</string>
     <string name="showdown_floating_desc_no_overlay">Enable the overlay permission first · tap to review</string>
-    <!-- 2026-10-25 closed-beta gate: shown when the account has no entitlement. -->
-    <string name="showdown_floating_desc_beta_required">Closed beta — tap to apply for access</string>
     <string name="showdown_floating_desc_no_a11y">Enable the accessibility capture service first · tap to review</string>
     <string name="showdown_floating_desc_permissions">%1$d more permissions required · tap to review</string>
     <string name="showdown_floating_start_toast">Recognition is on. Launch the game and sign in.</string>
@@ -237,10 +238,6 @@
     <string name="showdown_floating_preflight_battery_missing">Still power-restricted (may be killed mid-match)</string>
     <string name="showdown_floating_preflight_autostart">Auto-start / background pop-up</string>
     <string name="showdown_floating_preflight_autostart_detail">Vendor-private switch — cannot be detected; allow it manually</string>
-    <string name="showdown_floating_preflight_beta">Beta entitlement</string>
-    <string name="showdown_floating_preflight_beta_ok">Approved</string>
-    <string name="showdown_floating_preflight_beta_missing">Not approved — apply for beta access</string>
-    <string name="showdown_floating_preflight_apply">Apply</string>
     <string name="showdown_floating_preflight_overlay">Overlay permission</string>
     <string name="showdown_floating_preflight_overlay_ok">Granted (ball/panel can show)</string>
     <string name="showdown_floating_preflight_overlay_missing">Not granted (ball/panel cannot show)</string>
@@ -963,7 +960,7 @@
     <string name="legal_privacy_policy_body_2_1">To provide account login, cloud lineup sync, and other services, we collect and process: username, password, email, nickname (registration/login/email binding/password reset, encrypted transmission to our servers, password stored locally with AES-256-GCM encryption), device platform identifier (account-device binding, multi-platform session management), login token, account identifier and rating profile (stored locally with Android EncryptedSharedPreferences encryption).\nThe above information is contractually necessary for core services. Using account features implies consent. You may choose "No Login Mode" or delete your account if you prefer not to provide this information.</string>
     <string name="legal_privacy_policy_body_2_2">If you opt in to "Remember Password," we save your username and password locally on your device in AES-256-GCM encrypted form (not plaintext) for pre-filling the next login. You can disable this in settings at any time to erase the credentials.</string>
     <string name="legal_privacy_policy_body_2_3">When you submit feedback through the "Feedback" feature, we collect your content along with device model, system version, and other environment information needed to locate the issue, plus any screenshots you attach. Screenshot attachments with feedback can be disabled separately in settings ("Feedback / Screenshot Upload" toggle).</string>
-    <string name="legal_privacy_policy_body_2_4">This app provides floating window battle assistance. Battle scenes are captured through the system accessibility screenshot service (the system MediaProjection consent is only requested when you explicitly start a recording). Captured frames are processed locally on your device and are not uploaded to any server. You may revoke the overlay, accessibility capture, or recording permissions in system settings at any time. When the assistant recognition service is on, game network data is read on your device for battle recognition; processing stays on-device and no screen data is uploaded.</string>
+    <string name="legal_privacy_policy_body_2_4">This app provides floating window battle assistance. Battle scenes are captured through the system accessibility screenshot service (the system MediaProjection consent is only requested when you explicitly start a recording). Captured frames are processed locally on your device and are not uploaded to any server. While the screen is being read, the operating system shows its own capture indicator (a status-bar chip or screen border; a yellow border on some vendors) — that indicator is a system privacy notice, not a watermark drawn by this app; it disappears when you turn off “Screen reading” in settings or exit the app, after which the assistant works from protocol data only. You may revoke the overlay, accessibility capture, or recording permissions in system settings at any time. When the assistant recognition service is on, game network data is read on your device for battle recognition; processing stays on-device and no screen data is uploaded.</string>
     <string name="legal_privacy_policy_body_2_5">When you battle after logging in, we collect and upload: anonymized battle statistics (battle results, turn count, match type, timestamp — identity information removed before upload), turn-by-turn event data, and turn-by-turn 312-dimensional state features (numerical vectors, no text).\nThe above data is contractually necessary for battle analysis services. Upload is controlled by your Privacy Policy consent status: separate opt-in required at registration, revocable via Settings → Privacy Settings → Privacy Policy. Upon revocation, uploads stop immediately and the local upload queue is cleared. Data generated during the consent period will be retained for statistical aggregation.</string>
     <string name="legal_privacy_policy_body_2_6">To troubleshoot and fix issues, when the app encounters errors or crashes, data is temporarily stored locally then batch-reported: device OS version, app version, device model, error messages and crash stacks, anonymous device identifier (generated on first use, random, contains no personal information), and account identifier when logged in. Reporting is anonymous (even without login, crash data is reported), used only for issue diagnosis, and does not collect your input content, chat history, etc.</string>
     <string name="legal_privacy_policy_body_2_7">With your explicit authorization, game battle frames (recognition frames and labels) may be batch-uploaded to Cloudflare R2 to continuously improve AI battle capabilities. This feature is off by default; enabling requires both a local toggle and server-side master switch (dual gate). Only game battle frames are collected — no identity, chat, or other app content. Device identifiers are anonymized via hash prefix. Revocable in settings at any time; upon revocation, collection stops and locally cached samples are deleted.</string>
@@ -1561,26 +1558,6 @@
     <string name="dev_progress_fallback_title">Development Progress</string>
     <string name="dev_progress_view_all">View all announcements</string>
     <string name="dev_progress_dismiss">Got it</string>
-    <string name="beta_apply_title">Beta Application</string>
-    <string name="beta_apply_status_title">Entitlement</string>
-    <string name="beta_apply_loading">Loading…</string>
-    <string name="beta_apply_status_app">Application status</string>
-    <string name="beta_apply_granted">Granted platforms</string>
-    <string name="beta_apply_requested">Pending platforms</string>
-    <string name="beta_apply_admin_note">Admin note</string>
-    <string name="beta_apply_env_title">Environment</string>
-    <string name="beta_apply_env_desc">Attached automatically for compatibility support (no credentials).</string>
-    <string name="beta_apply_env_device">Device</string>
-    <string name="beta_apply_env_os">OS</string>
-    <string name="beta_apply_env_screen">Resolution</string>
-    <string name="beta_apply_env_app">Version</string>
-    <string name="beta_apply_form_title">Application</string>
-    <string name="beta_apply_note_label">Note (optional)</string>
-    <string name="beta_apply_note_placeholder">e.g. device model, main use case</string>
-    <string name="beta_apply_consent">I agree that battle and feedback data may be collected under the Privacy Policy during the beta for issue diagnosis and AI improvement.</string>
-    <string name="beta_apply_submit">Submit application</string>
-    <string name="beta_apply_resubmit">Resubmit</string>
-    <string name="beta_apply_footnote">Android and Windows are approved independently; this page applies for Android only.</string>
     <string name="config_team_count_suffix">teams</string>
     <string name="config_scan_lineup">Scan</string>
     <string name="config_import_lineup">Paste</string>

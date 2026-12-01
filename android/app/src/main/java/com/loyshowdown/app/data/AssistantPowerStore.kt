@@ -5,7 +5,8 @@ import android.content.Context
 /**
  * 悬浮助手「用户启停意图」持久化（ADR-235 AD-1）。
  *
- * 单一真相源：悬浮球服务（FloatingBallService）是否应当存在 = 本意图位 ∧ Beta 资格。
+ * 单一真相源：悬浮球服务（FloatingBallService）是否应当存在 = 本意图位
+ * （ADR-438 D1：资格闸已退役，不再参与判定）。
  * MainActivity 的 resume / 资格订阅以此为收口判据——只做「补偿绑定已运行的服务」
  * 或「防御性停掉意图外的服务」，不再无条件重新拉起（旧行为会把用户刚关闭的球在
  * 下一次 resume 复活）。
