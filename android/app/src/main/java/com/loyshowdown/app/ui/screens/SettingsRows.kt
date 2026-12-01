@@ -71,11 +71,10 @@ private val SettingsContentIndent = 56.dp // 布局常量：设置项内容对�
  * | 邮箱绑定 / 退出登录 / 登录注册 | 账号 | —（全平台） | isLoggedIn | AuthRepository |
  * | 主题 / 语言 / 沉浸模式 / 技能分类 / 分享背景 | 外观与语言 | —（全平台） | — | ThemeManager / LanguageManager / 底栏控制器 / 分享卡 |
  * | 接收对战挑战 | 战斗 | —（全平台） | — | 服务端挑战匹配 |
- * | 悬浮助手权限检查 | 助手与权限 | —（Android 全量） | capabilityAllowed | floating_battle_test（Overlay/Accessibility 行在其页内） |
+ * | 悬浮助手权限检查 | 助手与权限 | —（Android 全量） | — | floating_battle_test（Overlay/Accessibility 行在其页内） |
  * | 使用情况访问 | 助手与权限 | UsageAccess | — | ForegroundSignal 前台信号 |
  * | 通知权限 | 助手与权限 | Notification | — | 系统通知（权限提醒卡片 / 识别服务常驻） |
- * | 本地识别服务开关 | 助手与权限 | Vpn | capabilityAllowed | ProtocolCaptureProbe |
- * | 无资格状态行 | 助手与权限 | BetaApply | !capabilityAllowed | 引导去 Showdown 首页（申请入口唯一落点，CORR-UI-013） |
+ * | 本地识别服务开关 | 助手与权限 | Vpn | — | ProtocolCaptureProbe |
  * | 隐私 / 贡献 / 隐私政策 / 清理缓存 | 隐私与数据 | —（全平台） | isLoggedIn（隐私组） | AuthRepository / SampleContributor |
  * | 头像真值上传诊断 | 开发者 | —（全平台） | FLAG_DEBUGGABLE | SampleContributor 诊断 |
  */

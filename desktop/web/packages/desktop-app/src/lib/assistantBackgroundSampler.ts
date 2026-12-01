@@ -30,6 +30,7 @@ import {
   getTargetProcessName,
   isSampleContributionEnabled,
   isTauri,
+  isVisionCaptureEnabled,
 } from './assistantCapture';
 import { getAssistantAutoLoopState, isAssistantRecordMode } from './assistantAutoPoller';
 import { createDesktopSelectionTracker } from './assistantSelectionTracker';
@@ -177,6 +178,11 @@ async function tick(): Promise<void> {
     const now = Date.now();
     if (!isSampleContributionEnabled()) {
       logOnce('off', '后台采样暂停：样本贡献开关已关（不再截图）');
+      return;
+    }
+    // ADR-437：画面识别关闭 = 纯协议模式，后台取样整条停（承诺「不读屏」就要覆盖到采样）。
+    if (!isVisionCaptureEnabled()) {
+      logOnce('vision-off', '后台采样暂停：画面识别已关闭（纯协议模式）');
       return;
     }
     if (getAssistantAutoLoopState().running) return; // 前台轮询在采，避免双份

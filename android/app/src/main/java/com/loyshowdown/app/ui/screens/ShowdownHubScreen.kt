@@ -70,7 +70,6 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.google.gson.JsonObject
-import com.loyshowdown.core.data.constants.ServerConfig
 import com.loyshowdown.core.data.model.PetForm
 import com.loyshowdown.core.data.model.ResonanceMagic
 import com.loyshowdown.core.data.model.ResonanceMagics
@@ -102,15 +101,12 @@ import com.loyshowdown.app.ui.components.FloatingAssistantPreflightSheet
 import com.loyshowdown.app.ui.components.FloatingAssistantVpnPill
 import com.loyshowdown.app.ui.components.assistantOnboardingStepText
 import com.loyshowdown.app.ui.components.openAutostartSettings
-import com.loyshowdown.app.ui.components.openBetaApplyPage
 import com.loyshowdown.app.ui.components.openNotificationSettings
 import com.loyshowdown.app.ui.components.openOverlayPermissionSettings
 import com.loyshowdown.app.ui.components.openUsageAccessSettings
 import com.loyshowdown.app.ui.components.readAssistantEnvironment
 import com.loyshowdown.app.ui.components.readAssistantGate
 import com.loyshowdown.app.ui.components.requestIgnoreBatteryOptimization
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -245,7 +241,7 @@ internal fun ShowdownHubScreen(
     val assistantRunning = assistantLive.running || captureServiceRunning
 
     var gate by remember {
-        mutableStateOf(readAssistantGate(context, hubUiState.capabilityAllowed, floatingBallController))
+        mutableStateOf(readAssistantGate(context, floatingBallController))
     }
     var vpnStarting by remember { mutableStateOf(false) }
     var showPreflight by remember { mutableStateOf(false) }
@@ -266,14 +262,14 @@ internal fun ShowdownHubScreen(
             val captureNow = com.loyshowdown.app.capture.ProtocolCaptureProbe
                 .isServiceRunning(context)
             if (captureNow != captureServiceRunning) captureServiceRunning = captureNow
-            val gateNow = readAssistantGate(context, hubUiState.capabilityAllowed, floatingBallController)
+            val gateNow = readAssistantGate(context, floatingBallController)
             if (gateNow != gate) gate = gateNow
             delay(1_000)
         }
     }
 
     // ── 2026-10-28 首次使用引导 + 环境真值（通知 / 电池优化） ──
-    // 触发口径：有内测资格 + 从未完成过引导 + 入口卡已完成首帧布局（拿到锚点矩形）。
+    // 触发口径：从未完成过引导 + 入口卡已完成首帧布局（拿到锚点矩形）。
     // 「稍后再说」只在本进程内静默，下次启动仍会出现——用户反馈的核心正是「不知道要先开什么」。
     val guidePrefs = remember {
         context.getSharedPreferences(ASSISTANT_GUIDE_PREFS, Context.MODE_PRIVATE)
@@ -289,12 +285,11 @@ internal fun ShowdownHubScreen(
     // 页面滚动状态（首次引导要先把入口卡滚进视野，聚光灯的洞才不会落在屏幕外）。
     val hubScrollState = rememberScrollState()
 
-    // 通知栏卡片（2026-10-26）：首次获得内测资格时申请一次通知权限；授予后刷新卡片。
+    // 通知栏卡片（2026-10-26）：本进程内首次进入首页时申请一次通知权限；授予后刷新卡片。
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted -> if (granted) notificationCard.refresh() }
-    LaunchedEffect(hubUiState.capabilityAllowed) {
-        if (!hubUiState.capabilityAllowed) return@LaunchedEffect
+    LaunchedEffect(Unit) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return@LaunchedEffect
         if (ContextCompat.checkSelfPermission(
                 context,
@@ -310,7 +305,7 @@ internal fun ShowdownHubScreen(
     }
 
     fun refreshAssistantGate() {
-        gate = readAssistantGate(context, hubUiState.capabilityAllowed, floatingBallController)
+        gate = readAssistantGate(context, floatingBallController)
         environment = readAssistantEnvironment(context)
         ballRunning = floatingBallController.isRunning(context)
         // 实机 2026-11-02：采集是否在跑以**服务真实状态**为准（内存态会与真实服务脱节，
@@ -320,18 +315,9 @@ internal fun ShowdownHubScreen(
     }
 
     fun doEnableAssistant() {
-        // ADR-235 AD-5：Beta 闸预检——Probe.start 被闸拦截时不回写任何状态（静默 fail-closed），
-        // 不预检会让下方「等 Service 回写」循环空转满 8s（期间开关整体点不动）。
-        if (!com.loyshowdown.app.data.CapabilityGate.isAllowed()) {
-            // 实机 2026-11-02「开关点不动」：requestEnableAssistant 会先把 vpnStarting 置 true
-            // 再拉系统授权窗，授权回来若在此处提前 return，标志位永远不复位 ⇒ 开关变死态。
-            vpnStarting = false
-            scope.launch { snackbarHostState.showSnackbar(floatStartFailed) }
-            return
-        }
         // ADR-235 AD-1/AD-3：先落用户意图位，再拉服务（MainActivity 的 resume 收口以意图位为准）。
         com.loyshowdown.app.data.AssistantPowerStore.setEnabled(context, true)
-        // 先起协议采集（Beta 闸在 Probe.start 内部 fail-closed），再起悬浮球；
+        // 先起协议采集，再起悬浮球（ADR-438 D1：采集侧无资格闸）；
         // 成功与否以 Service 回写的真实状态为准，不在点击瞬间报「已开启」。
         vpnStarting = true
         val initialError = ProtocolCaptureProbe.state.value.error
@@ -403,11 +389,7 @@ internal fun ShowdownHubScreen(
         if (vpnStarting) return
         when {
             !wanted -> stopAssistant()
-            // B1（2026-10-27）：先判登录——未登录去申请页也拿不到资格（Web 与 App 登录态不
-            // 共享），先引导登录；此前未登录用户被直接带去 Web 申请页。
-            !hubUiState.capabilityAllowed -> {
-                if (!hubUiState.isLoggedIn) navController.navigate("login") else openBetaApplyPage(context)
-            }
+            // ADR-438 D1：助手不再要求登录，开关恒走开启路径（缺权限则先进预检）。
             !gate.ready -> showPreflight = true
             else -> showVpnConfirm = true
         }
@@ -424,14 +406,10 @@ internal fun ShowdownHubScreen(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    // Beta 资格异步加载完成后同步权限门（卡片的申请态/开关态）。
-    LaunchedEffect(hubUiState.capabilityAllowed) { refreshAssistantGate() }
-
-    // 首次使用引导：拿到内测资格、入口卡完成首帧布局后出现一次。
+    // 首次使用引导：入口卡完成首帧布局后出现一次。
     // 已完成（持久标记）或本次已「稍后再说」则不打扰。
-    LaunchedEffect(hubUiState.capabilityAllowed, assistantCardBounds, guideSuppressed) {
+    LaunchedEffect(assistantCardBounds, guideSuppressed) {
         if (guideSuppressed) return@LaunchedEffect
-        if (!hubUiState.capabilityAllowed) return@LaunchedEffect
         if (guidePrefs.getBoolean(ASSISTANT_GUIDE_DONE, false)) return@LaunchedEffect
         if (guideStep != null) return@LaunchedEffect
         val anchor = assistantCardBounds ?: return@LaunchedEffect
@@ -556,79 +534,6 @@ internal fun ShowdownHubScreen(
                 }
             }
 
-            // ── 2026-10-18 Beta 提示（用户口径：当前为测试版；建议仅供参考；
-            //    Android 内测已于 2026-10-30 放开，与 Windows 同口径：需内测资格后启用） ──
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Tokens.Spacing.Lg, vertical = Tokens.Spacing.Xs)
-                    .clip(RoundedCornerShape(Tokens.Radius.Md))
-                    .background(LoyThemeColors.WarningBg)
-                    .border(1.dp, LoyThemeColors.Warning.copy(alpha = 0.3f), RoundedCornerShape(Tokens.Radius.Md))
-                    .padding(horizontal = Tokens.Spacing.Sm, vertical = Tokens.Spacing.Xs),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "BETA",
-                        fontSize = Tokens.Text.TinySize,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(LoyThemeColors.Warning)
-                            .padding(horizontal = 6.dp, vertical = 1.dp),
-                    )
-                    Spacer(Modifier.width(Tokens.Spacing.Xs))
-                    Text(
-                        text = stringResource(R.string.beta_banner_title),
-                        fontSize = Tokens.Text.CaptionSize,
-                        fontWeight = FontWeight.SemiBold,
-                        color = LoyThemeColors.TextPrimary,
-                    )
-                }
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = stringResource(R.string.beta_banner_desc),
-                    fontSize = Tokens.Text.CaptionSecondarySize,
-                    color = LoyThemeColors.TextSecondary,
-                    lineHeight = (Tokens.Text.CaptionSecondarySize.value * Tokens.Text.CaptionSecondaryLineHeight).sp,
-                )
-                Text(
-                    text = stringResource(R.string.beta_banner_android),
-                    fontSize = Tokens.Text.CaptionSecondarySize,
-                    color = LoyThemeColors.Warning,
-                    lineHeight = (Tokens.Text.CaptionSecondarySize.value * Tokens.Text.CaptionSecondaryLineHeight).sp,
-                )
-                // 2026-10-26：Web 功能站部署在 /app/ 下，根路径 /beta 会被反代到
-                // battle-server ⇒ 裸 401。旧链接（/beta）即「点申请内测打不开」根因。
-                // 已获资格的用户不再展示申请入口（入口卡已有可用状态）。
-                // B1（2026-10-27）：URL 收敛 ServerConfig.BETA_APPLY_PAGE 单一常量。
-                if (!hubUiState.capabilityAllowed) {
-                    Text(
-                        text = "申请内测 →",
-                        fontSize = Tokens.Text.CaptionSecondarySize,
-                        fontWeight = FontWeight.SemiBold,
-                        color = LoyThemeColors.Primary,
-                        modifier = Modifier
-                            .padding(top = 4.dp)
-                            .clickable {
-                                if (!hubUiState.isLoggedIn) {
-                                    navController.navigate("login")
-                                } else {
-                                    runCatching {
-                                        context.startActivity(
-                                            Intent(
-                                                Intent.ACTION_VIEW,
-                                                Uri.parse(ServerConfig.BETA_APPLY_PAGE),
-                                            ),
-                                        )
-                                    }
-                                }
-                            },
-                    )
-                }
-            }
-
             // ── 顶部弹性区：文章轮播（对齐 Flutter Expanded(flex:1) ArticleCarousel） ──
             Box(
                 modifier = Modifier
@@ -662,11 +567,10 @@ internal fun ShowdownHubScreen(
             // 实际实现效果：权限未齐备 → 点击打开分层预检面板（含每项直达设置）；
             // 权限已齐备 → 卡片显示「权限已就绪」并变成 VPN 开关，开启前弹本应用确认窗；
             // 采集中 → 卡片主色淡底 + 描边，点击关闭（同时断开 VPN 与悬浮球）。
-            // ADR-201 D2：卡片 = 入口（进「悬浮助手权限检查页」——资格/VPN/通知三行已补齐为唯一真源）；
+            // ADR-201 D2：卡片 = 入口（进「悬浮助手权限检查页」——VPN/通知等行已补齐为唯一真源）；
             // 启停只走右侧独立 Switch / 标题行 VPN 药丸（确认窗逻辑保留在 toggleAssistant）。
             FloatingAssistantCard(
                 gate = gate,
-                capabilityAllowed = hubUiState.capabilityAllowed,
                 running = assistantRunning,
                 ballRunning = ballRunning,
                 starting = vpnStarting,
@@ -675,27 +579,7 @@ internal fun ShowdownHubScreen(
                 onToggle = { toggleAssistant(it) },
                 // 2026-10-27（用户口径）：无内测资格时**不进权限页**（没意义），
                 // 直接提示并自动跳 App 内申请页（申请页自动采集机型/分辨率/系统版本）。
-                onOpenPage = {
-                    when {
-                        !hubUiState.isLoggedIn -> {
-                            android.widget.Toast.makeText(
-                                context,
-                                "请先登录后再申请内测资格",
-                                android.widget.Toast.LENGTH_SHORT,
-                            ).show()
-                            navController.navigate("login")
-                        }
-                        !hubUiState.capabilityAllowed -> {
-                            android.widget.Toast.makeText(
-                                context,
-                                "暂无内测资格，正在前往申请页…",
-                                android.widget.Toast.LENGTH_SHORT,
-                            ).show()
-                            navController.navigate("beta_apply")
-                        }
-                        else -> navController.navigate("floating_battle_test")
-                    }
-                },
+                onOpenPage = { navController.navigate("floating_battle_test") },
                 modifier = Modifier
                     .padding(start = Tokens.Spacing.Lg, end = Tokens.Spacing.Lg, bottom = Tokens.Spacing.Lg)
                     // 首次引导的聚光灯锚点：入口卡在窗口内的真实矩形
@@ -1133,13 +1017,6 @@ internal fun ShowdownHubScreen(
             },
             onFixBattery = { requestIgnoreBatteryOptimization(context) },
             onOpenAutostart = { openAutostartSettings(context) },
-            onApplyBeta = {
-                if (!hubUiState.isLoggedIn) {
-                    navController.navigate("login")
-                } else {
-                    openBetaApplyPage(context)
-                }
-            },
             onOpenFullPage = {
                 showPreflight = false
                 guidedPreflight = false

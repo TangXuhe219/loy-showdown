@@ -20,14 +20,11 @@ import {
 } from '@/lib/assistantCapture';
 import { isAssistantBallVisible, showAssistantBall, startAssistantOverlayBridge } from '@/lib/assistantOverlayBridge';
 import { invoke as tauriInvoke } from '@tauri-apps/api/core';
-import { getBetaGateState, onBetaGateChange } from '@/lib/betaGate';
 // 2026-10-22 用户口径：环境预检入口常驻本页（替代原左下角浮按钮）。
 // 2026-10-28：第 1 步完成态改吃预检就绪 hook（进程名输入框已移除）。
 import { AssistantPreflightSection, useAssistantPreflightReady } from '@/components/AssistantPreflightGate';
 // 热点采集模式（ADR-355 批 2）：手机玩也能用助手的向导卡，常驻本页环境预检之下。
 import HotspotModeCard from '@/components/HotspotModeCard';
-// 2026-10-28 用户口径：未获批用户不得看到「已可用」形态的引导正文。
-import BetaAccessNotice from '@/components/BetaAccessNotice';
 
 function OnboardBody({ autoStart }: { autoStart: boolean }) {
   const { t } = useTranslation();
@@ -274,12 +271,6 @@ function Section({
 /** /assistant/onboarding 桌面路由组件（E3） */
 export default function AssistantOnboardingPage() {
   const { t } = useTranslation();
-  // 2026-10-28 用户口径：启用页曾给未获批用户「已可用」错觉（步骤全绿 + 悬浮球在屏）。
-  // 入口守卫（BetaEntryGuard）之外，本页自身也跟随授权态：未确认/未通过时把引导正文
-  // **整体替换**为未开通提示（fail-closed；null = 启动闸尚在核对，同样不呈现可用形态）。
-  const [gate, setGate] = useState<boolean | null>(getBetaGateState());
-  useEffect(() => onBetaGateChange(setGate), []);
-  const gated = gate !== true;
   /** 2026-11-03（用户口径「机制变了文案必须跟着变」）：引导文字**从自动开局设置派生**——
    *  不再硬编码「点悬浮球」旧机制（ADR-214 自动开局已是默认档）。默认 true = Rust 默认档。 */
   const [autoStart, setAutoStart] = useState(true);
@@ -299,62 +290,55 @@ export default function AssistantOnboardingPage() {
         >
           {t('win_assistant_onboard_title')}
         </h1>
-        {gated ? (
-          <BetaAccessNotice />
-        ) : (
-          <>
-            {/* 2026-10-28 用户口径：引导按真实全流程做强——前三步发生在官网/等待通知，
-                本页承载后三步；用户应清楚自己处在流程哪一段。 */}
-            <div
-              data-testid="onboard_flow"
-              style={{
-                marginBottom: spacing.lg,
-                padding: spacing.lg,
-                borderRadius: borderRadius.md,
-                border: `1px solid ${colors.border}`,
-                background: colors.surface,
-              }}
-            >
-              <div style={{ ...typography.bodySmall, fontWeight: 700, color: colors.text, marginBottom: 6 }}>
-                {t('win_assistant_onboard_flow_title')}
-              </div>
-              <div style={{ ...typography.bodySmall, color: colors.textSecondary, whiteSpace: 'pre-line', lineHeight: 1.8 }}>
-                {t('win_assistant_onboard_flow')}
-              </div>
+        {/* 2026-12-01（ADR-438 D1）：流程文案改真实步骤（内测申请/等待审核已退役）。 */}
+        <div
+          data-testid="onboard_flow"
+            style={{
+              marginBottom: spacing.lg,
+              padding: spacing.lg,
+              borderRadius: borderRadius.md,
+              border: `1px solid ${colors.border}`,
+              background: colors.surface,
+            }}
+          >
+            <div style={{ ...typography.bodySmall, fontWeight: 700, color: colors.text, marginBottom: 6 }}>
+              {t('win_assistant_onboard_flow_title')}
             </div>
-            <p style={{ ...typography.bodySmall, color: colors.textSecondary, marginBottom: spacing.lg }}>
-              {t(autoStart ? 'win_assistant_onboard_desc_auto' : 'win_assistant_onboard_desc')}
-            </p>
-            {/* 2026-10-22 用户口径：环境预检常驻本页（替代原左下角浮按钮「一会儿显示一会儿消失」）。 */}
-            <div style={{ marginBottom: spacing.lg }}>
-              <AssistantPreflightSection />
+            <div style={{ ...typography.bodySmall, color: colors.textSecondary, whiteSpace: 'pre-line', lineHeight: 1.8 }}>
+              {t('win_assistant_onboard_flow')}
             </div>
-            {/* 热点采集模式（ADR-355 批 2）：手机/鸿蒙玩家取流向导，紧随环境预检。 */}
-            <div style={{ marginBottom: spacing.lg }}>
-              <HotspotModeCard />
+          </div>
+          <p style={{ ...typography.bodySmall, color: colors.textSecondary, marginBottom: spacing.lg }}>
+            {t(autoStart ? 'win_assistant_onboard_desc_auto' : 'win_assistant_onboard_desc')}
+          </p>
+          {/* 2026-10-22 用户口径：环境预检常驻本页（替代原左下角浮按钮「一会儿显示一会儿消失」）。 */}
+          <div style={{ marginBottom: spacing.lg }}>
+            <AssistantPreflightSection />
+          </div>
+          {/* 热点采集模式（ADR-355 批 2）：手机/鸿蒙玩家取流向导，紧随环境预检。 */}
+          <div style={{ marginBottom: spacing.lg }}>
+            <HotspotModeCard />
+          </div>
+          <OnboardBody autoStart={autoStart} />
+          {/* 2026-10-28（用户反馈「除了问题怎么处理」）：桌面端补一段排查顺序，
+              与 Android 预检面板的「开了还是不行？」同一口径（三端同步 §6.6）。 */}
+          <div
+            data-testid="onboard_troubleshoot"
+            style={{
+              marginTop: spacing.xl,
+              padding: spacing.lg,
+              borderRadius: borderRadius.md,
+              background: colors.warningBg,
+              border: `1px solid ${colors.warningBorder}`,
+            }}
+          >
+            <div style={{ ...typography.bodySmall, fontWeight: 600, color: colors.text, marginBottom: spacing.sm }}>
+              {t('win_assistant_troubleshoot_title')}
             </div>
-            <OnboardBody autoStart={autoStart} />
-            {/* 2026-10-28（用户反馈「除了问题怎么处理」）：桌面端补一段排查顺序，
-                与 Android 预检面板的「开了还是不行？」同一口径（三端同步 §6.6）。 */}
-            <div
-              data-testid="onboard_troubleshoot"
-              style={{
-                marginTop: spacing.xl,
-                padding: spacing.lg,
-                borderRadius: borderRadius.md,
-                background: colors.warningBg,
-                border: `1px solid ${colors.warningBorder}`,
-              }}
-            >
-              <div style={{ ...typography.bodySmall, fontWeight: 600, color: colors.text, marginBottom: spacing.sm }}>
-                {t('win_assistant_troubleshoot_title')}
-              </div>
-              <div style={{ ...typography.bodySmall, color: colors.textSecondary, whiteSpace: 'pre-line' }}>
-                {t('win_assistant_troubleshoot_steps')}
-              </div>
+            <div style={{ ...typography.bodySmall, color: colors.textSecondary, whiteSpace: 'pre-line' }}>
+              {t('win_assistant_troubleshoot_steps')}
             </div>
-          </>
-        )}
+            </div>
       </div>
     </ToastProvider>
   );

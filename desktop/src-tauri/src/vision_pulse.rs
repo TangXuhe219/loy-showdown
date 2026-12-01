@@ -155,6 +155,10 @@ fn run_pulse(
     ocr_until: &[Option<Instant>],
     scene: &str,
 ) -> Result<PulseOut, String> {
+    // ADR-437：画面识别关闭 = 纯协议模式，脉冲通道整条拒（不建池、不 OCR、不落盘）。
+    if !frame_pool::vision_capture_enabled() {
+        return Err("画面识别已关闭（纯协议模式）".to_string());
+    }
     let t0 = Instant::now();
     let hwnd = frame_pool::find_target_hwnd(needle_lower)
         .ok_or_else(|| "未找到目标窗口（vision_pulse）".to_string())?;
@@ -349,6 +353,11 @@ pub fn vision_watch_start(
     let needle = process_name.trim().to_lowercase();
     if needle.is_empty() {
         return Err("未配置目标进程名".to_string());
+    }
+    // ADR-437：纯协议模式不建 watcher（否则线程空转 + 每轮取帧失败刷日志）。
+    if !frame_pool::vision_capture_enabled() {
+        *WATCH.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        return Ok(false);
     }
     let scene = crate::sanitize_name_segment(scene.as_deref().unwrap_or("unknown"));
     let mut guard = WATCH.lock().unwrap_or_else(|e| e.into_inner());

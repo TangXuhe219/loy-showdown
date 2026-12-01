@@ -13,7 +13,7 @@ import com.loyshowdown.feature.battleui.contract.FloatingBallController
  * 悬浮助手权限门（2026-10-26 · 对齐 Windows AssistantPreflightSection 的分层口径）。
  *
  * 分层（按功能深度，不是一次性全要）：
- * - 基础能力：内测资格 + 悬浮窗（悬浮球/面板可见）
+ * - 基础能力：悬浮窗（悬浮球/面板可见）
  * - 协议真值（深度 1）：VPN 采集授权（回合/血量/技能/军师；首次开开关时系统确认）
  * - 视觉增强（深度 2）：无障碍截屏（头像/形态补全；API 30+）
  * - 自动化（深度 3 · 可选）：使用情况访问（前台应用自动检测；未开启走窗口事件兜底）
@@ -24,7 +24,6 @@ import com.loyshowdown.feature.battleui.contract.FloatingBallController
  * - 无障碍未开启时仅视觉补全不可用，协议真值链路不受影响（与产品口径一致）。
  */
 data class AssistantGate(
-    val capabilityAllowed: Boolean,
     val overlayGranted: Boolean,
     val accessibilitySupported: Boolean,
     val accessibilityGranted: Boolean,
@@ -36,11 +35,10 @@ data class AssistantGate(
         get() = !accessibilitySupported || accessibilityGranted
 
     val requiredPassed: Int
-        get() = (if (capabilityAllowed) 1 else 0) +
-            (if (overlayGranted) 1 else 0) +
+        get() = (if (overlayGranted) 1 else 0) +
             (if (accessibilitySatisfied) 1 else 0)
 
-    val requiredTotal: Int get() = 3
+    val requiredTotal: Int get() = 2
 
     val missingRequired: Int get() = requiredTotal - requiredPassed
 
@@ -56,12 +54,10 @@ data class AssistantGate(
  */
 fun readAssistantGate(
     context: Context,
-    capabilityAllowed: Boolean,
     controller: FloatingBallController,
 ): AssistantGate {
     val a11ySupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
     return AssistantGate(
-        capabilityAllowed = capabilityAllowed,
         overlayGranted = Settings.canDrawOverlays(context),
         accessibilitySupported = a11ySupported,
         accessibilityGranted = a11ySupported && controller.isAccessibilityCaptureAvailable(),
@@ -87,19 +83,4 @@ fun openOverlayPermissionSettings(context: Context) {
 /** 跳转系统「使用情况访问」设置页（前台应用自动检测）。 */
 fun openUsageAccessSettings(context: Context) {
     context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
-}
-
-/**
- * 打开内测申请页（复用 Web SPA 的 `/app/beta`，同账号）。
- *
- * URL 单一真相源 = [com.loyshowdown.core.data.constants.ServerConfig.BETA_APPLY_PAGE]
- * （B1 2026-10-27 收敛；此前此处与 ShowdownHubScreen 各硬编码一份，曾漂移出无效链接）。
- * 失败静默仅限「本机无浏览器」类场景；正常路径不会失败。
- */
-fun openBetaApplyPage(context: Context) {
-    runCatching {
-        context.startActivity(
-            Intent(Intent.ACTION_VIEW, Uri.parse(com.loyshowdown.core.data.constants.ServerConfig.BETA_APPLY_PAGE)),
-        )
-    }
 }

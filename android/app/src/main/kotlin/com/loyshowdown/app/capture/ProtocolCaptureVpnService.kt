@@ -3524,18 +3524,7 @@ object ProtocolCaptureProbe {
 
     /** 启动（调用前须已取得 VPN 授权，见 [VpnService.prepare]）。 */
     fun start(context: Context, targetPackage: String = ProtocolCaptureVpnService.DEFAULT_TARGET_PACKAGE) {
-        // 2026-10-25 Beta 启动闸：协议采集属封闭内测能力，未确认资格一律不启动（fail-closed）。
-        if (!com.loyshowdown.app.data.CapabilityGate.isAllowed()) {
-            android.util.Log.i("LoyBeta", "ProtocolCaptureProbe.start: 无内测资格，忽略")
-            // ADR-235 AD-5：回写可见错误——静默 return 会让主页「等 Service 回写」的
-            // 8s 循环空转到底，期间主页开关整体点不动（2026-10-30 实机报告）。
-            publish(
-                running = false,
-                lines = listOf("未获内测资格，无法启动协议采集"),
-                error = "未获内测资格：申请通过后再开启悬浮助手",
-            )
-            return
-        }
+        // ADR-438 D1：协议采集属平台能力，恒可用（beta 资格闸已退役，不再 fail-closed）。
         val intent = Intent(context, ProtocolCaptureVpnService::class.java)
             .setAction(ProtocolCaptureVpnService.ACTION_START)
             .putExtra(ProtocolCaptureVpnService.EXTRA_TARGET_PACKAGE, targetPackage)

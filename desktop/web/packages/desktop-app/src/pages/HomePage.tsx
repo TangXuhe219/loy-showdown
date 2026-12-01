@@ -32,8 +32,6 @@ import type { LucideIcon } from 'lucide-react';
 import { colors, spacing, borderRadius, typography, HarmonyCard } from '@loyshowdown/shared-ui';
 import { loadPetCatalog } from '@web/data/petCatalog';
 import { loadSkillCatalog } from '@web/data/skillCatalog';
-import { useAuthStore } from '@web/stores/authStore';
-import { readEntitlement } from '../lib/entitlementCompat';
 // W4（在线对战域，相位2，2026-09-08）：首页匹配入口组（模式三选/开始匹配/登录门/内嵌自建房间面板，
 // 对齐 Flutter showdown_hub_page _BattlePanel；实现移植自 web HomePage BattlePanel，见组件头注释）
 import HomeBattlePanel from '../components/HomeBattlePanel';
@@ -77,30 +75,7 @@ const DESC_CLAMP: CSSProperties = {
 export default function HomePage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const account = useAuthStore((s) => s.account);
   const [stats, setStats] = useState<{ families: number; skills: number } | null>(null);
-  // 2026-10-18 Beta 入口门禁（用户口径：门禁放入口，不在功能内部做开关）：
-  // null=检查中 / true=可进入助手引导 / false=去 /beta 申请或查看状态。
-  const [capabilityAllowed, setBetaAllowed] = useState<boolean | null>(null);
-
-  useEffect(() => {
-    if (!account) {
-      setBetaAllowed(false);
-      return;
-    }
-    let alive = true;
-    void readEntitlement()
-      .then((ent) => {
-        if (alive) setBetaAllowed(ent.allowed === true);
-      })
-      .catch(() => {
-        // 资格接口失败 → 按未通过处理，去申请页（入口门禁不让异常状态进入 Beta 面）。
-        if (alive) setBetaAllowed(false);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [account]);
 
   // 加载数据规模（异步，失败静默不阻塞页面）
   useEffect(() => {
@@ -184,10 +159,10 @@ export default function HomePage() {
           助手卡对齐 _BattleAssistantCard（标题/副标题/右侧图标）；
           点击 → /assistant/onboarding 引导页（2026-09-16 入口改口：原来经 /assistant 桌面工具条页，
           该页已移除；引导页负责确认目标进程 / 热键 / 显示悬浮球，之后由悬浮球一键跟局）。
-          2026-10-18 Beta：入口门禁——仅 entitlement 通过进入引导页；其余去 /beta 申请/查看状态。
-          不在采集/军师等功能内部做开关（用户口径：功能门禁容易出问题，门禁放入口）。 */}
+          2026-12-01（ADR-438 D1）：beta 入口门禁退役 ⇒ 助手卡恒可点（平台能力，离线可用），
+          不再有「检查内测资格 / 去申请」分支。 */}
       <HarmonyCard
-        onClick={() => navigate(capabilityAllowed === true ? '/assistant/onboarding' : '/beta')}
+        onClick={() => navigate('/assistant/onboarding')}
         style={{ cursor: 'pointer' }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: spacing.md }}>
@@ -196,11 +171,7 @@ export default function HomePage() {
             <span style={{ ...typography.titleMedium, color: colors.text }}>{t('battle_assistant_title')}</span>
             <span style={{ ...DESC_CLAMP, ...typography.bodySmall, color: colors.textSecondary }}>{t('win_home_assistant_desc')}</span>
             <span style={{ ...typography.caption, color: colors.warning, fontWeight: 600 }}>
-              {capabilityAllowed === false
-                ? '封闭内测 · 需先申请/通过内测资格'
-                : capabilityAllowed === null
-                  ? '正在检查内测资格…'
-                  : t('win_home_assistant_launch_order_hint')}
+              {t('win_home_assistant_launch_order_hint')}
             </span>
           </div>
           <ChevronRight size={16} style={{ marginLeft: 'auto', color: colors.textTertiary, flexShrink: 0 }} />

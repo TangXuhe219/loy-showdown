@@ -185,6 +185,10 @@ pub async fn sample_button_states(
     if cfg!(not(target_os = "windows")) {
         return Err("按钮态采样仅 Windows 平台可用".to_string());
     }
+    // ADR-437：画面识别关闭 = 纯协议模式，按钮亮态采样（视觉）一并拒。
+    if !frame_pool::vision_capture_enabled() {
+        return Err("画面识别已关闭（纯协议模式）".to_string());
+    }
     tauri::async_runtime::spawn_blocking(move || {
         sample_button_states_impl(&process_name, &regions, ids.as_deref(), candidate_count)
     })

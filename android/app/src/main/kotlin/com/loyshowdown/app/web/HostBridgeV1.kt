@@ -121,8 +121,7 @@ class HostBridgeV1(
             // Web 壳只是开关入口（ADR-385 §6.8「禁止以统一为由 WebView 化」）。
             // 此前壳层把 `assistantEnabled` 硬编码 false，等于把整条原生链路从发布版切断
             // （用户 2026-11-25 报「内部账号也完全不可用」）。现改为：能力恒在，
-            // **谁能用由账号门禁决定**——门禁 = `CapabilityGate`（服务端 entitlement +
-            // 7 天离线缓存，fail-closed），与 `FloatingBallController.start` 内置闸同源。
+            // ADR-438 D1（2026-12-01）：资格闸退役 ⇒ 不再有账号门禁，启停恒可用。
             "assistantStatus" -> ok(assistantStatusJson())
             "assistantSetEnabled" -> {
                 val on = params.optBoolean("enabled", false)
@@ -133,10 +132,9 @@ class HostBridgeV1(
             // ── 2026-11-25（ADR-406 根治批）：WebView 登录态回写原生 ──
             //
             // 为什么必须有：ADR-385 薄壳后登录在 WebView 里发生，原生 AuthRepository
-            // 不知情 ⇒ sessionFlow 恒 null ⇒ BetaEntitlementManager.observeSession
-            // 从不触发 refresh() ⇒ CapabilityGate 永远 fail-closed（实机：admin 账号
-            // 也被判「无内测资格」）。本方法把 web 登录态写回原生，让既有
-            // observeSession → refresh() → CapabilityGate 链路自然生效（不绕闸）。
+            // 不知情 ⇒ sessionFlow 恒 null，原生会被判「未登录」。本方法把 web 登录态
+            // 写回原生，原生会话（账号 / 云增强）与 Web 保持一致（ADR-438 D1：助手本体
+            // 已与账号解耦，本方法只服务登录态一致，不再涉及任何资格闸）。
             "authSync" -> {
                 val signedOut = params.optBoolean("signedOut", false)
                 if (signedOut) {
@@ -293,26 +291,20 @@ class HostBridgeV1(
     }
 
     /**
-     * 悬浮助手状态（2026-11-25）：账号资格 + 运行态 + 启停意图。
+     * 悬浮助手状态（2026-11-25）：运行态 + 启停意图。
      *
-     * 门禁口径：`capabilityAllowed` 取 `CapabilityGate.isAllowed()`（服务端 entitlement +
-     * 7 天离线缓存，**fail-closed**：未确认 = false）——与 `FloatingBallController.start`
-     * 内置闸同源，页面据此决定开关可交互性，但不得替代原生闸（改包可绕过 UI 绕不过服务端）。
+     * ADR-438 D4（2026-12-01）：`capabilityAllowed` 字段保留（host-contract v1 兼容），
+     * 恒下发 `true`——悬浮助手是平台能力，不再有账号资格判定。
      */
     /**
      * 原生侧启停悬浮助手（2026-11-27 · 用户拍板 B：首页原生卡与桥共用**同一实现**）。
      *
      * 返回 `(是否受理, 失败原因)`；真正 start/stop 仍 post 到主线程。
-     * 门禁口径与页面/`FloatingBallController.start` 同源（CapabilityGate fail-closed）。
+     * ADR-438 D1：资格闸已退役，`on=true` 恒受理（失败原因仅保留给未来本地权限类拒绝）。
      */
     fun setAssistantEnabledNative(on: Boolean): Pair<Boolean, String?> {
         val controller = floatingBallController()
         if (on) {
-            if (!com.loyshowdown.app.data.CapabilityGate.isAllowed()) {
-                return false to context.getString(
-                    com.loyshowdown.app.R.string.assistant_notification_beta_body,
-                )
-            }
             com.loyshowdown.app.data.AssistantPowerStore.setEnabled(context, true)
             main.post {
                 // 先起协议采集，再起悬浮球（2026-11-25 实机「有球没 VPN」的修法）。
@@ -342,7 +334,8 @@ class HostBridgeV1(
     }
 
     fun assistantStatusJson(): JSONObject = JSONObject().apply {
-        put("capabilityAllowed", com.loyshowdown.app.data.CapabilityGate.isAllowed())
+        // ADR-438 D4：字段保留（host-contract v1 不破坏），恒 true（平台能力，无账号资格）。
+        put("capabilityAllowed", true)
         put("running", floatingBallController().isRunning(context))
         put("powerIntent", com.loyshowdown.app.data.AssistantPowerStore.isEnabled(context))
         // 2026-11-25 实机「有球没 VPN」：状态面必须带上采集侧，否则页面分不清
@@ -532,11 +525,11 @@ class HostBridgeV1(
             "harvestPermissions",
             "harvestOpenPermissionSettings",
             // 2026-11-25（ADR-385 §6.8 永久原生边界补口）：悬浮助手原生球启停
-            //（账号门禁 = CapabilityGate fail-closed；能力恒在，资格决定能否用）。
+            //（ADR-438 D1：能力恒在，资格闸退役 ⇒ 恒可用）。
             "assistantStatus",
             "assistantSetEnabled",
             // 2026-11-25（ADR-406 根治批）：WebView 登录态回写原生 AuthRepository
-            //（sessionFlow 触发 BetaEntitlementManager.refresh ⇒ CapabilityGate 生效）。
+            //（原生会话与 Web 一致；ADR-438 D1 起与助手资格无关）。
             "authSync",
             // 2026-11-29（ADR-426 D3.5/D3.6）：第二屏（盒子）推送配置 + 配对。
             // 推送执行在原生采集服务（BoxPush），这里只暴露配置面与配对（token 不落 Web）。

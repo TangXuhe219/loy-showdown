@@ -53,7 +53,6 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
-import com.loyshowdown.app.FeatureFlags
 import com.loyshowdown.app.R
 import com.loyshowdown.app.viewmodel.SettingsViewModel
 import com.loyshowdown.core.common.platform.PlatformCapability
@@ -168,15 +167,13 @@ internal fun SettingsScreen(navController: NavController) {
                         subtitle = stringResource(R.string.settings_group_battle_desc),
                         onClick = { navController.navigate("settings_battle") },
                     )
-                    if (FeatureFlags.floatingAssistant) {
-                        GroupDivider()
-                        SettingsGroupRow(
-                            icon = Icons.Default.SupportAgent,
-                            title = stringResource(R.string.settings_group_assistant),
-                            subtitle = stringResource(R.string.settings_group_assistant_desc),
-                            onClick = { navController.navigate("settings_assistant") },
-                        )
-                    }
+                    GroupDivider()
+                    SettingsGroupRow(
+                        icon = Icons.Default.SupportAgent,
+                        title = stringResource(R.string.settings_group_assistant),
+                        subtitle = stringResource(R.string.settings_group_assistant_desc),
+                        onClick = { navController.navigate("settings_assistant") },
+                    )
                     GroupDivider()
                     SettingsGroupRow(
                         icon = Icons.Default.Shield,
@@ -215,9 +212,8 @@ internal fun SettingsScreen(navController: NavController) {
 
             Spacer(Modifier.height(Tokens.Spacing.Xxl))
 
-            // 第二屏（盒子，ADR-426 D3.5）：**不挂在「助手与权限」下**——那一页受
-            // floatingAssistant 开关控制（关闭时整页入口隐藏），而第二屏只需要采集在跑，
-            // 与悬浮助手开关无关，故放在设置首页常驻。
+            // 第二屏（盒子，ADR-426 D3.5）：**不挂在「助手与权限」下**——第二屏只需要
+            // 采集在跑，与悬浮助手入口分属不同关注点，故放在设置首页常驻。
             BoxPushSection()
 
             Spacer(Modifier.height(Tokens.Spacing.Xxl))

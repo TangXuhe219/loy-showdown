@@ -2544,9 +2544,6 @@ class MainActivity : ComponentActivity(), com.loyshowdown.app.overlay.BattleSess
             }
         }
 
-        // 2026-11-29：beta 全面放开 ⇒ 原「资格撤销即收回悬浮助手/协议采集」的订阅已删除。
-        // 收回能力改由「用户意图关」与灰测开关（feature_flags，服务端下发）驱动。
-
         setContent {
             // 术语环境供给（2026-09-14 · p3-2b）：术语表（218 条 seed 静态数据）在组合根
             // 加载一次，经 LocalTerms 下发给全应用的术语富文本渲染点，供技能 / 精灵描述中的
@@ -2845,12 +2842,11 @@ class MainActivity : ComponentActivity(), com.loyshowdown.app.overlay.BattleSess
      * 约束（重要）：
      * - 用 `flags = 0`，**不用 BIND_AUTO_CREATE**——只绑已经在跑的服务，绝不因为补绑把
      *   用户关掉的球重新拉起来（ADR-235：用户意图位是单点真相）。
-     * - 仍受 Beta 闸与 [com.loyshowdown.app.data.AssistantPowerStore] 意图位约束，与 onResume 同口径。
+     * - 仍受 [com.loyshowdown.app.data.AssistantPowerStore] 意图位约束，与 onResume 同口径。
      */
     private fun ensureFloatingServiceBound() {
         if (floatingService != null) return
         if (rebindInFlight) return
-        if (!com.loyshowdown.app.data.CapabilityGate.isAllowed()) return
         if (!com.loyshowdown.app.data.AssistantPowerStore.isEnabled(this)) return
         val running = runCatching {
             EntryPointAccessors.fromApplication(applicationContext, ActivityEntryPoint::class.java)
@@ -2869,11 +2865,6 @@ class MainActivity : ComponentActivity(), com.loyshowdown.app.overlay.BattleSess
 
     private fun bindAndStartService() {
         if (serviceBound) return
-        // 2026-10-25 Beta 启动闸：未确认内测资格不拉起悬浮助手服务（fail-closed）。
-        if (!com.loyshowdown.app.data.CapabilityGate.isAllowed()) {
-            android.util.Log.i("LoyBeta", "bindAndStartService: 无内测资格，跳过服务启动")
-            return
-        }
 
         val intent = Intent(this, FloatingBallService::class.java)
         startForegroundService(intent)
@@ -3112,15 +3103,11 @@ class MainActivity : ComponentActivity(), com.loyshowdown.app.overlay.BattleSess
             launchRecordingProjectionAuth()
         }
         if (floatingService == null) {
-            // ADR-235 AD-2：悬浮球服务存在性 = 「用户意图开 ∧ Beta 资格通过」。
+            // ADR-235 AD-2：悬浮球服务存在性 = 「用户意图开」（ADR-438 D1：资格闸已退役）。
             // resume 只做补偿——绑定已运行的服务 / 防御性停掉意图外的服务——
             // 不再无条件 startForegroundService：旧行为会把用户刚关闭的球在下一次
             // resume（切游戏返回 / 锁屏解锁 / 弹窗返回）复活（2026-10-30 实机报告）。
             when {
-                !com.loyshowdown.app.data.CapabilityGate.isAllowed() -> {
-                    // 未获内测资格：不绑定/不拉起悬浮助手服务（与 bindAndStartService 同闸）。
-                    android.util.Log.i("LoyBeta", "onResume: 无内测资格，跳过悬浮助手服务绑定")
-                }
                 !com.loyshowdown.app.data.AssistantPowerStore.isEnabled(this) -> {
                     // 意图关：服务若仍以某种方式在跑（系统 START_STICKY 重启等），防御性停掉。
                     if (EntryPointAccessors.fromApplication(
@@ -3128,7 +3115,7 @@ class MainActivity : ComponentActivity(), com.loyshowdown.app.overlay.BattleSess
                             ActivityEntryPoint::class.java,
                         ).floatingBallController().isRunning(this)
                     ) {
-                        android.util.Log.i("LoyBeta", "onResume: 用户意图关但服务在跑 → 防御性停止（ADR-235）")
+                        android.util.Log.i("LoyFloating", "onResume: 用户意图关但服务在跑 → 防御性停止（ADR-235）")
                         stopFloatingService()
                     }
                     // 实机 2026-11-02「VPN 关不掉」：旧实现这里**只停悬浮球**，协议采集（VPN）

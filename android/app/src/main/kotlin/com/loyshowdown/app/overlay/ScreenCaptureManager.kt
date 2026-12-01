@@ -186,6 +186,12 @@ class ScreenCaptureManager(private val context: Context) {
      * 当前使用整屏捕获旧 API，用户授权时应选择「整个屏幕」。
      */
     fun startCapture(resultCode: Int, data: Intent): Boolean {
+        // ADR-437：画面识别关闭 = 纯协议模式——不建投影会话（授权 Intent 一次性消耗，
+        // 这里直接拒绝，避免用户点了授权却又拿到一个马上要被关掉的会话）。
+        if (!VisionCapturePrefs.isEnabled(context)) {
+            Log.i(TAG, "startCapture: 画面识别已关闭（纯协议模式），拒绝建立投影会话")
+            return false
+        }
         return try {
             if (mediaProjection != null) {
                 Log.i(TAG, "startCapture: 已存在会话，先停止")
@@ -246,6 +252,11 @@ class ScreenCaptureManager(private val context: Context) {
      * 被系统终止，但 isAuthorized 尚未刷新），没有任何提示。
      */
     fun captureScreenshot() {
+        // ADR-437：画面识别关闭 = 纯协议模式，投影后端同口径拒绝受理（不回错误提示，
+        // 避免纯协议模式下每轮轮询都弹「请重新授权」——调用方按本帧不可用降级即可）。
+        if (!VisionCapturePrefs.isEnabled(context)) {
+            return
+        }
         // 方向适配：每次截帧前刷新真实屏幕尺寸，旋转后自动重建截屏会话
         refreshScreenSize()
         // 会话存活性兜底（2026-08-09）：VirtualDisplay 失效或投影被系统终止时

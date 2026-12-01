@@ -65,9 +65,6 @@ internal class ShowdownHubViewModel @Inject constructor(
         val unreadCount: Int = 0,
         /** 是否已登录（消息入口分流 / AI 模式登录校验）。 */
         val isLoggedIn: Boolean = false,
-        /** 2026-10-25 Beta：Android 端内测资格是否通过（悬浮助手卡的启动闸与文案）。 */
-        /** 能力准入：2026-11-29 起 beta 全放开，默认 true。 */
-        val capabilityAllowed: Boolean = true,
         /** 文章轮播加载失败原因（对齐 Flutter articleListProvider.error → 「文章加载失败」分区提示；
          *  广告为本地占位无加载链路，无广告错误态）。 */
         val articlesError: String? = null,

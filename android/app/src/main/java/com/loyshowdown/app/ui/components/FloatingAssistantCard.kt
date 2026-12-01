@@ -37,7 +37,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.loyshowdown.app.FeatureFlags
 import com.loyshowdown.app.R
 import com.loyshowdown.core.ui.components.UtilityCard
 import com.loyshowdown.core.ui.theme.LoyThemeColors
@@ -47,7 +46,6 @@ import com.loyshowdown.core.ui.theme.Tokens
  * 悬浮助手入口卡（ADR-201 D2 修订 · 2026-10-27）。
  *
  * 状态机（仅描述文案与尾槽；**点击行为统一 = 进「悬浮助手权限检查页」**）：
- * - 未获内测资格 → 显示「封闭内测中」，点击进权限页（资格行有「去申请」；申请动作不再放卡片）；
  * - 权限未齐备 → 显示「还需开启 N 项权限」，点击进权限页（逐项开启）；
  * - 权限已就绪 → 显示「权限已就绪」，右侧独立开关可启停（Switch 命中区独立，点卡片其余区域 = 进页）；
  * - VPN 采集中 → 卡片底色/描边变主色，显示采集健康提示；点击卡片仍进权限页。
@@ -60,7 +58,6 @@ import com.loyshowdown.core.ui.theme.Tokens
 @Composable
 fun FloatingAssistantCard(
     gate: AssistantGate,
-    capabilityAllowed: Boolean,
     running: Boolean,
     ballRunning: Boolean,
     starting: Boolean,
@@ -72,26 +69,23 @@ fun FloatingAssistantCard(
     onOpenPage: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // 发布版隐藏（ADR-385）：悬浮助手尚未通过测试，不留任何入口。
-    if (!FeatureFlags.floatingAssistant) return
-    val missingNonBeta =
+    val missingPermissionCount =
         (if (!gate.overlayGranted) 1 else 0) +
             (if (gate.accessibilitySupported && !gate.accessibilityGranted) 1 else 0)
     val missingSpecific = when {
-        missingNonBeta == 1 && !gate.overlayGranted ->
+        missingPermissionCount == 1 && !gate.overlayGranted ->
             stringResource(R.string.showdown_floating_desc_no_overlay)
-        missingNonBeta == 1 && gate.accessibilitySupported && !gate.accessibilityGranted ->
+        missingPermissionCount == 1 && gate.accessibilitySupported && !gate.accessibilityGranted ->
             stringResource(R.string.showdown_floating_desc_no_a11y)
         else -> null
     }
     val desc = when {
-        !capabilityAllowed -> stringResource(R.string.showdown_floating_desc_beta_required)
         running -> healthHint ?: stringResource(R.string.showdown_floating_desc_running)
         // 启动失败/采集异常优先显示原因，避免「点开关没反应」。
         errorHint != null -> errorHint
         // 缺权限优先于「悬浮球在跑」：否则无障碍未开时会误显示「可开启 VPN」。
         !gate.ready -> missingSpecific
-            ?: stringResource(R.string.showdown_floating_desc_permissions, missingNonBeta)
+            ?: stringResource(R.string.showdown_floating_desc_permissions, missingPermissionCount)
         // 旧版本/外部启动过悬浮球但 VPN 未开：给出明确的一步动作，而不是「就绪」误导。
         ballRunning -> stringResource(R.string.showdown_floating_desc_ball_only)
         else -> stringResource(R.string.showdown_floating_desc_ready)
@@ -99,7 +93,7 @@ fun FloatingAssistantCard(
     val descColor = when {
         running && healthHint != null -> LoyThemeColors.Warning
         errorHint != null -> LoyThemeColors.Warning
-        !capabilityAllowed || gate.ready || running -> LoyThemeColors.TextTertiary
+        gate.ready || running -> LoyThemeColors.TextTertiary
         else -> LoyThemeColors.Warning
     }
 
@@ -161,7 +155,7 @@ fun FloatingAssistantCard(
                 //   1) Switch 自身不再吃点击（onCheckedChange = null），由外层 48dp 行统一处理，
                 //      整行可点（视觉可小、命中区 ≥48dp 的平台口径）；
                 //   2) `starting` 超过 8s 由 [onToggleTimeout] 自动复位（页面侧兜底），避免死态。
-                running || (gate.ready && capabilityAllowed) -> Row(
+                running || gate.ready -> Row(
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .clickable(enabled = !starting) { onToggle(!running) },
@@ -180,12 +174,6 @@ fun FloatingAssistantCard(
                         ),
                     )
                 }
-                !capabilityAllowed -> Icon(
-                    Icons.Default.ChevronRight,
-                    contentDescription = null,
-                    tint = LoyThemeColors.TextTertiary,
-                    modifier = Modifier.size(22.dp),
-                )
                 else -> Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         Icons.Default.Warning,
@@ -217,8 +205,6 @@ fun FloatingAssistantVpnPill(
     starting: Boolean,
     onClick: () -> Unit,
 ) {
-    // 发布版隐藏（ADR-385）。
-    if (!FeatureFlags.floatingAssistant) return
     Row(
         modifier = Modifier
             .semantics { testTag = "hub_vpn_switch" }

@@ -26,7 +26,7 @@ import kotlinx.coroutines.sync.withLock
  *   [AssistantVpnToggleActivity]（开启前先确认 → 系统 VPN 授权）；
  * - VPN 开启：取消普通卡片，由协议采集前台服务用同一套 RemoteViews 发常驻卡片，
  *   避免同状态出现两条重复通知；
- * - 只在「运行/错误」「beta 资格」变化时刷新；内容未变不重发（用户滑掉后不反复弹）。
+ * - 只在「运行 / 错误 / 缺权限」变化时刷新；内容未变不重发（用户滑掉后不反复弹）。
  *
  * 状态查询集中在 [readAssistantGate]；本类只消费，不复制权限判定。
  *
@@ -76,7 +76,7 @@ class AssistantNotificationCardManager @Inject constructor(
             lastCardKey = null
             return@withLock
         }
-        val gate = readAssistantGate(context, capabilityAllowed = true, controller = controller)
+        val gate = readAssistantGate(context, controller = controller)
         val error = ProtocolCaptureProbe.state.value.error
         val mode = when {
             !gate.ready -> CardMode.MISSING

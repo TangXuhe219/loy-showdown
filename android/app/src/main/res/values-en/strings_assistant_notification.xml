@@ -26,9 +26,6 @@
     <string name="assistant_notification_stop_ball_ok">Turn off ball</string>
     <string name="assistant_notification_missing_body">Missing permissions: %1$d (overlay / accessibility, etc.).</string>
     <string name="assistant_notification_missing_ok">Prepare</string>
-    <string name="assistant_notification_beta_title">Closed beta</string>
-    <string name="assistant_notification_beta_body">This account has no Android beta entitlement, so the assistant cannot start.</string>
-    <string name="assistant_notification_beta_ok">Apply</string>
     <string name="assistant_notification_cancel">Cancel</string>
     <string name="assistant_notification_vpn_denied">Required permission denied</string>
     <!-- 2026-11-27 native home row (option B: works offline, independent of web bundle) -->
@@ -38,7 +35,6 @@
     <string name="assistant_home_status_idle">Off</string>
     <string name="assistant_home_status_ball_only">Ball on, protocol capture not started</string>
     <string name="assistant_home_status_vpn_leak">Capture stopped, VPN disconnecting</string>
-    <string name="assistant_home_status_no_beta">This account is not in the beta</string>
     <string name="assistant_home_status_not_running">Enabled · service not running (check permissions)</string>
     <string name="assistant_home_status_capture_only">Capture on · ball not running (toggle to restore)</string>
     <string name="assistant_home_perm_title">Assistant permissions</string>

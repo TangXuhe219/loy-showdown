@@ -207,9 +207,6 @@ pub fn create_at_setup(app: &AppHandle) -> Result<(), String> {
     if crate::assistant_mode::read_record_mode(app) {
         // ADR-177 D4：记录模式只创建不显示（球窗隐藏，协议采集/上报照常）。
         log::info!(target: "loy::assistant", "[ball] 记录模式：球窗已创建但保持隐藏");
-    } else if !crate::assistant_beta_gate::is_allowed() {
-        // 2026-10-25 Beta 硬闸：资格未确认前只建窗不显示（前端启动闸通过后调 show()）。
-        log::info!(target: "loy::assistant", "[ball] 内测资格未确认：球窗已创建但保持隐藏");
     } else {
         let _ = unsafe { ShowWindow(h, SW_SHOWNOACTIVATE) };
         repaint();
@@ -697,12 +694,9 @@ pub fn visible() -> bool {
 
 /// 显式显示（`overlay_show_ball` 命令路径；幂等）。
 ///
-/// 2026-10-25：Beta 硬闸在此收口——所有显示路径（启动/记录模式切回/浮窗命令）都经本函数，
-/// 资格未确认时一律不显示（不报错，避免调用方把「未授权」当故障）。
+/// 2026-12-01（ADR-438 D1）：悬浮球是平台能力，恒可用——原「Beta 硬闸」收口已移除，
+/// 所有显示路径（启动/记录模式切回/浮窗命令）无条件显示。
 pub fn show() {
-    if !crate::assistant_beta_gate::is_allowed() {
-        return;
-    }
     let h = hwnd();
     if !h.0.is_null() {
         unsafe {

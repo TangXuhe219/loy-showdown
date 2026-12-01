@@ -77,7 +77,7 @@ const ROUTE_TITLE_EXACT: Record<string, string> = {
   // ── 面包屑补齐（2026-10-28）：此前无标题键的页面，面包屑会直接少一段 ──
   '/settings': 'settings',
   '/trait-rating': 'tools_trait_rating',
-  '/beta': 'home_beta_apply',
+  // 2026-12-01（ADR-438 D1）：beta 申请页已退役 ⇒ '/beta' 标题映射删除（路由仍重定向 /download）。
   '/community': 'community_title',
   '/draft': 'draft_title',
   '/draft-live': 'draft_live_title',

@@ -59,6 +59,11 @@ class ScreenshotService : Service(), ScreenshotServiceContract {
      * @param data Activity 返回的授权 Intent data
      */
     override fun startProjection(resultCode: Int, data: Intent) {
+        // ADR-437：画面识别关闭 = 纯协议模式——不建投影会话（授权 Intent 一次性消耗，
+        // 这里直接拒绝，避免拿了授权又马上释放）。
+        if (!com.loyshowdown.app.overlay.VisionCapturePrefs.isEnabled(this)) {
+            return
+        }
         cleanupProjection()
         val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         projectionCallback = object : MediaProjection.Callback() {
@@ -82,6 +87,8 @@ class ScreenshotService : Service(), ScreenshotServiceContract {
      * @return 屏幕截图 Bitmap，失败时返回 null
      */
     override suspend fun captureScreenshot(): Bitmap? {
+        // ADR-437：画面识别关闭 = 纯协议模式，本后端同口径拒绝出图（返回 null 由调用方降级）。
+        if (!com.loyshowdown.app.overlay.VisionCapturePrefs.isEnabled(this)) return null
         val projection = mediaProjection
             ?: throw IllegalStateException("MediaProjection not initialized. Call startProjection() first.")
 

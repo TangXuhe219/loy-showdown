@@ -29,6 +29,7 @@ import {
   isSampleContributionEnabled,
   isSamplePushEnabled,
   isTauri,
+  refreshVisionCaptureEnabled,
   type WindowCapture,
 } from './assistantCapture';
 import { showBriefNote } from './assistantOverlayBridge';
@@ -344,6 +345,11 @@ export function startAssistantBackgroundServices(): void {
   void invoke<boolean>('assistant_get_record_mode')
     .then((enabled) => setAssistantRecordMode(enabled === true))
     .catch(() => setAssistantRecordMode(false));
+  // ADR-437：画面识别总开关（Rust 单源）——启动先同步镜像，后续横幅监听/后台取样/
+  // 轮询视觉段按它跳过（纯协议模式下不产生任何取帧调用，日志也不会刷「取帧失败」）。
+  void refreshVisionCaptureEnabled().then((enabled) => {
+    diagLog('vision', `画面识别=${enabled ? '开（读屏识别可用）' : '关（纯协议模式）'}`);
+  });
   // ADR-177 P0：PVP 上报失败记录启动即补发（不依赖点球/页面访问；5min 定时 + 网络恢复）。
   startPvpRecordUploadQueue();
   // ADR-177 beta：启动 5s 后自证采集健康（Npcap/提权/keyReady/登录顺序）——第一天只看这行。

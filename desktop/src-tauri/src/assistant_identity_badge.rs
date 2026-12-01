@@ -200,6 +200,10 @@ pub fn read_badge_text(
     if needle.is_empty() {
         return Err("目标进程名为空（角标探测需要游戏窗口）".to_string());
     }
+    // ADR-437：画面识别关闭 = 纯协议模式，角标 OCR（视觉）一并拒。
+    if !crate::frame_pool::vision_capture_enabled() {
+        return Err("画面识别已关闭（纯协议模式）".to_string());
+    }
     let hwnd = crate::frame_pool::find_target_hwnd(&needle)
         .ok_or_else(|| "未找到游戏窗口（角标探测）".to_string())?;
     let ratio = crate::vision_pulse::RatioRect {
