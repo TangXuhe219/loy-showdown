@@ -4,7 +4,7 @@ use crate::models::battle_skill_spec::BattleSkillSpec;
 use crate::models::battle_state::BattleState;
 use crate::models::pet_battle_state::PetBattleState;
 
-/// 滋养 — 圣草迪莫，每次造成克制伤害后叠加攻防速+20%，回复2能量，首个技能替换为草系愿力冲击。
+/// 滋养 — 圣草迪莫：首领化成功时首个技能替换为草系愿力冲击（整场持续）；每次造成克制伤害叠加攻防速+20%（上限 99 层），回复2能量。
 pub struct ZiYangTrait;
 
 impl Trait for ZiYangTrait {

@@ -4,7 +4,7 @@ use crate::models::battle_skill_spec::BattleSkillSpec;
 use crate::models::battle_state::BattleState;
 use crate::models::pet_battle_state::PetBattleState;
 
-/// 净化 — 圣水迪莫，造成克制伤害后获得攻防速+20%，回复2能量，首个技能替换为水系愿力冲击。
+/// 净化 — 圣水迪莫：首领化成功时首个技能替换为水系愿力冲击（整场持续）；每次造成克制伤害叠加攻防速+20%（上限 99 层），回复2能量。
 pub struct JingHuaTrait;
 
 impl Trait for JingHuaTrait {
