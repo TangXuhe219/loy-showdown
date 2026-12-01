@@ -156,14 +156,10 @@ mod tests {
                 "每场 1 次闸 buff 应记录"
             );
 
-            // 每场 1 次闸：再次克制伤害不重复替换计数
+            // 再次克制伤害只保留一条技能替换记录。
             let mut ctx2 = EngineContext::new(&mut state, 0, 1);
             tr.on_after_skill_damage(&mut ctx2, 0, 1, &first_skill, 2.0, 2, false, 30);
-            assert_eq!(
-                state.sides[0].current_pet().trait_buffs.get(trait_name).copied().unwrap_or(0),
-                1,
-                "每场 1 次闸不叠加"
-            );
+            assert_eq!(state.sides[0].current_pet().permanent_skill_name_replacements.len(), 1);
 
             // 非克制伤害（type_modifier <= 1）不触发
             let mut state_nc = {
