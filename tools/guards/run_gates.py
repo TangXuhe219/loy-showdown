@@ -31,6 +31,7 @@ Android UI 基座）**只活在** `scripts/git_auto_commit.ps1` 里，而该脚�
 | presentation_derivation_guard | `tools/guards/presentation_derivation_guard.py` | 它自己登记的管控/观察文件 | 0/2 |
 | test_fixture_gate | `tools/guards/check_test_fixtures.py` | 测试树 / 夹具 / seed 表 / 清单与跳过接线 / 导出剥离配置 | 0/2 |
 | public_material_gate | `tools/opensource/public_tree_gate.py` | 导出根任意入库（android/desktop/core/packages/tools/scripts） | 0/2 |
+| skill_id_space | `tools/audit_skill_id_space.py` | `assets/seed_data/**` 技能数据 / server name_map / 映射工具 / SkillNameFixes 表 | 0/1 |
 
 触发常量（扫描根 / 后缀 / 受控文件清单）**不在本文件复制**：运行时用 importlib 从各闸
 源文件读取，闸改了口径这里自动跟随（L1-016 单一真相源）。
@@ -324,6 +325,26 @@ def _match_public_material(files: Sequence[str]) -> str:
     return f"公开面材料 {len(hits)} 个文件" if hits else ""
 
 
+def _match_skill_id_space(files: Sequence[str]) -> str:
+    """技能 id 双空间/邻行复制族（DBT-DATA-086）：数据源或映射产物变动时跑四源对拍。"""
+    watch_exact = {
+        "assets/seed_data/skills.json",
+        "assets/seed_data/seed.db",
+        "assets/seed_data/seed_rust.db",
+        "assets/seed_data/skills_game_conf.json",
+        "core/battle-server/src/data/skill_name_map.json",
+        "tools/fix_skill_id_space.py",
+        "tools/audit_skill_id_space.py",
+        "tools/export_server_skill_map.py",
+    }
+    watch_suffix = ("src/data/skillNameFixes.ts", "constants/SkillNameFixes.kt")
+    hits = sorted({
+        _posix(f) for f in files
+        if _posix(f) in watch_exact or _posix(f).endswith(watch_suffix)
+    })
+    return f"技能 id 数据/映射面 {len(hits)} 个文件" if hits else ""
+
+
 GATES: tuple[Gate, ...] = (
     Gate(
         name="check_secrets",
@@ -418,6 +439,15 @@ GATES: tuple[Gate, ...] = (
         match=_match_public_material,
         blocking_codes=(1, 2),
         all_blocking=False,
+    ),
+    Gate(
+        name="skill_id_space",
+        title="技能 id 双空间闸（DBT-DATA-086：pak/skills.json/seed.db/seed_rust 四源对拍）",
+        script="tools/audit_skill_id_space.py",
+        staged_args=("--check",),
+        all_args=("--check",),
+        match=_match_skill_id_space,
+        blocking_codes=(1,),
     ),
 )
 

@@ -13,6 +13,7 @@
  * ✅ 符合 L1-001（数据层独立）、L1-008（存储 key 集中）
  */
 import { safeStorage } from '../utils/safeStorage';
+import { canonicalSkillGameId } from './skillNameFixes';
 // 纯类型导入（编译期擦除）：扫码交接携带完整解析结果，消费方无需重新解析。
 // 与 lineupCodeService → teamStore 的既有类型依赖构成类型环，运行期无影响。
 import type { LineupImportResult } from './lineupCodeService';
@@ -386,10 +387,42 @@ export function loadTeams(): Team[] {
     if (!Array.isArray(parsed)) return [];
     return parsed
       .filter((t): t is Team => !!t && typeof t === 'object')
-      .map((t) => ({ ...t, slots: Array.isArray(t.slots) ? t.slots : [] }));
+      .map((t) => migrateTeamSkillIds({ ...t, slots: Array.isArray(t.slots) ? t.slots : [] }));
   } catch {
     return [];
   }
+}
+
+/**
+ * 2026-12-03（DBT-DATA-086 / issue #50）：队伍技能 id 单向收敛（旧 7999xxx → 协议 id）。
+ *
+ * - `skills` 用**按槽位保序**的 map（不去重！0 = 空槽哨兵，长度/位置必须保持 4 槽语义）；
+ * - `gameSkillIds` 的 `null` = 码内空位，保持 null；其余过 canonicalSkillGameId。
+ * - 只读迁移（每次 loadTeams 都归一），不回写存储；下一次 saveTeam 自然落新 id。
+ */
+function migrateSkillIdList(ids: Array<number | null> | null | undefined): Array<number | null> | null {
+  if (!Array.isArray(ids)) return null;
+  return ids.map((id) => (id == null ? null : canonicalSkillGameId(id)));
+}
+
+/** 队伍技能 id 归一（纯函数；导出供回归测试）。 */
+export function migrateTeamSkillIds(team: Team): Team {
+  let changed = false;
+  const slots = team.slots.map((slot) => {
+    const pet = slot.pet;
+    if (!pet) return slot;
+    const skills = pet.skills.map((id) => canonicalSkillGameId(id));
+    const gameSkillIds = migrateSkillIdList(pet.gameSkillIds);
+    const sameSkills = skills.length === pet.skills.length
+      && skills.every((v, i) => v === pet.skills[i]);
+    const samePreserved = !pet.gameSkillIds || (gameSkillIds != null
+      && gameSkillIds.length === pet.gameSkillIds.length
+      && gameSkillIds.every((v, i) => v === pet.gameSkillIds![i]));
+    if (sameSkills && samePreserved) return slot;
+    changed = true;
+    return { ...slot, pet: { ...pet, skills, gameSkillIds } };
+  });
+  return changed ? { ...team, slots } : team;
 }
 
 /** 持久化全部队伍（localStorage 兜底镜像先行；桌面端注入后端时异步跟随 save_teams） */

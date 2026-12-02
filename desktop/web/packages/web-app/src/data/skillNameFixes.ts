@@ -33,3 +33,61 @@ export function canonicalSkillName(id: number | null | undefined, fallback: stri
   if (id == null) return fallback;
   return SKILL_NAME_FIXES[id] ?? fallback;
 }
+
+/**
+ * 旧本地 id → 协议 id（**同一技能两套 id**，2026-12-03 · DBT-DATA-086 / issue #50）。
+ *
+ * 背景：`7999xxx` 是旧图鉴/内测 id 段（pak `SKILL_CONF` 里多数不存在），但旧队伍、
+ * `pets.json` 学习面、历史阵容码仍在用它。逐字段核对确认它们与当前协议 id 的同名行
+ * **内容完全等价**（name/type/category/power/cost 全等），可单向收敛。
+ *
+ * 用法（L1-016 单点）：
+ * - 阵容码导入/导出：`canonicalSkillGameId(gid)` 后查表/编码（导出禁写旧 id）；
+ * - 队伍加载/引擎播种：`skills` / `gameSkillIds` 列表过一遍归一；
+ * - 学习面/picker：归一后按 id 去重（同一技能不再出现两个「振翅」）。
+ *
+ * 纪律：只列**已逐字段核对等价**的映射；新增条目必须有 `skills_game_conf.json` 与旧行双证据。
+ * Android 同表：`SkillNameFixes.kt`（L1-012 同名同义）。
+ */
+export const SKILL_ID_REMAP: Record<number, number> = {
+  7999108: 7180160, // 贪婪
+  7999109: 7150370, // 超声波
+  7999110: 7140340, // 驱赶
+  7999111: 7180390, // 纺纱
+  7999112: 7050490, // 沉溺
+  7999113: 7170290, // 撞鬼
+  7999114: 7030560, // 养分回流
+  7999115: 7120300, // 毒肽
+  7999116: 7120270, // 溶解
+  7999117: 7080460, // 沙石阵
+  7999123: 7090430, // 冷凝
+  7999125: 7040630, // 花火
+  7999126: 7170300, // 入梦
+  7999134: 7160380, // 加油
+  7999148: 7130330, // 振翅
+  7999155: 7090440, // 寒潮
+  7999158: 7090470, // 打喷嚏
+  7999160: 7070280, // 微型斥候
+  7999164: 7070250, // 减压阀
+  7999166: 7110450, // 通电
+  7999184: 7070290, // 过山车
+};
+
+/** 旧本地技能 id → 协议 id（未命中原样返回；0/null 保持 0）。 */
+export function canonicalSkillGameId(id: number | null | undefined): number {
+  if (id == null || id <= 0) return 0;
+  return SKILL_ID_REMAP[id] ?? id;
+}
+
+/** 技能 id 列表归一 + 按归一后 id 去重（保序；用于队伍/学习面/picker）。 */
+export function canonicalSkillGameIdList(ids: Array<number | null | undefined>): number[] {
+  const out: number[] = [];
+  const seen = new Set<number>();
+  for (const raw of ids) {
+    const id = canonicalSkillGameId(raw);
+    if (id <= 0 || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  return out;
+}

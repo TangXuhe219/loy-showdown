@@ -25,4 +25,38 @@ class SkillNameFixesTest {
     fun `unknown id keeps fallback`() {
         assertEquals("撞击", SkillNameFixes.canonical(9999999, "撞击"))
     }
+
+    // ── 2026-12-03（DBT-DATA-086）：旧 7999xxx → 协议 id 单向收敛 ──
+
+    @Test
+    fun `old local ids converge to protocol ids`() {
+        assertEquals(7130330, SkillNameFixes.canonicalGameId(7999148)) // 振翅
+        assertEquals(7070290, SkillNameFixes.canonicalGameId(7999184)) // 过山车
+        assertEquals(7070250, SkillNameFixes.canonicalGameId(7999164)) // 减压阀
+        assertEquals(7070280, SkillNameFixes.canonicalGameId(7999160)) // 微型斥候
+        assertEquals(7120270, SkillNameFixes.canonicalGameId(7999116)) // 溶解
+        assertEquals(7180160, SkillNameFixes.canonicalGameId(7999108)) // 贪婪
+        assertEquals(7160380, SkillNameFixes.canonicalGameId(7999134)) // 加油
+        assertEquals(7090430, SkillNameFixes.canonicalGameId(7999123)) // 冷凝
+    }
+
+    @Test
+    fun `protocol unknown and zero ids stay unchanged`() {
+        assertEquals(7130330, SkillNameFixes.canonicalGameId(7130330))
+        assertEquals(7130280, SkillNameFixes.canonicalGameId(7130280))
+        assertEquals(9999999, SkillNameFixes.canonicalGameId(9999999))
+        assertEquals(0, SkillNameFixes.canonicalGameId(0))
+    }
+
+    @Test
+    fun `id list converges and dedupes preserving order`() {
+        assertEquals(
+            listOf(7130330, 7130130),
+            SkillNameFixes.canonicalGameIdList(listOf(7999148, 7130330, 7130130, 0)),
+        )
+        assertEquals(
+            listOf(7070290, 7070280),
+            SkillNameFixes.canonicalGameIdList(listOf(7999184, 7999160, 7999184)),
+        )
+    }
 }
