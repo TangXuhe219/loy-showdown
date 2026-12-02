@@ -19,6 +19,7 @@
 import i18n from '../i18n';
 import { getTypeName } from '@loyshowdown/shared-ui';
 import { seedDataSource } from './seedDataSource';
+import { canonicalSkillGameId } from './skillNameFixes';
 import { loadPetCatalog, petAvatarUrl, type PetFamily, type PetFormEntry } from '../data/petCatalog';
 import { loadSkillCatalog, type SkillEntry } from '../data/skillCatalog';
 import type { Team, TeamSlot, TeamSlotPet, SlotIvs, IvStat } from '../data/teamStore';
@@ -546,11 +547,14 @@ async function importLineupCodeImpl(code: string): Promise<LineupImportResult> {
     let skillSlot = -1;
     // 技能槽名视图（按码内槽位对齐；命中→技能名，码内空槽→''，未识别→null）
     const slotSkillNames: Array<string | null> = pet.skillIds.map(() => null);
-    for (const gid of pet.skillIds) {
+    for (const rawGid of pet.skillIds) {
       skillSlot += 1;
-      if (gid === 0) continue;
+      if (rawGid === 0) continue;
       // 随机技能哨兵不参与未知映射检测（协议占位符，非可修复映射）
-      if (gid === RANDOM_SKILL_GAME_ID) continue;
+      if (rawGid === RANDOM_SKILL_GAME_ID) continue;
+      // 2026-12-03（DBT-DATA-086）：旧 7999xxx 本地 id 单向收敛到协议 id。
+      // 后续查表/落槽/导出统一用规范 id ⇒ 导出的阵容码不再携带游戏不识别的旧 id。
+      const gid = canonicalSkillGameId(rawGid);
       const expectedName = expectedSkillNames?.[skillSlot] ?? null;
       let skill = skillByGameId.get(resolveMappedGameSkillId(gid));
       let skillTargetUid: string | null = skill?.skillUid ?? null;
@@ -845,10 +849,12 @@ async function exportLineupCodeImpl(team: Team, catalog?: PetFamily[], skills?: 
     const skillNames: string[] = [];
     const preservedGameSkillIds = pet.gameSkillIds ?? null;
     for (let i = 0; i < 4; i++) {
-      const localId = pet.skills[i];
-      const skill = localId != null ? skillByLocalId.get(localId) : undefined;
-      const gid = preservedGameSkillIds?.[i] ?? (skill ? skill.gameSkillId : 0);
-      skillIds.push(gid ?? 0);
+      // 2026-12-03（DBT-DATA-086）：旧 7999xxx → 协议 id 归一（导出禁写旧 id）。
+      // 保留位（ADR-065 D6）也统一过归一，历史队伍导出即自动收敛。
+      const localId = canonicalSkillGameId(pet.skills[i]);
+      const skill = localId > 0 ? skillByLocalId.get(localId) : undefined;
+      const gid = canonicalSkillGameId(preservedGameSkillIds?.[i] ?? (skill ? skill.gameSkillId : 0));
+      skillIds.push(gid);
       if (gid && skill?.name) skillNames.push(skill.name);
     }
 

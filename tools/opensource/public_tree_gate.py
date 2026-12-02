@@ -216,6 +216,11 @@ STRIP_OK = [
     "core/data-pipeline/",
     "core/protocol-wire/src/bin/",
     "core/protocol-wire/tests/",
+    # L3 种子数据库（2026-12-03 DBT-DATA-086）：私有数据源，公开面永不导出。
+    # 此前未登记 ⇒ 触碰这两个二进制时入库闸按「export+二进制」误拦（assets 不在
+    # sync_public CODE_DIRS，本就不会导出）。登记 strip 后语义正确：私有可存、公开树出现即违规。
+    "assets/seed_data/seed.db",
+    "assets/seed_data/seed_rust.db",
     "*/tests/fixtures/",
     "*/tests/golden/",
     "tools/protocol/",
@@ -226,6 +231,9 @@ STRIP_OK = [
     # 采集器文件名本身带外部源标识（ADR-248 L3）：私有运维保留，公开面不导出
     "*/fetch_*_pet_stat.py",
     "*/import_*_pak_assets.py",
+    # 服务端映射/私有数据运维工具（与 sync_public STRIP_GLOBS 同源，2026-12-03）
+    "tools/export_server_",
+    "tools/fix_skill_id_space.py",
     "deploy/",
     "admin_web/",
     # scratch 约定：下划线目录/文件不导出

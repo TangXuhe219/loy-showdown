@@ -13,6 +13,7 @@ import com.loyshowdown.core.data.SettingsDataStore
 import com.loyshowdown.core.data.service.TrainingReferenceIndex
 import com.loyshowdown.core.data.constants.GameConstants
 import com.loyshowdown.core.data.constants.ServerConfig
+import com.loyshowdown.core.data.constants.SkillNameFixes
 import com.loyshowdown.core.data.model.BallType
 import com.loyshowdown.core.data.model.BloodlineSemantics
 import com.loyshowdown.core.data.model.ChainFinalForms
@@ -4284,7 +4285,8 @@ class TeamEditViewModel @Inject constructor(
                 val localSkill = if (localSkillId > 0) petRepository.getSkillById(localSkillId) else null
                 // 保留值 0 / 缺位 = 无保留 ID（0 为 `TeamSlot.gameSkillIds` 的空位哨兵）→ 回退本地技能 ID
                 val preserved = slot.gameSkillIds?.getOrNull(skillSlot)?.takeIf { it > 0 }
-                val gameSkillId = preserved ?: localSkill?.id ?: 0
+                // 2026-12-03（DBT-DATA-086）：导出前单向收敛旧 7999xxx → 协议 id（游戏只认新 id）。
+                val gameSkillId = SkillNameFixes.canonicalGameId(preserved ?: localSkill?.id ?: 0)
                 if (gameSkillId <= 0) continue
                 exportSkills.add(gameSkillId)
                 localSkill?.name?.takeIf { it.isNotEmpty() }?.let { exportSkillNames.add(it) }

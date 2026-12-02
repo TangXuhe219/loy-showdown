@@ -206,6 +206,46 @@ test('单只队伍：petNum = 实填数、不产空精灵段（ADR-065 D5）', a
   assert.ok(!out.code.slice(3).startsWith('0'.repeat(35)), '不得出现空精灵段');
 });
 
+// 2026-12-03（DBT-DATA-086 / issue #50）：旧 7999xxx 队伍导出必须收敛到协议 id。
+test('旧本地 id 导出收敛：花衣蝶 4 号位 7999148 → 7130330（DBT-DATA-086）', async () => {
+  const team = {
+    id: 't_old_ids',
+    name: '旧id归一',
+    magicId: null,
+    tags: [],
+    description: '',
+    createdAt: 0,
+    updatedAt: 0,
+    slots: [
+      {
+        slotId: 's0',
+        slotType: 'normal',
+        randomType: null,
+        pet: {
+          familyId: 101, // 花衣蝶
+          name: '花衣蝶',
+          iconUrl: null,
+          formId: 223,
+          nature: null,
+          skills: [7021100, 7130320, 7130130, 7999148],
+          gameBaseConfId: 3141,
+          gameSkillIds: [7021100, 7130320, 7130130, 7999148],
+        },
+      },
+    ],
+  } as unknown as Parameters<typeof svc.exportLineupCode>[0];
+
+  const out = await svc.exportLineupCode(team);
+  const decoded = await core.decodeLineupCode(out.code);
+  assert.ok(decoded);
+  assert.deepEqual(decoded!.pets[0]!.skillIds, [7021100, 7130320, 7130130, 7130330]);
+
+  // 回导也落规范 id（不再把旧 id 写回队伍）
+  const again = await svc.importLineupCode(out.code);
+  assert.deepEqual(again.pets[0]!.gameSkillIds, [7021100, 7130320, 7130130, 7130330]);
+  assert.deepEqual(again.pets[0]!.skills, [7021100, 7130320, 7130130, 7130330]);
+});
+
 test('技能槽变更后重建配对（ADR-065 D6）：同位沿用原 ID、新技能取本地游戏 ID、移除项丢弃', () => {
   const skillById = new Map<number, { id: number; gameSkillId: number }>([
     [900, { id: 900, gameSkillId: 909090 }],
