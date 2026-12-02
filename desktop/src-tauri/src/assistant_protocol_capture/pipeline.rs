@@ -2167,6 +2167,29 @@ fn process_starter(
         // 生效——旧实现跨局取更全者 ⇒ 新局敌名单 0 条永远输给上一局 6 条（敌方整局不揭示）。
         // `enemy_hidden`：0x3bc 敌方 < 6 只 = 大师以下开局不可见 ⇒ 前端走「占位 + 逐只揭示」。
         let enemy_hidden = lineup.enemy_pets.len() < 6;
+        // 2026-12-02：逐槽留痕（f29 原名/f12 conf/解析物种）——「面板 N/6」可当场归因
+        // 是协议缺、名字空、还是图鉴表缺；纯日志，不改任何判定。
+        if !lineup.enemy_slots.is_empty() {
+            let detail = lineup
+                .enemy_slots
+                .iter()
+                .enumerate()
+                .map(|(i, s)| {
+                    let conf = s
+                        .conf
+                        .map(|c| c.to_string())
+                        .unwrap_or_else(|| "-".to_string());
+                    let raw = if s.raw_name.is_empty() {
+                        "-"
+                    } else {
+                        s.raw_name.as_str()
+                    };
+                    format!("{}:{raw}/{conf}→{}", i + 1, s.resolved_name)
+                })
+                .collect::<Vec<_>>()
+                .join(" ");
+            log::info!("[protocol-capture] 0x3bc 敌槽解析（f29/f12→物种）：{detail}");
+        }
         let epoch = super::reset_seed_cache_for_new_battle(
             my_json.clone(),
             enemy_json.clone(),

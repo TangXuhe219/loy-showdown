@@ -51,6 +51,12 @@ const STARTER_FIELD_CONF: u32 = 15;
 const STARTER_FIELD_ENEMY_ROOT: u32 = 29;
 /// 敌方精灵名字段号（`f1.f29.f29`，bytes/UTF-8，重复 ×6）。
 const STARTER_FIELD_ENEMY_NAME: u32 = 29;
+/// 敌方精灵块内**图鉴 conf id**（`f1.f29.f12`，varint）。
+///
+/// **2026-12-02 实机帧定案**：敌块 6 个，名字 `f29` 可能为空（隐藏槽）或是玩家昵称；
+/// `f12` 恒是该槽图鉴 conf（3350/3547/3004/3005/3798/3168 → 红绒十字/帕帕斯卡/迪莫/
+/// 水灵/冥古龙/阿布）。旧实现只读 f29 ⇒ 空名块丢弃、昵称无法映射形态（面板 3/6）。
+const STARTER_FIELD_ENEMY_CONF: u32 = 12;
 /// 敌方段位星（`f1.f21`；2026-11-10 alt 实帧 119/15；与同局 `0x132c` 敌方 f5 连续）。
 const STARTER_FIELD_ENEMY_RANK_STAR: u32 = 21;
 /// 敌方全服名次（`f1.f28`；低段 0，大师段非零）。
@@ -104,6 +110,19 @@ impl OpponentProfile {
     }
 }
 
+/// 敌方单槽解析事实（2026-12-02）：`f29` 原名（可能是昵称/空）+ `f12` 图鉴 conf + 入名单名。
+///
+/// 仅诊断/日志消费，不参与白名单（白名单只吃 [`StarterLineup::enemy_pets`]）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StarterEnemySlot {
+    /// `f1.f29.f29` 原始文本；空串 = 协议未给名字（实测随机位/隐藏槽）。
+    pub raw_name: String,
+    /// `f1.f29.f12` 图鉴 conf（缺失 = `None`，不猜）。
+    pub conf: Option<u64>,
+    /// 入名单的解析名：conf → 图鉴物种名优先；conf 缺失才回落 `raw_name`。
+    pub resolved_name: String,
+}
+
 /// 一帧 `0x3bc` 的我方阵容抽取结果（**如实承载事实**：不适用 / 走查未得均显式记录，不静默吞掉）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StarterLineup {
@@ -112,7 +131,12 @@ pub struct StarterLineup {
     /// 我方精灵名，按帧内出现顺序（**不去重、不排序**；实测 ×6 与首发位一一对应）。
     pub my_pets: Vec<String>,
     /// 敌方精灵名（V22：`f1.f29.f29` ×6 实测定案；开局即可得对手阵容）。
+    ///
+    /// 2026-12-02：名字为空/为昵称时用 `f1.f29.f12` 图鉴 conf 回填**物种名**
+    /// （与 `0x132c`/ADR-364 口径一致）；原始昵称见 [`Self::enemy_slots`]。
     pub enemy_pets: Vec<String>,
+    /// 敌方逐槽解析事实（与 `enemy_pets` 同序；干扰块/空块不占位）。
+    pub enemy_slots: Vec<StarterEnemySlot>,
     /// 敌方段位星（`f1.f21`；2026-11-10 alt 实帧 119/15；与同局 `0x132c` 敌方 f5 连续）。
     pub enemy_rank_star: Option<u64>,
     /// 敌方全服名次（`f1.f28`；低段 0，大师段非零）。
@@ -207,6 +231,7 @@ pub fn extract_starter_lineup(payload: &[u8], msg_type: Option<u16>) -> StarterL
             applicable: false,
             my_pets: Vec::new(),
             enemy_pets: Vec::new(),
+            enemy_slots: Vec::new(),
             enemy_rank_star: None,
             enemy_rank_order: None,
             opponent: None,
@@ -219,6 +244,7 @@ pub fn extract_starter_lineup(payload: &[u8], msg_type: Option<u16>) -> StarterL
         applicable: true,
         my_pets: Vec::new(),
         enemy_pets: Vec::new(),
+        enemy_slots: Vec::new(),
         enemy_rank_star: None,
         enemy_rank_order: None,
         opponent: None,
@@ -333,14 +359,74 @@ pub fn extract_starter_lineup(payload: &[u8], msg_type: Option<u16>) -> StarterL
             }
         }
     }
-    // V22：敌方 6 只（`f1.f29.f29` 重复 ×6；真实帧落盘走查定案）。
+    // V22：敌方 6 只（`f1.f29` 重复 ×6；真实帧落盘走查定案）。
+    // 2026-12-02：块内 `f12` = 图鉴 conf；名字空/为昵称时用 conf 回填**物种名**
+    //（与 0x132c/ADR-364 口径一致；原始昵称留在 `enemy_slots` 供日志）。
+    let mut enemy_conf_resolved = 0usize;
+    let mut enemy_nick_diff = 0usize;
+    let mut enemy_missing = 0usize;
     for enemy_root in children(root, STARTER_FIELD_ENEMY_ROOT) {
-        for raw in children(&enemy_root, STARTER_FIELD_ENEMY_NAME) {
-            match printable_name(&raw) {
-                Some(name) => lineup.enemy_pets.push(name),
-                None => dropped += 1,
+        let raw_name = children(&enemy_root, STARTER_FIELD_ENEMY_NAME)
+            .into_iter()
+            .find_map(|raw| printable_name(&raw))
+            .unwrap_or_default();
+        let conf = walk_proto(&enemy_root, 0, enemy_root.len())
+            .ok()
+            .and_then(|walk| {
+                walk.fields
+                    .iter()
+                    .zip(walk.values.iter())
+                    .find_map(|(field, value)| {
+                        if field.0 == STARTER_FIELD_ENEMY_CONF && field.1 == WIRE_VARINT {
+                            if let WireValue::Varint(n) = value {
+                                return u64::try_from(*n).ok();
+                            }
+                        }
+                        None
+                    })
+            });
+        // 干扰块（既无名字也无 conf）不占槽——旧语料 `f29` 里混有非名单块。
+        if raw_name.is_empty() && conf.is_none() {
+            continue;
+        }
+        let from_conf = conf
+            .and_then(crate::battle_creatures::pet_conf_name)
+            .map(|(pet_name, _form, _ft)| pet_name);
+        let resolved_name = from_conf.clone().unwrap_or_else(|| raw_name.clone());
+        if from_conf.is_some() {
+            enemy_conf_resolved += 1;
+            if !raw_name.is_empty() && raw_name != resolved_name {
+                enemy_nick_diff += 1;
             }
         }
+        if resolved_name.is_empty() {
+            enemy_missing += 1;
+        } else {
+            lineup.enemy_pets.push(resolved_name.clone());
+        }
+        lineup.enemy_slots.push(StarterEnemySlot {
+            raw_name,
+            conf,
+            resolved_name,
+        });
+    }
+    if enemy_conf_resolved > 0 {
+        append_note(
+            &mut lineup.note,
+            &format!("敌方 {enemy_conf_resolved} 槽经 f12 conf 解析"),
+        );
+    }
+    if enemy_nick_diff > 0 {
+        append_note(
+            &mut lineup.note,
+            &format!("{enemy_nick_diff} 槽 f29 昵称≠物种名"),
+        );
+    }
+    if enemy_missing > 0 {
+        append_note(
+            &mut lineup.note,
+            &format!("敌方 {enemy_missing} 槽名字/图鉴均缺"),
+        );
     }
     // V59（ADR-081③ + 金标准修正）：对手昵称 = `f1.f2.f3`（玩家块顶层，参考口径 0x0102
     // 同构）；uin = `f1.f2.f92.f18`。f92.f3.f5=签名/状态串不取（见常量注释）。
@@ -467,6 +553,58 @@ mod tests {
             lineup.my_whitelist_json(),
             r#"[["冰钻布鲁斯",""],["水灵",""],["彩蝶鲨",""],["古卷执政官",""],["海豹船长",""],["棋绮后",""]]"#
         );
+    }
+
+    /// 一个 f29 敌块：f29 名字（可空）+ f12 图鉴 conf。
+    fn enemy_block(name: &str, conf: u64) -> Vec<u8> {
+        let mut inner = Vec::new();
+        if !name.is_empty() {
+            inner.extend_from_slice(&field(STARTER_FIELD_ENEMY_NAME, name.as_bytes()));
+        }
+        inner.extend_from_slice(&varint_field(STARTER_FIELD_ENEMY_CONF, conf));
+        field(STARTER_FIELD_ENEMY_ROOT, &inner)
+    }
+
+    /// 2026-12-02 实机帧回归：敌块 6 个，块 5/6 名字空、块 4 是昵称；
+    /// `f12` conf 必须回填物种名，面板/白名单才能 6/6。
+    #[test]
+    fn enemy_slots_resolve_conf_when_name_missing_or_nickname() {
+        let root = [
+            enemy_block("红绒十字", 3350),
+            enemy_block("帕帕斯卡", 3547),
+            enemy_block("迪莫", 3004),
+            enemy_block("步微月", 3005),
+            enemy_block("", 3798),
+            enemy_block("", 3168),
+        ]
+        .concat();
+        let payload = field(STARTER_FIELD_ROOT, &root);
+        let lineup = extract_starter_lineup(&payload, Some(STARTER_MSG_TYPE));
+        assert_eq!(
+            lineup.enemy_pets,
+            vec!["红绒十字", "帕帕斯卡", "迪莫", "水灵", "冥古龙", "阿布"],
+            "note={}",
+            lineup.note
+        );
+        assert_eq!(lineup.enemy_slots.len(), 6);
+        // 第 4 槽：f29 昵称「步微月」→ conf 3005 物种名「水灵」。
+        assert_eq!(lineup.enemy_slots[3].raw_name, "步微月");
+        assert_eq!(lineup.enemy_slots[3].conf, Some(3005));
+        assert_eq!(lineup.enemy_slots[3].resolved_name, "水灵");
+        // 第 5 槽：名字空 → conf 3798 冥古龙。
+        assert_eq!(lineup.enemy_slots[4].raw_name, "");
+        assert_eq!(lineup.enemy_slots[4].resolved_name, "冥古龙");
+        assert!(lineup.note.contains("f12 conf 解析"), "note={}", lineup.note);
+        assert!(lineup.note.contains("昵称≠物种名"), "note={}", lineup.note);
+    }
+
+    /// 旧语料 `f29` 里的非名单块（只有 f3）不得占敌槽。
+    #[test]
+    fn enemy_interference_block_does_not_take_slot() {
+        let payload = payload_with(&["冰钻布鲁斯"]);
+        let lineup = extract_starter_lineup(&payload, Some(STARTER_MSG_TYPE));
+        assert!(lineup.enemy_pets.is_empty(), "enemy={:?}", lineup.enemy_pets);
+        assert!(lineup.enemy_slots.is_empty());
     }
 
     /// ADR-320 Phase 0c：0x3bc 根块 f21/f28 = 敌方开局星/名次。
