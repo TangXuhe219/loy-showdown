@@ -226,6 +226,10 @@ struct SharedParse {
     starter_hits_total: u64,
     /// 首发阵容事件产出数（内容级去重后；诊断用）。
     starter_emitted: u64,
+    /// ADR-454 P0：最近一局 `0x3bc` 我方名单（成员块顺序 = 槽序）与逐槽 `form_conf`
+    /// （`PetData.f2`）——只用于 `0x1316` 到达时的槽序交叉审计（form_conf 为主、名字只计数）。
+    starter_my_names: Vec<String>,
+    starter_my_form_confs: Vec<Option<u64>>,
     /// 最近一条 `0x1324` dead_info 数组 JSON（内容级去重；新对局换钥即清）。
     perform_last_json: Option<String>,
     /// 协议 buff 状态账（ADR-198）：快照 + 增量 + 特性 id —— **协议 = 真值**。
@@ -330,6 +334,10 @@ struct SharedParse {
     /// ADR-225 AD-1（2026-10-29）：本局身份判定结果（None = 名单未到/尚未判定）。
     /// 消费方 = `identity_verdict` 事件；本字段只作去重（同局同结果不重复发）。
     frame_identity: Option<crate::assistant_identity_verdict::FrameIdentity>,
+    /// 2026-12-02（假阵亡定因）：本局 **participate** 判定下的我方 playerId。
+    /// `dead_info` 的 `owner_id` 与之比对可二选一死者（`faint.rs:101` 口径）；
+    /// None = 未判定/观战/二义 ⇒ 死亡候选回退「两 id 都送」的旧行为并留痕。
+    my_player_id: Option<u64>,
     /// ADR-225 AD-2：本局是否已请求角标裁决（每局一次，防每帧重复触发截图+OCR）。
     badge_probe_requested: bool,
     /// ADR-288 §八：当前 PVE 战斗的野怪（空 = 不在 PVE 战斗；PVP 帧恒空）。
@@ -397,6 +405,8 @@ impl ProtocolPipeline {
                 starter_last_at_usec: None,
                 starter_hits_total: 0,
                 starter_emitted: 0,
+                starter_my_names: Vec::new(),
+                starter_my_form_confs: Vec::new(),
                 perform_last_json: None,
                 buff_ledger: protocol_wire::buff_state::BuffLedger::new(),
                 devotion_counter: protocol_wire::devotion_state::DevotionCounter::new(),
@@ -438,6 +448,7 @@ impl ProtocolPipeline {
                 identity_path: None,
                 identity_attempted: false,
                 frame_identity: None,
+                my_player_id: None,
                 badge_probe_requested: false,
                 wild_units: Vec::new(),
                 wild_prev: Vec::new(),
@@ -488,6 +499,7 @@ impl ProtocolPipeline {
                     try_resolve_identity_inner(
                         &mut self.shared,
                         &sides,
+                        None,
                         &mut badge_payloads,
                         true,
                     );
@@ -934,6 +946,7 @@ fn flush_ledger_frame(
         // identity_attempted 早退，view 口径永远停在上一局（观战/换号判不出）。
         shared.identity_attempted = false;
         shared.frame_identity = None;
+        shared.my_player_id = None;
         // ADR-433 D1：参战正证随局失效。0x3bc 本帧开的新账本由 process_starter 在 flush
         // **之前**置位，不能在这里清；无 0x3bc 的新局（观战流 / 0x1316 开账）必须清——
         // 否则上一局的 0x3bc 会把真观战局误判成参战（正证跨局污染）。
@@ -989,7 +1002,21 @@ fn flush_ledger_frame(
         }
     };
     if let Some(bid) = identity {
-        if let Err(e) = ledger.write_identity(t, &bid, &raw_ref) {
+        // ADR-454 D9：身份事实随 identity 记录落账（未判定如实 null，不补）。
+        let side_source = shared.identity_decision.and_then(|d| d.side_source);
+        let participating = shared
+            .identity_decision
+            .map(|d| d.participating)
+            .unwrap_or(false);
+        if let Err(e) = ledger.write_identity(
+            t,
+            &bid,
+            &raw_ref,
+            shared.my_player_id,
+            side_source,
+            participating,
+            &shared.identity_sides,
+        ) {
             log::warn!("[battle-ledger] identity 落账失败：{e}");
         }
     }
@@ -1616,7 +1643,13 @@ fn process_lineup(
         if side_ids.applicable {
             let ids: Vec<u64> = [side_ids.my, side_ids.enemy].into_iter().flatten().collect();
             if !ids.is_empty() {
-                try_resolve_identity(shared, &ids, payloads);
+                // ADR-454 D7：帧内显式我方 uin 只在**参战局**采信（观战帧的 f5 是被观战方）。
+                let explicit_my = if shared.saw_starter_this_battle {
+                    side_ids.my
+                } else {
+                    None
+                };
+                try_resolve_identity(shared, &ids, explicit_my, payloads);
             }
         }
     }
@@ -1646,6 +1679,10 @@ fn process_lineup(
         );
         if slots.applicable && (!slots.my.is_empty() || !slots.enemy.is_empty()) {
             super::store_battle_init_slots(&slots);
+            // ADR-454 P0：逐槽事实 → 真值 6 槽（petId 段内偏移 = 槽序；不合成 cluster）。
+            crate::battle_truth_state::truth_on_init_slots(&slots);
+            // ADR-454 D3：`0x3bc` 顺序 vs `0x1316` 槽序交叉审计（form_conf 判冲突，名字只计数）。
+            slot_order_audit(shared, &slots);
         }
     }
     let snapshot = protocol_wire::extract_lineup_snapshot(proto_region, Some(LINEUP_MSG_TYPE));
@@ -1795,6 +1832,46 @@ fn process_lineup(
             None
         },
     ));
+}
+
+/// ADR-454 D3：`0x3bc` 成员块顺序 vs `0x1316` `petId` 槽序的交叉审计。
+///
+/// 判据：同槽 `form_conf`（`0x3bc f2.f2` vs `0x1316 f21 conf_id`）不一致 ⇒ 槽序假设被推翻，
+/// 写冲突留痕（快照 `conflicts` 可读）；**名字差异只计数**——敌方 0x3bc 名单经 conf 反查成
+/// 物种名，`0x1316 f23` 是昵称（本局「小区区→花衣蝶」），按名判冲突会假阳性。
+fn slot_order_audit(
+    shared: &SharedParse,
+    slots: &protocol_wire::battle_init_slots::BattleInitSlots,
+) {
+    let mut form_mismatches = 0usize;
+    let mut name_diffs = 0usize;
+    for s in &slots.my {
+        let idx = s.slot_index as usize;
+        if idx >= 6 {
+            continue; // 越界槽由 Core 拒绝并留痕，这里不重复计。
+        }
+        if let Some(starter_conf) = shared.starter_my_form_confs.get(idx).copied().flatten() {
+            if s.conf_id != 0 && starter_conf != s.conf_id {
+                form_mismatches += 1;
+                crate::battle_truth_state::truth_note_conflict(format!(
+                    "starter_slot_form_mismatch side=my slot={idx} starter={starter_conf} init={}",
+                    s.conf_id
+                ));
+            }
+        }
+        if let Some(starter_name) = shared.starter_my_names.get(idx) {
+            if !starter_name.is_empty() && !s.name.is_empty() && starter_name != &s.name {
+                name_diffs += 1;
+            }
+        }
+    }
+    log::info!(
+        "[slot-audit] starter={} init={} formConfMismatches={} nameDiffs={}",
+        shared.starter_my_form_confs.len(),
+        slots.my.len(),
+        form_mismatches,
+        name_diffs
+    );
 }
 
 /// `0x131a` 回合观测：抽回合计数 → 值级去重（双方各确认一次的重复值不发）→ `turn_observation` 载荷。
@@ -2029,10 +2106,16 @@ fn process_starter(
         }
     }
     let lineup = extract_starter_lineup(proto_region, Some(STARTER_MSG_TYPE));
+    // ADR-454 P0/D3：保留本局我方名单与逐槽 form_conf（`0x1316` 槽序交叉审计基线）。
+    // 只在提取成功且非空时覆盖；失败不污染上一份基线（0x3bc 也不触发新局复位）。
+    if lineup.applicable && !lineup.my_pets.is_empty() {
+        shared.starter_my_names = lineup.my_pets.clone();
+        shared.starter_my_form_confs = lineup.my_form_confs.clone();
+    }
     // V56（ADR-081③）：对手资料块缓存（`f1.f2.f92`）——置于名单早退/内容去重**之前**：
     // 重复推送（打开/刷新/确认时刻各一帧）也要刷新；只含昵称与 uin（令牌类字段不出协议层）。
     if let Some(opp) = &lineup.opponent {
-        super::store_opponent_profile_cache(opp.profile_json());
+        super::store_opponent_profile_cache(opp.profile_json(), t_wall.unwrap_or(0));
     }
     if lineup.my_pets.is_empty() {
         return; // 走查未得 / 无名：不猜不发（L1-019；对账口径 = 提取出 ≥1 名才计 hit）
@@ -2167,17 +2250,38 @@ fn process_starter(
         // 生效——旧实现跨局取更全者 ⇒ 新局敌名单 0 条永远输给上一局 6 条（敌方整局不揭示）。
         // `enemy_hidden`：0x3bc 敌方 < 6 只 = 大师以下开局不可见 ⇒ 前端走「占位 + 逐只揭示」。
         let enemy_hidden = lineup.enemy_pets.len() < 6;
+        // 2026-12-02：逐槽留痕（f29 原名/f12 conf/解析物种）——「面板 N/6」可当场归因
+        // 是协议缺、名字空、还是图鉴表缺；纯日志，不改任何判定。
+        if !lineup.enemy_slots.is_empty() {
+            let detail = lineup
+                .enemy_slots
+                .iter()
+                .enumerate()
+                .map(|(i, s)| {
+                    let conf = s
+                        .conf
+                        .map(|c| c.to_string())
+                        .unwrap_or_else(|| "-".to_string());
+                    let raw = if s.raw_name.is_empty() {
+                        "-"
+                    } else {
+                        s.raw_name.as_str()
+                    };
+                    format!("{}:{raw}/{conf}→{}", i + 1, s.resolved_name)
+                })
+                .collect::<Vec<_>>()
+                .join(" ");
+            log::info!("[protocol-capture] 0x3bc 敌槽解析（f29/f12→物种）：{detail}");
+        }
         let epoch = super::reset_seed_cache_for_new_battle(
             my_json.clone(),
             enemy_json.clone(),
             enemy_hidden,
         );
         // ADR-260 P1：真相状态机新对局（epoch 推进 + 双侧名单硬复位）。
-        crate::battle_truth_state::truth_new_battle(
-            epoch,
-            &serde_json::from_str::<Vec<String>>(my_json.as_str()).unwrap_or_default(),
-            &serde_json::from_str::<Vec<String>>(enemy_json.as_str()).unwrap_or_default(),
-        );
+        // ADR-454 D1：**直接传类型化名单**（`[[name,form]]` JSON 不得按 `Vec<String>` 回读；
+        // 旧实现 `from_str::<Vec<String>>(...).unwrap_or_default()` 恒失败 ⇒ 真值开局 0 名单）。
+        crate::battle_truth_state::truth_new_battle(epoch, &lineup.my_pets, &lineup.enemy_pets);
         log::info!(
             "[protocol-capture] 0x3bc 新对局纪元 epoch={epoch}：名单硬复位（我 {} 只 / 敌 {} 只；敌 {}）",
             lineup.my_pets.len(),
@@ -2202,6 +2306,7 @@ fn process_starter(
     shared.identity_attempted = false;
     // ADR-225 AD-1/AD-2：新局身份判定与角标探测配额一并复位（每局各一次）。
     shared.frame_identity = None;
+    shared.my_player_id = None;
     shared.badge_probe_requested = false;
     push_ledger_event(
         shared,
@@ -2348,9 +2453,10 @@ fn process_battle_action(
 fn try_resolve_identity(
     shared: &mut SharedParse,
     ids: &[u64],
+    explicit_my: Option<u64>,
     payloads: &mut Vec<ProtocolFeedPayload>,
 ) {
-    try_resolve_identity_inner(shared, ids, payloads, false);
+    try_resolve_identity_inner(shared, ids, explicit_my, payloads, false);
 }
 
 /// ADR-433 D1：两步法身份裁决（参战 ∨ 观战 → 我是哪一侧）的采集侧入口。
@@ -2360,6 +2466,7 @@ fn try_resolve_identity(
 fn try_resolve_identity_inner(
     shared: &mut SharedParse,
     ids: &[u64],
+    explicit_my: Option<u64>,
     payloads: &mut Vec<ProtocolFeedPayload>,
     force: bool,
 ) {
@@ -2402,33 +2509,38 @@ fn try_resolve_identity_inner(
     });
     let tier = anchor_tier(anchor, anchor_age_secs);
     let mut anchor_after = anchor;
-    let (mut fresh_anchor, mut stale_anchor) = match tier {
+    let (fresh_anchor, stale_anchor) = match tier {
         AnchorTier::Fresh(id) => (Some(id), None),
         AnchorTier::Stale(id) => (None, Some(id)),
         AnchorTier::Absent => (None, None),
     };
     if let AnchorTier::Stale(id) = tier {
         log::info!(
-            "[identity] 锚点 {id} 已陈旧（age={anchor_age_secs:?}s > {}s）⇒ 降权：只保参战布尔 + 侧别末位兜底，不单独锁侧（ADR-392 修订 / ADR-433 D1）",
+            "[identity] 锚点 {id} 已陈旧（age={anchor_age_secs:?}s > {}s）⇒ 降权：只保参战布尔，不参与选侧（ADR-454 D7）",
             crate::assistant_identity_verdict::ANCHOR_STALE_AFTER_SECS
         );
     }
 
-    // 无锚点 ⇒ 保留 ADR-177 D3 的对称消除自动收敛（首装用户）；有锚点但不在场 ⇒ 不猜。
+    // ADR-454 D8：当前局配对消除——对手 roleId 缓存必须来自**本局**（battle 起点之后）。
+    // 无新鲜锚点时也算（不再被陈旧锚点短路）；结果作为 `pairs` 证据参与排序。
+    let pairs = if fresh_anchor.is_none() {
+        super::resolve_my_player_id(
+            ids,
+            super::opponent_profile_role_id(shared.battle_started_at_usec),
+        )
+    } else {
+        None
+    };
+    // 无锚点 ⇒ 保留 ADR-177 D3 的自动收敛（首装用户）；不把 pairs 冒充 fresh_anchor
+    // （证据来源要如实报 `pairs`）。
     if anchor.is_none() {
-        let opponent = super::opponent_profile_role_id();
-        if let (Some(path), Some(pid)) = (
-            shared.identity_path.as_ref(),
-            super::resolve_my_player_id(ids, opponent),
-        ) {
+        if let (Some(path), Some(pid)) = (shared.identity_path.as_ref(), pairs) {
             match crate::write_assistant_own_identity_auto(path, pid) {
                 Ok(()) => {
                     log::info!(
-                        "[identity] 自动锚定 playerId={pid}（opponent_role_id={opponent:?}，roster 分组={ids:?}）"
+                        "[identity] 自动锚定 playerId={pid}（本局 roleId 配对，roster 分组={ids:?}）"
                     );
                     anchor_after = Some(pid);
-                    fresh_anchor = Some(pid);
-                    stale_anchor = None;
                 }
                 Err(e) => log::warn!("[identity] 自动锚点写入失败（本局不重试）：{e}"),
             }
@@ -2459,6 +2571,9 @@ fn try_resolve_identity_inner(
         badge_id: None,
         // 技能池簇主不进第一步；采集侧不持有唯一簇主结论（TS 侧 ADR-393 规则 A 另算）。
         pool_owner: None,
+        // ADR-454 D7：帧内显式我方 uin（参战局才有值）+ 本局配对消除结果。
+        explicit_my,
+        pairs,
         fresh_anchor,
         stale_anchor,
         rounds_closed,
@@ -2469,6 +2584,16 @@ fn try_resolve_identity_inner(
     shared.identity_sides = sides.clone();
     shared.identity_decision = Some(decision);
     shared.frame_identity = Some(decision.identity);
+    // 2026-12-02：只有 participate 才持有「我方 playerId」用于 dead_info owner 判别；
+    // 观战/二义显式清空 ⇒ 死亡候选回退旧行为（两 id 都送 + 留痕），不拿旧局身份误判。
+    shared.my_player_id = match decision.identity {
+        crate::assistant_identity_verdict::FrameIdentity::Participate { my_player_id } => {
+            Some(my_player_id)
+        }
+        _ => None,
+    };
+    // ADR-454 D4/D5：身份侧 + 证据来源供技能面归属解析与 sideAudit（未判定 ⇒ None）。
+    crate::battle_truth_state::truth_set_identity(shared.my_player_id, decision.side_source);
 
     if changed {
         match decision.identity {
@@ -2613,7 +2738,7 @@ fn process_battle_roster(
     // 写全局缓存（协议链 assistant_protocol_roster 命令直拉，绕开跨窗事件竞态）。
     super::store_roster_cache(roster.roster_json());
     // ADR-260 P1：0x132c → 真相状态机 roster 覆盖（cluster/entity 锚 + conf→物种名）。
-    crate::battle_truth_state::truth_on_roster(&roster.pets);
+    crate::battle_truth_state::truth_on_roster(&roster.pets, shared.my_player_id);
     // ADR-177 D3：名单到达即尝试落 Rust 身份锚点（每局一次；已有锚点不覆盖）。
     // ADR-409：0x1316 开局帧已抢先判过（identity_attempted）则此处早退；缺 uin/缺帧时兜底。
     {
@@ -2623,7 +2748,7 @@ fn process_battle_roster(
             .filter(|p| !p.is_display_only())
             .map(|p| p.player_id)
             .collect();
-        try_resolve_identity(shared, &identity_ids, payloads);
+        try_resolve_identity(shared, &identity_ids, None, payloads);
     }
     // V28：共鸣魔法（f35；实测 7010070=进化之力）。
     if roster.resonance_magic_skill_id.is_some() || roster.resonance_magic_id.is_some() {
@@ -2646,11 +2771,16 @@ fn process_battle_roster(
         }
     }
     // battle_ledger/v1：全量名单 + 结算 + 共鸣原值（供离线重放/训练再生成）。
+    // ADR-454 D9：`rows` = 真值 roster 行（side/slot/sideSource）；`roster` 原样保留兼容。
+    let truth_rows: serde_json::Value =
+        serde_json::from_str(&crate::battle_truth_state::truth_roster_rows_json())
+            .unwrap_or(serde_json::Value::Null);
     push_ledger_event(
         shared,
         "battle_roster",
         serde_json::json!({
             "roster": roster.roster_json(),
+            "rows": truth_rows,
             "settle": roster.settle_json(),
             "resonance_magic": roster.resonance_magic_json(),
         }),
@@ -2697,6 +2827,11 @@ fn append_intent_casts(
 ///
 /// 大多数 `0x1324` 帧不含 dead_info（纯技能/特效表演）⇒ 空数组直接不发明不适用。
 /// id 簇 ↔ 侧别映射假设与收敛路径见 `core/protocol-wire/src/faint.rs` 模块头（DBT-PROTO-011）。
+/// 2026-12-02（实机假阵亡定因）：`dead_info` 的死者选择（`faint.rs:101` 同口径）。
+///
+/// `owner_id == 我方 playerId` ⇒ 死者 = `my_id`；否则死者 = `enemy_id`。
+/// `my_pid` 未知（未判定/观战/二义）⇒ 回退旧行为（两 id 都送），保证不因身份未知丢死讯。
+/// 返回候选簇（去重）；空 = 无可用 id（调用方留痕）。
 fn process_perform(
     shared: &mut SharedParse,
     flow_key: Option<&FlowKey>,
@@ -2776,7 +2911,9 @@ fn process_perform(
         }
         let damage_added = shared.damage_ledger.apply(damage_records);
         if damage_added > 0 {
-            damage_json = Some(shared.damage_ledger.to_json());
+            // ADR-444 D4.1：序列化时 join BattleTruth（身份/存活标签）；truth 缺席则仅原始行。
+            let truth = crate::battle_truth_state::truth_clone();
+            damage_json = Some(shared.damage_ledger.to_json_enriched(truth.as_ref()));
         }
         // ADR-423 D2：供给证据（et=37 供给/强制换入）= 机幕方舟模式判定的正向事实。
         if events.iter().any(|e| e.supply.is_some()) {
@@ -2849,6 +2986,20 @@ fn process_perform(
                             .map(|s| (s.damage, s.overflow, s.hp_after, s.energy_delta, s.energy_after))
                             .collect::<Vec<_>>()
                     );
+                }
+                // ADR-452 S2-c：0x1324 的 hp_after 也喂 reducer（此前只有 0x131a battle_attr
+                // 进 Rust；切快照读后 HP 不能等下一帧 creature）。簇→行解析失败不猜。
+                for e in events.iter().filter(|e| !e.sync.is_empty()) {
+                    for s in &e.sync {
+                        if let (Some(target), Some(hp_after)) = (s.target, s.hp_after) {
+                            crate::battle_truth_state::truth_on_hp(
+                                target,
+                                hp_after as i64,
+                                None,
+                                t_wall,
+                            );
+                        }
+                    }
                 }
             }
             if has_skill_bar {
@@ -2929,14 +3080,34 @@ fn process_perform(
     };
     shared.perform_last_json = Some(deaths_json.clone());
     shared.perform_emitted += 1;
-    // ADR-260 P1：dead_info → 死亡原子（终态；cluster join roster 定侧，join 不上=不猜）。
+    // ADR-260 P1 / ADR-452 S2-a：dead_info → 死亡证据（原始两端 id + owner/target_side）。
+    // **宿主不选死者**：判别器二义时 reducer 只记 `deathUnconfirmed`，不再把两个 id 都送
+    // `on_death`（旧行为会把击杀者/对侧参与宠也登记成亡）。
     for d in &deaths.deaths {
-        if d.enemy_id != 0 {
-            crate::battle_truth_state::truth_on_death(d.enemy_id, t_wall);
-        }
-        if d.my_id != 0 && d.my_id != d.enemy_id {
-            crate::battle_truth_state::truth_on_death(d.my_id, t_wall);
-        }
+        let rule = match (d.owner_id, shared.my_player_id) {
+            (Some(owner), Some(pid)) if owner == pid => "owner=我⇒校验我方",
+            (Some(_), Some(_)) => "owner=敌⇒校验敌方",
+            _ if d.target_side.is_some() => "owner/身份未知⇒target_side 段校验",
+            _ => "无判别器⇒roster 侧别必须已知",
+        };
+        log::info!(
+            "[protocol-capture] 死亡证据：killer={} dead={} owner_id={:?} myPid={:?} target_side={:?} 规则={}",
+            d.killer_id,
+            d.dead_id,
+            d.owner_id,
+            shared.my_player_id,
+            d.target_side,
+            rule
+        );
+        crate::battle_truth_state::truth_on_death_evidence(
+            d.killer_id,
+            d.dead_id,
+            d.owner_id,
+            shared.my_player_id,
+            d.target_side,
+            d.dead_type,
+            t_wall,
+        );
     }
     // ADR-229 D2：去重后阵亡帧时刻入 timing_v2 摘要（回合无关数组，离线按时间 join 回合段
     // ——强制回合研究连接键）。

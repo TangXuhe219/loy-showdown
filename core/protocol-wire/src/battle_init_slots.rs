@@ -61,6 +61,7 @@ const INSIDE_PET_ID: u32 = 1;
 const INSIDE_CONF_ID: u32 = 21;
 const INSIDE_BASE_CONF_ID: u32 = 22;
 const INSIDE_NAME: u32 = 23;
+const DATA_ENTITY: u32 = 1;
 const DATA_CONF_ID: u32 = 2;
 const DATA_NAME: u32 = 3;
 const DATA_BASE_CONF_ID: u32 = 15;
@@ -75,6 +76,9 @@ pub struct InitSlot {
     pub slot_index: u8,
     /// 帧内 `pet_id` 原值。
     pub pet_id: u64,
+    /// `PetData.f1`：战斗实例 entity（ADR-454 P0：与 `0x131a`/`0x132c` join 的实例锚）。
+    /// 缺失 = 0（不猜；消费端不得把 0 当有效锚）。
+    pub entity: u64,
     /// `BattleInsidePetInfo.conf_id`（随机位 = [`RANDOM_CONF_ID`]）。
     pub conf_id: u64,
     /// 抽到的精灵（图鉴级 petbase）。
@@ -157,6 +161,7 @@ pub fn slots_json(slots: &BattleInitSlots) -> String {
                 serde_json::json!({
                     "slot": s.slot_index,
                     "petId": s.pet_id,
+                    "entity": s.entity,
                     "confId": s.conf_id,
                     "baseConfId": s.base_conf_id,
                     "name": s.name,
@@ -214,7 +219,7 @@ fn parse_slot(pet: &[u8]) -> Option<InitSlot> {
         ),
         None => (0, 0, String::new()),
     };
-    let (data_conf, data_base, data_name, pet_type, unit_type) = match data.as_deref() {
+    let (data_conf, data_base, data_name, data_entity, pet_type, unit_type) = match data.as_deref() {
         Some(b) => {
             let kind_block = first_block(b, DATA_PET_TYPE);
             (
@@ -223,6 +228,7 @@ fn parse_slot(pet: &[u8]) -> Option<InitSlot> {
                 first_block(b, DATA_NAME)
                     .and_then(|raw| printable_name(&raw))
                     .unwrap_or_default(),
+                first_varint(b, DATA_ENTITY).unwrap_or(0),
                 kind_block
                     .as_deref()
                     .and_then(|k| first_varint(k, PET_TYPE_KIND)),
@@ -231,7 +237,7 @@ fn parse_slot(pet: &[u8]) -> Option<InitSlot> {
                     .and_then(|k| first_varint(k, PET_TYPE_PARAM)),
             )
         }
-        None => (0, 0, String::new(), None, None),
+        None => (0, 0, String::new(), 0, None, None),
     };
     // 冲突留痕交给上层 note（此处取 BattleInsidePetInfo 优先，缺则回落 PetData）。
     let conf_id = if conf_id != 0 { conf_id } else { data_conf };
@@ -244,6 +250,7 @@ fn parse_slot(pet: &[u8]) -> Option<InitSlot> {
     Some(InitSlot {
         slot_index: slot_index_of(pet_id),
         pet_id,
+        entity: data_entity,
         conf_id,
         base_conf_id,
         name,
@@ -252,12 +259,19 @@ fn parse_slot(pet: &[u8]) -> Option<InitSlot> {
     })
 }
 
-/// `pet_id` → 槽序 0..5（1..6 我方；401..406 敌方；其余原值取模不猜 ⇒ 饱和映射到 0..5 之外的值 6）。
+/// `pet_id` → 槽序 0..5（段内偏移；**段基不是侧别**，每局随机分配给某一侧）。
+///
+/// `1..6` 与 `401..406` 都只是「本局某一侧」的段；越界/未知 ⇒ `6`（消费端按无效丢弃，不猜）。
 fn slot_index_of(pet_id: u64) -> u8 {
+    slot_of_pet_id(pet_id).unwrap_or(6)
+}
+
+/// `pet_id` → 槽序 `Some(0..=5)`；越界 ⇒ `None`（ADR-454 D2：不猜、不饱和到 0）。
+pub fn slot_of_pet_id(pet_id: u64) -> Option<u8> {
     match pet_id {
-        1..=6 => (pet_id - 1) as u8,
-        401..=406 => (pet_id - 401) as u8,
-        _ => 6,
+        1..=6 => Some((pet_id - 1) as u8),
+        401..=406 => Some((pet_id - 401) as u8),
+        _ => None,
     }
 }
 
@@ -335,6 +349,8 @@ mod tests {
         push_varint(&mut inside, INSIDE_BASE_CONF_ID, base);
         push_bytes(&mut inside, INSIDE_NAME, name.as_bytes());
         let mut data = Vec::new();
+        // ADR-454：PetData.f1 = entity；测试用 pet_id+1000 便于逐槽断言。
+        push_varint(&mut data, DATA_ENTITY, pet_id + 1000);
         push_varint(&mut data, DATA_CONF_ID, conf);
         push_varint(&mut data, DATA_BASE_CONF_ID, base);
         push_bytes(&mut data, DATA_NAME, name.as_bytes());
@@ -469,5 +485,40 @@ mod tests {
         push_bytes(&mut pet, PET_COMMON_DATA, &data);
         let s = extract_battle_init_slots(&frame(&[pet], &[], None), Some(ENTER_MSG_TYPE));
         assert!(s.my.is_empty());
+    }
+
+    // ---- ADR-454 P0：entity 与槽序（段内偏移）----
+
+    #[test]
+    fn entity_is_parsed_from_pet_data() {
+        let my = vec![
+            battle_pet(401, 300_134, 3141, "花衣蝶", None),
+            battle_pet(402, 410_013, 3013, "铠甲虫", None),
+        ];
+        let s = extract_battle_init_slots(&frame(&my, &[], None), Some(ENTER_MSG_TYPE));
+        assert_eq!(s.my[0].entity, 1401);
+        assert_eq!(s.my[1].entity, 1402);
+        assert!(slots_json(&s).contains("\"entity\":1401"));
+    }
+
+    /// 段基不是侧别：同一份 `slot_index_of` 对 1..6 与 401..406 都给出 0..5；
+    /// 「1..6=我 / 401..406=敌」是每局随机的，不得写死（ADR-453 §0.1 / ADR-454 §1.3）。
+    #[test]
+    fn slot_index_is_segment_offset_not_side() {
+        assert_eq!(slot_of_pet_id(1), Some(0));
+        assert_eq!(slot_of_pet_id(6), Some(5));
+        assert_eq!(slot_of_pet_id(401), Some(0));
+        assert_eq!(slot_of_pet_id(406), Some(5));
+        assert_eq!(slot_of_pet_id(0), None);
+        assert_eq!(slot_of_pet_id(7), None);
+        assert_eq!(slot_of_pet_id(407), None);
+        // 我方 petId=1..6 也能是合法槽序（09-21 实机帧即此形态）。
+        let my = vec![
+            battle_pet(1, 300_134, 3141, "花衣蝶", None),
+            battle_pet(2, 410_013, 3013, "铠甲虫", None),
+        ];
+        let s = extract_battle_init_slots(&frame(&my, &[], None), Some(ENTER_MSG_TYPE));
+        assert_eq!(s.my[0].slot_index, 0);
+        assert_eq!(s.my[1].slot_index, 1);
     }
 }

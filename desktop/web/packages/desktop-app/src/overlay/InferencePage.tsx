@@ -36,6 +36,9 @@ import {
 } from '@web/data/skillCatalog';
 // 2026-11-13 局6：头像 URL 解析（组件早有 imgUrl 参数，调用处从未传 ⇒ 12 槽恒首字占位）。
 import { petAvatarUrlByDisplayName } from '@web/data/petCatalog';
+// ADR-456 P0：本回合结算合成（纯函数；公式/每层伤害来自 Rust 结算 DTO）
+import { combineSettlement, type StatusSettlementView } from '../lib/statusSettlement';
+import { parseSkillStatusDelta, statusDeltaForView } from '../lib/skillStatusDelta';
 
 /**
  * 技能图标（2026-11-12 局4）：webp（Web 产物）→ png（桌面包内只有 png）→ 首字兜底。
@@ -110,7 +113,13 @@ import type { VariantsResponse } from '../overlay/pageModel';
 // ★ ADR-377 G27-1（2026-11-21 用户裁定）：板行之后追加拼装面的候选格（随机/参考/威胁；
 // 面完整后拼装面只剩随机+愿力，见 skillSlotComposition）。只搬格不造数据。
 import { appendComposedCandidateCells } from '../overlay/skillCellAppend';
-import type { SkillVariantsPreview } from '@web/wasm/battleCore';
+import type { DefenseScenarioPreview, SkillVariantsPreview } from '@web/wasm/battleCore';
+// ★ 2026-12-02：防御技减伤表（生成产物；格上 `−X%` 与防御场景请求的减伤入参）。
+import {
+  defenseSkillMetaOf,
+  loadDefenseCandidates,
+  type DefenseCandidateFile,
+} from './defenseCandidates';
 // ★ ADR-404 G+H：随机候选卡顶部的规则原文（技能库描述；只取文案不参与判定）
 import { MORPH_RANDOM_RULES } from '../lib/morphRandomCandidates';
 
@@ -121,7 +130,18 @@ export interface VariantsRequest {
   attackerSide: AttackDirection;
   skillName: string;
   skillJson: object;
+  /**
+   * ★ 2026-12-02（用户新功能）：点的是**防御技能格**时携带——请主窗反过来算
+   * 「对方攻击技被此防御技挡下」的伤害范围（引擎 `after_defense` 单条）。
+   * `attackerSide` 此时表示**防御方**（技能格所属侧）。
+   */
+  defenseSkill?: { name: string; reduction: number };
 }
+
+/** 主窗 variants 回包：普通三场景 / 防御场景二选一（形状判别靠 `defense_skill`）。 */
+type VariantsPreview = SkillVariantsPreview | DefenseScenarioPreview;
+const isDefensePreview = (v: VariantsPreview | null): v is DefenseScenarioPreview =>
+  !!v && typeof (v as DefenseScenarioPreview).defense_skill === 'string';
 
 /**
  * ADR-383：替补入场预估卡（DTO 直出；只渲染，不调 wasm）。
@@ -186,7 +206,7 @@ interface InferencePageProps {
   enemySlot: number;
   onSlotChange(side: 'my' | 'enemy', slot: number): void;
   /** E1 请求（异步）。`preview = null` 时 `reason` 给出拒算原因码，弹层按它如实显示（ADR-404 F）。 */
-  requestVariants(req: VariantsRequest): Promise<VariantsResponse<SkillVariantsPreview>>;
+  requestVariants(req: VariantsRequest): Promise<VariantsResponse<VariantsPreview>>;
   /** 防御候选（E1 入参；主窗按敌方形态组好传入）。 */
   /**
    * ★ ADR-404 G+H：本页「当前选中的精灵」回流（槽 0 基；null = 跟随场上）。技能条的随机技格与
@@ -344,9 +364,115 @@ function Avatar({
   );
 }
 
+/**
+ * ADR-456 P0：常驻「本回合结算」区（每列一条，放受方 HP/状态/死线）。
+ *
+ * 只渲染主窗 Rust `battle_status_settlement` 的单点结果；不在这里算公式。
+ * - 常驻显示：每项 DoT 层数/伤害、合计、冻结死线/免疫；
+ * - 不致死也显示（用户口径 2026-12-04：「有些不会斩杀但也有伤害，可以帮忙计算」）；
+ * - 「假设本回合不下场」只进 title/悬停，不占常驻视觉。
+ */
+function SettlementStrip({
+  side, settlement, targetOnField, hasTarget,
+}: {
+  side: 'my' | 'enemy';
+  settlement: StatusSettlementView | null;
+  targetOnField: boolean;
+  hasTarget: boolean;
+}) {
+  if (!hasTarget) return null;
+  if (!targetOnField) {
+    return <div className="ip-settle ip-settle-empty" data-testid={`settle_${side}`}>场下目标：不参与本回合结算</div>;
+  }
+  if (!settlement) {
+    return <div className="ip-settle ip-settle-empty" data-testid={`settle_${side}`}>本回合结算不可用</div>;
+  }
+  if (settlement.fainted) {
+    return <div className="ip-settle ip-settle-empty" data-testid={`settle_${side}`}>目标已阵亡</div>;
+  }
+  const kindLabel: Record<string, string> = {
+    poisonMark: '毒印', poison: '中毒', burn: '灼烧', parasite: '寄生',
+  };
+  const rows = settlement.statuses.filter((s) => s.stacks > 0 && s.total > 0);
+  const freeze = settlement.freeze;
+  const weatherText =
+    settlement.weather === 'Snow'
+      ? `雪天${settlement.weatherTurns > 0 ? `${settlement.weatherTurns}回合` : ''}`
+      : '';
+  const immuneSrc =
+    freeze.immuneSource === 'type:ice'
+      ? '冰系'
+      : freeze.immuneSource === 'trait'
+        ? '特性'
+        : freeze.immuneSource === 'type+trait'
+          ? '冰系+特性'
+          : '';
+  // 假设只进 title（悬停）；常驻不出现这行字（用户 2026-12-04 口径）。
+  const title = [
+    '假设目标本回合不下场（不换人/不回复）',
+    settlement.weather === 'Snow' ? '雪天+2在回合末冻毙检查前' : '',
+    '免疫只拦新施加，不清除已有层数',
+    ...settlement.assumptions,
+  ].filter(Boolean).join('；');
+  return (
+    <div className={`ip-settle ${side}`} data-testid={`settle_${side}`} title={title}>
+      <div className="ip-settle-line">
+        <span className="ip-settle-hp">
+          HP {settlement.hp}/{settlement.maxHp}
+        </span>
+        {weatherText && <span className="ip-settle-weather">{weatherText}</span>}
+        {rows.length === 0 && settlement.tickTotal === 0 && (
+          <span className="ip-settle-none">无持续伤害</span>
+        )}
+        {rows.map((s) => (
+          <span
+            key={s.kind}
+            className={`ip-settle-chip ${s.kind}`}
+            title={`${kindLabel[s.kind] ?? s.kind} ${s.stacks}层 · 每次 ${s.perTick} × ${s.ticks}次`}
+          >
+            {kindLabel[s.kind] ?? s.kind}{s.stacks} <b>{s.total}</b>
+            {s.kind === 'burn' ? '↘' : ''}
+          </span>
+        ))}
+        {settlement.tickTotal > 0 && (
+          <span className="ip-settle-total">结算 {settlement.tickTotal}</span>
+        )}
+      </div>
+      {(freeze.stacks > 0 || freeze.immune || freeze.weatherReplacedByMeteor > 0 || freeze.weatherAdd > 0) && (
+        <div className="ip-settle-line">
+          {freeze.stacks > 0 ? (
+            <span
+              className={`ip-settle-chip freeze${settlement.hp < freeze.lineAfterWeather ? ' over' : ''}`}
+              title={`冻结 ${freeze.stacks}层 · 每层死线 ${freeze.perLayer}${freeze.weatherAdd > 0 ? ` · 雪天+${freeze.weatherAdd}` : ''}`}
+            >
+              冻{freeze.stacks} 死线{freeze.lineAfterWeather}
+              {freeze.weatherAdd > 0 ? `（雪天+${freeze.weatherAdd}）` : ''}
+              {settlement.hp < freeze.lineAfterWeather ? ' · 已低于死线' : ''}
+            </span>
+          ) : freeze.weatherAdd > 0 ? (
+            <span className="ip-settle-chip freeze" title={`雪天回合末 +${freeze.weatherAdd} 冻结`}>
+              雪天+{freeze.weatherAdd}冻 死线{freeze.lineAfterWeather}
+            </span>
+          ) : null}
+          {freeze.immune && (
+            <span className="ip-settle-chip freeze-immune" title={`冻结免疫（${immuneSrc || '属性/特性'}）；只拦新施加，已有层照算`}>
+              {freeze.stacks > 0 ? '免疫新增' : '冻结免疫'}
+            </span>
+          )}
+          {freeze.weatherReplacedByMeteor > 0 && (
+            <span className="ip-settle-chip meteor">
+              雪天→星陨{freeze.weatherReplacedByMeteor}
+            </span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** 技能格（3×3 内一格；点击 → 二级窗）。 */
 function SkillTile({
-  cell, selected, onClick, direction, devotionBonus, devotionBonusDetail,
+  cell, selected, onClick, direction, devotionBonus, devotionBonusDetail, settlement,
 }: {
   cell: SkillCell | null;
   selected: boolean;
@@ -357,6 +483,8 @@ function SkillTile({
   devotionBonus?: string | null;
   /** 奉献加成明细（如「威力+80·连击+7·能耗−2」；ADR-439 D6 起只进 title/hover，不上格）。 */
   devotionBonusDetail?: string | null;
+  /** ADR-456 P0：受方本回合末结算（存量 DoT + 冻结死线 + 雪天 + 免疫）。 */
+  settlement?: StatusSettlementView | null;
 }) {
   if (!cell) {
     return <div className="ip-tile ip-tile-empty" aria-hidden="true" />;
@@ -372,7 +500,38 @@ function SkillTile({
   const dmgView = hasDamage ? (counterView ?? dmg) : null;
   const dmgText = hasDamage && dmgView ? formatSkillDamage(dmgView, direction) : null;
   const baseText = hasDamage && counterView ? formatSkillDamage(dmg, direction) : null;
-  const isLethal = !!(dmgView && dmgView.pct >= 100);
+  // ADR-456 P0：本次施放新增异常（图鉴文案估算；应对视图跟随技能格默认视图）。
+  const delta = cell.statusDelta ? statusDeltaForView(cell.statusDelta, !!counterView) : null;
+  // 只有「直伤」或「本次新增」至少一项时才合成斩杀；纯存量 tick 交给常驻结算区，
+  // 避免每个状态技都误显「结算斩杀」而不是本技能造成的。
+  const combined = settlement && (dmgView || delta)
+    ? combineSettlement(settlement, dmgView?.typical ?? 0, delta)
+    : null;
+  const isLethal = combined ? combined.lethal != null : !!(dmgView && dmgView.pct >= 100);
+  const lethalCause = combined?.lethal ?? (isLethal ? 'direct' : null);
+  const lethalSuffix =
+    lethalCause === 'settlement' ? '·结算' : lethalCause === 'freeze' ? '·冻结' : '';
+  const deltaParts = delta
+    ? [
+        delta.poison ? `毒+${delta.poison}` : '',
+        delta.poisonMark ? `毒印+${delta.poisonMark}` : '',
+        delta.burn ? `灼+${delta.burn}` : '',
+        delta.freeze ? `冻+${delta.freeze}` : '',
+        delta.parasite ? `寄+${delta.parasite}` : '',
+      ].filter(Boolean)
+    : [];
+  const deltaTag = deltaParts.length > 0
+    ? `${counterView ? '应对' : '本次'} ${deltaParts.join(' ')}`
+    : null;
+  const settleTitle = combined
+    ? `｜本回合结算：直伤${combined.direct} + 存量${combined.stockTick}${
+        combined.deltaTick ? ` + 本次${combined.deltaTick}` : ''
+      } = ${combined.direct + combined.tickTotal}（假设目标本回合不下场）${
+        combined.freezeStacksAfterWeather > 0
+          ? `；冻结${combined.freezeStacksAfterWeather}层死线${combined.freezeLineAfterWeather}`
+          : ''
+      }`
+    : '';
   const srcKind = cell.isWishStrike
     ? 'wish'
     : cell.evidence === 'observed' || cell.marker === 'confirmed'
@@ -392,14 +551,14 @@ function SkillTile({
   return (
     <button
       type="button"
-      className={`ip-tile${selected ? ' sel' : ''}${cell.collapsed ? ' ip-tile-collapsed' : ''}${srcKind === 'ref' ? ' ip-tile-ref' : ''}`}
+      className={`ip-tile${selected ? ' sel' : ''}${cell.collapsed ? ' ip-tile-collapsed' : ''}${srcKind === 'ref' ? ' ip-tile-ref' : ''}${cell.cooldown ? ' ip-tile-cd' : ''}`}
       onClick={onClick}
       aria-pressed={selected}
       data-testid={`infer_skill_${cell.key}`}
       data-counter={counterView ? 'default' : undefined}
       title={`${cell.name}${cell.sourceText ? ` · ${cell.sourceText}` : ''}${
         !cell.collapsed ? `（${sourceLabelOf(cell)}）` : ''
-      }${
+      }${cell.cooldown ? `｜冷却中：剩余 ${cell.cooldown} 回合` : ''}${
         counterView && baseText
           ? `｜应对成功 ${dmgText!.main}${dmgText!.sub ? ` / ${dmgText!.sub}` : ''} · 未应对 ${baseText.main}${baseText.sub ? ` / ${baseText.sub}` : ''}`
           : ''
@@ -407,12 +566,18 @@ function SkillTile({
         devotionBonus
           ? `｜奉献加成${devotionBonusDetail ? ` ${devotionBonusDetail}` : ''}（伤害预估已含）`
           : ''
-      }`}
+      }${settleTitle}`}
     >
       <span className="ip-tile-icon">
         <SkillIcon name={cell.iconKey || cell.name} type={cell.type} isWishStrike={cell.isWishStrike} />
         {typeof cell.energyCost === 'number' && !cell.collapsed && (
           <span className="ip-tile-cost">{cell.energyCost}</span>
+        )}
+        {/* ★ ADR-451 D3：冷却中角标（剩余回合；引擎 skill_cooldowns 直出） */}
+        {typeof cell.cooldown === 'number' && cell.cooldown > 0 && (
+          <span className="ip-tile-cd-badge" title={`冷却中：剩余 ${cell.cooldown} 回合`}>
+            CD {cell.cooldown}
+          </span>
         )}
       </span>
       <span className="ip-tile-main">
@@ -426,7 +591,7 @@ function SkillTile({
           )}
           <span className="ip-tile-name-txt">{cell.name}</span>
         </span>
-        {(devotionBonus || cell.estimated) && !cell.collapsed && (
+        {(devotionBonus || cell.estimated || deltaTag) && !cell.collapsed && (
           <span className="ip-tile-tags-inline">
             {cell.estimated && (
               <em
@@ -435,6 +600,15 @@ function SkillTile({
                 title={(cell.estimateAssumptions ?? []).join(' / ') || '按当前已知配置估算'}
               >
                 估算
+              </em>
+            )}
+            {deltaTag && (
+              <em
+                className="ip-tile-tag ip-tile-tag-status"
+                data-testid="infer_status_delta_tag"
+                title={`本次施放新增异常（按图鉴文案估算；P1 换引擎）：${deltaParts.join(' ')}`}
+              >
+                {deltaTag}
               </em>
             )}
             {devotionBonus && (
@@ -455,12 +629,15 @@ function SkillTile({
                 <b>
                   {dmgText.main}
                   {isLethal && (
-                    <span className={`ip-lethal-pill ${direction}`}>
-                      {direction === 'my' ? '斩杀' : '致死'}
+                    <span className={`ip-lethal-pill ${direction}`} title={combined ? `致死原因：${lethalCause === 'settlement' ? '回合末结算' : lethalCause === 'freeze' ? '冻结死线' : '直伤'}` : undefined}>
+                      {direction === 'my' ? '斩杀' : '致死'}{lethalSuffix}
                     </span>
                   )}
                 </b>
-                <i>应对{dmgText.sub ? ` · ${dmgText.sub}` : ''}</i>
+                <i>
+                  应对{dmgText.sub ? ` · ${dmgText.sub}` : ''}
+                  {combined && combined.tickTotal > 0 ? ` · +结算 ${combined.tickTotal}` : ''}
+                </i>
               </span>
               <span className="ip-tile-view ip-tile-view-base">
                 <b>{baseText.main}</b>
@@ -472,16 +649,35 @@ function SkillTile({
               <b>
                 {dmgText.main}
                 {isLethal && (
-                  <span className={`ip-lethal-pill ${direction}`}>
-                    {direction === 'my' ? '斩杀' : '致死'}
+                  <span className={`ip-lethal-pill ${direction}`} title={combined ? `致死原因：${lethalCause === 'settlement' ? '回合末结算' : lethalCause === 'freeze' ? '冻结死线' : '直伤'}` : undefined}>
+                    {direction === 'my' ? '斩杀' : '致死'}{lethalSuffix}
                   </span>
                 )}
               </b>
-              {dmgText.sub && <i>{dmgText.sub}</i>}
+              {(dmgText.sub || (combined && combined.tickTotal > 0)) && (
+                <i>
+                  {dmgText.sub ?? ''}
+                  {combined && combined.tickTotal > 0
+                    ? `${dmgText.sub ? ' · ' : ''}+结算 ${combined.tickTotal}`
+                    : ''}
+                </i>
+              )}
             </>
           )
         ) : cell.defense ? (
           <b>−{Math.round(cell.defense.reduction * 100)}%</b>
+        ) : combined && combined.tickTotal > 0 ? (
+          <>
+            <b>
+              +结算 {combined.tickTotal}
+              {isLethal && (
+                <span className={`ip-lethal-pill ${direction}`} title={combined ? `致死原因：${lethalCause === 'settlement' ? '回合末结算' : lethalCause === 'freeze' ? '冻结死线' : '直伤'}` : undefined}>
+                  {direction === 'my' ? '斩杀' : '致死'}{lethalSuffix}
+                </span>
+              )}
+            </b>
+            {cell.statusEffectText && <i>{cell.statusEffectText}</i>}
+          </>
         ) : (
           <>
             <b className={cell.damageNote ? 'ip-dmg-note' : undefined}>
@@ -576,7 +772,21 @@ function RandomCandidatesCard({
 export default function InferencePage(props: InferencePageProps) {
   const { model, direction, mySlot, enemySlot, requestVariants } = props;
   const [selectedSkill, setSelectedSkill] = useState<string | null>(null);
-  const [variants, setVariants] = useState<SkillVariantsPreview | null>(null);
+  const [variants, setVariants] = useState<VariantsPreview | null>(null);
+  /**
+   * ★ 2026-12-02：防御技减伤表（生成产物；加载失败 = null ⇒ 防御格不标数字，不猜）。
+   * 只在挂载时取一次（模块级 Promise 缓存，失败不重试避免每帧打网络）。
+   */
+  const [defenseData, setDefenseData] = useState<DefenseCandidateFile | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void loadDefenseCandidates().then((d) => {
+      if (alive) setDefenseData(d);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
   /** ADR-404 F：最近一次请求的拒算原因码（有 variants 时为 null）。 */
   const [variantsReason, setVariantsReason] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -693,7 +903,24 @@ export default function InferencePage(props: InferencePageProps) {
     // 故意只依赖两个槽位：换人 = 槽位变，这是唯一要响应的信号。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeMySlot, activeEnemySlot, focusAuto]);
-  const effMySlot = pinMy || activeMySlot < 0 ? mySlot : activeMySlot;
+  // ★ ADR-450 D2（2026-12-03 用户口径）：阵亡强制换人窗口 ⇒ 页内焦点**直接落到换人候选首位**
+  //（数据源 = ADR-244 forcedSwitch：引擎 sessionSwitchOptions 已按价值网/未排序；不做第二套推荐）。
+  // 无候选（pending/空）⇒ 保持原选中（不猜）；用户点选（pin）优先于自动。
+  const forcedSwitch = model.forcedSwitch ?? null;
+  const forcedMySlot =
+    forcedSwitch?.active && forcedSwitch.candidates.length > 0
+      ? forcedSwitch.candidates[0]?.petIndex
+      : undefined;
+  const forcedSlotValid =
+    typeof forcedMySlot === 'number' &&
+    forcedMySlot >= 0 &&
+    forcedMySlot < model.mySide.pets.length;
+  const effMySlot =
+    activeMySlot < 0 && !pinMy && forcedSlotValid
+      ? (forcedMySlot as number)
+      : pinMy || activeMySlot < 0
+        ? mySlot
+        : activeMySlot;
   const effEnemySlot = pinEnemy || activeEnemySlot < 0 ? enemySlot : activeEnemySlot;
   // ★ ADR-442（2026-12-01 实机 T6「切我方精灵没有伤害预估」）：**钉选目标阵亡 ⇒ 立刻释放**，
   // 不再只在「关闭自动跟随」时检查。事故：敌方钉在已阵亡的龙息帕尔上，选中我方后备精灵
@@ -882,6 +1109,8 @@ export default function InferencePage(props: InferencePageProps) {
       // 都查不到 = undefined（渲染「—」）。旧实现 ?? 'status' ⇒ 攻击技显「变化」。
       const category =
         normalizeSkillCategory(r.category) ?? normalizeSkillCategory(getSkillMetaByName(displayName)?.category);
+      // ADR-456 P0：板行也要带本次新增异常层数（板行自身无 description，按名查官方文案）。
+      const statusDelta = parseSkillStatusDelta(getSkillMetaByName(displayName)?.description);
       return {
         key: `board|${r.slot}|${displayName}`,
         name: displayName,
@@ -899,6 +1128,7 @@ export default function InferencePage(props: InferencePageProps) {
               : `${r.slot}号位 · 引擎推演（未校准，非实际携带）`,
         ...(power ? { power } : {}),
         damage: dmg,
+        ...(statusDelta ? { statusDelta } : {}),
         ...(usedQuick
           ? { estimated: true as const, estimateAssumptions: quickRow?.assumptions ?? [] }
           : {}),
@@ -997,8 +1227,22 @@ export default function InferencePage(props: InferencePageProps) {
     pairDamageNote
       ? list.map((c) => (!c.damage && !c.estimated && c.category !== 'status' ? { ...c, damageNote: pairDamageNote } : c))
       : list;
-  const myCells = withDamageNote(withFaceEvidence('my', effMySlot, buildCells('my', effMySlot)));
-  const enemyCells = withDamageNote(withFaceEvidence('enemy', effEnemySlot, buildCells('enemy', effEnemySlot)));
+  /**
+   * ★ 2026-12-02（用户「防御技能都没有什么呈现」）：给防御技格补减伤标记。
+   *
+   * 数据源 = 生成产物 `overlay_defense_candidates.json` 的 `defense_skills`（技能名 → 减伤率，
+   * 出自种子库/PVP 先验；只标比例，不做任何伤害乘算）。命中即把格归为 `defense` 并在格上
+   * 显示 `−X%`；点击时再请主窗按引擎减伤通道逐条演算对方攻击技的伤害范围。
+   */
+  const withDefense = (list: SkillCell[]): SkillCell[] =>
+    list.map((c) => {
+      if (c.damage || c.estimated) return c;
+      const meta = defenseData ? defenseSkillMetaOf(defenseData, c.name) : null;
+      if (!meta) return c;
+      return { ...c, category: 'defense' as const, defense: { reduction: meta.reduction } };
+    });
+  const myCells = withDamageNote(withDefense(withFaceEvidence('my', effMySlot, buildCells('my', effMySlot))));
+  const enemyCells = withDamageNote(withDefense(withFaceEvidence('enemy', effEnemySlot, buildCells('enemy', effEnemySlot))));
   /** 兼容旧引用（威胁条定位仍用当前方向的面）。 */
   const actingCells = direction === 'my' ? myCells : enemyCells;
 
@@ -1042,6 +1286,31 @@ export default function InferencePage(props: InferencePageProps) {
         setPopAnchor({ top: Math.max(34, gridTop - 4) });
       }
       try {
+        // ★ 2026-12-02（用户新功能）：防御技格 ⇒ 请主窗反过来算「对方攻击技被此防御技
+        // 挡下」的伤害范围；其余格仍是原三场景（我方打敌方 / 敌方打我方）。
+        const defReduction = cell.defense?.reduction
+          ?? (defenseData ? defenseSkillMetaOf(defenseData, cell.name)?.reduction : undefined);
+        // 类别已判为防御但减伤率未加载 ⇒ 明确拒算（绝不按 0% 减伤假装演算）。
+        if (cell.category === 'defense' && typeof defReduction !== 'number') {
+          setVariants(null);
+          setVariantsReason('defense_meta_unavailable');
+          return;
+        }
+        /**
+         * ★ 2026-12-02：防御场景走引擎 `preview_skill_variants`，只演算**双方当前出战位**
+         * （引擎口径）。选中场下精灵时不能拿场上那只的减伤冒充它——如实拒算。
+         */
+        const selectedSlot = direction === 'my' ? effMySlot : effEnemySlot;
+        const activeSlot = direction === 'my' ? activeMySlot : activeEnemySlot;
+        if (typeof defReduction === 'number' && activeSlot >= 0 && selectedSlot !== activeSlot) {
+          setVariants(null);
+          setVariantsReason('defense_bench_unsupported');
+          return;
+        }
+        const defenseSkill =
+          typeof defReduction === 'number'
+            ? { name: cell.name, reduction: defReduction }
+            : undefined;
         const res = await requestVariants({
           attackerSide: direction,
           skillName: cell.name,
@@ -1052,6 +1321,7 @@ export default function InferencePage(props: InferencePageProps) {
             category: cell.category === 'attack' ? 'physical' : cell.category,
             energy_cost: cell.energyCost,
           },
+          ...(defenseSkill ? { defenseSkill } : {}),
         });
         setVariants(res.preview);
         setVariantsReason(res.preview ? null : res.reason);
@@ -1059,7 +1329,7 @@ export default function InferencePage(props: InferencePageProps) {
         setLoading(false);
       }
     },
-    [direction, requestVariants, selectedSkill],
+    [direction, requestVariants, selectedSkill, defenseData, effMySlot, effEnemySlot, activeMySlot, activeEnemySlot],
   );
 
   /** ★ ADR-404 G+H：点「随机」格 ⇒ 弹候选二级卡（数据随 DTO 已到，不发请求）；同格再点 = 关闭。 */
@@ -1245,6 +1515,10 @@ export default function InferencePage(props: InferencePageProps) {
           const defPet = side === 'my' ? enemyPet : myPet;
           const atkName = atkPet?.displayName || atkPet?.name || (side === 'my' ? '我方' : '敌方');
           const defName = defPet?.displayName || defPet?.name || (side === 'my' ? '敌方' : '我方');
+          // ADR-456 P0：本列受方 = 对侧在场精灵；结算只对场上目标生效（场下不参与回合末）。
+          const targetSettlement = side === 'my' ? model.statusSettlement?.enemy : model.statusSettlement?.my;
+          const targetOnField = !!defPet?.onField && !defPet?.fainted;
+          const settlementForTiles = targetOnField ? targetSettlement ?? null : null;
           return (
             <section className="ip-dual-col" key={`dual-${side}`}>
               <div className={`ip-dual-head ${side}`}>
@@ -1254,6 +1528,12 @@ export default function InferencePage(props: InferencePageProps) {
                   {side === 'my' ? '占敌HP%' : '对己伤害'}
                 </span>
               </div>
+              <SettlementStrip
+                side={side}
+                settlement={settlementForTiles}
+                targetOnField={targetOnField}
+                hasTarget={!!defPet}
+              />
               <div className="ip-grid dual" data-testid={`infer_grid_${side}`}>
                 {cells.slice(0, 7).map((cell, i) => {
                   const devotion = devotionBonusFor(side, cell);
@@ -1265,6 +1545,7 @@ export default function InferencePage(props: InferencePageProps) {
                     selected={randomCard?.key === cell.key || selectedSkill === cell.key}
                     devotionBonus={devotion?.tag ?? null}
                     devotionBonusDetail={devotion?.detail ?? null}
+                    settlement={settlementForTiles}
                     onClick={() => {
                       const el = rootRef.current?.querySelector<HTMLElement>(
                         `[data-testid="infer_skill_${cell.key}"]`,
@@ -1363,7 +1644,11 @@ export default function InferencePage(props: InferencePageProps) {
           <div className="ip-pop-head">
             <b>{actingCells.find((c) => c.key === selectedSkill)?.name}</b>
             <span className="src">
-              {direction === 'my' ? '我方 · 打敌方出战' : '敌方候选 · 打我方出战'}
+              {isDefensePreview(variants)
+                ? `${direction === 'my' ? '我方' : '敌方'}防御 · 对方攻击技被挡下`
+                : direction === 'my'
+                  ? '我方 · 打敌方出战'
+                  : '敌方候选 · 打我方出战'}
             </span>
             <button
               type="button"
@@ -1378,7 +1663,26 @@ export default function InferencePage(props: InferencePageProps) {
             >×</button>
           </div>
           {loading && <div className="ip-pop-body">演算中…</div>}
-          {!loading && variants && (
+          {/* ★ 2026-12-02（用户新功能）：防御技能场景——对方每个攻击技被此防御技挡下的伤害范围。 */}
+          {!loading && variants && isDefensePreview(variants) && (
+            <div className="ip-pop-body" data-testid="infer_defense_scenarios">
+              {variants.rows.length === 0 ? (
+                <div className="ip-pop-foot">对方当前没有可演算的攻击技（携带面未就绪）</div>
+              ) : (
+                variants.rows.map((r) => (
+                  <div className="ip-scene" key={r.name}>
+                    <span className="k">{r.name}</span>
+                    <b>{r.damage}</b>
+                    <i>{r.hp_percent_min}~{r.hp_percent_max} · {r.hp_percent}%</i>
+                  </div>
+                ))
+              )}
+              <div className="ip-pop-foot">
+                {`${variants.defense_skill} −${Math.round(variants.reduction * 100)}% · 按引擎减伤通道逐技演算（% 以防御方最大 HP 为分母；仅当前场上双方）`}
+              </div>
+            </div>
+          )}
+          {!loading && variants && !isDefensePreview(variants) && (
             <div className="ip-pop-body">
               <div className="ip-scene">
                 <span className="k">直接命中</span>

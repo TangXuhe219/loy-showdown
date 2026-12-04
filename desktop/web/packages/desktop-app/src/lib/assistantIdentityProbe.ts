@@ -83,29 +83,32 @@ export async function applyIdentityVerdict(
   verdict: IdentityVerdictPayload,
 ): Promise<AssistantViewMode | null> {
   lastVerdict = verdict;
+  const originalMode = verdict.mode;
   if (verdict.mode !== 'unknown') {
     noteIdentityVerdict(verdict.mode);
     diagLog(
       'identity',
       `每局判定 ${verdict.mode}（myPlayerId=${verdict.myPlayerId ?? '-'} anchor=${verdict.anchor ?? '-'} 两侧=${verdict.sidePlayerIds.join('/')}）`,
     );
-    return verdict.mode;
+    // ADR-454 D7/Q3：participate 携带 needsBadgeProbe（陈旧锚点复核）时也要走一次角标，
+    // 否则陈旧锚点局永远无法自愈。只接受「更强的正证」，不改判、不降级。
+    if (!verdict.needsBadgeProbe || probedThisBattle) return verdict.mode;
+  } else {
+    // 二义：观战 ∨ 锚点过期（ADR-225 §2.2）。角标是唯一能区分的正面证据。
+    if (!verdict.needsBadgeProbe || probedThisBattle) return null;
   }
-
-  // 二义：观战 ∨ 锚点过期（ADR-225 §2.2）。角标是唯一能区分的正面证据。
-  if (!verdict.needsBadgeProbe || probedThisBattle) return null;
   probedThisBattle = true;
   const sidePlayerIds = verdict.sidePlayerIds;
   if (sidePlayerIds.length === 0) {
-    diagLog('identity', '二义但 roster 无有效 playerId——跳过角标裁决（不猜）');
-    return null;
+    diagLog('identity', '二义/复核但 roster 无有效 playerId——跳过角标裁决（不猜）');
+    return originalMode === 'unknown' ? null : originalMode;
   }
   try {
     const outcome = await invoke<BadgeProbeOutcome>('assistant_badge_probe', {
       processName: getTargetProcessName(),
       sidePlayerIds,
     });
-    if (outcome.mode !== 'unknown') {
+    if (originalMode === 'unknown' && outcome.mode !== 'unknown') {
       noteIdentityVerdict(outcome.mode);
     }
     // ★ ADR-392：角标读数 = 本机当前登录账号 = 当前操作主体（probe 语义即此）。
@@ -113,18 +116,22 @@ export async function applyIdentityVerdict(
     // 修正被陈旧锚点/污染恢复值带偏的侧别，并经 setMyPlayerId 持久化——下一局
     // 开局恢复即正确（好友对战侧别判反事故的自愈出口）。
     if (outcome.mode === 'participate' && typeof outcome.myPlayerId === 'number' && outcome.myPlayerId > 0) {
-      badgeIdentityApplier?.(outcome.myPlayerId);
+      if (originalMode !== 'participate' || outcome.myPlayerId !== verdict.myPlayerId) {
+        badgeIdentityApplier?.(outcome.myPlayerId);
+      }
     }
     diagLog(
       'identity',
       `角标裁决 ${outcome.mode}（badge=${outcome.badgeId ?? '读不出'} 原文="${outcome.badgeText}" ` +
         `锚点刷新=${outcome.anchorRefreshed ? '是' : '否'}${outcome.reason ? ` · ${outcome.reason}` : ''}）`,
     );
+    // 原判 participate ⇒ 角标的 spectate/unknown 不作为降级依据（正证在手，ADR-414 单向升格）。
+    if (originalMode !== 'unknown') return originalMode;
     return outcome.mode;
   } catch (e) {
     // 命令失败（窗口未就绪/OCR 不可用）：本局维持 unknown，由回合置信兜底，不重试。
     diagLog('identity', `角标裁决命令失败（本局维持 unknown）：${String(e)}`);
-    return null;
+    return originalMode === 'unknown' ? null : originalMode;
   }
 }
 

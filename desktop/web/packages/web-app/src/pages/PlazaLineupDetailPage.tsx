@@ -30,6 +30,7 @@ import { UserAvatar } from '../components/UserAvatar';
 import { deleteSharedLineup } from '../api/teamSync';
 import { computeWebFormUid } from '../api/formationTemplates';
 import { exportLineupCode } from '../data/lineupCodeService';
+import { normalizeBallTypeKey } from '../data/petBuildBalls';
 import type { EmbedNavigate } from '../utils/articleGameEmbed';
 import { RichBody } from '../components/RichBody';
 import { copyToClipboard } from '../utils/clipboard';
@@ -642,7 +643,7 @@ export default function PlazaLineupDetailPage() {
         nature: natureFromSnapshot(r.member.nature_name),
         ivs: ivsFromSnapshot(r.member.iv_boosted_stats),
         bloodline: bloodlineFromSnapshot(r.member),
-        ballType: r.member.ball_type ?? null,
+        ballType: normalizeBallTypeKey(r.member.ball_type),
         skills: r.skills.map((s) => s.id),
       };
       slots[idx] = { slotId: slots[idx].slotId, pet, slotType: 'normal', randomType: null };

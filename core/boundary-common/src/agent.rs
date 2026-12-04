@@ -42,13 +42,16 @@ pub fn build_rollout_policy(
     Some(Box::new(policy))
 }
 
-/// 档位字符串 → [battle_ai::ai_config::AiGrade]（未知/空 → Free，与
+/// 档位字符串 → [battle_ai::ai_config::AiGrade]（未知/空 → Standard，与
 /// [`crate::snapshot::grade_config`] 的缺省口径一致）。
+///
+/// ADR-453 D11（2026-12-03 用户拍板）：付费点不在 LLM，LLM 体验必须保证；
+/// `Free` 只作显式降级，未知/空档位不得静默落 Free。
 fn grade_of(ai_grade: &str) -> battle_ai::ai_config::AiGrade {
     match ai_grade {
         "Elite" => battle_ai::ai_config::AiGrade::Elite,
-        "Standard" => battle_ai::ai_config::AiGrade::Standard,
-        _ => battle_ai::ai_config::AiGrade::Free,
+        "Free" => battle_ai::ai_config::AiGrade::Free,
+        _ => battle_ai::ai_config::AiGrade::Standard,
     }
 }
 
@@ -61,7 +64,7 @@ mod tests {
     #[test]
     fn rollout_policy_by_grade() {
         assert!(build_rollout_policy("Free").is_none(), "Free 档应为随机 rollout");
-        assert!(build_rollout_policy("").is_none(), "未知档位缺省 Free");
+        assert!(build_rollout_policy("").is_some(), "未知档位缺省 Standard");
         assert!(build_rollout_policy("Standard").is_some(), "Standard 应启用启发式");
         assert!(build_rollout_policy("Elite").is_some(), "Elite 应启用启发式");
     }
@@ -90,14 +93,14 @@ mod tests {
             ("Elite", (2000u64, 1500u32)),
             ("Standard", (800, 600)),
             ("Free", (200, 200)),
-            ("", (200, 200)), // 未知档缺省 Free 口径
+            ("", (800, 600)), // 未知档缺省 Standard（ADR-453 D11）
         ] {
             let got = crate::snapshot::grade_config(grade);
             assert_eq!(got, expect, "档位 {grade} 算力口径漂移");
             let cfg = AiConfig::for_grade(match grade {
                 "Elite" => AiGrade::Elite,
-                "Standard" => AiGrade::Standard,
-                _ => AiGrade::Free,
+                "Free" => AiGrade::Free,
+                _ => AiGrade::Standard,
             });
             assert_eq!(
                 (cfg.time_limit_ms, cfg.max_rollout_turns),

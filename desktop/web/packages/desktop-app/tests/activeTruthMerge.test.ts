@@ -43,3 +43,28 @@ test('Rust 空 / TS 空 的回退与死者判定', () => {
     '死人不上屏（无论来自哪一侧）',
   );
 });
+
+test('ADR-444：有 Rust 证据时刻时，与证据时刻比新旧（不是与快照读取时刻）', () => {
+  // 观察 1500 晚于快照读取 1000，但早于 Rust 证据 1600 ⇒ 用 Rust。
+  assert.equal(
+    chooseActiveName({
+      ...base,
+      rustName: '火羽',
+      tsName: '布灵布灵',
+      tsObservedAt: 1500,
+      rustObservedAt: 1600,
+    }),
+    '火羽',
+  );
+  // 观察 1700 晚于 Rust 证据 1600 ⇒ 用 TS（即使快照读取时刻更晚也不影响）。
+  assert.equal(
+    chooseActiveName({
+      ...base,
+      rustName: '火羽',
+      tsName: '布灵布灵',
+      tsObservedAt: 1700,
+      rustObservedAt: 1600,
+    }),
+    '布灵布灵',
+  );
+});

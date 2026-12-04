@@ -13,7 +13,7 @@ use super::status_effect::{StatusEffect, StatusType};
 /// 默认配装与真实携带面**同形同权**，军师直接从该面枚举候选 ⇒ 会推荐本局没带的技。
 /// 本枚举把「这面是猜的」变成引擎可判事实，决策层据此硬闸（不再由 TS 侧布尔推断）。
 ///
-/// - `Carried`：真值面（协议 f12/f25/动态栏、带入配置、视觉 4 技确认、训练既定配置）；
+/// - `Carried`：真值面（协议 f12/f25/动态栏、带入配置、训练既定配置）；
 /// - `Assumed`：推测面（**只可展示 / 对手推演，不得作为我方决策候选**）。
 ///
 /// 缺省 `Carried`：训练 / 自博弈 / 既有构造零行为变化（ADR-257「与训练批次隔离」）。
@@ -438,6 +438,8 @@ impl PetBattleState {
     ///   'physicalDefense'/'magicDefense'/'speed'），调用方注入
     ///   （引擎通过 [AbilityHooks::get_conditional_stat_bonus] 查询）
     ///
+    /// 防御通道先合并能力等级与条件加成，负净修正 -p 用 1/(1+p)。
+    ///
     /// 双攻/双防通道说明（对齐 Dart）：
     /// - 'attack' 通道同时影响物攻+魔攻（如恶魔的晚宴双攻+50%）
     /// - 'physicalAttack' 通道仅影响物攻（如贪得无厌溢出转化）
@@ -671,18 +673,26 @@ impl PetBattleState {
         let mut atk_mult = 1.0 + 0.10 * atk_stacks as f64; // 'attack' 双攻通道
         let mut phys_atk_mult = 1.0 + 0.10 * phys_atk_stacks as f64; // 仅物攻
         let mut magic_atk_mult = 1.0 + 0.10 * magic_atk_stacks as f64; // 仅魔攻
-        let mut def_mult = 1.0 + 0.10 * def_stacks as f64; // 'defense' 双防通道
-        let mut phys_def_mult = 1.0 + 0.10 * phys_def_stacks as f64; // 仅物防
-        let mut magic_def_mult = 1.0 + 0.10 * magic_def_stacks as f64; // 仅魔防
 
         // 条件被动加成（特性通道，与 buffs 同通道累加）
         atk_mult += conditional_stat_bonus("attack");
         phys_atk_mult += conditional_stat_bonus("physicalAttack");
         magic_atk_mult += conditional_stat_bonus("magicAttack");
-        def_mult += conditional_stat_bonus("defense");
-        phys_def_mult += conditional_stat_bonus("physicalDefense");
-        magic_def_mult += conditional_stat_bonus("magicDefense");
         spd_mult += conditional_stat_bonus("speed");
+
+        let defense_multiplier = |stacks, stat| {
+            let buff_delta = 0.10 * stacks as f64;
+            let conditional_delta = conditional_stat_bonus(stat);
+            let net_delta = buff_delta + conditional_delta;
+            if net_delta < 0.0 {
+                1.0 / (1.0 - net_delta)
+            } else {
+                1.0 + buff_delta + conditional_delta
+            }
+        };
+        let def_mult = defense_multiplier(def_stacks, "defense");
+        let phys_def_mult = defense_multiplier(phys_def_stacks, "physicalDefense");
+        let magic_def_mult = defense_multiplier(magic_def_stacks, "magicDefense");
 
         // 聚合倍率：双攻/双防通道 × 单侧通道，clamp ≥1 防除零
         let clamp_pos = |v: f64| v.max(1.0).round() as i32;
@@ -2225,6 +2235,59 @@ mod tests {
                 duration: None,
             },
         );
+    }
+
+    #[test]
+    fn defense_debuff_uses_reciprocal_in_each_channel() {
+        let mut pet = make_pet();
+        pet.buffs.insert(
+            BuffKey::Typed {
+                buff_type: BuffType::Defense,
+                halved: false,
+                source: None,
+                from_trait: false,
+            },
+            BuffEntry::negative(-8),
+        );
+        pet.buffs.insert(
+            BuffKey::Negative {
+                negative_type: NegativeBuffType::MagicDefenseDown,
+                per_stack_value: 1,
+                only_attack: false,
+            },
+            BuffEntry::negative(12),
+        );
+
+        let stats = pet.effective_stats(&|_| 0.0);
+        assert_eq!(stats.defense, 56);
+        assert_eq!(stats.magic_defense, 45);
+        assert_eq!(stats.attack, 100);
+        assert_eq!(stats.magic_attack, 100);
+    }
+
+    #[test]
+    fn defense_buff_and_debuff_combine_before_applying_the_multiplier() {
+        let mut pet = make_pet();
+        insert_buff(
+            &mut pet,
+            BuffKey::Positive {
+                positive_type: PositiveBuffType::DefenseUp,
+                element_type: None,
+                per_stack_value: 1,
+                only_attack: false,
+                from_trait: false,
+                halved: false,
+                source: None,
+            },
+            2,
+        );
+        let stats = pet.effective_stats(&|stat| match stat {
+            "defense" => 0.25,
+            "physicalDefense" => -0.7,
+            _ => 0.0,
+        });
+        assert_eq!(stats.defense, 83); // 100 × 1.25 / 1.50
+        assert_eq!(stats.magic_defense, 125);
     }
 
     fn typed_speed_key(halved: bool) -> BuffKey {

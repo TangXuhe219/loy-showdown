@@ -78,7 +78,7 @@ def custom_sections(data: bytes) -> list[str]:
     return names
 
 
-def check_wasm(path: Path, require_canary: bool) -> list[str]:
+def check_wasm(path: Path, require_canary: bool, expect_commit: str = "") -> list[str]:
     errors: list[str] = []
     data = path.read_bytes()
     if data[:4] != MAGIC:
@@ -109,9 +109,23 @@ def check_wasm(path: Path, require_canary: bool) -> list[str]:
     if contract and contract.encode("ascii") not in data:
         errors.append(f"{path.name}: 契约指纹 {contract} 不在产物中（疑似剥离误伤数据段）")
 
-    canary_found = CANARY_RE.search(data) is not None
-    if require_canary and not canary_found:
+    canary = CANARY_RE.search(data)
+    if require_canary and canary is None:
         errors.append(f"{path.name}: 未找到正式 canary（loy-<commit7>-<UTC>）")
+    # ADR-445 事故事后闸（2026-12-02）：canary 的 commit7 必须等于本次构建 commit。
+    # 旧实现只校验格式 ⇒ 主树 web-app/public/wasm 未随 Rust 重建时，上一车 wasm
+    # 照样过闸进包（BUILD_INFO commit 是新的，引擎却是旧的）。
+    if expect_commit:
+        expected = expect_commit[:7]
+        if canary is None:
+            errors.append(f"{path.name}: 需要 canary 以校验构建 commit {expected}，但未找到")
+        else:
+            got = canary.group(0)[4:11].decode("ascii", "replace")
+            if got != expected:
+                errors.append(
+                    f"{path.name}: wasm canary commit {got} ≠ 本次构建 commit {expected}"
+                    "（wasm 未随 Rust 重建：先在同 commit 干净 worktree 跑 core/wasm/build.ps1）"
+                )
     return errors
 
 
@@ -132,6 +146,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help='从 stdin 读 {"dir": "...", "requireCanary": true}（构建脚本用：argv 保持常量）',
     )
+    parser.add_argument(
+        "--expect-commit",
+        default="",
+        help="要求 wasm canary 的 commit7 等于该 commit（出包时防「wasm 未随 Rust 重建」）",
+    )
     args = parser.parse_args(argv)
 
     if args.stdin_json:
@@ -146,6 +165,8 @@ def main(argv: list[str] | None = None) -> int:
             args.dir = payload["dir"]
         if payload.get("requireCanary"):
             args.require_canary = True
+        if isinstance(payload.get("expectCommit"), str) and payload["expectCommit"]:
+            args.expect_commit = payload["expectCommit"]
 
     out_dir = Path(args.dir)
     damage = out_dir / "damage-core_bg.wasm"
@@ -156,8 +177,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     errors: list[str] = []
-    errors += check_wasm(damage, args.require_canary)
-    errors += check_wasm(battle, args.require_canary)
+    errors += check_wasm(damage, args.require_canary, args.expect_commit)
+    errors += check_wasm(battle, args.require_canary, args.expect_commit)
 
     digest_damage = hashlib.sha256(damage.read_bytes()).hexdigest()
     digest_battle = hashlib.sha256(battle.read_bytes()).hexdigest()

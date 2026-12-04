@@ -1413,6 +1413,11 @@ mod battle_session {
         /// ADR-401 批A：乘区证据账本（矛盾观测的 obs/模型 比值；**不参与属性解**，
         /// 与 wasm 同名同义单点实现 `damage_core::damage_reverse::MultiplierEvidence`）。
         pub multiplier_evidence: damage_core::damage_reverse::MultiplierEvidence,
+        /// ADR-445 D5：不可比观测分原因计数 + 等级门影子计数（与 wasm 同名同义）。
+        pub not_comparable_by_reason: std::collections::BTreeMap<&'static str, u32>,
+        pub shadow_applied: u32,
+        pub shadow_contradictions: u32,
+        pub shadow_last_range: Option<(i32, i32)>,
     }
 
     /// 敌方精灵单套六维变体（配置不确定性枚举之一，非引擎规则值，L1-018）。
@@ -3988,6 +3993,7 @@ return Ok(());
             Vec<damage_core::stat_reverse::StatCandidate>,
             String,
             damage_core::damage_reverse::DamageObservation,
+            Option<&'static str>,
         ),
         String,
     > {
@@ -3999,7 +4005,35 @@ return Ok(());
             v,
             iv_max,
         )
-        .map(|r| (r.stat, r.candidates, r.diag, r.observation))
+        .map(|r| (r.stat, r.candidates, r.diag, r.observation, r.not_comparable))
+    }
+
+    /// ADR-445 D5：影子评估用——只放宽等级门（与 wasm 同名同义）。
+    fn observe_damage_candidates_shadow(
+        sess: &SessionState,
+        side: usize,
+        pet_slot: usize,
+        v: &serde_json::Value,
+        iv_max: i32,
+    ) -> Result<
+        (
+            damage_core::StatType,
+            Vec<damage_core::stat_reverse::StatCandidate>,
+            String,
+            damage_core::damage_reverse::DamageObservation,
+            Option<&'static str>,
+        ),
+        String,
+    > {
+        battle_core::belief_observation::observe_damage_candidates_ignoring_level_gate(
+            &sess.state,
+            &sess.engine,
+            side,
+            pet_slot,
+            v,
+            iv_max,
+        )
+        .map(|r| (r.stat, r.candidates, r.diag, r.observation, r.not_comparable))
     }
 
     /// 六维 total 观测通道（0x0102 素材）→ 逐维候选序列。
@@ -4077,12 +4111,15 @@ return Ok(());
         // ADR-404：矛盾原因带「具体维度 + 模型可达区间 + 应对标记」自解释文案（与 wasm 同口径，
         // 此前 ffi 只有一句笼统的「不一致」，Android 日志无法对账是量级错还是乘区缺）。
         let mut damage_diag = String::new();
+        // ADR-444 D4.3：不可比原因（非矛盾；不冻结属性解）。
+        let mut damage_not_comparable: Option<&'static str> = None;
         let mut damage_observation: Option<damage_core::damage_reverse::DamageObservation> = None;
         let candidates_result: Result<Vec<(damage_core::StatType, Vec<_>)>, String> =
             match event_type {
                 "damage" => observe_damage_candidates(sess, side, pet_slot, &v, iv_max)
-                    .map(|(stat, cands, diag, obs)| {
+                    .map(|(stat, cands, diag, obs, nc)| {
                         damage_diag = diag;
+                        damage_not_comparable = nc;
                         if cands.is_empty() {
                             damage_observation = Some(obs);
                         }
@@ -4094,11 +4131,55 @@ return Ok(());
                 other => Err(format!("unknown type: {other}")),
             };
 
+        // ADR-445 D5：等级门被拒时先算影子候选（借用 sess 不可变；落账另起可变借用）。
+        let shadow_cands: Option<(
+            damage_core::StatType,
+            Vec<damage_core::stat_reverse::StatCandidate>,
+            damage_core::damage_reverse::DamageObservation,
+        )> = if damage_not_comparable == Some("level_stale") {
+            observe_damage_candidates_shadow(sess, side, pet_slot, &v, iv_max)
+                .ok()
+                .map(|(stat, cands, _diag, obs, _nc)| (stat, cands, obs))
+        } else {
+            None
+        };
         let belief = sess.enemy_beliefs.entry((side, pet_slot)).or_default();
         let extremes_now =
             |b: &EnemyBelief| b.solutions.as_ref().and_then(|s| belief_extremes_json(&base, s));
         match candidates_result {
             Ok(mut dims) => {
+                // ADR-444 D4.3：不可比观测 —— 不判矛盾、不冻结属性解，只回原因码。
+                if let Some(reason) = damage_not_comparable {
+                    *belief.not_comparable_by_reason.entry(reason).or_insert(0) += 1;
+                    // ADR-445 D5 影子：只回答「若等级门放行会怎样」，不写主解集。
+                    if let Some((stat, cands, obs)) = shadow_cands {
+                        if cands.is_empty() {
+                            belief.shadow_contradictions += 1;
+                            if let Some(range) = obs.model_range {
+                                belief.shadow_last_range = Some(range);
+                            }
+                        } else {
+                            let staged = match &belief.solutions {
+                                None => Some(
+                                    damage_core::damage_reverse::solutions_from_partial_observation(
+                                        stat, &cands, iv_max,
+                                    ),
+                                ),
+                                Some(sols) => Some(
+                                    damage_core::damage_reverse::filter_solutions_by_stat_candidates(
+                                        sols, stat, &cands,
+                                    ),
+                                ),
+                            };
+                            match staged {
+                                Some(s) if !s.is_empty() => belief.shadow_applied += 1,
+                                _ => belief.shadow_contradictions += 1,
+                            }
+                        }
+                    }
+                    belief.last_reason = format!("not_comparable({reason})");
+                    return observe_result_json("not_comparable", reason, Some((belief, extremes_now(belief))));
+                }
                 // 原子落账：任一维矛盾则整事件计矛盾（保留旧信念），不留半套
                 let mut staged = belief.solutions.clone();
                 let mut all_applied = true;
@@ -4183,7 +4264,7 @@ return Ok(());
             return "{}".to_string();
         };
         let belief = sess.enemy_beliefs.get(&(side, pet_slot));
-        let (solutions, applied, contradictions, rejected, last_reason, evidence) = match belief {
+        let (solutions, applied, contradictions, rejected, last_reason, evidence, nc_counts, shadow) = match belief {
             Some(b) => (
                 b.solutions.as_ref(),
                 b.applied,
@@ -4191,8 +4272,10 @@ return Ok(());
                 b.rejected,
                 b.last_reason.clone(),
                 Some(&b.multiplier_evidence),
+                Some(&b.not_comparable_by_reason),
+                Some((b.shadow_applied, b.shadow_contradictions, b.shadow_last_range)),
             ),
-            None => (None, 0, 0, 0, String::new(), None),
+            None => (None, 0, 0, 0, String::new(), None, None, None),
         };
         let extremes = solutions.and_then(|s| belief_extremes_json(&pet.spec.base_stats, s));
         // ADR-112 批：加点配置摘要（性格候选 + 逐维个体区间）随 summary 透出。
@@ -4209,6 +4292,15 @@ return Ok(());
             "last_reason": last_reason,
             "extremes": extremes,
             "configs": configs,
+            // ADR-445 D5：与 wasm 同形（不可比分原因计数 + 等级门影子）。
+            "not_comparable": nc_counts.cloned().unwrap_or_default(),
+            "shadow": shadow
+                .map(|(a, c, r)| serde_json::json!({
+                    "would_apply": a,
+                    "would_contradict": c,
+                    "last_range": r,
+                }))
+                .unwrap_or_else(|| serde_json::json!({})),
         });
         // ADR-401 批A：乘区证据（与 wasm `enemy_belief_summary_in` 同形）。空 ⇒ 不补键。
         if let Some(ev) = evidence.filter(|e| !e.is_empty()) {
@@ -10245,12 +10337,10 @@ fn resolve_actor_side(
                 (String::new(), None)
             }
         }
-        // 段基未知：退回旧启发（唯一可用信息），并如实留未知侧别而非硬猜。
-        // **槽位必须夹到 1..=6**（ADR-187 G14）：旧实现直接 `raw-400`/`raw`，异常值会得到
-        // 7..N，消费端按 `slot-1` 取名单就会越界/取到别的槽。
-        Some(raw) if raw >= 400 => ("enemy".to_string(), (raw - 400).clamp(1, 6).into()),
-        Some(raw) if raw >= 1 => ("my".to_string(), raw.clamp(1, 6).into()),
-        _ => (String::new(), None),
+        // ADR-453 D2：段基未知 ⇒ fail-closed（空侧别 + None），不再按「<400=我」硬猜。
+        // 旧回退会在后手局把两侧整排反掉；未知不是可猜状态（L1-019）。
+        Some(_) => (String::new(), None),
+        None => (String::new(), None),
     }
 }
 
@@ -12722,16 +12812,9 @@ impl FfiFlowCollector {
                                     _ => None,
                                 };
                                 let lethal = lethal_targets.last().copied();
+                                // ADR-453 D4：死者恒为 f2(dead_id)；f1(killer) 永不作为死者。
                                 let raw_dead = lethal.or_else(|| {
-                                    dead_info.and_then(|d| match owner_is_me {
-                                        Some(true) => Some(d.my_id),
-                                        Some(false) => Some(d.enemy_id),
-                                        None => match d.target_side {
-                                            Some(401) => Some(d.enemy_id),
-                                            Some(1) => Some(d.my_id),
-                                            _ => None,
-                                        },
-                                    })
+                                    dead_info.map(|d| d.dead_id).filter(|v| *v != 0)
                                 });
                                 // **枚举值不是宠物 id**（ADR-187 G12）：f1/f2 首值常是侧别枚举
                                 // 1/401——若名单里没有该簇/实体，它就不是宠物，宁可不给 id
@@ -12765,15 +12848,13 @@ impl FfiFlowCollector {
                                     state.side_calibration,
                                     &state.cluster_mine,
                                 );
+                                // target_side 是「低/高簇段枚举」，不是侧别；没有 roster 段表
+                                // 时不得把它映射成 my/enemy（ADR-453 D2，旧映射 1=my 是错的）。
                                 let dead_side = match owner_is_me {
                                     Some(true) => "my".to_string(),
                                     Some(false) => "enemy".to_string(),
                                     None if !resolved_side.is_empty() => resolved_side,
-                                    None => match dead_info.and_then(|d| d.target_side) {
-                                        Some(1) => "my".to_string(),
-                                        Some(401) => "enemy".to_string(),
-                                        _ => String::new(),
-                                    },
+                                    None => String::new(),
                                 };
                                 let dead_slot = resolved_slot;
                                 // 阵亡 = 计行动（Windows feed:6310 `pushAction(dt:, faint, true)`）。
@@ -16253,14 +16334,14 @@ mod tests {
             resolve_actor_side(Some(604988215), &roster, calibration, &no_mine),
             ("my".to_string(), None)
         );
-        // ③ 启发兜底：低位 = 我方槽、401..406 = 敌方槽
+        // ③ ADR-453 D2：段基未知 ⇒ fail-closed（不再按 <400=我 硬猜）
         assert_eq!(
             resolve_actor_side(Some(2), &roster, calibration, &no_mine),
-            ("my".to_string(), Some(2))
+            (String::new(), None)
         );
         assert_eq!(
             resolve_actor_side(Some(405), &roster, calibration, &no_mine),
-            ("enemy".to_string(), Some(5))
+            (String::new(), None)
         );
         // 无观测 ⇒ 空侧别（不猜）
         assert_eq!(

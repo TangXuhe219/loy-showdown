@@ -26,10 +26,14 @@
 //! 纪律：纯逻辑层（零平台依赖、零 panic）；不猜侧别（`actor_slot` 原样透传，侧别由
 //! 消费端按簇槽编码 `<400` 我方 / `>=400` 敌方 判别）。
 
+use crate::battle_truth::{BattleTruth, PetRow, Side};
 use crate::faint::PerformEvent;
 
+/// ADR-444 D4.1：账本 schema 版本（v2 = 身份/存活/标签；旧消费端忽略新增键仍可读）。
+pub const DAMAGE_LEDGER_SCHEMA_VERSION: u32 = 2;
+
 /// 一条**施放级**伤害观测（同帧同技能同攻方同目标的多段已合计）。
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct ObservedDamage {
     /// 技能 id（协议表空间；`et=4` 的 `f6.f3` ÷100）。
     pub skill_id: Option<u64>,
@@ -49,6 +53,36 @@ pub struct ObservedDamage {
     pub packet_index: u64,
     /// 观测时刻（毫秒；None = 帧钟缺失）。
     pub at_ms: Option<u64>,
+    // ── ADR-444 D4.1：身份（由 BattleTruth join；join 不到 ⇒ None，不猜）──
+    /// 施放者实例锚（`0x1316`/`0x131a` entity）。
+    pub actor_entity: Option<u64>,
+    /// 施放者当前有效名。
+    pub actor_name: Option<String>,
+    /// 施放者名单槽（0..5）。
+    pub actor_roster_slot: Option<u8>,
+    /// 受击方实例锚。
+    pub target_entity: Option<u64>,
+    /// 受击方当前有效名。
+    pub target_name: Option<String>,
+    /// 受击方名单槽（0..5）。
+    pub target_roster_slot: Option<u8>,
+    // ── ADR-444 D4.1：存活/标签（可观测事实；None = 协议未给，不猜）──
+    /// 施放者在**富化时**的存活态（死亡台账终态；None = 身份未锚定）。
+    pub actor_alive_at_cast: Option<bool>,
+    /// 受击方在**富化时**的存活态（`hp_after=0` ⇒ false）。
+    pub target_alive_at_cast: Option<bool>,
+    /// 本技能本次施放的有效威力（号位板/round facts 可提供时；None = 不可得）。
+    pub skill_effective_power: Option<u64>,
+    /// 受击方本回合防御技 id（None = 未观测到/不可得）。
+    pub defense_skill_id: Option<u64>,
+    /// 是否使用了防御技（None = 不可判）。
+    pub defense_used: Option<bool>,
+    /// 防御技是否匹配属性/分类（None = 不可判）。
+    pub defense_matched: Option<bool>,
+    /// 防御技是否触发减伤（None = 不可判）。
+    pub defense_triggered: Option<bool>,
+    /// 防御技减伤率（0..1；None = 不可判）。
+    pub defense_reduction: Option<f64>,
 }
 
 impl ObservedDamage {
@@ -135,6 +169,7 @@ pub fn frame_damage_records(
             hits: segments.max(1),
             packet_index: ev.packet_index,
             at_ms,
+            ..Default::default()
         });
     }
     out
@@ -196,34 +231,53 @@ impl DamageLedger {
     ///
     /// 语义 = 「这一招上一次实际打了多少」；无观测 = None（消费端据此不显示，不冒充）。
     pub fn latest_by_skill(&self) -> Vec<ObservedDamage> {
-        let mut out: Vec<ObservedDamage> = Vec::new();
-        for row in &self.rows {
-            let Some(sid) = row.skill_id else { continue };
-            match out.iter().position(|r| r.skill_id == Some(sid)) {
-                None => out.push(row.clone()),
-                Some(i) => {
-                    let cur = &out[i];
-                    let newer = match (row.round, cur.round) {
-                        (Some(a), Some(b)) if a != b => a > b,
-                        _ => row.at_ms.unwrap_or(0) >= cur.at_ms.unwrap_or(0),
-                    };
-                    if newer {
-                        out[i] = row.clone();
-                    }
-                }
+        let rows: Vec<ObservedDamage> = self
+            .rows
+            .iter()
+            .filter(|r| r.skill_id.is_some())
+            .cloned()
+            .collect();
+        latest_of(&rows, |r| r.skill_id)
+    }
+
+    /// 按「攻方身份 + 受方身份 + 技能」取**最新一条**（ADR-444 D4.2 主值匹配键：
+    /// 不含 round/HP/阶段——同一对位同一技能的最近一次实测）。
+    ///
+    /// 身份优先实例锚（entity），缺失退名字，再退簇号；三者都缺 ⇒ 该行不参与。
+    pub fn latest_by_actor_target_skill(&self) -> Vec<ObservedDamage> {
+        latest_by_pair(&self.rows)
+    }
+
+    /// ADR-444 D4.1：用 BattleTruth 富化身份 / 存活标签（不改原始行；join 不到 ⇒ None）。
+    pub fn enriched_rows(&self, truth: Option<&BattleTruth>) -> Vec<ObservedDamage> {
+        let mut rows = self.rows.clone();
+        if let Some(truth) = truth {
+            for row in &mut rows {
+                enrich_row(row, truth);
             }
         }
-        out
+        rows
     }
 
     /// 消费面 JSON（camelCase，与桌面协议接缝既有载荷风格一致）：
     ///
     /// ```json
-    /// {"total":3,"rows":[{"skillId":7130130,"actorSlot":402,"targetCluster":1,
-    ///   "round":3,"damage":296,"hpAfter":0,"hits":4,"packetIndex":74,"atMs":1795803656329}],
-    ///  "latest":[ ...同结构，按技能最新一条... ]}
+    /// {"schemaVersion":2,"total":3,"rows":[{"skillId":7130130,"actorSlot":402,
+    ///   "targetCluster":1,"round":3,"damage":296,"hpAfter":0,"hits":4,
+    ///   "packetIndex":74,"atMs":1795803656329,
+    ///   "actorEntity":123,"actorName":"水灵","actorRosterSlot":1,
+    ///   "targetEntity":456,"targetName":"火神","targetRosterSlot":0,
+    ///   "actorAliveAtCast":true,"targetAliveAtCast":false,
+    ///   "skillEffectivePower":null,"defenseSkillId":null,...}],
+    ///  "latest":[ ...按技能最新一条... ],
+    ///  "latestByActorTargetSkill":[ ...按对位+技能最新一条... ]}
     /// ```
     pub fn to_json(&self) -> String {
+        self.to_json_enriched(None)
+    }
+
+    /// ADR-444 D4.1：带 BattleTruth join 的消费面 JSON（桌面浮窗/HUD 用）。
+    pub fn to_json_enriched(&self, truth: Option<&BattleTruth>) -> String {
         fn row_json(r: &ObservedDamage) -> serde_json::Value {
             serde_json::json!({
                 "skillId": r.skill_id,
@@ -235,17 +289,153 @@ impl DamageLedger {
                 "hits": r.hits,
                 "packetIndex": r.packet_index,
                 "atMs": r.at_ms,
+                // ADR-444 D4.1：身份/存活/标签（旧消费端忽略新增键仍可读）。
+                "actorEntity": r.actor_entity,
+                "actorName": r.actor_name,
+                "actorRosterSlot": r.actor_roster_slot,
+                "targetEntity": r.target_entity,
+                "targetName": r.target_name,
+                "targetRosterSlot": r.target_roster_slot,
+                "actorAliveAtCast": r.actor_alive_at_cast,
+                "targetAliveAtCast": r.target_alive_at_cast,
+                "skillEffectivePower": r.skill_effective_power,
+                "defenseSkillId": r.defense_skill_id,
+                "defenseUsed": r.defense_used,
+                "defenseMatched": r.defense_matched,
+                "defenseTriggered": r.defense_triggered,
+                "defenseReduction": r.defense_reduction,
             })
         }
-        let rows: Vec<serde_json::Value> = self.rows.iter().map(row_json).collect();
-        let latest: Vec<serde_json::Value> = self.latest_by_skill().iter().map(row_json).collect();
+        let rows = self.enriched_rows(truth);
+        let rows_json: Vec<serde_json::Value> = rows.iter().map(row_json).collect();
+        let latest: Vec<serde_json::Value> = latest_of(
+            &rows.iter().filter(|r| r.skill_id.is_some()).cloned().collect::<Vec<_>>(),
+            |r| r.skill_id,
+        )
+        .iter()
+        .map(row_json)
+        .collect();
+        let latest_pair_json: Vec<serde_json::Value> = latest_by_pair(&rows)
+            .iter()
+            .map(row_json)
+            .collect();
         serde_json::json!({
-            "total": self.rows.len(),
-            "rows": rows,
+            "schemaVersion": DAMAGE_LEDGER_SCHEMA_VERSION,
+            "total": rows.len(),
+            "rows": rows_json,
             "latest": latest,
+            "latestByActorTargetSkill": latest_pair_json,
         })
         .to_string()
     }
+}
+
+/// 按「技能 + 攻方身份 + 受方身份」聚合最新一条（ADR-444 D4.2 匹配键）。
+fn latest_by_pair(rows: &[ObservedDamage]) -> Vec<ObservedDamage> {
+    let mut out: Vec<ObservedDamage> = Vec::new();
+    for row in rows {
+        if row.skill_id.is_none() {
+            continue;
+        }
+        let key = row.match_key();
+        match out.iter().position(|r| r.match_key() == key) {
+            None => out.push(row.clone()),
+            Some(i) => {
+                let cur = &out[i];
+                let newer = match (row.round, cur.round) {
+                    (Some(a), Some(b)) if a != b => a > b,
+                    _ => row.at_ms.unwrap_or(0) >= cur.at_ms.unwrap_or(0),
+                };
+                if newer {
+                    out[i] = row.clone();
+                }
+            }
+        }
+    }
+    out
+}
+
+/// 按给定键聚合最新一条（round 大者优先、同轮 at_ms 大者；与公开口径一致）。
+fn latest_of<K: PartialEq>(
+    rows: &[ObservedDamage],
+    key: impl Fn(&ObservedDamage) -> K,
+) -> Vec<ObservedDamage> {
+    let mut out: Vec<ObservedDamage> = Vec::new();
+    for row in rows {
+        let k = key(row);
+        match out.iter().position(|r| key(r) == k) {
+            None => out.push(row.clone()),
+            Some(i) => {
+                let cur = &out[i];
+                let newer = match (row.round, cur.round) {
+                    (Some(a), Some(b)) if a != b => a > b,
+                    _ => row.at_ms.unwrap_or(0) >= cur.at_ms.unwrap_or(0),
+                };
+                if newer {
+                    out[i] = row.clone();
+                }
+            }
+        }
+    }
+    out
+}
+
+impl ObservedDamage {
+    /// 对位匹配键（D4.2 = 攻方身份 + 受方身份 + 技能；不含 round/HP/阶段）。
+    fn match_key(&self) -> (Option<u64>, Option<u64>, Option<String>, Option<String>, Option<u64>) {
+        (
+            self.skill_id,
+            self.actor_entity.or(self.actor_slot),
+            self.actor_name.clone(),
+            self.target_name.clone(),
+            self.target_entity.or(self.target_cluster),
+        )
+    }
+}
+
+/// ADR-444 D4.1：单行 join BattleTruth（身份 + 存活；标签由调用方另行提供）。
+fn enrich_row(row: &mut ObservedDamage, truth: &BattleTruth) {
+    let actor = row
+        .actor_slot
+        .and_then(|c| truth.pet_by_cluster(c).or_else(|| slot_row(truth, c)));
+    if let Some(p) = actor {
+        row.actor_entity.get_or_insert(p.entity);
+        if !p.name.is_empty() {
+            row.actor_name.get_or_insert_with(|| p.name.clone());
+        }
+        row.actor_roster_slot = row.actor_roster_slot.or(p.slot);
+        if let Some(side) = p.side {
+            row.actor_alive_at_cast = Some(!truth.is_dead(side, &p.name));
+        }
+    }
+    let target = row
+        .target_cluster
+        .and_then(|c| truth.pet_by_cluster(c).or_else(|| slot_row(truth, c)));
+    if let Some(p) = target {
+        row.target_entity.get_or_insert(p.entity);
+        if !p.name.is_empty() {
+            row.target_name.get_or_insert_with(|| p.name.clone());
+        }
+        row.target_roster_slot = row.target_roster_slot.or(p.slot);
+        if let Some(side) = p.side {
+            let alive = !truth.is_dead(side, &p.name);
+            row.target_alive_at_cast = Some(alive && row.hp_after != Some(0));
+        } else if row.hp_after == Some(0) {
+            row.target_alive_at_cast = Some(false);
+        }
+    } else if row.hp_after == Some(0) {
+        row.target_alive_at_cast = Some(false);
+    }
+}
+
+/// 簇号 ⇒ 名单槽（`1..=6` / `401..=406`），再按侧+槽取行。
+fn slot_row(truth: &BattleTruth, cluster: u64) -> Option<&PetRow> {
+    let (side, slot) = match cluster {
+        1..=6 => (Side::My, (cluster - 1) as u8),
+        401..=406 => (Side::Enemy, (cluster - 401) as u8),
+        _ => return None,
+    };
+    truth.pet_by_side_slot(side, slot)
 }
 
 #[cfg(test)]
@@ -363,5 +553,43 @@ mod tests {
         let mut c = ev(Some(7_130_130), Some(402), Some(296), Some(73), Some(1));
         c.packet_index = 1;
         assert_eq!(ledger.apply(frame_damage_records(&[c], Some(2), Some(1_050))), 0);
+    }
+
+    /// ADR-444 D4.1：BattleTruth join 身份/存活；`latestByActorTargetSkill` 按对位聚合。
+    #[test]
+    fn enriched_json_joins_truth_identity_and_alive() {
+        use crate::battle_truth::BattleTruth;
+        let mut truth = BattleTruth::new();
+        let my: Vec<String> = ["水灵", "A2", "A3", "A4", "A5", "A6"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let enemy: Vec<String> = ["火神", "B2", "B3", "B4", "B5", "B6"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        truth.new_battle(1, &my, &enemy);
+        truth.upsert_pet_ref("水灵".into(), 1, 111);
+        truth.upsert_pet_ref("火神".into(), 401, 222);
+        truth.on_death(401, "火神", 1_000);
+
+        let mut e = ev(Some(7_130_130), Some(1), Some(120), Some(0), Some(401));
+        e.packet_index = 10;
+        let mut ledger = DamageLedger::new();
+        assert_eq!(ledger.apply(frame_damage_records(&[e], Some(2), Some(2_000))), 1);
+        let json = ledger.to_json_enriched(Some(&truth));
+        assert!(json.contains("\"schemaVersion\":2"));
+        assert!(json.contains("\"actorName\":\"水灵\""), "{json}");
+        assert!(json.contains("\"actorRosterSlot\":0"), "{json}");
+        assert!(json.contains("\"targetName\":\"火神\""), "{json}");
+        assert!(json.contains("\"targetRosterSlot\":0"), "{json}");
+        assert!(json.contains("\"actorAliveAtCast\":true"), "{json}");
+        assert!(json.contains("\"targetAliveAtCast\":false"), "{json}");
+        assert!(json.contains("\"latestByActorTargetSkill\""), "{json}");
+
+        // 同一技能打另一目标 = 另一条对位行，不是「按技能最新」的一行。
+        let b2 = ev(Some(7_130_130), Some(1), Some(80), Some(10), Some(402));
+        ledger.apply(frame_damage_records(&[b2], Some(2), Some(2_100)));
+        assert_eq!(ledger.latest_by_actor_target_skill().len(), 2);
     }
 }

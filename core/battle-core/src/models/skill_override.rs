@@ -21,11 +21,6 @@ pub struct SkillOverride {
     pub additional_status_on_hit: Option<(String, i32)>,
     /// 本回合是否透射（无视抵抗，typeModifier 下限提升至 1.0）。一次性标记。
     pub is_pierce_this_turn: bool,
-    /// 入场待结算标记（落雷专用）。
-    ///
-    /// 对应 Dart [SkillOverride.pendingEntryBonus]：入场时置 true（不叠加威力），
-    /// 下场时检查并清除，同时叠加 powerDelta。
-    pub pending_entry_bonus: bool,
     /// 技能被授予迅捷（ADR-042 基建：惊鸿一瞥/月影交错「获得迅捷」用）。
     ///
     /// 一次性：主动换人入场时由 check_swift 消费（对齐 is_swift 技能语义）。
@@ -45,7 +40,6 @@ impl SkillOverride {
             duration: None,
             additional_status_on_hit: None,
             is_pierce_this_turn: false,
-            pending_entry_bonus: false,
             is_swift_granted: false,
         }
     }

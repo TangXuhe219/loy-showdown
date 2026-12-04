@@ -34,7 +34,7 @@
 use std::ffi::{c_char, c_int, c_long, c_uint, c_void, CStr, CString};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -134,7 +134,8 @@ const PROMISC: c_int = 1;
 pub struct ProtocolEnvError(String);
 
 impl ProtocolEnvError {
-    fn new(message: impl Into<String>) -> Self {
+    /// `pub(crate)`（ADR-449）：采集 worker 模块构造同类错误（同一错误语义，不另建类型）。
+    pub(crate) fn new(message: impl Into<String>) -> Self {
         Self(message.into())
     }
 
@@ -1293,31 +1294,37 @@ const GAME_CLIENT_RUNNING_HINT: &str = "检测到游戏客户端已在运行。�
 
 /// 单帧借用视图：数据指向 wpcap 内部缓冲（下次 `pcap_next_ex` 前有效）⇒ 不复制，
 /// 热路径零分配（L1-015；99% 以上帧与本协议无关，逐帧复制即无谓堆分配）。
-struct FrameView<'a> {
-    ts_usec: u64,
-    data: &'a [u8],
+///
+/// ADR-449：`RemoteCapture`（worker 进程）复用同一视图——data 指向主进程读缓冲，
+/// 生命周期同样到下一次 `next_borrowed` 前。
+pub(crate) struct FrameView<'a> {
+    pub(crate) ts_usec: u64,
+    pub(crate) data: &'a [u8],
 }
 
 /// live 流量采集句柄（移植 `tools/protocol/capture.py::LiveCapture`，错误文案逐字）。
 ///
 /// 持有裸指针 ⇒ 非 `Send`：句柄只在采集线程内创建、使用与 Drop，绝不离线程。
-struct LiveCapture {
+///
+/// `pub(crate)`（ADR-449 D1）：采集 worker 进程复用同一实现（同 crate 不同进程入口），
+/// 禁止在 worker 里复制第二份 wpcap 绑定。
+pub(crate) struct LiveCapture {
     api: &'static WpcapApi,
     handle: *mut c_void,
     /// 打开时的网卡名（诊断日志用）。
-    iface: String,
-    snaplen: usize,
-    dlt: i32,
+    pub(crate) iface: String,
+    pub(crate) snaplen: usize,
+    pub(crate) dlt: i32,
     /// F-42 根治（2026-10-16）：是否成功置非阻塞模式。
     /// true ⇒ 读循环 Ok(None) 分支 sleep [`READ_POLL_MS`]；false ⇒ 阻塞回退态
     /// （读超时 1s 自然醒 + breakloop 防线，与根治前行为一致）。
-    nonblocking: bool,
+    pub(crate) nonblocking: bool,
 }
 
 impl LiveCapture {
     /// 打开 live 句柄：snaplen 校验 → `pcap_open_live` → `pcap_datalink` 支持性判定
     /// （不支持 ⇒ **先关句柄再报错**，绝不泄漏驱动句柄）。
-    fn open(iface: &str, snaplen: usize) -> Result<Self, ProtocolEnvError> {
+    pub(crate) fn open(iface: &str, snaplen: usize) -> Result<Self, ProtocolEnvError> {
         if snaplen == 0 || snaplen > MAX_SNAPLEN {
             return Err(ProtocolEnvError::new(format!(
                 "snaplen 超出合法范围 (0, {MAX_SNAPLEN}]：{snaplen}"
@@ -1386,6 +1393,11 @@ impl LiveCapture {
     /// rc 四态：`0` 无帧（非阻塞=缓冲空立即返回 / 阻塞=读超时）/ `-2` 意外 EOF
     /// （live 不该出现）/ 其它非 `1` 读错 / `1` 得帧。
     fn next_borrowed(&mut self) -> Result<Option<FrameView<'_>>, ProtocolEnvError> {
+        self.next_borrowed_impl()
+    }
+
+    /// ADR-449：worker 进程入口复用同一实现（`LiveCapture::open` + 本方法）。
+    pub(crate) fn next_borrowed_impl(&mut self) -> Result<Option<FrameView<'_>>, ProtocolEnvError> {
         let mut hdr_p: *mut PcapPkthdr = std::ptr::null_mut();
         let mut data_p: *mut u8 = std::ptr::null_mut();
         // SAFETY: handle 有效；两个出参由 wpcap 回填，指向其内部缓冲（下次调用前有效）。
@@ -1414,6 +1426,11 @@ impl LiveCapture {
 
     /// 驱动统计 `(recv, drop, ifdrop)`；驱动不支持 ⇒ 三个 `None`（对齐 capture.py，**不猜填 0**）。
     fn stats(&self) -> (Option<u32>, Option<u32>, Option<u32>) {
+        self.stats_impl()
+    }
+
+    /// ADR-449：worker 进程入口复用同一实现。
+    pub(crate) fn stats_impl(&self) -> (Option<u32>, Option<u32>, Option<u32>) {
         let mut ps = PcapStat {
             ps_recv: 0,
             ps_drop: 0,
@@ -1438,6 +1455,100 @@ impl Drop for LiveCapture {
             // SAFETY: handle 由 pcap_open_live 分配且未释放过，仅此处释放一次。
             unsafe { (self.api.close)(self.handle) };
             self.handle = std::ptr::null_mut();
+        }
+    }
+}
+
+/// 采集后端（ADR-449 D1）：默认 = 独立 worker 进程（`RemoteCapture`），
+/// `LOY_CAPTURE_INPROC=1` 时回到进程内 `LiveCapture`（仅调试）。
+///
+/// 为什么需要这层枚举：`capture_thread_main` 的读循环/过滤/攒批/pipeline 全部保留，
+/// 只把「碰 wpcap 的三个动作」（open / 读帧 / 读驱动统计）换成可跨进程的实现。
+/// 取值语义与 `LiveCapture` 完全一致（`dlt`/`snaplen`/`nonblocking`/`stats`）。
+enum CaptureBackend {
+    Live(LiveCapture),
+    Remote(crate::capture_worker::RemoteCapture),
+}
+
+impl CaptureBackend {
+    fn open(iface: &str, snaplen: usize) -> Result<Self, ProtocolEnvError> {
+        // 默认 worker；显式 `LOY_CAPTURE_INPROC=1` 才回退进程内（会重现僵尸，仅调试）。
+        let inproc = std::env::var("LOY_CAPTURE_INPROC")
+            .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+            .unwrap_or(false);
+        if inproc {
+            log::warn!(
+                "[protocol-capture] LOY_CAPTURE_INPROC=1：进程内采集（调试模式，退出可能留僵尸，禁止用于发版）"
+            );
+            LiveCapture::open(iface, snaplen).map(Self::Live)
+        } else {
+            crate::capture_worker::RemoteCapture::open(iface, snaplen).map(Self::Remote)
+        }
+    }
+
+    fn next_borrowed(&mut self) -> Result<Option<FrameView<'_>>, ProtocolEnvError> {
+        match self {
+            Self::Live(l) => l.next_borrowed(),
+            Self::Remote(r) => r.next_borrowed(),
+        }
+    }
+
+    fn stats(&self) -> (Option<u32>, Option<u32>, Option<u32>) {
+        match self {
+            Self::Live(l) => l.stats(),
+            Self::Remote(r) => r.stats(),
+        }
+    }
+
+    fn dlt(&self) -> i32 {
+        match self {
+            Self::Live(l) => l.dlt,
+            Self::Remote(r) => r.dlt,
+        }
+    }
+
+    fn snaplen(&self) -> usize {
+        match self {
+            Self::Live(l) => l.snaplen,
+            Self::Remote(r) => r.snaplen,
+        }
+    }
+
+    fn nonblocking(&self) -> bool {
+        match self {
+            Self::Live(l) => l.nonblocking,
+            Self::Remote(r) => r.nonblocking,
+        }
+    }
+
+    fn iface(&self) -> &str {
+        match self {
+            Self::Live(l) => &l.iface,
+            Self::Remote(_) => "<worker>",
+        }
+    }
+
+    /// breakloop 用句柄：Remote 恒 0（stop 侧改为 Terminate worker，不碰主进程 pcap）。
+    fn live_handle(&self) -> usize {
+        match self {
+            Self::Live(l) => l.handle as usize,
+            Self::Remote(_) => 0,
+        }
+    }
+
+    /// worker pid（Live 模式 = None；停止/退出守护据此 Terminate）。
+    fn worker_pid(&self) -> Option<u32> {
+        match self {
+            Self::Live(_) => None,
+            Self::Remote(r) => Some(r.worker_pid),
+        }
+    }
+
+    /// ADR-451 D4：worker 退出码（Live 模式恒 None）。
+    fn exit_code(&self) -> Option<u32> {
+        match self {
+            Self::Live(_) => None,
+            Self::Remote(r) => r.exit_code(),
         }
     }
 }
@@ -1544,6 +1655,9 @@ struct SessionShared {
     conn_census: Mutex<ConnCensus>,
     /// DBT-PROTO-083 取证：协议端口各单向流的帧类分布（流水线每批同步一次）。
     flow_census: Mutex<Vec<pipeline::FlowCensusEntry>>,
+    /// ADR-449 D1：采集 worker 进程 pid（0 = 进程内模式/未起）。
+    /// stop 侧据此 Terminate worker；主进程永不 join 采集线程。
+    worker_pid: AtomicU32,
 }
 
 impl SessionShared {
@@ -1567,6 +1681,7 @@ impl SessionShared {
             ps_ifdrop: AtomicI64::new(-1),
             conn_census: Mutex::new(ConnCensus::new()),
             flow_census: Mutex::new(Vec::new()),
+            worker_pid: AtomicU32::new(0),
         }
     }
 
@@ -1753,6 +1868,16 @@ fn breakloop_if_live(shared: &SessionShared) {
 /// 双发时序：立即一发（覆盖「恰在超时边界外」的阻塞）；1.5s 后补一发（覆盖 next_ex
 /// 在首发与超时边界之间重入阻塞的窗口）。补发线程自判：句柄已清零（线程自清）即 no-op。
 fn signal_stop(sess: &CaptureSession) {
+    // ADR-449 D1：worker 模式 ⇒ 直接 Terminate worker（内核操作，主进程不 join、不依赖
+    // breakloop）；worker 侧管道写失败即退出。进程内模式仍走下面的 breakloop 双发。
+    let wp = sess.shared.worker_pid.load(Ordering::Acquire);
+    if wp != 0 {
+        terminate_process(wp);
+        crate::exit_trace::trace_kv(
+            "capture.stop",
+            &[("mode", "worker".into()), ("worker_pid", wp.to_string())],
+        );
+    }
     sess.shared.stop.store(true, Ordering::Release);
     breakloop_if_live(&sess.shared);
     let shared = Arc::clone(&sess.shared);
@@ -1761,6 +1886,22 @@ fn signal_stop(sess: &CaptureSession) {
         breakloop_if_live(&shared);
     });
 }
+
+/// ADR-449 D1：终止采集 worker（跨进程；失败静默——它只影响采集，不影响主进程退出）。
+#[cfg(windows)]
+fn terminate_process(pid: u32) {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCESS_TERMINATE};
+    unsafe {
+        if let Ok(h) = OpenProcess(PROCESS_TERMINATE, false, pid) {
+            let _ = TerminateProcess(h, 0);
+            let _ = CloseHandle(h);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn terminate_process(_pid: u32) {}
 
 /// F-42：有界 join——采集线程至多等 `grace_ms` 自清（读超时 1s + breakloop 唤醒余量）；
 /// 超时 ⇒ 放弃等待并泄漏该线程。背景：2026-10-04 两例「进程不可终止」实锤 = npcap 读
@@ -1833,13 +1974,19 @@ pub async fn assistant_opponent_profile() -> Result<String, String> {
         .clone())
 }
 
+/// 对手资料缓存写入时刻（帧钟 usec；ADR-454 D8：跨局旧值不得参与本局配对消除）。
+static OPPONENT_PROFILE_AT_USEC: AtomicU64 = AtomicU64::new(0);
+
 /// pipeline 写入口（V56；`OpponentProfile::profile_json` 产出）。
-pub fn store_opponent_profile_cache(profile_json: String) {
+///
+/// ADR-454 D8：同时记录本帧帧钟——`0x132c` 的配对消除只认「本局起点之后」写入的缓存。
+pub fn store_opponent_profile_cache(profile_json: String, at_usec: u64) {
     OPPONENT_PROFILE_CACHE
         .get_or_init(|| Mutex::new(String::new()))
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .clone_from(&profile_json);
+    OPPONENT_PROFILE_AT_USEC.store(at_usec, Ordering::Relaxed);
 }
 
 /// ADR-177 D3（2026-10-22）：从 0x3bc 对手资料块取 `roleId`（`f1.f2.f1`）。
@@ -1854,8 +2001,17 @@ fn opponent_role_id_from_json(raw: &str) -> Option<u64> {
     v.get("roleId").and_then(|r| r.as_u64()).filter(|id| *id > 0)
 }
 
-/// 对手 role id 的当前快照（采集线程内同步读取；跨局覆盖同既有缓存语义）。
-pub(crate) fn opponent_profile_role_id() -> Option<u64> {
+/// 对手 role id 的当前快照（采集线程内同步读取）。
+///
+/// ADR-454 D8：`min_usec` = 本局战斗起点（帧钟）。缓存写入时刻早于它 ⇒ 视为**上一局**
+/// 的旧值，返回 None（换号/两号互打时旧缓存必然命中一侧，是整局判反源）。
+pub(crate) fn opponent_profile_role_id(min_usec: Option<u64>) -> Option<u64> {
+    let at = OPPONENT_PROFILE_AT_USEC.load(Ordering::Relaxed);
+    if let Some(min) = min_usec.filter(|m| *m > 0) {
+        if at < min {
+            return None;
+        }
+    }
     let raw = OPPONENT_PROFILE_CACHE
         .get_or_init(|| Mutex::new(String::new()))
         .lock()
@@ -3718,6 +3874,18 @@ pub async fn manual_correction_set_attribution(
 /// 当前会话代次。
 static CURRENT_GEN: AtomicU64 = AtomicU64::new(0);
 
+/// ADR-451 D4：采集链路最近一次丢帧起点（epoch ms；0 = 未丢）。
+/// 读错误分支置位，下一次 open 成功时结算 `[capture-gap] gap_ms` 并清零。
+static LAST_CAPTURE_LOST_MS: AtomicU64 = AtomicU64::new(0);
+
+/// epoch 毫秒（丢帧窗口计算用；与日志时间戳同源）。
+fn now_ms_u64() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
 fn session_slot() -> &'static Mutex<Option<CaptureSession>> {
     SESSION_SLOT.get_or_init(|| Mutex::new(None))
 }
@@ -3874,12 +4042,25 @@ fn wait_backoff(shared: &SessionShared, total: Duration) -> bool {
 ///
 /// ADR-264 D2：顺带把 `pcap_stats` 结果写入 [`SessionShared`]——日志仍 60s 一行，
 /// 但**共享计数**由读循环按 [`PS_REFRESH_INTERVAL`] 独立刷新，面板/快照读到的不是 60s 旧值。
-fn log_session_stats(live: &LiveCapture, shared: &SessionShared, pipeline: &ProtocolPipeline) {
+fn log_session_stats(live: &CaptureBackend, shared: &SessionShared, pipeline: &ProtocolPipeline) {
     let (recv, drop, ifdrop) = live.stats();
     shared.store_ps_stats(recv, drop, ifdrop);
+    // ADR-449：worker 模式下 `live.iface()` 是占位 `<worker>`；真实网卡名在 shared.iface
+    // （起采选卡时写入）。这里优先读共享值，空串才回落——否则统计日志丢失网卡名（不可判）。
+    let iface = {
+        let cur = shared
+            .iface
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        if cur.is_empty() {
+            live.iface().to_string()
+        } else {
+            cur
+        }
+    };
     log::info!(
-        "[protocol-capture] 统计 iface='{}' 总帧={} 命中={} 畸形={} ps_recv={recv:?} ps_drop={drop:?} ps_ifdrop={ifdrop:?} | {}",
-        live.iface,
+        "[protocol-capture] 统计 iface='{iface}' 总帧={} 命中={} 畸形={} ps_recv={recv:?} ps_drop={drop:?} ps_ifdrop={ifdrop:?} | {}",
         shared.total_frames.load(Ordering::Relaxed),
         shared.hit_frames.load(Ordering::Relaxed),
         shared.malformed_frames.load(Ordering::Relaxed),
@@ -4010,7 +4191,9 @@ fn capture_thread_main(app: AppHandle, shared: Arc<SessionShared>) {
             *cur = iface.clone();
         }
         // ② 开句柄（DLT 不支持 ⇒ 句柄已关，按环境错误降级）
-        let mut live = match LiveCapture::open(&iface, DEFAULT_SNAPLEN) {
+        // ADR-449 D1：默认走 worker 进程（CaptureBackend::Remote），`LOY_CAPTURE_INPROC=1`
+        // 才回到进程内 LiveCapture；读循环/过滤/攒批/pipeline 逻辑完全不变。
+        let mut live = match CaptureBackend::open(&iface, DEFAULT_SNAPLEN) {
             Ok(live) => {
                 backoff = REOPEN_BACKOFF_INITIAL;
                 // 状态由流水线推导（首局登录前 = degraded(key_missing)，密钥就绪 = running）
@@ -4018,13 +4201,37 @@ fn capture_thread_main(app: AppHandle, shared: Arc<SessionShared>) {
                 apply_capture_status(&app, next, reason);
                 log::info!(
                     "[protocol-capture] 已起采 iface='{iface}' dlt={} snaplen={} promisc=1 key_ready={}",
-                    dlt_name(live.dlt),
-                    live.snaplen,
+                    dlt_name(live.dlt()),
+                    live.snaplen(),
                     pipeline.key_ready()
                 );
                 shared.started.store(true, Ordering::Release);
                 // ADR-306 W1：起采 = 通道健康进入在采态（此前一律 idle，不误报）。
                 channel_health_set_started(true);
+                // ADR-449 D1：登记 worker pid（stop/退出守护据此 Terminate；进程内模式 = 0）。
+                if let Some(pid) = live.worker_pid() {
+                    shared.worker_pid.store(pid, Ordering::Release);
+                    crate::exit_trace::trace_kv(
+                        "capture.worker_started",
+                        &[("worker_pid", pid.to_string()), ("iface", iface.clone())],
+                    );
+                }
+                // ADR-451 D4：上一轮丢过帧 ⇒ 结算中断窗口（期间回合帧可能缺失，面板据此降级）。
+                let lost = LAST_CAPTURE_LOST_MS.swap(0, Ordering::AcqRel);
+                if lost > 0 {
+                    let gap_ms = now_ms_u64().saturating_sub(lost);
+                    crate::exit_trace::trace_kv(
+                        "capture.gap",
+                        &[
+                            ("gap_ms", gap_ms.to_string()),
+                            ("iface", iface.clone()),
+                            ("reason", "read_error_reopen".to_string()),
+                        ],
+                    );
+                    log::warn!(
+                        "[capture-gap] 采集中断 {gap_ms}ms 后恢复（worker 重开）——期间回合帧可能缺失，面板按缺失降级"
+                    );
+                }
                 live
             }
             Err(e) => {
@@ -4040,7 +4247,7 @@ fn capture_thread_main(app: AppHandle, shared: Arc<SessionShared>) {
         // F-42：live 句柄登记（stop 侧 breakloop 唤醒用）。守卫声明在 live 之后 ⇒
         // 同作用域逆序 Drop：先清零登记、后 pcap_close——stop 侧永不可能 breakloop 一个
         // 已 close 的句柄（0 值短路）。
-        shared.live_handle.store(live.handle as usize, Ordering::Release);
+        shared.live_handle.store(live.live_handle(), Ordering::Release);
         let _live_guard = LiveHandleGuard {
             shared: Arc::clone(&shared),
         };
@@ -4051,7 +4258,7 @@ fn capture_thread_main(app: AppHandle, shared: Arc<SessionShared>) {
         let mut last_ps_stats = Instant::now();
         // ★ ADR-423 D2：能力矩阵缓存刷新节奏（1s；`elapsed` 是真实时间事实）。
         let mut last_capability = Instant::now();
-        let dlt = live.dlt; // FrameView 借用 live 期间不得再读字段（E0503），先拷贝本会话不变量
+        let dlt = live.dlt(); // FrameView 借用 live 期间不得再读字段（E0503），先拷贝本会话不变量
         let mut batch: Vec<TcpSegment> = Vec::new();
         let mut batch_started: Option<Instant> = None;
         // ADR-306 W1：本批读到的原始帧数（批级喂给通道健康，避免每帧抢锁）。
@@ -4081,7 +4288,7 @@ fn capture_thread_main(app: AppHandle, shared: Arc<SessionShared>) {
                 Ok(None) => {
                     // F-42 根治（2026-10-16）：非阻塞模式空转需自旋间隔；阻塞回退态
                     // 由驱动读超时（1s）自然让出，不 sleep——回退行为与根治前一致。
-                    if live.nonblocking {
+                    if live.nonblocking() {
                         std::thread::sleep(std::time::Duration::from_millis(READ_POLL_MS));
                     }
                     if last_stats.elapsed() >= STATS_LOG_INTERVAL {
@@ -4141,7 +4348,12 @@ fn capture_thread_main(app: AppHandle, shared: Arc<SessionShared>) {
                     flush_batch(&app, &shared, &mut pipeline, &mut batch, std::mem::take(&mut batch_frames));
                     shared.sync_key_ready(pipeline.key_ready());
                     transition_and_emit(&app, CaptureStatus::Degraded, Some(e.message().to_string()));
-                    log::warn!("[protocol-capture] 读取错误，退避后自动重开：{e}");
+                    // ADR-451 D4：记录丢帧起点（下一次 open 成功结算 gap）+ 带出 worker 退出码。
+                    LAST_CAPTURE_LOST_MS.store(now_ms_u64(), Ordering::Release);
+                    log::warn!(
+                        "[protocol-capture] 读取错误，退避后自动重开：{e}（worker exit_code={:?}）",
+                        live.exit_code()
+                    );
                     break;
                 }
             }
@@ -5192,6 +5404,8 @@ pub fn assistant_relaunch_as_admin(app: AppHandle) -> Result<(), String> {
         }
         // 闪退取证（2026-10-31）：这是**设计上的主动退出**（提权新实例接手）。
         // 若用户在 UAC 取消，进程已退且不会自动回来 —— 有这条 reason 才不会被误判成崩溃。
+        // ADR-449 D2：提权重启也是退出入口 ⇒ 先 arm 守护。
+        crate::exit_guard::arm("relaunch_as_admin");
         crate::crash_forensics::mark_exit(Some(0), "relaunch_as_admin");
         app.exit(0);
         Ok(())
@@ -6153,6 +6367,19 @@ mod tests {
         assert_eq!(resolve_my_player_id(&[100], Some(100)), None);
         assert_eq!(resolve_my_player_id(&[0, 100], Some(100)), None);
         assert_eq!(resolve_my_player_id(&[100, 200, 300], Some(200)), None);
+    }
+
+    /// ADR-454 D8：对手 roleId 缓存只在**本局起点之后**有效（跨局旧值 = 判反源）。
+    #[test]
+    fn opponent_cache_is_scoped_to_current_battle() {
+        store_opponent_profile_cache(r#"{"nickname":"x","roleId":907128850}"#.to_string(), 1_000);
+        assert_eq!(
+            opponent_profile_role_id(Some(2_000)),
+            None,
+            "缓存写入早于本局起点 ⇒ 视为上一局，不参与配对"
+        );
+        assert_eq!(opponent_profile_role_id(Some(1_000)), Some(907128850));
+        assert_eq!(opponent_profile_role_id(None), Some(907128850));
     }
 
     #[test]

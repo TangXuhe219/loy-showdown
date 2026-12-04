@@ -395,9 +395,9 @@ class DraftBattleViewModel @Inject constructor(
         _uiState.update { it.copy(magicItemId = itemId) }
     }
 
-    /** 咕噜球（BallType.name 字符串；None = 未指定 → 存 null。镜像 TeamEditViewModel.updateSlotBallType）。 */
+    /** 咕噜球（跨端 canonical key；None = 未指定 → 存 null。镜像 TeamEditViewModel.updateSlotBallType）。 */
     fun updateBallType(index: Int, ball: BallType) {
-        updateConfig(index) { it.copy(ballType = if (ball == BallType.None) null else ball.name) }
+        updateConfig(index) { it.copy(ballType = if (ball == BallType.None) null else ball.key) }
     }
 
     /** 难度三档（开局前一次性选定，ADR-054 口径；对局中不可改）。 */

@@ -11,6 +11,7 @@
  * ✅ 符合 L1-001（纯逻辑层）、L2-011（防复制粘贴）
  */
 import { formWeightKg, buildEvolutionForm } from '../data/petCatalog';
+import { normalizeBallTypeKey } from '../data/petBuildBalls';
 import type { PetFormEntry } from '../data/petCatalog';
 import type { SkillEntry } from '../data/skillCatalog';
 import type { SlotIvs } from '../data/teamStore';
@@ -212,7 +213,8 @@ export function toWasmPetForm(
     nature_name: natureName ?? null,
     bloodline_element: blood.bloodline_element,
     bloodline_type: blood.bloodline_type,
-    ball_type: ballType ?? null,
+    // 跨端归一：Android 旧数据 PascalCase → canonical key；未知值原样（引擎按 None 兜底）。
+    ball_type: normalizeBallTypeKey(ballType),
     // 体重（kg，区间中值）：体重挡位技能数据源（审计 P1 管线）
     weight: formWeightKg(form),
     // 正向进化目标形态（腾挪/保卫/好象坏象；家族链下一阶非首领形态）

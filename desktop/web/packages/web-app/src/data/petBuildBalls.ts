@@ -25,6 +25,20 @@ export const PET_BALL_KEYS = [
 
 export type PetBallKey = (typeof PET_BALL_KEYS)[number];
 
+/**
+ * 跨端咕噜球键归一（2026-12-03 用户「保存后再编辑还是未指定」根因）：
+ * Android 旧实现落库 `BallType.name` = PascalCase（`Insulated`/`SandWashing`），
+ * Web/Rust 只认小写 camelCase ⇒ 编辑器显示未指定、引擎解析 None（速度 +50 丢失）。
+ * 只做大小写归一：已知键映射到 PET_BALL_KEYS；未知值原样返回（不静默丢）。
+ * `none`/空 → null（未指定）。
+ */
+export function normalizeBallTypeKey(value: string | null | undefined): string | null {
+  const v = typeof value === 'string' ? value.trim() : '';
+  if (!v || v.toLowerCase() === 'none') return null;
+  const hit = PET_BALL_KEYS.find((k) => k.toLowerCase() === v.toLowerCase());
+  return hit ?? v;
+}
+
 /** 存储键 → i18n 后缀（pet_build_edit_ball_{suffix} / pet_build_edit_ball_{suffix}_effect） */
 const KEY_TO_I18N_SUFFIX: Record<PetBallKey, string> = {
   normal: 'normal',

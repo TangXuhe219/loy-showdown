@@ -230,7 +230,8 @@ impl FaintHandler {
                         skip_new_pet_to_end: true,
                         clears_stun_eligibility: false,
                         choice: None,
-                    });
+                    ..Default::default()
+                });
                     return true;
                 }
                 // 真全灭（无占位且全部阵亡）⇒ 判负（原行为）
@@ -242,8 +243,15 @@ impl FaintHandler {
             if self.auto_switch {
                 // 自动模式（MCTS/服务端裁判）：默认选择第一个存活精灵，立即完成换人
                 let new_idx = alive_indices[0];
+                let old_idx = state.sides[side_idx].current_idx;
                 Self::complete_faint_switch_internal(
-                    state, side_idx, new_idx, &self.ability_hooks, &self.skill_effect_registry,
+                    state,
+                    side_idx,
+                    old_idx,
+                    new_idx,
+                    true,
+                    &self.ability_hooks,
+                    &self.skill_effect_registry,
                 );
             } else {
                 // 暂停模式（FFI 交互对战）：设置 pending_switch（choice=None），
@@ -262,6 +270,7 @@ impl FaintHandler {
                     skip_new_pet_to_end: true,
                     clears_stun_eligibility: false,
                     choice: None,
+                    ..Default::default()
                 });
                 return true;
             }
@@ -274,15 +283,22 @@ impl FaintHandler {
     fn complete_faint_switch_internal(
         state: &mut BattleState,
         side_idx: usize,
+        old_idx: usize,
         new_idx: usize,
+        skip_to_end: bool,
         ability_hooks: &dyn AbilityHooks,
         skill_effect_registry: &SkillEffectRegistry,
     ) {
-        let old_name = state.sides[side_idx].current_pet().spec.name.clone();
+        // ADR-444 D3.1：old_idx 由调用方显式传入（ADR-442 恢复后 current_idx 可能已不是
+        // 亡宠）；禁止再用 current_idx 当 old。调用方保证 old 已阵亡、new 存活非占位。
+        let old_name = state.sides[side_idx]
+            .pets
+            .get(old_idx)
+            .map(|p| p.spec.name.clone())
+            .unwrap_or_default();
 
         // 0. 清除旧精灵状态（对齐 Dart clearTraitBuffs + clearDefaultBuffs）
         // 阵亡精灵已无 buff 可传递（onSwitchOut 不触发），但仍需清除状态。
-        let old_idx = state.sides[side_idx].current_idx;
         let old_pet = &mut state.sides[side_idx].pets[old_idx];
         old_pet.clear_trait_buffs(&|name| ability_hooks.is_trait_buff_permanent(name), false);
         old_pet.clear_default_buffs();
@@ -332,8 +348,8 @@ impl FaintHandler {
         // 5. 记录迸发入场回合
         state.sides[side_idx].current_pet_mut().burst_entry_turn = state.turn;
 
-        // 6. 标记跳过剩余阶段到回合末
-        state.sides[side_idx].skip_to_end = true;
+        // 6. 跳过剩余阶段到回合末（ADR-444 D3.3：由 created_turn/state.turn 决定）
+        state.sides[side_idx].skip_to_end = skip_to_end;
     }
 
     /// 完成阵亡换人（恢复时调用）。
@@ -343,9 +359,55 @@ impl FaintHandler {
         side_idx: usize,
         choice: usize,
     ) {
+        let old_idx = state.sides[side_idx].current_idx;
         Self::complete_faint_switch_internal(
-            state, side_idx, choice, &self.ability_hooks, &self.skill_effect_registry,
+            state,
+            side_idx,
+            old_idx,
+            choice,
+            true,
+            &self.ability_hooks,
+            &self.skill_effect_registry,
         );
+    }
+
+    /// ADR-444 D3.1：协议换入路径（显式 old/new；与 faint_handler 共用同一实现，禁止复制）。
+    ///
+    /// 调用方保证 old 已阵亡、new 存活非占位；本函数只做状态切换与入场钩子。
+    pub fn apply_protocol_faint_switch(
+        &self,
+        state: &mut BattleState,
+        side_idx: usize,
+        old_idx: usize,
+        new_idx: usize,
+        skip_to_end: bool,
+    ) -> Result<(), String> {
+        if side_idx > 1 {
+            return Err("side_out_of_range".to_string());
+        }
+        let side = &state.sides[side_idx];
+        let Some(old) = side.pets.get(old_idx) else {
+            return Err("old_out_of_range".to_string());
+        };
+        if !old.fainted {
+            return Err("old_not_fainted".to_string());
+        }
+        let Some(new_pet) = side.pets.get(new_idx) else {
+            return Err("new_out_of_range".to_string());
+        };
+        if new_pet.fainted || new_pet.is_placeholder || new_idx == old_idx {
+            return Err("new_not_combatant".to_string());
+        }
+        Self::complete_faint_switch_internal(
+            state,
+            side_idx,
+            old_idx,
+            new_idx,
+            skip_to_end,
+            &self.ability_hooks,
+            &self.skill_effect_registry,
+        );
+        Ok(())
     }
 
     /// 完成强制换人（恢复时调用）。

@@ -286,6 +286,13 @@ fn main() {
         "hp_entries": hp_entries,
         "deaths_total": dead_cumulative.len(),
         "cluster_unresolved": unresolved,
+        // ADR-453 D9：raw 解出的 (cluster → side/slot) 一并透出，供身份回放工具在
+        // 0x132c roster 缺席的旧账本上补锚（只读事实，不参与本探针归约）。
+        "clusters": clusters.iter().map(|(cluster, (side, slot))| serde_json::json!({
+            "cluster": cluster,
+            "side": side.index(),
+            "slot": slot,
+        })).collect::<Vec<_>>(),
         "facts": serde_json::from_str::<serde_json::Value>(&facts.to_json())
             .unwrap_or_default(),
     });

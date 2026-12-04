@@ -16,7 +16,9 @@
 //!     f5  player_team = .Next.BattleRoleInfo      (f6 = enemy_team，同构)
 //!       f2  pets[] = .Next.BattlePetInfo
 //!         f1  battle_inside_pet_info = .Next.BattleInsidePetInfo
-//!           f1  pet_id          （实例锚 = 引擎 entity）
+//!           f1  pet_id          （战斗宠 id = 1..6 / 401..406 空间；**不是**引擎 entity）
+//!                               （旧注释「= 引擎 entity」已由 ADR-453 D3 实测纠正：
+//!                                本局 pet_id=401 vs entity=2181046775）
 //!           f2  pos             （出战位；UINT64_MAX/负 = 未上场）
 //!           f21 conf_id         （形态级 conf，含随机位实形态）
 //!           f22 base_conf_id    （图鉴页级 conf = pets.json game_base_conf_id）
@@ -46,7 +48,8 @@ pub const ENTER_MSG_TYPE: u16 = 0x1316;
 /// 一槽（一只）开局事实。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct EnterPet {
-    /// `BattleInsidePetInfo.f1`：实例锚（与引擎 entity 同空间）。
+    /// `BattleInsidePetInfo.f1`：战斗宠 id（1..6 / 401..406；与 cluster 同空间，
+    /// **不是**引擎 entity）。ADR-453 D3 实测：本局 pet_id=401 vs entity=2181046775。
     pub pet_id: Option<u64>,
     /// `f2 pos`：出战位（0..=63 采信；`UINT64_MAX`/越界 = 未上场）。
     pub pos: Option<u32>,

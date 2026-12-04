@@ -734,7 +734,7 @@ internal fun PetConfigCard(
             //    ADR-113 §2.1「咕噜球全开放」承诺项，2026-10-15 用户反馈后补齐） ──
             if (form.hasBallTypeTrait) {
                 BallSelector(
-                    value = config.ballType?.let { name -> BallType.entries.firstOrNull { it.name == name } },
+                    value = config.ballType?.let { BallType.fromKey(it) },
                     onSelect = { viewModel.updateBallType(index, it) },
                 )
             }

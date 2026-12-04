@@ -49,6 +49,12 @@ pub mod estimator;
 /// 协议真值应用核心（**ADR-329 阶段 1a**）：A 桶真值（回合/在场/HP/阵亡/技能面）
 /// 的单一实现，无全局状态、无 IO。闸 1 引擎比对只依赖本模块，不再复制 ffi/wasm 的摄入逻辑。
 pub mod protocol_apply;
+
+/// ADR-444 D5：伤害预估上下文内容哈希（前端缓存键单点）。
+pub mod damage_context;
+
+/// ADR-444 D3：协议阵亡→换人 pending / 协议换入应用（共享单点）。
+pub mod protocol_switch;
 /// 协议效果真值 → 引擎状态的单点应用（**ADR-429 批 2**：特性层/状态系/能力等级/
 /// 能耗族/吸血/湿印记/天气，wasm 与 ffi 共用一份）。
 pub mod protocol_effects;
@@ -77,6 +83,13 @@ pub mod rating_effect_probe;
 
 // ── 敌方配置信念观测正向模型（**ADR-404**：伤害 / 六维 / 先手三通道的单一实现，wasm 与 ffi 共用） ──
 pub mod belief_observation;
+
+/// 状态结算预览（**ADR-456 P0**）：只读预览回合末 DoT / 冻结死线 / 雪天 +2 / 免疫来源，
+/// 不写回任何状态（ADR-452 E 层）。公式复用 `engine::turn_end_phase_resolver` 单点。
+pub mod status_preview;
+
+// ── 技能可观测性策略（**ADR-445 D4**：volatile 名单 + 源码分类覆盖测试，单点） ──
+pub mod belief_policy;
 
 // ── 测试辅助模块（仅测试用） ──
 #[cfg(test)]

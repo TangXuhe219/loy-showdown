@@ -27,6 +27,7 @@ import { diagLog } from './assistantCapture';
 import {
   getProtocolBattleEpoch,
   getTruthActive,
+  getTruthActiveInfo,
   getTruthSkillFace,
   truthTurnAtMs,
 } from './protocolTruthFeed';
@@ -102,11 +103,13 @@ export function noteTruthDiffSurfaces(input: {
     if (legacy && truth) record('active', `active.${side}`, legacy, truth);
   }
 
-  // ③ 技能面：legacy 动态栏 vs truth 一宠一本账（按 legacy 名下查）
+  // ③ 技能面：legacy 动态栏 vs truth 一宠一本账（ADR-454：只按 (side, cluster)，不按名）
   for (const side of ['my', 'enemy'] as const) {
     const legacy = input.legacySkill[side];
     if (!legacy?.name || legacy.ids.length === 0) continue;
-    const truth = getTruthSkillFace(legacy.name);
+    const cluster = getTruthActiveInfo(side)?.cluster ?? null;
+    if (cluster == null) continue; // 真值无簇 ⇒ 不可比（不按名回落）
+    const truth = getTruthSkillFace(side, cluster);
     if (!truth || truth.length === 0) continue;
     const fmt = (ids: number[]): string =>
       `${legacy.name}:${[...ids].sort((a, b) => a - b).join('/')}`;

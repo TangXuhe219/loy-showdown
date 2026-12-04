@@ -82,7 +82,8 @@ fn 刷新剔除快照内已阵亡的候选() {
         skip_new_pet_to_end: false,
         clears_stun_eligibility: false,
         choice: None,
-    });
+                    ..Default::default()
+                });
     // 协议真值后到：槽 2 已阵亡
     s.sides[0].pets[2].current_hp = 0;
     let refreshed = s.refresh_pending_switch_alive_indices().expect("有暂停应重算");
@@ -109,7 +110,8 @@ fn 刷新不把占位槽当候选() {
         skip_new_pet_to_end: false,
         clears_stun_eligibility: false,
         choice: None,
-    });
+                    ..Default::default()
+                });
     // 槽 1 变为占位（阵容未揭示语义）
     s.sides[0].pets[1].is_placeholder = true;
     let refreshed = s.refresh_pending_switch_alive_indices().expect("有暂停应重算");
@@ -148,7 +150,8 @@ fn 候选未变化时不留痕() {
         skip_new_pet_to_end: false,
         clears_stun_eligibility: false,
         choice: None,
-    });
+                    ..Default::default()
+                });
     let _ = s.refresh_pending_switch_alive_indices();
     assert!(
         !s.log.iter().any(|l| l.contains("D4-4")),

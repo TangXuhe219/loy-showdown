@@ -661,7 +661,7 @@ class DraftLiveViewModel @Inject constructor(
     }
 
     override fun updateBallType(index: Int, ball: BallType) {
-        updateConfig(index) { it.copy(ballType = if (ball == BallType.None) null else ball.name) }
+        updateConfig(index) { it.copy(ballType = if (ball == BallType.None) null else ball.key) }
     }
 
     // ── 内部辅助 ────────────────────────────────────────────────

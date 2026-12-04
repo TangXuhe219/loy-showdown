@@ -53,6 +53,8 @@ import { runVisionCrossCheck, resetVisionCrossCheckForNewGame } from './visionCr
 // ADR-110：待选界面按钮态检测（右下角按钮亮态 = 换人/技能/共鸣魔法面板在场判据）。
 // 装配单点 = assistantSelectionTracker（前台/后台共用，禁复制 deps）。
 import { createDesktopSelectionTracker } from './assistantSelectionTracker';
+// ADR-444 D3.2：协议阵亡换人 pending 等真实换入观测（驱动层禁自动选 alive[0]）。
+import { isProtocolWaitingPending } from './protocolPendingGate';
 // ADR-086 B2/B3：首发面板弹出后自动接管读取弹窗配置（开始/完成提示 + 不碰确认首发）。
 import {
   resolveAutoInspectSlots,
@@ -146,7 +148,6 @@ import {
   battleStart as mirrorBattleStart,
   setTurnEcho,
   appendTurnEchoAction,
-  markPetsFainted,
   getVisualFainted,
   pushProtocolOnlyBattleState,
   pushMirrorNow,
@@ -155,7 +156,6 @@ import {
   setProtocolCardEnabled,
   battleStepBoth,
   battleDesyncObserve,
-  handleOverlayUserAction,
   initBattleWasm,
   isBattleWasmReady,
   normalizeTradToSimp,
@@ -244,13 +244,14 @@ import {
   getProtocolConfirmedNames,
   getProtocolLineupForms,
   getProtocolLineupNames,
+  getTruthSlots,
   getProtocolCreatureActive,
   getProtocolNameByCluster,
   getProtocolTruth,
   getProtocolSideTruth,
   isProtocolActiveUnconfirmed,
   postVisionEvidence,
-  isProtocolPetDead,
+  recordVisionConflict,
   drainEnemyObservedSkills,
   getResolvedSlotForms,
   noteActivePet,
@@ -695,8 +696,6 @@ const stateListeners: Array<(s: AssistantAutoLoopState) => void> = [];
 let lastSentinelHash: string | null = null;
 /** 上一次战场识别 dHash（recognizeBattleField 内部跳帧入参）。 */
 let lastBattleHash: string | null = null;
-/** 上一次血量纠偏诊断键（HP 值未变则不重复落日志，防每轮刷屏）。 */
-let lastHpDiagKey = '';
 /** 上一次场景判定诊断键（`raw|stable`，变化才落日志；用于回溯场景序列与结算识别）。 */
 let lastSceneDiag = '';
 /** 标定区域缓存（按分辨率；ENDED/停止时失效，热更链落新档后重载）。 */
@@ -1203,7 +1202,6 @@ async function startAssistantAutoLoopNow(opts?: {
   session.reset();
   lastSentinelHash = null;
   lastBattleHash = null;
-  lastHpDiagKey = '';
   lastSceneDiag = '';
   regionCache = null;
   geometryMismatchWarned = false;
@@ -1246,6 +1244,9 @@ async function startAssistantAutoLoopNow(opts?: {
   lastSkillWritebackKey = '';
   // 2026-11-01：技能面接受账随新局清空（跨局不得沿用上一局的已接受面）
   skillFaceBook.clear();
+  // ADR-448 L0：技能面/池审计去重随新局清（同一签名在新局也要能再打一次）
+  lastSkillPoolEntryAudit.clear();
+  lastSkillFaceCorrectionAudit = '';
   lastSkillFaceFlapLogged = '';
   lastSkillRestoreSig = '';
   resultFrameStreak = 0;
@@ -1256,6 +1257,9 @@ async function startAssistantAutoLoopNow(opts?: {
   enemyPriorSampleBySlot = new Map();
   resetEnemyCommonBuild();
   engineSeedAttempted = false;
+  // ★ ADR-442：新局/边界复位收束去重游标（否则上一局末回合会把新局首回合当重复）。
+  lastCloseAppliedRound = -1;
+  engineRealStepSeen = false;
   // 2026-10-20：用户主动开循环 = 显式会话入口（不阻塞在「等 0x3bc」——中盘启动无该帧）。
   awaitingNewBattleStarter = false;
   engineSeededRosterSig = '';
@@ -1517,9 +1521,6 @@ export async function stopAssistantAutoLoop(reason: string = 'stop'): Promise<vo
   logFaintSummary('会话停止');
   // F-51 A1：三边界统一漏斗（原散列重置收拢：真值/seam/mirror/引擎/视觉roster/门禁/带入）。
   applyGameBoundaryCommon();
-  lastEnemyHpPct = null;
-  lastMyHpCandidate = null;
-  lastHpMismatchKey = '';
   // 批2 v2 收尾全清**置于所有推送之后**（用户预期「一局结束浮窗全销毁」；实机
   // 复现「隐藏后过一会儿又出现」= 旧顺序把 teardown 放在 setTurnEcho 之前，
   // 而 setTurnEcho 内部会推一次状态 ⇒ Rust emit+show 一体把浮窗又拉起）。
@@ -2658,17 +2659,15 @@ function effectiveRosters(): { my: Array<string | null>; enemy: Array<string | n
   // Rust SEED_CACHE，与视觉链无关）——0x3bc 一到即有，敌方死亡名不再依赖视觉。
   const protoMy = getProtocolLineupNames('my');
   const protoEnemy = getProtocolLineupNames('enemy');
-  const vision = autoRosters;
+  // ADR-452 S1（L1-020）：死讯/存活匹配的 roster 以**协议名单**为主；视觉不再参与。
   const row = (i: number): string | null =>
-    engineName(engineSlotOf('my', i), engineMy) ??
-    (vision?.my[i] ?? null) ??
-    (wlMy[i]?.[0] ?? null) ??
-    (protoMy[i] ?? null);
+    (protoMy[i] ?? '').trim() ||
+    engineName(engineSlotOf('my', i), engineMy) ||
+    (wlMy[i]?.[0] ?? null);
   const rowE = (i: number): string | null =>
-    engineName(engineSlotOf('enemy', i), engineEnemy) ??
-    (vision?.enemy[i] ?? null) ??
-    (wlEnemy[i]?.[0] ?? null) ??
-    (protoEnemy[i] ?? null);
+    (protoEnemy[i] ?? '').trim() ||
+    engineName(engineSlotOf('enemy', i), engineEnemy) ||
+    (wlEnemy[i]?.[0] ?? null);
   const my = Array.from({ length: 6 }, (_, i) => row(i));
   const enemy = Array.from({ length: 6 }, (_, i) => rowE(i));
   if (my.every((n) => !n) && enemy.every((n) => !n)) return null;
@@ -2946,7 +2945,12 @@ async function protocolMirrorTick(): Promise<void> {
     // 注入层只做改名（renamed:6），旧局槽位/技能/HP 全沿用（敌水灵@0/501 技1）。
     if (engineSeedAttempted && engineSeededRosterSig) {
       const sigNow = rosterSignature(getProtocolLineupNames('my'), getProtocolLineupNames('enemy'));
-      const earlyPhase = (engineSnapshot?.turn ?? 0) <= 1;
+      // ADR-444 D2.2：重建窗口 = 尚未收束任何回合且没有真实动作 step（truth 注入/prepare 可重放）；
+      // 旧判据 `engine turn<=1` 在 turn=2 但 roundNo=0（17:04:08 实机）时误拒重建。
+      const earlyPhase =
+        (getProtocolTruth().roundNo ?? 0) === 0
+        && lastCloseAppliedRound < 1
+        && !engineRealStepSeen;
       if (sigNow && sigNow !== engineSeededRosterSig && earlyPhase) {
         diagLog(
           'auto',
@@ -3125,7 +3129,7 @@ async function runPollCycle(): Promise<void> {
     await restoreMyActiveSkillsFromTruth();
     // 2026-11-04：技能面写回是**原地改引擎态**（不产生新快照对象）⇒ 预览缓存必须作废，
     // 否则本拍面板仍按旧技能面的名字匹配（实机表现：技能区已换面，预估仍「暂无」一拍）。
-    invalidateDamagePreviewCache();
+    invalidateDamagePreviewCache('post-restore-skill-face');
   } catch (e) {
     diagLog('auto', `引擎技能面校正异常（不阻断识别链）：${String(e)}`);
   }
@@ -4085,28 +4089,17 @@ function schedulePostSettleLobbyProbe(): void {
 }
 
 /**
- * ADR-132 P0-③（2026-10-16，F-97「校准链全史 0 触发」根因修）：战场识别的名单入参 =
- * **视觉 ∪ 协议**（**槽位对齐** 6 长数组，空槽 null 不压缩）。
+ * ADR-132 P0-③（2026-10-16，F-97「校准链全史 0 触发」根因修）/ ADR-452 S1：
+ * 战场识别的名单入参 = **协议名单**（槽位对齐 6 长数组，空槽 null 不压缩）。
  *
- * 旧实现 = `(autoRosters?.my ?? []).filter(Boolean)`：
- * ① 视觉首发链被门禁跳过（F-85「协议即推」先占门禁 ⇒ `首发识别跳过：本局首发面板已推送`）
- *    ⇒ autoRosters 恒 null ⇒ `matchPetIndex` 名字→索引恒 null ⇒
- *    `calibrateStartersWithRecognition` 每次都在 `!myHasField && !enemyHasField` 静默早退
- *    （全史 0 条「首发校准」= 本根因；错位探针/纠错链同步退化）；
- * ② filter 压缩空槽 ⇒ 返回索引与槽位错位（旋转/槽标全歪）。
- * 新口径（2026-10-20 修订）：逐槽「**协议名单名** ?? 视觉名」——协议是真值基线，视觉只补
- * 协议空槽（用户口径：视觉只能做辅助，OCR 错名不得直接成为身份）。
- * 名字匹配侧再经别名归一（`resolvePetNameForMatch`——昵称 → 物种名，注册于本模块模块态）。
+ * 旧实现用 `autoRosters`（视觉首发）补空槽；ADR-452 S1 起视觉零权级（L1-020），
+ * 协议缺席 = null（不猜），校准等协议到达再触发。名字匹配侧仍经别名归一
+ * （`resolvePetNameForMatch`——昵称 → 物种名，注册于本模块模块态）。
  */
 function fieldRosterNames(side: 'my' | 'enemy'): Array<string | null> {
-  const vision = side === 'my' ? autoRosters?.my : autoRosters?.enemy;
+  // ADR-452 S1（L1-020）：名单入参只吃协议名；视觉不再补空槽（协议缺席 = null 不猜）。
   const proto = getProtocolLineupNames(side);
-  return Array.from({ length: 6 }, (_, i) => {
-    const p = proto[i]?.trim();
-    if (p) return p;
-    const v = vision?.[i]?.trim();
-    return v ? v : null;
-  });
+  return Array.from({ length: 6 }, (_, i) => proto[i]?.trim() || null);
 }
 
 /** 战场帧：战场识别 → 横幅驱动 + 引擎推进（9A-4）→ 推镜像 + HP 纠偏。 */
@@ -4746,6 +4739,8 @@ function lookupCatalogFuzzy<T>(
  */
 let lastSkillRestoreSig = '';
 let lastSkillTruthGateLogged = '';
+/** ADR-448 L0：技能面校正审计去重（cur/truth/source/面集合变化才打）。 */
+let lastSkillFaceCorrectionAudit = '';
 /**
  * 2026-11-01：**技能面接受账**（防抖）——`key = 宠名`。
  *
@@ -4875,6 +4870,25 @@ async function restoreMyActiveSkillsFromTruth(visionNamesHint?: string[]): Promi
   const source: 'protocol' | 'imported' | null =
     truthSkills.length >= 4 ? 'protocol' : impSkills.length >= 4 ? 'imported' : null;
   if (!source) return;
+  // ADR-448 L0：校正入口审计——cur（引擎当前宠）与 truthActive/truthSkills 是否同一只。
+  // 实机串宠就是这个形态：cur=恶魔红钻，truthSkills=椰浆布丁的 4 技。
+  {
+    const curEntityNow = typeof curPet.entityId === 'number' ? curPet.entityId : null;
+    const truthEntityNow = getActiveCreatureEntity('my');
+    const auditSig =
+      `${curName}|${truthActive}|${source}|${truthEntityNow ?? '-'}|${curEntityNow ?? '-'}|` +
+      `${truthSkills.map((s) => s.name).join('/')}|${impSkills.map((s) => String(s.name ?? '')).join('/')}`;
+    if (lastSkillFaceCorrectionAudit !== auditSig) {
+      lastSkillFaceCorrectionAudit = auditSig;
+      diagLog(
+        'skill-panel',
+        `[技能面·校正] cur=${curName} truthActive=${truthActive || '-'} source=${source}` +
+          ` truthSkills=[${truthSkills.map((s) => s.name).join('/') || '-'}]` +
+          ` imported=[${impSkills.map((s) => String(s.name ?? '')).join('/') || '-'}]` +
+          ` entity(cur/truth)=${curEntityNow ?? '-'}/${truthEntityNow ?? '-'}`,
+      );
+    }
+  }
 
   let targetSnaps: Array<Record<string, unknown>> = [];
   if (source === 'imported') {
@@ -5629,9 +5643,11 @@ async function enforceProtocolEnemyRoster(): Promise<void> {
     // 2026-11-10（实机「敌方明明已出场还是未知」）：协议已给出敌方出战位时，先按该槽对齐。
     // 旧落槽策略一律「避让当前槽」⇒ 6 槽全占位时先把 0..4 填满、把出战槽留成「未知精灵1」，
     // 名单不足 6 时永远补不上；面板/伤害预估整局按占位算。出战位是协议真值，不避让。
+    // ADR-444 D2.4：`activeSlot` 是 **0 基名单槽**（Rust 投影）；旧实现按 1..6 换算
+    // ⇒ 槽 0 被丢、槽 5 映射到 4。越界/未判定 ⇒ -1（不猜）。
     const protoActiveSlot = (() => {
       const a = getProtocolTruth().enemy?.activeSlot ?? -1;
-      return a >= 1 && a <= 6 ? a - 1 : -1;
+      return a >= 0 && a <= 5 ? a : -1;
     })();
     const activeName = protoActiveSlot >= 0 ? roster[protoActiveSlot] ?? '' : '';
     const orderedPending = activeName
@@ -6647,7 +6663,7 @@ export function feedBannerEvents(events: BannerEvent[]): void {
   );
   if (meaningful.length === 0) return;
   bannerEventsTotal += meaningful.length;
-  // 批 10：横幅力竭（视觉源）→ 存活面板覆盖标记（设计契约§二步 3：协议真值兜底、视觉独立运作）。
+  // ADR-452 S1（L1-020）：横幅力竭（视觉源）**只记冲突**，不再写存活/阵亡面板字段。
   const faintEvents = meaningful.filter(
     (e): e is Extract<BannerEvent, { type: 'faint' }> => e.type === 'faint' && e.pet != null,
   );
@@ -6655,12 +6671,14 @@ export function feedBannerEvents(events: BannerEvent[]): void {
     e.pet ? [{ side: e.side as 'my' | 'enemy', petName: e.pet.name }] : [],
   );
   if (faintMarks.length > 0) {
-    markPetsFainted(faintMarks);
+    for (const m of faintMarks) {
+      recordVisionConflict(m.side, 'fainted', m.petName, 'banner_force_exhausted');
+    }
     faintLogBanner.push(...faintMarks.map((m) => `${m.side}=${m.petName}`));
   }
   // V42g（用户口径 2026-09-23）：「视觉现阶段不可靠 ⇒ 不应把视觉的值作为重要的值带入……
   // 推进不再用视觉」。**横幅通道不再驱动回合推进**：仅做两件不算"真值"的事——
-  // ①力竭句 → 存活面板标记（前面已执行）；②原文入 pendingTurnEvents 供样本/对账留痕。
+  // ①力竭句 → 视觉冲突记录（L1-020，不写阵亡）；②原文入 pendingTurnEvents 供样本/对账留痕。
   // 推进的唯一来源 = 协议（主轮询的协议回合兜底推进 / 协议动作行）。
   pendingTurnEvents.push(...meaningful.map((e) => e.raw));
   void ensureBannerDriver; // 驱动器保留（仅热更/兼容），不再 consumeFrame
@@ -6820,16 +6838,17 @@ function ensureSessionLineupPets(): void {
   // 旧实现还要求 autoRosters 非空——视觉首发失败时协议名单明明在，会话映射反而恒空。
   const protoMy = getProtocolLineupNames('my');
   const protoEnemy = getProtocolLineupNames('enemy');
-  if (!autoRosters && protoMy.every((n) => !(n ?? '').trim()) && protoEnemy.every((n) => !(n ?? '').trim())) {
+  // ADR-452 S1（L1-020）：视觉零权级——会话映射只吃协议名单，视觉不再补空槽。
+  if (protoMy.every((n) => !(n ?? '').trim()) && protoEnemy.every((n) => !(n ?? '').trim())) {
     return;
   }
-  const pick = (proto: string[], vision: (string | null)[] | undefined): (string | null)[] =>
-    Array.from({ length: 6 }, (_, i) => (proto[i] ?? '').trim() || vision?.[i] || null);
+  const pick = (proto: string[]): (string | null)[] =>
+    Array.from({ length: 6 }, (_, i) => (proto[i] ?? '').trim() || null);
   const toRefs = (names: (string | null)[]): AssistantPetRef[] =>
     names.filter((n): n is string => Boolean(n)).map((n) => ({ displayName: n, petName: n }));
   session.updateLineupPets(
-    toRefs(pick(protoMy, autoRosters?.my)),
-    toRefs(pick(protoEnemy, autoRosters?.enemy)),
+    toRefs(pick(protoMy)),
+    toRefs(pick(protoEnemy)),
   );
 }
 
@@ -6861,13 +6880,23 @@ async function ensureEngineSessionInner(field: StarterFieldEvidence): Promise<vo
   const whitelist = getRecognitionWhitelist();
   const wlMyNames = (whitelist.my ?? []).map((p) => p[0]);
   const wlEnemyNames = (whitelist.enemy ?? []).map((p) => p[0]);
-  const protoMyNames = getProtocolLineupNames('my');
-  const protoEnemyNames = getProtocolLineupNames('enemy');
-  const visionMy = autoRosters?.my ?? Array.from({ length: 6 }, () => null as string | null);
-  const visionEnemy = autoRosters?.enemy ?? Array.from({ length: 6 }, () => null as string | null);
+  /**
+   * ADR-444 D2.1：播种名单优先读 Rust BattleTruth 6 槽视图（slot 已由实体/簇/petId 仲裁、
+   * 同名重复已被 upsert 合并）；Rust 槽全空（尚未锚定）才回落 TS 拼装面。
+   */
+  const protoNamesFromRust = (side: 'my' | 'enemy'): (string | null)[] | null => {
+    const slots = getTruthSlots(side);
+    if (!slots) return null;
+    const names = slots.map((r) => (r?.name ?? null) as string | null);
+    return names.some(Boolean) ? names : null;
+  };
+  const protoMyNames = protoNamesFromRust('my') ?? getProtocolLineupNames('my');
+  const protoEnemyNames = protoNamesFromRust('enemy') ?? getProtocolLineupNames('enemy');
+  // ADR-452 S1（L1-020）：视觉零权级——`autoRosters`（视觉首发识别）不再作为播种名单来源，
+  // 协议缺席 = 空槽/占位。白名单它是 0x3bc/接缝的**协议**面，保留作空槽兜底（S2 再收口）。
   const mergedMy: (string | null)[] = Array.from(
     { length: 6 },
-    (_, i) => protoMyNames[i] ?? visionMy[i] ?? wlMyNames[i] ?? null,
+    (_, i) => (protoMyNames[i] ?? '').trim() || wlMyNames[i] || null,
   );
   // 2026-10-21（用户口径：大师以下开局拿不到敌方 6 只 ⇒ 走另一条路径）：
   // 敌方**隐藏局**只认协议已揭示名（0x132c/0x131a），不代视觉/白名单/历史/先验——
@@ -6876,8 +6905,8 @@ async function ensureEngineSessionInner(field: StarterFieldEvidence): Promise<vo
   const mergedEnemy: (string | null)[] = Array.from(
     { length: 6 },
     (_, i) =>
-      protoEnemyNames[i] ??
-      (enemyHiddenAtStart ? null : (visionEnemy[i] ?? wlEnemyNames[i] ?? null)),
+      (protoEnemyNames[i] ?? '').trim() ||
+      (enemyHiddenAtStart ? null : (wlEnemyNames[i] || null)),
   );
   let imported = getImportedMyPets();
   const importedName = getImportedTeamName();
@@ -6900,7 +6929,7 @@ async function ensureEngineSessionInner(field: StarterFieldEvidence): Promise<vo
     const enemyKnown = mergedEnemy.filter(Boolean).length;
     diagLog(
       'auto',
-      `播种名册合成：我方识别/白名单 = ${myKnown}/6 [${mergedMy.map((n) => n ?? '-').join('、')}]，敌方 = ${enemyKnown}/6${enemyHiddenAtStart ? '（大师以下·敌方隐藏：占位起步，逐只揭示）' : ''}`,
+      `播种名册合成：我方协议/白名单 = ${myKnown}/6 [${mergedMy.map((n) => n ?? '-').join('、')}]，敌方 = ${enemyKnown}/6${enemyHiddenAtStart ? '（大师以下·敌方隐藏：占位起步，逐只揭示）' : ''}`,
     );
   }
   try {
@@ -7279,7 +7308,14 @@ async function ensureEngineSessionInner(field: StarterFieldEvidence): Promise<vo
       });
     }
     // 带入路径已按槽位旋转过，不再二次旋转。
-    const myRotated = imported ? myPets : rotate(myPets, myActiveIdx);
+    // ADR-444 D2.3：buildSide 产出的 pets 是**紧凑数组**（空槽跳过），rotate 必须用
+    // 「活跃槽 → 紧凑下标」换算；直接用名单槽会因空槽错位（首发显错宠）。
+    const myCompactActive = (() => {
+      if (myActiveIdx == null) return null;
+      const i = myHitSlots.indexOf(myActiveIdx);
+      return i >= 0 ? i : myActiveIdx;
+    })();
+    const myRotated = imported ? myPets : rotate(myPets, myCompactActive);
     // F-85/D1（2026-10-16 拍板）：敌首发未观测（0x3bc 播种）⇒ 先验假设首发。
     // 2026-10-20（F-184 实机「第0回合分辨不出双方首发」）：0x1316 lineup 的**队序首名**
     // 是比历史先验更贴近本局的首发候选（实机敌方 0x1316 首名=帅帅魔偶，而 0x3bc 名单序
@@ -7301,7 +7337,11 @@ async function ensureEngineSessionInner(field: StarterFieldEvidence): Promise<vo
         `敌方首发假设（${wlEnemyLeadIdx >= 0 ? `0x1316 队序首「${wlEnemyLead}」` : '先验 most · F-85/D1'}）：置 ${enemyLeadIdx} 号槽（先验样本=${enemyPriorSamples[enemyLeadIdx] ?? 0}；真首发由战场帧校准）`,
       );
     }
-    const enemyRotated = rotate(enemyPets, enemyLeadIdx);
+    const enemyCompactLead = (() => {
+      const i = enemyHitSlots.indexOf(enemyLeadIdx);
+      return i >= 0 ? i : enemyLeadIdx;
+    })();
+    const enemyRotated = rotate(enemyPets, enemyCompactLead);
     // ADR-132 P0-①：登记「名单槽位 → 引擎下标」映射（修正回注/注入行锚消费；与上述
     // buildSide 命中序 + 占位补齐 + 旋转完全同序——pets 数组此后只原位 upsert 不重排，
     // 映射整局稳定）。protocolTruthFeed 侧同步登记（注入行携带 index）。
@@ -7470,6 +7510,18 @@ registerRoundCloseDriver((info) => {
 let protocolCloseDriverBound = true;
 /** 占位追赶让位日志只打一次（防每帧刷屏）。 */
 let placeholderCatchupYieldLogged = false;
+/**
+ * ★ ADR-442（2026-12-02）：最近已应用 `step` 的收束回合。
+ * 同一回合的收束回调可能来两次（bothActed + 迟到动作/结算补收束）——旧实现每次回调都
+ * `stepEngineBoth` ⇒ 引擎永久 +1 ⇒ `desync_guard` 归一后 Δ=1 连续命中 ⇒ 整局军师停发。
+ * 只拦「同一 round 的重复回调」；F-155 的「超推也按真实动作结算」不受影响。
+ */
+let lastCloseAppliedRound = -1;
+/**
+ * ADR-444 D2.2：是否已有**真实动作 step**（有已结算结果 ⇒ 禁止重建）。
+ * 由收束主通道/横幅通道的一次真实 step 置位；新局/会话复位清。
+ */
+let engineRealStepSeen = false;
 
 // 2026-10-18：真值注入只改会话内部态、不产新快照（battle_apply_protocol_truth 契约）——
 // 注入后必须回读 `battle_current_snapshot` 刷新视图，否则面板/黑匣子仍是注入前（阵亡漏显）。
@@ -7485,6 +7537,8 @@ registerEngineSnapshotRefresher(() => {
 
 /** 协议技能池回写去重签名（池内容不变零写入）。 */
 let protocolSkillPoolKey = '';
+/** ADR-448 L0：技能池逐条目审计去重（side|name；内容变化才打）。 */
+const lastSkillPoolEntryAudit = new Map<string, string>();
 /**
  * 2026-10-18（F-110 续 + 「协议读得出 7 技、面板只显 4」根修）：
  * **协议携带技能池 → 引擎 runtime 技能面同步**（双侧）。
@@ -7567,6 +7621,26 @@ async function syncEngineSkillsFromProtocolPool(source: string): Promise<void> {
             `协议技能池超 4 技（${side === 'my' ? '我' : '敌'}「${entry.name}」${entry.ids.length} 技）⇒ 判为累加污染，只取前 4`,
           );
         }
+        // ADR-448 L0：逐条目审计（entry 的 cluster/entity/池名 vs 引擎命中宠），
+        // 回答「串宠从哪条 entry 写进来」——变化才打。
+        if (petIdx >= 0) {
+          const poolNames = entry.ids.map((id) => byId.get(id)?.name ?? `#${id}`).join('/');
+          const engPet = view.pets[petIdx];
+          const engEntity = typeof engPet?.entityId === 'number' ? engPet.entityId : null;
+          const auditSig =
+            `${entry.cluster}|${entry.entity ?? '-'}|${poolNames}|${petIdx}|` +
+            `${engPet?.name ?? '-'}|${engEntity ?? '-'}|${targets.map((s) => s.name).join('/')}`;
+          const auditKey = `${side}|${entry.name}`;
+          if (lastSkillPoolEntryAudit.get(auditKey) !== auditSig) {
+            lastSkillPoolEntryAudit.set(auditKey, auditSig);
+            diagLog(
+              'auto',
+              `[技能池·条目] side=${side} name=${entry.name} cluster=${entry.cluster} entity=${entry.entity ?? '-'}` +
+                ` pool=[${poolNames}] → enginePet=${engPet?.name ?? '-'}#${petIdx} entity=${engEntity ?? '-'}` +
+                ` write=[${targets.map((s) => s.name).join('/') || '-'}]`,
+            );
+          }
+        }
         if (targets.length === 0) continue;
         const existingCount = (view.pets[petIdx].skills ?? []).filter(
           (s) => s.name !== '聚能' && s.name !== '撞击',
@@ -7626,6 +7700,28 @@ async function syncEngineSkillsFromProtocolPool(source: string): Promise<void> {
 }
 
 /**
+ * ★ 2026-12-02：回合收束点失同步对账（每回合**一次**，在全部步进结束后调用）。
+ *
+ * 入参取 `getProtocolTruth().roundNo`（最后已收束回合，刚由 round_assembly 写入）；
+ * Rust 侧把协议回合 +1 归到「下一回合指针」再比较（`observe_round_close`）。
+ * 失败不影响推进主链（守卫自身有界；缺失 = 没有对账能力，不是"通过"）。
+ */
+function observeDesyncAtClose(round: number): void {
+  if (!engineActive || round <= 0) return;
+  try {
+    const d = battleDesyncObserve(round, Math.round(Date.now() * 1000));
+    if (d && d.level !== 'ok') {
+      diagLog(
+        'auto',
+        `失同步对账：level=${d.level} 引擎=${d.engineTurn} 协议=${d.protocolRound} Δ=${d.delta} 自愈=${d.healAttempts}${d.degraded ? ' 已降级' : ''}`,
+      );
+    }
+  } catch {
+    /* 对账失败不影响推进主链 */
+  }
+}
+
+/**
  * ADR-132 P1：协议收束 → 引擎动作对 → `battleStepBoth`（**推进主通道**）。
  *
  * 语义（ADR §2 L1 + §6）：本回合双方动作对由 round_assembly 收束产出；动作解析 = 技能行
@@ -7636,21 +7732,6 @@ async function syncEngineSkillsFromProtocolPool(source: string): Promise<void> {
 function driveEngineFromClosedRound(info: RoundCloseInfo): void {
   if (!engineActive || !engineSnapshot) return;
   lastRoundCloseDrivenAt = Date.now();
-  // 局2 #7（2026-11-12 失同步根修）：**回合执行幂等闸**——引擎 turn > info.round ⇒
-  // 该回合已被静止帧兜底占位执行过（0x131a hint 先到 + 阵亡回合画面静止 ⇒ 兜底先追步；
-  // F-155 又要求真实收束照常结算 ⇒ 同回合双步进，引擎恒领先协议 +1，自愈阶梯耗尽 ⇒
-  // 军师整局停发——今晨局实证：协议 turn 1-28 连续 / settle rounds=28 / Δ 于 11-12 回合
-  // 首次阵亡处出现后恒定）。此处跳过重复 step，只做强制真值回灌校准（F-136 语义：
-  // 占位回合的真实结果由覆写校正，动作不重放）。
-  const engineTurnAtClose = engineSnapshot.turn ?? mirrorTurn;
-  if (engineTurnAtClose > info.round) {
-    diagLog(
-      'auto',
-      `收束驱动跳过（回合执行幂等）：R${info.round} 已被兜底通道执行过（引擎 turn=${engineTurnAtClose}）⇒ 只做真值回灌不重放（局2 #7）`,
-    );
-    flushEngineTruthNow(true);
-    return;
-  }
   // 2026-10-18 实机（R17 起引擎恒 17 回合冻结、面板亡 2 却命 0）根因：引擎 `winner` 由
   // **影子仿真自死**扣穿命格触发——finished 是辅助判据，不是判决（ADR-132 §2）。协议仍在
   // 对局 ⇒ 先按真值注入解冻（wasm 侧按协议阵亡数回正命格 + 清 winner），再继续推进。
@@ -7689,6 +7770,24 @@ function driveEngineFromClosedRound(info: RoundCloseInfo): void {
   // 应对/打断（地刺 vs 羽化加速）整条不生效。
   flushEngineTruthNow();
   if (!engineSnapshot) return;
+  // 局2 #7（2026-11-12 失同步根修）：**回合执行幂等闸**——引擎 turn > info.round ⇒
+  // 该回合已被静止帧兜底占位执行过（0x131a hint 先到 + 阵亡回合画面静止 ⇒ 兜底先追步；
+  // F-155 又要求真实收束照常结算 ⇒ 同回合双步进，引擎恒领先协议 +1，自愈阶梯耗尽 ⇒
+  // 军师整局停发——今晨局实证：协议 turn 1-28 连续 / settle rounds=28 / Δ 于 11-12 回合
+  // 首次阵亡处出现后恒定）。此处跳过重复 step，只做强制真值回灌校准（F-136 语义：
+  // 占位回合的真实结果由覆写校正，动作不重放）。
+  // ★ 2026-12-02 实机定因：判据必须在 `flushEngineTruthNow()` **之后**取——真值注入会带
+  // `turn` 合成键（wasm 只进不退），注入前的 `engineSnapshot` 可能是旧的。实机 15:50:50：
+  // 入闸时镜像 turn=1（≤R1）放行，flush 后会话已被注入抬到 2，step 再 +1 = 3 ⇒ 永久 +1。
+  const engineTurnAtClose = engineSnapshot.turn ?? mirrorTurn;
+  if (engineTurnAtClose > info.round) {
+    diagLog(
+      'auto',
+      `收束驱动跳过（回合执行幂等）：R${info.round} 已被兜底通道执行过（引擎 turn=${engineTurnAtClose}）⇒ 只做真值回灌不重放（局2 #7）`,
+    );
+    flushEngineTruthNow(true);
+    return;
+  }
   // 防超推闸（ADR-132 P1）：引擎已严格超前协议 ⇒ 不再步进（收敛判据=引擎滞后协议时收束
   // 步进带真实动作、hint 先到时由下方保底追平；双向都不会滚雪球）。
   const protoTurnNow = getProtocolSnapshot().turnHint;
@@ -7759,12 +7858,36 @@ function driveEngineFromClosedRound(info: RoundCloseInfo): void {
   // 现规则：本次收束带真实动作先走一步；随后若引擎仍落后协议，用**占位动作**补步
   // （上限 `CLOSE_CATCHUP_MAX`），把差距追平。补步是"占位"不是"编造动作为真"——
   // 引擎会按占位结算，紧接的 `flushEngineTruthNow(true)` 用协议真值覆写校准（F-136 同口径）。
-  const ok = stepEngineBoth(my, enemy);
+  // ★ ADR-442（2026-12-02 实机定因）：**同一收束回合重复回调去重**。
+  // 实测日志：`R1 bothActed → 引擎回合 2→3`——R1 的收束回调来了两次（bothActed + 迟到动作
+  // 二次收束），第一次已把引擎从 1 推到 2，第二次又推到 3 ⇒ 引擎此后**永久 +1**；
+  // Rust `desync_guard` 归一后 Δ=1 走「连续 lag」通道，几次收束后判失同步 ⇒ 整局军师停发
+  // （实机 15:54 起「引擎与协议回合失同步」）。去重按**已应用的收束回合**（不按引擎 turn：
+  // F-155 的「超推但仍须结算」仍然保留——只拦同一 round 的重复回调）。
+  const alreadyApplied = info.round <= lastCloseAppliedRound;
+  let ok = true;
+  if (!alreadyApplied) {
+    ok = stepEngineBoth(my, enemy);
+    if (ok) {
+      lastCloseAppliedRound = info.round;
+      // ADR-444 D2.2：真实动作 step（即使 pending 未推进也已有结算）⇒ 之后禁止重建。
+      engineRealStepSeen = true;
+    }
+  }
   if (!ok) return;
+  if (alreadyApplied) {
+    diagLog(
+      'auto',
+      `收束驱动·重复收束跳过（R${info.round} 已应用，引擎 T${beforeTurn}）：不再重复步进（防永久 +1）`,
+    );
+  }
   let caught = 0;
   for (let i = 0; i < CLOSE_CATCHUP_MAX; i += 1) {
     const cur = engineSnapshot?.turn ?? mirrorTurn;
-    if (cur >= info.round) break;
+    // ★ 2026-12-02：引擎 turn 是「下一回合指针」——收束 R 收尾时应到 **R+1**（已执行完 R）。
+    // 旧判据 `cur >= R` 在引擎落后 1 时提前 break（引擎停在 R = 尚未执行 R），此后每个收束
+    // 都差 1（Δ=-1 连续命中 lag 通道）。改为「到 R+1 才算追平」。
+    if (cur > info.round) break;
     if (!stepEngineBoth({ type: 'resonance_only' }, { type: 'resonance_only' })) break;
     caught += 1;
   }
@@ -7833,6 +7956,9 @@ function driveEngineFromClosedRound(info: RoundCloseInfo): void {
   // 2026-10-20（F-136 根因）：**强制**回灌（内容签名不变也写）——本局 R1 引擎 step 把乌拉塔
   // 重复结算致死，协议载荷与上一拍完全相同 ⇒ 旧去重直接跳过注入 ⇒ 假阵亡滞留 27s（00:39:23→00:39:50）。
   flushEngineTruthNow(true);
+  // ★ 2026-12-02：本回合**全部步进结束后**做一次失同步对账（单点；修复追平补步被
+  // 误计为多个收束点导致粘性降级）。判定仍在 Rust `desync_guard`，此处只触发 + 留痕。
+  observeDesyncAtClose(info.round);
   // 2026-10-18：协议技能池（实际携带面）随收束再同步一次（新观测技/换人后）。
   void syncEngineSkillsFromProtocolPool('回合收束');
   // ADR-143（2026-10-18 用户拍板）：采集本回合**回放影子帧**（回合末 + 已按协议真值校准）。
@@ -8318,11 +8444,9 @@ async function calibrateStartersWithRecognition(
   const protoEnemy = getProtocolCreatureActive('enemy');
   const slotOrNull = (s: number | null | undefined): number | null =>
     typeof s === 'number' && s >= 0 ? s : null;
-  const visionMy = field.myActiveIdx != null && field.myActiveIdx >= 0 ? field.myActiveIdx : null;
-  const visionEnemy =
-    field.enemyActiveIdx != null && field.enemyActiveIdx >= 0 ? field.enemyActiveIdx : null;
-  const myStarter = slotOrNull(protoMy?.slot) ?? visionMy;
-  const enemyStarter = slotOrNull(protoEnemy?.slot) ?? visionEnemy;
+  // ADR-452 S1（L1-020）：首发槽只认协议 active；视觉槽位不再补位（协议缺席 = 等下一帧）。
+  const myStarter = slotOrNull(protoMy?.slot);
+  const enemyStarter = slotOrNull(protoEnemy?.slot);
   const myHasField = myStarter != null;
   const enemyHasField = enemyStarter != null;
   if (!myHasField && !enemyHasField) {
@@ -8441,6 +8565,9 @@ function prepareNextEngineTurn(): void {
     for (let i = 0; i < 4 && snap && snap.pending && !snap.finished; i += 1) {
       const pending = snap.pending;
       if (pending.type === 'switch' && pending.alive.length > 0) {
+        // ADR-444 D3.2：协议阵亡 pending 等真实换入观测，驱动层**不得**自动选 alive[0]
+        // （猜错会让错宠入场特性先结算、真宠漏结算）。等待态由浮窗/军师显式呈现。
+        if (isProtocolWaitingPending(pending)) break;
         snap = battleResolveSwitch(pending.alive[0]);
       } else if (pending.type === 'skill_reselect') {
         snap = battleResolveSkillReselect(pending.side_idx, 0);
@@ -8474,6 +8601,9 @@ function stepEngineBoth(
     for (let i = 0; i < 4 && snap.pending && !snap.finished; i += 1) {
       const pending = snap.pending;
       if (pending.type === 'switch' && pending.alive.length > 0) {
+        // ADR-444 D3.2：协议阵亡 pending 等真实换入观测，驱动层**不得**自动选 alive[0]
+        // （猜错会让错宠入场特性先结算、真宠漏结算）。等待态由浮窗/军师显式呈现。
+        if (isProtocolWaitingPending(pending)) break;
         snap = battleResolveSwitch(pending.alive[0]);
       } else if (pending.type === 'skill_reselect') {
         snap = battleResolveSkillReselect(pending.side_idx, 0);
@@ -8498,24 +8628,11 @@ function stepEngineBoth(
       );
     }
     if (snap.finished) engineActive = false;
-    // **ADR-306 W2**：回合收束点对账（引擎 step 之后 = 引擎侧回合已推进；每回合只调一次）。
-    // 判定在 Rust（battle-core::desync_guard），此处只触发 + 留痕；降级后 `session_advice`
-    // 返回显式停发载荷（`reason=engine_desync`），面板不会再显示"看起来正常"的建议。
-    try {
-      const round = getProtocolTruth().roundNo;
-      // 空转（turn 未变）不对账：见上「空转不计入对账」。
-      if (round > 0 && !stalled) {
-        const d = battleDesyncObserve(round, Math.round(Date.now() * 1000));
-        if (d && d.level !== 'ok') {
-          diagLog(
-            'auto',
-            `失同步对账：level=${d.level} 引擎=${d.engineTurn} 协议=${d.protocolRound} Δ=${d.delta} 自愈=${d.healAttempts}${d.degraded ? ' 已降级' : ''}`,
-          );
-        }
-      }
-    } catch {
-      // 对账失败不影响推进主链（守卫自身有界；缺失 = 没有对账能力，不是"通过"）。
-    }
+    // ★ 2026-12-02：**失同步对账移出单步函数**（改由 `driveEngineFromClosedRound` 在
+    // 「本回合全部步进（含追平补步）结束后」单点调用一次）。
+    // 旧实现每个 `stepEngineBoth` 都 observe：追平循环一步一 observe ⇒ 同一回合内
+    // 引擎从 R-2→R-1→R 连续报 Δ=-2/-1，被 Rust 守卫当成多个收束点（立即自愈→耗尽→
+    // 粘性降级「本局军师停发」）。对账口径 = 每回合收束一次，不是每步一次。
     // 2026-10-20（F-145）：本回合动作结算完 ⇒ 立即准备下一回合（传动在回合开始上屏）。
     if (!snap.finished) prepareNextEngineTurn();
     return true;
@@ -8576,157 +8693,35 @@ function advanceEngineTurn(
   return ok;
 }
 
-/** 识别 HP → 引擎镜像纠偏（handleOverlayUserAction fixHp 通道复用，识别值即真值）。 */
+/** 识别 HP → 视觉冲突记录（ADR-452 S1：不再走 fixHp 写引擎；fixHp 仅保留给人工修正）。 */
 function applyEngineHpSync(field: BattleFieldRecognitionResult): void {
-  // 诊断日志：血量是「我方绝对值 / 敌方百分比」不对称语义，出错时须能从此行回溯识别原值。
-  const diagKey = `my=${field.myHp ?? '—'}|enemy=${field.enemyHpPercent ?? '—'}`;
-  if (diagKey !== lastHpDiagKey) {
-    lastHpDiagKey = diagKey;
-    diagLog('auto', `血量纠偏：我方绝对值=${field.myHp ?? '—'} 敌方百分比=${field.enemyHpPercent ?? '—'}`);
+  // ADR-452 S1（L1-020）：视觉 HP/出战**只记冲突**，不写引擎/truth/显示。
+  // 下方旧实现（视觉 HP → fixHp、出战补写）整体停用，S2 删除。
+  if (field.myHp != null) {
+    recordVisionConflict('my', 'hp', String(field.myHp), 'field_hp');
   }
-  // 合理性闸门（2026-09-21 实机：OCR 把 HP 读成 4/11/514/482 等错值直灌引擎，
-  // 军师胜率/命数全被污染——「局面优势 胜率100%」即此）。规则（保守，宁可漏纠不可错纠）：
-  // - 我方绝对值：须与引擎当前 HP 同量级（|Δ| ≤ max(cur, 60)）且 ∈ [1, 上限*1.2]——
-  //   换精灵期识别滞后属正常，跳过本轮等下一帧，不硬灌；
-  // - 敌方百分比：连续两帧同值才采纳（单帧跳变 >40% 视为噪声丢弃）。
-  const mySide = engineSnapshot?.sides?.[engineHomeIdx];
-  const curIdx = typeof mySide?.current_idx === 'number' ? mySide.current_idx : 0;
-  const cur = mySide?.pets?.[curIdx];
-  const curHp = typeof cur?.hp === 'number' ? cur.hp : null;
-  const curMax = typeof cur?.max_hp === 'number' ? cur.max_hp : null;
-  // 2026-10-19（实机血量乱跳/新宠继承旧血量）：识别帧与引擎当前出战**必须是同一只**——
-  // 换人瞬间 OCR 仍读旧宠血条（或引擎自动切换的猜测宠与画面不同），旧实现只看数值量级，
-  // 把 482/111 等旧宠血量灌给新宠。槽位不一致 ⇒ 本帧不采纳（等下一帧同宠读数）。
-  const slotOfEngineIdx = (side: 'my' | 'enemy', engineIdx: number): number | null => {
-    const map = side === 'my' ? engineSlotMapState.my : engineSlotMapState.enemy;
-    if (!map) return null;
-    const i = map.findIndex((v) => v === engineIdx);
-    return i >= 0 ? i : null;
-  };
-  const curSlot = slotOfEngineIdx('my', curIdx);
-  const mySamePet = field.myActiveIdx == null || curSlot == null || field.myActiveIdx === curSlot;
-  const enemySideView = engineSnapshot?.sides?.[1 - engineHomeIdx];
-  const enemyCurIdx = typeof enemySideView?.current_idx === 'number' ? enemySideView.current_idx : 0;
-  const enemyCurSlot = slotOfEngineIdx('enemy', enemyCurIdx);
-  const enemySamePet =
-    field.enemyActiveIdx == null || enemyCurSlot == null || field.enemyActiveIdx === enemyCurSlot;
-  const mismatchKey = `${mySamePet ? 1 : 0}|${enemySamePet ? 1 : 0}|${field.myActiveIdx ?? '-'}|${curSlot ?? '-'}|${field.enemyActiveIdx ?? '-'}|${enemyCurSlot ?? '-'}`;
-  if ((!mySamePet || !enemySamePet) && mismatchKey !== lastHpMismatchKey) {
-    lastHpMismatchKey = mismatchKey;
-    diagLog(
-      'auto',
-      `血量纠偏跳过（识别/引擎非同一只）：我识别=${field.myActiveIdx ?? '—'} 引擎槽=${curSlot ?? '—'}｜敌识别=${field.enemyActiveIdx ?? '—'} 引擎槽=${enemyCurSlot ?? '—'}`,
-    );
+  if (field.enemyHpPercent != null) {
+    recordVisionConflict('enemy', 'hp_pct', String(field.enemyHpPercent), 'field_hp');
   }
-  // 换人期候选值作废（否则复位后同值可能被误当成「连续两帧确认」）。
-  if (!mySamePet) lastMyHpCandidate = null;
-  // 2026-10-19：纠偏值归属名 = **协议名单槽名**（与浮窗出战名同源）；OCR 原文可能是昵称，
-  // 直接当键会导致显示层按名字匹配失败（纠偏永不生效）。名单未到时才回落 OCR 名。
-  const myHpName = field.myActiveIdx != null
-    ? (getProtocolLineupNames('my')[field.myActiveIdx] || (field.myPetName ?? '').trim())
-    : (field.myPetName ?? '').trim();
-  const enemyHpName = field.enemyActiveIdx != null
-    ? (getProtocolLineupNames('enemy')[field.enemyActiveIdx] || (field.enemyPetName ?? '').trim())
-    : (field.enemyPetName ?? '').trim();
-  try {
-    if (mySamePet && field.myHp != null && field.myHp > 0) {
-      const plausible =
-        curHp == null ||
-        (Math.abs(field.myHp - curHp) <= Math.max(curHp, 60) &&
-          (curMax == null || field.myHp <= curMax * 1.2));
-      // 2026-10-14 噪声闸（用户实锤「血条/存活统计不对」）：实机 OCR 把 HP 读成
-      // 1/3/34 等单帧噪声直灌引擎（curHp 缺失时无条件放行 + 大跳阈值过松两条漏）。
-      // 与引擎值大幅跳变（>50%）或引擎无参考时，**连续两帧同值才采纳**——真值跳变
-      //（大伤害）是持久的，下一帧同值自然放行；单帧噪声被挡。
-      const bigJump = curHp == null || (curHp > 60 && Math.abs(field.myHp - curHp) > curHp * 0.5);
-      const confirmed = lastMyHpCandidate != null && Math.abs(field.myHp - lastMyHpCandidate) <= 2;
-      // 2026-10-20（F-136② 根因）：OCR 的「上限」只在量级可信时采纳。本局 00:39:15 面板
-      // `171/171` 即 OCR 把**当前血量**读成上限写进 override（真上限 493）⇒ 之后协议真值
-      // 复活时 hp=171 配上限 171 = 看起来「满血」。上限是静态属性：与引擎/协议已知上限偏差
-      // >15% 一律丢弃（只丢上限、不丢数值本身）。
-      const knownMax =
-        curMax
-        ?? (myHpName ? getProtocolSideTruth('my')?.hpByName?.[myHpName]?.hpMax : undefined)
-        ?? null;
-      const maxOk =
-        field.myHpMax != null
-        && knownMax != null
-        && knownMax > 0
-        && Math.abs(field.myHpMax - knownMax) <= knownMax * 0.15;
-      if (plausible && (!bigJump || confirmed)) {
-        handleOverlayUserAction(
-          JSON.stringify({
-            action: 'fixHp',
-            side: 'my',
-            value: field.myHp,
-            name: myHpName || undefined,
-            max: maxOk ? field.myHpMax ?? undefined : undefined,
-          }),
-        );
-        lastMyHpCandidate = null;
-      } else if (plausible && bigJump) {
-        lastMyHpCandidate = field.myHp;
-        diagLog('auto', `血量纠偏待确认（我方 ${curHp ?? '?'}→${field.myHp} 跳变大/无参考，连续两帧同值才采纳）`);
-      } else {
-        diagLog('auto', `血量纠偏丢弃（我方识别值 ${field.myHp} 与引擎 ${curHp} 偏差过大——疑似换精灵期/误读，等下一帧）`);
-      }
-    }
-    if (enemySamePet && field.enemyHpPercent != null) {
-      const prev = lastEnemyHpPct;
-      const jump = prev != null && Math.abs(field.enemyHpPercent - prev) > 40;
-      if (!jump) {
-        handleOverlayUserAction(
-          JSON.stringify({ action: 'fixHp', side: 'enemy', value: field.enemyHpPercent, name: enemyHpName || undefined }),
-        );
-      } else {
-        diagLog('auto', `血量纠偏丢弃（敌方百分比 ${prev}%→${field.enemyHpPercent}% 跳变过大，单帧噪声）`);
-      }
-      lastEnemyHpPct = field.enemyHpPercent;
-    }
-  } catch {
-    /* 纠偏失败不阻断识别链 */
-  }
-  // 2026-10-19（实机「阵亡换出来的精灵永远不显示为场上」）：协议出战位在阵亡后会被清空，
-  // 替补要等 et=13/首个施放才回写（常晚 1~2 回合）。视觉已解析出场上名时，仅在该侧
-  // 出战位**为空或已阵亡/0 血**时补写——不动正常出战位（保留「换人滞后不翻身份」旧闸）。
   try {
     const noteVisualActive = (
       side: 'my' | 'enemy',
       idx: number | null | undefined,
       name: string | null | undefined,
     ): void => {
-      const truth = getProtocolSideTruth(side);
-      const tName = truth?.activeName ?? '';
-      const tHp = tName ? truth?.hpByName?.[tName] : undefined;
-      const inactive =
-        !tName
-        || isProtocolPetDead(side, tName)
-        || (!!tHp && tHp.hpMax > 0 && tHp.hp <= 0);
-      if (!inactive) return;
       const lineup = getProtocolLineupNames(side);
-      // 2026-10-19（实机「场上魔力猫、面板海豹船长／换人后仍旧烟花伯爵」）：
-      // 场上名视觉已解析但 ActiveIdx 可能为空——按**名单闭包**校验后也要补写；
-      // 仅名单内名字才采纳，OCR 噪声不进活跃账本。
       const nm = (idx != null ? lineup[idx] ?? '' : '') || (name ?? '').trim();
       if (!nm) return;
       if (!lineup.some((n) => n && nameMatches(n, nm))) return;
-      // ADR-433 D1：视觉补写只回填「当前出战位」，不派生换人行（断流后的补写不是动作）。
-      // ★ ADR-441 / C2：标 `source:'visual'`——视觉补写不参与新鲜度竞速（L1-020 零权级）。
-      noteActivePet(side, nm, { deriveSwitch: false, source: 'visual' });
+      recordVisionConflict(side, 'active_name', nm, 'field_active');
     };
     noteVisualActive('my', field.myActiveIdx, field.myPetName);
     noteVisualActive('enemy', field.enemyActiveIdx, field.enemyPetName);
   } catch {
-    /* 出战位补齐失败不阻断识别链 */
+    /* 视觉冲突记录失败不阻断识别链 */
   }
+  return;
 }
-
-/** 我方百分比上一采纳帧值（跳变闸门用）。 */
-let lastEnemyHpPct: number | null = null;
-/** 我方大幅跳变候选值（两帧确认闸：单帧噪声挡、真实跳变次帧放行；边界复位）。 */
-let lastMyHpCandidate: number | null = null;
-/** 识别/引擎非同一只的留痕去重键（2026-10-19）。 */
-let lastHpMismatchKey = '';
 
 // ── 引擎会话共享面（t4：手动扫描页消费点，消除双轨） ──────────────────
 // 手动扫描页（DesktopAssistantScanPage）与自动链共用同一引擎会话：一场对局一个引擎
@@ -8787,6 +8782,9 @@ export function resetSharedEngineSession(): void {
   enemyPriorSampleBySlot = new Map();
   resetEnemyCommonBuild();
   engineSeedAttempted = false;
+  // ★ ADR-442：会话复位同清收束去重游标。
+  lastCloseAppliedRound = -1;
+  engineRealStepSeen = false;
   // 2026-10-20（跨局身份沿用）：会话复位 = 边界 ⇒ 未收到新局 0x3bc 前禁止协议播种。
   awaitingNewBattleStarter = true;
   engineSeededRosterSig = '';

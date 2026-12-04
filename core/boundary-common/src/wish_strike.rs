@@ -330,6 +330,11 @@ pub fn view(
         "element_source": element_source,
         "excluded_reason": excluded_reason,
         "usable": usable,
+        // ★ ADR-451 修正（2026-12-03 用户口径）：共鸣冷却/剩余次数由引擎直出，
+        // 供前端在「冷却中」灰显愿力格（灰显 = 真在冷却，不是所有技能恒定灰）。
+        // 只在引擎可用态已知（usable=Some）时给值；None ⇒ null，消费端不得据此灰显/隐藏。
+        "resonance_uses_left": usable.map(|_| side.resonance_uses_left),
+        "resonance_cooldown": usable.map(|_| side.resonance_cooldown),
         "assumed": !confirmed,
         "damage": most.damage,
         "hp_percent": most.hp_percent,

@@ -38,6 +38,10 @@ window.addEventListener('unhandledrejection', (event) => {
   overlayDiag(`unhandledrejection: ${String((event as PromiseRejectionEvent).reason).slice(0, 200)}`);
 });
 overlayDiag(`overlay-mount url=${location.href} hash=${location.hash}`);
+// ADR-449 D4：浮窗前端入口已执行 ⇒ 通知 Rust 就绪（15s 未上报 ⇒ 判定白屏并 reload 一次）。
+void import('@tauri-apps/api/core')
+  .then(({ invoke }) => invoke('assistant_webview_ready', { label: 'overlay' }))
+  .catch(() => {});
 
 // 2026-10-30 鬼面板清算：开发期写进本 profile 的两个键会长期残留——
 // `hudPreviewVariant` 让预览通道持续注入 mock 载荷并把档位翻成 hud（真载荷被丢、

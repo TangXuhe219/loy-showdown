@@ -104,8 +104,18 @@ pub struct QuickEstimateOutput {
     pub assumptions: Vec<String>,
 }
 
+/// 攻击档倍率：双向线性 `1 + 0.10×stage`（引擎攻击通道口径；引擎对层数无 clamp，
+/// 这里同步去掉旧 ±10 截断）。防御通道另见 [defense_stage_mult]。
 fn stage_mult(stage: i32) -> f64 {
-    1.0 + 0.10 * stage.clamp(-10, 10) as f64
+    1.0 + 0.10 * stage as f64
+}
+
+/// 防御档倍率：对齐引擎 `PetBattleState::effective_stats` 防御通道（公开仓 #40，
+/// 2026-12-02 合入）——净档为负时用倒数 `1/(1+|0.10×stage|)`，正档线性。
+/// 薄预估输入为合并后的单档，与引擎「同通道先合并再取倍率」同构。
+fn defense_stage_mult(stage: i32) -> f64 {
+    let net = 0.10 * stage as f64;
+    if net < 0.0 { 1.0 / (1.0 - net) } else { 1.0 + net }
 }
 
 fn parse_types(types: &[String]) -> Vec<ElementType> {
@@ -159,7 +169,8 @@ pub fn estimate(input: &QuickEstimateInput) -> QuickEstimateOutput {
         };
     }
 
-    // 能力等级：物攻/魔攻、物防/魔防各自通道（每层 ±10%，引擎同口径）。
+    // 能力等级：物攻/魔攻、物防/魔防各自通道（每层 ±10%；攻击通道线性、防御通道
+    // 负档走倒数倍率，引擎 effective_stats 同口径，见 defense_stage_mult）。
     // ★ 必须写进**对应通道**：魔法技读 `magic_attack`/`magic_defense`，写错通道会静默丢层数
     //   （2026-11-28 自查 bug，测试 `magical_stages_change_damage_both_directions` 锁住）。
     let a_st = input.attacker_stages.clone().unwrap_or_default();
@@ -167,9 +178,9 @@ pub fn estimate(input: &QuickEstimateInput) -> QuickEstimateOutput {
     let physical = matches!(category, SkillCategory::Physical);
     let attack_final = if physical { atk as f64 * stage_mult(a_st.attack) } else { atk as f64 };
     let magic_attack_final = if physical { mag as f64 } else { mag as f64 * stage_mult(a_st.magic_attack) };
-    let defense_final = if physical { def as f64 * stage_mult(d_st.defense) } else { def as f64 };
+    let defense_final = if physical { def as f64 * defense_stage_mult(d_st.defense) } else { def as f64 };
     let magic_defense_final =
-        if physical { mdef as f64 } else { mdef as f64 * stage_mult(d_st.magic_defense) };
+        if physical { mdef as f64 } else { mdef as f64 * defense_stage_mult(d_st.magic_defense) };
     let attacker = PetStats::new(
         input.attacker.hp,
         attack_final.round().max(1.0) as i32,
@@ -352,6 +363,45 @@ mod tests {
         down.defender_stages = Some(QuickStages { magic_defense: 2, ..Default::default() });
         let d_down = estimate(&down).damage.unwrap();
         assert!(d_down < d0, "魔防 +2 应降低魔法伤害：{d0} -> {d_down}");
+    }
+
+    /// 防御负档走倒数倍率（引擎 #40 口径）：−8 档的伤害必须等价于把防御面板
+    /// 缩到 ×1/1.8（≈0.556），而不是线性的 ×1/5（0.20）。用「等价面板」对拍，
+    /// 不依赖伤害公式形态——两条路径只差防御输入，其余全同。
+    #[test]
+    fn defense_negative_stage_matches_reciprocal_panel() {
+        let mut staged = base_input();
+        staged.defender_stages = Some(QuickStages { defense: -8, ..Default::default() });
+        let d_staged = estimate(&staged).damage.unwrap();
+
+        let mut panel = base_input();
+        panel.defender.defense = (180.0 * defense_stage_mult(-8)).round() as i32; // 180 → 100
+        let d_panel = estimate(&panel).damage.unwrap();
+
+        assert_eq!(d_staged, d_panel, "物防 −8 档应等价于面板 ×(1/1.8)：{d_staged} vs {d_panel}");
+
+        let mut mstaged = base_input();
+        mstaged.skill.category = "magical".into();
+        mstaged.defender_stages = Some(QuickStages { magic_defense: -8, ..Default::default() });
+        let d_mstaged = estimate(&mstaged).damage.unwrap();
+
+        let mut mpanel = mstaged.clone();
+        mpanel.defender_stages = None;
+        mpanel.defender.magic_defense = (180.0 * defense_stage_mult(-8)).round() as i32;
+        let d_mpanel = estimate(&mpanel).damage.unwrap();
+
+        assert_eq!(d_mstaged, d_mpanel, "魔防 −8 档应等价于面板 ×(1/1.8)：{d_mstaged} vs {d_mpanel}");
+    }
+
+    /// helper 单元口径：攻击通道线性且层数无 ±10 截断（引擎同口径）；
+    /// 防御通道负档倒数、正档线性。
+    #[test]
+    fn stage_mult_helpers_match_engine_channels() {
+        assert!((stage_mult(-8) - 0.2).abs() < 1e-9);
+        assert!((stage_mult(12) - 2.2).abs() < 1e-9);
+        assert!((defense_stage_mult(-8) - 1.0 / 1.8).abs() < 1e-9);
+        assert!((defense_stage_mult(-12) - 1.0 / 2.2).abs() < 1e-9);
+        assert!((defense_stage_mult(2) - 1.2).abs() < 1e-9);
     }
 
     /// 段数按合计返回；变化技/零威力不硬算。

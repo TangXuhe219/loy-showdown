@@ -678,10 +678,17 @@ class PetRepository @Inject constructor(
      */
     suspend fun skillsForFormWithMethod(formUid: String): List<Skill> = withContext(Dispatchers.IO) {
         Log.d("LoyShowdown", "[PetRepository.skillsForFormWithMethod] 开始查询: formUid=$formUid")
-        val result = querySkillsForFormWithMethod(formUid).map { row ->
+        // 2026-12-03（DBT-DATA-086）：旧 7999xxx → 协议 id 归一，并按「规范 id + 学习方式」去重
+        //（同一技能旧/新两套 id 各一条时，技能池/picker 不再出现两个同名项；不同学习方式保留）。
+        val seen = HashSet<String>()
+        val result = querySkillsForFormWithMethod(formUid).mapNotNull { row ->
+            val id = SkillNameFixes.canonicalGameId(row.id.toInt())
+            if (id <= 0) return@mapNotNull null
+            val key = "$id|${row.learnMethod.orEmpty()}"
+            if (!seen.add(key)) return@mapNotNull null
             Skill(
-                id = row.id.toInt(),
-                name = SkillNameFixes.canonical(row.id.toInt(), row.name),
+                id = id,
+                name = SkillNameFixes.canonical(id, row.name),
                 power = row.power,
                 type = row.type,
                 category = row.category,
@@ -1096,8 +1103,10 @@ class PetRepository @Inject constructor(
      * 返回 null 表示本地无该技能（未知映射场景）。
      */
     suspend fun getSkillByGameId(gameSkillId: Int): Skill? = withContext(Dispatchers.IO) {
-        Log.d(TAG, "[getSkillByGameId] gameSkillId=$gameSkillId")
-        val row = uniffi.loy_showdown_ffi.querySkillByGameId(gameSkillId.toUInt())
+        // 2026-12-03（DBT-DATA-086）：旧 7999xxx 本地 id 单向收敛到协议 id（阵容码/扫码/分享同入口）。
+        val gid = SkillNameFixes.canonicalGameId(gameSkillId)
+        Log.d(TAG, "[getSkillByGameId] gameSkillId=$gameSkillId canonical=$gid")
+        val row = uniffi.loy_showdown_ffi.querySkillByGameId(gid.toUInt())
         row?.let { it.toSkill() }
     }
 

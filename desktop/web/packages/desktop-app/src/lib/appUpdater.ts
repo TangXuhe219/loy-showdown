@@ -13,6 +13,7 @@
  */
 import { check, type Update } from '@tauri-apps/plugin-updater';
 import { relaunch } from '@tauri-apps/plugin-process';
+import { invoke } from '@tauri-apps/api/core';
 import { isTauri } from './assistantCapture';
 
 /** 服务端宣告的可用更新（展示用最小切片）。 */
@@ -62,6 +63,11 @@ export async function installPendingAppUpdate(
 ): Promise<void> {
   const update = pendingUpdate;
   if (!update) throw new Error('没有待安装的更新（请重新检查更新）');
+  // ADR-449 D2：安装器退出发生在 updater 插件内部（不走 tray/close_behavior），
+  // 先 arm 退出守护——采集线程卡内核时也能保证 worker/WebView2 被清理，不留给下一实例白屏。
+  await invoke('assistant_arm_exit_guard', { source: 'app_updater' }).catch(() => {
+    /* 旧壳无此命令：不影响更新主流程 */
+  });
   let downloaded = 0;
   let total: number | null = null;
   await update.downloadAndInstall(

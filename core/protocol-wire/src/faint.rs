@@ -14,8 +14,8 @@
 //! └ f1  (bytes)                  perform_cmd（表演指令容器）
 //!   └ f1.2 (bytes, 重复)          perform_info[]（单个表演条目）
 //!     └ f1.2.9 (bytes)            ★dead_info（仅阵亡条目携带）
-//!       ├ .1 (varint)             enemy_id（**敌方侧参与宠**；V46.1 两局金标准定案）
-//!       ├ .2 (varint)             my_id（**我方侧参与宠**；V46.1）
+//!       ├ .1 (varint)             killer_id（**击杀者**；ADR-453 D4 实测定案）
+//!       ├ .2 (varint)             dead_id（**阵亡者**；ADR-453 D4 实测定案）
 //!       └ .3 (varint)             dead_type（五局 27/27 恒 0）
 //! ```
 //!
@@ -24,17 +24,16 @@
 //! 语义吻合。
 //!
 //! ---------------------------------------------------------------------------
-//! 已知假设（L1-019 显式登记 · `docs/数据债台账.md` DBT-PROTO-011）
+//! 语义定案（ADR-453 D4 · 2026-12-03；DBT-PROTO-011 已关闭）
 //! ---------------------------------------------------------------------------
 //!
-//! - **`f1=caster / f2=target` 的语义标注**承自第三方 proto schema（BattleDeadInfo），
-//!   本仓字节级走查证实了**结构与成对形态**，语义名未独立反证；
-//! - **id 簇 ↔ 我方/敌方的映射——实机已裁决（2026-09-22 首局）**：用户实述「我方圣水守护
-//!   击杀敌方菊花梨」，协议条目 `caster=402（高簇）/ target=1（低簇）` ⇒ **高簇=我方、
-//!   低簇=敌方**（初版「低簇=我方」假设反证翻转，TS deathSideOf 已同步）。残余不确定性
-//!   与判别法见 `docs/数据债台账.md` DBT-PROTO-011（f1/f2 语义标注仍待首个我方死亡样本）。
-//!   消费端（TS `assistantProtocolSeam`）按「id → 槽位 → 槽位精灵名 → roster 反查」
-//!   呈现，id 映射错侧时名字反查自然落对侧，**呈现在名字层面自愈**（仅 alive 计数受影响）。
+//! - **`f1=killer / f2=dead`**：本局 5/5 + 独立复核 15 局 62/63 条 `f2` 命中
+//!   `state=0`（死者）；旧常量名「DEAD_FIELD_DEAD=1」是历史误标，已纠正。
+//! - **id 簇 ↔ 我方/敌方不是固定映射**：每局随机一侧 1..6、另一侧 401..406；
+//!   唯一权威侧别源 = `0x132c roster playerId` / `0x131a` 的 my/enemy 分块。
+//!   `owner_id` 只校验死者侧别，不用于选 f1/f2。
+//! - 消费端（TS `assistantAutoPoller`）已按 `f2=死者 + owner` 定侧；Rust
+//!   `BattleTruth::on_death_evidence` 同口径（ADR-453 D4/D5）。
 //!
 //! ---------------------------------------------------------------------------
 //! 纪律（与 `lineup`/`starter` 同款）
@@ -88,30 +87,34 @@ const PERFORM_FIELD_INFO: u32 = 2;
 /// 条目内阵亡块字段号（`f1.2.9`，length-delimited）。
 const PERFORM_FIELD_DEAD: u32 = 9;
 /// 阵亡块内击杀方 id 字段号（varint）。
-const DEAD_FIELD_DEAD: u32 = 1;
+///
+/// 2026-12-03 实机 5/5 + 15 局 62/63 复核：**f1 = killer、f2 = dead**。
+/// 旧常量名把 1 叫 `DEAD_FIELD_DEAD` 是历史误标，已按实测纠正（ADR-453 D4）。
+const DEAD_FIELD_KILLER: u32 = 1;
 /// 阵亡块内阵亡方 id 字段号（varint）。
-const DEAD_FIELD_KILLER: u32 = 2;
+const DEAD_FIELD_DEAD: u32 = 2;
 /// 阵亡块内死亡类型字段号（varint；五局实测恒 0，语义未解如实透传）。
 const DEAD_FIELD_TYPE: u32 = 3;
 
-/// 单条阵亡记录（V46.1 语义 · 2026-09-24 两局金标准定案）。
+/// 单条阵亡记录（ADR-453 D4 · 2026-12-03 实机复核定案）。
 ///
-/// f1/f2 **不是** killer/dead——两局联判（六局敌=低簇 / 七局敌=高簇）证实：
-/// **f1 = 敌方侧参与宠 id（敌方自己的空间）、f2 = 我方侧参与宠 id（我方空间）**；
-/// 谁是阵亡者由 `owner_id`（= 阵亡者归属玩家 id）判别：`owner_id == 我方 playerId`
-/// ⇒ 我方宠（f2）阵亡，否则敌方宠（f1）阵亡。侧内槽位 = id-1（1..6）或 id-401（401..406）。
+/// **f1 = killer、f2 = dead**（本局 5/5；独立复核 15 局 62/63 条 f2 命中 `state=0`）。
+/// `owner_id`（= 阵亡者归属玩家 id）只用于校验死者侧别，不用于选字段：
+/// 正确模型 = 死者恒为 `dead_id`，`owner` 与解析出的 roster 行侧别不一致 ⇒ 不写死亡。
+///
+/// 兼容：`deaths_json` 仍输出 legacy `enemyId`(=f1/killer) / `myId`(=f2/dead)，
+/// 供旧账本/旧消费端只读；新代码只读 `killerId` / `deadId`。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PetDeath {
-    /// f1 首值：敌方侧参与宠 id（敌方空间，1..6 或 401..406 每局随机分配）。
-    pub enemy_id: u64,
-    /// f2 首值：我方侧参与宠 id（我方空间）。
-    pub my_id: u64,
-    /// F-72（参考口径 对齐）：f1 中的侧别枚举（1/401）——击杀方侧别。
-    /// field 1 为 repeated：第一值=侧别枚举，后续值=宠物 id。
+    /// f1 首值（跳过侧别枚举）：击杀方宠物 id。
+    pub killer_id: u64,
+    /// f2 首值（跳过侧别枚举）：阵亡方宠物 id。
+    pub dead_id: u64,
+    /// f1 中的侧别枚举（1/401）——击杀方侧别；仅当 repeated 首值为 1/401 时成立。
     pub actor_side: Option<u64>,
-    /// F-72（参考口径 对齐）：f2 中的侧别枚举（1/401）——阵亡方侧别。
+    /// f2 中的侧别枚举（1/401）——阵亡方侧别；仅当 repeated 首值为 1/401 时成立。
     pub target_side: Option<u64>,
-    /// 阵亡者归属玩家 id（`f12.f1.f1`；判别器——与消费端我方 playerId 比对定死者）。
+    /// 阵亡者归属玩家 id（`f12.f1.f1`；只作校验）。
     pub owner_id: Option<u64>,
     /// 死亡类型（实测恒 0；语义未解，不解释）。
     pub dead_type: u64,
@@ -140,8 +143,14 @@ impl PerformDeaths {
                 .iter()
                 .map(|d| {
                     serde_json::json!({
-                        "enemyId": d.enemy_id,
-                        "myId": d.my_id,
+                        // 新契约（ADR-453 D4）：角色显式，消费端只读这两个。
+                        "killerId": d.killer_id,
+                        "deadId": d.dead_id,
+                        // legacy（f1/f2 原名；仅供旧账本/旧消费端只读，禁止新代码依赖）。
+                        "enemyId": d.killer_id,
+                        "myId": d.dead_id,
+                        "actorSide": d.actor_side,
+                        "targetSide": d.target_side,
                         "ownerId": d.owner_id,
                         "deadType": d.dead_type,
                     })
@@ -229,8 +238,8 @@ fn parse_dead_entry(info: &[u8]) -> Option<PetDeath> {
     let dwalk = walk_proto(&dead_blk, 0, dead_blk.len()).ok()?;
     // f1/f2 的 protobuf repeated 语义（参考口径 pick_first）：第一值 = 侧别枚举（1/401），
     // 后续值 = 宠物 id/簇号（我方旧代码误读为整段 pet id）。
-    let mut f1_vals: Vec<u64> = Vec::new();
-    let mut f2_vals: Vec<u64> = Vec::new();
+    let mut killer_vals: Vec<u64> = Vec::new();
+    let mut dead_vals: Vec<u64> = Vec::new();
     let mut dead_type: u64 = 0;
     for (field, value) in dwalk.fields.iter().zip(dwalk.values.iter()) {
         if field.1 != WIRE_VARINT {
@@ -241,18 +250,18 @@ fn parse_dead_entry(info: &[u8]) -> Option<PetDeath> {
         };
         let raw = u64::try_from(*n).unwrap_or(u64::MAX);
         match field.0 {
-            DEAD_FIELD_DEAD => f1_vals.push(raw),
-            DEAD_FIELD_KILLER => f2_vals.push(raw),
+            DEAD_FIELD_KILLER => killer_vals.push(raw),
+            DEAD_FIELD_DEAD => dead_vals.push(raw),
             DEAD_FIELD_TYPE => dead_type = raw,
             _ => {}
         }
     }
-    // 参考口径 语义（F-72）：pick_first → 侧别枚举（1/401）；后续值 = raw 宠物 id 观测。
-    let actor_side = f1_vals.iter().copied().find(|&v| v == 1 || v == 401);
-    let target_side = f2_vals.iter().copied().find(|&v| v == 1 || v == 401);
-    // 旧语义兼容：第一值 = 敌方参与宠 id（无侧别枚举时用；有枚举时取后续值或首值）。
-    let enemy_id = f1_vals.first().copied()?;
-    let my_id = f2_vals.first().copied()?;
+    // F-72 repeated 语义：**仅当首值是侧别枚举且后面还有值**时，首值才算枚举；
+    // 单值 [1] / [401] 是合法宠物 id（低/高簇第 1 槽），不能当枚举吞掉。
+    let actor_side = side_enum_of(&killer_vals);
+    let target_side = side_enum_of(&dead_vals);
+    let killer_id = first_pet_id(&killer_vals)?;
+    let dead_id = first_pet_id(&dead_vals)?;
     // f12 → f1 → f1(varint) = 阵亡者归属玩家 id（判别器：与消费端我方 playerId 比对）
     let mut owner_id: Option<u64> = None;
     for container in children(info, 12) {
@@ -275,13 +284,33 @@ fn parse_dead_entry(info: &[u8]) -> Option<PetDeath> {
         }
     }
     Some(PetDeath {
-        enemy_id,
-        my_id,
+        killer_id,
+        dead_id,
         actor_side,
         target_side,
         owner_id,
         dead_type,
     })
+}
+
+/// 侧别枚举（1 = 低簇 / 401 = 高簇）：**只有 repeated 首值且后续还有值**才算枚举。
+/// 单值 `[1]`/`[401]` 是合法宠物 id，必须保留（ADR-453 D4）。
+fn side_enum_of(vals: &[u64]) -> Option<u64> {
+    match vals.first().copied() {
+        Some(v) if vals.len() > 1 && (v == 1 || v == 401) => Some(v),
+        _ => None,
+    }
+}
+
+/// 取 repeated 中的宠物 id：首值是侧别枚举（且后续有值）⇒ 取次值；否则取首值。
+/// 0 视为缺失（不猜）。
+fn first_pet_id(vals: &[u64]) -> Option<u64> {
+    let candidate = if side_enum_of(vals).is_some() {
+        vals.get(1).copied()
+    } else {
+        vals.first().copied()
+    };
+    candidate.filter(|v| *v != 0)
 }
 
 /// 说明串累加（多处事实用 `；` 连接，避免后写覆盖前写）。
@@ -1291,10 +1320,12 @@ pub fn perform_events_json(events: &[PerformEvent]) -> String {
                 // F-72：field 2 第一值 = target_side（1/401，参考口径 _extract_skill_ref 同源）。
                 "targetSide": e.target_side,
                 "targetClusterId": e.target_cluster,
-                // V46.1：deadCasterId=敌方参与宠 / deadKillerId=我方参与宠（历史键名保留），
-                // deadOwnerId=阵亡者归属玩家（判别器）
-                "deadCasterId": e.dead.as_ref().map(|d| d.enemy_id),
-                "deadKillerId": e.dead.as_ref().map(|d| d.my_id),
+                // ADR-453 D4：killerId=f1 击杀者 / deadId=f2 死者（新契约）。
+                "killerId": e.dead.as_ref().map(|d| d.killer_id),
+                "deadId": e.dead.as_ref().map(|d| d.dead_id),
+                // legacy 键名保留（值语义按实测纠正：Caster=f1/killer，Killer=f2/dead）。
+                "deadCasterId": e.dead.as_ref().map(|d| d.killer_id),
+                "deadKillerId": e.dead.as_ref().map(|d| d.dead_id),
                 // F-72（参考口径 对齐）：侧别枚举（1/401）——f1/f2 第一值。
                 "deadActorSide": e.dead.as_ref().and_then(|d| d.actor_side),
                 "deadTargetSide": e.dead.as_ref().and_then(|d| d.target_side),
@@ -1406,13 +1437,13 @@ mod tests {
         assert_eq!(
             deaths.deaths[0],
             PetDeath {
-                // V46.1：f1=敌方宠(404 空间)/f2=我方宠——夹具帧（1,406）
-                enemy_id: 1,
-                my_id: 406,
-                // F-72（参考口径 对齐）：f1 重复字段第一值=侧别枚举——夹具帧实证 f1 含 1（=我方）
-                actor_side: Some(1),
+                // ADR-453 D4：f1=killer(1)/f2=dead(406)——夹具帧（1,406）
+                killer_id: 1,
+                dead_id: 406,
+                // 单值 [1]/[406] 是宠物 id，不是侧别枚举（旧实现误把 1 当枚举）。
+                actor_side: None,
                 target_side: None,
-                // 真实帧实证：owner_id=604988215（我方玩家）= 判别器真实承载（死者=我方 406）
+                // 真实帧实证：owner_id=604988215（我方玩家）= 死者侧别校验（死者=我方 406）
                 owner_id: Some(604988215),
                 dead_type: 0,
             }
@@ -1569,10 +1600,10 @@ mod tests {
             out.extend_from_slice(body);
             out
         }
-        let dead = |c: u64, t: u64| {
+        let dead = |killer: u64, dead: u64| {
             [
-                varint_field(DEAD_FIELD_DEAD, c),
-                varint_field(DEAD_FIELD_KILLER, t),
+                varint_field(DEAD_FIELD_KILLER, killer),
+                varint_field(DEAD_FIELD_DEAD, dead),
                 varint_field(DEAD_FIELD_TYPE, 0),
             ]
             .concat()
@@ -1591,11 +1622,65 @@ mod tests {
         let deaths = extract_perform_deaths(&frame, Some(PERFORM_MSG_TYPE));
         assert!(deaths.applicable && deaths.walk_exact);
         assert_eq!(deaths.deaths.len(), 2);
-        // V46.1：合成帧 .1=敌方宠 / .2=我方宠
-        assert_eq!(deaths.deaths[0].enemy_id, 401);
-        assert_eq!(deaths.deaths[0].my_id, 5);
-        assert_eq!(deaths.deaths[1].enemy_id, 2);
-        assert_eq!(deaths.deaths[1].my_id, 402);
+        // ADR-453 D4：合成帧 .1=killer / .2=dead
+        assert_eq!(deaths.deaths[0].killer_id, 401);
+        assert_eq!(deaths.deaths[0].dead_id, 5);
+        assert_eq!(deaths.deaths[1].killer_id, 2);
+        assert_eq!(deaths.deaths[1].dead_id, 402);
+    }
+
+    #[test]
+    fn repeated_side_enum_is_not_a_pet_id() {
+        // 两种 repeated 形态都要正确：
+        // ① f1=[1,404]（首值侧别枚举）⇒ killer=404, actor_side=Some(1)
+        // ② f2=[3]（单值宠物 id）⇒ dead=3, target_side=None
+        fn varint_field(no: u32, v: u64) -> Vec<u8> {
+            let mut out = vec![((no << 3) | WIRE_VARINT as u32) as u8];
+            let mut v = v;
+            loop {
+                let b = (v & 0x7F) as u8;
+                v >>= 7;
+                if v == 0 {
+                    out.push(b);
+                    break;
+                }
+                out.push(b | 0x80);
+            }
+            out
+        }
+        fn bytes_field(no: u32, body: &[u8]) -> Vec<u8> {
+            let mut out = vec![((no << 3) | WIRE_LENGTH_DELIMITED as u32) as u8];
+            let mut len = body.len();
+            loop {
+                let b = (len & 0x7F) as u8;
+                len >>= 7;
+                if len == 0 {
+                    out.push(b);
+                    break;
+                }
+                out.push(b | 0x80);
+            }
+            out.extend_from_slice(body);
+            out
+        }
+        let dead = [
+            varint_field(DEAD_FIELD_KILLER, 1),
+            varint_field(DEAD_FIELD_KILLER, 404),
+            varint_field(DEAD_FIELD_DEAD, 3),
+            varint_field(DEAD_FIELD_TYPE, 0),
+        ]
+        .concat();
+        let info = bytes_field(PERFORM_FIELD_DEAD, &dead);
+        let cmd = bytes_field(PERFORM_FIELD_INFO, &info);
+        let frame = bytes_field(PERFORM_FIELD_CMD, &cmd);
+
+        let deaths = extract_perform_deaths(&frame, Some(PERFORM_MSG_TYPE));
+        assert_eq!(deaths.deaths.len(), 1);
+        let d = &deaths.deaths[0];
+        assert_eq!(d.killer_id, 404, "首值 1 是侧别枚举，不能当击杀者");
+        assert_eq!(d.dead_id, 3, "单值 f2 是宠物 id，不是侧别枚举");
+        assert_eq!(d.actor_side, Some(1));
+        assert_eq!(d.target_side, None);
     }
 
     #[test]

@@ -67,7 +67,7 @@
         "slow": 500,
         "switch": 220
       },
-      "fontFamily": "'HarmonyOS Sans', 'HarmonyOS Sans SC', 'HarmonyOS Sans TC', sans-serif",
+      "fontFamily": "'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif",
       "easing": "cubic-bezier(0.4, 0, 0.2, 1)"
     },
     "dark": {
@@ -137,7 +137,7 @@
         "slow": 500,
         "switch": 220
       },
-      "fontFamily": "'HarmonyOS Sans', 'HarmonyOS Sans SC', 'HarmonyOS Sans TC', sans-serif",
+      "fontFamily": "'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif",
       "easing": "cubic-bezier(0.4, 0, 0.2, 1)"
     }
   },
@@ -209,7 +209,7 @@
         "slow": 575,
         "switch": 253
       },
-      "fontFamily": "'HarmonyOS Sans', 'HarmonyOS Sans SC', 'HarmonyOS Sans TC', sans-serif",
+      "fontFamily": "'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif",
       "easing": "cubic-bezier(0.4, 0, 0.2, 1)"
     },
     "dark": {
@@ -279,7 +279,7 @@
         "slow": 575,
         "switch": 253
       },
-      "fontFamily": "'HarmonyOS Sans', 'HarmonyOS Sans SC', 'HarmonyOS Sans TC', sans-serif",
+      "fontFamily": "'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif",
       "easing": "cubic-bezier(0.4, 0, 0.2, 1)"
     }
   },
@@ -351,7 +351,7 @@
         "slow": 500,
         "switch": 220
       },
-      "fontFamily": "'HarmonyOS Sans', 'HarmonyOS Sans SC', 'HarmonyOS Sans TC', sans-serif",
+      "fontFamily": "'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif",
       "easing": "cubic-bezier(0.4, 0, 0.2, 1)"
     },
     "dark": {
@@ -421,7 +421,7 @@
         "slow": 500,
         "switch": 220
       },
-      "fontFamily": "'HarmonyOS Sans', 'HarmonyOS Sans SC', 'HarmonyOS Sans TC', sans-serif",
+      "fontFamily": "'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif",
       "easing": "cubic-bezier(0.4, 0, 0.2, 1)"
     }
   },

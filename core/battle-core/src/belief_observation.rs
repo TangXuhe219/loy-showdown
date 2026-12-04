@@ -38,6 +38,90 @@ pub struct DamageCandidates {
     pub candidates: Vec<StatCandidate>,
     pub diag: String,
     pub observation: DamageObservation,
+    /// ADR-444 D4.3：不可比原因（`Some` ⇒ 候选必为空；调用方输出 `not_comparable`，
+    /// **不得计 contradiction / 冻结属性解**）。`None` = 正常可比或无需判定。
+    pub not_comparable: Option<&'static str>,
+}
+
+/// ADR-445 D2：伤害观测的信念可信度（三档，取代 ADR-444 D4.3 的二元白名单）。
+///
+/// - `Clean`：全部输入为协议/引擎事实 ⇒ 更新主解集；
+/// - `Conditional`：只差**可枚举**未知（当前为「无 f91 ⇒ 按 PVP 60 级单值假设」）
+///   ⇒ B1 阶段按 Clean 落账并在回执标 tier，B2 起进条件解通道；
+/// - `NotComparable`：不可枚举（volatile 威力 / 等级 stale / 防御未知 / 连击 / 亡宠
+///   / 身份不符）⇒ 只入乘区证据，不计 contradiction、不冻结属性解（ADR-444 D4.3 原则）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BeliefComparability {
+    Clean,
+    Conditional(&'static str),
+    NotComparable(&'static str),
+}
+
+impl BeliefComparability {
+    pub fn reason(self) -> Option<&'static str> {
+        match self {
+            BeliefComparability::Clean => None,
+            BeliefComparability::Conditional(r) | BeliefComparability::NotComparable(r) => Some(r),
+        }
+    }
+
+    /// `NotComparable` 的原因码（供调用方判断是否进影子评估）。
+    pub fn evidence_reason(self) -> Option<&'static str> {
+        match self {
+            BeliefComparability::NotComparable(r) => Some(r),
+            _ => None,
+        }
+    }
+}
+
+fn classify_damage_observation(
+    attacker: &PetBattleState,
+    defender: &PetBattleState,
+    skill: &BattleSkillSpec,
+    hit_count: i32,
+    defense_unknown: bool,
+    v: &serde_json::Value,
+    ignore_level_gate: bool,
+) -> BeliefComparability {
+    if attacker.fainted {
+        return BeliefComparability::NotComparable("dead_actor");
+    }
+    if defender.fainted {
+        return BeliefComparability::NotComparable("dead_target");
+    }
+    if hit_count != 1 {
+        return BeliefComparability::NotComparable("multi_hit");
+    }
+    // ADR-445 D2（取代 ADR-444 D4.3④）：f91 是协议一级真值（CORR-BATTLE-066），
+    // 不再「一律 unverified」。只在**等级可能已变**时降档：有等级改变机制
+    // （level_override / level_down_stacks，写入点已穷尽并锁定于 belief_policy）
+    // 且观测未携带施放时刻冻结值 `level_at_cast` ⇒ 事后读到的等级不可信。
+    let has_cast_level = v
+        .get("level_at_cast")
+        .and_then(|x| x.as_i64())
+        .is_some_and(|l| l > 0);
+    if !ignore_level_gate && !has_cast_level {
+        let level_unsettled =
+            |p: &PetBattleState| p.level_down_stacks > 0 || p.level_override.is_some();
+        if level_unsettled(attacker) || level_unsettled(defender) {
+            return BeliefComparability::NotComparable("level_stale");
+        }
+    }
+    if defense_unknown {
+        return BeliefComparability::NotComparable("defense_unknown");
+    }
+    // ADR-445 D4：技能可观测性走中央策略表（含源码分类覆盖测试），不再硬编码名字。
+    let base = BattleSkillSpec::base_skill_name(&skill.name);
+    if let Some(reason) = crate::belief_policy::belief_volatile_reason(base) {
+        return BeliefComparability::NotComparable(reason);
+    }
+    if v.get("modifier_unknown").and_then(|x| x.as_bool()).unwrap_or(false) {
+        return BeliefComparability::NotComparable("modifier_unknown");
+    }
+    if !has_cast_level && attacker.level_truth.is_none() && defender.level_truth.is_none() {
+        return BeliefComparability::Conditional("assumed_pvp_level");
+    }
+    BeliefComparability::Clean
 }
 
 /// 伤害观测通道：敌攻我（attacker）/ 我攻敌（defender）→ 敌方对应维候选。
@@ -61,6 +145,32 @@ pub fn observe_damage_candidates(
     pet_slot: usize,
     v: &serde_json::Value,
     iv_max: i32,
+) -> Result<DamageCandidates, String> {
+    observe_damage_candidates_impl(state, engine, side, pet_slot, v, iv_max, false)
+}
+
+/// ADR-445 D5：**影子评估**专用入口——只放宽等级门，其余判定（volatile/防御/
+/// 连击/存活/身份）不变。调用方用它回答「若等级门放行，这条会 applied 还是
+/// contradiction」，结果只计数留痕、**不写信念**。
+pub fn observe_damage_candidates_ignoring_level_gate(
+    state: &BattleState,
+    engine: &BattleEngine,
+    side: usize,
+    pet_slot: usize,
+    v: &serde_json::Value,
+    iv_max: i32,
+) -> Result<DamageCandidates, String> {
+    observe_damage_candidates_impl(state, engine, side, pet_slot, v, iv_max, true)
+}
+
+fn observe_damage_candidates_impl(
+    state: &BattleState,
+    engine: &BattleEngine,
+    side: usize,
+    pet_slot: usize,
+    v: &serde_json::Value,
+    iv_max: i32,
+    ignore_level_gate: bool,
 ) -> Result<DamageCandidates, String> {
     let direction = v.get("direction").and_then(|x| x.as_str()).unwrap_or("");
     let skill_name = v.get("skill_name").and_then(|x| x.as_str()).unwrap_or("");
@@ -288,6 +398,8 @@ pub fn observe_damage_candidates(
     // 被误判 contradiction。与引擎主伤害同一查询口，不另写公式。
     // ADR-404 A5：事后重放取回的防御技（名, 倍率），仅用于矛盾文案自解释。
     let mut defense_skill_note: Option<(String, f64)> = None;
+    // ADR-444 D4.3：防御技已观测但减伤倍率取不回 ⇒ 不可比（不再按 1.0 冒充已知）。
+    let mut defense_unknown = false;
     let incoming_damage_modifier = {
         let base = hooks.get_incoming_damage_modifier(
             state,
@@ -309,18 +421,64 @@ pub fn observe_damage_candidates(
                     .map(|name| {
                         let multiplier =
                             post_hoc_defense_skill_multiplier(state, engine, defender_side_idx, defender_slot, name);
-                        defense_skill_note = multiplier.map(|m| (name.to_string(), m));
-                        multiplier
+                        match multiplier {
+                            Some(m) => {
+                                defense_skill_note = Some((name.to_string(), m));
+                                m
+                            }
+                            None => {
+                                // 未注册 / 非防御技 / 取不回 ⇒ 条件不可判，交给可比性门。
+                                defense_unknown = true;
+                                1.0
+                            }
+                        }
                     })
-                    .flatten()
                     .unwrap_or(1.0)
             });
         base * defense_skill_modifier
     };
+    // ADR-445 D2：施放时刻冻结的敌方等级优先（采集层可选携带；B3 落 TS）；
+    // 否则用引擎现值（f91 直取，不双扣）。
+    let enemy_level = v
+        .get("level_at_cast")
+        .and_then(|x| x.as_i64())
+        .filter(|l| *l > 0)
+        .map(|l| l as i32)
+        .unwrap_or_else(|| enemy_pet.battle_level().max(1));
+    let attacker_level = if direction == "attacker" {
+        enemy_level
+    } else {
+        attacker.battle_level().max(1)
+    };
+    // ADR-444 D4.3：候选计算前的可比性门（保守白名单）。不可比 ⇒ 直接返回空候选 +
+    // 原因码，调用方输出 `not_comparable`，**不计 contradiction、不冻结属性解**。
+    if let BeliefComparability::NotComparable(reason) = classify_damage_observation(
+        attacker,
+        defender,
+        &skill,
+        hit_count,
+        defense_unknown,
+        v,
+        ignore_level_gate,
+    ) {
+        let stat = match (direction, category) {
+            ("attacker", SkillCategory::Physical) => StatType::Attack,
+            ("attacker", SkillCategory::Magical) => StatType::MagicAttack,
+            (_, SkillCategory::Physical) => StatType::Defense,
+            (_, SkillCategory::Magical) => StatType::MagicDefense,
+        };
+        return Ok(DamageCandidates {
+            stat,
+            candidates: Vec::new(),
+            diag: format!("not_comparable({reason})"),
+            observation: DamageObservation { observed: single, model_range: None },
+            not_comparable: Some(reason),
+        });
+    }
     let context = BattleContext::new(
         // ADR-338：反推/观测通道按战斗内实际等级（协议真值 f91 或引擎三通道），
         // 不再按静态 spec.level（冥古龙局按 60 反推会整档错位）。
-        attacker.battle_level().max(1),
+        attacker_level,
         total_fixed_power,
         power_percent_delta,
         trait_power_delta,
@@ -344,7 +502,7 @@ pub fn observe_damage_candidates(
         enemy_pet.spec.base_stats.speed,
     );
     let cultivation =
-        damage_core::cultivation::Cultivation { level: enemy_pet.battle_level().max(1), ..damage_core::cultivation::Cultivation::pvp() };
+        damage_core::cultivation::Cultivation { level: enemy_level, ..damage_core::cultivation::Cultivation::pvp() };
     let (stat, candidates, range) = if direction == "attacker" {
         let stat = match category {
             SkillCategory::Physical => StatType::Attack,
@@ -400,6 +558,89 @@ pub fn observe_damage_candidates(
         };
         (stat, cands, range)
     };
+    // ADR-445 B2a（诊断，不改解集/DTO）：格内无解时给出**可辨识量**——产生该伤害的
+    // 有效属性区间 + H0/H1 格内候选数。回答「真值在格外（成长重分配/非满星）」还是
+    // 「模型缺乘区」，替代只有一句「无候选」。B2b（假设维/表现）待跨厂商复审。
+    let effective_note = if candidates.is_empty() {
+        use damage_core::cultivation::Cultivation;
+        let increasing = direction == "attacker";
+        let interval = damage_core::damage_reverse::stat_interval_from_damage(
+            single,
+            increasing,
+            1,
+            4000,
+            |s| {
+                let probe = match stat {
+                    StatType::Attack => damage_core::PetStats::new(1, s, 1, 1, 1, 1),
+                    StatType::MagicAttack => damage_core::PetStats::new(1, 1, s, 1, 1, 1),
+                    StatType::Defense => damage_core::PetStats::new(1, 1, 1, s, 1, 1),
+                    _ => damage_core::PetStats::new(1, 1, 1, 1, s, 1),
+                };
+                if increasing {
+                    damage_core::calculate_damage(&probe, &def_stats, &dc_skill, &context).damage
+                } else {
+                    damage_core::calculate_damage(&att_stats, &probe, &dc_skill, &context).damage
+                }
+            },
+        );
+        let h0 = Cultivation { level: enemy_level, ..Cultivation::pvp() };
+        let h1 = Cultivation::with_growth_level(enemy_level, 5, 40);
+        let counts: Vec<usize> = [h0, h1]
+            .iter()
+            .map(|&cult| {
+                if increasing {
+                    damage_core::damage_reverse::reverse_attacker_stat_from_damage_at(
+                        &enemy_base, &def_stats, &dc_skill, &context, single, iv_max, cult,
+                    )
+                    .len()
+                } else {
+                    damage_core::damage_reverse::reverse_defender_stat_from_damage_at(
+                        &att_stats, &enemy_base, &dc_skill, &context, single, iv_max, cult,
+                    )
+                    .len()
+                }
+            })
+            .collect();
+        match interval {
+            Some((lo, hi)) => format!(
+                "｜有效{stat:?}区间 {lo}~{hi}（区间内无合法格点）｜格内候选 H0={} H1={}",
+                counts[0], counts[1]
+            ),
+            None => format!(
+                "｜有效{stat:?}区间不可达（无整数属性解）｜格内候选 H0={} H1={}",
+                counts[0], counts[1]
+            ),
+        }
+    } else {
+        String::new()
+    };
+    // 2026-12-02（实机「19 vs 模型 182~273」定因用）：原始伤害行 + 敌方能力等级进文案。
+    // 只有「观测值/模型」看不出是 90 减伤、能力等级还是归属问题；把行锚点与等级一起带出，
+    // 一局日志即可对回协议行（不改判定，仅呈现）。
+    let raw_note = {
+        let f = |k: &str| {
+            v.get(k)
+                .map(|x| x.to_string())
+                .unwrap_or_else(|| "-".to_string())
+        };
+        format!(
+            "｜行 skill_id={} actor={} target={} row={}",
+            f("skill_id"),
+            f("actor_slot"),
+            f("target_cluster"),
+            f("row_key")
+        )
+    };
+    let stage_note = v
+        .get("enemy_stages")
+        .map(|x| format!("｜敌能力等级 {x}"))
+        .unwrap_or_default();
+    // 2026-12-02：攻/守两侧未映射效果（协议有、引擎没实现）随行留痕——19 vs 182~273
+    // 这类矛盾可直接看到「90减伤」是否在场；不改判定。
+    let unmapped_note = v
+        .get("unmapped_effects")
+        .map(|x| format!("｜未映射效果 {x}"))
+        .unwrap_or_default();
     // 2026-10-20（F-138④ 自解释）：空候选时把「模型可达区间 + 关键输入」带出去，
     // 实机一局即可判定是量级/上下文接错，还是存在未建模的增益（不再只有一句「无候选」）。
     // ADR-404：应对通道生效时标注「应对成功」——日志里可直接对账「应对版观测是否按
@@ -411,8 +652,8 @@ pub fn observe_damage_candidates(
         .unwrap_or_default();
     let diag = if candidates.is_empty() {
         format!(
-            "{stat:?} 正向模型无候选（观测 {single}，模型可达 {}~{}；威力 {}{counter_tag}{defense_tag} 本系×{same_type} 克制×{type_modifier} 敌等级 {enemy_stage:+} 特性+{cond_rate:.2} 减伤×{incoming_damage_modifier:.2} 等级 L{}）",
-            range.0, range.1, dc_skill.base_power, attacker.battle_level().max(1)
+            "{stat:?} 正向模型无候选（观测 {single}，模型可达 {}~{}；威力 {}{counter_tag}{defense_tag} 本系×{same_type} 克制×{type_modifier} 敌等级 {enemy_stage:+} 特性+{cond_rate:.2} 减伤×{incoming_damage_modifier:.2} 等级 L{}）{effective_note}{stage_note}{unmapped_note}{raw_note}",
+            range.0, range.1, dc_skill.base_power, attacker_level
         )
     } else {
         String::new()
@@ -427,7 +668,7 @@ pub fn observe_damage_candidates(
             None
         },
     };
-    Ok(DamageCandidates { stat, candidates, diag, observation })
+    Ok(DamageCandidates { stat, candidates, diag, observation, not_comparable: None })
 }
 
 /// 受击方**同回合防御技**的减伤倍率（事后观测专用，ADR-404 A5）。
@@ -693,6 +934,34 @@ mod tests {
         }
     }
 
+    /// ADR-445 B2a：矛盾文案带「可辨识量」——有效属性区间 + H0/H1 格内候选数。
+    #[test]
+    fn contradiction_diag_carries_effective_range_and_hypothesis_counts() {
+        let state = state_with_enemy_skills(vec![skill("闪燃", 40, "fire")]);
+        let ev = serde_json::json!({
+            "direction": "attacker", "skill_name": "闪燃", "observed_damage": 1,
+            "skill_id": 7040390, "actor_slot": 403, "target_cluster": 3,
+            "row_key": "dmg:test:7040390:1:-",
+            "enemy_stages": {"attack": -2},
+            "unmapped_effects": [{"id": 20110230, "name": "90减伤", "side": "my"}]
+        });
+        let out = observe_damage_candidates(&state, &engine(), 1, 0, &ev, 60).expect("不应拒收");
+        assert!(out.candidates.is_empty());
+        assert!(out.diag.contains("有效Attack区间"), "{}", out.diag);
+        assert!(out.diag.contains("格内候选 H0="), "{}", out.diag);
+        assert!(out.diag.contains("H1="), "{}", out.diag);
+        // 2026-12-02：原始行锚点与敌方能力等级进文案（19 vs 182~273 那类观测可对回协议行）。
+        assert!(out.diag.contains("｜行 skill_id=7040390 actor=403 target=3"), "{}", out.diag);
+        assert!(out.diag.contains("｜敌能力等级"), "{}", out.diag);
+        assert!(out.diag.contains("｜未映射效果"), "{}", out.diag);
+        assert!(out.diag.contains("90减伤"), "{}", out.diag);
+        assert!(
+            out.diag.contains("（区间内无合法格点）") || out.diag.contains("（无整数属性解）"),
+            "{}",
+            out.diag
+        );
+    }
+
     /// 用一个必然低于模型下沿的观测值（1 点）逼出「模型可达区间」，从自解释文案里取回。
     fn model_range(state: &BattleState, event: &serde_json::Value) -> ((i32, i32), String) {
         let out = observe_damage_candidates(state, &engine(), 1, 0, event, 60).expect("不应拒收");
@@ -942,15 +1211,118 @@ mod tests {
 
     /// 未注册 / 非防御技名 ⇒ 引擎不置倍率 ⇒ 按 1.0 且不标注（如实不猜，L1-019）。
     #[test]
-    fn unknown_defense_skill_is_not_modeled() {
+    fn unknown_defense_skill_is_not_comparable() {
         let state = state_with_enemy_skills(vec![skill("闪燃", 40, "fire")]);
-        let (plain, _) = model_range(&state, &attacker_event("闪燃", None));
-        let (unknown, diag) = model_range(&state, &event_with_defense("闪燃", "不存在的防御技"));
-        assert_eq!(unknown, plain, "未知技能不得改变模型区间");
-        assert!(!diag.contains("防御技·"), "{diag}");
-        // 攻击技名同样不构成减伤。
-        let (attack, _) = model_range(&state, &event_with_defense("闪燃", "闪燃"));
-        assert_eq!(attack, plain);
+        // ADR-444 D4.3：防御技已观测但取不回减伤倍率 ⇒ 不可比（不再按 1.0 冒充已知）。
+        let out = observe_damage_candidates(
+            &state,
+            &engine(),
+            1,
+            0,
+            &event_with_defense("闪燃", "不存在的防御技"),
+            60,
+        )
+        .expect("不应拒收");
+        assert!(out.candidates.is_empty());
+        assert_eq!(out.not_comparable, Some("defense_unknown"));
+        assert!(out.diag.contains("not_comparable(defense_unknown)"), "{}", out.diag);
+        // 攻击技名同样取不回减伤 ⇒ 条件不可判（数据不一致，同样不可比）。
+        let out2 = observe_damage_candidates(
+            &state,
+            &engine(),
+            1,
+            0,
+            &event_with_defense("闪燃", "闪燃"),
+            60,
+        )
+        .expect("不应拒收");
+        assert_eq!(out2.not_comparable, Some("defense_unknown"));
+    }
+
+    /// ADR-444 D4.3：白名单四档（条件机制/连击/等级不可信/亡宠）各自给出原因码，
+    /// 全部**不以矛盾收场**（0 静默）。
+    #[test]
+    fn comparability_gate_reasons_cover_known_non_clean_cases() {
+        let conditional = state_with_enemy_skills(vec![skill("吹火", 40, "fire")]);
+        let out = observe_damage_candidates(
+            &conditional,
+            &engine(),
+            1,
+            0,
+            &attacker_event("吹火", None),
+            60,
+        )
+        .expect("不应拒收");
+        assert_eq!(out.not_comparable, Some("volatile_power"));
+
+        let multi = state_with_enemy_skills(vec![skill("闪燃", 40, "fire")]);
+        let ev = serde_json::json!({
+            "direction": "attacker", "skill_name": "闪燃", "observed_damage": 3, "hit_count": 3
+        });
+        let out = observe_damage_candidates(&multi, &engine(), 1, 0, &ev, 60).expect("不应拒收");
+        assert_eq!(out.not_comparable, Some("multi_hit"));
+
+        // ADR-445 D2：f91 存在且无等级改变机制 ⇒ 正常可比（不再 blanket unverified）。
+        let mut level = state_with_enemy_skills(vec![skill("闪燃", 40, "fire")]);
+        level.sides[1].pets[0].level_truth = Some(60);
+        let out = observe_damage_candidates(
+            &level,
+            &engine(),
+            1,
+            0,
+            &attacker_event("闪燃", None),
+            60,
+        )
+        .expect("不应拒收");
+        assert_eq!(out.not_comparable, None, "f91 直取不双扣，应进入候选计算");
+
+        // 等级改变机制在场且无施放冻结值 ⇒ Evidence(level_stale)。
+        let mut stale = level.clone();
+        stale.sides[1].pets[0].level_down_stacks = 1;
+        let out = observe_damage_candidates(
+            &stale,
+            &engine(),
+            1,
+            0,
+            &attacker_event("闪燃", None),
+            60,
+        )
+        .expect("不应拒收");
+        assert_eq!(out.not_comparable, Some("level_stale"));
+
+        // 携带施放时刻冻结值 ⇒ 放行（B3 由采集层填）。
+        let ev_cast = serde_json::json!({
+            "direction": "attacker", "skill_name": "闪燃", "observed_damage": 100,
+            "level_at_cast": 60
+        });
+        let out = observe_damage_candidates(&stale, &engine(), 1, 0, &ev_cast, 60)
+            .expect("不应拒收");
+        assert_eq!(out.not_comparable, None, "level_at_cast 优先于引擎现值");
+
+        // 影子入口：放宽等级门后 stale 观测可算候选（结果只计数不落账）。
+        let shadow = observe_damage_candidates_ignoring_level_gate(
+            &stale,
+            &engine(),
+            1,
+            0,
+            &attacker_event("闪燃", None),
+            60,
+        )
+        .expect("不应拒收");
+        assert_eq!(shadow.not_comparable, None, "影子入口只放宽等级门");
+
+        let mut dead = state_with_enemy_skills(vec![skill("闪燃", 40, "fire")]);
+        dead.sides[0].pets[0].fainted = true;
+        let out = observe_damage_candidates(
+            &dead,
+            &engine(),
+            1,
+            0,
+            &attacker_event("闪燃", None),
+            60,
+        )
+        .expect("不应拒收");
+        assert_eq!(out.not_comparable, Some("dead_target"));
     }
 
     /// 重放在副本上执行，会话状态（减伤现值 / 出战位 / 事件流 / 精灵状态）零改动。

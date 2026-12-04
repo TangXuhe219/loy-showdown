@@ -579,7 +579,8 @@ class PlazaLineupDetailViewModel @Inject constructor(
                             skills = pad,
                             nature = m.natureName.ifBlank { null },
                             bloodline = bloodlineNameOf(m),
-                            ballType = m.ballType,
+                            ballType = BallType.fromKey(m.ballType)
+                                .takeIf { it != BallType.None }?.key,
                             ivHp = if ("生命" in m.ivBoostedStats) 60 else 0,
                             ivAttack = if ("物攻" in m.ivBoostedStats) 60 else 0,
                             ivMagicAttack = if ("魔攻" in m.ivBoostedStats) 60 else 0,

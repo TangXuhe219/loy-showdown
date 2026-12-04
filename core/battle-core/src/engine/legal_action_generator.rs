@@ -825,7 +825,8 @@ mod tests {
             skip_new_pet_to_end: true,
             clears_stun_eligibility: false,
             choice: None,
-        });
+                    ..Default::default()
+                });
         let actions = LegalActionGenerator.generate_actions(&state, 0);
         assert_eq!(
             actions,

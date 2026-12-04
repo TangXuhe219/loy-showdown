@@ -12,6 +12,7 @@
 import { loadPetCatalog, type PetFormEntry } from './petCatalog';
 import { loadSkillCatalog, type SkillEntry } from './skillCatalog';
 import { safeStorage } from '../utils/safeStorage';
+import { normalizeBallTypeKey } from './petBuildBalls';
 
 /** 精灵配置 */
 export interface PetBuild {
@@ -67,7 +68,9 @@ export function loadBuilds(): PetBuild[] {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    if (!Array.isArray(parsed)) return [];
+    // 读边界归一咕噜球键（Android 旧 PascalCase → canonical key）。
+    return (parsed as PetBuild[]).map((b) => ({ ...b, ballType: normalizeBallTypeKey(b.ballType) }));
   } catch {
     return [];
   }
@@ -192,8 +195,11 @@ export async function buildSnapshotJson(build: PetBuild, petTypes: string[]): Pr
 
 /** 保存配置（新增或更新，按 updatedAt 排序返回） */
 export function saveBuild(builds: PetBuild[], build: PetBuild): PetBuild[] {
-  const exists = builds.some((b) => b.id === build.id);
-  const next = exists ? builds.map((b) => (b.id === build.id ? build : b)) : [...builds, build];
+  const normalized: PetBuild = { ...build, ballType: normalizeBallTypeKey(build.ballType) };
+  const exists = builds.some((b) => b.id === normalized.id);
+  const next = exists
+    ? builds.map((b) => (b.id === normalized.id ? normalized : b))
+    : [...builds, normalized];
   next.sort((a, b) => b.updatedAt - a.updatedAt);
   persistBuilds(next);
   return next;

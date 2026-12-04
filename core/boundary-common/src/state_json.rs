@@ -436,6 +436,10 @@ pub fn state_to_json(state: &BattleState) -> serde_json::Value {
     // 暂停-恢复：强制换人请求（choice 为 null = 暂停中，等待玩家选择）
     let pending_switch = state.pending_switch.as_ref().map(|ps| {
         serde_json::json!({
+            // ADR-444 D3.2：仲裁元数据（协议 pending 与引擎 pending 区分/排序）。
+            "id": ps.id,
+            "created_turn": ps.created_turn,
+            "created_phase": ps.created_phase,
             "side_idx": ps.side_idx,
             "alive_indices": ps.alive_indices,
             "is_faint": ps.is_faint,
@@ -485,11 +489,7 @@ pub fn state_to_json(state: &BattleState) -> serde_json::Value {
         "weather": weather_str(state.weather),
         // E5（ADR-206 D6）：先手规则单点透出——客户端禁止自判天气反转（L1-018）。
         // reversed = 霞光梦境：技能先手按速度层反转（priority/应对/换人不受影响）。
-        "first_move_rule": if state.weather == battle_core::models::Weather::Dreamland {
-            "reversed"
-        } else {
-            "normal"
-        },
+        "first_move_rule": state.weather.first_move_rule(),
         "weather_turns": state.weather_turns,
         "home_side_idx": state.home_side_idx,
         // 2026-10-30（回合动态分阶段呈现）：技能阶段先后手判定结果导出——此前这些
@@ -507,6 +507,8 @@ pub fn state_to_json(state: &BattleState) -> serde_json::Value {
         "last_turn_had_priority_decision": state.last_turn_had_priority_decision,
         "last_turn_speed_duel_pet_ids": state.last_turn_speed_duel_pet_ids,
         "last_turn_speed_duel_speeds": state.last_turn_speed_duel_speeds,
+        // ADR-444 D5.1：伤害预估上下文内容哈希（前端缓存键；不含 current_hp/energy）。
+        "damage_context_hash": battle_core::damage_context::damage_context_hash(state),
         "sides": vec![side_json(0), side_json(1)],
         "pending_switch": pending_switch,
         "pending_evolution_direction": pending_evolution_direction,
@@ -577,6 +579,7 @@ mod tests {
 
     const TOP_KEYS: &[&str] = &[
         "turn", "natural_round", "winner", "weather", "weather_turns", "home_side_idx", "sides",
+        "damage_context_hash",
         "pending_switch", "pending_evolution_direction", "pending_skill_reselect",
         "pause_after_resonance",
         // 2026-10-30（回合动态分阶段呈现）：先后手/速度序判定结果导出
@@ -616,6 +619,20 @@ mod tests {
         assert_contains(&obj_keys(side), SIDE_KEYS, "侧级");
         let pet = &side["pets"][0];
         assert_contains(&obj_keys(pet), PET_KEYS, "精灵级");
+    }
+
+    /// ADR-444 D5.1：快照带 `damage_context_hash`，且随伤害输入变化、不随 HP/能量变化。
+    #[test]
+    fn damage_context_hash_is_exported_and_content_sensitive() {
+        let mut state = make_state();
+        let h1 = state_to_json(&state)["damage_context_hash"].as_u64().expect("hash");
+        state.sides[0].pets[0].spec.skills[0].power = 99;
+        let h2 = state_to_json(&state)["damage_context_hash"].as_u64().expect("hash");
+        assert_ne!(h1, h2, "技能威力变化必须改变哈希");
+        state.sides[0].pets[0].current_hp = 1;
+        state.sides[0].pets[0].energy = 3;
+        let h3 = state_to_json(&state)["damage_context_hash"].as_u64().expect("hash");
+        assert_eq!(h2, h3, "HP/能量不入伤害预估哈希");
     }
 
     /// 2026-10-30（回合动态分阶段呈现）：先后手/速度序字段导出形状（未进技能阶段
@@ -712,7 +729,8 @@ mod tests {
             skip_new_pet_to_end: false,
             clears_stun_eligibility: false,
             choice: None,
-        });
+                    ..Default::default()
+                });
         let v = state_to_json(&state);
         let ps = &v["pending_switch"];
         assert!(ps.is_object(), "pending_switch 应为 object");

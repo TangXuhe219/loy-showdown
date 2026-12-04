@@ -228,6 +228,9 @@ pub struct SlotFact {
     /// B1：引擎侧阵亡标记（仅协议 HP 未知时参与「死者不出战」判定；
     /// Android `pet.fainted = liveHp<=0 若已知 else 引擎态` 的引擎半面）。
     pub engine_fainted: Option<bool>,
+    /// ADR-452 S2-d：协议死亡终态（`BattleTruth.deaths` 投影；`Some(true)` = 已判死，
+    /// 与 HP 无关——死亡原子可能先于 HP 观测）。`None` = 该输入未提供死亡事实。
+    pub protocol_dead: Option<bool>,
 }
 
 impl SlotFact {
@@ -298,6 +301,10 @@ pub struct PanelSlot {
     /// B12：buff/印记 displayStyle 分桶（`stat_level` 拆一层 + 其余状态效果桶；
     /// 输入没给账 ⇒ unknown）。
     pub buff_buckets: Sourced<BuffBucketsView>,
+    /// ADR-452 S2-d：协议死亡终态（`Some(true)` = 已判死；false/缺省 = 未提供/未死）。
+    /// 与 HP 解耦：死亡原子可能先于 HP 观测到达。
+    #[serde(default)]
+    pub protocol_dead: bool,
 }
 
 /// 单侧呈现结果。
@@ -474,6 +481,7 @@ fn build_slot(fact: &SlotFact, side: PanelSideKey) -> PanelSlot {
         display_skills,
         hp_line,
         buff_buckets,
+        protocol_dead: fact.protocol_dead == Some(true),
     }
 }
 
@@ -595,7 +603,8 @@ fn resolve_focus(input: &PanelInput, my: &PanelSide, enemy: &PanelSide) -> Panel
 ///
 /// 二者都遵守「死亡是终态、不得被滞后在场证据复活」；hp 未知时**不发明死亡**。
 fn is_fainted(slot: &PanelSlot) -> bool {
-    matches!(slot.hp.value, Some(hp) if hp <= 0)
+    // ADR-452 S2-d：协议死亡终态优先（死亡原子可能先于 HP 观测）；HP≤0 仍作弱判。
+    slot.protocol_dead || matches!(slot.hp.value, Some(hp) if hp <= 0)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -865,6 +874,7 @@ mod tests {
             belief_config: None,
             buffs: None,
             engine_fainted: None,
+            protocol_dead: None,
         }
     }
 
@@ -1807,6 +1817,7 @@ mod tests {
             max: Some(25.0),
             most_likely: Some(200.0),
             hp_pct: Some(25.0),
+            ..Default::default()
         };
         let chip = crate::panel_display::DamagePctFact {
             name: Some("敌方大招".into()),

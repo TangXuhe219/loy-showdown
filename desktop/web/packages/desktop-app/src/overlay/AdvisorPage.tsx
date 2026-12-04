@@ -266,7 +266,14 @@ export function buildAdvisorPageModel(input: {
   blockedConclusion?: string | null;
 }): AdvisorPageModel {
   const a = input.advice;
-  const myRows: AdvisorActionRow[] = (a.actionValues.length > 0
+  /**
+   * ★ 2026-12-02（用户「AI 还是不行」——面板只有空列，看不出为什么）：
+   * `state=unavailable`（失同步停发 / 无合法动作 / 会话未就绪）时**不再伪造空标签行**
+   * （旧实现回落 `bestAction=''` ⇒ 我方动作列出现一条空白项）；真实原因由结论句承载
+   * （`summary` 由引擎/停发载荷给出，如「引擎与协议回合失同步…本局军师停发」）。
+   */
+  const unavailable = a.state === 'unavailable';
+  const myRows: AdvisorActionRow[] = (!unavailable && a.actionValues.length > 0
     ? a.actionValues.map((v) => ({
         // 主键 = action_id（引擎 action_ids 映射；明/暗与共鸣组合展示名会撞名）。
         // 旧引擎产物缺表 → `name:` 前缀回落，避免与 E4 的 action_id 空间混用。
@@ -276,15 +283,17 @@ export function buildAdvisorPageModel(input: {
         deltaVsBaseline: v.delta ?? undefined,
         estimated: false,
       }))
-    : [
-        {
-          actionId: a.actionIds?.[a.bestAction] ?? `name:${a.bestAction}`,
-          label: a.bestAction,
-          winRate: a.myWinRate,
-          deltaVsBaseline: a.myWinRateDelta ?? undefined,
-          estimated: false,
-        },
-      ]
+    : !unavailable && a.bestAction
+      ? [
+          {
+            actionId: a.actionIds?.[a.bestAction] ?? `name:${a.bestAction}`,
+            label: a.bestAction,
+            winRate: a.myWinRate,
+            deltaVsBaseline: a.myWinRateDelta ?? undefined,
+            estimated: false,
+          },
+        ]
+      : []
   ).sort((x, y) => (y.winRate ?? 0) - (x.winRate ?? 0));
 
   const e4 = input.enemyActionValues;
@@ -300,7 +309,9 @@ export function buildAdvisorPageModel(input: {
 
   const conclusion =
     a.state === 'unavailable'
-      ? '暂无引擎建议（会话未就绪或已终局）'
+      // ★ 2026-12-02：停发/不可用必须给出**真实原因**（引擎载荷 summary 优先；
+      // 失同步/无合法动作都自带文案），旧实现恒写「会话未就绪或已终局」把真实原因吞掉。
+      ? (a.summary || '暂无引擎建议（会话未就绪或已终局）')
       : a.bestAction
         ? `本回合：${a.bestAction}（胜率 ${a.myWinRate == null ? '—（暂未校准）' : `${(a.myWinRate * 100).toFixed(0)}%`}${
             a.myWinRateDelta != null

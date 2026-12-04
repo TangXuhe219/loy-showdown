@@ -25,6 +25,13 @@ mod storage;
 // 闪退取证（2026-10-31）：panic hook + run_state 正常退出标记 + 30s 心跳。
 // 目的 = 让每次「闪退」可归因（panic 崩溃 / 被 taskkill / 正常退出），不再靠日志断流猜。
 mod crash_forensics;
+// ADR-449（2026-12-03）：退出/启动状态机取证 + WebView2 子进程审计。
+// 与 crash_forensics 分工：run_history 记结论，exit_trace 记过程（每步同步落盘）。
+mod exit_trace;
+// ADR-449 D2/D3：退出守护（入口触发）+ 启动孤儿清理（释放共享 WebView2 profile）。
+mod exit_guard;
+// ADR-449 D1：采集进程隔离（pcap 读写搬到可丢弃 worker；主进程退出永不 join 采集线程）。
+mod capture_worker;
 #[cfg(windows)]
 #[cfg(windows)]
 mod assistant_ball;
@@ -90,6 +97,8 @@ fn restart_for_data_pack(app: tauri::AppHandle) -> Result<(), String> {
     };
     data_pack_updater::bump_restart_guard(&app, &build)?;
     // 先打标记再重启：重启不走 RunEvent 退出事件（crash_forensics 模块文档约定）
+    // ADR-449 D2：重启同样是退出入口 ⇒ 先 arm 守护（采集卡内核时也能保证 worker/webview 清理）。
+    crate::exit_guard::arm("data_pack_restart");
     crate::crash_forensics::mark_exit(Some(0), "data_pack_restart");
     app.restart();
 }
@@ -3611,6 +3620,27 @@ fn boot_note(msg: &str) {
     }
 }
 
+/// N9 双开开关（9E-3）：`--multi-instance` 参数或 `LOY_MULTI_INSTANCE=1`。
+///
+/// ADR-449：抽成函数供 `run()`（决定是否注册 single-instance 插件）与 `setup`
+/// （决定是否跳过启动孤儿清理）共用，禁止两处各自解析产生语义分叉。
+fn multi_instance_requested() -> bool {
+    std::env::args().any(|arg| arg == "--multi-instance")
+        || std::env::var("LOY_MULTI_INSTANCE")
+            .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+            .unwrap_or(false)
+}
+
+/// ADR-449 D1：worker 进程入口判定（`main.rs` 最先调用，避免任何 Tauri/WebView2 初始化）。
+pub fn is_capture_worker() -> bool {
+    crate::capture_worker::is_worker_invocation()
+}
+
+/// ADR-449 D1：worker 主循环（不返回；只读写 pcap + 管道）。
+pub fn run_capture_worker() -> ! {
+    crate::capture_worker::run_worker()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // F-42 根治·B（2026-10-16）：启动面包屑——独立小文件 logs/boot.log，
@@ -3633,10 +3663,7 @@ pub fn run() {
     }
     // N9 双开开关（9E-3）：`--multi-instance` 参数或 LOY_MULTI_INSTANCE=1 时跳过
     // single-instance 插件注册，允许两实例并存（W56 双开对战全链路验收依赖）。
-    let multi_instance = std::env::args().any(|arg| arg == "--multi-instance")
-        || std::env::var("LOY_MULTI_INSTANCE")
-            .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
-            .unwrap_or(false);
+    let multi_instance = multi_instance_requested();
     let builder = tauri::Builder::default();
     let builder = if multi_instance {
         builder
@@ -3764,6 +3791,8 @@ pub fn run() {
                             target: "loy::assistant",
                             "[tray] 关闭主窗 ⇒ 退出应用（关闭行为设置：退出应用）"
                         );
+                        // ADR-449 D2：退出守护在入口 arm（与托盘退出同口径）。
+                        crate::exit_guard::arm("close_behavior");
                         crate::crash_forensics::mark_exit(Some(0), "close_behavior_exit");
                         window.app_handle().exit(0);
                     } else {
@@ -3782,6 +3811,10 @@ pub fn run() {
             // 上次运行的死因结论（此时日志插件已注册，能进 assistant.log）：
             // 「被外部终止」= taskkill/构建脚本/断电，「崩溃」= panic.log 有本次窗口内记录。
             crate::crash_forensics::report_previous_run();
+            // ADR-449 D3（2026-12-03）：启动孤儿清理——上一实例 pid 仍驻留（僵尸/残留）时，
+            // 在**创建任何 WebView 之前**终止其 WebView2 子进程，释放共享 profile。
+            // 这是「先关旧再开新仍白屏」的止血点；`--multi-instance` 下跳过（不误杀真双开）。
+            let _ = crate::exit_guard::cleanup_previous_instance_webviews(multi_instance_requested());
             // ADR-256 修订（CORR-RELEASE-011 重启风暴）：数据包采用点前移到 boot 期——
             // 「已下载待重启」在 setup 内完成采用并清 pending，必须先于任何窗口/前端
             // 加载；否则前端启动即弹「立即重启」并在采用点运行前杀进程，形成死循环。
@@ -3804,9 +3837,13 @@ pub fn run() {
             } else {
                 "setup:vision=protocol-only"
             });
+            // ADR-452 S2-b：真相变更事件句柄（快照从 3s 轮询切事件驱动；轮询保留兜底）。
+            battle_truth_state::set_app_handle(app.handle().clone());
             // 悬浮助手浮窗随应用创建（主线程，规避命令线程建窗死锁），初始隐藏
 assistant_overlay::create_overlay_at_setup(app.handle())
             .map_err(|e| Box::<dyn std::error::Error>::from(e))?;
+            // ADR-449 D4：启动 15s 检查主窗/浮窗前端的就绪上报；未上报 ⇒ 留痕 + reload 一次。
+            assistant_overlay::spawn_webview_readiness_audit(app.handle().clone());
 // ADR-291 §十：启动即按持久化开关决定 PVE 野怪卡小窗是否创建（开关=生命周期唯一真相）。
             if crate::assistant_protocol_capture::load_wild_card_enabled() {
                 let handle = app.handle().clone();
@@ -4034,6 +4071,10 @@ assistant_overlay::create_overlay_at_setup(app.handle())
             battle_truth_state::assistant_replay_facts,
             panel_truth_state::assistant_panel_snapshot,
             battle_truth_state::assistant_battle_truth_vision_evidence,
+            // ADR-452 S1（L1-020）：通用视觉冲突上报——只留痕，不写任何字段。
+            battle_truth_state::assistant_battle_truth_vision_conflict,
+            // ADR-452 S3：使用率先验上报——只填空，不覆盖观测面。
+            battle_truth_state::assistant_battle_truth_skill_prior,
             // ADR-233：逐槽随机位/属性元数据（0x1316 `PetData.pet_type`）
             assistant_protocol_capture::assistant_protocol_battle_init_slots,
             assistant_protocol_capture::assistant_protocol_turn_hint,
@@ -4064,6 +4105,8 @@ assistant_overlay::create_overlay_at_setup(app.handle())
             assistant_ball::assistant_ball_visible,
             assistant_overlay::overlay_show_ball,
             assistant_overlay::assistant_diag_log,
+            assistant_overlay::assistant_webview_ready,
+            assistant_overlay::assistant_arm_exit_guard,
             assistant_overlay::assistant_report_issue,
             // 线B2-4：协议真值采集三命令（所属模块整体 cfg(windows)，条目须同步门禁）
             #[cfg(windows)]
@@ -4125,22 +4168,38 @@ assistant_overlay::create_overlay_at_setup(app.handle())
             // 2026-10-31 闪退取证：退出事件一律留痕（含 app.exit(0)/updater 重启/最后一窗关闭）。
             // 走到这里的退出 = 正常退出；没走到就消失的，下次启动会被判为「崩溃 / 被外部终止」。
             tauri::RunEvent::ExitRequested { code, .. } => {
+                crate::exit_trace::trace_kv(
+                    "run.exit_requested",
+                    &[("code", format!("{code:?}"))],
+                );
                 crate::crash_forensics::mark_exit(code, "exit_requested");
             }
             tauri::RunEvent::Exit => {
+                crate::exit_trace::trace("run.exit", "");
                 crate::crash_forensics::mark_exit(None, "exit");
                 // 线B2-4：进程退出停采释放句柄（ADR-043 §5.4「关闭应用即 pcap_close，
                 // 不常驻、不留后台进程」）
                 #[cfg(windows)]
-                assistant_protocol_capture::stop_for_exit();
+                {
+                    crate::exit_trace::trace_webview_children("exit.webview_before_stop");
+                    crate::exit_trace::trace("stop_for_exit.begin", "");
+                    assistant_protocol_capture::stop_for_exit();
+                    crate::exit_trace::trace("stop_for_exit.end", "");
+                }
                 // ADR-438 附带修复（2026-12-01 僵尸实证）：退出流程走完之后，WebView2 子进程 /
                 // Npcap 驱动 / tokio runtime 的析构仍可能卡住主线程，进程停在 terminating 状态
                 // （run_history 有 exit 记录、Get-Process 仍在、StartTime 不变，Stop-Process
                 // 报成功但杀不掉）。这类僵尸占着共享 WebView2 profile，会让下一个实例
                 // **主窗白屏**（2026-12-01 实机：5 个 11-20~11-28 残留 + 新车主窗无前端启动日志）。
-                // 修法：Exit 后 8 秒宽限强制终止（正常退出应远早于此：stop_for_exit 自带 3s 上限）。
+                //
+                // ADR-449（2026-12-03）判定：本兜底**位置无效**——实测 4 个月 `exit_forced`
+                // 出现 0 次、WARN 0 次。原因：兜底注册在 Exit 尾部，主线程随即进入
+                // ExitProcess，兜底线程被一并终止；且即使执行，`exit()` 同样卡在
+                // Npcap 内核线程上。真正的退出守护已前移到退出入口
+                // （assistant_tray / close_behavior → `exit_guard::arm`），本段保留仅作防御。 
                 std::thread::spawn(|| {
                     std::thread::sleep(std::time::Duration::from_secs(8));
+                    crate::exit_trace::trace("exit.legacy_guard_fired", "");
                     log::warn!(
                         target: "loy::assistant",
                         "[exit] 8s 内未完成退出 ⇒ 强制终止进程（防僵尸占 WebView2 profile 导致下次白屏）"

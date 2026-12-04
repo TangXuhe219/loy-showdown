@@ -64,6 +64,15 @@ pub struct DamagePctFact {
     pub max: Option<f64>,
     pub most_likely: Option<f64>,
     pub hp_pct: Option<f64>,
+    // ── ADR-444 D4.2：协议实测（当前对位最近一次；None = 无/不可作主值）──
+    /// 实测绝对值（未截断真伤害合计）。
+    pub observed: Option<f64>,
+    /// 实测文案（如「实测 296（R3，对火神）」；HUD 可截短用 observed）。
+    pub observed_label: Option<String>,
+    /// 实测是否可作主值（false = 亡宠/错目标；None = 未判）。
+    pub observed_usable: Option<bool>,
+    /// 呈现警示（model_mismatch/dead_actor/dead_target；None = 无）。
+    pub warning: Option<String>,
 }
 
 /// B4：敌方单槽配置推断（引擎信念的配置面；Android `EnemyPetConfig` 窄化）。
@@ -421,6 +430,12 @@ pub fn enemy_speed_line(
 /// 口径① per=most/hpPct（技能池窗）：用「典型值 / 典型百分比」反推 1% 对应的绝对
 /// 伤害再折算；`?` = 区间未收窄；空值 / 折算后上界 ≤0 ⇒ `None`（调用方不显示）。
 pub fn damage_range_by_ratio(sk: &DamagePctFact) -> Option<String> {
+    // ADR-444 D4.2：协议实测可作主值 ⇒ 协议优先（估算副行只在 tooltip/明细）。
+    if let Some(observed) = sk.observed.filter(|v| *v > 0.0) {
+        if sk.observed_usable != Some(false) {
+            return Some(format!("实测{}", fmt_round(observed)));
+        }
+    }
     let max = num_or_zero(sk.max);
     if !(max > 0.0) {
         return None;
@@ -441,6 +456,12 @@ pub fn damage_range_by_ratio(sk: &DamagePctFact) -> Option<String> {
 /// hpMax 未知（≤0）⇒ 退回百分比显示（带 `%`）；区间未收窄（百分比差 > 0.5）⇒ 尾缀 `?`；
 /// 上界非正 ⇒ `None`。
 pub fn damage_range_by_hp_max(sk: &DamagePctFact, defender_hp_max: i64) -> Option<String> {
+    // ADR-444 D4.2：协议实测可作主值 ⇒ 协议优先（HUD 伤害 chips）。
+    if let Some(observed) = sk.observed.filter(|v| *v > 0.0) {
+        if sk.observed_usable != Some(false) {
+            return Some(format!("实测{}", fmt_round(observed)));
+        }
+    }
     let min_pct = num_or_zero(sk.min);
     let max_pct = num_or_zero(sk.max);
     if !(max_pct > 0.0) {
@@ -1017,6 +1038,26 @@ mod tests {
         // 上界非正 ⇒ None
         let bad = DamagePctFact { min: Some(0.0), max: Some(0.0), ..Default::default() };
         assert_eq!(damage_range_by_hp_max(&bad, 400), None);
+    }
+
+    /// ADR-444 D4.2：协议实测可作主值 ⇒ 两条折算口径都以实测为准；亡宠实测不作主值。
+    #[test]
+    fn observed_damage_overrides_estimate_when_usable() {
+        let sk = DamagePctFact {
+            min: Some(18.0),
+            max: Some(26.0),
+            most_likely: Some(100.0),
+            hp_pct: Some(25.0),
+            observed: Some(296.0),
+            observed_label: Some("实测 296（R3，对火神）".into()),
+            observed_usable: Some(true),
+            ..Default::default()
+        };
+        assert_eq!(damage_range_by_hp_max(&sk, 400).unwrap(), "实测296");
+        assert_eq!(damage_range_by_ratio(&sk).unwrap(), "实测296");
+        let dead = DamagePctFact { observed_usable: Some(false), ..sk.clone() };
+        assert_eq!(damage_range_by_hp_max(&dead, 400).unwrap(), "72~104?");
+        assert_eq!(damage_range_by_ratio(&dead).unwrap(), "72~104?");
     }
 
     // ── B4 · 配置五槽（权威：Android HudController 691-724）──

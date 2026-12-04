@@ -196,6 +196,56 @@ pub fn damage_reach_range_at(
     if lo == i32::MAX { (0, 0) } else { (lo, hi) }
 }
 
+/// ADR-445 D1：产生 `target` 伤害的**整数有效属性区间** `[lo, hi]`（二分）。
+///
+/// 这是「可辨识量」的直接表达：伤害 = `floor(stat × C)`（攻击侧）或
+/// `floor(N / stat)`（防御侧），对 stat 单调；因此区间 = 所有产生同一伤害的整数
+/// 有效属性值。格内分解（个体 × 性格 × 培养假设）只是对该区间做离散采样——
+/// 格解为空不代表观测无信息，区间仍然可报（协作者「全加生命」样本的正式出口）。
+///
+/// - `increasing`：攻击侧 true（伤害随属性非减），防御侧 false（非增）；
+/// - `stat_min..=stat_max`：搜索域（防御侧下限 ≥1，避免除零）；
+/// - `damage_of`：**必须**是引擎同一伤害函数（调用方用 `calculate_damage` 构造），
+///   本函数不另写浮点公式，避免 f32/floor 边界差 1。
+///
+/// 无解（该伤害在搜索域内不可达）⇒ `None`（不猜）。
+pub fn stat_interval_from_damage(
+    target: i32,
+    increasing: bool,
+    stat_min: i32,
+    stat_max: i32,
+    mut damage_of: impl FnMut(i32) -> i32,
+) -> Option<(i32, i32)> {
+    if target <= 0 || stat_min <= 0 || stat_max < stat_min {
+        return None;
+    }
+    let t = if increasing { target as i64 } else { -(target as i64) };
+    // 统一成「非减」比较：防御侧取负。
+    let mut g = |s: i32| -> i64 {
+        let d = damage_of(s) as i64;
+        if increasing { d } else { -d }
+    };
+    fn first_true(low: i32, high_exclusive: i32, mut pred: impl FnMut(i32) -> bool) -> i32 {
+        let mut lo = low;
+        let mut hi = high_exclusive;
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            if pred(mid) {
+                hi = mid;
+            } else {
+                lo = mid + 1;
+            }
+        }
+        lo
+    }
+    let ge = first_true(stat_min, stat_max + 1, |s| g(s) >= t);
+    if ge > stat_max || g(ge) != t {
+        return None;
+    }
+    let gt = first_true(ge, stat_max + 1, |s| g(s) > t);
+    Some((ge, gt - 1))
+}
+
 /// 观测相对模型可达区间的乘区证据分类（ADR-401 批A）。
 ///
 /// 背景：反解矛盾（观测落在模型可达区间外）不再只是「拒收留痕」——观测与模型的
@@ -836,5 +886,92 @@ mod tests {
         assert_eq!(explained.model_range, None);
         let unexplained = DamageObservation { observed: 133, model_range: Some((44, 69)) };
         assert_eq!(unexplained.model_range, Some((44, 69)));
+    }
+
+    /// ADR-445 D1：有效属性区间与「格内等值枚举」逐条等价（攻击侧）。
+    #[test]
+    fn stat_interval_matches_grid_enumeration_attacker() {
+        use crate::damage_core::{calculate_damage, calculate_pet_stats_at, SkillCategory};
+        use crate::stat_reverse::{direction_probe_nature, make_ivs, NatureDirection};
+        let base = enemy_base();
+        let cult = crate::cultivation::Cultivation::pvp();
+        let def_stats = my_pet_stats();
+        let skill = Skill::new("测试物攻", 80, SkillCategory::Physical);
+        let ctx = BattleContext::new(60, 0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, RoundingMode::Normal);
+        // 真值配置（5 星满培养）→ 观测伤害。
+        let nature = NatureModifier::new(Some(StatType::Attack), Some(StatType::Defense));
+        let ivs = IndividualValues::new(0, 60, 0, 0, 0, 0);
+        let true_stats = calculate_pet_stats(&base, &ivs, &nature, RoundingMode::Normal);
+        let observed = calculate_damage(&true_stats, &def_stats, &skill, &ctx).damage;
+        assert!(observed > 0);
+
+        let interval = stat_interval_from_damage(observed, true, 1, 4000, |s| {
+            let probe = PetStats::new(1, s, 1, 1, 1, 1);
+            calculate_damage(&probe, &def_stats, &skill, &ctx).damage
+        })
+        .expect("真值可达");
+        assert!(
+            interval.0 <= true_stats.attack && true_stats.attack <= interval.1,
+            "真值攻击 {} 应落在区间 {:?}",
+            true_stats.attack,
+            interval
+        );
+
+        // 格内每个配置：伤害等值 ⇔ 面板攻击 ∈ 区间。
+        let domain = crate::cultivation::effective_iv_domain(5, IV_MAX);
+        for direction in [
+            NatureDirection::Up,
+            NatureDirection::Neutral,
+            NatureDirection::Down,
+        ] {
+            let probe_nature = direction_probe_nature(StatType::Attack, direction);
+            for &iv in &domain {
+                let probe = calculate_pet_stats_at(
+                    &base,
+                    &make_ivs(StatType::Attack, iv),
+                    &probe_nature,
+                    cult,
+                    RoundingMode::Normal,
+                );
+                let dmg = calculate_damage(&probe, &def_stats, &skill, &ctx).damage;
+                let in_interval = interval.0 <= probe.attack && probe.attack <= interval.1;
+                assert_eq!(
+                    dmg == observed, in_interval,
+                    "dir {direction:?} iv {iv}: 攻击 {} 伤害 {dmg} vs 观测 {observed}，区间 {:?}",
+                    probe.attack, interval
+                );
+            }
+        }
+    }
+
+    /// ADR-445 D1：防御侧（单调递减）+ 不可达 ⇒ None + 单调性抽样。
+    #[test]
+    fn stat_interval_defender_side_and_unreachable() {
+        use crate::damage_core::{calculate_damage, SkillCategory};
+        let base = enemy_base();
+        let att_stats = my_pet_stats();
+        let skill = Skill::new("测试特攻", 70, SkillCategory::Magical);
+        let ctx = BattleContext::new(60, 0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, RoundingMode::Normal);
+        let damage_of = |s: i32| {
+            // 特攻技吃 magic_defense（PetStats 第 5 个参数）。
+            let probe = PetStats::new(1, 1, 1, 1, s, 1);
+            calculate_damage(&att_stats, &probe, &skill, &ctx).damage
+        };
+        // 单调不增（抽样）
+        let mut prev = i32::MAX;
+        for s in (1..400).step_by(7) {
+            let d = damage_of(s);
+            assert!(d <= prev, "防御侧应非增：s={s} d={d} prev={prev}");
+            prev = d;
+        }
+        let target = damage_of(180);
+        let interval = stat_interval_from_damage(target, false, 1, 4000, damage_of)
+            .expect("180 必然可达");
+        assert!(interval.0 <= 180 && 180 <= interval.1);
+        // 不可达：打出比任何属性都高的伤害
+        assert_eq!(
+            stat_interval_from_damage(999_999, false, 1, 4000, damage_of),
+            None
+        );
     }
 }

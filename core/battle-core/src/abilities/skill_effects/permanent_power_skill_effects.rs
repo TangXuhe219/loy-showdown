@@ -9,13 +9,12 @@
 //! 永久威力提升技能效果（阶段3.6 + 阶段3.9 永久型）。
 //!
 //! 对齐 Dart 冻结参考 `passive_power_skill_effects.dart`（光能聚集/吹火/山火/
-//! 过曝/迫近攻击/微型斥候/能量刃/落雷）与 `conditional_power_skill_effects.dart`
+//! 过曝/迫近攻击/微型斥候/能量刃）与 `conditional_power_skill_effects.dart`
 //! 的永久型部分（水波术/绵里藏针/齿轮扭矩）。
 //!
 //! 存储通道（对齐 Dart `skillOverrides`，Rust 以技能名为 key）：
 //! - `skill_overrides[name].power_delta`：线性累加（+20/+45/+90 等固定值）
 //! - `skill_overrides[name].power_multiplier`：指数累积（×2 翻倍，山火专用）
-//! - `skill_overrides[name].pending_entry_bonus`：落雷入场待结算标记
 //!
 //! 消费点：伤害计算的 [crate::models::pet_battle_state::PetBattleState::skill_power_delta] /
 //! [crate::models::pet_battle_state::PetBattleState::skill_power_multiplier]；
@@ -100,18 +99,10 @@ impl SkillEffect for NengLiangRenSkillEffect {
     }
 }
 
-/// 落雷（electric）— 入场时记录标记，下场时威力永久+40。
-///
-/// Dart 语义（passive_power_skill_effects.dart `LuoLeiSkillEffect`，
-/// 设计规则用户确认 2026-07-15）：
-/// - "入场→下场"算一次完整入场周期；入场当回合不叠加威力，下场时才叠加
-/// - onInitialEntry：设置 pendingEntryBonus = true（不叠加威力）
-/// - onSwitchOut：标记为 true 时清除并 powerDelta += 40
-/// - 阵亡下场不触发 onSwitchOut，标记随 skillOverrides 换人清空而消失
+/// 落雷（electric）— 每次入场时，本技能威力永久 +40。
 pub struct LuoLeiSkillEffect;
 
 impl SkillEffect for LuoLeiSkillEffect {
-    /// 入场时记录标记，不叠加威力。
     fn on_initial_entry(
         &self,
         ctx: &mut dyn EffectContext,
@@ -119,17 +110,7 @@ impl SkillEffect for LuoLeiSkillEffect {
         own_skill: &BattleSkillSpec,
         _entry_turn: i32,
     ) {
-        ctx.mark_skill_pending_entry_bonus(side_idx, &own_skill.name);
-    }
-
-    /// 下场时检查标记，若为 true 则叠加威力并清除标记。
-    fn on_switch_out(
-        &self,
-        ctx: &mut dyn EffectContext,
-        side_idx: usize,
-        own_skill: &BattleSkillSpec,
-    ) {
-        ctx.settle_skill_pending_entry_bonus(side_idx, &own_skill.name, 40);
+        ctx.add_skill_power_delta(side_idx, &own_skill.name, 40);
     }
 }
 
@@ -201,7 +182,10 @@ impl SkillEffect for ChiLunNiuJuSkillEffect {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::battle_engine::BattleEngine;
     use crate::engine::effect_context::EngineContext;
+    use crate::engine::switch_phase_resolver::SwitchPhaseResolver;
+    use crate::models::battle_action::BattleAction;
     use crate::models::battle_skill_spec::BattleSkillSpec;
     use crate::test_helpers::test_helpers::create_test_battle_state;
 
@@ -297,43 +281,45 @@ mod tests {
     }
 
     #[test]
-    fn test_luo_lei_settles_on_switch_out_only() {
+    fn test_luo_lei_gains_power_once_per_entry() {
         let own = make_skill("s1", "落雷", "electric");
         let mut state = create_test_battle_state();
+        let mut reserve = state.sides[0].pets[0].clone();
+        reserve.instance_id = 2;
+        reserve.spec.id = "reserve".into();
+        reserve.spec.skills = vec![own.clone()];
+        state.sides[0].pets.push(reserve);
         state.sides[0].pets[0].spec.skills = vec![own.clone()];
-        let effect = LuoLeiSkillEffect;
+        let engine = BattleEngine::new(None, None, |_, _| 1.0);
 
-        // 负例：未入场直接下场，无标记不叠加
-        {
-            let mut ctx = EngineContext::new_status(&mut state, 0);
-            effect.on_switch_out(&mut ctx, 0, &own);
-        }
-        assert_eq!(power_delta_of(&state, "落雷"), 0);
+        assert!(!engine.execute_pre_action(&mut state));
+        assert_eq!(state.sides[0].pets[0].skill_power_delta(&own), 40);
+        assert_eq!(state.sides[0].pets[1].skill_power_delta(&own), 0);
 
-        // 周期 1：入场（只标记不叠加威力）
-        {
-            let mut ctx = EngineContext::new_status(&mut state, 0);
-            effect.on_initial_entry(&mut ctx, 0, &own, 1);
-        }
-        assert_eq!(power_delta_of(&state, "落雷"), 0);
-        // 下场结算 +40；标记一次性，重复下场不再叠加
-        {
-            let mut ctx = EngineContext::new_status(&mut state, 0);
-            effect.on_switch_out(&mut ctx, 0, &own);
-            effect.on_switch_out(&mut ctx, 0, &own);
-        }
-        assert_eq!(power_delta_of(&state, "落雷"), 40);
+        state.turn = 2;
+        let switch_to_reserve = BattleAction::SwitchPet {
+            pet_index: 1,
+            use_resonance: false,
+        };
+        assert!(!SwitchPhaseResolver::resolve(
+            &mut state,
+            &engine,
+            &[switch_to_reserve, BattleAction::Wait],
+        ));
+        assert_eq!(state.sides[0].current_idx, 1);
+        assert_eq!(state.sides[0].pets[0].skill_power_delta(&own), 40);
+        assert_eq!(state.sides[0].pets[1].skill_power_delta(&own), 40);
 
-        // 周期 2：再入场再下场 → +40，合计 +80
-        {
-            let mut ctx = EngineContext::new_status(&mut state, 0);
-            effect.on_initial_entry(&mut ctx, 0, &own, 3);
-        }
-        {
-            let mut ctx = EngineContext::new_status(&mut state, 0);
-            effect.on_switch_out(&mut ctx, 0, &own);
-        }
-        assert_eq!(power_delta_of(&state, "落雷"), 80);
+        // 安可使用的瞬时离场和返场是在同一回合内完成。
+        assert!(!SwitchPhaseResolver::perform_instant_switch_out_and_in(
+            &mut state, &engine, 0,
+        ));
+        assert_eq!(state.sides[0].pets[1].skill_power_delta(&own), 80);
+
+        state.sides[0].pets[1].take_damage(100);
+        assert!(!engine.faint_handler.process_faints(&mut state, &[0]));
+        assert_eq!(state.sides[0].current_idx, 0);
+        assert_eq!(state.sides[0].pets[0].skill_power_delta(&own), 80);
     }
 
     #[test]

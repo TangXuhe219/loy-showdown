@@ -28,7 +28,7 @@ const overlay = read('../src/overlay/OverlayRoot.tsx');
 test('产出侧闸①：previews 走 derivationsAllowed 分流，且只拦 spectate', () => {
   assert.match(
     mirror,
-    /derivationsAllowed\(\)\s*\?\s*previewsFor\(snap\)\s*:\s*emptyPreviews\(\)/,
+    /derivationsAllowed\(\)\s*\?\s*previewsFor\(snap(?:,\s*cause)?\)\s*:\s*emptyPreviews\(\)/,
     'DTO 装配必须按 derivationsAllowed() 分流，不得无条件调用 previewsFor',
   );
   assert.match(

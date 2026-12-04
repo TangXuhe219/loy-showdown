@@ -206,7 +206,8 @@ export async function replayOneGame(
       if (
         cmd === 'assistant_panel_snapshot' || cmd === 'assistant_battle_truth_snapshot' ||
         cmd === 'manual_corrections_get' || cmd === 'load_assistant_own_identity' ||
-        cmd === 'assistant_battle_truth_vision_evidence'
+        cmd === 'assistant_battle_truth_vision_evidence' ||
+        cmd === 'assistant_battle_truth_vision_conflict'
       ) return null;
       throw new Error(`panel-replay: ${cmd} 本 tick 无答案`);
     };

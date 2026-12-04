@@ -21,6 +21,7 @@
  * ✅ 符合 L1-001（数据层独立）、L1-002（数据层收口）、L1-008（资源路径集中）
  */
 import { seedDataSource } from './seedDataSource';
+import { canonicalSkillGameId } from './skillNameFixes';
 import { PET_SPRITE_ASSET_MAP } from './petSpriteMap';
 import { PET_HEAD_ASSET_MAP } from './petHeadMap';
 import { PET_HEAD_BIG_ASSET_MAP } from './petHeadBigMap';
@@ -874,10 +875,22 @@ function mapForm(
           isEffectContainer: f.trait.is_effect_container ?? false,
         }
       : null,
-    skills: (f.skills ?? []).map((s) => ({
-      skillId: s.skill_id,
-      learnMethod: s.learn_method,
-    })),
+    // 2026-12-03（DBT-DATA-086）：学习面技能 id 单向收敛（旧 7999xxx → 协议 id），并按
+    // 「规范 id + 学习方式」去重——同一技能在旧/新两套 id 下各一条时（如振翅/过山车），
+    // picker 不再出现两个同名项；不同学习方式（level_up / skill_stone / bloodline）各自保留。
+    skills: (() => {
+      const seen = new Set<string>();
+      const out: PetSkillLink[] = [];
+      for (const s of f.skills ?? []) {
+        const skillId = canonicalSkillGameId(s.skill_id);
+        if (skillId <= 0) continue;
+        const key = `${skillId}|${s.learn_method}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({ skillId, learnMethod: s.learn_method });
+      }
+      return out;
+    })(),
     // 分支进化 / 首领特性名：由家族级推导后覆盖（loadPetCatalog），此处给默认值
     hasBranchEvolution: false,
     leaderForms: [],

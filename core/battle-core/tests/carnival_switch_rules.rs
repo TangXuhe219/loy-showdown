@@ -172,7 +172,8 @@ fn refresh_pending_switch_preserves_carnival_filter() {
         skip_new_pet_to_end: false,
         clears_stun_eligibility: false,
         choice: None,
-    });
+                    ..Default::default()
+                });
     let refreshed = state.refresh_pending_switch_alive_indices();
     assert_eq!(refreshed, Some(vec![0]), "刷新后候选应保持「只回持有者」");
     assert_eq!(state.pending_switch.as_ref().unwrap().alive_indices, vec![0]);
@@ -192,7 +193,8 @@ fn refresh_pending_switch_owner_dead_excludes_random() {
         skip_new_pet_to_end: false,
         clears_stun_eligibility: false,
         choice: None,
-    });
+                    ..Default::default()
+                });
     let refreshed = state.refresh_pending_switch_alive_indices();
     assert_eq!(refreshed, Some(vec![3, 4]));
 }

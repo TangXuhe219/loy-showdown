@@ -163,7 +163,7 @@ impl SwitchPhaseResolver {
             // 普通换人——最高频路径——漏派发；对齐 Dart switch_phase_resolver.dart:313，
             // 「瞳中倒影」等队友换出特性在此消费）
             ability_hooks.on_ally_switch_out(state, side_idx, old_idx, new_idx);
-            // 阶段3.6：被动监听技能下场钩子（落雷等下场时叠加威力+40 并清除标记）
+            // 阶段3.6：被动监听技能下场钩子
             engine.skill_effect_registry.invoke_switch_out(state, side_idx, old_idx);
         }
 
@@ -229,7 +229,7 @@ impl SwitchPhaseResolver {
         ability_hooks.on_switch_in(state, side_idx, new_idx, crate::abilities::r#trait::EntryType::Active);
         // 通知「对方场下精灵：敌方更换了精灵」（对齐 Dart switch_phase_resolver 同款调用）
         ability_hooks.notify_opponent_switch_in(state, side_idx);
-        // 阶段3.6：被动监听技能入场钩子（落雷等入场时重新记录 pendingEntryBonus 标记）
+        // 阶段3.6：被动监听技能入场钩子（落雷等在入场时叠加威力）
         engine.skill_effect_registry.invoke_initial_entry(state, side_idx, state.turn);
 
         // 5. 记录迸发入场回合
@@ -256,7 +256,7 @@ impl SwitchPhaseResolver {
     /// 由技能阶段步骤 9.6 消费 `pending_detached_switch_out` 后调用：
     /// - 禁足（switch_lock_turns > 0）→ 脱离失效（不设标记，精灵留在场上）
     /// - 下场钩子全派发（onSwitchOut / onOpponentSwitchOut / onAllySwitchOut /
-    ///   invokeSwitchOut——落雷下场叠加威力+40 并清 pendingEntryBonus）
+    ///   invokeSwitchOut）
     /// - 清非永久（可清异常状态 + clearTraitBuffs【保留 skillOverrides：
     ///   同一只精灵返场，永久技能累积不丢】+ clearDefaultBuffs）
     /// - **重设三个标记**（clearTraitBuffs 会把它们清掉，对齐 Dart 注释）：
@@ -331,7 +331,7 @@ impl SwitchPhaseResolver {
         let ability_hooks = engine.ability_hooks.as_ref();
         let current_idx = state.sides[side_idx].current_idx;
 
-        // 下场钩子（洁癖等换出特性 / 孤傲等对手响应 / 落雷等被动监听）
+        // 下场钩子（洁癖等换出特性 / 孤傲等对手响应 / 技能被动监听）
         ability_hooks.on_switch_out(state, side_idx, current_idx, current_idx);
         ability_hooks.on_opponent_switch_out(state, side_idx, current_idx, current_idx);
         // 队友换出通知（CORR-BATTLE-012 终扫补接，对齐 Dart
@@ -374,7 +374,7 @@ impl SwitchPhaseResolver {
         );
         // 记录迸发入场回合
         state.sides[side_idx].current_pet_mut().burst_entry_turn = state.turn;
-        // 被动监听技能入场钩子（落雷等重新记录 pendingEntryBonus）
+        // 被动监听技能入场钩子（落雷等在入场时叠加威力）
         engine
             .skill_effect_registry
             .invoke_initial_entry(state, side_idx, state.turn);

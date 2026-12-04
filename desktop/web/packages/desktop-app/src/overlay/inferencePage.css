@@ -692,3 +692,100 @@
 }
 .ip-bench-preview .warn { color: var(--ov-en); font-size: 9px; }
 .ip-bench-preview .note { color: var(--ov-ink3); font-size: 9px; }
+
+/* ★ ADR-451 D3：技能冷却中——整格灰显 + 剩余回合角标（引擎 skill_cooldowns 直出） */
+.ip-tile.ip-tile-cd {
+  opacity: 0.45;
+  filter: grayscale(0.85);
+}
+.ip-tile.ip-tile-cd .ip-tile-cd-badge {
+  position: absolute;
+  right: 2px;
+  top: 2px;
+  padding: 0 3px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.62);
+  color: #fff;
+  font-size: 8px;
+  line-height: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── ADR-456 P0：常驻「本回合结算」区（列头下、技能格上）────────────────
+   只消费主窗 Rust `battle_status_settlement` 的结果；颜色全部走 --ov-* 令牌。
+   两行以内：① HP + 天气 + 各状态层数/伤害 + 合计；② 冻结死线/免疫。 */
+.ip-settle {
+  flex-shrink: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 3px 6px;
+  border: 1px solid var(--ov-line);
+  border-radius: 7px;
+  background: var(--ov-panel2);
+}
+.ip-settle-empty {
+  color: var(--ov-ink3);
+  font-size: var(--ov-fs-micro);
+  font-weight: 600;
+}
+.ip-settle-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  min-width: 0;
+}
+.ip-settle-hp {
+  color: var(--ov-ink2);
+  font-size: var(--ov-fs-micro);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.ip-settle-weather {
+  color: var(--ov-my);
+  font-size: var(--ov-fs-micro);
+  font-weight: 600;
+}
+.ip-settle-none {
+  color: var(--ov-ink3);
+  font-size: var(--ov-fs-micro);
+}
+.ip-settle-chip {
+  color: var(--ov-ink2);
+  font-size: var(--ov-fs-micro);
+  white-space: nowrap;
+}
+.ip-settle-chip b {
+  color: var(--ov-ink);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.ip-settle-chip.poison,
+.ip-settle-chip.poisonMark { color: var(--ov-good); }
+.ip-settle-chip.burn { color: var(--ov-warn); }
+.ip-settle-chip.freeze { color: var(--ov-my); }
+.ip-settle-chip.freeze.over {
+  color: var(--ov-dmg-en-lethal);
+  font-weight: 700;
+}
+.ip-settle-chip.freeze-immune {
+  color: var(--ov-ink3);
+  border: 1px dashed var(--ov-line);
+  border-radius: 4px;
+  padding: 0 3px;
+}
+.ip-settle-chip.meteor { color: var(--ov-my); }
+.ip-settle-total {
+  margin-left: auto;
+  color: var(--ov-ink);
+  font-size: var(--ov-fs-micro);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.ip-tile-tag-status {
+  color: var(--ov-warn);
+  border-color: var(--ov-warn);
+}
+.ip-tile-settle-main { color: var(--ov-ink); }

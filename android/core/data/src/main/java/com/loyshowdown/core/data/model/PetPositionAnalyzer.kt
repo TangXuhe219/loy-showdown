@@ -77,6 +77,42 @@ enum class BallType(val label: String) {
     Prism("棱镜球");
 
     /**
+     * 跨端持久化键（与 Rust `BallType::key` / Web `BallTypeSelect` 同词表）。
+     *
+     * **禁止**再用 `name`（PascalCase）落库：Web/Rust 只认小写 camelCase；
+     * Android 旧数据 `Insulated` 在 Web 显示「未指定」、Rust 解析成 None（速度 +50 丢失）。
+     */
+    val key: String
+        get() = when (this) {
+            None -> "none"
+            Normal -> "normal"
+            Advanced -> "advanced"
+            King -> "king"
+            Beautiful -> "beautiful"
+            Thermo -> "thermo"
+            Photo -> "photo"
+            Net -> "net"
+            Insulated -> "insulated"
+            SandWashing -> "sandWashing"
+            Transform -> "transform"
+            DarkStar -> "darkStar"
+            Bellicose -> "bellicose"
+            LightCatching -> "lightCatching"
+            Prism -> "prism"
+        }
+
+    companion object {
+        /** 解析持久化键：canonical key 优先；兼容旧数据 PascalCase `name`；非法 → None。 */
+        fun fromKey(value: String?): BallType {
+            val v = value?.trim().orEmpty()
+            if (v.isEmpty()) return None
+            return entries.firstOrNull {
+                it.key.equals(v, ignoreCase = true) || it.name.equals(v, ignoreCase = true)
+            } ?: None
+        }
+    }
+
+    /**
      * 咕噜球入场效果描述（对齐 battle_core BallType.effectDescription）。
      *
      * 供"契约的形状"特性选择器等 UI 展示，格式组合为"$label：$effectDescription"
