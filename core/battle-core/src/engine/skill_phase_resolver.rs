@@ -742,7 +742,8 @@ impl SkillPhaseResolver {
                 skip_new_pet_to_end: opts_skip_new,
                 clears_stun_eligibility: opts_clears_stun,
                 choice: None,
-            });
+                    ..Default::default()
+                });
         }
     }
 

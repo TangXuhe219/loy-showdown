@@ -105,7 +105,10 @@ impl From<&str> for BallType {
     /// - null/空 → None
     /// - 非法值 → None（兜底，防止脏数据导致崩溃）
     fn from(value: &str) -> Self {
-        match value {
+        // 2026-12-03：Android 旧实现落库 `BallType.name`（PascalCase，如 Insulated），
+        // Web/Rust 词表为小写 camelCase ⇒ 旧数据被解析成 None（速度 +50 丢失）。
+        // 读边界大小写不敏感，兼容两代写入；canonical 写仍走 key() 小写。
+        match value.trim().to_ascii_lowercase().as_str() {
             "normal" => BallType::Normal,
             "advanced" => BallType::Advanced,
             "king" => BallType::King,
@@ -114,13 +117,32 @@ impl From<&str> for BallType {
             "photo" => BallType::Photo,
             "net" => BallType::Net,
             "insulated" => BallType::Insulated,
-            "sandWashing" => BallType::SandWashing,
+            "sandwashing" => BallType::SandWashing,
             "transform" => BallType::Transform,
-            "darkStar" => BallType::DarkStar,
+            "darkstar" => BallType::DarkStar,
             "bellicose" => BallType::Bellicose,
-            "lightCatching" => BallType::LightCatching,
+            "lightcatching" => BallType::LightCatching,
             "prism" => BallType::Prism,
             _ => BallType::None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::BallType;
+
+    /// 2026-12-03：Android 旧数据 PascalCase 必须仍能解析（否则旧队速度 +50 永久丢失）。
+    #[test]
+    fn parses_canonical_and_legacy_pascal_case() {
+        assert_eq!(BallType::from("insulated"), BallType::Insulated);
+        assert_eq!(BallType::from("Insulated"), BallType::Insulated);
+        assert_eq!(BallType::from("sandWashing"), BallType::SandWashing);
+        assert_eq!(BallType::from("SandWashing"), BallType::SandWashing);
+        assert_eq!(BallType::from("darkStar"), BallType::DarkStar);
+        assert_eq!(BallType::from("LightCatching"), BallType::LightCatching);
+        assert_eq!(BallType::from("none"), BallType::None);
+        assert_eq!(BallType::from(""), BallType::None);
+        assert_eq!(BallType::from("garbage"), BallType::None);
     }
 }

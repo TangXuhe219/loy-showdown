@@ -27,7 +27,7 @@ import { loadPetCatalog, petAvatarUrl, traitIconUrl, type PetFamily, type PetFor
 import { loadSkillCatalog, categoryLabels, skillIconUrl, type SkillEntry } from '../data/skillCatalog';
 import { fetchSkillFeedbackCounts } from '../api/skillFeedback';
 import SkillFeedbackSpontaneousDialog from '../components/SkillFeedbackSpontaneousDialog';
-import { ballLabelOf } from '../data/petBuildBalls';
+import { ballLabelOf, normalizeBallTypeKey } from '../data/petBuildBalls';
 import { loadTypeChart, type TypeChart } from '../data/typeChartCatalog';
 import { loadTermGlossaryEntries } from '../data/termGlossary';
 // 「传动」术语跳转按钮（弹窗标题行右侧图标按钮；非「传动」术语不渲染）
@@ -2350,7 +2350,7 @@ function ConfigTab({ petName, family, form, catalog }: {
       types: strList(snapshot.types),
       bloodlineType: typeof snapshot.bloodline_type === 'string' ? snapshot.bloodline_type : null,
       bloodlineElement: typeof snapshot.bloodline_element === 'string' ? snapshot.bloodline_element : null,
-      ballType: typeof snapshot.ball_type === 'string' && snapshot.ball_type ? snapshot.ball_type : null,
+      ballType: normalizeBallTypeKey(typeof snapshot.ball_type === 'string' ? snapshot.ball_type : null),
     };
   };
 

@@ -61,6 +61,11 @@ export interface OverlayAdvice {
     | 'skill_face_uncalibrated'
     | 'engine_desync'
     | 'decision_point_mismatch'
+    /**
+     * ★ ADR-450 D4：建议或合法动作集**缺决策点坐标**（不可比）——旧建议同样停发，
+     * 与 mismatch 同档但原因不同（不是「已推进」，而是「无法校验」）。
+     */
+    | 'decision_point_unknown'
     /** ★ ADR-423 D2：能力矩阵判定该模式/该场景不支持军师（如本地模拟无回合流）。 */
     | 'capability_unsupported'
     | null;

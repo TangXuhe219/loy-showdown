@@ -1150,6 +1150,14 @@ pub(crate) mod battle_session {
         /// ADR-401 批A：乘区证据账本（矛盾观测的 obs/模型 比值；**不参与属性解**，
         /// 证据与结论分离——重放/撤回信念时随 beliefs map 一起清空）。
         multiplier_evidence: damage_core::damage_reverse::MultiplierEvidence,
+        /// ADR-445 D5：不可比观测按原因计数（ADR-444 D4.3 的 reason 码）。
+        /// 用于实机量化「白名单是否把输入饿死」，不参与属性解。
+        not_comparable_by_reason: std::collections::BTreeMap<&'static str, u32>,
+        /// ADR-445 D5：影子评估——等级门放行后会 applied / contradiction 的条数。
+        /// 只计数与留痕（`shadow_last_range`），**不写主解集**。
+        shadow_applied: u32,
+        shadow_contradictions: u32,
+        shadow_last_range: Option<(i32, i32)>,
     }
 
     static SESSION: OnceLock<Mutex<Option<SessionState>>> = OnceLock::new();
@@ -1965,6 +1973,25 @@ pub(crate) mod battle_session {
             ),
         );
         obj.insert("finished".to_string(), serde_json::Value::Bool(sess.state.winner.is_some()));
+        // ADR-444 D3.2：第二侧 delay 队列（全局单槽 pending 的过渡实现；浮窗显示「等待换人（排队）」）。
+        if !sess.state.deferred_switch.is_empty() {
+            let deferred: Vec<serde_json::Value> = sess
+                .state
+                .deferred_switch
+                .iter()
+                .map(|d| {
+                    serde_json::json!({
+                        "side": if d.side_idx == 0 { "my" } else { "enemy" },
+                        "side_idx": d.side_idx,
+                        "deadSlot": d.dead_slot,
+                        "createdTurn": d.created_turn,
+                        "candidates": d.candidates,
+                        "deferred": true,
+                    })
+                })
+                .collect();
+            obj.insert("deferredSwitch".to_string(), serde_json::Value::Array(deferred));
+        }
         // 结构化事件（对齐 FFI finish_json.events 契约，kind 与 battle-server wire 同源）。
         // 此前 WASM 从不导出 events ⇒ Web 端结构化战报永不达、只能靠文本日志（审计 P1）。
         obj.insert(
@@ -2160,6 +2187,25 @@ pub(crate) mod battle_session {
             ),
         );
         obj.insert("finished".to_string(), serde_json::Value::Bool(sess.state.winner.is_some()));
+        // ADR-444 D3.2：第二侧 delay 队列（全局单槽 pending 的过渡实现；浮窗显示「等待换人（排队）」）。
+        if !sess.state.deferred_switch.is_empty() {
+            let deferred: Vec<serde_json::Value> = sess
+                .state
+                .deferred_switch
+                .iter()
+                .map(|d| {
+                    serde_json::json!({
+                        "side": if d.side_idx == 0 { "my" } else { "enemy" },
+                        "side_idx": d.side_idx,
+                        "deadSlot": d.dead_slot,
+                        "createdTurn": d.created_turn,
+                        "candidates": d.candidates,
+                        "deferred": true,
+                    })
+                })
+                .collect();
+            obj.insert("deferredSwitch".to_string(), serde_json::Value::Array(deferred));
+        }
         let pending = if let Some(req) = &sess.state.pending_switch {
             let side = &sess.state.sides[req.side_idx];
             let pet_name = side.current_pet().spec.name.clone();
@@ -2182,6 +2228,11 @@ pub(crate) mod battle_session {
                 "is_faint": req.is_faint,
                 "pet_name": pet_name,
                 "alive": alive,
+                // ADR-444 D3.2：pending 仲裁元数据 + 等待态标记。
+                "id": req.id,
+                "source": req.source,
+                "createdTurn": req.created_turn,
+                "waiting": req.choice.is_none(),
             })
         } else if sess.state.needs_skill_reselection {
             // 首领化授予额外技能（夺目）→ 技能重选暂停：
@@ -4395,6 +4446,7 @@ pub(crate) mod battle_session {
             Vec<damage_core::stat_reverse::StatCandidate>,
             String,
             damage_core::damage_reverse::DamageObservation,
+            Option<&'static str>,
         ),
         String,
     > {
@@ -4406,7 +4458,35 @@ pub(crate) mod battle_session {
             v,
             iv_max,
         )
-        .map(|r| (r.stat, r.candidates, r.diag, r.observation))
+        .map(|r| (r.stat, r.candidates, r.diag, r.observation, r.not_comparable))
+    }
+
+    /// ADR-445 D5：影子评估用——只放宽等级门（volatile/防御/连击等仍拒）。
+    fn observe_damage_candidates_shadow(
+        sess: &SessionState,
+        side: usize,
+        pet_slot: usize,
+        v: &serde_json::Value,
+        iv_max: i32,
+    ) -> Result<
+        (
+            damage_core::StatType,
+            Vec<damage_core::stat_reverse::StatCandidate>,
+            String,
+            damage_core::damage_reverse::DamageObservation,
+            Option<&'static str>,
+        ),
+        String,
+    > {
+        battle_core::belief_observation::observe_damage_candidates_ignoring_level_gate(
+            &sess.state,
+            &sess.engine,
+            side,
+            pet_slot,
+            v,
+            iv_max,
+        )
+        .map(|r| (r.stat, r.candidates, r.diag, r.observation, r.not_comparable))
     }
 
     /// 六维 total 观测通道（0x0102 素材）→ 逐维候选序列。
@@ -4554,13 +4634,16 @@ pub(crate) mod battle_session {
         // 候选计算（不可变借用）→ 落账（可变借用），避免同持
         // 2026-10-20（F-138④）：伤害通道的矛盾原因带「模型可达区间」自解释。
         let mut damage_diag = String::new();
+        // ADR-444 D4.3：不可比原因（非矛盾；只入展示账本，不冻结属性解）。
+        let mut damage_not_comparable: Option<&'static str> = None;
         // ADR-401 批A：正向模型无候选时携模型区间（乘区证据载体，仅矛盾落账用）。
         let mut damage_observation: Option<damage_core::damage_reverse::DamageObservation> = None;
         let candidates_result: Result<Vec<(damage_core::StatType, Vec<_>)>, String> =
             match event_type {
                 "damage" => observe_damage_candidates(sess, side, pet_slot, &v, iv_max)
-                    .map(|(stat, cands, diag, obs)| {
+                    .map(|(stat, cands, diag, obs, nc)| {
                         damage_diag = diag;
+                        damage_not_comparable = nc;
                         if cands.is_empty() {
                             damage_observation = Some(obs);
                         }
@@ -4572,10 +4655,58 @@ pub(crate) mod battle_session {
                 other => Err(format!("unknown type: {other}")),
             };
 
+        // ADR-445 D5：等级门被拒时先算影子候选（借用 sess 不可变；落账另起可变借用）。
+        let shadow_cands: Option<(
+            damage_core::StatType,
+            Vec<damage_core::stat_reverse::StatCandidate>,
+            damage_core::damage_reverse::DamageObservation,
+        )> = if damage_not_comparable == Some("level_stale") {
+            observe_damage_candidates_shadow(sess, side, pet_slot, &v, iv_max)
+                .ok()
+                .map(|(stat, cands, _diag, obs, _nc)| (stat, cands, obs))
+        } else {
+            None
+        };
         let belief = sess.enemy_beliefs.entry((side, pet_slot)).or_default();
         let extremes_now = |b: &EnemyBelief| b.solutions.as_ref().and_then(|s| belief_extremes_json(&base, s));
         match candidates_result {
             Ok(mut dims) => {
+                // ADR-444 D4.3：不可比观测 —— 不判矛盾、不冻结属性解，只回原因码。
+                if let Some(reason) = damage_not_comparable {
+                    *belief.not_comparable_by_reason.entry(reason).or_insert(0) += 1;
+                    // ADR-445 D5 影子：只回答「若等级门放行会怎样」，不写主解集。
+                    if let Some((stat, cands, obs)) = shadow_cands {
+                        if cands.is_empty() {
+                            belief.shadow_contradictions += 1;
+                            if let Some(range) = obs.model_range {
+                                belief.shadow_last_range = Some(range);
+                            }
+                        } else {
+                            let staged = match &belief.solutions {
+                                None => Some(
+                                    damage_core::damage_reverse::solutions_from_partial_observation(
+                                        stat, &cands, iv_max,
+                                    ),
+                                ),
+                                Some(sols) => Some(
+                                    damage_core::damage_reverse::filter_solutions_by_stat_candidates(
+                                        sols, stat, &cands,
+                                    ),
+                                ),
+                            };
+                            match staged {
+                                Some(s) if !s.is_empty() => belief.shadow_applied += 1,
+                                _ => belief.shadow_contradictions += 1,
+                            }
+                        }
+                    }
+                    belief.last_reason = format!("not_comparable({reason})");
+                    return observe_result_json(
+                        "not_comparable",
+                        reason,
+                        Some((belief, extremes_now(belief))),
+                    );
+                }
                 // 原子落账：任一维矛盾则整事件计矛盾（保留旧信念），不留半套
                 let mut staged = belief.solutions.clone();
                 let mut all_applied = true;
@@ -4659,7 +4790,7 @@ pub(crate) mod battle_session {
             return "{}".to_string();
         };
         let belief = sess.enemy_beliefs.get(&(side, pet_slot));
-        let (solutions, applied, contradictions, rejected, last_reason, evidence) = match belief {
+        let (solutions, applied, contradictions, rejected, last_reason, evidence, nc_counts, shadow) = match belief {
             Some(b) => (
                 b.solutions.as_ref(),
                 b.applied,
@@ -4667,8 +4798,10 @@ pub(crate) mod battle_session {
                 b.rejected,
                 b.last_reason.clone(),
                 Some(&b.multiplier_evidence),
+                Some(&b.not_comparable_by_reason),
+                Some((b.shadow_applied, b.shadow_contradictions, b.shadow_last_range)),
             ),
-            None => (None, 0, 0, 0, String::new(), None),
+            None => (None, 0, 0, 0, String::new(), None, None, None),
         };
         let extremes = solutions.and_then(|s| belief_extremes_json(&pet.spec.base_stats, s));
         // ADR-112 批：加点配置摘要（性格候选 + 逐维个体区间）随 summary 透出。
@@ -4686,6 +4819,16 @@ pub(crate) mod battle_session {
             "last_reason": last_reason,
             "extremes": extremes,
             "configs": configs,
+            // ADR-445 D5：不可比分原因计数（空的旧会话 ⇒ 空对象，消费端按无降级）。
+            "not_comparable": nc_counts.cloned().unwrap_or_default(),
+            // ADR-445 D5：影子评估（等级门放行后的假想 applied/contradiction）。
+            "shadow": shadow
+                .map(|(a, c, r)| serde_json::json!({
+                    "would_apply": a,
+                    "would_contradict": c,
+                    "last_range": r,
+                }))
+                .unwrap_or_else(|| serde_json::json!({})),
         });
         // ADR-401 批A：乘区证据（矛盾观测的 obs/模型 比值 + 分侧中位）。空 ⇒ 不补键
         // （旧 wasm 产物同形，消费端按「无乘区证据」降级）。**只读证据，不改信念解**。
@@ -4994,7 +5137,12 @@ fn apply_protocol_truth_in(sess: &mut battle_session::SessionState, v: &serde_js
             .pending_switch
             .as_ref()
             .is_some_and(|r| r.side_idx == i && r.choice.is_none())
+            || sess.state.deferred_switch.iter().any(|d| d.side_idx == i)
     });
+    // ADR-444 D3：本拍各侧是否有阵亡转换（逐侧；决定 pending 创建与恢复跳过）。
+    let mut just_fainted_sides = [false; 2];
+    // ADR-444 D3.1：协议换入观测（old 亡 → new 活）延后到侧循环外，走显式 faint 换人单点。
+    let mut protocol_switch_apply: Vec<(usize, usize, usize)> = Vec::new();
     // ADR-338：协议等级真值写入计数（state.f91 → level_truth）。
     let mut level_truth_set = 0usize;
     let initial_lives = sess.initial_lives;
@@ -5170,6 +5318,7 @@ fn apply_protocol_truth_in(sess: &mut battle_session::SessionState, v: &serde_js
                         pet.current_hp = 0;
                         pet.faint_accounted = true;
                         just_fainted_this_payload = true;
+                        just_fainted_sides[side_idx] = true;
                     } else {
                         pet.fainted = false;
                         pet.faint_accounted = false;
@@ -5372,7 +5521,19 @@ fn apply_protocol_truth_in(sess: &mut battle_session::SessionState, v: &serde_js
             // 引擎出战 == 卡面；「0 血僵尸」根因是**旧名残留**（lastCast 滞后），已由 TS
             // 侧「阵亡即清 lastCast/override」根治，不在此处用死宠守卫打补丁）。
             if own.current_idx != idx {
-                own.current_idx = idx;
+                // ADR-444 D3.1：old 是亡宠、new 存活 ⇒ 走协议换人单点（入场钩子只触发一次）；
+                // 延后到侧循环外执行（侧循环持有 split 借用，不能同时借整个 state）。
+                let old_was_fainted = own
+                    .pets
+                    .get(own.current_idx)
+                    .map(|p| p.fainted)
+                    .unwrap_or(false);
+                let new_alive = own.pets.get(idx).map(|p| !p.fainted).unwrap_or(false);
+                if old_was_fainted && new_alive {
+                    protocol_switch_apply.push((side_idx, own.current_idx, idx));
+                } else {
+                    own.current_idx = idx;
+                }
             }
         }
         // ★ ADR-442（2026-12-01 实机 T4–T10「军师无合法动作 / 薄预估全空」定因）：
@@ -5389,7 +5550,7 @@ fn apply_protocol_truth_in(sess: &mut battle_session::SessionState, v: &serde_js
             .get(own.current_idx)
             .map(|p| p.fainted || p.is_placeholder)
             .unwrap_or(true);
-        if current_dead && !pending_sides[side_idx] && !just_fainted_this_payload {
+        if current_dead && !pending_sides[side_idx] && !just_fainted_sides[side_idx] {
             if let Some(idx) = own.pets.iter().position(|p| !p.fainted && !p.is_placeholder) {
                 if own.current_idx != idx {
                     let prev = own.current_idx;
@@ -5404,6 +5565,33 @@ fn apply_protocol_truth_in(sess: &mut battle_session::SessionState, v: &serde_js
             }
         }
     }
+    // ADR-444 D3：先应用协议换入观测（显式 old/new，解决该侧既有 pending），
+    // 再为「本拍阵亡且尚未观测到换入」的侧创建 protocol pending（在 ADR-442 恢复
+    // 之后，本拍恢复已按 just_fainted_sides 跳过），最后提升另一侧 deferred。
+    // 顺序理由：同帧「阵亡 + 换入」时若先建 pending 又立刻被换入解决，会白造一次
+    // pending（日志噪声 + 驱动层多一拍等待）。
+    for (side, old_idx, new_idx) in protocol_switch_apply {
+        if let Err(e) = battle_core::protocol_switch::apply_protocol_switch(
+            &mut sess.state,
+            &sess.engine,
+            side,
+            old_idx,
+            new_idx,
+        ) {
+            sess.state.add_log(format!(
+                "[ADR-444] 协议换入应用失败 side={side} old={old_idx} new={new_idx}：{e}（回落直接切位）"
+            ));
+            if let Some(s) = sess.state.sides.get_mut(side) {
+                s.current_idx = new_idx;
+            }
+        }
+    }
+    for side in 0..2 {
+        if just_fainted_sides[side] {
+            battle_core::protocol_switch::apply_protocol_death_switch(&mut sess.state, side);
+        }
+    }
+    battle_core::protocol_switch::promote_deferred_switch(&mut sess.state);
     // 2026-10-18：胜负态按协议真值回正——影子仿真自死会置 `winner`（引擎冻结根因：
     // 实机 R17 起恒 17 回合）。双方仍有存活宠 ⇒ **清 winner**（协议仍在打）；一侧全灭
     // ⇒ 置该侧为胜（与结算语义一致；权威结算仍由 battle_settle 决定，ADR-132 §2）。
@@ -6368,6 +6556,19 @@ fn current_snapshot_in(sess: &battle_session::SessionState) -> Option<String> {
     Some(battle_session::finish_json(sess))
 }
 
+/// ADR-452 D10：**无状态**先手规则查询（天气键 → `normal` / `reversed`）。
+///
+/// 不依赖对局会话（引擎关闭/未播种时仍可判天气规则修正）；未知/未建模天气键返回
+/// `unknown`（调用方诚实降级，不静默当 normal）。与 `state_json.first_move_rule` 同源
+/// （`Weather::first_move_rule`，L1-016）。
+#[wasm_bindgen]
+pub fn battle_rule_first_move(weather_key: &str) -> String {
+    match battle_core::models::battle_state::Weather::from_key(weather_key) {
+        Some(w) => w.first_move_rule().to_string(),
+        None => "unknown".to_string(),
+    }
+}
+
 /// 监督台 C 段（设计稿 §2.2 · 2026-10-08）：读引擎推演的**场面字段状态**——
 /// 天气(+剩余回合) / 双方每只精灵的冻结层数·能量·印记 / 队伍 pos/neg 印记。
 /// 只读纯查询（wasm/FFI 对称，L1-012）；推演值 ≠ 游戏内精确值，监督台标「引擎⚙」
@@ -6429,6 +6630,17 @@ fn read_field_state_in(sess: &battle_session::SessionState) -> Option<String> {
                     "buffChips": buff_chips,
                     "fainted": p.fainted,
                     "placeholder": p.is_placeholder,
+                    // ADR-451 D3：技能剩余冷却（引擎 `skill_cooldowns` 直出，键=技能名；
+                    // 只带 >0 项，空表 = 无冷却）。消费端据此灰显，不本地推断。
+                    "cooldowns": p.skill_cooldowns.iter()
+                        .filter(|(_, v)| **v > 0)
+                        .map(|(k, v)| (k.clone(), *v))
+                        .collect::<std::collections::BTreeMap<_, _>>(),
+                    // 静态面板 CD（技能表 `self_cooldown`；0 = 无；用于「冷却上限」展示）。
+                    "selfCooldowns": p.spec.skills.iter()
+                        .filter(|s| s.self_cooldown > 0)
+                        .map(|s| (s.name.clone(), s.self_cooldown))
+                        .collect::<std::collections::BTreeMap<_, _>>(),
                 })
             }).collect::<Vec<_>>(),
         })
@@ -6517,6 +6729,44 @@ fn poison_probe_in(
         })
         .to_string(),
     )
+}
+
+/// ADR-456 P0：状态结算预览（只读）。
+///
+/// 给定某侧当前在场精灵 + 显式状态层数（协议真值覆盖），返回本回合末
+/// DoT 逐项伤害 / 合计 / 冻结死线 / 雪天 +2 / 免疫来源。**不写回任何状态**
+///（ADR-452 E 层）。`stacks_json` 为 `StatusStacksInput`（camelCase，字段可缺省）；
+/// 坏 JSON ⇒ `{"ok":false,"reason":"bad_stacks_json"}`（不 panic）。无会话 ⇒ None。
+///
+/// 实现单点 = `battle_core::status_preview::preview_status_settlement`
+///（公式复用引擎回合末 tick 单点，预览侧不复制公式）。
+#[wasm_bindgen]
+pub fn battle_status_settlement(side: &str, stacks_json: Option<String>) -> Option<String> {
+    let guard = battle_session::session_lock();
+    status_settlement_in(guard.as_ref()?, side, stacks_json.as_deref())
+}
+
+/// 状态结算预览（ADR-329 1b 显式入参；只读）。
+fn status_settlement_in(
+    sess: &battle_session::SessionState,
+    side: &str,
+    stacks_json: Option<&str>,
+) -> Option<String> {
+    let st = &sess.state;
+    let home = st.home_side_idx.unwrap_or(0).min(1);
+    let side_idx = if side == "enemy" { 1 - home } else { home };
+    let input = match stacks_json {
+        Some(raw) => match serde_json::from_str::<battle_core::status_preview::StatusStacksInput>(
+            raw,
+        ) {
+            Ok(value) => Some(value),
+            Err(_) => return Some(r#"{"ok":false,"reason":"bad_stacks_json"}"#.to_string()),
+        },
+        None => None,
+    };
+    let preview =
+        battle_core::status_preview::preview_status_settlement(st, &sess.engine, side_idx, input);
+    serde_json::to_string(&preview).ok()
 }
 
 /// 2026-10-19（用户口径）：**传动/号位面板**探针（含替补）。
@@ -8745,6 +8995,29 @@ mod tests {
         let _ = battle_session::end();
     }
 
+    /// ADR-445 D5：不可比观测按原因计数（不判矛盾、不冻结），summary 可见。
+    #[test]
+    fn belief_not_comparable_counters_are_visible() {
+        let _guard = test_session_lock();
+        let _ = battle_session::end();
+        let (snap, _) = belief_test_snap();
+        battle_session::start(&snap, "Free", None).expect("开局成功");
+
+        // 可整除的多段（hit_count=3）⇒ 分类为 not_comparable(multi_hit)，不是 rejected。
+        let ev = r#"{"type":"damage","side":1,"pet_slot":0,"direction":"attacker","skill_name":"水刃","observed_damage":99,"hit_count":3}"#;
+        let r: serde_json::Value = serde_json::from_str(&battle_session::observe_enemy_event(ev)).unwrap();
+        assert_eq!(r["status"], "not_comparable", "多段应进不可比而非拒收: {r}");
+        assert_eq!(r["reason"], "multi_hit");
+
+        let s: serde_json::Value =
+            serde_json::from_str(&battle_session::enemy_belief_summary(1, 0)).unwrap();
+        assert_eq!(s["not_comparable"]["multi_hit"].as_i64().unwrap(), 1, "{s}");
+        assert_eq!(s["applied"].as_i64().unwrap(), 0, "不可比不落账");
+        assert_eq!(s["contradictions"].as_i64().unwrap(), 0, "不可比不计矛盾");
+        assert!(s["shadow"].is_object(), "影子块恒存在（无等级拒收时为空对象）: {s}");
+        let _ = battle_session::end();
+    }
+
     /// 新对局边界：信念随会话复位（禁跨局残留，ADR-094 Reset 同语义）。
     #[test]
     fn belief_resets_on_new_session() {
@@ -9011,6 +9284,17 @@ mod tests {
         assert_eq!(st2["weather"], "dreamland", "写回后天气: {st2}");
         assert_eq!(st2["first_move_rule"], "reversed", "梦境 ⇒ reversed: {st2}");
         let _ = battle_session::end();
+    }
+
+    /// ADR-452 D10：无状态先手规则导出（不依赖会话；未知键 = unknown）。
+    #[test]
+    fn rule_first_move_is_stateless_and_unknown_safe() {
+        assert_eq!(battle_rule_first_move("dreamland"), "reversed");
+        assert_eq!(battle_rule_first_move("Dreamland"), "reversed");
+        assert_eq!(battle_rule_first_move("rain"), "normal");
+        assert_eq!(battle_rule_first_move("none"), "normal");
+        assert_eq!(battle_rule_first_move(""), "normal");
+        assert_eq!(battle_rule_first_move("fog"), "unknown");
     }
 
     // ── ADR-329 1b-2：显式会话句柄（与 core/ffi FfiBattleSessionHandle 对称）─────

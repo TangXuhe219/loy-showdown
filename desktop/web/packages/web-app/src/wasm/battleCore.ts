@@ -107,12 +107,16 @@ interface BattleWasmExports {
   battle_legal_actions_json?: (sideIdx: number) => string;
   /** 监督台 C 段：引擎场面字段状态 JSON（weather/freeze/energy/marks；无会话 → null） */
   battle_read_field_state?: () => string | null | undefined;
+  /** ADR-452 D10：无状态先手规则查询（天气键 → normal/reversed/unknown；不依赖会话） */
+  battle_rule_first_move?: (weatherKey: string) => string;
   /** ADR-264 D3：契约指纹（FFI/WASM 同源；旧产物无此导出 ⇒ undefined）。 */
   contract_hash?: () => string;
   /** ADR-141 / ADR-264 D4：安装先验包（`prior_bundle/v1`）；返回安装序号。 */
   install_prior_bundle?: (json: string) => number;
   /** 2026-10-19：回合末毒伤 → 毒层反推探针（引擎公式；无会话 → null） */
   battle_poison_probe?: (side: string, damage: number) => string | null | undefined;
+  /** ADR-456：本回合末状态结算预览（只读；无会话/旧产物 → null） */
+  battle_status_settlement?: (side: string, stacksJson?: string) => string | null | undefined;
   /** 2026-10-19：传动/号位面板探针（含替补；无会话 → null） */
   battle_skill_board?: (side: string, petIdx: number) => string | null | undefined;
   /** ADR-383：替补入场预估（只读克隆；无会话/旧产物 → undefined） */
@@ -410,6 +414,14 @@ export interface BattlePendingSwitchView {
   pet_name: string;
   /** 可换替补索引（存活且非当前出战） */
   alive: number[];
+  /** ADR-444 D3.2：pending 唯一 id（protocol pending >0；旧载荷缺省 = legacy）。 */
+  id?: number;
+  /** ADR-444 D3.2：来源（protocol_truth/faint/auto_switch/force_switch/lineup_unrevealed）。 */
+  source?: string;
+  /** ADR-444 D3.2：创建时引擎 turn（skip_to_end 判定）。 */
+  createdTurn?: number;
+  /** ADR-444 D3.2：未选择（等待换人）；protocol pending 时驱动层不得自动选 alive[0]。 */
+  waiting?: boolean;
 }
 
 /** 暂停-恢复请求（夺目首领化授予额外技能，等待玩家重新选择本回合技能）。 */
@@ -449,6 +461,11 @@ export type BattlePendingView =
 export interface BattleSnapshot {
   turn: number;
   natural_round: number;
+  /**
+   * ★ ADR-444 D5.1：伤害预估上下文内容哈希（Rust `damage_context_hash`）。
+   * 旧 wasm 产物缺省 ⇒ 前端回落到对象引用缓存（兼容）。
+   */
+  damage_context_hash?: number;
   weather: string;
   weather_turns: number;
   home_side_idx: number | null;
@@ -1404,6 +1421,95 @@ export function battleLegalActions(sideIdx: number): LegalActionView[] {
   return battleLegalActionsEnvelope(sideIdx).actions;
 }
 
+/** 愿力冲击呈现视图（wasm `wish_strike_view` 的 JSON，字段 snake_case 直出）。 */
+export interface WishStrikeView {
+  side: number;
+  available: boolean;
+  reason?: string;
+  index?: number;
+  name?: string;
+  power?: number;
+  energy_cost?: number;
+  type?: string;
+  category?: string;
+  carried?: string;
+  element_source?: string;
+  excluded_reason?: string | null;
+  usable?: boolean | null;
+  /** ★ ADR-451 修正：共鸣剩余次数/冷却（引擎直出；usable 未知时 null ⇒ 不灰显不隐藏）。 */
+  resonance_uses_left?: number | null;
+  resonance_cooldown?: number | null;
+  assumed?: boolean;
+  damage?: number;
+  hp_percent?: number;
+  hp_percent_min?: number;
+  hp_percent_max?: number;
+  counter_damage?: number;
+  counter_hp_percent?: number;
+  counter_hp_percent_min?: number;
+  counter_hp_percent_max?: number;
+  counter_condition?: string;
+}
+
+/**
+ * 愿力冲击呈现视图（ADR-313 D1~D4 · ADR-451 D2）。
+ *
+ * 引擎单一实现：血脉系别 + 共鸣归属 + 两条伤害曲线（未应对/应对成功）全部由
+ * `boundary-common::wish_strike::view` 产出；本函数只做 wasm 调用与 JSON 解析。
+ * `confirmed=true` = 我方确证通道（传血脉/共鸣）；`false` = 敌方威胁投影（不读敌方血脉）。
+ * WASM 未就绪 / 无会话 / 解析失败 ⇒ null（调用方显式降级，不猜）。
+ */
+export function battleWishStrikeView(
+  sideIdx: number,
+  confirmed: boolean,
+  inputs: {
+    bloodElement?: string | null;
+    resonance?: string | null;
+    evolutionObserved?: boolean;
+    healObserved?: boolean;
+    observedElement?: string | null;
+    tieSeed?: number;
+  } = {},
+): WishStrikeView | null {
+  try {
+    const fn = (requireWasm() as unknown as {
+      battle_wish_strike_view?: (s: number, c: boolean, j: string) => string;
+    }).battle_wish_strike_view;
+    if (!fn) return null;
+    const payload = JSON.stringify({
+      bloodElement: inputs.bloodElement ?? null,
+      resonance: inputs.resonance ?? null,
+      evolutionObserved: inputs.evolutionObserved === true,
+      healObserved: inputs.healObserved === true,
+      observedElement: inputs.observedElement ?? null,
+      tieSeed: typeof inputs.tieSeed === 'number' ? inputs.tieSeed : 0,
+    });
+    const raw = fn(sideIdx, confirmed, payload);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as WishStrikeView;
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * ADR-452 D10：先手规则（天气层）单点查询——`normal` / `reversed` / `unknown`。
+ *
+ * 纯规则、**不依赖对局会话**（引擎关闭/未播种时仍可判天气反转，记牌器独立性）。
+ * 旧 wasm 产物无该导出 ⇒ `unknown`（诚实降级，禁止调用方自行硬编码天气规则）。
+ */
+export function battleRuleFirstMove(weatherKey: string): 'normal' | 'reversed' | 'unknown' {
+  try {
+    const fn = requireWasm().battle_rule_first_move;
+    if (!fn) return 'unknown';
+    const raw = fn(weatherKey ?? '');
+    return raw === 'normal' || raw === 'reversed' ? raw : 'unknown';
+  } catch {
+    return 'unknown';
+  }
+}
+
 /**
  * 监督台 C 段（设计稿 §2.2 · 2026-10-08）：读引擎推演的场面字段状态 JSON
  * （`{turn, weather, weatherTurns, sides[2]:{currentIdx, marks, pets[]}}`，pets 含
@@ -1453,6 +1559,25 @@ export function battlePoisonProbe(side: 'my' | 'enemy', damage: number): string 
     const fn = requireWasm().battle_poison_probe;
     if (!fn) return null;
     const raw = fn(side, damage);
+    return typeof raw === 'string' && raw.length > 0 ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * ADR-456：本回合末状态结算预览（只读；毒印/中毒/寄生/灼烧逐项 + 冻结死线
+ * + 雪天 +2 + 免疫来源）。`stacksJson` = 协议真值覆盖（缺省用引擎账）。
+ * 无会话/旧产物 → null（界面显示不可用，不编数字）。
+ */
+export function battleStatusSettlement(
+  side: 'my' | 'enemy',
+  stacksJson?: string,
+): string | null {
+  try {
+    const fn = requireWasm().battle_status_settlement;
+    if (!fn) return null;
+    const raw = fn(side, stacksJson);
     return typeof raw === 'string' && raw.length > 0 ? raw : null;
   } catch {
     return null;
@@ -2080,6 +2205,31 @@ export interface SkillVariantsPreview {
     hp_percent_min: number;
     hp_percent_max: number;
   }>;
+}
+
+/**
+ * ★ 2026-12-02（用户新功能）：防御技能格 → 对方攻击技「被此防御技挡下」的伤害范围。
+ *
+ * 由主窗用 `battle_preview_skill_variants` 逐条对方攻击技演算（`after_defense` 单条），
+ * 前端不做任何乘算。`hp_percent_*` 以**防御方最大 HP** 为分母（引擎口径）。
+ * 形状与 `SkillVariantsPreview` 不同 ⇒ 浮窗按 `defense_skill` 键存在与否分流渲染。
+ */
+export interface DefenseScenarioRow {
+  /** 对方攻击技名。 */
+  name: string;
+  /** 防御技减伤比例 0~1（引擎回执原样）。 */
+  reduction: number;
+  damage: number;
+  hp_percent: number;
+  hp_percent_min: number;
+  hp_percent_max: number;
+}
+
+export interface DefenseScenarioPreview {
+  ok: true;
+  defense_skill: string;
+  reduction: number;
+  rows: DefenseScenarioRow[];
 }
 
 /**

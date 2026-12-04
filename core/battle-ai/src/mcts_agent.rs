@@ -2314,7 +2314,8 @@ mod tests {
             skip_new_pet_to_end: true,
             clears_stun_eligibility: false,
             choice: None,
-        });
+                    ..Default::default()
+                });
         let pair = (
             BattleAction::UseSkill { skill_index: 0, use_resonance: false, skill_choice: None },
             BattleAction::UseSkill { skill_index: 0, use_resonance: false, skill_choice: None },

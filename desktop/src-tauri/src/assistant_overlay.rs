@@ -2483,6 +2483,68 @@ pub async fn assistant_diag_log(
     Ok(())
 }
 
+// ── ADR-449 D4：WebView 就绪自检（白屏可观测化） ──
+
+/// 主窗是否上报过「前端已执行」（前端入口挂载时调 `assistant_webview_ready`）。
+static WEBVIEW_READY_MAIN: AtomicBool = AtomicBool::new(false);
+/// 浮窗是否上报过「前端已执行」。
+static WEBVIEW_READY_OVERLAY: AtomicBool = AtomicBool::new(false);
+
+/// 前端入口就绪上报（只写状态与 trace，不承载业务）。
+///
+/// 为什么需要：WebView 导航失败时停在 `about:blank`，Rust 侧没有直接读 URL 的稳定 API
+/// （Tauri 抽象不暴露 ICoreWebView2::get_Source）；前端能执行 ⇒ 一定不是 blank。
+/// 15s 自检据此判定白屏并留痕 + reload 一次（ADR-449 D4）。
+#[tauri::command]
+pub async fn assistant_webview_ready(label: String) {
+    match label.as_str() {
+        "main" => WEBVIEW_READY_MAIN.store(true, Ordering::SeqCst),
+        "overlay" => WEBVIEW_READY_OVERLAY.store(true, Ordering::SeqCst),
+        _ => {}
+    }
+    crate::exit_trace::trace_kv("webview_ready", &[("label", label.clone())]);
+    log::info!(target: "loy::assistant", "[webview-audit] 前端就绪：label={label}");
+}
+
+/// ADR-449 D2：前端触发的退出入口（应用内更新安装）arm 退出守护。
+///
+/// 背景：`update.downloadAndInstall` 在 Windows 上「拉起安装器后进程退出」，退出发生在
+/// updater 插件内部，不经过 tray/close_behavior 入口；采集卡内核时同样会僵尸。
+/// 前端在调用安装前先 invoke 本命令（只 arm，不改 updater 行为）。
+#[tauri::command]
+pub async fn assistant_arm_exit_guard(source: String) {
+    crate::exit_guard::arm(if source.trim().is_empty() { "frontend" } else { source.trim() });
+}
+
+/// 启动 15s 自检：未上报就绪的窗口 ⇒ trace + WARN + 触发一次 `location.reload()`。
+///
+/// 边界：只做一次（不循环重载，避免坏包反复刷）；只 reload 不退出（用户仍可看日志）。
+pub fn spawn_webview_readiness_audit(app: tauri::AppHandle) {
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(15));
+        let checks = [
+            ("main", WEBVIEW_READY_MAIN.load(Ordering::SeqCst)),
+            ("overlay", WEBVIEW_READY_OVERLAY.load(Ordering::SeqCst)),
+        ];
+        for (label, ready) in checks {
+            crate::exit_trace::trace_kv(
+                "webview_audit",
+                &[("label", label.to_string()), ("ready", ready.to_string())],
+            );
+            if ready {
+                continue;
+            }
+            log::warn!(
+                target: "loy::assistant",
+                "[webview-audit] label={label} 15s 未上报就绪 ⇒ 疑似 about:blank/白屏，触发一次 reload（ADR-449 D4）"
+            );
+            if let Some(w) = app.get_webview_window(label) {
+                let _ = w.eval("location.reload()");
+            }
+        }
+    });
+}
+
 /// 2026-10-18 用户口径：浮窗「🐞报错」快照 → 独立文件。
 ///
 /// 背景：用户看到「应该显示却没显示」时需要把**当下这点**的面板显示态 + 回合动作 +

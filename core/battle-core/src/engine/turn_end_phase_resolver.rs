@@ -7,6 +7,44 @@ use crate::models::team_mark::MarkType;
 
 use super::battle_engine::BattleEngine;
 
+/// 中毒 / 中毒印记单次 tick 伤害（**公式单点**，ADR-456 P0）。
+///
+/// `base = floor(maxHp × 3% × 层数)`；`damage = floor(base × 属性克制 × 受方减免)`。
+/// 毒印与中毒各自独立按本方层数调用（次数由 `1 + get_poison_tick_extra_count` 控制）。
+/// 状态结算预览（`crate::status_preview`）复用本函数，禁止另写一份公式。
+pub(crate) fn poison_tick_damage(
+    max_hp: i32,
+    stacks: i32,
+    type_modifier: f64,
+    incoming_modifier: f64,
+) -> i32 {
+    let base = (max_hp as f64 * 0.03 * stacks as f64).floor() as i32;
+    (base as f64 * type_modifier * incoming_modifier).floor() as i32
+}
+
+/// 灼烧单次 tick 伤害（**公式单点**，ADR-456 P0）。
+///
+/// `base = floor(maxHp × 2% × 层数)`；`damage = round(base × 属性克制 × 受方减免)`
+/// （灼烧末次取整为四舍五入，与毒/寄生的向下取整不同，保持既有行为）。
+pub(crate) fn burn_tick_damage(
+    max_hp: i32,
+    stacks: i32,
+    type_modifier: f64,
+    incoming_modifier: f64,
+) -> i32 {
+    let base = (max_hp as f64 * 0.02 * stacks as f64).floor() as i32;
+    (base as f64 * type_modifier * incoming_modifier).round() as i32
+}
+
+/// 寄生单次 tick 伤害（**公式单点**，ADR-456 P0）。
+///
+/// `base = floor(maxHp × 2% × 层数)`；`damage = floor(base × 受方减免)`。
+/// 寄生**不参与**属性克制（现有实现即如此），仅按受方减免结算。
+pub(crate) fn parasite_tick_damage(max_hp: i32, stacks: i32, incoming_modifier: f64) -> i32 {
+    let base = (max_hp as f64 * 0.02 * stacks as f64).floor() as i32;
+    (base as f64 * incoming_modifier).floor() as i32
+}
+
 /// 回合末阶段解析器（2.5）。
 ///
 /// 负责：
@@ -403,11 +441,10 @@ impl TurnEndPhaseResolver {
                 }
                 let (damage, type_modifier, modifier) = {
                     let pet = state.sides[side_idx].current_pet();
-                    let base = (pet.max_hp as f64 * 0.03 * mark_stacks as f64).floor() as i32;
                     let type_modifier = (engine.type_resolver)("poison", &pet.spec.types);
                     let modifier = engine.ability_hooks.get_incoming_damage_modifier(
                         state, side_idx, "poison", DamageSource::StatusTick, 0);
-                    ((base as f64 * type_modifier * modifier).floor() as i32, type_modifier, modifier)
+                    (poison_tick_damage(pet.max_hp, mark_stacks, type_modifier, modifier), type_modifier, modifier)
                 };
                 let actual = state.sides[side_idx].current_pet_mut().take_damage(damage);
                 let name = state.sides[side_idx].current_pet().spec.name.clone();
@@ -455,11 +492,10 @@ impl TurnEndPhaseResolver {
                 }
                 let (damage, type_modifier, modifier) = {
                     let pet = state.sides[side_idx].current_pet();
-                    let base = (pet.max_hp as f64 * 0.03 * status_stacks as f64).floor() as i32;
                     let type_modifier = (engine.type_resolver)("poison", &pet.spec.types);
                     let modifier = engine.ability_hooks.get_incoming_damage_modifier(
                         state, side_idx, "poison", DamageSource::StatusTick, 0);
-                    ((base as f64 * type_modifier * modifier).floor() as i32, type_modifier, modifier)
+                    (poison_tick_damage(pet.max_hp, status_stacks, type_modifier, modifier), type_modifier, modifier)
                 };
                 let actual = state.sides[side_idx].current_pet_mut().take_damage(damage);
                 let name = state.sides[side_idx].current_pet().spec.name.clone();
@@ -515,10 +551,9 @@ impl TurnEndPhaseResolver {
         }
         let (damage, modifier) = {
             let pet = state.sides[side_idx].current_pet();
-            let base = (pet.max_hp as f64 * 0.02 * parasite_stacks as f64).floor() as i32;
             let modifier = engine.ability_hooks.get_incoming_damage_modifier(
                 state, side_idx, "grass", DamageSource::StatusTick, 0);
-            ((base as f64 * modifier).floor() as i32, modifier)
+            (parasite_tick_damage(pet.max_hp, parasite_stacks, modifier), modifier)
         };
         let actual = state.sides[side_idx].current_pet_mut().take_damage(damage);
         let name = state.sides[side_idx].current_pet().spec.name.clone();
@@ -609,11 +644,10 @@ impl TurnEndPhaseResolver {
         }
         let (damage, type_modifier, modifier) = {
             let pet = state.sides[side_idx].current_pet();
-            let base = (pet.max_hp as f64 * 0.02 * burn_stacks as f64).floor() as i32;
             let type_modifier = (engine.type_resolver)("fire", &pet.spec.types);
             let modifier = engine.ability_hooks.get_incoming_damage_modifier(
                 state, side_idx, "fire", DamageSource::StatusTick, 0);
-            ((base as f64 * type_modifier * modifier).round() as i32, type_modifier, modifier)
+            (burn_tick_damage(pet.max_hp, burn_stacks, type_modifier, modifier), type_modifier, modifier)
         };
         let actual = state.sides[side_idx].current_pet_mut().take_damage(damage);
         let name = state.sides[side_idx].current_pet().spec.name.clone();
@@ -982,6 +1016,17 @@ impl TurnEndPhaseResolver {
 
         // 技能冷却每回合末递减（提取为公开单点，供回合末与测试共用）
         Self::tick_skill_cooldowns(state);
+
+        // 共鸣魔法冷却每回合末递减（对齐 Dart `turn_end_phase_resolver.dart:378-383`：
+        // 「使用后设 3 → 本回合末 -1=2 → 第2回合末 1 → 第3回合末 0（第4回合可再用）」）。
+        // 旧实现只在 `resonance_phase_resolver` 写入、**全仓无递减** ⇒ 愿力强化用一次后
+        // `usable` 永久为 false、合法动作永久缺席（ADR-451 修正 / 2026-12-03）。
+        // 与技能冷却不同：共鸣冷却**当回合末即递减**（不跳过施加回合），这是参考端口径。
+        for side in &mut state.sides {
+            if side.resonance_cooldown > 0 {
+                side.resonance_cooldown -= 1;
+            }
+        }
 
         // 回合级减伤倍率清零（对齐 Dart turn_end：`incomingDamageMultiplierThisTurn = null`）。
         // 防御技能减伤仅在本回合剩余行动内生效（回合末清除，不能跨回合残留）。
@@ -1580,5 +1625,30 @@ mod tests {
             first,
             "同速伪随机必须可复现"
         );
+    }
+
+    /// ADR-451 修正（2026-12-03）：共鸣魔法冷却每回合末递减。
+    /// 参考端口径（Dart `turn_end_phase_resolver.dart:378-383`）：
+    /// 使用后设 3 → 本回合末 2 → 第2回合末 1 → 第3回合末 0（第4回合可再用）。
+    /// 旧 Rust 端口只写不递减 ⇒ 愿力强化用一次后 `usable` 永久 false。
+    #[test]
+    fn test_resonance_cooldown_ticks_down_each_turn_end() {
+        let mut state = create_test_state();
+        state.sides[0].resonance_cooldown = 3;
+        state.sides[0].resonance_uses_left = 1;
+        state.sides[1].resonance_cooldown = 0;
+
+        TurnEndPhaseResolver::global_cleanup(&mut state);
+        assert_eq!(state.sides[0].resonance_cooldown, 2);
+        TurnEndPhaseResolver::global_cleanup(&mut state);
+        assert_eq!(state.sides[0].resonance_cooldown, 1);
+        TurnEndPhaseResolver::global_cleanup(&mut state);
+        assert_eq!(state.sides[0].resonance_cooldown, 0, "归 0 即下一次可用");
+        // 已归零不再变负（消费端按 <=0 判可用）
+        TurnEndPhaseResolver::global_cleanup(&mut state);
+        assert_eq!(state.sides[0].resonance_cooldown, 0);
+        // 次数不被 tick 改动（次数只由使用动作消耗）
+        assert_eq!(state.sides[0].resonance_uses_left, 1);
+        assert_eq!(state.sides[1].resonance_cooldown, 0);
     }
 }

@@ -2309,7 +2309,7 @@ class TeamEditViewModel @Inject constructor(
             ivDefense = build.ivDefense,
             ivMagicDefense = build.ivMagicDefense,
             ivSpeed = build.ivSpeed,
-            ballType = build.ballType,
+            ballType = BallType.fromKey(build.ballType).takeIf { it != BallType.None }?.key,
         )
         _uiState.value = state.copy(slots = slots, selectedSlotIndex = null, blockMessage = null)
         recomputeCoverage()
@@ -4465,7 +4465,8 @@ class TeamEditViewModel @Inject constructor(
                             ivSpeed = slot.ivSpeed,
                             slotType = slot.slotType,
                             randomType = slot.randomType,
-                            ballType = slot.ballType,
+                            ballType = slot.ballType?.let { BallType.fromKey(it) }
+                                ?.takeIf { it != BallType.None }?.key,
                         )
                     }
                 }
@@ -4546,7 +4547,8 @@ class TeamEditViewModel @Inject constructor(
                         ivSpeed = slotDraft.ivSpeed,
                         slotType = slotDraft.slotType,
                         randomType = slotDraft.randomType,
-                        ballType = slotDraft.ballType,
+                        ballType = slotDraft.ballType?.let { BallType.fromKey(it) }
+                            ?.takeIf { it != BallType.None }?.key,
                     )
                 }
             }
@@ -4672,7 +4674,8 @@ class TeamEditViewModel @Inject constructor(
             ivSpeed = json.optInt("ivSpeed"),
             slotType = slotType,
             randomType = json.optString("randomType").ifEmpty { null },
-            ballType = json.optString("ballType").ifEmpty { null },
+            ballType = BallType.fromKey(json.optString("ballType"))
+                .takeIf { it != BallType.None }?.key,
         )
     }
 
@@ -5127,7 +5130,7 @@ class TeamEditViewModel @Inject constructor(
     fun updateSlotBallType(ball: BallType) {
         val index = _uiState.value.editingSlotIndex ?: return
         val slots = _uiState.value.slots.toMutableList()
-        slots[index] = slots[index].copy(ballType = if (ball == BallType.None) null else ball.name)
+        slots[index] = slots[index].copy(ballType = if (ball == BallType.None) null else ball.key)
         _uiState.value = _uiState.value.copy(slots = slots)
     }
 
@@ -5179,7 +5182,7 @@ class TeamEditViewModel @Inject constructor(
             ivDefense = build.ivDefense,
             ivMagicDefense = build.ivMagicDefense,
             ivSpeed = build.ivSpeed,
-            ballType = build.ballType,
+            ballType = BallType.fromKey(build.ballType).takeIf { it != BallType.None }?.key,
         )
         _uiState.value = state.copy(slots = slots, blockMessage = null)
         recomputeCoverage()

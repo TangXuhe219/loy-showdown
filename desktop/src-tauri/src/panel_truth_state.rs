@@ -50,39 +50,74 @@ fn build_input(root: &Value) -> PanelInput {
     let epoch = root.get("epoch").and_then(Value::as_u64).unwrap_or(0);
     let turn = root.get("currentTurn").and_then(Value::as_u64).map(|v| v as u32);
 
-    // roster 行按 side 分桶（side 缺失 = 归属未定，跳过——不猜）
+    // ADR-452 S2-d：主面板槽位唯一源 = Rust 快照 `slots`（每侧恒 6 槽，空槽 pet=null）。
+    // 旧实现按 roster 数组序重编槽号（首发旋转/未锚定行会串槽），本路径不再重编。
     let mut my: Vec<SlotFact> = Vec::new();
     let mut enemy: Vec<SlotFact> = Vec::new();
-    if let Some(rows) = root.get("roster").and_then(Value::as_array) {
-        for row in rows {
-            let side = row.get("side").and_then(Value::as_str).unwrap_or("");
-            let name = row.get("name").and_then(Value::as_str).unwrap_or("");
-            if name.is_empty() || side.is_empty() {
+    let mut from_slots = false;
+    if let Some(slots) = root.get("slots") {
+        for (side, bucket) in [("my", &mut my), ("enemy", &mut enemy)] {
+            let Some(rows) = slots.get(side).and_then(Value::as_array) else {
                 continue;
-            }
-            let mut fact = SlotFact::new((0u8).max(1)); // slot 由位置重编
-            fact.name = Some(name.to_string());
-            fact.form_uid = row
-                .get("form")
-                .and_then(Value::as_str)
-                .filter(|f| !f.is_empty())
-                .map(str::to_string);
-            match side {
-                "my" => my.push(fact),
-                "enemy" => enemy.push(fact),
-                _ => {}
+            };
+            from_slots = true;
+            for row in rows {
+                let Some(slot0) = row.get("slot").and_then(Value::as_u64) else {
+                    continue;
+                };
+                if slot0 > 5 {
+                    continue;
+                }
+                let pet = row.get("pet");
+                let name = pet
+                    .and_then(|p| p.get("name"))
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty());
+                let form = pet
+                    .and_then(|p| p.get("form"))
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty());
+                let mut fact = SlotFact::new((slot0 + 1) as u8);
+                fact.name = name.map(str::to_string);
+                fact.form_uid = form.map(str::to_string);
+                bucket.push(fact);
             }
         }
     }
-    // 槽号 = 名单序 1..n（协议 roster 插入序即槽序；超出 6 截断）
-    for (i, f) in my.iter_mut().enumerate() {
-        f.slot = (i + 1) as u8;
+    if !from_slots {
+        // 旧壳兼容（无 `slots` 键）：roster 行按 side 分桶，槽号按出现序。
+        if let Some(rows) = root.get("roster").and_then(Value::as_array) {
+            for row in rows {
+                let side = row.get("side").and_then(Value::as_str).unwrap_or("");
+                let name = row.get("name").and_then(Value::as_str).unwrap_or("");
+                if name.is_empty() || side.is_empty() {
+                    continue;
+                }
+                let mut fact = SlotFact::new(1);
+                fact.name = Some(name.to_string());
+                fact.form_uid = row
+                    .get("form")
+                    .and_then(Value::as_str)
+                    .filter(|f| !f.is_empty())
+                    .map(str::to_string);
+                match side {
+                    "my" => my.push(fact),
+                    "enemy" => enemy.push(fact),
+                    _ => {}
+                }
+            }
+        }
+        for (i, f) in my.iter_mut().enumerate() {
+            f.slot = (i + 1) as u8;
+        }
+        for (i, f) in enemy.iter_mut().enumerate() {
+            f.slot = (i + 1) as u8;
+        }
+        my.truncate(6);
+        enemy.truncate(6);
     }
-    for (i, f) in enemy.iter_mut().enumerate() {
-        f.slot = (i + 1) as u8;
-    }
-    my.truncate(6);
-    enemy.truncate(6);
 
     // 出场位：只认 active.confirmed（未确认 ⇒ 全部保持 None + gap）
     apply_active(&mut my, root, "my");
@@ -101,6 +136,26 @@ fn build_input(root: &Value) -> PanelInput {
             if let Some(fact) = bucket.iter_mut().find(|f| f.name.as_deref() == Some(pet)) {
                 fact.hp = row.get("hp").and_then(Value::as_i64);
                 fact.hp_max = row.get("hpMax").and_then(Value::as_i64).filter(|v| *v > 0);
+            }
+        }
+    }
+
+    // ADR-452 S2-d：协议死亡终态（BattleTruth.deaths）→ 槽 `protocol_dead`。
+    // 与 HP 解耦：death_atom 可能先于 HP 观测；名字不在槽（未锚定/名单外）⇒ 不猜。
+    if let Some(rows) = root.get("deaths").and_then(Value::as_array) {
+        for row in rows {
+            let side = row.get("side").and_then(Value::as_str).unwrap_or("");
+            let pet = row.get("pet").and_then(Value::as_str).unwrap_or("");
+            if pet.is_empty() {
+                continue;
+            }
+            let bucket = match side {
+                "my" => &mut my,
+                "enemy" => &mut enemy,
+                _ => continue,
+            };
+            if let Some(fact) = bucket.iter_mut().find(|f| f.name.as_deref() == Some(pet)) {
+                fact.protocol_dead = Some(true);
             }
         }
     }
@@ -192,5 +247,52 @@ mod tests {
         assert_eq!(snap.turn.value, None);
         assert!(snap.my.slots.is_empty());
         assert!(snap.gaps.iter().any(|g| g == "turn_unavailable"));
+    }
+
+    /// ADR-452 S2-d：槽位读快照 `slots`（不按数组重编）；协议死亡终态独立于 HP。
+    #[test]
+    fn slots_and_protocol_death_are_projected_without_reindex() {
+        let root = serde_json::json!({
+            "epoch": 7,
+            "currentTurn": 3,
+            "slots": {
+                "my": [
+                    {"slot": 0, "pet": {"name": "甲", "form": "形态甲"}},
+                    {"slot": 1, "pet": {"name": "乙"}},
+                    {"slot": 2, "pet": null},
+                    {"slot": 3, "pet": null},
+                    {"slot": 4, "pet": null},
+                    {"slot": 5, "pet": null}
+                ],
+                "enemy": [
+                    {"slot": 0, "pet": null},
+                    {"slot": 1, "pet": null},
+                    {"slot": 2, "pet": null},
+                    {"slot": 3, "pet": null},
+                    {"slot": 4, "pet": null},
+                    {"slot": 5, "pet": null}
+                ]
+            },
+            "active": {
+                "my": {"pet": "乙", "confirmed": true, "slot": 1, "source": "on_field", "evidence": "on_field"},
+                "enemy": {"pet": "", "confirmed": false, "source": "none"}
+            },
+            "hp": [{"side": "my", "pet": "乙", "hp": 300, "hpMax": 400}],
+            "deaths": [{"side": "my", "pet": "甲", "kind": "death_atom"}],
+            "turns": [],
+            "skillFaces": []
+        });
+        let input = build_input(&root);
+        assert_eq!(input.my.len(), 6, "快照恒 6 槽（空槽也保留）");
+        assert_eq!(input.my[0].slot, 1);
+        assert_eq!(input.my[0].name.as_deref(), Some("甲"));
+        assert_eq!(input.my[0].protocol_dead, Some(true), "death_atom 写协议死亡终态");
+        assert_eq!(input.my[1].slot, 2);
+        assert_eq!(input.my[1].on_field, Some(true), "active.slot=1 ⇒ 1 基槽 2");
+        assert_eq!(input.my[0].on_field, None, "死者不得被标 on_field");
+
+        let snap = build(&input);
+        assert_eq!(snap.my.active_slot.value, Some(2), "出战槽 = 快照槽 1（1 基 2）");
+        assert!(snap.my.slots.iter().any(|s| s.slot == 1 && s.protocol_dead));
     }
 }

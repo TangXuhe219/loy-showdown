@@ -73,6 +73,10 @@ import {
 import { NATURE_ID_TO_NAME } from '@web/core/lineupTables.generated';
 import { cachePanelForm, loadPanelForm, readPanelForm, writePanelForm, type PanelForm } from '../lib/assistantPanelForm';
 import { weatherI18nKey } from '../lib/battleWeather';
+// ADR-456 P0：状态结算视图（主窗 Rust 单点产出；浮窗只渲染）
+import type { StatusSettlementView } from '../lib/statusSettlement';
+// ADR-456 P0：技能附带异常层数（官方文案解析；P1 换引擎）
+import { parseSkillStatusDelta } from '../lib/skillStatusDelta';
 import { groupLegalActions } from '../lib/assistantAdviceBlocks';
 import { buildMockBattleState, readHudPreviewVariant } from '../lib/hudPreviewFeed';
 import { useTranslation } from 'react-i18next';
@@ -172,7 +176,7 @@ import { counterDamageKey } from './pageModel';
 import { normalizeSkillCategory } from './pageModel';
 // ADR-377 G27-6 / CORR-RECOG-065 §4：愿力格保留条件（用满 2 次 ⇒ 不画）
 import { isWishCellPossible } from './pageModel';
-import type { DevotionConsumerRule, SkillVariantsPreview } from '@web/wasm/battleCore';
+import type { DefenseScenarioPreview, DevotionConsumerRule, SkillVariantsPreview } from '@web/wasm/battleCore';
 // ★ ADR-404 G+H：属性中文名（「威胁最高·武系」标注）——属性名单一真相源 = shared-ui `typeColorMap`
 // （CORR-LINEUP-001：禁止另造表；与培养参考、draft 等消费方同一入口）。
 import { typeColorMap } from '@loyshowdown/shared-ui';
@@ -184,6 +188,8 @@ import DiagnosisPage from './DiagnosisPage';
 import { isNoiseStatusName } from '../lib/statusDisplayPolicy';
 // ADR-362：敌方先验技能面渲染前过占位名单源闸（水1/撞击类不上屏）
 import { isPlaceholderSkillName } from '../lib/skillNameGuards';
+// ADR-452 S4：E 层派生块类型（provenance/range/stale；消费侧只读）
+import type { DerivedState } from '../lib/derivedState';
 // ADR-438 D2：付费模型闸口（单点；当前恒 free，locked 仅在付费上线后出现）。
 import { getFeatureState, type FeatureState } from '../lib/featureGate';
 // ADR-351 P3 Batch C（2026-11-17）：PanelSnapshot/v2 消费视图（B2/B3/B5/B6/B10 显示串/
@@ -311,6 +317,8 @@ interface SkillView {
   powerDelta?: number;
   /** 2026-10-19：本行来源（用于「使用率补位」小标签；配置/观测不额外标注）。 */
   origin?: 'configured' | 'observed' | 'usage' | 'engine' | 'learnset';
+  /** ★ ADR-451 D3：剩余冷却回合（引擎 `skill_cooldowns` 直出；>0 ⇒ 灰显+角标）。 */
+  cooldown?: number;
 }
 
 /** 2026-10-19：传动/号位面板（主窗 wasm 产出；含替补）。 */
@@ -488,6 +496,8 @@ interface SideView {
     power: number;
     energyCost: number;
     usable: boolean;
+    /** ★ ADR-451 修正：共鸣剩余冷却回合（引擎直出；>0 ⇒ 该格灰显+CD 角标）。 */
+    cooldown?: number;
     /** ADR-313 D1：行动面下标（= `runtime_skills_for_side` 末位；与预览数组同索引空间）。 */
     index?: number;
     /** 未应对伤害（% 受击方最大生命）。 */
@@ -695,6 +705,8 @@ function buildInferenceModelFromView(s: BattleStateView): InferencePageModel | n
     speed?: number,
     belief?: NonNullable<SideView['beliefsBySlot']>[number] | undefined,
     activeSpeciesName?: string,
+    /** ★ ADR-450 D1：协议 truth 出战槽（0 基；>=0 时**只认它**，不再用 legacy activeName）。 */
+    activeSlot?: number,
   ): InferencePet => ({
     slot: i,
     name: r.name,
@@ -705,11 +717,15 @@ function buildInferenceModelFromView(s: BattleStateView): InferencePageModel | n
     // ★ ADR-364：物种桥（昵称/形态名 → 图鉴物种名）——头像回落查找与「同一只」匹配用。
     ...(r.speciesName ? { speciesName: r.speciesName } : {}),
     types: [],
-    // ★ ADR-364：出战匹配跨命名空间（场上名可能是昵称「罗隐」，名单名是物种「翠顶夫人」）。
+    // ★ ADR-450 D1（2026-12-03 速度线「不是场上精灵」）：出战判定**单源 = truth activeSlot**；
+    // 名字匹配只作 activeSlot 缺席（未判定）时的降级，且 fainted 槽永不 onField。
+    // 旧实现只比 legacy activeName（truth-diff 已证与 truth 分歧）⇒ 速度线高亮错位。
     onField:
-      !!r.name
-      && (r.name === activeName
-        || (!!activeSpeciesName && !!r.speciesName && r.speciesName === activeSpeciesName)),
+      !!r.name &&
+      (typeof activeSlot === 'number' && activeSlot >= 0
+        ? i === activeSlot && !r.fainted
+        : r.name === activeName
+          || (!!activeSpeciesName && !!r.speciesName && r.speciesName === activeSpeciesName)),
     fainted: r.fainted,
     traitName: r.traitName ?? null,
     // 我方配置来自带入队（roster 透传）；敌方接 belief 推算（2026-11-12 局2 #8：B 版此前
@@ -816,6 +832,7 @@ function buildInferenceModelFromView(s: BattleStateView): InferencePageModel | n
     // ★ ADR-367：名字级正名单点（7070290 图鉴旧名「相位移动」→ 现名「过山车」；
     // 旧名在带入配置/使用率统计里仍在流通，不正名则按名匹配伤害预估全 miss）。
     const name = canonSkillName(sk.name);
+    const delta = parseSkillStatusDelta(getSkillMetaByName(name)?.description);
     return {
       key: `${marker}|${name}`,
       name,
@@ -827,8 +844,12 @@ function buildInferenceModelFromView(s: BattleStateView): InferencePageModel | n
       marker,
       evidence,
       sourceText,
+      // ADR-456 P0：本次施放新增异常层数（图鉴文案估算；缺省 = 未计入）。
+      ...(delta ? { statusDelta: delta } : {}),
       // 2026-11-20：保留引擎槽下标，号位板据此对齐伤害预览（名字可能被图鉴旧名污染）。
       ...(typeof sk.index === 'number' ? { skillIndex: sk.index } : {}),
+      // ★ ADR-451 D3：剩余冷却（>0 ⇒ 格灰显 + 角标；引擎直出，不本地推断）。
+      ...(typeof sk.cooldown === 'number' && sk.cooldown > 0 ? { cooldown: sk.cooldown } : {}),
       damage: sk.mostLikely > 0
         ? {
             typical: sk.mostLikely,
@@ -873,6 +894,7 @@ function buildInferenceModelFromView(s: BattleStateView): InferencePageModel | n
   ): SkillCell => {
     const name = canonSkillName(nameRaw);
     const meta = getSkillMetaByName(name);
+    const delta = parseSkillStatusDelta(meta?.description);
     return {
       key: `${marker}|${name}`,
       name,
@@ -886,6 +908,8 @@ function buildInferenceModelFromView(s: BattleStateView): InferencePageModel | n
       sourceText,
       shareText: undefined,
       damage: undefined,
+      // ADR-456 P0：本次施放新增异常层数（图鉴文案估算；缺省 = 未计入）。
+      ...(delta ? { statusDelta: delta } : {}),
     };
   };
   /** ★ ADR-367：「＋N 更多」折叠格——中性渲染（无来源短签/无能耗/无「变化」）。 */
@@ -1031,7 +1055,12 @@ function buildInferenceModelFromView(s: BattleStateView): InferencePageModel | n
     // ①b 随机技格（★ ADR-404 G+H）：紧随携带面参与组合，先于使用率补位占格。
     const randomCells = randomCellsOf(activeRandomOf(s.my), seen);
     // ② 使用率补位（本服 → BWIKI；排除已携带）。
-    const usage = usageFace(keys, 'my');
+    // ★ 2026-12-02（用户实机「我方已配置阵容，为什么还出现天洪」）：带入队伍 = 用户配置的
+    // **完整技能面金标准**（4 技；首领化 7 技走 s.my.skills 动态面另并入），此时不得再用
+    // 本服/BWIKI 使用率补位——补出来的是「这只精灵能学但本局没带」的候选，会和用户配置
+    // 混成一排，看起来像自己带了没配的技能（椰浆布丁配 4 技却出现天洪即此）。敌方仍保留
+    // 补位（敌方配置未知，候选属诚实推断）。
+    const usage = imported ? null : usageFace(keys, 'my');
     if (usage && 'server' in usage) {
       for (const e of usage.server) {
         const nm = canonSkillName(e.skill_name);
@@ -1082,6 +1111,10 @@ function buildInferenceModelFromView(s: BattleStateView): InferencePageModel | n
         isWishStrike: true,
         evidence: 'observed',
         sourceText: '共鸣·愿力强化（引擎预估）',
+        // ★ ADR-451 修正：共鸣冷却 >0 ⇒ 灰显 + 「CD n」角标（只灰真在冷却的）。
+        ...(typeof myWish.cooldown === 'number' && myWish.cooldown > 0
+          ? { cooldown: myWish.cooldown }
+          : {}),
         damage: (myWish.damage ?? 0) > 0 || wPct > 0
           ? {
               typical: myWish.damage ?? 0,
@@ -1305,15 +1338,26 @@ function buildInferenceModelFromView(s: BattleStateView): InferencePageModel | n
     }
     return markMorphCells('enemy', s.enemy.activeName, cells).slice(0, 7);
   })();
+  // ADR-452 S4（G-Stale）：派生值相对当前 P 快照过期 ⇒ 不当当前值传给页面（诚实空态）。
+  const freshQuickDamage = (side: 'my' | 'enemy') => {
+    const meta = s.derived?.fields?.[`quickDamage.${side}`];
+    if (meta?.stale) return undefined;
+    return side === 'my' ? s.my.quickDamage : s.enemy.quickDamage;
+  };
   return {
     turn: s.turn ?? 0,
     weather: (s.weather as InferencePageModel['weather']) || 'none',
-    firstMoveRule: s.weather === 'dreamland' ? 'reversed' : 'normal',
+    // ADR-456 P0：本回合末状态结算（双方在场精灵；受方取对侧）。
+    ...(s.statusSettlement ? { statusSettlement: s.statusSettlement } : {}),
+    // ADR-452 D10：先手规则由 Rust 规则内核产出（UI 不再自判天气反转；缺省 = unknown）。
+    firstMoveRule: s.firstMoveRule ?? 'unknown',
+    // ★ ADR-450 D2：阵亡强制换人窗口（焦点联动数据源；缺省 = 无窗口）。
+    ...(s.forcedSwitch ? { forcedSwitch: s.forcedSwitch } : {}),
     mySide: {
-      pets: withSupplyPets(withOutsideRosterPet(s.my, s.my.roster.map((r, i) => toPet(r, i, 'my', s.my.activeName, mySpeeds.get(r.name), undefined, s.my.activeSpeciesName))), s.my),
+      pets: withSupplyPets(withOutsideRosterPet(s.my, s.my.roster.map((r, i) => toPet(r, i, 'my', s.my.activeName, mySpeeds.get(r.name), undefined, s.my.activeSpeciesName, s.my.activeSlot))), s.my),
       // ★ 2026-11-28：出战槽（协议真值；-1/缺省 = 未判定 ⇒ 页内按 onField 回落）。
       ...(typeof s.my.activeSlot === 'number' && s.my.activeSlot >= 0 ? { activeSlot: s.my.activeSlot } : {}),
-      ...(s.my.quickDamage ? { quickDamage: s.my.quickDamage } : {}),
+      ...(freshQuickDamage('my') ? { quickDamage: freshQuickDamage('my') } : {}),
       devotions: s.my.devotions,
       ...(s.my.devotionRelevant ? { devotionRelevant: true, devotionSource: s.my.devotionSource ?? null } : {}),
     },
@@ -1330,10 +1374,11 @@ function buildInferenceModelFromView(s: BattleStateView): InferencePageModel | n
             (b) => b && (b.name === r.name || b.name === r.form),
           ) ?? undefined,
           s.enemy.activeSpeciesName,
+          s.enemy.activeSlot,
         ),
       )), s.enemy),
       ...(typeof s.enemy.activeSlot === 'number' && s.enemy.activeSlot >= 0 ? { activeSlot: s.enemy.activeSlot } : {}),
-      ...(s.enemy.quickDamage ? { quickDamage: s.enemy.quickDamage } : {}),
+      ...(freshQuickDamage('enemy') ? { quickDamage: freshQuickDamage('enemy') } : {}),
       devotions: s.enemy.devotions,
       ...(s.enemy.devotionRelevant
         ? { devotionRelevant: true, devotionSource: s.enemy.devotionSource ?? null }
@@ -1407,6 +1452,15 @@ export interface BattleStateView {  turn: number | null;
   /** ★ ADR-363：每槽技能面来源（槽 1..6 字符串键——DTO JSON 轮转后键恒为字符串）。 */
   panelSkillsKind?: { my?: Record<string, string>; enemy?: Record<string, string> };
   weather: string;
+  /**
+   * ADR-456 P0：双方在场精灵的本回合末状态结算（主窗 Rust 单点算好随 DTO 下发）。
+   * 键 = 精灵所属侧；B 面板每列取**受方**对侧。缺省 = 旧 DTO/无会话（显示不可用）。
+   */
+  statusSettlement?: { my: StatusSettlementView | null; enemy: StatusSettlementView | null };
+  /** ADR-452 S4 / D10：先手规则（主窗按 Rust 规则内核算；缺省 = 旧 DTO ⇒ unknown）。 */
+  firstMoveRule?: 'normal' | 'reversed' | 'unknown';
+  /** ADR-452 S4：E 层派生块（每字段 provenance/basedOn/stale；缺省 = 旧 DTO）。 */
+  derived?: DerivedState;
   phase: string;
   /**
    * ADR-244 D3/D5：阵亡/脱离补位窗口（双源取先到）。
@@ -1775,6 +1829,8 @@ function sideFromJson(obj: Record<string, unknown> | undefined): SideView {
       ...(typeof w.counterHpPctMax === 'number' ? { counterHpPctMax: w.counterHpPctMax } : {}),
       // ★ CORR-RECOG-065 §4：共鸣剩余次数（=0 ⇒ 该格不画；缺省 = 旧载荷按仍可能）。
       ...(typeof w.usesLeft === 'number' ? { usesLeft: w.usesLeft } : {}),
+      // ★ ADR-451 修正：共鸣冷却 >0 ⇒ 愿力格灰显（与普通技能同口径：只灰真在冷却的）。
+      ...(typeof w.cooldown === 'number' && w.cooldown > 0 ? { cooldown: w.cooldown } : {}),
     };
   })();
   return {
@@ -2064,6 +2120,17 @@ function parseBattleState(json: string): BattleStateView {
   if (obj.my && typeof obj.my === 'object') {
     view.turn = num(obj.turn);
     view.weather = str(obj.weather) || 'none';
+    // ADR-456 P0：状态结算块透传（主窗已解析为对象；缺省 = 旧 DTO/无会话）。
+    if (obj.statusSettlement && typeof obj.statusSettlement === 'object') {
+      view.statusSettlement = obj.statusSettlement as BattleStateView['statusSettlement'];
+    }
+    // ADR-452 S4：先手规则/派生块随 DTO 透传（旧载荷缺省 = unknown/无派生，不猜）。
+    if (obj.firstMoveRule === 'normal' || obj.firstMoveRule === 'reversed' || obj.firstMoveRule === 'unknown') {
+      view.firstMoveRule = obj.firstMoveRule;
+    }
+    if (obj.derived && typeof obj.derived === 'object') {
+      view.derived = obj.derived as DerivedState;
+    }
     view.phase = str(obj.phase);
     view.battleLive = obj.battleLive !== false;
     // ADR-223：合成态预览标记（**顶层**字段，仅 /hud-preview 置位；见渲染闸的 dev 旁路）
@@ -3195,7 +3262,7 @@ function OverlayMain() {
   // ★ ADR-404 F：回包带拒算原因码（旧契约只有 `json | null`，弹层只能显示一句失实的
   // 「wasm 未就绪或无会话」——实机最常见的拒因是阵亡换人间隙的「出战位不可战」）。
   const pendingVariants = useRef(
-    new Map<string, (v: VariantsResponse<SkillVariantsPreview>) => void>(),
+    new Map<string, (v: VariantsResponse<SkillVariantsPreview | DefenseScenarioPreview>) => void>(),
   );
   useEffect(() => {
     const un = listen<{ reqId?: unknown; json?: unknown; reason?: unknown }>(
@@ -3206,10 +3273,10 @@ function OverlayMain() {
         if (!resolve) return;
         pendingVariants.current.delete(reqId);
         const raw = typeof event.payload?.json === 'string' ? event.payload.json : '';
-        let parsed: SkillVariantsPreview | null = null;
+        let parsed: SkillVariantsPreview | DefenseScenarioPreview | null = null;
         if (raw) {
           try {
-            parsed = JSON.parse(raw) as SkillVariantsPreview;
+            parsed = JSON.parse(raw) as SkillVariantsPreview | DefenseScenarioPreview;
           } catch {
             parsed = null;
           }
@@ -3242,7 +3309,7 @@ function OverlayMain() {
     ).catch(() => {});
   }, []);
   const handleRequestVariants = useCallback(
-    (req: VariantsRequest): Promise<VariantsResponse<SkillVariantsPreview>> =>
+    (req: VariantsRequest): Promise<VariantsResponse<SkillVariantsPreview | DefenseScenarioPreview>> =>
       new Promise((resolve) => {
         const reqId = `v${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
         pendingVariants.current.set(reqId, resolve);
@@ -3251,9 +3318,11 @@ function OverlayMain() {
             action: 'requestVariants',
             reqId,
             // 契约：AttackDirection('my'|'enemy') → 引擎 side 0/1（主窗直接用）。
+            // 防御技能场景下它表示**防御方**（技能格所属侧），主窗取 1-该值当攻击方。
             attackerSide: req.attackerSide === 'my' ? 0 : 1,
             skillName: req.skillName,
             skillJson: req.skillJson,
+            ...(req.defenseSkill ? { defenseSkill: req.defenseSkill } : {}),
           }),
         }).catch(() => {
           pendingVariants.current.delete(reqId);
@@ -4427,7 +4496,9 @@ interface BattleCardProps {
   onAdvisorModeChange: (mode: 'command' | 'analysis') => void;
   /** ADR-206 B2：E1 二级窗请求回调（主窗调 wasm；浮窗保持纯视图 ADR-095）。 */
   // ADR-404 F：回包带拒算原因码（preview 为空时弹层按原因如实显示）。
-  onRequestVariants: (req: VariantsRequest) => Promise<VariantsResponse<SkillVariantsPreview>>;
+  onRequestVariants: (
+    req: VariantsRequest,
+  ) => Promise<VariantsResponse<SkillVariantsPreview | DefenseScenarioPreview>>;
   /** ★ ADR-404 G+H：推断页「当前选中的精灵」回流（槽 0 基；null = 跟随场上）——技能条按它算。 */
   onStripFocusChange: (side: 'my' | 'enemy', slot: number | null) => void;
   /** ADR-206 B2：敌方候选防御技（E1 入参；主窗按敌方出战形态组好）。 */
@@ -4568,9 +4639,18 @@ function BattleCard(props: BattleCardProps) {
   // 速度线据此高亮同一只——旧实现速度线只标「场上」（findIndex(onField)），与推断页选中脱节。
   const [focusMySlot, setFocusMySlot] = useState<number | null>(null);
   const [focusEnemySlot, setFocusEnemySlot] = useState<number | null>(null);
+  /** ADR-450 D6：焦点审计去重签名（只记变化，不刷屏）。 */
+  const focusAuditSigRef = useRef('');
   const handleEffectiveSlots = useCallback((my: number, enemy: number) => {
     setFocusMySlot(my >= 0 ? my : null);
     setFocusEnemySlot(enemy >= 0 ? enemy : null);
+    // ADR-450 D6：`[focus-audit]` —— 推断页选中是速度线高亮的唯一来源；记下变化，
+    // 实机可判「速度线高亮的是哪只、是否尸体/替补」。
+    const sig = `${my}|${enemy}`;
+    if (focusAuditSigRef.current !== sig) {
+      focusAuditSigRef.current = sig;
+      diagLog('focus-audit', `focusMy=${my} focusEn=${enemy}`);
+    }
   }, []);
   const speedSection = props.speedPage ? (
     <SpeedPage
@@ -5452,7 +5532,7 @@ function SupervisionPanel(props: {
   // magic：魔法名｜faint：精灵名。解析失败退回纯文本（可点性宁缺勿乱）。
   const renderActionLine = (
     round: number,
-    a: { side: string; kind: string; text: string; damageLine?: boolean; damage?: number | null; hpAfter?: number | null; effectId?: number | null },
+    a: { side: string; kind: string; text: string; damageLine?: boolean; damage?: number | null; hpAfter?: number | null; statusKind?: string | null; effectId?: number | null },
     j: number,
   ): React.ReactNode => {
     const color = a.side === 'my' ? C.text : a.side === 'enemy' ? C.warn : C.textDim;
@@ -5483,6 +5563,12 @@ function SupervisionPanel(props: {
             style={dot}
           >{a.damage ?? '?'}</span>
           <span> 伤害</span>
+          {/* ADR-456：状态来源结构化呈现——不再依赖 a.text 里的括号（重建行文会吞掉）。 */}
+          {a.statusKind && (
+            <span style={{ color: C.textDim }} title={`状态伤害来源：${a.statusKind}`}>
+              （{a.statusKind}）
+            </span>
+          )}
           {a.hpAfter != null && (
             <span>（剩 <span
               onClick={() => promptNum('剩余血量', a.hpAfter, 'hp')}
@@ -5863,11 +5949,8 @@ function SupervisionPanel(props: {
         // 2026-10-18：协议状态板同样只留**当前出战宠**（换下宠的能力等级/特性不再挂屏）。
         const normPet = (s: string): string => (s ?? '').replace(/[\u200b-\u200d\ufeff\s]/g, '');
         const activeOf = (idx: number): string => {
-          const side = fs?.sides?.[idx];
-          // 2026-10-20（F-171）：协议出战名优先（换人同帧；引擎 current_idx 可能滞后）。
-          const protoActive = (idx === 0 ? s.my.activeName : s.enemy.activeName) || '';
-          const active = protoActive || side?.pets?.[side.currentIdx ?? 0]?.name || '';
-          return active || (idx === 0 ? s.my.activeName : s.enemy.activeName) || '';
+          // ADR-452 S4：出战名只认协议真值；引擎 currentIdx **不再兜底**（推断值不得冒充场上）。
+          return (idx === 0 ? s.my.activeName : s.enemy.activeName) || '';
         };
         const filterActive = (
           arr: Array<{ pet: string; kind: string; label: string; stacks?: number }>,

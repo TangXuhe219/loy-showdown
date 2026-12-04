@@ -25,6 +25,7 @@ import { buildDevolutionChain, type DevolutionChainStage } from './teamToWasm';
 import type { QiaoBianScopeEntry, SkillEntry } from '../data/skillCatalog';
 import type { Team, TeamSlotPet } from '../data/teamStore';
 import { slotBloodlineToWasm } from './teamToWasm';
+import { normalizeBallTypeKey } from '../data/petBuildBalls';
 
 /** 技能分类（对齐协议 SkillCategory，小写枚举） */
 export type ServerSkillCategory = 'physical' | 'magical' | 'defense' | 'status';
@@ -213,7 +214,7 @@ export function slotToServerPet(
             : { devolution_chain: null, initial_evolution_index: null };
         })()
       : { devolution_chain: null, initial_evolution_index: null }),
-    ball_type: slotPet.ballType ?? null,
+    ball_type: normalizeBallTypeKey(slotPet.ballType),
     leader_forms: null,
     skills,
   };

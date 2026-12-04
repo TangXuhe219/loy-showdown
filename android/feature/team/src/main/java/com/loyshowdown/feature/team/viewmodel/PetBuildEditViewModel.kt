@@ -190,10 +190,7 @@ class PetBuildEditViewModel @Inject constructor(
                 buildId = build.id,
                 selectedNature = build.nature,
                 selectedBloodline = build.bloodline,
-                selectedBallType = build.ballType?.let { name ->
-                    // BallType.name 字符串 → 枚举（未知值兜底 null = 未指定）。
-                    BallType.entries.firstOrNull { it.name == name }
-                },
+                selectedBallType = build.ballType?.let { BallType.fromKey(it) },
                 selectedTags = build.tags,
                 description = build.description,
                 ivHp = build.ivHp,
@@ -284,9 +281,7 @@ class PetBuildEditViewModel @Inject constructor(
             _uiState.value = _uiState.value.copy(
                 selectedNature = source.nature,
                 selectedBloodline = source.bloodline,
-                selectedBallType = source.ballType?.let { name ->
-                    BallType.entries.firstOrNull { it.name == name }
-                },
+                selectedBallType = source.ballType?.let { BallType.fromKey(it) },
                 selectedSkills = selected,
                 ivHp = source.ivHp,
                 ivAttack = source.ivAttack,
@@ -564,7 +559,7 @@ class PetBuildEditViewModel @Inject constructor(
                 secondaryType = pet.secondaryType,
                 nature = s.selectedNature,
                 bloodline = s.selectedBloodline,
-                ballType = s.selectedBallType?.name,
+                ballType = s.selectedBallType?.key,
                 skillIds = compactedSlots.filterNotNull().map { it.id },
                 skillNames = compactedSlots.filterNotNull().map { it.name },
                 ivHp = s.ivHp.coerceAtLeast(0),
@@ -754,7 +749,7 @@ class PetBuildEditViewModel @Inject constructor(
             selectedPetId = state.selectedPet?.id ?: "",
             selectedNature = state.selectedNature,
             selectedBloodline = state.selectedBloodline,
-            selectedBallType = state.selectedBallType?.name,
+            selectedBallType = state.selectedBallType?.key,
             selectedTags = state.selectedTags,
             description = state.description,
             ivHp = state.ivHp, ivAttack = state.ivAttack, ivMagicAttack = state.ivMagicAttack,
@@ -791,9 +786,7 @@ class PetBuildEditViewModel @Inject constructor(
             _uiState.value = _uiState.value.copy(
                 selectedNature = draft.selectedNature,
                 selectedBloodline = draft.selectedBloodline,
-                selectedBallType = draft.selectedBallType?.let { name ->
-                    BallType.entries.firstOrNull { it.name == name }
-                },
+                selectedBallType = draft.selectedBallType?.let { BallType.fromKey(it) },
                 selectedTags = draft.selectedTags,
                 description = draft.description,
                 ivHp = draft.ivHp, ivAttack = draft.ivAttack, ivMagicAttack = draft.ivMagicAttack,

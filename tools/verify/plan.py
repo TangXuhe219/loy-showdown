@@ -101,6 +101,11 @@ MACHINE_KEYS = (
     "QUICK-EST",
     "LOG-VISION-SUMMARY", "LOG-VISION-SAMPLING", "LOG-VISION-ROI",
     "LOG-VISION-HEALTH", "LOG-AUDIT", "LOG-ROUNDFACTS",
+    # ADR-452（2026-12-03）：真值分通道（reducer 语义 + 派生/源文本闸）
+    "TRUTH-CHANNEL",
+    # ADR-454（2026-12-04）：开局槽锚定 / 侧别证据排序 / 每局 sideAudit
+    # （machine_checks.py 已发射这些键；此前漏登记 ⇒ 队列 --check 误报「machine 键未知」）
+    "STARTER-TRUTH", "IDENTITY-EVIDENCE", "SIDE-AUDIT",
 )
 RESULTS = ("pass", "fail", "unverified")
 

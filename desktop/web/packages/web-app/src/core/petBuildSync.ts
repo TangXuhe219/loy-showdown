@@ -24,6 +24,7 @@
  * ✅ 符合 L1-001（纯逻辑层，无 UI 依赖）、L2-004（核心可独立测试）
  */
 import { loadBuilds, persistBuilds, type PetBuild } from '../data/petBuildStore';
+import { normalizeBallTypeKey } from '../data/petBuildBalls';
 import { decideMissingRemote, decideTeamMerge } from '../lib/teamMerge';
 import { loadPetCatalog, type PetFamily, type PetFormEntry } from '../data/petCatalog';
 import { loadSkillCatalog, type SkillEntry } from '../data/skillCatalog';
@@ -220,7 +221,7 @@ function toSpec(
       .filter((n) => n.length > 0),
     nature_name: b.nature ?? null,
     bloodline: bloodlineToSpec(b.bloodline),
-    ball_type: b.ballType ?? null,
+    ball_type: normalizeBallTypeKey(b.ballType),
     iv_hp: b.ivs?.hp ?? 0,
     iv_attack: b.ivs?.attack ?? 0,
     iv_magic_attack: b.ivs?.magicAttack ?? 0,
@@ -337,7 +338,7 @@ function buildFromSpec(
       speed: row.iv_speed ?? 0,
     },
     bloodline: bloodlineFromSpec(row.bloodline),
-    ballType: row.ball_type ?? null,
+    ballType: normalizeBallTypeKey(row.ball_type),
     skills: (row.skill_ids ?? [])
       .map((n) => names.idByName.get(n))
       .filter((id): id is number => id != null)

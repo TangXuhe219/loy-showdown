@@ -33,6 +33,9 @@ const STARTER_FIELD_MEMBER: u32 = 7;
 const STARTER_FIELD_PET: u32 = 2;
 /// pet 子块内精灵名字段号（`f7.f2.f3`，bytes/UTF-8；六块逐一实测一致）。
 const STARTER_FIELD_NAME: u32 = 3;
+/// pet 子块内**形态级 conf**（`f7.f2.f2`，varint；= `0x1316` `BattleInsidePetInfo.f21 conf_id`
+/// 同空间，ADR-454 P0 槽序交叉审计用）。
+const STARTER_FIELD_FORM_CONF: u32 = 2;
 /// pet 子块内**图鉴 conf id**（`f7.f2.f15`，varint）。
 ///
 /// **2026-11-08 实机定案（随机精灵首发不可见问题根因）**：随机位成员块的 `f3` 名字
@@ -130,6 +133,12 @@ pub struct StarterLineup {
     pub applicable: bool,
     /// 我方精灵名，按帧内出现顺序（**不去重、不排序**；实测 ×6 与首发位一一对应）。
     pub my_pets: Vec<String>,
+    /// ADR-454 P0：与 [`Self::my_pets`] **逐下标对齐**的逐槽 `form_conf`（`PetData.f2`）。
+    ///
+    /// 只用于 `0x1316` 到达时的「`0x3bc` 顺序 = 槽序」交叉审计（`form_conf` 为主，
+    /// 名字差异只计数）：`0x1316 f21 conf_id` 与本字段同空间（本局 6/6 相同）。
+    /// 缺字段 ⇒ `None`（不猜）；数组长度恒等于 `my_pets`。
+    pub my_form_confs: Vec<Option<u64>>,
     /// 敌方精灵名（V22：`f1.f29.f29` ×6 实测定案；开局即可得对手阵容）。
     ///
     /// 2026-12-02：名字为空/为昵称时用 `f1.f29.f12` 图鉴 conf 回填**物种名**
@@ -230,6 +239,7 @@ pub fn extract_starter_lineup(payload: &[u8], msg_type: Option<u16>) -> StarterL
         return StarterLineup {
             applicable: false,
             my_pets: Vec::new(),
+            my_form_confs: Vec::new(),
             enemy_pets: Vec::new(),
             enemy_slots: Vec::new(),
             enemy_rank_star: None,
@@ -243,6 +253,7 @@ pub fn extract_starter_lineup(payload: &[u8], msg_type: Option<u16>) -> StarterL
     let mut lineup = StarterLineup {
         applicable: true,
         my_pets: Vec::new(),
+        my_form_confs: Vec::new(),
         enemy_pets: Vec::new(),
         enemy_slots: Vec::new(),
         enemy_rank_star: None,
@@ -319,6 +330,20 @@ pub fn extract_starter_lineup(payload: &[u8], msg_type: Option<u16>) -> StarterL
         };
         // f2 → f3：精灵名（实测每块恰一个；多个时全收，去重交由调用方）。
         let before = lineup.my_pets.len();
+        // ADR-454：同块取形态级 conf（f2）——与名字逐下标对齐，供槽序交叉审计。
+        let form_conf = walk_proto(&pet, 0, pet.len()).ok().and_then(|w| {
+            w.fields
+                .iter()
+                .zip(w.values.iter())
+                .find_map(|(field, value)| {
+                    if field.0 == STARTER_FIELD_FORM_CONF && field.1 == WIRE_VARINT {
+                        if let WireValue::Varint(n) = value {
+                            return u64::try_from(*n).ok();
+                        }
+                    }
+                    None
+                })
+        });
         // 「名字字段为空」与「名字字段有字节但解不出」是两件事：
         // 前者 = 随机位占位（走 conf 兜底）；后者 = 脏数据（丢弃并计数，不猜）。
         let mut name_missing = false;
@@ -328,7 +353,10 @@ pub fn extract_starter_lineup(payload: &[u8], msg_type: Option<u16>) -> StarterL
                 continue;
             }
             match printable_name(&raw) {
-                Some(name) => lineup.my_pets.push(name),
+                Some(name) => {
+                    lineup.my_pets.push(name);
+                    lineup.my_form_confs.push(form_conf);
+                }
                 None => dropped += 1,
             }
         }
@@ -351,6 +379,7 @@ pub fn extract_starter_lineup(payload: &[u8], msg_type: Option<u16>) -> StarterL
                 Some((pet_name, _form_name, _)) => {
                     // 只取精灵名；形态列恒留空（白名单 form 空 = 放行该精灵全部形态）。
                     lineup.my_pets.push(pet_name);
+                    lineup.my_form_confs.push(form_conf);
                     conf_resolved += 1;
                 }
                 None => {
@@ -524,6 +553,43 @@ mod tests {
         let mut inner = vec![0x08, 0x01]; // f1 varint 1
         inner.extend_from_slice(&field(STARTER_FIELD_PET, &field(STARTER_FIELD_NAME, name.as_bytes())));
         field(STARTER_FIELD_MEMBER, &inner)
+    }
+
+    /// 带形态级 conf 的 f7 精灵块（`f2 { f2 form_conf + f3 name }`，与实帧同构）。
+    fn member_block_with_form(name: &str, form_conf: u64) -> Vec<u8> {
+        let mut pet = varint_field(STARTER_FIELD_FORM_CONF, form_conf);
+        pet.extend_from_slice(&field(STARTER_FIELD_NAME, name.as_bytes()));
+        let mut inner = vec![0x08, 0x01];
+        inner.extend_from_slice(&field(STARTER_FIELD_PET, &pet));
+        field(STARTER_FIELD_MEMBER, &inner)
+    }
+
+    /// ADR-454 P0：`my_form_confs` 必须与 `my_pets` 逐下标对齐（槽序审计的前置）。
+    #[test]
+    fn form_confs_align_with_my_pets() {
+        let mut root = Vec::new();
+        for (name, conf) in [("花衣蝶", 300134u64), ("铠甲虫", 410013), ("恶魔红钻", 425098)] {
+            root.extend_from_slice(&member_block_with_form(name, conf));
+        }
+        let payload = field(STARTER_FIELD_ROOT, &root);
+        let lineup = extract_starter_lineup(&payload, Some(STARTER_MSG_TYPE));
+        assert_eq!(lineup.my_pets, vec!["花衣蝶", "铠甲虫", "恶魔红钻"]);
+        assert_eq!(
+            lineup.my_form_confs,
+            vec![Some(300134), Some(410013), Some(425098)],
+            "逐槽 form_conf 必须与名字同序同长"
+        );
+    }
+
+    /// `[[name, form]]` 白名单 JSON 不得按 `Vec<String>` 解析（ADR-454 D1 回归锁）。
+    #[test]
+    fn whitelist_json_is_pair_shaped_not_name_vec() {
+        let payload = payload_with(&["水灵", "火神"]);
+        let lineup = extract_starter_lineup(&payload, Some(STARTER_MSG_TYPE));
+        let json = lineup.my_whitelist_json();
+        let pairs: Vec<(String, String)> = serde_json::from_str(&json).expect("pair shape");
+        assert_eq!(pairs[0], ("水灵".to_string(), String::new()));
+        assert!(serde_json::from_str::<Vec<String>>(&json).is_err(), "pair 形状不得被当名字数组");
     }
 
     /// 与实测同构的最小 0x3bc 载荷：f1 { f7×names + f29 干扰块 }。

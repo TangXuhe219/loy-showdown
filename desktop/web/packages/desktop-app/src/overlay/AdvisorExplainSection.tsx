@@ -264,8 +264,10 @@ export default function AdvisorExplainSection({
           {profilesLoading
             ? '正在检查模型 API 配置…'
             : profilesError
-              ? '模型配置拉取失败，请检查登录或网络'
-              : '请先配置模型 API'}
+              // ★ 2026-12-02（用户看到此条以为「AI 坏了」）：这里只是**LLM 讲解档**的档案
+              // 拉取失败（登录/网络），本地军师与伤害预估不依赖它——如实说明，避免误判。
+              ? '模型讲解配置拉取失败（登录/网络）；本地军师与预估不受影响'
+              : '请先配置模型 API（仅影响 AI 讲解；本地军师可用）'}
         </span>
         {!profilesLoading && (
           <button

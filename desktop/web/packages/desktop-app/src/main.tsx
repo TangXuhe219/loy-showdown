@@ -89,4 +89,9 @@ void Promise.all([initTeamPersistence(), initAssistantPersistence()]).finally(()
       </BrowserRouter>
     </StrictMode>,
   );
+  // ADR-449 D4：通知 Rust「前端入口已执行」——15s 未上报 ⇒ Rust 判定白屏并 reload 一次。
+  // 只做就绪信号，不携带业务（Rust 侧只写 trace/日志）。
+  void import('@tauri-apps/api/core')
+    .then(({ invoke }) => invoke('assistant_webview_ready', { label: 'main' }))
+    .catch(() => {});
 });

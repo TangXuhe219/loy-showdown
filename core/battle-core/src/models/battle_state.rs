@@ -32,6 +32,36 @@ pub enum Weather {
     Dreamland,
 }
 
+impl Weather {
+    /// 协议天气键（大小写不敏感）→ 枚举。
+    ///
+    /// ADR-452 D10：未知/未建模键返回 `None`（调用方据此判 `unknown`，不静默落成无天气）。
+    /// `none` / 空串 = 明确的「无天气」。
+    pub fn from_key(key: &str) -> Option<Self> {
+        let k = key.trim().to_ascii_lowercase();
+        match k.as_str() {
+            "" | "none" => Some(Weather::None),
+            "snow" => Some(Weather::Snow),
+            "sandstorm" => Some(Weather::Sandstorm),
+            "rain" => Some(Weather::Rain),
+            "thunder" => Some(Weather::Thunder),
+            "dreamland" => Some(Weather::Dreamland),
+            _ => None,
+        }
+    }
+
+    /// ADR-452 D10：天气决定的**确定性**先手规则修正（不依赖引擎会话/速度比较）。
+    ///
+    /// 返回 `"reversed"`（速度层反转）或 `"normal"`；具体「谁先动」仍需速度/E 层派生。
+    pub fn first_move_rule(self) -> &'static str {
+        if matches!(self, Weather::Dreamland) {
+            "reversed"
+        } else {
+            "normal"
+        }
+    }
+}
+
 /// 回合阶段标识（暂停-恢复机制用）。
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum TurnPhase {
@@ -105,8 +135,14 @@ impl InheritedSwitchInBuff {
 }
 
 /// 暂停-恢复机制：强制换人暂停请求。
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct PendingSwitchRequest {
+    /// ADR-444 D3.2：请求唯一 id（单调；protocol pending >0，其它来源 0 = legacy）。
+    pub id: u64,
+    /// ADR-444 D3.2：创建时的引擎 turn（skip_to_end 判定依据）。
+    pub created_turn: i32,
+    /// ADR-444 D3.2：创建阶段（pre-turn/round-end/driver；诊断用）。
+    pub created_phase: String,
     /// 需要选择精灵的一方索引。
     pub side_idx: usize,
     /// 可选精灵索引列表（存活且非当前出战）。
@@ -125,6 +161,22 @@ pub struct PendingSwitchRequest {
     pub clears_stun_eligibility: bool,
     /// 玩家选择的替换精灵索引（None = 未选择，暂停中）。
     pub choice: Option<usize>,
+}
+
+/// ADR-444 D3.2：pending 来源常量（自由字符串沿用既有契约，值集中在此）。
+pub const SOURCE_PROTOCOL_TRUTH: &str = "protocol_truth";
+pub const SOURCE_FAINT: &str = "faint";
+pub const SOURCE_AUTO_SWITCH: &str = "auto_switch";
+pub const SOURCE_FORCE_SWITCH: &str = "force_switch";
+pub const SOURCE_LINEUP_UNREVEALED: &str = "lineup_unrevealed";
+
+/// ADR-444 D3.2：第二侧阵亡时的延迟换人请求（全局单槽 pending 的过渡实现）。
+#[derive(Debug, Clone, Default)]
+pub struct DeferredSwitch {
+    pub side_idx: usize,
+    pub dead_slot: usize,
+    pub created_turn: i32,
+    pub candidates: Vec<usize>,
 }
 
 /// 分支进化方向选择暂停请求。
@@ -658,6 +710,8 @@ pub struct BattleState {
     pub turn_end_side_order: [usize; 2],
     /// 暂停-恢复：强制换人暂停请求。
     pub pending_switch: Option<PendingSwitchRequest>,
+    /// ADR-444 D3.2：第二侧阵亡的延迟换人请求（pending 被另一侧占用时）。
+    pub deferred_switch: Vec<DeferredSwitch>,
     /// 暂停-恢复：首领化后技能重选暂停标志。
     pub needs_skill_reselection: bool,
     /// 暂停-恢复：共鸣魔法后暂停标志。
@@ -983,6 +1037,7 @@ impl BattleState {
             turn_end_trigger_count: 0,
             turn_end_side_order: [0, 1],
             pending_switch: None,
+            deferred_switch: Vec::new(),
             needs_skill_reselection: false,
             pause_after_resonance: false,
             pending_evolution_direction: None,

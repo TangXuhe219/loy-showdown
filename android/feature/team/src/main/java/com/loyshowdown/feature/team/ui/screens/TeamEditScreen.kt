@@ -748,10 +748,8 @@ fun TeamEditScreen(
                         onNatureChange = viewModel::updateSlotNature,
                         onBloodlineChange = { viewModel.updateSlotBloodline(it) },
                         onIvChange = viewModel::updateSlotIv,
-                        // 咕噜球（"契约的形状"特性持有者；BallType.name 字符串 → 枚举，未知兜底 null）
-                        ballType = editorSlot?.ballType?.let { name ->
-                            BallType.entries.firstOrNull { it.name == name }
-                        },
+                        // 咕噜球（"契约的形状"特性持有者；canonical key / 旧 PascalCase 均兼容）
+                        ballType = editorSlot?.ballType?.let { BallType.fromKey(it) },
                         onBallTypeChange = viewModel::updateSlotBallType,
                         // P1-4：头部定位标签数据源 + 点击分发到 VM explain* 生成规则说明
                         position = uiState.slotPosition,

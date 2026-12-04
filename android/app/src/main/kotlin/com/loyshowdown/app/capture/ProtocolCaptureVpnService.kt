@@ -1314,7 +1314,7 @@ class ProtocolCaptureVpnService : VpnService() {
                 // ADR-270：on_field 缺席时用动作行推导兜底（弱证据，保留来源标记）。
                 val myActiveTruth = session.optLongOrNull("my_active_slot")?.toInt() ?: 0
                 val enemyActiveTruth = session.optLongOrNull("enemy_active_slot")?.toInt() ?: 0
-                val derivedActive = deriveActiveSlots(protocolActionsRaw)
+                val derivedActive = deriveActiveSlots(protocolActionsRaw, myClusterBase)
                 val myActiveSlot = if (myActiveTruth in 1..6) myActiveTruth else derivedActive.first
                 val enemyActiveSlot =
                     if (enemyActiveTruth in 1..6) enemyActiveTruth else derivedActive.second
@@ -1999,30 +1999,41 @@ class ProtocolCaptureVpnService : VpnService() {
      * 背景（实机 2026-11-04）：`0x131a on_field` 未产出槽位 ⇒ `my_active_slot` 恒空，
      * 换人后引擎仍按旧宠算伤害/技能（信念报 `skill not carried by attacker`）。
      *
-     * 语义与边界：
-     * - `switch.to_cluster` = 换上新宠（1..6 我 / 401..406 敌）；
+     * 语义与边界（ADR-453 D2 修订）：
+     * - `switch.to_cluster` / `cast` / `death` 的 cluster **不是固定 1..6=我**：
+     *   每局随机一侧 1..6、另一侧 401..406；侧别以 `my_cluster_base` 为准。
+     *   `my_cluster_base=0`（未知）才退回旧「低=我 / 高=敌」并保留来源缺失语义；
      * - `cast` / `death` 的 `actor_cluster` = 当时在场宠；
      * - 取**最后一条**命中行的结果（行按到达序）；
      * - 这是**弱证据**：只在协议真值缺席时兜底，返回 0 = 未推导出。调用方必须保留
      *   来源标记（`action_row`）供诊断区分，禁止当作 on_field 真值（L1-019）。
      */
-    private fun deriveActiveSlots(actionsRaw: String): Pair<Int, Int> {
+    private fun deriveActiveSlots(actionsRaw: String, myClusterBase: Long): Pair<Int, Int> {
         if (actionsRaw.isBlank()) return 0 to 0
         val arr = runCatching { org.json.JSONArray(actionsRaw) }.getOrNull() ?: return 0 to 0
         var my = 0
         var enemy = 0
+        // ADR-453 D2：侧别按本局段基解；未知（0）才退回旧低/高假设。
+        val myBase = when (myClusterBase) {
+            1L -> 1L
+            401L -> 401L
+            else -> 1L
+        }
+        val enemyBase = if (myBase == 1L) 401L else 1L
+        fun slotOf(cluster: Long, base: Long): Int =
+            if (cluster in base..(base + 5L)) (cluster - base + 1L).toInt() else 0
         for (i in 0 until arr.length()) {
             val row = arr.optJSONObject(i) ?: continue
             val kind = row.optString("kind")
             val actor = row.optLong("actor_cluster", -1L)
             val to = row.optLong("to_cluster", -1L)
             if (kind == "switch") {
-                if (to in 1L..6L) my = to.toInt()
-                if (to in 401L..406L) enemy = (to - 400L).toInt()
+                slotOf(to, myBase).let { if (it > 0) my = it }
+                slotOf(to, enemyBase).let { if (it > 0) enemy = it }
             }
             if (kind == "cast" || kind == "death") {
-                if (actor in 1L..6L) my = actor.toInt()
-                if (actor in 401L..406L) enemy = (actor - 400L).toInt()
+                slotOf(actor, myBase).let { if (it > 0) my = it }
+                slotOf(actor, enemyBase).let { if (it > 0) enemy = it }
             }
         }
         return my to enemy

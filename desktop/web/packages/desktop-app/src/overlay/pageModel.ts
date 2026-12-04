@@ -13,6 +13,8 @@
  */
 
 import type { DevotionConsumerRule } from '@web/wasm/battleCore';
+import type { StatusDelta } from '../lib/skillStatusDelta';
+import type { StatusSettlementView } from '../lib/statusSettlement';
 import type {
   CandidateThreat,
   RandomCandidateDto,
@@ -20,8 +22,9 @@ import type {
   WishThreatDto,
 } from '../lib/morphRandomCandidates';
 
-/** 状态 JSON `first_move_rule`（E5 导出）；客户端禁止自判天气反转（L1-018）。 */
-export type FirstMoveRule = 'normal' | 'reversed';
+/** 状态 JSON `first_move_rule`（E5 导出）；客户端禁止自判天气反转（L1-018）。
+ *  ADR-452 S4：`unknown` = 规则导出/DTO 缺席（诚实降级，不冒充 normal）。 */
+export type FirstMoveRule = 'normal' | 'reversed' | 'unknown';
 
 export type WeatherKey = 'none' | 'snow' | 'sandstorm' | 'rain' | 'thunder' | 'dreamland';
 
@@ -59,6 +62,14 @@ export function variantsUnavailableText(reason: string | null | undefined): stri
       return '引擎返回空结果';
     case 'engine_rejected':
       return '引擎拒绝演算（未给出原因）';
+    case 'defense_meta_unavailable':
+      return '防御技减伤率表未加载（离线数据缺失），无法演算被挡伤害';
+    case 'defense_bench_unsupported':
+      return '防御技场景只演算场上双方；请选中该侧当前出战精灵再点';
+    case 'no_board':
+      return '对方技能面尚未就绪（号位板未生成），暂不能演算被挡伤害';
+    case 'board_parse_error':
+      return '对方号位板解析失败（数据异常）';
     default:
       return '暂无演算数据（原因未知）';
   }
@@ -245,6 +256,8 @@ export interface SkillCell {
   shareText?: string;
   /** 来源说明（如「本服统计」「参考先验」「学习面 · 威胁」）。 */
   sourceText?: string;
+  /** ★ ADR-451 D3：剩余冷却回合（引擎 `skill_cooldowns` 直出；>0 ⇒ 灰显+角标，缺省=无）。 */
+  cooldown?: number;
   /**
    * ★ ADR-442（2026-12-01）：不可算的**可读原因**（如「目标已阵亡」）——渲染在伤害位，
    * 替代裸「—」。只对无伤害的攻击格生效（变化/防御格不占位）。
@@ -283,6 +296,11 @@ export interface SkillCell {
   defense?: SkillCellDefense;
   /** 变化技效果文案（如「速度 −1 · 3 回合」）；与 Kotlin 扁平字段同名。 */
   statusEffectText?: string;
+  /**
+   * ADR-456 P0：本技能本次施放新增异常层数（官方文案解析；基础/应对两分支）。
+   * 缺省 = 文案无「获得N层」或解析不到（技能格标「未计入」，不编数字）。
+   */
+  statusDelta?: { base: StatusDelta; counter?: StatusDelta };
 }
 
 export interface InferencePet {
@@ -364,9 +382,26 @@ export interface Side {
 export interface InferencePageModel {
   turn: number;
   weather: WeatherKey;
+  /**
+   * ADR-456 P0：双方在场精灵的本回合末状态结算（主窗 Rust 单点；只读）。
+   * B 面板每列的**受方**取对侧：我方列用 `enemy`，敌方列用 `my`。缺省 = 旧 DTO/无会话。
+   */
+  statusSettlement?: { my: StatusSettlementView | null; enemy: StatusSettlementView | null };
   firstMoveRule: FirstMoveRule;
   mySide: Side;
   enemySide: Side;
+  /**
+   * ★ ADR-450 D2（2026-12-03）：阵亡强制换人窗口（数据源 = ADR-244 `forcedSwitch`，
+   * 引擎 `sessionSwitchOptions` 的换人候选，已按价值网/未排序）。阵亡间隙页内焦点
+   * **直接落到 candidates[0]**（军师/价值网首选），无候选才保持原选中——用户口径
+   * 「阵亡时直接选择军师推荐的，没有就伤害最高兜底」。
+   */
+  forcedSwitch?: {
+    active: boolean;
+    deadPet: string;
+    rankSource: 'value_net' | 'unranked' | 'pending';
+    candidates: Array<{ pet: string; petIndex: number; winRate: number | null }>;
+  } | null;
   /**
    * 双方 7 格拼装面（ADR-404 G+H，用户 2026-11-25：每侧**最多 7 格**）：
    * ① 携带（协议 / 带入 / 观测）→ ② 愿力冲击 → ③ 随机（变形技可能变成的威胁最高一技）→

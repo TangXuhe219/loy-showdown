@@ -51,16 +51,24 @@ HARDENING_GATE = REPO / "tools/check_wasm_hardening.py"
 DIST_WASM = "desktop/web/packages/desktop-app/dist/wasm"
 
 
-def gate_hardening(wasm_dir: Path, *, require_canary: bool = True) -> None:
+def gate_hardening(
+    wasm_dir: Path, *, require_canary: bool = True, expect_commit: str = ""
+) -> None:
     """ADR-347：wasm 加固门禁（符号/路径剥离、canary、契约指纹）。
 
     目标目录经 stdin 传递（argv 保持常量），避免安全扫描把路径参数误判为
     命令注入（本项目既有口径：路径是数据，不进 argv）。
+
+    `expect_commit`（ADR-445 事故事后闸）：要求 wasm canary 的 commit7 等于本次
+    构建 commit。旧实现只校验 canary 格式 ⇒ 主树 `web-app/public/wasm` 未随 Rust
+    重建时，上一车 wasm 照样进包（BUILD_INFO commit 新、引擎旧）。
     """
     if not HARDENING_GATE.is_file():
         log("跳过 wasm 加固门禁（tools/check_wasm_hardening.py 缺失）")
         return
-    payload = json.dumps({"dir": str(wasm_dir), "requireCanary": require_canary})
+    payload = json.dumps(
+        {"dir": str(wasm_dir), "requireCanary": require_canary, "expectCommit": expect_commit}
+    )
     subprocess.run(
         [sys.executable, str(HARDENING_GATE), "--stdin-json"],
         input=payload,
@@ -207,7 +215,7 @@ def ensure_worktree(root: Path, commit: str, short: str) -> Path:
     return wt
 
 
-def hydrate_ignored_inputs(wt: Path) -> None:
+def hydrate_ignored_inputs(wt: Path, *, expect_commit: str = "") -> None:
     """把 .gitignore 的构建输入从主树单点补到干净 worktree（ADR-322 / 干净 worktree 教训）。"""
     pairs = [
         # wasm 胶水 + 二进制（8 文件成对；ADR-322）
@@ -247,7 +255,10 @@ def hydrate_ignored_inputs(wt: Path) -> None:
             check=True, shell=False,
         )
     # ADR-347：构建输入的 wasm 必须是加固后的正式产物（否则把未加固 wasm 打进包）
-    gate_hardening(wt / "desktop/web/packages/web-app/public/wasm")
+    # ADR-445 事后闸：canary 的 commit7 必须等于本次构建 commit（防主树 wasm 未重建）。
+    gate_hardening(
+        wt / "desktop/web/packages/web-app/public/wasm", expect_commit=expect_commit
+    )
 
 
 def main() -> int:
@@ -327,7 +338,7 @@ def main() -> int:
     if wt is None:
         wt = ensure_worktree(root, commit, short)
     try:
-        hydrate_ignored_inputs(wt)
+        hydrate_ignored_inputs(wt, expect_commit=short)
 
         if not args.skip_install and not (wt / "node_modules").exists():
             subprocess.run(
@@ -347,7 +358,7 @@ def main() -> int:
                     check=True, shell=False,
                 )
             # ADR-347：前端镜像后的 dist/wasm 必须保留加固结果与 canary
-            gate_hardening(wt / "desktop/web/packages/desktop-app/dist/wasm")
+            gate_hardening(wt / "desktop/web/packages/desktop-app/dist/wasm", expect_commit=short)
 
         env = os.environ.copy()
         env["CARGO_TARGET_DIR"] = str(target_dir)
@@ -422,7 +433,7 @@ def main() -> int:
                            check=True, shell=False)
             gate_note = "8 文件齐全"
         # ADR-347：留档副本同样要过加固门禁（判源副本不能是未加固产物）
-        gate_hardening(wasm_copy)
+        gate_hardening(wasm_copy, expect_commit=short)
         log(f"wasm 副本自检：{n_wasm} 个 _bg.wasm 与 BUILD_INFO 一致；{gate_note} + 加固门禁")
 
         # 校验和 + 构建摘要

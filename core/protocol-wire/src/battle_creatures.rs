@@ -559,6 +559,8 @@ fn top_children(payload: &[u8], field_no: u32) -> Vec<Vec<u8>> {
 ///
 /// 成员判据用 [`parse_lineup_member`]（**DBT-PROTO-085**：允许 name 空），
 /// 与严格的 `parse_creature`（round/呈现侧，ADR-338）分开。
+/// 注意：本帧型（2026-09-21 fixture）成员块**不带 cluster**；真实 cluster 由
+/// 0x131a creature `state.f1` 提供（ADR-453 D3），不得在此合成。
 fn creatures_from_side_list(
     side: &[u8],
     dropped: &mut usize,

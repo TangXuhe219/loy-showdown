@@ -1254,6 +1254,7 @@ object BattleSessionState {
                             // 出战位未确证时，defender 方向观测会被引擎按「当前出战」
                             // 估错技能/攻击维 ⇒ 不喂（实机 2026-11-04 见 ADR-267 附录）。
                             myActiveSlotKnown = probe.myActiveSlot in 1..6,
+                            myClusterBase = probe.myClusterBase,
                         )
                     }.onFailure {
                         android.util.Log.w("LoyFloating", "信念观测入账失败: ${it.message}")

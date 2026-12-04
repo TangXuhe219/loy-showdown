@@ -63,7 +63,7 @@ fn now_ms() -> u64 {
 }
 
 /// 取证目录：布局已定稿 ⇒ 跟随存储根（`<root>\logs`）；未定稿 ⇒ 引导目录下的 logs。
-fn dir() -> PathBuf {
+pub(crate) fn dir() -> PathBuf {
     if crate::storage::is_initialized() {
         crate::storage::logs_dir()
     } else {
@@ -110,6 +110,11 @@ fn append_history(line: &str) {
     append_line(&dir().join("run_history.log"), line);
 }
 
+/// 上一次运行的 pid（无记录 ⇒ None）。ADR-449 D3 启动孤儿清理的唯一判据来源。
+pub fn previous_session_pid() -> Option<u32> {
+    PREV_RUN.get().and_then(|v| v.as_ref()).map(|s| s.pid)
+}
+
 /// 安装取证（幂等）。`app_version` 只用于 run_state/history 里对齐「哪个构建崩的」。
 ///
 /// 调用点必须晚于 `storage::init_from_boot()`（见模块头「边界」）。
@@ -134,6 +139,15 @@ pub fn install(app_version: &str) {
         "[{started}] start pid={} version={app_version}",
         std::process::id()
     ));
+    // ADR-449 D2：启动阶段进 exit_trace（与退出链同一本过程账；argv 用于区分 --multi-instance 等）。
+    let argv = std::env::args().skip(1).collect::<Vec<_>>().join(" ");
+    crate::exit_trace::trace_kv(
+        "boot",
+        &[
+            ("version", app_version.to_string()),
+            ("argv", if argv.is_empty() { "-".into() } else { argv }),
+        ],
+    );
     install_panic_hook();
     start_heartbeat();
 }
@@ -200,6 +214,39 @@ pub fn report_previous_run() {
             prev.exit_reason,
             prev.exit_code
         );
+        // ADR-449 D3：`clean=true` 只代表「退出入口被点过」，**不证明进程真的退了**。
+        // 上次 pid 仍驻留（1 线程 Executive 的 terminating 僵尸同样算驻留）⇒ 记录证据。
+        // 批 0 只记录不清理；批 1 起由启动孤儿清理接管（此处保持只读，避免两处动作）。
+        if crate::exit_trace::pid_alive(prev.pid) {
+            let kids = crate::exit_trace::list_children(prev.pid, "msedgewebview2.exe");
+            let pids = kids
+                .iter()
+                .map(|c| c.pid.to_string())
+                .collect::<Vec<_>>()
+                .join(",");
+            let pids_label = if pids.is_empty() {
+                "-".to_string()
+            } else {
+                pids.clone()
+            };
+            crate::exit_trace::trace_kv(
+                "zombie_audit",
+                &[
+                    ("previous_pid", prev.pid.to_string()),
+                    ("reason", prev.exit_reason.clone().unwrap_or_else(|| "-".into())),
+                    ("webview_count", kids.len().to_string()),
+                    ("webview_pids", pids_label),
+                ],
+            );
+            log::warn!(
+                target: "loy::assistant",
+                "[zombie-audit] 上次退出记录 clean=true 但 pid={} 仍驻留（僵尸/残留）：reason={:?} webview 子进程 {} 个{} —— 这正是「关旧实例后新实例白屏」的来源（ADR-449 D3）",
+                prev.pid,
+                prev.exit_reason,
+                kids.len(),
+                if pids.is_empty() { String::new() } else { format!("：[{pids}]") }
+            );
+        }
         return;
     }
     // 未置 clean：区分「panic 崩溃」与「外部终止」——panic.log 的 mtime 落在上次运行窗口内即判 panic。
@@ -238,7 +285,18 @@ fn panic_recorded_since(panic_mtime_ms: Option<u64>, started_at_ms: u64) -> bool
 
 /// 标记正常退出（幂等；可重复调用）。`reason` 是稳定标签，便于 grep 与聚类：
 /// `exit_requested`（事件循环收尾）/ `tray_exit` / `close_behavior_exit` / `npcap_repair` …
+///
+/// ADR-449：**trace 每步都写**（不受下方 `clean` 幂等影响）。2026-12-03 实机定案——
+/// 旧实现 `if s.clean { return; }` 会把 `exit_requested`/`exit`/`exit_forced` 全部挡掉，
+/// 导致「run_history 有 exit 记录」被误读成「进程真的退了」。
 pub fn mark_exit(code: Option<i32>, reason: &str) {
+    crate::exit_trace::trace_kv(
+        "mark_exit",
+        &[
+            ("reason", reason.to_string()),
+            ("code", format!("{code:?}")),
+        ],
+    );
     let Some(lock) = STATE.get() else {
         return;
     };

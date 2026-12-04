@@ -339,6 +339,8 @@ impl LedgerWriter {
                 entry.insert("msg_type".into(), json!(format!("0x{msg_type:04x}")));
                 entry.insert("direction".into(), json!(direction));
                 entry.insert("event_kind".into(), json!(event_kind));
+                // ADR-433 D5（补齐）：RTR 事件流与 ndjson 同口径带 round_no（0 = 尚无回合观测）。
+                entry.insert("round_no".into(), json!(turn_hint.unwrap_or(0)));
                 if let Some(turn) = turn_hint {
                     entry.insert("turn_hint".into(), json!(turn));
                 }
@@ -352,7 +354,19 @@ impl LedgerWriter {
     }
 
     /// battle_id 晚到回填（0x132c 结算帧）。
-    pub(crate) fn write_identity(&mut self, t_wall_us: u64, battle_id: &str, raw_ref: &RawRef) -> Result<(), String> {
+    ///
+    /// ADR-454 D9：同条写入身份事实（`myPlayerId / sideSource / participating / sides`），
+    /// 复盘可直接机械判「本局侧别从哪来」；未判定字段如实 null（不补）。
+    pub(crate) fn write_identity(
+        &mut self,
+        t_wall_us: u64,
+        battle_id: &str,
+        raw_ref: &RawRef,
+        my_player_id: Option<u64>,
+        side_source: Option<&str>,
+        participating: bool,
+        sides: &[u64],
+    ) -> Result<(), String> {
         self.ensure_started(t_wall_us)?;
         if let Some(active) = self.active.as_mut() {
             active.battle_id = Some(battle_id.to_string());
@@ -361,6 +375,10 @@ impl LedgerWriter {
         extra.insert("battle_id".into(), json!(battle_id));
         extra.insert("source".into(), json!("protocol"));
         extra.insert("raw_ref".into(), raw_ref.to_json());
+        extra.insert("my_player_id".into(), json!(my_player_id));
+        extra.insert("side_source".into(), json!(side_source));
+        extra.insert("participating".into(), json!(participating));
+        extra.insert("sides".into(), json!(sides));
         self.write_record("identity", t_wall_us, extra)
     }
 
@@ -916,7 +934,16 @@ mod tests {
         w.write_event(1_000, 0x1324, "s2c", "battle_action", Some(3), &rr, json!({"k": 1})).unwrap();
         // ADR-433 D5：无回合观测的事件 round_no = 0（不发明），有观测 = turn 原值。
         w.write_event(1_050, 0x131a, "s2c", "turn_observation", None, &rr, json!({"t": 1})).unwrap();
-        w.write_identity(1_100, "123456789", &rr).unwrap();
+        w.write_identity(
+            1_100,
+            "123456789",
+            &rr,
+            Some(604_988_215),
+            Some("badge"),
+            true,
+            &[604_988_215, 336_254_564],
+        )
+        .unwrap();
         w.write_settle(2_000, &json!({"resultCode": 66, "rounds": 3, "realPvp": true, "battleId": 123456789u64}), &rr).unwrap();
         w.finish("settle");
         let truth = take_truth_snapshot().expect("finish 后必有快照");
@@ -972,7 +999,16 @@ mod tests {
         let mut w = LedgerWriter::new(root.clone());
         w.start_new_battle(10).unwrap();
         let raw = w.write_raw(0x132c, "s2c", 11, b"settle").unwrap();
-        w.write_identity(11, "18118577236222415", &raw).unwrap();
+        w.write_identity(
+            11,
+            "18118577236222415",
+            &raw,
+            Some(604_988_215),
+            Some("explicit_1316"),
+            true,
+            &[604_988_215, 336_254_564],
+        )
+        .unwrap();
         w.write_settle(
             11,
             &json!({

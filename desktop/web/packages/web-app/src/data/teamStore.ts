@@ -14,6 +14,7 @@
  */
 import { safeStorage } from '../utils/safeStorage';
 import { canonicalSkillGameId } from './skillNameFixes';
+import { normalizeBallTypeKey } from './petBuildBalls';
 // 纯类型导入（编译期擦除）：扫码交接携带完整解析结果，消费方无需重新解析。
 // 与 lineupCodeService → teamStore 的既有类型依赖构成类型环，运行期无影响。
 import type { LineupImportResult } from './lineupCodeService';
@@ -413,14 +414,18 @@ export function migrateTeamSkillIds(team: Team): Team {
     if (!pet) return slot;
     const skills = pet.skills.map((id) => canonicalSkillGameId(id));
     const gameSkillIds = migrateSkillIdList(pet.gameSkillIds);
+    // 2026-12-03：Android 旧数据 BallType.name=PascalCase（Insulated）→ Web 编辑显示未指定；
+    // 读边界统一归一为 canonical key（未知值原样保留，不静默丢）。
+    const ballType = normalizeBallTypeKey(pet.ballType);
     const sameSkills = skills.length === pet.skills.length
       && skills.every((v, i) => v === pet.skills[i]);
     const samePreserved = !pet.gameSkillIds || (gameSkillIds != null
       && gameSkillIds.length === pet.gameSkillIds.length
       && gameSkillIds.every((v, i) => v === pet.gameSkillIds![i]));
-    if (sameSkills && samePreserved) return slot;
+    const sameBall = (pet.ballType ?? null) === ballType;
+    if (sameSkills && samePreserved && sameBall) return slot;
     changed = true;
-    return { ...slot, pet: { ...pet, skills, gameSkillIds } };
+    return { ...slot, pet: { ...pet, skills, gameSkillIds, ballType } };
   });
   return changed ? { ...team, slots } : team;
 }

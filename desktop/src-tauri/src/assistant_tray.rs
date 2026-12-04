@@ -236,6 +236,9 @@ pub fn create_at_setup(app: &AppHandle) -> Result<(), String> {
             }
             MENU_ID_EXIT => {
                 log::info!(target: "loy::assistant", "[tray] 菜单：退出应用");
+                // ADR-449 D2：退出守护在**入口**立即 arm（不依赖 RunEvent::Exit——
+                // 实测 Exit 里的 8s 兜底会被 ExitProcess 一并终止，4 个月 0 次触发）。
+                crate::exit_guard::arm("tray");
                 // 闪退取证（2026-10-31）：先打正常退出标记，再走既有退出清理链
                 // （RunEvent::Exit → stop_for_exit 释放 pcap，不留采集僵尸）。
                 crate::crash_forensics::mark_exit(Some(0), "tray_exit");

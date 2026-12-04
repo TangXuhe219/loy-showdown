@@ -17,7 +17,8 @@ import uniffi.loy_showdown_ffi.observeEnemyEvent
  *
  * 安全边界（宁可不喂，也不喂错）：
  * - 只喂 `kind=damage` 且 `damage>0` 的行；
- * - 归属只认**簇编码**（401..406 = 敌方槽 0..5），缺簇的行直接跳过（不猜侧别）；
+ * - 归属按**本局簇段基**解（`myClusterBase=401` ⇒ 敌方=1..6；`=1` ⇒ 敌方=401..406；
+ *   未知 0 才退回旧「敌=401..406」），缺簇的行直接跳过（不猜侧别，ADR-453 D2）；
  * - **名字守卫**：引擎该槽名字与协议名单名字互不包含时不喂——旋转/补槽/占位期间
  *   槽序可能漂移，喂错槽会把信念收窄到对手另一只身上（L1-019：近似会沿链路放大）；
  * - 同一观测（槽/方向/技能/伤害/剩余 HP）只喂一次（有界 LRU 防内存增长）。
@@ -172,6 +173,7 @@ internal object BeliefObservationFeeder {
         engineEnemyNames: List<String>,
         rosterEnemyNames: List<String>,
         myActiveSlotKnown: Boolean,
+        myClusterBase: Long = 0L,
     ) {
         if (actionsRaw.isBlank()) return
         val arr = runCatching { JSONArray(actionsRaw) }.getOrNull() ?: return
@@ -179,6 +181,8 @@ internal object BeliefObservationFeeder {
         var rejected = 0
         var guarded = 0
         var skippedDirection = 0
+        // ADR-453 D2：敌方簇段 = 与我方相反；未知（0）才退回旧「敌=401..406」。
+        val enemyBase = if (myClusterBase == 401L) 1L else 401L
         for (i in 0 until arr.length()) {
             val row = arr.optJSONObject(i) ?: continue
             if (row.optString("kind") != "damage") continue
@@ -186,16 +190,16 @@ internal object BeliefObservationFeeder {
             if (damage <= 0L) continue
             val actor = row.optLong("actor_cluster", -1L)
             val target = row.optLong("target_cluster", -1L)
-            // 敌方 = 401..406（簇编码；1..6 为我方，不喂）
+            // 敌方按本局段基解；我方段的行不喂（不猜侧别）。
             val slot: Int
             val direction: String
             when {
-                actor in 401L..406L -> {
-                    slot = (actor - 401L).toInt()
+                actor in enemyBase..(enemyBase + 5L) -> {
+                    slot = (actor - enemyBase).toInt()
                     direction = "attacker"
                 }
-                target in 401L..406L -> {
-                    slot = (target - 401L).toInt()
+                target in enemyBase..(enemyBase + 5L) -> {
+                    slot = (target - enemyBase).toInt()
                     direction = "defender"
                 }
                 else -> continue

@@ -273,30 +273,17 @@ fn probe_session(dir: &Path, frames: &[ProbeFrame], skipped: usize) -> serde_jso
             let Some(owner) = d.owner_id else {
                 continue; // 归属未知 ⇒ 死者侧不可判（不猜）。
             };
-            let Some(is_enemy) = player_is_enemy.get(&owner).copied().or_else(|| {
-                // 尚未学到该 owner：用「哪个字段落在敌空间」推断（按**字段值**，不按字段名）。
-                let my_enemy = belongs_to_enemy_space(d.my_id);
-                let enemy_enemy = belongs_to_enemy_space(d.enemy_id);
-                if my_enemy != enemy_enemy {
-                    Some(my_enemy)
-                } else {
-                    None
-                }
-            }) else {
+            // ADR-453 D4：死者恒为 f2(dead_id)，f1(killer) 不参与选择。
+            let victim = d.dead_id;
+            if victim == 0 {
                 continue;
-            };
-            let victim = if is_enemy {
-                if belongs_to_enemy_space(d.my_id) {
-                    d.my_id
-                } else {
-                    d.enemy_id
-                }
-            } else if d.my_id != 0 && !belongs_to_enemy_space(d.my_id) {
-                d.my_id
-            } else {
-                d.enemy_id
-            };
-            if victim == 0 || belongs_to_enemy_space(victim) != is_enemy {
+            }
+            // 尚未学到该 owner：只能按死者簇段落点推断（唯一命中才认）。
+            let is_enemy = player_is_enemy
+                .get(&owner)
+                .copied()
+                .unwrap_or_else(|| belongs_to_enemy_space(victim));
+            if belongs_to_enemy_space(victim) != is_enemy {
                 continue;
             }
             seq_events

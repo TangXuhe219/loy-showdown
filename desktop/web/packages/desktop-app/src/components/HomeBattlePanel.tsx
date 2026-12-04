@@ -226,6 +226,17 @@ export default function HomeBattlePanel() {
                 </div>
               );
             })}
+            {/* 快速编辑阵容（2026-12-03 用户：Android/Web 首页有，桌面缺）——
+                与 Web HomePage current_lineup_edit 同入口：有队进编辑页，无队进新建页。 */}
+            <Button
+              data-testid="current_lineup_edit"
+              variant="secondary"
+              size="sm"
+              onClick={() => navigate(selectedTeam ? `/teams/${selectedTeam.id}` : '/teams/new')}
+              style={{ minWidth: 56, height: 56, padding: '0 10px', borderRadius: borderRadius.lg }}
+            >
+              {selectedTeam ? t('common_edit') : t('team_list_create')}
+            </Button>
             {/* 切换队伍 */}
             <Button
               data-testid="pick_team"

@@ -115,11 +115,11 @@ test('用户 accent 覆盖生效；非法 accent 被忽略并记 warning', () =>
   assert.ok(bad.diagnostics.warnings.some((w) => w.includes('accent')));
 });
 
-test('字体族只接受枚举档，未知档回落 harmony', () => {
+test('字体族只接受枚举档，未知档回落默认字体', () => {
   const r = resolveTheme(packById('builtin.mist'), 'light', {
     fontFamily: 'comic' as unknown as 'serif',
   });
-  assert.match(r.fontFamily, /HarmonyOS Sans/);
+  assert.match(r.fontFamily, /Noto Sans SC/);
   assert.ok(r.diagnostics.errors.length > 0);
 });
 

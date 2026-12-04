@@ -26,6 +26,12 @@
  *    L1-019（无证据不猜：侧别未知即返回 null）。
  */
 import { invoke } from '@tauri-apps/api/core';
+// 2026-12-02：簇→（侧别,槽位）纯解码口（实测伤害对位曾硬编码 1..6=my，见模块注释）。
+import { decodeClusterSlotWithBase, normalizeClusterBase } from './clusterSlotDecode';
+// ADR-454 D4/D6：技能面快照唯一选择口（(side, cluster)；禁止按名匹配）。
+import { selectConfirmedSkillFace } from './skillFaceSelect';
+// ADR-454 后续：状态 tick 家族（中毒/灼烧/冻结）→ 伤害行来源标签。
+import { statusFamilyName } from './statusDamage';
 // 技能类别表（脱离/迅捷）——由 tools/gen_skill_classes.py 从种子库生成，禁止手改。
 import { isDetachSkillId } from './skillClasses.generated';
 // 2026-11-10：状态栏/回合动态效果显示策略（零依赖叶模块；单测锚点，防规则放宽后回归）。
@@ -145,6 +151,12 @@ export interface ProtocolSideTruth {
    * 显示层据此与 Rust 真相快照比新鲜度（`activeTruthMerge.ts`），消换人 3–7s 滞后。
    */
   activeObservedAt?: number;
+  /** ADR-444 D1.3：槽基（恒 0；消费端禁止猜）。 */
+  activeSlotBase?: 0;
+  /** ADR-444 D1.3：Rust 仲裁来源（on_field/switch/cast/vision_skill_bar/none）。 */
+  activeSource?: string;
+  /** ADR-444 D1.4：未确认原因（identity_conflict/slot_unassigned/...；null = 已确认）。 */
+  activeReason?: string | null;
   /** 出战精灵的真实技能名（协议技能池；空 = 未就绪）。 */
   skillNames: string[];
   /** 出战精灵的真实技能（含图鉴元数据；消费端优先用这个）。 */
@@ -214,6 +226,11 @@ export interface ProtocolActionLine {
   damage?: number | null;
   /** ADR-104：伤害行剩余血量（null = 协议未带）。 */
   hpAfter?: number | null;
+  /**
+   * ADR-456：状态伤害来源（中毒/灼烧/冻结/诅咒）。et=3 家族解析后写这里，
+   * 渲染器直接出 chip——禁止再从 `text` 括号反解（旧实现括号被重建行文吞掉）。
+   */
+  statusKind?: string | null;
   /**
    * ADR-351 B6（Batch C，2026-11-17）：击杀溢出量（正数 = 打超出剩余 HP 的部分；
    * 协议同步块 `overflow` 取反）。结构化留存供快照装配判定「该行带溢出后缀」——
@@ -405,6 +422,30 @@ let attributionSelfHealHits = 0;
 /** 协议阵亡名单（键 = `侧|精灵名`，2026-10-14 侧别隔离——镜像局同名互染曾致双亡
  *  注入引擎、命格双杀、军师判终局停摆；0x1324 et=7 真值）——供引擎真值注入。 */
 const protocolDeaths = new Set<string>();
+/**
+ * 2026-12-02（实机假阵亡黑匣子）：死亡登记 vs 事实的不变量计数（随局清）。
+ * - `deadActing` / `deadDamaged`：I1/I2 触发的「已登记死亡仍行动/受伤」条数；
+ * - `deathHpConflicts`：死亡原子后快照又观测到 HP>0（`revive_suspect`）条数。
+ * 黑匣子 diff 消费——面板与协议死亡名单同源时，只有这组计数能把上游假死显性化。
+ */
+let invariantDeadActing = 0;
+let invariantDeadDamaged = 0;
+let deathHpConflicts = 0;
+/** 冲突去重键（同一 `侧|宠` 只计一次；快照每拍都带 reviveSuspect，不能每拍累加）。 */
+const deathHpConflictKeys = new Set<string>();
+
+/** 只读出口（黑匣子 diff；不参与任何判定）。 */
+export function getProtocolInvariantCounts(): {
+  deadActing: number;
+  deadDamaged: number;
+  deathHpConflicts: number;
+} {
+  return {
+    deadActing: invariantDeadActing,
+    deadDamaged: invariantDeadDamaged,
+    deathHpConflicts,
+  };
+}
 /**
  * F-43③b：阵亡者名 → 击杀方簇 id（poller 死讯消化喂入；dead_info 对侧参与宠 id）。
  * 注入行据此带 `killerName` ⇒ wasm 侧按引擎规则源扣命格（赎价击杀方追加等）。
@@ -718,6 +759,10 @@ export interface ProtocolDeathEntry {
  * 显示/对账一律按侧消费。
  */
 export function getProtocolDeathEntries(): ProtocolDeathEntry[] {
+  // ADR-452 S2-c：阵亡唯一源 = Rust 快照 deaths（有快照即以快照为准，含空集）。
+  if (truthSnap) {
+    return truthSnap.deaths.map((d) => ({ side: d.side, name: d.pet }));
+  }
   return [...protocolDeaths].map((key) => {
     const bar = key.indexOf('|');
     const side = key.slice(0, bar);
@@ -736,14 +781,27 @@ export function getProtocolDeathNamesBySide(side: 'my' | 'enemy'): string[] {
 /** ADR-112 防线5 I2：该名是否已在协议阵亡登记（不变量闸消费——只读判据）。
  *  `side` 缺省 = 跨侧宽松判（只用于 suspect 留痕级判据；注入/扣命一律带侧）。 */
 function isDeadPet(name: string, side?: 'my' | 'enemy'): boolean {
+  if (truthSnap) {
+    const clean = name.replace(/[\u200b-\u200d\ufeff ]/g, '').trim();
+    return truthSnap.deaths.some(
+      (d) => (side ? d.side === side : true) && d.pet === clean,
+    );
+  }
   if (side) return protocolDeaths.has(sideNameKey(side, name));
   return [...protocolDeaths].some((k) => k.endsWith(`|${name}`));
 }
 
-/** 只读出口（2026-10-19）：视觉出战位补齐只在该侧当前出战**已阵亡/未知**时生效。 */
+/** 只读出口：该名是否已在协议阵亡登记（ADR-452 S2-c：快照为唯一源；视觉阵亡不并入）。 */
 export function isProtocolPetDead(side: 'my' | 'enemy', name: string): boolean {
   const clean = name.replace(/[\u200b-\u200d\ufeff ]/g, '').trim();
   if (!clean) return false;
+  if (truthSnap) {
+    return truthSnap.deaths.some(
+      (d) =>
+        d.side === side &&
+        (d.pet === clean || resolvePetNameForSide(d.pet, side) === resolvePetNameForSide(clean, side)),
+    );
+  }
   return protocolDeaths.has(sideNameKey(side, clean));
 }
 
@@ -954,66 +1012,56 @@ function overrideActiveFor(side: 'my' | 'enemy'): string | undefined {
 }
 
 /**
- * ADR-258（2026-11-02 实机）：**视觉技能栏判定出战**（显示/注入用，不产换人行）。
+ * ADR-452 S1 / L1-020：**视觉冲突上报的唯一入口**。
  *
- * 依据：战斗界面底部 4 格技能栏 = 当前出战宠的真实技能。当协议 onField 不可信
- * （多只/零只/首发位误判）时，4 个技能与名单内某只宠学习面唯一匹配（≥3/4）⇒ 该宠
- * 就是场上。这里只设置 `activePetOverride`（build/引擎注入消费），**不**调用
- * `noteActivePet`——避免把「协议身份纠正」伪装成一次真实换人。
+ * 视觉只允许记录「这里可能不对」，不得写 truth / `activePetOverride` / `activeDynamicSkills`
+ * / 引擎会话。旧壳无该命令 ⇒ 仅本地日志，不阻断既有链。
  */
-const visualActiveAt: { my?: number; enemy?: number } = {};
-
-/**
- * ADR-258：视觉 4 技**成功写回引擎**后，把同一面登记为协议读面的「当前技能栏」——
- * `buildSide` 会用它作为 `protocol` 面（否则协议池 2~3 技时面板会标「引擎预填」，
- * 而引擎面其实已由技能栏 OCR 校准）。
- */
-/** ADR-258：该侧当前技能面是否由「技能栏 OCR 4 技」校准（30s 内）。 */
-export function isVisualSkillFaceActive(side: 'my' | 'enemy'): boolean {
-  const dyn = activeDynamicSkills[side];
-  const active = activePetOverride[side] || truth[side]?.activeName || '';
-  return (visualActiveAt[side] ?? 0) > Date.now() - 30_000
-    && dyn.ids.length >= 4
-    && !!dyn.name
-    && !!active
-    && samePetIdentity(dyn.name, active);
+export function recordVisionConflict(
+  side: 'my' | 'enemy',
+  field: string,
+  proposed: string,
+  detail?: string,
+): void {
+  const d = detail ?? '';
+  diagLog(
+    'vision-conflict',
+    `[vision-conflict] ${side}/${field} proposed=${proposed || '-'}${d ? ` ${d}` : ''}`,
+  );
+  void invoke('assistant_battle_truth_vision_conflict', {
+    json: JSON.stringify({ side, field, proposed, detail: d, atMs: Date.now() }),
+  }).catch(() => {
+    /* 旧壳静默：冲突记录是增量能力，缺席不阻断 */
+  });
 }
 
+/**
+ * ADR-452 S1：视觉技能面不再有显示权级。
+ *
+ * 保留函数只为旧调用点不编译断裂；恒 `false`（技能面来源改由协议/账本决定）。
+ */
+export function isVisualSkillFaceActive(_side: 'my' | 'enemy'): boolean {
+  return false;
+}
+
+/** ADR-452 S1：视觉技能面只记冲突，不写 `activeDynamicSkills` / truth。 */
 export function noteVisualSkillFace(petName: string, ids: number[]): void {
   const clean = ids.filter((n) => Number.isFinite(n) && n > 0);
   if (!petName || clean.length < 3) return;
-  activeDynamicSkills.my = { name: petName, ids: clean };
-  visualActiveAt.my = Date.now();
-  if (truth.my) truth.my = { ...truth.my, activeName: petName };
+  recordVisionConflict('my', 'skill_face', petName, `ids=${clean.join('/')}`);
   diagLog(
-    'proto-truth',
-    `视觉技能面登记（ADR-258）：我「${petName}」${clean.length} 技：${clean
+    'vision-conflict',
+    `视觉技能面（冲突提示，不写面）：我「${petName}」${clean.length} 技：${clean
       .map((id) => skillById.get(id)?.name ?? `#${id}`)
       .join('、')}`,
   );
-  notify();
 }
 
+/** ADR-452 S1：视觉出战只记冲突，不写 override / truth / 引擎 current_idx。 */
 export function noteVisualActivePet(side: 'my' | 'enemy', petName: string): boolean {
   if (!petName) return false;
-  if (isProtocolPetDead(side, petName)) return false;
-  const prev = activePetOverride[side] || truth[side]?.activeName || '';
-  if (prev && nameKey(resolvePetName(prev)) === nameKey(resolvePetName(petName))) {
-    visualActiveAt[side] = Date.now();
-    return false;
-  }
-  setActivePetOverride(side, petName);
-  visualActiveAt[side] = Date.now();
-  // 同步 truth.activeName 并**立刻**注入引擎 current_idx——否则随后的视觉技能回写
-  // 仍会写到旧出战宠（实机：身份纠正后技能面仍停在迪莫/罗隐）。
-  if (truth[side]) truth[side] = { ...truth[side], activeName: petName };
-  diagLog(
-    'proto-truth',
-    `视觉出战判定（ADR-258）：${side === 'my' ? '我' : '敌'} ${prev || '?'} → ${petName}（技能栏 4 技唯一匹配；不产换人行）`,
-  );
-  flushEngineTruthInjection(true);
-  notify();
-  return true;
+  recordVisionConflict(side, 'active_name', petName, 'visual_skill_bar');
+  return false;
 }
 
 export function noteActivePet(
@@ -1026,6 +1074,11 @@ export function noteActivePet(
   },
 ): void {
   if (!petName) return;
+  // ADR-452 S1 / L1-020：视觉补写只记冲突，**不写**任何 truth/override/引擎字段。
+  if (opts?.source === 'visual') {
+    recordVisionConflict(side, 'active_name', petName, 'noteActivePet(visual)');
+    return;
+  }
   if (isProtocolPetDead(side, petName)) return; // 死宠不得重新成为出战位
   // ★ ADR-433 D1（2026-11-30 实机 Q3）：「出战位连续」前提——观察到的名字必须是**本局
   // 名单内**的宠。事故形态：击杀者/陈旧簇名「花衣螺」不在本局名单，却被当作我方新出战
@@ -1107,27 +1160,8 @@ export function noteActivePet(
   if (activePetOverride[side] !== petName) {
     setActivePetOverride(side, petName);
     diagLog('proto-truth', `出战位观察（${side === 'my' ? '我' : '敌'}）：${petName}（dead_info 双出战位证据）`);
-    // 2026-10-19（实机「公平鸽已亡仍显在场/换人后配置不跟」）：override 只影响下一次 build；
-    // 这里同步回写当前 truth 快照并 notify，面板/配置推算同帧切到新出战（不等 2s 轮询）。
-    const t = truth[side];
-    if (t) {
-      // ★ 2026-11-28（用户「敌方换上场后不跟随」）：槽位匹配补**物种桥**——换入名的
-      // 帧内昵称与名单物种名可能不同串，纯名比较会得到 -1 ⇒ activeSlot 永不更新 ⇒ 浮窗
-      // 推断页钉在旧槽。别名归一后仍不中 ⇒ 保留旧槽（不猜）。
-      const targetKey = nameKey(resolvePetNameForSide(petName, side));
-      const targetSpeciesKey = nameKey(
-        resolvePetNameForSide(resolveSpeciesName(petName) ?? '', side),
-      );
-      const slot = t.rosterNames.findIndex((n) => {
-        const k = nameKey(resolvePetNameForSide(n, side));
-        return !!k && (k === targetKey || (!!targetSpeciesKey && k === targetSpeciesKey));
-      });
-      t.activeName = petName;
-      if (slot >= 0) t.activeSlot = slot;
-      t.activeForm = t.formByName[petName] ?? '';
-      // ★ ADR-441 / C2：协议级观察时间戳（视觉补写不写 ⇒ 不让视觉借新鲜度压过协议）。
-      if (opts?.source !== 'visual') t.activeObservedAt = Date.now();
-    }
+    // ADR-452 S2-c：不再原地回写 `truth[side]`（activeName/Slot/Form/ObservedAt）——
+    // 消费方统一读 Rust 快照投影；此处只留 override 供引擎注入链使用。
     notify();
     // ADR-132 P0-②：出战位观测即注入（不等 3s 轮询）——阵亡强制换人的新出战同帧入引擎
     // current_idx（名字/台账解析见 battle_apply_protocol_truth 的 activeNames 段）。
@@ -1334,12 +1368,9 @@ function flushEngineTruthInjection(force = false): void {
       const enemySlot = truth.enemy?.activeSlot;
       // ADR-178：出战实例锚（0x131a creature 出战观察）随载荷——wasm 侧实体权威切
       // current_idx（实体 > 名字 > 槽位），根修「引擎出战位与协议分叉」泄漏点。
-      // ADR-258：视觉身份纠正后 30s 内**不带旧实体锚**——wasm 优先级 实体 > 名字，
-      // 旧 0x131a entity（迪莫）会把 activeNames（溯源钟）压回去，视觉纠正等于没做。
-      const visualRecentMy = (visualActiveAt.my ?? 0) > Date.now() - 30_000;
-      const visualRecentEnemy = (visualActiveAt.enemy ?? 0) > Date.now() - 30_000;
-      const myActiveEntity = visualRecentMy ? null : getActiveCreatureEntity('my');
-      const enemyActiveEntity = visualRecentEnemy ? null : getActiveCreatureEntity('enemy');
+      // ADR-452 S1（L1-020）：视觉零权级——不再因视觉近期活跃而丢弃协议实体锚。
+      const myActiveEntity = getActiveCreatureEntity('my');
+      const enemyActiveEntity = getActiveCreatureEntity('enemy');
       // ADR-390：协议奉献累计（未观测/侧别不可证 ⇒ null，不写引擎）。
       const protocolDevotions = protocolDevotionsBySide();
       lastProtocolDevotions = protocolDevotions;
@@ -1375,9 +1406,15 @@ function flushEngineTruthInjection(force = false): void {
           : {}),
       // ADR-390：协议奉献累计（按侧；只带已观测且侧别可证的 target 聚合）。
       ...(protocolDevotions ? { devotions: protocolDevotions } : {}),
-      // ADR-429 批3：**回合合成键**——引擎 turn 语义 =「正在决策的回合」= 已收束 + 1
-      //（与 Android 载荷同契约；wasm 侧只进不退，未收束不带键）。
-      ...(truth.roundNo > 0 ? { turn: truth.roundNo + 1 } : {}),
+      // ADR-429 批3：**回合合成键**——引擎 turn 语义 =「已执行完的回合数 + 1」，即
+      // 「下一步要执行的回合指针」（与 Android 载荷同契约；wasm 侧只进不退，未收束不带键）。
+      // ★ 2026-12-02 实机定因（军师整局停发）：旧值 `roundNo + 1` 是**执行后**的指针，
+      // 而本注入在收束驱动 `stepEngineBoth` **之前**执行（flush 先注入真值再 step）——
+      // 收束 R 时引擎还没执行 R，其 turn 本应是 R；注入先把 turn 抬到 R+1，随后 step 再 +1
+      // ⇒ 引擎恒比协议多 1（实机 15:50:50 `R1 bothActed 引擎 2→3`、15:54 `引擎9/协议7`），
+      // Rust `desync_guard` 归一后 Δ=1 连续命中 ⇒ 粘性降级「本局军师停发」。
+      // 正确口径：合成键 = **最后已收束回合**（= 引擎应立即执行的回合），执行推进交给 step。
+      ...(truth.roundNo > 0 ? { turn: truth.roundNo } : {}),
       // ADR-429 批3：**天气合成键**——账本 weather 块原样（key 为 weather_key 单源产物；
       // 未建模 key 由 wasm 单点拒写，不猜）。跨局边界：账本随新局 reset，天气缺席 =
       // 不带键（引擎保持，开局 0x1316 init 天气会覆盖）。
@@ -1802,28 +1839,111 @@ function resolveSideForName(
   return side !== 'unknown' ? side : uniqueSideForName(name);
 }
 /* ══ ADR-260 P1：对局真相快照（Rust BattleTruth reducer 单源；TS 只读不推导）══ */
-interface TruthSnapshot {
+interface TruthActiveSnap {
+  pet: string;
+  confirmed: boolean;
+  source: string;
+  /** ADR-444 D1.4：名单槽 0..5（供给/随机/未锚定 ⇒ null）。 */
+  slot?: number | null;
+  entity?: number | null;
+  cluster?: number | null;
+  evidence?: string;
+  atUsec?: number;
+  reason?: string | null;
+  nonMain?: boolean;
+}
+export interface TruthSnapshot {  /** ADR-452 S2-b：契约版本（3 = S2-b）。 */
+  schemaVersion?: number;
+  /** ADR-452 S2-b：真相版本化键（epoch+version+turn；派生缓存失效用）。 */
+  inputHash?: string;
+  /** ADR-452 S2-b：快照生成时刻（usec；0 = 未知）。 */
+  snapshotAtUsec?: number;
   epoch: number;
-  roster: Array<{ name: string; form?: string; cluster?: number; entity?: number; side?: 'my' | 'enemy' }>;
+  roster: Array<{
+    name: string;
+    form?: string;
+    cluster?: number;
+    entity?: number;
+    side?: 'my' | 'enemy';
+    slot?: number | null;
+    role?: 'main' | 'supply' | 'random';
+  }>;
+  /** ADR-444 D1.2：每侧恒 6 槽视图（空槽 pet=null）。 */
+  slots?: {
+    my: Array<{ slot: number; pet: TruthSnapshot['roster'][number] | null }>;
+    enemy: Array<{ slot: number; pet: TruthSnapshot['roster'][number] | null }>;
+  };
+  /** ADR-444 D1.2：未锚定行（slot=None；不进 SlotFact）。 */
+  unanchored?: Array<{ side: 'my' | 'enemy'; name: string; entity?: number; cluster?: number; role?: string }>;
   active: {
-    my: { pet: string; confirmed: boolean; source: string };
-    enemy: { pet: string; confirmed: boolean; source: string };
+    my: TruthActiveSnap;
+    enemy: TruthActiveSnap;
   };
   deaths: Array<{ pet: string; side: 'my' | 'enemy'; kind: string; reviveSuspect?: boolean }>;
   hp: Array<{ side: 'my' | 'enemy'; pet: string; hp: number; hpMax: number }>;
   turns: Array<{ turn: number; firstSeenUsec: number; nextFirstSeenUsec?: number | null }>;
   currentTurn: number | null;
-  skillFaces: Array<{ pet: string; cluster: number; ids: number[]; source: string; confirmed: boolean }>;
-  visionActiveAt: [number | null, number | null];
+  /** ADR-454 D4：每条面带 side；旧快照（schemaVersion<4）无 side ⇒ 不可用（禁止按名回落）。 */
+  skillFaces: Array<{ side?: 'my' | 'enemy'; pet: string; cluster: number; ids: number[]; source: string; confirmed: boolean }>;
+  /** ADR-452 S1：视觉冲突账本（只读；不得据此改任何字段）。 */
+  visionConflicts?: Array<{
+    field: string;
+    side: 'my' | 'enemy';
+    proposed?: string;
+    detail?: string;
+    atUsec: number;
+  }>;
+  /** ADR-452 S2-a：死亡身份二义（只读；不进 deaths）。 */
+  deathUnconfirmed?: Array<{
+    myId: number;
+    enemyId: number;
+    ownerId?: number | null;
+    targetSide?: number | null;
+    atUsec: number;
+  }>;
+  /** ADR-444 D1.1/D1.2：身份/槽冲突留痕（机读）。 */
+  conflicts?: string[];
+  /** ADR-454 D9：每局侧别审计（身份来源/槽锚/同名碰撞/跨侧面拒绝）。 */
+  sideAudit?: {
+    myPlayerId: number | null;
+    sideSource: string | null;
+    mySlots: number;
+    enemySlots: number;
+    myUnanchored: number;
+    enemyUnanchored: number;
+    sameName: Array<{ name: string; mySlot: number; enemySlot: number }>;
+    faceSideRejects: number;
+    slotConflicts: number;
+  };
 }
 let truthSnap: TruthSnapshot | null = null;
 let truthSnapEpoch = -1;
 /** ★ ADR-441 / C2：最近一次 Rust 真相快照读取时刻（ms；0 = 尚未读取）。 */
 let truthSnapAt = 0;
+/** ADR-452 S2-a：死亡二义留痕签名（变化才打，防 3s 轮询刷屏）。 */
+let lastDeathUnconfirmedSig = '';
 
 /** 出战名新鲜度合并用：Rust 真相快照的读取时刻（见 `activeTruthMerge.ts`）。 */
 export function getTruthSnapshotAt(): number {
   return truthSnapAt;
+}
+
+/** ADR-452 S4：P 层快照身份（派生块 basedOn/stale 判定用；无快照 = epoch 0/空哈希）。 */
+export interface TruthSnapshotIdentity {
+  epoch: number;
+  turn: number | null;
+  inputHash: string;
+  snapshotAtUsec: number | null;
+}
+
+/** 当前 P 层快照身份（只读；派生计算据此标 basedOn/stale）。 */
+export function getTruthSnapshotIdentity(): TruthSnapshotIdentity {
+  return {
+    epoch: truthSnap?.epoch ?? 0,
+    turn: truthSnap?.currentTurn ?? null,
+    inputHash: truthSnap?.inputHash ?? '',
+    snapshotAtUsec: typeof truthSnap?.snapshotAtUsec === 'number' ? truthSnap.snapshotAtUsec : null,
+  };
 }
 
 /** 拉取 Rust 真相快照并在**单点**合并进既有消费面（死亡→protocolDeaths；HP→hpByNameAll）。 */
@@ -1842,6 +1962,16 @@ async function pollBattleTruthSnapshot(): Promise<void> {
     // 死亡合并（Rust 终态 → 显示/注入同源）：death_atom/hp_zero 均入册。
     for (const d of snap.deaths) {
       const key = sideNameKey(d.side, d.pet);
+      // 2026-12-02 黑匣子：死亡原子后观测 HP>0（`revive_suspect`）——假死/复活候选。
+      // 死亡终态仍保留（不改行为）；本条只留痕，供黑匣子 diff 显性化。
+      if (d.reviveSuspect && !deathHpConflictKeys.has(key)) {
+        deathHpConflictKeys.add(key);
+        deathHpConflicts += 1;
+        diagLog(
+          'proto-truth',
+          `[death_hp_conflict] ${d.side === 'my' ? '我方' : '敌方'} ${d.pet}：death_atom 后观测 HP>0（假死/复活可疑；死亡登记保持终态）`,
+        );
+      }
       if (!protocolDeaths.has(key)) {
         protocolDeaths.add(key);
         diagLog('proto-truth', `[真相快照·死亡] ${d.side === 'my' ? '我方' : '敌方'} ${d.pet}（${d.kind}${d.reviveSuspect ? '·revive_suspect' : ''}）`);
@@ -1851,6 +1981,20 @@ async function pollBattleTruthSnapshot(): Promise<void> {
     for (const h of snap.hp) {
       if (h.hpMax > 0) {
         hpByNameAll.set(sideNameKey(h.side, h.pet), { hp: h.hp, hpMax: h.hpMax });
+      }
+    }
+    // ADR-452 S2-a：死亡二义只留痕（不写 protocolDeaths）；签名变化才打。
+    const unconfirmed = snap.deathUnconfirmed ?? [];
+    const unSig = unconfirmed
+      .map((u) => `${u.myId}/${u.enemyId}/${u.ownerId ?? '-'}/${u.targetSide ?? '-'}`)
+      .join('|');
+    if (unSig !== lastDeathUnconfirmedSig) {
+      lastDeathUnconfirmedSig = unSig;
+      if (unconfirmed.length > 0) {
+        diagLog(
+          'proto-truth',
+          `[death-unconfirmed] ${unconfirmed.length} 条（判别器不足/候选冲突，未写 deaths）：${unSig}`,
+        );
       }
     }
   } catch {
@@ -1931,12 +2075,72 @@ export function getPanelSkillsKind(side: 'my' | 'enemy'): Record<number, string>
   return panelSkillsKind[side];
 }
 
-/** 快照出战（Rust 仲裁；confirmed 或 视觉证据 30s 内才可消费）。null = 无快照/未确认。 */
+/** 快照出战（Rust 协议仲裁；仅 `confirmed=true` 可消费；视觉不再是证据）。null = 未确认/无快照。 */
 export function getTruthActive(side: 'my' | 'enemy'): string | null {
   const a = truthSnap?.active[side];
   if (!a || !a.pet) return null;
   if (a.confirmed) return a.pet;
   return null;
+}
+
+/**
+ * ADR-444 D1.3：出战槽位投影（Rust `BattleTruth.active.slot` 0 基）。
+ *
+ * `confirmed=false` 时仍返回槽（冲突降级沿用 last_confirmed），调用方必须同时看
+ * `confirmed/reason` 决定是否当「确定」用；`slot=null` = 供给/随机/未锚定。
+ */
+export function getTruthActiveInfo(side: 'my' | 'enemy'): {
+  pet: string;
+  slot: number | null;
+  cluster: number | null;
+  confirmed: boolean;
+  reason: string | null;
+  source: string;
+  evidence: string;
+  atUsec: number;
+  nonMain: boolean;
+} | null {
+  const a = truthSnap?.active[side];
+  if (!a) return null;
+  return {
+    pet: a.pet ?? '',
+    slot: typeof a.slot === 'number' && a.slot >= 0 && a.slot < 6 ? a.slot : null,
+    cluster: typeof a.cluster === 'number' && a.cluster > 0 ? a.cluster : null,
+    confirmed: a.confirmed === true,
+    reason: a.reason ?? null,
+    source: a.source ?? 'none',
+    evidence: a.evidence ?? a.source ?? 'none',
+    atUsec: typeof a.atUsec === 'number' ? a.atUsec : 0,
+    nonMain: a.nonMain === true,
+  };
+}
+
+/** ADR-444 D1.1：Rust 身份/槽位冲突留痕（有界 32 条；无快照 ⇒ []）。 */
+export function getTruthConflicts(): string[] {
+  const rows = truthSnap?.conflicts;
+  return Array.isArray(rows) ? rows.slice() : [];
+}
+
+/** ADR-444 D1.2：Rust 6 槽视图（空槽 pet=null；无快照 ⇒ null）。 */
+export function getTruthSlots(side: 'my' | 'enemy'): Array<{ slot: number; name: string } | null> | null {
+  const slots = truthSnap?.slots?.[side];
+  if (!Array.isArray(slots)) return null;
+  return slots
+    .slice()
+    .sort((a, b) => a.slot - b.slot)
+    .map((r) => (r?.pet?.name ? { slot: r.slot, name: r.pet.name } : null));
+}
+
+/** ADR-444 D1.2：未锚定行（训练/回放/诊断侧通道）。 */
+export function getTruthUnanchored(
+  side: 'my' | 'enemy',
+): Array<{ name: string; entity?: number; cluster?: number; role?: string }> {
+  return (truthSnap?.unanchored ?? []).filter((r) => r.side === side);
+}
+
+/** ADR-454 D9：每局侧别审计（无快照 ⇒ null；消费端只读）。 */
+export function getTruthSideAudit(): TruthSnapshot['sideAudit'] | null {
+  return truthSnap?.sideAudit ?? null;
 }
 
 /** 快照回合归位查询（晚到行主键；None = 未知不猜）。t 单位 ms。 */
@@ -1948,18 +2152,44 @@ export function truthTurnAtMs(tMs: number): number | null {
   return hit ? hit.turn : null;
 }
 
-/** 快照技能面（一宠一本账；confirmed 才给）。null = 无确认面。 */
-export function getTruthSkillFace(petName: string): number[] | null {
-  const face = truthSnap?.skillFaces.find(
-    (f) => f.confirmed && f.pet && f.pet === petName,
-  );
+/** 快照技能面（一宠一本账；confirmed 才给）。ADR-454 D4：只按 `(side, cluster)` 命中。 */
+export function getTruthSkillFace(side: 'my' | 'enemy', cluster: number | null | undefined): number[] | null {
+  const face = selectConfirmedSkillFace(truthSnap?.skillFaces, side, cluster);
   return face ? face.ids : null;
 }
 
-/** P3：视觉技能栏证据上报（错识别只降置信度，不直写显示态）。 */
+/** P3/L1-020：视觉技能栏证据上报（只记冲突，不写 active/任何字段）。 */
 export function postVisionEvidence(side: 'my' | 'enemy', pet: string, matched: number, total: number): void {
   void invoke('assistant_battle_truth_vision_evidence', {
     json: JSON.stringify({ side, pet, matched, total, atMs: Date.now() }),
+  }).catch(() => { /* 旧壳静默 */ });
+}
+
+/** 技能展示名 → 协议 id（先图鉴/内置名表；未收录 ⇒ null，不猜）。 */
+function skillIdByDisplayName(name: string): number | null {
+  const key = nameKey(name);
+  if (!key) return null;
+  for (const [idStr, n] of Object.entries(PROTOCOL_BUILTIN_SKILL_NAMES)) {
+    if (nameKey(n) === key) return Number(idStr);
+  }
+  for (const [id, meta] of skillById) {
+    if (nameKey(meta.name) === key) return id;
+  }
+  return null;
+}
+
+/**
+ * ADR-452 S3：使用率/常见配装先验上报（`prior`）。
+ *
+ * 只填空：Rust `SkillFaceLedger` 的 observed/inferred 面优先，prior 不覆盖观测。
+ * `cluster<=0`（身份未锚定）⇒ 不上报（键缺失不猜）。
+ */
+export function postSkillPrior(petName: string, cluster: number, names: string[]): void {
+  if (!petName || cluster <= 0 || names.length === 0) return;
+  const ids = [...new Set(names.map(skillIdByDisplayName).filter((id): id is number => id != null))];
+  if (ids.length === 0) return;
+  void invoke('assistant_battle_truth_skill_prior', {
+    json: JSON.stringify({ cluster, pet: petName, ids }),
   }).catch(() => { /* 旧壳静默 */ });
 }
 
@@ -1997,7 +2227,7 @@ function pushAction(
   side: 'my' | 'enemy' | 'unknown',
   text: string,
   countsAsAction: boolean,
-  meta?: { skillId?: number | null; pet?: string; damageLine?: boolean; damage?: number | null; hpAfter?: number | null; overflow?: number; effectId?: number | null; attrSource?: AttributionSource; attrConflict?: boolean; suspect?: string; endOfTurn?: boolean; switchToName?: string | null },
+  meta?: { skillId?: number | null; pet?: string; damageLine?: boolean; damage?: number | null; hpAfter?: number | null; statusKind?: string | null; overflow?: number; effectId?: number | null; attrSource?: AttributionSource; attrConflict?: boolean; suspect?: string; endOfTurn?: boolean; switchToName?: string | null },
 ): boolean {  if (actionSeen.has(key)) {
     // ADR-359：同一 cs: 行被去重拒绝 ⇒ 计丢行（同键重复产行属异常，不是静默允许）。
     if (key.startsWith('cs:')) perfParity.dropActionSeen += 1;
@@ -3560,6 +3790,21 @@ export interface ProtocolObservedDamage {
   hits: number;
   packetIndex: number;
   atMs: number | null;
+  // ── ADR-444 D4.1：BattleTruth join 的身份/存活标签（旧壳缺省 = null/undefined）──
+  actorEntity?: number | null;
+  actorName?: string | null;
+  actorRosterSlot?: number | null;
+  targetEntity?: number | null;
+  targetName?: string | null;
+  targetRosterSlot?: number | null;
+  actorAliveAtCast?: boolean | null;
+  targetAliveAtCast?: boolean | null;
+  skillEffectivePower?: number | null;
+  defenseSkillId?: number | null;
+  defenseUsed?: boolean | null;
+  defenseMatched?: boolean | null;
+  defenseTriggered?: boolean | null;
+  defenseReduction?: number | null;
 }
 
 /** 能力矩阵（ADR-423 D2）：模式 + 单一结论码 + 逐功能三态。 */
@@ -3587,6 +3832,8 @@ export interface ProtocolCapability {
 let damageLedgerTotal = 0;
 /** 技能 id → 最新一条实际伤害（Rust `latest` 列表）。 */
 const damageLedgerLatest = new Map<number, ProtocolObservedDamage>();
+/** ADR-444 D4.2：按「攻方 → 受方 → 技能」的最新实测（Rust `latestByActorTargetSkill`）。 */
+let damageLedgerPairs: ProtocolObservedDamage[] = [];
 /** 技能 id → 展示名（懒解析缓存；名表随数据包更新时随局清空）。 */
 const damageLedgerResolvedNames = new Map<number, string>();
 let protocolCapability: ProtocolCapability | null = null;
@@ -3621,6 +3868,210 @@ export function getProtocolObservedDamageForSkill(
     if (nm && normObsName(nm) === want) return row;
   }
   return null;
+}
+
+/**
+ * ADR-444 D4.2：取「攻方 → 受方 → 技能」最近一次实测（对位匹配键，不含 round/HP）。
+ *
+ * - 槽位 = **协议名单槽（0..5）**；`actorSide/targetSide` = 协议侧别（my/enemy）。
+ * - 行内 `actorRosterSlot/targetRosterSlot` 优先（BattleTruth join），旧壳用 actorSlot/
+ *   targetCluster 解（1..6 / 401..406）。
+ * - 槽位未知时按名字（规范名）匹配；仍不中 ⇒ null（不猜）。
+ * - 存活标签不在此过滤（调用方按 `actorAliveAtCast/targetAliveAtCast` 决定是否作主值）。
+ */
+export interface ObservedPairQuery {
+  actorSide: 'my' | 'enemy' | null;
+  actorSlot: number | null;
+  actorName?: string | null;
+  targetSide: 'my' | 'enemy' | null;
+  targetSlot: number | null;
+  targetName?: string | null;
+  skillId?: number | null;
+  skillName?: string | null;
+}
+
+/** 实测对位匹配失败原因（诊断/黑匣子；不改变匹配语义）。 */
+export type ObservedPairMissReason =
+  | 'ok'
+  | 'skill_id_mismatch'
+  | 'skill_name_unknown'
+  | 'skill_name_mismatch'
+  | 'actor_side_mismatch'
+  | 'actor_side_unresolved'
+  | 'actor_slot_mismatch'
+  | 'actor_slot_unresolved'
+  | 'actor_name_mismatch'
+  | 'target_side_mismatch'
+  | 'target_side_unresolved'
+  | 'target_slot_mismatch'
+  | 'target_slot_unresolved'
+  | 'target_name_mismatch';
+
+interface NormalizedPairQuery {
+  actorSide: 'my' | 'enemy' | null;
+  actorSlot: number | null;
+  actorName: string;
+  targetSide: 'my' | 'enemy' | null;
+  targetSlot: number | null;
+  targetName: string;
+  skillId: number | null;
+  skillName: string;
+}
+
+function normalizePairQuery(args: ObservedPairQuery): NormalizedPairQuery {
+  return {
+    actorSide: args.actorSide,
+    actorSlot: args.actorSlot,
+    actorName: normObsName(args.actorName ?? ''),
+    targetSide: args.targetSide,
+    targetSlot: args.targetSlot,
+    targetName: normObsName(args.targetName ?? ''),
+    skillId:
+      typeof args.skillId === 'number' && args.skillId > 0 ? args.skillId : null,
+    skillName: normObsName(args.skillName ?? ''),
+  };
+}
+
+/** 技能 id → 展示名（懒解析缓存；与 getProtocolObservedDamageForPair 共用单点）。 */
+function observedSkillNameOf(id: number): string {
+  let nm = damageLedgerResolvedNames.get(id);
+  if (nm === undefined) {
+    nm = protocolSkillNameOf(id) ?? '';
+    damageLedgerResolvedNames.set(id, nm);
+  }
+  return nm;
+}
+
+/** 簇 id →（侧别,槽位）；base 由 `decodeClusterSlot` 单点取本局我方段基。 */
+function decodedClusterOf(
+  cluster: number | null | undefined,
+): { side: 'my' | 'enemy'; slot: number } | null {
+  return typeof cluster === 'number' && cluster > 0 ? decodeClusterSlot(cluster) : null;
+}
+
+/**
+ * 实测行与查询的匹配判定（**唯一判定口**；`getProtocolObservedDamageForPair` 与审计共用）。
+ *
+ * 侧别/槽位只走 `decodeClusterSlot`（基感知）——旧实现硬编码 `1..6=my / 401..406=enemy`，
+ * 在我方 base=401 的局里把 actor=406 的实测整条拒掉（实机 286 未上屏）。
+ */
+function matchObservedDamageRow(
+  r: ProtocolObservedDamage,
+  q: NormalizedPairQuery,
+): ObservedPairMissReason {
+  if (q.skillId != null && r.skillId !== q.skillId) return 'skill_id_mismatch';
+  if (q.skillId == null && q.skillName) {
+    const nm = observedSkillNameOf(r.skillId);
+    if (!nm) return 'skill_name_unknown';
+    if (normObsName(nm) !== q.skillName) return 'skill_name_mismatch';
+  }
+  const rActor = decodedClusterOf(r.actorSlot);
+  const rActorSide = rActor?.side ?? null;
+  const rActorSlot =
+    typeof r.actorRosterSlot === 'number' ? r.actorRosterSlot : rActor?.slot ?? null;
+  if (q.actorSide && rActorSide && rActorSide !== q.actorSide) return 'actor_side_mismatch';
+  if (q.actorSide && !rActorSide && (!q.actorName || normObsName(r.actorName ?? '') !== q.actorName)) {
+    return 'actor_side_unresolved';
+  }
+  if (q.actorSlot != null) {
+    if (rActorSlot != null && rActorSlot !== q.actorSlot) return 'actor_slot_mismatch';
+    if (rActorSlot == null && (!q.actorName || normObsName(r.actorName ?? '') !== q.actorName)) {
+      return 'actor_slot_unresolved';
+    }
+  } else if (q.actorName && normObsName(r.actorName ?? '') !== q.actorName) {
+    return 'actor_name_mismatch';
+  }
+  const rTarget = decodedClusterOf(r.targetCluster);
+  const rTargetSide = rTarget?.side ?? null;
+  const rTargetSlot =
+    typeof r.targetRosterSlot === 'number' ? r.targetRosterSlot : rTarget?.slot ?? null;
+  if (q.targetSide && rTargetSide && rTargetSide !== q.targetSide) return 'target_side_mismatch';
+  if (q.targetSide && !rTargetSide && (!q.targetName || normObsName(r.targetName ?? '') !== q.targetName)) {
+    return 'target_side_unresolved';
+  }
+  if (q.targetSlot != null) {
+    if (rTargetSlot != null && rTargetSlot !== q.targetSlot) return 'target_slot_mismatch';
+    if (rTargetSlot == null && (!q.targetName || normObsName(r.targetName ?? '') !== q.targetName)) {
+      return 'target_slot_unresolved';
+    }
+  } else if (q.targetName && normObsName(r.targetName ?? '') !== q.targetName) {
+    return 'target_name_mismatch';
+  }
+  return 'ok';
+}
+
+export function getProtocolObservedDamageForPair(
+  args: ObservedPairQuery,
+): ProtocolObservedDamage | null {
+  const rows = damageLedgerPairs.length > 0 ? damageLedgerPairs : [...damageLedgerLatest.values()];
+  if (rows.length === 0) return null;
+  const q = normalizePairQuery(args);
+  // 技能身份不可判 ⇒ 不猜（否则会把任意技能的实测挂到该行）。
+  if (q.skillId == null && !q.skillName) return null;
+  let best: ProtocolObservedDamage | null = null;
+  for (const r of rows) {
+    if (matchObservedDamageRow(r, q) !== 'ok') continue;
+    if (!best) {
+      best = r;
+      continue;
+    }
+    const newer = (r.round ?? -1) !== (best.round ?? -1)
+      ? (r.round ?? -1) > (best.round ?? -1)
+      : (r.atMs ?? 0) >= (best.atMs ?? 0);
+    if (newer) best = r;
+  }
+  return best;
+}
+
+/**
+ * 实测对位匹配审计（2026-12-02）：返回账行数 / 各失败原因计数 / 前 3 条反例。
+ *
+ * 只读诊断；用于 `[实测·对位] 未命中` 日志与黑匣子，回答「为什么这条实测没上屏」。
+ */
+export function auditProtocolObservedDamageForPair(args: ObservedPairQuery): {
+  rows: number;
+  reasons: Record<string, number>;
+  sample: Array<{
+    reason: string;
+    skillId: number;
+    actorSlot: number | null;
+    targetCluster: number | null;
+    actorRosterSlot?: number | null;
+    targetRosterSlot?: number | null;
+    actorName?: string | null;
+    targetName?: string | null;
+  }>;
+} {
+  const rows = damageLedgerPairs.length > 0 ? damageLedgerPairs : [...damageLedgerLatest.values()];
+  const q = normalizePairQuery(args);
+  const reasons: Record<string, number> = {};
+  const sample: Array<{
+    reason: string;
+    skillId: number;
+    actorSlot: number | null;
+    targetCluster: number | null;
+    actorRosterSlot?: number | null;
+    targetRosterSlot?: number | null;
+    actorName?: string | null;
+    targetName?: string | null;
+  }> = [];
+  for (const r of rows) {
+    const reason = matchObservedDamageRow(r, q);
+    reasons[reason] = (reasons[reason] ?? 0) + 1;
+    if (reason !== 'ok' && sample.length < 3) {
+      sample.push({
+        reason,
+        skillId: r.skillId,
+        actorSlot: r.actorSlot,
+        targetCluster: r.targetCluster,
+        actorRosterSlot: r.actorRosterSlot,
+        targetRosterSlot: r.targetRosterSlot,
+        actorName: r.actorName,
+        targetName: r.targetName,
+      });
+    }
+  }
+  return { rows: rows.length, reasons, sample };
 }
 
 /** 能力矩阵快照（null = 未采/旧壳；消费端按「未知」处理，不得当「全部可用」）。 */
@@ -3840,6 +4291,17 @@ export function noteProtocolBattleEpoch(epochNow: number): boolean {
 const starterOrderDriftLogged = new Set<string>();
 /** 名单装配来源留痕去重（2026-10-21；每侧仅在装配结果变化时记一条）。 */
 const lastRosterAssemblySig = new Map<'my' | 'enemy', string>();
+/** ADR-448 L0：技能面选源审计去重（按侧；变化才记）。 */
+const lastSkillFaceAuditSig = new Map<'my' | 'enemy', string>();
+/** ADR-448 L0：身份键碰撞留痕（去重；同一碰撞只记一次）。 */
+const seenIdentityCollisions = new Set<string>();
+/** ADR-454 D6：技能面选簇被跨侧拒绝的次数（本局；P2-B 黑匣子归因读）。 */
+let skillFaceSideRejects = 0;
+export function getSkillFaceSideRejects(): number {
+  return skillFaceSideRejects;
+}
+/** ADR-448 L0.1：协议池 entry 的 name/ids/owner/side 是否同源（按簇去重，变化才记）。 */
+const lastPoolKeyAudit = new Map<number, string>();
 function sameNameSet(a: string[], b: string[]): boolean {
   if (a.length === 0 || a.length !== b.length) return false;
   // 2026-10-20（F-177 实机「白发路路/椰浆布丁首发顺序被翻」）：0x3bc 重发时同一只宠
@@ -4112,8 +4574,7 @@ export function getProtocolSkillCost(
  * （实机：实际在场溯源钟，面板把迪莫/罗隐当场上，技能/伤害/军师全链错位）。
  */
 export function isProtocolActiveUnconfirmed(side: 'my' | 'enemy'): boolean {
-  // 视觉技能栏 4 技唯一匹配（30s 内）是独立身份证据 ⇒ 视为已确认。
-  if ((visualActiveAt[side] ?? 0) > Date.now() - 30_000) return false;
+  // ADR-452 S1（L1-020）：视觉不再是身份证据——只看协议 creature/0x1316。
   const list = side === 'my' ? battleCreatures?.myOnField : battleCreatures?.enemy;
   if (!list || list.length === 0) {
     // ★ 2026-11-14 局12：creature 整侧为空时，**0x1316 开局阵容的 pos** 是协议给出的
@@ -4241,12 +4702,12 @@ export function noteSkillBarUpdate(
   // ADR-258：et=35/20 的 `pet_id` 是**簇/宠 id 空间**（我方 1..6 / 敌方 401..406），
   // 与 `activeCreatureEntity`（实体 id）不同空间——旧实现直接比较相等 ⇒ 正确技能栏
   // 被拒收（实机敌方水灵 et=35 4 技，面板只显 3 技）。改为「实体命中 **或** 当前出战簇命中」。
+  // ADR-454 D6：出战簇只读 Rust 已确认 `active.cluster`（删除按名扫簇——同名双宠会串侧）。
   const activeClusterOf = (side: 'my' | 'enemy', name: string): number => {
-    const key = nameKey(resolvePetNameForSide(name, side));
-    for (const [c, n] of clusterToName) {
-      if (nameKey(resolvePetNameForSide(n, side)) === key) return c;
-    }
-    return 0;
+    const info = getTruthActiveInfo(side);
+    if (!info?.confirmed || !info.pet || info.cluster == null) return 0;
+    const same = nameKey(resolvePetNameForSide(info.pet, side)) === nameKey(resolvePetNameForSide(name, side));
+    return same ? info.cluster : 0;
   };
   for (const side of ['my', 'enemy'] as const) {
     const name = activePetOverride[side] || creatureActive[side]?.name || truth[side]?.activeName || '';
@@ -4267,7 +4728,6 @@ export function noteSkillBarUpdate(
       );
       continue;
     }
-    if (protocolFaceBlockedByVisionLock(name, ids)) continue;
     const prevIds = activeDynamicSkills[side].ids.join(',');
     activeDynamicSkills[side] = { name, ids };
     reconcileVisionSevenSkill(name, ids);
@@ -4521,65 +4981,15 @@ function sanitizeDynamicSkillIds(
  * 2026-10-20（用户口径实机定音）：**视觉 7 技面锁定**。
  *
  * 实机：白金独角兽进化当回合，协议 0x131a 动态栏给的是「4 个真实携带 + 目空(特性) + 聚能(通用)
- * + 赋予效果用技能(占位)」，而视觉 7 技窗口读到的是真实 7 格（含进化追加的 倾泻/速冻/超导）——
- * 用户裁定**视觉这份是对的**。
+ * + 赋予效果用技能(占位)」，而视觉 7 技窗口读到的是真实 7 格（含进化追加的 倾泻/速冻/超导）。
  *
- * 规则：视觉 7 技通过闭集校验后锁定该宠技能面；协议列表随后到达时，只有「干净的 7 项」
- * （7 项、全为已知技能、无 20xxx 特性 id）才允许覆盖并解锁；否则保留视觉结果并留痕。
+ * ★ ADR-452 S1（L1-020）**废止锁面**：视觉 7 技不再写技能面、不再压制协议列表；
+ * 旧导出保留为冲突记录（防旧调用点断裂），技能面唯一来源 = 协议观测/账本。
  */
-let visionSevenFaceLock: { name: string; ids: number[]; at: number } | null = null;
-
-/** 视觉 7 技窗口写入成功后调用：锁定技能面（协议脏列表不得覆盖）。 */
 export function noteVisionSevenSkillFace(petName: string, ids: number[]): void {
   const clean = ids.filter((n) => Number.isFinite(n) && n > 0);
   if (!petName || clean.length === 0) return;
-  visionSevenFaceLock = { name: petName, ids: clean, at: Date.now() };
-  const side: 'my' | 'enemy' = sideOfName(petName) ?? 'my';
-  activeDynamicSkills[side] = { name: petName, ids: clean };
-  diagLog(
-    'proto-truth',
-    `[7技锁定] ${petName} 以视觉 7 技为准（${clean.length} 项）：${clean
-      .map((id) => skillById.get(id)?.name ?? `#${id}`)
-      .join('、')}`,
-  );
-  notify();
-}
-
-/** 名字最可能属于哪一侧（锁定写面用；未知按我方——视觉 7 技窗口目前只读我方技能栏）。 */
-function sideOfName(name: string): 'my' | 'enemy' | null {
-  const key = nameKey(resolvePetName(name));
-  const myHit = (truth.my?.rosterNames ?? []).some((n) => nameKey(resolvePetName(n)) === key);
-  const enemyHit = (truth.enemy?.rosterNames ?? []).some((n) => nameKey(resolvePetName(n)) === key);
-  if (myHit && !enemyHit) return 'my';
-  if (enemyHit && !myHit) return 'enemy';
-  return myHit ? 'my' : null;
-}
-
-/** 协议技能面是否「干净」：7 项且无 20xxx 特性 id（视觉锁定只允许被干净列表覆盖）。 */
-function isCleanSkillFace(ids: number[]): boolean {
-  if (ids.length !== 7) return false;
-  return ids.every(
-    (id) =>
-      !(id >= 20_000_000 && id < 30_000_000)
-      && skillById.has(id)
-      && !isPlaceholderSkillDisplay(id),
-  );
-}
-
-/** 协议技能面是否被视觉锁定拦截（见 visionSevenFaceLock 注释）。 */
-function protocolFaceBlockedByVisionLock(name: string, ids: number[]): boolean {
-  const lock = visionSevenFaceLock;
-  if (!lock) return false;
-  if (!samePetIdentity(lock.name, name)) return false;
-  if (isCleanSkillFace(ids)) {
-    visionSevenFaceLock = null;
-    return false;
-  }
-  diagLog(
-    'proto-truth',
-    `[7技对账] 协议列表不干净（${ids.length} 项，含特性/非技能）⇒ 保留视觉 7 技（${lock.ids.length} 项）`,
-  );
-  return true;
+  recordVisionConflict('my', 'skill_face_7', petName, `ids=${clean.join('/')}`);
 }
 
 export interface ProtocolCreatureActive {
@@ -4590,12 +5000,20 @@ export interface ProtocolCreatureActive {
 const creatureActive: { my?: ProtocolCreatureActive; enemy?: ProtocolCreatureActive } = {};
 let enemyActiveMissingLogged = false;
 export function getProtocolCreatureActive(side: 'my' | 'enemy'): ProtocolCreatureActive | null {
-  return creatureActive[side] ?? null;
+  const ca = creatureActive[side];
+  if (!ca) return null;
+  // ADR-444 D1.3：槽位只读 Rust 仲裁（名字一致才采用；否则 null 不猜）。
+  const info = getTruthActiveInfo(side);
+  const same =
+    !!info?.pet &&
+    !!ca.name &&
+    nameKey(resolvePetNameForSide(info.pet, side)) === nameKey(resolvePetNameForSide(ca.name, side));
+  return { ...ca, slot: same && info?.slot != null ? info.slot : null };
 }
 function observeCreatureActive(
   side: 'my' | 'enemy',
   creature: ProtocolBattleCreature,
-  list: ProtocolBattleCreature[],
+  _list: ProtocolBattleCreature[],
 ): boolean {
   // ADR-258：明确不在场（f70=false）的 creature 不得成为出战证据。
   // 旧壳 undefined 放行（无该字段 ≠ 不在场）。
@@ -4609,30 +5027,21 @@ function observeCreatureActive(
   // 用户口径 2026-11-03（协议 > 视觉）：ADR-258 的「视觉优先拒协议」否决**作废**——
   // 那是协议 f70 解析有 pos==1 bug 期的临时反证；bug 已修（is_entered_known 收口），
   // 协议 creature 观测恢复最高真值，视觉证据只在 Rust reducer 内作缺口填补。
+  // ADR-444 D1.3：**槽位不再由 TS 计算**（旧实现用 0x3bc 局部名单 indexOf ⇒ 错槽）。
+  // 这里只产出出战**名字**；槽位统一读 Rust BattleTruth `active.slot`（getProtocolCreatureActive 投影）。
   const lineup = starterNames[side];
   const candidates = [creature.petName, creature.name]
     .filter((n): n is string => typeof n === 'string' && n.length > 0)
     .map((n) => resolvePetNameForSide(n, side));
   const lineupNorm = lineup.map((n) => nameKey(resolvePetNameForSide(n, side)));
-  let name = candidates.find((n) => lineupNorm.includes(nameKey(n))) ?? candidates[0] ?? '';
-  let slot = name ? lineupNorm.indexOf(nameKey(name)) : -1;
-  // 我方 0x1316 名单按槽序：entity 锚可精确回槽（名字是昵称/形态名时的兜底）。
-  // 2026-10-19（实机「进化后仍显旧形态/头像」）：**只补槽位，不把新形态名覆盖回旧名单名**——
-  // 旧实现 `name = lineup[idx] || name` 会把 creature 报出的「彩虹独角兽」换回「白金独角兽」，
-  // 进化显示覆盖/头像/技能面全链继续吃旧名。
-  if (slot < 0 && side === 'my' && list.length > 0) {
-    const idx = list.findIndex((c) => c.entityId === creature.entityId);
-    if (idx >= 0 && idx < 6) {
-      slot = idx;
-    }
-  }
+  const name = candidates.find((n) => lineupNorm.includes(nameKey(n))) ?? candidates[0] ?? '';
   if (!name) return false;
   // 2026-10-20（F-166）：记录出战实例 id（协议技能栏更新按 pet_id 回指）。
   activeCreatureEntity[side] = creature.entityId;
   // 先把已收到的协议技能栏（et=20/35）落到本宠——进化瞬间的 7 技真值，优先于视觉推断。
   {
     const pending = skillBarByEntity.get(creature.entityId);
-    if (pending && pending.length > 0 && !protocolFaceBlockedByVisionLock(name, pending)) {
+    if (pending && pending.length > 0) {
       const prevIds = activeDynamicSkills[side].ids.join(',');
       activeDynamicSkills[side] = { name, ids: pending };
       reconcileVisionSevenSkill(name, pending);
@@ -4657,10 +5066,8 @@ function observeCreatureActive(
     const faceIds = collapsed;
     if (dynIds.length >= 4) {
       const prevIds = activeDynamicSkills[side].ids.join(',');
-      if (!protocolFaceBlockedByVisionLock(name, faceIds)) {
-        activeDynamicSkills[side] = { name, ids: faceIds };
-        reconcileVisionSevenSkill(name, faceIds);
-      }
+      activeDynamicSkills[side] = { name, ids: faceIds };
+      reconcileVisionSevenSkill(name, faceIds);
       // 2026-10-20（F-165）：动态技能栏**变化**留痕（带技能名）——与视觉 `[7技窗口]` 日志
       // 对时间轴，即可验证「协议 7 技」与「视觉 7 技栏」的先后窗口。
       if (prevIds !== faceIds.join(',')) {
@@ -4684,17 +5091,20 @@ function observeCreatureActive(
     }
   }
   const prev = creatureActive[side];
-  if (prev && prev.name === name && prev.slot === (slot >= 0 ? slot : null)) return false;
-  creatureActive[side] = { name, slot: slot >= 0 ? slot : null, source: 'creature' };
+  if (prev && prev.name === name) return false;
+  creatureActive[side] = { name, slot: null, source: 'creature' };
   diagLog(
     'proto-truth',
-    `出战位观察（${side === 'my' ? '我' : '敌'}）：${name}（0x131a creature${slot >= 0 ? ` 槽${slot}` : ' 槽未匹配'}；动态技${creature.dynamicSkills?.length ?? 0}）`,
+    `出战位观察（${side === 'my' ? '我' : '敌'}）：${name}（0x131a creature 槽待 Rust 仲裁；动态技${creature.dynamicSkills?.length ?? 0}）`,
   );
   return true;
 }
 let catalogsReady = false;
 let started = false;
 let timer: ReturnType<typeof setInterval> | null = null;
+/** ADR-452 S2-b：事件驱动快照刷新的合并窗 / 反注册钩子。 */
+let truthRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+let truthUnlisten: (() => void) | null = null;
 /** 我方 playerId（roster∩白名单判定；null = 未判定）。 */
 let myPlayerId: number | null = null;
 /** V46.4：跨局持久化只恢复一次（防每轮 poll 重读）。 */
@@ -4785,8 +5195,6 @@ export function resetClusterMaps(): void {
   // F-44：出战位观察/施放账本/首发修正随会话重置。
   delete activePetOverride.my;
   delete activePetOverride.enemy;
-  visualActiveAt.my = 0;
-  visualActiveAt.enemy = 0;
   delete lastCastPetBySide.my;
   delete lastCastPetBySide.enemy;
   recentSwitchAt.clear();
@@ -4799,6 +5207,11 @@ export function resetClusterMaps(): void {
   // F-62：段位学习随会话重置（每局随机重新学）。
   mySideUsesLowSegment = null;
   protocolDeaths.clear();
+  // 2026-12-02：假阵亡黑匣子计数随局清（I1/I2/death_hp_conflict）。
+  invariantDeadActing = 0;
+  invariantDeadDamaged = 0;
+  deathHpConflicts = 0;
+  deathHpConflictKeys.clear();
   enemyObservedLog.length = 0;
   // F-51 B 段：回合历史随会话清空。
   roundHistory.length = 0;
@@ -5390,27 +5803,10 @@ function inferEvolutionFromTrait(
   // 2026-10-18：**带侧**——镜像局双方同名宠时，敌方进化不得改到我方（实机独角兽串血根因）。
   evolvedDisplayNames.set(`${s}|${cleanPet}`, hit.petName);
   renamePetEverywhere(cleanPet, hit.petName, { side: s });
-  // 2026-10-19（实机「面板名单仍旧形态/头像」）：renamePetEverywhere 只改 playerRoster 与
-  // 施放账本，**当前 truth 快照的 rosterNames/activeName 是已构建值**，不会自动回写；
-  // 局中 0x132c 也不因进化重发 ⇒ 面板/头像/技能键整段停在旧形态。这里同帧回写 truth
-  // 快照 + creature 出战 + override，并 notify 让主窗立即重推（不等下一帧）。
+  // ADR-452 S2-c：不再原地回写 `truth[side]` 的 rosterNames/activeName。进化后的显示名
+  // 由 `evolvedDisplayNames` 在名字入口归一（resolvePetNameForSide），名单实体由 Rust
+  // 快照持有；本处只更新 creature 出战观察与 override。
   {
-    const tt = truth[s];
-    if (tt) {
-      const idx = tt.rosterNames.findIndex(
-        (n) => nameKey(resolvePetNameForSide(n, s)) === nameKey(cleanPet),
-      );
-      if (idx >= 0) {
-        tt.rosterNames[idx] = hit.petName;
-        if (Array.isArray(tt.rosterForms)) tt.rosterForms[idx] = '';
-      }
-      tt.formByName[hit.petName] = '';
-      delete tt.formByName[cleanPet];
-      if (tt.activeName && nameKey(resolvePetNameForSide(tt.activeName, s)) === nameKey(cleanPet)) {
-        tt.activeName = hit.petName;
-        tt.activeForm = '';
-      }
-    }
     const ca = creatureActive[s];
     if (ca && nameKey(resolvePetNameForSide(ca.name, s)) === nameKey(cleanPet)) {
       creatureActive[s] = { ...ca, name: hit.petName };
@@ -5503,13 +5899,8 @@ function writeProtocolHp(side: 'my' | 'enemy' | 'unknown', name: string, hpAfter
   const prev = hpByNameAll.get(key);
   const hpMax = Math.max(prev?.hpMax ?? 0, hpAfter, hpFloor ?? 0);
   hpByNameAll.set(key, { hp: hpAfter, hpMax });
-  // 只写归属侧 DTO（跨侧写入 = 镜像局串侧误判的放大器，2026-10-14 修）。
-  if (side !== 'unknown') {
-    const sideTruth = side === 'my' ? truth.my : truth.enemy;
-    if (sideTruth?.hpByName && typeof sideTruth.hpByName[name] === 'object') {
-      sideTruth.hpByName[name] = { hp: hpAfter, hpMax };
-    }
-  }
+  // ADR-452 S2-c：不再回写 `truth.*.hpByName`（显示统一读 Rust 快照 HP；
+  // 0x1324 的 hp_after 已由宿主 pipeline 喂 reducer）。
 }
 
 /**
@@ -5521,6 +5912,13 @@ function writeProtocolHp(side: 'my' | 'enemy' | 'unknown', name: string, hpAfter
  *   防回合状态机动作数翻倍）。
  * ③ 观测环：damage>0 且图鉴已知 + 非特性段 + 有威力（T6：特性固定伤害族不走技能公式）。
  */
+/**
+ * ADR-454 后续（2026-12-04 用户「中毒/灼烧伤害怎么展示」）：状态 tick 家族 →
+ * 伤害行来源标签。协议帧内顺序 = `et=3`（tick，带 buffbase 家族 id）先于
+ * `et=4`（伤害行，skillId=200700，家族子型已被 /100 截断）⇒ 用前一条 tick 补来源。
+ */
+let pendingStatusDamage: { name: string; target: number } | null = null;
+
 function applyPerformSync(e: PerformEventRow): boolean {
   if (e.et !== 4) {
     // et=1 能量块（ADR-105：f26 终值入 energyByName——petCard 协议叠加）；
@@ -5663,25 +6061,39 @@ function applyPerformSync(e: PerformEventRow): boolean {
       const hpText = typeof hpAfterShown === 'number' ? `（剩 ${hpAfterShown}${ovText}）` : '';
       // 2026-11-10（用户口径）：未揭示槽**禁止把原始簇号上屏**——按段侧退化为
       // 「敌方2（未揭示）/我方3（未揭示）」，簇号只留在日志/诊断面。
+      // ADR-453 D2：未揭示标签也按本局段基解（旧实现固定 401..406=敌/1..9=我，
+      // 后手局会把未揭示目标标反）。base 由 `decodeClusterSlot` 单点取。
+      const unknownDec = target > 0 ? decodeClusterSlot(target) : null;
       const targetLabel = name
         ? `${sidePrefix(side)}${name}`
-        : side === 'enemy' && target >= 401 && target <= 406
-          ? `敌方${target - 400}（未揭示）`
-          : side === 'my' && target >= 1 && target <= 9
-            ? `我方${target}（未揭示）`
-            : '未知目标';
-      const text = `${targetLabel} 受到 ${s.damage} 伤害${hpText}`;
+        : unknownDec
+          ? `${sidePrefix(unknownDec.side)}${unknownDec.slot + 1}（未揭示）`
+          : '未知目标';
+      // ADR-454 后续：状态伤害来源标签（中毒/灼烧/冻结）；家族未对上时用通用「状态伤害」，
+      // 不把无来源的 200700 伤害行当普通技能伤害（用户 2026-12-04 报障）。
+      const statusName =
+        pendingStatusDamage
+        && (pendingStatusDamage.target === target || pendingStatusDamage.target === 0)
+          ? pendingStatusDamage.name
+          : e.skillId === 200700
+            ? '状态伤害'
+            : '';
+      const statusText = statusName ? `（${statusName}）` : '';
+      const text = `${targetLabel} 受到 ${s.damage} 伤害${statusText}${hpText}`;
       // ADR-112 防线5 I2：受击目标已阵亡且非追打尸体段（overflow<0 合法）⇒ 违规留痕。
       const suspect =
         name && isDeadPet(name) && !(typeof s.overflow === 'number' && s.overflow < 0)
           ? `I2 阵亡后受伤（${name} 已在死亡登记，本段 overflow≥0）`
           : undefined;
+      if (suspect) invariantDeadDamaged += 1;
       pushAction(`dmg:${sig}`, 'skill', side, text, false, {
         skillId: e.skillId ?? null,
         pet: name,
         damageLine: true,
         damage: s.damage,
         hpAfter: typeof s.hpAfter === 'number' ? s.hpAfter : null,
+        // ADR-456：状态来源结构化（渲染器直接出 chip；无来源不写键）。
+        statusKind: statusName || undefined,
         // ADR-351 B6：溢出量结构化留存（协议原值取反；无/非击杀段不带键）。
         overflow: typeof s.overflow === 'number' && s.overflow < 0 ? -s.overflow : undefined,
         suspect,
@@ -5916,6 +6328,11 @@ function protocolWeatherTruth(): { weather?: { key: string; expireRound?: number
     /* 旧载荷无天气 = 不带键 */
   }
   return {};
+}
+
+/** ADR-452 D10/S4：协议天气键（账本 weather 块；未观测 = null，不猜）。 */
+export function getProtocolWeatherKey(): string | null {
+  return protocolWeatherTruth().weather?.key ?? null;
 }
 
 /** 只读快照（军师/诊断消费；勿改）。 */
@@ -6519,6 +6936,28 @@ export function getProtocolSkillPoolBySide(): {
     if (!name || ids.length === 0) continue;
     const side = resolveSideForName(sideOfClusterTruth(cluster), name);
     if (side === 'unknown') continue;
+    // ADR-448 L0.1：同一数字 cluster 的 name / ids / owner / side 是否同源。
+    // 只记变化，避免每拍刷屏；冲突行是本局串面的直接证据（名字来自 A 侧、携带面来自 B 侧）。
+    const idsOwner = clusterOwner.get(cluster);
+    const idsOwnerSide = idsOwner != null ? sideOfPlayer(idsOwner) : 'unknown';
+    const keySig = `${name}|${ids.join(',')}|${idsOwner ?? '-'}|${idsOwnerSide}|${side}`;
+    if (lastPoolKeyAudit.get(cluster) !== keySig) {
+      lastPoolKeyAudit.set(cluster, keySig);
+      const base = cluster >= 401 ? 401 : 1;
+      diagLog(
+        'proto-truth',
+        `[技能池·键] cluster=${cluster} base=${base} name=${name} nameSide=${side}` +
+          ` ids=[${ids.join('/')}] idsOwner=${idsOwner ?? '-'} idsOwnerSide=${idsOwnerSide}`,
+      );
+      if (idsOwnerSide !== 'unknown' && idsOwnerSide !== side) {
+        diagLog(
+          'proto-truth',
+          `[技能池·键冲突] cluster=${cluster} name=${name} nameSide=${side}` +
+            ` idsOwner=${idsOwner} idsOwnerSide=${idsOwnerSide}` +
+            ' —— 同一簇的名字与携带面来自不同玩家/侧，entry 不可信',
+        );
+      }
+    }
     (side === 'my' ? my : enemy).push({ cluster, entity: entityOfCluster(cluster), name, ids });
   }
   // 2026-10-20（F-162）：出战宠用**动态技能栏**覆盖（进化后 7 技的真实来源）。
@@ -6562,6 +7001,16 @@ function applyPerformEffect(e: PerformEventRow): boolean {
   if (e.et === 3 || e.et === 10) {
     // et=3 = 触发 tick（带 buffbase 家族 id）；et=10 = 飘字——均只留痕（ADR-104 §3.2）。
     const baseName = f.effectBase != null ? BUFF_BASE_NAMES.get(f.effectBase) : undefined;
+    // ADR-454 后续：状态 tick 记下家族名，供紧随的 et=4 伤害行标来源（毒/灼烧/冻结）。
+    if (e.et === 3) {
+      const family = statusFamilyName(f.effectBase);
+      if (family) {
+        pendingStatusDamage = {
+          name: family,
+          target: typeof f.target === 'number' ? f.target : 0,
+        };
+      }
+    }
     diagLog(
       'proto-truth',
       `[效果] et=${e.et} #${f.effectId}${f.effectBase != null ? `（buffbase ${f.effectBase}${baseName ? `=${baseName}` : ''}）` : ''} actor=${f.actor ?? '-'} target=${f.target ?? '-'}（tick/飘字，不上屏）`,
@@ -6768,11 +7217,7 @@ function sideOfClusterTruth(cluster: number): 'my' | 'enemy' | 'unknown' {
  * 段外簇 id ⇒ null（不猜，L1-019）。
  */
 export function decodeClusterSlot(cluster: number): { side: 'my' | 'enemy'; slot: number } | null {
-  const base = myClusterBase();
-  const enemyBase = base === 401 ? 1 : 401;
-  if (cluster >= base && cluster <= base + 5) return { side: 'my', slot: cluster - base };
-  if (cluster >= enemyBase && cluster <= enemyBase + 5) return { side: 'enemy', slot: cluster - enemyBase };
-  return null;
+  return decodeClusterSlotWithBase(cluster, normalizeClusterBase(myClusterBase()));
 }
 
 /** V53：簇 → 侧别（段判定；不在两侧段内 = unknown；**无段证据 = unknown 不猜**，
@@ -6863,9 +7308,119 @@ function logUnknownSkillIdOnce(id: number): void {
 /** 出招累计所属回合（`turnHint` 变化即视为新回合，清空）。 */
 let castTurn: number | null = null;
 
-/** 读取（mirror/浮窗消费面）。 */
+/** ADR-452 S2-c：旧壳/无快照时的空侧真值（字段完整、全部 unknown）。 */
+function emptySideTruth(): ProtocolSideTruth {
+  return {
+    activeCluster: 0,
+    activeName: '',
+    skillNames: [],
+    skills: [],
+    playerId: 0,
+    rosterNames: [],
+    rosterForms: [],
+    activeSlot: -1,
+    activeForm: '',
+    formByName: {},
+    hpByName: {},
+    levelByName: {},
+  };
+}
+
+/**
+ * ADR-452 S2-c：**Rust 快照 → 消费面投影**（名单/出战/阵亡/HP 的唯一读路径）。
+ *
+ * 技能面仍沿用 TS 账本（S3 再下沉）；这里只覆盖 P 层字段，保证消费方不再读
+ * `truth.*` 的事件账本仲裁结果。无快照（旧壳/回放 harness）⇒ 返回 legacy `truth`。
+ */
+export function projectSideTruth(
+  snap: TruthSnapshot,
+  base: ProtocolSideTruth | null,
+  side: 'my' | 'enemy',
+  disp: (n: string) => string,
+): ProtocolSideTruth {
+  const slots = snap.slots?.[side] ?? [];
+  const useSnapRoster = slots.some((r) => !!r?.pet?.name);
+  const rosterNames = useSnapRoster
+    ? Array.from({ length: 6 }, (_, i) => disp(slots[i]?.pet?.name ?? ''))
+    : (base?.rosterNames ?? []);
+  const rosterForms = useSnapRoster
+    ? Array.from({ length: 6 }, (_, i) => (slots[i]?.pet?.form ?? '').trim())
+    : (base?.rosterForms ?? []);
+  const active = snap.active[side];
+  const activeName = active?.confirmed ? disp(active.pet ?? '') : '';
+  const activeSlot =
+    active?.confirmed && typeof active.slot === 'number' && active.slot >= 0
+      ? active.slot
+      : -1;
+  const activeCluster = active?.confirmed ? active.cluster ?? 0 : 0;
+  const formByName: Record<string, string> = {};
+  for (let i = 0; i < 6; i += 1) {
+    const n = rosterNames[i];
+    const f = rosterForms[i];
+    if (n && f) formByName[n] = f;
+  }
+  const hpByName: Record<string, { hp: number; hpMax: number }> = {};
+  for (const h of snap.hp) {
+    if (h.side !== side || !(h.hpMax > 0)) continue;
+    const n = disp(h.pet);
+    if (n) hpByName[n] = { hp: h.hp, hpMax: h.hpMax };
+  }
+  const hasSnapHp = Object.keys(hpByName).length > 0;
+  // ADR-452 S3：已确认技能面（Rust SkillFaceLedger）优先；prior/inferred 不覆盖。
+  // ADR-454 D4/D6：只按 `(side, activeCluster)` 命中——同名双宠不再串面，cluster 未知即无面。
+  const face = activeCluster > 0 ? selectConfirmedSkillFace(snap.skillFaces, side, activeCluster) : null;
+  const snapSkills: ProtocolSkill[] | null = face && face.ids.length >= 4
+    ? face.ids.map((id) => {
+        const meta = skillById.get(id);
+        const rawName = PROTOCOL_BUILTIN_SKILL_NAMES[id] ?? meta?.name ?? '';
+        const name = rawName && rawName !== '？？？' ? rawName : `技能#${id}`;
+        return {
+          id,
+          name,
+          type: meta?.type ?? '',
+          power: meta?.power ?? 0,
+          energyCost: meta?.energyCost ?? 0,
+        };
+      })
+    : null;
+  return {
+    ...(base ?? emptySideTruth()),
+    rosterNames,
+    rosterForms,
+    rosterFromStarter: new Array(6).fill(false),
+    formByName: Object.keys(formByName).length > 0 ? formByName : (base?.formByName ?? {}),
+    hpByName: hasSnapHp ? hpByName : (base?.hpByName ?? {}),
+    ...(snapSkills
+      ? { skills: snapSkills, skillNames: snapSkills.map((s) => s.name) }
+      : {}),
+    activeName,
+    activeSlot,
+    activeCluster,
+    activeForm: activeName
+      ? (formByName[activeName] ?? base?.formByName?.[activeName] ?? '')
+      : '',
+    activeSource: active?.source ?? 'none',
+    activeReason: active?.reason ?? null,
+    activeObservedAt:
+      active && typeof active.atUsec === 'number' && active.atUsec > 0
+        ? Math.round(active.atUsec / 1000)
+        : 0,
+  };
+}
+
+/** 有快照 ⇒ 快照投影；无快照（旧壳/回放 harness）⇒ legacy `truth`。 */
+function projectSideTruthFromSnapshot(side: 'my' | 'enemy'): ProtocolSideTruth | null {
+  const base = side === 'my' ? truth.my : truth.enemy;
+  const snap = truthSnap;
+  if (!snap) return base;
+  return projectSideTruth(snap, base, side, (n) =>
+    n ? resolvePetNameForSide(n, side) : '',
+  );
+}
+
+/** 读取（mirror/浮窗消费面；ADR-452 S2-c：有快照时读快照投影）。 */
 export function getProtocolSideTruth(side: 'my' | 'enemy'): ProtocolSideTruth | null {
-  return side === 'my' ? truth.my : truth.enemy;
+  return projectSideTruthFromSnapshot(side);
 }
 
 /** 读取全量（操作区/魔法提示用）。 */
@@ -6943,6 +7498,11 @@ export function resetProtocolTruthForNewGame(): void {
   truth.my = null;
   truth.enemy = null;
   starterNames = { my: [], enemy: [] };
+  // ADR-448 L0：技能面选源/身份碰撞审计去重随新局清（同一碰撞在新局可再取证一次）。
+  lastSkillFaceAuditSig.clear();
+  seenIdentityCollisions.clear();
+  skillFaceSideRejects = 0;
+  lastPoolKeyAudit.clear();
   // 供给区随局清（displayOnly 行是本局 roster 专属；跨局存活=名单串档同族）。
   supplyPets.my = [];
   supplyPets.enemy = [];
@@ -6953,6 +7513,7 @@ export function resetProtocolTruthForNewGame(): void {
   // ★ ADR-423 D1/D2：实际伤害账 / 能力矩阵随局清（本局事实；Rust 侧同口径清，防轮询间隙残留）。
   damageLedgerTotal = 0;
   damageLedgerLatest.clear();
+  damageLedgerPairs = [];
   damageLedgerResolvedNames.clear();
   protocolCapability = null;
   protocolCapabilityKey = '';
@@ -6977,7 +7538,7 @@ export function resetProtocolTruthForNewGame(): void {
   // 2026-10-20（F-166）：技能栏/出战实例映射随新局清（跨局 pet_id 不复用，防张冠李戴）。
   skillBarByEntity.clear();
   visionSevenSkillClaim = null;
-  visionSevenFaceLock = null;
+  lastDeathUnconfirmedSig = '';
   activeCreatureEntity.my = null;
   activeCreatureEntity.enemy = null;
   activeDynamicSkills.my = { name: '', ids: [] };
@@ -7127,6 +7688,14 @@ function creatureSlotLookup(creatures: ProtocolBattleCreature[] | undefined | nu
  * CORR-RECOG-001 大师以下敌方不可见）。两源皆空 ⇒ 空数组（消费端走视觉兜底）。
  */
 export function getProtocolLineupNames(side: 'my' | 'enemy'): string[] {
+  // ADR-452 S2-c：显示/播种名单的唯一源 = Rust 快照 slots（槽位已由 reducer 仲裁）。
+  // TS 事件账本只在旧壳无快照时兜底（显式 legacy）。
+  const snapSlots = truthSnap?.slots?.[side];
+  if (snapSlots && snapSlots.some((r) => !!r?.pet?.name)) {
+    return snapSlots.map((r) =>
+      r?.pet?.name ? resolvePetNameForSide(r.pet.name, side) : '',
+    );
+  }
   const t = side === 'my' ? truth.my : truth.enemy;
   const roster = t?.rosterNames ?? [];
   const starter = side === 'my' ? starterNames.my : starterNames.enemy;
@@ -7177,7 +7746,7 @@ export function getProtocolLineupNames(side: 'my' | 'enemy'): string[] {
   // 2026-10-19（进化后名单仍旧名）：出战槽以 **creature 当前形态名** 优先——0x132c 名单在
   // 局中不会因进化重发，roster 物种名是开局形态；creature wrapper 的 form_conf/ petName 才是
   // 进化后的当前形态。旧实现让非 weak 的 roster 名压过 creature 名 ⇒ 名单/头像/技能键全旧。
-  const activeSlotNow = t?.activeSlot ?? creatureActive[side]?.slot ?? -1;
+  const activeSlotNow = t?.activeSlot ?? getTruthActiveInfo(side)?.slot ?? -1; // ADR-444 D1.3：Rust 投影
   // ★ ADR-364：槽位自证取块（揭示序数组 ≠ 槽序，见 creatureSlotLookup）。
   const creatureAt = creatureSlotLookup(creatures).at;
   // ★ 2026-11-14 局12：**开局阵容（0x1316）优先**——协议自带游戏真名。
@@ -7255,6 +7824,11 @@ export function getProtocolLineupNames(side: 'my' | 'enemy'): string[] {
  * 形态源 = 0x132c confId 反查（局中快照；首发窗口内可能尚未到 ⇒ 该槽为空，消费端可手选）。
  */
 export function getProtocolLineupForms(side: 'my' | 'enemy'): string[] {
+  // ADR-452 S2-c：形态名单读 Rust 快照 slots（与名字逐槽同源）。
+  const snapSlots = truthSnap?.slots?.[side];
+  if (snapSlots && snapSlots.some((r) => !!r?.pet)) {
+    return snapSlots.map((r) => (r?.pet?.form ?? '').trim());
+  }
   const t = side === 'my' ? truth.my : truth.enemy;
   const byName = t?.formByName ?? {};
   // ADR-114 P3：creature 逐槽形态名（种子联立 form_conf → 多形态家族才有值）补 132c
@@ -7743,6 +8317,22 @@ export function startProtocolTruthFeed(): void {
       diagLog('proto-truth', `图鉴/技能表载入失败：${String(e)}`);
     }
     timer = setInterval(() => void poll(), 3000);
+    // ADR-452 S2-b：真相变更事件 → 立即拉快照（50ms 合并窗防一帧多事件）；
+    // 3s 轮询保留为兜底（事件缺席/旧壳/非 Tauri）。
+    void (async () => {
+      try {
+        const { listen } = await import('@tauri-apps/api/event');
+        truthUnlisten = await listen('loy:protocol:truth-updated', () => {
+          if (truthRefreshTimer !== null) clearTimeout(truthRefreshTimer);
+          truthRefreshTimer = setTimeout(() => {
+            truthRefreshTimer = null;
+            void pollBattleTruthSnapshot();
+          }, 50);
+        });
+      } catch {
+        /* 非 Tauri / 旧壳：轮询兜底 */
+      }
+    })();
     void poll();
     diagLog('proto-truth', '协议真值馈送 V42 启动（名单/技能池/出战/动作/魔法全量轮询）');
   })();
@@ -7751,6 +8341,10 @@ export function startProtocolTruthFeed(): void {
 export function stopProtocolTruthFeed(): void {
   if (timer !== null) clearInterval(timer);
   timer = null;
+  if (truthRefreshTimer !== null) clearTimeout(truthRefreshTimer);
+  truthRefreshTimer = null;
+  truthUnlisten?.();
+  truthUnlisten = null;
   started = false;
 }
 
@@ -8068,22 +8662,8 @@ export function resolveAttribution(
   /** ★ 2026-11-12 局4：施放者 playerId（P0 判侧，见 resolveActorAttribution）。 */
   actorPlayerId?: number | null,
 ): { side: 'my' | 'enemy' | 'unknown'; pet: string; source: AttributionSource; conflict: boolean } {
-  let actor = resolveActorAttribution(actorSlot, actorSide, myRoster, enemyRoster, actorPlayerId);
-  // 用户口径 2026-11-03（协议 > 视觉）：视觉校正**只在协议宠名缺席时补缺**——
-  // 协议 slot 已给出宠名即为真值，视觉不得覆盖（ADR-258 的覆盖式校正是 pos==1 bug 期的
-  // 临时手段，bug 已修，作废）。
-  {
-    const visual = activePetOverride.my ?? '';
-    const visualRecent = (visualActiveAt.my ?? 0) > Date.now() - 30_000;
-    if (actor.side === 'my' && visual && visualRecent && !actor.pet) {
-      if (typeof actorSlot === 'number' && actorSlot > 0) clusterToName.set(actorSlot, visual);
-      diagLog(
-        'proto-truth',
-        `[归属·视觉补缺] actorSlot=${actorSlot ?? '-'} 协议名空 → 视觉出战「${visual}」`,
-      );
-      actor = { side: 'my', pet: visual, source: 'slot' };
-    }
-  }
+  const actor = resolveActorAttribution(actorSlot, actorSide, myRoster, enemyRoster, actorPlayerId);
+  // ADR-452 S1（L1-020）：视觉零权级——不再用视觉出战名给归属补缺/写 clusterToName。
   const manual = skillId != null ? manualAttribution.get(skillId) : undefined;
   const manualOk = manual != null && attributionPropagatable(skillId, manual.side, manual.pet);
   const decided = arbitrateSlotVsManual(actor, manualOk ? manual : undefined);
@@ -9453,6 +10033,9 @@ async function poll(): Promise<void> {
      * 这修掉了「我方 6 只有名、敌方 5 格全『未』」：敌方真值不再依赖 roster 是否含敌方分组。
      */
     const build = (side: 'my' | 'enemy', playerId: number | null): ProtocolSideTruth | null => {
+      // ADR-444 D1.3：重建时保留协议观察时间戳（chooseActiveName 新鲜度合并用；
+      // 旧实现在 build 返回对象里丢掉该字段 ⇒ 每次轮询后时间戳归零 ⇒ 面板退回旧名）。
+      const prevSideTruth = side === 'my' ? truth.my : truth.enemy;
       const rows = playerId !== null ? playerRoster.get(playerId) ?? [] : [];
       // ★ ADR-361（局22 实机「敌方第一只出现在两个格子」）：首发名**必须按 petId 归槽**。
       // 大师以下敌白名单只有 1 个名字，它只是位置序而不是槽序；0x1316 enter 行带 petId=3
@@ -9732,9 +10315,11 @@ async function poll(): Promise<void> {
       // 2026-10-19（用户口径：首发优先协议/引擎，视觉不可靠）：0x131a creature 的
       // `myOnField`（我方）/ 带动态技能栏的敌方 wrapper 是**当前出战**的直接观测 ⇒
       // 优先级最高；其次才是 dead_info 观察 / 施放账本。均无 ⇒ 诚实空（不猜）。
-      // ADR-260 P1：Rust 真相快照出战 = 最高优先（证据加权仲裁在 reducer 单点完成；
-      // 视觉技能栏证据经 postVisionEvidence 入 Rust，30s 时效由快照 visionActiveAt 仲裁）。
-      const truthActive = getTruthActive(side);
+      // ADR-260 P1：Rust 真相快照出战 = 最高优先（证据加权仲裁在 reducer 单点完成）。
+      // ADR-452 S1（L1-020）：视觉只记 `visionConflicts`，不再参与任何出战仲裁。
+      // ADR-444 D1.3：槽位只读 Rust `active.slot`（0 基），TS 不再用任何名单 indexOf 造槽。
+      const truthInfo = getTruthActiveInfo(side);
+      const truthActive = truthInfo?.confirmed ? truthInfo.pet : null;
       const overrideActive = overrideActiveFor(side) ?? truthActive ?? '';
       const creatureNow = creatureActive[side];
       // 2026-10-19（实机「烟花伯爵 0/383 仍显示在场/换人后不更新」）：出战名优先链
@@ -9784,22 +10369,36 @@ async function poll(): Promise<void> {
         side,
       );
       const activeKey = activeName ? nameKey(resolvePetNameForSide(activeName, side)) : '';
-      const slotByName = activeKey
-        ? names.findIndex((n) => nameKey(resolvePetNameForSide(n, side)) === activeKey)
-        : -1;
-      const activeSlot = creatureNow?.slot != null && !creatureDead ? creatureNow.slot : slotByName;
-      // 出战簇：按名回查协议池（0x131a 簇名可能为昵称/形态名，统一过侧别归一）；
-      // 查不到再回落施放账本簇（技能面仍可由引擎/带入配置供给，不冒充）。
+      // ADR-444 D1.3：名字兜底必须**唯一命中**（多匹配 ⇒ -1，不猜）。
+      const slotByName = (() => {
+        if (!activeKey) return -1;
+        const hits: number[] = [];
+        names.forEach((n, i) => {
+          if (n && nameKey(resolvePetNameForSide(n, side)) === activeKey) hits.push(i);
+        });
+        return hits.length === 1 ? hits[0] : -1;
+      })();
+      const activeSlot = (() => {
+        // ADR-444 D1.3：Rust 投影优先；名字一致才用其槽（覆盖观察可能比 Rust 新）。
+        if (truthInfo && truthInfo.pet && !truthInfo.nonMain && activeKey) {
+          const samePet =
+            nameKey(resolvePetNameForSide(truthInfo.pet, side)) === activeKey;
+          if (samePet && truthInfo.slot != null) return truthInfo.slot;
+          if (samePet) return slotByName; // slot_unassigned：身份已确认，槽未锚定
+        }
+        return slotByName;
+      })();
+      // 出战簇：**只认 Rust 已确认 active.cluster**（ADR-454 D6：删除按名扫簇）。
+      // Rust 未确认/无簇 ⇒ 才允许「本侧最近施放簇」兜底，且必须同名 + 侧别自证；
+      // 仍无 ⇒ 0（面不可用，显式降级，不用名字猜）。
       const activeCluster = (() => {
-        if (activeKey) {
-          for (const [c, n] of clusterToName) {
-            if (nameKey(resolvePetNameForSide(n, side)) === activeKey) return c;
+        if (truthInfo && truthInfo.confirmed && truthInfo.pet && !truthInfo.nonMain && activeKey) {
+          const samePet =
+            nameKey(resolvePetNameForSide(truthInfo.pet, side)) === activeKey;
+          if (samePet && typeof truthInfo.cluster === 'number' && truthInfo.cluster > 0) {
+            return truthInfo.cluster;
           }
         }
-        // 2026-10-20（F-137 根因）：施放簇兜底**必须与当前出战同一只**。旧实现无条件回落
-        // 「本侧最近施放簇」——谁刚行动，整侧技能面就翻成谁的（本局 加油蟹 与 晶石蜗 的
-        // 5 技互刷：00:43:02 ↔ 00:43:05、00:43:38 ↔ 00:44:17），引擎技能面/预估/信念全被
-        // 另一只宠的技能污染。名字未知（尚未解析）时才允许旧兜底。
         const lastCast = lastCasterCluster[side] ?? 0;
         if (lastCast > 0) {
           const lastCastName = clusterToName.get(lastCast);
@@ -9807,9 +10406,7 @@ async function poll(): Promise<void> {
             activeKey !== '' &&
             !!lastCastName &&
             nameKey(resolvePetNameForSide(lastCastName, side)) === activeKey;
-          // 2026-10-20（F-152）：activeKey 为空时**不再回落到施放簇**——否则 truth.skills
-          // 会变成「最近行动的那只宠」的技能，消费方（引擎技能面/进化新增区）拿错人。
-          if (samePet) return lastCast;
+          if (samePet && sideOfClusterTruth(lastCast) === side) return lastCast;
         }
         return 0;
       })();
@@ -9851,19 +10448,21 @@ async function poll(): Promise<void> {
             faceCluster = 0;
           }
         }
-        if (faceCluster <= 0 && activeName) {
-          for (const [c, n] of clusterToName) {
-            if (n && samePetIdentity(n, activeName)) {
-              faceCluster = c;
-              break;
-            }
-          }
-        }
-        // ★ 簇主否决（ADR-350 同款）：该簇已按 0x131a 池 playerId 归对侧 ⇒ 不是本侧的簇，
-        // 取它的池面=拿对面的携带面写自己（局19：我方在 401 段，旧链若落到 1..6 即敌簇）。
+        // ADR-454 D6：跨侧守卫**前移并真拒绝**（旧实现只 diagLog、面已消费）。
+        // 判据：簇主 playerId 优先；缺席才用段基解码。已知归属 != 本侧 ⇒ 面簇清零，
+        // 不读该簇的池面/携带面；计数供黑匣子归因。
         if (faceCluster > 0) {
           const owner = clusterOwner.get(faceCluster);
-          if (owner != null && sideOfPlayer(owner) !== side) faceCluster = 0;
+          const known = owner != null ? sideOfPlayer(owner) : sideOfClusterTruth(faceCluster);
+          if (known !== 'unknown' && known !== side) {
+            skillFaceSideRejects += 1;
+            diagLog(
+              'proto-truth',
+              `[identity·键碰撞] ${side} 面簇 ${faceCluster} 实际侧=${known}（簇主/段解码）` +
+                `——面源跨侧，已拒绝（faceCluster=0，不计入本侧携带面）`,
+            );
+            faceCluster = 0;
+          }
         }
         // ADR-370：面簇交棒给「敌方面观测锚定」后处理。
         skillsFaceCluster = faceCluster;
@@ -9901,20 +10500,7 @@ async function poll(): Promise<void> {
         const castObserved = [...(clusterCastSkillIds.get(faceCluster) ?? [])];
         if (equipped.length > 0) return equipped.slice(0, 4);
         if (castObserved.length > 0) return castObserved.slice(0, 4);
-        // ⑤ 视觉技能栏只在协议面全缺席时兜底（用户口径 2026-11-03：协议 > 视觉）。
-        {
-          const visualRecent = (visualActiveAt[side] ?? 0) > Date.now() - 30_000;
-          const dyn = activeDynamicSkills[side];
-          if (
-            visualRecent
-            && dyn.ids.length >= 4
-            && !!dyn.name
-            && !!activeName
-            && samePetIdentity(dyn.name, activeName)
-          ) {
-            return dyn.ids;
-          }
-        }
+        // ADR-452 S1（L1-020）：视觉技能栏不再兜底——协议面全缺席 = 空面（诚实降级）。
         return [];
       })();
       // ★ ADR-370（局26 直后实证，黑匣子同日抓到同一现象）：**敌方面观测锚定**。
@@ -9980,6 +10566,47 @@ async function poll(): Promise<void> {
           energyCost: meta?.energyCost ?? 0,
         };
       });
+      // ADR-448 L0（纯日志）：技能面选源审计 + 身份键碰撞。回答「这只的技能面从哪个簇/
+      // 实体/名字来、为什么串到别只」——变化才打，不刷屏。
+      {
+        const nm = (ids: number[]): string =>
+          ids
+            .map((id) => PROTOCOL_BUILTIN_SKILL_NAMES[id] ?? skillById.get(id)?.name ?? `#${id}`)
+            .join('/') || '-';
+        const faceName = skillsFaceCluster > 0 ? clusterToName.get(skillsFaceCluster) ?? '' : '';
+        const faceOwner = skillsFaceCluster > 0 ? clusterOwner.get(skillsFaceCluster) : undefined;
+        const faceSide = skillsFaceCluster > 0 ? sideOfClusterTruth(skillsFaceCluster) : 'unknown';
+        const faceEntity = skillsFaceCluster > 0 ? entityOfCluster(skillsFaceCluster) : null;
+        const composed = nm(anchoredIds);
+        const sig =
+          `${activeName}|${activeSlot}|${skillsFaceCluster}|${faceEntity ?? '-'}|${faceName}|` +
+          `${faceSide}|${faceOwner ?? '-'}|${nm(faceIds)}|${composed}`;
+        if (lastSkillFaceAuditSig.get(side) !== sig) {
+          lastSkillFaceAuditSig.set(side, sig);
+          diagLog(
+            'proto-truth',
+            `[skill-face] side=${side} active=${activeName || '-'} slot=${activeSlot}` +
+              ` faceCluster=${skillsFaceCluster} faceName=${faceName || '-'} faceSide=${faceSide}` +
+              ` faceOwner=${faceOwner ?? '-'} faceEntity=${faceEntity ?? '-'}` +
+              ` face=[${nm(faceIds)}] composed=[${composed}] activeCluster=${activeCluster}`,
+          );
+        }
+        // 典型串宠形态：面簇的 entity 恰好等于另一簇 id，且两簇名字不同。
+        if (faceEntity != null && faceEntity !== skillsFaceCluster) {
+          const entityClusterName = clusterToName.get(faceEntity) ?? '';
+          if (entityClusterName && nameKey(entityClusterName) !== nameKey(faceName)) {
+            const key = `entity-as-cluster:${skillsFaceCluster}:${faceEntity}:${faceName}:${entityClusterName}`;
+            if (!seenIdentityCollisions.has(key)) {
+              seenIdentityCollisions.add(key);
+              diagLog(
+                'proto-truth',
+                `[identity·键碰撞] ${side} 面簇 ${skillsFaceCluster}（${faceName || '-'}）的 entity=${faceEntity}` +
+                  ` 同时是另一簇 ${faceEntity}（${entityClusterName}）——entity/cluster 键空间混用，技能面可能串宠`,
+              );
+            }
+          }
+        }
+      }
       return {
         activeCluster,
         activeName,
@@ -9990,6 +10617,10 @@ async function poll(): Promise<void> {
         rosterFromStarter,
         rosterForms: names.map((n) => formByName[n] ?? ''),
         activeSlot,
+        activeSlotBase: 0,
+        activeSource: truthInfo?.source ?? 'none',
+        activeReason: truthInfo?.reason ?? null,
+        ...(prevSideTruth?.activeObservedAt ? { activeObservedAt: prevSideTruth.activeObservedAt } : {}),
         activeForm: activeSlot >= 0 ? formByName[names[activeSlot]] ?? '' : '',
         formByName,
         hpByName,
@@ -10328,6 +10959,8 @@ async function poll(): Promise<void> {
         if (e.skillId != null) {
           recentCastIdAtBySide[clusterSideOf(e)].set(e.skillId, Date.now());
         }
+        // ADR-454 后续：新施放动作（et=1）⇒ 上一条状态 tick 的来源标签作废。
+        if (e.et === 1) pendingStatusDamage = null;
         // ADR-102：同步块消费（行去重之后 ⇒ 同帧重放不重复观测；跨帧重放由
         // seenSyncKeys（ordinal+值签名）二次拦截——F-83 同病不同键）。
         if (Array.isArray(e.sync) && e.sync.length > 0) {
@@ -11016,6 +11649,7 @@ async function poll(): Promise<void> {
           // ADR-112 防线5 I1：阵亡者不再行动——该宠已在协议阵亡登记仍出技能/特性行 ⇒
           // 违规留痕（归属错/死讯错/复活类效果，存疑标记不自动纠正）。
           const suspect = petFinal && isDeadPet(petFinal) ? `I1 阵亡后行动（${petFinal} 已在死亡登记）` : undefined;
+          if (suspect) invariantDeadActing += 1;
           if (suspect) diagLog('proto-truth', `[不变量] ${suspect}｜rowKey=cs:${key}`);
           // V53（用户 2026-09-29：特性行前缀不得再挂「技能」类）：200xxx 特性独立成第五类。
           // ADR-112：归属证据等级与分歧标记随行冻结（消费端只读——防线1/2）。
@@ -11143,18 +11777,26 @@ async function poll(): Promise<void> {
   try {
     const raw = await invoke<string>('assistant_protocol_damage_ledger');
     if (raw && raw !== 'null') {
-      const parsed = JSON.parse(raw) as { total?: number; latest?: ProtocolObservedDamage[] };
+      const parsed = JSON.parse(raw) as {
+        total?: number;
+        latest?: ProtocolObservedDamage[];
+        latestByActorTargetSkill?: ProtocolObservedDamage[];
+      };
       const total = typeof parsed.total === 'number' ? parsed.total : 0;
       if (total !== damageLedgerTotal) {
         damageLedgerTotal = total;
         damageLedgerLatest.clear();
+        damageLedgerPairs = [];
         damageLedgerResolvedNames.clear();
         for (const row of parsed.latest ?? []) {
           if (typeof row?.skillId === 'number' && row.skillId > 0) damageLedgerLatest.set(row.skillId, row);
         }
+        damageLedgerPairs = Array.isArray(parsed.latestByActorTargetSkill)
+          ? parsed.latestByActorTargetSkill.filter((r) => typeof r?.skillId === 'number' && r.skillId > 0)
+          : [];
         diagLog(
           'proto-truth',
-          `实际伤害账：${total} 行 / 技能 ${damageLedgerLatest.size} 个（协议 et=4 直读；技能格「实际」数据源）`,
+          `实际伤害账：${total} 行 / 技能 ${damageLedgerLatest.size} 个 / 对位 ${damageLedgerPairs.length} 条（协议 et=4 直读；技能格「实际」数据源）`,
         );
         changed = true;
       }

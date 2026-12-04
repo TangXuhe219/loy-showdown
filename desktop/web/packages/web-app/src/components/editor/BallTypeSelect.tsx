@@ -15,6 +15,7 @@
 import { useTranslation } from 'react-i18next';
 import { Dropdown, colors, spacing } from '@loyshowdown/shared-ui';
 import type { PetFamily } from '../../data/petCatalog';
+import { normalizeBallTypeKey } from '../../data/petBuildBalls';
 
 /** 家族是否拥有「契约的形状」特性（需显示咕噜球选择） */
 export function hasBallTypeTrait(family: PetFamily | null | undefined): boolean {
@@ -60,7 +61,7 @@ export function BallTypeSelect({
       <div style={{ fontSize: 12, color: colors.textSecondary, marginBottom: 4 }}>{t('team_edit_gulu_ball')}</div>
       <div style={{ fontSize: 11, color: colors.textSecondary, marginBottom: 6 }}>{t('team_edit_gulu_ball_desc')}</div>
       <Dropdown
-        value={value ?? ''}
+        value={normalizeBallTypeKey(value) ?? ''}
         options={[
           { value: '', label: t('team_edit_ball_unspecified') },
           ...getBallTypes(t).map((b) => ({ value: b.value, label: `${b.label}：${b.effect}` })),

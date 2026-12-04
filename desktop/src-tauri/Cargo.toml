@@ -104,6 +104,12 @@ windows = { version = "0.62", features = [
     # 避免用户选了空间不足的盘、复制到一半才失败。windows crate 已在依赖内，无新增下载面。
     "Win32_Storage_FileSystem",
     "Win32_System_Threading",
+    # ADR-449（2026-12-03）：退出/启动取证枚举 msedgewebview2 子进程（Toolhelp 快照）。
+    "Win32_System_Diagnostics_ToolHelp",
+    # ADR-449 D1：采集 worker 进程 IPC（命名管道 server/client）。
+    "Win32_System_Pipes",
+    "Win32_System_IO",
+    "Win32_Security",
     # 2026-10-21：tauri 2.12（updater 插件带入）升到 windows 0.62，GetModuleHandleW 的
     # LibraryLoader 需显式 feature（0.61 下由其他 feature 间接带出）。
     "Win32_System_LibraryLoader",

@@ -882,11 +882,13 @@ pub fn battle_action_to_json(a: &BattleAction, emit_skill_choice: bool) -> serde
 }
 
 /// 难度档字符串 → [AiGrade]（`grade_config` 与 rollout 策略共用单点，禁止各自 match）。
+///
+/// ADR-453 D11：未知/空档位缺省 Standard（用户 2026-12-03 拍板）；Free 只作显式降级。
 fn parse_grade(grade: &str) -> battle_ai::ai_config::AiGrade {
     match grade {
         "Elite" => battle_ai::ai_config::AiGrade::Elite,
-        "Standard" => battle_ai::ai_config::AiGrade::Standard,
-        _ => battle_ai::ai_config::AiGrade::Free,
+        "Free" => battle_ai::ai_config::AiGrade::Free,
+        _ => battle_ai::ai_config::AiGrade::Standard,
     }
 }
 

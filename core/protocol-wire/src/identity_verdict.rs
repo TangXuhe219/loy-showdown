@@ -354,20 +354,26 @@ pub fn am_i_participating(
     }
 }
 
-/// 第二步：我是哪一侧（仅在第一步已判参战后调用）。按证据强度排序：
-/// 1. 角标命中（ADR-392 取证二：正常 conf 0.99+，是**当前登录号**的直接读数）；
-/// 2. 技能池唯一簇主命中 roster（ADR-393 规则 A，下沉采集侧）；
-/// 3. 新鲜锚点命中 roster（AD-1 原语义）；
-/// 4. 陈旧锚点兜底（仅当 ①②③ 全缺席；ADR-392 修订：降权不锁侧）。
+/// 第二步：我是哪一侧（仅在第一步已判参战后调用）。按证据强度排序（ADR-454 D7）：
+/// 1. **帧内显式侧标签**（`0x1316` `f6.5.1.1`；仅参战局可用——观战帧的 `f5` 是他人）；
+/// 2. 角标命中（ADR-392：当前登录号的直接读数）；
+/// 3. 技能池唯一簇主命中 roster（ADR-393 规则 A）；
+/// 4. 新鲜锚点命中 roster；
+/// 5. **当前局配对消除**（对手 roleId 命中两组之一 ⇒ 另一组）；
+/// 6. 陈旧锚点**不参与选侧**（只进第一步的参战布尔；ADR-392 修订的真正落实）。
 pub fn resolve_my_side(
     side_player_ids: &[u64],
+    explicit_my: Option<u64>,
     badge: BadgeMatch,
     pool_owner: Option<u64>,
     fresh_anchor: Option<u64>,
-    stale_anchor: Option<u64>,
+    pairs: Option<u64>,
 ) -> Option<(u64, &'static str)> {
     let sides = valid_side_ids(side_player_ids);
     let in_roster = |id: u64| id > 0 && sides.contains(&id);
+    if let Some(pid) = explicit_my.filter(|pid| in_roster(*pid)) {
+        return Some((pid, "explicit_1316"));
+    }
     if let Some(pid) = badge.hit().filter(|pid| in_roster(*pid)) {
         return Some((pid, "badge"));
     }
@@ -377,8 +383,8 @@ pub fn resolve_my_side(
     if let Some(pid) = fresh_anchor.filter(|pid| in_roster(*pid)) {
         return Some((pid, "fresh_anchor"));
     }
-    if let Some(pid) = stale_anchor.filter(|pid| in_roster(*pid)) {
-        return Some((pid, "stale_anchor"));
+    if let Some(pid) = pairs.filter(|pid| in_roster(*pid)) {
+        return Some((pid, "pairs"));
     }
     None
 }
@@ -398,9 +404,14 @@ pub struct IdentityEvidence<'a> {
     pub badge_id: Option<u64>,
     /// 技能池唯一簇主（第二步选择器；不确定 = None）。
     pub pool_owner: Option<u64>,
+    /// ADR-454 D7：`0x1316` 帧内显式我方 uin（`f6.5.1.1`）。**仅参战局采信**：观战帧的
+    /// `f5` 是被观战方，不是本机账号；调用方须在 `saw_starter=true` 时才传入。
+    pub explicit_my: Option<u64>,
     /// 新鲜锚点（≤ `ANCHOR_STALE_AFTER_SECS`）。
     pub fresh_anchor: Option<u64>,
-    /// 陈旧锚点（只保参战布尔 + 末位兜底，不锁侧）。
+    /// 当前局配对消除结果（对手 roleId 命中两组之一 ⇒ 另一组；限本局缓存）。
+    pub pairs: Option<u64>,
+    /// 陈旧锚点（只保参战布尔，**不参与选侧**；ADR-454 D7）。
     pub stale_anchor: Option<u64>,
     /// 本局已收束回合数（负向置信判观战用；采集侧未知 = 0）。
     pub rounds_closed: u32,
@@ -443,19 +454,23 @@ pub fn judge_identity(ev: &IdentityEvidence<'_>) -> IdentityDecision {
     if evidence.is_participating() {
         if let Some((pid, src)) = resolve_my_side(
             &sides,
+            ev.explicit_my,
             badge,
             ev.pool_owner,
             ev.fresh_anchor,
-            ev.stale_anchor,
+            ev.pairs,
         ) {
             return IdentityDecision {
                 identity: FrameIdentity::Participate { my_player_id: pid },
                 participating: true,
                 badge,
                 side_source: Some(src),
-                refresh_anchor_with: matches!(src, "badge" | "pool_owner").then_some(pid),
-                // 陈旧锚点仍请求一次复核：只为刷新 mtime（本局判定不依赖它）。
-                needs_badge_probe: ev.stale_anchor.is_some(),
+                refresh_anchor_with: matches!(src, "badge" | "pool_owner" | "explicit_1316")
+                    .then_some(pid),
+                // ADR-454 D7：只有「侧别来自弱证据（新鲜锚点/配对）且锚点陈旧」才值得
+                // 花一次角标复核；显式帧标签/角标/池主已足够，不再请求（减噪 + 防覆盖）。
+                needs_badge_probe: ev.stale_anchor.is_some()
+                    && matches!(src, "fresh_anchor" | "pairs"),
             };
         }
         // 参战成立但侧别无证据 ⇒ 不猜侧（仍请求角标把侧别读出来）。
@@ -742,6 +757,8 @@ mod tests {
             badge_text: Some("6049R8215"),
             badge_id: None,
             pool_owner: None,
+            explicit_my: None,
+            pairs: None,
             fresh_anchor: None,
             stale_anchor: Some(604_988_215),
             rounds_closed: 0,
@@ -751,11 +768,12 @@ mod tests {
         assert_eq!(d.side_source, Some("badge"));
         assert_eq!(d.badge, BadgeMatch::Hit(604_988_215));
         assert_eq!(d.refresh_anchor_with, Some(604_988_215));
-        // 陈旧锚点仍请求一次复核刷新 mtime（本局判定不依赖它）。
-        assert!(d.needs_badge_probe);
+        // ADR-454 D7：角标已是强证据 ⇒ 不再为陈旧锚点请求复核（减噪）。
+        assert!(!d.needs_badge_probe);
     }
 
-    /// 角标判观战的旧形态（正证在手 + 角标不等）**不得**变成 spectate。
+    /// 正证在手 + 角标不等 + 只有陈旧锚点 ⇒ **不得**判 spectate；但陈旧锚点也不锁侧
+    /// （ADR-454 D7：只保参战布尔），落 Unresolved 并请求角标复核。
     #[test]
     fn positive_evidence_overrides_badge_mismatch() {
         let sides = [3_247_723_u64, 604_988_215];
@@ -766,13 +784,17 @@ mod tests {
             badge_text: Some("111111111"),
             badge_id: None,
             pool_owner: None,
+            explicit_my: None,
+            pairs: None,
             fresh_anchor: None,
             stale_anchor: Some(604_988_215),
             rounds_closed: 0,
         });
-        assert_eq!(d.identity, FrameIdentity::Participate { my_player_id: 604_988_215 });
+        assert!(d.participating, "参战布尔不得丢");
+        assert!(matches!(d.identity, FrameIdentity::Unresolved { .. }));
         assert_eq!(d.badge, BadgeMatch::Absent);
-        assert_eq!(d.side_source, Some("stale_anchor"));
+        assert_eq!(d.side_source, None, "陈旧锚点不参与选侧");
+        assert!(d.needs_badge_probe);
     }
 
     /// ADR-392 事故不复发：自己两号互打 + 陈旧锚点锁在另一个号 ⇒ 角标精确读数优先。
@@ -786,6 +808,8 @@ mod tests {
             badge_text: Some("604988215"),
             badge_id: None,
             pool_owner: None,
+            explicit_my: None,
+            pairs: None,
             fresh_anchor: None,
             stale_anchor: Some(907_128_850),
             rounds_closed: 0,
@@ -794,43 +818,122 @@ mod tests {
         assert_eq!(d.side_source, Some("badge"));
     }
 
-    /// 第二步优先级：角标 > 池主 > 新鲜锚点 > 陈旧锚点。
+    /// 第二步优先级（ADR-454 D7）：显式帧标签 > 角标 > 池主 > 新鲜锚点 > 当前局配对；
+    /// 陈旧锚点不选侧。
     #[test]
     fn side_selection_priority_order() {
-        let sides = [11_u64, 22, 33, 44];
+        let sides = [11_u64, 22, 33, 44, 55, 66];
         assert_eq!(
-            resolve_my_side(&sides, BadgeMatch::Hit(11), Some(22), Some(33), Some(44)),
+            resolve_my_side(&sides, Some(55), BadgeMatch::Hit(11), Some(22), Some(33), Some(66)),
+            Some((55, "explicit_1316"))
+        );
+        assert_eq!(
+            resolve_my_side(&sides, None, BadgeMatch::Hit(11), Some(22), Some(33), Some(66)),
             Some((11, "badge"))
         );
         assert_eq!(
-            resolve_my_side(&sides, BadgeMatch::Absent, Some(22), Some(33), Some(44)),
+            resolve_my_side(&sides, None, BadgeMatch::Absent, Some(22), Some(33), Some(66)),
             Some((22, "pool_owner"))
         );
         assert_eq!(
-            resolve_my_side(&sides, BadgeMatch::NoReading, None, Some(33), Some(44)),
+            resolve_my_side(&sides, None, BadgeMatch::NoReading, None, Some(33), Some(66)),
             Some((33, "fresh_anchor"))
         );
         assert_eq!(
-            resolve_my_side(&sides, BadgeMatch::NoReading, None, None, Some(44)),
-            Some((44, "stale_anchor"))
+            resolve_my_side(&sides, None, BadgeMatch::NoReading, None, None, Some(66)),
+            Some((66, "pairs"))
+        );
+        // 陈旧锚点不在选侧证据里（只有显式 None + 其他全空 ⇒ 不选）。
+        assert_eq!(
+            resolve_my_side(&sides, None, BadgeMatch::NoReading, None, None, None),
+            None
         );
         // 不在 roster ⇒ 不选（不猜）。
         assert_eq!(
-            resolve_my_side(&sides, BadgeMatch::Hit(99), Some(98), Some(97), Some(96)),
+            resolve_my_side(&sides, Some(99), BadgeMatch::Hit(99), Some(98), Some(97), Some(96)),
             None
         );
     }
 
+    /// ADR-454 D7：`0x1316` 显式我方 uin（参战局）压过角标与陈旧锚点。
+    #[test]
+    fn explicit_1316_beats_badge_and_stale() {
+        let sides = [604_988_215_u64, 336_254_564];
+        let d = judge_identity(&IdentityEvidence {
+            side_player_ids: &sides,
+            saw_starter: true,
+            saw_action_lock: false,
+            badge_text: Some("336254564"),
+            badge_id: None,
+            pool_owner: None,
+            explicit_my: Some(604_988_215),
+            pairs: None,
+            fresh_anchor: None,
+            stale_anchor: Some(336_254_564),
+            rounds_closed: 0,
+        });
+        assert_eq!(d.identity, FrameIdentity::Participate { my_player_id: 604_988_215 });
+        assert_eq!(d.side_source, Some("explicit_1316"));
+        assert_eq!(d.refresh_anchor_with, Some(604_988_215));
+        assert!(!d.needs_badge_probe, "强证据不再请求复核");
+    }
+
+    /// ADR-454 D7/D8：当前局配对消除压过陈旧锚点；无角标/显式也能定侧。
+    #[test]
+    fn pairs_beats_stale_anchor() {
+        let sides = [604_988_215_u64, 336_254_564];
+        let d = judge_identity(&IdentityEvidence {
+            side_player_ids: &sides,
+            saw_starter: true,
+            saw_action_lock: false,
+            badge_text: None,
+            badge_id: None,
+            pool_owner: None,
+            explicit_my: None,
+            pairs: Some(604_988_215),
+            fresh_anchor: None,
+            stale_anchor: Some(336_254_564),
+            rounds_closed: 0,
+        });
+        assert_eq!(d.identity, FrameIdentity::Participate { my_player_id: 604_988_215 });
+        assert_eq!(d.side_source, Some("pairs"));
+        assert!(d.needs_badge_probe, "pairs 属弱证据，有陈旧锚点时仍请求角标复核");
+    }
+
+    /// 只有陈旧锚点 ⇒ 参战布尔保留、侧别不锁（Unresolved + 角标复核）。
+    #[test]
+    fn stale_anchor_only_is_unresolved_not_participate() {
+        let sides = [604_988_215_u64, 336_254_564];
+        let d = judge_identity(&IdentityEvidence {
+            side_player_ids: &sides,
+            saw_starter: true,
+            saw_action_lock: false,
+            badge_text: None,
+            badge_id: None,
+            pool_owner: None,
+            explicit_my: None,
+            pairs: None,
+            fresh_anchor: None,
+            stale_anchor: Some(604_988_215),
+            rounds_closed: 0,
+        });
+        assert!(d.participating);
+        assert!(matches!(d.identity, FrameIdentity::Unresolved { .. }));
+        assert_eq!(d.side_source, None);
+        assert!(d.needs_badge_probe);
+    }
+
     /// 参战成立但侧别无证据 ⇒ 不猜侧（仍 Unresolved，但 participating=true 且请求角标）。
     #[test]
-    fn participating_without_side_evidence_is_unresolved() {
-        let d = judge_identity(&IdentityEvidence {
+    fn participating_without_side_evidence_is_unresolved() {        let d = judge_identity(&IdentityEvidence {
             side_player_ids: &[1, 2],
             saw_starter: true,
             saw_action_lock: false,
             badge_text: None,
             badge_id: None,
             pool_owner: None,
+            explicit_my: None,
+            pairs: None,
             fresh_anchor: None,
             stale_anchor: None,
             rounds_closed: 0,
@@ -851,6 +954,8 @@ mod tests {
             badge_text: Some("604988215"),
             badge_id: None,
             pool_owner: None,
+            explicit_my: None,
+            pairs: None,
             fresh_anchor: None,
             stale_anchor: None,
             rounds_closed: 1,
@@ -874,6 +979,8 @@ mod tests {
             badge_text: Some("6049R8215"),
             badge_id: None,
             pool_owner: None,
+            explicit_my: None,
+            pairs: None,
             fresh_anchor: None,
             stale_anchor: Some(604_988_215),
             rounds_closed: 0,
@@ -882,7 +989,8 @@ mod tests {
             serde_json::from_str(&identity_decision_json(&d, None, &sides)).unwrap();
         assert_eq!(v["mode"], "participate");
         assert_eq!(v["myPlayerId"], 604_988_215);
-        assert_eq!(v["needsBadgeProbe"], true);
+        // ADR-454 D7：角标已是强证据 ⇒ 不再请求复核（键仍在，值为 false）。
+        assert_eq!(v["needsBadgeProbe"], false);
         assert_eq!(v["participating"], true);
         assert_eq!(v["sideSource"], "badge");
         assert_eq!(v["badgeMatch"]["state"], "hit");

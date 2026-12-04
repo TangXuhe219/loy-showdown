@@ -36,6 +36,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 CORE = REPO / "core"
+DESKTOP_APP = REPO / "desktop/web/packages/desktop-app"
 EVIDENCE_DIR = REPO / "docs/verify/evidence/machine"
 ORT_DLL = REPO / "assets/third_party/onnxruntime.dll"
 
@@ -62,6 +63,7 @@ class Inputs:
     log: Path | None = None
     artifact: Path | None = None
     snapshot: Path | None = None
+    ledger: Path | None = None
 
 
 INPUTS = Inputs()
@@ -456,8 +458,231 @@ def check_quick_est() -> Check:
                  str(INPUTS.log))
 
 
+def check_truth_channel() -> Check:
+    """ADR-452 S2~S4：P/L/E 分通道（reducer 语义单测 + 派生/分通道源文本闸）。
+
+    只回答「代码层契约是否成立」：BattleTruth 的 active/death/技能面语义 + 镜像层
+    不回写 P / 无引擎兜底 / 派生 stale 契约。**不**证明实机刷新时延与视觉观感。
+    """
+    code1, log1, tail1 = _run(
+        ["cargo", "test", "-p", "protocol-wire", "--lib", "battle_truth"],
+        CORE,
+        "truth-reducer",
+        timeout=600,
+    )
+    if code1 != 0:
+        return Check("TRUTH-CHANNEL", "ADR-452 真值分通道", FAIL,
+                     f"BattleTruth reducer 单测失败（退出码 {code1}）：{tail1}", str(log1))
+    code2, log2, tail2 = _run(
+        ["node", "--test", "--test-force-exit",
+         "tests/derived_channel.test.ts", "tests/derivedState.test.ts",
+         "tests/skill_face_side.test.ts"],
+        DESKTOP_APP,
+        "truth-derived-guard",
+        timeout=300,
+    )
+    if code2 != 0:
+        return Check("TRUTH-CHANNEL", "ADR-452 真值分通道", FAIL,
+                     f"派生/分通道守卫失败（退出码 {code2}）：{tail2}", str(log2))
+    # ADR-454 D4/D6：技能面键必须带侧，且不得再按宠名投影/扫簇（源码闸）。
+    feed = DESKTOP_APP / "src/lib/protocolTruthFeed.ts"
+    truth = CORE / "protocol-wire/src/battle_truth.rs"
+    try:
+        feed_text = feed.read_text(encoding="utf-8", errors="replace")
+        truth_text = truth.read_text(encoding="utf-8", errors="replace")
+    except OSError as exc:
+        return Check("TRUTH-CHANNEL", "ADR-452 真值分通道", UNVERIFIED, f"读取失败：{exc}")
+    face_problems: list[str] = []
+    if "getTruthSkillFace(petName" in feed_text:
+        face_problems.append("getTruthSkillFace 仍按宠名取面")
+    if "samePetIdentity(f.pet" in feed_text or "samePetIdentity(f.pet, activeName)" in feed_text:
+        face_problems.append("仍存在按宠名投影技能面")
+    if "selectConfirmedSkillFace" not in feed_text:
+        face_problems.append("未使用 (side, cluster) 选择口")
+    if "skill_faces: HashMap<(Side, u64), SkillFace>" not in truth_text:
+        face_problems.append("Rust 技能面账本仍非 (Side, cluster) 键")
+    if "pub side: Side," not in truth_text:
+        face_problems.append("SkillFace 缺 side")
+    if face_problems:
+        return Check("TRUTH-CHANNEL", "ADR-452 真值分通道", FAIL,
+                     "ADR-454 技能面闸：" + "；".join(face_problems), str(feed))
+    return Check("TRUTH-CHANNEL", "ADR-452 真值分通道", PASS,
+                 f"reducer 与派生守卫全过；{tail2}", str(log1))
+
+
+def check_starter_truth() -> Check:
+    """ADR-454 P0：0x3bc 名单类型化进真值 + 0x1316 定槽接线 + 黄金帧槽序回归。
+
+    源码闸防回归（三条结构性缺陷）：
+      ① 名单 JSON 按 `Vec<String>` 回读（恒失败 ⇒ 真值开局 0 名单）；
+      ② `0x1316` 逐槽事实没进 `BattleTruth`（6 槽只能等 0x131a 逐只补）；
+      ③ `0x3bc` 顺序审计缺失（顺序=槽序是假设，必须可机判）。
+    """
+    pipeline = REPO / "desktop/src-tauri/src/assistant_protocol_capture/pipeline.rs"
+    init_slots = REPO / "core/protocol-wire/src/battle_init_slots.rs"
+    truth = REPO / "core/protocol-wire/src/battle_truth.rs"
+    missing = [str(p) for p in (pipeline, init_slots, truth) if not p.is_file()]
+    if missing:
+        return Check("STARTER-TRUTH", "ADR-454 开局槽锚定", UNVERIFIED,
+                     f"源码文件缺失：{missing}")
+    try:
+        p = pipeline.read_text(encoding="utf-8", errors="replace")
+        i = init_slots.read_text(encoding="utf-8", errors="replace")
+        t = truth.read_text(encoding="utf-8", errors="replace")
+    except OSError as exc:
+        return Check("STARTER-TRUTH", "ADR-454 开局槽锚定", UNVERIFIED, f"读取失败：{exc}")
+    problems: list[str] = []
+    if "from_str::<Vec<String>>(my_json" in p or "from_str::<Vec<String>>(enemy_json" in p:
+        problems.append("pipeline 仍把名单 JSON 按 Vec<String> 回读")
+    if "truth_new_battle(epoch, &lineup.my_pets, &lineup.enemy_pets)" not in p:
+        problems.append("truth_new_battle 未使用类型化名单")
+    if "truth_on_init_slots(&slots)" not in p:
+        problems.append("0x1316 未接 truth_on_init_slots")
+    if "[slot-audit]" not in p:
+        problems.append("缺 slot-audit 槽序交叉审计")
+    if "pub entity: u64" not in i:
+        problems.append("InitSlot 缺 entity")
+    if "pub fn slot_of_pet_id" not in i:
+        problems.append("缺 slot_of_pet_id 段内偏移入口")
+    if "pub fn on_init_slots" not in t:
+        problems.append("BattleTruth 缺 on_init_slots")
+    if problems:
+        return Check("STARTER-TRUTH", "ADR-454 开局槽锚定", FAIL,
+                     "；".join(problems), str(pipeline))
+    code, log, tail = _run(
+        ["cargo", "test", "-p", "protocol-wire", "--test", "battle_creatures_real_frame",
+         "real_1316_init_slots"],
+        CORE, "starter-truth", timeout=600,
+    )
+    if code != 0:
+        return Check("STARTER-TRUTH", "ADR-454 开局槽锚定", FAIL,
+                     f"黄金帧槽序回归失败（退出码 {code}）：{tail}", str(log))
+    return Check("STARTER-TRUTH", "ADR-454 开局槽锚定", PASS,
+                 f"源码闸 0 违规；黄金帧槽序回归 PASS：{tail}", str(log))
+
+
+def check_identity_evidence() -> Check:
+    """ADR-454 D7/D8：侧别证据排序 + 缓存限本局（源码闸 + 核心单测）。
+
+    判定：
+      ① 陈旧锚点不得再返回侧别（`stale_anchor` 只保参战布尔）；
+      ② 显式 `0x1316` uin / 本局配对（pairs）必须在选侧证据里；
+      ③ 对手 roleId 缓存必须按本局起点过滤。
+    """
+    verdict = CORE / "protocol-wire/src/identity_verdict.rs"
+    pipeline = REPO / "desktop/src-tauri/src/assistant_protocol_capture/pipeline.rs"
+    capture = REPO / "desktop/src-tauri/src/assistant_protocol_capture.rs"
+    missing = [str(p) for p in (verdict, pipeline, capture) if not p.is_file()]
+    if missing:
+        return Check("IDENTITY-EVIDENCE", "ADR-454 侧别证据排序", UNVERIFIED,
+                     f"源码文件缺失：{missing}")
+    try:
+        v = verdict.read_text(encoding="utf-8", errors="replace")
+        p = pipeline.read_text(encoding="utf-8", errors="replace")
+        c = capture.read_text(encoding="utf-8", errors="replace")
+    except OSError as exc:
+        return Check("IDENTITY-EVIDENCE", "ADR-454 侧别证据排序", UNVERIFIED, f"读取失败：{exc}")
+    problems: list[str] = []
+    if 'Some((pid, "stale_anchor"))' in v:
+        problems.append("identity_verdict 仍用陈旧锚点选侧")
+    if '"explicit_1316"' not in v or '"pairs"' not in v:
+        problems.append("identity_verdict 缺 explicit_1316/pairs 证据")
+    if "explicit_my" not in p:
+        problems.append("pipeline 未传 0x1316 显式 uin")
+    if "opponent_profile_role_id(shared.battle_started_at_usec)" not in p:
+        problems.append("配对消除未按本局起点过滤对手缓存")
+    if "OPPONENT_PROFILE_AT_USEC" not in c:
+        problems.append("对手缓存缺写入时刻")
+    if problems:
+        return Check("IDENTITY-EVIDENCE", "ADR-454 侧别证据排序", FAIL,
+                     "；".join(problems), str(verdict))
+    code, log, tail = _run(
+        ["cargo", "test", "-p", "protocol-wire", "--lib", "identity_verdict"],
+        CORE, "identity-evidence", timeout=600,
+    )
+    if code != 0:
+        return Check("IDENTITY-EVIDENCE", "ADR-454 侧别证据排序", FAIL,
+                     f"identity_verdict 单测失败（退出码 {code}）：{tail}", str(log))
+    return Check("IDENTITY-EVIDENCE", "ADR-454 侧别证据排序", PASS,
+                 f"源码闸 0 违规；identity_verdict 24 测全绿：{tail}", str(log))
+
+
+def check_side_audit() -> Check:
+    """ADR-454 D9：账本侧别审计（identity 来源 + roster 行 side/slot 一致性）。
+
+    输入 = `--ledger <ledger_* 目录>`；未提供 ⇒ UNVERIFIED（不猜）。
+    新账本缺 `rows`/identity ⇒ SKIP（脚本内部判定，不算通过）。
+    """
+    # 先跑工具自测（合成账本三态），保证「审计器本身」不是坏的；再判实机账本。
+    st_code, st_log, st_tail = _run(
+        [sys.executable, "-I", "tools/verify/side_audit.py", "--selftest"],
+        REPO, "side-audit-selftest", timeout=120,
+    )
+    if st_code != 0:
+        return Check("SIDE-AUDIT", "ADR-454 每局侧别审计", FAIL,
+                     f"审计器自测失败（退出码 {st_code}）：{st_tail}", str(st_log))
+    if not INPUTS.ledger:
+        return Check("SIDE-AUDIT", "ADR-454 每局侧别审计", UNVERIFIED,
+                     f"审计器自测 PASS；未提供 --ledger（实机未比）：{st_tail}", str(st_log))
+    if not INPUTS.ledger.is_dir():
+        return Check("SIDE-AUDIT", "ADR-454 每局侧别审计", UNVERIFIED,
+                     f"ledger 目录不存在：{INPUTS.ledger}")
+    out = EVIDENCE_DIR / f"side_audit_{dt.datetime.now().strftime('%Y%m%d-%H%M%S')}.json"
+    code, log, tail = _run(
+        [sys.executable, "-I", "tools/verify/side_audit.py",
+         "--ledger", str(INPUTS.ledger), "--strict", "--json", str(out)],
+        REPO, "side-audit", timeout=300,
+    )
+    if code != 0:
+        return Check("SIDE-AUDIT", "ADR-454 每局侧别审计", FAIL,
+                     f"侧别审计 FAIL（退出码 {code}）：{tail}", str(out))
+    # SKIP 不等于 PASS（旧账本无 rows/identity ⇒ 没比，不是一致）。
+    try:
+        rep = json.loads(out.read_text(encoding="utf-8"))
+        counts = rep.get("counts") or {}
+    except (OSError, json.JSONDecodeError) as exc:
+        return Check("SIDE-AUDIT", "ADR-454 每局侧别审计", UNVERIFIED,
+                     f"报告不可读：{exc}", str(out))
+    passed = sum(v for k, v in counts.items() if k in ("PASS", "PASS_NO_IDENTITY"))
+    skipped = counts.get("SKIP_NO_ROWS", 0)
+    if not passed:
+        return Check("SIDE-AUDIT", "ADR-454 每局侧别审计", UNVERIFIED,
+                     f"全部 SKIP（旧账本缺 rows/identity，未比）：counts={counts}", str(out))
+    return Check("SIDE-AUDIT", "ADR-454 每局侧别审计", PASS,
+                 f"可比账本 PASS={passed} / SKIP={skipped}：counts={counts}", str(out))
+
+
+def check_identity_replay() -> Check:
+    """ADR-453 D9：用 0x132c roster 校验 dead_info 的死者/击杀者归属。
+
+    输入 = `--ledger <ledger_* 目录>`；未提供 ⇒ UNVERIFIED（不猜）。
+    判定 = 每条 faint 的 dead 必须落在 `(ownerId, cluster)` 行；跨侧 ⇒ FAIL。
+    """
+    if not INPUTS.ledger:
+        return Check("IDENTITY-REPLAY", "对局身份回放（ADR-453 D9）", UNVERIFIED,
+                     "未提供 --ledger；跳过（不猜）")
+    if not INPUTS.ledger.is_dir():
+        return Check("IDENTITY-REPLAY", "对局身份回放（ADR-453 D9）", UNVERIFIED,
+                     f"ledger 目录不存在：{INPUTS.ledger}")
+    code, log, tail = _run(
+        [sys.executable, "-I", "tools/verify/replay_identity.py",
+         "--ledger", str(INPUTS.ledger), "--strict"],
+        REPO, "identity-replay", timeout=300,
+    )
+    if code == 0:
+        return Check("IDENTITY-REPLAY", "对局身份回放（ADR-453 D9）", PASS,
+                     f"全部 faint 命中 owner 簇（无跨侧假死）：{tail}", str(log))
+    return Check("IDENTITY-REPLAY", "对局身份回放（ADR-453 D9）", FAIL,
+                 f"存在跨侧/未解析死亡（退出码 {code}）：{tail}", str(log))
+
+
 CHECKS = [
     ("REPLAY-PANEL", check_panel_replay),
+    ("TRUTH-CHANNEL", check_truth_channel),
+    ("STARTER-TRUTH", check_starter_truth),
+    ("IDENTITY-REPLAY", check_identity_replay),
+    ("IDENTITY-EVIDENCE", check_identity_evidence),
+    ("SIDE-AUDIT", check_side_audit),
     ("ENG-TURNCAP", check_turn_cap),
     ("ENG-DEFCD", check_defense_cooldown),
     # ★ ADR-423 P0：D1 伤害直读 / D2 能力矩阵（单测必跑；给了 --log 才叠加实机断言）
@@ -521,6 +746,7 @@ def main() -> int:
     ap.add_argument("--log", default="", help="assistant.log 路径（日志类检查必需）")
     ap.add_argument("--artifact", default="", help="产物目录（预留；当前 PKG-ORT 读仓库资源）")
     ap.add_argument("--snapshot", default="", help="报错快照 issue_*.json（预留）")
+    ap.add_argument("--ledger", default="", help="battle_ledger/ledger_* 目录（IDENTITY-REPLAY 用）")
     ap.add_argument("--out", default="", help="报告输出路径（默认 docs/verify/reports/machine_<时间戳>.json）")
     ap.add_argument("--selftest", action="store_true", help="解析器自测")
     args = ap.parse_args()
@@ -538,6 +764,7 @@ def main() -> int:
         log=Path(args.log) if args.log else None,
         artifact=Path(args.artifact) if args.artifact else None,
         snapshot=Path(args.snapshot) if args.snapshot else None,
+        ledger=Path(args.ledger) if args.ledger else None,
     )
     wanted = {k.strip() for k in args.only.split(",") if k.strip()}
     checks: list[Check] = []

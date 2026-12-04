@@ -22,13 +22,22 @@ export interface ActiveNameMergeInput {
   tsObservedAt: number;
   /** 最近一次 Rust 快照读取时间戳（ms；0 = 尚未读取）。 */
   rustSnapshotAt: number;
+  /**
+   * ADR-444 D1.3：Rust 侧**证据时刻**（ms；0 = 无证据）。有值时优先与它比新旧——
+   * 「快照读取时刻」只代表拉取行为，读取晚于观察但内容仍可能是旧名。
+   */
+  rustObservedAt?: number;
   /** 该名是否已判死（调用方用死亡登记/HP 判定）。 */
   isDead: (name: string) => boolean;
 }
 
 export function chooseActiveName(input: ActiveNameMergeInput): string {
   const { rustName, tsName, tsObservedAt, rustSnapshotAt, isDead } = input;
-  const preferTs = !!tsName && tsObservedAt > rustSnapshotAt;
+  const preferTs =
+    !!tsName &&
+    (input.rustObservedAt && input.rustObservedAt > 0
+      ? tsObservedAt > input.rustObservedAt
+      : tsObservedAt > rustSnapshotAt);
   const chosen = preferTs ? tsName : (rustName || tsName);
   return chosen && !isDead(chosen) ? chosen : '';
 }

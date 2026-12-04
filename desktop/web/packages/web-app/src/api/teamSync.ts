@@ -39,6 +39,7 @@
 import client from './client';
 import { loadPetCatalog, petAvatarUrl, type PetFamily, type PetFormEntry } from '../data/petCatalog';
 import { loadSkillCatalog, type SkillEntry } from '../data/skillCatalog';
+import { normalizeBallTypeKey } from '../data/petBuildBalls';
 import { seedDataSource, type ResonanceMagicData } from '../data/seedDataSource';
 import {
   type Team,
@@ -665,7 +666,7 @@ export async function computeWebFormationTemplateUid(team: Team): Promise<string
     let bloodlineStr = 'none';
     if (pet.bloodline === 'leader') bloodlineStr = 'LeaderBloodline';
     else if (pet.bloodline) bloodlineStr = `TypeBloodline:${bloodlineToSpec(pet.bloodline)}`;
-    buildSpecs.push([formUid, ...skillUids, naturePrefix(pet.nature), ivsStr, bloodlineStr, pet.ballType ?? 'none'].join('|'));
+    buildSpecs.push([formUid, ...skillUids, naturePrefix(pet.nature), ivsStr, bloodlineStr, normalizeBallTypeKey(pet.ballType) ?? 'none'].join('|'));
   }
   buildSpecs.sort();
   const magicName = team.magicId != null ? ((await magicNameById(team.magicId)) ?? '') : '';
