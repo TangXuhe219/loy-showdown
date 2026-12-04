@@ -2135,11 +2135,11 @@ mod tests {
 
     // ── 特殊机制攻击 ──
 
-    /// 测试魔能爆：清空自身能量。
+    /// 未注册技能效果时，旧处理器仍可清空魔能爆的能量。
     #[test]
-    fn test_mo_neng_bao() {
+    fn test_mo_neng_bao_unregistered_fallback() {
         let mut state = create_test_state();
-        let registry = make_registry();
+        let registry = SkillEffectRegistry::new();
         let skill = BattleSkillSpec { name: "魔能爆".to_string(), power: 40, ..Default::default() };
         state.sides[0].current_pet_mut().energy = 8;
         let result = DamageResult::new(40, 40, 40, 1.0, 1, 40);

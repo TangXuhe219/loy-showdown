@@ -1,4 +1,5 @@
 use crate::abilities::ability_hooks::{AbilityHooks, CounterAttack, DamageSource};
+use crate::abilities::skill_effects::MoNengBaoSkillEffect;
 use crate::models::battle_action::BattleAction;
 use crate::models::battle_event::BattleEvent;
 use crate::models::battle_skill_spec::BattleSkillSpec;
@@ -1923,6 +1924,13 @@ impl SkillPhaseResolver {
             );
             (tuple, derivation)
         };
+        // 魔能爆的剩余能量属于本次施放的消耗，击倒对手也要扣除。
+        if skill.name == MoNengBaoSkillEffect::NAME {
+            let pet = state.sides[attacker_idx].current_pet_mut();
+            let spent = pet.lose_energy(pet.energy);
+            pet.cumulative_energy_spent += spent;
+            state.total_energy_spent += spent;
+        }
         // 对齐 Dart：伤害为 0 时返回 (1.0, 0, 0, 1, 0)，不构造 DamageResult
         let (type_modifier, final_power) = if single_damage <= 0 {
             (1.0, 0)
@@ -3410,14 +3418,20 @@ impl SkillPhaseResolver {
             // （conditional 默认返回 0.0）——T2′ 数值核验实弹捕获:攻击侧应对
             // 倍率 16 技能实测全 ≈1×（技巧打击 10× 实测 1.10×）。
             // 条件修正语义为**叠加**（对齐 Dart effectivePower 累加口径）。
-            fixed_power_bonus += effect.get_conditional_fixed_power_bonus(state, attacker_idx, skill);
+            let conditional_fixed_power = if skill.name == MoNengBaoSkillEffect::NAME {
+                // 普通能耗已扣，魔能爆还会清空伤害结算时的剩余能量。
+                MoNengBaoSkillEffect::energy_power_bonus(attacker.energy.saturating_add(effective_cost))
+            } else {
+                effect.get_conditional_fixed_power_bonus(state, attacker_idx, skill)
+            };
+            fixed_power_bonus += conditional_fixed_power;
             // 条件百分比威力加成
             power_percent_delta += effect.get_conditional_power_percent_delta(state, attacker_idx, skill);
             if let Some(d) = capture.as_deref_mut() {
                 d.push_channel(
                     "skill_conditional",
                     effect.get_conditional_power_percent_delta(state, attacker_idx, skill),
-                    effect.get_conditional_fixed_power_bonus(state, attacker_idx, skill),
+                    conditional_fixed_power,
                     &skill.name,
                 );
             }
