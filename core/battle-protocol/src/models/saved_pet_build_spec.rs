@@ -5,6 +5,10 @@ pub struct SavedPetBuildEntry {
     pub build_name: Option<String>,
     pub nature_name: Option<String>,
     pub bloodline: Option<String>,
+    /// 咕噜球（BallType canonical key；仅「契约的形状」精灵有值）。
+    /// 2026-12-05：与 SavedPetBuildSpec 对齐补字段——队伍级条目此前漏带，
+    /// Web 云同步 round-trip 丢失球种。
+    pub ball_type: Option<String>,
     pub iv_hp: i32,
     pub iv_attack: i32,
     pub iv_magic_attack: i32,

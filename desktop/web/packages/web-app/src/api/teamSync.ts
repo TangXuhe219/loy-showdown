@@ -63,6 +63,8 @@ export interface SavedPetBuildEntrySpec {
   build_name?: string | null;
   nature_name?: string | null;
   bloodline?: string | null;
+  /** 咕噜球（BallType canonical key；仅「契约的形状」精灵有值，旧 spec / 未指定缺省）。 */
+  ball_type?: string | null;
   iv_hp: number;
   iv_attack: number;
   iv_magic_attack: number;
@@ -304,6 +306,9 @@ export async function toSavedTeamSpec(team: Team): Promise<SavedTeamSpec> {
       build_name: null,
       nature_name: naturePrefix(pet.nature) || null,
       bloodline: bloodlineToSpec(pet.bloodline),
+      // 咕噜球（2026-12-05 修复）：此前漏传 ⇒ 云端 spec 无球种，下一次 take-remote
+      // 用云端副本覆盖本地，编辑器里设置的球种恒丢失。键统一走 normalizeBallTypeKey。
+      ball_type: normalizeBallTypeKey(pet.ballType),
       iv_hp: ivToSpec(pet.ivs?.hp),
       iv_attack: ivToSpec(pet.ivs?.attack),
       iv_magic_attack: ivToSpec(pet.ivs?.magicAttack),
@@ -525,6 +530,8 @@ function resolvePetEntry(entry: SavedPetBuildEntrySpec, ctx: RestoreContext): Te
       speed: ivFromSpec(entry.iv_speed),
     },
     bloodline: bloodlineFromSpec(entry.bloodline),
+    // 咕噜球（2026-12-05 修复）：spec 有值则回填；旧 spec 缺省 = 未指定。
+    ballType: normalizeBallTypeKey(entry.ball_type),
     skills,
     gameBaseConfId: entry.game_base_conf_id ?? null,
     gameSkillIds: gameSkillIds.length > 0 ? gameSkillIds : null,
@@ -778,6 +785,8 @@ export async function buildTeamSnapshotJson(team: Team): Promise<string> {
       // 阵容码 spec（toSavedTeamSpec/buildSpecs）仍用前缀，那是游戏码格式，勿改。
       nature: pet.nature?.trim() || null,
       bloodline: bloodlineToSpec(pet.bloodline),
+      // 咕噜球随发布快照上云（广场详情已读 member.ball_type；此前 Web 发布恒缺该字段）。
+      ball_type: normalizeBallTypeKey(pet.ballType),
       skills: pet.skills.map((sid) => skillById.get(sid)?.name ?? '').filter(Boolean).slice(0, 4),
       iv: {
         hp: ivToSpec(pet.ivs?.hp),
