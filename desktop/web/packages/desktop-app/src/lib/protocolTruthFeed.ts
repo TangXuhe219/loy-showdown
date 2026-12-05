@@ -101,7 +101,7 @@ import { decisionSamplerTick } from './decisionSampler';
 // ADR-199：自动诊断汇总（归一化事实 → spool → /diagnostics/reports）。
 import { reportDiagnostic } from './assistantDiagnostics';
 import { getProtocolSnapshot, getRecognitionWhitelist, getEnterLineup } from './assistantProtocolSeam';
-import { aggregateDevotionsBySide } from './devotionAggregate';
+import { aggregateDevotionsBySide, resolveDevotionTargetSide } from './devotionAggregate';
 // ADR-099：横幅闭集对齐候选收集（纯函数叶子）
 import { collectBannerSkillCandidates, fuzzyMatchBest } from './bannerFuzzyAlign';
 // ADR-210：横幅施放证据留存（未匹配在册名也记——未收录 id 的唯一名字来源；纯模块可 smoke）
@@ -1207,8 +1207,10 @@ export function getEngineSlotMap(): { my: number[] | null; enemy: number[] | nul
 /**
  * ADR-390：协议奉献累计 → 按侧聚合（只聚合**已观测且侧别可证**的 target）。
  *
- * - target 侧别证据：`clusterOwner`（0x131a 池 playerId）优先 → roster 行归属；
- *   都无证据 ⇒ 跳过（不猜侧别，L1-019）。
+ * - target 侧别证据：`clusterOwner`（对局池 playerId）→ roster 行归属 → 开局
+ *   enter_lineup petId → **段基解码**（派生证据，无段证据仍 unknown）。前三源在对局中
+ *   可能整体缺席（敌方无池 playerId / 结算 roster 到结算才到 / enter_lineup 缺行），
+ *   旧实现三源皆缺即跳过 ⇒ 协议已累计的敌方奉献整批丢失（2026-12-06 实机）。
  * - 只输出**至少有一个已映射 target** 的侧；无观测的侧不写（避免把「未观测」当 0
  *   清掉引擎值）。
  *
@@ -1223,23 +1225,30 @@ function protocolDevotionsBySide():
   | null {
   const devByTarget = getProtocolSnapshot().devotionsByTarget;
   if (!devByTarget || Object.keys(devByTarget).length === 0) return null;
-  const sideOfCluster = (cluster: number): 'my' | 'enemy' | 'unknown' => {
-    const owner = clusterOwner.get(cluster);
-    if (owner != null) return sideOfPlayer(owner);
-    for (const [pid, rows] of playerRoster) {
-      if (rows.some((r) => r.cluster === cluster)) return sideOfPlayer(pid);
-    }
-    // ★ 2026-11-28（用户「奉献层数不对」）：**0x1316 enter_lineup 的 petId 就是簇号**，
-    // 双侧六槽全量下发（服务端权威）——比 0x131a 池 playerId（部分帧缺失）可靠。
-    // 旧实现只在前两源都缺席时判 unknown ⇒ 整 target 的层数被静默丢弃（游戏显示 ×5 我们显示 ×2）。
-    {
-      const enter = getEnterLineup();
-      const inRows = (rows: Array<{ petId?: number | null }> | undefined): boolean =>
-        (rows ?? []).some((r) => typeof r.petId === 'number' && r.petId === cluster);
-      if (inRows(enter?.my)) return 'my';
-      if (inRows(enter?.enemy)) return 'enemy';
-    }
-    return 'unknown';
+  const sourceByTarget = new Map<number, string>();
+  const sideOfTarget = (cluster: number): 'my' | 'enemy' | 'unknown' => {
+    const r = resolveDevotionTargetSide(cluster, {
+      ownerOf: (c) => clusterOwner.get(c) ?? null,
+      sideOfPlayer,
+      rosterSideOf: (c) => {
+        for (const [pid, rows] of playerRoster) {
+          if (rows.some((row) => row.cluster === c)) return sideOfPlayer(pid);
+        }
+        return 'unknown';
+      },
+      enterLineupSideOf: (c) => {
+        // 开局 enter_lineup 的 petId 就是簇号（双侧全量；缺行 = unknown）。
+        const enter = getEnterLineup();
+        const inRows = (rows: Array<{ petId?: number | null }> | undefined): boolean =>
+          (rows ?? []).some((row) => typeof row.petId === 'number' && row.petId === c);
+        if (inRows(enter?.my)) return 'my';
+        if (inRows(enter?.enemy)) return 'enemy';
+        return 'unknown';
+      },
+      segmentSideOf: sideOfCluster,
+    });
+    sourceByTarget.set(cluster, r.source);
+    return r.side;
   };
   const rows = Object.entries(devByTarget)
     .map(([targetKey, row]) => ({
@@ -1248,14 +1257,14 @@ function protocolDevotionsBySide():
       base: row.base,
     }))
     .filter((row) => Number.isFinite(row.target) && row.target > 0);
-  const agg = aggregateDevotionsBySide(rows, sideOfCluster);
+  const agg = aggregateDevotionsBySide(rows, sideOfTarget);
   const totals = { my: agg.my, enemy: agg.enemy };
   const unmapped = agg.unmapped;
-  // ADR-390 诊断（L1-019：降级禁静默）：逐 target 的定侧结果留痕——「抓到了但没显示」
-  // 时能从日志直接判是哪一环断的（采集 / 侧别映射 / 注入），不必再翻原始帧。
+  // ADR-390 诊断（L1-019：降级禁静默）：逐 target 的定侧结果 + **证据源**留痕——「抓到了
+  // 但没显示」时能直接从日志判是哪一环断的（owner / roster / enter_lineup / segment）。
   const trace = [
-    ...agg.resolved.map((r) => `${r.target}→${r.side}`),
-    ...unmapped.map((t) => `${t}→?`),
+    ...agg.resolved.map((r) => `${r.target}→${r.side}(${sourceByTarget.get(r.target) ?? '?'})`),
+    ...unmapped.map((t) => `${t}→?(none)`),
   ];
   {
     const sig = trace.join(' ') + `|my=${JSON.stringify(totals.my)}|enemy=${JSON.stringify(totals.enemy)}`;
