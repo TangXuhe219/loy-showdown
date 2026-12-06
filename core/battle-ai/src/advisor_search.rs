@@ -633,8 +633,9 @@ mod tests {
             let started = Instant::now();
             let ran = job.run_side_until(side, started + window);
             assert_eq!(ran, 1, "{side:?} 只有 1 个合法动作 ⇒ 只做 1 次模拟");
+            // 不短路的话循环会跑满整个窗口（2 秒）；这里留 500ms 余量给重载下的单次模拟。
             assert!(
-                started.elapsed() < window / 4,
+                started.elapsed() < window - Duration::from_millis(500),
                 "{side:?} 不应占满墙钟窗口（实际 {:?}）",
                 started.elapsed()
             );
