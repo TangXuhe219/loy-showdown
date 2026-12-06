@@ -2978,100 +2978,28 @@ impl SkillPhaseResolver {
         trigger_category: &str,
         extra_stacks: i32,
     ) {
-        use crate::abilities::ability_hooks::DamageSource;
         use crate::models::team_mark::MarkType;
 
-        let stacks = state.sides[defender_idx].stacks_of(MarkType::Meteor);
-        if stacks <= 0 && extra_stacks <= 0 {
-            return;
-        }
-        let total_stacks = stacks + extra_stacks;
-        // 特性覆写消耗层数（守望星等保留部分印记）
-        let consumed_stacks = engine.ability_hooks.get_meteor_consumption_count(
-            state, attacker_idx, defender_idx, stacks,
-        );
-
-        // 计算实时属性
-        let cond_attacker =
-            |stat: &str| engine.ability_hooks.get_conditional_stat_bonus(state, attacker_idx, stat);
-        let cond_defender =
-            |stat: &str| engine.ability_hooks.get_conditional_stat_bonus(state, defender_idx, stat);
-        let attacker_stats = state.sides[attacker_idx].current_pet().effective_stats(&cond_attacker);
-        let defender_stats = state.sides[defender_idx].current_pet().effective_stats(&cond_defender);
-
-        // 幻系克制倍率 + 特性覆写（完全偏振）
-        let starfall_original = (engine.type_resolver)(
-            "phantom",
-            &state.sides[defender_idx].current_pet().spec.types,
-        );
-        let temp_spec = BattleSkillSpec {
-            id: "starfall_explosion".to_string(),
-            name: "星陨印记引爆".to_string(),
-            power: 0,
-            r#type: "phantom".to_string(),
-            category: trigger_category.to_string(),
-            energy_cost: 0,
-            ..Default::default()
-        };
-        let type_modifier = engine
-            .ability_hooks
-            .get_type_modifier_override(
-                state,
-                attacker_idx,
-                defender_idx,
-                &temp_spec,
-                starfall_original,
-            )
-            .unwrap_or(starfall_original);
-
-        // 偏振减免（damageReduce = 1 - modifier）
-        let incoming_modifier = engine.ability_hooks.get_incoming_damage_modifier(
+        // ADR-457：引爆的装配/公式抽到 `starfall_preview` 只读单点，结算与面板预览同源。
+        let Some(ctx) = crate::engine::starfall_preview::starfall_explosion_context(
             state,
+            engine,
+            attacker_idx,
             defender_idx,
-            "phantom",
-            DamageSource::StarfallExplosion,
-            0,
-        );
-        // 2026-11-14 CORR-BATTLE-073（用户口径）：引爆**不是完全独立计算**——
-        // 防御技能/应对攻击的减伤（`incoming_damage_multiplier_this_turn`，
-        // 官方文本「减伤X%」，「应对攻击：…」类防御技能）同样作用于引爆伤害。
-        // 与主伤害 / 反击同口径：特性独立减伤 × 防御技能减伤（独立乘算），
-        // 此前只取特性通道 ⇒ 对着一只开着减伤的精灵引爆照样打满。
-        let defense_skill_modifier = state.sides[defender_idx]
-            .current_pet()
-            .incoming_damage_multiplier_this_turn
-            .unwrap_or(1.0);
-        let combined_incoming = if defense_skill_modifier < 1.0 {
-            incoming_modifier * defense_skill_modifier
-        } else {
-            incoming_modifier
+            trigger_category,
+            extra_stacks,
+            None,
+        ) else {
+            return;
         };
-        let damage_reduce = (1.0 - combined_incoming).clamp(0.0, 1.0);
+        let stacks = ctx.base_stacks();
+        let consumed_stacks = ctx.consumed_stacks();
+        let result_damage = ctx.damage_for_stacks(ctx.total_stacks());
 
-        let category = if trigger_category == "magical" {
-            damage_core::SkillCategory::Magical
-        } else {
-            damage_core::SkillCategory::Physical
-        };
-        // 2026-11-14 CORR-BATTLE-072：引爆是额外一次幻系伤害，等级系数取攻击方
-        // **战斗内有效等级**（ADR-338 三通道），与主伤害 BattleContext.attacker_level
-        // 同源；不得再写死 60 级近似值 0.9。
-        let attacker_level = state.sides[attacker_idx].current_pet().battle_level().max(1);
-        let result = damage_core::calculate_starfall_mark_explosion(
-            &attacker_stats,
-            &defender_stats,
-            category,
-            total_stacks,
-            attacker_level,
-            0.0, // attack_increase_rate
-            0.0, // defense_decrease_rate
-            0.0, // defense_increase_rate
-            0.0, // attack_decrease_rate
-            type_modifier,
-            damage_reduce,
-        );
-
-        let actual = state.sides[defender_idx].current_pet_mut().take_damage(result.damage);
+        let actual = state.sides[defender_idx]
+            .current_pet_mut()
+            .take_damage(result_damage);
+        let defense_skill_modifier = ctx.defense_skill_modifier();
         if defense_skill_modifier < 1.0 {
             state.add_log(format!(
                 "    [星陨引爆·防御技能减伤] ×{defense_skill_modifier:.2}"
@@ -5156,6 +5084,71 @@ mod tests {
                 .any(|l| l.contains("[星陨引爆·防御技能减伤] ×0.50")),
             "应留下防御技能减伤留痕"
         );
+    }
+
+    /// ADR-457：只读上下文与实战结算同源（4 层物攻 = 158，与上面的统一口径）。
+    #[test]
+    fn starfall_preview_context_matches_settlement_damage() {
+        use crate::engine::starfall_preview::starfall_explosion_context;
+        let engine = make_engine();
+        let state = make_starfall_state("physical");
+        let ctx = starfall_explosion_context(&state, &engine, 0, 1, "physical", 0, None)
+            .expect("4 层星陨应产出上下文");
+        assert_eq!(ctx.base_stacks(), 4);
+        assert_eq!(ctx.total_stacks(), 4);
+        assert_eq!(ctx.damage_for_stacks(ctx.total_stacks()), 158);
+        assert_eq!(ctx.damage_for_stacks(0), 0, "0 层不产生伤害");
+        // 多算一层必须不低于当前层（单调递增，供 0..99 搜索使用）。
+        assert!(ctx.damage_for_stacks(5) > ctx.damage_for_stacks(4));
+
+        // ADR-457：协议状态板覆盖优先于引擎账（引擎 marks 可能未同步）。
+        let overridden = starfall_explosion_context(&state, &engine, 0, 1, "physical", 0, Some(6))
+            .expect("覆盖层数应产出上下文");
+        assert_eq!(overridden.base_stacks(), 6);
+        assert_eq!(overridden.total_stacks(), 6);
+        assert_eq!(
+            overridden.damage_for_stacks(6),
+            ctx.damage_for_stacks(6),
+            "同层数伤害必须同式"
+        );
+        assert!(overridden.damage_for_stacks(6) > ctx.damage_for_stacks(4));
+    }
+
+    /// ADR-457：所需层数含回合末结算；直伤/结算已击杀 ⇒ 0；直伤已杀 ⇒ 不引燃。
+    #[test]
+    fn starfall_kill_preview_required_layers_and_settlement() {
+        use crate::engine::starfall_preview::{
+            starfall_explosion_context, starfall_kill_preview,
+        };
+        let engine = make_engine();
+        let state = make_starfall_state("physical");
+        let ctx = starfall_explosion_context(&state, &engine, 0, 1, "physical", 0, None).unwrap();
+        let hp = state.sides[1].pets[0].current_hp;
+        assert_eq!(hp, 10_000);
+
+        let plain = starfall_kill_preview(&state, &engine, 0, 1, "physical", 0, 0, 0, None).unwrap();
+        let req = plain.required_starfall_layers.expect("99 层内应能找到斩杀层数");
+        assert!(ctx.damage_for_stacks(req) >= hp);
+        if req > 0 {
+            assert!(ctx.damage_for_stacks(req - 1) < hp);
+        }
+        assert_eq!(plain.starfall_damage, ctx.damage_for_stacks(4));
+        assert_eq!(plain.starfall_applied, true);
+        assert_eq!(plain.combined_damage, plain.starfall_damage);
+
+        let with_settlement =
+            starfall_kill_preview(&state, &engine, 0, 1, "physical", 0, 500, 0, None).unwrap();
+        assert!(
+            with_settlement.required_starfall_layers.unwrap() <= req,
+            "结算参与后所需层数不应变多"
+        );
+
+        let direct_kill =
+            starfall_kill_preview(&state, &engine, 0, 1, "physical", hp, 0, 0, None).unwrap();
+        assert_eq!(direct_kill.required_starfall_layers, Some(0));
+        assert_eq!(direct_kill.starfall_damage, 0, "直伤已击杀 ⇒ 引擎不引爆");
+        assert_eq!(direct_kill.starfall_applied, false);
+        assert!(direct_kill.lethal);
     }
 }
 

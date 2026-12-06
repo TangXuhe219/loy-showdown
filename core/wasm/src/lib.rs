@@ -1655,7 +1655,7 @@ pub(crate) mod battle_session {
         /// 逐技能伤害预览（句柄版）。
         pub fn preview_skill_damages(&self, side_idx: usize) -> String {
             let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-            preview_skill_damages_in(&guard, side_idx)
+            preview_skill_damages_in(&guard, side_idx, 0, -1)
         }
 
         /// 愿力冲击呈现视图（句柄版：入参解析在锁外）。
@@ -3736,6 +3736,19 @@ pub(crate) mod battle_session {
     }
 
     pub fn preview_skill_damages(side_idx: usize) -> String {
+        // ADR-457：旧导出保留（无结算入参），转调 v2。
+        preview_skill_damages_v2(side_idx, 0, -1)
+    }
+
+    /// ADR-457：带回合末结算入参的逐技预览。
+    ///
+    /// `settlement_damage` = 协议状态板真值覆盖后的 DoT 合计（0 = 不计）。
+    /// 星陨构成/所需层数随行返回；公式全部在 battle-core `starfall_preview` 单点。
+    pub fn preview_skill_damages_v2(
+        side_idx: usize,
+        settlement_damage: i32,
+        starfall_layers: i32,
+    ) -> String {
         // ADR-329 1b：老导出退化为「取默认全局 → 转调显式实现」（1b-4 删除）。
         let Ok(guard) = session().lock() else {
             return "[]".to_string();
@@ -3743,10 +3756,15 @@ pub(crate) mod battle_session {
         let Some(sess) = guard.as_ref() else {
             return "[]".to_string();
         };
-        preview_skill_damages_in(sess, side_idx)
+        preview_skill_damages_in(sess, side_idx, settlement_damage.max(0), starfall_layers)
     }
 
-    fn preview_skill_damages_in(sess: &SessionState, side_idx: usize) -> String {
+    fn preview_skill_damages_in(
+        sess: &SessionState,
+        side_idx: usize,
+        settlement_damage: i32,
+        starfall_layers: i32,
+    ) -> String {
         let state = &sess.state;
         let engine = &sess.engine;
         let attacker_side = side_idx.min(1);
@@ -3911,6 +3929,12 @@ pub(crate) mod battle_session {
             }
         }
 
+        // ADR-457：星陨构成/所需层数随逐技预览返回；特性额外层由 hooks 单点给出。
+        let extra_starfall_stacks =
+            engine
+                .ability_hooks
+                .get_extra_starfall_stacks(state, attacker_side, defender_side);
+
         let result: Vec<serde_json::Value> = most
             .into_iter()
             .enumerate()
@@ -3933,6 +3957,49 @@ pub(crate) mod battle_session {
                         cmx = cmx.max(v);
                     }
                 }
+                // ADR-457：攻击技 + 非幻系才有引爆；无星陨层 ⇒ None（UI 不出层数块）。
+                let starfall_applicable = ty != "phantom"
+                    && (category == "physical" || category == "magical");
+                let starfall_override = if starfall_layers >= 0 {
+                    Some(starfall_layers)
+                } else {
+                    None
+                };
+                let starfall = if starfall_applicable {
+                    battle_core::engine::starfall_preview::starfall_kill_preview(
+                        state,
+                        engine,
+                        attacker_side,
+                        defender_side,
+                        &category,
+                        damage,
+                        settlement_damage,
+                        extra_starfall_stacks,
+                        // ADR-457：<0 = 用引擎账；>=0 = 协议状态板真值覆盖。
+                        starfall_override,
+                    )
+                } else {
+                    None
+                };
+                // ADR-457：应对成功视图同样给星陨构成（不拿未应对数冒充应对数）。
+                let counter_starfall = if starfall_applicable
+                    && counter_damage > 0
+                    && counter_damage != damage
+                {
+                    battle_core::engine::starfall_preview::starfall_kill_preview(
+                        state,
+                        engine,
+                        attacker_side,
+                        defender_side,
+                        &category,
+                        counter_damage,
+                        settlement_damage,
+                        extra_starfall_stacks,
+                        starfall_override,
+                    )
+                } else {
+                    None
+                };
                 serde_json::json!({
                     "index": idx,
                     "name": name,
@@ -3952,6 +4019,30 @@ pub(crate) mod battle_session {
                     "hit_count": hit_count,
                     "effective_power": effective_power,
                     "power_delta": power_delta,
+                    "starfall_damage": starfall.as_ref().map(|s| s.starfall_damage),
+                    "starfall_base_stacks": starfall.as_ref().map(|s| s.starfall_base_stacks),
+                    "starfall_extra_stacks": starfall.as_ref().map(|s| s.starfall_extra_stacks),
+                    "starfall_stacks": starfall.as_ref().map(|s| s.starfall_stacks),
+                    "starfall_applied": starfall.as_ref().map(|s| s.starfall_applied),
+                    "combined_damage": starfall.as_ref().map(|s| s.combined_damage),
+                    "combined_hp_percent": starfall
+                        .as_ref()
+                        .map(|s| (s.combined_hp_percent * 10.0).round() / 10.0),
+                    "required_starfall_layers": starfall
+                        .as_ref()
+                        .and_then(|s| s.required_starfall_layers),
+                    "lethal": starfall.as_ref().map(|s| s.lethal),
+                    "counter_starfall_damage": counter_starfall.as_ref().map(|s| s.starfall_damage),
+                    "counter_starfall_stacks": counter_starfall.as_ref().map(|s| s.starfall_stacks),
+                    "counter_starfall_applied": counter_starfall.as_ref().map(|s| s.starfall_applied),
+                    "counter_combined_damage": counter_starfall.as_ref().map(|s| s.combined_damage),
+                    "counter_combined_hp_percent": counter_starfall
+                        .as_ref()
+                        .map(|s| (s.combined_hp_percent * 10.0).round() / 10.0),
+                    "counter_required_starfall_layers": counter_starfall
+                        .as_ref()
+                        .and_then(|s| s.required_starfall_layers),
+                    "counter_lethal": counter_starfall.as_ref().map(|s| s.lethal),
                 })
             })
             .collect();
@@ -7159,6 +7250,19 @@ pub fn set_carried_skills(
 #[wasm_bindgen]
 pub fn battle_preview_skill_damages(side_idx: usize) -> String {
     battle_session::preview_skill_damages(side_idx)
+}
+
+/// ADR-457：逐技预览 + 星陨构成/所需层数（带回合末结算入参）。
+///
+/// `settlement_damage` = 协议状态板真值覆盖后的回合末 DoT 合计（0 = 不计）。
+/// 与旧导出同形，新增 `starfall_* / combined_* / required_starfall_layers / lethal` 字段。
+#[wasm_bindgen]
+pub fn battle_preview_skill_damages_v2(
+    side_idx: usize,
+    settlement_damage: i32,
+    starfall_layers: i32,
+) -> String {
+    battle_session::preview_skill_damages_v2(side_idx, settlement_damage, starfall_layers)
 }
 
 /// 替补入场预估（ADR-383；FFI `bench_entry_preview` 同名同义）。

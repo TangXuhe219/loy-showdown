@@ -135,6 +135,18 @@ object BattleSessionState {
     @Volatile var autoEngineStarted: Boolean = false
     @Volatile var battleDegraded: Boolean = false
 
+    /**
+     * ADR-459 P0-1：Rust 失同步守卫在**协议模式**的收束点结论。
+     *
+     * 旧实现协议 collector 链完全不调用 `sessionDesyncObserve`（`tryAdvanceTurn` 在
+     * 协议运行时提前 return，两处调用点都在其后）⇒ 守卫在协议模式失明。本标志只作
+     * 展示/建议门禁的消费位；引擎真值注入**不受它阻断**（注入正是重锚/恢复通道）。
+     */
+    @Volatile var protocolDesyncDegraded: Boolean = false
+    @Volatile var protocolDesyncReason: String? = null
+    /** ADR-459：本局首次对账是否已打「已接通」正证（正常局 degraded 恒 false ⇒ 不能只靠迁移日志）。 */
+    @Volatile private var protocolDesyncObserved: Boolean = false
+
     @Volatile var legalActionsCache: List<LegalActionUi> = emptyList()
     @Volatile var legalActionsKey: String = ""
 
@@ -185,6 +197,9 @@ object BattleSessionState {
         lineupPanelShownForThisSession = false
         autoEngineStarted = false
         battleDegraded = false
+        protocolDesyncDegraded = false
+        protocolDesyncObserved = false
+        protocolDesyncReason = null
         legalActionsCache = emptyList()
         legalActionsKey = ""
         correctedMyTeam = null
@@ -1097,6 +1112,11 @@ object BattleSessionState {
                     // 引擎会话已结束：注入签名必须清（新局同血量载荷也要重注入一次）。
                     lastProtocolLiveSignature = null
                     lastTruthRefreshRound = -1
+                    // ADR-459 P0-3：失同步展示位按局隔离（Rust 守卫已在 epoch 内 reset，
+                    // 这里同步清 Kotlin 消费位，避免新局开局短暂沿用上一局停发文案）。
+                    protocolDesyncDegraded = false
+        protocolDesyncObserved = false
+                    protocolDesyncReason = null
                     if (previousPhase != ProtocolSessionState.STARTER &&
                         previousPhase != ProtocolSessionState.BATTLE
                     ) {
@@ -1323,6 +1343,33 @@ object BattleSessionState {
                     android.util.Log.i("LoyFloating", "真值合成刷新: round=$roundNow")
                 }.onFailure {
                     android.util.Log.w("LoyFloating", "真值合成刷新失败: ${it.message}")
+                }
+                // ADR-459 P0-1：协议模式失同步对账（每收束点一次，必须在真值刷新**之后**——
+                // 引擎 turn 是「下一回合指针」，刷新前对账会把正常局判成落后）。
+                // Rust 只做判定/自愈计数；恢复靠真值注入与守卫自身的连续回容忍带。
+                runCatching {
+                    val verdictJson = uniffi.loy_showdown_ffi.sessionDesyncObserve(roundNow.toUInt())
+                    val v = org.json.JSONObject(verdictJson)
+                    if (v.has("degraded")) {
+                        val degraded = v.optBoolean("degraded", false)
+                        // 正证：正常局 degraded 恒 false == 初值 ⇒ 只打迁移日志会「接通了但无日志」。
+                        // 首次对账必打一行（A1 机判），之后只在降级/恢复迁移时打（防每回合刷屏）。
+                        val first = !protocolDesyncObserved
+                        protocolDesyncObserved = true
+                        if (first || degraded != protocolDesyncDegraded) {
+                            android.util.Log.i(
+                                "LoyFloating",
+                                "失同步对账${if (first) "已接通" else ""}：degraded=$degraded " +
+                                    "level=${v.optString("level")} " +
+                                    "引擎=${v.optInt("engineTurn")} 协议=${v.optInt("protocolRound")} " +
+                                    "Δ=${v.optInt("delta")} 自愈=${v.optInt("healAttempts")}",
+                            )
+                        }
+                        protocolDesyncDegraded = degraded
+                        protocolDesyncReason = v.optString("reason", "").ifBlank { null }
+                    }
+                }.onFailure {
+                    android.util.Log.w("LoyFloating", "失同步对账失败: ${it.message}")
                 }
             }
         }

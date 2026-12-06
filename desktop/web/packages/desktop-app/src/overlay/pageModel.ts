@@ -13,6 +13,7 @@
  */
 
 import type { DevotionConsumerRule } from '@web/wasm/battleCore';
+import type { SkillCellStarfall } from '../lib/starfallCell';
 import type { StatusDelta } from '../lib/skillStatusDelta';
 import type { StatusSettlementView } from '../lib/statusSettlement';
 import type {
@@ -92,7 +93,10 @@ export interface SkillDamageLike {
 }
 
 /** ★ ADR-404 B：应对成功时的伤害（引擎 `one_skill` 同次产出）。字段与普通值同构。 */
-export interface SkillCellCounterDamage extends SkillDamageLike {}
+export interface SkillCellCounterDamage extends SkillDamageLike {
+  /** ADR-457：应对成功视图的星陨构成（引擎 preview v2 行；缺省 = 无应对分支）。 */
+  starfall?: SkillCellStarfall;
+}
 
 export interface SkillCellDamage extends SkillDamageLike {
   /**
@@ -109,6 +113,8 @@ export interface SkillCellDamage extends SkillDamageLike {
    * 缺席 = 无应对形态或应对值不可用 ⇒ 照旧只呈现未应对值。
    */
   counter?: SkillCellCounterDamage;
+  /** ADR-457：星陨构成/所需层数（旧 wasm / 无星陨层 ⇒ 缺省，不出层数块）。 */
+  starfall?: SkillCellStarfall;
 }
 
 /**
@@ -135,6 +141,8 @@ export interface CounterDamageSource {
   counterHpPctMax?: number;
   /** 是否有应对形态；缺席按「无」处理（愿力冲击等恒有应对形态的由调用方显式置 true）。 */
   counterCapable?: boolean;
+  /** ADR-457：应对成功视图的星陨构成（缺省 = 无应对分支/旧 wasm）。 */
+  counterStarfall?: SkillCellStarfall;
 }
 
 /**
@@ -161,6 +169,7 @@ export function counterDamageKey(
       typical,
       pct,
       ...(pctMin > 0 && pctMax > 0 ? { pctMin, pctMax } : {}),
+      ...(src.counterStarfall ? { starfall: src.counterStarfall } : {}),
     },
   };
 }

@@ -43,7 +43,7 @@ import {
   battleOverrideState,
   battlePoisonProbe,
   battlePreviewCounterDamage,
-  battlePreviewSkillDamages,
+  battlePreviewSkillDamagesV2,
   battleSpeedLine,
   battleEnemyActionValues,
   type EnemyActionValues,
@@ -210,6 +210,8 @@ import {
 // ADR-456 P0：状态结算视图 + 技能附带异常层数（图鉴文案估算；P1 换完整引擎）
 import { parseStatusSettlement, type StatusSettlementView } from './statusSettlement';
 import { parseSkillStatusDelta, type StatusDelta } from './skillStatusDelta';
+// ADR-457：星陨构成 → 技能格视图（引擎 preview v2 行 → 视图字段；纯函数）
+import { counterStarfallCellOf, starfallCellOf, type SkillCellStarfall } from './starfallCell';
 // ADR-364：号位槽序纯函数（协议 f25 槽值排序——skillSlotComposition 零依赖可单测）
 import { sortByProtocolSlots } from './skillSlotComposition';
 // ★ ADR-404 G+H：技能条新增格（随机技候选 / 敌方愿力「威胁最高」/ 奉献消费方规则）——
@@ -498,6 +500,26 @@ function protocolStatusStacksForSide(side: 'my' | 'enemy'): string | undefined {
     parasite: sumExact('寄生'),
     freeze: sumExact('冻结'),
   });
+}
+
+/**
+ * ADR-457：协议状态板 → 受击方「星陨印记」层数。
+ *
+ * 引擎 marks 可能未同步协议印记（与 DoT 同理）⇒ 预览吃协议真值覆盖。
+ * `null` = 尚未观测（让引擎账回落）；数字 = 明确层数（0 也是明确 0，不是未知）。
+ */
+function protocolStarfallLayersForSide(side: 'my' | 'enemy'): number | null {
+  const tr = getProtocolTruth();
+  const active = side === 'my' ? tr.my?.activeName : tr.enemy?.activeName;
+  const rows = tr.statusBoard?.[side] ?? [];
+  if (!active || rows.length === 0) return null;
+  const activeKey = normalizeNameForLookup(active);
+  const own = rows.filter((e) => normalizeNameForLookup(e.pet) === activeKey);
+  if (own.length === 0) return null;
+  return own.reduce(
+    (n, e) => n + ((e.label ?? '') === '星陨印记' ? Math.max(0, Math.round(e.stacks ?? 0)) : 0),
+    0,
+  );
 }
 
 function quickHits(
@@ -1090,6 +1112,10 @@ export interface OverlaySkillInfo {
   effectivePower?: number;
   /** 永久威力增量累计（落雷每次离场 +40；0/缺省 = 无累计）。 */
   powerDelta?: number;
+  /** ADR-457：星陨斩杀构成（引擎 preview v2 行；缺省 = 无星陨层/旧 wasm）。 */
+  starfall?: SkillCellStarfall;
+  /** ADR-457：应对成功视图的星陨构成（缺省 = 无应对分支）。 */
+  counterStarfall?: SkillCellStarfall;
   /**
    * ADR-444 D4.2：当前对位（攻方→受方→技能）最近一次**协议实测**。
    * 只随 DTO 下发事实；主/副值取舍由 `damagePresentation` 单点决定。
@@ -2654,6 +2680,8 @@ let dispatcherBound = false;
 let adviceDegraded = false;
 /** 降级理由（2026-11-01 报障 #53）：`skill_sync` = 技能面未落地（非引擎错位），面板文案区分。 */
 let adviceDegradedReason: 'misalign' | 'skill_sync' | 'skill_uncalibrated' | null = null;
+/** ADR-459 D5：停发审计去重键（原因/坐标变化才打一行 `[advice-audit]`）。 */
+let lastAdviceAuditSig = '';
 /** 军师计算在途标记（thinking 态期间忽略新触发，防重入叠加） */
 let adviceComputePending = false;
 /**
@@ -3514,6 +3542,9 @@ function buildSide(
         (canonical ? previewByName.get(normKey(canonical)) : undefined) ??
         previewByName.get(normKey(withoutElement(ps.name))) ??
         (canonical ? previewByName.get(normKey(withoutElement(canonical))) : undefined);
+      // 人工修伤（fixDamage）改变直伤基数 ⇒ 不挪用引擎星陨构成（避免构成与主数字不一致）。
+      const starfall = fixed === undefined ? starfallCellOf(pv) : null;
+      const counterStarfall = fixed === undefined ? counterStarfallCellOf(pv) : null;
       if (!fixed && !pv && ps.name) {
         const missKey = `${ps.id}:${normKey(ps.name)}`;
         if (!previewMissLogged.has(missKey)) {
@@ -3547,6 +3578,8 @@ function buildSide(
         effectivePower: pv?.effective_power ?? ps.power,
         powerDelta: pv?.power_delta ?? 0,
         energyCost: ps.energyCost,
+        ...(starfall ? { starfall } : {}),
+        ...(counterStarfall ? { counterStarfall } : {}),
         ...(fixed !== undefined ? { fixed: true } : {}),
         ...(counterByPower?.get(pv?.power ?? ps.power)
           ? { counter: counterByPower.get(pv?.power ?? ps.power)! }
@@ -3558,6 +3591,8 @@ function buildSide(
     (pet?.skills ?? []).forEach((sk, index) => {
       const fixed = damageByName.get(sk.name);
       const pv = previewByName.get(normKey(sk.name));
+      const starfall = fixed === undefined ? starfallCellOf(pv) : null;
+      const counterStarfall = fixed === undefined ? counterStarfallCellOf(pv) : null;
       skills.push({
         index,
         name: sk.name,
@@ -3579,6 +3614,8 @@ function buildSide(
         effectivePower: pv?.effective_power ?? sk.power,
         powerDelta: pv?.power_delta ?? 0,
         energyCost: sk.energy_cost,
+        ...(starfall ? { starfall } : {}),
+        ...(counterStarfall ? { counterStarfall } : {}),
         ...(fixed !== undefined ? { fixed: true } : {}),
         ...(counterByPower?.get(pv?.power ?? sk.power)
           ? { counter: counterByPower.get(pv?.power ?? sk.power)! }
@@ -3630,6 +3667,7 @@ function buildSide(
         if (!meta?.name || isPlaceholderSkillName(meta.name)) continue;
         if (skills.some((s) => normKey(s.name) === normKey(meta.name))) continue;
         const pv = previewByName.get(normKey(meta.name));
+        const starfall = starfallCellOf(pv);
         skills.push({
           index: skills.length,
           name: meta.name,
@@ -3643,6 +3681,7 @@ function buildSide(
           power: meta.power,
           effectivePower: pv?.effective_power ?? meta.power,
           energyCost: meta.energyCost,
+          ...(starfall ? { starfall } : {}),
         });
         added += 1;
       }
@@ -3913,9 +3952,17 @@ const previewCache = new WeakMap<BattleSnapshot, CachedPreviewBundle>();
  */
 const previewHashCache = new Map<string, CachedPreviewBundle>();
 
-/** ADR-445 D3.5：预估内容缓存键（导出供单测锁定键构成）。 */
-export function previewCacheKeyOf(ctxHash: number, beliefRev: number): string {
-  return `${ctxHash}:${beliefRev}`;
+/**
+ * ADR-445 D3.5：预估内容缓存键（导出供单测锁定键构成）。
+ * ADR-457：追加 `settlementKey`——协议状态板覆盖后的回合末结算参与「合计/所需层数」，
+ * 不入键会导致同一 ctxHash 下毒层变化仍吐旧数。
+ */
+export function previewCacheKeyOf(
+  ctxHash: number,
+  beliefRev: number,
+  settlementKey = '0:0',
+): string {
+  return `${ctxHash}:${beliefRev}:${settlementKey}`;
 }
 /**
  * 2026-11-04：**原地改引擎态 ⇒ 预览必须重算**。
@@ -4068,6 +4115,27 @@ function previewsFor(snap: BattleSnapshot, cause: PreviewCause = 'unknown'): {
       ? snap.damage_context_hash
       : null;
   const homeIdx0 = typeof snap.home_side_idx === 'number' ? snap.home_side_idx : 0;
+  /**
+   * ADR-457：协议状态板真值覆盖后的回合末结算（DoT）计入「合计/所需层数」，
+   * 与常驻结算条同源；异常 ⇒ 0（不让预估整块失败）。
+   */
+  const settlementTickOf = (side: 'my' | 'enemy'): number => {
+    try {
+      return (
+        parseStatusSettlement(
+          battleStatusSettlement(side, protocolStatusStacksForSide(side)),
+        )?.tickTotal ?? 0
+      );
+    } catch {
+      return 0;
+    }
+  };
+  const settleMy = settlementTickOf('my');
+  const settleEnemy = settlementTickOf('enemy');
+  // ADR-457：星陨层数也取协议真值（null = 未观测 ⇒ 引擎账回落 -1）。
+  const starMy = protocolStarfallLayersForSide('my');
+  const starEnemy = protocolStarfallLayersForSide('enemy');
+  const settlementKey = `${settleMy}:${settleEnemy}:${starMy ?? 'u'}:${starEnemy ?? 'u'}`;
   const parts: Array<[string, string]> = [
     ['ctx', String(ctxHash ?? 'none')],
     ['belief', String(beliefVersion)],
@@ -4075,9 +4143,16 @@ function previewsFor(snap: BattleSnapshot, cause: PreviewCause = 'unknown'): {
     ['home', String(homeIdx0)],
     ['myActive', String(snap.sides[homeIdx0]?.current_idx ?? -1)],
     ['enemyActive', String(snap.sides[1 - homeIdx0]?.current_idx ?? -1)],
+    ['settleMy', String(settleMy)],
+    ['settleEnemy', String(settleEnemy)],
+    ['starMy', String(starMy ?? 'u')],
+    ['starEnemy', String(starEnemy ?? 'u')],
   ];
   // ADR-445 D3.5：信念版本入键（信念收窄改变 extremes，但 ctxHash 不含信念）。
-  const cacheKey = ctxHash != null ? previewCacheKeyOf(ctxHash, beliefVersion) : null;
+  // ADR-457：结算值入键（协议层数变化会改合计/所需层数）。
+  const cacheKey = ctxHash != null
+    ? previewCacheKeyOf(ctxHash, beliefVersion, settlementKey)
+    : null;
   let hit = cacheKey != null ? previewHashCache.get(cacheKey) : previewCache.get(snap);
   // 代次不符 ⇒ 就地改过引擎态（补注共鸣/回写技能槽），旧值作废重算。
   if (hit && hit.epoch !== previewEpoch) hit = undefined;
@@ -4095,8 +4170,9 @@ function previewsFor(snap: BattleSnapshot, cause: PreviewCause = 'unknown'): {
   // 仅 miss 时才读信念摘要归因（命中路径保持零额外 wasm 调用）。
   const pathInfo = previewPathInfo(snap);
   const homeIdx = homeIdx0;
-  const my = battlePreviewSkillDamages(homeIdx);
-  const enemy = battlePreviewSkillDamages(1 - homeIdx);
+  // ADR-457：受方结算 + 受方星陨层随预览入参（我方技打敌方 ⇒ 敌；敌方技打我 ⇒ 我）。
+  const my = battlePreviewSkillDamagesV2(homeIdx, settleEnemy, starEnemy ?? -1);
+  const enemy = battlePreviewSkillDamagesV2(1 - homeIdx, settleMy, starMy ?? -1);
   // 2026-10-19：听桥/硬门反伤范围。听桥威力 = 被应对技能威力，因此按「对侧技能威力」
   // 逐档预计算（同一快照内缓存；每次快照至多 2×4 档）。wasm 旧产物缺导出 ⇒ 全 null。
   const counterMap = (counteringSideIdx: number, skills: SkillDamagePreviewItem[]) => {
@@ -5553,11 +5629,12 @@ export function snapshotToMirrorJson(snap: BattleSnapshot, cause: PreviewCause =
     decisionPointComparable &&
     (advice.decisionTurn !== legalEnvHome.turn ||
       advice.decisionFingerprint !== legalEnvHome.state_fingerprint);
-  // ★ ADR-450 D4（2026-12-03 实机「强制换人拍仍给技能」）：**不可比不得当同拍**。
-  // 旧实现只在「双方坐标都有值且不一致」时拦截；载荷缺坐标（旧引擎/解析降级）时
-  // `decisionPointComparable=false` ⇒ 过期建议原样显示。换人拍显示上一拍的技能建议
-  // 比空态更有害（用户会照着点），故不可比与 mismatch 同档拦截，只是文案区分。
-  const adviceStale = !decisionPointComparable || decisionPointMismatch;
+  // ★ ADR-459 D5：引擎已经给出停发载荷（state=unavailable + reason）时，**不得**再被
+  // 决策点坐标闸改写成 `decision_point_unknown`——那会丢掉上游原因（engine_desync /
+  // skill_face_uncalibrated 的引擎回合号、解除条件全在载荷里）。坐标闸只作用于
+  // 「有建议但坐标不可比」的旧产物（ADR-450 D4 原意）。
+  const adviceStale =
+    advice.state === 'ok' && (!decisionPointComparable || decisionPointMismatch);
   const adviceGuarded: OverlayAdvice = adviceStale
     ? {
         ...advice,
@@ -5582,8 +5659,11 @@ export function snapshotToMirrorJson(snap: BattleSnapshot, cause: PreviewCause =
   // 只留一句**结论**（不是原因罗列），局面事实 summary 保留。
   const capability = getProtocolCapability();
   const advisorStatus = capability?.rows?.find((r) => r.feature === 'advisor')?.status ?? null;
+  // ADR-459 D5：能力矩阵闸只在**没有更具体原因**时接管（引擎已停发时保留 engine_desync /
+  // skill_face_uncalibrated；否则诊断会被泛化成 capability_unsupported）。
+  const capabilityStop = advisorStatus !== null && advisorStatus !== 'available';
   const adviceGated: OverlayAdvice =
-    advisorStatus !== null && advisorStatus !== 'available'
+    capabilityStop && adviceGuarded.unavailableReason == null
       ? {
           ...adviceGuarded,
           state: 'unavailable',
@@ -5597,6 +5677,27 @@ export function snapshotToMirrorJson(snap: BattleSnapshot, cause: PreviewCause =
           summary: capabilityConclusionText(capability),
         }
       : adviceGuarded;
+  // ADR-459 D5：每次停发/原因变化打一行机读审计（含能力矩阵闸——旧实现该分支无日志）。
+  {
+    const auditReason =
+      adviceGated.state === 'unavailable' ? adviceGated.unavailableReason ?? 'none' : 'ok';
+    const clearedBy =
+      auditReason === 'skill_face_uncalibrated'
+        ? 'skill_face_writeback'
+        : auditReason === 'capability_unsupported'
+          ? 'capability_recheck'
+          : auditReason === 'ok'
+            ? '-'
+            : 'next_decision_point';
+    const auditSig = `${auditReason}|${legalEnvHome.turn ?? '-'}|${advice.decisionTurn ?? '-'}|${advice.decisionFingerprint ?? '-'}`;
+    if (auditSig !== lastAdviceAuditSig) {
+      lastAdviceAuditSig = auditSig;
+      diagLog(
+        'advice-audit',
+        `state=${adviceGated.state} reason=${auditReason} scope=decision turn=${adviceGated.state === 'unavailable' ? (legalEnvHome.turn ?? advice.decisionTurn ?? '-') : (advice.decisionTurn ?? '-')} fingerprint=${advice.decisionFingerprint ?? '-'} legalTurn=${legalEnvHome.turn ?? '-'} clearedBy=${clearedBy}`,
+      );
+    }
+  }
   // ── ADR-351 P3 Batch C：PanelSnapshot/v2 装配（B2/B3/B5/B6/B10 输入全在握）──
   // 侧镜像/速度页/fieldState 提升为单次计算（DTO 字面量与快照装配共用同一份数据）。
   // ★ ADR-404 G+H（用户 2026-11-25）：技能条新增格——随机技候选 / 敌方愿力「威胁最高」/ 奉献
@@ -6500,6 +6601,8 @@ export function pushProtocolOnlyBattleState(reason: string): void {
     staticEnemy: speedLine.find((p) => p.isEnemy) ?? null,
     fieldState: null,
   });
+  const capability = getProtocolCapability();
+  const advisorStatus = capability?.rows?.find((r) => r.feature === 'advisor')?.status ?? null;
   const dto: OverlayBattleState = {
     source: 'desktop_protocol_only',
     schemaVersion: 1,
@@ -6516,6 +6619,15 @@ export function pushProtocolOnlyBattleState(reason: string): void {
       ...emptyAdvice(),
       degraded: adviceDegraded,
       degradedReason: adviceDegraded ? adviceDegradedReason : null,
+      // ADR-459 D5：协议专用卡（引擎缺席期）同样要带停发原因——旧实现只有空态，
+      // 能力矩阵结论只挂引擎卡 ⇒ 此路径永远「无原因」（review 结论 13）。
+      ...(advisorStatus !== null && advisorStatus !== 'available'
+        ? {
+            state: 'unavailable' as const,
+            unavailableReason: 'capability_unsupported' as const,
+            summary: capabilityConclusionText(capability),
+          }
+        : {}),
     },
     viewMode: currentViewMode(),
     viewModeOverride: getViewModeOverride(),
@@ -6553,6 +6665,11 @@ export function pushProtocolOnlyBattleState(reason: string): void {
       capturePsDrop: captureHealth.psDrop,
       capturePsRecv: captureHealth.psRecv,
     },
+    // ADR-459 D5：能力矩阵随协议专用卡下发（旧实现只在引擎卡附加 ⇒ 引擎缺席期
+    // 浮窗/军师页拿不到结论，只能显示无原因空白）。
+    ...(capability
+      ? { capability: { ...capability, conclusionText: capabilityConclusionText(capability) } }
+      : {}),
   };
   const json = JSON.stringify(dto);
   if (json === lastProtocolOnlyJson) return;
@@ -6660,7 +6777,12 @@ export function setAdviceDegraded(
   if (adviceDegraded === flag && adviceDegradedReason === nextReason) return;
   adviceDegraded = flag;
   adviceDegradedReason = nextReason;
-  if (flag) adviceData = null;
+  if (flag) {
+    adviceData = null;
+    // ADR-459 D5：停发时派生展示必须同步清空——旧实现只清 adviceData，敌方动作列
+    // 仍按上一拍旧值渲染（用户看到「停发」却还有敌方胜率表）。
+    enemyActionValuesData = null;
+  }
   pushCurrent();
 }
 
@@ -6770,12 +6892,17 @@ function computeAdvice(): void {
         }
       }
       // B5：敌方动作价值（E4）与建议同拍刷新；失败保持 null（右列降级，不冒充）。
-      try {
-        enemyActionValuesData = battleEnemyActionValues();
-      } catch {
+      // ADR-459 D5：引擎已停发 ⇒ 不跑 E4 且清空派生展示（旧实现停发仍显示上一拍敌方列）。
+      if (next.state === 'unavailable') {
         enemyActionValuesData = null;
-  skillUsageForActive = null;
-  skillUsagePetName = '';
+      } else {
+        try {
+          enemyActionValuesData = battleEnemyActionValues();
+        } catch {
+          enemyActionValuesData = null;
+          skillUsageForActive = null;
+          skillUsagePetName = '';
+        }
       }
       // 2026-10-14「item3 做完整」诚实口径：session_advice()=null（引擎无活动会话/
       // 已判定终局——实机 2026-10-14 根因：镜像局阵亡串侧注入致命格双杀、引擎判终局，
@@ -6790,13 +6917,17 @@ function computeAdvice(): void {
               ? next.summary
                 || '技能面未校准：引擎尚未确认我方出战宠的携带技能（协议/带入/视觉面未落地），军师已停发——不推荐未携带技能'
               : next.unavailableReason === 'engine_desync'
-                // ADR-306 W2：引擎与协议回合错位且自愈耗尽——错过的回合效果已缺失，
-                // 本局停发是终态（新局恢复）。**不得**回落本地启发式（会把错位包装成可信）。
+                // ADR-459 D3：**本决策点**停发（收束点继续对账，连续回容忍带即恢复）；
+                // 错过的回合效果仍缺失，**不得**回落本地启发式把错位包装成可信。
                 ? next.summary
-                  || '引擎与协议回合失同步（自愈已耗尽），本局军师停发——错过的回合效果已缺失，继续推演只会放大偏差'
-                : snapAt.finished
-                ? '引擎自判对局结束（结算数据未到，暂不作数）——建议随引擎会话恢复'
-                : '军师暂不可用：引擎无活动会话（播种未就绪）——动作价值/胜率随引擎会话恢复',
+                  || '引擎与协议回合失同步，本决策点军师停发——收束点继续对账，恢复后自动续算'
+                : next.unavailableReason === 'state_incomplete'
+                  // ADR-459 D3：坐标可对但决策依赖字段缺失（冷却/蓄力等）——不补齐不推荐。
+                  ? next.summary
+                    || '本决策点状态不完整（缺少重锚字段），军师已停发——不补齐不推荐'
+                  : snapAt.finished
+                    ? '引擎自判对局结束（结算数据未到，暂不作数）——建议随引擎会话恢复'
+                    : '军师暂不可用：引擎无活动会话（播种未就绪）——动作价值/胜率随引擎会话恢复',
         };
       } else if (!next.summary) {
         next = { ...next, summary: '局面正常，无紧急威胁标注' };

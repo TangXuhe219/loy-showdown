@@ -2690,7 +2690,8 @@ class FloatingBattleEngineManager(
                 conclusion = conclusion,
             )
         }
-        val enemy = fetchEnemyActionValues()
+        // ADR-459 D5：引擎停发 ⇒ 不跑 E4（省算力且避免旧值时列残留）。
+        val enemy = if (advice.unavailableReason.isNullOrBlank()) fetchEnemyActionValues() else null
         // 账本证据：只取**已收束**回合（current=false），每回合取第一条敌方动作行。
         val evidence = state.protocolRounds
             .filter { !it.current }

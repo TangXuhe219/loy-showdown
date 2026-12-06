@@ -319,6 +319,10 @@ interface SkillView {
   origin?: 'configured' | 'observed' | 'usage' | 'engine' | 'learnset';
   /** ★ ADR-451 D3：剩余冷却回合（引擎 `skill_cooldowns` 直出；>0 ⇒ 灰显+角标）。 */
   cooldown?: number;
+  /** ADR-457：星陨斩杀构成（preview v2 行；缺省 = 无星陨层/旧 wasm）。 */
+  starfall?: import('../lib/starfallCell').SkillCellStarfall;
+  /** ADR-457：应对成功视图的星陨构成（缺省 = 无应对分支）。 */
+  counterStarfall?: import('../lib/starfallCell').SkillCellStarfall;
 }
 
 /** 2026-10-19：传动/号位面板（主窗 wasm 产出；含替补）。 */
@@ -850,7 +854,8 @@ function buildInferenceModelFromView(s: BattleStateView): InferencePageModel | n
       ...(typeof sk.index === 'number' ? { skillIndex: sk.index } : {}),
       // ★ ADR-451 D3：剩余冷却（>0 ⇒ 格灰显 + 角标；引擎直出，不本地推断）。
       ...(typeof sk.cooldown === 'number' && sk.cooldown > 0 ? { cooldown: sk.cooldown } : {}),
-      damage: sk.mostLikely > 0
+      // ADR-457：0 伤害攻击技也能触发星陨引爆（引擎口径）⇒ 有 starfall 时保留 damage 壳。
+      damage: sk.mostLikely > 0 || sk.starfall
         ? {
             typical: sk.mostLikely,
             pct: sk.hpPct ?? 0,
@@ -859,6 +864,7 @@ function buildInferenceModelFromView(s: BattleStateView): InferencePageModel | n
             // 百分比区间 ⇒ 实机「50（12.1~12.6）」「341（87.8~124.8）」单位错位。
             ...(sk.min > 0 && sk.max > 0 ? { pctMin: sk.min, pctMax: sk.max } : {}),
             ...counterDamageKey(sk, { typical: sk.mostLikely, pct: sk.hpPct ?? 0 }),
+            ...(sk.starfall ? { starfall: sk.starfall } : {}),
           }
         : undefined,
     };
@@ -1552,7 +1558,7 @@ export interface BattleStateView {  turn: number | null;
     speedLine: Array<{ name: string; speed: number; isEnemy: boolean; speedMin?: number; speedMax?: number; speedSource?: 'exact' | 'dex' | 'belief' }>;
     bestPlay: string;
   };
-  advice: { thinking: boolean; summary: string; bestAction: string; myWinRate: number | null; myWinRateDelta: number | null; alternatives: Array<{ name: string; winRate: number | null }>; actionValues: Array<{ name: string; winRate: number | null; delta: number | null }>; longTermWinRate: number | null; state: 'ok' | 'unavailable'; enemyPrediction: string; tendency: string; risk: string; annotations: string[]; degraded: boolean; degradedReason: 'misalign' | 'skill_sync' | 'skill_uncalibrated' | null; winRateUncalibrated: boolean };
+  advice: { thinking: boolean; summary: string; bestAction: string; myWinRate: number | null; myWinRateDelta: number | null; alternatives: Array<{ name: string; winRate: number | null }>; actionValues: Array<{ name: string; winRate: number | null; delta: number | null }>; longTermWinRate: number | null; state: 'ok' | 'unavailable'; enemyPrediction: string; tendency: string; risk: string; annotations: string[]; degraded: boolean; degradedReason: 'misalign' | 'skill_sync' | 'skill_uncalibrated' | null; unavailableReason: 'skill_face_uncalibrated' | 'engine_desync' | 'state_incomplete' | 'decision_point_mismatch' | 'decision_point_unknown' | 'capability_unsupported' | null; winRateUncalibrated: boolean };
   /**
    * ★ ADR-423 D2：能力矩阵（模式 × 功能可用性 + **一句结论**）。
    *
@@ -1798,6 +1804,12 @@ function sideFromJson(obj: Record<string, unknown> | undefined): SideView {
       ...(s.counter && typeof s.counter === 'object' ? { counter: s.counter as CounterPreview } : {}),
       ...(s.counterFixed && typeof s.counterFixed === 'object'
         ? { counterFixed: s.counterFixed as CounterPreview }
+        : {}),
+      ...(s.starfall && typeof s.starfall === 'object'
+        ? { starfall: s.starfall as import('../lib/starfallCell').SkillCellStarfall }
+        : {}),
+      ...(s.counterStarfall && typeof s.counterStarfall === 'object'
+        ? { counterStarfall: s.counterStarfall as import('../lib/starfallCell').SkillCellStarfall }
         : {}),
     }));
   const statNum = (v: unknown): number => (typeof v === 'number' ? v : 0);
@@ -2100,7 +2112,7 @@ function parseBattleState(json: string): BattleStateView {
   const fallback: BattleStateView = {
     turn: null, weather: 'none', phase: '', my: emptySide(), enemy: emptySide(),
     staticInfo: { buildInferences: [], speedLine: [], bestPlay: '' },
-    advice: { thinking: false, summary: '', bestAction: '', myWinRate: null, myWinRateDelta: null, alternatives: [], actionValues: [], longTermWinRate: null, state: 'unavailable', enemyPrediction: '', tendency: '', risk: '', annotations: [], degraded: false, degradedReason: null, winRateUncalibrated: false },
+    advice: { thinking: false, summary: '', bestAction: '', myWinRate: null, myWinRateDelta: null, alternatives: [], actionValues: [], longTermWinRate: null, state: 'unavailable', enemyPrediction: '', tendency: '', risk: '', annotations: [], degraded: false, degradedReason: null, unavailableReason: null, winRateUncalibrated: false },
     confirmAvailable: false, finished: false, winner: null,
     truth_used: false, display_source: 'vision', raw: json,
     turnEcho: null,
@@ -2485,6 +2497,17 @@ function parseBattleState(json: string): BattleStateView {
             : ad.degradedReason === 'skill_uncalibrated'
               ? 'skill_uncalibrated'
               : 'misalign',
+      // ADR-459 D5：引擎停发原因必须端到端到达页面（旧实现 DTO 不带该键 ⇒ 五因被压成
+      // 「暂无引擎建议」；原因由主窗装配层给出，未知值一律 null 不冒充）。
+      unavailableReason:
+        ad.unavailableReason === 'skill_face_uncalibrated' ||
+        ad.unavailableReason === 'engine_desync' ||
+        ad.unavailableReason === 'state_incomplete' ||
+        ad.unavailableReason === 'decision_point_mismatch' ||
+        ad.unavailableReason === 'decision_point_unknown' ||
+        ad.unavailableReason === 'capability_unsupported'
+          ? ad.unavailableReason
+          : null,
     };
     // 2026-10-19：号位/传动面板透传（主窗 wasm 产出；旧载荷无该键 ⇒ undefined）。
     const sb = obj.skillBoards as { my?: unknown; enemy?: unknown } | undefined;

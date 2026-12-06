@@ -34,11 +34,17 @@ let lastTurn: number | null = null;
 
 /** 吸收一次状态推送的 turnEcho（同动作按 `turn:side:kind:text` 去重）。 */
 export function absorbTurnEcho(echo: TurnEchoLite | null | undefined): void {
-  if (!echo || !Array.isArray(echo.actions) || echo.actions.length === 0) return;
+  if (!echo) return;
   const turn = typeof echo.turn === 'number' ? echo.turn : null;
-  // 新对局检测：回合号回退（上一局第 5 回合 → 新一局准备/第 1 回合）即重置。
-  if (lastTurn !== null && turn !== null && turn < lastTurn) resetBuffer();
+  // 新对局检测：① 回合号回退（上一局第 5 回合 → 新一局第 1 回合）；② 新局准备帧
+  // `turn=null`（上一局 lastTurn 非 null）。ADR-459 D4：旧实现只认回退，新局先来
+  // `turn=null` 时把 lastTurn 置 null，之后 turn=1 不再构成回退 ⇒ 历史/已揭示技能
+  // 整局沿用上一局（跨局泄漏）。
+  // **必须在「actions 为空即 return」之前判定**：新局复位由 `setTurnEcho(null, [])`
+  // 触发，空回显同样要清（`turn=null` 只在开局准备出现，中局回合号恒为数字）。
+  if (lastTurn !== null && (turn === null || turn < lastTurn)) resetBuffer();
   lastTurn = turn;
+  if (!Array.isArray(echo.actions) || echo.actions.length === 0) return;
   const prefix = turn === null ? '准备' : `第${turn}回合`;
   for (const action of echo.actions) {
     if (!action || typeof action.text !== 'string' || action.text.length === 0) continue;

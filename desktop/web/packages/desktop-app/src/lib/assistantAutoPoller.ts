@@ -193,11 +193,12 @@ import {
   noteBattleSceneExit,
 } from './assistantCaptureHealth';
 import {
-  DESYNC_MAX_REINJECT,
-  initialDesyncState,
-  nextDesyncProbe,
-  type DesyncGuardState,
+  shouldReinjectNow,
+  combineEngineMisaligned,
+  nextRustDesyncDegraded,
+  DESYNC_GAP_THRESHOLD,
 } from './assistantDesync';
+import { shouldAttemptSkillWriteback } from './skillFaceRetry';
 // 视觉名闭集闸（2026-10-28 抽出为叶子模块：身份链 + 面板显示链 + 场景判据共用同一实现）
 // RM-REC-001（2026-11-10）：resolveVisionName 的引擎身份链调用点随视觉停写移除，
 // 此导入保留给显示/场景判据链（本文件其它调用）。
@@ -856,12 +857,24 @@ let enemyPriorSampleBySlot = new Map<number, number>();
 let misalignStreak = 0;
 /**
  * 引擎错位降级态（命中阈值后停引擎推进，回落展示层 turn 计数 + flat 识别镜像）。
- * P0-5 起**可同场复位**：降级态下探针不再早退，连续 MISMATCH_RECOVER_TURNS 回合
- * 「识别 active 与引擎 current 一致」即复位（迁移逻辑见 nextMisalignProbe）。
+ *
+ * **ADR-459 P0-1：本标志是派生量**，由 `visualMisaligned || rustDesyncDegraded` 合成：
+ * - `visualMisaligned` = 视觉错位探针（P0-5，可同场回升）；
+ * - `rustDesyncDegraded` = Rust `battle_core::desync_guard` 的收束点结论（可恢复）。
+ * 禁止在此直接置位（旧实现由 A2 gap 守卫直接置位且无解除路径 ⇒ 纯协议模式整局沉默）。
  */
 let engineMisaligned = false;
-/** A2：引擎回合领先协议的自愈连击（纯策略见 `assistantDesync`；新局/会话重建复位）。 */
-let desyncGuard: DesyncGuardState = initialDesyncState();
+/** 视觉错位探针结论（P0-5；唯一写者 = `probeFieldMisalignment`）。 */
+let visualMisaligned = false;
+/** Rust 失同步守卫结论（唯一写者 = `applyDesyncVerdict`，每收束点消费一次）。 */
+let rustDesyncDegraded = false;
+/** A2：上次真值重注入时刻（节流；判定单点仍在 Rust，见 `assistantDesync`）。 */
+let lastDesyncReinjectAt = 0;
+
+/** 合成派生标志（两个来源任一成立 ⇒ 引擎推进/展示层回落）。 */
+function recomputeEngineMisaligned(): void {
+  engineMisaligned = combineEngineMisaligned(visualMisaligned, rustDesyncDegraded);
+}
 /** A2：协议静默离局——最近一次动作序号与时刻（仅本局；新局/停止复位）。 */
 let lastProtocolTurnHint: number | null = null;
 let lastProtocolActivityAt = 0;
@@ -869,7 +882,10 @@ let silentLeaveInFlight = false;
 
 /** A2：会话级自愈/静默守卫复位（新局 / 停止 / 会话重建三处共用）。 */
 function resetDesyncAndSilenceGuards(): void {
-  desyncGuard = initialDesyncState();
+  rustDesyncDegraded = false;
+  visualMisaligned = false;
+  lastDesyncReinjectAt = 0;
+  recomputeEngineMisaligned();
   lastProtocolTurnHint = null;
   lastProtocolActivityAt = 0;
   silentLeaveInFlight = false;
@@ -900,21 +916,38 @@ let lastSkillFaceStaleLogged = '';
  */
 let skillFaceUncalibrated = false;
 let lastSkillFaceUncalibratedLogged = '';
+/** ADR-459 D5：上一次停发审计键（只在状态迁移时打一行 `[advice-audit]`）。 */
+let lastAdviceAuditKey = '';
 
 /**
- * 军师停发的**唯一**出口：错位降级 ∪ 技能面未落地 ∪ 技能面未校准（三源独立，任一成立即停发）。
+ * 军师停发的**唯一**出口（三源独立，任一成立即停发）：视觉错位降级 ∪ 技能面未落地 ∪
+ * 技能面未校准。ADR-459 P0-1：Rust 失同步降级**不在这里**停发——它由引擎
+ * `session_advice` 返回 `reason=engine_desync` 的停发载荷（原因/回合号随载荷透出），
+ * 本层若先停算就会把该原因吞掉。
  * 旧实现两处直接调 setAdviceDegraded，会出现「错位恢复时把技能面停发一起清掉」的
  * 互相覆盖；收拢到单点后由状态派生，幂等。
  */
 function syncAdviceDegraded(): void {
-  if (engineMisaligned) {
-    setAdviceDegraded(true, 'misalign');
-  } else if (skillFaceStale) {
-    setAdviceDegraded(true, 'skill_sync');
-  } else if (skillFaceUncalibrated) {
-    setAdviceDegraded(true, 'skill_uncalibrated');
-  } else {
-    setAdviceDegraded(false);
+  let reason: 'misalign' | 'skill_sync' | 'skill_uncalibrated' | null = null;
+  if (visualMisaligned) reason = 'misalign';
+  else if (skillFaceStale) reason = 'skill_sync';
+  else if (skillFaceUncalibrated) reason = 'skill_uncalibrated';
+  if (reason) setAdviceDegraded(true, reason);
+  else setAdviceDegraded(false);
+  // ADR-459 D5：每次停发/恢复打一行机读审计（状态迁移才打，防逐拍刷屏）。
+  const clearedBy =
+    reason === 'skill_sync'
+      ? 'skill_face_writeback'
+      : reason === 'skill_uncalibrated'
+        ? 'skill_face_calibration'
+        : 'next_decision_point';
+  const auditKey = reason ?? 'ok';
+  if (auditKey !== lastAdviceAuditKey) {
+    lastAdviceAuditKey = auditKey;
+    diagLog(
+      'advice-audit',
+      `state=${reason ? 'unavailable' : 'ok'} reason=${reason ?? '-'} scope=decision turn=${engineSnapshot?.turn ?? mirrorTurn} fingerprint=- legalTurn=- clearedBy=${reason ? clearedBy : '-'}`,
+    );
   }
 }
 
@@ -1249,6 +1282,7 @@ async function startAssistantAutoLoopNow(opts?: {
   lastSkillFaceCorrectionAudit = '';
   lastSkillFaceFlapLogged = '';
   lastSkillRestoreSig = '';
+  lastSkillRestoreAtMs = 0;
   resultFrameStreak = 0;
   heartbeatLastMs = 0;
   bannerEventsTotal = 0;
@@ -1271,7 +1305,6 @@ async function startAssistantAutoLoopNow(opts?: {
   engineActive = false;
   engineSnapshot = null;
   misalignStreak = 0;
-  engineMisaligned = false;
   misalignRecoverStreak = 0;
   resetDesyncAndSilenceGuards();
   // 2026-11-01：技能面未落地态随会话复位（新局面还没校正，但不该带上一局的停发进新局——
@@ -1280,6 +1313,7 @@ async function startAssistantAutoLoopNow(opts?: {
   skillFaceUncalibrated = false;
   visualFaceConfirmed = null;
   lastSkillFaceStaleLogged = '';
+  lastAdviceAuditKey = '';
   syncAdviceDegraded();
   playerNameProbeAttempts = 0;
   playerNameProbeSessionStart = 0;
@@ -3009,31 +3043,20 @@ async function protocolMirrorTick(): Promise<void> {
       }
       return; // 播种轮不推进（下轮起推）
     }
-    // A2：引擎回合领先协议超阈 ⇒ 真值重注入；连续 2 次仍错位 ⇒ 降级。
-    // 只处理「引擎超前」；引擎落后由下方漏帧保底追赶（ADR-132 P1）。阈值与
-    // `assistantSessionTrace.state_turn_desync` 同口径（>2），避免两套判定打架。
-    if (engineActive && !engineMisaligned && protoTurn != null && protoTurn > 0) {
+    // A2：引擎回合领先协议超阈 ⇒ 触发**既有**真值重注入（节流）。ADR-459 P0-1：
+    // 降级判定单点在 Rust 收束点对账（`applyDesyncVerdict`），本块不再置 `engineMisaligned`
+    // ——旧实现在此自己累计 attempts 并降级，纯协议模式无视觉 field ⇒ 永不解除 ⇒ 整局沉默。
+    if (engineActive && protoTurn != null && protoTurn > 0) {
       const engineTurnNow = engineSnapshot?.turn ?? mirrorTurn;
       const gapNow = engineTurnNow - protoTurn;
-      const prevAttempts = desyncGuard.attempts;
-      const verdict = nextDesyncProbe(desyncGuard, gapNow);
-      desyncGuard = verdict.state;
-      if (verdict.action === 'reinject') {
+      const nowMs = Date.now();
+      if (shouldReinjectNow(gapNow, lastDesyncReinjectAt, nowMs)) {
+        lastDesyncReinjectAt = nowMs;
         diagLog(
           'auto',
-          `回合错位自愈：引擎 ${engineTurnNow} > 协议 ${protoTurn}（gap=${gapNow}）⇒ 真值重注入 ${desyncGuard.attempts}/${DESYNC_MAX_REINJECT}`,
+          `回合错位：引擎 ${engineTurnNow} > 协议 ${protoTurn}（gap=${gapNow} > ${DESYNC_GAP_THRESHOLD}）⇒ 真值重注入（降级判定由 Rust 收束点守卫单点负责）`,
         );
         flushEngineTruthNow(true);
-      } else if (verdict.action === 'degrade') {
-        engineMisaligned = true;
-        syncAdviceDegraded();
-        notifyState();
-        diagLog(
-          'auto',
-          `回合错位自愈失败：连续 ${DESYNC_MAX_REINJECT} 次重注入后仍 gap=${gapNow} ⇒ 引擎降级（面板回落协议真值，军师停发）`,
-        );
-      } else if (prevAttempts > 0 && desyncGuard.attempts === 0) {
-        diagLog('auto', `回合错位恢复：gap=${gapNow}，连击清零`);
       }
     }
     // 2026-10-21（用户口径：大师以下对局中要能**逐步获取**敌方精灵与技能）：
@@ -4738,6 +4761,14 @@ function lookupCatalogFuzzy<T>(
  * 进化后名字变化：用 `petAliasCandidatesFor` 回溯旧名匹配带入配置。
  */
 let lastSkillRestoreSig = '';
+/**
+ * ADR-459 P0-2：技能面写回重试节流。
+ *
+ * 旧实现同签名第二次到达直接 return ⇒ 写入被引擎侧丢弃/回灌时**永不重试**，整局停在
+ * `skill_sync`（实机 12+ 次「已写回 4 槽，等引擎面生效」）。现在同签名但引擎面仍未落地
+ * 时按本间隔重试（写回幂等；间隔防 2s tick 逐拍刷屏）。
+ */
+let lastSkillRestoreAtMs = 0;
 let lastSkillTruthGateLogged = '';
 /** ADR-448 L0：技能面校正审计去重（cur/truth/source/面集合变化才打）。 */
 let lastSkillFaceCorrectionAudit = '';
@@ -4966,7 +4997,11 @@ async function restoreMyActiveSkillsFromTruth(visionNamesHint?: string[]): Promi
   //（局18 实测：吓退/噩梦纠缠/… ↔ 休息回复/吓退/…），原序 sig 每帧都变 ⇒ 同一面反复
   // 重写 + 「未落地」永不自愈（面相等判据本身序不敏感，被 sig 抢先 return 掩盖了稳定性）。
   const sig = `${curName}|${source}|${[...targetNames].sort().join('|')}`;
-  if (sig === lastSkillRestoreSig) return;
+  // ADR-459 P0-2：同签名不再永久 return——引擎面仍未落地时按间隔重试（写回幂等）。
+  // 旧实现 `if (sig === lastSkillRestoreSig) return` 让「写入被丢弃/回灌」整局无恢复通道。
+  if (!shouldAttemptSkillWriteback(sig, lastSkillRestoreSig, lastSkillRestoreAtMs, Date.now())) {
+    return;
+  }
 
   // 2026-11-01 实机复验暴露的**串宠**根因：协议携带面在换宠瞬态给出的是**上一只出战宠**
   // 的技能面（实机 08:52 局：蹦蹦花 ← 武者鸡「火焰箭/啄击/假寐/暴风眼」、海豹船长 ← 蹦蹦花
@@ -5159,6 +5194,7 @@ async function restoreMyActiveSkillsFromTruth(visionNamesHint?: string[]): Promi
   }
   if (wrote > 0) {
     lastSkillRestoreSig = sig;
+    lastSkillRestoreAtMs = Date.now();
     skillFaceBook.set(curName, { names: [...targetNames], pending: null, strikes: 0, origin: faceOrigin });
     lastSkillFaceFlapLogged = '';
     adoptEngineSnapshot('engine', engineSnapshot);
@@ -5177,11 +5213,12 @@ async function restoreMyActiveSkillsFromTruth(visionNamesHint?: string[]): Promi
       const book = skillFaceBook.get(curName);
       const landN = (book?.landStrikes ?? 0) + 1;
       if (book) book.landStrikes = landN;
-      if (landN === 5) {
+      // ADR-459 P0-2：未落地计数改为 5/10/之后每 20 次留痕（重试通道开启后仍要有界）。
+      if (landN === 5 || landN === 10 || (landN > 10 && landN % 20 === 0)) {
         const truthActive = getProtocolSideTruth('my')?.activeName ?? '';
         diagLog(
           'skill-panel',
-          `技能面未落地×5 取证：${curName} 目标[${targetNames.join('/')}] 引擎[${curNames.join('/')}]`
+          `技能面未落地×${landN} 取证：${curName} 目标[${targetNames.join('/')}] 引擎[${curNames.join('/')}]`
             + `（curIdx=${curIdx} 协议出战=${truthActive || '-'}；写入成功但引擎面未换——疑似写入被别路回灌或下标错位，留证待引擎侧定位）`,
         );
       }
@@ -6094,12 +6131,15 @@ function probeFieldMisalignment(field: BattleFieldRecognitionResult): void {
   }
   const evidence = resolveMisalignEvidence(visionEvidence, protocolEvidence);
   const next = nextMisalignProbe(
-    { streak: misalignStreak, recoverStreak: misalignRecoverStreak, degraded: engineMisaligned },
+    { streak: misalignStreak, recoverStreak: misalignRecoverStreak, degraded: visualMisaligned },
     evidence,
   );
   misalignStreak = next.state.streak;
   misalignRecoverStreak = next.state.recoverStreak;
-  engineMisaligned = next.state.degraded;
+  // ADR-459 P0-1：视觉探针只拥有 `visualMisaligned`；`engineMisaligned` 是派生量
+  // （视觉 ∪ Rust 收束点结论），不得在此直接写。
+  visualMisaligned = next.state.degraded;
+  recomputeEngineMisaligned();
   // M2 2-3（ADR-044 D3）：降级/回升同步到镜像 → 军师停发/恢复（内部等值守卫，幂等）
   // 2026-11-01：改经 syncAdviceDegraded 单点派生——错位恢复不得把「技能面未落地」的停发一起清掉。
   syncAdviceDegraded();
@@ -7396,7 +7436,6 @@ async function ensureEngineSessionInner(field: StarterFieldEvidence): Promise<vo
     engineActive = !snap.finished;
     // 新引擎会话 = 新错位基线（批10B-6 探针状态复位；含 P0-5 回升连击）
     misalignStreak = 0;
-    engineMisaligned = false;
     misalignRecoverStreak = 0;
     resetDesyncAndSilenceGuards();
     // 新引擎会话 = 新技能面基线（2026-11-01：上一局的「未落地」不得带进新局）
@@ -7700,6 +7739,38 @@ async function syncEngineSkillsFromProtocolPool(source: string): Promise<void> {
 }
 
 /**
+ * ADR-459 P0-1：消费 Rust 失同步守卫的收束点结论（**唯一写者** `rustDesyncDegraded`）。
+ *
+ * 旧实现由前端 A2 守卫自己判降级且不可恢复；现在降级/恢复都只见 Rust 的
+ * `degraded`（连续 2 次回容忍带自动恢复），前端只负责合成展示态与留痕。
+ */
+function applyDesyncVerdict(
+  d: {
+    level: string;
+    reason: string;
+    engineTurn: number;
+    protocolRound: number;
+    delta: number;
+    healAttempts: number;
+    degraded: boolean;
+  } | null,
+): void {
+  if (!d) return;
+  const prev = rustDesyncDegraded;
+  rustDesyncDegraded = nextRustDesyncDegraded(prev, d);
+  if (rustDesyncDegraded === prev) return;
+  recomputeEngineMisaligned();
+  syncAdviceDegraded();
+  notifyState();
+  diagLog(
+    'auto',
+    rustDesyncDegraded
+      ? `失同步守卫降级：level=${d.level} 引擎=${d.engineTurn} 协议=${d.protocolRound} Δ=${d.delta} 自愈=${d.healAttempts} ⇒ 本决策点军师停发（下个收束点继续对账，可恢复）`
+      : `失同步守卫恢复：level=${d.level} 引擎=${d.engineTurn} 协议=${d.protocolRound} Δ=${d.delta} ⇒ 军师恢复判定`,
+  );
+}
+
+/**
  * ★ 2026-12-02：回合收束点失同步对账（每回合**一次**，在全部步进结束后调用）。
  *
  * 入参取 `getProtocolTruth().roundNo`（最后已收束回合，刚由 round_assembly 写入）；
@@ -7710,7 +7781,8 @@ function observeDesyncAtClose(round: number): void {
   if (!engineActive || round <= 0) return;
   try {
     const d = battleDesyncObserve(round, Math.round(Date.now() * 1000));
-    if (d && d.level !== 'ok') {
+    applyDesyncVerdict(d);
+    if (d && (d.level !== 'ok' || d.reason)) {
       diagLog(
         'auto',
         `失同步对账：level=${d.level} 引擎=${d.engineTurn} 协议=${d.protocolRound} Δ=${d.delta} 自愈=${d.healAttempts}${d.degraded ? ' 已降级' : ''}`,
@@ -7751,7 +7823,8 @@ function driveEngineFromClosedRound(info: RoundCloseInfo): void {
         const frozenRound = getProtocolTruth().roundNo;
         if (frozenRound > 0) {
           const d = battleDesyncObserve(frozenRound, Math.round(Date.now() * 1000));
-          if (d && d.level !== 'ok') {
+          applyDesyncVerdict(d);
+          if (d && (d.level !== 'ok' || d.reason)) {
             diagLog(
               'auto',
               `失同步对账（引擎冻结）：level=${d.level} 引擎=${d.engineTurn} 协议=${d.protocolRound} Δ=${d.delta} 自愈=${d.healAttempts}${d.degraded ? ' 已降级' : ''}`,
@@ -8797,13 +8870,13 @@ export function resetSharedEngineSession(): void {
   engineActive = false;
   engineSnapshot = null;
   misalignStreak = 0;
-  engineMisaligned = false;
   misalignRecoverStreak = 0;
   resetDesyncAndSilenceGuards();
   skillFaceStale = false;
   skillFaceUncalibrated = false;
   visualFaceConfirmed = null;
   lastSkillFaceStaleLogged = '';
+  lastAdviceAuditKey = '';
   syncAdviceDegraded();
 }
 

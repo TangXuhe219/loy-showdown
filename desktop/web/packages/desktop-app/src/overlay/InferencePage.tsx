@@ -39,6 +39,7 @@ import { petAvatarUrlByDisplayName } from '@web/data/petCatalog';
 // ADR-456 P0：本回合结算合成（纯函数；公式/每层伤害来自 Rust 结算 DTO）
 import { combineSettlement, type StatusSettlementView } from '../lib/statusSettlement';
 import { parseSkillStatusDelta, statusDeltaForView } from '../lib/skillStatusDelta';
+import { statusIconUrl } from '@web/core/statusIcons';
 
 /**
  * 技能图标（2026-11-12 局4）：webp（Web 产物）→ png（桌面包内只有 png）→ 首字兜底。
@@ -85,6 +86,7 @@ import type {
   RandomSkillView,
   SkillBoardView,
   SkillCell,
+  SkillCellDamage,
 } from '../overlay/pageModel';
 // ADR-367：类别归一 / 伤害展示口径（纯函数单点，可单测）
 // ADR-377 G27-6：是否有预估的判据单点（hasSkillDamage）+ 愿力格追加（appendWishStrikeCell）
@@ -381,14 +383,15 @@ function SettlementStrip({
   hasTarget: boolean;
 }) {
   if (!hasTarget) return null;
+  // 阵亡优先于「场下」：出战宠刚死时 onField 可能已转 false，不能读成替补。
+  if (settlement?.fainted) {
+    return <div className="ip-settle ip-settle-empty" data-testid={`settle_${side}`}>已阵亡</div>;
+  }
   if (!targetOnField) {
-    return <div className="ip-settle ip-settle-empty" data-testid={`settle_${side}`}>场下目标：不参与本回合结算</div>;
+    return <div className="ip-settle ip-settle-empty" data-testid={`settle_${side}`}>场下：不参与本回合结算</div>;
   }
   if (!settlement) {
     return <div className="ip-settle ip-settle-empty" data-testid={`settle_${side}`}>本回合结算不可用</div>;
-  }
-  if (settlement.fainted) {
-    return <div className="ip-settle ip-settle-empty" data-testid={`settle_${side}`}>目标已阵亡</div>;
   }
   const kindLabel: Record<string, string> = {
     poisonMark: '毒印', poison: '中毒', burn: '灼烧', parasite: '寄生',
@@ -409,7 +412,7 @@ function SettlementStrip({
           : '';
   // 假设只进 title（悬停）；常驻不出现这行字（用户 2026-12-04 口径）。
   const title = [
-    '假设目标本回合不下场（不换人/不回复）',
+    '假设这只本回合不下场（不换人/不回复）',
     settlement.weather === 'Snow' ? '雪天+2在回合末冻毙检查前' : '',
     '免疫只拦新施加，不清除已有层数',
     ...settlement.assumptions,
@@ -417,6 +420,7 @@ function SettlementStrip({
   return (
     <div className={`ip-settle ${side}`} data-testid={`settle_${side}`} title={title}>
       <div className="ip-settle-line">
+        <span className={`ip-settle-side ${side}`}>{side === 'my' ? '我方' : '敌方'}</span>
         <span className="ip-settle-hp">
           HP {settlement.hp}/{settlement.maxHp}
         </span>
@@ -495,11 +499,34 @@ function SkillTile({
   // 只有百分比无绝对值；旧 `typical>0` 会把整格退回「—」）。
   // ★ ADR-404 B（用户口径 2026-11-24 调整）：有应对成功值 ⇒ **默认呈现应对值**（威胁按保守
   // 算），未应对值悬停 / 键盘聚焦才切换。旧口径默认未应对，且应对值在页模型里没有出口。
-  const hasDamage = hasSkillDamage(dmg);
-  const counterView = hasDamage ? counterDamageOf(dmg) : undefined;
-  const dmgView = hasDamage ? (counterView ?? dmg) : null;
-  const dmgText = hasDamage && dmgView ? formatSkillDamage(dmgView, direction) : null;
-  const baseText = hasDamage && counterView ? formatSkillDamage(dmg, direction) : null;
+  // ADR-457：0 直伤攻击技只要带星陨构成，同样按「有伤害」进入构成块。
+  const dmgStarfall = (dmg as SkillCellDamage | undefined)?.starfall;
+  const hasBaseDamage = hasSkillDamage(dmg);
+  const counterView = hasBaseDamage ? counterDamageOf(dmg) : undefined;
+  const dmgView = hasBaseDamage ? (counterView ?? dmg) : null;
+  const dmgText = hasBaseDamage && dmgView ? formatSkillDamage(dmgView, direction) : null;
+  const baseText = hasBaseDamage && counterView ? formatSkillDamage(dmg, direction) : null;
+  /**
+   * ADR-457：星陨构成块跟随当前直伤视图——应对视图用引擎返回的 counterStarfall，
+   * 未应对视图用普通 starfall；两者都不拿另一分支的数字冒充。
+   */
+  const starfall = counterView?.starfall ?? dmgStarfall;
+  const useStarfallBlock = !!starfall && !cell.collapsed;
+  const settlementTick = settlement?.tickTotal ?? 0;
+  const starfallRequired = starfall?.requiredLayers ?? null;
+  const starfallReady = !!starfall
+    && (starfall.lethal
+      || (starfallRequired != null && starfall.totalStacks >= starfallRequired));
+  const starfallIcon = statusIconUrl('mark_xingyunyinji.png');
+  const starfallTitle = starfall
+    ? `｜预计伤害：直伤 ${dmgView?.typical ?? 0} + 星陨 ${starfall.damage}${
+        settlementTick > 0 ? ` + 结算 ${settlementTick}` : ''
+      } = ${starfall.combinedDamage}（${starfall.combinedPct.toFixed(1)}% 当前 HP）${
+        starfall.lethal ? '；可击杀' : ''
+      }；所需 ${starfallRequired ?? '>99'} 层，当前 ${starfall.totalStacks} 层${
+        starfall.extraStacks > 0 ? `（含特性额外 ${starfall.extraStacks} 层）` : ''
+      }`
+    : '';
   // ADR-456 P0：本次施放新增异常（图鉴文案估算；应对视图跟随技能格默认视图）。
   const delta = cell.statusDelta ? statusDeltaForView(cell.statusDelta, !!counterView) : null;
   // 只有「直伤」或「本次新增」至少一项时才合成斩杀；纯存量 tick 交给常驻结算区，
@@ -508,9 +535,6 @@ function SkillTile({
     ? combineSettlement(settlement, dmgView?.typical ?? 0, delta)
     : null;
   const isLethal = combined ? combined.lethal != null : !!(dmgView && dmgView.pct >= 100);
-  const lethalCause = combined?.lethal ?? (isLethal ? 'direct' : null);
-  const lethalSuffix =
-    lethalCause === 'settlement' ? '·结算' : lethalCause === 'freeze' ? '·冻结' : '';
   const deltaParts = delta
     ? [
         delta.poison ? `毒+${delta.poison}` : '',
@@ -551,7 +575,7 @@ function SkillTile({
   return (
     <button
       type="button"
-      className={`ip-tile${selected ? ' sel' : ''}${cell.collapsed ? ' ip-tile-collapsed' : ''}${srcKind === 'ref' ? ' ip-tile-ref' : ''}${cell.cooldown ? ' ip-tile-cd' : ''}`}
+      className={`ip-tile${selected ? ' sel' : ''}${cell.collapsed ? ' ip-tile-collapsed' : ''}${srcKind === 'ref' ? ' ip-tile-ref' : ''}${cell.cooldown ? ' ip-tile-cd' : ''}${useStarfallBlock ? ' ip-tile-starfall' : ''}`}
       onClick={onClick}
       aria-pressed={selected}
       data-testid={`infer_skill_${cell.key}`}
@@ -566,7 +590,7 @@ function SkillTile({
         devotionBonus
           ? `｜奉献加成${devotionBonusDetail ? ` ${devotionBonusDetail}` : ''}（伤害预估已含）`
           : ''
-      }${settleTitle}`}
+      }${useStarfallBlock ? starfallTitle : settleTitle}`}
     >
       <span className="ip-tile-icon">
         <SkillIcon name={cell.iconKey || cell.name} type={cell.type} isWishStrike={cell.isWishStrike} />
@@ -619,6 +643,44 @@ function SkillTile({
           </span>
         )}
       </span>
+      {useStarfallBlock && starfall ? (
+        <>
+          <span
+            className={`ip-sfd${starfall.lethal ? ' lethal' : ''}`}
+            data-testid="infer_starfall_expr"
+          >
+            {starfall.lethal && <span className="ip-sfd-ko">KO</span>}
+            <span className="ip-sfd-label">预计伤害</span>
+            <span className="ip-sfd-expr">
+              <b>{dmgView?.typical ?? 0}</b>
+              <i>+</i>
+              <b className="ip-sfd-star">{starfall.damage}</b>
+              {settlementTick > 0 && (
+                <>
+                  <i>+</i>
+                  <b className="ip-sfd-dot">{settlementTick}</b>
+                </>
+              )}
+            </span>
+            <span className="ip-sfd-pct">{starfall.combinedPct.toFixed(1)}%</span>
+          </span>
+          <span
+            className={`ip-sfr${starfallReady ? ' ready' : ''}`}
+            data-testid="infer_starfall_req"
+            title={starfallTitle}
+          >
+            {starfallIcon ? (
+              <img src={starfallIcon} alt="星陨印记" />
+            ) : (
+              <span className="ip-sfr-star" aria-hidden="true">★</span>
+            )}
+            <span className="ip-sfr-num">
+              {starfall.totalStacks}/{starfallRequired ?? '>99'}
+              <span>层</span>
+            </span>
+          </span>
+        </>
+      ) : (
       <span className={`ip-tile-dmg${dmgToneClass}`}>
         {cell.collapsed ? (
           <b>…</b>
@@ -628,11 +690,6 @@ function SkillTile({
               <span className="ip-tile-view ip-tile-view-counter">
                 <b>
                   {dmgText.main}
-                  {isLethal && (
-                    <span className={`ip-lethal-pill ${direction}`} title={combined ? `致死原因：${lethalCause === 'settlement' ? '回合末结算' : lethalCause === 'freeze' ? '冻结死线' : '直伤'}` : undefined}>
-                      {direction === 'my' ? '斩杀' : '致死'}{lethalSuffix}
-                    </span>
-                  )}
                 </b>
                 <i>
                   应对{dmgText.sub ? ` · ${dmgText.sub}` : ''}
@@ -648,11 +705,6 @@ function SkillTile({
             <>
               <b>
                 {dmgText.main}
-                {isLethal && (
-                  <span className={`ip-lethal-pill ${direction}`} title={combined ? `致死原因：${lethalCause === 'settlement' ? '回合末结算' : lethalCause === 'freeze' ? '冻结死线' : '直伤'}` : undefined}>
-                    {direction === 'my' ? '斩杀' : '致死'}{lethalSuffix}
-                  </span>
-                )}
               </b>
               {(dmgText.sub || (combined && combined.tickTotal > 0)) && (
                 <i>
@@ -670,11 +722,6 @@ function SkillTile({
           <>
             <b>
               +结算 {combined.tickTotal}
-              {isLethal && (
-                <span className={`ip-lethal-pill ${direction}`} title={combined ? `致死原因：${lethalCause === 'settlement' ? '回合末结算' : lethalCause === 'freeze' ? '冻结死线' : '直伤'}` : undefined}>
-                  {direction === 'my' ? '斩杀' : '致死'}{lethalSuffix}
-                </span>
-              )}
             </b>
             {cell.statusEffectText && <i>{cell.statusEffectText}</i>}
           </>
@@ -691,6 +738,7 @@ function SkillTile({
           </>
         )}
       </span>
+      )}
     </button>
   );
 }
@@ -1086,10 +1134,20 @@ export default function InferencePage(props: InferencePageProps) {
         })();
       // ★ ADR-404 B：替补行同样带应对值（`benchRowDamage` 与实时预览同一判据）。
       // ★ 2026-11-26：选中对预估（selAligned）是三路里唯一「按当前选中的攻守双方算」的来源，优先。
-      const truthPreview =
-        (selAligned && selRow ? selectionRowDamage(selRow) : undefined)
-        ?? live
-        ?? (benchRow ? benchRowDamage(benchRow) : undefined);
+      const selectedPreview = selAligned && selRow ? selectionRowDamage(selRow) : undefined;
+      const benchPreview = benchRow ? benchRowDamage(benchRow) : undefined;
+      const truthPreview = selectedPreview ?? live ?? benchPreview;
+      // ADR-457：星陨构成只在**直伤取自当前出战对的引擎预览行**时挂载；选中替补/换人
+      // 预估是另一组攻守，层数/构成不可挪用（错数字比没数字更贵）。
+      // ADR-457：星陨构成已由主窗镜像写入 `SkillCell.damage.starfall`（preview v2 行）；
+      // 只在直伤确实取自当前出战对的引擎预览时才消费，选中替补/换人预估不挪用。
+      // 受方必须是**当前出战**那只（选中替补时 `live` 仍是场上对的旧预估，不能挪用）。
+      const targetIsActive = side === 'my'
+        ? activeEnemySlot >= 0 && effEnemySlot === activeEnemySlot
+        : activeMySlot >= 0 && effMySlot === activeMySlot;
+      const truthFromLive =
+        targetIsActive && !selectedPreview && live !== undefined && truthPreview === live;
+      const starfall = truthFromLive ? live?.starfall ?? null : null;
       // ★ ADR-423 P0.5：真值预估缺席 ⇒ 用薄预估（Rust `battle_quick_damage`）兜底，
       // 并**必须**标「估算」+ 假设（它不是引擎真值，不进决策链）。
       const quickSlot = (side === 'my' ? model.mySide.quickDamage : model.enemySide.quickDamage)?.[
@@ -1103,7 +1161,9 @@ export default function InferencePage(props: InferencePageProps) {
       const usedQuick = !hasSkillDamage(truthPreview) && !!quickPreview;
       const preview = hasSkillDamage(truthPreview) ? truthPreview : quickPreview;
       // ADR-377 G27-6：判据单点（有百分比也算；两者都缺才不显示）。
-      const dmg = hasSkillDamage(preview) ? preview : undefined;
+      const dmg = hasSkillDamage(preview)
+        ? { ...preview, ...(starfall ? { starfall } : {}) }
+        : undefined;
       const power = typeof r.effectivePower === 'number' && r.effectivePower > 0 ? r.effectivePower : undefined;
       // ★ ADR-367：类别归一（单点纯函数）；引擎缺失时按名查技能目录；
       // 都查不到 = undefined（渲染「—」）。旧实现 ?? 'status' ⇒ 攻击技显「变化」。
@@ -1263,6 +1323,12 @@ export default function InferencePage(props: InferencePageProps) {
   // undefined。类型如实标可空，让 tsc 把所有无守卫解引用指出来（崩溃条 natureText 的根治）。
   const myPet: InferencePet | undefined = model.mySide.pets[effMySlot] ?? model.mySide.pets[0];
   const enemyPet: InferencePet | undefined = model.enemySide.pets[effEnemySlot] ?? model.enemySide.pets[0];
+  /**
+   * ADR-457：顶部状态行按**出战宠**归属（不是选中宠）——用户 2026-12-04 拍板
+   * 「状态跟持有方」；选中场下宠时不能把场下状态冒充场上。
+   */
+  const activeMyPet = activeMySlot >= 0 ? model.mySide.pets[activeMySlot] : undefined;
+  const activeEnemyPet = activeEnemySlot >= 0 ? model.enemySide.pets[activeEnemySlot] : undefined;
 
   const onSkillClick = useCallback(
     async (cell: SkillCell, el: HTMLElement) => {
@@ -1452,6 +1518,23 @@ export default function InferencePage(props: InferencePageProps) {
           </div>
         </div>
 
+        {/* ADR-457：状态行按持有方（我方/敌方）各一条，放头像下；
+            不再挂在攻击列下（旧实现把敌方中毒显示在我方列，用户 2026-12-04 实报）。 */}
+        <div className="ip-statusrow" data-testid="infer_status_row">
+          <SettlementStrip
+            side="my"
+            settlement={model.statusSettlement?.my ?? null}
+            targetOnField={!!activeMyPet?.onField && !activeMyPet?.fainted}
+            hasTarget={!!activeMyPet}
+          />
+          <SettlementStrip
+            side="enemy"
+            settlement={model.statusSettlement?.enemy ?? null}
+            targetOnField={!!activeEnemyPet?.onField && !activeEnemyPet?.fainted}
+            hasTarget={!!activeEnemyPet}
+          />
+        </div>
+
         {/* 语义行①：单宠性格/特性（仅显已确定非空项，未定不占位） */}
         {hasAnyCfg && (
           <div className="ip-cfgs" data-testid="infer_cfg_strip">
@@ -1528,12 +1611,6 @@ export default function InferencePage(props: InferencePageProps) {
                   {side === 'my' ? '占敌HP%' : '对己伤害'}
                 </span>
               </div>
-              <SettlementStrip
-                side={side}
-                settlement={settlementForTiles}
-                targetOnField={targetOnField}
-                hasTarget={!!defPet}
-              />
               <div className="ip-grid dual" data-testid={`infer_grid_${side}`}>
                 {cells.slice(0, 7).map((cell, i) => {
                   const devotion = devotionBonusFor(side, cell);

@@ -214,7 +214,12 @@ struct SharedParse {
     /// 最近一条 `0x131a` 回合观测（值级去重 + `lineup_whitelist` 携带；新对局换钥即清）。
     last_turn: Option<u32>,
     /// `0x131a` 命中总数（提取成功、去重前；对账用）。
+    /// 0x131a 回合帧到达总数（跨帧/跨局累积；`turn_reconciliation` 诊断口径）。
     turn_hits_total: u64,
+    /// ADR-459 D4：**本局**回合帧计数（能力矩阵 `turn_frames` 输入；0x3bc 归零）。
+    /// 与 [`Self::turn_hits_total`] 分开：后者是跨局对账诊断，清零会让「命中/产出」
+    /// 比值跨局失真，故不复用它当本局口径。
+    cap_turn_frames: u32,
     /// 回合观测事件产出数（值级去重后；诊断用）。
     turn_obs_emitted: u64,
     /// 最近一条 `0x3bc` 我方白名单 JSON（内容级去重；新对局换钥即清）。
@@ -400,6 +405,7 @@ impl ProtocolPipeline {
                 lineup_emitted: 0,
                 last_turn: None,
                 turn_hits_total: 0,
+                cap_turn_frames: 0,
                 turn_obs_emitted: 0,
                 starter_last_json: None,
                 starter_last_at_usec: None,
@@ -698,7 +704,7 @@ impl ProtocolPipeline {
             supply_present: s.supply_seen,
             // 局中唯一可用的模式正证：PVE 野怪（PVP 恒空，ADR-288 §八）。
             wild_present: !s.wild_units.is_empty(),
-            turn_frames: u32::try_from(s.turn_hits_total).unwrap_or(u32::MAX),
+            turn_frames: s.cap_turn_frames,
             perform_frames: u32::try_from(s.perform_family_frames).unwrap_or(u32::MAX),
             settle_seen: s.settle_seen,
             elapsed_ms,
@@ -1994,6 +2000,8 @@ fn process_turn(
         return; // 走查未得：不猜不发（L1-019；对账口径 = 提取成功才计 hit）
     };
     shared.turn_hits_total += 1;
+    // ADR-459 D4：本局回合帧计数（能力矩阵输入；跨局在 0x3bc 归零）。
+    shared.cap_turn_frames = shared.cap_turn_frames.saturating_add(1);
     if let Some(flow_key) = flow_key {
         shared.note_flow_hit(flow_key, FlowHitKind::Turn);
     }
@@ -2218,6 +2226,12 @@ fn process_starter(
         shared.damage_ledger.clear();
         super::store_damage_ledger_cache(String::new());
         shared.perform_family_frames = 0;
+        // ADR-459 D4：**本局**回合帧计数按局复位——能力矩阵拿它当「本局回合帧数」
+        // （`capability_json` 的 `turn_frames`），跨局不清会让新局开局即被上一局帧数
+        // 判成 `TurnStreamActive`（军师误放行）；反之上一局有帧、本局无流时也会按旧窗口
+        // 判 `StreamStalled`。跨局对账诊断 `turn_hits_total` 不复位（它与
+        // `turn_obs_emitted` 同口径）。`ledger_last_turn_at_usec` 已由换账本分支复位。
+        shared.cap_turn_frames = 0;
         shared.preplay_hits_total = 0;
         shared.pvp_perform_hits_total = 0;
         shared.supply_seen = false;
@@ -3551,6 +3565,7 @@ mod tests {
         let out = pipeline.ingest(&[seg1]);
         assert_eq!(out.len(), 1, "第一局 turn=1 应产出");
         assert_eq!(out[0].turn_hint, Some(1));
+        assert_eq!(pipeline.shared.cap_turn_frames, 1, "第一局本局回合帧计数");
 
         // ── 第二局（同钥、同名单、不重启）：0x3bc 间隔 >10min 兜底 ⇒ 判新局纪元 ──
         // （单测无账本 ⇒ ledger_closed 恒 false，走「异常退出超 10min 允许新局」分支——
@@ -3559,6 +3574,12 @@ mod tests {
         seq_next += starter2.payload.len() as u32;
         let out = pipeline.ingest(&[starter2]);
         assert_eq!(out.len(), 1, "同内容但跨局（>10min）的 0x3bc 应按新对局处理");
+        // ★ ADR-459 D4：能力矩阵拿 `cap_turn_frames` 当「本局回合帧数」——0x3bc 必须归零，
+        // 否则新局开局即被上一局帧数判成 turn_stream_active（军师误放行）。
+        assert_eq!(
+            pipeline.shared.cap_turn_frames, 0,
+            "新局 0x3bc 后本局回合帧计数必须归零"
+        );
         // 回归点②：新局首发载荷不得携带上一局末值 turn_hint=1（旧实现此处 = Some(1)）。
         assert_eq!(
             out[0].turn_hint,
@@ -3573,6 +3594,7 @@ mod tests {
         assert_eq!(out.len(), 1, "跨局同号 turn=1 不得被上一局末值吞掉");
         assert_eq!(out[0].kind, ProtocolFeedKind::TurnObservation);
         assert_eq!(out[0].turn_hint, Some(1));
+        assert_eq!(pipeline.shared.cap_turn_frames, 1, "新局重新起算，不带上一局帧数");
         assert_eq!(
             pipeline.turn_reconciliation(),
             (2, 2),
@@ -4078,7 +4100,7 @@ mod tests {
         assert_eq!(advisor["status"], "conditional", "无流 ⇒ 条件可用（门槛仍关闭）");
 
         // 有回合流（正常 PVP）⇒ 军师/预估放行。
-        pipeline.shared.turn_hits_total = 5;
+        pipeline.shared.cap_turn_frames = 5;
         pipeline.shared.perform_family_frames = 9;
         pipeline.shared.ledger_last_turn_at_usec = Some(1_000_000 + 119_000_000);
         let json = pipeline.capability_json(Some(1_000_000 + 120_000_000));
