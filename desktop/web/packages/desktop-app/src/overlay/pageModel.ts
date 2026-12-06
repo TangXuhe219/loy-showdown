@@ -699,6 +699,12 @@ export interface AdvisorPageModel {
    * 正常军师页。
    */
   blocked?: { conclusion: string } | null;
+  /**
+   * ADR-460 D4：主卡胜率位文本——推荐动作的可展示胜率（`62%`），或搜索进度
+   * （`推演中（N 次）` / `—（样本不足 N 次）`）。可展示性与充分性由 Rust 判定，浮窗只显示。
+   * 缺省 = 无推荐（停发 / 尚未出建议）。
+   */
+  rateText?: string;
 }
 
 // ── ADR-377 G27-6：技能格「号位板行 + 决策期愿力格」组合（纯函数，可单测） ──────────

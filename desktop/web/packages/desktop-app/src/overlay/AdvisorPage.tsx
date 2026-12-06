@@ -1,6 +1,7 @@
 // @theme-fixed: 浮窗 HUD 固定深色视觉语境（压在游戏画面上，独立于应用主题；ADR-274 §3.3 overlay 组）
 import React, { useState } from 'react';
 import type { AdvisorActionRow, AdvisorPageModel } from './pageModel';
+import { adviceRateText, adviceSampleLabel } from '../lib/assistantAdviceBlocks';
 import './advisorPage.css';
 
 /**
@@ -57,8 +58,14 @@ export function AdvisorPage(props: AdvisorPageProps): React.ReactElement {
       {/* 顶置推荐主卡：1 秒扫清本回合首要动作 + 指挥/分析/战前轻量切换 */}
       <div className="ad-hero" data-testid="advisor_conclusion">
         <span className="ad-hero-act">{heroHeadline}</span>
-        {!model.blocked && topAction?.winRate != null && (
-          <span className="ad-hero-rate">{(topAction.winRate * 100).toFixed(0)}%</span>
+        {/* ADR-460 D4：胜率位 = 推荐动作的可展示胜率；样本不足 / 后台推演中时如实显示进度，不显示占位百分比。 */}
+        {!model.blocked && topAction && model.rateText && (
+          <span
+            className={`ad-hero-rate${topAction.winRate == null ? ' dim' : ''}`}
+            data-testid="advisor_hero_rate"
+          >
+            {model.rateText}
+          </span>
         )}
         <div className="ad-hero-r">
           <div className="ad-modes">
@@ -191,9 +198,19 @@ function ActionColumn(props: {
         <div className="ad-row" key={row.actionId} data-testid={`advisor_row_${props.side}_${row.actionId}`}>
           <span className="ad-label" title={row.actionId}>{row.label}</span>
           {row.winRate != null ? (
-            <span className="ad-rate">{(row.winRate * 100).toFixed(0)}%</span>
+            <span
+              className="ad-rate"
+              title={row.visits != null ? `${row.visits} 次模拟` : undefined}
+            >
+              {(row.winRate * 100).toFixed(0)}%
+            </span>
           ) : row.probability != null ? (
             <span className="ad-rate dim">{(row.probability * 100).toFixed(0)}%</span>
+          ) : row.visits != null ? (
+            // ADR-460 D4.1：样本不足的动作显示访问次数、不显示百分比（可展示性由 Rust 判定）。
+            <span className="ad-rate dim" title="样本不足，暂不显示胜率">
+              {row.visits} 次
+            </span>
           ) : null}
           {props.showDelta && row.deltaVsBaseline != null && (
             <span className={`ad-delta ${row.deltaVsBaseline >= 0 ? 'up' : 'down'}`}>
@@ -270,7 +287,26 @@ export function buildAdvisorPageModel(input: {
     /** 2026-11-01：可空——模型未区分时降级为「—」（不再显示恒 100%）。 */
     myWinRate: number | null;
     myWinRateDelta: number | null;
-    actionValues: Array<{ name: string; winRate: number | null; delta: number | null }>;
+    actionValues: Array<{
+      name: string;
+      winRate: number | null;
+      delta: number | null;
+      actionId: string | null;
+      visits: number | null;
+      sufficiency: 'insufficient' | 'normal' | 'high_confidence' | null;
+    }>;
+    /** ADR-460 D4：Rust 呈现判定字段（可选 = 旧装配端缺省；与 OverlayAdvice 同类型）。 */
+    bestActionId?: string | null;
+    bestActionLabel?: string;
+    searchStatus?: 'running' | 'finished';
+    sufficiency?: 'insufficient' | 'sufficient' | 'converged' | null;
+    recommendationReady?: boolean;
+    simulations?: number | null;
+    rootVisits?: number | null;
+    tieBreakApplied?: boolean;
+    tieBreakNote?: string | null;
+    minVisitsForRate?: number | null;
+    sufficientSims?: number | null;
     /** ADR-206 D4：展示名 → action_id（旧载荷缺省 = 回落 name 前缀）。 */
     actionIds?: Record<string, string>;
     alternatives: Array<{ name: string; winRate: number | null }>;
@@ -324,28 +360,41 @@ export function buildAdvisorPageModel(input: {
    * （`summary` 由引擎/停发载荷给出，如「引擎与协议回合失同步…本局军师停发」）。
    */
   const unavailable = a.state === 'unavailable';
-  const myRows: AdvisorActionRow[] = (!unavailable && a.actionValues.length > 0
+  const mappedRows: AdvisorActionRow[] = (!unavailable && a.actionValues.length > 0
     ? a.actionValues.map((v) => ({
-        // 主键 = action_id（引擎 action_ids 映射；明/暗与共鸣组合展示名会撞名）。
+        // 主键 = action_id（Rust 行级 action_id 优先；再回落引擎 action_ids 映射）。
         // 旧引擎产物缺表 → `name:` 前缀回落，避免与 E4 的 action_id 空间混用。
-        actionId: a.actionIds?.[v.name] ?? `name:${v.name}`,
+        actionId: v.actionId ?? a.actionIds?.[v.name] ?? `name:${v.name}`,
         label: v.name,
         winRate: v.winRate,
         deltaVsBaseline: v.delta ?? undefined,
+        visits: v.visits ?? undefined,
         estimated: false,
       }))
     : !unavailable && a.bestAction
       ? [
           {
-            actionId: a.actionIds?.[a.bestAction] ?? `name:${a.bestAction}`,
-            label: a.bestAction,
+            actionId:
+              a.bestActionId ??
+              a.actionIds?.[a.bestAction] ??
+              `name:${a.bestAction}`,
+            label: a.bestActionLabel || a.bestAction,
             winRate: a.myWinRate,
             deltaVsBaseline: a.myWinRateDelta ?? undefined,
             estimated: false,
           },
         ]
       : []
-  ).sort((x, y) => (y.winRate ?? 0) - (x.winRate ?? 0));
+  );
+  // ADR-460 D4.3：平局裁决可能让「推荐动作」不是动作表第一行（最高 Q 是换人时改选同档
+  // 非换人）。主卡标题取第一行，所以把推荐行置顶；其余行保持 Rust 给出的 Q 降序，不重排。
+  const recommendedIdx = a.bestActionId
+    ? mappedRows.findIndex((r) => r.actionId === a.bestActionId)
+    : -1;
+  const myRows: AdvisorActionRow[] =
+    recommendedIdx > 0
+      ? [mappedRows[recommendedIdx], ...mappedRows.filter((_, i) => i !== recommendedIdx)]
+      : mappedRows;
 
   const e4 = input.enemyActionValues;
   const enemyRows: AdvisorActionRow[] = e4
@@ -358,20 +407,31 @@ export function buildAdvisorPageModel(input: {
       }))
     : [];
 
+  // 推荐动作的胜率 / 进度文本：百分比 / 推演中（N 次） / —（样本不足 N 次）（Rust 判定驱动）。
+  const rateText = adviceRateText(a);
   const conclusion =
     a.state === 'unavailable'
       // ★ ADR-459 D5：停发必须给**真实原因**（引擎载荷 summary 优先；其次按机读 reason
       // 映射；都缺才用等待类兜底）。旧实现恒写「会话未就绪或已终局」把五因压成一句。
       ? (a.summary || adviceUnavailableText(a))
       : a.bestAction
-        ? `本回合：${a.bestAction}（胜率 ${a.myWinRate == null ? '—（暂未校准）' : `${(a.myWinRate * 100).toFixed(0)}%`}${
+        ? `本回合：${a.bestActionLabel || a.bestAction}（胜率 ${rateText}${
             a.myWinRateDelta != null
               ? `，${a.myWinRateDelta >= 0 ? '+' : ''}${(a.myWinRateDelta * 100).toFixed(1)}pp`
               : ''
-          }，置信${confidenceTier(a.actionValues.length)}）`
+          }${a.myWinRate != null ? `，${adviceSampleLabel(a.sufficiency)}` : ''}${
+            a.tieBreakApplied ? `；${a.tieBreakNote || '平局改选非换人动作'}` : ''
+          }）`
         : '暂无引擎建议（等待本回合搜索完成）';
 
   const tendencies: AdvisorPageModel['briefing']['enemyTendencies'] = [];
+  // ADR-460 D4.3：平局改选生效时给一行说明（主卡动作 ≠ 价值表首行，不说明会被读成错位）。
+  if (a.tieBreakApplied) {
+    tendencies.push({
+      text: a.tieBreakNote || '平局改选非换人动作',
+      evidence: ['引擎：平局裁决'],
+    });
+  }
   if (a.enemyPrediction) {
     tendencies.push({ text: `预测：${a.enemyPrediction}`, evidence: ['模型输出：敌方动作概率'] });
   }
@@ -401,6 +461,8 @@ export function buildAdvisorPageModel(input: {
     },
     mode: 'command',
     explainAvailable: input.explainAvailable === true,
+    // ADR-460 D4：主卡胜率位的文本（百分比 / 推演中（N 次） / —（样本不足 N 次））。
+    ...(a.state === 'ok' && a.bestAction ? { rateText } : {}),
     ...(input.starterAnalysis !== undefined ? { starterAnalysis: input.starterAnalysis } : {}),
     // ★ ADR-423 D2：模式级停发——只留结论句，双列清空（我方/E4 敌方的胜率数字一律不渲染）。
     ...(input.blockedConclusion
@@ -411,11 +473,4 @@ export function buildAdvisorPageModel(input: {
         }
       : {}),
   };
-}
-
-/** 置信档：动作价值表为空 = 低（无搜索证据）；有表但样本少也标低（诚实标注）。 */
-function confidenceTier(actionCount: number): string {
-  if (actionCount >= 3) return '高';
-  if (actionCount >= 2) return '中';
-  return '低';
 }

@@ -15,6 +15,8 @@
  * 拼接完成（镜像 DTO 承载字符串，浮窗 AdvicePanel 为纯展示）。
  *
  * ✅ 符合 L1-003（语义单源 battle-ai）、L1-012（三端同名同义契约）、L2-011（解析不复刻）
+ * ADR-460 D4：动作可展示性 / 平局裁决 / 样本充分性均由 Rust（advisor_presentation.rs）
+ * 判定，本层只做字段映射，不再自判。
  */
 
 /** 浮窗④ AI 军师展示字段（镜像 DTO 契约；`degraded` 为 M2 2-3 新增）。 */
@@ -26,9 +28,9 @@ export interface OverlayAdvice {
   /** 推荐动作展示名（= my_recommendation.best_action，技能名/换上XX/仅共鸣）。 */
   bestAction: string;
   /**
-   * 我方推荐动作估算胜率（0~1；= my_recommendation.win_rate）。
-   * **null = 模型未区分（各动作胜率相同）⇒ 不计胜率**（2026-11-01 用户口径「胜率恒 100% 要修」：
-   * 搜索产物在无判别力时仍会给出 100%/0% 的假值，按 L1-019 一律降级为「—」）。
+   * 我方推荐动作估算胜率（0~1；= 推荐动作行的 `actions[].display_win_rate`）。
+   * **null = Rust 判定样本不足 / 不可展示**（`recommendation_ready === false` 或旧载荷缺值）
+   * ——不再兜底成 0（L1-019）。可展示性由 Rust 单点判定，TS 不自判。
    */
   myWinRate: number | null;
   /**
@@ -41,8 +43,27 @@ export interface OverlayAdvice {
    *  my_recommendation.alternatives 直取，对齐老 Flutter 悬浮助手呈现）。 */
   alternatives: Array<{ name: string; winRate: number | null }>;
   /** 2026-10-14「item3 做完整」：**全量**动作价值表（action_win_rates + 优势 Δ 联立；
-   *  无搜索证据时为空——不编值）。按胜率降序。 */
-  actionValues: Array<{ name: string; winRate: number | null; delta: number | null }>;
+   *  无搜索证据时为空——不编值）。新载荷（Rust `actions`）保持 Q 降序原样，TS 不重排。 */
+  actionValues: Array<{
+    name: string;
+    winRate: number | null;
+    delta: number | null;
+    actionId: string | null;
+    visits: number | null;
+    sufficiency: 'insufficient' | 'normal' | 'high_confidence' | null;
+  }>;
+  /** ADR-460 D4：以下均为 Rust 判定结果的映射，TS 不自判。 */
+  bestActionId: string | null;
+  bestActionLabel: string;
+  searchStatus: 'running' | 'finished';
+  sufficiency: 'insufficient' | 'sufficient' | 'converged' | null;
+  recommendationReady: boolean;
+  simulations: number | null;
+  rootVisits: number | null;
+  tieBreakApplied: boolean;
+  tieBreakNote: string | null;
+  minVisitsForRate: number | null;
+  sufficientSims: number | null;
   /** 展示名 → 动作主键（`action_id_for`）。ADR-206 D4：军师页主键必须用 action_id
    *  （明/暗分支与共鸣组合的展示名会撞名）；空/缺省 = 旧引擎产物（回落 `name:` 前缀）。 */
   actionIds: Record<string, string>;
@@ -100,8 +121,8 @@ export interface OverlayAdvice {
    */
   degradedReason: 'misalign' | 'skill_sync' | 'skill_uncalibrated' | null;
   /**
-   * 2026-11-01：**动作价值不可判别**（所有动作胜率相同，搜索模型未区分）——此时胜率一律
-   * 显示「—」并标注「暂未校准」，不再把 100%/0% 的平局产物当结论（实机「胜率恒 100%」）。
+   * ADR-460 D4：Rust 判定样本不足（`recommendation_ready === false`）⇒ 胜率不可展示。
+   * TS 不再自判「饱和 / 各动作胜率相同」，只映射该判定结果。
    */
   winRateUncalibrated: boolean;
 }
@@ -116,6 +137,17 @@ export function emptyAdvice(degraded = false): OverlayAdvice {
     myWinRateDelta: null,
     alternatives: [],
     actionValues: [],
+    bestActionId: null,
+    bestActionLabel: '',
+    searchStatus: 'finished',
+    sufficiency: null,
+    recommendationReady: false,
+    simulations: null,
+    rootVisits: null,
+    tieBreakApplied: false,
+    tieBreakNote: null,
+    minVisitsForRate: null,
+    sufficientSims: null,
     actionIds: {},
     longTermWinRate: null,
     state: 'unavailable',
@@ -172,6 +204,36 @@ export function mapSessionAdviceJson(raw: string | null | undefined): OverlayAdv
   out.decisionFingerprint =
     typeof my.state_fingerprint === 'string' ? my.state_fingerprint : null;
   out.bestAction = asString(my.best_action);
+  // ADR-460 D4：以下均为 Rust 判定结果的映射，TS 不自判（可展示性 / 平局 / 样本充分性）。
+  out.bestActionLabel = asString(my.best_action_label);
+  out.bestActionId =
+    typeof my.action_id === 'string' && my.action_id ? my.action_id : null;
+  out.searchStatus = my.search_status === 'running' ? 'running' : 'finished';
+  out.sufficiency =
+    my.sufficiency === 'insufficient' ||
+    my.sufficiency === 'sufficient' ||
+    my.sufficiency === 'converged'
+      ? my.sufficiency
+      : null;
+  out.recommendationReady = my.recommendation_ready === true;
+  out.simulations =
+    typeof my.simulations === 'number' && Number.isFinite(my.simulations)
+      ? my.simulations
+      : null;
+  out.rootVisits =
+    typeof my.root_visits === 'number' && Number.isFinite(my.root_visits)
+      ? my.root_visits
+      : null;
+  out.tieBreakApplied = my.tie_break_applied === true;
+  out.tieBreakNote = typeof my.tie_break_note === 'string' ? my.tie_break_note : null;
+  out.minVisitsForRate =
+    typeof my.min_visits_for_rate === 'number' && Number.isFinite(my.min_visits_for_rate)
+      ? my.min_visits_for_rate
+      : null;
+  out.sufficientSims =
+    typeof my.sufficient_sims === 'number' && Number.isFinite(my.sufficient_sims)
+      ? my.sufficient_sims
+      : null;
   out.myWinRate = typeof my.win_rate === 'number' && Number.isFinite(my.win_rate) ? my.win_rate : 0;
   // ADR-083 优势口径：Δ 表按动作名索引，推荐动作的 Δ = 表[best_action]；
   // 表缺失 / 键缺失 / 非数值 → null（浮窗不显示 Δ 标注）。
@@ -201,28 +263,71 @@ export function mapSessionAdviceJson(raw: string | null | undefined): OverlayAdv
       ) as Array<[string, string]>,
     );
   }
-  // 2026-10-14「item3 做完整」：全量动作价值表（action_win_rates 全键 + Δ 联立；胜率降序）。
-  const awr = my.action_win_rates;
-  if (awr && typeof awr === 'object' && !Array.isArray(awr)) {
-    const deltaMap =
-      deltas && typeof deltas === 'object' && !Array.isArray(deltas)
-        ? (deltas as Record<string, unknown>)
-        : null;
-    out.actionValues = Object.entries(awr as Record<string, unknown>)
-      .filter(([, v]) => typeof v === 'number' && Number.isFinite(v))
-      .map(([name, v]) => {
-        const d = deltaMap?.[name];
-        return {
-          name,
-          winRate: v as number,
-          delta: typeof d === 'number' && Number.isFinite(d) ? d : null,
-        };
-      })
-      .sort((a, b) => b.winRate - a.winRate);
+  // ADR-460 D4：Rust `actions` 非空 = 走搜索，逐动作判定已由 Rust 完成——直接映射，
+  // 保持 Rust 给的 Q 降序，不排序、不过滤；胜率只取 `display_win_rate`（可展示才非 null）。
+  const rawActions = my.actions;
+  const actionsPresent = Array.isArray(rawActions) && rawActions.length > 0;
+  if (actionsPresent) {
+    out.actionValues = (rawActions as Array<Record<string, unknown>>).map((row) => ({
+      name: asString(row.label),
+      actionId:
+        typeof row.action_id === 'string' && row.action_id ? row.action_id : null,
+      winRate:
+        typeof row.display_win_rate === 'number' && Number.isFinite(row.display_win_rate)
+          ? row.display_win_rate
+          : null,
+      delta: typeof row.delta === 'number' && Number.isFinite(row.delta) ? row.delta : null,
+      visits: typeof row.visits === 'number' && Number.isFinite(row.visits) ? row.visits : null,
+      sufficiency:
+        row.sufficiency === 'insufficient' ||
+        row.sufficiency === 'normal' ||
+        row.sufficiency === 'high_confidence'
+          ? row.sufficiency
+          : null,
+    }));
     out.state = 'ok';
-  } else if (out.bestAction) {
-    out.state = 'ok';
+    // 推荐行的胜率 / Δ 同源（action_id 命中）；找不到推荐行 ⇒ null（不编值）。
+    const bestRow = out.actionValues.find(
+      (row) => row.actionId != null && row.actionId === out.bestActionId,
+    );
+    out.myWinRate = bestRow?.winRate ?? null;
+    out.myWinRateDelta = bestRow?.delta ?? null;
+  } else {
+    // 旧引擎产物 / 规则兜底：沿用 action_win_rates 映射（行补三个 null 字段）。
+    const awr = my.action_win_rates;
+    if (awr && typeof awr === 'object' && !Array.isArray(awr)) {
+      const deltaMap =
+        deltas && typeof deltas === 'object' && !Array.isArray(deltas)
+          ? (deltas as Record<string, unknown>)
+          : null;
+      out.actionValues = Object.entries(awr as Record<string, unknown>)
+        .filter(([, v]) => typeof v === 'number' && Number.isFinite(v))
+        .map(([name, v]) => {
+          const d = deltaMap?.[name];
+          return {
+            name,
+            winRate: v as number,
+            delta: typeof d === 'number' && Number.isFinite(d) ? d : null,
+            actionId: null,
+            visits: null,
+            sufficiency: null,
+          };
+        })
+        .sort((a, b) => b.winRate - a.winRate);
+      out.state = 'ok';
+    } else if (out.bestAction) {
+      out.state = 'ok';
+    }
   }
+  // ADR-460 D4：`recommendation_ready` 是 Rust 的充分性判定，新载荷恒带该键；旧载荷没有
+  // 这项判定 ⇒ `winRateUncalibrated` 恒 false（保持旧行为）。
+  const hasReadiness = typeof my.recommendation_ready === 'boolean';
+  // 规则兜底不跑搜索：Rust 给的 `win_rate` 是占位值而非搜索结论 ⇒ 不可展示，不编百分比。
+  if (hasReadiness && !out.recommendationReady) {
+    out.myWinRate = null;
+    out.myWinRateDelta = null;
+  }
+  out.winRateUncalibrated = hasReadiness && out.state === 'ok' && !out.recommendationReady;
   const lt = my.long_term_win_rate;
   out.longTermWinRate = typeof lt === 'number' && Number.isFinite(lt) ? lt : null;
   const ep = (j.enemy_prediction ?? {}) as Record<string, unknown>;
@@ -243,6 +348,39 @@ export function mapSessionAdviceJson(raw: string | null | undefined): OverlayAdv
       .filter((n): n is string => typeof n === 'string' && n.length > 0);
   }
   return out;
+}
+
+/** ADR-460 D4：结论句里括号内的胜率文本（可展示性 / 推演态由 Rust 判定结果驱动）。 */
+export function adviceRateText(
+  a: Pick<OverlayAdvice, 'myWinRate'> &
+    Partial<Pick<OverlayAdvice, 'searchStatus' | 'recommendationReady' | 'simulations' | 'rootVisits'>>,
+): string {
+  if (typeof a.myWinRate === 'number' && Number.isFinite(a.myWinRate)) {
+    return `${Math.round(a.myWinRate * 100)}%`;
+  }
+  const n = a.simulations ?? a.rootVisits ?? null;
+  if (a.searchStatus === 'running' && !a.recommendationReady) {
+    return n != null ? `推演中（${n} 次）` : '推演中';
+  }
+  // 0 次 = 规则兜底（根本没走搜索），与「搜了但样本少」区分开。
+  if (n === 0) return '—（未搜索）';
+  return `—（样本不足${n != null ? ` ${n} 次` : ''}）`;
+}
+
+/** ADR-460 D4：结论句末尾的样本标注（整体充分性由 Rust 判定）。 */
+export function adviceSampleLabel(
+  sufficiency: OverlayAdvice['sufficiency'] | undefined,
+): string {
+  switch (sufficiency) {
+    case 'converged':
+      return '已收敛';
+    case 'sufficient':
+      return '样本已足';
+    case 'insufficient':
+      return '样本不足';
+    default:
+      return '样本未知';
+  }
 }
 
 /**

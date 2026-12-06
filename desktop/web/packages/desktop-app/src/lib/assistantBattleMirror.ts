@@ -7016,61 +7016,7 @@ function computeAdvice(): void {
           : renderI18nText(localFallbackAdvice(activePet(fallbackSide), switchOptions(fallbackSide))),
       };
     }
-    // 2026-10-20（F-139 观测 + 平局裁决）：所有动作胜率相同（±1%）时，MCTS 的 best 只是
-    // 平局排序产物——实机表现为「恒推荐换人、胜率 100%」。两步处理（不改搜索算法本身）：
-    // ①**平局优先非换人**：换人有代价（buff/印记/回合节奏），平局时推荐技能更可信；
-    // ②摘要显式标注「模型未区分」，不把平局产物当强建议（L1-019 不静默）。
-    {
-      // 胜率可空（2026-11-01）：只对**有数字**的动作做判别；已降级（全 null）视为已处理。
-      const winVals = next.actionValues
-        .map((v) => v.winRate)
-        .filter((w): w is number => typeof w === 'number' && Number.isFinite(w));
-      const spread = winVals.length >= 2 ? Math.max(...winVals) - Math.min(...winVals) : 1;
-      // 2026-11-01 用户追问「确认彻底修复了？」：除「完全相同」外，还要挡**饱和值**——
-      // 对局未结束（`finished !== true`）却给出 ≈100% / ≈0%，说明搜索把局面当成了必胜/必败，
-      // 这是同一类无判别力产物（实机 4 vs 4 命数时显示「胜率 100%」）。阈值取 0.5pp 余量。
-      const saturated =
-        snapAt.finished !== true &&
-        winVals.length > 0 &&
-        (Math.max(...winVals) >= 0.995 || Math.min(...winVals) <= 0.005);
-      const degenerate = (winVals.length >= 2 && spread < 0.01) || saturated;
-      if (degenerate) {
-        const top = Math.max(...winVals);
-        const nonSwitch = next.actionValues.find(
-          (v) => typeof v.winRate === 'number' && v.winRate >= top - 0.01 && !v.name.startsWith('换人') && v.name !== '换人',
-        );
-        const switchedBest = next.bestAction.startsWith('换人');
-        if (switchedBest && nonSwitch) {
-          next = { ...next, bestAction: nonSwitch.name };
-          diagLog(
-            'advisor',
-            '建议平局裁决（F-139）：' + next.actionValues.length + ' 动作胜率同为 ' + (top * 100).toFixed(0)
-              + '% → best 由「换人」改选「' + nonSwitch.name + '」（换人有状态代价，平局不优先）',
-          );
-        }
-        // 2026-11-01 用户口径「胜率恒 100% 需要修复」：模型未区分时**不显示胜率数字**——
-        // 平局产物（全 100% / 全 0%）是伪结论，按 L1-019 降级为「—」并显式标注「暂未校准」。
-        next = {
-          ...next,
-          myWinRate: null,
-          myWinRateDelta: null,
-          longTermWinRate: null,
-          alternatives: next.alternatives.map((a) => ({ ...a, winRate: null })),
-          actionValues: next.actionValues.map((v) => ({ ...v, winRate: null, delta: null })),
-          winRateUncalibrated: true,
-          // 摘要里的胜率是**引擎自带文本**（如「局面优势（胜率 100%）」），降级时一并改写，
-          // 否则面板会自相矛盾地同时显示「胜率 100%」与「暂未校准」（2026-11-01 实机 12:30）。
-          summary:
-            (next.summary || '局面均势').replace(
-              /（胜率\s*\d+(?:\.\d+)?%）/g,
-              '（胜率 —）',
-            ) +
-            (saturated
-              ? '（胜率暂未校准：对局未终局但估值饱和到 100%/0%，不采信）'
-              : '（胜率暂未校准：各动作价值相同，模型未区分）'),
-        };
-      }
-    }
+    // ADR-460 D4：饱和 / 平局 / 样本是否充分的判定已下沉 Rust（advisor_presentation.rs），TS 只映射；2026-11-01「饱和即整表清空」与 F-139「平局优先非换人」两段自判在此删除。
     // ★ ADR-450 D6：引擎/建议同拍审计。用途 = 下一局直接判「pending 有没有建 /
     // legal 是否只剩换人 / advice 为何空 / 与 legal 交集多少」，不再靠截图猜。
     // 失败静默（取证不得阻断建议）。
@@ -7112,7 +7058,7 @@ function computeAdvice(): void {
           ` decTurn=${next.decisionTurn ?? '-'} decFp=${next.decisionFingerprint ?? '-'}` +
           ` legalTurn=${legalNow.turn ?? '-'} legalFp=${legalNow.state_fingerprint ?? '-'}` +
           ` stale=${!comparable ? 'unknown' : mismatch ? 'mismatch' : 'ok'}` +
-          ` seq=${decisionEventSeq} sinceOpenMs=${decisionPoint ? Math.max(0, Math.round(mirrorNowMs() - decisionPoint.openedAtMs)) : '-'} searchMs=${searchMs ?? '-'} sims=${sims ?? '-'}`,
+          ` seq=${decisionEventSeq} sinceOpenMs=${decisionPoint ? Math.max(0, Math.round(mirrorNowMs() - decisionPoint.openedAtMs)) : '-'} searchMs=${searchMs ?? '-'} sims=${sims ?? '-'} suff=${next.sufficiency ?? '-'} ready=${next.recommendationReady ? 1 : 0} status=${next.searchStatus}`,
       );
     } catch {
       /* 审计失败不阻断建议 */
