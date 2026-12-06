@@ -2,49 +2,53 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DESYNC_GAP_THRESHOLD,
-  DESYNC_MAX_REINJECT,
-  initialDesyncState,
-  nextDesyncProbe,
+  DESYNC_REINJECT_MIN_INTERVAL_MS,
+  combineEngineMisaligned,
+  needsTruthReinject,
+  nextRustDesyncDegraded,
+  shouldReinjectNow,
 } from '../src/lib/assistantDesync.ts';
 
-test('容忍带内不动作，且清零连击', () => {
-  let s = { attempts: 1, degraded: false };
-  const r = nextDesyncProbe(s, DESYNC_GAP_THRESHOLD);
-  assert.equal(r.action, 'none');
-  assert.deepEqual(r.state, initialDesyncState());
-  s = r.state;
-  assert.equal(nextDesyncProbe(s, -3).action, 'none');
-  assert.equal(nextDesyncProbe(s, null).action, 'none');
+test('容忍带内不重注入；超过阈值才重注入', () => {
+  assert.equal(needsTruthReinject(DESYNC_GAP_THRESHOLD), false);
+  assert.equal(needsTruthReinject(DESYNC_GAP_THRESHOLD + 1), true);
+  assert.equal(needsTruthReinject(-9), false);
+  assert.equal(needsTruthReinject(0), false);
 });
 
-test('引擎领先超阈：先重注入，用尽后降级（只降一次）', () => {
-  let s = initialDesyncState();
-  for (let i = 0; i < DESYNC_MAX_REINJECT; i += 1) {
-    const r = nextDesyncProbe(s, DESYNC_GAP_THRESHOLD + 1);
-    assert.equal(r.action, 'reinject');
-    assert.equal(r.state.attempts, i + 1);
-    assert.equal(r.state.degraded, false);
-    s = r.state;
-  }
-  const degraded = nextDesyncProbe(s, DESYNC_GAP_THRESHOLD + 1);
-  assert.equal(degraded.action, 'degrade');
-  assert.equal(degraded.state.degraded, true);
-  // 已降级：后续再错位也不再动作（回升走既有 P0-5 通道）
-  assert.equal(nextDesyncProbe(degraded.state, 99).action, 'none');
+test('非法 gap（null/NaN/Infinity）视为无错位', () => {
+  assert.equal(needsTruthReinject(null), false);
+  assert.equal(needsTruthReinject(Number.NaN), false);
+  assert.equal(needsTruthReinject(Number.POSITIVE_INFINITY), false);
 });
 
-test('中途中恢复：连击归零，下次重新从第一次重注入开始', () => {
-  let s = nextDesyncProbe(initialDesyncState(), 9).state;
-  assert.equal(s.attempts, 1);
-  s = nextDesyncProbe(s, 1).state;
-  assert.deepEqual(s, initialDesyncState());
-  const again = nextDesyncProbe(s, 9);
-  assert.equal(again.action, 'reinject');
-  assert.equal(again.state.attempts, 1);
+test('重注入有最小间隔（2s tick 不逐拍 flush）', () => {
+  const gap = DESYNC_GAP_THRESHOLD + 1;
+  assert.equal(shouldReinjectNow(gap, 0, 1_000), false, "距上次不足间隔 ⇒ 不动");
+  assert.equal(
+    shouldReinjectNow(gap, 0, DESYNC_REINJECT_MIN_INTERVAL_MS),
+    true,
+    "达到间隔 ⇒ 重注入",
+  );
+  assert.equal(
+    shouldReinjectNow(DESYNC_GAP_THRESHOLD, 0, 10 * DESYNC_REINJECT_MIN_INTERVAL_MS),
+    false,
+    "容忍带内即使超间隔也不动",
+  );
 });
 
-test('非法 gap（NaN/Infinity）视为无错位', () => {
-  const s = { attempts: 1, degraded: false };
-  assert.equal(nextDesyncProbe(s, Number.NaN).action, 'none');
-  assert.equal(nextDesyncProbe(s, Number.POSITIVE_INFINITY).action, 'none');
+test('派生标志：视觉 ∪ Rust，任一成立即停（Rust 恢复且视觉正常才回落）', () => {
+  assert.equal(combineEngineMisaligned(false, false), false);
+  assert.equal(combineEngineMisaligned(true, false), true, '视觉错位');
+  assert.equal(combineEngineMisaligned(false, true), true, 'Rust 失同步');
+  assert.equal(combineEngineMisaligned(true, true), true);
+});
+
+test('Rust verdict 迁移：缺失保持、degraded=true 置位、false（连续回容忍带）清除', () => {
+  assert.equal(nextRustDesyncDegraded(false, null), false, '无对账不猜恢复');
+  assert.equal(nextRustDesyncDegraded(true, null), true, '无对账保持降级');
+  assert.equal(nextRustDesyncDegraded(false, { degraded: true }), true);
+  assert.equal(nextRustDesyncDegraded(true, { degraded: true }), true);
+  assert.equal(nextRustDesyncDegraded(true, { degraded: false }), false, '恢复');
+  assert.equal(nextRustDesyncDegraded(false, { degraded: false }), false);
 });

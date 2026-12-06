@@ -44,14 +44,60 @@ pub enum AdviceUnavailableReason {
     SkillFaceUncalibrated,
     /// 引擎与协议回合失同步且自愈耗尽（ADR-306 W2）——继续出建议只会把错位包装成可信。
     EngineDesync,
+    /// ADR-459 D3：决策点坐标可对，但该决策依赖的状态字段缺失（冷却 / 蓄力等
+    /// 不在 truth 快照内的字段）。**不允许**用「回合号追平」冒充「状态补齐」。
+    /// P0 只定义契约；产码在 P2-1（truth 快照补字段后由引擎逐决策点返回）。
+    StateIncomplete,
+}
+
+/// 停发作用域（ADR-459 D1）：决定「这条停发活多久」。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AdviceScope {
+    /// 只作用于当前决策点：下个收束点必须重新判定（不得被前端持久化到下一回合）。
+    Decision,
+    /// 整局作用域：仅允许终局 / 主动退出使用。
+    Session,
+}
+
+impl AdviceScope {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Decision => "decision",
+            Self::Session => "session",
+        }
+    }
 }
 
 impl AdviceUnavailableReason {
+    /// 全部变体（单测遍历用：任何新增原因都必须显式登记解除策略）。
+    pub const ALL: [Self; 3] = [Self::SkillFaceUncalibrated, Self::EngineDesync, Self::StateIncomplete];
+
     /// 稳定机读码（改名 = 契约破坏，两端文案键同步改）。
     pub fn code(self) -> &'static str {
         match self {
             Self::SkillFaceUncalibrated => "skill_face_uncalibrated",
             Self::EngineDesync => "engine_desync",
+            Self::StateIncomplete => "state_incomplete",
+        }
+    }
+
+    /// 作用域（ADR-459 D1）。当前原因码全部按决策点——终局/无会话走 `reason=null`，
+    /// 不进本枚举；`Session` 留给未来确有整局语义的原因。
+    pub fn scope(self) -> AdviceScope {
+        AdviceScope::Decision
+    }
+
+    /// 是否允许同局重试（`false` = 本局内不再尝试，需新会话）。
+    pub fn retryable(self) -> bool {
+        true
+    }
+
+    /// 解除条件（机读）：达到该条件后必须重新判定，不得永久粘滞。
+    pub fn cleared_by(self) -> &'static str {
+        match self {
+            Self::SkillFaceUncalibrated => "skill_face_writeback",
+            Self::EngineDesync => "next_decision_point",
+            Self::StateIncomplete => "next_decision_point",
         }
     }
 }
@@ -68,16 +114,30 @@ pub fn advice_unavailable_payload(
     pet_name: Option<&str>,
 ) -> String {
     let name = pet_name.map(str::trim).filter(|n| !n.is_empty());
+    // 过渡兼容文案按原因分档（旧消费端仍读 summary；新消费端读机读字段自己组句）。
+    let summary = match reason {
+        AdviceUnavailableReason::SkillFaceUncalibrated => format!(
+            "技能面未校准（{}）：引擎尚未确认该宠的携带技能（协议/带入/视觉面未落地），军师已停发——不推荐未携带技能",
+            name.unwrap_or("我方出战宠")
+        ),
+        AdviceUnavailableReason::EngineDesync => {
+            "引擎与协议回合失同步，本决策点军师停发——继续推演只会放大偏差".to_string()
+        }
+        AdviceUnavailableReason::StateIncomplete => {
+            "本决策点状态不完整（缺少重锚字段），军师已停发——不补齐不推荐".to_string()
+        }
+    };
     serde_json::json!({
         "state": ADVICE_STATE_UNAVAILABLE,
         "reason": reason.code(),
         "turn": turn,
+        // ADR-459 D1：作用域 / 可重试 / 解除条件——任何置位都必须有代码中存在的解除路径。
+        "scope": reason.scope().code(),
+        "retryable": reason.retryable(),
+        "clearedBy": reason.cleared_by(),
         // 机读字段：UI 自行组句（含 i18n），核心不产中文（L1-007）。
         "petName": name,
-        "situation_summary": format!(
-            "技能面未校准（{}）：引擎尚未确认该宠的携带技能（协议/带入/视觉面未落地），军师已停发——不推荐未携带技能",
-            name.unwrap_or("我方出战宠")
-        ),
+        "situation_summary": summary,
         "risk_alert": "",
         "my_recommendation": {},
         "enemy_prediction": {},
@@ -218,5 +278,34 @@ mod tests {
         let v: serde_json::Value = serde_json::from_str(&payload).unwrap();
         assert!(v["petName"].is_null(), "空白名必须 null，不得传空串");
         assert_eq!(v["turn"], 7);
+    }
+
+    /// ADR-459 D1：任何停发原因都必须有解除策略，且载荷带机读作用域 / 可重试 / 解除条件。
+    /// 新增枚举变体若忘记登记策略，本测试即失败（禁止「置位后无人清除」）。
+    #[test]
+    fn every_reason_has_clear_policy_and_machine_fields() {
+        for reason in AdviceUnavailableReason::ALL {
+            assert!(!reason.cleared_by().is_empty(), "{reason:?} 缺少解除条件");
+            assert!(reason.retryable(), "{reason:?} 当前均应可同局重试");
+            assert_eq!(reason.scope(), AdviceScope::Decision);
+            let payload = advice_unavailable_payload(reason, 3, None);
+            let v: serde_json::Value = serde_json::from_str(&payload).unwrap();
+            assert_eq!(v["state"], "unavailable");
+            assert_eq!(v["reason"], reason.code());
+            assert_eq!(v["scope"], "decision");
+            assert_eq!(v["retryable"], true);
+            assert_eq!(v["clearedBy"], reason.cleared_by());
+        }
+    }
+
+    /// `state_incomplete` 不得复用技能面文案（原因不同，诊断必须可区分）。
+    #[test]
+    fn state_incomplete_summary_is_not_skill_face_text() {
+        let payload =
+            advice_unavailable_payload(AdviceUnavailableReason::StateIncomplete, 5, None);
+        let v: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        let s = v["situation_summary"].as_str().unwrap_or_default();
+        assert!(s.contains("状态不完整"), "实际文案：{s}");
+        assert!(!s.contains("技能面"), "不得把状态缺失写成技能面未校准");
     }
 }

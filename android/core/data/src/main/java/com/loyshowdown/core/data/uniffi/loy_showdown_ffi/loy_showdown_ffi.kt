@@ -3310,7 +3310,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_loy_showdown_ffi_checksum_method_ffiflowcollector_protocol_hp_json() != 17113.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_loy_showdown_ffi_checksum_method_ffiflowcollector_protocol_judge_badge() != 20089.toShort()) {
+    if (lib.uniffi_loy_showdown_ffi_checksum_method_ffiflowcollector_protocol_judge_badge() != 58714.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_loy_showdown_ffi_checksum_method_ffiflowcollector_protocol_judge_identity() != 28538.toShort()) {
@@ -5042,8 +5042,10 @@ public interface FfiFlowCollectorInterface {
      * ADR-225 AD-2（2026-10-29）：**角标裁决**（二义局用「角标 OCR 原文」定案）。
      *
      * - `anchor_player_id`：同 [`Self::protocol_judge_identity`]（用于回传 `anchor` 字段）；
-     * - `badge_text`：角标 OCR 原文（`protocol_wire::identity_verdict::parse_badge_text`
-     * 做全角归一 / 只保留数字 / 长度 5..=12 闸；读不出 ⇒ unknown，不猜）。
+     * - `badge_text`：角标 OCR 原文。ADR-433 D1 容错口径：全角归一 + 保留字母，
+     * 剥字母精确 / 同位数编辑距离 1 / 连续注册号平局不判（`match_badge_to_sides`）。
+     * 角标**不在场不再直接判观战**——返回 unknown（观战由负向置信判定，见
+     * `protocol_wire::identity_verdict::judge_identity`）。
      *
      * 返回形状同上（`mode` 为终态）。**本函数不写锚点**——「换号参战要不要把锚点改成
      * 角标值」是产品决策（Windows 侧有 manual/badge 优先级规则），由 Kotlin 侧按
@@ -5627,8 +5629,10 @@ open class FfiFlowCollector: Disposable, AutoCloseable, FfiFlowCollectorInterfac
      * ADR-225 AD-2（2026-10-29）：**角标裁决**（二义局用「角标 OCR 原文」定案）。
      *
      * - `anchor_player_id`：同 [`Self::protocol_judge_identity`]（用于回传 `anchor` 字段）；
-     * - `badge_text`：角标 OCR 原文（`protocol_wire::identity_verdict::parse_badge_text`
-     * 做全角归一 / 只保留数字 / 长度 5..=12 闸；读不出 ⇒ unknown，不猜）。
+     * - `badge_text`：角标 OCR 原文。ADR-433 D1 容错口径：全角归一 + 保留字母，
+     * 剥字母精确 / 同位数编辑距离 1 / 连续注册号平局不判（`match_badge_to_sides`）。
+     * 角标**不在场不再直接判观战**——返回 unknown（观战由负向置信判定，见
+     * `protocol_wire::identity_verdict::judge_identity`）。
      *
      * 返回形状同上（`mode` 为终态）。**本函数不写锚点**——「换号参战要不要把锚点改成
      * 角标值」是产品决策（Windows 侧有 manual/badge 优先级规则），由 Kotlin 侧按

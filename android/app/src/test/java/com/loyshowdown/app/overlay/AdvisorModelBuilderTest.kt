@@ -149,4 +149,29 @@ class AdvisorModelBuilderTest {
     fun `无任何输入返回null`() {
         assertNull(AdvisorModelBuilder.build(null, null, "command"))
     }
+
+    /** ADR-459 D5：停发载荷按 situationSummary 出结论，不再拼「本回合：（胜率 —）」。 */
+    @Test
+    fun `停发载荷用引擎原因文案_不拼胜率句_双列清空`() {
+        val stopped = advice().copy(
+            unavailableReason = "engine_desync",
+            situationSummary = "引擎与协议回合失同步（引擎 11 / 协议 22）",
+        )
+        val model = AdvisorModelBuilder.build(stopped, enemyValues())!!
+        assertEquals("引擎与协议回合失同步（引擎 11 / 协议 22）", model.briefing.conclusion)
+        assertFalse("停发不得拼「本回合：」胜率句", model.briefing.conclusion.contains("本回合："))
+        assertTrue("我方列必须清空", model.myActions.isEmpty())
+        assertTrue("敌方列必须清空", model.enemyActions.isEmpty())
+    }
+
+    /** ADR-459 D5：原因码兜底——summary 为空时按机读 reason 出可读文案。 */
+    @Test
+    fun `停发无summary时按原因码出文案`() {
+        val stopped = advice().copy(unavailableReason = "state_incomplete", situationSummary = "")
+        val model = AdvisorModelBuilder.build(stopped, null)!!
+        assertTrue(
+            "state_incomplete 应出「状态不完整」: ${model.briefing.conclusion}",
+            model.briefing.conclusion.contains("状态不完整"),
+        )
+    }
 }

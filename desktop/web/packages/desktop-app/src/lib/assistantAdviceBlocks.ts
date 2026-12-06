@@ -60,6 +60,8 @@ export interface OverlayAdvice {
   unavailableReason:
     | 'skill_face_uncalibrated'
     | 'engine_desync'
+    /** ★ ADR-459 D3：坐标可对，但决策依赖字段缺失（冷却/蓄力等）——不补齐不推荐。 */
+    | 'state_incomplete'
     | 'decision_point_mismatch'
     /**
      * ★ ADR-450 D4：建议或合法动作集**缺决策点坐标**（不可比）——旧建议同样停发，
@@ -159,7 +161,9 @@ export function mapSessionAdviceJson(raw: string | null | undefined): OverlayAdv
       ? 'skill_face_uncalibrated'
       : j.reason === 'engine_desync'
         ? 'engine_desync'
-        : null;
+        : j.reason === 'state_incomplete'
+          ? 'state_incomplete'
+          : null;
   const my = (j.my_recommendation ?? {}) as Record<string, unknown>;
   // ADR-298 D4-1：决策点坐标随建议透出（装配端与合法集信封比对）。
   out.decisionTurn = typeof my.turn === 'number' ? my.turn : null;

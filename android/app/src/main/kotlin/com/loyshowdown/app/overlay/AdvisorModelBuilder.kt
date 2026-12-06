@@ -38,8 +38,12 @@ object AdvisorModelBuilder {
         rounds: List<ProtocolRoundEvidence> = emptyList(),
     ): AdvisorPageModel? {
         if (advice == null && enemy == null) return null
+        // ADR-459 D5：引擎停发 ⇒ 双列一律空（不得保留上一拍敌方价值表/预测行）。
+        val stopped = !advice?.unavailableReason.isNullOrBlank()
         val myRows = buildMyRows(advice)
-        val enemyRows = if (enemy != null) {
+        val enemyRows = if (stopped) {
+            emptyList()
+        } else if (enemy != null) {
             enemy.rows.map { r ->
                 AdvisorActionRow(
                     actionId = r.actionId,
@@ -83,6 +87,9 @@ object AdvisorModelBuilder {
     /** 我方列：推荐 + 备选（有混合策略表时以它为准，覆盖更全的动作面），按胜率降序。 */
     private fun buildMyRows(advice: AdviceUi?): List<AdvisorActionRow> {
         if (advice == null) return emptyList()
+        // ADR-459 D5：引擎停发载荷（engine_desync / skill_face_uncalibrated / state_incomplete）
+        // 的 myRecommendation 各字段全空是**设计行为**——不得补空白动作行。
+        if (!advice.unavailableReason.isNullOrBlank()) return emptyList()
         val rec = advice.myRecommendation
         val deltas = rec.actionWinRateDeltas
         val visits = rec.actionVisits
@@ -128,6 +135,23 @@ object AdvisorModelBuilder {
     ): AdvisorPageModel.Briefing {
         if (advice == null) {
             return AdvisorPageModel.Briefing(conclusion = "暂无引擎建议（等待本回合搜索完成）")
+        }
+        // ADR-459 D5：停发载荷按**原因**出文案，不再拼「本回合：（胜率 —）」——
+        // 旧实现把五因压成一句空建议，用户看不出是技能面没同步还是引擎失同步。
+        val stopReason = advice.unavailableReason?.takeIf { it.isNotBlank() }
+        if (stopReason != null) {
+            val text = advice.situationSummary.ifBlank {
+                when (stopReason) {
+                    "engine_desync" ->
+                        "引擎与协议回合失同步，本决策点建议停发——对账恢复后自动续算"
+                    "skill_face_uncalibrated" ->
+                        "技能面未校准：引擎尚未确认携带技能，建议停发"
+                    "state_incomplete" ->
+                        "本决策点状态不完整（缺少重锚字段），建议停发——不补齐不推荐"
+                    else -> "军师已停发（原因：$stopReason）"
+                }
+            }
+            return AdvisorPageModel.Briefing(conclusion = text)
         }
         val rec = advice.myRecommendation
         val bestVisits = rec.actionVisits?.get(rec.bestAction)

@@ -223,6 +223,45 @@ function ActionColumn(props: {
  *   （`estimated=true`，**禁止**把左列数值搬过来冒充）；
  * - 指挥档：一句结论（动作 + 胜率 + Δ + 置信档）+ ≤3 条倾向（每条带证据锚点）+ 风险。
  */
+/**
+ * ADR-459 D5：停发原因 → 一句本地化文案（机读码入、人读句出，与 Rust/Android 同义）。
+ * 优先级：管线降级（degraded）> 引擎/装配层 unavailableReason > 等待类兜底。
+ * 只有「确实没有任何原因」才用兜底句——不得再把五因压成「会话未就绪或已终局」。
+ */
+function adviceUnavailableText(a: {
+  degraded?: boolean;
+  degradedReason?: 'misalign' | 'skill_sync' | 'skill_uncalibrated' | null;
+  unavailableReason?: string | null;
+}): string {
+  if (a.degraded) {
+    switch (a.degradedReason) {
+      case 'skill_sync':
+        return '技能面已写回引擎，等待生效（已自动重试）——生效后自动恢复建议';
+      case 'skill_uncalibrated':
+        return '技能面未校准：引擎尚未确认携带技能，建议停发（协议/带入面到达后恢复）';
+      case 'misalign':
+      default:
+        return '引擎与识别/协议错位，本决策点建议停发——对账恢复后自动续算';
+    }
+  }
+  switch (a.unavailableReason) {
+    case 'engine_desync':
+      return '引擎与协议回合失同步，本决策点建议停发——对账恢复后自动续算';
+    case 'skill_face_uncalibrated':
+      return '技能面未校准：引擎尚未确认携带技能，建议停发';
+    case 'state_incomplete':
+      return '本决策点状态不完整（缺少重锚字段），建议停发——不补齐不推荐';
+    case 'decision_point_mismatch':
+      return '建议与当前合法动作集不是同一决策点，本轮作废';
+    case 'decision_point_unknown':
+      return '建议缺决策点坐标，无法校验，本轮不展示';
+    case 'capability_unsupported':
+      return '当前模式证据不足，军师建议停发';
+    default:
+      return '等待本回合结果（引擎暂无输出）';
+  }
+}
+
 export function buildAdvisorPageModel(input: {
   advice: {
     thinking: boolean;
@@ -240,6 +279,18 @@ export function buildAdvisorPageModel(input: {
     risk: string;
     annotations: string[];
     state: 'ok' | 'unavailable';
+    /** ADR-459 D5：停发原因（机读）——有值时按原因出文案，禁止固定兜底句。 */
+    unavailableReason?:
+      | 'skill_face_uncalibrated'
+      | 'engine_desync'
+      | 'state_incomplete'
+      | 'decision_point_mismatch'
+      | 'decision_point_unknown'
+      | 'capability_unsupported'
+      | null;
+    /** ADR-459 D5：管线级降级（视觉错位 / 技能面未落地）——与 unavailableReason 二选一呈现。 */
+    degraded?: boolean;
+    degradedReason?: 'misalign' | 'skill_sync' | 'skill_uncalibrated' | null;
   };
   enemyActionValues: {
     enemy_actions: Array<{
@@ -309,9 +360,9 @@ export function buildAdvisorPageModel(input: {
 
   const conclusion =
     a.state === 'unavailable'
-      // ★ 2026-12-02：停发/不可用必须给出**真实原因**（引擎载荷 summary 优先；
-      // 失同步/无合法动作都自带文案），旧实现恒写「会话未就绪或已终局」把真实原因吞掉。
-      ? (a.summary || '暂无引擎建议（会话未就绪或已终局）')
+      // ★ ADR-459 D5：停发必须给**真实原因**（引擎载荷 summary 优先；其次按机读 reason
+      // 映射；都缺才用等待类兜底）。旧实现恒写「会话未就绪或已终局」把五因压成一句。
+      ? (a.summary || adviceUnavailableText(a))
       : a.bestAction
         ? `本回合：${a.bestAction}（胜率 ${a.myWinRate == null ? '—（暂未校准）' : `${(a.myWinRate * 100).toFixed(0)}%`}${
             a.myWinRateDelta != null

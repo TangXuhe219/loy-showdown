@@ -183,6 +183,12 @@ interface BattleWasmExports {
    * ，ADR-097 P3）。无活动会话 → `[]`。
    */
   battle_preview_skill_damages?: (sideIdx: number) => string;
+  /** ADR-457：逐技预览 v2（带回合末结算入参；新增星陨构成/所需层数字段）。 */
+  battle_preview_skill_damages_v2?: (
+    sideIdx: number,
+    settlementDamage: number,
+    starfallLayers: number,
+  ) => string;
   /**
    * ADR-097 P2：敌方配置信念观测事件（damage/totals/speed 三通道合一）。
    * 返回 `{ status, reason, belief }`；无活动会话 → rejected/no session。
@@ -2126,6 +2132,29 @@ export interface SkillDamagePreviewItem {
   effective_power?: number;
   /** 永久威力增量累计（落雷/成长类机制；0 = 无累计，旧 WASM 缺键按 0 兜底）。 */
   power_delta?: number;
+  /**
+   * ADR-457：星陨引爆构成（攻击技 + 非幻系 + 目标有星陨层时才返回；
+   * 旧 WASM / 无星陨层 ⇒ null/缺省，UI 不出层数块）。
+   * 公式全部在 Rust `starfall_preview` 单点，TS 只消费。
+   */
+  starfall_damage?: number | null;
+  starfall_base_stacks?: number | null;
+  starfall_extra_stacks?: number | null;
+  starfall_stacks?: number | null;
+  starfall_applied?: boolean | null;
+  combined_damage?: number | null;
+  /** 合计占受击方**当前 HP** 百分比（斩杀口径；与 max_hp 的 hp_percent 分开）。 */
+  combined_hp_percent?: number | null;
+  required_starfall_layers?: number | null;
+  lethal?: boolean | null;
+  /** ADR-457：应对成功视图的星陨构成（字段同基线上；缺省 = 无应对分支/旧 wasm）。 */
+  counter_starfall_damage?: number | null;
+  counter_starfall_stacks?: number | null;
+  counter_starfall_applied?: boolean | null;
+  counter_combined_damage?: number | null;
+  counter_combined_hp_percent?: number | null;
+  counter_required_starfall_layers?: number | null;
+  counter_lethal?: boolean | null;
 }
 
 /**
@@ -2141,6 +2170,30 @@ export function battlePreviewSkillDamages(sideIdx: number): SkillDamagePreviewIt
     const fn = requireWasm().battle_preview_skill_damages;
     if (!fn) return [];
     const raw = fn(sideIdx);
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? (arr as SkillDamagePreviewItem[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * ADR-457：带回合末结算的逐技预览。旧 wasm 缺 v2 导出 ⇒ 回落 v1（无星陨字段）。
+ * `settlementDamage` = 受击方协议真值覆盖后的 DoT 合计；只参与「合计/所需层数」。
+ */
+export function battlePreviewSkillDamagesV2(
+  sideIdx: number,
+  settlementDamage: number,
+  starfallLayers = -1,
+): SkillDamagePreviewItem[] {
+  try {
+    const fn = requireWasm().battle_preview_skill_damages_v2;
+    if (!fn) return battlePreviewSkillDamages(sideIdx);
+    const raw = fn(
+      sideIdx,
+      Math.max(0, Math.round(settlementDamage)),
+      Number.isFinite(starfallLayers) ? Math.round(starfallLayers) : -1,
+    );
     const arr = JSON.parse(raw);
     return Array.isArray(arr) ? (arr as SkillDamagePreviewItem[]) : [];
   } catch {

@@ -4514,6 +4514,9 @@ return Ok(());
 /// 返回初始状态 JSON（双方全量宠物 + 日志）；失败返回 null（异常信息抛到 Kotlin）。
 #[uniffi::export]
 fn battle_start(snap_json: String, ai_grade: String) -> Option<String> {
+    // ADR-459 D4：新局复位失同步守卫（与 wasm `battle_start` 对齐；降级不跨局）。
+    // 旧实现只在 `begin_new_game_epoch` 复位 ⇒ 本地对战/训练局会带着上一局的降级态。
+    desync_reset();
     battle_session::start(&snap_json, &ai_grade).ok()
 }
 
@@ -10221,6 +10224,13 @@ impl FlowCollectorState {
         self.round_last_hint_event = None;
         self.round_machine_run_usec = None;
         self.active_effects.clear();
+        // ADR-459 D4：能力矩阵事实按局复位。`cap_turn_frames` 当「本局回合帧数」用
+        // （`capability_json` 的 `waiting`/`TurnStreamActive` 判据），跨局不清会让新局
+        // 开局即被上一局帧数判成「回合流正常」，或按上一局 stall 窗口误停军师。
+        self.cap_turn_frames = 0;
+        self.cap_perform_frames = 0;
+        self.cap_settle_seen = false;
+        self.cap_supply_present = false;
         // ADR-198：buff 账本按局隔离（键 = 本局簇 id，簇 id 跨局不复用 ⇒ 新局必须清）。
         self.buff_ledger.reset();
         self.creature_my.clear();
@@ -20640,6 +20650,39 @@ mod tests {
         assert_eq!(gate["protocolRound"], serde_json::json!(22));
         desync_reset();
         assert!(session_advice().is_none());
+    }
+
+    /// ADR-459 D4：FFI `battle_start` 必须复位失同步守卫（与 wasm 对齐；降级不跨局）。
+    /// 旧实现只在 `begin_new_game_epoch` 复位 ⇒ 本地对战/训练局会带着上一局的降级态。
+    #[test]
+    fn adr459_battle_start_resets_desync_guard() {
+        let _serial = SESSION_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        *battle_session::session_lock() = None;
+        desync_reset();
+        {
+            let mut g = desync_guard().lock().unwrap_or_else(|e| e.into_inner());
+            for round in [20u32, 21, 22] {
+                let _ = g.observe(11, round as i64, now_usec());
+            }
+            assert!(g.is_degraded(), "前置：守卫已进入降级");
+        }
+        let snap = r#"{
+            "my": {"pets": [{
+                "name": "迪莫A", "types": ["light"], "hp": 150,
+                "skills": [{"name": "光之冲击", "power": 90, "type": "light", "category": "magical", "energy_cost": 5}]
+            }]},
+            "enemy": {"pets": [{
+                "name": "水灵B", "types": ["water"], "hp": 160,
+                "skills": [{"name": "水炮", "power": 110, "type": "water", "category": "magical", "energy_cost": 7}]
+            }]}
+        }"#;
+        battle_start(snap.to_string(), "Free".to_string()).expect("开局成功");
+        {
+            let g = desync_guard().lock().unwrap_or_else(|e| e.into_inner());
+            assert!(!g.is_degraded(), "新局 battle_start 后守卫必须为初始态");
+            assert!(g.last().is_none(), "reset 应清空最近结论");
+        }
+        let _ = battle_end();
     }
 
     /// ADR-404：Android（ffi）信念通道与 wasm 共用同一份正向模型（`battle_core::belief_observation`）。

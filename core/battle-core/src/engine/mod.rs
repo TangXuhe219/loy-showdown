@@ -10,6 +10,7 @@ pub mod pre_turn_phase_resolver;
 pub mod resonance_phase_resolver;
 pub mod skill_phase_resolver;
 pub mod skill_preview_calculator;
+pub mod starfall_preview;
 pub mod switch_phase_resolver;
 pub mod transmission_calculator;
 pub mod turn_end_phase_resolver;

@@ -481,6 +481,8 @@ class MainActivity : ComponentActivity(), com.loyshowdown.app.overlay.BattleSess
 
     /** 场上精灵 vs 引擎快照连续失配回合数（≥2 升级降级，P0-1 错位探针）。 */
     private var mismatchStreak = 0
+    /** ADR-459 P0-1：降级态下连续「可比且一致」回合数（达阈值回升；旧实现降级同场不可逆）。 */
+    private var mismatchRecoverStreak = 0
 
     /** 本局是否已降级（停伤害预推/军师建议，横幅记录/回合归组照常，浮窗显角标）。 */
     private var battleDegraded: Boolean
@@ -506,6 +508,12 @@ class MainActivity : ComponentActivity(), com.loyshowdown.app.overlay.BattleSess
     private var lastProtocolSkillSignature: String? = null
 
     /**
+     * ADR-459 P0-2：技能面写回重试节流（同签名但引擎面未落地时，按间隔重写一次）。
+     * 旧实现同签名直接 return ⇒ 写入失败/被回灌时整局无恢复通道。
+     */
+    private var lastSkillFaceWriteAtMs: Long = 0
+
+    /**
      * 已接受的协议技能面（ADR-253；键 = "side:slot"，值 = 4 个技能 id）。
      *
      * 与 [pendingSkillFaces] 一起实现「抖动抑制」：同一只精灵的协议携带面在两个不同
@@ -513,6 +521,13 @@ class MainActivity : ComponentActivity(), com.loyshowdown.app.overlay.BattleSess
      * 已接受面不动——否则面板技能会每几秒来回跳（桌面 2026-11-01 同缺陷）。
      */
     private val acceptedSkillFaces = mutableMapOf<String, List<Int>>()
+
+    /**
+     * ADR-459 P0-2：已接受技能面的**期望名**（键 = "side:slot"，值 = 技能名列表）。
+     * 用于「落地复检」——协议签名不变时也要检查引擎面是否已生效（旧实现签名相同即
+     * return，引擎面晚一拍落地/写入被回灌时 skillFaceStale 粘滞整局）。
+     */
+    private val acceptedSkillFaceNames = mutableMapOf<String, List<String>>()
 
     /** 待二次确认的候选面（键 = "side:slot"，值 = 候选 id 列表 → 连续出现次数）。 */
     private val pendingSkillFaces = mutableMapOf<String, Pair<List<Int>, Int>>()
@@ -562,6 +577,9 @@ class MainActivity : ComponentActivity(), com.loyshowdown.app.overlay.BattleSess
 
         /** 场上精灵连续失配回合数达到该值 → 降级（P0-1 错位探针）。 */
         private const val MISMATCH_DEGRADE_TURNS = 2
+
+        /** ADR-459 P0-1：降级态下连续「可比且一致」回合数达到该值 → 回升（对齐 Windows P0-5）。 */
+        private const val MISMATCH_RECOVER_TURNS = 2
 
         /** 占位推进累计上限：达到即降级（P0-1）。 */
         private const val PLACEHOLDER_DEGRADE_LIMIT = 3
@@ -677,7 +695,24 @@ class MainActivity : ComponentActivity(), com.loyshowdown.app.overlay.BattleSess
                                 enemyActions = emptyList(),
                                 enemyEstimated = true,
                                 briefing = com.loyshowdown.app.overlay.AdvisorPageModel.Briefing(
-                                    conclusion = "技能面未落地，建议停发（引擎技能面仍是图鉴/带入面，携带面落地后自动恢复）",
+                                    // ADR-459 P0-2：写回失败可重试——文案要说明「在重试」，
+                                    // 不是笼统「未落地」（用户无法判断是否卡死）。
+                                    conclusion = "技能面已写回引擎，等待生效（自动重试中）——生效后自动恢复建议",
+                                ),
+                                mode = "command",
+                            ),
+                        )
+                        return@collect
+                    }
+                    // ADR-459 D5：视觉错位降级按原因出文案（旧实现 render(null) ⇒ 页面空白）。
+                    if (battleDegraded) {
+                        floatingService?.renderAdvisorPage(
+                            com.loyshowdown.app.overlay.AdvisorPageModel(
+                                myActions = emptyList(),
+                                enemyActions = emptyList(),
+                                enemyEstimated = true,
+                                briefing = com.loyshowdown.app.overlay.AdvisorPageModel.Briefing(
+                                    conclusion = "本局数据降级：引擎与识别错位，建议停发——连续 $MISMATCH_RECOVER_TURNS 回合一致后自动恢复",
                                 ),
                                 mode = "command",
                             ),
@@ -696,6 +731,20 @@ class MainActivity : ComponentActivity(), com.loyshowdown.app.overlay.BattleSess
                             }.getOrNull()
                             floatingService?.renderAdvisorPage(model)
                         }
+                    } else if (com.loyshowdown.app.overlay.BattleSessionState.protocolDesyncDegraded) {
+                        // ADR-459 P0-1：协议模式 Rust 守卫降级、引擎无建议载荷时按原因出文案
+                        // （载荷非空时由 buildBriefing 按 reason 出文案，含引擎/协议回合号）。
+                        floatingService?.renderAdvisorPage(
+                            com.loyshowdown.app.overlay.AdvisorPageModel(
+                                myActions = emptyList(),
+                                enemyActions = emptyList(),
+                                enemyEstimated = true,
+                                briefing = com.loyshowdown.app.overlay.AdvisorPageModel.Briefing(
+                                    conclusion = "引擎与协议回合失同步，本决策点建议停发——对账恢复后自动续算",
+                                ),
+                                mode = "command",
+                            ),
+                        )
                     } else {
                         floatingService?.renderAdvisorPage(null)
                     }
@@ -1137,6 +1186,9 @@ class MainActivity : ComponentActivity(), com.loyshowdown.app.overlay.BattleSess
         }
         // 已降级：引擎与实况已错位，停止推进（横幅记录/结算收尾照常，浮窗已显角标）
         if (battleDegraded) {
+            // ADR-459 P0-1：降级态**仍做错位复检**（P0-5 回升通道）——旧实现直接 return，
+            // 探针永不运行 ⇒ 降级同场不可逆。用当前识别帧 vs 引擎快照（视觉模式可比）。
+            probeFieldMisalignment(result, engineManager.overlayState.value)
             // **ADR-306 W2（2026-11-08 实机补洞）**：降级 = 引擎冻结，这条分支不再 step
             // ⇒ 挂在 step 成功后的对账永不执行 ⇒ 守卫对「冻结型失同步」失明。
             // 每个到达的回合仍对账一次，让 Δ 随协议增长并进守卫（自愈耗尽 ⇒ 停发）。
@@ -1281,23 +1333,46 @@ class MainActivity : ComponentActivity(), com.loyshowdown.app.overlay.BattleSess
         result: LineupRecognitionViewModel.RecognitionResult,
         state: OverlayState,
     ) {
-        if (battleDegraded || result.sceneType !in setOf("battle_4skills", "battle_7skills")) return
+        if (result.sceneType !in setOf("battle_4skills", "battle_7skills")) return
+        var comparable = false
         var mismatched = false
         // 我方：识别当前出战（首个 hpPercent 非空槽位）vs 引擎我方 current
         // 仅当引擎 current 精灵存活才可比对（阵亡时引擎正在处理强制换人，识别滞后属正常，
         // 不算失配；current 越界视同阵亡跳过）。
         result.myTeam.indexOfFirst { it.hpPercent != null }.takeIf { it >= 0 }?.let { recIdx ->
             val engineAlive = state.my.getOrNull(state.myCurrentIdx)?.fainted != true
-            if (engineAlive && recIdx != state.myCurrentIdx) {
-                mismatched = true
+            if (engineAlive) {
+                comparable = true
+                if (recIdx != state.myCurrentIdx) mismatched = true
             }
         }
         // 敌方同理
         result.enemyTeam.indexOfFirst { it.hpPercent != null }.takeIf { it >= 0 }?.let { recIdx ->
             val engineAlive = state.enemy.getOrNull(state.enemyCurrentIdx)?.fainted != true
-            if (engineAlive && recIdx != state.enemyCurrentIdx) {
-                mismatched = true
+            if (engineAlive) {
+                comparable = true
+                if (recIdx != state.enemyCurrentIdx) mismatched = true
             }
+        }
+        // ADR-459 P0-1：降级态下**继续比对**（旧实现在函数头 `battleDegraded ||` 早退，
+        // 降级即同场不可逆）。回升必须有正向一致证据：可比且未失配；不可比不推进也不清零。
+        if (battleDegraded) {
+            if (mismatched) {
+                mismatchRecoverStreak = 0
+            } else if (comparable) {
+                mismatchRecoverStreak++
+                if (mismatchRecoverStreak >= MISMATCH_RECOVER_TURNS) {
+                    battleDegraded = false
+                    mismatchStreak = 0
+                    mismatchRecoverStreak = 0
+                    android.util.Log.i(
+                        "LoyFloating",
+                        "P0-5 错位回升（ADR-459）：连续 ${MISMATCH_RECOVER_TURNS} 回合识别与引擎 active 一致，复位降级恢复引擎推进",
+                    )
+                    engineManager.ensureAdvisorFresh()
+                }
+            }
+            return
         }
         if (mismatched) {
             mismatchStreak++
@@ -1730,6 +1805,31 @@ class MainActivity : ComponentActivity(), com.loyshowdown.app.overlay.BattleSess
      * @return 回写后的槽位索引；失败 -1。
      */
     /**
+     * ADR-459 P0-2：技能面「落地复检」——**不依赖协议签名变化**。
+     *
+     * 旧实现只在签名变化时跑一轮（`if (signature == lastProtocolSkillSignature) return`），
+     * 引擎面晚一拍落地或写入被回灌时没有任何后续检查 ⇒ `skillFaceStale` 粘滞整局。
+     * 复检覆盖**全部已接受面**（不只本次 applicable）：否则上一只宠未落地、本次只带
+     * 另一只宠的签名时会被误清成已落地。
+     */
+    private fun recheckAcceptedSkillFaceLanding() {
+        if (!engineManager.isActive) return
+        val state = engineManager.overlayState.value
+        var anyStale = false
+        for ((faceKey, names) in acceptedSkillFaceNames) {
+            if (names.isEmpty()) continue
+            val parts = faceKey.split(":")
+            val sideIdx = parts.getOrNull(0)?.toIntOrNull() ?: continue
+            val petIdx = parts.getOrNull(1)?.toIntOrNull() ?: continue
+            val face = (if (sideIdx == 0) state.my else state.enemy)
+                .getOrNull(petIdx)?.skills?.map { it.name }.orEmpty()
+            val landed = names.all { n -> face.any { sameSkillName(it, n) } }
+            if (!landed) anyStale = true
+        }
+        engineManager.setSkillFaceStale(anyStale)
+    }
+
+    /**
      * 协议技能池 → 引擎运行时技能（ADR-181 P1 · 真值优先；ADR-253 加三道闸）。
      *
      * 实际实现效果（逐项）：
@@ -1772,12 +1872,19 @@ class MainActivity : ComponentActivity(), com.loyshowdown.app.overlay.BattleSess
         val signature = applicable
             .sortedWith(compareBy({ it.side }, { it.slot }))
             .joinToString("|") { "${it.side}:${it.slot}:${targetsFor(it).joinToString(",")}" }
-        if (signature == lastProtocolSkillSignature) return
+        if (signature == lastProtocolSkillSignature) {
+            // ADR-459 P0-2：同签名不再直接 return——先做落地复检（引擎面可能晚一拍生效）。
+            recheckAcceptedSkillFaceLanding()
+            // 已落地 ⇒ 自愈返回；仍未落地（写入失败/被回灌）⇒ 按间隔**重写一次**（幂等）。
+            if (!engineManager.skillFaceStale.value ||
+                System.currentTimeMillis() - lastSkillFaceWriteAtMs < 3_000
+            ) {
+                return
+            }
+        }
         lastProtocolSkillSignature = signature
+        lastSkillFaceWriteAtMs = System.currentTimeMillis()
         var applied = 0
-        // 只有「写过了但引擎面仍不含目标 4 技」才算未落地；闸前早退（残串/串宠/抖动等待）
-        // 一律不动——那些态的引擎面本身是可信旧面，停发反而是误伤（与桌面同口径）。
-        var anyStale = false
         for (pool in applicable) {
             val sideIdx = if (pool.side == "my") 0 else 1
             val petIdx = pool.slot - 1
@@ -1874,17 +1981,14 @@ class MainActivity : ComponentActivity(), com.loyshowdown.app.overlay.BattleSess
                 }
             }
             acceptedSkillFaces[faceKey] = targets
-            // ④ 落地判定：引擎面是否已含目标 4 技（图鉴尾巴不影响本判据，见 B27）。
-            val face = engineManager.overlayState.value
-                .let { if (sideIdx == 0) it.my else it.enemy }.getOrNull(petIdx)
-                ?.skills?.map { it.name }.orEmpty()
-            val landed = resolved.all { s -> face.any { sameSkillName(it, s.name) } }
-            if (!landed) anyStale = true
+            acceptedSkillFaceNames[faceKey] = resolved.map { it.name }
+            // ④ 落地判定由 [recheckAcceptedSkillFaceLanding] 统一处理（覆盖全部已接受面）。
         }
-        engineManager.setSkillFaceStale(anyStale)
+        // ADR-459 P0-2：按**全部**已接受面复检（不只本次 applicable），并据此置/清 stale。
+        recheckAcceptedSkillFaceLanding()
         android.util.Log.i(
             "LoyFloating",
-            "协议技能回写: ${applicable.size} 只 / $applied 槽（skillFaceStale=$anyStale, signature≈${signature.take(60)}）",
+            "协议技能回写: ${applicable.size} 只 / $applied 槽（skillFaceStale=${engineManager.skillFaceStale.value}, signature≈${signature.take(60)}）",
         )
     }
 
@@ -2295,11 +2399,21 @@ class MainActivity : ComponentActivity(), com.loyshowdown.app.overlay.BattleSess
         clearTurnBuffer()
         autoAdvanceFailCount = 0
         confirmedSkillSlots.clear()
+        // ADR-459 D4/P0-3：技能面接受账与协议签名**按局隔离**——旧实现从不清
+        // `acceptedSkillFaces` / `lastProtocolSkillSignature`，同队重开一局时同签名直接
+        // return（新引擎会话仍是推测面，整局不写回）；跨局已接受面还会压住新局候选。
+        acceptedSkillFaces.clear()
+        acceptedSkillFaceNames.clear()
+        pendingSkillFaces.clear()
+        lastProtocolSkillSignature = null
+        lastSkillFaceWriteAtMs = 0
+        engineManager.setSkillFaceStale(false)
         lastMySkillPanelKey = null
         // P0-1（2026-09-04）：占位/错位/降级状态随会话复位（新对局从干净状态开始）
         selectionPhaseFrames = 0
         placeholderAdvanceCount = 0
         mismatchStreak = 0
+        mismatchRecoverStreak = 0
         battleDegraded = false
         // ADR-244（B26）：补位窗口随会话复位（新对局不得继承上一局的候选）。
         forcedSwitchCache = null

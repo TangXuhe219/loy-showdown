@@ -7,21 +7,24 @@
 //! 根因不是「某处算错」，而是：引擎与协议没有任何**逐收束点对账**，一旦落后就永久落后，
 //! 且没有界（要么静默出无意义建议，要么整局丢弃）。
 //!
-//! 本模块只做**决策**（`Ok / Reinject / Rebuild / Degrade`），不碰任何平台状态：
+//! 本模块只做**决策**（`Ok / Degrade`），不碰任何平台状态：
 //! - 输入：引擎回合、协议回合、时刻；
 //! - 输出：该吞哪个动作 + 留痕条目。
 //!
-//! 执行方（FFI / WASM）按 level 调用各自既有的重注入 / 重建 / 停发通道——**决策单点，
+//! 执行方（FFI / WASM）按 verdict 调用各自既有的真值注入 / 停发通道——**决策单点，
 //! 执行平台化**（L1-003 / L1-016）。
 //!
-//! ## 三级自愈（ADR-306 §7 D2 拍板口径）
+//! ## 两态判定 + 自愈窗口（ADR-459 D3，取代 ADR-306 §7 D2 的 Reinject/Rebuild）
 //!
 //! | level | 含义 | 执行方动作 |
 //! |---|---|---|
-//! | `Ok` | 在容忍带内 | 无 |
-//! | `Reinject` | 首次偏离：**保会话**重注入协议真值 | 调既有真值注入通道（HP/阵亡/名/出战位） |
-//! | `Rebuild` | 重注入后仍偏离：重建会话 | 从留存的开局快照重建 + 再注入真值 |
-//! | `Degrade` | 连续 `max_heal_attempts` 次自愈未收敛 | **停发建议** + 显式原因（禁止静默出建议） |
+//! | `Ok` | 在容忍带内，或仍处自愈窗口（`heal_attempts < max`） | 窗口内 `reason` 非空 ⇒ 走既有真值注入通道重锚 |
+//! | `Degrade` | 连续 `max_heal_attempts` 次偏离仍未收敛 | **停发建议** + 显式原因（禁止静默出建议） |
+//!
+//! `Reinject` / `Rebuild` 已删除（ADR-459 §6 拍板）：全仓无执行方，只计数不落动作；
+//! 重锚走「truth 快照重锚」单点（D3），不再保留第二套恢复路径。自愈窗口的语义保留在
+//! `reason`（`engine_behind` / `engine_ahead`）+ `heal_attempts`，平台据此触发既有
+//! 真值注入，不新增通道。
 //!
 //! ## 口径纪律
 //!
@@ -29,8 +32,9 @@
 //!   （CORR-RECOG-046 晚到批会让引擎短暂领先/落后 1 回合），需**连续 `lag_limit` 个
 //!   收束点**仍未收敛才动作；`|Δ| ≥ 2` 立即动作（不再等）。
 //! - **不用定时器**：只在回合收束点调用（CORR-BATTLE-049 的 3s tick 事故判例）。
-//! - **降级是粘性的**：一旦 Degrade，本局不再自动恢复——「追上了」不等于「补齐了」
-//!   （错过的回合其效果/伤害仍缺失），继续出建议只会把错误包装成可信。新局 `reset()`。
+//! - **降级可按决策点恢复**：连续 `RECOVER_STREAK_REQUIRED` 次回到容忍带即解除降级
+//!   （2026-11-13 局7 P4；ADR-459 把「单次追上即恢复」改为「连续 2 次」防抖）。
+//!   缺状态字段（冷却/蓄力）由上层 `state_incomplete` 逐决策点降级，**不由本守卫冒充补齐**。
 //! - **留痕有界**：trace 是环形缓冲（默认 16 条），供 sessionTrace / W3 夹具回放。
 
 use std::collections::VecDeque;
@@ -46,6 +50,8 @@ pub const DEFAULT_TOLERANCE_ROUNDS: i64 = 0;
 pub const DEFAULT_LAG_LIMIT: u32 = 2;
 /// 连续自愈次数上限（超过 ⇒ 降级）。
 pub const DEFAULT_MAX_HEAL_ATTEMPTS: u32 = 2;
+/// 降级后连续多少次回到容忍带才恢复（防「单次追上」抖动）。
+pub const RECOVER_STREAK_REQUIRED: u32 = 2;
 /// 留痕环形缓冲容量。
 pub const TRACE_CAPACITY: usize = 16;
 
@@ -54,8 +60,6 @@ pub const TRACE_CAPACITY: usize = 16;
 #[serde(rename_all = "snake_case")]
 pub enum DesyncLevel {
     Ok,
-    Reinject,
-    Rebuild,
     Degrade,
 }
 
@@ -81,7 +85,7 @@ pub struct DesyncDecision {
     pub heal_attempts: u32,
     /// 连续「离线容忍带 1 回合」的收束点计数。
     pub lag_streak: u32,
-    /// 本局是否已进入降级（粘性）。
+    /// 本局当前是否已降级（可恢复；连续 [`RECOVER_STREAK_REQUIRED`] 次回容忍带即解除）。
     pub degraded: bool,
 }
 
@@ -169,8 +173,8 @@ impl DesyncGuard {
     /// 请走 [`Self::observe_round_close`]，不要直接调本方法——两者差 1 是编号口径差，
     /// 不是失同步（2026-11-10 实机：Δ 恒为 1 ⇒ 第 4 回合整局误降级）。
     ///
-    /// 返回的 level 由执行方落实；`Reinject/Rebuild` 会递增 `heal_attempts`，
-    /// 超过上限自动升级 `Degrade`（再也不会回落）。
+    /// 返回的 level 由执行方落实；自愈窗口内 `reason` 非空但 level 仍为 `Ok`
+    /// （平台据此走既有真值注入通道重锚），超出上限才 `Degrade`。
     pub fn observe(&mut self, engine_turn: i64, protocol_round: i64, at_usec: u64) -> DesyncDecision {
         let delta = engine_turn.saturating_sub(protocol_round);
         self.observe_delta(delta, engine_turn, protocol_round, at_usec)
@@ -213,7 +217,7 @@ impl DesyncGuard {
         if self.degraded {
             if abs <= self.tolerance {
                 self.recover_streak = self.recover_streak.saturating_add(1);
-                if self.recover_streak >= 2 {
+                if self.recover_streak >= RECOVER_STREAK_REQUIRED {
                     self.degraded = false;
                     self.heal_attempts = 0;
                     self.lag_streak = 0;
@@ -282,7 +286,11 @@ impl DesyncGuard {
         decision
     }
 
-    /// 升级路径：第一次 `Reinject`，第二次 `Rebuild`，超出上限 `Degrade`（粘性）。
+    /// 升级路径（ADR-459 D3：两态）。
+    ///
+    /// 自愈窗口内（`heal_attempts < max`）**不停发**，只递增计数并回传
+    /// `engine_behind` / `engine_ahead`——平台按既有真值注入通道重锚（不新增恢复路径）。
+    /// 窗口用尽仍偏离 ⇒ 置 `degraded` 并返回 `Degrade`（停发建议）。
     fn escalate(&mut self, delta: i64) -> (DesyncLevel, &'static str) {
         if self.heal_attempts >= self.max_heal_attempts {
             self.degraded = true;
@@ -290,12 +298,7 @@ impl DesyncGuard {
         }
         self.heal_attempts = self.heal_attempts.saturating_add(1);
         let reason = if delta < 0 { REASON_ENGINE_BEHIND } else { REASON_ENGINE_AHEAD };
-        let level = if self.heal_attempts == 1 {
-            DesyncLevel::Reinject
-        } else {
-            DesyncLevel::Rebuild
-        };
-        (level, reason)
+        (DesyncLevel::Ok, reason)
     }
 
     fn push_trace(&mut self, at_usec: u64, d: &DesyncDecision) {
@@ -355,8 +358,6 @@ impl DesyncGuard {
 fn level_code(level: DesyncLevel) -> &'static str {
     match level {
         DesyncLevel::Ok => "ok",
-        DesyncLevel::Reinject => "reinject",
-        DesyncLevel::Rebuild => "rebuild",
         DesyncLevel::Degrade => "degrade",
     }
 }
@@ -391,20 +392,22 @@ mod tests {
     }
 
     /// 归一后仍能抓真失同步：
-    /// - 引擎执行完第 10 回合、协议只收束到 7（真落后 2 回合）⇒ 立即动作；
+    /// - 引擎执行完第 10 回合、协议只收束到 7（真落后 2 回合）⇒ 立即进入自愈窗口；
     /// - 真落后 1 回合（协议连续两个收束点都没追上）⇒ 第 2 个点才动作（在途批容忍）。
     #[test]
     fn round_close_real_lag_still_escalates() {
         let mut g = DesyncGuard::new();
         let d = g.observe_round_close(10, 7, 1);
-        assert_eq!(d.level, DesyncLevel::Reinject);
+        assert_eq!(d.level, DesyncLevel::Ok, "自愈窗口内不停发");
         assert_eq!(d.reason, REASON_ENGINE_AHEAD);
+        assert_eq!(d.heal_attempts, 1);
         assert_eq!(d.delta, 2);
 
         let mut g = DesyncGuard::new();
         assert_eq!(g.observe_round_close(9, 7, 1).level, DesyncLevel::Ok, "单点在途批容忍");
         let d = g.observe_round_close(9, 7, 2);
-        assert_eq!(d.level, DesyncLevel::Reinject, "连续两点仍未收敛 ⇒ 动作");
+        assert_eq!(d.reason, REASON_ENGINE_AHEAD, "连续两点仍未收敛 ⇒ 自愈窗口动作");
+        assert_eq!(d.heal_attempts, 1);
         assert_eq!(d.delta, 1);
     }
 
@@ -420,11 +423,11 @@ mod tests {
 
     #[test]
     fn delta1_requires_two_consecutive_points() {
-        // 协议晚到批：连续 1 次偏离不动作，第 2 个收束点仍未收敛才 Reinject。
+        // 协议晚到批：连续 1 次偏离不动作，第 2 个收束点仍未收敛才进自愈窗口。
         let mut g = DesyncGuard::new();
         assert_eq!(g.observe(5, 6, 1).level, DesyncLevel::Ok);
         let d = g.observe(5, 6, 2);
-        assert_eq!(d.level, DesyncLevel::Reinject);
+        assert_eq!(d.level, DesyncLevel::Ok, "自愈窗口内不停发");
         assert_eq!(d.reason, REASON_ENGINE_BEHIND);
         assert_eq!(d.heal_attempts, 1);
     }
@@ -433,8 +436,9 @@ mod tests {
     fn delta2_is_immediate() {
         let mut g = DesyncGuard::new();
         let d = g.observe(11, 20, 1);
-        assert_eq!(d.level, DesyncLevel::Reinject);
+        assert_eq!(d.level, DesyncLevel::Ok, "首偏离进自愈窗口");
         assert_eq!(d.reason, REASON_ENGINE_BEHIND);
+        assert_eq!(d.heal_attempts, 1);
         assert_eq!(d.delta, -9);
     }
 
@@ -447,12 +451,16 @@ mod tests {
     }
 
     #[test]
-    fn second_heal_escalates_to_rebuild_then_degrade() {
+    fn heal_window_then_degrade() {
         let mut g = DesyncGuard::new();
-        assert_eq!(g.observe(11, 20, 1).level, DesyncLevel::Reinject);
+        let d1 = g.observe(11, 20, 1);
+        assert_eq!(d1.level, DesyncLevel::Ok, "第 1 次偏离：自愈窗口");
+        assert_eq!(d1.heal_attempts, 1);
         // 重注入后仍偏离（下一收束点）。
-        assert_eq!(g.observe(11, 21, 2).level, DesyncLevel::Rebuild);
-        // 重建后仍偏离 ⇒ 降级（粘性）。
+        let d2 = g.observe(11, 21, 2);
+        assert_eq!(d2.level, DesyncLevel::Ok, "第 2 次偏离：窗口用尽前不停发");
+        assert_eq!(d2.heal_attempts, 2);
+        // 窗口用尽仍偏离 ⇒ 降级。
         let d = g.observe(11, 22, 3);
         assert_eq!(d.level, DesyncLevel::Degrade);
         assert_eq!(d.reason, REASON_HEAL_EXHAUSTED);
@@ -460,13 +468,13 @@ mod tests {
     }
 
     #[test]
-    fn degrade_is_sticky_even_after_convergence() {
+    fn single_ok_after_degrade_keeps_degraded() {
         let mut g = DesyncGuard::new();
         g.observe(11, 20, 1);
         g.observe(11, 21, 2);
         g.observe(11, 22, 3);
         assert!(g.is_degraded());
-        // 2026-11-13 局7 P4 语义更新：**单次**追上不恢复（防抖；错过的回合效果仍缺失，
+        // 2026-11-13 局7 P4 语义：**单次**追上不恢复（防抖；错过的回合效果仍缺失，
         // 需要"连续 2 次 ok"证明状态已稳定）——见 `degrade_recovers_after_two_ok_samples`。
         let d = g.observe(22, 22, 4);
         assert_eq!(d.level, DesyncLevel::Degrade);
@@ -513,8 +521,8 @@ mod tests {
         let mut g = DesyncGuard::new();
         g.observe(11, 20, 1234);
         let json = g.snapshot_json();
-        assert!(json.contains("\"level\":\"reinject\""));
-        assert!(json.contains("\"reason\":\"engine_behind\""));
+        assert!(json.contains("\"level\":\"ok\""));
+        assert!(json.contains("\"reason\":\"engine_behind\""), "自愈窗口 reason 非空供平台重锚");
         assert!(json.contains("\"healAttempts\":1"));
         assert!(json.contains("\"engineTurn\":11"));
     }
@@ -524,7 +532,7 @@ mod tests {
     #[test]
     fn degrade_recovers_after_two_ok_samples() {
         let mut g = DesyncGuard::new();
-        // 连续大幅落后（引擎 5 / 协议 20..22）⇒ Reinject → Rebuild → Degrade
+        // 连续大幅落后（引擎 5 / 协议 20..22）⇒ 自愈窗口 ×2 → Degrade
         for i in 0..3 {
             let _ = g.observe_round_close(5, 20 + i, 1_000 + i as u64);
         }

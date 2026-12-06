@@ -13,8 +13,12 @@ const src = readFileSync(
   'utf8',
 );
 
-test('预估缓存键 = ctxHash × beliefVersion', () => {
-  assert.match(src, /previewCacheKeyOf\(ctxHash, beliefVersion\)/, '取键必须带信念版本');
+test('预估缓存键 = ctxHash × beliefVersion × settlementKey', () => {
+  assert.match(
+    src,
+    /previewCacheKeyOf\(ctxHash,\s*beliefVersion,\s*settlementKey\)/,
+    '取键必须带信念版本与结算值（ADR-457）',
+  );
   assert.match(src, /previewHashCache\.get\(cacheKey\)/, '命中必须用带版本的键');
   assert.match(src, /previewHashCache\.set\(cacheKey/, '写入必须用带版本的键');
 });

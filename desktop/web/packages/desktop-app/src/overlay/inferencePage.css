@@ -252,17 +252,95 @@
   color: var(--ov-ink2);
   white-space: nowrap;
 }
-.ip-lethal-pill {
-  display: inline-block;
-  font-size: var(--ov-fs-micro);
-  font-weight: 700;
-  padding: 0 4px;
-  border-radius: 4px;
-  margin-left: 4px;
-  vertical-align: middle;
+
+/* ── ADR-457：星陨构成块 + 紫色层数块 ───────────────────────── */
+.ip-tile.ip-tile-starfall {
+  grid-template-columns: 34px minmax(0, 1fr) 92px 50px;
+  gap: 6px;
 }
-.ip-lethal-pill.my { background: rgba(67, 235, 123, 0.18); color: var(--ov-dmg-my-lethal); }
-.ip-lethal-pill.enemy { background: rgba(255, 102, 102, 0.2); color: var(--ov-dmg-en-lethal); }
+.ip-sfd {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  min-height: 44px;
+  padding: 3px 6px;
+  border: 1px solid var(--ov-line);
+  border-radius: 7px;
+  background: var(--ov-panel);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.ip-sfd.lethal {
+  border-color: rgba(240, 201, 74, 0.72);
+  background: rgba(240, 201, 74, 0.10);
+  box-shadow: inset 0 0 0 1px rgba(240, 201, 74, 0.16);
+}
+.ip-sfd-label { color: var(--ov-ink3); font-size: var(--ov-fs-micro); line-height: 1; }
+.ip-sfd-expr {
+  color: var(--ov-ink);
+  font-size: var(--ov-fs-meta);
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.ip-sfd-expr i {
+  color: var(--ov-ink3);
+  font-style: normal;
+  font-weight: 400;
+  padding: 0 1px;
+}
+.ip-sfd-star { color: #c9a8ff; }
+.ip-sfd-dot { color: var(--ov-good); }
+.ip-sfd-pct {
+  color: var(--ov-ink);
+  font-size: var(--ov-fs-meta);
+  font-weight: 800;
+  line-height: 1.1;
+}
+.ip-sfd.lethal .ip-sfd-pct { color: var(--ov-warn); }
+.ip-sfd-ko {
+  position: absolute;
+  top: 2px;
+  left: 3px;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: var(--ov-warn);
+  color: #1a1408;
+  font-size: var(--ov-fs-micro);
+  font-weight: 900;
+  line-height: 1.25;
+}
+.ip-sfr {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  min-height: 44px;
+  padding: 2px 3px;
+  border: 1px solid rgba(140, 97, 201, 0.58);
+  border-radius: 7px;
+  background: rgba(140, 97, 201, 0.12);
+  color: #d9c1e8;
+  text-align: center;
+}
+.ip-sfr.ready {
+  border-color: rgba(240, 201, 74, 0.78);
+  box-shadow: inset 0 0 0 1px rgba(240, 201, 74, 0.16);
+}
+.ip-sfr img { width: 13px; height: 13px; object-fit: contain; }
+.ip-sfr-star { color: #c9a8ff; font-size: 13px; line-height: 1; }
+.ip-sfr-num {
+  color: #e6d4ff;
+  font-size: var(--ov-fs-main);
+  font-weight: 900;
+  line-height: 1.1;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.ip-sfr-num span { margin-left: 1px; color: #b99af0; font-size: var(--ov-fs-micro); }
 /* ★ ADR-442：不可算原因（如「目标已阵亡」）——替代裸「—」，小字弱化，不抢伤害位视觉。 */
 .ip-dmg-note {
   font-size: var(--ov-fs-micro);
@@ -711,8 +789,23 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* ── ADR-456 P0：常驻「本回合结算」区（列头下、技能格上）────────────────
-   只消费主窗 Rust `battle_status_settlement` 的结果；颜色全部走 --ov-* 令牌。
+/* ── ADR-457：状态行按持有方（我方/敌方）各一条，放头像下 ──────────────
+   旧实现挂在攻击列下 ⇒ 敌方中毒显示在我方列（用户 2026-12-04 实报）。
+   只消费主窗 Rust `battle_status_settlement` 的结果。 */
+.ip-statusrow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+}
+.ip-settle-side {
+  flex: none;
+  font-size: var(--ov-fs-micro);
+  font-weight: 800;
+}
+.ip-settle-side.my { color: #8fc5ff; }
+.ip-settle-side.enemy { color: #ffb3b3; }
+
+/* ── ADR-456 P0 / ADR-457：常驻「本回合结算」区（每侧一条）──────────────
    两行以内：① HP + 天气 + 各状态层数/伤害 + 合计；② 冻结死线/免疫。 */
 .ip-settle {
   flex-shrink: 0;
