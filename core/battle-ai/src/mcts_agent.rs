@@ -1976,8 +1976,10 @@ mod tests {
             agent.tree_root_baseline(&split).map(f64::to_bits)
         );
         // 不同种子 ⇒ 不同轨迹（夹具确有随机性，上一条断言不是因为搜索退化成常量）。
+        // 注意取 462 而不是 461：`SimpleRng::from_seed` 会把最低位置 1（460|1 == 461|1），
+        // 相邻的 460 / 461 是同一条随机流——这是既有 RNG 的行为，不是本测试要断言的对象。
         let mut other = agent
-            .open_tree(&state, 0, SimpleRng::from_seed(461))
+            .open_tree(&state, 0, SimpleRng::from_seed(462))
             .expect("夹具有合法动作");
         agent.expand_root_layer_tree(&mut other, |_| false);
         for _ in 0..1000 {

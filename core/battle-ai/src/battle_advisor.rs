@@ -26,6 +26,14 @@
 // - 动作名解析：UseSkill → runtimeSkills[idx].name；SwitchPet → 「换人→目标名」。
 //
 // 纯逻辑，可脱离平台单测（L2-004）；会话态（EnemyModel 后验）由 FFI 层持有。
+//
+// 【ADR-460（2026-12-06）】搜索与装配分离：搜索本体 = `advisor_search::AdvisorSearchJob`
+// （可续跑、无预算、按决策点播种）；本文件的 `analyze*` 只负责同步宿主循环与装配。
+// 「这个数字能不能给用户看」的判定单点在 `advisor_presentation`（逐动作充分性 / 整体
+// 充分性 / 平局裁决 / 摘要同源）。动作展示名的统一口径 = 合法集投影
+// （`deep_advisor::project_single_action`：换上·X / 共鸣魔法），经新增字段 `actions[]` /
+// `best_action_label` 透出；上面「换人→目标名」的旧命名仍由 `best_action` /
+// `action_win_rates` 等旧字段承载，保留到消费端迁移完成。
 
 use std::collections::HashMap;
 
@@ -39,7 +47,13 @@ use battle_core::abilities::AbilityHooks;
 use battle_core::BattleEngine;
 use battle_core::{TraitAwareHooks, TraitRegistry};
 use serde::{Deserialize, Serialize};
+use web_time::{Duration, Instant};
 
+use crate::advisor_presentation::{
+    display_win_rate, overall_sufficiency, pick_recommended, rate_sufficiency, summary_win_pct,
+    RankedAction, MIN_VISITS_FOR_RATE, SUFFICIENT_SIMS, TIE_TOLERANCE,
+};
+use crate::advisor_search::{AdvisorProgress, AdvisorSearchJob};
 use crate::enemy_model::{EnemyModel, TendencySummary};
 use crate::mcts_agent::{ActionStats, MctsAgent};
 use crate::nash_solver::NashSolver;
@@ -102,10 +116,56 @@ pub struct AlternativeActionInfo {
     pub win_rate: f64,
 }
 
+/// 搜索状态（ADR-460 D3 / §8.0）：`running` = 作业仍在后台推进，`finished` = 搜索已结束
+/// （同步路径跑完、决策点关闭、宿主停止）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SearchStatus {
+    Running,
+    Finished,
+}
+
+impl SearchStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SearchStatus::Running => "running",
+            SearchStatus::Finished => "finished",
+        }
+    }
+}
+
+/// 我方动作行（ADR-460 D4 / D4.5）：**以 `action_id` 为键**，label 取自合法集投影。
+///
+/// 旧的 `action_win_rates` / `action_visits` 以展示名为键，明/暗分支与共鸣组合会撞名
+/// （展示名相同、动作不同，互相覆盖）；消费端迁移到本行后旧映射退役。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ActionRowOut {
+    /// 动作主键（与合法动作集同一词法，见 `deep_advisor::action_id_for`）。
+    pub action_id: String,
+    /// 展示名，与合法动作集 label **逐字相同**（技能名〔明/暗〕〔＋共鸣〕/ 换上·X /
+    /// 共鸣魔法 / 等待）。
+    pub label: String,
+    /// 根层访问次数。
+    pub visits: u32,
+    /// 平均回报 Q（原始值）。样本不足（[`Self::sufficiency`] = insufficient）时
+    /// **不得当作胜率展示**，请用 [`Self::display_win_rate`]。
+    pub win_rate: f64,
+    /// Δ = Q − 局面基线；基线缺失为 None。
+    pub delta: Option<f64>,
+    /// 单动作样本充分性。
+    pub sufficiency: crate::advisor_presentation::RateSufficiency,
+    /// 可显示的胜率；样本不足为 None（消费端显示访问次数与「样本不足」）。
+    pub display_win_rate: Option<f64>,
+}
+
 /// 敌方预测单条。
 #[derive(Debug, Clone, Serialize)]
 pub struct PredictedAction {
+    /// 展示名（旧口径：技能名 / 换人→目标名 / 仅共鸣）。消费端迁移到 `label` 后退役。
     pub name: String,
+    /// 动作主键（ADR-460 D4.5，与合法动作集同一词法）。
+    pub action_id: String,
+    /// 展示名（合法集投影口径，与合法动作集 label 逐字相同；ADR-460 D4.5）。
+    pub label: String,
     pub probability: f64,
     /// 威胁等级（"high" / "medium" / "low"）。
     pub threat_level: String,
@@ -197,6 +257,38 @@ pub struct ActionRecommendationOut {
     /// 降级原因（仅 `degraded = true` 时有值，人类可读）。
     #[serde(default)]
     pub degraded_reason: Option<String>,
+    // ── ADR-460 D4 新增字段（全部带默认值：旧决策快照 JSON 可回读，§6.2 向后兼容）──
+    /// 按 Q 降序的合法动作行（以 `action_id` 为键，label 取自合法集投影）。空 = 未走搜索。
+    #[serde(default)]
+    pub actions: Vec<ActionRowOut>,
+    /// 推荐动作的展示名（合法集投影口径：换上·X / 共鸣魔法）。空串 = 无推荐。
+    /// 与旧字段 [`Self::best_action`]（`换人→X` / `仅共鸣` 口径）并存到消费端迁移完成。
+    #[serde(default)]
+    pub best_action_label: String,
+    /// 搜索状态：`running` / `finished`。「推演中（N 次）」只在 running 且未达样本阈值时显示；
+    /// 搜索已结束仍未达阈值的照常给推荐并标注样本不足（§8.0）。
+    #[serde(default)]
+    pub search_status: String,
+    /// 我方搜索树根节点访问数（= 已回传的模拟次数）。
+    #[serde(default)]
+    pub root_visits: u32,
+    /// 整体样本充分性：`insufficient` / `sufficient` / `converged`。
+    #[serde(default)]
+    pub sufficiency: String,
+    /// 主卡是否可给「推荐」（全部合法动作均有访问且模拟数达 `sufficient_sims`）。
+    #[serde(default)]
+    pub recommendation_ready: bool,
+    /// 平局裁决是否生效（最高 Q 是换人，改选了同档非换人动作）。
+    #[serde(default)]
+    pub tie_break_applied: bool,
+    /// 平局裁决说明（`tie_break_applied = true` 时有值）。
+    #[serde(default)]
+    pub tie_break_note: Option<String>,
+    /// 阈值回显（消费端不得硬编码同一数字，L1-018）。
+    #[serde(default)]
+    pub min_visits_for_rate: u32,
+    #[serde(default)]
+    pub sufficient_sims: u32,
 }
 
 /// 博弈倾向区块。
@@ -330,10 +422,64 @@ impl<'a> BattleAdvisor<'a> {
         self
     }
 
-    /// 生成完整五区块分析（对齐 Flutter MctsBattleAdvisor.analyze）。
+    /// 同步分析（一次性跑完）：打开搜索作业 → 按墙钟预算跑到用尽 → 装配五区块。
+    ///
+    /// ADR-460 D3（P1）：同步导出 `session_advice()` 仍走这里，既有字段行为不变。区别是
+    /// 搜索本体已是一个可续跑作业（[`Self::open_search_job`]）：墙钟只在宿主侧循环里看，
+    /// 作业内没有钟。P2 起后台宿主直接 step 作业并随时 [`Self::assemble`] 读进度。
     pub fn analyze(&self, state: &BattleState) -> BattleAdviceOut {
-        let my_recommendation = self.analyze_my_actions(state);
-        let enemy_prediction = self.predict_enemy_actions(state);
+        let seed = decision_seed(state);
+        let mut job = self.open_search_job(state, seed);
+        let now = Instant::now();
+        job.run_until(
+            Some(now + Duration::from_millis(self.cfg.my_time_ms)),
+            Some(now + Duration::from_millis(self.cfg.enemy_time_ms)),
+        );
+        self.assemble_with(state, &job.progress(), SearchStatus::Finished)
+    }
+
+    /// 打开绑定当前决策点的搜索作业（ADR-460 D3）。
+    ///
+    /// 输入不可变：状态深拷贝 + 敌方倾向快照 + 机体配置；按决策点确定性播种，根层立即
+    /// 铺满（每个合法动作至少 1 次模拟）。此后的推进由宿主决定（step 多少次、何时停）。
+    pub fn open_search_job(&self, state: &BattleState, seed: u64) -> AdvisorSearchJob {
+        // 我方建议机体：纯估值（关前置启发式）+ 叶评估器（无网 = 随机 rollout，旧行为）。
+        let my_agent = self.build_search_machine(true);
+        // 敌方预测机体：rollout 策略与旧实现一致（None）。P1 只做结构重构，不改搜索策略；
+        // 「军师搜索统一机体」（ADR-460 D2.5）随 P2 零预算上线时切换。
+        let enemy_agent = self.build_search_machine(false);
+        AdvisorSearchJob::open(
+            my_agent,
+            enemy_agent,
+            state,
+            self.my_side,
+            self.enemy_side,
+            seed,
+        )
+    }
+
+    /// 由进度快照装配五区块（纯函数：不消耗随机数、不推进搜索）。
+    ///
+    /// 搜索状态：作业已被停止令牌置位 ⇒ `finished`，否则 `running`（宿主跑完同步路径时
+    /// 请用 [`Self::assemble_with`] 显式给 `finished`）。
+    pub fn assemble(&self, state: &BattleState, progress: &AdvisorProgress) -> BattleAdviceOut {
+        let status = if progress.stopped {
+            SearchStatus::Finished
+        } else {
+            SearchStatus::Running
+        };
+        self.assemble_with(state, progress, status)
+    }
+
+    /// [`Self::assemble`] 的显式状态版本。
+    pub fn assemble_with(
+        &self,
+        state: &BattleState,
+        progress: &AdvisorProgress,
+        status: SearchStatus,
+    ) -> BattleAdviceOut {
+        let my_recommendation = self.assemble_my_recommendation(state, progress, status);
+        let enemy_prediction = self.assemble_enemy_prediction(state, progress);
         let tendency = self.tendency_out();
         let risk_alert = self.build_risk_alert(state, &enemy_prediction);
         let situation_summary = build_situation_summary(state, &my_recommendation);
@@ -346,6 +492,31 @@ impl<'a> BattleAdvisor<'a> {
             enemy_prediction,
             tendency,
         }
+    }
+
+    /// 搜索机体（军师三处 MCTS 同参的单点构造：对手 = 习惯采样器、关前置启发式）。
+    ///
+    /// `heuristic_rollout`：是否挂启发式 rollout 策略（档位口径，我方建议搜索用）；
+    /// `false` = 纯随机 rollout（敌方预测搜索的既有口径）。
+    fn build_search_machine(&self, heuristic_rollout: bool) -> MctsAgent {
+        let rollout_policy = if heuristic_rollout {
+            self.build_rollout_policy()
+        } else {
+            None
+        };
+        let mut agent = MctsAgent::new(
+            Box::new(HabitOpponentSampler::from_model(self.enemy_model)),
+            rollout_policy,
+            self.cfg.my_time_ms,
+            self.cfg.max_turns,
+            self.type_resolver,
+        )
+        .without_frontier_heuristics();
+        // ADR-179 B：搜索叶挂 decision-point 语义 student；无叶网 = 随机 rollout（旧行为）。
+        if let Some(ve) = &self.leaf_evaluator {
+            agent = agent.with_value_evaluator(ve.clone());
+        }
+        agent
     }
 
     // ════════════════════════════════════════════════════════════
@@ -366,9 +537,23 @@ impl<'a> BattleAdvisor<'a> {
         }
     }
 
-    fn analyze_my_actions(&self, state: &BattleState) -> ActionRecommendationOut {
-        // ADR-122 P0（2026-10-15）：旧「三规则止损短路」已废——不再在 MCTS 前
-        // 用 if-else 阈值规则短路出固定假胜率；决策标注与建议一并产出，建议恒出搜索。
+    /// 我方建议装配（ADR-460 D3.2：装配与搜索分离——本函数**不搜索**）。
+    ///
+    /// 输入 = 作业进度快照里的我方根层统计。规则顺序：
+    /// 1. 按 Q 降序（并列依次按 visits → 语义优先级 → action_id，见 [`rank_actions`]）；
+    /// 2. 合法集硬闸（输出侧单点，覆盖搜索 / 降级全部路径）：搜索动作不在合法集 ⇒
+    ///    落到合法集内 Q 最高者并置 degraded + 原因（L1-019 不静默）；
+    /// 3. 全并列 = 搜索没有判别力 ⇒ 如实标降级（按动作优先级兜底）；
+    /// 4. 平局裁决（ADR-460 D4.3）：最高 Q 是换人且存在同档非换人 ⇒ 改选非换人；
+    /// 5. 呈现语义（ADR-460 D4）：逐动作充分性、整体充分性、摘要与动作表同源。
+    fn assemble_my_recommendation(
+        &self,
+        state: &BattleState,
+        progress: &AdvisorProgress,
+        status: SearchStatus,
+    ) -> ActionRecommendationOut {
+        // ADR-122 P0（2026-10-15）：旧「三规则止损短路」已废——决策标注与建议一并产出，
+        // 建议恒出搜索。
         let notes = self.build_decision_notes(state);
 
         // ADR-298 D4：输出侧合法集单点——**兜底与硬闸共用同一份**，禁止在
@@ -377,82 +562,69 @@ impl<'a> BattleAdvisor<'a> {
             .generate_actions(state, self.my_side);
         let decision_turn = Some(state.turn);
         let decision_fp = Some(crate::deep_advisor::state_fingerprint(state));
-
-        // 军师搜索 = 纯估值（ADR-122 P3-1）：关前置启发式，建议恒出全量动作价值表。
-        //
-        // ADR-298 D5：rollout 策略按档位挂启发式（Standard/Elite），不再恒为
-        // 纯随机——随机 rollout 会让仿真里换人概率约一半、临时增益反复清零，
-        // 是「优势局面反直觉换人」的次因（DBT-ML-014 ⑤）。Free 档保持 None
-        // （预算 2000ms，启发式逐动作算克制会显著减少迭代数）。
-        let mut agent = MctsAgent::new(
-            Box::new(HabitOpponentSampler::from_model(self.enemy_model)),
-            self.build_rollout_policy(),
-            self.cfg.my_time_ms,
-            self.cfg.max_turns,
-            self.type_resolver,
-        )
-        .without_frontier_heuristics();
-        // ADR-179 B：搜索叶挂 decision-point 语义 student（对弈闸验证的岗位）——
-        // 治随机 rollout 高估换人的次因；无叶网 = 随机 rollout（旧行为）。
-        if let Some(ve) = &self.leaf_evaluator {
-            agent = agent.with_value_evaluator(ve.clone());
-        }
-        let (stats, baseline) = match agent.search_with_stats_with_baseline(state, self.my_side) {
-            Some(s) if !s.0.is_empty() => s,
-            _ => {
-                let mut out = self.fallback_recommendation(state, &legal);
-                out.annotations = Some(notes);
-                out.turn = decision_turn;
-                out.state_fingerprint = decision_fp;
-                return out;
+        // 回填决策点坐标 / 标注 / 搜索状态（兜底与主路径共用；坐标每次由 state 现算，
+        // 与主路径的 decision_turn / decision_fp 同源同值）。
+        let with_meta = |mut out: ActionRecommendationOut,
+                         notes: Vec<String>,
+                         degraded: bool,
+                         degraded_reason: Option<String>| {
+            out.annotations = Some(notes);
+            out.turn = Some(state.turn);
+            out.state_fingerprint = Some(crate::deep_advisor::state_fingerprint(state));
+            if degraded {
+                out.degraded = true;
+                out.degraded_reason = degraded_reason;
             }
+            out.search_status = status.as_str().to_string();
+            out
         };
 
+        let stats: HashMap<BattleAction, ActionStats> = progress.my_stats.iter().cloned().collect();
         // 按**平均回报 Q（= 胜率）**降序（2026-11-06 修，见 [rank_actions]）。
         // 旧口径按 total_reward = visits × Q 排序（注释称对齐 Flutter）：把访问次数
         // 混进了"哪个动作更好"——先展开/多拿访问的动作天然占优，会出现
         // 「推荐 0.60，而动作表里另有 0.90」的自相矛盾。
-        let sorted = rank_actions(&stats, state, self.my_side);
+        let ranked_all = rank_actions(&stats, state, self.my_side);
+        if ranked_all.is_empty() {
+            let out = self.fallback_recommendation(state, &legal);
+            return with_meta(out, notes, false, None);
+        }
+        let baseline = progress.my_baseline;
 
         // ADR-298 D4-2：推荐越界硬闸（输出侧，覆盖搜索/降级全部路径）。
         // 越界不得静默：落到合法集内 Q 最高者，并置 degraded + 原因透出（L1-019）。
         let mut degraded = false;
         let mut degraded_reason: Option<String> = None;
-        let mut best = sorted[0];
-        if !legal.iter().any(|a| a == best.0) {
-            match sorted
-                .iter()
-                .find(|(a, _)| legal.iter().any(|l| l == *a))
-            {
-                Some((legal_action, legal_stats)) => {
-                    degraded = true;
-                    degraded_reason = Some(format!(
-                        "原推荐 {} 不在合法动作集内，已降级为合法集内最高 Q 动作",
-                        battle_action_id(best.0)
-                    ));
-                    best = (legal_action, legal_stats);
-                }
-                None => {
-                    // 搜索动作与合法集完全不相交 = 搜索输入本身失效（不应发生）。
-                    // 回落规则兜底（自身走合法集），并明确标降级 + 原因。
-                    let mut out = self.fallback_recommendation(state, &legal);
-                    out.annotations = Some(notes);
-                    out.turn = decision_turn;
-                    out.state_fingerprint = decision_fp;
-                    out.degraded = true;
-                    out.degraded_reason =
-                        Some("搜索动作与合法动作集不相交，已回落规则兜底".to_string());
-                    return out;
-                }
-            }
+        let ranked: Vec<(&BattleAction, &ActionStats)> = ranked_all
+            .iter()
+            .copied()
+            .filter(|(a, _)| legal.iter().any(|l| l == *a))
+            .collect();
+        if ranked.is_empty() {
+            // 搜索动作与合法集完全不相交 = 搜索输入本身失效（不应发生）。
+            // 回落规则兜底（自身走合法集），并明确标降级 + 原因。
+            let out = self.fallback_recommendation(state, &legal);
+            return with_meta(
+                out,
+                notes,
+                true,
+                Some("搜索动作与合法动作集不相交，已回落规则兜底".to_string()),
+            );
+        }
+        if !legal.iter().any(|l| l == ranked_all[0].0) {
+            degraded = true;
+            degraded_reason = Some(format!(
+                "原推荐 {} 不在合法动作集内，已降级为合法集内最高 Q 动作",
+                battle_action_id(ranked_all[0].0)
+            ));
         }
 
         // 2026-11-10：**全并列 = 搜索没有判别力**（占位假终局 / 估值饱和的典型形态）。
         // 此时"最优动作"只是并列里的第一个，必须如实标降级，并说明是按优先级兜底，
         // 不能让用户以为这是搜索算出来的最优解（L1-019 不把不知道包装成知道）。
-        if !degraded && sorted.len() > 1 {
-            let q0 = win_rate(sorted[0].1);
-            let all_tied = sorted
+        if !degraded && ranked.len() > 1 {
+            let q0 = win_rate(ranked[0].1);
+            let all_tied = ranked
                 .windows(2)
                 .all(|w| (win_rate(w[0].1) - win_rate(w[1].1)).abs() < 1e-9);
             if all_tied {
@@ -463,14 +635,39 @@ impl<'a> BattleAdvisor<'a> {
             }
         }
 
+        // 平局裁决（ADR-460 D4.3，原 TS / Kotlin 侧同义规则下沉）：最高 Q 是换人且
+        // 存在同档（Q 相差 < 1%）的非换人动作 ⇒ 推荐非换人（换人有状态代价，平局不优先）。
+        let rows: Vec<RankedAction> = ranked
+            .iter()
+            .map(|(a, s)| RankedAction {
+                action: *a,
+                visits: s.visits,
+                win_rate: win_rate(s),
+            })
+            .collect();
+        let pick = pick_recommended(&rows);
+        let best = ranked[pick.index];
+        let tie_break_note = pick.tie_break.then(|| {
+            format!(
+                "「{}」与「{}」价值相同（相差不足 {}%），换人有状态代价，平局优先出招",
+                action_label(state, self.my_side, best.0),
+                action_label(state, self.my_side, ranked[0].0),
+                (TIE_TOLERANCE * 100.0) as i32
+            )
+        });
+
         let best_name = action_to_name(state, best.0, self.my_side);
+        // 统一命名口径（ADR-460 D4.5）：与合法动作集 label 逐字相同。
+        let best_label = action_label(state, self.my_side, best.0);
         let best_win_rate = win_rate(best.1);
 
-        let alternatives = sorted
+        // 备选 = 排序里除推荐动作之外的前 3 个（平局裁决改选后，被让位的换人仍列在备选）。
+        let alternatives = ranked
             .iter()
-            .skip(1)
+            .enumerate()
+            .filter(|(i, _)| *i != pick.index)
             .take(3)
-            .map(|(action, s)| AlternativeActionInfo {
+            .map(|(_, (action, s))| AlternativeActionInfo {
                 name: action_to_name(state, action, self.my_side),
                 win_rate: win_rate(s),
             })
@@ -479,10 +676,11 @@ impl<'a> BattleAdvisor<'a> {
         let reason = self.build_recommendation_reason(state, best.0, best_win_rate);
 
         // 混合策略：softmax(胜率, 温度 0.1 偏利用)，对齐 Flutter softmaxSample(winRates, 0.1)
+        // （下列以展示名为键的旧映射保留到消费端迁移到 `actions` 行为止。）
         let mut win_rates = HashMap::<String, f64>::new();
         let mut visits_map = HashMap::<String, u32>::new();
         let mut action_ids = HashMap::<String, String>::new();
-        for (action, s) in &sorted {
+        for (action, s) in &ranked_all {
             let name = action_to_name(state, action, self.my_side);
             win_rates.insert(name.clone(), win_rate(s));
             visits_map.insert(name.clone(), s.visits);
@@ -519,26 +717,63 @@ impl<'a> BattleAdvisor<'a> {
             None => (None, None),
         };
 
-        ActionRecommendationOut {
-            best_action: best_name,
-            action_id: battle_action_id(best.0),
-            win_rate: best_win_rate,
-            reason,
-            alternatives,
-            mixed_strategy: Some(mixed_strategy),
-            action_win_rates: Some(win_rates),
-            action_ids: Some(action_ids),
-            long_term_win_rate: Some(long_term_win_rate),
-            baseline_win_rate: baseline_out,
-            action_win_rate_deltas: deltas,
-            action_visits: Some(visits_map),
-            simulations: Some(agent.last_simulation_count.get()),
-            annotations: Some(notes),
-            turn: decision_turn,
-            state_fingerprint: decision_fp,
-            degraded,
-            degraded_reason,
-        }
+        // 呈现语义（ADR-460 D4）：逐动作充分性 + 整体充分性，判定单点在
+        // `advisor_presentation`；TS / Kotlin 只映射与渲染。
+        let actions: Vec<ActionRowOut> = ranked
+            .iter()
+            .map(|(action, s)| {
+                let q = win_rate(s);
+                ActionRowOut {
+                    action_id: battle_action_id(action),
+                    label: action_label(state, self.my_side, action),
+                    visits: s.visits,
+                    win_rate: q,
+                    delta: baseline.map(|b| q - b),
+                    sufficiency: rate_sufficiency(s.visits),
+                    display_win_rate: display_win_rate(s.visits, q),
+                }
+            })
+            .collect();
+        let sufficiency = overall_sufficiency(&rows, pick.index, progress.my_simulations);
+
+        with_meta(
+            ActionRecommendationOut {
+                best_action: best_name,
+                action_id: battle_action_id(best.0),
+                win_rate: best_win_rate,
+                reason,
+                alternatives,
+                mixed_strategy: Some(mixed_strategy),
+                action_win_rates: Some(win_rates),
+                action_ids: Some(action_ids),
+                long_term_win_rate: Some(long_term_win_rate),
+                baseline_win_rate: baseline_out,
+                action_win_rate_deltas: deltas,
+                action_visits: Some(visits_map),
+                simulations: Some(progress.my_simulations),
+                annotations: None,
+                turn: decision_turn,
+                state_fingerprint: decision_fp,
+                degraded,
+                degraded_reason,
+                actions,
+                best_action_label: best_label,
+                search_status: status.as_str().to_string(),
+                root_visits: progress.my_root_visits,
+                sufficiency: sufficiency.as_str().to_string(),
+                recommendation_ready: !matches!(
+                    sufficiency,
+                    crate::advisor_presentation::OverallSufficiency::Insufficient
+                ),
+                tie_break_applied: pick.tie_break,
+                tie_break_note,
+                min_visits_for_rate: MIN_VISITS_FOR_RATE,
+                sufficient_sims: SUFFICIENT_SIMS,
+            },
+            notes,
+            false,
+            None,
+        )
     }
 
     /// E4（ADR-206 D4 · B5 前置）：敌方动作价值表（**双列同视角**）。
@@ -945,6 +1180,7 @@ impl<'a> BattleAdvisor<'a> {
     ) -> ActionRecommendationOut {
         let skills = battle_core::engine::runtime_skills_for_side(state, self.my_side);
         let base = |best_action: String,
+                    best_label: String,
                     action_id: String,
                     reason: String,
                     degraded: bool,
@@ -969,6 +1205,20 @@ impl<'a> BattleAdvisor<'a> {
             state_fingerprint: Some(crate::deep_advisor::state_fingerprint(state)),
             degraded,
             degraded_reason,
+            // ADR-460 D4 新增字段的兜底缺省：规则兜底不跑搜索 ⇒ 无动作行、不充分。
+            // `best_action_label` 照常给（统一命名口径），否则消费端迁移后主卡无字可显。
+            actions: Vec::new(),
+            best_action_label: best_label,
+            search_status: SearchStatus::Finished.as_str().to_string(),
+            root_visits: 0,
+            sufficiency: crate::advisor_presentation::OverallSufficiency::Insufficient
+                .as_str()
+                .to_string(),
+            recommendation_ready: false,
+            tie_break_applied: false,
+            tie_break_note: None,
+            min_visits_for_rate: MIN_VISITS_FOR_RATE,
+            sufficient_sims: SUFFICIENT_SIMS,
         };
 
         // 1) 合法集内的最高威力伤害技（能量/冷却/蓄力等已由引擎裁定，不再自查）
@@ -983,13 +1233,15 @@ impl<'a> BattleAdvisor<'a> {
             })
             .max_by_key(|(_, s)| s.power);
         if let Some((idx, skill)) = best_attack {
+            let action = BattleAction::UseSkill {
+                skill_index: idx,
+                use_resonance: false,
+                skill_choice: None,
+            };
             return base(
                 skill.name.clone(),
-                crate::deep_advisor::action_id_for(&BattleAction::UseSkill {
-                    skill_index: idx,
-                    use_resonance: false,
-                    skill_choice: None,
-                }),
+                action_label(state, self.my_side, &action),
+                crate::deep_advisor::action_id_for(&action),
                 "基于规则推荐（合法集内最高威力技能）".to_string(),
                 false,
                 None,
@@ -1004,9 +1256,15 @@ impl<'a> BattleAdvisor<'a> {
                 .map(|s| (*skill_index, s)),
             _ => None,
         }) {
+            let action = BattleAction::UseSkill {
+                skill_index: idx,
+                use_resonance: false,
+                skill_choice: None,
+            };
             return base(
                 "聚能".to_string(),
-                format!("use_skill:{idx}"),
+                action_label(state, self.my_side, &action),
+                crate::deep_advisor::action_id_for(&action),
                 "能量不足，建议回复".to_string(),
                 false,
                 None,
@@ -1017,6 +1275,7 @@ impl<'a> BattleAdvisor<'a> {
         if let Some(action) = legal.first() {
             return base(
                 action_to_name(state, action, self.my_side),
+                action_label(state, self.my_side, action),
                 crate::deep_advisor::action_id_for(action),
                 "按合法动作集兜底".to_string(),
                 false,
@@ -1028,6 +1287,7 @@ impl<'a> BattleAdvisor<'a> {
         base(
             "无合法动作".to_string(),
             String::new(),
+            String::new(),
             "当前无合法动作（终局或本回合被跳过）".to_string(),
             true,
             Some("合法动作集为空：不产出可执行建议".to_string()),
@@ -1035,33 +1295,24 @@ impl<'a> BattleAdvisor<'a> {
     }
 
     // ════════════════════════════════════════════════════════════
-    //  敌方操作预测（敌方侧独立 MCTS）
+    //  敌方操作预测（敌方侧搜索在作业里；此处只装配）
     // ════════════════════════════════════════════════════════════
 
-    fn predict_enemy_actions(&self, state: &BattleState) -> EnemyPredictionOut {
-        let mut agent = MctsAgent::new(
-            Box::new(HabitOpponentSampler::from_model(self.enemy_model)),
-            None,
-            self.cfg.enemy_time_ms,
-            self.cfg.max_turns,
-            self.type_resolver,
-        )
-        .without_frontier_heuristics();
-        // ADR-179 B：敌方预测搜索同口径挂叶评估器（观测口径网，红线合规）。
-        if let Some(ve) = &self.leaf_evaluator {
-            agent = agent.with_value_evaluator(ve.clone());
+    /// 敌方预测装配（ADR-460 D3.2：不搜索，读作业里敌方树的根层统计）。
+    fn assemble_enemy_prediction(
+        &self,
+        state: &BattleState,
+        progress: &AdvisorProgress,
+    ) -> EnemyPredictionOut {
+        let stats: Vec<(BattleAction, ActionStats)> = progress.enemy_stats.clone();
+        if stats.is_empty() {
+            return EnemyPredictionOut {
+                confidence: 0.0,
+                predictions: Vec::new(),
+            };
         }
-        let stats = match agent.search_with_stats(state, self.enemy_side) {
-            Some(s) if !s.is_empty() => s,
-            _ => {
-                return EnemyPredictionOut {
-                    confidence: 0.0,
-                    predictions: Vec::new(),
-                }
-            }
-        };
 
-        let total_visits: u64 = stats.values().map(|s| u64::from(s.visits)).sum();
+        let total_visits: u64 = stats.iter().map(|s| u64::from(s.1.visits)).sum();
         if total_visits == 0 {
             return EnemyPredictionOut {
                 confidence: 0.0,
@@ -1070,7 +1321,8 @@ impl<'a> BattleAdvisor<'a> {
         }
 
         // 按访问次数降序（对齐 Flutter _predictEnemyActions：visits 分布 ≈ 预测概率）
-        let mut sorted: Vec<(&BattleAction, &ActionStats)> = stats.iter().collect();
+        let mut sorted: Vec<(&BattleAction, &ActionStats)> =
+            stats.iter().map(|(a, s)| (a, s)).collect();
         sorted.sort_by(|a, b| {
             b.1.visits
                 .cmp(&a.1.visits)
@@ -1082,6 +1334,8 @@ impl<'a> BattleAdvisor<'a> {
             .take(3)
             .map(|(action, s)| PredictedAction {
                 name: action_to_name(state, action, self.enemy_side),
+                action_id: battle_action_id(action),
+                label: action_label(state, self.enemy_side, action),
                 probability: s.visits as f64 / total_visits as f64,
                 threat_level: self.assess_threat(state, action).to_string(),
             })
@@ -1166,13 +1420,25 @@ impl<'a> BattleAdvisor<'a> {
 }
 
 /// 局面总结（对齐 Flutter _buildSituationSummary：胜率% + 命数）。
+///
+/// ADR-460 D4.4：摘要里的胜率与动作表**同源**——取推荐动作那一行的访问数与 Q，过同一道
+/// 充分性闸；样本不足时不写百分比（如实说「评估中」），不再由前端改写摘要文本。
 fn build_situation_summary(
     state: &BattleState,
     recommendation: &ActionRecommendationOut,
 ) -> String {
     let my_lives = state.sides[0].lives;
     let enemy_lives = state.sides[1].lives;
-    let win_pct = (recommendation.win_rate * 100.0) as i32;
+    let best = recommendation
+        .actions
+        .iter()
+        .find(|row| row.action_id == recommendation.action_id);
+    let Some(win_pct) = best.and_then(|row| summary_win_pct(row.visits, row.win_rate)) else {
+        return format!(
+            "局面评估中（已推演 {} 次，样本尚不足），命数 {my_lives} vs {enemy_lives}",
+            recommendation.simulations.unwrap_or(0)
+        );
+    };
 
     if recommendation.win_rate > 0.6 {
         format!(
@@ -1185,6 +1451,21 @@ fn build_situation_summary(
     } else {
         format!("局面均势（胜率 {win_pct}%），命数 {my_lives} vs {enemy_lives}")
     }
+}
+
+/// 决策点种子（ADR-460 D3.4）：取决策点状态指纹——同一决策点（同局面）⇒ 同种子，
+/// 分步搜索与一次性搜索、不同宿主之间可逐值对账。
+fn decision_seed(state: &BattleState) -> u64 {
+    u64::from_str_radix(&crate::deep_advisor::state_fingerprint(state), 16).unwrap_or(0)
+}
+
+/// 动作展示名——**合法集投影口径**（ADR-460 D4.5 的统一命名：技能名〔明/暗〕〔＋共鸣〕/
+/// 换上·X / 共鸣魔法 / 等待），与合法动作集 label 逐字相同。
+/// 投影不可用（侧不存在）时回落旧命名，不产生空串。
+fn action_label(state: &BattleState, side_idx: usize, action: &BattleAction) -> String {
+    crate::deep_advisor::project_single_action(state, side_idx, action)
+        .map(|row| row.label)
+        .unwrap_or_else(|| action_to_name(state, action, side_idx))
 }
 
 /// 威胁等级（内部枚举，输出为 "high"/"medium"/"low" 字符串）。
@@ -2120,6 +2401,8 @@ mod tests {
             confidence: 0.8,
             predictions: vec![PredictedAction {
                 name: "水炮".to_string(),
+                action_id: "use_skill:0".to_string(),
+                label: "水炮".to_string(),
                 probability: 0.6,
                 threat_level: "high".to_string(),
             }],
@@ -2150,6 +2433,8 @@ mod tests {
             confidence: 0.3,
             predictions: vec![PredictedAction {
                 name: "水炮".to_string(),
+                action_id: "use_skill:0".to_string(),
+                label: "水炮".to_string(),
                 probability: 0.2,
                 threat_level: "medium".to_string(),
             }],
@@ -2247,5 +2532,260 @@ mod tests {
         assert!(json.contains("baseline_win_rate"));
         assert!(json.contains("action_win_rate_deltas"));
         assert!(json.contains("action_visits"));
+    }
+
+    // ════════════════════════════════════════════════════════════
+    //  ADR-460 D3 / D4：搜索作业 + 装配分离 + 呈现语义
+    // ════════════════════════════════════════════════════════════
+
+    fn adr460_state() -> BattleState {
+        state_with(
+            100,
+            100,
+            vec![
+                skill("撞击", 40, "normal", "physical", 5),
+                skill("光之冲击", 60, "normal", "magical", 5),
+                skill("聚能", 0, "normal", "status", 0),
+            ],
+            vec![skill("水炮", 60, "water", "magical", 7)],
+            150,
+        )
+    }
+
+    fn adr460_advisor(model: &EnemyModel) -> BattleAdvisor<'_> {
+        BattleAdvisor::new(
+            AdvisorTimeConfig {
+                my_time_ms: 30,
+                enemy_time_ms: 20,
+                max_turns: 40,
+                use_heuristic_rollout: false,
+            },
+            mock_resolver,
+            model,
+            0,
+            1,
+        )
+    }
+
+    /// 同步 `analyze` 经作业计算：新增字段齐全、状态 finished、动作行与合法集逐项对齐。
+    #[test]
+    fn sync_analyze_reports_finished_with_presentation_fields() {
+        let state = adr460_state();
+        let model = model_with_observations(2);
+        let advisor = adr460_advisor(&model);
+        let out = advisor.analyze(&state);
+        let rec = &out.my_recommendation;
+        assert_eq!(rec.search_status, "finished");
+        assert_eq!(rec.simulations.unwrap_or(0), rec.root_visits, "根访问数 = 模拟数");
+        assert_eq!(rec.min_visits_for_rate, MIN_VISITS_FOR_RATE);
+        assert_eq!(rec.sufficient_sims, SUFFICIENT_SIMS);
+        assert_eq!(
+            rec.recommendation_ready,
+            rec.sufficiency != "insufficient",
+            "recommendation_ready 与整体充分性同源"
+        );
+
+        // 动作行 = 合法集全体，以 action_id 为键，label 与合法集投影逐字相同。
+        let legal = crate::deep_advisor::legal_actions(&state, 0);
+        assert!(!legal.is_empty());
+        assert_eq!(rec.actions.len(), legal.len(), "动作行应覆盖全部合法动作");
+        for row in &rec.actions {
+            let l = legal
+                .iter()
+                .find(|l| l.action_id == row.action_id)
+                .unwrap_or_else(|| panic!("动作行 {} 不在合法集", row.action_id));
+            assert_eq!(row.label, l.label, "label 必须取自合法集投影");
+            assert!(row.visits >= 1, "根层铺满后每个动作至少 1 次访问");
+            assert_eq!(
+                row.display_win_rate.is_some(),
+                row.visits >= MIN_VISITS_FOR_RATE,
+                "样本不足的动作不得给出可显示胜率"
+            );
+            assert_eq!(row.sufficiency, rate_sufficiency(row.visits));
+        }
+        // 推荐行存在，统一命名口径与旧命名并存。
+        let best = rec
+            .actions
+            .iter()
+            .find(|r| r.action_id == rec.action_id)
+            .expect("推荐动作应在动作行里");
+        assert_eq!(best.label, rec.best_action_label);
+        if best.action_id.starts_with("switch_pet:") {
+            assert!(
+                best.label.starts_with("换上·"),
+                "换人统一命名为「换上·X」，实际 = {}",
+                best.label
+            );
+            assert_eq!(rec.best_action, best.label.replace("换上·", "换人→"), "旧字段保持旧命名");
+        }
+        // 敌方预测每条都带 action_id 与统一命名的 label。
+        for p in &out.enemy_prediction.predictions {
+            assert!(!p.action_id.is_empty());
+            assert!(!p.label.is_empty());
+            assert!(!p.label.contains("换人→"), "统一命名不得再出现「换人→」");
+        }
+        let json = serde_json::to_string(&out).expect("可序列化");
+        for key in [
+            "\"actions\"",
+            "\"best_action_label\"",
+            "\"search_status\"",
+            "\"sufficiency\"",
+            "\"recommendation_ready\"",
+            "\"root_visits\"",
+        ] {
+            assert!(json.contains(key), "JSON 缺 {key}");
+        }
+    }
+
+    /// JSON 值比较（`serde_json::Value` 的对象键有序）：载荷里有多张 `HashMap`，其序列化
+    /// 键序逐实例不同，不能直接比字符串。
+    fn json_value(out: &BattleAdviceOut) -> serde_json::Value {
+        serde_json::to_value(out).expect("可序列化")
+    }
+
+    /// 装配是纯函数：同一进度快照两次装配结果相同，且不推进搜索；
+    /// 停止令牌置位后 `assemble` 给 finished。
+    #[test]
+    fn assemble_is_pure_and_reports_running_until_stopped() {
+        let state = adr460_state();
+        let model = model_with_observations(2);
+        let advisor = adr460_advisor(&model);
+        let mut job = advisor.open_search_job(&state, 42);
+        assert_eq!(job.step(60), 60);
+        let before = job.progress();
+        let a = json_value(&advisor.assemble(&state, &before));
+        let b = json_value(&advisor.assemble(&state, &before));
+        assert_eq!(a, b, "装配不得消耗随机数或改变结果");
+        assert_eq!(job.iterations(), 60, "装配不推进搜索");
+        assert_eq!(a["my_recommendation"]["search_status"], "running");
+
+        job.stop();
+        let stopped = json_value(&advisor.assemble(&state, &job.progress()));
+        assert_eq!(stopped["my_recommendation"]["search_status"], "finished");
+    }
+
+    /// ADR-460 D3.4：同一决策点同种子，分 4 步各 50 次与一次 200 次推进后，装配结果逐值相等。
+    #[test]
+    fn assembled_advice_is_identical_for_split_and_single_step() {
+        let state = adr460_state();
+        let model = model_with_observations(2);
+        let advisor = adr460_advisor(&model);
+        let mut once = advisor.open_search_job(&state, 460);
+        once.step(200);
+        let mut split = advisor.open_search_job(&state, 460);
+        for _ in 0..4 {
+            assert_eq!(split.step(50), 50);
+        }
+        let a = json_value(&advisor.assemble_with(&state, &once.progress(), SearchStatus::Finished));
+        let b = json_value(&advisor.assemble_with(&state, &split.progress(), SearchStatus::Finished));
+        assert_eq!(a, b, "分步推进与一次推进的装配结果必须逐值相等");
+    }
+
+    /// ADR-460 D4：由合成进度快照装配——平局裁决改选非换人；样本不足时摘要不写百分比、
+    /// 动作不给可显示胜率；旧命名与统一命名并存。
+    #[test]
+    fn assemble_from_progress_applies_tie_break_and_summary_gate() {
+        let state = adr460_state();
+        let model = model_with_observations(3);
+        let advisor = adr460_advisor(&model);
+        let switch = BattleAction::SwitchPet {
+            pet_index: 1,
+            use_resonance: false,
+        };
+        let skill0 = BattleAction::UseSkill {
+            skill_index: 0,
+            use_resonance: false,
+            skill_choice: None,
+        };
+        let skill1 = BattleAction::UseSkill {
+            skill_index: 1,
+            use_resonance: false,
+            skill_choice: None,
+        };
+        // Q：换人 0.620 / 技能1 0.616（相差 0.4pp = 平局）/ 技能0 0.605。
+        let tied = AdvisorProgress {
+            my_stats: vec![
+                (switch.clone(), ActionStats::new(200, 124.0)),
+                (skill1.clone(), ActionStats::new(150, 92.4)),
+                (skill0.clone(), ActionStats::new(180, 108.9)),
+            ],
+            my_baseline: Some(0.6),
+            my_simulations: 530,
+            my_root_visits: 530,
+            enemy_stats: Vec::new(),
+            enemy_simulations: 0,
+            stopped: false,
+            rebuilds: 0,
+        };
+        let rec = advisor
+            .assemble_with(&state, &tied, SearchStatus::Running)
+            .my_recommendation;
+        assert_eq!(rec.action_id, "use_skill:1", "平局优先非换人");
+        assert!(rec.tie_break_applied);
+        let note = rec.tie_break_note.expect("平局裁决须有说明");
+        assert!(note.contains("换上·我方后备B"), "说明点名被让位的换人：{note}");
+        assert!(note.contains("相差不足 1%"), "{note}");
+        assert_eq!(rec.best_action_label, "光之冲击");
+        assert!(!rec.degraded, "平局裁决不是降级");
+        // 动作行按 Q 降序；换人行两种命名并存。
+        assert_eq!(rec.actions.len(), 3);
+        assert_eq!(rec.actions[0].label, "换上·我方后备B");
+        assert!(rec.action_win_rates.as_ref().unwrap().contains_key("换人→我方后备B"));
+        // 被让位的换人仍列在备选首位。
+        assert_eq!(rec.alternatives[0].name, "换人→我方后备B");
+        // 摘要与动作表同源：推荐行样本充足 ⇒ 写百分比（0.616 → 61%）。
+        let summary = advisor
+            .assemble_with(&state, &tied, SearchStatus::Running)
+            .situation_summary;
+        assert!(summary.contains("胜率 61%"), "{summary}");
+        assert_eq!(rec.sufficiency, "sufficient", "与换人区间重叠，尚未分离");
+        assert!(rec.recommendation_ready);
+        assert!(rec.actions.iter().all(|r| r.display_win_rate.is_some()));
+
+        // 样本不足：各动作 3~4 次访问 ⇒ 摘要不写百分比、不标推荐、不给可显示胜率。
+        // （换人 Q 明显高于两个技能，不触发平局裁决 ⇒ 仍推荐换人。）
+        let thin = AdvisorProgress {
+            my_stats: vec![
+                (switch.clone(), ActionStats::new(4, 2.8)),
+                (skill0.clone(), ActionStats::new(3, 1.8)),
+                (skill1.clone(), ActionStats::new(3, 1.8)),
+            ],
+            my_baseline: Some(0.63),
+            my_simulations: 10,
+            my_root_visits: 10,
+            enemy_stats: Vec::new(),
+            enemy_simulations: 0,
+            stopped: false,
+            rebuilds: 0,
+        };
+        let out = advisor.assemble_with(&state, &thin, SearchStatus::Finished);
+        assert!(
+            out.situation_summary.contains("局面评估中") && !out.situation_summary.contains("胜率 "),
+            "样本不足时摘要不得写百分比：{}",
+            out.situation_summary
+        );
+        assert_eq!(out.my_recommendation.sufficiency, "insufficient");
+        assert!(!out.my_recommendation.recommendation_ready);
+        assert!(out.my_recommendation.actions.iter().all(|r| r.display_win_rate.is_none()));
+        // 样本不足时仍给出推荐动作（搜索已结束：照常推荐并标注样本不足，§8.0）。
+        assert_eq!(out.my_recommendation.action_id, "switch_pet:1");
+        assert_eq!(out.my_recommendation.best_action_label, "换上·我方后备B");
+    }
+
+    /// 向后兼容：不含 ADR-460 新字段的旧决策快照 JSON 仍可回读，新字段取缺省。
+    #[test]
+    fn recommendation_deserializes_old_json_without_new_fields() {
+        let old = r#"{"best_action":"撞击","action_id":"use_skill:0","win_rate":0.5,"reason":"x","alternatives":[],"mixed_strategy":null,"action_win_rates":null,"action_ids":null,"long_term_win_rate":null,"baseline_win_rate":null,"action_win_rate_deltas":null,"action_visits":null,"annotations":null,"degraded":false}"#;
+        let rec: ActionRecommendationOut = serde_json::from_str(old).expect("旧 JSON 可回读");
+        assert!(rec.actions.is_empty());
+        assert_eq!(rec.search_status, "");
+        assert_eq!(rec.root_visits, 0);
+        assert!(!rec.recommendation_ready);
+        assert!(!rec.tie_break_applied);
+        // 序列化回去再读，无损。
+        let json = serde_json::to_string(&rec).unwrap();
+        let again: ActionRecommendationOut = serde_json::from_str(&json).unwrap();
+        assert_eq!(again.best_action, "撞击");
+        assert_eq!(again.action_id, "use_skill:0");
     }
 }
