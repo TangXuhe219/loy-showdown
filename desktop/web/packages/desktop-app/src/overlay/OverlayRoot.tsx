@@ -114,6 +114,9 @@ import {
 import { EV_ASSISTANT_FOREGROUND, EV_OVERLAY_REOPEN } from '../lib/assistantOverlayBridge';
 // ADR-118 §2.1：敌方槽位视角（钉选名称归一 = 纯函数模块，带冒烟）
 import { normViewName } from '../lib/enemyViewSlot';
+import { readAdvisorMode } from '@web/core/advisorMode';
+import { selectActiveProfile, useAiAssistantStore } from '@web/stores/aiAssistantStore';
+import { classifyLlmDecision, formatLlmAuditLine } from '../lib/advisorLlmAudit';
 // 第 2 条（2026-10-13）：修正弹层候选池并入协议通用动作名（聚能等）——共享数据单源。
 import { PROTOCOL_BUILTIN_SKILL_NAMES } from '../data/protocolBuiltinSkills';
 // ADR-095 D3：startAssistantLineupFlow 已回主窗（assistantBackgroundBoot）——浮窗不再挂生产链。
@@ -214,6 +217,8 @@ function defaultTabFor(): number {
 
 /** 页选择记忆（存 section id；-1 全收起不写入）。新局只重置内容，不重置页（ADR-265 D5）。 */
 const ACTIVE_SECTION_KEY = 'loyshowdown_desktop_assistant.overlay.activeSection.v1';
+/** ADR-460 D7：已记过决策审计行的决策点序号——面板重挂载不重复记，每个决策点恰一行。 */
+let lastLlmDecisionAuditSeq = 0;
 /**
  * 记忆页 → tab 索引（-1 = 无记忆 / 该页不属本 IA）。
  * 旧 IA 档位键 `overlay.ia`（'3page'/'5page'）随 A 档下线废弃：存量 '5page' 不再读取、
@@ -1558,7 +1563,7 @@ export interface BattleStateView {  turn: number | null;
     speedLine: Array<{ name: string; speed: number; isEnemy: boolean; speedMin?: number; speedMax?: number; speedSource?: 'exact' | 'dex' | 'belief' }>;
     bestPlay: string;
   };
-  advice: { thinking: boolean; summary: string; bestAction: string; myWinRate: number | null; myWinRateDelta: number | null; alternatives: Array<{ name: string; winRate: number | null }>; actionValues: Array<{ name: string; winRate: number | null; delta: number | null }>; longTermWinRate: number | null; state: 'ok' | 'unavailable'; enemyPrediction: string; tendency: string; risk: string; annotations: string[]; degraded: boolean; degradedReason: 'misalign' | 'skill_sync' | 'skill_uncalibrated' | null; unavailableReason: 'skill_face_uncalibrated' | 'engine_desync' | 'state_incomplete' | 'decision_point_mismatch' | 'decision_point_unknown' | 'capability_unsupported' | null; winRateUncalibrated: boolean };
+  advice: { thinking: boolean; summary: string; bestAction: string; myWinRate: number | null; myWinRateDelta: number | null; alternatives: Array<{ name: string; winRate: number | null }>; actionValues: Array<{ name: string; winRate: number | null; delta: number | null }>; longTermWinRate: number | null; state: 'ok' | 'unavailable'; enemyPrediction: string; tendency: string; risk: string; annotations: string[]; degraded: boolean; degradedReason: 'misalign' | 'skill_sync' | 'skill_uncalibrated' | null; unavailableReason: 'skill_face_uncalibrated' | 'engine_desync' | 'state_incomplete' | 'decision_point_mismatch' | 'decision_point_unknown' | 'capability_unsupported' | null; winRateUncalibrated: boolean; /** ADR-460 D7：本建议对应的决策点回合（审计用；缺省 = 未知）。 */ decisionTurn?: number | null; /** ADR-460 D1.5/D7：决策点事件序号（审计去重键）。 */ decisionSeq?: number };
   /**
    * ★ ADR-423 D2：能力矩阵（模式 × 功能可用性 + **一句结论**）。
    *
@@ -2442,6 +2447,15 @@ function parseBattleState(json: string): BattleStateView {
     const ad = (obj.advice ?? {}) as Record<string, unknown>;
     view.advice = {
       thinking: ad.thinking === true,
+      // ADR-460 D7：决策点回合 / 事件序号透传（旧载荷无键 ⇒ 未知，不伪造）。
+      decisionTurn:
+        typeof ad.decisionTurn === 'number' && Number.isFinite(ad.decisionTurn)
+          ? ad.decisionTurn
+          : null,
+      decisionSeq:
+        typeof ad.decisionSeq === 'number' && Number.isFinite(ad.decisionSeq)
+          ? ad.decisionSeq
+          : undefined,
       summary: typeof ad.summary === 'string' ? ad.summary : '',
       bestAction: typeof ad.bestAction === 'string' ? ad.bestAction : '',
       myWinRate:
@@ -4640,6 +4654,7 @@ function BattleCard(props: BattleCardProps) {
             enginePick={s.advice.bestAction || ''}
             protocolTail={s.protocol ?? null}
             autoExplain={true}
+            decisionSeq={s.advice.decisionSeq ?? 0}
           />
         </div>
       ) : null}
@@ -4794,6 +4809,39 @@ function BattleCard(props: BattleCardProps) {
         `hp=${Math.round(s.my?.hpPct ?? 0)}/${Math.round(s.enemy?.hpPct ?? 0)}`,
     );
   }, [props.activeTab, verifyMode, activeSection, s.turn, s.viewMode]);
+
+  // ADR-460 D7：每个决策点恰一行 LLM 结论审计。过渡实现：编排此刻仍在讲解区块（随军师页挂载），
+  // 故「不在军师页 / 卡片收起」都记 skipped；P3 把编排迁到主窗容器后，本行的判定随之迁走。
+  // 结论反映**决策点事件当刻**的状态：开启 / 作废事件时建议尚在计算（advice=none），
+  // 「引擎已停发」只在可用性事件行上以 advice=unavailable 出现。
+  const llmDecisionSeq = props.state.advice?.decisionSeq ?? 0;
+  useEffect(() => {
+    if (!llmDecisionSeq || llmDecisionSeq === lastLlmDecisionAuditSeq) return;
+    lastLlmDecisionAuditSeq = llmDecisionSeq;
+    const cardCollapsed = props.collapsed || props.activeTab < 0;
+    const profileState = useAiAssistantStore.getState();
+    const mode = readAdvisorMode();
+    const profile = selectActiveProfile(profileState) ? 'yes' : profileState.profilesLoading ? 'loading' : 'no';
+    const verdict = classifyLlmDecision({
+      sectionMounted: activeSection === 'advice',
+      cardCollapsed,
+      mode,
+      profile,
+      adviceState: props.state.advice?.state ?? 'none',
+    });
+    diagLog('llm-audit', formatLlmAuditLine('decision', [
+      ['seq', llmDecisionSeq],
+      // 决策点刚开启时建议未算出（decisionTurn 为空）⇒ 回落快照回合号，不让审计行恒为「-」。
+      ['turn', props.state.advice?.decisionTurn ?? props.state.turn ?? null],
+      ['outcome', verdict.outcome],
+      ['reason', verdict.reason],
+      ['tab', activeSection ?? 'none'],
+      ['card', cardCollapsed ? 'collapsed' : 'visible'],
+      ['mode', mode],
+      ['profile', profile],
+      ['advice', props.state.advice?.state ?? 'none'],
+    ]));
+  }, [llmDecisionSeq, activeSection, props.collapsed, props.activeTab, props.state.turn]);
 
   /**
    * 2026-10-20 用户口径：报错按钮固定在顶部标题行（替换原「↻ 刷新技能」按钮）。
