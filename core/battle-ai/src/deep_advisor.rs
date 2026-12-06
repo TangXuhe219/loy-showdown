@@ -130,6 +130,26 @@ pub fn legal_actions(state: &BattleState, side_idx: usize) -> Vec<LegalAction> {
         .collect()
 }
 
+/// 单个动作的展示行投影（与 [`legal_actions`] 同一实现 [`project_action`]，ADR-460 D4.5）。
+///
+/// 用途：军师建议里「以 `action_id` 为键」的动作行——label 必须与合法动作集**逐字相同**
+/// （技能名〔明/暗〕〔＋共鸣〕 / 换上·X / 共鸣魔法 / 等待），不得另起一套命名。
+/// 侧不存在 ⇒ None（与 [`legal_actions`] 返回空同口径）。
+pub fn project_single_action(
+    state: &BattleState,
+    side_idx: usize,
+    action: &BattleAction,
+) -> Option<LegalAction> {
+    let side = state.sides.get(side_idx)?;
+    let current = side.pets.get(side.current_idx);
+    let runtime = battle_core::engine::runtime_skills_for_side(state, side_idx);
+    let forced = state
+        .pending_switch
+        .as_ref()
+        .is_some_and(|r| r.choice.is_none() && r.side_idx == side_idx);
+    Some(project_action(side, current, &runtime, action, forced))
+}
+
 /// 引擎动作 → 展示行（label / energy_cost / note）。
 fn project_action(
     side: &BattleSide,

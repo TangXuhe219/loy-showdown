@@ -48,6 +48,10 @@ pub mod action_pruner;
 pub mod action_value_distribution;
 /// 会话态 → LLM 军师上下文分块请求组装器（wasm/FFI 双端单源，ADR-071 D3 · 2026-10-04 下沉）。
 pub mod advisor_context_request;
+/// 军师建议呈现语义（ADR-460 D4：充分性 / 平局裁决 / 摘要同源，判定单点在 Rust）。
+pub mod advisor_presentation;
+/// 军师搜索作业（ADR-460 D3：绑定决策点的可续跑 anytime 搜索，装配与搜索分离）。
+pub mod advisor_search;
 pub mod deep_advisor;
 pub mod game_theory_layer;
 pub mod llm_context;
@@ -70,8 +74,18 @@ pub mod text_normalize;
 pub use ai_agent::AiAgent;
 pub use ai_config::{AiConfig, AiGrade, StarterStrategy};
 pub use battle_advisor::{
-    ActionRecommendationOut, AdvisorMixingMode, AdvisorTimeConfig, AlternativeActionInfo,
-    BattleAdviceOut, BattleAdvisor, EnemyPredictionOut, PredictedAction, TendencyOut,
+    decision_seed, ActionRecommendationOut, ActionRowOut, AdvisorMixingMode, AdvisorTimeConfig,
+    AlternativeActionInfo, BattleAdviceOut, BattleAdvisor, EnemyPredictionOut, PredictedAction,
+    SearchStatus, TendencyOut,
+};
+pub use advisor_presentation::{
+    display_win_rate, overall_sufficiency, pick_recommended, rate_sufficiency, summary_win_pct,
+    wilson_interval, OverallSufficiency, RankedAction, RateSufficiency, HIGH_CONFIDENCE_VISITS,
+    MIN_VISITS_FOR_RATE, SUFFICIENT_SIMS, TIE_TOLERANCE,
+};
+pub use advisor_search::{
+    AdvisorProgress, AdvisorProgressOut, AdvisorSearchJob, AdvisorSide,
+    MY_ENEMY_ITERATION_RATIO, TREE_NODE_CAP_DEFAULT,
 };
 pub use enemy_model::{
     EnemyActionKind, EnemyActionObservation, EnemyModel, TacticalStyle, TendencyConfidence,
@@ -79,7 +93,7 @@ pub use enemy_model::{
 };
 pub use experience_db::{ExperienceDB, OpponentActionRecord};
 pub use mcts_node::MctsNode;
-pub use mcts_agent::{ActionStats, MctsAgent};
+pub use mcts_agent::{ActionStats, MctsAgent, SearchTree};
 pub use opponent_sampler::{
     AggressiveOpponentSampler, ConservativeOpponentSampler, ExperienceDbOpponentSampler,
     MixedOpponentSampler, OpponentSampler, RandomOpponentSampler, WikiPriorOpponentSampler,
