@@ -55,6 +55,78 @@ impl ActionStats {
     }
 }
 
+/// 可续跑搜索树（ADR-460 D3）：竞技场 + 搜索 RNG + 搜索方 + 模拟计数。
+///
+/// 与 [`MctsAgent`]（机体配置：对手采样 / rollout 策略 / 价值网 / 探索常数）分离——
+/// agent 持有「怎么模拟」，树持有「搜到哪了」。树由调用方持有，agent 的方法逐步驱动：
+/// 打开（[`MctsAgent::open_tree`]）→ 根层铺满（[`MctsAgent::expand_root_layer_tree`]）→
+/// 逐次迭代（[`MctsAgent::iterate_tree`]）→ 读根层统计（[`MctsAgent::tree_root_stats`]）
+/// → 节点数达内存安全阀时保留根统计重建（[`MctsAgent::rebuild_tree_keep_root_stats`]）。
+///
+/// **循环体内没有墙钟**：跑多少次由调用方的 step 循环决定。RNG 随树保存、重建不消耗
+/// 随机数 ⇒ 同种子下「分 N 步搜索」与「一次搜完」根层统计逐值相等。
+pub struct SearchTree {
+    arena: Vec<MctsNode>,
+    rng: SimpleRng,
+    side_idx: usize,
+    /// 树内已完成的模拟次数（根层铺满阶段每次「展开 + 估值」各计 1 次）。
+    simulations: u32,
+    /// 内存安全阀触发的重建次数（观测用，不参与搜索）。
+    rebuilds: u32,
+}
+
+impl SearchTree {
+    fn new(
+        state: BattleState,
+        side_idx: usize,
+        root_actions: Vec<BattleAction>,
+        rng: SimpleRng,
+    ) -> Self {
+        Self {
+            arena: vec![MctsNode::new(state, side_idx, None, None, Some(root_actions))],
+            rng,
+            side_idx,
+            simulations: 0,
+            rebuilds: 0,
+        }
+    }
+
+    /// 竞技场内的节点数（每个节点持有一份状态深拷贝——内存安全阀的判定量）。
+    pub fn node_count(&self) -> usize {
+        self.arena.len()
+    }
+
+    /// 树内已完成的模拟次数。
+    pub fn simulations(&self) -> u32 {
+        self.simulations
+    }
+
+    /// 内存安全阀触发的重建次数。
+    pub fn rebuilds(&self) -> u32 {
+        self.rebuilds
+    }
+
+    /// 搜索方索引（己方视角）。
+    pub fn side_idx(&self) -> usize {
+        self.side_idx
+    }
+
+    /// 根节点访问数（= 已回传的模拟次数）。
+    pub fn root_visits(&self) -> u32 {
+        self.arena[0].visits
+    }
+
+    /// 根节点累计回报。
+    pub fn root_total_reward(&self) -> f64 {
+        self.arena[0].total_reward
+    }
+
+    /// 根层是否已全部展开。
+    pub fn is_root_fully_expanded(&self) -> bool {
+        self.arena[0].is_fully_expanded()
+    }
+}
+
 /// MCTS Agent — 蒙特卡洛树搜索主循环。
 ///
 /// 核心算法（4 阶段循环）：
@@ -566,55 +638,174 @@ impl MctsAgent {
             }
         }
 
-        // 创建竞技场并初始化根节点
-        let mut arena: Vec<MctsNode> = Vec::new();
-        arena.push(MctsNode::new(
-            state.clone(),
-            side_idx,
-            None,
-            None,
-            Some(root_actions),
-        ));
-        let root_idx = 0;
-
-        let (deadline, mut rng) = self.derive_rng(state, side_idx);
+        // 搜索 RNG 与终止条件（无种子 = 熵源 + 墙钟 deadline；有种子 = 迭代预算）
+        let (deadline, rng) = self.derive_rng(state, side_idx);
+        // 创建竞技场并初始化根节点（ADR-460 D3：树与 RNG 提到显式的 SearchTree，
+        // 循环体经 iterate_tree 驱动；随机数消耗顺序与旧内联实现逐字节一致）
+        let mut tree = SearchTree::new(state.clone(), side_idx, root_actions, rng);
         self.last_simulation_count.set(0);
 
         // 根层全量展开（2026-11-06）：先铺满根层再加深。旧口径直接进 `expand`
         // （LIFO pop）在预算不足时只会展开合法动作表**尾部**的等待/共鸣/换人，
-        // 技能子节点根本不进树 ⇒ 建议必然指向换人。详见 [Self::expand_root_layer]。
-        self.expand_root_layer(&mut arena, &mut rng, deadline);
+        // 技能子节点根本不进树 ⇒ 建议必然指向换人。详见 [Self::expand_root_layer_tree]。
+        self.expand_root_layer_tree(&mut tree, |expanded| {
+            expanded > 0 && matches!(deadline, Some(d) if Instant::now() >= d)
+        });
 
         while match &deadline {
             Some(d) => Instant::now() < *d,
             None => !self.budget_exhausted(),
         } {
-            let selected_idx = self.select(root_idx, &arena, &mut rng);
-            let expanded_idx = self.expand(selected_idx, &mut arena, &mut rng);
-            let reward = self.simulate(expanded_idx, &arena, &mut rng);
-            self.backpropagate(expanded_idx, reward, &mut arena);
-            self.last_simulation_count.set(self.last_simulation_count.get() + 1);
+            self.iterate_tree(&mut tree);
+            self.last_simulation_count.set(tree.simulations);
         }
 
         // 收集根节点各子动作的统计
-        let mut stats = HashMap::new();
-        let root = &arena[root_idx];
-        for &child_idx in &root.children_indices {
-            if let Some(ref action) = arena[child_idx].action {
-                stats.insert(
-                    action.clone(),
-                    ActionStats::new(arena[child_idx].visits, arena[child_idx].total_reward),
-                );
-            }
-        }
+        let stats = self.tree_root_stats(&tree).into_iter().collect();
         // 基线 = 根节点回传均值（与 [search_with_value] 的根均值同式）；预算耗尽前
         // 至少跑完一轮循环，root.visits ≥ 子节点数 ≥ 1，无需零除兜底以外的分支。
-        let baseline = if root.visits > 0 {
+        Some((stats, self.tree_root_baseline(&tree)))
+    }
+
+    // ── 可续跑搜索（ADR-460 D3）：树由调用方持有，下列方法逐步驱动 ──
+
+    /// 打开一棵可续跑搜索树：根节点 = `state` 的深拷贝 + 根层合法动作。
+    ///
+    /// `rng` 由调用方提供（军师作业按决策点确定性播种）。无合法动作 ⇒ None。
+    /// 只打开不搜索：根层铺满与加深分别由 [`Self::expand_root_layer_tree`] /
+    /// [`Self::iterate_tree`] 驱动。
+    pub fn open_tree(&self, state: &BattleState, side_idx: usize, rng: SimpleRng) -> Option<SearchTree> {
+        let root_actions = self.generate_legal_actions(state, side_idx);
+        if root_actions.is_empty() {
+            return None;
+        }
+        Some(SearchTree::new(state.clone(), side_idx, root_actions, rng))
+    }
+
+    /// 根层全量展开（2026-11-06 · 修「低预算只展开换人/等待」；ADR-460 D3 改为
+    /// 在 [`SearchTree`] 上实现，墙钟判定改由调用方以谓词传入）。
+    ///
+    /// **问题**：[Self::expand] 用 `untried_actions.pop()`（LIFO 取尾），而
+    /// `LegalActionGenerator` 的输出序是「技能 → 换人 → 仅共鸣 → 等待」
+    /// （`legal_action_generator.rs` §1~§4）。预算远小于合法动作数时，被展开的
+    /// 恰好是**尾部**的等待/共鸣/换人 ⇒ `stats` 里没有任何技能子节点，`best`
+    /// 只能指向换人。这是展开序偏置，不是策略偏好。
+    ///
+    /// **修法**：进入加深循环前
+    /// 1. 用搜索主 RNG 打乱根层动作序（Fisher-Yates）——消除「后半段动作优先」的
+    ///    系统性偏置；种子态仍可复现（同一 seed ⇒ 同一打乱序 ⇒ 同一次搜索）；
+    /// 2. 把根层铺满（每个动作各展开一次）；墙钟耗尽且已展开 ≥1 个时收手，
+    ///    此时剩余的是**随机子集**而非固定尾部，偏置已消除。
+    ///
+    /// **影响面**：一次性路径只被 `search_with_stats_with_baseline` 调用（军师 /
+    /// 动作价值表口径）；AI 对手与自博弈走 [Self::search]，不经过本函数。
+    ///
+    /// 展开后必须立即估值并回传：否则根层子节点带着 visits=0/奖励 0 进入统计，
+    /// 预算恰好在此耗尽时全部动作 Q=0，排序会退化成 action_id 字典序（可能推荐
+    /// resonance_only），比原来的偏置更糟。
+    ///
+    /// `should_stop(expanded)` 在「已展开 ≥ 1 个」之后每轮询问一次，返回 true 即
+    /// 收手。墙钟路径传 deadline 判定；作业路径恒 false（无墙钟）。
+    /// 返回本次铺满完成的模拟次数（已计入 `tree.simulations`）。
+    pub fn expand_root_layer_tree(
+        &self,
+        tree: &mut SearchTree,
+        mut should_stop: impl FnMut(usize) -> bool,
+    ) -> u32 {
+        let before = tree.simulations;
+        let root_idx = 0;
+        if let Some(actions) = tree.arena[root_idx].untried_actions.as_mut() {
+            for i in (1..actions.len()).rev() {
+                let j = (tree.rng.next_u32() as usize) % (i + 1);
+                actions.swap(i, j);
+            }
+        }
+        let mut expanded = 0usize;
+        loop {
+            let has_untried = tree.arena[root_idx]
+                .untried_actions
+                .as_ref()
+                .map(|a| !a.is_empty())
+                .unwrap_or(false);
+            if !has_untried {
+                break;
+            }
+            // 至少展开一个动作：极短预算下也要有可比较的根层子节点
+            if expanded > 0 && should_stop(expanded) {
+                break;
+            }
+            let child_idx = self.expand(root_idx, &mut tree.arena, &mut tree.rng);
+            let reward = self.simulate(child_idx, &tree.arena, &mut tree.rng);
+            self.backpropagate(child_idx, reward, &mut tree.arena);
+            tree.simulations += 1;
+            expanded += 1;
+        }
+        tree.simulations - before
+    }
+
+    /// 单次迭代：选择 → 展开 → 模拟 → 回传；`tree.simulations += 1`。
+    ///
+    /// 调用方在每次迭代前自行检查内存安全阀（[`Self::rebuild_tree_keep_root_stats`]）。
+    pub fn iterate_tree(&self, tree: &mut SearchTree) {
+        let selected_idx = self.select(0, &tree.arena, &mut tree.rng);
+        let expanded_idx = self.expand(selected_idx, &mut tree.arena, &mut tree.rng);
+        let reward = self.simulate(expanded_idx, &tree.arena, &mut tree.rng);
+        self.backpropagate(expanded_idx, reward, &mut tree.arena);
+        tree.simulations += 1;
+    }
+
+    /// 根层各子动作的统计（按子节点加入竞技场的顺序，稳定；只含带动作的节点）。
+    pub fn tree_root_stats(&self, tree: &SearchTree) -> Vec<(BattleAction, ActionStats)> {
+        tree.arena[0]
+            .children_indices
+            .iter()
+            .filter_map(|&i| {
+                let node = &tree.arena[i];
+                node.action
+                    .clone()
+                    .map(|a| (a, ActionStats::new(node.visits, node.total_reward)))
+            })
+            .collect()
+    }
+
+    /// 根节点回传均值（局面基线胜率，己方视角 [0,1]）；根未访问 ⇒ None。
+    pub fn tree_root_baseline(&self, tree: &SearchTree) -> Option<f64> {
+        let root = &tree.arena[0];
+        if root.visits > 0 {
             Some((root.total_reward / root.visits as f64).clamp(0.0, 1.0))
         } else {
             None
-        };
-        Some((stats, baseline))
+        }
+    }
+
+    /// 内存安全阀（ADR-460 D2.4）：树节点数达到上限时**保留根层统计、丢弃子树**，
+    /// 搜索不中断。
+    ///
+    /// 当前实际实现效果：新竞技场 = 根节点（原样，含尚未展开的根层动作）+ 原根层
+    /// 子节点。子节点的动作 / 状态 / 访问数 / 累计回报 / 补位恢复信息原样保留，
+    /// 未尝试动作由子节点自身状态重新生成（倒序存放 ⇒ `pop` 先出技能，与根层
+    /// 「技能优先」的铺满口径一致），更深的子树全部丢弃。根层访问数与累计回报
+    /// **不减**；RNG 不重置、不消耗（重建不改变同种子下的随机序列）。
+    /// 返回重建后的节点数。
+    pub fn rebuild_tree_keep_root_stats(&self, tree: &mut SearchTree) -> usize {
+        let old = std::mem::take(&mut tree.arena);
+        let mut root = old[0].clone();
+        let mut next: Vec<MctsNode> = Vec::with_capacity(root.children_indices.len() + 1);
+        for &child_idx in &root.children_indices {
+            let mut child = old[child_idx].clone();
+            child.parent_idx = Some(0);
+            let mut untried = self.generate_legal_actions(&child.state, child.side_idx);
+            untried.reverse();
+            child.untried_actions = Some(untried);
+            child.children_indices = Vec::new();
+            next.push(child);
+        }
+        let child_count = next.len();
+        root.children_indices = (0..child_count).map(|i| i + 1).collect();
+        next.insert(0, root);
+        tree.arena = next;
+        tree.rebuilds += 1;
+        tree.arena.len()
     }
 
     /// Selection：从根节点递归选择 UCB1 值最高的子节点。
@@ -644,65 +835,6 @@ impl MctsAgent {
             }
         }
         node_idx
-    }
-
-    /// 根层全量展开（2026-11-06 · 修「低预算只展开换人/等待」）。
-    ///
-    /// **问题**：[Self::expand] 用 `untried_actions.pop()`（LIFO 取尾），而
-    /// `LegalActionGenerator` 的输出序是「技能 → 换人 → 仅共鸣 → 等待」
-    /// （`legal_action_generator.rs` §1~§4）。预算是墙钟、迭代数远小于
-    /// 合法动作数时，被展开的恰好是**尾部**的等待/共鸣/换人 ⇒ `stats` 里没有
-    /// 任何技能子节点，`best` 只能指向换人。这是展开序偏置，不是策略偏好。
-    ///
-    /// **修法**：进入加深循环前
-    /// 1. 用搜索主 RNG 打乱根层动作序（Fisher-Yates）——消除「后半段动作优先」的
-    ///    系统性偏置；种子态仍可复现（同一 seed ⇒ 同一打乱序 ⇒ 同一次搜索）；
-    /// 2. 把根层铺满（每个动作各展开一次）；墙钟耗尽且已展开 ≥1 个时收手，
-    ///    此时剩余的是**随机子集**而非固定尾部，偏置已消除。
-    ///
-    /// **影响面**：只被 `search_with_stats_with_baseline` 调用（军师/动作价值表
-    /// 口径）；AI 对手与自博弈走 [Self::search]，行为保持逐字节一致。
-    fn expand_root_layer(
-        &self,
-        arena: &mut Vec<MctsNode>,
-        rng: &mut SimpleRng,
-        deadline: Option<Instant>,
-    ) {
-        let root_idx = 0;
-        if let Some(actions) = arena[root_idx].untried_actions.as_mut() {
-            for i in (1..actions.len()).rev() {
-                let j = (rng.next_u32() as usize) % (i + 1);
-                actions.swap(i, j);
-            }
-        }
-        let mut expanded = 0usize;
-        loop {
-            let has_untried = arena[root_idx]
-                .untried_actions
-                .as_ref()
-                .map(|a| !a.is_empty())
-                .unwrap_or(false);
-            if !has_untried {
-                break;
-            }
-            // 至少展开一个动作：极短预算下也要有可比较的根层子节点
-            if expanded > 0 {
-                if let Some(d) = deadline {
-                    if Instant::now() >= d {
-                        break;
-                    }
-                }
-            }
-            // 展开后必须立即估值并回传：否则根层子节点带着 visits=0/奖励 0 进入
-            // `stats`，预算恰好在此耗尽时全部动作 Q=0，排序会退化成 action_id
-            // 字典序（可能推荐 resonance_only），比原来的偏置更糟。
-            let child_idx = self.expand(root_idx, arena, rng);
-            let reward = self.simulate(child_idx, arena, rng);
-            self.backpropagate(child_idx, reward, arena);
-            self.last_simulation_count
-                .set(self.last_simulation_count.get() + 1);
-            expanded += 1;
-        }
     }
 
     /// Expansion：从未尝试动作中取一个，创建新子节点。
@@ -1737,7 +1869,7 @@ mod tests {
     ///
     /// 旧口径下 `expand` 用 LIFO 取尾，首个迭代展开的是 `Wait`/`ResonanceOnly`，
     /// 之后依次是**倒序**的换人，技能排在最后 ⇒ 低预算时 `stats` 里没有技能，
-    /// 建议必然指向换人。
+    /// 建议必然指向换人。（ADR-460 D3：断言面改到 [`SearchTree`]，口径不变。）
     #[test]
     fn test_expand_root_layer_covers_all_legal_actions() {
         let state = multi_action_state();
@@ -1750,35 +1882,30 @@ mod tests {
             actions.len()
         );
 
-        let mut arena = vec![MctsNode::new(
-            state.clone(),
-            0,
-            None,
-            None,
-            Some(actions.clone()),
-        )];
-        let mut rng = SimpleRng::from_seed(2026_1106);
-        agent.expand_root_layer(&mut arena, &mut rng, None);
+        let mut tree = agent
+            .open_tree(&state, 0, SimpleRng::from_seed(2026_1106))
+            .expect("夹具有合法动作");
+        let laid = agent.expand_root_layer_tree(&mut tree, |_| false);
 
+        assert_eq!(laid, actions.len() as u32, "无墙钟时铺满 = 每个合法动作各一次模拟");
         assert!(
-            arena[0]
-                .untried_actions
-                .as_ref()
-                .map(|a| a.is_empty())
-                .unwrap_or(true),
+            tree.is_root_fully_expanded(),
             "根层未尝试动作必须清空（全部展开）"
         );
+        let stats = agent.tree_root_stats(&tree);
         assert_eq!(
-            arena[0].children_indices.len(),
+            stats.len(),
             actions.len(),
             "根层子节点数必须等于合法动作数（不得只展开尾部若干动作）"
         );
+        assert_eq!(tree.simulations(), actions.len() as u32);
         // 每个根层子节点必须已估值：否则预算耗尽时全动作 Q=0，
         // 排序退化到 action_id 字典序（可能推荐 resonance_only）。
-        for &child in &arena[0].children_indices {
+        for (_, s) in &stats {
             assert!(
-                arena[child].visits >= 1,
-                "根层子节点必须带回传（visits ≥ 1），child={child}"
+                s.visits >= 1,
+                "根层子节点必须带回传（visits ≥ 1），实际 {}",
+                s.visits
             );
         }
     }
@@ -1789,26 +1916,123 @@ mod tests {
         let state = multi_action_state();
         let agent =
             MctsAgent::new(Box::new(RandomOpponentSampler::new()), None, 20, 10, |_a, _t| 1.0);
-        let actions = agent.generate_legal_actions(&state, 0);
 
         let run = || {
-            let mut arena = vec![MctsNode::new(
-                state.clone(),
-                0,
-                None,
-                None,
-                Some(actions.clone()),
-            )];
-            let mut rng = SimpleRng::from_seed(7);
-            agent.expand_root_layer(&mut arena, &mut rng, None);
-            arena[0]
-                .children_indices
-                .iter()
-                .map(|&i| arena[i].action.clone().expect("子节点必有动作"))
+            let mut tree = agent
+                .open_tree(&state, 0, SimpleRng::from_seed(7))
+                .expect("夹具有合法动作");
+            agent.expand_root_layer_tree(&mut tree, |_| false);
+            agent
+                .tree_root_stats(&tree)
+                .into_iter()
+                .map(|(a, _)| a)
                 .collect::<Vec<_>>()
         };
 
         assert_eq!(run(), run(), "同一 seed 下根层展开序必须一致");
+    }
+
+    /// ADR-460 D3 验收：同种子下「分 10 步、每步 100 次」与「一次 1000 次」根层统计
+    /// **逐值相等**（循环内无墙钟、RNG 随树保存、分步边界不消耗随机数）。
+    #[test]
+    fn test_tree_step_split_equals_single_run() {
+        let state = multi_action_state();
+        let agent =
+            MctsAgent::new(Box::new(RandomOpponentSampler::new()), None, 20, 10, |_a, _t| 1.0);
+
+        let mut once = agent
+            .open_tree(&state, 0, SimpleRng::from_seed(460))
+            .expect("夹具有合法动作");
+        agent.expand_root_layer_tree(&mut once, |_| false);
+        for _ in 0..1000 {
+            agent.iterate_tree(&mut once);
+        }
+
+        let mut split = agent
+            .open_tree(&state, 0, SimpleRng::from_seed(460))
+            .expect("夹具有合法动作");
+        agent.expand_root_layer_tree(&mut split, |_| false);
+        for _ in 0..10 {
+            for _ in 0..100 {
+                agent.iterate_tree(&mut split);
+            }
+        }
+
+        let a = agent.tree_root_stats(&once);
+        let b = agent.tree_root_stats(&split);
+        assert_eq!(a.len(), b.len());
+        for ((aa, sa), (ab, sb)) in a.iter().zip(b.iter()) {
+            assert_eq!(aa, ab);
+            assert_eq!(sa.visits, sb.visits, "分步搜索的 visits 必须与一次搜完相等");
+            assert_eq!(
+                sa.total_reward.to_bits(),
+                sb.total_reward.to_bits(),
+                "分步搜索的累计回报必须逐位相等"
+            );
+        }
+        assert_eq!(once.simulations(), split.simulations());
+        assert_eq!(
+            agent.tree_root_baseline(&once).map(f64::to_bits),
+            agent.tree_root_baseline(&split).map(f64::to_bits)
+        );
+        // 不同种子 ⇒ 不同轨迹（夹具确有随机性，上一条断言不是因为搜索退化成常量）。
+        let mut other = agent
+            .open_tree(&state, 0, SimpleRng::from_seed(461))
+            .expect("夹具有合法动作");
+        agent.expand_root_layer_tree(&mut other, |_| false);
+        for _ in 0..1000 {
+            agent.iterate_tree(&mut other);
+        }
+        let c = agent.tree_root_stats(&other);
+        assert!(
+            c.iter().zip(a.iter()).any(|((_, x), (_, y))| x.visits != y.visits),
+            "不同种子应产生不同的访问分布"
+        );
+    }
+
+    /// ADR-460 D2.4 验收：树达内存安全阀后重建——根层访问数与累计回报**不减**，
+    /// 节点数回落，之后的迭代照常推进。
+    #[test]
+    fn test_rebuild_tree_keeps_root_stats_and_search_continues() {
+        let state = multi_action_state();
+        let agent =
+            MctsAgent::new(Box::new(RandomOpponentSampler::new()), None, 20, 10, |_a, _t| 1.0);
+        let mut tree = agent
+            .open_tree(&state, 0, SimpleRng::from_seed(460))
+            .expect("夹具有合法动作");
+        agent.expand_root_layer_tree(&mut tree, |_| false);
+
+        let cap = tree.node_count() + 6; // 夹具根层已占若干节点，阀值设得很小以反复触发
+        let mut last_visits = tree.root_visits();
+        let mut last_reward = tree.root_total_reward();
+        for _ in 0..400 {
+            if tree.node_count() >= cap {
+                let after = agent.rebuild_tree_keep_root_stats(&mut tree);
+                assert_eq!(
+                    after,
+                    1 + agent.tree_root_stats(&tree).len(),
+                    "重建只保留根 + 根层子节点"
+                );
+                assert!(after <= cap, "重建后节点数必须回落到阀值以内：{after}");
+            }
+            agent.iterate_tree(&mut tree);
+            assert!(tree.root_visits() >= last_visits, "根层访问数不得减少");
+            assert!(tree.root_total_reward() >= last_reward, "根层累计回报不得减少");
+            last_visits = tree.root_visits();
+            last_reward = tree.root_total_reward();
+        }
+        assert!(tree.rebuilds() > 0, "400 次迭代内应触发过重建");
+        assert_eq!(tree.simulations(), 400 + agent.tree_root_stats(&tree).len() as u32);
+        assert_eq!(
+            tree.root_visits(),
+            tree.simulations(),
+            "每次模拟都回传到根：根访问数 = 模拟数"
+        );
+        // 重建后根层子节点仍是「全部合法动作、各带统计」。
+        let stats = agent.tree_root_stats(&tree);
+        let legal = agent.generate_legal_actions(&state, 0);
+        assert_eq!(stats.len(), legal.len());
+        assert!(stats.iter().all(|(_, s)| s.visits >= 1));
     }
 
     /// 测试 select 方法在根节点无子节点时返回根节点。
