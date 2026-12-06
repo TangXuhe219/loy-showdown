@@ -1563,7 +1563,7 @@ export interface BattleStateView {  turn: number | null;
     speedLine: Array<{ name: string; speed: number; isEnemy: boolean; speedMin?: number; speedMax?: number; speedSource?: 'exact' | 'dex' | 'belief' }>;
     bestPlay: string;
   };
-  advice: { thinking: boolean; summary: string; bestAction: string; myWinRate: number | null; myWinRateDelta: number | null; alternatives: Array<{ name: string; winRate: number | null }>; actionValues: Array<{ name: string; winRate: number | null; delta: number | null }>; longTermWinRate: number | null; state: 'ok' | 'unavailable'; enemyPrediction: string; tendency: string; risk: string; annotations: string[]; degraded: boolean; degradedReason: 'misalign' | 'skill_sync' | 'skill_uncalibrated' | null; unavailableReason: 'skill_face_uncalibrated' | 'engine_desync' | 'state_incomplete' | 'decision_point_mismatch' | 'decision_point_unknown' | 'capability_unsupported' | null; winRateUncalibrated: boolean; /** ADR-460 D7：本建议对应的决策点回合（审计用；缺省 = 未知）。 */ decisionTurn?: number | null; /** ADR-460 D1.5/D7：决策点事件序号（审计去重键）。 */ decisionSeq?: number };
+  advice: { thinking: boolean; summary: string; bestAction: string; myWinRate: number | null; myWinRateDelta: number | null; alternatives: Array<{ name: string; winRate: number | null }>; actionValues: Array<{ name: string; winRate: number | null; delta: number | null; actionId: string | null; visits: number | null; sufficiency: 'insufficient' | 'normal' | 'high_confidence' | null }>; longTermWinRate: number | null; state: 'ok' | 'unavailable'; enemyPrediction: string; tendency: string; risk: string; annotations: string[]; degraded: boolean; degradedReason: 'misalign' | 'skill_sync' | 'skill_uncalibrated' | null; unavailableReason: 'skill_face_uncalibrated' | 'engine_desync' | 'state_incomplete' | 'decision_point_mismatch' | 'decision_point_unknown' | 'capability_unsupported' | null; winRateUncalibrated: boolean; /** ADR-460 D4：Rust 判定结果映射（TS 不自判）。 */ bestActionId: string | null; bestActionLabel: string; searchStatus: 'running' | 'finished'; sufficiency: 'insufficient' | 'sufficient' | 'converged' | null; recommendationReady: boolean; simulations: number | null; rootVisits: number | null; tieBreakApplied: boolean; tieBreakNote: string | null; minVisitsForRate: number | null; sufficientSims: number | null; /** ADR-460 D7：本建议对应的决策点回合（审计用；缺省 = 未知）。 */ decisionTurn?: number | null; /** ADR-460 D1.5/D7：决策点事件序号（审计去重键）。 */ decisionSeq?: number };
   /**
    * ★ ADR-423 D2：能力矩阵（模式 × 功能可用性 + **一句结论**）。
    *
@@ -2117,7 +2117,7 @@ function parseBattleState(json: string): BattleStateView {
   const fallback: BattleStateView = {
     turn: null, weather: 'none', phase: '', my: emptySide(), enemy: emptySide(),
     staticInfo: { buildInferences: [], speedLine: [], bestPlay: '' },
-    advice: { thinking: false, summary: '', bestAction: '', myWinRate: null, myWinRateDelta: null, alternatives: [], actionValues: [], longTermWinRate: null, state: 'unavailable', enemyPrediction: '', tendency: '', risk: '', annotations: [], degraded: false, degradedReason: null, unavailableReason: null, winRateUncalibrated: false },
+    advice: { thinking: false, summary: '', bestAction: '', myWinRate: null, myWinRateDelta: null, alternatives: [], actionValues: [], bestActionId: null, bestActionLabel: '', searchStatus: 'finished', sufficiency: null, recommendationReady: false, simulations: null, rootVisits: null, tieBreakApplied: false, tieBreakNote: null, minVisitsForRate: null, sufficientSims: null, longTermWinRate: null, state: 'unavailable', enemyPrediction: '', tendency: '', risk: '', annotations: [], degraded: false, degradedReason: null, unavailableReason: null, winRateUncalibrated: false },
     confirmAvailable: false, finished: false, winner: null,
     truth_used: false, display_source: 'vision', raw: json,
     turnEcho: null,
@@ -2461,6 +2461,36 @@ function parseBattleState(json: string): BattleStateView {
       myWinRate:
         typeof ad.myWinRate === 'number' && Number.isFinite(ad.myWinRate) ? ad.myWinRate : null,
       winRateUncalibrated: ad.winRateUncalibrated === true,
+      // ADR-460 D4：Rust 呈现判定字段（可展示性 / 平局 / 充分性）逐字段透传——漏一个就等于丢掉。
+      bestActionId:
+        typeof ad.bestActionId === 'string' && ad.bestActionId ? ad.bestActionId : null,
+      bestActionLabel: typeof ad.bestActionLabel === 'string' ? ad.bestActionLabel : '',
+      searchStatus: ad.searchStatus === 'running' ? 'running' : 'finished',
+      sufficiency:
+        ad.sufficiency === 'insufficient' ||
+        ad.sufficiency === 'sufficient' ||
+        ad.sufficiency === 'converged'
+          ? ad.sufficiency
+          : null,
+      recommendationReady: ad.recommendationReady === true,
+      simulations:
+        typeof ad.simulations === 'number' && Number.isFinite(ad.simulations)
+          ? ad.simulations
+          : null,
+      rootVisits:
+        typeof ad.rootVisits === 'number' && Number.isFinite(ad.rootVisits)
+          ? ad.rootVisits
+          : null,
+      tieBreakApplied: ad.tieBreakApplied === true,
+      tieBreakNote: typeof ad.tieBreakNote === 'string' ? ad.tieBreakNote : null,
+      minVisitsForRate:
+        typeof ad.minVisitsForRate === 'number' && Number.isFinite(ad.minVisitsForRate)
+          ? ad.minVisitsForRate
+          : null,
+      sufficientSims:
+        typeof ad.sufficientSims === 'number' && Number.isFinite(ad.sufficientSims)
+          ? ad.sufficientSims
+          : null,
       myWinRateDelta:
         typeof ad.myWinRateDelta === 'number' && Number.isFinite(ad.myWinRateDelta)
           ? ad.myWinRateDelta
@@ -2485,6 +2515,22 @@ function parseBattleState(json: string): BattleStateView {
                 typeof a.winRate === 'number' && Number.isFinite(a.winRate) ? a.winRate : null,
               delta:
                 typeof a.delta === 'number' && Number.isFinite(a.delta) ? a.delta : null,
+              // ADR-460 D4：行级呈现字段（Rust 逐动作判定，旧载荷缺键 ⇒ null）。
+              actionId:
+                typeof a.actionId === 'string' && a.actionId ? a.actionId : null,
+              visits:
+                typeof a.visits === 'number' &&
+                Number.isFinite(a.visits) &&
+                a.visits >= 0 &&
+                Number.isInteger(a.visits)
+                  ? a.visits
+                  : null,
+              sufficiency:
+                a.sufficiency === 'insufficient' ||
+                a.sufficiency === 'normal' ||
+                a.sufficiency === 'high_confidence'
+                  ? (a.sufficiency as 'insufficient' | 'normal' | 'high_confidence')
+                  : null,
             }))
             .filter((a) => a.name)
         : [],
@@ -4637,7 +4683,9 @@ function BattleCard(props: BattleCardProps) {
           onModeChange={props.onAdvisorModeChange}
           analysis={{
             summary: s.advice.summary,
-            reason: s.advice.bestAction ? `推荐 ${s.advice.bestAction}` : '',
+            reason: s.advice.bestActionLabel || s.advice.bestAction
+              ? `推荐 ${s.advice.bestActionLabel || s.advice.bestAction}`
+              : '',
             annotations: s.advice.annotations ?? [],
           }}
         />
