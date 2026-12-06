@@ -1,0 +1,217 @@
+/**
+ * ADR-460 D1/D7：军师「决策点」事件源（纯函数 + 可注入定时器的 tracker，零依赖）。
+ *
+ * 当前实际实现效果：
+ * - 决策点身份 = `(turn, state_fingerprint)`，取自 wasm 合法动作信封
+ *   （`battleLegalActionsEnvelope`）——不是「回合变了」而是「引擎状态真的换了」。
+ * - `reduceDecisionPoint` 只做纯判定：无身份 ⇒ `no_identity`；首次有效观测 ⇒ `opened`；
+ *   身份变 ⇒ `superseded`（openedAtMs 更新）；身份同、可用性变 ⇒ `availability`
+ *   （openedAtMs 保持，决策点未换）；否则 `unchanged`（不产生事件）。
+ * - `createDecisionPointTracker` 做 trailing 去抖：窗口内任意次 `notify` 只评估一次，
+ *   触发源取最后一次；`flush` 立即评估；`reset` 取消未决评估并对已有状态回调一次
+ *   `closed`（幂等，无状态不回调）。
+ * - 计算是否触发只由 `shouldComputeAdvice` 判定（身份变化且可用，或可用性恢复为 ok）——
+ *   本模块不做任何计算，也不 import 任何业务模块（可脱离 wasm/Tauri 单测）。
+ *
+ * ✅ 符合 L1-003（纯逻辑下沉、UI/引擎解耦）、L2-004（可脱离平台单测）、L1-016（单点判定）
+ */
+
+/** 决策点身份 = (turn, state_fingerprint)，取自 wasm 合法动作信封（battleLegalActionsEnvelope）。 */
+export interface DecisionPointIdentity {
+  turn: number | null;
+  fingerprint: string | null;
+}
+
+/** 建议可用性。'spectate' = 观战局（军师停算），与 setAdviceDegraded 的三种 reason 同一套词。 */
+export type AdviceAvailability = 'ok' | 'misalign' | 'skill_sync' | 'skill_uncalibrated' | 'spectate';
+
+/** 触发源 = 哪一类状态写入触发了本次观测。 */
+export type DecisionPointSource = 'mirror' | 'adopt' | 'availability' | 'session';
+
+/** 当前决策点（openedAtMs = 该身份首次被观测到的时间，可用性变化不刷新）。 */
+export interface DecisionPointState {
+  identity: DecisionPointIdentity;
+  availability: AdviceAvailability;
+  openedAtMs: number;
+}
+
+export type DecisionPointVerdict =
+  | { kind: 'opened'; state: DecisionPointState }
+  | { kind: 'superseded'; state: DecisionPointState; from: DecisionPointIdentity }
+  | { kind: 'availability'; state: DecisionPointState; from: AdviceAvailability; to: AdviceAvailability }
+  | { kind: 'closed'; state: DecisionPointState }
+  | { kind: 'unchanged'; state: DecisionPointState }
+  | { kind: 'no_identity' };
+
+/** 真正要落审计 / 回调的事件（unchanged / no_identity 不上报）。 */
+export type DecisionPointEvent = Exclude<
+  DecisionPointVerdict,
+  { kind: 'unchanged' } | { kind: 'no_identity' }
+>;
+
+/** 两个身份是否相同（null/undefined 与「无身份」等价比较）。 */
+export function sameDecisionPointIdentity(
+  a: DecisionPointIdentity | null | undefined,
+  b: DecisionPointIdentity | null | undefined,
+): boolean {
+  const at = a?.turn ?? null;
+  const bt = b?.turn ?? null;
+  const af = a?.fingerprint ?? null;
+  const bf = b?.fingerprint ?? null;
+  return at === bt && af === bf;
+}
+
+/**
+ * 纯判定：prev=null ⇒ opened（openedAtMs=nowMs）。无身份（turn 与 fingerprint 皆 null）⇒ no_identity。
+ * 身份不同 ⇒ superseded（openedAtMs=nowMs）。身份同、可用性不同 ⇒ availability（openedAtMs 不变）。
+ * 其余 ⇒ unchanged。
+ */
+export function reduceDecisionPoint(
+  prev: DecisionPointState | null,
+  obs: { identity: DecisionPointIdentity; availability: AdviceAvailability },
+  nowMs: number,
+): DecisionPointVerdict {
+  const identity: DecisionPointIdentity = {
+    turn: obs.identity.turn ?? null,
+    fingerprint: obs.identity.fingerprint ?? null,
+  };
+  if (identity.turn === null && identity.fingerprint === null) return { kind: 'no_identity' };
+  const state: DecisionPointState = { identity, availability: obs.availability, openedAtMs: nowMs };
+  if (!prev) return { kind: 'opened', state };
+  if (!sameDecisionPointIdentity(prev.identity, identity)) {
+    return { kind: 'superseded', state, from: prev.identity };
+  }
+  if (prev.availability !== obs.availability) {
+    return {
+      kind: 'availability',
+      state: { identity, availability: obs.availability, openedAtMs: prev.openedAtMs },
+      from: prev.availability,
+      to: obs.availability,
+    };
+  }
+  return { kind: 'unchanged', state: prev };
+}
+
+/** opened / superseded 且 availability==='ok' ⇒ true；availability 且 to==='ok' ⇒ true；其余 false。 */
+export function shouldComputeAdvice(verdict: DecisionPointVerdict): boolean {
+  switch (verdict.kind) {
+    case 'opened':
+    case 'superseded':
+      return verdict.state.availability === 'ok';
+    case 'availability':
+      return verdict.to === 'ok';
+    default:
+      return false;
+  }
+}
+
+/** 审计行正文（不含前缀）：`event=<kind> turn=<t|-> fp=<fp|-> avail=<a> from=<...>`。 */
+export function formatDecisionPointEvent(
+  verdict: DecisionPointVerdict,
+  source: DecisionPointSource,
+): string {
+  const identityPart = (identity: DecisionPointIdentity | null | undefined): string =>
+    `${identity?.turn ?? '-'}/${identity?.fingerprint ?? '-'}`;
+  let turn = '-';
+  let fp = '-';
+  let avail = '-';
+  let from = '-';
+  if (verdict.kind !== 'no_identity') {
+    turn = verdict.state.identity.turn === null ? '-' : String(verdict.state.identity.turn);
+    fp = verdict.state.identity.fingerprint ?? '-';
+    avail = verdict.state.availability;
+    if (verdict.kind === 'superseded') from = identityPart(verdict.from);
+    else if (verdict.kind === 'availability') from = verdict.from;
+  }
+  return `event=${verdict.kind} turn=${turn} fp=${fp} avail=${avail} from=${from} source=${source}`;
+}
+
+export interface DecisionPointTrackerDeps {
+  debounceMs: number;
+  setTimer(fn: () => void, ms: number): unknown;
+  clearTimer(handle: unknown): void;
+  nowMs(): number;
+  readIdentity(): DecisionPointIdentity;
+  readAvailability(): AdviceAvailability;
+  onEvent(verdict: DecisionPointEvent, source: DecisionPointSource): void;
+}
+
+export interface DecisionPointTracker {
+  /** 状态写入后调用；去抖窗口内多次调用合并为一次评估（触发源取最后一次）。 */
+  notify(source: DecisionPointSource): void;
+  /** 立即评估（有待执行的定时器则先取消）。 */
+  flush(): void;
+  /** 会话复位/终局：取消未决评估；若有状态则回调 closed，然后清空。幂等（无状态时不回调）。 */
+  reset(): void;
+  readonly state: DecisionPointState | null;
+  readonly pending: boolean;
+}
+
+/** trailing 去抖 tracker（定时器与时钟由调用方注入，便于纯函数单测）。 */
+export function createDecisionPointTracker(deps: DecisionPointTrackerDeps): DecisionPointTracker {
+  let state: DecisionPointState | null = null;
+  let timer: unknown = null;
+  let timerActive = false;
+  let pendingSource: DecisionPointSource | null = null;
+  /** 本去抖窗口首次 notify 的时刻：新身份的 openedAtMs 取它（而不是评估时刻），
+   *  否则「决策点开启 → 首个可见建议」的延迟会把去抖窗口整段漏掉。 */
+  let pendingSinceMs: number | null = null;
+
+  const evaluate = (): void => {
+    timer = null;
+    timerActive = false;
+    const source: DecisionPointSource = pendingSource ?? 'adopt';
+    pendingSource = null;
+    const observedAtMs = pendingSinceMs ?? deps.nowMs();
+    pendingSinceMs = null;
+    const identity = deps.readIdentity();
+    if ((identity.turn ?? null) === null && (identity.fingerprint ?? null) === null) return;
+    const verdict = reduceDecisionPoint(
+      state,
+      { identity, availability: deps.readAvailability() },
+      observedAtMs,
+    );
+    if (verdict.kind === 'unchanged') return;
+    if (verdict.kind === 'no_identity') return; // 前置判断已挡，类型收窄兜底
+    state = verdict.state;
+    deps.onEvent(verdict, source);
+  };
+
+  const cancelTimer = (): void => {
+    if (timerActive) {
+      deps.clearTimer(timer);
+      timer = null;
+      timerActive = false;
+    }
+  };
+
+  return {
+    notify(source: DecisionPointSource): void {
+      pendingSource = source;
+      if (pendingSinceMs === null) pendingSinceMs = deps.nowMs();
+      if (timerActive) return;
+      timerActive = true;
+      timer = deps.setTimer(evaluate, deps.debounceMs);
+    },
+    flush(): void {
+      cancelTimer();
+      evaluate();
+    },
+    reset(): void {
+      cancelTimer();
+      pendingSource = null;
+      pendingSinceMs = null;
+      if (state) {
+        const closed = state;
+        state = null;
+        deps.onEvent({ kind: 'closed', state: closed }, 'session');
+      }
+    },
+    get state(): DecisionPointState | null {
+      return state;
+    },
+    get pending(): boolean {
+      return timerActive;
+    },
+  };
+}

@@ -33,6 +33,7 @@ import {
   getRevealedEnemySkills,
   type TurnEchoLite,
 } from '../lib/advisorContextBuffer';
+import { formatLlmAuditLine, type LlmRunOutcome } from '../lib/advisorLlmAudit';
 
 // 提示文案色 = 浮窗壳层调色板 OverlayRoot `C.warn` 同值（壳层本地常量形态，勿另造色）
 const WARN = '#F0C94A';
@@ -42,32 +43,38 @@ const TEXT_DIM = '#9AA7B4'; // 壳层调色板 OverlayRoot C.textDim 同值
  * 主窗取数 RPC：讲解上下文组装在主窗 wasm（浮窗无 wasm，2026-10-15 取数回主窗补齐——
  * ADR-095 同款事件回路），requestId 配对 + 8s 超时；失败按「无从组装」降级（null）。
  */
-function requestAdvisorDoc(corpus: AdvisorExplainCorpus): Promise<AdvisorExplainDoc | null> {
+function requestAdvisorDoc(
+  corpus: AdvisorExplainCorpus,
+): Promise<{ doc: AdvisorExplainDoc | null; timedOut: boolean }> {
   return new Promise((resolve) => {
     const requestId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     let unlisten: (() => void) | null = null;
     let settled = false;
-    const finish = (doc: AdvisorExplainDoc | null) => {
+    // ADR-460 D7：区分「8s 超时」与「回包不可用」（审计结论码不同）。
+    const finish = (doc: AdvisorExplainDoc | null, timedOut: boolean) => {
       if (settled) return;
       settled = true;
       window.clearTimeout(timer);
       unlisten?.();
-      resolve(doc);
+      resolve({ doc, timedOut });
     };
-    const timer = window.setTimeout(() => finish(null), 8000);
+    const timer = window.setTimeout(() => finish(null, true), 8000);
     void listen<AdvisorExplainDocResponse>(EV_OVERLAY_ADVISOR_CONTEXT, (event) => {
       const p = event.payload;
       if (!p || p.requestId !== requestId) return;
       if (!p.ok || typeof p.user !== 'string') {
-        finish(null);
+        finish(null, false);
         return;
       }
-      finish({
-        system: typeof p.system === 'string' ? p.system : '',
-        user: p.user,
-        approxTokens: typeof p.approxTokens === 'number' ? p.approxTokens : 0,
-        gPromptVersion: typeof p.gPromptVersion === 'string' ? p.gPromptVersion : '',
-      });
+      finish(
+        {
+          system: typeof p.system === 'string' ? p.system : '',
+          user: p.user,
+          approxTokens: typeof p.approxTokens === 'number' ? p.approxTokens : 0,
+          gPromptVersion: typeof p.gPromptVersion === 'string' ? p.gPromptVersion : '',
+        },
+        false,
+      );
     })
       .then((u) => {
         if (settled) {
@@ -80,7 +87,7 @@ function requestAdvisorDoc(corpus: AdvisorExplainCorpus): Promise<AdvisorExplain
           json: JSON.stringify({ action: 'advisorExplainContext', requestId, ...corpus }),
         }).catch(() => {});
       })
-      .catch(() => finish(null));
+      .catch(() => finish(null, false));
   });
 }
 
@@ -92,6 +99,7 @@ export default function AdvisorExplainSection({
   enginePick,
   protocolTail,
   autoExplain = true,
+  decisionSeq,
 }: {
   turnEcho: TurnEchoLite | null;
   enemyNames: string[];
@@ -101,6 +109,8 @@ export default function AdvisorExplainSection({
   /** F-85 晚批 #4（2026-10-16 用户口径）：协议真值块（DTO 每次推送新引用）——自动讲解的
    *  变更信号源（回合推进 / 修正 / 补录 / 重排都会换引用；语料签名去重在本组件内做）。 */
   protocolTail?: unknown;
+  /** ADR-460 D7：当前决策点序号，仅用于审计行。 */
+  decisionSeq?: number;
   /**
    * 是否允许**自动**触发（ADR-316 D5）。默认 true = 既有行为。
    *
@@ -175,6 +185,21 @@ export default function AdvisorExplainSection({
   //    hook 须在下方 mode==='local' 早返回之前（Rules of Hooks）。
   const runRef = useRef<((opts?: { auto?: boolean }) => Promise<void>) | null>(null);
   const phaseRef = useRef<Phase>('idle');
+  // ADR-460 D7：审计用 ref（hook 必须置于 mode==='local' 早返回之前，严守 Rules of Hooks）。
+  const decisionSeqRef = useRef(decisionSeq ?? 0);
+  decisionSeqRef.current = decisionSeq ?? 0;
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
+  /** ADR-460 D7：LLM 讲解运行结论行（每个分支结果一行；不改触发规则与用户可见文案）。 */
+  const llmOutcome = (outcome: LlmRunOutcome, trigger: 'auto' | 'manual', detail?: string) => {
+    diagLog('llm-audit', formatLlmAuditLine('outcome', [
+      ['seq', decisionSeqRef.current || null],
+      ['turn', turnEcho?.turn ?? null],
+      ['outcome', outcome],
+      ['trigger', trigger],
+      ['detail', detail],
+    ]));
+  };
   const autoExplainRef = useRef<{ sig: string; lastTurn: number | null; lastAt: number; timer: number | null }>(
     { sig: '', lastTurn: null, lastAt: 0, timer: null },
   );
@@ -200,11 +225,21 @@ export default function AdvisorExplainSection({
     if (st.timer !== null) window.clearTimeout(st.timer);
     st.timer = window.setTimeout(() => {
       st.timer = null;
-      if (phaseRef.current === 'streaming') return; // 不打断在飞流
+      if (phaseRef.current === 'streaming') {
+        llmOutcome('in_flight', 'auto'); // 不打断在飞流
+        return;
+      }
       const now = Date.now();
-      if (now - st.lastAt < 8000) return; // 冷却（连发保护）
-      if (!runRef.current) return;
+      if (now - st.lastAt < 8000) {
+        llmOutcome('cooldown', 'auto'); // 冷却（连发保护）
+        return;
+      }
+      if (!runRef.current) {
+        llmOutcome(modeRef.current === 'local' ? 'mode_local' : 'not_ready', 'auto');
+        return;
+      }
       st.lastAt = now;
+      llmOutcome('run', 'auto');
       diagLog('overlay', `LLM 讲解自动触发（回合 ${turn} · F-85 晚批）`);
       void runRef.current({ auto: true });
     }, 2000);
@@ -358,6 +393,8 @@ export default function AdvisorExplainSection({
   };
 
   const run = async (opts?: { auto?: boolean }) => {
+    // ADR-460 D7：触发来源（手动按钮 / 自动回合触发）——审计行字段。
+    const trigger = opts?.auto ? 'auto' : 'manual';
     if (!selectActiveProfile(useAiAssistantStore.getState())) {
       // 本窗 store 可能尚未拉到档案（浮窗先于设置页打开）→ 兜底补拉一次再判定。
       await useAiAssistantStore.getState().loadProfiles();
@@ -367,6 +404,7 @@ export default function AdvisorExplainSection({
     if (!profile) {
       // 2026-10-15 文案分流（L1-019）：「拉取失败」≠「未配置」——旧实现统一报未配置，
       // 掩盖过浮窗 API 网关桥缺失的全灭（真因）。
+      llmOutcome('no_profile', trigger);
       setPhase('error');
       setNotice(
         t(st.profilesError ? 'win_overlay_llm_explain_load_failed' : 'win_overlay_llm_explain_no_profile'),
@@ -385,16 +423,21 @@ export default function AdvisorExplainSection({
       includeEnginePrior: deep && prior && !opts?.auto,
     };
     // 上下文取数在主窗（浮窗无 wasm，事件回路 RPC）；本窗只做 BYOK 流式。
-    const doc = await requestAdvisorDoc(corpus);
+    const { doc, timedOut } = await requestAdvisorDoc(corpus);
     if (!doc) {
+      llmOutcome(timedOut ? 'timeout' : 'doc_build_failed', trigger);
       setPhase('error');
       setNotice(t('win_overlay_llm_explain_no_context'));
       return;
     }
     const result = await askAdvisorWithDoc(doc, profileId, {
       onDelta: (delta) => setText((prev) => prev + delta),
-      onDone: () => setPhase('done'),
+      onDone: () => {
+        llmOutcome('done', trigger);
+        setPhase('done');
+      },
       onError: (message) => {
+        llmOutcome('stream_error', trigger, message);
         setPhase('error');
         setNotice(message);
       },

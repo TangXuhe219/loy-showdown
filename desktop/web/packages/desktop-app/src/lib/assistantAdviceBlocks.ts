@@ -79,6 +79,8 @@ export interface OverlayAdvice {
    */
   decisionTurn: number | null;
   decisionFingerprint: string | null;
+  /** ADR-460 D1.5/D7：产出本建议时的决策点事件序号（镜像层装配 DTO 时写入；缺省 = 未知）。 */
+  decisionSeq?: number;
   /** 敌方动作预测拼接文本（Top 预测按概率降序，"XX 40% / YY 25%"）。 */
   enemyPrediction: string;
   /** 博弈倾向拼接文本（"强攻型 40%（置信 低）"）。 */

@@ -86,6 +86,12 @@ import {
   type TrainingReferenceData,
 } from '@web/data/trainingReference';
 import { emptyAdvice, mapSessionAdviceJson, type OverlayAdvice } from './assistantAdviceBlocks';
+import {
+  createDecisionPointTracker,
+  shouldComputeAdvice,
+  formatDecisionPointEvent,
+  type DecisionPointState,
+} from './advisorDecisionPoint';
 import { isPlaceholderSkillName } from './skillNameGuards';
 // ADR-452 S4：E 层派生契约（provenance/range/basedOn/stale；不计算数值）
 import { buildDerivedState, makeDerivedField, unavailableField, type DerivedFieldMeta, type DerivedState as DerivedStateType } from './derivedState';
@@ -2684,6 +2690,14 @@ let adviceDegradedReason: 'misalign' | 'skill_sync' | 'skill_uncalibrated' | nul
 let lastAdviceAuditSig = '';
 /** 军师计算在途标记（thinking 态期间忽略新触发，防重入叠加） */
 let adviceComputePending = false;
+/** ADR-460 D1：计算在途时又来新的计算请求 ⇒ 记一笔，算完立刻补算（旧实现在途直接返回 = 吞请求）。 */
+let adviceRecomputeQueued = false;
+/** ADR-460 D7：决策点事件序号，单调递增、不随会话复位（浮窗按它去重记审计行）。 */
+let decisionEventSeq = 0;
+/** ADR-460 D1：当前决策点（null = 无引擎身份 / 会话已复位）。 */
+let decisionPoint: DecisionPointState | null = null;
+/** 决策点评估的 trailing 去抖窗口（毫秒）：吸收同一拍内连续的真值注入 / step。 */
+const DECISION_POINT_DEBOUNCE_MS = 150;
 /**
  * ADR-452 S1（L1-020）：视觉阵亡写入面已退役——视觉只写 `visionConflicts`，不再写
  * 存活/阵亡字段。保留导出供旧汇总调用；恒空，避免旧调用点断裂（S2 删除）。
@@ -5917,7 +5931,8 @@ export function snapshotToMirrorJson(snap: BattleSnapshot, cause: PreviewCause =
     },
     // ADR-298 D4-1：坐标不一致时 adviceGuarded 已停发推荐（不静默沿用旧建议）。
     // ★ ADR-423 D2：能力矩阵军师门槛（adviceGated = 再叠一层模式级停发）。
-    advice: adviceGated,
+    // ADR-460 D1.5/D7：建议产物携带决策点序号。
+    advice: { ...adviceGated, decisionSeq: decisionEventSeq },
     ...(capability
       ? { capability: { ...capability, conclusionText: capabilityConclusionText(capability) } }
       : {}),
@@ -6701,6 +6716,8 @@ export function adoptEngineSnapshot(origin: TruthOrigin, snap: BattleSnapshot | 
   lastSnapshot = snap;
   mirrored = true;
   pushCurrent();
+  // ADR-460 D1：非快照写入（真值注入 / 技能面回写 / 带入回注）后评估决策点。
+  decisionTracker.notify('adopt');
 }
 
 /** 记录最近快照并推送镜像（无 Tauri 通道时仅记账，供分发器技能名解析）。 */
@@ -6715,7 +6732,9 @@ function mirrorSnapshot(snap: BattleSnapshot): void {
   // M2 2-2：每回合快照镜像后自动触发军师五区块（终局除外）——浮窗纯展示化后
   // requestAdvice 已无页面发送者，此处为唯一生产触发点（对齐 Android
   // launchAdvisor 逐回合语义； thinking 在途时内部去重跳过）。
-  if (!snap.finished) computeAdvice();
+  // ADR-460 D1：改由决策点事件触发（身份或可用性变化才算；trailing 去抖吸收连续 step）。终局快照 = 决策点关闭。
+  if (snap.finished) decisionTracker.reset();
+  else decisionTracker.notify('mirror');
 }
 
 /**
@@ -6752,6 +6771,8 @@ function resetSessionState(): void {
   skillUsagePetName = '';
   adviceDegraded = false;
   adviceComputePending = false;
+  adviceRecomputeQueued = false;
+  decisionTracker.reset();
   bestPlayText = '';
   settlementSubmitted = false;
   turnEchoData = null;
@@ -6783,8 +6804,36 @@ export function setAdviceDegraded(
     // 仍按上一拍旧值渲染（用户看到「停发」却还有敌方胜率表）。
     enemyActionValuesData = null;
   }
+  // ADR-460 D1：停发解除 = 可用性恢复 ⇒ 同一入口补算（旧实现只推送不补算）。
+  decisionTracker.notify('availability');
   pushCurrent();
 }
+
+/** ADR-460 D1：决策点 tracker——状态写入后 trailing 去抖评估，身份/可用性变化才触发计算。 */
+const decisionTracker = createDecisionPointTracker({
+  debounceMs: DECISION_POINT_DEBOUNCE_MS,
+  setTimer: (fn, ms) => setTimeout(fn, ms),
+  clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
+  nowMs: () => Date.now(),
+  readIdentity: () => {
+    try {
+      const homeIdx = typeof lastSnapshot?.home_side_idx === 'number' ? lastSnapshot.home_side_idx : 0;
+      const env = battleLegalActionsEnvelope(homeIdx);
+      return { turn: env.turn ?? null, fingerprint: env.state_fingerprint ?? null };
+    } catch {
+      return { turn: null, fingerprint: null };
+    }
+  },
+  // 观战局也算一种「不可用」：观战 ⇒ 参战的翻转要能重新触发计算。
+  readAvailability: () =>
+    getViewMode() === 'spectate' ? 'spectate' : adviceDegraded ? (adviceDegradedReason ?? 'misalign') : 'ok',
+  onEvent: (verdict, source) => {
+    decisionPoint = verdict.state;
+    decisionEventSeq += 1;
+    diagLog('advice-audit', `kind=decision ${formatDecisionPointEvent(verdict, source)} seq=${decisionEventSeq}`);
+    if (shouldComputeAdvice(verdict)) computeAdvice();
+  },
+});
 
 /**
  * 计算并推送浮窗④军师五区块（M2 2-2 · ADR-044 D1/D2）。
@@ -6848,7 +6897,11 @@ function computeAdvice(): void {
   // 如实区分「引擎自判（暂不作数）」与「无活动会话」，不替引擎宣判。
   if (!lastSnapshot || authoritativeSettled) return;
   const snapAt = lastSnapshot;
-  if (adviceDegraded || adviceComputePending) return;
+  if (adviceDegraded) return;
+  if (adviceComputePending) {
+    adviceRecomputeQueued = true; // ADR-460 D1：在途不丢请求
+    return;
+  }
   adviceComputePending = true;
   adviceData = { ...emptyAdvice(), thinking: true };
   pushCurrent();
@@ -6857,13 +6910,25 @@ function computeAdvice(): void {
     adviceComputePending = false;
     if (adviceDegraded) {
       // 计算期间转入降级 → 丢弃结果（停发优先，不推送过期建议）
+      adviceRecomputeQueued = false;
       pushCurrent();
       return;
     }
+    let searchMs: number | null = null;
+    let sims: number | null = null;
     let next: OverlayAdvice;
     let engineAdviceOk = true;
     try {
+      const searchStart = mirrorNowMs();
       const raw = sessionAdvice();
+      searchMs = Math.max(0, Math.round(mirrorNowMs() - searchStart));
+      try {
+        sims = raw
+          ? (JSON.parse(raw) as { my_recommendation?: { simulations?: number | null } })?.my_recommendation?.simulations ?? null
+          : null;
+      } catch {
+        sims = null;
+      }
       next = mapSessionAdviceJson(raw);
       logAdviceSearchStats(raw);
       // ADR-206 D7：本服技能携带率（第一级）——按敌方当前出战精灵名刷新，异步不阻塞。
@@ -7046,7 +7111,8 @@ function computeAdvice(): void {
           ` acts=${adviceLabels.length} inter=${inter}/${adviceLabels.length}` +
           ` decTurn=${next.decisionTurn ?? '-'} decFp=${next.decisionFingerprint ?? '-'}` +
           ` legalTurn=${legalNow.turn ?? '-'} legalFp=${legalNow.state_fingerprint ?? '-'}` +
-          ` stale=${!comparable ? 'unknown' : mismatch ? 'mismatch' : 'ok'}`,
+          ` stale=${!comparable ? 'unknown' : mismatch ? 'mismatch' : 'ok'}` +
+          ` seq=${decisionEventSeq} sinceOpenMs=${decisionPoint ? Math.max(0, Math.round(mirrorNowMs() - decisionPoint.openedAtMs)) : '-'} searchMs=${searchMs ?? '-'} sims=${sims ?? '-'}`,
       );
     } catch {
       /* 审计失败不阻断建议 */
@@ -7076,6 +7142,11 @@ function computeAdvice(): void {
       });
     }
     pushCurrent();
+    // ADR-460 D1：计算期间新到的计算请求 ⇒ 立即按当前引擎状态补算（经新的 setTimeout，不增栈深）。
+    if (adviceRecomputeQueued) {
+      adviceRecomputeQueued = false;
+      computeAdvice();
+    }
   }, 30);
 }
 
