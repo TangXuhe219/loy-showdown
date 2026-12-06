@@ -74,7 +74,7 @@ pub mod text_normalize;
 pub use ai_agent::AiAgent;
 pub use ai_config::{AiConfig, AiGrade, StarterStrategy};
 pub use battle_advisor::{
-    ActionRecommendationOut, ActionRowOut, AdvisorMixingMode, AdvisorTimeConfig,
+    decision_seed, ActionRecommendationOut, ActionRowOut, AdvisorMixingMode, AdvisorTimeConfig,
     AlternativeActionInfo, BattleAdviceOut, BattleAdvisor, EnemyPredictionOut, PredictedAction,
     SearchStatus, TendencyOut,
 };
@@ -84,8 +84,8 @@ pub use advisor_presentation::{
     MIN_VISITS_FOR_RATE, SUFFICIENT_SIMS, TIE_TOLERANCE,
 };
 pub use advisor_search::{
-    AdvisorProgress, AdvisorProgressOut, AdvisorSearchJob, MY_ENEMY_ITERATION_RATIO,
-    TREE_NODE_CAP_DEFAULT,
+    AdvisorProgress, AdvisorProgressOut, AdvisorSearchJob, AdvisorSide,
+    MY_ENEMY_ITERATION_RATIO, TREE_NODE_CAP_DEFAULT,
 };
 pub use enemy_model::{
     EnemyActionKind, EnemyActionObservation, EnemyModel, TacticalStyle, TendencyConfidence,

@@ -9,8 +9,9 @@
 //!   / `sufficient` / `converged`（推荐动作的 Wilson 95% 置信下界高于次优动作的上界——
 //!   只是展示标记，不用于停止搜索）。
 //! - **平局裁决**：最高 Q 的动作是换人、且存在 Q 与之相差 < [`TIE_TOLERANCE`] 的非换人
-//!   动作时，推荐该非换人动作（换人有状态代价，平局不优先）。原 TS / Kotlin 侧的同义
-//!   规则下沉到此处，两端只消费结果。
+//!   动作时，推荐该非换人动作（换人有状态代价，平局不优先）；**只在两者的样本都足以
+//!   显示胜率时才裁决**（样本不足的 Q 是噪声，不能作为改选依据）。原 TS / Kotlin 侧的
+//!   同义规则下沉到此处，两端只消费结果。
 //! - **摘要胜率与动作表同源**：[`summary_win_pct`] 与 [`display_win_rate`] 用同一充分性判定，
 //!   首选动作样本不足时摘要不写百分比。
 //!
@@ -140,9 +141,15 @@ pub struct RecommendationPick {
 /// 从按 Q 降序的动作表里选推荐动作（平局裁决，ADR-460 D4.3）。
 ///
 /// - 最高 Q 不是换人 ⇒ 原样选它；
-/// - 最高 Q 是换人 ⇒ 依次看后续的**非换人、且已有访问**的动作：Q 与之相差 <
-///   [`TIE_TOLERANCE`] 即视为平局，改选它；第一个不满足的动作之后的 Q 只会更低，不再看。
+/// - 最高 Q 是换人 ⇒ **只有它与候选动作的样本都足以显示胜率**（访问数 ≥
+///   [`MIN_VISITS_FOR_RATE`]）时才裁决：依次看后续的非换人动作，Q 与之相差 <
+///   [`TIE_TOLERANCE`] 即视为平局，改选它；第一个样本足够的动作不满足时，之后的 Q 只会更低，
+///   不再看。
 /// - 空表 ⇒ 下标 0（调用方自行处理空表）。
+///
+/// 为什么要求样本足够：平局裁决比较的是两个 Q 的数值，样本不足的 Q 是噪声（1 次访问的
+/// 动作 Q 恒为 0 / 0.5 / 1）。否则会出现「推荐了一个只有 1 次访问、连自己胜率都不可显示
+/// 的动作」，或「全表都是 1/1 = 100% 时被改选」——正是预算饿死期的老症状。
 pub fn pick_recommended(ranked: &[RankedAction<'_>]) -> RecommendationPick {
     let pick_none = RecommendationPick {
         index: 0,
@@ -151,11 +158,11 @@ pub fn pick_recommended(ranked: &[RankedAction<'_>]) -> RecommendationPick {
     let Some(top) = ranked.first() else {
         return pick_none;
     };
-    if !is_switch(top.action) {
+    if !is_switch(top.action) || top.visits < MIN_VISITS_FOR_RATE {
         return pick_none;
     }
     for (i, cand) in ranked.iter().enumerate().skip(1) {
-        if is_switch(cand.action) || cand.visits == 0 {
+        if is_switch(cand.action) || cand.visits < MIN_VISITS_FOR_RATE {
             continue;
         }
         if top.win_rate - cand.win_rate < TIE_TOLERANCE {
@@ -317,7 +324,7 @@ mod tests {
     }
 
     #[test]
-    fn tie_break_only_when_top_is_switch_and_candidate_is_visited() {
+    fn tie_break_only_when_top_is_switch_and_both_sides_have_enough_visits() {
         let s = switch(1);
         let a = use_skill(0);
         // 最高 Q 是技能 ⇒ 原样。
@@ -328,6 +335,25 @@ mod tests {
         let pick = pick_recommended(&ranked);
         assert_eq!(pick.index, 0);
         assert!(!pick.tie_break);
+        // 样本不足的 Q 是噪声：候选只有 3 次访问、Q 恰好与榜首相差 <1% ⇒ 不改选
+        // （改选会推荐一个连自己胜率都不可显示的动作）。
+        let ranked = [row(&s, 40, 1.0), row(&a, 3, 1.0)];
+        let pick = pick_recommended(&ranked);
+        assert_eq!(pick.index, 0, "候选样本不足时不得平局改选");
+        assert!(!pick.tie_break);
+        // 榜首换人自己样本不足 ⇒ 同样不裁决。
+        let ranked = [row(&s, 12, 1.0), row(&a, 40, 1.0)];
+        assert!(!pick_recommended(&ranked).tie_break);
+        // 样本不足的候选被跳过，继续看后面样本足够的非换人动作。
+        let b = use_skill(1);
+        let ranked = [row(&s, 40, 0.50), row(&a, 4, 0.499), row(&b, 40, 0.495)];
+        assert_eq!(
+            pick_recommended(&ranked),
+            RecommendationPick {
+                index: 2,
+                tie_break: true
+            }
+        );
         // 换人之后先出现另一个换人（跳过），再出现同档技能 ⇒ 选技能。
         let s2 = switch(2);
         let ranked = [row(&s, 40, 0.50), row(&s2, 40, 0.499), row(&a, 40, 0.495)];

@@ -26,10 +26,15 @@ use battle_core::models::battle_state::{BattleSide, BattleState};
 use battle_core::models::pet_battle_state::PetBattleState;
 
 /// 探针格式版本：打印格式或用例矩阵变了就升号，避免拿两份不同格式的输出硬比。
-const FORMAT: &str = "v1";
+/// v2：新增「小预算」用例（预算 ≤ 根层动作数）与每次搜索后的迭代计数 `count=`。
+const FORMAT: &str = "v2";
 /// 种子态迭代预算 = `time_limit_ms / 4`，故 2000ms ⇒ 每次 500 次模拟。
 const TIME_LIMIT_MS: u64 = 2000;
 const SEEDS: [u64; 6] = [1, 7, 99, 460, 2026, 20_261_106];
+/// 小预算用例的 `time_limit_ms`：对应预算 1 / 5 / 6 / 15 / 25 次模拟。夹具我方根层有 5 个
+/// 合法动作——预算 1 与 5 落在「根层铺满即耗尽」的边界上（铺满后主循环一次都不该跑），
+/// 6 恰好多出一次，15 / 25 是主循环只跑几轮的窄域。
+const TINY_TIME_LIMITS_MS: [u64; 5] = [4, 20, 24, 60, 100];
 
 /// 与 `mcts_agent.rs` 单测同构的多合法动作局面（3 技能 + 2 换人 + 共鸣 / 等待）。
 fn multi_action_state() -> BattleState {
@@ -131,7 +136,17 @@ fn machines() -> Vec<Machine> {
 }
 
 fn build(m: &Machine, seed: u64) -> MctsAgent {
-    let mut agent = MctsAgent::new((m.sampler)(), Some((m.rollout)()), TIME_LIMIT_MS, 10, type_resolver);
+    build_with_limit(m, seed, TIME_LIMIT_MS)
+}
+
+fn build_with_limit(m: &Machine, seed: u64, time_limit_ms: u64) -> MctsAgent {
+    let mut agent = MctsAgent::new(
+        (m.sampler)(),
+        Some((m.rollout)()),
+        time_limit_ms,
+        10,
+        type_resolver,
+    );
     if !m.heuristics {
         agent = agent.without_frontier_heuristics();
     }
@@ -155,6 +170,11 @@ fn stats_lines(state: &BattleState, side: usize, agent: &MctsAgent, out: &mut St
     }
     let total_visits: u32 = sorted.iter().map(|x| x.1).sum();
     out.push_str(&format!("  rows={} total_visits={total_visits}\n", sorted.len()));
+    // 搜索返回后的迭代计数（种子态预算按它判定；旧实现把根层铺满计入其中）。
+    out.push_str(&format!(
+        "  count={}\n",
+        agent.last_simulation_count.get()
+    ));
 }
 
 /// `search_with_value` 一次调用（未被本次重构触及的对照路径）。
@@ -192,10 +212,24 @@ fn print_seeded_baseline() {
         all.push_str(&format!("case=search_with_value seed={seed} call=1 side=0\n"));
         value_line(&state, 0, &agent, &mut all);
     }
+    // 小预算：预算 ≤ 根层动作数的边界——根层铺满是否计入预算、铺满后主循环还跑不跑。
+    // 只取前两台机器（启发式开 / 关各一），敌方侧只有 1 个合法动作（走短路分支），不重复。
+    for m in machines().into_iter().take(2) {
+        for ms in TINY_TIME_LIMITS_MS {
+            for seed in [460u64, 7] {
+                let agent = build_with_limit(&m, seed, ms);
+                all.push_str(&format!(
+                    "case=tiny/{} ms={ms} seed={seed} side=0\n",
+                    m.name
+                ));
+                stats_lines(&state, 0, &agent, &mut all);
+            }
+        }
+    }
 
     let mut acc = 0xcbf2_9ce4_8422_2325;
     fnv1a(&all, &mut acc);
-    print!("{all}FORMAT={FORMAT} time_limit_ms={TIME_LIMIT_MS}\nDIGEST {acc:016x}\n");
+    print!("{all}FORMAT={FORMAT} time_limit_ms={TIME_LIMIT_MS} tiny_ms={TINY_TIME_LIMITS_MS:?}\nDIGEST {acc:016x}\n");
 }
 
 /// 不忽略的自检：同一种子、两台新建的机器各搜一次，输出逐字节相同——

@@ -651,6 +651,10 @@ impl MctsAgent {
         self.expand_root_layer_tree(&mut tree, |expanded| {
             expanded > 0 && matches!(deadline, Some(d) if Instant::now() >= d)
         });
+        // 根层铺满的模拟计入迭代计数（与旧内联实现一致：铺满期间逐次累加）。种子态的
+        // 迭代预算按本计数判定——预算 ≤ 根层动作数时，下方循环一次都不跑（否则会多跑
+        // 一次）；墙钟在铺满期间耗尽时，返回后的计数 = 已铺满的模拟数而不是 0。
+        self.last_simulation_count.set(tree.simulations);
 
         while match &deadline {
             Some(d) => Instant::now() < *d,

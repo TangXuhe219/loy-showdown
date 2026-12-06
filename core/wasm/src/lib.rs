@@ -1455,6 +1455,8 @@ pub(crate) mod battle_session {
         // 原「清进程级静态」一步不再需要）。
         let mut guard = session_lock();
         *guard = Some(session);
+        // ADR-460：新对局 ⇒ 上一个决策点的搜索作业作废（单槽作业表清空，释放树内存）。
+        let _ = advisor_jobs_clear();
         Ok(init_json.to_string())
     }
 
@@ -2595,10 +2597,11 @@ pub(crate) mod battle_session {
         serde_json::to_string(&records).unwrap_or_default()
     }
 
-    /// 结束当前对局（清空会话）。
+    /// 结束当前对局（清空会话；在途的军师搜索作业一并丢弃）。
     pub fn end() -> bool {
         let mut guard = session_lock();
         *guard = None;
+        let _ = advisor_jobs_clear();
         true
     }
 
@@ -2959,19 +2962,25 @@ pub(crate) mod battle_session {
         job: battle_ai::AdvisorSearchJob,
     }
 
+    /// 在途作业表——**单槽**：同一时刻只保留「当前决策点」的一个作业。
+    ///
+    /// 每个作业持有两棵可长到 [`battle_ai::TREE_NODE_CAP_DEFAULT`] 节点的树（节点含状态深拷贝），
+    /// 只增不减会在 wasm32 的线性内存里累积到 OOM。所以新决策点 `start` 直接覆盖旧作业、
+    /// 会话 [`start`] / [`end`] 清空——宿主漏调 [`advisor_job_drop`] 也不会泄漏。
     struct AdvisorJobTable {
         next_id: u32,
-        jobs: std::collections::HashMap<u32, AdvisorJob>,
+        job: Option<(u32, AdvisorJob)>,
     }
 
     thread_local! {
-        /// 在途军师搜索作业表。作业经搜索机体持有 `Box<dyn OpponentSampler>`（非 `Send`），
-        /// 放不进全局互斥量；wasm 宿主单线程，线程局部存储即全局表。宿主若要跨线程搜索
-        /// （如 Android 原生线程），须把**快照**送到目标线程后再在那里打开作业。
+        /// 在途军师搜索作业（单槽，见 [`AdvisorJobTable`]）。作业经搜索机体持有
+        /// `Box<dyn OpponentSampler>`（非 `Send`），放不进全局互斥量；wasm 宿主单线程，
+        /// 线程局部存储即全局表。宿主若要跨线程搜索（如 Android 原生线程），须把**快照**
+        /// 送到目标线程后再在那里打开作业。
         static ADVISOR_JOBS: std::cell::RefCell<AdvisorJobTable> =
             std::cell::RefCell::new(AdvisorJobTable {
                 next_id: 1,
-                jobs: std::collections::HashMap::new(),
+                job: None,
             });
     }
 
@@ -2980,11 +2989,26 @@ pub(crate) mod battle_session {
         ADVISOR_JOBS.with(|cell| cell.try_borrow_mut().ok().map(|mut table| f(&mut table)))
     }
 
+    /// 当前作业且 `job_id` 匹配（旧决策点的迟到调用一律视为「作业不存在」）。
+    fn current_job<'a>(table: &'a mut AdvisorJobTable, job_id: u32) -> Option<&'a mut AdvisorJob> {
+        match table.job.as_mut() {
+            Some((id, job)) if *id == job_id => Some(job),
+            _ => None,
+        }
+    }
+
+    /// 清空作业表（会话开始 / 结束时调用；上一个决策点的作业不再有意义）。
+    pub fn advisor_jobs_clear() -> bool {
+        with_advisor_jobs(|table| table.job.take().is_some()).unwrap_or(false)
+    }
+
     /// 打开当前会话决策点的搜索作业（会话锁只在克隆快照期间持有）。
     ///
     /// 返回 `(job_id, 停发载荷)`：`job_id > 0` = 成功；`job_id = 0` 时第二项为硬闸停发
-    /// 载荷（技能面未校准）或 None（无活动会话 / 已终局）。
-    pub fn advisor_job_start(seed: u64) -> (u32, Option<String>) {
+    /// 载荷（技能面未校准）或 None（无活动会话 / 已终局）。种子由 Rust 从决策点指纹派生
+    /// （[`battle_ai::decision_seed`]），宿主不传——同一决策点在任何宿主、任何切分下都是
+    /// 同一条随机流，可逐值对账（L1-018）。
+    pub fn advisor_job_start() -> (u32, Option<String>) {
         let out = {
             let Ok(guard) = session().lock() else {
                 return (0, None);
@@ -2997,15 +3021,15 @@ pub(crate) mod battle_session {
         match out {
             AdviceSnapshot::Done(payload) => (0, payload),
             AdviceSnapshot::Ready(state, enemy_model, ai_grade, reveals) => {
+                let seed = battle_ai::decision_seed(&state);
                 let job =
                     advisor_for(&enemy_model, &ai_grade, reveals).open_search_job(&state, seed);
                 with_advisor_jobs(|table| {
-                    let mut id = table.next_id;
-                    while id == 0 || table.jobs.contains_key(&id) {
-                        id = id.wrapping_add(1);
-                    }
+                    // 0 保留给「未打开」；u32 回绕时跳过。
+                    let id = table.next_id.max(1);
                     table.next_id = id.wrapping_add(1);
-                    table.jobs.insert(
+                    // 覆盖 = 丢弃上一个决策点的作业（它的搜索已无意义）。
+                    table.job = Some((
                         id,
                         AdvisorJob {
                             state,
@@ -3014,7 +3038,7 @@ pub(crate) mod battle_session {
                             reveals,
                             job,
                         },
-                    );
+                    ));
                     (id, None)
                 })
                 .unwrap_or((0, None))
@@ -3025,7 +3049,7 @@ pub(crate) mod battle_session {
     /// 推进作业至多 `max_iters` 次迭代并返回进度 JSON（`None` = 作业不存在）。
     pub fn advisor_job_step(job_id: u32, max_iters: u32) -> Option<String> {
         with_advisor_jobs(|table| {
-            let entry = table.jobs.get_mut(&job_id)?;
+            let entry = current_job(table, job_id)?;
             entry.job.step(max_iters);
             serde_json::to_string(&entry.job.progress_out()).ok()
         })
@@ -3035,7 +3059,7 @@ pub(crate) mod battle_session {
     /// 作业进度 JSON（不推进；`None` = 作业不存在）。
     pub fn advisor_job_progress(job_id: u32) -> Option<String> {
         with_advisor_jobs(|table| {
-            let entry = table.jobs.get(&job_id)?;
+            let entry = current_job(table, job_id)?;
             serde_json::to_string(&entry.job.progress_out()).ok()
         })
         .flatten()
@@ -3045,7 +3069,7 @@ pub(crate) mod battle_session {
     /// 不碰会话）。`None` = 作业不存在。
     pub fn advisor_job_assemble(job_id: u32) -> Option<String> {
         with_advisor_jobs(|table| {
-            let entry = table.jobs.get(&job_id)?;
+            let entry = current_job(table, job_id)?;
             let advisor = advisor_for(&entry.enemy_model, &entry.ai_grade, entry.reveals);
             serde_json::to_string(&advisor.assemble(&entry.state, &entry.job.progress())).ok()
         })
@@ -3054,7 +3078,7 @@ pub(crate) mod battle_session {
 
     /// 置位停止令牌（幂等）。返回作业是否存在。
     pub fn advisor_job_stop(job_id: u32) -> bool {
-        with_advisor_jobs(|table| match table.jobs.get_mut(&job_id) {
+        with_advisor_jobs(|table| match current_job(table, job_id) {
             Some(entry) => {
                 entry.job.stop();
                 true
@@ -3066,7 +3090,15 @@ pub(crate) mod battle_session {
 
     /// 丢弃作业、释放树内存。返回作业是否存在（已丢弃再调返回 false）。
     pub fn advisor_job_drop(job_id: u32) -> bool {
-        with_advisor_jobs(|table| table.jobs.remove(&job_id).is_some()).unwrap_or(false)
+        with_advisor_jobs(|table| {
+            if matches!(table.job, Some((id, _)) if id == job_id) {
+                table.job = None;
+                true
+            } else {
+                false
+            }
+        })
+        .unwrap_or(false)
     }
 
 
@@ -6243,11 +6275,14 @@ pub fn session_advice() -> Option<String> {
 /// 未打开，`stop_payload` 为停发载荷（引擎失同步 / 技能面未校准）或 null（无活动会话 /
 /// 已终局）。作业内**没有时间或迭代预算**——推进多少由宿主的 [`advisor_job_step`] 循环
 /// 决定（P2 的后台宿主走这里；同步导出 [`session_advice`] 不经此处）。
+///
+/// 种子不需要宿主给：Rust 从决策点指纹派生（`battle_ai::decision_seed`）。同一时刻只有
+/// 一个在途作业——再次调用即覆盖上一个决策点的作业（旧 `job_id` 立即失效）。
 #[wasm_bindgen]
-pub fn advisor_job_start(seed: u64) -> String {
+pub fn advisor_job_start() -> String {
     let (job_id, stop_payload) = match desync_advice_gate() {
         Some(gate) => (0, Some(gate)),
-        None => battle_session::advisor_job_start(seed),
+        None => battle_session::advisor_job_start(),
     };
     serde_json::json!({ "job_id": job_id, "stop_payload": stop_payload }).to_string()
 }
@@ -8416,6 +8451,7 @@ mod tests {
     /// ADR-460 D3：军师搜索作业全流程（wasm 会话 → 作业）——打开当前决策点快照 → `step`
     /// 推进 → 装配带 ADR-460 新增字段（running）→ 停止后不再推进（finished）→ 丢弃后不可访问；
     /// 同步导出 `advice()` 同样带新增字段且状态为 finished；无活动会话时打不开。
+    /// 作业表是单槽：再次打开覆盖上一个决策点的作业（旧 id 失效）；对局结束清空。
     #[test]
     fn advisor_job_lifecycle_step_assemble_stop_drop() {
         let _guard = test_session_lock();
@@ -8434,7 +8470,7 @@ mod tests {
         }"#;
         let _ = battle_session::end();
         // 无活动会话：打不开，无停发载荷。
-        let started: serde_json::Value = serde_json::from_str(&crate::advisor_job_start(1)).unwrap();
+        let started: serde_json::Value = serde_json::from_str(&crate::advisor_job_start()).unwrap();
         assert_eq!(started["job_id"], 0, "{started}");
         assert!(started["stop_payload"].is_null(), "{started}");
 
@@ -8455,8 +8491,8 @@ mod tests {
             );
         }
 
-        // 打开作业：根层已铺满。
-        let started: serde_json::Value = serde_json::from_str(&crate::advisor_job_start(460)).unwrap();
+        // 打开作业：我方根层已铺满；种子由 Rust 从决策点指纹派生（宿主不传）。
+        let started: serde_json::Value = serde_json::from_str(&crate::advisor_job_start()).unwrap();
         let job_id = u32::try_from(started["job_id"].as_u64().unwrap_or(0)).unwrap();
         assert!(job_id > 0, "应成功打开作业: {started}");
         let progress = |id: u32| -> serde_json::Value {
@@ -8497,7 +8533,22 @@ mod tests {
         assert!(battle_session::advisor_job_drop(job_id));
         assert!(!battle_session::advisor_job_drop(job_id));
         assert!(battle_session::advisor_job_progress(job_id).is_none());
+
+        // 单槽：再次打开 = 覆盖上一个决策点的作业，旧 id 立即失效、新 id 递增。
+        let first: serde_json::Value = serde_json::from_str(&crate::advisor_job_start()).unwrap();
+        let first_id = u32::try_from(first["job_id"].as_u64().unwrap_or(0)).unwrap();
+        assert!(first_id > job_id, "新作业 id 递增: {first}");
+        // 种子由决策点派生：同一决策点打开两次，初始进度逐值相同（宿主不参与播种）。
+        let first_actions = progress(first_id)["my_actions"].clone();
+        let second: serde_json::Value = serde_json::from_str(&crate::advisor_job_start()).unwrap();
+        let second_id = u32::try_from(second["job_id"].as_u64().unwrap_or(0)).unwrap();
+        assert!(second_id > first_id, "新作业 id 递增: {second}");
+        assert!(battle_session::advisor_job_progress(first_id).is_none(), "旧决策点的作业被覆盖");
+        assert_eq!(progress(second_id)["my_actions"], first_actions);
+
+        // 对局结束：在途作业清空（宿主漏调 drop 也不泄漏树内存）。
         let _ = battle_session::end();
+        assert!(battle_session::advisor_job_progress(second_id).is_none(), "end 应清空作业表");
     }
 
     /// [E-8] G4 注入闭环（WASM 侧，与 FFI 同名同义）：`upsert_side_pet` 占位保位替换 +

@@ -7,18 +7,18 @@
 //!   [`MY_ENEMY_ITERATION_RATIO`] 在同一作业内轮转（每 5 次迭代：我方 4 次、敌方 1 次）。
 //! - **`step(max_iters)`**：跑至多 N 次迭代后返回实际迭代数。**循环内没有墙钟**，也没有
 //!   时间 / 迭代预算——跑多久由宿主决定。需要墙钟的宿主（同步导出）用
-//!   [`AdvisorSearchJob::run_until`]，钟只在宿主侧循环里看。
+//!   [`AdvisorSearchJob::run_side_until`]，钟只在宿主侧循环里看。
 //! - **`progress()`** 是轻量快照（根层统计 + 计数）；五区块由 `BattleAdvisor::assemble`
 //!   从快照装配，装配与搜索分离。
-//! - **停止令牌**：[`AdvisorSearchJob::stop`] 置位后 `step` / `run_until` 直接返回，计数不再
-//!   增加；已搜到的根层统计仍可读、可装配。
+//! - **停止令牌**：[`AdvisorSearchJob::stop`] 置位后 `step` / `run_side_until` 直接返回，计数
+//!   不再增加；已搜到的根层统计仍可读、可装配。
 //! - **内存安全阀（不是预算）**：任一棵树的节点数达到 `tree_node_cap` 时保留根层统计、
 //!   丢弃子树后继续搜索，根层访问数与累计回报不减。
 //! - **确定性**：两棵树按决策点种子派生独立随机流；同种子下分步搜索与一次性搜索的根层
 //!   统计逐值相等，不同宿主之间可对账。
 
 use serde::Serialize;
-use web_time::Instant;
+use web_time::{Duration, Instant};
 
 use battle_core::models::battle_action::BattleAction;
 use battle_core::models::battle_state::BattleState;
@@ -64,7 +64,7 @@ pub struct AdvisorProgress {
     pub my_simulations: u32,
     /// 我方树根节点访问数（= 已回传的模拟次数）。
     pub my_root_visits: u32,
-    /// 敌方根层各动作统计；空 = 敌方无合法动作（或尚未打开）。
+    /// 敌方根层各动作统计；空 = 敌方无合法动作，或该侧尚未开始迭代（敌方根层延迟铺满）。
     pub enemy_stats: Vec<(BattleAction, ActionStats)>,
     /// 敌方树的模拟次数。
     pub enemy_simulations: u32,
@@ -98,8 +98,9 @@ pub struct AdvisorProgressOut {
     pub my_actions: Vec<ProgressActionOut>,
 }
 
+/// 作业里的一侧搜索（我方建议 / 敌方预测）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Side {
+pub enum AdvisorSide {
     My,
     Enemy,
 }
@@ -123,8 +124,12 @@ pub struct AdvisorSearchJob {
 }
 
 impl AdvisorSearchJob {
-    /// 打开决策点搜索：两棵树按 `seed` 派生独立随机流，**根层立即铺满**（每个合法动作
-    /// 至少 1 次模拟——极短预算下也要有可比较的动作表）。
+    /// 打开决策点搜索：两棵树按 `seed` 派生独立随机流。
+    ///
+    /// **我方根层立即铺满**（每个合法动作至少 1 次模拟——打开后的第一个进度快照就有可比较的
+    /// 动作表）。**敌方根层延迟到该侧第一次迭代前**再铺：敌方预测不是首个快照的内容，
+    /// 而同步导出（[`BattleAdvisor::analyze`]）先跑我方窗口、后跑敌方窗口，延迟铺满才能
+    /// 让两段的预算划分与重构前一致（敌方铺根层不占我方窗口）。
     ///
     /// `my_agent` / `enemy_agent` 是两台搜索机体（各自持对手采样器与 rollout 策略）。
     pub fn open(
@@ -139,7 +144,7 @@ impl AdvisorSearchJob {
             tree: my_agent.open_tree(state, my_side, SimpleRng::from_seed(derive_seed(seed, SEED_TAG_MY))),
             agent: my_agent,
         };
-        let mut enemy = SideSearch {
+        let enemy = SideSearch {
             tree: enemy_agent.open_tree(
                 state,
                 enemy_side,
@@ -149,9 +154,6 @@ impl AdvisorSearchJob {
         };
         if let Some(tree) = my.tree.as_mut() {
             my.agent.expand_root_layer_tree(tree, |_| false);
-        }
-        if let Some(tree) = enemy.tree.as_mut() {
-            enemy.agent.expand_root_layer_tree(tree, |_| false);
         }
         Self {
             my,
@@ -188,30 +190,34 @@ impl AdvisorSearchJob {
         self.stopped = true;
     }
 
-    fn side_at(tick: u64) -> Side {
+    fn side_at(tick: u64) -> AdvisorSide {
         let (my_n, enemy_n) = MY_ENEMY_ITERATION_RATIO;
         let period = u64::from(my_n) + u64::from(enemy_n);
         if period == 0 || tick % period < u64::from(my_n) {
-            Side::My
+            AdvisorSide::My
         } else {
-            Side::Enemy
+            AdvisorSide::Enemy
         }
     }
 
-    fn side_mut(&mut self, side: Side) -> &mut SideSearch {
+    fn side_mut(&mut self, side: AdvisorSide) -> &mut SideSearch {
         match side {
-            Side::My => &mut self.my,
-            Side::Enemy => &mut self.enemy,
+            AdvisorSide::My => &mut self.my,
+            AdvisorSide::Enemy => &mut self.enemy,
         }
     }
 
-    /// 推进一侧一次迭代（先过内存安全阀）。该侧无树 ⇒ 返回 false。
-    fn iterate(&mut self, side: Side) -> bool {
+    /// 推进一侧一次迭代（根层未铺满先铺满；再过内存安全阀）。该侧无树 ⇒ 返回 false。
+    fn iterate(&mut self, side: AdvisorSide) -> bool {
         let cap = self.tree_node_cap;
         let s = self.side_mut(side);
         let Some(tree) = s.tree.as_mut() else {
             return false;
         };
+        // 敌方根层延迟铺满（见 [`Self::open`]）；我方根层打开时已铺满，这里是空操作。
+        if !tree.is_root_fully_expanded() {
+            s.agent.expand_root_layer_tree(tree, |_| false);
+        }
         if tree.node_count() >= cap {
             s.agent.rebuild_tree_keep_root_stats(tree);
         }
@@ -231,25 +237,16 @@ impl AdvisorSearchJob {
         let mut ran = 0u32;
         while ran < max_iters && !self.stopped {
             let side = Self::side_at(self.tick);
+            let other = match side {
+                AdvisorSide::My => AdvisorSide::Enemy,
+                AdvisorSide::Enemy => AdvisorSide::My,
+            };
             let side_open = self.side_mut(side).tree.is_some();
-            let other_open = self
-                .side_mut(match side {
-                    Side::My => Side::Enemy,
-                    Side::Enemy => Side::My,
-                })
-                .tree
-                .is_some();
+            let other_open = self.side_mut(other).tree.is_some();
             if !side_open && !other_open {
                 break;
             }
-            let chosen = if side_open {
-                side
-            } else {
-                match side {
-                    Side::My => Side::Enemy,
-                    Side::Enemy => Side::My,
-                }
-            };
+            let chosen = if side_open { side } else { other };
             self.iterate(chosen);
             self.count_iteration();
             ran += 1;
@@ -257,34 +254,21 @@ impl AdvisorSearchJob {
         ran
     }
 
-    /// 宿主侧的墙钟循环（同步导出用）：推进到两棵树的截止时刻都过了为止。
+    /// 只推进一侧到截止时刻（同步导出用：先跑我方窗口、再跑敌方窗口，两段各自满速，
+    /// 与重构前的预算划分一致）。返回本次完成的迭代数。
     ///
-    /// 钟只在这个循环里看；作业与树本身不知道时间。`None` = 该侧不设截止时刻。
-    /// 返回本次完成的迭代数。
-    pub fn run_until(&mut self, my_deadline: Option<Instant>, enemy_deadline: Option<Instant>) -> u64 {
+    /// 钟只在这个循环里看；作业与树本身不知道时间。**至少推进一次**——哪怕截止时刻已过，
+    /// 该侧也要铺出根层并完成一次模拟（与旧一次性搜索「至少一次模拟」的口径一致）。
+    /// 已停止或该侧无树 ⇒ 0。
+    pub fn run_side_until(&mut self, side: AdvisorSide, deadline: Instant) -> u64 {
         let mut ran = 0u64;
         while !self.stopped {
-            let now = Instant::now();
-            let my_open = self.my.tree.is_some()
-                && my_deadline.map_or(true, |d| now < d);
-            let enemy_open = self.enemy.tree.is_some()
-                && enemy_deadline.map_or(true, |d| now < d);
-            if !my_open && !enemy_open {
+            if ran > 0 && Instant::now() >= deadline {
                 break;
             }
-            let side = Self::side_at(self.tick);
-            let side_open = match side {
-                Side::My => my_open,
-                Side::Enemy => enemy_open,
-            };
-            let chosen = if side_open {
-                side
-            } else if my_open {
-                Side::My
-            } else {
-                Side::Enemy
-            };
-            self.iterate(chosen);
+            if !self.iterate(side) {
+                break;
+            }
             self.count_iteration();
             ran += 1;
         }
@@ -422,6 +406,14 @@ mod tests {
         AdvisorSearchJob::open(machine(), machine(), state, 0, 1, seed)
     }
 
+    /// 两棵树的根层大小。敌方根层延迟铺满——要先跑满一个配比周期才会出现。
+    fn root_layer_sizes(state: &BattleState) -> (usize, usize) {
+        let mut probe = open_job(state, 11);
+        probe.step(MY_ENEMY_ITERATION_RATIO.0 + MY_ENEMY_ITERATION_RATIO.1);
+        let p = probe.progress();
+        (p.my_stats.len(), p.enemy_stats.len())
+    }
+
     fn same_stats(
         a: &[(BattleAction, ActionStats)],
         b: &[(BattleAction, ActionStats)],
@@ -506,7 +498,8 @@ mod tests {
         assert!(laid.my_stats.len() >= 3, "根层已铺满：每个合法动作至少 1 次模拟");
         assert!(laid.my_stats.iter().all(|(_, s)| s.visits >= 1));
         // 阀值设得只比「根 + 根层子节点」略大，迫使反复重建。
-        job = job.with_tree_node_cap(laid.my_stats.len() + laid.enemy_stats.len() + 12);
+        let (my_root, enemy_root) = root_layer_sizes(&state);
+        job = job.with_tree_node_cap(my_root + enemy_root + 12);
 
         let mut last_visits = laid.my_root_visits;
         let mut last_reward = laid
@@ -531,21 +524,28 @@ mod tests {
         assert!(p.my_stats.iter().all(|(_, s)| s.visits >= 1));
     }
 
-    /// 迭代按配比在我方 / 敌方之间轮转（4 : 1）。
+    /// 迭代按配比在我方 / 敌方之间轮转（4 : 1）。第一个周期里敌方的首次迭代要先铺满
+    /// 敌方根层，所以配比在第二个周期上断言。
     #[test]
     fn iterations_rotate_by_ratio() {
         let state = job_state();
         let mut job = open_job(&state, 1);
-        let laid = job.progress();
-        job.step(MY_ENEMY_ITERATION_RATIO.0 + MY_ENEMY_ITERATION_RATIO.1);
-        let p = job.progress();
+        let period = MY_ENEMY_ITERATION_RATIO.0 + MY_ENEMY_ITERATION_RATIO.1;
+        job.step(period);
+        let first = job.progress();
+        assert!(
+            !first.enemy_stats.is_empty() && first.enemy_stats.iter().all(|(_, s)| s.visits >= 1),
+            "敌方根层在该侧首次迭代前铺满"
+        );
+        job.step(period);
+        let second = job.progress();
         assert_eq!(
-            p.my_simulations - laid.my_simulations,
+            second.my_simulations - first.my_simulations,
             MY_ENEMY_ITERATION_RATIO.0,
             "一个周期内我方拿到的迭代数"
         );
         assert_eq!(
-            p.enemy_simulations - laid.enemy_simulations,
+            second.enemy_simulations - first.enemy_simulations,
             MY_ENEMY_ITERATION_RATIO.1,
             "一个周期内敌方拿到的迭代数"
         );
@@ -565,18 +565,25 @@ mod tests {
         assert_eq!(p.enemy_simulations, 0);
     }
 
-    /// `run_until` 的截止时刻都已过去 ⇒ 只保留根层铺满，不再迭代。
+    /// 同步导出的预算划分（与重构前一致）：`run_side_until` 只推进指定的一侧。我方窗口内
+    /// 敌方树一次模拟都不消耗——连根层都还没铺；敌方窗口一开始，根层铺满且每个动作至少
+    /// 1 次访问。
     #[test]
-    fn run_until_with_past_deadlines_only_lays_root_layer() {
+    fn run_side_until_advances_only_its_side_and_lays_enemy_root_lazily() {
         let state = job_state();
         let mut job = open_job(&state, 5);
-        let laid = job.progress();
-        let past = Instant::now();
-        assert_eq!(job.run_until(Some(past), Some(past)), 0);
+        let until = Instant::now() + Duration::from_millis(30);
+        assert!(job.run_side_until(AdvisorSide::My, until) > 0);
         let p = job.progress();
-        assert_eq!(p.my_simulations, laid.my_simulations);
-        assert_eq!(p.enemy_simulations, laid.enemy_simulations);
-        assert_eq!(job.iterations(), 0);
+        assert!(p.my_simulations > 0);
+        assert_eq!(p.enemy_simulations, 0, "我方窗口内敌方树不得消耗模拟");
+        assert!(p.enemy_stats.is_empty(), "敌方根层延迟到敌方窗口才铺");
+
+        assert!(job.run_side_until(AdvisorSide::Enemy, until) > 0);
+        let p = job.progress();
+        assert!(!p.enemy_stats.is_empty());
+        assert!(p.enemy_stats.iter().all(|(_, s)| s.visits >= 1), "敌方根层已铺满");
+        assert!(p.enemy_simulations > 0);
     }
 
     /// 分步不变性与切分方式无关：步长不是配比周期（5）的整数倍、且途中反复触发内存安全阀时，
@@ -585,8 +592,8 @@ mod tests {
     #[test]
     fn step_split_invariance_holds_for_arbitrary_step_sizes_and_rebuilds() {
         let state = job_state();
-        let laid = open_job(&state, 11).progress();
-        let cap = laid.my_stats.len() + laid.enemy_stats.len() + 12;
+        let (my_root, enemy_root) = root_layer_sizes(&state);
+        let cap = my_root + enemy_root + 12;
 
         let mut once = open_job(&state, 11).with_tree_node_cap(cap);
         assert_eq!(once.step(1000), 1000);
@@ -614,17 +621,27 @@ mod tests {
         assert!(a.rebuilds > 0, "阀值应小到途中反复重建，否则本用例没覆盖到重建路径");
     }
 
-    /// 墙钟到期不是停止令牌：`run_until` 返回后作业仍未停止，`step` 可以继续推进
-    /// （「搜索已结束」由调用方在装配时显式声明，作业自身不知道时间）。
+    /// 墙钟到期不是停止令牌：`run_side_until` 返回后作业仍未停止，`step` 可以继续推进
+    /// （「搜索已结束」由调用方在装配时显式声明，作业自身不知道时间）。截止时刻已过时
+    /// 仍至少推进一次；已停止 / 该侧无树 ⇒ 0。
     #[test]
-    fn run_until_expiry_does_not_set_stop_token() {
+    fn run_side_until_expiry_does_not_set_stop_token() {
         let state = job_state();
         let mut job = open_job(&state, 9);
         let past = Instant::now();
-        job.run_until(Some(past), Some(past));
+        assert_eq!(job.run_side_until(AdvisorSide::My, past), 1, "截止时刻已过也至少推进一次");
         assert!(!job.is_stopped());
         assert!(!job.progress().stopped);
         assert_eq!(job.step(10), 10, "墙钟到期后仍可继续搜索");
         assert!(!job.is_stopped());
+
+        let until = Instant::now() + Duration::from_millis(10);
+        job.stop();
+        assert_eq!(job.run_side_until(AdvisorSide::My, until), 0, "停止令牌置位后不再推进");
+
+        let mut state = job_state();
+        state.sides[1].skip_to_end = true;
+        let mut job = open_job(&state, 9);
+        assert_eq!(job.run_side_until(AdvisorSide::Enemy, until), 0, "无树的一侧返回 0");
     }
 }

@@ -53,7 +53,7 @@ use crate::advisor_presentation::{
     display_win_rate, overall_sufficiency, pick_recommended, rate_sufficiency, summary_win_pct,
     RankedAction, MIN_VISITS_FOR_RATE, SUFFICIENT_SIMS, TIE_TOLERANCE,
 };
-use crate::advisor_search::{AdvisorProgress, AdvisorSearchJob};
+use crate::advisor_search::{AdvisorProgress, AdvisorSearchJob, AdvisorSide};
 use crate::enemy_model::{EnemyModel, TendencySummary};
 use crate::mcts_agent::{ActionStats, MctsAgent};
 use crate::nash_solver::NashSolver;
@@ -427,21 +427,30 @@ impl<'a> BattleAdvisor<'a> {
     /// ADR-460 D3（P1）：同步导出 `session_advice()` 仍走这里，既有字段行为不变。区别是
     /// 搜索本体已是一个可续跑作业（[`Self::open_search_job`]）：墙钟只在宿主侧循环里看，
     /// 作业内没有钟。P2 起后台宿主直接 step 作业并随时 [`Self::assemble`] 读进度。
+    ///
+    /// 预算划分与重构前相同：我方搜索**独占** `my_time_ms`，随后敌方预测**独占**
+    /// `enemy_time_ms`——两段顺序执行、各自满速。这里不按 4:1 轮转：轮转叠加更短的敌方
+    /// 窗口，会把敌方预测的模拟数压到原来的约 1/5。敌方根层在敌方窗口开始时才铺，
+    /// 不占我方窗口。
     pub fn analyze(&self, state: &BattleState) -> BattleAdviceOut {
-        let seed = decision_seed(state);
-        let mut job = self.open_search_job(state, seed);
-        let now = Instant::now();
-        job.run_until(
-            Some(now + Duration::from_millis(self.cfg.my_time_ms)),
-            Some(now + Duration::from_millis(self.cfg.enemy_time_ms)),
+        let started = Instant::now();
+        let mut job = self.open_search_job(state, decision_seed(state));
+        job.run_side_until(
+            AdvisorSide::My,
+            started + Duration::from_millis(self.cfg.my_time_ms),
+        );
+        let enemy_started = Instant::now();
+        job.run_side_until(
+            AdvisorSide::Enemy,
+            enemy_started + Duration::from_millis(self.cfg.enemy_time_ms),
         );
         self.assemble_with(state, &job.progress(), SearchStatus::Finished)
     }
 
     /// 打开绑定当前决策点的搜索作业（ADR-460 D3）。
     ///
-    /// 输入不可变：状态深拷贝 + 敌方倾向快照 + 机体配置；按决策点确定性播种，根层立即
-    /// 铺满（每个合法动作至少 1 次模拟）。此后的推进由宿主决定（step 多少次、何时停）。
+    /// 输入不可变：状态深拷贝 + 敌方倾向快照 + 机体配置；按决策点确定性播种（种子 =
+    /// [`decision_seed`]，宿主不传）。此后的推进由宿主决定（step 多少次、何时停）。
     pub fn open_search_job(&self, state: &BattleState, seed: u64) -> AdvisorSearchJob {
         // 我方建议机体：纯估值（关前置启发式）+ 叶评估器（无网 = 随机 rollout，旧行为）。
         let my_agent = self.build_search_machine(true);
@@ -458,7 +467,8 @@ impl<'a> BattleAdvisor<'a> {
         )
     }
 
-    /// 由进度快照装配五区块（纯函数：不消耗随机数、不推进搜索）。
+    /// 由进度快照装配五区块（纯函数：不推进搜索、不读时钟；纳什覆盖层的 rollout 用按局面
+    /// 自派生的种子——同局面同输出，不消耗搜索树的随机数）。
     ///
     /// 搜索状态：作业已被停止令牌置位 ⇒ `finished`，否则 `running`（宿主跑完同步路径时
     /// 请用 [`Self::assemble_with`] 显式给 `finished`）。
@@ -1455,7 +1465,10 @@ fn build_situation_summary(
 
 /// 决策点种子（ADR-460 D3.4）：取决策点状态指纹——同一决策点（同局面）⇒ 同种子，
 /// 分步搜索与一次性搜索、不同宿主之间可逐值对账。
-fn decision_seed(state: &BattleState) -> u64 {
+///
+/// 公开给 wasm / FFI 宿主：作业的种子必须由 Rust 从决策点派生，宿主不传（L1-018：
+/// 入参不得接收引擎可推导的值），否则不同宿主各自播种就无法对账。
+pub fn decision_seed(state: &BattleState) -> u64 {
     u64::from_str_radix(&crate::deep_advisor::state_fingerprint(state), 16).unwrap_or(0)
 }
 
