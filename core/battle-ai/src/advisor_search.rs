@@ -5,6 +5,10 @@
 //!   里；作业不引用会话、不回写任何状态。
 //! - **两棵可续跑树**：我方建议搜索与敌方预测搜索，按固定迭代配比
 //!   [`MY_ENEMY_ITERATION_RATIO`] 在同一作业内轮转（每 5 次迭代：我方 4 次、敌方 1 次）。
+//! - **打开不搜索**：[`AdvisorSearchJob::open`] 只打开两棵树（不消耗随机数、不铺根层）。
+//!   根层在该侧第一次推进时一次铺满——无钟路径（`step`）与墙钟路径
+//!   （[`AdvisorSearchJob::run_side_until`]）相同；只有「根层仅 1 个合法动作」的一侧在墙钟
+//!   路径上不进加深循环。
 //! - **`step(max_iters)`**：跑至多 N 次迭代后返回实际迭代数。**循环内没有墙钟**，也没有
 //!   时间 / 迭代预算——跑多久由宿主决定。需要墙钟的宿主（同步导出）用
 //!   [`AdvisorSearchJob::run_side_until`]，钟只在宿主侧循环里看。
@@ -18,7 +22,7 @@
 //!   统计逐值相等，不同宿主之间可对账。
 
 use serde::Serialize;
-use web_time::{Duration, Instant};
+use web_time::Instant;
 
 use battle_core::models::battle_action::BattleAction;
 use battle_core::models::battle_state::BattleState;
@@ -56,7 +60,8 @@ fn derive_seed(seed: u64, tag: u64) -> u32 {
 /// 作业进度快照（轻量：根层统计 + 计数；装配与审计都从它取）。
 #[derive(Debug, Clone)]
 pub struct AdvisorProgress {
-    /// 我方根层各动作统计（按子节点加入顺序）。
+    /// 我方根层各动作统计（按子节点加入顺序）；空 = 我方无合法动作，或尚未开始模拟
+    /// （打开不铺根层）。
     pub my_stats: Vec<(BattleAction, ActionStats)>,
     /// 我方局面基线（根节点回传均值；根未访问为 None）。
     pub my_baseline: Option<f64>,
@@ -64,7 +69,7 @@ pub struct AdvisorProgress {
     pub my_simulations: u32,
     /// 我方树根节点访问数（= 已回传的模拟次数）。
     pub my_root_visits: u32,
-    /// 敌方根层各动作统计；空 = 敌方无合法动作，或该侧尚未开始迭代（敌方根层延迟铺满）。
+    /// 敌方根层各动作统计；空 = 敌方无合法动作，或该侧尚未开始模拟（打开不铺根层）。
     pub enemy_stats: Vec<(BattleAction, ActionStats)>,
     /// 敌方树的模拟次数。
     pub enemy_simulations: u32,
@@ -126,10 +131,11 @@ pub struct AdvisorSearchJob {
 impl AdvisorSearchJob {
     /// 打开决策点搜索：两棵树按 `seed` 派生独立随机流。
     ///
-    /// **我方根层立即铺满**（每个合法动作至少 1 次模拟——打开后的第一个进度快照就有可比较的
-    /// 动作表）。**敌方根层延迟到该侧第一次迭代前**再铺：敌方预测不是首个快照的内容，
-    /// 而同步导出（[`BattleAdvisor::analyze`]）先跑我方窗口、后跑敌方窗口，延迟铺满才能
-    /// 让两段的预算划分与重构前一致（敌方铺根层不占我方窗口）。
+    /// **只打开、不搜索**：不消耗随机数、不铺根层，所以打开后的第一个进度快照是空的。
+    /// 根层在该侧第一次推进时一次铺满（无钟路径 [`Self::step`] 与墙钟路径
+    /// [`Self::run_side_until`] 相同；例外见 `run_side_until` 的单合法动作短路）。
+    ///
+    /// 要可比的动作表，先 `step`（或跑墙钟窗口）再读 [`Self::progress`]。
     ///
     /// `my_agent` / `enemy_agent` 是两台搜索机体（各自持对手采样器与 rollout 策略）。
     pub fn open(
@@ -140,7 +146,7 @@ impl AdvisorSearchJob {
         enemy_side: usize,
         seed: u64,
     ) -> Self {
-        let mut my = SideSearch {
+        let my = SideSearch {
             tree: my_agent.open_tree(state, my_side, SimpleRng::from_seed(derive_seed(seed, SEED_TAG_MY))),
             agent: my_agent,
         };
@@ -152,9 +158,6 @@ impl AdvisorSearchJob {
             ),
             agent: enemy_agent,
         };
-        if let Some(tree) = my.tree.as_mut() {
-            my.agent.expand_root_layer_tree(tree, |_| false);
-        }
         Self {
             my,
             enemy,
@@ -184,7 +187,7 @@ impl AdvisorSearchJob {
         self.stopped
     }
 
-    /// 停止令牌：置位后 `step` / `run_until` 直接返回，计数不再增加。
+    /// 停止令牌：置位后 `step` / `run_side_until` 直接返回，计数不再增加。
     /// 已搜到的根层统计仍可读、可装配。
     pub fn stop(&mut self) {
         self.stopped = true;
@@ -207,14 +210,15 @@ impl AdvisorSearchJob {
         }
     }
 
-    /// 推进一侧一次迭代（根层未铺满先铺满；再过内存安全阀）。该侧无树 ⇒ 返回 false。
+    /// 无钟路径的一次迭代（[`Self::step`] 用）：根层未铺满先一次铺满；再过内存安全阀；
+    /// 最后加深一次。该侧无树 ⇒ 返回 false。
     fn iterate(&mut self, side: AdvisorSide) -> bool {
         let cap = self.tree_node_cap;
         let s = self.side_mut(side);
         let Some(tree) = s.tree.as_mut() else {
             return false;
         };
-        // 敌方根层延迟铺满（见 [`Self::open`]）；我方根层打开时已铺满，这里是空操作。
+        // 打开时不铺根层（见 [`Self::open`]）：这里补铺，整层一次铺完。
         if !tree.is_root_fully_expanded() {
             s.agent.expand_root_layer_tree(tree, |_| false);
         }
@@ -254,14 +258,38 @@ impl AdvisorSearchJob {
         ran
     }
 
-    /// 只推进一侧到截止时刻（同步导出用：先跑我方窗口、再跑敌方窗口，两段各自满速，
-    /// 与重构前的预算划分一致）。返回本次完成的迭代数。
+    /// 墙钟路径：只推进 `side` 到 `deadline`，返回本次完成的模拟数（含根层铺满）。
     ///
-    /// 钟只在这个循环里看；作业与树本身不知道时间。**至少推进一次**——哪怕截止时刻已过，
-    /// 该侧也要铺出根层并完成一次模拟（与旧一次性搜索「至少一次模拟」的口径一致）。
-    /// 已停止或该侧无树 ⇒ 0。
+    /// 同步导出用（先跑我方窗口、再跑敌方窗口，两段各自满速）。钟只在这个循环里看；
+    /// 作业与树本身不知道时间。当前实际实现效果：
+    /// - 该侧无合法动作，或已停止 ⇒ 0；
+    /// - **根层只有 1 个合法动作 ⇒ 只做 1 次模拟就返回，不占墙钟窗口**。「选动作」不需要
+    ///   搜索；重构前这里直接返回占位值 `(visits=1, Q=1.0)`，现在这 1 次是真实模拟
+    ///   （基线有值，不再写死）；
+    /// - 否则**先把根层一次铺满**（每个合法动作至少 1 次真实模拟），随后到期前逐次加深。
+    ///   铺满**不看钟**：动作价值表必须全量（2026-10-15 回归防线 + 2026-11-06「先铺满再
+    ///   加深」），按钟收手会铺出只含部分动作的表——推荐只能在这部分动作里挑。代价是慢
+    ///   局面下该侧超出窗口，超出量 ≤ 根层动作数 × 单次模拟耗时。
     pub fn run_side_until(&mut self, side: AdvisorSide, deadline: Instant) -> u64 {
-        let mut ran = 0u64;
+        if self.stopped {
+            return 0;
+        }
+        let mut ran = {
+            let s = self.side_mut(side);
+            let Some(tree) = s.tree.as_mut() else {
+                return 0;
+            };
+            let before = tree.simulations();
+            if !tree.is_root_fully_expanded() {
+                let forced = tree.root_action_count() == 1;
+                s.agent.expand_root_layer_tree(tree, |_| false);
+                if forced {
+                    // 只有一个合法动作：铺这 1 个动作（= 1 次模拟）即返回，不进加深循环。
+                    return u64::from(tree.simulations() - before);
+                }
+            }
+            u64::from(tree.simulations() - before)
+        };
         while !self.stopped {
             if ran > 0 && Instant::now() >= deadline {
                 break;
@@ -337,6 +365,7 @@ mod tests {
     use battle_core::models::battle_state::BattleSide;
     use battle_core::models::pet_battle_state::PetBattleState;
     use crate::opponent_sampler::RandomOpponentSampler;
+    use web_time::Duration;
 
     /// 多动作夹具：双方各 3 只精灵、首只带 3 个技能 ⇒ 我方 3 技 + 2 换人，敌方同理。
     fn job_state() -> BattleState {
@@ -406,12 +435,23 @@ mod tests {
         AdvisorSearchJob::open(machine(), machine(), state, 0, 1, seed)
     }
 
-    /// 两棵树的根层大小。敌方根层延迟铺满——要先跑满一个配比周期才会出现。
+    /// 两棵树的根层大小。打开不铺根层——要先跑满一个配比周期（两侧各完成首次迭代）
+    /// 才会出现。
     fn root_layer_sizes(state: &BattleState) -> (usize, usize) {
         let mut probe = open_job(state, 11);
         probe.step(MY_ENEMY_ITERATION_RATIO.0 + MY_ENEMY_ITERATION_RATIO.1);
         let p = probe.progress();
         (p.my_stats.len(), p.enemy_stats.len())
+    }
+
+    /// 单动作夹具：双方各只有 1 只精灵、首只只带 1 个技能 ⇒ 两侧都只有 1 个合法动作。
+    fn single_action_state() -> BattleState {
+        let mut state = job_state();
+        state.sides[0].pets.truncate(1);
+        state.sides[0].pets[0].spec.skills.truncate(1);
+        state.sides[1].pets.truncate(1);
+        state.sides[1].pets[0].spec.skills.truncate(1);
+        state
     }
 
     fn same_stats(
@@ -494,6 +534,8 @@ mod tests {
     fn tree_valve_keeps_root_stats_and_search_continues() {
         let state = job_state();
         let mut job = open_job(&state, 460);
+        // 首次迭代：一次铺满我方根层，再加深 1 次。
+        job.step(1);
         let laid = job.progress();
         assert!(laid.my_stats.len() >= 3, "根层已铺满：每个合法动作至少 1 次模拟");
         assert!(laid.my_stats.iter().all(|(_, s)| s.visits >= 1));
@@ -524,8 +566,8 @@ mod tests {
         assert!(p.my_stats.iter().all(|(_, s)| s.visits >= 1));
     }
 
-    /// 迭代按配比在我方 / 敌方之间轮转（4 : 1）。第一个周期里敌方的首次迭代要先铺满
-    /// 敌方根层，所以配比在第二个周期上断言。
+    /// 迭代按配比在我方 / 敌方之间轮转（4 : 1）。两侧的首次迭代各要先铺满自己的根层，
+    /// 所以配比在第二个周期上断言。
     #[test]
     fn iterations_rotate_by_ratio() {
         let state = job_state();
@@ -552,22 +594,62 @@ mod tests {
     }
 
     /// 敌方无合法动作（被标记跳过的一侧）⇒ 敌方无树，迭代全部给我方，不空转。
+    /// 我方根层在首次迭代里一次铺满：模拟数 = 根层动作数 + 迭代数。
     #[test]
     fn enemy_without_legal_actions_falls_back_to_my_side() {
         let mut state = job_state();
         state.sides[1].skip_to_end = true;
+        let (my_root, _) = root_layer_sizes(&state);
         let mut job = open_job(&state, 3);
-        let laid = job.progress();
-        assert!(laid.enemy_stats.is_empty());
+        assert!(job.progress().enemy_stats.is_empty());
         assert_eq!(job.step(10), 10);
         let p = job.progress();
-        assert_eq!(p.my_simulations, laid.my_simulations + 10);
+        assert_eq!(p.my_simulations, my_root as u32 + 10, "首次迭代铺满我方根层，其后每次迭代 1 次模拟");
         assert_eq!(p.enemy_simulations, 0);
     }
 
+    /// 打开不搜索：`open` 之后两棵树都没有模拟（不消耗随机数、不铺根层）——打开是 O(合法
+    /// 动作数) 的操作，首个快照为空；根层留给该侧第一次推进。
+    #[test]
+    fn open_does_not_search() {
+        let state = job_state();
+        let job = open_job(&state, 460);
+        let p = job.progress();
+        assert!(p.my_stats.is_empty() && p.enemy_stats.is_empty(), "打开不铺根层");
+        assert_eq!((p.my_simulations, p.enemy_simulations), (0, 0));
+        assert!(p.my_baseline.is_none());
+        assert_eq!(job.iterations(), 0);
+    }
+
+    /// 只有一个合法动作的一侧：「选动作」不需要搜索——`run_side_until` 只做 1 次模拟就
+    /// 返回，不占墙钟窗口（重构前此处直接返回占位值；不复原的话 Free 档要多等 200ms、
+    /// Standard 档多等 2 秒）。与旧占位值的区别：这 1 次是真实模拟，基线有值而不是 None。
+    #[test]
+    fn single_legal_action_side_returns_after_one_simulation_without_window() {
+        let state = single_action_state();
+        let window = Duration::from_secs(2);
+        for side in [AdvisorSide::My, AdvisorSide::Enemy] {
+            let mut job = open_job(&state, 460);
+            let started = Instant::now();
+            let ran = job.run_side_until(side, started + window);
+            assert_eq!(ran, 1, "{side:?} 只有 1 个合法动作 ⇒ 只做 1 次模拟");
+            assert!(
+                started.elapsed() < window / 4,
+                "{side:?} 不应占满墙钟窗口（实际 {:?}）",
+                started.elapsed()
+            );
+        }
+        let mut job = open_job(&state, 460);
+        assert_eq!(job.run_side_until(AdvisorSide::My, Instant::now() + window), 1);
+        let p = job.progress();
+        assert_eq!(p.my_stats.len(), 1);
+        assert_eq!(p.my_stats[0].1.visits, 1);
+        assert_eq!(p.my_simulations, 1);
+        assert!(p.my_baseline.is_some(), "真实模拟 ⇒ 基线有值（旧占位路径的基线是 None）");
+    }
+
     /// 同步导出的预算划分（与重构前一致）：`run_side_until` 只推进指定的一侧。我方窗口内
-    /// 敌方树一次模拟都不消耗——连根层都还没铺；敌方窗口一开始，根层铺满且每个动作至少
-    /// 1 次访问。
+    /// 敌方树一次模拟都不消耗——连根层都还没铺；敌方窗口一开始就铺敌方根层。
     #[test]
     fn run_side_until_advances_only_its_side_and_lays_enemy_root_lazily() {
         let state = job_state();
@@ -577,13 +659,16 @@ mod tests {
         let p = job.progress();
         assert!(p.my_simulations > 0);
         assert_eq!(p.enemy_simulations, 0, "我方窗口内敌方树不得消耗模拟");
-        assert!(p.enemy_stats.is_empty(), "敌方根层延迟到敌方窗口才铺");
+        assert!(p.enemy_stats.is_empty(), "敌方根层到敌方窗口才铺");
+        let my_sims = p.my_simulations;
 
+        let until = Instant::now() + Duration::from_millis(30);
         assert!(job.run_side_until(AdvisorSide::Enemy, until) > 0);
         let p = job.progress();
         assert!(!p.enemy_stats.is_empty());
-        assert!(p.enemy_stats.iter().all(|(_, s)| s.visits >= 1), "敌方根层已铺满");
+        assert!(p.enemy_stats.iter().all(|(_, s)| s.visits >= 1), "已铺的敌方根层动作各至少 1 次访问");
         assert!(p.enemy_simulations > 0);
+        assert_eq!(p.my_simulations, my_sims, "敌方窗口内我方树不得消耗模拟");
     }
 
     /// 分步不变性与切分方式无关：步长不是配比周期（5）的整数倍、且途中反复触发内存安全阀时，
@@ -622,17 +707,36 @@ mod tests {
     }
 
     /// 墙钟到期不是停止令牌：`run_side_until` 返回后作业仍未停止，`step` 可以继续推进
-    /// （「搜索已结束」由调用方在装配时显式声明，作业自身不知道时间）。截止时刻已过时
-    /// 仍至少推进一次；已停止 / 该侧无树 ⇒ 0。
+    /// （「搜索已结束」由调用方在装配时显式声明，作业自身不知道时间）。
+    ///
+    /// 铺根层不看钟（动作价值表必须全量）：截止时刻已过时仍然把根层铺满，只是不再加深。
+    /// 已停止 / 该侧无树 ⇒ 0。
     #[test]
     fn run_side_until_expiry_does_not_set_stop_token() {
         let state = job_state();
+        let (my_root, _) = root_layer_sizes(&state);
+        assert!(my_root >= 2, "夹具我方根层须为多动作，否则本用例测不到「铺满不加深」");
         let mut job = open_job(&state, 9);
         let past = Instant::now();
-        assert_eq!(job.run_side_until(AdvisorSide::My, past), 1, "截止时刻已过也至少推进一次");
+        assert_eq!(
+            job.run_side_until(AdvisorSide::My, past),
+            my_root as u64,
+            "截止时刻已过：根层仍铺满，且只铺不加深"
+        );
+        let p = job.progress();
+        assert_eq!(p.my_stats.len(), my_root, "动作价值表必须全量");
+        assert!(p.my_stats.iter().all(|(_, s)| s.visits == 1), "每个动作恰好 1 次模拟（未加深）");
+        assert_eq!(p.my_simulations, my_root as u32);
+        assert_eq!(p.enemy_simulations, 0, "只推进指定的一侧");
         assert!(!job.is_stopped());
-        assert!(!job.progress().stopped);
-        assert_eq!(job.step(10), 10, "墙钟到期后仍可继续搜索");
+        assert!(!p.stopped);
+        // 之后无钟路径继续加深。
+        let (my_n, enemy_n) = MY_ENEMY_ITERATION_RATIO;
+        let steps = 2 * (my_n + enemy_n);
+        assert_eq!(job.step(steps), steps, "墙钟到期后仍可继续搜索");
+        let p = job.progress();
+        assert_eq!(p.my_stats.len(), my_root);
+        assert_eq!(p.my_simulations, my_root as u32 + 2 * my_n, "两个周期内我方拿到的迭代数");
         assert!(!job.is_stopped());
 
         let until = Instant::now() + Duration::from_millis(10);

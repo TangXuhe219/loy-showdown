@@ -3025,8 +3025,12 @@ pub(crate) mod battle_session {
                 let job =
                     advisor_for(&enemy_model, &ai_grade, reveals).open_search_job(&state, seed);
                 with_advisor_jobs(|table| {
-                    // 0 保留给「未打开」；u32 回绕时跳过。
-                    let id = table.next_id.max(1);
+                    // 0 保留给「未打开」；u32 回绕时跳过，且不得与在途作业的 id 相同
+                    // （否则旧决策点的迟到调用会命中新作业）。
+                    let mut id = table.next_id.max(1);
+                    if matches!(table.job, Some((cur, _)) if cur == id) {
+                        id = id.wrapping_add(1).max(1);
+                    }
                     table.next_id = id.wrapping_add(1);
                     // 覆盖 = 丢弃上一个决策点的作业（它的搜索已无意义）。
                     table.job = Some((
@@ -6276,8 +6280,9 @@ pub fn session_advice() -> Option<String> {
 /// 已终局）。作业内**没有时间或迭代预算**——推进多少由宿主的 [`advisor_job_step`] 循环
 /// 决定（P2 的后台宿主走这里；同步导出 [`session_advice`] 不经此处）。
 ///
-/// 种子不需要宿主给：Rust 从决策点指纹派生（`battle_ai::decision_seed`）。同一时刻只有
-/// 一个在途作业——再次调用即覆盖上一个决策点的作业（旧 `job_id` 立即失效）。
+/// **只打开不搜索**：打开后的第一个进度快照是空的（动作表要等首次 `step`）。种子不需要
+/// 宿主给：Rust 从决策点指纹派生（`battle_ai::decision_seed`）。同一时刻只有一个在途
+/// 作业——再次调用即覆盖上一个决策点的作业（旧 `job_id` 立即失效）。
 #[wasm_bindgen]
 pub fn advisor_job_start() -> String {
     let (job_id, stop_payload) = match desync_advice_gate() {
@@ -6302,7 +6307,8 @@ pub fn advisor_job_progress(job_id: u32) -> Option<String> {
 
 /// 由作业当前进度装配五区块建议 JSON（契约同 [`session_advice`]，另带 ADR-460 新增字段：
 /// `actions` / `best_action_label` / `search_status` / `sufficiency` / `recommendation_ready`
-/// 等；装配不推进搜索）；`null` = 作业不存在。
+/// 等；装配不推进搜索）。**装配不便宜**：混合策略区块要跑支付矩阵 rollout（默认态），
+/// 宿主不要逐拍装配。`null` = 作业不存在。
 #[wasm_bindgen]
 pub fn advisor_job_assemble(job_id: u32) -> Option<String> {
     battle_session::advisor_job_assemble(job_id)
@@ -8448,9 +8454,10 @@ mod tests {
         );
     }
 
-    /// ADR-460 D3：军师搜索作业全流程（wasm 会话 → 作业）——打开当前决策点快照 → `step`
-    /// 推进 → 装配带 ADR-460 新增字段（running）→ 停止后不再推进（finished）→ 丢弃后不可访问；
-    /// 同步导出 `advice()` 同样带新增字段且状态为 finished；无活动会话时打不开。
+    /// ADR-460 D3：军师搜索作业全流程（wasm 会话 → 作业）——打开当前决策点快照（只打开
+    /// 不搜索）→ `step` 推进（首次迭代铺满根层）→ 装配带 ADR-460 新增字段（running）→
+    /// 停止后不再推进（finished）→ 丢弃后不可访问；同步导出 `advice()` 同样带新增字段且
+    /// 状态为 finished；无活动会话时打不开。
     /// 作业表是单槽：再次打开覆盖上一个决策点的作业（旧 id 失效）；对局结束清空。
     #[test]
     fn advisor_job_lifecycle_step_assemble_stop_drop() {
@@ -8491,26 +8498,48 @@ mod tests {
             );
         }
 
-        // 打开作业：我方根层已铺满；种子由 Rust 从决策点指纹派生（宿主不传）。
+        // 打开作业：只打开不搜索（首个快照为空）；种子由 Rust 从决策点指纹派生（宿主不传）。
         let started: serde_json::Value = serde_json::from_str(&crate::advisor_job_start()).unwrap();
         let job_id = u32::try_from(started["job_id"].as_u64().unwrap_or(0)).unwrap();
         assert!(job_id > 0, "应成功打开作业: {started}");
         let progress = |id: u32| -> serde_json::Value {
             serde_json::from_str(&battle_session::advisor_job_progress(id).expect("作业存在")).unwrap()
         };
-        let laid = progress(job_id);
-        assert!(laid["my_simulations"].as_u64().unwrap_or(0) >= 1, "根层应已铺满: {laid}");
+        let step = |id: u32, n: u32| -> serde_json::Value {
+            serde_json::from_str(&battle_session::advisor_job_step(id, n).expect("作业存在")).unwrap()
+        };
+        let opened = progress(job_id);
+        assert_eq!(opened["iterations"], 0, "打开不搜索: {opened}");
+        assert_eq!(opened["my_simulations"], 0, "打开不铺根层: {opened}");
+        assert_eq!(opened["my_actions"], serde_json::json!([]), "{opened}");
 
-        // step 推进 20 次：计数增加、未停止。
-        let stepped: serde_json::Value =
-            serde_json::from_str(&battle_session::advisor_job_step(job_id, 20).unwrap()).unwrap();
+        // step 推进 20 次：首次迭代铺满我方根层，计数增加、未停止。
+        let stepped: serde_json::Value = step(job_id, 20);
         assert_eq!(stepped["iterations"], 20, "{stepped}");
         assert_eq!(stepped["stopped"], false);
+        // 模拟数 = 根层动作数（首次迭代一次铺满）+ 20 次迭代里轮到我方的次数。
+        let my_rows = stepped["my_actions"].as_array().map_or(0, Vec::len) as u64;
+        let (my_n, enemy_n) = battle_ai::MY_ENEMY_ITERATION_RATIO;
+        let period = u64::from(my_n + enemy_n);
+        let my_iters = (20 / period) * u64::from(my_n) + u64::from((20 % period).min(u64::from(my_n)));
         assert!(
-            stepped["my_simulations"].as_u64().unwrap() > laid["my_simulations"].as_u64().unwrap(),
-            "step 应推进搜索: {stepped}"
+            my_rows >= 2 && my_iters >= 1,
+            "夹具须为多动作局面，否则测不到「铺根层 + 加深」: {stepped}"
+        );
+        assert_eq!(
+            stepped["my_simulations"],
+            my_rows + my_iters,
+            "首次迭代铺满我方根层、其后每次迭代 1 次模拟: {stepped}"
         );
         assert!(stepped["my_actions"].is_array());
+        assert!(
+            stepped["my_actions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|row| row["visits"].as_u64().unwrap_or(0) >= 1),
+            "根层每个动作至少 1 次访问: {stepped}"
+        );
 
         // 装配：running、根访问数与进度一致、不推进搜索。
         let advice: serde_json::Value =
@@ -8538,13 +8567,14 @@ mod tests {
         let first: serde_json::Value = serde_json::from_str(&crate::advisor_job_start()).unwrap();
         let first_id = u32::try_from(first["job_id"].as_u64().unwrap_or(0)).unwrap();
         assert!(first_id > job_id, "新作业 id 递增: {first}");
-        // 种子由决策点派生：同一决策点打开两次，初始进度逐值相同（宿主不参与播种）。
-        let first_actions = progress(first_id)["my_actions"].clone();
+        // 种子由决策点派生：同一决策点打开两次、各 step 同样次数，进度逐值相同（宿主不参与播种）。
+        let first_progress = step(first_id, 7);
+        assert_eq!(first_progress["iterations"], 7, "{first_progress}");
         let second: serde_json::Value = serde_json::from_str(&crate::advisor_job_start()).unwrap();
         let second_id = u32::try_from(second["job_id"].as_u64().unwrap_or(0)).unwrap();
         assert!(second_id > first_id, "新作业 id 递增: {second}");
         assert!(battle_session::advisor_job_progress(first_id).is_none(), "旧决策点的作业被覆盖");
-        assert_eq!(progress(second_id)["my_actions"], first_actions);
+        assert_eq!(step(second_id, 7), first_progress, "同决策点同种子 ⇒ 同一条搜索轨迹");
 
         // 对局结束：在途作业清空（宿主漏调 drop 也不泄漏树内存）。
         let _ = battle_session::end();

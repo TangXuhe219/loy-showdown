@@ -422,16 +422,26 @@ impl<'a> BattleAdvisor<'a> {
         self
     }
 
-    /// 同步分析（一次性跑完）：打开搜索作业 → 按墙钟预算跑到用尽 → 装配五区块。
+    /// 同步分析（一次性跑完）：打开搜索作业 → 我方窗口 → 敌方窗口 → 装配五区块。
     ///
     /// ADR-460 D3（P1）：同步导出 `session_advice()` 仍走这里，既有字段行为不变。区别是
     /// 搜索本体已是一个可续跑作业（[`Self::open_search_job`]）：墙钟只在宿主侧循环里看，
     /// 作业内没有钟。P2 起后台宿主直接 step 作业并随时 [`Self::assemble`] 读进度。
     ///
-    /// 预算划分与重构前相同：我方搜索**独占** `my_time_ms`，随后敌方预测**独占**
-    /// `enemy_time_ms`——两段顺序执行、各自满速。这里不按 4:1 轮转：轮转叠加更短的敌方
-    /// 窗口，会把敌方预测的模拟数压到原来的约 1/5。敌方根层在敌方窗口开始时才铺，
-    /// 不占我方窗口。
+    /// 时间线：
+    /// - 预算划分与重构前相同：我方搜索**独占** `my_time_ms`，随后敌方预测**独占**
+    ///   `enemy_time_ms`——两段顺序执行、各自满速。这里不按 4:1 轮转：轮转叠加更短的敌方
+    ///   窗口，会把敌方预测的模拟数压到原来的约 1/5。
+    /// - 只有一个合法动作的一侧不占窗口（见 [`AdvisorSearchJob::run_side_until`]）。
+    /// - **与重构前的唯一有意差异：铺根层不看钟。** 重构前「至少铺 1 个、墙钟一到就收手」，
+    ///   单次模拟慢的局面下会铺出只含部分动作的价值表，推荐只能在这部分动作里挑。现在
+    ///   根层一定铺满（每个合法动作至少 1 次真实模拟），铺满后到期收手；代价是这类局面下
+    ///   该侧超出窗口，超出量 ≤ 根层动作数 × 单次模拟耗时。
+    ///   依据：动作价值表必须全量（2026-10-15 回归防线）+ 先铺满再加深（2026-11-06）+
+    ///   「先有效再谈预算」（2026-12-06）。
+    ///
+    /// `started` 在打开作业之前取，窗口含打开的毫秒级开销（两台机体构造 + 两份合法动作
+    /// 生成）——方向保守（窗口只短不长）。
     pub fn analyze(&self, state: &BattleState) -> BattleAdviceOut {
         let started = Instant::now();
         let mut job = self.open_search_job(state, decision_seed(state));
@@ -467,8 +477,13 @@ impl<'a> BattleAdvisor<'a> {
         )
     }
 
-    /// 由进度快照装配五区块（纯函数：不推进搜索、不读时钟；纳什覆盖层的 rollout 用按局面
-    /// 自派生的种子——同局面同输出，不消耗搜索树的随机数）。
+    /// 由进度快照装配五区块：不推进搜索树、不读时钟；同局面 + 同进度 ⇒ 同输出。
+    ///
+    /// **装配不是免费的**：混合策略区块经纳什覆盖层（[`Self::nash_mix_overlay`]）要跑一遍
+    /// 支付矩阵 rollout（默认态 `NashRollout`，延迟 = 格子数 × K 次 rollout，见
+    /// [`AdvisorMixingMode`]；种子按局面派生，所以结果确定）。同步导出一个决策点只装配
+    /// 一次，与重构前相同；后台宿主**不要逐拍装配**——按决策点装配，或把覆盖层结果缓存
+    /// 进作业（[TODO] ADR-460 P2 宿主节流口径）。
     ///
     /// 搜索状态：作业已被停止令牌置位 ⇒ `finished`，否则 `running`（宿主跑完同步路径时
     /// 请用 [`Self::assemble_with`] 显式给 `finished`）。
@@ -928,10 +943,15 @@ impl<'a> BattleAdvisor<'a> {
         let (mixed, game_value) = solve_equilibrium(&matrix, &mut rng);
 
         // 均衡频率表：被裁剪动作补 0.0 —— 与 action_win_rates 同 key 集（契约不变）。
+        // 矩阵的行取自合法集，而搜索统计只覆盖**已铺开**的根层动作；统计若只覆盖一部分
+        // 合法动作，矩阵里其余动作不进表，否则 key 集越过 action_win_rates。
         let mut freqs: HashMap<String, f64> =
             win_rates.keys().map(|k| (k.clone(), 0.0)).collect();
         for (action, &prob) in matrix.my_actions.iter().zip(mixed.iter()) {
-            freqs.insert(action_to_name(state, action, self.my_side), prob);
+            let name = action_to_name(state, action, self.my_side);
+            if freqs.contains_key(&name) {
+                freqs.insert(name, prob);
+            }
         }
 
         // 防御校验：混合策略 Σ ≈ 1（虚构博弈按计数归一，正常必过；异常回退 softmax）。
@@ -2348,6 +2368,51 @@ mod tests {
             rec.action_win_rates.as_ref().unwrap().len(),
             "回退路径同 key 集"
         );
+    }
+
+    /// 统计只覆盖一部分合法动作时（例如宿主在根层铺满前就读进度装配），均衡频率表的
+    /// key 集仍须等于 `action_win_rates`——矩阵里其余合法动作不进表。
+    #[test]
+    fn nash_overlay_keeps_key_set_when_stats_cover_a_subset_of_legal_actions() {
+        let state = state_with(
+            100,
+            100,
+            vec![
+                skill("撞击", 40, "normal", "physical", 5),
+                skill("聚能", 0, "normal", "status", 0),
+            ],
+            vec![skill("水炮", 60, "water", "magical", 7)],
+            150,
+        );
+        let model = model_with_observations(2);
+        let advisor = BattleAdvisor::new(
+            AdvisorTimeConfig { my_time_ms: 30, enemy_time_ms: 20, max_turns: 40, use_heuristic_rollout: false },
+            mock_resolver,
+            &model,
+            0,
+            1,
+        )
+        .with_mixing(AdvisorMixingMode::NashValueNet);
+        // 搜索统计里只有「撞击」一个动作（「聚能」尚未铺开）。
+        let laid = BattleAction::UseSkill {
+            skill_index: 0,
+            use_resonance: false,
+            skill_choice: None,
+        };
+        let mut win_rates = HashMap::new();
+        win_rates.insert(action_to_name(&state, &laid, 0), 0.5);
+        let (freqs, game_value) = advisor
+            .nash_mix_overlay(&state, &laid, &win_rates)
+            .expect("未挂评估器回退 Rollout 仍出表");
+        assert!(
+            freqs.len() == 1,
+            "矩阵里其余合法动作不得越过统计 key 集: {freqs:?}"
+        );
+        assert_eq!(
+            freqs.keys().collect::<Vec<_>>(),
+            win_rates.keys().collect::<Vec<_>>()
+        );
+        assert!((0.0..=1.0).contains(&game_value), "{game_value}");
     }
 
     #[test]
