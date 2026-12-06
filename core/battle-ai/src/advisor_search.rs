@@ -578,4 +578,53 @@ mod tests {
         assert_eq!(p.enemy_simulations, laid.enemy_simulations);
         assert_eq!(job.iterations(), 0);
     }
+
+    /// 分步不变性与切分方式无关：步长不是配比周期（5）的整数倍、且途中反复触发内存安全阀时，
+    /// 「一次 1000 次」与「按 3 / 7 / 1 / 2 循环切分共 1000 次」的进度快照仍逐值相等
+    /// （轮转计数跨 `step` 保存，安全阀在每次迭代前检查而不是在步边界检查）。
+    #[test]
+    fn step_split_invariance_holds_for_arbitrary_step_sizes_and_rebuilds() {
+        let state = job_state();
+        let laid = open_job(&state, 11).progress();
+        let cap = laid.my_stats.len() + laid.enemy_stats.len() + 12;
+
+        let mut once = open_job(&state, 11).with_tree_node_cap(cap);
+        assert_eq!(once.step(1000), 1000);
+
+        let mut split = open_job(&state, 11).with_tree_node_cap(cap);
+        let pattern = [3u32, 7, 1, 2];
+        let (mut total, mut i) = (0u32, 0usize);
+        while total < 1000 {
+            let want = pattern[i % pattern.len()].min(1000 - total);
+            assert_eq!(split.step(want), want);
+            total += want;
+            i += 1;
+        }
+
+        let a = once.progress();
+        let b = split.progress();
+        assert!(same_stats(&a.my_stats, &b.my_stats), "我方根层统计必须与切分方式无关");
+        assert!(same_stats(&a.enemy_stats, &b.enemy_stats), "敌方根层统计必须与切分方式无关");
+        assert_eq!(a.my_baseline.map(f64::to_bits), b.my_baseline.map(f64::to_bits));
+        assert_eq!(
+            (a.my_simulations, a.enemy_simulations, a.rebuilds),
+            (b.my_simulations, b.enemy_simulations, b.rebuilds),
+            "模拟数与重建次数必须与切分方式无关"
+        );
+        assert!(a.rebuilds > 0, "阀值应小到途中反复重建，否则本用例没覆盖到重建路径");
+    }
+
+    /// 墙钟到期不是停止令牌：`run_until` 返回后作业仍未停止，`step` 可以继续推进
+    /// （「搜索已结束」由调用方在装配时显式声明，作业自身不知道时间）。
+    #[test]
+    fn run_until_expiry_does_not_set_stop_token() {
+        let state = job_state();
+        let mut job = open_job(&state, 9);
+        let past = Instant::now();
+        job.run_until(Some(past), Some(past));
+        assert!(!job.is_stopped());
+        assert!(!job.progress().stopped);
+        assert_eq!(job.step(10), 10, "墙钟到期后仍可继续搜索");
+        assert!(!job.is_stopped());
+    }
 }
