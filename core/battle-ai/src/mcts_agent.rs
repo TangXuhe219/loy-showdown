@@ -607,11 +607,46 @@ impl MctsAgent {
         state: &BattleState,
         side_idx: usize,
     ) -> Option<(HashMap<BattleAction, ActionStats>, Option<f64>)> {
+        self.search_stats_impl(state, side_idx, true)
+    }
+
+    /// **显示用**变体：单合法动作不做占位短路，根层一次铺满，照常搜索并返回各动作的真实统计。
+    ///
+    /// 给「把统计展示给用户」的调用方（会话态动作统计导出）用——只有一个合法动作时，
+    /// 用户要看的是这个动作的胜率，不是写死的 `(visits=1, Q=1.0)`（用户 2026-12-07 裁定）。
+    /// 选动作的调用方（ISMCTS、[`Self::search`]）继续用 [`Self::search_with_stats`]：
+    /// 单合法动作不必花搜索预算。
+    ///
+    /// 根层铺满**不看钟**（超出量 ≤ 合法动作数 × 单次模拟耗时）：展示给用户的动作表
+    /// 必须完整（用户 2026-12-07 裁定「要完整」），与军师作业路径同口径；铺满后才按
+    /// 墙钟（无种子）或迭代预算（有种子）收手。带种子时本入口与选动作入口一样会跑满
+    /// 迭代预算，且每次调用都推进一次调用计数（后续调用的随机流随之顺延）——当前没有
+    /// 带种子的调用方。
+    ///
+    /// 前置启发式短路（击杀优先 / 紧急换人）仍由 [`Self::frontier_heuristics`] 门控——
+    /// 那两条短路同样返回占位值，显示用调用方应先用 [`Self::without_frontier_heuristics`]
+    /// 关掉。无合法动作返回 None。
+    pub fn search_with_stats_for_display(
+        &self,
+        state: &BattleState,
+        side_idx: usize,
+    ) -> Option<(HashMap<BattleAction, ActionStats>, Option<f64>)> {
+        self.search_stats_impl(state, side_idx, false)
+    }
+
+    /// [Self::search_with_stats_with_baseline] / [Self::search_with_stats_for_display] 的
+    /// 共同实现。`short_circuit_single_action` = 单合法动作是否走占位短路。
+    fn search_stats_impl(
+        &self,
+        state: &BattleState,
+        side_idx: usize,
+        short_circuit_single_action: bool,
+    ) -> Option<(HashMap<BattleAction, ActionStats>, Option<f64>)> {
         let root_actions = self.generate_legal_actions(state, side_idx);
         if root_actions.is_empty() {
             return None;
         }
-        if root_actions.len() == 1 {
+        if short_circuit_single_action && root_actions.len() == 1 {
             let mut map = HashMap::new();
             map.insert(
                 root_actions[0].clone(),
@@ -648,8 +683,13 @@ impl MctsAgent {
         // 根层全量展开（2026-11-06）：先铺满根层再加深。旧口径直接进 `expand`
         // （LIFO pop）在预算不足时只会展开合法动作表**尾部**的等待/共鸣/换人，
         // 技能子节点根本不进树 ⇒ 建议必然指向换人。详见 [Self::expand_root_layer_tree]。
+        // 收手谓词：选动作入口保持「至少铺 1 个、墙钟一到就收手」；显示用入口恒不收手
+        // ——展示给用户的动作表必须完整（用户 2026-12-07 裁定「要完整」，与军师作业
+        // 路径同口径；超出量 ≤ 合法动作数 × 单次模拟耗时）。
         self.expand_root_layer_tree(&mut tree, |expanded| {
-            expanded > 0 && matches!(deadline, Some(d) if Instant::now() >= d)
+            short_circuit_single_action
+                && expanded > 0
+                && matches!(deadline, Some(d) if Instant::now() >= d)
         });
         // 根层铺满的模拟计入迭代计数（与旧内联实现一致：铺满期间逐次累加）。种子态的
         // 迭代预算按本计数判定——预算 ≤ 根层动作数时，下方循环一次都不跑（否则会多跑
@@ -1910,6 +1950,92 @@ mod tests {
                 s.visits >= 1,
                 "根层子节点必须带回传（visits ≥ 1），实际 {}",
                 s.visits
+            );
+        }
+    }
+
+    /// 单合法动作：选动作的入口照旧短路（占位 `(1, 1.0)`，不花预算）；显示用入口照常搜索，
+    /// 返回这个动作的真实统计（用户 2026-12-07 裁定：这类局面要显示真实胜率，不出写死的值）。
+    #[test]
+    fn single_legal_action_display_variant_searches_while_decision_variant_short_circuits() {
+        let mut state = multi_action_state();
+        state.sides[0].pets.truncate(1);
+        state.sides[0].pets[0].spec.skills.truncate(1);
+        let agent = MctsAgent::new(
+            Box::new(RandomOpponentSampler::new()),
+            None,
+            200,
+            10,
+            |_a, _t| 1.0,
+        )
+        .without_frontier_heuristics();
+        assert_eq!(
+            agent.generate_legal_actions(&state, 0).len(),
+            1,
+            "夹具我方须只有 1 个合法动作"
+        );
+
+        // 选动作入口：占位，未搜索。
+        let (stats, baseline) = agent
+            .search_with_stats_with_baseline(&state, 0)
+            .expect("有合法动作");
+        assert_eq!(stats.len(), 1);
+        assert!(stats.values().all(|s| s.visits == 1));
+        assert!(baseline.is_none(), "占位路径没有基线");
+
+        // 显示用入口：真实搜索——铺 1 次，窗口内继续加深；基线有值。
+        let (stats, baseline) = agent
+            .search_with_stats_for_display(&state, 0)
+            .expect("有合法动作");
+        assert_eq!(stats.len(), 1);
+        let s = stats.values().next().expect("恰有一个动作");
+        assert!(
+            s.visits >= 2,
+            "显示用入口对单合法动作也要继续加深，实际访问数 {}",
+            s.visits
+        );
+        let q = s.total_reward / f64::from(s.visits);
+        assert!((0.0..=1.0).contains(&q));
+        assert!(baseline.is_some(), "真实搜索 ⇒ 基线有值");
+    }
+
+    /// 显示用入口的动作表必须完整（用户 2026-12-07 裁定「要完整」）：墙钟已经到期也把
+    /// 根层一次铺满，每个合法动作都在表里；铺满之后照样按钟收手（窗口已过 ⇒ 不加深，
+    /// 每个动作恰 1 次访问）；选动作入口保持「至少铺 1 个、到期收手」。
+    #[test]
+    fn display_variant_lays_the_whole_root_layer_even_after_the_deadline() {
+        let state = multi_action_state();
+        let agent = MctsAgent::new(
+            Box::new(RandomOpponentSampler::new()),
+            None,
+            0,
+            10,
+            |_a, _t| 1.0,
+        )
+        .without_frontier_heuristics();
+        let legal = agent.generate_legal_actions(&state, 0).len();
+        assert!(legal >= 2, "夹具我方须有多个合法动作，实际 {}", legal);
+
+        // 选动作入口：窗口为 0 ⇒ 只铺 1 个就收手。
+        let (stats, _) = agent
+            .search_with_stats_with_baseline(&state, 0)
+            .expect("有合法动作");
+        assert_eq!(stats.len(), 1, "选动作入口按钟收手");
+        assert!(
+            stats.values().all(|s| s.visits == 1),
+            "选动作入口铺 1 次后不加深"
+        );
+
+        // 显示用入口：根层铺满，表里是全部合法动作；每个动作恰 1 次访问（铺满即到期，
+        // 不加深——「不看钟」只管铺满这一步）。
+        let (stats, _) = agent
+            .search_with_stats_for_display(&state, 0)
+            .expect("有合法动作");
+        assert_eq!(stats.len(), legal, "显示用入口的动作表必须完整");
+        for (action, s) in &stats {
+            assert_eq!(
+                s.visits, 1,
+                "窗口已过时显示用入口只铺根层、不加深，动作 {action:?} 的访问数应为 1"
             );
         }
     }

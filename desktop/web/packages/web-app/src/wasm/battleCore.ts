@@ -1229,20 +1229,26 @@ export function searchBestActionOnSession(
   return typeof raw === 'string' ? JSON.parse(raw) : (raw as Record<string, unknown>);
 }
 
-/** 动作统计行（军师胜率/备选/混合策略频率）。 */
+/** 动作统计行（军师面板显示用；`win_rate` 已由 Rust 按访问数闸门，ADR-460 D4）。 */
 export interface BattleActionStat {
   /** 动作 JSON（同 battleStart action 契约） */
   action: Record<string, unknown>;
   /** MCTS 根节点该动作访问次数 */
   visits: number;
-  /** 平均回报（近似胜率，0~1） */
-  win_rate: number;
+  /** 平均回报（0~1）。**访问数不足时为 null**（`visits < min_visits_for_rate`）——判定在 Rust；
+   * 消费端显示访问次数与「样本不足」，禁止补 0 或补百分比 */
+  win_rate: number | null;
+  /** 单动作样本充分性（Rust 判定）：insufficient / normal / high_confidence */
+  sufficiency: 'insufficient' | 'normal' | 'high_confidence';
+  /** `win_rate` 可显示所需的最少访问次数（Rust 回显，供文案说明） */
+  min_visits_for_rate: number;
 }
 
 /**
- * 军师：当前会话各动作统计（真实 MCTS 数据）。
+ * 军师：当前会话各动作统计（真实 MCTS 数据；单合法动作照常搜索，不返回写死的占位值）。
  *
- * 返回按 visits 降序的动作列表；WASM 未就绪 / 无可用搜索（暂停/终局/异常）→ []（调用方降级）。
+ * 返回按 visits 降序的动作列表；`win_rate` 在样本不足时为 null（见 [BattleActionStat]）。
+ * WASM 未就绪 / 无可用搜索（暂停/终局/异常）→ []（调用方降级）。
  */
 export function searchActionStatsOnSession(
   sideIdx: number = 0,

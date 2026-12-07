@@ -12,6 +12,9 @@
  *   ⑦ 博弈倾向（真实：本局敌方实际动作 5 风格贝叶斯后验 + 置信 + 应对建议）
  * - 概率类模块（胜率/敌方预测/博弈倾向）全部来自引擎真实导出（searchActionStats /
  *   battleEnemyModelSummary / battleEnemyPredictionSummary），无占位编造。
+ * - **胜率按样本闸显示**（ADR-460 D4，2026-12-07）：动作胜率取 Rust 闸门后的值——
+ *   访问数不足时 Rust 给 null，本面板显示「样本不足 N 次」，不显示百分比，也不补 0。
+ *   1~9 次访问得出的 0% / 50% / 100% 是噪声，不再当胜率展示。
  * - 入口仅存在于战斗助手进入的手动对局（?assistant=1）；普通 AI 对战不展示
  *   （产品裁定：AI 军师只属于手动对局助手）。
  *
@@ -20,20 +23,23 @@
 import { useTranslation } from 'react-i18next';
 import { colors, Modal, battleState, borderRadius } from '@loyshowdown/shared-ui';
 import type { SkillDamagePreviewItem } from '../../wasm/battleCore';
+import { adviceRateLabel } from '../../pages/selfCombatAdvice';
 
 export interface AiAdvice {
   /** 局面总结（真实状态文本） */
   summary: string;
   /** 推荐动作（真实引擎结果文本） */
   recommendation: string;
-  /** 推荐动作胜率（真实 MCTS 平均回报，0~1；无统计时缺省） */
+  /** 推荐动作胜率（Rust 闸门后的值，0~1；样本不足或无统计时缺省） */
   recommendationWinRate?: number;
+  /** 推荐动作的搜索访问次数（胜率缺省时面板显示「样本不足 N 次」） */
+  recommendationVisits?: number;
   /** 推荐理由（定性） */
   reason: string;
   /** 备选方案（真实可枚举列表） */
   alternatives: string[];
-  /** 操作胜率表（真实 MCTS：动作文本 / 胜率 / GTO 频率=visits 占比） */
-  actionRows?: Array<{ text: string; winRate: number; gto: number }>;
+  /** 操作胜率表（真实 MCTS：动作文本 / 胜率（样本不足为 null）/ 访问次数 / GTO 频率=visits 占比） */
+  actionRows?: Array<{ text: string; winRate: number | null; visits: number; gto: number }>;
   /** 风险提示（真实规则提醒） */
   risks: string[];
   /** 建议基于的回合 */
@@ -156,6 +162,7 @@ export function AiAdvicePanel({
               <div style={{ fontSize: 13, fontWeight: 600, color: colors.text }}>{advice.recommendation}</div>
               {advice.recommendationWinRate != null && (
                 <span
+                  data-testid="ai_advice_recommendation_win_rate"
                   style={{
                     fontSize: 12,
                     fontWeight: 700,
@@ -170,6 +177,22 @@ export function AiAdvicePanel({
                   {Math.round(advice.recommendationWinRate * 100)}%
                 </span>
               )}
+              {advice.recommendationWinRate == null && advice.recommendationVisits != null && (
+                <span
+                  data-testid="ai_advice_recommendation_sample_insufficient"
+                  style={{
+                    fontSize: 12,
+                    fontWeight: 600,
+                    color: colors.textSecondary,
+                    borderRadius: borderRadius.r6,
+                    padding: '0 6px',
+                    lineHeight: '18px',
+                    flexShrink: 0,
+                  }}
+                >
+                  {t('ai_advice_sample_insufficient', { n: advice.recommendationVisits })}
+                </span>
+              )}
             </div>
             <div style={{ fontSize: 12, color: colors.textSecondary, lineHeight: 1.6 }}>{advice.reason}</div>
           </SectionCard>
@@ -181,8 +204,11 @@ export function AiAdvicePanel({
                     <span style={{ flex: 1, color: colors.textSecondary, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {r.text}
                     </span>
-                    <span style={{ width: 46, fontWeight: 600, color: winRateColor(r.winRate), textAlign: 'right' }}>
-                      {Math.round(r.winRate * 100)}%
+                    <span
+                      data-testid={r.winRate != null ? 'ai_advice_row_win_rate' : 'ai_advice_row_sample_insufficient'}
+                      style={{ minWidth: 46, flexShrink: 0, fontWeight: 600, color: r.winRate != null ? winRateColor(r.winRate) : colors.textTertiary, textAlign: 'right' }}
+                    >
+                      {adviceRateLabel(r, t('ai_advice_sample_insufficient', { n: r.visits }))}
                     </span>
                     <span style={{ width: 54, color: colors.textTertiary, textAlign: 'right' }}>{t('ai_advice_gto', { value: Math.round(r.gto * 100) })}</span>
                   </div>

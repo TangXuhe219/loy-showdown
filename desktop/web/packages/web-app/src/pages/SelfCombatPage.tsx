@@ -51,6 +51,7 @@ import {
 } from '../wasm/battleCore';
 // ADR-073 批1~4：结构化军师面板（迁移自旧 LocalAiBattlePage?assistant=1）+ 伤害预估 + 速度线 + LLM 区块
 import { AiAdvicePanel, type AiAdvice } from '../components/battle/AiAdvicePanel';
+import { mapAdviceActionRows, type AdviceActionRow } from './selfCombatAdvice';
 import LlmAdvisorSection from '../components/battle/LlmAdvisorSection';
 import { buildSpeedLineData, type SpeedLineData, type SpeedLineEntry } from '../core/speedLineCore';
 import { SpeedLineChart } from '../components/SpeedLineChart';
@@ -1303,20 +1304,22 @@ export default function SelfCombatPage() {
       let recommendation = '';
       let reason = '';
       let recommendationWinRate: number | undefined;
-      let actionRows: Array<{ text: string; winRate: number; gto: number }> | undefined;
+      let recommendationVisits: number | undefined;
+      let actionRows: AdviceActionRow[] | undefined;
       try {
-        // 真实 MCTS 统计优先：每动作胜率(平均回报) + GTO 频率(visits 占比)
+        // 真实 MCTS 统计优先：每动作胜率 + GTO 频率(visits 占比)。
+        // winRate 是 Rust 闸门后的值（访问数不足 = null）——本页不判断样本够不够，
+        // 样本不足时面板显示访问次数与「样本不足」（ADR-460 D4；用户 2026-12-07：单合法动作
+        // 也要显示真实胜率，不出写死的 100%）。
         const stats = searchActionStatsOnSession(0, 'Free');
         if (stats.length > 0) {
-          const totalVisits = stats.reduce((a, s) => a + (s.visits || 0), 0);
-          actionRows = stats.map((s) => ({
-            text: renderI18nText(generateAdvice(s.action, side0.pets, myPet)),
-            winRate: s.win_rate,
-            gto: totalVisits > 0 ? (s.visits || 0) / totalVisits : 0,
-          }));
+          actionRows = mapAdviceActionRows(stats, (action) =>
+            renderI18nText(generateAdvice(action, side0.pets, myPet)),
+          );
           const top = actionRows[0];
           recommendation = top.text;
-          recommendationWinRate = top.winRate;
+          recommendationWinRate = top.winRate ?? undefined;
+          recommendationVisits = top.visits;
           reason = t('local_ai_battle_reason_mcts_stats');
         } else {
           // P1-15：会话态搜索（当前 assistant 对局会话即引擎会话，全保真；
@@ -1415,6 +1418,7 @@ export default function SelfCombatPage() {
         recommendation,
         reason,
         recommendationWinRate,
+        recommendationVisits,
         actionRows,
         alternatives,
         risks,

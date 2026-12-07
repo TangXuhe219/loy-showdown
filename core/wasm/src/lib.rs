@@ -2649,33 +2649,45 @@ pub(crate) mod battle_session {
         search_current_state_in(sess, side_idx)
     }
 
-    /// 基于**当前会话状态**搜索并导出各动作统计（军师胜率/备选，真实 MCTS 数据）。
+    /// 基于**当前会话状态**搜索并导出各动作统计（供军师面板显示）。
     ///
-    /// 复用 [MctsAgent::search_with_stats]（root 子动作 visits/total_reward）：
-    /// - 返回 JSON 数组字符串：`[{ "action": {...动作JSON}, "visits": N, "win_rate": 0.xx }]`，
-    ///   按 visits 降序（visits 占比即 GTO 混合策略频率的近似）。
+    /// 取数走 [`battle_ai::MctsAgent::search_with_stats_for_display`]，并关掉前置启发式：
+    /// 单合法动作、击杀优先 / 紧急换人这些局面**照常搜索**，不再返回写死的占位值
+    /// （用户 2026-12-07 裁定：这类局面要显示真实胜率）。
+    ///
+    /// 「这个数字能不能给用户看」的判定只在 Rust（ADR-460 D4）：
+    /// - 返回 JSON 数组字符串，每行
+    ///   `{ "action": {...动作JSON}, "visits": N, "win_rate": 0.xx 或 null,
+    ///   "sufficiency": "insufficient | normal | high_confidence", "min_visits_for_rate": 30 }`；
+    /// - `win_rate` **已按访问数闸门**：访问数 < `MIN_VISITS_FOR_RATE` 时为 `null`——
+    ///   消费端显示访问次数与「样本不足」，不得自己补 0 或补百分比；
+    /// - 按 visits 降序（visits 占比即 GTO 混合策略频率的近似）。
     /// - 无活动会话 / 已分胜负 / 引擎暂停等待玩家输入 → None。
     pub fn search_current_state_stats(side_idx: usize, ai_grade: &str) -> Option<String> {
+        use battle_ai::advisor_presentation::{display_win_rate, rate_sufficiency, MIN_VISITS_FOR_RATE};
         // ADR-329 1b：老导出退化为「取默认全局 → 取快照（随即放锁）→ 转调显式实现」（1b-4 删除）。
         let state = {
             let guard = session().lock().ok()?;
             let sess = guard.as_ref()?;
             search_current_state_stats_in(sess, side_idx)?
         };
-        let mut agent = crate::build_mcts_agent(ai_grade);
-        let stats = agent.search_with_stats(&state, side_idx.min(1))?;
+        let mut agent = crate::build_mcts_agent(ai_grade).without_frontier_heuristics();
+        let (stats, _baseline) = agent.search_with_stats_for_display(&state, side_idx.min(1))?;
         let mut rows: Vec<serde_json::Value> = stats
             .iter()
             .map(|(action, s)| {
-                let win_rate = if s.visits > 0 {
-                    (s.total_reward / s.visits as f64).clamp(0.0, 1.0)
+                let q = if s.visits > 0 {
+                    s.total_reward / f64::from(s.visits)
                 } else {
                     0.0
                 };
                 serde_json::json!({
                     "action": battle_action_to_json(action, false),
                     "visits": s.visits,
-                    "win_rate": (win_rate * 1000.0).round() / 1000.0,
+                    "win_rate": display_win_rate(s.visits, q)
+                        .map(|r| (r.clamp(0.0, 1.0) * 1000.0).round() / 1000.0),
+                    "sufficiency": rate_sufficiency(s.visits).as_str(),
+                    "min_visits_for_rate": MIN_VISITS_FOR_RATE,
                 })
             })
             .collect();
@@ -7865,9 +7877,11 @@ pub fn search_best_action_on_session(side_idx: u8, ai_grade: &str) -> Result<Opt
     ))
 }
 
-/// 军师：当前会话各动作统计（胜率/备选，真实 MCTS 数据）。
+/// 军师：当前会话各动作统计（供面板显示；真实 MCTS 数据，`win_rate` 已按访问数闸门）。
 ///
-/// 返回 JSON 数组字符串（[{action,visits,win_rate}]）；无可用搜索时返回空串。
+/// 返回 JSON 数组字符串：`[{action, visits, win_rate, sufficiency, min_visits_for_rate}]`——
+/// `win_rate` 在访问数 < `min_visits_for_rate` 时为 `null`（消费端显示访问次数与「样本不足」）；
+/// 单合法动作照常搜索，不返回写死的占位值。无可用搜索时返回空串。
 #[wasm_bindgen]
 pub fn search_action_stats_on_session(side_idx: u8, ai_grade: &str) -> String {
     battle_session::search_current_state_stats(usize::from(side_idx), ai_grade)
@@ -8403,6 +8417,64 @@ mod tests {
             battle_session::search_current_state(0, "Free").is_none(),
             "会话结束后应返回 None"
         );
+    }
+
+    /// 会话态动作统计导出按 Rust 呈现语义闸门（ADR-460 D4；用户 2026-12-07 裁定）：
+    /// 单合法动作照常搜索（不再是写死的占位 100%），`win_rate` 只在访问数 ≥
+    /// `MIN_VISITS_FOR_RATE` 时才有值，否则为 null 且 `sufficiency = insufficient`。
+    #[test]
+    fn session_action_stats_gate_win_rate_by_visits() {
+        use battle_ai::advisor_presentation::MIN_VISITS_FOR_RATE;
+        let _guard = test_session_lock();
+        let json = r#"{
+            "my": {"pets": [{
+                "name": "迪莫A", "types": ["light"], "hp": 150,
+                "skills": [{"name": "耗竭一击", "power": 200, "type": "light", "category": "magical", "energy_cost": 99}]
+            }]},
+            "enemy": {"pets": [{
+                "name": "水灵B", "types": ["water"], "hp": 160,
+                "skills": [{"name": "水炮", "power": 110, "type": "water", "category": "magical", "energy_cost": 7}]
+            }]}
+        }"#;
+        let _ = battle_session::end();
+        assert!(
+            battle_session::search_current_state_stats(0, "Free").is_none(),
+            "无活动会话时应返回 None"
+        );
+        battle_session::start(json, "Free", None).expect("开局成功");
+        let out = battle_session::search_current_state_stats(0, "Free").expect("活跃会话应有统计");
+        let rows: Vec<serde_json::Value> = serde_json::from_str(&out).expect("JSON 数组");
+        assert_eq!(
+            rows.len(),
+            1,
+            "夹具我方唯一的配招能耗 99 付不起，根层只剩开局补位的默认技能: {out}"
+        );
+        let row = &rows[0];
+        let visits = row["visits"].as_u64().expect("visits");
+        assert!(
+            visits >= 2,
+            "单合法动作也照常搜索，不再是占位的 1 次: {out}"
+        );
+        let min = u64::from(MIN_VISITS_FOR_RATE);
+        assert_eq!(row["min_visits_for_rate"].as_u64(), Some(min));
+        let expected_sufficiency = if visits < min {
+            "insufficient"
+        } else if visits >= u64::from(battle_ai::advisor_presentation::HIGH_CONFIDENCE_VISITS) {
+            "high_confidence"
+        } else {
+            "normal"
+        };
+        assert_eq!(row["sufficiency"], expected_sufficiency, "{out}");
+        let rate = row["win_rate"].as_f64();
+        assert_eq!(
+            rate.is_some(),
+            visits >= min,
+            "win_rate 是否有值只取决于访问数: {out}"
+        );
+        if let Some(r) = rate {
+            assert!((0.0..=1.0).contains(&r), "{out}");
+        }
+        let _ = battle_session::end();
     }
 
     /// [M2 2-2 · ADR-044] session_advice 五区块导出：无会话 → None；活跃会话 →
