@@ -5,8 +5,9 @@
  * 禁止再建第二份）。
  *
  * 档位（ADR-071 D1）：
- * - 'local'  纯本地：MCTS 引擎决策，零上传（LLM 讲解区收起）；
- * - 'explain' 本地决策 + LLM 讲解：默认档（与既有行为一致）；
+ * - 'local'  纯本地：MCTS 引擎决策，零上传（LLM 讲解区收起）——**默认档**（用户
+ *   2026-12-07 裁定「默认纯小模型」，与 ADR-071 D1 一致；此前代码默认 'explain'，与 ADR 不符）；
+ * - 'explain' 本地决策 + LLM 讲解：须在设置页显式选择；
  * - 'deep'   LLM 深度参与：LLM 在引擎合法动作集内选招 + 校验回落 + 偏好上报
  *   （Web 端上报服务端，2026-10-04 用户拍板修订 ADR-074 D3；Windows 浮窗维持本地
  *   JSONL 落盘）。
@@ -14,6 +15,10 @@
  * 存储：localStorage 键 `assistant_advisor_mode`（canonical，设置页 / 浮窗 / Web 对战
  * 助手页同键读写；跨窗跨标签同源共享）。旧键 `assistant_deep_mode`（'1'=deep）只作
  * 读取迁移与双写兼容，禁止新读点直接消费旧键。
+ *
+ * 默认规则（当前实现）：`assistant_advisor_mode` 不存在或值不是三档之一 = 用户没选过
+ * ⇒ 'local'；唯一例外是旧键 `assistant_deep_mode === '1'`（三档上线前开过深度模式）
+ * ⇒ 'deep'。localStorage 不可用（读取抛异常）⇒ 'local'（此时只有本机引擎能工作）。
  */
 export type AdvisorMode = 'local' | 'explain' | 'deep';
 
@@ -24,10 +29,11 @@ export function readAdvisorMode(): AdvisorMode {
   try {
     const v = localStorage.getItem(MODE_KEY);
     if (v === 'local' || v === 'explain' || v === 'deep') return v;
-    // 未设置过 = 保持既有默认（讲解可用；旧 deep 开关若开过则迁移为 deep 档）。
-    return localStorage.getItem(LEGACY_DEEP_KEY) === '1' ? 'deep' : 'explain';
+    // 没选过 = 默认档 'local'（见文件头「默认规则」）；旧 deep 开关若开过则迁移为 deep 档。
+    return localStorage.getItem(LEGACY_DEEP_KEY) === '1' ? 'deep' : 'local';
   } catch {
-    return 'explain';
+    // 存储不可用：只有本机引擎能工作
+    return 'local';
   }
 }
 
