@@ -38,8 +38,9 @@ PROTECT 拦截 / 禁词闸 / 干净工作区保护，可 dry-run，可自测。
    master；分支后来合并 / 变基过 master 的，取它吸收进来的最新 master 状态）。
    「PR 的增量」= 基线 → PR 末次提交 的逐文件差异，不夹带合并前 master 上别的 PR 的改动
    （那些随各自的 PR 回灌）。GitHub 生成了独立合并提交的三种合并方式（merge / squash /
-   rebase）下都成立；**快进合入**（合并提交就是 PR 末次提交本身）没有独立的合并提交，基线
-   会塌成 PR 自己的上一个提交、丢掉更早提交的增量 ⇒ 直接中止，不猜。
+   rebase）下都成立。下面两种形态下基线会塌成 PR 自己、丢掉增量 ⇒ **直接中止，不猜**：
+   快进合入（合并提交就是 PR 末次提交本身）；手工合并后直接推上 master、且合并提交的第一父
+   就是 PR 末次提交（例如把 master 合进 PR 分支再推上去）。
    落地前做**增量自洽校验**：把这段增量叠加到**合并前的 master** 上，结果必须正好等于
    合并提交里的内容；对不上 ⇒ 该文件判无法自动落地。合并前的 master 这样定位：merge /
    squash 合并就是合并提交的父提交；rebase 合并时合并提交是 PR 自己被改写后的末次提交，
@@ -76,7 +77,7 @@ PROTECT 拦截 / 禁词闸 / 干净工作区保护，可 dry-run，可自测。
 自测（--selftest）：在系统临时目录建一次性 git 仓，覆盖第 4 条与第 7 条的主要情形（增量校验的
 「两侧二进制改动」分支没有单独用例），并验证「有无法落地的文件时一个文件都不写」「写入中途
 出错时已处理的文件被还原、只清本次建出来的空目录」「不夹带别的 PR 的改动」「rebase 合并下
-合并前 master 定位正确」「快进合入被拒绝」「文件名含 [ 时只动字面那一个文件」「落地并提交后
+合并前 master 定位正确」「快进合入、反向合并被拒绝」「文件名含 [ 时只动字面那一个文件」「落地并提交后
 重跑全部为保持不动」；0 = 全部符合预期。
 """
 
@@ -451,11 +452,11 @@ def selftest() -> int:
         def staged_names() -> set[str]:
             return set(git("diff", "--cached", "--name-only").split())
 
-        def ff_refused() -> bool:
-            """merge_base 对快进合入（合并提交 = PR 末次提交）是否拒绝（die 抛 SystemExit）。"""
+        def base_refused(merged: str, head: str) -> bool:
+            """merge_base 是否拒绝这对（合并提交, PR 末次提交）（die 抛 SystemExit）。"""
             with contextlib.redirect_stderr(io.StringIO()):  # 拒绝时的 [fail] 提示不算自测失败
                 try:
-                    merge_base(repo, head_oid, head_oid, pr=0)
+                    merge_base(repo, merged, head, pr=0)
                 except SystemExit:
                     return True
             return False
@@ -530,6 +531,11 @@ def selftest() -> int:
         git("cherry-pick", f"{pr2_oid}^")
         git("cherry-pick", pr2_oid)
         rb_oid = git("rev-parse", "HEAD").strip()
+
+        # 反向合并：把 master 合进 PR 分支，再把这个合并提交直接推上 master（第一父 = PR 末次提交）
+        git("checkout", "-q", "pr2")
+        git("merge", "--no-ff", "-q", m0_oid)
+        reverse_oid = git("rev-parse", "HEAD").strip()
 
         # squash 合并提交：内容应与 merge 完全相同
         git("checkout", "-q", "-b", "sq", m0_oid)
@@ -644,7 +650,8 @@ def selftest() -> int:
         check("回滚只清本次建出来的目录：用户原有的空目录保留",
               (repo / "sub").is_dir() and staged_names() == set())
         (repo / "sub").rmdir()
-        check("快进合入（合并提交 = PR 末次提交）：拒绝，不猜基线", ff_refused())
+        check("快进合入（合并提交 = PR 末次提交）：拒绝，不猜基线", base_refused(head_oid, head_oid))
+        check("反向合并（合并提交的第一父就是 PR 末次提交）：拒绝，不猜基线", base_refused(reverse_oid, pr2_oid))
 
         # 只跑能自动落地的子集
         ok_paths = ["f_same.txt", "f_wash.txt", "f_keep.txt", "new.txt", "sub/new.txt", "f_del_same.txt", "a[1].txt"]
@@ -675,8 +682,10 @@ def selftest() -> int:
 
 
 def merge_base(repo: Path, merged: str, head: str, pr: int) -> str:
-    """基线 = PR 末次提交与合并提交父提交的最近公共祖先。快进合入（合并提交就是 PR 末次提交
-    本身）没有独立的合并提交，基线会塌成 PR 自己的上一个提交、丢掉更早提交的增量 ⇒ 明确拒绝。"""
+    """基线 = PR 末次提交与合并提交父提交的最近公共祖先。两种形态下基线会塌成 PR 自己、丢掉
+    增量，而自洽校验还放行 ⇒ 明确拒绝：①快进合入（合并提交就是 PR 末次提交本身）；②手工合并
+    后直接推上 master、且合并提交的第一父就是 PR 末次提交（例如把 master 合进 PR 分支再推
+    上去）。"""
     if merged == head:
         die(
             f"PR #{pr} 以快进方式合入（合并提交 = PR 分支末次提交），无法定位基线，中止。"
@@ -685,7 +694,14 @@ def merge_base(repo: Path, merged: str, head: str, pr: int) -> str:
     mb = run_git_at(repo, "merge-base", head, f"{merged}^")
     if mb.returncode != 0:
         die(f"无法确定 PR #{pr} 的基线（merge-base 失败）：{mb.stderr.decode('utf-8', 'replace').strip()}")
-    return mb.stdout.decode("ascii", "replace").strip()
+    base = mb.stdout.decode("ascii", "replace").strip()
+    if base == head:
+        # PR 有改动而「基线 → PR 末次提交」的增量为空，自相矛盾：合并提交不是 GitHub 生成的
+        die(
+            f"PR #{pr} 的合并提交的第一父就是 PR 分支末次提交（手工合并后直接推上 master？），"
+            f"基线会塌成 PR 自身、增量为空，中止。本工具只处理 GitHub 生成的独立合并提交。"
+        )
+    return base
 
 
 def entry_paths(entries: list[dict]) -> list[str]:
