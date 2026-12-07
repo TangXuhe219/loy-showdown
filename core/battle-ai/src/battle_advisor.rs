@@ -432,7 +432,8 @@ impl<'a> BattleAdvisor<'a> {
     /// - 预算划分与重构前相同：我方搜索**独占** `my_time_ms`，随后敌方预测**独占**
     ///   `enemy_time_ms`——两段顺序执行、各自满速。这里不按 4:1 轮转：轮转叠加更短的敌方
     ///   窗口，会把敌方预测的模拟数压到原来的约 1/5。
-    /// - 只有一个合法动作的一侧不占窗口（见 [`AdvisorSearchJob::run_side_until`]）。
+    /// - 只有一个合法动作的一侧同样占窗口、加深到到期——这类决策点要显示真实胜率
+    ///   （用户 2026-12-07 裁定），见 [`AdvisorSearchJob::run_side_until`]。
     /// - **与重构前的唯一有意差异：铺根层不看钟。** 重构前「至少铺 1 个、墙钟一到就收手」，
     ///   单次模拟慢的局面下会铺出只含部分动作的价值表，推荐只能在这部分动作里挑。现在
     ///   根层一定铺满（每个合法动作至少 1 次真实模拟），铺满后到期收手；代价是这类局面下
@@ -2643,6 +2644,77 @@ mod tests {
             0,
             1,
         )
+    }
+
+    /// 单合法动作决策点（用户 2026-12-07 裁定：显示真实胜率，不出「唯一可用动作」文案）。
+    ///
+    /// 经无钟路径推进（不看墙钟）后装配：访问数不够时照常不显示百分比；推过显示阈值后，
+    /// 动作行给出这个动作**自己的平均回报**（不是占位的 100%），标签仍是合法集投影名。
+    #[test]
+    fn single_legal_action_decision_point_shows_its_real_win_rate() {
+        let mut state = adr460_state();
+        state.sides[0].pets.truncate(1);
+        state.sides[0].pets[0].spec.skills.truncate(1);
+        let legal = crate::deep_advisor::legal_actions(&state, 0);
+        assert_eq!(legal.len(), 1, "夹具我方须只有 1 个合法动作");
+        let model = model_with_observations(2);
+        let advisor = adr460_advisor(&model);
+        let mut job = advisor.open_search_job(&state, decision_seed(&state));
+
+        // 样本不足：与多动作局面同一规则，不显示百分比。
+        job.step(1);
+        let out = advisor.assemble_with(&state, &job.progress(), SearchStatus::Finished);
+        let rec = &out.my_recommendation;
+        assert_eq!(rec.actions.len(), 1);
+        assert_eq!(rec.actions[0].visits, 2, "首次迭代 = 铺那 1 个动作 + 加深 1 次");
+        assert!(rec.actions[0].display_win_rate.is_none(), "样本不足时不显示百分比");
+        assert!(!rec.recommendation_ready);
+
+        // 推过显示阈值（每个配比周期我方拿 4 次迭代）。
+        let period = crate::advisor_search::MY_ENEMY_ITERATION_RATIO.0
+            + crate::advisor_search::MY_ENEMY_ITERATION_RATIO.1;
+        let mut guard = 0;
+        while job.progress().my_root_visits <= MIN_VISITS_FOR_RATE && guard < 50 {
+            job.step(period);
+            guard += 1;
+        }
+        let out = advisor.assemble_with(&state, &job.progress(), SearchStatus::Finished);
+        let rec = &out.my_recommendation;
+        assert_eq!(rec.actions.len(), 1);
+        let row = &rec.actions[0];
+        assert!(row.visits > MIN_VISITS_FOR_RATE, "夹具小、模拟快，应已推过显示阈值");
+        let rate = row
+            .display_win_rate
+            .expect("访问数够了：单合法动作显示它自己的真实胜率");
+        assert!((0.0..=1.0).contains(&rate));
+        let stats = &job.progress().my_stats[0].1;
+        let mean = stats.total_reward / f64::from(stats.visits);
+        assert!(
+            (rate - mean).abs() < 1e-9,
+            "显示的胜率必须是这个动作的平均回报（{mean}），不是写死的值（{rate}）"
+        );
+        assert_eq!(row.label, legal[0].label, "标签仍是合法集投影名，不特殊化");
+        assert!(!row.label.contains("唯一"), "不出「唯一可用动作」一类文案");
+        // 单合法动作不特殊对待：访问数刚过显示阈值，但模拟数远未达 SUFFICIENT_SIMS ⇒
+        // 整体仍是「样本不足」，不会因为「只有一个动作可选」就提前标成可推荐。
+        assert!(job.progress().my_simulations < SUFFICIENT_SIMS, "夹具应停在显示阈值与整体阈值之间");
+        assert_eq!(rec.sufficiency, "insufficient");
+        assert!(!rec.recommendation_ready);
+
+        // 同步路径（墙钟窗口）同样落到显示契约上：窗口内至少加深过一次；能不能显示百分比
+        // 仍只取决于访问数（不断言窗口内一定搜够——重载下单次模拟变慢时本来就不够）。
+        let mut job = advisor.open_search_job(&state, decision_seed(&state));
+        let ran = job.run_side_until(AdvisorSide::My, Instant::now() + Duration::from_millis(200));
+        assert!(ran >= 2, "单合法动作在墙钟窗口内也应继续加深，实际模拟数 {ran}");
+        let out = advisor.assemble_with(&state, &job.progress(), SearchStatus::Finished);
+        let row = &out.my_recommendation.actions[0];
+        assert!(row.visits >= 2);
+        assert_eq!(
+            row.display_win_rate.is_some(),
+            row.visits >= MIN_VISITS_FOR_RATE,
+            "显示与否只取决于访问数（{}）",
+            row.visits
+        );
     }
 
     /// 同步 `analyze` 经作业计算：新增字段齐全、状态 finished、动作行与合法集逐项对齐。
