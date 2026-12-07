@@ -2695,7 +2695,26 @@ mod tests {
         );
         assert_eq!(row.label, legal[0].label, "标签仍是合法集投影名，不特殊化");
         assert!(!row.label.contains("唯一"), "不出「唯一可用动作」一类文案");
-        assert_eq!(rec.recommendation_ready, rec.sufficiency != "insufficient");
+        // 单合法动作不特殊对待：访问数刚过显示阈值，但模拟数远未达 SUFFICIENT_SIMS ⇒
+        // 整体仍是「样本不足」，不会因为「只有一个动作可选」就提前标成可推荐。
+        assert!(job.progress().my_simulations < SUFFICIENT_SIMS, "夹具应停在显示阈值与整体阈值之间");
+        assert_eq!(rec.sufficiency, "insufficient");
+        assert!(!rec.recommendation_ready);
+
+        // 同步路径（墙钟窗口）同样落到显示契约上：窗口内至少加深过一次；能不能显示百分比
+        // 仍只取决于访问数（不断言窗口内一定搜够——重载下单次模拟变慢时本来就不够）。
+        let mut job = advisor.open_search_job(&state, decision_seed(&state));
+        let ran = job.run_side_until(AdvisorSide::My, Instant::now() + Duration::from_millis(200));
+        assert!(ran >= 2, "单合法动作在墙钟窗口内也应继续加深，实际模拟数 {ran}");
+        let out = advisor.assemble_with(&state, &job.progress(), SearchStatus::Finished);
+        let row = &out.my_recommendation.actions[0];
+        assert!(row.visits >= 2);
+        assert_eq!(
+            row.display_win_rate.is_some(),
+            row.visits >= MIN_VISITS_FOR_RATE,
+            "显示与否只取决于访问数（{}）",
+            row.visits
+        );
     }
 
     /// 同步 `analyze` 经作业计算：新增字段齐全、状态 finished、动作行与合法集逐项对齐。

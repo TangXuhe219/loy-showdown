@@ -133,7 +133,7 @@ impl AdvisorSearchJob {
     ///
     /// **只打开、不搜索**：不消耗随机数、不铺根层，所以打开后的第一个进度快照是空的。
     /// 根层在该侧第一次推进时一次铺满（无钟路径 [`Self::step`] 与墙钟路径
-    /// [`Self::run_side_until`] 相同；例外见 `run_side_until` 的单合法动作短路）。
+    /// [`Self::run_side_until`] 相同；根层只有 1 个合法动作的一侧也一样加深，不短路）。
     ///
     /// 要可比的动作表，先 `step`（或跑墙钟窗口）再读 [`Self::progress`]。
     ///
@@ -560,6 +560,35 @@ mod tests {
         // 重建后根层仍是「全部合法动作、各带统计」。
         assert_eq!(p.my_stats.len(), laid.my_stats.len());
         assert!(p.my_stats.iter().all(|(_, s)| s.visits >= 1));
+    }
+
+    /// 内存安全阀对「根层只有 1 个合法动作」同样成立：节点到上限被反复重建后，那 1 个动作
+    /// 的访问数与累计回报不减、每次模拟仍回传到根，搜索不中断。
+    #[test]
+    fn tree_valve_keeps_single_action_root_stats() {
+        let state = single_action_state();
+        let (my_root, enemy_root) = root_layer_sizes(&state);
+        assert_eq!((my_root, enemy_root), (1, 1), "夹具两侧各只有 1 个合法动作");
+        // 1v1、各 1 个技能的对局很短，单动作夹具的树本来就长不深：阀值压到「根 + 根层子节点
+        // 再多 1 个」，逼它每次加深前都重建。
+        let mut job = open_job(&state, 9).with_tree_node_cap(my_root + enemy_root + 1);
+
+        let mut last_visits = 0;
+        let mut last_reward = 0.0f64;
+        for _ in 0..20 {
+            job.step(20);
+            let p = job.progress();
+            assert_eq!(p.my_stats.len(), 1);
+            let (_, s) = &p.my_stats[0];
+            assert!(s.visits >= last_visits, "访问数不得减少");
+            assert!(s.total_reward + 1e-9 >= last_reward, "累计回报不得减少");
+            assert_eq!(p.my_root_visits, s.visits, "每次模拟都回传到根");
+            last_visits = s.visits;
+            last_reward = s.total_reward;
+        }
+        let p = job.progress();
+        assert!(p.rebuilds > 0, "阀值应小到途中反复重建，否则本用例没覆盖到重建路径");
+        assert!(p.my_root_visits > 1, "重建后搜索继续");
     }
 
     /// 迭代按配比在我方 / 敌方之间轮转（4 : 1）。两侧的首次迭代各要先铺满自己的根层，
