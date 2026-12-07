@@ -36,8 +36,10 @@ PROTECT 拦截 / 禁词闸 / 干净工作区保护，可 dry-run，可自测。
    - 命中 STRIP ⇒ 中止：私有专属域不该有公开 PR。
 4. 定基线：基线 = PR 末次提交 与 合并提交父提交 的最近公共祖先（PR 分支分叉时的公开
    master；分支后来合并 / 变基过 master 的，取它吸收进来的最新 master 状态）。
-   「PR 的增量」= 基线 → PR 末次提交 的逐文件差异，与合并方式无关，也不夹带合并前
-   master 上别的 PR 的改动（那些随各自的 PR 回灌）。
+   「PR 的增量」= 基线 → PR 末次提交 的逐文件差异，不夹带合并前 master 上别的 PR 的改动
+   （那些随各自的 PR 回灌）。GitHub 生成了独立合并提交的三种合并方式（merge / squash /
+   rebase）下都成立；**快进合入**（合并提交就是 PR 末次提交本身）没有独立的合并提交，基线
+   会塌成 PR 自己的上一个提交、丢掉更早提交的增量 ⇒ 直接中止，不猜。
    落地前做**增量自洽校验**：把这段增量叠加到**合并前的 master** 上，结果必须正好等于
    合并提交里的内容；对不上 ⇒ 该文件判无法自动落地。合并前的 master 这样定位：merge /
    squash 合并就是合并提交的父提交；rebase 合并时合并提交是 PR 自己被改写后的末次提交，
@@ -45,8 +47,9 @@ PROTECT 拦截 / 禁词闸 / 干净工作区保护，可 dry-run，可自测。
    文件、或两边改成了相同内容，视为自洽。
 5. 禁词闸：改动文件在 PR 里的内容含 BAN / INFRA（参考口径/来源核对/基建 IP 等）⇒ 中止，
    先在公开仓侧处理（与 sync 导出闸同词典，SKIP_SCRUB_FILES 同豁免）。
-6. 干净检查：目标文件在私有工作区有未提交改动（含未跟踪的文件 / 目录）⇒ 中止（--force 跳过，
-   慎用——`git checkout` 落地新文件时会直接冲掉挡路的未跟踪文件与目录，不会自己失败）。
+6. 干净检查：目标文件在私有工作区有未提交改动（含未跟踪的文件 / 非空目录）⇒ 中止（--force
+   跳过，慎用——`git checkout` 落地新文件时会直接冲掉挡路的未跟踪文件与目录，不会自己失败）。
+   未跟踪的空目录 git 看不见、拦不住，但它没有数据，被替换也无损失。
 7. 逐文件定落地方式（只读）。路径必须在仓库目录内；三路（私有仓 / 公开基线 / PR）在这个
    路径上凡存在的都必须是文件——是目录或子模块 ⇒ 判无法自动落地，不把目录列表当成文件内容。
    新文件的上级路径上有一个普通文件挡着 ⇒ 同样判无法自动落地（`git checkout` 会把它直接
@@ -70,14 +73,18 @@ PROTECT 拦截 / 禁词闸 / 干净工作区保护，可 dry-run，可自测。
 
 退出码：0 成功；1 业务失败（PR 未合入 / 命中拦截 / 工作区脏 / 无法自动落地）；2 用法或环境错误。
 
-自测（--selftest）：在系统临时目录建一次性 git 仓，覆盖第 4 条与第 7 条的每一种情形，并验证
-「有无法落地的文件时一个文件都不写」「写入中途出错时已处理的文件被还原」「不夹带别的 PR 的
-改动」「文件名含 [ 时只动字面那一个文件」「落地并提交后重跑全部为保持不动」；0 = 全部符合预期。
+自测（--selftest）：在系统临时目录建一次性 git 仓，覆盖第 4 条与第 7 条的主要情形（增量校验的
+「两侧二进制改动」分支没有单独用例），并验证「有无法落地的文件时一个文件都不写」「写入中途
+出错时已处理的文件被还原、只清本次建出来的空目录」「不夹带别的 PR 的改动」「rebase 合并下
+合并前 master 定位正确」「快进合入被拒绝」「文件名含 [ 时只动字面那一个文件」「落地并提交后
+重跑全部为保持不动」；0 = 全部符合预期。
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import json
 import os
 import subprocess
@@ -151,6 +158,8 @@ def lit(path: str) -> str:
 def object_type(repo: Path, rev: str, path: str) -> str | None:
     """某个提交里这个路径上的对象类型（blob = 文件 / tree = 目录 / commit = 子模块）；
     不存在返回 None。"""
+    if not rev:
+        return None  # 空的 rev 会被 git 当成「暂存区里的这个路径」，不能让它比错对象
     r = run_git_at(repo, "cat-file", "-t", f"{rev}:{path}")
     return r.stdout.decode("ascii", "replace").strip() if r.returncode == 0 else None
 
@@ -166,6 +175,8 @@ def exists_at(oid: str, path: str) -> bool:
 def blob(repo: Path, rev: str, path: str) -> bytes | None:
     """某个提交里的文件内容（仓库内存储的字节）；该提交没有这个文件返回 None。
     这个路径上是目录 / 子模块时抛 ValueError——不把目录列表当成文件内容。"""
+    if not rev:
+        raise ValueError("blob() 的 rev 不能为空")  # 同上：空 rev 会静默读到暂存区
     r = run_git_at(repo, "cat-file", "blob", f"{rev}:{path}")
     if r.returncode == 0:
         return r.stdout
@@ -338,8 +349,10 @@ def plan_landing(repo: Path, paths: list[str], refs: PrRefs) -> list[Landing]:
     return out
 
 
-def _restore(repo: Path, path: str) -> None:
-    """把一个路径还原到 HEAD 的状态（工作区 + 暂存区）；HEAD 里没有这个文件就删掉工作区文件。"""
+def _restore(repo: Path, path: str, created: list[Path]) -> None:
+    """把一个路径还原到 HEAD 的状态（工作区 + 暂存区）；HEAD 里没有这个文件就删掉工作区文件。
+    created = 这次写入之前还不存在、由这次写入建出来的上级目录（由深到浅）：还原时把它们清掉
+    （git 不跟踪空目录）；用户原有的目录不动。"""
     if object_type(repo, "HEAD", path) is not None:
         run_git_at(repo, "checkout", "HEAD", "--", lit(path)).check_returncode()
         return
@@ -347,11 +360,9 @@ def _restore(repo: Path, path: str) -> None:
     target = repo / path
     if target.is_file():
         target.unlink()
-    # 失败的 checkout 可能已经建了空目录（git 不跟踪空目录）：顺手清掉
-    parent = target.parent
-    while parent != repo and parent.is_dir() and not any(parent.iterdir()):
-        parent.rmdir()
-        parent = parent.parent
+    for d in created:
+        if d.is_dir() and not any(d.iterdir()):
+            d.rmdir()
 
 
 def apply_landing(repo: Path, landings: list[Landing], head_oid: str) -> str:
@@ -363,25 +374,31 @@ def apply_landing(repo: Path, landings: list[Landing], head_oid: str) -> str:
         return "以下文件无法自动落地，未写入任何文件（先人工处理，再重跑）：\n" + "\n".join(
             f"  - {l.path}：{l.detail}" for l in blocked
         )
-    touched: list[str] = []
+    touched: list[tuple[str, list[Path]]] = []
     try:
         for l in landings:
             if l.action not in (TAKE, MERGE, RM):
                 continue
-            touched.append(l.path)
+            # 记下这次写入之前还不存在的上级目录（由深到浅），回滚时只清这些
+            created: list[Path] = []
+            anc = (repo / l.path).parent
+            while anc != repo and not anc.exists():
+                created.append(anc)
+                anc = anc.parent
+            touched.append((l.path, created))
             if l.action == TAKE:
                 run_git_at(repo, "checkout", head_oid, "--", lit(l.path)).check_returncode()
             elif l.action == MERGE:
                 (repo / l.path).write_bytes(l.content)
                 run_git_at(repo, "add", "--", lit(l.path)).check_returncode()
             elif run_git_at(repo, "rm", "-f", "--quiet", "--", lit(l.path)).returncode != 0:
-                touched.remove(l.path)
+                touched.pop()
                 print(f"  [note] {l.path} 在工作区已不存在，跳过删除")
     except Exception as e:  # 回滚之后把原样错误报出去，不吞
         not_restored = []
-        for p in touched:
+        for p, created in touched:
             try:
-                _restore(repo, p)
+                _restore(repo, p, created)
             except Exception as e2:  # 还原失败只记录，继续还原其余文件
                 not_restored.append(f"{p}（{e2}）")
         msg = f"落地中途出错，已把碰过的 {len(touched)} 个文件还原到 HEAD（未提交）：{e}"
@@ -433,6 +450,15 @@ def selftest() -> int:
 
         def staged_names() -> set[str]:
             return set(git("diff", "--cached", "--name-only").split())
+
+        def ff_refused() -> bool:
+            """merge_base 对快进合入（合并提交 = PR 末次提交）是否拒绝（die 抛 SystemExit）。"""
+            with contextlib.redirect_stderr(io.StringIO()):  # 拒绝时的 [fail] 提示不算自测失败
+                try:
+                    merge_base(repo, head_oid, head_oid, pr=0)
+                except SystemExit:
+                    return True
+            return False
 
         # 先建仓再 config：仓外执行 git config 会写进用户的全局配置
         git("init", "-q")
@@ -581,7 +607,7 @@ def selftest() -> int:
               and (repo / "a1.txt").read_bytes() == b"private-a1\n"
               and staged_names() == {"a[1].txt"},
               str(sorted(staged_names())))
-        _restore(repo, "a[1].txt")
+        _restore(repo, "a[1].txt", [])
         check("还原后工作区干净", git("status", "--porcelain") == "")
 
         # 新文件的上级路径上有个普通文件挡着：判无法落地（git checkout 会把挡路的文件直接冲掉）
@@ -598,17 +624,27 @@ def selftest() -> int:
 
         def failing_run_git_at(repo_: Path, *argv: str) -> subprocess.CompletedProcess:
             if argv[0] in ("checkout", "add", "rm") and any(a.endswith("sub/new.txt") for a in argv):
+                (repo_ / "sub").mkdir(exist_ok=True)  # 模拟 checkout 建了目录之后才失败
                 return subprocess.CompletedProcess(list(argv), 128, b"", b"simulated failure")
             return real_run_git_at(repo_, *argv)
 
-        globals()["run_git_at"] = failing_run_git_at
-        try:
-            err = apply_landing(repo, plan_landing(repo, ["f_same.txt", "sub/new.txt"], refs), head_oid)
-        finally:
-            globals()["run_git_at"] = real_run_git_at
-        check("写入中途出错 => 报错并还原已处理的文件",
+        def failing_apply() -> str:
+            globals()["run_git_at"] = failing_run_git_at
+            try:
+                return apply_landing(repo, plan_landing(repo, ["f_same.txt", "sub/new.txt"], refs), head_oid)
+            finally:
+                globals()["run_git_at"] = real_run_git_at
+
+        err = failing_apply()
+        check("写入中途出错 => 报错并还原已处理的文件、清掉本次建出来的空目录",
               bool(err) and (repo / "f_same.txt").read_bytes() == b"a\nb\nc\n"
               and not (repo / "sub").exists() and staged_names() == set(), err[:200])
+        (repo / "sub").mkdir()  # 用户原有的空目录
+        failing_apply()
+        check("回滚只清本次建出来的目录：用户原有的空目录保留",
+              (repo / "sub").is_dir() and staged_names() == set())
+        (repo / "sub").rmdir()
+        check("快进合入（合并提交 = PR 末次提交）：拒绝，不猜基线", ff_refused())
 
         # 只跑能自动落地的子集
         ok_paths = ["f_same.txt", "f_wash.txt", "f_keep.txt", "new.txt", "sub/new.txt", "f_del_same.txt", "a[1].txt"]
@@ -636,6 +672,20 @@ def selftest() -> int:
 
 
 # ── 主流程 ──
+
+
+def merge_base(repo: Path, merged: str, head: str, pr: int) -> str:
+    """基线 = PR 末次提交与合并提交父提交的最近公共祖先。快进合入（合并提交就是 PR 末次提交
+    本身）没有独立的合并提交，基线会塌成 PR 自己的上一个提交、丢掉更早提交的增量 ⇒ 明确拒绝。"""
+    if merged == head:
+        die(
+            f"PR #{pr} 以快进方式合入（合并提交 = PR 分支末次提交），无法定位基线，中止。"
+            f"本工具只处理 GitHub 生成了独立合并提交的 PR（merge / squash / rebase 合并）。"
+        )
+    mb = run_git_at(repo, "merge-base", head, f"{merged}^")
+    if mb.returncode != 0:
+        die(f"无法确定 PR #{pr} 的基线（merge-base 失败）：{mb.stderr.decode('utf-8', 'replace').strip()}")
+    return mb.stdout.decode("ascii", "replace").strip()
 
 
 def entry_paths(entries: list[dict]) -> list[str]:
@@ -738,10 +788,7 @@ def main(argv: list[str]) -> int:
         fetch = run_git("fetch", "--no-tags", REMOTE, rev)
         if fetch.returncode != 0:
             die(f"git fetch {rev[:9]} 失败：{fetch.stderr.decode('utf-8', 'replace').strip()}", 2)
-    mb = run_git("merge-base", head_oid, f"{oid}^")
-    if mb.returncode != 0:
-        die(f"无法确定 PR #{args.pr} 的基线（merge-base 失败）：{mb.stderr.decode('utf-8', 'replace').strip()}")
-    base_oid = mb.stdout.decode("ascii", "replace").strip()
+    base_oid = merge_base(REPO_ROOT, oid, head_oid, args.pr)
     # PR 删掉、私有仓本来就没有的文件：无事可做
     to_land = [p for p in in_domain if exists_at(oid, p) or object_type(REPO_ROOT, "HEAD", p) is not None]
 
