@@ -5,6 +5,8 @@
  * - 把会话态动作统计（wasm `search_action_stats_on_session`）映射成面板行；
  * - `winRate` 直接取 **Rust 闸门后**的值——访问数不足时 Rust 给 `null`，本层不做任何
  *   「样本够不够」的判断，也不补 0 / 补百分比（ADR-460 D4：判定单源在 Rust）；
+ *   非有限数（NaN / Infinity / 旧 wasm 的缺字段）一律归一成 `null`，推荐徽标与动作行
+ *   拿到的只会是「可显示的数」或 `null`；
  * - GTO 频率 = 该动作访问数 / 全部访问数（搜索分配权重，不是胜率）；
  * - 胜率位文案：有可显示胜率 ⇒ 百分比；否则「样本不足 N 次」（N = 访问次数）。
  *
@@ -32,7 +34,10 @@ export function mapAdviceActionRows(
   const totalVisits = stats.reduce((a, s) => a + (s.visits || 0), 0);
   return stats.map((s) => ({
     text: renderText(s.action),
-    winRate: typeof s.win_rate === 'number' ? s.win_rate : null,
+    winRate:
+      typeof s.win_rate === 'number' && Number.isFinite(s.win_rate)
+        ? s.win_rate
+        : null,
     visits: s.visits || 0,
     gto: totalVisits > 0 ? (s.visits || 0) / totalVisits : 0,
   }));

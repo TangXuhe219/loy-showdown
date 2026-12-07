@@ -1244,17 +1244,25 @@ fn search_best_action(state_json: String, side_idx: u8, ai_grade: String) -> Opt
 
 /// 搜索当前状态下的 Top-N 动作（含统计），供「军师推荐 Top-3」类 UI 使用。
 ///
-/// 与 [search_best_action] 同快照/同算力，内部改用 [MctsAgent::search_with_stats]
-/// 拿到根节点各动作的 visits 与 total_reward，按访问次数降序（与单动作选型
-/// 「最稳健 = 访问最多」一致）取前 [top_n]。
+/// 与 [search_best_action] 同快照/同算力，内部改用 [MctsAgent::search_with_stats_for_display]
+/// （显示用入口，ADR-460 D4）：统计是给用户看的，必须是**真实搜索**——只有一个合法
+/// 动作时照常搜索（不返回写死的占位值），本次搜索关闭击杀优先 / 紧急换人短路，根层
+/// 一次铺满（动作表完整）。按访问次数降序（与单动作选型「最稳健 = 访问最多」一致）
+/// 取前 [top_n]。
 ///
 /// 返回 JSON：
 /// ```json
 /// {"entries": [{"action": {"type": "use_skill", "skill_index": 0, "use_resonance": false},
-///               "visits": 120, "average_reward": 0.82,
+///               "visits": 120, "average_reward": 0.82, "win_rate": 0.82,
+///               "sufficiency": "normal", "min_visits_for_rate": 30,
 ///               "probability": 0.31}]}
 /// ```
-/// `probability` = 该动作访问次数 / 总访问次数（非胜率，仅指示搜索分配权重）。
+/// - `average_reward` = 该动作的平均回报（原始值；访问数少时波动大，只供排序与调试）；
+/// - `win_rate` = **给用户显示的胜率**：访问数 < `min_visits_for_rate` 时为 null（样本
+///   不足，调用方显示访问次数而不是百分比）；判定单源在 `battle_ai::advisor_presentation`，
+///   调用方不得自行按 `average_reward` 补百分比；
+/// - `sufficiency` = `insufficient` / `normal` / `high_confidence`；
+/// - `probability` = 该动作访问次数 / 总访问次数（非胜率，仅指示搜索分配权重）。
 /// 无合法动作或无状态时返回 null。
 #[uniffi::export]
 fn search_best_actions_top_n(
@@ -1263,10 +1271,16 @@ fn search_best_actions_top_n(
     ai_grade: String,
     top_n: u32,
 ) -> Option<String> {
+    use battle_ai::advisor_presentation::{
+        display_win_rate, rate_sufficiency, MIN_VISITS_FOR_RATE,
+    };
+
     let snap = serde_json::from_str::<ai_bridge::SnapBattle>(state_json.as_str()).ok()?;
     let state = ai_bridge::build_state(&snap);
-    let mut agent = build_mcts_agent(ai_grade.as_str());
-    let stats = agent.search_with_stats(&state, usize::from(side_idx.min(1)))?;
+    // 显示用（ADR-460 D4）：关前置启发式 + 显示用搜索入口——返回真实搜索统计。
+    let mut agent = build_mcts_agent(ai_grade.as_str()).without_frontier_heuristics();
+    let (stats, _baseline) =
+        agent.search_with_stats_for_display(&state, usize::from(side_idx.min(1)))?;
 
     let mut items: Vec<(&battle_core::models::battle_action::BattleAction, &battle_ai::ActionStats)> =
         stats.iter().collect();
@@ -1286,12 +1300,22 @@ fn search_best_actions_top_n(
         .iter()
         .take(top_n.max(1) as usize)
         .map(|(action, s)| {
+            let q = if s.visits > 0 {
+                s.total_reward / f64::from(s.visits)
+            } else {
+                0.0
+            };
             serde_json::json!({
                 "action": ai_bridge::battle_action_to_json(action, true),
                 "visits": s.visits,
-                "average_reward": s.total_reward / s.visits as f64,
+                "average_reward": q,
+                // 显示闸门：访问数不足 ⇒ null（不是 0，也不是原始均值）。
+                "win_rate": display_win_rate(s.visits, q)
+                    .map(|r| (r.clamp(0.0, 1.0) * 1000.0).round() / 1000.0),
+                "sufficiency": rate_sufficiency(s.visits).as_str(),
+                "min_visits_for_rate": MIN_VISITS_FOR_RATE,
                 "probability": if total_visits > 0 {
-                    s.visits as f64 / total_visits as f64
+                    f64::from(s.visits) / total_visits as f64
                 } else {
                     0.0
                 },
@@ -17087,6 +17111,108 @@ mod tests {
             "动作类型非法: {}",
             v
         );
+    }
+
+    /// [search_best_actions_top_n] 的显示闸门断言：每行带阈值字段；胜率只在访问数达到
+    /// 阈值时出现（否则为 null）；`sufficiency` 与访问数一致。
+    fn assert_top_n_rows_gated(entries: &[serde_json::Value]) {
+        assert!(!entries.is_empty(), "entries 不应为空");
+        let min = entries[0]["min_visits_for_rate"]
+            .as_u64()
+            .expect("min_visits_for_rate");
+        assert!(min >= 1, "阈值须为正数，实际 {min}");
+        for e in entries {
+            let visits = e["visits"].as_u64().expect("visits");
+            assert!(visits >= 1, "显示用搜索的每个动作至少 1 次访问");
+            match e["win_rate"].as_f64() {
+                Some(r) => {
+                    assert!(visits >= min, "样本不足却给了胜率（visits={visits}）");
+                    assert!(
+                        (0.0..=1.0).contains(&r),
+                        "胜率越界: {r}（visits={visits}）"
+                    );
+                }
+                None => assert!(
+                    e["win_rate"].is_null(),
+                    "win_rate 只能是数或 null，实际 {}",
+                    e["win_rate"]
+                ),
+            }
+            assert_eq!(
+                e["sufficiency"].as_str().expect("sufficiency") == "insufficient",
+                visits < min,
+                "sufficiency 与访问数不一致: {e}"
+            );
+        }
+    }
+
+    /// 显示用口径（ADR-460 D4 · 用户 2026-12-07 裁定）：Top-N 统计是真实搜索，胜率由
+    /// Rust 按访问数闸门给出（样本不足 ⇒ null），调用方不得自行按 `average_reward` 补百分比。
+    #[test]
+    fn search_best_actions_top_n_gates_win_rate_by_visits() {
+        let _session_guard = SESSION_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let json = r#"{
+            "my": {
+                "pets": [{
+                    "name": "迪莫A", "types": ["light"], "hp": 150,
+                    "skills": [
+                        {"name": "光之冲击", "power": 90, "type": "light", "category": "magical", "priority": 1, "energy_cost": 5},
+                        {"name": "光速踢", "power": 85, "type": "fighting", "category": "physical", "priority": 0, "energy_cost": 4},
+                        {"name": "聚能", "power": 0, "type": "normal", "category": "status", "priority": 0, "energy_cost": 0}
+                    ]
+                }]
+            },
+            "enemy": {
+                "pets": [{
+                    "name": "水灵B", "types": ["water"], "hp": 160,
+                    "skills": [
+                        {"name": "水炮", "power": 110, "type": "water", "category": "magical", "priority": 0, "energy_cost": 7}
+                    ]
+                }]
+            }
+        }"#;
+        let out = search_best_actions_top_n(json.to_string(), 0, "Standard".to_string(), 10)
+            .expect("有合法动作");
+        let v: serde_json::Value = serde_json::from_str(&out).expect("合法 JSON");
+        let entries = v["entries"].as_array().expect("entries 为数组");
+        assert_top_n_rows_gated(entries);
+    }
+
+    /// 单合法动作不返回占位值 `(visits=1, reward=1.0)`：唯一的动作照常搜索（访问数随
+    /// 搜索增长），胜率仍按访问数闸门给出。
+    #[test]
+    fn search_best_actions_top_n_searches_single_legal_action() {
+        let _session_guard = SESSION_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        // 我方 1 只精灵、唯一技能耗能 99（用不起）⇒ 只有 1 个合法动作。
+        let json = r#"{
+            "my": {
+                "pets": [{
+                    "name": "迪莫A", "types": ["light"], "hp": 150,
+                    "skills": [
+                        {"name": "耗竭一击", "power": 90, "type": "light", "category": "magical", "priority": 1, "energy_cost": 99}
+                    ]
+                }]
+            },
+            "enemy": {
+                "pets": [{
+                    "name": "水灵B", "types": ["water"], "hp": 160,
+                    "skills": [
+                        {"name": "水炮", "power": 110, "type": "water", "category": "magical", "priority": 0, "energy_cost": 7}
+                    ]
+                }]
+            }
+        }"#;
+        let out = search_best_actions_top_n(json.to_string(), 0, "Elite".to_string(), 10)
+            .expect("有合法动作");
+        let v: serde_json::Value = serde_json::from_str(&out).expect("合法 JSON");
+        let entries = v["entries"].as_array().expect("entries 为数组");
+        assert_eq!(entries.len(), 1, "夹具我方须只有 1 个合法动作");
+        let visits = entries[0]["visits"].as_u64().expect("visits");
+        assert!(
+            visits >= 2,
+            "单合法动作也要继续加深（不是占位的 1 次），实际访问数 {visits}"
+        );
+        assert_top_n_rows_gated(entries);
     }
 
     // ai_bridge_energy_rules_from_trait_registry /

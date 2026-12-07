@@ -70,6 +70,22 @@ test('总访问数为 0 时 GTO 为 0，不出现 NaN', () => {
   assert.equal(rows[0].winRate, null);
 });
 
+test('非有限数的 win_rate 在映射层就归一成 null（推荐徽标消费的是同一个值）', () => {
+  const rows = mapAdviceActionRows(
+    [stat(0, 40, Number.NaN), stat(1, 40, Number.POSITIVE_INFINITY)],
+    text,
+  );
+  assert.deepEqual(
+    rows.map((r) => r.winRate),
+    [null, null],
+  );
+  // 访问次数照常保留——徽标与动作行据此显示「样本不足 N 次」
+  assert.deepEqual(
+    rows.map((r) => r.visits),
+    [40, 40],
+  );
+});
+
 test('胜率位文案：null 走样本不足分支，有值走百分比', () => {
   assert.equal(adviceRateLabel({ winRate: null }, '样本不足 9 次'), '样本不足 9 次');
   assert.equal(adviceRateLabel({ winRate: 0.62 }, '样本不足 9 次'), '62%');
