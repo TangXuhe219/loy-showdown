@@ -7,8 +7,8 @@
 //!   [`MY_ENEMY_ITERATION_RATIO`] 在同一作业内轮转（每 5 次迭代：我方 4 次、敌方 1 次）。
 //! - **打开不搜索**：[`AdvisorSearchJob::open`] 只打开两棵树（不消耗随机数、不铺根层）。
 //!   根层在该侧第一次推进时一次铺满——无钟路径（`step`）与墙钟路径
-//!   （[`AdvisorSearchJob::run_side_until`]）相同；只有「根层仅 1 个合法动作」的一侧在墙钟
-//!   路径上不进加深循环。
+//!   （[`AdvisorSearchJob::run_side_until`]）相同；根层只有 1 个合法动作的一侧也一样
+//!   加深，不短路。
 //! - **`step(max_iters)`**：跑至多 N 次迭代后返回实际迭代数。**循环内没有墙钟**，也没有
 //!   时间 / 迭代预算——跑多久由宿主决定。需要墙钟的宿主（同步导出）用
 //!   [`AdvisorSearchJob::run_side_until`]，钟只在宿主侧循环里看。
@@ -263,13 +263,14 @@ impl AdvisorSearchJob {
     /// 同步导出用（先跑我方窗口、再跑敌方窗口，两段各自满速）。钟只在这个循环里看；
     /// 作业与树本身不知道时间。当前实际实现效果：
     /// - 该侧无合法动作，或已停止 ⇒ 0；
-    /// - **根层只有 1 个合法动作 ⇒ 只做 1 次模拟就返回，不占墙钟窗口**。「选动作」不需要
-    ///   搜索；重构前这里直接返回占位值 `(visits=1, Q=1.0)`，现在这 1 次是真实模拟
-    ///   （基线有值，不再写死）；
-    /// - 否则**先把根层一次铺满**（每个合法动作至少 1 次真实模拟），随后到期前逐次加深。
+    /// - **先把根层一次铺满**（每个合法动作至少 1 次真实模拟），随后到期前逐次加深。
     ///   铺满**不看钟**：动作价值表必须全量（2026-10-15 回归防线 + 2026-11-06「先铺满再
     ///   加深」），按钟收手会铺出只含部分动作的表——推荐只能在这部分动作里挑。代价是慢
     ///   局面下该侧超出窗口，超出量 ≤ 根层动作数 × 单次模拟耗时。
+    /// - **根层只有 1 个合法动作的一侧同样加深到到期**，全部模拟落在这一个动作上。
+    ///   这类决策点要显示的是真实胜率（用户 2026-12-07 裁定），不是「唯一可用动作」一类
+    ///   文案；胜率能不能显示由呈现语义按访问数判定
+    ///   （[`crate::advisor_presentation::display_win_rate`]），这里不特殊处理。
     pub fn run_side_until(&mut self, side: AdvisorSide, deadline: Instant) -> u64 {
         if self.stopped {
             return 0;
@@ -281,12 +282,7 @@ impl AdvisorSearchJob {
             };
             let before = tree.simulations();
             if !tree.is_root_fully_expanded() {
-                let forced = tree.root_action_count() == 1;
                 s.agent.expand_root_layer_tree(tree, |_| false);
-                if forced {
-                    // 只有一个合法动作：铺这 1 个动作（= 1 次模拟）即返回，不进加深循环。
-                    return u64::from(tree.simulations() - before);
-                }
             }
             u64::from(tree.simulations() - before)
         };
@@ -621,32 +617,44 @@ mod tests {
         assert_eq!(job.iterations(), 0);
     }
 
-    /// 只有一个合法动作的一侧：「选动作」不需要搜索——`run_side_until` 只做 1 次模拟就
-    /// 返回，不占墙钟窗口（重构前此处直接返回占位值；不复原的话 Free 档要多等 200ms、
-    /// Standard 档多等 2 秒）。与旧占位值的区别：这 1 次是真实模拟，基线有值而不是 None。
+    /// 只有一个合法动作的一侧照常搜索（用户 2026-12-07 裁定：这类决策点显示真实胜率，不出
+    /// 「唯一可用动作」文案）：`run_side_until` 铺完那 1 个动作后继续加深到到期，全部模拟落在
+    /// 这一个动作上。截止时刻已过时与多动作局面相同——只铺不加深，恰好 1 次真实模拟
+    /// （重构前这里直接返回占位值 `(visits=1, Q=1.0)`；现在基线有值而不是 None）。
     #[test]
-    fn single_legal_action_side_returns_after_one_simulation_without_window() {
+    fn single_legal_action_side_keeps_searching_until_deadline() {
         let state = single_action_state();
-        let window = Duration::from_secs(2);
         for side in [AdvisorSide::My, AdvisorSide::Enemy] {
+            // 截止已过：只铺那 1 个动作，不加深。
             let mut job = open_job(&state, 460);
-            let started = Instant::now();
-            let ran = job.run_side_until(side, started + window);
-            assert_eq!(ran, 1, "{side:?} 只有 1 个合法动作 ⇒ 只做 1 次模拟");
-            // 不短路的话循环会跑满整个窗口（2 秒）；这里留 500ms 余量给重载下的单次模拟。
-            assert!(
-                started.elapsed() < window - Duration::from_millis(500),
-                "{side:?} 不应占满墙钟窗口（实际 {:?}）",
-                started.elapsed()
-            );
+            assert_eq!(job.run_side_until(side, Instant::now()), 1, "{side:?} 截止已过：只铺不加深");
+            let p = job.progress();
+            let (stats, sims) = match side {
+                AdvisorSide::My => (&p.my_stats, p.my_simulations),
+                AdvisorSide::Enemy => (&p.enemy_stats, p.enemy_simulations),
+            };
+            assert_eq!(stats.len(), 1);
+            assert_eq!(stats[0].1.visits, 1);
+            assert_eq!(sims, 1);
+            if side == AdvisorSide::My {
+                assert!(p.my_baseline.is_some(), "真实模拟 ⇒ 基线有值（旧占位路径的基线是 None）");
+            }
+
+            // 窗口内：铺 1 次 + 继续加深，模拟数随窗口增长，且全部落在唯一的动作上。
+            // 只断言下界（≥ 2 次模拟 = 至少加深过一次），不断言「跑满窗口」——重载下单次
+            // 模拟变慢时窗口内能完成的模拟数本来就会变少。
+            let mut job = open_job(&state, 460);
+            let ran = job.run_side_until(side, Instant::now() + Duration::from_millis(1000));
+            assert!(ran >= 2, "{side:?} 只有一个合法动作也应继续加深，实际模拟数 {ran}");
+            let p = job.progress();
+            let (stats, sims) = match side {
+                AdvisorSide::My => (&p.my_stats, p.my_simulations),
+                AdvisorSide::Enemy => (&p.enemy_stats, p.enemy_simulations),
+            };
+            assert_eq!(stats.len(), 1, "合法动作仍然只有 1 个");
+            assert_eq!(stats[0].1.visits, sims, "全部模拟落在唯一的动作上");
+            assert_eq!(u64::from(sims), ran);
         }
-        let mut job = open_job(&state, 460);
-        assert_eq!(job.run_side_until(AdvisorSide::My, Instant::now() + window), 1);
-        let p = job.progress();
-        assert_eq!(p.my_stats.len(), 1);
-        assert_eq!(p.my_stats[0].1.visits, 1);
-        assert_eq!(p.my_simulations, 1);
-        assert!(p.my_baseline.is_some(), "真实模拟 ⇒ 基线有值（旧占位路径的基线是 None）");
     }
 
     /// 同步导出的预算划分（与重构前一致）：`run_side_until` 只推进指定的一侧。我方窗口内

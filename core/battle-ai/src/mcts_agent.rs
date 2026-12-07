@@ -125,16 +125,6 @@ impl SearchTree {
     pub fn is_root_fully_expanded(&self) -> bool {
         self.arena[0].is_fully_expanded()
     }
-
-    /// 根层合法动作总数（已展开的子节点 + 尚未展开的根层动作）；铺满前后同值。
-    pub fn root_action_count(&self) -> usize {
-        let root = &self.arena[0];
-        root.children_indices.len()
-            + root
-                .untried_actions
-                .as_ref()
-                .map_or(0, Vec::len)
-    }
 }
 
 /// MCTS Agent — 蒙特卡洛树搜索主循环。
