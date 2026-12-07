@@ -4896,6 +4896,7 @@
   "ai_advice_recommendation": "我方建议",
   "ai_advice_action_winrate": "操作胜率（MCTS）",
   "ai_advice_gto": "GTO {{value}}%",
+  "ai_advice_sample_insufficient": "样本不足 {{n}} 次",
   "ai_advice_alternatives": "备选方案",
   "ai_advice_risks": "风险提示",
   "ai_advice_enemy_prediction": "敌方预测",

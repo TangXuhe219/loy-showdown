@@ -607,11 +607,40 @@ impl MctsAgent {
         state: &BattleState,
         side_idx: usize,
     ) -> Option<(HashMap<BattleAction, ActionStats>, Option<f64>)> {
+        self.search_stats_impl(state, side_idx, true)
+    }
+
+    /// **显示用**变体：单合法动作不做占位短路，照常搜索并返回该动作的真实统计。
+    ///
+    /// 给「把统计展示给用户」的调用方（会话态动作统计导出）用——只有一个合法动作时，
+    /// 用户要看的是这个动作的胜率，不是写死的 `(visits=1, Q=1.0)`（用户 2026-12-07 裁定）。
+    /// 选动作的调用方（ISMCTS、[`Self::search`]）继续用 [`Self::search_with_stats`]：
+    /// 单合法动作不必花搜索预算。
+    ///
+    /// 前置启发式短路（击杀优先 / 紧急换人）仍由 [`Self::frontier_heuristics`] 门控——
+    /// 那两条短路同样返回占位值，显示用调用方应先用 [`Self::without_frontier_heuristics`]
+    /// 关掉。无合法动作返回 None。
+    pub fn search_with_stats_for_display(
+        &self,
+        state: &BattleState,
+        side_idx: usize,
+    ) -> Option<(HashMap<BattleAction, ActionStats>, Option<f64>)> {
+        self.search_stats_impl(state, side_idx, false)
+    }
+
+    /// [Self::search_with_stats_with_baseline] / [Self::search_with_stats_for_display] 的
+    /// 共同实现。`short_circuit_single_action` = 单合法动作是否走占位短路。
+    fn search_stats_impl(
+        &self,
+        state: &BattleState,
+        side_idx: usize,
+        short_circuit_single_action: bool,
+    ) -> Option<(HashMap<BattleAction, ActionStats>, Option<f64>)> {
         let root_actions = self.generate_legal_actions(state, side_idx);
         if root_actions.is_empty() {
             return None;
         }
-        if root_actions.len() == 1 {
+        if short_circuit_single_action && root_actions.len() == 1 {
             let mut map = HashMap::new();
             map.insert(
                 root_actions[0].clone(),
@@ -1912,6 +1941,51 @@ mod tests {
                 s.visits
             );
         }
+    }
+
+    /// 单合法动作：选动作的入口照旧短路（占位 `(1, 1.0)`，不花预算）；显示用入口照常搜索，
+    /// 返回这个动作的真实统计（用户 2026-12-07 裁定：这类局面要显示真实胜率，不出写死的值）。
+    #[test]
+    fn single_legal_action_display_variant_searches_while_decision_variant_short_circuits() {
+        let mut state = multi_action_state();
+        state.sides[0].pets.truncate(1);
+        state.sides[0].pets[0].spec.skills.truncate(1);
+        let agent = MctsAgent::new(
+            Box::new(RandomOpponentSampler::new()),
+            None,
+            200,
+            10,
+            |_a, _t| 1.0,
+        )
+        .without_frontier_heuristics();
+        assert_eq!(
+            agent.generate_legal_actions(&state, 0).len(),
+            1,
+            "夹具我方须只有 1 个合法动作"
+        );
+
+        // 选动作入口：占位，未搜索。
+        let (stats, baseline) = agent
+            .search_with_stats_with_baseline(&state, 0)
+            .expect("有合法动作");
+        assert_eq!(stats.len(), 1);
+        assert!(stats.values().all(|s| s.visits == 1));
+        assert!(baseline.is_none(), "占位路径没有基线");
+
+        // 显示用入口：真实搜索——铺 1 次，窗口内继续加深；基线有值。
+        let (stats, baseline) = agent
+            .search_with_stats_for_display(&state, 0)
+            .expect("有合法动作");
+        assert_eq!(stats.len(), 1);
+        let s = stats.values().next().expect("恰有一个动作");
+        assert!(
+            s.visits >= 2,
+            "显示用入口对单合法动作也要继续加深，实际访问数 {}",
+            s.visits
+        );
+        let q = s.total_reward / f64::from(s.visits);
+        assert!((0.0..=1.0).contains(&q));
+        assert!(baseline.is_some(), "真实搜索 ⇒ 基线有值");
     }
 
     /// 同 seed ⇒ 同展开序：打乱走搜索主 RNG，种子态仍可复现。

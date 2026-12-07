@@ -4896,6 +4896,7 @@
   "ai_advice_recommendation": "Recommendation",
   "ai_advice_action_winrate": "Action Win Rates (MCTS)",
   "ai_advice_gto": "GTO {{value}}%",
+  "ai_advice_sample_insufficient": "Low sample ({{n}})",
   "ai_advice_alternatives": "Alternatives",
   "ai_advice_risks": "Risk Alerts",
   "ai_advice_enemy_prediction": "Enemy Prediction",
