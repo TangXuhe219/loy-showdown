@@ -24,28 +24,31 @@ PROTECT 拦截 / 禁词闸 / 干净工作区保护，可 dry-run，可自测。
 
 当前实际实现效果（逐条）：
 1. 取 PR 元数据（gh pr view）：只接受 state=MERGED；同时取 PR 分支末次提交与 GitHub 报告的
-   改动文件总数。改动文件清单走 REST 分页取全（`gh api repos/<仓>/pulls/<N>/files
+   改动文件条目数。改动文件清单走 REST 分页取全（`gh api repos/<仓>/pulls/<N>/files
    --paginate`）——`gh pr view --json files` 最多只给 100 个文件，超出部分会被静默截断，
-   不能用；清单条数与总数对不上 ⇒ 中止。合并提交 / squash 均适用。
+   不能用；条目数与 GitHub 报告的总数对不上（或取不到总数）⇒ 中止。改名在清单里是**一条**
+   条目（新名 + 旧名），这里把旧名也列进来，旧名那一侧按「PR 删除了它」回放。
 2. 把合并提交与 PR 末次提交 fetch 到本地（remote 名 _public_pr，不存在自动 add）。
 3. 文件过滤（同步域 = sync_public.CODE_DIRS + ROOT_FILES，同一清单）：
    - 域外文件（docs/、.github/ 等公开仓自维护域）：列出并跳过；
    - 命中 PROTECT ⇒ 中止：公开面是 Stub / 公开专属副本，L2 接口变更须人工协调
      （OWNERSHIP §4.2 契约先行）；
    - 命中 STRIP ⇒ 中止：私有专属域不该有公开 PR。
-4. 定基线：基线 = PR 末次提交 与 合并提交的父提交 的最近公共祖先（PR 分支分叉时的
-   公开 master；分支后来合并 / 变基过 master 的，取它吸收进来的最新 master 状态）。
+4. 定基线：基线 = PR 末次提交 与 合并提交父提交 的最近公共祖先（PR 分支分叉时的公开
+   master；分支后来合并 / 变基过 master 的，取它吸收进来的最新 master 状态）。
    「PR 的增量」= 基线 → PR 末次提交 的逐文件差异，与合并方式无关，也不夹带合并前
    master 上别的 PR 的改动（那些随各自的 PR 回灌）。
-   落地前做**增量自洽校验**：把这段增量叠加到合并前的 master 上，结果必须正好等于合并
-   提交里的内容；对不上（PR 分支在合入后被改写 / 合并时这个文件被人工解决过）⇒ 该文件
-   判无法自动落地。
+   落地前做**增量自洽校验**：把这段增量叠加到**合并前的 master** 上，结果必须正好等于
+   合并提交里的内容；对不上 ⇒ 该文件判无法自动落地。合并前的 master 这样定位：merge /
+   squash 合并就是合并提交的父提交；rebase 合并时合并提交是 PR 自己被改写后的末次提交，
+   沿父链跳过所有「补丁与 PR 某个提交相同」的提交，第一个对不上的才是。双方删了同一个
+   文件、或两边改成了相同内容，视为自洽。
 5. 禁词闸：改动文件在 PR 里的内容含 BAN / INFRA（参考口径/来源核对/基建 IP 等）⇒ 中止，
    先在公开仓侧处理（与 sync 导出闸同词典，SKIP_SCRUB_FILES 同豁免）。
 6. 干净检查：目标文件在私有工作区有未提交改动（含未跟踪的文件 / 目录）⇒ 中止（--force 跳过，
    慎用——`git checkout` 落地新文件时会直接冲掉挡路的未跟踪文件与目录，不会自己失败）。
-7. 逐文件定落地方式（只读）。路径必须在仓库目录内，三路（私有仓 / 公开基线 / PR）在这个
-   路径上都必须是文件——是目录或子模块 ⇒ 判无法自动落地，不把目录列表当成文件内容。
+7. 逐文件定落地方式（只读）。路径必须在仓库目录内；三路（私有仓 / 公开基线 / PR）在这个
+   路径上凡存在的都必须是文件——是目录或子模块 ⇒ 判无法自动落地，不把目录列表当成文件内容。
    新文件的上级路径上有一个普通文件挡着 ⇒ 同样判无法自动落地（`git checkout` 会把它直接
    冲掉换成目录，连未跟踪的文件也不放过）。
    先全部算完；任何一个文件无法自动落地 ⇒ 整体中止、一个文件都不写：
@@ -206,28 +209,69 @@ def _diff_lines(a: bytes, b: bytes) -> int:
 
 @dataclass
 class PrRefs:
-    """定位一个已合入 PR 的三个提交。"""
+    """定位一个已合入 PR 的四个提交。"""
 
     merged: str  # 合并提交（公开 master 上）
     head: str    # PR 分支末次提交（「PR 版」取自它）
     base: str    # 公开基线 = merge-base(head, merged^)
+    master: str  # 合并前的 master（定位规则见 master_before）
+
+
+def _patch_ids(repo: Path, *rev_args: str) -> set[str]:
+    """`git log --no-merges <rev_args…>` 选中的每个提交的稳定 patch-id（逐提交补丁喂给
+    `git patch-id`；只喂提交号它是不认的）。"""
+    r = run_git_at(repo, "log", "--no-merges", "-p", "--no-color", *rev_args)
+    r.check_returncode()
+    if b"diff --git " not in r.stdout:
+        return set()
+    p = subprocess.run(
+        ["git", "patch-id", "--stable"],
+        cwd=str(repo), input=r.stdout, capture_output=True, shell=False,
+    )
+    # 每行输出：<patch-id> <提交>
+    return {line.split()[0] for line in p.stdout.decode("ascii", "replace").splitlines() if line.strip()}
+
+
+def _first_parent(repo: Path, rev: str) -> str | None:
+    """提交的第一个父提交；根提交返回 None。"""
+    r = run_git_at(repo, "rev-list", "--parents", "-n", "1", rev)
+    r.check_returncode()
+    parts = r.stdout.split()
+    return parts[1].decode("ascii") if len(parts) >= 2 else None
+
+
+def master_before(repo: Path, refs: PrRefs) -> str:
+    """合并前的 master 提交。merge / squash 合并 = 合并提交的父提交；rebase 合并时合并提交是
+    PR 自己被改写后的末次提交，父链上先是 PR 的其余提交——跳过所有「补丁与 PR 某个提交
+    相同」的提交，第一个对不上的才是 master。调用前 refs.master 可以是空串。"""
+    pr_ids = _patch_ids(repo, f"{refs.base}..{refs.head}")
+    cur = _first_parent(repo, refs.merged)
+    if cur is None:
+        die(f"合并提交 {refs.merged[:9]} 没有父提交，无法定位合并前的 master")
+    while cur != refs.base and _patch_ids(repo, "--no-walk=unsorted", cur) & pr_ids:
+        nxt = _first_parent(repo, cur)
+        if nxt is None:
+            break
+        cur = nxt
+    return cur
 
 
 def check_increment(
     master: bytes | None, base: bytes | None, head: bytes | None, merged: bytes | None
 ) -> str:
-    """增量自洽校验：把「基线 → PR 末次提交」这段增量叠加到合并前的 master（合并提交的父
-    提交）上，结果必须正好是合并提交里的内容。返回空串 = 自洽；否则返回对不上的说明。"""
-    if master == base:
-        # master 自基线以来没动过这个文件：合并提交里就该是 PR 版
+    """增量自洽校验：把「基线 → PR 末次提交」这段增量叠加到合并前的 master 上，结果必须正好是
+    合并提交里的内容。返回空串 = 自洽；否则返回对不上的说明。"""
+    if head == master or master == base:
+        # 两边改成了相同内容（含双方都删了这个文件），或 master 自基线以来没动过这个文件：
+        # 合并提交里就该是 PR 版
         return "" if merged == head else "合并提交里的内容与 PR 末次提交对不上"
     if head is None:
-        return "master 与 PR 都动过这个文件、且 PR 把它删了，无法核对增量"
+        return "master 改过这个文件、PR 把它删了，合并结果不是 PR 原始增量"
     if merged is None or master is None or base is None:
         return "master 与 PR 在合并前都新增 / 改动过这个文件，无法核对增量"
     got, conflicts = three_way(master, base, head)
     if conflicts != 0:
-        return "master 与 PR 改到了同一处，合并提交里是人工解决后的内容"
+        return "master 与 PR 改到了同一处，合并提交里的内容不是机械合并的结果"
     return "" if got == merged else "「master + PR 增量」与合并提交里的内容对不上"
 
 
@@ -250,14 +294,14 @@ def _plan_one(repo: Path, p: str, refs: PrRefs) -> Landing:
     ours = blob(repo, "HEAD", p)
     base_b = blob(repo, refs.base, p)
     theirs = blob(repo, refs.head, p)
-    why = check_increment(blob(repo, f"{refs.merged}^", p), base_b, theirs, blob(repo, refs.merged, p))
+    why = check_increment(blob(repo, refs.master, p), base_b, theirs, blob(repo, refs.merged, p))
     if why:
         return Landing(p, CONFLICT, f"增量自洽校验未通过：{why}")
     blocker = _blocking_ancestor(repo, p) if ours is None else None
     if blocker is not None:
         return Landing(p, CONFLICT, f"上级路径 {blocker} 是一个文件，落地会把它冲掉")
     if theirs is None:
-        # PR 删除了这个文件（改名时表现为 删旧名 + 加新名）
+        # PR 删除了这个文件（改名时旧名那一侧也走这里）
         if ours is None:
             return Landing(p, KEEP, "私有仓本就没有这个文件")
         if ours != base_b:
@@ -303,6 +347,11 @@ def _restore(repo: Path, path: str) -> None:
     target = repo / path
     if target.is_file():
         target.unlink()
+    # 失败的 checkout 可能已经建了空目录（git 不跟踪空目录）：顺手清掉
+    parent = target.parent
+    while parent != repo and parent.is_dir() and not any(parent.iterdir()):
+        parent.rmdir()
+        parent = parent.parent
 
 
 def apply_landing(repo: Path, landings: list[Landing], head_oid: str) -> str:
@@ -404,6 +453,8 @@ def selftest() -> int:
         w("bin.dat", b"\x00\x01public\x00")
         w("a[1].txt", b"old-a\n")
         w("a1.txt", b"old-a1\n")
+        w("f_ddel.txt", b"dd\n")
+        w("r_old.txt", b"rename me\n")
         base_oid = commit("base")
 
         # 本 PR 的分支末次提交 H（= 基线 + PR 增量）
@@ -419,13 +470,25 @@ def selftest() -> int:
         w("f_tree.txt", b"file in pr\n")
         w("a[1].txt", b"new-a\n")
         w("sub/new.txt", b"deep\n")
-        git("rm", "-q", "f_del_same.txt", "f_del_div.txt", "f_gone.txt")
+        w("f_sameadd.txt", b"S\n")
+        git("mv", "r_old.txt", "r_new.txt")
+        git("rm", "-q", "f_del_same.txt", "f_del_div.txt", "f_gone.txt", "f_ddel.txt")
         head_oid = commit("pr head")
+
+        # 另一个 PR（pr2）：两个提交改同一行——用来验证 rebase 合并下「合并前 master」的定位
+        git("checkout", "-q", "-b", "pr2", base_oid)
+        w("f_seq.txt", b"v1\n")
+        git("add", "-A")
+        git("commit", "-q", "-m", "seq 1")
+        w("f_seq.txt", b"v2\n")
+        pr2_oid = commit("seq 2")
 
         # 公开 master 在合入本 PR 之前先合了别的 PR（M0）：改到 f_wash.txt 的另一处、f_both.txt 的同一处
         git("checkout", "-q", "pubmaster")
         w("f_wash.txt", b"L1-master\nL2 public\nL3\nL4\n")
         w("f_both.txt", b"M\n2\n")
+        w("f_sameadd.txt", b"S\n")  # 与 PR 新增了相同内容
+        git("rm", "-q", "f_ddel.txt")  # 与 PR 删了同一个文件
         m0_oid = commit("other pr")
 
         # 合并提交（merge，两个父提交）：f_both.txt 冲突 ⇒ 人工解决成 R
@@ -435,6 +498,12 @@ def selftest() -> int:
         # 合入后 master 上又被改写过一个文件的提交（模拟「合并提交与 PR 末次提交对不上」）
         w("f_same.txt", b"tampered after merge\n")
         tampered_oid = commit("tamper")
+
+        # rebase 合并 = 把 pr2 的提交逐个接到 master 上（合并提交是 PR 自己被改写后的末次提交）
+        git("checkout", "-q", "-b", "rb", m0_oid)
+        git("cherry-pick", f"{pr2_oid}^")
+        git("cherry-pick", pr2_oid)
+        rb_oid = git("rev-parse", "HEAD").strip()
 
         # squash 合并提交：内容应与 merge 完全相同
         git("checkout", "-q", "-b", "sq", m0_oid)
@@ -457,13 +526,15 @@ def selftest() -> int:
         git("rm", "-q", "f_gone.txt")
         commit("private")
 
-        refs = PrRefs(merged=merge_oid, head=head_oid, base=base_oid)
+        refs = PrRefs(merged=merge_oid, head=head_oid, base=base_oid, master=m0_oid)
+        check("merge 合并：合并前 master = 合并提交的父提交", master_before(repo, refs) == m0_oid)
         expect = {
             "f_same.txt": TAKE, "f_wash.txt": MERGE, "f_conflict.txt": CONFLICT,
             "f_del_same.txt": RM, "f_del_div.txt": CONFLICT, "f_keep.txt": KEEP,
             "new.txt": TAKE, "new_clash.txt": CONFLICT, "bin.dat": UNSUPPORTED,
             "f_gone.txt": KEEP, "f_both.txt": CONFLICT, "f_tree.txt": CONFLICT,
-            "a[1].txt": TAKE, "sub/new.txt": TAKE,
+            "a[1].txt": TAKE, "sub/new.txt": TAKE, "f_ddel.txt": RM, "f_sameadd.txt": TAKE,
+            "r_old.txt": RM, "r_new.txt": TAKE,
         }
         plan = plan_landing(repo, list(expect), refs)
         by = {l.path: l.action for l in plan}
@@ -476,9 +547,26 @@ def selftest() -> int:
               detail.get("f_tree.txt", ""))
         check("合并前 master 先进了别的 PR：基线仍是分叉点",
               git("merge-base", head_oid, f"{merge_oid}^").strip() == base_oid)
-        by_squash = {l.path: l.action for l in plan_landing(repo, list(expect), PrRefs(squash_oid, head_oid, base_oid))}
-        check("squash 合并与 merge 合并结论相同", by_squash == by)
-        bad = plan_landing(repo, ["f_same.txt"], PrRefs(tampered_oid, head_oid, base_oid))[0]
+        check("改名条目：新名与旧名都进清单",
+              entry_paths([{"filename": "a/new.ts", "previous_filename": "a/old.ts"}, {"filename": "b/x.py"}])
+              == ["a/new.ts", "a/old.ts", "b/x.py"])
+        sq_refs = PrRefs(merged=squash_oid, head=head_oid, base=base_oid, master="")
+        sq_refs.master = master_before(repo, sq_refs)
+        check("squash 合并：合并前 master = 合并提交的父提交", sq_refs.master == m0_oid)
+        by_squash = {l.path: l.action for l in plan_landing(repo, list(expect), sq_refs)}
+        check("squash 合并与 merge 合并结论相同", by_squash == by,
+              str({k: (by.get(k), by_squash.get(k)) for k in set(by) | set(by_squash) if by.get(k) != by_squash.get(k)}))
+        rb = PrRefs(merged=rb_oid, head=pr2_oid, base=base_oid, master="")
+        rb.master = master_before(repo, rb)
+        check("rebase 合并：跳过被改写的 PR 提交，合并前 master 仍是 master 自己的提交",
+              rb.master == m0_oid and git("merge-base", pr2_oid, f"{rb_oid}^").strip() == base_oid)
+        seq = plan_landing(repo, ["f_seq.txt"], rb)[0]
+        check("rebase 合并的多提交 PR：增量自洽校验通过", seq.action == TAKE, f"{seq.action} {seq.detail}")
+        naive = PrRefs(merged=rb_oid, head=pr2_oid, base=base_oid, master=f"{rb_oid}^")
+        seq2 = plan_landing(repo, ["f_seq.txt"], naive)[0]
+        check("对照：把合并提交的父提交当成合并前 master 会误判冲突", seq2.action == CONFLICT,
+              f"{seq2.action} {seq2.detail}")
+        bad = plan_landing(repo, ["f_same.txt"], PrRefs(tampered_oid, head_oid, base_oid, merge_oid))[0]
         check("合并提交与 PR 末次提交对不上：判无法落地", bad.action == CONFLICT, bad.detail)
 
         # 有无法落地的文件 ⇒ 整体拒绝，一个文件都不写
@@ -550,9 +638,21 @@ def selftest() -> int:
 # ── 主流程 ──
 
 
-def changed_files(pr: int) -> list[str]:
-    """PR 的改动文件清单（REST 分页取全）。`gh pr view --json files` 最多只给 100 个文件，
-    超出部分被静默截断，不能用。"""
+def entry_paths(entries: list[dict]) -> list[str]:
+    """把 PR 文件条目变成要去处理的路径清单。改名在清单里是一条条目（filename = 新名、
+    previous_filename = 旧名），把旧名也列进来——旧名那一侧的「PR 删除了它」靠它回放。"""
+    paths: set[str] = set()
+    for f in entries:
+        paths.add(f["filename"].replace("\\", "/"))
+        if f.get("previous_filename"):
+            paths.add(f["previous_filename"].replace("\\", "/"))
+    return sorted(paths)
+
+
+def changed_files(pr: int) -> tuple[list[str], int]:
+    """PR 的改动文件（REST 分页取全）。返回 (要去处理的路径清单, GitHub 的条目数)；条目数用来
+    与 GitHub 报告的总数核对——`gh pr view --json files` 最多只给 100 个文件，超出部分被静默
+    截断，所以不能用它。"""
     # --method GET 必须显式写：带 -f 参数时 gh api 默认改成 POST
     r = subprocess.run(
         ["gh", "api", "--method", "GET", f"repos/{PUBLIC_REPO}/pulls/{pr}/files",
@@ -562,7 +662,8 @@ def changed_files(pr: int) -> list[str]:
     if r.returncode != 0:
         die(f"gh api pulls/{pr}/files 失败：{r.stderr.decode('utf-8', 'replace').strip()}", 2)
     pages = json.loads(r.stdout)  # --slurp：每页一个数组
-    return sorted({f["filename"].replace("\\", "/") for page in pages for f in page})
+    entries = [f for page in pages for f in page]
+    return entry_paths(entries), len(entries)
 
 
 def main(argv: list[str]) -> int:
@@ -599,13 +700,13 @@ def main(argv: list[str]) -> int:
         die(f"PR #{args.pr} 取不到 headRefOid（PR 分支末次提交），无法确定 PR 增量")
     title = meta.get("title", "")
     url = meta.get("url", "")
-    changed = changed_files(args.pr)
+    changed, n_entries = changed_files(args.pr)
     if not changed:
         die(f"PR #{args.pr} 无改动文件")
     total = meta.get("changedFiles")
-    if total is not None and len(changed) != total:
+    if total != n_entries:
         die(
-            f"PR #{args.pr} 的改动文件清单不完整：取到 {len(changed)} 个，GitHub 报告 {total} 个。"
+            f"PR #{args.pr} 的改动文件清单不完整或无法确认：取到 {n_entries} 条，GitHub 报告 {total} 条。"
             f"中止（宁可不动，也不少回灌）。"
         )
 
@@ -642,7 +743,7 @@ def main(argv: list[str]) -> int:
         die(f"无法确定 PR #{args.pr} 的基线（merge-base 失败）：{mb.stderr.decode('utf-8', 'replace').strip()}")
     base_oid = mb.stdout.decode("ascii", "replace").strip()
     # PR 删掉、私有仓本来就没有的文件：无事可做
-    to_land = [p for p in in_domain if exists_at(oid, p) or blob(REPO_ROOT, "HEAD", p) is not None]
+    to_land = [p for p in in_domain if exists_at(oid, p) or object_type(REPO_ROOT, "HEAD", p) is not None]
 
     # ── 4. 禁词闸（与 sync 导出闸同词典；公开内容本就该是干净的）──
     for p in to_land:
@@ -668,13 +769,14 @@ def main(argv: list[str]) -> int:
             )
 
     # ── 6. 逐文件定落地方式（只读；含增量自洽校验）──
-    refs = PrRefs(merged=oid, head=head_oid, base=base_oid)
+    refs = PrRefs(merged=oid, head=head_oid, base=base_oid, master="")
+    refs.master = master_before(REPO_ROOT, refs)
     landings = plan_landing(REPO_ROOT, to_land, refs)
 
     # ── 7. 计划输出（dry-run 到此为止）──
     print(f"PR #{args.pr} {title}")
     print(f"  源: {url}")
-    print(f"  合入提交: {oid[:9]}  PR 末次提交: {head_oid[:9]}  基线: {base_oid[:9]}")
+    print(f"  合入提交: {oid[:9]}  PR 末次提交: {head_oid[:9]}  基线: {base_oid[:9]}  合并前 master: {refs.master[:9]}")
     for l in landings:
         print(f"  [{l.action}] {l.path}（{l.detail}）")
     for p in skipped:
