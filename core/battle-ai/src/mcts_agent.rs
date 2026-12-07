@@ -2000,7 +2000,8 @@ mod tests {
     }
 
     /// 显示用入口的动作表必须完整（用户 2026-12-07 裁定「要完整」）：墙钟已经到期也把
-    /// 根层一次铺满，每个合法动作都在表里；选动作入口保持「至少铺 1 个、到期收手」。
+    /// 根层一次铺满，每个合法动作都在表里；铺满之后照样按钟收手（窗口已过 ⇒ 不加深，
+    /// 每个动作恰 1 次访问）；选动作入口保持「至少铺 1 个、到期收手」。
     #[test]
     fn display_variant_lays_the_whole_root_layer_even_after_the_deadline() {
         let state = multi_action_state();
@@ -2020,16 +2021,23 @@ mod tests {
             .search_with_stats_with_baseline(&state, 0)
             .expect("有合法动作");
         assert_eq!(stats.len(), 1, "选动作入口按钟收手");
+        assert!(
+            stats.values().all(|s| s.visits == 1),
+            "选动作入口铺 1 次后不加深"
+        );
 
-        // 显示用入口：根层铺满，表里是全部合法动作。
+        // 显示用入口：根层铺满，表里是全部合法动作；每个动作恰 1 次访问（铺满即到期，
+        // 不加深——「不看钟」只管铺满这一步）。
         let (stats, _) = agent
             .search_with_stats_for_display(&state, 0)
             .expect("有合法动作");
         assert_eq!(stats.len(), legal, "显示用入口的动作表必须完整");
-        assert!(
-            stats.values().all(|s| s.visits >= 1),
-            "每个动作至少 1 次访问"
-        );
+        for (action, s) in &stats {
+            assert_eq!(
+                s.visits, 1,
+                "窗口已过时显示用入口只铺根层、不加深，动作 {action:?} 的访问数应为 1"
+            );
+        }
     }
 
     /// 同 seed ⇒ 同展开序：打乱走搜索主 RNG，种子态仍可复现。
