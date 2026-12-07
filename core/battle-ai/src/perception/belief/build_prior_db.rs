@@ -159,7 +159,10 @@ impl BuildPriorDB {
             if shares.is_empty() {
                 continue;
             }
-            // 组合先验：确定性伪观测合成（独立伯努利近似联合——L1-019）
+            // 组合先验：确定性伪观测合成（独立伯努利近似联合——L1-019）。
+            // `| 1` 必须保留：这条随机流决定先验库的伪观测计数（由入库的使用率数据在加载时
+            // 合成）。`from_seed` 逐位保留种子后奇数种子的流不变；去掉 `| 1` 会让偶数哈希的
+            // 条目换流、先验库跟着变——RNG 修复不该波及先验数据。
             let seed = name
                 .bytes()
                 .fold(0u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32));

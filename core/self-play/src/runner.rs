@@ -259,6 +259,13 @@ pub fn default_type_resolver(attack_type: &str, defender_types: &[String]) -> f6
 }
 
 /// 每局独立确定性种子（splitmix64 终混；ADR-058 AD-3 复现契约的基础）。
+///
+/// 末尾的 `| 1` 必须保留：`SimpleRng::from_seed` 自 2026-12-07 起逐位保留种子，这里显式
+/// 取奇，是为了让**直接用它播种的路径**（组队采样、格子采集、纳什评估、教师标签等
+/// `from_seed(mix_seed(..))`）与修复前是同一条随机流——它们产出的数据因此仍可按原种子
+/// 复现。经 `MctsAgent::with_seed` 再派生的搜索流不在此列（派生值为偶数的已换流）。
+/// 去掉 `| 1` 会让上面这些直接路径的偶数种子换流，而换来的只是哈希后最低位的信息，
+/// 实际没有收益。
 pub fn mix_seed(base: u32, game_index: u64) -> u32 {
     let mut z = (base as u64) ^ game_index.wrapping_mul(0x9E37_79B9_7F4A_7C15);
     z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
@@ -1315,6 +1322,18 @@ mod tests {
         } else {
             // 引擎对空队未 panic 时至少保证无脏样本残留
             assert_eq!(rec.pending_len(), 0);
+        }
+    }
+
+    /// `mix_seed` 恒为奇数（理由见其文档）：`SimpleRng::from_seed` 逐位保留种子之后，
+    /// 奇数种子仍与修复前同流，所以直接 `from_seed(mix_seed(..))` 播种的路径产出的数据
+    /// 不因那次修复而换流。去掉末尾的 `| 1` 会让本用例失败——先确认要不要让这些数据换流。
+    #[test]
+    fn mix_seed_stays_odd_so_directly_seeded_paths_keep_their_stream() {
+        for base in [0u32, 1, 42, 0x9E37, 0xD0A1, u32::MAX] {
+            for index in [0u64, 1, 2, 977, 1_000_000, u64::MAX] {
+                assert_eq!(mix_seed(base, index) & 1, 1, "mix_seed({base}, {index}) 必须为奇数");
+            }
         }
     }
 
