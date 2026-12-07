@@ -54,6 +54,10 @@ impl SimpleRng {
     /// 不能用 `std::time::SystemTime`：wasm32-unknown-unknown 上调用即 panic
     /// （`time not implemented on this platform`），使 Web/WASM 的 MCTS 搜索整条链路崩溃
     /// （2026-09-14 修复；对齐本 crate Cargo.toml 既有 web-time 约定与 L1-015 平台差异治理）。
+    ///
+    /// 零保护走 [`Self::from_seed`]（混合值恰为 0 时换成固定非零状态）。2026-12-07 之前这里
+    /// 是 `mix | 1`：同一混合值的奇偶两个版本被压成同一个状态；现在混合值逐位进入状态。
+    /// 熵路径没有复现契约，这一变化不影响任何既有承诺。
     pub fn from_entropy() -> Self {
         use std::sync::atomic::Ordering;
         let t = web_time::SystemTime::now()
@@ -156,7 +160,8 @@ mod tests {
             assert_eq!(x, y, "种子 0 的替身状态是常量，必须可复现");
             zeros += usize::from(x == 0);
         }
-        assert_eq!(zeros, 0, "Xorshift32 全周期内不回到 0");
+        // 零状态是吸收态：只要出现一次 0，之后恒为 0。前 4096 步全非零即排除锁死。
+        assert_eq!(zeros, 0, "种子 0 的替身状态非零，前 4096 步不得回到吸收态 0");
         // 替身状态本身是一个普通种子：`from_seed(0)` 与 `from_seed(ZERO_SEED_STATE)` 同流。
         assert_eq!(SimpleRng::from_seed(0).state, ZERO_SEED_STATE);
         assert_eq!(SimpleRng::from_seed(0), SimpleRng::from_seed(ZERO_SEED_STATE));
