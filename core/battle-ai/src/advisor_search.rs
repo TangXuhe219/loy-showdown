@@ -44,17 +44,14 @@ pub const TREE_NODE_CAP_DEFAULT: usize = 8_000;
 const SEED_TAG_MY: u64 = 0x4D59_0000_0000_0001; // "MY"
 const SEED_TAG_ENEMY: u64 = 0x454E_0000_0000_0002; // "EN"
 
-/// 决策点种子 → 某一侧树的 32 位 RNG 种子。
+/// 决策点种子 → 某一侧树的 32 位 RNG 种子：高 32 位折进低 32 位后取低 32 位。
 ///
-/// `SimpleRng::from_seed` 会把最低位强制置 1（xorshift 零种子锁死）⇒ **只差最低一位的
-/// 两个种子会变成同一条随机流**（实测：决策点种子 460 与 461 派生后只差最低位，搜索结果
-/// 逐值相同）。这里把最低位折叠进第 16 位，保住这一位的信息，使相邻决策点不共享随机流。
+/// [`SimpleRng::from_seed`] 逐位保留种子（2026-12-07 起），所以只差一位的两个决策点种子
+/// 得到两条不同的随机流。在此之前 `from_seed` 丢弃最低位，这里要把最低位折叠进第 16 位
+/// 来规避（实测决策点种子 460 与 461 曾因此搜索结果逐值相同）。
 fn derive_seed(seed: u64, tag: u64) -> u32 {
     let mix = seed ^ tag.wrapping_mul(0x9E37_79B9_7F4A_7C15);
-    let mixed = mix ^ (mix >> 32);
-    let mut s = mixed as u32;
-    s ^= (s & 1) << 16;
-    s
+    (mix ^ (mix >> 32)) as u32
 }
 
 /// 作业进度快照（轻量：根层统计 + 计数；装配与审计都从它取）。
@@ -484,7 +481,7 @@ mod tests {
         assert_eq!(once.iterations(), split.iterations());
 
         // 不同种子 ⇒ 不同轨迹（夹具确有随机性）。特意取相邻种子 460 / 461：`from_seed`
-        // 丢弃最低位，派生函数必须把这一位折叠进去，否则相邻决策点共享同一条随机流。
+        // 逐位保留种子，只差一位的决策点也不共享随机流。
         let mut other = open_job(&state, 461);
         other.step(1000);
         let c = other.progress();
@@ -492,21 +489,31 @@ mod tests {
             c.my_stats.iter().zip(a.my_stats.iter()).any(|((_, x), (_, y))| x.visits != y.visits),
             "不同种子（含相邻种子）应产生不同的访问分布"
         );
+        assert!(
+            c.enemy_stats.iter().zip(a.enemy_stats.iter()).any(|((_, x), (_, y))| x.visits != y.visits),
+            "敌方树的随机流同样随决策点种子变化"
+        );
     }
 
-    /// 派生种子：只差最低位的两个决策点种子不得映射到同一个 RNG 种子；同侧同种子稳定；
+    /// 派生种子：只差最低位的两个决策点种子不得落到同一个 RNG 状态；同侧同种子稳定；
     /// 我方 / 敌方两条随机流互不相同。
     #[test]
     fn derived_seeds_do_not_collide_on_low_bit() {
         for base in [0u64, 1, 460, 461, u64::MAX - 1] {
             let s0 = derive_seed(base, SEED_TAG_MY);
             let s1 = derive_seed(base ^ 1, SEED_TAG_MY);
-            assert_ne!(s0 | 1, s1 | 1, "决策点种子 {base} 与 {} 的随机流不得相同", base ^ 1);
+            assert_ne!(s0, s1, "决策点种子 {base} 与 {} 的派生种子必须不同", base ^ 1);
+            assert_ne!(
+                SimpleRng::from_seed(s0),
+                SimpleRng::from_seed(s1),
+                "决策点种子 {base} 与 {} 的随机流不得相同",
+                base ^ 1
+            );
             assert_eq!(derive_seed(base, SEED_TAG_MY), s0, "派生必须稳定");
         }
         assert_ne!(
-            derive_seed(460, SEED_TAG_MY),
-            derive_seed(460, SEED_TAG_ENEMY),
+            SimpleRng::from_seed(derive_seed(460, SEED_TAG_MY)),
+            SimpleRng::from_seed(derive_seed(460, SEED_TAG_ENEMY)),
             "我方 / 敌方随机流必须独立"
         );
     }
