@@ -43,6 +43,8 @@ interface FakeWindow {
 
 /** 经桩记录到的 Rust 命令调用。 */
 let calls: Array<{ cmd: string; args: unknown }> = [];
+/** 本用例里 Rust 档位写入被调用的次数（防回传循环的上限，见 resetAll 里的桩）。 */
+let setInvokeCount = 0;
 /** Rust 侧 `assistant_mode.json` 里的档位；null = 没选过。 */
 let hostRecord: string | null = null;
 /** 模拟无 Tauri / 命令不可用。 */
@@ -65,6 +67,7 @@ function makeStorage(store: Map<string, string>): Storage {
 
 function resetAll(): void {
   calls = [];
+  setInvokeCount = 0;
   hostRecord = null;
   invokeFails = false;
   emitted = [];
@@ -79,6 +82,10 @@ function resetAll(): void {
     calls.push({ cmd, args });
     if (cmd === 'assistant_advisor_mode_get') return hostRecord;
     if (cmd === 'assistant_advisor_mode_set') {
+      setInvokeCount += 1;
+      // 时序模式下事件当场投递、不经过 pump 的上限：写入调用一直增加 = 出现了回传循环，在这里掐断，
+      // 让用例以「多出来的写入调用」判失败，而不是微任务一直排下去卡死
+      if (setInvokeCount > 50) throw new Error(`档位写入调用未收敛（已 ${setInvokeCount} 次）：疑似「广播 → 镜像 → 转交」循环`);
       hostRecord = (args as { mode: string }).mode;
       // 与 Rust 一致：落盘之后广播给全部窗口（发起的那个窗也收）
       emitEvent(EV_MODE, { mode: hostRecord });
