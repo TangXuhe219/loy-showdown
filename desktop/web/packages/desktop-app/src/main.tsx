@@ -55,6 +55,13 @@ import App from './App';
 const root = document.getElementById('root');
 if (!root) throw new Error('Root element not found');
 
+// #75：军师档位桥接（窗口级，一次装好）：本窗里任何组件调 writeAdvisorMode 都转交 Rust 落盘 + 广播；
+// 持续镜像 Rust 广播（浮窗里的快捷切换也回到本窗）；Rust 侧还没记录、而本窗 localStorage 里有显式选择
+// ⇒ 替用户交上去（升级后已有选择不丢）；并裁决浮窗报来的旧选择。
+// 放在模块顶层、不等持久化初始化：转交写入全靠它，晚装一会儿 = 那段时间里的切档进不了 Rust，
+// 之后还会被「以 Rust 为准」改回去。它只读写 localStorage 与两条 Rust 命令，不依赖初始化。不阻塞渲染。
+void installAdvisorModeBridge('main');
+
 // W11 J5：队伍迁移与助手播种并联（网关配置已固定，无需初始化）。
 // 批9C-2：initAssistantPersistence 加入 render 门（内部链尾调 syncAssistantConfigToRust，
 // 原顶层 fire 与播种的竞态见上方 import 注释）。
@@ -71,10 +78,6 @@ void Promise.all([initTeamPersistence(), initAssistantPersistence()]).finally(()
   // 开发者模式（ADR-323）按账号角色单独下发，离线一律关闭。
   startAssistantBackgroundServices();
   startDevGate();
-  // #75：军师档位桥接（窗口级，一次装好）：本窗里任何组件调 writeAdvisorMode 都转交 Rust 落盘 + 广播；
-  // 持续镜像 Rust 广播（浮窗里的快捷切换也回到本窗）；Rust 侧还没记录、而本窗 localStorage 里有显式选择
-  // ⇒ 替用户交上去（升级后已有选择不丢）；并裁决浮窗报来的旧选择。不阻塞渲染。
-  void installAdvisorModeBridge('main');
   createRoot(root).render(
     // W19/Q2（2026-09-09）：恢复 StrictMode（双开回归通过，带两条前置）。
     // 历史：W4 关闭是因为开发态 effect 双调用让对局 WS 连两断一，命中当时 referee 的

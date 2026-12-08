@@ -569,6 +569,11 @@ const toRel = (root: string, file: string): string =>
 test('接线：主窗入口与浮窗根各装一次桥接（窗口级：不挑组件）', () => {
   const main = read('main.tsx');
   assert.match(main, /installAdvisorModeBridge\('main'\)/);
+  // 必须在持久化初始化之前就装好：转交写入全靠它，晚装一会儿 = 那段时间里的切档进不了 Rust，
+  // 之后还会被「以 Rust 为准」改回去
+  const bridgeAt = main.indexOf("installAdvisorModeBridge('main')");
+  const persistenceAt = main.indexOf('void Promise.all([initTeamPersistence()');
+  assert.ok(bridgeAt > 0 && persistenceAt > bridgeAt, '主窗桥接在模块顶层、早于持久化初始化');
   assert.equal(main.includes('subscribeAdvisorMode('), false, '主窗入口不再单独订阅（桥接里已含）');
   const root = read('overlay/OverlayRoot.tsx');
   assert.match(root, /installAdvisorModeBridge\('overlay'/);
