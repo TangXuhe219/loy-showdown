@@ -773,6 +773,15 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--pr", type=int, help="公开仓 PR 号（须已合入）")
     ap.add_argument("--dry-run", action="store_true", help="只打印计划，不改任何东西")
     ap.add_argument("--force", action="store_true", help="目标文件有未提交改动也强行落地（慎用）")
+    ap.add_argument(
+        "--skip-paths",
+        default="",
+        help=(
+            "逗号分隔的路径：从回灌中排除并大声留痕（PROTECT 的人工协调出口，"
+            "2026-12-09 #80 首用：core/Cargo.lock 为生成物，私有侧由 cargo 重建）。"
+            "只能跳 PROTECT 命中项；跳别的路径无效（域外本来就跳，STRIP 仍中止）。"
+        ),
+    )
     ap.add_argument("--selftest", action="store_true", help="在临时仓自测落地逻辑（不碰本仓）")
     args = ap.parse_args(argv)
     # Windows 控制台/管道默认 GBK：PR 标题里的 emoji 等编不了的字符只替换显示，不让打印中断流程；
@@ -817,16 +826,24 @@ def main(argv: list[str]) -> int:
         )
 
     # ── 2. 分类：域内 / 域外 / 拦截 ──
+    manual_skips = [s.strip() for s in args.skip_paths.split(",") if s.strip()]
     in_domain: list[str] = []
     skipped: list[str] = []
+    protect_skipped: list[str] = []
     for p in changed:
         if not in_l1_domain(p):
             skipped.append(p)
             continue
         if p in sync_public.PROTECT:
+            if p in manual_skips:
+                # 人工协调出口（2026-12-09 #80 首用）：跳过 PROTECT 命中项并大声留痕——
+                # 调用方承诺私有侧自行处理（如 Cargo.lock 由 cargo 重建，不回放公开副本）。
+                protect_skipped.append(p)
+                continue
             die(
                 f"{p} 命中 PROTECT（公开面是 Stub / 公开专属副本，私有仓是真实现）。\n"
-                f"       L2 接口变更须人工协调（OWNERSHIP §4.2 契约先行），不自动回灌。"
+                f"       L2 接口变更须人工协调（OWNERSHIP §4.2 契约先行），不自动回灌。\n"
+                f"       生成物类路径可显式 --skip-paths {p} 排除（留痕 + 私有侧自行重建）。"
             )
         if sync_public.stripped(p):
             die(
@@ -834,6 +851,9 @@ def main(argv: list[str]) -> int:
                 f"       若确需改动，走私有仓流程并人工核对公开侧契约。"
             )
         in_domain.append(p)
+    for p in manual_skips:
+        if p not in protect_skipped:
+            print(f"[warn] --skip-paths {p} 不在本次回灌的 PROTECT 命中清单里，未起作用")
     if not in_domain:
         print("[ok] 无同步域改动（全部为公开仓自维护域），无需回灌")
         return 0
@@ -884,6 +904,8 @@ def main(argv: list[str]) -> int:
         print(f"  [{l.action}] {l.path}（{l.detail}）")
     for p in skipped:
         print(f"  [skip]     {p}（公开仓自维护域）")
+    for p in protect_skipped:
+        print(f"  [PROTECT-skip] {p}（人工协调出口：公开副本不回放，私有侧自行处理/重建）")
     blocked = [l for l in landings if l.action in BLOCKING]
     if blocked:
         print(
