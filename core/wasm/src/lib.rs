@@ -2886,6 +2886,13 @@ pub(crate) mod battle_session {
     /// 同步阻塞计算（`analyze` 路径）只保留给测试与回放工具；FFI（Android）在 P4
     /// 换作业宿主前仍走同步路径，不受本函数影响。
     pub fn advice() -> Option<String> {
+        // 0) 停发判据先行（复核 #82 [high]，2026-12-09）：终局 ⇒ None、技能面硬闸 ⇒
+        //    停发载荷——**即使有在途作业也必须拦**（作业快照是开作业时刻的旧状态，
+        //    winner / 技能面翻转不进作业；不先拦就会把作废建议当 'ok' 供给）。轻量检查
+        //    （引用判据，不克隆状态）。
+        if let Some(done) = advice_done_check() {
+            return done;
+        }
         // 1) 当前会话有在途作业 ⇒ 读作业（不碰会话、零状态克隆）。
         if let Some(json) = advice_from_job_cache() {
             return Some(json);
@@ -2902,6 +2909,20 @@ pub(crate) mod battle_session {
                 Some(search_pending_payload(&state, &enemy_model, &ai_grade, reveals))
             }
         }
+    }
+
+    /// 停发判据的轻量检查（不克隆状态）：终局 ⇒ `Some(None)`；技能面硬闸 ⇒
+    /// `Some(停发载荷)`；未触发 ⇒ `None`。与 [`advice_snapshot_in`] 的 Done 分支同一
+    /// 判据，但只借用引用——供 [`advice`] 在读作业缓存**之前**先拦（复核 #82 [high]：
+    /// 作业快照是开作业时刻的旧状态，终局 / 技能面翻转不进作业，不先拦会把作废建议
+    /// 当 'ok' 供给）。
+    fn advice_done_check() -> Option<Option<String>> {
+        let guard = session().lock().ok()?;
+        let sess = guard.as_ref()?;
+        if sess.state.winner.is_some() {
+            return Some(None);
+        }
+        boundary_common::advisor::skill_face_uncalibrated_payload(&sess.state).map(Some)
     }
 
     /// 「推演中」载荷：对空进度走与有作业时**同一条装配路径**（[`assemble`] 对 0 样本
@@ -3111,7 +3132,12 @@ pub(crate) mod battle_session {
             advice_snapshot_in(sess)
         };
         match out {
-            AdviceSnapshot::Done(payload) => (0, payload),
+            AdviceSnapshot::Done(payload) => {
+                // 复核 #82 [high]：终局 / 硬闸时旧作业不再有意义——清槽，防止读路径
+                // 继续供给旧装配（不清槽时旧作业会一直喂 `advice()` 直到 start/end 清表）。
+                let _ = advisor_jobs_clear();
+                (0, payload)
+            }
             AdviceSnapshot::Ready(state, enemy_model, ai_grade, reveals) => {
                 let seed = battle_ai::decision_seed(&state);
                 let job =
@@ -8891,6 +8917,104 @@ mod tests {
         padded.push(0x00);
         assert!(battle_session::advisor_job_start_from_snapshot(&padded).is_none());
 
+        let _ = battle_session::end();
+    }
+
+    /// 复核 #82 [high] 回归：**停发判据先于作业缓存**。作业快照是开作业时刻的旧状态，
+    /// 终局 / 技能面硬闸翻转不进作业——`advice()` 若先读作业缓存，会把作废建议当
+    /// 'ok' 供给。两条翻转都在「作业在途」时触发：① 终局 ⇒ 立即 None；② 技能面翻
+    /// assumed ⇒ 停发载荷（reason=skill_face_uncalibrated）。另验：终局后 `start` 的
+    /// Done 分支清槽（旧作业 id 失效，不再喂后续读）。
+    #[test]
+    fn advice_stop_criteria_override_open_job() {
+        let _guard = test_session_lock();
+        // 敌方 hp 10 / 我方 200 威力 ⇒ 一击终局；敌方技能 0 威力状态技 ⇒ 不会反杀。
+        let json = r#"{
+            "my": {"pets": [{
+                "name": "迪莫A", "types": ["light"], "hp": 150,
+                "skills": [
+                    {"name": "光之冲击", "power": 200, "type": "light", "category": "magical", "energy_cost": 5},
+                    {"name": "聚能", "power": 0, "type": "normal", "category": "status", "energy_cost": 0}
+                ]
+            }]},
+            "enemy": {"pets": [{
+                "name": "水灵C", "types": ["water"], "hp": 10,
+                "skills": [{"name": "水幕", "power": 0, "type": "water", "category": "status", "energy_cost": 2}]
+            }]}
+        }"#;
+        let _ = battle_session::end();
+        battle_session::start(json, "Standard", None).expect("开局成功");
+        let started: serde_json::Value = serde_json::from_str(&crate::advisor_job_start()).unwrap();
+        let job_id = u32::try_from(started["job_id"].as_u64().unwrap_or(0)).unwrap();
+        assert!(job_id > 0, "正常局面应能开作业: {started}");
+        let _ = battle_session::advisor_job_step(job_id, 30);
+        let advice_running: serde_json::Value =
+            serde_json::from_str(&battle_session::advice().expect("作业在途：正常供给")).unwrap();
+        assert!(
+            advice_running["my_recommendation"]["root_visits"]
+                .as_u64()
+                .unwrap_or(0)
+                > 0,
+            "前置：作业确有读数 {advice_running}"
+        );
+
+        // ① 终局：一击致胜。作业仍在表里（progress 可读），但 advice() 必须立即转 None。
+        let step_out = crate::battle_step(r#"{"type":"use_skill","skill_index":0}"#)
+            .expect("回合可执行");
+        let finished = serde_json::from_str::<serde_json::Value>(&step_out)
+            .map(|v| v["finished"] == serde_json::json!(true))
+            .unwrap_or(false);
+        assert!(finished, "夹具须一击终局（否则测试自身失效）: {step_out}");
+        assert!(
+            battle_session::advisor_job_progress(job_id).is_some(),
+            "前置：终局瞬间作业仍在表里（清槽靠下一次 start / end）"
+        );
+        assert!(
+            battle_session::advice().is_none(),
+            "终局 ⇒ None——在途作业不得继续供给作废建议"
+        );
+        // 读后在场断言（复核窄确认 low-a）：拦截必须来自读路径判据而不是「读顺手清表」
+        // ——advice() 之后作业仍在表里，清槽只属于下一次 start / end。
+        assert!(
+            battle_session::advisor_job_progress(job_id).is_some(),
+            "读路径拦截不得顺手清表（清槽属于 start 的 Done 分支 / end）"
+        );
+        // 终局后 start：Done 分支清槽 ⇒ 旧作业 id 失效（不再喂后续读）。
+        let after: serde_json::Value = serde_json::from_str(&crate::advisor_job_start()).unwrap();
+        assert_eq!(after["job_id"], 0, "终局后开不了新作业: {after}");
+        assert!(
+            battle_session::advisor_job_progress(job_id).is_none(),
+            "start 的 Done 分支须清槽（复核 #82 [high] 配套）"
+        );
+        let _ = battle_session::end();
+
+        // ② 技能面硬闸：会话仍活、作业在途，出战宠技能面经 upsert 翻成 assumed ⇒
+        //    advice() 必须给停发载荷（而不是作业装配）。
+        battle_session::start(json, "Standard", None).expect("第二局开局成功");
+        let started2: serde_json::Value = serde_json::from_str(&crate::advisor_job_start()).unwrap();
+        let job2 = u32::try_from(started2["job_id"].as_u64().unwrap_or(0)).unwrap();
+        assert!(job2 > 0);
+        let _ = battle_session::advisor_job_step(job2, 30);
+        let flipped = crate::upsert_side_pet(
+            0,
+            0,
+            r#"{ "name": "迪莫A", "types": ["light"], "hp": 150,
+                 "skills": [
+                    {"name": "光之冲击", "power": 200, "type": "light", "category": "magical", "energy_cost": 5},
+                    {"name": "聚能", "power": 0, "type": "normal", "category": "status", "energy_cost": 0}
+                 ],
+                 "skill_face_source": "assumed" }"#,
+        );
+        assert!(flipped.is_some(), "技能面翻转（assumed）应可注入");
+        // 在场前置（复核窄确认 low-b）：拦截判据作用于「作业在场」的读——upsert 不清表。
+        assert!(
+            battle_session::advisor_job_progress(job2).is_some(),
+            "前置：硬闸读数时作业仍在表里（upsert 不清作业表）"
+        );
+        let gated: serde_json::Value =
+            serde_json::from_str(&battle_session::advice().expect("硬闸停发载荷不是 None")).unwrap();
+        assert_eq!(gated["state"], "unavailable", "停发载荷: {gated}");
+        assert_eq!(gated["reason"], "skill_face_uncalibrated", "{gated}");
         let _ = battle_session::end();
     }
 

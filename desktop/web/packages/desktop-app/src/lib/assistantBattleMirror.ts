@@ -6882,6 +6882,13 @@ function openAdvisorJobForDecisionPoint(): void {
     stopAdvisorPump(true);
     return;
   }
+  // 复核 #82 [medium]：停泵要「粘」——观战/降级期间局面推进照样发 opened/superseded
+  // 事件，无条件开泵会让搜索在停发窗口复活（白算 + 双树长到 1500 节点，与
+  // 「观战局停算军师」政策冲突）。可用性回 ok 时 availability 事件自然重开。
+  if ((decisionPoint?.availability ?? 'ok') !== 'ok') {
+    stopAdvisorPump(true);
+    return;
+  }
   const key = advisorJobFpKeyOf(decisionPoint);
   if (!key) {
     stopAdvisorPump(true);
