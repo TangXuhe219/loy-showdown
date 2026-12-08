@@ -7,6 +7,10 @@
  * 里是已注册的事件监听；`globalThis.__PANEL_REPLAY_EMITS` 收集前端发出的事件。桩里 emit 不投递，
  * 由本文件的 pump() 按真实语义投递（Rust 的 set 会广播到全部窗口，前端 emit 也是广播）。
  *
+ * 时序模式（握手用例用）：realtime(true) 之后事件发出即投递、不排队；gate(事件名) 给「该事件的监听登记」
+ * 挂一道闸，release() 之后才登记——用来构造「对端的监听还没登记完时我已经发过一次」这类交错，
+ * 钉住「先挂好监听、再发」这个握手支点（桩默认同步登记，不这样构造的话把它删了测试照样绿）。
+ *
  * 两个窗口怎么模拟：主窗与浮窗各有一份 localStorage、一个 window（EventTarget）、一张监听表；桥接模块
  * 按窗口各加载一份实例（import 带 query），操作某个窗口之前先把它的存储 / window / 监听表切到全局——
  * 与真实环境一致：每个窗口只看得见自己的存储。
@@ -16,6 +20,7 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -64,8 +69,11 @@ function resetAll(): void {
   invokeFails = false;
   emitted = [];
   windows = [];
+  active = null;
   const globals = globalThis as unknown as Record<string, unknown>;
   globals.__PANEL_REPLAY_EMITS = emitted;
+  globals.__PANEL_REPLAY_EMIT_NOW = undefined;
+  globals.__PANEL_REPLAY_LISTEN_GATES = undefined;
   globals.__PANEL_REPLAY_INVOKE = (async (cmd: string, args: unknown): Promise<unknown> => {
     if (invokeFails) throw new Error('no tauri');
     calls.push({ cmd, args });
@@ -73,11 +81,36 @@ function resetAll(): void {
     if (cmd === 'assistant_advisor_mode_set') {
       hostRecord = (args as { mode: string }).mode;
       // 与 Rust 一致：落盘之后广播给全部窗口（发起的那个窗也收）
-      emitted.push({ event: EV_MODE, payload: { mode: hostRecord } });
+      emitEvent(EV_MODE, { mode: hostRecord });
       return hostRecord;
     }
     throw new Error(`unexpected invoke: ${cmd}`);
   });
+}
+
+/** 发出一个事件：时序模式下当场投递，否则进队列等 pump()。 */
+function emitEvent(event: string, payload: unknown): void {
+  const globals = globalThis as unknown as Record<string, unknown>;
+  if (typeof globals.__PANEL_REPLAY_EMIT_NOW === 'function') deliver(event, payload);
+  else emitted.push({ event, payload });
+}
+
+/** 时序模式开关：开了之后前端 emit（桩）当场投递到各窗已登记的监听。 */
+function realtime(on: boolean): void {
+  const globals = globalThis as unknown as Record<string, unknown>;
+  globals.__PANEL_REPLAY_EMIT_NOW = on ? emitEvent : undefined;
+  globals.__PANEL_REPLAY_LISTEN_GATES = on ? {} : undefined;
+}
+
+/** 给「某个事件的监听登记」挂一道闸；release() 之后才登记。 */
+function gate(event: string): { release: () => void } {
+  let release!: () => void;
+  const opened = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const globals = globalThis as unknown as Record<string, Record<string, () => Promise<void>>>;
+  (globals.__PANEL_REPLAY_LISTEN_GATES ??= {})[event] = () => opened;
+  return { release };
 }
 
 function addWindow(name: string, init: Record<string, string> = {}): FakeWindow {
@@ -91,33 +124,51 @@ function addWindow(name: string, init: Record<string, string> = {}): FakeWindow 
   return w;
 }
 
-/** 切到某个窗口的上下文：之后读到的是它的存储，新注册的监听进它的监听表。 */
-function activate(w: FakeWindow): void {
+/**
+ * 「当前是哪个窗口」跟着异步上下文走（AsyncLocalStorage）：某个窗口的桥接安装、它发出的事件被处理、它触发的
+ * 命令返回之后的续体，读到的都是它自己的存储——与真实环境一致（每个窗口是独立的 JS 环境），两个窗口的安装
+ * 交错进行时也不会串。不在任何窗口上下文里的调用退到最后一次 activate() 的那个窗口。
+ */
+const context = new AsyncLocalStorage<FakeWindow>();
+let active: FakeWindow | null = null;
+const current = (): FakeWindow => context.getStore() ?? active!;
+const inWindow = <T>(w: FakeWindow, fn: () => T): T => context.run(w, fn);
+
+function installGlobals(): void {
   const globals = globalThis as unknown as Record<string, unknown>;
-  Object.defineProperty(globalThis, 'localStorage', {
-    value: makeStorage(w.store),
+  Object.defineProperty(globals, 'localStorage', {
     configurable: true,
-    writable: true,
+    get: () => makeStorage(current().store),
   });
   // Node 自带 EventTarget / CustomEvent：拿 EventTarget 顶替 window
-  Object.defineProperty(globalThis, 'window', { value: w.target, configurable: true, writable: true });
-  globals.__PANEL_REPLAY_LISTENERS = w.listeners;
+  Object.defineProperty(globals, 'window', { configurable: true, get: () => current().target });
+  Object.defineProperty(globals, '__PANEL_REPLAY_LISTENERS', {
+    configurable: true,
+    get: () => current().listeners,
+  });
+}
+installGlobals();
+
+/** 把某个窗口设成「不在窗口上下文里的调用」的缺省窗口（单窗用例用）。 */
+function activate(w: FakeWindow): void {
+  active = w;
 }
 
 /** 等监听注册（桩里是微任务）与桥接里的 await 链跑完。 */
 const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
 /**
- * 把一个事件按广播语义投递：每个窗口用它自己的存储 / 监听表收。
- * 没有监听这个事件的窗口不切换上下文——异步续体读存储时，当前窗口必须就是它的监听方所属的窗口。
+ * 把一个事件按广播语义投递：每个窗口在它自己的上下文里、用它自己的存储 / 监听表收。
+ * 没有监听这个事件的窗口不参与。
  */
 function deliver(event: string, payload: unknown): void {
   const snapshots = windows
     .map((w) => ({ w, handlers: [...(w.listeners.get(event) ?? [])] }))
     .filter((entry) => entry.handlers.length > 0);
   for (const { w, handlers } of snapshots) {
-    activate(w);
-    for (const handler of handlers) void handler({ payload });
+    inWindow(w, () => {
+      for (const handler of handlers) void handler({ payload });
+    });
   }
 }
 
@@ -157,17 +208,23 @@ async function loadCore(): Promise<typeof import('@web/core/advisorMode')> {
   return import('@web/core/advisorMode');
 }
 
-/** 给窗口装桥接（每个窗口一份模块实例）。 */
-async function installBridge(w: FakeWindow, role: Role): Promise<void> {
+type BridgeOptions = typeof import('../src/lib/advisorModeHost.ts').AdvisorModeBridgeOptions;
+
+/**
+ * 给窗口装桥接（每个窗口一份模块实例）。浮窗一侧缺省当作主浮窗面板（会报旧选择）；
+ * 卡片 HUD / 技能池 / 野怪卡小窗用 `{ reportsLegacyChoice: false }`。
+ */
+async function installBridge(w: FakeWindow, role: Role, options: BridgeOptions = {}): Promise<void> {
   activate(w);
   const host = await loadHost(w.name);
-  await host.installAdvisorModeBridge(role);
+  await inWindow(w, () => host.installAdvisorModeBridge(role, { reportsLegacyChoice: role === 'overlay', ...options }));
 }
 
 /** 在某个窗口里模拟用户切档（走真实的 writeAdvisorMode）。 */
 async function userPicks(w: FakeWindow, mode: 'local' | 'explain' | 'deep'): Promise<void> {
   activate(w);
-  (await loadCore()).writeAdvisorMode(mode);
+  const core = await loadCore();
+  inWindow(w, () => core.writeAdvisorMode(mode));
 }
 
 // ── 纯判定 ──
@@ -551,6 +608,67 @@ test('从没选过的用户：两窗轮流启动都不落记录，缺省规则�
   }
 });
 
+// ── 握手时序：钉住「先挂好监听、再发」（时序模式：事件发出即投递，监听登记可挂闸） ──
+
+test('握手时序 ①：主窗的「应答」监听还没登记完时浮窗已经上报过一次（落空）⇒ 主窗登记完再问一句，仍能收到', async () => {
+  resetAll();
+  realtime(true);
+  const main = addWindow('hs-main-gated');
+  const overlay = addWindow('hs-main-gated-overlay', { [MODE_KEY]: 'deep' });
+  const mainGate = gate(EV_REPORT);
+  const mainInstalling = installBridge(main, 'main'); // 停在「应答」监听的闸前
+  await settle();
+  await installBridge(overlay, 'overlay'); // 浮窗装完：主动上报当场发出，主窗的应答监听还没登记 ⇒ 落空
+  assert.equal(hostRecord, null);
+  mainGate.release();
+  await mainInstalling;
+  await settle();
+  await settle();
+  assert.equal(hostRecord, 'deep');
+  assert.equal(stateOf(main).mode, 'deep');
+});
+
+test('握手时序 ②：主窗开始问的时候浮窗的「询问」监听还没登记（这一问落空）⇒ 浮窗登记完后的主动上报补上', async () => {
+  resetAll();
+  realtime(true);
+  const main = addWindow('hs-overlay-gated-main');
+  const overlay = addWindow('hs-overlay-gated-overlay', { [MODE_KEY]: 'deep' });
+  const mainGate = gate(EV_REPORT);
+  const overlayGate = gate(EV_REQUEST);
+  const mainInstalling = installBridge(main, 'main');
+  await settle(); // 主窗停在「应答」监听的闸前
+  const overlayInstalling = installBridge(overlay, 'overlay');
+  await settle(); // 浮窗停在「询问」监听的闸前
+  mainGate.release(); // 主窗登记完 ⇒ 发出询问；浮窗的询问监听还没登记 ⇒ 落空
+  await mainInstalling;
+  assert.equal(hostRecord, null);
+  overlayGate.release(); // 浮窗登记完 ⇒ 主动上报
+  await overlayInstalling;
+  await settle();
+  await settle();
+  assert.equal(hostRecord, 'deep');
+  assert.equal(stateOf(main).mode, 'deep');
+});
+
+test('只有主浮窗面板上报旧选择：卡片 HUD / 技能池 / 野怪卡小窗里存的是镜像，不上报、也不采用', async () => {
+  resetAll();
+  realtime(true);
+  const main = addWindow('reporter-main');
+  await installBridge(main, 'main');
+  const sidePanel = addWindow('reporter-side', { [MODE_KEY]: 'deep' });
+  await installBridge(sidePanel, 'overlay', { reportsLegacyChoice: false });
+  await settle();
+  assert.equal(hostRecord, null, '非主面板的存量值不该被采用');
+  assert.equal(stateOf(sidePanel).mode, 'deep', '它自己的存储原样保留，等 Rust 有记录时再镜像');
+
+  const mainPanel = addWindow('reporter-panel', { [MODE_KEY]: 'explain' });
+  await installBridge(mainPanel, 'overlay');
+  await settle();
+  await settle();
+  assert.equal(hostRecord, 'explain');
+  assert.equal(stateOf(main).mode, 'explain');
+});
+
 // ── 接线与收口（扫源码） ──
 
 const SRC_DIR = fileURLToPath(new URL('../src/', import.meta.url));
@@ -577,6 +695,11 @@ test('接线：主窗入口与浮窗根各装一次桥接（窗口级：不挑�
   assert.equal(main.includes('subscribeAdvisorMode('), false, '主窗入口不再单独订阅（桥接里已含）');
   const root = read('overlay/OverlayRoot.tsx');
   assert.match(root, /installAdvisorModeBridge\('overlay'/);
+  // 旧选择只有主浮窗面板上报：卡片 HUD / 技能池 / 野怪卡小窗被排除在外
+  assert.match(
+    root,
+    /const reportsLegacyChoice = panel !== 'hud' && panel !== 'skillpool' && panel !== 'wildcard';/,
+  );
   assert.equal(root.includes('syncAdvisorModeFromHost('), false, '浮窗根不再单独同步（桥接里已含）');
 });
 

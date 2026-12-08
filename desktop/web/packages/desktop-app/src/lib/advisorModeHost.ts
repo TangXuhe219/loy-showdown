@@ -22,10 +22,12 @@
  *   迁移）。浮窗从不上传：它那份存储里可能只有旧版本快捷开关留下的值，要不要采用由主窗裁决（见下）。
  * - **旧版本留在浮窗存储里的选择**：升级前浮窗里的「深度」开关只写浮窗自己的存储。升级后如果主窗也没
  *   选过、Rust 也没有记录，就没有人迁移它 ⇒ 设置页显示「纯本地 · 零上传」，浮窗却仍按旧选择在跑。
- *   所以浮窗把本窗的显式选择报给主窗（`EV_ASSISTANT_ADVISOR_LEGACY_REPORT`），主窗统一裁决
- *   （`adoptReportedAdvisorMode`）：Rust 已有记录 ⇒ 不动；主窗自己有显式选择 ⇒ 上传主窗的（设置页里
- *   选的优先于浮窗里点的）；否则采用浮窗报上来的。两处都没有 ⇒ 什么都不发生。两个方向各发一次、
- *   都是先挂好监听再发（握手），所以不论主窗和浮窗谁先启动，至少一条能送达。
+ *   所以主浮窗面板把本窗的显式选择报给主窗（`EV_ASSISTANT_ADVISOR_LEGACY_REPORT`），主窗统一裁决
+ *   （`adoptReportedAdvisorMode`）：Rust 已有记录 ⇒ 不动；主窗自己有显式选择 ⇒ 上传主窗的（主窗存储里的
+ *   选择优先于浮窗报上来的——设置页和自对战页快捷开关写的都算主窗的）；否则采用浮窗报上来的。两处都
+ *   没有 ⇒ 什么都不发生。**只有主浮窗面板上报**（`reportsLegacyChoice`）：用户只可能在它里面切档；卡片
+ *   HUD / 技能池 / 野怪卡小窗里存的是镜像，让它们也上报只会多出「各窗存量不一致时谁先到采用谁」。
+ *   两个方向各发一次、都是先挂好监听再发（握手），所以不论主窗和浮窗谁先启动，至少一条能送达。
  * - `subscribeAdvisorMode(handler)`：订阅 Rust 广播；收到后先镜像到本窗 localStorage 再回调。
  *   调用方应**先订阅、再 `syncAdvisorModeFromHost`**：拉取时 Rust 还没记录、随后别的窗才上传的情形，
  *   靠这条订阅补上，不会漏（`installAdvisorModeBridge` 已按这个顺序做）。取消函数在订阅尚未就绪时
@@ -142,7 +144,7 @@ export function subscribeAdvisorMode(handler?: (mode: AdvisorMode) => void): () 
 /**
  * 把本窗里对 `writeAdvisorMode` 的调用转交 Rust（落盘 + 广播给全部窗口）。只认三档之一的载荷。
  * 写入方已经先写了本窗 localStorage，本窗的同步读点立即生效。Rust 写入失败（例如存储只读）时，这次
- * 选择只在本次运行内有效——重启后各窗以 Rust 记录为准（没有记录就回到缺省规则）。
+ * 选择只维持到下一次同步——再进一次设置页、或重启，都会回到 Rust 的记录（没有记录就回到缺省规则）。
  */
 export function forwardAdvisorModeWrites(): () => void {
   const onWritten = (e: Event) => {
@@ -186,6 +188,12 @@ export interface AdvisorModeBridgeOptions {
   onMirrored?: (mode: AdvisorMode) => void;
   /** 挂载时与 Rust 对齐之后回调（审计 / 诊断用），参数是对齐后本窗实际生效的档位。 */
   onSynced?: (mode: AdvisorMode) => void;
+  /**
+   * 本窗是否上报「旧版本留在本窗存储里的显式选择」（只对浮窗一侧有意义，缺省不上报）。
+   * 只有主浮窗面板该传 true：用户只可能在它里面切档；其余浮窗族窗口（卡片 HUD / 技能池 / 野怪卡小窗）
+   * 里存的是镜像，上报只会多出「各窗存量不一致时谁先到采用谁」。
+   */
+  reportsLegacyChoice?: boolean;
 }
 
 /**
@@ -217,12 +225,14 @@ export async function installAdvisorModeBridge(
     void emit(EV_ASSISTANT_ADVISOR_LEGACY_REQUEST).catch(() => {});
     await syncAdvisorModeFromHost('main');
   } else {
-    const requests = subscribeEvent<Record<string, never>>(EV_ASSISTANT_ADVISOR_LEGACY_REQUEST, () => {
+    if (options.reportsLegacyChoice === true) {
+      const requests = subscribeEvent<Record<string, never>>(EV_ASSISTANT_ADVISOR_LEGACY_REQUEST, () => {
+        reportOwnExplicitChoice();
+      });
+      disposers.push(requests.dispose);
+      await requests.ready;
       reportOwnExplicitChoice();
-    });
-    disposers.push(requests.dispose);
-    await requests.ready;
-    reportOwnExplicitChoice();
+    }
     await syncAdvisorModeFromHost('overlay');
   }
   options.onSynced?.(readAdvisorMode());
