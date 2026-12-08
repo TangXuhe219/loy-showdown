@@ -8,7 +8,9 @@
 //! `BattleState` / `EnemyModel` 含 `HashMap` / `HashSet`，serde 按迭代序序列化，而
 //! 迭代序跨实例随机 ⇒ 同一份快照两次编码的字节序可以不同。据此验收改为三条可判的：
 //! ① `state_fingerprint` 相等（该函数已对 map 排序，本身与迭代序无关）；② 决策点种子
-//! 相等（`decision_seed` 只依赖状态）；③ **作业级等价**——两侧各开作业、同种子推进相同
+//! 相等——注意 ② 与 ① **同源**（`decision_seed` 即指纹十六进制的重解析，
+//! `battle_advisor.rs`），保留作显式检查点、不构成独立覆盖；③ **作业级等价**——两侧
+//! 各开作业、同种子推进相同
 //! 迭代数，进度逐字段相等（这才直接影响「Worker 与主线程结果一致」，也顺带检验搜索
 //! 路径不依赖 map 迭代序）。传输侧的字节序差异无害：每次编码自洽，解码按长度+键值读。
 //!
@@ -159,6 +161,23 @@ mod tests {
             BuffEntry::permanent(1),
         );
         state.sides[0].pets[0].buffs = my_buffs;
+        // permanent_buffs / permanent_debuffs 与 buffs 同型、同被 effective_stats 聚合
+        // （pet_battle_state.rs「遍历 buffs + permanent_buffs + permanent_debuffs」），
+        // 且不在 state_fingerprint 投影内——必须与 buffs 同规格覆盖（复核二轮 2026-12-08）。
+        state.sides[0].pets[0].permanent_buffs.insert(
+            BuffKey::Permanent {
+                effect_name: "全场威力提升".to_string(),
+            },
+            BuffEntry::permanent(2),
+        );
+        state.sides[0].pets[0].permanent_debuffs.insert(
+            BuffKey::Negative {
+                negative_type: NegativeBuffType::SpeedDown,
+                per_stack_value: -1,
+                only_attack: false,
+            },
+            BuffEntry::negative(1),
+        );
         // 敌方侧也带一把（含寄生来源），两侧集合都要活着过通道。
         state.sides[1].pets[0].buffs.insert(
             BuffKey::Positive {
@@ -176,6 +195,15 @@ mod tests {
                 parasite_source: Some("乌拉塔_0".to_string()),
                 duration: None,
             },
+        );
+        state.sides[1].pets[0].permanent_buffs.insert(
+            BuffKey::Typed {
+                buff_type: BuffType::Speed,
+                halved: false,
+                source: None,
+                from_trait: true,
+            },
+            BuffEntry::permanent(1),
         );
         state.sides[0].pets[0]
             .trait_buffs
@@ -313,6 +341,23 @@ mod tests {
             &s.state.sides[1].pets[0].buffs,
             &back.state.sides[1].pets[0].buffs,
         );
+        // 永久增减益与 buffs 同型、同消费路径（effective_stats 三 map 同一聚合），
+        // 且不在 state_fingerprint 投影内——同规格断言（复核二轮 2026-12-08）。
+        assert_buffs_survive(
+            "我方主战·永久增益",
+            &s.state.sides[0].pets[0].permanent_buffs,
+            &back.state.sides[0].pets[0].permanent_buffs,
+        );
+        assert_buffs_survive(
+            "我方主战·永久减益",
+            &s.state.sides[0].pets[0].permanent_debuffs,
+            &back.state.sides[0].pets[0].permanent_debuffs,
+        );
+        assert_buffs_survive(
+            "敌方主战·永久增益",
+            &s.state.sides[1].pets[0].permanent_buffs,
+            &back.state.sides[1].pets[0].permanent_buffs,
+        );
         assert_eq!(
             back.state.sides[0].pets[0].trait_buffs, s.state.sides[0].pets[0].trait_buffs,
             "特性计数无损"
@@ -333,6 +378,14 @@ mod tests {
             back.enemy_model.habit_identity_counts(),
             s.enemy_model.habit_identity_counts(),
             "敌方习惯身份计数无损（observe_with_habit 账本，非空夹具）"
+        );
+        // 全字段兜底：EnemyModel 其余字段（kind_counts / low_hp_kind_counts / history
+        // 里的 label 等）没有逐字段子断言，这里经 serde_json::Value 做总量相等——默认
+        // feature 下 Value::Object 是 BTreeMap（键排序），比较不受 HashMap 迭代序影响。
+        assert_eq!(
+            serde_json::to_value(&back.enemy_model).expect("back 模型可序列化"),
+            serde_json::to_value(&s.enemy_model).expect("原模型可序列化"),
+            "敌方模型全字段无损（serde 值级兜底断言）"
         );
         // 幂等：再走一遍编码→解码，指纹仍相等。
         let bytes2 = encode_snapshot(&back).expect("再编码成功");

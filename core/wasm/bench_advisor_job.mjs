@@ -14,7 +14,7 @@
 //   阶段：opening（开局态）与 midgame（推进 8 回合后的中盘态）各跑一轮——BattleState 的
 //   events/log 随对局增长，单节点内存要分阶段看。
 //
-// 证据去向：结果 JSON 存 docs/verify/evidence/ADR-460-p2-spike/（或由 --out 指定），
+// 证据去向：结果 JSON 存 docs/verify/evidence/ADR-460-p2-spike/（私有仓路径，公开仓不含该目录；或由 --out 指定），
 //   标定结论（TREE_NODE_CAP / 实机目标值）回写 ADR-460 §8.8。
 
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -199,7 +199,7 @@ async function runBench() {
     // 单节点字节：阀前段（rebuilds 恒 0）首尾差分；线性内存按 64KB 页增长，段内节点数要足够多。
     // 口径注意：只有「干净分配器段」（页还在增长、无复用）可信——分配器释放的页会复用，
     // 页复用段的 mem 差分偏小 ⇒ bytes_per_node 被低估（P2-0 标定中 midgame 段比 opening 低约
-    // 4 倍即此效应，标定以 opening 段的 ≈90-100KB/节点为准，见 docs/verify/evidence/ADR-460-p2-spike/）。
+    // 4 倍即此效应，标定以 opening 段的 ≈90-100KB/节点为准，见私有仓 docs/verify/evidence/ADR-460-p2-spike/）。
     const preValve = phase.samples.filter((s) => s.rebuilds === 0 && s.iters > 0);
     if (preValve.length >= 2) {
       const a = preValve[0];
