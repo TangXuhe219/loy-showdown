@@ -80,7 +80,8 @@ export async function writePanelForm(
 export function subscribePanelForm(
   handler: (form: PanelForm, preview: boolean, source: string) => void,
 ): () => void {
-  let dispose: (() => void) | undefined;
+  let unlisten: (() => void) | undefined;
+  let disposed = false;
   void listen<{ form?: string; preview?: boolean; source?: string }>(
     EV_ASSISTANT_PANEL_FORM,
     (e) => {
@@ -88,10 +89,20 @@ export function subscribePanelForm(
       cachedForm = form;
       handler(form, e.payload?.preview === true, e.payload?.source ?? '?');
     },
-  ).then((un) => {
-    dispose = un;
-  });
-  return () => dispose?.();
+  )
+    .then((un) => {
+      // 取消先于订阅就绪（React StrictMode 的「挂载 → 清理 → 再挂载」）：就绪后立刻注销，不留重复监听
+      if (disposed) un();
+      else unlisten = un;
+    })
+    .catch(() => {
+      // 无 Tauri（web 预览 / 单测）：订阅不上，调用方仍可按本地缓存工作
+    });
+  return () => {
+    disposed = true;
+    unlisten?.();
+    unlisten = undefined;
+  };
 }
 
 

@@ -72,6 +72,7 @@ import {
 // 性格 id → 中文名（生成物；供给区 7/8/9 槽呈现协议 nature，个体仍未知）。
 import { NATURE_ID_TO_NAME } from '@web/core/lineupTables.generated';
 import { cachePanelForm, loadPanelForm, readPanelForm, writePanelForm, type PanelForm } from '../lib/assistantPanelForm';
+import { installAdvisorModeBridge } from '../lib/advisorModeHost';
 import { weatherI18nKey } from '../lib/battleWeather';
 // ADR-456 P0：状态结算视图（主窗 Rust 单点产出；浮窗只渲染）
 import type { StatusSettlementView } from '../lib/statusSettlement';
@@ -3208,6 +3209,30 @@ function OverlayMain() {
     });
     return () => {
       alive = false;
+    };
+  }, []);
+  // #75：AI 军师档位同理（真相在 Rust，主窗 / 浮窗不共享 localStorage）。窗口级的桥接一次装好：
+  // 本窗里对 writeAdvisorMode 的调用（讲解块的快捷开关）转交 Rust；Rust 广播收到即镜像到本窗
+  // localStorage，浮窗内所有 readAdvisorMode 读点（审计行、讲解块）随之生效；挂载时与 Rust 对齐一次。
+  // 本窗若存着旧版本留下的显式选择，报给主窗裁决——只有主浮窗面板参与：用户只可能在它里面切档，
+  // 卡片 HUD / 技能池 / 野怪卡小窗里存的是镜像。拉取失败不阻断渲染（浮窗仍按自己的 localStorage 工作）。
+  useEffect(() => {
+    if (!isTauri()) return;
+    const panel = new URLSearchParams(window.location.search).get('panel');
+    const reportsLegacyChoice = panel !== 'hud' && panel !== 'skillpool' && panel !== 'wildcard';
+    let alive = true;
+    let dispose: (() => void) | undefined;
+    void installAdvisorModeBridge('overlay', {
+      reportsLegacyChoice,
+      onMirrored: (mode) => diagLog('overlay', `军师档位（Rust 广播）→ ${mode}`),
+      onSynced: (mode) => diagLog('overlay', `军师档位（Rust 单源对齐后）→ ${mode}`),
+    }).then((un) => {
+      if (alive) dispose = un;
+      else un();
+    });
+    return () => {
+      alive = false;
+      dispose?.();
     };
   }, []);
   useEffect(() => {

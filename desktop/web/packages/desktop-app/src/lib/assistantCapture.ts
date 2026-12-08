@@ -43,6 +43,24 @@ export const EV_ASSISTANT_PANEL_FORM = 'loy:assistant:panel-form';
  * 与 `assistant_mode.rs::assistant_overlay_font_scale_set` 事件名逐字一致。
  */
 export const EV_OVERLAY_FONT_SCALE = 'loy:assistant:overlay-font-scale';
+/**
+ * #75：AI 军师档位变更广播（Rust → 全部窗口，载荷 `{ mode: 'local' | 'explain' | 'deep' }`）。
+ * 主窗与浮窗分属独立的 WebView2 数据目录、不共享 localStorage ⇒ 档位的真相在 Rust
+ * （`assistant_mode.rs::assistant_advisor_mode_set`，事件名逐字一致），各窗收到后镜像到
+ * 自己的 localStorage。消费方见 `advisorModeHost.ts`。
+ */
+export const EV_ASSISTANT_ADVISOR_MODE = 'loy:assistant:advisor-mode';
+/**
+ * #75：旧版本留在浮窗存储里的档位的迁移握手（纯前端事件，不经 Rust、不落盘）。
+ * 升级前浮窗里的「深度」开关只写浮窗自己的存储；升级后如果主窗也没选过、Rust 也没有记录，这个选择
+ * 就没有人迁移（设置页显示「纯本地」，浮窗却仍按旧选择在跑）。
+ * - `…-legacy-report`（浮窗 → 主窗，载荷 `{ mode }`）：报上本窗存着的显式档位；
+ * - `…-legacy-request`（主窗 → 全部窗口，无载荷）：问一句，浮窗收到后再报一次。
+ * 两个方向各发一次，而且都是先挂好监听再发 ⇒ 不论主窗和浮窗谁先启动，至少一条能送达。
+ * 裁决只在主窗做（`advisorModeHost.ts::adoptReportedAdvisorMode`）。
+ */
+export const EV_ASSISTANT_ADVISOR_LEGACY_REPORT = 'loy:assistant:advisor-mode-legacy-report';
+export const EV_ASSISTANT_ADVISOR_LEGACY_REQUEST = 'loy:assistant:advisor-mode-legacy-request';
 /** 浮窗就绪（浮窗 → 主窗，主窗据此重推最近战斗状态，对齐 requestInitialState） */
 export const EV_OVERLAY_READY = 'loy:overlay:ready';
 /** 「结束对局？」确认弹窗（球窗单击 → Rust 中转 → 浮窗渲染，对齐 Android showEndBattleConfirm）。

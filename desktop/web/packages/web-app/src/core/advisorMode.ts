@@ -13,8 +13,13 @@
  *   JSONL 落盘）。
  *
  * 存储：localStorage 键 `assistant_advisor_mode`（canonical，设置页 / 浮窗 / Web 对战
- * 助手页同键读写；跨窗跨标签同源共享）。旧键 `assistant_deep_mode`（'1'=deep）只作
+ * 助手页同键读写；Web 端同源标签页共享）。旧键 `assistant_deep_mode`（'1'=deep）只作
  * 读取迁移与双写兼容，禁止新读点直接消费旧键。
+ * **Windows 桌面端的主窗与浮窗不共享 localStorage**（各自独立的 WebView2 数据目录）：`writeAdvisorMode`
+ * 写完会广播 `ADVISOR_MODE_WRITTEN_EVENT`，桌面壳各窗的根监听它并把这次写入转交 Rust 单源
+ * （`desktop-app/src/lib/advisorModeHost.ts`）。所以**全仓的档位写入只有 `writeAdvisorMode` 这一个
+ * 入口**，哪个窗口里的哪个组件调它都行，不必（也不许）另写一套桌面专用写法；Rust 的值镜像回本窗
+ * 走 `mirrorAdvisorMode`（#75）。
  *
  * 默认规则（当前实现）：`assistant_advisor_mode` 不存在或值不是三档之一 = 用户没选过
  * ⇒ 'local'；唯一例外是旧键 `assistant_deep_mode === '1'`（三档上线前开过深度模式）
@@ -37,7 +42,23 @@ export function readAdvisorMode(): AdvisorMode {
   }
 }
 
-export function writeAdvisorMode(mode: AdvisorMode): void {
+/**
+ * 显式选择过的档位：三档之一，或旧深度开关为 '1'；没选过 / 存储不可用 ⇒ null。
+ * 与 `readAdvisorMode` 的区别：缺省值不算「选过」。桌面端跨窗同步用它判断要不要替用户把
+ * 已有的选择交给 Rust（#75）——没选过的用户不落一条记录，缺省规则改了也能跟着变。
+ */
+export function readExplicitAdvisorMode(): AdvisorMode | null {
+  try {
+    const v = localStorage.getItem(MODE_KEY);
+    if (v === 'local' || v === 'explain' || v === 'deep') return v;
+    return localStorage.getItem(LEGACY_DEEP_KEY) === '1' ? 'deep' : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 只写本窗存储，不广播事件。 */
+function persistAdvisorMode(mode: AdvisorMode): void {
   try {
     localStorage.setItem(MODE_KEY, mode);
   } catch {
@@ -49,4 +70,32 @@ export function writeAdvisorMode(mode: AdvisorMode): void {
   } catch {
     /* 同上 */
   }
+}
+
+/**
+ * `writeAdvisorMode` 写完本窗存储后在 `window` 上广播的事件（`detail` = 档位）。
+ * 用途只有一个：桌面壳各窗的根（`desktop-app/src/lib/advisorModeHost.ts`）监听它，把用户的直接写入
+ * 转交 Rust——这样全仓的档位写点不必逐个改成桌面专用写法，新增写点也不会漏。Web 端没有监听方。
+ */
+export const ADVISOR_MODE_WRITTEN_EVENT = 'loy:advisor-mode-written';
+
+/**
+ * 用户切档的唯一写入口：写本窗存储并广播 `ADVISOR_MODE_WRITTEN_EVENT`。
+ * 桌面端由各窗的根把这次写入转交 Rust（落盘 + 广播给全部窗口），本窗的同步读点立即生效。
+ */
+export function writeAdvisorMode(mode: AdvisorMode): void {
+  persistAdvisorMode(mode);
+  try {
+    window.dispatchEvent(new CustomEvent(ADVISOR_MODE_WRITTEN_EVENT, { detail: mode }));
+  } catch {
+    /* 非浏览器环境（单测）：没有事件总线，存储已写完 */
+  }
+}
+
+/**
+ * 把 Rust 的值镜像进本窗存储：只写存储、**不**广播事件。
+ * 镜像不是用户的直接操作，不能再转交回 Rust——否则会「广播 → 镜像 → 转交 → 再广播」循环。
+ */
+export function mirrorAdvisorMode(mode: AdvisorMode): void {
+  persistAdvisorMode(mode);
 }
