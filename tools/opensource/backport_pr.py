@@ -28,6 +28,8 @@ PROTECT 拦截 / 禁词闸 / 干净工作区保护，可 dry-run，可自测。
    --paginate`）——`gh pr view --json files` 最多只给 100 个文件，超出部分会被静默截断，
    不能用；条目数与 GitHub 报告的总数对不上（或取不到总数）⇒ 中止。改名在清单里是**一条**
    条目（新名 + 旧名），这里把旧名也列进来，旧名那一侧按「PR 删除了它」回放。
+   PR 的提交清单同样走 REST 分页取全并与条目数核对——它用来判断基线有没有落在 PR 自己的
+   提交上（第 4 条），取不全或取不到 ⇒ 中止。
 2. 把合并提交与 PR 末次提交 fetch 到本地（remote 名 _public_pr，不存在自动 add）。
 3. 文件过滤（同步域 = sync_public.CODE_DIRS + ROOT_FILES，同一清单）：
    - 域外文件（docs/、.github/ 等公开仓自维护域）：列出并跳过；
@@ -747,6 +749,25 @@ def changed_files(pr: int) -> tuple[list[str], int]:
     return entry_paths(entries), len(entries)
 
 
+def commit_shas(pr: int, expected: int) -> set[str]:
+    """PR 的提交清单（REST 分页取全），用来判断基线有没有落在 PR 自己的提交上。与 `gh pr view
+    --json commits` 的条数核对：清单不全就会漏判，对不上即中止。"""
+    r = subprocess.run(
+        ["gh", "api", "--method", "GET", f"repos/{PUBLIC_REPO}/pulls/{pr}/commits",
+         "--paginate", "--slurp", "-f", "per_page=100"],
+        cwd=REPO_ROOT, capture_output=True, shell=False,
+    )
+    if r.returncode != 0:
+        die(f"gh api pulls/{pr}/commits 失败：{r.stderr.decode('utf-8', 'replace').strip()}", 2)
+    shas = [c["sha"] for page in json.loads(r.stdout) for c in page]
+    if len(shas) != expected:
+        die(
+            f"PR #{pr} 的提交清单不完整或无法确认：分页取到 {len(shas)} 个，GitHub 报告 {expected} 个。"
+            f"中止（基线是否落在 PR 自己的提交上依赖这份清单）。"
+        )
+    return set(shas)
+
+
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description="公开仓 PR 回灌到私有仓（细粒度入库流）")
     ap.add_argument("--pr", type=int, help="公开仓 PR 号（须已合入）")
@@ -779,9 +800,10 @@ def main(argv: list[str]) -> int:
     head_oid = meta.get("headRefOid")
     if not head_oid:
         die(f"PR #{args.pr} 取不到 headRefOid（PR 分支末次提交），无法确定 PR 增量")
-    pr_commits = {c["oid"] for c in meta.get("commits", [])}
-    if not pr_commits:
+    n_commits = len(meta.get("commits", []))
+    if n_commits == 0:
         die(f"PR #{args.pr} 取不到提交清单，无法核对基线（基线不能落在 PR 自己的提交上），中止")
+    pr_commits = commit_shas(args.pr, n_commits)
     title = meta.get("title", "")
     url = meta.get("url", "")
     changed, n_entries = changed_files(args.pr)
