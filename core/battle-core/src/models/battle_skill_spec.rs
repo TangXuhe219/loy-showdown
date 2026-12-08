@@ -3,7 +3,7 @@ use super::qiao_bian_scope::QiaoBianScope;
 /// 技能规格（运行时使用）。
 ///
 /// 对应 Dart 端的 [BattleSkillSpec]，描述一个技能在战斗中的完整属性。
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
 pub struct BattleSkillSpec {
     /// 技能唯一 ID。
     pub id: String,

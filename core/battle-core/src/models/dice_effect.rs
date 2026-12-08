@@ -20,7 +20,7 @@
 /// 入场掷骰生效；**对手切人清空**、holder 离场/阵亡**不清除**（社区口径
 /// 「增益只随对手切人才消失，滴廿豚离开不会消失」，[TODO·ADR-303] 待实机对局验证）。
 /// 字段级全局容器（Weather 同构模式），与 holder 是否在场解耦。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct DiceFieldEffect {
     /// 掷骰 holder 的方索引。
     pub holder_side: usize,

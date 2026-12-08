@@ -13,7 +13,7 @@ use super::team_mark::{MarkCategory, MarkType, TeamMark};
 use crate::engine::resonance_phase_resolver::resonance_max_uses;
 
 /// 天气类型。
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Weather {
     /// 无天气。
     #[default]
@@ -63,7 +63,7 @@ impl Weather {
 }
 
 /// 回合阶段标识（暂停-恢复机制用）。
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub enum TurnPhase {
     /// 未开始或已完成（无暂停）。
     #[default]
@@ -98,7 +98,7 @@ impl TurnPhase {
 }
 
 /// 离场继承的入场buff配置（阶段3.16-26 引入）。
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct InheritedSwitchInBuff {
     /// 回复生命比例（0.2 = 20%），0 = 不回复。
     pub heal_ratio: f64,
@@ -135,7 +135,7 @@ impl InheritedSwitchInBuff {
 }
 
 /// 暂停-恢复机制：强制换人暂停请求。
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct PendingSwitchRequest {
     /// ADR-444 D3.2：请求唯一 id（单调；protocol pending >0，其它来源 0 = legacy）。
     pub id: u64,
@@ -171,7 +171,7 @@ pub const SOURCE_FORCE_SWITCH: &str = "force_switch";
 pub const SOURCE_LINEUP_UNREVEALED: &str = "lineup_unrevealed";
 
 /// ADR-444 D3.2：第二侧阵亡时的延迟换人请求（全局单槽 pending 的过渡实现）。
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct DeferredSwitch {
     pub side_idx: usize,
     pub dead_slot: usize,
@@ -180,7 +180,7 @@ pub struct DeferredSwitch {
 }
 
 /// 分支进化方向选择暂停请求。
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct PendingEvolutionDirection {
     /// 需要选择进化方向的一方索引。
     pub side_idx: usize,
@@ -198,7 +198,7 @@ pub struct PendingEvolutionDirection {
 }
 
 /// 单方战斗状态。
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
 pub struct BattleSide {
     /// 队伍静态规格。
     pub team_spec: BattleTeamSpec,
@@ -651,7 +651,7 @@ impl BattleSide {
 }
 
 /// 完整战斗状态。
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
 pub struct BattleState {
     /// 双方状态（长度 2）。
     pub sides: Vec<BattleSide>,
@@ -670,7 +670,8 @@ pub struct BattleState {
     /// `battle_session::start`（wasm/FFI）开局调 `apply_opening_transmission` 后置位；
     /// 第 1 次 `execute_pre_action` 检测到即**跳过两段传动并复位**（只跳一次），
     /// 防止开局 + 回合前双传。直接构造状态的路径（测试/self-play）不受影响。
-    /// （BattleState 不走 serde 派生，JSON 导出为手写单点；此字段不导出。）
+    /// （serde 派生 = ADR-460 P2 无损二进制快照通道，Worker 收发用；手写 `state_to_json`
+    /// 仍是**展示视图**的单点导出，两者用途不同。）
     pub opening_transmission_applied: bool,
     /// 当前自然回合数（从 1 开始）。
     pub natural_round: i32,

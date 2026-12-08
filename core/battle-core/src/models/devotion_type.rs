@@ -8,7 +8,7 @@
 /// 枚举保留这两个变体，但：
 /// - **新授予一律写 `Power` / `Combo`**（[`DevotionType::canonical`] 归一化）；
 /// - **读取按 `BattleSide::devotion_stacks` 合并别名**（旧状态仍能正确结算）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum DevotionType {
     /// 能耗减免（假寐）。
     Doze,

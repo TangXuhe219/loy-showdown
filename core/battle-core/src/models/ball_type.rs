@@ -7,7 +7,7 @@
 /// - 棱镜球：从其他 13 种球效果中随机选一种，所有数值减半
 ///
 /// 触发时机：onSwitchIn（全部入场时机：主动/阵亡/首回合初始）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum BallType {
     /// 未指定咕噜球（默认值，无效果）。
     None,

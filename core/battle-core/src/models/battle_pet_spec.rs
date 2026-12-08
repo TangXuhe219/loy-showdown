@@ -48,7 +48,7 @@ pub struct DevolutionStage {
 ///
 /// 数据来源（客户端派生，对齐 Dart mapper 设计注释）：家族形态链中
 /// 当前形态的**下一阶非首领形态**（按 evolutionStage 排序）；已是最终形态 → None。
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
 pub struct EvolutionForm {
     /// 目标形态名（如"棋绮后（黑子）"）。
     pub name: String,
@@ -60,7 +60,7 @@ pub struct EvolutionForm {
     pub stats: DevolutionStage,
 }
 
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
 pub struct LeaderFormInfo {
     /// 首领形态展示名（如"圣光迪莫"）。
     pub name: String,
@@ -73,7 +73,7 @@ pub struct LeaderFormInfo {
 /// 精灵静态规格。
 ///
 /// 对应 Dart 端的 [BattlePetSpec]，描述精灵在战斗中的静态属性。
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
 pub struct BattlePetSpec {
     /// 精灵唯一 ID。
     pub id: String,
@@ -163,7 +163,7 @@ pub struct BattlePetSpec {
 ///
 /// 由种子库 pet_forms 行注入（ai_bridge 快照 → spec），
 /// 供 `BattleEngine::calculate_skill_damage` 与先后手速度判定使用。
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PetStatsSpec {
     pub hp: i32,
     pub attack: i32,

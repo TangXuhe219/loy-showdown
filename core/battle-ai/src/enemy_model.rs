@@ -99,7 +99,7 @@ impl TacticalStyle {
 }
 
 /// 敌方动作归类（对齐 Flutter `_updatePosterior` 的 isAttack/isSwitch/other 三档判定）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum EnemyActionKind {
     /// 使用技能（UseSkill，纯类型判定；聚能/防御等技能在 Flutter 中也归此档）。
     Attack,
@@ -120,7 +120,7 @@ impl EnemyActionKind {
 }
 
 /// 单次敌方动作观测（倾向识别输入 + 近期动作展示）。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct EnemyActionObservation {
     pub kind: EnemyActionKind,
     /// 人类可读动作名（如技能名「光之冲击」/「换人→迪莫」/「仅共鸣」），由调用方从状态生成。
@@ -199,7 +199,7 @@ pub const HABIT_SNAPSHOT_SCHEMA: &str = "habit_v1";
 
 /// 生命周期：`battle_session::start` 时 new（先验均匀 0.2），每回合敌方动作结算后
 /// observe，对局结束随会话丢弃（[EnemyModel::reset] 支持显式重置）。
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct EnemyModel {
     /// 本局敌方动作观测（有界，丢弃最旧；倾向识别依赖 kind 与计数，历史仅供近期展示）。
     pub history: Vec<EnemyActionObservation>,

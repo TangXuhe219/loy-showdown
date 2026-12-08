@@ -17,7 +17,7 @@ use super::status_effect::{StatusEffect, StatusType};
 /// - `Assumed`：推测面（**只可展示 / 对手推演，不得作为我方决策候选**）。
 ///
 /// 缺省 `Carried`：训练 / 自博弈 / 既有构造零行为变化（ADR-257「与训练批次隔离」）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum SkillFaceSource {
     #[default]
     Carried,
@@ -49,7 +49,7 @@ impl SkillFaceSource {
 ///
 /// 与静态规格 [BattlePetSpec] 不同，这里承载战斗中持续变化的字段：
 /// HP、能量、能力等级、状态效果、特性增益、首领化标记、萌化退化层数。
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
 pub struct PetBattleState {
     /// 静态规格（不可变）。
     pub spec: BattlePetSpec,

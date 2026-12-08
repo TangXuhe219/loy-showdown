@@ -6,7 +6,7 @@ use super::counter_type::CounterType;
 /// 阶段作用域上下文。
 ///
 /// 集中管理"仅在某个阶段内有效"的临时字段，阶段结束时清空。
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
 pub struct PhaseContext {
     /// 传动阶段：上次传动后各方的技能位置变化（按 side，技能 ID 集合；
     /// 对齐 Dart `Map<int, Set<String>>`，P1-10 契约）。
