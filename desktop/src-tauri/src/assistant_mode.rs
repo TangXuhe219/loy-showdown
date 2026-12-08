@@ -252,6 +252,71 @@ pub async fn assistant_overlay_font_scale_set(app: AppHandle, scale: u32) -> Res
     Ok(clamped)
 }
 
+// ── AI 军师档位（ADR-071 D1 · 2026-12-08，#75）───────────────────────────────
+//
+// 三档：`local`（纯本地，默认）/ `explain`（本地决策 + LLM 讲解）/ `deep`（LLM 深度参与）。
+// 与 panelForm 同原因下沉 Rust 单源：主窗与浮窗分属独立 WebView2 profile，不共享 localStorage；
+// 档位此前只存 localStorage ⇒ 设置页选的档位浮窗看不到。写入同文件 `assistant_mode.json`
+// （读-合并-写）并广播事件实时同步。
+// 文件里没有这个键 = 用户从没在桌面端选过：缺省规则仍只在 `web-app/src/core/advisorMode.ts`
+// 的 `readAdvisorMode`，各窗照它走——不在升级时把缺省值固化成一条显式记录。
+
+/// 合法档位（闭集，顺序即设置页的展示顺序）。
+pub(crate) const ADVISOR_MODES: [&str; 3] = ["local", "explain", "deep"];
+
+/// 归一档位；不是三档之一 ⇒ None。
+pub(crate) fn normalize_advisor_mode(mode: &str) -> Option<&'static str> {
+    ADVISOR_MODES.iter().copied().find(|m| *m == mode)
+}
+
+/// 解析档位；缺键 / 损坏 / 非三档之一 ⇒ None（= 没选过）。
+pub(crate) fn parse_advisor_mode(content: &str) -> Option<&'static str> {
+    let value = serde_json::from_str::<serde_json::Value>(content).ok()?;
+    normalize_advisor_mode(value.get("advisorMode")?.as_str()?)
+}
+
+/// 读取档位（Rust 单源）；读不到文件 ⇒ None。
+pub(crate) fn read_advisor_mode(app: &AppHandle) -> Option<&'static str> {
+    mode_path(app)
+        .ok()
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .and_then(|content| parse_advisor_mode(&content))
+}
+
+/// 写入档位（读-合并-写，保留同文件其他键）；非三档之一的值拒绝、不落盘。
+pub(crate) fn write_advisor_mode(app: &AppHandle, mode: &str) -> Result<&'static str, String> {
+    let normalized =
+        normalize_advisor_mode(mode).ok_or_else(|| format!("非法的军师档位: {mode}"))?;
+    crate::storage::ensure_writable()?;
+    let path = mode_path(app)?;
+    let mut obj = read_mode_json(app);
+    obj["advisorMode"] = serde_json::Value::String(normalized.to_string());
+    let _guard = crate::PERSISTENCE_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    crate::atomic_write(&path, &obj.to_string())?;
+    Ok(normalized)
+}
+
+/// 读档位（主窗与浮窗启动时同读，保证跨 profile 一致）；None = 没选过。
+#[tauri::command]
+pub async fn assistant_advisor_mode_get(app: AppHandle) -> Result<Option<String>, String> {
+    Ok(read_advisor_mode(&app).map(str::to_string))
+}
+
+/// 写档位 + 广播给全部窗口（前端 `advisorModeHost.ts` 的 `EV_ASSISTANT_ADVISOR_MODE` 消费）。
+/// 返回落盘后的值。
+#[tauri::command]
+pub async fn assistant_advisor_mode_set(app: AppHandle, mode: String) -> Result<String, String> {
+    let normalized = write_advisor_mode(&app, &mode)?;
+    use tauri::Emitter;
+    let _ = app.emit(
+        "loy:assistant:advisor-mode",
+        serde_json::json!({ "mode": normalized }),
+    );
+    Ok(normalized.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -316,5 +381,41 @@ mod tests {
             parse_overlay_font_scale(r#"{"recordMode":true,"overlayFontScale":125}"#),
             125
         );
+    }
+
+    /// #75：军师档位只认三档；缺键 / 损坏 / 非法值都算「没选过」，且与同文件其它键互不干扰。
+    #[test]
+    fn parse_advisor_mode_accepts_only_three_tiers() {
+        assert_eq!(parse_advisor_mode(r#"{"advisorMode":"local"}"#), Some("local"));
+        assert_eq!(parse_advisor_mode(r#"{"advisorMode":"explain"}"#), Some("explain"));
+        assert_eq!(parse_advisor_mode(r#"{"advisorMode":"deep"}"#), Some("deep"));
+        assert_eq!(parse_advisor_mode(""), None);
+        assert_eq!(parse_advisor_mode("not-json"), None);
+        assert_eq!(parse_advisor_mode("{}"), None);
+        assert_eq!(parse_advisor_mode(r#"{"advisorMode":"free"}"#), None);
+        assert_eq!(parse_advisor_mode(r#"{"advisorMode":1}"#), None);
+        assert_eq!(parse_advisor_mode(r#"{"advisorMode":null}"#), None);
+        // 与既有键共存：有档位时其它键照常读；没有档位时别的键不会被当成档位。
+        let json = r#"{"recordMode":true,"autoStartMode":false,"overlayFontScale":125,"advisorMode":"explain"}"#;
+        assert_eq!(parse_advisor_mode(json), Some("explain"));
+        assert!(parse_record_mode(json));
+        assert!(!parse_auto_start_mode(json));
+        assert_eq!(parse_overlay_font_scale(json), 125);
+        assert_eq!(
+            parse_advisor_mode(r#"{"recordMode":true,"autoStartMode":false}"#),
+            None
+        );
+    }
+
+    /// #75：写入前的归一——非法值被拒（不会落盘成一条假档位），合法值原样通过。
+    #[test]
+    fn normalize_advisor_mode_rejects_unknown_tier() {
+        assert_eq!(normalize_advisor_mode("local"), Some("local"));
+        assert_eq!(normalize_advisor_mode("explain"), Some("explain"));
+        assert_eq!(normalize_advisor_mode("deep"), Some("deep"));
+        assert_eq!(normalize_advisor_mode(""), None);
+        assert_eq!(normalize_advisor_mode("free"), None);
+        assert_eq!(normalize_advisor_mode("LOCAL"), None);
+        assert_eq!(normalize_advisor_mode("local "), None);
     }
 }

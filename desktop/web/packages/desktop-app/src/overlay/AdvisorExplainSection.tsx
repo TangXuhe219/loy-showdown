@@ -17,7 +17,9 @@ import {
   type AdvisorExplainDoc,
   type AdvisorExplainDocResponse,
 } from '@web/core/advisorExplain';
-import { readAdvisorMode, writeAdvisorMode, type AdvisorMode } from '@web/core/advisorMode';
+import { readAdvisorMode, type AdvisorMode } from '@web/core/advisorMode';
+// #75：桌面端档位的真相在 Rust（主窗 / 浮窗不共享 localStorage）——写入与订阅走这里。
+import { subscribeAdvisorMode, writeAdvisorModeSynced } from '../lib/advisorModeHost';
 // ADR-095：深度档校验走事件回路到主窗（deepDecisionValidate 是 wasm 调用——浮窗无 wasm
 // 必抛；本文件自此零 wasm 导入，浮窗纯视图红线保住）。
 import { emit, listen } from '@tauri-apps/api/event';
@@ -131,13 +133,18 @@ export default function AdvisorExplainSection({
   const profilesLoading = useAiAssistantStore((s) => s.profilesLoading);
   const profilesError = useAiAssistantStore((s) => s.profilesError);
   // 军师模式三档（用户 2026-09-29：设置页显式切换，浮窗联动）——canonical 键
-  // `assistant_advisor_mode`；storage 事件 + 2s 轮询双通道跟随设置页变更（跨窗同源）。
+  // `assistant_advisor_mode`，读的是**本窗** localStorage。#75：主窗 / 浮窗不共享 localStorage，
+  // 档位真相在 Rust；浮窗根（OverlayRoot）订阅 Rust 广播并把值镜像到本窗 localStorage。
+  // 这里另外订阅同一个广播，收到即刻 setMode（不必等下面的 2s 轮询）；storage 事件 + 2s 轮询
+  // 保留，兜住「广播没到、本窗存储已变」的情形。hook 在早返回之前（Rules of Hooks）。
   const [mode, setMode] = useState<AdvisorMode>(() => readAdvisorMode());
   useEffect(() => {
+    const un = subscribeAdvisorMode((m) => setMode(m));
     const sync = () => setMode(readAdvisorMode());
     window.addEventListener('storage', sync);
     const timer = window.setInterval(sync, 2000);
     return () => {
+      un();
       window.removeEventListener('storage', sync);
       window.clearInterval(timer);
     };
@@ -183,16 +190,15 @@ export default function AdvisorExplainSection({
   //    完成后）自动触发一次（防抖 trailing 2s：一回合多条行/连续修正合并；冷却 ≥8s；流式中
   //    不打断；回合去重 + 语料签名去重）。信号 = turnEcho.turn + protocolTail（DTO 每次推送
   //    新引用）驱动的语料签名（历史行/揭示技条数——修正/补录/换人都会改签名）。local 档由
-  //    autoExplainDecision 按当前档位拦下（组件在 local 档仍挂载、定时器仍在跑——旧说法「组件
-  //    收起自然不触发」不成立，#73）；自动流固定 explain 档（不写 deep 偏好轨，见 run({auto})）。
+  //    autoExplainDecision 按当前档位拦下，档位最先判、读实时存储（组件在 local 档仍挂载、
+  //    定时器仍在跑——旧说法「组件收起自然不触发」不成立，#73）；自动流固定 explain 档
+  //    （不写 deep 偏好轨，见 run({auto})）。
   //    hook 须在下方 mode==='local' 早返回之前（Rules of Hooks）。
   const runRef = useRef<((opts?: { auto?: boolean }) => Promise<void>) | null>(null);
   const phaseRef = useRef<Phase>('idle');
   // ADR-460 D7：审计用 ref（hook 必须置于 mode==='local' 早返回之前，严守 Rules of Hooks）。
   const decisionSeqRef = useRef(decisionSeq ?? 0);
   decisionSeqRef.current = decisionSeq ?? 0;
-  const modeRef = useRef(mode);
-  modeRef.current = mode;
   /** ADR-460 D7：LLM 讲解运行结论行（每个分支结果一行；不改触发规则与用户可见文案）。 */
   const llmOutcome = (outcome: LlmRunOutcome, trigger: 'auto' | 'manual', detail?: string) => {
     diagLog('llm-audit', formatLlmAuditLine('outcome', [
@@ -228,6 +234,14 @@ export default function AdvisorExplainSection({
     if (st.timer !== null) window.clearTimeout(st.timer);
     st.timer = window.setTimeout(() => {
       st.timer = null;
+      // 档位最先判，且读实时存储（设置页 / 浮窗快捷切换的值都已镜像到本窗 localStorage）：
+      // 纯本地档一律不发。切档后 runRef 上可能还是讲解档留下的旧 run，不能只判它是否为空（#73）。
+      const runFn = runRef.current;
+      const decision = autoExplainDecision(readAdvisorMode(), runFn !== null);
+      if (decision === 'mode_local') {
+        llmOutcome('mode_local', 'auto');
+        return;
+      }
       if (phaseRef.current === 'streaming') {
         llmOutcome('in_flight', 'auto'); // 不打断在飞流
         return;
@@ -237,12 +251,9 @@ export default function AdvisorExplainSection({
         llmOutcome('cooldown', 'auto'); // 冷却（连发保护）
         return;
       }
-      // 按当前档位守卫：切到纯本地后 runRef 上可能还是讲解档留下的旧 run，不能只判它是否为空（#73）。
-      const runFn = runRef.current;
-      const decision = autoExplainDecision(modeRef.current, runFn !== null);
       if (decision !== 'run' || !runFn) {
         // decision === 'run' 时 runFn 必非空；`|| !runFn` 只为让类型收窄，不会单独命中。
-        llmOutcome(decision, 'auto');
+        llmOutcome('not_ready', 'auto');
         return;
       }
       st.lastAt = now;
@@ -263,11 +274,11 @@ export default function AdvisorExplainSection({
   );
   const deep = mode === 'deep';
   // S3 深度参与档（opt-in；D2：先验默认不注入）。浮窗开关 = explain/deep 两档互切
-  // （写入 canonical 键，与设置页同一真相源）。
+  // （#75：走桌面端统一写入口——本窗 localStorage + Rust 落盘 + 广播，设置页随之更新）。
   const [prior, setPrior] = useState(() => localStorage.getItem('assistant_deep_prior') === '1');
   const toggleDeep = () => {
     const next: AdvisorMode = deep ? 'explain' : 'deep';
-    writeAdvisorMode(next);
+    writeAdvisorModeSynced(next);
     setMode(next);
   };
   const togglePrior = () => {
@@ -408,8 +419,9 @@ export default function AdvisorExplainSection({
   const run = async (opts?: { auto?: boolean }) => {
     // ADR-460 D7：触发来源（手动按钮 / 自动回合触发）——审计行字段。
     const trigger = opts?.auto ? 'auto' : 'manual';
-    // 切档后残留在 runRef 上的旧闭包也可能被调用（到点的定时器 / 手动）：按当前档位再守一道（#73）。
-    if (modeRef.current === 'local') {
+    // 切档后残留在 runRef 上的旧闭包也可能被调用（到点的定时器 / 手动）：按**实时**档位再守一道
+    // （读本窗 localStorage——Rust 广播已把最新档位镜像进来，不依赖可能滞后一次渲染的组件状态，#73/#75）。
+    if (readAdvisorMode() === 'local') {
       llmOutcome('mode_local', trigger);
       return;
     }
@@ -483,8 +495,8 @@ export default function AdvisorExplainSection({
   };
   // F-85 晚批 #4：自动触发的 run 引用。注意：上方早返回的渲染（纯本地档 / 未配置档案）走不到
   // 这里——切到纯本地档后，runRef 上留着的是上一次讲解档渲染的 run。所以 run() 入口与自动触发
-  // 回调都按当前档位（modeRef）守卫，不依赖这行有没有执行到（#73；旧注释「早返回不影响赋值
-  // 时机」不成立）。
+  // 回调都按实时档位（readAdvisorMode()）守卫，不依赖这行有没有执行到（#73；旧注释「早返回不
+  // 影响赋值时机」不成立）。
   runRef.current = run;
 
   const busy = phase === 'streaming';

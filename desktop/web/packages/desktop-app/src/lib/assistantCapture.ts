@@ -43,6 +43,13 @@ export const EV_ASSISTANT_PANEL_FORM = 'loy:assistant:panel-form';
  * 与 `assistant_mode.rs::assistant_overlay_font_scale_set` 事件名逐字一致。
  */
 export const EV_OVERLAY_FONT_SCALE = 'loy:assistant:overlay-font-scale';
+/**
+ * #75：AI 军师档位变更广播（Rust → 全部窗口，载荷 `{ mode: 'local' | 'explain' | 'deep' }`）。
+ * 主窗与浮窗分属独立的 WebView2 数据目录、不共享 localStorage ⇒ 档位的真相在 Rust
+ * （`assistant_mode.rs::assistant_advisor_mode_set`，事件名逐字一致），各窗收到后镜像到
+ * 自己的 localStorage。消费方见 `advisorModeHost.ts`。
+ */
+export const EV_ASSISTANT_ADVISOR_MODE = 'loy:assistant:advisor-mode';
 /** 浮窗就绪（浮窗 → 主窗，主窗据此重推最近战斗状态，对齐 requestInitialState） */
 export const EV_OVERLAY_READY = 'loy:overlay:ready';
 /** 「结束对局？」确认弹窗（球窗单击 → Rust 中转 → 浮窗渲染，对齐 Android showEndBattleConfirm）。

@@ -3924,6 +3924,9 @@ assistant_overlay::create_overlay_at_setup(app.handle())
             // ADR-436 D3：浮窗字号百分比（80%~150%）同文件单源持久化 + 跨窗广播
             assistant_mode::assistant_overlay_font_scale_get,
             assistant_mode::assistant_overlay_font_scale_set,
+            // #75：AI 军师档位（三档）同文件单源持久化 + 跨窗广播（主窗 / 浮窗不共享 localStorage）
+            assistant_mode::assistant_advisor_mode_get,
+            assistant_mode::assistant_advisor_mode_set,
             // ADR-323：开发者模式（账号门禁）——由前端 dev 闸在账号态变化时同步调用。
             dev_gate::assistant_set_dev_allowed,
             // ADR-438 D2：付费模型闸口（单点；当前恒 Free）。

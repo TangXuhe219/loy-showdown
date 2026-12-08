@@ -62,11 +62,19 @@ test('组件接线：显示态走 advisorExplainView，纯本地分支排在未�
   assert.equal(section.includes('if (!activeProfile) {'), false);
 });
 
-test('组件接线：自动触发回调走 autoExplainDecision（按当前档位），run() 入口另有档位守卫', () => {
-  assert.match(section, /autoExplainDecision\(modeRef\.current, runFn !== null\)/);
+test('组件接线：自动触发回调走 autoExplainDecision（读实时档位）且排在流式 / 冷却判断之前；run() 入口另有实时档位守卫', () => {
+  assert.match(section, /autoExplainDecision\(readAdvisorMode\(\), runFn !== null\)/);
+  const timerAt = section.indexOf('st.timer = window.setTimeout(() => {');
+  const gateAt = section.indexOf('autoExplainDecision(readAdvisorMode()', timerAt);
+  const inFlightAt = section.indexOf("llmOutcome('in_flight', 'auto')", timerAt);
+  const cooldownAt = section.indexOf("llmOutcome('cooldown', 'auto')", timerAt);
+  assert.ok(timerAt > 0 && gateAt > timerAt, '触发闸在定时器回调里');
+  assert.ok(inFlightAt > gateAt && cooldownAt > gateAt, '纯本地档最先判（冷却窗口内也记 mode_local）');
   const runAt = section.indexOf('const run = async (opts');
-  const guardAt = section.indexOf("if (modeRef.current === 'local')", runAt);
+  const guardAt = section.indexOf("if (readAdvisorMode() === 'local')", runAt);
   const profileCheckAt = section.indexOf('selectActiveProfile(useAiAssistantStore.getState())', runAt);
   assert.ok(runAt > 0 && guardAt > runAt, 'run() 入口有档位守卫');
   assert.ok(guardAt < profileCheckAt, '档位守卫在取档案 / 发请求之前');
+  // 不再读可能滞后一次渲染的组件状态（#75：一律读实时存储）
+  assert.equal(section.includes('modeRef'), false);
 });

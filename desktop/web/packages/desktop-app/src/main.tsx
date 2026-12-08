@@ -41,6 +41,8 @@ import { initTeamPersistence } from './lib/tauriTeamPersistence';
 // 2026-12-01（ADR-438 D1）：beta 闸退役 ⇒ 后台服务恢复**无条件**挂载（助手 = 平台能力，
 // 离线可用）；开发者模式（ADR-323）改由 `startDevGate` 单独播种。
 import { startAssistantBackgroundServices } from './lib/assistantBackgroundBoot';
+// #75：AI 军师档位跨窗同步（主窗侧）——真相在 Rust，主窗 / 浮窗不共享 localStorage。
+import { subscribeAdvisorMode, syncAdvisorModeFromHost } from './lib/advisorModeHost';
 import { startDevGate } from './lib/devGate';
 import { installTauriThemeIO } from './lib/tauriThemeIO';
 import { installScanImageBridge } from './lib/scanImageBridge';
@@ -69,6 +71,11 @@ void Promise.all([initTeamPersistence(), initAssistantPersistence()]).finally(()
   // 开发者模式（ADR-323）按账号角色单独下发，离线一律关闭。
   startAssistantBackgroundServices();
   startDevGate();
+  // #75：军师档位与 Rust 对齐（Rust 侧还没记录、而本窗 localStorage 里有显式选择 ⇒ 替用户
+  // 交上去，升级后已有选择不丢），并持续镜像 Rust 广播（浮窗里的快捷切换也回到本窗）。
+  // 先订阅、后同步，避免漏掉中间的广播；不阻塞渲染。
+  subscribeAdvisorMode();
+  void syncAdvisorModeFromHost('main');
   createRoot(root).render(
     // W19/Q2（2026-09-09）：恢复 StrictMode（双开回归通过，带两条前置）。
     // 历史：W4 关闭是因为开发态 effect 双调用让对局 WS 连两断一，命中当时 referee 的

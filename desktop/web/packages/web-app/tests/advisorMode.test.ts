@@ -16,7 +16,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { readAdvisorMode, writeAdvisorMode } from '../src/core/advisorMode.ts';
+import { readAdvisorMode, readExplicitAdvisorMode, writeAdvisorMode } from '../src/core/advisorMode.ts';
 
 const MODE_KEY = 'assistant_advisor_mode';
 const LEGACY_DEEP_KEY = 'assistant_deep_mode';
@@ -101,4 +101,41 @@ test('写入后读回一致，旧键同步双写', () => {
     assert.equal(map.get(MODE_KEY), mode);
     assert.equal(map.get(LEGACY_DEEP_KEY), legacy);
   }
+});
+
+test('readExplicitAdvisorMode：没选过 / 值非法 ⇒ null（缺省值不算「选过」）', () => {
+  installStorage();
+  assert.equal(readExplicitAdvisorMode(), null);
+  installStorage({ [LEGACY_DEEP_KEY]: '0' });
+  assert.equal(readExplicitAdvisorMode(), null);
+  installStorage({ [MODE_KEY]: 'bogus', [LEGACY_DEEP_KEY]: '0' });
+  assert.equal(readExplicitAdvisorMode(), null);
+});
+
+test('readExplicitAdvisorMode：显式选过的三档原样返回，旧深度开关开着算 deep，显式优先', () => {
+  const modes: Mode[] = ['local', 'explain', 'deep'];
+  for (const m of modes) {
+    installStorage({ [MODE_KEY]: m });
+    assert.equal(readExplicitAdvisorMode(), m);
+  }
+  installStorage({ [LEGACY_DEEP_KEY]: '1' });
+  assert.equal(readExplicitAdvisorMode(), 'deep');
+  installStorage({ [MODE_KEY]: 'local', [LEGACY_DEEP_KEY]: '1' });
+  assert.equal(readExplicitAdvisorMode(), 'local');
+});
+
+test('readExplicitAdvisorMode：localStorage 抛异常 ⇒ null', () => {
+  Object.defineProperty(globalThis, 'localStorage', {
+    value: {
+      getItem: (): string | null => {
+        throw new Error('SecurityError');
+      },
+      setItem: (): void => {
+        throw new Error('SecurityError');
+      },
+    },
+    configurable: true,
+    writable: true,
+  });
+  assert.equal(readExplicitAdvisorMode(), null);
 });

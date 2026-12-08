@@ -13,8 +13,11 @@
  *   JSONL 落盘）。
  *
  * 存储：localStorage 键 `assistant_advisor_mode`（canonical，设置页 / 浮窗 / Web 对战
- * 助手页同键读写；跨窗跨标签同源共享）。旧键 `assistant_deep_mode`（'1'=deep）只作
+ * 助手页同键读写；Web 端同源标签页共享）。旧键 `assistant_deep_mode`（'1'=deep）只作
  * 读取迁移与双写兼容，禁止新读点直接消费旧键。
+ * **Windows 桌面端的主窗与浮窗不共享 localStorage**（各自独立的 WebView2 数据目录）：桌面端
+ * 写档位一律走 `desktop-app/src/lib/advisorModeHost.ts`（Rust 单源 + 广播，再把值镜像回
+ * 本窗 localStorage），本模块的读点照常读 localStorage（#75）。
  *
  * 默认规则（当前实现）：`assistant_advisor_mode` 不存在或值不是三档之一 = 用户没选过
  * ⇒ 'local'；唯一例外是旧键 `assistant_deep_mode === '1'`（三档上线前开过深度模式）
@@ -34,6 +37,21 @@ export function readAdvisorMode(): AdvisorMode {
   } catch {
     // 存储不可用：只有本机引擎能工作
     return 'local';
+  }
+}
+
+/**
+ * 显式选择过的档位：三档之一，或旧深度开关为 '1'；没选过 / 存储不可用 ⇒ null。
+ * 与 `readAdvisorMode` 的区别：缺省值不算「选过」。桌面端跨窗同步用它判断要不要替用户把
+ * 已有的选择交给 Rust（#75）——没选过的用户不落一条记录，缺省规则改了也能跟着变。
+ */
+export function readExplicitAdvisorMode(): AdvisorMode | null {
+  try {
+    const v = localStorage.getItem(MODE_KEY);
+    if (v === 'local' || v === 'explain' || v === 'deep') return v;
+    return localStorage.getItem(LEGACY_DEEP_KEY) === '1' ? 'deep' : null;
+  } catch {
+    return null;
   }
 }
 
