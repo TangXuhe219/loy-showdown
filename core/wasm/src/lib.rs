@@ -2893,7 +2893,8 @@ pub(crate) mod battle_session {
         if let Some(done) = advice_done_check() {
             return done;
         }
-        // 1) 当前会话有在途作业 ⇒ 读作业（不碰会话、零状态克隆）。
+        // 1) 当前会话有在途作业 ⇒ 读作业（第 0 步已取锁判停发；此处不再克隆状态，
+        //    作业侧持有自己的状态副本）。
         if let Some(json) = advice_from_job_cache() {
             return Some(json);
         }
