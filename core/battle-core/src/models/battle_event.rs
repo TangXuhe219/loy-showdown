@@ -1,7 +1,7 @@
 /// 战斗事件枚举。
 ///
 /// 引擎在 6 个阶段产出的事件，服务端在回合结算后下发给客户端。
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub enum BattleEvent {
     /// 阶段开始事件。
     PhaseStart {

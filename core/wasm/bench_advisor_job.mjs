@@ -5,7 +5,8 @@
 //   ② 价值网两岗加载耗时；
 //   ③ 吞吐：step(N) 的模拟/秒（Standard 机体 = 启发式 rollout + 价值网两岗）；
 //   ④ 单节点内存：阀前段「节点数 ↔ wasm 线性内存字节数」差分（每节点一整份 BattleState 深拷贝）；
-//   以及默认阀 TREE_NODE_CAP_DEFAULT=8000 的实际行为（rebuilds>0 后节点数被压住、根层统计继续涨）。
+//   以及默认阀 TREE_NODE_CAP_DEFAULT=1500（P2-0 标定后，2026-12-08）的实际行为
+//   （rebuilds>0 后节点数被压住、根层统计继续涨）。
 //
 // 运行：node bench_advisor_job.mjs [--worker] [--iters 3000] [--budget-ms 60000] [--out <json>]
 //   --worker：用 worker_threads 在独立线程跑（独立 wasm 实例，与生产 Web Worker 同构）；
@@ -13,7 +14,7 @@
 //   阶段：opening（开局态）与 midgame（推进 8 回合后的中盘态）各跑一轮——BattleState 的
 //   events/log 随对局增长，单节点内存要分阶段看。
 //
-// 证据去向：结果 JSON 存 docs/verify/evidence/ADR-460-p2-spike/（或由 --out 指定），
+// 证据去向：结果 JSON 存 docs/verify/evidence/ADR-460-p2-spike/（私有仓路径，公开仓不含该目录；或由 --out 指定），
 //   标定结论（TREE_NODE_CAP / 实机目标值）回写 ADR-460 §8.8。
 
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -195,7 +196,10 @@ async function runBench() {
       my_nodes: last.my_nodes, enemy_nodes: last.enemy_nodes, rebuilds: last.rebuilds,
       sims_per_sec: +(1000 * (last.my_sims + last.enemy_sims) / phase.wall_ms).toFixed(1),
     };
-    // 单节点字节：阀前段（rebuilds 恒 0）首尾差分；线性内存按 64KB 页增长，段内节点数要足够多
+    // 单节点字节：阀前段（rebuilds 恒 0）首尾差分；线性内存按 64KB 页增长，段内节点数要足够多。
+    // 口径注意：只有「干净分配器段」（页还在增长、无复用）可信——分配器释放的页会复用，
+    // 页复用段的 mem 差分偏小 ⇒ bytes_per_node 被低估（P2-0 标定中 midgame 段比 opening 低约
+    // 4 倍即此效应，标定以 opening 段的 ≈90-100KB/节点为准，见私有仓 docs/verify/evidence/ADR-460-p2-spike/）。
     const preValve = phase.samples.filter((s) => s.rebuilds === 0 && s.iters > 0);
     if (preValve.length >= 2) {
       const a = preValve[0];

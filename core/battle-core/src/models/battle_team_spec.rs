@@ -3,7 +3,7 @@ use super::battle_pet_spec::BattlePetSpec;
 /// 队伍静态规格。
 ///
 /// 对应 Dart 端的 [BattleTeamSpec]，描述一方的完整队伍配置。
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
 pub struct BattleTeamSpec {
     /// 玩家 ID。
     pub player_id: String,

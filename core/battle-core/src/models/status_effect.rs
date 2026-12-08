@@ -1,5 +1,5 @@
 /// 状态效果类型。
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum StatusType {
     /// 中毒。
     #[default]
@@ -35,7 +35,7 @@ impl StatusType {
 }
 
 /// 状态效果条目。
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
 pub struct StatusEffect {
     /// 状态类型。
     pub r#type: StatusType,

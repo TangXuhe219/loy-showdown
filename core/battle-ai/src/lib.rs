@@ -52,6 +52,8 @@ pub mod advisor_context_request;
 pub mod advisor_presentation;
 /// 军师搜索作业（ADR-460 D3：绑定决策点的可续跑 anytime 搜索，装配与搜索分离）。
 pub mod advisor_search;
+/// 军师会话无损快照（ADR-460 P2：主窗 → 搜索 Worker 的 postcard 二进制通道）。
+pub mod advisor_snapshot;
 pub mod deep_advisor;
 pub mod game_theory_layer;
 pub mod llm_context;
@@ -87,6 +89,7 @@ pub use advisor_search::{
     AdvisorProgress, AdvisorProgressOut, AdvisorSearchJob, AdvisorSide,
     MY_ENEMY_ITERATION_RATIO, TREE_NODE_CAP_DEFAULT,
 };
+pub use advisor_snapshot::{decode_snapshot, encode_snapshot, AdvisorSessionSnapshot};
 pub use enemy_model::{
     EnemyActionKind, EnemyActionObservation, EnemyModel, TacticalStyle, TendencyConfidence,
     TendencySummary,

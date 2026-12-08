@@ -1,7 +1,7 @@
 /// 技能永久覆写值。
 ///
 /// 对应 Dart 端的 [SkillOverride]，存储技能在战斗中产生的永久效果。
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct SkillOverride {
     /// 能耗永久变化量（正=增加，负=减少）。
     pub cost_delta: i32,

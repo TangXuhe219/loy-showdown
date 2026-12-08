@@ -10,7 +10,7 @@ use super::skill_choice::SkillChoice;
 ///
 /// 另承载**动作槽位全域枚举 v1**（[action_slot]，ADR-137 D-A2 冻结）——
 /// teacher/student 训练契约的固定槽位表，真源在引擎侧（L1-016/L1-018）。
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum BattleAction {
     /// 使用技能。
     UseSkill {

@@ -8,7 +8,7 @@ pub enum MarkCategory {
 }
 
 /// 印记类型。
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum MarkType {
     /// 湿润印记。
     #[default]
@@ -67,7 +67,7 @@ impl MarkType {
 }
 
 /// 队伍印记。
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
 pub struct TeamMark {
     /// 印记类型。
     pub r#type: MarkType,

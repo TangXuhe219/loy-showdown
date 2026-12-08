@@ -3036,30 +3036,80 @@ pub(crate) mod battle_session {
                 let seed = battle_ai::decision_seed(&state);
                 let job =
                     advisor_for(&enemy_model, &ai_grade, reveals).open_search_job(&state, seed);
-                with_advisor_jobs(|table| {
-                    // 0 保留给「未打开」；u32 回绕时跳过，且不得与在途作业的 id 相同
-                    // （否则旧决策点的迟到调用会命中新作业）。
-                    let mut id = table.next_id.max(1);
-                    if matches!(table.job, Some((cur, _)) if cur == id) {
-                        id = id.wrapping_add(1).max(1);
-                    }
-                    table.next_id = id.wrapping_add(1);
-                    // 覆盖 = 丢弃上一个决策点的作业（它的搜索已无意义）。
-                    table.job = Some((
-                        id,
-                        AdvisorJob {
-                            state,
-                            enemy_model,
-                            ai_grade,
-                            reveals,
-                            job,
-                        },
-                    ));
-                    (id, None)
-                })
-                .unwrap_or((0, None))
+                store_job(state, enemy_model, ai_grade, reveals, job)
             }
         }
+    }
+
+    /// 主窗导出当前决策点的无损快照（ADR-460 P2：postcard 二进制，发给搜索 Worker）。
+    /// `None` = 无会话 / 当前不可搜索（停发载荷由 [`advisor_job_start`] 同口径产生）。
+    pub fn advisor_session_snapshot_export() -> Option<Vec<u8>> {
+        let Ok(guard) = session().lock() else {
+            return None;
+        };
+        let Some(sess) = guard.as_ref() else {
+            return None;
+        };
+        match advice_snapshot_in(sess) {
+            AdviceSnapshot::Ready(state, enemy_model, ai_grade, reveals) => {
+                battle_ai::encode_snapshot(&battle_ai::AdvisorSessionSnapshot {
+                    state,
+                    enemy_model,
+                    ai_grade,
+                    reveals,
+                })
+                .ok()
+            }
+            AdviceSnapshot::Done(_) => None,
+        }
+    }
+
+    /// Worker 侧：从无损快照打开军师作业（不经会话；种子从状态确定性派生，与主窗一致）。
+    /// `None` = 快照不可解码（版本错位兜底；握手不一致时宿主根本不会发）。
+    pub fn advisor_job_start_from_snapshot(bytes: &[u8]) -> Option<(u32, Option<String>)> {
+        let snap = battle_ai::decode_snapshot(bytes).ok()?;
+        let seed = battle_ai::decision_seed(&snap.state);
+        let job = advisor_for(&snap.enemy_model, &snap.ai_grade, snap.reveals)
+            .open_search_job(&snap.state, seed);
+        Some(store_job(
+            snap.state,
+            snap.enemy_model,
+            snap.ai_grade,
+            snap.reveals,
+            job,
+        ))
+    }
+
+    /// 作业表插入（单槽覆盖；id 不与在途作业重复）。`advisor_job_start` 与快照入口共用。
+    fn store_job(
+        state: BattleState,
+        enemy_model: battle_ai::EnemyModel,
+        ai_grade: String,
+        reveals: [[[bool; 4]; 9]; 2],
+        job: battle_ai::AdvisorSearchJob,
+    ) -> (u32, Option<String>) {
+        with_advisor_jobs(|table| {
+            // 0 保留给「未打开」；u32 回绕时跳过，且不得与在途作业的 id 相同
+            // （否则旧决策点的迟到调用会命中新作业）。
+            let mut id = table.next_id.max(1);
+            if matches!(table.job, Some((cur, _)) if cur == id) {
+                id = id.wrapping_add(1).max(1);
+            }
+            table.next_id = id.wrapping_add(1);
+            // 覆盖 = 丢弃上一个决策点的作业（它的搜索已无意义）。
+            table.job = Some((
+                id,
+                AdvisorJob {
+                    state,
+                    enemy_model,
+                    ai_grade,
+                    reveals,
+                    job,
+                },
+            ));
+            (id, None)
+        })
+        .unwrap_or((0, None))
     }
 
     /// 推进作业至多 `max_iters` 次迭代并返回进度 JSON（`None` = 作业不存在）。
@@ -6304,6 +6354,22 @@ pub fn advisor_job_start() -> String {
     serde_json::json!({ "job_id": job_id, "stop_payload": stop_payload }).to_string()
 }
 
+/// 主窗导出当前决策点的无损快照（postcard 二进制，发给搜索 Worker；ADR-460 P2）。
+/// `None` = 无会话 / 当前不可搜索。快照只读——Worker 永不回写主窗。
+#[wasm_bindgen]
+pub fn advisor_session_snapshot_export() -> Option<Vec<u8>> {
+    battle_session::advisor_session_snapshot_export()
+}
+
+/// Worker 侧：从无损快照打开军师作业（不经会话）；返回 JSON 同 [`advisor_job_start`]
+/// （`{"job_id": N, "stop_payload": null}`）。`None` = 快照不可解码。
+#[wasm_bindgen]
+pub fn advisor_job_start_from_snapshot(bytes: &[u8]) -> Option<String> {
+    battle_session::advisor_job_start_from_snapshot(bytes).map(|(job_id, stop_payload)| {
+        serde_json::json!({ "job_id": job_id, "stop_payload": stop_payload }).to_string()
+    })
+}
+
 /// 推进作业至多 `max_iters` 次迭代并返回进度 JSON（`iterations` / `my_simulations` /
 /// `my_root_visits` / `my_actions[]` 等，不含战斗状态）；`null` = 作业不存在。
 #[wasm_bindgen]
@@ -8651,6 +8717,74 @@ mod tests {
         // 对局结束：在途作业清空（宿主漏调 drop 也不泄漏树内存）。
         let _ = battle_session::end();
         assert!(battle_session::advisor_job_progress(second_id).is_none(), "end 应清空作业表");
+    }
+
+    /// ADR-460 P2：无损快照通道（主窗导出 → Worker 从字节开作业）。会话内直接开的作业与
+    /// 快照开的作业同状态、同种子（`decision_seed` 从状态派生，两侧各自算）⇒ 推进相同迭代
+    /// 数后进度逐字段相等——「Worker 与主线程同种子结果一致」的 wasm 侧核心证据。
+    /// 另验：无会话导出 None；坏字节 / 带尾字节开不了作业。
+    ///
+    /// 覆盖范围说明（复核 2026-12-08）：本测夹具是 1v1 开局态，嵌套集合（buffs / 状态 /
+    /// 习惯账本）全空——`SnapBattle` 开局 JSON 装不下中盘集合，会话也没有注入中盘 map 的
+    /// 公开路径。「非空集合下往返两侧作业等价（= 搜索不依赖 map 迭代序）」由 battle-ai 层
+    /// 同名属性测试覆盖（`advisor_snapshot::tests::snapshot_round_trip_opens_identical_jobs`，
+    /// 富夹具：三变体 buff key + 状态 + 特性计数 + 冷却 + 习惯账本，且断言夹具非空）。本测
+    /// 验证通道层（wasm 导出/导入与作业表交互），两层合起来才是完整证据。
+    #[test]
+    fn advisor_snapshot_channel_matches_in_session_job() {
+        let _guard = test_session_lock();
+        let json = r#"{
+            "my": {"pets": [{
+                "name": "迪莫A", "types": ["light"], "hp": 150,
+                "skills": [
+                    {"name": "光之冲击", "power": 90, "type": "light", "category": "magical", "energy_cost": 5},
+                    {"name": "聚能", "power": 0, "type": "normal", "category": "status", "energy_cost": 0}
+                ]
+            }]},
+            "enemy": {"pets": [{
+                "name": "水灵C", "types": ["water"], "hp": 160,
+                "skills": [{"name": "水炮", "power": 110, "type": "water", "category": "magical", "energy_cost": 7}]
+            }]}
+        }"#;
+        let _ = battle_session::end();
+        // 无活动会话：导不出快照。
+        assert!(battle_session::advisor_session_snapshot_export().is_none());
+
+        battle_session::start(json, "Standard", None).expect("开局成功");
+        let bytes = battle_session::advisor_session_snapshot_export().expect("导出快照");
+        assert!(!bytes.is_empty());
+
+        // 快照开的作业：种子从状态派生 ⇒ 与会话内开的作业同轨迹。
+        let from_snap: (u32, Option<String>) =
+            battle_session::advisor_job_start_from_snapshot(&bytes).expect("快照可开作业");
+        let snap_id = from_snap.0;
+        assert!(snap_id > 0);
+        let snap_progress: serde_json::Value = serde_json::from_str(
+            &battle_session::advisor_job_step(snap_id, 9).expect("作业存在"),
+        )
+        .unwrap();
+        assert_eq!(snap_progress["iterations"], 9, "{snap_progress}");
+
+        // 会话内开的（另一个决策点作业被覆盖）：同状态同种子 ⇒ 与快照作业逐字段一致。
+        let in_session: serde_json::Value = serde_json::from_str(&crate::advisor_job_start()).unwrap();
+        let in_session_id = u32::try_from(in_session["job_id"].as_u64().unwrap_or(0)).unwrap();
+        assert!(in_session_id > snap_id, "单槽表 id 递增: {in_session}");
+        let in_session_progress: serde_json::Value = serde_json::from_str(
+            &battle_session::advisor_job_step(in_session_id, 9).expect("作业存在"),
+        )
+        .unwrap();
+        assert_eq!(
+            in_session_progress, snap_progress,
+            "同状态同种子：快照通道开的作业必须与会话内开的同轨迹"
+        );
+
+        // 坏字节 / 带尾字节：开不了（版本错位兜底；正常由握手先拦）。
+        assert!(battle_session::advisor_job_start_from_snapshot(&[0xde, 0xad]).is_none());
+        let mut padded = bytes.clone();
+        padded.push(0x00);
+        assert!(battle_session::advisor_job_start_from_snapshot(&padded).is_none());
+
+        let _ = battle_session::end();
     }
 
     /// [E-8] G4 注入闭环（WASM 侧，与 FFI 同名同义）：`upsert_side_pet` 占位保位替换 +

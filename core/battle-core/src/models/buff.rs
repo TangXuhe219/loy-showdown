@@ -1,7 +1,7 @@
 /// Buff key 枚举。
 ///
 /// 对应 Dart 端的 sealed class [BuffKey] 体系，统一表示增益/减益/常驻/特性效果。
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum BuffKey {
     /// 能力阶段增益（物攻/魔攻/物防/魔防/速度/威力）。
     Typed {
@@ -38,7 +38,7 @@ pub enum BuffKey {
 }
 
 /// Buff 类型（能力阶段）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum BuffType {
     Attack,
     MagicAttack,
@@ -54,7 +54,7 @@ pub enum BuffType {
 }
 
 /// 正向 Buff 子类型。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum PositiveBuffType {
     AttackUp,
     MagicAttackUp,
@@ -70,7 +70,7 @@ pub enum PositiveBuffType {
 }
 
 /// 负向 Buff 子类型。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum NegativeBuffType {
     AttackDown,
     MagicAttackDown,
@@ -88,7 +88,7 @@ pub enum NegativeBuffType {
 }
 
 /// Buff 极性标签。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum BuffPolarity {
     Positive,
     Negative,
@@ -99,7 +99,7 @@ pub enum BuffPolarity {
 /// Buff 条目。
 ///
 /// 对应 Dart 端的 [BuffEntry]，含层数 + 极性标签 + 可选寄生来源。
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct BuffEntry {
     /// 层数。
     pub stacks: i32,

@@ -11,6 +11,10 @@ battle-protocol = { path = "../battle-protocol" }
 battle-core = { path = "../battle-core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# postcard：ADR-460 P2 军师会话无损快照的规范二进制编解码（结构体键的 map 走不了 JSON，
+# 见 advisor_snapshot.rs）。round-trip 逐字节相等；拒绝尾部多余字节（版本错位兜底）。
+# default-features = false + alloc：默认特性只带 heapless-cas，不要 heapless 依赖树。
+postcard = { version = "1", default-features = false, features = ["alloc"] }
 # web-time：跨平台时间（native 映射 std::time；wasm32 映射 performance.now）。
 # std::time::Instant/SystemTime 在 wasm32-unknown-unknown 上调用即 panic（time not implemented），
 # MCTS 时间预算 / 随机种子必须走 web-time（2026-08-23 修复，对齐 L1-015 平台差异治理）。
@@ -34,6 +38,9 @@ ort = { version = "2.0.0-rc.15", optional = true, default-features = false, feat
 ] }
 
 [dev-dependencies]
+# boundary-common（仅测试）：advisor_snapshot 的 round-trip 夹具走真实 SnapBattle → build_state
+# 路径（技能池 / 六维齐备），不手搓字段；依赖树只含 damage-core/lineup-code/battle-core，无环。
+boundary-common = { path = "../boundary-common" }
 # image：examples/eval_avatar_form_top1.rs（Phase 0-2 形态级评测入口）解码样例 .webp → RGBA8。
 # 仅 dev-dependency，不进生产依赖树；features 与 core/battle-server/Cargo.toml 既有先例一致，
 # 且 core/Cargo.lock 已锁定 image 0.25.10 / image-webp 0.2.4 / png 0.18.1（零联网可构建）。

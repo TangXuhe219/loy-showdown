@@ -1,5 +1,5 @@
 /// 选择技能的分支（明/暗）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum SkillChoice {
     /// 明分支（技能原本效果）。
     Light,
