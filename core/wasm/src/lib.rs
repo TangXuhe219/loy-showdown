@@ -2874,20 +2874,95 @@ pub(crate) mod battle_session {
 
     /// 生成当前会话的 AI 军师建议 JSON（五区块；与 core/ffi `session_advice` 同构）。
     ///
-    /// 军师实现单源在 `battle-ai::BattleAdvisor::analyze`（L1-016/L1-003，与 FFI 共享同一
-    /// 实现，仅会话容器各自独立——wasm 与 FFI 服务不同宿主进程）；克制解析复用
-    /// [`type_multiplier`]（与 build_engine 引擎注入同一函数，禁双实现漂移）。
-    /// 数据源 = 会话当前状态 + 会话内敌方倾向后验（全保真，P1-15 会话态语义）。
-    /// 无活动会话 / 已分胜负 → None（对齐 FFI 口径；暂停等待玩家输入时 analyze 仍可
-    /// 基于暂停态给出分析，由调用方按需消费）。
+    /// **ADR-460 D3.3（P2-2a）：读操作**——不搜索、不阻塞。搜索由宿主经
+    /// [`advisor_job_start`] / [`advisor_job_step`] 切片驱动（inline 宿主主线程定时泵；
+    /// P2-2b 起 Worker 宿主经快照通道），本函数只读当前作业的进度装配结果。
+    /// - 当前决策点有在途作业 ⇒ 按里程碑缓存的装配结果（装配含支付矩阵 rollout，
+    ///   opening ≈254ms（P2-0 实测），**不得逐拍重算**——样本数翻倍（首个里程碑 64）
+    ///   才重新装配，同决策点对数条装配）；
+    /// - 有会话但尚无作业 ⇒ 「推演中」载荷（`search_status=running`、样本 0；与装配
+    ///   输出同构，呈现规则单源 D4）；
+    /// - 无活动会话 / 已分胜负 → None；硬闸停发载荷口径不变（ADR-263）。
+    /// 同步阻塞计算（`analyze` 路径）只保留给测试与回放工具；FFI（Android）在 P4
+    /// 换作业宿主前仍走同步路径，不受本函数影响。
     pub fn advice() -> Option<String> {
-        // ADR-329 1b：老导出退化为「取默认全局 → 取快照 → 放锁计算」（1b-4 删除）。
-        // **锁只在克隆期间持有**：MCTS 要跑数百毫秒，持锁会阻塞协议注入 / 回合推进。
+        // 1) 当前会话有在途作业 ⇒ 读作业（不碰会话、零状态克隆）。
+        if let Some(json) = advice_from_job_cache() {
+            return Some(json);
+        }
+        // 2) 无作业：会话侧出载荷（终局 None / 硬闸停发 / 推演中）。锁只在克隆期间
+        //    持有（ADR-329 1b 口径延续；本路径已无搜索，克隆只为推演中载荷取一次状态）。
         let out = {
             let guard = session().lock().ok()?;
             advice_snapshot_in(guard.as_ref()?)
         };
-        advice_from_snapshot(out)
+        match out {
+            AdviceSnapshot::Done(payload) => payload,
+            AdviceSnapshot::Ready(state, enemy_model, ai_grade, reveals) => {
+                Some(search_pending_payload(&state, &enemy_model, &ai_grade, reveals))
+            }
+        }
+    }
+
+    /// 「推演中」载荷：对空进度走与有作业时**同一条装配路径**（[`assemble`] 对 0 样本
+    /// 产出 `running` + `insufficient`，D4 呈现规则单源）——不手拼第二份 JSON 形状。
+    /// 空进度无动作行 ⇒ 不触发支付矩阵 rollout，装配为廉价纯读。
+    fn search_pending_payload(
+        state: &BattleState,
+        enemy_model: &battle_ai::EnemyModel,
+        ai_grade: &str,
+        reveals: [[[bool; 4]; 9]; 2],
+    ) -> String {
+        let empty = battle_ai::AdvisorProgress {
+            my_stats: Vec::new(),
+            my_baseline: None,
+            my_simulations: 0,
+            my_root_visits: 0,
+            enemy_stats: Vec::new(),
+            enemy_simulations: 0,
+            stopped: false,
+            rebuilds: 0,
+        };
+        let out = advisor_for(enemy_model, ai_grade, reveals).assemble(state, &empty);
+        serde_json::to_string(&out).unwrap_or_default()
+    }
+
+    /// 装配缓存：`(job_id, 装配时的我方样本数, 停止位, JSON)`。见 [`advice`] 的里程碑口径。
+    thread_local! {
+        static ADVICE_ASSEMBLE_CACHE: std::cell::RefCell<Option<(u32, u32, bool, String)>> =
+            const { std::cell::RefCell::new(None) };
+    }
+
+    /// 下一个重装配里程碑：样本数相对上次装配翻倍（首个里程碑 64）——
+    /// 对数条装配/决策点，兼顾「数字持续变新」与「不逐拍重算」。
+    fn advice_next_milestone(assembled_at: u32) -> u32 {
+        assembled_at + assembled_at.max(64)
+    }
+
+    /// 读作业进度装配（带里程碑缓存）。无在途作业 / 装配失败 ⇒ None（调用方回落
+    /// 会话侧载荷）。作业 id 单调递增（单槽覆盖时 +1），旧 id 的缓存永不误命中；
+    /// 停止位翻转（宿主停泵 / 决策点关闭）强制重装配一次，让 `finished` 状态可见。
+    fn advice_from_job_cache() -> Option<String> {
+        let (id, sims, stopped) = with_advisor_jobs(|table| {
+            let (id, entry) = table.job.as_ref()?;
+            let p = entry.job.progress();
+            Some((*id, p.my_simulations, p.stopped))
+        })??;
+        // 命中：同作业、样本数未过里程碑、停止位未翻转 ⇒ 直接返回缓存（零装配）。
+        let hit = ADVICE_ASSEMBLE_CACHE.with(|cell| {
+            cell.borrow().as_ref().and_then(|(cid, csims, cstop, json)| {
+                (*cid == id && *cstop == stopped && sims < advice_next_milestone(*csims))
+                    .then(|| json.clone())
+            })
+        });
+        if let Some(json) = hit {
+            return Some(json);
+        }
+        let json = advisor_job_assemble(id)?;
+        ADVICE_ASSEMBLE_CACHE.with(|cell| {
+            *cell.borrow_mut() = Some((id, sims, stopped, json.clone()));
+        });
+        Some(json)
     }
 
     /// 军师快照结果：`Done` = 已有结论（终局 `None` / ADR-263 硬闸停发载荷），无需再计算。
@@ -2930,17 +3005,22 @@ pub(crate) mod battle_session {
         serde_json::to_string(&out).ok()
     }
 
-    /// 军师构造单点（ADR-460 D3：同步建议与搜索作业共用，机体配置不得两处分叉）：
-    /// 档位 → 预算 / rollout 策略；价值网两岗各 set 同一曝光快照。
+    /// 军师构造单点（ADR-460 D3：装配与搜索作业共用，机体配置不得两处分叉）：
+    /// 档位 → 机体配置（rollout 策略 / 回合上限）；价值网两岗各 set 同一曝光快照。
+    ///
+    /// **P2-2a 起时间项恒 0**：wasm 军师路径已零预算化（作业无时间预算，推进多少由
+    /// 宿主 [`advisor_job_step`] 决定；[`advice`] 是读操作）——档位只决定机体，不再
+    /// 决定算力。`AdvisorTimeConfig` 的真实时间预算仅 FFI（Android 同步路径）在用，
+    /// P4 换作业宿主后随档位字面量一并退役。
     fn advisor_for<'a>(
         enemy_model: &'a battle_ai::EnemyModel,
         ai_grade: &str,
         reveals: [[[bool; 4]; 9]; 2],
     ) -> battle_ai::BattleAdvisor<'a> {
-        let (my_ms, max_turns) = grade_config(ai_grade);
+        let (_my_ms, max_turns) = grade_config(ai_grade);
         let cfg = battle_ai::AdvisorTimeConfig {
-            my_time_ms: my_ms,
-            enemy_time_ms: (my_ms / 4).max(60),
+            my_time_ms: 0,
+            enemy_time_ms: 0,
             max_turns,
             // ADR-298 D5：Standard/Elite 挂启发式 rollout（Free 保持随机）。
             use_heuristic_rollout: boundary_common::snapshot::grade_uses_heuristic_rollout(ai_grade),
@@ -8594,8 +8674,9 @@ mod tests {
 
     /// ADR-460 D3：军师搜索作业全流程（wasm 会话 → 作业）——打开当前决策点快照（只打开
     /// 不搜索）→ `step` 推进（首次迭代铺满根层）→ 装配带 ADR-460 新增字段（running）→
-    /// 停止后不再推进（finished）→ 丢弃后不可访问；同步导出 `advice()` 同样带新增字段且
-    /// 状态为 finished；无活动会话时打不开。
+    /// 停止后不再推进（finished）→ 丢弃后不可访问；`advice()` 为读操作（P2-2a）：无作业
+    /// 时「推演中」（running + 样本 0），有作业时读里程碑缓存的装配结果，停止位翻转强制
+    /// 重装配让 finished 可见；无活动会话时打不开。
     /// 作业表是单槽：再次打开覆盖上一个决策点的作业（旧 id 失效）；对局结束清空。
     #[test]
     fn advisor_job_lifecycle_step_assemble_stop_drop() {
@@ -8621,18 +8702,19 @@ mod tests {
 
         battle_session::start(json, "Free", None).expect("开局成功");
 
-        // 同步导出：带 ADR-460 新增字段，状态 finished，动作行以 action_id 为键。
-        let sync: serde_json::Value =
-            serde_json::from_str(&battle_session::advice().expect("同步建议")).unwrap();
-        let rec = &sync["my_recommendation"];
-        assert_eq!(rec["search_status"], "finished", "{rec}");
-        assert!(rec["actions"].is_array(), "应带动作行: {rec}");
-        assert!(rec.get("sufficiency").is_some() && rec.get("best_action_label").is_some());
-        for row in rec["actions"].as_array().unwrap() {
-            assert!(
-                !row["action_id"].as_str().unwrap_or("").is_empty()
-                    && !row["label"].as_str().unwrap_or("").is_empty(),
-                "动作行须带 action_id 与 label: {row}"
+        // P2-2a 读操作：尚无作业 ⇒ 「推演中」载荷（与装配输出同构：running + 样本 0 +
+        // 不充分），不手拼形状、不走同步搜索。
+        let pending: serde_json::Value =
+            serde_json::from_str(&battle_session::advice().expect("有会话必有载荷")).unwrap();
+        {
+            let rec = &pending["my_recommendation"];
+            assert_eq!(rec["search_status"], "running", "推演中: {rec}");
+            assert_eq!(rec["simulations"], 0, "推演中样本 0（L1-019：0 而非 null）: {rec}");
+            assert_eq!(rec["sufficiency"], "insufficient", "{rec}");
+            assert_eq!(
+                rec["actions"],
+                serde_json::json!([]),
+                "推演中无动作行: {rec}"
             );
         }
 
@@ -8686,15 +8768,40 @@ mod tests {
         assert_eq!(advice["my_recommendation"]["root_visits"], stepped["my_root_visits"]);
         assert_eq!(progress(job_id)["iterations"], 20, "装配不推进搜索");
 
+        // P2-2a 读操作（带里程碑缓存）：advice() 读作业装配，与显式装配一致；
+        // 里程碑内再 step 几次后再读 ⇒ 返回**同一份缓存字符串**（零重装配）。
+        let read1 = battle_session::advice().expect("有作业必有装配读数");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&read1).unwrap(),
+            advice,
+            "读操作与显式装配同构"
+        );
+        let _ = step(job_id, 5);
+        let read2 = battle_session::advice().expect("读操作常量级");
+        assert_eq!(read2, read1, "样本未过里程碑（20→25 < 20+64）⇒ 缓存命中，逐字相同");
+        // 过里程碑：step 到样本数翻倍以上 ⇒ 重装配，数字变新。
+        let _ = step(job_id, 120);
+        let read3 = battle_session::advice().expect("读操作常量级");
+        assert_ne!(read3, read1, "过里程碑必须重装配（模拟数应已变新）");
+
         // 停止：step 不再推进，装配状态转 finished。
+        let pre_stop = progress(job_id);
         assert!(battle_session::advisor_job_stop(job_id));
         let frozen: serde_json::Value =
             serde_json::from_str(&battle_session::advisor_job_step(job_id, 20).unwrap()).unwrap();
-        assert_eq!(frozen["iterations"], 20, "停止后不得推进: {frozen}");
+        assert_eq!(frozen["iterations"], pre_stop["iterations"], "停止后不得推进: {frozen}");
         assert_eq!(frozen["stopped"], true);
         let advice: serde_json::Value =
             serde_json::from_str(&battle_session::advisor_job_assemble(job_id).unwrap()).unwrap();
         assert_eq!(advice["my_recommendation"]["search_status"], "finished");
+        // 停止位翻转强制重装配：advice() 的缓存感知 stopped 变化 ⇒ finished 可见。
+        let read_stopped = battle_session::advice().expect("读操作常量级");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&read_stopped).unwrap()["my_recommendation"]
+                ["search_status"],
+            "finished",
+            "停止位翻转必须击穿缓存"
+        );
 
         // 丢弃：释放后不可访问；重复丢弃返回 false。
         assert!(battle_session::advisor_job_drop(job_id));

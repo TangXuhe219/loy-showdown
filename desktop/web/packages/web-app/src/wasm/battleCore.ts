@@ -103,6 +103,15 @@ interface BattleWasmExports {
   battle_enemy_prediction_summary?: (aiGrade: string) => string;
   /** M2 2-2（ADR-044）：会话态 AI 军师五区块 JSON（与 FFI session_advice 同名同义；无会话/已分胜负 → null） */
   session_advice?: () => string | null | undefined;
+  /** ADR-460 D3（P2-2a 读操作）：`session_advice` 只读当前作业的装配（里程碑缓存）；
+   *  搜索推进经下面的作业对由宿主切片驱动。返回 `{job_id, stop_payload}` JSON 字符串。 */
+  advisor_job_start?: () => string;
+  /** 推进作业；返回进度 JSON 或 null（作业不存在）。 */
+  advisor_job_step?: (jobId: number, maxIters: number) => string | null | undefined;
+  /** 置位停止令牌（装配转 finished）。 */
+  advisor_job_stop?: (jobId: number) => boolean;
+  /** 丢弃作业、释放树内存。 */
+  advisor_job_drop?: (jobId: number) => boolean;
   /** ADR-257 D3：本回合合法动作全集（与 FFI battle_legal_actions_json 同名同义；无会话 → "[]"） */
   battle_legal_actions_json?: (sideIdx: number) => string;
   /** 监督台 C 段：引擎场面字段状态 JSON（weather/freeze/energy/marks；无会话 → null） */
@@ -1314,6 +1323,60 @@ export function sessionAdvice(): string | null {
     return typeof raw === 'string' && raw.length > 0 ? raw : null;
   } catch {
     return null;
+  }
+}
+
+// ── ADR-460 D3：军师搜索作业（inline 宿主切片驱动；`sessionAdvice` 是其读操作）──
+
+/** `advisorJobStart` 的返回（与 wasm `advisor_job_start` JSON 同构）。 */
+export interface AdvisorJobStartOut {
+  /** >0 = 打开成功；0 = 不可搜索（第二项为停发载荷或 null）。 */
+  jobId: number;
+  /** 硬闸停发载荷（技能面未校准等）；仅 `jobId = 0` 时可能出现。 */
+  stopPayload: string | null;
+}
+
+/**
+ * ADR-460 D3（P2-2a）：打开当前会话决策点的搜索作业（只打开不搜索；种子由 Rust
+ * 从决策点指纹派生，宿主不传）。作业表单槽：新决策点 open 即覆盖旧作业、旧 id 失效。
+ * 宿主按决策点（`turn + state_fingerprint` 变化）调用，**同一决策点重复 open = 丢树**。
+ */
+export function advisorJobStart(): AdvisorJobStartOut | null {
+  try {
+    const fn = requireWasm().advisor_job_start;
+    if (!fn) return null;
+    const raw = fn();
+    if (typeof raw !== 'string' || !raw) return null;
+    const parsed = JSON.parse(raw) as { job_id?: number; stop_payload?: string | null };
+    return {
+      jobId: Number(parsed.job_id ?? 0) || 0,
+      stopPayload: typeof parsed.stop_payload === 'string' ? parsed.stop_payload : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 推进作业至多 `maxIters` 次迭代，返回进度 JSON（`my_simulations` / `my_actions` 等）。
+ * `null` = 作业不存在（被新决策点覆盖 / 会话清空）——宿主据此停泵。
+ */
+export function advisorJobStep(jobId: number, maxIters: number): string | null {
+  try {
+    const fn = requireWasm().advisor_job_step;
+    if (!fn) return null;
+    return fn(jobId, maxIters) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** 置位作业停止令牌（装配状态转 finished）。返回作业是否存在。 */
+export function advisorJobStop(jobId: number): boolean {
+  try {
+    return requireWasm().advisor_job_stop?.(jobId) ?? false;
+  } catch {
+    return false;
   }
 }
 

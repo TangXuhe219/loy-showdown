@@ -67,6 +67,10 @@ import {
   sessionAdvice,
   sessionSwitchOptions,
   sessionSacrificePlans,
+  // ADR-460 P2-2a：inline 宿主搜索泵（作业三件套；sessionAdvice 是其读操作）
+  advisorJobStart,
+  advisorJobStep,
+  advisorJobStop,
   type CounterDamagePreview,
   type LegalActionView,
   type SkillDamagePreviewItem,
@@ -6809,6 +6813,95 @@ export function setAdviceDegraded(
   pushCurrent();
 }
 
+/**
+ * ADR-460 P2-2a：inline 宿主搜索泵。wasm 军师已零预算化（`sessionAdvice()` 是读操作，
+ * 见 battleCore 门面注），搜索推进由这里切片驱动：决策点开启 → `advisorJobStart()` 开
+ * 作业 + 起定时泵，每 120ms 推 25 次迭代（P2-0 标定 ≈1300-1500 模拟/秒 ⇒ 每片
+ * ≈20ms，主窗无 200ms 级长阻塞），「跑到决策点作废为止」——决策点被取代/关闭/降级
+ * 即停泵置停止令牌（装配转 finished）。同决策点幂等：泵活着不重开（重开 = 丢树）。
+ */
+let advisorJobId = 0;
+let advisorJobFpKey = '';
+let advisorPumpTimer: ReturnType<typeof setInterval> | null = null;
+/** 泵节奏：间隔与每片迭代数（P2-0 标定值；改动须同步 ADR-460 §8.9 与 V-WIN-155 判据）。 */
+const ADVISOR_PUMP_INTERVAL_MS = 120;
+const ADVISOR_PUMP_ITERS = 25;
+
+function advisorJobFpKeyOf(state: DecisionPointState | null): string {
+  const turn = state?.identity.turn ?? '-';
+  const fp = state?.identity.fingerprint ?? '-';
+  return fp === '-' && turn === '-' ? '' : `${turn}|${fp}`;
+}
+
+/** 停泵。`withToken` = 同时置停止令牌并清身份（决策点关闭/降级）；作业被会话侧
+ *  覆盖时（step 返回 null）不带 token——那个作业已不属于我们。 */
+function stopAdvisorPump(withToken: boolean): void {
+  if (advisorPumpTimer != null) {
+    clearInterval(advisorPumpTimer);
+    advisorPumpTimer = null;
+  }
+  if (withToken && advisorJobId > 0) {
+    try {
+      advisorJobStop(advisorJobId);
+    } catch {
+      /* 作业已不存在：无事可做 */
+    }
+  }
+  if (withToken) {
+    advisorJobId = 0;
+    advisorJobFpKey = '';
+  }
+}
+
+function startAdvisorPump(jobId: number): void {
+  stopAdvisorPump(false);
+  advisorJobId = jobId;
+  advisorPumpTimer = setInterval(() => {
+    let alive = false;
+    try {
+      alive = advisorJobStep(advisorJobId, ADVISOR_PUMP_ITERS) != null;
+    } catch {
+      alive = false;
+    }
+    if (!alive) {
+      // 作业被会话事件清表/覆盖（新局播种、对局结束）——泵自停，等下一个决策点事件重开。
+      diagLog('advice-audit', `kind=advisor-job gone job=${advisorJobId} pump=off`);
+      advisorJobId = 0;
+      advisorJobFpKey = '';
+      if (advisorPumpTimer != null) {
+        clearInterval(advisorPumpTimer);
+        advisorPumpTimer = null;
+      }
+    }
+  }, ADVISOR_PUMP_INTERVAL_MS);
+}
+
+/** 决策点事件驱动的开泵入口（onEvent 调用）。幂等：同决策点且泵活着 ⇒ 不动。 */
+function openAdvisorJobForDecisionPoint(): void {
+  if (!lastSnapshot || lastSnapshot.finished) {
+    stopAdvisorPump(true);
+    return;
+  }
+  const key = advisorJobFpKeyOf(decisionPoint);
+  if (!key) {
+    stopAdvisorPump(true);
+    return;
+  }
+  if (key === advisorJobFpKey && advisorPumpTimer != null) return;
+  advisorJobFpKey = key;
+  const started = advisorJobStart();
+  if (started && started.jobId > 0) {
+    startAdvisorPump(started.jobId);
+    diagLog(
+      'advice-audit',
+      `kind=advisor-job opened job=${started.jobId} turn=${decisionPoint?.identity.turn ?? '-'} pump=${ADVISOR_PUMP_INTERVAL_MS}ms×${ADVISOR_PUMP_ITERS}`,
+    );
+  } else {
+    // jobId=0：无会话/已终局/硬闸（停发载荷由 computeAdvice 经 sessionAdvice 读到同口径）。
+    stopAdvisorPump(true);
+  }
+}
+
 /** ADR-460 D1：决策点 tracker——状态写入后 trailing 去抖评估，身份/可用性变化才触发计算。 */
 const decisionTracker = createDecisionPointTracker({
   debounceMs: DECISION_POINT_DEBOUNCE_MS,
@@ -6831,6 +6924,16 @@ const decisionTracker = createDecisionPointTracker({
     decisionPoint = verdict.state;
     decisionEventSeq += 1;
     diagLog('advice-audit', `kind=decision ${formatDecisionPointEvent(verdict, source)} seq=${decisionEventSeq}`);
+    // ADR-460 P2-2a：决策点驱动搜索作业。开启/被取代 = 开新作业并起泵（幂等）；
+    // 关闭 / 可用性转差（降级、观战）= 停泵置停止令牌（装配转 finished，读者看到最终态）。
+    if (verdict.kind === 'opened' || verdict.kind === 'superseded') {
+      openAdvisorJobForDecisionPoint();
+    } else if (verdict.kind === 'closed') {
+      stopAdvisorPump(true);
+    } else if (verdict.kind === 'availability') {
+      if (verdict.to === 'ok') openAdvisorJobForDecisionPoint();
+      else stopAdvisorPump(true);
+    }
     if (shouldComputeAdvice(verdict)) computeAdvice();
   },
 });
