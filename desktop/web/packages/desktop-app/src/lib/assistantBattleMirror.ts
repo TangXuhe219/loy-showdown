@@ -6757,14 +6757,15 @@ function mirrorSnapshot(snap: BattleSnapshot): void {
 }
 
 /**
- * 会话复位收尾（新局播种 / 终局）：Worker 宿主不留上一局的装配终态——迟到的
- * `assembled` 回执若在新局到达，新鲜度判（指纹比对）也会拒它，这里提前清是双保险
- * （防「新局第一拍显示上局 100% 胜率」的观感事故）。
+ * 会话复位收尾（新局播种 / 终局）：Worker 宿主不留上一局的装配终态。**顺序敏感**
+ * （复核 #84 [high]）：先 stopAdvisorPump(true)——此时 postedKey 还在，`stop` 消息能
+ * 发到 Worker（其终态装配回执即使迟到，也会被 host 的 jobKey 丢弃 + 新鲜度判拦下）；
+ * 然后再清装配缓存与幂等键。反序会把「停 worker 作业」的兜底条件先拆掉。
  */
 function resetAdvisorSearchHost(): void {
+  stopAdvisorPump(true);
   clearWorkerAdvice();
   advisorWorkerPostedKey = '';
-  stopAdvisorPump(true);
 }
 
 /**
@@ -6870,14 +6871,19 @@ const ADVISOR_PUMP_INTERVAL_MS = 120;
 const ADVISOR_PUMP_ITERS = 25;
 let advisorWorkerWired = false;
 
-/** 宿主开关（回滚位）：localStorage `advisor_host_mode` = 'inline' 强制 inline；默认 worker。 */
-function advisorHostMode(): 'inline' | 'worker' {
-  if (advisorWorkerDegraded) return 'inline';
+/** 宿主开关（回滚位）：localStorage `advisor_host_mode` = 'inline' 强制 inline；默认 worker。
+ *  **模块加载时读一次并粘住**（复核 #84 [low]）：运行中翻转会令浮窗（sessionAdvice）与
+ *  讲解/深度档（worker 装配）显示两套不同样本数的数字——回滚 = 改键 + 刷新页面。 */
+const ADVISOR_HOST_MODE_DEFAULT = (() => {
   try {
     return localStorage.getItem('advisor_host_mode') === 'inline' ? 'inline' : 'worker';
   } catch {
     return 'worker';
   }
+})();
+function advisorHostMode(): 'inline' | 'worker' {
+  if (advisorWorkerDegraded) return 'inline';
+  return ADVISOR_HOST_MODE_DEFAULT;
 }
 
 function advisorJobFpKeyOf(state: DecisionPointState | null): string {
@@ -6953,10 +6959,17 @@ function wireAdvisorWorkerOnce(): void {
   if (advisorWorkerWired) return;
   advisorWorkerWired = true;
   onAdvisorWorkerState((st) => {
-    if (st.status === 'handshake_failed') {
+    // 降级判据 = 握手失败或带失败原因的终态（复核 #84 [medium]：ready 后 Worker 崩溃
+    // 置 stopped+failReason，原实现只认 handshake_failed 会留死信箱）。
+    const failed =
+      st.status === 'handshake_failed' || (st.status !== 'ready' && st.status !== 'starting' && !!st.failReason);
+    if (failed) {
       if (!advisorWorkerDegraded) {
         advisorWorkerDegraded = true;
         advisorWorkerPostedKey = '';
+        // 降级即清 worker 装配缓存（复核 #84 [low]：防讲解/深度档继续读到 worker 旧数字
+        // 与浮窗 inline 读数不一致）。
+        clearWorkerAdvice();
         diagLog(
           'advice-audit',
           `kind=advisor-worker degrade reason=${st.failReason ?? '-'} workerCanary=${st.workerCanary ?? '-'} mainCanary=${st.mainCanary ?? '-'}（本页会话固定 inline，军师不停发）`,
@@ -7024,12 +7037,14 @@ function openAdvisorJobForDecisionPoint(): void {
     }
     if (postAdvisorSnapshot(snapshot)) {
       advisorWorkerPostedKey = key;
-      // inline 泵若还挂着（降级残留）清掉：worker 是当前唯一搜索宿主。
+      // inline 泵若还挂着（降级残留）清掉：worker 是当前唯一搜索宿主；inline 幂等键
+      // 一并清（复核 #84 [low]：防后续降级接管时 openInlineAdvisorJob 误判「同点已开」）。
       if (advisorPumpTimer != null) {
         clearInterval(advisorPumpTimer);
         advisorPumpTimer = null;
         advisorJobId = 0;
       }
+      advisorJobFpKey = '';
       diagLog('advice-audit', `kind=advisor-worker job turn=${decisionPoint?.identity.turn ?? '-'} bytes=${snapshot.byteLength}`);
     } else {
       openInlineAdvisorJob(key);
@@ -7084,6 +7099,10 @@ const decisionTracker = createDecisionPointTracker({
       openAdvisorJobForDecisionPoint();
     } else if (verdict.kind === 'closed') {
       stopAdvisorPump(true);
+      // 复核 #84 [high]：closed 态携带的是**旧决策点**的指纹——若留着它当新鲜度参照，
+      // 迟到的 worker 终态装配（载荷=旧指纹）会与之匹配放行，新局首帧显示上局终态。
+      // 决策点关闭 = 新鲜度参照即刻失效。
+      decisionPoint = null;
     } else if (verdict.kind === 'availability') {
       if (verdict.to === 'ok') openAdvisorJobForDecisionPoint();
       else stopAdvisorPump(true);

@@ -49,6 +49,13 @@ let glue: AdvisorWorkerGlue | null = null;
 let poisoned = false;
 /** 当前作业：(jobKey 对账用, wasm 作业 id, 装配缓存)。 */
 let currentJob: { jobKey: number; jobId: number; assembledAtSims: number } | null = null;
+/**
+ * 推进循环代际令牌（复核 #84 [medium]）：`job` 消息只替换 `currentJob` 不会打断在途
+ * 循环——旧循环醒来后重读共享 `currentJob` 会继续推**新**作业，每个决策点叠加一条
+ * 永久并行循环（N 倍 step + progress 消息风暴）。每代循环持有自己的代号，代号不符
+ * 即退出；对照 inline 泵的「开新泵前先停旧泵」同纪律。
+ */
+let pumpGeneration = 0;
 
 /** 推进节奏：每片迭代数与片间隔（独立线程，间隔只为让消息循环能进来处理 supersede）。 */
 const STEP_ITERS = 50;
@@ -62,9 +69,10 @@ function post(msg: unknown, transfer?: Transferable[]): void {
   else ctx.postMessage(msg);
 }
 
-/** 推进循环：切片 step + 里程碑装配回传；作业被覆盖/清表即停（新 job 消息重入）。 */
-async function pumpLoop(): Promise<void> {
-  while (currentJob && glue && !poisoned) {
+/** 推进循环：切片 step + 里程碑装配回传；作业被覆盖/清表即停。`gen` = 本循环的
+ *  代际代号——`job` 消息替换作业时代号已翻新，旧循环醒来即退出（不叠加）。 */
+async function pumpLoop(gen: number): Promise<void> {
+  while (currentJob && glue && !poisoned && gen === pumpGeneration) {
     const { jobKey, jobId } = currentJob;
     const stepRaw = glue.advisor_job_step(jobId, STEP_ITERS);
     if (stepRaw == null) {
@@ -137,6 +145,18 @@ ctx.onmessage = async (ev: MessageEvent) => {
         poisoned = true;
         return;
       }
+      // 快照通道导出守卫（复核 #84 [medium]）：旧产物缺任一导出 ⇒ job 分支会抛
+      // TypeError（unhandled rejection，连 gone 都不回）。握手期一次性判齐，缺导出
+      // 按 handshake_failed 降级——比逐 job 静默停摆可观察。
+      if (
+        typeof glue.advisor_job_start_from_snapshot !== 'function' ||
+        typeof glue.advisor_job_step !== 'function' ||
+        typeof glue.advisor_job_assemble !== 'function'
+      ) {
+        post({ type: 'handshake_failed', reason: 'snapshot_exports_missing', workerCanary: 'old-wasm-artifact', mainCanary: msg.canary ?? '' });
+        poisoned = true;
+        return;
+      }
       const workerCanary = glue.build_canary();
       // ADR-460 D3.5 启动握手：构建标识不一致 = 主窗与 Worker 的 wasm 不同批，
       // 快照解码/对账都不可信 ⇒ 停发（engine_version_mismatch），主窗降级 inline。
@@ -151,7 +171,8 @@ ctx.onmessage = async (ev: MessageEvent) => {
     }
     case 'job': {
       if (poisoned || !glue || !msg.snapshot) return;
-      // 新决策点 = 覆盖旧作业（wasm 作业表单槽同语义）；旧循环将在下一步 step-null 自然退出。
+      // 新决策点 = 覆盖旧作业（wasm 作业表单槽同语义）；旧循环经代际令牌自行退出。
+      const prevJobId = currentJob?.jobId ?? 0;
       const started = glue.advisor_job_start_from_snapshot(new Uint8Array(msg.snapshot));
       let jobId = 0;
       let stopPayload: string | null = null;
@@ -166,10 +187,20 @@ ctx.onmessage = async (ev: MessageEvent) => {
       }
       if (jobId > 0) {
         currentJob = { jobKey: msg.jobKey ?? 0, jobId, assembledAtSims: 0 };
-        void pumpLoop();
+        pumpGeneration += 1;
+        void pumpLoop(pumpGeneration);
       } else {
-        // 不可搜索（无会话语义在快照侧不存在；这里是解码失败/硬闸载荷）：停旧作业并透传。
+        // 开不了（解码失败=版本错位兜底 / 硬闸载荷）：停旧作业（复核 #84 [low]：原实现
+        // 只置 null 不停旧树）+ 翻代际让在途循环退出 + 透传 gone。
+        if (prevJobId > 0) {
+          try {
+            glue.advisor_job_stop(prevJobId);
+          } catch {
+            /* 作业可能已被覆盖 */
+          }
+        }
         currentJob = null;
+        pumpGeneration += 1;
         post({ type: 'gone', jobKey: msg.jobKey ?? 0, stopPayload });
       }
       return;
@@ -187,6 +218,9 @@ ctx.onmessage = async (ev: MessageEvent) => {
       return;
     }
     case 'shutdown': {
+      // 尽力而为（复核 #84 [low]）：terminate 立即终止、不排空消息队列，本消息大概率
+      // 不可达——真正的回收是 terminate 随整个 Worker/wasm 实例一并释放，此分支只是
+      // 万一消息赶上了的兜底。
       if (currentJob && glue) {
         try {
           glue.advisor_job_drop(currentJob.jobId);

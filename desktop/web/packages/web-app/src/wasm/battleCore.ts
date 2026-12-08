@@ -1402,14 +1402,17 @@ export function buildCanary(): string | null {
 /**
  * ADR-460 P2：导出当前决策点的无损快照（postcard 二进制；发给搜索 Worker）。
  * `null` = 无会话 / 当前不可搜索 / 旧产物无此导出（宿主据此降级 inline）。
- * 返回的 buffer 归调用方所有（postMessage transfer 后失效，勿复用）。
+ * **必定拷贝出一份新 buffer**（复核 #84 [medium]）：wasm-bindgen 某些版本会把
+ * `Vec<u8>` 以线性内存视图返回——若原样透传，postMessage transfer 会把主窗 wasm
+ * 整块内存 detach（全功能崩溃）。拷贝把所有权契约锁死在门面层（快照量级几十 KB，
+ * 拷贝可忽略）。
  */
 export function advisorSessionSnapshotExport(): Uint8Array | null {
   try {
     const fn = requireWasm().advisor_session_snapshot_export;
     if (!fn) return null;
     const raw = fn();
-    return raw instanceof Uint8Array && raw.byteLength > 0 ? raw : null;
+    return raw instanceof Uint8Array && raw.byteLength > 0 ? new Uint8Array(raw) : null;
   } catch {
     return null;
   }

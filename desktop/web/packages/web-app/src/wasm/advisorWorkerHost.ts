@@ -49,6 +49,10 @@ type ProgressCallback = (ev: WorkerProgressEvent) => void;
 type StateCallback = (state: AdvisorWorkerState) => void;
 
 let worker: Worker | null = null;
+/** starting 看门狗句柄（见 startAdvisorWorker 尾注）。 */
+let startingWatchdog: ReturnType<typeof setTimeout> | null = null;
+/** starting 超时（冷启动 = wasm 编译 + 价值网 fetch，实测远小于此值）。 */
+const START_TIMEOUT_MS = 15000;
 let state: AdvisorWorkerState = {
   status: 'idle',
   canary: null,
@@ -104,11 +108,12 @@ export function latestWorkerAdvice(): { adviceJson: string; jobKey: number } | n
  * **新鲜的** worker 装配读数：载荷内嵌的 `my_recommendation.state_fingerprint`（Worker
  * 侧装配从快照状态现算）与当前决策点指纹一致才返回，否则 null——决策点已翻页而 Worker
  * 首个装配未到时，消费方回落 `sessionAdvice()`（推演中载荷）而不是用过期数字。
- * `currentFp == null`（无决策点上下文）时不做新鲜度判（调用方自担）。
+ * `currentFp == null`（无决策点上下文）同样返回 null：ADR-298 D4-1 契约是「不一致 =
+ * 丢弃」，没有 null 豁免（复核 #84 [low]：原实现 null 盲放旧装配，envelope 吞错 /
+ * 决策点关闭都会喂 null 进来，是新鲜度判的旁路）。
  */
 export function freshWorkerAdvice(currentFp: string | null): string | null {
-  if (!latestAdvice) return null;
-  if (currentFp == null) return latestAdvice.adviceJson;
+  if (!latestAdvice || currentFp == null) return null;
   try {
     const parsed = JSON.parse(latestAdvice.adviceJson) as {
       my_recommendation?: { state_fingerprint?: string | null };
@@ -152,9 +157,17 @@ export function startAdvisorWorker(mainCanary: string): void {
     };
     switch (msg?.type) {
       case 'ready':
+        if (startingWatchdog != null) {
+          clearTimeout(startingWatchdog);
+          startingWatchdog = null;
+        }
         setState({ status: 'ready', canary: msg.canary ?? null, valueNets: msg.valueNets ?? null });
         return;
       case 'handshake_failed':
+        if (startingWatchdog != null) {
+          clearTimeout(startingWatchdog);
+          startingWatchdog = null;
+        }
         // D3.5：握手失败 = 两侧 wasm 不同批（或加载失败），快照/对账不可信 ⇒ 不重试。
         setState({
           status: 'handshake_failed',
@@ -176,6 +189,9 @@ export function startAdvisorWorker(mainCanary: string): void {
         }
         return;
       case 'assembled':
+        // 迟到回执丢弃（复核 #84 [high] 的第二道防线）：jobKey 落后于当前投递序号的
+        // 装配不再覆盖 latestAdvice（stop 触发的终态装配与新 job 竞态时，旧数字不回灌）。
+        if ((msg.jobKey ?? 0) < jobKeySeq) return;
         if (typeof msg.adviceJson === 'string') {
           latestAdvice = { adviceJson: msg.adviceJson, jobKey: msg.jobKey ?? 0 };
           for (const cb of adviceCallbacks) {
@@ -188,18 +204,32 @@ export function startAdvisorWorker(mainCanary: string): void {
         }
         return;
       case 'gone':
-        // 作业作废：保留最近装配供终态展示（不清 latestAdvice——决策点收尾数字仍有价值）。
+        // 作业作废：保留最近装配供终态展示（不清 latestAdvice——决策点收尾数字仍有价值；
+        // 跨局清理由 clearWorkerAdvice + 新鲜度判兜底）。
         return;
       default:
         return;
     }
   };
   worker.onerror = () => {
-    // Worker 脚本级错误（加载失败等）：与握手失败同处理（不重试，调用方降级）。
+    // Worker 脚本级错误：starting 期 = 握手失败口径（不重试）；ready 后崩溃同样接管
+    // （复核 #84 [medium]：原实现只管 starting，ready 后死信箱无降级）——置 stopped
+    // + failReason，镜像侧统一按 failReason 降级 inline。
     if (state.status === 'starting') {
       setState({ status: 'handshake_failed', failReason: 'worker_error' });
+    } else if (state.status === 'ready') {
+      setState({ status: 'stopped', canary: null, failReason: 'worker_crashed' });
     }
   };
+  // 看门狗（复核 #84 [medium]）：wasm 动态加载 / 价值网 fetch 挂起时既不 onerror 也
+  // 不回 handshake_failed，状态会永远 starting（该页军师恒「推演中」）。15s 无 ready
+  // 即判失败降级——冷启动（wasm 编译 + 两岗网 fetch）实测远小于该值。
+  if (startingWatchdog != null) clearTimeout(startingWatchdog);
+  startingWatchdog = setTimeout(() => {
+    if (state.status === 'starting') {
+      setState({ status: 'handshake_failed', failReason: 'worker_start_timeout' });
+    }
+  }, START_TIMEOUT_MS);
   worker.postMessage({ type: 'init', canary: mainCanary });
 }
 
@@ -212,9 +242,14 @@ export function postAdvisorSnapshot(snapshotBytes: Uint8Array): boolean {
   if (!worker || state.status !== 'ready' || snapshotBytes.byteLength === 0) return false;
   jobKeySeq += 1;
   const jobKey = jobKeySeq;
-  const buf = snapshotBytes.buffer as ArrayBuffer;
-  worker.postMessage({ type: 'job', jobKey, snapshot: buf }, [buf]);
-  return true;
+  try {
+    const buf = snapshotBytes.buffer as ArrayBuffer;
+    worker.postMessage({ type: 'job', jobKey, snapshot: buf }, [buf]);
+    return true;
+  } catch {
+    // transfer 失败（buffer 已 detach 等）：按投递失败处理，调用方回落 inline。
+    return false;
+  }
 }
 
 /** 停当前作业（决策点关闭/降级）：置停止令牌并回传最终装配。 */
@@ -225,6 +260,10 @@ export function stopAdvisorJob(): void {
 
 /** 终止 Worker（会话收尾 / 模式切回 inline）。幂等。 */
 export function stopAdvisorWorker(): void {
+  if (startingWatchdog != null) {
+    clearTimeout(startingWatchdog);
+    startingWatchdog = null;
+  }
   if (worker) {
     try {
       worker.postMessage({ type: 'shutdown' });
