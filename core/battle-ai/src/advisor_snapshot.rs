@@ -379,14 +379,25 @@ mod tests {
             s.enemy_model.habit_identity_counts(),
             "敌方习惯身份计数无损（observe_with_habit 账本，非空夹具）"
         );
-        // 全字段兜底：EnemyModel 其余字段（kind_counts / low_hp_kind_counts / history
-        // 里的 label 等）没有逐字段子断言，这里经 serde_json::Value 做总量相等——默认
-        // feature 下 Value::Object 是 BTreeMap（键排序），比较不受 HashMap 迭代序影响。
-        assert_eq!(
-            serde_json::to_value(&back.enemy_model).expect("back 模型可序列化"),
+        // 值级兜底 + 键存在断言（复核三轮 2026-12-09）：EnemyModel 其余字段
+        // （kind_counts / low_hp_kind_counts / history 里的 label 等）没有逐字段子断言。
+        // 两层各管一个盲区——`to_value` 相等只测「已序列化字段的**值损坏**」，对
+        // schema-drop（#[serde(skip)]）是假牙（两侧同样缺席 ⇒ 恒相等）；键存在断言
+        // 才对 skip 有牙（字段从序列化面消失 ⇒ 键缺席 ⇒ 红）。默认 feature 下
+        // Value::Object 是 BTreeMap（键排序），比较不受 HashMap 迭代序影响；已核
+        // 两份 Cargo.lock 均无 preserve_order / indexmap 介入 serde_json。
+        let (orig_v, back_v) = (
             serde_json::to_value(&s.enemy_model).expect("原模型可序列化"),
-            "敌方模型全字段无损（serde 值级兜底断言）"
+            serde_json::to_value(&back.enemy_model).expect("back 模型可序列化"),
         );
+        for key in ["posterior", "history", "kind_counts", "low_hp_kind_counts", "identity_counts"] {
+            assert!(
+                orig_v.get(key).is_some(),
+                "原模型序列化面必须含 {key}（否则键存在断言本身失效）"
+            );
+            assert!(back_v.get(key).is_some(), "往返模型 {key} 缺席（schema-drop 回归）");
+        }
+        assert_eq!(back_v, orig_v, "敌方模型值级无损（已序列化字段值相等）");
         // 幂等：再走一遍编码→解码，指纹仍相等。
         let bytes2 = encode_snapshot(&back).expect("再编码成功");
         let back2 = decode_snapshot(&bytes2).expect("再解码成功");
