@@ -8723,6 +8723,13 @@ mod tests {
     /// 快照开的作业同状态、同种子（`decision_seed` 从状态派生，两侧各自算）⇒ 推进相同迭代
     /// 数后进度逐字段相等——「Worker 与主线程同种子结果一致」的 wasm 侧核心证据。
     /// 另验：无会话导出 None；坏字节 / 带尾字节开不了作业。
+    ///
+    /// 覆盖范围说明（复核 2026-12-08）：本测夹具是 1v1 开局态，嵌套集合（buffs / 状态 /
+    /// 习惯账本）全空——`SnapBattle` 开局 JSON 装不下中盘集合，会话也没有注入中盘 map 的
+    /// 公开路径。「非空集合下往返两侧作业等价（= 搜索不依赖 map 迭代序）」由 battle-ai 层
+    /// 同名属性测试覆盖（`advisor_snapshot::tests::snapshot_round_trip_opens_identical_jobs`，
+    /// 富夹具：三变体 buff key + 状态 + 特性计数 + 冷却 + 习惯账本，且断言夹具非空）。本测
+    /// 验证通道层（wasm 导出/导入与作业表交互），两层合起来才是完整证据。
     #[test]
     fn advisor_snapshot_channel_matches_in_session_job() {
         let _guard = test_session_lock();
