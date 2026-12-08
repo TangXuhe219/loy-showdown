@@ -112,6 +112,10 @@ interface BattleWasmExports {
   advisor_job_stop?: (jobId: number) => boolean;
   /** 丢弃作业、释放树内存。 */
   advisor_job_drop?: (jobId: number) => boolean;
+  /** ADR-347 构建标记（P2-2b Worker 握手比对用；旧产物缺席 ⇒ 门面返回 null）。 */
+  build_canary?: () => string;
+  /** ADR-460 P2：导出当前决策点无损快照（postcard 字节；无会话/不可搜索 ⇒ null）。 */
+  advisor_session_snapshot_export?: () => Uint8Array | null | undefined;
   /** ADR-257 D3：本回合合法动作全集（与 FFI battle_legal_actions_json 同名同义；无会话 → "[]"） */
   battle_legal_actions_json?: (sideIdx: number) => string;
   /** 监督台 C 段：引擎场面字段状态 JSON（weather/freeze/energy/marks；无会话 → null） */
@@ -1377,6 +1381,37 @@ export function advisorJobStop(jobId: number): boolean {
     return requireWasm().advisor_job_stop?.(jobId) ?? false;
   } catch {
     return false;
+  }
+}
+
+/**
+ * ADR-347 构建取证标记（形如 `loy-<commit7>-<UTC>`；开发构建 `dev`）。ADR-460 P2-2b
+ * 用作 Worker 宿主启动握手的比对值——主窗与 Worker 的 wasm 必须同批。
+ */
+export function buildCanary(): string | null {
+  try {
+    const fn = requireWasm().build_canary;
+    if (!fn) return null;
+    const raw = fn();
+    return typeof raw === 'string' && raw.length > 0 ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * ADR-460 P2：导出当前决策点的无损快照（postcard 二进制；发给搜索 Worker）。
+ * `null` = 无会话 / 当前不可搜索 / 旧产物无此导出（宿主据此降级 inline）。
+ * 返回的 buffer 归调用方所有（postMessage transfer 后失效，勿复用）。
+ */
+export function advisorSessionSnapshotExport(): Uint8Array | null {
+  try {
+    const fn = requireWasm().advisor_session_snapshot_export;
+    if (!fn) return null;
+    const raw = fn();
+    return raw instanceof Uint8Array && raw.byteLength > 0 ? raw : null;
+  } catch {
+    return null;
   }
 }
 

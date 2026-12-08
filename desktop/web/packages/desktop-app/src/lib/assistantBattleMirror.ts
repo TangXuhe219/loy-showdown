@@ -67,14 +67,27 @@ import {
   sessionAdvice,
   sessionSwitchOptions,
   sessionSacrificePlans,
-  // ADR-460 P2-2a：inline 宿主搜索泵（作业三件套；sessionAdvice 是其读操作）
+  // ADR-460 P2-2a/2b：军师搜索宿主（作业三件套 + 快照导出 + 构建标记；sessionAdvice 是 inline 读操作）
   advisorJobStart,
   advisorJobStep,
   advisorJobStop,
+  advisorSessionSnapshotExport,
+  buildCanary,
   type CounterDamagePreview,
   type LegalActionView,
   type SkillDamagePreviewItem,
 } from '@web/wasm/battleCore';
+// ADR-460 P2-2b：Worker 宿主客户端（主线程侧；不 import 门面，见该文件头注）。
+import {
+  advisorWorkerState,
+  clearWorkerAdvice,
+  freshWorkerAdvice,
+  onAdvisorWorkerState,
+  onWorkerAdvice,
+  postAdvisorSnapshot,
+  startAdvisorWorker,
+  stopAdvisorJob,
+} from '@web/wasm/advisorWorkerHost';
 // ADR-048 F-5：运营埋点。本模块跑在**主窗**（overlay.html 是独立渲染进程，经 EV_OVERLAY_BATTLE_STATE
 // 接收状态），故与 main.tsx 同窗、共用同一个 tracker 实例——不会在浮窗另起会话。
 import { trackEvent } from '@web/service/eventTracker';
@@ -6737,8 +6750,21 @@ function mirrorSnapshot(snap: BattleSnapshot): void {
   // requestAdvice 已无页面发送者，此处为唯一生产触发点（对齐 Android
   // launchAdvisor 逐回合语义； thinking 在途时内部去重跳过）。
   // ADR-460 D1：改由决策点事件触发（身份或可用性变化才算；trailing 去抖吸收连续 step）。终局快照 = 决策点关闭。
-  if (snap.finished) decisionTracker.reset();
-  else decisionTracker.notify('mirror');
+  if (snap.finished) {
+    decisionTracker.reset();
+    resetAdvisorSearchHost();
+  } else decisionTracker.notify('mirror');
+}
+
+/**
+ * 会话复位收尾（新局播种 / 终局）：Worker 宿主不留上一局的装配终态——迟到的
+ * `assembled` 回执若在新局到达，新鲜度判（指纹比对）也会拒它，这里提前清是双保险
+ * （防「新局第一拍显示上局 100% 胜率」的观感事故）。
+ */
+function resetAdvisorSearchHost(): void {
+  clearWorkerAdvice();
+  advisorWorkerPostedKey = '';
+  stopAdvisorPump(true);
 }
 
 /**
@@ -6777,6 +6803,8 @@ function resetSessionState(): void {
   adviceComputePending = false;
   adviceRecomputeQueued = false;
   decisionTracker.reset();
+  // ADR-460 P2-2b：搜索宿主随会话复位（清上一局装配终态 + 停泵）。
+  resetAdvisorSearchHost();
   bestPlayText = '';
   settlementSubmitted = false;
   turnEchoData = null;
@@ -6814,18 +6842,43 @@ export function setAdviceDegraded(
 }
 
 /**
- * ADR-460 P2-2a：inline 宿主搜索泵。wasm 军师已零预算化（`sessionAdvice()` 是读操作，
- * 见 battleCore 门面注），搜索推进由这里切片驱动：决策点开启 → `advisorJobStart()` 开
- * 作业 + 起定时泵，每 120ms 推 25 次迭代（P2-0 标定 ≈1300-1500 模拟/秒 ⇒ 每片
- * ≈20ms，主窗无 200ms 级长阻塞），「跑到决策点作废为止」——决策点被取代/关闭/降级
- * 即停泵置停止令牌（装配转 finished）。同决策点幂等：泵活着不重开（重开 = 丢树）。
+ * ADR-460 P2-2a/2b：军师搜索宿主（两形态，开关可回滚）。
+ *
+ * - **worker（默认）**：决策点开启 ⇒ `advisorSessionSnapshotExport()` 取无损快照
+ *   postMessage（transfer）给搜索 Worker；Worker 内独立 wasm 实例零预算推进
+ *   （`advisor_job_step` 切片），里程碑装配回传，`computeAdvice` 读回传 JSON
+ *   （新鲜度 = 载荷指纹与当前决策点一致，否则回落推演中载荷）。主窗完全不出搜索
+ *   与装配的长阻塞（V-WIN-155「主窗 200ms+ 同步调用 0 次」由本形态达成）。
+ *   启动握手比对 `build_canary`；不一致（`engine_version_mismatch`）或 Worker
+ *   加载失败 ⇒ **本页会话内降级 inline**（军师不停发——先有效；审计行留痕，
+ *   ADR §8.10 登记为对 §3「握手不一致停发」的有意精化：inline 宿主始终在场，
+ *   停发只在唯一宿主不可用时发生）。
+ * - **inline**：P2-2a 的主线程定时泵——决策点开启 ⇒ `advisorJobStart()` + 120ms×25
+ *   迭代/片（≈20ms/片）；已知偏差：里程碑装配单次可达 ≈250ms（opening）。
+ *
+ * 两种形态共用决策点 tracker 事件驱动与「同决策点幂等（活着不重开 = 不丢树）」。
  */
 let advisorJobId = 0;
 let advisorJobFpKey = '';
 let advisorPumpTimer: ReturnType<typeof setInterval> | null = null;
+/** worker 形态：已投递快照的决策点键（幂等位）。 */
+let advisorWorkerPostedKey = '';
+/** worker 握手失败/产物不支持 ⇒ 本页会话内固定 inline（换页或重开可恢复）。 */
+let advisorWorkerDegraded = false;
 /** 泵节奏：间隔与每片迭代数（P2-0 标定值；改动须同步 ADR-460 §8.9 与 V-WIN-155 判据）。 */
 const ADVISOR_PUMP_INTERVAL_MS = 120;
 const ADVISOR_PUMP_ITERS = 25;
+let advisorWorkerWired = false;
+
+/** 宿主开关（回滚位）：localStorage `advisor_host_mode` = 'inline' 强制 inline；默认 worker。 */
+function advisorHostMode(): 'inline' | 'worker' {
+  if (advisorWorkerDegraded) return 'inline';
+  try {
+    return localStorage.getItem('advisor_host_mode') === 'inline' ? 'inline' : 'worker';
+  } catch {
+    return 'worker';
+  }
+}
 
 function advisorJobFpKeyOf(state: DecisionPointState | null): string {
   const turn = state?.identity.turn ?? '-';
@@ -6833,8 +6886,8 @@ function advisorJobFpKeyOf(state: DecisionPointState | null): string {
   return fp === '-' && turn === '-' ? '' : `${turn}|${fp}`;
 }
 
-/** 停泵。`withToken` = 同时置停止令牌并清身份（决策点关闭/降级）；作业被会话侧
- *  覆盖时（step 返回 null）不带 token——那个作业已不属于我们。 */
+/** 停当前决策点的搜索（两形态）。`withToken` = 置停止令牌并清身份（决策点关闭/降级）；
+ *  作业被会话侧覆盖时不带 token——那个作业已不属于我们。 */
 function stopAdvisorPump(withToken: boolean): void {
   if (advisorPumpTimer != null) {
     clearInterval(advisorPumpTimer);
@@ -6850,6 +6903,10 @@ function stopAdvisorPump(withToken: boolean): void {
   if (withToken) {
     advisorJobId = 0;
     advisorJobFpKey = '';
+    if (advisorHostMode() === 'worker' || advisorWorkerPostedKey) {
+      stopAdvisorJob();
+      advisorWorkerPostedKey = '';
+    }
   }
 }
 
@@ -6876,7 +6933,55 @@ function startAdvisorPump(jobId: number): void {
   }, ADVISOR_PUMP_INTERVAL_MS);
 }
 
-/** 决策点事件驱动的开泵入口（onEvent 调用）。幂等：同决策点且泵活着 ⇒ 不动。 */
+/** worker 形态：确保 Worker 已握手；未 ready 时挂「ready 后重投」回调（幂等键保证单发）。 */
+function ensureAdvisorWorkerStarted(): void {
+  const st = advisorWorkerState();
+  if (st.status === 'ready' || st.status === 'starting') return;
+  const canary = buildCanary();
+  if (!canary) {
+    // 旧产物无 canary 导出：无法握手 ⇒ inline。
+    advisorWorkerDegraded = true;
+    diagLog('advice-audit', 'kind=advisor-worker degrade reason=no_canary（旧 wasm 产物）');
+    return;
+  }
+  startAdvisorWorker(canary);
+}
+
+/** worker 形态接线（一次）：握手失败 ⇒ 本页会话降级 inline；ready ⇒ 重投当前决策点；
+ *  装配回传 ⇒ 补算（adviceData 刷新走同一入口）。 */
+function wireAdvisorWorkerOnce(): void {
+  if (advisorWorkerWired) return;
+  advisorWorkerWired = true;
+  onAdvisorWorkerState((st) => {
+    if (st.status === 'handshake_failed') {
+      if (!advisorWorkerDegraded) {
+        advisorWorkerDegraded = true;
+        advisorWorkerPostedKey = '';
+        diagLog(
+          'advice-audit',
+          `kind=advisor-worker degrade reason=${st.failReason ?? '-'} workerCanary=${st.workerCanary ?? '-'} mainCanary=${st.mainCanary ?? '-'}（本页会话固定 inline，军师不停发）`,
+        );
+        // 降级即按 inline 补当前决策点（若正处于开放态）。
+        openAdvisorJobForDecisionPoint();
+      }
+      return;
+    }
+    if (st.status === 'ready') {
+      diagLog(
+        'advice-audit',
+        `kind=advisor-worker ready canary=${st.canary ?? '-'} nets=cell:${st.valueNets?.cell ? 1 : 0}/leaf:${st.valueNets?.leaf ? 1 : 0}`,
+      );
+      // 启动期间到达的决策点在 ready 后补投（幂等键防重复）。
+      openAdvisorJobForDecisionPoint();
+    }
+  });
+  onWorkerAdvice(() => {
+    // Worker 出了新装配 ⇒ 按既有链路刷新建议展示（含新鲜度回落逻辑）。
+    computeAdvice();
+  });
+}
+
+/** 决策点事件驱动的开搜索入口（onEvent 调用）。幂等：同决策点已开 ⇒ 不动（重开 = 丢树）。 */
 function openAdvisorJobForDecisionPoint(): void {
   if (!lastSnapshot || lastSnapshot.finished) {
     stopAdvisorPump(true);
@@ -6894,6 +6999,48 @@ function openAdvisorJobForDecisionPoint(): void {
     stopAdvisorPump(true);
     return;
   }
+  if (advisorHostMode() === 'worker') {
+    wireAdvisorWorkerOnce();
+    ensureAdvisorWorkerStarted();
+    const st = advisorWorkerState();
+    if (st.status !== 'ready') {
+      // 未 ready：ready 回调里会重投（本函数幂等键尚未置位）。
+      if (advisorWorkerDegraded) {
+        // 握手已判失败 ⇒ inline 路径接管。
+        openInlineAdvisorJob(key);
+      }
+      return;
+    }
+    if (key === advisorWorkerPostedKey) return;
+    const snapshot = advisorSessionSnapshotExport();
+    if (!snapshot) {
+      // 无会话/不可搜索/旧产物无导出：先降 inline 试一次；开不了再走停发口径。
+      if (!advisorWorkerDegraded) {
+        advisorWorkerDegraded = true;
+        diagLog('advice-audit', 'kind=advisor-worker degrade reason=no_snapshot_export（旧 wasm 产物或不可搜索）');
+      }
+      openInlineAdvisorJob(key);
+      return;
+    }
+    if (postAdvisorSnapshot(snapshot)) {
+      advisorWorkerPostedKey = key;
+      // inline 泵若还挂着（降级残留）清掉：worker 是当前唯一搜索宿主。
+      if (advisorPumpTimer != null) {
+        clearInterval(advisorPumpTimer);
+        advisorPumpTimer = null;
+        advisorJobId = 0;
+      }
+      diagLog('advice-audit', `kind=advisor-worker job turn=${decisionPoint?.identity.turn ?? '-'} bytes=${snapshot.byteLength}`);
+    } else {
+      openInlineAdvisorJob(key);
+    }
+    return;
+  }
+  openInlineAdvisorJob(key);
+}
+
+/** inline 形态开泵（原 P2-2a 路径）。 */
+function openInlineAdvisorJob(key: string): void {
   if (key === advisorJobFpKey && advisorPumpTimer != null) return;
   advisorJobFpKey = key;
   const started = advisorJobStart();
@@ -7030,7 +7177,12 @@ function computeAdvice(): void {
     let engineAdviceOk = true;
     try {
       const searchStart = mirrorNowMs();
-      const raw = sessionAdvice();
+      // ADR-460 P2-2b 读数接缝：worker 形态读 Worker 里程碑装配回传（新鲜度 = 载荷
+      // 指纹与当前决策点一致，否则回落）；inline 形态读会话侧读操作（含「推演中」载荷）。
+      const raw =
+        advisorHostMode() === 'worker'
+          ? freshWorkerAdvice(decisionPoint?.identity.fingerprint ?? null) ?? sessionAdvice()
+          : sessionAdvice();
       searchMs = Math.max(0, Math.round(mirrorNowMs() - searchStart));
       try {
         sims = raw
