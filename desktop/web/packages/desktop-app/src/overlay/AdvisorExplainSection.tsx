@@ -34,6 +34,7 @@ import {
   type TurnEchoLite,
 } from '../lib/advisorContextBuffer';
 import { formatLlmAuditLine, type LlmRunOutcome } from '../lib/advisorLlmAudit';
+import { advisorExplainView, autoExplainDecision } from '../lib/advisorExplainGate';
 
 // 提示文案色 = 浮窗壳层调色板 OverlayRoot `C.warn` 同值（壳层本地常量形态，勿另造色）
 const WARN = '#F0C94A';
@@ -124,7 +125,8 @@ export default function AdvisorExplainSection({
   const [text, setText] = useState('');
   const [notice, setNotice] = useState('');
   // ADR-436 D4（2026-12-01 用户拍板）：实时订阅模型档案，有配置 LLM 直接呈现模型解读，
-  // 未配置直接呈现「请先配置模型 API」+「前往配置」（必须置于所有早返回之前，严守 Rules of Hooks）。
+  // 未配置直接呈现「请先配置模型 API」+「前往配置」（订阅必须置于所有早返回之前，严守 Rules of Hooks）。
+  // 2026-12-08（#73）：这个二态只对讲解 / 深度档生效；纯本地档先于档案判定（advisorExplainView）。
   const activeProfile = useAiAssistantStore(selectActiveProfile);
   const profilesLoading = useAiAssistantStore((s) => s.profilesLoading);
   const profilesError = useAiAssistantStore((s) => s.profilesError);
@@ -180,8 +182,9 @@ export default function AdvisorExplainSection({
   // ── F-85 晚批 #4（2026-10-16 用户口径）：LLM 讲解**自动生成**——每回合操作结束（含修正
   //    完成后）自动触发一次（防抖 trailing 2s：一回合多条行/连续修正合并；冷却 ≥8s；流式中
   //    不打断；回合去重 + 语料签名去重）。信号 = turnEcho.turn + protocolTail（DTO 每次推送
-  //    新引用）驱动的语料签名（历史行/揭示技条数——修正/补录/换人都会改签名）。local 档组件
-  //    收起自然不触发；自动流固定 explain 档（不写 deep 偏好轨，见 run({auto})）。
+  //    新引用）驱动的语料签名（历史行/揭示技条数——修正/补录/换人都会改签名）。local 档由
+  //    autoExplainDecision 按当前档位拦下（组件在 local 档仍挂载、定时器仍在跑——旧说法「组件
+  //    收起自然不触发」不成立，#73）；自动流固定 explain 档（不写 deep 偏好轨，见 run({auto})）。
   //    hook 须在下方 mode==='local' 早返回之前（Rules of Hooks）。
   const runRef = useRef<((opts?: { auto?: boolean }) => Promise<void>) | null>(null);
   const phaseRef = useRef<Phase>('idle');
@@ -234,14 +237,18 @@ export default function AdvisorExplainSection({
         llmOutcome('cooldown', 'auto'); // 冷却（连发保护）
         return;
       }
-      if (!runRef.current) {
-        llmOutcome(modeRef.current === 'local' ? 'mode_local' : 'not_ready', 'auto');
+      // 按当前档位守卫：切到纯本地后 runRef 上可能还是讲解档留下的旧 run，不能只判它是否为空（#73）。
+      const runFn = runRef.current;
+      const decision = autoExplainDecision(modeRef.current, runFn !== null);
+      if (decision !== 'run' || !runFn) {
+        // decision === 'run' 时 runFn 必非空；`|| !runFn` 只为让类型收窄，不会单独命中。
+        llmOutcome(decision, 'auto');
         return;
       }
       st.lastAt = now;
       llmOutcome('run', 'auto');
       diagLog('overlay', `LLM 讲解自动触发（回合 ${turn} · F-85 晚批）`);
-      void runRef.current({ auto: true });
+      void runFn({ auto: true });
     }, 2000);
   }, [turnEcho, protocolTail, autoExplain]);
   useEffect(
@@ -270,14 +277,39 @@ export default function AdvisorExplainSection({
     });
   };
 
+  // 显示态是纯函数（advisorExplainView）：纯本地档最先判，不看有没有配模型档案（#73）。
+  const view = advisorExplainView(mode, Boolean(activeProfile));
+
+  // 纯本地档：不论是否配置档案，都只给极简提示（没选过档位的用户默认就在这一档；
+  // 切换入口在设置 → AI 军师模式）。
+  if (view === 'local') {
+    return (
+      <div
+        style={{
+          marginTop: 8,
+          padding: '7px 10px',
+          borderRadius: 9,
+          border: '1px solid var(--ov-line)',
+          background: 'rgba(255,255,255,0.03)',
+          fontSize: 'var(--ov-fs-meta)',
+          color: TEXT_DIM,
+        }}
+      >
+        {t('win_overlay_llm_local_mode_note')}
+      </div>
+    );
+  }
+
   // ADR-436 D4：二态直白呈现——未配置模型 API 时给出简洁单行引导，点击直达主窗模型配置页。
+  // 只对会用云端的讲解 / 深度档生效（纯本地档已在上面返回）；`|| !activeProfile` 与显示态同义，
+  // 写出来是为了让下方代码拿到「档案一定存在」的类型收窄。
   const openModelSettings = () => {
     void emit(EV_OVERLAY_USER_ACTION, {
       json: JSON.stringify({ action: 'openModelSettings' }),
     }).catch(() => {});
   };
 
-  if (!activeProfile) {
+  if (view === 'unconfigured' || !activeProfile) {
     return (
       <div
         data-testid="overlay_llm_unconfigured"
@@ -324,25 +356,6 @@ export default function AdvisorExplainSection({
             前往配置
           </button>
         )}
-      </div>
-    );
-  }
-
-  // 纯本地档：已配置档案但用户主动选择了仅本地模式时给极简提示。
-  if (mode === 'local') {
-    return (
-      <div
-        style={{
-          marginTop: 8,
-          padding: '7px 10px',
-          borderRadius: 9,
-          border: '1px solid var(--ov-line)',
-          background: 'rgba(255,255,255,0.03)',
-          fontSize: 'var(--ov-fs-meta)',
-          color: TEXT_DIM,
-        }}
-      >
-        {t('win_overlay_llm_local_mode_note')}
       </div>
     );
   }
@@ -395,6 +408,11 @@ export default function AdvisorExplainSection({
   const run = async (opts?: { auto?: boolean }) => {
     // ADR-460 D7：触发来源（手动按钮 / 自动回合触发）——审计行字段。
     const trigger = opts?.auto ? 'auto' : 'manual';
+    // 切档后残留在 runRef 上的旧闭包也可能被调用（到点的定时器 / 手动）：按当前档位再守一道（#73）。
+    if (modeRef.current === 'local') {
+      llmOutcome('mode_local', trigger);
+      return;
+    }
     if (!selectActiveProfile(useAiAssistantStore.getState())) {
       // 本窗 store 可能尚未拉到档案（浮窗先于设置页打开）→ 兜底补拉一次再判定。
       await useAiAssistantStore.getState().loadProfiles();
@@ -463,7 +481,10 @@ export default function AdvisorExplainSection({
       }).catch(() => {});
     }
   };
-  // F-85 晚批 #4：自动触发的 run 引用（hook 已在上方注册——local 档早返回不影响赋值时机）。
+  // F-85 晚批 #4：自动触发的 run 引用。注意：上方早返回的渲染（纯本地档 / 未配置档案）走不到
+  // 这里——切到纯本地档后，runRef 上留着的是上一次讲解档渲染的 run。所以 run() 入口与自动触发
+  // 回调都按当前档位（modeRef）守卫，不依赖这行有没有执行到（#73；旧注释「早返回不影响赋值
+  // 时机」不成立）。
   runRef.current = run;
 
   const busy = phase === 'streaming';
