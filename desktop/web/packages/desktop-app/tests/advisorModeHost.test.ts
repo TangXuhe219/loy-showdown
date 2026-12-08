@@ -45,6 +45,9 @@ interface FakeWindow {
 let calls: Array<{ cmd: string; args: unknown }> = [];
 /** 本用例里 Rust 档位写入被调用的次数（防回传循环的上限，见 resetAll 里的桩）。 */
 let setInvokeCount = 0;
+/** 本用例里写入调用是否触顶（= 出现了回传循环）。触顶后桩抛的错会被被测代码吞掉，所以另记一个标志，由 settle / pump / 断言取数函数统一判失败。 */
+let runaway = false;
+const RUNAWAY_MSG = '档位写入调用触顶：出现了「广播 → 镜像 → 转交」一类的回传循环（见 resetAll 里的桩）';
 /** Rust 侧 `assistant_mode.json` 里的档位；null = 没选过。 */
 let hostRecord: string | null = null;
 /** 模拟无 Tauri / 命令不可用。 */
@@ -68,6 +71,7 @@ function makeStorage(store: Map<string, string>): Storage {
 function resetAll(): void {
   calls = [];
   setInvokeCount = 0;
+  runaway = false;
   hostRecord = null;
   invokeFails = false;
   emitted = [];
@@ -85,7 +89,10 @@ function resetAll(): void {
       setInvokeCount += 1;
       // 时序模式下事件当场投递、不经过 pump 的上限：写入调用一直增加 = 出现了回传循环，在这里掐断，
       // 让用例以「多出来的写入调用」判失败，而不是微任务一直排下去卡死
-      if (setInvokeCount > 50) throw new Error(`档位写入调用未收敛（已 ${setInvokeCount} 次）：疑似「广播 → 镜像 → 转交」循环`);
+      if (setInvokeCount > 50) {
+        runaway = true;
+        throw new Error(`${RUNAWAY_MSG}（已 ${setInvokeCount} 次）`);
+      }
       hostRecord = (args as { mode: string }).mode;
       // 与 Rust 一致：落盘之后广播给全部窗口（发起的那个窗也收）
       emitEvent(EV_MODE, { mode: hostRecord });
@@ -161,8 +168,11 @@ function activate(w: FakeWindow): void {
   active = w;
 }
 
-/** 等监听注册（桩里是微任务）与桥接里的 await 链跑完。 */
-const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+/** 等监听注册（桩里是微任务）与桥接里的 await 链跑完。期间出现过回传循环（写入调用触顶）⇒ 直接判失败。 */
+const settle = (): Promise<void> =>
+  new Promise((resolve, reject) => {
+    setTimeout(() => (runaway ? reject(new Error(RUNAWAY_MSG)) : resolve()), 0);
+  });
 
 /**
  * 把一个事件按广播语义投递：每个窗口在它自己的上下文里、用它自己的存储 / 监听表收。
@@ -193,17 +203,23 @@ async function pump(rounds = 8): Promise<void> {
   }
 }
 
-const setCalls = (): Array<{ mode: string }> =>
-  calls
+// 取数函数先看有没有出现过回传循环：只断言终态的用例，靠这一步在循环被掐断后照样判失败
+const setCalls = (): Array<{ mode: string }> => {
+  assert.ok(!runaway, RUNAWAY_MSG);
+  return calls
     .filter((c) => c.cmd === 'assistant_advisor_mode_set')
     .map((c) => c.args as { mode: string });
+};
 
-const listenerCount = (w: FakeWindow, event: string): number => (w.listeners.get(event) ?? []).length;
+const listenerCount = (w: FakeWindow, event: string): number => {
+  assert.ok(!runaway, RUNAWAY_MSG);
+  return (w.listeners.get(event) ?? []).length;
+};
 
-const stateOf = (w: FakeWindow): { mode: string | null; legacy: string | null } => ({
-  mode: w.store.get(MODE_KEY) ?? null,
-  legacy: w.store.get(LEGACY_KEY) ?? null,
-});
+const stateOf = (w: FakeWindow): { mode: string | null; legacy: string | null } => {
+  assert.ok(!runaway, RUNAWAY_MSG);
+  return { mode: w.store.get(MODE_KEY) ?? null, legacy: w.store.get(LEGACY_KEY) ?? null };
+};
 
 async function loadHost(win = 'single'): Promise<typeof import('../src/lib/advisorModeHost.ts')> {
   await import('./panelReplayHooks.mjs');
