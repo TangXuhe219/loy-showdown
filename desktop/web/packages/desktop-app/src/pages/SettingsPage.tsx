@@ -72,13 +72,10 @@ import { invoke } from '@tauri-apps/api/core';
 import { StorageLocationCard } from '../components/StorageLocationCard';
 import { getVersion } from '@tauri-apps/api/app';
 import { checkAppUpdate, openReleaseDownload } from '@/lib/appUpdate';
-import { readAdvisorMode, type AdvisorMode } from '@web/core/advisorMode';
-// #75：桌面端档位的真相在 Rust（主窗 / 浮窗不共享 localStorage）——写入走这里，不用 writeAdvisorMode。
-import {
-  subscribeAdvisorMode,
-  syncAdvisorModeFromHost,
-  writeAdvisorModeSynced,
-} from '../lib/advisorModeHost';
+import { readAdvisorMode, writeAdvisorMode, type AdvisorMode } from '@web/core/advisorMode';
+// #75：桌面端档位的真相在 Rust（主窗 / 浮窗不共享 localStorage）。写入照常调 writeAdvisorMode
+// （窗口根已把它转交 Rust），这里只负责：选中态跟随别处的改动、挂载时与 Rust 对齐一次。
+import { subscribeAdvisorMode, syncAdvisorModeFromHost } from '../lib/advisorModeHost';
 // ★ 2026-11-26：推断页「视角自动跟随」开关（用户口径：默认开，可关）。
 import { readFocusAutoFollow, writeFocusAutoFollow } from '@web/core/overlayFocusAuto';
 import { LoySwitch } from '@web/components/ui/LoySwitch';
@@ -143,8 +140,8 @@ function SettingsContent() {
   const [version, setVersion] = useState<string>('dev');
   // 悬浮助手 · AI 军师模式三档（用户 2026-09-29：设置页显式切换；canonical 键与浮窗同源）
   const [advisorMode, setAdvisorMode] = useState<AdvisorMode>(() => readAdvisorMode());
-  // #75：档位真相在 Rust——挂载时对齐一次，并订阅广播（浮窗里的讲解 ⇄ 深度快捷切换要回到
-  // 这里的选中态）。先订阅、后同步，避免漏掉中间的广播。
+  // #75：档位真相在 Rust——挂载时对齐一次，并订阅广播（浮窗里的讲解 ⇄ 深度快捷切换、自对战页军师区的
+  // 快捷切换都要回到这里的选中态）。先订阅、后同步，避免漏掉中间的广播。
   useEffect(() => {
     let alive = true;
     const un = subscribeAdvisorMode((m) => {
@@ -891,8 +888,8 @@ function SettingsContent() {
                 name="advisor_mode"
                 checked={advisorMode === m}
                 onChange={() => {
-                  // #75：本窗 localStorage + Rust 落盘 + 广播给浮窗（设置页改档浮窗要跟着变）。
-                  writeAdvisorModeSynced(m);
+                  // #75：窗口根已把 writeAdvisorMode 转交 Rust（落盘 + 广播给浮窗），这里照常调它即可。
+                  writeAdvisorMode(m);
                   setAdvisorMode(m);
                 }}
                 style={{ marginTop: 3 }}

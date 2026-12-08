@@ -72,7 +72,7 @@ import {
 // 性格 id → 中文名（生成物；供给区 7/8/9 槽呈现协议 nature，个体仍未知）。
 import { NATURE_ID_TO_NAME } from '@web/core/lineupTables.generated';
 import { cachePanelForm, loadPanelForm, readPanelForm, writePanelForm, type PanelForm } from '../lib/assistantPanelForm';
-import { subscribeAdvisorMode, syncAdvisorModeFromHost } from '../lib/advisorModeHost';
+import { installAdvisorModeBridge } from '../lib/advisorModeHost';
 import { weatherI18nKey } from '../lib/battleWeather';
 // ADR-456 P0：状态结算视图（主窗 Rust 单点产出；浮窗只渲染）
 import type { StatusSettlementView } from '../lib/statusSettlement';
@@ -3211,19 +3211,24 @@ function OverlayMain() {
       alive = false;
     };
   }, []);
-  // #75：AI 军师档位同理（真相在 Rust，主窗 / 浮窗不共享 localStorage）——先订阅广播、再与
-  // Rust 对齐一次；收到即镜像到本窗 localStorage，浮窗内所有 readAdvisorMode 读点（审计行、
-  // 讲解块）随之生效。拉取失败不阻断渲染（浮窗仍按自己的 localStorage 工作）。
+  // #75：AI 军师档位同理（真相在 Rust，主窗 / 浮窗不共享 localStorage）。窗口级的桥接一次装好：
+  // 本窗里对 writeAdvisorMode 的调用（讲解块的快捷开关）转交 Rust；Rust 广播收到即镜像到本窗
+  // localStorage，浮窗内所有 readAdvisorMode 读点（审计行、讲解块）随之生效；挂载时与 Rust 对齐一次；
+  // 本窗若存着旧版本留下的显式选择，报给主窗裁决。拉取失败不阻断渲染（浮窗仍按自己的 localStorage 工作）。
   useEffect(() => {
     if (!isTauri()) return;
-    const un = subscribeAdvisorMode((mode) => {
-      diagLog('overlay', `军师档位（Rust 广播）→ ${mode}`);
-    });
-    void syncAdvisorModeFromHost('overlay').then(() => {
-      diagLog('overlay', `军师档位（Rust 单源对齐后）→ ${readAdvisorMode()}`);
+    let alive = true;
+    let dispose: (() => void) | undefined;
+    void installAdvisorModeBridge('overlay', {
+      onMirrored: (mode) => diagLog('overlay', `军师档位（Rust 广播）→ ${mode}`),
+      onSynced: (mode) => diagLog('overlay', `军师档位（Rust 单源对齐后）→ ${mode}`),
+    }).then((un) => {
+      if (alive) dispose = un;
+      else un();
     });
     return () => {
-      un();
+      alive = false;
+      dispose?.();
     };
   }, []);
   useEffect(() => {

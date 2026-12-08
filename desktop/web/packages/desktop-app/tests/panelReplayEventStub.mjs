@@ -15,6 +15,8 @@ export async function listen(event, handler) {
   };
 }
 
-export async function emit() {
-  /* 回放不发事件 */
+export async function emit(event, payload) {
+  /* 回放不发事件。需要断言「发出了什么」的用例可以设 globalThis.__PANEL_REPLAY_EMITS = [] 收集。 */
+  const sink = globalThis.__PANEL_REPLAY_EMITS;
+  if (Array.isArray(sink)) sink.push({ event, payload });
 }

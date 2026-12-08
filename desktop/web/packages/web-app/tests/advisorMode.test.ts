@@ -9,14 +9,22 @@
  * - 旧键 `assistant_deep_mode`：三档上线前开过深度模式（'1'）⇒ 'deep'；'0' ⇒ 'local'；
  * - 显式选择优先于旧键；
  * - localStorage 抛异常 ⇒ 'local'；
- * - 写入后读回一致，旧键同步双写。
+ * - 写入后读回一致，旧键同步双写；
+ * - `writeAdvisorMode` 写完广播 `ADVISOR_MODE_WRITTEN_EVENT`（桌面壳各窗的根靠它把写入转交 Rust，#75）；
+ * - `mirrorAdvisorMode` 只写存储、不广播（镜像不能再转交回 Rust）。
  *
  * ✅ 符合 L2-004（纯逻辑可脱离平台独立单测）
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { readAdvisorMode, readExplicitAdvisorMode, writeAdvisorMode } from '../src/core/advisorMode.ts';
+import {
+  ADVISOR_MODE_WRITTEN_EVENT,
+  mirrorAdvisorMode,
+  readAdvisorMode,
+  readExplicitAdvisorMode,
+  writeAdvisorMode,
+} from '../src/core/advisorMode.ts';
 
 const MODE_KEY = 'assistant_advisor_mode';
 const LEGACY_DEEP_KEY = 'assistant_deep_mode';
@@ -138,4 +146,39 @@ test('readExplicitAdvisorMode：localStorage 抛异常 ⇒ null', () => {
     writable: true,
   });
   assert.equal(readExplicitAdvisorMode(), null);
+});
+
+/** 用 EventTarget 顶替 window（Node 自带 EventTarget / CustomEvent）；返回收到的 detail 列表。 */
+function installWindow(): unknown[] {
+  const target = new EventTarget();
+  const seen: unknown[] = [];
+  target.addEventListener(ADVISOR_MODE_WRITTEN_EVENT, (e) => {
+    seen.push((e as CustomEvent<unknown>).detail);
+  });
+  Object.defineProperty(globalThis, 'window', { value: target, configurable: true, writable: true });
+  return seen;
+}
+
+test('writeAdvisorMode 写完广播 ADVISOR_MODE_WRITTEN_EVENT（detail = 档位）——桌面壳各窗的根靠它把写入转交 Rust', () => {
+  installStorage({ [LEGACY_DEEP_KEY]: '1' });
+  const seen = installWindow();
+  writeAdvisorMode('explain');
+  assert.deepEqual(seen, ['explain']);
+  assert.equal(readAdvisorMode(), 'explain');
+});
+
+test('mirrorAdvisorMode 只写存储、不广播（镜像不是用户的直接操作，不能再转交回 Rust，否则会循环）', () => {
+  installStorage();
+  const seen = installWindow();
+  mirrorAdvisorMode('deep');
+  assert.equal(readAdvisorMode(), 'deep');
+  assert.equal(readExplicitAdvisorMode(), 'deep');
+  assert.deepEqual(seen, []);
+});
+
+test('没有 window（非浏览器 / 单测）⇒ writeAdvisorMode 只写存储，不抛', () => {
+  delete (globalThis as { window?: unknown }).window;
+  installStorage();
+  assert.doesNotThrow(() => writeAdvisorMode('local'));
+  assert.equal(readAdvisorMode(), 'local');
 });

@@ -17,9 +17,10 @@ import {
   type AdvisorExplainDoc,
   type AdvisorExplainDocResponse,
 } from '@web/core/advisorExplain';
-import { readAdvisorMode, type AdvisorMode } from '@web/core/advisorMode';
-// #75：桌面端档位的真相在 Rust（主窗 / 浮窗不共享 localStorage）——写入与订阅走这里。
-import { subscribeAdvisorMode, writeAdvisorModeSynced } from '../lib/advisorModeHost';
+import { readAdvisorMode, writeAdvisorMode, type AdvisorMode } from '@web/core/advisorMode';
+// #75：桌面端档位的真相在 Rust（主窗 / 浮窗不共享 localStorage）——这里只订阅广播；写入照常调
+// writeAdvisorMode（浮窗根已把它转交 Rust）。
+import { subscribeAdvisorMode } from '../lib/advisorModeHost';
 // ADR-095：深度档校验走事件回路到主窗（deepDecisionValidate 是 wasm 调用——浮窗无 wasm
 // 必抛；本文件自此零 wasm 导入，浮窗纯视图红线保住）。
 import { emit, listen } from '@tauri-apps/api/event';
@@ -274,11 +275,11 @@ export default function AdvisorExplainSection({
   );
   const deep = mode === 'deep';
   // S3 深度参与档（opt-in；D2：先验默认不注入）。浮窗开关 = explain/deep 两档互切
-  // （#75：走桌面端统一写入口——本窗 localStorage + Rust 落盘 + 广播，设置页随之更新）。
+  // （#75：照常调 writeAdvisorMode——浮窗根已把这次写入转交 Rust 落盘 + 广播，设置页随之更新）。
   const [prior, setPrior] = useState(() => localStorage.getItem('assistant_deep_prior') === '1');
   const toggleDeep = () => {
     const next: AdvisorMode = deep ? 'explain' : 'deep';
-    writeAdvisorModeSynced(next);
+    writeAdvisorMode(next);
     setMode(next);
   };
   const togglePrior = () => {

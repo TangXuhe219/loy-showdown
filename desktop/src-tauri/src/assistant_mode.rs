@@ -85,14 +85,17 @@ pub(crate) fn read_vision_capture_enabled(app: &AppHandle) -> bool {
 }
 
 /// 写单个键（读-合并-写，保留同文件其他键；atomic_write 防半截文件）。
+///
+/// 读-合并-写**整体**在 `PERSISTENCE_LOCK` 内（本文件四个写入口同此）：锁外读会读到对方写入前的
+/// 旧内容，两个窗口同时写同文件的不同键时，后写的会把先写的键吞掉。
 fn write_bool_key(app: &AppHandle, key: &str, value: bool) -> Result<(), String> {
     crate::storage::ensure_writable()?;
     let path = mode_path(app)?;
-    let mut obj = read_mode_json(app);
-    obj[key] = serde_json::Value::Bool(value);
     let _guard = crate::PERSISTENCE_LOCK
         .lock()
         .unwrap_or_else(|e| e.into_inner());
+    let mut obj = read_mode_json(app);
+    obj[key] = serde_json::Value::Bool(value);
     crate::atomic_write(&path, &obj.to_string())
 }
 
@@ -153,11 +156,11 @@ pub(crate) fn write_panel_form(app: &AppHandle, form: &str) -> Result<(), String
     };
     crate::storage::ensure_writable()?;
     let path = mode_path(app)?;
-    let mut obj = read_mode_json(app);
-    obj["panelForm"] = serde_json::Value::String(normalized.to_string());
     let _guard = crate::PERSISTENCE_LOCK
         .lock()
         .unwrap_or_else(|e| e.into_inner());
+    let mut obj = read_mode_json(app);
+    obj["panelForm"] = serde_json::Value::String(normalized.to_string());
     crate::atomic_write(&path, &obj.to_string())
 }
 
@@ -225,11 +228,11 @@ pub(crate) fn write_overlay_font_scale(app: &AppHandle, scale: u32) -> Result<u3
     let clamped = clamp_overlay_font_scale(scale);
     crate::storage::ensure_writable()?;
     let path = mode_path(app)?;
-    let mut obj = read_mode_json(app);
-    obj["overlayFontScale"] = serde_json::Value::Number(serde_json::Number::from(clamped));
     let _guard = crate::PERSISTENCE_LOCK
         .lock()
         .unwrap_or_else(|e| e.into_inner());
+    let mut obj = read_mode_json(app);
+    obj["overlayFontScale"] = serde_json::Value::Number(serde_json::Number::from(clamped));
     crate::atomic_write(&path, &obj.to_string())?;
     Ok(clamped)
 }
@@ -289,11 +292,11 @@ pub(crate) fn write_advisor_mode(app: &AppHandle, mode: &str) -> Result<&'static
         normalize_advisor_mode(mode).ok_or_else(|| format!("非法的军师档位: {mode}"))?;
     crate::storage::ensure_writable()?;
     let path = mode_path(app)?;
-    let mut obj = read_mode_json(app);
-    obj["advisorMode"] = serde_json::Value::String(normalized.to_string());
     let _guard = crate::PERSISTENCE_LOCK
         .lock()
         .unwrap_or_else(|e| e.into_inner());
+    let mut obj = read_mode_json(app);
+    obj["advisorMode"] = serde_json::Value::String(normalized.to_string());
     crate::atomic_write(&path, &obj.to_string())?;
     Ok(normalized)
 }
