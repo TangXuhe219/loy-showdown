@@ -31,14 +31,20 @@ use crate::mcts_agent::{ActionStats, MctsAgent, SearchTree};
 use crate::rng::SimpleRng;
 
 /// 我方 : 敌方 的迭代配比。初值沿用旧时间预算的比例（敌方预算 = 我方的 1/4）。
-/// **[TODO]** 零预算上线后按实机标定（ADR-460 D2.6）。
+/// P2-0 标定（2026-12-08，`core/wasm/bench_advisor_job.mjs`，6v6×4 技真实快照）：4:1 下
+/// 我方树生长速度约为敌方 4 倍，页复用段稳态步时 ~120-140ms/200 迭代（≈1300 模拟/秒），
+/// 配比本身对吞吐不敏感，维持 4:1。
 pub const MY_ENEMY_ITERATION_RATIO: (u32, u32) = (4, 1);
 
-/// 单棵搜索树的节点数上限——**内存安全阀，不是预算**：达上限只丢弃子树，搜索不中断。
+/// 单棵搜索树的节点数上限——**内存安全阀，不是预算**：达上限只丢弃子树，搜索不中断，
+/// 根层统计（访问数与累计回报）跨重建永久累积，样本总量不设限。
 ///
-/// 每个节点持有一份状态深拷贝，没有这道阀会先耗尽内存。初值保守取 8000；
-/// **[TODO]** 按 P2-0 spike 实测的单节点内存与目标进程内存峰值标定（ADR-460 D2.4）。
-pub const TREE_NODE_CAP_DEFAULT: usize = 8_000;
+/// 每个节点持有一份状态深拷贝。P2-0 标定（2026-12-08，`core/wasm/bench_advisor_job.mjs`，
+/// 6v6×4 技真实快照 + 两岗价值网）：**单节点 ≈ 90-100KB**（wasm 线性内存按节点数线性增长，
+/// 阀触发后分配器不还页，稳态内存 ≈ 高水位）。据此按「两棵树合计 ≈ 285MB 封顶」取
+/// 1500/树：8000/树实测会冲到 ~850MB-1GB，不可接受；1500 下页复用段步时仍为
+/// ~120-140ms/200 迭代，重建每 ~1900 迭代（≈1.5-2.5 秒）一次，展示口径（根层统计）不受影响。
+pub const TREE_NODE_CAP_DEFAULT: usize = 1_500;
 
 /// 决策点种子的派生标签（我方 / 敌方各一条独立随机流）。
 const SEED_TAG_MY: u64 = 0x4D59_0000_0000_0001; // "MY"
@@ -96,6 +102,11 @@ pub struct AdvisorProgressOut {
     pub enemy_simulations: u32,
     pub stopped: bool,
     pub rebuilds: u32,
+    /// 两棵树当前的节点数（含根）。P2-0 标定内存安全阀（`tree_node_cap`）的读数来源：
+    /// 宿主按「节点数 ↔ wasm 线性内存字节数」采样算出单节点成本；也是「保留根层、丢子树」
+    /// 重建（rebuilds）发生时节点数回落的可观察证据。
+    pub my_node_count: usize,
+    pub enemy_node_count: usize,
     /// 我方根层各动作（按子节点加入顺序）。
     pub my_actions: Vec<ProgressActionOut>,
 }
@@ -333,6 +344,8 @@ impl AdvisorSearchJob {
             enemy_simulations: p.enemy_simulations,
             stopped: p.stopped,
             rebuilds: p.rebuilds,
+            my_node_count: self.my.tree.as_ref().map_or(0, |t| t.node_count()),
+            enemy_node_count: self.enemy.tree.as_ref().map_or(0, |t| t.node_count()),
             my_actions: p
                 .my_stats
                 .iter()
@@ -567,6 +580,42 @@ mod tests {
         // 重建后根层仍是「全部合法动作、各带统计」。
         assert_eq!(p.my_stats.len(), laid.my_stats.len());
         assert!(p.my_stats.iter().all(|(_, s)| s.visits >= 1));
+    }
+
+    /// 进度快照（`progress_out`）带两棵树的节点数：阀前随搜索单调增长；阀后保持在
+    /// 「根 + 根层 + 一次模拟的加深」量级内，同时根层访问数继续涨——P2-0 标定按
+    /// 「节点数 ↔ wasm 线性内存字节数」采样，靠的就是这两个读数。
+    #[test]
+    fn progress_out_reports_node_counts_and_valve_bounds_them() {
+        let state = job_state();
+        let mut job = open_job(&state, 460);
+        job.step(1);
+        let laid = job.progress_out();
+        // step(1) = 铺满根层后再加深 1 个节点（见 open 的文档），所以是 ≥ 而不是 ==。
+        assert!(laid.my_node_count >= 1 + laid.my_actions.len(), "铺满根层后 ≥ 根 + 根层子节点");
+        assert!(laid.enemy_node_count >= 1, "敌方树同样有根");
+
+        let mut last = laid.my_node_count + laid.enemy_node_count;
+        for _ in 0..3 {
+            job.step(10);
+            let p = job.progress_out();
+            assert!(p.my_node_count + p.enemy_node_count > last, "阀前节点数单调增长");
+            last = p.my_node_count + p.enemy_node_count;
+        }
+
+        let (my_root, enemy_root) = root_layer_sizes(&state);
+        let cap = my_root + enemy_root + 4;
+        job = job.with_tree_node_cap(cap);
+        let visits_before = job.progress_out().my_root_visits;
+        for _ in 0..10 {
+            job.step(20);
+        }
+        let p = job.progress_out();
+        assert!(p.rebuilds > 0, "应触发过内存安全阀");
+        // 每棵树独立受同一个 cap 约束；一次模拟最多加深若干节点，故放宽到 cap + 64。
+        assert!(p.my_node_count <= cap + 64, "我方树节点数被阀压住（{} > {cap}+64）", p.my_node_count);
+        assert!(p.enemy_node_count <= cap + 64, "敌方树节点数被阀压住（{} > {cap}+64）", p.enemy_node_count);
+        assert!(p.my_root_visits >= visits_before, "阀后根层访问数仍持续累积");
     }
 
     /// 内存安全阀对「根层只有 1 个合法动作」同样成立：节点到上限被反复重建后，那 1 个动作
