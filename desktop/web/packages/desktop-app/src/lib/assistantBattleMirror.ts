@@ -79,6 +79,7 @@ import {
 } from '@web/wasm/battleCore';
 // ADR-460 P2-2b：Worker 宿主客户端（主线程侧；不 import 门面，见该文件头注）。
 import {
+  advisorWorkerMemPeakMb,
   advisorWorkerState,
   clearWorkerAdvice,
   freshWorkerAdvice,
@@ -6870,6 +6871,8 @@ let advisorWorkerDegraded = false;
 let advisorWorkerNoSnapshotKey = '';
 /** inline 泵的下一刷新里程碑（样本翻倍、首个 64；与 wasm 读操作缓存同口径）。 */
 let advisorInlineMilestone = 64;
+/** Worker 内存峰值已写日志的值（-1 = 尚未写过）。 */
+let lastWorkerMemLogged = -1;
 /** 泵节奏：间隔与每片迭代数（P2-0 标定值；改动须同步 ADR-460 §8.9 与 V-WIN-155 判据）。 */
 const ADVISOR_PUMP_INTERVAL_MS = 120;
 const ADVISOR_PUMP_ITERS = 25;
@@ -7011,6 +7014,12 @@ function wireAdvisorWorkerOnce(): void {
     }
   });
   onWorkerAdvice(() => {
+    // C7 读数：Worker 的 wasm 线性内存峰值（口径 = Worker 侧 buffer，非 renderer RSS）。
+    const peak = advisorWorkerMemPeakMb();
+    if (peak !== lastWorkerMemLogged) {
+      lastWorkerMemLogged = peak;
+      diagLog('advice-audit', `kind=advisor-worker mem peak=${peak}MB`);
+    }
     // Worker 出了新装配 ⇒ 按既有链路刷新建议展示（含新鲜度回落逻辑）。
     computeAdvice();
   });

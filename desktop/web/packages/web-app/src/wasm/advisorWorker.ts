@@ -64,6 +64,16 @@ const STEP_GAP_MS = 4;
 const FIRST_MILESTONE = 64;
 const milestoneNext = (assembledAt: number): number => assembledAt + Math.max(FIRST_MILESTONE, assembledAt);
 
+/** Worker 侧 wasm 线性内存（MB）。C7「Worker 内存峰值」的口径 = 这份线性内存，
+ *  不是 renderer 进程 RSS（后者含主窗基线，无法拆分）。 */
+function wasmMemMb(): number {
+  try {
+    return Math.round((glue?.memory.buffer.byteLength ?? 0) / 1048576);
+  } catch {
+    return 0;
+  }
+}
+
 function post(msg: unknown, transfer?: Transferable[]): void {
   if (transfer && transfer.length > 0) ctx.postMessage(msg, transfer);
   else ctx.postMessage(msg);
@@ -93,7 +103,7 @@ async function pumpLoop(gen: number): Promise<void> {
       const adviceJson = glue.advisor_job_assemble(jobId);
       if (typeof adviceJson === 'string') {
         currentJob.assembledAtSims = sims;
-        post({ type: 'assembled', jobKey, adviceJson });
+        post({ type: 'assembled', jobKey, adviceJson, memMb: wasmMemMb() });
       }
     }
     // 让出线程处理新消息（supersede / stop / shutdown）。
@@ -166,7 +176,7 @@ ctx.onmessage = async (ev: MessageEvent) => {
         return;
       }
       const valueNets = await loadValueNets();
-      post({ type: 'ready', canary: workerCanary, valueNets });
+      post({ type: 'ready', canary: workerCanary, valueNets, memMb: wasmMemMb() });
       return;
     }
     case 'job': {
@@ -211,7 +221,7 @@ ctx.onmessage = async (ev: MessageEvent) => {
         // 停止位翻转后立刻装配一次，让 finished 状态与最终数字可见（同 inline 口径）。
         const adviceJson = glue.advisor_job_assemble(currentJob.jobId);
         if (typeof adviceJson === 'string') {
-          post({ type: 'assembled', jobKey: currentJob.jobKey, adviceJson });
+          post({ type: 'assembled', jobKey: currentJob.jobKey, adviceJson, memMb: wasmMemMb() });
         }
         currentJob = null;
       }
