@@ -153,8 +153,23 @@ let skillsCache: Map<number, SkillScoreEntry> | null = null;
 let skillsLoading: Promise<Map<number, SkillScoreEntry>> | null = null;
 /** 产物版本（generated_at_unix 字符串；ADR-115 版本锚定 seen_version 来源，未加载 → null）。 */
 let skillScoresVersionCache: string | null = null;
+/**
+ * 产物公式元数据（formula_version + formula_meta；ADR-462 D7）。
+ * 离线回退数据源：自发入口问号浮窗的公式名/常数展示（在线以服务端 summary 下发的
+ * formula_meta 为准——服务端还会注入 aggregation 聚合常数块，本地产物没有）。
+ */
+let skillFormulaMetaCache: SkillFormulaMeta | null = null;
 /** 综合权重（随产物加载一次；null = 产物缺字段/未加载 → 综合排序回落五维 composite）。 */
 let compositeWeightsCache: CompositeWeights | null = null;
+
+/** 公式元数据（与 api/skillFeedback.ts 的 SkillFormulaMeta 同构；本模块不 import API 层，防环）。 */
+export interface SkillFormulaMeta {
+  name?: string;
+  version?: number;
+  summary?: string;
+  constants?: Record<string, number>;
+  terms?: Record<string, string>;
+}
 
 function fromRaw(r: RawForm): PetDimensionScores | null {
   if (!r.form_uid) return null;
@@ -235,9 +250,16 @@ export function loadSkillScores(): Promise<Map<number, SkillScoreEntry>> {
       cache: 'no-cache',
     })
       .then((resp) => (resp.ok ? resp.json() : { skills: [] }))
-      .then((data: { skills?: RawSkill[]; generated_at_unix?: number }) => {
+      .then((data: { skills?: RawSkill[]; generated_at_unix?: number; formula_version?: number; formula_meta?: SkillFormulaMeta }) => {
         if (typeof data.generated_at_unix === 'number') {
           skillScoresVersionCache = String(data.generated_at_unix);
+        }
+        // 产物元数据（formula_version + formula_meta；ADR-462 D7 同批产物起携带）。
+        if (data.formula_meta && typeof data.formula_meta === 'object') {
+          skillFormulaMetaCache = {
+            ...data.formula_meta,
+            version: data.formula_meta.version ?? data.formula_version,
+          };
         }
         const map = new Map<number, SkillScoreEntry>();
         for (const s of data.skills ?? []) {
@@ -281,6 +303,15 @@ export function getCompositeWeights(): CompositeWeights | null {
 /** 产物版本（skill_scores.json generated_at_unix；ADR-115 反馈版本锚定，未加载 → null）。 */
 export function getSkillScoresVersion(): string | null {
   return skillScoresVersionCache;
+}
+
+/**
+ * 产物公式元数据（ADR-462 D7；未加载/旧产物缺字段 → null）。
+ * 离线回退数据源——在线路径一律以服务端 summary/today 下发的 formula_meta 为准
+ * （服务端会注入 aggregation 聚合常数块，本地产物不含；L1-016 单一装配点）。
+ */
+export function getSkillFormulaMeta(): SkillFormulaMeta | null {
+  return skillFormulaMetaCache;
 }
 
 /**

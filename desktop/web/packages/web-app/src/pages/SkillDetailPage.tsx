@@ -519,28 +519,27 @@ export default function SkillDetailPage() {
       <SkillFormulaScoreBadges entry={scoreEntry} />
 
       {/* 指定评价入口（ADR-130 口径⑤）：任意技能直达三态反馈（source=spontaneous，
-          服务端不校验当日队列）；纯净反馈面/提交/揭晓复用 SkillFeedbackSpontaneousDialog */}
-      {scoreEntry?.score != null ? (
-        <div style={{ marginTop: spacing.md }}>
-          <button
-            data-testid={`skill_feedback_entry_${skill.id}`}
-            onClick={() => setFeedbackOpen(true)}
-            style={{
-              border: `1px solid ${colors.primary}`,
-              background: colors.surface,
-              color: colors.primary,
-              borderRadius: borderRadius.round,
-              padding: '6px 14px',
-              fontSize: 12,
-              fontWeight: 700,
-              cursor: 'pointer',
-            }}
-          >
-            {t('skill_feedback_entry')}
-          </button>
-        </div>
-      ) : null}
-      {feedbackOpen && scoreEntry ? (
+          服务端不校验当日队列）；纯净反馈面/提交/揭晓复用 SkillFeedbackSpontaneousDialog。
+          ADR-462 D4：缺合模分的技能也可评价（默认 50）→ 入口不再被本地分有无门控。 */}
+      <div style={{ marginTop: spacing.md }}>
+        <button
+          data-testid={`skill_feedback_entry_${skill.id}`}
+          onClick={() => setFeedbackOpen(true)}
+          style={{
+            border: `1px solid ${colors.primary}`,
+            background: colors.surface,
+            color: colors.primary,
+            borderRadius: borderRadius.round,
+            padding: '6px 14px',
+            fontSize: 12,
+            fontWeight: 700,
+            cursor: 'pointer',
+          }}
+        >
+          {t('skill_feedback_entry')}
+        </button>
+      </div>
+      {feedbackOpen ? (
         <SkillFeedbackSpontaneousDialog
           skill={{
             id: skill.id,
@@ -551,7 +550,7 @@ export default function SkillDetailPage() {
             costBase: skill.costBase ?? null,
             description: skill.description,
           }}
-          score={scoreEntry.score}
+          offlineBase={scoreEntry?.score ?? null}
           onClose={() => setFeedbackOpen(false)}
         />
       ) : null}

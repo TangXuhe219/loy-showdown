@@ -1143,7 +1143,7 @@ function SkillsTab({ family, formIndex, terms }: {
             costBase: feedbackSkill.costBase ?? null,
             description: feedbackSkill.description,
           }}
-          score={skillScores?.get(feedbackSkill.id)?.score ?? null}
+          offlineBase={skillScores?.get(feedbackSkill.id)?.score ?? null}
           onClose={() => setFeedbackSkill(null)}
         />
       ) : null}
