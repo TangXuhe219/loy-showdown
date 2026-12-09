@@ -20,9 +20,9 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { colors, borderRadius } from '@loyshowdown/shared-ui';
 import { selectActiveProfile, useAiAssistantStore } from '../../stores/aiAssistantStore';
-import { explainAdvisorTurn, extractEnginePick } from '../../core/advisorExplain';
+import { engineAdviceRawForHost, explainAdvisorTurn, extractEnginePick } from '../../core/advisorExplain';
 import { readAdvisorMode, writeAdvisorMode, type AdvisorMode } from '../../core/advisorMode';
-import { deepDecisionValidate, sessionAdvice } from '../../wasm/battleCore';
+import { deepDecisionValidate } from '../../wasm/battleCore';
 import { reportAdvisorPreference, type AdvisorPreferenceRecord } from '../../api/aiAssistant';
 import { computeWebFormUid } from '../../api/formationTemplates';
 import { fetchCommonBuilds, type CommonBuildFormInput } from '../../api/commonBuilds';
@@ -171,7 +171,8 @@ export default function LlmAdvisorSection({
     if (deep) {
       // S3：深度档输出过合法动作集校验（非法/解析失败回落引擎首选；ADR-082 起回落目标
       // 主锚 my_recommendation.action_id，不再恒 null 退化合法集首项）。
-      const enginePick = extractEnginePick(sessionAdvice());
+      // ADR-460 P2-2b 读数接缝：worker 宿主形态优先取 Worker 装配回传（新鲜度判在内）。
+      const enginePick = extractEnginePick(engineAdviceRawForHost());
       const verdict = deepDecisionValidate(result.rawOutput, enginePick, enemyConfigSource);
       if (verdict) {
         const action = verdict.final_action ?? '?';

@@ -1,0 +1,237 @@
+/**
+ * ADR-460 P2-2b：军师搜索 Worker 宿主（Worker 线程入口）。
+ *
+ * 职责：在独立 Worker 里加载**与主窗同一份** wasm 产物（`wasm/battle-core.js` 胶水），
+ * 完成启动握手（比对 `build_canary`）后，接收主窗经无损快照通道
+ * （`advisor_session_snapshot_export` → postcard 字节）发来的决策点快照，
+ * `advisor_job_start_from_snapshot` 开作业并**零预算**推进（`advisor_job_step` 切片，
+ * 「跑到决策点作废为止」），按里程碑装配五区块建议并回传。Worker 只读快照、
+ * 永不回写主窗会话（D3.5）；种子由 Rust 从状态确定性派生，两侧各自算必然一致。
+ *
+ * **为什么不 import battleCore 门面**：desktop-app 的 vite shim 会把 `wasm/battleCore`
+ * 的导入重定向到 `assistantBattleMirror`（主窗镜像，触碰 window/DOM）——Worker 里
+ * 不能走它。本文件只按 URL 动态加载 wasm-bindgen 胶水（与 `core/wasm/bench_advisor_job.mjs`
+ * 同款方式），门面类型不得引入。
+ *
+ * 消息协议（与 `advisorWorkerHost.ts` 成对，改动须两侧同步）：
+ * - 主窗 → Worker：`init {canary}`（canary = 主窗侧 `build_canary()`）；
+ *   `job {jobKey, snapshot: ArrayBuffer}`（transfer；jobKey = 主窗决策点序号，仅作回执对账）；
+ *   `stop`（停当前作业推进，非终止 Worker）；`shutdown`（终止 Worker 前置清理，可省略）。
+ * - Worker → 主窗：`ready {canary, valueNets: {cell: boolean, leaf: boolean}}`；
+ *   `handshake_failed {reason: 'engine_version_mismatch', workerCanary, mainCanary}`
+ *   （此后 Worker 拒绝处理任何 job，主窗按 ADR-459 D1 登记停发原因并降级 inline 宿主）；
+ *   `progress {jobKey, progressJson}`；`assembled {jobKey, adviceJson}`（里程碑装配）；
+ *   `gone {jobKey}`（作业被会话清表等不可推进情形）。
+ *
+ * 装配里程碑与 inline 宿主同口径（样本数翻倍才重装配、首个里程碑 64；见 wasm
+ * `battle_session::advice` 的缓存口径）——Worker 内自持缓存，主窗只消费。
+ */
+
+/** Worker 侧 wasm 胶水（具名导出；类型收窄为实际用到的函数）。 */
+interface AdvisorWorkerGlue {
+  build_canary: () => string;
+  advisor_job_start_from_snapshot: (bytes: Uint8Array) => string | null | undefined;
+  advisor_job_step: (jobId: number, maxIters: number) => string | null | undefined;
+  advisor_job_progress: (jobId: number) => string | null | undefined;
+  advisor_job_assemble: (jobId: number) => string | null | undefined;
+  advisor_job_stop: (jobId: number) => boolean;
+  advisor_job_drop: (jobId: number) => boolean;
+  advisor_cell_net_load_bytes: (bytes: Uint8Array) => boolean;
+  advisor_leaf_net_load_bytes: (bytes: Uint8Array) => boolean;
+  memory: { buffer: ArrayBuffer };
+}
+
+/// <reference lib="webworker" />
+const ctx = self as unknown as DedicatedWorkerGlobalScope;
+
+let glue: AdvisorWorkerGlue | null = null;
+/** 握手失败后置位：拒绝一切后续 job（主窗负责降级与解除=重建 Worker）。 */
+let poisoned = false;
+/** 当前作业：(jobKey 对账用, wasm 作业 id, 装配缓存)。 */
+let currentJob: { jobKey: number; jobId: number; assembledAtSims: number } | null = null;
+/**
+ * 推进循环代际令牌（复核 #84 [medium]）：`job` 消息只替换 `currentJob` 不会打断在途
+ * 循环——旧循环醒来后重读共享 `currentJob` 会继续推**新**作业，每个决策点叠加一条
+ * 永久并行循环（N 倍 step + progress 消息风暴）。每代循环持有自己的代号，代号不符
+ * 即退出；对照 inline 泵的「开新泵前先停旧泵」同纪律。
+ */
+let pumpGeneration = 0;
+
+/** 推进节奏：每片迭代数与片间隔（独立线程，间隔只为让消息循环能进来处理 supersede）。 */
+const STEP_ITERS = 50;
+const STEP_GAP_MS = 4;
+/** 装配里程碑：样本数相对上次装配翻倍（首个里程碑 64）——与 wasm 读操作缓存同口径。 */
+const FIRST_MILESTONE = 64;
+const milestoneNext = (assembledAt: number): number => assembledAt + Math.max(FIRST_MILESTONE, assembledAt);
+
+function post(msg: unknown, transfer?: Transferable[]): void {
+  if (transfer && transfer.length > 0) ctx.postMessage(msg, transfer);
+  else ctx.postMessage(msg);
+}
+
+/** 推进循环：切片 step + 里程碑装配回传；作业被覆盖/清表即停。`gen` = 本循环的
+ *  代际代号——`job` 消息替换作业时代号已翻新，旧循环醒来即退出（不叠加）。 */
+async function pumpLoop(gen: number): Promise<void> {
+  while (currentJob && glue && !poisoned && gen === pumpGeneration) {
+    const { jobKey, jobId } = currentJob;
+    const stepRaw = glue.advisor_job_step(jobId, STEP_ITERS);
+    if (stepRaw == null) {
+      // 作业没了（单槽被覆盖 / 会话清表）：通知主窗，本循环退出。
+      post({ type: 'gone', jobKey });
+      currentJob = null;
+      return;
+    }
+    let sims = 0;
+    try {
+      sims = (JSON.parse(stepRaw) as { my_simulations?: number }).my_simulations ?? 0;
+    } catch {
+      sims = 0;
+    }
+    post({ type: 'progress', jobKey, progressJson: stepRaw });
+    // 里程碑装配：样本数翻倍才重装配（同 wasm 读操作缓存口径）。
+    if (sims >= milestoneNext(currentJob.assembledAtSims)) {
+      const adviceJson = glue.advisor_job_assemble(jobId);
+      if (typeof adviceJson === 'string') {
+        currentJob.assembledAtSims = sims;
+        post({ type: 'assembled', jobKey, adviceJson });
+      }
+    }
+    // 让出线程处理新消息（supersede / stop / shutdown）。
+    await new Promise((r) => setTimeout(r, STEP_GAP_MS));
+  }
+}
+
+/** 价值网两岗加载（与主窗 ensureAdvisorCellNet/LeafNet 同 URL；失败 = 该岗回退旧行为）。 */
+async function loadValueNets(): Promise<{ cell: boolean; leaf: boolean }> {
+  const load = async (url: string, loader?: (b: Uint8Array) => boolean): Promise<boolean> => {
+    if (!loader) return false;
+    try {
+      const resp = await fetch(url);
+      if (!resp.ok) return false;
+      return loader(new Uint8Array(await resp.arrayBuffer()));
+    } catch {
+      return false;
+    }
+  };
+  const base = import.meta.env.BASE_URL ?? '/';
+  const [cell, leaf] = await Promise.all([
+    load(`${base}models/value_net_v2_3008_observed_cell.onnx`, glue?.advisor_cell_net_load_bytes?.bind(glue)),
+    load(`${base}models/value_net_v2_3008_observed.onnx`, glue?.advisor_leaf_net_load_bytes?.bind(glue)),
+  ]);
+  return { cell, leaf };
+}
+
+ctx.onmessage = async (ev: MessageEvent) => {
+  const msg = ev.data as { type?: string; canary?: string; jobKey?: number; snapshot?: ArrayBuffer };
+  switch (msg?.type) {
+    case 'init': {
+      if (poisoned) return;
+      try {
+        const base = import.meta.env.BASE_URL ?? '/';
+        // 动态加载与主窗同一份 wasm 胶水（@vite-ignore：产物在 public/，不进打包图）。
+        const mod = (await import(/* @vite-ignore */ `${base}wasm/battle-core.js`)) as Record<
+          string,
+          unknown
+        >;
+        await (mod.default as () => Promise<unknown>)();
+        glue = mod as unknown as AdvisorWorkerGlue;
+      } catch (e) {
+        post({ type: 'handshake_failed', reason: 'worker_wasm_load_failed', workerCanary: String(e), mainCanary: msg.canary ?? '' });
+        poisoned = true;
+        return;
+      }
+      if (!glue || typeof glue.build_canary !== 'function') {
+        post({ type: 'handshake_failed', reason: 'worker_wasm_load_failed', workerCanary: 'no-glue', mainCanary: msg.canary ?? '' });
+        poisoned = true;
+        return;
+      }
+      // 快照通道导出守卫（复核 #84 [medium]）：旧产物缺任一导出 ⇒ job 分支会抛
+      // TypeError（unhandled rejection，连 gone 都不回）。握手期一次性判齐，缺导出
+      // 按 handshake_failed 降级——比逐 job 静默停摆可观察。
+      if (
+        typeof glue.advisor_job_start_from_snapshot !== 'function' ||
+        typeof glue.advisor_job_step !== 'function' ||
+        typeof glue.advisor_job_assemble !== 'function'
+      ) {
+        post({ type: 'handshake_failed', reason: 'snapshot_exports_missing', workerCanary: 'old-wasm-artifact', mainCanary: msg.canary ?? '' });
+        poisoned = true;
+        return;
+      }
+      const workerCanary = glue.build_canary();
+      // ADR-460 D3.5 启动握手：构建标识不一致 = 主窗与 Worker 的 wasm 不同批，
+      // 快照解码/对账都不可信 ⇒ 停发（engine_version_mismatch），主窗降级 inline。
+      if (workerCanary !== (msg.canary ?? '')) {
+        post({ type: 'handshake_failed', reason: 'engine_version_mismatch', workerCanary, mainCanary: msg.canary ?? '' });
+        poisoned = true;
+        return;
+      }
+      const valueNets = await loadValueNets();
+      post({ type: 'ready', canary: workerCanary, valueNets });
+      return;
+    }
+    case 'job': {
+      if (poisoned || !glue || !msg.snapshot) return;
+      // 新决策点 = 覆盖旧作业（wasm 作业表单槽同语义）；旧循环经代际令牌自行退出。
+      const prevJobId = currentJob?.jobId ?? 0;
+      const started = glue.advisor_job_start_from_snapshot(new Uint8Array(msg.snapshot));
+      let jobId = 0;
+      let stopPayload: string | null = null;
+      if (typeof started === 'string' && started) {
+        try {
+          const parsed = JSON.parse(started) as { job_id?: number; stop_payload?: string | null };
+          jobId = Number(parsed.job_id ?? 0) || 0;
+          stopPayload = typeof parsed.stop_payload === 'string' ? parsed.stop_payload : null;
+        } catch {
+          jobId = 0;
+        }
+      }
+      if (jobId > 0) {
+        currentJob = { jobKey: msg.jobKey ?? 0, jobId, assembledAtSims: 0 };
+        pumpGeneration += 1;
+        void pumpLoop(pumpGeneration);
+      } else {
+        // 开不了（解码失败=版本错位兜底 / 硬闸载荷）：停旧作业（复核 #84 [low]：原实现
+        // 只置 null 不停旧树）+ 翻代际让在途循环退出 + 透传 gone。
+        if (prevJobId > 0) {
+          try {
+            glue.advisor_job_stop(prevJobId);
+          } catch {
+            /* 作业可能已被覆盖 */
+          }
+        }
+        currentJob = null;
+        pumpGeneration += 1;
+        post({ type: 'gone', jobKey: msg.jobKey ?? 0, stopPayload });
+      }
+      return;
+    }
+    case 'stop': {
+      if (currentJob && glue) {
+        glue.advisor_job_stop(currentJob.jobId);
+        // 停止位翻转后立刻装配一次，让 finished 状态与最终数字可见（同 inline 口径）。
+        const adviceJson = glue.advisor_job_assemble(currentJob.jobId);
+        if (typeof adviceJson === 'string') {
+          post({ type: 'assembled', jobKey: currentJob.jobKey, adviceJson });
+        }
+        currentJob = null;
+      }
+      return;
+    }
+    case 'shutdown': {
+      // 尽力而为（复核 #84 [low]）：terminate 立即终止、不排空消息队列，本消息大概率
+      // 不可达——真正的回收是 terminate 随整个 Worker/wasm 实例一并释放，此分支只是
+      // 万一消息赶上了的兜底。
+      if (currentJob && glue) {
+        try {
+          glue.advisor_job_drop(currentJob.jobId);
+        } catch {
+          /* 丢弃失败随 Worker 终止一并回收 */
+        }
+        currentJob = null;
+      }
+      return;
+    }
+    default:
+      break;
+  }
+};

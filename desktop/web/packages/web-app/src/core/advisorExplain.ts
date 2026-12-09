@@ -16,8 +16,25 @@
  *   「偏好采集只在悬浮助手域」维持）；本模块只负责组装与流式，校验由消费方执行。
  * - popular_builds 由消费方经服务端 common-builds 链取数后传入（Web 无 Tauri 宿主）。
  */
-import { advisorContext, sessionAdvice } from '../wasm/battleCore';
+import { advisorContext, battleLegalActionsEnvelope, sessionAdvice } from '../wasm/battleCore';
+import { freshWorkerAdvice } from '../wasm/advisorWorkerHost';
 import { askAssistant, type AiUsage } from '../api/aiAssistant';
+
+/**
+ * ADR-460 P2-2b 军师读数接缝：Worker 宿主形态下会话侧无作业（`sessionAdvice` 恒
+ * 「推演中」载荷），优先取 Worker 里程碑装配回传；新鲜度 = 载荷指纹与当前会话指纹
+ * （合法动作包络，状态级、与侧无关）一致；无新鲜回传回落会话读操作（inline 装配 /
+ * 推演中）。inline 形态下 `freshWorkerAdvice` 恒 null，行为与旧版逐字相同。
+ */
+export function engineAdviceRawForHost(): string | null {
+  let curFp: string | null = null;
+  try {
+    curFp = battleLegalActionsEnvelope(0).state_fingerprint ?? null;
+  } catch {
+    curFp = null;
+  }
+  return freshWorkerAdvice(curFp) ?? sessionAdvice();
+}
 
 export interface AdvisorExplainHandlers {
   onDelta: (text: string) => void;
@@ -83,7 +100,9 @@ let activeController: AbortController | null = null;
  * 无活动会话）——调用方按空态降级。
  */
 export function buildAdvisorExplainDoc(corpus: AdvisorExplainCorpus): AdvisorExplainDoc | null {
-  const adviceRaw = sessionAdvice();
+  // ADR-460 P2-2b 读数接缝：worker 宿主形态下会话侧无作业（sessionAdvice 恒「推演中」），
+  // 优先取 Worker 里程碑装配回传；无新鲜回传再回落会话读操作。
+  const adviceRaw = engineAdviceRawForHost();
   const engineAdvice = adviceRaw ? safeParse(adviceRaw) : null;
   const deep = corpus.mode === 'deep';
   const doc = advisorContext({
