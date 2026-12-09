@@ -5453,7 +5453,7 @@
   "trait_rating_flash_title": "Quick rate",
   "trait_rating_flash_sub": "Tap a tier to rate and jump to the next; new or recently changed traits come first, least-rated next",
   "trait_rating_objectivity_note": "Just rate the trait itself (pick a tier by overall impression)",
-  "skill_feedback_objectivity_note": "Judge whether the formula score feels too high or too low based on the skill's actual effect — ignore the strength of the pet carrying it",
+  "skill_feedback_objectivity_note": "Judge whether this composite score feels too high or too low based on the skill's actual effect — ignore the strength of the pet carrying it",
   "skill_feedback_formula_score": "Score",
   "skill_feedback_score_missing": "No score data for this skill yet — go online to rate it",
   "skill_feedback_daily_title": "Skill Composite Check {{current}}/{{total}}",
