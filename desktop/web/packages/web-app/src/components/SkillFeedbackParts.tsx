@@ -1,9 +1,11 @@
 /**
- * 技能公式分校准反馈共享件（ADR-115）
+ * 技能综合分校准反馈共享件（ADR-115 + ADR-462 S2）
  *
- * SkillFeedbackCard：技能信息卡（题面 + **公式分大字**——任务锚点必须显示，
- * 与特性盲评相反：用户评的就是「这个分准不准」）；不显示携带者精灵与
- * 他人聚合方向（客观性三件套迁移 + 反馈面纯净，ADR §五）。
+ * SkillFeedbackCard：技能信息卡（题面 + **综合分大字**——任务锚点必须显示，
+ * 与特性盲评相反：用户评的就是「这个分准不准」；主数字 = composite_score
+ * （合模分 + 社区校正），缺合模分 → 「默认分」徽标 + 仍可评价（ADR-462 D4）；
+ * 旁挂问号浮窗（SkillScoreHelpPopover，见 SkillScoreHelp.tsx））。不显示携带者
+ * 精灵与他人聚合方向（反馈面纯净，ADR-115 §五）。
  * VerdictOptions：三态选项（低了/准/高了；文案唯一真相源 = 服务端 verdict_labels）。
  * SkillFeedbackReveal：提交后揭晓面（你的意见 vs 群体净偏差 + 三态分布条）。
  * 每日合并窗口（TraitQuizDialog）与图鉴自发入口（SkillFeedbackSpontaneousDialog）
@@ -12,8 +14,9 @@
  */
 import { useTranslation } from 'react-i18next';
 import { TypeIcon, colors, spacing, borderRadius } from '@loyshowdown/shared-ui';
-import type { SkillFeedbackSummary, SkillVerdictLabel } from '../api/skillFeedback';
+import type { SkillCompositeFields, SkillFeedbackSummary, SkillVerdictLabel } from '../api/skillFeedback';
 import { stripTermMarkup } from '../data/termGlossary';
+import { SkillScoreHelpPopover } from './SkillScoreHelp';
 
 /** 三态语义色（净低估=被低估偏低是正向补涨？否——中性呈现，色块仅区分选项，
  * low/high 对称用辅助色，ok 用主色；禁语义化「好坏」色引导投票方向）。 */
@@ -49,7 +52,9 @@ export function SkillObjectivityNote() {
   );
 }
 
-/** 技能信息卡（题面字段 + 公式分；score=null → 显示缺分占位，调用方须禁用提交）。 */
+/** 技能信息卡（题面字段 + 综合分大字 + 问号浮窗；ADR-462 D4）。
+ * 缺合模分（defaulted）→ 「默认分」徽标 + 仍可评价；离线且无本地分 → 无分占位
+ * （提交由调用方按 seen_score 有无禁用）。 */
 export function SkillFeedbackCard(props: {
   name: string;
   type: string;
@@ -57,10 +62,20 @@ export function SkillFeedbackCard(props: {
   power: number | null;
   cost: number | null;
   description: string;
-  /** 本地公式分（百分位 0-100）；null = 本地 skill_scores 无该行（防御分支）。 */
-  score: number | null;
+  /** 服务端综合分 8 字段（在线；null = 离线回退）。 */
+  composite: SkillCompositeFields | null;
+  /** 本地合模分（离线回退显示；在线时忽略）。 */
+  offlineBase?: number | null;
 }) {
   const { t } = useTranslation();
+  const c = props.composite;
+  // 主数字优先级：服务端综合分 > 离线本地合模分 > 无分占位。
+  const main = c ? c.composite_score : props.offlineBase != null ? props.offlineBase : null;
+  const label = c?.defaulted
+    ? t('skill_default_score_badge')
+    : c
+      ? t('skill_composite_score_label')
+      : t('skill_feedback_formula_score');
   return (
     <div
       data-testid="skill_feedback_card"
@@ -98,15 +113,22 @@ export function SkillFeedbackCard(props: {
             padding: '6px 10px',
             borderRadius: borderRadius.lg,
             background: 'tint(colors.primary, 12)',
+            gap: 2,
           }}
         >
-          <span style={{ fontSize: 11, color: colors.textSecondary }}>{t('skill_feedback_formula_score')}</span>
+          <span style={{ fontSize: 11, color: colors.textSecondary }}>{label}</span>
           <span data-testid="skill_feedback_score" style={{ fontSize: 24, fontWeight: 800, color: colors.text }}>
-            {props.score ?? '—'}
+            {main ?? '—'}
           </span>
+          {/* 问号浮窗（ADR-462 D4「分数怎么来的？」；有分才出——无分无来源可解释） */}
+          {main != null ? <SkillScoreHelpPopover composite={c} offlineBase={props.offlineBase ?? null} /> : null}
         </div>
       </div>
-      {props.score == null ? (
+      {c?.defaulted ? (
+        <div style={{ fontSize: 11, color: colors.textTertiary, marginTop: 6 }}>
+          {t('skill_score_help_default_note')}
+        </div>
+      ) : main == null ? (
         <div style={{ fontSize: 11, color: colors.textTertiary, marginTop: 6 }}>
           {t('skill_feedback_score_missing')}
         </div>
