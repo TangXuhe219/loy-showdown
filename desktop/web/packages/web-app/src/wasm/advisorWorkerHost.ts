@@ -69,6 +69,14 @@ const adviceCallbacks = new Set<AdviceCallback>();
 const progressCallbacks = new Set<ProgressCallback>();
 const stateCallbacks = new Set<StateCallback>();
 
+/** C7 读数：Worker wasm 线性内存峰值（≥16MB 增量打一行，避免日志噪声）。 */
+let workerMemPeakMb = 0;
+function noteWorkerMem(memMb: number): void {
+  if (memMb <= workerMemPeakMb + 15) return;
+  workerMemPeakMb = memMb;
+  // 走控制台？宿主模块不直接依赖镜像的 diagLog（避免环）——镜像在 onWorkerAdvice 里读峰值。
+}
+
 function setState(patch: Partial<AdvisorWorkerState>): void {
   state = { ...state, ...patch };
   for (const cb of stateCallbacks) {
@@ -78,6 +86,11 @@ function setState(patch: Partial<AdvisorWorkerState>): void {
       /* 订阅方异常不阻断 */
     }
   }
+}
+
+/** 最近一次上报的 Worker wasm 线性内存峰值（MB；0 = 尚未上报）。 */
+export function advisorWorkerMemPeakMb(): number {
+  return workerMemPeakMb;
 }
 
 export function advisorWorkerState(): AdvisorWorkerState {
@@ -147,6 +160,7 @@ export function startAdvisorWorker(mainCanary: string): void {
       type?: string;
       canary?: string;
       valueNets?: { cell: boolean; leaf: boolean };
+      memMb?: number;
       reason?: string;
       workerCanary?: string;
       mainCanary?: string;
@@ -157,6 +171,7 @@ export function startAdvisorWorker(mainCanary: string): void {
     };
     switch (msg?.type) {
       case 'ready':
+        if (typeof msg.memMb === 'number') noteWorkerMem(msg.memMb);
         if (startingWatchdog != null) {
           clearTimeout(startingWatchdog);
           startingWatchdog = null;
@@ -192,6 +207,7 @@ export function startAdvisorWorker(mainCanary: string): void {
         // 迟到回执丢弃（复核 #84 [high] 的第二道防线）：jobKey 落后于当前投递序号的
         // 装配不再覆盖 latestAdvice（stop 触发的终态装配与新 job 竞态时，旧数字不回灌）。
         if ((msg.jobKey ?? 0) < jobKeySeq) return;
+        if (typeof msg.memMb === 'number') noteWorkerMem(msg.memMb);
         if (typeof msg.adviceJson === 'string') {
           latestAdvice = { adviceJson: msg.adviceJson, jobKey: msg.jobKey ?? 0 };
           for (const cb of adviceCallbacks) {
