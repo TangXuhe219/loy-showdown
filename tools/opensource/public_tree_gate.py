@@ -128,6 +128,12 @@ SIZE_ALLOW = {
     # ADR-441/A（2026-12-01）：图鉴主表同源存量（学习面唯一化后触碰；7.06MB→5.21MB），
     # 与 skills.json 同类：游戏数据派生的运行时图鉴，公开包既有文件。
     "assets/seed_data/pets.json",
+    # ADR-462/D7（2026-12-10）：评分产物同源存量（pet_rating_gen 重算触碰；skill_scores
+    # 补 formula_version/formula_meta）。与 skills.json/pets.json 同类：游戏数据派生的
+    # 生成产物，data-pipeline 单源产出，公开包既有文件。
+    "assets/seed_data/skill_scores.json",
+    "assets/seed_data/pet_dimension_scores.json",
+    "assets/seed_data/evaluation_engine_ranking.json",
 }
 
 # ── 公开仓专属占位件（strip 命中也放行；PUBLIC_ONLY_KEEP 同源）──────────────
