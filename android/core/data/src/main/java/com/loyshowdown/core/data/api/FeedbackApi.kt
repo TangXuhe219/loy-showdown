@@ -12,6 +12,8 @@ import retrofit2.http.*
  * - GET  /feedback/mine        — 我的反馈列表（requireAuth，分页 page/page_size）
  * - PUT  /feedback/{id}/confirm — 确认已解决（pending_verification → closed）
  * - PUT  /feedback/{id}/reopen  — 反馈未解决（pending_verification → in_progress）
+ * - GET  /feedback/{id}/messages — 会话线程（ADR-461，requireAuth，仅作者）
+ * - POST /feedback/{id}/messages — 作者追加回复（ADR-461，body: {content}）
  * - GET  /feedback/files/{id}/{filename} — 截图服务（Coil 直连，无需本接口）
  *
  * Auth 头注入方式与 SocialApi 一致：调用方显式传 `@Header("Authorization") token`。
@@ -49,6 +51,21 @@ interface FeedbackApi {
     @PUT("feedback/{id}/reopen")
     suspend fun reopenFeedback(
         @Path("id") id: Int,
+        @Header("Authorization") token: String,
+    ): Response<JsonObject>
+
+    /** GET /feedback/{id}/messages — 会话线程（ADR-461，按 id 升序；仅作者）。 */
+    @GET("feedback/{id}/messages")
+    suspend fun getMessages(
+        @Path("id") id: Int,
+        @Header("Authorization") token: String,
+    ): Response<JsonObject>
+
+    /** POST /feedback/{id}/messages — 作者追加回复（ADR-461；服务端可能推进状态）。 */
+    @POST("feedback/{id}/messages")
+    suspend fun reply(
+        @Path("id") id: Int,
+        @Body body: JsonObject,
         @Header("Authorization") token: String,
     ): Response<JsonObject>
 }

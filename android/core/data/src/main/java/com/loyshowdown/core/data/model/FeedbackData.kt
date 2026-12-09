@@ -208,3 +208,30 @@ data class FeedbackItem(
 /** 可空 Int 安全读取（本文件专用，风格与 SharedLineup.kt 辅助函数一致）。 */
 private fun JsonObject.getIntOrNull(key: String): Int? =
     if (has(key) && !get(key).isJsonNull) runCatching { get(key).asInt }.getOrNull() else null
+
+/**
+ * 反馈会话消息（ADR-461，GET/POST /feedback/{id}/messages 响应元素）。
+ *
+ * `authorRole`：`user`（作者本人）/ `admin`（管理员回复）。服务端按 id 升序返回，
+ * 客户端按数组顺序渲染即可（append-only，不重排）。
+ */
+data class FeedbackMessage(
+    val id: Int,
+    val feedbackId: Int,
+    val authorRole: String,
+    val content: String,
+    val createdAt: String,
+) {
+    /** 是否为管理员消息（UI 决定气泡方向 / 标签）。 */
+    val isAdmin: Boolean get() = authorRole == "admin"
+
+    companion object {
+        fun fromJson(json: JsonObject): FeedbackMessage = FeedbackMessage(
+            id = json.getIntOr("id", 0),
+            feedbackId = json.getIntOr("feedback_id", 0),
+            authorRole = json.getStringOrEmpty("author_role"),
+            content = json.getStringOrEmpty("content"),
+            createdAt = json.getStringOrEmpty("created_at"),
+        )
+    }
+}

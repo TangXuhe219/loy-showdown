@@ -13,6 +13,7 @@ import androidx.lifecycle.viewModelScope
 import com.google.gson.JsonObject
 import com.loyshowdown.core.data.SettingsDataStore
 import com.loyshowdown.core.data.model.FeedbackItem
+import com.loyshowdown.core.data.model.FeedbackMessage
 import com.loyshowdown.core.data.model.FeedbackScreenshotData
 import com.loyshowdown.core.data.model.FeedbackSubmitRequest
 import com.loyshowdown.core.data.model.FeedbackType
@@ -131,6 +132,19 @@ class FeedbackViewModel @Inject constructor(
         val actingFeedbackId: Int? = null,
         /** 正在撤回的提案 ID（撤回按钮 loading 态）。 */
         val withdrawingProposalId: Int? = null,
+        // ── Tab2：反馈会话线程（ADR-461；同时只展开一条，避免时间线多份线程并发请求）──
+        /** 当前展开对话的反馈 ID（null = 全部折叠）。 */
+        val expandedFeedbackId: Int? = null,
+        /** 当前展开反馈的消息列表（按 id 升序）。 */
+        val threadMessages: List<FeedbackMessage> = emptyList(),
+        /** 对话加载中。 */
+        val isLoadingThread: Boolean = false,
+        /** 对话加载/发送错误（卡片内联展示）。 */
+        val threadError: String? = null,
+        /** 回复输入框草稿。 */
+        val replyDraft: String = "",
+        /** 回复发送中。 */
+        val isSendingReply: Boolean = false,
     )
 
     private val _uiState = MutableStateFlow(UiState())
@@ -338,6 +352,99 @@ class FeedbackViewModel @Inject constructor(
 
     /** 反馈问题未解决（pending_verification → in_progress）。 */
     fun reopenFeedback(id: Int) = feedbackAction(id, action = "reopen", successMessage = "已重新打开")
+
+    // ── Tab2：反馈会话线程（ADR-461）──
+
+    /**
+     * 展开 / 收起某条反馈的对话线程。
+     *
+     * 只允许同时展开一条（时间线场景，避免 N 份线程同时请求）；重复点击同一条 = 收起。
+     */
+    fun toggleThread(id: Int) {
+        val current = _uiState.value
+        if (current.expandedFeedbackId == id) {
+            _uiState.value = current.copy(
+                expandedFeedbackId = null,
+                threadMessages = emptyList(),
+                threadError = null,
+                replyDraft = "",
+                isLoadingThread = false,
+            )
+            return
+        }
+        _uiState.value = current.copy(
+            expandedFeedbackId = id,
+            threadMessages = emptyList(),
+            threadError = null,
+            replyDraft = "",
+            isLoadingThread = true,
+        )
+        viewModelScope.launch {
+            try {
+                val token = authRepository.getAccessTokenValue()
+                    ?: throw IllegalStateException("请先登录")
+                val messages = feedbackRepository.getMessages(id, token)
+                // 用户可能已切到别的卡片：仅当仍展开同一条时回写。
+                if (_uiState.value.expandedFeedbackId == id) {
+                    _uiState.value = _uiState.value.copy(
+                        isLoadingThread = false,
+                        threadMessages = messages,
+                    )
+                }
+            } catch (e: Exception) {
+                if (_uiState.value.expandedFeedbackId == id) {
+                    _uiState.value = _uiState.value.copy(
+                        isLoadingThread = false,
+                        threadError = e.message ?: "对话加载失败",
+                    )
+                }
+            }
+        }
+    }
+
+    /** 更新回复草稿（与服务端 4000 字上限同口径）。 */
+    fun setReplyDraft(text: String) {
+        _uiState.value = _uiState.value.copy(replyDraft = text.take(4000))
+    }
+
+    /**
+     * 发送回复（POST /feedback/{id}/messages）。
+     *
+     * 成功后追加到线程并回写列表条目（服务端可能自动重开状态）；失败保留草稿供重试。
+     */
+    fun sendReply() {
+        val current = _uiState.value
+        val id = current.expandedFeedbackId ?: return
+        val content = current.replyDraft.trim()
+        if (content.isEmpty() || current.isSendingReply) return
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isSendingReply = true, threadError = null)
+            try {
+                val token = authRepository.getAccessTokenValue()
+                    ?: throw IllegalStateException("请先登录")
+                val result = feedbackRepository.reply(id, content, token)
+                if (_uiState.value.expandedFeedbackId == id) {
+                    val latest = _uiState.value
+                    _uiState.value = latest.copy(
+                        isSendingReply = false,
+                        threadMessages = latest.threadMessages + result.message,
+                        replyDraft = "",
+                        myFeedbacks = latest.myFeedbacks.map {
+                            if (it.id == id) result.feedback else it
+                        },
+                        toastMessage = "回复已发送",
+                    )
+                }
+            } catch (e: Exception) {
+                if (_uiState.value.expandedFeedbackId == id) {
+                    _uiState.value = _uiState.value.copy(
+                        isSendingReply = false,
+                        threadError = e.message ?: "发送失败，请稍后重试",
+                    )
+                }
+            }
+        }
+    }
 
     /** 撤回提案（DELETE /data-proposals/{id}，仅 pending；成功后刷新列表）。 */
     fun withdrawProposal(id: Int) {

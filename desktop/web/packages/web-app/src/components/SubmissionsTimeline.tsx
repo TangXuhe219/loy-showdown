@@ -5,7 +5,7 @@
  * - 同时拉取 feedbackApi.getMyFeedbacks（反馈列表）+ dataProposalsApi.listMine（提案列表）
  * - 合并为统一时间线，按创建时间倒序排列
  * - 类型筛选 chips：全部 / 反馈 / 提案
- * - 反馈卡片：#ID + 类型标签 + 状态标签 + 描述 + 创建时间；管理员备注、可能重复标记；
+ * - 反馈卡片：#ID + 类型标签 + 状态标签 + 描述 + 创建时间；管理员最新回复、可能重复标记；
  *   pending_verification 状态可「确认已解决 / 未解决」
  * - 提案卡片：复用 DataProposalCard（展开详情 + 撤回）
  * - 手动刷新（refreshToken 变化时亦重拉，供提交成功后同步时间线）
@@ -24,6 +24,7 @@ import {
   FEEDBACK_TYPE_LABELS,
   feedbackApi,
   type FeedbackItem,
+  type FeedbackMessage,
 } from '../api/feedback';
 import { dataProposalsApi, type DataProposal } from '../api/dataProposals';
 import { useAuthStore } from '../stores/authStore';
@@ -50,19 +51,73 @@ function feedbackStatusColor(status: FeedbackItem['status']): string {
   }
 }
 
-/** 时间线中的反馈卡片（对齐 Flutter _FeedbackCard） */
+/** 时间线中的反馈卡片（对齐 Flutter _FeedbackCard；ADR-461 增会话线程）。 */
 function FeedbackCard({
   item,
   onConfirm,
   onReopen,
+  onReplied,
   t,
 }: {
   item: FeedbackItem;
   onConfirm: (id: number) => void;
   onReopen: (id: number) => void;
+  onReplied: (feedback: FeedbackItem) => void;
   t: (key: string, opts?: Record<string, unknown>) => string;
 }) {
   const statusColor = feedbackStatusColor(item.status);
+  // ADR-461：卡片内会话线程（展开时按需拉取，避免时间线一次拉所有消息）。
+  const [expanded, setExpanded] = useState(false);
+  const [messages, setMessages] = useState<FeedbackMessage[]>([]);
+  const [threadLoading, setThreadLoading] = useState(false);
+  const [threadError, setThreadError] = useState<string | null>(null);
+  const [replyText, setReplyText] = useState('');
+  const [sending, setSending] = useState(false);
+
+  const toggleThread = async () => {
+    if (expanded) {
+      setExpanded(false);
+      return;
+    }
+    setExpanded(true);
+    setThreadLoading(true);
+    setThreadError(null);
+    try {
+      const res = await feedbackApi.getMessages(item.id);
+      setMessages(res.messages);
+    } catch (e) {
+      setThreadError(t('feedback_thread_load_failed', { message: (e as Error).message }));
+    } finally {
+      setThreadLoading(false);
+    }
+  };
+
+  const sendReply = async () => {
+    const content = replyText.trim();
+    if (!content || sending) return;
+    setSending(true);
+    setThreadError(null);
+    try {
+      const res = await feedbackApi.reply(item.id, content);
+      setMessages((prev) => [...prev, res.message]);
+      setReplyText('');
+      // 服务端会按 D2 自动推进状态（closed→待处理 / 待确认→处理中），回写列表行。
+      onReplied(res.feedback);
+    } catch (e) {
+      setThreadError(t('feedback_thread_send_failed', { message: (e as Error).message }));
+    } finally {
+      setSending(false);
+    }
+  };
+
+  // 回复会触发状态联动，提前告诉用户（避免「我只是补一句，怎么状态变了」）。
+  const reopenHint =
+    item.status === 'closed'
+      ? t('feedback_thread_reopen_closed')
+      : item.status === 'pending_verification'
+        ? t('feedback_thread_reopen_pending_verification')
+        : null;
+
   return (
     <div
       style={{
@@ -100,19 +155,26 @@ function FeedbackCard({
       >
         {item.description}
       </p>
-      {/* 管理员备注 */}
-      {item.admin_note && (
-        <div
-          style={{
-            marginTop: spacing.sm,
-            padding: '8px 10px',
-            borderRadius: borderRadius.md,
-            background: colors.surfaceSecondary,
-            fontSize: 12,
-            color: colors.textTertiary,
-          }}
-        >
-          {t('feedback_admin_note', { note: item.admin_note })}
+      {/* 折叠态：管理员最新回复预览（与展开后的线程同气泡语义，不再是独立“备注”块） */}
+      {!expanded && item.admin_note && (
+        <div style={{ marginTop: spacing.sm, display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
+          <div style={{ fontSize: 11, color: colors.textTertiary, marginBottom: 3 }}>
+            {t('feedback_thread_role_admin')}
+          </div>
+          <div
+            style={{
+              maxWidth: '86%',
+              padding: '8px 10px',
+              borderRadius: borderRadius.md,
+              background: colors.surfaceSecondary,
+              color: colors.text,
+              fontSize: 13,
+              whiteSpace: 'pre-wrap',
+              wordBreak: 'break-word',
+            }}
+          >
+            {item.admin_note}
+          </div>
         </div>
       )}
       {/* 操作按钮（仅 pending_verification） */}
@@ -138,6 +200,117 @@ function FeedbackCard({
           {t('feedback_possible_duplicate', { id: item.possible_duplicate_of })}
         </div>
       )}
+
+      {/* ── ADR-461：会话线程入口 / 展开区 ── */}
+      <div style={{ marginTop: spacing.sm, borderTop: `1px solid ${colors.border}`, paddingTop: spacing.sm }}>
+        <button
+          onClick={() => void toggleThread()}
+          style={{
+            padding: '6px 14px',
+            borderRadius: borderRadius.round,
+            border: `1px solid ${colors.border}`,
+            background: colors.surface,
+            color: colors.textSecondary,
+            fontSize: 12,
+            cursor: 'pointer',
+          }}
+        >
+          {expanded ? t('feedback_thread_collapse') : t('feedback_thread_expand')}
+        </button>
+
+        {expanded && (
+          <div style={{ marginTop: spacing.sm }}>
+            {threadLoading ? (
+              <div style={{ padding: spacing.md, textAlign: 'center', color: colors.textSecondary, fontSize: 12 }}>
+                {t('feedback_thread_loading')}
+              </div>
+            ) : messages.length === 0 ? (
+              <div style={{ padding: spacing.md, textAlign: 'center', color: colors.textTertiary, fontSize: 12 }}>
+                {t('feedback_thread_empty')}
+              </div>
+            ) : (
+              messages.map((m) => {
+                const mine = m.author_role === 'user';
+                return (
+                  <div
+                    key={m.id}
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: mine ? 'flex-end' : 'flex-start',
+                      marginBottom: 8,
+                    }}
+                  >
+                    <div style={{ fontSize: 11, color: colors.textTertiary, marginBottom: 3 }}>
+                      {mine ? t('feedback_thread_role_me') : t('feedback_thread_role_admin')} · {fmtTime(m.created_at)}
+                    </div>
+                    <div
+                      style={{
+                        maxWidth: '86%',
+                        padding: '8px 10px',
+                        borderRadius: borderRadius.md,
+                        background: mine ? colors.primarySoft : colors.surfaceSecondary,
+                        color: colors.text,
+                        fontSize: 13,
+                        whiteSpace: 'pre-wrap',
+                        wordBreak: 'break-word',
+                      }}
+                    >
+                      {m.content}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+
+            {threadError && (
+              <div style={{ marginTop: 6, fontSize: 12, color: colors.error }}>{threadError}</div>
+            )}
+
+            {reopenHint && (
+              <div style={{ marginTop: 6, fontSize: 11, color: colors.textTertiary }}>{reopenHint}</div>
+            )}
+
+            <textarea
+              value={replyText}
+              onChange={(e) => setReplyText(e.target.value)}
+              rows={3}
+              maxLength={4000}
+              placeholder={t('feedback_thread_placeholder')}
+              style={{
+                width: '100%',
+                marginTop: spacing.sm,
+                padding: 10,
+                borderRadius: borderRadius.md,
+                border: `1px solid ${colors.border}`,
+                background: colors.background,
+                color: colors.text,
+                fontSize: 13,
+                resize: 'vertical',
+                boxSizing: 'border-box',
+              }}
+            />
+            <button
+              onClick={() => void sendReply()}
+              disabled={sending || !replyText.trim()}
+              style={{
+                marginTop: 6,
+                padding: '7px 18px',
+                borderRadius: borderRadius.round,
+                border: 'none',
+                background: colors.primary,
+                color: colors.onPrimary,
+                fontSize: 12,
+                fontWeight: 600,
+                cursor: sending || !replyText.trim() ? 'not-allowed' : 'pointer',
+                opacity: sending || !replyText.trim() ? 0.5 : 1,
+              }}
+            >
+              {sending ? t('feedback_thread_sending') : t('feedback_thread_send')}
+            </button>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -195,6 +368,11 @@ export default function SubmissionsTimeline({ refreshToken }: { refreshToken: nu
     } catch {
       toast(t('feedback_operation_failed', { message: '' }), 'error');
     }
+  };
+
+  /** ADR-461：用户回复后服务端可能推进状态，就地回写列表行（不整表重拉，避免展开态丢失）。 */
+  const onReplied = (feedback: FeedbackItem) => {
+    setFeedbacks((prev) => prev.map((f) => (f.id === feedback.id ? feedback : f)));
   };
 
   /** 撤回提案（ConfirmModal 二次确认，与 MyDataProposalsPage 同流程）。 */
@@ -287,6 +465,7 @@ export default function SubmissionsTimeline({ refreshToken }: { refreshToken: nu
               item={entry.item}
               onConfirm={confirmFeedback}
               onReopen={reopenFeedback}
+              onReplied={onReplied}
               t={t}
             />
           ) : (
