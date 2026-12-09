@@ -159,6 +159,17 @@
     <string name="feedback_login_required_desc">登录账号后可提交数据错误、界面问题或功能建议</string>
     <string name="feedback_login_required_title">登录后提交反馈</string>
     <string name="feedback_possible_duplicate">可能与 #%d 重复</string>
+    <string name="feedback_thread_expand">查看对话 / 回复</string>
+    <string name="feedback_thread_collapse">收起对话</string>
+    <string name="feedback_thread_loading">加载对话…</string>
+    <string name="feedback_thread_empty">还没有对话，可以直接回复</string>
+    <string name="feedback_thread_role_me">我</string>
+    <string name="feedback_thread_role_admin">管理员</string>
+    <string name="feedback_thread_placeholder">继续说明问题或补充信息…</string>
+    <string name="feedback_thread_send">发送回复</string>
+    <string name="feedback_thread_sending">发送中…</string>
+    <string name="feedback_thread_reopen_closed">发送后这条反馈会重新打开（回到待处理）</string>
+    <string name="feedback_thread_reopen_pending_verification">发送后这条反馈会回到「处理中」</string>
     <string name="feedback_retry">重试</string>
     <string name="feedback_screenshot_limit">最多 %d 张，单张 ≤ 2MB</string>
     <string name="feedback_section_content">反馈内容 *</string>

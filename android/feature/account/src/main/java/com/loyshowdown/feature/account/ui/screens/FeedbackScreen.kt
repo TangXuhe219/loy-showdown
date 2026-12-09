@@ -48,6 +48,7 @@ import coil.compose.AsyncImage
 import androidx.compose.ui.res.stringResource
 import com.loyshowdown.feature.account.R
 import com.loyshowdown.core.data.model.FeedbackItem
+import com.loyshowdown.core.data.model.FeedbackMessage
 import com.loyshowdown.core.data.model.FeedbackStatus
 import com.loyshowdown.core.data.model.FeedbackType
 import com.loyshowdown.core.data.model.ProposalSummary
@@ -70,7 +71,7 @@ import com.loyshowdown.core.common.utils.formatIsoTime
  * - Tab1 提交反馈：反馈类型（FeedbackType 4 类，apiValue 对齐服务端 snake_case）
  *   + 内容 + 截图选择（最多 5 张，相册多选，预览缩略图可删除）+ 环境快照提示 + 提交按钮；
  *   提交成功 SnackBar（含可能重复提示）后重置表单；
- * - Tab2 我的提交：反馈卡时间线（#id + 类型标签 + 状态标签 + 时间 + 描述 + 管理员备注），
+ * - Tab2 我的提交：反馈卡时间线（#id + 类型标签 + 状态标签 + 时间 + 描述 + 管理员最新回复），
  *   pending_verification 状态展示「确认已解决 / 未解决」操作按钮；空态展示「暂无提交记录」。
  *
  * 视觉：分区卡片沿用 HarmonyUtilityCard 模式（白底 16dp 圆角 + 右下中性阴影 + 0 elevation）；
@@ -669,6 +670,15 @@ private fun MySubmissionsTab(
                                     } else {
                                         null
                                     },
+                                    threadExpanded = uiState.expandedFeedbackId == entry.item.id,
+                                    threadMessages = uiState.threadMessages,
+                                    threadLoading = uiState.isLoadingThread,
+                                    threadError = uiState.threadError,
+                                    replyDraft = uiState.replyDraft,
+                                    replySending = uiState.isSendingReply,
+                                    onToggleThread = { viewModel.toggleThread(entry.item.id) },
+                                    onReplyDraftChange = viewModel::setReplyDraft,
+                                    onSendReply = viewModel::sendReply,
                                 )
                                 is TimelineEntryUi.Proposal -> ProposalCard(
                                     summary = entry.summary,
@@ -903,7 +913,7 @@ private fun HorizontalDivider2() {
 }
 
 /**
- * 反馈卡（#id + 类型标签 + 状态标签 + 时间 + 描述 + 管理员备注 + 操作按钮，
+ * 反馈卡（#id + 类型标签 + 状态标签 + 时间 + 描述 + 管理员最新回复 + 操作按钮，
  * 对齐 Flutter _FeedbackCard）。
  */
 @Composable
@@ -912,6 +922,15 @@ private fun FeedbackCard(
     acting: Boolean,
     onConfirm: (() -> Unit)?,
     onReopen: (() -> Unit)?,
+    threadExpanded: Boolean,
+    threadMessages: List<FeedbackMessage>,
+    threadLoading: Boolean,
+    threadError: String?,
+    replyDraft: String,
+    replySending: Boolean,
+    onToggleThread: () -> Unit,
+    onReplyDraftChange: (String) -> Unit,
+    onSendReply: () -> Unit,
 ) {
     Surface(
         modifier = Modifier
@@ -954,28 +973,35 @@ private fun FeedbackCard(
                 color = LoyThemeColors.TextSecondary,
             )
 
-            // 管理员备注。
-            if (!item.adminNote.isNullOrEmpty()) {
+            // 管理员最新回复（折叠态预览；与展开后的线程同气泡语义，不再是独立“备注”块）。
+            if (!threadExpanded && !item.adminNote.isNullOrEmpty()) {
                 Spacer(Modifier.height(Tokens.Spacing.Sm))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(LoyThemeColors.SurfaceSecondary, RoundedCornerShape(Tokens.Radius.Md))
-                        .padding(Tokens.Spacing.Md),
-                    verticalAlignment = Alignment.Top,
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.Start,
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Info,
-                        contentDescription = null,
-                        tint = LoyThemeColors.TextTertiary,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(Modifier.width(Tokens.Spacing.Xs))
                     Text(
-                        text = stringResource(R.string.feedback_admin_note, item.adminNote ?: ""),
+                        text = stringResource(R.string.feedback_thread_role_admin),
                         style = MaterialTheme.typography.bodySmall,
+                        fontSize = Tokens.Text.CaptionSize,
                         color = LoyThemeColors.TextTertiary,
                     )
+                    Spacer(Modifier.height(Tokens.Spacing.Xs))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.86f)
+                            .background(
+                                LoyThemeColors.SurfaceSecondary,
+                                RoundedCornerShape(Tokens.Radius.Md),
+                            )
+                            .padding(Tokens.Spacing.Md),
+                    ) {
+                        Text(
+                            text = item.adminNote ?: "",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = LoyThemeColors.TextPrimary,
+                        )
+                    }
                 }
             }
 
@@ -1022,6 +1048,145 @@ private fun FeedbackCard(
                     )
                 }
             }
+
+            // ── ADR-461：会话线程（展开时按需加载；同时只展开一条由 ViewModel 保证）──
+            Spacer(Modifier.height(Tokens.Spacing.Sm))
+            HorizontalDivider2()
+            TextButton(
+                onClick = onToggleThread,
+                contentPadding = PaddingValues(horizontal = 0.dp, vertical = Tokens.Spacing.Xs),
+            ) {
+                Icon(
+                    imageVector = if (threadExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(Tokens.Spacing.Xs))
+                Text(
+                    text = stringResource(
+                        if (threadExpanded) R.string.feedback_thread_collapse else R.string.feedback_thread_expand,
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+
+            if (threadExpanded) {
+                when {
+                    threadLoading -> {
+                        Text(
+                            text = stringResource(R.string.feedback_thread_loading),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = LoyThemeColors.TextTertiary,
+                            modifier = Modifier.padding(vertical = Tokens.Spacing.Sm),
+                        )
+                    }
+                    threadMessages.isEmpty() -> {
+                        Text(
+                            text = stringResource(R.string.feedback_thread_empty),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = LoyThemeColors.TextTertiary,
+                            modifier = Modifier.padding(vertical = Tokens.Spacing.Sm),
+                        )
+                    }
+                    else -> {
+                        threadMessages.forEach { message ->
+                            FeedbackMessageBubble(message)
+                        }
+                    }
+                }
+
+                threadError?.let {
+                    Spacer(Modifier.height(Tokens.Spacing.Xs))
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LoyThemeColors.Error,
+                    )
+                }
+
+                // 回复会触发状态联动，提前告知用户（closed→待处理 / 待确认→处理中）。
+                val reopenHint = when (item.status) {
+                    FeedbackStatus.closed -> R.string.feedback_thread_reopen_closed
+                    FeedbackStatus.pendingVerification -> R.string.feedback_thread_reopen_pending_verification
+                    else -> null
+                }
+                reopenHint?.let {
+                    Spacer(Modifier.height(Tokens.Spacing.Xs))
+                    Text(
+                        text = stringResource(it),
+                        style = MaterialTheme.typography.bodySmall,
+                        fontSize = Tokens.Text.CaptionSize,
+                        color = LoyThemeColors.TextTertiary,
+                    )
+                }
+
+                Spacer(Modifier.height(Tokens.Spacing.Sm))
+                LoyTextField(
+                    value = replyDraft,
+                    onValueChange = onReplyDraftChange,
+                    placeholder = stringResource(R.string.feedback_thread_placeholder),
+                    singleLine = false,
+                    minLines = 3,
+                    maxLines = 5,
+                    enabled = !replySending,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(Tokens.Spacing.Sm))
+                Button(
+                    onClick = onSendReply,
+                    enabled = !replySending && replyDraft.isNotBlank(),
+                    shape = RoundedCornerShape(Tokens.Radius.Ctrl),
+                    colors = ButtonDefaults.buttonColors(containerColor = LoyThemeColors.Primary),
+                ) {
+                    Text(
+                        text = stringResource(
+                            if (replySending) R.string.feedback_thread_sending else R.string.feedback_thread_send,
+                        ),
+                        color = MaterialTheme.colorScheme.onPrimary,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** 会话消息气泡（ADR-461）：管理员靠左、作者本人靠右，与 Web 端同语义。 */
+@Composable
+private fun FeedbackMessageBubble(message: FeedbackMessage) {
+    val mine = !message.isAdmin
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = Tokens.Spacing.Xs),
+        horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
+    ) {
+        Text(
+            text = stringResource(
+                if (message.isAdmin) R.string.feedback_thread_role_admin else R.string.feedback_thread_role_me,
+            ) + " · " + formatIsoTime(message.createdAt),
+            style = MaterialTheme.typography.bodySmall,
+            fontSize = Tokens.Text.CaptionSize,
+            color = LoyThemeColors.TextTertiary,
+        )
+        Spacer(Modifier.height(Tokens.Spacing.Xs))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(0.86f)
+                .background(
+                    if (mine) {
+                        LoyThemeColors.Primary.copy(alpha = 0.10f)
+                    } else {
+                        LoyThemeColors.SurfaceSecondary
+                    },
+                    RoundedCornerShape(Tokens.Radius.Md),
+                )
+                .padding(Tokens.Spacing.Md),
+        ) {
+            Text(
+                text = message.content,
+                style = MaterialTheme.typography.bodyMedium,
+                color = LoyThemeColors.TextPrimary,
+            )
         }
     }
 }

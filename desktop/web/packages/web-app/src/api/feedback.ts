@@ -6,6 +6,8 @@
  * - GET  /feedback/mine        — 我的反馈列表（分页 page/page_size）
  * - PUT  /feedback/{id}/confirm — 确认已解决（pending_verification → closed）
  * - PUT  /feedback/{id}/reopen  — 反馈未解决（pending_verification → in_progress）
+ * - GET  /feedback/{id}/messages  — 会话线程（ADR-461，作者可见）
+ * - POST /feedback/{id}/messages  — 作者追加回复（ADR-461；closed→pending / 待确认→处理中）
  *
  * ✅ 符合 L1-002（API 层收口）、L1-005（UI 不直接调用 API）
  */
@@ -56,6 +58,28 @@ export interface MyFeedbacksResult {
   page_size: number;
 }
 
+/** 反馈消息作者角色（ADR-461）。 */
+export type FeedbackMessageRole = 'user' | 'admin';
+
+/** 反馈会话消息（ADR-461；append-only）。 */
+export interface FeedbackMessage {
+  id: number;
+  feedback_id: number;
+  author_id: string;
+  author_role: FeedbackMessageRole;
+  content: string;
+  created_at: string;
+}
+
+export interface FeedbackMessagesResult {
+  messages: FeedbackMessage[];
+}
+
+export interface FeedbackReplyResult {
+  message: FeedbackMessage;
+  feedback: FeedbackItem;
+}
+
 /** 反馈类型 → i18n 键（消费点 t() 取标签；键 feedback_type_*） */
 const FEEDBACK_TYPE_LABELS: Record<FeedbackType, string> = {
   data_error: 'feedback_type_data_error',
@@ -99,5 +123,17 @@ export const feedbackApi = {
   reopenFeedback: async (id: number): Promise<{ feedback: FeedbackItem }> => {
     const { data } = await client.put(`/feedback/${id}/reopen`);
     return data as { feedback: FeedbackItem };
+  },
+
+  /** GET /feedback/{id}/messages — 读取整段会话线程（仅作者） */
+  getMessages: async (id: number): Promise<FeedbackMessagesResult> => {
+    const { data } = await client.get(`/feedback/${id}/messages`);
+    return data as FeedbackMessagesResult;
+  },
+
+  /** POST /feedback/{id}/messages — 追加一条回复（仅作者；状态按服务端口径联动） */
+  reply: async (id: number, content: string): Promise<FeedbackReplyResult> => {
+    const { data } = await client.post(`/feedback/${id}/messages`, { content });
+    return data as FeedbackReplyResult;
   },
 };

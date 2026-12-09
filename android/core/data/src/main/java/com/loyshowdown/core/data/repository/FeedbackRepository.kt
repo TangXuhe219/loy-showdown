@@ -5,6 +5,7 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.loyshowdown.core.data.api.FeedbackApi
 import com.loyshowdown.core.data.model.FeedbackItem
+import com.loyshowdown.core.data.model.FeedbackMessage
 import com.loyshowdown.core.data.model.FeedbackSubmitRequest
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -38,6 +39,12 @@ class FeedbackRepository @Inject constructor(
         val message: String,
         /** 可能重复的反馈 ID（可空，服务端相似度去重标记）。 */
         val possibleDuplicateOf: Int?,
+    )
+
+    /** ADR-461：回复结果（新消息 + 状态可能已变化的反馈条目）。 */
+    data class ReplyResult(
+        val message: FeedbackMessage,
+        val feedback: FeedbackItem,
     )
 
     /**
@@ -102,6 +109,47 @@ class FeedbackRepository @Inject constructor(
      */
     suspend fun reopenFeedback(id: Int, token: String): FeedbackItem =
         feedbackAction(id, action = "reopen", token = token)
+
+    /**
+     * 读取整段反馈会话线程（GET /feedback/{id}/messages，ADR-461）。
+     *
+     * @return 按 id 升序的消息列表（append-only，服务端已排序）
+     */
+    suspend fun getMessages(id: Int, token: String): List<FeedbackMessage> =
+        withContext(Dispatchers.IO) {
+            Log.i("LoyShowdown", "[FeedbackRepository.getMessages] id=$id")
+            val response = feedbackApi.getMessages(id, token)
+            if (!response.isSuccessful) throw FeedbackException(parseErrorMessage(response))
+            val json = response.body() ?: throw FeedbackException("空响应体")
+            val arr = json.getAsJsonArray("messages")
+                ?: throw FeedbackException("响应缺少 messages 字段")
+            arr.mapNotNull { element ->
+                if (element.isJsonObject) FeedbackMessage.fromJson(element.asJsonObject) else null
+            }
+        }
+
+    /**
+     * 追加一条反馈回复（POST /feedback/{id}/messages，ADR-461）。
+     *
+     * 服务端可能按 D2 自动推进状态（closed→pending / pending_verification→in_progress），
+     * 因此响应同时返回新消息与更新后的反馈条目。
+     */
+    suspend fun reply(id: Int, content: String, token: String): ReplyResult =
+        withContext(Dispatchers.IO) {
+            Log.i("LoyShowdown", "[FeedbackRepository.reply] id=$id, len=${content.length}")
+            val body = JsonObject().apply { addProperty("content", content) }
+            val response = feedbackApi.reply(id, body, token)
+            if (!response.isSuccessful) throw FeedbackException(parseErrorMessage(response))
+            val json = response.body() ?: throw FeedbackException("空响应体")
+            val messageJson = json.get("message")?.takeIf { it.isJsonObject }?.asJsonObject
+                ?: throw FeedbackException("响应缺少 message 字段")
+            val feedbackJson = json.get("feedback")?.takeIf { it.isJsonObject }?.asJsonObject
+                ?: throw FeedbackException("响应缺少 feedback 字段")
+            ReplyResult(
+                message = FeedbackMessage.fromJson(messageJson),
+                feedback = FeedbackItem.fromJson(feedbackJson),
+            )
+        }
 
     /** 通用 confirm/reopen 请求（对齐 Flutter _feedbackActionRequest）。 */
     private suspend fun feedbackAction(id: Int, action: String, token: String): FeedbackItem =
