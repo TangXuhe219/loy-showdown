@@ -6866,6 +6866,10 @@ let advisorPumpTimer: ReturnType<typeof setInterval> | null = null;
 let advisorWorkerPostedKey = '';
 /** worker 握手失败/产物不支持 ⇒ 本页会话内固定 inline（换页或重开可恢复）。 */
 let advisorWorkerDegraded = false;
+/** 已就「快照暂不可用」留过痕的决策点键（瞬态原因按决策点去重，见开泵入口注释）。 */
+let advisorWorkerNoSnapshotKey = '';
+/** inline 泵的下一刷新里程碑（样本翻倍、首个 64；与 wasm 读操作缓存同口径）。 */
+let advisorInlineMilestone = 64;
 /** 泵节奏：间隔与每片迭代数（P2-0 标定值；改动须同步 ADR-460 §8.9 与 V-WIN-155 判据）。 */
 const ADVISOR_PUMP_INTERVAL_MS = 120;
 const ADVISOR_PUMP_ITERS = 25;
@@ -6919,10 +6923,20 @@ function stopAdvisorPump(withToken: boolean): void {
 function startAdvisorPump(jobId: number): void {
   stopAdvisorPump(false);
   advisorJobId = jobId;
+  advisorInlineMilestone = 64;
   advisorPumpTimer = setInterval(() => {
     let alive = false;
+    let sims = 0;
     try {
-      alive = advisorJobStep(advisorJobId, ADVISOR_PUMP_ITERS) != null;
+      const raw = advisorJobStep(advisorJobId, ADVISOR_PUMP_ITERS);
+      alive = raw != null;
+      if (raw) {
+        try {
+          sims = (JSON.parse(raw) as { my_simulations?: number }).my_simulations ?? 0;
+        } catch {
+          sims = 0;
+        }
+      }
     } catch {
       alive = false;
     }
@@ -6935,6 +6949,14 @@ function startAdvisorPump(jobId: number): void {
         clearInterval(advisorPumpTimer);
         advisorPumpTimer = null;
       }
+      return;
+    }
+    // 2026-12-10 实机定因：inline 泵推进后**没有人读进度**——computeAdvice 只在决策点事件
+    // 触发，策略点是「开新作业时算一次」，于是主卡永远停在「推演中（0 次）」，H1/H2 全废。
+    // 与 wasm 读操作缓存同口径：样本翻倍（首个 64）触发一次刷新，N 持续增长、达标切百分比。
+    if (sims >= advisorInlineMilestone) {
+      advisorInlineMilestone = sims + Math.max(64, sims);
+      computeAdvice();
     }
   }, ADVISOR_PUMP_INTERVAL_MS);
 }
@@ -7027,16 +7049,23 @@ function openAdvisorJobForDecisionPoint(): void {
     if (key === advisorWorkerPostedKey) return;
     const snapshot = advisorSessionSnapshotExport();
     if (!snapshot) {
-      // 无会话/不可搜索/旧产物无导出：先降 inline 试一次；开不了再走停发口径。
-      if (!advisorWorkerDegraded) {
-        advisorWorkerDegraded = true;
-        diagLog('advice-audit', 'kind=advisor-worker degrade reason=no_snapshot_export（旧 wasm 产物或不可搜索）');
+      // 2026-12-10 实机定因：开局决策点（turn=1）时会话尚未播种完成 ⇒ 快照为空，这是
+      // **瞬态**（本决策点先 inline，下个决策点再试 Worker），不是版本错位/旧产物。
+      // 旧实现把它当永久降级（`advisorWorkerDegraded = true`，本页会话从此 inline）——
+      // 而 inline 又无刷新机制，整局军师停在「推演中 0 次」。改为按决策点键去重的重试。
+      if (advisorWorkerNoSnapshotKey !== key) {
+        advisorWorkerNoSnapshotKey = key;
+        diagLog(
+          'advice-audit',
+          `kind=advisor-worker retry_later reason=no_snapshot_export turn=${decisionPoint?.identity.turn ?? '-'}（本决策点 inline，下一决策点重试 Worker）`,
+        );
       }
       openInlineAdvisorJob(key);
       return;
     }
     if (postAdvisorSnapshot(snapshot)) {
       advisorWorkerPostedKey = key;
+      advisorWorkerNoSnapshotKey = '';
       // inline 泵若还挂着（降级残留）清掉：worker 是当前唯一搜索宿主；inline 幂等键
       // 一并清（复核 #84 [low]：防后续降级接管时 openInlineAdvisorJob 误判「同点已开」）。
       if (advisorPumpTimer != null) {

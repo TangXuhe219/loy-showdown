@@ -62,19 +62,27 @@ function desktopWebPublicAssets(): Plugin {
   return {
     name: 'desktop-web-public-assets',
     configureServer(server) {
+      // dev 直读 web-app public：assets 树 + models（价值网 ONNX，2026-12-10 补——dev 下
+      // 同样要能 fetch 到，否则 dev 环境的军师两岗也恒回退）。
+      const PUBLIC_ROOT = path.resolve(WEB_PUBLIC_ASSETS_DIR, '..');
+      const ROUTES: Array<{ prefix: string; dir: string; mime: string | null }> = [
+        { prefix: '/assets/', dir: WEB_PUBLIC_ASSETS_DIR, mime: null },
+        { prefix: '/models/', dir: path.resolve(PUBLIC_ROOT, 'models'), mime: 'application/octet-stream' },
+      ];
       server.middlewares.use((req, res, next) => {
         if (req.method !== 'GET' && req.method !== 'HEAD') return next();
         const url = (req.url ?? '').split('?')[0];
-        if (!url.startsWith('/assets/')) return next();
+        const route = ROUTES.find((r) => url.startsWith(r.prefix));
+        if (!route) return next();
         let filePath: string;
         try {
-          filePath = path.resolve(WEB_PUBLIC_ASSETS_DIR, decodeURIComponent(url.slice('/assets/'.length)));
+          filePath = path.resolve(route.dir, decodeURIComponent(url.slice(route.prefix.length)));
         } catch {
           return next();
         }
-        // 路径逃逸守卫：解析后必须仍在 assets 根内
-        if (!filePath.startsWith(WEB_PUBLIC_ASSETS_DIR + path.sep)) return next();
-        const mime = ASSET_MIME[path.extname(filePath).toLowerCase()];
+        // 路径逃逸守卫：解析后必须仍在对应根内
+        if (!filePath.startsWith(route.dir + path.sep)) return next();
+        const mime = route.mime ?? ASSET_MIME[path.extname(filePath).toLowerCase()];
         if (!existsSync(filePath) || !mime) return next();
         try {
           const body = readFileSync(filePath);
@@ -98,6 +106,17 @@ function desktopWebPublicAssets(): Plugin {
       if (existsSync(webDataDir)) {
         cpSync(webDataDir, path.resolve(DIST_ASSETS_DIR, '..', 'data'), { recursive: true });
         console.log('[web-public-assets] web-app public/data 已镜像 → dist/data');
+      }
+      // 2026-12-10（实机 nets=cell:0/leaf:0 定因）：**价值网 ONNX 未镜像**——干净 worktree
+      // 出包时 dist/models 缺失，主窗与搜索 Worker 的两岗价值网全部回退（格子岗回 rollout、
+      // 叶岗回随机 rollout）。权重不入库（.gitignore），由 build_branch 从主树补水到
+      // worktree 的 web-app/public/models；这里与 assets/data 同规则镜像进 dist。
+      const webModelsDir = path.resolve(WEB_PUBLIC_ASSETS_DIR, '..', 'models');
+      if (existsSync(webModelsDir)) {
+        cpSync(webModelsDir, path.resolve(DIST_ASSETS_DIR, '..', 'models'), { recursive: true });
+        console.log('[web-public-assets] web-app public/models 已镜像 → dist/models（价值网两岗）');
+      } else {
+        console.warn(`[web-public-assets] public/models 缺失（权重不入库，需主树补齐）: ${webModelsDir}`);
       }
     },
   };
