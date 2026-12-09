@@ -7422,13 +7422,16 @@ async function ensureEngineSessionInner(field: StarterFieldEvidence): Promise<vo
     // 2026-11-04 二轮（实机「合法动作没有愿力」）：**未导入队伍**时导入侧为空 ⇒ 引擎恒 false。
     // 协议 0x132c f35 已给出真值时用它（协议一级），导入配置只作首选源。
     const magicName = getImportedResonanceMagic() || getProtocolResonanceName() || '';
+    // ADR-460 P2-2a：军师会话档位 Free → Standard。档位已不携带算力预算（搜索零预算化，
+    // 推进由 inline 宿主泵决定），这里选的是**机体配置**——Standard 挂启发式 rollout
+    // （ADR-298 D5），Free 的纯随机 rollout 已按零预算口径退役（wasm advisor_for 时间项恒 0）。
     const snap = mirrorBattleStart(
       {
         my: { pets: myRotated },
         enemy: { pets: enemyRotated },
         ...(magicName ? { my_resonance_magic: magicName } : {}),
       },
-      'Free',
+      'Standard',
     );
     if (magicName) diagLog('auto', `播种携带共鸣魔法：${magicName}（引擎按类型初始化剩余次数）`);
     engineSnapshot = snap;
