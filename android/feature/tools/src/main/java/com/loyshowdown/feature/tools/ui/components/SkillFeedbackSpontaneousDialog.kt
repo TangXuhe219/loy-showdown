@@ -52,7 +52,10 @@ import com.loyshowdown.core.data.model.SkillCompositeFields
 import com.loyshowdown.core.data.model.SkillFeedbackReward
 import com.loyshowdown.core.data.model.SkillVerdictLabel
 import com.loyshowdown.core.data.model.SkillFeedbackVerdict
+import com.loyshowdown.core.data.model.SkillFormulaProposal
 import com.loyshowdown.core.ui.components.SkillCompositeScoreBadge
+import com.loyshowdown.core.ui.components.SkillFormulaProposalDialog
+import com.loyshowdown.core.ui.components.SkillProposalTexts
 import com.loyshowdown.core.ui.components.SkillHelpLabels
 import com.loyshowdown.core.ui.components.SkillHelpPanel
 import com.loyshowdown.core.ui.components.SkillObjectivityNote
@@ -113,6 +116,13 @@ fun SkillFeedbackSpontaneousDialog(
                             Toast.LENGTH_SHORT,
                         ).show()
                     }
+
+                SkillDetailViewModel.FeedbackEvent.ProposalSubmitted ->
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.skill_formula_proposal_success),
+                        Toast.LENGTH_SHORT,
+                    ).show()
 
                 SkillDetailViewModel.FeedbackEvent.SubmitFailed ->
                     Toast.makeText(
@@ -300,7 +310,25 @@ private fun QuestionSection(
             constants = constants,
             closeLabel = helpLabels.close,
             onClose = onToggleHelp,
+            proposeLabel = if (canPropose(state.composite)) stringResource(R.string.skill_score_help_propose) else null,
+            onPropose = if (canPropose(state.composite)) viewModel::openProposal else null,
         )
+    }
+    // 提案弹窗（ADR-462 D6 · B62）：锚定组合版本，提交进服务端收件箱。
+    if (state.proposalOpen) {
+        val composite = state.composite
+        val anchor = composite?.anchor
+        if (composite != null && anchor != null) {
+            SkillFormulaProposalDialog(
+                composite = composite,
+                anchor = anchor,
+                texts = proposalTexts(),
+                submitting = state.proposalSubmitting,
+                errorText = if (state.proposalError != null) stringResource(R.string.skill_formula_proposal_failed) else null,
+                onSubmit = viewModel::submitProposal,
+                onClose = viewModel::closeProposal,
+            )
+        }
     }
     Spacer(Modifier.height(Tokens.Spacing.Md))
 
@@ -464,6 +492,39 @@ private fun skillHelpLabels(): SkillHelpLabels = SkillHelpLabels(
     offlineNote = stringResource(R.string.skill_score_help_offline_note),
     constantsPrefix = stringResource(R.string.skill_score_help_constants),
     close = stringResource(R.string.skill_score_help_close),
+    aggregationLabels = mapOf(
+        "gain" to stringResource(R.string.skill_formula_agg_gain),
+        "cap" to stringResource(R.string.skill_formula_agg_cap),
+        "shrink_k" to stringResource(R.string.skill_formula_agg_shrink_k),
+        "default_base" to stringResource(R.string.skill_formula_agg_default_base),
+        "reason_weight_full_chars" to stringResource(R.string.skill_formula_agg_reason_weight_full_chars),
+    ),
+)
+
+/** 提案入口可用性：有组合锚 ∧ 服务端下发了可提议的常数集合（禁端侧造键）。 */
+private fun canPropose(composite: SkillCompositeFields?): Boolean {
+    val c = composite ?: return false
+    if (c.anchor == null) return false
+    return SkillFormulaProposal.targets(c, SkillFormulaProposal.TYPE_SKILL).isNotEmpty() ||
+        SkillFormulaProposal.targets(c, SkillFormulaProposal.TYPE_AGGREGATION).isNotEmpty()
+}
+
+/** 提案弹窗文案包（本模块字符串 → core/ui 共享弹窗）。 */
+@Composable
+private fun proposalTexts(): SkillProposalTexts = SkillProposalTexts(
+    title = stringResource(R.string.skill_formula_proposal_title),
+    sub = stringResource(R.string.skill_formula_proposal_sub),
+    typeLabel = stringResource(R.string.skill_formula_proposal_type),
+    typeSkill = stringResource(R.string.skill_formula_proposal_type_skill),
+    typeAggregation = stringResource(R.string.skill_formula_proposal_type_aggregation),
+    targetLabel = stringResource(R.string.skill_formula_proposal_target),
+    currentLabel = stringResource(R.string.skill_formula_proposal_current),
+    proposedLabel = stringResource(R.string.skill_formula_proposal_proposed),
+    reasonLabel = stringResource(R.string.skill_formula_proposal_reason),
+    evidenceLabel = stringResource(R.string.skill_formula_proposal_evidence),
+    submitLabel = stringResource(R.string.skill_formula_proposal_submit),
+    cancelLabel = stringResource(R.string.skill_formula_proposal_cancel),
+    noTargetsLabel = stringResource(R.string.skill_formula_proposal_no_targets),
     aggregationLabels = mapOf(
         "gain" to stringResource(R.string.skill_formula_agg_gain),
         "cap" to stringResource(R.string.skill_formula_agg_cap),

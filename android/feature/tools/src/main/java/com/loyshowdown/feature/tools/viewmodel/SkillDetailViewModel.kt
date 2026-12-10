@@ -15,6 +15,7 @@ import com.loyshowdown.core.data.model.SkillVerdictLabel
 import com.loyshowdown.core.data.repository.AuthRepository
 import com.loyshowdown.core.data.repository.PetDimensionScoresRepository
 import com.loyshowdown.core.data.repository.PetRepository
+import com.loyshowdown.core.data.repository.ProposalRepository
 import com.loyshowdown.core.data.repository.SkillFeedbackRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -47,6 +48,7 @@ class SkillDetailViewModel @Inject constructor(
     private val skillFeedbackRepository: SkillFeedbackRepository,
     private val petDimensionScoresRepository: PetDimensionScoresRepository,
     private val authRepository: AuthRepository,
+    private val proposalRepository: ProposalRepository,
     private val savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -99,11 +101,18 @@ class SkillDetailViewModel @Inject constructor(
         val submitting: Boolean = false,
         /** 非 null = 揭晓面（提交成功带回群体净偏差 + 发币结果）。 */
         val reveal: SkillFeedbackSubmitResult? = null,
+        /** 公式提案弹窗（ADR-462 D6 · B62）。 */
+        val proposalOpen: Boolean = false,
+        val proposalSubmitting: Boolean = false,
+        val proposalError: String? = null,
     )
 
     sealed interface FeedbackEvent {
         /** 提交成功；[coins] = 基础 + 理由奖励合计（ADR-462 D5；0 = 改票不弹币 toast）。 */
         data class Rated(val coins: Int) : FeedbackEvent
+
+        /** 公式提案提交成功（收件箱 pending；不直接改分）。 */
+        data object ProposalSubmitted : FeedbackEvent
 
         data object SubmitFailed : FeedbackEvent
     }
@@ -207,6 +216,70 @@ class SkillDetailViewModel @Inject constructor(
             spontaneousRemaining = keep.spontaneousRemaining,
             labels = keep.labels,
         )
+    }
+
+    // ── 公式提案（ADR-462 D6 · B62） ─────────────────────────────────
+
+    /** 打开提案弹窗（仅当前技能有组合锚时可用）。 */
+    fun openProposal() {
+        val composite = _feedbackUiState.value.composite ?: return
+        if (composite.anchor == null) return
+        _feedbackUiState.value = _feedbackUiState.value.copy(proposalOpen = true, proposalError = null)
+    }
+
+    /** 关闭提案弹窗。 */
+    fun closeProposal() {
+        _feedbackUiState.value = _feedbackUiState.value.copy(
+            proposalOpen = false,
+            proposalSubmitting = false,
+            proposalError = null,
+        )
+    }
+
+    /**
+     * 提交公式提案（锚定组合版本；服务端 `POST /data-proposals/formula` 入库 pending）。
+     * 失败把错误文案留在状态里供弹窗内展示（不静默）。
+     */
+    fun submitProposal(
+        type: String,
+        target: String,
+        currentValue: String,
+        proposedValue: String,
+        reason: String,
+        evidence: String,
+    ) {
+        val state = _feedbackUiState.value
+        val anchor = state.composite?.anchor ?: return
+        if (state.proposalSubmitting) return
+        val token = authRepository.getAccessTokenValue() ?: return
+        viewModelScope.launch {
+            _feedbackUiState.value = state.copy(proposalSubmitting = true, proposalError = null)
+            try {
+                proposalRepository.submitFormulaProposal(
+                    proposalType = type,
+                    anchor = anchor,
+                    target = target,
+                    currentValue = currentValue,
+                    proposedValue = proposedValue,
+                    reason = reason,
+                    evidence = evidence,
+                    token = token,
+                )
+                Log.i("LoyShowdown", "[SkillDetailViewModel] 公式提案已提交 type=$type target=$target")
+                _feedbackEvents.emit(FeedbackEvent.ProposalSubmitted)
+                _feedbackUiState.value = _feedbackUiState.value.copy(
+                    proposalOpen = false,
+                    proposalSubmitting = false,
+                    proposalError = null,
+                )
+            } catch (e: Exception) {
+                Log.w("LoyShowdown", "[SkillDetailViewModel] 公式提案提交失败: ${e.message}")
+                _feedbackUiState.value = _feedbackUiState.value.copy(
+                    proposalSubmitting = false,
+                    proposalError = e.message ?: "submit_failed",
+                )
+            }
+        }
     }
 
     /**

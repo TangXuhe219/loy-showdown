@@ -415,4 +415,22 @@
     <string name="skill_spontaneous_remaining_left">%1$d reward ratings left today</string>
     <string name="skill_spontaneous_remaining_one">1 reward rating left today; you can still rate afterwards without rewards</string>
     <string name="skill_spontaneous_remaining_full">Daily rewards used up — you can still rate</string>
+
+    <!-- ADR-462 D6 formula proposal (spontaneous entry) -->
+    <string name="skill_score_help_propose">Suggest a rule change</string>
+    <string name="skill_formula_proposal_title">Suggest a rule change</string>
+    <string name="skill_formula_proposal_sub">Proposals go into a review queue; scores only change after adoption and a version bump</string>
+    <string name="skill_formula_proposal_type">Proposal type</string>
+    <string name="skill_formula_proposal_type_skill">Model-fit formula constants</string>
+    <string name="skill_formula_proposal_type_aggregation">Composite aggregation rules</string>
+    <string name="skill_formula_proposal_target">Target constant</string>
+    <string name="skill_formula_proposal_current">Current value</string>
+    <string name="skill_formula_proposal_proposed">Proposed value</string>
+    <string name="skill_formula_proposal_reason">Reason (required, max 500 chars)</string>
+    <string name="skill_formula_proposal_evidence">Evidence (required: battle tests / replays / official text)</string>
+    <string name="skill_formula_proposal_submit">Submit proposal</string>
+    <string name="skill_formula_proposal_cancel">Cancel</string>
+    <string name="skill_formula_proposal_no_targets">Server sent no proposable constants; submission unavailable</string>
+    <string name="skill_formula_proposal_success">Proposal submitted, pending review</string>
+    <string name="skill_formula_proposal_failed">Submit failed, please retry later</string>
 </resources>

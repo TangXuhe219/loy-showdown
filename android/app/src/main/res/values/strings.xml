@@ -1501,4 +1501,22 @@
     <string name="skill_formula_agg_shrink_k">收缩 K</string>
     <string name="skill_formula_agg_default_base">缺省底分</string>
     <string name="skill_formula_agg_reason_weight_full_chars">足字字数</string>
+
+    <!-- ADR-462 D6 公式提案（问号面板入口 + 表单） -->
+    <string name="skill_score_help_propose">对规则提意见</string>
+    <string name="skill_formula_proposal_title">对评分规则提意见</string>
+    <string name="skill_formula_proposal_sub">提案将进入审核队列；采纳后才会升版本重算，不会直接改分</string>
+    <string name="skill_formula_proposal_type">提案类型</string>
+    <string name="skill_formula_proposal_type_skill">合模分公式常数</string>
+    <string name="skill_formula_proposal_type_aggregation">综合分聚合口径</string>
+    <string name="skill_formula_proposal_target">目标常数</string>
+    <string name="skill_formula_proposal_current">当前值</string>
+    <string name="skill_formula_proposal_proposed">建议值</string>
+    <string name="skill_formula_proposal_reason">理由（必填，500 字内）</string>
+    <string name="skill_formula_proposal_evidence">证据（必填：对局实测 / 录像 / 官方说明）</string>
+    <string name="skill_formula_proposal_submit">提交提案</string>
+    <string name="skill_formula_proposal_cancel">取消</string>
+    <string name="skill_formula_proposal_no_targets">服务端未下发可提议的常数，暂不可提交</string>
+    <string name="skill_formula_proposal_success">提案已提交，等待审核</string>
+    <string name="skill_formula_proposal_failed">提交失败，请稍后重试</string>
 </resources>
