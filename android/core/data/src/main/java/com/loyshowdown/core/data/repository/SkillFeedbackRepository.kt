@@ -4,6 +4,7 @@ import android.util.Log
 import com.google.gson.JsonParser
 import com.loyshowdown.core.data.api.SkillFeedbackApi
 import com.loyshowdown.core.data.model.SkillFeedbackSubmitResult
+import com.loyshowdown.core.data.model.SkillFeedbackSummaryResult
 import com.loyshowdown.core.data.model.SkillFeedbackToday
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -11,12 +12,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * 技能公式分众包校准仓库（ADR-115）—— 每日 3 题分配 + 三态反馈提交 + 聚合读取。
+ * 技能综合分众包校准仓库（ADR-115 + ADR-462 D5/D7）—— 每日 2 题分配 + 三态反馈提交
+ * + 综合分/聚合读取 + 自发入口日额度。
  *
  * 实际实现效果（照 TraitQuizRepository 模式）：
  * - 所有网络请求在 Dispatchers.IO 执行（L2-017 非阻塞）；
  * - [fetchToday] 对未登录（401）与网络失败返回 null（弹窗静默契约）；
- * - [submit] 有明确用户意图，失败抛 [SkillFeedbackException]；
+ * - [fetchSummary] 公开读（自发入口综合分 8 字段 + 三态文案），失败 null（离线回退）；
+ * - [submit] 有明确用户意图，失败抛 [SkillFeedbackException]；响应带发币结果与
+ *   综合分（揭晓面 + toast + 剩余额度刷新一次拿全）；
  * - [fetchCounts] 公开批量读，失败返回空 Map（图鉴徽章静默降级不显）。
  *
  * ✅ 符合 L1-013（IO 收敛仓库层）、L2-017（suspend + Dispatchers.IO）、L1-016（契约单一实现）
@@ -32,7 +36,7 @@ class SkillFeedbackRepository @Inject constructor(
         val errorCode: String? = null,
     ) : Exception(message)
 
-    /** 拉当日 3 题。未登录 / 401 / 网络失败一律返回 null（不弹窗、不打扰）。 */
+    /** 拉当日技能题（ADR-462 D3：新分配 2 条 / 旧 3 槽日 N 条）。未登录 / 401 / 网络失败一律 null。 */
     suspend fun fetchToday(token: String?): SkillFeedbackToday? = withContext(Dispatchers.IO) {
         if (token.isNullOrBlank()) return@withContext null
         Log.d("LoyShowdown", "[SkillFeedbackRepository.fetchToday]")
@@ -48,6 +52,22 @@ class SkillFeedbackRepository @Inject constructor(
             null
         }
     }
+
+    /**
+     * 单技能聚合 + 综合分 8 字段（公开读；自发入口主数字/组合锚/三态文案数据源）。
+     * 失败返回 null（调用方回退本地合模分 + 「校正需联网」，票不进校正样本——L1-019）。
+     */
+    suspend fun fetchSummary(skillId: Long, token: String?): SkillFeedbackSummaryResult? =
+        withContext(Dispatchers.IO) {
+            try {
+                val response = api.getSummary(skillId, authHeader(token))
+                if (!response.isSuccessful) return@withContext null
+                response.body()?.let { SkillFeedbackSummaryResult.fromJson(it) }
+            } catch (e: Exception) {
+                Log.d("LoyShowdown", "[SkillFeedbackRepository.fetchSummary] 失败静默: ${e.message}")
+                null
+            }
+        }
 
     /**
      * 提交三态反馈（upsert 改票），回揭晓聚合。

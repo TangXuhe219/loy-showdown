@@ -3,6 +3,7 @@ package com.loyshowdown.app.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -26,8 +28,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,8 +39,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -46,25 +49,41 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.loyshowdown.app.R
 import com.loyshowdown.app.viewmodel.TraitQuizViewModel
 import com.loyshowdown.core.common.CoinTip
-import com.loyshowdown.core.ui.components.PetHeadImage
-import com.loyshowdown.core.ui.components.TermRichText
+import com.loyshowdown.core.data.model.DailyQuizPhase
+import com.loyshowdown.core.data.model.SkillCompositeFields
+import com.loyshowdown.core.data.model.SkillFeedbackItem
+import com.loyshowdown.core.data.model.SkillVerdictLabel
+import com.loyshowdown.core.ui.components.SkillCompositeScoreBadge
+import com.loyshowdown.core.ui.components.SkillHelpLabels
+import com.loyshowdown.core.ui.components.SkillHelpPanel
+import com.loyshowdown.core.ui.components.SkillObjectivityNote
+import com.loyshowdown.core.ui.components.SkillRevealTexts
+import com.loyshowdown.core.ui.components.SkillRevealBlock
+import com.loyshowdown.core.ui.components.SkillVerdictRow
+import com.loyshowdown.core.ui.components.displayCaption
+import com.loyshowdown.core.ui.components.displayScore
+import com.loyshowdown.core.ui.components.helpNotes
+import com.loyshowdown.core.ui.components.helpRows
+import com.loyshowdown.core.ui.components.skillVerdictColor
 import com.loyshowdown.core.ui.components.traitTierLadderColor
 import com.loyshowdown.core.ui.theme.LoyThemeColors
 import com.loyshowdown.core.ui.theme.Tokens
 
 /**
- * 每日特性快评弹窗（ADR-075 AD-7 · Android 端，形态对齐 Web TraitQuizDialog / 决策稿 Mock1）。
+ * 每日评价弹窗（ADR-075 特性快评 + ADR-462 D3/D4/D5 技能综合分 · Android 端）。
  *
- * - 挂载于应用壳（登录态建立后由 [TraitQuizViewModel] 拉一次 today，未答当日题才弹）；
- * - maxWidth 400dp（Tokens.Dimensions.DialogMaxWidth，HarmonyOS 对话框上限）；
- * - 特性卡：代表精灵头像走 PetHeadImage 既有映射链（rep 为空 → 特性名首字占位）；
- *   官方描述经 TermRichText 渲染（`<desc_id=N>名词</>` 可点击，高于 Web 剥标记的下限）；
- * - 五档选项：色阶 = traitTierLadderColor（primary alpha 阶梯），选中态 PrimarySoft 底 + primary 描边；
- *   档位文案/hint 全部消费服务端 tier_labels 下发值，本组件零文案映射（L1-012）；
- * - 提交成功 awarded>0 → CoinTip 统一「洛奕币 +N」；awarded=0 → 已答文案；失败 → 失败文案。
- * - 跳过/关闭不记任何状态（服务端 answered 为唯一完成依据）。
+ * 当前实际实现效果：
+ * - 队列 = **1 条特性**（「评价这个特性」；**去代表精灵头像与精灵名**——ADR-462 D3 与
+ *   Web 无引导卡面对齐）→ **2 条技能三态反馈**（旧 3 槽分配日服务端原样下发 N 条，
+ *   按 N 条通用处理）；**任一类有题即弹**（撤销 ADR-413 整窗门控）；
+ * - 技能卡主数字 = **综合分**（服务端 8 字段下发）；缺合模分 → 「默认分」徽标且仍可评价；
+ *   分数旁「?」内联展开拆层面板（合模分·公式 v / 校正 delta·N·correction v / 综合分 /
+ *   校正常数），常数全部服务端下发（L1-018）；
+ * - 三态文案消费服务端 verdict_labels（本组件零文案映射）；
+ * - 发币（D5）：特性提交 awarded>0 → CoinTip；技能提交合计 5/10 币 → CoinTip（0 币不弹）；
+ * - 跳过/关闭 = 关闭整窗（ViewModel 持久化当日日期）。
  *
- * ✅ 符合 L1-003（仅渲染）、L1-007/008（令牌取值）、L2-008（单一职责）
+ * ✅ 符合 L1-003（仅渲染）、L1-007/008（令牌取值）、L2-008（分段子组件）、L2-011（共享件）
  */
 @Composable
 fun TraitQuizDialog(viewModel: TraitQuizViewModel) {
@@ -75,12 +94,22 @@ fun TraitQuizDialog(viewModel: TraitQuizViewModel) {
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
-                is TraitQuizViewModel.TraitQuizEvent.Submitted ->
+                is TraitQuizViewModel.TraitQuizEvent.TraitSubmitted ->
                     if (event.awarded > 0) {
                         CoinTip.earn(context, event.awarded)
                     } else {
                         android.widget.Toast.makeText(
                             context, context.getString(R.string.trait_quiz_answered_toast),
+                            android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+
+                is TraitQuizViewModel.TraitQuizEvent.SkillSubmitted ->
+                    if (event.coins > 0) {
+                        CoinTip.earn(context, event.coins)
+                    } else {
+                        android.widget.Toast.makeText(
+                            context, context.getString(R.string.skill_feedback_rated_toast),
                             android.widget.Toast.LENGTH_SHORT,
                         ).show()
                     }
@@ -94,10 +123,9 @@ fun TraitQuizDialog(viewModel: TraitQuizViewModel) {
         }
     }
 
-    val quiz = state.quiz ?: return
-    val trait = quiz.trait ?: return
-    val rep = trait.representativePet
-    val labels = quiz.tierLabels.sortedByDescending { it.tier }
+    val phase = state.phase
+    // null = 不弹；Done = 队列收尾（不渲染，等下次会话）。
+    if (phase == null || phase == DailyQuizPhase.Done) return
 
     Dialog(
         onDismissRequest = viewModel::dismiss,
@@ -129,170 +157,407 @@ fun TraitQuizDialog(viewModel: TraitQuizViewModel) {
                         .padding(Tokens.Spacing.Lg)
                         .verticalScroll(rememberScrollState()),
                 ) {
-                    // 标题 + 副题（奖励文案带服务端 reward_coins）。
-                    Text(
-                        text = stringResource(R.string.trait_quiz_title),
-                        fontSize = Tokens.Text.TitleLargeSize,
-                        fontWeight = FontWeight.Bold,
-                        color = LoyThemeColors.TextPrimary,
-                    )
-                    Spacer(Modifier.height(Tokens.Spacing.Xs))
-                    Text(
-                        text = stringResource(R.string.trait_quiz_sub, quiz.rewardCoins),
-                        fontSize = Tokens.Text.BodySecondarySize,
-                        color = LoyThemeColors.TextSecondary,
-                        // lineHeight = 令牌字号 × 令牌行高倍率（13sp × 1.5 ≈ 19.5sp，对齐 Web 1.6 观感）。
-                        lineHeight = (Tokens.Text.BodySecondarySize.value * Tokens.Text.BodySecondaryLineHeight).sp,
-                    )
-
-                    // ── 特性卡：代表精灵 + 特性名 + 官方描述 + 票数 ──
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = Tokens.Spacing.Md)
-                            .clip(RoundedCornerShape(Tokens.Radius.Xl))
-                            .background(LoyThemeColors.Background)
-                            .padding(horizontal = Tokens.Spacing.Lg, vertical = Tokens.Spacing.Md),
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (rep != null) {
-                                PetHeadImage(
-                                    petName = rep.petName,
-                                    formName = rep.formName.ifEmpty { null },
-                                    size = 40.dp,
-                                )
-                            } else {
-                                // 无代表精灵：特性名首字占位（对齐 Web 兜底）。
-                                Box(
-                                    modifier = Modifier
-                                        .size(40.dp)
-                                        .clip(RoundedCornerShape(Tokens.Radius.Lg))
-                                        .background(LoyThemeColors.SurfaceSecondary),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = trait.name.take(1),
-                                        fontSize = Tokens.Text.BodySize,
-                                        color = LoyThemeColors.TextSecondary,
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.width(Tokens.Spacing.Sm))
-                            Column {
-                                Text(
-                                    text = trait.name,
-                                    fontSize = Tokens.Text.TitleMediumSize,
-                                    fontWeight = FontWeight.Bold,
-                                    color = LoyThemeColors.Primary,
-                                )
-                                rep?.let {
-                                    // form_name 可为空串（空 = 只出 pet_name，CORR-RECOG-004 口径）。
-                                    val repLabel = if (it.formName.isEmpty()) it.petName else "${it.petName} · ${it.formName}"
-                                    Text(
-                                        text = repLabel,
-                                        fontSize = Tokens.Text.CaptionSecondarySize,
-                                        color = LoyThemeColors.TextSecondary,
-                                    )
-                                }
-                            }
-                        }
-                        Spacer(Modifier.height(Tokens.Spacing.Xs))
-                        TermRichText(
-                            text = trait.description,
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                color = LoyThemeColors.TextPrimary,
-                                lineHeight = (Tokens.Text.BodySmallSize.value * Tokens.Text.BodySmallLineHeight).sp,
-                            ),
-                        )
-                        // 参与人数不上评价界面（2026-11-26 用户口径）：用户看到「只有 2 人
-                        // 参与」会反过来不评；出题仍按票少优先，只是不呈现计数。
-                    }
-
-                    // ── 五档选项（tier 降序 = 夯在最上；文案/hint 服务端下发） ──
-                    Column(verticalArrangement = Arrangement.spacedBy(Tokens.Spacing.Sm)) {
-                        labels.forEach { label ->
-                            val isSel = state.selectedTier == label.tier
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(Tokens.Radius.Ctrl))
-                                    .background(if (isSel) LoyThemeColors.PrimarySoft else LoyThemeColors.Background)
-                                    .border(
-                                        width = 1.5.dp,
-                                        color = if (isSel) LoyThemeColors.Primary else Color.Transparent,
-                                        shape = RoundedCornerShape(Tokens.Radius.Ctrl),
-                                    )
-                                    .clickable { viewModel.selectTier(label.tier) }
-                                    .padding(horizontal = Tokens.Spacing.Lg, vertical = Tokens.Spacing.Md)
-                                    .semantics { testTag = "trait_quiz_tier_${label.tier}" },
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(26.dp)
-                                        .clip(RoundedCornerShape(Tokens.Radius.Md))
-                                        .background(traitTierLadderColor(label.tier)),
-                                )
-                                Spacer(Modifier.width(Tokens.Spacing.Md))
-                                Text(
-                                    text = label.label,
-                                    fontSize = Tokens.Text.BodySmallSize,
-                                    fontWeight = FontWeight.Bold,
-                                    color = LoyThemeColors.TextPrimary,
-                                    modifier = Modifier.width(64.dp),
-                                )
-                                Text(
-                                    text = label.hint,
-                                    fontSize = Tokens.Text.CaptionSize,
-                                    color = LoyThemeColors.TextSecondary,
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                        }
-                    }
-
-                    // ── 底部：跳过 + 提交（未选禁用） ──
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = Tokens.Spacing.Md),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Tokens.Spacing.Lg),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.trait_quiz_skip),
-                            fontSize = Tokens.Text.BodySecondarySize,
-                            color = LoyThemeColors.TextSecondary,
-                            modifier = Modifier
-                                .clickable(onClick = viewModel::dismiss)
-                                .padding(vertical = Tokens.Spacing.Sm),
-                        )
-                        val canSubmit = state.selectedTier != null && !state.submitting
-                        Button(
-                            onClick = viewModel::submit,
-                            enabled = canSubmit,
-                            shape = RoundedCornerShape(Tokens.Radius.Ctrl),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = LoyThemeColors.Primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary,
-                                disabledContainerColor = LoyThemeColors.SurfaceSecondaryStrong,
-                                disabledContentColor = LoyThemeColors.TextSecondary,
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .semantics { testTag = "trait_quiz_submit" },
-                        ) {
-                            Text(
-                                text = stringResource(R.string.trait_quiz_submit),
-                                fontSize = Tokens.Text.BodySmallSize,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+                    when (phase) {
+                        DailyQuizPhase.Trait -> TraitStage(state, viewModel)
+                        is DailyQuizPhase.Skill -> SkillStage(state, phase.index, viewModel)
+                        is DailyQuizPhase.Reveal -> RevealStage(state, viewModel)
+                        DailyQuizPhase.Done -> Unit
                     }
                 }
             }
+        }
+    }
+}
+
+/** 特性阶段（去头像/精灵名；五档文案服务端下发）。 */
+@Composable
+private fun TraitStage(state: TraitQuizViewModel.UiState, viewModel: TraitQuizViewModel) {
+    val quiz = state.traitQuiz ?: return
+    val trait = quiz.trait ?: return
+    Text(
+        text = stringResource(R.string.trait_quiz_title),
+        fontSize = Tokens.Text.TitleLargeSize,
+        fontWeight = FontWeight.Bold,
+        color = LoyThemeColors.TextPrimary,
+    )
+    Spacer(Modifier.height(Tokens.Spacing.Xs))
+    Text(
+        text = stringResource(R.string.trait_quiz_sub, quiz.rewardCoins),
+        fontSize = Tokens.Text.BodySecondarySize,
+        color = LoyThemeColors.TextSecondary,
+        lineHeight = (Tokens.Text.BodySecondarySize.value * Tokens.Text.BodySecondaryLineHeight).sp,
+    )
+    Spacer(Modifier.height(Tokens.Spacing.Xs))
+    SkillObjectivityNote(text = stringResource(R.string.trait_rating_objectivity_note))
+
+    // ── 特性卡：只留特性名 + 官方描述（ADR-462 D3：不再显示代表精灵） ──
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = Tokens.Spacing.Md)
+            .clip(RoundedCornerShape(Tokens.Radius.Xl))
+            .background(LoyThemeColors.Background)
+            .padding(horizontal = Tokens.Spacing.Lg, vertical = Tokens.Spacing.Md),
+    ) {
+        Text(
+            text = trait.name,
+            fontSize = Tokens.Text.TitleMediumSize,
+            fontWeight = FontWeight.Bold,
+            color = LoyThemeColors.Primary,
+        )
+        Spacer(Modifier.height(Tokens.Spacing.Xs))
+        com.loyshowdown.core.ui.components.TermRichText(
+            text = trait.description,
+            style = MaterialTheme.typography.bodySmall.copy(
+                color = LoyThemeColors.TextPrimary,
+                lineHeight = (Tokens.Text.BodySmallSize.value * Tokens.Text.BodySmallLineHeight).sp,
+            ),
+        )
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(Tokens.Spacing.Sm)) {
+        quiz.tierLabels.sortedByDescending { it.tier }.forEach { label ->
+            val isSel = state.selectedTier == label.tier
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(Tokens.Radius.Ctrl))
+                    .background(if (isSel) LoyThemeColors.PrimarySoft else LoyThemeColors.Background)
+                    .border(
+                        width = 1.5.dp,
+                        color = if (isSel) LoyThemeColors.Primary else Color.Transparent,
+                        shape = RoundedCornerShape(Tokens.Radius.Ctrl),
+                    )
+                    .clickable { viewModel.selectTier(label.tier) }
+                    .padding(horizontal = Tokens.Spacing.Lg, vertical = Tokens.Spacing.Md)
+                    .semantics { testTag = "trait_quiz_tier_${label.tier}" },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(RoundedCornerShape(Tokens.Radius.Md))
+                        .background(traitTierLadderColor(label.tier)),
+                )
+                Spacer(Modifier.width(Tokens.Spacing.Md))
+                Text(
+                    text = label.label,
+                    fontSize = Tokens.Text.BodySmallSize,
+                    fontWeight = FontWeight.Bold,
+                    color = LoyThemeColors.TextPrimary,
+                    modifier = Modifier.width(64.dp),
+                )
+                Text(
+                    text = label.hint,
+                    fontSize = Tokens.Text.CaptionSize,
+                    color = LoyThemeColors.TextSecondary,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+
+    BottomRow(
+        canSubmit = state.selectedTier != null && !state.submitting,
+        submitLabel = stringResource(R.string.trait_quiz_submit),
+        onSkip = viewModel::dismiss,
+        onSubmit = viewModel::submit,
+        tag = "trait_quiz_submit",
+    )
+}
+
+/** 技能阶段（主数字 = 综合分；缺分「默认分」仍可评价；问号内联拆层）。 */
+@Composable
+private fun SkillStage(
+    state: TraitQuizViewModel.UiState,
+    index: Int,
+    viewModel: TraitQuizViewModel,
+) {
+    val item = state.currentSkill ?: return
+    val labels = state.skillToday?.verdictLabels ?: emptyList()
+    val reward = state.skillToday?.reward
+    val total = state.pendingSkills.size
+    val localBase = state.scoreMap[item.skillId]
+    var helpOpen by remember(item.skillId) { mutableStateOf(false) }
+
+    Text(
+        text = stringResource(R.string.skill_feedback_daily_title, index + 1, total),
+        fontSize = Tokens.Text.TitleLargeSize,
+        fontWeight = FontWeight.Bold,
+        color = LoyThemeColors.TextPrimary,
+    )
+    Spacer(Modifier.height(Tokens.Spacing.Xs))
+    Text(
+        text = stringResource(R.string.skill_feedback_daily_sub),
+        fontSize = Tokens.Text.BodySecondarySize,
+        color = LoyThemeColors.TextSecondary,
+        lineHeight = (Tokens.Text.BodySecondarySize.value * Tokens.Text.BodySecondaryLineHeight).sp,
+    )
+    Spacer(Modifier.height(Tokens.Spacing.Xs))
+    SkillObjectivityNote(text = stringResource(R.string.skill_feedback_objectivity_note))
+    Spacer(Modifier.height(Tokens.Spacing.Md))
+
+    SkillCard(
+        item = item,
+        localBase = localBase,
+        helpOpen = helpOpen,
+        onToggleHelp = { helpOpen = !helpOpen },
+    )
+    if (helpOpen) {
+        val helpLabels = skillHelpLabels()
+        val (notes, constants) = item.composite.helpNotes(helpLabels, localBase)
+        SkillHelpPanel(
+            title = helpLabels.title,
+            rows = item.composite.helpRows(helpLabels, localBase),
+            notes = notes,
+            constants = constants,
+            closeLabel = helpLabels.close,
+            onClose = { helpOpen = false },
+        )
+    }
+    Spacer(Modifier.height(Tokens.Spacing.Md))
+
+    val seenScore = item.composite?.compositeScore ?: localBase
+    if (seenScore == null && item.composite == null) {
+        Text(
+            text = stringResource(R.string.skill_feedback_offline_no_score),
+            fontSize = Tokens.Text.CaptionSecondarySize,
+            color = LoyThemeColors.TextTertiary,
+        )
+        Spacer(Modifier.height(Tokens.Spacing.Xs))
+    }
+
+    val verdictLabels = rememberVerdicts(labels)
+    Column(verticalArrangement = Arrangement.spacedBy(Tokens.Spacing.Sm)) {
+        verdictLabels.forEach { label ->
+            SkillVerdictRow(
+                label = label,
+                selected = state.selectedVerdict == label.verdict,
+                enabled = seenScore != null,
+                tag = "skill_feedback_verdict_${label.verdict}",
+                onClick = { viewModel.selectVerdict(label.verdict) },
+            )
+        }
+    }
+    Spacer(Modifier.height(Tokens.Spacing.Sm))
+    ReasonField(reason = state.reason, onChange = viewModel::updateReason)
+    reward?.let {
+        Text(
+            text = stringResource(
+                R.string.skill_feedback_reason_bonus_hint,
+                it.reasonMinChars,
+                it.reasonBonusCoins,
+            ),
+            fontSize = Tokens.Text.CaptionSecondarySize,
+            color = LoyThemeColors.TextTertiary,
+            modifier = Modifier.padding(top = Tokens.Spacing.Xs),
+        )
+    }
+
+    BottomRow(
+        canSubmit = state.selectedVerdict != null && seenScore != null && !state.submitting,
+        submitLabel = stringResource(R.string.skill_feedback_submit),
+        onSkip = viewModel::dismiss,
+        onSubmit = viewModel::submitSkill,
+        tag = "skill_feedback_submit",
+    )
+}
+
+/** 技能题卡（信息 + 综合分主数字；分数旁问号由 [onToggleHelp] 控制）。 */
+@Composable
+private fun SkillCard(
+    item: SkillFeedbackItem,
+    localBase: Int?,
+    helpOpen: Boolean,
+    onToggleHelp: () -> Unit,
+) {
+    val helpLabels = skillHelpLabels()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(Tokens.Radius.Xl))
+            .background(LoyThemeColors.Background)
+            .padding(horizontal = Tokens.Spacing.Lg, vertical = Tokens.Spacing.Md),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = item.name,
+                    fontSize = Tokens.Text.TitleMediumSize,
+                    fontWeight = FontWeight.Bold,
+                    color = LoyThemeColors.Primary,
+                )
+                Spacer(Modifier.width(Tokens.Spacing.Sm))
+                Text(
+                    text = "${item.category} · ${item.type}",
+                    fontSize = Tokens.Text.CaptionSecondarySize,
+                    color = LoyThemeColors.TextSecondary,
+                )
+            }
+            Text(
+                text = stringResource(R.string.skill_feedback_card_meta, item.power ?: 0, item.cost ?: 0),
+                fontSize = Tokens.Text.CaptionSecondarySize,
+                color = LoyThemeColors.TextTertiary,
+            )
+            Spacer(Modifier.height(Tokens.Spacing.Xs))
+            Text(
+                text = item.description,
+                fontSize = Tokens.Text.BodySmallSize,
+                color = LoyThemeColors.TextPrimary,
+                lineHeight = (Tokens.Text.BodySmallSize.value * Tokens.Text.BodySmallLineHeight).sp,
+                maxLines = 4,
+            )
+        }
+        Spacer(Modifier.width(Tokens.Spacing.Md))
+        val shown = item.composite.displayScore(localBase)
+        SkillCompositeScoreBadge(
+            scoreText = shown,
+            caption = item.composite.displayCaption(helpLabels),
+            helpOpen = helpOpen,
+            onToggleHelp = if (shown != "—") onToggleHelp else null,
+            tag = "skill_feedback_score",
+        )
+    }
+}
+
+/** 揭晓阶段（共享揭晓块；点确认 → 下一题/收尾）。 */
+@Composable
+private fun RevealStage(state: TraitQuizViewModel.UiState, viewModel: TraitQuizViewModel) {
+    val result = state.reveal ?: return
+    SkillRevealBlock(
+        result = result,
+        texts = SkillRevealTexts(
+            title = stringResource(R.string.skill_feedback_reveal_title),
+            yourVerdict = stringResource(R.string.skill_feedback_your_verdict),
+            communityNet = stringResource(R.string.skill_feedback_community_net),
+            netValueFormat = stringResource(R.string.skill_feedback_net_value),
+            votesFormat = stringResource(R.string.skill_feedback_votes),
+            firstVote = stringResource(R.string.skill_feedback_first_vote),
+            doneLabel = stringResource(R.string.skill_feedback_next),
+            doneTestTag = "skill_feedback_next",
+        ),
+        onDone = viewModel::nextSkill,
+    )
+}
+
+/** 三态文案兜底（服务端未下发 labels 时用本地兜底，评价仍可用——对齐 Web FALLBACK_LABELS）。 */
+@Composable
+private fun rememberVerdicts(labels: List<SkillVerdictLabel>): List<SkillVerdictLabel> {
+    return remember(labels) {
+        if (labels.isNotEmpty()) {
+            labels
+        } else {
+            listOf(
+                SkillVerdictLabel("low", "低了", "实际效果比这个分强，被低估了"),
+                SkillVerdictLabel("ok", "准", "分数符合你的体感"),
+                SkillVerdictLabel("high", "高了", "实际效果比这个分弱，被高估了"),
+            )
+        }
+    }
+}
+
+/** 拆层面板标签包（本模块字符串 → core/ui 共享面板）。 */
+@Composable
+private fun skillHelpLabels(): SkillHelpLabels = SkillHelpLabels(
+    title = stringResource(R.string.skill_score_help_title),
+    base = stringResource(R.string.skill_score_help_base),
+    formula = stringResource(R.string.skill_score_help_formula),
+    correction = stringResource(R.string.skill_score_help_correction),
+    samples = stringResource(R.string.skill_score_help_samples),
+    composite = stringResource(R.string.skill_score_help_composite),
+    defaultBadge = stringResource(R.string.skill_default_score_badge),
+    defaultNote = stringResource(R.string.skill_score_help_default_note),
+    offlineNote = stringResource(R.string.skill_score_help_offline_note),
+    constantsPrefix = stringResource(R.string.skill_score_help_constants),
+    close = stringResource(R.string.skill_score_help_close),
+    aggregationLabels = mapOf(
+        "gain" to stringResource(R.string.skill_formula_agg_gain),
+        "cap" to stringResource(R.string.skill_formula_agg_cap),
+        "shrink_k" to stringResource(R.string.skill_formula_agg_shrink_k),
+        "default_base" to stringResource(R.string.skill_formula_agg_default_base),
+        "reason_weight_full_chars" to stringResource(R.string.skill_formula_agg_reason_weight_full_chars),
+    ),
+)
+
+/** 理由输入框（可选，200 字内；色块/圆角走令牌）。 */
+@Composable
+private fun ReasonField(reason: String, onChange: (String) -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(Tokens.Radius.Ctrl))
+            .background(LoyThemeColors.Background)
+            .border(
+                width = 1.dp,
+                color = LoyThemeColors.Divider,
+                shape = RoundedCornerShape(Tokens.Radius.Ctrl),
+            )
+            .padding(horizontal = Tokens.Spacing.Md, vertical = Tokens.Spacing.Sm),
+    ) {
+        if (reason.isEmpty()) {
+            Text(
+                text = stringResource(R.string.skill_feedback_reason_placeholder),
+                fontSize = Tokens.Text.BodySmallSize,
+                color = LoyThemeColors.TextTertiary,
+            )
+        }
+        BasicTextField(
+            value = reason,
+            onValueChange = onChange,
+            textStyle = TextStyle(
+                fontSize = Tokens.Text.BodySmallSize,
+                color = LoyThemeColors.TextPrimary,
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+/** 底部行：跳过 + 提交（未选/提交中禁用）。 */
+@Composable
+private fun BottomRow(
+    canSubmit: Boolean,
+    submitLabel: String,
+    onSkip: () -> Unit,
+    onSubmit: () -> Unit,
+    tag: String,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = Tokens.Spacing.Md),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Tokens.Spacing.Lg),
+    ) {
+        Text(
+            text = stringResource(R.string.trait_quiz_skip),
+            fontSize = Tokens.Text.BodySecondarySize,
+            color = LoyThemeColors.TextSecondary,
+            modifier = Modifier
+                .clickable(onClick = onSkip)
+                .padding(vertical = Tokens.Spacing.Sm),
+        )
+        Button(
+            onClick = onSubmit,
+            enabled = canSubmit,
+            shape = RoundedCornerShape(Tokens.Radius.Ctrl),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = LoyThemeColors.Primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                disabledContainerColor = LoyThemeColors.SurfaceSecondaryStrong,
+                disabledContentColor = LoyThemeColors.TextSecondary,
+            ),
+            modifier = Modifier
+                .weight(1f)
+                .semantics { testTag = tag },
+        ) {
+            Text(
+                text = submitLabel,
+                fontSize = Tokens.Text.BodySmallSize,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+            )
         }
     }
 }

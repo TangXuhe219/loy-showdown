@@ -57,4 +57,42 @@ class ProposalRepository @Inject constructor(
             } ?: "撤回失败（HTTP ${response.code()}）"
         )
     }
+
+    /**
+     * 提交公式提案（ADR-462 D6 · S1b；与数据修正提案共用收件箱按 target_type 分）。
+     * 成功回 `proposal_id`；失败抛 [SocialRepository.SocialException]（调用方提示重试）。
+     */
+    suspend fun submitFormulaProposal(
+        proposalType: String,
+        anchor: String,
+        target: String,
+        currentValue: String,
+        proposedValue: String,
+        reason: String,
+        evidence: String,
+        token: String,
+    ): Long = withContext(Dispatchers.IO) {
+        Log.d("LoyShowdown", "[ProposalRepository.submitFormulaProposal] type=$proposalType target=$target")
+        val body = com.google.gson.JsonObject().apply {
+            addProperty("proposal_type", proposalType)
+            addProperty("anchor", anchor)
+            addProperty("target", target)
+            addProperty("current_value", currentValue)
+            addProperty("proposed_value", proposedValue)
+            addProperty("reason", reason)
+            addProperty("evidence", evidence)
+        }
+        val response = proposalApi.submitFormulaProposal(body, token)
+        if (!response.isSuccessful) throw SocialRepository.SocialException(
+            response.errorBody()?.string()?.let { raw ->
+                runCatching {
+                    com.google.gson.JsonParser.parseString(raw).asJsonObject
+                        .get("error")?.asString
+                }.getOrNull()
+            } ?: "提交失败（HTTP ${response.code()}）"
+        )
+        val json = response.body() ?: throw SocialRepository.SocialException("空响应体")
+        json.get("proposal_id")?.takeIf { !it.isJsonNull }?.asLong
+            ?: throw SocialRepository.SocialException("响应缺 proposal_id")
+    }
 }
