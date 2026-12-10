@@ -7,6 +7,8 @@ import androidx.lifecycle.viewModelScope
 import com.loyshowdown.core.data.model.PetForm
 import com.loyshowdown.core.data.model.PetSpeciesAnalyzer
 import com.loyshowdown.core.data.model.Skill
+import com.loyshowdown.core.data.model.SkillCompositeFields
+import com.loyshowdown.core.data.model.SkillFeedbackReward
 import com.loyshowdown.core.data.model.SkillFeedbackSubmitResult
 import com.loyshowdown.core.data.model.SkillLearner
 import com.loyshowdown.core.data.model.SkillVerdictLabel
@@ -75,23 +77,34 @@ class SkillDetailViewModel @Inject constructor(
     val uiState: StateFlow<UiState> = _uiState.asStateFlow()
 
     /**
-     * 指定评价反馈态（ADR-130 口径⑤/⑥，2026-10-15）：技能详情页直达三态反馈，
-     * source=spontaneous（服务端不校验当日队列；即 ADR-115 §十一 登记的「Android
-     * 自发入口下批」）。反馈面纯净：只有公式分 + 技能信息 + 三态 + 可选理由。
+     * 指定评价反馈态（ADR-130 口径⑤/⑥，2026-10-15；ADR-462 D4/D5/D7 扩展）。
+     *
+     * 反馈面纯净：综合分（服务端 8 字段）+ 技能信息 + 三态 + 可选理由 + 剩余额度提示。
+     * [score] = 本地合模分（离线回退显示源）；[composite] = 在线综合分（主数字 / 组合锚来源，
+     * null = 旧服务端或网络失败 → 回落本地，票不进校正样本——L1-019）。
      */
     data class FeedbackUiState(
         /** 本地公式分（skill_scores.json，键=skill_id）；null = 无分，入口不显示。 */
         val score: Int? = null,
+        /** 在线综合分 8 字段（/summary 公开读；null = 离线回退）。 */
+        val composite: SkillCompositeFields? = null,
+        /** 发币额度块（today 下发；null = 未登录/失败 → 不展示额度提示）。 */
+        val reward: SkillFeedbackReward? = null,
+        /** 自发入口今日剩余可发币技能数（提交响应刷新；null = 未知不展示）。 */
+        val spontaneousRemaining: Int? = null,
         /** 三态文案（服务端 verdict_labels；空 = 弹窗本地兜底文案接住）。 */
         val labels: List<SkillVerdictLabel> = emptyList(),
         val selected: String? = null,
         val reason: String = "",
         val submitting: Boolean = false,
-        /** 非 null = 揭晓面（提交成功带回群体净偏差）。 */
+        /** 非 null = 揭晓面（提交成功带回群体净偏差 + 发币结果）。 */
         val reveal: SkillFeedbackSubmitResult? = null,
     )
 
     sealed interface FeedbackEvent {
+        /** 提交成功；[coins] = 基础 + 理由奖励合计（ADR-462 D5；0 = 改票不弹币 toast）。 */
+        data class Rated(val coins: Int) : FeedbackEvent
+
         data object SubmitFailed : FeedbackEvent
     }
 
@@ -143,22 +156,36 @@ class SkillDetailViewModel @Inject constructor(
 
     // ── 指定评价（ADR-130 口径⑤/⑥）─────────────────────────────────────
 
-    /** 取数：本地公式分（seen_score 锚定）+ 三态文案（fetchToday 顺路取；
-     * 未登录/失败 → labels 空，弹窗本地兜底文案接住）。 */
+    /**
+     * 取数（ADR-462 D4/D7）：本地合模分 + 在线综合分（summary 公开读）+ 发币额度/三态文案
+     * （today 顺路取，未登录 401 → null 不展示额度提示）。
+     *
+     * 综合分失败 → composite=null，弹窗主数字回落本地合模分 + 「校正需联网」（显式降级）。
+     */
     init {
         viewModelScope.launch {
-            val score = try {
+            val localScore = try {
                 petDimensionScoresRepository.loadSkillScores()[skillId.toLong()]?.score
             } catch (e: Exception) {
                 null
             }
-            val labels = try {
-                skillFeedbackRepository.fetchToday(authRepository.getAccessTokenValue())?.verdictLabels
-                    ?: emptyList()
+            val token = authRepository.getAccessTokenValue()
+            val summary = try {
+                skillFeedbackRepository.fetchSummary(skillId.toLong(), token)
             } catch (e: Exception) {
-                emptyList()
+                null
             }
-            _feedbackUiState.value = FeedbackUiState(score = score, labels = labels)
+            val today = try {
+                skillFeedbackRepository.fetchToday(token)
+            } catch (e: Exception) {
+                null
+            }
+            _feedbackUiState.value = FeedbackUiState(
+                score = localScore,
+                composite = summary?.composite,
+                reward = today?.reward,
+                labels = today?.verdictLabels ?: emptyList(),
+            )
         }
     }
 
@@ -170,17 +197,31 @@ class SkillDetailViewModel @Inject constructor(
         _feedbackUiState.value = _feedbackUiState.value.copy(reason = reason.take(200))
     }
 
-    /** 关闭弹窗：清选择/理由/揭晓（score/labels 是页面级数据，保留）。 */
+    /** 关闭弹窗：清选择/理由/揭晓（score/composite/reward/labels 是页面级数据，保留）。 */
     fun resetFeedback() {
         val keep = _feedbackUiState.value
-        _feedbackUiState.value = FeedbackUiState(score = keep.score, labels = keep.labels)
+        _feedbackUiState.value = FeedbackUiState(
+            score = keep.score,
+            composite = keep.composite,
+            reward = keep.reward,
+            spontaneousRemaining = keep.spontaneousRemaining,
+            labels = keep.labels,
+        )
     }
 
-    /** 提交指定评价（source=spontaneous；服务端不校验当日队列，upsert 改票最后为准）。 */
+    /**
+     * 提交指定评价（source=spontaneous；服务端不校验当日队列，upsert 改票最后为准）。
+     *
+     * ADR-462 D7：`seen_score` = 综合分（缺合模分时服务端按默认 50 计的 compositeScore）；
+     * `seen_version` = 组合锚；在线综合分缺席（旧服务端）回落本地合模分 + 本地产物版本。
+     */
     fun submitFeedback() {
         val state = _feedbackUiState.value
         val verdict = state.selected ?: return
-        val score = state.score ?: return
+        val seenScore = state.composite?.compositeScore ?: state.score ?: return
+        val seenVersion = state.composite?.anchor
+            ?: petDimensionScoresRepository.skillScoresVersion()
+            ?: "unknown"
         if (state.submitting || state.reveal != null) return
         viewModelScope.launch {
             _feedbackUiState.value = state.copy(submitting = true)
@@ -190,8 +231,8 @@ class SkillDetailViewModel @Inject constructor(
                     skillId = skillId.toLong(),
                     verdict = verdict,
                     reason = state.reason.ifBlank { null },
-                    seenScore = score,
-                    seenVersion = petDimensionScoresRepository.skillScoresVersion() ?: "unknown",
+                    seenScore = seenScore,
+                    seenVersion = seenVersion,
                     source = "spontaneous",
                     token = token,
                 )
@@ -200,7 +241,9 @@ class SkillDetailViewModel @Inject constructor(
                     selected = null,
                     reason = "",
                     reveal = result,
+                    spontaneousRemaining = result.spontaneousRemaining,
                 )
+                _feedbackEvents.emit(FeedbackEvent.Rated(result.totalCoins))
             } catch (e: Exception) {
                 Log.w("LoyShowdown", "[SkillDetailViewModel] 指定评价提交失败: ${e.message}")
                 _feedbackUiState.value = _feedbackUiState.value.copy(submitting = false)

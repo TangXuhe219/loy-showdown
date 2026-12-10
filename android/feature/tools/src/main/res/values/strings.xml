@@ -617,8 +617,8 @@
          skill_feedback_* 同名同义（镜像 Web SkillFeedbackSpontaneousDialog） -->
     <string name="skill_feedback_entry">评价这个分</string>
     <string name="skill_feedback_spontaneous_title">评价这个分数</string>
-    <string name="skill_feedback_daily_sub">看看这个分数和你实战体感差多少，帮我们校准技能评价体系</string>
-    <string name="skill_feedback_objectivity_note">对照你对该技能实际效果的理解，判断公式分偏高还是偏低；与携带它的精灵强弱无关</string>
+    <string name="skill_feedback_daily_sub">看看这个综合分和你实战体感差多少，帮大家校准技能评价体系</string>
+    <string name="skill_feedback_objectivity_note">对照你对该技能实际效果的理解，判断这个综合分偏高还是偏低；与携带它的精灵强弱无关</string>
     <string name="skill_feedback_formula_score">公式分</string>
     <string name="skill_feedback_score_missing">本地暂无该技能的公式分数据，暂时无法评价</string>
     <string name="skill_feedback_card_meta">威力 %1$d · 能耗 %2$d</string>
@@ -766,4 +766,31 @@
     <string name="pet_detail_trait_rate_cta">给这个特性评级</string>
     <string name="pet_detail_trait_rate_unrated_hint">检测到你尚未评价该特性</string>
     <string name="trait_pure_card_hint">只评价当前特性 · 评价前不显示他人分布</string>
+
+    <!-- ADR-462 D4/D5 技能综合分（自发入口问号拆层 / 发币与日额度提示） -->
+    <string name="trait_rating_objectivity_note">评价这个特性即可（凭整体印象选档）</string>
+    <string name="skill_feedback_rated_toast">已评价（改票不重复发币）</string>
+    <string name="skill_feedback_offline_no_score">暂无分数数据，联网后可评价</string>
+    <string name="skill_feedback_reason_bonus_hint">写满 %1$d 字理由，首次可多得 %2$d 洛奕币</string>
+    <string name="skill_default_score_badge">默认分</string>
+    <string name="skill_score_help_title">分数怎么来的？</string>
+    <string name="skill_score_help_base">合模分</string>
+    <string name="skill_score_help_formula">公式</string>
+    <string name="skill_score_help_correction">社区校正</string>
+    <string name="skill_score_help_samples">样本</string>
+    <string name="skill_score_help_composite">综合分</string>
+    <string name="skill_score_help_default_note">该技能暂无合模分，按默认 50 分参与校正；评价照常有效</string>
+    <string name="skill_score_help_offline_note">校正需联网显示</string>
+    <string name="skill_score_help_constants">校正常数</string>
+    <string name="skill_score_help_close">收起</string>
+    <string name="skill_formula_agg_gain">增益</string>
+    <string name="skill_formula_agg_cap">封顶</string>
+    <string name="skill_formula_agg_shrink_k">收缩 K</string>
+    <string name="skill_formula_agg_default_base">缺省底分</string>
+    <string name="skill_formula_agg_reason_weight_full_chars">足字字数</string>
+
+    <!-- ADR-462 D5 自发入口日额度提示 -->
+    <string name="skill_spontaneous_remaining_left">今天还剩 %1$d 次评价奖励</string>
+    <string name="skill_spontaneous_remaining_one">今天还剩 1 次奖励，之后仍可评价但不再发币</string>
+    <string name="skill_spontaneous_remaining_full">今日奖励已满，仍可评价</string>
 </resources>

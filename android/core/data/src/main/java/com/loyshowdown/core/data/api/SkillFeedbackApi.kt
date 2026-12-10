@@ -25,7 +25,7 @@ import retrofit2.http.Query
  */
 interface SkillFeedbackApi {
 
-    /** GET /social/skill-feedback/today — 当日 3 题题面（登录必需；401 = 未登录）。 */
+    /** GET /social/skill-feedback/today — 当日技能题题面（ADR-462 D3：1 特性 + 2 技能；401 = 未登录）。 */
     @GET("social/skill-feedback/today")
     suspend fun getToday(
         @Header("Authorization") token: String,

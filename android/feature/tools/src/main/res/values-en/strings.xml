@@ -387,4 +387,32 @@
     <string name="trait_pure_card_hint">Rate the current trait only · distributions stay hidden until you vote</string>
     <!-- ADR-408 AD-2: close label used by the pure rating card (key existed in default locale only) -->
     <string name="pet_detail_close">Close</string>
+
+    <!-- ADR-462 D4/D5 skill composite score (spontaneous entry help panel / coin hints) -->
+    <string name="trait_rating_objectivity_note">Just rate the trait itself (pick a tier by overall impression)</string>
+    <string name="skill_feedback_daily_title">Skill Composite Check %1$d/%2$d</string>
+    <string name="skill_feedback_rated_toast">Rated (re-voting does not pay again)</string>
+    <string name="skill_feedback_offline_no_score">No score data yet — go online to rate</string>
+    <string name="skill_feedback_reason_bonus_hint">Write a reason of %1$d+ characters to earn %2$d extra Loy Coins the first time</string>
+    <string name="skill_default_score_badge">Default</string>
+    <string name="skill_score_help_title">How is this score made?</string>
+    <string name="skill_score_help_base">Model fit score</string>
+    <string name="skill_score_help_formula">Formula</string>
+    <string name="skill_score_help_correction">Community correction</string>
+    <string name="skill_score_help_samples">samples</string>
+    <string name="skill_score_help_composite">Composite</string>
+    <string name="skill_score_help_default_note">No model fit score yet for this skill — it joins correction at the default 50; your rating still counts</string>
+    <string name="skill_score_help_offline_note">Correction requires going online</string>
+    <string name="skill_score_help_constants">Correction constants</string>
+    <string name="skill_score_help_close">Collapse</string>
+    <string name="skill_formula_agg_gain">Gain</string>
+    <string name="skill_formula_agg_cap">Cap</string>
+    <string name="skill_formula_agg_shrink_k">Shrink K</string>
+    <string name="skill_formula_agg_default_base">Default base</string>
+    <string name="skill_formula_agg_reason_weight_full_chars">Full-reason chars</string>
+
+    <!-- ADR-462 D5 spontaneous daily quota hints -->
+    <string name="skill_spontaneous_remaining_left">%1$d reward ratings left today</string>
+    <string name="skill_spontaneous_remaining_one">1 reward rating left today; you can still rate afterwards without rewards</string>
+    <string name="skill_spontaneous_remaining_full">Daily rewards used up — you can still rate</string>
 </resources>

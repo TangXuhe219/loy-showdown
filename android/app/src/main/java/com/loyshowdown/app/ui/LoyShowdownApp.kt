@@ -1578,8 +1578,8 @@ internal fun LoyShowdownApp(
             // 登录态建立后拉一次 GET today（进程级一次，不循环打扰）；服务端 answered=false
             // 才弹，已答/未登录/失败静默。无入口卡（AD-7 2026-09-29 修订）：浏览/改票走
             // 工具-数据页「社区评级」子 Tab。
-            // 2026-11-26：弹窗挂载与内容由 VM 单点决定（无题态 / 账号级「不再弹出」→ 不弹；
-            // 每日窗口只含特性题，技能校准题已撤出每日通道）。
+            // 2026-11-26：弹窗挂载与内容由 VM 单点决定（无题态 / 账号级「不再弹出」→ 不弹）。
+            // ADR-462 D3（2026-12-10）：每日窗口恢复 1 特性 + 2 技能，任一类有题即弹。
             val traitQuizVm: TraitQuizViewModel = hiltViewModel()
             TraitQuizDialog(viewModel = traitQuizVm)
 

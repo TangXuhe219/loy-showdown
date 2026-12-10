@@ -59,4 +59,19 @@ interface ProposalApi {
         @Path("id") id: Int,
         @Header("Authorization") token: String,
     ): Response<JsonObject>
+
+    /**
+     * POST /data-proposals/formula — 公式提案（ADR-462 D6 · S1b）。
+     *
+     * 与数据修正提案**共用** `data_proposals` 收件箱按 `target_type` 分
+     * （`skill_formula` / `aggregation_formula`）；列表/详情/撤回复用上方既有端点。
+     * 请求体：`{proposal_type, anchor, target, current_value, proposed_value, reason, evidence}`
+     * ——`anchor` = 组合版本锚 `{score_version}:{correction_version}`（服务端校验 `^\d+:\d+$`）。
+     * 提案不改分：入库即 pending，采纳才升版本重算。
+     */
+    @POST("data-proposals/formula")
+    suspend fun submitFormulaProposal(
+        @Body body: JsonObject,
+        @Header("Authorization") token: String,
+    ): Response<JsonObject>
 }
