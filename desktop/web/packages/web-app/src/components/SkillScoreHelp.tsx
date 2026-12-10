@@ -1,19 +1,16 @@
 /**
- * 技能综合分「分数怎么来的？」问号浮窗 + 公式提案表单（ADR-462 D4 / D6 · S2）
+ * 技能综合分「分数怎么来的？」问号浮窗 + 公式提案表单（ADR-462 D4 / D6 · S2 / 2026-12-11 改版）
  *
- * SkillScoreHelpPopover：分数旁小问号，交互对齐 ADR-384 HeatHelpPopover
- * （悬停即看、点击钉住、Esc/点外/滚动关闭、portal + 视口夹取）。内容 = 综合
- * 分拆层：合模分（公式名 v 版本）→ 社区校正（delta / N / correction 版）→
- * 综合分 → 公式摘要与适用常数（formula_meta + aggregation 全部服务端下发，
- * 客户端零硬编码，L1-018）；缺合模分时显式「默认分」说明（L1-019）。
- * 「对规则提意见」入口 → FormulaProposalDialog（提案锚定版本，走 D6 收件箱）。
+ * 2026-12-11 用户口径：**要完整公式与每个因数的解释，不要内部代号/ADR 编号**。
+ * 因此本面板以服务端 `formula_meta.explain` 为唯一内容源（客户端零文案硬编码）：
+ * - 主等式：综合分 = 合模分 + 社区校正（当场代入本次数值）；
+ * - 「合模分怎么算」「社区校正怎么算」两段：公式（可多行）+ 逐条说明 + 因数解释；
+ * - 常数表：中文名 / 数值 / 含义（服务端插值，客户端不重算——L1-018）；
+ * - 版本行：合模分产物版本 + 校正公式版本（不再显示 `adr111_*` 之类内部编号）；
+ * - 旧服务端/旧产物缺 `explain` 时回落到基础拆层（显式降级，不空白）。
  *
- * FormulaProposalDialog：提案类型（合模分公式常数 / 综合分聚合口径）+ 目标常数
- * （下拉 = formula_meta.constants / formula_meta.aggregation 键，服务端下发）
- * + 当前值（自动预填）+ 建议值 + 理由 + 证据（均必填，ADR D6 提交五元组）。
- * 提案不改分：入库即 pending，采纳→升版本→重算走服务端后续链路。
- *
- * ✅ 符合 L1-003（仅渲染）、L1-007/008（令牌取值）、L1-018（常数服务端下发）
+ * 交互沿用 ADR-384 HeatHelpPopover：悬停即看、点击钉住、Esc/点外/滚动关闭、portal + 视口夹取。
+ * ✅ 符合 L1-003（仅渲染）、L1-007/008（令牌取值）、L1-018（数值/文案服务端下发）
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -23,15 +20,12 @@ import {
   compositeAnchor,
   submitSkillFormulaProposal,
   type SkillCompositeFields,
+  type SkillExplainConstant,
+  type SkillExplainSection,
 } from '../api/skillFeedback';
 
-/** 聚合口径常数键（服务端 formula_meta.aggregation 的键集合；文案 i18n 化，数值不落端侧）。 */
+/** 聚合口径常数键（仅用于旧服务端回落时按 key 找 i18n 标签；新服务端走 explain）。 */
 const AGGREGATION_KEYS = ['gain', 'cap', 'shrink_k', 'default_base', 'reason_weight_full_chars'] as const;
-
-/** 数值展示：去掉浮点尾零（0.15 → 0.15、8 → 8、20 → 20）。 */
-function fmtNum(v: number): string {
-  return String(v);
-}
 
 /** 带符号 delta（+1.5 / −0.8 / 0）。 */
 function fmtDelta(v: number): string {
@@ -40,22 +34,79 @@ function fmtDelta(v: number): string {
   return r > 0 ? `+${r}` : `${r}`;
 }
 
-/** 通用小行（label + value）。 */
-function HelpRow(props: { label: string; children: React.ReactNode; testId?: string }) {
+/** 数值展示（整数不带小数）。 */
+function fmtNum(v: number): string {
+  return Number.isInteger(v) ? String(v) : String(Math.round(v * 100) / 100);
+}
+
+/** 说明段渲染（公式 + 逐条 + 因数解释）。 */
+function ExplainSectionView({ section }: { section: SkillExplainSection }) {
   return (
-    <div
-      data-testid={props.testId}
-      style={{ display: 'flex', justifyContent: 'space-between', gap: spacing.sm, fontSize: 12, lineHeight: 1.7 }}
-    >
-      <span style={{ color: colors.textSecondary, flexShrink: 0 }}>{props.label}</span>
-      <span style={{ color: colors.text, fontWeight: 600, fontVariantNumeric: 'tabular-nums', textAlign: 'right' }}>
-        {props.children}
-      </span>
+    <div data-testid="skill_help_section" style={{ marginTop: spacing.sm }}>
+      <div style={{ fontSize: 12, fontWeight: 700, color: colors.text }}>{section.title}</div>
+      {section.formula ? (
+        <div
+          style={{
+            marginTop: 4,
+            padding: '6px 8px',
+            background: colors.background,
+            borderRadius: borderRadius.r10,
+            fontSize: 11,
+            lineHeight: 1.7,
+            color: colors.text,
+            whiteSpace: 'pre-wrap',
+            fontVariantNumeric: 'tabular-nums',
+          }}
+        >
+          {section.formula}
+        </div>
+      ) : null}
+      {section.terms?.length ? (
+        <div style={{ marginTop: 6, display: 'grid', gap: 4 }}>
+          {section.terms.map((t) => (
+            <div key={t.term} style={{ fontSize: 11, lineHeight: 1.6, color: colors.textSecondary }}>
+              <span style={{ color: colors.text, fontWeight: 700 }}>{t.term}</span>
+              {'：'}
+              {t.detail}
+            </div>
+          ))}
+        </div>
+      ) : null}
+      {section.lines?.length ? (
+        <div style={{ marginTop: 6, display: 'grid', gap: 3 }}>
+          {section.lines.map((line, i) => (
+            <div key={i} style={{ fontSize: 11, lineHeight: 1.7, color: colors.textSecondary }}>
+              · {line}
+            </div>
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }
 
-/** 分数旁的小问号：悬停展开综合分拆层，点击钉住/取消（触屏与键盘可用）。 */
+/** 常数表（中文名 + 数值 + 含义）。 */
+function ConstantTable({ title, rows }: { title: string; rows: SkillExplainConstant[] }) {
+  if (!rows?.length) return null;
+  return (
+    <div style={{ marginTop: spacing.sm }}>
+      <div style={{ fontSize: 12, fontWeight: 700, color: colors.text }}>{title}</div>
+      <div style={{ marginTop: 4, display: 'grid', gap: 4 }}>
+        {rows.map((c) => (
+          <div key={c.key} style={{ fontSize: 11, lineHeight: 1.6, color: colors.textSecondary }}>
+            <span style={{ color: colors.text, fontWeight: 600 }}>
+              {c.label} = {fmtNum(c.value)}
+            </span>
+            {'　'}
+            {c.meaning}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** 分数旁的小问号：悬停展开完整规则说明，点击钉住/取消（触屏与键盘可用）。 */
 export function SkillScoreHelpPopover(props: {
   /** 服务端综合分 8 字段（在线必传；null = 离线回退——只展示本地公式信息）。 */
   composite: SkillCompositeFields | null;
@@ -68,15 +119,17 @@ export function SkillScoreHelpPopover(props: {
   const [proposing, setProposing] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
-  const [pos, setPos] = useState<{ top: number; left: number; width: number } | null>(null);
+  const [pos, setPos] = useState<{ top: number; left: number; width: number; maxHeight: number } | null>(null);
 
   useLayoutEffect(() => {
     if (!open) return;
     const rect = btnRef.current?.getBoundingClientRect();
     if (!rect) return;
-    const width = Math.min(340, window.innerWidth - 24);
+    const width = Math.min(380, window.innerWidth - 24);
     const left = Math.max(12, Math.min(rect.right - width, window.innerWidth - width - 12));
-    setPos({ top: rect.bottom + 8, left, width });
+    // 面板高度上限：避免长说明越出屏幕底（内容可滚动）。
+    const maxHeight = Math.max(240, window.innerHeight - rect.bottom - 24);
+    setPos({ top: rect.bottom + 8, left, width, maxHeight });
   }, [open]);
 
   useEffect(() => {
@@ -98,17 +151,18 @@ export function SkillScoreHelpPopover(props: {
     return () => {
       window.removeEventListener('scroll', close);
       window.removeEventListener('resize', close);
-      window.removeEventListener('mousedown', onDocDown);
+      document.removeEventListener('mousedown', onDocDown);
       document.removeEventListener('keydown', onKey);
     };
   }, [open]);
 
   const c = props.composite;
   const meta = c?.formula_meta ?? null;
-  const agg = meta?.aggregation ?? null;
-  // 提案锚：必须是在线组合锚（离线只有产物 generated_at_unix，不满足服务端
-  // `数字:数字` 校验 → 离线不出提案入口，提示校正需联网）。
+  const explain = meta?.explain ?? null;
   const anchor = c ? compositeAnchor(c) : null;
+  const baseText = c ? (c.defaulted ? t('skill_default_score_badge') : `${fmtNum(c.base_score ?? 0)}`) : props.offlineBase != null ? fmtNum(props.offlineBase) : '—';
+  const deltaText = c?.correction ? fmtDelta(c.correction.delta) : '—';
+  const compositeText = c ? fmtNum(c.composite_score) : props.offlineBase != null ? fmtNum(props.offlineBase) : '—';
 
   return (
     <div ref={rootRef} style={{ position: 'relative', display: 'inline-flex' }}
@@ -147,59 +201,80 @@ export function SkillScoreHelpPopover(props: {
       </button>
 
       {open && pos && createPortal(
-        <div data-testid="skill_score_help_popover" style={{ position: 'fixed', top: pos.top, left: pos.left, width: pos.width, zIndex: 240, textAlign: 'left' }}>
-          <HarmonyCard style={{ padding: spacing.md, boxShadow: '0 8px 24px rgba(0,0,0,0.12)' }}>
-            <div style={{ ...typography.bodySmall, fontWeight: 700, color: colors.text, marginBottom: spacing.sm }}>
+        <div
+          data-testid="skill_score_help_popover"
+          style={{ position: 'fixed', top: pos.top, left: pos.left, width: pos.width, zIndex: 240, textAlign: 'left' }}
+        >
+          <HarmonyCard style={{ padding: spacing.md, boxShadow: '0 8px 24px rgba(0,0,0,0.12)', maxHeight: pos.maxHeight, overflowY: 'auto' }}>
+            <div style={{ ...typography.bodySmall, fontWeight: 700, color: colors.text }}>
               {t('skill_score_help_title')}
             </div>
-            <div style={{ display: 'grid', gap: 4 }}>
+
+            {/* 主等式：当场代入本次数值，先给结论再讲构成 */}
+            <div
+              data-testid="skill_score_help_equation"
+              style={{
+                marginTop: 6,
+                padding: '6px 8px',
+                background: 'tint(colors.primary, 10)',
+                borderRadius: borderRadius.r10,
+                fontSize: 12,
+                fontWeight: 700,
+                color: colors.text,
+                fontVariantNumeric: 'tabular-nums',
+              }}
+            >
+              {t('skill_score_equation', {
+                composite: compositeText,
+                base: baseText,
+                delta: deltaText,
+              })}
+            </div>
+
+            {/* 拆层三行（数值） */}
+            <div style={{ display: 'grid', gap: 4, marginTop: spacing.sm }}>
               <HelpRow label={t('skill_score_help_base')} testId="skill_score_help_base">
-                {c
-                  ? c.defaulted
-                    ? t('skill_default_score_badge')
-                    : `${fmtNum(c.base_score ?? 0)} 分`
-                  : props.offlineBase != null
-                    ? `${fmtNum(props.offlineBase)} 分`
-                    : '—'}
-              </HelpRow>
-              <HelpRow label={t('skill_score_help_formula')}>
-                {meta?.name
-                  ? `${meta.name}${meta.version != null ? ` v${meta.version}` : ''}`
-                  : '—'}
+                {c?.defaulted ? t('skill_default_score_badge') : baseText}
               </HelpRow>
               <HelpRow label={t('skill_score_help_correction')} testId="skill_score_help_correction">
                 {c?.correction
-                  ? `${fmtDelta(c.correction.delta)} · ${t('skill_score_help_samples')} ${c.samples} · correction v${c.correction_version ?? '—'}`
+                  ? `${deltaText} · ${t('skill_score_help_samples')} ${c.samples} · ${t('skill_score_help_correction_ver', { ver: c.correction_version ?? '—' })}`
                   : t('skill_score_help_offline_note')}
               </HelpRow>
               <HelpRow label={t('skill_score_help_composite')} testId="skill_score_help_composite">
-                {c ? fmtNum(c.composite_score) : props.offlineBase != null ? fmtNum(props.offlineBase) : '—'}
+                {compositeText}
               </HelpRow>
-              {agg ? (
-                <div data-testid="skill_score_help_constants" style={{ fontSize: 11, color: colors.textTertiary, lineHeight: 1.7 }}>
-                  {t('skill_score_help_correction_constants')}：
-                  {AGGREGATION_KEYS.map((k, i) => (
-                    <span key={k}>
-                      {i > 0 ? ' · ' : ''}
-                      {t(`skill_formula_agg_${k}`)} {fmtNum(agg[k])}
-                    </span>
-                  ))}
-                </div>
-              ) : null}
-              {meta?.summary ? (
-                <div style={{ fontSize: 11, color: colors.textTertiary, lineHeight: 1.6 }}>{meta.summary}</div>
-              ) : null}
-              {c?.defaulted ? (
-                <div style={{ fontSize: 11, color: colors.textTertiary, lineHeight: 1.6 }}>
-                  {t('skill_score_help_default_note')}
-                </div>
-              ) : null}
-              {c && !c.defaulted && props.offlineBase != null && c.score_version == null ? (
-                <div style={{ fontSize: 11, color: colors.textTertiary, lineHeight: 1.6 }}>
-                  {t('skill_score_help_offline_note')}
-                </div>
-              ) : null}
             </div>
+
+            {explain ? (
+              <>
+                {explain.composite ? <ExplainSectionView section={explain.composite} /> : null}
+                {explain.base ? <ExplainSectionView section={explain.base} /> : null}
+                {explain.correction ? <ExplainSectionView section={explain.correction} /> : null}
+                <ConstantTable title={t('skill_score_help_constants_correction')} rows={explain.constants?.correction ?? []} />
+                <ConstantTable title={t('skill_score_help_constants_base')} rows={explain.constants?.base ?? []} />
+              </>
+            ) : (
+              // 旧服务端/旧产物：显式降级，只给基础拆层（不空白、也不编文案）。
+              <div style={{ fontSize: 11, color: colors.textTertiary, marginTop: spacing.sm, lineHeight: 1.6 }}>
+                {t('skill_score_help_offline_note')}
+              </div>
+            )}
+
+            {c?.defaulted ? (
+              <div style={{ fontSize: 11, color: colors.textTertiary, marginTop: spacing.sm, lineHeight: 1.6 }}>
+                {t('skill_score_help_default_note')}
+              </div>
+            ) : null}
+
+            {/* 版本行：产物版本 + 校正公式版本（不显示内部公式代号） */}
+            <div style={{ fontSize: 10, color: colors.textTertiary, marginTop: spacing.sm, lineHeight: 1.6 }}>
+              {t('skill_score_help_version_line', {
+                score: c?.score_version ?? '—',
+                corr: c?.correction_version ?? '—',
+              })}
+            </div>
+
             {anchor ? (
               <button
                 data-testid="skill_score_propose"
@@ -232,10 +307,22 @@ export function SkillScoreHelpPopover(props: {
   );
 }
 
-/**
- * 公式提案表单（ADR-462 D6 S1b：POST /data-proposals/formula；共用收件箱按
- * proposal_type 分）。目标常数下拉 = 服务端下发常数键；当前值自动预填只读。
- */
+/** 通用小行（label + value）。 */
+function HelpRow(props: { label: string; children: React.ReactNode; testId?: string }) {
+  return (
+    <div
+      data-testid={props.testId}
+      style={{ display: 'flex', justifyContent: 'space-between', gap: spacing.sm, fontSize: 12, lineHeight: 1.7 }}
+    >
+      <span style={{ color: colors.textSecondary, flexShrink: 0 }}>{props.label}</span>
+      <span style={{ color: colors.text, fontWeight: 600, fontVariantNumeric: 'tabular-nums', textAlign: 'right' }}>
+        {props.children}
+      </span>
+    </div>
+  );
+}
+
+/** 提案弹窗文案包。 */
 export function FormulaProposalDialog(props: { composite: SkillCompositeFields; onClose: () => void }) {
   const { t } = useTranslation();
   const { toast } = useToast();
@@ -247,7 +334,6 @@ export function FormulaProposalDialog(props: { composite: SkillCompositeFields; 
   const [submitting, setSubmitting] = useState(false);
 
   const meta = props.composite.formula_meta;
-  // 目标集合全部来自服务端下发（formula_meta.constants / aggregation），禁端侧造键（L1-018）。
   const targets: Array<{ key: string; current: string }> =
     proposalType === 'skill_formula'
       ? Object.entries(meta?.constants ?? {}).map(([key, v]) => ({ key, current: fmtNum(v) }))
@@ -258,7 +344,6 @@ export function FormulaProposalDialog(props: { composite: SkillCompositeFields; 
           }))
         : [];
 
-  // 类型切换 / 首次进入：目标回落到第一项（无目标集合 = 服务端未下发，禁提交）。
   useEffect(() => {
     setTarget('');
   }, [proposalType]);
@@ -443,7 +528,7 @@ export function FormulaProposalDialog(props: { composite: SkillCompositeFields; 
   );
 }
 
-/** aggregation 块键存在性（窄化用；键集合由服务端下发，这里只做读取防御）。 */
+/** aggregation 块键存在性（窄化用）。 */
 function aggHasKey(agg: NonNullable<SkillCompositeFields['formula_meta']>['aggregation'], key: string): boolean {
   return agg != null && key in (agg as unknown as Record<string, unknown>);
 }

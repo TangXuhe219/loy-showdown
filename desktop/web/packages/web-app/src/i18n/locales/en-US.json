@@ -6057,5 +6057,10 @@
   "skill_formula_agg_cap": "Cap",
   "skill_formula_agg_shrink_k": "Shrink K",
   "skill_formula_agg_default_base": "Default base",
-  "skill_formula_agg_reason_weight_full_chars": "Full-reason chars"
+  "skill_formula_agg_reason_weight_full_chars": "Full-reason chars",
+  "skill_score_equation": "Composite {composite} = model fit {base} + community correction {delta}",
+  "skill_score_help_correction_ver": "correction formula v{{ver}}",
+  "skill_score_help_constants_correction": "Constants used by community correction",
+  "skill_score_help_constants_base": "Constants in the model-fit formula (explained)",
+  "skill_score_help_version_line": "Model-fit artifact {{score}} · correction formula v{{corr}}"
 }

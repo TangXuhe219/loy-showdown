@@ -26,11 +26,46 @@ export interface SkillVerdictLabel {
   hint: string;
 }
 
-/** 公式元数据（服务端装配：产物 meta 透传 + aggregation 聚合常数块注入）。 */
+/** 「分数怎么来的」单段说明（服务端 explain 块；客户端只渲染，不写文案）。 */
+export interface SkillExplainSection {
+  title: string;
+  /** 可多行的公式（`
+` 分行；客户端 pre-wrap 渲染）。 */
+  formula?: string;
+  /** 逐条说明（每条一句人话）。 */
+  lines?: string[];
+  /** 公式里的「因数」逐项解释（term + detail）。 */
+  terms?: Array<{ term: string; detail: string }>;
+}
+
+/** 常数条目（中文名 + 数值 + 含义；数值由服务端插值，客户端不重算）。 */
+export interface SkillExplainConstant {
+  key: string;
+  label: string;
+  value: number;
+  meaning: string;
+}
+
+/** 面向用户的完整规则说明（服务端 compose；界面上禁止出现内部代号/AD 编号）。 */
+export interface SkillFormulaExplain {
+  composite?: SkillExplainSection;
+  base?: SkillExplainSection;
+  correction?: SkillExplainSection;
+  constants?: {
+    correction?: SkillExplainConstant[];
+    base?: SkillExplainConstant[];
+  };
+}
+
+/** 公式元数据（服务端装配：产物 meta 透传 + aggregation 聚合常数块 + explain 说明块注入）。 */
 export interface SkillFormulaMeta {
   name?: string;
+  /** 面向用户的公式名（如「技能合模分（全库百分位）」；界面优先显示它，而不是内部代号）。 */
+  display_name?: string;
   version?: number;
   summary?: string;
+  /** 完整公式与因数解释（服务端下发；旧服务端/旧产物缺省 → 面板回落到基础拆层）。 */
+  explain?: SkillFormulaExplain;
   /** 合模分公式常数（键名 → 数值；提案表单目标下拉的数据源）。 */
   constants?: Record<string, number>;
   /** 综合分聚合口径常数（ADR-462 D4 服务端注入；禁客户端硬编码）。 */

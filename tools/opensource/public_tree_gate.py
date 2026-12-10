@@ -107,6 +107,33 @@ BINARY_ALLOW = {
     "docs/reviews/assets/b_panel_v2_sample/assets/headicon_yaoyaoxiaozi.webp",
     "docs/reviews/assets/b_panel_v2_sample/assets/headicon_yejiangbuding.webp",
     "docs/reviews/assets/b_panel_v2_sample/assets/headicon_zhenyexunlin.webp",
+    # 1.112.0.174 新精灵/形态公开内容资产（2026-12-11 入库，与既有 6800+ 同类
+    # public/assets 图鉴资产同口径：立绘/头像/缩略图/特性图标，非受限材料）
+    "desktop/web/packages/web-app/public/assets/sprites/pets/JL_lianyibaifalulu.webp",
+    "desktop/web/packages/web-app/public/assets/sprites/pets/JL_diandian_paomodeyangzi.webp",
+    "desktop/web/packages/web-app/public/assets/sprites/pets/JL_poeryou_paomodeyangzi.webp",
+    "desktop/web/packages/web-app/public/assets/sprites/pets/JL_fenglingsha_chonglangdeyangzi.webp",
+    "desktop/web/packages/web-app/public/assets/sprites/pets/JL_landiesha_chonglangdeyangzi.webp",
+    "desktop/web/packages/web-app/public/assets/sprites/pets/JL_caidiesha_chonglangdeyangzi.webp",
+    "desktop/web/packages/web-app/public/assets/sprites/pets/thumb/JL_lianyibaifalulu.webp",
+    "desktop/web/packages/web-app/public/assets/sprites/pets/thumb/JL_diandian_paomodeyangzi.webp",
+    "desktop/web/packages/web-app/public/assets/sprites/pets/thumb/JL_poeryou_paomodeyangzi.webp",
+    "desktop/web/packages/web-app/public/assets/sprites/pets/thumb/JL_fenglingsha_chonglangdeyangzi.webp",
+    "desktop/web/packages/web-app/public/assets/sprites/pets/thumb/JL_landiesha_chonglangdeyangzi.webp",
+    "desktop/web/packages/web-app/public/assets/sprites/pets/thumb/JL_caidiesha_chonglangdeyangzi.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head/headicon_conf_3831.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head/headicon_conf_3907.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head/headicon_conf_3908.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head/headicon_conf_3909.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head/headicon_conf_3910.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head/headicon_conf_3911.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head_big/headicon_256_conf_3831.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head_big/headicon_256_conf_3907.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head_big/headicon_256_conf_3908.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head_big/headicon_256_conf_3909.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head_big/headicon_256_conf_3910.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head_big/headicon_256_conf_3911.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/traits/trait_jiushengyuan.webp",
 }
 SIZE_ALLOW = {
     "android/app/libs/PaddlePredictor.jar",
@@ -149,6 +176,25 @@ CONTENT_SCAN_SKIP = {
     "tools/opensource/public_manifest.yaml",  # 职责即内嵌禁词正则（与 sync SKIP_SCRUB 同源）
     "tools/opensource/public_tree_content_baseline.txt",  # 存量登记本体
 }
+# 内部验证台账（docs/verify/**）**永不进公开树**（sync_public 不导出该目录），
+# 其内容天然含协议号（V 条目判据写 0x1xxx）且 queue.json 随时间增长——
+# 2026-12-11 显式豁免内容/体积闸，避免「账本越写越红」逼人绕过闸。
+# 仅豁免该目录，公开面（core/tools/android/desktop/docs 其余）判定强度不变。
+_INTERNAL_LEDGER_PREFIXES = (
+    "docs/verify/generated/",
+)
+_INTERNAL_LEDGER_FILES = {
+    "docs/verify/plan.yaml",
+}
+
+
+def _is_internal_ledger(rel: str) -> bool:
+    rel = _norm(rel)
+    if rel in _INTERNAL_LEDGER_FILES:
+        return True
+    return any(rel.startswith(prefix) for prefix in _INTERNAL_LEDGER_PREFIXES)
+
+
 # 禁词字面量一律拆成相邻字符串拼接：sync_public.py 的 SCRUB 会按字面改写被导出
 # 文件，若此处写整词，公开副本的正则会被脱敏成占位词（external-source 等），
 # 反过来把「洗词标记」当禁词误报（2026-12-01 实事故：23 项全为占位词）。
@@ -197,7 +243,7 @@ def content_baseline() -> set[str]:
 
 def check_content(rel: str, data: bytes) -> list[str]:
     """内容禁入：协议字面量/禁词/凭据（文本面扫描；二进制另归形态闸）。"""
-    if rel in CONTENT_SCAN_SKIP:
+    if rel in CONTENT_SCAN_SKIP or _is_internal_ledger(rel):
         return []
     if SECRET_FILENAMES.search(rel):
         return [f"凭据文件名：{rel}"]
@@ -440,7 +486,7 @@ def check_export_path(path: str, size: int, is_binary: bool) -> list[str]:
         bad.append(f"二进制未豁免：{path}（登记 BINARY_ALLOW 或移出导出面）")
     # 体积闸只管数据/资产类：代码大文件（生成绑定、大 ViewModel）是常态，
     # 素材混入的担心集中在数据/二进制面。
-    if ext in DATA_EXTS or is_binary:
+    if (ext in DATA_EXTS or is_binary) and not _is_internal_ledger(path):
         if size > MAX_BYTES and path not in SIZE_ALLOW:
             bad.append(f"超 {MAX_BYTES // 1024}KB 未豁免：{path}（登记 SIZE_ALLOW 或拆分）")
     if ext in DATA_EXTS and path not in SEMANTIC_ALLOW:

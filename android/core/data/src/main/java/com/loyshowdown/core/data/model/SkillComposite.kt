@@ -62,8 +62,12 @@ data class SkillCompositeFields(
 /** 产物公式元数据（`formula_version` + `formula_meta`；服务端还会注入 aggregation 块）。 */
 data class SkillFormulaMeta(
     val name: String?,
+    /** 面向用户的公式名（界面优先显示；不显示内部代号）。 */
+    val displayName: String?,
     val version: Int?,
     val summary: String?,
+    /** 完整公式与因数解释（旧服务端缺省 → null，面板回落基础拆层）。 */
+    val explain: SkillFormulaExplain?,
     /** 合模分公式常数（键名 → 数值；问号浮窗「公式常数」展示源）。 */
     val constants: Map<String, Double>,
     /** 综合分聚合口径常数（服务端注入；null = 旧服务端/缺目录）。 */
@@ -72,8 +76,11 @@ data class SkillFormulaMeta(
     companion object {
         fun fromJson(o: JsonObject): SkillFormulaMeta = SkillFormulaMeta(
             name = o.get("name")?.takeIf { !it.isJsonNull }?.asString,
+            displayName = o.get("display_name")?.takeIf { !it.isJsonNull }?.asString,
             version = o.get("version")?.takeIf { !it.isJsonNull }?.asInt,
             summary = o.get("summary")?.takeIf { !it.isJsonNull }?.asString,
+            explain = o.get("explain")?.takeIf { it.isJsonObject && !it.isJsonNull }
+                ?.let { SkillFormulaExplain.fromJson(it.asJsonObject) },
             constants = o.get("constants")?.takeIf { it.isJsonObject && !it.isJsonNull }
                 ?.asJsonObject?.entrySet()
                 ?.mapNotNull { (k, v) -> runCatching { v.asDouble }.getOrNull()?.let { k to it } }
@@ -100,6 +107,89 @@ data class SkillFormulaAggregation(
             defaultBase = o.get("default_base")?.takeIf { !it.isJsonNull }?.asDouble ?: 0.0,
             reasonWeightFullChars = o.get("reason_weight_full_chars")?.takeIf { !it.isJsonNull }?.asInt ?: 0,
         )
+    }
+}
+
+/** 说明段（服务端 `formula_meta.explain` 的 composite/base/correction 三段）。 */
+data class SkillExplainSection(
+    val title: String,
+    /** 可多行的公式文本（`
+` 分行；客户端 pre-wrap 渲染）。 */
+    val formula: String?,
+    /** 逐条说明（每条一句人话）。 */
+    val lines: List<String>,
+    /** 公式里的「因数」逐项解释。 */
+    val terms: List<SkillExplainTerm>,
+) {
+    companion object {
+        fun fromJson(o: JsonObject): SkillExplainSection = SkillExplainSection(
+            title = o.get("title")?.takeIf { !it.isJsonNull }?.asString ?: "",
+            formula = o.get("formula")?.takeIf { !it.isJsonNull }?.asString,
+            lines = o.get("lines")?.takeIf { it.isJsonArray && !it.isJsonNull }
+                ?.asJsonArray?.mapNotNull { e -> e.takeIf { it.isJsonPrimitive }?.asString } ?: emptyList(),
+            terms = o.get("terms")?.takeIf { it.isJsonArray && !it.isJsonNull }
+                ?.asJsonArray?.mapNotNull { e ->
+                    e.takeIf { it.isJsonObject }?.asJsonObject?.let { t ->
+                        SkillExplainTerm(
+                            term = t.get("term")?.takeIf { !it.isJsonNull }?.asString ?: "",
+                            detail = t.get("detail")?.takeIf { !it.isJsonNull }?.asString ?: "",
+                        )
+                    }
+                } ?: emptyList(),
+        )
+    }
+}
+
+/** 因数解释（term + detail）。 */
+data class SkillExplainTerm(val term: String, val detail: String)
+
+/** 常数条目（中文名 + 数值 + 含义；服务端插值，客户端不重算）。 */
+data class SkillExplainConstant(
+    val key: String,
+    val label: String,
+    val value: Double,
+    val meaning: String,
+) {
+    companion object {
+        fun fromJson(o: JsonObject): SkillExplainConstant = SkillExplainConstant(
+            key = o.get("key")?.takeIf { !it.isJsonNull }?.asString ?: "",
+            label = o.get("label")?.takeIf { !it.isJsonNull }?.asString ?: "",
+            value = o.get("value")?.takeIf { !it.isJsonNull }?.asDouble ?: 0.0,
+            meaning = o.get("meaning")?.takeIf { !it.isJsonNull }?.asString ?: "",
+        )
+    }
+}
+
+/**
+ * 面向用户的完整规则说明（服务端 compose；界面上禁止显示内部代号 / ADR 编号）。
+ *
+ * `constants` 拆两组：校正口径常数（gain/cap/K/缺省底分/足字）+ 合模分公式常数（逐项中文含义）。
+ */
+data class SkillFormulaExplain(
+    val composite: SkillExplainSection?,
+    val base: SkillExplainSection?,
+    val correction: SkillExplainSection?,
+    val correctionConstants: List<SkillExplainConstant>,
+    val baseConstants: List<SkillExplainConstant>,
+) {
+    companion object {
+        fun fromJson(o: JsonObject): SkillFormulaExplain {
+            val constants = o.get("constants")?.takeIf { it.isJsonObject && !it.isJsonNull }?.asJsonObject
+            fun rows(key: String): List<SkillExplainConstant> =
+                constants?.get(key)?.takeIf { it.isJsonArray && !it.isJsonNull }?.asJsonArray
+                    ?.mapNotNull { e -> e.takeIf { it.isJsonObject }?.let { SkillExplainConstant.fromJson(it.asJsonObject) } }
+                    ?: emptyList()
+            return SkillFormulaExplain(
+                composite = o.get("composite")?.takeIf { it.isJsonObject && !it.isJsonNull }
+                    ?.let { SkillExplainSection.fromJson(it.asJsonObject) },
+                base = o.get("base")?.takeIf { it.isJsonObject && !it.isJsonNull }
+                    ?.let { SkillExplainSection.fromJson(it.asJsonObject) },
+                correction = o.get("correction")?.takeIf { it.isJsonObject && !it.isJsonNull }
+                    ?.let { SkillExplainSection.fromJson(it.asJsonObject) },
+                correctionConstants = rows("correction"),
+                baseConstants = rows("base"),
+            )
+        }
     }
 }
 

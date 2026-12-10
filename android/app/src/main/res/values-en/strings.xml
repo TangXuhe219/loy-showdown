@@ -1617,4 +1617,7 @@
     <string name="skill_formula_proposal_no_targets">Server sent no proposable constants; submission unavailable</string>
     <string name="skill_formula_proposal_success">Proposal submitted, pending review</string>
     <string name="skill_formula_proposal_failed">Submit failed, please retry later</string>
+
+    <string name="skill_score_help_constants_base">Constants in the model-fit formula (explained)</string>
+    <string name="skill_score_help_constants_correction">Constants used by community correction</string>
 </resources>
