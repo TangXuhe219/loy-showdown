@@ -1519,4 +1519,7 @@
     <string name="skill_formula_proposal_no_targets">服务端未下发可提议的常数，暂不可提交</string>
     <string name="skill_formula_proposal_success">提案已提交，等待审核</string>
     <string name="skill_formula_proposal_failed">提交失败，请稍后重试</string>
+
+    <string name="skill_score_help_constants_base">合模分公式里的常数（逐项含义）</string>
+    <string name="skill_score_help_constants_correction">社区校正用的常数</string>
 </resources>

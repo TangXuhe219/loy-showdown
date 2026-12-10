@@ -310,6 +310,9 @@ private fun QuestionSection(
             constants = constants,
             closeLabel = helpLabels.close,
             onClose = onToggleHelp,
+            explain = state.composite?.formulaMeta?.explain,
+            constantsBaseTitle = stringResource(R.string.skill_score_help_constants_base),
+            constantsCorrectionTitle = stringResource(R.string.skill_score_help_constants_correction),
             proposeLabel = if (canPropose(state.composite)) stringResource(R.string.skill_score_help_propose) else null,
             onPropose = if (canPropose(state.composite)) viewModel::openProposal else null,
         )

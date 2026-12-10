@@ -6057,5 +6057,10 @@
   "skill_formula_agg_cap": "封顶",
   "skill_formula_agg_shrink_k": "收缩 K",
   "skill_formula_agg_default_base": "缺省底分",
-  "skill_formula_agg_reason_weight_full_chars": "足字字数"
+  "skill_formula_agg_reason_weight_full_chars": "足字字数",
+  "skill_score_equation": "综合分 {composite} = 合模分 {base} + 社区校正 {delta}",
+  "skill_score_help_correction_ver": "校正公式 v{{ver}}",
+  "skill_score_help_constants_correction": "社区校正用的常数",
+  "skill_score_help_constants_base": "合模分公式里的常数（逐项含义）",
+  "skill_score_help_version_line": "合模分产物版本 {{score}} · 校正公式 v{{corr}}"
 }

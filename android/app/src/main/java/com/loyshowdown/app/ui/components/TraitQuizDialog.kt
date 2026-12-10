@@ -322,6 +322,9 @@ private fun SkillStage(
             constants = constants,
             closeLabel = helpLabels.close,
             onClose = { helpOpen = false },
+            explain = item.composite?.formulaMeta?.explain,
+            constantsBaseTitle = stringResource(R.string.skill_score_help_constants_base),
+            constantsCorrectionTitle = stringResource(R.string.skill_score_help_constants_correction),
             proposeLabel = if (canPropose(item)) stringResource(R.string.skill_score_help_propose) else null,
             onPropose = if (canPropose(item)) viewModel::openProposal else null,
         )

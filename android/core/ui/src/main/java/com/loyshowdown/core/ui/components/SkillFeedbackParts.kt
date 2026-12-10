@@ -47,6 +47,9 @@ import com.loyshowdown.core.data.model.SkillCompositeFields
 import com.loyshowdown.core.data.model.SkillFeedbackSubmitResult
 import com.loyshowdown.core.data.model.SkillFeedbackVerdict
 import com.loyshowdown.core.data.model.SkillFormulaAggregation
+import com.loyshowdown.core.data.model.SkillExplainConstant
+import com.loyshowdown.core.data.model.SkillExplainSection
+import com.loyshowdown.core.data.model.SkillFormulaExplain
 import com.loyshowdown.core.data.model.SkillFormulaProposal
 import com.loyshowdown.core.data.model.SkillProposalTarget
 import com.loyshowdown.core.data.model.formatScoreDelta
@@ -212,6 +215,11 @@ fun SkillHelpPanel(
     /** 「对规则提意见」入口（ADR-462 D6；null = 无组合锚/无常数不显示）。 */
     proposeLabel: String? = null,
     onPropose: (() -> Unit)? = null,
+    /** 完整规则说明（服务端 explain；null = 旧服务端 → 回落基础拆层）。 */
+    explain: SkillFormulaExplain? = null,
+    /** 常数表分组标题（explain 非空时使用）。 */
+    constantsBaseTitle: String? = null,
+    constantsCorrectionTitle: String? = null,
 ) {
     Column(
         modifier = Modifier
@@ -245,13 +253,21 @@ fun SkillHelpPanel(
                 )
             }
         }
-        constants?.takeIf { it.isNotBlank() }?.let {
-            Text(
-                text = it,
-                fontSize = Tokens.Text.CaptionSize,
-                color = LoyThemeColors.TextTertiary,
-                lineHeight = (Tokens.Text.CaptionSize.value * Tokens.Text.BodySmallLineHeight).sp,
-            )
+        if (explain != null) {
+            explain.composite?.let { ExplainSectionView(it) }
+            explain.base?.let { ExplainSectionView(it) }
+            explain.correction?.let { ExplainSectionView(it) }
+            ExplainConstantGroup(constantsCorrectionTitle, explain.correctionConstants)
+            ExplainConstantGroup(constantsBaseTitle, explain.baseConstants)
+        } else {
+            constants?.takeIf { it.isNotBlank() }?.let {
+                Text(
+                    text = it,
+                    fontSize = Tokens.Text.CaptionSize,
+                    color = LoyThemeColors.TextTertiary,
+                    lineHeight = (Tokens.Text.CaptionSize.value * Tokens.Text.BodySmallLineHeight).sp,
+                )
+            }
         }
         notes.forEach {
             Text(
@@ -283,6 +299,88 @@ fun SkillHelpPanel(
                 .padding(vertical = Tokens.Spacing.Xs)
                 .semantics { testTag = "skill_score_help_close" },
         )
+    }
+}
+
+/** 说明段（标题 + 公式 + 因数 + 逐条；全部服务端文案，本组件零硬编码）。 */
+@Composable
+private fun ExplainSectionView(section: SkillExplainSection) {
+    Column(modifier = Modifier.padding(top = Tokens.Spacing.Sm)) {
+        Text(
+            text = section.title,
+            fontSize = Tokens.Text.BodySmallSize,
+            fontWeight = FontWeight.Bold,
+            color = LoyThemeColors.TextPrimary,
+        )
+        section.formula?.takeIf { it.isNotBlank() }?.let {
+            Text(
+                text = it,
+                fontSize = Tokens.Text.CaptionSize,
+                color = LoyThemeColors.TextPrimary,
+                lineHeight = (Tokens.Text.CaptionSize.value * Tokens.Text.BodySmallLineHeight).sp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = Tokens.Spacing.Xs)
+                    .clip(RoundedCornerShape(Tokens.Radius.Md))
+                    .background(LoyThemeColors.SurfaceSecondary)
+                    .padding(horizontal = Tokens.Spacing.Sm, vertical = Tokens.Spacing.Xs),
+            )
+        }
+        section.terms.forEach { t ->
+            Row(modifier = Modifier.padding(top = 3.dp)) {
+                Text(
+                    text = t.term + "：",
+                    fontSize = Tokens.Text.CaptionSize,
+                    fontWeight = FontWeight.Bold,
+                    color = LoyThemeColors.TextPrimary,
+                )
+                Text(
+                    text = t.detail,
+                    fontSize = Tokens.Text.CaptionSize,
+                    color = LoyThemeColors.TextSecondary,
+                    lineHeight = (Tokens.Text.CaptionSize.value * Tokens.Text.BodySmallLineHeight).sp,
+                )
+            }
+        }
+        section.lines.forEach { line ->
+            Text(
+                text = "· " + line,
+                fontSize = Tokens.Text.CaptionSize,
+                color = LoyThemeColors.TextSecondary,
+                lineHeight = (Tokens.Text.CaptionSize.value * Tokens.Text.BodySmallLineHeight).sp,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+    }
+}
+
+/** 常数表分组（中文名 = 数值 + 含义）。 */
+@Composable
+private fun ExplainConstantGroup(title: String?, rows: List<SkillExplainConstant>) {
+    if (rows.isEmpty() || title.isNullOrBlank()) return
+    Column(modifier = Modifier.padding(top = Tokens.Spacing.Sm)) {
+        Text(
+            text = title,
+            fontSize = Tokens.Text.BodySmallSize,
+            fontWeight = FontWeight.Bold,
+            color = LoyThemeColors.TextPrimary,
+        )
+        rows.forEach { c ->
+            Row(modifier = Modifier.padding(top = 3.dp)) {
+                Text(
+                    text = "${c.label} = ${formatScoreValue(c.value)}　",
+                    fontSize = Tokens.Text.CaptionSize,
+                    fontWeight = FontWeight.Bold,
+                    color = LoyThemeColors.TextPrimary,
+                )
+                Text(
+                    text = c.meaning,
+                    fontSize = Tokens.Text.CaptionSize,
+                    color = LoyThemeColors.TextSecondary,
+                    lineHeight = (Tokens.Text.CaptionSize.value * Tokens.Text.BodySmallLineHeight).sp,
+                )
+            }
+        }
     }
 }
 
