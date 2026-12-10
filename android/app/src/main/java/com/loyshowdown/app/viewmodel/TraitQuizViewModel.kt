@@ -15,6 +15,7 @@ import com.loyshowdown.core.data.model.SkillFeedbackVerdict
 import com.loyshowdown.core.data.model.TraitQuizToday
 import com.loyshowdown.core.data.repository.AuthRepository
 import com.loyshowdown.core.data.repository.PetDimensionScoresRepository
+import com.loyshowdown.core.data.repository.ProposalRepository
 import com.loyshowdown.core.data.repository.SkillFeedbackRepository
 import com.loyshowdown.core.data.repository.TraitQuizRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -58,6 +59,7 @@ class TraitQuizViewModel @Inject constructor(
     private val traitQuizRepository: TraitQuizRepository,
     private val skillFeedbackRepository: SkillFeedbackRepository,
     private val petDimensionScoresRepository: PetDimensionScoresRepository,
+    private val proposalRepository: ProposalRepository,
     private val authRepository: AuthRepository,
     @ApplicationContext private val context: Context,
 ) : ViewModel() {
@@ -78,6 +80,11 @@ class TraitQuizViewModel @Inject constructor(
         val reveal: SkillFeedbackSubmitResult? = null,
         /** 本地合模分（skill_scores.json，键 = skill_id；离线回退显示与版本锚）。 */
         val scoreMap: Map<Long, Int> = emptyMap(),
+        /** 公式提案弹窗（ADR-462 D6；从问号面板「对规则提意见」进入）。 */
+        val proposalOpen: Boolean = false,
+        val proposalSubmitting: Boolean = false,
+        /** 提案提交失败文案（null = 无错误；UI 直接展示）。 */
+        val proposalError: String? = null,
     ) {
         /** 待答技能题（!answered ∧ 无 my_verdict；改票重进不重复打扰）。 */
         val pendingSkills: List<SkillFeedbackItem>
@@ -95,6 +102,9 @@ class TraitQuizViewModel @Inject constructor(
 
         /** 技能提交成功；[coins] = 基础 + 理由奖励合计（0 = 改票不弹币 toast）。 */
         data class SkillSubmitted(val coins: Int, val spontaneousRemaining: Int?) : TraitQuizEvent
+
+        /** 公式提案提交成功（收件箱 pending；不直接改分）。 */
+        data object ProposalSubmitted : TraitQuizEvent
 
         /** 提交失败（网络 / 已答过等）。 */
         data object SubmitFailed : TraitQuizEvent
@@ -274,6 +284,70 @@ class TraitQuizViewModel @Inject constructor(
             phase = DailyQuizQueue.afterReveal(phase.index, state.pendingSkills.size),
             reveal = null,
         )
+    }
+
+    // ── 公式提案（ADR-462 D6 · B62） ─────────────────────────────────
+
+    /** 打开提案弹窗（问号面板入口；仅当前技能有组合锚时可用）。 */
+    fun openProposal() {
+        val item = _uiState.value.currentSkill ?: return
+        if (item.composite?.anchor == null) return
+        _uiState.value = _uiState.value.copy(proposalOpen = true, proposalError = null)
+    }
+
+    /** 关闭提案弹窗（保留输入由组件内部持有，重开即清空——与 Web 表单一致）。 */
+    fun closeProposal() {
+        _uiState.value = _uiState.value.copy(
+            proposalOpen = false,
+            proposalSubmitting = false,
+            proposalError = null,
+        )
+    }
+
+    /**
+     * 提交公式提案（锚定组合版本；服务端 `POST /data-proposals/formula` 入库 pending）。
+     * 失败把错误文案留在状态里供弹窗内展示（不静默）。
+     */
+    fun submitProposal(
+        type: String,
+        target: String,
+        currentValue: String,
+        proposedValue: String,
+        reason: String,
+        evidence: String,
+    ) {
+        val state = _uiState.value
+        val anchor = state.currentSkill?.composite?.anchor ?: return
+        if (state.proposalSubmitting) return
+        val token = authRepository.getAccessTokenValue() ?: return
+        viewModelScope.launch {
+            _uiState.value = state.copy(proposalSubmitting = true, proposalError = null)
+            try {
+                proposalRepository.submitFormulaProposal(
+                    proposalType = type,
+                    anchor = anchor,
+                    target = target,
+                    currentValue = currentValue,
+                    proposedValue = proposedValue,
+                    reason = reason,
+                    evidence = evidence,
+                    token = token,
+                )
+                Log.i(TAG, "[TraitQuiz] 公式提案已提交 type=$type target=$target")
+                _events.emit(TraitQuizEvent.ProposalSubmitted)
+                _uiState.value = _uiState.value.copy(
+                    proposalOpen = false,
+                    proposalSubmitting = false,
+                    proposalError = null,
+                )
+            } catch (e: Exception) {
+                Log.w(TAG, "[TraitQuiz] 公式提案提交失败: ${e.message}")
+                _uiState.value = _uiState.value.copy(
+                    proposalSubmitting = false,
+                    proposalError = e.message ?: "submit_failed",
+                )
+            }
+        }
     }
 
     private fun prefs() = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

@@ -28,12 +28,29 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.loyshowdown.core.data.model.SkillCompositeFields
 import com.loyshowdown.core.data.model.SkillFeedbackSubmitResult
 import com.loyshowdown.core.data.model.SkillFeedbackVerdict
 import com.loyshowdown.core.data.model.SkillFormulaAggregation
+import com.loyshowdown.core.data.model.SkillFormulaProposal
+import com.loyshowdown.core.data.model.SkillProposalTarget
+import com.loyshowdown.core.data.model.formatScoreDelta
+import com.loyshowdown.core.data.model.formatScoreValue
 import com.loyshowdown.core.data.model.SkillVerdictLabel
 import com.loyshowdown.core.ui.theme.LoyThemeColors
 import com.loyshowdown.core.ui.theme.Tokens
@@ -192,6 +209,9 @@ fun SkillHelpPanel(
     constants: String?,
     closeLabel: String,
     onClose: () -> Unit,
+    /** 「对规则提意见」入口（ADR-462 D6；null = 无组合锚/无常数不显示）。 */
+    proposeLabel: String? = null,
+    onPropose: (() -> Unit)? = null,
 ) {
     Column(
         modifier = Modifier
@@ -239,6 +259,18 @@ fun SkillHelpPanel(
                 fontSize = Tokens.Text.CaptionSize,
                 color = LoyThemeColors.TextTertiary,
                 lineHeight = (Tokens.Text.CaptionSize.value * Tokens.Text.BodySmallLineHeight).sp,
+            )
+        }
+        if (onPropose != null && !proposeLabel.isNullOrBlank()) {
+            Text(
+                text = proposeLabel,
+                fontSize = Tokens.Text.CaptionSize,
+                fontWeight = FontWeight.Bold,
+                color = LoyThemeColors.Primary,
+                modifier = Modifier
+                    .clickable(onClick = onPropose)
+                    .padding(vertical = Tokens.Spacing.Xs)
+                    .semantics { testTag = "skill_score_propose" },
             )
         }
         Text(
@@ -380,16 +412,6 @@ data class SkillHelpLabels(
     val aggregationLabels: Map<String, String>,
 )
 
-/** 数值格式：整数不带小数，浮点保留两位去尾零（0.15 / 8 / 20）。 */
-private fun fmt(v: Double): String =
-    if (v == v.toLong().toDouble()) v.toLong().toString() else String.format("%.2f", v).trimEnd('0').trimEnd('.')
-
-/** 带符号 delta（+1.5 / -0.8 / 0）。 */
-private fun fmtDelta(v: Double): String {
-    val r = Math.round(v * 100.0) / 100.0
-    return if (r > 0) "+${fmt(r)}" else fmt(r)
-}
-
 /** 主数字展示文本：综合分（服务端已算）；离线回退用本地合模分。 */
 fun SkillCompositeFields?.displayScore(offlineBase: Int?): String =
     (this?.compositeScore ?: offlineBase)?.toString() ?: "—"
@@ -407,13 +429,13 @@ fun SkillCompositeFields?.helpRows(labels: SkillHelpLabels, offlineBase: Int?): 
         labels.correction to labels.offlineNote,
         labels.composite to (offlineBase?.toString() ?: "—"),
     )
-    val baseText = if (c.defaulted) labels.defaultBadge else c.baseScore?.let { fmt(it) } ?: "—"
+    val baseText = if (c.defaulted) labels.defaultBadge else c.baseScore?.let { formatScoreValue(it) } ?: "—"
     val formulaText = c.formulaMeta?.let { meta ->
         val name = meta.name ?: "—"
         if (meta.version != null) "$name v${meta.version}" else name
     } ?: "—"
     val correctionText =
-        "${fmtDelta(c.delta)} · ${labels.samples} ${c.samples} · correction v${c.correctionVersion ?: "—"}"
+        "${formatScoreDelta(c.delta)} · ${labels.samples} ${c.samples} · correction v${c.correctionVersion ?: "—"}"
     return listOf(
         labels.base to baseText,
         labels.formula to formulaText,
@@ -441,12 +463,335 @@ fun SkillCompositeFields?.helpNotes(
 
 private fun aggregationParts(a: SkillFormulaAggregation, labels: SkillHelpLabels): List<String> =
     listOfNotNull(
-        labels.aggregationLabels["gain"]?.let { "$it ${fmt(a.gain)}" },
-        labels.aggregationLabels["cap"]?.let { "$it ${fmt(a.cap)}" },
-        labels.aggregationLabels["shrink_k"]?.let { "$it ${fmt(a.shrinkK)}" },
-        labels.aggregationLabels["default_base"]?.let { "$it ${fmt(a.defaultBase)}" },
+        labels.aggregationLabels["gain"]?.let { "$it ${formatScoreValue(a.gain)}" },
+        labels.aggregationLabels["cap"]?.let { "$it ${formatScoreValue(a.cap)}" },
+        labels.aggregationLabels["shrink_k"]?.let { "$it ${formatScoreValue(a.shrinkK)}" },
+        labels.aggregationLabels["default_base"]?.let { "$it ${formatScoreValue(a.defaultBase)}" },
         labels.aggregationLabels["reason_weight_full_chars"]?.let { "$it ${a.reasonWeightFullChars}" },
     )
 
 /** 离线回退时 seen_score/seen_version 的取值来源（对齐 Web compositeAnchor 缺失分支）。 */
 fun anchorOrNull(composite: SkillCompositeFields?): String? = composite?.anchor
+
+/** 提案弹窗文案包（两模块各自提供本模块字符串，避免 core/ui 引 i18n 资源）。 */
+data class SkillProposalTexts(
+    val title: String,
+    val sub: String,
+    val typeLabel: String,
+    val typeSkill: String,
+    val typeAggregation: String,
+    val targetLabel: String,
+    val currentLabel: String,
+    val proposedLabel: String,
+    val reasonLabel: String,
+    val evidenceLabel: String,
+    val submitLabel: String,
+    val cancelLabel: String,
+    val noTargetsLabel: String,
+    val aggregationLabels: Map<String, String>,
+)
+
+/**
+ * 评分规则公式提案弹窗（ADR-462 D6 · 对应服务端 `POST /data-proposals/formula`）。
+ *
+ * - 类型 = 合模分公式常数 / 综合分聚合口径（两类都是服务端 `target_type` 白名单值）；
+ * - 目标常数下拉 = **服务端下发键集合**（`formula_meta.constants` / `aggregation`），
+ *   当前值只读展示（禁端侧造键/改值——L1-018）；
+ * - 建议值 / 理由 / 证据必填（与服务端五元组一致）；提交不直接改分，采纳才升版本重算；
+ * - 网络请求由调用方 VM 执行（本组件只收集输入并回调，L1-003）。
+ */
+@Composable
+fun SkillFormulaProposalDialog(
+    composite: SkillCompositeFields,
+    anchor: String,
+    texts: SkillProposalTexts,
+    submitting: Boolean,
+    errorText: String?,
+    onSubmit: (
+        type: String,
+        target: String,
+        currentValue: String,
+        proposedValue: String,
+        reason: String,
+        evidence: String,
+    ) -> Unit,
+    onClose: () -> Unit,
+) {
+    var type by remember { mutableStateOf(SkillFormulaProposal.TYPE_SKILL) }
+    val targets: List<SkillProposalTarget> = remember(composite, type) {
+        SkillFormulaProposal.targets(composite, type)
+    }
+    var target by remember(type, targets) { mutableStateOf(targets.firstOrNull()?.key ?: "") }
+    var proposed by remember { mutableStateOf("") }
+    var reason by remember { mutableStateOf("") }
+    var evidence by remember { mutableStateOf("") }
+
+    val current = targets.firstOrNull { it.key == target }?.currentValue ?: ""
+    val canSubmit = SkillFormulaProposal.canSubmit(
+        anchor = anchor.takeIf { it.isNotBlank() },
+        target = target,
+        proposedValue = proposed,
+        reason = reason,
+        evidence = evidence,
+    ) && !submitting
+
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.4f))
+                .clickable(onClick = onClose)
+                .semantics { testTag = "skill_formula_proposal_dialog" },
+            contentAlignment = Alignment.Center,
+        ) {
+            Surface(
+                modifier = Modifier
+                    .widthIn(max = Tokens.Dimensions.DialogMaxWidth)
+                    .fillMaxWidth()
+                    .padding(Tokens.Spacing.Lg)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) {},
+                shape = RoundedCornerShape(Tokens.Radius.Card),
+                color = MaterialTheme.colorScheme.surface,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .padding(Tokens.Spacing.Lg)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    Text(
+                        text = texts.title,
+                        fontSize = Tokens.Text.TitleLargeSize,
+                        fontWeight = FontWeight.Bold,
+                        color = LoyThemeColors.TextPrimary,
+                    )
+                    Spacer(Modifier.height(Tokens.Spacing.Xs))
+                    Text(
+                        text = texts.sub,
+                        fontSize = Tokens.Text.CaptionSecondarySize,
+                        color = LoyThemeColors.TextSecondary,
+                        lineHeight = (Tokens.Text.CaptionSecondarySize.value * Tokens.Text.BodySmallLineHeight).sp,
+                    )
+
+                    Text(
+                        text = texts.typeLabel,
+                        fontSize = Tokens.Text.CaptionSecondarySize,
+                        color = LoyThemeColors.TextSecondary,
+                        modifier = Modifier.padding(top = Tokens.Spacing.Md),
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(Tokens.Spacing.Xs)) {
+                        listOf(
+                            SkillFormulaProposal.TYPE_SKILL to texts.typeSkill,
+                            SkillFormulaProposal.TYPE_AGGREGATION to texts.typeAggregation,
+                        ).forEach { (value, label) ->
+                            ProposalChoiceRow(
+                                label = label,
+                                selected = type == value,
+                                tag = "skill_formula_proposal_type_$value",
+                                onClick = { type = value },
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = texts.targetLabel,
+                        fontSize = Tokens.Text.CaptionSecondarySize,
+                        color = LoyThemeColors.TextSecondary,
+                        modifier = Modifier.padding(top = Tokens.Spacing.Md),
+                    )
+                    if (targets.isEmpty()) {
+                        Text(
+                            text = texts.noTargetsLabel,
+                            fontSize = Tokens.Text.CaptionSize,
+                            color = LoyThemeColors.TextTertiary,
+                            modifier = Modifier.padding(vertical = Tokens.Spacing.Xs),
+                        )
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(Tokens.Spacing.Xs)) {
+                            targets.forEach { t ->
+                                val label = if (type == SkillFormulaProposal.TYPE_AGGREGATION) {
+                                    texts.aggregationLabels[t.key] ?: t.key
+                                } else {
+                                    t.key
+                                }
+                                ProposalChoiceRow(
+                                    label = "$label = ${t.currentValue}",
+                                    selected = target == t.key,
+                                    tag = "skill_formula_proposal_target_${t.key}",
+                                    onClick = { target = t.key },
+                                )
+                            }
+                        }
+                    }
+
+                    ProposalField(
+                        label = texts.currentLabel,
+                        value = current.ifBlank { "—" },
+                        placeholder = null,
+                        readOnly = true,
+                        onChange = {},
+                    )
+                    ProposalField(
+                        label = texts.proposedLabel,
+                        value = proposed,
+                        placeholder = texts.proposedLabel,
+                        readOnly = false,
+                        onChange = { proposed = it.take(200) },
+                    )
+                    ProposalField(
+                        label = texts.reasonLabel,
+                        value = reason,
+                        placeholder = texts.reasonLabel,
+                        readOnly = false,
+                        onChange = { reason = it.take(500) },
+                    )
+                    ProposalField(
+                        label = texts.evidenceLabel,
+                        value = evidence,
+                        placeholder = texts.evidenceLabel,
+                        readOnly = false,
+                        onChange = { evidence = it.take(200) },
+                    )
+                    errorText?.let {
+                        Text(
+                            text = it,
+                            fontSize = Tokens.Text.CaptionSize,
+                            color = LoyThemeColors.Error,
+                            modifier = Modifier.padding(top = Tokens.Spacing.Xs),
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = Tokens.Spacing.Md),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Tokens.Spacing.Lg),
+                    ) {
+                        Text(
+                            text = texts.cancelLabel,
+                            fontSize = Tokens.Text.BodySecondarySize,
+                            color = LoyThemeColors.TextSecondary,
+                            modifier = Modifier
+                                .clickable(onClick = onClose)
+                                .padding(vertical = Tokens.Spacing.Sm),
+                        )
+                        Button(
+                            onClick = {
+                                onSubmit(type, target, current, proposed.trim(), reason.trim(), evidence.trim())
+                            },
+                            enabled = canSubmit,
+                            shape = RoundedCornerShape(Tokens.Radius.Ctrl),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = LoyThemeColors.Primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                                disabledContainerColor = LoyThemeColors.SurfaceSecondaryStrong,
+                                disabledContentColor = LoyThemeColors.TextSecondary,
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .semantics { testTag = "skill_formula_proposal_submit" },
+                        ) {
+                            Text(
+                                text = texts.submitLabel,
+                                fontSize = Tokens.Text.BodySmallSize,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 单选行（类型 / 目标常数共用）。 */
+@Composable
+private fun ProposalChoiceRow(
+    label: String,
+    selected: Boolean,
+    tag: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(Tokens.Radius.Ctrl))
+            .background(if (selected) LoyThemeColors.PrimarySoft else LoyThemeColors.Background)
+            .border(
+                width = 1.dp,
+                color = if (selected) LoyThemeColors.Primary else Color.Transparent,
+                shape = RoundedCornerShape(Tokens.Radius.Ctrl),
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = Tokens.Spacing.Md, vertical = Tokens.Spacing.Sm)
+            .semantics { testTag = tag },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            fontSize = Tokens.Text.CaptionSize,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            color = LoyThemeColors.TextPrimary,
+        )
+    }
+}
+
+/** 输入/只读字段（标签 + 输入框；readOnly 时仅展示当前值）。 */
+@Composable
+private fun ProposalField(
+    label: String,
+    value: String,
+    placeholder: String?,
+    readOnly: Boolean,
+    onChange: (String) -> Unit,
+) {
+    Column(modifier = Modifier.padding(top = Tokens.Spacing.Sm)) {
+        Text(
+            text = label,
+            fontSize = Tokens.Text.CaptionSecondarySize,
+            color = LoyThemeColors.TextSecondary,
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = Tokens.Spacing.Xs)
+                .clip(RoundedCornerShape(Tokens.Radius.Ctrl))
+                .background(LoyThemeColors.Background)
+                .border(
+                    width = 1.dp,
+                    color = LoyThemeColors.Divider,
+                    shape = RoundedCornerShape(Tokens.Radius.Ctrl),
+                )
+                .padding(horizontal = Tokens.Spacing.Md, vertical = Tokens.Spacing.Sm),
+        ) {
+            if (value.isEmpty() && placeholder != null && !readOnly) {
+                Text(
+                    text = placeholder,
+                    fontSize = Tokens.Text.BodySmallSize,
+                    color = LoyThemeColors.TextTertiary,
+                )
+            }
+            if (readOnly) {
+                Text(
+                    text = value,
+                    fontSize = Tokens.Text.BodySmallSize,
+                    color = LoyThemeColors.TextTertiary,
+                )
+            } else {
+                BasicTextField(
+                    value = value,
+                    onValueChange = onChange,
+                    textStyle = TextStyle(
+                        fontSize = Tokens.Text.BodySmallSize,
+                        color = LoyThemeColors.TextPrimary,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+}
