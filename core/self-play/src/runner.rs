@@ -438,8 +438,65 @@ pub fn run_game_opts(
     rec: &mut TurnRecorder,
     agent0: &mut SelfPlayAgent,
     agent1: &mut SelfPlayAgent,
+    teacher: Option<&mut SelfPlayAgent>,
+    opts: &ScriptedOpts<'_>,
+) -> GameOutcome {
+    run_game_inner(
+        game_index, team0, team1, global_skill_pool, rng, rec, agent0, agent1, teacher, opts,
+        None,
+    )
+}
+
+/// 逐帧回放闸（RM 线 1a）：生成侧带轨迹的单局。
+///
+/// 与 [run_game] **同一条执行路径**（[run_game_inner]），只多一个轨迹收集器——
+/// 因此轨迹记录不会改变对局本身；返回的 [crate::replay_gate::TracedGame] 含
+/// 局初快照与逐引擎调用记录，供 [crate::replay_gate::replay_game] 精确重放。
+pub fn run_game_traced(
+    game_index: usize,
+    team0: &SourcedSide,
+    team1: &SourcedSide,
+    global_skill_pool: &HashMap<String, BattleSkillSpec>,
+    rng: &mut SimpleRng,
+    rec: &mut TurnRecorder,
+    agent0: &mut SelfPlayAgent,
+    agent1: &mut SelfPlayAgent,
+) -> (GameOutcome, crate::replay_gate::TracedGame) {
+    let mut sink = crate::replay_gate::TraceSink::default();
+    let outcome = run_game_inner(
+        game_index, team0, team1, global_skill_pool, rng, rec, agent0, agent1, None,
+        &ScriptedOpts::default(), Some(&mut sink),
+    );
+    let snap = sink
+        .snap
+        .take()
+        .expect("traced run must capture initial snapshot");
+    let traced = crate::replay_gate::TracedGame {
+        snap,
+        teams: (team0.clone(), team1.clone()),
+        global_pool: global_skill_pool.clone(),
+        ops: sink.ops,
+        winner_idx: outcome.winner_idx,
+        end_reason: outcome.end_reason.clone(),
+        total_turns: outcome.total_turns,
+    };
+    (outcome, traced)
+}
+
+/// [run_game_opts] 的内核（ADR-467 RM 线 1a：`trace = Some` 时逐引擎调用记录轨迹）。
+#[allow(clippy::too_many_arguments)]
+fn run_game_inner(
+    game_index: usize,
+    team0: &SourcedSide,
+    team1: &SourcedSide,
+    global_skill_pool: &HashMap<String, BattleSkillSpec>,
+    rng: &mut SimpleRng,
+    rec: &mut TurnRecorder,
+    agent0: &mut SelfPlayAgent,
+    agent1: &mut SelfPlayAgent,
     mut teacher: Option<&mut SelfPlayAgent>,
     opts: &ScriptedOpts<'_>,
+    mut trace: Option<&mut crate::replay_gate::TraceSink>,
 ) -> GameOutcome {
     let registry = TraitRegistry::default_registry();
     let snap = SnapBattle {
@@ -457,6 +514,9 @@ pub fn run_game_opts(
         rng_seed: Some(((rng.next_u32() as u64) << 32) | rng.next_u32() as u64),
     };
     let mut state = build_state_with_registry(&snap, &registry);
+    if let Some(sink) = trace.as_deref_mut() {
+        sink.snap = Some(snap.clone());
+    }
     // 「夺目」技能池注入（Dart skill_pool_loader：base+stone 学习面，按 spec.id 键）
     for (side_idx, slot_pools) in [(0usize, &team0.slot_pools), (1usize, &team1.slot_pools)] {
         for (slot, pool) in slot_pools.iter().enumerate() {
@@ -478,7 +538,7 @@ pub fn run_game_opts(
 
     loop {
         // 4a. 回合前准备（传动 + 复活 + 首回合入场）；true = 已分胜负或超回合
-        if engine.execute_pre_action(&mut state) {
+        if crate::replay_gate::traced_pre_action(&engine, &mut state, &mut trace) {
             break;
         }
         // 4a.1 preTurn 特性致死暂停：自动换人后重跑 executePreAction
@@ -545,7 +605,13 @@ pub fn run_game_opts(
         agent1.observe_opponent_action(&chosen0);
 
         // 4c. 执行回合
-        let mut winner = engine.execute_turn(&mut state, cur0.clone(), cur1.clone());
+        let mut winner = crate::replay_gate::traced_execute_turn(
+            &engine,
+            &mut state,
+            cur0.clone(),
+            cur1.clone(),
+            &mut trace,
+        );
 
         // 4d. 暂停恢复循环（一回合内可多次暂停）
         while winner.is_none() {
@@ -557,7 +623,13 @@ pub fn run_game_opts(
             if let Some(req) = state.pending_evolution_direction.as_mut() {
                 if req.choice.is_none() {
                     req.choice = Some(0);
-                    winner = engine.execute_turn(&mut state, cur0.clone(), cur1.clone());
+                    winner = crate::replay_gate::traced_execute_turn(
+                        &engine,
+                        &mut state,
+                        cur0.clone(),
+                        cur1.clone(),
+                        &mut trace,
+                    );
                     continue;
                 }
             }
@@ -569,12 +641,24 @@ pub fn run_game_opts(
                 cur1 = agent1
                     .search(&state, 1, rng)
                     .unwrap_or_else(|| fallback_action(&state, 1));
-                winner = engine.execute_turn(&mut state, cur0.clone(), cur1.clone());
+                winner = crate::replay_gate::traced_execute_turn(
+                    &engine,
+                    &mut state,
+                    cur0.clone(),
+                    cur1.clone(),
+                    &mut trace,
+                );
                 continue;
             }
             // 强制换人（阵亡/脱离）
             if handle_paused_switch_opts(&mut state, opts, &mut order0_cursor, &mut forced_switch0) {
-                winner = engine.execute_turn(&mut state, cur0.clone(), cur1.clone());
+                winner = crate::replay_gate::traced_execute_turn(
+                    &engine,
+                    &mut state,
+                    cur0.clone(),
+                    cur1.clone(),
+                    &mut trace,
+                );
                 continue;
             }
             // 无暂停：回合正常结束

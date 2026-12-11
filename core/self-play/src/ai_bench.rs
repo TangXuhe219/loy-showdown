@@ -343,7 +343,8 @@ fn resolve_form(base: &FormRow, family: &[FormRow], def: &PetDef) -> Result<Form
     Ok(base.clone())
 }
 
-fn build_team(def: &TeamDef, db: &Db) -> Result<BuiltTeam> {
+/// 构建固定队伍（RM 线 1a：逐帧回放闸也走同一构建路径，禁止另造队伍口径）。
+pub fn build_team(def: &TeamDef, db: &Db) -> Result<BuiltTeam> {
     let mut degradations = Vec::new();
     let mut pets = Vec::new();
     let mut slot_pools = Vec::new();

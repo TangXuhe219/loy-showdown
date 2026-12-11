@@ -36,6 +36,8 @@ pub mod matchup;
 /// 纳什保真度探针（ADR-087 度量①：双评估器支付矩阵 vs 长rollout真值）。
 pub mod nash_eval;
 pub mod recorder;
+/// 逐帧精确回放闸（RM 线 1a）：生成侧轨迹记录 + 重放 + 帧比对报告。
+pub mod replay_gate;
 pub mod runner;
 pub mod sampler;
 #[cfg(feature = "sqlite")]
