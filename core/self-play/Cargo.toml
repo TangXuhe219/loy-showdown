@@ -19,12 +19,19 @@ required-features = ["sqlite"]
 name = "ai_bench"
 path = "src/bin/ai_bench.rs"
 
+[[bin]]
+required-features = ["sqlite"]
+name = "replay_gate"
+path = "src/bin/replay_gate.rs"
+
 [features]
 default = ["sqlite"]
 sqlite = ["dep:rusqlite"]
 
 [dependencies]
 battle-core = { path = "../battle-core" }
+# 逐帧回放闸（RM 线 1a）：帧序列契约 + 纯比对器（零引擎依赖，单点实现）。
+battle-record = { path = "../battle-record" }
 battle-ai = { path = "../battle-ai", features = ["value-net", "value-net-ort"] }
 boundary-common = { path = "../boundary-common" }
 damage-core = { path = "../damage-core" }

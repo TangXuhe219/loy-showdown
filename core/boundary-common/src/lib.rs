@@ -60,6 +60,9 @@ pub mod transmission;
 pub mod replay_bundle;
 /// RM-ARCH-007 探针共用 IO（ledger / 语料会话 → 有序帧序列；两个探针单点复用）。
 pub mod probe_io;
+/// 逐帧回放闸层二（RM 线 1a · ADR-467）：回放包「可严格重放 / 缺哪些字段」分类器。
+/// 纯契约消费（只读 `battle_session_replay/v1`），不驱动引擎。
+pub mod replay_classify;
 
 // DTO 中间表示在 crate 根重导出：平台绑定宏（$crate::XxxDto）与消费方直用。
 pub use dto::{

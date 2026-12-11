@@ -2729,6 +2729,7 @@ dependencies = [
  "anyhow",
  "battle-ai",
  "battle-core",
+ "battle-record",
  "boundary-common",
  "clap",
  "damage-core",

@@ -23,11 +23,14 @@
 //! ## 不做
 //! 无 IO、无平台依赖、不引用 AI/引擎类型、不存自由文本理由（P3 再议，见 ADR-293 §8）。
 
+/// 逐帧回放闸的帧序列契约 + 纯比对器（RM 线 1a；零引擎依赖）。
+pub mod frame_diff;
 mod review;
 pub mod session_replay;
 mod types;
 mod validate;
 
+pub use frame_diff::{compare_frames, Frame, FrameDiff, Mismatch};
 pub use review::{ShadowTurnVerdict, ShadowVerdictState};
 pub use session_replay::{
     ActionKind, ActionRecord, Comparable, EnergyInit, HpObs, Initial, Measurement, Meta, PetSeed,
