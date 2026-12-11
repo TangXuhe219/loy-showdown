@@ -28,12 +28,18 @@ export function DexTagChips({
   targetId,
   showTraitGroups = false,
   compact = false,
+  bare = false,
 }: {
   targetType: DexTargetType;
   targetId: string;
   /** pet 端点才有的特性标签（特性不单开 target_type，ADR-463 D1）。 */
   showTraitGroups?: boolean;
   compact?: boolean;
+  /**
+   * 裸 chips 模式（2026-12-12 用户反馈「引用在前」）：不渲染自身卡片外框/底色/内边距，
+   * 由父级社区卡统一提供表面；用于把「引用 + 标签」合成一张卡。
+   */
+  bare?: boolean;
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -91,12 +97,16 @@ export function DexTagChips({
   return (
     <div
       data-testid="dex_tag_chips"
-      style={{
-        background: colors.surface,
-        borderRadius: compact ? borderRadius.lg : borderRadius.xl,
-        border: `1px solid ${colors.border}`,
-        padding: compact ? spacing.md : spacing.lg,
-      }}
+      style={
+        bare
+          ? undefined
+          : {
+              background: colors.surface,
+              borderRadius: compact ? borderRadius.lg : borderRadius.xl,
+              border: `1px solid ${colors.border}`,
+              padding: compact ? spacing.md : spacing.lg,
+            }
+      }
     >
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
         {loading ? (

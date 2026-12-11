@@ -898,21 +898,12 @@ function ProfileTab({
         </div>
       )}
 
-      {/* ADR-463 S3（2026-12-12 用户反馈）：引用卡与标签移到基础资料卡下方、进化链上方，居中 */}
-      <div
-        style={{
-          maxWidth: 760,
-          margin: '0 auto',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: spacing.md,
-          marginBottom: spacing.lg,
-        }}
-      >
-        <DexTagChips targetType="pet" targetId={dexTargetId} showTraitGroups />
-        {/* 引用卡直接替代原评论入口：不套「评论」标题（2026-12-12 用户反馈） */}
-        <DexQuoteCard targetType="pet" targetId={dexTargetId} />
-      </div>
+      {/* ADR-463 S3（2026-12-12 用户反馈定稿）：引用在前、标签在下，合成一张卡；整列全宽，不写固定宽度 */}
+      <HarmonyCard style={{ marginBottom: spacing.md }}>
+        <DexQuoteCard targetType="pet" targetId={dexTargetId} embedded />
+        <div style={{ height: 1, background: colors.border, margin: `${spacing.md}px 0` }} />
+        <DexTagChips targetType="pet" targetId={dexTargetId} showTraitGroups bare />
+      </HarmonyCard>
 
       {/* 进化链（D4 重写：家族级森林 + 单线路径 + 条件列表 + 树形弹窗 + deep-link） */}
       <EvolutionChain family={family} catalog={catalog} currentFormId={form.formId} />
