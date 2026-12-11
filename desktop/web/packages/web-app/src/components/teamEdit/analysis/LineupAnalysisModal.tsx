@@ -32,6 +32,7 @@ import {
   SummarySection,
   ThreatSectionView,
 } from './ReportSections';
+import { TeamShapeSection } from './TeamShapeSection';
 
 export interface LineupAnalysisModalProps {
   open: boolean;
@@ -308,6 +309,7 @@ export function LineupAnalysisModal({
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: spacing.md, alignItems: 'flex-start' }}>
               <div style={{ flex: '1 1 540px', minWidth: 0 }}>
                 <SummarySection analysis={analysis} />
+                <TeamShapeSection analysis={analysis} />
                 <AiNarrativeSection
                   analysis={analysis}
                   team={input?.team}
