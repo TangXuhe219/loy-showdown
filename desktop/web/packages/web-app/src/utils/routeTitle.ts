@@ -88,6 +88,8 @@ const ROUTE_TITLE_EXACT: Record<string, string> = {
 const ROUTE_TITLE_PREFIX: ReadonlyArray<readonly [string, string]> = [
   ['/pets/', 'pet_list_title'],
   ['/skills/', 'skill_list_title'],
+  // ADR-463 S3：图鉴完整评论页（引用卡「查看全部」落点）
+  ['/dex-comments/', 'dex_comments_page_title'],
   ['/articles/', 'article_detail_title'],
   ['/u/', 'user_profile_title_others'],
   ['/follow/', 'follow_list_title'],

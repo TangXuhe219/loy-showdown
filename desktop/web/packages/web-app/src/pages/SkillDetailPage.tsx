@@ -33,7 +33,9 @@ import { loadTermGlossaryEntries } from '../data/termGlossary';
 // 「传动」术语跳转按钮（弹窗标题行右侧图标按钮；非「传动」术语不渲染）
 import { TermTransmissionAction } from '../components/term/TermTransmissionAction';
 import type { TermGlossaryEntry } from '@loyshowdown/shared-ui';
-import { DexCommentSection } from '../components/DexCommentSection';
+import { DexQuoteCard } from '../components/DexQuoteCard';
+import { DexTagChips } from '../components/DexTagChips';
+import { skillTargetId } from '../lib/dexTags';
 import { PetSpriteImage } from '../components/PetSpriteImage';
 import SkillFeedbackSpontaneousDialog from '../components/SkillFeedbackSpontaneousDialog';
 import { loadSkillScores, type SkillScoreEntry } from '../data/petDimensionScores';
@@ -491,6 +493,8 @@ export default function SkillDetailPage() {
 
   const isDefense = skill.category === 'defense';
   const hasCounter = skill.counterType !== undefined && skill.counterType !== 'none';
+  // ADR-463 S3：标签/引用卡 target_id 单一取值点（skillUid 优先，空则 gameSkillId 兜底）。
+  const dexTargetId = skillTargetId(skill.skillUid, skill.gameSkillId);
 
   return (
     <div style={{ padding: 16 }}>
@@ -513,6 +517,11 @@ export default function SkillDetailPage() {
       {/* 1. 头部 */}
       <div data-testid="header_card" style={{ marginTop: spacing.md }}>
         <SkillDetailHeader skill={skill} terms={terms} />
+      </div>
+
+      {/* ADR-463 S3：技能标签（auto/derived/community 按来源分段；空 = 显式降级） */}
+      <div style={{ marginTop: spacing.md }}>
+        <DexTagChips targetType="skill" targetId={dexTargetId} />
       </div>
 
       {/* 公式分展示（2026-10-25 D1 拍板）：主分（排名）+ 合模比 + 应对/明暗分支双分 */}
@@ -639,14 +648,14 @@ export default function SkillDetailPage() {
         <SkillLearnersSection skillId={skill.id} />
       </div>
 
-      {/* 5. 评论区（对齐 Flutter DexCommentSectionWidget，接入服务端图鉴评论） */}
+      {/* 5. 评论引用卡（ADR-463 D2：详情页改为引用卡入口，全量列表在完整评论页） */}
       <div style={{ height: 1, background: colors.border, margin: '20px 0 16px' }} />
       <div data-testid="skill_comments">
         <HarmonyCard>
           <div style={{ ...typography.body, fontWeight: 600, color: colors.text, marginBottom: spacing.md }}>{t('pet_detail_comments')}</div>
-          {/* targetId 契约（对齐 Flutter skill_detail_page.dart L129-131）：skillUid 优先，
-              gameSkillId 兜底——与 pet= familyId 口径同理用稳定键，防跨端/跨数据版本串评论区 */}
-          <DexCommentSection targetType="skill" targetId={skill.skillUid || String(skill.gameSkillId)} />
+          {/* targetId 契约 = 标签 chips 同源（skillUid 优先，gameSkillId 兜底）；
+              与 pet= familyId 口径同理用稳定键，防跨端/跨数据版本串评论区 */}
+          <DexQuoteCard targetType="skill" targetId={dexTargetId} />
         </HarmonyCard>
       </div>
     </div>

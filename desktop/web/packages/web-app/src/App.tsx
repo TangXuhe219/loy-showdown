@@ -99,6 +99,8 @@ const PetListPage = lazy(() => import('./pages/PetListPage'));
 const PetDetailPage = lazy(() => import('./pages/PetDetailPage'));
 const SkillListPage = lazy(() => import('./pages/SkillListPage'));
 const SkillDetailPage = lazy(() => import('./pages/SkillDetailPage'));
+// ADR-463 S3：图鉴完整评论页（引用卡入口落点；pet=familyId / skill=skillUid）
+const DexCommentsPage = lazy(() => import('./pages/DexCommentsPage'));
 const TypeChartPage = lazy(() => import('./pages/TypeChartPage'));
 const PetCompareSelectPage = lazy(() => import('./pages/PetCompareSelectPage'));
 const PetComparePage = lazy(() => import('./pages/PetComparePage'));
@@ -904,6 +906,8 @@ export default function App() {
         <Route path="/pets/:petId" element={<PetDetailPage />} />
         <Route path="/skills" element={<SkillListPage />} />
         <Route path="/skills/:skillId" element={<SkillDetailPage />} />
+        {/* ADR-463 S3：图鉴完整评论页（引用卡「查看全部」落点） */}
+        <Route path="/dex-comments/:targetType/:targetId" element={<DexCommentsPage />} />
         <Route path="/type-chart" element={<TypeChartPage />} />
         <Route path="/compare/select" element={<PetCompareSelectPage />} />
         <Route path="/compare" element={<PetComparePage />} />
