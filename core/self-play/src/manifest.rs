@@ -153,7 +153,17 @@ pub fn hash_file(path: &Path) -> std::io::Result<String> {
     Ok(format!("{:016x}", fnv1a64(&bytes)))
 }
 
+/// 当前工作区 HEAD（进程内缓存：构建身份在一次运行内恒定）。
+///
+/// 缓存动机：`ai_bench --selftest` 在同一进程内双跑并逐字节比对报告；若并发
+/// 会话在两次运行之间提交，逐次 `git rev-parse` 会让 `engine_rev` 不同而误报。
+/// 构建身份本就应在进程生命周期内固定（运行中源码变化不影响已编译二进制）。
 pub fn git_rev() -> String {
+    static CACHE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    CACHE.get_or_init(read_git_rev).clone()
+}
+
+fn read_git_rev() -> String {
     std::process::Command::new("git")
         .args(["rev-parse", "HEAD"])
         .output()
@@ -168,7 +178,13 @@ pub fn git_rev() -> String {
 ///
 /// 与 `git_rev` 的区别：只对**规则实现**的变化敏感，不受文档/前端/提交顺序噪声影响。
 /// 源码树缺失（发布二进制在别的机器上运行）时返回 None，调用方回退 `git_rev`。
+/// 进程内缓存（同 [git_rev]：同一次运行的构建身份必须恒定，不受并发会话改写源码影响）。
 pub fn engine_source_hash() -> Option<String> {
+    static CACHE: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    CACHE.get_or_init(read_engine_source_hash).clone()
+}
+
+fn read_engine_source_hash() -> Option<String> {
     let base = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files: Vec<(String, u64)> = Vec::new();
     for rel in ["../battle-core/src", "../damage-core/src"] {

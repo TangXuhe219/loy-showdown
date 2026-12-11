@@ -18,6 +18,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use anyhow::Result;
+use serde::{Deserialize, Serialize};
 
 use battle_ai::action_pruner::ActionPruner;
 use battle_ai::payoff_matrix::{
@@ -71,18 +72,62 @@ impl ArmStats {
     fn mean_build_ms(&self) -> f64 {
         if self.positions == 0 { 0.0 } else { self.build_ms_sum as f64 / self.positions as f64 }
     }
+    fn metrics(&self) -> ArmMetrics {
+        ArmMetrics {
+            positions: self.positions,
+            cells: self.cells,
+            mae: self.mae(),
+            max_abs_diff: self.max_abs_diff,
+            mean_tv_distance: self.mean_tv(),
+            mean_build_ms: self.mean_build_ms(),
+            max_build_ms: self.build_ms_max as u64,
+        }
+    }
+}
+
+impl ArmMetrics {
     fn print(&self, label: &str) {
         println!(
             "[nash-eval] {label}: positions={} cells={} MAE={:.4} max|Δ|={:.4} TV={:.4} build_ms(mean/max)={:.1}/{}",
             self.positions,
             self.cells,
-            self.mae(),
+            self.mae,
             self.max_abs_diff,
-            self.mean_tv(),
-            self.mean_build_ms(),
-            self.build_ms_max,
+            self.mean_tv_distance,
+            self.mean_build_ms,
+            self.max_build_ms,
         );
     }
+}
+
+/// 单臂聚合指标（报告口径；字段即 JSON 键）。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ArmMetrics {
+    pub positions: usize,
+    pub cells: usize,
+    pub mae: f64,
+    pub max_abs_diff: f64,
+    pub mean_tv_distance: f64,
+    pub mean_build_ms: f64,
+    pub max_build_ms: u64,
+}
+
+/// 一次探针运行的完整结果（CLI 落盘 + `ai_bench` 报告内嵌共用同一结构）。
+///
+/// 全部字段确定性可复现（种子固定；MS 为墙钟测量但只进 JSON，不进
+/// `ai_bench` 的 selftest 比对字段——见 `ai_bench::TIMESTAMP_KEYS`）。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct NashEvalOutcome {
+    pub positions_requested: usize,
+    pub positions_captured: usize,
+    pub rollouts_per_cell: u32,
+    pub gt_rollouts_per_cell: u32,
+    pub nash_max_actions: usize,
+    pub value_net: Option<String>,
+    pub rollout_arm: ArmMetrics,
+    pub value_net_arm: Option<ArmMetrics>,
+    /// 口径说明（真值自身噪声 / value_net 缺省跳过），固定文本保证可复现。
+    pub note: String,
 }
 
 /// 运行保真度探针（main.rs `--nash-eval N` 分支；跑完打印报告并落盘 JSON）。
@@ -93,6 +138,30 @@ pub fn run_nash_eval(
     pool: &HashMap<String, BattleSkillSpec>,
     out_json: &std::path::Path,
 ) -> Result<()> {
+    let outcome = evaluate(args, data, sampler, pool)?;
+    println!(
+        "[nash-eval] 局面采集 {}/{}（目标回合 3..=20；真值 = {} 次 rollout/格，两臂与真值之差含真值自身噪声）",
+        outcome.positions_captured, outcome.positions_requested, outcome.gt_rollouts_per_cell
+    );
+    outcome.rollout_arm.print("rollout 臂");
+    match &outcome.value_net_arm {
+        Some(vn) => vn.print("value_net 臂"),
+        None => println!("[nash-eval] value_net 臂：未提供 --value-net，跳过"),
+    }
+    std::fs::write(out_json, serde_json::to_string_pretty(&outcome)?)?;
+    println!("[nash-eval] 报告已写入 {}", out_json.display());
+    Ok(())
+}
+
+/// 探针主体（纯计算 → 结构化结果；不打印终稿、不落盘）。
+///
+/// 拆分目的：`ai_bench` 报告内嵌实测值时复用同一实现，避免两套口径。
+pub fn evaluate(
+    args: &NashEvalArgs,
+    data: &GameData,
+    sampler: &TeamSampler,
+    pool: &HashMap<String, BattleSkillSpec>,
+) -> Result<NashEvalOutcome> {
     // 价值网臂（--value-net 缺省则只测 rollout 臂）。
     let value_evaluator = match &args.value_net {
         Some(path) => Some(StateValueEvaluator::new(
@@ -195,46 +264,30 @@ pub fn run_nash_eval(
         }
     }
 
-    println!(
-        "[nash-eval] 局面采集 {captured}/{}（目标回合 3..=20；真值 = {} 次 rollout/格，两臂与真值之差含真值自身噪声）",
-        args.positions, gt_k
-    );
-    stats_roll.print("rollout 臂");
-    if value_evaluator.is_some() {
-        stats_vn.print("value_net 臂");
-    } else {
-        println!("[nash-eval] value_net 臂：未提供 --value-net，跳过");
-    }
-
-    let report = serde_json::json!({
-        "positions_requested": args.positions,
-        "positions_captured": captured,
-        "rollouts_per_cell": args.rollouts_per_cell,
-        "gt_rollouts_per_cell": gt_k,
-        "nash_max_actions": args.max_actions,
-        "value_net": args.value_net,
-        "rollout_arm": {
-            "mae": stats_roll.mae(),
-            "max_abs_diff": stats_roll.max_abs_diff,
-            "mean_tv_distance": stats_roll.mean_tv(),
-            "mean_build_ms": stats_roll.mean_build_ms(),
-            "max_build_ms": stats_roll.build_ms_max,
-        },
-        "value_net_arm": if value_evaluator.is_some() {
-            serde_json::json!({
-                "mae": stats_vn.mae(),
-                "max_abs_diff": stats_vn.max_abs_diff,
-                "mean_tv_distance": stats_vn.mean_tv(),
-                "mean_build_ms": stats_vn.mean_build_ms(),
-                "max_build_ms": stats_vn.build_ms_max,
-            })
+    let note = format!(
+        "真值 = {} 次 rollout/格——仍是估计量但方差收缩 8 倍；两臂与真值之差含真值自身噪声。{}",
+        gt_k,
+        if value_evaluator.is_some() {
+            ""
         } else {
-            serde_json::Value::Null
+            "未提供 value-net，value_net 臂跳过。"
+        }
+    );
+    Ok(NashEvalOutcome {
+        positions_requested: args.positions,
+        positions_captured: captured,
+        rollouts_per_cell: args.rollouts_per_cell,
+        gt_rollouts_per_cell: gt_k,
+        nash_max_actions: args.max_actions,
+        value_net: args.value_net.clone(),
+        rollout_arm: stats_roll.metrics(),
+        value_net_arm: if value_evaluator.is_some() {
+            Some(stats_vn.metrics())
+        } else {
+            None
         },
-    });
-    std::fs::write(out_json, serde_json::to_string_pretty(&report)?)?;
-    println!("[nash-eval] 报告已写入 {}", out_json.display());
-    Ok(())
+        note,
+    })
 }
 
 fn machine_with(ve: StateValueEvaluator, rollout_turns: u32) -> MctsAgent {
