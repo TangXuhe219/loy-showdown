@@ -4798,7 +4798,7 @@
   "dex_tag_error_auth": "登录已失效，请重新登录",
   "dex_tag_error_forbidden": "没有权限提交标签",
   "dex_tag_error_generic": "提交失败，请稍后重试",
-  "dex_tag_chip_aria": "{{name}}，来源：{{source}}",
+  "dex_tag_chip_aria": "{{name}}",
   "dex_tag_support_count": "{{count}} 人支持",
   "interaction_login_confirm": "登录后{{action}}\n\n匿名用户可浏览{{target}}，{{action}}需要登录账号。\n\n点击「确定」前往登录。",
   "interaction_action_comment": "评论",

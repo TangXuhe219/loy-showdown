@@ -4798,7 +4798,7 @@
   "dex_tag_error_auth": "Session expired. Please log in again",
   "dex_tag_error_forbidden": "You do not have permission to submit tags",
   "dex_tag_error_generic": "Submission failed. Please try again later",
-  "dex_tag_chip_aria": "{{name}}, source: {{source}}",
+  "dex_tag_chip_aria": "{{name}}",
   "dex_tag_support_count": "{{count}} supporters",
   "interaction_login_confirm": "Log in to {{action}}.\n\nAnonymous visitors can browse {{target}}; {{action}} requires an account.\n\nTap \"Confirm\" to log in.",
   "interaction_action_comment": "comment",
