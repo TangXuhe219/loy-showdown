@@ -6,6 +6,10 @@
 //!   --games-per-matchup 4 --seed 20261211
 //!
 //! cargo run -p self-play --bin ai_bench -- \
+//!   --config docs/evals/ai-bench/pool_v1.json \
+//!   --games-per-matchup 4 --seed 20261211 --nash-eval 8
+//!
+//! cargo run -p self-play --bin ai_bench -- \
 //!   --selftest --config docs/evals/ai-bench/pool_v1.json \
 //!   --games-per-matchup 2 --seed 20261211
 //! ```
@@ -53,6 +57,12 @@ struct Args {
     /// 复现性自检：同 seed 双跑，去时间戳报告逐字节一致才 exit 0。
     #[arg(long)]
     selftest: bool,
+
+    /// 纳什保真度探针（ADR-087 度量①）：开则采样 N 个真实阵容中局局面，
+    /// 出评估器 MAE / 均衡 TV 距离 / 延迟实测行。默认关（快速 bench 不被拖慢）。
+    /// 省略 N 时取 8；`--nash-eval 4` 可显式指定采样局数。
+    #[arg(long, num_args = 0..=1, default_missing_value = "8", value_name = "N")]
+    nash_eval: Option<usize>,
 }
 
 fn main() -> Result<()> {
@@ -90,13 +100,17 @@ fn main() -> Result<()> {
     }
 
     println!(
-        "[ai-bench] config={} seed={} games/matchup={} self={} opponents={} teams={}",
+        "[ai-bench] config={} seed={} games/matchup={} self={} opponents={} teams={} nash_eval={}",
         ai_bench::display_path(&config_path),
         args.seed,
         args.games_per_matchup,
         cfg.self_agents.len(),
         cfg.opponents.len(),
         cfg.teams.len(),
+        match args.nash_eval {
+            Some(n) => format!("on(N={n})"),
+            None => "off".to_string(),
+        },
     );
     let run = ai_bench::run_bench(
         &cfg,
@@ -106,6 +120,7 @@ fn main() -> Result<()> {
         args.games_per_matchup,
         args.seed,
         args.threads,
+        args.nash_eval,
     )?;
     println!(
         "[ai-bench] 完成 {} 局（manifest engine_rev={}）",

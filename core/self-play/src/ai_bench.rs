@@ -18,8 +18,11 @@
 //!
 //! ## 报告
 //!
-//! JSON + Markdown 落 `docs/evals/ai-bench/`。除顶层 `generated_at` 外不含时间字段；
+//! JSON + Markdown 落 `docs/evals/ai-bench/`。除顶层 `generated_at` 与探针墙钟延迟
+//!（`mean_build_ms` / `max_build_ms`，见 [TIMESTAMP_KEYS]）外不含时间字段；
 //! `canonical_without_timestamps` 供 `--selftest` 逐字节比对与人工 diff。
+//! `nash_eval` 行：默认 `skipped_by_default`（不跑探针）；`--nash-eval [N]` 时内嵌
+//! ADR-087 保真度探针实测（MAE / 均衡 TV / 延迟），探针失败登记 `status=error`。
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -39,21 +42,25 @@ use battle_core::models::battle_skill_spec::BattleSkillSpec;
 use boundary_common::snapshot::{SnapPet, SnapSkill};
 
 use crate::convert;
-use crate::db::{Db, FormRow};
+use crate::db::{Db, FormRow, GameData};
 use crate::intent_engine_fixture::TemplateAgent;
 use crate::manifest;
+use crate::nash_eval::{self, NashEvalArgs, NashEvalOutcome};
 use crate::recorder::TurnRecorder;
 use crate::runner::{
     default_type_resolver, game_seed, run_game_guarded_opts, ArchetypeAgent, ProbeAgent,
     ScriptedOpts, SelfPlayAgent,
 };
-use crate::sampler::{SourcedSide, TeamSource};
+use crate::sampler::{SourcedSide, TeamSampler, TeamSource};
 
 /// 报告 schema 版本（变更报告字段形态时递增）。
 pub const SCHEMA: &str = "ai_bench/v1";
 
 /// 比对/去时间戳时剔除的字段名（仅顶层与嵌套中同名键；报告只有顶层
 /// `generated_at` 是时间字段，列表保留以兼容后续增量）。
+///
+/// `mean_build_ms` / `max_build_ms`：nash_eval 探针的墙钟延迟测量（实测值上报，
+/// 但同 seed 双跑不可能逐位相同）⇒ 进报告展示、不进 selftest 比对。
 pub const TIMESTAMP_KEYS: &[&str] = &[
     "generated_at",
     "generated_at_unix",
@@ -62,10 +69,37 @@ pub const TIMESTAMP_KEYS: &[&str] = &[
     "finished_at",
     "duration_ms",
     "wall_ms",
+    "mean_build_ms",
+    "max_build_ms",
 ];
 
 /// 镜像 sanity 宽容带（4 局小样本，RM-AI-007 验收口径）。
 pub const MIRROR_BAND: (f64, f64) = (0.35, 0.65);
+
+/// nash_eval 探针默认参数（与 `self-play --nash-eval` 的 CLI 缺省同源）：
+/// 每格 rollout 数 8、动作裁剪上限 4（探针快口径）、真值 = 8×短臂 K。
+pub const NASH_EVAL_ROLLOUTS_PER_CELL: u32 = 8;
+pub const NASH_EVAL_MAX_ACTIONS: usize = 4;
+/// `--selftest` 探针路径的采样局数（最小值：只验路径与可复现性）。
+pub const NASH_SELFTEST_POSITIONS: usize = 1;
+
+/// 报告 `nash_eval` 行（三态）：默认跳过 / 实测 / 探针失败显式登记。
+///
+/// 序列化形态：`{"status":"skipped_by_default", ...}` / `{"status":"measured","outcome":{...}}`
+/// / `{"status":"error","reason":...}`。探针失败不静默吞掉，也不拖垮 bench 其余结果。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum NashEvalRow {
+    /// 未传 `--nash-eval`（默认快速 bench 路径，保持既有耗时）。
+    SkippedByDefault { reason: String },
+    /// 已实测（`nash_eval::evaluate` 的结构化结果）。
+    Measured { outcome: NashEvalOutcome },
+    /// 探针失败：显式登记原因。
+    Error {
+        reason: String,
+        requested_positions: usize,
+    },
+}
 
 // ─────────────────────────── 池配置（JSON） ───────────────────────────
 
@@ -747,7 +781,46 @@ fn run_matchup(
     })
 }
 
+/// 跑纳什保真度探针（ADR-087 度量①）并对接 bench 报告。
+///
+/// 仅在 `--nash-eval` 开启时调用；局面来源与 `self-play --nash-eval` 同口径
+///（team_size=6 / skills=4；cache = 本 bench 固定队伍池，池空时 sampler 自身降级随机）。
+fn run_nash_probe(
+    positions: usize,
+    seed: u32,
+    rollout_turns: u32,
+    db: &Db,
+    bench_teams: &[SourcedSide],
+    pool: &HashMap<String, BattleSkillSpec>,
+) -> Result<NashEvalOutcome> {
+    let data = GameData::load(db).context("nash_eval 预载种子库失败")?;
+    let sampler = TeamSampler {
+        cache: bench_teams.to_vec(),
+        team_size: 6,
+        skills_per_pet: 4,
+        prior: None,
+    };
+    nash_eval::evaluate(
+        &NashEvalArgs {
+            positions,
+            rollouts_per_cell: NASH_EVAL_ROLLOUTS_PER_CELL,
+            rollout_turns,
+            max_actions: NASH_EVAL_MAX_ACTIONS,
+            gt_rollouts: None,
+            seed,
+            value_net: None,
+            provider: None,
+        },
+        &data,
+        &sampler,
+        pool,
+    )
+}
+
 /// 运行一次完整基准（无落盘；落盘由 [write_reports] 做）。
+///
+/// `nash_eval`：`None` = 默认关探针（快速 bench，报告写 `skipped_by_default`）；
+/// `Some(N)` = 采样 N 个中局局面跑保真度探针（见 [run_nash_probe]）。
 #[allow(clippy::too_many_arguments)]
 pub fn run_bench(
     cfg: &PoolConfig,
@@ -757,9 +830,13 @@ pub fn run_bench(
     games_per_matchup: usize,
     seed: u32,
     threads: usize,
+    nash_eval: Option<usize>,
 ) -> Result<BenchRun> {
     if games_per_matchup == 0 {
         bail!("games_per_matchup 必须 ≥1");
+    }
+    if nash_eval == Some(0) {
+        bail!("--nash-eval 的采样局数必须 ≥1（0 无意义；默认关请省略该参数）");
     }
     let effective_threads = if threads == 0 {
         std::thread::available_parallelism()
@@ -954,6 +1031,42 @@ pub fn run_bench(
         })
         .collect();
 
+    // 纳什保真度探针（RM-AI-007 降级项收口）：默认不跑；`--nash-eval N` 时
+    // 采样 N 个中局局面出实测值。失败以 status=error 显式登记，不拖垮矩阵结果。
+    let nash_eval_row = match nash_eval {
+        None => NashEvalRow::SkippedByDefault {
+            reason: "默认不跑纳什保真度探针（ADR-087 度量①需要中局局面采样 + 长 rollout 支付矩阵）；传 `--nash-eval [N]` 开启，N = 采样局数（省略时 8）。".to_string(),
+        },
+        Some(positions) => match run_nash_probe(
+            positions,
+            seed,
+            cfg.rollout_turns.unwrap_or(20),
+            &db,
+            &bench_teams,
+            &global_pool,
+        ) {
+            Ok(outcome) => {
+                println!(
+                    "[ai-bench] nash_eval 实测: positions={}/{} cells={} rollout TV={:.4} MAE={:.4} value_net_arm={}",
+                    outcome.positions_captured,
+                    outcome.positions_requested,
+                    outcome.rollout_arm.cells,
+                    outcome.rollout_arm.mean_tv_distance,
+                    outcome.rollout_arm.mae,
+                    if outcome.value_net_arm.is_some() { "measured" } else { "skipped" },
+                );
+                NashEvalRow::Measured { outcome }
+            }
+            Err(e) => {
+                eprintln!("[ai-bench] nash_eval 探针失败（报告登记 status=error）: {e:#}");
+                NashEvalRow::Error {
+                    reason: format!("{e:#}"),
+                    requested_positions: positions,
+                }
+            }
+        },
+    };
+
     let report = json!({
         "schema": SCHEMA,
         // 唯一时间字段（selftest / diff 时剔除）。
@@ -990,11 +1103,8 @@ pub fn run_bench(
         // 引擎异常局单列：整局样本丢弃（ADR-058）。
         "engine_errors": engine_error_rows,
         "tier_summary": tier_summary,
-        "nash_eval": {
-            "status": "not_integrated",
-            "reason": "V1 未接入 ADR-087 纳什保真度探针：探针需中局局面采样 + 长 rollout 支付矩阵，代价显著高于本基准的编排目标；按 RM-AI-007 口径先输出占位并显式登记，后续批次接入。",
-            "planned": "nash_eval::run_nash_eval（positions/rollouts 参数化）+ 均衡混合 TV 距离行",
-        },
+        // 纳什保真度探针（ADR-087 度量①）：默认 skipped_by_default / 开启时 measured / 失败 error。
+        "nash_eval": serde_json::to_value(&nash_eval_row).expect("nash_eval 行可序列化"),
         "sanity": sanity,
         "archetype_usage": archetype_usage.iter().map(|(k, v)| json!({
             "opponent": k,
@@ -1284,11 +1394,55 @@ fn render_markdown(report: &Value) -> String {
     s.push_str("\n> `last_world_simulation_counts` 见 JSON（当前单 world 退化，仅键 `0`）。\n\n");
 
     s.push_str("## nash_eval（评估器健康度）\n\n");
-    s.push_str(&format!(
-        "- status: `{}`\n- reason: {}\n\n",
-        report["nash_eval"]["status"].as_str().unwrap_or(""),
-        report["nash_eval"]["reason"].as_str().unwrap_or(""),
-    ));
+    let nash = &report["nash_eval"];
+    match nash["status"].as_str().unwrap_or("") {
+        "measured" => {
+            let o = &nash["outcome"];
+            let arm = &o["rollout_arm"];
+            s.push_str(&format!(
+                "- status: `measured`\n- 采样局面: `{}/{}`（目标回合 3..=20 均匀铺开，种子确定）\n- 每格 rollout 数: `{}` · 真值: `{}` 次/格 · 动作裁剪上限: `{}`\n- rollout 臂: cells `{}` · MAE `{:.4}` · max|Δ| `{:.4}` · 均衡 TV `{:.4}` · build_ms mean/max `{:.1}/{}`\n",
+                o["positions_captured"],
+                o["positions_requested"],
+                o["rollouts_per_cell"],
+                o["gt_rollouts_per_cell"],
+                o["nash_max_actions"],
+                arm["cells"],
+                arm["mae"].as_f64().unwrap_or(0.0),
+                arm["max_abs_diff"].as_f64().unwrap_or(0.0),
+                arm["mean_tv_distance"].as_f64().unwrap_or(0.0),
+                arm["mean_build_ms"].as_f64().unwrap_or(0.0),
+                arm["max_build_ms"],
+            ));
+            let vn = &o["value_net_arm"];
+            if vn.is_null() {
+                s.push_str("- value_net 臂: 未提供模型，跳过（本行只测 rollout 评估器）\n");
+            } else {
+                s.push_str(&format!(
+                    "- value_net 臂: cells `{}` · MAE `{:.4}` · max|Δ| `{:.4}` · 均衡 TV `{:.4}` · build_ms mean/max `{:.1}/{}`\n",
+                    vn["cells"],
+                    vn["mae"].as_f64().unwrap_or(0.0),
+                    vn["max_abs_diff"].as_f64().unwrap_or(0.0),
+                    vn["mean_tv_distance"].as_f64().unwrap_or(0.0),
+                    vn["mean_build_ms"].as_f64().unwrap_or(0.0),
+                    vn["max_build_ms"],
+                ));
+            }
+            s.push_str(&format!("- note: {}\n\n", o["note"].as_str().unwrap_or("")));
+        }
+        "error" => {
+            s.push_str(&format!(
+                "- status: `error`\n- 请求采样局数: `{}`\n- reason: {}\n\n",
+                nash["requested_positions"],
+                nash["reason"].as_str().unwrap_or(""),
+            ));
+        }
+        other => {
+            s.push_str(&format!(
+                "- status: `{other}`\n- reason: {}\n\n",
+                nash["reason"].as_str().unwrap_or(""),
+            ));
+        }
+    }
 
     s.push_str("## 镜像 sanity\n\n");
     let san = &report["sanity"];
@@ -1453,6 +1607,11 @@ pub fn canonical_without_timestamps(value: &Value) -> String {
 }
 
 /// `--selftest`：同 seed 双跑，去时间戳后逐字节一致；不一致返回 Err（CLI exit 非 0）。
+///
+/// 覆盖两条路径：
+/// - 默认路径（探针关）双跑，验既有 matrix/tier/sanity 等全量报告；
+/// - 探针路径（`--nash-eval` 开，N = [NASH_SELFTEST_POSITIONS] 最小值）双跑，
+///   验实测行同样确定性可复现（探针自身耗时由最小 N 压住）。
 pub fn self_test(
     cfg: &PoolConfig,
     config_bytes: &[u8],
@@ -1461,29 +1620,58 @@ pub fn self_test(
     games_per_matchup: usize,
     seed: u32,
 ) -> Result<()> {
+    let compare = |a: &BenchRun, b: &BenchRun, label: &str| -> Result<()> {
+        let ca = canonical_without_timestamps(&a.report);
+        let cb = canonical_without_timestamps(&b.report);
+        if ca != cb {
+            let pos = ca
+                .bytes()
+                .zip(cb.bytes())
+                .position(|(x, y)| x != y)
+                .unwrap_or(ca.len().min(cb.len()));
+            let lo = pos.saturating_sub(120);
+            let hi_a = (pos + 120).min(ca.len());
+            let hi_b = (pos + 120).min(cb.len());
+            let a_snip = String::from_utf8_lossy(&ca.as_bytes()[lo..hi_a]);
+            let b_snip = String::from_utf8_lossy(&cb.as_bytes()[lo..hi_b]);
+            bail!(
+                "selftest 失败（{label}）：同 seed 双跑报告（去时间戳）不一致（首个差异字节 {pos}）\n--- run A ---\n{a_snip}\n--- run B ---\n{b_snip}"
+            );
+        }
+        Ok(())
+    };
+
     // 双跑都用自动线程数：既验同 seed 复现，也验「种子与执行线程/完成顺序无关」（ADR-068）。
-    let a = run_bench(cfg, config_bytes, config_path, db_path, games_per_matchup, seed, 0)?;
-    let b = run_bench(cfg, config_bytes, config_path, db_path, games_per_matchup, seed, 0)?;
-    let ca = canonical_without_timestamps(&a.report);
-    let cb = canonical_without_timestamps(&b.report);
-    if ca != cb {
-        let pos = ca
-            .bytes()
-            .zip(cb.bytes())
-            .position(|(x, y)| x != y)
-            .unwrap_or(ca.len().min(cb.len()));
-        let lo = pos.saturating_sub(120);
-        let hi_a = (pos + 120).min(ca.len());
-        let hi_b = (pos + 120).min(cb.len());
-        let a_snip = String::from_utf8_lossy(&ca.as_bytes()[lo..hi_a]);
-        let b_snip = String::from_utf8_lossy(&cb.as_bytes()[lo..hi_b]);
-        bail!(
-            "selftest 失败：同 seed 双跑报告（去时间戳）不一致（首个差异字节 {pos}）\n--- run A ---\n{a_snip}\n--- run B ---\n{b_snip}"
-        );
-    }
+    let a = run_bench(cfg, config_bytes, config_path, db_path, games_per_matchup, seed, 0, None)?;
+    let b = run_bench(cfg, config_bytes, config_path, db_path, games_per_matchup, seed, 0, None)?;
+    compare(&a, &b, "默认路径（探针关）")?;
+
+    // 探针路径：最小 N，验 `--nash-eval` 报告行同样逐字节可复现。
+    let c = run_bench(
+        cfg,
+        config_bytes,
+        config_path,
+        db_path,
+        games_per_matchup,
+        seed,
+        0,
+        Some(NASH_SELFTEST_POSITIONS),
+    )?;
+    let d = run_bench(
+        cfg,
+        config_bytes,
+        config_path,
+        db_path,
+        games_per_matchup,
+        seed,
+        0,
+        Some(NASH_SELFTEST_POSITIONS),
+    )?;
+    compare(&c, &d, "探针路径（--nash-eval）")?;
+
     println!(
-        "[ai-bench] selftest OK：{} 局 × 2 次运行，去时间戳报告逐字节一致（seed={seed}, games/matchup={games_per_matchup}）",
-        a.total_games
+        "[ai-bench] selftest OK：{} 局 × 2 次运行（默认路径）+ 探针 N={} × 2 次运行（--nash-eval），去时间戳报告逐字节一致（seed={seed}, games/matchup={games_per_matchup}）",
+        a.total_games, NASH_SELFTEST_POSITIONS
     );
     Ok(())
 }
@@ -1491,6 +1679,7 @@ pub fn self_test(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::nash_eval::ArmMetrics;
 
     #[test]
     fn game_seed_is_stable_and_separated() {
@@ -1508,12 +1697,13 @@ mod tests {
             "schema": SCHEMA,
             "generated_at": 1,
             "matrix": [{"win_rate": 0.5, "started_at": "a"}],
-            "nested": {"duration_ms": 12, "x": [1, 2]},
+            "nested": {"duration_ms": 12, "mean_build_ms": 5, "x": [1, 2]},
         });
         let mut newer = base.clone();
         newer["generated_at"] = json!(999);
         newer["matrix"][0]["started_at"] = json!("b");
         newer["nested"]["duration_ms"] = json!(99);
+        newer["nested"]["mean_build_ms"] = json!(77);
         assert_eq!(
             canonical_without_timestamps(&base),
             canonical_without_timestamps(&newer)
@@ -1585,6 +1775,62 @@ mod tests {
         }"#;
         let err = PoolConfig::from_slice(raw.as_bytes()).unwrap_err().to_string();
         assert!(err.contains("解析失败"), "实际: {err}");
+    }
+
+    #[test]
+    fn nash_eval_row_roundtrips_three_states() {
+        let skipped = NashEvalRow::SkippedByDefault {
+            reason: "默认不跑".into(),
+        };
+        let error = NashEvalRow::Error {
+            reason: "boom".into(),
+            requested_positions: 4,
+        };
+        let measured = NashEvalRow::Measured {
+            outcome: NashEvalOutcome {
+                positions_requested: 2,
+                positions_captured: 2,
+                rollouts_per_cell: 8,
+                gt_rollouts_per_cell: 64,
+                nash_max_actions: 4,
+                value_net: None,
+                rollout_arm: ArmMetrics {
+                    positions: 2,
+                    cells: 8,
+                    mae: 0.125,
+                    max_abs_diff: 0.5,
+                    mean_tv_distance: 0.0625,
+                    mean_build_ms: 12.5,
+                    max_build_ms: 20,
+                },
+                value_net_arm: None,
+                note: "真值 = 64 次 rollout/格".into(),
+            },
+        };
+
+        for (row, status) in [
+            (&skipped, "skipped_by_default"),
+            (&measured, "measured"),
+            (&error, "error"),
+        ] {
+            let v = serde_json::to_value(row).expect("nash_eval 行可序列化");
+            assert_eq!(v["status"], json!(status), "状态标签必须显式可判");
+            let back: NashEvalRow =
+                serde_json::from_value(v).expect("三态报告行均可反序列化");
+            assert_eq!(&back, row, "序列化 → 解析必须无损");
+        }
+
+        // 实测行必须带可判读的实测数值（TV / 格子数 / 延迟）。
+        let v = serde_json::to_value(&measured).expect("measured 行可序列化");
+        assert_eq!(v["outcome"]["rollout_arm"]["mean_tv_distance"], json!(0.0625));
+        assert_eq!(v["outcome"]["rollout_arm"]["cells"], json!(8));
+        assert_eq!(v["outcome"]["rollout_arm"]["mean_build_ms"], json!(12.5));
+        assert_eq!(v["outcome"]["value_net_arm"], Value::Null);
+
+        // 失败态显式登记原因与请求局数（不静默吞掉）。
+        let v = serde_json::to_value(&error).expect("error 行可序列化");
+        assert_eq!(v["reason"], json!("boom"));
+        assert_eq!(v["requested_positions"], json!(4));
     }
 
     #[test]
