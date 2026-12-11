@@ -13,7 +13,7 @@
 
 import type { TagSuggestResponse } from '../api/dexTags';
 
-/** 标签来源（服务端 DexTag.source；未知来源按其他段兜底）。 */
+/** 标签来源（服务端 DexTag.source；仅用于合并优先级，不再展示）。 */
 export interface DexTagLike {
   id: string;
   name: string;
@@ -24,41 +24,23 @@ export interface DexTagLike {
   vocab_version?: number | null;
 }
 
-/** source 段的展示顺序（固定，不随服务端返回顺序抖动）。 */
-export const DEX_TAG_SOURCE_ORDER = ['auto', 'derived', 'community'] as const;
-
-/** 段内按 id 去重（保留首条；同源重复是数据异常，不合并置信度/支持数，避免编造）。 */
-export function dedupeTagsById<T extends DexTagLike>(tags: T[]): T[] {
-  const seen = new Set<string>();
-  const out: T[] = [];
-  for (const tag of tags) {
-    if (seen.has(tag.id)) continue;
-    seen.add(tag.id);
-    out.push(tag);
-  }
-  return out;
-}
-
 /**
- * 按 source 分段（段内去重；跨段同一 id 各自保留）。
+ * 扁平化标签：**同 id 只保留一条**（2026-12-12 用户反馈：标签用于简化呈现，
+ * 不再展示来源分组；同 id 跨来源重复时优先保留社区条目，其次 auto，最后 derived）。
  *
- * 返回只含非空段，顺序 = auto → derived → community → 其他来源（字典序）。
+ * 注意：服务端 `tags[]` 仍按来源并存（S2 有意，不改变契约）；这里是**展示层**收敛。
  */
-export function groupTagsBySource<T extends DexTagLike>(
-  tags: T[],
-): Array<{ source: string; tags: T[] }> {
-  const buckets = new Map<string, T[]>();
+const SOURCE_PRIORITY: Record<string, number> = { community: 3, auto: 2, derived: 1 };
+
+export function flattenTags<T extends DexTagLike>(tags: T[]): T[] {
+  const byId = new Map<string, T>();
   for (const tag of tags) {
-    const key = tag.source || 'unknown';
-    const list = buckets.get(key);
-    if (list) list.push(tag);
-    else buckets.set(key, [tag]);
+    const prev = byId.get(tag.id);
+    const prevPriority = prev ? (SOURCE_PRIORITY[prev.source] ?? 0) : -1;
+    const nextPriority = SOURCE_PRIORITY[tag.source] ?? 0;
+    if (!prev || nextPriority > prevPriority) byId.set(tag.id, tag);
   }
-  const known: string[] = [...DEX_TAG_SOURCE_ORDER];
-  const others = [...buckets.keys()].filter((s) => !known.includes(s)).sort();
-  return [...known, ...others]
-    .filter((s) => (buckets.get(s)?.length ?? 0) > 0)
-    .map((source) => ({ source, tags: dedupeTagsById(buckets.get(source) ?? []) }));
+  return [...byId.values()];
 }
 
 /** 宠物评论/标签目标键：familyId 优先，空则 pokedexNo 兜底（沿用既有评论区口径）。 */

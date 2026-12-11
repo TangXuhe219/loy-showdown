@@ -20,7 +20,7 @@ import { TrackEvents } from '../analytics/trackEvents.generated';
 
 import { useTranslation } from 'react-i18next';
 import { Link, useParams, useNavigate } from 'react-router-dom';
-import { colors, spacing, typography, Skeleton, TermRichText, getTypeColor, SkillIcon, HarmonyCard, typeColorMap, battleState, borderRadius } from '@loyshowdown/shared-ui';
+import { colors, spacing, typography, Skeleton, TermRichText, getTypeColor, SkillIcon, typeColorMap, battleState, borderRadius } from '@loyshowdown/shared-ui';
 import { loadSkillCatalog, categoryLabels, skillIconUrl, type SkillEntry } from '../data/skillCatalog';
 import {
   loadPetCatalog,
@@ -648,15 +648,12 @@ export default function SkillDetailPage() {
         <SkillLearnersSection skillId={skill.id} />
       </div>
 
-      {/* 5. 评论引用卡（ADR-463 D2：详情页改为引用卡入口，全量列表在完整评论页） */}
+      {/* 5. 引用卡（ADR-463 D2：直接替代原评论入口，不套「评论」标题；全量列表在完整评论页） */}
       <div style={{ height: 1, background: colors.border, margin: '20px 0 16px' }} />
       <div data-testid="skill_comments">
-        <HarmonyCard>
-          <div style={{ ...typography.body, fontWeight: 600, color: colors.text, marginBottom: spacing.md }}>{t('pet_detail_comments')}</div>
-          {/* targetId 契约 = 标签 chips 同源（skillUid 优先，gameSkillId 兜底）；
-              与 pet= familyId 口径同理用稳定键，防跨端/跨数据版本串评论区 */}
-          <DexQuoteCard targetType="skill" targetId={dexTargetId} />
-        </HarmonyCard>
+        {/* targetId 契约 = 标签 chips 同源（skillUid 优先，gameSkillId 兜底）；
+            与 pet= familyId 口径同理用稳定键，防跨端/跨数据版本串评论区 */}
+        <DexQuoteCard targetType="skill" targetId={dexTargetId} />
       </div>
     </div>
   );

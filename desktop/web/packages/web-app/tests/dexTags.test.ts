@@ -20,7 +20,7 @@ import path from 'node:path';
 
 import {
   filterVocabAutocomplete,
-  groupTagsBySource,
+  flattenTags,
   petTargetId,
   quoteDisplayState,
   resolveRepFamilyTargetId,
@@ -34,32 +34,30 @@ function tag(id: string, source: string, name = id) {
   return { id, name, facet: 'role', source, confidence: null, support: null, vocab_version: 1 };
 }
 
-test('source 分段：跨段同一 id 保留两条，段内按 id 去重，顺序 auto→derived→community', () => {
-  const groups = groupTagsBySource([
-    tag('heal', 'community', '治疗'),
+test('扁平标签：同 id 只保留一条，优先社区 > auto > derived；保持首次出现顺序', () => {
+  const flat = flattenTags([
     tag('heal', 'auto', '治疗'),
-    tag('heal', 'auto', '治疗'), // 同源重复 → 段内去重
+    tag('heal', 'community', '治疗'),
+    tag('heal', 'derived', '治疗'),
     tag('tank', 'community', '坦克'),
     tag('weird', 'other', '其他'),
   ]);
   assert.deepEqual(
-    groups.map((g) => [g.source, g.tags.map((t) => t.id)]),
+    flat.map((t) => [t.id, t.source]),
     [
-      ['auto', ['heal']],
-      ['community', ['heal', 'tank']],
-      ['other', ['weird']],
+      ['heal', 'community'],
+      ['tank', 'community'],
+      ['weird', 'other'],
     ],
-    'auto 与 community 的 heal 各自保留（不按 id 跨段去重）',
+    '同 id 合并为一条（社区优先），不同 id 保留原始顺序',
   );
 });
 
-test('source 分段：空数组 → 空段；未知来源按字典序追加在已知来源之后', () => {
-  assert.deepEqual(groupTagsBySource([]), []);
-  const groups = groupTagsBySource([tag('a', 'zzz'), tag('b', 'aaa'), tag('c', 'community')]);
-  assert.deepEqual(
-    groups.map((g) => g.source),
-    ['community', 'aaa', 'zzz'],
-  );
+test('扁平标签：空数组 → 空；无社区时 auto 优先于 derived', () => {
+  assert.deepEqual(flattenTags([]), []);
+  const flat = flattenTags([tag('x', 'derived'), tag('x', 'auto')]);
+  assert.equal(flat.length, 1);
+  assert.equal(flat[0].source, 'auto');
 });
 
 test('引用卡状态：空 / hidden / 单条 / 多条（服务端已选一条）', () => {

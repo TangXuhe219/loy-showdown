@@ -740,10 +740,6 @@ function ProfileTab({
                 </div>
               </div>
             )}
-            {/* ADR-463 S3：标签 chips（家族社区标签 + 家族各形态特性标签分组），置于特性区块下 */}
-            <div style={{ marginTop: spacing.md }}>
-              <DexTagChips targetType="pet" targetId={dexTargetId} showTraitGroups compact />
-            </div>
           </div>
           {/* 右栏：雷达图（种族值 ⇄ 评级可切换，ADR-111）+ 克制关系 */}
           <div style={{ flex: '1 1 280px', minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
@@ -902,6 +898,22 @@ function ProfileTab({
         </div>
       )}
 
+      {/* ADR-463 S3（2026-12-12 用户反馈）：引用卡与标签移到基础资料卡下方、进化链上方，居中 */}
+      <div
+        style={{
+          maxWidth: 760,
+          margin: '0 auto',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: spacing.md,
+          marginBottom: spacing.lg,
+        }}
+      >
+        <DexTagChips targetType="pet" targetId={dexTargetId} showTraitGroups />
+        {/* 引用卡直接替代原评论入口：不套「评论」标题（2026-12-12 用户反馈） */}
+        <DexQuoteCard targetType="pet" targetId={dexTargetId} />
+      </div>
+
       {/* 进化链（D4 重写：家族级森林 + 单线路径 + 条件列表 + 树形弹窗 + deep-link） */}
       <EvolutionChain family={family} catalog={catalog} currentFormId={form.formId} />
 
@@ -911,12 +923,8 @@ function ProfileTab({
       {/* 版本调整（ADR-056：技能条目按学习面分散 + 精灵级汇总/形态备注；无条目整块不渲染） */}
       <PetVersionAdjustmentsSection family={family} />
 
-      {/* 广告 + 评论引用卡（ADR-463 D2：详情页不再内嵌全量评论，引用卡进完整评论页） */}
+      {/* 广告（评论引用卡已移至基础资料卡下方、进化链上方） */}
       <AdCard />
-      <SectionCard title={t('pet_detail_comments')}>
-        {/* targetId 与标签 chips 同源（dexTargetId）：家族级共享评论区，跨形态/跨端互通 */}
-        <DexQuoteCard targetType="pet" targetId={dexTargetId} />
-      </SectionCard>
     </div>
   );
 }
