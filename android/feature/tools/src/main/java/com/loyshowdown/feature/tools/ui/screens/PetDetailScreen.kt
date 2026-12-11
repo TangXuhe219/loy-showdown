@@ -110,6 +110,7 @@ import com.loyshowdown.core.ui.theme.LoyThemeColors
 import com.loyshowdown.core.ui.theme.Tokens
 import com.loyshowdown.core.data.constants.PetAssetMap
 import com.loyshowdown.core.ui.components.HarmonyTopBar
+import com.loyshowdown.core.ui.components.WebContentEntryCard
 import com.loyshowdown.core.ui.components.loyCardShadow
 import com.loyshowdown.feature.tools.R
 import com.loyshowdown.feature.tools.viewmodel.BattleDataSource
@@ -153,6 +154,11 @@ fun PetDetailScreen(
     // ADR-286 D2：与图鉴列表共享立绘（深链直达不传 → 普通布局）。
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    /**
+     * 打开薄壳 Web 内容页（ADR-463 S4：图鉴标签 / 引用卡 / 完整评论均在 `web-app`，
+     * Android 不另写一份 Compose UI，ADR-385 §6.8）。null = 不渲染入口（预览/测试）。
+     */
+    onOpenWebPage: ((String) -> Unit)? = null,
 ) {
     val viewModel: PetDetailViewModel = hiltViewModel()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -443,6 +449,7 @@ fun PetDetailScreen(
                                     "&form=${android.net.Uri.encode(pet?.formName.orEmpty())}",
                             )
                         },
+                        onOpenWebPage = onOpenWebPage,
                     )
                     1 -> SkillsTab(
                         pet = uiState.pet!!,
@@ -854,8 +861,20 @@ private fun ProfileTab(
     patchFormNames: Set<String> = emptySet(),
     /** 版本调整区块命中键：当前形态技能名集合（规则①技能分散，形态级粒度）。 */
     patchSkillNames: Set<String> = emptySet(),
+    /** 打开薄壳 Web 内容页（标签/引用/完整评论；null = 不渲染入口）。 */
+    onOpenWebPage: ((String) -> Unit)? = null,
 ) {
     val primaryColor = LoyThemeColors.Primary
+
+    // ADR-463 S4：标签 / 引用卡 / 完整评论的 Web 单源页面（ADR-385 §6.8）。
+    // Web 路由 /pets/{familyId}?form={formId}：familyId 形如 family_1 → 1；
+    // formId 与 pet_forms.id 同一数值空间（pets.json forms[].id）。
+    // 映射失败 = null → 不渲染入口（不猜 ID，避免打开错形态）。
+    val webPetPath = remember(pet.familyId, pet.id) {
+        pet.familyId.removePrefix("family_").toIntOrNull()?.let { family ->
+            "/pets/$family" + (pet.id.toIntOrNull()?.let { "?form=$it" } ?: "")
+        }
+    }
 
     // 有效种族值视角（局部状态，点击循环切换 5 视角，对齐 Flutter SpriteInfoCard _profile）。
     var statsProfile by remember { mutableStateOf(EffectiveStatsProfile.Default) }
@@ -1855,6 +1874,18 @@ private fun ProfileTab(
 
             // ── 图鉴评论区（对齐 Flutter DexCommentSectionWidget，ADR-024；基本信息之后、页面底部） ──
             Spacer(Modifier.height(Tokens.Spacing.Lg))
+            // ADR-463 S4：标签 / 引用卡 / 完整评论走 Web 单源页（ADR-385 §6.8），
+            // 原生页只放入口，不另写一份 Compose 标签/引用 UI。
+            if (onOpenWebPage != null && webPetPath != null) {
+                Column(modifier = Modifier.padding(horizontal = Tokens.Spacing.Md)) {
+                    WebContentEntryCard(
+                        title = stringResource(R.string.dex_web_entry_title),
+                        subtitle = stringResource(R.string.dex_web_entry_subtitle),
+                        onClick = { onOpenWebPage(webPetPath) },
+                    )
+                }
+                Spacer(Modifier.height(Tokens.Spacing.Sm))
+            }
             Column(modifier = Modifier.padding(horizontal = Tokens.Spacing.Md)) {
                 DetailSectionTitle(
                     title = stringResource(R.string.pet_detail_comments, dexComments.size),

@@ -436,4 +436,8 @@
 
     <string name="skill_score_help_constants_base">Constants in the model-fit formula (explained)</string>
     <string name="skill_score_help_constants_correction">Constants used by community correction</string>
+
+    <!-- ADR-463 S4: dex tags / top quote / full comments entry (web single source, ADR-385 §6.8) -->
+    <string name="dex_web_entry_title">Tags &amp; top quotes</string>
+    <string name="dex_web_entry_subtitle">Open the web version for tags, top quotes and all comments</string>
 </resources>

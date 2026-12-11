@@ -51,6 +51,7 @@ import com.loyshowdown.feature.social.ui.screens.ArticleDetailScreen
 import com.loyshowdown.feature.battleui.BattleListScreen
 import com.loyshowdown.feature.tools.ui.screens.EvaluationScreen
 import com.loyshowdown.app.ui.screens.LeaderboardScreen
+import com.loyshowdown.app.web.WebShellActivity
 import com.loyshowdown.feature.social.ui.screens.ArticleEditorScreen
 import com.loyshowdown.feature.social.ui.screens.ArticleZoneScreen
 import com.loyshowdown.feature.battleui.BattleScreen
@@ -521,11 +522,18 @@ internal fun LoyShowdownApp(
                         popExitTransition = { fadeOut(tween(150)) },
                     ) { backStackEntry ->
                         val petId = backStackEntry.arguments?.getString("petId") ?: ""
+                        val webShellContext = LocalContext.current
                         PetDetailScreen(
                             petId = petId,
                             navController = navController,
                             sharedTransitionScope = sharedScope,
                             animatedVisibilityScope = this,
+                            // ADR-463 S4：标签/引用/完整评论走 Web 单源页（ADR-385 §6.8）。
+                            onOpenWebPage = { path ->
+                                webShellContext.startActivity(
+                                    WebShellActivity.createBundledIntent(webShellContext, path),
+                                )
+                            },
                         )
                     }
                     // P1-7：阵容拆分配置详情（精灵详情「配置」Tab 阵容拆分分区跳入）。
@@ -896,9 +904,16 @@ internal fun LoyShowdownApp(
                         arguments = listOf(navArgument("skillId") { type = NavType.IntType }),
                     ) { backStackEntry ->
                         val skillId = backStackEntry.arguments?.getInt("skillId") ?: 0
+                        val webShellContext = LocalContext.current
                         SkillDetailScreen(
                             skillId = skillId,
                             navController = navController,
+                            // ADR-463 S4：标签/引用/完整评论走 Web 单源页（ADR-385 §6.8）。
+                            onOpenWebPage = { path ->
+                                webShellContext.startActivity(
+                                    WebShellActivity.createBundledIntent(webShellContext, path),
+                                )
+                            },
                         )
                     }
 

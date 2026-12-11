@@ -84,6 +84,7 @@ import com.loyshowdown.core.ui.components.SkillIcon
 import com.loyshowdown.core.ui.components.TermRichText
 import com.loyshowdown.core.ui.components.TermTransmissionAction
 import com.loyshowdown.core.ui.components.TypeIcon
+import com.loyshowdown.core.ui.components.WebContentEntryCard
 import com.loyshowdown.core.ui.components.loyCardShadow
 import com.loyshowdown.core.ui.navigation.TransmissionSourcePages
 import com.loyshowdown.core.ui.navigation.transmissionRoute
@@ -125,6 +126,11 @@ import com.loyshowdown.feature.tools.ui.components.SkillFeedbackSpontaneousDialo
 fun SkillDetailScreen(
     skillId: Int,
     navController: NavController,
+    /**
+     * 打开薄壳 Web 内容页（ADR-463 S4：技能标签 / 引用卡 / 完整评论在 `web-app`，
+     * Android 不另写一份 Compose UI，ADR-385 §6.8）。null = 不渲染入口（预览/测试）。
+     */
+    onOpenWebPage: ((String) -> Unit)? = null,
 ) {
     val viewModel: SkillDetailViewModel = hiltViewModel()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -325,6 +331,16 @@ fun SkillDetailScreen(
                                 .padding(horizontal = Tokens.Spacing.Md),
                         ) {
                             Spacer(Modifier.height(Tokens.Spacing.Sm))
+                            // ADR-463 S4：技能标签 / 引用卡 / 完整评论走 Web 单源页
+                            //（ADR-385 §6.8），原生页只放入口，不另写一份 Compose UI。
+                            if (onOpenWebPage != null) {
+                                WebContentEntryCard(
+                                    title = stringResource(R.string.dex_web_entry_title),
+                                    subtitle = stringResource(R.string.dex_web_entry_subtitle),
+                                    onClick = { onOpenWebPage("/skills/$skillId") },
+                                )
+                                Spacer(Modifier.height(Tokens.Spacing.Sm))
+                            }
                             SectionTitle(title = "评论（${dexUiState.comments.size}）")
                             Spacer(Modifier.height(Tokens.Spacing.Sm))
                             DexCommentSectionHost(

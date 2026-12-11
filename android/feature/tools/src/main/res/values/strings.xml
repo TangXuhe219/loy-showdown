@@ -814,4 +814,8 @@
 
     <string name="skill_score_help_constants_base">合模分公式里的常数（逐项含义）</string>
     <string name="skill_score_help_constants_correction">社区校正用的常数</string>
+
+    <!-- ADR-463 S4：图鉴标签/引用卡/完整评论入口（Web 单源页，ADR-385 §6.8） -->
+    <string name="dex_web_entry_title">标签与热门引用</string>
+    <string name="dex_web_entry_subtitle">在网页版查看标签、热门引用和完整评论</string>
 </resources>
