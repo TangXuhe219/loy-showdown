@@ -19,10 +19,12 @@ pub mod generator;
 pub mod ledger;
 pub mod primitive;
 pub mod shadow;
+pub mod skeleton;
 
 pub use belief::{
     grouped_ln_factorial, mask_key, masked_pi, masked_pi_phase, multinomial_log_lik,
-    observed_action_log_lik, BeliefState, Hypothesis, HypothesisInstantiation, ObservedAction,
+    observed_action_log_lik, BeliefState, GamescriptMeta, Hypothesis, HypothesisInstantiation,
+    ObservedAction,
 };
 pub use bucket::{
     action_bucket, observed_distribution, ActionBucket, SkillBucketTable, BUCKET_COUNT,
@@ -30,8 +32,9 @@ pub use bucket::{
 pub use executor::{argmax_bucket, ExecutorParams};
 pub use gate::{calibrate_from_samples, logsumexp, marginal_stat, plug_in_stat, RGateParams, StatKind};
 pub use generator::{
-    executability_factor, generate, generate_with_plans, template_candidates, template_target_weights,
-    GenerationReport, GeneratorConfig, PlanSeed,
+    executability_factor, generate, generate_with_plans, generate_with_skeletons,
+    template_candidates, template_target_weights, GenerationReport, GeneratorConfig, PlanSeed,
+    GENERATOR_VERSION,
 };
 pub use ledger::{BeliefEvent, BeliefLedger, BeliefSnapshot, PruneEvidence};
 pub use shadow::{
@@ -41,4 +44,10 @@ pub use shadow::{
 pub use primitive::{
     default_sequences, PhasePrimitive, PhaseSegment, TemplateKind, TemplateVariant, PHASE_COUNT,
     REFILL_BASE, TEMPLATE_COUNT,
+};
+pub use skeleton::{
+    cold_start_seeds, cold_start_seeds_inner, phase_from_code, project_steps, template_from_code,
+    AuthoredAction, AuthoredSkeleton, AuthoredStep, GamescriptLibraryTable, LibraryEntry,
+    LibraryVariant, MinedLibrary, MinedStep, OpponentSlot, ProjectionError, SkeletonSeed,
+    StepAction, StepActionRef, StepMember,
 };

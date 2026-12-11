@@ -32,6 +32,20 @@ pub struct HypothesisInstantiation {
     pub switch_at_segment: Option<usize>,
 }
 
+/// 骨架假设的语义溯源（ADR-466 D6/D7：goal 序列 + 指纹 + 源与词表版本）。
+///
+/// None（默认）= 纯模板/复合候选（非语义假设）；Some = 生成器经
+/// `generate_with_skeletons` 注入的 gamescript 语义假设。语义是信念非真值
+/// （L1-020）：meta 只作溯源与标注，不进任何真值链。
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct GamescriptMeta {
+    pub label: String,
+    pub goal_seq: String,
+    pub fingerprint: Vec<i64>,
+    pub provenance: String,
+    pub vocab_version: String,
+}
+
 /// 一条剧本假设（实例层）。
 #[derive(Debug, Clone)]
 pub struct Hypothesis {
@@ -52,6 +66,8 @@ pub struct Hypothesis {
     pub cum_log_l: f64,
     /// 实例化参数（求解器产物；P0 起由 self-play 适配器注入）。
     pub instantiation: HypothesisInstantiation,
+    /// gamescript 语义溯源（ADR-466 S3；None = 非骨架假设，new/from_template 默认 None）。
+    pub gamescript: Option<GamescriptMeta>,
 }
 
 impl Hypothesis {
@@ -74,12 +90,19 @@ impl Hypothesis {
             alive: true,
             cum_log_l: 0.0,
             instantiation: HypothesisInstantiation::default(),
+            gamescript: None,
         }
     }
 
     /// 注入求解器实例化参数（首发/换人序/评分）。
     pub fn with_instantiation(mut self, inst: HypothesisInstantiation) -> Self {
         self.instantiation = inst;
+        self
+    }
+
+    /// 注入 gamescript 语义溯源（骨架假设专用；生成器 E-1 注入路径）。
+    pub fn with_gamescript(mut self, meta: GamescriptMeta) -> Self {
+        self.gamescript = Some(meta);
         self
     }
 

@@ -676,7 +676,74 @@ def check_identity_replay() -> Check:
                  f"存在跨侧/未解析死亡（退出码 {code}）：{tail}", str(log))
 
 
+def check_gs3_eval() -> Check:
+    """V-AI-GS3（ADR-466 S3）：标注局信念侧评估确定性复跑。
+
+    判定 = committed JSONL（docs/evals/gamescript/ 三臂）经 gamescript_belief_eval
+    复跑，逐臂 games / top1_hist_window / 跳过计数 / 窗口后验权重与 committed
+    belief_eval.json 逐字段一致（浮点容差 1e-9）。输入缺失 ⇒ UNVERIFIED（不猜）。
+    """
+    committed_path = REPO / "docs/evals/gamescript/belief_eval.json"
+    jsonl_dir = REPO / "docs/evals/gamescript"
+    if not committed_path.exists():
+        return Check("GS3-EVAL", "标注局信念评估确定性复跑（ADR-466 S3）", UNVERIFIED,
+                     "committed 报告缺失（docs/evals/gamescript/belief_eval.json）；不猜")
+    needed = [jsonl_dir / f"games_{a}.jsonl" for a in ("skeleton", "rule", "archetype_t1")]
+    missing = [str(p) for p in needed if not p.exists()]
+    if missing:
+        return Check("GS3-EVAL", "标注局信念评估确定性复跑（ADR-466 S3）", UNVERIFIED,
+                     f"标注局 JSONL 缺失：{missing}；不猜")
+    out_dir = EVIDENCE_DIR / "gs3_eval_replay"
+    code, log, tail = _run(
+        ["cargo", "run", "--manifest-path", "core/Cargo.toml", "-p", "self-play",
+         "--bin", "gamescript_belief_eval", "--",
+         "--jsonl-dir", "docs/evals/gamescript",
+         "--out", str(out_dir / "belief_eval.json")],
+        REPO, "gs3-belief-eval", timeout=1200,
+    )
+    if code != 0:
+        return Check("GS3-EVAL", "标注局信念评估确定性复跑（ADR-466 S3）", FAIL,
+                     f"复跑失败（退出码 {code}）：{tail}", str(log))
+    try:
+        committed = json.loads(committed_path.read_text(encoding="utf-8"))
+        replayed = json.loads((out_dir / "belief_eval.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return Check("GS3-EVAL", "标注局信念评估确定性复跑（ADR-466 S3）", UNVERIFIED,
+                     f"报告读取/解析失败：{exc}", str(log))
+
+    def _close(a, b, tol=1e-9):
+        if isinstance(a, float) or isinstance(b, float):
+            try:
+                return abs(float(a) - float(b)) <= tol
+            except (TypeError, ValueError):
+                return False
+        return a == b
+
+    diffs: list[str] = []
+    for arm in ("skeleton", "rule", "archetype_t1"):
+        c_arm, r_arm = committed.get("arms", {}).get(arm), replayed.get("arms", {}).get(arm)
+        if c_arm is None or r_arm is None:
+            diffs.append(f"{arm}: 臂级结果缺失")
+            continue
+        for key in ("games", "skipped_fingerprint_incomplete", "skipped_no_seeds",
+                    "skipped_true_missing", "short_window_games", "top1_hist_window"):
+            if not _close(c_arm.get(key), r_arm.get(key)):
+                diffs.append(f"{arm}.{key}: committed={c_arm.get(key)} replayed={r_arm.get(key)}")
+        c_w = [v.get("true_weight_at_window") for v in c_arm.get("verdicts", [])]
+        r_w = [v.get("true_weight_at_window") for v in r_arm.get("verdicts", [])]
+        if len(c_w) != len(r_w) or any(not _close(x, y) for x, y in zip(c_w, r_w)):
+            diffs.append(f"{arm}.true_weight_at_window: 复跑不一致")
+    if diffs:
+        return Check("GS3-EVAL", "标注局信念评估确定性复跑（ADR-466 S3）", FAIL,
+                     "复跑与 committed 报告不一致：" + "；".join(diffs[:5]), str(log))
+    skel = committed.get("arms", {}).get("skeleton", {})
+    return Check("GS3-EVAL", "标注局信念评估确定性复跑（ADR-466 S3）", PASS,
+                 f"三臂逐字段一致；skeleton 臂窗口 top-1 分布 {skel.get('top1_hist_window')}",
+                 str(log))
+
+
 CHECKS = [
+    ("GS3-EVAL", check_gs3_eval),
     ("REPLAY-PANEL", check_panel_replay),
     ("TRUTH-CHANNEL", check_truth_channel),
     ("STARTER-TRUTH", check_starter_truth),
