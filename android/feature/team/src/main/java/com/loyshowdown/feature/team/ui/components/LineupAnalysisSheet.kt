@@ -1,5 +1,6 @@
 package com.loyshowdown.feature.team.ui.components
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -29,6 +30,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -38,8 +40,10 @@ import androidx.compose.ui.window.DialogProperties
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.loyshowdown.core.ui.components.PetHeadImage
+import com.loyshowdown.core.ui.components.RadarChart
 import com.loyshowdown.core.ui.theme.Tokens
 import com.loyshowdown.feature.team.viewmodel.TeamEditViewModel
+import kotlin.math.roundToInt
 
 private val CATEGORY_ORDER = listOf("pet_swap", "nature", "iv", "bloodline", "skill")
 private val CATEGORY_LABEL = mapOf(
@@ -154,6 +158,7 @@ fun LineupAnalysisSheet(
                         verticalArrangement = Arrangement.spacedBy(Tokens.Spacing.Md),
                     ) {
                         item { SummaryBlock(analysis) }
+                        item { TeamShapeBlock(analysis) }
                         item { AiReportBlock(state, onAskAi, onApplyAiPick) }
                         item { PackageBlock(analysis) }
                         item { TacticalBlock(analysis) }
@@ -330,6 +335,105 @@ private fun SummaryBlock(analysis: JsonObject) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun TeamShapeBlock(analysis: JsonObject) {
+    val shape = parseTeamShape(analysis) ?: return
+    val values = shape.axes.map { it.value.toFloat() }
+    val labels = shape.axes.map { it.label }
+    val displayValues = values.map { "${(it * 100).roundToInt()}%" }
+    ReportSection("队伍画像") {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            QuadrantMap(x = shape.x, y = shape.y)
+            Spacer(Modifier.height(Tokens.Spacing.Sm))
+            RadarChart(
+                values = values,
+                labels = labels,
+                modifier = Modifier.size(240.dp),
+                displayValues = displayValues,
+            )
+            Text(
+                "绝对刻度 0~1 · 非 meta 百分位",
+                style = MaterialTheme.typography.labelSmall,
+                color = Tokens.Colors.TextTertiary,
+            )
+        }
+        Spacer(Modifier.height(Tokens.Spacing.Sm))
+        shape.axes.forEachIndexed { i, axis ->
+            val evidence = axis.evidence.joinToString("；")
+            Text(
+                buildString {
+                    append(labels[i])
+                    append(' ')
+                    append((values[i] * 100).roundToInt())
+                    append('%')
+                    if (evidence.isNotBlank()) {
+                        append(" · ")
+                        append(evidence)
+                    }
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = Tokens.Colors.TextSecondary,
+            )
+        }
+        Spacer(Modifier.height(Tokens.Spacing.Xs))
+        Text(
+            "画像描述构筑意图，不是胜率预测；六轴不正交，面积不代表强度。",
+            style = MaterialTheme.typography.labelSmall,
+            color = Tokens.Colors.TextTertiary,
+        )
+    }
+}
+
+@Composable
+private fun QuadrantMap(x: Double, y: Double) {
+    val cx = x.coerceIn(0.0, 1.0).toFloat()
+    val cy = y.coerceIn(0.0, 1.0).toFloat()
+    Box(
+        modifier = Modifier
+            .size(180.dp)
+            .border(1.dp, Tokens.Colors.Divider, RoundedCornerShape(Tokens.Radius.Md)),
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val pad = size.minDimension * 0.04f
+            val w = size.width - pad * 2
+            val h = size.height - pad * 2
+            val midX = pad + w / 2
+            val midY = pad + h / 2
+            drawLine(Tokens.Colors.Divider, Offset(midX, pad), Offset(midX, pad + h), strokeWidth = 1f)
+            drawLine(Tokens.Colors.Divider, Offset(pad, midY), Offset(pad + w, midY), strokeWidth = 1f)
+            drawCircle(
+                color = Tokens.Colors.Primary,
+                radius = 5.dp.toPx(),
+                center = Offset(pad + w * cx, pad + h * (1f - cy)),
+            )
+        }
+        Text(
+            "被动·快",
+            modifier = Modifier.align(Alignment.TopStart).padding(Tokens.Spacing.Xs),
+            style = MaterialTheme.typography.labelSmall,
+            color = Tokens.Colors.TextTertiary,
+        )
+        Text(
+            "主动·快",
+            modifier = Modifier.align(Alignment.TopEnd).padding(Tokens.Spacing.Xs),
+            style = MaterialTheme.typography.labelSmall,
+            color = Tokens.Colors.TextTertiary,
+        )
+        Text(
+            "被动·慢",
+            modifier = Modifier.align(Alignment.BottomStart).padding(Tokens.Spacing.Xs),
+            style = MaterialTheme.typography.labelSmall,
+            color = Tokens.Colors.TextTertiary,
+        )
+        Text(
+            "主动·慢",
+            modifier = Modifier.align(Alignment.BottomEnd).padding(Tokens.Spacing.Xs),
+            style = MaterialTheme.typography.labelSmall,
+            color = Tokens.Colors.TextTertiary,
+        )
     }
 }
 

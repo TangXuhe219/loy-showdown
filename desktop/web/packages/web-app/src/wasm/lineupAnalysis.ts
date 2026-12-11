@@ -89,6 +89,31 @@ export interface ArchetypeVerdict {
   secondary?: ArchetypeScore;
 }
 
+/** 队伍画像（ADR-465）：二维坐标 + 六轴特征；v1 绝对刻度。 */
+export interface TeamShapeAxis {
+  key: string;
+  label: string;
+  value: number;
+  evidence: string[];
+}
+
+export interface TeamShapeMap {
+  x: number;
+  y: number;
+  x_key: string;
+  y_key: string;
+  x_label: string;
+  y_label: string;
+}
+
+export interface TeamShape {
+  version: number;
+  shape_rev: string;
+  calibration: 'absolute_0_1' | 'meta_percentile' | string;
+  map: TeamShapeMap;
+  axes: TeamShapeAxis[];
+}
+
 export interface WinCondition {
   kind: string;
   text: string;
@@ -433,6 +458,8 @@ export interface LineupAnalysis {
   degraded: boolean;
   summary: AnalysisSummary;
   profile: TeamProfile;
+  /** 队伍画像（ADR-465）：空队/数据不足时缺失；不得补 0。 */
+  team_shape?: TeamShape;
   packages: TeamPackageOut[];
   playbooks: PlaybookMatchOut[];
   tactical?: TacticalProfile;
