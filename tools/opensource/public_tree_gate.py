@@ -383,6 +383,7 @@ L2_REGISTRY: dict[str, str] = {
     "tools/i18n": "export",
     "tools/kb": "export",
     "tools/lineup": "export",
+    "tools/gamescript": "export",
     "tools/lineup_stress": "export",
     "tools/mcp": "export",
     "tools/ml": "export",
