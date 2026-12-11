@@ -10,6 +10,7 @@
 
 pub mod archetype;
 pub mod damage_eval;
+pub(crate) mod features;
 pub mod hash;
 pub mod matchup;
 pub mod model;
@@ -21,6 +22,7 @@ pub mod playbooks;
 pub mod profile;
 pub mod project;
 pub mod rules;
+pub(crate) mod shape;
 pub mod speed;
 pub mod stats;
 pub mod tactics;
@@ -102,7 +104,9 @@ fn aggregate_data_quality(
     }
 
     dq.push_approximation("环境速度分位为图鉴口径，未按使用率加权（DBT-ANALYSIS-002）".to_string());
-    dq.push_approximation("性格/个体建议用阈值目标，不是全量对局模拟（DBT-ANALYSIS-003）".to_string());
+    dq.push_approximation(
+        "性格/个体建议用阈值目标，不是全量对局模拟（DBT-ANALYSIS-003）".to_string(),
+    );
     dq.push_approximation("技能功能标签由描述/桶表启发式生成（DBT-ANALYSIS-004）".to_string());
     dq.push_approximation("精灵替换复用 v2 反制引擎 Top-1（DBT-ANALYSIS-005）".to_string());
     dq.push_unsupported("特性条件型数值未进伤害阈值（DBT-ANALYSIS-001）".to_string());
@@ -166,6 +170,7 @@ pub fn degraded(reason: &str, source: &str) -> LineupAnalysis {
         degraded: true,
         summary: AnalysisSummary::default(),
         profile: TeamProfile::default(),
+        team_shape: None,
         packages: Vec::new(),
         playbooks: Vec::new(),
         tactical: crate::model::TacticalProfile::default(),
@@ -202,6 +207,12 @@ pub fn analyze(input: &LineupAnalysisInput) -> LineupAnalysis {
         &team_profile,
         !input.opponent.is_empty(),
     );
+    let team_shape = shape::analyze(
+        &input.team,
+        &resolved,
+        &team_profile,
+        !input.opponent.is_empty(),
+    );
     let rule_modifiers = collect_rule_modifiers(&resolved);
     let packages = packages::detect(&resolved);
     let playbooks = playbooks::match_for(&resolved, &packages, &archetype.primary.key);
@@ -218,13 +229,8 @@ pub fn analyze(input: &LineupAnalysisInput) -> LineupAnalysis {
         !input.opponent.is_empty(),
         &rule_modifiers,
     );
-    let optimizations = optimize::generate(
-        &input,
-        &resolved,
-        &team_profile,
-        &threat_rows,
-        &packages,
-    );
+    let optimizations =
+        optimize::generate(&input, &resolved, &team_profile, &threat_rows, &packages);
     let projection = project::build(&input, &optimizations);
     let (game_plan, win_conditions, biggest_risk) = plan::build(
         &archetype,
@@ -272,14 +278,12 @@ pub fn analyze(input: &LineupAnalysisInput) -> LineupAnalysis {
     let mut data_quality = aggregate_data_quality(&input, &resolved, &opponent_resolved);
     if !packages.is_empty() {
         data_quality.push_approximation(
-            "核心包按精灵名/特性名/技能名/属性识别（DBT-ANALYSIS-011）；未命中不猜"
-                .to_string(),
+            "核心包按精灵名/特性名/技能名/属性识别（DBT-ANALYSIS-011）；未命中不猜".to_string(),
         );
     }
     if !playbooks.is_empty() {
         data_quality.push_approximation(
-            "打法知识来自人工种子库（DBT-ANALYSIS-013）；不是实时抓取的社区内容"
-                .to_string(),
+            "打法知识来自人工种子库（DBT-ANALYSIS-013）；不是实时抓取的社区内容".to_string(),
         );
     }
     let matchup = matchup::build(&input, &resolved, &opponent_resolved, &speed.order_mode);
@@ -297,6 +301,7 @@ pub fn analyze(input: &LineupAnalysisInput) -> LineupAnalysis {
             biggest_risk,
         },
         profile: team_profile,
+        team_shape,
         packages,
         playbooks,
         tactical,

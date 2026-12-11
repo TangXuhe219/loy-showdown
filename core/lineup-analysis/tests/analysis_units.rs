@@ -286,3 +286,74 @@ fn energy_ledger_counts_and_flags_missing_counters() {
     assert!(check.issues.iter().any(|i| i.contains("无应对技")));
     assert!(check.advice.contains("应对技先手"));
 }
+
+#[test]
+fn archetype_golden_is_stable_after_feature_extraction() {
+    // ADR-465 批 1 硬闸：抽 ShapeFeatures 不得改变原型判定。
+    // golden 由改动前基线同输入实跑取得：hyper_offense 0.59 / confidence 0.77，无 secondary。
+    let out = analyze_team(vec![pet_with_one_fire_skill()]);
+    let primary = &out.summary.archetype.primary;
+    assert_eq!(primary.key, "hyper_offense");
+    assert!(
+        (primary.score - 0.59).abs() < 1e-9,
+        "score={}",
+        primary.score
+    );
+    assert!(
+        (primary.confidence - 0.77).abs() < 1e-9,
+        "confidence={}",
+        primary.confidence
+    );
+    assert!(
+        out.summary.archetype.secondary.is_none(),
+        "该 fixture 在 golden 中无 secondary"
+    );
+}
+
+#[test]
+fn team_shape_is_present_bounded_and_deterministic() {
+    let out = analyze_team(vec![pet_with_one_fire_skill()]);
+    let shape = out.team_shape.expect("非空队伍应有 team_shape");
+    assert_eq!(shape.version, 1);
+    assert_eq!(shape.shape_rev, "team-shape/1.0.0");
+    assert_eq!(shape.calibration, "absolute_0_1");
+    let keys: Vec<&str> = shape.axes.iter().map(|a| a.key.as_str()).collect();
+    assert_eq!(
+        keys,
+        [
+            "self_containment",
+            "tempo",
+            "burst",
+            "bulk",
+            "coverage",
+            "resource"
+        ]
+    );
+    for axis in &shape.axes {
+        assert!(
+            (0.0..=1.0).contains(&axis.value),
+            "{}={}",
+            axis.key,
+            axis.value
+        );
+        assert!(!axis.evidence.is_empty(), "{} 应有 evidence", axis.key);
+    }
+    assert_eq!(shape.map.x, shape.axes[0].value);
+    assert_eq!(shape.map.y, shape.axes[1].value);
+    assert_eq!(shape.map.x_key, "self_containment");
+    assert_eq!(shape.map.y_key, "tempo");
+
+    let again = analyze_team(vec![pet_with_one_fire_skill()]);
+    assert_eq!(
+        serde_json::to_string(&shape).unwrap(),
+        serde_json::to_string(&again.team_shape.unwrap()).unwrap(),
+        "team_shape 必须确定"
+    );
+}
+
+#[test]
+fn empty_team_has_no_team_shape() {
+    let out = analyze_team(vec![]);
+    assert!(out.degraded);
+    assert!(out.team_shape.is_none(), "空队不得补 0，必须缺失");
+}
