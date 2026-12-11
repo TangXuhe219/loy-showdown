@@ -262,6 +262,8 @@ pub fn build_session_request(
         opponent_prior,
         trait_materials: BTreeMap::new(),
         skill_materials: BTreeMap::new(),
+        trait_tags: BTreeMap::new(),
+        skill_tags: BTreeMap::new(),
     }
 }
 

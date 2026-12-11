@@ -9,6 +9,7 @@
 //! （推测·默认补全，与 suggest_lead 同债登记）。
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use battle_ai::llm_context::{
     build_context, Chain, LlmContextRequest, Mode, PetSlice, Provenance, SkillSlice, StatsSlice,
@@ -169,6 +170,10 @@ fn pregame_context_impl(
         .transpose()
         .map_err(|e| format!("对手先验 JSON 解析失败: {e}"))?;
 
+    // ADR-463 S5c：标签是检索/角色提示（自动/派生/社区），随种子数据目录读取；
+    // 缺资产 = 空表（显式降级，不影响上下文组装）。
+    let (trait_tags, skill_tags) = load_tag_maps(db_path);
+
     let req = LlmContextRequest {
         chain: Chain::Pregame,
         mode: Mode::Explain,
@@ -184,12 +189,83 @@ fn pregame_context_impl(
         // 规范化材料 S2 注入；S1 空表 = B 块显式「未收录」标注（禁官方文本回落）。
         trait_materials: BTreeMap::new(),
         skill_materials: BTreeMap::new(),
+        trait_tags,
+        skill_tags,
         // F-99（2026-10-16 文档瘦身）：赛前链无「在场宠」概念（无动态局面）——空名单 =
         // 全量材料（向后兼容路径，LlmContextRequest 的 serde 缺省语义）。
         active_pet_names: Vec::new(),
     };
     let doc = build_context(&req);
     serde_json::to_string(&doc).map_err(|e| format!("序列化失败: {e}"))
+}
+
+/// ADR-463 S5c：从种子数据目录读标签三资产，产出「名 → 紧凑标签文本」（每项最多 4 个）。
+///
+/// 缺文件 / 解析失败 = 空表（显式降级，不阻断上下文组装；L1-019）。
+fn load_tag_maps(db_path: &str) -> (BTreeMap<String, String>, BTreeMap<String, String>) {
+    let Some(dir) = Path::new(db_path).parent() else {
+        return (BTreeMap::new(), BTreeMap::new());
+    };
+    let vocab: BTreeMap<String, String> = std::fs::read_to_string(dir.join("tag_vocab.json"))
+        .ok()
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        .and_then(|v| v.get("tags").and_then(|t| t.as_array()).cloned())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|e| {
+                    Some((
+                        e.get("id")?.as_str()?.to_string(),
+                        e.get("name")?.as_str()?.to_string(),
+                    ))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut trait_tags = BTreeMap::new();
+    let mut skill_tags = BTreeMap::new();
+    collect_tag_map(&dir.join("trait_tags.json"), &vocab, &mut trait_tags);
+    collect_tag_map(&dir.join("skill_tags.json"), &vocab, &mut skill_tags);
+    (trait_tags, skill_tags)
+}
+
+/// 解析一份 `*_tags.json` 的 `tags` 段 → 名 →「名称[来源]」串（最多 4 个）。
+fn collect_tag_map(path: &Path, vocab: &BTreeMap<String, String>, out: &mut BTreeMap<String, String>) {
+    let Ok(raw) = std::fs::read_to_string(path) else {
+        return;
+    };
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return;
+    };
+    let Some(arr) = v.get("tags").and_then(|t| t.as_array()) else {
+        return;
+    };
+    for e in arr {
+        let Some(name) = e.get("name").and_then(|n| n.as_str()) else {
+            continue;
+        };
+        let Some(tags) = e.get("tags").and_then(|t| t.as_array()) else {
+            continue;
+        };
+        let parts: Vec<String> = tags
+            .iter()
+            .take(4)
+            .filter_map(|t| {
+                let id = t.get("id")?.as_str()?;
+                let source = t.get("source").and_then(|s| s.as_str()).unwrap_or("");
+                let label = match source {
+                    "auto" => "自动",
+                    "derived" => "派生",
+                    "community" => "社区",
+                    other => other,
+                };
+                let tag_name = vocab.get(id).map(String::as_str).unwrap_or(id);
+                Some(format!("{tag_name}[{label}]"))
+            })
+            .collect();
+        if !parts.is_empty() {
+            out.insert(name.to_string(), parts.join("、"));
+        }
+    }
 }
 
 #[cfg(test)]

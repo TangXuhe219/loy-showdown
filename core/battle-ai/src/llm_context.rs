@@ -261,6 +261,12 @@ pub struct LlmContextRequest {
     /// 技能规范化材料表（同上；S1 允许为空并登记临时债）。
     #[serde(default)]
     pub skill_materials: BTreeMap<String, String>,
+    /// 特性标签（名 → 紧凑文本；ADR-463 S5c 宿主注入，缺省空 = 不渲染标签）。
+    #[serde(default)]
+    pub trait_tags: BTreeMap<String, String>,
+    /// 技能标签（名 → 紧凑文本；ADR-463 S5c 宿主注入，缺省空）。
+    #[serde(default)]
+    pub skill_tags: BTreeMap<String, String>,
     /// F-99（2026-10-16）：**在场精灵名**（双方各一）——B 块材料分级注入的判据：
     /// 在场宠保留全量材料（技能机制解释的主战场）；后备宠省略技能材料文本（保留数值与
     /// 特性材料）。缺省（空）= 旧行为（全量材料，向后兼容；FFI/旧调用方不受影响）。
@@ -556,12 +562,28 @@ fn render_pokedex_section(
     lines.push("· 我方（真实配置）：".to_string());
     for p in &req.my_team {
         let full = active.is_empty() || active.contains(p.name.as_str());
-        render_pet(&mut lines, p, trait_materials, skill_materials, full);
+        render_pet(
+            &mut lines,
+            p,
+            trait_materials,
+            skill_materials,
+            &req.trait_tags,
+            &req.skill_tags,
+            full,
+        );
     }
     lines.push("· 敌方：".to_string());
     for p in &req.enemy_team {
         let full = active.is_empty() || active.contains(p.name.as_str());
-        render_pet(&mut lines, p, trait_materials, skill_materials, full);
+        render_pet(
+            &mut lines,
+            p,
+            trait_materials,
+            skill_materials,
+            &req.trait_tags,
+            &req.skill_tags,
+            full,
+        );
     }
     Section {
         text: lines.join("\n"),
@@ -573,6 +595,8 @@ fn render_pet(
     p: &PetSlice,
     trait_materials: &BTreeMap<String, String>,
     skill_materials: &BTreeMap<String, String>,
+    trait_tags: &BTreeMap<String, String>,
+    skill_tags: &BTreeMap<String, String>,
     full_materials: bool,
 ) {
     let form = p.form_name.as_deref().unwrap_or("");
@@ -588,8 +612,14 @@ fn render_pet(
     } else {
         "非在场宠：机制材料省略"
     };
+    let trait_tag_text = p
+        .trait_name
+        .as_deref()
+        .and_then(|t| trait_tags.get(t))
+        .map(|t| format!("；标签：{t}"))
+        .unwrap_or_default();
     lines.push(format!(
-        "  - {}{}【{}】特性：{}（{}）｜种族值 攻{} 魔{} 防{} 魔防{} 速{} 血{}｜配置来源：{}",
+        "  - {}{}【{}】特性：{}（{}）｜种族值 攻{} 魔{} 防{} 魔防{} 速{} 血{}｜配置来源：{}{trait_tag_text}",
         p.name,
         if form.is_empty() {
             String::new()
@@ -619,8 +649,12 @@ fn render_pet(
                 None => "；无附加效果实现（纯数值结算）".to_string(),
             }
         };
+        let skill_tag_text = skill_tags
+            .get(&sk.name)
+            .map(|t| format!("；标签：{t}"))
+            .unwrap_or_default();
         lines.push(format!(
-            "    · 技能「{}」{}系 威力{} 耗能{}{}{extra}{material}",
+            "    · 技能「{}」{}系 威力{} 耗能{}{}{extra}{material}{skill_tag_text}",
             sk.name, sk.type_, sk.power, sk.energy_cost, priority_text(sk.priority),
         ));
     }
@@ -850,9 +884,33 @@ mod tests {
             opponent_prior: None,
             trait_materials: BTreeMap::new(),
             skill_materials: BTreeMap::new(),
+            trait_tags: BTreeMap::new(),
+            skill_tags: BTreeMap::new(),
             // 夹具缺省空 = 全量材料（向后兼容路径；分级注入单测另列）。
             active_pet_names: Vec::new(),
         }
+    }
+
+    #[test]
+    fn renders_tag_lines_when_present() {
+        let mut req = request(Chain::Pregame, None);
+        req.trait_tags
+            .insert("不存在特性XYZ".to_string(), "治疗[自动]".to_string());
+        req.skill_tags.insert(
+            "烈焰冲撞".to_string(),
+            "爆发[自动]、先制[派生]".to_string(),
+        );
+        let doc = build_context(&req);
+        assert!(
+            doc.user_prompt.contains("；标签：治疗[自动]"),
+            "特性行应带标签：{}",
+            doc.user_prompt
+        );
+        assert!(
+            doc.user_prompt.contains("；标签：爆发[自动]、先制[派生]"),
+            "技能行应带标签：{}",
+            doc.user_prompt
+        );
     }
 
     fn dynamic() -> DynamicInput {
