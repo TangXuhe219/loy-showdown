@@ -1,10 +1,11 @@
 /**
  * 图鉴引用卡（ADR-463 D2 / S3）。
  *
- * 详情页评论入口的替代形态：显示时间窗内最高赞的一条（最低赞阈值），引号样式 + 作者 + 赞数
- * + 「查看全部」。数据源 `GET /social/dex/{type}/{id}/top-comment`（服务端选引用，客户端不排序）。
+ * 详情页评论入口的**替代形态**（2026-12-12 用户反馈后简化）：只呈现一条引用正文，
+ * 末尾「查看全部评论」入口；**不展示作者头像/昵称/赞数**。数据源
+ * `GET /social/dex/{type}/{id}/top-comment`（服务端选引用，客户端不排序）。
  *
- * - 无达标（comment=null）→ 「暂无评论，来写第一条」入口（不伪造）；
+ * - 无达标（comment=null）→ 「暂无评论，来写第一条」引导占位（不伪造）；
  * - `hideWhenEmpty`（特性评级页用）：无达标直接不渲染（页面对「解析不到就不显示」同口径）；
  * - `compact`（浮窗/窄容器）：更小字号与内边距；
  * - `hideLink`（完整评论页顶部固定引用）：不再显示「查看全部」自身跳转；
@@ -19,7 +20,6 @@ import { colors, spacing, borderRadius } from '@loyshowdown/shared-ui';
 import { dexTagsApi, type DexTargetType } from '../api/dexTags';
 import type { DexCommentNode } from '../api/social';
 import { quoteDisplayState } from '../lib/dexTags';
-import { UserAvatar } from './UserAvatar';
 
 /** 图鉴评论完整页路径（引用卡与空态入口统一跳这里）。 */
 export function dexCommentsPath(targetType: DexTargetType, targetId: string): string {
@@ -171,31 +171,10 @@ export function DexQuoteCard({
         >
           {comment.content}
         </div>
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: spacing.sm,
-            marginTop: spacing.sm,
-            flexWrap: 'wrap',
-          }}
-        >
-          <UserAvatar
-            name={comment.author_name ?? t('dex_comment_unknown_user')}
-            url={comment.author_avatar_url}
-            size={compact ? 18 : 22}
-            fontSize={compact ? 9 : 11}
-          />
-          <span style={{ fontSize: compact ? 11 : 12, fontWeight: 600, color: colors.textSecondary }}>
-            {comment.author_name ?? t('dex_comment_unknown_user')}
-          </span>
-          <span style={{ fontSize: compact ? 11 : 12, color: colors.textTertiary }}>
-            {t('dex_quote_likes', { count: comment.like_count })}
-          </span>
-          {!hideLink && (
+        {!hideLink && (
+          <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 6 }}>
             <span
               style={{
-                marginLeft: 'auto',
                 fontSize: compact ? 11 : 12,
                 color: colors.primary,
                 fontWeight: 600,
@@ -204,8 +183,8 @@ export function DexQuoteCard({
             >
               {t('dex_quote_view_all')} →
             </span>
-          )}
-        </div>
+          </div>
+        )}
       </div>
     </div>
   );

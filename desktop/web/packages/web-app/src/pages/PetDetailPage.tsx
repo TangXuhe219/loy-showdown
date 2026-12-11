@@ -910,10 +910,8 @@ function ProfileTab({
         }}
       >
         <DexTagChips targetType="pet" targetId={dexTargetId} showTraitGroups />
-        <SectionCard title={t('pet_detail_comments')}>
-          {/* targetId 与标签 chips 同源（dexTargetId）：家族级共享评论区，跨形态/跨端互通 */}
-          <DexQuoteCard targetType="pet" targetId={dexTargetId} />
-        </SectionCard>
+        {/* 引用卡直接替代原评论入口：不套「评论」标题（2026-12-12 用户反馈） */}
+        <DexQuoteCard targetType="pet" targetId={dexTargetId} />
       </div>
 
       {/* 进化链（D4 重写：家族级森林 + 单线路径 + 条件列表 + 树形弹窗 + deep-link） */}
