@@ -900,7 +900,7 @@ function ProfileTab({
 
       {/* ADR-463 S3（2026-12-12 用户反馈定稿）：引用在前、标签在下，合成一张卡；整列全宽，不写固定宽度 */}
       <HarmonyCard style={{ marginBottom: spacing.md }}>
-        <DexQuoteCard targetType="pet" targetId={dexTargetId} embedded />
+        <DexQuoteCard targetType="pet" targetId={dexTargetId} />
         <div style={{ height: 1, background: colors.border, margin: `${spacing.md}px 0` }} />
         <DexTagChips targetType="pet" targetId={dexTargetId} showTraitGroups bare />
       </HarmonyCard>
