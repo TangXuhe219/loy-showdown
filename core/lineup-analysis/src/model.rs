@@ -356,6 +356,9 @@ pub struct LineupAnalysis {
     pub degraded: bool,
     pub summary: AnalysisSummary,
     pub profile: TeamProfile,
+    /// 队伍画像（ADR-465）：二维坐标 + 6 轴；空队/数据不足时缺失。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team_shape: Option<TeamShape>,
     /// 队伍核心包（毒/虫奉献/狼王速冻/霞光/传增益）；空 = 未识别到成型包。
     #[serde(default)]
     pub packages: Vec<TeamPackageOut>,
@@ -402,6 +405,34 @@ pub struct ArchetypeScore {
     pub label: String,
     pub score: f64,
     pub confidence: f64,
+    pub evidence: Vec<String>,
+}
+
+/// 队伍画像（ADR-465）：二维坐标 + 六轴特征；v1 绝对刻度。
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct TeamShape {
+    pub version: u32,
+    pub shape_rev: String,
+    pub calibration: String,
+    pub map: TeamShapeMap,
+    pub axes: Vec<TeamShapeAxis>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct TeamShapeMap {
+    pub x: f64,
+    pub y: f64,
+    pub x_key: String,
+    pub y_key: String,
+    pub x_label: String,
+    pub y_label: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct TeamShapeAxis {
+    pub key: String,
+    pub label: String,
+    pub value: f64,
     pub evidence: Vec<String>,
 }
 
