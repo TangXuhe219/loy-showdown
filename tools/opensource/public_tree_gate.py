@@ -180,8 +180,12 @@ CONTENT_SCAN_SKIP = {
 # 其内容天然含协议号（V 条目判据写 0x1xxx）且 queue.json 随时间增长——
 # 2026-12-11 显式豁免内容/体积闸，避免「账本越写越红」逼人绕过闸。
 # 仅豁免该目录，公开面（core/tools/android/desktop/docs 其余）判定强度不变。
+# 2026-12-12 同型追加：docs/evals/ai-bench/（RM-AI-007 对手池基准工件）——池配置
+# 与基线报告的语料溯源注天然引用协议帧号（0x1316 等），基线随刷新累积，
+# 属内部评估台账同款形态；豁免范围仍限该子目录。
 _INTERNAL_LEDGER_PREFIXES = (
     "docs/verify/generated/",
+    "docs/evals/ai-bench/",
 )
 _INTERNAL_LEDGER_FILES = {
     "docs/verify/plan.yaml",
