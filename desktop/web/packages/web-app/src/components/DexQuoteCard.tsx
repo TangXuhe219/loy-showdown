@@ -32,7 +32,6 @@ export function DexQuoteCard({
   compact = false,
   hideWhenEmpty = false,
   hideLink = false,
-  embedded = false,
   fromPath,
 }: {
   targetType: DexTargetType;
@@ -40,11 +39,6 @@ export function DexQuoteCard({
   compact?: boolean;
   hideWhenEmpty?: boolean;
   hideLink?: boolean;
-  /**
-   * 嵌入模式（2026-12-12「引用在前」布局）：不渲染自身卡片底色/左边框/圆角/内边距，
-   * 由父级社区卡提供表面，引用正文直接落在父卡上。
-   */
-  embedded?: boolean;
   /** 返回路径（完整评论页据此回来源页；缺省取当前路由）。 */
   fromPath?: string;
 }) {
@@ -141,19 +135,15 @@ export function DexQuoteCard({
           goAll();
         }
       }}
-      style={
-        embedded
-          ? { display: 'flex', gap: compact ? spacing.sm : spacing.md, cursor: hideLink ? 'default' : 'pointer' }
-          : {
-              display: 'flex',
-              gap: compact ? spacing.sm : spacing.md,
-              padding: compact ? spacing.sm : spacing.md,
-              borderRadius: borderRadius.lg,
-              borderLeft: `3px solid ${colors.primary}`,
-              background: colors.surfaceSecondary,
-              cursor: hideLink ? 'default' : 'pointer',
-            }
-      }
+      style={{
+        display: 'flex',
+        gap: compact ? spacing.sm : spacing.md,
+        padding: compact ? spacing.sm : spacing.md,
+        borderRadius: borderRadius.lg,
+        borderLeft: `3px solid ${colors.primary}`,
+        background: colors.surfaceSecondary,
+        cursor: hideLink ? 'default' : 'pointer',
+      }}
     >
       <span
         aria-hidden="true"
