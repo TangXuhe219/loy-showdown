@@ -1575,7 +1575,7 @@
     <string name="data_hotfix_later">Later</string>
 
     <!-- ADR-462 D3/D4/D5 skill composite score (daily 1 trait + 2 skills / help panel / coin hints) -->
-    <string name="trait_rating_objectivity_note">Just rate the trait itself (pick a tier by overall impression)</string>
+    <string name="trait_rating_objectivity_note">Just rate the trait itself</string>
     <string name="skill_feedback_daily_title">Skill Composite Check %1$d/%2$d</string>
     <string name="skill_feedback_rated_toast">Rated (re-voting does not pay again)</string>
     <string name="skill_feedback_offline_no_score">No score data yet — go online to rate</string>
