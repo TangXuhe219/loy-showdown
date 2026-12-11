@@ -41,7 +41,9 @@ import { matchupQueryNameFor, mergeMatchupsToChainFinal } from '../core/matchupW
 import { initBattleWasm } from '../wasm/battleCore';
 import { EFFECTIVE_STATS_PROFILES, effectiveStatsProfile, type EffectiveStatsProfileKey } from '../core/teamAnalysis';
 import { PetSpriteImage } from '../components/PetSpriteImage';
-import { DexCommentSection } from '../components/DexCommentSection';
+import { DexQuoteCard } from '../components/DexQuoteCard';
+import { DexTagChips } from '../components/DexTagChips';
+import { petTargetId } from '../lib/dexTags';
 import PetVersionAdjustmentsSection from '../components/PetVersionAdjustmentsSection';
 import { UserAvatar } from '../components/UserAvatar';
 import EvolutionChain from '../components/EvolutionChain';
@@ -524,6 +526,9 @@ function ProfileTab({
   const form = family.forms[formIndex] ?? family.mainForm;
   const stats = form.baseStats;
   const navigate = useNavigate();
+  // ADR-463 S3：标签/评论 target_id 单一取值点（familyId 优先，空则 pokedexNo 兜底；
+  // 引用卡、完整评论页、标签 chips 必须同源，避免卡片与列表指向不同评论区）。
+  const dexTargetId = petTargetId(family.familyId, family.mainForm.pokedexNo);
   // 有效种族值视角循环（5 视角；数据 = 每维 floor(种族值 × 视角权重) 求和，与阵容分析/队友推荐同一算法族）
   const PROFILES = EFFECTIVE_STATS_PROFILES;
   const [profileIdx, setProfileIdx] = useState(0);
@@ -735,6 +740,10 @@ function ProfileTab({
                 </div>
               </div>
             )}
+            {/* ADR-463 S3：标签 chips（家族社区标签 + 家族各形态特性标签分组），置于特性区块下 */}
+            <div style={{ marginTop: spacing.md }}>
+              <DexTagChips targetType="pet" targetId={dexTargetId} showTraitGroups compact />
+            </div>
           </div>
           {/* 右栏：雷达图（种族值 ⇄ 评级可切换，ADR-111）+ 克制关系 */}
           <div style={{ flex: '1 1 280px', minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
@@ -902,15 +911,11 @@ function ProfileTab({
       {/* 版本调整（ADR-056：技能条目按学习面分散 + 精灵级汇总/形态备注；无条目整块不渲染） */}
       <PetVersionAdjustmentsSection family={family} />
 
-      {/* 广告 + 评论（接入服务端图鉴评论） */}
+      {/* 广告 + 评论引用卡（ADR-463 D2：详情页不再内嵌全量评论，引用卡进完整评论页） */}
       <AdCard />
       <SectionCard title={t('pet_detail_comments')}>
-        {/* targetId = familyId（空则 pokedexNo 兜底）：家族级共享评论区，跨形态/跨端互通
-            （对齐 Flutter pet_detail_page.dart:369-373；旧 formId 口径数据将孤儿化，见迁移报告） */}
-        <DexCommentSection
-          targetType="pet"
-          targetId={family.familyId ? family.familyId : String(family.mainForm.pokedexNo)}
-        />
+        {/* targetId 与标签 chips 同源（dexTargetId）：家族级共享评论区，跨形态/跨端互通 */}
+        <DexQuoteCard targetType="pet" targetId={dexTargetId} />
       </SectionCard>
     </div>
   );

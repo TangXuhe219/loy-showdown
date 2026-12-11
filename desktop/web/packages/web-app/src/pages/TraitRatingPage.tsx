@@ -51,6 +51,9 @@ import TraitRatingFlashDialog from '../components/TraitRatingFlashDialog';
 // ADR-408 AD-2：档色与投票区抽到共享层，评级页与图鉴特性行纯净评价卡同源消费
 import { TraitRatingVotePanel } from '../components/trait/TraitRatingVotePanel';
 import { RATING_TIER_COLORS } from '../components/trait/traitTierColors';
+// ADR-463 S3：代表精灵 → 家族引用卡（只读引用入口，与每日投票窗口零关系）
+import { DexQuoteCard } from '../components/DexQuoteCard';
+import { petTargetId } from '../lib/dexTags';
 
 /** 分享卡专用静态色（2026-10-14：html2canvas 报 "unsupported color function var"
  * ——tokens 的 colors.* 运行时均为 var(--loy-*, fallback) 形式，分享卡为离屏
@@ -697,28 +700,46 @@ export default function TraitRatingPage() {
             const form = rep ? findPetForm(catalog, rep.pet_name, rep.form_name) : null;
             const avatar = form ? petAvatarUrlByFormId(form.family, form.formId) : null;
             if (!rep) return null;
+            // ADR-463 S3：代表精灵解析到 familyId 才显示引用卡（解析不到 = 不渲染、不发请求）；
+            // 只读引用入口，与每日投票窗口零关系（ADR-463 D1）。
+            const familyTargetId = form
+              ? petTargetId(form.family.familyId, form.family.mainForm.pokedexNo)
+              : '';
             return (
-              <div
-                role="button"
-                tabIndex={0}
-                onClick={() => form && navigate(`/pets/${form.family.id}?form=${form.formId}`)}
-                style={{
-                  display: 'flex', alignItems: 'center', gap: 8, marginTop: spacing.sm,
-                  padding: '6px 10px', borderRadius: borderRadius.r10, background: colors.background,
-                  cursor: form ? 'pointer' : 'default',
-                }}
-              >
-                {avatar ? (
-                  <img src={avatar} alt={rep.pet_name} style={{ width: 28, height: 28, borderRadius: borderRadius.md, objectFit: 'cover' }} />
+              <>
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => form && navigate(`/pets/${form.family.id}?form=${form.formId}`)}
+                  style={{
+                    display: 'flex', alignItems: 'center', gap: 8, marginTop: spacing.sm,
+                    padding: '6px 10px', borderRadius: borderRadius.r10, background: colors.background,
+                    cursor: form ? 'pointer' : 'default',
+                  }}
+                >
+                  {avatar ? (
+                    <img src={avatar} alt={rep.pet_name} style={{ width: 28, height: 28, borderRadius: borderRadius.md, objectFit: 'cover' }} />
+                  ) : null}
+                  <span style={{ fontSize: 12, color: colors.text, fontWeight: 600 }}>{rep.pet_name}</span>
+                  {rep.form_name ? (
+                    <span style={{ fontSize: 11, color: colors.textSecondary }}>{rep.form_name}</span>
+                  ) : null}
+                  <span style={{ marginLeft: 'auto', fontSize: 11, color: colors.primary }}>
+                    {t('trait_board_goto_dex')} →
+                  </span>
+                </div>
+                {familyTargetId ? (
+                  <div style={{ marginTop: spacing.sm }}>
+                    <DexQuoteCard
+                      targetType="pet"
+                      targetId={familyTargetId}
+                      compact
+                      hideWhenEmpty
+                      fromPath="/trait-rating"
+                    />
+                  </div>
                 ) : null}
-                <span style={{ fontSize: 12, color: colors.text, fontWeight: 600 }}>{rep.pet_name}</span>
-                {rep.form_name ? (
-                  <span style={{ fontSize: 11, color: colors.textSecondary }}>{rep.form_name}</span>
-                ) : null}
-                <span style={{ marginLeft: 'auto', fontSize: 11, color: colors.primary }}>
-                  {t('trait_board_goto_dex')} →
-                </span>
-              </div>
+              </>
             );
           })()}
           {/* 我的评级 + 分布 + 改票（ADR-130 口径②：票数/我的评级评前不显示——

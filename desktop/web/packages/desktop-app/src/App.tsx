@@ -45,6 +45,8 @@ const PetListPage = lazy(() => import('@web/pages/PetListPage'));
 const PetDetailPage = lazy(() => import('@web/pages/PetDetailPage'));
 const SkillListPage = lazy(() => import('@web/pages/SkillListPage'));
 const SkillDetailPage = lazy(() => import('@web/pages/SkillDetailPage'));
+// ADR-463 S3：图鉴完整评论页（引用卡落点；Web/Windows 同源同一实现）
+const DexCommentsPage = lazy(() => import('@web/pages/DexCommentsPage'));
 // 特性评级图鉴页（ADR-130 指定评价入口的宿主页；此前 ToolsHub 卡片在桌面是死链）
 const TraitRatingPage = lazy(() => import('@web/pages/TraitRatingPage'));
 const TypeChartPage = lazy(() => import('@web/pages/TypeChartPage'));
@@ -751,6 +753,8 @@ export default function App() {
         <Route path="/pets/:petId" element={<PetDetailPage />} />
         <Route path="/skills" element={<SkillListPage />} />
         <Route path="/skills/:skillId" element={<SkillDetailPage />} />
+        {/* ADR-463 S3：图鉴完整评论页（引用卡「查看全部」落点） */}
+        <Route path="/dex-comments/:targetType/:targetId" element={<DexCommentsPage />} />
         <Route path="/trait-rating" element={<TraitRatingPage />} />
         <Route path="/type-chart" element={<TypeChartPage />} />
         <Route path="/terms" element={<TermGlossaryPage />} />
