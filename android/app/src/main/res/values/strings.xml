@@ -1481,7 +1481,7 @@
     <string name="data_hotfix_later">稍后</string>
 
     <!-- ADR-462 D3/D4/D5 技能综合分（每日窗口 1 特性 + 2 技能 / 问号拆层 / 发币提示） -->
-    <string name="trait_rating_objectivity_note">评价这个特性即可（凭整体印象选档）</string>
+    <string name="trait_rating_objectivity_note">评价这个特性</string>
     <string name="skill_feedback_rated_toast">已评价（改票不重复发币）</string>
     <string name="skill_feedback_offline_no_score">暂无分数数据，联网后可评价</string>
     <string name="skill_feedback_reason_bonus_hint">写满 %1$d 字理由，首次可多得 %2$d 洛奕币</string>
