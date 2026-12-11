@@ -41,6 +41,24 @@ pub struct GoalEntry {
     pub name: String,
     /// 声明式谓词：`{"complete": Cond, "fail": Cond}`（Cond 见模块注释）。
     pub predicate: Value,
+    /// Φ/T/A 语义投影（ADR-466 D6：goal↔Φ/T/A 对表 SSOT = 词表 phi 字段）。
+    /// 旧版词表无此字段 ⇒ None（显式缺口，禁猜——L1-019）；消费方
+    /// （battle-ai 意图层骨架投影）phi 缺失时报错不猜测。
+    #[serde(default)]
+    pub phi: Option<GoalPhi>,
+}
+
+/// goal 词条的语义投影（对表 SSOT 字段，ADR-466 D6）：
+/// `primitive` = 阶段原语码（"Φ1".."Φ10"），`template` = 模板码（"T1".."T7"），
+/// `dominant_bucket` = 主导动作桶码（"A1".."A11"，只作对表登记，不进分桶映射）；
+/// `approximation` = 近似投影标记（true = 投影有已知偏差，消费方须透传显式，L1-019）。
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+pub struct GoalPhi {
+    pub primitive: String,
+    pub template: String,
+    pub dominant_bucket: String,
+    #[serde(default)]
+    pub approximation: bool,
 }
 
 /// `assets/seed_data/gamescript_effect_bindings.json`：语义类 → 具体 id 的机械绑定表。
@@ -545,6 +563,7 @@ mod tests {
                 id: id.into(),
                 name: id.into(),
                 predicate: json!({ "complete": complete, "fail": fail }),
+                phi: None,
             }],
         }
     }
@@ -659,8 +678,8 @@ mod tests {
         let v = GoalVocabFile {
             vocab_version: "t".into(),
             goals: vec![
-                GoalEntry { id: "pivot".into(), name: "p".into(), predicate: json!({"complete": json!({"all_of":[{"kind":"switched_in"}]}), "fail": json!({"any_of":[{"kind":"actor_dead"}]}) }) },
-                GoalEntry { id: "energy_bank".into(), name: "e".into(), predicate: json!({"complete": json!({"all_of":[{"kind":"energy_at_least","holder":"executor_any","min":8}]}), "fail": json!({"any_of":[{"kind":"actor_dead"}]}) }) },
+                GoalEntry { id: "pivot".into(), name: "p".into(), predicate: json!({"complete": json!({"all_of":[{"kind":"switched_in"}]}), "fail": json!({"any_of":[{"kind":"actor_dead"}]}) }), phi: None },
+                GoalEntry { id: "energy_bank".into(), name: "e".into(), predicate: json!({"complete": json!({"all_of":[{"kind":"energy_at_least","holder":"executor_any","min":8}]}), "fail": json!({"any_of":[{"kind":"actor_dead"}]}) }), phi: None },
             ],
         };
         let mut p = GamescriptParser::new(v, bindings(), members(), opponents());
@@ -681,8 +700,8 @@ mod tests {
         let v = GoalVocabFile {
             vocab_version: "t".into(),
             goals: vec![
-                GoalEntry { id: "sweep".into(), name: "s".into(), predicate: json!({"complete": json!({"all_of":[{"kind":"actor_on_field"},{"kind":"damage_by_actor","min_hits":1}]}), "fail": json!({"any_of":[{"kind":"actor_dead"}]}) }) },
-                GoalEntry { id: "break_wall".into(), name: "b".into(), predicate: json!({"complete": json!({"all_of":[{"kind":"opponent_dead_count","min":1}]}), "fail": json!({"any_of":[{"kind":"actor_dead"}]}) }) },
+                GoalEntry { id: "sweep".into(), name: "s".into(), predicate: json!({"complete": json!({"all_of":[{"kind":"actor_on_field"},{"kind":"damage_by_actor","min_hits":1}]}), "fail": json!({"any_of":[{"kind":"actor_dead"}]}) }), phi: None },
+                GoalEntry { id: "break_wall".into(), name: "b".into(), predicate: json!({"complete": json!({"all_of":[{"kind":"opponent_dead_count","min":1}]}), "fail": json!({"any_of":[{"kind":"actor_dead"}]}) }), phi: None },
             ],
         };
         let mut p = GamescriptParser::new(v, bindings(), members(), opponents());
@@ -726,5 +745,50 @@ mod tests {
         let r = p.clone().finish();
         assert_eq!(r.transitions.len(), 2); // Completed → Lost
         assert_eq!(p.eval_fail("setup_stack"), Tri::True);
+    }
+
+    #[test]
+    fn phi_projection_deserializes_and_defaults_to_none() {
+        // 带 phi：宽.seq 反序列化出 GoalPhi（未知字段忽略是 serde 默认，近似标记透传）。
+        let with_phi: GoalVocabFile = serde_json::from_value(json!({
+            "vocab_version": "t",
+            "goals": [
+                {
+                    "id": "setup_weather",
+                    "name": "铺天气",
+                    "predicate": {"complete": {"kind": "weather_active"}, "fail": {"kind": "actor_dead"}},
+                    "phi": {"primitive": "Φ7", "template": "T7", "dominant_bucket": "A8", "approximation": false},
+                    "version": 1
+                },
+                {
+                    "id": "setup_leader_trait",
+                    "name": "首领化开特性",
+                    "predicate": {"complete": {"kind": "actor_on_field"}, "fail": {"kind": "actor_dead"}},
+                    "phi": {"primitive": "Φ2", "template": "T2", "dominant_bucket": "A4", "approximation": true, "note": "道具不进 A 字母表"},
+                    "version": 1
+                }
+            ]
+        }))
+        .expect("带 phi 的词表应可反序列化");
+        assert_eq!(with_phi.goals.len(), 2);
+        let weather = &with_phi.goals[0].phi;
+        assert_eq!(
+            weather.as_ref().map(|p| (p.primitive.as_str(), p.template.as_str(), p.dominant_bucket.as_str(), p.approximation)),
+            Some(("Φ7", "T7", "A8", false))
+        );
+        let leader = with_phi.goals[1].phi.as_ref().expect("phi 字段存在");
+        assert!(leader.approximation, "近似投影标记必须透传（L1-019）");
+        // phi 对象里未声明的 note 字段被 serde 宽松忽略（未开 deny_unknown_fields）：
+        // 上面的 from_value 未报错本身就是该断言。
+
+        // 缺 phi：serde(default) ⇒ None（显式缺口，禁猜——消费方报错不猜测）。
+        let without_phi: GoalVocabFile = serde_json::from_value(json!({
+            "vocab_version": "old",
+            "goals": [
+                {"id": "sweep", "name": "收割进攻", "predicate": {"complete": {"kind": "actor_on_field"}}}
+            ]
+        }))
+        .expect("旧版无 phi 的词表应可反序列化");
+        assert!(without_phi.goals[0].phi.is_none(), "缺 phi ⇒ None（显式缺口）");
     }
 }

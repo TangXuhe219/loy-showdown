@@ -9,11 +9,17 @@
 //!
 //! 配置项：`gamma`（砍定 0.8 占位）、`max_hypotheses`（20）、`composite_quota`（1/3）。
 
-use super::belief::{Hypothesis, HypothesisInstantiation};
+use super::belief::{GamescriptMeta, Hypothesis, HypothesisInstantiation};
 use super::bucket::{ActionBucket, BUCKET_COUNT};
 use super::primitive::{
     default_sequences, PhasePrimitive, PhaseSegment, TemplateKind, TemplateVariant,
 };
+use super::skeleton::SkeletonSeed;
+
+/// 生成器版本键（E-1 标定纪律，ADR-466 D6-补③）：候选来源任何变更必须 bump——
+/// v3-gamescript = S3 批1 骨架语义假设接入（`generate_with_skeletons` 新入口；
+/// 默认 `generate` / `generate_with_plans` 候选组成不变）。标定报告按版本键归档。
+pub const GENERATOR_VERSION: &str = "v3-gamescript";
 
 /// 模板目标桶权重（DBT-ML-008 可执行性先验）：默认序列各阶段 `preference_weights`
 /// 累加，剔除动作级/兜底桶（A9 换人 / A10 其他 / A11 聚能）后归一。
@@ -75,19 +81,31 @@ pub struct GenerationReport {
     pub composites: usize,
     pub degraded: bool,
     pub gamma: f64,
+    /// 生成器版本键（E-1：候选来源变更可溯源；三个生成入口同填）。
+    pub generator_version: &'static str,
+    /// 截断后带 gamescript 溯源的假设数（骨架假设；无骨架入口恒 0）。
+    pub skeletons: usize,
 }
 
-/// 生成器配置（砍定默认：γ=0.8 / 20 实例 / 复合配额 1/3）。
+/// 生成器配置（砍定默认：γ=0.8 / 20 实例 / 复合配额 1/3 / 骨架先验基 1.0）。
 #[derive(Debug, Clone, Copy)]
 pub struct GeneratorConfig {
     pub gamma: f64,
     pub max_hypotheses: usize,
     pub composite_quota_ratio: f64,
+    /// 骨架假设先验基（`generate_with_skeletons` 专用）：w0 = base × seed.score。
+    /// 默认 1.0（骨架 w0 与纯模板同量级）；调低即整体降权骨架候选。
+    pub skeleton_prior_base: f64,
 }
 
 impl Default for GeneratorConfig {
     fn default() -> Self {
-        Self { gamma: 0.8, max_hypotheses: 20, composite_quota_ratio: 1.0 / 3.0 }
+        Self {
+            gamma: 0.8,
+            max_hypotheses: 20,
+            composite_quota_ratio: 1.0 / 3.0,
+            skeleton_prior_base: 1.0,
+        }
     }
 }
 
@@ -139,6 +157,77 @@ pub fn generate(config: GeneratorConfig) -> GenerationReport {
 /// 种子按 (template, variant) 匹配：w0 = γ^{#transitions} × score；实例化字段
 /// （首发/换人序/评分）随假设携带。无种子的模板保持纯先验。
 pub fn generate_with_plans(config: GeneratorConfig, seeds: &[PlanSeed]) -> GenerationReport {
+    let (mut items, _next_id) = base_candidates(&config, seeds);
+    let (hypotheses, composites, degraded, gamma) = finalize(&config, &mut items);
+    GenerationReport { hypotheses, composites, degraded, gamma, generator_version: GENERATOR_VERSION, skeletons: 0 }
+}
+
+/// 生成假设集（同 `generate_with_plans` 流程 + **骨架语义假设注入**，ADR-466 S3 批1）。
+///
+/// E-1 纪律（D6-补③）：候选来源变更 = 生成器变更（版本键 [GENERATOR_VERSION] +
+/// 重标定评估），非轻量接线。口径：
+/// - 先跑与 [generate_with_plans] **完全同款**的模板/复合/计划种子流程，再追加骨架
+///   候选（id 从 10_000 起递增，与模板 id 空间隔离）；
+/// - 骨架 w0 = `skeleton_prior_base × seed.score`（base/score 非 >0 有限值的种子
+///   **显式跳过**——禁静默换兜底值，L1-019；跳过可由 seed 数 vs report.skeletons 对账）；
+/// - 骨架候选与模板候选**同台竞争**排序/截断/归一——`max_hypotheses` 触发时骨架
+///   可能挤出模板候选或被挤出，候选组成变化是 E-1 候选组成变更的一部分，
+///   `degraded` 如实标记；
+/// - 每条骨架假设带 [GamescriptMeta] 溯源（label/goal_seq/指纹/provenance/词表版本）；
+///   `composites` 计数口径不变（仍按首尾段来源模板判定）。
+pub fn generate_with_skeletons(
+    config: GeneratorConfig,
+    plan_seeds: &[PlanSeed],
+    skeleton_seeds: &[SkeletonSeed],
+) -> GenerationReport {
+    let (mut items, _) = base_candidates(&config, plan_seeds);
+    let mut skeleton_id = SKELETON_ID_BASE;
+    for seed in skeleton_seeds {
+        let base = config.skeleton_prior_base;
+        if !(base > 0.0) || !base.is_finite() {
+            continue; // 非法 base：显式跳过该种子（禁静默兜底，L1-019）
+        }
+        if !(seed.score > 0.0) || !seed.score.is_finite() {
+            continue; // 非法 score：同上（对账口径见函数注释）
+        }
+        if seed.segments.is_empty() {
+            continue; // 空段种子不可成假设（debug_assert 会挡），显式跳过
+        }
+        let w0 = base * seed.score;
+        let template = seed.segments[0].source;
+        let inst = HypothesisInstantiation {
+            lead_slot: seed.lead_slot,
+            switch_order: seed.switch_order.clone(),
+            solver_score: Some(seed.score),
+            switch_after: None,
+            switch_at_segment: None,
+        };
+        let meta = GamescriptMeta {
+            label: seed.label.clone(),
+            goal_seq: seed.goal_seq.clone(),
+            fingerprint: seed.fingerprint.clone(),
+            provenance: seed.provenance.clone(),
+            vocab_version: seed.vocab_version.clone(),
+        };
+        items.push((
+            w0,
+            Hypothesis::new(skeleton_id, template, TemplateVariant::Default, seed.segments.clone(), w0)
+                .with_instantiation(inst)
+                .with_gamescript(meta),
+        ));
+        skeleton_id += 1;
+    }
+    let (hypotheses, composites, degraded, gamma) = finalize(&config, &mut items);
+    let skeletons = hypotheses.iter().filter(|h| h.gamescript.is_some()).count();
+    GenerationReport { hypotheses, composites, degraded, gamma, generator_version: GENERATOR_VERSION, skeletons }
+}
+
+/// 骨架假设 id 基址（模板/复合 id 从 1 递增；骨架 id 从 10_000 递增——空间隔离可辨）。
+const SKELETON_ID_BASE: u32 = 10_000;
+
+/// 模板 + 复合 + 计划种子候选（`generate_with_plans` / `generate_with_skeletons`
+/// 共用的基础流程，行为逐位一致——既有 5 条测试锁死）。
+fn base_candidates(config: &GeneratorConfig, seeds: &[PlanSeed]) -> (Vec<(f64, Hypothesis)>, u32) {
     let gamma = config.gamma.clamp(0.0, 1.0);
     let mut items: Vec<(f64, Hypothesis)> = Vec::new();
     let mut next_id = 1u32;
@@ -186,7 +275,15 @@ pub fn generate_with_plans(config: GeneratorConfig, seeds: &[PlanSeed]) -> Gener
             emitted += 1;
         }
     }
+    (items, next_id)
+}
 
+/// 排序 + 截断 + 归一 + 计数（两条生成路径共用；顺序/口径逐位一致）。
+fn finalize(
+    config: &GeneratorConfig,
+    items: &mut Vec<(f64, Hypothesis)>,
+) -> (Vec<Hypothesis>, usize, bool, f64) {
+    let gamma = config.gamma.clamp(0.0, 1.0);
     // 归一化先验后按权重降序截断（γ 越小复合越先被截）
     items.sort_by(|x, y| y.0.partial_cmp(&x.0).unwrap_or(std::cmp::Ordering::Equal));
     let degraded = items.len() > config.max_hypotheses;
@@ -198,16 +295,14 @@ pub fn generate_with_plans(config: GeneratorConfig, seeds: &[PlanSeed]) -> Gener
             h.w = h.w0;
         }
     }
-    let composites = items.iter().filter(|(_, h)| {
-        h.phase_seq.first().map(|s| s.source) != h.phase_seq.last().map(|s| s.source)
-    }).count();
-
-    GenerationReport {
-        hypotheses: items.into_iter().map(|(_, h)| h).collect(),
-        composites,
-        degraded,
-        gamma,
-    }
+    let composites = items
+        .iter()
+        .filter(|(_, h)| {
+            h.phase_seq.first().map(|s| s.source) != h.phase_seq.last().map(|s| s.source)
+        })
+        .count();
+    let hypotheses: Vec<Hypothesis> = items.drain(..).map(|(_, h)| h).collect();
+    (hypotheses, composites, degraded, gamma)
 }
 
 #[cfg(test)]
@@ -227,7 +322,12 @@ mod tests {
 
     #[test]
     fn small_gamma_downweights_composites_and_marks_degraded() {
-        let cfg = GeneratorConfig { gamma: 0.5, max_hypotheses: 8, composite_quota_ratio: 1.0 / 3.0 };
+        let cfg = GeneratorConfig {
+            gamma: 0.5,
+            max_hypotheses: 8,
+            composite_quota_ratio: 1.0 / 3.0,
+            skeleton_prior_base: 1.0,
+        };
         let r = generate(cfg);
         assert!(r.degraded, "8 实例上限 < 候选总数 ⇒ degraded");
         assert_eq!(r.hypotheses.len(), 8);
@@ -288,5 +388,153 @@ mod tests {
                 "v2：除纯 T1 假设外，每条假设须包含一次 Φ8 收割"
             );
         }
+    }
+
+    // ── ADR-466 S3 批1：骨架语义假设注入（generate_with_skeletons）──────────
+
+    fn skeleton_seed(label: &str, segments: Vec<PhaseSegment>, score: f64) -> SkeletonSeed {
+        SkeletonSeed {
+            label: label.to_string(),
+            fingerprint: vec![1, 2, 3, 4, 5, 6],
+            provenance: "authored".to_string(),
+            vocab_version: "test".to_string(),
+            goal_seq: "setup_weather->pivot->sweep".to_string(),
+            score,
+            segments,
+            lead_slot: Some(0),
+            switch_order: vec![2],
+            approximation: false,
+        }
+    }
+
+    fn two_skeleton_seeds() -> Vec<SkeletonSeed> {
+        vec![
+            skeleton_seed(
+                "雪天队",
+                vec![
+                    PhaseSegment { source: TemplateKind::T2, phase: PhasePrimitive::Setup },
+                    PhaseSegment { source: TemplateKind::T7, phase: PhasePrimitive::Lock },
+                    PhaseSegment { source: TemplateKind::T3, phase: PhasePrimitive::Pivot },
+                    PhaseSegment { source: TemplateKind::T1, phase: PhasePrimitive::Harvest },
+                ],
+                1.0,
+            ),
+            skeleton_seed(
+                "消耗队",
+                vec![
+                    PhaseSegment { source: TemplateKind::T4, phase: PhasePrimitive::Attrition },
+                    PhaseSegment { source: TemplateKind::T4, phase: PhasePrimitive::Harvest },
+                ],
+                0.5,
+            ),
+        ]
+    }
+
+    #[test]
+    fn default_generation_reports_version_and_zero_skeletons() {
+        // 无骨架入口：版本键 = GENERATOR_VERSION，skeletons 恒 0（候选组成不变）
+        let r = generate(GeneratorConfig::default());
+        assert_eq!(r.generator_version, GENERATOR_VERSION);
+        assert_eq!(r.skeletons, 0);
+        let r2 = generate_with_plans(GeneratorConfig::default(), &[]);
+        assert_eq!(r2.generator_version, GENERATOR_VERSION);
+        assert_eq!(r2.skeletons, 0);
+    }
+
+    #[test]
+    fn skeleton_hypotheses_enter_set_with_meta_and_proportional_w0() {
+        let seeds = two_skeleton_seeds();
+        let r = generate_with_skeletons(GeneratorConfig::default(), &[], &seeds);
+        // 候选组成：8 纯 + 6 复合 + 2 骨架 = 16 ≤ 20 ⇒ 不降级
+        assert_eq!(r.hypotheses.len(), 16);
+        assert!(!r.degraded);
+        assert_eq!(r.skeletons, 2, "截断后带 gamescript 溯源的条数");
+        // id 空间：模板/复合 < 10_000，骨架 ≥ 10_000 且连续递增
+        let sk: Vec<&Hypothesis> =
+            r.hypotheses.iter().filter(|h| h.gamescript.is_some()).collect();
+        assert_eq!(sk.len(), 2);
+        assert_eq!(sk[0].id, 10_000);
+        assert_eq!(sk[1].id, 10_001);
+        assert!(r.hypotheses.iter().filter(|h| h.gamescript.is_none()).all(|h| h.id < 10_000));
+        // meta 逐字段正确
+        assert_eq!(sk[0].gamescript.as_ref().map(|m| m.label.as_str()), Some("雪天队"));
+        assert_eq!(
+            sk[0].gamescript.as_ref().map(|m| m.goal_seq.as_str()),
+            Some("setup_weather->pivot->sweep")
+        );
+        assert_eq!(sk[0].gamescript.as_ref().map(|m| m.fingerprint.as_slice()), Some(&[1, 2, 3, 4, 5, 6][..]));
+        assert_eq!(sk[0].gamescript.as_ref().map(|m| m.provenance.as_str()), Some("authored"));
+        assert_eq!(sk[0].gamescript.as_ref().map(|m| m.vocab_version.as_str()), Some("test"));
+        // 实例化字段随种子携带
+        assert_eq!(sk[0].instantiation.lead_slot, Some(0));
+        assert_eq!(sk[0].instantiation.switch_order, vec![2]);
+        // 归一后比例：骨架 w0 / 纯模板 w0 = base×score（模板 raw w0 = 1）
+        let plain_t1 = r
+            .hypotheses
+            .iter()
+            .find(|h| h.gamescript.is_none() && h.template == TemplateKind::T1
+                && h.phase_seq.iter().all(|s| s.source == TemplateKind::T1))
+            .expect("纯 T1 假设存在");
+        assert!(
+            (sk[0].w0 / plain_t1.w0 - 1.0).abs() < 1e-9,
+            "score=1.0 骨架与纯模板先验同比例（{} vs {}）",
+            sk[0].w0,
+            plain_t1.w0
+        );
+        assert!((sk[1].w0 / plain_t1.w0 - 0.5).abs() < 1e-9, "score=0.5 骨架减半");
+        // 归一与段序列
+        let sum: f64 = r.hypotheses.iter().map(|h| h.w0).sum();
+        assert!((sum - 1.0).abs() < 1e-12, "先验必须归一");
+        assert_eq!(sk[0].phase_seq.len(), 4);
+        assert_eq!(sk[0].phase_seq[0], PhaseSegment { source: TemplateKind::T2, phase: PhasePrimitive::Setup });
+    }
+
+    #[test]
+    fn skeleton_competition_truncates_and_marks_degraded() {
+        // 骨架与模板候选同台竞争截断：14 基础候选 + 2 骨架 = 16 > 10 ⇒ degraded
+        let cfg = GeneratorConfig { max_hypotheses: 10, ..GeneratorConfig::default() };
+        let r = generate_with_skeletons(cfg, &[], &two_skeleton_seeds());
+        assert!(r.degraded, "候选 16 > 预算 10 ⇒ degraded 如实标记");
+        assert_eq!(r.hypotheses.len(), 10);
+        // 同台竞争：raw w 降序 = 8 纯模板(1.0) + 骨架雪天队(1.0) + 复合(γ=0.8)
+        // + …，score=0.5 的骨架被复合候选（0.8）挤出——只存活 1 条骨架
+        assert_eq!(r.skeletons, 1);
+        let sk: Vec<&Hypothesis> =
+            r.hypotheses.iter().filter(|h| h.gamescript.is_some()).collect();
+        assert_eq!(sk[0].gamescript.as_ref().map(|m| m.label.as_str()), Some("雪天队"));
+        let sum: f64 = r.hypotheses.iter().map(|h| h.w0).sum();
+        assert!((sum - 1.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn skeleton_prior_base_scales_skeleton_w0() {
+        // base=0.5 ⇒ 骨架相对纯模板的先验减半（base=1.0 时为 score=1.0 ⇒ 1.0 比例）
+        let cfg_half = GeneratorConfig { skeleton_prior_base: 0.5, ..GeneratorConfig::default() };
+        let r_half = generate_with_skeletons(cfg_half, &[], &two_skeleton_seeds());
+        let sk_half = r_half
+            .hypotheses
+            .iter()
+            .find(|h| h.gamescript.as_ref().map(|m| m.label.as_str()) == Some("雪天队"))
+            .expect("骨架假设在集内");
+        let plain = r_half
+            .hypotheses
+            .iter()
+            .find(|h| h.gamescript.is_none() && h.template == TemplateKind::T1
+                && h.phase_seq.iter().all(|s| s.source == TemplateKind::T1))
+            .expect("纯 T1 假设存在");
+        assert!((sk_half.w0 / plain.w0 - 0.5).abs() < 1e-9, "base=0.5 ⇒ 骨架先验减半");
+    }
+
+    #[test]
+    fn invalid_skeleton_seeds_are_skipped_explicitly() {
+        // score 非法（0/NaN/负）与空段种子：显式跳过（禁静默兜底，L1-019），
+        // 对账口径 = seed 数 vs report.skeletons
+        let mut seeds = two_skeleton_seeds();
+        seeds[0].score = 0.0;
+        seeds[1].score = f64::NAN;
+        seeds.push(skeleton_seed("空段", Vec::new(), 1.0));
+        let r = generate_with_skeletons(GeneratorConfig::default(), &[], &seeds);
+        assert_eq!(r.skeletons, 0, "3 条非法种子全部显式跳过");
+        assert_eq!(r.hypotheses.len(), 14, "候选组成回到 8 纯 + 6 复合");
     }
 }

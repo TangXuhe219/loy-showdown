@@ -87,6 +87,15 @@ FIXTURES: list[dict] = [
         "pack": False,
         "note": "游戏图鉴数值表（L3）；同 skills.json 口径",
     },
+    {
+        "fixture": "assets/seed_data/gamescript_authored_v1.json",
+        "consumers": ["core/battle-ai/tests/authored_dual_parser_equivalence.rs"],
+        "in_public": "absent",
+        "consumer_public": "shipped-skip",
+        "pack": False,
+        "note": "authored 手工骨架库（ADR-466 D8；game id 派生=L3 同 skills.json 口径，缺夹具显式跳过）。"
+                "公开 PR 随 S3 收口补时须拍板资产随行口径：skeleton.rs include_str 依赖 library/vocab/authored 同题",
+    },
     # ── damage-core ──────────────────────────────────────────────
     {
         "fixture": "core/damage-core/tests/fixtures/stat_f32_audit.json",

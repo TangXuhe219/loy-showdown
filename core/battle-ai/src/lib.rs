@@ -39,6 +39,8 @@ pub mod forced_switch;
 pub mod sacrifice_plan;
 pub mod ismcts_agent;
 pub mod rule_based_agent;
+// 预设AI剧本执行器（ADR-466 D8 · S3 批3）：authored 骨架步进 + parser 失效回退。
+pub mod gamescript_agent;
 // state_encoder 已下沉 battle-core（ADR-027：在线对局服务端编码特征需用，battle-core 为纯逻辑层）。
 // 保留模块路径兼容：ffi / wasm / tract_inference 仍引用 battle_ai::state_encoder::StateEncoder。
 pub mod state_encoder {

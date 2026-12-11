@@ -16,8 +16,9 @@ use super::belief::{
 };
 use super::bucket::{ActionBucket, BUCKET_COUNT};
 use super::gate::{calibrate_from_samples, marginal_stat, RGateParams};
-use super::generator::{generate, GeneratorConfig};
+use super::generator::{generate_with_skeletons, GeneratorConfig};
 use super::primitive::{default_sequences, PhaseSegment, TemplateKind, TemplateVariant, REFILL_BASE};
+use super::skeleton::SkeletonSeed;
 use crate::rng::SimpleRng;
 
 /// 夹具配置（一次"对局"的设定）。
@@ -39,6 +40,9 @@ pub struct FixtureConfig {
     pub exclude: Vec<TemplateKind>,
     /// 注入复合假设（模拟 **expand 之后**"正确复合在集内"）：(A, B, 切换批 t)。
     pub inject_switch: Option<(TemplateKind, TemplateKind, u32)>,
+    /// 骨架语义假设种子（ADR-466 S3 批2）：经 `generate_with_skeletons` 进入候选集
+    /// （E-1 同构硬约束①：标定夹具与线上**同一构造路径**）。Default 空 = 纯模板集。
+    pub skeleton_seeds: Vec<SkeletonSeed>,
 }
 
 impl Default for FixtureConfig {
@@ -53,6 +57,7 @@ impl Default for FixtureConfig {
             switch: None,
             exclude: Vec::new(),
             inject_switch: None,
+            skeleton_seeds: Vec::new(),
         }
     }
 }
@@ -115,7 +120,9 @@ pub(crate) fn build_belief_scaled(
     cfg: &FixtureConfig,
     scale: Option<&[(TemplateKind, TemplateVariant, f64)]>,
 ) -> BeliefState {
-    let mut hyps = generate(cfg.generator).hypotheses;
+    // E-1 同构硬约束①（ADR-466 S3 批2）：候选构造走 `generate_with_skeletons`
+    //（标定夹具与线上同一入口）；skeleton_seeds 为空时候选与旧 `generate` 逐位一致。
+    let mut hyps = generate_with_skeletons(cfg.generator, &[], &cfg.skeleton_seeds).hypotheses;
     if !cfg.exclude.is_empty() {
         hyps.retain(|h| !h.phase_seq.iter().any(|s| cfg.exclude.contains(&s.source)));
     }

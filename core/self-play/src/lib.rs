@@ -27,6 +27,8 @@ pub mod ai_bench;
 pub mod cell_harvest;
 pub mod convert;
 pub mod db;
+/// 引擎事件 → GamescriptEvent 折叠器（ADR-466 S3 批3 · 预设AI执行器事件源）。
+pub mod gamescript_event_adapter;
 pub mod intent_bridge;
 /// 引擎夹具（ADR-138 P1）：模板执行器 vs 规则 AI 真实引擎对局 → 动作桶批次。
 pub mod intent_engine_fixture;

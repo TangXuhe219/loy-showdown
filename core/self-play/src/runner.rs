@@ -131,6 +131,10 @@ pub enum SelfPlayAgent {
     Probe(Box<ProbeAgent>),
     /// 剧本 archetype（模板执行器开局 → 规则 AI 接管；RM-AI-007）。
     Archetype(Box<ArchetypeAgent>),
+    /// 预设AI剧本执行器（ADR-466 D8 · S3 批3）：authored 骨架步进 +
+    /// `GamescriptParser::eval_fail` 失效永久回退；事件源在构造时注入
+    /// （self-play 侧 `gamescript_event_adapter`，依赖方向 self-play → battle-ai）。
+    Gamescript(Box<battle_ai::gamescript_agent::GamescriptAgent>),
 }
 
 impl SelfPlayAgent {
@@ -301,6 +305,8 @@ impl SelfPlayAgent {
             SelfPlayAgent::Probe(a) => a.search(state, side_idx),
             // 剧本 archetype：开局段模板执行器（消费注入 RNG），之后规则 AI 接管
             SelfPlayAgent::Archetype(a) => a.search(state, side_idx, rng),
+            // 预设AI剧本执行器（ADR-466 D8）：喂事件 → eval_fail → 步内建议 → takeover 兜底
+            SelfPlayAgent::Gamescript(a) => a.search(state, side_idx, rng),
         }
     }
 
@@ -313,7 +319,9 @@ impl SelfPlayAgent {
             SelfPlayAgent::Probe(a) => a.inner.set_seed(Some(seed)),
             SelfPlayAgent::Rule(_)
             | SelfPlayAgent::Template(_)
-            | SelfPlayAgent::Archetype(_) => {}
+            | SelfPlayAgent::Archetype(_)
+            // 剧本执行器无种子语义（ takeover 规则 AI 也无；ADR-466 D8）
+            | SelfPlayAgent::Gamescript(_) => {}
         }
     }
 
@@ -325,11 +333,12 @@ impl SelfPlayAgent {
             SelfPlayAgent::Mcts(a) => a.search_with_value(state, side_idx).1,
             SelfPlayAgent::Nash(a) => a.last_game_value(),
             SelfPlayAgent::Probe(a) => a.inner.search_with_value(state, side_idx).1,
-            // 习惯型对手/模板执行器/剧本 archetype 无估值能力（教师标签链不消费该臂）
+            // 习惯型对手/模板执行器/剧本 archetype/预设AI执行器无估值能力（教师标签链不消费该臂）
             SelfPlayAgent::Habitual(_)
             | SelfPlayAgent::Rule(_)
             | SelfPlayAgent::Template(_)
-            | SelfPlayAgent::Archetype(_) => 0.5,
+            | SelfPlayAgent::Archetype(_)
+            | SelfPlayAgent::Gamescript(_) => 0.5,
         }
     }
 }

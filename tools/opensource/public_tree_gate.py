@@ -59,6 +59,9 @@ SEMANTIC_ALLOW = {
     # 公开代码 include_str! 编译依赖（core/ffi、protocol-wire identity_verdict）：
     # 角标 ROI 属标定参数而非标定真值样本，登记豁免后放行。
     "tools/badge_calibration/badge_roi.json",
+    # ADR-466 S3 批2 意图层骨架域校准报告（合成域统计数字 + 复跑命令）：
+    # 是「校准报告」不是标定真值/训练语料，同名 .md 一并入库（ADR-466 D6-补③ E-1 重标定交付物）。
+    "docs/ml/intent_calibration_gamescript_s3_20261212.json",
 }
 
 # ── 二进制/体积豁免（编译必需或公开内容资产，逐个登记）──────────────────────
@@ -134,6 +137,12 @@ BINARY_ALLOW = {
     "desktop/web/packages/web-app/public/assets/images/icons/pets/head_big/headicon_256_conf_3910.webp",
     "desktop/web/packages/web-app/public/assets/images/icons/pets/head_big/headicon_256_conf_3911.webp",
     "desktop/web/packages/web-app/public/assets/images/icons/traits/trait_jiushengyuan.webp",
+    # ADR-463 S3（2026-12-11）：本地联调截图（docs/verify/evidence 内部台账，永不导出；
+    # 与既有 ADR-368/383 等 41 张已跟踪证据同口径，新增需逐个登记）。
+    "docs/verify/evidence/ADR-463-s3/pet-tags.png",
+    "docs/verify/evidence/ADR-463-s3/pet-quote-card.png",
+    "docs/verify/evidence/ADR-463-s3/pet-comments-page.png",
+    "docs/verify/evidence/ADR-463-s3/trait-popup-quote.png",
 }
 SIZE_ALLOW = {
     "android/app/libs/PaddlePredictor.jar",
@@ -161,6 +170,8 @@ SIZE_ALLOW = {
     "assets/seed_data/skill_scores.json",
     "assets/seed_data/pet_dimension_scores.json",
     "assets/seed_data/evaluation_engine_ranking.json",
+    # ADR-463 S3：特性浮窗截图 341KB（内部台账，永不导出；见 BINARY_ALLOW 同路径注）。
+    "docs/verify/evidence/ADR-463-s3/trait-popup-quote.png",
 }
 
 # ── 公开仓专属占位件（strip 命中也放行；PUBLIC_ONLY_KEEP 同源）──────────────
@@ -185,10 +196,17 @@ CONTENT_SCAN_SKIP = {
 # 属内部评估台账同款形态；豁免范围仍限该子目录。
 _INTERNAL_LEDGER_PREFIXES = (
     "docs/verify/generated/",
+    # 用户纠正记录（F14 内部台账）：永不进公开树（sync_public 不导出 docs/），
+    # 其中会原样引用用户原话与历史事故措辞（含外部源/采集类词），
+    # 2026-12-12 显式豁免内容扫描，避免「改一条纠正记录就被禁词闸拦」。
+    "docs/corrections/",
     "docs/evals/ai-bench/",
 )
 _INTERNAL_LEDGER_FILES = {
     "docs/verify/plan.yaml",
+    # ADR-463 S3（2026-12-11）：判读账本 append-only，条目判据自然引用协议帧号，
+    # 与 plan.yaml 同属内部台账（docs/verify/** 永不进公开树，见上注）。
+    "docs/verify/results.jsonl",
 }
 
 
@@ -377,13 +395,13 @@ L2_REGISTRY: dict[str, str] = {
     "tools/font_compare": "export",
     "tools/formula_oracle": "export",
     "tools/gallery": "export",
+    "tools/gamescript": "export",
     "tools/guards": "export",
     "tools/hooks": "export",
     "tools/hud": "export",
     "tools/i18n": "export",
     "tools/kb": "export",
     "tools/lineup": "export",
-    "tools/gamescript": "export",
     "tools/lineup_stress": "export",
     "tools/mcp": "export",
     "tools/ml": "export",
