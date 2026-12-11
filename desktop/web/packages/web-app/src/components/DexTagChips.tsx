@@ -98,59 +98,55 @@ export function DexTagChips({
         padding: compact ? spacing.md : spacing.lg,
       }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', gap: spacing.sm }}>
-        <div style={{ fontSize: 14, fontWeight: 700, color: colors.text }}>{t('dex_tag_section_title')}</div>
-        <span style={{ flex: 1 }} />
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+        {loading ? (
+          <span style={{ fontSize: 12, color: colors.textTertiary }}>{t('dex_tag_loading')}</span>
+        ) : flatTags.length === 0 ? (
+          <span data-testid="dex_tag_degraded" style={{ fontSize: 12, color: colors.textTertiary }}>
+            {t('dex_tag_empty')}
+          </span>
+        ) : (
+          flatTags.map((tag) => (
+            <span
+              key={tag.id}
+              aria-label={t('dex_tag_chip_aria', { name: tag.name })}
+              title={tag.support != null ? t('dex_tag_support_count', { count: tag.support }) : undefined}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                padding: '3px 12px',
+                borderRadius: borderRadius.round,
+                border: `1px solid ${colors.border}`,
+                background: colors.surfaceSecondary,
+                fontSize: 12,
+                color: colors.text,
+                lineHeight: '18px',
+              }}
+            >
+              {tag.name}
+            </span>
+          ))
+        )}
+        {/* 无标题：补充入口作为 chips 行末的虚线 chip，节省一行高度（2026-12-12 用户反馈） */}
         <button
           type="button"
           data-testid="dex_tag_contribute"
           onClick={onContribute}
           style={{
-            padding: '4px 12px',
+            display: 'inline-flex',
+            alignItems: 'center',
+            padding: '3px 12px',
             borderRadius: borderRadius.round,
-            border: `1px solid ${colors.primary}`,
-            background: colors.surface,
-            color: colors.primary,
+            border: `1px dashed ${colors.border}`,
+            background: 'transparent',
+            color: colors.textSecondary,
             fontSize: 12,
-            fontWeight: 600,
+            lineHeight: '18px',
             cursor: 'pointer',
           }}
         >
-          {t('dex_tag_contribute')}
+          ＋ {t('dex_tag_contribute')}
         </button>
-      </div>
-
-      <div style={{ marginTop: spacing.sm }}>
-        {loading ? (
-          <div style={{ fontSize: 12, color: colors.textTertiary }}>{t('dex_tag_loading')}</div>
-        ) : flatTags.length === 0 ? (
-          <div data-testid="dex_tag_degraded" style={{ fontSize: 12, color: colors.textTertiary }}>
-            {t('dex_tag_empty')}
-          </div>
-        ) : (
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-            {flatTags.map((tag) => (
-              <span
-                key={tag.id}
-                aria-label={t('dex_tag_chip_aria', { name: tag.name })}
-                title={tag.support != null ? t('dex_tag_support_count', { count: tag.support }) : undefined}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  padding: '3px 12px',
-                  borderRadius: borderRadius.round,
-                  border: `1px solid ${colors.border}`,
-                  background: colors.surfaceSecondary,
-                  fontSize: 12,
-                  color: colors.text,
-                  lineHeight: '18px',
-                }}
-              >
-                {tag.name}
-              </span>
-            ))}
-          </div>
-        )}
       </div>
 
       <TagSuggestDialog
