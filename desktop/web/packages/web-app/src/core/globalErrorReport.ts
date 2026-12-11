@@ -18,6 +18,7 @@
  */
 import { submitDiagnosticBatch } from '../api/diagnostics';
 import { WEB_UPDATE_EVENT } from '../utils/webUpdateChecker';
+import { isNonActionableRejection, isOpaqueScriptErrorMessage } from './errorNoise';
 
 const DEDUPE_MS = 5 * 60 * 1000;
 const CHUNK_RELOAD_KEY = 'loy.chunkReloadAt';
@@ -92,6 +93,11 @@ export function installGlobalErrorReporting(): void {
       reloadOnce(CHUNK_RELOAD_KEY, `chunk 加载失败：${message.slice(0, 120)}`);
       return;
     }
+    // Axios 4xx = 用户输入/接口校验拒绝，UI 就地提示；不当作未捕获硬错误上报
+    // （2026-12-12 发版闸 triage：生产长期挂 400 噪音；5xx/网络仍上报）。
+    if (isNonActionableRejection(reason)) {
+      return;
+    }
     report('web_unhandled_rejection', 'error', message, {
       stack: reason instanceof Error ? (reason.stack ?? '').slice(0, 800) : '',
       path: location.pathname,
@@ -116,6 +122,10 @@ export function installGlobalErrorReporting(): void {
       return;
     }
     const message = (ev as ErrorEvent).message || 'unknown error';
+    // 跨域脚本被浏览器脱敏成 `Script error.`：无堆栈/文件名，上报也无法归因。
+    if (isOpaqueScriptErrorMessage(message)) {
+      return;
+    }
     report('web_uncaught_error', 'error', message, {
       stack: ((ev as ErrorEvent).error as Error | undefined)?.stack?.slice(0, 800) ?? '',
       path: location.pathname,
