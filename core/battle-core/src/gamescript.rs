@@ -630,7 +630,8 @@ mod tests {
         p.feed(&GamescriptEvent::Cast { actor: 2, skill: 70 });
         let r = p.clone().finish();
         assert!(r.transitions.is_empty());
-        assert!(r.unverified.contains_key("setup_weather"));
+        // unverified 键 = `goal|原因`（覆盖率报告按此聚合）；断言按前缀匹配。
+        assert!(r.unverified.keys().any(|k| k.starts_with("setup_weather|")));
     }
 
     #[test]
