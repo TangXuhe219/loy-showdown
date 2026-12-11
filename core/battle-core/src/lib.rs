@@ -91,6 +91,9 @@ pub mod status_preview;
 // ── 技能可观测性策略（**ADR-445 D4**：volatile 名单 + 源码分类覆盖测试，单点） ──
 pub mod belief_policy;
 
+// ── 剧本域地基（**ADR-466 D2/D3**：goal 词表谓词解释器 + 宏步转移事件，离线/在线同一实现） ──
+pub mod gamescript;
+
 // ── 测试辅助模块（仅测试用） ──
 #[cfg(test)]
 mod test_helpers;
