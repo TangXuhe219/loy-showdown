@@ -20,6 +20,9 @@
 
 #[cfg(feature = "sqlite")]
 pub mod calibration;
+/// 对手池基准（RM-AI-007）：池配置 → 无头对局 → 胜率矩阵 / 分档位预算 / 复现性自检。
+#[cfg(feature = "sqlite")]
+pub mod ai_bench;
 /// 格子估值训练标签采样（ADR-175 P2-B）：中局局面 × 双侧动作对 → MC 回报标签。
 pub mod cell_harvest;
 pub mod convert;

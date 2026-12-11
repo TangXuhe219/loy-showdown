@@ -1,0 +1,1613 @@
+//! 对手池基准（RM-AI-007）：池配置 → 无头对局 → 胜率矩阵 / 分档位预算 / 复现性自检。
+//!
+//! ## 定位（复用不自建）
+//!
+//! 本模块只做**编排 + 报告**：
+//! - 无头对局：`crate::runner::run_game_guarded_opts`（ADR-058：每局独立确定性 RNG、
+//!   同 seed 整批逐字节可复现、引擎异常隔离）；
+//! - 种子纪律：`game_seed(seed, key)`（ADR-068：种子与执行线程无关）；
+//! - 档位：`battle_ai::ai_config::AiConfig` 现有 Free/Standard/Elite（不发明档位名）；
+//! - 弱配 ISMCTS：`RandomRolloutPolicy` + 低模拟数（种子态单 world 退化，见报告 note）；
+//! - 剧本 archetype：`TemplateAgent`（ADR-138 模板执行器）开局 → 规则 AI 接管。
+//!
+//! ## 确定性口径（CORR-BATTLE-089）
+//!
+//! 战斗转移无骰子 ⇒ 固定种子即完全可复现。墙钟搜索（`MctsAgent` 无种子模式、
+//! `IsmctsAgent`）不可复现，故档位统一走种子态**迭代预算**（`time_limit_ms / 4`，
+//! 与 `MctsAgent::seeded_iteration_budget` 同一标定）；单 world PoG 退化已显式登记。
+//!
+//! ## 报告
+//!
+//! JSON + Markdown 落 `docs/evals/ai-bench/`。除顶层 `generated_at` 外不含时间字段；
+//! `canonical_without_timestamps` 供 `--selftest` 逐字节比对与人工 diff。
+
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+
+use anyhow::{anyhow, bail, Context, Result};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use battle_ai::ai_config::{AiConfig, AiGrade};
+use battle_ai::habitual_agent::HabitualAgent;
+use battle_ai::mcts_agent::MctsAgent;
+use battle_ai::opponent_sampler::RandomOpponentSampler;
+use battle_ai::perception::intent::{TemplateKind, TemplateVariant};
+use battle_ai::rollout_policy::RandomRolloutPolicy;
+use battle_ai::rng::SimpleRng;
+use battle_core::models::battle_skill_spec::BattleSkillSpec;
+use boundary_common::snapshot::{SnapPet, SnapSkill};
+
+use crate::convert;
+use crate::db::{Db, FormRow};
+use crate::intent_engine_fixture::TemplateAgent;
+use crate::manifest;
+use crate::recorder::TurnRecorder;
+use crate::runner::{
+    default_type_resolver, game_seed, run_game_guarded_opts, ArchetypeAgent, ProbeAgent,
+    ScriptedOpts, SelfPlayAgent,
+};
+use crate::sampler::{SourcedSide, TeamSource};
+
+/// 报告 schema 版本（变更报告字段形态时递增）。
+pub const SCHEMA: &str = "ai_bench/v1";
+
+/// 比对/去时间戳时剔除的字段名（仅顶层与嵌套中同名键；报告只有顶层
+/// `generated_at` 是时间字段，列表保留以兼容后续增量）。
+pub const TIMESTAMP_KEYS: &[&str] = &[
+    "generated_at",
+    "generated_at_unix",
+    "run_id",
+    "started_at",
+    "finished_at",
+    "duration_ms",
+    "wall_ms",
+];
+
+/// 镜像 sanity 宽容带（4 局小样本，RM-AI-007 验收口径）。
+pub const MIRROR_BAND: (f64, f64) = (0.35, 0.65);
+
+// ─────────────────────────── 池配置（JSON） ───────────────────────────
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PoolConfig {
+    pub version: u32,
+    #[serde(default)]
+    pub name: Option<String>,
+    /// 种子库路径（CLI `--db` 可覆盖）。
+    #[serde(default)]
+    pub db: Option<String>,
+    /// 自由说明（不参与决策；进配置指纹）。
+    #[serde(default)]
+    pub notes: Vec<String>,
+    /// 语料聚类溯源等元数据（不参与决策；进配置指纹，便于审计「队伍从哪来」）。
+    #[serde(default)]
+    pub corpus: Option<Value>,
+    /// 队伍池（archetype 固定队伍 + 普通对局轮换队伍）。
+    #[serde(default)]
+    pub teams: Vec<TeamDef>,
+    /// 受测方（矩阵行）。
+    #[serde(default, rename = "self")]
+    pub self_agents: Vec<AgentDef>,
+    /// 对手池（矩阵列，≥6）。
+    #[serde(default)]
+    pub opponents: Vec<AgentDef>,
+    /// 普通对局轮换用的队伍 id（空 = 全部 teams）。
+    #[serde(default)]
+    pub bench_teams: Vec<String>,
+    /// 全局 rollout 深度覆写（缺省 20；与既有对弈闸 `--mcts-rollout-turns` 同口径）。
+    #[serde(default)]
+    pub rollout_turns: Option<u32>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TeamDef {
+    pub id: String,
+    #[serde(default)]
+    pub label: Option<String>,
+    /// 溯源标签（`corpus` / `hand` 等；仅报告展示）。
+    #[serde(default)]
+    pub source: Option<String>,
+    #[serde(default)]
+    pub note: Option<String>,
+    #[serde(default)]
+    pub resonance_magic: Option<String>,
+    pub pets: Vec<PetDef>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PetDef {
+    pub name: String,
+    /// 形态稳定 id（同名多形态必须显式指定；缺省 = 主形态）。
+    #[serde(default)]
+    pub form_uid: Option<String>,
+    /// 形态名（如 `雪山附近的样子`；与 form_uid 二选一）。
+    #[serde(default)]
+    pub form_name: Option<String>,
+    /// 特性覆写（缺省 = 种子库形态特性）。
+    #[serde(default)]
+    pub trait_name: Option<String>,
+    /// 携带技（按序最多 4；不在学习面的技能降级补位并登记 note）。
+    #[serde(default)]
+    pub skills: Vec<String>,
+    /// 首领形态名列表（非空 ⇒ 允许 `进化之力` 首领化）。
+    #[serde(default)]
+    pub leader_forms: Vec<String>,
+    /// 首领化后的特性名（`transform_to_leader` 的切换目标）。
+    #[serde(default)]
+    pub leader_trait_name: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentDef {
+    pub id: String,
+    /// `rule_based` / `habitual` / `tier` / `weak_ismcts` / `mirror` / `archetype`
+    pub kind: String,
+    #[serde(default)]
+    pub label: Option<String>,
+    /// `tier`：`free` / `standard` / `elite`（`AiConfig` 现有档位）。
+    #[serde(default)]
+    pub tier: Option<String>,
+    /// `habitual`：ε（缺省 0.2）。
+    #[serde(default)]
+    pub epsilon: Option<f64>,
+    /// `weak_ismcts`：种子态迭代预算（缺省 8 = 弱配）。
+    #[serde(default)]
+    pub iterations: Option<u32>,
+    /// `mirror`：被镜像的 agent id；`"self"` = 镜像当前矩阵行（真正的自身镜像，
+    /// sanity 口径），其余 id 用于「固定镜像某条配置」的实验形态。
+    #[serde(default)]
+    pub of: Option<String>,
+    /// `archetype`：固定队伍 id。
+    #[serde(default)]
+    pub team: Option<String>,
+    /// `archetype`：意图模板 `T1..T7`（缺省 `T1`）。
+    #[serde(default)]
+    pub template: Option<String>,
+    /// `archetype`：模板变体 `default` / `a` / `b`（仅 T2 有意义）。
+    #[serde(default)]
+    pub variant: Option<String>,
+    /// `archetype`：剧本段截止回合（含；缺省 6）。
+    #[serde(default)]
+    pub script_turns: Option<i32>,
+    /// `archetype`：模板相位批次长度（缺省 3）。
+    #[serde(default)]
+    pub batch_len: Option<u32>,
+    /// 该条目自己的 rollout 深度覆写。
+    #[serde(default)]
+    pub rollout_turns: Option<u32>,
+}
+
+impl PoolConfig {
+    pub fn from_slice(bytes: &[u8]) -> Result<Self> {
+        let cfg: Self = serde_json::from_slice(bytes)
+            .context("池配置 JSON 解析失败（字段名/类型见 ai_bench::PoolConfig）")?;
+        cfg.validate()?;
+        Ok(cfg)
+    }
+
+    /// 机械校验（缺项直接失败，不静默降级）。
+    pub fn validate(&self) -> Result<()> {
+        if self.version != 1 {
+            bail!("池配置 version 必须为 1（实际 {}）", self.version);
+        }
+        if self.self_agents.is_empty() {
+            bail!("池配置 self 为空：至少需要 1 个受测方");
+        }
+        if self.opponents.len() < 6 {
+            bail!(
+                "对手池条目不足：需要 ≥6（实际 {}，RM-AI-007 验收口径）",
+                self.opponents.len()
+            );
+        }
+        let mut ids = std::collections::HashSet::new();
+        for d in self.self_agents.iter().chain(self.opponents.iter()) {
+            if !ids.insert(d.id.clone()) {
+                bail!("agent id 重复: {}", d.id);
+            }
+            if !matches!(
+                d.kind.as_str(),
+                "rule_based" | "habitual" | "tier" | "weak_ismcts" | "mirror" | "archetype"
+            ) {
+                bail!("agent {} 的 kind 未知: {}", d.id, d.kind);
+            }
+            if d.kind == "tier" {
+                parse_grade(d.tier.as_deref().unwrap_or(""))?;
+            }
+            if d.kind == "archetype" && d.team.is_none() {
+                bail!("archetype {} 缺 team", d.id);
+            }
+            parse_template(d.template.as_deref().unwrap_or("T1"))?;
+            parse_variant(d.variant.as_deref().unwrap_or("default"))?;
+        }
+        for d in &self.opponents {
+            if d.kind == "mirror" {
+                let of = d.of.as_deref().ok_or_else(|| anyhow!("mirror {} 缺 of", d.id))?;
+                if of == d.id {
+                    bail!("mirror {} 不能镜像自身", d.id);
+                }
+                if of != "self" && !ids.contains(of) {
+                    bail!("mirror {} 的 of 未定义: {}", d.id, of);
+                }
+            }
+        }
+        if self.teams.is_empty() {
+            bail!("池配置 teams 为空：基准必须使用固定队伍（避免队伍方差混入 AI 对比）");
+        }
+        let mut team_ids = std::collections::HashSet::new();
+        for t in &self.teams {
+            if !team_ids.insert(t.id.clone()) {
+                bail!("team id 重复: {}", t.id);
+            }
+            if t.pets.is_empty() || t.pets.len() > 6 {
+                bail!("team {} 的精灵数必须在 1..=6（实际 {}）", t.id, t.pets.len());
+            }
+        }
+        for d in self.self_agents.iter().chain(self.opponents.iter()) {
+            if let Some(team) = &d.team {
+                if !team_ids.contains(team) {
+                    bail!("agent {} 引用未定义队伍: {}", d.id, team);
+                }
+            }
+        }
+        for t in &self.bench_teams {
+            if !team_ids.contains(t) {
+                bail!("bench_teams 引用未定义队伍: {}", t);
+            }
+        }
+        Ok(())
+    }
+}
+
+fn parse_grade(s: &str) -> Result<AiGrade> {
+    match s.trim().to_ascii_lowercase().as_str() {
+        "free" => Ok(AiGrade::Free),
+        "standard" => Ok(AiGrade::Standard),
+        "elite" => Ok(AiGrade::Elite),
+        other => bail!(
+            "未知档位: {}（合法: free/standard/elite，来自 battle_ai::ai_config）",
+            other
+        ),
+    }
+}
+
+fn parse_template(s: &str) -> Result<TemplateKind> {
+    match s.trim().to_ascii_uppercase().as_str() {
+        "T1" => Ok(TemplateKind::T1),
+        "T2" => Ok(TemplateKind::T2),
+        "T3" => Ok(TemplateKind::T3),
+        "T4" => Ok(TemplateKind::T4),
+        "T5" => Ok(TemplateKind::T5),
+        "T6" => Ok(TemplateKind::T6),
+        "T7" => Ok(TemplateKind::T7),
+        other => bail!("未知意图模板: {}（合法: T1..T7）", other),
+    }
+}
+
+fn parse_variant(s: &str) -> Result<TemplateVariant> {
+    match s.trim().to_ascii_lowercase().as_str() {
+        "default" | "" => Ok(TemplateVariant::Default),
+        "a" => Ok(TemplateVariant::A),
+        "b" => Ok(TemplateVariant::B),
+        other => bail!("未知模板变体: {}（合法: default/a/b）", other),
+    }
+}
+
+// ─────────────────────────── 队伍构建 ───────────────────────────
+
+/// 构建后的固定队伍（附降级注记）。
+#[derive(Clone)]
+pub struct BuiltTeam {
+    pub id: String,
+    pub label: String,
+    pub source: String,
+    pub note: Option<String>,
+    pub pets: Vec<SnapPet>,
+    pub sourced: SourcedSide,
+    /// 构建期降级（技能不在学习面/同名多形态等），必须出现在报告里。
+    pub degradations: Vec<String>,
+}
+
+fn resolve_form(base: &FormRow, family: &[FormRow], def: &PetDef) -> Result<FormRow> {
+    if let Some(uid) = &def.form_uid {
+        if &base.form_uid == uid {
+            return Ok(base.clone());
+        }
+        return family
+            .iter()
+            .find(|f| &f.form_uid == uid)
+            .cloned()
+            .ok_or_else(|| {
+                anyhow!(
+                    "{}: form_uid `{}` 不存在（家族共 {} 形态）",
+                    def.name,
+                    uid,
+                    family.len()
+                )
+            });
+    }
+    if let Some(name) = &def.form_name {
+        if &base.form_name == name {
+            return Ok(base.clone());
+        }
+        return family
+            .iter()
+            .find(|f| &f.form_name == name)
+            .cloned()
+            .ok_or_else(|| anyhow!("{}: form_name `{}` 不存在", def.name, name));
+    }
+    Ok(base.clone())
+}
+
+fn build_team(def: &TeamDef, db: &Db) -> Result<BuiltTeam> {
+    let mut degradations = Vec::new();
+    let mut pets = Vec::new();
+    let mut slot_pools = Vec::new();
+    for pet_def in &def.pets {
+        let base = db
+            .form_by_name(&pet_def.name)?
+            .ok_or_else(|| anyhow!("{}: 种子库无此精灵（pet_forms）", pet_def.name))?;
+        let family = db.family_forms(base.pokedex_no)?;
+        let form = resolve_form(&base, &family, pet_def)?;
+        let learnable = db.skills_all_for_form(&form.form_uid)?;
+
+        let mut chosen: Vec<SnapSkill> = Vec::new();
+        let mut chosen_names: Vec<String> = Vec::new();
+        for name in &pet_def.skills {
+            if chosen.len() >= 4 {
+                degradations.push(format!(
+                    "{}: 携带技超过 4 个，已截断（忽略 `{}` 及之后）",
+                    pet_def.name, name
+                ));
+                break;
+            }
+            if chosen_names.iter().any(|n| n == name) {
+                degradations.push(format!("{}: 携带技 `{}` 重复，已去重", pet_def.name, name));
+                continue;
+            }
+            match learnable.iter().find(|r| &r.name == name) {
+                Some(row) => {
+                    chosen.push(convert::skill_row_to_snap(row));
+                    chosen_names.push(name.clone());
+                }
+                None => degradations.push(format!(
+                    "{}: 技能 `{}` 不在该形态学习面，按学习面顺序补位",
+                    pet_def.name, name
+                )),
+            }
+        }
+        let target = if pet_def.skills.is_empty() {
+            4
+        } else {
+            pet_def.skills.len().min(4)
+        };
+        for row in &learnable {
+            if chosen.len() >= target {
+                break;
+            }
+            if chosen_names.iter().any(|n| n == &row.name) {
+                continue;
+            }
+            chosen.push(convert::skill_row_to_snap(row));
+            chosen_names.push(row.name.clone());
+        }
+        if chosen.len() < target {
+            degradations.push(format!(
+                "{}: 学习面技能不足（目标 {}，实际 {}）",
+                pet_def.name,
+                target,
+                chosen.len()
+            ));
+        }
+        if chosen.is_empty() {
+            bail!("{}: 无任何可用技能，无法构建队伍", pet_def.name);
+        }
+
+        let mut snap = convert::form_to_snap_pet(&form, chosen, &family);
+        if let Some(t) = &pet_def.trait_name {
+            snap.trait_name = Some(t.clone());
+        }
+        if !pet_def.leader_forms.is_empty() {
+            snap.leader_forms = Some(pet_def.leader_forms.clone());
+            snap.leader_trait_name = pet_def.leader_trait_name.clone();
+            if pet_def.leader_forms.len() > 1 {
+                snap.has_branch_evolution = true;
+            }
+        } else if pet_def.leader_trait_name.is_some() {
+            snap.leader_trait_name = pet_def.leader_trait_name.clone();
+        }
+        pets.push(snap);
+
+        let pool = db
+            .skill_pool_for_form(&form.form_uid)?
+            .iter()
+            .map(convert::skill_row_to_spec)
+            .collect();
+        slot_pools.push(pool);
+    }
+
+    let sourced = SourcedSide {
+        side: boundary_common::snapshot::SnapSide {
+            pets: pets.clone(),
+            resonance_magic: def.resonance_magic.clone(),
+            current_idx: None,
+            lives: None,
+        },
+        source: TeamSource::User,
+        slot_pools,
+        label: Some(def.label.clone().unwrap_or_else(|| def.id.clone())),
+        targets: None,
+    };
+    Ok(BuiltTeam {
+        id: def.id.clone(),
+        label: def.label.clone().unwrap_or_else(|| def.id.clone()),
+        source: def.source.clone().unwrap_or_else(|| "hand".into()),
+        note: def.note.clone(),
+        pets,
+        sourced,
+        degradations,
+    })
+}
+
+// ─────────────────────────── agent 构建 ───────────────────────────
+
+fn build_agent(
+    def: &AgentDef,
+    cfg: &PoolConfig,
+    all: &HashMap<String, AgentDef>,
+    depth: usize,
+) -> Result<SelfPlayAgent> {
+    if depth > 4 {
+        bail!("mirror 解析深度超限（循环引用？agent={}）", def.id);
+    }
+    let rollout_turns = def
+        .rollout_turns
+        .or(cfg.rollout_turns)
+        .unwrap_or(20);
+    match def.kind.as_str() {
+        "rule_based" => Ok(SelfPlayAgent::rule(default_type_resolver)),
+        "habitual" => Ok(SelfPlayAgent::Habitual(HabitualAgent::new(
+            def.epsilon.unwrap_or(0.2),
+            None,
+        ))),
+        "tier" => {
+            let grade = parse_grade(def.tier.as_deref().unwrap_or(""))?;
+            let ai = AiConfig::for_grade(grade);
+            let mcts = MctsAgent::new(
+                Box::new(RandomOpponentSampler),
+                None,
+                ai.time_limit_ms,
+                rollout_turns,
+                default_type_resolver,
+            )
+            .with_seed(0);
+            Ok(SelfPlayAgent::Probe(Box::new(ProbeAgent::new(mcts))))
+        }
+        "weak_ismcts" => {
+            let iterations = def.iterations.unwrap_or(8).max(1);
+            let mut mcts = MctsAgent::new(
+                Box::new(RandomOpponentSampler),
+                Some(Box::new(RandomRolloutPolicy::new())),
+                iterations as u64 * 4,
+                rollout_turns,
+                default_type_resolver,
+            )
+            .with_seed(0);
+            mcts.seeded_iteration_budget = iterations;
+            Ok(SelfPlayAgent::Mcts(mcts))
+        }
+        "mirror" => {
+            let of = def
+                .of
+                .as_deref()
+                .ok_or_else(|| anyhow!("mirror {} 缺 of", def.id))?;
+            let base = all
+                .get(of)
+                .ok_or_else(|| anyhow!("mirror {} 的 of 未定义: {}", def.id, of))?;
+            build_agent(base, cfg, all, depth + 1)
+        }
+        "archetype" => {
+            let template = parse_template(def.template.as_deref().unwrap_or("T1"))?;
+            let variant = parse_variant(def.variant.as_deref().unwrap_or("default"))?;
+            let script = TemplateAgent::new(template, variant)
+                .with_batch_len(def.batch_len.unwrap_or(3));
+            let mut agent = ArchetypeAgent::new(script, def.script_turns.unwrap_or(6));
+            // 规则接管段固定用默认克制解析器（与 `SelfPlayAgent::rule` 同源）。
+            agent.takeover = battle_ai::rule_based_agent::RuleBasedAgent::new(
+                default_type_resolver,
+            );
+            Ok(SelfPlayAgent::Archetype(Box::new(agent)))
+        }
+        other => bail!("agent {} 的 kind 未知: {}", def.id, other),
+    }
+}
+
+// ─────────────────────────── 运行与报告 ───────────────────────────
+
+#[derive(Debug, Default, Clone)]
+struct MatchCounters {
+    games: usize,
+    wins: usize,
+    losses: usize,
+    timeouts: usize,
+    engine_errors: usize,
+    turns_sum: i64,
+    end_reasons: BTreeMap<String, usize>,
+}
+
+impl MatchCounters {
+    fn record(&mut self, winner_idx: usize, end_reason: &str, turns: i32) {
+        self.games += 1;
+        self.turns_sum += turns.max(0) as i64;
+        *self.end_reasons.entry(end_reason.to_string()).or_default() += 1;
+        match end_reason {
+            "engine_error" => self.engine_errors += 1,
+            "max_turns" => self.timeouts += 1,
+            _ => {
+                if winner_idx == 0 {
+                    self.wins += 1;
+                } else {
+                    self.losses += 1;
+                }
+            }
+        }
+    }
+
+    fn decided(&self) -> usize {
+        self.wins + self.losses
+    }
+
+    fn win_rate(&self) -> Option<f64> {
+        if self.decided() == 0 {
+            None
+        } else {
+            Some(self.wins as f64 / self.decided() as f64)
+        }
+    }
+
+    fn win_rate_incl_timeouts(&self) -> Option<f64> {
+        if self.games == 0 {
+            None
+        } else {
+            Some(self.wins as f64 / self.games as f64)
+        }
+    }
+
+    fn avg_turns(&self) -> f64 {
+        if self.games == 0 {
+            0.0
+        } else {
+            self.turns_sum as f64 / self.games as f64
+        }
+    }
+}
+
+#[derive(Debug, Default, Clone)]
+struct TierSample {
+    opponent: String,
+    total_simulations: u64,
+    decisions: u64,
+    last_simulation_count: u32,
+    last_world_simulation_counts: BTreeMap<String, u32>,
+}
+
+/// 单次基准运行产物（报告 + 落盘所需上下文）。
+pub struct BenchRun {
+    pub report: Value,
+    pub markdown: String,
+    pub json_path: PathBuf,
+    pub markdown_path: PathBuf,
+    pub total_games: usize,
+}
+
+/// 仓库根（`core/self-play` 的上两级）：CLI 相对路径以此为基准，
+/// 使 `cargo run` 在仓库根或在 `core/` 下运行得到同一基准输入。
+pub fn repo_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+/// 相对路径解析：优先仓库根（配置/种子库按仓库根书写），仓库根没有再看当前目录
+///（兼容 task 里「仓库根」与「core/」两种 CWD；避免误命中 `core/.dev_data` 空库）。
+pub fn resolve_input(path: &Path) -> PathBuf {
+    if path.is_absolute() {
+        return path.to_path_buf();
+    }
+    let rooted = repo_root().join(path);
+    if rooted.exists() {
+        return rooted;
+    }
+    path.to_path_buf()
+}
+
+/// 报告里的路径口径：仓库内路径显示为相对仓库根（跨 CWD 可 diff），仓外保留原样。
+pub fn display_path(path: &Path) -> String {
+    let root = repo_root();
+    let abs = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        root.join(path)
+    };
+    abs.strip_prefix(&root)
+        .unwrap_or(&abs)
+        .to_string_lossy()
+        .replace('\\', "/")
+}
+
+/// 单个「受测方 × 对手」的任务结果（线程完成顺序无关，最终按 linear 排序）。
+struct MatchupResult {
+    counters: MatchCounters,
+    tier_samples: Vec<TierSample>,
+    script_decisions: u64,
+    takeover_decisions: u64,
+    /// 超时局（`max_turns`）的局号，单列披露。
+    timeout_games: Vec<usize>,
+    /// 引擎异常局（`engine_error`）的局号。
+    engine_error_games: Vec<usize>,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_matchup(
+    self_idx: usize,
+    opp_idx: usize,
+    self_def: &AgentDef,
+    opp_def: &AgentDef,
+    cfg: &PoolConfig,
+    all: &HashMap<String, AgentDef>,
+    global_pool: &HashMap<String, BattleSkillSpec>,
+    bench: &[SourcedSide],
+    team_by_id: &HashMap<String, SourcedSide>,
+    games_per_matchup: usize,
+    seed: u32,
+) -> Result<MatchupResult> {
+    let mut counters = MatchCounters::default();
+    let mut tier_samples = Vec::new();
+    let mut script_decisions = 0u64;
+    let mut takeover_decisions = 0u64;
+    let mut timeout_games = Vec::new();
+    let mut engine_error_games = Vec::new();
+    let matchup_linear = self_idx * cfg.opponents.len() + opp_idx;
+
+    for g in 0..games_per_matchup {
+        let (team0, team1) = pick_teams(self_def, opp_def, g, bench, team_by_id)?;
+
+        // 种子与执行顺序/线程无关：由 (seed, 对位序号, 局号) 派生。
+        let key = (matchup_linear as u64)
+            .wrapping_mul(1_000_003)
+            .wrapping_add(g as u64);
+        let seed0 = game_seed(seed, key.wrapping_mul(2).wrapping_add(1));
+        let seed1 = game_seed(seed, key.wrapping_mul(2).wrapping_add(2));
+        let rng_seed = game_seed(seed, key.wrapping_mul(2).wrapping_add(9));
+
+        let mut a0 = build_agent(self_def, cfg, all, 0)?;
+        // mirror 的 `of = "self"` = 镜像当前行（真自身镜像）；其余 of = 固定镜像。
+        let mut a1 = if opp_def.kind == "mirror" && opp_def.of.as_deref() == Some("self") {
+            build_agent(self_def, cfg, all, 0)?
+        } else {
+            build_agent(opp_def, cfg, all, 0)?
+        };
+        a0.set_seed(seed0 as u64);
+        a1.set_seed(seed1 as u64);
+
+        let mut rng = SimpleRng::from_seed(rng_seed);
+        let mut rec = TurnRecorder::benchmark();
+        let outcome = run_game_guarded_opts(
+            g,
+            &team0,
+            &team1,
+            global_pool,
+            &mut rng,
+            &mut rec,
+            &mut a0,
+            &mut a1,
+            None,
+            &ScriptedOpts::default(),
+        );
+        counters.record(outcome.winner_idx, &outcome.end_reason, outcome.total_turns);
+        match outcome.end_reason.as_str() {
+            "max_turns" => timeout_games.push(g),
+            "engine_error" => engine_error_games.push(g),
+            _ => {}
+        }
+
+        if let SelfPlayAgent::Probe(p) = &a0 {
+            let mut worlds = BTreeMap::new();
+            for (k, v) in &p.last_world_simulation_counts {
+                worlds.insert(k.to_string(), *v);
+            }
+            tier_samples.push(TierSample {
+                opponent: opp_def.id.clone(),
+                total_simulations: p.total_simulations,
+                decisions: p.decisions,
+                last_simulation_count: p.last_simulation_count,
+                last_world_simulation_counts: worlds,
+            });
+        }
+        if let SelfPlayAgent::Archetype(a) = &a1 {
+            script_decisions += a.script_decisions;
+            takeover_decisions += a.takeover_decisions;
+        }
+    }
+
+    Ok(MatchupResult {
+        counters,
+        tier_samples,
+        script_decisions,
+        takeover_decisions,
+        timeout_games,
+        engine_error_games,
+    })
+}
+
+/// 运行一次完整基准（无落盘；落盘由 [write_reports] 做）。
+#[allow(clippy::too_many_arguments)]
+pub fn run_bench(
+    cfg: &PoolConfig,
+    config_bytes: &[u8],
+    config_path: &Path,
+    db_path: &Path,
+    games_per_matchup: usize,
+    seed: u32,
+    threads: usize,
+) -> Result<BenchRun> {
+    if games_per_matchup == 0 {
+        bail!("games_per_matchup 必须 ≥1");
+    }
+    let effective_threads = if threads == 0 {
+        std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(1)
+            .clamp(1, 8)
+    } else {
+        threads
+    };
+    let db = Db::open(db_path)
+        .with_context(|| format!("打开种子库失败: {}", db_path.display()))?;
+    let db_hash = manifest::hash_file(db_path).unwrap_or_else(|_| "unreadable".into());
+    let global_pool: HashMap<String, BattleSkillSpec> = db
+        .all_skills()?
+        .iter()
+        .map(|r| (r.name.clone(), convert::skill_row_to_spec(r)))
+        .collect();
+    if global_pool.is_empty() {
+        bail!("种子库技能表为空");
+    }
+
+    let teams: Vec<BuiltTeam> = cfg
+        .teams
+        .iter()
+        .map(|t| build_team(t, &db))
+        .collect::<Result<_>>()?;
+    let team_by_id: HashMap<String, SourcedSide> = teams
+        .iter()
+        .map(|t| (t.id.clone(), t.sourced.clone()))
+        .collect();
+
+    let bench_ids: Vec<String> = if cfg.bench_teams.is_empty() {
+        teams.iter().map(|t| t.id.clone()).collect()
+    } else {
+        cfg.bench_teams.clone()
+    };
+    if bench_ids.is_empty() {
+        bail!("bench_teams 解析后为空");
+    }
+    let bench_teams: Vec<SourcedSide> = bench_ids
+        .iter()
+        .map(|id| {
+            team_by_id
+                .get(id)
+                .cloned()
+                .ok_or_else(|| anyhow!("bench_teams 引用未定义队伍: {}", id))
+        })
+        .collect::<Result<_>>()?;
+
+    let mut all: HashMap<String, AgentDef> = HashMap::new();
+    for d in cfg.self_agents.iter().chain(cfg.opponents.iter()) {
+        all.insert(d.id.clone(), d.clone());
+    }
+
+    let total_matchups = cfg.self_agents.len() * cfg.opponents.len();
+    let mut results: Vec<Option<MatchupResult>> = (0..total_matchups).map(|_| None).collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+
+    let run_one = |i: usize| -> Result<MatchupResult> {
+        let self_idx = i / cfg.opponents.len();
+        let opp_idx = i % cfg.opponents.len();
+        run_matchup(
+            self_idx,
+            opp_idx,
+            &cfg.self_agents[self_idx],
+            &cfg.opponents[opp_idx],
+            cfg,
+            &all,
+            &global_pool,
+            &bench_teams,
+            &team_by_id,
+            games_per_matchup,
+            seed,
+        )
+    };
+
+    if effective_threads <= 1 {
+        for i in 0..total_matchups {
+            results[i] = Some(run_one(i)?);
+        }
+    } else {
+        use std::sync::mpsc;
+        let (tx, rx) = mpsc::channel::<(usize, Result<MatchupResult>)>();
+        std::thread::scope(|scope| {
+            for _ in 0..effective_threads.min(total_matchups) {
+                let tx = tx.clone();
+                let next = &next;
+                let run_one = &run_one;
+                scope.spawn(move || loop {
+                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    if i >= total_matchups {
+                        break;
+                    }
+                    if tx.send((i, run_one(i))).is_err() {
+                        break;
+                    }
+                });
+            }
+            drop(tx);
+            for (i, r) in rx {
+                match r {
+                    Ok(v) => results[i] = Some(v),
+                    Err(e) => eprintln!("[ai-bench] matchup {i} 失败: {e:#}"),
+                }
+            }
+        });
+        for (i, slot) in results.iter().enumerate() {
+            if slot.is_none() {
+                bail!("matchup {i} 未产出结果（线程失败，见 stderr）");
+            }
+        }
+    }
+
+    let mut matrix: Vec<Value> = Vec::new();
+    let mut tier_samples: BTreeMap<String, Vec<TierSample>> = BTreeMap::new();
+    let mut archetype_usage: BTreeMap<String, (u64, u64)> = BTreeMap::new();
+    let mut timeout_rows: Vec<Value> = Vec::new();
+    let mut engine_error_rows: Vec<Value> = Vec::new();
+    let mut total_games = 0usize;
+    for i in 0..total_matchups {
+        let r = results[i].take().expect("已断言非空");
+        let self_idx = i / cfg.opponents.len();
+        let opp_idx = i % cfg.opponents.len();
+        let self_def = &cfg.self_agents[self_idx];
+        let opp_def = &cfg.opponents[opp_idx];
+        total_games += r.counters.games;
+        if !r.tier_samples.is_empty() {
+            tier_samples
+                .entry(self_def.id.clone())
+                .or_default()
+                .extend(r.tier_samples);
+        }
+        if r.script_decisions > 0 || r.takeover_decisions > 0 {
+            let e = archetype_usage.entry(opp_def.id.clone()).or_insert((0, 0));
+            e.0 += r.script_decisions;
+            e.1 += r.takeover_decisions;
+        }
+        if !r.timeout_games.is_empty() {
+            timeout_rows.push(json!({
+                "self": self_def.id,
+                "opponent": opp_def.id,
+                "count": r.timeout_games.len(),
+                "games": r.timeout_games,
+            }));
+        }
+        if !r.engine_error_games.is_empty() {
+            engine_error_rows.push(json!({
+                "self": self_def.id,
+                "opponent": opp_def.id,
+                "count": r.engine_error_games.len(),
+                "games": r.engine_error_games,
+            }));
+        }
+        matrix.push(json!({
+            "self": self_def.id,
+            "self_label": self_def.label.clone().unwrap_or_else(|| self_def.id.clone()),
+            "opponent": opp_def.id,
+            "opponent_label": opp_def.label.clone().unwrap_or_else(|| opp_def.id.clone()),
+            "games": r.counters.games,
+            "wins": r.counters.wins,
+            "losses": r.counters.losses,
+            "timeouts": r.counters.timeouts,
+            "engine_errors": r.counters.engine_errors,
+            "decided": r.counters.decided(),
+            "win_rate": r.counters.win_rate().map(round4),
+            "win_rate_incl_timeouts": r.counters.win_rate_incl_timeouts().map(round4),
+            "avg_turns": round4(r.counters.avg_turns()),
+            "end_reasons": r.counters.end_reasons,
+        }));
+    }
+
+    let tier_summary = build_tier_summary(cfg, &tier_samples, &matrix);
+    let sanity = build_sanity(cfg, &matrix);
+    let teams_report: Vec<Value> = teams
+        .iter()
+        .map(|t| {
+            json!({
+                "id": t.id,
+                "label": t.label,
+                "source": t.source,
+                "note": t.note,
+                "degradations": t.degradations,
+                "pets": t.pets.iter().map(|p| json!({
+                    "name": p.name,
+                    "form_uid": p.form_uid,
+                    "trait": p.trait_name,
+                    "skills": p.skills.iter().map(|s| s.name.clone()).collect::<Vec<_>>(),
+                    "leader_forms": p.leader_forms,
+                    "leader_trait": p.leader_trait_name,
+                })).collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+
+    let report = json!({
+        "schema": SCHEMA,
+        // 唯一时间字段（selftest / diff 时剔除）。
+        "generated_at": std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0),
+        "manifest": {
+            "engine_rev": manifest::git_rev(),
+            "engine_source_hash": manifest::engine_source_hash(),
+            "db_path": display_path(db_path),
+            "db_hash": db_hash,
+            "config_path": display_path(config_path),
+            "config_fnv1a64": format!("{:016x}", manifest::fnv1a64(config_bytes)),
+            "pool_version": cfg.version,
+            "pool_name": cfg.name,
+            "seed": seed,
+            "games_per_matchup": games_per_matchup,
+            "total_games": total_games,
+            // 种子按 (seed, 对位, 局号) 派生，与线程数/完成顺序无关（ADR-068）。
+            "threads": effective_threads,
+        },
+        "pool": {
+            "self": cfg.self_agents,
+            "opponents": cfg.opponents,
+        },
+        "teams": teams_report,
+        // 语料溯源与已知限制（队伍「从哪来」、哪些配置不是语料真值）。
+        "corpus_provenance": cfg.corpus,
+        "bench_teams": cfg.bench_teams,
+        "win_rate_matrix": matrix,
+        // 超时局（`max_turns`）单列：不计胜场（ADR-068）。
+        "timeouts": timeout_rows,
+        // 引擎异常局单列：整局样本丢弃（ADR-058）。
+        "engine_errors": engine_error_rows,
+        "tier_summary": tier_summary,
+        "nash_eval": {
+            "status": "not_integrated",
+            "reason": "V1 未接入 ADR-087 纳什保真度探针：探针需中局局面采样 + 长 rollout 支付矩阵，代价显著高于本基准的编排目标；按 RM-AI-007 口径先输出占位并显式登记，后续批次接入。",
+            "planned": "nash_eval::run_nash_eval（positions/rollouts 参数化）+ 均衡混合 TV 距离行",
+        },
+        "sanity": sanity,
+        "archetype_usage": archetype_usage.iter().map(|(k, v)| json!({
+            "opponent": k,
+            "script_decisions": v.0,
+            "takeover_decisions": v.1,
+        })).collect::<Vec<_>>(),
+        "notes": cfg.notes,
+        "degradations": {
+            "weak_ismcts": "确定性退化：IsmctsAgent 无种子接口（内部 MctsAgent 走墙钟）⇒ 弱配臂用单 world 种子态 MCTS + RandomRolloutPolicy + 低迭代预算；多 world PoG 未接入（不可复现）。",
+            "tier_world_count": "档位 world_count（Free=1/Standard=3/Elite=8）未生效：多 world ISMCTS 无种子接口；报告里的 last_world_simulation_counts 只有单 world 键 0。档位差异由 time_limit_ms 派生的种子态迭代预算体现（time/4，与 MctsAgent 标定同源）。",
+            "mirror_small_sample": "镜像 sanity 为小样本（games_per_matchup 局），胜率按 35%~65% 宽容带判定；不在带内时在 sanity.note 显式标注，不隐藏。",
+        },
+    });
+
+    let markdown = render_markdown(&report);
+    Ok(BenchRun {
+        report,
+        markdown,
+        json_path: PathBuf::new(),
+        markdown_path: PathBuf::new(),
+        total_games,
+    })
+}
+
+fn pick_teams(
+    self_def: &AgentDef,
+    opp_def: &AgentDef,
+    g: usize,
+    bench: &[SourcedSide],
+    team_by_id: &HashMap<String, SourcedSide>,
+) -> Result<(SourcedSide, SourcedSide)> {
+    let n = bench.len();
+    let self_team = if self_def.kind == "archetype" {
+        let id = self_def
+            .team
+            .as_deref()
+            .ok_or_else(|| anyhow!("archetype {} 缺 team", self_def.id))?;
+        team_by_id
+            .get(id)
+            .cloned()
+            .ok_or_else(|| anyhow!("archetype 队伍未定义: {}", id))?
+    } else {
+        // 普通对局轮换：局号 g 决定本方队伍，相邻队伍作对手——4 局下两队各当 2 次先手。
+        bench[g % n].clone()
+    };
+    let opp_team = if opp_def.kind == "archetype" {
+        let id = opp_def
+            .team
+            .as_deref()
+            .ok_or_else(|| anyhow!("archetype {} 缺 team", opp_def.id))?;
+        team_by_id
+            .get(id)
+            .cloned()
+            .ok_or_else(|| anyhow!("archetype 队伍未定义: {}", id))?
+    } else if opp_def.kind == "mirror" {
+        // 镜像 = 同队同配（换种子）判先后手/对称性，而不是换队。
+        self_team.clone()
+    } else {
+        bench[(g + 1) % n].clone()
+    };
+    Ok((self_team, opp_team))
+}
+
+fn round4(v: f64) -> f64 {
+    (v * 10_000.0).round() / 10_000.0
+}
+
+fn build_tier_summary(
+    cfg: &PoolConfig,
+    samples: &BTreeMap<String, Vec<TierSample>>,
+    matrix: &[Value],
+) -> Vec<Value> {
+    let mut out = Vec::new();
+    for self_def in &cfg.self_agents {
+        if self_def.kind != "tier" {
+            continue;
+        }
+        let grade = parse_grade(self_def.tier.as_deref().unwrap_or(""))
+            .expect("validate 已校验档位");
+        let ai = AiConfig::for_grade(grade);
+        let list = samples.get(&self_def.id).cloned().unwrap_or_default();
+        let games = list.len();
+        let total_sims: u64 = list.iter().map(|s| s.total_simulations).sum();
+        let decisions: u64 = list.iter().map(|s| s.decisions).sum();
+        let last = list.last();
+        let mut per_opp: BTreeMap<String, (usize, u64, u64)> = BTreeMap::new();
+        for s in &list {
+            let e = per_opp.entry(s.opponent.clone()).or_insert((0, 0, 0));
+            e.0 += 1;
+            e.1 += s.total_simulations;
+            e.2 += s.decisions;
+        }
+        // 聚合胜率（排除超时/异常局），从矩阵行还原。
+        let mut wins = 0usize;
+        let mut decided = 0usize;
+        let mut timeouts = 0usize;
+        for row in matrix.iter().filter(|r| r["self"] == self_def.id.as_str()) {
+            wins += row["wins"].as_u64().unwrap_or(0) as usize;
+            decided += row["decided"].as_u64().unwrap_or(0) as usize;
+            timeouts += row["timeouts"].as_u64().unwrap_or(0) as usize;
+        }
+        out.push(json!({
+            "self": self_def.id,
+            "label": self_def.label.clone().unwrap_or_else(|| self_def.id.clone()),
+            "tier": self_def.tier,
+            "time_limit_ms": ai.time_limit_ms,
+            "seeded_iteration_budget": (ai.time_limit_ms / 4).max(1),
+            // 配置声明的 world 数（Free=1/Standard=3/Elite=8）；当前种子态只跑 1 个 world。
+            "configured_world_count": ai.world_count,
+            "effective_worlds": 1,
+            "rollout_turns": cfg.rollout_turns.unwrap_or(20),
+            "games": games,
+            "wins": wins,
+            "decided": decided,
+            "timeouts": timeouts,
+            "win_rate": if decided == 0 { Value::Null } else { json!(round4(wins as f64 / decided as f64)) },
+            "mean_simulations_per_game": if games == 0 { 0.0 } else { round4(total_sims as f64 / games as f64) },
+            "mean_simulations_per_decision": if decisions == 0 { 0.0 } else { round4(total_sims as f64 / decisions as f64) },
+            "total_simulations": total_sims,
+            "total_decisions": decisions,
+            "last_simulation_count": last.map(|s| s.last_simulation_count),
+            "last_world_simulation_counts": last.map(|s| s.last_world_simulation_counts.clone()),
+            "per_opponent": per_opp.iter().map(|(opp, (g, sims, dec))| json!({
+                "opponent": opp,
+                "games": g,
+                "mean_simulations_per_game": if *g == 0 { 0.0 } else { round4(*sims as f64 / *g as f64) },
+                "mean_simulations_per_decision": if *dec == 0 { 0.0 } else { round4(*sims as f64 / *dec as f64) },
+            })).collect::<Vec<_>>(),
+            "note": "种子态单 world（多 world ISMCTS 无种子接口，见 degradations.tier_world_count）。",
+        }));
+    }
+    out
+}
+
+fn build_sanity(cfg: &PoolConfig, matrix: &[Value]) -> Value {
+    let Some(mirror) = cfg.opponents.iter().find(|d| d.kind == "mirror") else {
+        return json!({
+            "status": "not_configured",
+            "reason": "对手池未配置 mirror 条目",
+            "band": [MIRROR_BAND.0, MIRROR_BAND.1],
+        });
+    };
+    let rows: Vec<&Value> = matrix
+        .iter()
+        .filter(|r| r["opponent"] == mirror.id.as_str())
+        .collect();
+    let games: usize = rows.iter().map(|r| r["games"].as_u64().unwrap_or(0) as usize).sum();
+    let wins: usize = rows.iter().map(|r| r["wins"].as_u64().unwrap_or(0) as usize).sum();
+    let decided: usize = rows.iter().map(|r| r["decided"].as_u64().unwrap_or(0) as usize).sum();
+    let timeouts: usize = rows.iter().map(|r| r["timeouts"].as_u64().unwrap_or(0) as usize).sum();
+    let rate = if decided == 0 {
+        None
+    } else {
+        Some(wins as f64 / decided as f64)
+    };
+    let in_band = rate
+        .map(|r| r >= MIRROR_BAND.0 && r <= MIRROR_BAND.1)
+        .unwrap_or(false);
+    json!({
+        "status": "ok",
+        "opponent": mirror.id,
+        "of": mirror.of,
+        "games": games,
+        "wins": wins,
+        "decided": decided,
+        "timeouts": timeouts,
+        "win_rate": rate.map(round4),
+        "band": [MIRROR_BAND.0, MIRROR_BAND.1],
+        "in_band": in_band,
+        "note": if in_band {
+            "镜像胜率在 4 局小样本宽容带内。".to_string()
+        } else {
+            format!(
+                "镜像胜率 {:.1}% 不在 {:.0}%~{:.0}% 宽容带内：小样本（{} 局，decided {}）统计波动或引擎先后手偏差；按验收口径标注，不隐藏。",
+                rate.unwrap_or(0.0) * 100.0,
+                MIRROR_BAND.0 * 100.0,
+                MIRROR_BAND.1 * 100.0,
+                games,
+                decided
+            )
+        },
+    })
+}
+
+fn fmt_rate(rate: &Value) -> String {
+    match rate.as_f64() {
+        Some(v) => format!("{:.1}%", v * 100.0),
+        None => "—".to_string(),
+    }
+}
+
+fn render_markdown(report: &Value) -> String {
+    let m = &report["manifest"];
+    let mut s = String::new();
+    s.push_str("# AI bench 基线报告（RM-AI-007）\n\n");
+    s.push_str(&format!("- schema: `{}`\n", report["schema"].as_str().unwrap_or("")));
+    s.push_str(&format!(
+        "- engine_rev: `{}`\n- engine_source_hash: `{}`\n- db_hash: `{}`\n- config_fnv1a64: `{}`\n- seed: `{}` · games/matchup: `{}` · total games: `{}`\n\n",
+        m["engine_rev"].as_str().unwrap_or(""),
+        m["engine_source_hash"].as_str().unwrap_or("null"),
+        m["db_hash"].as_str().unwrap_or(""),
+        m["config_fnv1a64"].as_str().unwrap_or(""),
+        m["seed"],
+        m["games_per_matchup"],
+        m["total_games"],
+    ));
+
+    s.push_str("## 胜率矩阵（受测方 × 对手池）\n\n");
+    let matrix = report["win_rate_matrix"].as_array().cloned().unwrap_or_default();
+    let selfs: Vec<&str> = {
+        let mut v: Vec<&str> = Vec::new();
+        for r in &matrix {
+            let id = r["self"].as_str().unwrap_or("");
+            if !v.contains(&id) {
+                v.push(id);
+            }
+        }
+        v
+    };
+    let opps: Vec<&str> = {
+        let mut v: Vec<&str> = Vec::new();
+        for r in &matrix {
+            let id = r["opponent"].as_str().unwrap_or("");
+            if !v.contains(&id) {
+                v.push(id);
+            }
+        }
+        v
+    };
+    s.push_str("| self \\ opponent |");
+    for o in &opps {
+        s.push_str(&format!(" {o} |"));
+    }
+    s.push('\n');
+    s.push_str("|---|");
+    for _ in &opps {
+        s.push_str("---|");
+    }
+    s.push('\n');
+    for self_id in &selfs {
+        s.push_str(&format!("| {self_id} |"));
+        for o in &opps {
+            let row = matrix
+                .iter()
+                .find(|r| r["self"] == *self_id && r["opponent"] == *o);
+            match row {
+                Some(r) => {
+                    let mut cell = format!(
+                        "{}/{} ({})",
+                        r["wins"],
+                        r["decided"],
+                        fmt_rate(&r["win_rate"])
+                    );
+                    let to = r["timeouts"].as_u64().unwrap_or(0);
+                    let ee = r["engine_errors"].as_u64().unwrap_or(0);
+                    if to > 0 || ee > 0 {
+                        cell.push_str(&format!(" · 超时 {to} · 异常 {ee}"));
+                    }
+                    s.push_str(&format!(" {cell} |"));
+                }
+                None => s.push_str(" — |"),
+            }
+        }
+        s.push('\n');
+    }
+    s.push_str("\n> 单元格 = 胜/已决局（排除超时与引擎异常）；超时局单列不计胜场（ADR-068）。\n\n");
+
+    s.push_str("## 分档位预算（ai_config 现有档位）\n\n");
+    s.push_str("| self | 档位 | time_limit_ms | 种子态迭代预算 | 配置 world 数 | 实际 world 数 | games | 胜率 | 每局平均模拟 | 每决策平均模拟 | last_simulation_count |\n");
+    s.push_str("|---|---|---|---|---|---|---|---|---|---|---|\n");
+    for t in report["tier_summary"].as_array().cloned().unwrap_or_default() {
+        s.push_str(&format!(
+            "| {} | {} | {} | {} | {} | {} | {} | {} | {:.2} | {:.2} | {} |\n",
+            t["self"].as_str().unwrap_or(""),
+            t["tier"].as_str().unwrap_or(""),
+            t["time_limit_ms"],
+            t["seeded_iteration_budget"],
+            t["configured_world_count"],
+            t["effective_worlds"],
+            t["games"],
+            fmt_rate(&t["win_rate"]),
+            t["mean_simulations_per_game"].as_f64().unwrap_or(0.0),
+            t["mean_simulations_per_decision"].as_f64().unwrap_or(0.0),
+            t["last_simulation_count"],
+        ));
+    }
+    s.push_str("\n> `last_world_simulation_counts` 见 JSON（当前单 world 退化，仅键 `0`）。\n\n");
+
+    s.push_str("## nash_eval（评估器健康度）\n\n");
+    s.push_str(&format!(
+        "- status: `{}`\n- reason: {}\n\n",
+        report["nash_eval"]["status"].as_str().unwrap_or(""),
+        report["nash_eval"]["reason"].as_str().unwrap_or(""),
+    ));
+
+    s.push_str("## 镜像 sanity\n\n");
+    let san = &report["sanity"];
+    s.push_str(&format!(
+        "- opponent: `{}`（of `{}`）\n- 胜率: {} · 已决 {} / 总局 {}\n- 宽容带: {:.0}%~{:.0}% · in_band: `{}`\n- note: {}\n\n",
+        san["opponent"].as_str().unwrap_or(""),
+        san["of"].as_str().unwrap_or(""),
+        fmt_rate(&san["win_rate"]),
+        san["decided"],
+        san["games"],
+        MIRROR_BAND.0 * 100.0,
+        MIRROR_BAND.1 * 100.0,
+        san["in_band"],
+        san["note"].as_str().unwrap_or(""),
+    ));
+
+    s.push_str("## 超时局（max_turns）单列\n\n");
+    let timeout_rows = report["timeouts"].as_array().cloned().unwrap_or_default();
+    if timeout_rows.is_empty() {
+        s.push_str("- 无超时局。\n");
+    } else {
+        for r in &timeout_rows {
+            s.push_str(&format!(
+                "- {} vs {}: 超时 {} 局（局号 {:?}），不计胜场。\n",
+                r["self"].as_str().unwrap_or(""),
+                r["opponent"].as_str().unwrap_or(""),
+                r["count"],
+                r["games"],
+            ));
+        }
+    }
+    s.push('\n');
+    s.push_str("## 引擎异常局单列\n\n");
+    let error_rows = report["engine_errors"].as_array().cloned().unwrap_or_default();
+    if error_rows.is_empty() {
+        s.push_str("- 无引擎异常局。\n");
+    } else {
+        for r in &error_rows {
+            s.push_str(&format!(
+                "- {} vs {}: 异常 {} 局（局号 {:?}），整局样本丢弃。\n",
+                r["self"].as_str().unwrap_or(""),
+                r["opponent"].as_str().unwrap_or(""),
+                r["count"],
+                r["games"],
+            ));
+        }
+    }
+    s.push('\n');
+
+    s.push_str("## 队伍（固定配置，来源 + 降级）\n\n");
+    s.push_str("> 语料聚类溯源、替换项与已知限制见 JSON 的 `corpus_provenance`；构建期降级见各队伍下 `[降级]`。\n\n");
+    for t in report["teams"].as_array().cloned().unwrap_or_default() {
+        s.push_str(&format!(
+            "- **{}** ({}) — source: `{}`{}\n",
+            t["label"].as_str().unwrap_or(""),
+            t["id"].as_str().unwrap_or(""),
+            t["source"].as_str().unwrap_or(""),
+            t["note"]
+                .as_str()
+                .map(|n| format!("，note: {n}"))
+                .unwrap_or_default(),
+        ));
+        for p in t["pets"].as_array().cloned().unwrap_or_default() {
+            s.push_str(&format!(
+                "  - {}：{}（特性 {}）技能 [{}]{}\n",
+                p["name"].as_str().unwrap_or(""),
+                p["form_uid"].as_str().unwrap_or(""),
+                p["trait"].as_str().unwrap_or("—"),
+                p["skills"]
+                    .as_array()
+                    .map(|a| a
+                        .iter()
+                        .filter_map(|s| s.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", "))
+                    .unwrap_or_default(),
+                p["leader_forms"]
+                    .as_array()
+                    .filter(|a| !a.is_empty())
+                    .map(|a| format!(
+                        " · 首领形态 [{}]",
+                        a.iter()
+                            .filter_map(|s| s.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ))
+                    .unwrap_or_default(),
+            ));
+        }
+        if let Some(d) = t["degradations"].as_array() {
+            for x in d {
+                s.push_str(&format!("  - [降级] {}\n", x.as_str().unwrap_or("")));
+            }
+        }
+    }
+    s.push('\n');
+
+    s.push_str("## 显式登记的口径退化\n\n");
+    if let Some(d) = report["degradations"].as_object() {
+        for (k, v) in d {
+            s.push_str(&format!("- **{k}**: {}\n", v.as_str().unwrap_or("")));
+        }
+    }
+    s.push_str("\n## 说明\n\n");
+    for n in report["notes"].as_array().cloned().unwrap_or_default() {
+        s.push_str(&format!("- {}\n", n.as_str().unwrap_or("")));
+    }
+    s.push_str("\n> 复现：同一 `--config` / `--seed` / `--games-per-matchup` 重跑，去除 `generated_at` 后报告逐字节一致（`--selftest` 机械校验）。\n");
+    s
+}
+
+// ─────────────────────────── 落盘 / 自检 ───────────────────────────
+
+/// 报告文件名（确定性：seed 决定，不含运行时刻）。
+pub fn report_stem(seed: u32) -> String {
+    format!("ai_bench_seed{seed}")
+}
+
+pub fn write_reports(mut run: BenchRun, out_dir: &Path, seed: u32) -> Result<BenchRun> {
+    std::fs::create_dir_all(out_dir)
+        .with_context(|| format!("创建报告目录失败: {}", out_dir.display()))?;
+    let stem = report_stem(seed);
+    let json_path = out_dir.join(format!("{stem}.json"));
+    let markdown_path = out_dir.join(format!("{stem}.md"));
+    std::fs::write(
+        &json_path,
+        serde_json::to_string_pretty(&run.report)? + "\n",
+    )
+    .with_context(|| format!("写 JSON 报告失败: {}", json_path.display()))?;
+    std::fs::write(&markdown_path, &run.markdown)
+        .with_context(|| format!("写 Markdown 报告失败: {}", markdown_path.display()))?;
+    run.json_path = json_path;
+    run.markdown_path = markdown_path;
+    Ok(run)
+}
+
+/// 递归剔除时间字段（比较/落盘 diff 用）。
+pub fn strip_timestamps(value: &mut Value) {
+    match value {
+        Value::Object(map) => {
+            for key in TIMESTAMP_KEYS {
+                map.remove(*key);
+            }
+            for (_, v) in map.iter_mut() {
+                strip_timestamps(v);
+            }
+        }
+        Value::Array(items) => {
+            for v in items {
+                strip_timestamps(v);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// 去时间戳后的规范 JSON 文本（serde_json 默认对象键有序 ⇒ 逐字节可比）。
+pub fn canonical_without_timestamps(value: &Value) -> String {
+    let mut v = value.clone();
+    strip_timestamps(&mut v);
+    serde_json::to_string(&v).expect("JSON Value 可序列化")
+}
+
+/// `--selftest`：同 seed 双跑，去时间戳后逐字节一致；不一致返回 Err（CLI exit 非 0）。
+pub fn self_test(
+    cfg: &PoolConfig,
+    config_bytes: &[u8],
+    config_path: &Path,
+    db_path: &Path,
+    games_per_matchup: usize,
+    seed: u32,
+) -> Result<()> {
+    // 双跑都用自动线程数：既验同 seed 复现，也验「种子与执行线程/完成顺序无关」（ADR-068）。
+    let a = run_bench(cfg, config_bytes, config_path, db_path, games_per_matchup, seed, 0)?;
+    let b = run_bench(cfg, config_bytes, config_path, db_path, games_per_matchup, seed, 0)?;
+    let ca = canonical_without_timestamps(&a.report);
+    let cb = canonical_without_timestamps(&b.report);
+    if ca != cb {
+        let pos = ca
+            .bytes()
+            .zip(cb.bytes())
+            .position(|(x, y)| x != y)
+            .unwrap_or(ca.len().min(cb.len()));
+        let lo = pos.saturating_sub(120);
+        let hi_a = (pos + 120).min(ca.len());
+        let hi_b = (pos + 120).min(cb.len());
+        let a_snip = String::from_utf8_lossy(&ca.as_bytes()[lo..hi_a]);
+        let b_snip = String::from_utf8_lossy(&cb.as_bytes()[lo..hi_b]);
+        bail!(
+            "selftest 失败：同 seed 双跑报告（去时间戳）不一致（首个差异字节 {pos}）\n--- run A ---\n{a_snip}\n--- run B ---\n{b_snip}"
+        );
+    }
+    println!(
+        "[ai-bench] selftest OK：{} 局 × 2 次运行，去时间戳报告逐字节一致（seed={seed}, games/matchup={games_per_matchup}）",
+        a.total_games
+    );
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn game_seed_is_stable_and_separated() {
+        let a = game_seed(20261211, 0);
+        let b = game_seed(20261211, 0);
+        let c = game_seed(20261211, 1);
+        assert_eq!(a, b, "同 (seed,key) 必须逐位一致");
+        assert_ne!(a, c, "不同 key 必须换流");
+        assert_eq!(a & 1, 1, "mix_seed 末位取奇（现有数据链口径）");
+    }
+
+    #[test]
+    fn canonical_ignores_timestamps_only() {
+        let base = json!({
+            "schema": SCHEMA,
+            "generated_at": 1,
+            "matrix": [{"win_rate": 0.5, "started_at": "a"}],
+            "nested": {"duration_ms": 12, "x": [1, 2]},
+        });
+        let mut newer = base.clone();
+        newer["generated_at"] = json!(999);
+        newer["matrix"][0]["started_at"] = json!("b");
+        newer["nested"]["duration_ms"] = json!(99);
+        assert_eq!(
+            canonical_without_timestamps(&base),
+            canonical_without_timestamps(&newer)
+        );
+
+        let mut changed = base.clone();
+        changed["matrix"][0]["win_rate"] = json!(0.75);
+        assert_ne!(
+            canonical_without_timestamps(&base),
+            canonical_without_timestamps(&changed)
+        );
+    }
+
+    #[test]
+    fn pool_config_parses_minimal_config() {
+        let raw = r#"{
+            "version": 1,
+            "self": [{"id":"tier_free","kind":"tier","tier":"free"}],
+            "opponents": [
+                {"id":"rule","kind":"rule_based"},
+                {"id":"habit","kind":"habitual","epsilon":0.3},
+                {"id":"weak","kind":"weak_ismcts","iterations":8},
+                {"id":"mirror","kind":"mirror","of":"tier_free"},
+                {"id":"snow","kind":"archetype","team":"t","template":"T7","script_turns":5},
+                {"id":"snow2","kind":"archetype","team":"t"}
+            ],
+            "teams": [{"id":"t","pets":[{"name":"雪影娃娃","skills":["冬至"]}]}]
+        }"#;
+        let cfg = PoolConfig::from_slice(raw.as_bytes()).expect("最小配置可解析");
+        assert_eq!(cfg.self_agents.len(), 1);
+        assert_eq!(cfg.opponents.len(), 6);
+        assert_eq!(cfg.opponents[1].epsilon, Some(0.3));
+        assert_eq!(cfg.opponents[4].template.as_deref(), Some("T7"));
+        assert!(cfg.validate().is_ok());
+    }
+
+    #[test]
+    fn pool_config_rejects_unknown_kind_and_short_pool() {
+        let raw = r#"{
+            "version": 1,
+            "self": [{"id":"x","kind":"tier","tier":"free"}],
+            "opponents": [{"id":"a","kind":"rule_based"}],
+            "teams": [{"id":"t","pets":[{"name":"雪影娃娃"}]}]
+        }"#;
+        let err = PoolConfig::from_slice(raw.as_bytes()).unwrap_err().to_string();
+        assert!(err.contains("对手池条目不足"), "实际: {err}");
+
+        let raw2 = r#"{
+            "version": 1,
+            "self": [{"id":"x","kind":"nope"}],
+            "opponents": [
+                {"id":"a","kind":"rule_based"},{"id":"b","kind":"rule_based"},
+                {"id":"c","kind":"rule_based"},{"id":"d","kind":"rule_based"},
+                {"id":"e","kind":"rule_based"},{"id":"f","kind":"rule_based"}
+            ],
+            "teams": [{"id":"t","pets":[{"name":"雪影娃娃"}]}]
+        }"#;
+        let err = PoolConfig::from_slice(raw2.as_bytes()).unwrap_err().to_string();
+        assert!(err.contains("kind 未知"), "实际: {err}");
+    }
+
+    #[test]
+    fn pool_config_rejects_unknown_field_typos() {
+        let raw = r#"{
+            "version": 1,
+            "self": [{"id":"x","kind":"tier","teir":"free"}],
+            "opponents": [],
+            "teams": []
+        }"#;
+        let err = PoolConfig::from_slice(raw.as_bytes()).unwrap_err().to_string();
+        assert!(err.contains("解析失败"), "实际: {err}");
+    }
+
+    #[test]
+    fn mirror_cycle_is_detected() {
+        let raw = r#"{
+            "version": 1,
+            "self": [{"id":"x","kind":"tier","tier":"free"}],
+            "opponents": [
+                {"id":"m1","kind":"mirror","of":"m2"},
+                {"id":"m2","kind":"mirror","of":"m1"},
+                {"id":"a","kind":"rule_based"},{"id":"b","kind":"rule_based"},
+                {"id":"c","kind":"rule_based"},{"id":"d","kind":"rule_based"}
+            ],
+            "teams": [{"id":"t","pets":[{"name":"雪影娃娃"}]}]
+        }"#;
+        let cfg = PoolConfig::from_slice(raw.as_bytes()).expect("配置本身合法（循环在构建期发现）");
+        let mut all = HashMap::new();
+        for d in cfg.self_agents.iter().chain(cfg.opponents.iter()) {
+            all.insert(d.id.clone(), d.clone());
+        }
+        let err = match build_agent(&all["m1"], &cfg, &all, 0) {
+            Ok(_) => panic!("镜像循环必须报错"),
+            Err(e) => e.to_string(),
+        };
+        assert!(err.contains("解析深度超限") || err.contains("循环"), "实际: {err}");
+    }
+}

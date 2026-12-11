@@ -27,6 +27,89 @@ use crate::intent_engine_fixture::TemplateAgent;
 use crate::recorder::{CSV_META_COLUMNS, TurnRecorder};
 use crate::sampler::SourcedSide;
 
+/// 基准受测机体（RM-AI-007）：内部种子态 [MctsAgent]，逐决策累计模拟次数
+///（ADR-460 口径：`last_simulation_count` / `last_world_simulation_counts`）。
+///
+/// 只做**编排侧计量**：决策语义完全由内部机体决定（不改 AI 行为）。
+/// 当前档位统一走单 world 种子态搜索（跨机可复现优先）；`last_world_simulation_counts`
+/// 因此只有一个 world 键（0），多 world PoG 的确定性版本登记为后续批次。
+pub struct ProbeAgent {
+    pub inner: MctsAgent,
+    /// 累计模拟次数（本局所有搜索之和）。
+    pub total_simulations: u64,
+    /// 搜索决策次数。
+    pub decisions: u64,
+    /// 最近一次搜索的模拟次数（`MctsAgent::last_simulation_count`）。
+    pub last_simulation_count: u32,
+    /// 最近一次搜索的分 world 模拟次数（单 world 退化：仅键 0）。
+    pub last_world_simulation_counts: HashMap<usize, u32>,
+}
+
+impl ProbeAgent {
+    pub fn new(inner: MctsAgent) -> Self {
+        Self {
+            inner,
+            total_simulations: 0,
+            decisions: 0,
+            last_simulation_count: 0,
+            last_world_simulation_counts: HashMap::new(),
+        }
+    }
+
+    fn search(&mut self, state: &BattleState, side_idx: usize) -> Option<BattleAction> {
+        let action = self.inner.search(state, side_idx);
+        let n = self.inner.last_simulation_count.get();
+        self.last_simulation_count = n;
+        self.total_simulations = self.total_simulations.saturating_add(n as u64);
+        self.decisions += 1;
+        self.last_world_simulation_counts.clear();
+        self.last_world_simulation_counts.insert(0, n);
+        action
+    }
+}
+
+/// 剧本 archetype 机体（RM-AI-007）：开局段由 intent 模板执行器（ADR-138）驱动，
+/// 跑满 `script_turns` 回合后交规则 AI 接管。
+///
+/// 只做编排：模板/规则两侧均复用既有实现，不新增决策规则。
+pub struct ArchetypeAgent {
+    pub script: TemplateAgent,
+    pub takeover: RuleBasedAgent,
+    /// 剧本段截止回合（含；`state.turn <= script_turns` 走模板执行器）。
+    pub script_turns: i32,
+    /// 剧本段实际决策次数（报告佐证）。
+    pub script_decisions: u64,
+    /// 接管后规则 AI 决策次数（报告佐证）。
+    pub takeover_decisions: u64,
+}
+
+impl ArchetypeAgent {
+    pub fn new(script: TemplateAgent, script_turns: i32) -> Self {
+        Self {
+            script,
+            takeover: RuleBasedAgent::new(default_type_resolver),
+            script_turns,
+            script_decisions: 0,
+            takeover_decisions: 0,
+        }
+    }
+
+    fn search(
+        &mut self,
+        state: &BattleState,
+        side_idx: usize,
+        rng: &mut SimpleRng,
+    ) -> Option<BattleAction> {
+        if state.turn <= self.script_turns.max(0) {
+            self.script_decisions += 1;
+            self.script.search(state, side_idx, rng)
+        } else {
+            self.takeover_decisions += 1;
+            self.takeover.search_with_rng(state, side_idx, rng)
+        }
+    }
+}
+
 /// 自对弈/对弈闸的统一 agent 适配（ADR-058 P4）。
 ///
 /// - [SelfPlayAgent::Rule]：规则 AI（数据生成默认,确定性）
@@ -34,6 +117,8 @@ use crate::sampler::SourcedSide;
 /// - [SelfPlayAgent::mcts_value(...)]：MCTS + 价值网叶评估——对弈闸受审方
 /// - [SelfPlayAgent::nash(...)]：纳什混合玩家（ADR-087 受审方：建矩阵→
 ///   虚构博弈→均衡采样执行；nash_rollout / nash_value 两形态）
+/// - [SelfPlayAgent::Probe]：基准受测机体（模拟次数计量，RM-AI-007）
+/// - [SelfPlayAgent::Archetype]：剧本 archetype（模板开局 + 规则接管，RM-AI-007）
 pub enum SelfPlayAgent {
     Rule(RuleBasedAgent),
     Mcts(MctsAgent),
@@ -42,6 +127,10 @@ pub enum SelfPlayAgent {
     Habitual(battle_ai::habitual_agent::HabitualAgent),
     /// 模板执行器（ADR-138 引擎夹具：剧本方按阶段桶权重采样，单实现+参数集）。
     Template(Box<TemplateAgent>),
+    /// 基准受测机体（种子态 MCTS + 模拟次数计量；RM-AI-007）。
+    Probe(Box<ProbeAgent>),
+    /// 剧本 archetype（模板执行器开局 → 规则 AI 接管；RM-AI-007）。
+    Archetype(Box<ArchetypeAgent>),
 }
 
 impl SelfPlayAgent {
@@ -50,18 +139,28 @@ impl SelfPlayAgent {
         &mut self,
         prior: Option<std::collections::HashMap<usize, u32>>,
     ) {
-        if let SelfPlayAgent::Mcts(a) = self {
-            a.root_switch_prior = prior;
+        match self {
+            SelfPlayAgent::Mcts(a) => a.root_switch_prior = prior,
+            SelfPlayAgent::Probe(a) => a.inner.root_switch_prior = prior,
+            _ => {}
         }
     }
 
     /// 下发当前决策点的公开曝光快照（ADR-140 观测口径价值网叶评估用；
     /// 全知口径下为无操作）。
     pub fn set_reveal(&self, snapshot: [[[bool; 4]; 9]; 2]) {
-        if let SelfPlayAgent::Mcts(a) = self {
-            if let Some(ve) = &a.value_evaluator {
-                ve.set_reveal(snapshot);
+        match self {
+            SelfPlayAgent::Mcts(a) => {
+                if let Some(ve) = &a.value_evaluator {
+                    ve.set_reveal(snapshot);
+                }
             }
+            SelfPlayAgent::Probe(a) => {
+                if let Some(ve) = &a.inner.value_evaluator {
+                    ve.set_reveal(snapshot);
+                }
+            }
+            _ => {}
         }
     }
 
@@ -198,6 +297,10 @@ impl SelfPlayAgent {
             SelfPlayAgent::Habitual(a) => a.search(state, side_idx),
             // 模板执行器：消费注入 RNG（夹具种子可复现）
             SelfPlayAgent::Template(a) => a.search(state, side_idx, rng),
+            // 基准受测机体：内部种子态 MCTS（RNG 由 seed+回合派生），并累计模拟次数
+            SelfPlayAgent::Probe(a) => a.search(state, side_idx),
+            // 剧本 archetype：开局段模板执行器（消费注入 RNG），之后规则 AI 接管
+            SelfPlayAgent::Archetype(a) => a.search(state, side_idx, rng),
         }
     }
 
@@ -207,7 +310,10 @@ impl SelfPlayAgent {
             SelfPlayAgent::Mcts(a) => a.set_seed(Some(seed)),
             SelfPlayAgent::Nash(a) => a.set_seed(Some(seed)),
             SelfPlayAgent::Habitual(a) => a.set_seed(Some(seed)),
-            SelfPlayAgent::Rule(_) | SelfPlayAgent::Template(_) => {}
+            SelfPlayAgent::Probe(a) => a.inner.set_seed(Some(seed)),
+            SelfPlayAgent::Rule(_)
+            | SelfPlayAgent::Template(_)
+            | SelfPlayAgent::Archetype(_) => {}
         }
     }
 
@@ -218,8 +324,12 @@ impl SelfPlayAgent {
         match self {
             SelfPlayAgent::Mcts(a) => a.search_with_value(state, side_idx).1,
             SelfPlayAgent::Nash(a) => a.last_game_value(),
-            // 习惯型对手/模板执行器无估值能力（教师标签链不消费该臂）
-            SelfPlayAgent::Habitual(_) | SelfPlayAgent::Rule(_) | SelfPlayAgent::Template(_) => 0.5,
+            SelfPlayAgent::Probe(a) => a.inner.search_with_value(state, side_idx).1,
+            // 习惯型对手/模板执行器/剧本 archetype 无估值能力（教师标签链不消费该臂）
+            SelfPlayAgent::Habitual(_)
+            | SelfPlayAgent::Rule(_)
+            | SelfPlayAgent::Template(_)
+            | SelfPlayAgent::Archetype(_) => 0.5,
         }
     }
 }

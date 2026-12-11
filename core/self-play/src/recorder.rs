@@ -100,6 +100,9 @@ pub struct TurnRecorder {
     /// 观测口径的公开曝光记录（[side][队伍原始槽 0..8][runtime 前 4 技能槽]）。
     /// 技能施放是公开事件，双方共享同一记录；替补/换下不重置（本局内永久）。
     revealed: [[[bool; 4]; 9]; 2],
+    /// 基准模式（RM-AI-007）：跳过特征编码与训练样本挂起（对局结果仍完整），
+    /// 避免 3008 维 encoder 成为 AI bench 的瓶颈。默认 false = 历史行为不变。
+    skip_features: bool,
 }
 
 impl Default for TurnRecorder {
@@ -120,7 +123,16 @@ impl TurnRecorder {
             capture_stride: None,
             feature_mode: FeatureMode::Omniscient,
             revealed: [[[false; 4]; 9]; 2],
+            skip_features: false,
         }
+    }
+
+    /// 基准模式记录器（RM-AI-007）：只保留对局元数据（来源/曝光），跳过
+    /// 逐回合特征编码与训练样本缓冲——AI bench 不产出训练 CSV。
+    pub fn benchmark() -> Self {
+        let mut rec = Self::new();
+        rec.skip_features = true;
+        rec
     }
 
     /// 带预训练 embedding 表的记录器（P2,ADR-058 AD-4）。
@@ -135,6 +147,7 @@ impl TurnRecorder {
             capture_stride: None,
             feature_mode: FeatureMode::Omniscient,
             revealed: [[[false; 4]; 9]; 2],
+            skip_features: false,
         }
     }
 
@@ -198,6 +211,10 @@ impl TurnRecorder {
                 self.captured_states.push(state.clone());
                 self.captured_reveals.push(self.revealed);
             }
+        }
+        // 基准模式（RM-AI-007）：不产出训练样本，跳过逐回合特征编码。
+        if self.skip_features {
+            return;
         }
         let skill0 = resolve_chosen_skill_name(state, 0, action0);
         let skill1 = resolve_chosen_skill_name(state, 1, action1);
