@@ -34,7 +34,7 @@
 use std::ffi::{c_char, c_int, c_long, c_uint, c_void, CStr, CString};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -778,6 +778,11 @@ pub enum ProtocolFeedKind {
     /// `devotions_json` = `{"targets":[{"target":401,"devotions":{"power":1,...}}]}`。
     /// 侧别不在此处判定（簇↔侧由前端 roster/簇主证据映射，L1-019）。
     DevotionState,
+    /// fallback_1316 兜底开局边界（ADR-468 D3/D4，2026-12-12）：官方移除 0x3bc 后，
+    /// 0x1316 快照在「三语境 + 双轨守卫」下充当显示会话边界时发（每局至多一条）。
+    /// `my_whitelist_json`/`enemy_whitelist_json` 携带本帧名单；TS 侧 `applyProtocolNewGameBoundary`
+    /// 与 `starter_lineup` 共用边界漏斗，自动开局原因串区分来源。
+    FallbackStarter,
 }
 
 /// `capture` 状态机取值（**严格三值**，总清单 §3.1）。
@@ -1002,6 +1007,32 @@ impl ProtocolFeedPayload {
             enemy_whitelist_json: None,
             t_wall_usec: Some(t_wall_usec),
             turn_hint: Some(turn),
+            status: None,
+            degraded_reason: None,
+            deaths_json: None,
+            devotions_json: None,
+            settle_json: None,
+            identity_json: None,
+            wild_units_json: None,
+            starter_detail_json: None,
+            enter_lineup_json: None,
+        }
+    }
+
+    /// `fallback_starter` 载荷（ADR-468 D3：0x3bc 移除后的 0x1316 兜底开局边界，
+    /// 每局至多一条）。TS 侧与 `starter_lineup` 共用边界漏斗（`applyProtocolNewGameBoundary`），
+    /// 差异仅在原因串与审计来源。
+    pub fn fallback_starter(
+        my_whitelist_json: Option<String>,
+        enemy_whitelist_json: Option<String>,
+        t_wall_usec: u64,
+    ) -> Self {
+        Self {
+            kind: ProtocolFeedKind::FallbackStarter,
+            my_whitelist_json,
+            enemy_whitelist_json,
+            t_wall_usec: Some(t_wall_usec),
+            turn_hint: None,
             status: None,
             degraded_reason: None,
             deaths_json: None,
@@ -2082,6 +2113,32 @@ static SEED_CACHE: OnceLock<Mutex<(String, String)>> = OnceLock::new();
 /// 取 ⇒ 用户看到「精灵变成从未出现过的（上一局）名字，但技能是对的」。
 static SEED_EPOCH: AtomicU64 = AtomicU64::new(0);
 
+/// 纪元来源（ADR-468 D1：**边界纪元与参战证据分离**）。
+///
+/// `starter` = 0x3bc（官方若恢复即主路径，ADR-221 参战正证）；`fallback_1316` = 0x1316
+/// 兜底开局（0x3bc 被官方移除后的显示会话边界，**不声明参战**——观战流同样下发
+/// 0x1316）；`turn_regression` = 回合号回退兜底（同为非参证来源）。TS
+/// `noteEpochForViewMode` 仅认 `starter` 抬参战水位（ADR-221 D2 修订）。
+pub(crate) const SEED_EPOCH_SRC_STARTER: u8 = 1;
+pub(crate) const SEED_EPOCH_SRC_FALLBACK_1316: u8 = 2;
+pub(crate) const SEED_EPOCH_SRC_TURN_REGRESSION: u8 = 3;
+
+static SEED_EPOCH_SOURCE: AtomicU8 = AtomicU8::new(0);
+
+/// 当前纪元来源（`"none"` = 进程内尚未抬过纪元）。
+pub fn seed_epoch_source() -> &'static str {
+    match SEED_EPOCH_SOURCE.load(Ordering::SeqCst) {
+        SEED_EPOCH_SRC_STARTER => "starter",
+        SEED_EPOCH_SRC_FALLBACK_1316 => "fallback_1316",
+        SEED_EPOCH_SRC_TURN_REGRESSION => "turn_regression",
+        _ => "none",
+    }
+}
+
+fn set_seed_epoch_source(source: u8) {
+    SEED_EPOCH_SOURCE.store(source, Ordering::SeqCst);
+}
+
 /// 本局开局敌方名单是否**不可见**（大师以下；2026-10-21 用户口径）。
 ///
 /// 判定 = 0x3bc 的敌方白名单 < 6 只（大师以下对局内不可见）。前端据此走**逐只揭示**
@@ -2110,12 +2167,29 @@ pub fn reset_seed_cache_for_new_battle(
     enemy_json: String,
     enemy_hidden: bool,
 ) -> u64 {
+    reset_seed_cache_impl(my_json, enemy_json, enemy_hidden, SEED_EPOCH_SRC_STARTER)
+}
+
+/// **fallback_1316 兜底开局**（ADR-468 D3）：语义与 [`reset_seed_cache_for_new_battle`]
+/// 完全一致（硬复位 + 纪元自增），仅纪元来源不同（`fallback_1316`，不声明参战）。
+///
+/// 触发条件与守卫在 `pipeline.rs::process_lineup`（三语境 + 双轨 + 每局一次）。
+pub fn reset_seed_cache_for_fallback(
+    my_json: String,
+    enemy_json: String,
+    enemy_hidden: bool,
+) -> u64 {
+    reset_seed_cache_impl(my_json, enemy_json, enemy_hidden, SEED_EPOCH_SRC_FALLBACK_1316)
+}
+
+fn reset_seed_cache_impl(my_json: String, enemy_json: String, enemy_hidden: bool, source: u8) -> u64 {
     let cell = SEED_CACHE.get_or_init(|| Mutex::new((String::new(), String::new())));
     {
         let mut guard = cell.lock().unwrap_or_else(|e| e.into_inner());
         *guard = (my_json, enemy_json);
     }
     ENEMY_HIDDEN_AT_START.store(enemy_hidden, Ordering::SeqCst);
+    set_seed_epoch_source(source);
     SEED_EPOCH.fetch_add(1, Ordering::SeqCst) + 1
 }
 
@@ -2177,6 +2251,7 @@ pub fn note_turn_regression_new_game(prev_turn: u32, turn: u32) {
         "[protocol-capture] 回合观测回退 {prev_turn}→{turn} ⇒ 判新局（0x3bc/0x1316 均漏采兜底）：清名单缓存 + 纪元自增"
     );
     clear_seed_cache();
+    set_seed_epoch_source(SEED_EPOCH_SRC_TURN_REGRESSION);
     SEED_EPOCH.fetch_add(1, Ordering::SeqCst);
 }
 
@@ -3265,6 +3340,9 @@ pub async fn assistant_protocol_seed() -> Result<String, String> {
         "my": my,
         "enemy": enemy,
         "epoch": seed_epoch(),
+        // ADR-468 D1：纪元来源（starter/fallback_1316/turn_regression/none）。
+        // TS 仅认 `starter` 为参战正证（ADR-221 D2 修订）。
+        "epochSource": seed_epoch_source(),
         // 大师以下开局敌方不可见 ⇒ 前端走「占位 + 逐只揭示」路径（不代历史/先验名单）。
         "enemyHidden": enemy_hidden_at_start(),
     })
@@ -3385,6 +3463,8 @@ pub async fn assistant_protocol_dev_caches() -> Result<String, String> {
         "ledger": cache_json_or_null(&ledger),
         // 纪元与开局敌方可见性（跨窗复位锚；与 assistant_protocol_seed 同源）。
         "epoch": seed_epoch(),
+        // ADR-468 D1：纪元来源与 seed 同口径（dev 视图一致，防两窗口径分叉）。
+        "epochSource": seed_epoch_source(),
         "enemyHiddenAtStart": enemy_hidden_at_start(),
     })
     .to_string())
@@ -4118,6 +4198,8 @@ fn flush_batch(
             ProtocolFeedKind::StarterLineup => Some("starter"),
             ProtocolFeedKind::BattleSettle => Some("settle"),
             ProtocolFeedKind::LineupWhitelist => Some("whitelist"),
+            // ADR-468：fallback_1316 兜底开局同样是「立即去看」级信号（面板边界已开）。
+            ProtocolFeedKind::FallbackStarter => Some("fallback_starter"),
             // ADR-225 AD-1：身份判定到达 ⇒ 前端立即刷新模式三态机（观战/参战/未知）。
             ProtocolFeedKind::IdentityVerdict => Some("identity"),
             // ADR-288 §八：野怪卡只读展示，不驱动视觉识别。
@@ -4815,6 +4897,8 @@ fn channel_health_feed_payloads(payloads: &[ProtocolFeedPayload]) {
     for p in payloads {
         let msg_type = match p.kind {
             ProtocolFeedKind::LineupWhitelist => protocol_wire::LINEUP_MSG_TYPE,
+            // ADR-468：fallback_1316 源消息即 0x1316（心跳口径与 LineupWhitelist 同源）。
+            ProtocolFeedKind::FallbackStarter => protocol_wire::LINEUP_MSG_TYPE,
             ProtocolFeedKind::TurnObservation => protocol_wire::TURN_MSG_TYPE,
             ProtocolFeedKind::StarterLineup => protocol_wire::STARTER_MSG_TYPE,
             ProtocolFeedKind::PetFaint => protocol_wire::PERFORM_MSG_TYPE,
@@ -4827,7 +4911,8 @@ fn channel_health_feed_payloads(payloads: &[ProtocolFeedPayload]) {
         };
         channel_health_note_message(msg_type);
         match p.kind {
-            ProtocolFeedKind::StarterLineup | ProtocolFeedKind::TurnObservation => {
+            // ADR-468：fallback_1316 = 战斗边界（场景提示输入，非真值——与 starter 同位）。
+            ProtocolFeedKind::StarterLineup | ProtocolFeedKind::FallbackStarter | ProtocolFeedKind::TurnObservation => {
                 channel_health_set_battle_active(true)
             }
             ProtocolFeedKind::BattleSettle => channel_health_set_battle_active(false),

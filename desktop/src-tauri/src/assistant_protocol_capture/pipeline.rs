@@ -318,6 +318,15 @@ struct SharedParse {
     /// ADR-433 D1：本局是否命中 `0x3bc`——**参战方专属正证**（观战局 10 局实测 0 命中，
     /// ADR-220 §2.3-1）。换钥 / 无 `0x3bc` 的新局边界复位（防上一局正证跨局）。
     saw_starter_this_battle: bool,
+    /// ADR-468 D2④：fallback_1316 兜底边界**每局一次**标志。复位点 = 三个 rotate 检出点
+    /// （0x1316 rotate / 回合回归 rotate / 0x3bc 新局），**不在** flush 的 new_battle 块
+    /// （帧内 process_lineup 检查先于 flush 复位——放那里会让第二局开局帧被陈旧标志拦下，
+    /// v2 复核实锤）。
+    fallback_boundary_emitted: bool,
+    /// ADR-468 D2③：本采集会话是否已见过战斗（首个回合观测或结算置位；仅采集 worker
+    /// 启动时清零，**不在采钥/换钥时清**——同流换钥会连带清 `last_turn`/`saw_starter`，
+    /// 会话中段误满足语境③的盲区由此封死）。
+    battle_seen_since_capture_start: bool,
     /// ADR-433 D1：最近一次身份判定使用的 roster 侧 id（角标复核重判时复用同一份名单）。
     identity_sides: Vec<u64>,
     /// ADR-433 D1：最近一次角标 OCR 原文（两步法重判用；文本是弱证据，但容错匹配后可
@@ -446,6 +455,8 @@ impl ProtocolPipeline {
                 ledger_kind_conf_id: None,
                 badge_verdict_seq: 0,
                 saw_starter_this_battle: false,
+                fallback_boundary_emitted: false,
+                battle_seen_since_capture_start: false,
                 identity_sides: Vec::new(),
                 last_badge_text: None,
                 identity_decision: None,
@@ -1630,6 +1641,9 @@ fn process_lineup(
     payloads: &mut Vec<ProtocolFeedPayload>,
     proto_region: &[u8],
 ) {
+    // ADR-468 D2④：rotate 检出点即 fallback 标志复位点（必须在下方 fallback 检查之前——
+    // 复位放 flush 的 new_battle 块会因帧内顺序洞（process_lineup 检查 → flush 复位）
+    // 让第二局开局帧被陈旧标志拦下，v2 复核实锤）。
     // ADR-409 开账信号：0x1316 的「判新局」资格只在这两种语境恢复——ADR-345 撤销的
     // 是「同局名单口径差判新局」的**普遍**资格，不是快照语义本身：
     // ① 账本已收尾（上局已结算）⇒ 本快照 = 新局开局/入场帧 ⇒ 开新账本。
@@ -1637,8 +1651,11 @@ fn process_lineup(
     // ② 账本未收尾但已进入战斗（有回合观测）且距上一回合观测过静默窗 ⇒
     //    上局中途弃局换观/重连（同局重连 = 新采集单元，拆本可接受）⇒ 开新账本。
     // 其余情形（0x3bc 刚开账的同局快照 / 同局增量补全）一律并入现账本（ADR-345 口径不变）。
-    if ledger_rotate_on_1316(shared.ledger_closed, shared.ledger_last_turn_at_usec, t_wall) {
+    let rotate_ctx_1316 =
+        ledger_rotate_on_1316(shared.ledger_closed, shared.ledger_last_turn_at_usec, t_wall);
+    if rotate_ctx_1316 {
         shared.ledger_new_battle = true;
+        shared.fallback_boundary_emitted = false;
     }
     // ADR-409：身份判定提前到开局帧——0x1316 双侧 uin 即可判（f6.5.1.1 / f6.6.1.1），
     // 观战流的名单 0x132c 只随结算到达，等它再判则 view=spectate 的角标裁决来不及
@@ -1779,6 +1796,47 @@ fn process_lineup(
             detail(&creatures.my),
             detail(&creatures.enemy)
         );
+    }
+    // ── ADR-468 D2/D3：fallback_1316 兜底开局边界 ─────────────────────────────
+    // 官方 12-06~12-12 更新移除 0x3bc（DBT-PROTO-095），显示会话边界（纪元/自动开局）
+    // 失锚。本块按「快照可采 + 三语境 + 双轨守卫 + 每局一次」补发边界。
+    // 位置纪律：在内容级去重早退**之前**——同队连打的第二局快照与上局同内容，放去重后
+    // 会被吞（0x3bc 路径 2026-11-14「同内容 ≠ 同一局」同款教训）。
+    if creatures.applicable
+        && !creatures.my.is_empty()
+        && !shared.saw_starter_this_battle
+        && !shared.fallback_boundary_emitted
+        && (rotate_ctx_1316 || !shared.battle_seen_since_capture_start)
+    {
+        // 帧钟守卫（ADR-468 D2⑤）：反查缺失 ⇒ 本帧不充当边界（L1-019 禁猜禁发；
+        // 帧本身若非重复仍会走下方 missing_wall_clock 计数路径）。
+        if let Some(t_wall_usec) = t_wall {
+            let enemy_hidden = creatures.enemy.len() < 6;
+            let epoch = super::reset_seed_cache_for_fallback(
+                my_json.clone(),
+                enemy_json.clone(),
+                enemy_hidden,
+            );
+            // D3：清 last_turn（对齐 0x3bc 新局块同点清空）——封与回合回归的双触发
+            //（回归判据 `turn < last_turn` 在 None 时必然为假），保「每局主边界恰一次」，
+            // 否则回归的无条件 clear_seed_cache 会把本边界刚写的名单 ~10s 后擦掉。
+            shared.last_turn = None;
+            shared.fallback_boundary_emitted = true;
+            log::info!(
+                "[protocol-capture] [boundary] fallback_1316 epoch={epoch} 敌{}（语境={}；0x3bc 本局未到 ⇒ 显示会话边界下放）",
+                if enemy_hidden {
+                    "不可见<6 ⇒ 占位+逐只揭示"
+                } else {
+                    "可见"
+                },
+                if rotate_ctx_1316 { "rotate（结算后/静默窗）" } else { "会话首局" },
+            );
+            payloads.push(ProtocolFeedPayload::fallback_starter(
+                Some(my_json.clone()),
+                Some(enemy_json.clone()),
+                t_wall_usec,
+            ));
+        }
     }
     // 同 run 内去重：连续相同内容只发一条（节流，禁逐段轰炸前端）
     let duplicate = dedup.run == run_index
@@ -2000,6 +2058,8 @@ fn process_turn(
         return; // 走查未得：不猜不发（L1-019；对账口径 = 提取成功才计 hit）
     };
     shared.turn_hits_total += 1;
+    // ADR-468 D2③：会话战斗闩置位（语境③「本采集会话从未见过战斗」的反面证据）。
+    shared.battle_seen_since_capture_start = true;
     // ADR-459 D4：本局回合帧计数（能力矩阵输入；跨局在 0x3bc 归零）。
     shared.cap_turn_frames = shared.cap_turn_frames.saturating_add(1);
     if let Some(flow_key) = flow_key {
@@ -2034,6 +2094,8 @@ fn process_turn(
         // 其余按新局换账本（上局中途弃局换观、无结算且 0x1316 静默窗未满时的唯一兜底）。
         if ledger_rotate_on_regression(shared.ledger_last_turn_at_usec, shared.ledger_opened_at_usec, t_wall_usec) {
             shared.ledger_new_battle = true;
+            // ADR-468 D2④：回归 rotate 也是 fallback 标志复位点（三个 rotate 检出点之一）。
+            shared.fallback_boundary_emitted = false;
         }
     }
     // 值级去重（跨 run 生效）：回合计数重复 = 双方各确认一次，只发变化。
@@ -2312,6 +2374,9 @@ fn process_starter(
     shared.starter_emitted += 1;
     // battle_ledger/v1：0x3bc 只在对局开始发送 ⇒ 新局信号（flush 时先换账本再写 raw）。
     shared.ledger_new_battle = true;
+    // ADR-468 D2④：0x3bc 新局也是 fallback 标志复位点（双轨守卫的主复位来源——
+    // 官方若恢复 0x3bc，新局的 fallback 标志在此归零，下一局回退主路径）。
+    shared.fallback_boundary_emitted = false;
     // 新局纪元 = 账本代次切换：上一代遗留的结算/收尾状态一律作废（不得写进新账本，
     // 否则新一局开局即被 finish 关账；2026-11-13 局13 实机泄漏，详见 flush_ledger_frame）。
     shared.ledger_settle_json = None;
@@ -2675,6 +2740,8 @@ fn process_battle_roster(
     let roster = extract_battle_roster(proto_region, Some(ROSTER_MSG_TYPE));
     // ★ ADR-423 D2：0x132c 到达 = 结算帧事实（能力矩阵 `settleSeen`；回归只读不猜）。
     shared.settle_seen = true;
+    // ADR-468 D2③：结算也是会话战斗闩置位点（无回合流的观战局同样算「见过战斗」）。
+    shared.battle_seen_since_capture_start = true;
     // ★ ADR-423 D2：供给区证据——0x132c 的 `displayOnly` 行（簇 7-9 我方 / 407+ 敌方，
     // 机幕方舟随机候选）。ADR-302 D13 口径不变：这些行**不进**名单/统计，只作模式事实。
     if roster.pets.iter().any(|p| p.is_display_only()) {
@@ -3743,6 +3810,90 @@ mod tests {
             }
         }
         out
+    }
+
+    // ── ADR-468：fallback_1316 兜底开局边界（H1 真值表；复用 wild_feed 的握手/分段形态）──
+
+    /// 真 `0x1316` 开局阵容夹具（protocol-wire 既有 fixture；`extract_lineup_creatures`
+    /// applicable 且我方 ≥1 名）。
+    const LINEUP_1316: &[u8] =
+        include_bytes!("../../../../core/protocol-wire/tests/fixtures/1316_lineup_20260921_1400.bin");
+
+    /// 喂帧并收集 FallbackStarter 载荷（与 wild_feed 同款握手 + plain_data_seg 分段）。
+    fn fallback_feed(
+        pipeline: &mut ProtocolPipeline,
+        key: &[u8; 16],
+        seq_next: &mut u32,
+        ts_base: u64,
+        frames: &[(u16, &[u8])],
+    ) -> Vec<ProtocolFeedPayload> {
+        let mut out = Vec::new();
+        for (index, (msg_type, proto)) in frames.iter().enumerate() {
+            let segment =
+                turn_frame::plain_data_seg(key, *seq_next, *msg_type, ts_base + 1_000 * (index as u64 + 1), proto);
+            *seq_next += segment.payload.len() as u32;
+            for payload in pipeline.ingest(&[segment]) {
+                if payload.kind == ProtocolFeedKind::FallbackStarter {
+                    out.push(payload);
+                }
+            }
+        }
+        out
+    }
+
+    fn fallback_pipeline() -> (ProtocolPipeline, [u8; 16], u32) {
+        let key = *b"0123456789abcdef";
+        let mut pipeline = ProtocolPipeline::new();
+        let ack = ack_seg(0, &key, 1);
+        let seq_next = ack.payload.len() as u32;
+        pipeline.ingest(&[ack]);
+        (pipeline, key, seq_next)
+    }
+
+    #[test]
+    fn fallback_starter_fires_on_session_first_1316_without_03bc() {
+        let (mut pipeline, key, mut seq_next) = fallback_pipeline();
+        let out = fallback_feed(&mut pipeline, &key, &mut seq_next, 1_000, &[(0x1316, LINEUP_1316)]);
+        assert_eq!(out.len(), 1, "会话首局（语境③）：0x1316 兜底开局触发一次");
+        assert!(pipeline.shared.fallback_boundary_emitted, "每局一次标志置位");
+        assert_eq!(pipeline.shared.last_turn, None, "D3：清 last_turn（封回合回归双触发）");
+    }
+
+    #[test]
+    fn fallback_starter_once_per_battle_and_suppressed_by_starter() {
+        let (mut pipeline, key, mut seq_next) = fallback_pipeline();
+        let out = fallback_feed(&mut pipeline, &key, &mut seq_next, 1_000, &[(0x1316, LINEUP_1316)]);
+        assert_eq!(out.len(), 1);
+        // 同局中段：不同内容的 0x1316（过得了去重）也不得重发边界（每局一次标志）。
+        let out = fallback_feed(&mut pipeline, &key, &mut seq_next, 2_000, &[(0x1316, LINEUP_1316)]);
+        assert_eq!(out.len(), 0, "每局一次：同局第二个 0x1316 不重发边界");
+        // 双轨守卫：0x3bc 本局已到（saw_starter）⇒ 即便语境①成立也沉默。
+        pipeline.shared.saw_starter_this_battle = true;
+        pipeline.shared.ledger_closed = true; // 语境①：上局已结算
+        let out = fallback_feed(&mut pipeline, &key, &mut seq_next, 3_000, &[(0x1316, LINEUP_1316)]);
+        assert_eq!(out.len(), 0, "双轨守卫：0x3bc 已到 ⇒ fallback 沉默（官方恢复 0x3bc 零改动自愈）");
+    }
+
+    #[test]
+    fn fallback_starter_refires_after_settle_rotate_second_battle() {
+        // v2 复核时序洞的回归锁：复位必须挂在 rotate 检出点（检查之前），
+        // 否则第二局开局帧会被第一局的陈旧标志拦下、边界从第二局起整体丢失。
+        let (mut pipeline, key, mut seq_next) = fallback_pipeline();
+        let out = fallback_feed(&mut pipeline, &key, &mut seq_next, 1_000, &[(0x1316, LINEUP_1316)]);
+        assert_eq!(out.len(), 1, "第一局（语境③）触发");
+        pipeline.shared.ledger_closed = true; // 上局已结算 ⇒ 语境①
+        let out = fallback_feed(&mut pipeline, &key, &mut seq_next, 2_000, &[(0x1316, LINEUP_1316)]);
+        assert_eq!(out.len(), 1, "第二局（结算后 rotate 复位标志）⇒ 正常再触发");
+    }
+
+    #[test]
+    fn fallback_starter_blocked_by_session_battle_latch() {
+        // D2③：会话战斗闩（换钥清 last_turn/saw_starter 的盲区封死）——
+        // 已见过战斗的会话里，无 rotate 的 0x1316 不得开边界。
+        let (mut pipeline, key, mut seq_next) = fallback_pipeline();
+        pipeline.shared.battle_seen_since_capture_start = true;
+        let out = fallback_feed(&mut pipeline, &key, &mut seq_next, 1_000, &[(0x1316, LINEUP_1316)]);
+        assert_eq!(out.len(), 0, "会话已见过战斗 ⇒ 语境③不成立、①②也不成立 ⇒ 不触发");
     }
 
     #[test]

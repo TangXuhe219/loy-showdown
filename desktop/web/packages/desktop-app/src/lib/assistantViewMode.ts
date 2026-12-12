@@ -16,11 +16,17 @@
  * 若证据用「本局见过 0x3bc」的布尔量，漏斗复位（事件驱动）与 feed 轮询检测（3s tick）
  * 的先后不定 ⇒ 复位可能把刚记下的证据清掉（feed 先见 → 漏斗后清 → 0x130b 兜底前的
  * 整个首回合计为 unknown）。改为**会话级单调高水位**：
- * - `epochHighWater` 只增不减、跨局存活（feed 每次轮询上报纪元值）；
- * - 复位只把 `epochAtBattleStart` 抬到当前高水位（= 新局基线）；
- * - 0x3bc 证据 = `highWater > battleStart 基线`。残余竞态 = 复位恰好发生在纪元自增
+ * - `participateEpochHighWater`（参战水位）只增不减、跨局存活（feed 每次轮询上报纪元值）；
+ * - 复位只把基线抬到当前参战水位（= 新局基线）；
+ * - 0x3bc 证据 = `参战水位 > 基线`。残余竞态 = 复位恰好发生在纪元自增
  *   之后、feed 上报之前且事件漏接（补边界路径同 tick 双检测）——该窗口内丢 0x3bc 证据，
  *   由 0x130b（首次锁招）兜底升 participate，代价 ≤ 一个回合，显性接受（ADR-221 §6-3）。
+ *
+ * ## ADR-468 D1（2026-12-12）：参战水位与边界纪元分离
+ * 官方移除 0x3bc 后（DBT-PROTO-095），fallback_1316 / turn_regression 也会抬边界纪元
+ * （`assistant_protocol_seed.epochSource` 三值下奏）。**只有 `source==='starter'`（0x3bc）
+ * 的上报抬参战水位**——其余来源的纪元上涨是显示会话边界，不是参战证据（观战流同样
+ * 下发 0x1316；ADR-433 雪崩防复发）。水位派生性质原样保留（防漏斗复位吞证据）。
  *
  * 置信判据说明：回合收束 ≥2 = 游戏确实在打、而本机既没收到首发帧也没锁过招——
  * 观战的最小充分信号（反馈 42 会话 0x3bc/0x130b 双零 + 回合照常收束）。参战局若
@@ -57,10 +63,14 @@ export type AssistantViewMode = 'unknown' | 'participate' | 'spectate';
 export type ViewModeOverrideAction = AssistantViewMode | 'auto';
 
 interface ViewModeState {
-  /** 会话级纪元高水位（feed 每轮上报；只增不减，跨局存活——见模块头时序说明）。 */
-  epochHighWater: number;
-  /** 本局基线（复位时 = 当前高水位；0x3bc 证据 = highWater 超过它）。 */
-  epochAtBattleStart: number;
+  /**
+   * ADR-468 D1：**参战水位**（仅 `source==='starter'` 的 seed 上报抬升；只增不减，
+   * 跨局存活——见模块头时序说明）。fallback_1316 / turn_regression 的纪元上涨**不抬它**
+   * （那是显示会话边界，不是参战证据）。
+   */
+  participateEpochHighWater: number;
+  /** 本局参战基线（复位时 = 当前参战水位；0x3bc 证据 = 参战水位超过它——ADR-468 钉死取参战侧）。 */
+  participateEpochBaseline: number;
   saw0x130b: boolean;
   roundsClosed: number;
   /**
@@ -95,8 +105,8 @@ interface ViewModeState {
 }
 
 const state: ViewModeState = {
-  epochHighWater: 0,
-  epochAtBattleStart: 0,
+  participateEpochHighWater: 0,
+  participateEpochBaseline: 0,
   saw0x130b: false,
   roundsClosed: 0,
   identityVerdict: null,
@@ -107,12 +117,20 @@ const state: ViewModeState = {
   stickyParticipate: false,
 };
 
-/** feed 每次轮询上报纪元值（幂等；只抬高水位，同值/回退忽略）。 */
-export function noteEpochForViewMode(epoch: number): void {
-  if (Number.isFinite(epoch) && epoch > state.epochHighWater) {
+/**
+ * feed 每次轮询上报纪元值（ADR-468 D1：带来源；幂等；只抬参战水位，同值/回退忽略）。
+ *
+ * 仅 `source === 'starter'`（0x3bc）记参证并抬参战水位；`fallback_1316` /
+ * `turn_regression` 的纪元上涨**在此处无操作**（显示会话边界 ≠ 参战证据；观战流同样
+ * 下发 0x1316，ADR-433 雪崩防复发）——边界语义由 F-84 / 停局抑制位 / 纪元自愈消费，
+ * 它们直接读 seed 的 epoch 值，不经本模块。
+ */
+export function noteEpochForViewMode(epoch: number, source: string): void {
+  if (source !== 'starter') return;
+  if (Number.isFinite(epoch) && epoch > state.participateEpochHighWater) {
     // 纪元自增只能来自 0x3bc（新对局）——先记证据再抬水位（见 state.saw0x3bc 注释）。
     state.pending3xbcFromEpoch = true;
-    state.epochHighWater = Math.floor(epoch);
+    state.participateEpochHighWater = Math.floor(epoch);
     // ADR-414 AD-3 ①：0x3bc 正证 ⇒ 本局粘滞 participate（不降级）。
     state.stickyParticipate = true;
   }
@@ -158,7 +176,7 @@ export function getViewModeEvidence(): {
 } {
   return {
     saw0x130b: state.saw0x130b,
-    saw0x3bc: state.saw0x3bc || state.epochHighWater > state.epochAtBattleStart,
+    saw0x3bc: state.saw0x3bc || state.participateEpochHighWater > state.participateEpochBaseline,
     identityVerdict: state.identityVerdict,
   };
 }
@@ -177,7 +195,7 @@ export function hasParticipationPositiveEvidence(): boolean {
     state.stickyParticipate
     || state.saw0x130b
     || state.saw0x3bc
-    || state.epochHighWater > state.epochAtBattleStart
+    || state.participateEpochHighWater > state.participateEpochBaseline
   );
 }
 
@@ -220,7 +238,7 @@ export function applyViewModeOverride(action: ViewModeOverrideAction): Assistant
 /** 证据快照（日志/诊断消费；与 getViewMode 同源）。 */
 export function viewModeEvidenceDigest(): string {
   return (
-    `mode=${getViewMode()} epoch=${state.epochAtBattleStart}→${state.epochHighWater}` +
+    `mode=${getViewMode()} partEpoch=${state.participateEpochBaseline}→${state.participateEpochHighWater}` +
     ` 0x130b=${state.saw0x130b ? 1 : 0} identity=${state.identityVerdict ?? '-'}` +
     ` roundsClosed=${state.roundsClosed}` +
     ` override=${state.locked ? state.override : '-'}` +
@@ -245,7 +263,9 @@ export function resetViewModeForNewBattle(): void {
   // 上一局的 participate 不得跨局继承（换局复位）。
   state.stickyParticipate = state.saw0x3bc;
   state.pending3xbcFromEpoch = false;
-  state.epochAtBattleStart = state.epochHighWater;
+  // ADR-468 D1（钉死选择）：基线 ← **参战水位**现值（不是边界纪元现值——参证判据
+  // 只关心参战侧；fallback/turn_regression 抬的边界纪元与本模块无关）。
+  state.participateEpochBaseline = state.participateEpochHighWater;
   state.saw0x130b = false;
   state.identityVerdict = null;
   state.roundsClosed = 0;

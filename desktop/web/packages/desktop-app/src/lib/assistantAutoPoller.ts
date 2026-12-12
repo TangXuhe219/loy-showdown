@@ -1213,6 +1213,8 @@ function applyGameBoundaryCommon(): void {
 async function startAssistantAutoLoopNow(opts?: {
   origin?: 'user' | 'auto';
   lineupJson?: string | null;
+  /** ADR-468 D4：自动开局的原因串（starter_lineup / fallback_starter 文案区分；诊断与球状态面用）。 */
+  autoReason?: string;
 }): Promise<void> {
   if (running || !isTauri()) return;
   if (recordMode) {
@@ -1221,13 +1223,19 @@ async function startAssistantAutoLoopNow(opts?: {
     return;
   }
   const origin = opts?.origin ?? 'user';
+  // ADR-468 D4：任何开局（含显式点球）解除停局闩——闩只拦「自动重开」，不拦用户意图。
+  autoStartStoppedLatch = false;
   // ADR-214：任何开局都作废在飞的自动开局探测（防「探测结束又开一次」）。
   autoStartToken += 1;
   running = true;
   // F-84 步骤 2（ADR-127 §4）：**点球 = 显示会话唯一入口**——开启显示会话（生产侧闸门随之
   // 放行；在此之前一切助手链载荷被丢弃 = 用户口径「数据到达不得自行开视图」）。
   // ADR-214：自动开局的等价性靠「同一函数 + 同一入口语义（用户已在首发界面 = 用户意图）」保证。
-  openDisplaySession(origin === 'auto' ? '自动开局（首发 6 只呈现）' : '点球开局（唯一会话入口）');
+  openDisplaySession(
+    origin === 'auto'
+      ? opts?.autoReason ?? '自动开局（首发 6 只呈现）'
+      : '点球开局（唯一会话入口）',
+  );
   diagLog('auto', `显示会话开启：${JSON.stringify(getDisplaySessionSnapshot())}`);
   // V51：新会话启动 ⇒ 协议专用战斗卡通道复位（上一局收尾时的禁复活门禁解除）。
   setProtocolCardEnabled(true);
@@ -1368,6 +1376,12 @@ let autoStartBattleStarted = false;
 /** 用户主动停后「本局不再自动开局」的抑制位（纪元 + 冷却双条件，见 `stopAssistantAutoLoop`）。 */
 let autoStartSuppressedEpoch = -1;
 let autoStartSuppressedAt = 0;
+/**
+ * ADR-468 D4 v3：**停局闩**（用户主动停 ⇒ 置位；下一次结算 battle_settle / 显式开局 ⇒ 清除）。
+ * 主判——纪元等值判降为辅。为什么不能只靠等值判：语境②的局中重边界会抬纪元击穿等值窗
+ * （静默窗 120s ≫ 冷却 30s），停局后自动重开（「刚关又开」，v2 二审实锤链）。
+ */
+let autoStartStoppedLatch = false;
 /** 「用户主动停后 30s 内不再自动开局」冷却窗（纪元未知时的兜底）。 */
 const AUTO_START_SUPPRESS_COOLDOWN_MS = 30_000;
 /** 自动开局降级日志只打一次（每局）——记录模式/协议未启等静态原因不刷屏。 */
@@ -1401,13 +1415,16 @@ function logAutoStartSkip(reason: string, message: string): void {
  * 1. 已运行 ⇒ 不动（点球/热键/本函数的等价性由此保证）；
  * 2. 记录模式 ⇒ 硬闸（承诺「不做局内识别与截图」，自动开局不得绕过）；
  * 3. 设置 = 手动 ⇒ 不动（现读 Rust 持久化，设置热更即时生效）；
- * 4. 用户主动停的本局 ⇒ 抑制位；
+ * 4. 用户主动停的本局 ⇒ **停局闩**（ADR-468 D4 v3 主判，结算清除）+ 纪元等值/冷却（辅判）；
  * 5. 目标游戏窗口不可达 ⇒ 探测必然全失败，直接跳过（不空转、不弹空面板）。
+ *
+ * @param kind 边界来源（`starter_lineup` = 0x3bc 主路径；`fallback_starter` = 0x1316 兜底，
+ *   ADR-468——两者走同一路径与门禁，仅原因串不同）。
  *
  * 失败/超时一律**仍然开局**（用户诉求是「自动」而不是「自动或没有」），只在面板内容上降级：
  * 我方识别 ≥4/6 用视觉富化载荷，否则退回协议名单面板。
  */
-async function maybeAutoStartFromStarter(): Promise<void> {
+async function maybeAutoStartFromStarter(kind: 'starter_lineup' | 'fallback_starter'): Promise<void> {
   if (!isTauri() || running) return;
   // 同一时刻只允许一个呈现轮询在跑（0x3bc 成簇推送会连续触发；多轮并行只会抢截图锁）。
   if (autoStartProbeInFlight) return;
@@ -1426,8 +1443,16 @@ async function maybeAutoStartFromStarter(): Promise<void> {
     logAutoStartSkip('manual', '自动开局跳过：设置为「手动开局」（点球/热键照常）');
     return;
   }
+  // ADR-468 D4 v3：**停局闩优先**——用户主动停止后，直到下一次结算（或显式开局）前
+  // 不得自动重开。等值判（下方）降为辅判：语境②的局中重边界会抬纪元击穿等值窗
+  // （等值窗过期 + 冷却 30s ≪ 静默窗 120s），闩以「结算」为清除条件，与用户意图严格对齐，
+  // 不依赖任何纪元不变量（v2 二审实锤链）。
+  if (autoStartStoppedLatch) {
+    logAutoStartSkip('stop-latch', '自动开局跳过：停局闩（用户已停止本局，待结算解除）');
+    return;
+  }
   const epochNow = await readBattleEpoch();
-  // 抑制位判据：**同纪元**（同一局，纪元未知 -1 时不得命中）或**停后 30s 内**。
+  // 抑制位判据（辅）：**同纪元**（同一局，纪元未知 -1 时不得命中）或**停后 30s 内**。
   const sameEpoch = autoStartSuppressedEpoch > 0 && epochNow === autoStartSuppressedEpoch;
   if (
     autoStartSuppressedAt > 0
@@ -1447,8 +1472,13 @@ async function maybeAutoStartFromStarter(): Promise<void> {
   autoStartToken += 1;
   const token = autoStartToken;
   autoStartBattleStarted = false;
-  diagLog('auto-start', '自动开局：0x3bc 已到（首发界面打开）⇒ **协议名单先行开局**（不再等视觉）');
-  // 协议先行：先把 0x3bc 名单灌进接缝（白名单 = 识别约束）。
+  diagLog(
+    'auto-start',
+    kind === 'fallback_starter'
+      ? '自动开局：fallback_1316 已到（0x3bc 已被官方移除，0x1316 兜底）⇒ **协议名单先行开局**（不再等视觉）'
+      : '自动开局：0x3bc 已到（首发界面打开）⇒ **协议名单先行开局**（不再等视觉）',
+  );
+  // 协议先行：先把名单灌进接缝（白名单 = 识别约束）。
   // 新局边界刚执行过 `resetProtocolSeam({dropStarterLineup:true})`，不补这一步会裸识别。
   try {
     await pollProtocolTruthNow();
@@ -1457,11 +1487,16 @@ async function maybeAutoStartFromStarter(): Promise<void> {
   }
   // **ADR-306 实机修正（2026-11-08）**：旧实现先跑 `probeStarterLineupPanel` 再开局——
   // 视觉不可用（未标定 / 截图几何不符）时白等 ~5s，且用户这 5s 内点球会抢走开局，
-  // 表现成「自动开局没起」。这违反「协议是一级真值」：0x3bc 一到就该起，
+  // 表现成「自动开局没起」。这违反「协议是一级真值」：边界一到就该起，
   // **视觉只做富化、不作前置门控**（L1-020）。
   // 现在：立刻用协议名单开局；视觉富化改为**开局后**后台补齐（成功则覆盖面板）。
   if (token !== autoStartToken || running) return;
-  await startAssistantAutoLoopNow({ origin: 'auto', lineupJson: null });
+  await startAssistantAutoLoopNow({
+    origin: 'auto',
+    lineupJson: null,
+    autoReason:
+      kind === 'fallback_starter' ? '自动开局（0x1316 兜底·协议名单）' : '自动开局（首发 6 只呈现）',
+  });
   diagLog('auto-start', '自动开局完成（协议名单面板）；视觉富化转后台，不再阻塞开局');
   // 后台富化：探测到 ≥4/6 槽可信则用视觉面板覆盖（失败不影响已开的局）。
   void (async () => {
@@ -1499,6 +1534,8 @@ export async function stopAssistantAutoLoop(reason: string = 'stop'): Promise<vo
     autoStartToken += 1;
     autoStartSuppressedEpoch = await readBattleEpoch();
     autoStartSuppressedAt = Date.now();
+    // ADR-468 D4 v3：停局闩（主判，结算清除）——等值判可被语境②局中重边界击穿。
+    autoStartStoppedLatch = true;
     // F-84（2026-10-16 用户口径「结束就应该清除面板，不该留到下一局」）：早退分支也执行
     // **幂等**收尾——若本局已自动结算（settleBattle 把 running 置 false），用户再点球确认
     // 「结束对局」时旧实现整段跳过 ⇒ 浮窗若仍有任何残留面板无人清（实机 17:29 类路径）。
@@ -1514,6 +1551,8 @@ export async function stopAssistantAutoLoop(reason: string = 'stop'): Promise<vo
   autoStartToken += 1;
   autoStartSuppressedEpoch = await readBattleEpoch();
   autoStartSuppressedAt = Date.now();
+  // ADR-468 D4 v3：停局闩（主判，结算清除）——与上方早退分支同款。
+  autoStartStoppedLatch = true;
   // V53：协议镜像 tick 一并停。
   if (protocolMirrorTimer !== null) {
     window.clearInterval(protocolMirrorTimer);
@@ -2138,6 +2177,53 @@ function finalizeLedgerAfterSettle(): void {
   })();
 }
 
+/**
+ * ADR-468 D4：`starter_lineup`（0x3bc 主路径）与 `fallback_starter`（0x1316 兜底，官方
+ * 移除 0x3bc 后）**共用的新局边界副作用单点**。v2 一审教训：两分支各自罗列会漂移
+ * （漏 battleGateOpen / lastSettleRealPvp / 续开 / hideBattleOverlay 四项）——故收敛到
+ * 一个函数（L1-016 / L2-011），差异仅 kind 与文案。
+ *
+ * 副作用清单（与 2026-12-12 前 `starter_lineup` 分支逐项一致）：
+ * 漏斗 → 边界时刻 → 解除「等待新局」闸 → 战斗卡门闩复位 → 天梯闸取数清空 →
+ * 关+续开显示会话（「续开」= 点球早于边界时保持会话——漏了它就是「悬浮窗不弹」本尊）
+ * → hide+跨窗广播 → 相位推进（starter，首个 0x131a 推进 battle）→ ADR-214 自动开局。
+ */
+function applyProtocolNewGameBoundary(kind: 'starter_lineup' | 'fallback_starter'): void {
+  const label3bc = kind === 'starter_lineup';
+  // F-51 A1：三边界统一漏斗（原散列重置收拢，见 applyGameBoundaryCommon 注释）。
+  applyGameBoundaryCommon();
+  // 2026-10-20（F-172）：新局边界时刻——迟到结算判据；「事件已复位」的 5s 判据。
+  newGameBoundaryAt = Date.now();
+  // 0x3bc / fallback_1316 = 新局硬信号 ⇒ 解除「等待新局」闸（此后才允许协议播种）。
+  awaitingNewBattleStarter = false;
+  battleGateOpen = false;
+  // ADR-124 P2：新对局边界清真天梯闸取数（防上局 realPvp 被虚假结算上传）。
+  lastSettleRealPvp = null;
+  // F-84 步骤 2（ADR-127 §4）：新局边界 = 显示会话分界——关 + 点球早于边界时续开。
+  closeDisplaySession(label3bc ? '新局边界（0x3bc）' : '新局边界（fallback_1316）');
+  if (running) {
+    openDisplaySession(label3bc ? '新局边界续开（点球早于 0x3bc）' : '新局边界续开（点球早于兜底边界）');
+  }
+  void (async () => {
+    const { emit } = await import('@tauri-apps/api/event');
+    // F-84 步骤 2：hide 经桥统一发出（携带当前纪元 ⇒ 浮窗据此作废旧纪元在飞载荷）。
+    await hideBattleOverlay();
+    // V64（F-39 正修）：广播新对局信号——浮窗等其他 webview 的 truthFeed 实例自行重置。
+    await emit('loy:protocol:new-game');
+    diagLog('auto', `新对局信号（${kind}）⇒ 边界漏斗 + 战斗卡关门 + 跨窗重置广播（上局卡不残留）`);
+  })().catch((e) => diagLog('auto', `战斗卡关门事件失败：${String(e)}`));
+  // F-51 A2 修订（2026-10-08 用户澄清交互口径）：不自动重启会话——结算自动收干净 →
+  // 开下一局 → 用户点球 → 新首发面板（点球=每局唯一会话入口，2026-09-24 裁定维持）。
+  // 自动重启会导致用户点球时撞上已运行会话（实锤：战斗卡+首发一起冒出旧内容）。
+  if (running && session.onProtocolStarter()) {
+    syncMirrorBattleLive();
+    diagLog('auto', `协议开局信号（${kind}）⇒ 会话进入首发态（视觉无关，V57）`);
+  }
+  // ADR-214：0x3bc / fallback_1316 到达 ⇒ 自动开局探测（未运行且设置=自动时才动手；
+  // 已运行/记录模式/手动设置/停局闩一律让位，见函数内门禁）。
+  void maybeAutoStartFromStarter(kind);
+}
+
 function startProtocolSettleListener(): void {
   if (protocolSettleListenerStarted || !isTauri()) return;
   protocolSettleListenerStarted = true;
@@ -2148,44 +2234,10 @@ function startProtocolSettleListener(): void {
       // V57：生命周期前段——0x3bc 开局 / 0x131a 回合推进（仅迁移时留痕）。
       // V60：0x3bc = 新对局硬信号 ⇒ 真相层重置 + 战斗卡关门（F-30 上局残留 / F-31 首发
       // 阶段保留——战斗卡在 0x1316 确认首发或首个 0x131a 回合前不得出现）。
-      if (payload?.kind === 'starter_lineup') {
-        // F-51 A1：三边界统一漏斗（原散列重置收拢，见 applyGameBoundaryCommon 注释）。
-        applyGameBoundaryCommon();
-        // 2026-10-20（F-172）：新局边界时刻——迟到结算判据（见 newGameBoundaryAt 注释）。
-        // 2026-10-21：同时作为「事件已复位」的 5s 判据（tick 读到同一纪元时不再重复复位）。
-        newGameBoundaryAt = Date.now();
-        // 2026-10-20：0x3bc = 新局硬信号 ⇒ 解除「等待新局」闸（此后才允许协议播种）。
-        awaitingNewBattleStarter = false;
-        battleGateOpen = false;
-        // ADR-124 P2：新对局边界清真天梯闸取数——防「上局的 realPvp 值」被 stop/边界
-        // 路径的 settleBattle('draw') 消费成一次虚假统计上传（本局结算帧未到 = null）。
-        lastSettleRealPvp = null;
-        // F-84 步骤 2（ADR-127 §4）：新局边界 = **显示会话分界**——关（纪元自增 ⇒ 上一局一切
-        // 在飞载荷作废）+ 若用户在开局前已点球（running 为真）立即续开（同一会话延续，面板/
-        // 战斗卡照常；「点球早于 0x3bc」流程不因边界关闭而失显示）。
-        closeDisplaySession('新局边界（0x3bc）');
-        if (running) openDisplaySession('新局边界续开（点球早于 0x3bc）');
-        void (async () => {
-          const { emit } = await import('@tauri-apps/api/event');
-          // F-84 步骤 2：hide 经桥统一发出（携带当前纪元 ⇒ 浮窗据此作废旧纪元在飞载荷）。
-          await hideBattleOverlay();
-          // V64（F-39 正修）：广播新对局信号——浮窗等**其他 webview 的 truthFeed 实例**
-          // 自行重置本地状态（模块态不跨窗，主窗直接调 reset 够不到它们）。
-          await emit('loy:protocol:new-game');
-          diagLog('auto', '新对局信号（0x3bc）⇒ 边界漏斗 + 战斗卡关门 + 跨窗重置广播（上局卡不残留）');
-        })().catch((e) => diagLog('auto', `战斗卡关门事件失败：${String(e)}`));
-        // F-51 A2 修订（2026-10-08 用户澄清交互口径）：**不自动重启会话**——用户流程 =
-        // 结算自动收干净（球灰+面板消失）→ 开下一局 → **用户点球** → 像第一局一样出
-        // 新首发面板（点球=每局唯一会话入口，2026-09-24 裁定维持）。自动重启会导致
-        // 用户点球时撞上已运行会话（实锤：战斗卡+首发一起冒出旧内容）。
-        if (running && session.onProtocolStarter()) {
-          syncMirrorBattleLive();
-          diagLog('auto', '协议开局信号（0x3bc）⇒ 会话进入首发态（视觉无关，V57）');
-        }
-        // ADR-214（2026-10-29 用户口径「完整呈现我方 6 只精灵时自动呈现浮窗」）：
-        // `0x3bc` 首帧 = 首发界面**打开**（比确认早约 29s）⇒ 从这里起轮询呈现判定。
-        // 未运行且设置=自动时才动手；已运行/记录模式/手动设置一律让位（见函数内门禁）。
-        void maybeAutoStartFromStarter();
+      // ADR-468 D4：`fallback_starter`（0x1316 兜底开局，官方移除 0x3bc 后）与
+      // `starter_lineup` 共用同一边界函数（L1-016/L2-011：副作用单点，差异仅 kind/文案）。
+      if (payload?.kind === 'starter_lineup' || payload?.kind === 'fallback_starter') {
+        applyProtocolNewGameBoundary(payload.kind);
         return;
       }
       if (payload?.kind === 'lineup_whitelist') {
@@ -6357,6 +6409,9 @@ async function settleBattle(
   // 2026-10-13 口径「引擎只能做辅助判据，不能作为对局结束的金标准」：结算落库 =
   // 权威结算信号之一（协议 battle_settle / 新局边界同链），通知镜像放行 finished。
   noteBattleSettled();
+  // ADR-468 D4 v3：结算解除停局闩——本局已真正结束，下一局恢复自动开局资格
+  //（闩的清除条件与用户意图「本局不再自动开」严格对齐）。
+  autoStartStoppedLatch = false;
   // V51：结算收尾 ⇒ 禁协议专用战斗卡（防收尾后迟到阵亡/回显事件经 pushCurrent 回落
   // 把卡片复活弹出——「局末浮窗全销毁」用户口径的守护闸；下局会话启动时复位）。
   setProtocolCardEnabled(false);
