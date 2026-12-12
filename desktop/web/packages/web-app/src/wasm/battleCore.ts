@@ -25,6 +25,7 @@ import type { LoadCallbacks } from './loader';
 import type { TruthOrigin } from '../lib/truthOrigin';
 import { assetUrl } from '../utils/assetPath';
 import { advisorNetUrl, opponentNetUrl } from './assetPaths';
+import { loadNetBytes } from './netBytes';
 
 // ── WASM 导出函数签名（与 core/wasm/src/lib.rs 对齐） ──
 interface BattleWasmExports {
@@ -632,6 +633,10 @@ export function ensureOpponentValueNet(): Promise<boolean> {
     opponentValueNetPromise = (async () => {
       try {
         if (!battleReady || !wasmExports?.opponent_value_net_load_bytes) return false;
+        // issue #149：Tauri 内优先走 IPC 字节（桌面壳 http 静态服务层不含模型目录）；
+        // 非 Tauri / IPC 失败 ⇒ 原 http 回退（Web 端路径不变）。
+        const ipcBytes = await loadNetBytes('opponent');
+        if (ipcBytes) return wasmExports.opponent_value_net_load_bytes(new Uint8Array(ipcBytes));
         const resp = await fetch(OPPONENT_VALUE_NET_URL);
         if (!resp.ok) return false;
         const bytes = new Uint8Array(await resp.arrayBuffer());
@@ -664,9 +669,13 @@ let advisorLeafNetPromise: Promise<boolean> | null = null;
 async function loadAdvisorNet(
   url: string,
   loader: ((bytes: Uint8Array) => boolean) | undefined,
+  kind: 'cell' | 'leaf',
 ): Promise<boolean> {
   try {
     if (!battleReady || !loader) return false;
+    // issue #149：Tauri 内优先走 IPC 字节；非 Tauri / IPC 失败 ⇒ 原 http 回退。
+    const ipcBytes = await loadNetBytes(kind);
+    if (ipcBytes) return loader(new Uint8Array(ipcBytes));
     const resp = await fetch(url);
     if (!resp.ok) return false;
     return loader(new Uint8Array(await resp.arrayBuffer()));
@@ -681,6 +690,7 @@ export function ensureAdvisorCellNet(): Promise<boolean> {
     advisorCellNetPromise = loadAdvisorNet(
       ADVISOR_CELL_NET_URL,
       wasmExports?.advisor_cell_net_load_bytes?.bind(wasmExports),
+      'cell',
     );
   }
   return advisorCellNetPromise;
@@ -692,6 +702,7 @@ export function ensureAdvisorLeafNet(): Promise<boolean> {
     advisorLeafNetPromise = loadAdvisorNet(
       ADVISOR_LEAF_NET_URL,
       wasmExports?.advisor_leaf_net_load_bytes?.bind(wasmExports),
+      'leaf',
     );
   }
   return advisorLeafNetPromise;

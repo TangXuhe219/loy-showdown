@@ -14,7 +14,9 @@
  * 同款方式），门面类型不得引入。
  *
  * 消息协议（与 `advisorWorkerHost.ts` 成对，改动须两侧同步）：
- * - 主窗 → Worker：`init {canary}`（canary = 主窗侧 `build_canary()`）；
+ * - 主窗 → Worker：`init {canary, netBytes?: {cell?: ArrayBuffer, leaf?: ArrayBuffer}}`
+ *   （canary = 主窗侧 `build_canary()`；netBytes = 主窗经 Tauri IPC 取到的随包模型字节，
+ *   issue #149，缺字段/缺岗 = Worker 回退 http fetch）；
  *   `job {jobKey, snapshot: ArrayBuffer}`（transfer；jobKey = 主窗决策点序号，仅作回执对账）；
  *   `stop`（停当前作业推进，非终止 Worker）；`shutdown`（终止 Worker 前置清理，可省略）。
  * - Worker → 主窗：`ready {canary, valueNets: {cell: {ok, reason}, leaf: {ok, reason}}}`；
@@ -32,6 +34,7 @@
 
 import { advisorNetUrl, wasmGlueUrl } from './assetPaths';
 import type { AdvisorNetLoadResult } from './advisorNetTypes';
+import type { AdvisorWorkerNetBytes } from './netBytes';
 
 /** Worker 侧 wasm 胶水（具名导出；类型收窄为实际用到的函数）。 */
 interface AdvisorWorkerGlue {
@@ -53,6 +56,10 @@ interface AdvisorWorkerGlue {
 const ctx = self as unknown as DedicatedWorkerGlobalScope;
 
 let glue: AdvisorWorkerGlue | null = null;
+/** 测试专用：注入伪造 wasm 胶水（生产路径只经 init 动态加载）。 */
+export function __setAdvisorWorkerGlueForTests(g: AdvisorWorkerGlue | null): void {
+  glue = g;
+}
 /** 握手失败后置位：拒绝一切后续 job（主窗负责降级与解除=重建 Worker）。 */
 let poisoned = false;
 /** 当前作业：(jobKey 对账用, wasm 作业 id, 装配缓存)。 */
@@ -125,17 +132,40 @@ async function pumpLoop(gen: number): Promise<void> {
  * ADR-469 D2：失败**必须带原因**（失败 = 该岗回退旧行为，但主窗 ready 行要可读留痕，
  * L1-019 禁止静默）。原因口径（按失败点顺序）：
  * - 胶水缺该岗 loader ⇒ `loader_missing`（旧 wasm 产物）；
- * - fetch 抛错 ⇒ `fetch_error:<异常文本>`（网络 / CSP / Worker fetch 被拦）；
- * - 非 2xx ⇒ `http_<status>`（404 = dist 缺 onnx，403 = 静态服务拒绝）；
- * - loader 返回 false ⇒ 读 Rust 侧 `advisor_net_last_error()`（tract 解析 / 维度守卫
- *   失败的具体 Err 串；旧产物无该导出 ⇒ `load_false`）。
+ * - 主窗经 IPC 带字节（issue #149）：优先直接喂字节，**不发 http**；loader 返回 false ⇒
+ *   读 Rust 侧 `advisor_net_last_error()`（与 http 分支同口径），loader 抛错 ⇒
+ *   `fetch_error:<异常文本>`（沿用既有原因词表，避免 ready 行消费方解析分叉）；
+ * - 无字节（非 Tauri / IPC 失败）⇒ fetch：抛错 ⇒ `fetch_error:<异常文本>`；非 2xx ⇒
+ *   `http_<status>`（404 = dist 缺 onnx，403 = 静态服务拒绝）；loader false ⇒ 同上。
  */
-async function loadValueNets(): Promise<{ cell: AdvisorNetLoadResult; leaf: AdvisorNetLoadResult }> {
+export async function loadValueNets(
+  netBytes?: AdvisorWorkerNetBytes,
+): Promise<{ cell: AdvisorNetLoadResult; leaf: AdvisorNetLoadResult }> {
+  /** loader 返回 false / 抛错后的统一原因读取（Rust Err 串；旧产物无导出 ⇒ load_false）。 */
+  const lastLoadError = (): string => {
+    try {
+      return glue?.advisor_net_last_error?.() || 'load_false';
+    } catch {
+      return 'load_false';
+    }
+  };
   const load = async (
     url: string,
     loader: ((b: Uint8Array) => boolean) | undefined,
+    bytes?: ArrayBuffer,
   ): Promise<AdvisorNetLoadResult> => {
     if (!loader) return { ok: false, reason: 'loader_missing' };
+    // issue #149：主窗 IPC 已带字节 ⇒ 优先直喂，成功即不再走 http。
+    if (bytes) {
+      let ok: boolean;
+      try {
+        ok = loader(new Uint8Array(bytes));
+      } catch (e) {
+        // 与 http 分支的 loader 抛错同口径（wasm 未就绪 / 内存越界）。
+        return { ok: false, reason: `fetch_error:${String(e)}` };
+      }
+      return ok ? { ok: true, reason: '' } : { ok: false, reason: lastLoadError() };
+    }
     let resp: Response;
     try {
       resp = await fetch(url);
@@ -151,23 +181,23 @@ async function loadValueNets(): Promise<{ cell: AdvisorNetLoadResult; leaf: Advi
       return { ok: false, reason: `fetch_error:${String(e)}` };
     }
     if (ok) return { ok: true, reason: '' };
-    let reason = 'load_false';
-    try {
-      reason = glue?.advisor_net_last_error?.() || 'load_false';
-    } catch {
-      reason = 'load_false';
-    }
-    return { ok: false, reason };
+    return { ok: false, reason: lastLoadError() };
   };
   const [cell, leaf] = await Promise.all([
-    load(advisorNetUrl('cell'), glue?.advisor_cell_net_load_bytes?.bind(glue)),
-    load(advisorNetUrl('leaf'), glue?.advisor_leaf_net_load_bytes?.bind(glue)),
+    load(advisorNetUrl('cell'), glue?.advisor_cell_net_load_bytes?.bind(glue), netBytes?.cell),
+    load(advisorNetUrl('leaf'), glue?.advisor_leaf_net_load_bytes?.bind(glue), netBytes?.leaf),
   ]);
   return { cell, leaf };
 }
 
 ctx.onmessage = async (ev: MessageEvent) => {
-  const msg = ev.data as { type?: string; canary?: string; jobKey?: number; snapshot?: ArrayBuffer };
+  const msg = ev.data as {
+    type?: string;
+    canary?: string;
+    jobKey?: number;
+    snapshot?: ArrayBuffer;
+    netBytes?: AdvisorWorkerNetBytes;
+  };
   switch (msg?.type) {
     case 'init': {
       if (poisoned) return;
@@ -210,7 +240,7 @@ ctx.onmessage = async (ev: MessageEvent) => {
         poisoned = true;
         return;
       }
-      const valueNets = await loadValueNets();
+      const valueNets = await loadValueNets(msg.netBytes);
       post({ type: 'ready', canary: workerCanary, valueNets, memMb: wasmMemMb() });
       return;
     }

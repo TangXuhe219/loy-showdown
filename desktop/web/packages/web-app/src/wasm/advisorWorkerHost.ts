@@ -21,6 +21,8 @@
 /// <reference lib="webworker" />
 
 import type { AdvisorNetLoadResult } from './advisorNetTypes';
+import { loadNetBytes } from './netBytes';
+import type { AdvisorWorkerNetBytes } from './netBytes';
 
 export type AdvisorWorkerStatus =
   | 'idle'
@@ -141,6 +143,44 @@ export function freshWorkerAdvice(currentFp: string | null): string | null {
 }
 
 /**
+ * issue #149：init 前并行取两岗模型字节（Tauri IPC；非 Tauri / 失败 = 不带字段，Worker
+ * 回退 http）。两 invoke 并行发起、不阻塞其他启动步骤；取到后 transfer 零拷贝。
+ * 若期间 Worker 已被替换 / 停止（stopAdvisorWorker），丢弃本次结果。
+ */
+function postInitWithNetBytes(w: Worker, mainCanary: string): void {
+  void (async () => {
+    let netBytes: AdvisorWorkerNetBytes | undefined;
+    const transfer: Transferable[] = [];
+    try {
+      const [cell, leaf] = await Promise.all([loadNetBytes('cell'), loadNetBytes('leaf')]);
+      if (cell || leaf) {
+        netBytes = {};
+        if (cell) {
+          netBytes.cell = cell;
+          transfer.push(cell);
+        }
+        if (leaf) {
+          netBytes.leaf = leaf;
+          transfer.push(leaf);
+        }
+      }
+    } catch {
+      // IPC 桥自身异常 ⇒ 不带字段（Worker 走 http，失败原因由 Worker 侧记录）。
+      netBytes = undefined;
+      transfer.length = 0;
+    }
+    // 期间被 stop / 重建：本次 init 作废（新 Worker 会走自己的 init）。
+    if (w !== worker || state.status !== 'starting') return;
+    try {
+      if (netBytes) w.postMessage({ type: 'init', canary: mainCanary, netBytes }, transfer);
+      else w.postMessage({ type: 'init', canary: mainCanary });
+    } catch {
+      // 投递失败：交给 15s starting 看门狗按启动失败降级（不在此重复置态）。
+    }
+  })();
+}
+
+/**
  * 启动 Worker 宿主并握手。`mainCanary` = 主窗 wasm `build_canary()`（由调用方取好
  * 传入——本模块不 import 门面，防 desktop-app 的 vite shim 把它重定向到主窗镜像）。
  * 重复调用幂等（已在 starting/ready ⇒ 原样返回）。
@@ -248,7 +288,8 @@ export function startAdvisorWorker(mainCanary: string): void {
       setState({ status: 'handshake_failed', failReason: 'worker_start_timeout' });
     }
   }, START_TIMEOUT_MS);
-  worker.postMessage({ type: 'init', canary: mainCanary });
+  // issue #149：init 前并行取两岗随包模型字节（Tauri IPC）；非 Tauri/失败不带字段。
+  postInitWithNetBytes(worker, mainCanary);
 }
 
 /**

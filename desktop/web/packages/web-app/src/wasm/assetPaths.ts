@@ -8,12 +8,17 @@
  * 分叉，且失败点难以定位。收敛到本文件后只有一个 base 取值点（L1-016 收敛不变量）。
  *
  * 实际行为：三个函数都返回**站点内绝对路径**（带部署前缀），
- * 如 BASE_URL=`/app/` ⇒ `advisorNetUrl('cell')` = `/app/models/value_net_v2_3008_observed_cell.onnx`。
+ * 如 BASE_URL=`/app/` ⇒ `advisorNetUrl('cell')` = `/app/` + cell 岗相对路径（见 netBytes）。
  * 非法/缺失 BASE_URL 时回落 `'/'`（与 Vite 构建默认一致）。
  *
+ * 价值网**文件路径**（相对项目根的 onnx 路径）唯一真相源在 `./netBytes`（IPC 通道同源）；
+ * 本文件只负责拼部署前缀。http 路径仍是 Tauri 之外 / IPC 失败时的合法回退。
+ *
  * 守卫：`tests/workerAssetPathsGate.test.ts` 扫源码，禁止 `advisorWorker.ts` /
- * `battleCore.ts` 再出现 `BASE_URL` 字样或 `models/value_net` 字面量（防回潮）。
+ * `battleCore.ts` / 本文件再出现价值网文件名字面量（防回潮）。
  */
+
+import { BUNDLED_MODEL_REL_PATHS } from './netBytes';
 
 /** 唯一 base 取值点：Vite 注入的部署前缀；dev / 无注入时回落 `'/'`。 */
 const base: string = import.meta.env.BASE_URL ?? '/';
@@ -29,12 +34,10 @@ export function wasmGlueUrl(): string {
  * - `leaf` = decision-point student（治随机 rollout 叶评估 artifact）。
  */
 export function advisorNetUrl(kind: 'cell' | 'leaf'): string {
-  const file =
-    kind === 'cell' ? 'value_net_v2_3008_observed_cell.onnx' : 'value_net_v2_3008_observed.onnx';
-  return `${base}models/${file}`;
+  return `${base}${BUNDLED_MODEL_REL_PATHS[kind]}`;
 }
 
 /** 对手价值网 URL（3008 维 omniscient 口径；仅对局 AI side 1 叶评估，ADR-179）。 */
 export function opponentNetUrl(): string {
-  return `${base}models/value_net_v2_3008.onnx`;
+  return `${base}${BUNDLED_MODEL_REL_PATHS.opponent}`;
 }

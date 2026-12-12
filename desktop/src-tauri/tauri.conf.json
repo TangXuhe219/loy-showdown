@@ -35,6 +35,7 @@
       "../../assets/data/ch_PP-OCRv5_rec_mobile.onnx": "assets/data/ch_PP-OCRv5_rec_mobile.onnx",
       "../../assets/data/ppocrv5_det_mobile.onnx": "assets/data/ppocrv5_det_mobile.onnx",
       "../../assets/config/": "assets/config/",
+      "../../desktop/web/packages/web-app/public/models/": "models/",
       "../../assets/seed_data/seed_rust.db": "assets/seed_data/seed_rust.db",
       "../../assets/seed_data/manifest.json": "assets/seed_data/manifest.json",
       "../../assets/third_party/npcap-installer.exe": "assets/third_party/npcap-installer.exe",
