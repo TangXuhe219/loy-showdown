@@ -318,11 +318,7 @@ export default function AdvisorExplainSection() {
               opacity: busy || dto.hasRequest ? 0.6 : 1,
             }}
           >
-            {busy
-              ? t('win_overlay_llm_explain_streaming')
-              : dto.text
-                ? '重跑'
-                : t('win_overlay_llm_explain')}
+            {busy ? t('win_overlay_llm_explain_streaming') : t('win_overlay_llm_explain')}
           </button>
         </span>
       </div>
