@@ -7012,9 +7012,13 @@ function wireAdvisorWorkerOnce(): void {
       return;
     }
     if (st.status === 'ready') {
+      // ADR-469 D2：两岗结果带失败原因。`cell:1/leaf:1` 的既有 grep 口径保持不变；
+      // 失败时附可读原因（如 `0(http_404)`）——网缺失 = 纯 rollout 降级 + 响亮留痕，不停发。
+      const netTag = (n: { ok: boolean; reason?: string } | null | undefined): string =>
+        n ? `${n.ok ? 1 : 0}${n.reason ? `(${n.reason})` : ''}` : '-';
       diagLog(
         'advice-audit',
-        `kind=advisor-worker ready canary=${st.canary ?? '-'} nets=cell:${st.valueNets?.cell ? 1 : 0}/leaf:${st.valueNets?.leaf ? 1 : 0}`,
+        `kind=advisor-worker ready canary=${st.canary ?? '-'} nets=cell:${netTag(st.valueNets?.cell)}/leaf:${netTag(st.valueNets?.leaf)}`,
       );
       // 启动期间到达的决策点在 ready 后补投（幂等键防重复）。
       openAdvisorJobForDecisionPoint();

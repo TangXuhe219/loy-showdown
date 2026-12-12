@@ -20,6 +20,8 @@
 
 /// <reference lib="webworker" />
 
+import type { AdvisorNetLoadResult } from './advisorNetTypes';
+
 export type AdvisorWorkerStatus =
   | 'idle'
   | 'starting'
@@ -35,8 +37,8 @@ export interface AdvisorWorkerState {
   failReason: string | null;
   workerCanary: string | null;
   mainCanary: string | null;
-  /** 价值网两岗加载结果（缺岗 = 该岗回退旧行为，不阻断）。 */
-  valueNets: { cell: boolean; leaf: boolean } | null;
+  /** 价值网两岗加载结果（缺岗 = 该岗回退旧行为，不阻断；reason 见 AdvisorNetLoadResult）。 */
+  valueNets: { cell: AdvisorNetLoadResult; leaf: AdvisorNetLoadResult } | null;
 }
 
 export interface WorkerProgressEvent {
@@ -159,7 +161,7 @@ export function startAdvisorWorker(mainCanary: string): void {
     const msg = ev.data as {
       type?: string;
       canary?: string;
-      valueNets?: { cell: boolean; leaf: boolean };
+      valueNets?: { cell: AdvisorNetLoadResult; leaf: AdvisorNetLoadResult };
       memMb?: number;
       reason?: string;
       workerCanary?: string;

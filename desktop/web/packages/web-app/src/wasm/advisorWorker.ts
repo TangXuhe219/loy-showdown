@@ -17,7 +17,7 @@
  * - 主窗 → Worker：`init {canary}`（canary = 主窗侧 `build_canary()`）；
  *   `job {jobKey, snapshot: ArrayBuffer}`（transfer；jobKey = 主窗决策点序号，仅作回执对账）；
  *   `stop`（停当前作业推进，非终止 Worker）；`shutdown`（终止 Worker 前置清理，可省略）。
- * - Worker → 主窗：`ready {canary, valueNets: {cell: boolean, leaf: boolean}}`；
+ * - Worker → 主窗：`ready {canary, valueNets: {cell: {ok, reason}, leaf: {ok, reason}}}`；
  *   `handshake_failed {reason: 'engine_version_mismatch', workerCanary, mainCanary}`
  *   （此后 Worker 拒绝处理任何 job，主窗按 ADR-459 D1 登记停发原因并降级 inline 宿主）；
  *   `progress {jobKey, progressJson}`；`assembled {jobKey, adviceJson}`（里程碑装配）；
@@ -25,7 +25,13 @@
  *
  * 装配里程碑与 inline 宿主同口径（样本数翻倍才重装配、首个里程碑 64；见 wasm
  * `battle_session::advice` 的缓存口径）——Worker 内自持缓存，主窗只消费。
+ *
+ * 资产 URL（ADR-469 D1）：glue 与三张价值网的地址一律取 `./assetPaths`（单源），
+ * 本文件不再自行拼接部署前缀、也不再出现价值网文件名（守卫见 tests/workerAssetPathsGate）。
  */
+
+import { advisorNetUrl, wasmGlueUrl } from './assetPaths';
+import type { AdvisorNetLoadResult } from './advisorNetTypes';
 
 /** Worker 侧 wasm 胶水（具名导出；类型收窄为实际用到的函数）。 */
 interface AdvisorWorkerGlue {
@@ -38,6 +44,8 @@ interface AdvisorWorkerGlue {
   advisor_job_drop: (jobId: number) => boolean;
   advisor_cell_net_load_bytes: (bytes: Uint8Array) => boolean;
   advisor_leaf_net_load_bytes: (bytes: Uint8Array) => boolean;
+  /** ADR-469 D3：上次加载失败的 Rust 侧 Err 串（读后清空；旧产物无此导出 ⇒ 可选）。 */
+  advisor_net_last_error?: () => string;
   memory: { buffer: ArrayBuffer };
 }
 
@@ -111,22 +119,49 @@ async function pumpLoop(gen: number): Promise<void> {
   }
 }
 
-/** 价值网两岗加载（与主窗 ensureAdvisorCellNet/LeafNet 同 URL；失败 = 该岗回退旧行为）。 */
-async function loadValueNets(): Promise<{ cell: boolean; leaf: boolean }> {
-  const load = async (url: string, loader?: (b: Uint8Array) => boolean): Promise<boolean> => {
-    if (!loader) return false;
+/**
+ * 价值网两岗加载（URL 取自 `assetPaths` 单源，与主窗 ensureAdvisorCellNet/LeafNet 同址）。
+ *
+ * ADR-469 D2：失败**必须带原因**（失败 = 该岗回退旧行为，但主窗 ready 行要可读留痕，
+ * L1-019 禁止静默）。原因口径（按失败点顺序）：
+ * - 胶水缺该岗 loader ⇒ `loader_missing`（旧 wasm 产物）；
+ * - fetch 抛错 ⇒ `fetch_error:<异常文本>`（网络 / CSP / Worker fetch 被拦）；
+ * - 非 2xx ⇒ `http_<status>`（404 = dist 缺 onnx，403 = 静态服务拒绝）；
+ * - loader 返回 false ⇒ 读 Rust 侧 `advisor_net_last_error()`（tract 解析 / 维度守卫
+ *   失败的具体 Err 串；旧产物无该导出 ⇒ `load_false`）。
+ */
+async function loadValueNets(): Promise<{ cell: AdvisorNetLoadResult; leaf: AdvisorNetLoadResult }> {
+  const load = async (
+    url: string,
+    loader: ((b: Uint8Array) => boolean) | undefined,
+  ): Promise<AdvisorNetLoadResult> => {
+    if (!loader) return { ok: false, reason: 'loader_missing' };
+    let resp: Response;
     try {
-      const resp = await fetch(url);
-      if (!resp.ok) return false;
-      return loader(new Uint8Array(await resp.arrayBuffer()));
-    } catch {
-      return false;
+      resp = await fetch(url);
+    } catch (e) {
+      return { ok: false, reason: `fetch_error:${String(e)}` };
     }
+    if (!resp.ok) return { ok: false, reason: `http_${resp.status}` };
+    let ok: boolean;
+    try {
+      ok = loader(new Uint8Array(await resp.arrayBuffer()));
+    } catch (e) {
+      // loader 自身抛错（wasm 未就绪 / 内存越界）——同属 fetch 步之后的失败，带原因回报。
+      return { ok: false, reason: `fetch_error:${String(e)}` };
+    }
+    if (ok) return { ok: true, reason: '' };
+    let reason = 'load_false';
+    try {
+      reason = glue?.advisor_net_last_error?.() || 'load_false';
+    } catch {
+      reason = 'load_false';
+    }
+    return { ok: false, reason };
   };
-  const base = import.meta.env.BASE_URL ?? '/';
   const [cell, leaf] = await Promise.all([
-    load(`${base}models/value_net_v2_3008_observed_cell.onnx`, glue?.advisor_cell_net_load_bytes?.bind(glue)),
-    load(`${base}models/value_net_v2_3008_observed.onnx`, glue?.advisor_leaf_net_load_bytes?.bind(glue)),
+    load(advisorNetUrl('cell'), glue?.advisor_cell_net_load_bytes?.bind(glue)),
+    load(advisorNetUrl('leaf'), glue?.advisor_leaf_net_load_bytes?.bind(glue)),
   ]);
   return { cell, leaf };
 }
@@ -137,9 +172,9 @@ ctx.onmessage = async (ev: MessageEvent) => {
     case 'init': {
       if (poisoned) return;
       try {
-        const base = import.meta.env.BASE_URL ?? '/';
-        // 动态加载与主窗同一份 wasm 胶水（@vite-ignore：产物在 public/，不进打包图）。
-        const mod = (await import(/* @vite-ignore */ `${base}wasm/battle-core.js`)) as Record<
+        // 动态加载与主窗同一份 wasm 胶水（@vite-ignore：产物在 public/，不进打包图；
+        // URL 单源见 assetPaths）。
+        const mod = (await import(/* @vite-ignore */ wasmGlueUrl())) as Record<
           string,
           unknown
         >;
