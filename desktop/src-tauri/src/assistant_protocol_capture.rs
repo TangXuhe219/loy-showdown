@@ -2273,6 +2273,20 @@ fn seed_name_count(json: &str) -> usize {
         .unwrap_or(0)
 }
 
+/// 测试锁：名单缓存 / 纪元 / enemy_hidden 是进程级静态量且无跨测试隔离——触碰它们的
+/// 测试（本文件 `seed_cache_*` 与 `pipeline.rs` 的 fallback_1316 四用例）必须先取此锁
+/// 串行（`cargo test` 默认并行，邻居的 `SEED_EPOCH.fetch_add` 会让 `seed_epoch()==epoch0`
+/// 断言随机失败）。ADR-468 三审：自 tests 模块提升到模块级 `pub(crate)` + `#[cfg(test)]`，
+/// 供 pipeline 测试跨模块取同一把锁。
+#[cfg(test)]
+pub(crate) static SEED_CACHE_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+#[cfg(test)]
+pub(crate) fn seed_cache_test_lock() -> std::sync::MutexGuard<'static, ()> {
+    SEED_CACHE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
+
 /// V26：技能池缓存（0x131a f44 抽取产物；`[{"cluster":401,"skillIds":[...]}]`）。
 static SKILL_POOLS_CACHE: OnceLock<Mutex<String>> = OnceLock::new();
 
@@ -5678,13 +5692,7 @@ mod tests {
     /// 触碰它们的测试（`seed_cache_*`）必须先取此锁串行：`cargo test` 默认并行，邻居在
     /// `reset_seed_cache_for_new_battle` 里的 `SEED_EPOCH.fetch_add` 会让本测试的
     /// `seed_epoch() == epoch0` 断言随机失败（flaky 比没有测试更贵）。
-    /// 锁被某条断言失败毒化后用 `into_inner` 恢复，避免其后用例级联红、淹没真失败。
-    static SEED_CACHE_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    fn seed_cache_test_lock() -> std::sync::MutexGuard<'static, ()> {
-        SEED_CACHE_TEST_LOCK
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-    }
+
 
     /// ADR-264 D2 哨兵语义：`None`（驱动不支持/未起采）必须与「确证 0」可区分。
     ///
