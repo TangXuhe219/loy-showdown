@@ -43,6 +43,9 @@ import { initTeamPersistence } from './lib/tauriTeamPersistence';
 import { startAssistantBackgroundServices } from './lib/assistantBackgroundBoot';
 // #75：AI 军师档位跨窗同步（主窗侧）——真相在 Rust，主窗 / 浮窗不共享 localStorage。
 import { installAdvisorModeBridge } from './lib/advisorModeHost';
+// ADR-460 P3：军师 LLM 管线归主窗（决策点驱动 / 档案预载 / 每点至多一次请求 / 审计主窗化）。
+// 浮窗只渲染 DTO；容器必须活在主窗长生命周期上下文（hold wasm 会话与模型档案）。
+import { installAdvisorLlmPipeline } from './lib/advisorLlmPipeline';
 import { startDevGate } from './lib/devGate';
 import { installTauriThemeIO } from './lib/tauriThemeIO';
 import { installScanImageBridge } from './lib/scanImageBridge';
@@ -61,6 +64,9 @@ if (!root) throw new Error('Root element not found');
 // 放在模块顶层、不等持久化初始化：转交写入全靠它，晚装一会儿 = 那段时间里的切档进不了 Rust，
 // 之后还会被「以 Rust 为准」改回去。它只读写 localStorage 与两条 Rust 命令，不依赖初始化。不阻塞渲染。
 void installAdvisorModeBridge('main');
+// ADR-460 P3：LLM 管线容器（主窗常驻）——订阅决策点 / 建议进度，触发 / 中止 / 审计 / 广播 DTO。
+// 只读写事件与 store，不阻塞渲染；模块内部懒加载 Tauri / wasm / 档案 API。
+void installAdvisorLlmPipeline();
 
 // W11 J5：队伍迁移与助手播种并联（网关配置已固定，无需初始化）。
 // 批9C-2：initAssistantPersistence 加入 render 门（内部链尾调 syncAssistantConfigToRust，
