@@ -2788,7 +2788,7 @@
   "term_glossary_trait_debuff": "trait debuff",
   "term_glossary_matched_effect": "Matched effect",
   "team_edit_gamescript_title": "Play Script",
-  "team_edit_gamescript_desc": "One tactical goal per step, executed in order; one or two steps is fine — the rest is left to turn-by-turn decisions. Saved, synced and published with the team.",
+  "team_edit_gamescript_desc": "One tactical goal per step, executed in order; one or two steps is fine — the rest is left to turn-by-turn decisions. Step names are free-form (hints come from the common playbook vocab); saved, synced and published with the team.",
   "team_edit_gamescript_step": "Step {{index}}",
   "team_edit_gamescript_goal_label": "Goal",
   "team_edit_gamescript_goal_unknown": "Unknown goal (kept as-is)",
@@ -6160,5 +6160,9 @@
   "skill_score_help_correction_ver": "correction formula v{{ver}}",
   "skill_score_help_constants_correction": "Constants used by community correction",
   "skill_score_help_constants_base": "Constants in the model-fit formula (explained)",
-  "skill_score_help_version_line": "Model-fit artifact {{score}} · correction formula v{{corr}}"
+  "skill_score_help_version_line": "Model-fit artifact {{score}} · correction formula v{{corr}}",
+  "team_edit_gamescript_goal_input_placeholder": "Step name (type freely, or pick from hints)",
+  "team_edit_gamescript_item_input_placeholder": "Item name",
+  "team_edit_gamescript_item_confirm": "Add",
+  "team_edit_gamescript_action_add_item": "+ Item"
 }

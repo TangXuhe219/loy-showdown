@@ -145,13 +145,20 @@ test('写门：技能 ref 落旧 id 空间（7999xxx）红', () => {
   assert.ok(validateGamescript(gs).some((e) => e.includes('7999xxx')));
 });
 
-test('写门：道具不在白名单红', () => {
-  const gs = {
+test('写门：道具自由输入合法（2026-12-12 裁定：清单降级为提示）；空 ref 红', () => {
+  // 自定义道具名 = 合法写入（读取态才按常用清单标 action_unresolved）
+  const custom = {
     schema: 'team_gamescript/v1',
     vocab_version: 'v',
     steps: [{ ...legalStep, actions: [{ type: 'item', ref: '回血药' }] }],
   };
-  assert.ok(validateGamescript(gs).some((e) => e.includes('白名单')));
+  assert.deepEqual(validateGamescript(custom), []);
+  const empty = {
+    schema: 'team_gamescript/v1',
+    vocab_version: 'v',
+    steps: [{ ...legalStep, actions: [{ type: 'item', ref: '  ' }] }],
+  };
+  assert.ok(validateGamescript(empty).some((e) => e.includes('道具名不能为空')));
 });
 
 test('写门：体积超 4KB 红', () => {
@@ -230,7 +237,7 @@ test('读门：技能查无 / 旧 id = action_unresolved（其余部分照常渲
       {
         goal: 'sweep',
         member: null,
-        actions: [{ type: 'skill', ref: 9999999 }, { type: 'skill', ref: 7160430 }, { type: 'item', ref: '非法道具' }],
+        actions: [{ type: 'skill', ref: 9999999 }, { type: 'skill', ref: 7160430 }, { type: 'item', ref: '回血药' }],
         note: null,
       },
     ],
@@ -241,6 +248,8 @@ test('读门：技能查无 / 旧 id = action_unresolved（其余部分照常渲
   assert.equal(acts[0].unresolved, true);
   assert.equal(acts[1].unresolved, false);
   assert.equal(acts[1].label, '冬至');
+  // 自定义道具名：照常显示名称本身，仅标 action_unresolved（消费端可能无法执行，不丢不拦）
   assert.equal(acts[2].unresolved, true);
+  assert.equal(acts[2].label, '回血药');
   assert.equal(r.steps[0].note, null);
 });

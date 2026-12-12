@@ -2690,15 +2690,6 @@ function TeamEditView({
           />
         </div>
 
-        {/* 打法步骤（ADR-464 S2 / D6：与描述散文分开两处；每步一卡，存储落身份引用；
-            编辑器写门=结构级校验拒收，队伍保存永不被剧本阻塞） */}
-        <TeamGamescriptCard
-          team={team}
-          value={team.gameScript ?? null}
-          onChange={(next) => patchTeam({ gameScript: next })}
-          t={t}
-        />
-
         {/* 选中槽位编辑面板（血脉/资质/技能） */}
         {slot?.pet && selectedIndex != null && (
           // 2026-11-24 用户反馈（图二红框）：面板此前无上间距，直接贴住 6 槽网格最后一行；
@@ -3020,6 +3011,16 @@ function TeamEditView({
                 })}
               </div>
             )}
+          </div>
+          {/* 打法步骤（ADR-464 S2 · 2026-12-12 用户裁定移入标签描述卡内：描述散文之后，
+              语义同属「这支队怎么打」；goal/道具自由输入、词表只作提示——人工输入通道第一目的） */}
+          <div style={{ marginTop: spacing.md }} data-testid="gamescript_embed">
+            <TeamGamescriptCard
+              team={team}
+              value={team.gameScript ?? null}
+              onChange={(next) => patchTeam({ gameScript: next })}
+              t={t}
+            />
           </div>
         </HarmonyCard>
         </div>

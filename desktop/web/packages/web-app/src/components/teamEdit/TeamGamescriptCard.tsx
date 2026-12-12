@@ -1,9 +1,10 @@
 /**
  * 队伍编辑页「打法步骤」区（ADR-464 S2 / D6）。
  *
- * 形态：每步一卡四件套 = goal 选择器（词表下拉）/ 成员选择器（队内槽位，**存储落身份**
- * {family_id, form_id}，禁槽位下标 CORR-LINEUP-022）/ 动作列表（技能=协议 id、item=白名单、
- * switch_in）/ 备注（≤200 字）。可增删、可排序；上限 8 步 × 8 动作（契约 §1）。
+ * 形态：每步一卡四件套 = goal **自由输入**（词表 datalist 仅提示，2026-12-12 用户裁定）/ 成员
+ * 选择器（队内槽位，**存储落身份** {family_id, form_id}，禁槽位下标 CORR-LINEUP-022）/
+ * 动作列表（技能=协议 id 选择器、道具=**自由名称**〔常用清单仅提示〕、switch_in）/
+ * 备注（≤200 字）。可增删、可排序；上限 8 步 × 8 动作（契约 §1）。
  *
  * 作者面**不出现**谓词、权重、版本号（ADR-464 D6：作者面 ≠ 数据模型）。
  * **保真纪律**：云端带来的未知 goal / 无法解析的动作 / 不在队中的成员，原样保留可删除，
@@ -16,10 +17,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { borderRadius, colors, spacing, typography } from '@loyshowdown/shared-ui';
 import type { Team } from '../../data/teamStore';
 import {
-  GAMESCRIPT_ITEM_WHITELIST,
   GAMESCRIPT_MAX_ACTIONS,
   GAMESCRIPT_MAX_NOTE,
   GAMESCRIPT_MAX_STEPS,
+  GAMESCRIPT_SUGGESTED_ITEMS,
   type GamescriptActionJson,
   type GamescriptStepJson,
   type GoalVocab,
@@ -76,6 +77,8 @@ export function TeamGamescriptCard({ team, value, onChange, t }: TeamGamescriptC
   const [skills, setSkills] = useState<Array<{ ref: number; name: string }> | null>(null);
   const [error, setError] = useState<string[] | null>(null);
   const [skillPicking, setSkillPicking] = useState<number | null>(null); // 正在加技能的步下标
+  const [itemPicking, setItemPicking] = useState<number | null>(null); // 正在加道具的步下标
+  const [itemDraft, setItemDraft] = useState('');
 
   useEffect(() => {
     void loadGoalVocab().then(setVocab);
@@ -162,12 +165,17 @@ export function TeamGamescriptCard({ team, value, onChange, t }: TeamGamescriptC
           </button>
         )}
       </div>
-      <div style={{ ...typography.caption, color: colors.textSecondary, marginBottom: spacing.sm }}>
-        {t('team_edit_gamescript_desc')}
-      </div>
+          <div style={{ ...typography.caption, color: colors.textSecondary, marginBottom: spacing.sm }}>
+            {t('team_edit_gamescript_desc')}
+          </div>
+          {/* goal 词表提示（datalist；**仅提示不限定**——2026-12-12 用户裁定：步骤名称可直接输入） */}
+          <datalist id="gamescript_goal_vocab_dl">
+            {(vocab?.goals ?? []).map((g) => (
+              <option key={g.id} value={g.name}>{g.definition || g.id}</option>
+            ))}
+          </datalist>
 
       {steps.map((step, i) => {
-        const goalKnown = !!vocab?.goals.some((g) => g.id === step.goal);
         const memberKey = step.member ? JSON.stringify({ family_id: step.member.family_id, form_id: step.member.form_id }) : '';
         const memberKnown = !step.member || memberOptions.some((o) => o.key === memberKey);
         return (
@@ -188,18 +196,17 @@ export function TeamGamescriptCard({ team, value, onChange, t }: TeamGamescriptC
               <span style={{ ...typography.caption, color: colors.textSecondary, minWidth: 44 }}>
                 {t('team_edit_gamescript_step', { index: i + 1 })}
               </span>
-              <select
+              {/* goal 自由输入（词表 datalist 仅提示——2026-12-12 用户裁定：不限定在词表，
+                  输入通道第一目的；不在词表的名称读取态由 goal_unknown 降级标注，已兼容） */}
+              <input
                 data-testid={`gamescript_goal_${i}`}
+                list="gamescript_goal_vocab_dl"
                 value={step.goal}
                 onChange={(e) => mutateStep(i, { goal: e.target.value })}
-                style={selectStyle}
+                placeholder={t('team_edit_gamescript_goal_input_placeholder')}
+                style={{ ...selectStyle, minWidth: 180 }}
                 aria-label={t('team_edit_gamescript_goal_label')}
-              >
-                {!goalKnown && <option value={step.goal}>{t('team_edit_gamescript_goal_unknown')}</option>}
-                {(vocab?.goals ?? []).map((g) => (
-                  <option key={g.id} value={g.id}>{g.name}</option>
-                ))}
-              </select>
+              />
               <select
                 data-testid={`gamescript_member_${i}`}
                 value={memberKnown ? memberKey : '__missing__'}
@@ -286,16 +293,62 @@ export function TeamGamescriptCard({ team, value, onChange, t }: TeamGamescriptC
                   {t('team_edit_gamescript_action_add_skill')}
                 </button>
               )}
-              {GAMESCRIPT_ITEM_WHITELIST.map((item) => (
+              {itemPicking === i ? (
+                <>
+                  <input
+                    autoFocus
+                    data-testid={`gamescript_item_input_${i}`}
+                    list="gamescript_item_suggest_dl"
+                    value={itemDraft}
+                    placeholder={t('team_edit_gamescript_item_input_placeholder')}
+                    onChange={(e) => setItemDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        const name = itemDraft.trim();
+                        if (name) {
+                          addAction(i, { type: 'item', ref: name });
+                          setItemDraft('');
+                          setItemPicking(null);
+                        }
+                      } else if (e.key === 'Escape') {
+                        setItemPicking(null);
+                        setItemDraft('');
+                      }
+                    }}
+                    style={{ ...selectStyle, width: 160 }}
+                    aria-label={t('team_edit_gamescript_item_input_placeholder')}
+                  />
+                  <datalist id="gamescript_item_suggest_dl">
+                    {GAMESCRIPT_SUGGESTED_ITEMS.map((name) => (
+                      <option key={name} value={name} />
+                    ))}
+                  </datalist>
+                  <button
+                    data-testid={`gamescript_item_confirm_${i}`}
+                    onClick={() => {
+                      const name = itemDraft.trim();
+                      if (!name) return;
+                      addAction(i, { type: 'item', ref: name });
+                      setItemDraft('');
+                      setItemPicking(null);
+                    }}
+                    style={chipBtnStyle(colors.primary)}
+                  >
+                    {t('team_edit_gamescript_item_confirm')}
+                  </button>
+                </>
+              ) : (
                 <button
-                  key={item}
                   data-testid={`gamescript_add_item_${i}`}
-                  onClick={() => addAction(i, { type: 'item', ref: item })}
+                  onClick={() => {
+                    setItemPicking(i);
+                    setItemDraft('');
+                  }}
                   style={chipBtnStyle(colors.primary)}
                 >
-                  + {item}
+                  {t('team_edit_gamescript_action_add_item')}
                 </button>
-              ))}
+              )}
               <button
                 data-testid={`gamescript_add_switch_${i}`}
                 onClick={() => addAction(i, { type: 'switch_in' })}
@@ -336,7 +389,7 @@ export function TeamGamescriptCard({ team, value, onChange, t }: TeamGamescriptC
       <button
         data-testid="gamescript_add_step"
         disabled={!vocab || vocab.goals.length === 0 || steps.length >= GAMESCRIPT_MAX_STEPS}
-        onClick={() => apply([...steps, newGamescriptStep(vocab?.goals[0]?.id ?? '')])}
+        onClick={() => apply([...steps, newGamescriptStep(vocab?.goals[0]?.name ?? '')])}
         style={chipBtnStyle(colors.primary)}
       >
         {steps.length === 0 ? t('team_edit_gamescript_add_first') : t('team_edit_gamescript_add_step')}
