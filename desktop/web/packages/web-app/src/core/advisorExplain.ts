@@ -142,11 +142,17 @@ export function buildAdvisorExplainDoc(corpus: AdvisorExplainCorpus): AdvisorExp
 /**
  * 以已组装的 doc 发起一次 BYOK 流式讲解（网络侧，任意窗口可跑——浮窗用本入口，
  * doc 由主窗经事件回路供给）。返回 null = 流失败 / 被下一次讲解顶掉。
+ *
+ * [signal]（ADR-460 P3，可选）：调用方自持的取消信号。主窗军师管线容器按决策点
+ * 中止在飞请求时传入；不给则保持既有「新讲解先中止上一次」的单飞行语义（浮窗 /
+ * Web 战斗页原样）。外部 signal 不占用也不改写模块级 `activeController`——两条
+ * 通道各自负责自己的取消，避免跨调用方互相顶掉。
  */
 export async function askAdvisorWithDoc(
   doc: AdvisorExplainDoc,
   modelProfileId: string,
   handlers: AdvisorExplainHandlers,
+  signal?: AbortSignal,
 ): Promise<AdvisorExplainResult | null> {
   const { system, user } = doc;
 
@@ -154,9 +160,16 @@ export async function askAdvisorWithDoc(
   // 不再折叠进 `question` 单串（旧形态数万字符必撞服务端 1000 字符 413 闸，实机讲解从未走通）。
   // `system_prompt`（G 指令，短常量）= 任务指令本体进 question；`user_prompt`（A~F 战局
   // 上下文，体量主体）进 context 块。服务端 system 拼装序：GROUNDED → 用户上下文 → 项目数据。
-  activeController?.abort();
-  const controller = new AbortController();
-  activeController = controller;
+  let ownController: AbortController | null = null;
+  let effectiveSignal: AbortSignal;
+  if (signal) {
+    effectiveSignal = signal;
+  } else {
+    activeController?.abort();
+    ownController = new AbortController();
+    activeController = ownController;
+    effectiveSignal = ownController.signal;
+  }
   let rawOutput = '';
   try {
     await askAssistant(
@@ -177,15 +190,15 @@ export async function askAdvisorWithDoc(
         onDone: handlers.onDone,
         onStreamError: handlers.onError,
       },
-      controller.signal,
+      effectiveSignal,
     );
   } catch (err) {
-    // 中止（被新一次讲解顶掉）静默；建流前 HTTP/网络失败转 onStreamError（F9 降级）。
-    if (controller.signal.aborted) return null;
+    // 中止（被新一次讲解顶掉 / 决策点作废）：静默；建流前 HTTP/网络失败转 onStreamError（F9 降级）。
+    if (effectiveSignal.aborted) return null;
     handlers.onError(err instanceof Error ? err.message : String(err));
     return null;
   } finally {
-    if (activeController === controller) activeController = null;
+    if (ownController && activeController === ownController) activeController = null;
   }
   return {
     approxTokens: doc.approxTokens,

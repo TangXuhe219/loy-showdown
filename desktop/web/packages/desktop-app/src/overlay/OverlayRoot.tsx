@@ -115,9 +115,7 @@ import {
 import { EV_ASSISTANT_FOREGROUND, EV_OVERLAY_REOPEN } from '../lib/assistantOverlayBridge';
 // ADR-118 §2.1：敌方槽位视角（钉选名称归一 = 纯函数模块，带冒烟）
 import { normViewName } from '../lib/enemyViewSlot';
-import { readAdvisorMode } from '@web/core/advisorMode';
-import { selectActiveProfile, useAiAssistantStore } from '@web/stores/aiAssistantStore';
-import { classifyLlmDecision, formatLlmAuditLine } from '../lib/advisorLlmAudit';
+import { ADVISOR_LLM_VISIBILITY_ACTION } from '../lib/advisorLlmPipeline';
 // 第 2 条（2026-10-13）：修正弹层候选池并入协议通用动作名（聚能等）——共享数据单源。
 import { PROTOCOL_BUILTIN_SKILL_NAMES } from '../data/protocolBuiltinSkills';
 // ADR-095 D3：startAssistantLineupFlow 已回主窗（assistantBackgroundBoot）——浮窗不再挂生产链。
@@ -218,8 +216,6 @@ function defaultTabFor(): number {
 
 /** 页选择记忆（存 section id；-1 全收起不写入）。新局只重置内容，不重置页（ADR-265 D5）。 */
 const ACTIVE_SECTION_KEY = 'loyshowdown_desktop_assistant.overlay.activeSection.v1';
-/** ADR-460 D7：已记过决策审计行的决策点序号——面板重挂载不重复记，每个决策点恰一行。 */
-let lastLlmDecisionAuditSeq = 0;
 /**
  * 记忆页 → tab 索引（-1 = 无记忆 / 该页不属本 IA）。
  * 旧 IA 档位键 `overlay.ia`（'3page'/'5page'）随 A 档下线废弃：存量 '5page' 不再读取、
@@ -3902,6 +3898,36 @@ function OverlayMain() {
   (battleState.battleLive !== false ||
     (phase === 'battle' && (typeof battleState.turn === 'number' ? battleState.turn : 0) >= 1));
 
+  /**
+   * ADR-460 P3 / D5.3：主窗 LLM 管线只在**战斗卡可见**时发起云端调用（费用保护，
+   * 不是算力预算）。浮窗把「整卡是否可见」经既有 `EV_OVERLAY_USER_ACTION` 桥上报：
+   * - full 卡：有内容、未折叠、且至少一个 tab 展开（`activeTab >= 0`）；
+   * - HUD 卡：有内容即视为可见（HUD 无 tab 折叠语义）。
+   * 收起/隐藏 → visible=false，主窗据此不发起新请求（在飞请求按决策点作废规则处理）。
+   */
+  const advisorLlmCardVisible =
+    battleCardVisible && (effectiveForm === 'hud' || (!cardCollapsed && activeTab >= 0));
+  const advisorLlmVisibilityRef = useRef<boolean | null>(null);
+  useEffect(() => {
+    if (advisorLlmVisibilityRef.current === advisorLlmCardVisible) return;
+    advisorLlmVisibilityRef.current = advisorLlmCardVisible;
+    void emit(EV_OVERLAY_USER_ACTION, {
+      json: JSON.stringify({
+        action: ADVISOR_LLM_VISIBILITY_ACTION,
+        visible: advisorLlmCardVisible,
+      }),
+    }).catch(() => {});
+  }, [advisorLlmCardVisible]);
+  // 浮窗销毁 / 热重启：上报 hidden。否则主窗 cardVisible 残留 true，会继续发无人可见的请求。
+  useEffect(() => {
+    return () => {
+      advisorLlmVisibilityRef.current = false;
+      void emit(EV_OVERLAY_USER_ACTION, {
+        json: JSON.stringify({ action: ADVISOR_LLM_VISIBILITY_ACTION, visible: false }),
+      }).catch(() => {});
+    };
+  }, []);
+
   // ADR-436 D2：收起态自动缩窗到 ~116px（让出游戏区域不吞点击），展开态精准还原用户宽高。
   const prevCollapsedRef = useRef<boolean>(false);
   useEffect(() => {
@@ -4721,14 +4747,8 @@ function BattleCard(props: BattleCardProps) {
       )}
       {props.advisorModel?.explainAvailable ? (
         <div data-testid="overlay_explain_block">
-          <AdvisorExplainSection
-            turnEcho={s.turnEcho}
-            enemyNames={[s.enemy.activeName, ...(s.enemy.switchPetNames ?? [])].filter(Boolean)}
-            enginePick={s.advice.bestAction || ''}
-            protocolTail={s.protocol ?? null}
-            autoExplain={true}
-            decisionSeq={s.advice.decisionSeq ?? 0}
-          />
+          {/* ADR-460 P3：编排在主窗；本组件只订阅 DTO 渲染 + 手动触发回传。 */}
+          <AdvisorExplainSection />
         </div>
       ) : null}
       </>
@@ -4883,38 +4903,9 @@ function BattleCard(props: BattleCardProps) {
     );
   }, [props.activeTab, verifyMode, activeSection, s.turn, s.viewMode]);
 
-  // ADR-460 D7：每个决策点恰一行 LLM 结论审计。过渡实现：编排此刻仍在讲解区块（随军师页挂载），
-  // 故「不在军师页 / 卡片收起」都记 skipped；P3 把编排迁到主窗容器后，本行的判定随之迁走。
-  // 结论反映**决策点事件当刻**的状态：开启 / 作废事件时建议尚在计算（advice=none），
-  // 「引擎已停发」只在可用性事件行上以 advice=unavailable 出现。
-  const llmDecisionSeq = props.state.advice?.decisionSeq ?? 0;
-  useEffect(() => {
-    if (!llmDecisionSeq || llmDecisionSeq === lastLlmDecisionAuditSeq) return;
-    lastLlmDecisionAuditSeq = llmDecisionSeq;
-    const cardCollapsed = props.collapsed || props.activeTab < 0;
-    const profileState = useAiAssistantStore.getState();
-    const mode = readAdvisorMode();
-    const profile = selectActiveProfile(profileState) ? 'yes' : profileState.profilesLoading ? 'loading' : 'no';
-    const verdict = classifyLlmDecision({
-      sectionMounted: activeSection === 'advice',
-      cardCollapsed,
-      mode,
-      profile,
-      adviceState: props.state.advice?.state ?? 'none',
-    });
-    diagLog('llm-audit', formatLlmAuditLine('decision', [
-      ['seq', llmDecisionSeq],
-      // 决策点刚开启时建议未算出（decisionTurn 为空）⇒ 回落快照回合号，不让审计行恒为「-」。
-      ['turn', props.state.advice?.decisionTurn ?? props.state.turn ?? null],
-      ['outcome', verdict.outcome],
-      ['reason', verdict.reason],
-      ['tab', activeSection ?? 'none'],
-      ['card', cardCollapsed ? 'collapsed' : 'visible'],
-      ['mode', mode],
-      ['profile', profile],
-      ['advice', props.state.advice?.state ?? 'none'],
-    ]));
-  }, [llmDecisionSeq, activeSection, props.collapsed, props.activeTab, props.state.turn]);
+  // ADR-460 P3：每决策点 `[llm-audit]` 的唯一来源已迁到主窗管线容器（advisorLlmPipeline）。
+  // 浮窗不再按 tab/挂载态记审计行——旧实现正是 97/97 条 `tab_hidden` 的来源；本窗只渲染
+  // 主窗广播的 LLM DTO（见 AdvisorExplainSection）。
 
   /**
    * 2026-10-20 用户口径：报错按钮固定在顶部标题行（替换原「↻ 刷新技能」按钮）。

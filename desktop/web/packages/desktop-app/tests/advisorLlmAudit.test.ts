@@ -6,7 +6,6 @@ import assert from 'node:assert/strict';
 import { classifyLlmDecision, formatLlmAuditLine, type LlmDecisionInput } from '../src/lib/advisorLlmAudit.ts';
 
 const base: LlmDecisionInput = {
-  sectionMounted: true,
   cardCollapsed: false,
   mode: 'explain',
   profile: 'yes',
@@ -23,20 +22,12 @@ test('classifyLlmDecision：全部满足 ⇒ eligible / reason=null', () => {
 
 test('classifyLlmDecision：cardCollapsed 优先于其它所有原因', () => {
   const verdict = classifyLlmDecision({
-    sectionMounted: false,
     cardCollapsed: true,
     mode: 'local',
     profile: 'no',
     adviceState: 'unavailable',
   });
   assert.deepEqual(verdict, { outcome: 'skipped', reason: 'card_hidden' });
-});
-
-test('classifyLlmDecision：!sectionMounted ⇒ tab_hidden（先于 mode/profile）', () => {
-  assert.deepEqual(
-    classifyLlmDecision({ ...base, sectionMounted: false, mode: 'local', profile: 'no' }),
-    { outcome: 'skipped', reason: 'tab_hidden' },
-  );
 });
 
 test('classifyLlmDecision：mode=local ⇒ mode_local', () => {
@@ -62,6 +53,12 @@ test('classifyLlmDecision：adviceState=unavailable ⇒ state_not_ok', () => {
     outcome: 'skipped',
     reason: 'state_not_ok',
   });
+});
+
+test('classifyLlmDecision：tab_hidden 已退役（P3 触发与页面无关）', () => {
+  // 类型层已删 `sectionMounted`；运行层塞入该字段也不得产生 tab_hidden。
+  const input = { ...base, sectionMounted: false } as unknown as LlmDecisionInput;
+  assert.deepEqual(classifyLlmDecision(input), { outcome: 'eligible', reason: null });
 });
 
 test('formatLlmAuditLine：null/undefined ⇒ -，数字原样', () => {
