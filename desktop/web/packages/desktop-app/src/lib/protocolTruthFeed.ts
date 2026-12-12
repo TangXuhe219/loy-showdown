@@ -2486,9 +2486,28 @@ export interface RoundCloseInfo {
 type RoundCloseDriver = (info: RoundCloseInfo) => void;
 let roundCloseDriver: RoundCloseDriver | null = null;
 
+/** ADR-460 D6：收束观察者（只读 info；与驱动槽并存，不推进引擎）。 */
+type RoundCloseObserver = (info: RoundCloseInfo) => void;
+const roundCloseObservers: RoundCloseObserver[] = [];
+
 /** ADR-132 P1：注册收束驱动（poller 模块态注册；null 注销）。 */
 export function registerRoundCloseDriver(fn: RoundCloseDriver | null): void {
   roundCloseDriver = fn;
+}
+
+/**
+ * ADR-460 D6：订阅回合收束（偏好对 user_actual 来源）。
+ *
+ * 与 `registerRoundCloseDriver` 的单驱动槽并行——观察者在驱动**之前**收到同一份
+ * `RoundCloseInfo`（此时决策点通常仍开着，先配对再让驱动推进 / 生成新决策点）。
+ * 返回退订函数；观察者异常只留痕、不阻断收束链。
+ */
+export function subscribeRoundClose(fn: RoundCloseObserver): () => void {
+  roundCloseObservers.push(fn);
+  return () => {
+    const i = roundCloseObservers.indexOf(fn);
+    if (i >= 0) roundCloseObservers.splice(i, 1);
+  };
 }
 
 /** 协议动作行 → 引擎动作语义入参（技能名/换人目标名；调用方做名字→索引映射）。 */
@@ -2839,14 +2858,24 @@ export function applyRoundDecisions(decisions: RoundAssemblyDecision[]): boolean
       }
       // ADR-132 P1：**收束驱动引擎（推进主通道）**——双方动作对交 poller 转 battleStepBoth；
       // 空桶（整回合漏采）= 漏帧保底（poller 侧保底推进 + 强制覆写 + 留痕）。
+      const closeInfo: RoundCloseInfo = {
+        round: d.roundNoAfterIncrement,
+        reason: d.reason,
+        my: ordered.filter((a) => a.side === 'my'),
+        enemy: ordered.filter((a) => a.side === 'enemy'),
+      };
+      // ADR-460 D6：收束观察者**先于**驱动（此时决策点通常仍开着，先回填 user_actual，
+      // 再让驱动推进 / 生成新决策点）。
+      for (const observer of [...roundCloseObservers]) {
+        try {
+          observer(closeInfo);
+        } catch (e) {
+          diagLog('proto-truth', `回合收束观察者异常（不阻断记账）：${String(e)}`);
+        }
+      }
       if (roundCloseDriver) {
         try {
-          roundCloseDriver({
-            round: d.roundNoAfterIncrement,
-            reason: d.reason,
-            my: ordered.filter((a) => a.side === 'my'),
-            enemy: ordered.filter((a) => a.side === 'enemy'),
-          });
+          roundCloseDriver(closeInfo);
         } catch (e) {
           diagLog('proto-truth', `收束驱动引擎钩子异常（不阻断记账）：${String(e)}`);
         }

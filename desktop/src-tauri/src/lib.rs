@@ -57,6 +57,8 @@ mod assistant_recognition;
 mod assistant_suggest_lead;
 // 赛前 LLM 军师讲解上下文（ADR-071 S1 · ContextBuilder 赛前链）
 mod assistant_advisor_context;
+// ADR-460 D6：军师偏好对 JSONL 落盘（append-only，数据根 preference_pairs.jsonl）
+mod assistant_preference_pairs;
 // 数据包热更（ADR-256 P3 · 下载 + 校验 + 落盘 + 待重启判定）
 mod data_pack_updater;
 // 一键日志包（ADR-365）：日志窗口 + 脱敏 + 账本/快照合并打包 → `/log-uploads`
@@ -3980,6 +3982,8 @@ assistant_overlay::create_overlay_at_setup(app.handle())
             assistant_advisor_context::assistant_advisor_context_pregame,
             assistant_advisor_context::assistant_log_preference,
             assistant_advisor_context::resolve_form_identity,
+            // ADR-460 D6：偏好对 append-only 落盘（数据根 preference_pairs.jsonl）
+            assistant_preference_pairs::append_preference_pair,
             adb_devices,
             adb_push_regions,
             adb_pull_recog_verify,
