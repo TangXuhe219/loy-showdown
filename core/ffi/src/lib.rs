@@ -3500,23 +3500,27 @@ return Ok(());
                     }
                 }
                 None => {
-            let enumerated = battle_core::engine::battle_engine::enumerate_defender_stat_variants(
-                &damage_core::PetBaseStats::new(
-                    defender.spec.base_stats.hp,
-                    defender.spec.base_stats.attack,
-                    defender.spec.base_stats.magic_attack,
-                    defender.spec.base_stats.defense,
-                    defender.spec.base_stats.magic_defense,
-                    defender.spec.base_stats.speed,
+            let enumerated = battle_core::engine::battle_engine::dedupe_stat_variants(
+                battle_core::engine::battle_engine::enumerate_defender_stat_variants(
+                    &damage_core::PetBaseStats::new(
+                        defender.spec.base_stats.hp,
+                        defender.spec.base_stats.attack,
+                        defender.spec.base_stats.magic_attack,
+                        defender.spec.base_stats.defense,
+                        defender.spec.base_stats.magic_defense,
+                        defender.spec.base_stats.speed,
+                    ),
+                    &defender.spec.stats,
+                    std::slice::from_ref(&defender.spec.trait_name),
+                    // ADR-341：候选面板按**实战等级**（协议 f91 / 引擎三通道），此前恒 60 级。
+                    defender.battle_level(),
                 ),
-                &defender.spec.stats,
-                std::slice::from_ref(&defender.spec.trait_name),
-                // ADR-341：候选面板按**实战等级**（协议 f91 / 引擎三通道），此前恒 60 级。
-                defender.battle_level(),
             );
             if !enumerated.is_empty() {
+                // ADR-470 批1：attacker 恒定 ⇒ 克隆提到循环外（守方枚举只改 d）。
+                let a = attacker.clone();
+                let mut d = defender.clone();
                 for v in enumerated {
-                    let (a, mut d) = (attacker.clone(), defender.clone());
                     d.spec.stats = v.stats;
                     d.max_hp = v.stats.hp.max(1);
                     samples.push(compute(&a, &d).into_iter().map(|e| e.5).collect());
@@ -3584,22 +3588,26 @@ return Ok(());
                     }
                 }
                 None => {
-                    let enumerated = battle_core::engine::battle_engine::enumerate_attacker_stat_variants(
-                        &damage_core::PetBaseStats::new(
-                            attacker.spec.base_stats.hp,
-                            attacker.spec.base_stats.attack,
-                            attacker.spec.base_stats.magic_attack,
-                            attacker.spec.base_stats.defense,
-                            attacker.spec.base_stats.magic_defense,
-                            attacker.spec.base_stats.speed,
+                    let enumerated = battle_core::engine::battle_engine::dedupe_stat_variants(
+                        battle_core::engine::battle_engine::enumerate_attacker_stat_variants(
+                            &damage_core::PetBaseStats::new(
+                                attacker.spec.base_stats.hp,
+                                attacker.spec.base_stats.attack,
+                                attacker.spec.base_stats.magic_attack,
+                                attacker.spec.base_stats.defense,
+                                attacker.spec.base_stats.magic_defense,
+                                attacker.spec.base_stats.speed,
+                            ),
+                            &attacker.spec.stats,
+                            std::slice::from_ref(&attacker.spec.trait_name),
+                            // ADR-341：候选面板按**实战等级**（协议 f91 / 引擎三通道），此前恒 60 级。
+                            attacker.battle_level(),
                         ),
-                        &attacker.spec.stats,
-                        std::slice::from_ref(&attacker.spec.trait_name),
-                        // ADR-341：候选面板按**实战等级**（协议 f91 / 引擎三通道），此前恒 60 级。
-                        attacker.battle_level(),
                     );
+                    // ADR-470 批1：defender 恒定 ⇒ 克隆提到循环外（攻方枚举只改 a）。
+                    let mut a = attacker.clone();
+                    let d = defender.clone();
                     for v in enumerated {
-                        let (mut a, d) = (attacker.clone(), defender.clone());
                         a.spec.stats = v.stats;
                         samples.push(compute(&a, &d).into_iter().map(|e| e.5).collect());
                     }

@@ -122,22 +122,26 @@ fn damage_range(
     let unknown_side = state.opponent_index(state.home_side_idx.unwrap_or(0));
     let mut variants: Vec<PetStatsSpec> = Vec::new();
     if attacker_side == unknown_side {
-        for v in battle_core::engine::battle_engine::enumerate_attacker_stat_variants(
-            &base_stats_of(attacker),
-            &attacker.spec.stats,
-            std::slice::from_ref(&attacker.spec.trait_name),
-            // ADR-341：按实战等级枚举（敌方降级精灵的面板区间随之下移）。
-            attacker.battle_level(),
+        for v in battle_core::engine::battle_engine::dedupe_stat_variants(
+            battle_core::engine::battle_engine::enumerate_attacker_stat_variants(
+                &base_stats_of(attacker),
+                &attacker.spec.stats,
+                std::slice::from_ref(&attacker.spec.trait_name),
+                // ADR-341：按实战等级枚举（敌方降级精灵的面板区间随之下移）。
+                attacker.battle_level(),
+            ),
         ) {
             variants.push(v.stats);
         }
     } else {
-        for v in battle_core::engine::battle_engine::enumerate_defender_stat_variants(
-            &base_stats_of(defender),
-            &defender.spec.stats,
-            std::slice::from_ref(&defender.spec.trait_name),
-            // ADR-341：守方（可能是降级精灵）按其实战等级枚举面板区间。
-            defender.battle_level(),
+        for v in battle_core::engine::battle_engine::dedupe_stat_variants(
+            battle_core::engine::battle_engine::enumerate_defender_stat_variants(
+                &base_stats_of(defender),
+                &defender.spec.stats,
+                std::slice::from_ref(&defender.spec.trait_name),
+                // ADR-341：守方（可能是降级精灵）按其实战等级枚举面板区间。
+                defender.battle_level(),
+            ),
         ) {
             variants.push(v.stats);
         }
