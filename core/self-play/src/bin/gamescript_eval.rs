@@ -7,7 +7,9 @@
 //!
 //! - 剧本方（side 0）固定 `snow_corpus` 六槽（构建照抄 ai_bench 对 snow_corpus 的路径：
 //!   `PoolConfig` 池配置 → `ai_bench::build_team`，含 resonance_magic=进化之力、leader_forms）；
-//!   对手（side 1）= `corpus_control` 规则 AI（H0 对照同源）。
+//!   对手（side 1）= `--side1-team`（默认 `corpus_control` 规则 AI H0 对照，S3 验收口径
+//!   不变；传 `snow_corpus` = 镜像对局——同阵容对消，side0 胜率差只反映计划/执行差异，
+//!   「阵容强 vs 计划强」分离实验入口；结论须对照 rule-vs-rule 基线校准 side0 固有优势）。
 //! - 臂（--arm）：
 //!   - `skeleton`：side0 挂 [battle_ai::gamescript_agent::GamescriptAgent]
 //!     （authored_snow_v1；事件源 = 引擎折叠器）；
@@ -62,6 +64,11 @@ struct Args {
     /// 池配置 JSON（snow_corpus / corpus_control 队伍定义来源）。
     #[arg(long, default_value = "docs/evals/ai-bench/pool_v1.json")]
     config: PathBuf,
+
+    /// side1（对手）队伍池 id；默认 corpus_control（S3 验收口径不变）。
+    /// 传 `snow_corpus` = 镜像对局：同阵容对消，side0 胜率差只反映计划/执行差异。
+    #[arg(long, default_value = "corpus_control")]
+    side1_team: String,
 
     /// authored 骨架库（默认 seed_data 下的 gamescript_authored_v1.json）。
     #[arg(long, default_value = "assets/seed_data/gamescript_authored_v1.json")]
@@ -661,6 +668,7 @@ mod run {
         let n = games.max(1) as f64;
         let summary = serde_json::json!({
             "arm": args.arm,
+            "side1_team": args.side1_team,
             "seed": args.seed,
             "games": games,
             "avg_turns": total_turns as f64 / n,
