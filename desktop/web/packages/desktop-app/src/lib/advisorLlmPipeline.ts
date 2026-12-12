@@ -272,16 +272,18 @@ export class AdvisorLlmPipelineCore {
         this.markPending(obs.seq, obs);
         return;
       }
-      this.pendingSeqs = [];
-      this.pendingObservation = null;
       this.lastObservation = obs;
       const same = this.point.identityKnown && sameIdentity(this.point.identity, identity);
-      if (same || !this.point.identityKnown) {
-        // 身份一致（可用性变化 / 首点身份补齐）：折进当前点，不重复计点、不打断在飞。
-        this.updatePointObservation(obs, identity, known);
-      } else {
-        // 新身份已知且不同：允许 supersede（中止在飞 + 旧点落行）。
+      if (!same && this.point.identityKnown) {
+        // 新身份解析为不同点：先把挂起的中间 seq 按 close 同径补行，再 supersede，
+        // 避免「旧点 → 新点」之间的 seq 静默消失。
+        this.emitPendingAudit();
         this.supersede(obs, identity, known);
+      } else {
+        // 身份一致（可用性变化 / 首点身份补齐）：折进当前点，不重复计点、不打断在飞。
+        this.pendingSeqs = [];
+        this.pendingObservation = null;
+        this.updatePointObservation(obs, identity, known);
       }
     } else {
       // obs.seq === this.lastSeq：身份可能从「未算出」补到（挂起序列的解析拍）。
@@ -293,13 +295,15 @@ export class AdvisorLlmPipelineCore {
         this.lastObservation = obs;
         this.updatePointObservation(obs, identity, known);
       } else {
-        this.pendingSeqs = [];
-        this.pendingObservation = null;
         this.lastObservation = obs;
         if (this.point.identityKnown && !sameIdentity(this.point.identity, identity)) {
-          // 同一 seq 内身份变化（防御；正常应换 seq）：仍按 supersede 处理。
+          // 同一 seq 内身份变化（防御；正常应换 seq）：先补挂起中间 seq，再 supersede。
+          // 解析拍本身的 seq 是**新点**，不能先按挂起点补行（否则同 seq 两行）。
+          this.emitPendingAudit(obs.seq);
           this.supersede(obs, identity, known);
         } else {
+          this.pendingSeqs = [];
+          this.pendingObservation = null;
           this.updatePointObservation(obs, identity, known);
         }
       }
@@ -647,7 +651,8 @@ export class AdvisorLlmPipelineCore {
    */
   private skipReasonFor(point: PointState): { reason: LlmAuditReason; detail?: string } {
     const visible = this.deps.readCardVisible();
-    if (!visible && !point.sawVisible) return { reason: 'card_hidden' };
+    // 本点存续期间从未可见 ⇒ card_hidden（用生命周期事实，不看关闭当刻是否恰好可见）。
+    if (!point.sawVisible) return { reason: 'card_hidden' };
     if (point.openMode === 'local') return { reason: 'mode_local' };
     if (!point.openProfile.hasProfile) return { reason: 'no_profile' };
     if (!point.sawStateOk) return { reason: 'state_not_ok' };
@@ -668,7 +673,6 @@ export class AdvisorLlmPipelineCore {
   ): void {
     if (point.auditEmitted) return;
     point.auditEmitted = true;
-    const profile = this.deps.readProfile();
     const visible = this.deps.readCardVisible();
     const elapsedMs = Math.max(0, Math.round(this.deps.nowMs() - point.openedAtMs));
     const body = formatLlmAuditLine('decision', [
@@ -679,7 +683,7 @@ export class AdvisorLlmPipelineCore {
       ['reason', reason],
       ['trigger', point.trigger],
       ['mode', point.mode ?? point.openMode],
-      ['profile', profileStateOf(profile)],
+      ['profile', profileStateOf(point.openProfile)],
       ['card', visible ? 'visible' : 'hidden'],
       ['advice', point.lastState],
       ['suff', point.lastSufficiency],
@@ -693,9 +697,13 @@ export class AdvisorLlmPipelineCore {
    * 挂起中的未解析点（新 seq 已到、身份始终未到）在 close 时补一行 best-effort：
    * 否则该决策点 0 行（复核反例 A 的终局形态）。身份不可知，原因按关闭时可见性 /
    * 档位 / 档案 / 挂起载荷状态取最具体的一项，detail 标明 identity_unresolved。
+   *
+   * [exceptSeq]：该 seq 已解析为新决策点（同 seq 解析拍），不按挂起点补行——它会由
+   * 新点自己的审计行覆盖，避免同一 seq 两行。
    */
-  private emitPendingAudit(): void {
-    const seqs = this.pendingSeqs;
+  private emitPendingAudit(exceptSeq?: number): void {
+    const allSeqs = this.pendingSeqs;
+    const seqs = exceptSeq === undefined ? allSeqs : allSeqs.filter((seq) => seq !== exceptSeq);
     const obs = this.pendingObservation;
     this.pendingSeqs = [];
     this.pendingObservation = null;

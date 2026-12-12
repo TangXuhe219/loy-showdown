@@ -419,7 +419,40 @@ test('3 个决策点混合结局（skip / 成功 / 在飞 superseded）⇒ 终�
   for (const seq of [1, 2, 3]) {
     assert.equal(auditsFor(h, seq).length, 1, `seq=${seq} 恰一行`);
   }
+  assert.match(auditsFor(h, 1)[0], /reason=card_hidden/);
+  assert.match(auditsFor(h, 2)[0], /outcome=ran/);
   assert.match(auditsFor(h, 3)[0], /reason=decision_superseded/);
+});
+
+test('两个挂起 seq + 新身份中局解析 ⇒ 旧点与挂起点都有行、行数 = seq 数', () => {
+  const h = makeHarness();
+  h.core.observe(obs({ seq: 1, turn: 1, fingerprint: 'fp1' }));
+  h.core.observe(obs({ seq: 2, turn: null, fingerprint: null, thinking: true }));
+  h.core.observe(obs({ seq: 3, turn: null, fingerprint: null, thinking: true }));
+  // 新身份在 seq4 解析为不同决策点：应先补 seq2/seq3 挂起行，再 supersede 旧点。
+  h.core.observe(obs({ seq: 4, turn: 2, fingerprint: 'fp2' }));
+  h.core.close('hide');
+
+  assert.equal(h.audits.length, 4, 'seq1~seq4 各一行');
+  for (const seq of [1, 2, 3, 4]) {
+    assert.equal(auditsFor(h, seq).length, 1, `seq=${seq} 恰一行`);
+  }
+  assert.match(auditsFor(h, 2)[0], /detail=identity_unresolved/);
+  assert.match(auditsFor(h, 3)[0], /detail=identity_unresolved/);
+});
+
+test('开点无档案、中途配好：reason=no_profile 且 profile=no（不再自相矛盾）', () => {
+  const h = makeHarness();
+  h.profile = { hasProfile: false, loading: false, error: false, profileId: null, name: '' };
+  h.core.observe(obs({ seq: 1, turn: 1, fingerprint: 'fp1' }));
+  // 点存续期间档案配好（当前 profile=yes），但历史行仍按开点快照落。
+  h.profile = { hasProfile: true, loading: false, error: false, profileId: 'p1', name: '模型A' };
+  h.core.close('hide');
+
+  const line = auditsFor(h, 1)[0];
+  assert.match(line, /reason=no_profile/);
+  assert.match(line, /profile=no/);
+  assert.equal(line.includes('profile=yes'), false);
 });
 
 test('skip 原因用点开启时的档位快照：中途切到 local 不改历史行原因', () => {
