@@ -170,7 +170,7 @@ mod run {
                 .ok_or_else(|| anyhow::anyhow!("池配置缺队伍 {id}"))
         };
         let snow = ai_bench::build_team(&team_def("snow_corpus")?, &db)?;
-        let ctrl = ai_bench::build_team(&team_def("corpus_control")?, &db)?;
+        let ctrl = ai_bench::build_team(&team_def(&args.side1_team)?, &db)?;
         let data = GameData::load(&db)?;
 
         // ── 身份表：pets.json（form_uid → family/form/conf id；缺 = null + 登记，禁猜）──
@@ -253,7 +253,7 @@ mod run {
             let mut rng = SimpleRng::from_seed(game_seed(args.seed, g as u64));
             let mut rec = TurnRecorder::benchmark();
 
-            // 对手恒 = corpus_control 规则 AI（H0 对照）。
+            // 对手 = --side1-team 队伍的规则 AI（默认 corpus_control H0 对照；镜像消融传 snow_corpus）。
             let mut a1 = SelfPlayAgent::rule(default_type_resolver);
             let mut a0 = match args.arm.as_str() {
                 "rule" => SelfPlayAgent::rule(default_type_resolver),
