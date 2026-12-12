@@ -3728,7 +3728,7 @@ pub(crate) mod battle_session {
     /// power_delta，漏掉 `get_power_percent_delta` / 天气 / 印记 / 能力等级威力 ⇒ 预览
     /// 伤害系统性偏低，信念观测被误判矛盾。
     /// E7（ADR-206 D6）：实现本体下沉 `boundary_common::preview::power_modifiers` 单点。
-    fn preview_compute_fn<'a>(
+    pub(crate) fn preview_compute_fn<'a>(
         state: &'a BattleState,
         engine: &'a BattleEngine,
         attacker_side: usize,
@@ -3857,6 +3857,176 @@ pub(crate) mod battle_session {
                 })
                 .collect()
         }
+    }
+
+    /// ADR-470 批2：逐技能「变体无关量」准备通道。
+    ///
+    /// 逐字段复刻 [`preview_compute_fn`] 循环体中**不随变体变化**的部分：
+    /// incoming_modifier（读 state + 受击方 incoming_damage_multiplier_this_turn，
+    /// 变体只改 spec.stats/max_hp 不触此字段）/ power_modifiers（全部读取为
+    /// buff·覆写·state 通道，不碰 spec.stats）/ derive_hit_count（只读 state）/
+    /// counter_delta（registry+state）/ effective_power / power_delta / is_choice
+    /// （按技能名）。守方枚举（attacker 恒定）与攻方枚举（defender 恒定，且
+    /// power_modifiers 不读 spec.stats）均可用——**以基准宠物准备一次，全变体复用**。
+    ///
+    /// 配对消费方 = [`preview_rows_with_prepared`]（只跑 calculate_skill_damage）；
+    /// 等价性由单测 `preview_prepared_rows_equal_full_compute` 逐位锁定。
+    pub(crate) struct PreviewPreparedSkillRow {
+        skill: BattleSkillSpec,
+        incoming_modifier: f64,
+        power_percent: f64,
+        trait_power: f64,
+        fixed_power: i32,
+        power_mult: f64,
+        hit_count: i32,
+        counter_delta: f64,
+        effective_power: i32,
+        power_delta: i32,
+        is_choice: bool,
+    }
+
+    pub(crate) fn preview_skill_prepared_rows(
+        state: &BattleState,
+        engine: &BattleEngine,
+        attacker_side: usize,
+        defender_side: usize,
+        attacker: &battle_core::models::pet_battle_state::PetBattleState,
+        defender: &battle_core::models::pet_battle_state::PetBattleState,
+    ) -> Vec<PreviewPreparedSkillRow> {
+        battle_core::engine::runtime_skills_for_side(state, attacker_side)
+            .iter()
+            .map(|skill| {
+                let incoming_modifier = {
+                    let base = engine.ability_hooks.get_incoming_damage_modifier(
+                        state,
+                        defender_side,
+                        &skill.r#type,
+                        battle_core::abilities::ability_hooks::DamageSource::MainSkill,
+                        skill.energy_cost.max(0),
+                    );
+                    base * defender
+                        .incoming_damage_multiplier_this_turn
+                        .unwrap_or(1.0)
+                };
+                let (power_percent, trait_power, fixed_power, power_mult, effective_power) =
+                    boundary_common::preview::power_modifiers(
+                        state, engine, attacker_side, attacker, skill,
+                    );
+                let hit_count = battle_core::SkillPhaseResolver::derive_hit_count(
+                    state, engine, attacker_side, skill,
+                )
+                .max(1);
+                let counter_delta = engine
+                    .skill_effect_registry
+                    .resolve(&skill.name)
+                    .map(|e| e.get_counter_success_power_percent_delta(state, attacker_side, skill))
+                    .unwrap_or(0.0);
+                PreviewPreparedSkillRow {
+                    skill: skill.clone(),
+                    incoming_modifier,
+                    power_percent,
+                    trait_power,
+                    fixed_power,
+                    power_mult,
+                    hit_count,
+                    counter_delta,
+                    effective_power,
+                    power_delta: attacker.skill_power_delta(skill),
+                    is_choice: is_choice_skill(&skill.name),
+                }
+            })
+            .collect()
+    }
+
+    /// ADR-470 批2：变体通道——只跑 `calculate_skill_damage`（×1，应对场景 ×2），
+    /// 其余全取 prepared。逐字段复刻 [`preview_compute_fn`] 的伤害/连击/百分比/
+    /// 舍入/元组顺序，等价性由单测逐位锁定。
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn preview_rows_with_prepared(
+        state: &BattleState,
+        engine: &BattleEngine,
+        attacker_side: usize,
+        defender_side: usize,
+        attacker: &battle_core::models::pet_battle_state::PetBattleState,
+        defender: &battle_core::models::pet_battle_state::PetBattleState,
+        prepared: &[PreviewPreparedSkillRow],
+    ) -> Vec<(String, i32, String, String, i32, f64, bool, i32, i32, f64, bool, i32, i32)> {
+        let cond = |sidx: usize, stat: &str| -> f64 {
+            engine
+                .ability_hooks
+                .get_conditional_stat_bonus(state, sidx, stat)
+        };
+        prepared
+            .iter()
+            .map(|row| {
+                let skill = &row.skill;
+                let single = engine.calculate_skill_damage(
+                    attacker,
+                    defender,
+                    skill,
+                    attacker_side,
+                    defender_side,
+                    &cond,
+                    row.power_percent,
+                    row.trait_power,
+                    None,
+                    row.incoming_modifier,
+                    row.fixed_power,
+                    row.power_mult,
+                    // ADR-334：热路径不采集推演。
+                    None,
+                );
+                let damage = single.saturating_mul(row.hit_count);
+                let hp_percent = if defender.max_hp > 0 {
+                    damage as f64 / defender.max_hp as f64 * 100.0
+                } else {
+                    0.0
+                };
+                let counter_single = if row.counter_delta != 0.0 {
+                    engine.calculate_skill_damage(
+                        attacker,
+                        defender,
+                        skill,
+                        attacker_side,
+                        defender_side,
+                        &cond,
+                        row.power_percent + row.counter_delta,
+                        row.trait_power,
+                        None,
+                        row.incoming_modifier,
+                        row.fixed_power,
+                        row.power_mult,
+                        None,
+                    )
+                } else {
+                    single
+                };
+                let counter_damage = counter_single.saturating_mul(row.hit_count);
+                let counter_hp_percent = if defender.max_hp > 0 {
+                    counter_damage as f64 / defender.max_hp as f64 * 100.0
+                } else {
+                    0.0
+                };
+                let counter_capable = (!skill.counter_type.is_empty()
+                    && skill.counter_type != "none")
+                    || row.counter_delta != 0.0;
+                (
+                    skill.name.clone(),
+                    skill.power,
+                    skill.r#type.clone(),
+                    skill.category.clone(),
+                    damage,
+                    (hp_percent * 10.0).round() / 10.0,
+                    row.is_choice,
+                    row.hit_count,
+                    counter_damage,
+                    (counter_hp_percent * 10.0).round() / 10.0,
+                    counter_capable,
+                    row.effective_power,
+                    row.power_delta,
+                )
+            })
+            .collect()
     }
 
     /// 免会话原语：1v1 快照 → 当前出战精灵逐技能伤害（特性全通道生效）。
@@ -4169,12 +4339,24 @@ pub(crate) mod battle_session {
                         ),
                     );
                     // ADR-470 批1：attacker 恒定 ⇒ 克隆提到循环外（守方枚举只改 d）。
+                    // ADR-470 批2：变体无关量以基准宠物准备一次，全变体复用（等价性
+                    // 由 preview_prepared_rows_equal_full_compute 逐位锁定）。
                     let a = attacker.clone();
                     let mut d = defender.clone();
+                    let prepared =
+                        preview_skill_prepared_rows(state, engine, attacker_side, defender_side, &a, &d);
                     for v in enumerated {
                         d.spec.stats = v.stats;
                         d.max_hp = v.stats.hp.max(1);
-                        let rows = compute(&a, &d);
+                        let rows = preview_rows_with_prepared(
+                            state,
+                            engine,
+                            attacker_side,
+                            defender_side,
+                            &a,
+                            &d,
+                            &prepared,
+                        );
                         samples.push(rows.iter().map(|e| e.5).collect());
                         counter_samples.push(rows.iter().map(|e| e.9).collect());
                     }
@@ -4240,11 +4422,23 @@ pub(crate) mod battle_session {
                             ),
                         );
                     // ADR-470 批1：defender 恒定 ⇒ 克隆提到循环外（攻方枚举只改 a）。
+                    // ADR-470 批2：power_modifiers 全部读取为 buff·覆写·state 通道、不碰
+                    // spec.stats ⇒ 以基准 attacker 准备一次，全变体复用。
                     let mut a = attacker.clone();
                     let d = defender.clone();
+                    let prepared =
+                        preview_skill_prepared_rows(state, engine, attacker_side, defender_side, &a, &d);
                     for v in enumerated {
                         a.spec.stats = v.stats;
-                        let rows = compute(&a, &d);
+                        let rows = preview_rows_with_prepared(
+                            state,
+                            engine,
+                            attacker_side,
+                            defender_side,
+                            &a,
+                            &d,
+                            &prepared,
+                        );
                         samples.push(rows.iter().map(|e| e.5).collect());
                         counter_samples.push(rows.iter().map(|e| e.9).collect());
                     }
@@ -10512,6 +10706,102 @@ mod tests {
         let err = advisor_net_last_error();
         assert!(!err.is_empty(), "失败后必须能读到具体原因（禁止静默）");
         assert_eq!(advisor_net_last_error(), "", "读后清空（取走语义）");
+    }
+
+
+    /// 13 元组超出 std 的 PartialEq 实现上限（12）⇒ 手写逐字段比较（ADR-470 批2 等价性测试用）。
+    fn rows_bitwise_eq(
+        a: &[(
+            String, i32, String, String, i32, f64, bool, i32, i32, f64, bool, i32, i32,
+        )],
+        b: &[(
+            String, i32, String, String, i32, f64, bool, i32, i32, f64, bool, i32, i32,
+        )],
+    ) -> bool {
+        a.len() == b.len()
+            && a.iter().zip(b.iter()).all(|(x, y)| {
+                x.0 == y.0
+                    && x.1 == y.1
+                    && x.2 == y.2
+                    && x.3 == y.3
+                    && x.4 == y.4
+                    && x.5 == y.5
+                    && x.6 == y.6
+                    && x.7 == y.7
+                    && x.8 == y.8
+                    && x.9 == y.9
+                    && x.10 == y.10
+                    && x.11 == y.11
+                    && x.12 == y.12
+            })
+    }
+
+    /// ADR-470 批2：外提通道（prepare 一次 + rows_with_prepared）与原 compute 全通道
+    /// **逐位等价**——基准形态 + 守方变体形态（枚举循环的真实形态：spec.stats/max_hp
+    /// 被替换）+ 攻方变体形态三态全比。任何字段漂移（舍入/元组序/通道缺失）即红。
+    #[test]
+    fn preview_prepared_rows_equal_full_compute() {
+        let _guard = test_session_lock();
+        let _ = battle_session::end();
+        let json = r#"{
+            "my": {"pets": [
+                {"name": "花衣蝶", "types": ["fire"], "hp": 445, "skills": [
+                    {"name": "火云车", "power": 90, "type": "fire", "category": "physical", "energy_cost": 3},
+                    {"name": "烈焰冲击", "power": 100, "type": "fire", "category": "magical", "energy_cost": 4}]},
+                {"name": "铠甲虫", "types": ["grass"], "hp": 400, "skills": [
+                    {"name": "飞叶快刀", "power": 80, "type": "grass", "category": "physical", "energy_cost": 3}]}
+            ]},
+            "enemy": {"pets": [{
+                "name": "迪莫", "types": ["light"], "hp": 500,
+                "skills": [{"name": "光之冲击", "power": 90, "type": "light", "category": "magical", "energy_cost": 5},
+                           {"name": "冲顶", "power": 70, "type": "light", "category": "physical", "energy_cost": 2}]
+            }]}
+        }"#;
+        battle_session::start(json, "Free", None).expect("开局成功");
+        let guard = battle_session::session_lock();
+        let sess = guard.as_ref().expect("会话存在");
+        let attacker = &sess.state.sides[0].pets[sess.state.sides[0].current_idx];
+        let defender = &sess.state.sides[1].pets[sess.state.sides[1].current_idx];
+        let compute = battle_session::preview_compute_fn(&sess.state, &sess.engine, 0);
+
+        // ① 基准形态（真实循环里 prepared 以基准宠物准备一次）。
+        let prepared = battle_session::preview_skill_prepared_rows(
+            &sess.state, &sess.engine, 0, 1, attacker, defender,
+        );
+        {
+            let full = compute(attacker, defender);
+            let lean = battle_session::preview_rows_with_prepared(
+                &sess.state, &sess.engine, 0, 1, attacker, defender, &prepared,
+            );
+            assert!(rows_bitwise_eq(&full, &lean), "基准形态逐位一致");
+        }
+
+        // ② 守方变体形态（守方枚举：只改 d 的 spec.stats/max_hp）。
+        let mut d = defender.clone();
+        d.spec.stats.defense = d.spec.stats.defense * 110 / 100;
+        d.spec.stats.magic_defense = d.spec.stats.magic_defense * 90 / 100;
+        d.spec.stats.hp = d.spec.stats.hp * 105 / 100;
+        d.max_hp = d.spec.stats.hp.max(1);
+        {
+            let full = compute(attacker, &d);
+            let lean = battle_session::preview_rows_with_prepared(
+                &sess.state, &sess.engine, 0, 1, attacker, &d, &prepared,
+            );
+            assert!(rows_bitwise_eq(&full, &lean), "守方变体形态逐位一致（prepared 不重建）");
+        }
+
+        // ③ 攻方变体形态（攻方枚举：只改 a 的 spec.stats；power_modifiers 不读
+        // spec.stats ⇒ prepared 依然有效）。
+        let mut a = attacker.clone();
+        a.spec.stats.attack = a.spec.stats.attack * 110 / 100;
+        a.spec.stats.magic_attack = a.spec.stats.magic_attack * 90 / 100;
+        {
+            let full = compute(&a, defender);
+            let lean = battle_session::preview_rows_with_prepared(
+                &sess.state, &sess.engine, 0, 1, &a, defender, &prepared,
+            );
+            assert!(rows_bitwise_eq(&full, &lean), "攻方变体形态逐位一致（prepared 不重建）");
+        }
     }
 }
 
