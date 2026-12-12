@@ -116,8 +116,9 @@ export function TagSuggestDialog({
       setStatus({ kind: 'error', messageKey: 'dex_tag_error_empty' });
       return;
     }
-    // facet 是词条元数据：精确命中词条时用词条自己的 facet；未命中候选默认 role
-    //（候选池人工审核，转正时可再归类，不把分类负担丢给贡献者）。
+    // facet 是词条元数据：精确命中词条时用词条自己的 facet；但 effect/timing 属自动
+    // 标注面，不在用户可提交的四 facet 白名单（S2 会 400）⇒ 回落 role（tag 本身仍按
+    // vocab 的 facet 展示/检索；请求里的 facet 只进建议日志）。未命中候选同样默认 role。
     const q = normalizeTagQuery(raw);
     const exact = vocab.find(
       (e) =>
@@ -125,7 +126,8 @@ export function TagSuggestDialog({
         normalizeTagQuery(e.id) === q ||
         (e.aliases ?? []).some((a) => normalizeTagQuery(a) === q),
     );
-    const facet = exact?.facet || 'role';
+    const userFacets = new Set(['role', 'trigger', 'pairing', 'counter']);
+    const facet = exact && userFacets.has(exact.facet) ? exact.facet : 'role';
     setStatus({ kind: 'sending' });
     try {
       const res: TagSuggestResponse = await dexTagsApi.suggestTag({
