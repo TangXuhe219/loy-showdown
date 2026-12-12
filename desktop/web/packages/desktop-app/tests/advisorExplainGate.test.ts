@@ -49,32 +49,31 @@ test('显示态与触发闸同序：显示纯本地提示 ⇔ 自动讲解不发
   }
 });
 
-// ── 组件接线守卫：没有组件级测试环境，这里扫源码，防止顺序被改回去 ──
+// ── 组件接线守卫：没有组件级测试环境，这里扫源码，防止编排又回流到浮窗视图 ──
 const section = readFileSync(new URL('../src/overlay/AdvisorExplainSection.tsx', import.meta.url), 'utf8');
 
-test('组件接线：显示态走 advisorExplainView，纯本地分支排在未配置分支之前', () => {
-  assert.match(section, /advisorExplainView\(mode, Boolean\(activeProfile\)\)/);
-  const localAt = section.indexOf("if (view === 'local')");
-  const unconfiguredAt = section.indexOf("if (view === 'unconfigured'");
-  assert.ok(localAt > 0, '纯本地分支存在');
-  assert.ok(unconfiguredAt > localAt, '纯本地分支排在未配置分支之前');
-  // 旧写法不得回潮：直接按 activeProfile 早返回并单独成句（它原先排在纯本地分支之前）
-  assert.equal(section.includes('if (!activeProfile) {'), false);
+test('组件接线：ADR-460 P3 后是纯渲染——不拉档案、不发请求、不读主窗 store', () => {
+  assert.equal(section.includes('loadProfiles'), false, '浮窗不得再自行拉模型档案');
+  assert.equal(section.includes('fetch('), false, '浮窗不得直接发网络请求');
+  assert.equal(section.includes('useAiAssistantStore'), false, '浮窗不得再读主窗 store（恒空）');
+  assert.equal(section.includes('askAdvisorWithDoc'), false, '流式请求已归主窗容器');
+  assert.equal(section.includes('buildAdvisorExplainDoc'), false, '上下文组装已归主窗容器');
+  // 显示态仍走同一个纯函数（纯本地档最先判，不看档案）。
+  assert.match(section, /advisorExplainView\(mode, dto\?\.hasProfile \?\? false\)/);
+  // DTO 是唯一渲染来源；手动按钮走既有 user-action 桥。
+  assert.match(section, /EV_OVERLAY_ADVISOR_LLM_DTO/);
+  assert.match(section, /ADVISOR_LLM_MANUAL_ACTION/);
+  assert.match(section, /EV_OVERLAY_USER_ACTION/);
 });
 
-test('组件接线：自动触发回调走 autoExplainDecision（读实时档位）且排在流式 / 冷却判断之前；run() 入口另有实时档位守卫', () => {
-  assert.match(section, /autoExplainDecision\(readAdvisorMode\(\), runFn !== null\)/);
-  const timerAt = section.indexOf('st.timer = window.setTimeout(() => {');
-  const gateAt = section.indexOf('autoExplainDecision(readAdvisorMode()', timerAt);
-  const inFlightAt = section.indexOf("llmOutcome('in_flight', 'auto')", timerAt);
-  const cooldownAt = section.indexOf("llmOutcome('cooldown', 'auto')", timerAt);
-  assert.ok(timerAt > 0 && gateAt > timerAt, '触发闸在定时器回调里');
-  assert.ok(inFlightAt > gateAt && cooldownAt > gateAt, '纯本地档最先判（冷却窗口内也记 mode_local）');
-  const runAt = section.indexOf('const run = async (opts');
-  const guardAt = section.indexOf("if (readAdvisorMode() === 'local')", runAt);
-  const profileCheckAt = section.indexOf('selectActiveProfile(useAiAssistantStore.getState())', runAt);
-  assert.ok(runAt > 0 && guardAt > runAt, 'run() 入口有档位守卫');
-  assert.ok(guardAt < profileCheckAt, '档位守卫在取档案 / 发请求之前');
-  // 不再读可能滞后一次渲染的组件状态（#75：一律读实时存储）
-  assert.equal(section.includes('modeRef'), false);
+test('主窗接线：容器由 main.tsx 安装', () => {
+  const main = readFileSync(new URL('../src/main.tsx', import.meta.url), 'utf8');
+  assert.match(main, /installAdvisorLlmPipeline\(\)/);
+});
+
+test('审计唯一源：浮窗根不再产出 llm-audit 决策行；上报卡片可见性给主窗', () => {
+  const overlayRoot = readFileSync(new URL('../src/overlay/OverlayRoot.tsx', import.meta.url), 'utf8');
+  assert.equal(overlayRoot.includes("diagLog('llm-audit'"), false);
+  assert.equal(overlayRoot.includes('classifyLlmDecision'), false);
+  assert.match(overlayRoot, /ADVISOR_LLM_VISIBILITY_ACTION/);
 });
