@@ -40,6 +40,7 @@ import client from './client';
 import { loadPetCatalog, petAvatarUrl, type PetFamily, type PetFormEntry } from '../data/petCatalog';
 import { loadSkillCatalog, type SkillEntry } from '../data/skillCatalog';
 import { normalizeBallTypeKey } from '../data/petBuildBalls';
+import type { TeamGamescriptJson } from '../data/teamGamescript';
 import { seedDataSource, type ResonanceMagicData } from '../data/seedDataSource';
 import {
   type Team,
@@ -99,6 +100,12 @@ export interface SavedTeamSpec {
   tags?: string[];
   /** 队伍描述（同上）。 */
   description?: string;
+  /**
+   * ADR-464 S2：队伍剧本（`team_gamescript/v1`，可选；null = 无剧本，旧客户端缺省同义）。
+   * 服务端**原样存** `team_build_spec_json`（team_sync.rs 零改动透传）；组装单点在
+   * `assembleSavedTeamSpec`（恒发，含 null——「无剧本」是显式状态，防「缺省=未实现」误读）。
+   */
+  game_script?: TeamGamescriptJson | null;
   /** 公开阵容标记（同上；purpose 已含 sharing，但此字段与本地语义一一对应）。 */
   is_shared?: boolean;
   /** 已发布阵容 id（同上；取消分享后保留）。 */
@@ -277,6 +284,9 @@ export function assembleSavedTeamSpec(params: {
     // 上传后脏标被清 → 下一次 syncTeamsNow 判 take-remote → 用无随机槽的云端副本覆盖本地。
     // 恒发数组（含空数组）：清空随机槽同样是有效变更，显式表达比「缺省」更不易被误读。
     random_slots: randomSlots,
+    // ADR-464 S2：队伍剧本随 spec 上云（恒发含 null = 无剧本；原样透传不重整形——
+    // 通道漏字段 = Android 一次同步冲掉 Web 写入的剧本，CORR-LINEUP-020 同型）。
+    game_script: team.gameScript ?? null,
   };
 }
 
@@ -440,6 +450,12 @@ async function teamFromSpec(
     lastPublishError:
       typeof spec.last_publish_error === 'string' && spec.last_publish_error ? spec.last_publish_error : null,
     lastPublishAtMs: typeof spec.last_publish_at_ms === 'number' ? spec.last_publish_at_ms : null,
+    // ADR-464 S2：剧本原样透传回本地（含畸形对象也保留——渲染层降级，存储层不丢；
+    // 非对象 = 云端坏数据/旧客户端，落 null，防止把垃圾带进本地 Team 类型）。
+    gameScript:
+      typeof spec.game_script === 'object' && spec.game_script !== null
+        ? (spec.game_script as TeamGamescriptJson)
+        : null,
     updatedAt: Date.parse(cloud.updated_at) || Date.now(),
   };
   return { team, migrated: !versionExact };
@@ -798,7 +814,14 @@ export async function buildTeamSnapshotJson(team: Team): Promise<string> {
       },
     });
   }
-  return JSON.stringify(randomSlots.length > 0 ? { members, random_slots: randomSlots } : { members });
+  // ADR-464 S2：队伍剧本随发布快照上云（服务端 TEXT 原样透传零改动；广场详情读侧按
+  // 契约 §3 读取态降级渲染）。原样携带 team.gameScript，不做任何重整形。
+  const gameScriptKey = team.gameScript ? { game_script: team.gameScript } : {};
+  return JSON.stringify({
+    members,
+    ...gameScriptKey,
+    ...(randomSlots.length > 0 ? { random_slots: randomSlots } : {}),
+  });
 }
 
 /** POST /social/lineups — 发布阵容到广场（需登录；成功返回 lineup id + 洛奕币奖励） */

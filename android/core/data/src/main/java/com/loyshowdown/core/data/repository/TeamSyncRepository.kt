@@ -62,6 +62,25 @@ class TeamSyncRepository @Inject constructor(
         Log.i("LoyShowdown", "[TeamSyncRepository.setLastSyncAt] 记录同步时间: $iso")
     }
 
+    // ── ADR-464 S2：剧本 side-store（SharedPreferences JSON map；键语义见 KEY_GAMESCRIPTS 注记） ──
+
+    private fun loadGamescriptStore(): JSONObject = runCatching {
+        JSONObject(prefs.getString(KEY_GAMESCRIPTS, "{}") ?: "{}")
+    }.getOrDefault(JSONObject())
+
+    private fun saveGamescriptStore(store: JSONObject) {
+        prefs.edit().putString(KEY_GAMESCRIPTS, store.toString()).apply()
+    }
+
+    /** 云端剧本落 side-store（有键才动：对象=存原文、显式 null=删除；无键=旧客户端不动）。 */
+    private fun recordGamescript(cloud: CloudTeam) {
+        if (!cloud.gameScriptPresent) return
+        val store = loadGamescriptStore()
+        if (cloud.gameScriptJson != null) store.put(cloud.teamUid, cloud.gameScriptJson)
+        else store.remove(cloud.teamUid)
+        saveGamescriptStore(store)
+    }
+
     private companion object {
         const val PREFS_NAME = "team_sync_prefs"
         const val KEY_LAST_SYNC_AT = "last_team_sync_at"
@@ -79,6 +98,20 @@ class TeamSyncRepository @Inject constructor(
          * 用户新改过的（脏）仍按「最新修改胜」保留。
          */
         const val MERGE_ALGO_VERSION = 2
+        /**
+         * ADR-464 S2：队伍剧本（`team_gamescript/v1`）side-store 键。
+         *
+         * 为什么不进本地 [com.loyshowdown.core.data.model.Team] / FfiTeam：本地 Team 经
+         * Rust Core（FfiTeam）持久化，加字段 = UniFFI record 变更 ⇒ 校验和变化，绑定与 .so
+         * 必须同批重生成（UniFFI 校验和事故型，CORR-RELEASE-019）——Android UI 归 ADR-385 P1 阵容批
+         * （D11 已拍板），迁移前不值得为「透传」动 FFI。故剧本原文以 SharedPreferences
+         * JSON map（teamUid → 原样 JSON 字符串）side-store：
+         * - 上传方向：`buildSavedTeamSpec` 从这里注入 `game_script`（**不带 = 一次同步冲掉
+         *   Web 写入的剧本**，CORR-LINEUP-020 同型事故）；
+         * - 下载方向：云端带键即跟随（对象=存原文、显式 null=删除），**无键（旧客户端）不动**；
+         * - Android 无 UI：永不解释/改写内容，纯字节保真。
+         */
+        const val KEY_GAMESCRIPTS = "team_gamescripts"
     }
 
     /** 当前时刻 ISO 时间戳（同步成功后落 prefs）。 */
@@ -128,6 +161,11 @@ class TeamSyncRepository @Inject constructor(
         val purpose: String = ServerConfig.TEAM_PURPOSE_SELF_USE,
         // ── ADR-186：跨端元数据保真（旧客户端缺省 = 空） ──
         val tags: List<String> = emptyList(),
+        // ── ADR-464 S2：队伍剧本透传（side-store；Android 无 UI，纯字节保真） ──
+        /** 云端 spec 是否带 `game_script` 键：false = 旧客户端（缺字段，本地副本不动）。 */
+        val gameScriptPresent: Boolean = false,
+        /** 剧本原文（对象 → JSON 字符串）；null = 云端显式 null（Web 端已删剧本，本地跟随删除）。 */
+        val gameScriptJson: String? = null,
         val description: String = "",
         val isShared: Boolean = false,
         val sharedLineupId: String? = null,
@@ -266,6 +304,8 @@ class TeamSyncRepository @Inject constructor(
                     purpose = cloud.purpose,
                 )
             )
+            // ADR-464 S2：剧本 side-store 跟随云端（覆盖式恢复 = 本地即云端镜像，含删除跟随）
+            recordGamescript(cloud)
             restored++
         }
 
@@ -313,6 +353,13 @@ class TeamSyncRepository @Inject constructor(
         // 成功后清本地追踪状态
         uniffi.loy_showdown_ffi.clearAllDirty()
         uniffi.loy_showdown_ffi.clearDeletedUids()
+        // ADR-464 S2：已删队伍的剧本 side-store 条目跟随清理（防悬挂条目随新 uid 复用复活）
+        if (deletedUids.isNotEmpty()) {
+            val store = loadGamescriptStore()
+            var removed = 0
+            deletedUids.forEach { uid -> if (store.has(uid)) { store.remove(uid); removed++ } }
+            if (removed > 0) saveGamescriptStore(store)
+        }
         setLastSyncAt(nowIso())
 
         Log.i("LoyShowdown", "[TeamSyncRepository.uploadIncremental] 上传结果: upserted=${dirtyTeams.size}, deleted=${deletedUids.size}")
@@ -426,6 +473,8 @@ class TeamSyncRepository @Inject constructor(
                 teamRepository.saveTeamSynced(
                     team.copy(updatedAt = (remoteToken / 1000).takeIf { it > 0 } ?: 0L),
                 )
+                // ADR-464 S2：新导入队伍的剧本 side-store 跟随云端
+                recordGamescript(c)
                 imported++
                 continue
             }
@@ -451,6 +500,8 @@ class TeamSyncRepository @Inject constructor(
             teamRepository.saveTeamSynced(
                 team.copy(id = localTeam.id, updatedAt = (remoteToken / 1000).takeIf { it > 0 } ?: 0L),
             )
+            // ADR-464 S2：take-remote 覆盖本地 = 云端剧本为准，side-store 跟随（含显式 null 删除）
+            recordGamescript(c)
             updatedLocal++
         }
 
@@ -626,7 +677,7 @@ class TeamSyncRepository @Inject constructor(
         val resonanceMagicName = team.resonanceMagicItemId?.let { resonanceMagicIdToName[it] }
         // 用途上传（2026-08-25 · ADR-028 第二部分）：真实 purpose 而非恒 selfUse
         // （对齐 Flutter v56 上传 SavedTeamSpec.purpose = team.purpose）。
-        return JSONObject()
+        val spec = JSONObject()
             .put("team_uid", team.id)
             .put("team_name", team.name)
             // ADR-186：客户端修改时间（epoch ms）随 spec 上云——服务端原样存 team_build_spec_json，
@@ -644,6 +695,15 @@ class TeamSyncRepository @Inject constructor(
             .put("team_identity", identity)
             .put("pets", pets)
             .put("random_slots", randomSlots)
+        // ADR-464 S2：game_script 透传（side-store 原文 → spec 对象；**不带 = 一次同步冲掉
+        // Web 写入的剧本**，CORR-LINEUP-020 同型事故）。Android 无 UI 永不生成内容；
+        // 坏 JSON 不入 spec（runCatching 拦，留警告日志）。
+        val gameScriptRaw = loadGamescriptStore().optString(team.id, "")
+        if (gameScriptRaw.isNotBlank()) {
+            runCatching { spec.put("game_script", JSONObject(gameScriptRaw)) }
+                .onFailure { Log.w("LoyShowdown", "[buildSavedTeamSpec] game_script 解析失败，跳过: $it") }
+        }
+        return spec
     }
 
     // ── 解析 ──
@@ -735,6 +795,12 @@ class TeamSyncRepository @Inject constructor(
                             description = specDesc,
                             isShared = specShared,
                             sharedLineupId = specSharedId,
+                            // ADR-464 S2：game_script 原样透传（有键才动本地副本：对象=存、null=删；
+                            // 无键=旧客户端，不动——防止旧副本被误清）
+                            gameScriptPresent = spec.has("game_script"),
+                            gameScriptJson = spec.get("game_script")
+                                ?.takeIf { !it.isJsonNull }
+                                ?.let { runCatching { it.toString() }.getOrNull() },
                         )
                     )
                     continue

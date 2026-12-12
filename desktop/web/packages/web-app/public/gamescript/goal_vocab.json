@@ -1,0 +1,142 @@
+{
+  "schema_version": 1,
+  "vocab_version": "2026-12-12.1",
+  "updated": "2026-12-12",
+  "adr": "ADR-466 D2/D3 + ADR-464 D3",
+  "note": "封闭 goal 词表（初稿，待用户审定删改；删改后必须重跑 gamescript_gen 与 464 校验器——两份产物词表校验报错属预期契约，ADR-463 同流程）。每条 = 战术目标语义 + 完成谓词 + 失效谓词（声明式，效果落账 after−before 判定，动作发出≠完成；观测缺字段=unverified 禁猜）+ phi 投影（goal↔Φ/T/A 对表 SSOT=本文件 phi 字段，对表文档由本表生成口径、漂移以本表为准——防两处漂移坑）。POV 绝对术语：holder 一律「executor=剧本执行方 / opponent=对手方」，禁我/敌相对词（防执行器推进条件反转坑）。道具动作（进化之力/首领化）不进 A 字母表（|A|=11 锁定），只走谓词层效果落账（D6-补①）。谓词里的效果语义名（如「能耗提升类」）到 effect id 的绑定表在 S1 解析器实现批定稿，本表先用语义名。fail 谓词作用于「该步正在推进中」的判定窗口；完成与失效同时可判时以先落账者为准、双不明=unverified。",
+  "goals": [
+    {
+      "id": "setup_weather",
+      "name": "铺天气",
+      "definition": "把本队体系天气（雪/晴/雨等）落到场，为体系成员创造收益环境。",
+      "predicate": {
+        "complete": { "all_of": [ { "kind": "weather_active", "weather": "<体系天气>" } ] },
+        "fail": { "any_of": [ { "kind": "actor_dead" }, { "kind": "weather_active", "weather": "<非体系天气>" } ] }
+      },
+      "phi": { "primitive": "Φ7", "template": "T7", "dominant_bucket": "A8", "approximation": false },
+      "version": 1
+    },
+    {
+      "id": "setup_leader_trait",
+      "name": "首领化开特性",
+      "definition": "用道具（进化之力等）把成员升为首领形态，使其特性效果落账（如雪影娃娃首领化后雪影冰灵特性压制对手能耗）。道具动作不进 A 字母表，完成判定只看特性效果落账。",
+      "predicate": {
+        "complete": { "all_of": [ { "kind": "effect_on", "effect": "<首领化特性效果>", "holder": "opponent_any", "min_stacks": 1 } ] },
+        "fail": { "any_of": [ { "kind": "actor_dead" } ] }
+      },
+      "phi": { "primitive": "Φ2", "template": "T2", "dominant_bucket": "A4", "approximation": true, "note": "道具本身不在 A 字母表（D6-补①）；主导桶按「自造条件展开」近似投影" },
+      "version": 1
+    },
+    {
+      "id": "setup_debuff",
+      "name": "压制敌方",
+      "definition": "把关键减益落到对手身上（能耗提升/威力下降/防御下降类），削弱其运转。",
+      "predicate": {
+        "complete": { "all_of": [ { "kind": "effect_on", "effect": "<减益类:能耗提升|威力下降|防御下降>", "holder": "opponent_any", "min_stacks": 1 } ] },
+        "fail": { "any_of": [ { "kind": "actor_dead" }, { "kind": "effect_removed", "effect": "<减益类>", "holder": "opponent_any" } ] }
+      },
+      "phi": { "primitive": "Φ5", "template": "T5", "dominant_bucket": "A6", "approximation": false },
+      "version": 1
+    },
+    {
+      "id": "setup_stack",
+      "name": "叠印记",
+      "definition": "在对手身上累积本队体系印记（毒印/连击标记等），层数即进度。",
+      "predicate": {
+        "complete": { "all_of": [ { "kind": "effect_on", "effect": "<体系印记类>", "holder": "opponent_any", "min_stacks": 1 } ] },
+        "fail": { "any_of": [ { "kind": "actor_dead" }, { "kind": "effect_removed", "effect": "<体系印记类>", "holder": "opponent_any" } ] }
+      },
+      "phi": { "primitive": "Φ4", "template": "T4", "dominant_bucket": "A3", "approximation": false },
+      "version": 1
+    },
+    {
+      "id": "setup_buff",
+      "name": "核心增益",
+      "definition": "给预定攻击手/核心成员叠上关键增益（威力/速度/防御/特性强化类）。",
+      "predicate": {
+        "complete": { "all_of": [ { "kind": "actor_on_field" }, { "kind": "effect_on", "effect": "<增益类>", "holder": "executor_actor", "min_stacks": 1 } ] },
+        "fail": { "any_of": [ { "kind": "actor_dead" }, { "kind": "effect_removed", "effect": "<增益类>", "holder": "executor_actor" } ] }
+      },
+      "phi": { "primitive": "Φ6", "template": "T6", "dominant_bucket": "A5", "approximation": false },
+      "version": 1
+    },
+    {
+      "id": "setup_break",
+      "name": "破敌方体系",
+      "definition": "拆掉对手的体系环境（顶掉对方天气/清对方印记或增益）。",
+      "predicate": {
+        "complete": { "any_of": [ { "kind": "weather_active", "weather": "<非对方天气>" }, { "kind": "effect_removed", "effect": "<对方体系效果>", "holder": "任意" } ] },
+        "fail": { "any_of": [ { "kind": "actor_dead" } ] }
+      },
+      "phi": { "primitive": "Φ2", "template": "T2", "dominant_bucket": "A8", "approximation": true, "note": "动作形态跨 A8/A3，主导桶按顶环境近似" },
+      "version": 1
+    },
+    {
+      "id": "sweep",
+      "name": "收割进攻",
+      "definition": "预定攻击手就位并开始输出（造成首次有效伤害）。",
+      "predicate": {
+        "complete": { "all_of": [ { "kind": "actor_on_field" }, { "kind": "damage_by_actor", "min_hits": 1 } ] },
+        "fail": { "any_of": [ { "kind": "actor_dead" } ] }
+      },
+      "phi": { "primitive": "Φ8", "template": "T1", "dominant_bucket": "A1", "approximation": false },
+      "version": 1
+    },
+    {
+      "id": "break_wall",
+      "name": "破位",
+      "definition": "击破对手的关键承伤/防御位（对手方出现首个阵亡）。",
+      "predicate": {
+        "complete": { "all_of": [ { "kind": "opponent_dead_count", "min": 1 } ] },
+        "fail": { "any_of": [ { "kind": "actor_dead" } ] }
+      },
+      "phi": { "primitive": "Φ1", "template": "T1", "dominant_bucket": "A1", "approximation": false },
+      "version": 1
+    },
+    {
+      "id": "pivot",
+      "name": "过渡换人",
+      "definition": "把抗性/工具人成员换上场吸收压力或触发入场效果。",
+      "predicate": {
+        "complete": { "all_of": [ { "kind": "switched_in" } ] },
+        "fail": { "any_of": [ { "kind": "actor_dead" } ] }
+      },
+      "phi": { "primitive": "Φ3", "template": "T3", "dominant_bucket": "A9", "approximation": false },
+      "version": 1
+    },
+    {
+      "id": "recover",
+      "name": "回复整备",
+      "definition": "恢复成员生命/状态，为下一阶段做准备。",
+      "predicate": {
+        "complete": { "all_of": [ { "kind": "effect_on", "effect": "<治疗类>", "holder": "executor_any", "min_stacks": 1 } ] },
+        "fail": { "any_of": [ { "kind": "actor_dead" } ] }
+      },
+      "phi": { "primitive": "Φ10", "template": "T4", "dominant_bucket": "A7", "approximation": false },
+      "degrade_note": "collab 事件集缺 et=5 HP 变化行（C26 已知缺口）——本 goal 在该数据源上恒 unverified，解析器按观测缺口登记不猜（S2 换 events_full 全量源后可判）",
+      "version": 1
+    },
+    {
+      "id": "stall",
+      "name": "消耗拖延",
+      "definition": "靠状态伤害/被动消耗拖垮对手，执行方成员以存活维持体系。",
+      "predicate": {
+        "complete": { "all_of": [ { "kind": "effect_on", "effect": "<状态伤害类>", "holder": "opponent_any", "min_stacks": 1 } ] },
+        "fail": { "any_of": [ { "kind": "actor_dead" }, { "kind": "effect_removed", "effect": "<状态伤害类>", "holder": "opponent_any" } ] }
+      },
+      "phi": { "primitive": "Φ4", "template": "T4", "dominant_bucket": "A3", "approximation": false },
+      "version": 1
+    },
+    {
+      "id": "energy_bank",
+      "name": "聚能蓄爆",
+      "definition": "把能量攒到阈值，为高费爆发做准备（聚能/回能手段）。",
+      "predicate": {
+        "complete": { "all_of": [ { "kind": "energy_at_least", "holder": "executor_any", "min": 8 } ] },
+        "fail": { "any_of": [ { "kind": "actor_dead" } ] }
+      },
+      "phi": { "primitive": "Φ5", "template": "T5", "dominant_bucket": "A11", "approximation": true, "note": "Φ5 语义是控能封锁，聚能是资源积累侧，投影为近似（对表登记偏差）" },
+      "version": 1
+    }
+  ]
+}
