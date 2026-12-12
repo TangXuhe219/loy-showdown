@@ -51,15 +51,16 @@ def _read_json(path: Path, staged: bool) -> dict[str, Any]:
         return json.loads(path.read_text(encoding="utf-8"))
     rel = _rel(path)
     for spec in (f":{rel}", f"HEAD:{rel}"):
+        # 不启用 text=True：Windows 默认 GBK 解码会把中文 JSON 读崩（实测
+        # UnicodeDecodeError → 闸误报 exit 2）。git show 的输出恒 UTF-8。
         proc = subprocess.run(
             ["git", "show", spec],
             cwd=ROOT,
             capture_output=True,
-            text=True,
             check=False,
         )
-        if proc.returncode == 0 and proc.stdout.strip():
-            return json.loads(proc.stdout)
+        if proc.returncode == 0 and proc.stdout:
+            return json.loads(proc.stdout.decode("utf-8"))
     raise FileNotFoundError(f"git 索引/HEAD 均读不到 {rel}")
 
 
