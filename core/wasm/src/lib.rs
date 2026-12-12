@@ -6930,6 +6930,21 @@ static ADVISOR_CELL_NET: std::sync::OnceLock<
 static ADVISOR_LEAF_NET: std::sync::OnceLock<
     std::sync::Mutex<Option<battle_ai::value_network::StateValueEvaluator>>,
 > = std::sync::OnceLock::new();
+/// ADR-469 D3：上次军师价值网加载失败的 Err 串（单槽，读后清空）。
+///
+/// 为什么需要：`advisor_cell/leaf_net_load_bytes` 只回 bool，Rust 侧 tract 解析失败 /
+/// 3008 维守卫失败的具体原因此前被丢弃 ⇒ Worker 侧只能看到 false（双静默），无法定位
+/// （L1-019）。失败时把 Err 串写入本槽，前端经 `advisor_net_last_error()` 取走。
+static ADVISOR_NET_LAST_ERROR: std::sync::OnceLock<std::sync::Mutex<Option<String>>> =
+    std::sync::OnceLock::new();
+
+fn advisor_net_error_slot() -> std::sync::MutexGuard<'static, Option<String>> {
+    let m = ADVISOR_NET_LAST_ERROR.get_or_init(|| std::sync::Mutex::new(None));
+    match m.lock() {
+        Ok(g) => g,
+        Err(poisoned) => poisoned.into_inner(),
+    }
+}
 
 fn advisor_net_slot(
     slot: &'static std::sync::OnceLock<std::sync::Mutex<Option<battle_ai::value_network::StateValueEvaluator>>>,
@@ -6958,12 +6973,18 @@ fn load_advisor_net_into(
         battle_core::state_encoder::StateEncoder::K_TOTAL_DIMENSION,
     ) {
         Ok(c) => c,
-        Err(_) => return false,
+        Err(e) => {
+            // ADR-469 D3：失败原因留痕（前端 read-after-false 取走），不再静默丢弃。
+            *advisor_net_error_slot() = Some(e);
+            return false;
+        }
     };
     // Observed 口径（红线）：曝光快照驱动哨兵滤镜，与 features_observed 训练同源。
     let ve = battle_ai::value_network::StateValueEvaluator::new(Box::new(client), None)
         .with_features_mode(battle_ai::value_network::ValueNetFeatureMode::Observed);
     *advisor_net_slot(slot) = Some(ve);
+    // 成功即清旧报错：避免上一次失败的串被下一次无关失败读数误读（陈旧原因比无原因更坏）。
+    *advisor_net_error_slot() = None;
     true
 }
 
@@ -7005,6 +7026,16 @@ pub fn advisor_leaf_net_clear() -> bool {
 #[wasm_bindgen]
 pub fn advisor_leaf_net_loaded() -> bool {
     clone_advisor_leaf_net().is_some()
+}
+
+/// 读取并清空上次军师价值网（格子/叶）加载失败的 Rust 侧错误串（ADR-469 D3）。
+///
+/// **取走语义**：返回即清空槽位；无失败记录时返回空串。前端在
+/// `advisor_cell/leaf_net_load_bytes` 返回 false 后立刻调用，把 tract 解析失败 /
+/// 3008 维守卫失败的具体原因带进 Worker ready 载荷（L1-019：失败不得静默）。
+#[wasm_bindgen]
+pub fn advisor_net_last_error() -> String {
+    advisor_net_error_slot().take().unwrap_or_default()
 }
 
 /// 2026-10-20（F-145）：**回合准备**（引擎 1.5–1.9：复活/变形/传动前特性/技能传动/伤害预计算）。
@@ -10448,6 +10479,25 @@ mod tests {
             "未给键的侧不清"
         );
         let _ = battle_session::end();
+    }
+
+    /// ADR-469 D3：军师价值网加载失败必须留下 Rust 侧 Err 串，且**读后清空**（取走语义）。
+    ///
+    /// 实机背景（2026-12-12）：Worker `nets=cell:0/leaf:0` + 吞吐 ≈22 模拟/s（判据 ≥1000），
+    /// 离线复验三张 onnx 均能加载 ⇒ 失败点在 Worker fetch / 加载步，而 Rust 侧 Err 串当时
+    /// 被丢弃，前端只能看到 false（双静默）。本测试锁「失败必有原因、原因只取一次」。
+    #[test]
+    fn advisor_net_last_error_records_and_clears() {
+        // 前置清空：同进程其他用例（或上一轮）可能留下错误串。
+        let _ = advisor_net_last_error();
+        let garbage = b"definitely-not-an-onnx-model".to_vec();
+        assert!(
+            !advisor_cell_net_load_bytes(&garbage),
+            "垃圾字节必须走加载失败路径"
+        );
+        let err = advisor_net_last_error();
+        assert!(!err.is_empty(), "失败后必须能读到具体原因（禁止静默）");
+        assert_eq!(advisor_net_last_error(), "", "读后清空（取走语义）");
     }
 }
 
