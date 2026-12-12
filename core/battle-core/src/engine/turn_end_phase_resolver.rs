@@ -22,18 +22,23 @@ pub(crate) fn poison_tick_damage(
     (base as f64 * type_modifier * incoming_modifier).floor() as i32
 }
 
-/// 灼烧单次 tick 伤害（**公式单点**，ADR-456 P0）。
+/// 灼烧单次 tick 伤害（**公式单点**，ADR-456 P0；2026-12-12 判别修正）。
 ///
-/// `base = floor(maxHp × 2% × 层数)`；`damage = round(base × 属性克制 × 受方减免)`
-/// （灼烧末次取整为四舍五入，与毒/寄生的向下取整不同，保持既有行为）。
+/// `damage = floor(maxHp × 2% × 层数 × 属性克制 × 受方减免)`（只在末次取整）。
+///
+/// 2026-12-12 实机判别（fcd201b 局，账本 ledger_1797081231085_11024_1）：陨星虫
+/// （maxHp=359，草系）引燃 10 层 → 协议 tick 143（floor(359×0.02×10×2.0)=143.6→143）；
+/// 衰减 5 层 → 协议 tick 71（71.8→71）；2 层 → 28（28.72→28）。旧公式（先 floor 基数
+/// 再 round）给 142/70/28，两处差 1 ⇒ 旧「先 floor 基数再四舍五入」被协议判别推翻。
+/// 层数重施语义同局实锚：引燃重施=刷新到 10 层（非叠加：5+10 后 tick 仍 143）。
+/// 毒/寄生维持各自既有公式不动（本判别只覆盖灼烧）。
 pub(crate) fn burn_tick_damage(
     max_hp: i32,
     stacks: i32,
     type_modifier: f64,
     incoming_modifier: f64,
 ) -> i32 {
-    let base = (max_hp as f64 * 0.02 * stacks as f64).floor() as i32;
-    (base as f64 * type_modifier * incoming_modifier).round() as i32
+    (max_hp as f64 * 0.02 * stacks as f64 * type_modifier * incoming_modifier).floor() as i32
 }
 
 /// 寄生单次 tick 伤害（**公式单点**，ADR-456 P0）。
@@ -1424,6 +1429,20 @@ mod tests {
         let ticks = status_ticks(&state, before);
         let burn: i32 = ticks.iter().filter(|t| t.1 == "burn").map(|t| t.2).sum();
         assert_eq!(burn, 9, "2%×475=9.5 向下取整=9");
+    }
+
+    /// ADR-470 批3（2026-12-12 判别修正）：末次 floor 公式对协议判别样本逐位吻合
+    /// （陨星虫 maxHp=359 草系 / 引燃 10 层 → 143；衰减 5 层 → 71；旧公式 142/70 被推翻）。
+    #[test]
+    fn test_burn_tick_end_floor_matches_protocol_samples() {
+        // 判别样本①：S=10 → 143（floor(359×0.02×10×2.0)=143.6→143；旧公式 142）
+        assert_eq!(burn_tick_damage(359, 10, 2.0, 1.0), 143);
+        // 判别样本②：衰减 S=5 → 71（floor(71.8)=71；旧公式 70）
+        assert_eq!(burn_tick_damage(359, 5, 2.0, 1.0), 71);
+        // 判别样本③：衰减 S=2 → 28（floor(28.72)=28；两公式巧合同值）
+        assert_eq!(burn_tick_damage(359, 2, 2.0, 1.0), 28);
+        // 中性克制回归：floor(475×0.02×1×1.0)=floor(9.5)=9（与旧公式同值）
+        assert_eq!(burn_tick_damage(475, 1, 1.0, 1.0), 9);
     }
 
     /// W48：眩晕（具备回合末清除资格）→ StatusCleared。
