@@ -263,6 +263,25 @@ pub fn report_previous_run() {
             prev.app_version,
             uptime / 1000
         );
+        // ADR-472 D4：崩溃上报走验证探针队列（同通道上传诊断；panic hook 本身仍只写本地，
+        // 网络永远不出现在崩溃路径上）。
+        let panic_tail = std::fs::read_to_string(dir().join(PANIC_LOG))
+            .map(|t| {
+                let tail: Vec<&str> = t.lines().rev().take(1).collect();
+                tail.first().copied().unwrap_or("-").to_string()
+            })
+            .unwrap_or_else(|_| "-".to_string());
+        crate::verify_probe_queue::record(
+            "crash_report",
+            serde_json::json!({
+                "layer": "crash",
+                "kind": "panic_crash",
+                "pid": prev.pid,
+                "version": prev.app_version,
+                "uptime_s": uptime / 1000,
+                "panic_tail": panic_tail,
+            }),
+        );
     } else {
         log::warn!(
             target: "loy::assistant",

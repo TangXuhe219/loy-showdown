@@ -4266,6 +4266,8 @@ fn capture_thread_main(app: AppHandle, shared: Arc<SessionShared>) {
             log::warn!("[protocol-capture] 数据目录不可建，账本停写（不影响采集）：{e}");
         } else {
             pipeline.attach_ledger(dir.join("battle_ledger"));
+            // ADR-472 D3：验证探针队列与账本同守卫（只读降级不启用，不写出分叉事实）
+            crate::verify_probe_queue::init(&dir);
         }
     } else {
         log::warn!("[protocol-capture] 存储位置不可用（只读），账本停写（不影响采集）");

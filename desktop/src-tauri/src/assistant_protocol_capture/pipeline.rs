@@ -1836,6 +1836,19 @@ fn process_lineup(
                 Some(enemy_json.clone()),
                 t_wall_usec,
             ));
+            // ADR-472 探针（fallback_1316）：只报事实，判定单点在 probe_ingest.py；
+            // 每局至多一次（上面的 fallback_boundary_emitted 守卫同源）。
+            crate::verify_probe_queue::record(
+                "fallback_1316",
+                serde_json::json!({
+                    "layer": "capture",
+                    "epoch": epoch,
+                    "enemy_hidden": enemy_hidden,
+                    "ctx": if rotate_ctx_1316 { "rotate" } else { "first_battle" },
+                    "starter_absent": true,
+                    "t_wall_usec": t_wall_usec,
+                }),
+            );
         }
     }
     // 同 run 内去重：连续相同内容只发一条（节流，禁逐段轰炸前端）

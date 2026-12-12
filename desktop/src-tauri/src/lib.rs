@@ -65,6 +65,8 @@ mod data_pack_updater;
 mod log_bundle;
 // ADR-469b / issue #149：随包价值网 ONNX 字节 IPC（绕开桌面壳 http 静态服务层）
 mod bundled_model_bytes;
+// ADR-472 D3：版本化验证探针队列（本地 JSONL 事实袋；TS 排水上传诊断通道，判定单点在 probe_ingest）
+mod verify_probe_queue;
 
 // ── ADR-256 P3：数据包热更命令（B 方案「立即重启生效」）──────────────
 
@@ -3946,6 +3948,10 @@ assistant_overlay::create_overlay_at_setup(app.handle())
             default_assets_config_dir,
             // ADR-469b / issue #149：随包价值网 ONNX 字节（白名单三步；返回原始 ArrayBuffer）
             bundled_model_bytes::read_bundled_model_bytes,
+            // ADR-472 D3：验证探针队列（drain 非破坏 + ack 删除；TS 面板层事实记入）
+            verify_probe_queue::verify_probe_drain,
+            verify_probe_queue::verify_probe_ack,
+            verify_probe_queue::verify_probe_record,
             sync_regions_to_all,
             capture_window,
             capture_window_regions,
