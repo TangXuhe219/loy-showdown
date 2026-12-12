@@ -162,7 +162,9 @@ export function validateGamescript(gs: unknown): string[] {
       return;
     }
     const st = s as Record<string, unknown>;
-    if (typeof st.goal !== 'string' || st.goal === '') errors.push(`${label}：缺少 goal`);
+    // goal 空 = 编辑中间态合法（用户删光重打）；读取态按 goal_unknown 降级，
+    // 不再作为写门错误（2026-12-12 用户实测反馈：拒收回弹导致「没法全删除」）。
+    if (typeof st.goal !== 'string') errors.push(`${label}：步骤名称必须是文字`);
     if (st.member !== null && st.member !== undefined) {
       if (typeof st.member !== 'object') {
         errors.push(`${label}：member 必须为对象或 null`);

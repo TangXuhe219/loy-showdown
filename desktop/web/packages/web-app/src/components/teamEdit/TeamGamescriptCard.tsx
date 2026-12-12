@@ -118,6 +118,19 @@ export function TeamGamescriptCard({ team, value, onChange, t }: TeamGamescriptC
     apply(steps.map((s, i) => (i === index ? { ...s, ...patch } : s)));
   };
 
+  /**
+   * 文本字段的宽松通道（步骤名称/备注）：**编辑中间态不做校验不回弹**——
+   * 2026-12-12 用户实测反馈：拒收回弹导致「没法全删除重打」。文本只在
+   * 读取态按 goal_unknown 等降级标注，不阻塞输入（契约 v1.1）。
+   */
+  const mutateStepLoose = (index: number, patch: Partial<GamescriptStepJson>) => {
+    if (steps.length === 0) return;
+    const next = steps.map((s, i) => (i === index ? { ...s, ...patch } : s));
+    const schema = 'team_gamescript/v1' as const;
+    onChange({ schema, vocab_version: vocab?.version ?? null, steps: next });
+    setError(null);
+  };
+
   const moveStep = (index: number, delta: number) => {
     const target = index + delta;
     if (target < 0 || target >= steps.length) return;
@@ -196,15 +209,14 @@ export function TeamGamescriptCard({ team, value, onChange, t }: TeamGamescriptC
               <span style={{ ...typography.caption, color: colors.textSecondary, minWidth: 44 }}>
                 {t('team_edit_gamescript_step', { index: i + 1 })}
               </span>
-              {/* goal 自由输入（词表 datalist 仅提示——2026-12-12 用户裁定：不限定在词表，
-                  输入通道第一目的；不在词表的名称读取态由 goal_unknown 降级标注，已兼容） */}
+              {/* goal 自由输入（词表 datalist 仅提示）；文本走宽松通道——删光重打不被回弹 */}
               <input
                 data-testid={`gamescript_goal_${i}`}
                 list="gamescript_goal_vocab_dl"
                 value={step.goal}
-                onChange={(e) => mutateStep(i, { goal: e.target.value })}
-                placeholder={t('team_edit_gamescript_goal_input_placeholder')}
-                style={{ ...selectStyle, minWidth: 180 }}
+                onChange={(e) => mutateStepLoose(i, { goal: e.target.value })}
+                placeholder={`${t('team_edit_gamescript_goal_input_placeholder')}${(vocab?.goals ?? [])[0]?.name ? `，例如：${vocab!.goals[0].name}` : ''}`}
+                style={{ ...selectStyle, minWidth: 200 }}
                 aria-label={t('team_edit_gamescript_goal_label')}
               />
               <select
@@ -231,9 +243,10 @@ export function TeamGamescriptCard({ team, value, onChange, t }: TeamGamescriptC
                 ))}
               </select>
               <span style={{ flex: 1 }} />
-              <button aria-label={t('team_edit_gamescript_move_up')} disabled={i === 0} onClick={() => moveStep(i, -1)} style={chipBtnStyle(colors.textSecondary)}>↑</button>
-              <button aria-label={t('team_edit_gamescript_move_down')} disabled={i === steps.length - 1} onClick={() => moveStep(i, 1)} style={chipBtnStyle(colors.textSecondary)}>↓</button>
-              <button aria-label={t('team_edit_gamescript_remove')} onClick={() => removeStep(i)} style={chipBtnStyle(colors.error)}>×</button>
+              {/* 顺序/删除用文字按钮（2026-12-12 用户反馈：↑↓× 含义不可读） */}
+              <button disabled={i === 0} onClick={() => moveStep(i, -1)} style={{ ...chipBtnStyle(colors.textSecondary), border: 'none' }}>{t('team_edit_gamescript_move_up')}</button>
+              <button disabled={i === steps.length - 1} onClick={() => moveStep(i, 1)} style={{ ...chipBtnStyle(colors.textSecondary), border: 'none' }}>{t('team_edit_gamescript_move_down')}</button>
+              <button onClick={() => removeStep(i)} style={{ ...chipBtnStyle(colors.error), border: 'none' }}>{t('team_edit_gamescript_remove')}</button>
             </div>
 
             <div style={rowStyle}>
@@ -363,7 +376,7 @@ export function TeamGamescriptCard({ team, value, onChange, t }: TeamGamescriptC
               value={step.note ?? ''}
               maxLength={GAMESCRIPT_MAX_NOTE}
               placeholder={t('team_edit_gamescript_note_placeholder')}
-              onChange={(e) => mutateStep(i, { note: e.target.value === '' ? null : e.target.value })}
+              onChange={(e) => mutateStepLoose(i, { note: e.target.value === '' ? null : e.target.value })}
               style={{
                 ...selectStyle,
                 width: '100%',
