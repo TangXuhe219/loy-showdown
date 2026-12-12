@@ -6164,5 +6164,13 @@
   "team_edit_gamescript_goal_input_placeholder": "Step name, e.g.:",
   "team_edit_gamescript_item_input_placeholder": "Item name",
   "team_edit_gamescript_item_confirm": "Add",
-  "team_edit_gamescript_action_add_item": "+ Item"
+  "team_edit_gamescript_action_add_item": "+ Item",
+  "team_edit_gamescript_generate": "Draft from description",
+  "team_edit_gamescript_generating": "Reading the play from description…",
+  "team_edit_gamescript_gen_title": "Paste play-by-play text into the description above, then auto-draft steps (AI-generated, confirm before save)",
+  "team_edit_gamescript_gen_no_desc": "Write or paste the play text into the description above first",
+  "team_edit_gamescript_gen_no_profile": "Configure a model profile (BYOK) on the AI Assistant page first",
+  "team_edit_gamescript_gen_fail": "Generation failed",
+  "team_edit_gamescript_gen_empty": "Could not parse steps from the description; try writing the play more explicitly",
+  "team_edit_gamescript_gen_unresolved": "These names did not match pets in your team (kept as-is; adjust in steps): {{names}}"
 }

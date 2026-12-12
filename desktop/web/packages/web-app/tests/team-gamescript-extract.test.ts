@@ -1,0 +1,75 @@
+/**
+ * ADR-471 S2：描述→草稿抽取的纯函数回归锁（LLM 本身 mocked——只锁解析/归一/落卡三层）。
+ *
+ * 运行：node --import ./tests/ts-resolve-hook.mjs --test tests/team-gamescript-extract.test.ts
+ *
+ * ✅ 符合 L2-004（纯逻辑单测）。
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  actionHintToAction,
+  buildExtractionQuestion,
+  draftToSteps,
+  parseExtractionDraft,
+} from '../src/data/gamescriptExtract.ts';
+
+test('prompt：包含描述原文与 JSON 输出约定（不做归一——职责分离）', () => {
+  const q = buildExtractionQuestion('开局首领化，然后换输出推队');
+  assert.ok(q.includes('开局首领化，然后换输出推队'));
+  assert.ok(q.includes('"pets"') && q.includes('"steps"'));
+  assert.ok(!q.includes('setup_weather'), 'prompt 不应包含词表 id（归一是下游职责）');
+});
+
+test('解析：剥 ``` 围栏 + 取 JSON 对象（LLM 常见输出形态）', () => {
+  const raw = '好的，整理如下：\n```json\n{"pets":["怖哭菇"],"steps":[{"name":"叠印记","pet":"怖哭菇","actions":["许愿池"]}]}\n```\n以上。';
+  const d = parseExtractionDraft(raw);
+  assert.ok(d);
+  assert.deepEqual(d.pets, ['怖哭菇']);
+  assert.equal(d.steps.length, 1);
+  assert.equal(d.steps[0].name, '叠印记');
+});
+
+test('解析：无 JSON / steps 非数组 / 空步名 → null（不编造）', () => {
+  assert.equal(parseExtractionDraft('今天天气不错'), null);
+  assert.equal(parseExtractionDraft('{"pets":[]}'), null);
+  assert.equal(parseExtractionDraft('{"steps":[{"pet":"x"}]}'), null);
+  assert.equal(parseExtractionDraft(''), null);
+});
+
+test('动作映射：技能目录命中=协议 id；「换」系=switch_in；其余=item 自由名', () => {
+  const skills = new Map<string, number>([['冬至', 7160430]]);
+  assert.deepEqual(actionHintToAction('冬至', skills), { type: 'skill', ref: 7160430 });
+  assert.deepEqual(actionHintToAction('换入输出', skills), { type: 'switch_in' });
+  assert.deepEqual(actionHintToAction('回血药', skills), { type: 'item', ref: '回血药' });
+  assert.equal(actionHintToAction('  ', skills), null);
+});
+
+test('落卡：成员过归一层→队内反查；未命中保留原名进待指认清单；goal 保留 LLM 原文', () => {
+  const draft = {
+    steps: [
+      { name: '怖哭菇白嫖印记', pet: '布咕咕', actions: ['许愿池'] },
+      { name: '换输出推队', pet: '音速犬', actions: ['换入'] },
+      { name: '对手上来就打', pet: null, actions: [] },
+    ],
+  };
+  const r = draftToSteps(draft, {
+    normalizeCtx: {
+      catalogNames: ['怖哭菇', '音速犬'],
+      teamNames: ['怖哭菇'],
+      aliasMap: new Map([['音速犬', '音速犬']]),
+    },
+    skillNameById: new Map(),
+    memberByName: new Map([['怖哭菇', { family_id: 501, form_id: 901 }]]),
+  });
+  // 布咕咕→怖哭菇（别名/拼音层，fixture 用别名表确定性断言）→ 队内反查得 member
+  assert.deepEqual(r.steps[0].member, { family_id: 501, form_id: 901 });
+  // 音速犬别名命中图鉴名，但不在队内 → member null + 待指认
+  assert.equal(r.steps[1].member, null);
+  assert.deepEqual(r.unresolvedMembers, ['音速犬']);
+  // 无成员步不进待指认
+  assert.equal(r.steps[2].member, null);
+  assert.equal(r.steps[2].goal, '对手上来就打');
+  assert.equal(r.steps[0].goal, '怖哭菇白嫖印记', 'goal 保留 LLM 原文（自由输入口径）');
+});

@@ -6164,5 +6164,13 @@
   "skill_score_help_constants_correction": "社区校正用的常数",
   "skill_score_help_constants_base": "合模分公式里的常数（逐项含义）",
   "skill_score_help_version_line": "合模分产物版本 {{score}} · 校正公式 v{{corr}}",
-  "team_edit_gamescript_action_add_item": "+ 道具"
+  "team_edit_gamescript_action_add_item": "+ 道具",
+  "team_edit_gamescript_generate": "从描述生成草稿",
+  "team_edit_gamescript_generating": "正在从描述读取打法…",
+  "team_edit_gamescript_gen_title": "把打法文案粘贴到上方描述区，点此自动整理成步骤草稿（AI 生成，需确认）",
+  "team_edit_gamescript_gen_no_desc": "先在上方描述里写下或粘贴打法文案，再点生成",
+  "team_edit_gamescript_gen_no_profile": "需先到「AI 助手」页配置模型档案（BYOK）后使用",
+  "team_edit_gamescript_gen_fail": "生成失败",
+  "team_edit_gamescript_gen_empty": "没能从描述里读出步骤；试着把打法写得更明确些（先做什么、后做什么）",
+  "team_edit_gamescript_gen_unresolved": "这些名字没对上队伍里的精灵（已原样保留，可在步骤里改选）：{{names}}"
 }
