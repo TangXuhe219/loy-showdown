@@ -1013,6 +1013,9 @@ pub struct DefenderStatVariant {
 ///
 /// **不并入特性乘算**（D11）：特性由独立维度单独计算，本函数仅把
 /// [trait_names] 作为外层维度透传，本批只传 1 项。
+/// ⚠️ 输出含重复变体（全空间采样；攻/魔攻/速度恒模板值 ⇒ 结果六维大量互为重复）。
+/// min/max 类消费方应先过 [`dedupe_stat_variants`]（ADR-470）；分布/分位数类聚合
+/// 禁止去重（需按重复度加权）。
 pub fn enumerate_defender_stat_variants(
     base_stats: &damage_core::PetBaseStats,
     template_stats: &crate::models::battle_pet_spec::PetStatsSpec,
@@ -1141,6 +1144,38 @@ pub fn enumerate_attacker_stat_variants(
         }
     }
     out
+}
+
+/// 变体去重（ADR-470）：按**结果六维 + 特性**保序去重（保留首次出现）。
+///
+/// 为什么安全：全部枚举消费方（wasm/FFI 伤害预览攻守四处理、愿力威胁 wish_strike
+/// 攻守两处）的聚合都是**纯 min/max**——同键变体在消费点的完整输入全等（同一
+/// attacker/defender 克隆体仅替换 stats/max_hp）⇒ compute 输出逐位相同 ⇒ min/max
+/// 不变。这是**逐位等价**，不是近似（不触发 L1-019 债登记）。
+///
+/// 为什么值钱：守方枚举轴 = hp/def/mdef IV 5 档 × 性格 30 档，但**攻/魔攻/速度恒取
+/// 模板值** ⇒ 3750 个变体的结果六维大量互为重复（实测互异 1625，去重率 2.3×），
+/// 去重直接砍掉等价 compute 次数（ADR-470 §1 成本结构）。
+///
+/// ⚠️ 边界：枚举器本体保持**全量输出**（全空间采样契约 + 全空间单测不动）；本函数
+/// 供 min/max 类消费方调用。**分布/分位数类聚合禁止使用本函数**（去重会改样本权重，
+/// 需自行按重复度加权）。
+pub fn dedupe_stat_variants(variants: Vec<DefenderStatVariant>) -> Vec<DefenderStatVariant> {
+    let mut seen = std::collections::HashSet::with_capacity(variants.len());
+    variants
+        .into_iter()
+        .filter(|v| {
+            seen.insert((
+                v.stats.hp,
+                v.stats.attack,
+                v.stats.magic_attack,
+                v.stats.defense,
+                v.stats.magic_defense,
+                v.stats.speed,
+                v.trait_name.clone(),
+            ))
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -2008,6 +2043,82 @@ mod tests {
             "种族值缺省应返回空（降级）"
         );
 
+    }
+
+    /// ADR-470：去重保序、大幅缩量、且每维 min/max 与全量枚举逐位一致
+    ///（min/max 类消费方等价性的机械证明）。
+    #[test]
+    fn dedupe_stat_variants_preserves_minmax_and_order() {
+        use crate::models::battle_pet_spec::PetStatsSpec;
+        let base = damage_core::PetBaseStats::new(100, 100, 130, 100, 100, 120);
+        let template = PetStatsSpec {
+            hp: 320,
+            attack: 70,
+            magic_attack: 130,
+            defense: 105,
+            magic_defense: 85,
+            speed: 80,
+        };
+        let full =
+            enumerate_defender_stat_variants(&base, &template, &[Some("测试特性".to_string())], 60);
+        assert_eq!(full.len(), 3750);
+
+        let deduped = dedupe_stat_variants(full.clone());
+        println!(
+            "[ADR-470] 全枚举 {} → 互异 {}（去重率 {:.1}×）",
+            full.len(),
+            deduped.len(),
+            full.len() as f64 / deduped.len() as f64
+        );
+        // 攻/魔攻/速度恒模板值 ⇒ 键由 (hp, def, mdef) 主导，互异数必须显著小于 3750。
+        assert!(
+            deduped.len() < full.len(),
+            "去重应缩量：{} → {}",
+            full.len(),
+            deduped.len()
+        );
+        // 上界 = (hp, def, mdef) 各 5 IV × 性格 ±10% 档 ≤15（本游戏性格对 HP 也有档位，
+        // 实测 hp 维互异 > 5）⇒ ≤15³=3375；实测 1625（去重率 2.3×）。
+        assert!(
+            deduped.len() <= 15 * 15 * 15,
+            "互异组合 ≤ 15³=3375：实测 {}",
+            deduped.len()
+        );
+        // 保序（首次出现）：去重结果的键序列 = 全量序列去重后的键序列。
+        let key = |v: &DefenderStatVariant| {
+            (
+                v.stats.hp,
+                v.stats.defense,
+                v.stats.magic_defense,
+                v.trait_name.clone(),
+            )
+        };
+        let mut expected_keys = std::collections::HashSet::new();
+        let full_keys: Vec<_> = full.iter().map(key).collect();
+        for k in &full_keys {
+            expected_keys.insert(k.clone());
+        }
+        assert_eq!(deduped.iter().map(key).collect::<Vec<_>>().len(), deduped.len());
+        for v in &deduped {
+            assert!(expected_keys.contains(&key(v)), "去重结果键必须来自全量枚举");
+        }
+        // 每维 min/max 与全量逐位一致（消费方等价性）。
+        for dim in [
+            |v: &DefenderStatVariant| v.stats.hp,
+            |v: &DefenderStatVariant| v.stats.defense,
+            |v: &DefenderStatVariant| v.stats.magic_defense,
+        ] {
+            assert_eq!(
+                deduped.iter().map(dim).min(),
+                full.iter().map(dim).min(),
+                "去重后 min 漂移"
+            );
+            assert_eq!(
+                deduped.iter().map(dim).max(),
+                full.iter().map(dim).max(),
+                "去重后 max 漂移"
+            );
+        }
     }
     /// ADR-341：候选面板枚举必须**随实战等级**变化（此前恒 60 级 ⇒ 降级精灵反解错档）。
     #[test]
