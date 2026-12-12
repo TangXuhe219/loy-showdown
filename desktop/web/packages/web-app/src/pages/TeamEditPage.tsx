@@ -127,6 +127,7 @@ import { LineupShareModal } from '../components/share/LineupShareModal';
 import { LineupAnalysisModal } from '../components/teamEdit/analysis/LineupAnalysisModal';
 import { AdvisorFloatBall } from '../components/teamEdit/AdvisorFloatBall';
 import { CounterPickCard } from '../components/teamEdit/CounterPickCard';
+import { TeamGamescriptCard } from '../components/teamEdit/TeamGamescriptCard';
 import {
   deriveThreats,
   suggestCounterPickV2,
@@ -2688,6 +2689,15 @@ function TeamEditView({
             t={t}
           />
         </div>
+
+        {/* 打法步骤（ADR-464 S2 / D6：与描述散文分开两处；每步一卡，存储落身份引用；
+            编辑器写门=结构级校验拒收，队伍保存永不被剧本阻塞） */}
+        <TeamGamescriptCard
+          team={team}
+          value={team.gameScript ?? null}
+          onChange={(next) => patchTeam({ gameScript: next })}
+          t={t}
+        />
 
         {/* 选中槽位编辑面板（血脉/资质/技能） */}
         {slot?.pet && selectedIndex != null && (

@@ -18,6 +18,7 @@ import { normalizeBallTypeKey } from './petBuildBalls';
 // 纯类型导入（编译期擦除）：扫码交接携带完整解析结果，消费方无需重新解析。
 // 与 lineupCodeService → teamStore 的既有类型依赖构成类型环，运行期无影响。
 import type { LineupImportResult } from './lineupCodeService';
+import type { TeamGamescriptJson } from './teamGamescript';
 
 /** 个体值六维键（对齐 Flutter PetBuild.ivs 六项） */
 export type IvStat = 'hp' | 'attack' | 'magicAttack' | 'defense' | 'magicDefense' | 'speed';
@@ -113,6 +114,15 @@ export interface Team {
   lastPublishError?: string | null;
   /** ADR-234 AD-3：最近一次发布尝试的时刻（毫秒；用于「失败多久了」与重试节流） */
   lastPublishAtMs?: number | null;
+  /**
+   * ADR-464 S2：队伍剧本（`team_gamescript/v1`，可选；旧数据缺省 = 无剧本区，不迁移）。
+   *
+   * **存原样 JSON（通道透传保真，CORR-LINEUP-020 同型预防）**：云端/旧数据即使是畸形对象
+   * 也原样保留，解析与降级只在渲染层做（`data/teamGamescript.ts::parseTeamGamescript`）——
+   * 在存储/同步层重整形或静默丢弃会让下一次上云把别端写入的剧本冲掉。
+   * 编辑态写入经 `validateGamescript` 结构级校验（契约 §3 编辑态），队伍保存永不被剧本阻塞。
+   */
+  gameScript?: TeamGamescriptJson | null;
   updatedAt: number;
 }
 

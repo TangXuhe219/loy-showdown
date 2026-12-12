@@ -1,0 +1,351 @@
+/**
+ * 队伍编辑页「打法步骤」区（ADR-464 S2 / D6）。
+ *
+ * 形态：每步一卡四件套 = goal 选择器（词表下拉）/ 成员选择器（队内槽位，**存储落身份**
+ * {family_id, form_id}，禁槽位下标 CORR-LINEUP-022）/ 动作列表（技能=协议 id、item=白名单、
+ * switch_in）/ 备注（≤200 字）。可增删、可排序；上限 8 步 × 8 动作（契约 §1）。
+ *
+ * 作者面**不出现**谓词、权重、版本号（ADR-464 D6：作者面 ≠ 数据模型）。
+ * **保真纪律**：云端带来的未知 goal / 无法解析的动作 / 不在队中的成员，原样保留可删除，
+ * 选择器绝不静默归一（D10 读取态降级在编辑器回显同样适用）；整份结构校验
+ * （validateGamescript）不过的变更**拒收**（提示错误、UI 回弹），队伍保存永不被剧本阻塞。
+ *
+ * ✅ 符合 L1-003（仅渲染）、L1-007/008（令牌）、L2-011（复用 loadGoalVocab/loadSkillCatalog）。
+ */
+import { useEffect, useMemo, useState } from 'react';
+import { borderRadius, colors, spacing, typography } from '@loyshowdown/shared-ui';
+import type { Team } from '../../data/teamStore';
+import {
+  GAMESCRIPT_ITEM_WHITELIST,
+  GAMESCRIPT_MAX_ACTIONS,
+  GAMESCRIPT_MAX_NOTE,
+  GAMESCRIPT_MAX_STEPS,
+  type GamescriptActionJson,
+  type GamescriptStepJson,
+  type GoalVocab,
+  type TeamGamescriptJson,
+  isLegalSkillRef,
+  loadGoalVocab,
+  newGamescriptStep,
+  validateGamescript,
+} from '../../data/teamGamescript';
+import { loadSkillCatalog } from '../../data/skillCatalog';
+
+export interface TeamGamescriptCardProps {
+  team: Team;
+  value: TeamGamescriptJson | null;
+  onChange: (next: TeamGamescriptJson | null) => void;
+  t: (key: string, options?: Record<string, unknown>) => string;
+}
+
+/** 从队伍值取规范 steps（畸形值按空处理——渲染层 parseTeamGamescript 负责降级展示）。 */
+function stepsOf(value: TeamGamescriptJson | null): GamescriptStepJson[] {
+  if (!value || value.schema !== 'team_gamescript/v1' || !Array.isArray(value.steps)) return [];
+  return value.steps as GamescriptStepJson[];
+}
+
+const rowStyle = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: spacing.sm,
+  flexWrap: 'wrap' as const,
+};
+
+const selectStyle: React.CSSProperties = {
+  padding: '6px 8px',
+  borderRadius: borderRadius.sm,
+  border: `1px solid ${colors.border}`,
+  background: colors.surface,
+  color: colors.text,
+  fontSize: 13,
+  maxWidth: 260,
+};
+
+const chipBtnStyle = (color: string): React.CSSProperties => ({
+  padding: '3px 10px',
+  borderRadius: borderRadius.sm,
+  border: `1px solid ${color}`,
+  color,
+  background: 'transparent',
+  cursor: 'pointer',
+  fontSize: 12,
+});
+
+export function TeamGamescriptCard({ team, value, onChange, t }: TeamGamescriptCardProps) {
+  const [vocab, setVocab] = useState<GoalVocab | null>(null);
+  const [skills, setSkills] = useState<Array<{ ref: number; name: string }> | null>(null);
+  const [error, setError] = useState<string[] | null>(null);
+  const [skillPicking, setSkillPicking] = useState<number | null>(null); // 正在加技能的步下标
+
+  useEffect(() => {
+    void loadGoalVocab().then(setVocab);
+    void loadSkillCatalog().then((entries) => {
+      const list = entries
+        .map((s) => ({ ref: s.gameSkillId ?? s.id, name: s.name }))
+        .filter((s) => isLegalSkillRef(s.ref))
+        .sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN'));
+      setSkills(list);
+    });
+  }, []);
+
+  const steps = useMemo(() => stepsOf(value), [value]);
+
+  /** 应用一次变更：结构校验不过 = 拒收（提示 + 不落值，受控组件自动回弹）。 */
+  const apply = (nextSteps: GamescriptStepJson[]) => {
+    if (nextSteps.length === 0) {
+      setError(null);
+      onChange(null);
+      return;
+    }
+    const next: TeamGamescriptJson = {
+      schema: 'team_gamescript/v1',
+      vocab_version: vocab?.version ?? null,
+      steps: nextSteps,
+    };
+    const errors = validateGamescript(next);
+    if (errors.length > 0) {
+      setError(errors);
+      return;
+    }
+    setError(null);
+    onChange(next);
+  };
+
+  const mutateStep = (index: number, patch: Partial<GamescriptStepJson>) => {
+    apply(steps.map((s, i) => (i === index ? { ...s, ...patch } : s)));
+  };
+
+  const moveStep = (index: number, delta: number) => {
+    const target = index + delta;
+    if (target < 0 || target >= steps.length) return;
+    const next = [...steps];
+    [next[index], next[target]] = [next[target], next[index]];
+    apply(next);
+  };
+
+  const removeStep = (index: number) => apply(steps.filter((_, i) => i !== index));
+
+  const addAction = (index: number, action: GamescriptActionJson) => {
+    const step = steps[index];
+    if (step.actions.length >= GAMESCRIPT_MAX_ACTIONS) {
+      setError([t('team_edit_gamescript_action_limit', { max: GAMESCRIPT_MAX_ACTIONS })]);
+      return;
+    }
+    mutateStep(index, { actions: [...step.actions, action] });
+  };
+
+  // ── 选择器数据 ──
+  const memberOptions = useMemo(
+    () =>
+      team.slots
+        .map((slot, i) => ({ slot: slot, i }))
+        .filter(({ slot }) => slot.slotType !== 'random' && slot.pet)
+        .map(({ slot, i }) => ({
+          key: JSON.stringify({ family_id: slot.pet!.familyId, form_id: slot.pet!.formId ?? undefined }),
+          label: `${i + 1}·${slot.pet!.name}`,
+          member: { family_id: slot.pet!.familyId, ...(slot.pet!.formId != null ? { form_id: slot.pet!.formId! } : {}) },
+        })),
+    [team.slots],
+  );
+
+  return (
+    <div data-testid="gamescript_section" style={{ marginTop: spacing.md }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: spacing.sm }}>
+        <span style={{ ...typography.body, fontWeight: 600, color: colors.text }}>{t('team_edit_gamescript_title')}</span>
+        {steps.length > 0 && (
+          <button
+            data-testid="gamescript_clear_btn"
+            onClick={() => apply([])}
+            style={chipBtnStyle(colors.error)}
+          >
+            {t('team_edit_gamescript_clear')}
+          </button>
+        )}
+      </div>
+      <div style={{ ...typography.caption, color: colors.textSecondary, marginBottom: spacing.sm }}>
+        {t('team_edit_gamescript_desc')}
+      </div>
+
+      {steps.map((step, i) => {
+        const goalKnown = !!vocab?.goals.some((g) => g.id === step.goal);
+        const memberKey = step.member ? JSON.stringify({ family_id: step.member.family_id, form_id: step.member.form_id }) : '';
+        const memberKnown = !step.member || memberOptions.some((o) => o.key === memberKey);
+        return (
+          <div
+            key={i}
+            data-testid={`gamescript_step_${i}`}
+            style={{
+              border: `1px solid ${colors.border}`,
+              borderRadius: borderRadius.md,
+              padding: spacing.sm,
+              marginBottom: spacing.sm,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: spacing.sm,
+            }}
+          >
+            <div style={rowStyle}>
+              <span style={{ ...typography.caption, color: colors.textSecondary, minWidth: 44 }}>
+                {t('team_edit_gamescript_step', { index: i + 1 })}
+              </span>
+              <select
+                data-testid={`gamescript_goal_${i}`}
+                value={step.goal}
+                onChange={(e) => mutateStep(i, { goal: e.target.value })}
+                style={selectStyle}
+                aria-label={t('team_edit_gamescript_goal_label')}
+              >
+                {!goalKnown && <option value={step.goal}>{t('team_edit_gamescript_goal_unknown')}</option>}
+                {(vocab?.goals ?? []).map((g) => (
+                  <option key={g.id} value={g.id}>{g.name}</option>
+                ))}
+              </select>
+              <select
+                data-testid={`gamescript_member_${i}`}
+                value={memberKnown ? memberKey : '__missing__'}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  if (v === '') mutateStep(i, { member: null });
+                  else if (v === '__missing__') return; // 保留原值（成员缺失仅可删除/改选）
+                  else {
+                    const o = memberOptions.find((x) => x.key === v);
+                    if (o) mutateStep(i, { member: o.member });
+                  }
+                }}
+                style={selectStyle}
+                aria-label={t('team_edit_gamescript_member_label')}
+              >
+                <option value="">{t('team_edit_gamescript_member_none')}</option>
+                {!memberKnown && step.member && (
+                  <option value="__missing__">{t('team_edit_gamescript_member_missing')}</option>
+                )}
+                {memberOptions.map((o) => (
+                  <option key={o.key} value={o.key}>{o.label}</option>
+                ))}
+              </select>
+              <span style={{ flex: 1 }} />
+              <button aria-label={t('team_edit_gamescript_move_up')} disabled={i === 0} onClick={() => moveStep(i, -1)} style={chipBtnStyle(colors.textSecondary)}>↑</button>
+              <button aria-label={t('team_edit_gamescript_move_down')} disabled={i === steps.length - 1} onClick={() => moveStep(i, 1)} style={chipBtnStyle(colors.textSecondary)}>↓</button>
+              <button aria-label={t('team_edit_gamescript_remove')} onClick={() => removeStep(i)} style={chipBtnStyle(colors.error)}>×</button>
+            </div>
+
+            <div style={rowStyle}>
+              <span style={{ ...typography.caption, color: colors.textSecondary }}>{t('team_edit_gamescript_actions_label')}</span>
+              {step.actions.map((a, j) => {
+                const label =
+                  a.type === 'switch_in'
+                    ? t('team_edit_gamescript_action_switch')
+                    : a.type === 'item'
+                      ? `${t('team_edit_gamescript_action_item')}·${String(a.ref)}`
+                      : `${t('team_edit_gamescript_action_skill')}·${skills?.find((s) => s.ref === a.ref)?.name ?? String(a.ref)}`;
+                const bad = a.type === 'skill' && !isLegalSkillRef(a.ref);
+                return (
+                  <span
+                    key={j}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 4,
+                      padding: '2px 8px',
+                      borderRadius: borderRadius.sm,
+                      fontSize: 12,
+                      color: bad ? colors.error : colors.text,
+                      border: `1px solid ${bad ? colors.error : colors.border}`,
+                    }}
+                  >
+                    {label}
+                    <button
+                      aria-label={`${t('team_edit_gamescript_action_remove')} ${j + 1}`}
+                      onClick={() => mutateStep(i, { actions: step.actions.filter((_, k) => k !== j) })}
+                      style={{ border: 'none', background: 'transparent', color: colors.textSecondary, cursor: 'pointer', padding: 0 }}
+                    >
+                      ×
+                    </button>
+                  </span>
+                );
+              })}
+              {skillPicking === i ? (
+                <select
+                  autoFocus
+                  value=""
+                  onChange={(e) => {
+                    const ref = Number(e.target.value);
+                    setSkillPicking(null);
+                    if (Number.isFinite(ref) && ref > 0) addAction(i, { type: 'skill', ref });
+                  }}
+                  onBlur={() => setSkillPicking(null)}
+                  style={selectStyle}
+                >
+                  <option value="">{t('team_edit_gamescript_skill_pick')}</option>
+                  {(skills ?? []).map((s) => (
+                    <option key={s.ref} value={s.ref}>{s.name}</option>
+                  ))}
+                </select>
+              ) : (
+                <button data-testid={`gamescript_add_skill_${i}`} onClick={() => setSkillPicking(i)} style={chipBtnStyle(colors.primary)}>
+                  {t('team_edit_gamescript_action_add_skill')}
+                </button>
+              )}
+              {GAMESCRIPT_ITEM_WHITELIST.map((item) => (
+                <button
+                  key={item}
+                  data-testid={`gamescript_add_item_${i}`}
+                  onClick={() => addAction(i, { type: 'item', ref: item })}
+                  style={chipBtnStyle(colors.primary)}
+                >
+                  + {item}
+                </button>
+              ))}
+              <button
+                data-testid={`gamescript_add_switch_${i}`}
+                onClick={() => addAction(i, { type: 'switch_in' })}
+                style={chipBtnStyle(colors.primary)}
+              >
+                {t('team_edit_gamescript_action_add_switch')}
+              </button>
+            </div>
+
+            <input
+              data-testid={`gamescript_note_${i}`}
+              value={step.note ?? ''}
+              maxLength={GAMESCRIPT_MAX_NOTE}
+              placeholder={t('team_edit_gamescript_note_placeholder')}
+              onChange={(e) => mutateStep(i, { note: e.target.value === '' ? null : e.target.value })}
+              style={{
+                ...selectStyle,
+                width: '100%',
+                maxWidth: 'none',
+                boxSizing: 'border-box',
+              }}
+            />
+          </div>
+        );
+      })}
+
+      {error && (
+        <div data-testid="gamescript_errors" style={{ ...typography.caption, color: colors.error, marginBottom: spacing.sm }}>
+          {t('team_edit_gamescript_invalid')}
+          <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>
+            {error.map((e, i) => (
+              <li key={i}>{e}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <button
+        data-testid="gamescript_add_step"
+        disabled={!vocab || vocab.goals.length === 0 || steps.length >= GAMESCRIPT_MAX_STEPS}
+        onClick={() => apply([...steps, newGamescriptStep(vocab?.goals[0]?.id ?? '')])}
+        style={chipBtnStyle(colors.primary)}
+      >
+        {steps.length === 0 ? t('team_edit_gamescript_add_first') : t('team_edit_gamescript_add_step')}
+      </button>
+      {vocab && vocab.version === null && (
+        <span style={{ ...typography.caption, color: colors.textSecondary, marginLeft: spacing.sm }}>
+          {t('team_edit_gamescript_vocab_missing')}
+        </span>
+      )}
+    </div>
+  );
+}

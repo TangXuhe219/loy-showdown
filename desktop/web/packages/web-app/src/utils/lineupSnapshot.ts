@@ -52,6 +52,11 @@ export interface LineupSnapshot {
   members: LineupSnapshotMember[];
   /** 2026-10-27：随机槽（按 slot_index 落位）。 */
   random_slots?: Array<{ slot_index: number; random_type: string | null }>;
+  /**
+   * ADR-464 S2：队伍剧本（`team_gamescript/v1`）**原样透传**（解析/降级归渲染层
+   * `data/teamGamescript.ts::parseTeamGamescript`，S3 广场详情消费）；缺失 = 无剧本区。
+   */
+  game_script?: unknown;
 }
 
 /** 六维中文键 → 展示标签（与 IV 加点项一致；hp 中文正名 =「生命」，用户口径 2026-10-27，禁止写「体力」）。 */
@@ -68,9 +73,11 @@ export const STAT_LABELS: Record<string, string> = {
 export function parseLineupSnapshot(json: string | null | undefined): LineupSnapshot {
   if (!json) return { members: [] };
   try {
-    const parsed = JSON.parse(json) as { members?: unknown[]; random_slots?: unknown[] };
+    const parsed = JSON.parse(json) as { members?: unknown[]; random_slots?: unknown[]; game_script?: unknown };
     if (!Array.isArray(parsed?.members)) return { members: [] };
     return {
+      // ADR-464 S2：原样透传（渲染层解析降级；禁在此重整形/丢弃——通道保真）。
+      game_script: parsed.game_script ?? undefined,
       random_slots: Array.isArray(parsed.random_slots)
         ? parsed.random_slots.flatMap((r) => {
             if (typeof r !== 'object' || r === null) return [];
