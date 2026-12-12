@@ -23,6 +23,11 @@ import sqlite3
 
 SEED = 'assets/seed_data/seed_rust.db'
 
+# 占位特性（游戏未揭示）：只存在于 pet_forms.trait_name，**禁止插入 traits 表**——
+# 特性评级目录/每日题库按 traits + pet_forms 联合构建，插进去会让「？？？」成为
+# 可评特性并进每日题（2026-12-12 涟漪白发路路同步时发现；评级目录无此行时读侧自然过滤）。
+PLACEHOLDER_TRAIT_NAMES = {'？？？'}
+
 
 def clean_desc(s: str) -> str:
     s = re.sub(r'<desc_id=\d+>|</>', '', s or '')
@@ -79,7 +84,16 @@ def main():
     seed = sqlite3.connect(args.seed)
 
     have_traits = {r[0] for r in auth.execute('SELECT name FROM traits')}
-    new_traits = [r for n, r in pick_traits(seed).items() if n not in have_traits]
+    picked_all = pick_traits(seed)
+    # 占位特性不进 traits（见 PLACEHOLDER_TRAIT_NAMES 注释）；pet_forms 的 trait_name 照常同步
+    #（prod 既有行本就带 '？？？' 且无 traits 行，评级读侧按 traits 主表过滤）。
+    new_traits = [
+        r for n, r in picked_all.items()
+        if n not in have_traits and n not in PLACEHOLDER_TRAIT_NAMES
+    ]
+    skipped_placeholders = [n for n in picked_all if n in PLACEHOLDER_TRAIT_NAMES and n not in have_traits]
+    if skipped_placeholders:
+        print(f'占位特性（跳过不入 traits）：{skipped_placeholders}')
     print(f'traits: 生产 {len(have_traits)}，新增 {len(new_traits)}')
     for r in new_traits:
         print('  +', r[1])

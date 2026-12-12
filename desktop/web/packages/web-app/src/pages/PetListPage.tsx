@@ -50,7 +50,9 @@ import { filterItemsWithAlias, normalizeTermList, suggestNames } from '../core/s
 import { aliasesForPet, reportSearchMiss, subscribePetAliases } from '../data/petAliasStore';
 import { stripTermMarkup } from '../data/termGlossary';
 import { loadPetDimensionScores, compositeScoreOf, compositeTierOf, getCompositeWeights, type PetDimensionScores } from '../data/petDimensionScores';
-import { fetchTraitRatings } from '../api/traitQuiz';
+import { fetchTraitRatings, type TraitRateResult, type TraitRatingsList, type TraitTierLabel } from '../api/traitQuiz';
+import { useAuthStore } from '../stores/authStore';
+import { TraitCardRate } from '../components/trait/TraitCardRate';
 import { effectiveStatsProfile, type EffectiveStatsProfileKey } from '../core/teamAnalysis';
 import { PetSpriteImage } from '../components/PetSpriteImage';
 import { PetAliasCalibration } from '../components/PetAliasCalibration';
@@ -377,18 +379,29 @@ function loadPetListPrefs(): PetListPrefs {
   }
 }
 
+/** 卡片特性行评级入口的父层供给（未登录 / 列表降级态 = undefined → 不渲染入口） */
+interface TraitRateSlot {
+  myTier: number | null;
+  labels: TraitTierLabel[];
+  onChanged: (result: TraitRateResult) => void;
+}
+
 /** 单个精灵卡片（对齐 Flutter _PetCard：立绘横幅高 90 + #编号 + 名称 + 紧凑属性图标）
  *
  * 立绘右上角**不使用率排名角标**：2026-10-16 用户拍板移除（该信息有专门呈现位置——
- * 「工具-数据」使用率表 / 「对局分析」页），勿按 Flutter 对齐清单 D8 补回。 */
+ * 「工具-数据」使用率表 / 「对局分析」页），勿按 Flutter 对齐清单 D8 补回。
+ * 2026-12-12 增特性行 + 卡片评级入口（用户拍板「精灵特性旁边评价这个特性」）。 */
 function PetCard({
   family,
   sortValue,
+  traitRate,
   onClick,
 }: {
   family: PetFamily;
   /** 排序数值角标（仅数值排序时显示，对齐 Flutter sortValueLabel） */
   sortValue?: string;
+  /** 卡片特性行评级入口（登录 + 全量列表就绪才有；未登录/降级 = undefined） */
+  traitRate?: TraitRateSlot;
   onClick: () => void;
 }) {
   const form = family.mainForm;
@@ -472,6 +485,28 @@ function PetCard({
         <TypeDot type={form.primaryType} />
         {secondary && <TypeDot type={secondary} />}
       </div>
+      {/* 特性行 + 卡片评级入口（2026-12-12 用户拍板；仅主形态特性，未登录/降级态无入口） */}
+      {form.trait && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginTop: 2, width: '100%', minWidth: 0 }}>
+          <TraitIcon iconUrl={traitIconUrl(form.trait.iconId ?? null)} name={form.trait.name} size={12} />
+          <span
+            style={{
+              fontSize: cardGrid.badgeFontSize,
+              color: colors.textSecondary,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+              flex: 1,
+              minWidth: 0,
+            }}
+          >
+            {form.trait.name}
+          </span>
+          {traitRate && (
+            <TraitCardRate traitName={form.trait.name} myTier={traitRate.myTier} labels={traitRate.labels} onChanged={traitRate.onChanged} />
+          )}
+        </div>
+      )}
       {/* 右下角独行：排序数值（数值排序）替换编号（其他排序/默认显示编号）。
           改为普通文档流 + marginTop:auto，不再绝对定位，避免窄屏下与其他元素重叠 */}
       <div
@@ -520,10 +555,13 @@ function TypeDot({ type }: { type: string }) {
 function PetRow({
   family,
   sortValue,
+  traitRate,
   onClick,
 }: {
   family: PetFamily;
   sortValue?: string;
+  /** 卡片特性行评级入口（登录 + 全量列表就绪才有；未登录/降级 = undefined） */
+  traitRate?: TraitRateSlot;
   onClick: () => void;
 }) {
   const form = family.mainForm;
@@ -626,6 +664,29 @@ function PetRow({
             {form.formName}
           </div>
         ) : null}
+        {/* 特性行 + 卡片评级入口（2026-12-12 用户拍板；仅主形态特性，未登录/降级态无入口） */}
+        {form.trait && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginTop: 1, minWidth: 0 }}>
+            <TraitIcon iconUrl={traitIconUrl(form.trait.iconId ?? null)} name={form.trait.name} size={11} />
+            <span
+              style={{
+                fontSize: 10,
+                color: colors.textSecondary,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+                flex: 1,
+                minWidth: 0,
+                lineHeight: 1.3,
+              }}
+            >
+              {form.trait.name}
+            </span>
+            {traitRate && (
+              <TraitCardRate traitName={form.trait.name} myTier={traitRate.myTier} labels={traitRate.labels} onChanged={traitRate.onChanged} />
+            )}
+          </div>
+        )}
         <div style={{ display: 'flex', alignItems: 'center', gap: spacing.chip, marginTop: 1 }}>
           <TypeDot type={form.primaryType} />
           {secondary && <TypeDot type={secondary} />}
@@ -1108,35 +1169,71 @@ export default function PetListPage() {
   }, [loadAll]);
 
   // ── 评级排序上下文（ADR-111 二批）：公式五维本地产物（恒加载，本地 JSON 轻量）；
-  // 特性维聚合分走服务端全量列表（公开可读，consensus_score 不门控），仅当用户
-  // 选择特性维排序时懒加载一次；失败静默空 Map（该维排序全 -1 垫底，不阻塞）。
   const [ratingDims, setRatingDims] = useState<Map<string, PetDimensionScores> | null>(null);
-  const [traitScores, setTraitScores] = useState<Map<string, { score: number; confidence: string | null }> | null>(null);
   useEffect(() => {
     loadPetDimensionScores()
       .then(setRatingDims)
       .catch(() => setRatingDims(new Map()));
   }, []);
+  // 特性维聚合分走服务端全量列表（公开可读，consensus_score 不门控）：
+  // 登录后**恒拉一次**（图鉴卡片特性行评级入口需要全量 my_tier，2026-12-12 用户拍板
+  // 「精灵特性旁边评价这个特性」）；未登录保留旧懒加载口径（仅特性维/综合分排序时拉）。
+  // 失败置空列表哨兵（不无限重试；卡片入口随之隐藏 = 显式降级，L1-019）。
+  const loggedIn = useAuthStore((s) => s.account !== null);
+  const [traitRatings, setTraitRatings] = useState<TraitRatingsList | null>(null);
   useEffect(() => {
-    // 特性分懒加载：特性维排序与综合分排序（六维综合需特性社区分）共用一次拉取。
-    if ((sortMode !== 'ratingTrait' && sortMode !== 'ratingComposite') || traitScores !== null) return;
+    if (traitRatings !== null) return;
+    if (!loggedIn && sortMode !== 'ratingTrait' && sortMode !== 'ratingComposite') return;
     let cancelled = false;
     fetchTraitRatings()
       .then((list) => {
-        if (cancelled || !list) return;
-        const m = new Map<string, { score: number; confidence: string | null }>();
-        for (const row of list.ratings) {
-          if (row.consensus_score != null) {
-            m.set(row.trait_name, { score: row.consensus_score, confidence: row.confidence ?? null });
-          }
-        }
-        setTraitScores(m);
+        if (cancelled) return;
+        // null（未登录无 token / 网络失败）也落哨兵，防 effect 依赖不变时反复重拉
+        setTraitRatings(list ?? { tier_labels: [], ratings: [] });
       })
-      .catch(() => setTraitScores(new Map()));
+      .catch(() => {
+        if (!cancelled) setTraitRatings({ tier_labels: [], ratings: [] });
+      });
     return () => {
       cancelled = true;
     };
-  }, [sortMode, traitScores]);
+  }, [loggedIn, sortMode, traitRatings]);
+  const traitScores = useMemo(() => {
+    const m = new Map<string, { score: number; confidence: string | null }>();
+    for (const row of traitRatings?.ratings ?? []) {
+      if (row.consensus_score != null) {
+        m.set(row.trait_name, { score: row.consensus_score, confidence: row.confidence ?? null });
+      }
+    }
+    return m;
+  }, [traitRatings]);
+  /** 特性名 → 我的档位（卡片入口；已评/未评都进 Map，缺特性 = 无键 → 视为未评） */
+  const myTierByTrait = useMemo(() => {
+    const m = new Map<string, number | null>();
+    for (const row of traitRatings?.ratings ?? []) m.set(row.trait_name, row.my_tier);
+    return m;
+  }, [traitRatings]);
+  /** 卡片评价提交回写：只动对应行（my_tier / 票数 / 揭晓面），不重拉全量 */
+  const handleTraitRated = useCallback((result: TraitRateResult) => {
+    setTraitRatings((prev) =>
+      prev
+        ? {
+            ...prev,
+            ratings: prev.ratings.map((row) =>
+              row.trait_name === result.trait_name
+                ? {
+                    ...row,
+                    my_tier: result.my_tier,
+                    total_votes: result.total_votes,
+                    distribution: result.distribution ?? row.distribution,
+                    results_hidden: result.results_hidden ?? row.results_hidden,
+                  }
+                : row,
+            ),
+          }
+        : prev,
+    );
+  }, []);
   const ratingCtx = useMemo(
     () => ({ dims: ratingDims, traits: traitScores }),
     [ratingDims, traitScores],
@@ -1533,6 +1630,15 @@ export default function PetListPage() {
               key={f.id}
               family={f}
               sortValue={sortValueLabel(f, sortMode, t, ratingCtx) ?? undefined}
+              traitRate={
+                f.mainForm.trait && traitRatings
+                  ? {
+                      myTier: myTierByTrait.get(f.mainForm.trait.name) ?? null,
+                      labels: traitRatings.tier_labels,
+                      onChanged: handleTraitRated,
+                    }
+                  : undefined
+              }
               onClick={() => onPetTap(f)}
             />
           ))}
@@ -1549,6 +1655,15 @@ export default function PetListPage() {
               key={f.id}
               family={f}
               sortValue={sortValueLabel(f, sortMode, t, ratingCtx) ?? undefined}
+              traitRate={
+                f.mainForm.trait && traitRatings
+                  ? {
+                      myTier: myTierByTrait.get(f.mainForm.trait.name) ?? null,
+                      labels: traitRatings.tier_labels,
+                      onChanged: handleTraitRated,
+                    }
+                  : undefined
+              }
               onClick={() => onPetTap(f)}
             />
           ))}
