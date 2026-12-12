@@ -34,17 +34,17 @@ ok('冷启动 unknown', getViewMode() === 'unknown');
 
 // ── ② 纪元高水位：feed 先见纪元、漏斗后复位 ⇒ 证据不丢（ADR-221 时序设计 +
 //    2026-11-10 修正：pending 0x3bc 在复位时先转成本局证据、再抬基线）──
-noteEpochForViewMode(5);
+noteEpochForViewMode(5, 'starter');
 resetViewModeForNewBattle(); // 漏斗复位：pending 0x3bc 转成本局 saw0x3bc（证据不丢）
 ok('复位后 0x3bc 证据转化 ⇒ participate（基线抬到高水位，证据随局保留）', getViewMode() === 'participate');
-noteEpochForViewMode(6); // 新局 0x3bc ⇒ 纪元超基线
+noteEpochForViewMode(6, 'starter'); // 新局 0x3bc ⇒ 纪元超基线
 ok('纪元超基线 ⇒ participate（0x3bc 证据）', getViewMode() === 'participate');
 
 // ── ③ 复位后再见同纪元 ⇒ 不误判（高水位幂等）──
 resetViewModeForNewBattle(); // 消费 ② 的 pending 0x3bc
 resetViewModeForNewBattle(); // 干净新局（无 0x3bc 证据）
 ok('复位后同纪元 ⇒ unknown（不残留上局证据）', getViewMode() === 'unknown');
-noteEpochForViewMode(6); // 同值回报不上抬水位 ⇒ 不是证据
+noteEpochForViewMode(6, 'starter'); // 同值回报不上抬水位 ⇒ 不是证据
 ok('同纪元重报不产生证据', getViewMode() === 'unknown');
 
 // ── ④ 0x130b 兜底（捕获漏 0x3bc 的参战局：首次锁招即升）──
@@ -67,7 +67,7 @@ ok('spectate 下 0x130b 后到 ⇒ 升 participate', getViewMode() === 'particip
 applyViewModeOverride('spectate');
 ok('手动锁 spectate ⇒ 盖过 0x130b 证据', getViewMode() === 'spectate');
 ok('锁定态读面一致', getViewModeOverride() === 'spectate');
-noteEpochForViewMode(99);
+noteEpochForViewMode(99, 'starter');
 ok('锁定期间纪元证据不翻转', getViewMode() === 'spectate');
 applyViewModeOverride('auto');
 ok('auto 解除 ⇒ 回证据驱动（0x130b/纪元在）⇒ participate', getViewMode() === 'participate');
@@ -127,7 +127,20 @@ ok('复位清身份判定', getIdentityVerdict() === null && getViewMode() === '
 
 // ── ⑨ digest 可读（诊断面冒烟）──
 const d = viewModeEvidenceDigest();
-ok('digest 含模式与证据键', d.includes('mode=') && d.includes('epoch=') && d.includes('0x130b=') && d.includes('identity='));
+ok('digest 含模式与证据键', d.includes('mode=') && d.includes('partEpoch=') && d.includes('0x130b=') && d.includes('identity='));
+
+// ── ⑩ ADR-468 D1：fallback_1316 / turn_regression 抬边界纪元不记参证（观战不误判参战）──
+resetViewModeForNewBattle();
+noteEpochForViewMode(200, 'fallback_1316'); // 0x1316 兜底开局：边界纪元涨、参战水位不动
+noteRoundClosed();
+noteRoundClosed();
+ok('fallback 纪元上涨 ≠ 参战证据（仍 spectate）', getViewMode() === 'spectate');
+noteEpochForViewMode(201, 'turn_regression'); // 回合回归兜底：同不参证
+ok('turn_regression 纪元上涨 ≠ 参战证据', getViewMode() === 'spectate');
+noteEpochForViewMode(202, 'none'); // 旧壳无 epochSource：不记参证
+ok('未知来源不记参证', getViewMode() === 'spectate');
+noteEpochForViewMode(203, 'starter'); // 真 0x3bc（官方恢复/参战）⇒ 参战水位超基线
+ok('starter 来源仍记参证（水位派生保留）', getViewMode() === 'participate');
 
 console.log(fail === 0 ? `smoke_viewmode: ${pass} passed` : `smoke_viewmode: ${pass} passed, ${fail} FAILED`);
 if (fail > 0) process.exitCode = 1;

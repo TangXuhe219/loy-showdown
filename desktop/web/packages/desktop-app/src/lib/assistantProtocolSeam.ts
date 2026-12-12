@@ -27,6 +27,10 @@ export interface ProtocolFeedPayload {
     | 'lineup_whitelist'
     | 'turn_observation'
     | 'starter_lineup'
+    // ADR-468 D3（2026-12-12）：0x1316 兜底开局边界（官方移除 0x3bc 后）。本接缝不缓存
+    // （名单经 assistant_protocol_seed 轮询到达，0x1316 白名单载荷同帧在发）；消费方 =
+    // assistantAutoPoller 的边界漏斗 + 自动开局。
+    | 'fallback_starter'
     | 'pet_faint'
     | 'battle_settle'
     // ADR-225 AD-1（2026-10-29）：每局身份判定（锚点 × roster；二义时待角标裁决）。

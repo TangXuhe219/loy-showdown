@@ -61,7 +61,7 @@ test('① 正证粘滞：0x130b 命中后本局不降级（收束 / 身份判观
 
 test('①-2 正证粘滞：0x3bc（纪元自增）同样粘滞，并压过身份判定 spectate', () => {
   newBattle();
-  noteEpochForViewMode(nextEpoch());
+  noteEpochForViewMode(nextEpoch(), 'starter');
   assert.equal(getViewMode(), 'participate', '0x3bc ⇒ participate');
 
   noteRoundClosed();
@@ -91,7 +91,7 @@ test('②-2 迟到单向升格：0x3bc 迟到同样只升不降', () => {
   noteRoundClosed();
   assert.equal(getViewMode(), 'spectate');
 
-  noteEpochForViewMode(nextEpoch());
+  noteEpochForViewMode(nextEpoch(), 'starter');
   assert.equal(getViewMode(), 'participate', '迟到 0x3bc ⇒ 升 participate');
   noteRoundClosed();
   assert.equal(getViewMode(), 'participate');
@@ -104,7 +104,7 @@ test('②-3 迟到单向升格（复核缺例）：角标裁决先判 spectate�
 
   // 反序（0x3bc 迟到）：旧实现 identityVerdict 排在 0x3bc 之前 ⇒ 会一直停在 spectate，
   // AD-3 ① 要求正证压过身份判定 ⇒ 必须升格。
-  noteEpochForViewMode(nextEpoch());
+  noteEpochForViewMode(nextEpoch(), 'starter');
   assert.equal(getViewMode(), 'participate', '0x3bc 迟到 ⇒ 单向升格 participate');
 
   noteRoundClosed();

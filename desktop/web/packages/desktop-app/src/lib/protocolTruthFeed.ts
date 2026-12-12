@@ -9380,6 +9380,7 @@ async function poll(): Promise<void> {
         my?: string;
         enemy?: string;
         epoch?: number;
+        epochSource?: string;
         enemyHidden?: boolean;
       };
       // 2026-10-21（beta 实机「我方整局=上一局队伍、技能却正确」）：
@@ -9388,10 +9389,11 @@ async function poll(): Promise<void> {
       // 上一局，而技能面按本局簇号从协议池取 ⇒ 名字旧、技能新的错配。
       const epochNow = typeof obj.epoch === 'number' ? obj.epoch : 0;
       if (noteProtocolBattleEpoch(epochNow)) changed = true;
-      // ADR-221 D2：纪元上报给模式三态机（会话级高水位，幂等）——纪元超过本局基线
-      // = 本局 0x3bc 已发生 ⇒ 参战证据（观战局纪元不动：0x3bc 发射时机 = 首发界面
-      // 打开，观战者看不到该界面）。高水位设计防「漏斗复位吞证据」竞态，见模块头。
-      noteEpochForViewMode(epochNow);
+      // ADR-221 D2 + ADR-468 D1：纪元上报给模式三态机——**仅 `source==='starter'`（0x3bc）
+      // 抬参战水位/记参证**；fallback_1316 / turn_regression 的纪元上涨是显示会话边界，
+      // 不是参战证据（观战流同样下发 0x1316，ADR-433 雪崩防复发）。旧壳无 `epochSource`
+      // 字段 ⇒ 按 'none'（不记参证——诚实：旧壳也没有 0x3bc）。
+      noteEpochForViewMode(epochNow, typeof obj.epochSource === 'string' ? obj.epochSource : 'none');
       // 大师以下开局敌方不可见（0x3bc 敌 <6 只）⇒ 播种走「占位 + 逐只揭示」路径。
       enemyHiddenAtStart = obj.enemyHidden === true;
       const myRaw = parseSeedNames(obj.my);
