@@ -15,6 +15,7 @@
       onnxruntime.dll
       wasm/                        出包期 wasm 构建输入副本（*.wasm + 胶水 js），
                                    plan.py 的 wasm_provenance 以它为权威判源
+      models/                      出包期价值网权重副本（dist/models/*.onnx，三张网；ADR-469 D4）
       BUILD_INFO.json              commit / dirty / 版本 / wasm 哈希 + wasm_source
       SHA256SUMS.txt
       build.log
@@ -48,7 +49,12 @@ DEFAULT_ROOT = REPO.parent / "_loy_build"
 SAFE_REF = re.compile(r"^[A-Za-z0-9._/@{}^~:+-]+$")
 WASM_GATE = REPO / "tools/check_wasm_artifacts.py"
 HARDENING_GATE = REPO / "tools/check_wasm_hardening.py"
+# ADR-469 D4：出包资产闸（dist 逐项校验 wasm 胶水 + 三张价值网 ONNX）
+ASSET_GATE = REPO / "tools/check_web_assets.py"
+DIST_ROOT = "desktop/web/packages/desktop-app/dist"
 DIST_WASM = "desktop/web/packages/desktop-app/dist/wasm"
+DIST_MODELS = "desktop/web/packages/desktop-app/dist/models"
+ASSET_MANIFEST = "desktop/web/packages/desktop-app/public/ASSET_MANIFEST.lst"
 
 
 def gate_hardening(
@@ -145,6 +151,60 @@ def stage_wasm_inputs(wt: Path, artifact: Path) -> Path:
     n = copy_tree(src, artifact / "wasm")
     log(f"留档 wasm 构建输入：{DIST_WASM} → wasm/（{n} 文件）")
     return artifact / "wasm"
+
+
+def stage_model_inputs(wt: Path, artifact: Path) -> Path | None:
+    """把本次构建真正打包的 `dist/models/*.onnx` 留档到 `<artifact>/models/`（ADR-469 D4）。
+
+    与 `stage_wasm_inputs` 同口径：留的是**进包副本**（desktop-app 的 vite closeBundle 把
+    web-app/public/models 镜像进 dist/models），worktree 删除后仍能回答「包里是哪几张权重」。
+    缺 onnx 的硬失败已由出包资产闸（`gate_web_assets`）在构建前判死，这里缺目录只告警
+    （例如 --tree 复用一份没有 models 的旧 dist，不该二次判死）。
+    """
+    src = wt / DIST_MODELS
+    if not src.is_dir():
+        log(f"跳过 models 留档：worktree 无 {DIST_MODELS}")
+        return None
+    dst = artifact / "models"
+    dst.mkdir(parents=True, exist_ok=True)
+    n = 0
+    for p in sorted(src.glob("*.onnx")):
+        shutil.copy2(p, dst / p.name)
+        n += 1
+    log(f"留档价值网权重：{DIST_MODELS} → models/（{n} 个 onnx）")
+    return dst
+
+
+def gate_web_assets(wt: Path) -> None:
+    """ADR-469 D4：出包资产闸——dist 必须逐项含清单资产（wasm 胶水+二进制、三张 onnx）。
+
+    为什么必须硬失败：这些资产是运行时 fetch/import 的静态文件（不进打包图），缺任一项
+    **不报错**、只是军师 Worker 静默退化成纯 rollout（2026-12-12 实机 nets=cell:0/leaf:0，
+    吞吐 ≈22 模拟/s vs 判据 ≥1000）。产出「能跑但军师不增强」的假绿包比构建失败更贵。
+    清单取 **worktree 里那份**（属于被构建 commit，不吃主树 WIP）。
+    """
+    if not ASSET_GATE.is_file():
+        log("跳过出包资产闸（tools/check_web_assets.py 缺失）")
+        return
+    proc = subprocess.run(
+        [sys.executable, str(ASSET_GATE),
+         "--root", str(wt / DIST_ROOT),
+         "--manifest", str(wt / ASSET_MANIFEST)],
+        shell=False,
+    )
+    # 退出码口径（check_web_assets.py）：0=齐全；1=清单在而资产缺（硬失败）；
+    # 2=清单本身缺失——清单随本闸（ADR-469）入库，构建早于它的历史 ref 重建时
+    # 必然缺清单：这是「该 ref 年代无此闸」，响亮跳过而非判死（复核发现 2 的裁定：
+    # 豁免口子只认「清单文件不存在」，清单被删除属评审可见的 diff，不构成静默旁路）。
+    if proc.returncode == 2:
+        log(
+            "出包资产闸跳过：构建 ref 早于 ASSET_MANIFEST.lst 引入（清单缺失=年代性缺席，"
+            "非资产缺失；仅早于 ADR-469 的历史重建走此路径）"
+        )
+        return
+    if proc.returncode != 0:
+        raise SystemExit(f"出包资产闸失败（exit={proc.returncode}）：清单资产缺失，见上方输出")
+    log(f"出包资产闸通过：{ASSET_MANIFEST} @ {DIST_ROOT}")
 
 
 def verify_wasm_copy(artifact: Path) -> list[str]:
@@ -360,6 +420,10 @@ def main() -> int:
             # ADR-347：前端镜像后的 dist/wasm 必须保留加固结果与 canary
             gate_hardening(wt / "desktop/web/packages/desktop-app/dist/wasm", expect_commit=short)
 
+        # ADR-469 D4：pnpm build 完成 → 打 exe 之前，逐项校验运行时静态资产（wasm 胶水 +
+        # 三张价值网 ONNX）。放在 skip_frontend 之外：--skip-frontend 复用的 dist 同样要过闸。
+        gate_web_assets(wt)
+
         env = os.environ.copy()
         env["CARGO_TARGET_DIR"] = str(target_dir)
         if args.locked:
@@ -404,6 +468,8 @@ def main() -> int:
         shutil.copy2(exe, artifact / exe.name)
         # 出包期 wasm 构建输入留档（与包同批；判源见 stage_wasm_inputs 说明）
         wasm_copy = stage_wasm_inputs(wt, artifact)
+        # ADR-469 D4：价值网权重留档（同上口径；资产闸已保证 dist 三张网齐全）
+        models_copy = stage_model_inputs(wt, artifact)
         # raw exe 同目录资源：整个 assets + onnxruntime.dll（exe 按名加载同目录 dll）
         copy_tree(wt / "assets", artifact / "assets")
         onnx = wt / "assets/third_party/onnxruntime.dll"
@@ -453,6 +519,7 @@ def main() -> int:
                 f"target_dir={target_dir}",
                 f"exe={artifact / exe.name}",
                 f"wasm_copy={wasm_copy}（{n_wasm} 个 _bg.wasm，与 BUILD_INFO 一致；{gate_note}）",
+                f"models_copy={models_copy or '-'}（ADR-469 D4 价值网留档）",
                 f"lockfile={'updated' if lock_diff.strip() else 'unchanged'}",
                 "frontend=pnpm --filter @loyshowdown/desktop-app build",
                 "rust=cargo build --release --bin loy-showdown-desktop",

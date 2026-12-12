@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-12-08",
+  "updated": "2026-12-12",
   "note": "由 tools/guards/arch_dep_gate.py --update-baseline 生成；导出面只增不减（RM-ARCH-001）。有意新增导出后刷新；删除/改名导出需架构裁定。",
   "ffi": [
     "fn:acceptance_score_json",
@@ -303,6 +303,7 @@
     "fn:advisor_leaf_net_clear",
     "fn:advisor_leaf_net_load_bytes",
     "fn:advisor_leaf_net_loaded",
+    "fn:advisor_net_last_error",
     "fn:advisor_session_snapshot_export",
     "fn:battle_activate_evolution_power",
     "fn:battle_apply_protocol_truth",

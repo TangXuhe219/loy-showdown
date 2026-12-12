@@ -23,6 +23,8 @@
 import { getCachedWasmModule, loadWasmModule } from './loader';
 import type { LoadCallbacks } from './loader';
 import type { TruthOrigin } from '../lib/truthOrigin';
+import { assetUrl } from '../utils/assetPath';
+import { advisorNetUrl, opponentNetUrl } from './assetPaths';
 
 // ── WASM 导出函数签名（与 core/wasm/src/lib.rs 对齐） ──
 interface BattleWasmExports {
@@ -606,7 +608,8 @@ async function installBundledPrior(): Promise<void> {
     if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) return;
     const fn = requireWasm().install_prior_bundle;
     if (typeof fn !== 'function') return;
-    const url = `${import.meta.env.BASE_URL}data/prior.json`;
+    const url = assetUrl('data/prior.json');
+    if (!url) return;
     const res = await fetch(url, { cache: 'no-store' });
     if (!res.ok) return;
     const json = await res.text();
@@ -620,7 +623,7 @@ async function installBundledPrior(): Promise<void> {
 // ADR-179：对手价值网（student v2 value 头，3008 omniscient/类型占位口径）。
 // 仅对局 AI（side 1）MCTS 叶评估生效（对弈闸 p=0.0003 边）；玩家供建议/预测
 // 路径不挂（ADR-140 红线：全知网不进玩家侧）。加载幂等（进程内缓存 promise）。
-const OPPONENT_VALUE_NET_URL = `${import.meta.env.BASE_URL}models/value_net_v2_3008.onnx`;
+const OPPONENT_VALUE_NET_URL = opponentNetUrl();
 let opponentValueNetPromise: Promise<boolean> | null = null;
 
 /** 确保对手价值网已挂载（幂等；失败返回 false = AI 回退纯 rollout）。 */
@@ -653,8 +656,8 @@ export function isOpponentValueNetLoaded(): boolean {
 // ADR-179 A+B：军师两岗两网（`features_observed` 同源训练；红线合规）。
 // 格子岗 = post-action cell-net（治换人估值虚高）；叶岗 = decision-point student
 // （治随机 rollout 换人 artifact）。无网 = 各岗回退旧行为。
-const ADVISOR_CELL_NET_URL = `${import.meta.env.BASE_URL}models/value_net_v2_3008_observed_cell.onnx`;
-const ADVISOR_LEAF_NET_URL = `${import.meta.env.BASE_URL}models/value_net_v2_3008_observed.onnx`;
+const ADVISOR_CELL_NET_URL = advisorNetUrl('cell');
+const ADVISOR_LEAF_NET_URL = advisorNetUrl('leaf');
 let advisorCellNetPromise: Promise<boolean> | null = null;
 let advisorLeafNetPromise: Promise<boolean> | null = null;
 
