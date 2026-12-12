@@ -251,6 +251,10 @@ export function DexCommentSection({ targetType, targetId }: { targetType: string
 
   return (
     <div>
+      {/* 评论引导（2026-12-12 用户反馈：评论要给下游可复用的信息，不写空泛一句话） */}
+      <div style={{ fontSize: 12, color: colors.textSecondary, marginBottom: spacing.sm, lineHeight: 1.6 }}>
+        {t(targetType === 'pet' ? 'dex_comment_guidance_pet' : 'dex_comment_guidance_skill')}
+      </div>
       {/* 发评论输入框（对齐 Flutter 评论区输入） */}
       <div style={{ display: 'flex', gap: spacing.sm, marginBottom: spacing.md }}>
         <input

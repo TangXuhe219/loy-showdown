@@ -345,6 +345,18 @@ def _match_skill_id_space(files: Sequence[str]) -> str:
     return f"技能 id 数据/映射面 {len(hits)} 个文件" if hits else ""
 
 
+def _match_pet_derived(files: Sequence[str]) -> str:
+    """精灵种子变动 ⇒ 必须重算六维/技能分（ADR-249 D3 / ADR-111 SOP）。"""
+    watch = {
+        "assets/seed_data/pets.json",
+        "assets/seed_data/skills.json",
+        "assets/seed_data/seed.db",
+        "assets/seed_data/seed_rust.db",
+    }
+    hits = sorted({_posix(f) for f in files if _posix(f) in watch})
+    return f"精灵/技能种子 {len(hits)} 个文件" if hits else ""
+
+
 GATES: tuple[Gate, ...] = (
     Gate(
         name="check_secrets",
@@ -448,6 +460,15 @@ GATES: tuple[Gate, ...] = (
         all_args=("--check",),
         match=_match_skill_id_space,
         blocking_codes=(1,),
+    ),
+    Gate(
+        name="pet_derived_coverage",
+        title="精灵派生评分覆盖闸（ADR-249 D3：新形态/技能必须重算六维/技能分）",
+        script="tools/check_pet_derived_coverage.py",
+        staged_args=("--staged",),
+        all_args=(),
+        match=_match_pet_derived,
+        blocking_codes=(1, 2),
     ),
 )
 
