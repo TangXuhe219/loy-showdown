@@ -247,8 +247,16 @@ export class AdvisorLlmPipelineCore {
     }
 
     if (!this.point) {
-      if (obs.seq <= this.lastSeq) return; // 关闭后的迟到载荷
-      this.lastSeq = obs.seq;
+      if (obs.seq < this.lastSeq) return; // 关闭后的迟到载荷
+      if (obs.seq > this.lastSeq) this.lastSeq = obs.seq;
+      if (!known) {
+        // 首点身份也未解析：挂起等身份，不伪造一个匿名决策点。
+        this.pendingSeq = obs.seq;
+        this.pendingObservation = obs;
+        return;
+      }
+      this.pendingSeq = null;
+      this.pendingObservation = null;
       this.lastObservation = obs;
       this.openPoint(obs, identity, known);
       this.evaluate();

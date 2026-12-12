@@ -432,3 +432,19 @@ test('安装失败降态 DTO：available=false + pipeline_failed 原因可读', 
   assert.equal(dto.hasProfile, false);
   assert.deepEqual(dto.notice, { kind: 'pipeline_failed', detail: 'store import failed' });
 });
+
+test('首点身份滞后：空态不伪造匿名点，身份回来才开点并触发一次', async () => {
+  const h = makeHarness();
+  h.core.observe(obs({ seq: 1, turn: null, fingerprint: null, thinking: true, sufficiency: 'sufficient' }));
+  assert.equal(h.asks.length, 0, '身份未知不得发请求');
+  assert.equal(h.audits.length, 0, '不得为匿名点落行');
+  assert.equal(h.dtos.length, 0, '不得广播匿名点 DTO');
+
+  h.core.observe(obs({ seq: 1, turn: 1, fingerprint: 'fp1', sufficiency: 'sufficient' }));
+  await pump();
+  assert.equal(h.asks.length, 1);
+  h.asks[0].resolve({ rawOutput: 'ok' });
+  await pump();
+  assert.equal(h.audits.length, 1);
+  assert.match(h.audits[0], /outcome=ran/);
+});
