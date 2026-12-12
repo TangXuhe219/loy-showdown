@@ -14,12 +14,23 @@
  * - **与页无关**：容器在主窗常驻，不依赖浮窗挂在哪个 tab；浮窗页只是 DTO 的消费者。
  * - **档案预载**：显示会话开启 / 首个决策点 opened（先到）时调一次 `loadProfiles()`；
  *   并发去重，会话结束复位（下一局可重试）。
- * - **触发**：讲解档在引擎建议首次达到 `sufficient` / `converged` 时自动发一次；本批
- *   深度档**仅手动**（浮窗按钮 → `EV_OVERLAY_USER_ACTION` 的 `advisorLlmManual`），
- *   D5.4 自动深度第二意见留给下一批（PR 描述显式登记）。
+ * - **触发**：讲解档在引擎建议首次达到 `sufficient` / `converged` 时自动发一次；深度档
+ *   （ADR-460 D5.4）在**点开启快照 mode=deep + 档案可用 + 生命周期内见过 state=ok +
+ *   卡片可见 + 身份已解析**时自动发一次第二意见（不等 sufficient；事实层 = 合法集 +
+ *   静态伤害预览 + 击杀线），`trigger=auto`；浮窗按钮手动 `trigger=manual`。
+ * - **auto / manual 并存取舍（本批取保守解）**：沿用「每个决策点只落一行审计」与单一
+ *   requestState 结构 ⇒ 实现为 **auto ≤ 1，且 manual 仅在 auto 从未发起时可发**；
+ *   auto 在飞时点手动 = 撞在飞拒绝（不双发）；auto 已完成后手动不再发第二次。
+ *   （issue #156 允许「auto 后 manual 再发」，与「每点恰一行」冲突；取每点一行，
+ *   取舍已写入 PR 说明。）
  * - **每决策点至多一次云端请求**：自动 / 手动共用同一「已请求」位；在飞请求遇决策点
  *   作废（superseded / closed / 会话结束）即 `AbortController.abort()` 并留痕
  *   `decision_superseded`；结果回包带请求令牌，令牌过期即丢弃（不写 DTO）。
+ * - **偏好对观测（ADR-460 D6）**：下一回合收束先缓存 my 侧动作 `user_actual`，决策点
+ *   关闭 / 会话结束时组装 `preference_pairs.jsonl` 行（engine_pick / llm_pick /
+ *   user_actual + 两条 agree）——等深度意见真正 ran 后 `llm_pick` 才定稿，避免与
+ *   llm-audit 不一致；解析不出 `/ 对局结束仍未到 ⇒ 整行丢弃（不留半行）。行组装纯逻辑，
+ *   落盘经 Rust `append_preference_pair`（见 `advisorPreferencePairs.ts`）。
  * - **状态门**：纯本地档、无档案、卡片收起、`advice.state !== 'ok'` 均不发请求；
  *   判定顺序复用 `advisorExplainGate.autoExplainDecision`（纯本地最先）与
  *   `advisorLlmAudit.classifyLlmDecision` 的静态闭集（card_hidden > mode_local >
@@ -37,6 +48,12 @@
 
 import { formatLlmAuditLine, type LlmAuditReason } from './advisorLlmAudit';
 import { autoExplainDecision } from './advisorExplainGate';
+import {
+  buildPreferencePairRowFromUserActual,
+  resolveUserActual,
+  type PreferencePairActionRow,
+  type PreferencePairRow,
+} from './advisorPreferencePairs';
 import type { AdvisorMode } from '@web/core/advisorMode';
 import type {
   AdvisorExplainCorpus,
@@ -99,7 +116,13 @@ export interface AdvisorLlmObservation {
   state: 'ok' | 'unavailable';
   thinking: boolean;
   enemyNames: string[];
+  /**
+   * 引擎建议首选，**优先 action_id 词法**（`advice.bestActionId`，如 `use_skill:0`；
+   * 旧载荷缺 id 时回落展示名 `advice.bestAction`）。深度校验 / 偏好对比较都按此口径。
+   */
   enginePick: string | null;
+  /** 本决策点建议的「展示名 → action_id」表（`advice.actionIds`；偏好对回填 user_actual 用）。 */
+  actionIds: Record<string, string>;
 }
 
 export interface AdvisorLlmProfile {
@@ -151,10 +174,26 @@ export interface AdvisorLlmCoreDeps {
     handlers: AdvisorLlmAskHandlers,
     signal: AbortSignal,
   ): Promise<AdvisorLlmAskResult | null>;
-  validateDeep(rawOutput: string, enginePick: string | null, includeEnginePrior: boolean): void;
+  /**
+   * 深度档校验（复用既有 wasm `deep_decision_validate` 单点比较）。
+   * 返回 `llm_pick`（LLM 选择合法时非 null；回落 / 解析失败为 null）。
+   * [notifyVerdict] = 是否回推浮窗裁定文案并落既有偏好双轨（手动 = true，auto 第二意见 = false）。
+   */
+  validateDeep(
+    rawOutput: string,
+    enginePick: string | null,
+    includeEnginePrior: boolean,
+    notifyVerdict: boolean,
+  ): { llmPick: string | null } | null;
   emitAudit(body: string): void;
   broadcast(dto: AdvisorLlmDto): void;
   createAbortController(): AdvisorLlmAbortController;
+  /** 当前协议回合号（决策点开启时快照；偏好对按「下一回合收束」配对）。 */
+  readProtocolRound(): number | null;
+  /** 当前显示会话标识（偏好对行 `session` 字段）。 */
+  readSessionId(): string;
+  /** 追加一行偏好对（runtime 走 Rust `append_preference_pair`；纯核心测试收集之）。 */
+  appendPreferencePair(row: PreferencePairRow): void;
 }
 
 interface PointIdentity {
@@ -183,6 +222,44 @@ interface PointState {
   enemyNames: string[];
   lastState: 'ok' | 'unavailable';
   lastSufficiency: AdvisorLlmSufficiency;
+  /** 展示名 → action_id（偏好对 user_actual 回填；跟随最新建议刷新）。 */
+  actionIds: Record<string, string>;
+  /** 本点深度意见的 LLM 选择（仅 deep ran 时有值；explain / 未跑 = null）。 */
+  llmPick: string | null;
+  /** auto 深度是否已发起过（每点至多一次；manual 走既有每点一次位）。 */
+  autoAttempted: boolean;
+  /** 点开启时的协议回合号（下一回合收束 = decisionRound + 1）。 */
+  decisionRound: number | null;
+  /** 下一回合收束解析出的 my 侧动作（null = 尚未到 / 解析不出；点关闭时落行）。 */
+  userActual: string | null;
+  /** 已消费的收束回合号（同一回合重复收束不覆盖 userActual）。 */
+  userActualRound: number | null;
+  /** 偏好对是否已离开本点（已落行或已进 pending；防重复落行）。 */
+  pairCaptured: boolean;
+}
+
+/** 已关闭但尚未等到下一回合收束的偏好对（`user_actual` 待回填）。 */
+interface PendingPreferencePair {
+  ts: number;
+  session: string;
+  seq: number;
+  turn: number | null;
+  fp: string | null;
+  mode: AdvisorMode;
+  enginePick: string;
+  llmPick: string | null;
+  sufficiency: AdvisorLlmSufficiency;
+  actionIds: Record<string, string>;
+  decisionRound: number | null;
+  userActual: string | null;
+}
+
+/** 协议真值链「回合收束」事件（偏好对回填 user_actual 的唯一输入；非视觉）。 */
+export interface AdvisorLlmRoundClose {
+  /** 收束后的协议回合号（actions 属于上一回合）。 */
+  round: number;
+  /** 本回合收束动作行（my 侧；结构化字段，不做日志字符串反解）。 */
+  my: PreferencePairActionRow[];
 }
 
 /** `sufficient` / `converged` 都算「引擎进度已够发讲解」；`insufficient` / null 等。 */
@@ -212,6 +289,8 @@ export class AdvisorLlmPipelineCore {
   private lastSeq = 0;
   private point: PointState | null = null;
   private lastObservation: AdvisorLlmObservation | null = null;
+  /** 已关闭、等待下一回合收束回填 `user_actual` 的偏好对（FIFO；对局结束清空丢弃）。 */
+  private pendingPairs: PendingPreferencePair[] = [];
   /** 新决策点事件（seq 已前进）但建议载荷身份仍未知：挂起等身份解析，不折叠/不中止。 */
   private pendingSeqs: number[] = [];
   private pendingObservation: AdvisorLlmObservation | null = null;
@@ -379,6 +458,7 @@ export class AdvisorLlmPipelineCore {
     if (!point) {
       // 只有挂起中的未解析点（新 seq 身份迟迟不来）也要补一行，避免该点 0 行。
       this.emitPendingAudit();
+      this.pendingPairs = [];
       this.resetDto();
       this.broadcast();
       return;
@@ -392,8 +472,12 @@ export class AdvisorLlmPipelineCore {
       const skip = this.skipReasonFor(point);
       this.emitDecisionAudit(point, 'skipped', skip.reason, skip.detail);
     }
+    // 收束已到（user_actual 已有）⇒ 先落行；未到则在下面随 pending 一起丢弃。
+    this.enqueuePreferencePair(point);
     // 当前点之外若还有「新 seq 身份未解析」的挂起点，close 时 best-effort 补行。
     this.emitPendingAudit();
+    // 对局 / 显示会话结束：不再有「下一回合收束」，未回填的偏好对整行丢弃（不留半行）。
+    this.pendingPairs = [];
     this.point = null;
     this.lastObservation = null;
     this.lastSeq = 0;
@@ -406,6 +490,46 @@ export class AdvisorLlmPipelineCore {
     if (this.closed) return;
     this.close('dispose');
     this.closed = true;
+  }
+
+  /**
+   * 下一回合收束（协议真值链）：把 my 侧动作回填到本回合对应的决策点。
+   *
+   * 配对口径：决策点开启时快照的协议回合号 `decisionRound`，动作属于**下一回合**收束
+   * （`round === decisionRound + 1`）。回填只缓存 `userActual`，**行在点关闭时才落**
+   * （等深度意见真正 ran 后 `llm_pick` 才定稿，避免与 llm-audit 不一致）。
+   * 已关闭点的 pending 兜底：收束到达时解析成功即落行，否则整行丢弃。
+   */
+  noteRoundClosed(info: AdvisorLlmRoundClose): void {
+    if (this.closed) return;
+    const round = info.round;
+    if (!Number.isFinite(round) || round <= 0) return;
+
+    // 过期 pending：错过「下一回合」窗口的点不再回填（不猜、不留半行）。
+    this.pendingPairs = this.pendingPairs.filter(
+      (pair) => pair.decisionRound == null || round <= pair.decisionRound + 1,
+    );
+
+    // 当前点优先：收束动作属于**最新**决策点；被 supersede 的旧点动作从未发生，
+    // 不能被同一收束误配（pending 仅作无当前点时的兜底）。
+    const point = this.point;
+    if (
+      point &&
+      point.userActualRound == null &&
+      (point.decisionRound == null || point.decisionRound + 1 === round)
+    ) {
+      point.userActual = resolveUserActual(info.my, point.actionIds);
+      point.userActualRound = round;
+      return;
+    }
+
+    const pendingIndex = this.pendingPairs.findIndex(
+      (pair) => pair.decisionRound == null || pair.decisionRound + 1 === round,
+    );
+    if (pendingIndex < 0) return;
+    const [pair] = this.pendingPairs.splice(pendingIndex, 1);
+    pair.userActual = resolveUserActual(info.my, pair.actionIds);
+    this.appendPreferencePair(pair);
   }
 
   /** 当前 DTO（浮窗挂载握手时补发）。 */
@@ -460,6 +584,13 @@ export class AdvisorLlmPipelineCore {
       enemyNames: obs.enemyNames,
       lastState: obs.state,
       lastSufficiency: obs.sufficiency,
+      actionIds: obs.actionIds,
+      llmPick: null,
+      autoAttempted: false,
+      decisionRound: this.deps.readProtocolRound(),
+      userActual: null,
+      userActualRound: null,
+      pairCaptured: false,
     };
     this.phase = 'idle';
     this.text = '';
@@ -481,6 +612,7 @@ export class AdvisorLlmPipelineCore {
     point.lastSufficiency = obs.sufficiency;
     point.enginePick = obs.enginePick;
     point.enemyNames = obs.enemyNames;
+    point.actionIds = obs.actionIds;
     point.sawStateOk = point.sawStateOk || obs.state === 'ok';
     point.sawSufficient = point.sawSufficient || isSufficientSignal(obs.sufficiency);
     point.sawVisible = point.sawVisible || this.deps.readCardVisible();
@@ -498,11 +630,78 @@ export class AdvisorLlmPipelineCore {
         const skip = this.skipReasonFor(old);
         this.emitDecisionAudit(old, 'skipped', skip.reason, skip.detail);
       }
+      // 旧点作废但本回合可能尚未收束：进 pending 等下一回合回填 user_actual。
+      this.enqueuePreferencePair(old);
     }
     this.openPoint(obs, identity, known);
   }
 
-  /** 自动触发判定（讲解档 sufficient；深度档本批仅手动）。 */
+  // ── 偏好对（ADR-460 D6）────────────────────────────────────────────────
+
+  /**
+   * 点 → 待落偏好对。`engine_pick` 缺失（无建议首选）时整点不产行（无对照基准）。
+   * 只做快照，不落盘——落盘在点关闭时（[`enqueuePreferencePair`]）执行。
+   */
+  private capturePreferencePair(point: PointState): PendingPreferencePair | null {
+    if (point.pairCaptured) return null;
+    point.pairCaptured = true;
+    const enginePick = (point.enginePick ?? '').trim();
+    if (!enginePick) return null;
+    return {
+      ts: this.deps.nowMs(),
+      session: this.deps.readSessionId(),
+      seq: point.seq,
+      turn: point.identity.turn,
+      fp: point.identity.fingerprint,
+      mode: point.mode ?? point.openMode,
+      enginePick,
+      llmPick: point.llmPick,
+      sufficiency: point.lastSufficiency,
+      actionIds: point.actionIds,
+      decisionRound: point.decisionRound,
+      userActual: point.userActual,
+    };
+  }
+
+  /** 点已关闭：有 user_actual 直接落行；没有则进 pending 等收束（无收束则会话结束时丢弃）。 */
+  private enqueuePreferencePair(point: PointState): void {
+    const pair = this.capturePreferencePair(point);
+    if (!pair) return;
+    if (pair.userActual) {
+      this.appendPreferencePair(pair);
+      return;
+    }
+    this.pendingPairs.push(pair);
+    // 正常每点只在下一收束配一次；上限仅防异常会话无限堆积（超出丢最旧，L1-019 不猜）。
+    if (this.pendingPairs.length > 4) this.pendingPairs.shift();
+  }
+
+  /** 组装 + 落盘；`user_actual` 解析不出 ⇒ 整行丢弃（不留半行，issue #156 D6）。 */
+  private appendPreferencePair(pair: PendingPreferencePair): void {
+    const row = buildPreferencePairRowFromUserActual(
+      {
+        ts: pair.ts,
+        session: pair.session,
+        seq: pair.seq,
+        turn: pair.turn,
+        fp: pair.fp,
+        mode: pair.mode,
+        enginePick: pair.enginePick,
+        llmPick: pair.llmPick,
+        sufficiency: pair.sufficiency,
+        actionIds: pair.actionIds,
+      },
+      pair.userActual,
+    );
+    if (!row) return;
+    try {
+      this.deps.appendPreferencePair(row);
+    } catch {
+      /* 观测旁路：落盘失败不阻断管线（runtime 侧另有 diag 留痕） */
+    }
+  }
+
+  /** 自动触发判定（讲解档 sufficient；深度档 ADR-460 D5.4 自动第二意见）。 */
   private evaluate(): void {
     const point = this.point;
     const obs = this.lastObservation;
@@ -510,10 +709,29 @@ export class AdvisorLlmPipelineCore {
     if (point.requestState !== 'none' || point.auditEmitted) return;
     if (!point.identityKnown) return;
 
-    const mode = this.deps.readMode();
-    const decision = autoExplainDecision(mode, true);
-    if (decision === 'mode_local') return;
-    if (mode === 'deep') return; // 本批深度档仅手动（D5.4 自动第二意见下一批）
+    const currentMode = this.deps.readMode();
+    const decision = autoExplainDecision(currentMode, true);
+    if (decision === 'mode_local') return; // 纯本地档零网络（含 auto 深度）
+
+    // D5.4：点开启快照 mode=deep ⇒ 身份解析后自动发一次第二意见，**不等 sufficient**
+    //（事实层 = 合法集 + 静态伤害预览 + 击杀线）。条件沿用 skipReasonFor 的静态判定序：
+    // 卡片可见 / 档案可用 / 生命周期见过 state=ok；`autoAttempted` 保证每点恰一次。
+    if (point.openMode === 'deep') {
+      if (point.autoAttempted) return;
+      const profile = this.deps.readProfile();
+      if (!profile.hasProfile) {
+        this.deps.ensureProfiles(false);
+        return;
+      }
+      if (!this.deps.readCardVisible()) return;
+      if (!point.sawStateOk) return;
+      point.autoAttempted = true; // 每点至多一次（建流失败也不重试）
+      this.startRequest(point, 'deep', 'auto', false);
+      return;
+    }
+
+    // 讲解档：当前仍为 explain 才自动跑（点开启 deep 已走上方；中途切 deep 不跑讲解）。
+    if (currentMode !== 'explain') return;
 
     const profile = this.deps.readProfile();
     if (!profile.hasProfile) {
@@ -599,14 +817,22 @@ export class AdvisorLlmPipelineCore {
       }
       if (!this.isCurrent(token)) return; // 决策点已变 / 已关闭：结果丢弃（不留痕第二行）
       if (result) {
-        this.finish(point, token, 'ran', null, null);
-        if (mode === 'deep' && trigger === 'manual') {
+        if (mode === 'deep') {
+          // 深度意见一律经既有 wasm `deep_decision_validate` 取规范 llm_pick（偏好对 D6
+          // 与手动裁定同一比较函数）；auto 第二意见不回推裁定文案、不写既有偏好双轨。
           try {
-            this.deps.validateDeep(result.rawOutput, point.enginePick, includeEnginePrior);
+            const verdict = this.deps.validateDeep(
+              result.rawOutput,
+              point.enginePick,
+              includeEnginePrior,
+              trigger === 'manual',
+            );
+            point.llmPick = verdict?.llmPick ?? null;
           } catch {
-            /* 校验是旁路增强（ADR-095 主窗执行）；失败不推翻已完成的讲解审计 */
+            point.llmPick = null;
           }
         }
+        this.finish(point, token, 'ran', null, null);
         return;
       }
       if (controller.signal.aborted) {
@@ -658,6 +884,8 @@ export class AdvisorLlmPipelineCore {
     if (!point.sawStateOk) return { reason: 'state_not_ok' };
     if (point.openMode === 'explain' && !point.sawSufficient) return { reason: 'never_sufficient' };
     if (point.openMode === 'deep') {
+      // ADR-460 D5.4：语义收窄为「点关闭时 auto 触发条件从未满足」（不再表示未实现）。
+      // auto 已发起但被中止时走 close/supersede 的 decision_superseded 分支，不到这里。
       return { reason: 'never_sufficient', detail: 'auto_deep_deferred' };
     }
     if (!visible) return { reason: 'card_hidden' };
@@ -856,7 +1084,7 @@ export function installAdvisorLlmPipeline(): Promise<() => void> {
 }
 
 async function installAdvisorLlmPipelineOnce(): Promise<() => void> {
-  const [tauriEvent, capture, modeApi, sessionApi, pollerApi, storeApi, explainApi, bufferApi, mirrorApi, buildsApi, tauriCore] =
+  const [tauriEvent, capture, modeApi, sessionApi, pollerApi, storeApi, explainApi, bufferApi, mirrorApi, buildsApi, tauriCore, truthApi] =
     await Promise.all([
       import('@tauri-apps/api/event'),
       import('./assistantCapture'),
@@ -869,6 +1097,7 @@ async function installAdvisorLlmPipelineOnce(): Promise<() => void> {
       import('./assistantBattleMirror'),
       import('@web/api/commonBuilds'),
       import('@tauri-apps/api/core'),
+      import('./protocolTruthFeed'),
     ]);
 
   let cardVisible = false;
@@ -876,6 +1105,38 @@ async function installAdvisorLlmPipelineOnce(): Promise<() => void> {
   let profilesPromise: Promise<void> | null = null;
   let profilesPreloaded = false;
   let core: AdvisorLlmPipelineCore | null = null;
+
+  // 偏好对落盘通道（ADR-460 D6）：探测口径同 netBytes / damageCore（只认
+  // `window.__TAURI_INTERNALS__.invoke`，不 import @tauri-apps/*；探测一次并缓存）。
+  type TauriPreferenceInternals = {
+    invoke?: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
+  };
+  let preferenceInvoke: TauriPreferenceInternals['invoke'] | null = null;
+  let preferenceProbed = false;
+  const appendPreferencePairViaRust = (row: PreferencePairRow): void => {
+    if (!preferenceProbed) {
+      preferenceProbed = true;
+      try {
+        const internals =
+          typeof window !== 'undefined'
+            ? (window as unknown as { __TAURI_INTERNALS__?: TauriPreferenceInternals })
+                .__TAURI_INTERNALS__
+            : undefined;
+        if (internals && typeof internals.invoke === 'function') {
+          preferenceInvoke = internals.invoke.bind(internals);
+        }
+      } catch {
+        preferenceInvoke = null;
+      }
+    }
+    if (!preferenceInvoke) return; // Web / 非 Tauri：观测旁路静默
+    void preferenceInvoke('append_preference_pair', { rowJson: JSON.stringify(row) }).catch((e) => {
+      capture.diagLog(
+        'pref-pairs',
+        `偏好对落盘失败：${e instanceof Error ? e.message : String(e)}`,
+      );
+    });
+  };
 
   const readProfile = (): AdvisorLlmProfile => {
     const state = storeApi.useAiAssistantStore.getState();
@@ -961,16 +1222,15 @@ async function installAdvisorLlmPipelineOnce(): Promise<() => void> {
       );
       return result ? { rawOutput: result.rawOutput } : null;
     },
-    validateDeep: (rawOutput, enginePick, _includeEnginePrior) => {
-      // 深度档校验 / 偏好落库仍在主窗（wasm 调用）；沿用既有 user-action 分支与
-      // EV_OVERLAY_DEEP_VERDICT 回推，浮窗只渲染裁定文案。
-      mirrorApi.handleOverlayUserAction(
-        JSON.stringify({
-          action: 'deepDecisionValidate',
-          rawOutput,
-          enginePick: enginePick || null,
-        }),
+    validateDeep: (rawOutput, enginePick, _includeEnginePrior, notifyVerdict) => {
+      // 深度档校验 / 偏好落库仍在主窗（wasm 调用）；手动沿用 EV_OVERLAY_DEEP_VERDICT
+      // 回推，auto 第二意见只取规范 llm_pick（不回推、不写既有偏好双轨）。
+      const verdict = mirrorApi.runDeepDecisionValidate(
+        rawOutput,
+        enginePick || null,
+        notifyVerdict,
       );
+      return verdict ? { llmPick: verdict.llmPick } : null;
     },
     emitAudit: (body) => capture.diagLog('llm-audit', body),
     broadcast: (dto) => {
@@ -980,6 +1240,16 @@ async function installAdvisorLlmPipelineOnce(): Promise<() => void> {
       const controller = new AbortController();
       return { signal: controller.signal, abort: () => controller.abort() };
     },
+    readProtocolRound: () => {
+      try {
+        const round = truthApi.getProtocolTruth().roundNo;
+        return typeof round === 'number' ? round : null;
+      } catch {
+        return null;
+      }
+    },
+    readSessionId: () => `display-${sessionApi.getDisplayEpoch()}`,
+    appendPreferencePair: appendPreferencePairViaRust,
   });
 
   const observeBattleState = (payload: { json?: unknown }): void => {
@@ -1005,6 +1275,20 @@ async function installAdvisorLlmPipelineOnce(): Promise<() => void> {
       }
     }
     lastEnemyNames = [...new Set(names)];
+    // 展示名 → action_id（偏好对 user_actual 反查；只收非空字符串）。
+    const actionIds: Record<string, string> = {};
+    const rawActionIds = advice.actionIds;
+    if (rawActionIds && typeof rawActionIds === 'object' && !Array.isArray(rawActionIds)) {
+      for (const [label, id] of Object.entries(rawActionIds as Record<string, unknown>)) {
+        if (typeof id === 'string' && id) actionIds[label] = id;
+      }
+    }
+    // 引擎首选口径：优先结构化 action_id（与深度校验 / 合法集同词法）；旧载荷回落展示名。
+    const bestActionId =
+      typeof advice.bestActionId === 'string' && advice.bestActionId ? advice.bestActionId : null;
+    const bestAction =
+      typeof advice.bestAction === 'string' && advice.bestAction ? advice.bestAction : null;
+    const enginePick = bestActionId ?? (bestAction ? actionIds[bestAction] ?? bestAction : null);
     core?.observe({
       seq: typeof advice.decisionSeq === 'number' ? advice.decisionSeq : 0,
       turn: typeof advice.decisionTurn === 'number' ? advice.decisionTurn : null,
@@ -1021,9 +1305,23 @@ async function installAdvisorLlmPipelineOnce(): Promise<() => void> {
           : 'unavailable',
       thinking: advice.thinking === true,
       enemyNames: lastEnemyNames,
-      enginePick: typeof advice.bestAction === 'string' && advice.bestAction ? advice.bestAction : null,
+      enginePick,
+      actionIds,
     });
   };
+
+  /**
+   * ADR-460 D6：回合收束 → 偏好对 user_actual 回填。
+   * 走 `subscribeRoundClose`（与引擎收束驱动并存的只读观察者），my 侧动作经上游
+   * `rowToCloseInput` 转结构化（技能名 / 换人目标名），不在本模块反解日志字符串。
+   * 观察者在驱动之前触发（决策点通常仍开着），配对窗口 = decisionRound + 1。
+   */
+  const unsubscribeRoundClose = truthApi.subscribeRoundClose((info) => {
+    core?.noteRoundClosed({
+      round: info.round,
+      my: info.my.map((line) => truthApi.rowToCloseInput(line)),
+    });
+  });
 
   const handleUserAction = (payload: { json?: unknown }): void => {
     const raw = typeof payload.json === 'string' ? payload.json : '';
@@ -1090,6 +1388,7 @@ async function installAdvisorLlmPipelineOnce(): Promise<() => void> {
 
   return () => {
     for (const un of unlisteners) un();
+    unsubscribeRoundClose();
     unsubStore();
     unsubAuto();
     core?.dispose();

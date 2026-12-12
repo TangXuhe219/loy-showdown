@@ -7558,6 +7558,67 @@ async function defenseCandidatesForDefender(
     .map((c) => ({ name: c.name, reduction: c.reduction }));
 }
 
+/**
+ * ADR-095 / ADR-460 D5.4+D6：主窗深度意见校验（手动浮窗与 auto 第二意见共用单点）。
+ *
+ * [notifyVerdict] = true（手动）：既有行为不变——回推 `EV_OVERLAY_DEEP_VERDICT` 给浮窗、
+ * 落 `assistant_preferences.jsonl`、上报服务端；false（auto 第二意见）：只返回校验结果
+ * （偏好对 `llm_pick` 用），不回推裁定文案、不写既有偏好双轨——避免 auto 静默改变
+ * DPO 样本口径。
+ * 返回 null = 无输出 / wasm 不可用 / 校验抛错（调用方按 llm_pick=null 处理）。
+ */
+export interface DeepDecisionVerdict {
+  status: string;
+  action: string | null;
+  llmPick: string | null;
+  record: Record<string, unknown>;
+}
+
+export function runDeepDecisionValidate(
+  rawOutput: string,
+  enginePick: string | null,
+  notifyVerdict = true,
+): DeepDecisionVerdict | null {
+  if (!rawOutput) return null;
+  try {
+    const verdict = deepDecisionValidate(rawOutput, enginePick, 'seed_default');
+    if (!verdict) return null;
+    const actionName = verdict.final_action ?? null;
+    const record = (verdict.record ?? {}) as Record<string, unknown>;
+    const llmPick =
+      typeof record.llm_pick === 'string' && record.llm_pick ? record.llm_pick : null;
+    if (notifyVerdict) {
+      void tauriEmit(EV_OVERLAY_DEEP_VERDICT, {
+        status: verdict.status,
+        action: actionName ?? '?',
+      }).catch(() => {});
+      // 本地 JSONL 落盘（离线兜底；失败静默——旁路数据 F9）。
+      void tauriInvoke('assistant_log_preference', {
+        recordJson: JSON.stringify(record),
+      }).catch(() => {});
+      // 服务端上报（跨端汇总；未登录/失败静默）。
+      void import('@web/api/aiAssistant')
+        .then(({ reportAdvisorPreference }) =>
+          reportAdvisorPreference(
+            record as unknown as Parameters<typeof reportAdvisorPreference>[0],
+            'floating_window',
+          ),
+        )
+        .catch(() => {});
+    }
+    diagLog(
+      'panel',
+      `[深度档·校验] ${verdict.status} → ${actionName ?? '?'}${
+        notifyVerdict ? '（偏好已落双轨）' : '（auto 第二意见，不回推）'
+      }`,
+    );
+    return { status: verdict.status, action: actionName, llmPick, record };
+  } catch (e) {
+    diagLog('panel', `[深度档·校验] 主窗执行失败：${String(e)}`);
+    return null;
+  }
+}
+
 export function handleOverlayUserAction(payload: string): void {
   let action: Record<string, unknown>;
   try {
@@ -8024,38 +8085,12 @@ export function handleOverlayUserAction(payload: string): void {
     case 'deepDecisionValidate': {
       // ADR-095：深度档 LLM 输出校验回主窗执行（浮窗无 wasm；主窗 wasm 有引擎会话）。
       // 校验 + 偏好双轨落库（ADR-082 D6）全在主窗；裁定经 EV_OVERLAY_DEEP_VERDICT 回推
-      // 浮窗渲染文案。
-      {
-        const rawOutput = typeof action.rawOutput === 'string' ? action.rawOutput : '';
-        const enginePick = typeof action.enginePick === 'string' && action.enginePick ? action.enginePick : null;
-        if (!rawOutput) return;
-        try {
-          const verdict = deepDecisionValidate(rawOutput, enginePick, 'seed_default');
-          if (verdict) {
-            const actionName = verdict.final_action ?? '?';
-            void tauriEmit(EV_OVERLAY_DEEP_VERDICT, {
-              status: verdict.status,
-              action: actionName,
-            }).catch(() => {});
-            // 本地 JSONL 落盘（离线兜底；失败静默——旁路数据 F9）。
-            void tauriInvoke('assistant_log_preference', {
-              recordJson: JSON.stringify(verdict.record),
-            }).catch(() => {});
-            // 服务端上报（跨端汇总；未登录/失败静默）。
-            void import('@web/api/aiAssistant')
-              .then(({ reportAdvisorPreference }) =>
-                reportAdvisorPreference(
-                  verdict.record as unknown as Parameters<typeof reportAdvisorPreference>[0],
-                  'floating_window',
-                ),
-              )
-              .catch(() => {});
-            diagLog('panel', `[深度档·校验] ${verdict.status} → ${actionName}（偏好已落双轨）`);
-          }
-        } catch (e) {
-          diagLog('panel', `[深度档·校验] 主窗执行失败：${String(e)}`);
-        }
-      }
+      // 浮窗渲染文案。ADR-460 D5.4：单点实现在 runDeepDecisionValidate（auto 第二意见复用）。
+      const rawOutput = typeof action.rawOutput === 'string' ? action.rawOutput : '';
+      const enginePick =
+        typeof action.enginePick === 'string' && action.enginePick ? action.enginePick : null;
+      if (!rawOutput) return;
+      runDeepDecisionValidate(rawOutput, enginePick, true);
       break;
     }
     case 'advisorExplainContext': {

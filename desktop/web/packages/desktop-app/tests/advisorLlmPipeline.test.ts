@@ -7,7 +7,8 @@
  * - 身份过期的回包丢弃（不写 DTO、不产生第二行审计）；
  * - card_hidden / state_not_ok / mode_local / no_profile 分支不发请求；
  * - 每决策点恰一行 `[llm-audit] kind=decision`；
- * - 深度档本批仅手动（自动不触发；手动触发 + 校验回推）；
+ * - 深度档自动第二意见（D5.4）：身份解析后自动恰一次；在飞时手动不双发；
+ * - 偏好对（D6）：下一回合收束回填 user_actual；三 pick 对齐；缺失整行丢弃；
  * - DTO 携带 profileName / hasProfile / 正文 / 进行中态 / 决策指纹。
  */
 import assert from 'node:assert/strict';
@@ -37,7 +38,18 @@ interface Harness {
   dtos: Dto[];
   asks: AskRecord[];
   aborts: number;
-  deepValidations: Array<{ rawOutput: string; enginePick: string | null; includeEnginePrior: boolean }>;
+  deepValidations: Array<{
+    rawOutput: string;
+    enginePick: string | null;
+    includeEnginePrior: boolean;
+    notifyVerdict: boolean;
+    result: { llmPick: string | null } | null;
+  }>;
+  pairs: Array<Record<string, unknown>>;
+  protocolRound: number | null;
+  sessionId: string;
+  /** 深度校验 mock 返回的 llm_pick（null = 回落 / 解析失败）。 */
+  deepPick: string | null;
   ensureProfilesCalls: number[];
   mode: 'local' | 'explain' | 'deep';
   profile: { hasProfile: boolean; loading: boolean; error: boolean; profileId: string | null; name: string };
@@ -54,6 +66,10 @@ function makeHarness(overrides: Partial<Harness> = {}): Harness {
     asks: [] as AskRecord[],
     aborts: 0,
     deepValidations: [] as Harness['deepValidations'],
+    pairs: [] as Array<Record<string, unknown>>,
+    protocolRound: 1 as number | null,
+    sessionId: 'sess_test',
+    deepPick: 'use_skill:1' as string | null,
     ensureProfilesCalls: [] as number[],
     mode: 'explain' as 'local' | 'explain' | 'deep',
     profile: { hasProfile: true, loading: false, error: false, profileId: 'p1', name: '模型A' },
@@ -82,8 +98,16 @@ function makeHarness(overrides: Partial<Harness> = {}): Harness {
       new Promise((resolve) => {
         h.asks.push({ doc, profileId, handlers, signal, resolve });
       }),
-    validateDeep: (rawOutput, enginePick, includeEnginePrior) => {
-      h.deepValidations.push({ rawOutput, enginePick, includeEnginePrior });
+    validateDeep: (rawOutput, enginePick, includeEnginePrior, notifyVerdict) => {
+      const result = h.deepPick ? { llmPick: h.deepPick } : null;
+      h.deepValidations.push({
+        rawOutput,
+        enginePick,
+        includeEnginePrior,
+        notifyVerdict,
+        result,
+      });
+      return result;
     },
     emitAudit: (body) => {
       h.audits.push(body);
@@ -100,6 +124,11 @@ function makeHarness(overrides: Partial<Harness> = {}): Harness {
           controller.abort();
         },
       };
+    },
+    readProtocolRound: () => h.protocolRound,
+    readSessionId: () => h.sessionId,
+    appendPreferencePair: (row) => {
+      h.pairs.push(row as unknown as Record<string, unknown>);
     },
   });
   h.core = core;
@@ -123,6 +152,7 @@ function obs(overrides: Partial<Observation> = {}): Observation {
     thinking: false,
     enemyNames: ['敌方'],
     enginePick: 'use_skill:0',
+    actionIds: { 技能A: 'use_skill:0', 技能B: 'use_skill:1' },
     ...overrides,
   };
 }
@@ -254,16 +284,66 @@ test('never_sufficient：讲解档未达 sufficient 就关闭 ⇒ never_sufficie
   assert.match(auditsFor(h, 1)[0], /reason=never_sufficient/);
 });
 
-test('深度档：自动不触发（D5.4 登记下一批）；手动触发 + 校验回推 + 恰一行', async () => {
+test('深度档 D5.4：身份解析后自动恰好一次（不等 sufficient）+ trigger=auto', async () => {
   const h = makeHarness({ mode: 'deep' });
+  h.core.observe(obs({ sufficiency: 'insufficient' }));
+  await pump();
+  assert.equal(h.asks.length, 1, '深度档不依赖 sufficient，开点即自动发一次');
+  assert.equal(h.buildDocCalls[0].mode, 'deep');
+  assert.equal(h.buildDocCalls[0].includeEnginePrior, false, 'auto 默认不注入先验');
+
+  // 同决策点重复观测 / sufficient / 再开点前：不重发。
   h.core.observe(obs({ sufficiency: 'sufficient' }));
   await pump();
-  assert.equal(h.asks.length, 0, '深度档本批仅手动');
+  assert.equal(h.asks.length, 1, '同决策点 auto 至多一次');
+
+  h.asks[0].resolve({ rawOutput: 'use_skill:1' });
+  await pump();
+  assert.equal(auditsFor(h, 1).length, 1);
+  assert.match(auditsFor(h, 1)[0], /outcome=ran/);
+  assert.match(auditsFor(h, 1)[0], /trigger=auto/);
+  assert.equal(h.deepValidations.length, 1);
+  assert.equal(h.deepValidations[0].notifyVerdict, false, 'auto 第二意见不回推裁定');
+
+  // 第二个决策点再触发一次 auto（每点各一次）。
+  h.core.observe(obs({ seq: 2, turn: 2, fingerprint: 'fp2' }));
+  await pump();
+  assert.equal(h.asks.length, 2);
+  h.asks[1].resolve({ rawOutput: 'use_skill:0' });
+  await pump();
+  assert.equal(auditsFor(h, 2).length, 1);
+  assert.match(auditsFor(h, 2)[0], /trigger=auto/);
+});
+
+test('深度档：auto 在飞时手动不双发；auto 完成后手动不再发（每点一行取舍）', async () => {
+  const h = makeHarness({ mode: 'deep' });
+  h.core.observe(obs());
+  await pump();
+  assert.equal(h.asks.length, 1, 'auto 已发起');
 
   h.core.manual(true);
   await pump();
+  assert.equal(h.asks.length, 1, '在飞时手动 = 复用在飞（不新发）');
+  assert.equal(h.dtos[h.dtos.length - 1].notice?.kind, 'in_flight');
+
+  h.asks[0].resolve({ rawOutput: 'use_skill:1' });
+  await pump();
+  h.core.manual(true);
+  await pump();
+  assert.equal(h.asks.length, 1, 'auto 完成后手动不再发第二次（保持每点一行审计）');
+  assert.equal(auditsFor(h, 1).length, 1);
+});
+
+test('深度档手动路径（点开启 explain、中途切深）：校验回推 + 恰一行', async () => {
+  const h = makeHarness(); // openMode=explain，讲解档未 sufficient ⇒ 不自动触发
+  h.core.observe(obs({ sufficiency: 'insufficient' }));
+  await pump();
+  assert.equal(h.asks.length, 0);
+
+  h.mode = 'deep';
+  h.core.manual(true);
+  await pump();
   assert.equal(h.asks.length, 1);
-  assert.equal(h.buildDocCalls.length, 1);
   assert.equal(h.buildDocCalls[0].mode, 'deep');
   assert.equal(h.buildDocCalls[0].includeEnginePrior, true);
 
@@ -272,19 +352,24 @@ test('深度档：自动不触发（D5.4 登记下一批）；手动触发 + 校
   assert.equal(h.deepValidations.length, 1);
   assert.equal(h.deepValidations[0].rawOutput, 'use_skill:1');
   assert.equal(h.deepValidations[0].enginePick, 'use_skill:0');
+  assert.equal(h.deepValidations[0].notifyVerdict, true, '手动校验回推裁定');
   assert.equal(auditsFor(h, 1).length, 1);
   assert.match(auditsFor(h, 1)[0], /outcome=ran/);
   assert.match(auditsFor(h, 1)[0], /trigger=manual/);
 
-  // 关闭后不得再补第二行。
   h.core.close('hide');
   assert.equal(auditsFor(h, 1).length, 1);
 });
 
-test('深度档：无手动请求时关闭记 never_sufficient（detail=auto_deep_deferred）', () => {
-  const h = makeHarness({ mode: 'deep' });
-  h.core.observe(obs({ sufficiency: 'sufficient' }));
+test('深度档：auto 触发条件从未满足 ⇒ 关闭仍记 never_sufficient + auto_deep_deferred', () => {
+  // 档案对象存在但 profileId 缺失：auto 条件通过后建流早退，从未真正发起请求。
+  const h = makeHarness({
+    mode: 'deep',
+    profile: { hasProfile: true, loading: false, error: false, profileId: null, name: '模型A' },
+  });
+  h.core.observe(obs());
   h.core.close('hide');
+  assert.equal(auditsFor(h, 1).length, 1);
   assert.match(auditsFor(h, 1)[0], /reason=never_sufficient/);
   assert.match(auditsFor(h, 1)[0], /detail=auto_deep_deferred/);
 });
@@ -505,4 +590,166 @@ test('多个挂起 seq 身份始终不来：close 时每个未落行点各补一
   }
   assert.match(auditsFor(h, 2)[0], /detail=identity_unresolved/);
   assert.match(auditsFor(h, 3)[0], /detail=identity_unresolved/);
+});
+
+// ── ADR-460 D6：偏好对（观测，非训练） ─────────────────────────────────────
+
+test('偏好对：深度 ran 后下一回合收束回填 —— engine/llm/user 三 pick 对齐', async () => {
+  const h = makeHarness({ mode: 'deep', protocolRound: 5 });
+  h.core.observe(obs({ seq: 7, turn: 5, fingerprint: 'fp5' }));
+  await pump();
+  assert.equal(h.asks.length, 1);
+  h.asks[0].resolve({ rawOutput: '{"action_id":"use_skill:1"}' });
+  await pump();
+
+  // 决策点开启于协议回合 5 ⇒ 动作属于回合 6 收束；收束只缓存，点关闭才落行。
+  h.core.noteRoundClosed({
+    round: 6,
+    my: [{ kind: 'skill', skillName: '技能B', switchToName: null }],
+  });
+  assert.equal(h.pairs.length, 0, '收束只缓存 user_actual，点关闭才落行');
+
+  // 同一回合重复收束不覆盖；关闭后恰一行。
+  h.core.noteRoundClosed({
+    round: 6,
+    my: [{ kind: 'switch', skillName: null, switchToName: '备用宠' }],
+  });
+  h.core.close('hide');
+  assert.equal(h.pairs.length, 1);
+  assert.deepEqual(h.pairs[0], {
+    ts: 1000,
+    session: 'sess_test',
+    seq: 7,
+    turn: 5,
+    fp: 'fp5',
+    mode: 'deep',
+    engine_pick: 'use_skill:0',
+    llm_pick: 'use_skill:1',
+    user_actual: 'use_skill:1',
+    agree_engine: false,
+    agree_llm: true,
+    sufficiency: null,
+  });
+});
+
+test('偏好对：user_actual 解析不出 ⇒ 整行丢弃（不留半行）', async () => {
+  const h = makeHarness({ mode: 'deep', protocolRound: 5 });
+  h.core.observe(obs({ seq: 7, turn: 5, fingerprint: 'fp5' }));
+  await pump();
+  h.asks[0].resolve({ rawOutput: '{"action_id":"use_skill:1"}' });
+  await pump();
+
+  // 技能名不在该点建议 actionIds 表里（含明暗歧义）⇒ 关闭时整行丢弃。
+  h.core.noteRoundClosed({
+    round: 6,
+    my: [{ kind: 'skill', skillName: '未知技能', switchToName: null }],
+  });
+  // 非动作行（特性 / 阵亡）也不产行。
+  h.core.noteRoundClosed({
+    round: 6,
+    my: [{ kind: 'faint', skillName: null, switchToName: null }],
+  });
+  h.core.close('hide');
+  assert.equal(h.pairs.length, 0, '解析不出 user_actual ⇒ 不留半行');
+});
+
+test('偏好对：无深度意见 ⇒ llm_pick=null、agree_llm=null；引擎一致时 agree_engine=true', async () => {
+  const h = makeHarness({ mode: 'deep', protocolRound: 2, deepPick: null });
+  h.core.observe(obs({ seq: 3, turn: 2, fingerprint: 'fp2' }));
+  await pump();
+  h.asks[0].resolve({ rawOutput: '不是 JSON' });
+  await pump();
+
+  h.core.noteRoundClosed({
+    round: 3,
+    my: [{ kind: 'skill', skillName: '技能A', switchToName: null }],
+  });
+  h.core.close('hide');
+  assert.equal(h.pairs.length, 1);
+  assert.equal(h.pairs[0].llm_pick, null);
+  assert.equal(h.pairs[0].agree_llm, null);
+  assert.equal(h.pairs[0].user_actual, 'use_skill:0');
+  assert.equal(h.pairs[0].agree_engine, true);
+});
+
+test('偏好对：换人动作回填 + 非下一回合收束不配对（不猜时间窗）', async () => {
+  const h = makeHarness({
+    mode: 'deep',
+    protocolRound: 4,
+  });
+  h.core.observe(obs({ seq: 9, turn: 4, fingerprint: 'fp4' }));
+  await pump();
+  h.asks[0].resolve({ rawOutput: '{"action_id":"switch_pet:2"}' });
+  await pump();
+
+  // 收束回合不是 decisionRound + 1 ⇒ 不配对。
+  h.core.noteRoundClosed({
+    round: 6,
+    my: [{ kind: 'switch', skillName: null, switchToName: '技能A' }],
+  });
+  h.core.close('hide');
+  assert.equal(h.pairs.length, 0);
+
+  // 正确窗口：回合 5 收束、换人目标经 actionIds 的「换上·X」反查。
+  const h2 = makeHarness({ mode: 'deep', protocolRound: 4, deepPick: 'switch_pet:2' });
+  h2.core.observe(obs({ seq: 9, turn: 4, fingerprint: 'fp4', actionIds: { '换上·备用宠': 'switch_pet:2' } }));
+  await pump();
+  h2.asks[0].resolve({ rawOutput: '{"action_id":"switch_pet:2"}' });
+  await pump();
+  h2.core.noteRoundClosed({
+    round: 5,
+    my: [{ kind: 'switch', skillName: null, switchToName: '备用宠' }],
+  });
+  h2.core.close('hide');
+  assert.equal(h2.pairs.length, 1);
+  assert.equal(h2.pairs[0].user_actual, 'switch_pet:2');
+  assert.equal(h2.pairs[0].agree_llm, true);
+});
+
+test('偏好对：收束后决策点被下一个点 supersede ⇒ 旧点关闭即落行（不重复）', async () => {
+  const h = makeHarness({ mode: 'deep', protocolRound: 5 });
+  h.core.observe(obs({ seq: 7, turn: 5, fingerprint: 'fp5' }));
+  await pump();
+  h.asks[0].resolve({ rawOutput: '{"action_id":"use_skill:1"}' });
+  await pump();
+  h.core.noteRoundClosed({
+    round: 6,
+    my: [{ kind: 'skill', skillName: '技能B', switchToName: null }],
+  });
+
+  // 下一决策点（身份不同）⇒ supersede 旧点，旧点带 user_actual 即落行。
+  h.core.observe(obs({ seq: 8, turn: 6, fingerprint: 'fp6' }));
+  await pump();
+  assert.equal(h.pairs.length, 1);
+  assert.equal(h.pairs[0].seq, 7);
+  assert.equal(h.pairs[0].user_actual, 'use_skill:1');
+
+  h.core.close('hide');
+  assert.equal(h.pairs.length, 1, '旧点不得二次落行');
+});
+
+test('偏好对：收束先到、深度意见后到 ⇒ 点关闭时 llm_pick 已定稿（不落 null 半成品）', async () => {
+  const h = makeHarness({ mode: 'deep', protocolRound: 5 });
+  h.core.observe(obs({ seq: 7, turn: 5, fingerprint: 'fp5' }));
+  await pump();
+  assert.equal(h.asks.length, 1, 'auto 深度在飞');
+
+  // 用户先出手：收束到达时请求仍 in-flight ⇒ 只缓存 user_actual。
+  h.core.noteRoundClosed({
+    round: 6,
+    my: [{ kind: 'skill', skillName: '技能B', switchToName: null }],
+  });
+  assert.equal(h.pairs.length, 0);
+
+  // 深度意见随后 ran（同点仍 current）⇒ llm_pick 定稿。
+  h.asks[0].resolve({ rawOutput: '{"action_id":"use_skill:1"}' });
+  await pump();
+  assert.match(auditsFor(h, 7)[0], /outcome=ran/);
+
+  // 点关闭时才落行：三 pick 同源、llm_pick 非 null。
+  h.core.close('hide');
+  assert.equal(h.pairs.length, 1);
+  assert.equal(h.pairs[0].llm_pick, 'use_skill:1');
+  assert.equal(h.pairs[0].user_actual, 'use_skill:1');
+  assert.equal(h.pairs[0].agree_llm, true);
 });
