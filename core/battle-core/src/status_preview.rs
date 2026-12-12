@@ -201,7 +201,9 @@ pub fn preview_status_settlement(
         .get_poison_tick_extra_count(state, side_idx);
 
     let mut statuses = Vec::new();
-    if poison_mark > 0 {
+    // ADR-470 批3：无条件发射（perLayer 恒有 ⇒ 状态技投影任意目标可算；
+    // stacks/total 仍反映当前层数，TS 结算条按 stacks>0 过滤显示）。
+    {
         let per_tick =
             poison_tick_damage(max_hp, poison_mark, poison_type_modifier, poison_incoming);
         statuses.push(StatusTickPreview {
@@ -213,7 +215,9 @@ pub fn preview_status_settlement(
             total: per_tick * poison_ticks,
         });
     }
-    if poison > 0 {
+    // ADR-470 批3：无条件发射（perLayer 恒有 ⇒ 状态技投影任意目标可算；
+    // stacks/total 仍反映当前层数，TS 结算条按 stacks>0 过滤显示）。
+    {
         let per_tick = poison_tick_damage(max_hp, poison, poison_type_modifier, poison_incoming);
         statuses.push(StatusTickPreview {
             kind: "poison",
@@ -224,7 +228,9 @@ pub fn preview_status_settlement(
             total: per_tick * poison_ticks,
         });
     }
-    if parasite > 0 {
+    // ADR-470 批3：无条件发射（perLayer 恒有 ⇒ 状态技投影任意目标可算；
+    // stacks/total 仍反映当前层数，TS 结算条按 stacks>0 过滤显示）。
+    {
         let per_tick = parasite_tick_damage(max_hp, parasite, grass_incoming);
         statuses.push(StatusTickPreview {
             kind: "parasite",
@@ -235,7 +241,9 @@ pub fn preview_status_settlement(
             total: per_tick,
         });
     }
-    if burn > 0 {
+    // ADR-470 批3：无条件发射（perLayer 恒有 ⇒ 状态技投影任意目标可算；
+    // stacks/total 仍反映当前层数，TS 结算条按 stacks>0 过滤显示）。
+    {
         let per_tick = burn_tick_damage(max_hp, burn, fire_type_modifier, fire_incoming);
         statuses.push(StatusTickPreview {
             kind: "burn",
@@ -396,7 +404,7 @@ mod tests {
         assert!(p.ok);
         assert_eq!(p.side, "my");
         assert_eq!(p.max_hp, 1000);
-        assert_eq!(p.statuses.len(), 2, "{:?}", p.statuses);
+        assert_eq!(p.statuses.len(), 4, "{:?}", p.statuses); // ADR-470 批3：恒 4 行
 
         let mark = &p.statuses[0];
         assert_eq!(mark.kind, "poisonMark");
@@ -422,9 +430,13 @@ mod tests {
 
         let p = preview_status_settlement(&state, &make_engine(), 0, None);
         assert!(p.ok);
-        assert_eq!(p.statuses.len(), 1, "{:?}", p.statuses);
-        let burn = &p.statuses[0];
-        assert_eq!(burn.kind, "burn");
+        // ADR-470 批3：恒 4 行（零层行也发射 perLayer，供状态技投影任意目标可算）。
+        assert_eq!(p.statuses.len(), 4, "{:?}", p.statuses);
+        let burn = p
+            .statuses
+            .iter()
+            .find(|s| s.kind == "burn")
+            .expect("burn 行必发射");
         assert_eq!(burn.stacks, 10);
         assert_eq!(burn.ticks, 1);
         assert_eq!(burn.per_tick, 200, "2%×1000×10 层");
@@ -443,8 +455,11 @@ mod tests {
             .add_status(StatusType::Parasite, 5);
 
         let p = preview_status_settlement(&state, &make_engine(), 0, None);
-        let parasite = &p.statuses[0];
-        assert_eq!(parasite.kind, "parasite");
+        let parasite = p
+            .statuses
+            .iter()
+            .find(|s| s.kind == "parasite")
+            .expect("parasite 行必发射");
         assert_eq!(parasite.stacks, 5);
         assert_eq!(parasite.per_tick, 100, "2%×1000×5 层");
         assert_eq!(parasite.total, 100);
@@ -526,10 +541,13 @@ mod tests {
             ..Default::default()
         };
         let p = preview_status_settlement(&state, &make_engine(), 0, Some(input));
-        assert_eq!(p.statuses.len(), 1);
-        assert_eq!(p.statuses[0].kind, "poison");
-        assert_eq!(p.statuses[0].stacks, 3);
-        assert_eq!(p.statuses[0].total, 9);
+        let poison = p
+            .statuses
+            .iter()
+            .find(|s| s.kind == "poison")
+            .expect("poison 行必发射");
+        assert_eq!(poison.stacks, 3);
+        assert_eq!(poison.total, 9);
         assert_eq!(p.tick_total, 9);
         // 只读：引擎状态不被修改
         assert_eq!(state.sides[0].current_pet().status_stacks(StatusType::Poison), 0);
