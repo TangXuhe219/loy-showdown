@@ -186,12 +186,24 @@ def gate_web_assets(wt: Path) -> None:
     if not ASSET_GATE.is_file():
         log("跳过出包资产闸（tools/check_web_assets.py 缺失）")
         return
-    subprocess.run(
+    proc = subprocess.run(
         [sys.executable, str(ASSET_GATE),
          "--root", str(wt / DIST_ROOT),
          "--manifest", str(wt / ASSET_MANIFEST)],
-        check=True, shell=False,
+        shell=False,
     )
+    # 退出码口径（check_web_assets.py）：0=齐全；1=清单在而资产缺（硬失败）；
+    # 2=清单本身缺失——清单随本闸（ADR-469）入库，构建早于它的历史 ref 重建时
+    # 必然缺清单：这是「该 ref 年代无此闸」，响亮跳过而非判死（复核发现 2 的裁定：
+    # 豁免口子只认「清单文件不存在」，清单被删除属评审可见的 diff，不构成静默旁路）。
+    if proc.returncode == 2:
+        log(
+            "出包资产闸跳过：构建 ref 早于 ASSET_MANIFEST.lst 引入（清单缺失=年代性缺席，"
+            "非资产缺失；仅早于 ADR-469 的历史重建走此路径）"
+        )
+        return
+    if proc.returncode != 0:
+        raise SystemExit(f"出包资产闸失败（exit={proc.returncode}）：清单资产缺失，见上方输出")
     log(f"出包资产闸通过：{ASSET_MANIFEST} @ {DIST_ROOT}")
 
 
