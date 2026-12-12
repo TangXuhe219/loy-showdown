@@ -89,6 +89,13 @@ MAX_ITEMS_PER_RUN = 10
 NEED_PREFIXES = ("none", "login", "fixture:", "fresh-data", "forced-disconnect")
 JUDGEABILITY = ("judgeable", "unjudgeable")
 RISKS = ("normal", "high")
+# 证据档位（ADR-472）：一条判据的「最终证据从哪来」。空 = 未分级（发版闸视同阻塞，
+# 分级是发版前置动作的一部分，禁止拿「未分级」规避闸）。
+#   ci_replay  = CI 回放既有帧/夹具即判（machine 键族 + 回放套件）；
+#   auto_match = 机器打构造局（PVE 闭环 / computer-use，已授权）；
+#   telemetry  = 真实对局自然触发（客户端探针 → probe_ingest 自动回填；必须带 probe_id）；
+#   live_manual = 必须人亲判（视觉/观感/交互手感）。
+EVIDENCE_TIERS = ("ci_replay", "auto_match", "telemetry", "live_manual")
 # 机判键目录：A*/D* 来自 verify_realdevice（实机日志事实）；ENG-*/REPLAY-*/PKG-*/SNAP-*
 # 来自 tools/verify/machine_checks.py（A 档断言包，2026-11-28 起）。新增键必须同时在
 # machine_checks.py 里有对应 check，否则导入报告会「未匹配」告警。
@@ -204,6 +211,8 @@ class Item:
     ledger: str = ""
     roadmap: str = ""
     note: str = ""
+    evidence_tier: str = ""  # ADR-472：ci_replay / auto_match / telemetry / live_manual，空=未分级
+    probe_id: str = ""  # telemetry 档必填：探针名（通常=条目 id），probe_ingest 按它映射回填
 
     @property
     def all_checks(self) -> list[str]:
@@ -300,6 +309,8 @@ def load_plan(path: Path = PLAN_PATH) -> Plan:
             ledger=str(raw.get("ledger") or "").strip(),
             roadmap=str(raw.get("roadmap") or "").strip(),
             note=str(raw.get("note") or "").strip(),
+            evidence_tier=str(raw.get("evidence_tier") or "").strip(),
+            probe_id=str(raw.get("probe_id") or "").strip(),
         )
         items.append(item)
         issues.extend(validate_item(item, builds))
@@ -337,6 +348,13 @@ def validate_item(item: Item, builds: dict[str, Build]) -> list[Issue]:
             out.append(Issue("E", w, f"machine 键未知：{key!r}（可选 {', '.join(MACHINE_KEYS)}）"))
     if item.judgeability == "judgeable" and not item.all_checks:
         out.append(Issue("E", w, "judgeable 条目必须至少有一条 machine 或 human 判据"))
+    # 证据档位（ADR-472）：telemetry 没有具体探针 = 永远等不到证据，武装必须落到探针名
+    if item.evidence_tier and item.evidence_tier not in EVIDENCE_TIERS:
+        out.append(Issue("E", w, f"evidence_tier 非法：{item.evidence_tier!r}（可选 {', '.join(EVIDENCE_TIERS)}）"))
+    if item.evidence_tier == "telemetry" and not item.probe_id:
+        out.append(Issue("E", w, "evidence_tier=telemetry 必须带 probe_id（探针名，通常=条目 id）"))
+    if item.probe_id and item.evidence_tier != "telemetry":
+        out.append(Issue("W", w, f"probe_id 只在 evidence_tier=telemetry 有意义（当前档位：{item.evidence_tier or '未分级'}）"))
     for key in item.all_checks:
         if not re.fullmatch(r"[A-Z]+-?\d*[A-Za-z0-9-]*", key):
             out.append(Issue("W", w, f"判据键形态可疑：{key!r}"))
@@ -968,13 +986,29 @@ STATE_LABEL = {
     "blocked": "🚧 被包卡住",
 }
 
+TIER_LABEL = {
+    "ci_replay": "CI 回放",
+    "auto_match": "机器构造局",
+    "telemetry": "探针遥测",
+    "live_manual": "人判",
+    "": "未分级",
+}
+
+
+def _is_open(item: Item, build: Build | None, results: dict[tuple[str, str], dict]) -> bool:
+    """待推进状态（pending / fail / unverified）——与 queue/远征单的「还没完」同口径。"""
+    return item_state(item, build, results) in ("pending", "fail", "unverified")
+
 
 # ── 渲染 ──────────────────────────────────────────────────────────────────
 
 
 def render_expedition(build: Build, items: list[Item], checks: list[dict],
                       results: dict[tuple[str, str], dict]) -> str:
-    runs = group_runs(items)
+    # telemetry 档不进站次：它们的证据来自真实对局探针触发，与装包打局无关（ADR-472 D2/D3）
+    armed_tier = [i for i in items if i.evidence_tier == "telemetry"
+                  and _is_open(i, build, results)]
+    runs = group_runs([i for i in items if i.evidence_tier != "telemetry"])
     open_items = [i for i in items if item_state(i, build, results) in ("pending", "fail", "unverified")]
     lines = [
         MARK,
@@ -1049,6 +1083,15 @@ def render_expedition(build: Build, items: list[Item], checks: list[dict],
                 lines.append(f"  - 台账：`{item.ledger}`")
         lines.append("")
 
+    if armed_tier:
+        lines += ["## 探针武装（等真实对局触发，不需要为它们装包打局）", ""]
+        for item in armed_tier:
+            state = item_state(item, build, results)
+            lines.append(f"- [ ] `{item.id}` · {item.title} — 探针 `{item.probe_id}`（{STATE_LABEL[state]}）")
+        lines += ["> 这些条目由已发版本里的探针自动收证据：真实对局一满足条件，事实经诊断通道上报，",
+                  "> `python tools/verify/probe_ingest.py` 拉取并回填队列。**武装 ≠ pass**；长期零事件要查探针活性。",
+                  ""]
+
     rest = [i for i in items if item_state(i, build, results) == "unjudgeable"]
     if rest:
         lines += ["## 这一车验不了（判据缺失，别硬凑）", ""]
@@ -1100,6 +1143,8 @@ def render_queue(plan: Plan, results: dict[tuple[str, str], dict]) -> dict:
                             "needs": it.needs,
                             "roadmap": it.roadmap,
                             "ledger": it.ledger,
+                            "evidence_tier": it.evidence_tier,
+                            "probe_id": it.probe_id,
                         }
                         for it in run.items
                     ],
@@ -1110,15 +1155,19 @@ def render_queue(plan: Plan, results: dict[tuple[str, str], dict]) -> dict:
 
     unassigned = [i for i in plan.items if not i.build]
     counts: dict[str, int] = {}
+    tiers: dict[str, int] = {}
     for item in plan.items:
         state = item_state(item, plan.builds.get(item.build), results)
         counts[state] = counts.get(state, 0) + 1
+        if state in ("pending", "fail", "unverified"):
+            tiers[item.evidence_tier] = tiers.get(item.evidence_tier, 0) + 1
     return {
         "schema": "verify_queue/v1",
         "updated": dt.date.today().isoformat(),
         "builds": builds_out,
         "unassigned": [i.id for i in unassigned],
         "counts": counts,
+        "evidence_tiers": tiers,
         "total": len(plan.items),
     }
 
@@ -1612,6 +1661,36 @@ def selftest() -> int:
     cases.append(("unjudgeable 不得进远征单",
                   all(i.judgeability == "judgeable" for r in runs for i in r.items)))
 
+    # ── 证据档位（ADR-472）────────────────────────────────────────────────
+    bad_tier = _mk_item("V-1")
+    bad_tier.evidence_tier = "telepathy"
+    issues = validate_item(bad_tier, {"B": Build("B", "windows", "exe", "ready")})
+    cases.append(("evidence_tier 非法值 ⇒ E", any(i.level == "E" for i in issues)))
+
+    no_probe = _mk_item("V-1")
+    no_probe.evidence_tier = "telemetry"
+    issues = validate_item(no_probe, {"B": Build("B", "windows", "exe", "ready")})
+    cases.append(("telemetry 缺 probe_id ⇒ E（无探针 = 永远等不到证据）",
+                  any(i.level == "E" for i in issues)))
+
+    stray_probe = _mk_item("V-1")
+    stray_probe.probe_id = "fallback_1316"
+    issues = validate_item(stray_probe, {"B": Build("B", "windows", "exe", "ready")})
+    cases.append(("非 telemetry 带 probe_id ⇒ W 不 E",
+                  not any(i.level == "E" for i in issues) and any(i.level == "W" for i in issues)))
+
+    _plan_t = Plan({"B": Build("B", "windows", "exe", "ready", raw={})},
+                   [_mk_item("V-T"), _mk_item("V-S")], "", [])
+    _plan_t.items[0].evidence_tier = "telemetry"
+    _plan_t.items[0].probe_id = "fallback_1316"
+    _tq = queue_text(_plan_t, {})
+    cases.append(("queue_text：telemetry 不占站次、进武装区、顶部有档位统计",
+                  _tq.startswith("待验条目证据档位")
+                  and "探针武装 1 条" in _tq
+                  and "· 探针 fallback_1316" in _tq
+                  and len([ln for ln in _tq.splitlines() if ln.strip().startswith("- V-T")]) == 1
+                  and "站 1 · a · 待验 1/1" in _tq))
+
     # ── ABI 溯源（2026-11-10：包内 .so 才是权威判源）──────────────��─────────
     def _prov(so_in_apk: bytes | None, recorded: dict, jni: bytes | None = None) -> dict:
         """造最小 APK / 构建树 + BUILD_INFO，只取 preflight 的 abi_provenance 行。"""
@@ -1784,22 +1863,39 @@ def selftest() -> int:
 def queue_text(plan: Plan, results: dict[tuple[str, str], dict], build_id: str = "") -> str:
     """一屏队列文本：每车每站还有哪些没判。CLI 与 MCP 共用（不复制渲染逻辑）。"""
     lines: list[str] = []
+    # 档位统计（ADR-472）：待验条目的证据从哪来。未分级是发版阻塞信号，不是默认噪声。
+    tier_counts: dict[str, int] = {}
+    for item in plan.items:
+        if _is_open(item, plan.builds.get(item.build), results):
+            tier_counts[item.evidence_tier] = tier_counts.get(item.evidence_tier, 0) + 1
+    if tier_counts:
+        stat = " · ".join(f"{TIER_LABEL.get(t, t)} {n}"
+                          for t, n in sorted(tier_counts.items(), key=lambda kv: -kv[1]))
+        lines.append(f"待验条目证据档位：{stat}")
     for build in plan.builds.values():
         if build_id and build.id != build_id:
             continue
         items = [i for i in plan.items if i.build == build.id]
-        runs = group_runs(items)
+        # telemetry 档不上站：等真实对局触发探针，不需要装包打局（ADR-472 D2）
+        runs = group_runs([i for i in items if i.evidence_tier != "telemetry"])
+        armed = [i for i in items
+                 if i.evidence_tier == "telemetry" and _is_open(i, build, results)]
         lines.append(f"\n{build.id}（{build.platform}，{build.status}）· {len(runs)} 站")
         for idx, run in enumerate(runs, 1):
-            pending = [i for i in run.items
-                       if item_state(i, build, results) in ("pending", "fail", "unverified")]
+            pending = [i for i in run.items if _is_open(i, build, results)]
             lines.append(f"  站 {idx} · {run.session} · 待验 {len(pending)}/{len(run.items)}"
                          + (" · ⚠️ 独占" if run.risk == "high" else ""))
             for item in run.items:
                 state = item_state(item, build, results)
-                if state in ("pending", "fail", "unverified"):
+                if _is_open(item, build, results):
                     lines.append(f"    - {item.id} {item.title} … {STATE_LABEL[state]}"
-                                 f"（判据：{', '.join(item.all_checks)}）")
+                                 f"（判据：{', '.join(item.all_checks)}）"
+                                 f" · {TIER_LABEL.get(item.evidence_tier, item.evidence_tier or '未分级')}")
+        if armed:
+            lines.append(f"  探针武装 {len(armed)} 条（等真实对局触发，不用打局；probe_ingest 自动回填）：")
+            for item in armed:
+                state = item_state(item, build, results)
+                lines.append(f"    - {item.id} {item.title} … {STATE_LABEL[state]} · 探针 {item.probe_id}")
     unassigned = [i for i in plan.items if not i.build]
     if unassigned and not build_id:
         lines.append(f"\n未装车：{', '.join(i.id for i in unassigned)}")
