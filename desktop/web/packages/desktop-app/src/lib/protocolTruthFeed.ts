@@ -9392,7 +9392,8 @@ async function poll(): Promise<void> {
       // ADR-221 D2 + ADR-468 D1：纪元上报给模式三态机——**仅 `source==='starter'`（0x3bc）
       // 抬参战水位/记参证**；fallback_1316 / turn_regression 的纪元上涨是显示会话边界，
       // 不是参战证据（观战流同样下发 0x1316，ADR-433 雪崩防复发）。旧壳无 `epochSource`
-      // 字段 ⇒ 按 'none'（不记参证——诚实：旧壳也没有 0x3bc）。
+      // 字段 ⇒ 按 'none'（不记参证，诚实降级；「新 TS + 旧壳 + 官方恢复 0x3bc」的混合
+      // 窄窗会丢参证，由 0x130b 锁招兜底升 participate）。
       noteEpochForViewMode(epochNow, typeof obj.epochSource === 'string' ? obj.epochSource : 'none');
       // 大师以下开局敌方不可见（0x3bc 敌 <6 只）⇒ 播种走「占位 + 逐只揭示」路径。
       enemyHiddenAtStart = obj.enemyHidden === true;

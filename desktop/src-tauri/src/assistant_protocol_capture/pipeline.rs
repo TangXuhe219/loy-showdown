@@ -3852,6 +3852,8 @@ mod tests {
 
     #[test]
     fn fallback_starter_fires_on_session_first_1316_without_03bc() {
+        // ADR-468 三审：触发写 SEED_CACHE/SEED_EPOCH 全局量 ⇒ 取跨模块测试锁（消并行互踩）。
+        let _seed_lock = super::super::seed_cache_test_lock();
         let (mut pipeline, key, mut seq_next) = fallback_pipeline();
         let out = fallback_feed(&mut pipeline, &key, &mut seq_next, 1_000, &[(0x1316, LINEUP_1316)]);
         assert_eq!(out.len(), 1, "会话首局（语境③）：0x1316 兜底开局触发一次");
@@ -3861,6 +3863,8 @@ mod tests {
 
     #[test]
     fn fallback_starter_once_per_battle_and_suppressed_by_starter() {
+        // ADR-468 三审：触发写 SEED_CACHE/SEED_EPOCH 全局量 ⇒ 取跨模块测试锁（消并行互踩）。
+        let _seed_lock = super::super::seed_cache_test_lock();
         let (mut pipeline, key, mut seq_next) = fallback_pipeline();
         let out = fallback_feed(&mut pipeline, &key, &mut seq_next, 1_000, &[(0x1316, LINEUP_1316)]);
         assert_eq!(out.len(), 1);
@@ -3876,6 +3880,8 @@ mod tests {
 
     #[test]
     fn fallback_starter_refires_after_settle_rotate_second_battle() {
+        // ADR-468 三审：触发写 SEED_CACHE/SEED_EPOCH 全局量 ⇒ 取跨模块测试锁（消并行互踩）。
+        let _seed_lock = super::super::seed_cache_test_lock();
         // v2 复核时序洞的回归锁：复位必须挂在 rotate 检出点（检查之前），
         // 否则第二局开局帧会被第一局的陈旧标志拦下、边界从第二局起整体丢失。
         let (mut pipeline, key, mut seq_next) = fallback_pipeline();
@@ -3888,6 +3894,8 @@ mod tests {
 
     #[test]
     fn fallback_starter_blocked_by_session_battle_latch() {
+        // ADR-468 三审：触发写 SEED_CACHE/SEED_EPOCH 全局量 ⇒ 取跨模块测试锁（消并行互踩）。
+        let _seed_lock = super::super::seed_cache_test_lock();
         // D2③：会话战斗闩（换钥清 last_turn/saw_starter 的盲区封死）——
         // 已见过战斗的会话里，无 rotate 的 0x1316 不得开边界。
         let (mut pipeline, key, mut seq_next) = fallback_pipeline();

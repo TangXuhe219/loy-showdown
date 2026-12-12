@@ -48,6 +48,7 @@ import {
   type WindowCapture,
 } from './assistantCapture';
 import { maybeAutoUploadLedger } from './assistantLedgerUpload';
+import { stopLatchShouldClear, type BattleEndReason } from './assistantStopLatch';
 // ★ 2026-11-14 画面→面板视觉对拍（回合收束后触发；L1-020 视觉零权级只落诊断）。
 import { runVisionCrossCheck, resetVisionCrossCheckForNewGame } from './visionCrossCheck';
 // ADR-110：待选界面按钮态检测（右下角按钮亮态 = 换人/技能/共鸣魔法面板在场判据）。
@@ -6409,9 +6410,13 @@ async function settleBattle(
   // 2026-10-13 口径「引擎只能做辅助判据，不能作为对局结束的金标准」：结算落库 =
   // 权威结算信号之一（协议 battle_settle / 新局边界同链），通知镜像放行 finished。
   noteBattleSettled();
-  // ADR-468 D4 v3：结算解除停局闩——本局已真正结束，下一局恢复自动开局资格
-  //（闩的清除条件与用户意图「本局不再自动开」严格对齐）。
-  autoStartStoppedLatch = false;
+  // ADR-468 D4 v3（三审修复）：结算**按收尾来源**解除停局闩——本局真正结束
+  // （协议结算 / 新局边界收掉上局 / 静默离开）才清；`manual_stop` 是用户点「结束」的
+  // 对局中兜底收尾（ADR-252 未判定收尾，非真实结算），且正是停止调用链自身的内部路径
+  // ⇒ 无条件清闩会让停止链自清（「刚关又开」主链复活，三审实锤 1555→1584→6414）。
+  if (stopLatchShouldClear(endReason as BattleEndReason)) {
+    autoStartStoppedLatch = false;
+  }
   // V51：结算收尾 ⇒ 禁协议专用战斗卡（防收尾后迟到阵亡/回显事件经 pushCurrent 回落
   // 把卡片复活弹出——「局末浮窗全销毁」用户口径的守护闸；下局会话启动时复位）。
   setProtocolCardEnabled(false);
