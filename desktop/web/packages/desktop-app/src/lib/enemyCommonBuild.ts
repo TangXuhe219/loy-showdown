@@ -74,3 +74,32 @@ export function commonBuildForEngineIdx(
   if (side !== 'enemy') return undefined;
   return bySlot.get(engineIdxToPanelSlot(slotMap, engineIdx));
 }
+
+/** `battle_quick_damage` 载荷的六维口径（Rust `QuickCombatant`：snake_case、六键全必填）。 */
+export interface QuickPayloadStats {
+  hp: number;
+  attack: number;
+  magic_attack: number;
+  defense: number;
+  magic_defense: number;
+  speed: number;
+}
+
+/**
+ * 常见配装六维 → 快算载荷六维（2026-12-12 实机回归修复）。
+ *
+ * `Stats` 是 camelCase（`magicAttack`/`magicDefense`，`calculatePetStats` 原生产物），
+ * 而 `battle_quick_damage` 的 Rust `QuickCombatant` 只认 snake_case。2026-12-01 ADR-441 F2
+ * 把 camelCase 直接 `{...spread}` 进载荷 ⇒ 每条估算都 `bad_json: missing field 'magic_attack'`
+ * ⇒ 板行/率行自 12-02 起整局全灭。**估算涉敌必经本函数**——禁止再把槽上的 `stats` 原样展开。
+ */
+export function commonStatsForQuickPayload(stats: Stats): QuickPayloadStats {
+  return {
+    hp: stats.hp,
+    attack: stats.attack,
+    magic_attack: stats.magicAttack,
+    defense: stats.defense,
+    magic_defense: stats.magicDefense,
+    speed: stats.speed,
+  };
+}
