@@ -773,15 +773,27 @@ export function buildAdvisorLlmFailureDto(
  */
 export async function reportAdvisorLlmInstallFailure(reason: string): Promise<void> {
   try {
-    const [{ diagLog }, { readAdvisorMode }, { emit }] = await Promise.all([
+    const [{ diagLog, EV_OVERLAY_USER_ACTION }, { readAdvisorMode }, tauriEvent] = await Promise.all([
       import('./assistantCapture'),
       import('@web/core/advisorMode'),
       import('@tauri-apps/api/event'),
     ]);
     diagLog('advisor-llm', `管线容器安装失败：${reason}（本地引擎不受影响）`);
-    await emit(EV_OVERLAY_ADVISOR_LLM_DTO, buildAdvisorLlmFailureDto(reason, readAdvisorMode(), Date.now())).catch(
-      () => {},
-    );
+    const send = () =>
+      tauriEvent
+        .emit(EV_OVERLAY_ADVISOR_LLM_DTO, buildAdvisorLlmFailureDto(reason, readAdvisorMode(), Date.now()))
+        .catch(() => {});
+    await send();
+    // 失败态没有常驻容器应答 `advisorLlmSync`：这里补一个轻量应答，保证浮窗在失败之后
+    // 才打开军师页时也能拿到降态 DTO，不会永久停在「正在检查…」。
+    await tauriEvent.listen<{ json?: string }>(EV_OVERLAY_USER_ACTION, (event) => {
+      try {
+        const action = JSON.parse(event.payload?.json ?? '') as { action?: unknown };
+        if (action.action === ADVISOR_LLM_SYNC_ACTION) void send();
+      } catch {
+        /* 坏载荷忽略 */
+      }
+    });
   } catch (err) {
     console.warn('[advisor-llm] 管线安装失败降态上报失败', err);
   }
