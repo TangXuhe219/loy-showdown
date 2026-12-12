@@ -21,8 +21,13 @@
 // ── 契约常量（docs/contracts/team_gamescript_v1.md §1） ─────────────────────
 
 export const GAMESCRIPT_SCHEMA = 'team_gamescript/v1' as const;
-/** V1 道具白名单（契约 §1：item.ref = 白名单枚举名）。 */
-export const GAMESCRIPT_ITEM_WHITELIST: readonly string[] = ['进化之力'];
+/**
+ * 常用道具建议清单（2026-12-12 用户裁定：**道具自由输入，清单降级为输入提示**——
+ * 人工输入通道第一目的，白名单拒收会卡死表达且让数据变薄；读取态对不在清单内的
+ * 道具仍标 `action_unresolved` 降级（消费端可能无法执行），但照常渲染不丢）。
+ * 取值 = 绑定表 leader_items（进化之力 / 愿力强化）。
+ */
+export const GAMESCRIPT_SUGGESTED_ITEMS: readonly string[] = ['进化之力', '愿力强化'];
 export const GAMESCRIPT_MAX_STEPS = 8;
 export const GAMESCRIPT_MAX_ACTIONS = 8;
 export const GAMESCRIPT_MAX_NOTE = 200;
@@ -157,7 +162,9 @@ export function validateGamescript(gs: unknown): string[] {
       return;
     }
     const st = s as Record<string, unknown>;
-    if (typeof st.goal !== 'string' || st.goal === '') errors.push(`${label}：缺少 goal`);
+    // goal 空 = 编辑中间态合法（用户删光重打）；读取态按 goal_unknown 降级，
+    // 不再作为写门错误（2026-12-12 用户实测反馈：拒收回弹导致「没法全删除」）。
+    if (typeof st.goal !== 'string') errors.push(`${label}：步骤名称必须是文字`);
     if (st.member !== null && st.member !== undefined) {
       if (typeof st.member !== 'object') {
         errors.push(`${label}：member 必须为对象或 null`);
@@ -188,8 +195,9 @@ export function validateGamescript(gs: unknown): string[] {
           if (!isLegalSkillRef(act.ref))
             errors.push(`${label} 第 ${j + 1} 个动作：技能 ref 必须为 7xxxxxx 协议 id（禁 7999xxx/9000xxx 旧 id 空间）`);
         } else if (act.type === 'item') {
-          if (typeof act.ref !== 'string' || !GAMESCRIPT_ITEM_WHITELIST.includes(act.ref))
-            errors.push(`${label} 第 ${j + 1} 个动作：道具不在白名单（V1：${GAMESCRIPT_ITEM_WHITELIST.join('、')}）`);
+          // 2026-12-12 用户裁定：道具自由输入（清单降级为提示）；写门只拦空 ref。
+          if (typeof act.ref !== 'string' || act.ref.trim() === '')
+            errors.push(`${label} 第 ${j + 1} 个动作：道具名不能为空`);
         }
       });
     }
@@ -326,12 +334,15 @@ export function parseTeamGamescript(
             }
             if (unresolved) issues.push('action_unresolved');
           } else if (type === 'item') {
-            if (typeof act.ref === 'string' && GAMESCRIPT_ITEM_WHITELIST.includes(act.ref)) {
+            // 自由输入道具名照常显示（label=名称本身）；不在常用清单 = 消费端可能无法
+            // 执行 ⇒ 降级标注（不丢、不拦——2026-12-12 自由输入裁定，L1-019）。
+            if (typeof act.ref === 'string' && act.ref !== '') {
               label = act.ref;
+              unresolved = !GAMESCRIPT_SUGGESTED_ITEMS.includes(act.ref);
             } else {
               unresolved = true;
-              issues.push('action_unresolved');
             }
+            if (unresolved) issues.push('action_unresolved');
           } else if (type !== 'switch_in') {
             unresolved = true;
             issues.push('action_unresolved');
