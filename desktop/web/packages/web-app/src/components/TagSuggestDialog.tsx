@@ -1,17 +1,19 @@
 /**
- * 四格标签贡献表单（ADR-463 D3 / S3）。
+ * 单输入标签贡献表单（ADR-463 D3 / S3；2026-12-12 用户反馈：四格合并为一个输入 + 一个提示词）。
  *
- * 四个 facet（role / trigger / pairing / counter）各一格：自由文本 + 生效词表自动补全
- * （`GET /social/tags/vocab`，**不在客户端硬编码词条**；词表改动后自动跟随）。
- *
- * 提交 `POST /social/tags/suggest`：命中词表 → matched（幂等记支持）；未命中 → candidate
- * （进候选池待审核，不直接展示）。错误语义按 S2 契约如实呈现、**不自动重试**：
- * - 400 = 文本无效 / 词表 applies_to 不匹配（S2 有意计当日额度，UI 不回滚余额）；
- * - 401 = 登录失效；403 = 无权限；429 = 北京日 20 条额度用完。
+ * 口径：
+ * - 用户只填**一个词或短句**，提示词把四个 facet（定位/时机/搭配/克制）作为写作引导，
+ *   不再让用户先做四次分类；
+ * - facet 仍是服务端/词表的**元数据**：命中词表时按词条自身的 facet 提交；未命中时
+ *   默认 role 进候选池，审核转正时可再归类（候选池本来就要人工过目）；
+ * - 自动补全跨全部 facet（`filterVocabAutocomplete` 不传 facet），`applies_to` 仍按
+ *   pet/skill 过滤；
+ * - 提交 `POST /social/tags/suggest` 的错误语义按 S2 契约如实呈现、**不自动重试**：
+ *   400 = 文本无效 / 词表 applies_to 不匹配（S2 有意计当日额度）；401/403/429 同理。
  *
  * ✅ 符合 L1-003（UI 仅渲染）/ L1-005（API 走 dexTagsApi）/ L1-007（视觉走 tokens）
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { colors, spacing, borderRadius, shadows } from '@loyshowdown/shared-ui';
@@ -22,18 +24,15 @@ import {
   type TagVocabEntryDto,
   type TagSuggestResponse,
 } from '../api/dexTags';
-import { filterVocabAutocomplete, suggestErrorFeedback, suggestSuccessFeedback } from '../lib/dexTags';
+import {
+  filterVocabAutocomplete,
+  normalizeTagQuery,
+  suggestErrorFeedback,
+  suggestSuccessFeedback,
+} from '../lib/dexTags';
 import { useAuthStore } from '../stores/authStore';
 
-/** 四格 facet（顺序固定；effect/timing 属自动标注面，不由用户四格提交）。 */
-export const SUGGEST_FACETS = [
-  { facet: 'role', labelKey: 'dex_tag_facet_role', hintKey: 'dex_tag_facet_role_hint' },
-  { facet: 'trigger', labelKey: 'dex_tag_facet_trigger', hintKey: 'dex_tag_facet_trigger_hint' },
-  { facet: 'pairing', labelKey: 'dex_tag_facet_pairing', hintKey: 'dex_tag_facet_pairing_hint' },
-  { facet: 'counter', labelKey: 'dex_tag_facet_counter', hintKey: 'dex_tag_facet_counter_hint' },
-] as const;
-
-type CellStatus =
+type Status =
   | { kind: 'idle' }
   | { kind: 'sending' }
   | { kind: 'ok'; messageKey: string; params?: Record<string, unknown>; warn?: boolean }
@@ -63,10 +62,9 @@ export function TagSuggestDialog({
   const [vocabVersion, setVocabVersion] = useState<number | null>(null);
   const [vocabLoading, setVocabLoading] = useState(false);
   const [vocabFailed, setVocabFailed] = useState(false);
-  const [texts, setTexts] = useState<Record<string, string>>({});
-  const [focusedFacet, setFocusedFacet] = useState<string | null>(null);
-  const [statuses, setStatuses] = useState<Record<string, CellStatus>>({});
-  const panelRef = useRef<HTMLDivElement | null>(null);
+  const [text, setText] = useState('');
+  const [focused, setFocused] = useState(false);
+  const [status, setStatus] = useState<Status>({ kind: 'idle' });
 
   useEffect(() => {
     if (!open) return;
@@ -94,7 +92,7 @@ export function TagSuggestDialog({
     };
   }, [open]);
 
-  // Esc 关闭（弹层内不劫持 Tab；回车由各输入框自行处理）
+  // Esc 关闭；回车由输入框提交。
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -106,13 +104,29 @@ export function TagSuggestDialog({
 
   if (!open) return null;
 
-  const submit = async (facet: string) => {
-    const raw = (texts[facet] ?? '').trim();
+  const query = text;
+  const matches = focused
+    ? filterVocabAutocomplete(vocab, { targetType, query, limit: 8 })
+    : [];
+  const listId = 'dex-tag-vocab-all';
+
+  const submit = async () => {
+    const raw = text.trim();
     if (!raw) {
-      setStatuses((prev) => ({ ...prev, [facet]: { kind: 'error', messageKey: 'dex_tag_error_empty' } }));
+      setStatus({ kind: 'error', messageKey: 'dex_tag_error_empty' });
       return;
     }
-    setStatuses((prev) => ({ ...prev, [facet]: { kind: 'sending' } }));
+    // facet 是词条元数据：精确命中词条时用词条自己的 facet；未命中候选默认 role
+    //（候选池人工审核，转正时可再归类，不把分类负担丢给贡献者）。
+    const q = normalizeTagQuery(raw);
+    const exact = vocab.find(
+      (e) =>
+        normalizeTagQuery(e.name) === q ||
+        normalizeTagQuery(e.id) === q ||
+        (e.aliases ?? []).some((a) => normalizeTagQuery(a) === q),
+    );
+    const facet = exact?.facet || 'role';
+    setStatus({ kind: 'sending' });
     try {
       const res: TagSuggestResponse = await dexTagsApi.suggestTag({
         targetType,
@@ -120,23 +134,13 @@ export function TagSuggestDialog({
         facet,
         rawText: raw,
       });
+      setStatus(suggestSuccessFeedback(res));
+      setText('');
       if (res.result === 'matched') {
-        setStatuses((prev) => ({
-          ...prev,
-          [facet]: suggestSuccessFeedback(res),
-        }));
-        setTexts((prev) => ({ ...prev, [facet]: '' }));
         onSubmitted?.();
-      } else {
-        setStatuses((prev) => ({
-          ...prev,
-          [facet]: suggestSuccessFeedback(res),
-        }));
-        setTexts((prev) => ({ ...prev, [facet]: '' }));
       }
     } catch (err) {
-      const status = httpStatusOf(err);
-      setStatuses((prev) => ({ ...prev, [facet]: suggestErrorFeedback(status) }));
+      setStatus(suggestErrorFeedback(httpStatusOf(err)));
     }
   };
 
@@ -160,10 +164,9 @@ export function TagSuggestDialog({
       }}
     >
       <div
-        ref={panelRef}
         style={{
           width: '100%',
-          maxWidth: 620,
+          maxWidth: 560,
           maxHeight: 'calc(100vh - 48px)',
           overflowY: 'auto',
           background: colors.surface,
@@ -235,163 +238,143 @@ export function TagSuggestDialog({
 
             <div
               style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-                gap: spacing.md,
                 marginTop: spacing.md,
+                border: `1px solid ${colors.border}`,
+                borderRadius: borderRadius.lg,
+                padding: spacing.md,
+                background: colors.background,
               }}
             >
-              {SUGGEST_FACETS.map(({ facet, labelKey, hintKey }) => {
-                const query = texts[facet] ?? '';
-                const matches =
-                  focusedFacet === facet
-                    ? filterVocabAutocomplete(vocab, { facet, targetType, query, limit: 6 })
-                    : [];
-                const status = statuses[facet] ?? { kind: 'idle' };
-                const listId = `dex-tag-vocab-${facet}`;
-                return (
+              <div style={{ position: 'relative' }}>
+                <input
+                  type="text"
+                  value={query}
+                  placeholder={t('dex_tag_input_placeholder')}
+                  aria-label={t('dex_tag_single_label')}
+                  aria-autocomplete="list"
+                  aria-controls={matches.length > 0 ? listId : undefined}
+                  onChange={(e) => {
+                    setText(e.target.value);
+                    if (status.kind !== 'sending') setStatus({ kind: 'idle' });
+                  }}
+                  onFocus={() => setFocused(true)}
+                  onBlur={() => {
+                    // 延迟收起：让建议项的 mousedown 先完成
+                    window.setTimeout(() => setFocused(false), 120);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                      e.preventDefault();
+                      void submit();
+                    }
+                  }}
+                  style={{
+                    width: '100%',
+                    boxSizing: 'border-box',
+                    padding: '10px 12px',
+                    borderRadius: borderRadius.md,
+                    border: `1px solid ${colors.border}`,
+                    background: colors.surface,
+                    color: colors.text,
+                    fontSize: 14,
+                    outline: 'none',
+                  }}
+                />
+                {matches.length > 0 && (
                   <div
-                    key={facet}
+                    id={listId}
+                    role="listbox"
+                    aria-label={t('dex_tag_vocab_suggestions')}
                     style={{
+                      position: 'absolute',
+                      top: '100%',
+                      left: 0,
+                      right: 0,
+                      zIndex: 5,
+                      marginTop: 2,
+                      background: colors.surface,
                       border: `1px solid ${colors.border}`,
-                      borderRadius: borderRadius.lg,
-                      padding: spacing.md,
-                      background: colors.background,
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: spacing.sm,
+                      borderRadius: borderRadius.md,
+                      boxShadow: shadows.md,
+                      maxHeight: 180,
+                      overflowY: 'auto',
                     }}
                   >
-                    <div>
-                      <div style={{ fontSize: 13, fontWeight: 700, color: colors.text }}>{t(labelKey)}</div>
-                      <div style={{ fontSize: 11, color: colors.textTertiary, marginTop: 2 }}>{t(hintKey)}</div>
-                    </div>
-                    <div style={{ position: 'relative' }}>
-                      <input
-                        type="text"
-                        value={query}
-                        placeholder={t('dex_tag_input_placeholder')}
-                        aria-label={t(labelKey)}
-                        aria-autocomplete="list"
-                        aria-controls={matches.length > 0 ? listId : undefined}
-                        onChange={(e) => {
-                          const value = e.target.value;
-                          setTexts((prev) => ({ ...prev, [facet]: value }));
-                          if (status.kind !== 'sending') {
-                            setStatuses((prev) => ({ ...prev, [facet]: { kind: 'idle' } }));
-                          }
-                        }}
-                        onFocus={() => setFocusedFacet(facet)}
-                        onBlur={() => {
-                          // 延迟收起：让建议项的 mousedown 先完成（点击建议不应被 blur 吞掉）
-                          window.setTimeout(() => {
-                            setFocusedFacet((cur) => (cur === facet ? null : cur));
-                          }, 120);
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                            e.preventDefault();
-                            void submit(facet);
-                          }
-                        }}
-                        style={{
-                          width: '100%',
-                          boxSizing: 'border-box',
-                          padding: '8px 10px',
-                          borderRadius: borderRadius.md,
-                          border: `1px solid ${colors.border}`,
-                          background: colors.surface,
-                          color: colors.text,
-                          fontSize: 13,
-                          outline: 'none',
-                        }}
-                      />
-                      {matches.length > 0 && (
-                        <div
-                          id={listId}
-                          role="listbox"
-                          aria-label={t('dex_tag_vocab_suggestions')}
-                          style={{
-                            position: 'absolute',
-                            top: '100%',
-                            left: 0,
-                            right: 0,
-                            zIndex: 5,
-                            marginTop: 2,
-                            background: colors.surface,
-                            border: `1px solid ${colors.border}`,
-                            borderRadius: borderRadius.md,
-                            boxShadow: shadows.md,
-                            maxHeight: 180,
-                            overflowY: 'auto',
-                          }}
-                        >
-                          {matches.map((entry) => (
-                            <button
-                              key={entry.id}
-                              type="button"
-                              role="option"
-                              aria-selected={false}
-                              onMouseDown={(e) => e.preventDefault()}
-                              onClick={() => {
-                                setTexts((prev) => ({ ...prev, [facet]: entry.name }));
-                                setFocusedFacet(null);
-                              }}
-                              style={{
-                                display: 'block',
-                                width: '100%',
-                                textAlign: 'left',
-                                padding: '6px 10px',
-                                border: 'none',
-                                background: 'transparent',
-                                color: colors.text,
-                                fontSize: 12,
-                                cursor: 'pointer',
-                              }}
-                            >
-                              {entry.name}
-                              <span style={{ color: colors.textTertiary, marginLeft: 6 }}>{entry.id}</span>
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: spacing.sm }}>
+                    {matches.map((entry) => (
                       <button
+                        key={entry.id}
                         type="button"
-                        disabled={status.kind === 'sending' || !query.trim()}
-                        onClick={() => void submit(facet)}
+                        role="option"
+                        aria-selected={false}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => {
+                          setText(entry.name);
+                          setFocused(false);
+                        }}
                         style={{
-                          padding: '6px 14px',
-                          borderRadius: borderRadius.round,
+                          display: 'block',
+                          width: '100%',
+                          textAlign: 'left',
+                          padding: '6px 10px',
                           border: 'none',
-                          background: colors.primary,
-                          color: colors.onPrimary,
+                          background: 'transparent',
+                          color: colors.text,
                           fontSize: 12,
-                          fontWeight: 600,
-                          cursor: status.kind === 'sending' || !query.trim() ? 'default' : 'pointer',
-                          opacity: status.kind === 'sending' || !query.trim() ? 0.5 : 1,
+                          cursor: 'pointer',
                         }}
                       >
-                        {status.kind === 'sending' ? t('common_sending') : t('dex_tag_submit')}
+                        {entry.name}
+                        <span style={{ color: colors.textTertiary, marginLeft: 6 }}>{entry.id}</span>
                       </button>
-                      {status.kind === 'ok' && (
-                        <span
-                          role="status"
-                          style={{ fontSize: 11, color: status.warn ? colors.warning : colors.success, lineHeight: 1.4 }}
-                        >
-                          {t(status.messageKey, status.params)}
-                        </span>
-                      )}
-                      {status.kind === 'error' && (
-                        <span role="alert" style={{ fontSize: 11, color: colors.error, lineHeight: 1.4 }}>
-                          {t(status.messageKey)}
-                        </span>
-                      )}
-                    </div>
+                    ))}
                   </div>
-                );
-              })}
+                )}
+              </div>
+
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: spacing.sm,
+                  marginTop: spacing.sm,
+                  flexWrap: 'wrap',
+                }}
+              >
+                <button
+                  type="button"
+                  disabled={status.kind === 'sending' || !query.trim()}
+                  onClick={() => void submit()}
+                  style={{
+                    padding: '7px 18px',
+                    borderRadius: borderRadius.round,
+                    border: 'none',
+                    background: colors.primary,
+                    color: colors.onPrimary,
+                    fontSize: 12,
+                    fontWeight: 600,
+                    cursor: status.kind === 'sending' || !query.trim() ? 'default' : 'pointer',
+                    opacity: status.kind === 'sending' || !query.trim() ? 0.5 : 1,
+                  }}
+                >
+                  {status.kind === 'sending' ? t('common_sending') : t('dex_tag_submit')}
+                </button>
+                <span style={{ fontSize: 11, color: colors.textTertiary }}>
+                  {t('dex_tag_single_note')}
+                </span>
+                {status.kind === 'ok' && (
+                  <span
+                    role="status"
+                    style={{ fontSize: 11, color: status.warn ? colors.warning : colors.success, lineHeight: 1.4 }}
+                  >
+                    {t(status.messageKey, status.params)}
+                  </span>
+                )}
+                {status.kind === 'error' && (
+                  <span role="alert" style={{ fontSize: 11, color: colors.error, lineHeight: 1.4 }}>
+                    {t(status.messageKey)}
+                  </span>
+                )}
+              </div>
             </div>
           </>
         )}

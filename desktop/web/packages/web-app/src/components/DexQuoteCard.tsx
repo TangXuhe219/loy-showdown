@@ -112,7 +112,16 @@ export function DexQuoteCard({
           cursor: 'pointer',
         }}
       >
-        {failed ? t('dex_quote_load_failed') : t('dex_quote_empty')}
+        {failed ? (
+          t('dex_quote_load_failed')
+        ) : (
+          <>
+            {t('dex_quote_empty')}
+            <div style={{ marginTop: spacing.xs, fontSize: 11, color: colors.textTertiary, lineHeight: 1.5 }}>
+              {t('dex_quote_empty_hint')}
+            </div>
+          </>
+        )}
       </div>
     );
   }

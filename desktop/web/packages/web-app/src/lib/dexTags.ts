@@ -102,7 +102,8 @@ export function normalizeTagQuery(raw: string): string {
 }
 
 /**
- * 词表自动补全：facet 精确过滤 + applies_to 兼容目标实体 + name/id/aliases 包含查询。
+ * 词表自动补全：facet 可选（不传 = 全 facet）+ applies_to 兼容目标实体 +
+ * name/id/aliases 包含查询。
  *
  * - 空查询返回 `[]`（不主动塞全量词表，避免下拉遮挡表单）；
  * - 排序：名称前缀命中优先 → 名称短优先 → 名称字典序（确定性）；
@@ -110,14 +111,14 @@ export function normalizeTagQuery(raw: string): string {
  */
 export function filterVocabAutocomplete<T extends VocabEntryLike>(
   entries: T[],
-  params: { facet: string; targetType: 'pet' | 'skill'; query: string; limit?: number },
+  params: { facet?: string; targetType: 'pet' | 'skill'; query: string; limit?: number },
 ): T[] {
   const q = normalizeTagQuery(params.query);
   if (!q) return [];
   const limit = params.limit ?? 8;
   const scored: Array<{ entry: T; prefix: boolean }> = [];
   for (const entry of entries) {
-    if (entry.facet && entry.facet !== params.facet) continue;
+    if (params.facet && entry.facet && entry.facet !== params.facet) continue;
     const applies = entry.applies_to ?? 'both';
     if (applies !== 'both' && applies !== params.targetType) continue;
     const keys = [entry.name, entry.id, ...(entry.aliases ?? [])];
