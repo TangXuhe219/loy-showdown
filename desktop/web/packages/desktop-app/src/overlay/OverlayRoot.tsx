@@ -3918,6 +3918,15 @@ function OverlayMain() {
       }),
     }).catch(() => {});
   }, [advisorLlmCardVisible]);
+  // 浮窗销毁 / 热重启：上报 hidden。否则主窗 cardVisible 残留 true，会继续发无人可见的请求。
+  useEffect(() => {
+    return () => {
+      advisorLlmVisibilityRef.current = false;
+      void emit(EV_OVERLAY_USER_ACTION, {
+        json: JSON.stringify({ action: ADVISOR_LLM_VISIBILITY_ACTION, visible: false }),
+      }).catch(() => {});
+    };
+  }, []);
 
   // ADR-436 D2：收起态自动缩窗到 ~116px（让出游戏区域不吞点击），展开态精准还原用户宽高。
   const prevCollapsedRef = useRef<boolean>(false);

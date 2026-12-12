@@ -6,7 +6,9 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   advisorExplainView,
   autoExplainDecision,
@@ -76,4 +78,22 @@ test('审计唯一源：浮窗根不再产出 llm-audit 决策行；上报卡片
   assert.equal(overlayRoot.includes("diagLog('llm-audit'"), false);
   assert.equal(overlayRoot.includes('classifyLlmDecision'), false);
   assert.match(overlayRoot, /ADVISOR_LLM_VISIBILITY_ACTION/);
+});
+
+test('浮窗禁止调 installAdvisorLlmPipeline（容器只能由主窗入口安装）', () => {
+  const overlayDir = fileURLToPath(new URL('../src/overlay/', import.meta.url));
+  const files = readdirSync(overlayDir, { recursive: true })
+    .map((file) => path.join(overlayDir, String(file)))
+    .filter((file) => /\.(ts|tsx)$/.test(file));
+  const offenders = files.filter((file) =>
+    readFileSync(file, 'utf8').includes('installAdvisorLlmPipeline'),
+  );
+  assert.deepEqual(offenders, []);
+});
+
+test('复核 low：浮窗销毁上报 hidden；安装失败有可读降态块', () => {
+  const overlayRoot = readFileSync(new URL('../src/overlay/OverlayRoot.tsx', import.meta.url), 'utf8');
+  assert.match(overlayRoot, /advisorLlmVisibilityRef\.current = false/);
+  assert.match(section, /overlay_llm_pipeline_failed/);
+  assert.match(section, /available === false/);
 });

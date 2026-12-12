@@ -29,24 +29,15 @@ export type LlmDecisionReason = 'card_hidden' | 'mode_local' | 'no_profile' | 's
 export type LlmAuditReason =
   | LlmDecisionReason
   | 'never_sufficient'
+  /** 预留：手动触发撞在飞请求时的拒绝码（当前只进 DTO notice，不落决策行）。 */
   | 'in_flight'
   | 'decision_superseded'
   | 'doc_build_failed'
   | 'stream_error'
+  /** 预留：接地告警（ask 层暂未透出 grounded_warning）。 */
   | 'grounded_warning'
+  /** 预留：流式超时（当前无墙钟超时；建流前失败走 stream_error）。 */
   | 'timeout';
-
-export type LlmRunOutcome =
-  | 'run'
-  | 'done'
-  | 'in_flight'
-  | 'cooldown'
-  | 'no_profile'
-  | 'mode_local'
-  | 'not_ready'
-  | 'timeout'
-  | 'doc_build_failed'
-  | 'stream_error';
 
 export interface LlmDecisionInput {
   cardCollapsed: boolean;

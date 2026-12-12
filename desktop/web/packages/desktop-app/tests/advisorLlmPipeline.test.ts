@@ -15,7 +15,7 @@ import test from 'node:test';
 
 // 源码内相对导入为 vite 风格无扩展名（'./x'）；先装解析钩子再动态加载被测模块。
 await import('./panelReplayHooks.mjs');
-const { AdvisorLlmPipelineCore, isSufficientSignal } = await import(
+const { AdvisorLlmPipelineCore, isSufficientSignal, buildAdvisorLlmFailureDto } = await import(
   '../src/lib/advisorLlmPipeline.ts'
 );
 
@@ -321,4 +321,114 @@ test('stream_error：流失败 ⇒ failed + notice 原文', async () => {
   assert.match(auditsFor(h, 1)[0], /detail=上游_502/);
   const dto = h.dtos[h.dtos.length - 1];
   assert.deepEqual(dto.notice, { kind: 'stream_error', detail: '上游 502' });
+});
+
+// ── 复核必修 1：身份折叠层（挂起等身份，不折叠 / 不中止 / 不重发） ──────────────
+
+test('身份滞后：新 seq+空态挂起，身份回来同一 ⇒ 不中止、不重发、仍只一行', async () => {
+  const h = makeHarness();
+  h.core.observe(obs({ sufficiency: 'sufficient' }));
+  await pump();
+  assert.equal(h.asks.length, 1);
+
+  // 新决策点事件 seq 已前进，但建议载荷身份仍为空（反例 A/B 的触发拍）。
+  h.core.observe(obs({ seq: 2, turn: null, fingerprint: null, thinking: true }));
+  assert.equal(h.aborts, 0, '身份未知不得误中止在飞请求');
+  assert.equal(h.asks.length, 1, '身份未知不得重发');
+  assert.equal(h.audits.length, 0, '身份未知不得落旧点行');
+
+  // 身份回来且与当前点一致 ⇒ 折进当前点（可用性/刷新），不新开点、不重发。
+  h.core.observe(obs({ seq: 2, turn: 1, fingerprint: 'fp1', sufficiency: 'sufficient' }));
+  await pump();
+  assert.equal(h.aborts, 0, '身份一致不得中止');
+  assert.equal(h.asks.length, 1, '身份一致不得重发');
+
+  h.asks[0].resolve({ rawOutput: 'ok' });
+  await pump();
+  assert.equal(h.audits.length, 1, '同一决策点仍只一行');
+  assert.match(h.audits[0], /outcome=ran/);
+
+  h.core.close('hide');
+  assert.equal(h.audits.length, 1, 'close 不得补第二行');
+});
+
+test('身份滞后：新 seq+空态挂起，身份回来不同 ⇒ 仅一次中止 + 每点一行', async () => {
+  const h = makeHarness();
+  h.core.observe(obs({ sufficiency: 'sufficient' }));
+  await pump();
+  assert.equal(h.asks.length, 1);
+
+  h.core.observe(obs({ seq: 2, turn: null, fingerprint: null, thinking: true }));
+  assert.equal(h.aborts, 0);
+  assert.equal(h.asks.length, 1);
+
+  // 身份解析为不同决策点 ⇒ 此时才允许 supersede。
+  h.core.observe(obs({ seq: 2, turn: 2, fingerprint: 'fp2', sufficiency: 'sufficient' }));
+  assert.equal(h.aborts, 1, '身份不同才中止旧请求');
+  await pump();
+  assert.equal(h.asks.length, 2, '新决策点允许一次新请求');
+  assert.equal(auditsFor(h, 1).length, 1);
+  assert.match(auditsFor(h, 1)[0], /reason=decision_superseded/);
+
+  h.asks[1].resolve({ rawOutput: 'ok2' });
+  await pump();
+  assert.equal(auditsFor(h, 2).length, 1);
+  assert.match(auditsFor(h, 2)[0], /outcome=ran/);
+  h.core.close('hide');
+  assert.equal(h.audits.length, 2, '两个决策点各一行');
+});
+
+test('挂起身份始终不来：close 时给挂起点补一行（best-effort，反例 A 的终局）', async () => {
+  const h = makeHarness();
+  h.core.observe(obs({ sufficiency: 'sufficient' }));
+  await pump();
+  h.asks[0].resolve({ rawOutput: 'ok' });
+  await pump();
+  assert.equal(auditsFor(h, 1).length, 1);
+
+  h.core.observe(obs({ seq: 2, turn: null, fingerprint: null, thinking: true }));
+  h.core.close('settle');
+
+  assert.equal(auditsFor(h, 1).length, 1, '旧点不重复');
+  assert.equal(auditsFor(h, 2).length, 1, '挂起的新点必须有一行');
+  assert.match(auditsFor(h, 2)[0], /reason=/);
+  assert.match(auditsFor(h, 2)[0], /detail=identity_unresolved/);
+});
+
+test('3 个决策点混合结局（skip / 成功 / superseded 前 skip）⇒ 终局恰 3 行', async () => {
+  const h = makeHarness();
+  // 点 1：卡片收起，未 sufficient（skip）。
+  h.cardVisible = false;
+  h.core.observe(obs({ seq: 1, turn: 1, fingerprint: 'fp1' }));
+  // 点 2：身份不同 ⇒ supersede 点 1（skip），卡片可见后 sufficient 成功。
+  h.cardVisible = true;
+  h.core.observe(obs({ seq: 2, turn: 2, fingerprint: 'fp2', sufficiency: 'sufficient' }));
+  await pump();
+  assert.equal(h.asks.length, 1);
+  h.asks[0].resolve({ rawOutput: 'ok' });
+  await pump();
+  // 点 3：新身份 ⇒ supersede 点 2（已落行不再补），未 sufficient，close 时 skip。
+  h.core.observe(obs({ seq: 3, turn: 3, fingerprint: 'fp3' }));
+  h.core.close('hide');
+
+  assert.equal(h.audits.length, 3, '终局恰 3 行');
+  for (const seq of [1, 2, 3]) {
+    assert.equal(auditsFor(h, seq).length, 1, `seq=${seq} 恰一行`);
+  }
+});
+
+test('skip 原因用点开启时的档位快照：中途切到 local 不改历史行原因', () => {
+  const h = makeHarness();
+  h.core.observe(obs({ seq: 1, turn: 1, fingerprint: 'fp1' })); // openMode=explain
+  h.mode = 'local';
+  h.core.close('hide');
+  assert.match(auditsFor(h, 1)[0], /reason=never_sufficient/);
+});
+
+test('安装失败降态 DTO：available=false + pipeline_failed 原因可读', () => {
+  const dto = buildAdvisorLlmFailureDto('store import failed', 'explain', 123);
+  assert.equal(dto.available, false);
+  assert.equal(dto.phase, 'error');
+  assert.equal(dto.hasProfile, false);
+  assert.deepEqual(dto.notice, { kind: 'pipeline_failed', detail: 'store import failed' });
 });

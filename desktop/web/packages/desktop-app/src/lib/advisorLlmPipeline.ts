@@ -54,7 +54,14 @@ export const ADVISOR_LLM_SYNC_ACTION = 'advisorLlmSync';
 
 export type AdvisorLlmPhase = 'idle' | 'streaming' | 'done' | 'error';
 export type AdvisorLlmSufficiency = 'insufficient' | 'sufficient' | 'converged' | null;
-export type AdvisorLlmNoticeKind = 'no_profile' | 'load_failed' | 'no_context' | 'stream_error' | 'in_flight';
+export type AdvisorLlmNoticeKind =
+  | 'no_profile'
+  | 'load_failed'
+  | 'no_context'
+  | 'stream_error'
+  | 'in_flight'
+  /** 主窗管线容器启动失败（显式降级，不允许浮窗永久 loading）。 */
+  | 'pipeline_failed';
 
 export interface AdvisorLlmNotice {
   kind: AdvisorLlmNoticeKind;
@@ -63,6 +70,8 @@ export interface AdvisorLlmNotice {
 
 /** 浮窗渲染所需的全部 LLM 字段（主窗单一来源）。 */
 export interface AdvisorLlmDto {
+  /** 主窗管线容器是否已成功安装（false = 启动失败，浮窗须显示可读降级文案）。 */
+  available: boolean;
   /** 本 DTO 所属决策点序号（`advice.decisionSeq`；0 = 尚无决策点）。 */
   seq: number;
   decisionTurn: number | null;
@@ -164,6 +173,9 @@ interface PointState {
   abort: (() => void) | null;
   trigger: 'auto' | 'manual' | null;
   mode: 'explain' | 'deep' | null;
+  /** 点开启时的档位 / 档案快照：skip 类审计原因按开启时口径落，中途切档不改历史行。 */
+  openMode: AdvisorMode;
+  openProfile: AdvisorLlmProfile;
   sawStateOk: boolean;
   sawSufficient: boolean;
   sawVisible: boolean;
@@ -200,6 +212,9 @@ export class AdvisorLlmPipelineCore {
   private lastSeq = 0;
   private point: PointState | null = null;
   private lastObservation: AdvisorLlmObservation | null = null;
+  /** 新决策点事件（seq 已前进）但建议载荷身份仍未知：挂起等身份解析，不折叠/不中止。 */
+  private pendingSeq: number | null = null;
+  private pendingObservation: AdvisorLlmObservation | null = null;
   private phase: AdvisorLlmPhase = 'idle';
   private text = '';
   private notice: AdvisorLlmNotice | null = null;
@@ -214,7 +229,6 @@ export class AdvisorLlmPipelineCore {
   /** 引擎状态推送（决策点 / 建议进度）。 */
   observe(obs: AdvisorLlmObservation): void {
     if (this.closed) return;
-    this.lastObservation = obs;
     if (!this.deps.isDisplaySessionOpen()) {
       this.close('session_closed');
       return;
@@ -235,6 +249,7 @@ export class AdvisorLlmPipelineCore {
     if (!this.point) {
       if (obs.seq <= this.lastSeq) return; // 关闭后的迟到载荷
       this.lastSeq = obs.seq;
+      this.lastObservation = obs;
       this.openPoint(obs, identity, known);
       this.evaluate();
       this.broadcast();
@@ -243,22 +258,44 @@ export class AdvisorLlmPipelineCore {
 
     if (obs.seq > this.lastSeq) {
       this.lastSeq = obs.seq;
-      const same = known && this.point.identityKnown && sameIdentity(this.point.identity, identity);
-      if (same) {
-        // 同一决策点的可用性变化（例如降级恢复）：不打断已发出的请求，也不重复计点。
-        this.updatePointObservation(obs, identity, known);
-      } else if (!known && this.point.requestState !== 'inflight') {
-        // 新序号但建议尚未算出身份：没有在飞成本，先按同点更新；身份到达后再判定。
+      if (!known) {
+        // 新决策点事件（seq 已前进）但建议载荷身份尚未解析：挂起等身份，不动当前点。
+        // 折叠会丢新点行（反例 A）；按旧逻辑 supersede 会误中止在飞请求、身份回来后
+        // 再开新点重发（反例 B）。这里两者都不做——不折叠、不开新点、不中止。
+        this.pendingSeq = obs.seq;
+        this.pendingObservation = obs;
+        return;
+      }
+      this.pendingSeq = null;
+      this.pendingObservation = null;
+      this.lastObservation = obs;
+      const same = this.point.identityKnown && sameIdentity(this.point.identity, identity);
+      if (same || !this.point.identityKnown) {
+        // 身份一致（可用性变化 / 首点身份补齐）：折进当前点，不重复计点、不打断在飞。
         this.updatePointObservation(obs, identity, known);
       } else {
+        // 新身份已知且不同：允许 supersede（中止在飞 + 旧点落行）。
         this.supersede(obs, identity, known);
       }
     } else {
-      // 同一序号：身份可能从「未算出」补到（sufficiency 到达的同一拍）。
-      if (known && this.point.identityKnown && !sameIdentity(this.point.identity, identity)) {
-        this.supersede(obs, identity, known);
-      } else {
+      // obs.seq === this.lastSeq：身份可能从「未算出」补到（挂起序列的解析拍）。
+      if (!known) {
+        if (obs.seq === this.pendingSeq) {
+          this.pendingObservation = obs;
+          return; // 身份仍未解析：继续挂起
+        }
+        this.lastObservation = obs;
         this.updatePointObservation(obs, identity, known);
+      } else {
+        this.pendingSeq = null;
+        this.pendingObservation = null;
+        this.lastObservation = obs;
+        if (this.point.identityKnown && !sameIdentity(this.point.identity, identity)) {
+          // 同一 seq 内身份变化（防御；正常应换 seq）：仍按 supersede 处理。
+          this.supersede(obs, identity, known);
+        } else {
+          this.updatePointObservation(obs, identity, known);
+        }
       }
     }
     this.evaluate();
@@ -330,6 +367,8 @@ export class AdvisorLlmPipelineCore {
   close(reason: string): void {
     const point = this.point;
     if (!point) {
+      // 只有挂起中的未解析点（新 seq 身份迟迟不来）也要补一行，避免该点 0 行。
+      this.emitPendingAudit();
       this.resetDto();
       this.broadcast();
       return;
@@ -343,6 +382,8 @@ export class AdvisorLlmPipelineCore {
       const skip = this.skipReasonFor(point);
       this.emitDecisionAudit(point, 'skipped', skip.reason, skip.detail);
     }
+    // 当前点之外若还有「新 seq 身份未解析」的挂起点，close 时 best-effort 补行。
+    this.emitPendingAudit();
     this.point = null;
     this.lastObservation = null;
     this.lastSeq = 0;
@@ -362,6 +403,7 @@ export class AdvisorLlmPipelineCore {
     const profile = this.deps.readProfile();
     const point = this.point;
     return {
+      available: true,
       seq: point?.seq ?? 0,
       decisionTurn: point?.identity.turn ?? null,
       decisionFingerprint: point?.identity.fingerprint ?? null,
@@ -387,6 +429,8 @@ export class AdvisorLlmPipelineCore {
   // ── 内部 ────────────────────────────────────────────────────────────────
 
   private openPoint(obs: AdvisorLlmObservation, identity: PointIdentity, known: boolean): void {
+    this.pendingSeq = null;
+    this.pendingObservation = null;
     this.point = {
       seq: obs.seq,
       identity,
@@ -397,6 +441,8 @@ export class AdvisorLlmPipelineCore {
       abort: null,
       trigger: null,
       mode: null,
+      openMode: this.deps.readMode(),
+      openProfile: this.deps.readProfile(),
       sawStateOk: obs.state === 'ok',
       sawSufficient: isSufficientSignal(obs.sufficiency),
       sawVisible: this.deps.readCardVisible(),
@@ -419,6 +465,8 @@ export class AdvisorLlmPipelineCore {
       point.identity = identity;
       point.identityKnown = true;
     }
+    // 同身份的新 seq（可用性事件）也把点序号推进到最新，审计行用最新事件号。
+    point.seq = obs.seq;
     point.lastState = obs.state;
     point.lastSufficiency = obs.sufficiency;
     point.enginePick = obs.enginePick;
@@ -584,17 +632,23 @@ export class AdvisorLlmPipelineCore {
     return this.notice;
   }
 
-  /** 决策点关闭时的最终跳过原因（按静态判定优先级 + 生命周期事实）。 */
+  /**
+   * 决策点关闭时的最终跳过原因（按静态判定优先级 + 生命周期事实）。
+   *
+   * 档位 / 档案用**点开启时**的快照：中途切档不改历史行的原因（复核 low-5）。
+   * 卡片可见性 / 引擎状态用生命周期事实（点存续期间是否见过），否则一个点可能在
+   * 中途变可见后仍被误记为 card_hidden。
+   */
   private skipReasonFor(point: PointState): { reason: LlmAuditReason; detail?: string } {
-    const mode = this.deps.readMode();
-    const profile = this.deps.readProfile();
     const visible = this.deps.readCardVisible();
     if (!visible && !point.sawVisible) return { reason: 'card_hidden' };
-    if (mode === 'local') return { reason: 'mode_local' };
-    if (!profile.hasProfile) return { reason: 'no_profile' };
+    if (point.openMode === 'local') return { reason: 'mode_local' };
+    if (!point.openProfile.hasProfile) return { reason: 'no_profile' };
     if (!point.sawStateOk) return { reason: 'state_not_ok' };
-    if (mode === 'explain' && !point.sawSufficient) return { reason: 'never_sufficient' };
-    if (mode === 'deep') return { reason: 'never_sufficient', detail: 'auto_deep_deferred' };
+    if (point.openMode === 'explain' && !point.sawSufficient) return { reason: 'never_sufficient' };
+    if (point.openMode === 'deep') {
+      return { reason: 'never_sufficient', detail: 'auto_deep_deferred' };
+    }
     if (!visible) return { reason: 'card_hidden' };
     return { reason: 'never_sufficient' };
   }
@@ -618,13 +672,51 @@ export class AdvisorLlmPipelineCore {
       ['outcome', outcome],
       ['reason', reason],
       ['trigger', point.trigger],
-      ['mode', point.mode ?? this.deps.readMode()],
+      ['mode', point.mode ?? point.openMode],
       ['profile', profileStateOf(profile)],
       ['card', visible ? 'visible' : 'hidden'],
       ['advice', point.lastState],
       ['suff', point.lastSufficiency],
       ['ms', elapsedMs],
       ['detail', detail],
+    ]);
+    this.deps.emitAudit(body);
+  }
+
+  /**
+   * 挂起中的未解析点（新 seq 已到、身份始终未到）在 close 时补一行 best-effort：
+   * 否则该决策点 0 行（复核反例 A 的终局形态）。身份不可知，原因按关闭时可见性 /
+   * 档位 / 档案 / 挂起载荷状态取最具体的一项，detail 标明 identity_unresolved。
+   */
+  private emitPendingAudit(): void {
+    const seq = this.pendingSeq;
+    const obs = this.pendingObservation;
+    this.pendingSeq = null;
+    this.pendingObservation = null;
+    if (seq === null) return;
+    const mode = this.deps.readMode();
+    const profile = this.deps.readProfile();
+    const visible = this.deps.readCardVisible();
+    let reason: LlmAuditReason;
+    if (!visible) reason = 'card_hidden';
+    else if (mode === 'local') reason = 'mode_local';
+    else if (!profile.hasProfile) reason = 'no_profile';
+    else if (obs && obs.state !== 'ok') reason = 'state_not_ok';
+    else reason = 'never_sufficient';
+    const body = formatLlmAuditLine('decision', [
+      ['seq', seq],
+      ['turn', obs?.turn ?? null],
+      ['fp', obs?.fingerprint ?? null],
+      ['outcome', 'skipped'],
+      ['reason', reason],
+      ['trigger', null],
+      ['mode', mode],
+      ['profile', profileStateOf(profile)],
+      ['card', visible ? 'visible' : 'hidden'],
+      ['advice', obs?.state ?? null],
+      ['suff', obs?.sufficiency ?? null],
+      ['ms', null],
+      ['detail', 'identity_unresolved'],
     ]);
     this.deps.emitAudit(body);
   }
@@ -644,6 +736,54 @@ export class AdvisorLlmPipelineCore {
     if (!force && signature === this.lastDtoSig) return;
     this.lastDtoSig = signature;
     this.deps.broadcast(dto);
+  }
+}
+
+/**
+ * 管线安装失败的降态 DTO（纯构造，供单测）。`available:false` 让浮窗把永久
+ * loading 换成可读的「管线启动失败」提示，而不是无解释地停在「正在检查…」。
+ */
+export function buildAdvisorLlmFailureDto(
+  reason: string,
+  mode: AdvisorMode,
+  nowMs: number,
+): AdvisorLlmDto {
+  return {
+    available: false,
+    seq: 0,
+    decisionTurn: null,
+    decisionFingerprint: null,
+    mode,
+    profileName: '',
+    hasProfile: false,
+    profilesLoading: false,
+    profilesError: false,
+    phase: 'error',
+    text: '',
+    notice: { kind: 'pipeline_failed', detail: reason },
+    busy: false,
+    hasRequest: false,
+    updatedAt: nowMs,
+  };
+}
+
+/**
+ * 安装失败上报：assistant.log 留痕（diagLog）+ 经既有 DTO 事件广播降态。
+ * 由 main.tsx 的 install catch 调用；事件/诊断链本身不可用时至少 console 留痕。
+ */
+export async function reportAdvisorLlmInstallFailure(reason: string): Promise<void> {
+  try {
+    const [{ diagLog }, { readAdvisorMode }, { emit }] = await Promise.all([
+      import('./assistantCapture'),
+      import('@web/core/advisorMode'),
+      import('@tauri-apps/api/event'),
+    ]);
+    diagLog('advisor-llm', `管线容器安装失败：${reason}（本地引擎不受影响）`);
+    await emit(EV_OVERLAY_ADVISOR_LLM_DTO, buildAdvisorLlmFailureDto(reason, readAdvisorMode(), Date.now())).catch(
+      () => {},
+    );
+  } catch (err) {
+    console.warn('[advisor-llm] 管线安装失败降态上报失败', err);
   }
 }
 

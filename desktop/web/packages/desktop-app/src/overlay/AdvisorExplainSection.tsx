@@ -44,6 +44,8 @@ function noticeText(notice: AdvisorLlmNotice | null, t: (key: string) => string)
       return notice.detail || t('win_overlay_llm_explain_no_context');
     case 'in_flight':
       return t('win_overlay_llm_explain_streaming');
+    case 'pipeline_failed':
+      return notice.detail;
   }
 }
 
@@ -161,6 +163,28 @@ export default function AdvisorExplainSection() {
       json: JSON.stringify({ action: 'openModelSettings' }),
     }).catch(() => {});
   };
+
+  // 主窗管线容器安装失败：显式降级，不允许永久停在「正在检查…」。
+  // （主窗已把原因写入 assistant.log；这里只渲染可读文案，本地引擎照常。）
+  if (dto && dto.available === false) {
+    return (
+      <div
+        data-testid="overlay_llm_pipeline_failed"
+        style={{
+          marginTop: 8,
+          padding: '7px 10px',
+          borderRadius: 9,
+          border: '1px solid rgba(240,201,74,0.45)',
+          background: 'rgba(240,201,74,0.08)',
+          fontSize: 'var(--ov-fs-meta)',
+          color: WARN,
+          lineHeight: 1.45,
+        }}
+      >
+        {`军师管线启动失败${dto.notice?.detail ? `（${dto.notice.detail}）` : ''}，本地引擎不受影响`}
+      </div>
+    );
+  }
 
   // 首个 DTO 未到时（浮窗先于主窗管线挂载）不冒充「未配置」，给明确的检查中态。
   if (!dto) {
