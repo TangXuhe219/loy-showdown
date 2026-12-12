@@ -289,6 +289,8 @@ export class AdvisorLlmPipelineCore {
   /** 显示会话开启：触发档案预载（真正的一次性 / 并发去重由 runtime 的 ensureProfiles 保证）。 */
   noteSessionActive(): void {
     if (this.closed) return;
+    // 纯本地档零网络：档案预载只在讲解 / 深度档发生（L1-019 零上传口径）。
+    if (this.deps.readMode() === 'local') return;
     this.deps.ensureProfiles(false);
   }
 
@@ -406,7 +408,8 @@ export class AdvisorLlmPipelineCore {
     this.phase = 'idle';
     this.text = '';
     this.notice = null;
-    this.deps.ensureProfiles(false); // 「首个决策点 opened」预载（与显示会话开启取先到）
+    // 「首个决策点 opened」预载（与显示会话开启取先到）；纯本地档不预载（零网络）。
+    if (this.deps.readMode() !== 'local') this.deps.ensureProfiles(false);
   }
 
   private updatePointObservation(obs: AdvisorLlmObservation, identity: PointIdentity, known: boolean): void {

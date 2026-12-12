@@ -225,12 +225,14 @@ test('state_not_ok：引擎停发不发请求，关闭记 state_not_ok', () => {
   assert.match(auditsFor(h, 1)[0], /reason=state_not_ok/);
 });
 
-test('mode_local：纯本地档任何路径无请求', () => {
+test('mode_local：纯本地档任何路径无请求（档案预载也不发生）', () => {
   const h = makeHarness();
   h.mode = 'local';
+  h.core.noteSessionActive();
   h.core.observe(obs({ sufficiency: 'sufficient' }));
   h.core.manual(false);
   assert.equal(h.asks.length, 0);
+  assert.equal(h.ensureProfilesCalls.length, 0, '纯本地档零网络（含档案预载）');
   h.core.close('hide');
   assert.match(auditsFor(h, 1)[0], /reason=mode_local/);
 });
