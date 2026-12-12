@@ -15,6 +15,9 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import { borderRadius, colors, spacing, typography } from '@loyshowdown/shared-ui';
+import { selectActiveProfile, useAiAssistantStore } from '../../stores/aiAssistantStore';
+import { AiAssistantHttpError, askAssistant } from '../../api/aiAssistant';
+import { loadPetCatalog } from '../../data/petCatalog';
 import type { Team } from '../../data/teamStore';
 import {
   GAMESCRIPT_MAX_ACTIONS,
@@ -31,6 +34,11 @@ import {
   validateGamescript,
 } from '../../data/teamGamescript';
 import { loadSkillCatalog } from '../../data/skillCatalog';
+import {
+  buildExtractionQuestion,
+  draftToSteps,
+  parseExtractionDraft,
+} from '../../data/gamescriptExtract';
 
 export interface TeamGamescriptCardProps {
   team: Team;
@@ -79,6 +87,10 @@ export function TeamGamescriptCard({ team, value, onChange, t }: TeamGamescriptC
   const [skillPicking, setSkillPicking] = useState<number | null>(null); // 正在加技能的步下标
   const [itemPicking, setItemPicking] = useState<number | null>(null); // 正在加道具的步下标
   const [itemDraft, setItemDraft] = useState('');
+  // ── ADR-471 S2：从描述生成草稿（BYOK） ──
+  const profile = useAiAssistantStore(selectActiveProfile);
+  const [generating, setGenerating] = useState(false);
+  const [genHint, setGenHint] = useState<string | null>(null);
 
   useEffect(() => {
     void loadGoalVocab().then(setVocab);
@@ -140,6 +152,81 @@ export function TeamGamescriptCard({ team, value, onChange, t }: TeamGamescriptC
   };
 
   const removeStep = (index: number) => apply(steps.filter((_, i) => i !== index));
+
+  /** ADR-471 S2：从描述生成草稿（BYOK 档案路径；草稿 = 预填，用户确认后保存）。 */
+  const generateFromDescription = async () => {
+    if (generating) return;
+    if (!team.description.trim()) {
+      setGenHint(t('team_edit_gamescript_gen_no_desc'));
+      return;
+    }
+    if (!profile) {
+      setGenHint(t('team_edit_gamescript_gen_no_profile'));
+      return;
+    }
+    setGenHint(null);
+    setGenerating(true);
+    const ctrl = new AbortController();
+    let raw = '';
+    try {
+      const [catalog, skillEntries] = await Promise.all([loadPetCatalog(), loadSkillCatalog()]);
+      await askAssistant(
+        {
+          modelProfileId: profile.id,
+          question: buildExtractionQuestion(team.description),
+          style: 'fact',
+          ephemeral: true,
+          historyLimit: 0,
+        },
+        {
+          onMeta: () => {},
+          onDelta: (chunk) => {
+            raw += chunk;
+          },
+          onThinking: () => {},
+          onDone: () => {},
+          onStreamError: (msg) => {
+            throw new Error(msg || 'AI 请求失败');
+          },
+        },
+        ctrl.signal,
+      );
+      const draft = parseExtractionDraft(raw);
+      if (!draft) {
+        setGenHint(t('team_edit_gamescript_gen_empty'));
+        return;
+      }
+      // 归一层上下文：图鉴全量名 + 队内槽位名（队内锚定优先）
+      const catalogNames = catalog.flatMap((f) => [f.name, ...f.forms.map((x) => `${f.name}·${x.formName}`.replace(/·$/, ''))]);
+      const teamNames = team.slots.flatMap((s) => (s.pet ? [s.pet.name] : []));
+      const memberByName = new Map(
+        team.slots
+          .filter((s) => s.pet)
+          .map((s) => [s.pet!.name, { family_id: s.pet!.familyId, ...(s.pet!.formId != null ? { form_id: s.pet!.formId! } : {}) }]),
+      );
+      const skillNameById = new Map(skillEntries.map((s) => [s.name, s.gameSkillId ?? s.id]));
+      const { steps: draftSteps, unresolvedMembers } = draftToSteps(draft, {
+        normalizeCtx: { catalogNames, teamNames, aliasMap: undefined },
+        skillNameById,
+        memberByName,
+      });
+      // 追加合并（非破坏：已有步骤保留，草稿接在后面，总量仍受 8 步上限约束）
+      const merged = [...steps, ...draftSteps].slice(0, GAMESCRIPT_MAX_STEPS);
+      apply(merged);
+      setGenHint(
+        unresolvedMembers.length > 0
+          ? t('team_edit_gamescript_gen_unresolved', { names: unresolvedMembers.join('、') })
+          : null,
+      );
+    } catch (e) {
+      setGenHint(
+        `${t('team_edit_gamescript_gen_fail')}${e instanceof AiAssistantHttpError ? `（${e.status}）` : e instanceof Error ? e.message : ''}`,
+      );
+    } finally {
+      setGenerating(false);
+      ctrl.abort();
+    }
+  };
 
   const addAction = (index: number, action: GamescriptActionJson) => {
     const step = steps[index];
@@ -399,14 +486,32 @@ export function TeamGamescriptCard({ team, value, onChange, t }: TeamGamescriptC
         </div>
       )}
 
-      <button
-        data-testid="gamescript_add_step"
-        disabled={!vocab || vocab.goals.length === 0 || steps.length >= GAMESCRIPT_MAX_STEPS}
-        onClick={() => apply([...steps, newGamescriptStep(vocab?.goals[0]?.name ?? '')])}
-        style={chipBtnStyle(colors.primary)}
-      >
-        {steps.length === 0 ? t('team_edit_gamescript_add_first') : t('team_edit_gamescript_add_step')}
-      </button>
+      {genHint && (
+        <div data-testid="gamescript_gen_hint" style={{ ...typography.caption, color: colors.textSecondary, marginBottom: spacing.sm }}>
+          {genHint}
+        </div>
+      )}
+
+      <div style={{ display: 'flex', alignItems: 'center', gap: spacing.sm, flexWrap: 'wrap' }}>
+        <button
+          data-testid="gamescript_add_step"
+          disabled={!vocab || vocab.goals.length === 0 || steps.length >= GAMESCRIPT_MAX_STEPS}
+          onClick={() => apply([...steps, newGamescriptStep(vocab?.goals[0]?.name ?? '')])}
+          style={chipBtnStyle(colors.primary)}
+        >
+          {steps.length === 0 ? t('team_edit_gamescript_add_first') : t('team_edit_gamescript_add_step')}
+        </button>
+        {/* ADR-471 S2：从描述生成草稿（BYOK；LLM 只出草稿，用户确认后保存——D1 不变式） */}
+        <button
+          data-testid="gamescript_generate_btn"
+          disabled={generating || steps.length >= GAMESCRIPT_MAX_STEPS}
+          onClick={() => void generateFromDescription()}
+          title={t('team_edit_gamescript_gen_title')}
+          style={chipBtnStyle(colors.primary)}
+        >
+          {generating ? t('team_edit_gamescript_generating') : t('team_edit_gamescript_generate')}
+        </button>
+      </div>
       {vocab && vocab.version === null && (
         <span style={{ ...typography.caption, color: colors.textSecondary, marginLeft: spacing.sm }}>
           {t('team_edit_gamescript_vocab_missing')}
