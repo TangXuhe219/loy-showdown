@@ -152,6 +152,7 @@ function obs(overrides: Partial<Observation> = {}): Observation {
     thinking: false,
     enemyNames: ['敌方'],
     enginePick: 'use_skill:0',
+    enginePickIsActionId: true,
     actionIds: { 技能A: 'use_skill:0', 技能B: 'use_skill:1' },
     ...overrides,
   };
@@ -361,7 +362,7 @@ test('深度档手动路径（点开启 explain、中途切深）：校验回推
   assert.equal(auditsFor(h, 1).length, 1);
 });
 
-test('深度档：auto 触发条件从未满足 ⇒ 关闭仍记 never_sufficient + auto_deep_deferred', () => {
+test('深度档：auto 从未真正发起（profileId 缺 ⇒ 建流早退）⇒ 关闭记 auto_never_started', () => {
   // 档案对象存在但 profileId 缺失：auto 条件通过后建流早退，从未真正发起请求。
   const h = makeHarness({
     mode: 'deep',
@@ -371,7 +372,7 @@ test('深度档：auto 触发条件从未满足 ⇒ 关闭仍记 never_sufficien
   h.core.close('hide');
   assert.equal(auditsFor(h, 1).length, 1);
   assert.match(auditsFor(h, 1)[0], /reason=never_sufficient/);
-  assert.match(auditsFor(h, 1)[0], /detail=auto_deep_deferred/);
+  assert.match(auditsFor(h, 1)[0], /detail=auto_never_started/);
 });
 
 test('在飞时手动触发被拒：不产生第二个请求（每决策点至多一次）', async () => {
@@ -751,5 +752,155 @@ test('偏好对：收束先到、深度意见后到 ⇒ 点关闭时 llm_pick �
   assert.equal(h.pairs.length, 1);
   assert.equal(h.pairs[0].llm_pick, 'use_skill:1');
   assert.equal(h.pairs[0].user_actual, 'use_skill:1');
+  assert.equal(h.pairs[0].agree_llm, true);
+});
+
+test('偏好对：close(settle) 后迟到收束不得兜底落行（清空 + 守卫双保险）', () => {
+  const h = makeHarness({ protocolRound: 1 });
+  h.core.observe(obs({ seq: 1, turn: 1, fingerprint: 'fp1' }));
+  // 同回合身份变化 ⇒ 旧点进 pending（无 user_actual），随后 close。
+  h.core.observe(obs({ seq: 2, turn: 2, fingerprint: 'fp2' }));
+  const internals = h.core as unknown as {
+    pendingPairs: Array<Record<string, unknown>>;
+    roundCloseArmed: boolean;
+  };
+  assert.ok(internals.pendingPairs.length > 0, '前置：确有等待收束的 pending');
+
+  h.core.close('settle');
+  assert.equal(internals.pendingPairs.length, 0, 'close 必须清空 pending（防线 A）');
+  assert.equal(internals.roundCloseArmed, false, 'close 必须关闭收束回填（防线 B）');
+
+  // 模拟「清空防线被绕过」：残留一条旧代际 pending ⇒ 守卫必须独立拦下。
+  internals.pendingPairs.push({
+    ts: 1000,
+    session: 'sess_old',
+    seq: 99,
+    turn: 99,
+    fp: 'fp99',
+    mode: 'deep',
+    enginePick: 'use_skill:0',
+    enginePickIsActionId: true,
+    llmPick: null,
+    sufficiency: null,
+    actionIds: { 技能A: 'use_skill:0' },
+    decisionRound: 1,
+    userActual: null,
+  });
+  h.core.noteRoundClosed({
+    round: 2,
+    my: [{ kind: 'skill', skillName: '技能A', switchToName: null }],
+  });
+  assert.equal(h.pairs.length, 0, '关闭后旧会话收束不得落任何行');
+});
+
+test('偏好对：close(hide) 后迟到收束不得兜底落行（同口径）', () => {
+  const h = makeHarness({ protocolRound: 1 });
+  h.core.observe(obs({ seq: 1, turn: 1, fingerprint: 'fp1' }));
+  h.core.observe(obs({ seq: 2, turn: 2, fingerprint: 'fp2' }));
+  const internals = h.core as unknown as {
+    pendingPairs: Array<Record<string, unknown>>;
+    roundCloseArmed: boolean;
+  };
+
+  h.core.close('hide');
+  assert.equal(internals.pendingPairs.length, 0, 'close 必须清空 pending（防线 A）');
+  assert.equal(internals.roundCloseArmed, false, 'close 必须关闭收束回填（防线 B）');
+
+  // 同 settle：清空防线被绕过时，守卫必须独立拦下旧代际 pending。
+  internals.pendingPairs.push({
+    ts: 1000,
+    session: 'sess_old',
+    seq: 99,
+    turn: 99,
+    fp: 'fp99',
+    mode: 'deep',
+    enginePick: 'use_skill:0',
+    enginePickIsActionId: true,
+    llmPick: null,
+    sufficiency: null,
+    actionIds: { 技能A: 'use_skill:0' },
+    decisionRound: 1,
+    userActual: null,
+  });
+  h.core.noteRoundClosed({
+    round: 2,
+    my: [{ kind: 'skill', skillName: '技能A', switchToName: null }],
+  });
+  assert.equal(h.pairs.length, 0);
+});
+
+test('偏好对：close 后即使残留 pending 也不得兜底（守卫独立生效）', () => {
+  const h = makeHarness({ protocolRound: 1 });
+  h.core.observe(obs({ seq: 1, turn: 1, fingerprint: 'fp1' }));
+  h.core.close('settle');
+
+  // 模拟「清空防线被绕过」：关闭后残留一条旧代际 pending。
+  const internals = h.core as unknown as {
+    pendingPairs: Array<Record<string, unknown>>;
+  };
+  internals.pendingPairs.push({
+    ts: 1000,
+    session: 'sess_old',
+    seq: 99,
+    turn: 99,
+    fp: 'fp99',
+    mode: 'deep',
+    enginePick: 'use_skill:0',
+    enginePickIsActionId: true,
+    llmPick: null,
+    sufficiency: null,
+    actionIds: { 技能A: 'use_skill:0' },
+    decisionRound: 1,
+    userActual: null,
+  });
+
+  h.core.noteRoundClosed({
+    round: 2,
+    my: [{ kind: 'skill', skillName: '技能A', switchToName: null }],
+  });
+  assert.equal(h.pairs.length, 0, '旧代际 pending 不得经 close 后的收束落行');
+});
+
+test('偏好对：close 后新决策点重新武装收束回填（管线可复用）', async () => {
+  const h = makeHarness({ protocolRound: 3 });
+  h.core.observe(obs({ seq: 1, turn: 1, fingerprint: 'fp1' }));
+  h.core.close('hide');
+
+  h.protocolRound = 5;
+  h.core.observe(obs({ seq: 5, turn: 5, fingerprint: 'fp5' }));
+  await pump();
+  h.core.noteRoundClosed({
+    round: 6,
+    my: [{ kind: 'skill', skillName: '技能A', switchToName: null }],
+  });
+  h.core.close('hide');
+  assert.equal(h.pairs.length, 1, '新对局必须能正常回填');
+  assert.equal(h.pairs[0].seq, 5);
+});
+
+test('偏好对：engine_pick 展示名回退 ⇒ agree_engine=null（不伪造 false）', async () => {
+  const h = makeHarness({ mode: 'deep', protocolRound: 1, deepPick: 'use_skill:0' });
+  h.core.observe(
+    obs({
+      seq: 1,
+      turn: 1,
+      fingerprint: 'fp1',
+      enginePick: '技能A',
+      enginePickIsActionId: false,
+    }),
+  );
+  await pump();
+  h.asks[0].resolve({ rawOutput: '{"action_id":"use_skill:0"}' });
+  await pump();
+
+  h.core.noteRoundClosed({
+    round: 2,
+    my: [{ kind: 'skill', skillName: '技能A', switchToName: null }],
+  });
+  h.core.close('hide');
+  assert.equal(h.pairs.length, 1);
+  assert.equal(h.pairs[0].engine_pick, '技能A');
+  assert.equal(h.pairs[0].user_actual, 'use_skill:0');
+  assert.equal(h.pairs[0].agree_engine, null, '跨词法比较必须记未知');
   assert.equal(h.pairs[0].agree_llm, true);
 });

@@ -7,10 +7,11 @@
 //! 行 schema（snake_case，issue #156 契约）：
 //! `{ts, session, seq, turn, fp, mode, engine_pick, llm_pick, user_actual,
 //!   agree_engine, agree_llm, sufficiency}`。
-//! - `turn` / `fp` / `llm_pick` / `agree_llm` / `sufficiency` 字段**必须存在**，值可为 null
-//!   （missing key 与显式 null 语义不同：缺失是组装缺陷，拒收）。
-//! - `llm_pick` 允许 null（本点无 ran 深度意见）；`engine_pick` / `user_actual` 必须是
-//!   非空 action_id 串。
+//! - `turn` / `fp` / `agree_engine` / `llm_pick` / `agree_llm` / `sufficiency` 字段
+//!   **必须存在**，值可为 null（missing key 与显式 null 语义不同：缺失是组装缺陷，拒收）。
+//! - `llm_pick` 允许 null（本点无 ran 深度意见）；`agree_engine` 允许 null（engine_pick
+//!   为展示名回退、与 action_id 词法不可比时记未知）；`engine_pick` / `user_actual`
+//!   必须是非空串（`engine_pick` 在回退时可能是展示名，见 TS 侧 L1-019 登记）。
 //!
 //! 本命令不参与任何胜负 / 建议计算，只供离线观测统计（L1-019：近似口径随行记录）。
 
@@ -102,8 +103,10 @@ fn validate_preference_pair(value: &Value) -> Result<(), String> {
         _ => return Err("偏好对字段类型错误：llm_pick 必须是非空字符串或 null".to_string()),
     }
 
-    if !obj["agree_engine"].is_boolean() {
-        return Err("偏好对字段类型错误：agree_engine 必须是布尔".to_string());
+    // ADR-460 D6 复核：engine_pick 展示名回退时 agree_engine 记 null（未知），故允许 null。
+    match &obj["agree_engine"] {
+        Value::Null | Value::Bool(_) => {}
+        _ => return Err("偏好对字段类型错误：agree_engine 必须是布尔或 null".to_string()),
     }
     match &obj["agree_llm"] {
         Value::Null | Value::Bool(_) => {}
@@ -226,6 +229,28 @@ mod tests {
         let text = serde_json::to_string(&row).unwrap();
         append_preference_pair_to(&path, &text).expect("null llm_pick is legal");
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn accepts_null_agree_engine() {
+        // engine_pick 展示名回退 ⇒ agree_engine 未知（null），不得被当成类型错拒收。
+        let path = temp_path("null-agree-engine");
+        let mut row = valid_row();
+        row["engine_pick"] = json!("技能A");
+        row["agree_engine"] = Value::Null;
+        let text = serde_json::to_string(&row).unwrap();
+        append_preference_pair_to(&path, &text).expect("null agree_engine is legal");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn rejects_non_bool_agree_engine() {
+        let path = temp_path("bad-agree-engine");
+        let mut row = valid_row();
+        row["agree_engine"] = json!("false");
+        let err = append_preference_pair_to(&path, &serde_json::to_string(&row).unwrap())
+            .expect_err("string agree_engine must be rejected");
+        assert!(err.contains("agree_engine"), "错误消息应带字段名：{err}");
     }
 
     #[test]

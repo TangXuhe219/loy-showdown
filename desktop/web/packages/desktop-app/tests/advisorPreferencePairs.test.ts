@@ -80,6 +80,7 @@ test('buildPreferencePairRow：三 pick 对齐 + llm_pick 可空', () => {
     fp: 'fp2',
     mode: 'deep' as const,
     enginePick: 'use_skill:0',
+    enginePickIsActionId: true,
     llmPick: null,
     sufficiency: 'sufficient' as const,
     actionIds: { 火焰拳: 'use_skill:0', 冰冻拳: 'use_skill:1' },
@@ -101,6 +102,27 @@ test('buildPreferencePairRow：三 pick 对齐 + llm_pick 可空', () => {
   });
 });
 
+test('buildPreferencePairRow：engine_pick 展示名回退 ⇒ agree_engine=null（跨词法不判）', () => {
+  const base = {
+    ts: 123,
+    session: 's1',
+    seq: 4,
+    turn: 2,
+    fp: 'fp2',
+    mode: 'deep' as const,
+    enginePick: '火焰拳',
+    enginePickIsActionId: false,
+    llmPick: 'use_skill:0',
+    sufficiency: 'sufficient' as const,
+    actionIds: { 火焰拳: 'use_skill:0' },
+  };
+  const row = buildPreferencePairRow(base, [skill('火焰拳')]);
+  assert.equal(row?.engine_pick, '火焰拳');
+  assert.equal(row?.user_actual, 'use_skill:0');
+  assert.equal(row?.agree_engine, null, '展示名回退必须记未知，不得伪造 false');
+  assert.equal(row?.agree_llm, true);
+});
+
 test('buildPreferencePairRow：无引擎首选 / user_actual 解析不出 ⇒ null', () => {
   const input = {
     ts: 1,
@@ -110,6 +132,7 @@ test('buildPreferencePairRow：无引擎首选 / user_actual 解析不出 ⇒ nu
     fp: null,
     mode: 'explain' as const,
     enginePick: null,
+    enginePickIsActionId: true,
     llmPick: null,
     sufficiency: null,
     actionIds: { 火焰拳: 'use_skill:0' },

@@ -121,6 +121,12 @@ export interface AdvisorLlmObservation {
    * 旧载荷缺 id 时回落展示名 `advice.bestAction`）。深度校验 / 偏好对比较都按此口径。
    */
   enginePick: string | null;
+  /**
+   * `enginePick` 是否确为 action_id 词法。false = 展示名回退（旧载荷缺 `bestActionId`
+   * 且 `actionIds` 也映射不到）——此时偏好对 `agree_engine` 记 null（未知），
+   * 禁止用跨词法比较得出「看起来正确」的 false（L1-019）。
+   */
+  enginePickIsActionId: boolean;
   /** 本决策点建议的「展示名 → action_id」表（`advice.actionIds`；偏好对回填 user_actual 用）。 */
   actionIds: Record<string, string>;
 }
@@ -219,6 +225,8 @@ interface PointState {
   sawSufficient: boolean;
   sawVisible: boolean;
   enginePick: string | null;
+  /** `enginePick` 是否 action_id 词法（false = 展示名回退 ⇒ agree_engine 记 null）。 */
+  enginePickIsActionId: boolean;
   enemyNames: string[];
   lastState: 'ok' | 'unavailable';
   lastSufficiency: AdvisorLlmSufficiency;
@@ -247,6 +255,8 @@ interface PendingPreferencePair {
   fp: string | null;
   mode: AdvisorMode;
   enginePick: string;
+  /** `enginePick` 是否 action_id 词法（false ⇒ 行 agree_engine=null）。 */
+  enginePickIsActionId: boolean;
   llmPick: string | null;
   sufficiency: AdvisorLlmSufficiency;
   actionIds: Record<string, string>;
@@ -291,6 +301,12 @@ export class AdvisorLlmPipelineCore {
   private lastObservation: AdvisorLlmObservation | null = null;
   /** 已关闭、等待下一回合收束回填 `user_actual` 的偏好对（FIFO；对局结束清空丢弃）。 */
   private pendingPairs: PendingPreferencePair[] = [];
+  /**
+   * 收束回填闸（会话代际）：`openPoint` 置 true，`close` 置 false。
+   * close 之后旧会话的迟到 `noteRoundClosed` 必须确定无效——与「清空 pending」双保险，
+   * 新对局开点后自动重新武装（`close` 不置 `closed`，管线可复用）。
+   */
+  private roundCloseArmed = false;
   /** 新决策点事件（seq 已前进）但建议载荷身份仍未知：挂起等身份解析，不折叠/不中止。 */
   private pendingSeqs: number[] = [];
   private pendingObservation: AdvisorLlmObservation | null = null;
@@ -454,6 +470,8 @@ export class AdvisorLlmPipelineCore {
    * 状态落一行 skipped，然后清空当前点。
    */
   close(reason: string): void {
+    // 会话代际关闭：任何迟到的收束都不得再回填（与下面清空 pending 双保险）。
+    this.roundCloseArmed = false;
     const point = this.point;
     if (!point) {
       // 只有挂起中的未解析点（新 seq 身份迟迟不来）也要补一行，避免该点 0 行。
@@ -501,7 +519,7 @@ export class AdvisorLlmPipelineCore {
    * 已关闭点的 pending 兜底：收束到达时解析成功即落行，否则整行丢弃。
    */
   noteRoundClosed(info: AdvisorLlmRoundClose): void {
-    if (this.closed) return;
+    if (this.closed || !this.roundCloseArmed) return;
     const round = info.round;
     if (!Number.isFinite(round) || round <= 0) return;
 
@@ -565,6 +583,8 @@ export class AdvisorLlmPipelineCore {
   private openPoint(obs: AdvisorLlmObservation, identity: PointIdentity, known: boolean): void {
     this.pendingSeqs = [];
     this.pendingObservation = null;
+    // 新会话 / 新决策点：重新武装收束回填（close 后管线复用）。
+    this.roundCloseArmed = true;
     this.point = {
       seq: obs.seq,
       identity,
@@ -581,6 +601,7 @@ export class AdvisorLlmPipelineCore {
       sawSufficient: isSufficientSignal(obs.sufficiency),
       sawVisible: this.deps.readCardVisible(),
       enginePick: obs.enginePick,
+      enginePickIsActionId: obs.enginePickIsActionId,
       enemyNames: obs.enemyNames,
       lastState: obs.state,
       lastSufficiency: obs.sufficiency,
@@ -611,6 +632,7 @@ export class AdvisorLlmPipelineCore {
     point.lastState = obs.state;
     point.lastSufficiency = obs.sufficiency;
     point.enginePick = obs.enginePick;
+    point.enginePickIsActionId = obs.enginePickIsActionId;
     point.enemyNames = obs.enemyNames;
     point.actionIds = obs.actionIds;
     point.sawStateOk = point.sawStateOk || obs.state === 'ok';
@@ -655,6 +677,7 @@ export class AdvisorLlmPipelineCore {
       fp: point.identity.fingerprint,
       mode: point.mode ?? point.openMode,
       enginePick,
+      enginePickIsActionId: point.enginePickIsActionId,
       llmPick: point.llmPick,
       sufficiency: point.lastSufficiency,
       actionIds: point.actionIds,
@@ -687,6 +710,7 @@ export class AdvisorLlmPipelineCore {
         fp: pair.fp,
         mode: pair.mode,
         enginePick: pair.enginePick,
+        enginePickIsActionId: pair.enginePickIsActionId,
         llmPick: pair.llmPick,
         sufficiency: pair.sufficiency,
         actionIds: pair.actionIds,
@@ -884,9 +908,11 @@ export class AdvisorLlmPipelineCore {
     if (!point.sawStateOk) return { reason: 'state_not_ok' };
     if (point.openMode === 'explain' && !point.sawSufficient) return { reason: 'never_sufficient' };
     if (point.openMode === 'deep') {
-      // ADR-460 D5.4：语义收窄为「点关闭时 auto 触发条件从未满足」（不再表示未实现）。
+      // ADR-460 D5.4：语义收窄为「点关闭时 auto 从未真正发起」——上方的可见 / 档案 /
+      // sawStateOk 早退分支已排除，实际落到这里的是「条件通过但 startRequest 建流早退
+      //（如 profileId 缺）」或「中途切 local 导致条件不再成立」。
       // auto 已发起但被中止时走 close/supersede 的 decision_superseded 分支，不到这里。
-      return { reason: 'never_sufficient', detail: 'auto_deep_deferred' };
+      return { reason: 'never_sufficient', detail: 'auto_never_started' };
     }
     if (!visible) return { reason: 'card_hidden' };
     return { reason: 'never_sufficient' };
@@ -1288,7 +1314,9 @@ async function installAdvisorLlmPipelineOnce(): Promise<() => void> {
       typeof advice.bestActionId === 'string' && advice.bestActionId ? advice.bestActionId : null;
     const bestAction =
       typeof advice.bestAction === 'string' && advice.bestAction ? advice.bestAction : null;
-    const enginePick = bestActionId ?? (bestAction ? actionIds[bestAction] ?? bestAction : null);
+    const mappedBestActionId = bestAction ? actionIds[bestAction] ?? null : null;
+    const enginePick = bestActionId ?? mappedBestActionId ?? bestAction;
+    const enginePickIsActionId = Boolean(bestActionId ?? mappedBestActionId);
     core?.observe({
       seq: typeof advice.decisionSeq === 'number' ? advice.decisionSeq : 0,
       turn: typeof advice.decisionTurn === 'number' ? advice.decisionTurn : null,
@@ -1306,6 +1334,7 @@ async function installAdvisorLlmPipelineOnce(): Promise<() => void> {
       thinking: advice.thinking === true,
       enemyNames: lastEnemyNames,
       enginePick,
+      enginePickIsActionId,
       actionIds,
     });
   };

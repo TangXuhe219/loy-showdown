@@ -5,8 +5,13 @@
  * - **行 schema**（snake_case，issue #156 契约）：
  *   `{ts, session, seq, turn, fp, mode, engine_pick, llm_pick, user_actual,
  *     agree_engine, agree_llm, sufficiency}`。
- * - `engine_pick` = 该决策点引擎建议首选的 **action_id**（运行期由 `advice.bestActionId`
- *   优先、旧载荷回落 `bestAction` 展示名）。
+ * - `engine_pick` = 该决策点引擎建议首选（运行期优先 `advice.bestActionId`，其次
+ *   `actionIds[bestAction]` 映射；两者都没有才回落 `bestAction` **展示名**）。
+ * - `agree_engine` **仅在 engine_pick 为 action_id 词法时判定**；展示名回退时记 `null`
+ *   （未知）而不是 `false`——跨词法比较会产出「看起来正确」的失真结论。
+ *   L1-019 三要素登记：①近似来源 = 展示名回退跨词法比较；②收敛路径 = 引擎 `bestActionId`
+ *   恒可得后删除展示名回退（删回退即移除本近似）；③下游 = 偏好对观测统计（不进训练/
+ *   胜负/建议计算）。
  * - `llm_pick` = 该点 ran 的深度意见经既有 wasm `deep_decision_validate` 得到的
  *   `record.llm_pick`（回落 / 解析失败为 null；无深度意见也为 null）。
  * - `user_actual` = **下一回合收束**的 my 侧动作（协议真值链，结构化字段）→ 用该决策点
@@ -41,7 +46,8 @@ export interface PreferencePairRow {
   engine_pick: string;
   llm_pick: string | null;
   user_actual: string;
-  agree_engine: boolean;
+  /** `null` = engine_pick 为展示名回退，无法与 action_id 词法比较（未知，不猜）。 */
+  agree_engine: boolean | null;
   agree_llm: boolean | null;
   sufficiency: string | null;
 }
@@ -54,6 +60,8 @@ export interface PreferencePairInput {
   fp: string | null;
   mode: AdvisorMode;
   enginePick: string | null;
+  /** `enginePick` 是否 action_id 词法；false ⇒ `agree_engine=null`。 */
+  enginePickIsActionId: boolean;
   llmPick: string | null;
   sufficiency: string | null;
   actionIds: Record<string, string>;
@@ -176,7 +184,10 @@ export function buildPreferencePairRowFromUserActual(
     engine_pick: enginePick,
     llm_pick: llmPick,
     user_actual: userActual,
-    agree_engine: actionIdsAgree(userActual, enginePick) === true,
+    // 展示名回退不能与 action_id 词法比较 ⇒ 记 null（未知），禁止伪造 false。
+    agree_engine: input.enginePickIsActionId
+      ? actionIdsAgree(userActual, enginePick) === true
+      : null,
     agree_llm: actionIdsAgree(userActual, llmPick),
     sufficiency: input.sufficiency,
   };
