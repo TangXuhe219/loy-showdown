@@ -453,3 +453,23 @@ test('首点身份滞后：空态不伪造匿名点，身份回来才开点并�
   assert.equal(h.audits.length, 1);
   assert.match(h.audits[0], /outcome=ran/);
 });
+
+test('多个挂起 seq 身份始终不来：close 时每个未落行点各补一行（best-effort）', async () => {
+  const h = makeHarness();
+  h.core.observe(obs({ sufficiency: 'sufficient' }));
+  await pump();
+  h.asks[0].resolve({ rawOutput: 'ok' });
+  await pump();
+  assert.equal(auditsFor(h, 1).length, 1);
+
+  h.core.observe(obs({ seq: 2, turn: null, fingerprint: null, thinking: true }));
+  h.core.observe(obs({ seq: 3, turn: null, fingerprint: null, thinking: true }));
+  h.core.close('settle');
+
+  assert.equal(h.audits.length, 3, '旧点 1 行 + 两个挂起点各 1 行');
+  for (const seq of [1, 2, 3]) {
+    assert.equal(auditsFor(h, seq).length, 1, `seq=${seq} 恰一行`);
+  }
+  assert.match(auditsFor(h, 2)[0], /detail=identity_unresolved/);
+  assert.match(auditsFor(h, 3)[0], /detail=identity_unresolved/);
+});

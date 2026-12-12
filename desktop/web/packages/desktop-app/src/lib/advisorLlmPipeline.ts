@@ -213,7 +213,7 @@ export class AdvisorLlmPipelineCore {
   private point: PointState | null = null;
   private lastObservation: AdvisorLlmObservation | null = null;
   /** 新决策点事件（seq 已前进）但建议载荷身份仍未知：挂起等身份解析，不折叠/不中止。 */
-  private pendingSeq: number | null = null;
+  private pendingSeqs: number[] = [];
   private pendingObservation: AdvisorLlmObservation | null = null;
   private phase: AdvisorLlmPhase = 'idle';
   private text = '';
@@ -251,11 +251,10 @@ export class AdvisorLlmPipelineCore {
       if (obs.seq > this.lastSeq) this.lastSeq = obs.seq;
       if (!known) {
         // 首点身份也未解析：挂起等身份，不伪造一个匿名决策点。
-        this.pendingSeq = obs.seq;
-        this.pendingObservation = obs;
+        this.markPending(obs.seq, obs);
         return;
       }
-      this.pendingSeq = null;
+      this.pendingSeqs = [];
       this.pendingObservation = null;
       this.lastObservation = obs;
       this.openPoint(obs, identity, known);
@@ -270,11 +269,10 @@ export class AdvisorLlmPipelineCore {
         // 新决策点事件（seq 已前进）但建议载荷身份尚未解析：挂起等身份，不动当前点。
         // 折叠会丢新点行（反例 A）；按旧逻辑 supersede 会误中止在飞请求、身份回来后
         // 再开新点重发（反例 B）。这里两者都不做——不折叠、不开新点、不中止。
-        this.pendingSeq = obs.seq;
-        this.pendingObservation = obs;
+        this.markPending(obs.seq, obs);
         return;
       }
-      this.pendingSeq = null;
+      this.pendingSeqs = [];
       this.pendingObservation = null;
       this.lastObservation = obs;
       const same = this.point.identityKnown && sameIdentity(this.point.identity, identity);
@@ -288,14 +286,14 @@ export class AdvisorLlmPipelineCore {
     } else {
       // obs.seq === this.lastSeq：身份可能从「未算出」补到（挂起序列的解析拍）。
       if (!known) {
-        if (obs.seq === this.pendingSeq) {
+        if (this.pendingSeqs.includes(obs.seq)) {
           this.pendingObservation = obs;
           return; // 身份仍未解析：继续挂起
         }
         this.lastObservation = obs;
         this.updatePointObservation(obs, identity, known);
       } else {
-        this.pendingSeq = null;
+        this.pendingSeqs = [];
         this.pendingObservation = null;
         this.lastObservation = obs;
         if (this.point.identityKnown && !sameIdentity(this.point.identity, identity)) {
@@ -437,7 +435,7 @@ export class AdvisorLlmPipelineCore {
   // ── 内部 ────────────────────────────────────────────────────────────────
 
   private openPoint(obs: AdvisorLlmObservation, identity: PointIdentity, known: boolean): void {
-    this.pendingSeq = null;
+    this.pendingSeqs = [];
     this.pendingObservation = null;
     this.point = {
       seq: obs.seq,
@@ -697,11 +695,11 @@ export class AdvisorLlmPipelineCore {
    * 档位 / 档案 / 挂起载荷状态取最具体的一项，detail 标明 identity_unresolved。
    */
   private emitPendingAudit(): void {
-    const seq = this.pendingSeq;
+    const seqs = this.pendingSeqs;
     const obs = this.pendingObservation;
-    this.pendingSeq = null;
+    this.pendingSeqs = [];
     this.pendingObservation = null;
-    if (seq === null) return;
+    if (seqs.length === 0) return;
     const mode = this.deps.readMode();
     const profile = this.deps.readProfile();
     const visible = this.deps.readCardVisible();
@@ -711,22 +709,30 @@ export class AdvisorLlmPipelineCore {
     else if (!profile.hasProfile) reason = 'no_profile';
     else if (obs && obs.state !== 'ok') reason = 'state_not_ok';
     else reason = 'never_sufficient';
-    const body = formatLlmAuditLine('decision', [
-      ['seq', seq],
-      ['turn', obs?.turn ?? null],
-      ['fp', obs?.fingerprint ?? null],
-      ['outcome', 'skipped'],
-      ['reason', reason],
-      ['trigger', null],
-      ['mode', mode],
-      ['profile', profileStateOf(profile)],
-      ['card', visible ? 'visible' : 'hidden'],
-      ['advice', obs?.state ?? null],
-      ['suff', obs?.sufficiency ?? null],
-      ['ms', null],
-      ['detail', 'identity_unresolved'],
-    ]);
-    this.deps.emitAudit(body);
+    for (const seq of seqs) {
+      const body = formatLlmAuditLine('decision', [
+        ['seq', seq],
+        ['turn', obs?.turn ?? null],
+        ['fp', obs?.fingerprint ?? null],
+        ['outcome', 'skipped'],
+        ['reason', reason],
+        ['trigger', null],
+        ['mode', mode],
+        ['profile', profileStateOf(profile)],
+        ['card', visible ? 'visible' : 'hidden'],
+        ['advice', obs?.state ?? null],
+        ['suff', obs?.sufficiency ?? null],
+        ['ms', null],
+        ['detail', 'identity_unresolved'],
+      ]);
+      this.deps.emitAudit(body);
+    }
+  }
+
+  /** 记录一个「新 seq 但身份未解析」的挂起点（去重，保留最新载荷供 best-effort）。 */
+  private markPending(seq: number, obs: AdvisorLlmObservation): void {
+    if (!this.pendingSeqs.includes(seq)) this.pendingSeqs.push(seq);
+    this.pendingObservation = obs;
   }
 
   private resetDto(): void {
