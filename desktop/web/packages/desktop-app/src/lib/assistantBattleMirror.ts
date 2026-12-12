@@ -242,7 +242,7 @@ import { sortByProtocolSlots } from './skillSlotComposition';
 // 主窗适配层按「当前选中的精灵」装配，随镜像 DTO 下发。
 import { computeSkillStrip, type SkillStripExtras } from './assistantSkillStrip';
 import { remapQuickDamageBySlot } from './quickDamageSlots';
-import { commonBuildForEngineIdx, getEnemyCommonBySlot } from './enemyCommonBuild';
+import { commonBuildForEngineIdx, commonStatsForQuickPayload, getEnemyCommonBySlot } from './enemyCommonBuild';
 import { chooseActiveName } from './activeTruthMerge';
 // ADR-444 D4.4：伤害呈现解析器（实测/估算/历史/亡宠/场下单点）。
 import { resolveDamagePresentation } from './damagePresentation';
@@ -694,13 +694,20 @@ function buildQuickDamage(
      * ★ 2026-12-01（ADR-441 / F2）：敌方六维优先用**常见配装**重算值（base + 个体 + 性格，
      * `matchEnemyConfigs` 产物）。攻守两侧都换——用满个体/中性性格算「我方打敌方」会系统性
      * 低估/高估。只进估算载荷（`battle_quick_damage`），不写回引擎真值态（CORR-BATTLE-052④）。
+     * ★ 2026-12-12（实机回归修复）：常见配装六维是 camelCase（`magicAttack`），载荷契约
+     * 是 snake_case ⇒ 必须经 `commonStatsForQuickPayload` 归一，否则每条估算都
+     * `bad_json: missing field 'magic_attack'`（12-02 起板行/率行整局全灭的直接根因）。
      */
     const commonAttacker =
       side === 'enemy' ? commonBuildForEngineIdx('enemy', attackerIdx, enemySlotMap) : undefined;
     const commonDefender =
       other === 'enemy' ? commonBuildForEngineIdx('enemy', defenderIdx, enemySlotMap) : undefined;
-    const attackerStats = commonAttacker?.stats ?? attacker.stats;
-    const defenderStats = commonDefender?.stats ?? defender.stats;
+    const attackerStats = commonAttacker?.stats
+      ? commonStatsForQuickPayload(commonAttacker.stats)
+      : attacker.stats;
+    const defenderStats = commonDefender?.stats
+      ? commonStatsForQuickPayload(commonDefender.stats)
+      : defender.stats;
     const configNote = commonAttacker || commonDefender
       ? '估算：敌方配置=常见配装（性格/个体）'
       : '估算：配置按当前已知值（敌方性格/个体未定）';
