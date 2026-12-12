@@ -132,3 +132,69 @@ export function statusDeltaForView(
   const picked = counterView ? delta.counter ?? delta.base : delta.base;
   return isEmpty(picked) ? null : picked;
 }
+
+/**
+ * 状态技 tick 投影（ADR-470 批3 · 2026-12-12 用户口径「引燃的层数可以直接算出来」）。
+ *
+ * 给「本次施放新增层数」（`statusDeltaForView` 产物）配目标侧结算视图
+ * （`battle_status_settlement` 单点 perLayer：灼烧=2%×maxHp×克制末次 floor、
+ * 毒=3%×maxHp×克制、寄生/毒印同源），投影出**首跳 tick 伤害**——目标为
+ * 我方时 maxHp/类型全已知 ⇒ 不依赖敌方六维（推演语义，按 perLayer 引擎下发值算）。
+ * 冻结特殊：不 tick，投影的是**死线**（maxHp×5%×层数，低于即力竭）。
+ *
+ * 目标侧结算视图缺失（如敌方 maxHp 未注入）/ 目标免疫该状态（结算视图无该行）
+ * ⇒ 返回 null（诚实缺口，不冒充 0，L1-019）。
+ */
+export interface StatusTickProjectionPart {
+  kind: keyof StatusDelta;
+  /** 状态中文名（灼烧/中毒/毒印/寄生；渲染标签用）。 */
+  label: string;
+  /** 投影层数。 */
+  layers: number;
+  /** 每 1 层的伤害（引擎下发 perLayer）。 */
+  perLayer: number;
+  /** 首跳伤害 = layers × perLayer（层数衰减/重施另由结算区呈现）。 */
+  firstTick: number;
+}
+
+export interface StatusTickProjection {
+  parts: StatusTickProjectionPart[];
+  /** 非冻结状态的首跳合计（冻结死线单列，不与 DoT 相加）。 */
+  firstTickTotal: number;
+  /** 冻结死线（maxHp×5%×层数；无冻结新增 = null）。 */
+  freezeLine: number | null;
+}
+
+const TICK_KINDS: Array<{ kind: keyof StatusDelta; label: string }> = [
+  { kind: 'burn', label: '灼烧' },
+  { kind: 'poison', label: '中毒' },
+  { kind: 'poisonMark', label: '毒印' },
+  { kind: 'parasite', label: '寄生' },
+];
+
+export function statusTickProjection(
+  delta: StatusDelta,
+  settlement: {
+    statuses: Array<{ kind: string; perLayer: number; stacks: number; total: number }>;
+    freeze: { perLayer: number };
+  },
+): StatusTickProjection | null {
+  const parts: StatusTickProjectionPart[] = [];
+  let firstTickTotal = 0;
+  let freezeLine: number | null = null;
+  for (const { kind, label } of TICK_KINDS) {
+    const layers = delta[kind] ?? 0;
+    if (layers <= 0) continue;
+    const row = settlement.statuses.find((st) => st.kind === kind);
+    if (!row || !(row.perLayer > 0)) continue; // 目标免疫/引擎无该通道 ⇒ 诚实缺口
+    const firstTick = Math.round(layers * row.perLayer);
+    parts.push({ kind, label, layers, perLayer: row.perLayer, firstTick });
+    firstTickTotal += firstTick;
+  }
+  const freezeLayers = delta.freeze ?? 0;
+  if (freezeLayers > 0 && settlement.freeze.perLayer > 0) {
+    freezeLine = Math.round(freezeLayers * settlement.freeze.perLayer);
+  }
+  if (parts.length === 0 && freezeLine == null) return null;
+  return { parts, firstTickTotal, freezeLine };
+}

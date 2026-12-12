@@ -38,7 +38,7 @@ import {
 import { petAvatarUrlByDisplayName } from '@web/data/petCatalog';
 // ADR-456 P0：本回合结算合成（纯函数；公式/每层伤害来自 Rust 结算 DTO）
 import { combineSettlement, type StatusSettlementView } from '../lib/statusSettlement';
-import { parseSkillStatusDelta, statusDeltaForView } from '../lib/skillStatusDelta';
+import { parseSkillStatusDelta, statusDeltaForView, statusTickProjection } from '../lib/skillStatusDelta';
 import { statusIconUrl } from '@web/core/statusIcons';
 
 /**
@@ -529,6 +529,13 @@ function SkillTile({
     : '';
   // ADR-456 P0：本次施放新增异常（图鉴文案估算；应对视图跟随技能格默认视图）。
   const delta = cell.statusDelta ? statusDeltaForView(cell.statusDelta, !!counterView) : null;
+  // ★ ADR-470 批3（2026-12-12 用户口径「引燃的层数可以直接算出来」）：状态技 tick 伤害投影
+  // ——新增层数 × 目标侧 perLayer（引擎结算视图单点，含灼烧末次 floor 判别修正）。
+  // 目标=我方时 maxHp/类型全已知（不依赖敌方六维）；目标=敌方按引擎注入值 ⇒ 估算语义。
+  // 纯状态技（无直伤）此行即伤害预估本体；冻结投影为死线（不 tick）。
+  const statusProjection = delta && settlement && !hasBaseDamage
+    ? statusTickProjection(delta, settlement)
+    : null;
   // 只有「直伤」或「本次新增」至少一项时才合成斩杀；纯存量 tick 交给常驻结算区，
   // 避免每个状态技都误显「结算斩杀」而不是本技能造成的。
   const combined = settlement && (dmgView || delta)
@@ -633,6 +640,27 @@ function SkillTile({
                 title={`本次施放新增异常（按图鉴文案估算；P1 换引擎）：${deltaParts.join(' ')}`}
               >
                 {deltaTag}
+              </em>
+            )}
+            {statusProjection && (
+              <em
+                className="ip-tile-tag ip-tile-tag-status-tick"
+                data-testid="infer_status_tick_projection"
+                title={`状态技 tick 伤害投影（按目标侧结算视图 perLayer；层数衰减/重施以结算区为准）${
+                  statusProjection.freezeLine != null
+                    ? `；冻结死线 ≈ ${statusProjection.freezeLine}`
+                    : ''
+                }`}
+              >
+                {statusProjection.parts
+                  .map((pp) => `${pp.label}×${pp.layers} ⇒ ${pp.firstTick}`)
+                  .join(' ')}
+                {statusProjection.parts.length > 1
+                  ? `（合计 ${statusProjection.firstTickTotal}）`
+                  : ''}
+                {statusProjection.freezeLine != null
+                  ? `${statusProjection.parts.length > 0 ? ' ' : ''}冻死线≈${statusProjection.freezeLine}`
+                  : ''}
               </em>
             )}
             {devotionBonus && (
