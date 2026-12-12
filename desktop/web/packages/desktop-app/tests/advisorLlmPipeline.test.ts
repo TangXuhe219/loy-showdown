@@ -395,7 +395,7 @@ test('挂起身份始终不来：close 时给挂起点补一行（best-effort，
   assert.match(auditsFor(h, 2)[0], /detail=identity_unresolved/);
 });
 
-test('3 个决策点混合结局（skip / 成功 / superseded 前 skip）⇒ 终局恰 3 行', async () => {
+test('3 个决策点混合结局（skip / 成功 / 在飞 superseded）⇒ 终局恰 3 行', async () => {
   const h = makeHarness();
   // 点 1：卡片收起，未 sufficient（skip）。
   h.cardVisible = false;
@@ -407,14 +407,19 @@ test('3 个决策点混合结局（skip / 成功 / superseded 前 skip）⇒ 终
   assert.equal(h.asks.length, 1);
   h.asks[0].resolve({ rawOutput: 'ok' });
   await pump();
-  // 点 3：新身份 ⇒ supersede 点 2（已落行不再补），未 sufficient，close 时 skip。
-  h.core.observe(obs({ seq: 3, turn: 3, fingerprint: 'fp3' }));
+  // 点 3：新身份 ⇒ supersede 点 2（已落行不再补）；sufficient 在飞，close 时中止并落
+  // decision_superseded。
+  h.core.observe(obs({ seq: 3, turn: 3, fingerprint: 'fp3', sufficiency: 'sufficient' }));
+  await pump();
+  assert.equal(h.asks.length, 2);
   h.core.close('hide');
+  assert.equal(h.aborts, 1, '在飞点 close 必须真正中止');
 
   assert.equal(h.audits.length, 3, '终局恰 3 行');
   for (const seq of [1, 2, 3]) {
     assert.equal(auditsFor(h, seq).length, 1, `seq=${seq} 恰一行`);
   }
+  assert.match(auditsFor(h, 3)[0], /reason=decision_superseded/);
 });
 
 test('skip 原因用点开启时的档位快照：中途切到 local 不改历史行原因', () => {
