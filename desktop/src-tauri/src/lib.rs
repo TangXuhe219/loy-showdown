@@ -61,6 +61,8 @@ mod assistant_advisor_context;
 mod data_pack_updater;
 // 一键日志包（ADR-365）：日志窗口 + 脱敏 + 账本/快照合并打包 → `/log-uploads`
 mod log_bundle;
+// ADR-469b / issue #149：随包价值网 ONNX 字节 IPC（绕开桌面壳 http 静态服务层）
+mod bundled_model_bytes;
 
 // ── ADR-256 P3：数据包热更命令（B 方案「立即重启生效」）──────────────
 
@@ -3940,6 +3942,8 @@ assistant_overlay::create_overlay_at_setup(app.handle())
             save_seed_cache,
             load_region_config,
             default_assets_config_dir,
+            // ADR-469b / issue #149：随包价值网 ONNX 字节（白名单三步；返回原始 ArrayBuffer）
+            bundled_model_bytes::read_bundled_model_bytes,
             sync_regions_to_all,
             capture_window,
             capture_window_regions,
