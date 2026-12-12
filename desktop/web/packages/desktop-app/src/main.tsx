@@ -66,7 +66,10 @@ if (!root) throw new Error('Root element not found');
 void installAdvisorModeBridge('main');
 // ADR-460 P3：LLM 管线容器（主窗常驻）——订阅决策点 / 建议进度，触发 / 中止 / 审计 / 广播 DTO。
 // 只读写事件与 store，不阻塞渲染；模块内部懒加载 Tauri / wasm / 档案 API。
-void installAdvisorLlmPipeline();
+// 安装失败（无常驻 Tauri / 模块缺失）不影响本地军师与预估（F9 降级），但必须留痕。
+void installAdvisorLlmPipeline().catch((err) => {
+  console.warn('[advisor-llm] 管线容器安装失败，AI 讲解不可用（本地军师不受影响）', err);
+});
 
 // W11 J5：队伍迁移与助手播种并联（网关配置已固定，无需初始化）。
 // 批9C-2：initAssistantPersistence 加入 render 门（内部链尾调 syncAssistantConfigToRust，
