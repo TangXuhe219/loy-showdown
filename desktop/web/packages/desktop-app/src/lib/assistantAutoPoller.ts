@@ -1450,6 +1450,11 @@ async function maybeAutoStartFromStarter(kind: 'starter_lineup' | 'fallback_star
   // 不依赖任何纪元不变量（v2 二审实锤链）。
   if (autoStartStoppedLatch) {
     logAutoStartSkip('stop-latch', '自动开局跳过：停局闩（用户已停止本局，待结算解除）');
+    // ADR-472 探针：停局闩跳过事实（H3「停止后不自动重开」的直接证据）。
+    void invoke('verify_probe_record', {
+      probe: 'fallback_1316',
+      facts: { layer: 'panel', kind: 'stop_latch_skip' },
+    }).catch(() => {});
     return;
   }
   const epochNow = await readBattleEpoch();
@@ -1499,6 +1504,12 @@ async function maybeAutoStartFromStarter(kind: 'starter_lineup' | 'fallback_star
       kind === 'fallback_starter' ? '自动开局（0x1316 兜底·协议名单）' : '自动开局（首发 6 只呈现）',
   });
   diagLog('auto-start', '自动开局完成（协议名单面板）；视觉富化转后台，不再阻塞开局');
+  // ADR-472 探针（fallback_1316 面板层）：自动开局事实（H1 渲染门 + H3 序列锚点；
+  // 只报事实不判定，判定单点在 tools/verify/probe_ingest.py）。失败静默（旁路）。
+  void invoke('verify_probe_record', {
+    probe: 'fallback_1316',
+    facts: { layer: 'panel', kind: 'auto_open', source: kind },
+  }).catch(() => {});
   // 后台富化：探测到 ≥4/6 槽可信则用视觉面板覆盖（失败不影响已开的局）。
   void (async () => {
     let probed: Awaited<ReturnType<typeof probeStarterLineupPanel>> | null = null;
@@ -1583,6 +1594,11 @@ export async function stopAssistantAutoLoop(reason: string = 'stop'): Promise<vo
     // 2026-09-16 埋点：区分两个来源（协议结算判定 vs 手动停止兜底）。
     diagLog('auto', '手动停止循环：对局中 → 兜底「未判定」收尾（无结算帧，胜负担未判定）');
     await settleBattle('unknown', null, 'manual_stop');
+    // ADR-472 探针：停局事实（H3 序列一环；判定单点在 probe_ingest）。
+    void invoke('verify_probe_record', {
+      probe: 'fallback_1316',
+      facts: { layer: 'panel', kind: 'manual_stop' },
+    }).catch(() => {});
   } else if (engineActive) {
     engineActive = false;
     try {
@@ -2355,6 +2371,18 @@ function startProtocolSettleListener(): void {
             has_0x130b: ev.saw0x130b,
             has_0x3bc: ev.saw0x3bc,
           };
+          // ADR-472 探针：结算模式事实（H4 观战不误判参证的判读材料；判定单点在 probe_ingest）。
+          void invoke('verify_probe_record', {
+            probe: 'fallback_1316',
+            facts: {
+              layer: 'panel',
+              kind: 'settle_mode',
+              mode: truth.mode,
+              has_0x130b: ev.saw0x130b,
+              has_0x3bc: ev.saw0x3bc,
+              identityVerdict: ev.identityVerdict ?? null,
+            },
+          }).catch(() => {});
           if (battleId !== null) truth.battleUid = `gb_${battleId}`;
           truth.clientTimestamp = new Date().toISOString();
           const res = await uploadBattleTruth(truth);

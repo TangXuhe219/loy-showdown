@@ -27,6 +27,7 @@ import { colors, spacing, borderRadius, animation, dimensions, ResponsiveLayout,
 import { useThemeStore } from '@web/stores/themeStore';
 import { useToolsHubOrderStore } from '@web/stores/toolsHubOrderStore';
 import { useLanguage } from '@web/i18n/useLanguage';
+import { startVerifyProbeUploader } from './lib/verifyProbeUploader';
 // 全站面包屑（2026-10-28）：与 Web 共用同一组件与路由层级表（@web 别名直连）。
 import { AppBreadcrumb } from '@web/components/AppBreadcrumb';
 // 数据包热更（ADR-256 P3 · B 方案「已就绪待重启」）
@@ -516,6 +517,10 @@ function AppLayout({ children }: { children: ReactNode }) {
     // web-app 在自身 App.tsx 里挂 `syncOnBoot()`（与账号偏好按键 LWW 合并），desktop-app 是独立
     // 入口、此前漏挂 ⇒ 桌面端只写本地 localStorage、启动不拉账号顺序。本地即真相，失败静默。
     void useToolsHubOrderStore.getState().syncOnBoot();
+  }, []);
+  // ADR-472 D3：验证探针排水上传器（启动 + 每 5min；队列空零开销，失败留队列重试）。
+  useEffect(() => {
+    startVerifyProbeUploader();
   }, []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
