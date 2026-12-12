@@ -867,13 +867,12 @@ private fun ProfileTab(
     val primaryColor = LoyThemeColors.Primary
 
     // ADR-463 S4：标签 / 引用卡 / 完整评论的 Web 单源页面（ADR-385 §6.8）。
-    // Web 路由 /pets/{familyId}?form={formId}：familyId 形如 family_1 → 1；
-    // formId 与 pet_forms.id 同一数值空间（pets.json forms[].id）。
-    // 映射失败 = null → 不渲染入口（不猜 ID，避免打开错形态）。
-    val webPetPath = remember(pet.familyId, pet.id) {
-        pet.familyId.removePrefix("family_").toIntOrNull()?.let { family ->
-            "/pets/$family" + (pet.id.toIntOrNull()?.let { "?form=$it" } ?: "")
-        }
+    // Web 路由 /pets/{pokedexNo}?form={formId}：Web family.id = pets.json 顶层 id =
+    // 该形态的 pokedex_no（2026-12-12 实测 497 家族 0 不一致）；formId = pet_forms.id。
+    // 注意 pet.familyId 是**链键**（family_44），不能取后缀当 Web family id
+    // （新精灵 family_78 → 78 会打开千棘盔；正确是 pokedexNo 497）。
+    val webPetPath = remember(pet.pokedexNo, pet.id) {
+        "/pets/${pet.pokedexNo}" + (pet.id.toIntOrNull()?.let { "?form=$it" } ?: "")
     }
 
     // 有效种族值视角（局部状态，点击循环切换 5 视角，对齐 Flutter SpriteInfoCard _profile）。
@@ -1876,7 +1875,7 @@ private fun ProfileTab(
             Spacer(Modifier.height(Tokens.Spacing.Lg))
             // ADR-463 S4：标签 / 引用卡 / 完整评论走 Web 单源页（ADR-385 §6.8），
             // 原生页只放入口，不另写一份 Compose 标签/引用 UI。
-            if (onOpenWebPage != null && webPetPath != null) {
+            if (onOpenWebPage != null) {
                 Column(modifier = Modifier.padding(horizontal = Tokens.Spacing.Md)) {
                     WebContentEntryCard(
                         title = stringResource(R.string.dex_web_entry_title),
