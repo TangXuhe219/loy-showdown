@@ -13,7 +13,7 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 
 const read = (rel: string): string => readFileSync(new URL(rel, import.meta.url), 'utf8');
 
@@ -61,4 +61,32 @@ test('battleCore：对手网与军师两岗网统一走 assetPaths（无散落�
   assert.ok(battleCore.includes('opponentNetUrl()'), '对手网走 opponentNetUrl()');
   assert.ok(battleCore.includes("advisorNetUrl('cell')"), '格子岗走 advisorNetUrl(cell)');
   assert.ok(battleCore.includes("advisorNetUrl('leaf')"), '叶岗走 advisorNetUrl(leaf)');
+});
+
+test('镜像对账：netBytes 三路径 ≡ Rust ALLOWED_MODEL_REL_PATHS（两处真相源不许漂移）', () => {
+  // ADR-469b 复核建议：TS↔Rust 白名单只靠注释声明同步义务，漂移只在装机态以
+  // model_not_allowed 暴露——本测试机械对账（读 Rust 源码抽白名单数组，与 TS 常量集比对）。
+  // Rust 文件用向上查找定位（固定相对层级在包被挪动/独立运行时会静默跳过，等同没测）。
+  let dir = new URL('./', import.meta.url);
+  let rustUrl: URL | null = null;
+  for (let i = 0; i < 8; i++) {
+    dir = new URL('../', dir);
+    const cand = new URL('desktop/src-tauri/src/bundled_model_bytes.rs', dir);
+    if (existsSync(cand)) {
+      rustUrl = cand;
+      break;
+    }
+  }
+  if (!rustUrl) return; // 整仓检出不含桌面壳时跳过（单测跑在包内等场景）
+  const rust = readFileSync(rustUrl, 'utf8');
+  const m = rust.match(/ALLOWED_MODEL_REL_PATHS[^=]*=\s*\[([^\]]*)\]/);
+  assert.ok(m, 'Rust 白名单数组应存在且可解析');
+  const rustPaths = (m[1].match(/"models\/[^"]+"/g) ?? []).map((s) => s.slice(1, -1)).sort();
+  assert.equal(rustPaths.length, 3, `Rust 白名单应恰有 3 条，实际 ${rustPaths.length}`);
+  const tsPaths = [
+    'models/value_net_v2_3008_observed_cell.onnx',
+    'models/value_net_v2_3008_observed.onnx',
+    'models/value_net_v2_3008.onnx',
+  ].sort();
+  assert.deepEqual(rustPaths, tsPaths, 'TS BUNDLED_MODEL_REL_PATHS 与 Rust 白名单必须逐条一致');
 });

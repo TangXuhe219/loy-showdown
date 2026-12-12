@@ -33,11 +33,7 @@ pub const ALLOWED_MODEL_REL_PATHS: [&str; 3] = [
 /// - `model_read_failed:<abs_path>:<io_err>`：找到但读取失败（带绝对路径，可观测）。
 #[tauri::command]
 pub fn read_bundled_model_bytes(app: AppHandle, rel: String) -> Result<Response, String> {
-    if rel.contains("..")
-        || !ALLOWED_MODEL_REL_PATHS
-            .iter()
-            .any(|allowed| *allowed == rel)
-    {
+    if !model_rel_allowed(&rel) {
         return Err(format!("model_not_allowed:{rel}"));
     }
     let path =
@@ -45,4 +41,49 @@ pub fn read_bundled_model_bytes(app: AppHandle, rel: String) -> Result<Response,
     let bytes = std::fs::read(&path)
         .map_err(|e| format!("model_read_failed:{}:{e}", path.to_string_lossy()))?;
     Ok(Response::new(bytes))
+}
+
+/// 白名单判定（纯函数，供单测）：精确匹配三个随包模型路径；显式拒绝含 `..`
+/// 的任何输入（防路径穿越，双保险——即便未来白名单改成通配也先于此失效）。
+fn model_rel_allowed(rel: &str) -> bool {
+    !rel.contains("..")
+        && ALLOWED_MODEL_REL_PATHS
+            .iter()
+            .any(|allowed| *allowed == rel)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn allows_exactly_the_three_bundled_models() {
+        for rel in ALLOWED_MODEL_REL_PATHS {
+            assert!(model_rel_allowed(rel), "应放行白名单路径: {rel}");
+        }
+    }
+
+    #[test]
+    fn rejects_traversal_and_unknown_paths() {
+        // 穿越族（即使前缀/主体撞上白名单条目也必须拒；含 Windows 分隔符变体）。
+        for rel in [
+            "../models/value_net_v2_3008.onnx",
+            "models/../value_net_v2_3008.onnx",
+            "models/../../seed_data/seed_rust.db",
+            "..\\models\\value_net_v2_3008.onnx",
+            "models/..\\value_net_v2_3008.onnx",
+        ] {
+            assert!(!model_rel_allowed(rel), "应拒绝穿越输入: {rel}");
+        }
+        // 白名单外的任意路径（同目录其他文件、绝对路径、后缀追加、空串）。
+        for rel in [
+            "models/other_net.onnx",
+            "assets/data/ch_PP-OCRv5_rec_mobile.onnx",
+            "/models/value_net_v2_3008.onnx",
+            "models/value_net_v2_3008.onnx.exe",
+            "",
+        ] {
+            assert!(!model_rel_allowed(rel), "应拒绝非白名单输入: {rel}");
+        }
+    }
 }
