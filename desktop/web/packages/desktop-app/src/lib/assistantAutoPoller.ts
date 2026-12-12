@@ -3202,10 +3202,13 @@ async function runPollCycle(): Promise<void> {
   // 协议携带面（0x131a f25）是独立真源，与视觉帧无关 ⇒ 每轮都过一遍（函数内部：
   // 与真值一致零写入、按签名去重，不会刷屏）。
   try {
-    await restoreMyActiveSkillsFromTruth();
+    const restored = await restoreMyActiveSkillsFromTruth();
     // 2026-11-04：技能面写回是**原地改引擎态**（不产生新快照对象）⇒ 预览缓存必须作废，
     // 否则本拍面板仍按旧技能面的名字匹配（实机表现：技能区已换面，预估仍「暂无」一拍）。
-    invalidateDamagePreviewCache('post-restore-skill-face');
+    // ★ 2026-12-12（issue #142）：只在**真的写回**时作废——旧实现每拍无条件作废，本局
+    // 实车 bump 2741 次（assistant.log [epoch] reason=post-restore-skill-face 可复证），
+    // 预估缓存形同虚设、面板每拍重算 ~2s。绝大多数拍走「与真值一致零写入」⇒ 不作废。
+    if (restored) invalidateDamagePreviewCache('post-restore-skill-face');
   } catch (e) {
     diagLog('auto', `引擎技能面校正异常（不阻断识别链）：${String(e)}`);
   }
@@ -4877,24 +4880,29 @@ async function learnsetNameSetForPet(petName: string): Promise<Set<string>> {
   }
 }
 
-async function restoreMyActiveSkillsFromTruth(visionNamesHint?: string[]): Promise<void> {
-  if (!engineActive || engineMisaligned || !engineSnapshot) return;
+/**
+ * 返回值（2026-12-12 issue #142）：**本轮是否真的写回了引擎技能面**。
+ * 绝大多数拍走「与真值一致零写入」路径 ⇒ false。调用方据此决定是否作废伤害预估缓存
+ * （旧实现每拍无条件作废，实车 2741 次 bump ⇒ 缓存形同虚设、面板每拍重算 ~2s）。
+ */
+async function restoreMyActiveSkillsFromTruth(visionNamesHint?: string[]): Promise<boolean> {
+  if (!engineActive || engineMisaligned || !engineSnapshot) return false;
   const mySide = engineSnapshot.sides[engineHomeIdx];
   const curIdx = typeof mySide?.current_idx === 'number' ? mySide.current_idx : 0;
   const curPet = mySide?.pets?.[curIdx];
-  if (!curPet) return;
+  if (!curPet) return false;
   const curName = typeof curPet.name === 'string' ? curPet.name : '';
-  if (!curName) return;
+  if (!curName) return false;
   // 引擎 current 与协议出战不一致（换人滞后/死亡未切）⇒ 不按当前索引写技能，防串到错宠。
   const truthActive = getProtocolSideTruth('my')?.activeName ?? '';
   // 2026-10-20（F-152 实机 03:40:12/03:44:40）：**无真值身份就不写**。旧守卫写成
   // `if (truthActive) {...}`——activeName 为空时整段检查空转，于是把「施放簇兜底」
   // 算出的**别的宠**技能面写到当前宠（实机：霹雳迪迪 ← 乌拉塔 的 6 技；
   // 翠顶夫人 ← 霹雳迪迪 的 4 技），面板出现「进化新增=别人的技能」。
-  if (!truthActive) return;
+  if (!truthActive) return false;
   {
     const activeNames = [truthActive, ...petAliasCandidatesFor(truthActive)];
-    if (!activeNames.some((n) => nameMatches(n, curName))) return;
+    if (!activeNames.some((n) => nameMatches(n, curName))) return false;
   }
   // ADR-178：**实体分叉防线**——协议出战实体（0x131a creature 出战观察）与引擎当前
   // 宠实体都已知但不等 ⇒ 引擎出战位失配（current_idx 指错/注入滞后），拒写。旧实现
@@ -4912,7 +4920,7 @@ async function restoreMyActiveSkillsFromTruth(visionNamesHint?: string[]): Promi
           `引擎技能面校正拒写（实体分叉，ADR-178）：协议出战实体 ${truthEntity} ≠ 引擎当前宠「${curName}」实体 ${curEntity}——等 activeEntities 切位后自愈`,
         );
       }
-      return;
+      return false;
     }
   }
 
@@ -4941,7 +4949,7 @@ async function restoreMyActiveSkillsFromTruth(visionNamesHint?: string[]): Promi
           .join('、')}）→ 跳过本轮校正（ADR-178）`,
       );
     }
-    return;
+    return false;
   }
   const impPet = exactHit ?? fuzzyHits[0] ?? null;
   const impSkills = Array.isArray(impPet?.skills)
@@ -4953,7 +4961,7 @@ async function restoreMyActiveSkillsFromTruth(visionNamesHint?: string[]): Promi
   // 后续又按另一来源补回，形成来回覆盖；残缺数据宁可不写（引擎保持旧面）。
   const source: 'protocol' | 'imported' | null =
     truthSkills.length >= 4 ? 'protocol' : impSkills.length >= 4 ? 'imported' : null;
-  if (!source) return;
+  if (!source) return false;
   // ADR-448 L0：校正入口审计——cur（引擎当前宠）与 truthActive/truthSkills 是否同一只。
   // 实机串宠就是这个形态：cur=恶魔红钻，truthSkills=椰浆布丁的 4 技。
   {
@@ -5017,7 +5025,7 @@ async function restoreMyActiveSkillsFromTruth(visionNamesHint?: string[]): Promi
     .filter((n) => n && !isPlaceholderSkillName(n));
   // 2026-11-01：**残缺面不写**——整面写入会按入参长度截断，2~3 技的来源写进去等于
   // 把携带面砍短（实机「技能变图鉴兜底」链条起点）。只有完整 4 技才允许覆盖。
-  if (targetNames.length < 4) return;
+  if (targetNames.length < 4) return false;
   // ADR-263：用**干净携带面**（不含授予技/聚能）；旧 wasm 无该键才回退 `skills`。
   const curNames = (
     Array.isArray(curPet.carried_skill_names)
@@ -5044,7 +5052,7 @@ async function restoreMyActiveSkillsFromTruth(visionNamesHint?: string[]): Promi
     }
     // 2026-11-01（报障 #53）：引擎面已含协议 4 技 ⇒ 军师输入可信，解除停发。
     setSkillFaceStale(false, `${curName} 引擎面已含目标 4 技且无多余尾巴`);
-    return;
+    return false;
   }
   // ★ 2026-11-18 局18（ADR-354 F3a）：sig 取**排序后**目标面——协议携带面帧间顺序翻转
   //（局18 实测：吓退/噩梦纠缠/… ↔ 休息回复/吓退/…），原序 sig 每帧都变 ⇒ 同一面反复
@@ -5053,7 +5061,7 @@ async function restoreMyActiveSkillsFromTruth(visionNamesHint?: string[]): Promi
   // ADR-459 P0-2：同签名不再永久 return——引擎面仍未落地时按间隔重试（写回幂等）。
   // 旧实现 `if (sig === lastSkillRestoreSig) return` 让「写入被丢弃/回灌」整局无恢复通道。
   if (!shouldAttemptSkillWriteback(sig, lastSkillRestoreSig, lastSkillRestoreAtMs, Date.now())) {
-    return;
+    return false;
   }
 
   // 2026-11-01 实机复验暴露的**串宠**根因：协议携带面在换宠瞬态给出的是**上一只出战宠**
@@ -5125,7 +5133,7 @@ async function restoreMyActiveSkillsFromTruth(visionNamesHint?: string[]): Promi
               : '（无已接受 4 技好面，等可信面到达）'),
         );
       }
-      return;
+      return recovered;
     }
     const learnset = await learnsetNameSetForPet(curName);
     if (learnset.size > 0) {
@@ -5154,7 +5162,7 @@ async function restoreMyActiveSkillsFromTruth(visionNamesHint?: string[]): Promi
             `技能面串宠防线：${curName} 目标面有 ${outside.length}/${checkable.length} 技不在学习面（${outside.join('、')}）⇒ 判为串宠，拒绝覆盖`,
           );
         }
-        return;
+        return false;
       }
     }
   }
@@ -5194,7 +5202,7 @@ async function restoreMyActiveSkillsFromTruth(visionNamesHint?: string[]): Promi
             `技能面选源（视觉佐证否决）：${curName} 候选「${targetNames.join('/')}」与技能栏 OCR 重叠 ${candidateOverlap} < 已接受「${book.names.join('/')}」重叠 ${acceptedOverlap} ⇒ 拒绝覆盖`,
           );
         }
-        return;
+        return false;
       } else {
         if (book.pending === candidateKey) book.strikes += 1;
         else {
@@ -5210,7 +5218,7 @@ async function restoreMyActiveSkillsFromTruth(visionNamesHint?: string[]): Promi
               `技能面抖动抑制：${curName} 候选「${targetNames.join('/')}」与已接受「${book.names.join('/')}」冲突，等二次确认（${book.strikes}/2）——期间保持已接受面`,
             );
           }
-          return;
+          return false;
         }
       }
     }
@@ -5276,7 +5284,9 @@ async function restoreMyActiveSkillsFromTruth(visionNamesHint?: string[]): Promi
         );
       }
     }
+    return true;
   }
+  return false;
 }
 
 /**
@@ -5417,7 +5427,11 @@ async function syncMyActiveSkillsFromVision(field: BattleFieldRecognitionResult)
       noteVisualActivePet('my', visualActive);
     }
   }
-  await restoreMyActiveSkillsFromTruth(field.mySkillNames);
+  // ★ 2026-12-12（issue #142）：视觉链同口径——真写回才作废预览缓存（与协议链一致，
+  // 见 runPollCycle 内同 reason 注释）。
+  if (await restoreMyActiveSkillsFromTruth(field.mySkillNames)) {
+    invalidateDamagePreviewCache('post-restore-skill-face');
+  }
   // 2026-10-20（F-165 用户口径）：**7 技窗口**——进化后待选技能时技能栏是 7 格，视觉是唯一
   // 能立刻拿到「进化追加 3 技」的来源（协议动态栏可能还没到）。只在该窗口放宽「视觉让位真值」
   // 闸门，且仍走学习面闭集匹配 + 命中 ≥5 才写。
