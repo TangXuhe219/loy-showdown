@@ -17,7 +17,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { borderRadius, colors, spacing, typography } from '@loyshowdown/shared-ui';
 import { selectActiveProfile, useAiAssistantStore } from '../../stores/aiAssistantStore';
 import { AiAssistantHttpError, askAssistant } from '../../api/aiAssistant';
-import { loadPetCatalog } from '../../data/petCatalog';
+import { loadPetCatalog, type PetFamily } from '../../data/petCatalog';
+import { PetSelectionDialog } from '../petSelection/PetSelectionDialog';
 import type { Team } from '../../data/teamStore';
 import {
   GAMESCRIPT_MAX_ACTIONS,
@@ -104,9 +105,12 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
   const [entityList, setEntityList] = useState<
     Array<{ raw: string; resolved: string | null; candidates: string[]; choice: string }>
   >([]);
+  const [families, setFamilies] = useState<PetFamily[] | null>(null);
+  const [entitySearchIdx, setEntitySearchIdx] = useState<number | null>(null); // 正在从图鉴搜索的行
 
   useEffect(() => {
     void loadGoalVocab().then(setVocab);
+    void loadPetCatalog().then(setFamilies);
     void loadSkillCatalog().then((entries) => {
       const list = entries
         .map((s) => ({ ref: s.gameSkillId ?? s.id, name: s.name }))
@@ -194,33 +198,45 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
     descriptionBody: string,
   ): Promise<{ raw: string; truncated: boolean }> => {
     if (!profile) throw new Error(t('team_edit_gamescript_gen_no_profile'));
-    const ctrl = new AbortController();
-    let raw = '';
     // 文案本体走 context 块（服务端 question 上限 1000 字符=413 闸；context 60K）。
     const { text: clamped, truncated } = clampDescription(descriptionBody);
-    await askAssistant(
-      {
-        modelProfileId: profile.id,
-        question,
-        style: 'fact',
-        ephemeral: true,
-        historyLimit: 0,
-        context: { kind: 'team_edit', blocks: [{ title: '对局解说文案', body: clamped }] },
-      },
-      {
-        onMeta: () => {},
-        onDelta: (chunk: string) => {
-          raw += chunk;
+    const call = async (): Promise<string> => {
+      const ctrl = new AbortController();
+      let raw = '';
+      await askAssistant(
+        {
+          modelProfileId: profile.id,
+          question,
+          style: 'fact',
+          ephemeral: true,
+          historyLimit: 0,
+          context: { kind: 'team_edit', blocks: [{ title: '对局解说文案', body: clamped }] },
         },
-        onThinking: () => {},
-        onDone: () => {},
-        onStreamError: (msg: string) => {
-          throw new Error(msg || 'AI 请求失败');
+        {
+          onMeta: () => {},
+          onDelta: (chunk: string) => {
+            raw += chunk;
+          },
+          onThinking: () => {},
+          onDone: () => {},
+          onStreamError: (msg: string) => {
+            throw new Error(msg || 'AI 请求失败');
+          },
         },
-      },
-      ctrl.signal,
-    );
-    return { raw, truncated };
+        ctrl.signal,
+      );
+      return raw;
+    };
+    // 上游中断（BYOK 端点侧瞬时断连常见）自动重试一次；400/401/413 等契约错误不重试。
+    try {
+      const raw = await call();
+      return { raw, truncated };
+    } catch (e) {
+      const status = e instanceof AiAssistantHttpError ? e.status : null;
+      if (status != null && status < 500) throw e;
+      const raw = await call();
+      return { raw, truncated };
+    }
   };
 
   /** 一段：实体分析 → 指认面板（模糊精灵列候选；队内锚定/拼音层先行）。 */
@@ -583,6 +599,26 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
         </div>
       )}
 
+      {/* 指认自由路径：全图鉴选宠搜索（候选只是置顶排序，2026-12-13 用户反馈） */}
+      {entitySearchIdx != null && families && (
+        <PetSelectionDialog
+          open
+          families={families}
+          titleKey="team_edit_gamescript_entity_search"
+          searchPlaceholderKey="pet_picker_search_placeholder"
+          emptyKey="pet_build_edit_picker_empty"
+          countKey="pet_build_edit_picker_count"
+          clearTypesKey="pet_build_edit_picker_clear_types"
+          onPick={(f) => {
+            setEntityList((list) =>
+              list.map((x, k) => (k === entitySearchIdx ? { ...x, choice: f.name } : x)),
+            );
+            setEntitySearchIdx(null);
+          }}
+          onClose={() => setEntitySearchIdx(null)}
+        />
+      )}
+
       {genHint && (
         <div data-testid="gamescript_gen_hint" style={{ ...typography.caption, color: colors.textSecondary, marginBottom: spacing.sm }}>
           {genHint}
@@ -619,6 +655,15 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
                   <option value="">{t('team_edit_gamescript_entity_unknown')}</option>
                 )}
               </select>
+              {/* 候选之外的自由路径：复用图鉴选宠搜索（ADR-129 指认链入口；2026-12-13 用户反馈
+                  「最可能的置顶但不应该只有这些」——候选只是置顶排序，全图鉴都可搜可选） */}
+              <button
+                data-testid={`gamescript_entity_search_${i}`}
+                onClick={() => setEntitySearchIdx(i)}
+                style={chipBtnStyle(colors.textSecondary)}
+              >
+                {t('team_edit_gamescript_entity_search')}
+              </button>
             </div>
           ))}
           <button
