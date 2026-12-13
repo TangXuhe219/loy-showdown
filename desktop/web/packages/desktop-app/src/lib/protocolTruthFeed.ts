@@ -4730,6 +4730,8 @@ export function getProtocolActiveDynamicSkills(side: 'my' | 'enemy'): { name: st
  * `noteSkillBarUpdate`（簇 id 直取）或 `clusterOfEntityOnSide`（出战实体先兑成簇）。
  */
 const skillBarByCluster = new Map<number, number[]>();
+/** `[技能栏·实体未兑簇]` 留痕去重（键 = 侧:实体；随新局 / 会话重置清）。 */
+const skillBarEntityUnresolvedLogged = new Set<string>();
 const activeCreatureEntity: { my: number | null; enemy: number | null } = { my: null, enemy: null };
 
 /** 消费协议技能栏更新；命中当前出战宠即刻刷新技能面。返回是否有可见变化。 */
@@ -4769,11 +4771,17 @@ export function noteSkillBarUpdate(
       nameKey(resolvePetNameForSide(info.pet, target)) === nameKey(resolvePetNameForSide(activeName, target));
     return same ? info.cluster : 0;
   };
+  // 实体路径只认「玩家身份证据」判出的侧别（`sideConfirmedByPlayer`）：侧别仅由段基解码得出时
+  // 不启用——段基被污染翻转后，对侧出战实体与簇号数值相同就会跨侧写面。
+  const playerSide = clusterSideByPlayerIdentity(petId);
+  const activeCluster = owner && name ? activeClusterOf(owner, name) || null : null;
+  const entity = entityOfCluster(petId);
   const verdict = judgeSkillBarOwner({
     cluster: petId,
     side,
-    activeCluster: owner && name ? activeClusterOf(owner, name) || null : null,
-    entity: entityOfCluster(petId),
+    sideConfirmedByPlayer: playerSide != null && playerSide === owner,
+    activeCluster,
+    entity,
     activeEntity: owner ? activeCreatureEntity[owner] : null,
   });
   if (!verdict.owned) {
@@ -4782,12 +4790,31 @@ export function noteSkillBarUpdate(
         'proto-truth',
         `[技能栏·键空间错配] 簇 ${petId} 判不出侧别 ⇒ 只留档不写面（${ids.length} 技）`,
       );
-    } else if (owner && activeCreatureEntity[owner === 'my' ? 'enemy' : 'my'] === petId) {
-      // 对侧出战实体与本簇号数值相同 = 旧实现把面写到对侧的那条路 ⇒ 留痕（实机靠它确认修复生效）。
-      diagLog(
-        'proto-truth',
-        `[技能栏·键空间错配] ${owner === 'my' ? '我' : '敌'}方簇 ${petId} 的技能栏（${ids.length} 技）不写面：对侧出战实体同为 ${petId}（同号不同空间）`,
-      );
+    } else {
+      const label = owner === 'my' ? '我' : '敌';
+      if (owner && activeCreatureEntity[owner === 'my' ? 'enemy' : 'my'] === petId) {
+        // 对侧出战实体与本簇号数值相同 = 旧实现把面写到对侧的那条路 ⇒ 留痕（实机靠它确认修复生效）。
+        diagLog(
+          'proto-truth',
+          `[技能栏·键空间错配] ${label}方簇 ${petId} 的技能栏（${ids.length} 技）不写面：对侧出战实体同为 ${petId}（同号不同空间）`,
+        );
+      } else if (owner && activeCluster == null) {
+        // 出战簇未确认 ⇒ 本该走实体路径；走不通的每一种原因都留痕——证据不全窗内正确技能栏
+        // 被丢弃时，日志里必须查得到（技能栏事件取走即清，之后不会重放）。
+        const activeEntity = activeCreatureEntity[owner];
+        let why = '';
+        if (entity == null) why = '名单未到（簇兑不出实体）';
+        else if (activeEntity == null) why = '出战实体未观测';
+        else if (playerSide == null) why = '簇归属侧没有玩家身份证据（仅段基解码）';
+        else if (playerSide !== owner) why = `簇归属侧身份证据是${playerSide === 'my' ? '我' : '敌'}方，与判定的${label}方不一致`;
+        if (why) {
+          diagLog(
+            'proto-truth',
+            `[技能栏·证据不足] ${label}方簇 ${petId} 的技能栏（${ids.length} 技）不写面：出战簇未确认，且${why}——只留档`,
+          );
+        }
+        // why 为空 = 本簇实体与出战实体确实不是同一只（后备宠的栏），正常情况，不留痕。
+      }
     }
     return false;
   }
@@ -5123,7 +5150,20 @@ function observeCreatureActive(
     // 拿实体 id 查簇键表，同号即取到别侧的宠——ADR-473 链路 A）。兑不出（名单未到）就不取，
     // 不按名兜底。
     const cluster = clusterOfEntityOnSide(side, creature.entityId);
-    const pending = cluster != null ? skillBarByCluster.get(cluster) : undefined;
+    // 实体兑不出本侧的簇 ⇒ 留痕一次（每帧都会走到这里，按「侧:实体」去重），然后不取。
+    if (cluster == null) {
+      const unresolvedKey = `${side}:${creature.entityId}`;
+      if (!skillBarEntityUnresolvedLogged.has(unresolvedKey)) {
+        skillBarEntityUnresolvedLogged.add(unresolvedKey);
+        diagLog(
+          'proto-truth',
+          `[技能栏·实体未兑簇] ${side === 'my' ? '我' : '敌'}方出战实体 ${creature.entityId} 在本侧名单里找不到对应簇 ⇒ 不取待落技能栏（名单未到或同侧二义，不按名兜底）`,
+        );
+      }
+    }
+    // ADR-258：残面（<4 技）只留档、不覆盖展示面——与 noteSkillBarUpdate 同一口径。
+    const archived = cluster != null ? skillBarByCluster.get(cluster) : undefined;
+    const pending = archived && archived.length >= 4 ? archived : undefined;
     if (pending && pending.length > 0) {
       const prevIds = activeDynamicSkills[side].ids.join(',');
       activeDynamicSkills[side] = { name, ids: pending };
@@ -5278,6 +5318,7 @@ export function resetClusterMaps(): void {
   // F-44：出战位观察/施放账本/首发修正随会话重置。
   clearActivePetOverride('my');
   clearActivePetOverride('enemy');
+  skillBarEntityUnresolvedLogged.clear();
   delete lastCastPetBySide.my;
   delete lastCastPetBySide.enemy;
   recentSwitchAt.clear();
@@ -6989,15 +7030,40 @@ export function entityOfCluster(cluster: number | null | undefined): number | nu
   return typeof e === 'number' ? e : null;
 }
 
+/**
+ * 簇归属侧的**玩家身份证据**（强证据）：池 owner 的 playerId，或名单行所属玩家的 playerId。
+ * 没有身份证据 ⇒ null——此时 `sideOfClusterTruth` 会回落段基解码，而段基可能被污染翻转。
+ * 凡是「实体只和实体比」这类靠数值相等的判定，必须有这份强证据才允许（ADR-473 链路 A 复核）。
+ */
+function clusterSideByPlayerIdentity(cluster: number): 'my' | 'enemy' | null {
+  const owner = clusterOwner.get(cluster);
+  if (owner != null) {
+    const s = sideOfPlayer(owner);
+    if (s !== 'unknown') return s;
+  }
+  for (const [pid, arr] of playerRoster) {
+    if (arr.some((x) => x.cluster === cluster)) {
+      const s = sideOfPlayer(pid);
+      if (s !== 'unknown') return s;
+    }
+  }
+  return null;
+}
+
 /** 簇 → 侧（unknown 归一为 null；给纯函数当回调，模块级定义避免每帧新建闭包）。 */
 function knownClusterSide(cluster: number): 'my' | 'enemy' | null {
   const s = sideOfClusterTruth(cluster);
   return s === 'my' || s === 'enemy' ? s : null;
 }
 
-/** ADR-473 链路 A：出战实体 → **本侧**的簇（名单未到 / 对侧同号 ⇒ null，不按名兜底）。 */
+/** 反查用的侧别：玩家身份证据优先，没有才回落解码侧别（名单行都带 playerId，正常都有强证据）。 */
+function clusterSideForLookup(cluster: number): 'my' | 'enemy' | null {
+  return clusterSideByPlayerIdentity(cluster) ?? knownClusterSide(cluster);
+}
+
+/** ADR-473 链路 A：出战实体 → **本侧**的簇（名单未到 / 对侧同号 / 同侧二义 ⇒ null，不按名兜底）。 */
 function clusterOfEntityOnSide(side: 'my' | 'enemy', entity: number | null): number | null {
-  return findClusterOfEntity(side, entity, clusterToEntity, knownClusterSide);
+  return findClusterOfEntity(side, entity, clusterToEntity, clusterSideForLookup);
 }
 
 /** ADR-178：名单槽位 → 实例锚（簇段解码 base+slot；该槽无 0x132c 行 = null）。
@@ -7631,12 +7697,16 @@ export function resetProtocolTruthForNewGame(): void {
   lastFaintBySide.enemy = '';
   // 2026-10-20（F-166）：技能栏/出战实例映射随新局清（跨局 pet_id 不复用，防张冠李戴）。
   skillBarByCluster.clear();
+  skillBarEntityUnresolvedLogged.clear();
   visionSevenSkillClaim = null;
   lastDeathUnconfirmedSig = '';
   activeCreatureEntity.my = null;
   activeCreatureEntity.enemy = null;
   activeDynamicSkills.my = { name: '', ids: [] };
   activeDynamicSkills.enemy = { name: '', ids: [] };
+  // 出战名覆盖值随新局清（旧实现只清技能栏 / 出战实例，浮窗实例的覆盖值会跨局残留）。
+  clearActivePetOverride('my');
+  clearActivePetOverride('enemy');
   battleCreaturesSig = '';
   // 2026-10-15 进化显示覆盖随会话清（进化是本局形态表现，不跨局；别名表仍跨局存活）。
   evolvedDisplayNames.clear();
@@ -11299,10 +11369,7 @@ async function poll(): Promise<void> {
             }
           }
           const names = e.supply.pets
-            .map((p) =>
-              supplyClusterToName.get(p.petId ?? -1)
-              ?? clusterToName.get(p.petId ?? -1)
-              ?? (p.petId != null ? entityToPet.get(p.petId)?.name : undefined))
+            .map((p) => supplyClusterToName.get(p.petId ?? -1) ?? clusterToName.get(p.petId ?? -1))
             .filter((n): n is string => !!n);
           const pre = supplySide === 'my' ? '我方' : supplySide === 'enemy' ? '敌方' : '';
           const incoming = names.length > 0 ? names.join('、') : '';
@@ -11344,11 +11411,8 @@ async function poll(): Promise<void> {
           const dec = decodeClusterSlot(petId);
           // 簇段判不出侧别 ⇒ 'unknown'（与 et=13/37 同口径，不猜）。
           const resoSide: 'my' | 'enemy' | 'unknown' = dec?.side ?? 'unknown';
-          const resoName =
-            clusterToName.get(petId)
-            ?? supplyClusterToName.get(petId)
-            ?? entityToPet.get(petId)?.name
-            ?? '';
+          // 名字只按簇取：petId 是簇 id，拿它查实体表是键空间混用（ADR-473 链路 A 同病，已清）。
+          const resoName = clusterToName.get(petId) ?? supplyClusterToName.get(petId) ?? '';
           const pre = resoSide === 'my' ? '我方' : resoSide === 'enemy' ? '敌方' : '';
           const text = resoName
             ? `${pre}「${resoName}」使用共鸣魔法`

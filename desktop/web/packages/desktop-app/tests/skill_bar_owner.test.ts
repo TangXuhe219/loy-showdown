@@ -22,40 +22,72 @@ test('实机反例：对侧出战实体与本簇同号 ⇒ 不写面（旧判定
   // 我方簇 6 的技能栏到达；我方出战簇 3 / 出战实体 3；敌方出战实体 6。
   assert.equal(legacyAccepts(6, [3, 6], [3, 404]), true, '旧判定在这里放行 ⇒ 面被写到敌方');
   assert.deepEqual(
-    judgeSkillBarOwner({ cluster: 6, side: 'my', activeCluster: 3, entity: 6, activeEntity: 3 }),
+    judgeSkillBarOwner({
+      cluster: 6, side: 'my', sideConfirmedByPlayer: true, activeCluster: 3, entity: 6, activeEntity: 3,
+    }),
     { owned: false, reason: 'not-active' },
   );
 });
 
 test('本侧出战簇命中 ⇒ 归当前出战（簇路径）', () => {
   assert.deepEqual(
-    judgeSkillBarOwner({ cluster: 404, side: 'enemy', activeCluster: 404, entity: 4, activeEntity: 9 }),
+    judgeSkillBarOwner({
+      cluster: 404, side: 'enemy', sideConfirmedByPlayer: true, activeCluster: 404, entity: 4, activeEntity: 9,
+    }),
     { owned: true, via: 'cluster' },
   );
 });
 
-test('出战簇未确认，但本簇实体 = 本侧出战实体 ⇒ 仍归当前出战（实体路径，同侧同编号）', () => {
+test('出战簇已确认但不等于本簇 ⇒ 不归属，即使实体同号也不回落实体路径', () => {
+  // Rust 已确认出战簇是 3；TS 侧出战实体观测滞后仍停在 6（= 本簇的实体）⇒ 不得写面。
   assert.deepEqual(
-    judgeSkillBarOwner({ cluster: 6, side: 'my', activeCluster: null, entity: 6, activeEntity: 6 }),
+    judgeSkillBarOwner({
+      cluster: 6, side: 'my', sideConfirmedByPlayer: true, activeCluster: 3, entity: 6, activeEntity: 6,
+    }),
+    { owned: false, reason: 'not-active' },
+  );
+});
+
+test('出战簇未确认、本簇实体 = 本侧出战实体、侧别有玩家身份证据 ⇒ 归当前出战（实体路径）', () => {
+  assert.deepEqual(
+    judgeSkillBarOwner({
+      cluster: 6, side: 'my', sideConfirmedByPlayer: true, activeCluster: null, entity: 6, activeEntity: 6,
+    }),
     { owned: true, via: 'entity' },
+  );
+});
+
+test('实体路径必须有玩家身份证据：侧别仅由段基解码得出 ⇒ 不放行（防段基翻转时跨侧）', () => {
+  // 段基翻转形态：我方簇 6 被判成敌方；敌我出战实体恰为同号 6。
+  assert.deepEqual(
+    judgeSkillBarOwner({
+      cluster: 6, side: 'enemy', sideConfirmedByPlayer: false, activeCluster: null, entity: 6, activeEntity: 6,
+    }),
+    { owned: false, reason: 'not-active' },
   );
 });
 
 test('簇判不出侧别 ⇒ 只留档（bad-cluster），即使数值上像出战实体', () => {
   assert.deepEqual(
-    judgeSkillBarOwner({ cluster: 6, side: 'unknown', activeCluster: 6, entity: 6, activeEntity: 6 }),
+    judgeSkillBarOwner({
+      cluster: 6, side: 'unknown', sideConfirmedByPlayer: true, activeCluster: 6, entity: 6, activeEntity: 6,
+    }),
     { owned: false, reason: 'bad-cluster' },
   );
 });
 
 test('后备宠的技能栏 ⇒ not-active；信息缺席时不靠猜放行', () => {
   assert.deepEqual(
-    judgeSkillBarOwner({ cluster: 2, side: 'my', activeCluster: 3, entity: 2, activeEntity: 3 }),
+    judgeSkillBarOwner({
+      cluster: 2, side: 'my', sideConfirmedByPlayer: true, activeCluster: 3, entity: 2, activeEntity: 3,
+    }),
     { owned: false, reason: 'not-active' },
   );
   // 名单未到（entity=null）：实体路径不可用 ⇒ 只能靠出战簇；出战簇也未确认 ⇒ 不放行。
   assert.deepEqual(
-    judgeSkillBarOwner({ cluster: 6, side: 'my', activeCluster: null, entity: null, activeEntity: 6 }),
+    judgeSkillBarOwner({
+      cluster: 6, side: 'my', sideConfirmedByPlayer: true, activeCluster: null, entity: null, activeEntity: 6,
+    }),
     { owned: false, reason: 'not-active' },
   );
 });
@@ -74,4 +106,9 @@ test('findClusterOfEntity：只在指定侧内反查，对侧同号实体取不�
   assert.equal(findClusterOfEntity('my', null, table, sideOf), null);
   assert.equal(findClusterOfEntity('my', 99, table, sideOf), null);
   assert.equal(findClusterOfEntity('my', 7, new Map([[7, 7]]), () => null), null, '簇判不出侧别 ⇒ 不取');
+});
+
+test('findClusterOfEntity：同侧两个簇挂同一实体 ⇒ 二义，返回 null 而不是取首个', () => {
+  const table = new Map<number, number>([[1, 6], [2, 6]]);
+  assert.equal(findClusterOfEntity('my', 6, table, () => 'my'), null);
 });
