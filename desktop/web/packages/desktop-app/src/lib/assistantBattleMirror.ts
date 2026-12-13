@@ -166,8 +166,9 @@ import {
   postSkillPrior,
   getProtocolSideTruth,
   // ADR-473 诊断批：簇技能栏（黑匣子展示⊆真值对拍；真值只用已 sanitize 口径，
-  // 原始 slots 留在 protocolTruthFeed 供 pos 诊断）
+  // 原始 slots 留在 protocolTruthFeed 供 pos 诊断）+ id→名解析（无 id 行真值名集合）
   getProtocolSkillBarByCluster,
+  getProtocolSkillNameById,
   isProtocolPetDead,
   getProtocolTruth,
   // ★ 2026-11-14 供给区（机幕方舟随机 3 只）随镜像下发——浮窗生产者已退役。
@@ -6220,6 +6221,9 @@ export function snapshotToMirrorJson(snap: BattleSnapshot, cause: PreviewCause =
         }
         // 无 id 的行（引擎面 / ADR-369 动态栏补行）⇒ 按名集合同口径比：展示 ⊆ 真值即正常裁剪。
         // 不再要求「shownIds 全空」才跑名比较——补行混在有 id 行里时也要看得见（复核 medium-2）。
+        // 真值名集合 = side 面名 ∪ **已清洗协议通道**（簇技能栏 + 动态栏）id 解出的名：ADR-369
+        // 补行不带 skillId 且其名构造性在当前面外（动态栏来源），不并进真值就会每个快照必报
+        //（复核定向 fail 的系统性误报）。
         const noIdNames = [
           ...new Set(
             shownRows
@@ -6228,12 +6232,16 @@ export function snapshotToMirrorJson(snap: BattleSnapshot, cause: PreviewCause =
               .filter(Boolean),
           ),
         ];
-        const truthNames = (enemyTruth?.skills ?? []).map((s) => s.name).filter(Boolean);
-        if (noIdNames.length > 0 && truthNames.length >= 4) {
-          const extraNames = noIdNames.filter((n) => !truthNames.some((t) => looseEq(t, n)));
+        const allowedNames = new Set((enemyTruth?.skills ?? []).map((s) => s.name).filter(Boolean));
+        for (const id of [...barList, ...getProtocolActiveDynamicSkills('enemy').ids]) {
+          const n = getProtocolSkillNameById(id);
+          if (n) allowedNames.add(n);
+        }
+        if (noIdNames.length > 0 && allowedNames.size >= 4) {
+          const extraNames = noIdNames.filter((n) => ![...allowedNames].some((t) => looseEq(t, n)));
           if (extraNames.length > 0) {
             diff.push(
-              `[face_mismatch] 敌技 无id行含真值外名[${extraNames.slice(0, 7).join('|')}] 真[${truthNames.slice(0, 7).join('|')}] 显[${noIdNames.slice(0, 7).join('|') || '-'}]`,
+              `[face_mismatch] 敌技 无id行含真值外名[${extraNames.slice(0, 7).join('|')}] 面[${[...allowedNames].slice(0, 7).join('|')}] 显[${noIdNames.slice(0, 7).join('|') || '-'}]`,
             );
           }
         }

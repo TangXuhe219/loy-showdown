@@ -105,9 +105,12 @@ test('face_mismatch 改为「展示 ⊆ 真值」的 id 集合判据（不再真
   assert.match(block, /sideList\.length > barList\.length \? sideList : barList/);
   assert.doesNotMatch(block, /getSkillBarRawSlotsByCluster/, 'raw 只作 pos 诊断，不进对拍');
   // 无 id 行（ADR-369 动态栏补行 / 引擎面）也要有名比较（复核 medium-2）——
-  // 不允许回到「shownIds 全空才比名」的旧口径。
+  // 真值名集合必须并进「已清洗协议通道」解出的名（簇栏 + 动态栏），否则补行系统性误报。
   assert.match(block, /无id行含真值外名\[/);
   assert.match(block, /noIdNames/);
+  assert.match(block, /getProtocolActiveDynamicSkills\('enemy'\)\.ids/);
+  assert.match(block, /getProtocolSkillNameById\(id\)/);
+  assert.match(feed, /export function getProtocolSkillNameById\(/);
   // id 集合去重后再过 ≥4 闸（复核 low：重复 id 不得抬进可比档）。
   assert.match(block, /dedupeIds/);
   // 旧误报形态（真值缺失即报、按 4 技截断直比）不得复现。

@@ -3684,6 +3684,17 @@ export function getProtocolResonanceName(): string | null {
 export function getProtocolSkillBarByCluster(): Map<number, number[]> {
   return new Map(skillBarByCluster);
 }
+
+/**
+ * ADR-473 诊断批：协议技能 id → 名（图鉴 `skillById` 优先，回落内置表；查不到 = null）。
+ * 供黑匣子「无 id 行」名比较把**已清洗协议通道**（簇技能栏 / 动态栏）的 id 解成名并进
+ * 真值名集合——ADR-369 动态栏补行不带 skillId 且其名构造性在当前面外，不并就会系统性误报。
+ */
+export function getProtocolSkillNameById(id: number): string | null {
+  if (!Number.isFinite(id) || id <= 0) return null;
+  return skillById.get(id)?.name ?? PROTOCOL_BUILTIN_SKILL_NAMES[id] ?? null;
+}
+
 const FALLBACK_MAGIC_NAMES: Record<number, string> = {
   100001: '光合治愈', 100002: '愿力强化', 100003: '闪焰爆发',
   100004: '节流术', 100005: '遁逃术', 100006: '噩梦纠缠', 100007: '进化之力',
