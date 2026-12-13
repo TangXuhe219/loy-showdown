@@ -61,6 +61,8 @@ import type {
   AdvisorExplainCorpus,
   AdvisorExplainDoc,
 } from '@web/core/advisorExplain';
+import { isPlaceholderSkillName } from './skillNameGuards';
+import { diagLog } from './assistantCapture';
 
 /** 主窗 → 浮窗的 LLM DTO 事件（Tauri 事件桥，非新 IPC 通道）。 */
 export const EV_OVERLAY_ADVISOR_LLM_DTO = 'loy:overlay:advisor-llm-dto';
@@ -831,6 +833,39 @@ export class AdvisorLlmPipelineCore {
     this.broadcast();
 
     const corpusBase = this.deps.getCorpus();
+    // ADR-473 诊断批：讲解上下文里的技能名占位计数（只诊断，不改上下文内容）。
+    // 占位名（撞击/聚能/赋予效果用技能/文本待补充/？？？ → isPlaceholderSkillName）说明
+    // 有环节把占位技能当真技能送进了 LLM；命中数 > 0 才留痕（零占位不产噪音）。
+    // 每个决策点最多一条（本函数 = 请求发起时）；enemyNames 是精灵名、不含技能名，不计。
+    {
+      const bracketed = (line: string): string[] => {
+        const out: string[] = [];
+        for (const m of line.matchAll(/【([^【】]+)】/g)) {
+          const name = m[1].trim();
+          if (name) out.push(name);
+        }
+        return out;
+      };
+      let historyHits = 0;
+      for (const line of corpusBase.historyLines) {
+        for (const name of bracketed(line)) {
+          if (isPlaceholderSkillName(name)) historyHits += 1;
+        }
+      }
+      const revealedHits = corpusBase.revealedSkills.filter((n) =>
+        isPlaceholderSkillName(n),
+      ).length;
+      const total = historyHits + revealedHits;
+      if (total > 0) {
+        const parts: string[] = [];
+        if (historyHits > 0) parts.push(`history=${historyHits}`);
+        if (revealedHits > 0) parts.push(`revealed=${revealedHits}`);
+        diagLog(
+          'advisor-llm',
+          `[llm-context] placeholders=${total}（${parts.join(' ')}；enemyNames 里没有技能名不计）`,
+        );
+      }
+    }
     void (async () => {
       let popularBuilds: Record<string, unknown> | undefined;
       try {

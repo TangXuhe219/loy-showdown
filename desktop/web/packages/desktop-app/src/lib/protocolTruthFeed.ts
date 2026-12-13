@@ -4733,6 +4733,15 @@ export function getProtocolActiveDynamicSkills(side: 'my' | 'enemy'): { name: st
  * `noteSkillBarUpdate`（簇 id 直取）或 `clusterOfEntityOnSide`（出战实体先兑成簇）。
  */
 const skillBarByCluster = new Map<number, number[]>();
+/**
+ * ADR-473 诊断批（2026-12-13）：簇 → **原始**技能栏 slots（含 pos，**未 sanitize**）——
+ * 只供诊断日志与黑匣子对拍（展示面 ⊆ 真值面判据），不参与任何判定。残面也留档，
+ * 后到覆盖先到；随新局 / 会话重置清。
+ */
+const skillBarRawSlotsByCluster = new Map<
+  number,
+  Array<{ skillId: number; pos: number | null }>
+>();
 /** `[技能栏·实体未兑簇]` 留痕去重（键 = 侧:实体；随新局 / 会话重置清）。 */
 const skillBarEntityUnresolvedLogged = new Set<string>();
 const activeCreatureEntity: { my: number | null; enemy: number | null } = { my: null, enemy: null };
@@ -4743,6 +4752,12 @@ export function noteSkillBarUpdate(
   slots: Array<{ skillId: number; pos: number | null }>,
 ): boolean {
   if (!petId || slots.length === 0) return false;
+  // ADR-473 诊断批：原始 slots（含 pos、未 sanitize）先留档——残面也存，后到覆盖先到。
+  // 只供诊断查询（getSkillBarRawSlotsByCluster），不参与归属/展示判定。
+  skillBarRawSlotsByCluster.set(
+    petId,
+    slots.map((s) => ({ skillId: s.skillId, pos: s.pos })),
+  );
   const ids = sanitizeDynamicSkillIds(slots.map((s) => ({ skillId: s.skillId, slot: s.pos })));
   if (ids.length === 0) return false;
   // ADR-258：正常携带面 = 4 技（进化 7 技）；<4 是残面/占位（实机敌方动态栏 3 技 =
@@ -4759,6 +4774,24 @@ export function noteSkillBarUpdate(
     return false;
   }
   skillBarByCluster.set(petId, ids);
+  // ADR-473 诊断批：完整面（4 技/进化 7 技）补一条**结构日志**——格位序列、同格多 id
+  //（协议 pos 重复/格位漂移）、特性格（pos=12）是否出现。残面已有专门日志，不在此打。
+  {
+    const positions = slots.map((s) => s.pos ?? '-');
+    const idsByPos = new Map<number, Set<number>>();
+    for (const s of slots) {
+      if (s.pos == null) continue;
+      const set = idsByPos.get(s.pos) ?? new Set<number>();
+      set.add(s.skillId);
+      idsByPos.set(s.pos, set);
+    }
+    const sameSlotMulti = [...idsByPos.values()].filter((set) => set.size > 1).length;
+    const isTraitSlot = slots.some((s) => s.pos === 12);
+    diagLog(
+      'proto-truth',
+      `[技能栏更新] 簇 ${petId} ${ids.length} 技 pos=[${positions.join(',')}] 同格=${sameSlotMulti || '-'} 特性格=${isTraitSlot ? '12' : '-'}`,
+    );
+  }
   // 归属判定（skillBarOwner.ts，纯函数）：`petId` 是簇 id ⇒ 先定它属于哪一侧，「是不是当前
   // 出战」只在这一侧内判——已确认出战簇 ↔ 簇 id、出战实体 ↔ 本簇实体，两套编号各比各的。
   // 2026-12-13 实机（一局 6 次，ADR-473 链路 A）：旧实现写的是「出战实体 === petId 或
@@ -4866,6 +4899,17 @@ export function noteSkillBarUpdate(
   }
   notify();
   return true;
+}
+
+/**
+ * ADR-473 诊断批：簇 → 该簇**原始**技能栏 slots（含 `pos`，未 sanitize）的只读快照。
+ * `null` = 从未收到该簇的技能栏更新。只供诊断/黑匣子对拍，消费方禁止据此写任何状态。
+ */
+export function getSkillBarRawSlotsByCluster(
+  cluster: number,
+): ReadonlyArray<{ skillId: number; pos: number | null }> | null {
+  const raw = skillBarRawSlotsByCluster.get(cluster);
+  return raw ? raw.map((s) => ({ skillId: s.skillId, pos: s.pos })) : null;
 }
 
 /**
@@ -5336,6 +5380,8 @@ export function resetClusterMaps(): void {
   clearActivePetOverride('my');
   clearActivePetOverride('enemy');
   skillBarEntityUnresolvedLogged.clear();
+  // ADR-473 诊断批：原始技能栏 slots 随新局 / 会话重置清（与技能栏账本同生命周期）。
+  skillBarRawSlotsByCluster.clear();
   delete lastCastPetBySide.my;
   delete lastCastPetBySide.enemy;
   recentSwitchAt.clear();
@@ -7715,6 +7761,8 @@ export function resetProtocolTruthForNewGame(): void {
   // 2026-10-20（F-166）：技能栏/出战实例映射随新局清（跨局 pet_id 不复用，防张冠李戴）。
   skillBarByCluster.clear();
   skillBarEntityUnresolvedLogged.clear();
+  // ADR-473 诊断批：原始技能栏 slots 随新局 / 会话重置清（与技能栏账本同生命周期）。
+  skillBarRawSlotsByCluster.clear();
   visionSevenSkillClaim = null;
   lastDeathUnconfirmedSig = '';
   activeCreatureEntity.my = null;

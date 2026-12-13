@@ -165,6 +165,9 @@ import {
   isVisualSkillFaceActive,
   postSkillPrior,
   getProtocolSideTruth,
+  // ADR-473 诊断批：原始技能栏 slots（含 pos）+ 簇技能栏（黑匣子展示⊆真值对拍）
+  getSkillBarRawSlotsByCluster,
+  getProtocolSkillBarByCluster,
   isProtocolPetDead,
   getProtocolTruth,
   // ★ 2026-11-14 供给区（机幕方舟随机 3 只）随镜像下发——浮窗生产者已退役。
@@ -2596,6 +2599,8 @@ export function resetBattleMirrorForNewGame(): void {
   beliefVersion += 1;
   // 2026-12-02：假阵亡黑匣子 diff 去重签名随新局清（计数本体在 protocolTruthFeed 随局清）。
   lastInvariantDiffSig = '';
+  // ADR-473 诊断批：`[face·source]` 去重签名随新局清（同一簇在下一局必须重新留痕）。
+  faceSourceLogged.clear();
   // 2026-12-02：薄预估缓存/指纹随新局清（新局内容可能恰好与上一局首拍相同）。
   quickDamageCache.clear();
   // 2026-12-02：实测对位日志去重随新局清（同一对位跨局不应吞掉本局首条）。
@@ -3572,6 +3577,20 @@ function buildSide(
     protoSkillCount > 0
     && (sideKey === 'enemy' || protoSkillCount >= 4 || protoSkillCount >= engineSkillCount);
   if (useProtoSkills) {
+    // ADR-473 诊断批：**整面替换**生效处留一行来源日志——技能面到底来自协议整面还是引擎
+    // （展示面 4 技 vs 真值 7 技的误报排查靠它定位来源）。同簇同内容不重复打。
+    if (sideKey === 'enemy') {
+      const sourceCluster = proto?.activeCluster ?? 0;
+      const sourceIds = (proto?.skills ?? []).map((ps) => ps.id);
+      const sourceSig = `${sourceCluster}:${sourceIds.join(',')}`;
+      if (!faceSourceLogged.has(sourceSig)) {
+        faceSourceLogged.add(sourceSig);
+        diagLog(
+          'mirror',
+          `[face·source] 敌方技能面整面替换为协议面：簇 ${sourceCluster} ${sourceIds.length} 技（来源 et=35/20 收束；使用率观测行保留在下拉）`,
+        );
+      }
+    }
     // V42：协议真值技能池（0x131a 实际携带技能）——名/属性/威力/能耗取自协议+图鉴；
     // 伤害预估按技能名匹配引擎预览（槽位索引空间不同，名字匹配安全降级）。
     // 2026-10-14 实机批 item4：显示名经人工修正/协议段前缀（「应对！」「（X系）」）变换后
@@ -4062,6 +4081,11 @@ export function applyProtocolResonanceToEngine(name: string): boolean {
 }
 /** 2026-10-14 item4：预估名不匹配回落留痕去重（每 (id,展示名) 一次）。 */
 const previewMissLogged = new Set<string>();
+/**
+ * ADR-473 诊断批：`[face·source]` 去重签名（键 = `簇:id列表`）——同一簇内容没变不重复打。
+ * 随新局 / 会话重置清（见 resetBattleMirrorForNewGame / resetSessionState）。
+ */
+const faceSourceLogged = new Set<string>();
 
 /**
  * 取（或算一次）双侧伤害预览；wasm 未就绪/无会话 → 两侧空数组（无预览，安全降级）。
@@ -6164,19 +6188,47 @@ export function snapshotToMirrorJson(snap: BattleSnapshot, cause: PreviewCause =
           diff.push(`敌技 显[${shownEnemySkills.slice(0, 4).join('|')}] 观测[${[...new Set(observed.map((o) => o.name))].slice(0, 4).join('|')}]`);
         }
       }
-      // ADR-454 D9：敌技先与「side 化后的真值面」对拍（观测只作第二列；面<4 不可比）。
+      // ADR-454 D9 / ADR-473 诊断批：敌技与真值面对拍。
+      // 2026-12-13 误报修：真值面可以 >4 技（进化 7 技），展示面按 UI 只裁 4 技 ⇒ 旧实现用
+      // 「真值缺失于展示」判 mismatch，正常裁剪也必然红。改为**按 id 集合**判：展示面 ⊆
+      // 真值面（且展示非空）= 正常裁剪；只有展示里出现真值没有的 id 才是真 mismatch。
       {
-        const truthEnemy = (getProtocolSideTruth('enemy')?.skills ?? [])
-          .map((s) => s.name)
-          .filter(Boolean);
-        if (truthEnemy.length >= 4) {
-          const missing = truthEnemy.filter((n) => !shownEnemySkills.some((s) => looseEq(s, n)));
-          if (missing.length > 0) {
+        const enemyTruth = getProtocolSideTruth('enemy');
+        // 真值侧优先用原始技能栏 slots（含 pos，et=35/20 按簇收束）→ 簇技能栏 → side 真值面。
+        const enemyCluster = enemyTruth?.activeCluster ?? 0;
+        const rawSlots = enemyCluster > 0 ? getSkillBarRawSlotsByCluster(enemyCluster) : null;
+        const barIds =
+          rawSlots && rawSlots.length > 0
+            ? rawSlots.map((s) => s.skillId)
+            : enemyCluster > 0
+              ? (getProtocolSkillBarByCluster().get(enemyCluster) ?? [])
+              : [];
+        const truthIds = (barIds.length > 0 ? barIds : (enemyTruth?.skills ?? []).map((s) => s.id))
+          .filter((n) => Number.isFinite(n) && n > 0);
+        const shownIds = (dto.enemy.skills ?? [])
+          .map((s) => s.skillId)
+          .filter((n): n is number => typeof n === 'number' && n > 0);
+        if (truthIds.length >= 4 && shownIds.length > 0) {
+          const truthSet = new Set(truthIds);
+          const extra = [...new Set(shownIds.filter((id) => !truthSet.has(id)))];
+          if (extra.length > 0) {
             diff.push(
-              `[face_mismatch] 敌技 真[${truthEnemy.slice(0, 4).join('|')}] 显[${shownEnemySkills.slice(0, 4).join('|') || '-'}]`,
+              `[face_mismatch] 敌技 展示含真值外id[${extra.slice(0, 7).join('|')}] 真[${truthIds.slice(0, 7).join('|')}] 显[${shownIds.slice(0, 7).join('|') || '-'}]`,
             );
           }
+        } else if (truthIds.length >= 4) {
+          // 展示面没有 id（引擎面）⇒ 按名集合同口径比：展示 ⊆ 真值即正常裁剪。
+          const truthNames = (enemyTruth?.skills ?? []).map((s) => s.name).filter(Boolean);
+          if (truthNames.length >= 4) {
+            const extra = [...new Set(shownEnemySkills.filter((n) => n && !truthNames.some((t) => looseEq(t, n))))];
+            if (extra.length > 0) {
+              diff.push(
+                `[face_mismatch] 敌技 展示含真值外名[${extra.slice(0, 7).join('|')}] 真[${truthNames.slice(0, 7).join('|')}] 显[${shownEnemySkills.slice(0, 7).join('|') || '-'}]`,
+              );
+            }
+          }
         }
+        // 真值面 <4（残面 / truth 为空但展示非空）：不可比，保持原口径不报。
       }
       // ADR-454 D9：跨侧面 / 槽锚 / 面缺失三档归因（本拍新增才报，防刷屏）。
       {
@@ -6840,6 +6892,8 @@ function resetSessionState(): void {
   turnEchoData = null;
   pendingEchoActions = [];
   lastSkillsBySidePet.clear();
+  // ADR-473 诊断批：`[face·source]` 去重签名随会话复位清。
+  faceSourceLogged.clear();
 }
 
 // ── AI 军师（浮窗④；requestAdvice 异步计算，对齐参考端 c.requestAnalysis）──
