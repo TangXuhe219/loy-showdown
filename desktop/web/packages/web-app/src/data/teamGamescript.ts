@@ -233,6 +233,15 @@ export interface ParsedGamescriptAction {
 export interface ParsedGamescriptStep {
   index: number;
   goal: string;
+  /**
+   * 词表规范 id（**消费端归一口径**）：`goal` 命中词表 id **或中文名**时为该 id；
+   * null = goal_unknown（自由文本/空名：无谓词可判，但**不丢步**）。
+   *
+   * 2026-12-13 修正：编辑器存的是词表**中文名**（`newGamescriptStep(goals[0].name)`，
+   * 用户也从 datalist 选中文名），旧读取态只认 id ⇒ 编辑器生成的步全部误标
+   * goal_unknown，且引擎消费需要的规范 id 直接丢失（ADR-466 词表/谓词按 id 索引）。
+   */
+  goalId: string | null;
   /** 词表命中的中文名；未知/词表缺失 = null（显示原 id，契约为唯一降级口径）。 */
   goalName: string | null;
   member: GamescriptMemberJson | null;
@@ -280,6 +289,7 @@ export function parseTeamGamescript(
   const vocab = ctx?.vocab ?? null;
   const vocabMissing = !vocab || vocab.version === null;
   const goalNameById = new Map((vocab?.goals ?? []).map((g) => [g.id, g.name]));
+  const goalIdByName = new Map((vocab?.goals ?? []).map((g) => [g.name, g.id]));
   if (typeof raw !== 'object' || Array.isArray(raw)) {
     return { status: 'invalid_structure', raw, vocabVersion: vocab?.version ?? null, steps: [] };
   }
@@ -297,14 +307,19 @@ export function parseTeamGamescript(
     const st = s as Record<string, unknown>;
     const issues: GamescriptIssue[] = [];
     const goal = typeof st.goal === 'string' ? st.goal : '';
-    let goalName: string | null = null;
+    // 读门归一：goal 允许存 id 或词表中文名（v1.1 自由输入；编辑器存中文名）→ 统一得规范 id。
+    const goalTrimmed = goal.trim();
+    const goalId = vocabMissing || goalTrimmed === ''
+      ? null
+      : goalNameById.has(goalTrimmed)
+        ? goalTrimmed
+        : goalIdByName.get(goalTrimmed) ?? null;
     if (vocabMissing) {
       issues.push('vocab_missing');
-    } else if (goal === '' || !goalNameById.has(goal)) {
+    } else if (goalId == null) {
       issues.push('goal_unknown');
-    } else {
-      goalName = goalNameById.get(goal) ?? null;
     }
+    const goalName = goalId != null ? goalNameById.get(goalId) ?? null : null;
     let member: GamescriptMemberJson | null = null;
     let memberResolved: boolean | null = null;
     if (st.member !== null && st.member !== undefined) {
@@ -352,7 +367,7 @@ export function parseTeamGamescript(
         })
       : [];
     const note = typeof st.note === 'string' ? st.note : null;
-    steps.push({ index, goal, goalName, member, memberResolved, actions, note, issues });
+    steps.push({ index, goal, goalId, goalName, member, memberResolved, actions, note, issues });
   });
   return {
     status: steps.length > 0 ? 'ok' : 'invalid_structure',

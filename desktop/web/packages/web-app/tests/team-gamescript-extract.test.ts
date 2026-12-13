@@ -13,19 +13,25 @@ import {
   applyPinsToSteps,
   buildEntityAnalysisQuestion,
   buildExtractionQuestion,
+  buildStructuredDescription,
   draftToSteps,
   entityChoiceValues,
+  EXTRACTION_PROMPT_VERSION,
   parseEntityList,
   parseExtractionDraft,
   rewriteDescription,
 } from '../src/data/gamescriptExtract.ts';
+import { buildSkillNameIndex, resolveSkillHint } from '../src/data/gamescriptSkillMatch.ts';
 
-test('prompt v3：通用剧本口径（禁单局回合记录）+ 不含文案本体 + 共鸣魔法口径', () => {
+test('prompt v4：通用剧本口径 + actions 只填技能/共鸣魔法原名（条件进 note）', () => {
+  assert.equal(EXTRACTION_PROMPT_VERSION, 'v4');
   const q = buildExtractionQuestion();
   assert.ok(q.includes('通用打法剧本'), '核心口径：从具体对局提炼通用剧本');
   assert.ok(q.includes('禁止'), '禁止「第 X 回合」式单局记录');
   assert.ok(q.includes('"note"'), '每步可带执行要点（对齐示例卡的关键判断）');
   assert.ok(q.includes('共鸣魔法'), '动作口径=共鸣魔法（2026-12-13 用户纠正确认，禁叫道具）');
+  assert.ok(q.includes('只填具体动作'), 'v4：actions 只允许具体动作（条件/连招描述进 note）');
+  assert.ok(q.includes('禁止编造'), 'v4：没把握留空，禁止编造动作');
   assert.ok(!q.includes('setup_weather'), 'prompt 不应包含词表 id（归一是下游职责）');
   const e = buildEntityAnalysisQuestion();
   assert.ok(e.includes('{"pets"') && e.includes('不要纠正'));
@@ -98,12 +104,38 @@ test('解析：无 JSON / steps 非数组 / 空步名 → null（不编造）', 
   assert.equal(parseExtractionDraft(''), null);
 });
 
-test('动作映射：技能目录命中=协议 id；「换」系=switch_in；其余=item 自由名', () => {
-  const skills = new Map<string, number>([['冬至', 7160430]]);
+test('动作映射：技能目录命中=协议 id；“换”系=switch_in；其余=item 自由名', () => {
+  const skills = buildSkillNameIndex([
+    { ref: 7160430, name: '冬至' },
+    { ref: 7001120, name: '超维投射' },
+  ]);
   assert.deepEqual(actionHintToAction('冬至', skills), { type: 'skill', ref: 7160430 });
   assert.deepEqual(actionHintToAction('换入输出', skills), { type: 'switch_in' });
   assert.deepEqual(actionHintToAction('回血药', skills), { type: 'item', ref: '回血药' });
   assert.equal(actionHintToAction('  ', skills), null);
+});
+
+test('技能归一：同音误写（超位投射→超维投射）/ 装饰前缀（应对！）/ 双 id 携带优先 / 多命中拒猜', () => {
+  const index = buildSkillNameIndex([
+    { ref: 7160430, name: '冬至' },
+    { ref: 7001120, name: '超维投射' },
+    { ref: 7190280, name: '超维投射' },
+    { ref: 1, name: '测试甲' },
+    { ref: 2, name: '测试假' },
+  ]);
+  // 同音（wei/维位 去声调相同）→ 技能 id（ref 最小确定性）
+  assert.deepEqual(actionHintToAction('超位投射', index), { type: 'skill', ref: 7001120 });
+  // 「应对！」前缀 / 系别后缀按原名查表（与 skillIconUrl 同口径）
+  assert.deepEqual(actionHintToAction('应对！冬至', index), { type: 'skill', ref: 7160430 });
+  assert.deepEqual(actionHintToAction('冬至（冰系）', index), { type: 'skill', ref: 7160430 });
+  // 同名双 id：队伍携带者优先
+  assert.equal(
+    resolveSkillHint('超维投射', index, new Set([7190280]))?.ref,
+    7190280,
+    '同名双 id 取队伍实际携带的那个',
+  );
+  // 拼音多命中（测试甲/测试假 同为 ceshijia，输入不是精确名）→ 拒猜 null
+  assert.equal(resolveSkillHint('测式甲', index), null);
 });
 
 test('落卡：成员过归一层→队内反查；未命中保留原名进待指认清单；goal 保留 LLM 原文', () => {
@@ -120,7 +152,7 @@ test('落卡：成员过归一层→队内反查；未命中保留原名进待�
       teamNames: ['怖哭菇'],
       aliasMap: new Map([['音速犬', '音速犬']]),
     },
-    skillNameById: new Map(),
+    skillIndex: buildSkillNameIndex([]),
     memberByName: new Map([['怖哭菇', { family_id: 501, form_id: 901 }]]),
   });
   // 布咕咕→怖哭菇（别名/拼音层，fixture 用别名表确定性断言）→ 队内反查得 member
@@ -149,4 +181,43 @@ test('指认下拉可选值：当前选择必须始终在列（受控 select 无
   assert.deepEqual(entityChoiceValues({ resolved: null, candidates: [], choice: '' }), []);
   // ⑥ 形态后缀按家族名取值，与 option value 同口径；选择命中候选家族名不重复
   assert.deepEqual(entityChoiceValues({ resolved: null, candidates: ['A·形态', 'B'], choice: 'A' }), ['A', 'B']);
+});
+
+test('结构化描述：从 steps 反向生成（正式名/编号/动作/要点），不依赖原文能否被替换', () => {
+  const text = buildStructuredDescription({
+    teamMemberNames: ['怖哭菇', '音速犬'],
+    steps: [
+      {
+        goal: '开局压能',
+        member: { family_id: 501, form_id: 901 },
+        actions: [
+          { type: 'item', ref: '愿力强化' },
+          { type: 'skill', ref: 7160430 },
+        ],
+        note: '先压能量再上冬至',
+      },
+      { goal: '换输出推队', member: null, actions: [{ type: 'switch_in' }], note: null },
+      { goal: '', member: null, actions: [], note: null },
+    ],
+    memberNameOf: (m) => (m ? '怖哭菇' : null),
+    actionLabelOf: (a) =>
+      a.type === 'switch_in' ? '换入' : a.type === 'skill' ? '冬至' : String(a.ref ?? ''),
+  });
+  assert.equal(
+    text,
+    [
+      '【阵容】怖哭菇、音速犬',
+      '',
+      '【打法】',
+      '1. 开局压能（怖哭菇）：愿力强化 → 冬至',
+      '   要点：先压能量再上冬至',
+      '2. 换输出推队：换入',
+      '3. 第 3 步',
+    ].join('\n'),
+  );
+  // 无步骤 = 空串（调用方不替换原文）
+  assert.equal(
+    buildStructuredDescription({ teamMemberNames: [], steps: [], memberNameOf: () => null, actionLabelOf: () => '' }),
+    '',
+  );
 });

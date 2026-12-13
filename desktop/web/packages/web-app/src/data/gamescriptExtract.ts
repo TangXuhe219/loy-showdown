@@ -13,10 +13,15 @@
  * ✅ 符合 L1-019/L1-020（LLM 草稿非真值、降级显式）、L2-004（解析/落卡纯函数可单测）。
  */
 import { normalizePetName, type NormalizeCtx } from './gamescriptNormalize';
-import type { GamescriptStepJson } from './teamGamescript';
+import { resolveSkillHint, type SkillNameIndex } from './gamescriptSkillMatch';
+import type {
+  GamescriptActionJson,
+  GamescriptMemberJson,
+  GamescriptStepJson,
+} from './teamGamescript';
 
 /** 抽取 prompt 版本（改动 prompt 文本必须 bump；消费端可回传版本号排查质量回归）。 */
-export const EXTRACTION_PROMPT_VERSION = 'v3';
+export const EXTRACTION_PROMPT_VERSION = 'v4';
 
 /**
  * 一阶段问题（智能重排·实体分析，用户 2026-12-13 定义流程）：只抽**描述里涉及的精灵名原文写法**
@@ -54,7 +59,9 @@ export function parseEntityList(raw: string): string[] | null {
 
 /**
  * 二阶段输入改写：按用户指认（原文写法 → 正式名）改写描述副本（最长优先替换，防子串先吞）。
- * 纯函数；**只改写副本**，用户描述原文永不被改写（ADR-471 D5）。
+ * 纯函数；**只改写副本**，不落盘。2026-12-13 ADR-475 D1 起编辑器主路径改用
+ * `buildStructuredDescription`（从 steps 反向生成结构化文本）；本函数保留为
+ * 「只替换原文名字、不重构」的备用能力（当前 UI 未调用，回归测试仍覆盖）。
  */
 export function rewriteDescription(
   description: string,
@@ -72,6 +79,10 @@ export function rewriteDescription(
  * 二阶段问题（基于**改写后**的文案抽步骤结构）。文案本体走 `context` 块
  * （question 上限 1000 字符——413 闸；context 60K，`ai_assistant.rs` 同口径）。
  * 刻意**不做归一**：LLM 只负责「读懂打法结构」，翻译成规范名是确定性代码的活。
+ *
+ * v4（2026-12-13 用户实走反馈）：actions 只允许「技能原名 / 共鸣魔法名 / 换入」，
+ * 条件与判断一律进 note——旧 prompt 允许自由短语，导致大量条件句被落成「共鸣魔法」。
+ * 队伍携带技能与共鸣魔法清单由调用方作为 context 块随附（LLM 只做选择，不做命名）。
  */
 export function buildExtractionQuestion(): string {
   return [
@@ -82,10 +93,10 @@ export function buildExtractionQuestion(): string {
     '2. steps = 通用打法步骤（每步 {name, pet, actions, note}）：',
     '   - name = 步骤标题（短语，如「开局压能」「中期轮转」「反打兜底」；**禁止**写成「第 X 回合…」这类单局记录）；',
     '   - pet = 该步主执行精灵（可空）；',
-    '   - actions = 该步的动作/技能/共鸣魔法/换入短语（沿用文案写法）；',
+    '   - actions = **只填具体动作**：附带的「队伍携带技能」里的技能原名、附带的「共鸣魔法」清单里的名字、或「换入」；不要填条件、判断、连招描述（这些进 note）；没把握就留空，禁止编造；',
     '   - note = 该步的执行要点或判断条件（可空，如「有盾点盾」「15 层印记谁来谁死」）；',
-    '3. steps 按打法先后顺序，3~8 步为宜；只提炼文案明确表达的打法，不要脑补；',
-    '4. 精灵/技能名一律沿用文案写法（同音字由系统归一，不要自己改）；',
+    '3. 技能名/精灵名一律沿用文案写法（同音字由系统归一，不要自己改）；动作名的正式写法以附带清单为准；',
+    '4. steps 按打法先后顺序，3~8 步为宜；只提炼文案明确表达的打法，不要脑补；',
     '5. 只输出 JSON：{"pets":["…"],"steps":[{"name":"…","pet":"…","actions":["…"],"note":"…"}]}',
   ].join('\n');
 }
@@ -192,16 +203,23 @@ export function applyPinsToSteps(
   }));
 }
 
-/** 动作短语 → 契约动作（技能名命中目录=skill 协议 id；「换」系=switch_in；其余=共鸣魔法/自由名）。 */
+/**
+ * 动作短语 → 契约动作（2026-12-13 v4 口径）：
+ * - 「换」系 → switch_in；
+ * - 技能目录命中（精确名 → 去声调拼音唯一命中，见 gamescriptSkillMatch）→ skill 协议 id
+ *   （同名的双 id 优先取队伍已携带者）；
+ * - 其余 → item 自由名（**未识别**；是否共鸣魔法由上层按种子清单判定，界面不冒充）。
+ */
 export function actionHintToAction(
   hint: string,
-  skillNameById: Map<string, number>,
+  skillIndex: SkillNameIndex,
+  preferredRefs?: ReadonlySet<number>,
 ): GamescriptStepJson['actions'][number] | null {
   const t = hint.trim();
   if (!t) return null;
   if (/换入|换上|上场/.test(t)) return { type: 'switch_in' };
-  const skillId = skillNameById.get(t);
-  if (skillId != null && skillId >= 7_000_000 && skillId < 7_999_000) return { type: 'skill', ref: skillId };
+  const hit = resolveSkillHint(t, skillIndex, preferredRefs);
+  if (hit) return { type: 'skill', ref: hit.ref };
   return { type: 'item', ref: t };
 }
 
@@ -215,15 +233,18 @@ export interface DraftToStepsResult {
  * 草稿 → 契约 steps：
  * - 成员提示 → 归一层（队内锚定/精确/拼音/别名）→ 正式名 → **队内槽位反查**得
  *   {family_id, form_id}；对不上队内 = member null + 记录原文（上层出指认引导，不丢步）；
- * - 动作短语 → 技能目录命中 = skill 协议 id / 「换」系 = switch_in / 其余 = item 自由名；
+ * - 动作短语 → 技能归一层（精确/拼音）命中 = skill 协议 id；「换」系 = switch_in；
+ *   其余 = item 自由名（上层再按共鸣魔法清单区分「共鸣魔法/未识别」，界面不冒充）；
  * - 步名（goal）保留 LLM 原文（自由输入口径；不在词表读取态 goal_unknown 降级，已兼容）。
  */
 export function draftToSteps(
   draft: { steps: Array<{ name: string; pet: string | null; actions: string[]; note?: string | null }> },
   ctx: {
     normalizeCtx: NormalizeCtx;
-    /** 技能名 → 协议 id（loadSkillCatalog 派生）。 */
-    skillNameById: Map<string, number>;
+    /** 技能名索引（loadSkillCatalog 派生；精确 → 去声调拼音，见 gamescriptSkillMatch）。 */
+    skillIndex: SkillNameIndex;
+    /** 队伍已携带技能 ref（同名双 id 优先集；缺省按 ref 最小确定性取值）。 */
+    carriedSkillRefs?: ReadonlySet<number>;
     /** 队内可指派成员：正式名/显示名 → {family_id, form_id}（由 team.slots 派生）。 */
     memberByName: Map<string, { family_id: number; form_id?: number }>;
   },
@@ -242,11 +263,52 @@ export function draftToSteps(
       }
     }
     const actions = s.actions
-      .map((a) => actionHintToAction(a, ctx.skillNameById))
+      .map((a) => actionHintToAction(a, ctx.skillIndex, ctx.carriedSkillRefs))
       .filter((a): a is NonNullable<ReturnType<typeof actionHintToAction>> => a !== null)
       .slice(0, 8);
     const note = typeof s.note === 'string' && s.note !== '' ? s.note : null;
     return { goal: s.name, member, actions, note };
   });
   return { steps, unresolvedMembers };
+}
+
+/**
+ * ADR-475 D1：把已确认的 steps 投影成**结构化描述文本**（纯函数）。
+ *
+ * 2026-12-13 用户实走反馈：「步骤都生成了，原文还是那个鬼样子」——旧实现只把原文里的
+ * 精灵名做同音替换（`rewriteDescription`），ASR 噪声与口语叙述原样保留，且 LLM 若把名字
+ * 直接写成正式名（pets 列表里没有原文写法）就一个替换都发生不了。改为**从 steps 反向生成**
+ * 描述：成员表 + 编号打法，正式名、动作、要点全部与卡片同源（不依赖原文能否匹配）。
+ *
+ * 格式（固定四行内可读，供人看也供 AI 当队伍上下文）：
+ * ```
+ * 【阵容】怖哭菇、音速犬
+ * 【打法】
+ * 1. 开局压能（怖哭菇）：愿力强化 → 冬至
+ *    要点：先压能量再上冬至
+ * ```
+ * 返回空串 = 不替换（steps 为空，调用方保持原描述不动）。
+ */
+export function buildStructuredDescription(input: {
+  /** 队伍六槽成员名（按槽位顺序；随机槽/空槽已由调用方过滤）。 */
+  teamMemberNames: readonly string[];
+  steps: readonly GamescriptStepJson[];
+  /** 成员身份 → 队内显示名（查不到返回 null，不伪造）。 */
+  memberNameOf: (member: GamescriptMemberJson | null) => string | null;
+  /** 动作 → 展示名（skill=正式技能名 / item=原文 / switch_in=「换入」）。 */
+  actionLabelOf: (action: GamescriptActionJson) => string;
+}): string {
+  if (input.steps.length === 0) return '';
+  const lines: string[] = [];
+  const members = input.teamMemberNames.filter((n) => n.trim() !== '');
+  if (members.length > 0) lines.push(`【阵容】${members.join('、')}`, '');
+  lines.push('【打法】');
+  input.steps.forEach((step, i) => {
+    const memberName = input.memberNameOf(step.member);
+    const head = `${i + 1}. ${step.goal.trim() || `第 ${i + 1} 步`}${memberName ? `（${memberName}）` : ''}`;
+    const labels = step.actions.map(input.actionLabelOf).filter((x) => x.trim() !== '');
+    lines.push(labels.length > 0 ? `${head}：${labels.join(' → ')}` : head);
+    if (step.note && step.note.trim() !== '') lines.push(`   要点：${step.note.trim()}`);
+  });
+  return lines.join('\n');
 }
