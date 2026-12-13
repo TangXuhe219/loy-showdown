@@ -398,6 +398,39 @@ pub fn state_fingerprint(state: &BattleState) -> String {
     fingerprint_of_fields(&state_fingerprint_fields(state))
 }
 
+/// 决策窗口的身份层指纹投影——**从 [`state_fingerprint_fields`] 过滤**得到（不另起字段枚举，
+/// 单一投影源，L1-016）。
+///
+/// 身份层 = 决策窗口的身份：谁在场（`current_idx`）/ 谁还活着（`lives`）/ 出场的哪只
+/// （`pet` 名 + 实例 id）/ 谁阵亡（`fainted`）。hp / energy / 技能冷却属**修订层**——
+/// 它们变化只代表同一决策窗口内的数值校正，不构成「另一个决策点」。
+///
+/// 背景（issue #187，2026-12-13 实机定因）：决策点身份此前 = `(turn, 全状态指纹)`，
+/// 协议收束回灌滞后会把 hp/energy 覆写回旧值，指纹按 A→B→A 抖动，搜索与 LLM 建议被
+/// 整轮推倒重来（17/18 个决策点被顶）。身份层拆出来后，消费方只在身份层变化时才丢弃建议。
+pub fn identity_fingerprint_fields(state: &BattleState) -> Vec<FingerprintField> {
+    state_fingerprint_fields(state)
+        .into_iter()
+        // 白名单过滤：新增投影字段必须在此显式归类（默认不进身份层），
+        // 避免「投影面加了字段 ⇒ 身份层被动扩大」的隐性行为漂移。
+        .filter(|f| {
+            f.key.ends_with(".current_idx")
+                || f.key.ends_with(".lives")
+                || f.key.ends_with(".pet")
+                || f.key.ends_with(".fainted")
+        })
+        .collect()
+}
+
+/// 决策窗口身份层指纹（FNV-1a 64，十六进制 16 位）。
+///
+/// 输入 = [`identity_fingerprint_fields`] 各项 `value` 按序拼接；与
+/// [`state_fingerprint`] 同算法、同投影源（本函数只保留身份层字段）。hp / energy / 冷却
+/// 的校正**不改变**本值——消费方据此判定建议是否属于当前决策窗口（issue #187）。
+pub fn identity_fingerprint(state: &BattleState) -> String {
+    fingerprint_of_fields(&identity_fingerprint_fields(state))
+}
+
 /// 对一份指纹投影求哈希，算法与 [`state_fingerprint`] 相同。
 /// 单独提供是为了让「调用方留存的上一份投影」也能复算出哈希，不必让调用方自己传。
 pub fn fingerprint_of_fields(fields: &[FingerprintField]) -> String {
@@ -798,6 +831,107 @@ mod tests {
             "HP 变化必须改变指纹"
         );
         assert_eq!(state_fingerprint(&s1).len(), 16, "16 位十六进制");
+    }
+
+    /// issue #187（ADR-474 批次 2）：身份层指纹对**修订层**（hp / energy / 冷却）不敏感，
+    /// 对**身份层**（current_idx / lives / 出场宠 / fainted）敏感。
+    /// 2026-12-13 实机定因：收束回灌滞后覆写 hp/energy ⇒ 全指纹 A→B→A ⇒ 决策点被顶。
+    #[test]
+    fn identity_fingerprint_ignores_revision_layer_and_tracks_identity() {
+        let base = state();
+
+        // ① 修订层：hp / energy / 新增冷却项 —— 身份层不变，全指纹变。
+        let mut revised = state();
+        revised.sides[0].pets[0].current_hp -= 1;
+        revised.sides[0].pets[0].energy -= 1;
+        revised.sides[1].pets[0]
+            .skill_cooldowns
+            .insert("1".to_string(), 2);
+        assert_eq!(
+            identity_fingerprint(&base),
+            identity_fingerprint(&revised),
+            "hp/energy/冷却校正不得改变身份层指纹"
+        );
+        assert_ne!(
+            state_fingerprint(&base),
+            state_fingerprint(&revised),
+            "全状态指纹仍须对修订层敏感（训练样本锚不回退）"
+        );
+
+        // ② 身份层：换出战位 / 扣命 / 阵亡 / 换宠（名 + 实例 id）—— 身份层必须变。
+        let mut switched = state();
+        switched.sides[0].current_idx = 1;
+        assert_ne!(identity_fingerprint(&base), identity_fingerprint(&switched));
+
+        let mut lost_life = state();
+        lost_life.sides[1].lives -= 1;
+        assert_ne!(identity_fingerprint(&base), identity_fingerprint(&lost_life));
+
+        let mut fainted = state();
+        fainted.sides[0].pets[2].fainted = true;
+        assert_ne!(identity_fingerprint(&base), identity_fingerprint(&fainted));
+
+        let mut renamed = state();
+        renamed.sides[0].pets[0].spec.name = "甲改".to_string();
+        assert_ne!(identity_fingerprint(&base), identity_fingerprint(&renamed));
+
+        // 实例 id 变化同样属换了个体（同名不同实例不得同身份）。
+        let mut swapped_instance = state();
+        swapped_instance.sides[0].pets[0].instance_id =
+            swapped_instance.sides[0].pets[0].instance_id.wrapping_add(1);
+        assert_ne!(
+            identity_fingerprint(&base),
+            identity_fingerprint(&swapped_instance)
+        );
+
+        assert_eq!(identity_fingerprint(&base).len(), 16, "16 位十六进制");
+    }
+
+    /// issue #187：身份层字段集 = 全投影字段集 − hp / energy / 冷却三类
+    /// （单一投影源过滤，禁止第二套字段枚举）。
+    #[test]
+    fn identity_fingerprint_fields_are_full_projection_minus_revision_layer() {
+        let mut s = state();
+        s.sides[0].pets[0]
+            .skill_cooldowns
+            .insert("1".to_string(), 2);
+        let full = state_fingerprint_fields(&s);
+        let identity = identity_fingerprint_fields(&s);
+
+        let mut expected: Vec<String> = full
+            .iter()
+            .filter(|f| {
+                !(f.key.ends_with(".hp")
+                    || f.key.ends_with(".energy")
+                    || f.key.contains(".cd."))
+            })
+            .map(|f| f.key.clone())
+            .collect();
+        let mut actual: Vec<String> = identity.iter().map(|f| f.key.clone()).collect();
+        expected.sort();
+        actual.sort();
+        assert_eq!(actual, expected, "身份层键集必须 = 全投影键集减修订层");
+
+        // 逐类确认：hp / energy / cd 全部被剔除，身份四类全部保留。
+        assert!(identity.iter().all(|f| !f.key.ends_with(".hp")
+            && !f.key.ends_with(".energy")
+            && !f.key.contains(".cd.")));
+        for key in [
+            "s0.current_idx",
+            "s0.lives",
+            "s0.p0.pet",
+            "s0.p0.fainted",
+        ] {
+            assert!(
+                identity.iter().any(|f| f.key == key),
+                "身份层必须保留 {key}"
+            );
+        }
+        // 身份指纹 = 自身投影算出的哈希（与过滤结果同源）。
+        assert_eq!(
+            identity_fingerprint(&s),
+            fingerprint_of_fields(&identity_fingerprint_fields(&s))
+        );
     }
 
     /// ADR-474 D8：拆分前的指纹实现，**原样保留**在这里当对照——指纹是对齐训练样本的锚，
