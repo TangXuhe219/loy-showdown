@@ -198,33 +198,45 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
     descriptionBody: string,
   ): Promise<{ raw: string; truncated: boolean }> => {
     if (!profile) throw new Error(t('team_edit_gamescript_gen_no_profile'));
-    const ctrl = new AbortController();
-    let raw = '';
     // 文案本体走 context 块（服务端 question 上限 1000 字符=413 闸；context 60K）。
     const { text: clamped, truncated } = clampDescription(descriptionBody);
-    await askAssistant(
-      {
-        modelProfileId: profile.id,
-        question,
-        style: 'fact',
-        ephemeral: true,
-        historyLimit: 0,
-        context: { kind: 'team_edit', blocks: [{ title: '对局解说文案', body: clamped }] },
-      },
-      {
-        onMeta: () => {},
-        onDelta: (chunk: string) => {
-          raw += chunk;
+    const call = async (): Promise<string> => {
+      const ctrl = new AbortController();
+      let raw = '';
+      await askAssistant(
+        {
+          modelProfileId: profile.id,
+          question,
+          style: 'fact',
+          ephemeral: true,
+          historyLimit: 0,
+          context: { kind: 'team_edit', blocks: [{ title: '对局解说文案', body: clamped }] },
         },
-        onThinking: () => {},
-        onDone: () => {},
-        onStreamError: (msg: string) => {
-          throw new Error(msg || 'AI 请求失败');
+        {
+          onMeta: () => {},
+          onDelta: (chunk: string) => {
+            raw += chunk;
+          },
+          onThinking: () => {},
+          onDone: () => {},
+          onStreamError: (msg: string) => {
+            throw new Error(msg || 'AI 请求失败');
+          },
         },
-      },
-      ctrl.signal,
-    );
-    return { raw, truncated };
+        ctrl.signal,
+      );
+      return raw;
+    };
+    // 上游中断（BYOK 端点侧瞬时断连常见）自动重试一次；400/401/413 等契约错误不重试。
+    try {
+      const raw = await call();
+      return { raw, truncated };
+    } catch (e) {
+      const status = e instanceof AiAssistantHttpError ? e.status : null;
+      if (status != null && status < 500) throw e;
+      const raw = await call();
+      return { raw, truncated };
+    }
   };
 
   /** 一段：实体分析 → 指认面板（模糊精灵列候选；队内锚定/拼音层先行）。 */
