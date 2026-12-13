@@ -8,7 +8,13 @@
 //!   （离散档位，不是连续 0..=iv_max）；性格用「中性 + 6×5 增减对」全集（中性是否合法
 //!   待确认，保守先收）。
 //! - 输出逐维 `[min,max]` + `assumptions` + `joint_consistent`；**禁止**把中点/单点当面板值。
-//! - 性格增/减跨维耦合 ⇒ 性格未知时逐维区间是**保守外包**，`joint_consistent=false`。
+//! - **任一维未知 ⇒ `joint_consistent=false`**：性格增/减跨维耦合，且个体有
+//!   「单只最多 3 维非零」规则（`stat_reverse` 已按用户口径落地）⇒ 逐维极值不可联合达成，
+//!   逐维区间只是保守外包。
+//!
+//! ## 与 `damage_reverse::stat_interval_from_damage` 的区别
+//! 本模块 = 「已知 base + 已知/未知 IV/性格 → 面板区间」；后者 = 「伤害观测 → 反解区间」。
+//! 两者都叫 interval 但方向相反，消费方勿混用。
 //!
 //! 合规：L1-018（公式只来自引擎）、L1-019（区间/未知维显式、不猜）。
 
@@ -160,16 +166,19 @@ fn nature_for_bucket(stat: StatType, bucket: i32) -> NatureModifier {
 /// 面板六维区间（ADR-478 I0）。
 ///
 /// - `ivs`/`nature` 都已知 ⇒ 区间退化为点值（与 [`calculate_pet_stats_at`] 逐位一致）。
-/// - 未知维按合法域逐维枚举；性格未知时 `joint_consistent=false`（保守外包）。
+/// - 任一维未知 ⇒ 逐维枚举，`joint_consistent=false`（保守外包）。
 ///
 /// **前置**：`known.cultivation` 必须合法（level 1..=60 / stage 0..=10 / growth 0..=50）；
-/// 本函数不做培养维枚举（I1）。
+/// 本函数不做培养维枚举（I1）。注意引擎 `validate_cultivation` 只机械校验 level≥1 与
+/// stage 0..=10，**不校验 level 上界与 growth**——调用方自负（`[TODO]` I1 补兜底）。
 pub fn stat_interval(base: PetBaseStats, known: KnownStats) -> StatInterval {
     let cultivation = known.cultivation;
     let mut assumptions = Vec::new();
     if known.ivs.is_none() {
         let domain = effective_iv_domain(cultivation.breakthrough_stage, i32::MAX);
         assumptions.push(format!("iv_unknown:effective_iv_domain={domain:?}"));
+        // 单只最多 3 维非零（stat_reverse 已落地）⇒ 逐维极值不可联合达成。
+        assumptions.push("iv_unknown:per_stat_independent(ignores_max3_nonzero)".to_string());
     }
     if known.nature.is_none() {
         assumptions.push("nature_unknown:neutral+6x5_pairs".to_string());
@@ -232,7 +241,8 @@ pub fn stat_interval(base: PetBaseStats, known: KnownStats) -> StatInterval {
     StatInterval {
         per_stat,
         assumptions,
-        joint_consistent: known.nature.is_some(),
+        // 只有「点值」才联合一致；任一维未知 ⇒ 逐维外包（IV max3 + 性格跨维）。
+        joint_consistent: known.ivs.is_some() && known.nature.is_some(),
     }
 }
 
@@ -259,7 +269,8 @@ mod tests {
 
     #[test]
     fn known_point_degenerates_to_point() {
-        let ivs = IndividualValues::new(60, 60, 60, 60, 60, 60);
+        // 合法联合态：3 维非零以内（单只最多 3 维非零）。
+        let ivs = IndividualValues::new(60, 42, 0, 0, 0, 0);
         let nature = NatureModifier::new(Some(StatType::Hp), Some(StatType::Attack));
         let p = point(&base(), &ivs, &nature);
         let interval = stat_interval(
@@ -279,7 +290,8 @@ mod tests {
 
     #[test]
     fn unknown_iv_covers_true_point() {
-        let true_ivs = IndividualValues::new(0, 42, 48, 54, 60, 60);
+        // 合法联合态：2 维非零；区间按逐维外包（忽略 max3），必须标 joint_consistent=false。
+        let true_ivs = IndividualValues::new(0, 42, 0, 54, 0, 0);
         let nature = NatureModifier::new(Some(StatType::Hp), Some(StatType::Attack));
         let p = point(&base(), &true_ivs, &nature);
         let interval = stat_interval(
@@ -291,7 +303,18 @@ mod tests {
             },
         );
         assert!(!interval.assumptions.is_empty());
-        assert!(interval.joint_consistent, "性格已知 ⇒ 逐维 IV 独立，联合一致");
+        assert!(
+            !interval.joint_consistent,
+            "IV 未知 ⇒ 单只最多 3 维非零，逐维极值不可联合达成"
+        );
+        assert!(
+            interval
+                .assumptions
+                .iter()
+                .any(|a| a.contains("max3_nonzero")),
+            "必须登记忽略 max3 约束: {:?}",
+            interval.assumptions
+        );
         for stat in STAT_ORDER {
             let truth = stat_value(&p, stat);
             let r = interval.get(stat);
@@ -301,7 +324,8 @@ mod tests {
 
     #[test]
     fn unknown_nature_covers_true_point_and_is_conservative() {
-        let ivs = IndividualValues::new(60, 42, 48, 54, 60, 48);
+        // 合法联合态：2 维非零。
+        let ivs = IndividualValues::new(60, 42, 0, 0, 0, 0);
         let nature = NatureModifier::new(Some(StatType::Speed), Some(StatType::Defense));
         let p = point(&base(), &ivs, &nature);
         let interval = stat_interval(
@@ -341,5 +365,13 @@ mod tests {
             let r = interval.get(stat);
             assert!(r.min <= truth && truth <= r.max, "{stat:?} {r:?} truth={truth}");
         }
+    }
+
+    #[test]
+    fn nature_domain_is_conservative() {
+        // 中性 + 6×5 增减对 = 31；某维可能档位 = {-10, 0, 20}。
+        assert_eq!(all_natures().len(), 31);
+        let buckets = nature_modifier_buckets(StatType::Speed);
+        assert_eq!(buckets, vec![-10, 0, 20]);
     }
 }
