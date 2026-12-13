@@ -7553,6 +7553,17 @@ function computeAdvice(): void {
         comparable &&
         (next.decisionTurn !== legalNow.turn ||
           next.decisionIdentityFingerprint !== legalIdentityNow);
+      // 与 adviceGuarded 的 bestIllegal 同口径（主键优先、展示名兜底）——审计孪生里的
+      // 闸因复算，保证 gate= 行与真实停发判定一致。
+      const legalIdsNow = new Set(legalNow.actions.map((a) => a.action_id));
+      const bestHereIllegal =
+        !mismatch &&
+        comparable &&
+        next.state === 'ok' &&
+        next.bestAction != null &&
+        next.bestAction !== '' &&
+        !legalIdsNow.has(next.bestActionId ?? ' ') &&
+        (next.bestActionId != null || !legalLabels.includes(next.bestAction));
       diagLog(
         'engine-audit',
         `turn=${snapAt.turn ?? '-'} fp=${legalNow.state_fingerprint ?? '-'} legalTurn=${legalNow.turn ?? '-'}` +
@@ -7567,6 +7578,9 @@ function computeAdvice(): void {
           ` decTurn=${next.decisionTurn ?? '-'} decIdFp=${next.decisionIdentityFingerprint ?? '-'} revFp=${next.decisionFingerprint ?? '-'}` +
           ` legalTurn=${legalNow.turn ?? '-'} legalIdFp=${legalIdentityNow ?? '-'} legalFp=${legalNow.state_fingerprint ?? '-'}` +
           ` stale=${!comparable ? 'unknown' : mismatch ? 'mismatch' : 'ok'}` +
+          // 定向复验 [low]：显示闸停发原因在此行机读留痕（adviceGuarded 的 mismatch /
+          // best_action_illegal / unknown 三态；ok = 不停发）——出问题可从本行直接回溯闸因。
+          ` gate=${!comparable ? 'unknown' : mismatch ? 'mismatch' : bestHereIllegal ? 'best_action_illegal' : 'ok'}` +
           ` seq=${decisionEventSeq} sinceOpenMs=${decisionPoint ? Math.max(0, Math.round(mirrorNowMs() - decisionPoint.openedAtMs)) : '-'} searchMs=${searchMs ?? '-'} sims=${sims ?? '-'} suff=${next.sufficiency ?? '-'} ready=${next.recommendationReady ? 1 : 0} status=${next.searchStatus} bestQ=${bestQ != null ? bestQ.toFixed(3) : '-'} bestVisits=${bestVisits ?? '-'}`,
       );
     } catch {
