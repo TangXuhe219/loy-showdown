@@ -16,7 +16,59 @@ import { normalizePetName, type NormalizeCtx } from './gamescriptNormalize';
 import type { GamescriptStepJson } from './teamGamescript';
 
 /** 抽取 prompt 版本（改动 prompt 文本必须 bump；消费端可回传版本号排查质量回归）。 */
-export const EXTRACTION_PROMPT_VERSION = 'v1';
+export const EXTRACTION_PROMPT_VERSION = 'v2';
+
+/**
+ * 一阶段问题（智能重排·实体分析，用户 2026-12-13 定义流程）：只抽**描述里涉及的精灵名原文写法**
+ * （保留错别字），归一与指认交给上层——LLM 不判断「对不对」，只列「有哪些」。
+ */
+export function buildEntityAnalysisQuestion(description: string): string {
+  return [
+    '下面是一段洛克王国对局解说的文字。请列出文中提到的所有精灵名（只列精灵名，不要技能名、道具名、人名）。',
+    '要求：保留原文写法（包括错别字/同音字），按文中出现顺序，去重；不要纠正、不要脑补。',
+    '只输出 JSON：{"pets":["…","…"]}',
+    '',
+    '文案：',
+    description,
+  ].join('\n');
+}
+
+/** 一阶段输出解析：{"pets":[...]} 容忍解析（复用围栏剥离口径）；失败 = null。 */
+export function parseEntityList(raw: string): string[] | null {
+  if (!raw) return null;
+  let text = raw.trim();
+  const fence = text.match(/```(?:json)?\s*([\s\S]*?)```/);
+  if (fence) text = fence[1].trim();
+  const start = text.indexOf('{');
+  const end = text.lastIndexOf('}');
+  if (start < 0 || end <= start) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text.slice(start, end + 1));
+  } catch {
+    return null;
+  }
+  const o = parsed as Record<string, unknown>;
+  if (!Array.isArray(o.pets)) return null;
+  const pets = (o.pets as unknown[]).filter((x): x is string => typeof x === 'string' && x.trim() !== '');
+  return pets;
+}
+
+/**
+ * 二阶段输入改写：按用户指认（原文写法 → 正式名）改写描述副本（最长优先替换，防子串先吞）。
+ * 纯函数；**只改写副本**，用户描述原文永不被改写（ADR-471 D5）。
+ */
+export function rewriteDescription(
+  description: string,
+  pins: ReadonlyMap<string, string>,
+): string {
+  let out = description;
+  const entries = [...pins.entries()].sort((a, b) => b[0].length - a[0].length);
+  for (const [raw, formal] of entries) {
+    if (raw && formal && raw !== formal) out = out.split(raw).join(formal);
+  }
+  return out;
+}
 
 /**
  * 组装抽取问题（发给 BYOK LLM 的 question）。

@@ -6165,12 +6165,18 @@
   "team_edit_gamescript_item_input_placeholder": "Item name",
   "team_edit_gamescript_item_confirm": "Add",
   "team_edit_gamescript_action_add_item": "+ Item",
-  "team_edit_gamescript_generate": "Draft from description",
+  "team_edit_gamescript_generate": "Smart reorder description",
   "team_edit_gamescript_generating": "Reading the play from description…",
-  "team_edit_gamescript_gen_title": "Paste play-by-play text into the description above, then auto-draft steps (AI-generated, confirm before save)",
+  "team_edit_gamescript_gen_title": "Analyze pets mentioned in the description (pin ambiguous ones first), then rewrite and draft steps",
   "team_edit_gamescript_gen_no_desc": "Write or paste the play text into the description above first",
   "team_edit_gamescript_gen_no_profile": "Configure a model profile (BYOK) on the AI Assistant page first",
   "team_edit_gamescript_gen_fail": "Generation failed",
   "team_edit_gamescript_gen_empty": "Could not parse steps from the description; try writing the play more explicitly",
-  "team_edit_gamescript_gen_unresolved": "These names did not match pets in your team (kept as-is; adjust in steps): {{names}}"
+  "team_edit_gamescript_gen_unresolved": "These names did not match pets in your team (kept as-is; adjust in steps): {{names}}",
+  "team_edit_gamescript_entity_title": "Confirm who these pets are (pick the right one; or keep as written)",
+  "team_edit_gamescript_entity_label": "Pin pet",
+  "team_edit_gamescript_entity_keep": "Keep as written",
+  "team_edit_gamescript_entity_unknown": "No close match (keep as written)",
+  "team_edit_gamescript_entity_confirm": "Confirm & draft steps",
+  "team_edit_gamescript_gen_done": "Draft ready — review each step, then save."
 }

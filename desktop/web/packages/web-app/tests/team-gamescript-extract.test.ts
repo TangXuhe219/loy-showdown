@@ -10,9 +10,12 @@ import assert from 'node:assert/strict';
 
 import {
   actionHintToAction,
+  buildEntityAnalysisQuestion,
   buildExtractionQuestion,
   draftToSteps,
+  parseEntityList,
   parseExtractionDraft,
+  rewriteDescription,
 } from '../src/data/gamescriptExtract.ts';
 
 test('prompt：包含描述原文与 JSON 输出约定（不做归一——职责分离）', () => {
@@ -20,6 +23,31 @@ test('prompt：包含描述原文与 JSON 输出约定（不做归一——职�
   assert.ok(q.includes('开局首领化，然后换输出推队'));
   assert.ok(q.includes('"pets"') && q.includes('"steps"'));
   assert.ok(!q.includes('setup_weather'), 'prompt 不应包含词表 id（归一是下游职责）');
+});
+
+test('一段 prompt：只抽精灵名原文写法（保留错别字不纠正）', () => {
+  const q = buildEntityAnalysisQuestion('布咕咕白嫖印记，狗子双换');
+  assert.ok(q.includes('布咕咕白嫖印记，狗子双换'));
+  assert.ok(q.includes('不要纠正'), '明确要求保留原文写法（指认在归一层做）');
+});
+
+test('一段解析：parseEntityList 容忍围栏并去噪', () => {
+  const raw = '```json\n{"pets":["布咕咕","狗子","布咕咕"]}\n```';
+  assert.deepEqual(parseEntityList(raw), ['布咕咕', '狗子', '布咕咕']);
+  assert.equal(parseEntityList('{"steps":[]}'), null);
+  assert.equal(parseEntityList(''), null);
+});
+
+test('改写：指认表按最长优先替换描述副本（原文参数不被修改）', () => {
+  const desc = '布咕咕白嫖印记，狗子双换逼出菲菲奥';
+  const pins = new Map([
+    ['布咕咕', '怖哭菇'],
+    ['狗子', '音速犬'],
+    ['菲菲奥', '飞飞钥'],
+  ]);
+  const out = rewriteDescription(desc, pins);
+  assert.equal(out, '怖哭菇白嫖印记，音速犬双换逼出飞飞钥');
+  assert.equal(desc, '布咕咕白嫖印记，狗子双换逼出菲菲奥', '原描述参数不得被修改');
 });
 
 test('解析：剥 ``` 围栏 + 取 JSON 对象（LLM 常见输出形态）', () => {
