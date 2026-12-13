@@ -1,15 +1,22 @@
 /**
- * issue #187（2026-12-13）· 「收束回灌让路 + livedMs 混钟修」守卫。
+ * issue #187（2026-12-13）· 「收束回灌让路 + livedMs 混钟修」守卫（复核后改口径）。
  *
  * 背景（实机定因）：收束驱动 `stepEngineBoth` 结算出本回合 hp/energy 后，尾部
  * `flushEngineTruthNow(true)` 把**滞后一拍的协议真值行**整批写回 ⇒ 引擎状态回退 ⇒
  * 指纹 A→B→A ⇒ 军师搜索反复被顶（实机 18 决策点 17 个 superseded）。
  *
- * 本文件守三件事（一被后续重构改回去，抖动会静默复发）：
- * 1. 收束 step 后的强制回灌只灌结构字段（`flushEngineTruthNow(true, true)`），其余 force
- *    回灌点（幂等闸 / 回合错位重注入 / 占位覆写校准 / 准心）保持全量；
- * 2. `buildTruthRow` 的 structural 分支不产出 `hp` / `hpMax` / `energy` 三键（行为单测）；
- * 3. 决策点寿命用墙钟 `Date.now()`（与 tracker 的 `nowMs` 同钟），不混 `performance.now` 尺度。
+ * ★ 跨厂商复核裁定（2026-12-13 晚）：structural-only 接线会**破坏 F-136 引擎侧保护**
+ * （假杀宠 un-faint 后 hp=0，`is_alive = hp>0 && !fainted` 仍死；载荷不变期全量注入被
+ * sig 去重跳过 ⇒ 滞留窗口回归）⇒ 调用点**保持全量**；指纹回跳的根治改由决策点身份层
+ * `identity_fingerprint` 承担（hp 校正 = 修订，不重置搜索）。structural 机制（载荷开关 +
+ * `buildTruthRow` 行构造 + sig 不更新）落库备用，待「death_round 感知恢复」落地后启用。
+ *
+ * 本文件守四件事：
+ * 1. 收束 step 后的强制回灌保持全量，且复核裁定注释在位（防无脑改回 structural）；
+ * 2. structural 调用形态全局为零（机制未接线）；
+ * 3. `buildTruthRow` 的 structural 分支不产出 `hp` / `hpMax` / `energy` 三键 + 非 structural
+ *    逐字段等价（行为单测，机制启用时即生效）；
+ * 4. 决策点寿命用墙钟 `Date.now()`（与 tracker 的 `nowMs` 同钟），不混 `performance.now` 尺度。
  *
  * 为什么 protocolTruthFeed 走「源文本 + 提取纯函数求值」而非直接 import：该模块顶层有
  * 无扩展名相对导入（`./clusterSlotDecode` 等），plain `node --test` 的 TS 类型剥离不做
@@ -108,31 +115,35 @@ test('buildTruthRow：非 structural 行照旧带 hp/hpMax/energy（缺省 -1 / 
   assert.ok(!('energy' in missing), '未观测能量不带键');
 });
 
-test('收束驱动 step 后的强制回灌 = flushEngineTruthNow(true, true)', () => {
+test('收束驱动 step 后的强制回灌保持全量 + 复核裁定注释在位（F-136 保护不回退）', () => {
   const body = bodyOf(poller, 'driveEngineFromClosedRound');
-  const target = body.indexOf('flushEngineTruthNow(true, true);');
-  assert.ok(target >= 0, 'driveEngineFromClosedRound 尾部必须是结构性强制回灌');
+  // 函数体内有多处全量回灌（幂等闸在前）：尾部那处 = 最后一次出现。
+  const target = body.lastIndexOf('flushEngineTruthNow(true);');
+  assert.ok(target >= 0, 'driveEngineFromClosedRound 尾部的强制回灌必须是全量单参');
   const boundary = body.indexOf('logRoundBoundaryFingerprint(info.round);');
   const desync = body.indexOf('observeDesyncAtClose(info.round);');
   assert.ok(boundary >= 0 && boundary < target, '回灌必须在指纹对账之后');
   assert.ok(desync > target, '回灌必须在失同步对账之前（原点位不变）');
+  // 2026-12-13 复核裁定注释必须在位：谁删注释改回 structural，谁就得先解决
+  // F-136 引擎侧滞留（假杀宠 un-faint 后 hp=0 仍按死宠算）。
+  assert.match(
+    body,
+    /破坏 F-136 的引擎侧保护/,
+    '复核裁定注释（structural 破坏 F-136 ⇒ 保持全量，根治走身份层）必须在调用点在位',
+  );
+  assert.match(body, /identity_fingerprint/, '注释必须指向身份层根治路径');
 });
 
-test('其余 force 回灌点保持全量（不带第二参）', () => {
-  // 幂等闸 / 回合错位重注入 / 占位覆写校准 / 准心：四处仍为单参 force。
+test('structural 调用形态全局为零（机制落库备用，调用点不启用）', () => {
   assert.equal(
     (poller.match(/flushEngineTruthNow\(true\);/g) ?? []).length,
-    4,
-    '仅收束 step 后一处可带 second arg，其余四处必须保持全量',
+    5,
+    '五处 force 回灌全部单参全量（幂等闸 / 回合错位 / 占位覆写 / 准心 / 收束尾部）',
   );
   assert.equal(
     (poller.match(/flushEngineTruthNow\(true, true\);/g) ?? []).length,
-    1,
-    '结构性强制回灌全局只允许一处',
-  );
-  assert.match(
-    bodyOf(poller, 'driveEngineFromClosedRound'),
-    /flushEngineTruthNow\(true, true\);/,
+    0,
+    'structural 强制回灌不得接线——启用前须先落 death_round 感知恢复（见复核裁定注释）',
   );
   // 非 force 回灌点不受影响（参数形态不变）。
   assert.match(poller, /flushEngineTruthNow\(\);/);
