@@ -322,6 +322,8 @@ export class AdvisorLlmPipelineCore {
     superseded: 0,
     skipped: 0,
     failed: 0,
+    /** emitPendingAudit 的 best-effort 补行数（identity_unresolved；不占 points 计数）。 */
+    pending: 0,
     lifetimesMs: [] as number[],
     requestMs: [] as number[],
   };
@@ -1055,6 +1057,9 @@ export class AdvisorLlmPipelineCore {
       ]);
       this.deps.emitAudit(body);
     }
+    // 汇总口径（复核）：这些 best-effort 补行不经过 emitDecisionAudit，若不另计，
+    // `[llm-summary]` 的 points= 会小于日志里的决策行数——按 pending= 单独计数对账。
+    this.sessionStats.pending += seqs.length;
   }
 
   /** 记录一个「新 seq 但身份未解析」的挂起点（去重，保留最新载荷供 best-effort）。 */
@@ -1075,6 +1080,7 @@ export class AdvisorLlmPipelineCore {
       superseded: 0,
       skipped: 0,
       failed: 0,
+      pending: 0,
       lifetimesMs: [],
       requestMs: [],
     };
@@ -1095,6 +1101,7 @@ export class AdvisorLlmPipelineCore {
         ['superseded', stats.superseded],
         ['skipped', stats.skipped],
         ['failed', stats.failed],
+        ['pending', stats.pending > 0 ? stats.pending : null],
         ['med_life_ms', median(stats.lifetimesMs)],
         ['med_total_ms', median(stats.requestMs)],
       ])}`,

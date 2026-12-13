@@ -2695,6 +2695,11 @@ export interface StateProjectionView {
   turn: number | null;
   state_fingerprint: string;
   fields: FingerprintFieldView[];
+  /**
+   * 引擎投影 `fields` 里被门面丢弃的非 `{key,value}` 项数（L1-019：收窄必须可观测，
+   * 不能让「部分字段坏」静默变成「字段更少的正常投影」——被丢键的差异会显示成 ∅）。
+   */
+  droppedFields: number;
 }
 
 /**
@@ -2713,19 +2718,19 @@ export function battleStateProjection(): StateProjectionView | null {
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     if (!parsed || typeof parsed !== 'object') return null;
     if (typeof parsed.state_fingerprint !== 'string') return null;
-    const fields = Array.isArray(parsed.fields)
-      ? (parsed.fields as unknown[]).filter(
-          (f): f is FingerprintFieldView =>
-            !!f &&
-            typeof f === 'object' &&
-            typeof (f as { key?: unknown }).key === 'string' &&
-            typeof (f as { value?: unknown }).value === 'string',
-        )
-      : [];
+    const rawFields: unknown[] = Array.isArray(parsed.fields) ? (parsed.fields as unknown[]) : [];
+    const fields = rawFields.filter(
+      (f): f is FingerprintFieldView =>
+        !!f &&
+        typeof f === 'object' &&
+        typeof (f as { key?: unknown }).key === 'string' &&
+        typeof (f as { value?: unknown }).value === 'string',
+    );
     return {
       turn: typeof parsed.turn === 'number' ? parsed.turn : null,
       state_fingerprint: parsed.state_fingerprint,
       fields,
+      droppedFields: rawFields.length - fields.length,
     };
   } catch {
     return null;
@@ -2756,7 +2761,13 @@ export function battleFingerprintDiff(
     if (!fn) return null;
     const raw = fn(JSON.stringify(prevFields));
     if (!raw) return null;
-    return JSON.parse(raw) as FingerprintDiffView;
+    const parsed: unknown = JSON.parse(raw);
+    // 形状校验：引擎回 `"null"` / 非对象 ⇒ 显式 bad_response（导出在场但回包异常），
+    // 不与「导出缺席」（null）混同；`ok:true` 但 `changed` 不是数组 ⇒ 同样显式报形状。
+    if (!parsed || typeof parsed !== 'object') return { ok: false, error: 'bad_response' };
+    const v = parsed as FingerprintDiffView;
+    if (v.ok === true && !Array.isArray(v.changed)) return { ok: false, error: 'bad_changed_shape' };
+    return v;
   } catch {
     return null;
   }

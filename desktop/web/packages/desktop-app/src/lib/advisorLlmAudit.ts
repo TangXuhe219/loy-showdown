@@ -74,7 +74,9 @@ export function formatLlmAuditFields(fields: LlmAuditFields): string {
   const render = (value: string | number | null | undefined): string => {
     if (value === null || value === undefined) return '-';
     if (typeof value === 'number') return String(value);
-    return value.replace(/\s+/g, '_').slice(0, 80);
+    // Array.from 按码点切：slice(0,80) 按 UTF-16 码元会把增补平面字符（emoji/生僻字）
+    // 截成半个代理对，落盘变 U+FFFD。
+    return Array.from(value.replace(/\s+/g, '_')).slice(0, 80).join('');
   };
   return fields.map(([key, value]) => `${key}=${render(value)}`).join(' ');
 }

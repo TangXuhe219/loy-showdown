@@ -8,6 +8,13 @@
  *   快照采纳；mirror = 引擎 step / 回合推进后的快照镜像）。归因口径：记的是「发现变化的采样点」，
  *   不是「写入者」——不经过采样点的状态写入，会记到它之后的第一个采样点上。用来缩小
  *   「同一回合内指纹来回跳」的来源范围；采样点是否覆盖全部写入路径由调用方保证。
+ * - **投影域不变量（2026-12-13 复核裁决，改投影域必读）**：投影只覆盖
+ *   `current_idx / lives / 宠名#实例id / hp / energy / fainted / 冷却表`（引擎
+ *   `state_fingerprint_fields`，见指纹投影 PR）。因此信念观测（battleObserveEnemyEvent /
+ *   battleResetEnemyBeliefs——写在会话的 enemy_beliefs 独立账本）、毒层探针
+ *   （battlePoisonProbe——只读）、技能池回写（replaceRuntimeSkill——只写
+ *   spec.skills / carried_skills_override / skill_slot_order）都**不会**移动指纹、
+ *   无需采样点。往投影域里加任何新字段时，必须重新核对镜像侧的采样点清单。
  * - 引擎差异不可用（旧产物没有导出 / 报错）时也落一行并写明原因，不静默。
  * - 不做任何判定、不改任何状态：只负责把「变了什么」写出来。
  *
@@ -23,6 +30,11 @@ export interface FingerprintTraceProjection {
   turn: number | null;
   fingerprint: string;
   fields: FingerprintTraceField[];
+  /**
+   * 门面从引擎投影里丢弃的非 `{key,value}` 项数（>0 = 投影被收窄，差异行按收窄后的
+   * 投影计算，被丢键会显示成 ∅）——采样器对每个不同计数留一次痕（L1-019）。缺省 = 0。
+   */
+  droppedFields?: number;
 }
 
 export interface FingerprintTraceChange {
@@ -118,10 +130,19 @@ export function createFingerprintTrace(deps: FingerprintTraceDeps): {
   readonly last: FingerprintTraceProjection | null;
 } {
   let prev: FingerprintTraceProjection | null = null;
+  let lastDroppedWarned = -1;
   return {
     sample(source: string): FingerprintTraceSample {
       const cur = deps.readProjection();
       if (!cur) return { changed: false, line: null };
+      // 投影被门面收窄（引擎/门面版本不匹配等）必须留痕；同一计数只报一次，防刷屏。
+      const dropped = cur.droppedFields ?? 0;
+      if (dropped > 0 && dropped !== lastDroppedWarned) {
+        lastDroppedWarned = dropped;
+        deps.log(
+          `[指纹·diff] 投影含 ${dropped} 项非 {key,value} 形态的字段被门面丢弃——差异按收窄后的投影计算（被丢键会显示成 ∅）`,
+        );
+      }
       if (prev && prev.fingerprint === cur.fingerprint) return { changed: false, line: null };
       let line: string;
       if (!prev) {
@@ -148,6 +169,7 @@ export function createFingerprintTrace(deps: FingerprintTraceDeps): {
     },
     reset(): void {
       prev = null;
+      lastDroppedWarned = -1;
     },
     get last(): FingerprintTraceProjection | null {
       return prev;

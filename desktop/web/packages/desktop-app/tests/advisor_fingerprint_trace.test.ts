@@ -67,6 +67,24 @@ test('指纹没变 ⇒ 不落行、changed:false；投影不可用 ⇒ 什么都
   assert.equal(h2.trace.last, null);
 });
 
+test('投影被门面收窄（droppedFields>0）⇒ 每个不同计数留一次痕，同计数不重复', () => {
+  const h = makeTrace({
+    projection: { turn: 1, fingerprint: 'aaaa1111', fields: [field('s0.p0.hp', ',10/10')], droppedFields: 2 },
+  });
+  h.trace.sample('adopt'); // 首次观测 + 收窄警告
+  assert.equal(h.lines.filter((l) => l.includes('被门面丢弃')).length, 1, '收窄留一次痕');
+  h.trace.sample('mirror'); // 指纹没变
+  assert.equal(h.lines.filter((l) => l.includes('被门面丢弃')).length, 1, '同计数不重复');
+  h.setProjection({ turn: 1, fingerprint: 'bbbb2222', fields: [field('s0.p0.hp', ',9/10')], droppedFields: 3 });
+  h.trace.sample('mirror');
+  assert.equal(h.lines.filter((l) => l.includes('被门面丢弃')).length, 2, '计数变了再留一次');
+  assert.match(h.lines.find((l) => l.includes('3 项')) ?? '', /3 项/);
+  // reset 后重新武装。
+  h.trace.reset();
+  h.trace.sample('adopt');
+  assert.equal(h.lines.filter((l) => l.includes('被门面丢弃')).length, 3, 'reset 后同计数也会再报');
+});
+
 test('指纹变了且引擎给出差异 ⇒ 字段级行（键/读数可读化）', () => {
   const changes: FingerprintTraceChange[] = [
     { key: 's1.p0.hp', from: ',150/150', to: ',149/150' },

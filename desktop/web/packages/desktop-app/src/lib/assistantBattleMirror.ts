@@ -7195,7 +7195,9 @@ const decisionTracker = createDecisionPointTracker({
 const fingerprintTrace = createFingerprintTrace({
   readProjection: () => {
     const p = battleStateProjection();
-    return p ? { turn: p.turn, fingerprint: p.state_fingerprint, fields: p.fields } : null;
+    return p
+      ? { turn: p.turn, fingerprint: p.state_fingerprint, fields: p.fields, droppedFields: p.droppedFields }
+      : null;
   },
   diffAgainst: (prevFields) => battleFingerprintDiff(prevFields),
   log: (line) => diagLog('advice-audit', line),

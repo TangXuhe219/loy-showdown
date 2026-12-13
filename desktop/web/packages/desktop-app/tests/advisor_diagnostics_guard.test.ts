@@ -25,10 +25,11 @@ test('指纹差异：两处状态写入后各有一次采样，且触发源不�
 
 test('指纹差异：绕过快照采纳 / 镜像的直接写会话处也必须采样（否则差异归因到别的采样点）', () => {
   // 共鸣补注：`battleOverrideState('protocol', …)` 成功之后、函数返回之前。
-  const resonance = mirror.slice(
-    mirror.indexOf('export function applyProtocolResonanceToEngine('),
-    mirror.indexOf('/** 2026-10-14 item4'),
-  );
+  const resoStart = mirror.indexOf('export function applyProtocolResonanceToEngine(');
+  const resoEnd = mirror.indexOf('/** 2026-10-14 item4');
+  // 尾锚被删时 indexOf 得 -1，slice(start, -1) 会静默放宽到近全文——显式断言锚点有效。
+  assert.ok(resoStart > 0 && resoEnd > resoStart, '共鸣补注切片锚点失效（检查函数名或尾锚注释是否还在）');
+  const resonance = mirror.slice(resoStart, resoEnd);
   assert.ok(resonance.includes("battleOverrideState('protocol',"), '切片应覆盖共鸣补注的写入');
   assert.match(resonance, /fingerprintTrace\.sample\('resonance'\)/);
   // 人工修正写回：`battleOverrideState('config', …)` 成功分支内。
@@ -71,4 +72,8 @@ test('wasm 门面：两个只读导出都要有封装，且导出缺席时返回
   assert.match(core, /export function battleFingerprintDiff\(/);
   assert.match(core, /battle_state_projection_json\?: \(\) => string/);
   assert.match(core, /battle_fingerprint_diff_json\?: \(prevFieldsJson: string\) => string/);
+  // 收窄可观测（L1-019）：门面丢弃坏形态字段必须带计数，不能静默变成「字段更少的正常投影」。
+  assert.match(core, /droppedFields/);
+  assert.match(core, /bad_response/, '引擎回 null/非对象要与「导出缺席」区分');
+  assert.match(core, /bad_changed_shape/);
 });
