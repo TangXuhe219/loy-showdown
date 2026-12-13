@@ -353,8 +353,12 @@ fn main() {
     // confId → 属性（静态游戏数据；协议帧不带属性，缺了克制就恒中性）。
     let form_types = load_form_types(req["form_types_path"].as_str());
     // ADR-477 D3：种族值静态底座（pets.json forms[].base_stats）。只填 base_stats，
-    // 不填 stats（面板终值）、不计入 stats_injected；缺失如实留空。
+    // 不填 stats（面板终值）、不计入 stats_injected。**默认关闭**：`spec.base_stats`
+    // 会被驱动器/信念/等级重算消费（复核 W2），默认开启会改变既有回放行为；
+    // 显式 `static_base_stats=true` 才启用。`loaded=false` 可区分资产缺席（公开仓）。
+    let static_base_stats = req["static_base_stats"].as_bool().unwrap_or(false);
     let form_base_stats = load_form_base_stats(req["pets_path"].as_str());
+    let form_base_stats_loaded = !form_base_stats.is_empty();
 
     // ── 锚与播种材料（口径与 replay_facts_probe 一致：roster 实体锚 + 131a 增补） ──
     // 批 0 诊断开关（只影响输出体积，不影响语义）。
@@ -373,11 +377,13 @@ fn main() {
     // entity → 六维原始块（面板终值 + 种族值；dim 1..6，语义序在回填处按 HP 吻合判定）。
     let mut stats_by_entity: BTreeMap<u64, ([i32; 6], [i32; 6])> = BTreeMap::new();
     let mut stats_hp_mismatch: u64 = 0;
-    /// 维序已验证（种族值命中 HP-first）但面板 HP 与 roster hp_max 不一致的槽数。
+    // 维序已验证（种族值命中 HP-first）但面板 HP 与 roster hp_max 不一致的槽数。
     let mut stats_hp_total_mismatch: u64 = 0;
     // ADR-477 批 B 可观测面：0x1316 我方 f14 覆盖（6/6 是预期；缺失如实计数）。
+    // 只统计**首个**可用 0x1316 帧（与 lineup_names 同口径），避免重连/多帧把分母累加超 6。
     let mut lineup_my_with_f14: u64 = 0;
     let mut lineup_my_without_f14: u64 = 0;
+    let mut lineup_stats_counted = false;
     for frame in &frames {
         // ADR-477 批 B：0x1316 我方 6/6 带 f14（敌方结构性不带，缺失如实留空）。
         // 先于 0x131a 收集，roster 回填时六槽都能命中（此前只覆盖上过场的 189/618）。
@@ -386,13 +392,19 @@ fn main() {
             if !lu.applicable {
                 continue;
             }
-            for c in &lu.my {
-                my_entities.insert(c.entity_id);
-                if c.stats.is_some() {
-                    lineup_my_with_f14 += 1;
-                } else {
-                    lineup_my_without_f14 += 1;
+            if !lineup_stats_counted {
+                for c in &lu.my {
+                    if c.stats.is_some() {
+                        lineup_my_with_f14 += 1;
+                    } else {
+                        lineup_my_without_f14 += 1;
+                    }
                 }
+                lineup_stats_counted = true;
+            }
+            for c in &lu.my {
+                // 0x1316 my 块 = 阵容分组锚（与 lineup_names 同源）；entity_id 跨帧稳定。
+                my_entities.insert(c.entity_id);
             }
             for c in lu.my.iter().chain(lu.enemy.iter()) {
                 if let Some((panel, base)) = c.stats.as_deref().and_then(stats_block) {
@@ -559,7 +571,7 @@ fn main() {
             }
             // ADR-477 D3：base_stats 静态底座（pets.json 种族值）——只填 base，
             // 不填 stats（面板终值）、不计入 stats_injected；缺失如实留空。
-            if seed.base_stats.is_none() {
+            if static_base_stats && seed.base_stats.is_none() {
                 if let Some(base) = form_base_stats.get(&pet.conf_id) {
                     seed.base_stats = Some(*base);
                 }
@@ -1949,6 +1961,11 @@ fn main() {
     let my_base_slots = seeds[0].iter().filter(|s| s.base_stats.is_some()).count();
     let enemy_stats_slots = seeds[1].iter().filter(|s| s.stats.is_some()).count();
     let enemy_base_slots = seeds[1].iter().filter(|s| s.base_stats.is_some()).count();
+    // 复核 W6：f14 实体未命中任何 roster 槽 = 可观测暗角，如实计数（不静默闲置）。
+    let stats_entities_unmapped = stats_by_entity
+        .keys()
+        .filter(|entity| !entities.contains_key(*entity))
+        .count();
     let rate = |m: u64, t: u64| if t > 0 { Some((m as f64 / t as f64 * 10000.0).round() / 100.0) } else { None };
     let out = serde_json::json!({
         "schema": "engine_replay_probe/v1",
@@ -1965,8 +1982,11 @@ fn main() {
             "lineup_my_with_f14": lineup_my_with_f14,
             "lineup_my_without_f14": lineup_my_without_f14,
             "stats_entities": stats_by_entity.len(),
+            "stats_entities_unmapped": stats_entities_unmapped,
             "stats_hp_mismatch": stats_hp_mismatch,
             "stats_hp_total_mismatch": stats_hp_total_mismatch,
+            "static_base_stats_enabled": static_base_stats,
+            "form_base_stats_loaded": form_base_stats_loaded,
         },
         "initial_anchor": initial_anchor,
         "first_divergence": {
