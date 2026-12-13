@@ -13,7 +13,7 @@
  *
  * ✅ 符合 L1-003（仅渲染）、L1-007/008（令牌）、L2-011（复用 loadGoalVocab/loadSkillCatalog）。
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { borderRadius, colors, spacing, typography } from '@loyshowdown/shared-ui';
 import { selectActiveProfile, useAiAssistantStore } from '../../stores/aiAssistantStore';
 import { AiAssistantHttpError, askAssistant } from '../../api/aiAssistant';
@@ -38,11 +38,9 @@ import { loadSkillCatalog } from '../../data/skillCatalog';
 import { normalizePetName } from '../../data/gamescriptNormalize';
 import {
   applyPinsToSteps,
-  buildEntityAnalysisQuestion,
   buildExtractionQuestion,
   clampDescription,
   draftToSteps,
-  parseEntityList,
   parseExtractionDraft,
   rewriteDescription,
 } from '../../data/gamescriptExtract';
@@ -107,6 +105,7 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
   >([]);
   const [families, setFamilies] = useState<PetFamily[] | null>(null);
   const [entitySearchIdx, setEntitySearchIdx] = useState<number | null>(null); // 正在从图鉴搜索的行
+  const draftRef = useRef<{ steps: Array<{ name: string; pet: string | null; actions: string[]; note?: string | null }> } | null>(null);
 
   useEffect(() => {
     void loadGoalVocab().then(setVocab);
@@ -239,7 +238,9 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
     }
   };
 
-  /** 一段：实体分析 → 指认面板（模糊精灵列候选；队内锚定/拼音层先行）。 */
+  /** 一段（合并单调用版）：一次 LLM 调用出「精灵清单+步骤草稿」→ 指认面板。
+   *  2026-12-13 实走反馈：两段串行调用时间翻倍且上游断连面翻倍 ⇒ 合并回单次；
+   *  「改写原文」在确认后用本地替换完成（无第二次调用），指认语义不变。 */
   const startSmartReorder = async () => {
     if (generating) return;
     if (!team.description.trim()) {
@@ -253,16 +254,18 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
     setGenHint(null);
     setGenerating(true);
     try {
-      const { catalogNames } = await loadLlmCtx();
+      const catalogNames = (await loadPetCatalog()).map((f) => f.name);
       const teamNames = team.slots.flatMap((s) => (s.pet ? [s.pet.name] : []));
-      const { raw } = await askOnce(buildEntityAnalysisQuestion(), team.description);
-      const pets = parseEntityList(raw);
-      if (!pets || pets.length === 0) {
+      const { raw, truncated } = await askOnce(buildExtractionQuestion(), team.description);
+      const draft = parseExtractionDraft(raw);
+      if (!draft || draft.steps.length === 0) {
         setGenHint(t('team_edit_gamescript_gen_empty'));
         return;
       }
+      draftRef.current = draft;
+      if (truncated) setGenHint(t('team_edit_gamescript_gen_truncated'));
       setEntityList(
-        [...new Set(pets)].slice(0, 12).map((raw) => {
+        [...new Set(draft.pets)].slice(0, 12).map((raw) => {
           const r = normalizePetName(raw, { catalogNames, teamNames });
           return { raw, resolved: r.resolved, candidates: r.candidates ?? [], choice: r.resolved ?? '' };
         }),
@@ -277,20 +280,19 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
     }
   };
 
-  /** 二段：按指认改写原文 → 生成步骤草稿（追加合并，非破坏）。 */
+  /** 确认指认 → 本地完成「描述改写 + 指认回刷」落卡（无第二次 LLM 调用——时间减半）。 */
   const confirmEntitiesAndGenerate = async () => {
     const pins = new Map<string, string>();
     for (const e of entityList) {
       if (e.choice && e.choice !== e.raw) pins.set(e.raw, e.choice);
     }
-    setPhase('generating');
     setGenHint(null);
     setGenerating(true);
     try {
-      const { catalogNames, skillNameById } = await loadLlmCtx();
       const rewritten = rewriteDescription(team.description, pins);
       // 需求一：描述原文 → 结构化内容（正式名版）随确认落回描述区（用户 2026-12-13 明确要求）
       if (rewritten !== team.description) onDescriptionChange?.(rewritten);
+      const { catalogNames, skillNameById } = await loadLlmCtx();
       const teamNames = team.slots.flatMap((s) => (s.pet ? [s.pet.name] : []));
       const memberByName = new Map(
         team.slots
@@ -300,11 +302,10 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
             { family_id: s.pet!.familyId, ...(s.pet!.formId != null ? { form_id: s.pet!.formId! } : {}) },
           ]),
       );
-      const { raw, truncated } = await askOnce(buildExtractionQuestion(), rewritten);
-      const draft = parseExtractionDraft(raw);
+      const draft = draftRef.current;
       if (!draft) {
         setGenHint(t('team_edit_gamescript_gen_empty'));
-        setPhase('entities');
+        setPhase('idle');
         return;
       }
       const { steps: draftSteps, unresolvedMembers } = draftToSteps(draft, {
@@ -312,15 +313,12 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
         skillNameById,
         memberByName,
       });
-      // 生成 = **替换**现有步骤（2026-12-13 用户反馈：残留的预填步不该留着；
-      // 未保存前一切可重生成，安全）
       // 指认回刷双保险：步骤文本里仍残留的原文写法替换成正式名
       const pinned = applyPinsToSteps(draftSteps.slice(0, GAMESCRIPT_MAX_STEPS), pins);
       apply(pinned);
       const parts: string[] = [];
       if (rewritten !== team.description) parts.push(t('team_edit_gamescript_desc_rewritten'));
       if (unresolvedMembers.length > 0) parts.push(t('team_edit_gamescript_gen_unresolved', { names: unresolvedMembers.join('、') }));
-      if (truncated) parts.push(t('team_edit_gamescript_gen_truncated'));
       parts.push(t('team_edit_gamescript_gen_done'));
       setGenHint(parts.join(' '));
       setPhase('idle');
