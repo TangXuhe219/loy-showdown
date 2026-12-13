@@ -107,6 +107,14 @@ export interface AdvisorLlmDto {
   /** 本决策点是否已经有过请求（成功 / 失败 / 在飞都算；用于按钮禁用与「每点一次」）。 */
   hasRequest: boolean;
   updatedAt: number;
+  /** 本决策点当前/最近一次请求的发起时刻（Date.now() 毫秒；无请求 = null）。finish 后保留最近一次值。 */
+  requestStartedAtMs: number | null;
+  /** 上一个决策点的正文（空串 = 无上一条）。开新点时留存，对局/会话结束清空。 */
+  prevText: string;
+  /** 上一条是否未完成（被新决策点顶掉时正在流式 ⇒ true）。 */
+  prevTextPartial: boolean;
+  /** 上一条所属回合（旧点 identity.turn；无上一条 = null）。 */
+  prevTurn: number | null;
 }
 
 /** 一次引擎状态推送里与 LLM 管线相关的字段（由 runtime 从 DTO JSON 映射）。 */
@@ -339,6 +347,10 @@ export class AdvisorLlmPipelineCore {
   private pendingObservation: AdvisorLlmObservation | null = null;
   private phase: AdvisorLlmPhase = 'idle';
   private text = '';
+  /** 上一个决策点的正文留存（换点时把旧正文留作「上一回合」呈现；空串 = 无）。 */
+  private prevText = '';
+  private prevTextPartial = false;
+  private prevTurn: number | null = null;
   private notice: AdvisorLlmNotice | null = null;
   private requestToken = 0;
   private lastDtoSig = '';
@@ -598,6 +610,10 @@ export class AdvisorLlmPipelineCore {
       busy: this.phase === 'streaming',
       hasRequest: point ? point.requestState !== 'none' : false,
       updatedAt: this.deps.nowMs(),
+      requestStartedAtMs: point?.reqStartedAtMs ?? null,
+      prevText: this.prevText,
+      prevTextPartial: this.prevTextPartial,
+      prevTurn: this.prevTurn,
     };
   }
 
@@ -608,7 +624,23 @@ export class AdvisorLlmPipelineCore {
 
   // ── 内部 ────────────────────────────────────────────────────────────────
 
-  private openPoint(obs: AdvisorLlmObservation, identity: PointIdentity, known: boolean): void {
+  private openPoint(
+    obs: AdvisorLlmObservation,
+    identity: PointIdentity,
+    known: boolean,
+    /** 被本点顶掉的旧点回合（supersede 传入；首点 = null）。 */
+    supersededTurn: number | null = null,
+  ): void {
+    // 换点前留存旧正文（「上一回合」呈现）：旧正文非空才留，连续无正文的点不留旧值。
+    if (this.text) {
+      this.prevText = this.text;
+      this.prevTextPartial = this.phase === 'streaming';
+      this.prevTurn = supersededTurn;
+    } else {
+      this.prevText = '';
+      this.prevTextPartial = false;
+      this.prevTurn = null;
+    }
     this.pendingSeqs = [];
     this.pendingObservation = null;
     // 新会话 / 新决策点：重新武装收束回填（close 后管线复用）。
@@ -689,7 +721,8 @@ export class AdvisorLlmPipelineCore {
       // 旧点作废但本回合可能尚未收束：进 pending 等下一回合回填 user_actual。
       this.enqueuePreferencePair(old);
     }
-    this.openPoint(obs, identity, known);
+    // 旧正文与旧点回合一并在 openPoint 内留存（「上一回合」呈现；text 清空前）。
+    this.openPoint(obs, identity, known, old?.identity.turn ?? null);
   }
 
   // ── 偏好对（ADR-460 D6）────────────────────────────────────────────────
@@ -1104,6 +1137,10 @@ export class AdvisorLlmPipelineCore {
   private resetDto(): void {
     this.phase = 'idle';
     this.text = '';
+    // 对局 / 会话结束：不留「上一回合」旧正文（下次开点没人可对标）。
+    this.prevText = '';
+    this.prevTextPartial = false;
+    this.prevTurn = null;
     this.notice = null;
   }
 
@@ -1144,6 +1181,10 @@ export function buildAdvisorLlmFailureDto(
     busy: false,
     hasRequest: false,
     updatedAt: nowMs,
+    requestStartedAtMs: null,
+    prevText: '',
+    prevTextPartial: false,
+    prevTurn: null,
   };
 }
 

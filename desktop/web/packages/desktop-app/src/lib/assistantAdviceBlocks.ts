@@ -58,6 +58,11 @@ export interface OverlayAdvice {
   searchStatus: 'running' | 'finished';
   sufficiency: 'insufficient' | 'sufficient' | 'converged' | null;
   recommendationReady: boolean;
+  /**
+   * ADR-474 D2：载荷是否带 `recommendation_ready` 键（= 新载荷有就绪判定）。
+   * 旧载荷没有该键 ⇒ false：保持旧行为（未就绪也发布动作名），不做「永远推演中」误判。
+   */
+  readinessKnown: boolean;
   simulations: number | null;
   rootVisits: number | null;
   tieBreakApplied: boolean;
@@ -142,6 +147,7 @@ export function emptyAdvice(degraded = false): OverlayAdvice {
     searchStatus: 'finished',
     sufficiency: null,
     recommendationReady: false,
+    readinessKnown: false,
     simulations: null,
     rootVisits: null,
     tieBreakApplied: false,
@@ -215,6 +221,10 @@ export function mapSessionAdviceJson(raw: string | null | undefined): OverlayAdv
     my.sufficiency === 'converged'
       ? my.sufficiency
       : null;
+  // ADR-460 D4 / ADR-474 D2：`recommendation_ready` 是 Rust 的充分性判定，新载荷恒带该键；
+  // 旧载荷没有这项判定 ⇒ `readinessKnown=false`（保持旧行为，不误判「永远推演中」）。
+  const hasReadiness = typeof my.recommendation_ready === 'boolean';
+  out.readinessKnown = hasReadiness;
   out.recommendationReady = my.recommendation_ready === true;
   out.simulations =
     typeof my.simulations === 'number' && Number.isFinite(my.simulations)
@@ -320,8 +330,7 @@ export function mapSessionAdviceJson(raw: string | null | undefined): OverlayAdv
     }
   }
   // ADR-460 D4：`recommendation_ready` 是 Rust 的充分性判定，新载荷恒带该键；旧载荷没有
-  // 这项判定 ⇒ `winRateUncalibrated` 恒 false（保持旧行为）。
-  const hasReadiness = typeof my.recommendation_ready === 'boolean';
+  // 这项判定 ⇒ `winRateUncalibrated` 恒 false（保持旧行为）。readinessKnown 已在上方赋值。
   // 规则兜底不跑搜索：Rust 给的 `win_rate` 是占位值而非搜索结论 ⇒ 不可展示，不编百分比。
   if (hasReadiness && !out.recommendationReady) {
     out.myWinRate = null;
@@ -422,4 +431,19 @@ export function groupLegalActions<T extends LegalActionLike>(
   };
   for (const action of actions) buckets[legalActionStageOf(action.action_id)].push(action);
   return order.map((stage) => ({ stage, actions: buckets[stage] }));
+}
+
+/**
+ * 未就绪不发布动作名（ADR-474 D2）：新载荷判未就绪 ⇒ null（调用方显示推演中）；
+ * 旧载荷没有就绪键 ⇒ 保持旧行为（返回名字）。
+ *
+ * 推荐动作名 / 标签在未就绪时只是占位首选，随搜索推进会变——提前发布会被用户读成
+ * 「推荐乱跳」（issue #178 ③）。就绪与否由 Rust 判定结果（`recommendation_ready`）驱动，
+ * 本层只做分流，不自判。
+ */
+export function adviceBestActionName(
+  a: Pick<OverlayAdvice, 'readinessKnown' | 'recommendationReady' | 'bestAction' | 'bestActionLabel'>,
+): string | null {
+  if (a.readinessKnown && !a.recommendationReady) return null;
+  return a.bestActionLabel || a.bestAction || null;
 }
