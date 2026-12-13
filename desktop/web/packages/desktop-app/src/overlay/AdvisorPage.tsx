@@ -1,7 +1,12 @@
 // @theme-fixed: 浮窗 HUD 固定深色视觉语境（压在游戏画面上，独立于应用主题；ADR-274 §3.3 overlay 组）
 import React, { useState } from 'react';
+import i18n from 'i18next';
 import type { AdvisorActionRow, AdvisorPageModel } from './pageModel';
-import { adviceRateText, adviceSampleLabel } from '../lib/assistantAdviceBlocks';
+import {
+  adviceBestActionName,
+  adviceRateText,
+  adviceSampleLabel,
+} from '../lib/assistantAdviceBlocks';
 import './advisorPage.css';
 
 /**
@@ -45,11 +50,15 @@ export function AdvisorPage(props: AdvisorPageProps): React.ReactElement {
   // ADR-436 D4 / CORR-UI-039：前提 4 徽章已整体迁入「诊断」页，实战主画面不再挂出，
   // 聚焦「推荐主卡 + 左右双列 Top4 + 极简 1~2 行倾向」。
   const topAction = model.myActions[0];
+  // ADR-474 D2：未就绪 ⇒ 主卡不发布占位首选（myActions[0] 只是 Q 最高的行，随后会被
+  // 换掉 ⇒「推荐乱跳」最显眼的出口就在这）；胜率位同理不显示（结论句已带推演进度）。
   const heroHeadline = model.blocked
     ? model.blocked.conclusion
-    : topAction
-      ? `推荐：${topAction.label}`
-      : model.briefing.conclusion;
+    : model.actionPending
+      ? model.briefing.conclusion
+      : topAction
+        ? `推荐：${topAction.label}`
+        : model.briefing.conclusion;
   const maxRows = showAllActions ? 20 : 4;
   const hasMoreRows = model.myActions.length > 4 || model.enemyActions.length > 4;
 
@@ -59,7 +68,7 @@ export function AdvisorPage(props: AdvisorPageProps): React.ReactElement {
       <div className="ad-hero" data-testid="advisor_conclusion">
         <span className="ad-hero-act">{heroHeadline}</span>
         {/* ADR-460 D4：胜率位 = 推荐动作的可展示胜率；样本不足 / 后台推演中时如实显示进度，不显示占位百分比。 */}
-        {!model.blocked && topAction && model.rateText && (
+        {!model.blocked && !model.actionPending && topAction && model.rateText && (
           <span
             className={`ad-hero-rate${topAction.winRate == null ? ' dim' : ''}`}
             data-testid="advisor_hero_rate"
@@ -301,6 +310,8 @@ export function buildAdvisorPageModel(input: {
     searchStatus?: 'running' | 'finished';
     sufficiency?: 'insufficient' | 'sufficient' | 'converged' | null;
     recommendationReady?: boolean;
+    /** ADR-474 D2：载荷带 `recommendation_ready` 键（旧载荷缺省 = false，保持旧行为）。 */
+    readinessKnown?: boolean;
     simulations?: number | null;
     rootVisits?: number | null;
     tieBreakApplied?: boolean;
@@ -353,6 +364,16 @@ export function buildAdvisorPageModel(input: {
   blockedConclusion?: string | null;
 }): AdvisorPageModel {
   const a = input.advice;
+  // ADR-474 D2：未就绪不发布动作名。新载荷判未就绪 ⇒ null（显示推演中）；旧载荷
+  // 没有就绪键 ⇒ 保持旧行为（返回名字）。三处消费（结论句 / 置顶推荐行 / 回落单行）
+  // 统一走该分流，禁止各自再拼 `bestActionLabel || bestAction`。
+  const readyActionName = adviceBestActionName({
+    readinessKnown: a.readinessKnown === true,
+    recommendationReady: a.recommendationReady === true,
+    bestAction: a.bestAction,
+    bestActionLabel: a.bestActionLabel ?? '',
+  });
+  const actionPending = a.readinessKnown === true && readyActionName == null;
   /**
    * ★ 2026-12-02（用户「AI 还是不行」——面板只有空列，看不出为什么）：
    * `state=unavailable`（失同步停发 / 无合法动作 / 会话未就绪）时**不再伪造空标签行**
@@ -371,14 +392,14 @@ export function buildAdvisorPageModel(input: {
         visits: v.visits ?? undefined,
         estimated: false,
       }))
-    : !unavailable && a.bestAction
+    : !unavailable && readyActionName
       ? [
           {
             actionId:
               a.bestActionId ??
               a.actionIds?.[a.bestAction] ??
               `name:${a.bestAction}`,
-            label: a.bestActionLabel || a.bestAction,
+            label: readyActionName,
             winRate: a.myWinRate,
             deltaVsBaseline: a.myWinRateDelta ?? undefined,
             estimated: false,
@@ -388,9 +409,11 @@ export function buildAdvisorPageModel(input: {
   );
   // ADR-460 D4.3：平局裁决可能让「推荐动作」不是动作表第一行（最高 Q 是换人时改选同档
   // 非换人）。主卡标题取第一行，所以把推荐行置顶；其余行保持 Rust 给出的 Q 降序，不重排。
-  const recommendedIdx = a.bestActionId
-    ? mappedRows.findIndex((r) => r.actionId === a.bestActionId)
-    : -1;
+  // ADR-474 D2：未就绪（adviceBestActionName = null）按「无推荐」处理 = 与「无 bestActionId」同分支。
+  const recommendedIdx =
+    readyActionName && a.bestActionId
+      ? mappedRows.findIndex((r) => r.actionId === a.bestActionId)
+      : -1;
   const myRows: AdvisorActionRow[] =
     recommendedIdx > 0
       ? [mappedRows[recommendedIdx], ...mappedRows.filter((_, i) => i !== recommendedIdx)]
@@ -414,15 +437,18 @@ export function buildAdvisorPageModel(input: {
       // ★ ADR-459 D5：停发必须给**真实原因**（引擎载荷 summary 优先；其次按机读 reason
       // 映射；都缺才用等待类兜底）。旧实现恒写「会话未就绪或已终局」把五因压成一句。
       ? (a.summary || adviceUnavailableText(a))
-      : a.bestAction
-        ? `本回合：${a.bestActionLabel || a.bestAction}（胜率 ${rateText}${
-            a.myWinRateDelta != null
-              ? `，${a.myWinRateDelta >= 0 ? '+' : ''}${(a.myWinRateDelta * 100).toFixed(1)}pp`
-              : ''
-          }${a.myWinRate != null ? `，${adviceSampleLabel(a.sufficiency)}` : ''}${
-            a.tieBreakApplied ? `；${a.tieBreakNote || '平局改选非换人动作'}` : ''
-          }）`
-        : '暂无引擎建议（等待本回合搜索完成）';
+      : actionPending
+        // ADR-474 D2：未就绪不发布推荐动作名（那只是占位首选，随后会被换掉 ⇒「推荐乱跳」）。
+        ? i18n.t('win_overlay_advice_pending_conclusion', { sims: a.simulations ?? '-' })
+        : readyActionName
+          ? `本回合：${readyActionName}（胜率 ${rateText}${
+              a.myWinRateDelta != null
+                ? `，${a.myWinRateDelta >= 0 ? '+' : ''}${(a.myWinRateDelta * 100).toFixed(1)}pp`
+                : ''
+            }${a.myWinRate != null ? `，${adviceSampleLabel(a.sufficiency)}` : ''}${
+              a.tieBreakApplied ? `；${a.tieBreakNote || '平局改选非换人动作'}` : ''
+            }）`
+          : '暂无引擎建议（等待本回合搜索完成）';
 
   const tendencies: AdvisorPageModel['briefing']['enemyTendencies'] = [];
   // ADR-460 D4.3：平局改选生效时给一行说明（主卡动作 ≠ 价值表首行，不说明会被读成错位）。
@@ -454,6 +480,8 @@ export function buildAdvisorPageModel(input: {
     myActions: myRows,
     enemyActions: enemyRows,
     enemyEstimated: !e4,
+    // ADR-474 D2：未就绪标志透出（主卡标题 / 胜率位据此不发布占位首选）。
+    actionPending,
     briefing: {
       conclusion,
       enemyTendencies: tendencies.slice(0, 3),
@@ -462,7 +490,9 @@ export function buildAdvisorPageModel(input: {
     mode: 'command',
     explainAvailable: input.explainAvailable === true,
     // ADR-460 D4：主卡胜率位的文本（百分比 / 推演中（N 次） / —（样本不足 N 次））。
-    ...(a.state === 'ok' && a.bestAction ? { rateText } : {}),
+    // 挂载口径与其余三处消费一致（readyActionName 门；ADR-474 复核：旧 bestAction 门与
+    // 路由器口径分叉是低危不一致债，顺手统一）。
+    ...(a.state === 'ok' && readyActionName ? { rateText } : {}),
     ...(input.starterAnalysis !== undefined ? { starterAnalysis: input.starterAnalysis } : {}),
     // ★ ADR-423 D2：模式级停发——只留结论句，双列清空（我方/E4 敌方的胜率数字一律不渲染）。
     ...(input.blockedConclusion

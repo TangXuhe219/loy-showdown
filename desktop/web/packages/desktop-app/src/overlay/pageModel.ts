@@ -705,6 +705,12 @@ export interface AdvisorPageModel {
    * 缺省 = 无推荐（停发 / 尚未出建议）。
    */
   rateText?: string;
+  /**
+   * ADR-474 D2：建议未就绪（`recommendation_ready === false`，新载荷）——主卡标题与
+   * 胜率位都不发布占位首选（那只是按优先级兜底的行，随后会被换掉 ⇒「推荐乱跳」）；
+   * 结论句显示推演中文案。缺省 / false = 旧行为。
+   */
+  actionPending?: boolean;
 }
 
 // ── ADR-377 G27-6：技能格「号位板行 + 决策期愿力格」组合（纯函数，可单测） ──────────

@@ -78,7 +78,7 @@ import { weatherI18nKey } from '../lib/battleWeather';
 import type { StatusSettlementView } from '../lib/statusSettlement';
 // ADR-456 P0：技能附带异常层数（官方文案解析；P1 换引擎）
 import { parseSkillStatusDelta } from '../lib/skillStatusDelta';
-import { groupLegalActions } from '../lib/assistantAdviceBlocks';
+import { adviceBestActionName, groupLegalActions } from '../lib/assistantAdviceBlocks';
 import { buildMockBattleState, readHudPreviewVariant } from '../lib/hudPreviewFeed';
 import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
@@ -1560,7 +1560,7 @@ export interface BattleStateView {  turn: number | null;
     speedLine: Array<{ name: string; speed: number; isEnemy: boolean; speedMin?: number; speedMax?: number; speedSource?: 'exact' | 'dex' | 'belief' }>;
     bestPlay: string;
   };
-  advice: { thinking: boolean; summary: string; bestAction: string; myWinRate: number | null; myWinRateDelta: number | null; alternatives: Array<{ name: string; winRate: number | null }>; actionValues: Array<{ name: string; winRate: number | null; delta: number | null; actionId: string | null; visits: number | null; sufficiency: 'insufficient' | 'normal' | 'high_confidence' | null }>; longTermWinRate: number | null; state: 'ok' | 'unavailable'; enemyPrediction: string; tendency: string; risk: string; annotations: string[]; degraded: boolean; degradedReason: 'misalign' | 'skill_sync' | 'skill_uncalibrated' | null; unavailableReason: 'skill_face_uncalibrated' | 'engine_desync' | 'state_incomplete' | 'decision_point_mismatch' | 'decision_point_unknown' | 'capability_unsupported' | null; winRateUncalibrated: boolean; /** ADR-460 D4：Rust 判定结果映射（TS 不自判）。 */ bestActionId: string | null; bestActionLabel: string; searchStatus: 'running' | 'finished'; sufficiency: 'insufficient' | 'sufficient' | 'converged' | null; recommendationReady: boolean; simulations: number | null; rootVisits: number | null; tieBreakApplied: boolean; tieBreakNote: string | null; minVisitsForRate: number | null; sufficientSims: number | null; /** ADR-460 D7：本建议对应的决策点回合（审计用；缺省 = 未知）。 */ decisionTurn?: number | null; /** ADR-460 D1.5/D7：决策点事件序号（审计去重键）。 */ decisionSeq?: number };
+  advice: { thinking: boolean; summary: string; bestAction: string; myWinRate: number | null; myWinRateDelta: number | null; alternatives: Array<{ name: string; winRate: number | null }>; actionValues: Array<{ name: string; winRate: number | null; delta: number | null; actionId: string | null; visits: number | null; sufficiency: 'insufficient' | 'normal' | 'high_confidence' | null }>; longTermWinRate: number | null; state: 'ok' | 'unavailable'; enemyPrediction: string; tendency: string; risk: string; annotations: string[]; degraded: boolean; degradedReason: 'misalign' | 'skill_sync' | 'skill_uncalibrated' | null; unavailableReason: 'skill_face_uncalibrated' | 'engine_desync' | 'state_incomplete' | 'decision_point_mismatch' | 'decision_point_unknown' | 'capability_unsupported' | null; winRateUncalibrated: boolean; /** ADR-460 D4：Rust 判定结果映射（TS 不自判）。 */ bestActionId: string | null; bestActionLabel: string; searchStatus: 'running' | 'finished'; sufficiency: 'insufficient' | 'sufficient' | 'converged' | null; recommendationReady: boolean; /** ADR-474 D2：载荷带 `recommendation_ready` 键（旧载荷 false）。 */ readinessKnown: boolean; simulations: number | null; rootVisits: number | null; tieBreakApplied: boolean; tieBreakNote: string | null; minVisitsForRate: number | null; sufficientSims: number | null; /** ADR-460 D7：本建议对应的决策点回合（审计用；缺省 = 未知）。 */ decisionTurn?: number | null; /** ADR-460 D1.5/D7：决策点事件序号（审计去重键）。 */ decisionSeq?: number };
   /**
    * ★ ADR-423 D2：能力矩阵（模式 × 功能可用性 + **一句结论**）。
    *
@@ -2114,7 +2114,7 @@ function parseBattleState(json: string): BattleStateView {
   const fallback: BattleStateView = {
     turn: null, weather: 'none', phase: '', my: emptySide(), enemy: emptySide(),
     staticInfo: { buildInferences: [], speedLine: [], bestPlay: '' },
-    advice: { thinking: false, summary: '', bestAction: '', myWinRate: null, myWinRateDelta: null, alternatives: [], actionValues: [], bestActionId: null, bestActionLabel: '', searchStatus: 'finished', sufficiency: null, recommendationReady: false, simulations: null, rootVisits: null, tieBreakApplied: false, tieBreakNote: null, minVisitsForRate: null, sufficientSims: null, longTermWinRate: null, state: 'unavailable', enemyPrediction: '', tendency: '', risk: '', annotations: [], degraded: false, degradedReason: null, unavailableReason: null, winRateUncalibrated: false },
+    advice: { thinking: false, summary: '', bestAction: '', myWinRate: null, myWinRateDelta: null, alternatives: [], actionValues: [], bestActionId: null, bestActionLabel: '', searchStatus: 'finished', sufficiency: null, recommendationReady: false, readinessKnown: false, simulations: null, rootVisits: null, tieBreakApplied: false, tieBreakNote: null, minVisitsForRate: null, sufficientSims: null, longTermWinRate: null, state: 'unavailable', enemyPrediction: '', tendency: '', risk: '', annotations: [], degraded: false, degradedReason: null, unavailableReason: null, winRateUncalibrated: false },
     confirmAvailable: false, finished: false, winner: null,
     truth_used: false, display_source: 'vision', raw: json,
     turnEcho: null,
@@ -2470,6 +2470,8 @@ function parseBattleState(json: string): BattleStateView {
           ? ad.sufficiency
           : null,
       recommendationReady: ad.recommendationReady === true,
+      // ADR-474 D2：就绪判定是否可知（旧载荷无该键 ⇒ false，保持旧行为）。
+      readinessKnown: ad.readinessKnown === true,
       simulations:
         typeof ad.simulations === 'number' && Number.isFinite(ad.simulations)
           ? ad.simulations
@@ -4710,6 +4712,8 @@ function BattleCard(props: BattleCardProps) {
       uncalibrated={s.advice.degradedReason === 'skill_uncalibrated'}
     />
   );
+  // ADR-474 D2：未就绪不发布动作名（null = 推演中；旧载荷无就绪键 ⇒ 保持旧行为）。
+  const adviceReasonName = adviceBestActionName(s.advice);
   // ADR-206 D4/B5 + ADR-436 D4：军师页（顶置推荐主卡 + 双列 Top4 + LLM 二态）。
   // ADR-438 D2：付费闸 locked ⇒ 军师页位置渲染简洁占位（当前恒 free，零可见变化）。
   const advisorSection =
@@ -4734,9 +4738,7 @@ function BattleCard(props: BattleCardProps) {
           onModeChange={props.onAdvisorModeChange}
           analysis={{
             summary: s.advice.summary,
-            reason: s.advice.bestActionLabel || s.advice.bestAction
-              ? `推荐 ${s.advice.bestActionLabel || s.advice.bestAction}`
-              : '',
+            reason: adviceReasonName ? `推荐 ${adviceReasonName}` : '',
             annotations: s.advice.annotations ?? [],
           }}
         />

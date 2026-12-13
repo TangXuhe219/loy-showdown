@@ -49,6 +49,29 @@ function noticeText(notice: AdvisorLlmNotice | null, t: (key: string) => string)
   }
 }
 
+/** 上一条解读块（换点后保留旧正文；标签 + 正文，正文样式与当前正文一致）。 */
+function PrevExplainBlock(props: { text: string; partial: boolean }) {
+  const { t } = useTranslation();
+  return (
+    <div data-testid="overlay_llm_prev_explain">
+      <div style={{ fontSize: 'var(--ov-fs-meta)', color: TEXT_DIM, lineHeight: 1.4 }}>
+        {t('win_overlay_llm_explain_prev')}
+        {props.partial ? t('win_overlay_llm_explain_prev_partial') : ''}
+      </div>
+      <div
+        style={{
+          fontSize: 'var(--ov-fs-sub)',
+          color: 'var(--ov-ink)',
+          lineHeight: 1.5,
+          whiteSpace: 'pre-wrap',
+        }}
+      >
+        {props.text}
+      </div>
+    </div>
+  );
+}
+
 export default function AdvisorExplainSection() {
   const { t } = useTranslation();
   // 军师模式三档（用户 2026-09-29：设置页显式切换，浮窗联动）——canonical 键
@@ -89,6 +112,26 @@ export default function AdvisorExplainSection() {
       if (un) un();
     };
   }, []);
+  // 思考态（请求进行中、正文尚未到达）：用已流逝秒数给「正在发生」的可见证据
+  // （issue #178 ①：旧实现正文区整块空白、只靠按钮小字「讲解中…」）。
+  const requestStartedAtMs = dto?.requestStartedAtMs ?? null;
+  const showThinking =
+    dto?.phase === 'streaming' && !dto?.text && requestStartedAtMs != null;
+  const [thinkingElapsedSec, setThinkingElapsedSec] = useState(0);
+  useEffect(() => {
+    if (!showThinking || requestStartedAtMs == null) {
+      setThinkingElapsedSec(0);
+      return;
+    }
+    const update = () => {
+      setThinkingElapsedSec(
+        Math.max(0, Math.floor((Date.now() - requestStartedAtMs) / 1000)),
+      );
+    };
+    update();
+    const timer = window.setInterval(update, 1000);
+    return () => window.clearInterval(timer);
+  }, [showThinking, requestStartedAtMs]);
   // ADR-095：深度档校验裁定回推（主窗 wasm 校验后经本事件回推——浮窗只渲染文案）。
   const [deepNotice, setDeepNotice] = useState('');
   useEffect(() => {
@@ -260,6 +303,8 @@ export default function AdvisorExplainSection() {
   }
 
   const busy = dto.phase === 'streaming';
+  // 换点后旧正文不消失（issue #178 ②）：新正文到达即被上方正文块替换（两条件互斥）。
+  const showPrev = !dto.text && Boolean(dto.prevText);
   const notice = deepNotice || noticeText(dto.notice, t as (key: string) => string);
   const manualTrigger = () => {
     void emit(EV_OVERLAY_USER_ACTION, {
@@ -349,7 +394,15 @@ export default function AdvisorExplainSection() {
       {notice && (
         <div style={{ fontSize: 'var(--ov-fs-meta)', color: WARN, lineHeight: 1.45 }}>{notice}</div>
       )}
-      {dto.text && (
+      {showThinking ? (
+        // 请求进行中、正文尚未到达（issue #178 ①）：正文区给可见思考态 + 已流逝秒数。
+        <div
+          data-testid="overlay_llm_thinking"
+          style={{ fontSize: 'var(--ov-fs-sub)', color: TEXT_DIM, lineHeight: 1.5 }}
+        >
+          {t('win_overlay_llm_explain_thinking', { seconds: thinkingElapsedSec })}
+        </div>
+      ) : dto.text ? (
         <div
           style={{
             fontSize: 'var(--ov-fs-sub)',
@@ -360,7 +413,9 @@ export default function AdvisorExplainSection() {
         >
           {dto.text}
         </div>
-      )}
+      ) : showPrev ? (
+        <PrevExplainBlock text={dto.prevText} partial={dto.prevTextPartial} />
+      ) : null}
     </div>
   );
 }
