@@ -30,6 +30,8 @@ import { invoke } from '@tauri-apps/api/core';
 import { decodeClusterSlotWithBase, normalizeClusterBase } from './clusterSlotDecode';
 // ADR-454 D4/D6：技能面快照唯一选择口（(side, cluster)；禁止按名匹配）。
 import { selectConfirmedSkillFace } from './skillFaceSelect';
+// ADR-473 链路 A：技能栏归属纯函数（簇侧内判定；簇只和簇比、实体只和实体比）。
+import { findClusterOfEntity, judgeSkillBarOwner } from './skillBarOwner';
 // ADR-454 后续：状态 tick 家族（中毒/灼烧/冻结）→ 伤害行来源标签。
 import { statusFamilyName } from './statusDamage';
 // 技能类别表（脱离/迅捷）——由 tools/gen_skill_classes.py 从种子库生成，禁止手改。
@@ -480,6 +482,9 @@ export function noteProtocolKill(
       }
     }
     clearStaleActiveOnDeath(victimSide, victimName);
+    // ADR-104：增益/能力等级随阵亡清。唯一执行点在这条权威路径上（noteProtocolKill）——
+    // et=7 分支不再自行识别死者（键空间混用 + 与本通道双登记风险，见该分支注释）。
+    clearEffectsForPet(victimName, victimSide);
   }
 }
 
@@ -500,8 +505,7 @@ function clearStaleActiveOnDeath(
   if (cur && nameKey(resolvePetName(cur)) === norm) delete lastCastPetBySide[side];
   const ov = activePetOverride[side];
   if (ov && nameKey(resolvePetName(ov)) === norm) {
-    delete activePetOverride[side];
-    delete activePetOverrideAt[side];
+    clearActivePetOverride(side);
   }
   // ★ 2026-11-20（局26 实机：机幕方舟阵亡后 truth.activeName 仍是死宠，补位换人行
   // from 与预估攻击者全按死方舟走 —— 16:54:39/16:55:27 两行「方舟→X」实证）：
@@ -970,6 +974,25 @@ function setActivePetOverride(side: 'my' | 'enemy', name: string): void {
   activePetOverrideAt[side] = Date.now();
 }
 
+/**
+ * 只改名、不续期（物种桥 / 名单改名同步）：证据还是当初那一份，新鲜度不因改名而变。
+ * 必须走这里而不是直写——直写会让时间戳与名字脱钩（2026-12-13 实机：时间戳缺失的覆盖值
+ * 一读即被当成「已超时」清除，那一路出战位观察从不生效）。
+ */
+function renameActivePetOverride(side: 'my' | 'enemy', name: string): void {
+  if (activePetOverrideAt[side] == null) {
+    setActivePetOverride(side, name);
+    return;
+  }
+  activePetOverride[side] = name;
+}
+
+/** 清 override：名字与时间戳一起清。 */
+function clearActivePetOverride(side: 'my' | 'enemy'): void {
+  delete activePetOverride[side];
+  delete activePetOverrideAt[side];
+}
+
 /** 读 override（带时效 + roster 一致性校验；不合格即清并返回 undefined）。 */
 function overrideActiveFor(side: 'my' | 'enemy'): string | undefined {
   const name = activePetOverride[side];
@@ -977,8 +1000,7 @@ function overrideActiveFor(side: 'my' | 'enemy'): string | undefined {
   const age = Date.now() - (activePetOverrideAt[side] ?? 0);
   if (age > OVERRIDE_TTL_MS) {
     diagLog('proto-truth', `[出战·override 过期] ${side}「${name}」超时 ${Math.round(age / 1000)}s ⇒ 让位真值`);
-    delete activePetOverride[side];
-    delete activePetOverrideAt[side];
+    clearActivePetOverride(side);
     return undefined;
   }
   const roster = (side === 'my' ? truth.my?.rosterNames : truth.enemy?.rosterNames) ?? [];
@@ -999,12 +1021,11 @@ function overrideActiveFor(side: 'my' | 'enemy'): string | undefined {
           'proto-truth',
           `[出战·override 物种桥] ${side}「${name}」→「${viaSpecies}」（帧内昵称兑物种名后命中名单）`,
         );
-        activePetOverride[side] = viaSpecies;
+        renameActivePetOverride(side, viaSpecies);
         return viaSpecies;
       }
       diagLog('proto-truth', `[出战·override 越界] ${side}「${name}」不在本局名单 ⇒ 让位真值`);
-      delete activePetOverride[side];
-      delete activePetOverrideAt[side];
+      clearActivePetOverride(side);
       return undefined;
     }
   }
@@ -3661,7 +3682,7 @@ export function getProtocolResonanceName(): string | null {
  * 返回只读快照副本（调用方不得改写内部账本）。
  */
 export function getProtocolSkillBarByCluster(): Map<number, number[]> {
-  return new Map(skillBarByEntity);
+  return new Map(skillBarByCluster);
 }
 const FALLBACK_MAGIC_NAMES: Record<number, string> = {
   100001: '光合治愈', 100002: '愿力强化', 100003: '闪焰爆发',
@@ -4703,11 +4724,17 @@ export function getProtocolActiveDynamicSkills(side: 'my' | 'enemy'): { name: st
 }
 
 /**
- * 2026-10-20（F-166）：协议技能栏更新（et=20 进化 / et=35 数据更新）——pet_id → 技能 id 列表。
- * 参考项目 schema 实证：进化瞬间 pet_evolution.pet_info.battle_inside_pet_info.skill_round_data
- * 就是新技能栏（含进化追加的 3 技），data_update.pet_skill 是增量通道。
+ * 簇 → 协议技能栏（2026-10-20 F-166：协议技能栏更新——进化瞬间下发的就是新技能栏，含进化
+ * 追加的 3 技；数据更新是增量通道）。**键 = 簇 id**（技能栏更新事件自带的宠 id），与
+ * `getProtocolSkillBarByCluster` 同空间。
+ *
+ * ADR-473 链路 A：本表只按簇 id 存取。旧名按「实体」命名，名实不符——写入是簇 id，
+ * 读取却有一处拿实体 id（每侧各自编号）去查，同号即取到别侧的宠。取栏统一走
+ * `noteSkillBarUpdate`（簇 id 直取）或 `clusterOfEntityOnSide`（出战实体先兑成簇）。
  */
-const skillBarByEntity = new Map<number, number[]>();
+const skillBarByCluster = new Map<number, number[]>();
+/** `[技能栏·实体未兑簇]` 留痕去重（键 = 侧:实体；随新局 / 会话重置清）。 */
+const skillBarEntityUnresolvedLogged = new Set<string>();
 const activeCreatureEntity: { my: number | null; enemy: number | null } = { my: null, enemy: null };
 
 /** 消费协议技能栏更新；命中当前出战宠即刻刷新技能面。返回是否有可见变化。 */
@@ -4720,9 +4747,9 @@ export function noteSkillBarUpdate(
   if (ids.length === 0) return false;
   // ADR-258：正常携带面 = 4 技（进化 7 技）；<4 是残面/占位（实机敌方动态栏 3 技 =
   // 洗礼/水泡盾/气泡，缺 水波术/寒风吹；旧实现用它整面覆盖 ⇒ 面板缺技）。
-  // 残面只留档（skillBarByEntity）不覆盖展示面；等完整 4 技/视觉 4 技到达。
+  // 残面只留档（skillBarByCluster）不覆盖展示面；等完整 4 技/视觉 4 技到达。
   if (ids.length < 4) {
-    skillBarByEntity.set(petId, ids);
+    skillBarByCluster.set(petId, ids);
     diagLog(
       'proto-truth',
       `[技能栏·残面] petId=${petId} 仅 ${ids.length} 技（${ids
@@ -4731,56 +4758,114 @@ export function noteSkillBarUpdate(
     );
     return false;
   }
-  skillBarByEntity.set(petId, ids);
-  // 2026-10-20（F-175 实机「彩虹独角兽进化后额外 3 技是霹雳迪迪的技能」）：技能栏归属
-  // 必须同时满足 ①实例 id = 当前出战实例；②实例名与当前出战名同一只。旧实现只看
-  // `activeCreatureEntity`——0x131a 出战观察/换人帧滞后时，另一只宠的技能栏会写到当前
-  // 出战宠的技能面（实机把霹雳迪迪的 4 技套到彩虹独角兽头上）。
-  const rosterName = entityToPet.get(petId)?.name ?? '';
-  // ADR-258：et=35/20 的 `pet_id` 是**簇/宠 id 空间**（我方 1..6 / 敌方 401..406），
-  // 与 `activeCreatureEntity`（实体 id）不同空间——旧实现直接比较相等 ⇒ 正确技能栏
-  // 被拒收（实机敌方水灵 et=35 4 技，面板只显 3 技）。改为「实体命中 **或** 当前出战簇命中」。
+  skillBarByCluster.set(petId, ids);
+  // 归属判定（skillBarOwner.ts，纯函数）：`petId` 是簇 id ⇒ 先定它属于哪一侧，「是不是当前
+  // 出战」只在这一侧内判——已确认出战簇 ↔ 簇 id、出战实体 ↔ 本簇实体，两套编号各比各的。
+  // 2026-12-13 实机（一局 6 次，ADR-473 链路 A）：旧实现写的是「出战实体 === petId 或
+  // 出战簇 === petId」且两侧都试，对侧出战实体与簇号数值相同时，面被写到对侧出战宠头上。
+  const side = sideOfClusterTruth(petId);
+  const owner: 'my' | 'enemy' | null = side === 'my' || side === 'enemy' ? side : null;
+  const name = owner ? currentActiveNameOf(owner) : '';
   // ADR-454 D6：出战簇只读 Rust 已确认 `active.cluster`（删除按名扫簇——同名双宠会串侧）。
-  const activeClusterOf = (side: 'my' | 'enemy', name: string): number => {
-    const info = getTruthActiveInfo(side);
+  const activeClusterOf = (target: 'my' | 'enemy', activeName: string): number => {
+    const info = getTruthActiveInfo(target);
     if (!info?.confirmed || !info.pet || info.cluster == null) return 0;
-    const same = nameKey(resolvePetNameForSide(info.pet, side)) === nameKey(resolvePetNameForSide(name, side));
+    const same =
+      nameKey(resolvePetNameForSide(info.pet, target)) === nameKey(resolvePetNameForSide(activeName, target));
     return same ? info.cluster : 0;
   };
-  for (const side of ['my', 'enemy'] as const) {
-    const name = activePetOverride[side] || creatureActive[side]?.name || truth[side]?.activeName || '';
-    if (!name) continue;
-    const activeCluster = activeClusterOf(side, name);
-    if (activeCreatureEntity[side] !== petId && activeCluster !== petId) continue;
-    if (!isActivePetOfSide(side, name)) {
+  // 实体路径只认「玩家身份证据」判出的侧别（`sideConfirmedByPlayer`）：侧别仅由段基解码得出时
+  // 不启用——段基被污染翻转后，对侧出战实体与簇号数值相同就会跨侧写面。
+  const playerSide = clusterSideByPlayerIdentity(petId);
+  const activeCluster = owner && name ? activeClusterOf(owner, name) || null : null;
+  const entity = entityOfCluster(petId);
+  const verdict = judgeSkillBarOwner({
+    cluster: petId,
+    side,
+    sideConfirmedByPlayer: playerSide != null && playerSide === owner,
+    activeCluster,
+    entity,
+    activeEntity: owner ? activeCreatureEntity[owner] : null,
+  });
+  if (!verdict.owned) {
+    if (verdict.reason === 'bad-cluster') {
       diagLog(
         'proto-truth',
-        `[技能栏·拒收] petId=${petId}「${name}」不是当前出战（出战=${currentActiveNameOf(side) || '未知'}）——防跨宠技能面污染`,
+        `[技能栏·键空间错配] 簇 ${petId} 判不出侧别 ⇒ 只留档不写面（${ids.length} 技）`,
       );
-      continue;
+    } else {
+      const label = owner === 'my' ? '我' : '敌';
+      if (owner && activeCreatureEntity[owner === 'my' ? 'enemy' : 'my'] === petId) {
+        // 对侧出战实体与本簇号数值相同 = 旧实现把面写到对侧的那条路 ⇒ 留痕（实机靠它确认修复生效）。
+        diagLog(
+          'proto-truth',
+          `[技能栏·键空间错配] ${label}方簇 ${petId} 的技能栏（${ids.length} 技）不写面：对侧出战实体同为 ${petId}（同号不同空间）`,
+        );
+      } else if (owner && activeCluster == null) {
+        // 出战簇未确认 ⇒ 本该走实体路径；走不通的每一种原因都留痕——证据不全窗内正确技能栏
+        // 被丢弃时，日志里必须查得到（技能栏事件取走即清，之后不会重放）。
+        const activeEntity = activeCreatureEntity[owner];
+        let why = '';
+        if (entity == null) why = '名单未到（簇兑不出实体）';
+        else if (activeEntity == null) why = '出战实体未观测';
+        else if (playerSide == null) why = '簇归属侧没有玩家身份证据（仅段基解码）';
+        else if (playerSide !== owner) why = `簇归属侧身份证据是${playerSide === 'my' ? '我' : '敌'}方，与判定的${label}方不一致`;
+        else {
+          // 实体路径两侧都有值但不相等：正常 = 后备宠的栏，不留痕。例外（复核 R7）：
+          // 引擎出战簇正是本簇、只是「引擎出战名 vs TS 出战名」不一致（改名 / 进化 / 识别更正
+          // 窗）把名门卡掉了——这个窗口里正确技能栏被丢弃必须留痕，不能并进「后备宠」的静默。
+          // 引擎侧拿不到出战簇号（confirmed 但 cluster 为 null）时，退而用「本簇名单名与
+          // TS 出战名同身」自证（samePetIdentity 带别名归一）。
+          const info = getTruthActiveInfo(owner);
+          if (
+            (info?.confirmed && info.pet && info.cluster === petId)
+            || samePetIdentity(clusterToName.get(petId) ?? '', name)
+          ) {
+            why = `引擎出战簇即本簇（或名单名与出战名同身），但名门未认出（引擎「${info?.pet ?? '-'}」vs TS「${name}」）⇒ 技能栏被丢弃`;
+          }
+        }
+        if (why) {
+          diagLog(
+            'proto-truth',
+            `[技能栏·证据不足] ${label}方簇 ${petId} 的技能栏（${ids.length} 技）不写面：出战簇未确认，且${why}——只留档`,
+          );
+        }
+        // why 为空 = 本簇实体与出战实体确实不是同一只（后备宠的栏），正常情况，不留痕。
+      }
     }
-    if (rosterName && !samePetIdentity(rosterName, name)) {
-      diagLog(
-        'proto-truth',
-        `[技能栏·拒收] petId=${petId} 名单名「${rosterName}」≠ 出战名「${name}」（同步滞后/错配）——不写入技能面`,
-      );
-      continue;
-    }
-    const prevIds = activeDynamicSkills[side].ids.join(',');
-    activeDynamicSkills[side] = { name, ids };
-    reconcileVisionSevenSkill(name, ids);
-    if (prevIds !== ids.join(',')) {
-      diagLog(
-        'proto-truth',
-        `[技能栏更新] ${side === 'my' ? '我' : '敌'}「${name}」${ids.length} 技：${ids
-          .map((id) => skillById.get(id)?.name ?? `#${id}`)
-          .join('、')}`,
-      );
-    }
-    notify();
-    return true;
+    return false;
   }
-  return false;
+  if (!owner || !name) return false;
+  if (!isActivePetOfSide(owner, name)) {
+    diagLog(
+      'proto-truth',
+      `[技能栏·拒收] petId=${petId}「${name}」不是当前出战（出战=${currentActiveNameOf(owner) || '未知'}）——防跨宠技能面污染`,
+    );
+    return false;
+  }
+  // 名单名按**簇**取（`clusterToName`，随改名传播同步）。旧实现拿簇 id 查实体表
+  // `entityToPet`——那张表按实体 id 建、两侧会撞号，查到的可能是对侧的同号宠。
+  const rosterName = clusterToName.get(petId) ?? '';
+  if (rosterName && !samePetIdentity(rosterName, name)) {
+    diagLog(
+      'proto-truth',
+      `[技能栏·拒收] petId=${petId} 名单名「${rosterName}」≠ 出战名「${name}」（同步滞后/错配）——不写入技能面`,
+    );
+    return false;
+  }
+  const prevIds = activeDynamicSkills[owner].ids.join(',');
+  activeDynamicSkills[owner] = { name, ids };
+  reconcileVisionSevenSkill(name, ids);
+  if (prevIds !== ids.join(',')) {
+    diagLog(
+      'proto-truth',
+      `[技能栏更新] ${owner === 'my' ? '我' : '敌'}「${name}」${ids.length} 技：${ids
+        .map((id) => skillById.get(id)?.name ?? `#${id}`)
+        .join('、')}`,
+    );
+  }
+  notify();
+  return true;
 }
 
 /**
@@ -5078,7 +5163,24 @@ function observeCreatureActive(
   activeCreatureEntity[side] = creature.entityId;
   // 先把已收到的协议技能栏（et=20/35）落到本宠——进化瞬间的 7 技真值，优先于视觉推断。
   {
-    const pending = skillBarByEntity.get(creature.entityId);
+    // 技能栏缓存按簇存 ⇒ 出战实体先兑成**本侧**的簇再取（实体 id 每侧各自编号；旧实现直接
+    // 拿实体 id 查簇键表，同号即取到别侧的宠——ADR-473 链路 A）。兑不出（名单未到）就不取，
+    // 不按名兜底。
+    const cluster = clusterOfEntityOnSide(side, creature.entityId);
+    // 实体兑不出本侧的簇 ⇒ 留痕一次（每帧都会走到这里，按「侧:实体」去重），然后不取。
+    if (cluster == null) {
+      const unresolvedKey = `${side}:${creature.entityId}`;
+      if (!skillBarEntityUnresolvedLogged.has(unresolvedKey)) {
+        skillBarEntityUnresolvedLogged.add(unresolvedKey);
+        diagLog(
+          'proto-truth',
+          `[技能栏·实体未兑簇] ${side === 'my' ? '我' : '敌'}方出战实体 ${creature.entityId} 在本侧名单里找不到对应簇 ⇒ 不取待落技能栏（名单未到或同侧二义，不按名兜底）`,
+        );
+      }
+    }
+    // ADR-258：残面（<4 技）只留档、不覆盖展示面——与 noteSkillBarUpdate 同一口径。
+    const archived = cluster != null ? skillBarByCluster.get(cluster) : undefined;
+    const pending = archived && archived.length >= 4 ? archived : undefined;
     if (pending && pending.length > 0) {
       const prevIds = activeDynamicSkills[side].ids.join(',');
       activeDynamicSkills[side] = { name, ids: pending };
@@ -5231,8 +5333,9 @@ export function resetClusterMaps(): void {
   // F-43③b：击杀关系随会话重置（不跨局）。
   killerClusterByVictim.clear();
   // F-44：出战位观察/施放账本/首发修正随会话重置。
-  delete activePetOverride.my;
-  delete activePetOverride.enemy;
+  clearActivePetOverride('my');
+  clearActivePetOverride('enemy');
+  skillBarEntityUnresolvedLogged.clear();
   delete lastCastPetBySide.my;
   delete lastCastPetBySide.enemy;
   recentSwitchAt.clear();
@@ -5733,7 +5836,7 @@ function renamePetEverywhere(
   const castSides: Array<'my' | 'enemy'> = restrict ? [restrict] : ['my', 'enemy'];
   for (const k of castSides) {
     if (lastCastPetBySide[k] === oldName) lastCastPetBySide[k] = newName;
-    if (activePetOverride[k] === oldName) activePetOverride[k] = newName;
+    if (activePetOverride[k] === oldName) renameActivePetOverride(k, newName);
   }
   // 名单行按**本侧 playerId** 限定（restrict 且 pid 未知 ⇒ 不改，避免全局误伤）。
   const sidePid = restrict
@@ -6944,6 +7047,42 @@ export function entityOfCluster(cluster: number | null | undefined): number | nu
   return typeof e === 'number' ? e : null;
 }
 
+/**
+ * 簇归属侧的**玩家身份证据**（强证据）：池 owner 的 playerId，或名单行所属玩家的 playerId。
+ * 没有身份证据 ⇒ null——此时 `sideOfClusterTruth` 会回落段基解码，而段基可能被污染翻转。
+ * 凡是「实体只和实体比」这类靠数值相等的判定，必须有这份强证据才允许（ADR-473 链路 A 复核）。
+ */
+function clusterSideByPlayerIdentity(cluster: number): 'my' | 'enemy' | null {
+  const owner = clusterOwner.get(cluster);
+  if (owner != null) {
+    const s = sideOfPlayer(owner);
+    if (s !== 'unknown') return s;
+  }
+  for (const [pid, arr] of playerRoster) {
+    if (arr.some((x) => x.cluster === cluster)) {
+      const s = sideOfPlayer(pid);
+      if (s !== 'unknown') return s;
+    }
+  }
+  return null;
+}
+
+/** 簇 → 侧（unknown 归一为 null；给纯函数当回调，模块级定义避免每帧新建闭包）。 */
+function knownClusterSide(cluster: number): 'my' | 'enemy' | null {
+  const s = sideOfClusterTruth(cluster);
+  return s === 'my' || s === 'enemy' ? s : null;
+}
+
+/** 反查用的侧别：玩家身份证据优先，没有才回落解码侧别（名单行都带 playerId，正常都有强证据）。 */
+function clusterSideForLookup(cluster: number): 'my' | 'enemy' | null {
+  return clusterSideByPlayerIdentity(cluster) ?? knownClusterSide(cluster);
+}
+
+/** ADR-473 链路 A：出战实体 → **本侧**的簇（名单未到 / 对侧同号 / 同侧二义 ⇒ null，不按名兜底）。 */
+function clusterOfEntityOnSide(side: 'my' | 'enemy', entity: number | null): number | null {
+  return findClusterOfEntity(side, entity, clusterToEntity, clusterSideForLookup);
+}
+
 /** ADR-178：名单槽位 → 实例锚（簇段解码 base+slot；该槽无 0x132c 行 = null）。
  * 播种挂锚/注入行实体随行消费。 */
 export function getRosterEntityBySlot(side: 'my' | 'enemy', slot: number): number | null {
@@ -7133,8 +7272,8 @@ function sideOfPetName(pet: string): 'my' | 'enemy' | 'unknown' {
   return c != null ? sideOfCluster(c) : 'unknown';
 }
 
-/** ADR-104：阵亡卸下该精灵全部在场效果（et=7 分支调用）。用户口径 2026-10-13：能力
- *  等级一并清零（阵亡/换人清零，引擎规则一致）。 */
+/** ADR-104：阵亡卸下该精灵全部在场效果（noteProtocolKill 权威路径调用）。用户口径
+ *  2026-10-13：能力等级一并清零（阵亡/换人清零，引擎规则一致）。 */
 function clearEffectsForPet(pet: string, side?: 'my' | 'enemy' | 'unknown'): void {
   const buckets = side ? [side] : (['my', 'enemy', 'unknown'] as const);
   let hadFx = false;
@@ -7574,13 +7713,17 @@ export function resetProtocolTruthForNewGame(): void {
   lastFaintBySide.my = '';
   lastFaintBySide.enemy = '';
   // 2026-10-20（F-166）：技能栏/出战实例映射随新局清（跨局 pet_id 不复用，防张冠李戴）。
-  skillBarByEntity.clear();
+  skillBarByCluster.clear();
+  skillBarEntityUnresolvedLogged.clear();
   visionSevenSkillClaim = null;
   lastDeathUnconfirmedSig = '';
   activeCreatureEntity.my = null;
   activeCreatureEntity.enemy = null;
   activeDynamicSkills.my = { name: '', ids: [] };
   activeDynamicSkills.enemy = { name: '', ids: [] };
+  // 出战名覆盖值随新局清（旧实现只清技能栏 / 出战实例，浮窗实例的覆盖值会跨局残留）。
+  clearActivePetOverride('my');
+  clearActivePetOverride('enemy');
   battleCreaturesSig = '';
   // 2026-10-15 进化显示覆盖随会话清（进化是本局形态表现，不跨局；别名表仍跨局存活）。
   evolvedDisplayNames.clear();
@@ -7654,6 +7797,10 @@ if (typeof window !== 'undefined') {
     const { listen } = await import('@tauri-apps/api/event');
     await listen('loy:protocol:new-game', () => {
       resetProtocolTruthForNewGame();
+      // ADR-473 复核（2026-12-13）：跨窗路径原先漏了这一步——浮窗实例的簇映射
+      // （clusterToEntity / clusterToName / clusterOwner 等）跨局残留到新局名单帧重建；
+      // 主窗边界漏斗（applyGameBoundaryCommon）本就调它，这里对齐（幂等，主窗双重重置无害）。
+      resetClusterMaps();
     });
   })().catch(() => {
     /* 非 Tauri 环境（纯浏览器 dev）：无跨窗通道，本地重置仍由主窗监听承担 */
@@ -11243,10 +11390,7 @@ async function poll(): Promise<void> {
             }
           }
           const names = e.supply.pets
-            .map((p) =>
-              supplyClusterToName.get(p.petId ?? -1)
-              ?? clusterToName.get(p.petId ?? -1)
-              ?? (p.petId != null ? entityToPet.get(p.petId)?.name : undefined))
+            .map((p) => supplyClusterToName.get(p.petId ?? -1) ?? clusterToName.get(p.petId ?? -1))
             .filter((n): n is string => !!n);
           const pre = supplySide === 'my' ? '我方' : supplySide === 'enemy' ? '敌方' : '';
           const incoming = names.length > 0 ? names.join('、') : '';
@@ -11288,11 +11432,8 @@ async function poll(): Promise<void> {
           const dec = decodeClusterSlot(petId);
           // 簇段判不出侧别 ⇒ 'unknown'（与 et=13/37 同口径，不猜）。
           const resoSide: 'my' | 'enemy' | 'unknown' = dec?.side ?? 'unknown';
-          const resoName =
-            clusterToName.get(petId)
-            ?? supplyClusterToName.get(petId)
-            ?? entityToPet.get(petId)?.name
-            ?? '';
+          // 名字只按簇取：petId 是簇 id，拿它查实体表是键空间混用（ADR-473 链路 A 同病，已清）。
+          const resoName = clusterToName.get(petId) ?? supplyClusterToName.get(petId) ?? '';
           const pre = resoSide === 'my' ? '我方' : resoSide === 'enemy' ? '敌方' : '';
           const text = resoName
             ? `${pre}「${resoName}」使用共鸣魔法`
@@ -11537,7 +11678,8 @@ async function poll(): Promise<void> {
             lastCastPetBySide[who.side] = who.pet;
             // 2026-10-19：施放者变化是最新的出战位证据——用新宠**覆盖**旧覆盖值，
             // 不得 delete 后让滞后的 creature wrapper 旧名重新胜出（实机 R6 换人后仍旧）。
-            activePetOverride[who.side] = who.pet;
+            // 走写入口（打时间戳）：直写会让时间戳缺失，读取时被当成「已超时」立刻清除。
+            setActivePetOverride(who.side, who.pet);
             // ADR-132 P0-②：施放者变化（观察驱动换人/阵亡后替补首动）即注入出战位——
             // 引擎 current_idx 同帧跟随（名字失配时由改名台账兜底解析）。
             flushEngineTruthInjection();
@@ -11736,52 +11878,20 @@ async function poll(): Promise<void> {
           }
           grew = true;
         } else if (e.et === 7) {
-          // et=7 阵亡（f9 dead_info；F-72 参考口径 对齐）
+          // et=7 阵亡（f9 dead_info；F-72 参考口径 对齐）。
           // deadTargetSide（1/401）= 阵亡方侧别枚举——参考口径 `SIDE_NAMES` 同源；
           // deadActorSide（1/401）= 击杀方侧别枚举。
-          // entityToPet 查不到时用原始 id 兜底，保证阵亡行必出。
-          const pet = e.deadCasterId != null ? entityToPet.get(e.deadCasterId) : null;
-          // ★ 2026-11-13 局5（用户「回合无阵亡事件却自造阵亡」根因）：`dead*` 五个字段
-          // 实测填充率 **0%**（局4 账本 909 条内层事件），旧实现在 `deadCasterId=null` 时
-          // 仍用 `实体?` 造名字**照样推一条阵亡行** ⇒ 每帧都可能凭空多出一具尸体。
-          // 规则（L1-019）：定位不到具体精灵就**不造行**，只留痕；阵亡真值另有 ownerId 通道
-          // （pendingDeaths → noteProtocolKill，那边侧别由 ownerId 定，是权威路径）。
-          const identifiable = !!pet;
-          if (!identifiable) {
-            diagLog(
-              'proto-truth',
-              `[阵亡·跳过] et=7 无法定位到具体精灵（deadCasterId=${e.deadCasterId ?? 'null'} deadTargetSide=${e.deadTargetSide ?? 'null'}）⇒ 不造阵亡行`,
-            );
-          }
-          const name = pet?.name ?? '';
-          // F-72：侧别优先用 参考口径 枚举（1=我方/401=敌方），枚举缺席时回落 entityToPet。
-          const sd: 'my' | 'enemy' | 'unknown' =
-            e.deadTargetSide === 1
-              ? 'my'
-              : e.deadTargetSide === 401
-                ? 'enemy'
-                : pet
-                  ? sideOfPlayer(pet.playerId)
-                  : 'unknown';
-          if (identifiable) {
-            protocolDeaths.add(sideNameKey(sd, name));
-            // 2026-10-18：阵亡即清活跃账本（防旧名残留把引擎钉在 0 血死宠）。
-            clearStaleActiveOnDeath(sd, name);
-            // ADR-260 P0-2：et=7 通道同款「死亡原子 > HP」——HP 同步归零（见 noteProtocolKill 注释）。
-            if (sd === 'my' || sd === 'enemy') {
-              const hk = sideNameKey(sd, name);
-              const prevHp = hpByNameAll.get(hk);
-              if (prevHp && prevHp.hp > 0) hpByNameAll.set(hk, { ...prevHp, hp: 0 });
-            }
-            // ADR-104：阵亡卸下该精灵全部在场效果（增益随阵亡清；带侧——镜像局同名隔离）。
-            clearEffectsForPet(name, sd);
-          }
-          if (identifiable && pushAction(`dt:${e.deadCasterId ?? name}`, 'faint', sd, `${sidePrefix(sd)}${name} 阵亡`, true)) {
-            // F-85 晚批 #1：et=7 通道与 F-71 通道对称写阵亡锚（旧实现此支不写——早到/漏写的
-            // et=13 拿不到铁证）。
-            if (sd !== 'unknown') lastFaintBySide[sd] = name;
-            changed = true;
-          }
+          // ★ ADR-453 D4 + ADR-473 复核（2026-12-13）：`deadCasterId` = dead_info 的 f1 =
+          // **击杀者** id，取值在簇段空间（1..6 / 401..406）。旧实现拿它查 `entityToPet`
+          // （实体表、每侧各自编号）是键空间混用——命中是「同号的别的宠」，且会把击杀者名
+          // 写成死者名。（Rust `perform_events_json` 其实输出了 f2 死者 id `deadId`，只是
+          // 本文件行类型未声明；即便补上，et=7 也不自行造行——阵亡真值单走
+          // pendingDeaths → noteProtocolKill 一条权威通道，防双通道重复登记；
+          // ADR-104 的效果卸下也已移到该路径上。）这里只留痕。
+          diagLog(
+            'proto-truth',
+            `[阵亡·跳过] et=7 本通道无法定位到具体精灵（deadCasterId=${e.deadCasterId ?? 'null'} 是击杀者 id；TS 载荷无死者 id）⇒ 不造阵亡行`,
+          );
         }
       }
       if (grew) {
