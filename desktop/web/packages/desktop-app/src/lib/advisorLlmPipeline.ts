@@ -8,8 +8,10 @@
  *
  * 当前实际实现效果（与本批验收口径逐条对应）：
  * - **决策点来源**：订阅既有 `EV_OVERLAY_BATTLE_STATE` 的 `advice.decisionSeq /
- *   decisionTurn / decisionFingerprint / sufficiency / state` 推导 opened / superseded；
- *   `EV_OVERLAY_BATTLE_HIDE` 与 `EV_VISION_KICK(reason=settle)` 近似 closed。不改
+ *   decisionTurn / decisionIdentityFingerprint（身份层，issue #187；旧 DTO 回落
+ *   decisionFingerprint）/ sufficiency / state` 推导 opened / superseded——修订层
+ *   （hp/energy/冷却）校正不再中止在飞请求；`EV_OVERLAY_BATTLE_HIDE` 与
+ *   `EV_VISION_KICK(reason=settle)` 近似 closed。不改
  *   `assistantBattleMirror.ts`（该文件域由另一 PR 复核）。
  * - **与页无关**：容器在主窗常驻，不依赖浮窗挂在哪个 tab；浮窗页只是 DTO 的消费者。
  * - **档案预载**：显示会话开启 / 首个决策点 opened（先到）时调一次 `loadProfiles()`；
@@ -1517,7 +1519,15 @@ async function installAdvisorLlmPipelineOnce(): Promise<() => void> {
     core?.observe({
       seq: typeof advice.decisionSeq === 'number' ? advice.decisionSeq : 0,
       turn: typeof advice.decisionTurn === 'number' ? advice.decisionTurn : null,
-      fingerprint: typeof advice.decisionFingerprint === 'string' ? advice.decisionFingerprint : null,
+      // issue #187：supersede 判定吃**身份层**指纹（hp/energy/冷却校正不改它 ⇒ 在飞请求
+      // 不再被修订层回跳中止——2026-12-13 实机 16/16 在途被杀的根因位）；旧 DTO 无
+      // decisionIdentityFingerprint 时回落全指纹（= 原行为）。
+      fingerprint:
+        typeof advice.decisionIdentityFingerprint === 'string'
+          ? advice.decisionIdentityFingerprint
+          : typeof advice.decisionFingerprint === 'string'
+            ? advice.decisionFingerprint
+            : null,
       sufficiency:
         advice.sufficiency === 'insufficient' ||
         advice.sufficiency === 'sufficient' ||

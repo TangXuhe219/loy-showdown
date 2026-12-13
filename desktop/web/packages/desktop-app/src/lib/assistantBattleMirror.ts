@@ -6998,6 +6998,11 @@ function advisorHostMode(): 'inline' | 'worker' {
   return ADVISOR_HOST_MODE_DEFAULT;
 }
 
+/**
+ * 搜索作业幂等键 = `回合|身份层指纹`（issue #187：`identity.fingerprint` 已是身份层——
+ * hp/energy/冷却校正（revised）不换键 ⇒ 不重开作业 ⇒ 不丢树；只有身份层变化
+ * （换人/阵亡/回合推进）才开新作业）。
+ */
 function advisorJobFpKeyOf(state: DecisionPointState | null): string {
   const turn = state?.identity.turn ?? '-';
   const fp = state?.identity.fingerprint ?? '-';
@@ -7224,13 +7229,30 @@ const decisionTracker = createDecisionPointTracker({
   setTimer: (fn, ms) => setTimeout(fn, ms),
   clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
   nowMs: () => Date.now(),
+  // issue #187 / ADR-474 §6.2：决策点身份 = (turn, 身份层指纹)。身份层 = 谁在场/谁活着/
+  // 谁阵亡——hp/energy/冷却校正不再构成新决策点（2026-12-13 实机定因：收束回灌滞后把
+  // hp 覆写回旧值 ⇒ 全指纹 A→B→A ⇒ 18 个决策点 17 个被顶 ⇒ 搜索从零重爬、LLM 16/16
+  // 在途被杀）。旧 wasm 未透出 identity_fingerprint ⇒ 回落全指纹 = 原行为（两 PR 都合入
+  // 后自动激活身份层）。
   readIdentity: () => {
     try {
       const homeIdx = typeof lastSnapshot?.home_side_idx === 'number' ? lastSnapshot.home_side_idx : 0;
       const env = battleLegalActionsEnvelope(homeIdx);
-      return { turn: env.turn ?? null, fingerprint: env.state_fingerprint ?? null };
+      return {
+        turn: env.turn ?? null,
+        fingerprint: env.identity_fingerprint ?? env.state_fingerprint ?? null,
+      };
     } catch {
       return { turn: null, fingerprint: null };
+    }
+  },
+  // 修订层观测：全状态指纹单独读（同一次信封调用拿不到两个键时分开调，wasm 读为 µs 级）。
+  readVolatileFingerprint: () => {
+    try {
+      const homeIdx = typeof lastSnapshot?.home_side_idx === 'number' ? lastSnapshot.home_side_idx : 0;
+      return battleLegalActionsEnvelope(homeIdx).state_fingerprint ?? null;
+    } catch {
+      return null;
     }
   },
   // 观战局也算一种「不可用」：观战 ⇒ 参战的翻转要能重新触发计算。
@@ -7263,6 +7285,11 @@ const decisionTracker = createDecisionPointTracker({
     } else if (verdict.kind === 'availability') {
       if (verdict.to === 'ok') openAdvisorJobForDecisionPoint();
       else stopAdvisorPump(true);
+    } else if (verdict.kind === 'revised') {
+      // issue #187：修订层校正（hp/energy/冷却变了、身份层没变）——决策点没换：
+      // 不 close、不清 sims、不开新作业（重开 = 丢树）、不停泵、不动 LLM 在飞请求；
+      // 只刷一次建议读数（computeAdvice 读 continuing search 的当前装配，便宜）。
+      // decisionPoint 已在回调首行更新（revision +1）。
     }
     if (shouldComputeAdvice(verdict)) computeAdvice();
   },
