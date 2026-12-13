@@ -25,11 +25,17 @@ import { askAssistant, type AiUsage } from '../api/aiAssistant';
  * 「推演中」载荷），优先取 Worker 里程碑装配回传；新鲜度 = 载荷指纹与当前会话指纹
  * （合法动作包络，状态级、与侧无关）一致；无新鲜回传回落会话读操作（inline 装配 /
  * 推演中）。inline 形态下 `freshWorkerAdvice` 恒 null，行为与旧版逐字相同。
+ *
+ * ★ issue #187（复核 high 修复，2026-12-13）：比对层 = **身份层**（与
+ * `advisorWorkerHost.freshWorkerAdvice` 的 payload 侧回落链成对——谁单独改一层，
+ * 两枚指纹在身份层启用后永不相等 ⇒ worker 装配恒被丢弃 ⇒ 讲解/深度档的引擎证据块
+ * 永久「推演中」占位）。hp/energy/冷却修订不算过期。
  */
 export function engineAdviceRawForHost(): string | null {
   let curFp: string | null = null;
   try {
-    curFp = battleLegalActionsEnvelope(0).state_fingerprint ?? null;
+    const env = battleLegalActionsEnvelope(0);
+    curFp = env.identity_fingerprint ?? env.state_fingerprint ?? null;
   } catch {
     curFp = null;
   }

@@ -23,10 +23,12 @@ const read = (rel: string): string =>
   readFileSync(new URL(rel, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
 const mirror = read('../src/lib/assistantBattleMirror.ts');
-const blocks = read('../src/lib/assistantAdviceBlocks.ts');
+const blocks = read('../src/lib/advisorPreferencePairs.ts');
+const adviceBlocks = read('../src/lib/assistantAdviceBlocks.ts');
 const pipeline = read('../src/lib/advisorLlmPipeline.ts');
 const workerHost = read('../../web-app/src/wasm/advisorWorkerHost.ts');
 const battleCore = read('../../web-app/src/wasm/battleCore.ts');
+const explain = read('../../web-app/src/core/advisorExplain.ts');
 
 test('镜像 readIdentity：身份层回落链 + 修订层单独读', () => {
   assert.match(mirror, /fingerprint: env\.identity_fingerprint \?\? env\.state_fingerprint \?\? null/);
@@ -72,9 +74,9 @@ test('worker 新鲜度：payload 侧 identity_fingerprint 回落 state_fingerpri
 });
 
 test('建议映射透出 decisionIdentityFingerprint（旧载荷回落 decisionFingerprint）', () => {
-  assert.match(blocks, /decisionIdentityFingerprint: string \| null/);
+  assert.match(adviceBlocks, /decisionIdentityFingerprint: string \| null/);
   assert.match(
-    blocks,
+    adviceBlocks,
     /typeof my\.identity_fingerprint === 'string'\s*\n\s*\? my\.identity_fingerprint\s*\n\s*: out\.decisionFingerprint/,
   );
 });
@@ -88,4 +90,37 @@ test('信封解析摘 identity_fingerprint（缺键 = null 不伪造）', () => 
   // 兼容期两条路径（empty 与旧裸数组）都不得伪造身份层键值。
   assert.match(battleCore, /identity_fingerprint: null,\s*actions: \[\]/);
   assert.match(battleCore, /identity_fingerprint: null,\s*actions: parsed as LegalActionView\[\]/);
+});
+
+// ── 复核补丁（2026-12-13 第二轮）：explain 读数接缝 + 显示闸 ────────────────────
+
+test('explain 读数接缝与 worker 新鲜度成对（复核 high 修复）', () => {
+  // advisorExplain 的 engineAdviceRawForHost 必须与 freshWorkerAdvice 的 payload 侧同层
+  // （identity_fingerprint ?? state_fingerprint）——谁单独改一层，激活后两枚指纹永不相等
+  // ⇒ 讲解/深度档的引擎证据块永久「推演中」占位。
+  assert.match(
+    explain,
+    /curFp = env\.identity_fingerprint \?\? env\.state_fingerprint \?\? null/,
+  );
+});
+
+test('显示闸（adviceGuarded）按身份层判「同一决策点」+ 合法性守闸（复核裁定 b）', () => {
+  // 曾经的全指纹比对：修订不换决策点后，worker 载荷全指纹冻结在作业开启态 ⇒ 持久校正
+  // 恒 mismatch ⇒ 推荐空窗到下一决策点（与本批目标顶牛）。改身份层 + 「推荐动作 ∈ 合法集」。
+  assert.match(mirror, /const legalIdentityFp = legalEnvHome\.identity_fingerprint \?\? legalEnvHome\.state_fingerprint \?\? null/);
+  assert.match(mirror, /advice\.decisionIdentityFingerprint !== legalIdentityFp/);
+  assert.doesNotMatch(
+    mirror,
+    /advice\.decisionFingerprint !== legalEnvHome\.state_fingerprint/,
+    '显示闸不得再用全指纹判决策点错配',
+  );
+  assert.match(mirror, /best_action_illegal/, '身份层一致但推荐动作非法 ⇒ 有专属停发原因');
+  // 审计孪生同步身份层语义（decIdFp/legalIdFp），全指纹降为参考值（revFp/legalFp）。
+  assert.match(mirror, /decIdFp=\$\{next\.decisionIdentityFingerprint \?\? '-'\}/);
+});
+
+test('偏好对双键：fp（身份层）+ state_fp（全指纹）并存落盘（L1-019 不静默换层）', () => {
+  assert.match(blocks, /state_fp\?: string \| null/);
+  assert.match(blocks, /input\.stateFp != null \? \{ state_fp: input\.stateFp \} : \{\}/);
+  assert.match(pipeline, /stateFp: point\.stateFp/);
 });

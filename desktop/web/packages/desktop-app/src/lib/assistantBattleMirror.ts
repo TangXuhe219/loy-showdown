@@ -5690,27 +5690,52 @@ export function snapshotToMirrorJson(snap: BattleSnapshot, cause: PreviewCause =
     void showBriefNote(captureDeadBriefNote(captureHealth)).catch(() => {});
   }
   // ADR-298 D4-1：建议与合法集必须来自**同一决策点**。
-  // 两侧 turn/state_fingerprint 任一不一致 ⇒ 停发推荐，保留 summary/annotations
-  // （局面事实仍有效），显式标 decision_point_mismatch。
+  // ★ issue #187 / ADR-474 §6.2（复核裁定 (b)，2026-12-13）：「同一决策点」按**身份层**判
+  // （turn + identity_fingerprint；旧 wasm 回落 state_fingerprint）——hp/energy/冷却是同
+  // 决策点内的「修订」，不是「另一个决策点」。曾用全指纹比对：修订不换决策点后，worker
+  // 载荷的全指纹冻结在作业开启态 ⇒ 持久校正（协议回合内先到的血量）恒 mismatch ⇒ 推荐
+  // 空窗到下一决策点（job 不重锚，「下一次刷新」永不发生）——与本批「修订不推倒」目标
+  // 直接顶牛。身份层一致后，显示侧安全性由下方「推荐动作 ∈ 当前合法集」守闸（能量变动
+  // 可使技能非法——身份层不覆盖这一层）。
   // 旧引擎产物无坐标 = "未知"，不冒充一致（L1-019）。
   const __tLegal0 = mirrorNowMs();
   const legalEnvHome = battleLegalActionsEnvelope(homeIdx);
   const __tLegal = mirrorNowMs();
+  const legalIdentityFp = legalEnvHome.identity_fingerprint ?? legalEnvHome.state_fingerprint ?? null;
   const decisionPointComparable =
     legalEnvHome.turn != null &&
-    legalEnvHome.state_fingerprint != null &&
+    legalIdentityFp != null &&
     advice.decisionTurn != null &&
-    advice.decisionFingerprint != null;
+    advice.decisionIdentityFingerprint != null;
   const decisionPointMismatch =
     decisionPointComparable &&
     (advice.decisionTurn !== legalEnvHome.turn ||
-      advice.decisionFingerprint !== legalEnvHome.state_fingerprint);
+      advice.decisionIdentityFingerprint !== legalIdentityFp);
+  // ★ issue #187 裁定 (b) 的合法性守闸：身份层一致（同一决策点）但**推荐动作已不在当前
+  // 合法集**（能量被修订拉低 ⇒ 技能非法；或引擎侧技能面更新）⇒ 同样停发推荐——身份层
+  // 判「同一决策点」，合法性单独判。主键优先（action_id 与引擎同空间），展示名兜底
+  // （旧载荷无主键时不猜，按名匹配一次）。
+  const legalIds = new Set(legalEnvHome.actions.map((a) => a.action_id));
+  const legalLabels = new Set(legalEnvHome.actions.map((a) => a.label));
+  const bestIllegal =
+    !decisionPointMismatch &&
+    decisionPointComparable &&
+    advice.state === 'ok' &&
+    advice.bestAction != null &&
+    advice.bestAction !== '' &&
+    !legalIds.has(advice.bestActionId ?? '\u0000') &&
+    (advice.bestActionId != null || !legalLabels.has(advice.bestAction));
+  const adviceGateReason = decisionPointMismatch
+    ? 'decision_point_mismatch'
+    : bestIllegal
+      ? 'best_action_illegal'
+      : null;
   // ★ ADR-459 D5：引擎已经给出停发载荷（state=unavailable + reason）时，**不得**再被
   // 决策点坐标闸改写成 `decision_point_unknown`——那会丢掉上游原因（engine_desync /
   // skill_face_uncalibrated 的引擎回合号、解除条件全在载荷里）。坐标闸只作用于
   // 「有建议但坐标不可比」的旧产物（ADR-450 D4 原意）。
   const adviceStale =
-    advice.state === 'ok' && (!decisionPointComparable || decisionPointMismatch);
+    advice.state === 'ok' && (!decisionPointComparable || decisionPointMismatch || bestIllegal);
   const adviceGuarded: OverlayAdvice = adviceStale
     ? {
         ...advice,
@@ -5723,13 +5748,13 @@ export function snapshotToMirrorJson(snap: BattleSnapshot, cause: PreviewCause =
         myWinRateDelta: null,
         alternatives: [],
         actionValues: [],
-        unavailableReason: decisionPointMismatch
-          ? 'decision_point_mismatch'
-          : 'decision_point_unknown',
+        unavailableReason: adviceGateReason ?? 'decision_point_unknown',
         // L1-019：停发必须给出可见原因，不能只留一个空建议块。
         summary: decisionPointMismatch
-          ? '建议与当前合法动作集不是同一决策点（协议/引擎已推进）——本轮建议作废，等下一次刷新'
-          : '建议与合法动作集无法比对（载荷缺决策点坐标）——本轮不展示旧建议，等下一次刷新',
+          ? '建议与当前合法动作集不是同一决策点（阵容/回合已推进）——本轮建议作废，等下一次刷新'
+          : bestIllegal
+            ? '推荐动作在当前合法动作集之外（能量/技能面已被修订）——等搜索刷新后再显示'
+            : '建议与合法动作集无法比对（载荷缺决策点坐标）——本轮不展示旧建议，等下一次刷新',
       }
     : advice;
   // ★ ADR-423 D2：**军师证据门槛**（能力矩阵单源判定）。
@@ -7516,15 +7541,18 @@ function computeAdvice(): void {
       const legalLabels = legalNow.actions.map((a) => a.label);
       const adviceLabels = next.actionValues.map((v) => v.name);
       const inter = adviceLabels.filter((l) => legalLabels.includes(l)).length;
+      // issue #187：审计口径与显示闸（adviceGuarded）同语义——「同一决策点」按身份层判，
+      // 全指纹只作参考值并排打印（revFp= 建议载荷的全指纹，供修订层漂移取证）。
+      const legalIdentityNow = legalNow.identity_fingerprint ?? legalNow.state_fingerprint ?? null;
       const comparable =
         legalNow.turn != null &&
-        legalNow.state_fingerprint != null &&
+        legalIdentityNow != null &&
         next.decisionTurn != null &&
-        next.decisionFingerprint != null;
+        next.decisionIdentityFingerprint != null;
       const mismatch =
         comparable &&
         (next.decisionTurn !== legalNow.turn ||
-          next.decisionFingerprint !== legalNow.state_fingerprint);
+          next.decisionIdentityFingerprint !== legalIdentityNow);
       diagLog(
         'engine-audit',
         `turn=${snapAt.turn ?? '-'} fp=${legalNow.state_fingerprint ?? '-'} legalTurn=${legalNow.turn ?? '-'}` +
@@ -7536,8 +7564,8 @@ function computeAdvice(): void {
         'advice-audit',
         `state=${next.state} reason=${next.unavailableReason ?? '-'} best=${next.bestAction || '-'}` +
           ` acts=${adviceLabels.length} inter=${inter}/${adviceLabels.length}` +
-          ` decTurn=${next.decisionTurn ?? '-'} decFp=${next.decisionFingerprint ?? '-'}` +
-          ` legalTurn=${legalNow.turn ?? '-'} legalFp=${legalNow.state_fingerprint ?? '-'}` +
+          ` decTurn=${next.decisionTurn ?? '-'} decIdFp=${next.decisionIdentityFingerprint ?? '-'} revFp=${next.decisionFingerprint ?? '-'}` +
+          ` legalTurn=${legalNow.turn ?? '-'} legalIdFp=${legalIdentityNow ?? '-'} legalFp=${legalNow.state_fingerprint ?? '-'}` +
           ` stale=${!comparable ? 'unknown' : mismatch ? 'mismatch' : 'ok'}` +
           ` seq=${decisionEventSeq} sinceOpenMs=${decisionPoint ? Math.max(0, Math.round(mirrorNowMs() - decisionPoint.openedAtMs)) : '-'} searchMs=${searchMs ?? '-'} sims=${sims ?? '-'} suff=${next.sufficiency ?? '-'} ready=${next.recommendationReady ? 1 : 0} status=${next.searchStatus} bestQ=${bestQ != null ? bestQ.toFixed(3) : '-'} bestVisits=${bestVisits ?? '-'}`,
       );

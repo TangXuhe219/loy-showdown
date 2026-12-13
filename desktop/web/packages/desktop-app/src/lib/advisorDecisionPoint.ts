@@ -176,9 +176,9 @@ export function formatDecisionPointEvent(
     if (verdict.kind === 'superseded') from = identityPart(verdict.from);
     else if (verdict.kind === 'availability') from = verdict.from;
     else if (verdict.kind === 'revised') {
-      from = (verdict.from ?? '-').slice(0, 8) || '-';
+      from = verdict.from ?? '-';
       return (
-        `event=${verdict.kind} turn=${turn} fp=${fp.slice(0, 8)} avail=${avail}` +
+        `event=${verdict.kind} turn=${turn} fp=${fp} avail=${avail}` +
         ` rev=${verdict.state.revision} vfp=${verdict.state.volatileFingerprint?.slice(0, 8) ?? '-'}` +
         ` from=${from} source=${source}`
       );

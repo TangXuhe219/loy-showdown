@@ -11,8 +11,7 @@
  *   decisionTurn / decisionIdentityFingerprint（身份层，issue #187；旧 DTO 回落
  *   decisionFingerprint）/ sufficiency / state` 推导 opened / superseded——修订层
  *   （hp/energy/冷却）校正不再中止在飞请求；`EV_OVERLAY_BATTLE_HIDE` 与
- *   `EV_VISION_KICK(reason=settle)` 近似 closed。不改
- *   `assistantBattleMirror.ts`（该文件域由另一 PR 复核）。
+ *   `EV_VISION_KICK(reason=settle)` 近似 closed。
  * - **与页无关**：容器在主窗常驻，不依赖浮窗挂在哪个 tab；浮窗页只是 DTO 的消费者。
  * - **档案预载**：显示会话开启 / 首个决策点 opened（先到）时调一次 `loadProfiles()`；
  *   并发去重，会话结束复位（下一局可重试）。
@@ -124,7 +123,10 @@ export interface AdvisorLlmDto {
 export interface AdvisorLlmObservation {
   seq: number;
   turn: number | null;
+  /** 身份层指纹（issue #187；supersede 判定唯一依据——修订层校正不中止在飞请求）。 */
   fingerprint: string | null;
+  /** 全状态指纹参考值（修订层；偏好对双键的 stateFp 侧）。 */
+  stateFp: string | null;
   sufficiency: AdvisorLlmSufficiency;
   state: 'ok' | 'unavailable';
   thinking: boolean;
@@ -263,6 +265,8 @@ interface PointState {
   autoAttempted: boolean;
   /** 点开启时的协议回合号（下一回合收束 = decisionRound + 1）。 */
   decisionRound: number | null;
+  /** 修订层参考（全状态指纹；偏好对双键的 stateFp 侧，随建议刷新）。 */
+  stateFp: string | null;
   /** 下一回合收束解析出的 my 侧动作（null = 尚未到 / 解析不出；点关闭时落行）。 */
   userActual: string | null;
   /** 已消费的收束回合号（同一回合重复收束不覆盖 userActual）。 */
@@ -285,7 +289,10 @@ interface PendingPreferencePair {
   session: string;
   seq: number;
   turn: number | null;
+  /** 决策点身份层指纹（issue #187 后 `fp` 的层义 = 身份层，非全状态指纹）。 */
   fp: string | null;
+  /** 全状态指纹（修订层参考值；与 `fp` 双键并存——离线按 `state_fingerprint` 对齐决策样本时用本键，L1-019 不静默换层）。 */
+  stateFp: string | null;
   mode: AdvisorMode;
   enginePick: string;
   /** `enginePick` 是否 action_id 词法（false ⇒ 行 agree_engine=null）。 */
@@ -682,6 +689,8 @@ export class AdvisorLlmPipelineCore {
       llmPick: null,
       autoAttempted: false,
       decisionRound: this.deps.readProtocolRound(),
+      /** 修订层参考（issue #187：偏好对双键的全指纹侧；随建议刷新）。 */
+      stateFp: obs.stateFp ?? null,
       userActual: null,
       userActualRound: null,
       pairCaptured: false,
@@ -714,6 +723,7 @@ export class AdvisorLlmPipelineCore {
     point.enginePickIsActionId = obs.enginePickIsActionId;
     point.enemyNames = obs.enemyNames;
     point.actionIds = obs.actionIds;
+    point.stateFp = obs.stateFp ?? null;
     point.sawStateOk = point.sawStateOk || obs.state === 'ok';
     point.sawSufficient = point.sawSufficient || isSufficientSignal(obs.sufficiency);
     point.sawVisible = point.sawVisible || this.deps.readCardVisible();
@@ -755,6 +765,7 @@ export class AdvisorLlmPipelineCore {
       seq: point.seq,
       turn: point.identity.turn,
       fp: point.identity.fingerprint,
+      stateFp: point.stateFp,
       mode: point.mode ?? point.openMode,
       enginePick,
       enginePickIsActionId: point.enginePickIsActionId,
@@ -788,6 +799,7 @@ export class AdvisorLlmPipelineCore {
         seq: pair.seq,
         turn: pair.turn,
         fp: pair.fp,
+        stateFp: pair.stateFp,
         mode: pair.mode,
         enginePick: pair.enginePick,
         enginePickIsActionId: pair.enginePickIsActionId,
@@ -1528,6 +1540,7 @@ async function installAdvisorLlmPipelineOnce(): Promise<() => void> {
           : typeof advice.decisionFingerprint === 'string'
             ? advice.decisionFingerprint
             : null,
+      stateFp: typeof advice.decisionFingerprint === 'string' ? advice.decisionFingerprint : null,
       sufficiency:
         advice.sufficiency === 'insufficient' ||
         advice.sufficiency === 'sufficient' ||

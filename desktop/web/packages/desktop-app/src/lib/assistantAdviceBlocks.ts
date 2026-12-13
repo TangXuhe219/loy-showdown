@@ -90,6 +90,12 @@ export interface OverlayAdvice {
     | 'state_incomplete'
     | 'decision_point_mismatch'
     /**
+     * ★ issue #187 裁定 (b)：同一决策点（身份层一致）但**推荐动作已不在当前合法集**
+     * （能量被修订拉低 ⇒ 技能非法；或引擎侧技能面更新）——身份层判「同一决策点」，
+     * 合法性单独判，与 mismatch 分开记因。
+     */
+    | 'best_action_illegal'
+    /**
      * ★ ADR-450 D4：建议或合法动作集**缺决策点坐标**（不可比）——旧建议同样停发，
      * 与 mismatch 同档但原因不同（不是「已推进」，而是「无法校验」）。
      */
