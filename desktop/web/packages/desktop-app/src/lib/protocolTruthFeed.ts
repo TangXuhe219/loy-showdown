@@ -4789,7 +4789,7 @@ export function noteSkillBarUpdate(
     const isTraitSlot = slots.some((s) => s.pos === 12);
     diagLog(
       'proto-truth',
-      `[技能栏更新] 簇 ${petId} ${ids.length} 技 pos=[${positions.join(',')}] 同格=${sameSlotMulti || '-'} 特性格=${isTraitSlot ? '12' : '-'}`,
+      `[技能栏·结构] 簇 ${petId} ${ids.length} 技 pos=[${positions.join(',')}] 同格=${sameSlotMulti || '-'} 特性格=${isTraitSlot ? '12' : '-'}`,
     );
   }
   // 归属判定（skillBarOwner.ts，纯函数）：`petId` 是簇 id ⇒ 先定它属于哪一侧，「是不是当前

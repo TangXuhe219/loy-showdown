@@ -165,8 +165,8 @@ import {
   isVisualSkillFaceActive,
   postSkillPrior,
   getProtocolSideTruth,
-  // ADR-473 诊断批：原始技能栏 slots（含 pos）+ 簇技能栏（黑匣子展示⊆真值对拍）
-  getSkillBarRawSlotsByCluster,
+  // ADR-473 诊断批：簇技能栏（黑匣子展示⊆真值对拍；真值只用已 sanitize 口径，
+  // 原始 slots 留在 protocolTruthFeed 供 pos 诊断）
   getProtocolSkillBarByCluster,
   isProtocolPetDead,
   getProtocolTruth,
@@ -3582,7 +3582,7 @@ function buildSide(
     if (sideKey === 'enemy') {
       const sourceCluster = proto?.activeCluster ?? 0;
       const sourceIds = (proto?.skills ?? []).map((ps) => ps.id);
-      const sourceSig = `${sourceCluster}:${sourceIds.join(',')}`;
+      const sourceSig = `${getProtocolBattleEpoch()}:${sourceCluster}:${sourceIds.join(',')}`;
       if (!faceSourceLogged.has(sourceSig)) {
         faceSourceLogged.add(sourceSig);
         diagLog(
@@ -6194,20 +6194,21 @@ export function snapshotToMirrorJson(snap: BattleSnapshot, cause: PreviewCause =
       // 真值面（且展示非空）= 正常裁剪；只有展示里出现真值没有的 id 才是真 mismatch。
       {
         const enemyTruth = getProtocolSideTruth('enemy');
-        // 真值侧优先用原始技能栏 slots（含 pos，et=35/20 按簇收束）→ 簇技能栏 → side 真值面。
+        // 真值取源（复核收口）：只用**已 sanitize 的口径**——簇技能栏与 side 真值面中较长者。
+        // 原始 slots（raw，未清洗、残面后到覆盖）只作 pos 诊断，不进对拍：其宽集（历史残留槽、
+        // 未收录 id、20M 段特性等被 sanitize 丢弃的行）会把真 mismatch 吞成「在真值超集里」；
+        // 残面覆盖还会把长度打到 <4 让整段失明。
         const enemyCluster = enemyTruth?.activeCluster ?? 0;
-        const rawSlots = enemyCluster > 0 ? getSkillBarRawSlotsByCluster(enemyCluster) : null;
-        const barIds =
-          rawSlots && rawSlots.length > 0
-            ? rawSlots.map((s) => s.skillId)
-            : enemyCluster > 0
-              ? (getProtocolSkillBarByCluster().get(enemyCluster) ?? [])
-              : [];
-        const truthIds = (barIds.length > 0 ? barIds : (enemyTruth?.skills ?? []).map((s) => s.id))
-          .filter((n) => Number.isFinite(n) && n > 0);
-        const shownIds = (dto.enemy.skills ?? [])
-          .map((s) => s.skillId)
-          .filter((n): n is number => typeof n === 'number' && n > 0);
+        const dedupeIds = (xs: Array<number | undefined>): number[] => [
+          ...new Set(xs.filter((n): n is number => typeof n === 'number' && n > 0)),
+        ];
+        const barList = dedupeIds(
+          enemyCluster > 0 ? (getProtocolSkillBarByCluster().get(enemyCluster) ?? []) : [],
+        );
+        const sideList = dedupeIds((enemyTruth?.skills ?? []).map((s) => s.id));
+        const truthIds = sideList.length > barList.length ? sideList : barList;
+        const shownRows = dto.enemy.skills ?? [];
+        const shownIds = dedupeIds(shownRows.map((s) => s.skillId));
         if (truthIds.length >= 4 && shownIds.length > 0) {
           const truthSet = new Set(truthIds);
           const extra = [...new Set(shownIds.filter((id) => !truthSet.has(id)))];
@@ -6216,16 +6217,24 @@ export function snapshotToMirrorJson(snap: BattleSnapshot, cause: PreviewCause =
               `[face_mismatch] 敌技 展示含真值外id[${extra.slice(0, 7).join('|')}] 真[${truthIds.slice(0, 7).join('|')}] 显[${shownIds.slice(0, 7).join('|') || '-'}]`,
             );
           }
-        } else if (truthIds.length >= 4) {
-          // 展示面没有 id（引擎面）⇒ 按名集合同口径比：展示 ⊆ 真值即正常裁剪。
-          const truthNames = (enemyTruth?.skills ?? []).map((s) => s.name).filter(Boolean);
-          if (truthNames.length >= 4) {
-            const extra = [...new Set(shownEnemySkills.filter((n) => n && !truthNames.some((t) => looseEq(t, n))))];
-            if (extra.length > 0) {
-              diff.push(
-                `[face_mismatch] 敌技 展示含真值外名[${extra.slice(0, 7).join('|')}] 真[${truthNames.slice(0, 7).join('|')}] 显[${shownEnemySkills.slice(0, 7).join('|') || '-'}]`,
-              );
-            }
+        }
+        // 无 id 的行（引擎面 / ADR-369 动态栏补行）⇒ 按名集合同口径比：展示 ⊆ 真值即正常裁剪。
+        // 不再要求「shownIds 全空」才跑名比较——补行混在有 id 行里时也要看得见（复核 medium-2）。
+        const noIdNames = [
+          ...new Set(
+            shownRows
+              .filter((s) => !(typeof s.skillId === 'number' && s.skillId > 0))
+              .map((s) => s.name)
+              .filter(Boolean),
+          ),
+        ];
+        const truthNames = (enemyTruth?.skills ?? []).map((s) => s.name).filter(Boolean);
+        if (noIdNames.length > 0 && truthNames.length >= 4) {
+          const extraNames = noIdNames.filter((n) => !truthNames.some((t) => looseEq(t, n)));
+          if (extraNames.length > 0) {
+            diff.push(
+              `[face_mismatch] 敌技 无id行含真值外名[${extraNames.slice(0, 7).join('|')}] 真[${truthNames.slice(0, 7).join('|')}] 显[${noIdNames.slice(0, 7).join('|') || '-'}]`,
+            );
           }
         }
         // 真值面 <4（残面 / truth 为空但展示非空）：不可比，保持原口径不报。

@@ -48,13 +48,14 @@ function sliceBetween(src: string, fromMarker: string, endMarker: string): strin
 test('noteSkillBarUpdate：原始 slots 留档 + 结构日志带格位/同格/特性格', () => {
   const body = bodyOf(feed, 'noteSkillBarUpdate');
   assert.match(body, /skillBarRawSlotsByCluster\.set\(/, '原始 slots 必须在收到时留档');
-  assert.match(body, /\[技能栏更新\]/, '完整面必须打结构日志');
+  assert.match(body, /\[技能栏·结构\]/, '完整面必须打结构日志（独立前缀，不与落面行共用）');
   assert.match(body, /pos=\[/, '结构日志必须带格位序列');
   assert.match(body, /同格=/, '结构日志必须带「同格多 id」数');
   assert.match(body, /特性格=/, '结构日志必须带特性格标记');
   // 结构日志在完整面 `skillBarByCluster.set` 之后（残面只打已有残面日志，不打结构日志）。
-  const fullSet = body.indexOf('skillBarByCluster.set(petId, ids);');
-  const structLog = body.indexOf('[技能栏更新]');
+  // lastIndexOf：indexOf 首个命中是残面分支那处 set，比较对象会错（复核 low）。
+  const fullSet = body.lastIndexOf('skillBarByCluster.set(petId, ids);');
+  const structLog = body.indexOf('[技能栏·结构]');
   assert.ok(fullSet >= 0 && structLog > fullSet, '结构日志必须挂在完整面写入之后');
 });
 
@@ -98,10 +99,29 @@ test('face_mismatch 改为「展示 ⊆ 真值」的 id 集合判据（不再真
   assert.match(block, /const truthSet = new Set\(truthIds\)/, '真值必须按 id 集合比');
   assert.match(block, /truthSet\.has\(id\)/, '必须判展示 id 是否落在真值集合外');
   assert.match(block, /展示含真值外id\[/, '报告行必须列真值外 id');
-  assert.match(block, /getSkillBarRawSlotsByCluster\(enemyCluster\)/, '真值优先取原始技能栏');
+  // 真值取源（复核 medium-1 收口）：只用已 sanitize 的簇栏 / side 面中较长者；
+  // 原始 slots（未清洗宽集 + 残面后到覆盖）不得进对拍。
+  assert.match(block, /getProtocolSkillBarByCluster\(\)\.get\(enemyCluster\)/);
+  assert.match(block, /sideList\.length > barList\.length \? sideList : barList/);
+  assert.doesNotMatch(block, /getSkillBarRawSlotsByCluster/, 'raw 只作 pos 诊断，不进对拍');
+  // 无 id 行（ADR-369 动态栏补行 / 引擎面）也要有名比较（复核 medium-2）——
+  // 不允许回到「shownIds 全空才比名」的旧口径。
+  assert.match(block, /无id行含真值外名\[/);
+  assert.match(block, /noIdNames/);
+  // id 集合去重后再过 ≥4 闸（复核 low：重复 id 不得抬进可比档）。
+  assert.match(block, /dedupeIds/);
   // 旧误报形态（真值缺失即报、按 4 技截断直比）不得复现。
   assert.doesNotMatch(block, /truthEnemy\.slice\(0, 4\)/);
   assert.doesNotMatch(block, /missing\.length > 0/);
+});
+
+test('[face·source] 去重签名带纪元（异常中断局后新局不被上一局签名吞掉）', () => {
+  const branch = sliceBetween(mirror, 'const useProtoSkills', '} else {\n    (pet?.skills');
+  assert.match(
+    branch,
+    /sourceSig = `\$\{getProtocolBattleEpoch\(\)\}/,
+    '签名必须带纪元（复核 low：启动对齐路径不清 Set）',
+  );
 });
 
 test('LLM 上下文占位技能名计数：isPlaceholderSkillName 单源 + 命中才留痕', () => {

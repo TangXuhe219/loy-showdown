@@ -209,7 +209,8 @@ export interface AdvisorLlmCoreDeps {
    */
   emitSummary?(body: string): void;
   /**
-   * ADR-473 诊断批：讲解上下文占位名计数行（与 emitAudit 同通道，scope=advisor-llm）。
+   * ADR-473 诊断批：讲解上下文占位名计数行。**scope = advisor-llm**（与 emitAudit /
+   * emitSummary 的 llm-audit 是两个 scope，按 scope 检索日志别漏）。
    * 走可选依赖而非直接 import assistantCapture——本模块的纯核心须可在 node:test 直接加载
    * （L2-004；assistantCapture 顶层 import @tauri-apps）。未提供 ⇒ 不落。
    */
