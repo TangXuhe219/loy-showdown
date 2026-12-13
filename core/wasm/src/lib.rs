@@ -6872,7 +6872,8 @@ fn legal_actions_json_in(sess: &battle_session::SessionState, side_idx: u8) -> S
 ///
 /// 返回 `{turn, state_fingerprint, fields:[{key,value},…]}`：`fields` 是指纹输入的逐字段
 /// 可读形式（各项 `value` 按序拼接 = 指纹输入），与 `battle_legal_actions_json` 的
-/// `turn / state_fingerprint` 同一坐标系（同一会话锁内读取）。调用方把它留到下一个
+/// `turn / state_fingerprint` 同一口径（各自取会话锁：跨两次调用的一致以中间没有状态变化
+/// 为前提）。调用方把它留到下一个
 /// 决策点，交给 [`battle_fingerprint_diff_json`] 即可得出两个指纹之间**哪几项变了**。
 /// 无会话 ⇒ `{turn:null, state_fingerprint:null, fields:[]}`。
 #[wasm_bindgen]
@@ -6896,6 +6897,11 @@ fn state_projection_json_in(sess: &battle_session::SessionState) -> String {
     .unwrap_or_else(|_| r#"{"turn":null,"state_fingerprint":null,"fields":[]}"#.to_string())
 }
 
+/// `battle_fingerprint_diff_json` 入参（上一份投影的 `fields`）的项数上限。
+/// 自产投影一局约几十项（6v6 不到 100 项），1024 留足余量；超过按坏入参拒绝，
+/// 不让调用方传入的任意大小数据进入会话锁。
+const MAX_FINGERPRINT_DIFF_FIELDS: usize = 1024;
+
 /// 两份指纹投影的差异：**当前会话状态** vs 调用方留存的上一份投影（只读诊断；ADR-474 D8）。
 ///
 /// [prev_fields_json] = 上一次 [`battle_state_projection_json`] 返回里的 `fields` 数组
@@ -6903,9 +6909,11 @@ fn state_projection_json_in(sess: &battle_session::SessionState) -> String {
 /// changed:[{key,from,to},…]}`；`from / to` 为 null 表示该键只在其中一份投影里出现。
 /// 入参不是合法的投影数组 ⇒ `{ok:false, error:"invalid_input", detail}`；无会话 ⇒
 /// `{ok:false, error:"no_session"}`。两种失败都不猜、不静默吞。
+/// 入参项数超过 [`MAX_FINGERPRINT_DIFF_FIELDS`] 按 `invalid_input` 拒绝；对入参的哈希与
+/// 差异计算在会话锁之外（锁内只取当前会话的 `turn + 投影` 快照）。
 #[wasm_bindgen]
 pub fn battle_fingerprint_diff_json(prev_fields_json: &str) -> String {
-    // 入参解析留在取会话之前（bad json / 无会话的文案与先后保持）。
+    // 入参解析与尺寸校验留在取会话锁之前（bad json / 无会话的文案与先后保持）。
     let prev: Vec<battle_ai::deep_advisor::FingerprintField> =
         match serde_json::from_str(prev_fields_json) {
             Ok(v) => v,
@@ -6918,26 +6926,58 @@ pub fn battle_fingerprint_diff_json(prev_fields_json: &str) -> String {
                 .to_string()
             }
         };
+    if prev.len() > MAX_FINGERPRINT_DIFF_FIELDS {
+        return serde_json::json!({
+            "ok": false,
+            "error": "invalid_input",
+            "detail": format!(
+                "{} fields，超过上限 {}",
+                prev.len(),
+                MAX_FINGERPRINT_DIFF_FIELDS
+            ),
+        })
+        .to_string();
+    }
     // ADR-329 1b：老导出退化为「取默认全局 → 转调显式实现」。
-    let guard = battle_session::session_lock();
-    let Some(sess) = guard.as_ref() else {
-        return serde_json::json!({ "ok": false, "error": "no_session" }).to_string();
+    // 锁内只取快照，随即释放锁；调用方入参的哈希与差异计算在锁外做。
+    let cur = {
+        let guard = battle_session::session_lock();
+        let Some(sess) = guard.as_ref() else {
+            return serde_json::json!({ "ok": false, "error": "no_session" }).to_string();
+        };
+        let snapshot = fingerprint_diff_snapshot(sess);
+        drop(guard);
+        snapshot
     };
-    fingerprint_diff_json_in(sess, &prev)
+    fingerprint_diff_json_from(&cur, &prev)
 }
 
-/// 指纹差异的会话级实现（ADR-329 1b 显式入参；只读）。
-fn fingerprint_diff_json_in(
+/// 指纹差异的会话级快照（ADR-329 1b 显式入参；只读，调用方持会话锁）。
+///
+/// 只取 `(turn, 当前投影)`；对入参与投影的哈希 / 差异计算留给锁外的
+/// [`fingerprint_diff_json_from`]（入参由调用方提供，可能较大，不占锁）。
+fn fingerprint_diff_snapshot(
     sess: &battle_session::SessionState,
+) -> (i32, Vec<battle_ai::deep_advisor::FingerprintField>) {
+    (
+        sess.state.turn,
+        battle_ai::deep_advisor::state_fingerprint_fields(&sess.state),
+    )
+}
+
+/// 指纹差异的锁外实现（ADR-329 1b 显式入参；只读）。
+/// 返回 JSON 形态与字段顺序与旧实现逐字段相同。
+fn fingerprint_diff_json_from(
+    cur: &(i32, Vec<battle_ai::deep_advisor::FingerprintField>),
     prev: &[battle_ai::deep_advisor::FingerprintField],
 ) -> String {
-    let cur = battle_ai::deep_advisor::state_fingerprint_fields(&sess.state);
+    let (turn, fields) = cur;
     serde_json::json!({
         "ok": true,
-        "turn": sess.state.turn,
+        "turn": turn,
         "prev_fingerprint": battle_ai::deep_advisor::fingerprint_of_fields(prev),
-        "state_fingerprint": battle_ai::deep_advisor::fingerprint_of_fields(&cur),
-        "changed": battle_ai::deep_advisor::fingerprint_diff(prev, &cur),
+        "state_fingerprint": battle_ai::deep_advisor::fingerprint_of_fields(fields),
+        "changed": battle_ai::deep_advisor::fingerprint_diff(prev, fields),
     })
     .to_string()
 }
@@ -10765,6 +10805,8 @@ mod tests {
         assert_eq!(av["ok"], true, "{after}");
         assert_ne!(av["prev_fingerprint"], av["state_fingerprint"], "{after}");
         let changed = av["changed"].as_array().expect("changed 数组");
+        assert_eq!(changed.len(), 1, "{after}");
+        assert_eq!(changed[0]["key"], "s0.p0.hp", "{after}");
         let hp = changed
             .iter()
             .find(|c| c["key"] == "s0.p0.hp")
@@ -10781,6 +10823,15 @@ mod tests {
         let bv: serde_json::Value = serde_json::from_str(&bad).expect("错误也是 JSON");
         assert_eq!(bv["ok"], false, "{bad}");
         assert_eq!(bv["error"], "invalid_input", "{bad}");
+
+        // ④b 入参项数超过上限 ⇒ 同样按坏入参拒绝（不把任意大小的数据带进会话锁）。
+        let too_big: Vec<serde_json::Value> = (0..=MAX_FINGERPRINT_DIFF_FIELDS)
+            .map(|i| serde_json::json!({ "key": format!("k{i}"), "value": "v" }))
+            .collect();
+        let big = battle_fingerprint_diff_json(&serde_json::to_string(&too_big).expect("序列化"));
+        let bv2: serde_json::Value = serde_json::from_str(&big).expect("错误也是 JSON");
+        assert_eq!(bv2["ok"], false, "{big}");
+        assert_eq!(bv2["error"], "invalid_input", "{big}");
 
         // ⑤ 无会话：投影为空壳、差异显式报错。
         let _ = battle_session::end();

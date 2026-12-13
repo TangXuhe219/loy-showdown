@@ -323,14 +323,18 @@ pub struct PreferenceRecord {
 
 /// 指纹投影的一项：`key` 是状态字段的可读路径，`value` 是参与哈希的原文片段。
 /// 各项 `value` 按序拼接 = [`state_fingerprint`] 的输入，逐字节相同。
+///
+/// 反序列化走 serde 的 `deny_unknown_fields`：差异导出的入参只接受 `{key,value}`，
+/// 混形载荷（如 `{key,value,from,to}`）显式报 `invalid_input`，而不是静默丢弃多余字段。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct FingerprintField {
     pub key: String,
     pub value: String,
 }
 
 /// 两份指纹投影之间的一项差异。`from` / `to` 为 None = 该键只在其中一份里出现。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct FingerprintChange {
     pub key: String,
     pub from: Option<String>,
