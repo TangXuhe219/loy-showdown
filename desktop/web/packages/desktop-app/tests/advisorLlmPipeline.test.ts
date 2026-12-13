@@ -904,3 +904,139 @@ test('偏好对：engine_pick 展示名回退 ⇒ agree_engine=null（不伪造 
   assert.equal(h.pairs[0].agree_engine, null, '跨词法比较必须记未知');
   assert.equal(h.pairs[0].agree_llm, true);
 });
+
+// ── ADR-474 D7/D8：耗时拆分 / 决策点唯一序号 / 会话汇总（追加，不改既有用例） ──────
+
+interface ClockAsk {
+  handlers: { onDelta: (text: string) => void; onError: (message: string) => void };
+  resolve: (value: { rawOutput: string } | null) => void;
+}
+
+/**
+ * 追加用例专用最小依赖：`nowMs` 由用例推进（既有 `makeHarness` 的时钟固定为 1000，
+ * 无法区分各段耗时；不改它，这里自建）。
+ */
+function makeClockHarness(opts: { emitSummary?: (body: string) => void } = {}): {
+  core: Core;
+  audits: string[];
+  summaries: string[];
+  asks: ClockAsk[];
+  tick(ms: number): void;
+} {
+  let now = 0;
+  const audits: string[] = [];
+  const summaries: string[] = [];
+  const asks: ClockAsk[] = [];
+  const core = new AdvisorLlmPipelineCore({
+    nowMs: () => now,
+    readMode: () => 'explain',
+    readProfile: () => ({ hasProfile: true, loading: false, error: false, profileId: 'p1', name: '模型A' }),
+    readCardVisible: () => true,
+    isDisplaySessionOpen: () => true,
+    ensureProfiles: () => {},
+    getCorpus: () => ({ historyLines: [], revealedSkills: [], enemyNames: ['敌方'] }),
+    fetchPopularBuilds: async () => {
+      now += 10;
+      return undefined;
+    },
+    buildDoc: () => {
+      now += 20;
+      return { system: 'sys', user: 'ctx', approxTokens: 10, gPromptVersion: 'v1' };
+    },
+    ask: (_doc, _profileId, handlers) =>
+      new Promise((resolve) => {
+        asks.push({ handlers, resolve });
+      }),
+    validateDeep: () => null,
+    emitAudit: (body) => {
+      audits.push(body);
+    },
+    broadcast: () => {},
+    createAbortController: () => {
+      const controller = new AbortController();
+      return { signal: controller.signal, abort: () => controller.abort() };
+    },
+    readProtocolRound: () => 1,
+    readSessionId: () => 'sess_test',
+    appendPreferencePair: () => {},
+    ...(opts.emitSummary
+      ? {
+          emitSummary: (body: string) => {
+            summaries.push(body);
+            opts.emitSummary?.(body);
+          },
+        }
+      : {}),
+  });
+  return {
+    core,
+    audits,
+    summaries,
+    asks,
+    tick(ms: number) {
+      now += ms;
+    },
+  };
+}
+
+test('耗时拆分：跑完一次请求的审计行含 pt= 与四段耗时（都是数字）', async () => {
+  const h = makeClockHarness();
+  h.core.observe(obs({ sufficiency: 'sufficient' }));
+  await pump();
+  assert.equal(h.asks.length, 1);
+
+  // 时钟：请求发出 at 0 → fetch +10 → doc +20 → 等首字 +60 → 结束再 +5。
+  h.tick(60);
+  h.asks[0].handlers.onDelta('首字');
+  h.tick(5);
+  h.asks[0].resolve({ rawOutput: '首字' });
+  await pump();
+
+  const line = auditsFor(h, 1)[0];
+  assert.ok(line, '本决策点恰一行审计');
+  assert.match(line, / pt=1 /);
+  assert.match(line, / fetch_ms=10 /);
+  assert.match(line, / doc_ms=20 /);
+  assert.match(line, / ttft_ms=60 /);
+  assert.match(line, / total_ms=95 /);
+  assert.match(line, / ms=95 /);
+});
+
+test('同一决策点的可用性事件推进 seq：审计行 pt 不变、seq 取推进后的值', () => {
+  const h = makeClockHarness();
+  h.core.observe(obs({ seq: 1, sufficiency: 'insufficient' }));
+  // 同身份、seq 前进 = 可用性事件（点没换）。
+  h.core.observe(obs({ seq: 2, sufficiency: 'insufficient' }));
+  h.core.close('hide');
+
+  assert.equal(auditsFor(h, 1).length, 0, '行落在推进后的 seq 上');
+  const line = auditsFor(h, 2)[0];
+  assert.ok(line);
+  assert.match(line, / pt=1 /, 'pt 是决策点唯一序号，不随可用性事件变');
+  assert.match(line, / seq=2 /);
+  assert.match(line, / reason=never_sufficient/);
+});
+
+test('emitSummary：close 落一行 [llm-summary] 含 points=；未提供则不产生额外审计行', () => {
+  const summaries: string[] = [];
+  const h = makeClockHarness({ emitSummary: (body) => summaries.push(body) });
+  h.core.observe(obs({ sufficiency: 'insufficient' }));
+  h.core.close('hide');
+  assert.equal(summaries.length, 1);
+  assert.match(summaries[0], /^\[llm-summary\] /);
+  assert.match(summaries[0], /points=1/);
+  assert.match(summaries[0], /skipped=1/);
+  assert.equal(h.audits.length, 1, '逐点审计行不被汇总行搅动');
+
+  const h2 = makeClockHarness();
+  h2.core.observe(obs({ sufficiency: 'insufficient' }));
+  h2.core.close('hide');
+  assert.equal(h2.summaries.length, 0);
+  assert.equal(h2.audits.length, 1, '未提供 emitSummary ⇒ 无额外行');
+
+  // 空会话（没有任何决策点）⇒ 不落汇总。
+  const h3 = makeClockHarness({ emitSummary: (body) => summaries.push(body) });
+  h3.core.close('hide');
+  assert.equal(h3.audits.length, 0);
+  assert.equal(h3.summaries.length, 0);
+});

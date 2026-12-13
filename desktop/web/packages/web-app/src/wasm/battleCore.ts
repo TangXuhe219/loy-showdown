@@ -2684,6 +2684,95 @@ export function battleEnemyActionValues(): EnemyActionValues | null {
   }
 }
 
+/** ADR-474 D8：决策点指纹投影的一项（`battle_state_projection_json` 出参）。 */
+export interface FingerprintFieldView {
+  key: string;
+  value: string;
+}
+
+/** ADR-474 D8：当前决策点的指纹投影（与 `battleLegalActionsEnvelope` 同坐标系）。 */
+export interface StateProjectionView {
+  turn: number | null;
+  state_fingerprint: string;
+  fields: FingerprintFieldView[];
+  /**
+   * 引擎投影 `fields` 里被门面丢弃的非 `{key,value}` 项数（L1-019：收窄必须可观测，
+   * 不能让「部分字段坏」静默变成「字段更少的正常投影」——被丢键的差异会显示成 ∅）。
+   */
+  droppedFields: number;
+}
+
+/**
+ * ADR-474 D8：当前决策点的指纹投影（只读诊断）。
+ * WASM 未就绪 / 旧产物没有这个导出 / 无会话（指纹为 null）⇒ `null`——调用方按
+ * 「差异不可用」留痕，不猜（L1-019）。
+ */
+export function battleStateProjection(): StateProjectionView | null {
+  try {
+    const fn = (requireWasm() as unknown as {
+      battle_state_projection_json?: () => string;
+    }).battle_state_projection_json;
+    if (!fn) return null;
+    const raw = fn();
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object') return null;
+    if (typeof parsed.state_fingerprint !== 'string') return null;
+    const rawFields: unknown[] = Array.isArray(parsed.fields) ? (parsed.fields as unknown[]) : [];
+    const fields = rawFields.filter(
+      (f): f is FingerprintFieldView =>
+        !!f &&
+        typeof f === 'object' &&
+        typeof (f as { key?: unknown }).key === 'string' &&
+        typeof (f as { value?: unknown }).value === 'string',
+    );
+    return {
+      turn: typeof parsed.turn === 'number' ? parsed.turn : null,
+      state_fingerprint: parsed.state_fingerprint,
+      fields,
+      droppedFields: rawFields.length - fields.length,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** ADR-474 D8：两份指纹投影的差异结果（`battle_fingerprint_diff_json` 出参）。 */
+export interface FingerprintDiffView {
+  ok: boolean;
+  turn?: number;
+  prev_fingerprint?: string;
+  state_fingerprint?: string;
+  changed?: Array<{ key: string; from: string | null; to: string | null }>;
+  error?: string;
+}
+
+/**
+ * ADR-474 D8：当前会话状态 vs 调用方留存的上一份投影（传 `battleStateProjection()?.fields`）。
+ * 旧产物没有这个导出 ⇒ `null`；引擎显式报错（坏入参 / 无会话）原样返回 `ok:false`。
+ */
+export function battleFingerprintDiff(
+  prevFields: readonly FingerprintFieldView[],
+): FingerprintDiffView | null {
+  try {
+    const fn = (requireWasm() as unknown as {
+      battle_fingerprint_diff_json?: (prevFieldsJson: string) => string;
+    }).battle_fingerprint_diff_json;
+    if (!fn) return null;
+    const raw = fn(JSON.stringify(prevFields));
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    // 形状校验：引擎回 `"null"` / 非对象 ⇒ 显式 bad_response（导出在场但回包异常），
+    // 不与「导出缺席」（null）混同；`ok:true` 但 `changed` 不是数组 ⇒ 同样显式报形状。
+    if (!parsed || typeof parsed !== 'object') return { ok: false, error: 'bad_response' };
+    const v = parsed as FingerprintDiffView;
+    if (v.ok === true && !Array.isArray(v.changed)) return { ok: false, error: 'bad_changed_shape' };
+    return v;
+  } catch {
+    return null;
+  }
+}
+
 /** ADR-097 P2 观测事件结果（Rust `observe_enemy_event` 出参）。 */
 export interface ObserveEventResult {
   status: 'applied' | 'contradiction' | 'rejected';
