@@ -108,4 +108,9 @@ test('LLM 上下文占位技能名计数：isPlaceholderSkillName 单源 + 命�
   assert.match(pipeline, /\[llm-context\] placeholders=/, '必须有占位计数日志');
   assert.match(pipeline, /isPlaceholderSkillName\(/, '必须用技能名闸单源判定');
   assert.match(pipeline, /if \(total > 0\)/, '零占位不产噪音');
+  // 纯核心不得直接依赖 Tauri 侧模块（L2-004：本模块须可在 node:test 直接加载）——
+  // 日志走可选依赖 emitDiag，运行时在 install 处接线。
+  assert.doesNotMatch(pipeline, /from '\.\/assistantCapture'/);
+  assert.match(pipeline, /emitDiag\?\./);
+  assert.match(pipeline, /emitDiag: \(body\) => capture\.diagLog\('advisor-llm', body\)/);
 });
