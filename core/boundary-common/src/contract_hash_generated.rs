@@ -9,7 +9,7 @@
 
 /// FFI（UniFFI → Kotlin）导出面指纹；条目数 192。
 pub const FFI_CONTRACT_HASH: &str = "153f750ff74b707e";
-/// WASM（wasm-bindgen → Web/桌面）导出面指纹；条目数 182。
-pub const WASM_CONTRACT_HASH: &str = "2b0c9c043b2cbec9";
+/// WASM（wasm-bindgen → Web/桌面）导出面指纹；条目数 184。
+pub const WASM_CONTRACT_HASH: &str = "30ad283fbf2b8224";
 /// 合并指纹（两端任一变化即变）——客户端只需比对这一个值。
-pub const CONTRACT_HASH: &str = "baf7ba4354a414fd";
+pub const CONTRACT_HASH: &str = "c3f6e51212b5f4ee";

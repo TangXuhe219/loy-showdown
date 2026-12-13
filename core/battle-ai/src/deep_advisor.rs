@@ -321,31 +321,89 @@ pub struct PreferenceRecord {
     pub prompt_version: String,
 }
 
-/// 决策时刻战斗状态指纹（FNV-1a 64，十六进制 16 位）。
+/// 指纹投影的一项：`key` 是状态字段的可读路径，`value` 是参与哈希的原文片段。
+/// 各项 `value` 按序拼接 = [`state_fingerprint`] 的输入，逐字节相同。
 ///
-/// 投影面 = 双方 current_idx/lives + 每只精灵（名/实例 id/HP/能量/阵亡/排序后冷却表）——
-/// 覆盖决策相关的可观测状态；HashMap 逐项排序后拼接保证跨进程确定性
-/// （Debug/serde 对 HashMap 迭代序不稳定，不可直接用）。
-pub fn state_fingerprint(state: &BattleState) -> String {
-    let mut buf = String::new();
+/// 反序列化走 serde 的 `deny_unknown_fields`：差异导出的入参只接受 `{key,value}`，
+/// 混形载荷（如 `{key,value,from,to}`）显式报 `invalid_input`，而不是静默丢弃多余字段。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FingerprintField {
+    pub key: String,
+    pub value: String,
+}
+
+/// 两份指纹投影之间的一项差异。`from` / `to` 为 None = 该键只在其中一份里出现。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct FingerprintChange {
+    pub key: String,
+    pub from: Option<String>,
+    pub to: Option<String>,
+}
+
+/// 决策时刻战斗状态的指纹投影——[`state_fingerprint`] 的输入，逐字段可读。
+///
+/// 投影面 = 双方 current_idx/lives + 每只精灵（名/实例 id/HP/能量/阵亡/排序后冷却表），
+/// 覆盖决策相关的可观测状态。拆出来的目的只有一个：两个指纹不同时能说出**是哪几项
+/// 变了**（ADR-474 D8；此前只有哈希，实机出现同一回合内指纹来回变化却查不出哪个字段
+/// 在翻）。冷却表排序后输出——HashMap 迭代序不稳定，不可直接用。
+///
+/// **指纹只由本函数的输出决定**：改投影面等于改指纹（对齐训练样本的锚），必须同批评估。
+pub fn state_fingerprint_fields(state: &BattleState) -> Vec<FingerprintField> {
+    let mut out = Vec::new();
     for (si, side) in state.sides.iter().enumerate() {
-        buf.push_str(&format!("|s{si}:i{},l{}", side.current_idx, side.lives));
+        out.push(FingerprintField {
+            key: format!("s{si}.current_idx"),
+            value: format!("|s{si}:i{}", side.current_idx),
+        });
+        out.push(FingerprintField {
+            key: format!("s{si}.lives"),
+            value: format!(",l{}", side.lives),
+        });
         for (pi, pet) in side.pets.iter().enumerate() {
-            buf.push_str(&format!(
-                "|p{pi}:{}#{},{}/{},e{},f{}",
-                pet.spec.name,
-                pet.instance_id,
-                pet.current_hp,
-                pet.max_hp,
-                pet.energy,
-                pet.fainted as u8
-            ));
+            out.push(FingerprintField {
+                key: format!("s{si}.p{pi}.pet"),
+                value: format!("|p{pi}:{}#{}", pet.spec.name, pet.instance_id),
+            });
+            out.push(FingerprintField {
+                key: format!("s{si}.p{pi}.hp"),
+                value: format!(",{}/{}", pet.current_hp, pet.max_hp),
+            });
+            out.push(FingerprintField {
+                key: format!("s{si}.p{pi}.energy"),
+                value: format!(",e{}", pet.energy),
+            });
+            out.push(FingerprintField {
+                key: format!("s{si}.p{pi}.fainted"),
+                value: format!(",f{}", pet.fainted as u8),
+            });
             let mut cds: Vec<(&String, &i32)> = pet.skill_cooldowns.iter().collect();
             cds.sort();
             for (k, v) in cds {
-                buf.push_str(&format!(",c{k}={v}"));
+                out.push(FingerprintField {
+                    key: format!("s{si}.p{pi}.cd.{k}"),
+                    value: format!(",c{k}={v}"),
+                });
             }
         }
+    }
+    out
+}
+
+/// 决策时刻战斗状态指纹（FNV-1a 64，十六进制 16 位）。
+///
+/// 输入 = [`state_fingerprint_fields`] 各项 `value` 按序拼接（跨进程确定性由投影内的
+/// 冷却表排序保证）。
+pub fn state_fingerprint(state: &BattleState) -> String {
+    fingerprint_of_fields(&state_fingerprint_fields(state))
+}
+
+/// 对一份指纹投影求哈希，算法与 [`state_fingerprint`] 相同。
+/// 单独提供是为了让「调用方留存的上一份投影」也能复算出哈希，不必让调用方自己传。
+pub fn fingerprint_of_fields(fields: &[FingerprintField]) -> String {
+    let mut buf = String::new();
+    for f in fields {
+        buf.push_str(&f.value);
     }
     // FNV-1a 64（无外部依赖；provenance 锚足够，非密码学用途）。
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
@@ -354,6 +412,41 @@ pub fn state_fingerprint(state: &BattleState) -> String {
         hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
     }
     format!("{hash:016x}")
+}
+
+/// 两份指纹投影的差异：只列值不同、或键只在其中一份里出现的项（键消失 / 新增也算差异，
+/// 如实带出，不静默丢弃）；两份相同 ⇒ 空表。以键为锚比较，不依赖两份投影的键序相同。
+pub fn fingerprint_diff(prev: &[FingerprintField], cur: &[FingerprintField]) -> Vec<FingerprintChange> {
+    let prev_of_key: std::collections::HashMap<&str, &str> =
+        prev.iter().map(|f| (f.key.as_str(), f.value.as_str())).collect();
+    let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for f in cur {
+        seen.insert(f.key.as_str());
+        match prev_of_key.get(f.key.as_str()) {
+            None => out.push(FingerprintChange {
+                key: f.key.clone(),
+                from: None,
+                to: Some(f.value.clone()),
+            }),
+            Some(&old) if old != f.value => out.push(FingerprintChange {
+                key: f.key.clone(),
+                from: Some(old.to_string()),
+                to: Some(f.value.clone()),
+            }),
+            _ => {}
+        }
+    }
+    for f in prev {
+        if !seen.contains(f.key.as_str()) {
+            out.push(FingerprintChange {
+                key: f.key.clone(),
+                from: Some(f.value.clone()),
+                to: None,
+            });
+        }
+    }
+    out
 }
 
 /// 校验 LLM 深度决策并产出偏好记录。
@@ -705,6 +798,120 @@ mod tests {
             "HP 变化必须改变指纹"
         );
         assert_eq!(state_fingerprint(&s1).len(), 16, "16 位十六进制");
+    }
+
+    /// ADR-474 D8：拆分前的指纹实现，**原样保留**在这里当对照——指纹是对齐训练样本的锚，
+    /// 投影拆分不得改变任何一个状态的指纹值。
+    fn legacy_fingerprint(state: &BattleState) -> String {
+        let mut buf = String::new();
+        for (si, side) in state.sides.iter().enumerate() {
+            buf.push_str(&format!("|s{si}:i{},l{}", side.current_idx, side.lives));
+            for (pi, pet) in side.pets.iter().enumerate() {
+                buf.push_str(&format!(
+                    "|p{pi}:{}#{},{}/{},e{},f{}",
+                    pet.spec.name,
+                    pet.instance_id,
+                    pet.current_hp,
+                    pet.max_hp,
+                    pet.energy,
+                    pet.fainted as u8
+                ));
+                let mut cds: Vec<(&String, &i32)> = pet.skill_cooldowns.iter().collect();
+                cds.sort();
+                for (k, v) in cds {
+                    buf.push_str(&format!(",c{k}={v}"));
+                }
+            }
+        }
+        // FNV-1a 64（无外部依赖；provenance 锚足够，非密码学用途）。
+        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+        for byte in buf.as_bytes() {
+            hash ^= u64::from(*byte);
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        format!("{hash:016x}")
+    }
+
+    /// ADR-474 D8：投影各项 `value` 按序拼接后哈希，必须与拆分前**逐字节相同**。
+    /// 覆盖：夹具原样；双方多宠 + 冷却表乱序插入（验证排序）+ 阵亡 + 换出战位 + 扣命。
+    #[test]
+    fn fingerprint_fields_concat_is_byte_identical_to_legacy() {
+        let mut a = state();
+        assert_eq!(state_fingerprint(&a), legacy_fingerprint(&a));
+        assert_eq!(fingerprint_of_fields(&state_fingerprint_fields(&a)), state_fingerprint(&a));
+
+        a.sides[0].pets[1].skill_cooldowns.insert("3".to_string(), 2);
+        a.sides[0].pets[1].skill_cooldowns.insert("1".to_string(), 0);
+        a.sides[0].pets[2].skill_cooldowns.insert("2".to_string(), 5);
+        a.sides[1].pets[0].skill_cooldowns.insert("0".to_string(), 1);
+        a.sides[1].pets[0].skill_cooldowns.insert("4".to_string(), 3);
+        a.sides[0].pets[2].fainted = true;
+        a.sides[0].current_idx = 1;
+        a.sides[1].lives = 2;
+        assert_eq!(state_fingerprint(&a), legacy_fingerprint(&a));
+        assert_eq!(fingerprint_of_fields(&state_fingerprint_fields(&a)), state_fingerprint(&a));
+    }
+
+    /// ADR-474 D8：投影逐字段可读，键唯一（差异函数以键为锚）。
+    #[test]
+    fn fingerprint_fields_are_readable_per_field() {
+        let s = state();
+        let fields = state_fingerprint_fields(&s);
+        let value_of = |key: &str| {
+            fields
+                .iter()
+                .find(|f| f.key == key)
+                .map(|f| f.value.as_str())
+        };
+        let hp = &s.sides[0].pets[0];
+        assert_eq!(value_of("s0.current_idx"), Some("|s0:i0"));
+        assert_eq!(value_of("s0.lives"), Some(",l4"));
+        assert_eq!(
+            value_of("s0.p0.pet"),
+            Some(format!("|p0:{}#{}", hp.spec.name, hp.instance_id).as_str())
+        );
+        assert_eq!(
+            value_of("s0.p0.hp"),
+            Some(format!(",{}/{}", hp.current_hp, hp.max_hp).as_str())
+        );
+        assert_eq!(value_of("s0.p0.energy"), Some(format!(",e{}", hp.energy).as_str()));
+        assert_eq!(value_of("s0.p0.fainted"), Some(",f0"));
+        assert!(fields.iter().all(|f| !f.key.is_empty() && !f.value.is_empty()));
+        let mut keys: Vec<&str> = fields.iter().map(|f| f.key.as_str()).collect();
+        keys.sort_unstable();
+        keys.dedup();
+        assert_eq!(keys.len(), fields.len(), "键必须唯一");
+    }
+
+    /// ADR-474 D8：差异只列变化项；键新增 / 消失如实带出（另一侧为 None）。
+    #[test]
+    fn fingerprint_diff_lists_only_changed_fields() {
+        let base = state();
+        let base_fields = state_fingerprint_fields(&base);
+        assert!(fingerprint_diff(&base_fields, &state_fingerprint_fields(&state())).is_empty());
+
+        let mut hurt = state();
+        let old_hp = hurt.sides[1].pets[0].current_hp;
+        hurt.sides[1].pets[0].current_hp -= 1;
+        let max_hp = hurt.sides[1].pets[0].max_hp;
+        let diff = fingerprint_diff(&base_fields, &state_fingerprint_fields(&hurt));
+        assert_eq!(diff.len(), 1, "{diff:?}");
+        assert_eq!(diff[0].key, "s1.p0.hp");
+        assert_eq!(diff[0].from, Some(format!(",{old_hp}/{max_hp}")));
+        assert_eq!(diff[0].to, Some(format!(",{}/{max_hp}", old_hp - 1)));
+
+        let mut with_cd = state();
+        with_cd.sides[0].pets[0].skill_cooldowns.insert("1".to_string(), 2);
+        let added = fingerprint_diff(&base_fields, &state_fingerprint_fields(&with_cd));
+        assert_eq!(added.len(), 1, "{added:?}");
+        assert_eq!(added[0].key, "s0.p0.cd.1");
+        assert_eq!(added[0].from, None);
+        assert_eq!(added[0].to, Some(",c1=2".to_string()));
+        let removed = fingerprint_diff(&state_fingerprint_fields(&with_cd), &base_fields);
+        assert_eq!(removed.len(), 1, "{removed:?}");
+        assert_eq!(removed[0].key, "s0.p0.cd.1");
+        assert_eq!(removed[0].from, Some(",c1=2".to_string()));
+        assert_eq!(removed[0].to, None);
     }
 
     /// 2026-10-31 用户报障（恶血脉迪莫）：携带共鸣「愿力强化」+ 系别血脉 ⇒ 军师合法动作

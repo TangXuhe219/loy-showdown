@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-12-12",
+  "updated": "2026-12-13",
   "note": "由 tools/guards/arch_dep_gate.py --update-baseline 生成；导出面只增不减（RM-ARCH-001）。有意新增导出后刷新；删除/改名导出需架构裁定。",
   "ffi": [
     "fn:acceptance_score_json",
@@ -317,6 +317,7 @@
     "fn:battle_enemy_belief_summary",
     "fn:battle_enemy_model_summary",
     "fn:battle_enemy_prediction_summary",
+    "fn:battle_fingerprint_diff_json",
     "fn:battle_legal_actions_json",
     "fn:battle_observe_enemy_event",
     "fn:battle_override_state",
@@ -343,6 +344,7 @@
     "fn:battle_skill_board",
     "fn:battle_speed_line",
     "fn:battle_start",
+    "fn:battle_state_projection_json",
     "fn:battle_status_settlement",
     "fn:battle_step",
     "fn:battle_step_both",
