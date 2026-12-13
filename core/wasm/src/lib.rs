@@ -6868,6 +6868,80 @@ fn legal_actions_json_in(sess: &battle_session::SessionState, side_idx: u8) -> S
     .unwrap_or_else(|_| r#"{"turn":null,"state_fingerprint":null,"actions":[]}"#.to_string())
 }
 
+/// 决策点指纹投影（只读诊断；ADR-474 D8）。
+///
+/// 返回 `{turn, state_fingerprint, fields:[{key,value},…]}`：`fields` 是指纹输入的逐字段
+/// 可读形式（各项 `value` 按序拼接 = 指纹输入），与 `battle_legal_actions_json` 的
+/// `turn / state_fingerprint` 同一坐标系（同一会话锁内读取）。调用方把它留到下一个
+/// 决策点，交给 [`battle_fingerprint_diff_json`] 即可得出两个指纹之间**哪几项变了**。
+/// 无会话 ⇒ `{turn:null, state_fingerprint:null, fields:[]}`。
+#[wasm_bindgen]
+pub fn battle_state_projection_json() -> String {
+    // ADR-329 1b：老导出退化为「取默认全局 → 转调显式实现」。
+    let guard = battle_session::session_lock();
+    let Some(sess) = guard.as_ref() else {
+        return r#"{"turn":null,"state_fingerprint":null,"fields":[]}"#.to_string();
+    };
+    state_projection_json_in(sess)
+}
+
+/// 指纹投影的会话级实现（ADR-329 1b 显式入参；只读）。
+fn state_projection_json_in(sess: &battle_session::SessionState) -> String {
+    let fields = battle_ai::deep_advisor::state_fingerprint_fields(&sess.state);
+    serde_json::to_string(&serde_json::json!({
+        "turn": sess.state.turn,
+        "state_fingerprint": battle_ai::deep_advisor::fingerprint_of_fields(&fields),
+        "fields": fields,
+    }))
+    .unwrap_or_else(|_| r#"{"turn":null,"state_fingerprint":null,"fields":[]}"#.to_string())
+}
+
+/// 两份指纹投影的差异：**当前会话状态** vs 调用方留存的上一份投影（只读诊断；ADR-474 D8）。
+///
+/// [prev_fields_json] = 上一次 [`battle_state_projection_json`] 返回里的 `fields` 数组
+/// 序列化后的字符串。返回 `{ok, turn, prev_fingerprint, state_fingerprint,
+/// changed:[{key,from,to},…]}`；`from / to` 为 null 表示该键只在其中一份投影里出现。
+/// 入参不是合法的投影数组 ⇒ `{ok:false, error:"invalid_input", detail}`；无会话 ⇒
+/// `{ok:false, error:"no_session"}`。两种失败都不猜、不静默吞。
+#[wasm_bindgen]
+pub fn battle_fingerprint_diff_json(prev_fields_json: &str) -> String {
+    // 入参解析留在取会话之前（bad json / 无会话的文案与先后保持）。
+    let prev: Vec<battle_ai::deep_advisor::FingerprintField> =
+        match serde_json::from_str(prev_fields_json) {
+            Ok(v) => v,
+            Err(e) => {
+                return serde_json::json!({
+                    "ok": false,
+                    "error": "invalid_input",
+                    "detail": e.to_string(),
+                })
+                .to_string()
+            }
+        };
+    // ADR-329 1b：老导出退化为「取默认全局 → 转调显式实现」。
+    let guard = battle_session::session_lock();
+    let Some(sess) = guard.as_ref() else {
+        return serde_json::json!({ "ok": false, "error": "no_session" }).to_string();
+    };
+    fingerprint_diff_json_in(sess, &prev)
+}
+
+/// 指纹差异的会话级实现（ADR-329 1b 显式入参；只读）。
+fn fingerprint_diff_json_in(
+    sess: &battle_session::SessionState,
+    prev: &[battle_ai::deep_advisor::FingerprintField],
+) -> String {
+    let cur = battle_ai::deep_advisor::state_fingerprint_fields(&sess.state);
+    serde_json::json!({
+        "ok": true,
+        "turn": sess.state.turn,
+        "prev_fingerprint": battle_ai::deep_advisor::fingerprint_of_fields(prev),
+        "state_fingerprint": battle_ai::deep_advisor::fingerprint_of_fields(&cur),
+        "changed": battle_ai::deep_advisor::fingerprint_diff(prev, &cur),
+    })
+    .to_string()
+}
+
 /// 批 1（ADR-353）· 实时决策样本快照：一次调用原子取「特征 + 合法候选集」。
 ///
 /// 为什么不分别调 `encode_state_features` + `battle_legal_actions_json`：两次调用之间
@@ -10637,6 +10711,87 @@ mod tests {
         let out = battle_decision_capture_json(0);
         let v: serde_json::Value = serde_json::from_str(&out).expect("JSON: {out}");
         assert_eq!(v["ok"], false, "{out}");
+    }
+
+    /// ADR-474 D8：指纹投影与合法动作信封同坐标；差异导出报出「变了哪几项」；
+    /// 坏入参 / 无会话显式报错（不猜、不静默吞）。
+    #[test]
+    fn battle_state_projection_and_diff_contract() {
+        let _guard = test_session_lock();
+        let _ = battle_session::end();
+        let json = r#"{
+            "my": {"pets": [{
+                "name": "迪莫", "types": ["light"], "hp": 300,
+                "skills": [
+                    {"name": "光之冲击", "power": 90, "type": "light", "category": "magical", "energy_cost": 5},
+                    {"name": "聚能", "power": 0, "type": "normal", "category": "status", "energy_cost": 0}
+                ]}]},
+            "enemy": {"pets": [{
+                "name": "花衣蝶", "types": ["bug"], "hp": 150,
+                "skills": [{"name": "虫群", "power": 70, "type": "bug", "category": "physical", "energy_cost": 4}]
+            }]}
+        }"#;
+        battle_session::start(json, "Free", None).expect("开局成功");
+
+        // ① 投影：与合法动作信封同一决策点坐标；字段逐项可读。
+        let proj = battle_state_projection_json();
+        let p: serde_json::Value =
+            serde_json::from_str(&proj).unwrap_or_else(|_| panic!("投影 JSON: {proj}"));
+        let legal = battle_legal_actions_json(0);
+        let lv: serde_json::Value = serde_json::from_str(&legal).expect("信封 JSON: {legal}");
+        assert_eq!(p["turn"], lv["turn"], "{proj} vs {legal}");
+        assert_eq!(p["state_fingerprint"], lv["state_fingerprint"], "{proj} vs {legal}");
+        let fields = p["fields"].as_array().expect("fields 数组");
+        assert!(!fields.is_empty(), "{proj}");
+        assert!(
+            fields.iter().all(|f| f["key"].is_string() && f["value"].is_string()),
+            "{proj}"
+        );
+
+        // ② 状态没变 ⇒ 差异为空，两个指纹相同。
+        let same = battle_fingerprint_diff_json(&serde_json::to_string(&p["fields"]).expect("序列化"));
+        let sv: serde_json::Value =
+            serde_json::from_str(&same).unwrap_or_else(|_| panic!("差异 JSON: {same}"));
+        assert_eq!(sv["ok"], true, "{same}");
+        assert_eq!(sv["prev_fingerprint"], sv["state_fingerprint"], "{same}");
+        assert!(sv["changed"].as_array().expect("changed 数组").is_empty(), "{same}");
+
+        // ③ 注入一次 HP 变化 ⇒ 差异指出我方首只的 HP 那一项（from ≠ to）。
+        let payload = r#"{"myIndex":0,"sides":{"my":[{"name":"迪莫","hp":120,"hpMax":300,"index":0}]}}"#;
+        battle_apply_protocol_truth(payload).expect("注入成功");
+        let after = battle_fingerprint_diff_json(&serde_json::to_string(&p["fields"]).expect("序列化"));
+        let av: serde_json::Value =
+            serde_json::from_str(&after).unwrap_or_else(|_| panic!("差异 JSON: {after}"));
+        assert_eq!(av["ok"], true, "{after}");
+        assert_ne!(av["prev_fingerprint"], av["state_fingerprint"], "{after}");
+        let changed = av["changed"].as_array().expect("changed 数组");
+        let hp = changed
+            .iter()
+            .find(|c| c["key"] == "s0.p0.hp")
+            .unwrap_or_else(|| panic!("差异必须含 s0.p0.hp: {after}"));
+        assert_ne!(hp["from"], hp["to"], "{after}");
+        // 每一项差异都必须是真的变了（没有 from == to 的噪音行）。
+        assert!(
+            changed.iter().all(|c| c["from"] != c["to"]),
+            "{after}"
+        );
+
+        // ④ 坏入参显式报错。
+        let bad = battle_fingerprint_diff_json("{bad");
+        let bv: serde_json::Value = serde_json::from_str(&bad).expect("错误也是 JSON");
+        assert_eq!(bv["ok"], false, "{bad}");
+        assert_eq!(bv["error"], "invalid_input", "{bad}");
+
+        // ⑤ 无会话：投影为空壳、差异显式报错。
+        let _ = battle_session::end();
+        let empty = battle_state_projection_json();
+        let ev: serde_json::Value = serde_json::from_str(&empty).expect("JSON");
+        assert_eq!(ev["turn"], serde_json::Value::Null, "{empty}");
+        assert!(ev["fields"].as_array().expect("数组").is_empty(), "{empty}");
+        let no_sess = battle_fingerprint_diff_json("[]");
+        let nv: serde_json::Value = serde_json::from_str(&no_sess).expect("JSON");
+        assert_eq!(nv["ok"], false, "{no_sess}");
+        assert_eq!(nv["error"], "no_session", "{no_sess}");
     }
 
     /// ADR-390：协议奉献累计注入 → `BattleSide.devotions`（五类语义键）；
