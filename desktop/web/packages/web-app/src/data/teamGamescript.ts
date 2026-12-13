@@ -22,9 +22,10 @@
 
 export const GAMESCRIPT_SCHEMA = 'team_gamescript/v1' as const;
 /**
- * 常用道具建议清单（2026-12-12 用户裁定：**道具自由输入，清单降级为输入提示**——
- * 人工输入通道第一目的，白名单拒收会卡死表达且让数据变薄；读取态对不在清单内的
- * 道具仍标 `action_unresolved` 降级（消费端可能无法执行），但照常渲染不丢）。
+ * 常用共鸣魔法建议清单（**口径=共鸣魔法**，2026-12-13 用户纠正确认：该动作语义是
+ * 「使用共鸣魔法」，界面与文档禁叫「道具」；wire 字段名 `item` 为 v1 契约兼容保留）。
+ * 自由输入不限定（2026-12-12 裁定不变）；读取态对不在清单内的名称仍标
+ * `action_unresolved` 降级（消费端可能无法执行），但照常渲染不丢。
  * 取值 = 绑定表 leader_items（进化之力 / 愿力强化）。
  */
 export const GAMESCRIPT_SUGGESTED_ITEMS: readonly string[] = ['进化之力', '愿力强化'];

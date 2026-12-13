@@ -2799,7 +2799,7 @@
   "team_edit_gamescript_action_add_skill": "+ Skill",
   "team_edit_gamescript_action_add_switch": "+ Switch-in",
   "team_edit_gamescript_action_skill": "Skill",
-  "team_edit_gamescript_action_item": "Item",
+  "team_edit_gamescript_action_item": "Magic",
   "team_edit_gamescript_action_switch": "Switch-in",
   "team_edit_gamescript_action_remove": "Remove action",
   "team_edit_gamescript_skill_pick": "Pick a skill…",
@@ -6161,10 +6161,10 @@
   "skill_score_help_constants_correction": "Constants used by community correction",
   "skill_score_help_constants_base": "Constants in the model-fit formula (explained)",
   "skill_score_help_version_line": "Model-fit artifact {{score}} · correction formula v{{corr}}",
-  "team_edit_gamescript_goal_input_placeholder": "Step name, e.g.:",
-  "team_edit_gamescript_item_input_placeholder": "Item name",
+  "team_edit_gamescript_goal_input_placeholder": "Step name (type freely, or pick from hints)",
+  "team_edit_gamescript_item_input_placeholder": "Magic name",
   "team_edit_gamescript_item_confirm": "Add",
-  "team_edit_gamescript_action_add_item": "+ Item",
+  "team_edit_gamescript_action_add_item": "+ Magic",
   "team_edit_gamescript_generate": "Smart reorder description",
   "team_edit_gamescript_generating": "Reading the play from description…",
   "team_edit_gamescript_gen_title": "Analyze pets mentioned in the description (pin ambiguous ones first), then rewrite and draft steps",
@@ -6178,5 +6178,7 @@
   "team_edit_gamescript_entity_keep": "Keep as written",
   "team_edit_gamescript_entity_unknown": "No close match (keep as written)",
   "team_edit_gamescript_entity_confirm": "Confirm & draft steps",
-  "team_edit_gamescript_gen_done": "Draft ready — review each step, then save."
+  "team_edit_gamescript_gen_done": "Draft ready — review each step, then save.",
+  "team_edit_gamescript_switch_need_member": "Pick which pet switches in (the Pet dropdown above) first",
+  "team_edit_gamescript_gen_truncated": "Description too long — only the first 50k characters joined generation"
 }

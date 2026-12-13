@@ -18,17 +18,20 @@ import {
   rewriteDescription,
 } from '../src/data/gamescriptExtract.ts';
 
-test('prompt：包含描述原文与 JSON 输出约定（不做归一——职责分离）', () => {
-  const q = buildExtractionQuestion('开局首领化，然后换输出推队');
-  assert.ok(q.includes('开局首领化，然后换输出推队'));
+test('prompt：二段指令不含文案本体（文案走 context 块，绕 1000 字符 413 闸）', () => {
+  const q = buildExtractionQuestion();
   assert.ok(q.includes('"pets"') && q.includes('"steps"'));
+  assert.ok(q.includes('共鸣魔法'), '动作口径=共鸣魔法（2026-12-13 用户纠正确认，禁叫道具）');
   assert.ok(!q.includes('setup_weather'), 'prompt 不应包含词表 id（归一是下游职责）');
+  const e = buildEntityAnalysisQuestion();
+  assert.ok(e.includes('{"pets"') && e.includes('不要纠正'));
 });
 
-test('一段 prompt：只抽精灵名原文写法（保留错别字不纠正）', () => {
-  const q = buildEntityAnalysisQuestion('布咕咕白嫖印记，狗子双换');
-  assert.ok(q.includes('布咕咕白嫖印记，狗子双换'));
+test('一段 prompt：只抽精灵名原文写法（文案走 context 块，不含在 question 里）', () => {
+  const q = buildEntityAnalysisQuestion();
+  assert.ok(q.includes('{"pets"'));
   assert.ok(q.includes('不要纠正'), '明确要求保留原文写法（指认在归一层做）');
+  assert.ok(!q.includes('布咕咕'), '文案本体走 context 块，不在 question 内');
 });
 
 test('一段解析：parseEntityList 容忍围栏并去噪', () => {
