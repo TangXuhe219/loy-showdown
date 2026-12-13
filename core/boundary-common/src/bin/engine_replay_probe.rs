@@ -42,13 +42,39 @@ use protocol_wire::turn::{extract_turn_observation, extract_turn_skill_pools, TU
 
 // ADR-434 §13 T1：种子/动作类型与回放包装配单点都在 `replay_bundle`，本 bin 只做探测编排。
 use boundary_common::replay_bundle::{
-    build_session_replay, load_alias_names, load_counter_pairs, load_form_traits, load_form_types,
-    load_skill_specs, ActionsByTurn, BundleInput, FedAction, Observed, SeedPet,
+    build_session_replay, load_alias_names, load_counter_pairs, load_form_base_stats,
+    load_form_traits, load_form_types, load_skill_specs, ActionsByTurn, BundleInput, FedAction,
+    Observed, SeedPet,
 };
 use battle_record::session_replay::{ActionKind, Provenance, SessionReplay, TypeChart};
 
 const LINEUP_MSG: u16 = 0x1316;
 const SETTLE_MSG: u16 = 0x132c;
+
+/// f14 六维块 → (面板终值, 种族值)。dim 序在回填处按 HP 吻合自检；不是 6 维 = 不认。
+fn stats_block(dims: &[protocol_wire::creature::StatValue]) -> Option<([i32; 6], [i32; 6])> {
+    if dims.len() != 6 {
+        return None;
+    }
+    Some((
+        [
+            dims[0].total as i32,
+            dims[1].total as i32,
+            dims[2].total as i32,
+            dims[3].total as i32,
+            dims[4].total as i32,
+            dims[5].total as i32,
+        ],
+        [
+            dims[0].base as i32,
+            dims[1].base as i32,
+            dims[2].base as i32,
+            dims[3].base as i32,
+            dims[4].base as i32,
+            dims[5].base as i32,
+        ],
+    ))
+}
 
 /// 克制：`damage-core` 单点表（双属性复合口径，与 ffi/wasm 生产路径同源）。
 ///
@@ -326,6 +352,13 @@ fn main() {
     let form_traits = load_form_traits(req["form_traits_path"].as_str());
     // confId → 属性（静态游戏数据；协议帧不带属性，缺了克制就恒中性）。
     let form_types = load_form_types(req["form_types_path"].as_str());
+    // ADR-477 D3：种族值静态底座（pets.json forms[].base_stats）。只填 base_stats，
+    // 不填 stats（面板终值）、不计入 stats_injected。**默认关闭**：`spec.base_stats`
+    // 会被驱动器/信念/等级重算消费（复核 W2），默认开启会改变既有回放行为；
+    // 显式 `static_base_stats=true` 才启用。`loaded=false` 可区分资产缺席（公开仓）。
+    let static_base_stats = req["static_base_stats"].as_bool().unwrap_or(false);
+    let form_base_stats = load_form_base_stats(req["pets_path"].as_str());
+    let form_base_stats_loaded = !form_base_stats.is_empty();
 
     // ── 锚与播种材料（口径与 replay_facts_probe 一致：roster 实体锚 + 131a 增补） ──
     // 批 0 诊断开关（只影响输出体积，不影响语义）。
@@ -344,7 +377,42 @@ fn main() {
     // entity → 六维原始块（面板终值 + 种族值；dim 1..6，语义序在回填处按 HP 吻合判定）。
     let mut stats_by_entity: BTreeMap<u64, ([i32; 6], [i32; 6])> = BTreeMap::new();
     let mut stats_hp_mismatch: u64 = 0;
+    // 维序已验证（种族值命中 HP-first）但面板 HP 与 roster hp_max 不一致的槽数。
+    let mut stats_hp_total_mismatch: u64 = 0;
+    // ADR-477 批 B 可观测面：0x1316 我方 f14 覆盖（6/6 是预期；缺失如实计数）。
+    // 只统计**首个**可用 0x1316 帧（与 lineup_names 同口径），避免重连/多帧把分母累加超 6。
+    let mut lineup_my_with_f14: u64 = 0;
+    let mut lineup_my_without_f14: u64 = 0;
+    let mut lineup_stats_counted = false;
     for frame in &frames {
+        // ADR-477 批 B：0x1316 我方 6/6 带 f14（敌方结构性不带，缺失如实留空）。
+        // 先于 0x131a 收集，roster 回填时六槽都能命中（此前只覆盖上过场的 189/618）。
+        if frame.msg_type == LINEUP_MSG {
+            let lu = extract_lineup_creatures(&frame.proto, Some(LINEUP_MSG));
+            if !lu.applicable {
+                continue;
+            }
+            if !lineup_stats_counted {
+                for c in &lu.my {
+                    if c.stats.is_some() {
+                        lineup_my_with_f14 += 1;
+                    } else {
+                        lineup_my_without_f14 += 1;
+                    }
+                }
+                lineup_stats_counted = true;
+            }
+            for c in &lu.my {
+                // 0x1316 my 块 = 阵容分组锚（与 lineup_names 同源）；entity_id 跨帧稳定。
+                my_entities.insert(c.entity_id);
+            }
+            for c in lu.my.iter().chain(lu.enemy.iter()) {
+                if let Some((panel, base)) = c.stats.as_deref().and_then(stats_block) {
+                    stats_by_entity.entry(c.entity_id).or_insert((panel, base));
+                }
+            }
+            continue;
+        }
         if frame.msg_type != TURN_MSG_TYPE {
             continue;
         }
@@ -364,28 +432,8 @@ fn main() {
         // 取 `StatValue.total = calc + bonus`（面板终值）。dim 序在回填处按 HP 吻合
         // 自检判定（对不上就丢弃并计数，不猜顺序）。
         for c in rc.my_on_field.iter().chain(rc.enemy.iter()) {
-            if let Some(dims) = &c.stats {
-                if dims.len() == 6 {
-                    stats_by_entity.entry(c.entity_id).or_insert_with(|| {
-                        let panel = [
-                            dims[0].total as i32,
-                            dims[1].total as i32,
-                            dims[2].total as i32,
-                            dims[3].total as i32,
-                            dims[4].total as i32,
-                            dims[5].total as i32,
-                        ];
-                        let base = [
-                            dims[0].base as i32,
-                            dims[1].base as i32,
-                            dims[2].base as i32,
-                            dims[3].base as i32,
-                            dims[4].base as i32,
-                            dims[5].base as i32,
-                        ];
-                        (panel, base)
-                    });
-                }
+            if let Some((panel, base)) = c.stats.as_deref().and_then(stats_block) {
+                stats_by_entity.entry(c.entity_id).or_insert((panel, base));
             }
         }
     }
@@ -468,11 +516,18 @@ fn main() {
             // dims 原始序与 Stats6 字段序若不一致会被 HP 自检抓出（丢弃 + 计数），
             // 不猜顺序（数据债可查 stats_hp_mismatch）。
             if let Some((panel, base)) = stats_by_entity.get(&pet.entity_id) {
-                let hp_idx = panel.iter().position(|v| *v == pet.hp_max as i32);
+                // dim 序自检：优先「面板 HP == roster hp_max」；不一致时用**种族值**复核
+                // （f14 base 与 pets.json 形态表同源）——base 命中 idx0 说明序仍是
+                // HP-first，只是面板 HP 与 roster hp_max 口径不同（等级/成长/变身），
+                // 保留面板值并单独计数，不猜顺序。
+                let static_base_hp = form_base_stats.get(&pet.conf_id).map(|b| b.hp);
+                let hp_idx = panel
+                    .iter()
+                    .position(|v| *v == pet.hp_max as i32)
+                    .or_else(|| static_base_hp.and_then(|hp| base.iter().position(|v| *v == hp)));
                 match hp_idx {
                     // 契约 Stats6 序：hp, attack, magic_attack, defense, magic_defense, speed。
-                    // 协议 dim 序若以 hp 起头（idx 0）则同序直取；其它位置视为未验证 ⇒ 丢弃。
-                    Some(0) => {
+                    Some(0) if panel[0] == pet.hp_max as i32 => {
                         let s = battle_record::session_replay::Stats6 {
                             hp: panel[0],
                             attack: panel[1],
@@ -492,15 +547,33 @@ fn main() {
                         seed.stats = Some(s);
                         seed.base_stats = Some(b);
                     }
+                    Some(0) => {
+                        // 维序由种族值复核为 HP-first，但面板 HP ≠ roster hp_max（等级/成长/
+                        // 变身口径未定）——**保留不动**：不猜哪个是引擎所需，只登记缺口。
+                        stats_hp_total_mismatch += 1;
+                        if seed_debug.len() < 60 {
+                            seed_debug.push(format!(
+                                "stats dropped(hp total mismatch) entity={} hp_max={} panel_hp={} base={base:?}",
+                                pet.entity_id, pet.hp_max, panel[0]
+                            ));
+                        }
+                    }
                     _ => {
                         stats_hp_mismatch += 1;
                         if seed_debug.len() < 60 {
                             seed_debug.push(format!(
-                                "stats dropped entity={} hp_max={} panel={panel:?}",
+                                "stats dropped(order unverified) entity={} hp_max={} static_base_hp={static_base_hp:?} panel={panel:?} base={base:?}",
                                 pet.entity_id, pet.hp_max
                             ));
                         }
                     }
+                }
+            }
+            // ADR-477 D3：base_stats 静态底座（pets.json 种族值）——只填 base，
+            // 不填 stats（面板终值）、不计入 stats_injected；缺失如实留空。
+            if static_base_stats && seed.base_stats.is_none() {
+                if let Some(base) = form_base_stats.get(&pet.conf_id) {
+                    seed.base_stats = Some(*base);
                 }
             }
             *next += 1;
@@ -1883,6 +1956,16 @@ fn main() {
             }
         }
     }
+    // ADR-477 批 B 可观测面：六槽级 stats/base_stats 覆盖率（分母 6/侧）。
+    let my_stats_slots = seeds[0].iter().filter(|s| s.stats.is_some()).count();
+    let my_base_slots = seeds[0].iter().filter(|s| s.base_stats.is_some()).count();
+    let enemy_stats_slots = seeds[1].iter().filter(|s| s.stats.is_some()).count();
+    let enemy_base_slots = seeds[1].iter().filter(|s| s.base_stats.is_some()).count();
+    // 复核 W6：f14 实体未命中任何 roster 槽 = 可观测暗角，如实计数（不静默闲置）。
+    let stats_entities_unmapped = stats_by_entity
+        .keys()
+        .filter(|entity| !entities.contains_key(*entity))
+        .count();
     let rate = |m: u64, t: u64| if t > 0 { Some((m as f64 / t as f64 * 10000.0).round() / 100.0) } else { None };
     let out = serde_json::json!({
         "schema": "engine_replay_probe/v1",
@@ -1891,6 +1974,20 @@ fn main() {
         "bundle_written": bundle_written,
         "capture_started_mid_game": capture_started_mid_game,
         "anchor": anchor,
+        "stats_slots": {
+            "my_panel": my_stats_slots,
+            "my_base": my_base_slots,
+            "enemy_panel": enemy_stats_slots,
+            "enemy_base": enemy_base_slots,
+            "lineup_my_with_f14": lineup_my_with_f14,
+            "lineup_my_without_f14": lineup_my_without_f14,
+            "stats_entities": stats_by_entity.len(),
+            "stats_entities_unmapped": stats_entities_unmapped,
+            "stats_hp_mismatch": stats_hp_mismatch,
+            "stats_hp_total_mismatch": stats_hp_total_mismatch,
+            "static_base_stats_enabled": static_base_stats,
+            "form_base_stats_loaded": form_base_stats_loaded,
+        },
         "initial_anchor": initial_anchor,
         "first_divergence": {
             "step": if anchor == "each_turn" {
