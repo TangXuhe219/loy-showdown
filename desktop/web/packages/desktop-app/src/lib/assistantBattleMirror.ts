@@ -46,6 +46,8 @@ import {
   battlePreviewSkillDamagesV2,
   battleSpeedLine,
   battleEnemyActionValues,
+  battleFingerprintDiff,
+  battleStateProjection,
   type EnemyActionValues,
   type EnemyBeliefSummary,
   // ADR-404 F：带拒算原因的版本（阵亡换人间隙 ≠ wasm 未就绪，文案要如实）
@@ -108,8 +110,11 @@ import {
   createDecisionPointTracker,
   shouldComputeAdvice,
   formatDecisionPointEvent,
+  formatDecisionPointLife,
   type DecisionPointState,
 } from './advisorDecisionPoint';
+import { createFingerprintTrace } from './advisorFingerprintTrace';
+import { readAdviceBest } from './advisorPayloadDiagnostics';
 import { isPlaceholderSkillName } from './skillNameGuards';
 // ADR-452 S4：E 层派生契约（provenance/range/basedOn/stale；不计算数值）
 import { buildDerivedState, makeDerivedField, unavailableField, type DerivedFieldMeta, type DerivedState as DerivedStateType } from './derivedState';
@@ -2721,6 +2726,10 @@ let adviceRecomputeQueued = false;
 let decisionEventSeq = 0;
 /** ADR-460 D1：当前决策点（null = 无引擎身份 / 会话已复位）。 */
 let decisionPoint: DecisionPointState | null = null;
+/** ADR-474 D8：当前决策点存续期间最近一次读到的搜索模拟数（寿命摘要用；开新点即清）。 */
+let decisionPointSims: number | null = null;
+/** ADR-474 D8：敌方动作列上一次留痕的签名（内容没变不重复打）。 */
+let lastEnemyActionLogSig = '';
 /** 决策点评估的 trailing 去抖窗口（毫秒）：吸收同一拍内连续的真值注入 / step。 */
 const DECISION_POINT_DEBOUNCE_MS = 150;
 /**
@@ -4042,6 +4051,9 @@ export function applyProtocolResonanceToEngine(name: string): boolean {
   }
   engineResonanceApplied = n;
   invalidateDamagePreviewCache('resonance');
+  // ADR-474 D8：共鸣补注直接写引擎会话，不经过快照采纳 / 镜像两个采样点——这里补采一次，
+  // 否则这次写入造成的指纹变化会被记到下一个采样点名下（归因错位）。
+  fingerprintTrace.sample('resonance');
   diagLog(
     'skill-panel',
     `引擎补注共鸣魔法：${n}（协议真值；合法动作 + 愿力冲击预览随之启用）`,
@@ -6739,6 +6751,8 @@ export function adoptEngineSnapshot(origin: TruthOrigin, snap: BattleSnapshot | 
   if (!snap || !Array.isArray(snap.sides) || snap.sides.length < 2) return;
   if (snap === lastSnapshot) return;
   lastSnapshot = snap;
+  // ADR-474 D8：真值注入 / 技能面回写 / 带入回注后的状态写入——指纹变了就留一行字段级差异。
+  fingerprintTrace.sample('adopt');
   mirrored = true;
   pushCurrent();
   // ADR-460 D1：非快照写入（真值注入 / 技能面回写 / 带入回注）后评估决策点。
@@ -6749,6 +6763,8 @@ export function adoptEngineSnapshot(origin: TruthOrigin, snap: BattleSnapshot | 
 function mirrorSnapshot(snap: BattleSnapshot): void {
   if (!snap || !Array.isArray(snap.sides) || snap.sides.length < 2) return;
   lastSnapshot = snap;
+  // ADR-474 D8：引擎 step / 回合推进后的状态写入——指纹变了就留一行字段级差异。
+  fingerprintTrace.sample('mirror');
   if (!isTauri()) return;
   const json = snapshotToMirrorJson(snap, 'snapshot');
   if (!json) return;
@@ -6760,6 +6776,7 @@ function mirrorSnapshot(snap: BattleSnapshot): void {
   // ADR-460 D1：改由决策点事件触发（身份或可用性变化才算；trailing 去抖吸收连续 step）。终局快照 = 决策点关闭。
   if (snap.finished) {
     decisionTracker.reset();
+    fingerprintTrace.reset();
     resetAdvisorSearchHost();
   } else decisionTracker.notify('mirror');
 }
@@ -6812,6 +6829,10 @@ function resetSessionState(): void {
   adviceComputePending = false;
   adviceRecomputeQueued = false;
   decisionTracker.reset();
+  fingerprintTrace.reset();
+  // ADR-474 D8：诊断留痕的去重状态随会话清（否则新局第一行可能被上一局末尾的签名吞掉）。
+  decisionPointSims = null;
+  lastEnemyActionLogSig = '';
   // ADR-460 P2-2b：搜索宿主随会话复位（清上一局装配终态 + 停泵）。
   resetAdvisorSearchHost();
   bestPlayText = '';
@@ -7138,10 +7159,20 @@ const decisionTracker = createDecisionPointTracker({
   // 观战局也算一种「不可用」：观战 ⇒ 参战的翻转要能重新触发计算。
   readAvailability: () =>
     getViewMode() === 'spectate' ? 'spectate' : adviceDegraded ? (adviceDegradedReason ?? 'misalign') : 'ok',
-  onEvent: (verdict, source) => {
+  onEvent: (verdict, source, ended) => {
     decisionPoint = verdict.state;
     decisionEventSeq += 1;
     diagLog('advice-audit', `kind=decision ${formatDecisionPointEvent(verdict, source)} seq=${decisionEventSeq}`);
+    // ADR-474 D8：决策点结束（被取代 / 关闭）留一行寿命摘要——一局 45 个点时，靠它读出
+    // 每个点活了多久、期间搜了多少次。
+    if (ended && (verdict.kind === 'superseded' || verdict.kind === 'closed')) {
+      diagLog(
+        'advice-audit',
+        `kind=decision-point-close ${formatDecisionPointLife(ended, mirrorNowMs(), decisionPointSims)} endReason=${verdict.kind} seq=${decisionEventSeq}`,
+      );
+    }
+    // 开新点 ⇒ 期间模拟数重新计。
+    if (verdict.kind === 'opened' || verdict.kind === 'superseded') decisionPointSims = null;
     // ADR-460 P2-2a：决策点驱动搜索作业。开启/被取代 = 开新作业并起泵（幂等）；
     // 关闭 / 可用性转差（降级、观战）= 停泵置停止令牌（装配转 finished，读者看到最终态）。
     if (verdict.kind === 'opened' || verdict.kind === 'superseded') {
@@ -7158,6 +7189,16 @@ const decisionTracker = createDecisionPointTracker({
     }
     if (shouldComputeAdvice(verdict)) computeAdvice();
   },
+});
+
+/** ADR-474 D8：指纹差异留痕（只读；引擎差异导出缺席时如实写「不可用」）。 */
+const fingerprintTrace = createFingerprintTrace({
+  readProjection: () => {
+    const p = battleStateProjection();
+    return p ? { turn: p.turn, fingerprint: p.state_fingerprint, fields: p.fields } : null;
+  },
+  diffAgainst: (prevFields) => battleFingerprintDiff(prevFields),
+  log: (line) => diagLog('advice-audit', line),
 });
 
 /**
@@ -7241,6 +7282,9 @@ function computeAdvice(): void {
     }
     let searchMs: number | null = null;
     let sims: number | null = null;
+    // ADR-474 D8：同一份建议载荷里顺带取首选动作的 Q / 访问数（诊断字段；缺失留空）。
+    let bestQ: number | null = null;
+    let bestVisits: number | null = null;
     let next: OverlayAdvice;
     let engineAdviceOk = true;
     try {
@@ -7252,13 +7296,12 @@ function computeAdvice(): void {
           ? freshWorkerAdvice(decisionPoint?.identity.fingerprint ?? null) ?? sessionAdvice()
           : sessionAdvice();
       searchMs = Math.max(0, Math.round(mirrorNowMs() - searchStart));
-      try {
-        sims = raw
-          ? (JSON.parse(raw) as { my_recommendation?: { simulations?: number | null } })?.my_recommendation?.simulations ?? null
-          : null;
-      } catch {
-        sims = null;
-      }
+      // ADR-474 D8：首选动作的 Q / 访问数 / 模拟数走诊断旁路（不进展示 DTO）。
+      const readout = readAdviceBest(raw);
+      sims = readout.simulations;
+      bestVisits = readout.bestVisits;
+      bestQ = readout.bestQ;
+      decisionPointSims = sims;
       next = mapSessionAdviceJson(raw);
       logAdviceSearchStats(raw);
       // ADR-206 D7：本服技能携带率（第一级）——按敌方当前出战精灵名刷新，异步不阻塞。
@@ -7292,7 +7335,9 @@ function computeAdvice(): void {
         enemyActionValuesData = null;
       } else {
         try {
+          const e4StartedAt = mirrorNowMs();
           enemyActionValuesData = battleEnemyActionValues();
+          logEnemyActionValues(enemyActionValuesData, e4StartedAt);
         } catch {
           enemyActionValuesData = null;
           skillUsageForActive = null;
@@ -7388,7 +7433,7 @@ function computeAdvice(): void {
           ` decTurn=${next.decisionTurn ?? '-'} decFp=${next.decisionFingerprint ?? '-'}` +
           ` legalTurn=${legalNow.turn ?? '-'} legalFp=${legalNow.state_fingerprint ?? '-'}` +
           ` stale=${!comparable ? 'unknown' : mismatch ? 'mismatch' : 'ok'}` +
-          ` seq=${decisionEventSeq} sinceOpenMs=${decisionPoint ? Math.max(0, Math.round(mirrorNowMs() - decisionPoint.openedAtMs)) : '-'} searchMs=${searchMs ?? '-'} sims=${sims ?? '-'} suff=${next.sufficiency ?? '-'} ready=${next.recommendationReady ? 1 : 0} status=${next.searchStatus}`,
+          ` seq=${decisionEventSeq} sinceOpenMs=${decisionPoint ? Math.max(0, Math.round(mirrorNowMs() - decisionPoint.openedAtMs)) : '-'} searchMs=${searchMs ?? '-'} sims=${sims ?? '-'} suff=${next.sufficiency ?? '-'} ready=${next.recommendationReady ? 1 : 0} status=${next.searchStatus} bestQ=${bestQ != null ? bestQ.toFixed(3) : '-'} bestVisits=${bestVisits ?? '-'}`,
       );
     } catch {
       /* 审计失败不阻断建议 */
@@ -7444,6 +7489,37 @@ function skillNameAt(side: 'my' | 'enemy', skillIndex: number): string | null {
  * 本地文件仍保留完整内容（用户本机）；上传副本走本函数。
  */
 const REPORT_SECRET_KEYS = /^(playerId|player_id|uin|roleId|role_id|accountId|account_id|qq|token|secret|password|authorization)$/i;
+/**
+ * ADR-474 D8：敌方动作列一行留痕（纯诊断）——列里有哪些动作及估值、引擎合法集里有哪些
+ * 没进列（被裁剪的集合；裁剪原因引擎暂未透出）。
+ * 只在「谁在列 / 谁没进列 / 来源」变化时打：估值每拍都在微变，去重签名不含估值，否则等于不去重。
+ */
+function logEnemyActionValues(data: EnemyActionValues | null, startedAtMs: number): void {
+  if (!data) return;
+  const rows = data.enemy_actions ?? [];
+  // 敌方合法集取不到时如实写「未知」，不与「合法动作全在列」混成同一个符号。
+  let legalIds: string[] | null = null;
+  try {
+    const homeIdx = typeof lastSnapshot?.home_side_idx === 'number' ? lastSnapshot.home_side_idx : 0;
+    legalIds = battleLegalActionsEnvelope(1 - homeIdx).actions.map((a) => a.action_id);
+  } catch {
+    /* 取不到敌方合法集时不猜 */
+  }
+  const listed = new Set(rows.map((r) => r.action_id));
+  const notListedIds = legalIds ? legalIds.filter((id) => !listed.has(id)) : null;
+  const notListed =
+    notListedIds == null ? '未知（取不到敌方合法集）' : notListedIds.length > 0 ? notListedIds.join('/') : '无';
+  const sig = `${data.source}|${rows.map((r) => r.action_id).join(',')}|${notListed}`;
+  if (sig === lastEnemyActionLogSig) return;
+  lastEnemyActionLogSig = sig;
+  diagLog(
+    'advice-audit',
+    `[e4·敌方列] source=${data.source} build=${data.build_ms ?? '-'}ms（墙钟${Math.max(0, Math.round(mirrorNowMs() - startedAtMs))}ms）` +
+      ` 行=[${rows.map((r) => `${r.action_id}:${r.label}=${(r.my_win_rate * 100).toFixed(0)}%`).join(' | ')}]` +
+      ` 未入列(合法但不在列)=${notListed}`,
+  );
+}
+
 /**
  * 军师搜索诊断（2026-11-06）：把 MCTS 迭代数与各动作访问数打进助手日志。
  *
@@ -8313,6 +8389,9 @@ export function handleOverlayUserAction(payload: string): void {
         // 落成 config 后方可进真值（truthOrigin.ts 的 manual 口径）。
         const after = battleOverrideState('config', payloadRaw);
         if (after) {
+          // ADR-474 D8：人工修正直接写引擎会话（血量 / 能量 / 冻结都在指纹投影里），
+          // 不经过快照采纳 / 镜像两个采样点——这里补采一次，让指纹差异行归到「人工修正」名下。
+          fingerprintTrace.sample('manual-override');
           diagLog('panel', `[修正] fieldOverride 写回成功：${payloadRaw.slice(0, 160)}（引擎态已校准）`);
           pushCurrent();
         } else {

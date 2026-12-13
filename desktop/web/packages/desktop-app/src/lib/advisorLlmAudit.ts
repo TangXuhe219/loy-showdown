@@ -63,16 +63,24 @@ export function classifyLlmDecision(input: LlmDecisionInput): {
   return { outcome: 'eligible', reason: null };
 }
 
-/** 渲染 `kind=<kind> key=value ...`：value 为 null/undefined ⇒ `-`；字符串空白折叠 + 80 字符截断。 */
-export function formatLlmAuditLine(
-  kind: 'decision' | 'outcome',
-  fields: ReadonlyArray<readonly [string, string | number | null | undefined]>,
-): string {
+/** LLM 审计 / 汇总行共用的字段类型：`[键, 值]`。 */
+export type LlmAuditFields = ReadonlyArray<readonly [string, string | number | null | undefined]>;
+
+/**
+ * 渲染 `key=value ...`：value 为 null/undefined ⇒ `-`；字符串空白折叠 + 80 字符截断。
+ * 审计行（`formatLlmAuditLine`）与会话汇总行（`[llm-summary]`）共用同一套 null / 截断口径。
+ */
+export function formatLlmAuditFields(fields: LlmAuditFields): string {
   const render = (value: string | number | null | undefined): string => {
     if (value === null || value === undefined) return '-';
     if (typeof value === 'number') return String(value);
     return value.replace(/\s+/g, '_').slice(0, 80);
   };
-  const body = fields.map(([key, value]) => `${key}=${render(value)}`).join(' ');
+  return fields.map(([key, value]) => `${key}=${render(value)}`).join(' ');
+}
+
+/** 渲染 `kind=<kind> key=value ...`（字段渲染规则见 `formatLlmAuditFields`）。 */
+export function formatLlmAuditLine(kind: 'decision' | 'outcome', fields: LlmAuditFields): string {
+  const body = formatLlmAuditFields(fields);
   return `kind=${kind}${body ? ` ${body}` : ''}`;
 }

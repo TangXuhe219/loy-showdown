@@ -38,6 +38,8 @@
  * - **审计主窗化**：每个决策点恰一行 `[llm-audit] kind=decision seq=N turn=N fp=…
  *   outcome=ran|skipped|failed reason=…`。行在「本决策点结论确定」时落：请求完成 /
  *   失败 / 被作废，或决策点关闭时仍无请求（记最终跳过原因）。`tab_hidden` 已退役。
+ *   ADR-474 D7/D8：行上另有 `pt=`（决策点唯一序号）与 `fetch_ms / doc_ms / ttft_ms / total_ms`
+ *   （请求耗时拆分）；显示会话结束经 `emitSummary` 落一行 `[llm-summary]`。
  * - **DTO 广播**：`EV_OVERLAY_ADVISOR_LLM_DTO`（Tauri 事件，复用既有跨窗桥机制）
  *   携带 profileName / hasProfile / 正文 / 进行中态 / 决策指纹；浮窗挂载时发
  *   `advisorLlmSync` 请求补发当前 DTO。
@@ -46,7 +48,7 @@
  *   L2-004（纯核心可脱离 Tauri / wasm 单测）
  */
 
-import { formatLlmAuditLine, type LlmAuditReason } from './advisorLlmAudit';
+import { formatLlmAuditFields, formatLlmAuditLine, type LlmAuditReason } from './advisorLlmAudit';
 import { autoExplainDecision } from './advisorExplainGate';
 import {
   buildPreferencePairRowFromUserActual,
@@ -200,6 +202,11 @@ export interface AdvisorLlmCoreDeps {
   readSessionId(): string;
   /** 追加一行偏好对（runtime 走 Rust `append_preference_pair`；纯核心测试收集之）。 */
   appendPreferencePair(row: PreferencePairRow): void;
+  /**
+   * 会话结束时的 `[llm-summary]` 一行（ADR-474 D7）。与 `emitAudit` 分开：逐决策点的审计行
+   * 计数不该被汇总行搅动。未提供 ⇒ 不落汇总（纯核心的既有测试不受影响）。
+   */
+  emitSummary?(body: string): void;
 }
 
 interface PointIdentity {
@@ -244,6 +251,14 @@ interface PointState {
   userActualRound: number | null;
   /** 偏好对是否已离开本点（已落行或已进 pending；防重复落行）。 */
   pairCaptured: boolean;
+  /** 点序号：同一显示会话内每个决策点唯一、单调递增（审计行 `pt=`）。 */
+  pointNo: number;
+  /** 请求各段耗时（毫秒；未发生到该段 = null）。`ttftMs` = 发出请求到首个正文片段。 */
+  reqStartedAtMs: number | null;
+  fetchMs: number | null;
+  docMs: number | null;
+  ttftMs: number | null;
+  totalMs: number | null;
 }
 
 /** 已关闭但尚未等到下一回合收束的偏好对（`user_actual` 待回填）。 */
@@ -298,6 +313,18 @@ export class AdvisorLlmPipelineCore {
   private readonly deps: AdvisorLlmCoreDeps;
   private lastSeq = 0;
   private point: PointState | null = null;
+  /** 决策点唯一序号发生器（同一核心实例内单调递增；审计行 `pt=`）。 */
+  private pointCounter = 0;
+  /** 本显示会话的 LLM 汇总（`[llm-summary]` 用；close 时落一行后清零）。 */
+  private sessionStats = {
+    points: 0,
+    ran: 0,
+    superseded: 0,
+    skipped: 0,
+    failed: 0,
+    lifetimesMs: [] as number[],
+    requestMs: [] as number[],
+  };
   private lastObservation: AdvisorLlmObservation | null = null;
   /** 已关闭、等待下一回合收束回填 `user_actual` 的偏好对（FIFO；对局结束清空丢弃）。 */
   private pendingPairs: PendingPreferencePair[] = [];
@@ -494,6 +521,7 @@ export class AdvisorLlmPipelineCore {
     this.enqueuePreferencePair(point);
     // 当前点之外若还有「新 seq 身份未解析」的挂起点，close 时 best-effort 补行。
     this.emitPendingAudit();
+    this.emitSessionSummary();
     // 对局 / 显示会话结束：不再有「下一回合收束」，未回填的偏好对整行丢弃（不留半行）。
     this.pendingPairs = [];
     this.point = null;
@@ -612,6 +640,12 @@ export class AdvisorLlmPipelineCore {
       userActual: null,
       userActualRound: null,
       pairCaptured: false,
+      pointNo: ++this.pointCounter,
+      reqStartedAtMs: null,
+      fetchMs: null,
+      docMs: null,
+      ttftMs: null,
+      totalMs: null,
     };
     this.phase = 'idle';
     this.text = '';
@@ -782,11 +816,13 @@ export class AdvisorLlmPipelineCore {
       return;
     }
     const token = ++this.requestToken;
+    const requestStartedAt = this.deps.nowMs();
     const controller = this.deps.createAbortController();
     point.requestState = 'inflight';
     point.abort = controller.abort;
     point.trigger = trigger;
     point.mode = mode;
+    point.reqStartedAtMs = requestStartedAt;
     this.phase = 'streaming';
     this.text = '';
     this.notice = null;
@@ -801,6 +837,8 @@ export class AdvisorLlmPipelineCore {
         popularBuilds = undefined; // S4 增强能力，失败静默缺省（ADR-060 口径）
       }
       if (!this.isCurrent(token)) return;
+      point.fetchMs = Math.max(0, Math.round(this.deps.nowMs() - requestStartedAt));
+      const docStartedAt = this.deps.nowMs();
       let doc: AdvisorExplainDoc | null = null;
       try {
         doc = this.deps.buildDoc({
@@ -814,10 +852,12 @@ export class AdvisorLlmPipelineCore {
         doc = null;
       }
       if (!this.isCurrent(token)) return;
+      point.docMs = Math.max(0, Math.round(this.deps.nowMs() - docStartedAt));
       if (!doc) {
         this.finish(point, token, 'failed', 'doc_build_failed', 'no_context');
         return;
       }
+      const askStartedAt = this.deps.nowMs();
       let errorMessage = '';
       let result: AdvisorLlmAskResult | null = null;
       try {
@@ -827,6 +867,9 @@ export class AdvisorLlmPipelineCore {
           {
             onDelta: (delta) => {
               if (!this.isCurrent(token)) return;
+              if (point.ttftMs == null) {
+                point.ttftMs = Math.max(0, Math.round(this.deps.nowMs() - askStartedAt));
+              }
               this.text += delta;
               this.broadcast();
             },
@@ -876,6 +919,8 @@ export class AdvisorLlmPipelineCore {
     detail = '',
   ): void {
     if (!this.isCurrent(token) || point.auditEmitted) return;
+    point.totalMs =
+      point.reqStartedAtMs == null ? null : Math.max(0, Math.round(this.deps.nowMs() - point.reqStartedAtMs));
     point.requestState = outcome === 'ran' ? 'done' : 'failed';
     this.phase = outcome === 'ran' ? 'done' : 'error';
     if (noticeKind) this.notice = { kind: noticeKind, detail };
@@ -927,10 +972,26 @@ export class AdvisorLlmPipelineCore {
   ): void {
     if (point.auditEmitted) return;
     point.auditEmitted = true;
+    const now = this.deps.nowMs();
+    const elapsedMs = Math.max(0, Math.round(now - point.openedAtMs));
+    // 请求总耗时：正常结束取 finish 记下的值；在飞中被取代 / 关闭则取「已持续」。
+    const requestMs =
+      point.totalMs ?? (point.reqStartedAtMs == null ? null : Math.max(0, Math.round(now - point.reqStartedAtMs)));
+    // 会话汇总（[llm-summary]）：本点计入并落一行。
+    const stats = this.sessionStats;
+    stats.points += 1;
+    if (reason === 'decision_superseded') stats.superseded += 1;
+    else if (outcome === 'ran') stats.ran += 1;
+    else if (outcome === 'skipped') stats.skipped += 1;
+    else stats.failed += 1;
+    stats.lifetimesMs.push(elapsedMs);
+    if (requestMs != null) stats.requestMs.push(requestMs);
     const visible = this.deps.readCardVisible();
-    const elapsedMs = Math.max(0, Math.round(this.deps.nowMs() - point.openedAtMs));
     const body = formatLlmAuditLine('decision', [
       ['seq', point.seq],
+      // ADR-474 D8：`pt` = 决策点唯一序号——`seq` 会随可用性事件推进、不同点可能同号；
+      // 「同点不留第二行」按 `pt` 核对。`seq` 保持原口径不动（既有消费方与测试依赖它）。
+      ['pt', point.pointNo],
       ['turn', point.identity.turn],
       ['fp', point.identity.fingerprint],
       ['outcome', outcome],
@@ -942,6 +1003,11 @@ export class AdvisorLlmPipelineCore {
       ['advice', point.lastState],
       ['suff', point.lastSufficiency],
       ['ms', elapsedMs],
+      // ADR-474 D7：耗时拆分——22 秒花在哪一段（拉热门配装 / 组文档 / 等首字 / 合计）。
+      ['fetch_ms', point.fetchMs],
+      ['doc_ms', point.docMs],
+      ['ttft_ms', point.ttftMs],
+      ['total_ms', requestMs],
       ['detail', detail],
     ]);
     this.deps.emitAudit(body);
@@ -995,6 +1061,44 @@ export class AdvisorLlmPipelineCore {
   private markPending(seq: number, obs: AdvisorLlmObservation): void {
     if (!this.pendingSeqs.includes(seq)) this.pendingSeqs.push(seq);
     this.pendingObservation = obs;
+  }
+
+  /**
+   * 显示会话结束落一行 `[llm-summary]`（ADR-474 D7）：逐点结局计数 + 寿命 / 请求耗时中位数。
+   * 没有任何决策点时不落（空会话不产噪音）；落完清零，核心复用时下一局重新计。
+   */
+  private emitSessionSummary(): void {
+    const stats = this.sessionStats;
+    this.sessionStats = {
+      points: 0,
+      ran: 0,
+      superseded: 0,
+      skipped: 0,
+      failed: 0,
+      lifetimesMs: [],
+      requestMs: [],
+    };
+    if (stats.points === 0) return;
+    const emit = this.deps.emitSummary;
+    if (!emit) return;
+    const median = (xs: number[]): number | null => {
+      if (xs.length === 0) return null;
+      const s = [...xs].sort((a, b) => a - b);
+      const mid = Math.floor(s.length / 2);
+      return s.length % 2 ? s[mid] : Math.round((s[mid - 1] + s[mid]) / 2);
+    };
+    // 汇总行不是审计行（没有 kind / seq），字段渲染与审计行同一口径（null ⇒ `-`）。
+    emit(
+      `[llm-summary] ${formatLlmAuditFields([
+        ['points', stats.points],
+        ['ran', stats.ran],
+        ['superseded', stats.superseded],
+        ['skipped', stats.skipped],
+        ['failed', stats.failed],
+        ['med_life_ms', median(stats.lifetimesMs)],
+        ['med_total_ms', median(stats.requestMs)],
+      ])}`,
+    );
   }
 
   private resetDto(): void {
@@ -1259,6 +1363,8 @@ async function installAdvisorLlmPipelineOnce(): Promise<() => void> {
       return verdict ? { llmPick: verdict.llmPick } : null;
     },
     emitAudit: (body) => capture.diagLog('llm-audit', body),
+    // 会话汇总行与逐决策点审计行同一个日志通道（前缀 `[llm-summary]` 可区分）。
+    emitSummary: (body) => capture.diagLog('llm-audit', body),
     broadcast: (dto) => {
       void tauriEvent.emit(EV_OVERLAY_ADVISOR_LLM_DTO, dto).catch(() => {});
     },

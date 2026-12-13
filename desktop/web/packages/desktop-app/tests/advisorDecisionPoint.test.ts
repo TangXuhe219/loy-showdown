@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import {
   createDecisionPointTracker,
   formatDecisionPointEvent,
+  formatDecisionPointLife,
   reduceDecisionPoint,
   sameDecisionPointIdentity,
   shouldComputeAdvice,
@@ -322,5 +323,97 @@ test('formatDecisionPointEvent：字段形态（null ⇒ -，superseded 带旧�
   assert.equal(
     formatDecisionPointEvent({ kind: 'no_identity' }, 'session'),
     'event=no_identity turn=- fp=- avail=- from=- source=session',
+  );
+});
+
+// ── ADR-474 D8：结束事件带出旧状态 + 寿命摘要（追加，不改既有用例） ──────────────
+
+interface EndedHarness {
+  tracker: ReturnType<typeof createDecisionPointTracker>;
+  events: Array<{ kind: string; ended: DecisionPointState | null }>;
+  setIdentity(next: DecisionPointIdentity): void;
+  setAvailability(next: AdviceAvailability): void;
+  setNow(next: number): void;
+}
+
+function makeEndedHarness(): EndedHarness {
+  let now = 0;
+  let identity: DecisionPointIdentity = id(1, 'fp1');
+  let availability: AdviceAvailability = 'ok';
+  const events: EndedHarness['events'] = [];
+  const tracker = createDecisionPointTracker({
+    debounceMs: 150,
+    setTimer: () => 1,
+    clearTimer: () => {},
+    nowMs: () => now,
+    readIdentity: () => identity,
+    readAvailability: () => availability,
+    onEvent: (verdict, _source, ended) => {
+      events.push({ kind: verdict.kind, ended });
+    },
+  });
+  return {
+    tracker,
+    events,
+    setIdentity(next) {
+      identity = next;
+    },
+    setAvailability(next) {
+      availability = next;
+    },
+    setNow(next) {
+      now = next;
+    },
+  };
+}
+
+test('事件第三参 ended：superseded ⇒ 旧状态；opened / availability ⇒ null；reset 的 closed ⇒ 被关闭状态', () => {
+  const h = makeEndedHarness();
+  h.setNow(1000);
+  h.tracker.notify('mirror');
+  h.tracker.flush();
+  assert.equal(h.events[0].kind, 'opened');
+  assert.equal(h.events[0].ended, null, 'opened 无旧状态');
+
+  h.setNow(1700);
+  h.setIdentity(id(2, 'fp2'));
+  h.tracker.notify('adopt');
+  h.tracker.flush();
+  assert.equal(h.events[1].kind, 'superseded');
+  assert.deepEqual(h.events[1].ended?.identity, id(1, 'fp1'), '带出被取代的旧身份');
+  assert.equal(h.events[1].ended?.openedAtMs, 1000, '旧状态的开启时刻（不是新点的）');
+
+  h.setNow(2000);
+  h.setAvailability('skill_sync');
+  h.tracker.notify('availability');
+  h.tracker.flush();
+  assert.equal(h.events[2].kind, 'availability');
+  assert.equal(h.events[2].ended, null, 'availability 决策点未换');
+
+  h.setNow(2500);
+  h.tracker.reset();
+  assert.equal(h.events[3].kind, 'closed');
+  assert.deepEqual(h.events[3].ended?.identity, id(2, 'fp2'), '带出被关闭的状态');
+  assert.equal(h.events[3].ended?.openedAtMs, 1700);
+});
+
+test('formatDecisionPointLife：指纹前 8 位 / 回合 / 开启时刻 / 存活毫秒 / 期间模拟数', () => {
+  const ended: DecisionPointState = { identity: id(3, 'abcdef123456'), availability: 'ok', openedAtMs: 1000 };
+  assert.equal(
+    formatDecisionPointLife(ended, 1750, null),
+    'fp=abcdef12 turn=3 openAtMs=1000 livedMs=750 sims=-',
+  );
+  assert.equal(
+    formatDecisionPointLife(ended, 999, 12),
+    'fp=abcdef12 turn=3 openAtMs=1000 livedMs=0 sims=12',
+    '时钟回拨不得产出负寿命',
+  );
+  assert.equal(
+    formatDecisionPointLife(
+      { identity: id(null, null), availability: 'misalign', openedAtMs: 5 },
+      6,
+      0,
+    ),
+    'fp=- turn=- openAtMs=5 livedMs=1 sims=0',
   );
 });

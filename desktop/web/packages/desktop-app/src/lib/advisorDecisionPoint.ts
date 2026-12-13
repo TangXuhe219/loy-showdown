@@ -10,6 +10,8 @@
  * - `createDecisionPointTracker` 做 trailing 去抖：窗口内任意次 `notify` 只评估一次，
  *   触发源取最后一次；`flush` 立即评估；`reset` 取消未决评估并对已有状态回调一次
  *   `closed`（幂等，无状态不回调）。
+ * - 事件回调第三参 `ended`：`superseded` / `closed` 时带出被取代 / 关闭的旧决策点状态；
+ *   `formatDecisionPointLife` 把它渲染成寿命摘要行（ADR-474 D8，纯诊断）。
  * - 计算是否触发只由 `shouldComputeAdvice` 判定（身份变化且可用，或可用性恢复为 ok）——
  *   本模块不做任何计算，也不 import 任何业务模块（可脱离 wasm/Tauri 单测）。
  *
@@ -126,6 +128,25 @@ export function formatDecisionPointEvent(
   return `event=${verdict.kind} turn=${turn} fp=${fp} avail=${avail} from=${from} source=${source}`;
 }
 
+/**
+ * 决策点结束（被取代 / 关闭）时的寿命摘要行正文（ADR-474 D8）：
+ * `fp=<指纹前 8 位> turn=<回合> openAtMs=<开启时刻> livedMs=<存活毫秒> sims=<期间模拟数|->`。
+ * [sims] = 该决策点存续期间最近一次读到的搜索模拟数；没有 ⇒ null（打印 `-`，不编 0）。
+ */
+export function formatDecisionPointLife(
+  ended: DecisionPointState,
+  nowMs: number,
+  sims: number | null,
+): string {
+  const fp = ended.identity.fingerprint ?? '-';
+  return (
+    `fp=${fp.slice(0, 8)} turn=${ended.identity.turn ?? '-'}` +
+    ` openAtMs=${Math.round(ended.openedAtMs)}` +
+    ` livedMs=${Math.max(0, Math.round(nowMs - ended.openedAtMs))}` +
+    ` sims=${sims ?? '-'}`
+  );
+}
+
 export interface DecisionPointTrackerDeps {
   debounceMs: number;
   setTimer(fn: () => void, ms: number): unknown;
@@ -133,7 +154,15 @@ export interface DecisionPointTrackerDeps {
   nowMs(): number;
   readIdentity(): DecisionPointIdentity;
   readAvailability(): AdviceAvailability;
-  onEvent(verdict: DecisionPointEvent, source: DecisionPointSource): void;
+  /**
+   * [ended]：事件为 `superseded` / `closed` 时 = 被取代 / 被关闭的**旧**决策点状态
+   * （寿命摘要用）；其余事件为 null。
+   */
+  onEvent(
+    verdict: DecisionPointEvent,
+    source: DecisionPointSource,
+    ended: DecisionPointState | null,
+  ): void;
 }
 
 export interface DecisionPointTracker {
@@ -173,8 +202,10 @@ export function createDecisionPointTracker(deps: DecisionPointTrackerDeps): Deci
     );
     if (verdict.kind === 'unchanged') return;
     if (verdict.kind === 'no_identity') return; // 前置判断已挡，类型收窄兜底
+    // 被取代的是旧状态：先留引用再换（寿命摘要要读它的 openedAtMs）。
+    const ended = verdict.kind === 'superseded' ? state : null;
     state = verdict.state;
-    deps.onEvent(verdict, source);
+    deps.onEvent(verdict, source, ended);
   };
 
   const cancelTimer = (): void => {
@@ -204,7 +235,7 @@ export function createDecisionPointTracker(deps: DecisionPointTrackerDeps): Deci
       if (state) {
         const closed = state;
         state = null;
-        deps.onEvent({ kind: 'closed', state: closed }, 'session');
+        deps.onEvent({ kind: 'closed', state: closed }, 'session', closed);
       }
     },
     get state(): DecisionPointState | null {
