@@ -482,6 +482,9 @@ export function noteProtocolKill(
       }
     }
     clearStaleActiveOnDeath(victimSide, victimName);
+    // ADR-104：增益/能力等级随阵亡清。唯一执行点在这条权威路径上（noteProtocolKill）——
+    // et=7 分支不再自行识别死者（键空间混用 + 与本通道双登记风险，见该分支注释）。
+    clearEffectsForPet(victimName, victimSide);
   }
 }
 
@@ -4811,9 +4814,14 @@ export function noteSkillBarUpdate(
           // 实体路径两侧都有值但不相等：正常 = 后备宠的栏，不留痕。例外（复核 R7）：
           // 引擎出战簇正是本簇、只是「引擎出战名 vs TS 出战名」不一致（改名 / 进化 / 识别更正
           // 窗）把名门卡掉了——这个窗口里正确技能栏被丢弃必须留痕，不能并进「后备宠」的静默。
+          // 引擎侧拿不到出战簇号（confirmed 但 cluster 为 null）时，退而用「本簇名单名与
+          // TS 出战名同身」自证（samePetIdentity 带别名归一）。
           const info = getTruthActiveInfo(owner);
-          if (info?.confirmed && info.pet && info.cluster === petId) {
-            why = `引擎出战簇即本簇，但出战名不一致（引擎「${resolvePetNameForSide(info.pet, owner)}」vs TS「${name}」）⇒ 名门未认出`;
+          if (
+            (info?.confirmed && info.pet && info.cluster === petId)
+            || samePetIdentity(clusterToName.get(petId) ?? '', name)
+          ) {
+            why = `引擎出战簇即本簇（或名单名与出战名同身），但名门未认出（引擎「${info?.pet ?? '-'}」vs TS「${name}」）⇒ 技能栏被丢弃`;
           }
         }
         if (why) {
@@ -7264,8 +7272,8 @@ function sideOfPetName(pet: string): 'my' | 'enemy' | 'unknown' {
   return c != null ? sideOfCluster(c) : 'unknown';
 }
 
-/** ADR-104：阵亡卸下该精灵全部在场效果（et=7 分支调用）。用户口径 2026-10-13：能力
- *  等级一并清零（阵亡/换人清零，引擎规则一致）。 */
+/** ADR-104：阵亡卸下该精灵全部在场效果（noteProtocolKill 权威路径调用）。用户口径
+ *  2026-10-13：能力等级一并清零（阵亡/换人清零，引擎规则一致）。 */
 function clearEffectsForPet(pet: string, side?: 'my' | 'enemy' | 'unknown'): void {
   const buckets = side ? [side] : (['my', 'enemy', 'unknown'] as const);
   let hadFx = false;
@@ -11876,9 +11884,10 @@ async function poll(): Promise<void> {
           // ★ ADR-453 D4 + ADR-473 复核（2026-12-13）：`deadCasterId` = dead_info 的 f1 =
           // **击杀者** id，取值在簇段空间（1..6 / 401..406）。旧实现拿它查 `entityToPet`
           // （实体表、每侧各自编号）是键空间混用——命中是「同号的别的宠」，且会把击杀者名
-          // 写成死者名。TS 载荷未透出 f2（死者 id），本通道无法定位到具体精灵 ⇒ 一律不造
-          // 阵亡行、只留痕（L1-019 宁缺毋错）；阵亡真值另有 ownerId 通道
-          // （pendingDeaths → noteProtocolKill，那边侧别由 ownerId 定，是权威路径）。
+          // 写成死者名。（Rust `perform_events_json` 其实输出了 f2 死者 id `deadId`，只是
+          // 本文件行类型未声明；即便补上，et=7 也不自行造行——阵亡真值单走
+          // pendingDeaths → noteProtocolKill 一条权威通道，防双通道重复登记；
+          // ADR-104 的效果卸下也已移到该路径上。）这里只留痕。
           diagLog(
             'proto-truth',
             `[阵亡·跳过] et=7 本通道无法定位到具体精灵（deadCasterId=${e.deadCasterId ?? 'null'} 是击杀者 id；TS 载荷无死者 id）⇒ 不造阵亡行`,

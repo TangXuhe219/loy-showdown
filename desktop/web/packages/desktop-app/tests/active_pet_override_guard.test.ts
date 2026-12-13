@@ -126,9 +126,14 @@ test('技能栏缓存按簇存取：旧的「ByEntity」命名不得复现', () 
   assert.match(feed, /const skillBarByCluster = new Map<number, number\[\]>\(\)/);
 });
 
-test('et=7 阵亡行不得拿击杀者 id 查实体表（键空间混用 + 击杀者名当死者名）', () => {
+test('et=7 阵亡行不得拿击杀者/死者 id 查实体表（键空间混用 + 击杀者名当死者名）', () => {
   // ADR-453 D4：deadCasterId = dead_info 的 f1 = 击杀者 id（簇段空间 1..6/401..406）；
-  // 拿它查 entityToPet（实体表、每侧各自编号）命中的是同号的别的宠，且名字是击杀者的。
-  assert.doesNotMatch(feed, /entityToPet\.get\(e\.deadCasterId\)/);
-  assert.match(feed, /\[阵亡·跳过\] et=7/, 'et=7 通道必须保留留痕（阵亡真值走 ownerId 通道）');
+  // deadId（f2 死者 id）同样在簇段空间——两者查 entityToPet 都是键空间混用。
+  assert.doesNotMatch(feed, /entityToPet\.get\(e\.(deadCasterId|deadId)\)/);
+  assert.match(feed, /\[阵亡·跳过\] et=7/, 'et=7 通道必须保留留痕（阵亡真值单走 noteProtocolKill）');
+});
+
+test('ADR-104 增益随阵亡清在权威路径上执行（noteProtocolKill 必调 clearEffectsForPet）', () => {
+  const body = bodyOf('noteProtocolKill');
+  assert.match(body, /clearEffectsForPet\(/, 'et=7 分支退役后这里是唯一执行点');
 });
