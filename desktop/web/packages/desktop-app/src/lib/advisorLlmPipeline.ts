@@ -61,6 +61,7 @@ import type {
   AdvisorExplainCorpus,
   AdvisorExplainDoc,
 } from '@web/core/advisorExplain';
+import { isPlaceholderSkillName } from './skillNameGuards';
 
 /** 主窗 → 浮窗的 LLM DTO 事件（Tauri 事件桥，非新 IPC 通道）。 */
 export const EV_OVERLAY_ADVISOR_LLM_DTO = 'loy:overlay:advisor-llm-dto';
@@ -215,6 +216,13 @@ export interface AdvisorLlmCoreDeps {
    * 计数不该被汇总行搅动。未提供 ⇒ 不落汇总（纯核心的既有测试不受影响）。
    */
   emitSummary?(body: string): void;
+  /**
+   * ADR-473 诊断批：讲解上下文占位名计数行。**scope = advisor-llm**（与 emitAudit /
+   * emitSummary 的 llm-audit 是两个 scope，按 scope 检索日志别漏）。
+   * 走可选依赖而非直接 import assistantCapture——本模块的纯核心须可在 node:test 直接加载
+   * （L2-004；assistantCapture 顶层 import @tauri-apps）。未提供 ⇒ 不落。
+   */
+  emitDiag?(body: string): void;
 }
 
 interface PointIdentity {
@@ -865,6 +873,38 @@ export class AdvisorLlmPipelineCore {
     this.broadcast();
 
     const corpusBase = this.deps.getCorpus();
+    // ADR-473 诊断批：讲解上下文里的技能名占位计数（只诊断，不改上下文内容）。
+    // 占位名（撞击/聚能/赋予效果用技能/文本待补充/？？？ → isPlaceholderSkillName）说明
+    // 有环节把占位技能当真技能送进了 LLM；命中数 > 0 才留痕（零占位不产噪音）。
+    // 每个决策点最多一条（本函数 = 请求发起时）；enemyNames 是精灵名、不含技能名，不计。
+    {
+      const bracketed = (line: string): string[] => {
+        const out: string[] = [];
+        for (const m of line.matchAll(/【([^【】]+)】/g)) {
+          const name = m[1].trim();
+          if (name) out.push(name);
+        }
+        return out;
+      };
+      let historyHits = 0;
+      for (const line of corpusBase.historyLines) {
+        for (const name of bracketed(line)) {
+          if (isPlaceholderSkillName(name)) historyHits += 1;
+        }
+      }
+      const revealedHits = corpusBase.revealedSkills.filter((n) =>
+        isPlaceholderSkillName(n),
+      ).length;
+      const total = historyHits + revealedHits;
+      if (total > 0) {
+        const parts: string[] = [];
+        if (historyHits > 0) parts.push(`history=${historyHits}`);
+        if (revealedHits > 0) parts.push(`revealed=${revealedHits}`);
+        this.deps.emitDiag?.(
+          `[llm-context] placeholders=${total}（${parts.join(' ')}；enemyNames 里没有技能名不计）`,
+        );
+      }
+    }
     void (async () => {
       let popularBuilds: Record<string, unknown> | undefined;
       try {
@@ -1414,6 +1454,8 @@ async function installAdvisorLlmPipelineOnce(): Promise<() => void> {
     emitAudit: (body) => capture.diagLog('llm-audit', body),
     // 会话汇总行与逐决策点审计行同一个日志通道（前缀 `[llm-summary]` 可区分）。
     emitSummary: (body) => capture.diagLog('llm-audit', body),
+    // ADR-473 诊断批：占位名计数行（纯核心走可选依赖，运行时在这里接线）。
+    emitDiag: (body) => capture.diagLog('advisor-llm', body),
     broadcast: (dto) => {
       void tauriEvent.emit(EV_OVERLAY_ADVISOR_LLM_DTO, dto).catch(() => {});
     },
