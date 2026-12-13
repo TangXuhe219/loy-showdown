@@ -985,7 +985,9 @@ class ProtocolCaptureVpnService : VpnService() {
                     lineupSeen = true
                     val newMy = parseWhitelistNames(whitelist.myWhitelistJson)
                     val newEnemy = parseWhitelistNames(whitelist.enemyWhitelistJson)
-                    // 对手昵称：0x3bc 帧带、0x1316 不带（Rust 侧已做「换名单不丢对手资料」）。
+                    // 对手昵称：0x3bc f1.f2.f3 与 0x1316 f6.6.1.2 都可给（ADR-476）；
+                    // Rust 侧已做「换名单不丢对手资料」。本处仍取 whitelist 的 0x3bc 口径，
+                    // 0x1316 昵称经 session 的 battle_players 暴露。
                     val newOpponent = whitelist.opponentNickname.takeIf { it.isNotBlank() } ?: opponentNickname
                     opponentNickname = newOpponent
                     // 0x1316 开局会多帧下发（敌方逐步揭示）：**每次变化都留痕**，
@@ -1100,8 +1102,10 @@ class ProtocolCaptureVpnService : VpnService() {
                 val identityRule = session.optString("identity_rule")
                 if (myPlayerId > 0L) ProtocolIdentityStore.save(this, myPlayerId, identityRule)
                 // ADR-411 M1c：**对手 uin 局中出口**——双端联动的 B 端目标来源。
-                // `enemy_player_id` 来自 0x1316 f5/f6（ADR-409 单源侧别），局中即有、
-                // 不必等结算落盘；经 probe 暴露给采集导航（A 端转成 STATE OPPONENT 行）。
+                // `enemy_player_id` 由 FFI 在 0x1316 落校准（f6.6.1.1；对手恒为另一侧，
+                // 观战/参战同义），局中即有、不必等结算落盘；经 probe 暴露给采集导航。
+                // ADR-476：`my_player_id` 只在协议明确参战（`is_observer=false`）时由
+                // 0x1316 补，观战帧 f5 不写账号身份（ADR-454 D7）。
                 val enemyPlayerId = session.optLong("enemy_player_id")
                 if (enemyPlayerId > 0L) {
                     ProtocolCaptureProbe.noteEnemyPlayerId(enemyPlayerId)
@@ -2853,9 +2857,11 @@ object ProtocolCaptureProbe {
     }
 
     /**
-     * ADR-411 M1c：当前局**对手 uin**（`side_calibration.enemy_player_id`，源自 0x1316 f5/f6，
-     * 局中即有）。双端联动里 A 端（主视角）把它转成 `STATE OPPONENT uin=…` 回执，编排器据此
-     * 命令 B 端（副视角）传送观战对手。null = 本局尚未解析出（如实缺省，L1-019）。
+     * ADR-411 M1c：当前局**对手 uin**（`side_calibration.enemy_player_id`）。
+     *
+     * ADR-476 起由 FFI 在 `0x1316` 直接落校准（`f6.6.1.1`；对手恒为另一侧，观战/参战同义），
+     * 局中即有。双端联动里 A 端（主视角）把它转成 `STATE OPPONENT uin=…` 回执，编排器据此
+     * 命令 B 端（副视角）传送观战对手。0 = 本局尚未解析出（如实缺省，L1-019）。
      */
     @Volatile
     private var enemyPlayerIdValue: Long = 0L

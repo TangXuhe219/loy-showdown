@@ -1661,14 +1661,21 @@ fn process_lineup(
     // 观战流的名单 0x132c 只随结算到达，等它再判则 view=spectate 的角标裁决来不及
     // 在账本收尾前回写（复核判据 4 的时间链）。每局仍只判一次；0x132c 侧兜底。
     {
-        let side_ids =
-            protocol_wire::enter_lineup::extract_side_player_ids(proto_region, Some(LINEUP_MSG_TYPE));
-        if side_ids.applicable {
-            let ids: Vec<u64> = [side_ids.my, side_ids.enemy].into_iter().flatten().collect();
+        let players =
+            protocol_wire::enter_lineup::extract_battle_players(proto_region, Some(LINEUP_MSG_TYPE));
+        if players.applicable {
+            let ids: Vec<u64> = [players.player_team.uin, players.enemy_team.uin]
+                .into_iter()
+                .flatten()
+                .collect();
             if !ids.is_empty() {
-                // ADR-454 D7：帧内显式我方 uin 只在**参战局**采信（观战帧的 f5 是被观战方）。
-                let explicit_my = if shared.saw_starter_this_battle {
-                    side_ids.my
+                // ADR-454 D7 + ADR-476：帧内显式我方 uin 只在**参战局**采信。
+                // `is_observer=true` 是协议显式观战证据 ⇒ 硬拒；缺字段（None）不改变
+                // 既有 `saw_starter_this_battle` 口径（无新证据不翻转）。
+                let explicit_my = if players.is_observer == Some(true) {
+                    None
+                } else if shared.saw_starter_this_battle {
+                    players.player_team.uin
                 } else {
                     None
                 };
