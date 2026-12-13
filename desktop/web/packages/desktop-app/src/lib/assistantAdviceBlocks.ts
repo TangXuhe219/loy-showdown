@@ -444,6 +444,9 @@ export function groupLegalActions<T extends LegalActionLike>(
 export function adviceBestActionName(
   a: Pick<OverlayAdvice, 'readinessKnown' | 'recommendationReady' | 'bestAction' | 'bestActionLabel'>,
 ): string | null {
+  // 名字门 = `bestAction` 非空（与旧消费点的门一致）：停发守卫作废建议时清 bestAction、
+  // 可能残留 label——label 只作展示名替代，不能单独当推荐发布（复核实证：守卫形状
+  // `bestAction:'' + bestActionLabel:'火球'` 会经「label 优先」打穿成「推荐：火球」）。
   if (a.readinessKnown && !a.recommendationReady) return null;
-  return a.bestActionLabel || a.bestAction || null;
+  return a.bestAction ? a.bestActionLabel || a.bestAction : null;
 }

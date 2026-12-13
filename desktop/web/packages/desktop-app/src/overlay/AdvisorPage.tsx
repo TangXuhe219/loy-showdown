@@ -490,7 +490,9 @@ export function buildAdvisorPageModel(input: {
     mode: 'command',
     explainAvailable: input.explainAvailable === true,
     // ADR-460 D4：主卡胜率位的文本（百分比 / 推演中（N 次） / —（样本不足 N 次））。
-    ...(a.state === 'ok' && a.bestAction ? { rateText } : {}),
+    // 挂载口径与其余三处消费一致（readyActionName 门；ADR-474 复核：旧 bestAction 门与
+    // 路由器口径分叉是低危不一致债，顺手统一）。
+    ...(a.state === 'ok' && readyActionName ? { rateText } : {}),
     ...(input.starterAnalysis !== undefined ? { starterAnalysis: input.starterAnalysis } : {}),
     // ★ ADR-423 D2：模式级停发——只留结论句，双列清空（我方/E4 敌方的胜率数字一律不渲染）。
     ...(input.blockedConclusion

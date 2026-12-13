@@ -5690,6 +5690,10 @@ export function snapshotToMirrorJson(snap: BattleSnapshot, cause: PreviewCause =
     ? {
         ...advice,
         bestAction: '',
+        // 停发 = 整个推荐块作废：名字 / 结构化主键一起清（ADR-474 D2 复核——只清 bestAction
+        // 时，label 残留会被 adviceBestActionName 的「label 优先」重新发布成「推荐：X」）。
+        bestActionLabel: '',
+        bestActionId: null,
         myWinRate: null,
         myWinRateDelta: null,
         alternatives: [],
@@ -5719,6 +5723,8 @@ export function snapshotToMirrorJson(snap: BattleSnapshot, cause: PreviewCause =
           ...adviceGuarded,
           state: 'unavailable',
           bestAction: '',
+          bestActionLabel: '',
+          bestActionId: null,
           myWinRate: null,
           myWinRateDelta: null,
           longTermWinRate: null,

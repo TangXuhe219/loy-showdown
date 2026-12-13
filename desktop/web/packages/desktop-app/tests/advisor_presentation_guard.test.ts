@@ -89,6 +89,15 @@ test('adviceBestActionName：新载荷未就绪 ⇒ null；新载荷就绪 ⇒ l
   );
 });
 
+test('停发守卫形状（bestAction 清空、label 残留）不得重新发布成推荐（复核 high）', () => {
+  const shape = { readinessKnown: true, recommendationReady: true, bestAction: '', bestActionLabel: '火球' };
+  assert.equal(adviceBestActionName(shape), null, 'label 只作展示名替代，bestAction 空 = 无推荐');
+  const shapeOld = { readinessKnown: false, recommendationReady: false, bestAction: '', bestActionLabel: '火球' };
+  assert.equal(adviceBestActionName(shapeOld), null, '旧载荷同理');
+  const normal = { readinessKnown: true, recommendationReady: true, bestAction: '火球术', bestActionLabel: '火球' };
+  assert.equal(adviceBestActionName(normal), '火球', 'label 优先的展示替代不受影响');
+});
+
 test('readinessKnown：旧载荷 false、新载荷 true；空态默认 false', () => {
   assert.equal(emptyAdvice().readinessKnown, false);
   const oldPayload = JSON.stringify({ my_recommendation: { best_action: '技能A' } });
@@ -152,6 +161,19 @@ test('i18n：四键两语言齐全且键集一致（JSON 合法）', () => {
   assert.match(en.win_overlay_advice_pending_conclusion, /\{\{sims\}\}/);
   // 两语言键集一致（新增键必须两边都落，禁止只加中文）。
   assert.deepEqual(Object.keys(zh).sort(), Object.keys(en).sort());
+});
+
+test('停发守卫作废建议时名字与主键一起清（镜像侧源文本）', () => {
+  const mirror = readFileSync(new URL('../src/lib/assistantBattleMirror.ts', import.meta.url), 'utf8');
+  const guardedAt = mirror.indexOf('const adviceGuarded');
+  assert.ok(guardedAt > 0, '应能找到 adviceGuarded');
+  const guarded = mirror.slice(guardedAt, guardedAt + 700);
+  assert.match(guarded, /bestAction: '',/);
+  assert.match(guarded, /bestActionLabel: '',/, '复核 high：只清 bestAction 时残留 label 会打穿成「推荐：X」');
+  assert.match(guarded, /bestActionId: null/);
+  const gatedAt = mirror.indexOf('const adviceGated');
+  const gated = mirror.slice(gatedAt, gatedAt + 700);
+  assert.match(gated, /bestActionLabel: '',/);
 });
 
 test('OverlayRoot advice 重建点：内联类型 / 空字面量 / 序列化反解都带 readinessKnown', () => {

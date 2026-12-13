@@ -634,7 +634,8 @@ export class AdvisorLlmPipelineCore {
     // 换点前留存旧正文（「上一回合」呈现）：旧正文非空才留，连续无正文的点不留旧值。
     if (this.text) {
       this.prevText = this.text;
-      this.prevTextPartial = this.phase === 'streaming';
+      // 未完成 = 正在流式，或流中断在半截（error 后正文还在）——两种都不是完整讲解。
+      this.prevTextPartial = this.phase === 'streaming' || this.phase === 'error';
       this.prevTurn = supersededTurn;
     } else {
       this.prevText = '';
