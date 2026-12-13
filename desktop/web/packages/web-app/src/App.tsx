@@ -43,6 +43,7 @@ function RocoBallIcon({ size = 22, color = 'currentColor', strokeWidth = 1.5 }: 
   );
 }
 import { useAuthStore, getAccessToken, getRefreshToken } from './stores/authStore';
+import { useAiAssistantStore } from './stores/aiAssistantStore';
 import { authSync } from './host/hostBridge';
 import { syncTeamsNow } from './service/teamAutoSync';
 import { syncPetBuildsNow } from './core/petBuildSync';
@@ -755,6 +756,19 @@ export default function App() {
   // 登录态必须在渲染期读取（hook 只能在这里调用）：effect 回调在 commit 阶段执行，
   // 那时没有 dispatcher，任何 useXxxStore(selector) 都会抛 React #321 并卸载整棵树。
   const authAccount = useAuthStore((s) => s.account);
+  // 模型档案全局预载（2026-12-13 用户反馈）：登录 / 冷启动会话恢复后立即拉一次，
+  // 其他功能（剧本卡智能重排、AI 解读、军师上下文等）不再依赖「先去设置页打开模型配置」。
+  // 并发去重与失败态在 store 内处理（profilesLoaded / profilesError），页面侧可继续 lazy 补拉。
+  // 只按账号 id 触发（账号信息 60s 聚焦刷新会换对象引用，按对象触发会重复拉档案）。
+  const authAccountId = useAuthStore((s) => s.account?.id ?? null);
+  useEffect(() => {
+    if (!authAccountId) {
+      // 退出登录：清空档案缓存，避免跨账号残留（切号后由登录预载重新拉取）。
+      useAiAssistantStore.getState().resetProfiles();
+      return;
+    }
+    void useAiAssistantStore.getState().loadProfiles();
+  }, [authAccountId]);
   // ADR-186：队伍跨端自动同步——启动拉取合并 + 聚焦（60s 节流）再拉；无任何按钮。
   useEffect(() => {
     if (!authAccount) return;

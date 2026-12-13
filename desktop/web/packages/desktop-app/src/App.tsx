@@ -170,6 +170,7 @@ import DevProgressPopup from '@web/components/DevProgressPopup';
 // 当日跳过持久化——2026-10-25 三端同步批，与 Web 同源同语义）
 import TraitQuizDialog from '@web/components/TraitQuizDialog';
 import { useAuthStore } from '@web/stores/authStore';
+import { useAiAssistantStore } from '@web/stores/aiAssistantStore';
 
 // ── W8 壳层全局收尾批（相位1，2026-09-08）：G1 登录徽标 + G3 忘记密码页 ──
 // LoginBadge 自带完整会话恢复链（fetchMe→fetchConsent→processUploadQueue + 两处桌面适配），
@@ -646,6 +647,18 @@ export default function App() {
   // 前台恢复刷新账号（对齐 web App.tsx:463-484 / Flutter main.dart resumed → 60s 节流 fetchMe，
   // ADR-186：队伍跨端自动同步——启动拉取合并 + 登录态变化再拉；无任何按钮。
   const teamSyncAccount = useAuthStore((s) => s.account);
+  // 模型档案全局预载（2026-12-13 用户反馈，对齐 web App.tsx）：登录 / 会话恢复后立即拉一次，
+  // 剧本卡、AI 解读、军师等不再依赖「先去设置页打开模型配置」。并发去重在 store 内。
+  // 只按账号 id 触发（账号信息聚焦刷新会换对象引用）。
+  const aiProfileAccountId = useAuthStore((s) => s.account?.id ?? null);
+  useEffect(() => {
+    if (!aiProfileAccountId) {
+      // 退出登录：清空档案缓存，避免跨账号残留。
+      useAiAssistantStore.getState().resetProfiles();
+      return;
+    }
+    void useAiAssistantStore.getState().loadProfiles();
+  }, [aiProfileAccountId]);
   useEffect(() => {
     if (!teamSyncAccount) return;
     void syncTeamsNow('boot');
