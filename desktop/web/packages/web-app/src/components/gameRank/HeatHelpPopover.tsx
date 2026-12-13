@@ -32,6 +32,11 @@ export function HeatHelpPopover({ family }: HeatHelpPopoverProps) {
   const [pinned, setPinned] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const hoverCloseTimer = useRef<number | null>(null);
+  // 定时器触发时读最新钉住态，避免「已点钉住」后仍被余量定时器关掉
+  const pinnedRef = useRef(pinned);
+  pinnedRef.current = pinned;
   /** 浮窗固定定位坐标（打开时按按钮 rect 计算，并夹在视口内；窄屏右锚会溢出左边） */
   const [pos, setPos] = useState<{ top: number; left: number; width: number } | null>(null);
 
@@ -44,6 +49,28 @@ export function HeatHelpPopover({ family }: HeatHelpPopoverProps) {
     setPos({ top: rect.bottom + 8, left, width });
   }, [open]);
 
+  /** 悬停关闭余量：从按钮移入面板要穿过缝隙，立即关闭会让悬停模式永远进不了面板（2026-12-13 与 SkillScoreHelp 同批修复）。 */
+  const clearHoverClose = () => {
+    if (hoverCloseTimer.current != null) {
+      window.clearTimeout(hoverCloseTimer.current);
+      hoverCloseTimer.current = null;
+    }
+  };
+  const scheduleHoverClose = () => {
+    clearHoverClose();
+    if (pinnedRef.current) return;
+    hoverCloseTimer.current = window.setTimeout(() => {
+      hoverCloseTimer.current = null;
+      if (!pinnedRef.current) setOpen(false);
+    }, 140);
+  };
+  const openHover = () => {
+    clearHoverClose();
+    setOpen(true);
+  };
+
+  useEffect(() => clearHoverClose, []);
+
   useEffect(() => {
     if (!open) return;
     // 滚动时关闭：固定定位不跟随按钮，避免浮窗「悬空错位」
@@ -54,7 +81,10 @@ export function HeatHelpPopover({ family }: HeatHelpPopoverProps) {
     window.addEventListener('scroll', close, { passive: true });
     window.addEventListener('resize', close);
     const onDocDown = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      // 面板经 portal 挂在 body 上，须与问号按钮一起视为「内部」；否则点面板内元素先被关闭再丢点击
+      if (panelRef.current?.contains(target)) return;
+      if (rootRef.current && !rootRef.current.contains(target)) {
         setOpen(false);
         setPinned(false);
       }
@@ -94,10 +124,8 @@ export function HeatHelpPopover({ family }: HeatHelpPopoverProps) {
     <div
       ref={rootRef}
       style={{ position: 'relative', display: 'inline-flex' }}
-      onMouseEnter={() => setOpen(true)}
-      onMouseLeave={() => {
-        if (!pinned) setOpen(false);
-      }}
+      onMouseEnter={openHover}
+      onMouseLeave={scheduleHoverClose}
     >
       <button
         ref={btnRef}
@@ -132,7 +160,10 @@ export function HeatHelpPopover({ family }: HeatHelpPopoverProps) {
 
       {open && pos && createPortal(
         <div
+          ref={panelRef}
           data-testid="game_rank_heat_help_popover"
+          onMouseEnter={openHover}
+          onMouseLeave={scheduleHoverClose}
           style={{
             position: 'fixed',
             top: pos.top,

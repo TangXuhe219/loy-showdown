@@ -10,6 +10,10 @@
  * - 旧服务端/旧产物缺 `explain` 时回落到基础拆层（显式降级，不空白）。
  *
  * 交互沿用 ADR-384 HeatHelpPopover：悬停即看、点击钉住、Esc/点外/滚动关闭、portal + 视口夹取。
+ *
+ * 2026-12-13 修复：面板经 portal 挂在 body 上，「点外关闭」此前只认问号按钮容器，
+ * 点面板内任何元素（含「对规则提意见」按钮）都会先关面板再丢掉点击；现把面板一并视为内部。
+ * 悬停关闭加 140ms 余量：从按钮移入面板要穿过缝隙，立即关闭会让悬停模式永远进不了面板。
  * ✅ 符合 L1-003（仅渲染）、L1-007/008（令牌取值）、L1-018（数值/文案服务端下发）
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -119,6 +123,11 @@ export function SkillScoreHelpPopover(props: {
   const [proposing, setProposing] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const hoverCloseTimer = useRef<number | null>(null);
+  // 定时器触发时读最新钉住态，避免「已点钉住」后仍被余量定时器关掉
+  const pinnedRef = useRef(pinned);
+  pinnedRef.current = pinned;
   const [pos, setPos] = useState<{ top: number; left: number; width: number; maxHeight: number } | null>(null);
 
   useLayoutEffect(() => {
@@ -132,6 +141,28 @@ export function SkillScoreHelpPopover(props: {
     setPos({ top: rect.bottom + 8, left, width, maxHeight });
   }, [open]);
 
+  /** 悬停关闭余量：从按钮移入面板要穿过缝隙，立即关闭会让悬停模式永远进不了面板。 */
+  const clearHoverClose = () => {
+    if (hoverCloseTimer.current != null) {
+      window.clearTimeout(hoverCloseTimer.current);
+      hoverCloseTimer.current = null;
+    }
+  };
+  const scheduleHoverClose = () => {
+    clearHoverClose();
+    if (pinnedRef.current) return;
+    hoverCloseTimer.current = window.setTimeout(() => {
+      hoverCloseTimer.current = null;
+      if (!pinnedRef.current) setOpen(false);
+    }, 140);
+  };
+  const openHover = () => {
+    clearHoverClose();
+    setOpen(true);
+  };
+
+  useEffect(() => clearHoverClose, []);
+
   useEffect(() => {
     if (!open) return;
     const close = () => {
@@ -141,7 +172,10 @@ export function SkillScoreHelpPopover(props: {
     window.addEventListener('scroll', close, { passive: true });
     window.addEventListener('resize', close);
     const onDocDown = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) close();
+      const target = e.target as Node;
+      // 面板经 portal 挂在 body 上，须与问号按钮一起视为「内部」；否则点面板内按钮先被关闭再丢点击
+      if (panelRef.current?.contains(target)) return;
+      if (rootRef.current && !rootRef.current.contains(target)) close();
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') close();
@@ -166,8 +200,8 @@ export function SkillScoreHelpPopover(props: {
 
   return (
     <div ref={rootRef} style={{ position: 'relative', display: 'inline-flex' }}
-      onMouseEnter={() => setOpen(true)}
-      onMouseLeave={() => { if (!pinned) setOpen(false); }}
+      onMouseEnter={openHover}
+      onMouseLeave={scheduleHoverClose}
     >
       <button
         ref={btnRef}
@@ -202,7 +236,10 @@ export function SkillScoreHelpPopover(props: {
 
       {open && pos && createPortal(
         <div
+          ref={panelRef}
           data-testid="skill_score_help_popover"
+          onMouseEnter={openHover}
+          onMouseLeave={scheduleHoverClose}
           style={{ position: 'fixed', top: pos.top, left: pos.left, width: pos.width, zIndex: 240, textAlign: 'left' }}
         >
           <HarmonyCard style={{ padding: spacing.md, boxShadow: '0 8px 24px rgba(0,0,0,0.12)', maxHeight: pos.maxHeight, overflowY: 'auto' }}>
