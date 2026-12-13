@@ -341,18 +341,26 @@ impl SkillEffect for ChongFenRanShaoSkillEffect {
         ctx.double_burn_stacks(ctx.opponent_index(attacker_idx));
     }
 }
-/// 魔能爆 — 按消耗能量查表加成威力，伤害后消耗所有能量。条件固定威力。
+/// 魔能爆 — 消耗所有能量，将耗能档位作为固定威力加成。
 pub struct MoNengBaoSkillEffect;
+
+impl MoNengBaoSkillEffect {
+    pub(crate) const NAME: &'static str = "魔能爆";
+
+    pub(crate) fn energy_power_bonus(energy: i32) -> i32 {
+        const BONUS: [i32; 11] = [45, 70, 90, 110, 135, 155, 165, 180, 190, 200, 210];
+        BONUS[energy.clamp(0, BONUS.len() as i32 - 1) as usize]
+    }
+}
+
 impl SkillEffect for MoNengBaoSkillEffect {
-    fn apply_after_damage(
+    fn get_conditional_fixed_power_bonus(
         &self,
-        ctx: &mut dyn EffectContext,
+        state: &BattleState,
         attacker_idx: usize,
-        _defender_idx: usize,
         _skill: &BattleSkillSpec,
-        _result: &DamageResult,
-    ) {
-        ctx.lose_energy(attacker_idx, ctx.get_energy(attacker_idx));
+    ) -> i32 {
+        Self::energy_power_bonus(state.sides[attacker_idx].current_pet().energy)
     }
 }
 /// 杠杆置换 — 回复2能量+交换当前槽位左右两侧的技能槽位。状态技能。
