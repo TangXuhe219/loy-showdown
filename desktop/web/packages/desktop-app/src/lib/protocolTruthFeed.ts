@@ -1321,7 +1321,59 @@ export function getProtocolDevotionsBySide(): { my?: Record<string, number>; ene
   return lastProtocolDevotions;
 }
 
-function flushEngineTruthInjection(force = false): void {
+/**
+ * 真值行**字段装配**纯函数（issue #187，2026-12-13 定因）——从
+ * `flushEngineTruthInjection` 的 `rowsOf` 内联闭包抽出，逐字段等价，便于行为单测。
+ *
+ * `structural = true` 时**不产出 `hp` / `hpMax` / `energy` 三键**：wasm 侧 serde Option
+ * 缺席即跳过（`protocol_apply::write_pet_hp` 只写 `hp>=0` / `hpMax>0` 的值）⇒ 引擎刚 step
+ * 出的本回合结算值不被「滞后一拍的协议真值行」覆写（否则状态回退、指纹 A→B→A、军师搜索
+ * 反复被顶）。结构层字段（name/fainted/killerName/index/entityId/traitName/level/effects）
+ * 照常随行——F-136 的假阵亡保护（fainted 结构位）不受影响；等协议真值真的更新（sig 变化）
+ * 再走常规全量注入。
+ */
+export interface TruthRowParts {
+  name: string;
+  hp?: { hp: number; hpMax: number } | null;
+  fainted: boolean;
+  killerName?: string;
+  index?: number;
+  entityId?: number | null;
+  traitName?: string | null;
+  energy?: number;
+  level?: number;
+  effects?: Array<{ id: number; stacks: number; name: string }>;
+  structural?: boolean;
+}
+
+/** 装配单只宠的真值行（键序与旧内联实现一致：sig 去重依赖 JSON.stringify 的键序）。 */
+export function buildTruthRow(parts: TruthRowParts): Record<string, unknown> {
+  const structural = parts.structural === true;
+  return {
+    name: parts.name,
+    ...(structural
+      ? {}
+      : { hp: parts.hp ? parts.hp.hp : -1, hpMax: parts.hp ? parts.hp.hpMax : -1 }),
+    fainted: parts.fainted,
+    ...(parts.killerName ? { killerName: parts.killerName } : {}),
+    ...(parts.index !== undefined ? { index: parts.index } : {}),
+    ...(parts.entityId != null ? { entityId: parts.entityId } : {}),
+    ...(parts.traitName ? { traitName: parts.traitName } : {}),
+    ...(!structural && typeof parts.energy === 'number' ? { energy: parts.energy } : {}),
+    ...(typeof parts.level === 'number' ? { level: parts.level } : {}),
+    ...(parts.effects && parts.effects.length > 0 ? { effects: parts.effects } : {}),
+  };
+}
+
+/**
+ * 协议真值 → 引擎注入。
+ *
+ * `structural = true`（issue #187，2026-12-13 实机定因）：只灌**结构字段**，`hp` / `hpMax` /
+ * `energy` 让位给引擎刚结算的值——专给「收束驱动 `stepEngineBoth` 之后、协议真值滞后一拍」
+ * 的收束点用（尾部 `flushEngineTruthNow(true, true)`）。F-136 的假阵亡保护由结构层
+ * `fainted` / 出战名等字段继续承担，不因结构性回灌失效。
+ */
+function flushEngineTruthInjection(force = false, structural = false): void {
   try {
     if (truth.my || truth.enemy) {
       // 2026-10-15 unknown 桶防串侧：`unknown|名`（侧别不可解的死讯/击杀）在**两侧同名**
@@ -1368,21 +1420,22 @@ function flushEngineTruthInjection(force = false): void {
           // ADR-178：行级实例锚随行（0x132c 簇段解码 base+slot；缺席不带键）——
           // wasm 侧实体优先定位 + 无锚回填（同侧同名的 HP/阵亡写串由此分开）。
           const rowEntity = getRosterEntityBySlot(side, slotIdx);
-          return {
+          // issue #187：structural 时由 buildTruthRow 丢掉 hp/hpMax/energy 三键（其余照行）。
+          return buildTruthRow({
             name: nm,
-            hp: hp ? hp.hp : -1,
-            hpMax: hp ? hp.hpMax : -1,
+            hp,
             fainted:
               protocolDeaths.has(sideNameKey(side, nm)) ||
               (!ambiguous && protocolDeaths.has(sideNameKey('unknown', nm))),
-            ...(killerName ? { killerName } : {}),
-            ...(rowIndex !== undefined ? { index: rowIndex } : {}),
-            ...(rowEntity != null ? { entityId: rowEntity } : {}),
-            ...(traitName ? { traitName } : {}),
-            ...(typeof energyNow === 'number' ? { energy: energyNow } : {}),
-            ...(typeof levelNow === 'number' ? { level: levelNow } : {}),
-            ...(effectsNow && effectsNow.length > 0 ? { effects: effectsNow } : {}),
-          };
+            killerName,
+            index: rowIndex,
+            entityId: rowEntity,
+            traitName,
+            energy: energyNow,
+            level: levelNow,
+            effects: effectsNow,
+            structural,
+          });
         });
       };
       // V47：随注入带**当前出战宠名**（引擎 `current_idx` 写回 ⇒ 技能伤害预估随换人走）。
@@ -1466,7 +1519,11 @@ function flushEngineTruthInjection(force = false): void {
         } else {
           try {
             const out = engineInjector(JSON.stringify(payload));
-            lastInjectSig = sig;
+            // ★ issue #187：structural 注入**不更新全量 sig**——它不带 hp/hpMax/energy，载荷
+            // 天然与全量形态不同；若让它覆盖 lastInjectSig，收束后 2s 的常规全量注入会因
+            // 「sig 变了」把**尚未更新的旧 hp 行**整批写回，回退只是延迟复发。全量去重只对
+            // 全量内容比较：协议真值行真的变化（sig 变）才再次注入。
+            if (!structural) lastInjectSig = sig;
             // ADR-171：回执里的未映射效果 id 入机制缺口台账（报错快照自动携带）。
             try {
               const receipt = out ? (JSON.parse(out) as Record<string, unknown>) : null;
@@ -1476,7 +1533,7 @@ function flushEngineTruthInjection(force = false): void {
             }
             // 注入即刷新引擎视图（阵亡/HP/出战位在面板同帧可见；不刷新 = 黑匣子「阵亡漏显」）。
             try { engineSnapshotRefresher?.(); } catch { /* 视图刷新失败不阻断注入 */ }
-            diagLog('proto-truth', `引擎真值注入：${out}（名单/HP/阵亡/出战名 → 会话）`);
+            diagLog('proto-truth', `引擎真值注入：${out}（名单/HP/阵亡/出战名 → 会话）${structural ? '（structural：hp/energy 让位）' : ''}`);
           } catch (e) {
             const msg = `引擎真值注入失败（fn 抛错）：${String(e)}`;
             if (!injectFailLogged.has(msg)) {
@@ -1580,9 +1637,12 @@ export function unmappedEffectsSummary(): string {
  * ADR-132 P0-②（2026-10-16）：**即时注入出口**——阵亡消化 / 换人观测到达后立即调用，
  * 不再等 3s 轮询 ⑥（军师建议与预估在阵亡同帧后即基于新出战位，消除「推荐已亡宠技能」
  * 的窗口）。内部签名去重（内容不变零开销，L1-015）。
+ *
+ * `structural = true`：只灌结构字段（hp/hpMax/energy 让位给引擎刚结算的值），供收束驱动
+ * `stepEngineBoth` 之后的强制回灌用，见 `buildTruthRow` 与 issue #187（2026-12-13）。
  */
-export function flushEngineTruthNow(force = false): void {
-  flushEngineTruthInjection(force);
+export function flushEngineTruthNow(force = false, structural = false): void {
+  flushEngineTruthInjection(force, structural);
 }
 
 /**

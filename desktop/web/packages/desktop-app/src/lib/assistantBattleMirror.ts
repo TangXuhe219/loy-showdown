@@ -7243,9 +7243,12 @@ const decisionTracker = createDecisionPointTracker({
     // ADR-474 D8：决策点结束（被取代 / 关闭）留一行寿命摘要——一局 45 个点时，靠它读出
     // 每个点活了多久、期间搜了多少次。
     if (ended && (verdict.kind === 'superseded' || verdict.kind === 'closed')) {
+      // 2026-12-13（issue #187）：livedMs 必须与 tracker 同钟——tracker 的 nowMs 是 Date.now()
+      // 墙钟（见上方 createDecisionPointTracker 配置），mirrorNowMs() 是 performance.now 尺度，
+      // 两者相减恒负被 formatDecisionPointLife 的 Math.max(0,…) 钳成 0（实机 livedMs 全 0）。
       diagLog(
         'advice-audit',
-        `kind=decision-point-close ${formatDecisionPointLife(ended, mirrorNowMs(), decisionPointSims)} endReason=${verdict.kind} seq=${decisionEventSeq}`,
+        `kind=decision-point-close ${formatDecisionPointLife(ended, Date.now(), decisionPointSims)} endReason=${verdict.kind} seq=${decisionEventSeq}`,
       );
     }
     // 开新点 ⇒ 期间模拟数重新计。

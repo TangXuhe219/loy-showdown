@@ -8133,7 +8133,11 @@ function driveEngineFromClosedRound(info: RoundCloseInfo): void {
   logRoundBoundaryFingerprint(info.round);
   // 2026-10-20（F-136 根因）：**强制**回灌（内容签名不变也写）——本局 R1 引擎 step 把乌拉塔
   // 重复结算致死，协议载荷与上一拍完全相同 ⇒ 旧去重直接跳过注入 ⇒ 假阵亡滞留 27s（00:39:23→00:39:50）。
-  flushEngineTruthNow(true);
+  // ★ 2026-12-13 实机定因（issue #187）：此处协议真值**滞后一拍**——step 刚结算出本回合 hp/energy，
+  // 再用这份真值整批写回就是拿旧值覆写新结果（引擎状态回退、指纹 A→B→A、军师搜索反复被顶）。
+  // 故只灌**结构字段**（第二参 structural=true）；F-136 场景（假阵亡/命格漂移）由 fainted /
+  // 出战名等结构层字段继续保护，hp/energy 等协议真值真的更新（sig 变化）后再走常规全量注入。
+  flushEngineTruthNow(true, true);
   // ★ 2026-12-02：本回合**全部步进结束后**做一次失同步对账（单点；修复追平补步被
   // 误计为多个收束点导致粘性降级）。判定仍在 Rust `desync_guard`，此处只触发 + 留痕。
   observeDesyncAtClose(info.round);
