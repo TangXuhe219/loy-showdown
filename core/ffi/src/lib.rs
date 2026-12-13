@@ -9508,7 +9508,11 @@ struct LatestLineup {
     my_pets: Vec<String>,
     /// 敌方名字原样。
     enemy_pets: Vec<String>,
-    /// 对手昵称（`0x3bc` `f1.f2.f3`，V59 金标准；仅 0x3bc 帧可得，`0x1316` 帧恒空）。
+    /// 对手昵称（`0x3bc` `f1.f2.f3`，V59 金标准）。
+    ///
+    /// **不是唯一来源**：`0x1316` 的 `f6.6.1.2` 同帧即可得（2026-11-25 复测、
+    /// `c79e715ab` 更正早期「0x1316 恒空」的错误结论）；本字段只承载 0x3bc 来源，
+    /// 0x1316 侧走 [`protocol_wire::enter_lineup::BattlePlayers`]（ADR-476）。
     opponent_nickname: Option<String>,
     /// 对手 role id（`0x3bc` `f1.f2.f1`；与 `0x132c` 名单 `f13 player_id` 同空间）。
     opponent_role_id: Option<u64>,
@@ -9798,8 +9802,10 @@ pub struct WhitelistEnvelope {
     pub walk_exact: bool,
     /// 机械说明（原因 / 停点）；一切正常时为空串。
     pub note: String,
-    /// 对手昵称（`0x3bc f1.f2.f3`，V59 金标准；`0x1316` 帧不带 ⇒ 沿用上次 0x3bc 的值）。
-    /// 空串 = 未获得（不猜，L1-019）。
+    /// 对手昵称（`0x3bc f1.f2.f3`，V59 金标准）。
+    ///
+    /// `0x1316` 的 `f6.6.1.2` 同样可得（ADR-476 落 `BattlePlayers`）；本字段保留
+    /// 0x3bc 口径与「换名单不丢」语义。空串 = 未获得（不猜，L1-019）。
     pub opponent_nickname: String,
     /// 对手 role id（`0x3bc f1.f2.f1`，与 `0x132c` 名单 `f13` 同空间）——对手画像库关联键。
     pub opponent_role_id: Option<u64>,
@@ -9946,6 +9952,12 @@ struct FlowCollectorState {
     poll_cursor: usize,
     /// 最新一帧 `0x1316` 抽取结果（只留最新，禁累积）。
     latest_lineup: Option<LatestLineup>,
+    /// ADR-476：最新一帧 `0x1316` 的**双方玩家身份**（uin/昵称/被观战者/观战标志）。
+    ///
+    /// 只留最新、新局边界清空。与 `latest_lineup`（阵容名）分工：本字段只承载玩家身份，
+    /// 供观战端在**对局中**拿到对手 uin（旧实现只能等 `0x132c` 结算名单）。
+    /// `is_observer` 缺字段 = `None`（不猜，L1-019）。
+    battle_players: Option<protocol_wire::enter_lineup::BattlePlayers>,
     /// 协议动作行（`0x130b`/`0x1322`，去重后按到达序；ADR-181 P1）。
     actions: Vec<ProtocolActionRecord>,
     /// 未收束回合的行动桶（ADR-187 G1）：收束时整桶冻结进 `round_history`。
@@ -10220,6 +10232,8 @@ impl FlowCollectorState {
         self.cluster_mine.clear();
         self.identity_rule.clear();
         self.latest_lineup = None;
+        // ADR-476：玩家身份按局隔离（跨局残留会把上一局对手 uin 带进新局）。
+        self.battle_players = None;
         self.starter_first_usec = None;
         self.battle_first_usec = None;
         self.settle_usec = None;
@@ -11068,7 +11082,8 @@ fn merge_lineup(slot: &mut Option<LatestLineup>, candidate: LatestLineup) {
             if my_changed || cand_total > prev_total ||
                 (cand_total == prev_total && candidate.t_wall_usec >= prev.t_wall_usec)
             {
-                // 对手资料只在 0x3bc 帧可达（0x1316 恒空）：换名单时不得把已得的对手信息丢掉。
+                // 对手资料 0x3bc 与 0x1316 都可给（前者 f1.f2.f3，后者 f6.6.1.2）：
+                // 换名单时不得把已得的对手信息丢掉（ADR-476 更正「0x1316 恒空」旧注释）。
                 let prev_nickname = prev.opponent_nickname.clone();
                 let prev_role_id = prev.opponent_role_id;
                 let mut merged = candidate;
@@ -11172,6 +11187,7 @@ impl FfiFlowCollector {
                 events: Vec::new(),
                 poll_cursor: 0,
                 latest_lineup: None,
+                battle_players: None,
                 actions: Vec::new(),
                 round_current: Vec::new(),
                 round_history: Vec::new(),
@@ -12970,6 +12986,28 @@ impl FfiFlowCollector {
                     if slots.applicable && (!slots.my.is_empty() || !slots.enemy.is_empty()) {
                         state.battle_init_slots = Some(slots);
                     }
+                    // ADR-476：双方玩家身份（观战端「对局中」拿对手 uin 的唯一协议来源）。
+                    // 2026-11-25 实测 + 群友工具同口径：f6.5.1.1 / f6.6.1.1 双侧 uin，
+                    // f6.24 battler_uin = 被观战者；f6.20.1 / f17 为残缺兜底。
+                    let players = protocol_wire::enter_lineup::extract_battle_players(
+                        proto_region,
+                        header.msg_type,
+                    );
+                    if players.applicable {
+                        // 对手 id 与视角无关（另一侧恒为对手）⇒ 可安全补校准。
+                        if state.side_calibration.enemy_player_id.is_none() {
+                            state.side_calibration.enemy_player_id = players.enemy_team.uin;
+                        }
+                        // 本机账号 id **只在明确参战**时采信：观战帧 f5 = 被观战方，
+                        // 写进账号身份会污染跨局锚（ADR-454 D7）；is_observer 缺字段时
+                        // 不猜（None ≠ false）。
+                        if state.side_calibration.my_player_id.is_none()
+                            && players.is_observer == Some(false)
+                        {
+                            state.side_calibration.my_player_id = players.player_team.uin;
+                        }
+                        state.battle_players = Some(players);
+                    }
                 }
 
                 // ── 0x130c：共鸣**使用**动作（magic_op / magic_op_info；ADR-405 D6） ──
@@ -14663,6 +14701,12 @@ impl FfiFlowCollector {
             "enemy_player_id": state.side_calibration.enemy_player_id,
             "my_cluster_base": state.side_calibration.my_cluster_base,
             "identity_rule": state.identity_rule,
+            // ADR-476：`0x1316` 双方玩家身份（只读观测面）。观战端对局中取对手 uin 的来源；
+            // `is_observer` = null 表示帧内无该字段（不猜）；`*_source` 如实标注回退路径。
+            "battle_players": state
+                .battle_players
+                .as_ref()
+                .and_then(|p| serde_json::from_str::<serde_json::Value>(&p.to_json()).ok()),
             // 身份锚可观测性（2026-10-24）：声明缓冲条数（0 = 0x130b 没解出技能 id 或没收到；
             // >0 但 rule 仍空 = 声明与施放没对上/双方同技能无法判别）。
             "declared_buf": state.my_declared_skills.len(),
@@ -16779,7 +16823,7 @@ mod tests {
         assert_eq!(
             latest.opponent_nickname.as_deref(),
             Some("旧对手"),
-            "对手资料仍在 0x3bc 才有的前提下沿用（0x1316 帧恒空）"
+            "0x1316 的 f6.6.1.2 同帧可得，但本用例只验证 0x3bc 来源的沿用"
         );
     }
 
@@ -19563,6 +19607,149 @@ mod tests {
         let downgraded = short_body.degraded_status();
         assert_eq!(downgraded.status, "degraded");
         assert_eq!(downgraded.degraded_reason.as_deref(), Some("decrypt_fail"));
+    }
+
+    /// ADR-476：`0x1316` 双方玩家身份 → `protocol_session_json.battle_players`；
+    /// 观战帧（`is_observer=true`）**不得**把 f5 当本机账号写进 `my_player_id`。
+    #[test]
+    fn session_json_exposes_battle_players_without_polluting_spectator_identity() {
+        let key: [u8; 16] = *b"LoyShowdownKey42";
+        let (sport, dport) = (40_000u16, 12_345u16);
+
+        // 通用 protobuf 造帧（字段号可达 24；本测试体长均 < 128）。
+        fn vtag(field: u32, wire: u8) -> Vec<u8> {
+            let mut v = ((field << 3) | u32::from(wire)) as u64;
+            let mut out = Vec::new();
+            loop {
+                let b = (v & 0x7f) as u8;
+                v >>= 7;
+                if v == 0 {
+                    out.push(b);
+                    break;
+                }
+                out.push(b | 0x80);
+            }
+            out
+        }
+        fn vfield(field: u32, value: u64) -> Vec<u8> {
+            let mut out = vtag(field, 0);
+            let mut v = value;
+            loop {
+                let b = (v & 0x7f) as u8;
+                v >>= 7;
+                if v == 0 {
+                    out.push(b);
+                    break;
+                }
+                out.push(b | 0x80);
+            }
+            out
+        }
+        fn bfield(field: u32, body: &[u8]) -> Vec<u8> {
+            let mut out = vtag(field, 2);
+            let mut v = body.len() as u64;
+            loop {
+                let b = (v & 0x7f) as u8;
+                v >>= 7;
+                if v == 0 {
+                    out.push(b);
+                    break;
+                }
+                out.push(b | 0x80);
+            }
+            out.extend_from_slice(body);
+            out
+        }
+        fn side(uin: u64, name: &str) -> Vec<u8> {
+            let mut base = vfield(1, uin);
+            base.extend(bfield(2, name.as_bytes()));
+            bfield(1, &base)
+        }
+        fn payload(observe: Option<bool>) -> Vec<u8> {
+            let mut init = bfield(5, &side(111, "阿尔法"));
+            init.extend(bfield(6, &side(222, "风")));
+            if let Some(v) = observe {
+                init.extend(bfield(17, &vfield(1, u64::from(v))));
+            }
+            init.extend(vfield(24, 111));
+            let mut frame = bfield(6, &init);
+            frame.extend(vfield(17, 111));
+            frame
+        }
+
+        fn run(
+            observe: Option<bool>,
+            key: &[u8; 16],
+            sport: u16,
+            dport: u16,
+        ) -> serde_json::Value {
+            let mut ack_extra = vec![0x00, 0x00];
+            ack_extra.extend_from_slice(key);
+            let ack_frame = be21_frame(0x1002, 1, &ack_extra, &[]);
+            let data_frame = be21_frame(
+                0x4013,
+                2,
+                &[],
+                &encrypt_body(&s2c_plaintext(&payload(observe)), key, [0x55; 16]),
+            );
+            let ack_pkt = ipv4_tcp(SERVER_IP, VPC_LOCAL_IP, sport, dport, 1_000, &ack_frame);
+            let data_pkt = ipv4_tcp(
+                SERVER_IP,
+                VPC_LOCAL_IP,
+                sport,
+                dport,
+                1_000 + ack_frame.len() as u32,
+                &data_frame,
+            );
+            let collector = FfiFlowCollector::new(VPC_LOCAL_IP.to_vec(), false, false, false)
+                .expect("构造采集器");
+            collector
+                .ingest_batch(vec![
+                    FfiWireFrame {
+                        ts_usec: 1_000_000,
+                        data: ack_pkt,
+                    },
+                    FfiWireFrame {
+                        ts_usec: 1_000_500,
+                        data: data_pkt,
+                    },
+                ])
+                .expect("ingest");
+            serde_json::from_str(&collector.protocol_session_json()).expect("session json")
+        }
+
+        // ── 观战帧：双方 uin/昵称同帧可得；f5 不写成本机账号 ──
+        let spectator = run(Some(true), &key, sport, dport);
+        let bp = &spectator["battle_players"];
+        assert_eq!(bp["player_team"]["uin"], serde_json::json!(111));
+        assert_eq!(bp["player_team"]["name"], serde_json::json!("阿尔法"));
+        assert_eq!(bp["enemy_team"]["uin"], serde_json::json!(222));
+        assert_eq!(bp["enemy_team"]["name"], serde_json::json!("风"), "单字名放行");
+        assert_eq!(bp["player_team_source"], serde_json::json!("role_base"));
+        assert_eq!(bp["enemy_team_source"], serde_json::json!("role_base"));
+        assert_eq!(bp["is_observer"], serde_json::json!(true));
+        assert_eq!(bp["battler_uin"], serde_json::json!(111));
+        // 对手 id 与视角无关 ⇒ 可补；本机账号 id 不得被观战帧污染（ADR-454 D7）。
+        assert_eq!(spectator["enemy_player_id"], serde_json::json!(222));
+        assert_eq!(spectator["my_player_id"], serde_json::Value::Null);
+
+        // ── 参战帧（显式 false）：允许补本机账号 id ──
+        let participant = run(Some(false), &key, sport, dport);
+        assert_eq!(
+            participant["battle_players"]["is_observer"],
+            serde_json::json!(false)
+        );
+        assert_eq!(participant["my_player_id"], serde_json::json!(111));
+        assert_eq!(participant["enemy_player_id"], serde_json::json!(222));
+
+        // ── 缺 observe_battle（None）：不猜，不写 my；对手仍可补 ──
+        let unknown = run(None, &key, sport, dport);
+        assert_eq!(
+            unknown["battle_players"]["is_observer"],
+            serde_json::Value::Null
+        );
+        assert_eq!(unknown["my_player_id"], serde_json::Value::Null);
+        assert_eq!(unknown["enemy_player_id"], serde_json::json!(222));
     }
 
     /// C-A5 回放一致性：同一批裸 IP 帧，分别走

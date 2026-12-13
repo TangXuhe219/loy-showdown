@@ -28,7 +28,7 @@ import uniffi.loy_showdown_ffi.FfiAndroidCapture
  * **职责严格不同**：这里只做监控闭环需要的四件事——
  * 1. 建 TUN（只接管目标游戏，出口 socket 天然豁免，不需要逐 socket protect）；
  * 2. 交给 Rust `FfiAndroidCapture.start`（**协议解析唯一真相源**，Kotlin 侧零解析）；
- * 3. 轮询会话态：对局中/结算 + 对手 uin（`enemy_player_id`）；
+ * 3. 轮询会话态：对局中/结算 + 对手 uin（`enemy_player_id`，ADR-476 起 `0x1316` 开局即有）；
  * 4. 结算时把 Rust 侧录制的 `battle_replay/v1` 落盘到 `files/battle_replay/<gameUid>/`。
  *
  * 刻意**不做**：悬浮面板、AI 建议、头像识别、账号真值判定、pvp 记录上传——那些是主应用的产品面。
@@ -146,10 +146,18 @@ class SlimCaptureService : VpnService() {
          * 结算名单里的**对手 uin**（0 = 未知）。
          *
          * 来源 = `protocolSettleRosterJson()`（`0x132c` 含结算块 f6 的 12 只，含双方 player_id）。
-         * 2026-11-27 取证：0x1316 名单帧不下发给观战方，**对局中拿不到对手**；
-         * 对手 uin 只在结算帧里存在（主应用 21 局结算记录可证）。
+         * **不是对局中唯一来源**（ADR-476）：`0x1316` 的 `battle_players.enemy_team.uin`
+         * 在开局帧即有（2026-11-25 实测 + ADR-433；旧注释「0x1316 不下发给观战方」已证伪）。
+         * 本字段保留为**结算侧兜底与交叉校验**。
          */
         val settleOpponentUin: Long = 0L,
+        /**
+         * `0x1316` 双方玩家身份（ADR-476；`protocol_session_json.battle_players`）。
+         *
+         * 观战帧：`playerTeam` = 被观战方、`enemyTeam` = 对手；`isObserver` 是协议显式
+         * 观战标志（null = 帧内无该字段，不猜）。对局中即可用，不必等结算。
+         */
+        val battlePlayers: BattlePlayers = BattlePlayers.EMPTY,
     ) {
         /**
          * 本局**唯一匹配键**：双方 uin 排序后拼接（`小的:大的`）。
@@ -159,11 +167,29 @@ class SlimCaptureService : VpnService() {
          * 只有 `my>0 && enemy>0` 时才算有效——my 缺失时 enemy 的语义不确定，不猜（L1-019）。
          */
         fun matchKey(): String? {
-            if (myPlayerId <= 0L || enemyPlayerId <= 0L) return null
-            val a = minOf(myPlayerId, enemyPlayerId)
-            val b = maxOf(myPlayerId, enemyPlayerId)
+            val my = effectiveMyPlayerId
+            val enemy = effectiveEnemyPlayerId
+            if (my <= 0L || enemy <= 0L) return null
+            val a = minOf(my, enemy)
+            val b = maxOf(my, enemy)
             return "$a:$b"
         }
+
+        /**
+         * 本方 uin：校准值优先；缺失时回落 `0x1316`（观战帧 = 被观战方）。
+         *
+         * 观战端「本方」= 观战锚定方，不是本机账号（ADR-454 D7 / ADR-476 D2）。
+         */
+        val effectiveMyPlayerId: Long
+            get() = myPlayerId.takeIf { it > 0L }
+                ?: battlePlayers.watchedUin.takeIf { it > 0L }
+                ?: 0L
+
+        /** 对手 uin：校准值优先；缺失时回落 `0x1316` 的 enemy_team。 */
+        val effectiveEnemyPlayerId: Long
+            get() = enemyPlayerId.takeIf { it > 0L }
+                ?: battlePlayers.enemyTeamUin.takeIf { it > 0L }
+                ?: 0L
 
         /** 已开战（协议已见战斗帧且尚未结算）。 */
         fun inBattle(): Boolean = battleUsec != null && settleUsec == null
@@ -184,6 +210,49 @@ class SlimCaptureService : VpnService() {
         companion object {
             val EMPTY = SessionSnapshot(0L, null, null, null, 0, 0L, 0L, "", 0, null, 0L)
         }
+    }
+
+    /**
+     * `0x1316` 双方玩家身份（`protocol_session_json.battle_players`，ADR-476）。
+     *
+     * 字段路径（官方 schema）：`f6.5.1.1` / `f6.6.1.1` = 双侧 uin，`f6.5.1.2` /
+     * `f6.6.1.2` = 双侧昵称，`f6.24 battler_uin` = 被观战者，`f6.17.1 is_observer`
+     * = 协议显式观战标志。**观战帧 `playerTeam` = 被观战方，不是本机账号。**
+     */
+    data class BattlePlayers(
+        val isObserver: Boolean?,
+        val battlerUin: Long,
+        val playerTeamUin: Long,
+        val playerTeamName: String,
+        val enemyTeamUin: Long,
+        val enemyTeamName: String,
+    ) {
+        /** 观战锚定方：`battler_uin` 优先（协议明示），其次 `player_team.uin`。 */
+        val watchedUin: Long get() = if (battlerUin > 0L) battlerUin else playerTeamUin
+
+        companion object {
+            val EMPTY = BattlePlayers(null, 0L, 0L, "", 0L, "")
+        }
+    }
+
+    /** 解析 `protocol_session_json.battle_players`（缺字段/非对象 ⇒ EMPTY，不猜）。 */
+    private fun parseBattlePlayers(o: org.json.JSONObject?): BattlePlayers {
+        if (o == null) return BattlePlayers.EMPTY
+        val pt = o.optJSONObject("player_team")
+        val et = o.optJSONObject("enemy_team")
+        val observer = if (o.has("is_observer") && !o.isNull("is_observer")) {
+            o.optBoolean("is_observer")
+        } else {
+            null
+        }
+        return BattlePlayers(
+            isObserver = observer,
+            battlerUin = o.optLong("battler_uin", 0L),
+            playerTeamUin = pt?.optLong("uin", 0L) ?: 0L,
+            playerTeamName = pt?.optString("name", "") ?: "",
+            enemyTeamUin = et?.optLong("uin", 0L) ?: 0L,
+            enemyTeamName = et?.optString("name", "") ?: "",
+        )
     }
 
     /**
@@ -405,17 +474,31 @@ class SlimCaptureService : VpnService() {
                         "SESSION epoch=${lastSession.epoch} starter=${lastSession.starterUsec} " +
                             "battle=${lastSession.battleUsec} settle=${lastSession.settleUsec} " +
                             "roster=${lastSession.rosterCount} my=${lastSession.myPlayerId} " +
-                            "enemy=${lastSession.enemyPlayerId} rule=${lastSession.identityRule}",
+                            "enemy=${lastSession.enemyPlayerId} rule=${lastSession.identityRule} " +
+                            // ADR-476：0x1316 双方身份（对局中即可用；obs=null 表示帧内无标志）
+                            "p1316=${lastSession.battlePlayers.playerTeamUin}/" +
+                            "${lastSession.battlePlayers.enemyTeamUin} " +
+                            "obs=${lastSession.battlePlayers.isObserver}",
                     )
                 }
                 // ① 会话态（对局/结算 + 对手 uin）
                 runCatching {
                     val json = JSONObject(h.protocolSessionJson())
-                    // 结算名单 → 对手 uin（只在结算帧存在；同一 settle 只解析一次）
+                    // ADR-476：对局中的双方身份（0x1316 开局帧即有；结算名单只作兜底）。
+                    val battlePlayers = parseBattlePlayers(json.optJSONObject("battle_players"))
+                    val calibMy = json.optLong("my_player_id", 0L)
+                    val calibEnemy = json.optLong("enemy_player_id", 0L)
+                    val effectiveMy = calibMy.takeIf { it > 0L }
+                        ?: battlePlayers.watchedUin.takeIf { it > 0L }
+                        ?: 0L
+                    val effectiveEnemy = calibEnemy.takeIf { it > 0L }
+                        ?: battlePlayers.enemyTeamUin.takeIf { it > 0L }
+                        ?: 0L
+                    // 结算名单 → 对手 uin（同一 settle 只解析一次；仅作兜底/交叉校验）
                     val settleUsecNow = json.optLong("settle_usec", 0L).takeIf { it > 0L }
                     val newSettle = settleUsecNow != null && settleUsecNow != lastSession.settleUsec
                     val opponent = if (newSettle) {
-                        parseSettleOpponent(h.protocolSettleRosterJson(), json.optLong("my_player_id", 0L))
+                        parseSettleOpponent(h.protocolSettleRosterJson(), effectiveMy)
                     } else {
                         lastSession.settleOpponentUin
                     }
@@ -430,12 +513,13 @@ class SlimCaptureService : VpnService() {
                         battleUsec = json.optLong("battle_usec", 0L).takeIf { it > 0L },
                         settleUsec = json.optLong("settle_usec", 0L).takeIf { it > 0L },
                         rosterCount = json.optInt("roster", 0),
-                        myPlayerId = json.optLong("my_player_id", 0L),
-                        enemyPlayerId = json.optLong("enemy_player_id", 0L),
+                        myPlayerId = effectiveMy,
+                        enemyPlayerId = effectiveEnemy,
                         identityRule = json.optString("identity_rule", ""),
                         actionCount = json.optInt("actions", 0),
                         battleId = battleId,
                         settleOpponentUin = opponent,
+                        battlePlayers = battlePlayers,
                     )
                 }.onFailure { Log.w(TAG, "会话解析失败: ${it.javaClass.simpleName}") }
 

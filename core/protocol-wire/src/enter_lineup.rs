@@ -157,7 +157,9 @@ fn parse_pet(pet_block: &[u8]) -> Option<EnterPet> {
             (1, WIRE_VARINT) => pet.pet_id = varint_of(v),
             (2, WIRE_VARINT) => {
                 // 越界（含 u64::MAX）不采信——那是「未上场」的编码，不是槽位号。
-                pet.pos = varint_of(v).and_then(|n| u32::try_from(n).ok()).filter(|n| *n <= 63);
+                pet.pos = varint_of(v)
+                    .and_then(|n| u32::try_from(n).ok())
+                    .filter(|n| *n <= 63);
             }
             (21, WIRE_VARINT) => pet.conf_id = varint_of(v).filter(|n| *n > 0),
             (22, WIRE_VARINT) => pet.base_conf_id = varint_of(v).filter(|n| *n > 0),
@@ -244,6 +246,8 @@ pub fn extract_enter_lineup(payload: &[u8], msg_type: Option<u16>) -> EnterLineu
 ///
 /// 用途（ADR-409）：身份判定（ADR-225）提前到开局帧——观战流的名单 `0x132c` 只随
 /// 结算到达，等它再判身份，view 口径来不及在账本收尾前落进语料。
+///
+/// ADR-476 起为兼容入口：完整信息（昵称/被观战者/观战标志/回退来源）走 [`BattlePlayers`]。
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct SidePlayerIds {
     /// 帧型命中（`0x1316`）即 true——与 `EnterLineup.applicable` 同口径。
@@ -252,27 +256,176 @@ pub struct SidePlayerIds {
     pub enemy: Option<u64>,
 }
 
-/// 侧块 `f1` = 玩家块（`f1.f1` = uin；`f1.f2` = 昵称，不取）。
-fn player_uin_of(role_block: &[u8]) -> Option<u64> {
-    let w = walk_proto(role_block, 0, role_block.len()).ok()?;
-    for (f, v) in w.fields.iter().zip(w.values.iter()) {
-        if f.0 == 1 && f.1 == WIRE_LENGTH_DELIMITED {
-            let inner = bytes_of(v)?;
-            let iw = walk_proto(inner, 0, inner.len()).ok()?;
-            for (f2, v2) in iw.fields.iter().zip(iw.values.iter()) {
-                if f2.0 == 1 && f2.1 == WIRE_VARINT {
-                    return varint_of(v2).filter(|n| *n > 0);
-                }
-            }
-            return None;
-        }
-    }
-    None
+/// uin 的**来源**（如实标注，L1-019：同一数字来自不同字段，可信度不同）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UinSource {
+    /// `BattleRoleInfo.base.role_uin`（`f6.5.1.1` / `f6.6.1.1`）——权威路径。
+    RoleBase,
+    /// `BattleInitInfo.battler_uin`（`f6.24`）——本帧所属选手（观战帧 = 被观战者）。
+    BattlerUin,
+    /// 顶层 `ZoneBattleEnterNotify.f17 creater_uin`——观战帧实测 = 被观战方，仅兜底。
+    CreaterUin,
+    /// `BattleInitInfo.others[].role_uin`（`f6.20.1`）——敌方侧块残缺时的回退。
+    Others,
 }
 
-/// 抽取 `0x1316` 双侧玩家 uin。`msg_type` 非本帧 ⇒ `applicable=false`。
-pub fn extract_side_player_ids(payload: &[u8], msg_type: Option<u16>) -> SidePlayerIds {
-    let mut out = SidePlayerIds::default();
+impl UinSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            UinSource::RoleBase => "role_base",
+            UinSource::BattlerUin => "battler_uin",
+            UinSource::CreaterUin => "creater_uin",
+            UinSource::Others => "others",
+        }
+    }
+}
+
+/// 一侧玩家身份（`BattleRoleInfo.base`）。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BattleSidePlayer {
+    /// `base.role_uin`（`uint32`）；回退后可能来自 battler/creater/others。
+    pub uin: Option<u64>,
+    /// `base.name`（`bytes`，UTF-8；单字名合法，不得用长度守卫误杀——2026-11-25 实测「风」）。
+    pub name: String,
+}
+
+/// `0x1316` 双方玩家身份（观战/参战同构；2026-11-25 实测锚点 + 2026-12-13 ADR-476 补全）。
+///
+/// 字段路径（官方 schema `battle_data.proto.json`）：
+/// - `f6 init_info = BattleInitInfo`
+///   - `f5 player_team = BattleRoleInfo`（观战帧 = 被观战方）
+///   - `f6 enemy_team = BattleRoleInfo`
+///   - `f17 observe_battle = ObserveBattleInfo`（`f1 is_observer`）
+///   - `f20 others = BattleOtherRoleInfo`（`f1 role_uin`；敌方侧块残缺时的回退）
+///   - `f24 battler_uin`（本帧所属选手）
+/// - 顶层 `f17 creater_uin`（观战帧实测 = 被观战方，仅兜底）
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BattlePlayers {
+    /// `msg_type` 命中（false = 本帧不适用，不是失败）。
+    pub applicable: bool,
+    pub player_team: BattleSidePlayer,
+    /// 实际取到 `player_team.uin` 的字段（`None` = 无值）。
+    pub player_team_source: Option<UinSource>,
+    pub enemy_team: BattleSidePlayer,
+    /// 实际取到 `enemy_team.uin` 的字段（`None` = 无值）。
+    pub enemy_team_source: Option<UinSource>,
+    /// `f6.24 battler_uin`（原值；观战帧 = 被观战者）。
+    pub battler_uin: Option<u64>,
+    /// 顶层 `f17 creater_uin`（原值；仅兜底，不单独当身份）。
+    pub creater_uin: Option<u64>,
+    /// `f6.17.1 observe_battle.is_observer`；`None` = 帧内无该字段（不猜）。
+    pub is_observer: Option<bool>,
+}
+
+impl BattlePlayers {
+    /// 去重后的参战 uin（side A / side B；缺失侧不补）。
+    pub fn participants(&self) -> Vec<u64> {
+        let mut out = Vec::with_capacity(2);
+        for uin in [self.player_team.uin, self.enemy_team.uin]
+            .into_iter()
+            .flatten()
+        {
+            if !out.contains(&uin) {
+                out.push(uin);
+            }
+        }
+        out
+    }
+
+    /// 给定一侧 uin（观战帧 = 被观战者），求唯一对手。
+    ///
+    /// 纪律（对齐群友实现与 `analyze_spectate.parse_ids_1316`）：`target` 必须在
+    /// participants 内且剩余恰好 1 个，否则 `None`（不猜）。
+    pub fn opponent_of(&self, target: u64) -> Option<u64> {
+        let participants = self.participants();
+        if !participants.contains(&target) {
+            return None;
+        }
+        let rest: Vec<u64> = participants.into_iter().filter(|u| *u != target).collect();
+        if rest.len() == 1 {
+            rest.first().copied()
+        } else {
+            None
+        }
+    }
+
+    pub fn to_json(&self) -> String {
+        fn side(s: &BattleSidePlayer) -> String {
+            format!(
+                "{{\"uin\":{},\"name\":{}}}",
+                s.uin
+                    .map(|u| u.to_string())
+                    .unwrap_or_else(|| "null".to_string()),
+                json_str(&s.name)
+            )
+        }
+        fn source(s: Option<UinSource>) -> String {
+            s.map(|v| format!("\"{}\"", v.as_str()))
+                .unwrap_or_else(|| "null".to_string())
+        }
+        format!(
+            "{{\"applicable\":{},\"player_team\":{},\"player_team_source\":{},\
+             \"enemy_team\":{},\"enemy_team_source\":{},\"battler_uin\":{},\
+             \"creater_uin\":{},\"is_observer\":{}}}",
+            self.applicable,
+            side(&self.player_team),
+            source(self.player_team_source),
+            side(&self.enemy_team),
+            source(self.enemy_team_source),
+            self.battler_uin
+                .map(|u| u.to_string())
+                .unwrap_or_else(|| "null".to_string()),
+            self.creater_uin
+                .map(|u| u.to_string())
+                .unwrap_or_else(|| "null".to_string()),
+            self.is_observer
+                .map(|b| b.to_string())
+                .unwrap_or_else(|| "null".to_string()),
+        )
+    }
+}
+
+/// 解析一侧 `BattleRoleInfo.base`（`f1` 子块 → `f1 role_uin` / `f2 name`）。
+fn parse_side_player(role_block: &[u8]) -> BattleSidePlayer {
+    let mut out = BattleSidePlayer::default();
+    let Ok(w) = walk_proto(role_block, 0, role_block.len()) else {
+        return out;
+    };
+    for (f, v) in w.fields.iter().zip(w.values.iter()) {
+        if f.0 != 1 || f.1 != WIRE_LENGTH_DELIMITED {
+            continue;
+        }
+        let Some(base) = bytes_of(v) else { continue };
+        let Ok(bw) = walk_proto(base, 0, base.len()) else {
+            continue;
+        };
+        for (bf, bv) in bw.fields.iter().zip(bw.values.iter()) {
+            match (bf.0, bf.1) {
+                (1, WIRE_VARINT) => out.uin = varint_of(bv).filter(|n| *n > 0),
+                (2, WIRE_LENGTH_DELIMITED) => {
+                    if let Some(b) = bytes_of(bv) {
+                        if let Ok(s) = std::str::from_utf8(b) {
+                            let s = s.trim();
+                            // 单字名合法（实测「风」）；只拒空串与非法 UTF-8。
+                            if !s.is_empty() {
+                                out.name = s.to_string();
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        break;
+    }
+    out
+}
+
+/// 抽取 `0x1316` 双方玩家身份（uin/昵称/被观战者/观战标志）。
+///
+/// 回退链与来源标注见 [`BattlePlayers`]；`msg_type` 非本帧 ⇒ `applicable=false`。
+pub fn extract_battle_players(payload: &[u8], msg_type: Option<u16>) -> BattlePlayers {
+    let mut out = BattlePlayers::default();
     if msg_type != Some(ENTER_MSG_TYPE) {
         return out;
     }
@@ -281,9 +434,16 @@ pub fn extract_side_player_ids(payload: &[u8], msg_type: Option<u16>) -> SidePla
     };
     let mut init: Option<&[u8]> = None;
     for (f, v) in top.fields.iter().zip(top.values.iter()) {
-        if f.0 == 6 && f.1 == WIRE_LENGTH_DELIMITED {
-            init = bytes_of(v);
-            break;
+        match (f.0, f.1) {
+            (6, WIRE_LENGTH_DELIMITED) => {
+                if init.is_none() {
+                    init = bytes_of(v);
+                }
+            }
+            // 顶层 f17 = creater_uin（ZoneBattleEnterNotify）。观战帧实测 = 被观战方，
+            // 只作 f5 缺失时的兜底（2026-11-25 探针）。
+            (17, WIRE_VARINT) => out.creater_uin = varint_of(v).filter(|n| *n > 0),
+            _ => {}
         }
     }
     let Some(init) = init else { return out };
@@ -291,17 +451,81 @@ pub fn extract_side_player_ids(payload: &[u8], msg_type: Option<u16>) -> SidePla
         return out;
     };
     out.applicable = true;
+    let mut others_uin: Option<u64> = None;
     for (f, v) in w.fields.iter().zip(w.values.iter()) {
-        let side = match (f.0, f.1) {
-            (5, WIRE_LENGTH_DELIMITED) => &mut out.my,
-            (6, WIRE_LENGTH_DELIMITED) => &mut out.enemy,
-            _ => continue,
-        };
-        if let Some(b) = bytes_of(v) {
-            *side = player_uin_of(b);
+        match (f.0, f.1) {
+            (5, WIRE_LENGTH_DELIMITED) => {
+                if let Some(b) = bytes_of(v) {
+                    out.player_team = parse_side_player(b);
+                }
+            }
+            (6, WIRE_LENGTH_DELIMITED) => {
+                if let Some(b) = bytes_of(v) {
+                    out.enemy_team = parse_side_player(b);
+                }
+            }
+            (17, WIRE_LENGTH_DELIMITED) => {
+                // observe_battle（ObserveBattleInfo）：f1 = is_observer（bool）。
+                if let Some(b) = bytes_of(v) {
+                    if let Ok(ow) = walk_proto(b, 0, b.len()) {
+                        for (of, ov) in ow.fields.iter().zip(ow.values.iter()) {
+                            if of.0 == 1 && of.1 == WIRE_VARINT {
+                                out.is_observer = varint_of(ov).map(|n| n != 0);
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            (20, WIRE_LENGTH_DELIMITED) => {
+                // others（BattleOtherRoleInfo）：f1 = role_uin；只取首个非零值。
+                if others_uin.is_none() {
+                    if let Some(b) = bytes_of(v) {
+                        if let Ok(ow) = walk_proto(b, 0, b.len()) {
+                            for (of, ov) in ow.fields.iter().zip(ow.values.iter()) {
+                                if of.0 == 1 && of.1 == WIRE_VARINT {
+                                    others_uin = varint_of(ov).filter(|n| *n > 0);
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            (24, WIRE_VARINT) => out.battler_uin = varint_of(v).filter(|n| *n > 0),
+            _ => {}
         }
     }
+    // 侧 A：role_base → battler_uin → creater_uin（来源如实标注）。
+    if out.player_team.uin.is_some() {
+        out.player_team_source = Some(UinSource::RoleBase);
+    } else if let Some(uin) = out.battler_uin {
+        out.player_team.uin = Some(uin);
+        out.player_team_source = Some(UinSource::BattlerUin);
+    } else if let Some(uin) = out.creater_uin {
+        out.player_team.uin = Some(uin);
+        out.player_team_source = Some(UinSource::CreaterUin);
+    }
+    // 侧 B：role_base → others（必须 != 侧 A，避免把同一人当成对手）。
+    if out.enemy_team.uin.is_some() {
+        out.enemy_team_source = Some(UinSource::RoleBase);
+    } else if let Some(uin) = others_uin.filter(|u| Some(*u) != out.player_team.uin) {
+        out.enemy_team.uin = Some(uin);
+        out.enemy_team_source = Some(UinSource::Others);
+    }
     out
+}
+
+/// 抽取 `0x1316` 双侧玩家 uin。`msg_type` 非本帧 ⇒ `applicable=false`。
+///
+/// 兼容入口：语义 = [`BattlePlayers`] 的侧 A/侧 B（含 battler/creater/others 回退）。
+pub fn extract_side_player_ids(payload: &[u8], msg_type: Option<u16>) -> SidePlayerIds {
+    let players = extract_battle_players(payload, msg_type);
+    SidePlayerIds {
+        applicable: players.applicable,
+        my: players.player_team.uin,
+        enemy: players.enemy_team.uin,
+    }
 }
 
 #[cfg(test)]
@@ -456,5 +680,164 @@ mod tests {
         assert_eq!(ids.enemy, Some(222));
         // 非本帧型：不适用即事实，不猜。
         assert!(!extract_side_player_ids(&frame, None).applicable);
+    }
+
+    // ---- ADR-476：0x1316 双方玩家身份完整解析 ----
+
+    fn side_player(uin: u64, name: &str) -> Vec<u8> {
+        let mut base = varint(1, uin);
+        base.extend(bytes(2, name.as_bytes()));
+        bytes(1, &base)
+    }
+
+    fn battle_enter(
+        player_team: &[u8],
+        enemy_team: &[u8],
+        observe: Option<bool>,
+        battler: Option<u64>,
+        creater: Option<u64>,
+        others: Option<u64>,
+    ) -> Vec<u8> {
+        let mut init = bytes(5, player_team);
+        init.extend(bytes(6, enemy_team));
+        if let Some(v) = observe {
+            init.extend(bytes(17, &varint(1, u64::from(v))));
+        }
+        if let Some(uin) = others {
+            init.extend(bytes(20, &varint(1, uin)));
+        }
+        if let Some(uin) = battler {
+            init.extend(varint(24, uin));
+        }
+        let mut frame = bytes(6, &init);
+        if let Some(uin) = creater {
+            frame.extend(varint(17, uin));
+        }
+        frame
+    }
+
+    #[test]
+    fn battle_players_parses_both_sides_names_and_observer() {
+        let frame = battle_enter(
+            &side_player(604_988_215, "小郁"),
+            &side_player(3_247_723, "风"),
+            Some(true),
+            Some(604_988_215),
+            Some(604_988_215),
+            None,
+        );
+        let p = extract_battle_players(&frame, Some(ENTER_MSG_TYPE));
+        assert!(p.applicable);
+        assert_eq!(p.player_team.uin, Some(604_988_215));
+        assert_eq!(p.player_team.name, "小郁");
+        assert_eq!(p.player_team_source, Some(UinSource::RoleBase));
+        assert_eq!(p.enemy_team.uin, Some(3_247_723));
+        // 单字名必须放行（2026-11-25 实测「风」曾被长度守卫误杀）。
+        assert_eq!(p.enemy_team.name, "风");
+        assert_eq!(p.enemy_team_source, Some(UinSource::RoleBase));
+        assert_eq!(p.battler_uin, Some(604_988_215));
+        assert_eq!(p.creater_uin, Some(604_988_215));
+        assert_eq!(p.is_observer, Some(true));
+        assert_eq!(p.opponent_of(604_988_215), Some(3_247_723));
+        assert_eq!(p.opponent_of(3_247_723), Some(604_988_215));
+        assert_eq!(p.opponent_of(1), None, "目标不在 participants ⇒ 不猜");
+        assert_eq!(p.participants(), vec![604_988_215, 3_247_723]);
+    }
+
+    #[test]
+    fn enemy_uin_falls_back_to_others_role_uin() {
+        // enemy_team 侧块残缺（无 base）⇒ f6.20.1 others.role_uin 回退。
+        let frame = battle_enter(
+            &side_player(111, "A"),
+            &[],
+            Some(true),
+            None,
+            None,
+            Some(222),
+        );
+        let p = extract_battle_players(&frame, Some(ENTER_MSG_TYPE));
+        assert_eq!(p.player_team.uin, Some(111));
+        assert_eq!(p.player_team_source, Some(UinSource::RoleBase));
+        assert_eq!(p.enemy_team.uin, Some(222));
+        assert_eq!(p.enemy_team_source, Some(UinSource::Others));
+        assert_eq!(p.enemy_team.name, "", "others 不带昵称，不伪造");
+        assert_eq!(p.opponent_of(111), Some(222));
+    }
+
+    #[test]
+    fn player_team_falls_back_to_battler_then_creater() {
+        // f5 侧块缺失 ⇒ battler_uin（f6.24）兜底。
+        let frame = battle_enter(&[], &side_player(222, "B"), None, Some(111), None, None);
+        let p = extract_battle_players(&frame, Some(ENTER_MSG_TYPE));
+        assert_eq!(p.player_team.uin, Some(111));
+        assert_eq!(p.player_team_source, Some(UinSource::BattlerUin));
+        // battler 也缺失 ⇒ 顶层 f17 creater_uin 兜底（观战帧实测 = 被观战方）。
+        let frame = battle_enter(&[], &side_player(222, "B"), None, None, Some(111), None);
+        let p = extract_battle_players(&frame, Some(ENTER_MSG_TYPE));
+        assert_eq!(p.player_team.uin, Some(111));
+        assert_eq!(p.player_team_source, Some(UinSource::CreaterUin));
+    }
+
+    #[test]
+    fn observer_flag_absent_is_none_not_guessed() {
+        let frame = battle_enter(
+            &side_player(111, "A"),
+            &side_player(222, "B"),
+            None,
+            None,
+            None,
+            None,
+        );
+        let p = extract_battle_players(&frame, Some(ENTER_MSG_TYPE));
+        assert_eq!(p.is_observer, None, "帧内无 observe_battle ⇒ 不猜");
+        // 显式 0 = 参战；显式 1 = 观战。
+        let frame = battle_enter(
+            &side_player(111, "A"),
+            &side_player(222, "B"),
+            Some(false),
+            None,
+            None,
+            None,
+        );
+        assert_eq!(
+            extract_battle_players(&frame, Some(ENTER_MSG_TYPE)).is_observer,
+            Some(false)
+        );
+    }
+
+    #[test]
+    fn others_equal_to_player_team_is_not_enemy() {
+        // others 回退必须是「另一侧」：与侧 A 相同 ⇒ 不采信（不把同一人当对手）。
+        let frame = battle_enter(&side_player(111, "A"), &[], None, None, None, Some(111));
+        let p = extract_battle_players(&frame, Some(ENTER_MSG_TYPE));
+        assert_eq!(p.enemy_team.uin, None);
+        assert_eq!(p.enemy_team_source, None);
+        assert_eq!(p.opponent_of(111), None);
+    }
+
+    #[test]
+    fn battle_players_json_shape_is_parseable() {
+        let frame = battle_enter(
+            &side_player(111, "A"),
+            &side_player(222, "B"),
+            Some(true),
+            Some(111),
+            Some(111),
+            None,
+        );
+        let json = extract_battle_players(&frame, Some(ENTER_MSG_TYPE)).to_json();
+        let v: serde_json::Value = serde_json::from_str(&json).expect("valid json");
+        assert_eq!(v["player_team"]["uin"], 111);
+        assert_eq!(v["enemy_team"]["name"], "B");
+        assert_eq!(v["player_team_source"], "role_base");
+        assert_eq!(v["is_observer"], true);
+        assert_eq!(v["battler_uin"], 111);
+    }
+
+    #[test]
+    fn battle_players_non_target_frame_not_applicable() {
+        let p = extract_battle_players(&[0x08, 0x01], Some(0x131a));
+        assert!(!p.applicable);
+        assert!(p.player_team.uin.is_none());
     }
 }
