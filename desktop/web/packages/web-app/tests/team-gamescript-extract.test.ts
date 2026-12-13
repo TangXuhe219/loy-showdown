@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 
 import {
   actionHintToAction,
+  applyPinsToSteps,
   buildEntityAnalysisQuestion,
   buildExtractionQuestion,
   draftToSteps,
@@ -18,13 +19,40 @@ import {
   rewriteDescription,
 } from '../src/data/gamescriptExtract.ts';
 
-test('prompt：二段指令不含文案本体（文案走 context 块，绕 1000 字符 413 闸）', () => {
+test('prompt v3：通用剧本口径（禁单局回合记录）+ 不含文案本体 + 共鸣魔法口径', () => {
   const q = buildExtractionQuestion();
-  assert.ok(q.includes('"pets"') && q.includes('"steps"'));
+  assert.ok(q.includes('通用打法剧本'), '核心口径：从具体对局提炼通用剧本');
+  assert.ok(q.includes('禁止'), '禁止「第 X 回合」式单局记录');
+  assert.ok(q.includes('"note"'), '每步可带执行要点（对齐示例卡的关键判断）');
   assert.ok(q.includes('共鸣魔法'), '动作口径=共鸣魔法（2026-12-13 用户纠正确认，禁叫道具）');
   assert.ok(!q.includes('setup_weather'), 'prompt 不应包含词表 id（归一是下游职责）');
   const e = buildEntityAnalysisQuestion();
   assert.ok(e.includes('{"pets"') && e.includes('不要纠正'));
+});
+
+test('指认回刷：步骤文本残留原文写法替换成正式名（goal/note/item 名；skill ref 不动）', () => {
+  const pins = new Map([['布咕咕', '怖哭菇']]);
+  const steps = [
+    {
+      goal: '布咕咕白嫖印记',
+      pet: null,
+      actions: [
+        { type: 'item' as const, ref: '布咕咕的收益' },
+        { type: 'skill' as const, ref: 7160430 },
+        { type: 'switch_in' as const },
+      ],
+      note: '布咕咕被萌化也没关系',
+    },
+  ];
+  const out = applyPinsToSteps(steps, pins);
+  assert.equal(out[0].goal, '怖哭菇白嫖印记');
+  assert.equal(out[0].note, '怖哭菇被萌化也没关系');
+  // item 自由名回刷
+  const item = out[0].actions[0];
+  assert.equal(item.type, 'item');
+  assert.equal((item as { ref: string }).ref, '怖哭菇的收益');
+  // skill ref 数字不动
+  assert.deepEqual(out[0].actions[1], { type: 'skill', ref: 7160430 });
 });
 
 test('一段 prompt：只抽精灵名原文写法（文案走 context 块，不含在 question 里）', () => {
