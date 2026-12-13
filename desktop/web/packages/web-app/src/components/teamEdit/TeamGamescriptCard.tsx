@@ -643,13 +643,17 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
                 aria-label={t('team_edit_gamescript_entity_label')}
               >
                 <option value="">{t('team_edit_gamescript_entity_keep')}</option>
-                {e.resolved && <option value={e.resolved}>{e.resolved}</option>}
+                {/* 从图鉴搜索自选的名字不在候选里 ⇒ 动态补一个选项（否则受控 select 无匹配项显示空白，像「没代入」） */}
+                {e.choice !== '' && e.resolved !== e.choice && !e.candidates.some((c) => c.split('·')[0] === e.choice) && (
+                  <option value={e.choice}>{e.choice}（已自选）</option>
+                )}
+                {e.resolved && e.resolved !== e.choice && <option value={e.resolved}>{e.resolved}</option>}
                 {e.candidates
-                  .filter((c) => c.split('·')[0] !== e.resolved)
+                  .filter((c) => c.split('·')[0] !== e.resolved && c.split('·')[0] !== e.choice)
                   .map((c) => (
                     <option key={c} value={c.split('·')[0]}>{c.split('·')[0]}</option>
                   ))}
-                {e.resolved === null && e.candidates.length === 0 && (
+                {e.resolved === null && e.candidates.length === 0 && e.choice === '' && (
                   <option value="">{t('team_edit_gamescript_entity_unknown')}</option>
                 )}
               </select>
