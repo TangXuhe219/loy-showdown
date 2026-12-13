@@ -10874,7 +10874,10 @@ mod tests {
             assert_eq!(v["identity_fingerprint"], serde_json::Value::Null, "{out}");
         }
 
-        // ② 有会话：两枚指纹均 16 hex、互不相等。
+        // ② 有会话：两枚指纹均 16 hex、互不相等（本夹具烟测：两投影面不同 ⇒
+        // 值不同的概率压倒性，不是 2^-64 碰撞意义上的不变量；防碰撞由 battle-ai
+        // 侧 `identity_fingerprint_ignores_revision_layer_and_tracks_identity` 的
+        // 修订层/身份层双向断言承担）。
         let json = r#"{
             "my": {"pets": [{
                 "name": "迪莫", "types": ["light"], "hp": 300,

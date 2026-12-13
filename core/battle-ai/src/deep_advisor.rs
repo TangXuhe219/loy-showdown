@@ -413,11 +413,16 @@ pub fn identity_fingerprint_fields(state: &BattleState) -> Vec<FingerprintField>
         .into_iter()
         // 白名单过滤：新增投影字段必须在此显式归类（默认不进身份层），
         // 避免「投影面加了字段 ⇒ 身份层被动扩大」的隐性行为漂移。
+        // `.cd.` 排除是**防碰撞**：冷却键形如 `s0.p0.cd.<技能名>`，技能名恰为
+        // `pet` / `lives` / `current_idx` / `fainted`（或以 `.pet` 等结尾）时裸
+        // `ends_with` 会把该技能冷却误收进身份层（复核构造性反例；现实键域为中文
+        // 技能名到不了，仍显式防住——对该技能会重现「校正顶掉决策点」）。
         .filter(|f| {
-            f.key.ends_with(".current_idx")
-                || f.key.ends_with(".lives")
-                || f.key.ends_with(".pet")
-                || f.key.ends_with(".fainted")
+            !f.key.contains(".cd.")
+                && (f.key.ends_with(".current_idx")
+                    || f.key.ends_with(".lives")
+                    || f.key.ends_with(".pet")
+                    || f.key.ends_with(".fainted"))
         })
         .collect()
 }
@@ -882,6 +887,24 @@ mod tests {
         assert_ne!(
             identity_fingerprint(&base),
             identity_fingerprint(&swapped_instance)
+        );
+
+        // ③ 复核反例（防碰撞回归锚）：冷却键的技能名恰为身份类词（`pet`）时，
+        // 裸 `ends_with` 白名单会把该技能冷却误收进身份层 ⇒ 该技能冷却校正顶掉决策点。
+        // 现实键域为中文技能名到不了；本断言守住过滤器的 `.cd.` 排除不被删。
+        let mut cd_named_pet = state();
+        cd_named_pet.sides[0].pets[0]
+            .skill_cooldowns
+            .insert("pet".to_string(), 3);
+        assert_eq!(
+            identity_fingerprint(&base),
+            identity_fingerprint(&cd_named_pet),
+            "技能名为身份类词（pet）的冷却仍属修订层，不得进身份层"
+        );
+        assert_ne!(
+            state_fingerprint(&base),
+            state_fingerprint(&cd_named_pet),
+            "全指纹对冷却敏感不变"
         );
 
         assert_eq!(identity_fingerprint(&base).len(), 16, "16 位十六进制");
