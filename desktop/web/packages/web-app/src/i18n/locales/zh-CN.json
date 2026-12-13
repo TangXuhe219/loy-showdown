@@ -2789,8 +2789,8 @@
   "term_glossary_matched_effect": "命中效果",
   "team_edit_gamescript_title": "打法步骤",
   "team_edit_gamescript_desc": "写清楚这支队打算怎么打：每步起个名字，选哪只精灵上场、放什么技能或换人。写一两步也可以。",
-  "team_edit_gamescript_goal_input_placeholder": "步骤名称，例如：",
-  "team_edit_gamescript_item_input_placeholder": "道具名称",
+  "team_edit_gamescript_goal_input_placeholder": "步骤名称（可直接输入，或从提示中选）",
+  "team_edit_gamescript_item_input_placeholder": "共鸣魔法名称",
   "team_edit_gamescript_item_confirm": "添加",
   "team_edit_gamescript_step": "第 {{index}} 步",
   "team_edit_gamescript_goal_label": "步骤名称",
@@ -2802,7 +2802,7 @@
   "team_edit_gamescript_action_add_skill": "+ 技能",
   "team_edit_gamescript_action_add_switch": "+ 换入",
   "team_edit_gamescript_action_skill": "技",
-  "team_edit_gamescript_action_item": "道具",
+  "team_edit_gamescript_action_item": "共鸣魔法",
   "team_edit_gamescript_action_switch": "换入",
   "team_edit_gamescript_action_remove": "删除动作",
   "team_edit_gamescript_skill_pick": "选择技能…",
@@ -6164,7 +6164,7 @@
   "skill_score_help_constants_correction": "社区校正用的常数",
   "skill_score_help_constants_base": "合模分公式里的常数（逐项含义）",
   "skill_score_help_version_line": "合模分产物版本 {{score}} · 校正公式 v{{corr}}",
-  "team_edit_gamescript_action_add_item": "+ 道具",
+  "team_edit_gamescript_action_add_item": "+ 共鸣魔法",
   "team_edit_gamescript_generate": "智能重排描述",
   "team_edit_gamescript_generating": "正在从描述读取打法…",
   "team_edit_gamescript_gen_title": "分析描述里涉及的精灵（模糊的先指认），确认后自动改写并生成步骤草稿",
@@ -6178,5 +6178,7 @@
   "team_edit_gamescript_entity_keep": "保留原文",
   "team_edit_gamescript_entity_unknown": "没找到相近的（保留原文）",
   "team_edit_gamescript_entity_confirm": "确定，生成步骤",
-  "team_edit_gamescript_gen_done": "草稿已生成，请逐条确认后保存。"
+  "team_edit_gamescript_gen_done": "草稿已生成，请逐条确认后保存。",
+  "team_edit_gamescript_switch_need_member": "换入前先在上面「精灵」下拉选好换入的是哪只",
+  "team_edit_gamescript_gen_truncated": "描述太长，已截取前 5 万字参与生成"
 }

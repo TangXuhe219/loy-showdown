@@ -38,6 +38,7 @@ import { normalizePetName } from '../../data/gamescriptNormalize';
 import {
   buildEntityAnalysisQuestion,
   buildExtractionQuestion,
+  clampDescription,
   draftToSteps,
   parseEntityList,
   parseExtractionDraft,
@@ -89,7 +90,7 @@ export function TeamGamescriptCard({ team, value, onChange, t }: TeamGamescriptC
   const [skills, setSkills] = useState<Array<{ ref: number; name: string }> | null>(null);
   const [error, setError] = useState<string[] | null>(null);
   const [skillPicking, setSkillPicking] = useState<number | null>(null); // 正在加技能的步下标
-  const [itemPicking, setItemPicking] = useState<number | null>(null); // 正在加道具的步下标
+  const [itemPicking, setItemPicking] = useState<number | null>(null); // 正在加共鸣魔法的步下标
   const [itemDraft, setItemDraft] = useState('');
   // ── ADR-471 S2：智能重排描述（两段式，用户 2026-12-13 定义流程）──
   // 一段=实体分析+指认面板（模糊精灵列候选）；二段=改写原文+生成步骤草稿。
@@ -111,6 +112,17 @@ export function TeamGamescriptCard({ team, value, onChange, t }: TeamGamescriptC
       setSkills(list);
     });
   }, []);
+
+  // 步骤动作的技能选择器 = **队伍实际携带的技能**（2026-12-13 用户反馈：不出全量图鉴）。
+  const carriedSkills = useMemo(() => {
+    if (!skills) return null;
+    const carried = new Set<number>();
+    for (const slot of team.slots) {
+      if (slot.pet) for (const sid of slot.pet.skills) carried.add(sid);
+    }
+    const list = skills.filter((s) => carried.has(s.ref));
+    return list.length > 0 ? list : skills; // 队伍还没配技能时回落全量（空队伍也要能起草稿）
+  }, [skills, team.slots]);
 
   const steps = useMemo(() => stepsOf(value), [value]);
 
@@ -174,12 +186,24 @@ export function TeamGamescriptCard({ team, value, onChange, t }: TeamGamescriptC
     return { catalogNames, skillNameById };
   };
 
-  const askOnce = async (question: string): Promise<string> => {
+  const askOnce = async (
+    question: string,
+    descriptionBody: string,
+  ): Promise<{ raw: string; truncated: boolean }> => {
     if (!profile) throw new Error(t('team_edit_gamescript_gen_no_profile'));
     const ctrl = new AbortController();
     let raw = '';
+    // 文案本体走 context 块（服务端 question 上限 1000 字符=413 闸；context 60K）。
+    const { text: clamped, truncated } = clampDescription(descriptionBody);
     await askAssistant(
-      { modelProfileId: profile.id, question, style: 'fact', ephemeral: true, historyLimit: 0 },
+      {
+        modelProfileId: profile.id,
+        question,
+        style: 'fact',
+        ephemeral: true,
+        historyLimit: 0,
+        context: { kind: 'team_edit', blocks: [{ title: '对局解说文案', body: clamped }] },
+      },
       {
         onMeta: () => {},
         onDelta: (chunk: string) => {
@@ -193,7 +217,7 @@ export function TeamGamescriptCard({ team, value, onChange, t }: TeamGamescriptC
       },
       ctrl.signal,
     );
-    return raw;
+    return { raw, truncated };
   };
 
   /** 一段：实体分析 → 指认面板（模糊精灵列候选；队内锚定/拼音层先行）。 */
@@ -212,7 +236,8 @@ export function TeamGamescriptCard({ team, value, onChange, t }: TeamGamescriptC
     try {
       const { catalogNames } = await loadLlmCtx();
       const teamNames = team.slots.flatMap((s) => (s.pet ? [s.pet.name] : []));
-      const pets = parseEntityList(await askOnce(buildEntityAnalysisQuestion(team.description)));
+      const { raw } = await askOnce(buildEntityAnalysisQuestion(), team.description);
+      const pets = parseEntityList(raw);
       if (!pets || pets.length === 0) {
         setGenHint(t('team_edit_gamescript_gen_empty'));
         return;
@@ -254,7 +279,8 @@ export function TeamGamescriptCard({ team, value, onChange, t }: TeamGamescriptC
             { family_id: s.pet!.familyId, ...(s.pet!.formId != null ? { form_id: s.pet!.formId! } : {}) },
           ]),
       );
-      const draft = parseExtractionDraft(await askOnce(buildExtractionQuestion(rewritten)));
+      const { raw, truncated } = await askOnce(buildExtractionQuestion(), rewritten);
+      const draft = parseExtractionDraft(raw);
       if (!draft) {
         setGenHint(t('team_edit_gamescript_gen_empty'));
         setPhase('entities');
@@ -265,13 +291,16 @@ export function TeamGamescriptCard({ team, value, onChange, t }: TeamGamescriptC
         skillNameById,
         memberByName,
       });
-      // 追加合并（非破坏：已有步骤保留，草稿接在后面，总量仍受 8 步上限约束）
-      const merged = [...steps, ...draftSteps].slice(0, GAMESCRIPT_MAX_STEPS);
+      // 生成 = **替换**现有步骤（2026-12-13 用户反馈：残留的预填步不该留着；
+      // 未保存前一切可重生成，安全）
+      const merged = draftSteps.slice(0, GAMESCRIPT_MAX_STEPS);
       apply(merged);
       setGenHint(
         unresolvedMembers.length > 0
           ? t('team_edit_gamescript_gen_unresolved', { names: unresolvedMembers.join('、') })
-          : t('team_edit_gamescript_gen_done'),
+          : truncated
+            ? t('team_edit_gamescript_gen_truncated')
+            : t('team_edit_gamescript_gen_done'),
       );
       setPhase('idle');
     } catch (e) {
@@ -358,7 +387,7 @@ export function TeamGamescriptCard({ team, value, onChange, t }: TeamGamescriptC
                 list="gamescript_goal_vocab_dl"
                 value={step.goal}
                 onChange={(e) => mutateStepLoose(i, { goal: e.target.value })}
-                placeholder={`${t('team_edit_gamescript_goal_input_placeholder')}${(vocab?.goals ?? [])[0]?.name ? `，例如：${vocab!.goals[0].name}` : ''}`}
+                placeholder={(vocab?.goals ?? [])[0]?.name ? `例如：${vocab!.goals[0].name}` : t('team_edit_gamescript_goal_input_placeholder')}
                 style={{ ...selectStyle, minWidth: 200 }}
                 aria-label={t('team_edit_gamescript_goal_label')}
               />
@@ -440,7 +469,7 @@ export function TeamGamescriptCard({ team, value, onChange, t }: TeamGamescriptC
                   style={selectStyle}
                 >
                   <option value="">{t('team_edit_gamescript_skill_pick')}</option>
-                  {(skills ?? []).map((s) => (
+                  {(carriedSkills ?? []).map((s) => (
                     <option key={s.ref} value={s.ref}>{s.name}</option>
                   ))}
                 </select>
@@ -507,7 +536,14 @@ export function TeamGamescriptCard({ team, value, onChange, t }: TeamGamescriptC
               )}
               <button
                 data-testid={`gamescript_add_switch_${i}`}
-                onClick={() => addAction(i, { type: 'switch_in' })}
+                onClick={() => {
+                  // 换入必须有换入的精灵（= 该步成员）；没选先提示（2026-12-13 用户反馈）
+                  if (!step.member) {
+                    setGenHint(t('team_edit_gamescript_switch_need_member'));
+                    return;
+                  }
+                  addAction(i, { type: 'switch_in' });
+                }}
                 style={chipBtnStyle(colors.primary)}
               >
                 {t('team_edit_gamescript_action_add_switch')}

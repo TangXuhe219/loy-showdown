@@ -21,15 +21,13 @@ export const EXTRACTION_PROMPT_VERSION = 'v2';
 /**
  * 一阶段问题（智能重排·实体分析，用户 2026-12-13 定义流程）：只抽**描述里涉及的精灵名原文写法**
  * （保留错别字），归一与指认交给上层——LLM 不判断「对不对」，只列「有哪些」。
+ * 文案本体走 `context` 块（服务端 question 上限 1000 字符、context 60K——`ai_assistant.rs`）。
  */
-export function buildEntityAnalysisQuestion(description: string): string {
+export function buildEntityAnalysisQuestion(): string {
   return [
-    '下面是一段洛克王国对局解说的文字。请列出文中提到的所有精灵名（只列精灵名，不要技能名、道具名、人名）。',
-    '要求：保留原文写法（包括错别字/同音字），按文中出现顺序，去重；不要纠正、不要脑补。',
+    '请分析这段洛克王国对局解说（见附带文案），列出文中提到的所有精灵名。',
+    '要求：只列精灵名（不要技能名/道具名/共鸣魔法/人名）；保留原文写法（包括错别字/同音字）；按出现顺序去重；不要纠正、不要脑补。',
     '只输出 JSON：{"pets":["…","…"]}',
-    '',
-    '文案：',
-    description,
   ].join('\n');
 }
 
@@ -71,21 +69,18 @@ export function rewriteDescription(
 }
 
 /**
- * 组装抽取问题（发给 BYOK LLM 的 question）。
- * 刻意**不做归一**：LLM 只负责「读懂打法结构」，翻译成规范名是确定性代码的活——
- * 职责分离让 prompt 回归与归一层回归互不牵连。
+ * 二阶段问题（基于**改写后**的文案抽步骤结构）。文案本体走 `context` 块
+ * （question 上限 1000 字符——413 闸；context 60K，`ai_assistant.rs` 同口径）。
+ * 刻意**不做归一**：LLM 只负责「读懂打法结构」，翻译成规范名是确定性代码的活。
  */
-export function buildExtractionQuestion(description: string): string {
+export function buildExtractionQuestion(): string {
   return [
-    '下面是一段洛克王国对局解说的文字。请把其中的队伍打法整理成结构化的 JSON，只输出 JSON，不要输出别的文字。',
+    '请把附带文案里的队伍打法整理成结构化的 JSON，只输出 JSON，不要输出别的文字。',
     '要求：',
-    '1. pets = 这支队用到的精灵名（按出场顺序，保留原文写法，不要纠正错别字）；',
-    '2. steps = 打法步骤（每步 {name, pet, actions}）：name = 这一步要做什么（短语），pet = 执行的精灵名（可空），actions = 动作短语数组（技能名/道具名/「换入」等，保留原文写法）；',
-    '3. steps 保持解说里的先后顺序；只写解说里明确提到的，不要脑补；',
+    '1. pets = 这支队用到的精灵名（按出场顺序，保留原文写法）；',
+    '2. steps = 打法步骤（每步 {name, pet, actions}）：name = 这一步要做什么（短语），pet = 执行的精灵名（可空），actions = 动作短语数组（技能名/共鸣魔法名/「换入」等，保留原文写法）；',
+    '3. steps 保持先后顺序；只写文案里明确提到的，不要脑补；',
     '4. 只输出 JSON：{"pets":["…"],"steps":[{"name":"…","pet":"…","actions":["…"]}]}',
-    '',
-    '文案：',
-    description,
   ].join('\n');
 }
 
@@ -130,7 +125,16 @@ export function parseExtractionDraft(raw: string): {
   return { pets, steps: steps.slice(0, 8) };
 }
 
-/** 动作短语 → 契约动作（技能名命中目录=skill 协议 id；「换」系=switch_in；其余=item 自由名）。 */
+/** 描述体量防线上 413 的保守截断（服务端 context 上限 60K 字符；留 prompt/字段余量）。 */
+export const MAX_DESCRIPTION_CHARS = 50_000;
+
+/** 截断超长描述（并在 UI 提示已截断）。 */
+export function clampDescription(description: string): { text: string; truncated: boolean } {
+  if (description.length <= MAX_DESCRIPTION_CHARS) return { text: description, truncated: false };
+  return { text: description.slice(0, MAX_DESCRIPTION_CHARS), truncated: true };
+}
+
+/** 动作短语 → 契约动作（技能名命中目录=skill 协议 id；「换」系=switch_in；其余=共鸣魔法/自由名）。 */
 export function actionHintToAction(
   hint: string,
   skillNameById: Map<string, number>,
