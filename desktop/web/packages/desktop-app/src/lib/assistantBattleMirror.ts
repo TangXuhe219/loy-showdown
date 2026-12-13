@@ -5690,13 +5690,8 @@ export function snapshotToMirrorJson(snap: BattleSnapshot, cause: PreviewCause =
     void showBriefNote(captureDeadBriefNote(captureHealth)).catch(() => {});
   }
   // ADR-298 D4-1：建议与合法集必须来自**同一决策点**。
-  // ★ issue #187 / ADR-474 §6.2（复核裁定 (b)，2026-12-13）：「同一决策点」按**身份层**判
-  // （turn + identity_fingerprint；旧 wasm 回落 state_fingerprint）——hp/energy/冷却是同
-  // 决策点内的「修订」，不是「另一个决策点」。曾用全指纹比对：修订不换决策点后，worker
-  // 载荷的全指纹冻结在作业开启态 ⇒ 持久校正（协议回合内先到的血量）恒 mismatch ⇒ 推荐
-  // 空窗到下一决策点（job 不重锚，「下一次刷新」永不发生）——与本批「修订不推倒」目标
-  // 直接顶牛。身份层一致后，显示侧安全性由下方「推荐动作 ∈ 当前合法集」守闸（能量变动
-  // 可使技能非法——身份层不覆盖这一层）。
+  // 两侧 turn/state_fingerprint 任一不一致 ⇒ 停发推荐，保留 summary/annotations
+  // （局面事实仍有效），显式标 decision_point_mismatch。
   // 旧引擎产物无坐标 = "未知"，不冒充一致（L1-019）。
   const __tLegal0 = mirrorNowMs();
   const legalEnvHome = battleLegalActionsEnvelope(homeIdx);
@@ -5723,7 +5718,7 @@ export function snapshotToMirrorJson(snap: BattleSnapshot, cause: PreviewCause =
     advice.state === 'ok' &&
     advice.bestAction != null &&
     advice.bestAction !== '' &&
-    !legalIds.has(advice.bestActionId ?? '\u0000') &&
+    !legalIds.has(advice.bestActionId ?? ' ') &&
     (advice.bestActionId != null || !legalLabels.has(advice.bestAction));
   const adviceGateReason = decisionPointMismatch
     ? 'decision_point_mismatch'
@@ -7290,9 +7285,12 @@ const decisionTracker = createDecisionPointTracker({
     // ADR-474 D8：决策点结束（被取代 / 关闭）留一行寿命摘要——一局 45 个点时，靠它读出
     // 每个点活了多久、期间搜了多少次。
     if (ended && (verdict.kind === 'superseded' || verdict.kind === 'closed')) {
+      // 2026-12-13（issue #187）：livedMs 必须与 tracker 同钟——tracker 的 nowMs 是 Date.now()
+      // 墙钟（见上方 createDecisionPointTracker 配置），mirrorNowMs() 是 performance.now 尺度，
+      // 两者相减恒负被 formatDecisionPointLife 的 Math.max(0,…) 钳成 0（实机 livedMs 全 0）。
       diagLog(
         'advice-audit',
-        `kind=decision-point-close ${formatDecisionPointLife(ended, mirrorNowMs(), decisionPointSims)} endReason=${verdict.kind} seq=${decisionEventSeq}`,
+        `kind=decision-point-close ${formatDecisionPointLife(ended, Date.now(), decisionPointSims)} endReason=${verdict.kind} seq=${decisionEventSeq}`,
       );
     }
     // 开新点 ⇒ 期间模拟数重新计。
@@ -7562,7 +7560,7 @@ function computeAdvice(): void {
         next.state === 'ok' &&
         next.bestAction != null &&
         next.bestAction !== '' &&
-        !legalIdsNow.has(next.bestActionId ?? ' ') &&
+        !legalIdsNow.has(next.bestActionId ?? ' ') &&
         (next.bestActionId != null || !legalLabels.includes(next.bestAction));
       diagLog(
         'engine-audit',
