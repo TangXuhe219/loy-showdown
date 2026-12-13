@@ -4807,6 +4807,15 @@ export function noteSkillBarUpdate(
         else if (activeEntity == null) why = '出战实体未观测';
         else if (playerSide == null) why = '簇归属侧没有玩家身份证据（仅段基解码）';
         else if (playerSide !== owner) why = `簇归属侧身份证据是${playerSide === 'my' ? '我' : '敌'}方，与判定的${label}方不一致`;
+        else {
+          // 实体路径两侧都有值但不相等：正常 = 后备宠的栏，不留痕。例外（复核 R7）：
+          // 引擎出战簇正是本簇、只是「引擎出战名 vs TS 出战名」不一致（改名 / 进化 / 识别更正
+          // 窗）把名门卡掉了——这个窗口里正确技能栏被丢弃必须留痕，不能并进「后备宠」的静默。
+          const info = getTruthActiveInfo(owner);
+          if (info?.confirmed && info.pet && info.cluster === petId) {
+            why = `引擎出战簇即本簇，但出战名不一致（引擎「${resolvePetNameForSide(info.pet, owner)}」vs TS「${name}」）⇒ 名门未认出`;
+          }
+        }
         if (why) {
           diagLog(
             'proto-truth',
@@ -7780,6 +7789,10 @@ if (typeof window !== 'undefined') {
     const { listen } = await import('@tauri-apps/api/event');
     await listen('loy:protocol:new-game', () => {
       resetProtocolTruthForNewGame();
+      // ADR-473 复核（2026-12-13）：跨窗路径原先漏了这一步——浮窗实例的簇映射
+      // （clusterToEntity / clusterToName / clusterOwner 等）跨局残留到新局名单帧重建；
+      // 主窗边界漏斗（applyGameBoundaryCommon）本就调它，这里对齐（幂等，主窗双重重置无害）。
+      resetClusterMaps();
     });
   })().catch(() => {
     /* 非 Tauri 环境（纯浏览器 dev）：无跨窗通道，本地重置仍由主窗监听承担 */
@@ -11857,52 +11870,19 @@ async function poll(): Promise<void> {
           }
           grew = true;
         } else if (e.et === 7) {
-          // et=7 阵亡（f9 dead_info；F-72 参考口径 对齐）
+          // et=7 阵亡（f9 dead_info；F-72 参考口径 对齐）。
           // deadTargetSide（1/401）= 阵亡方侧别枚举——参考口径 `SIDE_NAMES` 同源；
           // deadActorSide（1/401）= 击杀方侧别枚举。
-          // entityToPet 查不到时用原始 id 兜底，保证阵亡行必出。
-          const pet = e.deadCasterId != null ? entityToPet.get(e.deadCasterId) : null;
-          // ★ 2026-11-13 局5（用户「回合无阵亡事件却自造阵亡」根因）：`dead*` 五个字段
-          // 实测填充率 **0%**（局4 账本 909 条内层事件），旧实现在 `deadCasterId=null` 时
-          // 仍用 `实体?` 造名字**照样推一条阵亡行** ⇒ 每帧都可能凭空多出一具尸体。
-          // 规则（L1-019）：定位不到具体精灵就**不造行**，只留痕；阵亡真值另有 ownerId 通道
+          // ★ ADR-453 D4 + ADR-473 复核（2026-12-13）：`deadCasterId` = dead_info 的 f1 =
+          // **击杀者** id，取值在簇段空间（1..6 / 401..406）。旧实现拿它查 `entityToPet`
+          // （实体表、每侧各自编号）是键空间混用——命中是「同号的别的宠」，且会把击杀者名
+          // 写成死者名。TS 载荷未透出 f2（死者 id），本通道无法定位到具体精灵 ⇒ 一律不造
+          // 阵亡行、只留痕（L1-019 宁缺毋错）；阵亡真值另有 ownerId 通道
           // （pendingDeaths → noteProtocolKill，那边侧别由 ownerId 定，是权威路径）。
-          const identifiable = !!pet;
-          if (!identifiable) {
-            diagLog(
-              'proto-truth',
-              `[阵亡·跳过] et=7 无法定位到具体精灵（deadCasterId=${e.deadCasterId ?? 'null'} deadTargetSide=${e.deadTargetSide ?? 'null'}）⇒ 不造阵亡行`,
-            );
-          }
-          const name = pet?.name ?? '';
-          // F-72：侧别优先用 参考口径 枚举（1=我方/401=敌方），枚举缺席时回落 entityToPet。
-          const sd: 'my' | 'enemy' | 'unknown' =
-            e.deadTargetSide === 1
-              ? 'my'
-              : e.deadTargetSide === 401
-                ? 'enemy'
-                : pet
-                  ? sideOfPlayer(pet.playerId)
-                  : 'unknown';
-          if (identifiable) {
-            protocolDeaths.add(sideNameKey(sd, name));
-            // 2026-10-18：阵亡即清活跃账本（防旧名残留把引擎钉在 0 血死宠）。
-            clearStaleActiveOnDeath(sd, name);
-            // ADR-260 P0-2：et=7 通道同款「死亡原子 > HP」——HP 同步归零（见 noteProtocolKill 注释）。
-            if (sd === 'my' || sd === 'enemy') {
-              const hk = sideNameKey(sd, name);
-              const prevHp = hpByNameAll.get(hk);
-              if (prevHp && prevHp.hp > 0) hpByNameAll.set(hk, { ...prevHp, hp: 0 });
-            }
-            // ADR-104：阵亡卸下该精灵全部在场效果（增益随阵亡清；带侧——镜像局同名隔离）。
-            clearEffectsForPet(name, sd);
-          }
-          if (identifiable && pushAction(`dt:${e.deadCasterId ?? name}`, 'faint', sd, `${sidePrefix(sd)}${name} 阵亡`, true)) {
-            // F-85 晚批 #1：et=7 通道与 F-71 通道对称写阵亡锚（旧实现此支不写——早到/漏写的
-            // et=13 拿不到铁证）。
-            if (sd !== 'unknown') lastFaintBySide[sd] = name;
-            changed = true;
-          }
+          diagLog(
+            'proto-truth',
+            `[阵亡·跳过] et=7 本通道无法定位到具体精灵（deadCasterId=${e.deadCasterId ?? 'null'} 是击杀者 id；TS 载荷无死者 id）⇒ 不造阵亡行`,
+          );
         }
       }
       if (grew) {

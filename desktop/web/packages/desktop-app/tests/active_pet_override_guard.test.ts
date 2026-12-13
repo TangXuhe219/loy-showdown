@@ -7,8 +7,9 @@
  * 「已超时 1797137633s」立刻清掉，那一路出战位观察从不生效（issue #172 附带缺陷）。
  *
  * 为什么用源文本：这几个入口的运行时行为依赖浮窗/协议会话，headless 跑不到；
- * 源文本断言防「后续重构又加了一处直写而没人发现」。已知盲区（正则管不到）：经别名
- * 引用写入——那种改法在评审里应当被拦，这里不假装能兜住。
+ * 源文本断言防「后续重构又加了一处直写而没人发现」。已知盲区（正则管不到，评审里应拦）：
+ * 经别名引用写入（`const o = activePetOverride; o[side] = x`）、解构赋值写入
+ * （`[activePetOverride[side]] = …`）、`Object.defineProperty`。
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -21,10 +22,14 @@ const feed = readFileSync(
 
 /** 对覆盖值的「写入」形态：`=`、`||=`、`??=`、`&&=`（`==` / `===` 比较不算）。 */
 const WRITE_RE = /\bactivePetOverride\[[^\]]+\]\s*(?:=[^=]|\|\|=|\?\?=|&&=)/g;
+/** 点号写形态：`obj.my = x`（记录类型是 {my?, enemy?}，点号访问类型合法，必须一并守）。 */
+const WRITE_DOT_RE = /\bactivePetOverride\.(?:my|enemy)\s*(?:=[^=]|\|\|=|\?\?=|&&=)/g;
 /** 时间戳的写入形态（只在打时间戳的写入口里出现）。 */
 const WRITE_AT_RE = /\bactivePetOverrideAt\[[^\]]+\]\s*(?:=[^=]|\|\|=|\?\?=|&&=)/g;
-/** 删除形态：`delete obj[k]` 与 `Reflect.deleteProperty(obj, k)`。 */
+const WRITE_AT_DOT_RE = /\bactivePetOverrideAt\.(?:my|enemy)\s*(?:=[^=]|\|\|=|\?\?=|&&=)/g;
+/** 删除形态：`delete obj[k]` 与 `Reflect.deleteProperty(obj, k)`（含点号形态）。 */
 const DELETE_RE = /\b(?:delete\s+activePetOverride(?:At)?\[[^\]]+\]|Reflect\.deleteProperty\(\s*activePetOverride(?:At)?\s*,)/g;
+const DELETE_DOT_RE = /\bdelete\s+activePetOverride(?:At)?\.(?:my|enemy)\b/g;
 /** 整体改写形态：`Object.assign(obj, …)`、`Reflect.set(obj, …)`。 */
 const MUTATE_RE = /\b(?:Object\.assign|Reflect\.set)\(\s*activePetOverride(?:At)?\b/g;
 
@@ -56,15 +61,21 @@ function offensesOutside(allowedBodies: string[], res: readonly RegExp[]): strin
 
 test('activePetOverride 的写入只出现在写入口与改名入口', () => {
   const allowed = [bodyOf('setActivePetOverride'), bodyOf('renameActivePetOverride')];
-  assert.deepEqual(offensesOutside(allowed, [WRITE_RE, MUTATE_RE]), []);
+  assert.deepEqual(offensesOutside(allowed, [WRITE_RE, WRITE_DOT_RE, MUTATE_RE]), []);
 });
 
 test('activePetOverrideAt 的写入只在写入口（改名不续期、清除即删）', () => {
-  assert.deepEqual(offensesOutside([bodyOf('setActivePetOverride')], [WRITE_AT_RE]), []);
+  assert.deepEqual(offensesOutside([bodyOf('setActivePetOverride')], [WRITE_AT_RE, WRITE_AT_DOT_RE]), []);
 });
 
 test('删除只出现在清除入口', () => {
-  assert.deepEqual(offensesOutside([bodyOf('clearActivePetOverride')], [DELETE_RE]), []);
+  assert.deepEqual(offensesOutside([bodyOf('clearActivePetOverride')], [DELETE_RE, DELETE_DOT_RE]), []);
+});
+
+test('写入口必须仍打时间戳（把时间戳行删掉是本守卫要防的事故形态，必须红）', () => {
+  const body = bodyOf('setActivePetOverride');
+  assert.match(body, /\bactivePetOverride\[[^\]]+\]\s*=[^=]/, 'setActivePetOverride 必须写 activePetOverride');
+  assert.match(body, /\bactivePetOverrideAt\[[^\]]+\]\s*=[^=]/, 'setActivePetOverride 必须同批写 activePetOverrideAt');
 });
 
 test('三个入口的函数体切片互不重叠、都非空（切片失效会让上面的断言变成空转）', () => {
@@ -88,6 +99,10 @@ test('守卫正则自己认得各种直写形态（拿不到真源码就自测�
   for (const s of writeSamples) {
     assert.match(s, new RegExp(WRITE_RE.source), `应当识别为写入：${s}`);
   }
+  // 点号写形态（记录类型是 {my?, enemy?}，类型合法的另一种写法）。
+  assert.match('activePetOverride.my = x;', new RegExp(WRITE_DOT_RE.source));
+  assert.match('activePetOverrideAt.enemy ??= x;', new RegExp(WRITE_AT_DOT_RE.source));
+  assert.doesNotMatch('activePetOverride.my == x;', new RegExp(WRITE_DOT_RE.source), '比较不算写入');
   // 后 2 个是「整体改写」形态：只该被 MUTATE_RE 命中。
   const mutateSamples = [
     'Object.assign(activePetOverride, { my: x });',
@@ -96,8 +111,12 @@ test('守卫正则自己认得各种直写形态（拿不到真源码就自测�
   for (const s of mutateSamples) {
     assert.match(s, new RegExp(MUTATE_RE.source), `应当识别为整体改写：${s}`);
   }
-  const delSamples = ['delete activePetOverride[side];', 'Reflect.deleteProperty(activePetOverrideAt, side);'];
+  const delSamples = [
+    'delete activePetOverride[side];',
+    'Reflect.deleteProperty(activePetOverrideAt, side);',
+  ];
   for (const s of delSamples) assert.match(s, new RegExp(DELETE_RE.source), `应当识别为删除：${s}`);
+  assert.match('delete activePetOverrideAt.my;', new RegExp(DELETE_DOT_RE.source), '点号删除形态也要认得');
   // 比较不算写入。
   assert.doesNotMatch('if (activePetOverride[side] !== petName) {', new RegExp(WRITE_RE.source));
 });
@@ -105,4 +124,11 @@ test('守卫正则自己认得各种直写形态（拿不到真源码就自测�
 test('技能栏缓存按簇存取：旧的「ByEntity」命名不得复现', () => {
   assert.doesNotMatch(feed, /skillBarByEntity/);
   assert.match(feed, /const skillBarByCluster = new Map<number, number\[\]>\(\)/);
+});
+
+test('et=7 阵亡行不得拿击杀者 id 查实体表（键空间混用 + 击杀者名当死者名）', () => {
+  // ADR-453 D4：deadCasterId = dead_info 的 f1 = 击杀者 id（簇段空间 1..6/401..406）；
+  // 拿它查 entityToPet（实体表、每侧各自编号）命中的是同号的别的宠，且名字是击杀者的。
+  assert.doesNotMatch(feed, /entityToPet\.get\(e\.deadCasterId\)/);
+  assert.match(feed, /\[阵亡·跳过\] et=7/, 'et=7 通道必须保留留痕（阵亡真值走 ownerId 通道）');
 });
