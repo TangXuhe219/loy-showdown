@@ -248,6 +248,17 @@ pub struct ActionRecommendationOut {
     /// 语义同 [Self::turn]：两侧不一致即丢弃建议。
     #[serde(default)]
     pub state_fingerprint: Option<String>,
+    /// 身份层指纹（决策窗口键；issue #187 / ADR-474 批次 2）。
+    ///
+    /// 与 [Self::state_fingerprint] 同源，但只取身份层字段（谁在场 / 谁活着 / 谁阵亡，
+    /// 见 `deep_advisor::identity_fingerprint`；回合是独立坐标，与本字段共同构成决策点身份）；hp / energy / 技能冷却属
+    /// 「修订层」，其校正**不改本值**。消费方用它判定建议是否属于当前决策点——
+    /// 与 `battle_legal_actions_json.identity_fingerprint` 不一致才丢弃建议；
+    /// 仅修订层变化时应沿用建议、只刷新展示数值，不再整轮重算（2026-12-13 实机定因：
+    /// 收束回灌滞后覆写 hp/energy ⇒ 全指纹 A→B→A ⇒ 17/18 决策点被顶）。
+    /// `serde(default)`：旧决策快照 JSON 无此字段（§6.2 向后兼容）。
+    #[serde(default)]
+    pub identity_fingerprint: Option<String>,
     /// 是否已降级（ADR-298 D4-2）。
     ///
     /// `true` = 原始推荐不在合法动作集内，已落到合法集内 Q 最高者。
@@ -588,6 +599,8 @@ impl<'a> BattleAdvisor<'a> {
             .generate_actions(state, self.my_side);
         let decision_turn = Some(state.turn);
         let decision_fp = Some(crate::deep_advisor::state_fingerprint(state));
+        // 身份层指纹与全指纹同源现算（issue #187：hp/energy 校正不改身份层）。
+        let decision_identity_fp = Some(crate::deep_advisor::identity_fingerprint(state));
         // 回填决策点坐标 / 标注 / 搜索状态（兜底与主路径共用；坐标每次由 state 现算，
         // 与主路径的 decision_turn / decision_fp 同源同值）。
         let with_meta = |mut out: ActionRecommendationOut,
@@ -597,6 +610,7 @@ impl<'a> BattleAdvisor<'a> {
             out.annotations = Some(notes);
             out.turn = Some(state.turn);
             out.state_fingerprint = Some(crate::deep_advisor::state_fingerprint(state));
+            out.identity_fingerprint = Some(crate::deep_advisor::identity_fingerprint(state));
             if degraded {
                 out.degraded = true;
                 out.degraded_reason = degraded_reason;
@@ -780,6 +794,7 @@ impl<'a> BattleAdvisor<'a> {
                 annotations: None,
                 turn: decision_turn,
                 state_fingerprint: decision_fp,
+                identity_fingerprint: decision_identity_fp,
                 degraded,
                 degraded_reason,
                 actions,
@@ -1234,6 +1249,7 @@ impl<'a> BattleAdvisor<'a> {
             annotations: None,
             turn: Some(state.turn),
             state_fingerprint: Some(crate::deep_advisor::state_fingerprint(state)),
+            identity_fingerprint: Some(crate::deep_advisor::identity_fingerprint(state)),
             degraded,
             degraded_reason,
             // ADR-460 D4 新增字段的兜底缺省：规则兜底不跑搜索 ⇒ 无动作行、不充分。

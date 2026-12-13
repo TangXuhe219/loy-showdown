@@ -6790,6 +6790,11 @@ pub fn battle_desync_json() -> String {
 /// `ActionRecommendationOut.turn/state_fingerprint`）比对——**不一致 = 两者不是
 /// 同一决策点，丢弃建议并显示「待重算」**，不得沿用旧快照（DBT-ML-014 / ADR-298 D4）。
 ///
+/// **身份层键（ADR-474 批次 2 / issue #187）**：信封另带 `identity_fingerprint`
+/// （身份层：谁在场 / 谁活着 / 谁阵亡 / 回合推进；hp / energy / 冷却属修订层，校正
+/// **不改**本键）。消费端优先用它判定建议是否属于当前决策点：仅修订层变化时沿用建议、
+/// 只刷新展示数值；`identity_fingerprint` 不一致才丢弃建议。
+///
 /// 与 FFI `battle_legal_actions_json` 同名同义（L1-012），语义单源 = 引擎
 /// `battle_core::engine::LegalActionGenerator`（经 `battle_ai::deep_advisor::legal_actions`
 /// 投影）。技能索引空间 = `runtime_skills`（携带 → 聚能 → 授予技能），明/暗选择技能
@@ -6804,7 +6809,7 @@ pub fn battle_legal_actions_json(side_idx: u8) -> String {
     // ADR-329 1b：老导出退化为「取默认全局 → 转调显式实现」（1b-4 删除）。
     let guard = battle_session::session_lock();
     let Some(sess) = guard.as_ref() else {
-        return r#"{"turn":null,"state_fingerprint":null,"actions":[]}"#.to_string();
+        return r#"{"turn":null,"state_fingerprint":null,"identity_fingerprint":null,"actions":[]}"#.to_string();
     };
     legal_actions_json_in(sess, side_idx)
 }
@@ -6814,6 +6819,8 @@ fn legal_actions_json_in(sess: &battle_session::SessionState, side_idx: u8) -> S
     let side = usize::from(side_idx).min(1);
     let decision_turn = Some(sess.state.turn);
     let decision_fp = Some(battle_ai::deep_advisor::state_fingerprint(&sess.state));
+    // 身份层指纹（issue #187）：只含谁在场/谁活着/谁阵亡，hp/energy/冷却校正不改值。
+    let decision_identity_fp = Some(battle_ai::deep_advisor::identity_fingerprint(&sess.state));
     let energy = sess
         .state
         .sides
@@ -6863,25 +6870,28 @@ fn legal_actions_json_in(sess: &battle_session::SessionState, side_idx: u8) -> S
     serde_json::to_string(&serde_json::json!({
         "turn": decision_turn,
         "state_fingerprint": decision_fp,
+        "identity_fingerprint": decision_identity_fp,
         "actions": rows,
     }))
-    .unwrap_or_else(|_| r#"{"turn":null,"state_fingerprint":null,"actions":[]}"#.to_string())
+    .unwrap_or_else(|_| r#"{"turn":null,"state_fingerprint":null,"identity_fingerprint":null,"actions":[]}"#.to_string())
 }
 
 /// 决策点指纹投影（只读诊断；ADR-474 D8）。
 ///
-/// 返回 `{turn, state_fingerprint, fields:[{key,value},…]}`：`fields` 是指纹输入的逐字段
-/// 可读形式（各项 `value` 按序拼接 = 指纹输入），与 `battle_legal_actions_json` 的
-/// `turn / state_fingerprint` 同一口径（各自取会话锁：跨两次调用的一致以中间没有状态变化
-/// 为前提）。调用方把它留到下一个
+/// 返回 `{turn, state_fingerprint, identity_fingerprint, fields:[{key,value},…]}`：`fields`
+/// 是指纹输入的逐字段可读形式（各项 `value` 按序拼接 = 指纹输入），与
+/// `battle_legal_actions_json` 的 `turn / state_fingerprint` 同一口径（各自取会话锁：跨两次
+/// 调用的一致以中间没有状态变化为前提）。`identity_fingerprint` = 身份层键
+/// （谁在场/谁活着/谁阵亡），hp/energy/冷却校正不改它（ADR-474 批次 2 / issue #187）。
+/// 调用方把它留到下一个
 /// 决策点，交给 [`battle_fingerprint_diff_json`] 即可得出两个指纹之间**哪几项变了**。
-/// 无会话 ⇒ `{turn:null, state_fingerprint:null, fields:[]}`。
+/// 无会话 ⇒ `{turn:null, state_fingerprint:null, identity_fingerprint:null, fields:[]}`。
 #[wasm_bindgen]
 pub fn battle_state_projection_json() -> String {
     // ADR-329 1b：老导出退化为「取默认全局 → 转调显式实现」。
     let guard = battle_session::session_lock();
     let Some(sess) = guard.as_ref() else {
-        return r#"{"turn":null,"state_fingerprint":null,"fields":[]}"#.to_string();
+        return r#"{"turn":null,"state_fingerprint":null,"identity_fingerprint":null,"fields":[]}"#.to_string();
     };
     state_projection_json_in(sess)
 }
@@ -6892,9 +6902,10 @@ fn state_projection_json_in(sess: &battle_session::SessionState) -> String {
     serde_json::to_string(&serde_json::json!({
         "turn": sess.state.turn,
         "state_fingerprint": battle_ai::deep_advisor::fingerprint_of_fields(&fields),
+        "identity_fingerprint": battle_ai::deep_advisor::identity_fingerprint(&sess.state),
         "fields": fields,
     }))
-    .unwrap_or_else(|_| r#"{"turn":null,"state_fingerprint":null,"fields":[]}"#.to_string())
+    .unwrap_or_else(|_| r#"{"turn":null,"state_fingerprint":null,"identity_fingerprint":null,"fields":[]}"#.to_string())
 }
 
 /// `battle_fingerprint_diff_json` 入参（上一份投影的 `fields`）的项数上限。
@@ -10843,6 +10854,71 @@ mod tests {
         let nv: serde_json::Value = serde_json::from_str(&no_sess).expect("JSON");
         assert_eq!(nv["ok"], false, "{no_sess}");
         assert_eq!(nv["error"], "no_session", "{no_sess}");
+    }
+
+    /// issue #187（ADR-474 批次 2）：合法动作信封 / 状态投影都必须带身份层指纹。
+    /// 无会话 ⇒ 两处均显式 `null`（键存在，不伪造）；有会话 ⇒ 两枚指纹均 16 hex
+    /// 且互不相等（投影面不同：全指纹含 hp/energy/冷却修订层），两出口同一口径。
+    #[test]
+    fn identity_fingerprint_contract_in_envelopes() {
+        let _guard = test_session_lock();
+        let _ = battle_session::end();
+
+        // ① 无会话：键必须存在且为 null。
+        for out in [battle_legal_actions_json(0), battle_state_projection_json()] {
+            let v: serde_json::Value = serde_json::from_str(&out).expect("JSON");
+            assert!(
+                v.get("identity_fingerprint").is_some(),
+                "无会话信封必须显式给出 identity_fingerprint: {out}"
+            );
+            assert_eq!(v["identity_fingerprint"], serde_json::Value::Null, "{out}");
+        }
+
+        // ② 有会话：两枚指纹均 16 hex、互不相等（本夹具烟测：两投影面不同 ⇒
+        // 值不同的概率压倒性，不是 2^-64 碰撞意义上的不变量；防碰撞由 battle-ai
+        // 侧 `identity_fingerprint_ignores_revision_layer_and_tracks_identity` 的
+        // 修订层/身份层双向断言承担）。
+        let json = r#"{
+            "my": {"pets": [{
+                "name": "迪莫", "types": ["light"], "hp": 300,
+                "skills": [
+                    {"name": "光之冲击", "power": 90, "type": "light", "category": "magical", "energy_cost": 5},
+                    {"name": "聚能", "power": 0, "type": "normal", "category": "status", "energy_cost": 0}
+                ]}]},
+            "enemy": {"pets": [{
+                "name": "花衣蝶", "types": ["bug"], "hp": 150,
+                "skills": [{"name": "虫群", "power": 70, "type": "bug", "category": "physical", "energy_cost": 4}]
+            }]}
+        }"#;
+        battle_session::start(json, "Free", None).expect("开局成功");
+        let legal = battle_legal_actions_json(0);
+        let proj = battle_state_projection_json();
+        let mut identities = Vec::new();
+        for out in [&legal, &proj] {
+            let v: serde_json::Value = serde_json::from_str(out).expect("JSON");
+            let full = v["state_fingerprint"]
+                .as_str()
+                .unwrap_or_else(|| panic!("state_fingerprint 缺失: {out}"));
+            let identity = v["identity_fingerprint"]
+                .as_str()
+                .unwrap_or_else(|| panic!("identity_fingerprint 缺失: {out}"));
+            assert_eq!(full.len(), 16, "全指纹 16 hex: {out}");
+            assert_eq!(identity.len(), 16, "身份层指纹 16 hex: {out}");
+            assert!(
+                full.chars().all(|c| c.is_ascii_hexdigit())
+                    && identity.chars().all(|c| c.is_ascii_hexdigit()),
+                "指纹必须是十六进制: {out}"
+            );
+            assert_ne!(
+                full, identity,
+                "全指纹含修订层、身份层不含，投影面不同不应相等: {out}"
+            );
+            identities.push(identity.to_string());
+        }
+        // 两个出口同会话同状态 ⇒ 身份层键必须一致。
+        assert_eq!(identities[0], identities[1], "{legal} vs {proj}");
+
+        let _ = battle_session::end();
     }
 
     /// ADR-390：协议奉献累计注入 → `BattleSide.devotions`（五类语义键）；
