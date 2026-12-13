@@ -174,6 +174,53 @@ pub fn load_form_types(path: Option<&str>) -> BTreeMap<u64, Vec<String>> {
     out
 }
 
+/// 读取 confId → 种族值六维（`pets.json` 形态表 `base_stats`；ADR-477 D3 静态底座）。
+///
+/// 与 `stats`（面板终值）**不同口径**：本表只作区间/先验底座，不得当面板值使用，
+/// 也不得用于翻 `stats_injected`。缺失 = 该形态未知（调用方如实留空，不猜）。
+pub fn load_form_base_stats(path: Option<&str>) -> BTreeMap<u64, Stats6> {
+    let path = path.map(str::to_string).unwrap_or_else(|| {
+        let mut p = std::env::current_exe().unwrap_or_default();
+        for _ in 0..4 {
+            p.pop();
+        }
+        p.join("assets/seed_data/pets.json").to_string_lossy().to_string()
+    });
+    let mut out = BTreeMap::new();
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return out;
+    };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return out;
+    };
+    let rows = value.get("pets").and_then(|x| x.as_array()).cloned().unwrap_or_default();
+    for pet in rows {
+        for form in pet.get("forms").and_then(|x| x.as_array()).into_iter().flatten() {
+            let Some(conf) = form.get("game_base_conf_id").and_then(|x| x.as_u64()) else {
+                continue;
+            };
+            let Some(base) = form.get("base_stats") else {
+                continue;
+            };
+            let get = |key: &str| base.get(key).and_then(|x| x.as_i64()).map(|v| v as i32);
+            let Some(stats) = (|| {
+                Some(Stats6 {
+                    hp: get("hp")?,
+                    attack: get("attack")?,
+                    magic_attack: get("magic_attack")?,
+                    defense: get("defense")?,
+                    magic_defense: get("magic_defense")?,
+                    speed: get("speed")?,
+                })
+            })() else {
+                continue;
+            };
+            out.insert(conf, stats);
+        }
+    }
+    out
+}
+
 /// 读取 confId → 特性映射（`assets/seed_data/form_traits.json`，与 skills.json 同目录）。
 ///
 /// `path` 为空时按仓库相对路径取；加载失败返回空表（不 panic），由调用方把
@@ -864,6 +911,25 @@ mod tests {
             map.get(&3108).and_then(|info| info.trait_name.as_deref()),
             Some("刺肤")
         );
+    }
+
+    /// ADR-477 D3：baseStats 静态表按 confId 解析；与面板 `stats` 分列。
+    #[test]
+    fn form_base_stats_resolve_by_conf_id() {
+        let path = std::env::temp_dir().join(format!(
+            "loy_base_stats_{}_{}.json",
+            std::process::id(),
+            line!()
+        ));
+        let json = r#"{"pets":[{"forms":[{"game_base_conf_id":3123,"base_stats":{
+            "hp":120,"attack":80,"magic_attack":80,"defense":105,"magic_defense":105,"speed":92
+        }}]}]}"#;
+        std::fs::write(&path, json).unwrap();
+        let map = load_form_base_stats(Some(path.to_str().unwrap()));
+        std::fs::remove_file(&path).ok();
+        let stats = map.get(&3123).expect("confId 3123 应解析");
+        assert_eq!(stats.hp, 120);
+        assert_eq!(stats.speed, 92);
     }
 
     #[test]
