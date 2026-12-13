@@ -3686,13 +3686,15 @@ export function getProtocolSkillBarByCluster(): Map<number, number[]> {
 }
 
 /**
- * ADR-473 诊断批：协议技能 id → 名（图鉴 `skillById` 优先，回落内置表；查不到 = null）。
- * 供黑匣子「无 id 行」名比较把**已清洗协议通道**（簇技能栏 / 动态栏）的 id 解成名并进
- * 真值名集合——ADR-369 动态栏补行不带 skillId 且其名构造性在当前面外，不并就会系统性误报。
+ * ADR-473 诊断批：协议技能 id → 名（**内置表优先**，回落图鉴；查不到 = null）。
+ * 回落顺序与 `getProtocolSkillMeta`（动态栏补行的名源）逐字对齐——两表异名的 id
+ * （如 7130330 图鉴「虫蛊」vs 内置「振翅」）顺序不一致时，补行名会落不进真值名集合
+ * ⇒ 窄类误报（复核 low）。供黑匣子「无 id 行」名比较把**已清洗协议通道**
+ * （簇技能栏 / 动态栏）的 id 解成名并进真值名集合。
  */
 export function getProtocolSkillNameById(id: number): string | null {
   if (!Number.isFinite(id) || id <= 0) return null;
-  return skillById.get(id)?.name ?? PROTOCOL_BUILTIN_SKILL_NAMES[id] ?? null;
+  return PROTOCOL_BUILTIN_SKILL_NAMES[id] ?? skillById.get(id)?.name ?? null;
 }
 
 const FALLBACK_MAGIC_NAMES: Record<number, string> = {
