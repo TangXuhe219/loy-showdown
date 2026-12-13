@@ -15,7 +15,7 @@
  */
 import { pinyin } from 'pinyin-pro';
 
-export type NameTier = 'alias' | 'team' | 'exact' | 'pinyin' | 'unresolved';
+export type NameTier = 'alias' | 'team' | 'exact' | 'pinyin' | 'suffix' | 'unresolved';
 
 export interface NameResolution {
   input: string;
@@ -77,10 +77,36 @@ export function normalizePetName(input: string, ctx: NormalizeCtx): NameResoluti
   const exact = ctx.catalogNames.find((n) => n === q || n.split('·')[0] === q);
   if (exact) return { input, resolved: exact.split('·')[0], tier: 'exact' };
 
+  // 3.5 缩写层（2026-12-13 用户反馈：「4 个字只用 2 个字」——如「帕尔」→「龙息帕尔」）：
+  // 图鉴名以输入结尾/开头且唯一 ⇒ 归一；多命中进候选交用户（如 小帕尔/龙息帕尔 同以「帕尔」结尾）。
+  // 只对 ≥2 字输入生效，防单字误吞。
+  if (q.length >= 2) {
+    const suffixHits = [...new Set(ctx.catalogNames)]
+      .filter((n) => n.split('·')[0] !== q && (n.endsWith(q) || n.startsWith(q)))
+      .map((n) => n.split('·')[0]);
+    const uniq = [...new Set(suffixHits)];
+    if (uniq.length === 1) return { input, resolved: uniq[0], tier: 'suffix' } as NameResolution;
+    if (uniq.length > 1) {
+      return {
+        input,
+        resolved: null,
+        tier: 'unresolved',
+        candidates: uniq.slice(0, 3),
+      };
+    }
+  }
+
   // 4. 拼音 near：唯一命中即归一；并列/多命中给候选交用户。
   const pq = namePinyin(q);
+  // 长度比加权（2026-12-13 实走反馈：长名对长输入的 LCS 天然虚高，噪声「…xyz」会命中
+  // 「音速犬·本来的样子」这类 20+ 字长名）——分数 × min/max 长度比，长度悬殊直接衰减出局；
+  // 等长真命中（布咕咕/怖哭菇、爆米花/炮米花）不受影响。
   const scored = [...new Set(ctx.catalogNames)]
-    .map((n) => ({ n, s: lcsRatio(namePinyin(n), pq) }))
+    .map((n) => {
+      const np = namePinyin(n);
+      const s = lcsRatio(np, pq) * (Math.min(np.length, pq.length) / Math.max(np.length, pq.length));
+      return { n, s };
+    })
     .filter((x) => x.s >= PINYIN_SIM_THRESHOLD)
     .sort((a, b) => b.s - a.s || a.n.localeCompare(b.n, 'zh-Hans-CN'));
   if (scored.length === 0) return { input, resolved: null, tier: 'unresolved' };

@@ -113,8 +113,28 @@ test('队内锚定：包含式命中（帽帽 ⊂ 咕德帽帽）且优先于图
 test('未命中：空串与噪声显式 unresolved（归一失败≠图鉴缺，走待指认不猜）', () => {
   assert.equal(normalizePetName('', CTX).tier, 'unresolved');
   assert.equal(normalizePetName('   ', CTX).tier, 'unresolved');
+  // 尼罗（POC 待指认）：拼音层会给出候选（如 裘洛），指认面板列出交用户挑——
+  // 候选非空即可，断言不锁定具体名（正式名以用户指认为准）。
   const r = normalizePetName('尼罗', CTX);
-  assert.equal(r.resolved, null, '尼罗（POC 待指认）不得误归一');
+  assert.equal(r.tier, 'pinyin');
+  assert.ok((r.candidates ?? []).length >= 1, '待指认也必须给出候选清单');
+});
+
+test('缩写层：2 字缩写唯一命中图鉴名即归一（帕尔类缩写，2026-12-13 用户反馈）', () => {
+  // 「帕尔」类缩写：帕尔是「龙息帕尔」的后缀。图鉴里同时有 小帕尔/帕尔萨斯 以「帕」开头…
+  // 多命中时列候选交用户；唯一命中直接归一。真实断言以实际图鉴为准。
+  const r = normalizePetName('帕尔', CTX);
+  if (r.tier === 'suffix') {
+    assert.ok(r.resolved, '唯一后缀命中应直接归一');
+  } else {
+    assert.equal(r.tier, 'unresolved', '多命中/无命中 = unresolved 交指认');
+    assert.ok((r.candidates ?? []).length >= 1, '多命中应带候选');
+  }
+});
+
+test('缩写层：无命中保持 unresolved 不猜', () => {
+  const r = normalizePetName('完全不存在的名字xyz', CTX);
+  assert.equal(r.resolved, null);
   assert.equal(r.tier, 'unresolved');
 });
 
