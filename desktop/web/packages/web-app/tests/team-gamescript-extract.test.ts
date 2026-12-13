@@ -14,6 +14,7 @@ import {
   buildEntityAnalysisQuestion,
   buildExtractionQuestion,
   draftToSteps,
+  entityChoiceValues,
   parseEntityList,
   parseExtractionDraft,
   rewriteDescription,
@@ -131,4 +132,21 @@ test('落卡：成员过归一层→队内反查；未命中保留原名进待�
   assert.equal(r.steps[2].member, null);
   assert.equal(r.steps[2].goal, '对手上来就打');
   assert.equal(r.steps[0].goal, '怖哭菇白嫖印记', 'goal 保留 LLM 原文（自由输入口径）');
+});
+
+test('指认下拉可选值：当前选择必须始终在列（受控 select 无同值 option = 空白「选完没反应」）', () => {
+  const base = { resolved: '怖哭菇', candidates: ['怖哭菇', '怖须菇'] };
+  // ① 选中值 = 归一结果（最常见：默认项被用户重选一遍）⇒ 必须出现且不重复
+  assert.deepEqual(entityChoiceValues({ ...base, choice: '怖哭菇' }), ['怖哭菇', '怖须菇']);
+  // ② 选中值 = 候选之一 ⇒ 必须出现（上一版误过滤，select 空白）
+  assert.deepEqual(entityChoiceValues({ ...base, choice: '怖须菇' }), ['怖哭菇', '怖须菇']);
+  // ③ 选中值来自图鉴自由路径（既非归一结果也非候选）⇒ 追加在末尾
+  assert.deepEqual(entityChoiceValues({ ...base, choice: '音速犬' }), ['怖哭菇', '怖须菇', '音速犬']);
+  // ④ 未选择：只列归一结果 + 候选（空串不产生 option）
+  assert.deepEqual(entityChoiceValues({ ...base, choice: '' }), ['怖哭菇', '怖须菇']);
+  // ⑤ 归一失败只有候选 / 全空：不产生空值 option
+  assert.deepEqual(entityChoiceValues({ resolved: null, candidates: ['A·形态'], choice: '' }), ['A']);
+  assert.deepEqual(entityChoiceValues({ resolved: null, candidates: [], choice: '' }), []);
+  // ⑥ 形态后缀按家族名取值，与 option value 同口径；选择命中候选家族名不重复
+  assert.deepEqual(entityChoiceValues({ resolved: null, candidates: ['A·形态', 'B'], choice: 'A' }), ['A', 'B']);
 });

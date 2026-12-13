@@ -132,6 +132,30 @@ export function parseExtractionDraft(raw: string): {
   return { pets, steps: steps.slice(0, 8) };
 }
 
+/**
+ * 指认行下拉的可选值（去重；顺序 = 归一结果 → 拼音候选 → 当前选择）。
+ *
+ * **不变式：`choice` 非空 ⇒ 一定出现在返回值里**。受控 `<select value={choice}>` 若没有
+ * 同值 option，浏览器置 `selectedIndex=-1` 显示空白——用户看到的就是「从图鉴选完了没反应」
+ * （2026-12-13 二次反馈：上一版只在「选中值既不在候选也≠归一结果」时补动态项，
+ * 而 `candidates` 含归一结果本身、候选去重又反向排除了 `choice`，所以选中最可能的那个
+ * 或任一候选时仍是空白）。候选带形态后缀（`名·形态`）时按家族名取值，与 option value 同口径。
+ */
+export function entityChoiceValues(input: {
+  resolved: string | null;
+  candidates?: readonly string[];
+  choice: string;
+}): string[] {
+  const out: string[] = [];
+  const push = (v: string | null | undefined) => {
+    if (v && !out.includes(v)) out.push(v);
+  };
+  push(input.resolved);
+  for (const c of input.candidates ?? []) push(c.split('·')[0]);
+  push(input.choice);
+  return out;
+}
+
 /** 描述体量防线上 413 的保守截断（服务端 context 上限 60K 字符；留 prompt/字段余量）。 */
 export const MAX_DESCRIPTION_CHARS = 50_000;
 

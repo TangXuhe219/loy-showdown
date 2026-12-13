@@ -6186,5 +6186,6 @@
   "team_edit_gamescript_switch_need_member": "换入前先在上面「精灵」下拉选好换入的是哪只",
   "team_edit_gamescript_gen_truncated": "描述太长，已截取前 5 万字参与生成",
   "team_edit_gamescript_desc_rewritten": "描述已按指认改写为正式名；",
-  "team_edit_gamescript_entity_search": "从图鉴搜索…"
+  "team_edit_gamescript_entity_search": "从图鉴搜索…",
+  "team_edit_gamescript_entity_picked": "已自选"
 }

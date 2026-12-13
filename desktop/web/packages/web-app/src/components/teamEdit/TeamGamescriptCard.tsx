@@ -41,6 +41,7 @@ import {
   buildExtractionQuestion,
   clampDescription,
   draftToSteps,
+  entityChoiceValues,
   parseExtractionDraft,
   rewriteDescription,
 } from '../../data/gamescriptExtract';
@@ -629,45 +630,46 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
           <div style={{ ...typography.caption, fontWeight: 700, color: colors.text, marginBottom: spacing.sm }}>
             {t('team_edit_gamescript_entity_title')}
           </div>
-          {entityList.map((e, i) => (
-            <div key={e.raw} data-testid={`gamescript_entity_${i}`} style={{ ...rowStyle, marginBottom: spacing.xs }}>
-              <span style={{ ...typography.caption, color: colors.text, minWidth: 120 }}>{e.raw}</span>
-              <select
-                data-testid={`gamescript_entity_choice_${i}`}
-                value={e.choice}
-                onChange={(ev) => {
-                  const v = ev.target.value;
-                  setEntityList((list) => list.map((x, k) => (k === i ? { ...x, choice: v } : x)));
-                }}
-                style={selectStyle}
-                aria-label={t('team_edit_gamescript_entity_label')}
-              >
-                <option value="">{t('team_edit_gamescript_entity_keep')}</option>
-                {/* 从图鉴搜索自选的名字不在候选里 ⇒ 动态补一个选项（否则受控 select 无匹配项显示空白，像「没代入」） */}
-                {e.choice !== '' && e.resolved !== e.choice && !e.candidates.some((c) => c.split('·')[0] === e.choice) && (
-                  <option value={e.choice}>{e.choice}（已自选）</option>
-                )}
-                {e.resolved && e.resolved !== e.choice && <option value={e.resolved}>{e.resolved}</option>}
-                {e.candidates
-                  .filter((c) => c.split('·')[0] !== e.resolved && c.split('·')[0] !== e.choice)
-                  .map((c) => (
-                    <option key={c} value={c.split('·')[0]}>{c.split('·')[0]}</option>
+          {entityList.map((e, i) => {
+            // 下拉可选值 = 归一结果 → 候选 → 当前选择（去重）。**当前选择必须始终在列**：
+            // 受控 select 无同值 option 会显示空白，用户看到的就是「从图鉴选完了没反应」
+            // （2026-12-13 二次反馈，见 entityChoiceValues 注释）。
+            const choiceValues = entityChoiceValues(e);
+            return (
+              <div key={e.raw} data-testid={`gamescript_entity_${i}`} style={{ ...rowStyle, marginBottom: spacing.xs }}>
+                <span style={{ ...typography.caption, color: colors.text, minWidth: 120 }}>{e.raw}</span>
+                <select
+                  data-testid={`gamescript_entity_choice_${i}`}
+                  value={e.choice}
+                  onChange={(ev) => {
+                    const v = ev.target.value;
+                    setEntityList((list) => list.map((x, k) => (k === i ? { ...x, choice: v } : x)));
+                  }}
+                  style={selectStyle}
+                  aria-label={t('team_edit_gamescript_entity_label')}
+                >
+                  <option value="">{t('team_edit_gamescript_entity_keep')}</option>
+                  {choiceValues.map((v) => (
+                    <option key={v} value={v}>
+                      {v === e.choice && v !== e.resolved ? `${v}（${t('team_edit_gamescript_entity_picked')}）` : v}
+                    </option>
                   ))}
-                {e.resolved === null && e.candidates.length === 0 && e.choice === '' && (
-                  <option value="">{t('team_edit_gamescript_entity_unknown')}</option>
-                )}
-              </select>
-              {/* 候选之外的自由路径：复用图鉴选宠搜索（ADR-129 指认链入口；2026-12-13 用户反馈
-                  「最可能的置顶但不应该只有这些」——候选只是置顶排序，全图鉴都可搜可选） */}
-              <button
-                data-testid={`gamescript_entity_search_${i}`}
-                onClick={() => setEntitySearchIdx(i)}
-                style={chipBtnStyle(colors.textSecondary)}
-              >
-                {t('team_edit_gamescript_entity_search')}
-              </button>
-            </div>
-          ))}
+                  {e.resolved === null && e.candidates.length === 0 && e.choice === '' && (
+                    <option value="">{t('team_edit_gamescript_entity_unknown')}</option>
+                  )}
+                </select>
+                {/* 候选之外的自由路径：复用图鉴选宠搜索（ADR-129 指认链入口；2026-12-13 用户反馈
+                    「最可能的置顶但不应该只有这些」——候选只是置顶排序，全图鉴都可搜可选） */}
+                <button
+                  data-testid={`gamescript_entity_search_${i}`}
+                  onClick={() => setEntitySearchIdx(i)}
+                  style={chipBtnStyle(colors.textSecondary)}
+                >
+                  {t('team_edit_gamescript_entity_search')}
+                </button>
+              </div>
+            );
+          })}
           <button
             data-testid="gamescript_entity_confirm"
             disabled={generating}
