@@ -34,10 +34,14 @@ import {
   validateGamescript,
 } from '../../data/teamGamescript';
 import { loadSkillCatalog } from '../../data/skillCatalog';
+import { normalizePetName } from '../../data/gamescriptNormalize';
 import {
+  buildEntityAnalysisQuestion,
   buildExtractionQuestion,
   draftToSteps,
+  parseEntityList,
   parseExtractionDraft,
+  rewriteDescription,
 } from '../../data/gamescriptExtract';
 
 export interface TeamGamescriptCardProps {
@@ -87,10 +91,15 @@ export function TeamGamescriptCard({ team, value, onChange, t }: TeamGamescriptC
   const [skillPicking, setSkillPicking] = useState<number | null>(null); // 正在加技能的步下标
   const [itemPicking, setItemPicking] = useState<number | null>(null); // 正在加道具的步下标
   const [itemDraft, setItemDraft] = useState('');
-  // ── ADR-471 S2：从描述生成草稿（BYOK） ──
+  // ── ADR-471 S2：智能重排描述（两段式，用户 2026-12-13 定义流程）──
+  // 一段=实体分析+指认面板（模糊精灵列候选）；二段=改写原文+生成步骤草稿。
   const profile = useAiAssistantStore(selectActiveProfile);
   const [generating, setGenerating] = useState(false);
   const [genHint, setGenHint] = useState<string | null>(null);
+  const [phase, setPhase] = useState<'idle' | 'entities' | 'generating'>('idle');
+  const [entityList, setEntityList] = useState<
+    Array<{ raw: string; resolved: string | null; candidates: string[]; choice: string }>
+  >([]);
 
   useEffect(() => {
     void loadGoalVocab().then(setVocab);
@@ -153,8 +162,42 @@ export function TeamGamescriptCard({ team, value, onChange, t }: TeamGamescriptC
 
   const removeStep = (index: number) => apply(steps.filter((_, i) => i !== index));
 
-  /** ADR-471 S2：从描述生成草稿（BYOK 档案路径；草稿 = 预填，用户确认后保存）。 */
-  const generateFromDescription = async () => {
+  /** ADR-471 S2：智能重排描述（两段式，用户 2026-12-13 定义流程）。
+   *  一段=实体分析+指认面板（模糊精灵列候选）；二段=改写原文+生成步骤草稿。 */
+  const loadLlmCtx = async () => {
+    const [catalog, skillEntries] = await Promise.all([loadPetCatalog(), loadSkillCatalog()]);
+    const catalogNames = catalog.flatMap((f) => [
+      f.name,
+      ...f.forms.map((x) => `${f.name}·${x.formName}`.replace(/·$/, '')),
+    ]);
+    const skillNameById = new Map(skillEntries.map((s) => [s.name, s.gameSkillId ?? s.id]));
+    return { catalogNames, skillNameById };
+  };
+
+  const askOnce = async (question: string): Promise<string> => {
+    if (!profile) throw new Error(t('team_edit_gamescript_gen_no_profile'));
+    const ctrl = new AbortController();
+    let raw = '';
+    await askAssistant(
+      { modelProfileId: profile.id, question, style: 'fact', ephemeral: true, historyLimit: 0 },
+      {
+        onMeta: () => {},
+        onDelta: (chunk: string) => {
+          raw += chunk;
+        },
+        onThinking: () => {},
+        onDone: () => {},
+        onStreamError: (msg: string) => {
+          throw new Error(msg || 'AI 请求失败');
+        },
+      },
+      ctrl.signal,
+    );
+    return raw;
+  };
+
+  /** 一段：实体分析 → 指认面板（模糊精灵列候选；队内锚定/拼音层先行）。 */
+  const startSmartReorder = async () => {
     if (generating) return;
     if (!team.description.trim()) {
       setGenHint(t('team_edit_gamescript_gen_no_desc'));
@@ -166,47 +209,59 @@ export function TeamGamescriptCard({ team, value, onChange, t }: TeamGamescriptC
     }
     setGenHint(null);
     setGenerating(true);
-    const ctrl = new AbortController();
-    let raw = '';
     try {
-      const [catalog, skillEntries] = await Promise.all([loadPetCatalog(), loadSkillCatalog()]);
-      await askAssistant(
-        {
-          modelProfileId: profile.id,
-          question: buildExtractionQuestion(team.description),
-          style: 'fact',
-          ephemeral: true,
-          historyLimit: 0,
-        },
-        {
-          onMeta: () => {},
-          onDelta: (chunk) => {
-            raw += chunk;
-          },
-          onThinking: () => {},
-          onDone: () => {},
-          onStreamError: (msg) => {
-            throw new Error(msg || 'AI 请求失败');
-          },
-        },
-        ctrl.signal,
-      );
-      const draft = parseExtractionDraft(raw);
-      if (!draft) {
+      const { catalogNames } = await loadLlmCtx();
+      const teamNames = team.slots.flatMap((s) => (s.pet ? [s.pet.name] : []));
+      const pets = parseEntityList(await askOnce(buildEntityAnalysisQuestion(team.description)));
+      if (!pets || pets.length === 0) {
         setGenHint(t('team_edit_gamescript_gen_empty'));
         return;
       }
-      // 归一层上下文：图鉴全量名 + 队内槽位名（队内锚定优先）
-      const catalogNames = catalog.flatMap((f) => [f.name, ...f.forms.map((x) => `${f.name}·${x.formName}`.replace(/·$/, ''))]);
+      setEntityList(
+        [...new Set(pets)].slice(0, 12).map((raw) => {
+          const r = normalizePetName(raw, { catalogNames, teamNames });
+          return { raw, resolved: r.resolved, candidates: r.candidates ?? [], choice: r.resolved ?? '' };
+        }),
+      );
+      setPhase('entities');
+    } catch (e) {
+      setGenHint(
+        `${t('team_edit_gamescript_gen_fail')}${e instanceof AiAssistantHttpError ? `（${e.status}）` : e instanceof Error ? e.message : ''}`,
+      );
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  /** 二段：按指认改写原文 → 生成步骤草稿（追加合并，非破坏）。 */
+  const confirmEntitiesAndGenerate = async () => {
+    const pins = new Map<string, string>();
+    for (const e of entityList) {
+      if (e.choice && e.choice !== e.raw) pins.set(e.raw, e.choice);
+    }
+    setPhase('generating');
+    setGenHint(null);
+    setGenerating(true);
+    try {
+      const { catalogNames, skillNameById } = await loadLlmCtx();
+      const rewritten = rewriteDescription(team.description, pins);
       const teamNames = team.slots.flatMap((s) => (s.pet ? [s.pet.name] : []));
       const memberByName = new Map(
         team.slots
           .filter((s) => s.pet)
-          .map((s) => [s.pet!.name, { family_id: s.pet!.familyId, ...(s.pet!.formId != null ? { form_id: s.pet!.formId! } : {}) }]),
+          .map((s) => [
+            s.pet!.name,
+            { family_id: s.pet!.familyId, ...(s.pet!.formId != null ? { form_id: s.pet!.formId! } : {}) },
+          ]),
       );
-      const skillNameById = new Map(skillEntries.map((s) => [s.name, s.gameSkillId ?? s.id]));
+      const draft = parseExtractionDraft(await askOnce(buildExtractionQuestion(rewritten)));
+      if (!draft) {
+        setGenHint(t('team_edit_gamescript_gen_empty'));
+        setPhase('entities');
+        return;
+      }
       const { steps: draftSteps, unresolvedMembers } = draftToSteps(draft, {
-        normalizeCtx: { catalogNames, teamNames, aliasMap: undefined },
+        normalizeCtx: { catalogNames, teamNames, aliasMap: pins },
         skillNameById,
         memberByName,
       });
@@ -216,15 +271,16 @@ export function TeamGamescriptCard({ team, value, onChange, t }: TeamGamescriptC
       setGenHint(
         unresolvedMembers.length > 0
           ? t('team_edit_gamescript_gen_unresolved', { names: unresolvedMembers.join('、') })
-          : null,
+          : t('team_edit_gamescript_gen_done'),
       );
+      setPhase('idle');
     } catch (e) {
       setGenHint(
         `${t('team_edit_gamescript_gen_fail')}${e instanceof AiAssistantHttpError ? `（${e.status}）` : e instanceof Error ? e.message : ''}`,
       );
+      setPhase('entities');
     } finally {
       setGenerating(false);
-      ctrl.abort();
     }
   };
 
@@ -492,6 +548,49 @@ export function TeamGamescriptCard({ team, value, onChange, t }: TeamGamescriptC
         </div>
       )}
 
+      {/* 指认面板（一段产出：模糊精灵列候选，用户确定后二段改写原文+生成步骤——用户 2026-12-13 定义流程） */}
+      {phase === 'entities' && (
+        <div data-testid="gamescript_entity_panel" style={{ border: `1px solid ${colors.border}`, borderRadius: borderRadius.md, padding: spacing.sm, marginBottom: spacing.sm }}>
+          <div style={{ ...typography.caption, fontWeight: 700, color: colors.text, marginBottom: spacing.sm }}>
+            {t('team_edit_gamescript_entity_title')}
+          </div>
+          {entityList.map((e, i) => (
+            <div key={e.raw} data-testid={`gamescript_entity_${i}`} style={{ ...rowStyle, marginBottom: spacing.xs }}>
+              <span style={{ ...typography.caption, color: colors.text, minWidth: 120 }}>{e.raw}</span>
+              <select
+                data-testid={`gamescript_entity_choice_${i}`}
+                value={e.choice}
+                onChange={(ev) => {
+                  const v = ev.target.value;
+                  setEntityList((list) => list.map((x, k) => (k === i ? { ...x, choice: v } : x)));
+                }}
+                style={selectStyle}
+                aria-label={t('team_edit_gamescript_entity_label')}
+              >
+                <option value="">{t('team_edit_gamescript_entity_keep')}</option>
+                {e.resolved && <option value={e.resolved}>{e.resolved}</option>}
+                {e.candidates
+                  .filter((c) => c.split('·')[0] !== e.resolved)
+                  .map((c) => (
+                    <option key={c} value={c.split('·')[0]}>{c.split('·')[0]}</option>
+                  ))}
+                {e.resolved === null && e.candidates.length === 0 && (
+                  <option value="">{t('team_edit_gamescript_entity_unknown')}</option>
+                )}
+              </select>
+            </div>
+          ))}
+          <button
+            data-testid="gamescript_entity_confirm"
+            disabled={generating}
+            onClick={() => void confirmEntitiesAndGenerate()}
+            style={{ ...chipBtnStyle(colors.primary), marginTop: spacing.sm }}
+          >
+            {generating ? t('team_edit_gamescript_generating') : t('team_edit_gamescript_entity_confirm')}
+          </button>
+        </div>
+      )}
+
       <div style={{ display: 'flex', alignItems: 'center', gap: spacing.sm, flexWrap: 'wrap' }}>
         <button
           data-testid="gamescript_add_step"
@@ -501,11 +600,11 @@ export function TeamGamescriptCard({ team, value, onChange, t }: TeamGamescriptC
         >
           {steps.length === 0 ? t('team_edit_gamescript_add_first') : t('team_edit_gamescript_add_step')}
         </button>
-        {/* ADR-471 S2：从描述生成草稿（BYOK；LLM 只出草稿，用户确认后保存——D1 不变式） */}
+        {/* ADR-471 S2：智能重排描述（两段式：实体指认 → 改写原文 → 步骤草稿；BYOK；D1 用户确认不变式） */}
         <button
           data-testid="gamescript_generate_btn"
           disabled={generating || steps.length >= GAMESCRIPT_MAX_STEPS}
-          onClick={() => void generateFromDescription()}
+          onClick={() => void startSmartReorder()}
           title={t('team_edit_gamescript_gen_title')}
           style={chipBtnStyle(colors.primary)}
         >
