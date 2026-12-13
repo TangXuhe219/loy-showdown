@@ -6167,7 +6167,7 @@
   "team_edit_gamescript_action_add_item": "+ 共鸣魔法",
   "team_edit_gamescript_generate": "智能重排描述",
   "team_edit_gamescript_generating": "正在从描述读取打法…",
-  "team_edit_gamescript_gen_title": "分析描述里涉及的精灵（模糊的先指认），确认后自动改写并生成步骤草稿",
+  "team_edit_gamescript_gen_title": "分析描述里涉及的精灵（模糊的先指认），确认后改写描述并生成步骤草稿（AI 生成，需确认）",
   "team_edit_gamescript_gen_no_desc": "先在上方描述里写下或粘贴打法文案，再点生成",
   "team_edit_gamescript_gen_no_profile": "需先到「AI 助手」页配置模型档案（BYOK）后使用",
   "team_edit_gamescript_gen_fail": "生成失败",
@@ -6180,5 +6180,6 @@
   "team_edit_gamescript_entity_confirm": "确定，生成步骤",
   "team_edit_gamescript_gen_done": "草稿已生成，请逐条确认后保存。",
   "team_edit_gamescript_switch_need_member": "换入前先在上面「精灵」下拉选好换入的是哪只",
-  "team_edit_gamescript_gen_truncated": "描述太长，已截取前 5 万字参与生成"
+  "team_edit_gamescript_gen_truncated": "描述太长，已截取前 5 万字参与生成",
+  "team_edit_gamescript_desc_rewritten": "描述已按指认改写为正式名；"
 }

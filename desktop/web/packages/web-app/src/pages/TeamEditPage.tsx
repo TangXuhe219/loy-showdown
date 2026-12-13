@@ -3019,6 +3019,7 @@ function TeamEditView({
               team={team}
               value={team.gameScript ?? null}
               onChange={(next) => patchTeam({ gameScript: next })}
+              onDescriptionChange={(next) => patchTeam({ description: next })}
               t={t}
             />
           </div>

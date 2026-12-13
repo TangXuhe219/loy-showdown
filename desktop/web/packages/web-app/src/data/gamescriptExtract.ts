@@ -16,7 +16,7 @@ import { normalizePetName, type NormalizeCtx } from './gamescriptNormalize';
 import type { GamescriptStepJson } from './teamGamescript';
 
 /** 抽取 prompt 版本（改动 prompt 文本必须 bump；消费端可回传版本号排查质量回归）。 */
-export const EXTRACTION_PROMPT_VERSION = 'v2';
+export const EXTRACTION_PROMPT_VERSION = 'v3';
 
 /**
  * 一阶段问题（智能重排·实体分析，用户 2026-12-13 定义流程）：只抽**描述里涉及的精灵名原文写法**
@@ -75,19 +75,25 @@ export function rewriteDescription(
  */
 export function buildExtractionQuestion(): string {
   return [
-    '请把附带文案里的队伍打法整理成结构化的 JSON，只输出 JSON，不要输出别的文字。',
+    '附带的文案是某一场**具体对局**的解说。请从这场对局里提炼出这套队伍的**通用打法剧本**，整理成结构化 JSON，只输出 JSON，不要输出别的文字。',
+    '关键：剧本是「这支队伍一般怎么打」的先验，不是这一局的逐回合记录——忽略具体对手、具体回合数和单局偶发细节，把同类操作归纳成里程碑式步骤。',
     '要求：',
-    '1. pets = 这支队用到的精灵名（按出场顺序，保留原文写法）；',
-    '2. steps = 打法步骤（每步 {name, pet, actions}）：name = 这一步要做什么（短语），pet = 执行的精灵名（可空），actions = 动作短语数组（技能名/共鸣魔法名/「换入」等，保留原文写法）；',
-    '3. steps 保持先后顺序；只写文案里明确提到的，不要脑补；',
-    '4. 只输出 JSON：{"pets":["…"],"steps":[{"name":"…","pet":"…","actions":["…"]}]}',
+    '1. pets = 这套队伍的成员名（沿用文案写法）；',
+    '2. steps = 通用打法步骤（每步 {name, pet, actions, note}）：',
+    '   - name = 步骤标题（短语，如「开局压能」「中期轮转」「反打兜底」；**禁止**写成「第 X 回合…」这类单局记录）；',
+    '   - pet = 该步主执行精灵（可空）；',
+    '   - actions = 该步的动作/技能/共鸣魔法/换入短语（沿用文案写法）；',
+    '   - note = 该步的执行要点或判断条件（可空，如「有盾点盾」「15 层印记谁来谁死」）；',
+    '3. steps 按打法先后顺序，3~8 步为宜；只提炼文案明确表达的打法，不要脑补；',
+    '4. 精灵/技能名一律沿用文案写法（同音字由系统归一，不要自己改）；',
+    '5. 只输出 JSON：{"pets":["…"],"steps":[{"name":"…","pet":"…","actions":["…"],"note":"…"}]}',
   ].join('\n');
 }
 
 /** LLM 原始输出 → 草稿（容忍解析：剥 ``` 围栏、取首个平衡 JSON 段；失败 = null）。 */
 export function parseExtractionDraft(raw: string): {
   pets: string[];
-  steps: Array<{ name: string; pet: string | null; actions: string[] }>;
+  steps: Array<{ name: string; pet: string | null; actions: string[]; note: string | null }>;
 } | null {
   if (!raw) return null;
   let text = raw.trim();
@@ -116,7 +122,8 @@ export function parseExtractionDraft(raw: string): {
           .filter((a) => a !== '')
           .slice(0, 8)
       : [];
-    return [{ name, pet, actions }];
+    const note = typeof st.note === 'string' && st.note.trim() !== '' ? st.note.trim() : null;
+    return [{ name, pet, actions, note }];
   });
   if (steps.length === 0) return null;
   const pets = Array.isArray(o.pets)
@@ -132,6 +139,33 @@ export const MAX_DESCRIPTION_CHARS = 50_000;
 export function clampDescription(description: string): { text: string; truncated: boolean } {
   if (description.length <= MAX_DESCRIPTION_CHARS) return { text: description, truncated: false };
   return { text: description.slice(0, MAX_DESCRIPTION_CHARS), truncated: true };
+}
+
+/**
+ * 指认表回刷（双保险）：把**用户已指认的原文写法**在步骤文本里替换成正式名——
+ * 覆盖 goal/note 与 item 类动作名（「改过名又用回原名」的兜底，2026-12-13 实走反馈；
+ * 即便二段 LLM 没完全遵循改写后的文案，落卡文本仍与指认一致）。
+ */
+export function applyPinsToSteps(
+  steps: GamescriptStepJson[],
+  pins: ReadonlyMap<string, string>,
+): GamescriptStepJson[] {
+  const entries = [...pins.entries()].sort((a, b) => b[0].length - a[0].length);
+  const sub = (text: string): string => {
+    let out = text;
+    for (const [raw, formal] of entries) out = out.split(raw).join(formal);
+    return out;
+  };
+  return steps.map((s) => ({
+    ...s,
+    goal: sub(s.goal),
+    note: s.note ? sub(s.note) : s.note,
+    actions: s.actions.map((a) =>
+      a.type === 'item' && typeof a.ref === 'string'
+        ? { ...a, ref: sub(a.ref) }
+        : a,
+    ),
+  }));
 }
 
 /** 动作短语 → 契约动作（技能名命中目录=skill 协议 id；「换」系=switch_in；其余=共鸣魔法/自由名）。 */
@@ -161,7 +195,7 @@ export interface DraftToStepsResult {
  * - 步名（goal）保留 LLM 原文（自由输入口径；不在词表读取态 goal_unknown 降级，已兼容）。
  */
 export function draftToSteps(
-  draft: { steps: Array<{ name: string; pet: string | null; actions: string[] }> },
+  draft: { steps: Array<{ name: string; pet: string | null; actions: string[]; note?: string | null }> },
   ctx: {
     normalizeCtx: NormalizeCtx;
     /** 技能名 → 协议 id（loadSkillCatalog 派生）。 */
@@ -187,7 +221,8 @@ export function draftToSteps(
       .map((a) => actionHintToAction(a, ctx.skillNameById))
       .filter((a): a is NonNullable<ReturnType<typeof actionHintToAction>> => a !== null)
       .slice(0, 8);
-    return { goal: s.name, member, actions, note: null };
+    const note = typeof s.note === 'string' && s.note !== '' ? s.note : null;
+    return { goal: s.name, member, actions, note };
   });
   return { steps, unresolvedMembers };
 }

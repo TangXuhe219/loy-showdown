@@ -36,6 +36,7 @@ import {
 import { loadSkillCatalog } from '../../data/skillCatalog';
 import { normalizePetName } from '../../data/gamescriptNormalize';
 import {
+  applyPinsToSteps,
   buildEntityAnalysisQuestion,
   buildExtractionQuestion,
   clampDescription,
@@ -49,6 +50,8 @@ export interface TeamGamescriptCardProps {
   team: Team;
   value: TeamGamescriptJson | null;
   onChange: (next: TeamGamescriptJson | null) => void;
+  /** ADR-471 需求一：智能重排确认后把描述改写为正式名结构化版本（用户 2026-12-13 明确要求）。 */
+  onDescriptionChange?: (next: string) => void;
   t: (key: string, options?: Record<string, unknown>) => string;
 }
 
@@ -85,7 +88,7 @@ const chipBtnStyle = (color: string): React.CSSProperties => ({
   fontSize: 12,
 });
 
-export function TeamGamescriptCard({ team, value, onChange, t }: TeamGamescriptCardProps) {
+export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange, t }: TeamGamescriptCardProps) {
   const [vocab, setVocab] = useState<GoalVocab | null>(null);
   const [skills, setSkills] = useState<Array<{ ref: number; name: string }> | null>(null);
   const [error, setError] = useState<string[] | null>(null);
@@ -270,6 +273,8 @@ export function TeamGamescriptCard({ team, value, onChange, t }: TeamGamescriptC
     try {
       const { catalogNames, skillNameById } = await loadLlmCtx();
       const rewritten = rewriteDescription(team.description, pins);
+      // 需求一：描述原文 → 结构化内容（正式名版）随确认落回描述区（用户 2026-12-13 明确要求）
+      if (rewritten !== team.description) onDescriptionChange?.(rewritten);
       const teamNames = team.slots.flatMap((s) => (s.pet ? [s.pet.name] : []));
       const memberByName = new Map(
         team.slots
@@ -293,15 +298,15 @@ export function TeamGamescriptCard({ team, value, onChange, t }: TeamGamescriptC
       });
       // 生成 = **替换**现有步骤（2026-12-13 用户反馈：残留的预填步不该留着；
       // 未保存前一切可重生成，安全）
-      const merged = draftSteps.slice(0, GAMESCRIPT_MAX_STEPS);
-      apply(merged);
-      setGenHint(
-        unresolvedMembers.length > 0
-          ? t('team_edit_gamescript_gen_unresolved', { names: unresolvedMembers.join('、') })
-          : truncated
-            ? t('team_edit_gamescript_gen_truncated')
-            : t('team_edit_gamescript_gen_done'),
-      );
+      // 指认回刷双保险：步骤文本里仍残留的原文写法替换成正式名
+      const pinned = applyPinsToSteps(draftSteps.slice(0, GAMESCRIPT_MAX_STEPS), pins);
+      apply(pinned);
+      const parts: string[] = [];
+      if (rewritten !== team.description) parts.push(t('team_edit_gamescript_desc_rewritten'));
+      if (unresolvedMembers.length > 0) parts.push(t('team_edit_gamescript_gen_unresolved', { names: unresolvedMembers.join('、') }));
+      if (truncated) parts.push(t('team_edit_gamescript_gen_truncated'));
+      parts.push(t('team_edit_gamescript_gen_done'));
+      setGenHint(parts.join(' '));
       setPhase('idle');
     } catch (e) {
       setGenHint(

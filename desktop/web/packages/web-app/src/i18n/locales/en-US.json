@@ -6167,7 +6167,7 @@
   "team_edit_gamescript_action_add_item": "+ Magic",
   "team_edit_gamescript_generate": "Smart reorder description",
   "team_edit_gamescript_generating": "Reading the play from description…",
-  "team_edit_gamescript_gen_title": "Analyze pets mentioned in the description (pin ambiguous ones first), then rewrite and draft steps",
+  "team_edit_gamescript_gen_title": "Analyze pets in the description (pin ambiguous ones first), then rewrite it and draft steps (AI-generated, confirm before save)",
   "team_edit_gamescript_gen_no_desc": "Write or paste the play text into the description above first",
   "team_edit_gamescript_gen_no_profile": "Configure a model profile (BYOK) on the AI Assistant page first",
   "team_edit_gamescript_gen_fail": "Generation failed",
@@ -6180,5 +6180,6 @@
   "team_edit_gamescript_entity_confirm": "Confirm & draft steps",
   "team_edit_gamescript_gen_done": "Draft ready — review each step, then save.",
   "team_edit_gamescript_switch_need_member": "Pick which pet switches in (the Pet dropdown above) first",
-  "team_edit_gamescript_gen_truncated": "Description too long — only the first 50k characters joined generation"
+  "team_edit_gamescript_gen_truncated": "Description too long — only the first 50k characters joined generation",
+  "team_edit_gamescript_desc_rewritten": "Description rewritten with confirmed names; "
 }
