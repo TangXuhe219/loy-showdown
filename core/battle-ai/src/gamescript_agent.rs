@@ -125,6 +125,167 @@ pub fn load_authored_skeleton(path: &std::path::Path, skeleton_id: &str) -> Resu
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// 队卡适配（`team_gamescript/v1` → [AuthoredSkeletonEntry]）
+//
+// 入口 = [skeleton_from_team_card]：队卡 steps 与 authored steps 同构，差异仅
+// ①goal 可为中文名或自由文本（按词表归一；自由文本不造谓词，`eval_fail` 对未知
+// goal 返回 Unknown = 无谓词，符合「线性可残缺」）；②member.form_id 可缺省（查
+// `member_forms`，查不到则 member=None + 显式 warning，**保留该步**）；③无顶层
+// id/name/fingerprint/vocab_version（由队伍上下文补）。
+// 归一与降级全部显式登记，不猜谓词/不猜成员身份（L1-019）。
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// 队卡文件（`team_gamescript/v1` 外层 + 队伍身份字段；ADR-464 契约）。
+#[derive(Debug, Clone, Deserialize)]
+pub struct TeamCardFile {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub fingerprint: Vec<i64>,
+    /// `member.form_id` 缺省时的解析表（family_id → form_id）；由调用方从队伍六槽提供。
+    #[serde(default)]
+    pub member_forms: HashMap<i64, i64>,
+    pub gamescript: TeamCardJson,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct TeamCardJson {
+    #[serde(default)]
+    pub schema: Option<String>,
+    #[serde(default)]
+    pub vocab_version: Option<String>,
+    #[serde(default)]
+    pub steps: Vec<TeamCardStep>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct TeamCardStep {
+    pub goal: String,
+    #[serde(default)]
+    pub member: Option<TeamCardMember>,
+    #[serde(default)]
+    pub actions: Vec<AuthoredAction>,
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+pub struct TeamCardMember {
+    pub family_id: i64,
+    #[serde(default)]
+    pub form_id: Option<i64>,
+}
+
+/// 适配结果（骨架 + 降级 warning；warning 由调用方打印/登记，不静默）。
+pub struct TeamCardConversion {
+    pub skeleton: AuthoredSkeletonEntry,
+    pub warnings: Vec<String>,
+}
+
+/// 队卡 → authored 骨架（纯函数，无 IO；词表由调用方注入单源）。
+///
+/// 规则（逐条显式）：
+/// - `schema` 必须存在且 == `"team_gamescript/v1"`；`vocab_version` 有值须与词表一致；
+/// - goal 归一（trim 后）：id 命中 → id；name 唯一命中 → id；name 多 id 歧义 →
+///   保留原文 + `goal_name_ambiguous:<原文>`；不命中 → 保留原文 + `goal_unresolved:<原文>`；
+/// - member：`form_id` 有值直接用；缺省查 `member_forms`；查不到 → member=None +
+///   `member_form_missing:<step_idx>:<family_id>`（该步保留，switch_in 由 agent 显式跳过）；
+/// - actions 原样透传（skill 协议 id / item 名 / switch_in），不做名称猜测。
+pub fn skeleton_from_team_card(
+    card: &TeamCardFile,
+    vocab: &battle_core::gamescript::GoalVocabFile,
+) -> Result<TeamCardConversion, String> {
+    let schema = card.gamescript.schema.as_deref();
+    if schema != Some("team_gamescript/v1") {
+        return Err(format!(
+            "队卡 schema 须为 \"team_gamescript/v1\"，实际 {:?}",
+            schema
+        ));
+    }
+    if let Some(card_version) = &card.gamescript.vocab_version {
+        if card_version != &vocab.vocab_version {
+            return Err(format!(
+                "队卡 vocab_version {card_version} ≠ 词表 {}（ADR-466 D1 单源约束）",
+                vocab.vocab_version
+            ));
+        }
+    }
+
+    // goal 归一表：id 优先；name → 去重后的 id 集合（多 id = 歧义，保留原文）。
+    let goal_ids: std::collections::HashSet<&str> =
+        vocab.goals.iter().map(|g| g.id.as_str()).collect();
+    let mut ids_by_name: HashMap<&str, std::collections::HashSet<&str>> = HashMap::new();
+    for g in &vocab.goals {
+        ids_by_name
+            .entry(g.name.as_str())
+            .or_default()
+            .insert(g.id.as_str());
+    }
+
+    let mut warnings = Vec::new();
+    let mut steps = Vec::with_capacity(card.gamescript.steps.len());
+    for (step_idx, raw) in card.gamescript.steps.iter().enumerate() {
+        let goal_text = raw.goal.trim();
+        let goal = if goal_ids.contains(goal_text) {
+            goal_text.to_string()
+        } else if let Some(ids) = ids_by_name.get(goal_text) {
+            let mut iter = ids.iter();
+            match (iter.next(), iter.next()) {
+                (Some(id), None) => id.to_string(),
+                _ => {
+                    warnings.push(format!("goal_name_ambiguous:{goal_text}"));
+                    goal_text.to_string()
+                }
+            }
+        } else {
+            warnings.push(format!("goal_unresolved:{goal_text}"));
+            goal_text.to_string()
+        };
+
+        let member = match raw.member {
+            None => None,
+            Some(m) => match m
+                .form_id
+                .or_else(|| card.member_forms.get(&m.family_id).copied())
+            {
+                Some(form_id) => Some(AuthoredMember {
+                    family_id: m.family_id,
+                    form_id,
+                }),
+                None => {
+                    // 保留该步：skill 动作仍可执行；switch_in 会由 agent 记
+                    // `switch_no_member` 显式跳过（不在此丢步）。
+                    warnings.push(format!(
+                        "member_form_missing:{step_idx}:{}",
+                        m.family_id
+                    ));
+                    None
+                }
+            },
+        };
+
+        steps.push(AuthoredStep {
+            goal,
+            member,
+            actions: raw.actions.clone(),
+            note: raw.note.clone(),
+        });
+    }
+
+    Ok(TeamCardConversion {
+        skeleton: AuthoredSkeletonEntry {
+            id: card.id.clone(),
+            name: card.name.clone(),
+            provenance: "team_card".to_string(),
+            vocab_version: vocab.vocab_version.clone(),
+            fingerprint: card.fingerprint.clone(),
+            steps,
+        },
+        warnings,
+    })
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // 事件源 trait（引擎事件折叠器由调用方注入；依赖方向 self-play → battle-ai）
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -918,4 +1079,217 @@ mod tests {
             ann.goal_transitions
         );
     }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // 队卡适配（RM-LINEUP-007 批 A）：team_gamescript/v1 → AuthoredSkeletonEntry
+    // ─────────────────────────────────────────────────────────────────────────
+
+    /// 测试词表（自包含，不依赖 seed 资产——公开仓不含 `assets/seed_data/gamescript_*`）。
+    fn seed_vocab() -> GoalVocabFile {
+        serde_json::from_str(
+            r#"{
+                "vocab_version": "test-1",
+                "goals": [
+                    {"id": "goal_a", "name": "目标甲", "predicate": {}},
+                    {"id": "goal_b", "name": "目标乙", "predicate": {}}
+                ]
+            }"#,
+        )
+        .expect("测试词表应可解析")
+    }
+
+    fn card_step(
+        goal: &str,
+        member: Option<TeamCardMember>,
+        actions: Vec<AuthoredAction>,
+    ) -> TeamCardStep {
+        TeamCardStep {
+            goal: goal.into(),
+            member,
+            actions,
+            note: None,
+        }
+    }
+
+    fn team_card(steps: Vec<TeamCardStep>, member_forms: HashMap<i64, i64>) -> TeamCardFile {
+        TeamCardFile {
+            id: "card_t".into(),
+            name: "队卡测试".into(),
+            fingerprint: vec![1, 2, 3],
+            member_forms,
+            gamescript: TeamCardJson {
+                schema: Some("team_gamescript/v1".into()),
+                vocab_version: None,
+                steps,
+            },
+        }
+    }
+
+    /// authored 形态 → 队卡 → 回环：steps/provenance/vocab_version 逐项一致，无 warning。
+    /// 用合成骨架（自包含；公开仓不含 seed 资产，禁测试依赖私有数据）。
+    #[test]
+    fn team_card_roundtrip_authored_shape() {
+        let vocab = seed_vocab();
+        let authored = AuthoredSkeletonEntry {
+            id: "authored_test".into(),
+            name: "测试骨架".into(),
+            provenance: "authored".into(),
+            vocab_version: vocab.vocab_version.clone(),
+            fingerprint: vec![11, 22, 33],
+            steps: vec![
+                AuthoredStep {
+                    goal: "goal_a".into(),
+                    member: Some(AuthoredMember {
+                        family_id: 144,
+                        form_id: 285,
+                    }),
+                    actions: vec![AuthoredAction::Item {
+                        item: "进化之力".into(),
+                    }],
+                    note: Some("要点甲".into()),
+                },
+                AuthoredStep {
+                    goal: "goal_b".into(),
+                    member: Some(AuthoredMember {
+                        family_id: 392,
+                        form_id: 612,
+                    }),
+                    actions: vec![AuthoredAction::Skill { skill_ref: 7090370 }],
+                    note: None,
+                },
+            ],
+        };
+        let card = TeamCardFile {
+            id: authored.id.clone(),
+            name: authored.name.clone(),
+            fingerprint: authored.fingerprint.clone(),
+            member_forms: HashMap::new(),
+            gamescript: TeamCardJson {
+                schema: Some("team_gamescript/v1".into()),
+                vocab_version: Some(authored.vocab_version.clone()),
+                steps: authored
+                    .steps
+                    .iter()
+                    .map(|s| TeamCardStep {
+                        goal: s.goal.clone(),
+                        member: s.member.map(|m| TeamCardMember {
+                            family_id: m.family_id,
+                            form_id: Some(m.form_id),
+                        }),
+                        actions: s.actions.clone(),
+                        note: s.note.clone(),
+                    })
+                    .collect(),
+            },
+        };
+        let conv = skeleton_from_team_card(&card, &vocab).expect("队卡应适配成功");
+        assert!(
+            conv.warnings.is_empty(),
+            "authored 形态回环不应有 warning: {:?}",
+            conv.warnings
+        );
+        // 逐项结构相等（Debug 形态含 goal/member/actions/note 全字段）。
+        assert_eq!(
+            format!("{:?}", conv.skeleton.steps),
+            format!("{:?}", authored.steps),
+            "steps 应与 authored 逐项相等"
+        );
+        assert_eq!(conv.skeleton.provenance, "team_card");
+        assert_eq!(conv.skeleton.vocab_version, authored.vocab_version);
+        assert_eq!(conv.skeleton.id, authored.id);
+        assert_eq!(conv.skeleton.name, authored.name);
+        assert_eq!(conv.skeleton.fingerprint, authored.fingerprint);
+    }
+
+    /// goal 归一：中文名 → id；自由文本保留原文 + goal_unresolved；多 id 歧义不猜。
+    #[test]
+    fn team_card_goal_name_and_free_text() {
+        let mut vocab = seed_vocab();
+        let named = vocab
+            .goals
+            .iter()
+            .find(|g| g.id == "goal_b")
+            .expect("goal_b 在测试词表中")
+            .clone();
+        let card = team_card(
+            vec![
+                card_step(&named.name, None, vec![]),
+                card_step("开局随便打打", None, vec![]),
+            ],
+            HashMap::new(),
+        );
+        let conv = skeleton_from_team_card(&card, &vocab).expect("适配成功");
+        assert_eq!(conv.skeleton.steps[0].goal, named.id, "中文名应归一为 id");
+        assert_eq!(conv.skeleton.steps[1].goal, "开局随便打打", "自由文本保留原文");
+        assert!(
+            conv.warnings
+                .iter()
+                .any(|w| w == "goal_unresolved:开局随便打打"),
+            "自由文本应登记 goal_unresolved: {:?}",
+            conv.warnings
+        );
+
+        // 同一 name 挂两个 id = 歧义 → 保留原文 + goal_name_ambiguous（不猜）。
+        vocab.goals.push(GoalEntry {
+            id: "shadow_dup".into(),
+            name: named.name.clone(),
+            predicate: json!({"complete": {"all_of": []}, "fail": {"any_of": []}}),
+            phi: None,
+        });
+        let conv = skeleton_from_team_card(&card, &vocab).expect("适配成功");
+        assert_eq!(conv.skeleton.steps[0].goal, named.name, "歧义时保留原文");
+        assert!(
+            conv.warnings
+                .iter()
+                .any(|w| w == &format!("goal_name_ambiguous:{}", named.name)),
+            "歧义应登记 goal_name_ambiguous: {:?}",
+            conv.warnings
+        );
+    }
+
+    /// member.form_id 缺省：member_forms 命中补出；不命中 → None + warning（保留步）；
+    /// 显式 form_id 优先于解析表。
+    #[test]
+    fn team_card_member_form_fallback() {
+        let vocab = seed_vocab();
+        let member =
+            |family_id: i64, form_id: Option<i64>| Some(TeamCardMember { family_id, form_id });
+        let card = team_card(
+            vec![
+                card_step("setup_weather", member(144, None), vec![]),
+                card_step("setup_weather", member(999, None), vec![]),
+                card_step("sweep", member(392, Some(612)), vec![]),
+            ],
+            HashMap::from([(144i64, 285i64), (392, 999)]),
+        );
+        let conv = skeleton_from_team_card(&card, &vocab).expect("适配成功");
+        assert_eq!(
+            conv.skeleton.steps[0].member,
+            Some(AuthoredMember {
+                family_id: 144,
+                form_id: 285
+            }),
+            "family_id 应经 member_forms 补出 form_id"
+        );
+        assert_eq!(
+            conv.skeleton.steps[1].member, None,
+            "查不到 form_id → member None（保留该步）"
+        );
+        assert!(
+            conv.warnings
+                .iter()
+                .any(|w| w == "member_form_missing:1:999"),
+            "缺 form_id 应登记 member_form_missing: {:?}",
+            conv.warnings
+        );
+        assert_eq!(
+            conv.skeleton.steps[2].member,
+            Some(AuthoredMember {
+                family_id: 392,
+                form_id: 612
+            }),
+            "显式 form_id 优先于解析表"
+        );
+    }
 }
+
