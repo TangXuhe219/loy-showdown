@@ -6191,5 +6191,7 @@
   "team_edit_gamescript_action_not_carried": "This skill is not on the team",
   "team_edit_gamescript_action_unresolved": "unrecognized",
   "team_edit_gamescript_action_unresolved_hint": "No matching skill or resonance magic; remove it or use the exact name",
-  "team_edit_gamescript_skill_pick_empty": "No skills configured on this team yet; add skills in the pet setup first"
+  "team_edit_gamescript_skill_pick_empty": "No skills configured on this team yet; add skills in the pet setup first",
+  "team_edit_gamescript_gen_profile_loading": "Loading model profile…",
+  "team_edit_gamescript_gen_profile_error": "Failed to load model profiles (network or service unavailable). Please try again."
 }

@@ -341,6 +341,12 @@ function nextId(): string {
 /** 当前在途请求的中止句柄（超时 / 用户停止共用；非 state，避免渲染耦合） */
 let activeController: AbortController | null = null;
 
+/**
+ * 档案拉取的并发去重（非 state）：多个入口（App 启动预载 / 页面 lazy 补拉 / 点击重试）
+ * 可能同时触发，只发一次请求，全部 await 同一个 Promise。
+ */
+let profilesInFlight: Promise<void> | null = null;
+
 // ── Store ──
 
 export interface AiAssistantState {
@@ -353,6 +359,15 @@ export interface AiAssistantState {
   profilesLoading: boolean;
   /** 档案列表拉取失败（E-33 错误态；读取类不抛，故由容器落标记供模型管理页展示） */
   profilesError: boolean;
+  /**
+   * 是否**成功拉取过**档案列表（空列表也算已加载）。
+   *
+   * 2026-12-13 用户反馈：「为什么总要到设置点开模型配置加载出来，其他地方才能用模型？」
+   * 旧实现只有模型管理页 / AI 助手页在 mount 时拉档案，其他功能（剧本卡智能重排等）
+   * 只读 `selectActiveProfile` ⇒ 不先访问设置页就永远拿不到 profile（误报「未配置档案」）。
+   * 本标记让消费方能区分「未加载」（自动补拉 / 显示加载中）与「确实没有档案」（引导配置）。
+   */
+  profilesLoaded: boolean;
   /**
    * 当前会话应使用的档案 id（E-27「切换模型」的落点）。
    * 解析链（镜像服务端 `resolve_bind_profile`）：会话绑定 → 全局默认 → `null`（仅引导配置）。
@@ -390,6 +405,8 @@ export interface AiAssistantState {
 
   /** 拉全部档案；当前档案失效（被删 / 首次加载）时回落全局默认 */
   loadProfiles: () => Promise<void>;
+  /** 退出登录 / 切换账号时清空档案缓存（避免跨账号残留与误用旧 activeProfileId） */
+  resetProfiles: () => void;
   /** 释放存量旧配置草稿（E-32：导入为档案成功后调用，清掉内存中最后一份明文 Key） */
   clearLegacyDraft: () => void;
   /** 切换当前会话使用的模型（E-27）；会话已落库时同步换绑（服务端不刷新 `updated_at`） */
@@ -509,6 +526,7 @@ export const useAiAssistantStore = create<AiAssistantState>((set, get) => {
     profiles: [],
     profilesLoading: false,
     profilesError: false,
+    profilesLoaded: false,
     activeProfileId: null,
 
     legacyDraft,
@@ -530,22 +548,32 @@ export const useAiAssistantStore = create<AiAssistantState>((set, get) => {
       patchPrefs({ historyLimit: Math.min(Math.max(Math.trunc(limit), 0), AI_HISTORY_LIMIT_MAX) }),
 
     loadProfiles: async () => {
-      set({ profilesLoading: true, profilesError: false });
-      try {
-        const profiles = await listAiProfiles();
-        set({ profiles, profilesLoading: false });
-        // 当前档案已不存在（被删 / 首次加载）→ 回落全局默认
-        const cur = get().activeProfileId;
-        if (!cur || !profiles.some((p) => p.id === cur)) {
-          set({ activeProfileId: firstProfileId() });
+      // 并发去重：启动预载 / 页面补拉 / 点击重试同时到达时只发一次（2026-12-13 全局预载批）。
+      if (profilesInFlight) return profilesInFlight;
+      profilesInFlight = (async () => {
+        set({ profilesLoading: true, profilesError: false });
+        try {
+          const profiles = await listAiProfiles();
+          set({ profiles, profilesLoading: false, profilesLoaded: true });
+          // 当前档案已不存在（被删 / 首次加载）→ 回落全局默认
+          const cur = get().activeProfileId;
+          if (!cur || !profiles.some((p) => p.id === cur)) {
+            set({ activeProfileId: firstProfileId() });
+          }
+        } catch (e) {
+          set({ profilesLoading: false, profilesError: true });
+          console.warn('ai: 模型档案加载失败', e);
         }
-      } catch (e) {
-        set({ profilesLoading: false, profilesError: true });
-        console.warn('ai: 模型档案加载失败', e);
-      }
+      })().finally(() => {
+        profilesInFlight = null;
+      });
+      return profilesInFlight;
     },
 
     clearLegacyDraft: () => set({ legacyDraft: null }),
+
+    resetProfiles: () =>
+      set({ profiles: [], profilesLoaded: false, profilesLoading: false, profilesError: false, activeProfileId: null }),
 
     selectProfile: async (profileId) => {
       if (get().streaming) return;

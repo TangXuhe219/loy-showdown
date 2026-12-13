@@ -23,6 +23,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { borderRadius, colors, spacing, typography } from '@loyshowdown/shared-ui';
 import { selectActiveProfile, useAiAssistantStore } from '../../stores/aiAssistantStore';
+import { getAccessToken } from '../../stores/authStore';
 import { AiAssistantHttpError, askAssistant } from '../../api/aiAssistant';
 import { loadPetCatalog, petAvatarUrlBySlot, type PetFamily } from '../../data/petCatalog';
 import { seedDataSource, type ResonanceMagicData } from '../../data/seedDataSource';
@@ -87,9 +88,13 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
   const [skills, setSkills] = useState<Array<{ ref: number; name: string }> | null>(null);
   const [magics, setMagics] = useState<ResonanceMagicData[]>([]);
   const [error, setError] = useState<string[] | null>(null);
-  // ── ADR-471 S2：智能重排描述（两段式，用户 2026-12-13 定义流程）──
-  // 一段=实体分析+指认面板（模糊精灵列候选）；确认后本地改写+落卡（单次 LLM 调用）。
-  const profile = useAiAssistantStore(selectActiveProfile);
+  // ── ADR-471 S2：智能重排描述（单调用：实体分析+指认面板 → 本地落卡）──
+  // 档案（BYOK）不要求先访问设置页：App 启动已全局预载，本组件再挂载兜底一次
+  // （2026-12-13 用户反馈「总要到设置点开模型配置加载出来，其他地方才能用模型」）。
+  const profilesLoaded = useAiAssistantStore((s) => s.profilesLoaded);
+  const profilesLoading = useAiAssistantStore((s) => s.profilesLoading);
+  const profilesError = useAiAssistantStore((s) => s.profilesError);
+  const loadProfiles = useAiAssistantStore((s) => s.loadProfiles);
   const [generating, setGenerating] = useState(false);
   const [genHint, setGenHint] = useState<string | null>(null);
   const [phase, setPhase] = useState<'idle' | 'entities' | 'generating'>('idle');
@@ -113,6 +118,13 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
     // 共鸣魔法种子清单（7 条）：动作分类与图标的数据面（ADR-475 D2）
     void seedDataSource.loadResonanceMagics().then((r) => setMagics(r.resonance_magics));
   }, []);
+
+  // 档案兜底补拉：未加载且未在途、未失败、且已有登录 token 时拉一次（store 内并发去重）。
+  // 未登录不拉（避免 401 噪声）；登录后由 App 的全局预载负责。profilesError 不自动重试，
+  // 用户点「智能重排描述」会强制重试一次。
+  useEffect(() => {
+    if (!profilesLoaded && !profilesLoading && !profilesError && getAccessToken()) void loadProfiles();
+  }, [profilesLoaded, profilesLoading, profilesError, loadProfiles]);
 
   /** 队伍实际携带的技能 ref 集合（**真实集合**，不回落全量——用于同名双 id 优先与「未携带」标记）。 */
   const carriedSkillRefs = useMemo(() => {
@@ -227,7 +239,10 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
     /** 队伍上下文块（成员/携带技能/共鸣魔法清单——LLM 只做选择，不做命名）。 */
     teamBlocks: Array<{ title: string; body: string }> = [],
   ): Promise<{ raw: string; truncated: boolean }> => {
-    if (!profile) throw new Error(t('team_edit_gamescript_gen_no_profile'));
+    // 档案在**调用时**解析（不再读渲染期快照）：用户刚登录/刚补拉完也能立即用，
+    // 避免「点开设置页加载前 profile 恒 null」的时序卡死（2026-12-13 用户反馈）。
+    const p = selectActiveProfile(useAiAssistantStore.getState());
+    if (!p) throw new Error(t('team_edit_gamescript_gen_no_profile'));
     // 文案本体走 context 块（服务端 question 上限 1000 字符=413 闸；context 60K / ≤8 块）。
     const { text: clamped, truncated } = clampDescription(descriptionBody);
     const blocks = [{ title: '对局解说文案', body: clamped }, ...teamBlocks]
@@ -238,7 +253,7 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
       let raw = '';
       await askAssistant(
         {
-          modelProfileId: profile.id,
+          modelProfileId: p.id,
           question,
           style: 'fact',
           ephemeral: true,
@@ -297,9 +312,19 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
       setGenHint(t('team_edit_gamescript_gen_no_desc'));
       return;
     }
-    if (!profile) {
-      setGenHint(t('team_edit_gamescript_gen_no_profile'));
-      return;
+    // 档案兜底（2026-12-13）：未加载 / 上次失败 → 现场补拉一次，不再要求用户先去设置页。
+    let profileNow = selectActiveProfile(useAiAssistantStore.getState());
+    if (!profileNow) {
+      setGenHint(t('team_edit_gamescript_gen_profile_loading'));
+      await loadProfiles();
+      profileNow = selectActiveProfile(useAiAssistantStore.getState());
+      if (!profileNow) {
+        const st = useAiAssistantStore.getState();
+        setGenHint(
+          t(st.profilesError ? 'team_edit_gamescript_gen_profile_error' : 'team_edit_gamescript_gen_no_profile'),
+        );
+        return;
+      }
     }
     setGenHint(null);
     setGenerating(true);

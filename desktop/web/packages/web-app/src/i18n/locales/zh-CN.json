@@ -6191,5 +6191,7 @@
   "team_edit_gamescript_action_not_carried": "队伍未携带该技能",
   "team_edit_gamescript_action_unresolved": "未识别",
   "team_edit_gamescript_action_unresolved_hint": "没匹配到技能或共鸣魔法；请删除，或改成正式名",
-  "team_edit_gamescript_skill_pick_empty": "队伍还没配置技能；先到精灵配置里选技能"
+  "team_edit_gamescript_skill_pick_empty": "队伍还没配置技能；先到精灵配置里选技能",
+  "team_edit_gamescript_gen_profile_loading": "正在加载模型档案…",
+  "team_edit_gamescript_gen_profile_error": "模型档案加载失败（网络或服务不可用），请稍后重试"
 }
