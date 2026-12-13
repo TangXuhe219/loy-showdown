@@ -215,6 +215,10 @@ mod run {
 
         // ── 骨架来源：authored 库（其余臂）或队卡适配（teamcard 臂）──
         let teamcard_arm = args.arm == "teamcard";
+        if teamcard_arm {
+            // 复核 W1：--authored 在 teamcard 下不生效，显式提示而非静默忽略。
+            eprintln!("[teamcard] 注：--authored 在 teamcard 臂下不生效（骨架来源 = --team-card）");
+        }
         let (skeleton, card_warnings) = if teamcard_arm {
             let card_path = team_card_path
                 .as_ref()

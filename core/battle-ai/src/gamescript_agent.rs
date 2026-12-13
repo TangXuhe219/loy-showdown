@@ -1291,5 +1291,24 @@ mod tests {
             "显式 form_id 优先于解析表"
         );
     }
+
+    /// schema / vocab_version 硬校验（复核 W2）：不匹配即 Err，不做降级。
+    #[test]
+    fn team_card_schema_and_vocab_guard() {
+        let vocab = seed_vocab();
+        let mut card = team_card(vec![], HashMap::new());
+        card.gamescript.schema = Some("team_gamescript/v0".into());
+        let err = skeleton_from_team_card(&card, &vocab)
+            .err()
+            .expect("schema 不符应报错");
+        assert!(err.contains("team_gamescript/v1"), "err={err}");
+
+        card.gamescript.schema = Some("team_gamescript/v1".into());
+        card.gamescript.vocab_version = Some("other-version".into());
+        let err = skeleton_from_team_card(&card, &vocab)
+            .err()
+            .expect("vocab_version 不符应报错");
+        assert!(err.contains("vocab_version"), "err={err}");
+    }
 }
 
