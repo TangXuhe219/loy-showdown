@@ -90,6 +90,12 @@ export interface OverlayAdvice {
     | 'state_incomplete'
     | 'decision_point_mismatch'
     /**
+     * ★ issue #187 裁定 (b)：同一决策点（身份层一致）但**推荐动作已不在当前合法集**
+     * （能量被修订拉低 ⇒ 技能非法；或引擎侧技能面更新）——身份层判「同一决策点」，
+     * 合法性单独判，与 mismatch 分开记因。
+     */
+    | 'best_action_illegal'
+    /**
      * ★ ADR-450 D4：建议或合法动作集**缺决策点坐标**（不可比）——旧建议同样停发，
      * 与 mismatch 同档但原因不同（不是「已推进」，而是「无法校验」）。
      */
@@ -105,6 +111,13 @@ export interface OverlayAdvice {
    */
   decisionTurn: number | null;
   decisionFingerprint: string | null;
+  /**
+   * 身份层坐标（issue #187 / ADR-474 §6.2）：= `my_recommendation.identity_fingerprint`
+   * （谁在场/谁活着/谁阵亡；hp/energy/冷却校正不改它），旧引擎产物回落 `state_fingerprint`。
+   * LLM 管线等「跨决策点生命周期」消费方用本字段判 superseded——修订层变化不再中止在飞
+   * 请求。镜像层的 staleness 审计继续用 `decisionFingerprint`（全对全比对，语义正确）。
+   */
+  decisionIdentityFingerprint: string | null;
   /** ADR-460 D1.5/D7：产出本建议时的决策点事件序号（镜像层装配 DTO 时写入；缺省 = 未知）。 */
   decisionSeq?: number;
   /** 敌方动作预测拼接文本（Top 预测按概率降序，"XX 40% / YY 25%"）。 */
@@ -160,6 +173,7 @@ export function emptyAdvice(degraded = false): OverlayAdvice {
     unavailableReason: null,
     decisionTurn: null,
     decisionFingerprint: null,
+    decisionIdentityFingerprint: null,
     enemyPrediction: '',
     tendency: '',
     risk: '',
@@ -209,6 +223,12 @@ export function mapSessionAdviceJson(raw: string | null | undefined): OverlayAdv
   out.decisionTurn = typeof my.turn === 'number' ? my.turn : null;
   out.decisionFingerprint =
     typeof my.state_fingerprint === 'string' ? my.state_fingerprint : null;
+  // issue #187：身份层坐标——旧引擎产物无 identity_fingerprint 键 ⇒ 回落全指纹（回落态 =
+  // 原行为）。LLM 管线判 superseded 用本字段，hp/energy 校正不再中止在飞请求。
+  out.decisionIdentityFingerprint =
+    typeof my.identity_fingerprint === 'string'
+      ? my.identity_fingerprint
+      : out.decisionFingerprint;
   out.bestAction = asString(my.best_action);
   // ADR-460 D4：以下均为 Rust 判定结果的映射，TS 不自判（可展示性 / 平局 / 样本充分性）。
   out.bestActionLabel = asString(my.best_action_label);

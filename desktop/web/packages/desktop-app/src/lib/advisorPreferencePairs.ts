@@ -41,7 +41,13 @@ export interface PreferencePairRow {
   session: string;
   seq: number;
   turn: number | null;
+  /** 决策点身份层指纹（issue #187 后层义 = 身份层；离线按全指纹对齐决策样本用 `state_fp`）。 */
   fp: string | null;
+  /**
+   * 全状态指纹（修订层参考值；issue #187 双键）。Rust 校验器只查必填键、不拒额外键 ⇒
+   * 本键直接落盘无需动 Rust 契约；旧行无此键 = 旧层义（当时 fp 即全指纹）。
+   */
+  state_fp?: string | null;
   mode: AdvisorMode;
   engine_pick: string;
   llm_pick: string | null;
@@ -58,6 +64,8 @@ export interface PreferencePairInput {
   seq: number;
   turn: number | null;
   fp: string | null;
+  /** 全状态指纹（修订层参考；issue #187 双键的 state_fp 侧）。 */
+  stateFp: string | null;
   mode: AdvisorMode;
   enginePick: string | null;
   /** `enginePick` 是否 action_id 词法；false ⇒ `agree_engine=null`。 */
@@ -180,6 +188,7 @@ export function buildPreferencePairRowFromUserActual(
     seq: input.seq,
     turn: input.turn,
     fp: input.fp,
+    ...(input.stateFp != null ? { state_fp: input.stateFp } : {}),
     mode: input.mode,
     engine_pick: enginePick,
     llm_pick: llmPick,

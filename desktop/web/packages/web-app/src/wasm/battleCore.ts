@@ -1506,15 +1506,25 @@ export function battleDecisionCapture(sideIdx: number): DecisionCaptureView | nu
  * `turn/state_fingerprint` 为 null = 无会话或旧裸数组（兼容期）。消费端必须与
  * 军师建议的 `my_recommendation.turn/state_fingerprint` 比对；不一致 = 两者不是
  * 同一决策点，**丢弃建议**（装配处见 `assistantBattleMirror`）。
+ *
+ * `identity_fingerprint`（issue #187 / ADR-474 §6.2）= 身份层指纹（谁在场/谁活着/谁阵亡；
+ * hp/energy/冷却属修订层不改本值）。决策点身份与建议新鲜度优先用它比对——hp/energy 校正
+ * 不再顶掉决策点。旧 wasm 未透出时为 null，消费方回落 `state_fingerprint`。
  */
 export interface LegalActionsEnvelope {
   turn: number | null;
   state_fingerprint: string | null;
+  identity_fingerprint: string | null;
   actions: LegalActionView[];
 }
 
 export function battleLegalActionsEnvelope(sideIdx: number): LegalActionsEnvelope {
-  const empty: LegalActionsEnvelope = { turn: null, state_fingerprint: null, actions: [] };
+  const empty: LegalActionsEnvelope = {
+    turn: null,
+    state_fingerprint: null,
+    identity_fingerprint: null,
+    actions: [],
+  };
   try {
     const fn = (requireWasm() as unknown as {
       battle_legal_actions_json?: (sideIdx: number) => string;
@@ -1531,12 +1541,19 @@ export function battleLegalActionsEnvelope(sideIdx: number): LegalActionsEnvelop
         turn: typeof obj.turn === 'number' ? obj.turn : null,
         state_fingerprint:
           typeof obj.state_fingerprint === 'string' ? obj.state_fingerprint : null,
+        identity_fingerprint:
+          typeof obj.identity_fingerprint === 'string' ? obj.identity_fingerprint : null,
         actions,
       };
     }
     // 兼容期：旧裸数组（未升级的 wasm 产物）——坐标留空，不伪造
     if (Array.isArray(parsed)) {
-      return { turn: null, state_fingerprint: null, actions: parsed as LegalActionView[] };
+      return {
+        turn: null,
+        state_fingerprint: null,
+        identity_fingerprint: null,
+        actions: parsed as LegalActionView[],
+      };
     }
     return empty;
   } catch {

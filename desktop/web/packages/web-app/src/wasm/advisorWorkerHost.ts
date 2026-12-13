@@ -122,9 +122,12 @@ export function latestWorkerAdvice(): { adviceJson: string; jobKey: number } | n
 }
 
 /**
- * **新鲜的** worker 装配读数：载荷内嵌的 `my_recommendation.state_fingerprint`（Worker
- * 侧装配从快照状态现算）与当前决策点指纹一致才返回，否则 null——决策点已翻页而 Worker
- * 首个装配未到时，消费方回落 `sessionAdvice()`（推演中载荷）而不是用过期数字。
+ * **新鲜的** worker 装配读数：载荷内嵌的 `my_recommendation.identity_fingerprint`
+ * （Worker 侧装配从快照状态现算；issue #187 身份层——谁在场/谁活着/谁阵亡）与当前决策点
+ * 指纹一致才返回，否则 null——决策点已翻页而 Worker 首个装配未到时，消费方回落
+ * `sessionAdvice()`（推演中载荷）而不是用过期数字。旧 wasm 载荷无身份层键 ⇒ 回落
+ * `state_fingerprint`（= 原行为，两侧回落口径一致）。比对取身份层：hp/energy/冷却的修订
+ * 层漂移不再把 worker 装配误判过期（2026-12-13 实机 18 job 全空的同因位）。
  * `currentFp == null`（无决策点上下文）同样返回 null：ADR-298 D4-1 契约是「不一致 =
  * 丢弃」，没有 null 豁免（复核 #84 [low]：原实现 null 盲放旧装配，envelope 吞错 /
  * 决策点关闭都会喂 null 进来，是新鲜度判的旁路）。
@@ -133,9 +136,12 @@ export function freshWorkerAdvice(currentFp: string | null): string | null {
   if (!latestAdvice || currentFp == null) return null;
   try {
     const parsed = JSON.parse(latestAdvice.adviceJson) as {
-      my_recommendation?: { state_fingerprint?: string | null };
+      my_recommendation?: { identity_fingerprint?: string | null; state_fingerprint?: string | null };
     };
-    const fp = parsed.my_recommendation?.state_fingerprint ?? null;
+    const fp =
+      parsed.my_recommendation?.identity_fingerprint ??
+      parsed.my_recommendation?.state_fingerprint ??
+      null;
     return fp === currentFp ? latestAdvice.adviceJson : null;
   } catch {
     return null;
