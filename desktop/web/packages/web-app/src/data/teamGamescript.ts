@@ -194,31 +194,82 @@ export function normalizeActionJoins(actions: GamescriptActionJson[]): Gamescrip
   const out: GamescriptActionJson[] = [];
   for (let i = 0; i < actions.length; i++) {
     const a = actions[i];
-    const join = a.join;
-    if (i === 0 || join === undefined || join === 'seq') {
-      groupRelation = 'seq';
-      if (join !== undefined) {
-        const rest: GamescriptActionJson = { ...a };
-        delete rest.join;
-        out.push(rest);
-      } else {
-        out.push(a);
-      }
-      continue;
-    }
-    if (groupRelation === 'seq') {
-      groupRelation = join;
-      out.push(a);
-    } else if (groupRelation === join) {
-      out.push(a);
-    } else {
+    const rawJoin = a.join as unknown;
+    // 非法 join 值（云端脏数据/手改）直接剥离为 seq，不留到写门里变成不可见的拒收源（复核 W4）。
+    const validJoin = rawJoin === 'seq' || rawJoin === 'or' || rawJoin === 'all';
+    const join: GamescriptActionJoin = rawJoin === 'or' || rawJoin === 'all' ? rawJoin : 'seq';
+    const stripJoin = (): GamescriptActionJson => {
       const rest: GamescriptActionJson = { ...a };
       delete rest.join;
-      out.push(rest);
+      return rest;
+    };
+    if (i === 0 || join === 'seq' || !validJoin) {
+      groupRelation = 'seq';
+      out.push(rawJoin !== undefined ? stripJoin() : a);
+      continue;
+    }
+    if (groupRelation === 'seq' || groupRelation === join) {
+      if (groupRelation === 'seq') groupRelation = join;
+      out.push(a);
+    } else {
+      out.push(stripJoin());
       groupRelation = 'seq';
     }
   }
   return out;
+}
+
+/**
+ * 修改第 index 个动作与上一个动作的关系（编辑器连接钮），并保持关系组语义连贯（复核 W3）：
+ * - `nextJoin === 'seq'`：仅移除该动作 join（原非 seq 组在此拆分：前缀保留原组，后半从本动作起重新成组）；
+ * - 其他关系：若该动作属于一个多动作关系组（含后续沿用同关系的动作），把整组关系切换为 `nextJoin`
+ *   （而不是只改本动作导致后续动作的 join 冲突被 normalize 静默删掉）；
+ * - 单动作组：直接设置 join（与前一个单动作组成关系组），再经 normalize 兜底。
+ */
+export function changeGamescriptActionJoin(
+  actions: readonly GamescriptActionJson[],
+  index: number,
+  nextJoin: GamescriptActionJoin,
+): GamescriptActionJson[] {
+  const list = actions.map((a) => ({ ...a }));
+  if (index <= 0 || index >= list.length) return normalizeActionJoins(list);
+  // 计算关系组区间（与 groupGamescriptActions 同口径，但保留下标）。
+  const ranges: Array<{ start: number; end: number; relation: GamescriptActionJoin }> = [];
+  let curStart = 0;
+  let curRel: GamescriptActionJoin = 'seq';
+  for (let k = 1; k < list.length; k++) {
+    const raw = list[k].join as unknown;
+    const j: GamescriptActionJoin = raw === 'or' || raw === 'all' ? raw : 'seq';
+    if (j === 'seq' || (raw !== undefined && raw !== 'seq' && raw !== 'or' && raw !== 'all')) {
+      ranges.push({ start: curStart, end: k - 1, relation: curRel });
+      curStart = k;
+      curRel = 'seq';
+    } else if (curRel === 'seq' && k - 1 === curStart) {
+      curRel = j;
+    } else if (curRel === j) {
+      // 继续同组
+    } else {
+      ranges.push({ start: curStart, end: k - 1, relation: curRel });
+      curStart = k;
+      curRel = 'seq';
+    }
+  }
+  ranges.push({ start: curStart, end: list.length - 1, relation: curRel });
+  const range = ranges.find((r) => index >= r.start && index <= r.end) ?? { start: index, end: index, relation: 'seq' };
+  const groupSize = range.end - range.start + 1;
+  if (nextJoin === 'seq') {
+    delete list[index].join;
+    return normalizeActionJoins(list);
+  }
+  if (groupSize > 1 && range.relation !== 'seq') {
+    // 整组切换关系（组首动作保持 seq join）
+    for (let k = range.start + 1; k <= range.end; k++) {
+      list[k] = { ...list[k], join: nextJoin };
+    }
+    return normalizeActionJoins(list);
+  }
+  list[index] = { ...list[index], join: nextJoin };
+  return normalizeActionJoins(list);
 }
 
 /**
@@ -626,14 +677,14 @@ export function parseTeamGamescript(
   if (o.schema !== GAMESCRIPT_SCHEMA || !Array.isArray(o.steps)) {
     return { status: 'invalid_structure', raw, vocabVersion: vocab?.version ?? null, steps: [] };
   }
+  // 单步畸形：契约读取态口径 = 整份 invalid_structure（不渲染），不猜不救。
+  // 必须先整体校验——旧实现把 steps.length=0 写在 forEach 回调里，后续合法步会继续 push 成 ok，
+  // 导致畸形步被静默丢弃且状态误报（2026-12-14 独立复核 E1）。
+  if (o.steps.some((s) => typeof s !== 'object' || s === null || Array.isArray(s))) {
+    return { status: 'invalid_structure', raw, vocabVersion: vocab?.version ?? null, steps: [] };
+  }
   const steps: ParsedGamescriptStep[] = [];
-  o.steps.forEach((s, index) => {
-    if (typeof s !== 'object' || s === null) {
-      // 单步畸形：契约读取态口径 = 整份 invalid_structure（不渲染），不猜不救。
-      steps.length = 0;
-      return;
-    }
-    const st = s as Record<string, unknown>;
+  (o.steps as Array<Record<string, unknown>>).forEach((st, index) => {
     const issues: GamescriptIssue[] = [];
     const goal = typeof st.goal === 'string' ? st.goal : '';
     // 读门归一：goal 允许存 id 或词表中文名（v1.1 自由输入；编辑器存中文名）→ 统一得规范 id。

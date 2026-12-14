@@ -471,8 +471,9 @@ export function buildStructuredDescription(input: {
       if (route.note && route.note.trim() !== '') pieces.push(`要点：${route.note.trim()}`);
       if (pieces.length > 0) lines.push(`   ${relLabel}：${pieces.join('；')}`);
     }
+    // 旧 v1.2 alts 契约语义恒为「或者」（§1 字段表），不随 routeRelation 改写。
     for (const alt of step.alts ?? []) {
-      if (alt.trim() !== '') lines.push(`   ${relLabel}：${alt.trim()}`);
+      if (alt.trim() !== '') lines.push(`   或者：${alt.trim()}`);
     }
   });
   return lines.join('\n');

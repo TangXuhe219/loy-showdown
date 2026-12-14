@@ -559,6 +559,8 @@ export default function PlazaLineupDetailPage() {
   const [revIdx, setRevIdx] = useState<SnapshotReverseIndex | null>(null);
   // 共鸣魔法展示名 → item_id（6.4 完整阵容码携带魔法，对齐 Flutter exportLineupCodeFromSharedLineup）
   const [magicIdMap, setMagicIdMap] = useState<Map<string, number>>(new Map());
+  // 图鉴/技能目录加载已结算（成功或失败都算结算）：剧本卡只读视图等它再渲染，避免瞬态误标未识别。
+  const [catalogSettled, setCatalogSettled] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -593,6 +595,7 @@ export default function PlazaLineupDetailPage() {
       } catch {
         // 本地图鉴/克制表缺失：分析/分享/编辑重建整板跳过（对齐 Flutter members.isEmpty 语义），不阻塞详情
       }
+      if (!cancelled) setCatalogSettled(true);
       // 共鸣魔法名 → item_id（独立兜底加载，失败不影响图鉴反查）
       try {
         const magics = await seedDataSource.loadResonanceMagics();
@@ -1371,7 +1374,13 @@ export default function PlazaLineupDetailPage() {
       {/* 打法步骤（ADR-464 S2 / ADR-482 S3 广场只读渲染）：无剧本/结构非法 = 不渲染；
           goal 复用标签 chip 令牌族；成员头像形态级；降级标记显式展示（L1-019）。 */}
       {snapshot.game_script != null && (
-        <GamescriptView raw={snapshot.game_script} members={gamescriptMembers} skills={skills} t={t} />
+        <GamescriptView
+          raw={snapshot.game_script}
+          members={gamescriptMembers}
+          skills={skills}
+          skillsReady={catalogSettled}
+          t={t}
+        />
       )}
 
       {/* 精灵成员：compact（小屏，对齐 Android）= chips 点击展开单个配置面板；

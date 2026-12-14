@@ -399,3 +399,22 @@ test('结构化描述 v3：动作关系（或者/并列）与步骤并列做法�
     ].join('\n'),
   );
 });
+
+test('结构化描述 v3：旧 alts 语义恒为「或者」，不随 routeRelation=all 错标并列', () => {
+  const text = buildStructuredDescription({
+    teamMemberNames: [],
+    steps: [
+      {
+        goal: 'x',
+        member: null,
+        actions: [],
+        routeRelation: 'all',
+        alts: ['旧做法'],
+        note: null,
+      },
+    ],
+    memberNameOf: () => null,
+    actionLabelOf: () => '',
+  });
+  assert.equal(text, ['【打法】', '1. x', '   或者：旧做法'].join('\n'));
+});

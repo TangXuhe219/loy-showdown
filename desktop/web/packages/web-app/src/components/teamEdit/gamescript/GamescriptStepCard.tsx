@@ -174,10 +174,13 @@ export function GamescriptStepCard({
   onRemove,
   onMergeNext,
 }: GamescriptStepCardProps) {
-  const structuredRoutes = step.routes ?? [];
-  const legacyAlts = step.alts ?? [];
+  const goalValue = typeof step.goal === 'string' ? step.goal : '';
+  const structuredRoutes = Array.isArray(step.routes) ? step.routes : [];
+  const legacyAlts = Array.isArray(step.alts) ? step.alts : [];
+  const primaryActions = Array.isArray(step.actions) ? step.actions : [];
   const relation: GamescriptRouteRelation = step.routeRelation === 'all' ? 'all' : 'or';
-  const hasExtraRoutes = structuredRoutes.length + legacyAlts.length > 0;
+  // routeRelation 只描述主做法与结构化 routes 的关系；旧 alts 恒为「或者」。
+  const hasStructuredRoutes = structuredRoutes.length > 0;
   const routesFull = structuredRoutes.length >= GAMESCRIPT_MAX_ROUTES;
   const primaryMember = step.member
     ? memberOptions.find(
@@ -230,7 +233,7 @@ export function GamescriptStepCard({
           <input
             data-testid={`gamescript_goal_${index}`}
             list="gamescript_goal_vocab_dl"
-            value={step.goal}
+            value={goalValue}
             onChange={(e) => onGoalChange(e.target.value)}
             placeholder={goalPlaceholder}
             aria-label={t('team_edit_gamescript_goal_label')}
@@ -296,15 +299,15 @@ export function GamescriptStepCard({
               fontFamily: typography.fontFamily,
               fontSize: typography.titleSmall.fontSize,
               fontWeight: 700,
-              color: step.goal.trim() === '' ? colors.textTertiary : colors.text,
+              color: goalValue.trim() === '' ? colors.textTertiary : colors.text,
             }}
           >
-            {step.goal.trim() || t('team_edit_gamescript_step_untitled', { index: index + 1 })}
+            {goalValue.trim() || t('team_edit_gamescript_step_untitled', { index: index + 1 })}
           </span>
           {primaryMember && (
             <GamescriptAvatar url={primaryMember.avatarUrl} name={primaryMember.name} size={22} />
           )}
-          <ActionIconSummary actions={step.actions} skillIndex={skillIndex} magicByName={magicByName} />
+          <ActionIconSummary actions={primaryActions} skillIndex={skillIndex} magicByName={magicByName} />
           {extraCount > 0 && (
             <span
               style={{
@@ -326,7 +329,7 @@ export function GamescriptStepCard({
           {/* 做法区标题 + 关系切换 + 添加做法 */}
           <div style={{ display: 'flex', alignItems: 'center', gap: spacing.sm, flexWrap: 'wrap' }}>
             <span style={sectionLabelStyle}>{t('team_edit_gamescript_routes_title')}</span>
-            {hasExtraRoutes && (
+            {hasStructuredRoutes && (
               <>
                 <span
                   style={{
@@ -384,7 +387,7 @@ export function GamescriptStepCard({
 
           {/* 主做法 */}
           <GamescriptRouteEditor
-            route={{ member: step.member, actions: step.actions, note: step.note }}
+            route={{ member: step.member, actions: primaryActions, note: typeof step.note === 'string' ? step.note : null }}
             isPrimary
             memberOptions={memberOptions}
             skillOptions={skillOptions}
@@ -449,7 +452,7 @@ export function GamescriptStepCard({
                 background: colors.background,
               }}
             >
-              <span style={relationPillStyle}>{relationLabel(relation)}</span>
+              <span style={relationPillStyle}>{t('team_edit_gamescript_relation_or')}</span>
               <span style={{ ...typography.caption, color: colors.text, flex: 1, minWidth: 0 }}>{alt}</span>
               <button
                 type="button"

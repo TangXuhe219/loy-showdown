@@ -47,6 +47,8 @@ export interface GamescriptViewProps {
   raw: unknown;
   members: readonly GamescriptViewMember[];
   skills: readonly SkillEntry[];
+  /** 技能目录是否已加载完毕（false = 先不渲染，避免 skills 为空时把技能瞬态误标未识别，复核 W9）。 */
+  skillsReady?: boolean;
   t: (key: string, options?: Record<string, unknown>) => string;
 }
 
@@ -325,7 +327,9 @@ function StepCard({
       {extraRoutes.map((route, i) => (
         <div key={i} style={{ display: 'flex', flexDirection: 'column', gap: spacing.xs }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: spacing.xs }}>
-            <span style={relationPillStyle}>{relLabel}</span>
+            <span style={relationPillStyle}>
+              {route.legacyText ? t('team_edit_gamescript_relation_or') : relLabel}
+            </span>
           </div>
           {route.legacyText ? (
             <div
@@ -359,7 +363,7 @@ function StepCard({
   );
 }
 
-export function GamescriptView({ raw, members, skills, t }: GamescriptViewProps) {
+export function GamescriptView({ raw, members, skills, skillsReady = true, t }: GamescriptViewProps) {
   const [vocab, setVocab] = useState<GoalVocab | null>(null);
   const [termsReady, setTermsReady] = useState(false);
   const [magics, setMagics] = useState<ResonanceMagicData[]>([]);
@@ -406,7 +410,7 @@ export function GamescriptView({ raw, members, skills, t }: GamescriptViewProps)
     [raw, vocab, skillNameById, members],
   );
 
-  if (!termsReady || parsed.status !== 'ok' || parsed.steps.length === 0) return null;
+  if (!termsReady || !skillsReady || parsed.status !== 'ok' || parsed.steps.length === 0) return null;
   const vocabMissing = parsed.steps.some((s) => s.issues.includes('vocab_missing'));
 
   return (

@@ -17,6 +17,7 @@ import ResonanceMagicIcon from '../ResonanceMagicIcon';
 import { skillIconUrl } from '../../../data/skillCatalog';
 import type { SkillNameIndex } from '../../../data/gamescriptSkillMatch';
 import {
+  changeGamescriptActionJoin,
   nextActionJoinOptions,
   normalizeActionJoins,
   type GamescriptActionJson,
@@ -24,6 +25,7 @@ import {
 } from '../../../data/teamGamescript';
 import { GamescriptActionChip } from './GamescriptActionChip';
 import { GamescriptPopover, addPillStyle, inputBaseStyle } from './GamescriptUi';
+// 保留 normalizeActionJoins 用于添加/删除动作后的合法化
 
 export interface GamescriptActionSequenceProps {
   actions: GamescriptActionJson[];
@@ -118,14 +120,7 @@ export function GamescriptActionSequence({
   };
 
   const changeJoin = (index: number, nextJoin: GamescriptActionJoin) => {
-    const next = actions.map((a, i) => {
-      if (i !== index) return a;
-      const copy: GamescriptActionJson = { ...a };
-      if (nextJoin === 'seq') delete copy.join;
-      else copy.join = nextJoin;
-      return copy;
-    });
-    onChange(normalizeActionJoins(next));
+    onChange(changeGamescriptActionJoin(actions, index, nextJoin));
     setRelMenu(null);
   };
 
@@ -151,7 +146,9 @@ export function GamescriptActionSequence({
       {actions.map((action, i) => {
         const join: GamescriptActionJoin = action.join === 'or' || action.join === 'all' ? action.join : 'seq';
         const showConnector = i > 0;
-        const connectorAllowed = nextActionJoinOptions(actions.slice(0, i));
+        // 已在关系组内的动作：切组关系/拆组都合法（changeGamescriptActionJoin 会整组切换）；仅顺序动作受追加约束。
+        const connectorAllowed: GamescriptActionJoin[] =
+          join !== 'seq' ? ['seq', 'or', 'all'] : nextActionJoinOptions(actions.slice(0, i));
         return (
           <span key={i} style={{ display: 'inline-flex', alignItems: 'center', gap: spacing.xs }}>
             {showConnector && (
