@@ -1,11 +1,12 @@
 /**
- * ADR-475 D3：智能重排·实体指认面板（从 TeamGamescriptCard 抽出，纯渲染）。
+ * ADR-475 D3 / ADR-482：智能重排·实体指认面板（纯渲染，v3 视觉统一）。
  *
  * 每行 = 文案原文写法 + 指认下拉（归一结果/候选/当前选择——`entityChoiceValues` 保证
  * 当前值始终有同值 option，2026-12-13「选完没反应」修复）+「从图鉴搜索…」自由路径。
  */
-import { borderRadius, colors, spacing, typography } from '@loyshowdown/shared-ui';
+import { borderRadius, colors, shadows, spacing, typography } from '@loyshowdown/shared-ui';
 import { entityChoiceValues } from '../../../data/gamescriptExtract';
+import { addPillStyle, inputBaseStyle, subtleButtonStyle } from './GamescriptUi';
 
 export interface GamescriptEntityRow {
   raw: string;
@@ -23,16 +24,6 @@ export interface GamescriptEntityPanelProps {
   onConfirm: () => void;
 }
 
-const selectStyle: React.CSSProperties = {
-  padding: '6px 8px',
-  borderRadius: borderRadius.sm,
-  border: `1px solid ${colors.border}`,
-  background: colors.surface,
-  color: colors.text,
-  fontSize: 13,
-  maxWidth: 260,
-};
-
 export function GamescriptEntityPanel({
   entityList,
   generating,
@@ -45,13 +36,17 @@ export function GamescriptEntityPanel({
     <div
       data-testid="gamescript_entity_panel"
       style={{
-        border: `1px solid ${colors.border}`,
-        borderRadius: borderRadius.md,
-        padding: spacing.sm,
+        background: colors.surface,
+        borderRadius: borderRadius.lg,
+        boxShadow: shadows.sm,
+        padding: spacing.md,
         marginBottom: spacing.sm,
+        display: 'flex',
+        flexDirection: 'column',
+        gap: spacing.sm,
       }}
     >
-      <div style={{ ...typography.caption, fontWeight: 700, color: colors.text, marginBottom: spacing.sm }}>
+      <div style={{ ...typography.caption, fontWeight: 700, color: colors.text }}>
         {t('team_edit_gamescript_entity_title')}
       </div>
       {entityList.map((e, i) => {
@@ -62,15 +57,15 @@ export function GamescriptEntityPanel({
           <div
             key={e.raw}
             data-testid={`gamescript_entity_${i}`}
-            style={{ display: 'flex', alignItems: 'center', gap: spacing.sm, flexWrap: 'wrap', marginBottom: spacing.xs }}
+            style={{ display: 'flex', alignItems: 'center', gap: spacing.sm, flexWrap: 'wrap' }}
           >
-            <span style={{ ...typography.caption, color: colors.text, minWidth: 120 }}>{e.raw}</span>
+            <span style={{ ...typography.caption, color: colors.text, minWidth: 110, fontWeight: 600 }}>{e.raw}</span>
             <select
               data-testid={`gamescript_entity_choice_${i}`}
               value={e.choice}
               onChange={(ev) => onChoiceChange(i, ev.target.value)}
-              style={selectStyle}
               aria-label={t('team_edit_gamescript_entity_label')}
+              style={{ ...inputBaseStyle, width: 'auto', maxWidth: 240, background: colors.background }}
             >
               <option value="">{t('team_edit_gamescript_entity_keep')}</option>
               {choiceValues.map((v) => (
@@ -84,40 +79,27 @@ export function GamescriptEntityPanel({
             </select>
             {/* 候选之外的自由路径：复用图鉴选宠搜索（ADR-129 指认链入口） */}
             <button
+              type="button"
               data-testid={`gamescript_entity_search_${i}`}
               onClick={() => onSearch(i)}
-              style={{
-                padding: '3px 10px',
-                borderRadius: borderRadius.sm,
-                border: `1px solid ${colors.textSecondary}`,
-                color: colors.textSecondary,
-                background: 'transparent',
-                cursor: 'pointer',
-                fontSize: 12,
-              }}
+              style={subtleButtonStyle}
             >
               {t('team_edit_gamescript_entity_search')}
             </button>
           </div>
         );
       })}
-      <button
-        data-testid="gamescript_entity_confirm"
-        disabled={generating}
-        onClick={onConfirm}
-        style={{
-          padding: '3px 10px',
-          borderRadius: borderRadius.sm,
-          border: `1px solid ${colors.primary}`,
-          color: colors.primary,
-          background: 'transparent',
-          cursor: 'pointer',
-          fontSize: 12,
-          marginTop: spacing.sm,
-        }}
-      >
-        {generating ? t('team_edit_gamescript_generating') : t('team_edit_gamescript_entity_confirm')}
-      </button>
+      <div>
+        <button
+          type="button"
+          data-testid="gamescript_entity_confirm"
+          disabled={generating}
+          onClick={onConfirm}
+          style={{ ...addPillStyle, opacity: generating ? 0.5 : 1 }}
+        >
+          {generating ? t('team_edit_gamescript_generating') : t('team_edit_gamescript_entity_confirm')}
+        </button>
+      </div>
     </div>
   );
 }

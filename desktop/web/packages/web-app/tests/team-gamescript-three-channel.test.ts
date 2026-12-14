@@ -23,8 +23,11 @@ import {
   GAMESCRIPT_MAX_BYTES,
   type GamescriptStepJson,
   type TeamGamescriptJson,
+  groupGamescriptActions,
   isLegalSkillRef,
+  nextActionJoinOptions,
   parseTeamGamescript,
+  splitGamescriptActions,
   validateGamescript,
 } from '../src/data/teamGamescript.ts';
 
@@ -268,4 +271,195 @@ test('读门：技能查无 / 旧 id = action_unresolved（其余部分照常渲
   assert.equal(acts[2].unresolved, true);
   assert.equal(acts[2].label, '回血药');
   assert.equal(r.steps[0].note, null);
+});
+
+// ── 5. 契约 v1.3：动作关系 join + 步骤并列做法 routes/routeRelation ──────────
+
+test('动作关系分组：顺序/或者/并列连续组（组间顺序）', () => {
+  const groups = groupGamescriptActions([
+    { type: 'item', ref: 'A' },
+    { type: 'item', ref: 'B', join: 'or' },
+    { type: 'item', ref: 'C', join: 'or' },
+    { type: 'switch_in' },
+    { type: 'item', ref: 'D', join: 'all' },
+  ]);
+  assert.deepEqual(
+    groups.map((g) => [g.relation, g.actions.map((a) => a.ref ?? a.type)]),
+    [
+      ['or', ['A', 'B', 'C']],
+      ['all', ['switch_in', 'D']],
+    ],
+  );
+});
+
+test('追加动作的允许关系集合：关系组内只能沿用同关系或顺序另起组', () => {
+  assert.deepEqual(nextActionJoinOptions([]), ['seq']);
+  assert.deepEqual(
+    nextActionJoinOptions([{ type: 'item', ref: 'A' }]),
+    ['seq', 'or', 'all'],
+    '末尾是单个顺序动作：可与它组成 或者/并列 组',
+  );
+  assert.deepEqual(
+    nextActionJoinOptions([
+      { type: 'item', ref: 'A' },
+      { type: 'item', ref: 'B', join: 'or' },
+    ]),
+    ['seq', 'or'],
+    '末尾在或者组内：只能顺序另起组或继续 或者（不能混入 并列）',
+  );
+  assert.deepEqual(
+    nextActionJoinOptions([
+      { type: 'switch_in' },
+      { type: 'item', ref: 'D', join: 'all' },
+    ]),
+    ['seq', 'all'],
+  );
+});
+
+test('步骤拆分：只能在顺序边界拆，不拆开 或者/并列 组；拆出段首动作 join 归位 seq', () => {
+  const actions = [
+    { type: 'item' as const, ref: 'A' },
+    { type: 'skill' as const, ref: 7160430 },
+    { type: 'skill' as const, ref: 7001120, join: 'or' as const },
+    { type: 'switch_in' as const },
+  ];
+  // 在 index 2（或组中间）拆 → 拒绝
+  assert.equal(splitGamescriptActions(actions, 2), null);
+  // 在 index 1（顺序边界）拆：A | 冬至 或 超维投射 → 换入
+  const at1 = splitGamescriptActions(actions, 1);
+  assert.ok(at1);
+  assert.deepEqual(at1[0], [{ type: 'item', ref: 'A' }]);
+  assert.deepEqual(at1[1], [
+    { type: 'skill', ref: 7160430 },
+    { type: 'skill', ref: 7001120, join: 'or' },
+    { type: 'switch_in' },
+  ]);
+  // 首尾/越界拒绝
+  assert.equal(splitGamescriptActions(actions, 0), null);
+  assert.equal(splitGamescriptActions(actions, 4), null);
+});
+
+test('写门 v1.3：动作关系 join 合法分组零错误；首动作/混合/非法值红', () => {
+  const base = {
+    schema: 'team_gamescript/v1',
+    vocab_version: 'v',
+  };
+  const ok = {
+    ...base,
+    steps: [
+      {
+        goal: 'x',
+        member: null,
+        note: null,
+        actions: [
+          { type: 'item', ref: '愿力强化' },
+          { type: 'skill', ref: 7160430, join: 'or' },
+          { type: 'skill', ref: 7160431, join: 'or' },
+          { type: 'switch_in' },
+          { type: 'item', ref: '进化之力', join: 'all' },
+          { type: 'item', ref: '愿力强化', join: 'all' },
+        ],
+      },
+    ],
+  };
+  assert.deepEqual(validateGamescript(ok), []);
+  const firstNonSeq = {
+    ...base,
+    steps: [{ goal: 'x', member: null, note: null, actions: [{ type: 'switch_in', join: 'or' }] }],
+  };
+  assert.ok(validateGamescript(firstNonSeq).some((e) => e.includes('第一个动作')));
+  const mixed = {
+    ...base,
+    steps: [
+      {
+        goal: 'x',
+        member: null,
+        note: null,
+        actions: [
+          { type: 'switch_in' },
+          { type: 'switch_in', join: 'or' },
+          { type: 'switch_in', join: 'all' },
+        ],
+      },
+    ],
+  };
+  assert.ok(validateGamescript(mixed).some((e) => e.includes('关系必须一致')));
+  const bad = {
+    ...base,
+    steps: [{ goal: 'x', member: null, note: null, actions: [{ type: 'switch_in', join: 'xor' }] }],
+  };
+  assert.ok(validateGamescript(bad).some((e) => e.includes('join')));
+});
+
+test('写门/读门 v1.3：步骤并列做法 routes + routeRelation + 旧 alts 兼容', () => {
+  const gs = {
+    schema: 'team_gamescript/v1',
+    vocab_version: 'v',
+    steps: [
+      {
+        goal: 'setup',
+        member: { family_id: 78, form_id: 3431 },
+        actions: [{ type: 'item', ref: '进化之力' }],
+        routes: [
+          {
+            label: '也可以先上蓝鸟',
+            member: { family_id: 79 },
+            actions: [{ type: 'skill', ref: 7160430 }],
+            note: '要点',
+          },
+          { label: '文字做法' },
+        ],
+        routeRelation: 'all',
+        alts: ['旧文字并列'],
+        note: null,
+      },
+    ],
+  };
+  assert.deepEqual(validateGamescript(gs), []);
+  const r = parseTeamGamescript(gs as unknown as TeamGamescriptJson, {
+    vocab: null,
+    skillNameById: new Map([[7160430, '冬至']]),
+  });
+  assert.equal(r.status, 'ok');
+  const step = r.steps[0];
+  assert.equal(step.routeRelation, 'all');
+  assert.equal(step.routes.length, 3, '2 条结构化做法 + 1 条旧 alts 兼容');
+  assert.equal(step.routes[0].label, '也可以先上蓝鸟');
+  assert.equal(step.routes[0].actions[0].label, '冬至');
+  assert.equal(step.routes[0].actions[0].unresolved, false);
+  assert.equal(step.routes[1].legacyText, false);
+  assert.equal(step.routes[2].legacyText, true);
+  assert.equal(step.routes[2].label, '旧文字并列');
+  assert.deepEqual(step.alts, ['旧文字并列']);
+
+  // 动作 join 读门归一（非 seq 才写回 action.join）
+  const withJoin = parseTeamGamescript(
+    {
+      schema: 'team_gamescript/v1',
+      vocab_version: 'v',
+      steps: [
+        {
+          goal: 'x',
+          member: null,
+          actions: [
+            { type: 'item', ref: 'A' },
+            { type: 'item', ref: 'B', join: 'or' },
+            { type: 'item', ref: 'C', join: 'xor' },
+          ],
+          note: null,
+        },
+      ],
+    },
+    { vocab: null },
+  );
+  assert.equal(withJoin.steps[0].actions[1].join, 'or');
+  assert.equal(withJoin.steps[0].actions[2].join, 'seq', '非法 join 读取态降级 seq');
+  assert.ok(withJoin.steps[0].issues.includes('relation_invalid'));
+
+  // 非法 routeRelation 写门红
+  const badRelation = {
+    ...gs,
+    steps: [{ ...gs.steps[0], routeRelation: 'xor' }],
+  };
+  assert.ok(validateGamescript(badRelation).some((e) => e.includes('routeRelation')));
 });

@@ -14,14 +14,19 @@
  */
 import { normalizePetName, type NormalizeCtx } from './gamescriptNormalize';
 import { resolveSkillHint, type SkillNameIndex } from './gamescriptSkillMatch';
-import type {
-  GamescriptActionJson,
-  GamescriptMemberJson,
-  GamescriptStepJson,
+import {
+  groupGamescriptActions,
+  normalizeActionJoins,
+  type GamescriptActionJson,
+  type GamescriptActionJoin,
+  type GamescriptMemberJson,
+  type GamescriptRouteJson,
+  type GamescriptRouteRelation,
+  type GamescriptStepJson,
 } from './teamGamescript';
 
 /** 抽取 prompt 版本（改动 prompt 文本必须 bump；消费端可回传版本号排查质量回归）。 */
-export const EXTRACTION_PROMPT_VERSION = 'v5';
+export const EXTRACTION_PROMPT_VERSION = 'v6';
 
 /**
  * 一阶段问题（智能重排·实体分析，用户 2026-12-13 定义流程）：只抽**描述里涉及的精灵名原文写法**
@@ -82,7 +87,8 @@ export function rewriteDescription(
  *
  * v4（2026-12-13 用户实走反馈）：actions 只允许「技能原名 / 共鸣魔法名 / 换入」，
  * 条件与判断一律进 note——旧 prompt 允许自由短语，导致大量条件句被落成「共鸣魔法」。
- * 队伍携带技能与共鸣魔法清单由调用方作为 context 块随附（LLM 只做选择，不做命名）。
+ * v6（2026-12-14 用户裁定「两种并列都要」）：动作关系 rel（seq/or/all）+ 步骤并列做法
+ * routes/routeRelation——可互换（或者）与都做不分先后（并列）均结构化表达。
  */
 export function buildExtractionQuestion(): string {
   return [
@@ -90,22 +96,94 @@ export function buildExtractionQuestion(): string {
     '关键：剧本是「这支队伍一般怎么打」的先验，不是这一局的逐回合记录——忽略具体对手、具体回合数和单局偶发细节，把同类操作归纳成里程碑式步骤。**若两个步骤属于同一阶段，合并为一步**——宁粗勿细。',
     '要求：',
     '1. pets = 这套队伍的成员名（沿用文案写法）；',
-    '2. steps = 通用打法步骤（每步 {name, pet, actions, alts, note}）：',
+    '2. steps = 通用打法步骤（每步 {name, pet, actions, routes, routeRelation, note}）：',
     '   - name = 步骤标题（短语，如「开局压能」「中期轮转」「反打兜底」；**禁止**写成「第 X 回合…」这类单局记录）；',
     '   - pet = 该步主执行精灵（可空）；',
-    '   - actions = **只填具体动作**：附带的「队伍携带技能」里的技能原名、附带的「共鸣魔法」清单里的名字、或「换入」；不要填条件、判断、连招描述（这些进 note）；没把握就留空，禁止编造；',
+    '   - actions = 动作列表，每个动作 {"text":"…","rel":"seq|or|all"}：**text 只填具体动作**（附带的「队伍携带技能」里的技能原名、附带的「共鸣魔法」清单里的名字、或「换入」）；**不要填条件、判断、连招描述**（这些进 note）；没把握就留空，禁止编造；',
+    '     * rel = 这个动作与**上一个动作**的关系：seq = 顺序（默认，可省略）；or = 或者（两个/多个动作二选一、可互换）；all = 并列（都要做，不分先后）；',
+    '     * 连续同关系的动作归为一组（如 [A, B(rel=or), C(rel=or)] = A或B或C）；换关系前先放一个 seq 动作分隔；',
+    '   - routes = **并列做法**（可空，0~4 条）：同一步里若有多条**完整的不同做法**（例如「狗子先上」或者「蓝鸟先上」两种开局），逐条放入：{"label":"说明","pet":"执行精灵","actions":[…],"note":"要点"}；**不要**把并列做法拆成多个步骤；',
+    '   - routeRelation = 主做法与 routes 的关系：or = 或者（任选其一，默认）；all = 并列（都要做，不分先后）；',
     '   - note = 该步的执行要点或判断条件（可空，如「有盾点盾」「15 层印记谁来谁死」）；',
-    '   - alts = **并列做法**（可空）：文案里「X 或者 Y 都行」「舞者/狗子/帕尔都可以」这类可互换的选择，逐条放入；**不要**把并列做法拆成多个步骤或多个动作；',
     '3. 技能名/精灵名一律沿用文案写法（同音字由系统归一，不要自己改）；动作名的正式写法以附带清单为准；',
     '4. steps 按打法先后顺序，3~8 步为宜；只提炼文案明确表达的打法，不要脑补；',
-    '5. 只输出 JSON：{"pets":["…"],"steps":[{"name":"…","pet":"…","actions":["…"],"alts":["…"],"note":"…"}]}',
+    '5. 只输出 JSON：{"pets":["…"],"steps":[{"name":"…","pet":"…","actions":[{"text":"…","rel":"seq"}],"routes":[],"routeRelation":"or","note":"…"}]}',
   ].join('\n');
+}
+
+/** 抽取草稿里的单个动作（text + 与上一个动作的关系；LLM 输出归一后的中间形态）。 */
+export interface ExtractionDraftAction {
+  text: string;
+  join: GamescriptActionJoin;
+}
+
+/** 抽取草稿里的一条并列做法。 */
+export interface ExtractionDraftRoute {
+  label: string | null;
+  pet: string | null;
+  actions: ExtractionDraftAction[];
+  note: string | null;
+}
+
+export interface ExtractionDraftStep {
+  name: string;
+  pet: string | null;
+  actions: ExtractionDraftAction[];
+  routes: ExtractionDraftRoute[];
+  routeRelation: GamescriptRouteRelation;
+  /** 旧 prompt（v5 及以前）的 alts 文本并列——容忍解析，不丢。 */
+  alts: string[];
+  note: string | null;
+}
+
+/**
+ * 动作列表容忍解析：接受 v6 对象 `{text, rel|join}` 与旧版纯字符串（= seq）。
+ * 首个动作恒为 seq；超过 8 个截断（契约上限）。
+ */
+function parseDraftActions(raw: unknown): ExtractionDraftAction[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ExtractionDraftAction[] = [];
+  for (const item of raw) {
+    let text = '';
+    let join: GamescriptActionJoin = 'seq';
+    if (typeof item === 'string') {
+      text = item.trim();
+    } else if (typeof item === 'object' && item !== null) {
+      const o = item as Record<string, unknown>;
+      const t = o.text ?? o.name ?? o.action;
+      if (typeof t === 'string') text = t.trim();
+      const rel = o.rel ?? o.join;
+      if (rel === 'or' || rel === 'all' || rel === 'seq') join = rel;
+    }
+    if (!text) continue;
+    if (out.length === 0) join = 'seq';
+    out.push({ text, join });
+    if (out.length >= 8) break;
+  }
+  return out;
+}
+
+function parseDraftRoutes(raw: unknown): ExtractionDraftRoute[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ExtractionDraftRoute[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'object' || item === null) continue;
+    const o = item as Record<string, unknown>;
+    const label = typeof o.label === 'string' && o.label.trim() !== '' ? o.label.trim() : null;
+    const pet = typeof o.pet === 'string' && o.pet.trim() !== '' ? o.pet.trim() : null;
+    const actions = parseDraftActions(o.actions);
+    const note = typeof o.note === 'string' && o.note.trim() !== '' ? o.note.trim() : null;
+    if (!label && !pet && actions.length === 0 && !note) continue;
+    out.push({ label, pet, actions, note });
+    if (out.length >= 4) break;
+  }
+  return out;
 }
 
 /** LLM 原始输出 → 草稿（容忍解析：剥 ``` 围栏、取首个平衡 JSON 段；失败 = null）。 */
 export function parseExtractionDraft(raw: string): {
   pets: string[];
-  steps: Array<{ name: string; pet: string | null; actions: string[]; alts?: string[]; note: string | null }>;
+  steps: ExtractionDraftStep[];
 } | null {
   if (!raw) return null;
   let text = raw.trim();
@@ -128,17 +206,14 @@ export function parseExtractionDraft(raw: string): {
     const name = typeof st.name === 'string' ? st.name.trim() : '';
     if (!name) return [];
     const pet = typeof st.pet === 'string' && st.pet.trim() !== '' ? st.pet.trim() : null;
-    const actions = Array.isArray(st.actions)
-      ? (st.actions as unknown[])
-          .map((a) => (typeof a === 'string' ? a.trim() : ''))
-          .filter((a) => a !== '')
-          .slice(0, 8)
-      : [];
+    const actions = parseDraftActions(st.actions);
+    const routes = parseDraftRoutes(st.routes);
+    const routeRelation: GamescriptRouteRelation = st.routeRelation === 'all' ? 'all' : 'or';
     const alts = Array.isArray(st.alts)
       ? (st.alts as unknown[]).map((a) => (typeof a === 'string' ? a.trim() : '')).filter((a) => a !== '').slice(0, 4)
       : [];
     const note = typeof st.note === 'string' && st.note.trim() !== '' ? st.note.trim() : null;
-    return [{ name, pet, actions, alts, note }];
+    return [{ name, pet, actions, routes, routeRelation, alts, note }];
   });
   if (steps.length === 0) return null;
   const pets = Array.isArray(o.pets)
@@ -182,8 +257,8 @@ export function clampDescription(description: string): { text: string; truncated
 
 /**
  * 指认表回刷（双保险）：把**用户已指认的原文写法**在步骤文本里替换成正式名——
- * 覆盖 goal/note 与 item 类动作名（「改过名又用回原名」的兜底，2026-12-13 实走反馈；
- * 即便二段 LLM 没完全遵循改写后的文案，落卡文本仍与指认一致）。
+ * 覆盖 goal/note、旧 alts、并列做法的 label/note 与 item 类动作名（「改过名又用回原名」
+ * 的兜底，2026-12-13 实走反馈；即便二段 LLM 没完全遵循改写后的文案，落卡文本仍与指认一致）。
  */
 export function applyPinsToSteps(
   steps: GamescriptStepJson[],
@@ -195,16 +270,26 @@ export function applyPinsToSteps(
     for (const [raw, formal] of entries) out = out.split(raw).join(formal);
     return out;
   };
+  const subActions = (actions: GamescriptActionJson[]): GamescriptActionJson[] =>
+    actions.map((a) =>
+      a.type === 'item' && typeof a.ref === 'string'
+        ? { ...a, ref: sub(a.ref) }
+        : a,
+    );
   return steps.map((s) => ({
     ...s,
     goal: sub(s.goal),
     note: s.note ? sub(s.note) : s.note,
     alts: Array.isArray(s.alts) ? s.alts.map((a) => sub(a)) : s.alts,
-    actions: s.actions.map((a) =>
-      a.type === 'item' && typeof a.ref === 'string'
-        ? { ...a, ref: sub(a.ref) }
-        : a,
-    ),
+    actions: subActions(s.actions),
+    routes: Array.isArray(s.routes)
+      ? s.routes.map((r) => ({
+          ...r,
+          label: r.label ? sub(r.label) : r.label,
+          note: r.note ? sub(r.note) : r.note,
+          actions: Array.isArray(r.actions) ? subActions(r.actions) : r.actions,
+        }))
+      : s.routes,
   }));
 }
 
@@ -243,7 +328,18 @@ export interface DraftToStepsResult {
  * - 步名（goal）保留 LLM 原文（自由输入口径；不在词表读取态 goal_unknown 降级，已兼容）。
  */
 export function draftToSteps(
-  draft: { steps: Array<{ name: string; pet: string | null; actions: string[]; alts?: string[]; note?: string | null }> },
+  draft: {
+    steps: Array<{
+      name: string;
+      pet: string | null;
+      /** v6 对象动作或旧版字符串动作（容忍两种草稿形态）。 */
+      actions: Array<string | ExtractionDraftAction>;
+      routes?: ExtractionDraftRoute[];
+      routeRelation?: GamescriptRouteRelation;
+      alts?: string[];
+      note?: string | null;
+    }>;
+  },
   ctx: {
     normalizeCtx: NormalizeCtx;
     /** 技能名索引（loadSkillCatalog 派生；精确 → 去声调拼音，见 gamescriptSkillMatch）。 */
@@ -255,25 +351,56 @@ export function draftToSteps(
   },
 ): DraftToStepsResult {
   const unresolvedMembers: string[] = [];
-  const steps: GamescriptStepJson[] = draft.steps.map((s) => {
-    let member: GamescriptStepJson['member'] = null;
-    if (s.pet) {
-      const r = normalizePetName(s.pet, ctx.normalizeCtx);
-      const resolvedName = r.resolved ?? s.pet;
-      const m = ctx.memberByName.get(resolvedName);
-      if (m) {
-        member = { family_id: m.family_id, ...(m.form_id != null ? { form_id: m.form_id } : {}) };
-      } else if (!unresolvedMembers.includes(s.pet)) {
-        unresolvedMembers.push(s.pet);
-      }
+  const resolveMember = (pet: string | null): GamescriptMemberJson | null => {
+    if (!pet) return null;
+    const r = normalizePetName(pet, ctx.normalizeCtx);
+    const resolvedName = r.resolved ?? pet;
+    const m = ctx.memberByName.get(resolvedName);
+    if (m) {
+      return { family_id: m.family_id, ...(m.form_id != null ? { form_id: m.form_id } : {}) };
     }
-    const actions = s.actions
-      .map((a) => actionHintToAction(a, ctx.skillIndex, ctx.carriedSkillRefs))
-      .filter((a): a is NonNullable<ReturnType<typeof actionHintToAction>> => a !== null)
+    if (!unresolvedMembers.includes(pet)) unresolvedMembers.push(pet);
+    return null;
+  };
+  const mapActions = (list: Array<string | ExtractionDraftAction>): GamescriptActionJson[] => {
+    const mapped = list
+      .flatMap((item) => {
+        const d: ExtractionDraftAction =
+          typeof item === 'string' ? { text: item, join: 'seq' } : item;
+        const action = actionHintToAction(d.text, ctx.skillIndex, ctx.carriedSkillRefs);
+        if (!action) return [];
+        return [d.join && d.join !== 'seq' ? { ...action, join: d.join } : action];
+      })
       .slice(0, 8);
+    return normalizeActionJoins(mapped);
+  };
+  const steps: GamescriptStepJson[] = draft.steps.map((s) => {
+    const member = resolveMember(s.pet);
+    const actions = mapActions(s.actions);
     const note = typeof s.note === 'string' && s.note !== '' ? s.note : null;
+    const routes: GamescriptRouteJson[] = (Array.isArray(s.routes) ? s.routes : [])
+      .flatMap((r) => {
+        const label = typeof r.label === 'string' && r.label.trim() !== '' ? r.label.trim() : undefined;
+        const routeMember = resolveMember(r.pet ?? null);
+        const routeActions = mapActions(Array.isArray(r.actions) ? r.actions : []);
+        const routeNote = typeof r.note === 'string' && r.note !== '' ? r.note : null;
+        if (!label && !routeMember && routeActions.length === 0 && !routeNote) return [];
+        const out: GamescriptRouteJson = {};
+        if (label) out.label = label;
+        if (routeMember) out.member = routeMember;
+        if (routeActions.length > 0) out.actions = routeActions;
+        if (routeNote) out.note = routeNote;
+        return [out];
+      })
+      .slice(0, 4);
     const alts = Array.isArray(s.alts) ? s.alts.slice(0, 4) : [];
-    return { goal: s.name, member, actions, alts, note };
+    const step: GamescriptStepJson = { goal: s.name, member, actions, note };
+    if (routes.length > 0) {
+      step.routes = routes;
+      step.routeRelation = s.routeRelation === 'all' ? 'all' : 'or';
+    }
+    if (alts.length > 0) step.alts = alts;
+    return step;
   });
   return { steps, unresolvedMembers };
 }
@@ -286,13 +413,16 @@ export function draftToSteps(
  * 直接写成正式名（pets 列表里没有原文写法）就一个替换都发生不了。改为**从 steps 反向生成**
  * 描述：成员表 + 编号打法，正式名、动作、要点全部与卡片同源（不依赖原文能否匹配）。
  *
- * 格式（固定四行内可读，供人看也供 AI 当队伍上下文）：
+ * 格式（固定可读，供人看也供 AI 当队伍上下文）：
  * ```
  * 【阵容】怖哭菇、音速犬
  * 【打法】
  * 1. 开局压能（怖哭菇）：愿力强化 → 冬至
  *    要点：先压能量再上冬至
+ *    或者：蓝鸟（飞飞钥）：技能A → 技能B
  * ```
+ * 动作关系投影（契约 v1.3）：顺序 `→`；或者组 `（A 或 B）`；并列组 `（A + B 并列）`。
+ * 步骤并列做法逐条另起一行（按 routeRelation 标 `或者：` / `并列：`）；旧 alts 文本同口径。
  * 返回空串 = 不替换（steps 为空，调用方保持原描述不动）。
  */
 export function buildStructuredDescription(input: {
@@ -305,6 +435,20 @@ export function buildStructuredDescription(input: {
   actionLabelOf: (action: GamescriptActionJson) => string;
 }): string {
   if (input.steps.length === 0) return '';
+  const formatActions = (actions: readonly GamescriptActionJson[]): string => {
+    const parts: string[] = [];
+    for (const group of groupGamescriptActions(actions)) {
+      const labels = group.actions
+        .map(input.actionLabelOf)
+        .map((x) => x.trim())
+        .filter((x) => x !== '');
+      if (labels.length === 0) continue;
+      if (group.relation === 'or' && labels.length > 1) parts.push(`（${labels.join(' 或 ')}）`);
+      else if (group.relation === 'all' && labels.length > 1) parts.push(`（${labels.join(' + ')} 并列）`);
+      else parts.push(labels.join(' → '));
+    }
+    return parts.join(' → ');
+  };
   const lines: string[] = [];
   const members = input.teamMemberNames.filter((n) => n.trim() !== '');
   if (members.length > 0) lines.push(`【阵容】${members.join('、')}`, '');
@@ -312,9 +456,24 @@ export function buildStructuredDescription(input: {
   input.steps.forEach((step, i) => {
     const memberName = input.memberNameOf(step.member);
     const head = `${i + 1}. ${step.goal.trim() || `第 ${i + 1} 步`}${memberName ? `（${memberName}）` : ''}`;
-    const labels = step.actions.map(input.actionLabelOf).filter((x) => x.trim() !== '');
-    lines.push(labels.length > 0 ? `${head}：${labels.join(' → ')}` : head);
+    const actionText = formatActions(step.actions);
+    lines.push(actionText !== '' ? `${head}：${actionText}` : head);
     if (step.note && step.note.trim() !== '') lines.push(`   要点：${step.note.trim()}`);
+    const relLabel = step.routeRelation === 'all' ? '并列' : '或者';
+    for (const route of step.routes ?? []) {
+      const routeMember = route.member ? input.memberNameOf(route.member) : null;
+      const routeActions = formatActions(route.actions ?? []);
+      const pieces: string[] = [];
+      if (route.label && route.label.trim() !== '') pieces.push(route.label.trim());
+      if (routeMember && routeActions) pieces.push(`${routeMember}：${routeActions}`);
+      else if (routeMember) pieces.push(routeMember);
+      else if (routeActions) pieces.push(routeActions);
+      if (route.note && route.note.trim() !== '') pieces.push(`要点：${route.note.trim()}`);
+      if (pieces.length > 0) lines.push(`   ${relLabel}：${pieces.join('；')}`);
+    }
+    for (const alt of step.alts ?? []) {
+      if (alt.trim() !== '') lines.push(`   ${relLabel}：${alt.trim()}`);
+    }
   });
   return lines.join('\n');
 }

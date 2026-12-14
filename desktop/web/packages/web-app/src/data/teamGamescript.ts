@@ -31,6 +31,7 @@ export const GAMESCRIPT_SCHEMA = 'team_gamescript/v1' as const;
 export const GAMESCRIPT_SUGGESTED_ITEMS: readonly string[] = ['进化之力', '愿力强化'];
 export const GAMESCRIPT_MAX_STEPS = 8;
 export const GAMESCRIPT_MAX_ACTIONS = 8;
+export const GAMESCRIPT_MAX_ROUTES = 4;
 export const GAMESCRIPT_MAX_NOTE = 200;
 /** 序列化体积上限（契约 §1；超出 = 结构级错误）。 */
 export const GAMESCRIPT_MAX_BYTES = 4096;
@@ -44,23 +45,180 @@ export interface GamescriptMemberJson {
 
 export type GamescriptActionType = 'skill' | 'item' | 'switch_in';
 
+/**
+ * 动作与本做法内「上一个动作」的关系（契约 v1.3，2026-12-14 用户裁定「两种并列都要」）：
+ * - `seq`（缺省，兼容 v1）：顺序执行（→）；
+ * - `or`：或者（二选一/多选一，任选其一满足即可）；
+ * - `all`：并列（都要做，不分先后）。
+ *
+ * 连续非 `seq` 且关系相同的动作归为同一个关系组；组之间隐含顺序。
+ * 旧数据无 `join` 字段 = 全部顺序；旧消费端（Rust 队卡适配）忽略该字段仍按顺序读主序列，
+ * 不报错、不丢动作（契约 §1.1 兼容说明）。
+ */
+export type GamescriptActionJoin = 'seq' | 'or' | 'all';
+
 export interface GamescriptActionJson {
   type: GamescriptActionType;
   /** skill = 协议 id（7xxxxxx，禁 7999xxx/9000xxx 旧空间）；item = 白名单名；switch_in 无 ref。 */
   ref?: number | string;
+  /** v1.3：与上一个动作的关系；缺省 = 'seq'（顺序）。 */
+  join?: GamescriptActionJoin;
+}
+
+/** 步骤内多条「做法」之间的关系：`or` = 或者（任选其一）；`all` = 并列（都做，不分先后）。 */
+export type GamescriptRouteRelation = 'or' | 'all';
+
+/**
+ * 一步里的「并列做法」（契约 v1.3）：
+ * 一步 = 一个战术阶段；阶段内可以有多种可互换（or）或都要做（all）的做法。
+ * 主做法仍存在 step.member / step.actions / step.note（兼容旧消费端），本结构只存额外做法。
+ * 任一条做法可只填文字说明（label），也可填成员+动作序列+要点。
+ */
+export interface GamescriptRouteJson {
+  /** 做法说明文字（可空；自由文本做法 / 旧版 alts 文本迁移用）。 */
+  label?: string;
+  /** 执行成员（缺省/null = 不指定，谁在场上都算）。 */
+  member?: GamescriptMemberJson | null;
+  /** 做法内动作序列（可带 join 关系；缺省 = 空数组）。 */
+  actions?: GamescriptActionJson[];
+  /** 该做法的执行要点（可空，≤200 字）。 */
+  note?: string | null;
 }
 
 export interface GamescriptStepJson {
   goal: string;
   member: GamescriptMemberJson | null;
   actions: GamescriptActionJson[];
+  /** v1.3：额外并列做法（主做法 = member/actions/note；本数组 = 其余 0..4 条做法）。 */
+  routes?: GamescriptRouteJson[];
+  /** v1.3：主做法与 routes 的关系；缺省 = 'or'（或者，兼容 v1.2 文本 alts 语义）。 */
+  routeRelation?: GamescriptRouteRelation;
   /**
-   * 并列做法（契约 v1.2，2026-12-13 用户裁定：宏观视角下可互换的选择要**并列**而非
-   * 拆成多步/塞进顺序动作——如「狗子或者蓝鸟先上」「舞者/狗子/帕尔都可以站场」）。
-   * 自由文本不限定（同 goal 口径）；0..4 条；读取态原样显示为「或者：…」。
+   * 旧 v1.2 自由文本并列做法（读取兼容保留；语义同「或者」）。编辑器可显示/删除；
+   * 新写入优先用 routes 结构化做法，不强制迁移旧文本（保真原则）。
    */
   alts?: string[];
   note: string | null;
+}
+
+/** 动作关系分组（纯函数；UI 渲染 / 描述投影 / 测试共用同一口径）。 */
+export interface GamescriptActionGroup {
+  /** 'seq' = 单个顺序动作；'or'/'all' = 并列关系组。 */
+  relation: GamescriptActionJoin;
+  actions: GamescriptActionJson[];
+}
+
+/**
+ * 按 join 关系把动作序列切成组：group 之间是顺序，group 内是 `or` 或 `all`。
+ * 关系定义在「与前一个动作」之间。例：
+ * `[A, B(join=or), C(join=or), D(seq), E(join=all)]`
+ * → `[ (A 或 B 或 C) → (D 并列 E) ]`（返回 2 组：relation='or' [A,B,C]；relation='all' [D,E]）。
+ * 单个动作的 group relation 恒为 'seq'（表示顺序节点，不含并列语义）。
+ */
+export function groupGamescriptActions(actions: readonly GamescriptActionJson[]): GamescriptActionGroup[] {
+  const groups: GamescriptActionGroup[] = [];
+  let current: GamescriptActionGroup | null = null;
+  for (let i = 0; i < actions.length; i++) {
+    const action = actions[i];
+    const join: GamescriptActionJoin = action.join === 'or' || action.join === 'all' ? action.join : 'seq';
+    if (i === 0 || join === 'seq') {
+      current = { relation: 'seq', actions: [action] };
+      groups.push(current);
+      continue;
+    }
+    if (current == null) {
+      current = { relation: 'seq', actions: [action] };
+      groups.push(current);
+      continue;
+    }
+    if (current.relation === 'seq' && current.actions.length === 1) {
+      // 上一个动作原本是独立顺序动作，当前动作声明了 `or/all` → 两者合并为一个关系组
+      current.relation = join;
+      current.actions.push(action);
+    } else if (current.relation === join) {
+      current.actions.push(action);
+    } else {
+      // 关系冲突（写门会拒收；读取/容错路径按新顺序动作处理，不丢动作）
+      current = { relation: 'seq', actions: [action] };
+      groups.push(current);
+    }
+  }
+  return groups;
+}
+
+/**
+ * 在一个已有动作序列后面追加动作时，允许设置的 join 集合（关系组约束）：
+ * - 空序列：只能 seq；
+ * - 末尾动作属于非 seq 关系组：只能 `seq`（新起顺序组）或沿用同组关系（去重）；
+ * - 末尾是单个顺序动作：`seq` / `or` / `all` 都可（与末尾动作组成关系组）。
+ * UI 用它禁用冲突选项，避免"选了或者却被静默归一成顺序"的错觉（ADR-482）。
+ */
+export function nextActionJoinOptions(actions: readonly GamescriptActionJson[]): GamescriptActionJoin[] {
+  if (actions.length === 0) return ['seq'];
+  const groups = groupGamescriptActions(actions);
+  const last = groups[groups.length - 1];
+  const rel: GamescriptActionJoin = last && last.actions.length > 1 ? last.relation : 'seq';
+  return rel === 'seq' ? ['seq', 'or', 'all'] : ['seq', rel];
+}
+
+/**
+ * 在顺序边界处把一步的动作拆成两段（步骤粒度人工调细，ADR-482）：
+ * `at` = 第二步首个动作的下标（1..len-1）；要求 `actions[at]` 不是 `or/all` 关系
+ * （不能把一组并列动作从中间劈开，否则语义丢失）；拆出的第二段首动作 join 归位为 seq。
+ * 返回 null = 该位置不可拆（调用方不提供/不执行该拆点）。
+ */
+export function splitGamescriptActions(
+  actions: readonly GamescriptActionJson[],
+  at: number,
+): [GamescriptActionJson[], GamescriptActionJson[]] | null {
+  if (!Number.isInteger(at) || at <= 0 || at >= actions.length) return null;
+  const firstOfTail = actions[at];
+  if (firstOfTail.join === 'or' || firstOfTail.join === 'all') return null;
+  return [
+    actions.slice(0, at),
+    actions.slice(at).map((a, idx) => {
+      if (idx !== 0) return a;
+      const copy: GamescriptActionJson = { ...a };
+      delete copy.join;
+      return copy;
+    }),
+  ];
+}
+
+/**
+ * 把动作关系整理为合法序列（草稿/编辑器容错）：首个动作恒为 seq；连续非 seq 组关系不一致时
+ * 丢弃冲突动作的 join（按顺序动作重新起组），避免把混合关系带进写门拒收。
+ */
+export function normalizeActionJoins(actions: GamescriptActionJson[]): GamescriptActionJson[] {
+  let groupRelation: GamescriptActionJoin = 'seq';
+  const out: GamescriptActionJson[] = [];
+  for (let i = 0; i < actions.length; i++) {
+    const a = actions[i];
+    const join = a.join;
+    if (i === 0 || join === undefined || join === 'seq') {
+      groupRelation = 'seq';
+      if (join !== undefined) {
+        const rest: GamescriptActionJson = { ...a };
+        delete rest.join;
+        out.push(rest);
+      } else {
+        out.push(a);
+      }
+      continue;
+    }
+    if (groupRelation === 'seq') {
+      groupRelation = join;
+      out.push(a);
+    } else if (groupRelation === join) {
+      out.push(a);
+    } else {
+      const rest: GamescriptActionJson = { ...a };
+      delete rest.join;
+      out.push(rest);
+      groupRelation = 'seq';
+    }
+  }
+  return out;
 }
 
 /**
@@ -148,6 +306,73 @@ export function newGamescriptStep(goalId: string): GamescriptStepJson {
   return { goal: goalId, member: null, actions: [], note: null };
 }
 
+function validateMemberField(raw: unknown, label: string, errors: string[]): void {
+  if (raw === null || raw === undefined) return;
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    errors.push(`${label}：member 必须为对象或 null`);
+    return;
+  }
+  const m = raw as Record<string, unknown>;
+  if (typeof m.family_id !== 'number' || !Number.isInteger(m.family_id) || m.family_id <= 0)
+    errors.push(`${label}：member.family_id 必须为正整数`);
+  if (m.form_id !== undefined && (typeof m.form_id !== 'number' || !Number.isInteger(m.form_id) || m.form_id <= 0))
+    errors.push(`${label}：member.form_id 必须为正整数`);
+}
+
+/**
+ * 动作数组结构校验（步骤主序列与并列做法共用同一实现）。
+ * 关系组约束（契约 v1.3）：`join` 仅允许 seq/or/all；首动作必须为 seq（或省略）；
+ * 连续非 seq 动作的关系必须一致，组间必须用 seq 动作分隔（组间顺序）。
+ */
+function validateActionList(raw: unknown, label: string, errors: string[]): void {
+  if (!Array.isArray(raw)) {
+    errors.push(`${label}：actions 必须为数组`);
+    return;
+  }
+  if (raw.length > GAMESCRIPT_MAX_ACTIONS)
+    errors.push(`${label}：动作数不得超过 ${GAMESCRIPT_MAX_ACTIONS}`);
+  let groupRelation: GamescriptActionJoin = 'seq';
+  raw.forEach((a, j) => {
+    const aLabel = `${label} 第 ${j + 1} 个动作`;
+    if (typeof a !== 'object' || a === null) {
+      errors.push(`${aLabel}：不是对象`);
+      groupRelation = 'seq';
+      return;
+    }
+    const act = a as Record<string, unknown>;
+    if (act.type !== 'skill' && act.type !== 'item' && act.type !== 'switch_in') {
+      errors.push(`${aLabel}：type 必须为 skill/item/switch_in`);
+      groupRelation = 'seq';
+      return;
+    }
+    if (act.type === 'skill') {
+      if (!isLegalSkillRef(act.ref))
+        errors.push(`${aLabel}：技能 ref 必须为 7xxxxxx 协议 id（禁 7999xxx/9000xxx 旧 id 空间）`);
+    } else if (act.type === 'item') {
+      // 2026-12-12 用户裁定：道具自由输入（清单降级为提示）；写门只拦空 ref。
+      if (typeof act.ref !== 'string' || act.ref.trim() === '')
+        errors.push(`${aLabel}：道具名不能为空`);
+    }
+    const joinRaw = act.join;
+    if (joinRaw !== undefined && joinRaw !== null && joinRaw !== 'seq' && joinRaw !== 'or' && joinRaw !== 'all') {
+      errors.push(`${aLabel}：join 必须为 seq/or/all`);
+      groupRelation = 'seq';
+      return;
+    }
+    const join: GamescriptActionJoin = joinRaw === 'or' || joinRaw === 'all' ? joinRaw : 'seq';
+    if (j === 0) {
+      if (join !== 'seq') errors.push(`${aLabel}：第一个动作不能设置并列关系（前面没有动作）`);
+      groupRelation = 'seq';
+    } else if (join === 'seq') {
+      groupRelation = 'seq';
+    } else if (groupRelation === 'seq') {
+      groupRelation = join;
+    } else if (groupRelation !== join) {
+      errors.push(`${aLabel}：同一组并列关系必须一致（先用顺序动作分隔）`);
+    }
+  });
+}
+
 /**
  * 结构级校验（整份）。返回错误列表（中文、可直接展示）；空数组 = 合法。
  * 只判结构（契约 §3 结构级行）；goal 是否在词表 / member 是否在队内属引用级，
@@ -172,44 +397,11 @@ export function validateGamescript(gs: unknown): string[] {
     // goal 空 = 编辑中间态合法（用户删光重打）；读取态按 goal_unknown 降级，
     // 不再作为写门错误（2026-12-12 用户实测反馈：拒收回弹导致「没法全删除」）。
     if (typeof st.goal !== 'string') errors.push(`${label}：步骤名称必须是文字`);
-    if (st.member !== null && st.member !== undefined) {
-      if (typeof st.member !== 'object') {
-        errors.push(`${label}：member 必须为对象或 null`);
-      } else {
-        const m = st.member as Record<string, unknown>;
-        if (typeof m.family_id !== 'number' || !Number.isInteger(m.family_id) || m.family_id <= 0)
-          errors.push(`${label}：member.family_id 必须为正整数`);
-        if (m.form_id !== undefined && (typeof m.form_id !== 'number' || !Number.isInteger(m.form_id) || m.form_id <= 0))
-          errors.push(`${label}：member.form_id 必须为正整数`);
-      }
-    }
-    if (!Array.isArray(st.actions)) {
-      errors.push(`${label}：actions 必须为数组`);
-    } else {
-      if (st.actions.length > GAMESCRIPT_MAX_ACTIONS)
-        errors.push(`${label}：动作数不得超过 ${GAMESCRIPT_MAX_ACTIONS}`);
-      st.actions.forEach((a, j) => {
-        if (typeof a !== 'object' || a === null) {
-          errors.push(`${label} 第 ${j + 1} 个动作：不是对象`);
-          return;
-        }
-        const act = a as Record<string, unknown>;
-        if (act.type !== 'skill' && act.type !== 'item' && act.type !== 'switch_in') {
-          errors.push(`${label} 第 ${j + 1} 个动作：type 必须为 skill/item/switch_in`);
-          return;
-        }
-        if (act.type === 'skill') {
-          if (!isLegalSkillRef(act.ref))
-            errors.push(`${label} 第 ${j + 1} 个动作：技能 ref 必须为 7xxxxxx 协议 id（禁 7999xxx/9000xxx 旧 id 空间）`);
-        } else if (act.type === 'item') {
-          // 2026-12-12 用户裁定：道具自由输入（清单降级为提示）；写门只拦空 ref。
-          if (typeof act.ref !== 'string' || act.ref.trim() === '')
-            errors.push(`${label} 第 ${j + 1} 个动作：道具名不能为空`);
-        }
-      });
-    }
+    validateMemberField(st.member, label, errors);
+    validateActionList(st.actions, label, errors);
     if (st.note !== null && st.note !== undefined && (typeof st.note !== 'string' || st.note.length > GAMESCRIPT_MAX_NOTE))
       errors.push(`${label}：备注不得超过 ${GAMESCRIPT_MAX_NOTE} 字`);
+    // v1.2 旧自由文本并列（兼容保留）
     if (st.alts !== undefined && st.alts !== null) {
       if (!Array.isArray(st.alts)) {
         errors.push(`${label}：alts 必须为数组`);
@@ -221,6 +413,37 @@ export function validateGamescript(gs: unknown): string[] {
           else if (a.length > GAMESCRIPT_MAX_NOTE)
             errors.push(`${label}：并列做法不得超过 ${GAMESCRIPT_MAX_NOTE} 字`);
         }
+      }
+    }
+    // v1.3 结构化并列做法（步骤级）
+    if (st.routeRelation !== undefined && st.routeRelation !== null && st.routeRelation !== 'or' && st.routeRelation !== 'all')
+      errors.push(`${label}：routeRelation 必须为 or/all`);
+    if (st.routes !== undefined && st.routes !== null) {
+      if (!Array.isArray(st.routes)) {
+        errors.push(`${label}：routes 必须为数组`);
+      } else {
+        if (st.routes.length > GAMESCRIPT_MAX_ROUTES)
+          errors.push(`${label}：并列做法不得超过 ${GAMESCRIPT_MAX_ROUTES} 条`);
+        st.routes.forEach((r, k) => {
+          const rLabel = `${label} 第 ${k + 1} 条并列做法`;
+          if (typeof r !== 'object' || r === null || Array.isArray(r)) {
+            errors.push(`${rLabel}：不是对象`);
+            return;
+          }
+          const rt = r as Record<string, unknown>;
+          if (rt.label !== undefined && rt.label !== null) {
+            if (typeof rt.label !== 'string') errors.push(`${rLabel}：label 必须为文字`);
+            else if (rt.label.length > GAMESCRIPT_MAX_NOTE)
+              errors.push(`${rLabel}：label 不得超过 ${GAMESCRIPT_MAX_NOTE} 字`);
+          }
+          if (rt.note !== undefined && rt.note !== null) {
+            if (typeof rt.note !== 'string') errors.push(`${rLabel}：note 必须为文字或 null`);
+            else if (rt.note.length > GAMESCRIPT_MAX_NOTE)
+              errors.push(`${rLabel}：note 不得超过 ${GAMESCRIPT_MAX_NOTE} 字`);
+          }
+          validateMemberField(rt.member, rLabel, errors);
+          if (rt.actions !== undefined) validateActionList(rt.actions, rLabel, errors);
+        });
       }
     }
   });
@@ -240,13 +463,29 @@ export type GamescriptIssue =
   | 'goal_unknown'
   | 'vocab_missing'
   | 'member_unresolved'
-  | 'action_unresolved';
+  | 'action_unresolved'
+  | 'relation_invalid';
 
 export interface ParsedGamescriptAction {
   action: GamescriptActionJson;
+  /** 归一后的关系（缺省 = 'seq'；非法 join 读取态按 'seq' 降级并标 relation_invalid）。 */
+  join: GamescriptActionJoin;
   /** skill 的可读名（skillNameById 命中时；item=白名单名；switch_in=null）。 */
   label: string | null;
   unresolved: boolean;
+}
+
+/** 读取态的一条做法（v1.3 结构化并列做法 / 旧版 alts 文本兼容）。 */
+export interface ParsedGamescriptRoute {
+  /** 做法说明文字（可空）。 */
+  label: string | null;
+  /** 来源 = 旧 v1.2 alts 自由文本（只读兼容，无结构化动作）。 */
+  legacyText: boolean;
+  member: GamescriptMemberJson | null;
+  memberResolved: boolean | null;
+  actions: ParsedGamescriptAction[];
+  note: string | null;
+  issues: GamescriptIssue[];
 }
 
 export interface ParsedGamescriptStep {
@@ -267,6 +506,12 @@ export interface ParsedGamescriptStep {
   /** 成员解析结果：true=在队内可解析 / false=member_unresolved / null=未提供解析上下文。 */
   memberResolved: boolean | null;
   actions: ParsedGamescriptAction[];
+  /** v1.3 主做法与并列做法的关系（缺省 'or'）。 */
+  routeRelation: GamescriptRouteRelation;
+  /** 并列做法（含旧版 alts 文本，按原顺序；主做法不在此列，见 step.member/actions/note）。 */
+  routes: ParsedGamescriptRoute[];
+  /** 旧 v1.2 alts 原文（兼容消费方；同 routes 中的 legacyText 条目）。 */
+  alts: string[];
   note: string | null;
   issues: GamescriptIssue[];
 }
@@ -290,13 +535,78 @@ export interface GamescriptResolveContext {
   skillNameById?: Map<number, string>;
 }
 
+function parseMemberField(
+  raw: unknown,
+  ctx: GamescriptResolveContext | undefined,
+  issues: GamescriptIssue[],
+): { member: GamescriptMemberJson | null; memberResolved: boolean | null } {
+  if (raw === null || raw === undefined) return { member: null, memberResolved: null };
+  if (typeof raw !== 'object' || Array.isArray(raw)) return { member: null, memberResolved: null };
+  const m = raw as Record<string, unknown>;
+  if (typeof m.family_id !== 'number' || !Number.isInteger(m.family_id) || m.family_id <= 0)
+    return { member: null, memberResolved: null };
+  const member: GamescriptMemberJson = {
+    family_id: m.family_id,
+    ...(typeof m.form_id === 'number' ? { form_id: m.form_id } : {}),
+  };
+  if (!ctx?.isMemberKnown) return { member, memberResolved: null };
+  const memberResolved = ctx.isMemberKnown(member);
+  if (!memberResolved) issues.push('member_unresolved');
+  return { member, memberResolved };
+}
+
+function parseActionList(
+  raw: unknown,
+  ctx: GamescriptResolveContext | undefined,
+  issues: GamescriptIssue[],
+): ParsedGamescriptAction[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((a) => {
+    if (typeof a !== 'object' || a === null) return [];
+    const act = a as Record<string, unknown>;
+    const type = act.type;
+    let label: string | null = null;
+    let unresolved = false;
+    if (type === 'skill') {
+      if (isLegalSkillRef(act.ref)) {
+        label = ctx?.skillNameById?.get(act.ref) ?? null;
+        unresolved = ctx?.skillNameById != null && label === null;
+      } else {
+        unresolved = true;
+      }
+      if (unresolved) issues.push('action_unresolved');
+    } else if (type === 'item') {
+      // 自由输入道具名照常显示（label=名称本身）；不在常用清单 = 消费端可能无法
+      // 执行 ⇒ 降级标注（不丢、不拦——2026-12-12 自由输入裁定，L1-019）。
+      if (typeof act.ref === 'string' && act.ref !== '') {
+        label = act.ref;
+        unresolved = !GAMESCRIPT_SUGGESTED_ITEMS.includes(act.ref);
+      } else {
+        unresolved = true;
+      }
+      if (unresolved) issues.push('action_unresolved');
+    } else if (type !== 'switch_in') {
+      unresolved = true;
+      issues.push('action_unresolved');
+    }
+    let join: GamescriptActionJoin = 'seq';
+    if (act.join !== undefined && act.join !== null) {
+      if (act.join === 'seq' || act.join === 'or' || act.join === 'all') join = act.join;
+      else if (!issues.includes('relation_invalid')) issues.push('relation_invalid');
+    }
+    const actionOut: GamescriptActionJson = { type, ref: act.ref } as GamescriptActionJson;
+    if (join !== 'seq') actionOut.join = join;
+    return [{ action: actionOut, join, label, unresolved }];
+  });
+}
+
 /**
  * 容忍解析（渲染/消费门）。任何输入都不抛错：
  * - 缺字段/null → status='missing'（消费方渲染「无剧本区」）；
  * - 结构非法（schema 错 / steps 非数组 / 步不是对象）→ status='invalid_structure'（不渲染剧本区，
  *   契约 §3 读取态：整份标 invalid_structure）；
- * - 合法 → 逐步降级标记（goal_unknown / vocab_missing / member_unresolved / action_unresolved），
- *   **不丢步、不伪造**（ADR-464 D10 / L1-019）。
+ * - 合法 → 逐步降级标记（goal_unknown / vocab_missing / member_unresolved / action_unresolved /
+ *   relation_invalid），**不丢步、不伪造**（ADR-464 D10 / L1-019）。
  */
 export function parseTeamGamescript(
   raw: TeamGamescriptJson | null | undefined,
@@ -339,54 +649,65 @@ export function parseTeamGamescript(
       issues.push('goal_unknown');
     }
     const goalName = goalId != null ? goalNameById.get(goalId) ?? null : null;
-    let member: GamescriptMemberJson | null = null;
-    let memberResolved: boolean | null = null;
-    if (st.member !== null && st.member !== undefined) {
-      if (typeof st.member === 'object' && !Array.isArray(st.member)) {
-        const m = st.member as Record<string, unknown>;
-        if (typeof m.family_id === 'number' && Number.isInteger(m.family_id) && m.family_id > 0) {
-          member = { family_id: m.family_id, ...(typeof m.form_id === 'number' ? { form_id: m.form_id } : {}) };
-          if (ctx?.isMemberKnown) {
-            memberResolved = ctx.isMemberKnown(member);
-            if (!memberResolved) issues.push('member_unresolved');
-          }
+    const { member, memberResolved } = parseMemberField(st.member, ctx, issues);
+    const actions = parseActionList(st.actions, ctx, issues);
+    let routeRelation: GamescriptRouteRelation = 'or';
+    if (st.routeRelation !== undefined && st.routeRelation !== null) {
+      if (st.routeRelation === 'all' || st.routeRelation === 'or') routeRelation = st.routeRelation;
+      else if (!issues.includes('relation_invalid')) issues.push('relation_invalid');
+    }
+    const routes: ParsedGamescriptRoute[] = [];
+    if (Array.isArray(st.routes)) {
+      for (const r of st.routes) {
+        if (typeof r !== 'object' || r === null || Array.isArray(r)) continue;
+        const rt = r as Record<string, unknown>;
+        const rIssues: GamescriptIssue[] = [];
+        const rMember = parseMemberField(rt.member, ctx, rIssues);
+        const rActions = parseActionList(rt.actions, ctx, rIssues);
+        for (const issue of rIssues) {
+          if (!issues.includes(issue)) issues.push(issue);
         }
+        routes.push({
+          label: typeof rt.label === 'string' && rt.label.trim() !== '' ? rt.label : null,
+          legacyText: false,
+          member: rMember.member,
+          memberResolved: rMember.memberResolved,
+          actions: rActions,
+          note: typeof rt.note === 'string' ? rt.note : null,
+          issues: rIssues,
+        });
       }
     }
-    const actions: ParsedGamescriptAction[] = Array.isArray(st.actions)
-      ? st.actions.flatMap((a) => {
-          if (typeof a !== 'object' || a === null) return [];
-          const act = a as Record<string, unknown>;
-          const type = act.type;
-          let label: string | null = null;
-          let unresolved = false;
-          if (type === 'skill') {
-            if (isLegalSkillRef(act.ref)) {
-              label = ctx?.skillNameById?.get(act.ref) ?? null;
-              unresolved = ctx?.skillNameById != null && label === null;
-            } else {
-              unresolved = true;
-            }
-            if (unresolved) issues.push('action_unresolved');
-          } else if (type === 'item') {
-            // 自由输入道具名照常显示（label=名称本身）；不在常用清单 = 消费端可能无法
-            // 执行 ⇒ 降级标注（不丢、不拦——2026-12-12 自由输入裁定，L1-019）。
-            if (typeof act.ref === 'string' && act.ref !== '') {
-              label = act.ref;
-              unresolved = !GAMESCRIPT_SUGGESTED_ITEMS.includes(act.ref);
-            } else {
-              unresolved = true;
-            }
-            if (unresolved) issues.push('action_unresolved');
-          } else if (type !== 'switch_in') {
-            unresolved = true;
-            issues.push('action_unresolved');
-          }
-          return [{ action: { type, ref: act.ref } as GamescriptActionJson, label, unresolved }];
-        })
+    // 旧 v1.2 自由文本并列：兼容读取为纯文本做法（legacyText=true），不丢不猜。
+    const alts: string[] = Array.isArray(st.alts)
+      ? (st.alts as unknown[]).filter((a): a is string => typeof a === 'string' && a.trim() !== '')
       : [];
+    for (const a of alts) {
+      routes.push({
+        label: a,
+        legacyText: true,
+        member: null,
+        memberResolved: null,
+        actions: [],
+        note: null,
+        issues: [],
+      });
+    }
     const note = typeof st.note === 'string' ? st.note : null;
-    steps.push({ index, goal, goalId, goalName, member, memberResolved, actions, note, issues });
+    steps.push({
+      index,
+      goal,
+      goalId,
+      goalName,
+      member,
+      memberResolved,
+      actions,
+      routeRelation,
+      routes,
+      alts,
+      note,
+      issues,
+    });
   });
   return {
     status: steps.length > 0 ? 'ok' : 'invalid_structure',
