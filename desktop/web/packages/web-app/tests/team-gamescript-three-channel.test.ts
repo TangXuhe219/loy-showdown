@@ -201,6 +201,22 @@ test('读门：合法剧本正常解析（goal 命中词表出中文名）', () 
   assert.equal(r.steps[1].actions[0].unresolved, false);
 });
 
+test('读门：goal 存词表中文名也能归一到规范 id（编辑器存名 → 引擎消费要 id）', () => {
+  const gs: TeamGamescriptJson = {
+    schema: 'team_gamescript/v1',
+    vocab_version: '2026-12-12.1',
+    steps: [
+      { ...legalStep, goal: '首领化铺场' },
+      { ...legalStep, goal: ' 进攻 ' },
+    ],
+  };
+  const r = parseTeamGamescript(gs, { vocab: VOCAB });
+  assert.equal(r.steps[0].goalId, 'setup_leader_trait');
+  assert.equal(r.steps[0].goalName, '首领化铺场');
+  assert.deepEqual(r.steps[0].issues, [], '中文名命中不得再误标 goal_unknown');
+  assert.equal(r.steps[1].goalId, 'sweep', '首尾空白容忍');
+});
+
 test('读门：goal 不在词表 = goal_unknown（显示原 id，不丢步）', () => {
   const gs: TeamGamescriptJson = {
     schema: 'team_gamescript/v1',

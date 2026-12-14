@@ -1,9 +1,9 @@
 /**
- * 队伍编辑页「打法步骤」区（ADR-464 S2 / D6）。
+ * 队伍编辑页「打法步骤」区（ADR-464 S2 / D6；ADR-475 v2）。
  *
- * 形态：每步一卡四件套 = goal **自由输入**（词表 datalist 仅提示，2026-12-12 用户裁定）/ 成员
- * 选择器（队内槽位，**存储落身份** {family_id, form_id}，禁槽位下标 CORR-LINEUP-022）/
- * 动作列表（技能=协议 id 选择器、道具=**自由名称**〔常用清单仅提示〕、switch_in）/
+ * 形态：每步一卡 = 序号 + goal 自由输入（词表 datalist 仅提示）/ 成员头像选择器
+ * （队内槽位，**存储落身份** {family_id, form_id}，禁槽位下标 CORR-LINEUP-022）/
+ * 动作 chips（技能=协议 id + 技能图标、共鸣魔法=种子清单图标、未识别=警示态、switch_in）/
  * 备注（≤200 字）。可增删、可排序；上限 8 步 × 8 动作（契约 §1）。
  *
  * 作者面**不出现**谓词、权重、版本号（ADR-464 D6：作者面 ≠ 数据模型）。
@@ -11,20 +11,26 @@
  * 选择器绝不静默归一（D10 读取态降级在编辑器回显同样适用）；整份结构校验
  * （validateGamescript）不过的变更**拒收**（提示错误、UI 回弹），队伍保存永不被剧本阻塞。
  *
+ * ADR-475（2026-12-13 用户实走反馈）：
+ * - 动作短语先过技能归一层（精确 → 去声调拼音；「超位投射」→「超维投射」），
+ *   item **只有命中共鸣魔法种子清单才叫共鸣魔法**，其余显式标「未识别」；
+ * - 确认指认后描述区**从 steps 反向生成结构化打法文本**（成员/编号步骤/动作/要点），
+ *   不再依赖原文能否被替换；
+ * - 卡片形态 = 成员小头像 + 技能图标 chips（子组件见 gamescript/ 目录）。
+ *
  * ✅ 符合 L1-003（仅渲染）、L1-007/008（令牌）、L2-011（复用 loadGoalVocab/loadSkillCatalog）。
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { borderRadius, colors, spacing, typography } from '@loyshowdown/shared-ui';
 import { selectActiveProfile, useAiAssistantStore } from '../../stores/aiAssistantStore';
 import { AiAssistantHttpError, askAssistant } from '../../api/aiAssistant';
-import { loadPetCatalog, type PetFamily } from '../../data/petCatalog';
+import { loadPetCatalog, petAvatarUrlBySlot, type PetFamily } from '../../data/petCatalog';
+import { seedDataSource, type ResonanceMagicData } from '../../data/seedDataSource';
 import { PetSelectionDialog } from '../petSelection/PetSelectionDialog';
 import type { Team } from '../../data/teamStore';
 import {
   GAMESCRIPT_MAX_ACTIONS,
-  GAMESCRIPT_MAX_NOTE,
   GAMESCRIPT_MAX_STEPS,
-  GAMESCRIPT_SUGGESTED_ITEMS,
   type GamescriptActionJson,
   type GamescriptStepJson,
   type GoalVocab,
@@ -36,21 +42,26 @@ import {
 } from '../../data/teamGamescript';
 import { loadSkillCatalog } from '../../data/skillCatalog';
 import { normalizePetName } from '../../data/gamescriptNormalize';
+import { buildSkillNameIndex } from '../../data/gamescriptSkillMatch';
 import {
   applyPinsToSteps,
   buildExtractionQuestion,
+  buildStructuredDescription,
   clampDescription,
   draftToSteps,
-  entityChoiceValues,
   parseExtractionDraft,
-  rewriteDescription,
 } from '../../data/gamescriptExtract';
+import {
+  GamescriptStepCard,
+  type GamescriptMemberOption,
+} from './gamescript/GamescriptStepCard';
+import { GamescriptEntityPanel } from './gamescript/GamescriptEntityPanel';
 
 export interface TeamGamescriptCardProps {
   team: Team;
   value: TeamGamescriptJson | null;
   onChange: (next: TeamGamescriptJson | null) => void;
-  /** ADR-471 需求一：智能重排确认后把描述改写为正式名结构化版本（用户 2026-12-13 明确要求）。 */
+  /** ADR-475 D1：确认指认后把描述替换为**结构化打法文本**（steps 投影，用户 2026-12-13 反馈驱动）。 */
   onDescriptionChange?: (next: string) => void;
   t: (key: string, options?: Record<string, unknown>) => string;
 }
@@ -60,23 +71,6 @@ function stepsOf(value: TeamGamescriptJson | null): GamescriptStepJson[] {
   if (!value || value.schema !== 'team_gamescript/v1' || !Array.isArray(value.steps)) return [];
   return value.steps as GamescriptStepJson[];
 }
-
-const rowStyle = {
-  display: 'flex',
-  alignItems: 'center',
-  gap: spacing.sm,
-  flexWrap: 'wrap' as const,
-};
-
-const selectStyle: React.CSSProperties = {
-  padding: '6px 8px',
-  borderRadius: borderRadius.sm,
-  border: `1px solid ${colors.border}`,
-  background: colors.surface,
-  color: colors.text,
-  fontSize: 13,
-  maxWidth: 260,
-};
 
 const chipBtnStyle = (color: string): React.CSSProperties => ({
   padding: '3px 10px',
@@ -91,12 +85,10 @@ const chipBtnStyle = (color: string): React.CSSProperties => ({
 export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange, t }: TeamGamescriptCardProps) {
   const [vocab, setVocab] = useState<GoalVocab | null>(null);
   const [skills, setSkills] = useState<Array<{ ref: number; name: string }> | null>(null);
+  const [magics, setMagics] = useState<ResonanceMagicData[]>([]);
   const [error, setError] = useState<string[] | null>(null);
-  const [skillPicking, setSkillPicking] = useState<number | null>(null); // 正在加技能的步下标
-  const [itemPicking, setItemPicking] = useState<number | null>(null); // 正在加共鸣魔法的步下标
-  const [itemDraft, setItemDraft] = useState('');
   // ── ADR-471 S2：智能重排描述（两段式，用户 2026-12-13 定义流程）──
-  // 一段=实体分析+指认面板（模糊精灵列候选）；二段=改写原文+生成步骤草稿。
+  // 一段=实体分析+指认面板（模糊精灵列候选）；确认后本地改写+落卡（单次 LLM 调用）。
   const profile = useAiAssistantStore(selectActiveProfile);
   const [generating, setGenerating] = useState(false);
   const [genHint, setGenHint] = useState<string | null>(null);
@@ -118,27 +110,72 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
         .sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN'));
       setSkills(list);
     });
+    // 共鸣魔法种子清单（7 条）：动作分类与图标的数据面（ADR-475 D2）
+    void seedDataSource.loadResonanceMagics().then((r) => setMagics(r.resonance_magics));
   }, []);
 
-  // 步骤动作的技能选择器 = **队伍实际携带的技能**（2026-12-13 用户反馈：不出全量图鉴）。
-  const carriedSkills = useMemo(() => {
-    if (!skills) return null;
+  /** 队伍实际携带的技能 ref 集合（**真实集合**，不回落全量——用于同名双 id 优先与「未携带」标记）。 */
+  const carriedSkillRefs = useMemo(() => {
     const carried = new Set<number>();
     for (const slot of team.slots) {
       if (slot.pet) for (const sid of slot.pet.skills) carried.add(sid);
     }
-    const list = skills.filter((s) => carried.has(s.ref));
+    return carried;
+  }, [team.slots]);
+
+  // 步骤动作的技能选择器 = **队伍实际携带的技能**（2026-12-13 用户反馈：不出全量图鉴）。
+  const carriedSkills = useMemo(() => {
+    if (!skills) return null;
+    const list = skills.filter((s) => carriedSkillRefs.has(s.ref));
     return list.length > 0 ? list : skills; // 队伍还没配技能时回落全量（空队伍也要能起草稿）
-  }, [skills, team.slots]);
+  }, [skills, carriedSkillRefs]);
+
+  /** 技能名索引（精确 → 去声调拼音；ADR-475 D2）。 */
+  const skillIndex = useMemo(() => buildSkillNameIndex(skills ?? []), [skills]);
+  const magicNames = useMemo(() => magics.map((m) => m.name), [magics]);
+  const magicByName = useMemo(() => new Map(magics.map((m) => [m.name, m])), [magics]);
+  /** 图鉴全量名（正式名 + 形态名；实体归一用）。 */
+  const catalogNames = useMemo(
+    () =>
+      (families ?? []).flatMap((f) => [
+        f.name,
+        ...f.forms.map((x) => `${f.name}·${x.formName}`.replace(/·$/, '')),
+      ]),
+    [families],
+  );
+
+  /** 队内可指派成员（带头像；随机槽排除）。头像走形态级解析（iconUrl 种子为空，必须走图鉴）。 */
+  const memberOptions: GamescriptMemberOption[] = useMemo(() => {
+    const familyById = new Map((families ?? []).map((f) => [f.id, f]));
+    return team.slots.flatMap((slot, i) => {
+      if (slot.slotType === 'random' || !slot.pet) return [];
+      const pet = slot.pet;
+      return [
+        {
+          key: JSON.stringify({ family_id: pet.familyId, form_id: pet.formId ?? undefined }),
+          label: `${i + 1}·${pet.name}`,
+          name: pet.name,
+          avatarUrl:
+            petAvatarUrlBySlot(familyById, {
+              familyId: pet.familyId,
+              formId: pet.formId ?? null,
+              name: pet.name,
+            }) ?? pet.iconUrl,
+          member: { family_id: pet.familyId, ...(pet.formId != null ? { form_id: pet.formId } : {}) },
+        },
+      ];
+    });
+  }, [team.slots, families]);
+  const memberNameByKey = useMemo(() => new Map(memberOptions.map((o) => [o.key, o.name])), [memberOptions]);
 
   const steps = useMemo(() => stepsOf(value), [value]);
 
-  /** 应用一次变更：结构校验不过 = 拒收（提示 + 不落值，受控组件自动回弹）。 */
-  const apply = (nextSteps: GamescriptStepJson[]) => {
+  /** 应用一次变更：结构校验不过 = 拒收（提示 + 不落值，受控组件自动回弹）。返回是否落值。 */
+  const apply = (nextSteps: GamescriptStepJson[]): boolean => {
     if (nextSteps.length === 0) {
       setError(null);
       onChange(null);
-      return;
+      return true;
     }
     const next: TeamGamescriptJson = {
       schema: 'team_gamescript/v1',
@@ -148,10 +185,11 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
     const errors = validateGamescript(next);
     if (errors.length > 0) {
       setError(errors);
-      return;
+      return false;
     }
     setError(null);
     onChange(next);
+    return true;
   };
 
   const mutateStep = (index: number, patch: Partial<GamescriptStepJson>) => {
@@ -181,25 +219,39 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
 
   const removeStep = (index: number) => apply(steps.filter((_, i) => i !== index));
 
-  /** ADR-471 S2：智能重排描述（两段式，用户 2026-12-13 定义流程）。
-   *  一段=实体分析+指认面板（模糊精灵列候选）；二段=改写原文+生成步骤草稿。 */
-  const loadLlmCtx = async () => {
-    const [catalog, skillEntries] = await Promise.all([loadPetCatalog(), loadSkillCatalog()]);
-    const catalogNames = catalog.flatMap((f) => [
-      f.name,
-      ...f.forms.map((x) => `${f.name}·${x.formName}`.replace(/·$/, '')),
-    ]);
-    const skillNameById = new Map(skillEntries.map((s) => [s.name, s.gameSkillId ?? s.id]));
-    return { catalogNames, skillNameById };
+  /** 合并相邻步（宏观粒度人工微调，2026-12-13 用户反馈「步骤很难定义到什么程度才算足够宏观」）：
+   *  本步并入下一步：动作/并列做法拼接（各受上限约束），备注用「；」连接，goal 保留下一步的
+   *  （合并后的阶段名以后来的为准，用户可随手改）。 */
+  const mergeWithNext = (index: number) => {
+    if (index < 0 || index >= steps.length - 1) return;
+    const a = steps[index];
+    const b = steps[index + 1];
+    const merged: GamescriptStepJson = {
+      goal: b.goal,
+      member: a.member ?? b.member,
+      actions: [...a.actions, ...b.actions].slice(0, GAMESCRIPT_MAX_ACTIONS),
+      alts: [...(a.alts ?? []), ...(b.alts ?? [])].slice(0, 4),
+      note: [a.note, b.note].filter((x): x is string => !!x && x.trim() !== '').join('；') || null,
+    };
+    const next = [...steps];
+    next.splice(index, 2, merged);
+    apply(next);
   };
 
+  /** ADR-471 S2：智能重排描述（2026-12-13 合并单调用版）。
+   *  一次 LLM 调用出「精灵清单+步骤草稿」→ 指认面板 → 确认后本地改写+落卡。 */
   const askOnce = async (
     question: string,
     descriptionBody: string,
+    /** 队伍上下文块（成员/携带技能/共鸣魔法清单——LLM 只做选择，不做命名）。 */
+    teamBlocks: Array<{ title: string; body: string }> = [],
   ): Promise<{ raw: string; truncated: boolean }> => {
     if (!profile) throw new Error(t('team_edit_gamescript_gen_no_profile'));
-    // 文案本体走 context 块（服务端 question 上限 1000 字符=413 闸；context 60K）。
+    // 文案本体走 context 块（服务端 question 上限 1000 字符=413 闸；context 60K / ≤8 块）。
     const { text: clamped, truncated } = clampDescription(descriptionBody);
+    const blocks = [{ title: '对局解说文案', body: clamped }, ...teamBlocks]
+      .filter((b) => b.body.trim() !== '')
+      .slice(0, 8);
     const call = async (): Promise<string> => {
       const ctrl = new AbortController();
       let raw = '';
@@ -210,7 +262,7 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
           style: 'fact',
           ephemeral: true,
           historyLimit: 0,
-          context: { kind: 'team_edit', blocks: [{ title: '对局解说文案', body: clamped }] },
+          context: { kind: 'team_edit', blocks },
         },
         {
           onMeta: () => {},
@@ -239,9 +291,25 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
     }
   };
 
-  /** 一段（合并单调用版）：一次 LLM 调用出「精灵清单+步骤草稿」→ 指认面板。
+  /** 图鉴全量名（memo 未就绪时补一次加载；loadPetCatalog 进程内缓存，代价可忽略）。 */
+  const ensureCatalogNames = async (): Promise<string[]> => {
+    if (catalogNames.length > 0) return catalogNames;
+    const catalog = await loadPetCatalog();
+    return catalog.flatMap((f) => [
+      f.name,
+      ...f.forms.map((x) => `${f.name}·${x.formName}`.replace(/·$/, '')),
+    ]);
+  };
+
+  /** 队伍六槽成员名（去重保序；随机槽/空槽天然缺席）。 */
+  const teamMemberNames = useMemo(
+    () => [...new Set(team.slots.flatMap((s) => (s.pet ? [s.pet.name] : [])))],
+    [team.slots],
+  );
+
+  /** 智能重排（单调用）：一次 LLM 调用出「精灵清单+步骤草稿」→ 指认面板。
    *  2026-12-13 实走反馈：两段串行调用时间翻倍且上游断连面翻倍 ⇒ 合并回单次；
-   *  「改写原文」在确认后用本地替换完成（无第二次调用），指认语义不变。 */
+   *  确认后本地完成「结构化描述 + 指认回刷 + 动作归一」落卡（无第二次调用）。 */
   const startSmartReorder = async () => {
     if (generating) return;
     if (!team.description.trim()) {
@@ -255,9 +323,16 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
     setGenHint(null);
     setGenerating(true);
     try {
-      const catalogNames = (await loadPetCatalog()).map((f) => f.name);
-      const teamNames = team.slots.flatMap((s) => (s.pet ? [s.pet.name] : []));
-      const { raw, truncated } = await askOnce(buildExtractionQuestion(), team.description);
+      // 图鉴全量名（正式名+形态名；memo 已就绪时直接用，未就绪则等一次加载）
+      const names = await ensureCatalogNames();
+      const teamNames = teamMemberNames;
+      // ADR-475：把队伍上下文交给 LLM（成员/携带技能/共鸣魔法清单），让它只做选择不做命名
+      const carriedNames = (skills ?? []).filter((s) => carriedSkillRefs.has(s.ref)).map((s) => s.name);
+      const { raw, truncated } = await askOnce(buildExtractionQuestion(), team.description, [
+        { title: '队伍六槽成员（pets 以此为准）', body: teamNames.join('、') },
+        { title: '队伍携带技能（actions 只能填这些原名）', body: carriedNames.join('、') },
+        { title: '共鸣魔法清单（actions 可填这些名字）', body: magicNames.join('、') },
+      ]);
       const draft = parseExtractionDraft(raw);
       if (!draft || draft.steps.length === 0) {
         setGenHint(t('team_edit_gamescript_gen_empty'));
@@ -267,7 +342,7 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
       if (truncated) setGenHint(t('team_edit_gamescript_gen_truncated'));
       setEntityList(
         [...new Set(draft.pets)].slice(0, 12).map((raw) => {
-          const r = normalizePetName(raw, { catalogNames, teamNames });
+          const r = normalizePetName(raw, { catalogNames: names, teamNames });
           return { raw, resolved: r.resolved, candidates: r.candidates ?? [], choice: r.resolved ?? '' };
         }),
       );
@@ -281,7 +356,18 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
     }
   };
 
-  /** 确认指认 → 本地完成「描述改写 + 指认回刷」落卡（无第二次 LLM 调用——时间减半）。 */
+  /** 成员身份 key（与 memberOptions / 步骤 member 同口径：form_id 缺省 = 键里缺席）。 */
+  const memberKeyOf = (member: GamescriptStepJson['member']): string =>
+    member ? JSON.stringify({ family_id: member.family_id, form_id: member.form_id }) : '';
+
+  /** 动作展示名（结构化描述与卡片同源；skill 用正式名，item 用原文，switch=换入）。 */
+  const actionLabelOf = (action: GamescriptActionJson): string => {
+    if (action.type === 'switch_in') return t('team_edit_gamescript_action_switch');
+    if (action.type === 'skill') return skillIndex.byRef.get(action.ref as number)?.name ?? String(action.ref);
+    return String(action.ref ?? '');
+  };
+
+  /** 确认指认 → 本地完成「结构化描述 + 指认回刷 + 动作归一」落卡（无第二次 LLM 调用）。 */
   const confirmEntitiesAndGenerate = async () => {
     const pins = new Map<string, string>();
     for (const e of entityList) {
@@ -290,11 +376,8 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
     setGenHint(null);
     setGenerating(true);
     try {
-      const rewritten = rewriteDescription(team.description, pins);
-      // 需求一：描述原文 → 结构化内容（正式名版）随确认落回描述区（用户 2026-12-13 明确要求）
-      if (rewritten !== team.description) onDescriptionChange?.(rewritten);
-      const { catalogNames, skillNameById } = await loadLlmCtx();
-      const teamNames = team.slots.flatMap((s) => (s.pet ? [s.pet.name] : []));
+      const names = await ensureCatalogNames();
+      const teamNames = teamMemberNames;
       const memberByName = new Map(
         team.slots
           .filter((s) => s.pet)
@@ -310,15 +393,29 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
         return;
       }
       const { steps: draftSteps, unresolvedMembers } = draftToSteps(draft, {
-        normalizeCtx: { catalogNames, teamNames, aliasMap: pins },
-        skillNameById,
+        normalizeCtx: { catalogNames: names, teamNames, aliasMap: pins },
+        skillIndex,
+        carriedSkillRefs,
         memberByName,
       });
       // 指认回刷双保险：步骤文本里仍残留的原文写法替换成正式名
       const pinned = applyPinsToSteps(draftSteps.slice(0, GAMESCRIPT_MAX_STEPS), pins);
-      apply(pinned);
+      const applied = apply(pinned);
       const parts: string[] = [];
-      if (rewritten !== team.description) parts.push(t('team_edit_gamescript_desc_rewritten'));
+      // ADR-475 D1：描述区改为 steps 的**结构化投影**（不再依赖原文能否匹配；用户 2026-12-13 反馈
+      // 「步骤都生成了原文还是那个鬼样子」）。写门拒收时不改描述，避免与卡片不一致。
+      if (applied) {
+        const structured = buildStructuredDescription({
+          teamMemberNames: teamNames,
+          steps: pinned,
+          memberNameOf: (m) => (m ? memberNameByKey.get(memberKeyOf(m)) ?? null : null),
+          actionLabelOf,
+        });
+        if (structured && structured !== team.description) {
+          onDescriptionChange?.(structured);
+          parts.push(t('team_edit_gamescript_desc_rewritten'));
+        }
+      }
       if (unresolvedMembers.length > 0) parts.push(t('team_edit_gamescript_gen_unresolved', { names: unresolvedMembers.join('、') }));
       parts.push(t('team_edit_gamescript_gen_done'));
       setGenHint(parts.join(' '));
@@ -341,20 +438,6 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
     }
     mutateStep(index, { actions: [...step.actions, action] });
   };
-
-  // ── 选择器数据 ──
-  const memberOptions = useMemo(
-    () =>
-      team.slots
-        .map((slot, i) => ({ slot: slot, i }))
-        .filter(({ slot }) => slot.slotType !== 'random' && slot.pet)
-        .map(({ slot, i }) => ({
-          key: JSON.stringify({ family_id: slot.pet!.familyId, form_id: slot.pet!.formId ?? undefined }),
-          label: `${i + 1}·${slot.pet!.name}`,
-          member: { family_id: slot.pet!.familyId, ...(slot.pet!.formId != null ? { form_id: slot.pet!.formId! } : {}) },
-        })),
-    [team.slots],
-  );
 
   return (
     <div data-testid="gamescript_section" style={{ marginTop: spacing.md }}>
@@ -380,212 +463,36 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
             ))}
           </datalist>
 
-      {steps.map((step, i) => {
-        const memberKey = step.member ? JSON.stringify({ family_id: step.member.family_id, form_id: step.member.form_id }) : '';
-        const memberKnown = !step.member || memberOptions.some((o) => o.key === memberKey);
-        return (
-          <div
-            key={i}
-            data-testid={`gamescript_step_${i}`}
-            style={{
-              border: `1px solid ${colors.border}`,
-              borderRadius: borderRadius.md,
-              padding: spacing.sm,
-              marginBottom: spacing.sm,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: spacing.sm,
-            }}
-          >
-            <div style={rowStyle}>
-              <span style={{ ...typography.caption, color: colors.textSecondary, minWidth: 44 }}>
-                {t('team_edit_gamescript_step', { index: i + 1 })}
-              </span>
-              {/* goal 自由输入（词表 datalist 仅提示）；文本走宽松通道——删光重打不被回弹 */}
-              <input
-                data-testid={`gamescript_goal_${i}`}
-                list="gamescript_goal_vocab_dl"
-                value={step.goal}
-                onChange={(e) => mutateStepLoose(i, { goal: e.target.value })}
-                placeholder={(vocab?.goals ?? [])[0]?.name ? `例如：${vocab!.goals[0].name}` : t('team_edit_gamescript_goal_input_placeholder')}
-                style={{ ...selectStyle, minWidth: 200 }}
-                aria-label={t('team_edit_gamescript_goal_label')}
-              />
-              <select
-                data-testid={`gamescript_member_${i}`}
-                value={memberKnown ? memberKey : '__missing__'}
-                onChange={(e) => {
-                  const v = e.target.value;
-                  if (v === '') mutateStep(i, { member: null });
-                  else if (v === '__missing__') return; // 保留原值（成员缺失仅可删除/改选）
-                  else {
-                    const o = memberOptions.find((x) => x.key === v);
-                    if (o) mutateStep(i, { member: o.member });
-                  }
-                }}
-                style={selectStyle}
-                aria-label={t('team_edit_gamescript_member_label')}
-              >
-                <option value="">{t('team_edit_gamescript_member_none')}</option>
-                {!memberKnown && step.member && (
-                  <option value="__missing__">{t('team_edit_gamescript_member_missing')}</option>
-                )}
-                {memberOptions.map((o) => (
-                  <option key={o.key} value={o.key}>{o.label}</option>
-                ))}
-              </select>
-              <span style={{ flex: 1 }} />
-              {/* 顺序/删除用文字按钮（2026-12-12 用户反馈：↑↓× 含义不可读） */}
-              <button disabled={i === 0} onClick={() => moveStep(i, -1)} style={{ ...chipBtnStyle(colors.textSecondary), border: 'none' }}>{t('team_edit_gamescript_move_up')}</button>
-              <button disabled={i === steps.length - 1} onClick={() => moveStep(i, 1)} style={{ ...chipBtnStyle(colors.textSecondary), border: 'none' }}>{t('team_edit_gamescript_move_down')}</button>
-              <button onClick={() => removeStep(i)} style={{ ...chipBtnStyle(colors.error), border: 'none' }}>{t('team_edit_gamescript_remove')}</button>
-            </div>
-
-            <div style={rowStyle}>
-              <span style={{ ...typography.caption, color: colors.textSecondary }}>{t('team_edit_gamescript_actions_label')}</span>
-              {step.actions.map((a, j) => {
-                const label =
-                  a.type === 'switch_in'
-                    ? t('team_edit_gamescript_action_switch')
-                    : a.type === 'item'
-                      ? `${t('team_edit_gamescript_action_item')}·${String(a.ref)}`
-                      : `${t('team_edit_gamescript_action_skill')}·${skills?.find((s) => s.ref === a.ref)?.name ?? String(a.ref)}`;
-                const bad = a.type === 'skill' && !isLegalSkillRef(a.ref);
-                return (
-                  <span
-                    key={j}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 4,
-                      padding: '2px 8px',
-                      borderRadius: borderRadius.sm,
-                      fontSize: 12,
-                      color: bad ? colors.error : colors.text,
-                      border: `1px solid ${bad ? colors.error : colors.border}`,
-                    }}
-                  >
-                    {label}
-                    <button
-                      aria-label={`${t('team_edit_gamescript_action_remove')} ${j + 1}`}
-                      onClick={() => mutateStep(i, { actions: step.actions.filter((_, k) => k !== j) })}
-                      style={{ border: 'none', background: 'transparent', color: colors.textSecondary, cursor: 'pointer', padding: 0 }}
-                    >
-                      ×
-                    </button>
-                  </span>
-                );
-              })}
-              {skillPicking === i ? (
-                <select
-                  autoFocus
-                  value=""
-                  onChange={(e) => {
-                    const ref = Number(e.target.value);
-                    setSkillPicking(null);
-                    if (Number.isFinite(ref) && ref > 0) addAction(i, { type: 'skill', ref });
-                  }}
-                  onBlur={() => setSkillPicking(null)}
-                  style={selectStyle}
-                >
-                  <option value="">{t('team_edit_gamescript_skill_pick')}</option>
-                  {(carriedSkills ?? []).map((s) => (
-                    <option key={s.ref} value={s.ref}>{s.name}</option>
-                  ))}
-                </select>
-              ) : (
-                <button data-testid={`gamescript_add_skill_${i}`} onClick={() => setSkillPicking(i)} style={chipBtnStyle(colors.primary)}>
-                  {t('team_edit_gamescript_action_add_skill')}
-                </button>
-              )}
-              {itemPicking === i ? (
-                <>
-                  <input
-                    autoFocus
-                    data-testid={`gamescript_item_input_${i}`}
-                    list="gamescript_item_suggest_dl"
-                    value={itemDraft}
-                    placeholder={t('team_edit_gamescript_item_input_placeholder')}
-                    onChange={(e) => setItemDraft(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        const name = itemDraft.trim();
-                        if (name) {
-                          addAction(i, { type: 'item', ref: name });
-                          setItemDraft('');
-                          setItemPicking(null);
-                        }
-                      } else if (e.key === 'Escape') {
-                        setItemPicking(null);
-                        setItemDraft('');
-                      }
-                    }}
-                    style={{ ...selectStyle, width: 160 }}
-                    aria-label={t('team_edit_gamescript_item_input_placeholder')}
-                  />
-                  <datalist id="gamescript_item_suggest_dl">
-                    {GAMESCRIPT_SUGGESTED_ITEMS.map((name) => (
-                      <option key={name} value={name} />
-                    ))}
-                  </datalist>
-                  <button
-                    data-testid={`gamescript_item_confirm_${i}`}
-                    onClick={() => {
-                      const name = itemDraft.trim();
-                      if (!name) return;
-                      addAction(i, { type: 'item', ref: name });
-                      setItemDraft('');
-                      setItemPicking(null);
-                    }}
-                    style={chipBtnStyle(colors.primary)}
-                  >
-                    {t('team_edit_gamescript_item_confirm')}
-                  </button>
-                </>
-              ) : (
-                <button
-                  data-testid={`gamescript_add_item_${i}`}
-                  onClick={() => {
-                    setItemPicking(i);
-                    setItemDraft('');
-                  }}
-                  style={chipBtnStyle(colors.primary)}
-                >
-                  {t('team_edit_gamescript_action_add_item')}
-                </button>
-              )}
-              <button
-                data-testid={`gamescript_add_switch_${i}`}
-                onClick={() => {
-                  // 换入必须有换入的精灵（= 该步成员）；没选先提示（2026-12-13 用户反馈）
-                  if (!step.member) {
-                    setGenHint(t('team_edit_gamescript_switch_need_member'));
-                    return;
-                  }
-                  addAction(i, { type: 'switch_in' });
-                }}
-                style={chipBtnStyle(colors.primary)}
-              >
-                {t('team_edit_gamescript_action_add_switch')}
-              </button>
-            </div>
-
-            <input
-              data-testid={`gamescript_note_${i}`}
-              value={step.note ?? ''}
-              maxLength={GAMESCRIPT_MAX_NOTE}
-              placeholder={t('team_edit_gamescript_note_placeholder')}
-              onChange={(e) => mutateStepLoose(i, { note: e.target.value === '' ? null : e.target.value })}
-              style={{
-                ...selectStyle,
-                width: '100%',
-                maxWidth: 'none',
-                boxSizing: 'border-box',
-              }}
-            />
-          </div>
-        );
-      })}
+      {steps.map((step, i) => (
+        <GamescriptStepCard
+          key={i}
+          step={step}
+          index={i}
+          stepCount={steps.length}
+          memberOptions={memberOptions}
+          skillOptions={carriedSkills ?? []}
+          carriedSkillRefs={carriedSkillRefs}
+          skillIndex={skillIndex}
+          magicByName={magicByName}
+          magicNames={magicNames}
+          actionLimit={GAMESCRIPT_MAX_ACTIONS}
+          goalPlaceholder={
+            (vocab?.goals ?? [])[0]?.name
+              ? `例如：${vocab!.goals[0].name}`
+              : t('team_edit_gamescript_goal_input_placeholder')
+          }
+          t={t}
+          onGoalChange={(v) => mutateStepLoose(i, { goal: v })}
+          onNoteChange={(v) => mutateStepLoose(i, { note: v })}
+          onMemberChange={(m) => mutateStep(i, { member: m })}
+          onMove={(d) => moveStep(i, d)}
+          onRemove={() => removeStep(i)}
+          onMergeNext={() => mergeWithNext(i)}
+          onAltsChange={(alts) => mutateStepLoose(i, { alts })}
+          onAddAction={(a) => addAction(i, a)}
+          onRemoveAction={(j) => mutateStep(i, { actions: step.actions.filter((_, k) => k !== j) })}
+        />
+      ))}
 
       {error && (
         <div data-testid="gamescript_errors" style={{ ...typography.caption, color: colors.error, marginBottom: spacing.sm }}>
@@ -624,61 +531,18 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
         </div>
       )}
 
-      {/* 指认面板（一段产出：模糊精灵列候选，用户确定后二段改写原文+生成步骤——用户 2026-12-13 定义流程） */}
+      {/* 指认面板（一段产出；确认后本地生成结构化描述 + 落卡——ADR-475 D1） */}
       {phase === 'entities' && (
-        <div data-testid="gamescript_entity_panel" style={{ border: `1px solid ${colors.border}`, borderRadius: borderRadius.md, padding: spacing.sm, marginBottom: spacing.sm }}>
-          <div style={{ ...typography.caption, fontWeight: 700, color: colors.text, marginBottom: spacing.sm }}>
-            {t('team_edit_gamescript_entity_title')}
-          </div>
-          {entityList.map((e, i) => {
-            // 下拉可选值 = 归一结果 → 候选 → 当前选择（去重）。**当前选择必须始终在列**：
-            // 受控 select 无同值 option 会显示空白，用户看到的就是「从图鉴选完了没反应」
-            // （2026-12-13 二次反馈，见 entityChoiceValues 注释）。
-            const choiceValues = entityChoiceValues(e);
-            return (
-              <div key={e.raw} data-testid={`gamescript_entity_${i}`} style={{ ...rowStyle, marginBottom: spacing.xs }}>
-                <span style={{ ...typography.caption, color: colors.text, minWidth: 120 }}>{e.raw}</span>
-                <select
-                  data-testid={`gamescript_entity_choice_${i}`}
-                  value={e.choice}
-                  onChange={(ev) => {
-                    const v = ev.target.value;
-                    setEntityList((list) => list.map((x, k) => (k === i ? { ...x, choice: v } : x)));
-                  }}
-                  style={selectStyle}
-                  aria-label={t('team_edit_gamescript_entity_label')}
-                >
-                  <option value="">{t('team_edit_gamescript_entity_keep')}</option>
-                  {choiceValues.map((v) => (
-                    <option key={v} value={v}>
-                      {v === e.choice && v !== e.resolved ? `${v}（${t('team_edit_gamescript_entity_picked')}）` : v}
-                    </option>
-                  ))}
-                  {e.resolved === null && e.candidates.length === 0 && e.choice === '' && (
-                    <option value="">{t('team_edit_gamescript_entity_unknown')}</option>
-                  )}
-                </select>
-                {/* 候选之外的自由路径：复用图鉴选宠搜索（ADR-129 指认链入口；2026-12-13 用户反馈
-                    「最可能的置顶但不应该只有这些」——候选只是置顶排序，全图鉴都可搜可选） */}
-                <button
-                  data-testid={`gamescript_entity_search_${i}`}
-                  onClick={() => setEntitySearchIdx(i)}
-                  style={chipBtnStyle(colors.textSecondary)}
-                >
-                  {t('team_edit_gamescript_entity_search')}
-                </button>
-              </div>
-            );
-          })}
-          <button
-            data-testid="gamescript_entity_confirm"
-            disabled={generating}
-            onClick={() => void confirmEntitiesAndGenerate()}
-            style={{ ...chipBtnStyle(colors.primary), marginTop: spacing.sm }}
-          >
-            {generating ? t('team_edit_gamescript_generating') : t('team_edit_gamescript_entity_confirm')}
-          </button>
-        </div>
+        <GamescriptEntityPanel
+          entityList={entityList}
+          generating={generating}
+          t={t}
+          onChoiceChange={(i, v) =>
+            setEntityList((list) => list.map((x, k) => (k === i ? { ...x, choice: v } : x)))
+          }
+          onSearch={(i) => setEntitySearchIdx(i)}
+          onConfirm={() => void confirmEntitiesAndGenerate()}
+        />
       )}
 
       <div style={{ display: 'flex', alignItems: 'center', gap: spacing.sm, flexWrap: 'wrap' }}>
