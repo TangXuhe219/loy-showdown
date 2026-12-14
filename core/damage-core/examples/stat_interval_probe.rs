@@ -33,7 +33,7 @@ use damage_core::damage_reverse::{
 };
 use damage_core::stat_interval::{
     narrow_stat_interval_by_candidates, narrow_stat_interval_by_effective_range, stat_interval,
-    KnownStats, StatRange,
+    CultivationSpec, KnownStats, StatRange,
 };
 use damage_core::stat_reverse::stat_candidate_hull;
 use serde_json::{json, Value};
@@ -147,7 +147,7 @@ fn main() {
         let prior = stat_interval(
             hidden_base,
             KnownStats {
-                cultivation,
+                cultivation: CultivationSpec::known(cultivation),
                 ivs: None,
                 nature: None,
             },

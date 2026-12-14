@@ -1,15 +1,21 @@
-//! 面板六维区间（ADR-478 I0/I2）：未知个体/性格下的**合法区间** + 反解观测收窄。
+//! 面板六维区间（ADR-478 I0/I1/I2）：未知培养/个体/性格下的**合法区间** + 反解观测收窄。
 //!
 //! ## 口径
 //! - 公式唯一真源 = [`crate::calculate_pet_stats_at`]（不另写 HP/非 HP/性格/觉醒公式）。
-//! - 本批（I0/I2）要求**培养三维已知**（`Cultivation` = level/stage/growth）；未知培养的
-//!   枚举属 I1，未实现前调用方必须提供已知培养（`[TODO]`，不猜）。
-//! - 未知维只枚举**游戏合法域**：个体用 [`crate::cultivation::effective_iv_domain`]
-//!   （离散档位，不是连续 0..=iv_max）；性格用「中性 + 6×5 增减对」全集（中性是否合法
-//!   待确认，保守先收）。
+//! - 培养三维（level/stage/growth）按 [`CultivationSpec`] 逐维给 `Some`（已知）或 `None`
+//!   （未知，按合法域枚举，I1）。已知值必须在合法域内（level 1..=60 / stage 0..=10 /
+//!   growth 0..=50，越界 panic）；星级与成长联动（升到 N 星需成长 ≥ 10×N，N≤5；觉醒
+//!   6~10 沿用 50）——未知维枚举时按该约束裁剪域（如 stage 已知 3 ⇒ growth 30..=50；
+//!   growth 已知 35 ⇒ stage 0..=3）。
+//! - 枚举策略（I1）：引擎面板对 level/stage/growth 单调不减（公式各分项正系数线性增长 +
+//!   单调取整 + 成长加项）⇒ 未知培养维取**域端点角**（level min/max × 合法
+//!   `(stage,growth)` 下角/上角），在每个角上再枚举完整合法个体档 × 性格方向取 min/max；
+//!   单元测试与穷举（全部合法培养组合）逐位对齐。
+//! - 未知个体维用 [`crate::cultivation::effective_iv_domain`]（离散档位，不是连续
+//!   0..=iv_max）；未知性格用「中性 + 6×5 增减对」全集（中性是否合法待确认，保守先收）。
 //! - 输出逐维 `[min,max]` + `assumptions` + `joint_consistent`；**禁止**把中点/单点当面板值。
-//! - **任一维未知 ⇒ `joint_consistent=false`**：性格增/减跨维耦合，且个体有
-//!   「单只最多 3 维非零」规则（`stat_reverse` 已按用户口径落地）⇒ 逐维极值不可联合达成，
+//! - **任一维未知 ⇒ `joint_consistent=false`**：性格增/减跨维耦合、个体有
+//!   「单只最多 3 维非零」规则、培养三维也为同一只精灵共享 ⇒ 逐维极值不可联合达成，
 //!   逐维区间只是保守外包。
 //! - **I2 收窄**（[`narrow_stat_interval_by_effective_range`] /
 //!   [`narrow_stat_interval_by_candidates`]）：把伤害反解的有效属性区间 / `StatCandidate`
@@ -17,12 +23,14 @@
 //!   收窄不改变 `joint_consistent`（单维收窄不创造联合可达性）。
 //!
 //! ## 与 `damage_reverse::stat_interval_from_damage` 的区别
-//! 本模块 = 「已知 base + 已知/未知 IV/性格 → 面板区间」；后者 = 「伤害观测 → 反解区间」。
+//! 本模块 = 「已知 base + 已知/未知培养·IV·性格 → 面板区间」；后者 = 「伤害观测 → 反解区间」。
 //! 两者都叫 interval 但方向相反，消费方勿混用；I2 的收窄函数把两者接起来（本模块消费后者口径）。
 //!
 //! 合规：L1-018（公式只来自引擎）、L1-019（区间/未知维显式、不猜）。
 
-use crate::cultivation::{effective_iv_domain, Cultivation};
+use crate::cultivation::{
+    effective_iv_domain, Cultivation, MAX_BREAKTHROUGH_STAGE, MAX_GROWTH_LEVEL, MAX_LEVEL,
+};
 use crate::damage_core::{
     calculate_pet_stats_at, IndividualValues, NatureModifier, PetBaseStats, PetStats,
     RoundingMode, StatType,
@@ -63,12 +71,60 @@ pub enum IntervalNarrowError {
     EmptyIntersection,
 }
 
+/// 培养三维约束（ADR-478 I1）：`Some` = 已知值（必须在合法域内），`None` = 未知（按合法域枚举）。
+///
+/// 合法域：level 1..=60 / 突破星级 0..=10 / 成长等级 0..=50。星级与成长有联动约束
+/// 「升到 N 星需成长 ≥ 10×N（N≤5；觉醒 6~10 沿用 50）」——未知维枚举时按该约束裁剪。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CultivationSpec {
+    pub level: Option<i32>,
+    pub breakthrough_stage: Option<i32>,
+    pub growth_level: Option<i32>,
+}
+
+impl CultivationSpec {
+    /// 三维已知（由 [`Cultivation`] 构造）。
+    pub const fn known(cultivation: Cultivation) -> Self {
+        Self {
+            level: Some(cultivation.level),
+            breakthrough_stage: Some(cultivation.breakthrough_stage),
+            growth_level: Some(cultivation.growth_level),
+        }
+    }
+
+    /// 三维全未知（均按合法域枚举）。
+    pub const fn all_unknown() -> Self {
+        Self {
+            level: None,
+            breakthrough_stage: None,
+            growth_level: None,
+        }
+    }
+
+    /// 三维是否全部已知（点值路径前置）。
+    pub const fn is_fully_known(&self) -> bool {
+        self.level.is_some()
+            && self.breakthrough_stage.is_some()
+            && self.growth_level.is_some()
+    }
+}
+
+impl From<Cultivation> for CultivationSpec {
+    fn from(cultivation: Cultivation) -> Self {
+        Self::known(cultivation)
+    }
+}
+
 /// 已确证的输入（未确证的维走合法域枚举）。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct KnownStats {
-    /// 培养三维（本批必填；未知培养枚举属 I1）。
-    pub cultivation: Cultivation,
+    /// 培养三维约束：逐维 `Some` 已知 / `None` 未知（I1）。
+    pub cultivation: CultivationSpec,
     /// 公式个体（`effective_iv` 口径，不是原始 0/7..10）；`None` = 未知。
+    ///
+    /// 注意：公式个体随星级缩放（`原始×(min(stage,5)+1)`）。若 `ivs` 已知但
+    /// `breakthrough_stage` 未知，本函数把给定公式个体代入各端点星级枚举——这是
+    /// **保守外包**（可能包含 `(iv, stage)` 不联合可达的组合，区间只会偏宽不漏真值）。
     pub ivs: Option<IndividualValues>,
     /// 性格；`None` = 未知（枚举中性 + 6×5 增减对）。
     pub nature: Option<NatureModifier>,
@@ -185,20 +241,115 @@ fn nature_for_bucket(stat: StatType, bucket: i32) -> NatureModifier {
     }
 }
 
-/// 面板六维区间（ADR-478 I0）。
+/// 升到该星级所需的最低成长等级：`10×min(stage,5)`（0星0…5星50；觉醒 6~10 沿用 50）。
+fn min_growth_for_stage(stage: i32) -> i32 {
+    10 * stage.min(5)
+}
+
+fn validate_cultivation_spec(spec: CultivationSpec) {
+    if let Some(level) = spec.level {
+        assert!(
+            (1..=MAX_LEVEL).contains(&level),
+            "已知等级必须在 1..={MAX_LEVEL}，收到 {level}"
+        );
+    }
+    if let Some(stage) = spec.breakthrough_stage {
+        assert!(
+            (0..=MAX_BREAKTHROUGH_STAGE).contains(&stage),
+            "已知突破星级必须在 0..={MAX_BREAKTHROUGH_STAGE}，收到 {stage}"
+        );
+    }
+    if let Some(growth) = spec.growth_level {
+        assert!(
+            (0..=MAX_GROWTH_LEVEL).contains(&growth),
+            "已知成长等级必须在 0..={MAX_GROWTH_LEVEL}，收到 {growth}"
+        );
+    }
+}
+
+/// 培养三维合法域 `(level, breakthrough_stage, growth_level)`：
+/// 未知维按合法域枚举，并按「升到 N 星需成长 ≥ 10×N（N≤5；觉醒沿用 50）」裁剪联动维。
+fn cultivation_domains(spec: CultivationSpec) -> (StatRange, StatRange, StatRange) {
+    let level = match spec.level {
+        Some(level) => StatRange::point(level),
+        None => StatRange {
+            min: 1,
+            max: MAX_LEVEL,
+        },
+    };
+    let stage = match spec.breakthrough_stage {
+        Some(stage) => StatRange::point(stage),
+        None => {
+            let max = match spec.growth_level {
+                Some(growth) if growth < MAX_GROWTH_LEVEL => (growth / 10).max(0),
+                Some(_) | None => MAX_BREAKTHROUGH_STAGE,
+            };
+            StatRange { min: 0, max }
+        }
+    };
+    let growth = match spec.growth_level {
+        Some(growth) => StatRange::point(growth),
+        None => {
+            let min = match spec.breakthrough_stage {
+                Some(stage) => min_growth_for_stage(stage),
+                None => 0,
+            };
+            StatRange {
+                min,
+                max: MAX_GROWTH_LEVEL,
+            }
+        }
+    };
+    (level, stage, growth)
+}
+
+/// 面板六维区间（ADR-478 I0/I1）。
 ///
-/// - `ivs`/`nature` 都已知 ⇒ 区间退化为点值（与 [`calculate_pet_stats_at`] 逐位一致）。
-/// - 任一维未知 ⇒ 逐维枚举，`joint_consistent=false`（保守外包）。
+/// - 培养/个体/性格全已知 ⇒ 区间退化为点值（与 [`calculate_pet_stats_at`] 逐位一致）。
+/// - 任一维未知 ⇒ 合法域枚举，`joint_consistent=false`（保守外包）。
+/// - 未知培养维（I1）取合法域端点角（面板对 level/stage/growth 单调不减）；每个角上
+///   枚举完整合法个体档 × 性格方向取 min/max（见模块文档）。
 ///
-/// **前置**：`known.cultivation` 必须合法（level 1..=60 / stage 0..=10 / growth 0..=50）；
-/// 本函数不做培养维枚举（I1）。注意引擎 `validate_cultivation` 只机械校验 level≥1 与
-/// stage 0..=10，**不校验 level 上界与 growth**——调用方自负（`[TODO]` I1 补兜底）。
+/// **前置**：`KnownStats.cultivation` 的已知维必须在合法域内（level 1..=60 / stage
+/// 0..=10 / growth 0..=50；越界 panic）。
 pub fn stat_interval(base: PetBaseStats, known: KnownStats) -> StatInterval {
-    let cultivation = known.cultivation;
+    let spec = known.cultivation;
+    validate_cultivation_spec(spec);
+    let (level_domain, stage_domain, growth_domain) = cultivation_domains(spec);
     let mut assumptions = Vec::new();
+    if spec.level.is_none() {
+        assumptions.push(format!(
+            "cultivation_unknown:level={}..={}",
+            level_domain.min, level_domain.max
+        ));
+    }
+    if spec.breakthrough_stage.is_none() {
+        assumptions.push(format!(
+            "cultivation_unknown:breakthrough_stage={}..={}",
+            stage_domain.min, stage_domain.max
+        ));
+    }
+    if spec.growth_level.is_none() {
+        assumptions.push(format!(
+            "cultivation_unknown:growth_level={}..={}",
+            growth_domain.min, growth_domain.max
+        ));
+    }
+    if !spec.is_fully_known() {
+        // 培养三维是同一只精灵共享的配置 ⇒ 逐维极值不可联合达成（与 IV/性格未知同归类）。
+        assumptions.push("cultivation_unknown:per_stat_independent(shared_cultivation)".to_string());
+    }
     if known.ivs.is_none() {
-        let domain = effective_iv_domain(cultivation.breakthrough_stage, i32::MAX);
-        assumptions.push(format!("iv_unknown:effective_iv_domain={domain:?}"));
+        if let Some(stage) = spec.breakthrough_stage {
+            let domain = effective_iv_domain(stage, i32::MAX);
+            assumptions.push(format!("iv_unknown:effective_iv_domain={domain:?}"));
+        } else {
+            let lo = effective_iv_domain(stage_domain.min, i32::MAX);
+            let hi = effective_iv_domain(stage_domain.max, i32::MAX);
+            assumptions.push(format!(
+                "iv_unknown:effective_iv_domain=stage_dependent(min={lo:?},max={hi:?})"
+            ));
+        }
         // 单只最多 3 维非零（stat_reverse 已落地）⇒ 逐维极值不可联合达成。
         assumptions.push("iv_unknown:per_stat_independent(ignores_max3_nonzero)".to_string());
     }
@@ -208,38 +359,48 @@ pub fn stat_interval(base: PetBaseStats, known: KnownStats) -> StatInterval {
     }
 
     // 已知点值：走同一公式一次，区间退化为 [p,p]。
-    if let (Some(ivs), Some(nature)) = (known.ivs, known.nature) {
-        let point = calculate_pet_stats_at(&base, &ivs, &nature, cultivation, RoundingMode::Normal);
-        let mut per_stat = [StatRange::point(0); 6];
-        for stat in STAT_ORDER {
-            per_stat[stat_index(stat)] = StatRange::point(stat_value(&point, stat));
+    if spec.is_fully_known() {
+        if let (Some(ivs), Some(nature)) = (known.ivs, known.nature) {
+            let cultivation = Cultivation::with_growth_level(
+                spec.level.expect("fully known"),
+                spec.breakthrough_stage.expect("fully known"),
+                spec.growth_level.expect("fully known"),
+            );
+            let point =
+                calculate_pet_stats_at(&base, &ivs, &nature, cultivation, RoundingMode::Normal);
+            let mut per_stat = [StatRange::point(0); 6];
+            for stat in STAT_ORDER {
+                per_stat[stat_index(stat)] = StatRange::point(stat_value(&point, stat));
+            }
+            return StatInterval {
+                per_stat,
+                assumptions,
+                joint_consistent: true,
+            };
         }
-        return StatInterval {
-            per_stat,
-            assumptions,
-            joint_consistent: true,
-        };
     }
 
-    // 未知维逐维枚举：IV 合法域 × 该维可能修正档位；调用引擎公式取 min/max。
-    let iv_domain = effective_iv_domain(cultivation.breakthrough_stage, i32::MAX);
+    // 未知维枚举（I1）：培养域端点角（level/stage/growth 单调）；
+    // 每个角上枚举合法个体档（随星级） × 该维性格方向，调引擎公式取 min/max。
+    let mut cultivation_corners = vec![(
+        level_domain.min,
+        stage_domain.min,
+        growth_domain.min,
+    )];
+    let max_corner = (
+        level_domain.max,
+        stage_domain.max,
+        growth_domain.max,
+    );
+    if max_corner != cultivation_corners[0] {
+        cultivation_corners.push(max_corner);
+    }
+
     let base_ivs = known.ivs.unwrap_or(IndividualValues::new(0, 0, 0, 0, 0, 0));
     let mut per_stat = [StatRange::point(0); 6];
     for stat in STAT_ORDER {
-        let mut ivs = base_ivs;
-        let iv_candidates: Vec<i32> = match known.ivs {
-            Some(_) => vec![match stat {
-                StatType::Hp => ivs.hp,
-                StatType::Attack => ivs.attack,
-                StatType::MagicAttack => ivs.magic_attack,
-                StatType::Defense => ivs.defense,
-                StatType::MagicDefense => ivs.magic_defense,
-                StatType::Speed => ivs.speed,
-            }],
-            None => iv_domain.clone(),
-        };
         let nature_candidates: Vec<NatureModifier> = match known.nature {
-            Some(n) => vec![n],
+            Some(nature) => vec![nature],
             None => nature_modifier_buckets(stat)
                 .into_iter()
                 .map(|bucket| nature_for_bucket(stat, bucket))
@@ -247,14 +408,34 @@ pub fn stat_interval(base: PetBaseStats, known: KnownStats) -> StatInterval {
         };
         let mut min = i32::MAX;
         let mut max = i32::MIN;
-        for iv in &iv_candidates {
-            set_iv(&mut ivs, stat, *iv);
-            for nature in &nature_candidates {
-                let point =
-                    calculate_pet_stats_at(&base, &ivs, nature, cultivation, RoundingMode::Normal);
-                let value = stat_value(&point, stat);
-                min = min.min(value);
-                max = max.max(value);
+        for &(level, stage, growth) in &cultivation_corners {
+            let cultivation = Cultivation::with_growth_level(level, stage, growth);
+            let iv_candidates: Vec<i32> = match known.ivs {
+                Some(ivs) => vec![match stat {
+                    StatType::Hp => ivs.hp,
+                    StatType::Attack => ivs.attack,
+                    StatType::MagicAttack => ivs.magic_attack,
+                    StatType::Defense => ivs.defense,
+                    StatType::MagicDefense => ivs.magic_defense,
+                    StatType::Speed => ivs.speed,
+                }],
+                None => effective_iv_domain(stage, i32::MAX),
+            };
+            let mut ivs = base_ivs;
+            for iv in &iv_candidates {
+                set_iv(&mut ivs, stat, *iv);
+                for nature in &nature_candidates {
+                    let point = calculate_pet_stats_at(
+                        &base,
+                        &ivs,
+                        nature,
+                        cultivation,
+                        RoundingMode::Normal,
+                    );
+                    let value = stat_value(&point, stat);
+                    min = min.min(value);
+                    max = max.max(value);
+                }
             }
         }
         per_stat[stat_index(stat)] = StatRange { min, max };
@@ -263,8 +444,8 @@ pub fn stat_interval(base: PetBaseStats, known: KnownStats) -> StatInterval {
     StatInterval {
         per_stat,
         assumptions,
-        // 只有「点值」才联合一致；任一维未知 ⇒ 逐维外包（IV max3 + 性格跨维）。
-        joint_consistent: known.ivs.is_some() && known.nature.is_some(),
+        // 只有「点值」才联合一致；任一维未知 ⇒ 逐维外包（培养共享 + IV max3 + 性格跨维）。
+        joint_consistent: known.ivs.is_some() && known.nature.is_some() && spec.is_fully_known(),
     }
 }
 
@@ -332,7 +513,7 @@ mod tests {
         let interval = stat_interval(
             base(),
             KnownStats {
-                cultivation: cultivation(),
+                cultivation: CultivationSpec::known(cultivation()),
                 ivs: Some(ivs),
                 nature: Some(nature),
             },
@@ -353,7 +534,7 @@ mod tests {
         let interval = stat_interval(
             base(),
             KnownStats {
-                cultivation: cultivation(),
+                cultivation: CultivationSpec::known(cultivation()),
                 ivs: None,
                 nature: Some(nature),
             },
@@ -387,7 +568,7 @@ mod tests {
         let interval = stat_interval(
             base(),
             KnownStats {
-                cultivation: cultivation(),
+                cultivation: CultivationSpec::known(cultivation()),
                 ivs: Some(ivs),
                 nature: None,
             },
@@ -410,7 +591,7 @@ mod tests {
         let interval = stat_interval(
             base(),
             KnownStats {
-                cultivation: cultivation(),
+                cultivation: CultivationSpec::known(cultivation()),
                 ivs: None,
                 nature: None,
             },
@@ -440,7 +621,7 @@ mod tests {
         let interval = stat_interval(
             base(),
             KnownStats {
-                cultivation: cultivation(),
+                cultivation: CultivationSpec::known(cultivation()),
                 ivs: None,
                 nature: None,
             },
@@ -482,7 +663,7 @@ mod tests {
         let interval = stat_interval(
             base(),
             KnownStats {
-                cultivation: cultivation(),
+                cultivation: CultivationSpec::known(cultivation()),
                 ivs: None,
                 nature: None,
             },
@@ -532,7 +713,7 @@ mod tests {
         let interval = stat_interval(
             base(),
             KnownStats {
-                cultivation: cultivation(),
+                cultivation: CultivationSpec::known(cultivation()),
                 ivs: None,
                 nature: None,
             },
@@ -582,7 +763,7 @@ mod tests {
         let interval = stat_interval(
             base(),
             KnownStats {
-                cultivation: cultivation(),
+                cultivation: CultivationSpec::known(cultivation()),
                 ivs: None,
                 nature: None,
             },
@@ -642,5 +823,319 @@ mod tests {
             .assumptions
             .iter()
             .any(|a| a.contains("belief_candidates")));
+    }
+
+    // ── ADR-478 I1：未知培养三维枚举 ──────────────────────────────
+
+    fn brute_force_with_cultivations(
+        base: &PetBaseStats,
+        ivs: &IndividualValues,
+        nature: &NatureModifier,
+        cultivations: &[Cultivation],
+    ) -> [(i32, i32); 6] {
+        let mut out = [(i32::MAX, i32::MIN); 6];
+        for cultivation in cultivations {
+            let p = calculate_pet_stats_at(
+                base,
+                ivs,
+                nature,
+                *cultivation,
+                RoundingMode::Normal,
+            );
+            for (i, stat) in STAT_ORDER.iter().enumerate() {
+                let value = stat_value(&p, *stat);
+                out[i].0 = out[i].0.min(value);
+                out[i].1 = out[i].1.max(value);
+            }
+        }
+        out
+    }
+
+    fn legal_cultivations(level: i32) -> Vec<Cultivation> {
+        let mut out = Vec::new();
+        for stage in 0..=MAX_BREAKTHROUGH_STAGE {
+            for growth in min_growth_for_stage(stage)..=MAX_GROWTH_LEVEL {
+                out.push(Cultivation::with_growth_level(level, stage, growth));
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn i1_unknown_cultivation_all_covers_truth_and_assumptions() {
+        let configs = [
+            (1, 0, 0),
+            (17, 3, 40),
+            (60, 5, 50),
+            (33, 7, 50),
+            (60, 10, 50),
+        ];
+        let ivs = IndividualValues::new(42, 0, 48, 0, 0, 60);
+        let nature = NatureModifier::new(Some(StatType::Attack), Some(StatType::Defense));
+        for (level, stage, growth) in configs {
+            let truth_cult = Cultivation::with_growth_level(level, stage, growth);
+            let truth = calculate_pet_stats_at(
+                &base(),
+                &ivs,
+                &nature,
+                truth_cult,
+                RoundingMode::Normal,
+            );
+            let interval = stat_interval(
+                base(),
+                KnownStats {
+                    cultivation: CultivationSpec::all_unknown(),
+                    ivs: None,
+                    nature: None,
+                },
+            );
+            assert!(!interval.joint_consistent);
+            for needle in [
+                "cultivation_unknown:level=1..=60",
+                "cultivation_unknown:breakthrough_stage=0..=10",
+                "cultivation_unknown:growth_level=0..=50",
+                "cultivation_unknown:per_stat_independent(shared_cultivation)",
+            ] {
+                assert!(
+                    interval.assumptions.iter().any(|a| a == needle),
+                    "缺 assumption {needle}: {:?}",
+                    interval.assumptions
+                );
+            }
+            for stat in STAT_ORDER {
+                let truth_value = stat_value(&truth, stat);
+                let range = interval.get(stat);
+                assert!(
+                    range.min <= truth_value && truth_value <= range.max,
+                    "cult={truth_cult:?} {stat:?} {range:?} truth={truth_value}"
+                );
+            }
+            // 已知 IV/性格但培养未知：仍标非联合一致（培养三维是同一只精灵共享）。
+            let interval_known_iv = stat_interval(
+                base(),
+                KnownStats {
+                    cultivation: CultivationSpec::all_unknown(),
+                    ivs: Some(ivs),
+                    nature: Some(nature),
+                },
+            );
+            assert!(!interval_known_iv.joint_consistent);
+            for stat in STAT_ORDER {
+                let truth_value = stat_value(&truth, stat);
+                let range = interval_known_iv.get(stat);
+                assert!(range.min <= truth_value && truth_value <= range.max);
+            }
+        }
+    }
+
+    #[test]
+    fn i1_unknown_cultivation_matches_bruteforce() {
+        let ivs = IndividualValues::new(60, 42, 0, 48, 0, 0);
+        let nature = NatureModifier::new(Some(StatType::Speed), Some(StatType::MagicAttack));
+        let interval = stat_interval(
+            base(),
+            KnownStats {
+                cultivation: CultivationSpec::all_unknown(),
+                ivs: Some(ivs),
+                nature: Some(nature),
+            },
+        );
+        let mut brute = [(i32::MAX, i32::MIN); 6];
+        for level in 1..=60 {
+            for cultivation in legal_cultivations(level) {
+                let p = calculate_pet_stats_at(
+                    &base(),
+                    &ivs,
+                    &nature,
+                    cultivation,
+                    RoundingMode::Normal,
+                );
+                for (i, stat) in STAT_ORDER.iter().enumerate() {
+                    let value = stat_value(&p, *stat);
+                    brute[i].0 = brute[i].0.min(value);
+                    brute[i].1 = brute[i].1.max(value);
+                }
+            }
+        }
+        for (i, stat) in STAT_ORDER.iter().enumerate() {
+            let range = interval.get(*stat);
+            assert_eq!(
+                (range.min, range.max),
+                brute[i],
+                "{stat:?} 角枚举须与全合法培养穷举一致"
+            );
+        }
+    }
+
+    #[test]
+    fn i1_unknown_all_matches_bruteforce_attack() {
+        let interval = stat_interval(
+            base(),
+            KnownStats {
+                cultivation: CultivationSpec::all_unknown(),
+                ivs: None,
+                nature: None,
+            },
+        );
+        let natures = [
+            NatureModifier::new(Some(StatType::Attack), Some(StatType::Hp)),
+            NatureModifier::neutral(),
+            NatureModifier::new(Some(StatType::Hp), Some(StatType::Attack)),
+        ];
+        let mut min = i32::MAX;
+        let mut max = i32::MIN;
+        for level in 1..=60 {
+            for cultivation in legal_cultivations(level) {
+                for iv in effective_iv_domain(cultivation.breakthrough_stage, i32::MAX) {
+                    let ivs = IndividualValues::new(0, iv, 0, 0, 0, 0);
+                    for nature in &natures {
+                        let p = calculate_pet_stats_at(
+                            &base(),
+                            &ivs,
+                            nature,
+                            cultivation,
+                            RoundingMode::Normal,
+                        );
+                        min = min.min(p.attack);
+                        max = max.max(p.attack);
+                    }
+                }
+            }
+        }
+        let range = interval.get(StatType::Attack);
+        assert_eq!(
+            (range.min, range.max),
+            (min, max),
+            "未知 IV/性格 + 未知培养的 Attack 角枚举须与穷举一致"
+        );
+    }
+
+    #[test]
+    fn i1_partial_cultivation_constraints_trim_domains() {
+        let ivs = IndividualValues::new(0, 48, 0, 0, 0, 42);
+        let nature = NatureModifier::new(Some(StatType::Attack), Some(StatType::Speed));
+
+        // stage 已知 3 ⇒ growth ∈ 30..=50（升 3 星需成长 ≥30）。
+        let interval = stat_interval(
+            base(),
+            KnownStats {
+                cultivation: CultivationSpec {
+                    level: Some(60),
+                    breakthrough_stage: Some(3),
+                    growth_level: None,
+                },
+                ivs: Some(ivs),
+                nature: Some(nature),
+            },
+        );
+        assert!(interval
+            .assumptions
+            .iter()
+            .any(|a| a == "cultivation_unknown:growth_level=30..=50"));
+        let brute: Vec<Cultivation> = (30..=50)
+            .map(|growth| Cultivation::with_growth_level(60, 3, growth))
+            .collect();
+        let expected = brute_force_with_cultivations(&base(), &ivs, &nature, &brute);
+        for (i, stat) in STAT_ORDER.iter().enumerate() {
+            let range = interval.get(*stat);
+            assert_eq!((range.min, range.max), expected[i], "{stat:?}");
+        }
+
+        // growth 已知 35 ⇒ stage ∈ 0..=3（4 星需成长 ≥40 > 35）。
+        let stage_unknown = stat_interval(
+            base(),
+            KnownStats {
+                cultivation: CultivationSpec {
+                    level: Some(60),
+                    breakthrough_stage: None,
+                    growth_level: Some(35),
+                },
+                ivs: Some(ivs),
+                nature: Some(nature),
+            },
+        );
+        assert!(stage_unknown
+            .assumptions
+            .iter()
+            .any(|a| a == "cultivation_unknown:breakthrough_stage=0..=3"));
+        let brute: Vec<Cultivation> = (0..=3)
+            .map(|stage| Cultivation::with_growth_level(60, stage, 35))
+            .collect();
+        let expected = brute_force_with_cultivations(&base(), &ivs, &nature, &brute);
+        for (i, stat) in STAT_ORDER.iter().enumerate() {
+            let range = stage_unknown.get(*stat);
+            assert_eq!((range.min, range.max), expected[i], "{stat:?}");
+        }
+
+        // 觉醒 stage 已知 7 ⇒ growth 只能 50（6~10 星沿用 5 星满配门槛）。
+        let awake = stat_interval(
+            base(),
+            KnownStats {
+                cultivation: CultivationSpec {
+                    level: Some(60),
+                    breakthrough_stage: Some(7),
+                    growth_level: None,
+                },
+                ivs: Some(ivs),
+                nature: Some(nature),
+            },
+        );
+        assert!(awake
+            .assumptions
+            .iter()
+            .any(|a| a == "cultivation_unknown:growth_level=50..=50"));
+        let expected = brute_force_with_cultivations(
+            &base(),
+            &ivs,
+            &nature,
+            &[Cultivation::with_growth_level(60, 7, 50)],
+        );
+        for (i, stat) in STAT_ORDER.iter().enumerate() {
+            let range = awake.get(*stat);
+            assert_eq!((range.min, range.max), expected[i], "{stat:?}");
+        }
+
+        // level 未知 ⇒ 1..=60（与星级/成长解耦）。
+        let level_unknown = stat_interval(
+            base(),
+            KnownStats {
+                cultivation: CultivationSpec {
+                    level: None,
+                    breakthrough_stage: Some(5),
+                    growth_level: Some(50),
+                },
+                ivs: Some(ivs),
+                nature: Some(nature),
+            },
+        );
+        assert!(level_unknown
+            .assumptions
+            .iter()
+            .any(|a| a == "cultivation_unknown:level=1..=60"));
+        let brute: Vec<Cultivation> = (1..=60)
+            .map(|level| Cultivation::with_growth_level(level, 5, 50))
+            .collect();
+        let expected = brute_force_with_cultivations(&base(), &ivs, &nature, &brute);
+        for (i, stat) in STAT_ORDER.iter().enumerate() {
+            let range = level_unknown.get(*stat);
+            assert_eq!((range.min, range.max), expected[i], "{stat:?}");
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "已知等级")]
+    fn i1_known_level_out_of_domain_panics() {
+        stat_interval(
+            base(),
+            KnownStats {
+                cultivation: CultivationSpec {
+                    level: Some(61),
+                    breakthrough_stage: Some(5),
+                    growth_level: Some(50),
+                },
+                ivs: None,
+                nature: None,
+            },
+        );
     }
 }

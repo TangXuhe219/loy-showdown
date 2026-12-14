@@ -364,7 +364,7 @@ mod tests {
     use crate::damage_core::{
         calculate_pet_stats_at, IndividualValues, NatureModifier, PetBaseStats, RoundingMode,
     };
-    use crate::stat_interval::{stat_interval, KnownStats, STAT_ORDER};
+    use crate::stat_interval::{stat_interval, CultivationSpec, KnownStats, STAT_ORDER};
 
     fn attacker_pet(value: i32) -> PetStats {
         PetStats::new(1000, value, value, 100, 100, 100)
@@ -665,21 +665,29 @@ mod tests {
         }
     }
 
-    fn synth_ivs(rng: &mut Lcg) -> IndividualValues {
-        // 5★有效个体域 [0,42,48,54,60]，最多 3 维非零（合法联合态）。
-        const DOMAIN: [i32; 5] = [0, 42, 48, 54, 60];
-        let mut vals = [0i32; 6];
+    fn synth_ivs(rng: &mut Lcg, stage: i32) -> IndividualValues {
+        // 原始个体合法档 {0,7,8,9,10}，最多 3 维非零（合法联合态）；按该星级换算公式个体。
+        let mut raw = [0i32; 6];
         let mut chosen = [false; 6];
-        let mut remaining = 3usize;
+        let mut remaining = 1 + (rng.next() as usize) % 3; // 1..=3 维非零
         while remaining > 0 {
             let idx = (rng.next() as usize) % 6;
             if !chosen[idx] {
                 chosen[idx] = true;
-                vals[idx] = DOMAIN[1 + (rng.next() as usize) % 4];
+                raw[idx] = crate::cultivation::RAW_IV_VALUES
+                    [1 + (rng.next() as usize) % 4];
                 remaining -= 1;
             }
         }
-        IndividualValues::new(vals[0], vals[1], vals[2], vals[3], vals[4], vals[5])
+        let eff = |v: i32| crate::cultivation::effective_iv(v, stage);
+        IndividualValues::new(
+            eff(raw[0]),
+            eff(raw[1]),
+            eff(raw[2]),
+            eff(raw[3]),
+            eff(raw[4]),
+            eff(raw[5]),
+        )
     }
 
     fn synth_nature(rng: &mut Lcg) -> NatureModifier {
@@ -687,48 +695,76 @@ mod tests {
         all[(rng.next() as usize) % all.len()]
     }
 
-    /// ADR-478 V2：合成局（N≥200 伤害事件，隐藏 IV/性格，培养 PVP 已知）——
+    /// 合法培养三维随机（等级 1..=60；星级 0..=10；成长 ≥ 10×min(星,5) 且 ≤50）。
+    fn synth_cultivation(rng: &mut Lcg) -> Cultivation {
+        let level = 1 + (rng.next() as i32) % 60;
+        let stage = (rng.next() as i32) % 11;
+        let min_growth = 10 * stage.min(5);
+        let growth = min_growth + (rng.next() as i32) % (50 - min_growth + 1);
+        Cultivation::with_growth_level(level, stage, growth)
+    }
+
+    /// ADR-478 V2：合成局（N≥200 伤害事件，隐藏培养三维 + IV + 性格；全维未知）——
     /// ①面板区间 100% 覆盖真值；②真实伤害 100% 落在伤害区间内（无 OutOfRange/非单调）。
+    /// 每次事件隐藏一侧面板（交替攻/守）；两侧覆盖合计 200 事件。
     #[test]
     fn v2_synthetic_200_events_cover_truth() {
         let base_a = PetBaseStats::new(114, 84, 79, 111, 87, 80);
         let base_d = PetBaseStats::new(95, 110, 105, 90, 92, 100);
-        let cultivation = Cultivation::pvp();
+        // 全维未知（培养三维 + IV + 性格）→ 面板合法区间（与具体真值无关，预先算一次）。
+        let interval_a = stat_interval(
+            base_a,
+            KnownStats {
+                cultivation: CultivationSpec::all_unknown(),
+                ivs: None,
+                nature: None,
+            },
+        );
+        let interval_d = stat_interval(
+            base_d,
+            KnownStats {
+                cultivation: CultivationSpec::all_unknown(),
+                ivs: None,
+                nature: None,
+            },
+        );
+        assert!(!interval_a.joint_consistent && !interval_d.joint_consistent);
         let mut rng = Lcg(0x5EED_2026_1215);
         let mut events = 0usize;
-        let mut width_sum = 0i64;
-        let mut width_max = 0i32;
+        let mut widths: Vec<i32> = Vec::new();
         while events < 200 {
-            let ivs_a = synth_ivs(&mut rng);
+            let cult_a = synth_cultivation(&mut rng);
+            let cult_d = synth_cultivation(&mut rng);
+            let ivs_a = synth_ivs(&mut rng, cult_a.breakthrough_stage);
             let nature_a = synth_nature(&mut rng);
-            let ivs_d = synth_ivs(&mut rng);
+            let ivs_d = synth_ivs(&mut rng, cult_d.breakthrough_stage);
             let nature_d = synth_nature(&mut rng);
-            let truth_a =
-                calculate_pet_stats_at(&base_a, &ivs_a, &nature_a, cultivation, RoundingMode::Normal);
-            let truth_d =
-                calculate_pet_stats_at(&base_d, &ivs_d, &nature_d, cultivation, RoundingMode::Normal);
-            let interval_a = stat_interval(
-                base_a,
-                KnownStats {
-                    cultivation,
-                    ivs: None,
-                    nature: None,
-                },
+            let truth_a = calculate_pet_stats_at(
+                &base_a,
+                &ivs_a,
+                &nature_a,
+                cult_a,
+                RoundingMode::Normal,
             );
-            let interval_d = stat_interval(
-                base_d,
-                KnownStats {
-                    cultivation,
-                    ivs: None,
-                    nature: None,
-                },
+            let truth_d = calculate_pet_stats_at(
+                &base_d,
+                &ivs_d,
+                &nature_d,
+                cult_d,
+                RoundingMode::Normal,
             );
             // ① 面板区间覆盖真值（六维）。
             for stat in STAT_ORDER {
                 let (ta, td) = (stat_value_of(&truth_a, stat), stat_value_of(&truth_d, stat));
                 let (ra, rd) = (interval_a.get(stat), interval_d.get(stat));
-                assert!(ra.min <= ta && ta <= ra.max, "{stat:?} attacker {ra:?} truth={ta}");
-                assert!(rd.min <= td && td <= rd.max, "{stat:?} defender {rd:?} truth={td}");
+                assert!(
+                    ra.min <= ta && ta <= ra.max,
+                    "event {events} {stat:?} attacker {ra:?} truth={ta} cult={cult_a:?}"
+                );
+                assert!(
+                    rd.min <= td && td <= rd.max,
+                    "event {events} {stat:?} defender {rd:?} truth={td} cult={cult_d:?}"
+                );
             }
             let physical = events % 2 == 0;
             let category = if physical {
@@ -754,8 +790,18 @@ mod tests {
                 RoundingMode::Normal,
             );
             let observed = calculate_damage(&truth_a, &truth_d, &skill, &ctx).damage;
-            let attack_domain = SideStatDomain::Range(interval_a.get(attack_stat));
-            let defense_domain = SideStatDomain::Range(interval_d.get(defense_stat));
+            // 交替隐藏一侧面板（全维未知区间；另一侧精确点值）——组合数 ~单侧宽，200 事件两侧都覆盖。
+            let (attack_domain, defense_domain) = if events % 2 == 0 {
+                (
+                    SideStatDomain::Range(interval_a.get(attack_stat)),
+                    SideStatDomain::Point(stat_value_of(&truth_d, defense_stat)),
+                )
+            } else {
+                (
+                    SideStatDomain::Point(stat_value_of(&truth_a, attack_stat)),
+                    SideStatDomain::Range(interval_d.get(defense_stat)),
+                )
+            };
             let out = check_damage_interval(
                 &truth_a,
                 &truth_d,
@@ -772,16 +818,28 @@ mod tests {
                 range.min <= observed && observed <= range.max,
                 "event {events} observed={observed} not in {range:?}"
             );
-            assert_eq!(out.state, DamageIntervalState::InRange, "event {events} state={:?}", out.state);
-            let w = range.width();
-            width_sum += i64::from(w);
-            width_max = width_max.max(w);
+            assert_eq!(
+                out.state,
+                DamageIntervalState::InRange,
+                "event {events} state={:?}",
+                out.state
+            );
+            widths.push(range.width());
             events += 1;
         }
         assert_eq!(events, 200);
-        // 仅信息性断言：宽度有界（合理性）；具体分布由语料报告给出。
-        assert!(width_sum > 0);
-        assert!(width_max > 0);
+        widths.sort_unstable();
+        let p10 = widths[widths.len() / 10];
+        let median = widths[widths.len() / 2];
+        let p90 = widths[(widths.len() * 9) / 10];
+        let max = widths[widths.len() - 1];
+        println!(
+            "V2 synthetic 200 events: damage width p10={p10} median={median} p90={p90} max={max} \
+             (panel interval widths attacker={:?} defender={:?})",
+            interval_a.widths(),
+            interval_d.widths()
+        );
+        assert!(median > 0 && max > 0, "宽度分布合理性");
     }
 
     fn stat_value_of(stats: &PetStats, stat: StatType) -> i32 {
