@@ -25,6 +25,9 @@ use crate::damage_core::{IndividualValues, StatType};
 /// PVP 平衡等级（现行天梯口径；快照/预览链缺省等级）。
 pub const PVP_LEVEL: i32 = 60;
 
+/// 等级合法上界（ADR-478 D2：等级合法域 1..=60；与 [`PVP_LEVEL`] 同值，满级口径）。
+pub const MAX_LEVEL: i32 = 60;
+
 /// 最高突破星级（0~10；2026-10-29 用户口径由 8 上调为 10）。
 ///
 /// 游戏内语义：**星级 0~5 + 觉醒 0~5**（圆环觉醒档），引擎 stage = 星级 + 觉醒。
