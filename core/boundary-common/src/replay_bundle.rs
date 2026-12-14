@@ -29,9 +29,13 @@ use battle_record::session_replay::{
 
 /// 技能表：id → `BattleSkillSpec`（探针与 bundle 驱动器共用的单点）。
 ///
-/// `path` 为空时按仓库相对路径取 `assets/seed_data/skills.json`；返回
-/// `(表, 是否成功加载)`——加载失败不 panic，由调用方在输出里如实登记。
+/// `path` 为空时按仓库相对路径取 `assets/seed_data/skills.json`，并按**三表合并**
+/// 补缺（ADR-481 D1）：同目录 `skills_game_conf.json` + `skills_game_conf_143_supplement.json`
+/// 只补 seed 缺失 id（seed 优先），缺文件静默跳过；显式 `path` = 单表（旧行为）。
+/// 合并逻辑单点在 `protocol_wire::skill_table`（与 `battle_replay_gate` 同源）。
+/// 返回 `(表, 是否成功加载)`——加载失败不 panic，由调用方在输出里如实登记。
 pub fn load_skill_specs(path: Option<&str>) -> (BTreeMap<u64, BattleSkillSpec>, bool) {
+    let explicit = path.is_some();
     let path = path.map(str::to_string).unwrap_or_else(|| {
         let mut p = std::env::current_exe().unwrap_or_default();
         for _ in 0..4 {
@@ -41,8 +45,36 @@ pub fn load_skill_specs(path: Option<&str>) -> (BTreeMap<u64, BattleSkillSpec>, 
     });
     let mut specs = BTreeMap::new();
     let mut loaded = false;
-    if let Ok(text) = std::fs::read_to_string(&path) {
-        if let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) {
+    let seed_text = std::fs::read_to_string(&path).ok();
+    // 三表合并文本：缺省路径补官方表与 143 增量（补缺行透传 type/category/power/priority）。
+    let merged_text: Option<String> = match &seed_text {
+        Some(seed) if !explicit => {
+            let parent = std::path::Path::new(&path).parent().map(|p| p.to_path_buf());
+            let game = parent
+                .as_ref()
+                .and_then(|p| std::fs::read_to_string(p.join("skills_game_conf.json")).ok());
+            match game {
+                Some(game) => {
+                    let supp = parent.as_ref().and_then(|p| {
+                        std::fs::read_to_string(p.join("skills_game_conf_143_supplement.json")).ok()
+                    });
+                    match protocol_wire::skill_table::merge_skill_tables_with_supplement(
+                        seed,
+                        &game,
+                        supp.as_deref(),
+                    ) {
+                        Ok(text) => Some(text),
+                        // 合并失败（解析异常）回退 seed 单表 = 旧行为，不 panic。
+                        Err(_) => Some(seed.clone()),
+                    }
+                }
+                None => Some(seed.clone()),
+            }
+        }
+        other => other.clone(),
+    };
+    if let Some(text) = &merged_text {
+        if let Ok(value) = serde_json::from_str::<serde_json::Value>(text) {
             if let Some(rows) = value.get("skills").and_then(|s| s.as_array()) {
                 loaded = true;
                 for row in rows {
@@ -68,6 +100,7 @@ pub fn load_skill_specs(path: Option<&str>) -> (BTreeMap<u64, BattleSkillSpec>, 
                     .unwrap_or("physical")
                     .to_string(),
                 power: row.get("power").and_then(|x| x.as_i64()).unwrap_or(0) as i32,
+                priority: row.get("priority").and_then(|x| x.as_i64()).unwrap_or(0) as i32,
                 energy_cost: row
                     .get("cost")
                     .and_then(|c| c.get("base"))
