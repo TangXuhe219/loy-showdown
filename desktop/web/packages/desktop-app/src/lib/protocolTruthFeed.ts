@@ -3898,6 +3898,8 @@ export interface ProtocolSupplyPet {
    * 个体值协议不下发（只能靠实战观测反推）——数据边界，不在此呈现。
    */
   nature?: number | null;
+  /** 2026-12-14：有效性格 id（nature + f56/f57 覆盖；三字段齐才给值，敌侧/缺字段 = null）。 */
+  effectiveNature?: number | null;
   skillIds?: number[];
   /** 该供给宠当前是否在场（creature `onField`；机幕方舟用 et=13 换入换出）。 */
   onField?: boolean;
@@ -4526,8 +4528,11 @@ export interface ProtocolBattleCreature {
   carriedSkillIds?: number[];
   /**
    * 2026-11-02：`state.f6 battle_attr` 原始数组——**[1]=最大HP、[25]=当前HP 已实测钉死**
-   * （07:0x 局：开局两帧 [25]==[1]，掉血后 [25] 同步下降；敌方 [2..7] 全 0 = 实战六维不下发）。
-   * 消费端：血能区 HP 直读（hp/undefined，由 [1]/[25] 供给）；其余下标语义未定不消费。
+   * （07:0x 局：开局两帧 [25]==[1]，掉血后 [25] 同步下降）。
+   * 2026-12-14 补充实测：**己侧** `[2..=6]` = 战斗内五维 `[atk, ma, def, md, speed]`
+   * （含有效性格 ± 与部分战斗内修正；与 f14 total+有效性格 对拍 930/930=100%）；**敌侧**
+   * 单视角 `[2..=6]` 恒 0（只有 `[1]` HP 上限）。消费端：血能区 HP 直读（[1]/[25]）；
+   * 其余下标暂仍不消费。
    */
   battleAttr?: number[];
   /**
@@ -4537,6 +4542,17 @@ export interface ProtocolBattleCreature {
   clusterId?: number | null;
   /** ★ 2026-11-14：性格原始值（`state.f7`；供给区「这三只性格」的协议源）。 */
   nature?: number | null;
+  /**
+   * 2026-12-14：性格修改道具覆盖 ±（`PetData.f56/f57` = changed_nature_pos/neg_attr_type，
+   * 非 PERCENT 1..=6，0=无覆盖；**只己侧带**，敌侧缺 ⇒ null/undefined）。
+   */
+  naturePosAttr?: number | null;
+  natureNegAttr?: number | null;
+  /**
+   * 2026-12-14：**有效性格 id** = `nature + f56/f57` 覆盖（三字段齐才给值；语义单源
+   * lineup-code `resolve_effective_nature_id`）。敌侧/缺字段 = null ⇒ 只能回退 nature 原文。
+   */
+  effectiveNature?: number | null;
   /**
    * ADR-405 D2：血脉 id（creature `f47`，双方每只每帧 100% 实测）。
    * ⚠ 敌方血脉「可观测 ≠ 可呈现」（ADR-313 D5）：只许进统计/语料/快照留痕，禁止上屏。
@@ -10113,6 +10129,7 @@ async function poll(): Promise<void> {
                 hpMax: -1,
                 ...(typeof c.formConf === 'number' && c.formConf > 0 ? { formConfId: c.formConf } : {}),
                 nature: typeof c.nature === 'number' ? c.nature : null,
+                ...(typeof c.effectiveNature === 'number' ? { effectiveNature: c.effectiveNature } : {}),
                 skillIds: [...new Set([...pool, ...skills])],
                 onField: c.onField === true,
                 confId: conf,

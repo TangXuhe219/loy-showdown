@@ -190,6 +190,11 @@ impl StarterLineup {
                     "level": c.level,
                     "types": c.types,
                     "nature": c.nature,
+                    // 2026-12-14：性格修改覆盖 ±（f56/f57，只己侧带）+ 有效性格
+                    // （三字段齐才给值；敌侧缺 f56/f57 ⇒ null，不拿原始 nature 冒充）。
+                    "naturePosAttr": c.nature_pos_attr,
+                    "natureNegAttr": c.nature_neg_attr,
+                    "effectiveNature": c.effective_nature_id(),
                     "seed": c.seed,
                     "bloodId": c.blood_id,
                     "hasAbility": c.has_ability,

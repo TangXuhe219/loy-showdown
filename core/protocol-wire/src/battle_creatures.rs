@@ -334,6 +334,19 @@ pub struct BattleCreature {
 }
 
 impl BattleCreature {
+    /// 有效性格 id = `nature(f7)` + `nature_pos_attr(f56)` / `nature_neg_attr(f57)` 覆盖
+    /// （语义单源 = lineup-code `resolve_effective_nature_id`，本函数只做 Option 收窄）。
+    ///
+    /// 三字段齐才给值：敌侧 PetData 不带 f56/f57 ⇒ `None`（不拿原始 nature 冒充有效性格，
+    /// L1-019）。2026-12-14 实测：474 局双视角 5688 只己侧宠按此口径算出的 ± 对与
+    /// `battle_attr/f14` 观测 930/930=100% 一致（见数据卡 §7.2）。
+    pub fn effective_nature_id(&self) -> Option<i32> {
+        let nature = i32::try_from(self.nature?).ok()?;
+        let pos = i32::try_from(self.nature_pos_attr?).ok()?;
+        let neg = i32::try_from(self.nature_neg_attr?).ok()?;
+        loy_showdown_lineup_code::tables::resolve_effective_nature_id(nature, pos, neg)
+    }
+
     /// camelCase JSON 消费面（与 `creature.rs`/`battle_roster.rs` 契约风格一致；只增不改）。
     fn to_json_value(&self) -> serde_json::Value {
         serde_json::json!({
@@ -1321,6 +1334,7 @@ mod tests {
         assert_eq!(bare.nature, Some(25));
         assert_eq!(bare.nature_pos_attr, None, "无 f56 ⇒ None（不猜 0）");
         assert_eq!(bare.nature_neg_attr, None, "无 f57 ⇒ None（不猜 0）");
+        assert_eq!(bare.effective_nature_id(), None, "缺覆盖字段 ⇒ 有效性格未知（不拿原始 nature 冒充）");
 
         push_varint_field(&mut member, CREATURE_FIELD_NATURE_POS, 0);
         push_varint_field(&mut member, CREATURE_FIELD_NATURE_NEG, 2);
@@ -1332,6 +1346,7 @@ mod tests {
             loy_showdown_lineup_code::tables::resolve_effective_nature_id(25, 0, 2),
             Some(21)
         );
+        assert_eq!(with_attr.effective_nature_id(), Some(21), "有效性格走单一表");
     }
 
     /// ADR-258（2026-11-02 实机）：`pos==1` 是首发位，不是在场位；f70 存在时只认 f70。
