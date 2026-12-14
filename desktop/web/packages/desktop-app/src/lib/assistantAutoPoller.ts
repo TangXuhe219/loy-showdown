@@ -8133,15 +8133,15 @@ function driveEngineFromClosedRound(info: RoundCloseInfo): void {
   logRoundBoundaryFingerprint(info.round);
   // 2026-10-20（F-136 根因）：**强制**回灌（内容签名不变也写）——本局 R1 引擎 step 把乌拉塔
   // 重复结算致死，协议载荷与上一拍完全相同 ⇒ 旧去重直接跳过注入 ⇒ 假阵亡滞留 27s（00:39:23→00:39:50）。
-  // ★ 2026-12-13 issue #187 定因与复核裁定：此处协议真值确实**滞后一拍**（step 刚结算的
-  // hp/energy 会被旧值覆写 ⇒ 指纹 A→B→A）；曾改 structural-only（只灌结构字段）止血，
-  // 但跨厂商复核证实其**破坏 F-136 的引擎侧保护**——引擎「活着」= `hp>0 && !fainted`，
-  // structural 不写 hp ⇒ 假杀宠 un-faint 后 hp 仍 0 ⇒ 军师照按死宠算，且载荷不变期
-  // 全量注入被 sig 去重跳过 ⇒ 滞留窗口回归。安全做法需要「按死亡回合区分假杀/滞后」
-  // 的引擎机制（death_round 感知恢复），本批不做模型改动 ⇒ **保持全量回灌**；
-  // 指纹回跳的根治改由决策点身份层承担（identity_fingerprint：hp 校正 = 修订，不重置搜索）。
-  // structural 机制已随 `buildTruthRow` 落库备用（本调用点不启用）。
-  flushEngineTruthNow(true);
+  // ★ 2026-12-13 issue #187 定因：此处协议真值**滞后一拍**（step 刚结算的 hp/energy 被旧值
+  // 覆写 ⇒ 指纹 A→B→A；#189 首次尝试 structural-only 被复核裁定会破坏 F-136 引擎侧保护，
+  // 因为「活着」= `hp>0 && !fainted`，不写 hp ⇒ 假杀宠 un-faint 后 hp 仍 0）。
+  // ★ 2026-12-14（用户拍板 C 批）：death_round 感知恢复落地后**启用地尾 structural**
+  // （`flushEngineTruthNow(true, true)`）——wasm 侧跳过 hp/hpMax/energy 写入（保引擎刚
+  // 结算值，消除回跳），仅当行说活着而引擎记着死且 `death_round <= 载荷 turn`（真值覆盖
+  // 窗口内的假杀）时用该行 hp 恢复并解除阵亡；本回合刚死、真值滞后（death_round > 载荷
+  // turn）保持死亡。其余 4 处 force 回灌仍全量（幂等闸 / 回合错位 / 占位覆写 / 准心）。
+  flushEngineTruthNow(true, true);
   // ★ 2026-12-02：本回合**全部步进结束后**做一次失同步对账（单点；修复追平补步被
   // 误计为多个收束点导致粘性降级）。判定仍在 Rust `desync_guard`，此处只触发 + 留痕。
   observeDesyncAtClose(info.round);

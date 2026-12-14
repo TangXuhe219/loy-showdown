@@ -1042,6 +1042,9 @@ pub fn apply_truth_frame(state: &mut BattleState, frame: &TruthFrame) -> TruthWr
             receipt.turn_set += 1;
         }
     }
+    // issue #187 后续：真值判死/复活时维护 `PetBattleState::death_round`（与 wasm
+    // `apply_protocol_truth_in` 同口径；本函数是 ffi 全量路径，无 structural 分支）。
+    let death_round_now = state.turn;
     // ffi 口径：锚表为空、别名表为空，且**不传名字**（名字只作展示名写入；
     // 按名定位是 wasm 口径，混用会改 Android 行为）。
     let anchors = EntityAnchors::new();
@@ -1111,11 +1114,13 @@ pub fn apply_truth_frame(state: &mut BattleState, frame: &TruthFrame) -> TruthWr
                 pet.current_hp = 0;
                 // 单一计账点：引擎 faint_handler 见本标记跳过二次扣减（ADR-132 双杀根修）。
                 pet.faint_accounted = true;
+                pet.death_round = Some(death_round_now);
                 receipt.faints_accounted += 1;
             } else if revive_now {
                 let pet = &mut side.pets[pet_idx];
                 pet.fainted = false;
                 pet.faint_accounted = false;
+                pet.death_round = None;
                 receipt.revived += 1;
             }
             let pet = &mut side.pets[pet_idx];

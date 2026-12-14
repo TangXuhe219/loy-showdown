@@ -1325,12 +1325,13 @@ export function getProtocolDevotionsBySide(): { my?: Record<string, number>; ene
  * 真值行**字段装配**纯函数（issue #187，2026-12-13 定因）——从
  * `flushEngineTruthInjection` 的 `rowsOf` 内联闭包抽出，逐字段等价，便于行为单测。
  *
- * `structural = true` 时**不产出 `hp` / `hpMax` / `energy` 三键**：wasm 侧 serde Option
- * 缺席即跳过（`protocol_apply::write_pet_hp` 只写 `hp>=0` / `hpMax>0` 的值）⇒ 引擎刚 step
- * 出的本回合结算值不被「滞后一拍的协议真值行」覆写（否则状态回退、指纹 A→B→A、军师搜索
- * 反复被顶）。结构层字段（name/fainted/killerName/index/entityId/traitName/level/effects）
- * 照常随行——F-136 的假阵亡保护（fainted 结构位）不受影响；等协议真值真的更新（sig 变化）
- * 再走常规全量注入。
+ * 行始终携带完整字段（`hp` / `hpMax` / `energy` / 结构层字段）；**是否真的写 hp/energy
+ * 由 wasm 侧按载荷顶层 `structural` 开关裁定**（issue #187 后续 · death_round 感知恢复）：
+ * - 全量载荷：照旧全部写入；
+ * - `structural: true` 载荷（收束 step 后让路）：跳过 hp/hpMax/energy 写入（保留引擎刚
+ *   step 出的本回合结算值，避免滞后协议真值覆写 ⇒ 指纹 A→B→A），**仅**在行说活着
+ *   （fainted=false）而引擎记着死、且 `death_round <= 载荷 turn`（F-136 假杀）时用该行
+ *   hp/hpMax 恢复并解除阵亡。行里必须保留 hp/hpMax/energy 数值，恢复才有数据可用。
  */
 export interface TruthRowParts {
   name: string;
@@ -1343,23 +1344,20 @@ export interface TruthRowParts {
   energy?: number;
   level?: number;
   effects?: Array<{ id: number; stacks: number; name: string }>;
-  structural?: boolean;
 }
 
 /** 装配单只宠的真值行（键序与旧内联实现一致：sig 去重依赖 JSON.stringify 的键序）。 */
 export function buildTruthRow(parts: TruthRowParts): Record<string, unknown> {
-  const structural = parts.structural === true;
   return {
     name: parts.name,
-    ...(structural
-      ? {}
-      : { hp: parts.hp ? parts.hp.hp : -1, hpMax: parts.hp ? parts.hp.hpMax : -1 }),
+    hp: parts.hp ? parts.hp.hp : -1,
+    hpMax: parts.hp ? parts.hp.hpMax : -1,
     fainted: parts.fainted,
     ...(parts.killerName ? { killerName: parts.killerName } : {}),
     ...(parts.index !== undefined ? { index: parts.index } : {}),
     ...(parts.entityId != null ? { entityId: parts.entityId } : {}),
     ...(parts.traitName ? { traitName: parts.traitName } : {}),
-    ...(!structural && typeof parts.energy === 'number' ? { energy: parts.energy } : {}),
+    ...(typeof parts.energy === 'number' ? { energy: parts.energy } : {}),
     ...(typeof parts.level === 'number' ? { level: parts.level } : {}),
     ...(parts.effects && parts.effects.length > 0 ? { effects: parts.effects } : {}),
   };
@@ -1368,10 +1366,11 @@ export function buildTruthRow(parts: TruthRowParts): Record<string, unknown> {
 /**
  * 协议真值 → 引擎注入。
  *
- * `structural = true`（issue #187，2026-12-13 实机定因）：只灌**结构字段**，`hp` / `hpMax` /
- * `energy` 让位给引擎刚结算的值——专给「收束驱动 `stepEngineBoth` 之后、协议真值滞后一拍」
- * 的收束点用（尾部 `flushEngineTruthNow(true, true)`）。F-136 的假阵亡保护由结构层
- * `fainted` / 出战名等字段继续承担，不因结构性回灌失效。
+ * `structural = true`（issue #187 后续：death_round 感知恢复安全版）：载荷顶层带
+ * `structural: true`，行仍带完整数值；wasm 侧不写 hp/hpMax/energy（让位给引擎刚结算的
+ * 值），结构层字段（fainted / 出战名 / 等级 / 效果…）照常应用；F-136 假杀由引擎按
+ * `death_round <= 载荷 turn` 恢复 hp 并解除阵亡。专给「收束驱动 `stepEngineBoth` 之后、
+ * 协议真值滞后一拍」的收束点用（尾部 `flushEngineTruthNow(true, true)`）。
  */
 function flushEngineTruthInjection(force = false, structural = false): void {
   try {
@@ -1420,7 +1419,8 @@ function flushEngineTruthInjection(force = false, structural = false): void {
           // ADR-178：行级实例锚随行（0x132c 簇段解码 base+slot；缺席不带键）——
           // wasm 侧实体优先定位 + 无锚回填（同侧同名的 HP/阵亡写串由此分开）。
           const rowEntity = getRosterEntityBySlot(side, slotIdx);
-          // issue #187：structural 时由 buildTruthRow 丢掉 hp/hpMax/energy 三键（其余照行）。
+          // issue #187 后续：行始终带 hp/hpMax/energy；structural 让路由载荷顶层开关
+          // 交 wasm 单点裁定（skip 写入 + death_round 感知假杀恢复）。
           return buildTruthRow({
             name: nm,
             hp,
@@ -1434,7 +1434,6 @@ function flushEngineTruthInjection(force = false, structural = false): void {
             energy: energyNow,
             level: levelNow,
             effects: effectsNow,
-            structural,
           });
         });
       };
@@ -1459,6 +1458,9 @@ function flushEngineTruthInjection(force = false, structural = false): void {
       lastProtocolDevotions = protocolDevotions;
       const payload = {
         myIndex: 0,
+        // issue #187 后续：structural 开关上行到载荷顶层（wasm 单点裁定 hp/hpMax/energy
+        // 写入让路 + death_round 感知假杀恢复；全量载荷不带该键，sig 口径不变）。
+        ...(structural ? { structural: true } : {}),
         sides: { my: rowsOf(truth.my, 'my'), enemy: rowsOf(truth.enemy, 'enemy') },
         ...(engineSlotMap.my || engineSlotMap.enemy
           ? { slotMaps: { my: engineSlotMap.my, enemy: engineSlotMap.enemy } }
@@ -1519,8 +1521,8 @@ function flushEngineTruthInjection(force = false, structural = false): void {
         } else {
           try {
             const out = engineInjector(JSON.stringify(payload));
-            // ★ issue #187：structural 注入**不更新全量 sig**——它不带 hp/hpMax/energy，载荷
-            // 天然与全量形态不同；若让它覆盖 lastInjectSig，收束后 2s 的常规全量注入会因
+            // ★ issue #187 / 后续：structural 注入**不更新全量 sig**——载荷带 `structural:true`
+            // 键与全量形态不同；若让它覆盖 lastInjectSig，收束后 2s 的常规全量注入会因
             // 「sig 变了」把**尚未更新的旧 hp 行**整批写回，回退只是延迟复发。全量去重只对
             // 全量内容比较：协议真值行真的变化（sig 变）才再次注入。
             if (!structural) lastInjectSig = sig;
@@ -1533,7 +1535,7 @@ function flushEngineTruthInjection(force = false, structural = false): void {
             }
             // 注入即刷新引擎视图（阵亡/HP/出战位在面板同帧可见；不刷新 = 黑匣子「阵亡漏显」）。
             try { engineSnapshotRefresher?.(); } catch { /* 视图刷新失败不阻断注入 */ }
-            diagLog('proto-truth', `引擎真值注入：${out}（名单/HP/阵亡/出战名 → 会话）${structural ? '（structural：hp/energy 让位）' : ''}`);
+            diagLog('proto-truth', `引擎真值注入：${out}（名单/HP/阵亡/出战名 → 会话）${structural ? '（structural：hp/energy 让位，假杀按 death_round 恢复）' : ''}`);
           } catch (e) {
             const msg = `引擎真值注入失败（fn 抛错）：${String(e)}`;
             if (!injectFailLogged.has(msg)) {
@@ -1638,8 +1640,8 @@ export function unmappedEffectsSummary(): string {
  * 不再等 3s 轮询 ⑥（军师建议与预估在阵亡同帧后即基于新出战位，消除「推荐已亡宠技能」
  * 的窗口）。内部签名去重（内容不变零开销，L1-015）。
  *
- * `structural = true`：只灌结构字段（hp/hpMax/energy 让位给引擎刚结算的值），供收束驱动
- * `stepEngineBoth` 之后的强制回灌用，见 `buildTruthRow` 与 issue #187（2026-12-13）。
+ * `structural = true`：只灌结构字段（hp/hpMax/energy 让位给引擎刚结算的值，假杀按
+ * `death_round` 恢复），供收束驱动 `stepEngineBoth` 之后的强制回灌用，见 issue #187 及后续。
  */
 export function flushEngineTruthNow(force = false, structural = false): void {
   flushEngineTruthInjection(force, structural);
