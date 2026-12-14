@@ -86,6 +86,41 @@ pub enum AuthoredAction {
     SwitchIn,
 }
 
+/// 动作级并列关系（契约 v1.3）：定义在「与上一个动作」之间。
+/// `Seq` = 顺序（缺省，兼容旧数据）；`Or` = 或者（任选其一）；`All` = 并列（都做，不分先后）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ActionJoin {
+    #[default]
+    Seq,
+    Or,
+    All,
+}
+
+/// 步骤内多条做法的关系：`Or` = 或者（任选其一）；`All` = 并列（都做，不分先后）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RouteRelation {
+    #[default]
+    Or,
+    All,
+}
+
+/// 并列做法（契约 v1.3 `routes[]` 条目）。主做法仍由 step.member/actions/action_joins/note 承载。
+#[derive(Debug, Clone, Deserialize)]
+pub struct AuthoredRoute {
+    #[serde(default)]
+    pub label: Option<String>,
+    #[serde(default)]
+    pub member: Option<AuthoredMember>,
+    #[serde(default)]
+    pub actions: Vec<AuthoredAction>,
+    #[serde(default)]
+    pub action_joins: Vec<ActionJoin>,
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct AuthoredStep {
     pub goal: String,
@@ -95,6 +130,15 @@ pub struct AuthoredStep {
     pub actions: Vec<AuthoredAction>,
     #[serde(default)]
     pub note: Option<String>,
+    /// v1.3：与 actions 对齐的动作关系（缺省/短于 actions = Seq）。
+    #[serde(default)]
+    pub action_joins: Vec<ActionJoin>,
+    /// v1.3：额外并列做法（主做法之外）。
+    #[serde(default)]
+    pub routes: Vec<AuthoredRoute>,
+    /// v1.3：主做法与 routes 的关系（缺省 Or）。
+    #[serde(default)]
+    pub route_relation: RouteRelation,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -158,15 +202,70 @@ pub struct TeamCardJson {
     pub steps: Vec<TeamCardStep>,
 }
 
+/// 队卡动作（带 v1.3 `join`；转换时拆成 AuthoredAction + ActionJoin）。
+#[derive(Debug, Clone, Deserialize)]
+#[serde(tag = "type")]
+pub enum TeamCardAction {
+    #[serde(rename = "skill")]
+    Skill {
+        #[serde(rename = "ref")]
+        skill_ref: u64,
+        #[serde(default)]
+        join: ActionJoin,
+    },
+    #[serde(rename = "item")]
+    Item {
+        #[serde(rename = "ref")]
+        item: String,
+        #[serde(default)]
+        join: ActionJoin,
+    },
+    #[serde(rename = "switch_in")]
+    SwitchIn {
+        #[serde(default)]
+        join: ActionJoin,
+    },
+}
+
+impl TeamCardAction {
+    fn into_parts(self) -> (AuthoredAction, ActionJoin) {
+        match self {
+            TeamCardAction::Skill { skill_ref, join } => (AuthoredAction::Skill { skill_ref }, join),
+            TeamCardAction::Item { item, join } => (AuthoredAction::Item { item }, join),
+            TeamCardAction::SwitchIn { join } => (AuthoredAction::SwitchIn, join),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct TeamCardRoute {
+    #[serde(default)]
+    pub label: Option<String>,
+    #[serde(default)]
+    pub member: Option<TeamCardMember>,
+    #[serde(default)]
+    pub actions: Vec<TeamCardAction>,
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct TeamCardStep {
     pub goal: String,
     #[serde(default)]
     pub member: Option<TeamCardMember>,
     #[serde(default)]
-    pub actions: Vec<AuthoredAction>,
+    pub actions: Vec<TeamCardAction>,
     #[serde(default)]
     pub note: Option<String>,
+    #[serde(default)]
+    pub routes: Vec<TeamCardRoute>,
+    /// v1.3：主做法与 routes 的关系（缺省 Or）。
+    #[serde(default, rename = "routeRelation")]
+    pub route_relation: Option<RouteRelation>,
+    /// v1.2 旧自由文本并列（无结构化动作；AI 不执行，显式 warning 不静默）。
+    #[serde(default)]
+    pub alts: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize)]
@@ -182,6 +281,66 @@ pub struct TeamCardConversion {
     pub warnings: Vec<String>,
 }
 
+/// 成员引用解析（队卡 member.form_id 缺省 → member_forms 查询；查不到 = None + warning）。
+fn resolve_card_member(
+    raw: Option<TeamCardMember>,
+    member_forms: &HashMap<i64, i64>,
+    warning_prefix: &str,
+    warnings: &mut Vec<String>,
+) -> Option<AuthoredMember> {
+    let m = raw?;
+    match m
+        .form_id
+        .or_else(|| member_forms.get(&m.family_id).copied())
+    {
+        Some(form_id) => Some(AuthoredMember {
+            family_id: m.family_id,
+            form_id,
+        }),
+        None => {
+            // 保留该步/做法：skill 动作仍可执行；switch_in 由 agent 记
+            // `switch_no_member` 显式跳过（不在此丢步）。
+            warnings.push(format!("{warning_prefix}:{}", m.family_id));
+            None
+        }
+    }
+}
+
+/// 队卡动作/关系转换：拆分 AuthoredAction + join，并把非法 mix 归一为 Seq + 显式 warning
+/// （与 Web `normalizeActionJoins` 同口径：首个动作必须 Seq；组内关系一致；组间以 Seq 分隔）。
+fn convert_card_actions(
+    raw: Vec<TeamCardAction>,
+    step_idx: usize,
+    route_tag: &str,
+    warnings: &mut Vec<String>,
+) -> (Vec<AuthoredAction>, Vec<ActionJoin>) {
+    let mut actions = Vec::with_capacity(raw.len());
+    let mut joins = Vec::with_capacity(raw.len());
+    let mut group_rel = ActionJoin::Seq;
+    for (i, item) in raw.into_iter().enumerate() {
+        let (action, raw_join) = item.into_parts();
+        let mut join = raw_join;
+        if i == 0 {
+            if join != ActionJoin::Seq {
+                warnings.push(format!("action_join_normalized:{step_idx}:{route_tag}:{i}:first"));
+                join = ActionJoin::Seq;
+            }
+            group_rel = ActionJoin::Seq;
+        } else if join == ActionJoin::Seq {
+            group_rel = ActionJoin::Seq;
+        } else if group_rel == ActionJoin::Seq {
+            group_rel = join;
+        } else if group_rel != join {
+            warnings.push(format!("action_join_normalized:{step_idx}:{route_tag}:{i}:mixed"));
+            join = ActionJoin::Seq;
+            group_rel = ActionJoin::Seq;
+        }
+        actions.push(action);
+        joins.push(join);
+    }
+    (actions, joins)
+}
+
 /// 队卡 → authored 骨架（纯函数，无 IO；词表由调用方注入单源）。
 ///
 /// 规则（逐条显式）：
@@ -190,7 +349,10 @@ pub struct TeamCardConversion {
 ///   保留原文 + `goal_name_ambiguous:<原文>`；不命中 → 保留原文 + `goal_unresolved:<原文>`；
 /// - member：`form_id` 有值直接用；缺省查 `member_forms`；查不到 → member=None +
 ///   `member_form_missing:<step_idx>:<family_id>`（该步保留，switch_in 由 agent 显式跳过）；
-/// - actions 原样透传（skill 协议 id / item 名 / switch_in），不做名称猜测。
+/// - actions 原样透传（skill 协议 id / item 名 / switch_in），不做名称猜测；
+/// - v1.3 关系：动作 `join` → `action_joins`，步骤 `routes`/`routeRelation` → `routes`/
+///   `route_relation`；非法组关系归一为 Seq + `action_join_normalized:*` warning；
+///   旧 v1.2 自由文本 `alts` 无结构化动作不可执行 → `legacy_alt_text_ignored:*` warning。
 pub fn skeleton_from_team_card(
     card: &TeamCardFile,
     vocab: &battle_core::gamescript::GoalVocabFile,
@@ -242,33 +404,47 @@ pub fn skeleton_from_team_card(
             goal_text.to_string()
         };
 
-        let member = match raw.member {
-            None => None,
-            Some(m) => match m
-                .form_id
-                .or_else(|| card.member_forms.get(&m.family_id).copied())
-            {
-                Some(form_id) => Some(AuthoredMember {
-                    family_id: m.family_id,
-                    form_id,
-                }),
-                None => {
-                    // 保留该步：skill 动作仍可执行；switch_in 会由 agent 记
-                    // `switch_no_member` 显式跳过（不在此丢步）。
-                    warnings.push(format!(
-                        "member_form_missing:{step_idx}:{}",
-                        m.family_id
-                    ));
-                    None
-                }
-            },
-        };
+        let member = resolve_card_member(
+            raw.member,
+            &card.member_forms,
+            &format!("member_form_missing:{step_idx}"),
+            &mut warnings,
+        );
+        let (actions, action_joins) =
+            convert_card_actions(raw.actions.clone(), step_idx, "main", &mut warnings);
+        let mut routes = Vec::with_capacity(raw.routes.len());
+        for (ridx, r) in raw.routes.iter().enumerate() {
+            let route_member = resolve_card_member(
+                r.member,
+                &card.member_forms,
+                &format!("member_form_missing:{step_idx}:r{ridx}"),
+                &mut warnings,
+            );
+            let (route_actions, route_joins) =
+                convert_card_actions(r.actions.clone(), step_idx, &format!("r{ridx}"), &mut warnings);
+            routes.push(AuthoredRoute {
+                label: r.label.clone(),
+                member: route_member,
+                actions: route_actions,
+                action_joins: route_joins,
+                note: r.note.clone(),
+            });
+        }
+        if !raw.alts.is_empty() {
+            warnings.push(format!(
+                "legacy_alt_text_ignored:{step_idx}:{}",
+                raw.alts.len()
+            ));
+        }
 
         steps.push(AuthoredStep {
             goal,
             member,
-            actions: raw.actions.clone(),
+            actions,
             note: raw.note.clone(),
+            action_joins,
+            routes,
+            route_relation: raw.route_relation.unwrap_or_default(),
         });
     }
 
@@ -413,6 +589,103 @@ enum Translation {
     Skip(String),
 }
 
+/// 组内待执行动作（`Or`：任选其一即整组完成；`All`：逐条全部执行；`Seq`：单动作顺序节点）。
+struct GroupRuntime {
+    relation: ActionJoin,
+    actions: Vec<AuthoredAction>,
+    /// 尚未处理（未发出/未跳过）的动作下标。
+    remaining: Vec<usize>,
+}
+
+/// 一条做法（主做法或 routes 条目）的运行时进度。
+struct BranchRuntime {
+    member: Option<AuthoredMember>,
+    groups: Vec<GroupRuntime>,
+    group_idx: usize,
+}
+
+impl BranchRuntime {
+    fn is_done(&self) -> bool {
+        self.group_idx >= self.groups.len()
+    }
+}
+
+/// 单步运行时计划：主做法 + 并列做法（按 routeRelation 归并为 or/all 分支）。
+struct StepRuntime {
+    step_idx: usize,
+    all_required: bool,
+    branches: Vec<BranchRuntime>,
+    /// `All`：当前分支游标（顺序处理所有分支）；`Or`：命中的分支（None = 尚未命中，按序尝试）。
+    active_branch: Option<usize>,
+}
+
+/// 动作关系分组（与 Web `groupGamescriptActions` 同口径：连续同 join 成组，组间 Seq）。
+fn build_group_runtime(actions: Vec<AuthoredAction>, joins: &[ActionJoin]) -> Vec<GroupRuntime> {
+    let mut groups: Vec<GroupRuntime> = Vec::new();
+    for (i, action) in actions.into_iter().enumerate() {
+        let raw_join = joins.get(i).copied().unwrap_or_default();
+        let join = if i == 0 { ActionJoin::Seq } else { raw_join };
+        let mut pending = Some(action);
+        if join != ActionJoin::Seq {
+            if let Some(prev) = groups.last_mut() {
+                let can_merge = (prev.relation == join && prev.relation != ActionJoin::Seq)
+                    || (prev.relation == ActionJoin::Seq && prev.actions.len() == 1);
+                if can_merge {
+                    if prev.relation == ActionJoin::Seq {
+                        prev.relation = join;
+                    }
+                    let moved = pending.take().expect("action pending");
+                    let idx = prev.actions.len();
+                    prev.actions.push(moved);
+                    prev.remaining.push(idx);
+                }
+            }
+        }
+        if let Some(action) = pending {
+            groups.push(GroupRuntime {
+                relation: ActionJoin::Seq,
+                actions: vec![action],
+                remaining: vec![0],
+            });
+        }
+    }
+    groups
+}
+
+fn build_step_runtime(step_idx: usize, step: &AuthoredStep) -> StepRuntime {
+    let mut branches = Vec::with_capacity(1 + step.routes.len());
+    branches.push(BranchRuntime {
+        member: step.member,
+        groups: build_group_runtime(step.actions.clone(), &step.action_joins),
+        group_idx: 0,
+    });
+    for route in &step.routes {
+        branches.push(BranchRuntime {
+            // 做法未指定成员时沿用本步主成员（与主做法上下文一致；switch_in 需要成员）
+            member: route.member.or(step.member),
+            groups: build_group_runtime(route.actions.clone(), &route.action_joins),
+            group_idx: 0,
+        });
+    }
+    let all_required = step.route_relation == RouteRelation::All;
+    StepRuntime {
+        step_idx,
+        all_required,
+        branches,
+        active_branch: if all_required { Some(0) } else { None },
+    }
+}
+
+enum BranchOutcome {
+    Emit {
+        action: BattleAction,
+        skill_id: Option<u64>,
+        skill_name: Option<String>,
+        kind: &'static str,
+    },
+    Done,
+}
+
 /// 预设AI剧本执行器（D8）。决策签名对齐 [crate 內 TemplateAgent]
 /// `search(state, side_idx, rng)`，可直接挂 `SelfPlayAgent::Gamescript`。
 pub struct GamescriptAgent {
@@ -426,7 +699,8 @@ pub struct GamescriptAgent {
     table: SkillBucketTable,
     // 推进状态
     step_idx: usize,
-    action_idx: usize,
+    /// 当前步运行时计划（关系组/并列做法进度；step 切换时重建）。
+    step_runtime: Option<StepRuntime>,
     /// Some(原因) = 已永久回退（fail / 步耗尽），后续全走 takeover。
     permanent_takeover: Option<String>,
     // 记录
@@ -459,7 +733,7 @@ impl GamescriptAgent {
             source,
             table: SkillBucketTable::embedded(),
             step_idx: 0,
-            action_idx: 0,
+            step_runtime: None,
             permanent_takeover: None,
             action_log: Vec::new(),
             fail_triggers: Vec::new(),
@@ -519,7 +793,9 @@ impl GamescriptAgent {
                 .map(|(i, s)| StepProgress {
                     step_index: i,
                     goal: s.goal.clone(),
-                    actions_total: s.actions.len(),
+                    // 总动作数 = 主做法 + 各并列做法（旧数据无 routes 时等价于 actions.len）。
+                    actions_total: s.actions.len()
+                        + s.routes.iter().map(|r| r.actions.len()).sum::<usize>(),
                     actions_emitted: self.per_step_emitted.get(i).copied().unwrap_or(0),
                 })
                 .collect(),
@@ -590,31 +866,43 @@ impl GamescriptAgent {
             return self.takeover_turn(state, side_idx, rng, turn, actor, &legal, &available, &reason, true);
         }
 
-        // 5. 步内建议动作试发（合法即照做；非法记 skipped 试下一条）。
+        // 5. 步内建议动作试发（关系组/并列做法感知：合法即照做；非法记 skipped 试下一条/下一组/下一分支）。
         let mut emitted: Option<BattleAction> = None;
         while self.step_idx < self.skeleton.steps.len() {
-            let step = &self.skeleton.steps[self.step_idx];
-            if self.action_idx >= step.actions.len() {
-                // 游标走完 = 该步 actions 全处理完（发出或显式跳过）→ 步进。
-                self.step_idx += 1;
-                self.action_idx = 0;
-                continue;
+            let need_init = self
+                .step_runtime
+                .as_ref()
+                .map(|r| r.step_idx != self.step_idx)
+                .unwrap_or(true);
+            if need_init {
+                let step = &self.skeleton.steps[self.step_idx];
+                self.step_runtime = Some(build_step_runtime(self.step_idx, step));
             }
-            let action = &step.actions[self.action_idx];
-            match self.translate(action, step, state, side_idx, &legal) {
-                Translation::Legal(battle_action, skill_id, skill_name) => {
+            let mut runtime = self.step_runtime.take().expect("step runtime initialized");
+            let step_i = runtime.step_idx;
+            let outcome = self.try_emit_from_runtime(
+                &mut runtime,
+                state,
+                side_idx,
+                &legal,
+                turn,
+                &available,
+                actor,
+            );
+            match outcome {
+                Some(BranchOutcome::Emit {
+                    action: battle_action,
+                    skill_id,
+                    skill_name,
+                    kind,
+                }) => {
                     let bucket = action_bucket(state, side_idx, &battle_action, &self.table);
-                    let kind = match action {
-                        AuthoredAction::Item { .. } => "resonance_item",
-                        AuthoredAction::SwitchIn { .. } => "switch",
-                        AuthoredAction::Skill { .. } => "skill",
-                    };
-                    if self.per_step_emitted.len() > self.step_idx {
-                        self.per_step_emitted[self.step_idx] += 1;
+                    if self.per_step_emitted.len() > step_i {
+                        self.per_step_emitted[step_i] += 1;
                     }
                     self.action_log.push(DecisionRecord {
                         turn,
-                        step_index: Some(self.step_idx),
+                        step_index: Some(step_i),
                         kind,
                         skill_id,
                         skill_name,
@@ -622,23 +910,18 @@ impl GamescriptAgent {
                         available,
                         actor_instance_id: actor,
                     });
+                    self.step_runtime = Some(runtime);
                     emitted = Some(battle_action);
-                    self.action_idx += 1;
                     break;
                 }
-                Translation::Skip(reason) => {
-                    self.skipped.push(SkipRecord { turn, reason: reason.clone() });
-                    self.action_log.push(DecisionRecord {
-                        turn,
-                        step_index: Some(self.step_idx),
-                        kind: "skipped",
-                        skill_id: None,
-                        skill_name: Some(reason),
-                        bucket: None,
-                        available,
-                        actor_instance_id: actor,
-                    });
-                    self.action_idx += 1;
+                // 该步所有分支/组已处理完（发出或跳过）→ 步进并在同回合继续试下一步。
+                None => {
+                    self.step_runtime = None;
+                    self.step_idx += 1;
+                    continue;
+                }
+                Some(BranchOutcome::Done) => {
+                    unreachable!("try_emit_from_runtime 不会返回 Done")
                 }
             }
         }
@@ -658,6 +941,159 @@ impl GamescriptAgent {
                 self.takeover_turn(state, side_idx, rng, turn, actor, &legal, &available, &reason, permanent)
             }
         }
+    }
+
+    /// 从当前步运行时计划尝试产出一个合法动作（None = 该步全部处理完/跳过完）。
+    /// 语义（契约 v1.3 / ADR-482 D4）：
+    /// - `Seq`：顺序单动作；
+    /// - `Or`：组内任选其一，命中即整组完成；非法项记 skipped 后试同组下一项；
+    /// - `All`：组内都要做、不分先后；逐次发出剩余合法项，全部处理完才过组；
+    /// - `routes`：`routeRelation=Or` 任选一条做法（命中的分支锁定直到走完）；
+    ///   `All` 全部做法都做（按序推进，允许任意顺序）；
+    /// - 组/分支内无合法动作时沿用既有"D8 skip 推进"语义（不等待），同回合继续后续组/步。
+    fn try_emit_from_runtime(
+        &mut self,
+        runtime: &mut StepRuntime,
+        state: &BattleState,
+        side_idx: usize,
+        legal: &[BattleAction],
+        turn: i32,
+        available: &[bool; BUCKET_COUNT],
+        actor: i32,
+    ) -> Option<BranchOutcome> {
+        loop {
+            let branch_idx = if runtime.all_required {
+                let b = runtime.active_branch.unwrap_or(0);
+                if b >= runtime.branches.len() {
+                    return None;
+                }
+                b
+            } else if let Some(b) = runtime.active_branch {
+                b
+            } else {
+                match (0..runtime.branches.len()).find(|&b| !runtime.branches[b].is_done()) {
+                    Some(b) => b,
+                    None => return None,
+                }
+            };
+            let branch_outcome = self.process_branch(
+                &mut runtime.branches[branch_idx],
+                runtime.step_idx,
+                state,
+                side_idx,
+                legal,
+                turn,
+                available,
+                actor,
+            );
+            match branch_outcome {
+                BranchOutcome::Emit {
+                    action,
+                    skill_id,
+                    skill_name,
+                    kind,
+                } => {
+                    if !runtime.all_required && runtime.active_branch.is_none() {
+                        runtime.active_branch = Some(branch_idx);
+                    }
+                    return Some(BranchOutcome::Emit {
+                        action,
+                        skill_id,
+                        skill_name,
+                        kind,
+                    });
+                }
+                BranchOutcome::Done => {
+                    if runtime.branches[branch_idx].is_done() {
+                        if runtime.all_required {
+                            let next = branch_idx + 1;
+                            if next >= runtime.branches.len() {
+                                runtime.active_branch = Some(next);
+                                return None;
+                            }
+                            runtime.active_branch = Some(next);
+                        } else if runtime.active_branch.is_some() {
+                            // 已锁定分支走完 → 本步完成（其余并列做法不再执行）
+                            return None;
+                        }
+                        // Or 尚未命中：循环继续找下一个未完成分支
+                    }
+                }
+            }
+        }
+    }
+
+    /// 处理单条做法分支：顺序推进其关系组，直到产出一个合法动作或整条分支走完。
+    #[allow(clippy::too_many_arguments)]
+    fn process_branch(
+        &mut self,
+        branch: &mut BranchRuntime,
+        step_idx: usize,
+        state: &BattleState,
+        side_idx: usize,
+        legal: &[BattleAction],
+        turn: i32,
+        available: &[bool; BUCKET_COUNT],
+        actor: i32,
+    ) -> BranchOutcome {
+        while branch.group_idx < branch.groups.len() {
+            let relation = branch.groups[branch.group_idx].relation;
+            let remaining = branch.groups[branch.group_idx].remaining.clone();
+            if remaining.is_empty() {
+                branch.group_idx += 1;
+                continue;
+            }
+            for action_idx in remaining {
+                let action = branch.groups[branch.group_idx].actions[action_idx].clone();
+                match self.translate(&action, branch.member, state, side_idx, legal) {
+                    Translation::Legal(battle_action, skill_id, skill_name) => {
+                        let kind = match &action {
+                            AuthoredAction::Item { .. } => "resonance_item",
+                            AuthoredAction::SwitchIn { .. } => "switch",
+                            AuthoredAction::Skill { .. } => "skill",
+                        };
+                        let group = &mut branch.groups[branch.group_idx];
+                        if relation == ActionJoin::All {
+                            group.remaining.retain(|&i| i != action_idx);
+                        } else {
+                            // Seq / Or：命中一条即整组完成
+                            group.remaining.clear();
+                        }
+                        if group.remaining.is_empty() {
+                            branch.group_idx += 1;
+                        }
+                        return BranchOutcome::Emit {
+                            action: battle_action,
+                            skill_id,
+                            skill_name,
+                            kind,
+                        };
+                    }
+                    Translation::Skip(reason) => {
+                        self.skipped.push(SkipRecord {
+                            turn,
+                            reason: reason.clone(),
+                        });
+                        self.action_log.push(DecisionRecord {
+                            turn,
+                            step_index: Some(step_idx),
+                            kind: "skipped",
+                            skill_id: None,
+                            skill_name: Some(reason),
+                            bucket: None,
+                            available: *available,
+                            actor_instance_id: actor,
+                        });
+                        let group = &mut branch.groups[branch.group_idx];
+                        group.remaining.retain(|&i| i != action_idx);
+                        if group.remaining.is_empty() {
+                            branch.group_idx += 1;
+                        }
+                    }
+                }
+            }
+        }
+        BranchOutcome::Done
     }
 
     /// takeover 决策一回合（RuleBasedAgent，同 `SelfPlayAgent::rule` 构造）。
@@ -711,7 +1147,7 @@ impl GamescriptAgent {
     fn translate(
         &self,
         action: &AuthoredAction,
-        step: &AuthoredStep,
+        member: Option<AuthoredMember>,
         state: &BattleState,
         side_idx: usize,
         legal: &[BattleAction],
@@ -744,7 +1180,7 @@ impl GamescriptAgent {
                 Translation::Skip(format!("skill_illegal_now:{name}"))
             }
             AuthoredAction::SwitchIn => {
-                let Some(member) = step.member else {
+                let Some(member) = member else {
                     return Translation::Skip("switch_no_member".to_string());
                 };
                 let Some(slot) = self.slot_by_member.get(&(member.family_id, member.form_id))
@@ -897,6 +1333,48 @@ mod tests {
             goal: goal.into(),
             member: None,
             actions,
+            note: None,
+            action_joins: Vec::new(),
+            routes: Vec::new(),
+            route_relation: RouteRelation::Or,
+        }
+    }
+
+    fn step_with_joins(
+        goal: &str,
+        actions: Vec<AuthoredAction>,
+        action_joins: Vec<ActionJoin>,
+    ) -> AuthoredStep {
+        AuthoredStep {
+            action_joins,
+            ..step(goal, actions)
+        }
+    }
+
+    fn step_with_routes(
+        goal: &str,
+        member: Option<AuthoredMember>,
+        actions: Vec<AuthoredAction>,
+        routes: Vec<AuthoredRoute>,
+        route_relation: RouteRelation,
+    ) -> AuthoredStep {
+        AuthoredStep {
+            goal: goal.into(),
+            member,
+            actions,
+            note: None,
+            action_joins: Vec::new(),
+            routes,
+            route_relation,
+        }
+    }
+
+    fn route(label: &str, actions: Vec<AuthoredAction>) -> AuthoredRoute {
+        AuthoredRoute {
+            label: Some(label.to_string()),
+            member: None,
+            actions,
+            action_joins: Vec::new(),
             note: None,
         }
     }
@@ -1098,6 +1576,22 @@ mod tests {
         .expect("测试词表应可解析")
     }
 
+    fn to_card_action(action: AuthoredAction) -> TeamCardAction {
+        match action {
+            AuthoredAction::Skill { skill_ref } => TeamCardAction::Skill {
+                skill_ref,
+                join: ActionJoin::Seq,
+            },
+            AuthoredAction::Item { item } => TeamCardAction::Item {
+                item,
+                join: ActionJoin::Seq,
+            },
+            AuthoredAction::SwitchIn => TeamCardAction::SwitchIn {
+                join: ActionJoin::Seq,
+            },
+        }
+    }
+
     fn card_step(
         goal: &str,
         member: Option<TeamCardMember>,
@@ -1106,8 +1600,11 @@ mod tests {
         TeamCardStep {
             goal: goal.into(),
             member,
-            actions,
+            actions: actions.into_iter().map(to_card_action).collect(),
             note: None,
+            routes: Vec::new(),
+            route_relation: None,
+            alts: Vec::new(),
         }
     }
 
@@ -1147,6 +1644,9 @@ mod tests {
                         item: "进化之力".into(),
                     }],
                     note: Some("要点甲".into()),
+                    action_joins: vec![ActionJoin::Seq],
+                    routes: vec![],
+                    route_relation: RouteRelation::Or,
                 },
                 AuthoredStep {
                     goal: "goal_b".into(),
@@ -1156,6 +1656,9 @@ mod tests {
                     }),
                     actions: vec![AuthoredAction::Skill { skill_ref: 7090370 }],
                     note: None,
+                    action_joins: vec![ActionJoin::Seq],
+                    routes: vec![],
+                    route_relation: RouteRelation::Or,
                 },
             ],
         };
@@ -1176,8 +1679,11 @@ mod tests {
                             family_id: m.family_id,
                             form_id: Some(m.form_id),
                         }),
-                        actions: s.actions.clone(),
+                        actions: s.actions.clone().into_iter().map(to_card_action).collect(),
                         note: s.note.clone(),
+                        routes: Vec::new(),
+                        route_relation: None,
+                        alts: Vec::new(),
                     })
                     .collect(),
             },
@@ -1309,6 +1815,180 @@ mod tests {
             .err()
             .expect("vocab_version 不符应报错");
         assert!(err.contains("vocab_version"), "err={err}");
+    }
+
+    /// v1.3 队卡→骨架：join/routes/routeRelation 透传；非法组关系归一 + 显式 warning；
+    /// 旧 alts 文本不执行、显式 warning（L1-019）。
+    #[test]
+    fn team_card_v13_relations_and_routes_adapter() {
+        let vocab = seed_vocab();
+        let card: TeamCardFile = serde_json::from_value(json!({
+            "id": "card_rel",
+            "name": "关系适配",
+            "fingerprint": [1],
+            "member_forms": {"144": 285},
+            "gamescript": {
+                "schema": "team_gamescript/v1",
+                "steps": [{
+                    "goal": "goal_a",
+                    "member": {"family_id": 144},
+                    "actions": [
+                        {"type": "skill", "ref": 7090370},
+                        {"type": "skill", "ref": 7090110, "join": "or"},
+                        {"type": "skill", "ref": 1, "join": "all"}
+                    ],
+                    "routes": [
+                        {
+                            "label": "备用",
+                            "member": {"family_id": 392, "form_id": 612},
+                            "actions": [{"type": "skill", "ref": 7090370, "join": "or"}],
+                            "note": "要点"
+                        },
+                        {"label": "文字做法"}
+                    ],
+                    "routeRelation": "all",
+                    "alts": ["旧文字并列"]
+                }]
+            }
+        }))
+        .expect("队卡 JSON 应可解析");
+        let conv = skeleton_from_team_card(&card, &vocab).expect("适配成功");
+        let step = &conv.skeleton.steps[0];
+        assert_eq!(
+            step.member,
+            Some(AuthoredMember {
+                family_id: 144,
+                form_id: 285
+            })
+        );
+        assert_eq!(
+            step.action_joins,
+            vec![ActionJoin::Seq, ActionJoin::Or, ActionJoin::Seq],
+            "or 组中混 all 归一为 seq"
+        );
+        assert!(
+            conv.warnings
+                .iter()
+                .any(|w| w == "action_join_normalized:0:main:2:mixed"),
+            "混合关系应显式 warning: {:?}",
+            conv.warnings
+        );
+        assert_eq!(step.routes.len(), 2);
+        assert_eq!(step.routes[0].label.as_deref(), Some("备用"));
+        assert_eq!(
+            step.routes[0].member,
+            Some(AuthoredMember {
+                family_id: 392,
+                form_id: 612
+            })
+        );
+        assert_eq!(step.routes[0].actions.len(), 1);
+        assert_eq!(
+            step.routes[0].action_joins,
+            vec![ActionJoin::Seq],
+            "做法首个动作的非 seq 关系归一为 seq"
+        );
+        assert_eq!(step.route_relation, RouteRelation::All);
+        assert!(
+            conv.warnings.iter().any(|w| w == "legacy_alt_text_ignored:0:1"),
+            "旧 alts 文本显式登记不可执行: {:?}",
+            conv.warnings
+        );
+    }
+
+    /// Or 组：任选其一命中即整组完成（不会继续执行同组其它动作）。
+    #[test]
+    fn agent_or_group_emits_one_option_and_completes_group() {
+        let goals = vec![fail_dead_goal("g1")];
+        let steps = vec![step_with_joins(
+            "g1",
+            vec![skill_action(7090370), skill_action(7090110)],
+            vec![ActionJoin::Seq, ActionJoin::Or],
+        )];
+        let mut agent = make_agent(goals, steps, vec![]);
+        let mut rng = SimpleRng::from_seed(17);
+        let state = empty_state();
+        let _ = agent.search(&state, 0, &mut rng);
+        let _ = agent.search(&state, 0, &mut rng);
+        let names: Vec<&str> = agent
+            .decision_log()
+            .iter()
+            .filter(|r| r.kind == "skill")
+            .filter_map(|r| r.skill_name.as_deref())
+            .collect();
+        assert_eq!(names, vec!["冬至"], "Or 组命中一条即完成，不应再发暴风雪");
+    }
+
+    /// All 组：组内动作都要做、不分先后（逐次发出剩余合法项）。
+    #[test]
+    fn agent_all_group_executes_all_actions() {
+        let goals = vec![fail_dead_goal("g1")];
+        let steps = vec![step_with_joins(
+            "g1",
+            vec![skill_action(7090370), skill_action(7090110)],
+            vec![ActionJoin::Seq, ActionJoin::All],
+        )];
+        let mut agent = make_agent(goals, steps, vec![]);
+        let mut rng = SimpleRng::from_seed(19);
+        let state = empty_state();
+        let _ = agent.search(&state, 0, &mut rng);
+        let _ = agent.search(&state, 0, &mut rng);
+        let names: Vec<&str> = agent
+            .decision_log()
+            .iter()
+            .filter(|r| r.kind == "skill")
+            .filter_map(|r| r.skill_name.as_deref())
+            .collect();
+        assert_eq!(names, vec!["冬至", "暴风雪"], "All 组两个动作都应发出");
+    }
+
+    /// routes：Or 命中一条做法后锁定完成；All 则所有做法都执行；总动作数含并列做法。
+    #[test]
+    fn agent_routes_or_and_all() {
+        let goals = vec![fail_dead_goal("g1")];
+        let state = empty_state();
+
+        let steps_or = vec![step_with_routes(
+            "g1",
+            None,
+            vec![skill_action(1111111)],
+            vec![route("备用", vec![skill_action(7090370)])],
+            RouteRelation::Or,
+        )];
+        let mut agent = make_agent(goals.clone(), steps_or, vec![]);
+        let mut rng = SimpleRng::from_seed(23);
+        let _ = agent.search(&state, 0, &mut rng);
+        let _ = agent.search(&state, 0, &mut rng);
+        let names: Vec<&str> = agent
+            .decision_log()
+            .iter()
+            .filter(|r| r.kind == "skill")
+            .filter_map(|r| r.skill_name.as_deref())
+            .collect();
+        assert_eq!(names, vec!["冬至"], "Or 路由命中备用做法后不再执行其它做法");
+        assert_eq!(
+            agent.annotation().step_progress[0].actions_total, 2,
+            "总动作数含并列做法"
+        );
+
+        let steps_all = vec![step_with_routes(
+            "g1",
+            None,
+            vec![skill_action(7090370)],
+            vec![route("备用", vec![skill_action(7090110)])],
+            RouteRelation::All,
+        )];
+        let mut agent = make_agent(goals, steps_all, vec![]);
+        let mut rng = SimpleRng::from_seed(29);
+        let _ = agent.search(&state, 0, &mut rng);
+        let _ = agent.search(&state, 0, &mut rng);
+        let names: Vec<&str> = agent
+            .decision_log()
+            .iter()
+            .filter(|r| r.kind == "skill")
+            .filter_map(|r| r.skill_name.as_deref())
+            .collect();
+        assert_eq!(names, vec!["冬至", "暴风雪"], "All 路由两条做法都应执行");
     }
 }
 
