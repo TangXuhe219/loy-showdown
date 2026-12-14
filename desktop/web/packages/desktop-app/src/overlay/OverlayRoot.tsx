@@ -406,6 +406,11 @@ interface SideView {
    * 一队只有一种共鸣魔法 ⇒ 出现过首领化（进化之力）⇒ 全队不可能带愿力强化。
    */
   hasLeaderForm?: boolean;
+  /**
+   * ★ 2026-12-15：本侧已观测到非愿力强化的共鸣魔法施放（et=29 角色技：光合治愈 / 进化之力
+   * 等）⇒ 一队一种共鸣 ⇒ 不可能携带愿力强化 ⇒ 呈现层不画愿力格（ADR-313 D4）。
+   */
+  wishForbidden?: boolean;
   /** ★ ADR-367：供给区归属者（机幕方舟）已阵亡 ⇒ 随机 3 只不可再换入（引擎规则A 已
    *  强制），面板隐藏供给区尾部（用户裁定「方舟阵亡后可以移除 3 只随机精灵的呈现」）。 */
   supplyOwnerFainted?: boolean;
@@ -1277,7 +1282,10 @@ function buildInferenceModelFromView(s: BattleStateView): InferencePageModel | n
     // ★ 2026-11-21 用户裁定（ADR-377 G27-1）：本侧**出现过首领化** ⇒ 该队共鸣 =
     //   进化之力（一队一种）⇒ 不可能同时带愿力强化 ⇒ 连「未揭示」占位格都不画（余格
     //   留给随机候选；7 技精灵 k=6 时那一格只展示随机候选）。
-    if (s.enemy.hasLeaderForm !== true) {
+    // ★ 2026-12-15（实机：敌方使用光合治愈后仍显示愿力冲击）：观测到敌方施放非愿力强化的
+    //   共鸣魔法（et=29 角色技：光合治愈 / 进化之力等）⇒ 一队一种共鸣 ⇒ 同样排除愿力格
+    //   （`wishForbidden`，ADR-313 D4）。
+    if (s.enemy.hasLeaderForm !== true && s.enemy.wishForbidden !== true) {
       const enWish = s.enemy.wishStrike;
       // ★ CORR-RECOG-065 §4 的「用满 2 次」**不适用于敌方**：敌方共鸣次数在引擎里是推断值
       //（`0x130c` 仅我方 ack；按愿力冲击施放计数会被迪莫四特性整场替换首技混淆）⇒ 拿推断
@@ -1871,6 +1879,8 @@ function sideFromJson(obj: Record<string, unknown> | undefined): SideView {
     // ★ ADR-377 G27-1（2026-11-21）：首领化形态标记（7 技上限 + 该侧无愿力格）透传。
     ...(obj.activeIsLeaderForm === true ? { activeIsLeaderForm: true } : {}),
     ...(obj.hasLeaderForm === true ? { hasLeaderForm: true } : {}),
+    // ★ 2026-12-15：观测到非愿力强化的共鸣施放 ⇒ 愿力格不画（透传主窗字段）。
+    ...(obj.wishForbidden === true ? { wishForbidden: true } : {}),
     // ★ ADR-367：供给区归属者（机幕方舟）阵亡标记透传。
     ...(obj.supplyOwnerFainted === true ? { supplyOwnerFainted: true } : {}),
     ...(obj.activeGuess === true ? { activeGuess: true } : {}),
