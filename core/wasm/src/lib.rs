@@ -10211,8 +10211,8 @@ mod tests {
         let _ = battle_session::end();
     }
 
-    /// issue #187 后续：death_round > 载荷 turn（本回合刚死、真值滞后）⇒ structural
-    /// 保持死亡；非 structural 全量注入维持旧复活语义（回落兼容）。
+    /// issue #187 后续：death_round > 载荷 turn（死亡回合晚于真值覆盖窗口＝引擎超推/
+    /// 载荷滞后）⇒ structural 保持死亡；非 structural 全量注入维持旧复活语义（回落兼容）。
     #[test]
     fn protocol_truth_structural_keeps_death_when_truth_lags() {
         let _guard = test_session_lock();

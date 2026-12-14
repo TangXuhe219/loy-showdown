@@ -2558,7 +2558,8 @@ function clearRoundAccumulators(): void {
  * 引擎 `battleStepBoth` 是**推进主通道**（横幅驱动降为协议缺席期兜底）。两态语义：
  * - `bothActed` = 正常收束（双方动作齐）；
  * - `boundaryForce` = 单侧缺失强制闭合；**桶空 = 整回合漏采 ⇒ 漏帧保底**（调用方仍保底
- *   推进 1 回合 + 强制覆写校准 + 留痕——占位从「常规纠偏路径」降级为纯保底，禁再累计降级）。
+ *   推进 1 回合 + 尾部 structural 回灌 + 留痕（hp/hpMax/energy 不覆写，校准延后到下一次
+ *   全量注入）——占位从「常规纠偏路径」降级为纯保底，禁再累计降级）。
  */
 export interface RoundCloseInfo {
   round: number;
@@ -2940,7 +2941,8 @@ export function applyRoundDecisions(decisions: RoundAssemblyDecision[]): boolean
         diagLog('proto-truth', '回合收束（F-43④ 兜底：回合边界推进强制闭合——单侧行动缺失不囤积）');
       }
       // ADR-132 P1：**收束驱动引擎（推进主通道）**——双方动作对交 poller 转 battleStepBoth；
-      // 空桶（整回合漏采）= 漏帧保底（poller 侧保底推进 + 强制覆写 + 留痕）。
+      // 空桶（整回合漏采）= 漏帧保底（poller 侧保底推进 + 尾部 structural 回灌 + 留痕；
+      // hp/energy 不覆写，校准延后到下一次全量注入）。
       const closeInfo: RoundCloseInfo = {
         round: d.roundNoAfterIncrement,
         reason: d.reason,

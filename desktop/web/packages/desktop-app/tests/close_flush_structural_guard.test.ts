@@ -12,7 +12,7 @@
  *   跳过 ⇒ 滞留窗口回归）⇒ 首次落库不接线；
  * - 2026-12-14 引擎补上 **death_round 感知恢复**（`PetBattleState::death_round` +
  *   `BattleEngine::execute_turn/execute_pre_action` 维护 + wasm `apply_protocol_truth_in`
- *   按 `death_round <= 载荷 turn` 恢复假杀 hp / 保持本回合刚死）⇒ 收束尾部启用
+ *   按 `death_round <= 载荷 turn` 恢复假杀 hp（同拍等值放行）/ 死亡回合晚于窗口保持死亡）⇒ 收束尾部启用
  *   `flushEngineTruthNow(true, true)`。
  *
  * 本文件守五件事：

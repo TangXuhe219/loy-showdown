@@ -830,8 +830,9 @@ let engineHomeIdx = 0;
  *
  * - 特征 = 引擎会话**我方视角**（engineHomeIdx，座位可能为 side 1）312 维 state_snapshot
  *   ——经 options.sideIdx 注入，与本地对局 battleTurnRecorder 同一实现（L1-016）；
- * - 采集时机 = 每次收束 `flushEngineTruthNow()` 之后（回合终态 + 覆写校准后，特征
- *   质量随 ADR-132 在线校准）；events = 收束动作行文本；action0/1 = 驱动引擎的结构化动作；
+ * - 采集时机 = 每次收束尾部回灌之后（回合终态；2026-12-14 起尾部 structural 让路，
+ *   特征取引擎结算值而非协议真值覆写校准值——校准延后到下一次全量注入，观察项见
+ *   ADR-474 §6.4）；events = 收束动作行文本；action0/1 = 驱动引擎的结构化动作；
  * - 上传 = 结算随 enqueueAssistantStatsUpload 的 turns 通道（match_type=assistant_sim、
  *   真天梯闸 realPvp 同 stats；隐私/登录由既有上传队列 403 语义兜底）；
  * - 生命周期 = applyGameBoundaryCommon 边界 reset，播种成功 setBaseline（turn 0）。
@@ -6362,7 +6363,8 @@ async function enqueueAssistantStatsUpload(args: {
       endReason,
       endedAtMs: endedAt,
       // ADR-137 P-B1（2026-10-17）：助手局逐回合样本随统计行一并上传（DBT-STATS-003
-      // 收口）——特征 = 引擎会话我方视角 312 维 state_snapshot（收束覆写校准后编码），
+      // 收口）——特征 = 引擎会话我方视角 312 维 state_snapshot（收束引擎结算值编码；
+      // 2026-12-14 起尾部 structural 让路，未做协议真值覆写校准——观察项 ADR-474 §6.4），
       // 事件 = 收束动作行，动作 = 引擎驱动结构化动作；隐私/登录 403 语义同 stats 通道。
       turns: assistantTrainingRecorder.toTurns(),
       myPetNames: snapshots.myPetNames,
@@ -8012,7 +8014,8 @@ function driveEngineFromClosedRound(info: RoundCloseInfo): void {
     return { kind: 'resonance_only' };
   };
   // 2026-10-18：换人目标已阵亡（本轮换入后阵亡/协议死亡先于收束注入）⇒ 引擎换人必被规则
-  // 拒绝、白白丢掉本回合动作。降级 resonance_only 保底推进（真实结果由收束后覆写校准）。
+  // 拒绝、白白丢掉本回合动作。降级 resonance_only 保底推进（结果以引擎结算为准；收束尾
+  // structural 让路不覆写 hp，真值校准延后到下一次全量注入）。
   const targetFainted = (side: 'my' | 'enemy', name: string): boolean => {
     const view = engineSnapshot?.sides[side === 'my' ? engineHomeIdx : 1 - engineHomeIdx];
     const pet = view?.pets.find((p) => nameMatches(p.name, name));
@@ -8136,7 +8139,8 @@ function driveEngineFromClosedRound(info: RoundCloseInfo): void {
       }
     }
   }
-  // 收束边界：**强维指纹对账（先对账留痕）+ 覆写校准（错不累积）**。
+  // 收束边界：**强维指纹对账（先对账留痕）+ 尾部 structural 让路**（结构层照灌；
+  // hp/hpMax/energy 不再覆写校准——占位补步校准延后到下一次全量注入，见 ADR-474 §6.4）。
   logRoundBoundaryFingerprint(info.round);
   // 2026-10-20（F-136 根因）：**强制**回灌（内容签名不变也写）——本局 R1 引擎 step 把乌拉塔
   // 重复结算致死，协议载荷与上一拍完全相同 ⇒ 旧去重直接跳过注入 ⇒ 假阵亡滞留 27s（00:39:23→00:39:50）。
@@ -8167,7 +8171,8 @@ function driveEngineFromClosedRound(info: RoundCloseInfo): void {
     actions: replayActions,
     degraded: engineMisaligned,
   });
-  // ADR-137 P-B1：覆写校准后采集本回合训练样本（回合终态 + 校准后特征）。
+  // ADR-137 P-B1：收束尾回灌后采集本回合训练样本（回合终态；structural 让路后特征取
+  // 引擎结算值，真值校准延后到下一次全量注入——观察项 ADR-474 §6.4）。
   recordTrainingTurn(info, my, enemy);
 }
 
@@ -8198,7 +8203,8 @@ function recordTrainingTurn(
 }
 
 /**
- * ADR-132 P1：收束边界**强维指纹对账**（引擎 vs 协议真值；差异由随后的覆写校准归零）。
+ * ADR-132 P1：收束边界**强维指纹对账**（引擎 vs 协议真值；随后尾部 structural 回灌只
+ * 校准结构层 fainted/出战位，hp/energy 差异不覆写、保留到下一次全量注入）。
  * 强维 = 回合 / 双方出战位 / 阵亡；HP 对账取协议已观测值（无观测不判）。
  * 弱维（效果 stack / 技能池）与引擎自治维不在此对账（L4b 未落地前只留痕口径，见 ADR §6）。
  */
@@ -8249,16 +8255,17 @@ function logRoundBoundaryFingerprint(round: number): void {
   }
   diagLog(
     'proto-truth',
-    `[指纹·强维] R${round}：${diffs.length ? `${diffs.slice(0, 8).join('；')}${diffs.length > 8 ? ` …共${diffs.length}项` : ''}（覆写校准）` : '无差异'}`,
+    `[指纹·强维] R${round}：${diffs.length ? `${diffs.slice(0, 8).join('；')}${diffs.length > 8 ? ` …共${diffs.length}项` : ''}（structural 让路：结构层照灌，hp/energy 差异保留）` : '无差异'}`,
   );
-  // ★ ADR-358：强维差异进自审计（收敛口径：本函数在**覆写校准之后**调用则差异已被归零；
-  // 这里只在「同一回合连续出现 ≥2 项」时记 info，供离线统计引擎对齐率，不打扰玩家）。
+  // ★ ADR-358：强维差异进自审计（收敛口径：2026-12-14 起尾部 structural 只校准结构层，
+  // hp/energy 差异不再归零；这里只在「同一回合连续出现 ≥2 项」时记 info，供离线统计引擎
+  // 对齐率，不打扰玩家）。
   if (diffs.length >= 2) {
     noteAuditFinding({
       id: 'engine_protocol_drift',
       severity: 'info',
       round,
-      message: `R${round} 引擎↔协议强维差异 ${diffs.length} 项（覆写已校准）`,
+      message: `R${round} 引擎↔协议强维差异 ${diffs.length} 项（尾部 structural 仅清结构层；hp/energy 差异保留）`,
       detail: diffs.slice(0, 8).join('；'),
     });
   } else {
