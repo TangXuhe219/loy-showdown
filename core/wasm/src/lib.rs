@@ -5645,8 +5645,10 @@ fn apply_protocol_truth_in(sess: &mut battle_session::SessionState, v: &serde_js
     //   （保引擎刚结算的值，避免被滞后一拍的协议真值覆写 ⇒ 指纹 A→B→A）；
     //   结构层字段（fainted / 等级 / 名称 / 出战位 / effects…）照常应用。
     // - 例外（F-136 假杀保护）：若行说活着（fainted=false）而引擎记着死（fainted=true），
-    //   仅当 `death_round <= 载荷 turn`（死亡落在真值覆盖窗口内 ⇒ 引擎假杀）时用该行
-    //   hp/hpMax 恢复并解除阵亡；`death_round > 载荷 turn`（本回合刚死、真值滞后）保持死亡。
+    //   仅当 `death_round <= 载荷 turn`（死亡落在真值覆盖窗口内 ⇒ 引擎假杀；含同拍死亡
+    //   `death_round == 载荷 turn`——F-136 假杀恢复必需等值拍放行）时用该行 hp/hpMax
+    //   恢复并解除阵亡；死亡回合晚于窗口（`death_round > 载荷 turn` = 引擎超推/载荷滞后）
+    //   保持死亡。
     let structural = v.get("structural").and_then(|x| x.as_bool()).unwrap_or(false);
     let payload_turn = v
         .get("turn")
@@ -5957,8 +5959,9 @@ fn apply_protocol_truth_in(sess: &mut battle_session::SessionState, v: &serde_js
                         just_fainted_sides[side_idx] = true;
                     } else if structural {
                         // 复活方向（行说活着、引擎记着死）：structural 下只恢复**假杀**——
-                        // death_round <= 载荷 turn（死亡落在真值覆盖窗口内）；本回合刚死、
-                        // 真值滞后（death_round > 载荷 turn）或死亡回合未知 ⇒ 保持死亡。
+                        // death_round <= 载荷 turn（死亡落在真值覆盖窗口内，含同拍死亡 =
+                        // F-136 假杀必需等值拍）；死亡回合晚于窗口（death_round > 载荷 turn，
+                        // 引擎超推/载荷滞后）或死亡回合未知 ⇒ 保持死亡。
                         // 恢复需要真值行提供 hp>0（行无 hp 观测 ⇒ 无处可恢复，同样保持死亡）。
                         let death_covered = payload_turn
                             .zip(pet.death_round)
@@ -7932,7 +7935,11 @@ fn battle_override_state_in(sess: &mut battle_session::SessionState, v: &serde_j
                 pet.current_hp = (hp.max(0) as i32).min(pet.max_hp);
                 if pet.current_hp == 0 {
                     pet.fainted = true;
-                    pet.death_round = Some(override_turn);
+                    // 与引擎 note_death_rounds 同口径：已有死亡回合不覆盖（防人工通道把
+                    // 死亡回合推后延迟假杀恢复）。
+                    if pet.death_round.is_none() {
+                        pet.death_round = Some(override_turn);
+                    }
                 }
             }
             if let Some(en) = p.get("energy").and_then(|x| x.as_i64()) {
@@ -10074,6 +10081,10 @@ mod tests {
             serde_json::from_str(&battle_current_snapshot().expect("快照存在")).expect("快照 JSON")
         };
         let before = snap();
+        assert!(
+            !before.to_string().contains("death_round"),
+            "death_round 属内部字段（serde skip），不得进入快照契约: {before}"
+        );
         assert_eq!(before["sides"][0]["pets"][0]["hp"].as_i64(), Some(177));
         assert_eq!(before["sides"][0]["pets"][0]["max_hp"].as_i64(), Some(350));
         assert_eq!(before["sides"][0]["pets"][0]["energy"].as_i64(), Some(4));
@@ -10126,6 +10137,77 @@ mod tests {
             "死亡窗口内假杀应解除阵亡"
         );
         assert_eq!(revived["sides"][0]["pets"][0]["hp"].as_i64(), Some(171), "恢复该行 hp");
+        let _ = battle_session::end();
+    }
+
+    /// issue #187 后续复核补测：structural 假杀恢复的门控边界——
+    /// 无 hp / hp=0 / 无载荷 turn / death_round 未知 ⇒ 均保持死亡；补回死亡回合后等值拍可恢复。
+    #[test]
+    fn protocol_truth_structural_revive_gates_edges() {
+        let _guard = test_session_lock();
+        let _ = battle_session::end();
+        battle_session::start(&handle_snap(300), "Free", None).expect("开局成功");
+        let snap = || -> serde_json::Value {
+            serde_json::from_str(&battle_current_snapshot().expect("快照存在")).expect("快照 JSON")
+        };
+        // 判死于 turn=3 ⇒ death_round=3。
+        battle_apply_protocol_truth(
+            r#"{"turn":3,"myIndex":0,"sides":{"my":[{"name":"迪莫A","hp":0,"fainted":true}],"enemy":[]}}"#,
+        )
+        .expect("全量注入判死");
+
+        // ① 行无 hp 键 ⇒ 无处恢复，保持死亡。
+        battle_apply_protocol_truth(
+            r#"{"turn":3,"structural":true,"myIndex":0,"sides":{"my":[{"name":"迪莫A","fainted":false}],"enemy":[]}}"#,
+        )
+        .expect("无 hp 注入");
+        assert_eq!(snap()["sides"][0]["pets"][0]["fainted"].as_bool(), Some(true));
+        assert_eq!(snap()["sides"][0]["pets"][0]["hp"].as_i64(), Some(0));
+
+        // ② hp=0 ⇒ 不满足 hp>0，保持死亡。
+        battle_apply_protocol_truth(
+            r#"{"turn":3,"structural":true,"myIndex":0,"sides":{"my":[{"name":"迪莫A","hp":0,"fainted":false}],"enemy":[]}}"#,
+        )
+        .expect("hp=0 注入");
+        assert_eq!(snap()["sides"][0]["pets"][0]["fainted"].as_bool(), Some(true));
+
+        // ③ 载荷无 turn ⇒ 无法判定覆盖窗口，保持死亡。
+        battle_apply_protocol_truth(
+            r#"{"structural":true,"myIndex":0,"sides":{"my":[{"name":"迪莫A","hp":171,"fainted":false}],"enemy":[]}}"#,
+        )
+        .expect("无 turn 注入");
+        assert_eq!(snap()["sides"][0]["pets"][0]["fainted"].as_bool(), Some(true));
+        assert_eq!(snap()["sides"][0]["pets"][0]["hp"].as_i64(), Some(0));
+
+        // ④ death_round 未知（外部直接置死）⇒ 保守保持死亡，不靠未知数据复活。
+        {
+            let mut guard = battle_session::session_lock();
+            let sess = guard.as_mut().expect("会话存在");
+            let pet = &mut sess.state.sides[0].pets[0];
+            pet.fainted = true;
+            pet.current_hp = 0;
+            pet.death_round = None;
+        }
+        battle_apply_protocol_truth(
+            r#"{"turn":10,"structural":true,"myIndex":0,"sides":{"my":[{"name":"迪莫A","hp":171,"fainted":false}],"enemy":[]}}"#,
+        )
+        .expect("death_round=None 注入");
+        assert_eq!(snap()["sides"][0]["pets"][0]["fainted"].as_bool(), Some(true));
+
+        // ⑤ 对照：补回 death_round=3 后同拍 turn=3 可恢复（F-136 假杀等值拍）。
+        {
+            let mut guard = battle_session::session_lock();
+            let sess = guard.as_mut().expect("会话存在");
+            sess.state.sides[0].pets[0].death_round = Some(3);
+            sess.state.turn = 3;
+        }
+        battle_apply_protocol_truth(
+            r#"{"turn":3,"structural":true,"myIndex":0,"sides":{"my":[{"name":"迪莫A","hp":171,"fainted":false}],"enemy":[]}}"#,
+        )
+        .expect("等值拍注入");
+        let revived = snap();
+        assert_eq!(revived["sides"][0]["pets"][0]["fainted"].as_bool(), Some(false));
+        assert_eq!(revived["sides"][0]["pets"][0]["hp"].as_i64(), Some(171));
         let _ = battle_session::end();
     }
 

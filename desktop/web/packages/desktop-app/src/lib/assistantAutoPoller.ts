@@ -7904,7 +7904,10 @@ function observeDesyncAtClose(round: number): void {
  * 语义（ADR §2 L1 + §6）：本回合双方动作对由 round_assembly 收束产出；动作解析 = 技能行
  * 取【名】→ 引擎当前出战宠技能表按名匹配（toEngineAction 同管线）；换人行取「→ X（换人）」
  * 目标名 → 存活替补槽。**不可映射/整回合漏采（桶空）⇒ resonance_only 保底推进 + 留痕**
- *（漏帧保底；占位不再累计降级——错不累积靠**收束后强制覆写校准**保证）。
+ *（漏帧保底；占位不再累计降级——2026-12-14 起收束尾部改 structural 让路：真实步进刚
+ * 结算的 hp/energy 不再被滞后真值覆写，但**占位补步的 hp 校准也随之中止**、延后到下一次
+ * 全量注入（协议 sig 变化或其余 force 回灌点）；该有界预估偏差登记为观察项，见 ADR-474
+ * §6.4 与 RM-OVL-042）。
  */
 function driveEngineFromClosedRound(info: RoundCloseInfo): void {
   if (!engineActive || !engineSnapshot) return;
@@ -8035,7 +8038,10 @@ function driveEngineFromClosedRound(info: RoundCloseInfo): void {
   // **已有差距永远缩不小**（实机：引擎 23 / 协议 27 一路到终局，军师整局停发）。
   // 现规则：本次收束带真实动作先走一步；随后若引擎仍落后协议，用**占位动作**补步
   // （上限 `CLOSE_CATCHUP_MAX`），把差距追平。补步是"占位"不是"编造动作为真"——
-  // 引擎会按占位结算，紧接的 `flushEngineTruthNow(true)` 用协议真值覆写校准（F-136 同口径）。
+  // 引擎会按占位结算。**2026-12-14 起本函数尾部改 structural 让路**：不再用滞后真值
+  // 覆写校准 hp（`flushEngineTruthNow(true, true)`；否则真实步进刚结算的 hp 会被旧值
+  // 覆写 ⇒ A→B→A）。代价 = 占位补步结算出的 hp 失真不会在本函数收口，延后到下一次
+  // 协议 sig 变化的全量注入或其余 force 回灌点才校正——登记为观察项（ADR-474 §6.4）。
   // ★ ADR-442（2026-12-02 实机定因）：**同一收束回合重复回调去重**。
   // 实测日志：`R1 bothActed → 引擎回合 2→3`——R1 的收束回调来了两次（bothActed + 迟到动作
   // 二次收束），第一次已把引擎从 1 推到 2，第二次又推到 3 ⇒ 引擎此后**永久 +1**；
@@ -8072,7 +8078,7 @@ function driveEngineFromClosedRound(info: RoundCloseInfo): void {
   if (caught > 0) {
     diagLog(
       'auto',
-      `收束驱动·追平（局7 P4）：R${info.round} 落后 ${caught} 回合 ⇒ 占位补步 ${beforeTurn}→${engineSnapshot?.turn ?? mirrorTurn}（随后真值覆写校准）`,
+      `收束驱动·追平（局7 P4）：R${info.round} 落后 ${caught} 回合 ⇒ 占位补步 ${beforeTurn}→${engineSnapshot?.turn ?? mirrorTurn}（tail structural 让路；占位 hp 校准延后到下一次全量注入）`,
     );
   }
   const afterTurn = engineSnapshot?.turn ?? mirrorTurn;
@@ -8097,10 +8103,11 @@ function driveEngineFromClosedRound(info: RoundCloseInfo): void {
     }
   }
   if (empty) {
-    // 漏帧保底（ADR §2 L1）：整回合漏采仍保底推进 1 回合；错不累积靠下方强制覆写。
+    // 漏帧保底（ADR §2 L1）：整回合漏采仍保底推进 1 回合；尾部现走 structural 让路，
+    // 占位结算的 hp 校准延后到下一次全量注入（观察项，ADR-474 §6.4）。
     diagLog(
       'auto',
-      `收束驱动·漏帧保底（ADR-132 P1）：R${info.round} 整回合漏采（桶空，${info.reason}）→ 保底推进 ${beforeTurn}→${afterTurn} + 强制覆写校准`,
+      `收束驱动·漏帧保底（ADR-132 P1）：R${info.round} 整回合漏采（桶空，${info.reason}）→ 保底推进 ${beforeTurn}→${afterTurn}（tail structural 让路，hp 校准延后）`,
     );
   } else {
     const fmt = (a: BannerTurnAction): string =>
@@ -8138,9 +8145,11 @@ function driveEngineFromClosedRound(info: RoundCloseInfo): void {
   // 因为「活着」= `hp>0 && !fainted`，不写 hp ⇒ 假杀宠 un-faint 后 hp 仍 0）。
   // ★ 2026-12-14（用户拍板 C 批）：death_round 感知恢复落地后**启用地尾 structural**
   // （`flushEngineTruthNow(true, true)`）——wasm 侧跳过 hp/hpMax/energy 写入（保引擎刚
-  // 结算值，消除回跳），仅当行说活着而引擎记着死且 `death_round <= 载荷 turn`（真值覆盖
-  // 窗口内的假杀）时用该行 hp 恢复并解除阵亡；本回合刚死、真值滞后（death_round > 载荷
-  // turn）保持死亡。其余 4 处 force 回灌仍全量（幂等闸 / 回合错位 / 占位覆写 / 准心）。
+  // 结算值，消除回跳），仅当行说活着而引擎记着死且死亡回合落在真值覆盖窗口内
+  // （`death_round <= 载荷 turn`，含同拍死亡的 F-136 假杀）时用该行 hp 恢复并解除阵亡；
+  // 死亡回合晚于窗口（`death_round > 载荷 turn`，引擎超推/载荷滞后）保持死亡。
+  // 代价登记：占位补步结算的 hp 不再在本收束点校准（延后到下一次全量注入），观察项见
+  // ADR-474 §6.4。其余 4 处 force 回灌仍全量（幂等闸 / 回合错位 / 占位覆写 / 准心）。
   flushEngineTruthNow(true, true);
   // ★ 2026-12-02：本回合**全部步进结束后**做一次失同步对账（单点；修复追平补步被
   // 误计为多个收束点导致粘性降级）。判定仍在 Rust `desync_guard`，此处只触发 + 留痕。
@@ -8840,7 +8849,7 @@ let roundCloseSkipLogged = false;
 // 2026-11-12（局2 #7 失同步根修）：收束驱动时间戳——静止帧兜底
 // （protocolCatchupOnStaticFrame）与收束主通道并发的竞态防护（见该函数注释）。
 let lastRoundCloseDrivenAt = 0;
-/** 局7 P4：收束驱动单次最多补几步（占位推进，随后真值覆写校准）。 */
+/** 局7 P4：收束驱动单次最多补几步（占位推进；尾部 structural 让路，hp 校准延后到下一次全量注入）。 */
 const CLOSE_CATCHUP_MAX = 4;
 /** ADR-356：引擎回合停滞连续计数（收束后 engine turn 不推进；清零见收束驱动）。 */
 let engineRoundStallStrikes = 0;

@@ -84,8 +84,9 @@ pub struct PetBattleState {
     /// = 该宠最近一次「活→死」发生时的引擎回合号（`BattleState::turn`；协议真值注入
     /// 判死时记载荷回合号）。仅 `battle_apply_protocol_truth` 的 structural 回灌读取：
     /// 协议行说活着（`fainted=false`）而引擎仍记着死亡时，`death_round <= 载荷 turn`
-    /// （死亡落在真值覆盖窗口内 ⇒ 引擎假杀，如 F-136）才恢复该行 hp 并解除阵亡；
-    /// `death_round > 载荷 turn`（本回合刚死、真值滞后）保持死亡。
+    /// （死亡落在真值覆盖窗口内 ⇒ 引擎假杀，如 F-136；含同拍死亡等值放行）才恢复该行
+    /// hp 并解除阵亡；死亡回合晚于窗口（`death_round > 载荷 turn` = 引擎超推/载荷滞后）
+    /// 保持死亡。
     /// 与 `fainted_turn`（力竭/复活特性专用，不改其语义）分开；不进入序列化契约
     /// （`serde(skip)`：指纹/快照/存档结构不变）。
     #[serde(skip)]
