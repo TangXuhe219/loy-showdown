@@ -3,9 +3,11 @@
 //! ## 当前实际实现效果（D8 口径逐条落位）
 //! - 消费 authored 手工骨架（`assets/seed_data/gamescript_authored_v1.json`，结构 =
 //!   `docs/contracts/team_gamescript_v1.md` §1 的 steps 同构：`goal/member/actions`）；
-//! - **推进口径（D8）**：当前步建议动作合法即照做；**步推进 = 该步 actions 游标走完
+//! - **推进口径（D8）**：当前步建议动作合法即照做；**步推进 = 该步所有关系组/并列做法处理完
 //!   （合法发出或显式跳过）→ 下一步**；动作非法（能量不足/冷却/目标不可用等）→ 记
 //!   `skipped` 原因后试下一条；一步内全部建议都发不出 → 本回合交 takeover 并记录；
+//! - **v1.3 并列关系（ADR-482 D4）**：动作组 `or` 任选其一命中即整组完成、`all` 逐条都做
+//!   不分先后；步骤做法 `routeRelation=or` 任选一条做法（命中后锁定走完）、`all` 所有做法都做；
 //! - **失效判定 = battle-core `GamescriptParser::eval_fail`**（喂引擎可观测事件后判当前
 //!   步 goal 的 fail 谓词）：`Tri::True` → **永久**切 takeover；`Tri::Unknown` = 观测缺口
 //!   **不触发回退**（禁猜——L1-019；如协议天气 id 映射未定导致 setup_weather 恒 Unknown
@@ -88,22 +90,47 @@ pub enum AuthoredAction {
 
 /// 动作级并列关系（契约 v1.3）：定义在「与上一个动作」之间。
 /// `Seq` = 顺序（缺省，兼容旧数据）；`Or` = 或者（任选其一）；`All` = 并列（都做，不分先后）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
-#[serde(rename_all = "lowercase")]
+/// `Invalid` = 非法值（读取态容忍，适配时显式 warning 并降级 Seq，对齐契约 §3 relation_invalid）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ActionJoin {
     #[default]
     Seq,
     Or,
     All,
+    Invalid,
+}
+
+impl<'de> Deserialize<'de> for ActionJoin {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = serde_json::Value::deserialize(deserializer)?;
+        Ok(match value.as_str() {
+            Some("seq") => ActionJoin::Seq,
+            Some("or") => ActionJoin::Or,
+            Some("all") => ActionJoin::All,
+            _ => ActionJoin::Invalid,
+        })
+    }
 }
 
 /// 步骤内多条做法的关系：`Or` = 或者（任选其一）；`All` = 并列（都做，不分先后）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
-#[serde(rename_all = "lowercase")]
+/// `Invalid` = 非法值（读取态容忍，适配时显式 warning 并降级 Or，对齐契约 §3 relation_invalid）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum RouteRelation {
     #[default]
     Or,
     All,
+    Invalid,
+}
+
+impl<'de> Deserialize<'de> for RouteRelation {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = serde_json::Value::deserialize(deserializer)?;
+        Ok(match value.as_str() {
+            Some("or") => RouteRelation::Or,
+            Some("all") => RouteRelation::All,
+            _ => RouteRelation::Invalid,
+        })
+    }
 }
 
 /// 并列做法（契约 v1.3 `routes[]` 条目）。主做法仍由 step.member/actions/action_joins/note 承载。
@@ -320,6 +347,10 @@ fn convert_card_actions(
     for (i, item) in raw.into_iter().enumerate() {
         let (action, raw_join) = item.into_parts();
         let mut join = raw_join;
+        if join == ActionJoin::Invalid {
+            warnings.push(format!("action_join_invalid:{step_idx}:{route_tag}:{i}"));
+            join = ActionJoin::Seq;
+        }
         if i == 0 {
             if join != ActionJoin::Seq {
                 warnings.push(format!("action_join_normalized:{step_idx}:{route_tag}:{i}:first"));
@@ -436,6 +467,14 @@ pub fn skeleton_from_team_card(
                 raw.alts.len()
             ));
         }
+        let route_relation = match raw.route_relation {
+            Some(RouteRelation::Invalid) => {
+                warnings.push(format!("route_relation_invalid:{step_idx}"));
+                RouteRelation::Or
+            }
+            Some(r) => r,
+            None => RouteRelation::Or,
+        };
 
         steps.push(AuthoredStep {
             goal,
@@ -444,7 +483,7 @@ pub fn skeleton_from_team_card(
             note: raw.note.clone(),
             action_joins,
             routes,
-            route_relation: raw.route_relation.unwrap_or_default(),
+            route_relation,
         });
     }
 
@@ -624,7 +663,11 @@ fn build_group_runtime(actions: Vec<AuthoredAction>, joins: &[ActionJoin]) -> Ve
     let mut groups: Vec<GroupRuntime> = Vec::new();
     for (i, action) in actions.into_iter().enumerate() {
         let raw_join = joins.get(i).copied().unwrap_or_default();
-        let join = if i == 0 { ActionJoin::Seq } else { raw_join };
+        let join = if i == 0 || raw_join == ActionJoin::Invalid {
+            ActionJoin::Seq
+        } else {
+            raw_join
+        };
         let mut pending = Some(action);
         if join != ActionJoin::Seq {
             if let Some(prev) = groups.last_mut() {
@@ -661,8 +704,9 @@ fn build_step_runtime(step_idx: usize, step: &AuthoredStep) -> StepRuntime {
     });
     for route in &step.routes {
         branches.push(BranchRuntime {
-            // 做法未指定成员时沿用本步主成员（与主做法上下文一致；switch_in 需要成员）
-            member: route.member.or(step.member),
+            // 做法成员独立于主做法（契约：缺省 = 不指定；switch_in 无成员时显式 switch_no_member，
+            // 不隐式继承主做法成员，避免作者意图被改写）
+            member: route.member,
             groups: build_group_runtime(route.actions.clone(), &route.action_joins),
             group_idx: 0,
         });
@@ -1989,6 +2033,188 @@ mod tests {
             .filter_map(|r| r.skill_name.as_deref())
             .collect();
         assert_eq!(names, vec!["冬至", "暴风雪"], "All 路由两条做法都应执行");
+    }
+
+    /// 非法 join/routeRelation 值容忍：不整卡拒收；显式 warning + 降级 Seq/Or（契约 §3）。
+    #[test]
+    fn team_card_invalid_relations_tolerated_with_warnings() {
+        let vocab = seed_vocab();
+        let card: TeamCardFile = serde_json::from_value(json!({
+            "id": "c_bad",
+            "name": "脏关系",
+            "gamescript": {
+                "schema": "team_gamescript/v1",
+                "steps": [{
+                    "goal": "goal_a",
+                    "actions": [{"type": "skill", "ref": 1, "join": "mix"}],
+                    "routes": [{
+                        "actions": [
+                            {"type": "skill", "ref": 2},
+                            {"type": "skill", "ref": 3, "join": {"bad": true}}
+                        ]
+                    }],
+                    "routeRelation": "xor"
+                }]
+            }
+        }))
+        .expect("非法关系值不应导致整卡拒收");
+        let conv = skeleton_from_team_card(&card, &vocab).expect("适配成功");
+        let step = &conv.skeleton.steps[0];
+        assert_eq!(step.action_joins, vec![ActionJoin::Seq]);
+        assert_eq!(
+            step.routes[0].action_joins,
+            vec![ActionJoin::Seq, ActionJoin::Seq]
+        );
+        assert_eq!(step.route_relation, RouteRelation::Or);
+        assert!(
+            conv.warnings.iter().any(|w| w == "action_join_invalid:0:main:0"),
+            "{:?}",
+            conv.warnings
+        );
+        assert!(
+            conv.warnings.iter().any(|w| w == "action_join_invalid:0:r0:1"),
+            "{:?}",
+            conv.warnings
+        );
+        assert!(
+            conv.warnings.iter().any(|w| w == "route_relation_invalid:0"),
+            "{:?}",
+            conv.warnings
+        );
+    }
+
+    /// 覆盖缺口：Or 全非法、All 部分非法、多组连续推进。
+    #[test]
+    fn agent_or_all_illegal_and_partial_all_and_multi_groups() {
+        let goals = vec![fail_dead_goal("g1")];
+        let state = empty_state();
+
+        let steps_or_bad = vec![step_with_joins(
+            "g1",
+            vec![skill_action(1111111), skill_action(2222222)],
+            vec![ActionJoin::Seq, ActionJoin::Or],
+        )];
+        let mut agent = make_agent(goals.clone(), steps_or_bad, vec![]);
+        let mut rng = SimpleRng::from_seed(31);
+        let _ = agent.search(&state, 0, &mut rng);
+        assert!(agent.decision_log().iter().all(|r| r.kind != "skill"));
+        let ann = agent.annotation();
+        assert!(ann
+            .skipped
+            .iter()
+            .any(|(_, r)| r.starts_with("skill_ref_unresolved:1111111")));
+        assert!(ann
+            .skipped
+            .iter()
+            .any(|(_, r)| r.starts_with("skill_ref_unresolved:2222222")));
+
+        let steps_all_partial = vec![step_with_joins(
+            "g1",
+            vec![skill_action(1111111), skill_action(7090370)],
+            vec![ActionJoin::Seq, ActionJoin::All],
+        )];
+        let mut agent = make_agent(goals.clone(), steps_all_partial, vec![]);
+        let mut rng = SimpleRng::from_seed(37);
+        let _ = agent.search(&state, 0, &mut rng);
+        let names: Vec<&str> = agent
+            .decision_log()
+            .iter()
+            .filter(|r| r.kind == "skill")
+            .filter_map(|r| r.skill_name.as_deref())
+            .collect();
+        assert_eq!(names, vec!["冬至"]);
+
+        let steps_groups = vec![step_with_joins(
+            "g1",
+            vec![
+                skill_action(7090370),
+                skill_action(7090110),
+                skill_action(7090370),
+                skill_action(7090110),
+            ],
+            vec![
+                ActionJoin::Seq,
+                ActionJoin::Or,
+                ActionJoin::Seq,
+                ActionJoin::All,
+            ],
+        )];
+        let mut agent = make_agent(goals, steps_groups, vec![]);
+        let mut rng = SimpleRng::from_seed(41);
+        for _ in 0..5 {
+            let _ = agent.search(&state, 0, &mut rng);
+        }
+        let names: Vec<&str> = agent
+            .decision_log()
+            .iter()
+            .filter(|r| r.kind == "skill")
+            .filter_map(|r| r.skill_name.as_deref())
+            .collect();
+        assert_eq!(names, vec!["冬至", "冬至", "暴风雪"]);
+    }
+
+    /// 做法成员独立（缺省不继承主做法成员）；Or 路由在主做法命中后不再执行其它做法。
+    #[test]
+    fn route_member_strict_and_main_route_or_excludes_routes() {
+        let goals = vec![fail_dead_goal("g1")];
+        let state = empty_state();
+        let step = step_with_routes(
+            "g1",
+            Some(AuthoredMember {
+                family_id: 144,
+                form_id: 285,
+            }),
+            vec![],
+            vec![
+                route("无成员", vec![AuthoredAction::SwitchIn]),
+                AuthoredRoute {
+                    label: Some("有成员".into()),
+                    member: Some(AuthoredMember {
+                        family_id: 392,
+                        form_id: 612,
+                    }),
+                    actions: vec![AuthoredAction::SwitchIn],
+                    action_joins: vec![],
+                    note: None,
+                },
+            ],
+            RouteRelation::Or,
+        );
+        let rt = build_step_runtime(0, &step);
+        assert_eq!(
+            rt.branches[0].member,
+            Some(AuthoredMember {
+                family_id: 144,
+                form_id: 285
+            })
+        );
+        assert_eq!(rt.branches[1].member, None, "route 缺省成员不继承主做法成员");
+        assert_eq!(
+            rt.branches[2].member,
+            Some(AuthoredMember {
+                family_id: 392,
+                form_id: 612
+            })
+        );
+
+        let steps = vec![step_with_routes(
+            "g1",
+            None,
+            vec![skill_action(7090370)],
+            vec![route("备用", vec![skill_action(7090110)])],
+            RouteRelation::Or,
+        )];
+        let mut agent = make_agent(goals, steps, vec![]);
+        let mut rng = SimpleRng::from_seed(43);
+        let _ = agent.search(&state, 0, &mut rng);
+        let _ = agent.search(&state, 0, &mut rng);
+        let names: Vec<&str> = agent
+            .decision_log()
+            .iter()
+            .filter(|r| r.kind == "skill")
+            .filter_map(|r| r.skill_name.as_deref())
+            .collect();
+        assert_eq!(names, vec!["冬至"], "主做法命中后 Or 路由不再执行其它做法");
     }
 }
 
