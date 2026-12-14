@@ -16,7 +16,11 @@
     拆分为按需技能：常驻目录只保留触发描述，正文由 skill 按需加载；
   - 其余规则（整体规范、agent 原则、KB 治理、git 规则等）保持常驻 AGENTS.md；
   - AGENTS.md 末尾生成「按需规则索引」，为不支持技能的 Agent（ZCode 等）
-    指向 .trae/rules/ 源文件正文，跨 Agent 行为不回退。
+    指向仓库内技能副本 .agents/skills/<name>/SKILL.md（随仓分发、路径可解析），
+    跨 Agent 行为不回退。
+    2026-12-14 修正（ADR-480）：旧索引写 `.trae/rules/xxx.md` 相对路径，但手写源实际在
+    仓库外工作区级 `../.trae/rules/`，Agent 在仓库内按图索骥解析落空——索引改指仓库内副本，
+    并注明手写源真实位置。
 
 转换规则：
   1. RULES 按固定顺序拼装为 AGENTS.md 常驻段（顺序即阅读顺序，禁止随意调整）；
@@ -155,9 +159,9 @@ def build_agents_md(rules_dir: Path, generated_on: str | None = None) -> str:
     today = generated_on or _dt.date.today().isoformat()
     parts: list[str] = [
         f"# 项目规则（由 .trae/rules 生成，勿手改）\n\n"
-        f"> 本文件由 `tools/generate_agents_md.py` 从 Trae 规则目录 `.trae/rules/` 生成"
-        f"（最近生成：{today}），供 DeepSeek Harness / ZCode 等支持 AGENTS.md 的 Agent 加载。\n"
-        f"> **修改规则请落在 `.trae/rules/` 源文件，然后重新生成本文件**；"
+        f"> 本文件由 `tools/generate_agents_md.py` 从工作区级 Trae 规则目录 `../.trae/rules/`"
+        f"（仓库外手写源）生成（最近生成：{today}），供 DeepSeek Harness / ZCode 等支持 AGENTS.md 的 Agent 加载。\n"
+        f"> **修改规则请落在 `../.trae/rules/` 源文件（仓库外），然后重新生成本文件**；"
         f"直接手改会在下次生成时被覆盖。\n"
         f"> 场景型/大体量规则已拆分为按需技能（受 64KB 指令预算约束），"
         f"见文末「按需规则索引」。\n"
@@ -172,8 +176,9 @@ def build_agents_md(rules_dir: Path, generated_on: str | None = None) -> str:
     index: list[str] = [
         "## 按需规则索引（场景型 / 大体量规则，正文不在本文件）\n\n",
         "> 以下规则按场景加载：**DeepSeek Harness** 用同名 skill（描述即触发条件）；\n",
-        "> **其他 Agent（ZCode / Claude 等）** 按「源文件」路径直接读取 `.trae/rules/` 正文。\n\n",
-        "| 规则 | 触发场景 / 说明 | 源文件 | DSH 技能名 |\n",
+        "> **其他 Agent（ZCode / Claude 等）** 按「源文件」列路径读取**仓库内技能副本**正文（随仓分发，路径可解析）。\n",
+        "> 手写源在工作区级 `../.trae/rules/`（仓库外）；改规则 → 改源文件 → 重跑生成器，禁止手改副本。\n\n",
+        "| 规则 | 触发场景 / 说明 | 源文件（仓库内副本） | DSH 技能名 |\n",
         "|---|---|---|---|\n",
     ]
     for filename, skill_name, label, fallback in SKILLS:
@@ -183,7 +188,7 @@ def build_agents_md(rules_dir: Path, generated_on: str | None = None) -> str:
         frontmatter, body = _split_frontmatter(path.read_text(encoding="utf-8"))
         desc = _skill_description(frontmatter, body, fallback)
         desc = desc.replace("\n", " ").replace("|", "\\|")
-        index.append(f"| {label} | {desc} | `.trae/rules/{filename}` | `{skill_name}` |\n")
+        index.append(f"| {label} | {desc} | `.agents/skills/{skill_name}/SKILL.md` | `{skill_name}` |\n")
     parts.append("".join(index))
     return "\n".join(parts)
 
