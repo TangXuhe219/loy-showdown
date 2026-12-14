@@ -20650,6 +20650,9 @@ mod tests {
             // RM-ARCH-007 新增 state.f1 簇号（buff 账本连接键）；夹具不关心。
             cluster_id: None,
             nature: None,
+            // 2026-12-14：f56/f57 性格覆盖字段；本夹具不关心，None = 帧内无。
+            nature_pos_attr: None,
+            nature_neg_attr: None,
             seed: None,
             has_ability: false,
             ability_raw: None,
