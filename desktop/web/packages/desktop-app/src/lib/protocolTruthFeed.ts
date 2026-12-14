@@ -5716,6 +5716,11 @@ function resolvePetName(name: string): string {
   // 2026-10-14：入站先剥零宽/不间断空白再过别名——协议名单实测混入 U+200B
   // （「​霹雳迪迪」），不归一则别名表与下游头像/形态查表键全部落空。
   const clean = name.replace(/[\u200b-\u200d\ufeff ]/g, '').trim();
+  // 2026-12-14（实机：敌方翠顶夫人被显示成罗隐）：**图鉴物种名不接受别名归一**——
+  // 别名表语义 = 昵称→物种名；键本身是图鉴物种名的条目必为脏登记（2026-11-13 一次
+  // 人工修正误把物种名当昵称写进跨局别名表：翠顶夫人→罗隐，此后所有真·翠顶夫人局
+  // 都被改名）。物种名命中图鉴闭集即原样返回：挡存量脏条目 + 作 setPetNameAlias 守卫的运行时回退。
+  if (catalogSpeciesNames.has(nameKey(clean))) return clean;
   // 2026-10-18：进化显示覆盖**带侧**（见 evolvedDisplayNames 注释）——本入口只做
   // 全局别名；侧别消费走 `resolvePetNameForSide`（镜像同名不再互相污染）。
   return petNameAliases.get(clean) ?? clean;
@@ -6113,6 +6118,17 @@ export function setPetNameAlias(from: string, to: string): void {
   const f = from.trim();
   const t = to.trim();
   if (!f || !t || f === t) return;
+  // 2026-12-14（实机：敌方翠顶夫人被显示成罗隐）：与 `maybeRegisterPetNameAlias` 同口径——
+  // 别名表语义 = 昵称→物种名；**旧名是图鉴物种名 ⇒ 属「识别更正」（改错标签）而非改名**，
+  // 禁止写入跨局别名表（2026-11-13 一次 `sendCorrect` 把「翠顶夫人→罗隐」持久化，此后
+  // 所有真·翠顶夫人局都被归一成罗隐）。本次修正的改行由调用方直接改行文，不受影响。
+  if (catalogSpeciesNames.has(nameKey(f))) {
+    diagLog(
+      'proto-truth',
+      `[名字·别名跳过] 「${f}」是图鉴物种名 ⇒ 属识别更正而非改名，不登记别名（目标「${t}」不改名字源）`,
+    );
+    return;
+  }
   petNameAliases.set(f, t);
   persistPetNameAliases();
   renamePetEverywhere(f, t);
@@ -8602,6 +8618,23 @@ export function startProtocolTruthFeed(): void {
             if (fm.petName) petFamilyByName.set(nameKey(fm.petName), fam.name);
           }
         }
+      }
+      // 2026-12-14（实机：敌方翠顶夫人被显示成罗隐）：**别名表自愈**——图鉴物种名闭集就绪后，
+      // 逐条剔除「键本身是图鉴物种名」的脏别名（别名语义 = 昵称→物种名；物种名→物种名来自
+      // 人工修正缺守卫的旧写入，如 2026-11-13「翠顶夫人→罗隐」）。清完落盘，存量污染自动失效。
+      {
+        let prunedAliases = 0;
+        for (const [k, v] of [...petNameAliases]) {
+          if (!catalogSpeciesNames.has(nameKey(k))) continue;
+          if (nameKey(k) === nameKey(v)) continue;
+          petNameAliases.delete(k);
+          prunedAliases += 1;
+          diagLog(
+            'proto-truth',
+            `别名表自愈：剔除脏别名「${k}」→「${v}」（键是图鉴物种名 ⇒ 非昵称，不参与归一）`,
+          );
+        }
+        if (prunedAliases > 0) persistPetNameAliases();
       }
       // 2026-10-15 实机批（280009 显示「浪潮」真因定案）：特性/效果 id（200xxx/280xxx 段）
       // 的权威名在 effectNames.generated——旧显示链（skillById/别名）**不查它** ⇒ 表里
