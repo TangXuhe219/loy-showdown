@@ -1,5 +1,6 @@
 pub mod cultivation;
 pub mod damage_core;
+pub mod damage_interval_check;
 pub mod damage_reverse;
 pub mod element_type;
 pub mod env_index;
