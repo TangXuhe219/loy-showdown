@@ -1780,7 +1780,6 @@
   "version_adjust_global_mechanism": "Global Mechanics",
   "pet_detail_trait": "Trait",
   "pet_detail_trait_rate_cta": "Rate this trait",
-  "pet_card_trait_rate_cta": "Rate",
   "pet_detail_trait_rate_detected": "You have not rated this trait yet",
   "pet_detail_trait_my_rating": "My rating: {{label}}",
   "pet_detail_trait_rate_edit": "Change rating",

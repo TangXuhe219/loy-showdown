@@ -1780,7 +1780,6 @@
   "version_adjust_global_mechanism": "全局机制",
   "pet_detail_trait": "特性",
   "pet_detail_trait_rate_cta": "给这个特性评级",
-  "pet_card_trait_rate_cta": "评价",
   "pet_detail_trait_rate_detected": "检测到你尚未评价该特性",
   "pet_detail_trait_my_rating": "我的评级：{{label}}",
   "pet_detail_trait_rate_edit": "修改评级",
