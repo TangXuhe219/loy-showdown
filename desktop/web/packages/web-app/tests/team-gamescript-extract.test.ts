@@ -24,14 +24,15 @@ import {
 import { buildSkillNameIndex, resolveSkillHint } from '../src/data/gamescriptSkillMatch.ts';
 
 test('prompt v4：通用剧本口径 + actions 只填技能/共鸣魔法原名（条件进 note）', () => {
-  assert.equal(EXTRACTION_PROMPT_VERSION, 'v4');
+  assert.equal(EXTRACTION_PROMPT_VERSION, 'v5');
   const q = buildExtractionQuestion();
   assert.ok(q.includes('通用打法剧本'), '核心口径：从具体对局提炼通用剧本');
-  assert.ok(q.includes('禁止'), '禁止「第 X 回合」式单局记录');
+  assert.ok(q.includes('合并为一步'), 'v5：宏观合并规则（宁粗勿细）');
   assert.ok(q.includes('"note"'), '每步可带执行要点（对齐示例卡的关键判断）');
+  assert.ok(q.includes('"alts"'), 'v5：并列做法进 alts（不拆成多步）');
   assert.ok(q.includes('共鸣魔法'), '动作口径=共鸣魔法（2026-12-13 用户纠正确认，禁叫道具）');
-  assert.ok(q.includes('只填具体动作'), 'v4：actions 只允许具体动作（条件/连招描述进 note）');
-  assert.ok(q.includes('禁止编造'), 'v4：没把握留空，禁止编造动作');
+  assert.ok(q.includes('只填具体动作'), 'actions 只允许具体动作（条件/连招描述进 note）');
+  assert.ok(q.includes('禁止编造'), '没把握留空，禁止编造动作');
   assert.ok(!q.includes('setup_weather'), 'prompt 不应包含词表 id（归一是下游职责）');
   const e = buildEntityAnalysisQuestion();
   assert.ok(e.includes('{"pets"') && e.includes('不要纠正'));

@@ -21,7 +21,7 @@ import type {
 } from './teamGamescript';
 
 /** 抽取 prompt 版本（改动 prompt 文本必须 bump；消费端可回传版本号排查质量回归）。 */
-export const EXTRACTION_PROMPT_VERSION = 'v4';
+export const EXTRACTION_PROMPT_VERSION = 'v5';
 
 /**
  * 一阶段问题（智能重排·实体分析，用户 2026-12-13 定义流程）：只抽**描述里涉及的精灵名原文写法**
@@ -87,24 +87,25 @@ export function rewriteDescription(
 export function buildExtractionQuestion(): string {
   return [
     '附带的文案是某一场**具体对局**的解说。请从这场对局里提炼出这套队伍的**通用打法剧本**，整理成结构化 JSON，只输出 JSON，不要输出别的文字。',
-    '关键：剧本是「这支队伍一般怎么打」的先验，不是这一局的逐回合记录——忽略具体对手、具体回合数和单局偶发细节，把同类操作归纳成里程碑式步骤。',
+    '关键：剧本是「这支队伍一般怎么打」的先验，不是这一局的逐回合记录——忽略具体对手、具体回合数和单局偶发细节，把同类操作归纳成里程碑式步骤。**若两个步骤属于同一阶段，合并为一步**——宁粗勿细。',
     '要求：',
     '1. pets = 这套队伍的成员名（沿用文案写法）；',
-    '2. steps = 通用打法步骤（每步 {name, pet, actions, note}）：',
+    '2. steps = 通用打法步骤（每步 {name, pet, actions, alts, note}）：',
     '   - name = 步骤标题（短语，如「开局压能」「中期轮转」「反打兜底」；**禁止**写成「第 X 回合…」这类单局记录）；',
     '   - pet = 该步主执行精灵（可空）；',
     '   - actions = **只填具体动作**：附带的「队伍携带技能」里的技能原名、附带的「共鸣魔法」清单里的名字、或「换入」；不要填条件、判断、连招描述（这些进 note）；没把握就留空，禁止编造；',
     '   - note = 该步的执行要点或判断条件（可空，如「有盾点盾」「15 层印记谁来谁死」）；',
+    '   - alts = **并列做法**（可空）：文案里「X 或者 Y 都行」「舞者/狗子/帕尔都可以」这类可互换的选择，逐条放入；**不要**把并列做法拆成多个步骤或多个动作；',
     '3. 技能名/精灵名一律沿用文案写法（同音字由系统归一，不要自己改）；动作名的正式写法以附带清单为准；',
     '4. steps 按打法先后顺序，3~8 步为宜；只提炼文案明确表达的打法，不要脑补；',
-    '5. 只输出 JSON：{"pets":["…"],"steps":[{"name":"…","pet":"…","actions":["…"],"note":"…"}]}',
+    '5. 只输出 JSON：{"pets":["…"],"steps":[{"name":"…","pet":"…","actions":["…"],"alts":["…"],"note":"…"}]}',
   ].join('\n');
 }
 
 /** LLM 原始输出 → 草稿（容忍解析：剥 ``` 围栏、取首个平衡 JSON 段；失败 = null）。 */
 export function parseExtractionDraft(raw: string): {
   pets: string[];
-  steps: Array<{ name: string; pet: string | null; actions: string[]; note: string | null }>;
+  steps: Array<{ name: string; pet: string | null; actions: string[]; alts?: string[]; note: string | null }>;
 } | null {
   if (!raw) return null;
   let text = raw.trim();
@@ -133,8 +134,11 @@ export function parseExtractionDraft(raw: string): {
           .filter((a) => a !== '')
           .slice(0, 8)
       : [];
+    const alts = Array.isArray(st.alts)
+      ? (st.alts as unknown[]).map((a) => (typeof a === 'string' ? a.trim() : '')).filter((a) => a !== '').slice(0, 4)
+      : [];
     const note = typeof st.note === 'string' && st.note.trim() !== '' ? st.note.trim() : null;
-    return [{ name, pet, actions, note }];
+    return [{ name, pet, actions, alts, note }];
   });
   if (steps.length === 0) return null;
   const pets = Array.isArray(o.pets)
@@ -195,6 +199,7 @@ export function applyPinsToSteps(
     ...s,
     goal: sub(s.goal),
     note: s.note ? sub(s.note) : s.note,
+    alts: Array.isArray(s.alts) ? s.alts.map((a) => sub(a)) : s.alts,
     actions: s.actions.map((a) =>
       a.type === 'item' && typeof a.ref === 'string'
         ? { ...a, ref: sub(a.ref) }
@@ -238,7 +243,7 @@ export interface DraftToStepsResult {
  * - 步名（goal）保留 LLM 原文（自由输入口径；不在词表读取态 goal_unknown 降级，已兼容）。
  */
 export function draftToSteps(
-  draft: { steps: Array<{ name: string; pet: string | null; actions: string[]; note?: string | null }> },
+  draft: { steps: Array<{ name: string; pet: string | null; actions: string[]; alts?: string[]; note?: string | null }> },
   ctx: {
     normalizeCtx: NormalizeCtx;
     /** 技能名索引（loadSkillCatalog 派生；精确 → 去声调拼音，见 gamescriptSkillMatch）。 */
@@ -267,7 +272,8 @@ export function draftToSteps(
       .filter((a): a is NonNullable<ReturnType<typeof actionHintToAction>> => a !== null)
       .slice(0, 8);
     const note = typeof s.note === 'string' && s.note !== '' ? s.note : null;
-    return { goal: s.name, member, actions, note };
+    const alts = Array.isArray(s.alts) ? s.alts.slice(0, 4) : [];
+    return { goal: s.name, member, actions, alts, note };
   });
   return { steps, unresolvedMembers };
 }

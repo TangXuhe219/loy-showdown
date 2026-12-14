@@ -2788,7 +2788,7 @@
   "term_glossary_trait_debuff": "特性减益",
   "term_glossary_matched_effect": "命中效果",
   "team_edit_gamescript_title": "打法步骤",
-  "team_edit_gamescript_desc": "写清楚这支队打算怎么打：每步起个名字，选哪只精灵上场、放什么技能或换人。写一两步也可以。生成后会把描述替换成结构化打法文本。",
+  "team_edit_gamescript_desc": "每步是打法的一个阶段。写清楚这队怎么打：每步起个名字，选哪只精灵上场、放什么技能或换人；可以只写一两步；「并列做法」是同一步里随便用哪个都行的替换选择。随队伍保存、同步与发布。",
   "team_edit_gamescript_goal_input_placeholder": "步骤名称（可直接输入，或从提示中选）",
   "team_edit_gamescript_item_input_placeholder": "共鸣魔法名称",
   "team_edit_gamescript_item_confirm": "添加",
@@ -6191,5 +6191,11 @@
   "team_edit_gamescript_action_not_carried": "队伍未携带该技能",
   "team_edit_gamescript_action_unresolved": "未识别",
   "team_edit_gamescript_action_unresolved_hint": "没匹配到技能或共鸣魔法；请删除，或改成正式名",
-  "team_edit_gamescript_skill_pick_empty": "队伍还没配置技能；先到精灵配置里选技能"
+  "team_edit_gamescript_skill_pick_empty": "队伍还没配置技能；先到精灵配置里选技能",
+  "team_edit_gamescript_merge_next": "合并到下一步",
+  "team_edit_gamescript_alt_prefix": "或者：",
+  "team_edit_gamescript_alt_add": "+ 并列做法",
+  "team_edit_gamescript_alt_input_placeholder": "并列做法（如：也可以换 X 先上）",
+  "team_edit_gamescript_alt_confirm": "添加",
+  "team_edit_gamescript_alt_remove": "删除并列做法"
 }

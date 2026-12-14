@@ -219,6 +219,25 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
 
   const removeStep = (index: number) => apply(steps.filter((_, i) => i !== index));
 
+  /** 合并相邻步（宏观粒度人工微调，2026-12-13 用户反馈「步骤很难定义到什么程度才算足够宏观」）：
+   *  本步并入下一步：动作/并列做法拼接（各受上限约束），备注用「；」连接，goal 保留下一步的
+   *  （合并后的阶段名以后来的为准，用户可随手改）。 */
+  const mergeWithNext = (index: number) => {
+    if (index < 0 || index >= steps.length - 1) return;
+    const a = steps[index];
+    const b = steps[index + 1];
+    const merged: GamescriptStepJson = {
+      goal: b.goal,
+      member: a.member ?? b.member,
+      actions: [...a.actions, ...b.actions].slice(0, GAMESCRIPT_MAX_ACTIONS),
+      alts: [...(a.alts ?? []), ...(b.alts ?? [])].slice(0, 4),
+      note: [a.note, b.note].filter((x): x is string => !!x && x.trim() !== '').join('；') || null,
+    };
+    const next = [...steps];
+    next.splice(index, 2, merged);
+    apply(next);
+  };
+
   /** ADR-471 S2：智能重排描述（2026-12-13 合并单调用版）。
    *  一次 LLM 调用出「精灵清单+步骤草稿」→ 指认面板 → 确认后本地改写+落卡。 */
   const askOnce = async (
@@ -468,6 +487,8 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
           onMemberChange={(m) => mutateStep(i, { member: m })}
           onMove={(d) => moveStep(i, d)}
           onRemove={() => removeStep(i)}
+          onMergeNext={() => mergeWithNext(i)}
+          onAltsChange={(alts) => mutateStepLoose(i, { alts })}
           onAddAction={(a) => addAction(i, a)}
           onRemoveAction={(j) => mutateStep(i, { actions: step.actions.filter((_, k) => k !== j) })}
         />

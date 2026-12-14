@@ -54,6 +54,12 @@ export interface GamescriptStepJson {
   goal: string;
   member: GamescriptMemberJson | null;
   actions: GamescriptActionJson[];
+  /**
+   * 并列做法（契约 v1.2，2026-12-13 用户裁定：宏观视角下可互换的选择要**并列**而非
+   * 拆成多步/塞进顺序动作——如「狗子或者蓝鸟先上」「舞者/狗子/帕尔都可以站场」）。
+   * 自由文本不限定（同 goal 口径）；0..4 条；读取态原样显示为「或者：…」。
+   */
+  alts?: string[];
   note: string | null;
 }
 
@@ -204,6 +210,19 @@ export function validateGamescript(gs: unknown): string[] {
     }
     if (st.note !== null && st.note !== undefined && (typeof st.note !== 'string' || st.note.length > GAMESCRIPT_MAX_NOTE))
       errors.push(`${label}：备注不得超过 ${GAMESCRIPT_MAX_NOTE} 字`);
+    if (st.alts !== undefined && st.alts !== null) {
+      if (!Array.isArray(st.alts)) {
+        errors.push(`${label}：alts 必须为数组`);
+      } else {
+        if (st.alts.length > 4) errors.push(`${label}：并列做法不得超过 4 条`);
+        for (const a of st.alts) {
+          if (typeof a !== 'string' || a.trim() === '')
+            errors.push(`${label}：并列做法必须为非空文字`);
+          else if (a.length > GAMESCRIPT_MAX_NOTE)
+            errors.push(`${label}：并列做法不得超过 ${GAMESCRIPT_MAX_NOTE} 字`);
+        }
+      }
+    }
   });
   // 体积上限最后判（错误信息更具体优先）。
   try {
