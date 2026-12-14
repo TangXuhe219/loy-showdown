@@ -8,6 +8,7 @@ pub mod pve_nature_inference;
 pub mod pve_turn_sim;
 pub mod shell_inference;
 pub mod shell_panel;
+pub mod stat_interval;
 pub mod stat_reverse;
 pub mod type_chart;
 
