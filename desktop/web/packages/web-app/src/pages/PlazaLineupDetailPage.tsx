@@ -51,6 +51,7 @@ import {
 import type { AnalysisMember } from '../components/teamEdit/TeamAnalysisCard';
 // 2026-11-23 用户口径：队伍部分复用阵容编辑槽卡（TeamSlotCardView 只读层，含整体展开态）
 import { TeamSlotCardView, type TeamSlotViewData } from '../components/teamEdit/TeamSlotCardView';
+import { GamescriptView, type GamescriptViewMember } from '../components/teamEdit/gamescript/GamescriptView';
 import { POSITION_LABEL_KEY, ROLE_LABEL_KEY, EXT_LABEL_KEY, MARK_CLEAR_LABEL_KEY } from '../components/teamEdit/TeamAnalysisCard';
 import { ivLabelsOf } from '../components/teamEdit/ivSummary';
 import { analyzePetPosition } from '../core/petPosition';
@@ -609,6 +610,17 @@ export default function PlazaLineupDetailPage() {
   const resolvedMembers = useMemo(
     () => (revIdx ? resolveSnapshotMembers(snapshotMembers, revIdx) : []),
     [snapshotMembers, revIdx],
+  );
+
+  /** 剧本卡只读展示的成员表：身份引用（family_id/form_id）→ 队内显示名 + 形态级头像（CORR-LINEUP-029）。 */
+  const gamescriptMembers = useMemo<GamescriptViewMember[]>(
+    () =>
+      resolvedMembers.map((r) => ({
+        member: { family_id: r.family.id, ...(r.form.formId != null ? { form_id: r.form.formId } : {}) },
+        name: r.form.petName,
+        avatarUrl: petAvatarUrl(r.family.name, r.form),
+      })),
+    [resolvedMembers],
   );
 
   /**
@@ -1355,6 +1367,12 @@ export default function PlazaLineupDetailPage() {
 
       {/* 描述（可空；Delta JSON → 富文本渲染，否则纯文本，对齐 Flutter ArticleContentRender） */}
       {lineup.description && <RichDescription text={lineup.description} navigate={navigate} />}
+
+      {/* 打法步骤（ADR-464 S2 / ADR-482 S3 广场只读渲染）：无剧本/结构非法 = 不渲染；
+          goal 复用标签 chip 令牌族；成员头像形态级；降级标记显式展示（L1-019）。 */}
+      {snapshot.game_script != null && (
+        <GamescriptView raw={snapshot.game_script} members={gamescriptMembers} skills={skills} t={t} />
+      )}
 
       {/* 精灵成员：compact（小屏，对齐 Android）= chips 点击展开单个配置面板；
           medium/expanded（Web/Windows 大屏）= 全成员配置面板默认完整展开（2026-10-27 用户口径：

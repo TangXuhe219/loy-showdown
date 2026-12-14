@@ -23,7 +23,8 @@ export interface GamescriptActionChipProps {
   /** skill 是否在队伍携带集合内（false → 标「未携带」）。 */
   carried: boolean;
   t: (key: string, options?: Record<string, unknown>) => string;
-  onRemove: () => void;
+  /** 可编辑态传入显示删除按钮；只读展示（广场详情）不传 = 只读 chip。 */
+  onRemove?: () => void;
 }
 
 const removeBtn: React.CSSProperties = {
@@ -121,17 +122,19 @@ export function GamescriptActionChip({
       >
         {label}
       </span>
-      <button
-        type="button"
-        aria-label={`${t('team_edit_gamescript_action_remove')} ${label}`}
-        onClick={(e) => {
-          e.stopPropagation();
-          onRemove();
-        }}
-        style={removeBtn}
-      >
-        <X size={12} color={colors.textTertiary} />
-      </button>
+      {onRemove && (
+        <button
+          type="button"
+          aria-label={`${t('team_edit_gamescript_action_remove')} ${label}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            onRemove();
+          }}
+          style={removeBtn}
+        >
+          <X size={12} color={colors.textTertiary} />
+        </button>
+      )}
     </span>
   );
 }
