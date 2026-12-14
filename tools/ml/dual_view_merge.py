@@ -207,20 +207,30 @@ def merge_action_selection(groups, stats, skill_agree_counter):
 
 
 def merge_forced_switch(groups, stats):
-    """聚合强制换人决策点：key=(game_uid, round, dead_id)，每视角一条 forced_switch 样本。"""
+    """聚合强制换人决策点：key=(game_uid, round, dead_id)，每视角一条 forced_switch 样本。
+
+    决策归属：一个阵亡决策点只属于**阵亡宠的主人**（v0 的 dead_side 决定 A/B）；
+    补位动作的 uin 按该视角 dead_side 取 my_uin / enemy_uin（此前恒取 my_uin 是错的）。
+    """
     merged = []
     for (gid, rnd, dead_id), pair in sorted(groups.items()):
         v0, v1 = pair.get("0"), pair.get("1")
         if v0 is None or v1 is None:
             stats["forced_missing_view"] += 1
             continue
-        a_uin, _ = uins(v0)
-        _, b_uin = uins(v1)
 
-        def choice(sample, uin):
-            acts = sample.get("actions") or []
-            return [dict(a, uin=uin) for a in acts] if sample.get("label_present") else []
+        def choice_uin(sample):
+            p = (sample.get("state") or {}).get("players") or {}
+            ds = sample.get("decision_state") or {}
+            return p.get("my_uin") if ds.get("dead_side") == "my" else p.get("enemy_uin")
 
+        def choice(sample):
+            if not sample.get("label_present"):
+                return []
+            return [dict(a, uin=choice_uin(sample)) for a in (sample.get("actions") or [])]
+
+        owner = "a" if ((v0.get("decision_state") or {}).get("dead_side") == "my") else "b"
+        labels_owner = choice(v0) or choice(v1)
         merged.append({
             "schema": "decision_sample_dual/v2",
             "game_uid": gid,
@@ -228,16 +238,21 @@ def merge_forced_switch(groups, stats):
             "decision": "forced_switch",
             "action_semantics": "executed",
             "dead_id": dead_id,
+            "decision_owner": owner,
             "decision_state_a": v0.get("decision_state"),
             "decision_state_b": v1.get("decision_state"),
-            "labels_a": choice(v0, a_uin),
-            "labels_b": choice(v1, b_uin),
+            "labels_owner": labels_owner,
+            "labels_a": choice(v0),
+            "labels_b": choice(v1),
             "label_present_a": bool(v0.get("label_present")),
             "label_present_b": bool(v1.get("label_present")),
+            "label_round_a": v0.get("label_round"),
+            "label_round_b": v1.get("label_round"),
         })
         stats["forced_merged"] += 1
         stats["forced_label_a"] += 1 if v0.get("label_present") else 0
         stats["forced_label_b"] += 1 if v1.get("label_present") else 0
+        stats[f"forced_owner_{owner}"] += 1
     return merged
 
 
@@ -355,8 +370,11 @@ def selftest():
         fg[(r["game_uid"], r["round"], r["decision_state"]["dead_id"])][view_slot(r["view"])] = r
     fm = merge_forced_switch(fg, Counter())
     assert len(fm) == 1 and fm[0]["decision"] == "forced_switch"
+    assert fm[0]["decision_owner"] == "a", fm[0]["decision_owner"]
     assert fm[0]["label_present_a"] is True and fm[0]["label_present_b"] is False
     assert len(fm[0]["labels_a"]) == 1 and fm[0]["labels_b"] == []
+    assert fm[0]["labels_owner"] == fm[0]["labels_a"]
+    assert fm[0]["labels_a"][0]["uin"] == 1, "补位动作 uin = 阵亡宠主人（my_uin）"
 
     # ③ v1 输入（无规则字段）回退旧行为：技能标签照收。
     v1row = {"game_uid": "g2", "view": "g2_v0", "round": 1, "decision": "action_selection",
