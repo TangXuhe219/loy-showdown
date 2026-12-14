@@ -157,12 +157,12 @@ fn stat_f32_audit_846_rows_full_parity() {
             });
             continue;
         }
-        // 断言 3+4（2026-10-27 降级为「重合行数」回归钉，ADR-190 修订十一）：
-        // `server_rounded` 是第三方模型输出，且整集按「该模型判向下」筛出（metadata.filter
-        // 自述"float32 舍入结果比数学 half-up 少 1"），**不是游戏实测真值**——不能用来定规则。
-        // 属性链 v3（f32 先除后乘 + RoundToInt）与它只在 343/846 行重合，恰是 f32 漂移同样
-        // 落到 .5 下方的那部分；其余 503 行属"数据集声称向下、实机规则向上"。
-        // 实机真值口径改由 tests/stat_panel_corpus.rs（21 只 / 126 点资质页）守卫。
+        // 断言 3+4（2026-12-14 恢复全量重合：base/iv 分项 f32 修正）：
+        // 数据集 `server_rounded` 整集按「恰 .5 且向下」筛出。2026-10-27 的「合并 core」
+        // 公式（2×种族+个体 先合并再除）只与它 343/846 重合，当时误断为「数据集偏差」；
+        // 2026-12-14 由协议 f14 面板实证（40974 维 / 375 唯一点：合并 core 4 点错 ±1，
+        // 分项 f32 全对）后改为 base/iv 分项运算 —— 与数据集 846/846 全重合。
+        // 实机真值口径仍由 tests/stat_panel_corpus.rs（21 只 / 126 点资质页，修正后 126/126）守卫。
         let (base, ivs) = probe(stat, row.total_race, row.formula_individual_value);
         let stats = calculate_pet_stats_at(
             &base,
@@ -182,9 +182,9 @@ fn stat_f32_audit_846_rows_full_parity() {
 
     assert_eq!(iv_rule_mismatch, 0, "公式个体规则失配 {iv_rule_mismatch} 行，首例：{first_fail:?}");
     assert_eq!(exact_mismatch, 0, "数学原值失配 {exact_mismatch} 行，首例：{first_fail:?}");
-    // 重合行数钉死（343）：数值漂移即说明属性链口径被动过，须同步复核 stat_panel_corpus
-    assert_eq!(rounded_match, 343, "与数据集 server_rounded 的重合行数漂移（口径变更须复核）");
-    assert_eq!(with_growth_match, 343, "与数据集含成长值列的重合行数漂移");
+    // 重合行数钉死（846=全量）：数值漂移即说明属性链口径被动过，须同步复核 stat_panel_corpus
+    assert_eq!(rounded_match, 846, "与数据集 server_rounded 的重合行数漂移（口径变更须复核）");
+    assert_eq!(with_growth_match, 846, "与数据集含成长值列的重合行数漂移");
 }
 
 /// 数据集自证属性：全部行为「数学值恰为 N+0.5 且服务端向下」——即旧 half-up
@@ -331,12 +331,12 @@ fn field_data_20261025_growth_order_pins() {
     let dm_raw = IndividualValues::new(10, 0, 10, 0, 0, 10);
     let dm_nat = NatureModifier::new(Some(StatType::Hp), Some(StatType::Attack));
     let dm_stats = calculate_pet_stats_from_raw(&dm, &dm_raw, &dm_nat, Cultivation::new(60, 4), normal);
-    // 魔攻 166 是本语料唯一的已登记偏离（见 stat_panel_corpus.json known_deviation）：
-    // 资质页显示 +50（用户确认为该只的显示 bug），公式口径需 +51 才能命中。
+    // 2026-12-14（base/iv 分项 f32 修正）：魔攻 166 精确命中（旧合并 core 口径给 165，
+    // 曾登记为 known_deviation；分项 f32 下 165→166，126/126 全中）。
     assert_eq!(
         (dm_stats.attack, dm_stats.magic_attack, dm_stats.defense, dm_stats.magic_defense, dm_stats.speed),
-        (128, 165, 165, 165, 179),
-        "迪莫 5 维（魔攻 166 属已登记偏离，公式给 165）"
+        (128, 166, 165, 165, 179),
+        "迪莫 5 维（魔攻 166 = 资质页 +50，分项 f32 修正后命中）"
     );
     // 2026-10-27：HP 454 在 fiv=50（资质页 +50，原始个体 10）下**精确命中**。旧口径需把
     // 生命个体下调为 9（fiv=45）才凑得出 454——那是取整口径缺位造成的假象，已关闭。
