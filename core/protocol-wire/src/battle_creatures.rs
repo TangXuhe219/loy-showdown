@@ -142,6 +142,16 @@ const STATE_FIELD_BATTLE_ATTR: u32 = 6;
 /// f12 = `skill`——2026-11-01 由官方 schema 发现；是否对**敌侧**下发待实机取证（服务端
 /// 常只对自己的宠下发明细），故只作「存在性」透传，不直接当敌侧配置真值（L1-019）。
 const CREATURE_FIELD_NATURE: u32 = 7;
+/// `PetData.f56` = **changed_nature_pos**（性格修改道具覆盖的 + 属性；非 PERCENT `1..=6` =
+/// hp/attack/magicAttack/defense/magicDefense/speed，`0` = 无覆盖；官方 schema，2026-12-14 实测）。
+///
+/// 有效性格 = `nature`（f7）+ f56/f57 覆盖（= lineup-code `resolve_effective_nature_id` 口径，
+/// 表不在本模块另写）。474 局双视角 5688 只己侧宠按此算出的 ± 对与 `battle_attr/f14` 观测
+/// **930/930=100%** 一致；不读覆盖时 down 仅 56%（`docs/data/双视角六维拟合数据盘点_20261214.md` §7.2）。
+/// **只己侧（viewer 的 my 侧）带**（与 f14 同侧）——敌侧缺此二字段，有效性格须当未知维（L1-019）。
+const CREATURE_FIELD_NATURE_POS: u32 = 56;
+/// `PetData.f57` = **changed_nature_neg**（性格修改道具覆盖的 - 属性；语义/取值同 f56）。
+const CREATURE_FIELD_NATURE_NEG: u32 = 57;
 const CREATURE_FIELD_SEED: u32 = 22;
 const CREATURE_FIELD_ABILITY: u32 = 13;
 const CREATURE_FIELD_SKILL: u32 = 12;
@@ -277,6 +287,13 @@ pub struct BattleCreature {
     pub cluster_id: Option<u64>,
     /// `PetData.f7` = nature（性格 id）。`None` = 帧内无该字段（敌侧常见）。
     pub nature: Option<u64>,
+    /// `PetData.f56` = changed_nature_pos（性格修改道具覆盖的 + 属性，非 PERCENT 1..=6；
+    /// `0` = 无覆盖）。原始透传；语义解析走 lineup-code `resolve_effective_nature_id`。
+    /// `None` = 帧内无该字段（敌侧实测无——与 f14 同侧，只有己侧带）。
+    pub nature_pos_attr: Option<u64>,
+    /// `PetData.f57` = changed_nature_neg（性格修改道具覆盖的 - 属性，非 PERCENT 1..=6；
+    /// `0` = 无覆盖）。`None` = 帧内无该字段（敌侧实测无）。
+    pub nature_neg_attr: Option<u64>,
     /// `PetData.f22` = seed（个体值种子）。`None` = 帧内无。
     pub seed: Option<u64>,
     /// `PetData.f13` ability 块是否存在（特性明细是否下发）。
@@ -362,6 +379,9 @@ impl BattleCreature {
             // ADR-405 D2/D6：配置面其余可得字段（Android JSON 读面的唯一入口——
             // `CreatureSlot` record 不扩，避免 UniFFI 绑定与 .so 必须同批重生成）。
             "nature": self.nature,
+            // 2026-12-14：性格修改道具覆盖 ±（f56/f57；只己侧带）——有效性格的另半边。
+            "naturePosAttr": self.nature_pos_attr,
+            "natureNegAttr": self.nature_neg_attr,
             "seed": self.seed,
             "hasAbility": self.has_ability,
             "carriedSkillIds": self.carried_skill_ids,
@@ -867,6 +887,8 @@ fn parse_creature_relaxed(member: &[u8], require_name: bool) -> Option<BattleCre
     let mut level: Option<u64> = None;
     let mut types: Vec<u64> = Vec::new();
     let mut nature: Option<u64> = None;
+    let mut nature_pos_attr: Option<u64> = None;
+    let mut nature_neg_attr: Option<u64> = None;
     let mut seed: Option<u64> = None;
     let mut has_ability = false;
     let mut ability_raw: Option<Vec<u8>> = None;
@@ -881,6 +903,12 @@ fn parse_creature_relaxed(member: &[u8], require_name: bool) -> Option<BattleCre
             }
             (CREATURE_FIELD_NATURE, WireValue::Varint(n)) if nature.is_none() => {
                 nature = Some(trunc_u64(*n));
+            }
+            (CREATURE_FIELD_NATURE_POS, WireValue::Varint(n)) if nature_pos_attr.is_none() => {
+                nature_pos_attr = Some(trunc_u64(*n));
+            }
+            (CREATURE_FIELD_NATURE_NEG, WireValue::Varint(n)) if nature_neg_attr.is_none() => {
+                nature_neg_attr = Some(trunc_u64(*n));
             }
             (CREATURE_FIELD_SEED, WireValue::Varint(n)) if seed.is_none() => {
                 seed = Some(trunc_u64(*n));
@@ -941,6 +969,8 @@ fn parse_creature_relaxed(member: &[u8], require_name: bool) -> Option<BattleCre
         live_level: None,
         cluster_id: None,
         nature,
+        nature_pos_attr,
+        nature_neg_attr,
         seed,
         has_ability,
         ability_raw,
@@ -1276,6 +1306,32 @@ mod tests {
         let with_conf = parse_creature(&member).expect("三锚齐全即产出");
         assert_eq!(with_conf.conf_id, Some(3296), "f15 原值透传");
         assert_eq!(with_conf.form_conf, 410_286, "form_conf 语义不变");
+    }
+
+    /// 性格修改道具覆盖（`PetData.f56/f57` = changed_nature_pos / neg_attr_type，2026-12-14）：
+    /// 原值透传，缺字段 = `None`（不猜 0）；有效性格组合走 lineup-code 单一表。
+    #[test]
+    fn nature_pos_neg_attr_parsed_verbatim() {
+        let mut member = Vec::new();
+        push_varint_field(&mut member, CREATURE_FIELD_ENTITY, 1001);
+        push_varint_field(&mut member, CREATURE_FIELD_FORM_CONF, 410_286);
+        push_bytes_field(&mut member, CREATURE_FIELD_NAME, "音速犬".as_bytes());
+        push_varint_field(&mut member, CREATURE_FIELD_NATURE, 25);
+        let bare = parse_creature(&member).expect("三锚齐全即产出");
+        assert_eq!(bare.nature, Some(25));
+        assert_eq!(bare.nature_pos_attr, None, "无 f56 ⇒ None（不猜 0）");
+        assert_eq!(bare.nature_neg_attr, None, "无 f57 ⇒ None（不猜 0）");
+
+        push_varint_field(&mut member, CREATURE_FIELD_NATURE_POS, 0);
+        push_varint_field(&mut member, CREATURE_FIELD_NATURE_NEG, 2);
+        let with_attr = parse_creature(&member).expect("三锚齐全即产出");
+        assert_eq!(with_attr.nature_pos_attr, Some(0), "f56 原值透传");
+        assert_eq!(with_attr.nature_neg_attr, Some(2), "f57 原值透传");
+        // 与 lineup-code 同口径：热情 25（speed+ / hp−）+ neg=2（attack）→ 胆小 21。
+        assert_eq!(
+            loy_showdown_lineup_code::tables::resolve_effective_nature_id(25, 0, 2),
+            Some(21)
+        );
     }
 
     /// ADR-258（2026-11-02 实机）：`pos==1` 是首发位，不是在场位；f70 存在时只认 f70。
