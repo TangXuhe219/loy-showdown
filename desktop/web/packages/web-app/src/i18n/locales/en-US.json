@@ -6234,6 +6234,7 @@
   "team_edit_gamescript_split_route": "Make separate step",
   "team_edit_gamescript_split_route_hint": "Split this approach into its own step",
   "team_edit_gamescript_step_limit": "Up to {{max}} steps",
+  "team_edit_gamescript_merge_limit": "Merge exceeds limits (up to 8 actions / 4 alternative approaches / 4 text alternatives / 200-char note per step); trim first",
   "plaza_gamescript_vocab_missing": "Play-script vocabulary unavailable (phase names shown as written)",
   "plaza_gamescript_relation_invalid": "Invalid parallel relation data; shown in order"
 }

@@ -29,6 +29,7 @@ import { PetSelectionDialog } from '../petSelection/PetSelectionDialog';
 import type { Team } from '../../data/teamStore';
 import {
   GAMESCRIPT_MAX_ACTIONS,
+  GAMESCRIPT_MAX_BYTES,
   GAMESCRIPT_MAX_ROUTES,
   GAMESCRIPT_MAX_STEPS,
   type GamescriptActionJson,
@@ -71,7 +72,10 @@ export interface TeamGamescriptCardProps {
 /** 从队伍值取规范 steps（畸形值按空处理——渲染层 parseTeamGamescript 负责降级展示）。 */
 function stepsOf(value: TeamGamescriptJson | null): GamescriptStepJson[] {
   if (!value || value.schema !== 'team_gamescript/v1' || !Array.isArray(value.steps)) return [];
-  return value.steps as GamescriptStepJson[];
+  // 云端畸形的非对象步不进入渲染（编辑页至少可打开修复；避免 step.goal.trim() 崩到路由级边界，复核 W7）。
+  return (value.steps as unknown[]).filter(
+    (s): s is GamescriptStepJson => typeof s === 'object' && s !== null && !Array.isArray(s),
+  );
 }
 
 const memberKeyOf = (member: GamescriptStepJson['member']): string =>
@@ -203,7 +207,18 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
   const replaceStepLoose = (index: number, nextStep: GamescriptStepJson) => {
     if (steps.length === 0) return;
     const next = steps.map((s, i) => (i === index ? nextStep : s));
-    onChange({ schema: 'team_gamescript/v1', vocab_version: vocab?.version ?? null, steps: next });
+    const nextValue: TeamGamescriptJson = {
+      schema: 'team_gamescript/v1',
+      vocab_version: vocab?.version ?? null,
+      steps: next,
+    };
+    // 宽松通道不做完整校验，但 4KB 体积上限必须在这里守住（否则超限会拖到下次结构变更才整体拒收，复核 W5）。
+    const bytes = new TextEncoder().encode(JSON.stringify(nextValue)).length;
+    if (bytes > GAMESCRIPT_MAX_BYTES) {
+      setError([`序列化体积 ${bytes}B 超上限 ${GAMESCRIPT_MAX_BYTES}B`]);
+      return;
+    }
+    onChange(nextValue);
     setError(null);
   };
 
@@ -238,13 +253,27 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
     if (index < 0 || index >= steps.length - 1) return;
     const a = steps[index];
     const b = steps[index + 1];
-    const mergedRoutes = [...(a.routes ?? []), ...(b.routes ?? [])].slice(0, GAMESCRIPT_MAX_ROUTES);
-    const mergedAlts = [...(a.alts ?? []), ...(b.alts ?? [])].slice(0, 4);
+    const rawRoutes = [...(a.routes ?? []), ...(b.routes ?? [])];
+    const rawAlts = [...(a.alts ?? []), ...(b.alts ?? [])];
+    const rawActions = [...a.actions, ...b.actions];
+    const mergedNote = [a.note, b.note].filter((x): x is string => !!x && x.trim() !== '').join('；') || null;
+    // 合并超上限直接拒绝并提示，不静默截断丢弃内容（复核 W2）。
+    if (
+      rawActions.length > GAMESCRIPT_MAX_ACTIONS ||
+      rawRoutes.length > GAMESCRIPT_MAX_ROUTES ||
+      rawAlts.length > 4 ||
+      (mergedNote != null && mergedNote.length > 200)
+    ) {
+      setError([t('team_edit_gamescript_merge_limit')]);
+      return;
+    }
+    const mergedRoutes = rawRoutes;
+    const mergedAlts = rawAlts;
     const merged: GamescriptStepJson = {
       goal: b.goal,
       member: a.member ?? b.member,
-      actions: normalizeActionJoins([...a.actions, ...b.actions].slice(0, GAMESCRIPT_MAX_ACTIONS)),
-      note: [a.note, b.note].filter((x): x is string => !!x && x.trim() !== '').join('；') || null,
+      actions: normalizeActionJoins(rawActions),
+      note: mergedNote,
     };
     if (mergedRoutes.length > 0) {
       merged.routes = mergedRoutes;

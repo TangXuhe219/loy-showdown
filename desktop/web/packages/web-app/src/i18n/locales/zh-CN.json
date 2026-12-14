@@ -6234,6 +6234,7 @@
   "team_edit_gamescript_split_route": "独立成步",
   "team_edit_gamescript_split_route_hint": "把这条做法拆成一个独立步骤",
   "team_edit_gamescript_step_limit": "最多 {{max}} 步",
+  "team_edit_gamescript_merge_limit": "合并后超出上限（每步最多 8 个动作 / 4 条并列做法 / 4 条文字并列 / 备注 200 字），请先删减再合并",
   "plaza_gamescript_vocab_missing": "打法词表未加载（阶段名按原文显示）",
   "plaza_gamescript_relation_invalid": "并列关系数据无效，已按顺序展示"
 }

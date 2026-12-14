@@ -23,9 +23,11 @@ import {
   GAMESCRIPT_MAX_BYTES,
   type GamescriptStepJson,
   type TeamGamescriptJson,
+  changeGamescriptActionJoin,
   groupGamescriptActions,
   isLegalSkillRef,
   nextActionJoinOptions,
+  normalizeActionJoins,
   parseTeamGamescript,
   splitGamescriptActions,
   validateGamescript,
@@ -462,4 +464,49 @@ test('写门/读门 v1.3：步骤并列做法 routes + routeRelation + 旧 alts 
     steps: [{ ...gs.steps[0], routeRelation: 'xor' }],
   };
   assert.ok(validateGamescript(badRelation).some((e) => e.includes('routeRelation')));
+});
+
+test('读门 E1：任一步畸形 → 整份 invalid_structure（后续合法步不得被保留成 ok）', () => {
+  const r = parseTeamGamescript({
+    schema: 'team_gamescript/v1',
+    steps: [42, legalStep],
+  });
+  assert.equal(r.status, 'invalid_structure');
+  assert.equal(r.steps.length, 0);
+});
+
+test('normalizeActionJoins 清洗非法 join 值（剥离为 seq，不把脏值留在写门）', () => {
+  const dirty = [
+    { type: 'item', ref: 'A' },
+    { type: 'item', ref: 'B', join: 'xor' },
+  ] as unknown as Parameters<typeof normalizeActionJoins>[0];
+  const out = normalizeActionJoins(dirty);
+  assert.deepEqual(out, [
+    { type: 'item', ref: 'A' },
+    { type: 'item', ref: 'B' },
+  ]);
+  assert.deepEqual(
+    validateGamescript({ schema: 'team_gamescript/v1', steps: [{ goal: 'x', member: null, actions: out, note: null }] }),
+    [],
+  );
+});
+
+test('changeGamescriptActionJoin：组内改关系整组切换；改 seq 拆组', () => {
+  const actions = [
+    { type: 'item', ref: 'A' },
+    { type: 'item', ref: 'B', join: 'or' },
+    { type: 'item', ref: 'C', join: 'or' },
+  ] as unknown as GamescriptStepJson['actions'];
+  const changed = changeGamescriptActionJoin(actions, 1, 'all');
+  assert.deepEqual(changed, [
+    { type: 'item', ref: 'A' },
+    { type: 'item', ref: 'B', join: 'all' },
+    { type: 'item', ref: 'C', join: 'all' },
+  ]);
+  const split = changeGamescriptActionJoin(actions, 1, 'seq');
+  assert.deepEqual(split, [
+    { type: 'item', ref: 'A' },
+    { type: 'item', ref: 'B' },
+    { type: 'item', ref: 'C', join: 'or' },
+  ]);
 });
