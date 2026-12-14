@@ -15,6 +15,9 @@
 //!     （authored_snow_v1；事件源 = 引擎折叠器）；
 //!   - `rule`：side0 规则 AI（H0 对照）；
 //!   - `archetype_t1`：side0 挂既有 ArchetypeAgent（T1 模板开局，错剧本对照）。
+//!   - `teamcard`：side0 挂同一 GamescriptAgent，骨架来源 = `--team-card` 的
+//!     `team_gamescript/v1` 队卡（goal 名/自由文本归一 + member.form_id 缺省解析，
+//!     降级 warning 逐行 stderr `[teamcard]` 并登记进 summary.gaps.identity）。
 //! - 产物（<out>/ 下）：
 //!   - `games_<arm>.jsonl`：逐局**追加式**。首行 = 队伍身份行（header，含每槽
 //!     name/family_id/form_id/game_base_conf_id/instance_id——批4 由此独立重构指纹与
@@ -49,7 +52,8 @@ struct Args {
     #[arg(long, default_value_t = 20261212)]
     seed: u32,
 
-    /// 受测臂：skeleton（预设AI执行器）/ rule（H0 规则对照）/ archetype_t1（错剧本对照）。
+    /// 受测臂：skeleton（预设AI执行器）/ rule（H0 规则对照）/ archetype_t1（错剧本对照）
+    /// / teamcard（队卡 `team_gamescript/v1` 适配后同一执行器）。
     #[arg(long, default_value = "skeleton")]
     arm: String,
 
@@ -73,6 +77,11 @@ struct Args {
     /// authored 骨架库（默认 seed_data 下的 gamescript_authored_v1.json）。
     #[arg(long, default_value = "assets/seed_data/gamescript_authored_v1.json")]
     authored: PathBuf,
+
+    /// 队卡（team_gamescript/v1）适配输入：{id,name,fingerprint,member_forms?,gamescript:{schema,vocab_version?,steps}}。
+    /// 传此参数时必须 `--arm teamcard`。
+    #[arg(long)]
+    team_card: Option<PathBuf>,
 }
 
 fn main() {
@@ -158,6 +167,10 @@ mod run {
             ai_bench::repo_root().join(&args.out)
         };
         let authored_path = ai_bench::resolve_input(&args.authored);
+        let team_card_path = args
+            .team_card
+            .as_ref()
+            .map(|p| ai_bench::resolve_input(p));
 
         // ── 队伍构建（ai_bench 单一路径，禁另造队伍口径）──
         let db = Db::open(Path::new(&db_path))
@@ -200,10 +213,68 @@ mod run {
         )?;
         let vocab_version = vocab.vocab_version.clone();
 
-        // ── authored 骨架 + 成员槽位映射 + 指纹对账 ──
-        let skeleton =
-            battle_ai::gamescript_agent::load_authored_skeleton(&authored_path, "authored_snow_v1")
+        // ── 骨架来源：authored 库（其余臂）或队卡适配（teamcard 臂）──
+        let teamcard_arm = args.arm == "teamcard";
+        if teamcard_arm {
+            // 复核 W1：--authored 在 teamcard 下不生效，显式提示而非静默忽略。
+            eprintln!("[teamcard] 注：--authored 在 teamcard 臂下不生效（骨架来源 = --team-card）");
+        }
+        let (skeleton, card_warnings) = if teamcard_arm {
+            let card_path = team_card_path
+                .as_ref()
+                .ok_or_else(|| anyhow::anyhow!("--arm teamcard 必须配 --team-card <队卡 JSON>"))?;
+            let bytes = std::fs::read(card_path)
+                .with_context(|| format!("读取队卡失败: {}", card_path.display()))?;
+            let mut card: battle_ai::gamescript_agent::TeamCardFile =
+                serde_json::from_slice(&bytes)
+                    .with_context(|| format!("队卡 JSON 解析失败: {}", card_path.display()))?;
+            // `member.form_id` 缺省解析表（family_id → form_id）：由本 CLI（调用方）从
+            // 评测队伍六槽补齐；队卡内显式条目优先，不覆盖（禁猜）。
+            // 同 family 多 form 同时在场时 family_id 无法唯一反推 → 记歧义、不填。
+            let mut forms_by_family: std::collections::HashMap<i64, Option<i64>> =
+                std::collections::HashMap::new();
+            for slot in &snow_header.slots {
+                if let (Some(family_id), Some(form_id)) = (slot.family_id, slot.form_id) {
+                    match forms_by_family.get_mut(&family_id) {
+                        None => {
+                            forms_by_family.insert(family_id, Some(form_id));
+                        }
+                        Some(existing) => {
+                            if matches!(*existing, Some(f) if f != form_id) {
+                                *existing = None;
+                            }
+                        }
+                    }
+                }
+            }
+            for (family_id, form_id) in forms_by_family {
+                match form_id {
+                    Some(form_id) => {
+                        card.member_forms.entry(family_id).or_insert(form_id);
+                    }
+                    None => identity_gaps
+                        .push(format!("team_card_member_form_ambiguous:{family_id}")),
+                }
+            }
+            let conv = battle_ai::gamescript_agent::skeleton_from_team_card(&card, &vocab)
                 .map_err(anyhow::Error::msg)?;
+            for w in &conv.warnings {
+                eprintln!("[teamcard] {w}");
+            }
+            (conv.skeleton, conv.warnings)
+        } else {
+            (
+                battle_ai::gamescript_agent::load_authored_skeleton(
+                    &authored_path,
+                    "authored_snow_v1",
+                )
+                .map_err(anyhow::Error::msg)?,
+                Vec::new(),
+            )
+        };
+        for w in &card_warnings {
+            identity_gaps.push(format!("team_card:{w}"));
+        }
         if skeleton.vocab_version != vocab_version {
             anyhow::bail!(
                 "骨架 vocab_version {} ≠ 词表 {vocab_version}（ADR-466 D1 单源约束）",
@@ -219,7 +290,17 @@ mod run {
             .filter_map(|c| *c)
             .collect::<Vec<i64>>();
         built_sorted.sort();
-        if fingerprint_sorted != built_sorted {
+        if teamcard_arm && fingerprint_sorted.is_empty() {
+            // 队卡未带指纹：显式降级（登记缺口后继续），不拿空多集冒充匹配。
+            identity_gaps.push("team_card_fingerprint_missing".to_string());
+        } else if fingerprint_sorted != built_sorted {
+            if teamcard_arm {
+                // 队卡不属于评测队伍 → 跑出来的数字无意义，直接拒跑。
+                anyhow::bail!(
+                    "队卡指纹 {fingerprint_sorted:?} ≠ 构建队 conf 多集 {built_sorted:?}\
+                     （队卡不属于评测队伍，数字无意义）"
+                );
+            }
             identity_gaps.push(format!(
                 "骨架指纹 {fingerprint_sorted:?} ≠ 构建队 conf 多集 {built_sorted:?}（身份表缺口或队变动）"
             ));
@@ -231,6 +312,14 @@ mod run {
                     s.family_id == Some(m.family_id) && s.form_id == Some(m.form_id)
                 }) {
                     Some(pos) => slot_map.push((m.family_id, m.form_id, pos)),
+                    None if teamcard_arm => {
+                        // 队卡成员不在构建队：登记缺口并继续（该步 switch_in 会由
+                        // agent 记 switch_no_member/member_not_in_team 显式跳过）。
+                        identity_gaps.push(format!(
+                            "team_card_member_not_in_team:{}/{}",
+                            m.family_id, m.form_id
+                        ));
+                    }
                     None => anyhow::bail!(
                         "骨架步 member {}/{} 不在 snow_corpus 六槽（身份表缺失或队变动）",
                         m.family_id,
@@ -262,7 +351,8 @@ mod run {
                     6,
                 ))),
                 _ => {
-                    // skeleton：每局全新执行器（parser/推进状态按局隔离）。
+                    // skeleton / teamcard：同一执行器（骨架来源已在上方按臂分流；
+                    // teamcard 只是骨架适配通道不同），每局全新执行器（parser/推进状态按局隔离）。
                     let adapter = EngineEventAdapter::new(
                         vocab.clone(),
                         bindings.clone(),
@@ -699,8 +789,23 @@ mod run {
 #[cfg(feature = "sqlite")]
 fn real_main() -> anyhow::Result<i32> {
     let args = Args::parse();
-    if !matches!(args.arm.as_str(), "skeleton" | "rule" | "archetype_t1") {
-        anyhow::bail!("未知 --arm {}（skeleton|rule|archetype_t1）", args.arm);
+    if !matches!(
+        args.arm.as_str(),
+        "skeleton" | "rule" | "archetype_t1" | "teamcard"
+    ) {
+        anyhow::bail!(
+            "未知 --arm {}（skeleton|rule|archetype_t1|teamcard）",
+            args.arm
+        );
+    }
+    // 队卡与臂必须配套：有 card 必须 teamcard；teamcard 必须有 card。
+    match (args.team_card.is_some(), args.arm.as_str()) {
+        (true, "teamcard") | (false, "skeleton" | "rule" | "archetype_t1") => {}
+        (true, _) => anyhow::bail!(
+            "--team-card 只用于 --arm teamcard（当前 --arm {}）",
+            args.arm
+        ),
+        (false, _) => anyhow::bail!("--arm teamcard 必须配 --team-card <队卡 JSON>"),
     }
     run::run(&args)
 }
@@ -721,7 +826,9 @@ mod tests {
             out: tmp.path().to_path_buf(),
             db: None,
             config: PathBuf::from("docs/evals/ai-bench/pool_v1.json"),
+            side1_team: "corpus_control".to_string(),
             authored: PathBuf::from("assets/seed_data/gamescript_authored_v1.json"),
+            team_card: None,
         };
         let code = run::run(&args).expect("run ok");
         assert_eq!(code, 0);
@@ -739,6 +846,60 @@ mod tests {
             slots.iter().all(|s| s["game_base_conf_id"].is_i64()),
             "六槽 conf id 应可得（禁 null 冒充）: {slots:?}"
         );
+        assert!(tmp.path().join("summary.json").exists(), "summary 应落盘");
+    }
+
+    /// 冒烟：teamcard 臂（队卡 `team_gamescript/v1` 适配）--games 1 全链路 exit 0，
+    /// `games_teamcard.jsonl` 落盘且 header type=teams。wrapper 的 steps 取
+    /// authored_snow_v1 原样（队卡与 authored steps 同构）。
+    #[test]
+    fn smoke_teamcard_one_game_writes_files() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let authored_path = self_play::ai_bench::resolve_input(std::path::Path::new(
+            "assets/seed_data/gamescript_authored_v1.json",
+        ));
+        let raw: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&authored_path).unwrap()).unwrap();
+        let entry = raw["skeletons"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["id"] == "authored_snow_v1")
+            .expect("authored_snow_v1 应存在");
+        let wrapper = serde_json::json!({
+            "id": entry["id"],
+            "name": entry["name"],
+            "fingerprint": entry["fingerprint"],
+            "gamescript": {
+                "schema": "team_gamescript/v1",
+                "vocab_version": entry["vocab_version"],
+                "steps": entry["steps"],
+            },
+        });
+        let card_path = tmp.path().join("team_card.json");
+        std::fs::write(&card_path, serde_json::to_string_pretty(&wrapper).unwrap()).unwrap();
+
+        let args = Args {
+            games: 1,
+            seed: 20261212,
+            arm: "teamcard".to_string(),
+            out: tmp.path().to_path_buf(),
+            db: None,
+            config: PathBuf::from("docs/evals/ai-bench/pool_v1.json"),
+            side1_team: "corpus_control".to_string(),
+            authored: PathBuf::from("assets/seed_data/gamescript_authored_v1.json"),
+            team_card: Some(card_path.clone()),
+        };
+        let code = run::run(&args).expect("run ok");
+        assert_eq!(code, 0);
+        let jsonl = tmp.path().join("games_teamcard.jsonl");
+        assert!(jsonl.exists(), "队卡臂 JSONL 应落盘: {}", jsonl.display());
+        let content = std::fs::read_to_string(&jsonl).unwrap();
+        let lines: Vec<&str> = content.lines().collect();
+        assert!(lines.len() >= 3, "至少 header+turns+result 三行: {lines:?}");
+        let header: serde_json::Value = serde_json::from_str(lines[0]).unwrap();
+        assert_eq!(header["type"], "teams");
+        assert_eq!(header["arm"], "teamcard");
         assert!(tmp.path().join("summary.json").exists(), "summary 应落盘");
     }
 }
