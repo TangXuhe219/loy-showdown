@@ -3,7 +3,7 @@
 对 `battle_decision_cli`（decision_sample/v2）逐视角样本里的每个 `forced_switch`
 决策点，量两件事，用证据裁定 `decision_state.basis` 的取帧口径：
 
-1. **basis 有效性**：`vitals_at_faint`（阵亡所在 0x1324 包同步后快照）里阵亡宠 HP=0
+1. **basis 有效性**：`vitals_at_faint`（阵亡事件所在同步包之后的快照）里阵亡宠 HP=0
    的比例——basis 的最低要求（不满足说明取帧早于死亡同步，口径要改）。
 2. **basis 有没有意义**：`vitals_at_faint` 与本回合**首帧** state.vitals 的差异数
    （HP/能量漂移槽位数）——若全零，说明「回合首帧 + 阵亡标注」与「阵亡时刻快照」
