@@ -19,14 +19,14 @@ use std::io::Write;
 
 use damage_core::cultivation::Cultivation;
 use damage_core::damage_core::{
-    calculate_damage, calculate_pet_stats_at, BattleContext, IndividualValues, NatureModifier,
-    PetBaseStats, PetStats, RoundingMode, Skill, SkillCategory, StatType,
+    calculate_damage, BattleContext, PetBaseStats, PetStats, RoundingMode, Skill, SkillCategory,
+    StatType,
 };
 use damage_core::damage_reverse::{
     reverse_attacker_stat_from_damage_at, reverse_defender_stat_from_damage_at,
     stat_interval_from_damage,
 };
-use damage_core::stat_reverse::{NatureDirection, StatCandidate};
+use damage_core::stat_reverse::{stat_candidate_value, NatureDirection, StatCandidate};
 use serde_json::{json, Value};
 
 /// PVP 5 星公式个体域上界（`effective_iv_domain(5, 60)` = [0,42,48,54,60]）。
@@ -74,30 +74,9 @@ fn context_of(case: &Value) -> BattleContext {
     )
 }
 
-/// 候选 (iv, 性格方向) → 隐含有效属性（正向公式，复用 `calculate_pet_stats_at`）。
+/// 候选 (iv, 性格方向) → 隐含有效属性（正式出口 `stat_candidate_value`；不在此重复公式）。
 fn implied_stat(base: &PetBaseStats, stat: StatType, cand: &StatCandidate) -> i32 {
-    let ivs = match stat {
-        StatType::Hp => IndividualValues::new(cand.iv, 0, 0, 0, 0, 0),
-        StatType::Attack => IndividualValues::new(0, cand.iv, 0, 0, 0, 0),
-        StatType::MagicAttack => IndividualValues::new(0, 0, cand.iv, 0, 0, 0),
-        StatType::Defense => IndividualValues::new(0, 0, 0, cand.iv, 0, 0),
-        StatType::MagicDefense => IndividualValues::new(0, 0, 0, 0, cand.iv, 0),
-        StatType::Speed => IndividualValues::new(0, 0, 0, 0, 0, cand.iv),
-    };
-    let nature = match cand.direction {
-        NatureDirection::Up => NatureModifier::new(Some(stat), None),
-        NatureDirection::Down => NatureModifier::new(None, Some(stat)),
-        NatureDirection::Neutral => NatureModifier::new(None, None),
-    };
-    let s = calculate_pet_stats_at(base, &ivs, &nature, Cultivation::pvp(), RoundingMode::Normal);
-    match stat {
-        StatType::Hp => s.hp,
-        StatType::Attack => s.attack,
-        StatType::MagicAttack => s.magic_attack,
-        StatType::Defense => s.defense,
-        StatType::MagicDefense => s.magic_defense,
-        StatType::Speed => s.speed,
-    }
+    stat_candidate_value(base, stat, cand, Cultivation::pvp(), RoundingMode::Normal)
 }
 
 fn summarize_candidates(

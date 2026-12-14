@@ -359,6 +359,49 @@ pub fn belief_stat_extremes_at(
     ))
 }
 
+/// 单维反解候选 `(个体档, 性格方向)` → 隐含有效属性值（ADR-478 I2）。
+///
+/// 反向原语（[`reverse_single_stat_at`] / `damage_reverse::reverse_*_from_damage_at`）
+/// 产出的 `StatCandidate` 只含 `(iv, direction)`；本函数用**同一正向公式单源**
+/// [`calculate_pet_stats_at`] 把它映射回该维的面板有效值（禁止另写公式）。
+/// 探针构造与反向枚举（[`direction_probe_nature`] + [`make_ivs`]）逐位同构。
+pub fn stat_candidate_value(
+    base: &PetBaseStats,
+    stat: StatType,
+    candidate: &StatCandidate,
+    cultivation: crate::cultivation::Cultivation,
+    rounding_mode: RoundingMode,
+) -> i32 {
+    let probe_base = make_base(stat, base_stat_of(base, stat));
+    let ivs = make_ivs(stat, candidate.iv);
+    let nature = direction_probe_nature(stat, candidate.direction);
+    let calc = calculate_pet_stats_at(&probe_base, &ivs, &nature, cultivation, rounding_mode);
+    total_stat_of(&calc, stat)
+}
+
+/// 单维候选集 hull：全部候选隐含有效属性的 `(min, max)`（ADR-478 I2 / D5 信念收窄）。
+///
+/// 空候选集 ⇒ `None`（观测矛盾 / 不在格内：显式 Unknown，不猜不扩域）。
+pub fn stat_candidate_hull(
+    base: &PetBaseStats,
+    stat: StatType,
+    candidates: &[StatCandidate],
+    cultivation: crate::cultivation::Cultivation,
+    rounding_mode: RoundingMode,
+) -> Option<(i32, i32)> {
+    if candidates.is_empty() {
+        return None;
+    }
+    let mut min = i32::MAX;
+    let mut max = i32::MIN;
+    for candidate in candidates {
+        let value = stat_candidate_value(base, stat, candidate, cultivation, rounding_mode);
+        min = min.min(value);
+        max = max.max(value);
+    }
+    Some((min, max))
+}
+
 // ──────────────────────────────────────────────
 //  私有辅助：按 StatType 读写六维字段
 // ──────────────────────────────────────────────
