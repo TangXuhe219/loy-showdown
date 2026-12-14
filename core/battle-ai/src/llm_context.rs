@@ -960,8 +960,9 @@ mod tests {
         assert_eq!(doc.schema_version, CONTEXT_SCHEMA_VERSION);
         assert_eq!(doc.chain, "inbattle");
         assert_eq!(doc.g_prompt_version, G_PROMPT_VERSION);
-        // A 块 = rule_export 锁定数据原样（9 条流程事实 + 11 域）。
-        assert_eq!(doc.blocks.rule.flow.len(), 9);
+        // A 块 = rule_export 锁定数据原样（11 条流程事实 + 11 域；2026-12-14 新增回合动作互斥/
+        // 迅捷与共鸣限次两条，FLOW_FACTS 9→11）。
+        assert_eq!(doc.blocks.rule.flow.len(), 11);
         assert_eq!(doc.blocks.rule.vocabulary.len(), 11);
         // S2 名词面（F-99 瘦身后口径）：**按需注入**——只保留与图鉴切片正文相关的词条；
         // 夹具材料未提及机制词 ⇒ 整段省略（体量直降）；注入时也必须是子集（≤12 条）。
