@@ -3056,7 +3056,10 @@ fn process_perform(
         }
         // 2026-10-20（F-166）：进化/数据更新携带技能栏（et=20/35）⇒ 同样要进缓存（面板 7 技真值）。
         let has_skill_bar = events.iter().any(|e| !e.skill_bar.is_empty());
-        if !casts.is_empty() || has_sync || has_effect || has_change || has_skill_bar {
+        // ★ 2026-12-15：et=29 角色技 = 共鸣魔法施放（光合治愈 7010010 / 进化之力 7010070）——
+        // 仅此一条事件的帧也要进缓存（TS 侧据此记录「该侧共鸣 ≠ 愿力强化」以排除敌方愿力格）。
+        let has_role_skill = events.iter().any(|e| e.event_type == 29 && e.skill_id.is_some());
+        if !casts.is_empty() || has_sync || has_effect || has_change || has_skill_bar || has_role_skill {
             if !casts.is_empty() {
                 // ADR-260 P1：et=1 施放 → 出战证据（actor_slot=簇；最弱证据）。
                 for e in casts.iter() {
@@ -3130,6 +3133,17 @@ fn process_perform(
                     log::info!(
                         "[protocol-capture] 效果事件 et={} effect={:?}",
                         e.event_type, e.effect
+                    );
+                }
+            }
+            if has_role_skill {
+                // ★ 2026-12-15：角色技/共鸣施放留痕（供 TS 敌方共鸣观测与复盘对表）。
+                for e in events.iter().filter(|e| e.event_type == 29) {
+                    log::info!(
+                        "[protocol-capture] 角色技 et=29 skill={:?} actorSlot={:?} actorPlayerId={:?}",
+                        e.skill_id,
+                        e.actor_slot,
+                        e.actor_player_id
                     );
                 }
             }

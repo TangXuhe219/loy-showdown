@@ -114,7 +114,8 @@ import {
 import type { VariantsResponse } from '../overlay/pageModel';
 // ★ ADR-377 G27-1（2026-11-21 用户裁定）：板行之后追加拼装面的候选格（随机/参考/威胁；
 // 面完整后拼装面只剩随机+愿力，见 skillSlotComposition）。只搬格不造数据。
-import { appendComposedCandidateCells } from '../overlay/skillCellAppend';
+// ★ 2026-12-15：拼装面选槽范围判定收敛到纯函数 `scopeFallbackCells`（可单测）。
+import { appendComposedCandidateCells, scopeFallbackCells } from '../overlay/skillCellAppend';
 import type { DefenseScenarioPreview, SkillVariantsPreview } from '@web/wasm/battleCore';
 // ★ 2026-12-02：防御技减伤表（生成产物；格上 `−X%` 与防御场景请求的减伤入参）。
 import {
@@ -946,21 +947,23 @@ export default function InferencePage(props: InferencePageProps) {
     if (echoed === slot) return true;
     return echoed === null && slot === activeSlot;
   };
+  /**
+   * ★ 2026-12-15（实机「花衣蝶最后看起来像合并了铠甲虫的技能」）：旧实现 `slot === activeSlot
+   * || activeSlot < 0` 把「出战槽未知」等同「选中槽 = 出战槽」⇒ 出战槽 -1 的窗口（阵亡换人 /
+   * 出战未确认）里把按**引擎当前宠**组装的拼装面整面返回 ⇒ 追加到选中宠板行后面出现别只的技能。
+   * 判定收敛到纯函数 `scopeFallbackCells`（出战槽未知只留「跟随选中精灵」的格）。
+   */
   const focusScopedFallback = (side: 'my' | 'enemy', slot: number, fallback: readonly SkillCell[]): SkillCell[] => {
     const activeSlot = side === 'my' ? activeMySlot : activeEnemySlot;
     // 敌方愿力威胁格的受击方 = 我方当前选中的精灵，所以它还要求我侧回显一致。
     const defenderOk = side !== 'enemy' || stripFocusMatches('my', effMySlot);
-    if (slot === activeSlot || activeSlot < 0) {
-      const own = stripFocusMatches(side, slot);
-      if (own && defenderOk) return fallback.slice();
-      // 出战那只，但主窗回显还停在「按别的精灵算」：随机格 / 威胁格先不显示，其余照用。
-      return fallback.filter(
-        (c) => (own || c.marker !== 'random') && (defenderOk || c.key !== 'wish|threat'),
-      );
-    }
-    if (!stripFocusMatches(side, slot)) return [];
-    return fallback.filter(
-      (c) => c.marker === 'random' || (defenderOk && side === 'enemy' && c.key === 'wish|threat'),
+    return scopeFallbackCells(
+      side,
+      slot,
+      activeSlot,
+      stripFocusMatches(side, slot),
+      defenderOk,
+      fallback,
     );
   };
   // 任一侧场上槽变化 ⇒ 两侧钉选一并解除（上面注释的 2026-11-24 裁定）。

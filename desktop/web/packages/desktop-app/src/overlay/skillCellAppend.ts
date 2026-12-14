@@ -60,3 +60,41 @@ export function appendComposedCandidateCells(
   }
   return out;
 }
+
+/**
+ * 拼装面（`model.mySkills` / `enemySkills`，按**本侧当前出战**组装）→ 当前选中槽可用的候选格。
+ *
+ * ★ 2026-12-15（实机「花衣蝶最后看起来像合并了铠甲虫的技能」）：拼装面按出战那只组装，
+ * 只有**选中槽就是出战槽**时才整面可信。出战槽未知（`activeSlot < 0`：阵亡换人窗口 /
+ * 出战未确认）时不能假定拼装面属于选中槽——引擎当前宠可能已切到另一只（花衣蝶 阵亡后引擎
+ * 已切到 铠甲虫 ⇒ 拼装面是 铠甲虫 的 4 技「引擎面（未校准）」）⇒ 旧实现 `activeSlot < 0`
+ * 直接返回整面，经 `appendComposedCandidateCells` 追加到选中宠（花衣蝶）板行之后，看起来
+ * 像「花衣蝶合并了铠甲虫的技能」。
+ *
+ * 规则（与场下选中同口径）：
+ * - 出战槽命中（`slot === activeSlot`）：整面可用（回显不一致时过滤随机格 / 敌方愿力威胁格）；
+ * - 否则：只保留「跟随选中精灵」的格（随机格；敌方愿力威胁格），且回显须一致（`echoMatches`）。
+ *
+ * 纯函数（零运行时依赖），可单测（L2-004）。
+ */
+export function scopeFallbackCells(
+  side: 'my' | 'enemy',
+  slot: number,
+  activeSlot: number,
+  echoMatches: boolean,
+  defenderOk: boolean,
+  fallback: readonly SkillCell[],
+): SkillCell[] {
+  const followsSelected = (c: SkillCell): boolean =>
+    c.marker === 'random' || (defenderOk && side === 'enemy' && c.key === 'wish|threat');
+  if (activeSlot >= 0 && slot === activeSlot) {
+    if (echoMatches && defenderOk) return fallback.slice();
+    // 出战那只，但主窗回显还停在「按别的精灵算」：随机格 / 威胁格先不显示，其余照用。
+    return fallback.filter(
+      (c) => (echoMatches || c.marker !== 'random') && (defenderOk || c.key !== 'wish|threat'),
+    );
+  }
+  // 非出战槽 / 出战槽未知：拼装面不能当选中宠的可用格（只保留跟随选中精灵的格）。
+  if (!echoMatches) return [];
+  return fallback.filter(followsSelected);
+}

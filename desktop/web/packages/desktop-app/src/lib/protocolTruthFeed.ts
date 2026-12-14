@@ -3740,6 +3740,30 @@ export function getProtocolResonanceName(): string | null {
 }
 
 /**
+ * 愿力强化共鸣的 skill_id（种子表 `resonance_magics.json` skill_id 空间；与 `0x132c f35`
+ * resonance 的 `skillId` 同空间：7010010=光合治愈 / 7010020=愿力强化 / 7010070=进化之力）。
+ */
+export const WISH_RESONANCE_SKILL_ID = 7010020;
+
+/**
+ * 观测到的共鸣魔法**施放**（`et=29` 角色技 `BPT_ROLE_SKILL_CAST`）按侧记录——一队一种
+ * 共鸣魔法 ⇒ 观测到该侧施放的不是愿力强化（如光合治愈 / 进化之力）即可排除该侧携带
+ * 愿力强化（ADR-313 D4；2026-12-15 实机：敌方使用光合治愈后仍显示愿力冲击）。
+ * `null` = 尚未观测到（不猜）。新局清空。
+ */
+const observedResonanceBySide: {
+  my: { skillId: number; name: string } | null;
+  enemy: { skillId: number; name: string } | null;
+} = { my: null, enemy: null };
+
+/** 读某侧已观测到的共鸣魔法施放（未观测 ⇒ null）。 */
+export function getObservedResonanceMagic(
+  side: 'my' | 'enemy',
+): { skillId: number; name: string } | null {
+  return observedResonanceBySide[side];
+}
+
+/**
  * ADR-405 D4：按**簇号**读本局已收的协议技能栏（et=35/20；`petId` = 簇空间）。
  *
  * 用途 = 结算快照给敌方逐只补 4 技（快照装配发生在清缓存前，此时本表仍在）。
@@ -5465,6 +5489,9 @@ export function resetClusterMaps(): void {
   lastDefenseCastByPet.clear();
   // 2026-11-04：协议共鸣魔法名随局重置（上一局的愿力强化不能带进新局；L1-019 不猜）。
   protocolResonanceName = null;
+  // 2026-12-15：观测到的共鸣魔法施放随局重置（一队一种，只反映本局；防上局残留）。
+  observedResonanceBySide.my = null;
+  observedResonanceBySide.enemy = null;
   // F-41：图鉴反查留痕去重随会话重置（新局名单换了，同 id 重新留痕）。
   learnsetAttributionLogged.clear();
   // F-43③b：击杀关系随会话重置（不跨局）。
@@ -11624,6 +11651,39 @@ async function poll(): Promise<void> {
             grew = true;
           }
           diagLog('proto-truth', `[共鸣] et=50 petId=${petId}（${resoSide}）⇒ ${text}`);
+        }
+        // ★ 2026-12-15（实机：敌方使用光合治愈后仍显示愿力冲击）：`et=29` 角色技
+        // （`BPT_ROLE_SKILL_CAST`）是**共鸣魔法施放**的协议真值（ADR-473：7010070=进化之力；
+        // 本局 7010010=光合治愈）。一队一种共鸣魔法 ⇒ 观测到该侧施放的不是愿力强化即可
+        // 排除该侧携带愿力强化（ADR-313 D4）——记录供呈现层（敌方愿力格）使用；
+        // 只采集不产行动行（不扰动回合收束/引擎推进的双方动作对）。
+        if (e.et === 29 && e.skillId != null) {
+          // 侧别：playerId 与 myPlayerId 比对优先（identity 未判时回落 actorSlot 簇段解码）。
+          const byPid: 'my' | 'enemy' | 'unknown' =
+            typeof e.actorPlayerId === 'number' ? sideOfPlayer(e.actorPlayerId) : 'unknown';
+          const resoSide: 'my' | 'enemy' | 'unknown' =
+            byPid !== 'unknown'
+              ? byPid
+              : typeof e.actorSlot === 'number'
+                ? (decodeClusterSlot(e.actorSlot)?.side ?? 'unknown')
+                : 'unknown';
+          if (resoSide === 'unknown') {
+            diagLog(
+              'proto-truth',
+              `[共鸣] et=29 侧别未定（skillId=${e.skillId} actorSlot=${e.actorSlot ?? '-'} actorPlayerId=${e.actorPlayerId ?? '-'}）⇒ 只留痕不采信`,
+            );
+          } else {
+            const resoName = MAGIC_NAMES?.[e.skillId] ?? `魔法${e.skillId}`;
+            const prev = observedResonanceBySide[resoSide];
+            if (!prev || prev.skillId !== e.skillId) {
+              observedResonanceBySide[resoSide] = { skillId: e.skillId, name: resoName };
+              changed = true;
+              diagLog(
+                'proto-truth',
+                `[共鸣] et=29 ${resoSide === 'my' ? '我方' : '敌方'} 施放共鸣魔法：${resoName}（skillId=${e.skillId}）`,
+              );
+            }
+          }
         }
         if (e.skillId == null) continue;
         // et=1 技能施放 → 结构化行（归属：施放者所在侧 + 精灵名；图鉴缺名仍计入行动次数）

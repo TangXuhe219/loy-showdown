@@ -236,6 +236,9 @@ import {
   auditProtocolObservedDamageForPair,
   // ★ 2026-11-28：奉献层数取协议累计（游戏 ×N 同源），引擎值只作无观测回落。
   getProtocolDevotionsBySide,
+  // ★ 2026-12-15：et=29 共鸣施放观测（敌方非愿力强化 ⇒ 愿力格不画；ADR-313 D4）。
+  getObservedResonanceMagic,
+  WISH_RESONANCE_SKILL_ID,
   type ProtocolSideTruth,
   type ProtocolDamageObs,
   type ProtocolActionLine,
@@ -1307,6 +1310,12 @@ export interface OverlaySideState {
    * 与 `activeIsLeaderForm`（决定 7 技上限）分开：上限看当前出战，共鸣看全队。
    */
   hasLeaderForm?: boolean;
+  /**
+   * ★ 2026-12-15（实机：敌方使用光合治愈后仍显示愿力冲击）：本侧已观测到**非愿力强化**的
+   * 共鸣魔法施放（`et=29` 角色技：光合治愈 7010010 / 进化之力 7010070 等）⇒ 一队一种共鸣
+   * ⇒ 本侧不可能携带愿力强化 ⇒ 呈现层不画愿力格（ADR-313 D4）。缺省/未观测 = 不排除。
+   */
+  wishForbidden?: boolean;
   /**
    * ★ ADR-404 G+H（用户 2026-11-25）：随机技格数据——该侧**当前选中的精灵**（出战位或浮窗钉选的
    * 场下槽）的已知 / 推断面里有变形技（借用 / 复写 / 取念）时才带。候选由主窗按协议 / 图鉴 /
@@ -3854,6 +3863,10 @@ function buildSide(
           ...(natureOf(p.name) ? { natureName: natureOf(p.name) } : {}),
           ...(importedIvTextByPet[p.name] ? { ivText: importedIvTextByPet[p.name] } : {}),
         }));
+  // ★ 2026-12-15：敌方已观测共鸣魔法施放（et=29 角色技）且非愿力强化 ⇒ 一队一种共鸣
+  // ⇒ 该队不可能带愿力强化 ⇒ 愿力格不画（ADR-313 D4；光合治愈 / 进化之力同义）。
+  const observedResonance = sideKey === 'enemy' ? getObservedResonanceMagic('enemy') : null;
+  const wishForbidden = observedResonance != null && observedResonance.skillId !== WISH_RESONANCE_SKILL_ID;
   return {
     rosterSource: hasProtocolLineup ? 'protocol' : 'engine_placeholder',
     // ADR-390：队伍级奉献累计（协议注入引擎后由快照带出；空 = 本局未见，不补 0）。
@@ -3909,6 +3922,9 @@ function buildSide(
     ...(roster.some((r) => isLeaderFormActive(r.name)) || isLeaderFormActive(resolvedActiveName)
       ? { hasLeaderForm: true }
       : {}),
+    // ★ 2026-12-15（实机：敌方使用光合治愈后仍显示愿力冲击）：观测到敌方施放非愿力强化的
+    // 共鸣魔法（et=29 角色技）⇒ 排除愿力强化 ⇒ 愿力格不画（ADR-313 D4）。
+    ...(wishForbidden ? { wishForbidden: true } : {}),
     // ★ ADR-367（规则A 呈现联动，2026-11-20 用户裁定）：供给区 = 机幕方舟「狂欢开始」
     // 随机 3 只。方舟阵亡 ⇒ 引擎规则上随机宠不可再换入（switch_in_candidates 已强制），
     // 面板同步隐藏供给区尾部。锚定 = 图鉴物种名（speciesName 桥，免疫昵称/形态名）。
