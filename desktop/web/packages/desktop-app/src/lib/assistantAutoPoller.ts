@@ -2117,11 +2117,13 @@ const pvpRecordUploader = createPvpRecordUploader({
     const rows = await Promise.all(
       enemy.slice(0, 6).map(async (c, slot) => {
         const sources: string[] = ['0x1316/0x131a'];
-        const natureName =
-          typeof c.nature === 'number' && c.nature > 0
-            ? await natureIdToName(c.nature).catch(() => null)
-            : null;
-        if (natureName) sources.push('f7');
+        // 2026-12-14：有效性格（nature + f56/f57 覆盖；三字段齐才有值）优先；无覆盖字段
+        // （敌侧单视角缺 f56/f57）回退 f7 原文（ADR-305 语义未取证仍由 sources 标明）。
+        const effNature = typeof c.effectiveNature === 'number' && c.effectiveNature > 0 ? c.effectiveNature : null;
+        const rawNature = typeof c.nature === 'number' && c.nature > 0 ? c.nature : null;
+        const natureId = effNature ?? rawNature;
+        const natureName = natureId != null ? await natureIdToName(natureId).catch(() => null) : null;
+        if (natureName) sources.push(effNature != null ? 'f7+f56/f57' : 'f7');
         const cluster = typeof c.clusterId === 'number' ? c.clusterId : null;
         const bar = cluster != null ? barByCluster.get(cluster) ?? [] : [];
         const fromBar = bar.map((id) => skillNameById.get(id) ?? '').filter((n) => Boolean(n));

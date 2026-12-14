@@ -420,6 +420,8 @@ interface SideView {
     hp: number;
     hpMax: number;
     nature?: number | null;
+    /** 2026-12-14：有效性格 id（nature + f56/f57 覆盖；缺 = 回退 nature 原文）。 */
+    effectiveNature?: number | null;
     skillIds?: number[];
     onField?: boolean;
     confId?: number;
@@ -693,9 +695,13 @@ function withSupplyPets(pets: InferencePet[], side?: SideView): InferencePet[] {
       onField: false,
       fainted: p.hpMax > 0 && p.hp <= 0,
       traitName: null,
-      // ★ 性格协议有（creature nature）——照实呈现；个体协议不下发，保持未知（不猜）。
-      natureKnown: p.nature != null,
-      natureText: p.nature != null ? (NATURE_ID_TO_NAME[p.nature] ?? `性格#${p.nature}`) : undefined,
+      // ★ 性格协议有（creature nature；2026-12-14 有效性格 effectiveNature 优先）——
+      // 照实呈现；个体协议不下发，保持未知（不猜）。
+      natureKnown: (p.effectiveNature ?? p.nature) != null,
+      natureText: (() => {
+        const nat = p.effectiveNature ?? p.nature;
+        return nat != null ? (NATURE_ID_TO_NAME[nat] ?? `性格#${nat}`) : undefined;
+      })(),
       speedKnown: false,
       obsBasis: '供给·候选',
     }));

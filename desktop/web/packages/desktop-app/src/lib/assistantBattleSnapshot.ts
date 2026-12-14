@@ -163,11 +163,14 @@ export async function captureSettleSnapshots(): Promise<SettleSnapshots> {
     const skillNameById = new Map(skillList.map((s) => [s.id, s.name] as const));
     const creatures = getProtocolBattleCreatures();
     /**
-     * ADR-405 D4：性格 id → 中文名（协议 f7；快照契约字段 `nature_name`）。
+     * ADR-405 D4：性格 id → 中文名（协议 f7 原文；快照契约字段 `nature_name`）。
+     *
+     * 2026-12-14：`effectiveNature`（= nature + f56/f57 性格修改覆盖，三字段齐才有值）优先
+     * ——受覆盖的宠游戏内显示的是**生效性格名**（CORR-LINEUP-027 口径）；敌侧单视角无
+     * f56/f57，`effectiveNature=null` ⇒ 回退 f7 原文名（ADR-305 仍标未取证）。
      *
      * 只翻译**本局实际出现的 id**（≤2×6 只）；wasm 未就绪/表外 → 跳过该只（不猜）。
-     * 敌侧 f7 语义在 ADR-305 仍标「未取证」——快照保留来源标记由记录侧 `sources` 表达，
-     * 这里只做名称投影，不升级为「确认配置」。
+     * 快照保留来源标记由记录侧 `sources` 表达，这里只做名称投影，不升级为「确认配置」。
      */
     const natureNameById = new Map<number, string>();
     {
@@ -175,6 +178,7 @@ export async function captureSettleSnapshots(): Promise<SettleSnapshots> {
       for (const side of ['my', 'enemy'] as const) {
         for (const c of creatures?.[side] ?? []) {
           if (typeof c.nature === 'number' && c.nature > 0) ids.add(c.nature);
+          if (typeof c.effectiveNature === 'number' && c.effectiveNature > 0) ids.add(c.effectiveNature);
         }
       }
       await Promise.all(
@@ -223,8 +227,14 @@ export async function captureSettleSnapshots(): Promise<SettleSnapshots> {
         const c = creatures?.[side]?.[i];
         if (!c) return {};
         const out: Record<string, unknown> = {};
-        const natureName =
-          typeof c.nature === 'number' && c.nature > 0 ? natureNameById.get(c.nature) : undefined;
+        // 2026-12-14：有效性格（含 f56/f57 覆盖）优先；无覆盖字段（敌侧/旧壳）回退 f7 原文。
+        const natureId =
+          typeof c.effectiveNature === 'number' && c.effectiveNature > 0
+            ? c.effectiveNature
+            : typeof c.nature === 'number' && c.nature > 0
+              ? c.nature
+              : undefined;
+        const natureName = natureId != null ? natureNameById.get(natureId) : undefined;
         if (natureName) out.nature_name = natureName;
         const el = typeof c.bloodElement === 'string' && c.bloodElement ? c.bloodElement : null;
         if (el) {

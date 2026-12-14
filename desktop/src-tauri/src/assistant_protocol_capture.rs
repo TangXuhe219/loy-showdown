@@ -2486,8 +2486,17 @@ pub struct BattleCreatureEntry {
     pub is_entered_known: bool,
     /// `state.f27` = enter_index（入场顺序）。
     pub enter_index: Option<u64>,
-    /// `PetData.f7` nature（性格 id）——敌侧是否下发待实机取证。
+    /// `PetData.f7` nature（性格 id——**原始性格**；有效性格见 `effective_nature`）。
     pub nature: Option<u64>,
+    /// `PetData.f56` changed_nature_pos（性格修改道具覆盖的 + 属性，非 PERCENT 1..=6；
+    /// 0 = 无覆盖）。只己侧带（与 f14 同侧）；`None` = 旧帧/敌侧无该字段。
+    pub nature_pos_attr: Option<u64>,
+    /// `PetData.f57` changed_nature_neg（性格修改道具覆盖的 - 属性；语义同 f56）。
+    pub nature_neg_attr: Option<u64>,
+    /// **有效性格 id** = `nature + f56/f57` 覆盖（语义单源 = lineup-code
+    /// `resolve_effective_nature_id`，经 `BattleCreature::effective_nature_id`）。
+    /// 三字段齐才给值（敌侧无 f56/f57 ⇒ `None`，不拿原始 nature 冒充，L1-019）。
+    pub effective_nature: Option<i32>,
     /// `PetData.f22` seed（个体种子）。
     pub seed: Option<u64>,
     /// `PetData.f13` ability 块存在性。
@@ -2500,7 +2509,10 @@ pub struct BattleCreatureEntry {
     pub carried_skill_ids: Vec<u64>,
     /// 技能表全量 id（PetData.f12 全部条目，含未装备；首发帧口径）——ADR-405 D2。
     pub skill_pool_ids: Vec<u64>,
-    /// `state.f6 battle_attr` 原始数组（[1]=最大HP / [25]=当前HP 已实测钉死；其余下标未定）。
+    /// `state.f6 battle_attr` 原始数组：`[1]`=最大HP、`[25]`=当前HP（已实测钉死）；
+    /// `[2..=6]`=战斗内五维 `[atk, ma, def, md, speed]`（**己侧带**，含有效性格 ± 与部分
+    /// 战斗内修正——474 局双视角按「f14 total + 有效性格」对拍 930/930=100%；敌侧单视角
+    /// `[2..=6]` 恒 0 只有 `[1]` HP 上限）。其余下标语义仍未定，不消费。
     pub battle_attr: Vec<i64>,
     /// 血脉 id（creature `f47`；ADR-313 P1 实测**双方每只每帧 100%**）——ADR-405 D2。
     ///
@@ -2675,6 +2687,9 @@ pub(crate) fn battle_creature_entry(c: &protocol_wire::BattleCreature) -> Battle
         is_entered_known: c.is_entered_known,
         enter_index: c.enter_index,
         nature: c.nature,
+        nature_pos_attr: c.nature_pos_attr,
+        nature_neg_attr: c.nature_neg_attr,
+        effective_nature: c.effective_nature_id(),
         seed: c.seed,
         has_ability: c.has_ability,
         ability_raw: c.ability_raw.clone(),
