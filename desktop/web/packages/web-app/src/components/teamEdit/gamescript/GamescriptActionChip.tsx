@@ -1,14 +1,15 @@
 /**
- * ADR-475 D3：剧本卡动作 chip（技能图标 / 共鸣魔法图标 / 未识别标记）。
+ * ADR-475 D3 / ADR-482：剧本卡动作 chip（技能图标 / 共鸣魔法图标 / 未识别标记）。
  *
- * 2026-12-13 用户反馈：旧 chip 只有文字，「共鸣魔法·有盾点盾」这类假共鸣魔法铺满卡片。
- * 现在三种视觉态严格区分：
- * - skill：技能图标 + 正式名；**队伍未携带** → 琥珀色描边 + title（该动作执行不了）；
+ * 三种状态严格区分（不冒充，L1-019）：
+ * - skill：技能图标 + 正式名；队伍未携带 → 警示底 + 提示（该动作执行不了）；
  * - item 命中共鸣魔法清单：魔法图标 + 名字；
- * - item 未命中：警示图标 +「未识别」+ 原文（**不冒充共鸣魔法**，L1-019）。
+ * - 未识别：警示图标 +「未识别·原文/id」+ 警示底。
+ *
+ * 视觉统一为白色药丸（surface + shadows.sm），与成员选择器 / 添加按钮同语法（ADR-482）。
  */
-import { AlertCircle, ArrowLeftRight } from 'lucide-react';
-import { borderRadius, colors, SkillIcon, typography } from '@loyshowdown/shared-ui';
+import { AlertCircle, ArrowLeftRight, X } from 'lucide-react';
+import { borderRadius, colors, shadows, SkillIcon, spacing, typography } from '@loyshowdown/shared-ui';
 import ResonanceMagicIcon, { type ResonanceMagicIconSource } from '../ResonanceMagicIcon';
 import { skillIconUrl } from '../../../data/skillCatalog';
 import type { GamescriptActionJson } from '../../../data/teamGamescript';
@@ -25,27 +26,19 @@ export interface GamescriptActionChipProps {
   onRemove: () => void;
 }
 
-const chipBase: React.CSSProperties = {
+const removeBtn: React.CSSProperties = {
   display: 'inline-flex',
   alignItems: 'center',
-  gap: 4,
-  padding: '3px 8px 3px 4px',
-  borderRadius: borderRadius.sm,
-  fontSize: 12,
-  color: colors.text,
-  border: `1px solid ${colors.border}`,
-  background: colors.surface,
-  maxWidth: '100%',
-};
-
-const removeBtn: React.CSSProperties = {
+  justifyContent: 'center',
   border: 'none',
   background: 'transparent',
-  color: colors.textSecondary,
+  color: colors.textTertiary,
   cursor: 'pointer',
-  padding: '0 2px',
-  fontSize: 14,
-  lineHeight: 1,
+  padding: 0,
+  width: 16,
+  height: 16,
+  borderRadius: borderRadius.full,
+  flexShrink: 0,
 };
 
 export function GamescriptActionChip({
@@ -58,18 +51,18 @@ export function GamescriptActionChip({
 }: GamescriptActionChipProps) {
   let icon: React.ReactNode;
   let label: string;
-  let border: string = colors.border;
+  let warn = false;
   let title: string | undefined;
 
   if (action.type === 'switch_in') {
-    icon = <ArrowLeftRight size={16} color={colors.textSecondary} />;
+    icon = <ArrowLeftRight size={14} color={colors.textSecondary} />;
     label = t('team_edit_gamescript_action_switch');
   } else if (action.type === 'skill') {
     if (skillName == null) {
       // 目录里查不到（旧 id 空间 / 协议新技能）：显式未识别，不拿裸 id 冒充正式名。
       label = `${t('team_edit_gamescript_action_unresolved')}·${String(action.ref)}`;
-      icon = <AlertCircle size={16} color={colors.warning} />;
-      border = colors.warning;
+      icon = <AlertCircle size={14} color={colors.warning} />;
+      warn = true;
       title = t('team_edit_gamescript_action_unresolved_hint');
     } else {
       label = skillName;
@@ -83,7 +76,7 @@ export function GamescriptActionChip({
         />
       );
       if (!carried) {
-        border = colors.warning;
+        warn = true;
         title = t('team_edit_gamescript_action_not_carried');
       }
     }
@@ -92,23 +85,52 @@ export function GamescriptActionChip({
     icon = <ResonanceMagicIcon magic={magic} size={18} />;
   } else {
     label = `${t('team_edit_gamescript_action_unresolved')}·${String(action.ref)}`;
-    icon = <AlertCircle size={16} color={colors.warning} />;
-    border = colors.warning;
+    icon = <AlertCircle size={14} color={colors.warning} />;
+    warn = true;
     title = t('team_edit_gamescript_action_unresolved_hint');
   }
 
   return (
-    <span style={{ ...chipBase, borderColor: border }} title={title}>
+    <span
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: spacing.xs,
+        padding: `3px ${spacing.xs}px 3px 6px`,
+        borderRadius: borderRadius.pill,
+        background: warn ? colors.warningBg : colors.surface,
+        color: warn ? colors.warning : colors.text,
+        boxShadow: shadows.sm,
+        maxWidth: '100%',
+        boxSizing: 'border-box',
+      }}
+      title={title}
+    >
       {icon}
-      <span style={{ ...typography.caption, color: colors.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+      <span
+        style={{
+          fontFamily: typography.fontFamily,
+          fontSize: typography.caption.fontSize,
+          lineHeight: typography.caption.lineHeight,
+          fontWeight: 500,
+          color: warn ? colors.warning : colors.text,
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          whiteSpace: 'nowrap',
+        }}
+      >
         {label}
       </span>
       <button
+        type="button"
         aria-label={`${t('team_edit_gamescript_action_remove')} ${label}`}
-        onClick={onRemove}
+        onClick={(e) => {
+          e.stopPropagation();
+          onRemove();
+        }}
         style={removeBtn}
       >
-        ×
+        <X size={12} color={colors.textTertiary} />
       </button>
     </span>
   );

@@ -1,27 +1,26 @@
 /**
- * 队伍编辑页「打法步骤」区（ADR-464 S2 / D6；ADR-475 v2）。
+ * 队伍编辑页「打法步骤」区（ADR-464 S2 / ADR-475 v2 / ADR-482 v3 卡片叠层重设计）。
  *
- * 形态：每步一卡 = 序号 + goal 自由输入（词表 datalist 仅提示）/ 成员头像选择器
- * （队内槽位，**存储落身份** {family_id, form_id}，禁槽位下标 CORR-LINEUP-022）/
- * 动作 chips（技能=协议 id + 技能图标、共鸣魔法=种子清单图标、未识别=警示态、switch_in）/
- * 备注（≤200 字）。可增删、可排序；上限 8 步 × 8 动作（契约 §1）。
+ * v3 形态（2026-12-14 用户反馈驱动）：
+ * - **卡组叠层**：每步一张卡；收起态紧凑标题行、按卡片堆叠错位叠放；点开某张卡则浮起展开
+ *   （单开手风琴），始终是一叠卡而不是一列边框盒子；
+ * - **卡内并列**：一步 = 一个战术阶段；卡内可有多条做法（主做法 + routes），做法之间
+ *   支持「或者（任选其一）」与「并列（都做，不分先后）」；每条做法内的动作也支持
+ *   `seq / or / all` 关系（契约 v1.3）；
+ * - 旧 v1.2 自由文本 `alts` 兼容显示：可删除，或一键转为结构化做法；
+ * - 视觉语言统一（ADR-482）：区底暖色 → 白卡 → 暖浅做法块 → 白药丸控件/输入；
+ *   所有浮层共用同一套白色浮层（成员/动作/关系菜单），颜色/间距/圆角/动效全取令牌。
  *
  * 作者面**不出现**谓词、权重、版本号（ADR-464 D6：作者面 ≠ 数据模型）。
  * **保真纪律**：云端带来的未知 goal / 无法解析的动作 / 不在队中的成员，原样保留可删除，
- * 选择器绝不静默归一（D10 读取态降级在编辑器回显同样适用）；整份结构校验
- * （validateGamescript）不过的变更**拒收**（提示错误、UI 回弹），队伍保存永不被剧本阻塞。
+ * 选择器绝不静默归一（D10）；结构校验（validateGamescript）不过的变更拒收并提示，
+ * 队伍保存永不被剧本阻塞。
  *
- * ADR-475（2026-12-13 用户实走反馈）：
- * - 动作短语先过技能归一层（精确 → 去声调拼音；「超位投射」→「超维投射」），
- *   item **只有命中共鸣魔法种子清单才叫共鸣魔法**，其余显式标「未识别」；
- * - 确认指认后描述区**从 steps 反向生成结构化打法文本**（成员/编号步骤/动作/要点），
- *   不再依赖原文能否被替换；
- * - 卡片形态 = 成员小头像 + 技能图标 chips（子组件见 gamescript/ 目录）。
- *
- * ✅ 符合 L1-003（仅渲染）、L1-007/008（令牌）、L2-011（复用 loadGoalVocab/loadSkillCatalog）。
+ * ✅ 符合 L1-003（仅渲染业务经纯函数/回调）、L1-007/008（令牌）、L2-011/L2-018（复用组件与令牌）。
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { borderRadius, colors, spacing, typography } from '@loyshowdown/shared-ui';
+import { Plus, Sparkles, Trash2, Layers } from 'lucide-react';
+import { animation, borderRadius, Button, colors, shadows, spacing, tint, typography } from '@loyshowdown/shared-ui';
 import { selectActiveProfile, useAiAssistantStore } from '../../stores/aiAssistantStore';
 import { AiAssistantHttpError, askAssistant } from '../../api/aiAssistant';
 import { loadPetCatalog, petAvatarUrlBySlot, type PetFamily } from '../../data/petCatalog';
@@ -30,14 +29,19 @@ import { PetSelectionDialog } from '../petSelection/PetSelectionDialog';
 import type { Team } from '../../data/teamStore';
 import {
   GAMESCRIPT_MAX_ACTIONS,
+  GAMESCRIPT_MAX_ROUTES,
   GAMESCRIPT_MAX_STEPS,
   type GamescriptActionJson,
+  type GamescriptRouteJson,
+  type GamescriptRouteRelation,
   type GamescriptStepJson,
   type GoalVocab,
   type TeamGamescriptJson,
   isLegalSkillRef,
   loadGoalVocab,
   newGamescriptStep,
+  normalizeActionJoins,
+  splitGamescriptActions,
   validateGamescript,
 } from '../../data/teamGamescript';
 import { loadSkillCatalog } from '../../data/skillCatalog';
@@ -51,11 +55,9 @@ import {
   draftToSteps,
   parseExtractionDraft,
 } from '../../data/gamescriptExtract';
-import {
-  GamescriptStepCard,
-  type GamescriptMemberOption,
-} from './gamescript/GamescriptStepCard';
+import { GamescriptStepCard } from './gamescript/GamescriptStepCard';
 import { GamescriptEntityPanel } from './gamescript/GamescriptEntityPanel';
+import { addPillStyle, subtleButtonStyle } from './gamescript/GamescriptUi';
 
 export interface TeamGamescriptCardProps {
   team: Team;
@@ -72,15 +74,8 @@ function stepsOf(value: TeamGamescriptJson | null): GamescriptStepJson[] {
   return value.steps as GamescriptStepJson[];
 }
 
-const chipBtnStyle = (color: string): React.CSSProperties => ({
-  padding: '3px 10px',
-  borderRadius: borderRadius.sm,
-  border: `1px solid ${color}`,
-  color,
-  background: 'transparent',
-  cursor: 'pointer',
-  fontSize: 12,
-});
+const memberKeyOf = (member: GamescriptStepJson['member']): string =>
+  member ? JSON.stringify({ family_id: member.family_id, form_id: member.form_id }) : '';
 
 export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange, t }: TeamGamescriptCardProps) {
   const [vocab, setVocab] = useState<GoalVocab | null>(null);
@@ -97,8 +92,10 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
     Array<{ raw: string; resolved: string | null; candidates: string[]; choice: string }>
   >([]);
   const [families, setFamilies] = useState<PetFamily[] | null>(null);
-  const [entitySearchIdx, setEntitySearchIdx] = useState<number | null>(null); // 正在从图鉴搜索的行
-  const draftRef = useRef<{ steps: Array<{ name: string; pet: string | null; actions: string[]; note?: string | null }> } | null>(null);
+  const [entitySearchIdx, setEntitySearchIdx] = useState<number | null>(null);
+  const draftRef = useRef<ReturnType<typeof parseExtractionDraft>>(null);
+  /** 当前展开的步骤卡（单开手风琴；null = 全部收起叠放）。 */
+  const [expandedIndex, setExpandedIndex] = useState<number | null>(0);
 
   useEffect(() => {
     void loadGoalVocab().then(setVocab);
@@ -114,7 +111,7 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
     void seedDataSource.loadResonanceMagics().then((r) => setMagics(r.resonance_magics));
   }, []);
 
-  /** 队伍实际携带的技能 ref 集合（**真实集合**，不回落全量——用于同名双 id 优先与「未携带」标记）。 */
+  /** 队伍实际携带的技能 ref 集合（真实集合，不回落全量）。 */
   const carriedSkillRefs = useMemo(() => {
     const carried = new Set<number>();
     for (const slot of team.slots) {
@@ -123,18 +120,16 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
     return carried;
   }, [team.slots]);
 
-  // 步骤动作的技能选择器 = **队伍实际携带的技能**（2026-12-13 用户反馈：不出全量图鉴）。
+  // 步骤动作的技能选择器 = 队伍实际携带的技能（空队伍回落全量图鉴，仅编辑选择面）。
   const carriedSkills = useMemo(() => {
     if (!skills) return null;
     const list = skills.filter((s) => carriedSkillRefs.has(s.ref));
-    return list.length > 0 ? list : skills; // 队伍还没配技能时回落全量（空队伍也要能起草稿）
+    return list.length > 0 ? list : skills;
   }, [skills, carriedSkillRefs]);
 
-  /** 技能名索引（精确 → 去声调拼音；ADR-475 D2）。 */
   const skillIndex = useMemo(() => buildSkillNameIndex(skills ?? []), [skills]);
   const magicNames = useMemo(() => magics.map((m) => m.name), [magics]);
   const magicByName = useMemo(() => new Map(magics.map((m) => [m.name, m])), [magics]);
-  /** 图鉴全量名（正式名 + 形态名；实体归一用）。 */
   const catalogNames = useMemo(
     () =>
       (families ?? []).flatMap((f) => [
@@ -144,8 +139,8 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
     [families],
   );
 
-  /** 队内可指派成员（带头像；随机槽排除）。头像走形态级解析（iconUrl 种子为空，必须走图鉴）。 */
-  const memberOptions: GamescriptMemberOption[] = useMemo(() => {
+  /** 队内可指派成员（带头像；随机槽排除）。头像走形态级解析。 */
+  const memberOptions = useMemo(() => {
     const familyById = new Map((families ?? []).map((f) => [f.id, f]));
     return team.slots.flatMap((slot, i) => {
       if (slot.slotType === 'random' || !slot.pet) return [];
@@ -170,6 +165,15 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
 
   const steps = useMemo(() => stepsOf(value), [value]);
 
+  // 步数变化时收敛展开索引（全部收起是合法状态，不强行展开；从无到有时保持收起由生成/添加入口主动展开）。
+  useEffect(() => {
+    setExpandedIndex((prev) => {
+      if (steps.length === 0) return null;
+      if (prev == null) return null;
+      return prev >= steps.length ? steps.length - 1 : prev;
+    });
+  }, [steps.length]);
+
   /** 应用一次变更：结构校验不过 = 拒收（提示 + 不落值，受控组件自动回弹）。返回是否落值。 */
   const apply = (nextSteps: GamescriptStepJson[]): boolean => {
     if (nextSteps.length === 0) {
@@ -192,21 +196,20 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
     return true;
   };
 
-  const mutateStep = (index: number, patch: Partial<GamescriptStepJson>) => {
+  const mutateStep = (index: number, patch: Partial<GamescriptStepJson>): boolean =>
     apply(steps.map((s, i) => (i === index ? { ...s, ...patch } : s)));
+
+  /** 文本字段/并列做法的宽松通道（中间态不校验不回弹；结构与上限由调用侧保证）。 */
+  const replaceStepLoose = (index: number, nextStep: GamescriptStepJson) => {
+    if (steps.length === 0) return;
+    const next = steps.map((s, i) => (i === index ? nextStep : s));
+    onChange({ schema: 'team_gamescript/v1', vocab_version: vocab?.version ?? null, steps: next });
+    setError(null);
   };
 
-  /**
-   * 文本字段的宽松通道（步骤名称/备注）：**编辑中间态不做校验不回弹**——
-   * 2026-12-12 用户实测反馈：拒收回弹导致「没法全删除重打」。文本只在
-   * 读取态按 goal_unknown 等降级标注，不阻塞输入（契约 v1.1）。
-   */
   const mutateStepLoose = (index: number, patch: Partial<GamescriptStepJson>) => {
     if (steps.length === 0) return;
-    const next = steps.map((s, i) => (i === index ? { ...s, ...patch } : s));
-    const schema = 'team_gamescript/v1' as const;
-    onChange({ schema, vocab_version: vocab?.version ?? null, steps: next });
-    setError(null);
+    replaceStepLoose(index, { ...steps[index], ...patch });
   };
 
   const moveStep = (index: number, delta: number) => {
@@ -214,40 +217,154 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
     if (target < 0 || target >= steps.length) return;
     const next = [...steps];
     [next[index], next[target]] = [next[target], next[index]];
-    apply(next);
+    if (apply(next)) {
+      setExpandedIndex((prev) => (prev === index ? target : prev === target ? index : prev));
+    }
   };
 
-  const removeStep = (index: number) => apply(steps.filter((_, i) => i !== index));
+  const removeStep = (index: number) => {
+    if (apply(steps.filter((_, i) => i !== index))) {
+      setExpandedIndex((prev) => {
+        if (prev == null) return null;
+        if (prev === index) return steps.length <= 1 ? null : Math.min(index, steps.length - 2);
+        return prev > index ? prev - 1 : prev;
+      });
+    }
+  };
 
-  /** 合并相邻步（宏观粒度人工微调，2026-12-13 用户反馈「步骤很难定义到什么程度才算足够宏观」）：
-   *  本步并入下一步：动作/并列做法拼接（各受上限约束），备注用「；」连接，goal 保留下一步的
-   *  （合并后的阶段名以后来的为准，用户可随手改）。 */
+  /** 合并相邻步（宏观粒度人工微调）：动作/并列做法/旧 alts 拼接（各受上限约束），
+   *  备注用「；」连接，goal 保留下一步的（合并后的阶段名以后来的为准，用户可随手改）。 */
   const mergeWithNext = (index: number) => {
     if (index < 0 || index >= steps.length - 1) return;
     const a = steps[index];
     const b = steps[index + 1];
+    const mergedRoutes = [...(a.routes ?? []), ...(b.routes ?? [])].slice(0, GAMESCRIPT_MAX_ROUTES);
+    const mergedAlts = [...(a.alts ?? []), ...(b.alts ?? [])].slice(0, 4);
     const merged: GamescriptStepJson = {
       goal: b.goal,
       member: a.member ?? b.member,
-      actions: [...a.actions, ...b.actions].slice(0, GAMESCRIPT_MAX_ACTIONS),
-      alts: [...(a.alts ?? []), ...(b.alts ?? [])].slice(0, 4),
+      actions: normalizeActionJoins([...a.actions, ...b.actions].slice(0, GAMESCRIPT_MAX_ACTIONS)),
       note: [a.note, b.note].filter((x): x is string => !!x && x.trim() !== '').join('；') || null,
     };
+    if (mergedRoutes.length > 0) {
+      merged.routes = mergedRoutes;
+      merged.routeRelation = a.routeRelation ?? b.routeRelation ?? 'or';
+    }
+    if (mergedAlts.length > 0) merged.alts = mergedAlts;
     const next = [...steps];
     next.splice(index, 2, merged);
-    apply(next);
+    if (apply(next)) setExpandedIndex(index);
   };
 
-  /** ADR-471 S2：智能重排描述（2026-12-13 合并单调用版）。
-   *  一次 LLM 调用出「精灵清单+步骤草稿」→ 指认面板 → 确认后本地改写+落卡。 */
+  /** 步骤粒度调细（ADR-482）：在顺序边界把主做法拆成两步（后半段成为紧邻的新步骤，goal 待填）。 */
+  const splitStepAtAction = (index: number, at: number) => {
+    const step = steps[index];
+    if (!step) return;
+    if (steps.length >= GAMESCRIPT_MAX_STEPS) {
+      setError([t('team_edit_gamescript_step_limit', { max: GAMESCRIPT_MAX_STEPS })]);
+      return;
+    }
+    const parts = splitGamescriptActions(step.actions, at);
+    if (!parts) return;
+    const [head, tail] = parts;
+    const first: GamescriptStepJson = { ...step, actions: head };
+    const second: GamescriptStepJson = { goal: '', member: step.member, actions: tail, note: null };
+    const next = [...steps];
+    next.splice(index, 1, first, second);
+    if (apply(next)) setExpandedIndex(index + 1);
+  };
+
+  /** 步骤粒度调细（ADR-482）：把一条并列做法拆成一个独立步骤（紧随本步之后）。 */
+  const splitRouteToStep = (index: number, routeIndex: number) => {
+    const step = steps[index];
+    if (!step) return;
+    if (steps.length >= GAMESCRIPT_MAX_STEPS) {
+      setError([t('team_edit_gamescript_step_limit', { max: GAMESCRIPT_MAX_STEPS })]);
+      return;
+    }
+    const routes = step.routes ?? [];
+    const route = routes[routeIndex];
+    if (!route) return;
+    const remaining = routes.filter((_, i) => i !== routeIndex);
+    const first: GamescriptStepJson = { ...step };
+    if (remaining.length === 0) {
+      delete first.routes;
+      delete first.routeRelation;
+    } else {
+      first.routes = remaining;
+    }
+    const second: GamescriptStepJson = {
+      goal: route.label ?? '',
+      member: route.member ?? null,
+      actions: normalizeActionJoins(route.actions ?? []),
+      note: route.note ?? null,
+    };
+    const next = [...steps];
+    next.splice(index, 1, first, second);
+    if (apply(next)) setExpandedIndex(index + 1);
+  };
+
+  /** 主做法动作变更（关系经 normalize 规整后过写门）。 */
+  const setPrimaryActions = (index: number, actions: GamescriptActionJson[]) => {
+    mutateStep(index, { actions: normalizeActionJoins(actions) });
+  };
+
+  /** 并列做法变更（routes 为空 = 移除字段；扩展上限内编辑走宽松通道避免输入回弹）。 */
+  const setRoutes = (index: number, routes: GamescriptRouteJson[]) => {
+    const step = steps[index];
+    if (!step) return;
+    const nextStep: GamescriptStepJson = { ...step };
+    if (routes.length === 0) {
+      delete nextStep.routes;
+      delete nextStep.routeRelation;
+    } else {
+      nextStep.routes = routes;
+      if (!nextStep.routeRelation) nextStep.routeRelation = 'or';
+    }
+    replaceStepLoose(index, nextStep);
+  };
+
+  const setRouteRelation = (index: number, relation: GamescriptRouteRelation) => {
+    mutateStepLoose(index, { routeRelation: relation });
+  };
+
+  /** 旧 v1.2 文本并列 → 结构化做法（保留原文为 label；alts 删空后移除字段）。 */
+  /** 旧文本并列变更（删空则移除字段，保持 JSON 干净）。 */
+  const setAlts = (index: number, alts: string[]) => {
+    const step = steps[index];
+    if (!step) return;
+    const nextStep: GamescriptStepJson = { ...step };
+    if (alts.length === 0) delete nextStep.alts;
+    else nextStep.alts = alts;
+    replaceStepLoose(index, nextStep);
+  };
+
+  const convertLegacyAlt = (index: number, altIndex: number) => {
+    const step = steps[index];
+    if (!step) return;
+    const alts = step.alts ?? [];
+    const text = alts[altIndex];
+    if (!text) return;
+    const routes = step.routes ?? [];
+    if (routes.length >= GAMESCRIPT_MAX_ROUTES) return;
+    const nextStep: GamescriptStepJson = {
+      ...step,
+      routes: [...routes, { label: text }],
+      routeRelation: step.routeRelation ?? 'or',
+    };
+    const nextAlts = alts.filter((_, i) => i !== altIndex);
+    if (nextAlts.length > 0) nextStep.alts = nextAlts;
+    else delete nextStep.alts;
+    replaceStepLoose(index, nextStep);
+  };
+
+  /** ADR-471 S2：智能重排描述（单调用版）。 */
   const askOnce = async (
     question: string,
     descriptionBody: string,
-    /** 队伍上下文块（成员/携带技能/共鸣魔法清单——LLM 只做选择，不做命名）。 */
     teamBlocks: Array<{ title: string; body: string }> = [],
   ): Promise<{ raw: string; truncated: boolean }> => {
     if (!profile) throw new Error(t('team_edit_gamescript_gen_no_profile'));
-    // 文案本体走 context 块（服务端 question 上限 1000 字符=413 闸；context 60K / ≤8 块）。
     const { text: clamped, truncated } = clampDescription(descriptionBody);
     const blocks = [{ title: '对局解说文案', body: clamped }, ...teamBlocks]
       .filter((b) => b.body.trim() !== '')
@@ -279,7 +396,6 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
       );
       return raw;
     };
-    // 上游中断（BYOK 端点侧瞬时断连常见）自动重试一次；400/401/413 等契约错误不重试。
     try {
       const raw = await call();
       return { raw, truncated };
@@ -291,7 +407,6 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
     }
   };
 
-  /** 图鉴全量名（memo 未就绪时补一次加载；loadPetCatalog 进程内缓存，代价可忽略）。 */
   const ensureCatalogNames = async (): Promise<string[]> => {
     if (catalogNames.length > 0) return catalogNames;
     const catalog = await loadPetCatalog();
@@ -301,15 +416,11 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
     ]);
   };
 
-  /** 队伍六槽成员名（去重保序；随机槽/空槽天然缺席）。 */
   const teamMemberNames = useMemo(
     () => [...new Set(team.slots.flatMap((s) => (s.pet ? [s.pet.name] : [])))],
     [team.slots],
   );
 
-  /** 智能重排（单调用）：一次 LLM 调用出「精灵清单+步骤草稿」→ 指认面板。
-   *  2026-12-13 实走反馈：两段串行调用时间翻倍且上游断连面翻倍 ⇒ 合并回单次；
-   *  确认后本地完成「结构化描述 + 指认回刷 + 动作归一」落卡（无第二次调用）。 */
   const startSmartReorder = async () => {
     if (generating) return;
     if (!team.description.trim()) {
@@ -323,10 +434,8 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
     setGenHint(null);
     setGenerating(true);
     try {
-      // 图鉴全量名（正式名+形态名；memo 已就绪时直接用，未就绪则等一次加载）
       const names = await ensureCatalogNames();
       const teamNames = teamMemberNames;
-      // ADR-475：把队伍上下文交给 LLM（成员/携带技能/共鸣魔法清单），让它只做选择不做命名
       const carriedNames = (skills ?? []).filter((s) => carriedSkillRefs.has(s.ref)).map((s) => s.name);
       const { raw, truncated } = await askOnce(buildExtractionQuestion(), team.description, [
         { title: '队伍六槽成员（pets 以此为准）', body: teamNames.join('、') },
@@ -341,9 +450,9 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
       draftRef.current = draft;
       if (truncated) setGenHint(t('team_edit_gamescript_gen_truncated'));
       setEntityList(
-        [...new Set(draft.pets)].slice(0, 12).map((raw) => {
-          const r = normalizePetName(raw, { catalogNames: names, teamNames });
-          return { raw, resolved: r.resolved, candidates: r.candidates ?? [], choice: r.resolved ?? '' };
+        [...new Set(draft.pets)].slice(0, 12).map((rawName) => {
+          const r = normalizePetName(rawName, { catalogNames: names, teamNames });
+          return { raw: rawName, resolved: r.resolved, candidates: r.candidates ?? [], choice: r.resolved ?? '' };
         }),
       );
       setPhase('entities');
@@ -356,18 +465,13 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
     }
   };
 
-  /** 成员身份 key（与 memberOptions / 步骤 member 同口径：form_id 缺省 = 键里缺席）。 */
-  const memberKeyOf = (member: GamescriptStepJson['member']): string =>
-    member ? JSON.stringify({ family_id: member.family_id, form_id: member.form_id }) : '';
-
-  /** 动作展示名（结构化描述与卡片同源；skill 用正式名，item 用原文，switch=换入）。 */
   const actionLabelOf = (action: GamescriptActionJson): string => {
     if (action.type === 'switch_in') return t('team_edit_gamescript_action_switch');
     if (action.type === 'skill') return skillIndex.byRef.get(action.ref as number)?.name ?? String(action.ref);
     return String(action.ref ?? '');
   };
 
-  /** 确认指认 → 本地完成「结构化描述 + 指认回刷 + 动作归一」落卡（无第二次 LLM 调用）。 */
+  /** 确认指认 → 本地完成「结构化描述 + 指认回刷 + 动作归一 + 并列做法」落卡。 */
   const confirmEntitiesAndGenerate = async () => {
     const pins = new Map<string, string>();
     for (const e of entityList) {
@@ -383,7 +487,7 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
           .filter((s) => s.pet)
           .map((s) => [
             s.pet!.name,
-            { family_id: s.pet!.familyId, ...(s.pet!.formId != null ? { form_id: s.pet!.formId! } : {}) },
+            { family_id: s.pet!.familyId, ...(s.pet!.formId != null ? { form_id: s.pet!.formId } : {}) },
           ]),
       );
       const draft = draftRef.current;
@@ -398,13 +502,11 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
         carriedSkillRefs,
         memberByName,
       });
-      // 指认回刷双保险：步骤文本里仍残留的原文写法替换成正式名
       const pinned = applyPinsToSteps(draftSteps.slice(0, GAMESCRIPT_MAX_STEPS), pins);
       const applied = apply(pinned);
       const parts: string[] = [];
-      // ADR-475 D1：描述区改为 steps 的**结构化投影**（不再依赖原文能否匹配；用户 2026-12-13 反馈
-      // 「步骤都生成了原文还是那个鬼样子」）。写门拒收时不改描述，避免与卡片不一致。
       if (applied) {
+        setExpandedIndex(0);
         const structured = buildStructuredDescription({
           teamMemberNames: teamNames,
           steps: pinned,
@@ -416,7 +518,8 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
           parts.push(t('team_edit_gamescript_desc_rewritten'));
         }
       }
-      if (unresolvedMembers.length > 0) parts.push(t('team_edit_gamescript_gen_unresolved', { names: unresolvedMembers.join('、') }));
+      if (unresolvedMembers.length > 0)
+        parts.push(t('team_edit_gamescript_gen_unresolved', { names: unresolvedMembers.join('、') }));
       parts.push(t('team_edit_gamescript_gen_done'));
       setGenHint(parts.join(' '));
       setPhase('idle');
@@ -430,72 +533,107 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
     }
   };
 
-  const addAction = (index: number, action: GamescriptActionJson) => {
-    const step = steps[index];
-    if (step.actions.length >= GAMESCRIPT_MAX_ACTIONS) {
-      setError([t('team_edit_gamescript_action_limit', { max: GAMESCRIPT_MAX_ACTIONS })]);
-      return;
-    }
-    mutateStep(index, { actions: [...step.actions, action] });
+  const addStep = () => {
+    if (steps.length >= GAMESCRIPT_MAX_STEPS) return;
+    const next = [...steps, newGamescriptStep(vocab?.goals[0]?.name ?? '')];
+    if (apply(next)) setExpandedIndex(next.length - 1);
   };
 
+  const addDisabled = !vocab || vocab.goals.length === 0 || steps.length >= GAMESCRIPT_MAX_STEPS;
+
   return (
-    <div data-testid="gamescript_section" style={{ marginTop: spacing.md }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: spacing.sm }}>
-        <span style={{ ...typography.body, fontWeight: 600, color: colors.text }}>{t('team_edit_gamescript_title')}</span>
-        {steps.length > 0 && (
-          <button
-            data-testid="gamescript_clear_btn"
-            onClick={() => apply([])}
-            style={chipBtnStyle(colors.error)}
-          >
-            {t('team_edit_gamescript_clear')}
-          </button>
-        )}
-      </div>
-          <div style={{ ...typography.caption, color: colors.textSecondary, marginBottom: spacing.sm }}>
+    <div
+      data-testid="gamescript_section"
+      style={{
+        marginTop: spacing.md,
+        background: colors.backgroundSecondary,
+        borderRadius: borderRadius.xl,
+        padding: spacing.lg,
+      }}
+    >
+      {/* 区标题 + 主操作 */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'flex-start',
+          justifyContent: 'space-between',
+          gap: spacing.sm,
+          flexWrap: 'wrap',
+          marginBottom: spacing.sm,
+        }}
+      >
+        <div style={{ flex: 1, minWidth: 220 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: spacing.sm, flexWrap: 'wrap' }}>
+            <span style={{ ...typography.body, fontWeight: 700, color: colors.text }}>
+              {t('team_edit_gamescript_title')}
+            </span>
+            {steps.length > 0 && (
+              <span
+                style={{
+                  padding: `1px ${spacing.sm}px`,
+                  borderRadius: borderRadius.pill,
+                  background: tint(colors.primary, 12),
+                  color: colors.primary,
+                  fontSize: typography.captionSecondary.fontSize,
+                  fontWeight: 600,
+                }}
+              >
+                {t('team_edit_gamescript_step_count', { count: steps.length })}
+              </span>
+            )}
+          </div>
+          <div style={{ ...typography.caption, color: colors.textSecondary, marginTop: 2 }}>
             {t('team_edit_gamescript_desc')}
           </div>
-          {/* goal 词表提示（datalist；**仅提示不限定**——2026-12-12 用户裁定：步骤名称可直接输入） */}
-          <datalist id="gamescript_goal_vocab_dl">
-            {(vocab?.goals ?? []).map((g) => (
-              <option key={g.id} value={g.name}>{g.definition || g.id}</option>
-            ))}
-          </datalist>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: spacing.xs, flexWrap: 'wrap' }}>
+          <Button
+            data-testid="gamescript_generate_btn"
+            variant="secondary"
+            size="sm"
+            icon={<Sparkles size={14} />}
+            disabled={generating || steps.length >= GAMESCRIPT_MAX_STEPS}
+            onClick={() => void startSmartReorder()}
+            title={t('team_edit_gamescript_gen_title')}
+          >
+            {generating ? t('team_edit_gamescript_generating') : t('team_edit_gamescript_generate')}
+          </Button>
+          {steps.length > 0 && (
+            <button
+              type="button"
+              data-testid="gamescript_clear_btn"
+              onClick={() => {
+                apply([]);
+                setExpandedIndex(null);
+              }}
+              style={{ ...subtleButtonStyle, color: colors.error }}
+            >
+              <Trash2 size={12} />
+              {t('team_edit_gamescript_clear')}
+            </button>
+          )}
+        </div>
+      </div>
 
-      {steps.map((step, i) => (
-        <GamescriptStepCard
-          key={i}
-          step={step}
-          index={i}
-          stepCount={steps.length}
-          memberOptions={memberOptions}
-          skillOptions={carriedSkills ?? []}
-          carriedSkillRefs={carriedSkillRefs}
-          skillIndex={skillIndex}
-          magicByName={magicByName}
-          magicNames={magicNames}
-          actionLimit={GAMESCRIPT_MAX_ACTIONS}
-          goalPlaceholder={
-            (vocab?.goals ?? [])[0]?.name
-              ? `例如：${vocab!.goals[0].name}`
-              : t('team_edit_gamescript_goal_input_placeholder')
-          }
-          t={t}
-          onGoalChange={(v) => mutateStepLoose(i, { goal: v })}
-          onNoteChange={(v) => mutateStepLoose(i, { note: v })}
-          onMemberChange={(m) => mutateStep(i, { member: m })}
-          onMove={(d) => moveStep(i, d)}
-          onRemove={() => removeStep(i)}
-          onMergeNext={() => mergeWithNext(i)}
-          onAltsChange={(alts) => mutateStepLoose(i, { alts })}
-          onAddAction={(a) => addAction(i, a)}
-          onRemoveAction={(j) => mutateStep(i, { actions: step.actions.filter((_, k) => k !== j) })}
-        />
-      ))}
+      {/* goal 词表提示（datalist；仅提示不限定） */}
+      <datalist id="gamescript_goal_vocab_dl">
+        {(vocab?.goals ?? []).map((g) => (
+          <option key={g.id} value={g.name}>{g.definition || g.id}</option>
+        ))}
+      </datalist>
 
       {error && (
-        <div data-testid="gamescript_errors" style={{ ...typography.caption, color: colors.error, marginBottom: spacing.sm }}>
+        <div
+          data-testid="gamescript_errors"
+          style={{
+            ...typography.caption,
+            color: colors.error,
+            background: colors.errorBg,
+            borderRadius: borderRadius.md,
+            padding: `${spacing.xs}px ${spacing.sm}px`,
+            marginBottom: spacing.sm,
+          }}
+        >
           {t('team_edit_gamescript_invalid')}
           <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>
             {error.map((e, i) => (
@@ -505,7 +643,166 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
         </div>
       )}
 
-      {/* 指认自由路径：全图鉴选宠搜索（候选只是置顶排序，2026-12-13 用户反馈） */}
+      {genHint && (
+        <div
+          data-testid="gamescript_gen_hint"
+          style={{
+            ...typography.caption,
+            color: colors.textSecondary,
+            background: colors.surface,
+            borderRadius: borderRadius.md,
+            boxShadow: shadows.sm,
+            padding: `${spacing.xs}px ${spacing.sm}px`,
+            marginBottom: spacing.sm,
+          }}
+        >
+          {genHint}
+        </div>
+      )}
+
+      {/* 指认面板 */}
+      {phase === 'entities' && (
+        <GamescriptEntityPanel
+          entityList={entityList}
+          generating={generating}
+          t={t}
+          onChoiceChange={(i, v) =>
+            setEntityList((list) => list.map((x, k) => (k === i ? { ...x, choice: v } : x)))
+          }
+          onSearch={(i) => setEntitySearchIdx(i)}
+          onConfirm={() => void confirmEntitiesAndGenerate()}
+        />
+      )}
+
+      {/* 卡组叠层：一步一卡；收起态错位叠放，展开卡浮起 */}
+      <div style={{ display: 'flex', flexDirection: 'column' }}>
+        {steps.length === 0 && (
+          <div
+            data-testid="gamescript_empty_state"
+            style={{
+              background: colors.surface,
+              borderRadius: borderRadius.xl,
+              boxShadow: shadows.card,
+              padding: `${spacing.xxl}px ${spacing.lg}px`,
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: spacing.sm,
+              textAlign: 'center',
+            }}
+          >
+            <span
+              style={{
+                width: 44,
+                height: 44,
+                borderRadius: borderRadius.full,
+                background: tint(colors.primary, 12),
+                color: colors.primary,
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Layers size={22} />
+            </span>
+            <div style={{ ...typography.titleSmall, fontWeight: 700, color: colors.text }}>
+              {t('team_edit_gamescript_empty_title')}
+            </div>
+            <div style={{ ...typography.caption, color: colors.textSecondary, maxWidth: 380 }}>
+              {t('team_edit_gamescript_empty_desc')}
+            </div>
+            <Button
+              data-testid="gamescript_add_step"
+              variant="primary"
+              size="sm"
+              icon={<Plus size={14} />}
+              disabled={addDisabled}
+              onClick={addStep}
+            >
+              {t('team_edit_gamescript_add_first')}
+            </Button>
+          </div>
+        )}
+
+        {steps.map((step, i) => {
+          const isExpanded = expandedIndex === i;
+          const prevExpanded = i > 0 && expandedIndex === i - 1;
+          const marginTop = i === 0 ? 0 : isExpanded || prevExpanded ? spacing.sm : -spacing.s10;
+          const marginLeft = isExpanded ? 0 : Math.min(i, 4) * spacing.sm;
+          return (
+            <div
+              key={i}
+              style={{
+                position: 'relative',
+                zIndex: isExpanded ? 20 : i + 1,
+                marginTop,
+                marginLeft,
+                transition: `margin ${animation.collapse} ${animation.easingMove}`,
+              }}
+            >
+              <GamescriptStepCard
+                step={step}
+                index={i}
+                stepCount={steps.length}
+                expanded={isExpanded}
+                onToggleExpanded={() => setExpandedIndex(isExpanded ? null : i)}
+                memberOptions={memberOptions}
+                skillOptions={carriedSkills ?? []}
+                carriedSkillRefs={carriedSkillRefs}
+                skillIndex={skillIndex}
+                magicByName={magicByName}
+                magicNames={magicNames}
+                actionLimit={GAMESCRIPT_MAX_ACTIONS}
+                goalPlaceholder={
+                  (vocab?.goals ?? [])[0]?.name
+                    ? `例如：${vocab!.goals[0].name}`
+                    : t('team_edit_gamescript_goal_input_placeholder')
+                }
+                t={t}
+                onGoalChange={(v) => mutateStepLoose(i, { goal: v })}
+                onNoteChange={(v) => mutateStepLoose(i, { note: v })}
+                onMemberChange={(m) => mutateStep(i, { member: m })}
+                onPrimaryActionsChange={(actions) => setPrimaryActions(i, actions)}
+                onRoutesChange={(routes) => setRoutes(i, routes)}
+                onRouteRelationChange={(rel) => setRouteRelation(i, rel)}
+                onAltsChange={(alts) => setAlts(i, alts)}
+                onConvertLegacyAlt={(altIndex) => convertLegacyAlt(i, altIndex)}
+                onSplitAtAction={(at) => splitStepAtAction(i, at)}
+                onSplitRoute={(routeIndex) => splitRouteToStep(i, routeIndex)}
+                onMove={(d) => moveStep(i, d)}
+                onRemove={() => removeStep(i)}
+                onMergeNext={() => mergeWithNext(i)}
+              />
+            </div>
+          );
+        })}
+
+        {steps.length > 0 && (
+          <button
+            type="button"
+            data-testid="gamescript_add_step"
+            disabled={addDisabled}
+            onClick={addStep}
+            style={{
+              ...addPillStyle,
+              marginTop: spacing.sm,
+              width: '100%',
+              padding: `${spacing.sm}px ${spacing.md}px`,
+              borderRadius: borderRadius.xl,
+              background: colors.surface,
+              boxShadow: shadows.sm,
+              justifyContent: 'center',
+              opacity: addDisabled ? 0.5 : 1,
+              cursor: addDisabled ? 'not-allowed' : 'pointer',
+            }}
+          >
+            <Plus size={14} />
+            {t('team_edit_gamescript_add_step')}
+          </button>
+        )}
+      </div>
+
+      {/* 指认自由路径：全图鉴选宠搜索 */}
       {entitySearchIdx != null && families && (
         <PetSelectionDialog
           open
@@ -525,48 +822,15 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
         />
       )}
 
-      {genHint && (
-        <div data-testid="gamescript_gen_hint" style={{ ...typography.caption, color: colors.textSecondary, marginBottom: spacing.sm }}>
-          {genHint}
-        </div>
-      )}
-
-      {/* 指认面板（一段产出；确认后本地生成结构化描述 + 落卡——ADR-475 D1） */}
-      {phase === 'entities' && (
-        <GamescriptEntityPanel
-          entityList={entityList}
-          generating={generating}
-          t={t}
-          onChoiceChange={(i, v) =>
-            setEntityList((list) => list.map((x, k) => (k === i ? { ...x, choice: v } : x)))
-          }
-          onSearch={(i) => setEntitySearchIdx(i)}
-          onConfirm={() => void confirmEntitiesAndGenerate()}
-        />
-      )}
-
-      <div style={{ display: 'flex', alignItems: 'center', gap: spacing.sm, flexWrap: 'wrap' }}>
-        <button
-          data-testid="gamescript_add_step"
-          disabled={!vocab || vocab.goals.length === 0 || steps.length >= GAMESCRIPT_MAX_STEPS}
-          onClick={() => apply([...steps, newGamescriptStep(vocab?.goals[0]?.name ?? '')])}
-          style={chipBtnStyle(colors.primary)}
-        >
-          {steps.length === 0 ? t('team_edit_gamescript_add_first') : t('team_edit_gamescript_add_step')}
-        </button>
-        {/* ADR-471 S2：智能重排描述（两段式：实体指认 → 改写原文 → 步骤草稿；BYOK；D1 用户确认不变式） */}
-        <button
-          data-testid="gamescript_generate_btn"
-          disabled={generating || steps.length >= GAMESCRIPT_MAX_STEPS}
-          onClick={() => void startSmartReorder()}
-          title={t('team_edit_gamescript_gen_title')}
-          style={chipBtnStyle(colors.primary)}
-        >
-          {generating ? t('team_edit_gamescript_generating') : t('team_edit_gamescript_generate')}
-        </button>
-      </div>
       {vocab && vocab.version === null && (
-        <span style={{ ...typography.caption, color: colors.textSecondary, marginLeft: spacing.sm }}>
+        <span
+          style={{
+            ...typography.caption,
+            color: colors.textSecondary,
+            display: 'inline-block',
+            marginTop: spacing.xs,
+          }}
+        >
           {t('team_edit_gamescript_vocab_missing')}
         </span>
       )}

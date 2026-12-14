@@ -23,13 +23,16 @@ import {
 } from '../src/data/gamescriptExtract.ts';
 import { buildSkillNameIndex, resolveSkillHint } from '../src/data/gamescriptSkillMatch.ts';
 
-test('prompt v4：通用剧本口径 + actions 只填技能/共鸣魔法原名（条件进 note）', () => {
-  assert.equal(EXTRACTION_PROMPT_VERSION, 'v5');
+test('prompt v6：并列关系（动作 rel + 做法 routes/routeRelation）进结构化输出', () => {
+  assert.equal(EXTRACTION_PROMPT_VERSION, 'v6');
   const q = buildExtractionQuestion();
   assert.ok(q.includes('通用打法剧本'), '核心口径：从具体对局提炼通用剧本');
-  assert.ok(q.includes('合并为一步'), 'v5：宏观合并规则（宁粗勿细）');
+  assert.ok(q.includes('合并为一步'), '宏观合并规则（宁粗勿细）');
   assert.ok(q.includes('"note"'), '每步可带执行要点（对齐示例卡的关键判断）');
-  assert.ok(q.includes('"alts"'), 'v5：并列做法进 alts（不拆成多步）');
+  assert.ok(q.includes('"routes"'), 'v6：步骤级并列做法 routes');
+  assert.ok(q.includes('"routeRelation"'), 'v6：做法关系 routeRelation');
+  assert.ok(q.includes('"rel"'), 'v6：动作级关系 rel');
+  assert.ok(q.includes('seq|or|all') && q.includes('or = 或者') && q.includes('all = 并列'), 'v6：两种并列语义（或者/并列）');
   assert.ok(q.includes('共鸣魔法'), '动作口径=共鸣魔法（2026-12-13 用户纠正确认，禁叫道具）');
   assert.ok(q.includes('只填具体动作'), 'actions 只允许具体动作（条件/连招描述进 note）');
   assert.ok(q.includes('禁止编造'), '没把握留空，禁止编造动作');
@@ -220,5 +223,179 @@ test('结构化描述：从 steps 反向生成（正式名/编号/动作/要点�
   assert.equal(
     buildStructuredDescription({ teamMemberNames: [], steps: [], memberNameOf: () => null, actionLabelOf: () => '' }),
     '',
+  );
+});
+
+test('解析 v6：动作 rel 与步骤并列做法 routes/routeRelation（兼容旧字符串动作/alts）', () => {
+  const raw = JSON.stringify({
+    pets: ['怖哭菇', '蓝鸟'],
+    steps: [
+      {
+        name: '开局铺场',
+        pet: '怖哭菇',
+        actions: [
+          { text: '愿力强化', rel: 'seq' },
+          { text: '冬至', rel: 'seq' },
+          { text: '聚能', rel: 'or' },
+        ],
+        routes: [
+          {
+            label: '蓝鸟先上',
+            pet: '蓝鸟',
+            actions: [{ text: '换入', rel: 'seq' }],
+            note: '对面压能就换',
+          },
+        ],
+        routeRelation: 'all',
+        note: '铺场',
+      },
+    ],
+  });
+  const d = parseExtractionDraft(raw);
+  assert.ok(d);
+  const s = d.steps[0];
+  assert.deepEqual(s.actions, [
+    { text: '愿力强化', join: 'seq' },
+    { text: '冬至', join: 'seq' },
+    { text: '聚能', join: 'or' },
+  ]);
+  assert.equal(s.routeRelation, 'all');
+  assert.equal(s.routes.length, 1);
+  assert.equal(s.routes[0].label, '蓝鸟先上');
+  assert.equal(s.routes[0].pet, '蓝鸟');
+  assert.deepEqual(s.routes[0].actions, [{ text: '换入', join: 'seq' }]);
+  assert.equal(s.routes[0].note, '对面压能就换');
+  // 旧版纯字符串动作 + 旧 alts 仍可解析（不丢历史）
+  const legacy = parseExtractionDraft(
+    '{"steps":[{"name":"x","actions":["A","B"],"alts":["或者C"]}]}',
+  );
+  assert.deepEqual(legacy?.steps[0].actions.map((a) => a.text), ['A', 'B']);
+  assert.deepEqual(legacy?.steps[0].alts, ['或者C']);
+});
+
+test('落卡 v6：动作关系 join 归一（首动作 seq…冲突重置）+ 并列做法 routes 落契约', () => {
+  const skills = buildSkillNameIndex([
+    { ref: 7160430, name: '冬至' },
+    { ref: 7001120, name: '超维投射' },
+  ]);
+  const draft = parseExtractionDraft(
+    JSON.stringify({
+      pets: ['怖哭菇'],
+      steps: [
+        {
+          name: '铺场',
+          pet: '怖哭菇',
+          actions: [
+            { text: '冬至', rel: 'or' },
+            { text: '超维投射', rel: 'or' },
+            { text: '换入', rel: 'all' },
+          ],
+          routes: [{ label: '备用', pet: '蓝鸟', actions: [{ text: '换入', rel: 'seq' }], note: '要点' }],
+          routeRelation: 'all',
+        },
+      ],
+    }),
+  )!;
+  const r = draftToSteps(draft, {
+    normalizeCtx: { catalogNames: ['怖哭菇', '蓝鸟'], teamNames: ['怖哭菇'], aliasMap: new Map() },
+    skillIndex: skills,
+    memberByName: new Map([
+      ['怖哭菇', { family_id: 501, form_id: 901 }],
+      ['蓝鸟', { family_id: 502 }],
+    ]),
+  });
+  const step = r.steps[0];
+  assert.deepEqual(step.actions, [
+    { type: 'skill', ref: 7160430 },
+    { type: 'skill', ref: 7001120, join: 'or' },
+    { type: 'switch_in' },
+  ]);
+  assert.equal(step.routeRelation, 'all');
+  assert.deepEqual(step.routes, [
+    {
+      label: '备用',
+      member: { family_id: 502 },
+      actions: [{ type: 'switch_in' }],
+      note: '要点',
+    },
+  ]);
+  assert.deepEqual(r.unresolvedMembers, []);
+});
+
+test('指认回刷 v3：并列做法 label/note/item 动作也替换（join 保留）', () => {
+  const pins = new Map([['布咕咕', '怖哭菇']]);
+  const steps = [
+    {
+      goal: 'x',
+      member: null,
+      actions: [],
+      routes: [
+        {
+          label: '布咕咕先上',
+          note: '布咕咕的收益',
+          actions: [
+            { type: 'item' as const, ref: '布咕咕的收益' },
+            { type: 'skill' as const, ref: 7160430, join: 'or' as const },
+          ],
+        },
+      ],
+      note: null,
+    },
+  ];
+  const out = applyPinsToSteps(steps, pins);
+  assert.equal(out[0].routes?.[0].label, '怖哭菇先上');
+  assert.equal(out[0].routes?.[0].note, '怖哭菇的收益');
+  assert.deepEqual(out[0].routes?.[0].actions?.[0], { type: 'item', ref: '怖哭菇的收益' });
+  assert.deepEqual(out[0].routes?.[0].actions?.[1], { type: 'skill', ref: 7160430, join: 'or' });
+});
+
+test('结构化描述 v3：动作关系（或者/并列）与步骤并列做法投影', () => {
+  const text = buildStructuredDescription({
+    teamMemberNames: ['怖哭菇', '蓝鸟'],
+    steps: [
+      {
+        goal: '铺场',
+        member: { family_id: 501 },
+        actions: [
+          { type: 'item', ref: '愿力强化' },
+          { type: 'skill', ref: 7160430 },
+          { type: 'skill', ref: 7001120, join: 'or' },
+          { type: 'switch_in' },
+        ],
+        routes: [
+          {
+            label: '蓝鸟先上',
+            member: { family_id: 502 },
+            actions: [{ type: 'skill', ref: 7001120 }],
+            note: '对面压能就换',
+          },
+          { label: '直接压能' },
+        ],
+        routeRelation: 'all',
+        note: '先铺场',
+      },
+    ],
+    memberNameOf: (m) =>
+      m?.family_id === 501 ? '怖哭菇' : m?.family_id === 502 ? '蓝鸟' : null,
+    actionLabelOf: (a) =>
+      a.type === 'switch_in'
+        ? '换入'
+        : a.type === 'skill'
+          ? a.ref === 7160430
+            ? '冬至'
+            : '超维投射'
+          : String(a.ref ?? ''),
+  });
+  assert.equal(
+    text,
+    [
+      '【阵容】怖哭菇、蓝鸟',
+      '',
+      '【打法】',
+      '1. 铺场（怖哭菇）：愿力强化 → （冬至 或 超维投射） → 换入',
+      '   要点：先铺场',
+      '   并列：蓝鸟先上；蓝鸟：超维投射；要点：对面压能就换',
+      '   并列：直接压能',
+    ].join('\n'),
   );
 });
