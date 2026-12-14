@@ -41,6 +41,9 @@ pub mod panel_display;
 pub mod placeholder_skills;
 // 技能类别表（脱离/迅捷）——由 tools/gen_skill_classes.py 从种子库生成，禁止手改。
 pub mod skill_classes_generated;
+/// 技能表合并单点（ADR-481 D1）：seed 优先 + game_conf / 143 supplement 补缺。
+/// `battle_replay_gate` 与 `boundary-common::replay_bundle::load_skill_specs` 共用，禁止各写一份。
+pub mod skill_table;
 /// 0x1316 逐槽随机位元数据（ADR-233）：`PetData.pet_type` 判随机、`param` 给属性。
 pub mod battle_init_slots;
 pub mod battle_result;

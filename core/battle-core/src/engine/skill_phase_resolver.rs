@@ -784,7 +784,21 @@ impl SkillPhaseResolver {
                 return wish;
             }
         }
-        pet.runtime_skills()[skill_index].clone()
+        // 越界索引（客户端/探针提交非法下标）**拒绝而非 panic**（与 runtime_skill_count
+        // 同纪律；2026-12-14 实证：覆写面短于 spec 面时索引错位直接打崩对局）——
+        // 兜底聚能（status、零耗），语义=未执行任何攻击技。
+        pet.runtime_skills()
+            .get(skill_index)
+            .cloned()
+            .unwrap_or_else(|| BattleSkillSpec {
+                id: "skill_gather_fallback".into(),
+                name: "聚能".into(),
+                r#type: "normal".into(),
+                category: "status".into(),
+                power: 0,
+                energy_cost: 0,
+                ..Default::default()
+            })
     }
 
     /// 技能索引空间上界（行动技能面条目数，含共鸣授予的愿力冲击）。

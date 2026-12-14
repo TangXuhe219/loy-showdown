@@ -511,6 +511,8 @@ fn main() {
     // 首发帧恒空——首版只读 carried ⇒ skill_missing 52/62 的根因）。池按 player 判侧、
     // 落位到**本帧该侧在场槽**（池只给出战精灵）；equipped 空回落全量池（不猜）。
     let mut skills_missing_in_table = 0u64;
+    // ADR-481 D4：表外 id 清单（进 supplement / 数据债分流用；只计数不够定因）。
+    let mut skills_missing_ids: std::collections::BTreeSet<u64> = Default::default();
     for frame in &frames {
         if frame.msg_type != TURN_MSG_TYPE {
             continue;
@@ -712,7 +714,10 @@ fn main() {
             for id in &seed.skill_ids {
                 match skill_specs.get(id) {
                     Some(sp) => gather_skill(sp.clone(), &mut skills),
-                    None => skills_missing_in_table += 1,
+                    None => {
+                        skills_missing_in_table += 1;
+                        skills_missing_ids.insert(*id);
+                    }
                 }
             }
             if skills.is_empty() {
@@ -816,6 +821,10 @@ fn main() {
 
     // 我方指令 + 施放序列（回合移位诊断）+ 能量终值（按回合窗）。
     let mut my_cmds: BTreeMap<i32, MyCommand> = BTreeMap::new();
+    // ADR-481 D2：0x1322 指令 caster 表（**双侧**）：(turn, skill_id) → [(player 侧, 原始实体 id)…]。
+    // 供 et=1 施放行 actor 缺席时按协议事实回填（歧义/无命中不回填，消费侧判）。
+    let mut declare_casters: BTreeMap<(i32, u64), Vec<(Option<usize>, u64)>> = BTreeMap::new();
+    let mut declare_debug: Vec<serde_json::Value> = Vec::new();
     let mut perf_casts: BTreeMap<i32, Vec<u64>> = BTreeMap::new();
     let mut energy_by_turn: BTreeMap<i32, Vec<(u8, u8, u64)>> = BTreeMap::new();
     // 协议效果账（2026-12-01 注入批）：簇 → 效果id → 层数，按时序维护；每个回合帧
@@ -953,6 +962,32 @@ fn main() {
                         stats.cmds_incomplete += 1;
                         continue;
                     }
+                    // 回合归属：指令在上一回合收束帧之后、本回合执行帧之前 ⇒ cur+1。
+                    let turn = cur.max(0) + 1;
+                    // ADR-481 D2：双侧 caster 入表（原样实体 id；侧/槽位在消费侧按
+                    // roster cluster 映射解析，查不到再落数值假设）。
+                    if declare_debug.len() < 24 {
+                        declare_debug.push(serde_json::json!({
+                            "turn": turn,
+                            "skill_id": a.skill_id,
+                            "caster": a.caster_pet_id,
+                            "special": a.special.clone(),
+                            "change_in": a.change_in_pet_id,
+                            "player": a.player_uin,
+                        }));
+                    }
+                    if let Some(sid) = a.skill_id {
+                        let side_from_player = match (my_player, a.player_uin) {
+                            (Some(mp), Some(u)) => Some(if u == mp { 0usize } else { 1usize }),
+                            _ => None,
+                        };
+                        if let Some(caster) = a.caster_pet_id {
+                            declare_casters
+                                .entry((turn, sid))
+                                .or_default()
+                                .push((side_from_player, caster));
+                        }
+                    }
                     match (my_player, a.player_uin) {
                         (Some(mp), Some(u)) if u == mp => {}
                         (Some(_), Some(_)) => {
@@ -964,8 +999,6 @@ fn main() {
                             continue;
                         }
                     }
-                    // 回合归属：指令在上一回合收束帧之后、本回合执行帧之前 ⇒ cur+1。
-                    let turn = cur.max(0) + 1;
                     if my_cmds.contains_key(&turn) {
                         stats.cmds_dup_turn += 1;
                     }
@@ -1062,6 +1095,13 @@ fn main() {
     let mut cur_turn: i32 = 0;
     let mut unhandled_switch = 0u64;
     let mut unknown_actor = 0u64;
+    // ADR-481 D2：经 0x1322 指令 caster 回填 actor 的行数（协议事实回填，非推断）。
+    let mut actor_recovered_from_cmd = 0u64;
+    // ADR-481 D5：观测到愿力冲击施放但引擎未授予 wish 槽（共鸣状态漂移）的行数。
+    let mut wish_not_granted = 0u64;
+    // ADR-481 定因诊断：actor 双缺被丢弃的行（turn, skill_id）。
+    let mut unknown_actor_rows: Vec<serde_json::Value> = Vec::new();
+    let mut mapped_rows: Vec<serde_json::Value> = Vec::new();
     for frame in &frames {
         let payload = frame.proto.as_slice();
         match frame.msg_type {
@@ -1105,15 +1145,81 @@ fn main() {
                                 },
                             },
                         };
+                        // ADR-481 D2：actor 缺席/槽位未知时用 0x1322 指令流同回合同
+                        // skill_id 的记录回填（协议事实：侧=player_uin、槽=实体 id 映射；
+                        // 同技能多记录=歧义不回填；禁止按「技能在谁的面上」推断 actor）。
+                        // 匹配窗含 cur/cur+1 两个回合假设（移位未决，见 D5 开放项）。
+                        let declared: Option<(usize, u8)> = [cur_turn.max(1), cur_turn.max(1) + 1]
+                            .iter()
+                            .find_map(|t| {
+                                let v = declare_casters.get(&(*t, skill_id))?;
+                                let uniq: std::collections::BTreeSet<_> =
+                                    v.iter().copied().collect();
+                                if uniq.len() != 1 {
+                                    return None;
+                                }
+                                let (pside, caster) = *uniq.iter().next().unwrap();
+                                let mapped = clusters.get(&caster).copied().or_else(|| match caster {
+                                    x @ 1..=6 => Some((0usize, (x - 1) as u8)),
+                                    x @ 401..=406 => Some((1usize, (x - 401) as u8)),
+                                    _ => None,
+                                });
+                                let side = pside.or_else(|| mapped.map(|(s, _)| s))?;
+                                let slot = mapped.map(|(_, s)| s).unwrap_or(u8::MAX);
+                                Some((side, slot))
+                            });
                         match side {
                             Some((side, slot)) => {
-                                let actor_slot = (slot != u8::MAX).then_some(slot);
+                                if mapped_rows.len() < 24 {
+                                    mapped_rows.push(serde_json::json!({
+                                        "turn": cur_turn.max(1),
+                                        "skill_id": skill_id,
+                                        "side": side,
+                                        "slot": (slot != u8::MAX).then_some(slot),
+                                    }));
+                                }
+                                let mut actor_slot = (slot != u8::MAX).then_some(slot);
+                                if actor_slot.is_none() {
+                                    if let Some((d_side, d_slot)) = declared {
+                                        if d_side == side && d_slot != u8::MAX {
+                                            actor_slot = Some(d_slot);
+                                            actor_recovered_from_cmd += 1;
+                                        }
+                                    }
+                                }
                                 actions_by_turn
                                     .entry(cur_turn.max(1))
                                     .or_default()[side]
                                     .push((side, Observed::Cast { skill_id, actor_slot }));
                             }
-                            None => unknown_actor += 1,
+                            None => {
+                                // D2b：槽位不可解析（供给/召唤额外簇 caster=7/9 等）时，
+                                // declared 仍可能以 player 侧 + 槽位未知的形式命中——
+                                // 槽位沿用「actor_slot None ⇒ 当前宠」既有约定（与
+                                // actor_side 兜底同形，不算猜槽）。
+                                match declared {
+                                    Some((side, slot)) => {
+                                        actor_recovered_from_cmd += 1;
+                                        let actor_slot = (slot != u8::MAX).then_some(slot);
+                                        actions_by_turn
+                                            .entry(cur_turn.max(1))
+                                            .or_default()[side]
+                                            .push((
+                                                side,
+                                                Observed::Cast { skill_id, actor_slot },
+                                            ));
+                                    }
+                                    None => {
+                                        unknown_actor += 1;
+                                        if unknown_actor_rows.len() < 24 {
+                                            unknown_actor_rows.push(serde_json::json!({
+                                                "turn": cur_turn.max(1),
+                                                "skill_id": skill_id,
+                                            }));
+                                        }
+                                    }
+                                }
+                            }
                         }
                     } else if ev.event_type == 13 {
                         let Some(change) = &ev.change else { continue };
@@ -1180,6 +1286,7 @@ fn main() {
     let mut miss_examples: Vec<String> = Vec::new();
     let mut skill_face_learned: u64 = 0;
     let mut miss_out_of_table: u64 = 0;
+    let mut miss_out_of_table_ids: std::collections::BTreeSet<u64> = Default::default();
     let mut miss_no_pet: u64 = 0;
     let mut miss_after_learn: u64 = 0;
     let mut miss_in_face_unmapped: u64 = 0;
@@ -1238,7 +1345,7 @@ fn main() {
         None
     };
 
-    let observed_to_action = |state: &BattleState, side: usize, obs: &Observed,
+    let mut observed_to_action = |state: &BattleState, side: usize, obs: &Observed,
                               miss_examples: &mut Vec<String>, turn: i32| -> Option<BattleAction> {
         match obs {
             Observed::Cast { skill_id, .. } => {
@@ -1253,14 +1360,36 @@ fn main() {
                     return None;
                 };
                 let name = sp.name.clone();
-                match pet.spec.skills.iter().position(|s| s.name == name) {
+                // ADR-481 D5：索引空间 = 引擎行动技能面 `runtime_skills_for_side`
+                // （携带面/覆写面 + 授予 + 愿力冲击虚拟末位）——与 resolve_skill_at /
+                // LegalActionGenerator 同空间。此前按 `spec.skills` 定位：覆写面
+                // （过山车/隐藏条款覆写）短于 spec 面时索引错位、执行期越界 panic。
+                let face = battle_core::engine::runtime_skills_for_side(state, side);
+                // 愿力冲击 = 共鸣授予的虚拟末位技能（构造原语 willpower_strike，名字
+                // 「愿力冲击」），不入携带面：授予时映射 wish 槽；未授予时不 learn 进面
+                // （learn 会污染索引空间），交兜底并计数。
+                let wish_name = "愿力冲击";
+                if name == wish_name {
+                    return match battle_core::engine::resonance_wish_strike_index(state, side) {
+                        Some(i) => Some(BattleAction::UseSkill {
+                            skill_index: i,
+                            use_resonance: false,
+                            skill_choice: None,
+                        }),
+                        None => {
+                            wish_not_granted += 1;
+                            None
+                        }
+                    };
+                }
+                match face.iter().position(|s| s.name == name) {
                     Some(i) => Some(BattleAction::UseSkill { skill_index: i, use_resonance: false, skill_choice: None }),
                     None => {
                         if miss_examples.len() < 3 {
                             miss_examples.push(format!(
-                                "T{turn} side{side} cur{cur} 技能[{}]不在携带面[{}]",
+                                "T{turn} side{side} cur{cur} 技能[{}]不在行动面[{}]",
                                 name,
-                                pet.spec.skills.iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join(",")
+                                face.iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join(",")
                             ));
                         }
                         None
@@ -1656,16 +1785,33 @@ fn main() {
                 // 不是猜——观测施放是技能面的真源（与敌方技能面「观测学习」同口径）。
                 if let Observed::Cast { skill_id, actor_slot: aslot } = o {
                     match resolve_cast_spec(*skill_id) {
-                        None => miss_out_of_table += 1,
+                        None => {
+                            miss_out_of_table += 1;
+                            miss_out_of_table_ids.insert(*skill_id);
+                        }
                         Some(sp) => {
+                            // 愿力冲击 = 共鸣授予的虚拟末位技能（ADR-481 D5），不 learn 进面。
+                            if sp.name == "愿力冲击" {
+                                continue;
+                            }
                             let slot = aslot.map(|v| v as usize).unwrap_or(state.sides[side].current_idx);
                             let learned_here = match state.sides[side].pets.get_mut(slot) {
-                                Some(pet) if !pet.spec.skills.iter().any(|s| s.name == sp.name) => {
-                                    pet.spec.skills.push(sp.clone());
-                                    skill_face_learned += 1;
-                                    true
+                                Some(pet) => {
+                                    // 观测施放是技能面真源 ⇒ 补进**现行行动面**：
+                                    // 覆写面（carried_skills_override，过山车/隐藏条款）优先，
+                                    // 否则 spec 面（ADR-481 D5 索引空间一致性）。
+                                    let face = pet
+                                        .carried_skills_override
+                                        .as_mut()
+                                        .unwrap_or(&mut pet.spec.skills);
+                                    if !face.iter().any(|s| s.name == sp.name) {
+                                        face.push(sp.clone());
+                                        skill_face_learned += 1;
+                                        true
+                                    } else {
+                                        false
+                                    }
                                 }
-                                Some(_) => false,
                                 None => {
                                     miss_no_pet += 1;
                                     false
@@ -1917,6 +2063,8 @@ fn main() {
             "fallback_actions": fallback_actions,
             "skill_missing_on_pet": skill_missing,
         "skill_face_learned": skill_face_learned,
+        "wish_not_granted": wish_not_granted,
+        "actor_recovered_from_cmd": actor_recovered_from_cmd,
         "miss_out_of_table": miss_out_of_table,
         "miss_no_pet": miss_no_pet,
         "miss_after_learn": miss_after_learn,
@@ -1961,6 +2109,21 @@ fn main() {
                 seeds[1].iter().map(|s| s.skill_ids.len()).collect::<Vec<_>>(),
             ],
             "miss_examples": miss_examples,
+            // ADR-481 D4/D5 定因诊断：表外 id 清单（进 supplement / 数据债分流）、
+            // 逐回合观测行分布（空回合-侧 = 兜底主类定位）、actor 双缺行（0x1322
+            // 回填为何不命中的证据）。
+            "skills_missing_in_table_ids": skills_missing_ids,
+            "miss_out_of_table_ids": miss_out_of_table_ids,
+            "obs_rows_by_turn": actions_by_turn
+                .iter()
+                .map(|(t, a)| {
+                    serde_json::json!({"turn": t, "my": a[0].len(), "enemy": a[1].len()})
+                })
+                .collect::<Vec<_>>(),
+            "unknown_actor_rows": unknown_actor_rows,
+            "mapped_rows": mapped_rows,
+            "declare_keys": declare_casters.len(),
+            "declare_rows": declare_debug,
         },
     });
     println!("{}", serde_json::to_string_pretty(&out).unwrap_or_default());
