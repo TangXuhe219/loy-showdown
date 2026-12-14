@@ -5,7 +5,8 @@
 //!   归类为 11 个能力域（压缩注入形态），AI 据此理解「规则语法」——机制分析时对应真实
 //!   引擎能力而非自由发挥。
 //! - **流程事实**：回合阶段序列（1.5~1.9 / 2.1~2.6，`battle_engine.rs` 头注与 resolver 链）、
-//!   行动顺序规则（priority → speed → 同速伪随机，CORR-BATTLE-001）、回合末结算顺序
+//!   行动顺序规则（priority → speed → 同速真实随机〔对局级 rng_seed〕，CORR-BATTLE-001
+//!   + 016 修订）、回合动作互斥与迅捷例外、共鸣魔法限次、回合末结算顺序
 //!   （先手方→后手方：回合末特性 → 状态 tick → 天气 tick → 眩晕清除）、状态 / 天气语义。
 //! - **属性克制表**（ADR-076 P1）：18 攻击属性 × 全关系静态文本（攻击视角）；
 //!   与 `damage_core::type_chart::full_type_chart()` 的**对拍锁定测试**防漂移——
@@ -46,7 +47,7 @@ pub struct FlowFact {
 pub struct RuleFacts {
     /// 效果词汇域（锁定 11 域）。
     pub vocabulary: Vec<EffectVocabDomain>,
-    /// 流程事实（锁定 9 条）。
+    /// 流程事实（锁定 11 条）。
     pub flow: Vec<FlowFact>,
     /// 状态类型（引擎 `StatusType` 全变体 + 语义）。
     pub statuses: Vec<&'static str>,
@@ -55,7 +56,7 @@ pub struct RuleFacts {
     /// 属性克制表（ADR-076 P1；锁定 18 行 = `ElementType` 全属性，攻击视角；
     /// 对拍锁定测试与 `full_type_chart()` 逐条一致）。
     pub type_chart: Vec<&'static str>,
-    /// 机制细则（ADR-076 P1；锁定 6 条：伤害公式 / 克制合成 / 攻防等级系数 /
+    /// 机制细则（ADR-076 P1；锁定 7 条：伤害公式 / 属性公式 / 克制合成 / 攻防等级系数 /
     /// 能量机制 / 技能耗能 / 冷却事实——逐条对照引擎实现转述）。
     pub mechanics: Vec<FlowFact>,
 }
@@ -108,7 +109,8 @@ pub static EFFECT_VOCABULARY: &[EffectVocabDomain] = &[
     },
 ];
 
-/// 流程事实（9 条；源自 `battle_engine.rs` 阶段链 / `turn_end_phase_resolver.rs` / `sort_by_speed`）。
+/// 流程事实（11 条；源自 `battle_engine.rs` 阶段链 / `turn_end_phase_resolver.rs` /
+/// `sort_by_speed` / `skill_phase_resolver.rs` 迅捷判断 / `resonance_phase_resolver.rs`）。
 pub static FLOW_FACTS: &[FlowFact] = &[
     FlowFact {
         topic: "回合骨架",
@@ -116,7 +118,7 @@ pub static FLOW_FACTS: &[FlowFact] = &[
     },
     FlowFact {
         topic: "行动顺序",
-        fact: "技能阶段按技能 priority（先手度）优先、再按速度排序；同速时以「回合号+实例ID」伪随机决定先后（官方 2026-09 公告第 4 条，同速随机而非固定先手）",
+        fact: "技能阶段按技能 priority（先手度）优先、再按速度排序；同速时真实随机决定先后（对局级 rng_seed 播种、实战不可预测；官方 2026-09 公告第 4 条 + CORR-BATTLE-016 修订；旧「回合号+实例ID」伪随机为可推算错误实现已废弃）",
     },
     FlowFact {
         topic: "回合末结算顺序",
@@ -145,6 +147,14 @@ pub static FLOW_FACTS: &[FlowFact] = &[
     FlowFact {
         topic: "生命格胜负",
         fact: "一方 4 点生命格全部扣至 0 判负；阵亡触发公共流程（faint_handler）：阵亡换人不触发 onSwitchOut，强制换人触发并携带完整入场字段",
+    },
+    FlowFact {
+        topic: "回合动作互斥与迅捷",
+        fact: "每方每回合单动作：换人与常规技能二选一（共鸣可附着于二者或独立 ResonanceOnly）；唯一例外=主动换入当回合新上场精灵的迅捷技自动释放（需迅捷技能能量足够，每次入场至多一次；首发与阵亡补位不享有）",
+    },
+    FlowFact {
+        topic: "共鸣魔法限次",
+        fact: "共鸣魔法每场限次：进化之力 1 次（首领化，算作上场触发入场）/ 光合治愈 1 次（即时回 15% 上限血 + 3 回合每回合末各 15%，换下即失效）/ 愿力强化 2 次、冷却 3 回合（首技能替换为愿力冲击）——次数/冷却以 resonance_max_uses / resonance_cooldown_rounds 为唯一数值源",
     },
 ];
 
@@ -430,14 +440,35 @@ mod tests {
     fn rule_facts_counts_are_locked() {
         let facts = rule_facts();
         assert_eq!(facts.vocabulary.len(), 11, "效果词汇域数变化 → 同步 EFFECT_VOCABULARY 与 EffectContext");
-        assert_eq!(facts.flow.len(), 9, "流程事实条数变化 → 同步 FLOW_FACTS 与阶段链");
+        assert_eq!(facts.flow.len(), 11, "流程事实条数变化 → 同步 FLOW_FACTS 与阶段链");
         assert_eq!(facts.statuses.len(), 6, "StatusType 变体数变化 → 同步 STATUS_TYPES");
         assert_eq!(facts.weathers.len(), 4, "Weather 有效变体数变化 → 同步 WEATHERS");
         assert_eq!(facts.type_chart.len(), 18, "属性数变化 → 同步 TYPE_CHART_FACTS 与 ElementType");
         assert_eq!(facts.mechanics.len(), 7, "机制细则条数变化 → 同步 MECHANICS");
         assert_eq!(facts.vocabulary[0].domain, "增益操控");
-        assert!(facts.flow[1].fact.contains("伪随机"), "同速规则口径（CORR-BATTLE-001）必须保留");
+        assert!(facts.flow[1].fact.contains("真实随机") && facts.flow[1].fact.contains("rng_seed"),
+            "同速规则口径（CORR-BATTLE-016 修订：真实随机 rng_seed）必须保留");
+        assert!(!facts.flow[1].fact.contains("伪随机决定先后"),
+            "旧「回合号+实例ID」伪随机口径已废弃（CORR-BATTLE-016），禁止复辟");
         assert!(facts.mechanics[6].fact.contains("DBT-ENGINE-001"), "冷却叠加公式未定事实（CORR-BATTLE-002）必须保留（索引随 2026-10-25 属性公式条插入后移）");
+    }
+
+    /// 共鸣限次事实与引擎数值表对拍（L1-018 单源防漂移）：FLOW_FACTS 散文里的次数/冷却
+    /// 必须与 `resonance_max_uses` / `resonance_cooldown_rounds` 一致。
+    #[test]
+    fn flow_facts_resonance_limits_match_engine() {
+        use crate::engine::resonance_phase_resolver::resonance_cooldown_rounds;
+        use crate::engine::resonance_max_uses;
+        assert_eq!(resonance_max_uses(Some("willpower_enhance")), 2);
+        assert_eq!(resonance_max_uses(Some("愿力强化")), 2);
+        assert_eq!(resonance_max_uses(Some("evolution_power")), 1);
+        assert_eq!(resonance_max_uses(Some("photosynthesis_heal")), 1);
+        assert_eq!(resonance_cooldown_rounds("willpower_enhance"), 3);
+        assert_eq!(resonance_cooldown_rounds("进化之力"), 0);
+        let f = &FLOW_FACTS[10];
+        assert_eq!(f.topic, "共鸣魔法限次");
+        assert!(f.fact.contains("愿力强化 2 次、冷却 3 回合"), "散文数值须与引擎表一致：{}", f.fact);
+        assert!(f.fact.contains("光合治愈 1 次") && f.fact.contains("进化之力 1 次"));
     }
 
     /// 克制表对拍锁定（ADR-076 P1）：从 `full_type_chart()` 逐条重构期望行，

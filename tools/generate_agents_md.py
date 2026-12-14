@@ -187,8 +187,21 @@ def build_agents_md(rules_dir: Path, generated_on: str | None = None) -> str:
             raise FileNotFoundError(f"规则源文件缺失: {path}")
         frontmatter, body = _split_frontmatter(path.read_text(encoding="utf-8"))
         desc = _skill_description(frontmatter, body, fallback)
-        desc = desc.replace("\n", " ").replace("|", "\\|")
-        index.append(f"| {label} | {desc} | `.agents/skills/{skill_name}/SKILL.md` | `{skill_name}` |\n")
+        # 索引列只留「何时用」的触发句；指针尾（规则卡/完整记录路径）在技能正文里
+        # 不重复（AGENTS.md 体积预算，2026-12-14 ADR-480 瘦身）。
+        desc_index = re.split(r"；(?:规则卡注册表|完整记录)", desc)[0]
+        desc_index = desc_index.replace("，必须先遵循本规则", "").replace("，必须先遵循本协议", "")
+        # 首句是「XX域（…）用户口径固化。」类身份句时砍掉（标签列已有名字），只留触发句；
+        # 以「当/在」开头的描述本身就是触发句，保留。
+        first_sentence = re.match(r"^[^。]*。", desc_index)
+        if first_sentence and not desc_index.startswith(("当", "在")):
+            rest = desc_index[first_sentence.end():]
+            if rest.strip():
+                desc_index = rest
+        if desc_index != desc:
+            desc_index += "…"
+        desc_index = desc_index.replace("\n", " ").replace("|", "\\|")
+        index.append(f"| {label} | {desc_index} | `.agents/skills/{skill_name}/SKILL.md` | `{skill_name}` |\n")
     parts.append("".join(index))
     return "\n".join(parts)
 
