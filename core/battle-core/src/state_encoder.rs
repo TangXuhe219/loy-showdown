@@ -2265,6 +2265,7 @@ mod tests {
             status_effects: vec![],
             fainted: false,
             fainted_turn: None,
+            death_round: None,
             faint_accounted: false,
             is_leader_transformed: false,
             is_evolution_transformed: false,

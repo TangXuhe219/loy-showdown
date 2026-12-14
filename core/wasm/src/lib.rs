@@ -5640,6 +5640,21 @@ fn apply_protocol_truth_in(sess: &mut battle_session::SessionState, v: &serde_js
     let my_idx = v.get("myIndex").and_then(|x| x.as_u64()).unwrap_or(0) as usize;
     let my_idx = my_idx.min(1);
     let mut applied = 0usize;
+    // issue #187 后续（`death_round` 感知恢复，2026-12-14 用户拍板 C 批）：
+    // - `structural=true` = 收束驱动 step 后的让路回灌：**不写 hp / hpMax / energy**
+    //   （保引擎刚结算的值，避免被滞后一拍的协议真值覆写 ⇒ 指纹 A→B→A）；
+    //   结构层字段（fainted / 等级 / 名称 / 出战位 / effects…）照常应用。
+    // - 例外（F-136 假杀保护）：若行说活着（fainted=false）而引擎记着死（fainted=true），
+    //   仅当 `death_round <= 载荷 turn`（死亡落在真值覆盖窗口内 ⇒ 引擎假杀；含同拍死亡
+    //   `death_round == 载荷 turn`——F-136 假杀恢复必需等值拍放行）时用该行 hp/hpMax
+    //   恢复并解除阵亡；死亡回合晚于窗口（`death_round > 载荷 turn` = 引擎超推/载荷滞后）
+    //   保持死亡。
+    let structural = v.get("structural").and_then(|x| x.as_bool()).unwrap_or(false);
+    let payload_turn = v
+        .get("turn")
+        .and_then(|x| x.as_i64())
+        .filter(|&t| t > 0)
+        .map(|t| t as i32);
     // ADR-429 批3：**回合合成键**——`turn`（引擎语义 =「正在决策的回合」= 已收束 + 1；
     // 与 ffi 载荷同契约，只进不退）。TS 侧回合机（roundNo 收束计数）喂入后，
     // wasm 会话 turn 与协议收束点对齐（对齐 Android 真值合成基座）。
@@ -5649,6 +5664,9 @@ fn apply_protocol_truth_in(sess: &mut battle_session::SessionState, v: &serde_js
             sess.state.turn = t;
         }
     }
+    // 协议真值判死时的 death_round：优先载荷回合号（真值覆盖窗口口径）；载荷未带回合
+    // 键时退回会话当前回合号（旧载荷兼容）。
+    let death_round_on_faint = payload_turn.unwrap_or(sess.state.turn);
     // ADR-429 批3：**天气合成键**——`weather: {key, expireRound}`（账本 weather 块原样；
     // 未建模键单点拒写，不猜）。此前 wasm 天气只有人工校准通道（battle_override_state）。
     if let Some(w) = v.get("weather").and_then(|x| x.as_object()) {
@@ -5903,7 +5921,12 @@ fn apply_protocol_truth_in(sess: &mut battle_session::SessionState, v: &serde_js
             // 本侧保留**自己的调用顺序**（hp → 阵亡 → 能量/等级），与 ffi 的
             // 「阵亡 → hp」不同 ⇒ 「阵亡转换行同时带 hp>0」时 current_hp 归属不同，
             // 已登记为差异 D3（ADR-329 §1c 差异表），本批不改行为。
-            battle_core::protocol_apply::write_pet_hp(pet, &truth_row);
+            //
+            // issue #187 后续：structural 回灌不写 hp/hpMax（保引擎 step 刚结算值）；
+            // 死亡/复活转换仍走下方结构层分支（假杀恢复在 revive 分支按 death_round 判定）。
+            if !structural {
+                battle_core::protocol_apply::write_pet_hp(pet, &truth_row);
+            }
             if let Some(f) = row.get("fainted").and_then(|x| x.as_bool()) {
                 // 2026-10-18：协议阵亡计数（每行一次；命格回正基准）。
                 if f {
@@ -5931,11 +5954,29 @@ fn apply_protocol_truth_in(sess: &mut battle_session::SessionState, v: &serde_js
                         pet.fainted = true;
                         pet.current_hp = 0;
                         pet.faint_accounted = true;
+                        pet.death_round = Some(death_round_on_faint);
                         just_fainted_this_payload = true;
                         just_fainted_sides[side_idx] = true;
+                    } else if structural {
+                        // 复活方向（行说活着、引擎记着死）：structural 下只恢复**假杀**——
+                        // death_round <= 载荷 turn（死亡落在真值覆盖窗口内，含同拍死亡 =
+                        // F-136 假杀必需等值拍）；死亡回合晚于窗口（death_round > 载荷 turn，
+                        // 引擎超推/载荷滞后）或死亡回合未知 ⇒ 保持死亡。
+                        // 恢复需要真值行提供 hp>0（行无 hp 观测 ⇒ 无处可恢复，同样保持死亡）。
+                        let death_covered = payload_turn
+                            .zip(pet.death_round)
+                            .is_some_and(|(turn, death)| death <= turn);
+                        let has_hp = truth_row.hp.is_some_and(|hp| hp > 0);
+                        if death_covered && has_hp {
+                            battle_core::protocol_apply::write_pet_hp(pet, &truth_row);
+                            pet.fainted = false;
+                            pet.faint_accounted = false;
+                            pet.death_round = None;
+                        }
                     } else {
                         pet.fainted = false;
                         pet.faint_accounted = false;
+                        pet.death_round = None;
                     }
                 }
             }
@@ -5946,7 +5987,15 @@ fn apply_protocol_truth_in(sess: &mut battle_session::SessionState, v: &serde_js
             // ADR-329 1c：能量 / 等级写入单点 = `write_pet_energy_level`（与 ffi 同一份）；
             // ADR-338 的 `level_truth`（0x131a state.f91 当前有效等级，压过引擎规则通道）
             // 也在其中，回执只报「值是否变化」，计数留在本侧。
-            let scalars = battle_core::protocol_apply::write_pet_energy_level(pet, &truth_row);
+            // issue #187 后续：structural 只跳过 energy（保引擎 step 刚结算值），等级真值
+            // 仍属结构层照写。
+            let scalars = if structural {
+                let mut level_only = truth_row.clone();
+                level_only.energy = None;
+                battle_core::protocol_apply::write_pet_energy_level(pet, &level_only)
+            } else {
+                battle_core::protocol_apply::write_pet_energy_level(pet, &truth_row)
+            };
             if scalars.level_truth_changed {
                 level_truth_set += 1;
             }
@@ -7876,6 +7925,7 @@ fn battle_override_state_in(sess: &mut battle_session::SessionState, v: &serde_j
         }
     }
     if let Some(pets) = v.get("pets").and_then(|x| x.as_array()) {
+        let override_turn = st.turn;
         for p in pets {
             let side_idx = p.get("side").and_then(|x| x.as_u64()).unwrap_or(0) as usize;
             let idx = p.get("index").and_then(|x| x.as_u64()).unwrap_or(0) as usize;
@@ -7885,6 +7935,11 @@ fn battle_override_state_in(sess: &mut battle_session::SessionState, v: &serde_j
                 pet.current_hp = (hp.max(0) as i32).min(pet.max_hp);
                 if pet.current_hp == 0 {
                     pet.fainted = true;
+                    // 与引擎 note_death_rounds 同口径：已有死亡回合不覆盖（防人工通道把
+                    // 死亡回合推后延迟假杀恢复）。
+                    if pet.death_round.is_none() {
+                        pet.death_round = Some(override_turn);
+                    }
                 }
             }
             if let Some(en) = p.get("energy").and_then(|x| x.as_i64()) {
@@ -10008,6 +10063,194 @@ mod tests {
         battle_apply_protocol_truth(r#"{"weather":{"key":"none"}}"#).expect("清天气");
         assert_eq!(read_weather().as_deref(), Some("None"));
 
+        let _ = battle_session::end();
+    }
+
+    /// issue #187 后续（structural 回灌 + death_round 感知恢复）：
+    /// structural 载荷不写 hp/hpMax/energy（保引擎 step 刚结算值），结构层照写。
+    #[test]
+    fn protocol_truth_structural_skips_hp_hp_max_energy() {
+        let _guard = test_session_lock();
+        let _ = battle_session::end();
+        battle_session::start(&handle_snap(300), "Free", None).expect("开局成功");
+        battle_apply_protocol_truth(
+            r#"{"turn":2,"myIndex":0,"sides":{"my":[{"name":"迪莫A","hp":177,"hpMax":350,"energy":4,"fainted":false}],"enemy":[]}}"#,
+        )
+        .expect("全量注入");
+        let snap = || -> serde_json::Value {
+            serde_json::from_str(&battle_current_snapshot().expect("快照存在")).expect("快照 JSON")
+        };
+        let before = snap();
+        assert!(
+            !before.to_string().contains("death_round"),
+            "death_round 属内部字段（serde skip），不得进入快照契约: {before}"
+        );
+        assert_eq!(before["sides"][0]["pets"][0]["hp"].as_i64(), Some(177));
+        assert_eq!(before["sides"][0]["pets"][0]["max_hp"].as_i64(), Some(350));
+        assert_eq!(before["sides"][0]["pets"][0]["energy"].as_i64(), Some(4));
+
+        // structural 注入带不同 hp/hpMax/energy（滞后真值）⇒ 跳过写入。
+        let out = battle_apply_protocol_truth(
+            r#"{"turn":2,"structural":true,"myIndex":0,"sides":{"my":[{"name":"迪莫A","hp":50,"hpMax":200,"energy":0,"fainted":false}],"enemy":[]}}"#,
+        )
+        .expect("structural 注入");
+        assert!(out.contains("\"applied\":1"), "structural 行仍应用: {out}");
+        let after = snap();
+        assert_eq!(after["sides"][0]["pets"][0]["hp"].as_i64(), Some(177), "structural 不得写 hp");
+        assert_eq!(
+            after["sides"][0]["pets"][0]["max_hp"].as_i64(),
+            Some(350),
+            "structural 不得写 hpMax"
+        );
+        assert_eq!(after["sides"][0]["pets"][0]["energy"].as_i64(), Some(4), "structural 不得写 energy");
+        let _ = battle_session::end();
+    }
+
+    /// issue #187 后续：structural 行说活着而引擎记着死，且 death_round <= 载荷 turn
+    /// （死亡落在真值覆盖窗口内 = 假杀，F-136 场景）⇒ 用该行 hp 恢复并解除阵亡。
+    #[test]
+    fn protocol_truth_structural_restores_fake_kill_by_death_round() {
+        let _guard = test_session_lock();
+        let _ = battle_session::end();
+        battle_session::start(&handle_snap(300), "Free", None).expect("开局成功");
+        let snap = || -> serde_json::Value {
+            serde_json::from_str(&battle_current_snapshot().expect("快照存在")).expect("快照 JSON")
+        };
+        // 真值判死（turn=3）⇒ 引擎记 death_round=3。
+        battle_apply_protocol_truth(
+            r#"{"turn":3,"myIndex":0,"sides":{"my":[{"name":"迪莫A","hp":0,"fainted":true}],"enemy":[]}}"#,
+        )
+        .expect("全量注入判死");
+        let dead = snap();
+        assert_eq!(dead["sides"][0]["pets"][0]["fainted"].as_bool(), Some(true));
+        assert_eq!(dead["sides"][0]["pets"][0]["hp"].as_i64(), Some(0));
+
+        // structural 行说活着 + turn=3（覆盖 death_round=3）⇒ 假杀恢复。
+        battle_apply_protocol_truth(
+            r#"{"turn":3,"structural":true,"myIndex":0,"sides":{"my":[{"name":"迪莫A","hp":171,"hpMax":300,"fainted":false}],"enemy":[]}}"#,
+        )
+        .expect("structural 恢复注入");
+        let revived = snap();
+        assert_eq!(
+            revived["sides"][0]["pets"][0]["fainted"].as_bool(),
+            Some(false),
+            "死亡窗口内假杀应解除阵亡"
+        );
+        assert_eq!(revived["sides"][0]["pets"][0]["hp"].as_i64(), Some(171), "恢复该行 hp");
+        let _ = battle_session::end();
+    }
+
+    /// issue #187 后续复核补测：structural 假杀恢复的门控边界——
+    /// 无 hp / hp=0 / 无载荷 turn / death_round 未知 ⇒ 均保持死亡；补回死亡回合后等值拍可恢复。
+    #[test]
+    fn protocol_truth_structural_revive_gates_edges() {
+        let _guard = test_session_lock();
+        let _ = battle_session::end();
+        battle_session::start(&handle_snap(300), "Free", None).expect("开局成功");
+        let snap = || -> serde_json::Value {
+            serde_json::from_str(&battle_current_snapshot().expect("快照存在")).expect("快照 JSON")
+        };
+        // 判死于 turn=3 ⇒ death_round=3。
+        battle_apply_protocol_truth(
+            r#"{"turn":3,"myIndex":0,"sides":{"my":[{"name":"迪莫A","hp":0,"fainted":true}],"enemy":[]}}"#,
+        )
+        .expect("全量注入判死");
+
+        // ① 行无 hp 键 ⇒ 无处恢复，保持死亡。
+        battle_apply_protocol_truth(
+            r#"{"turn":3,"structural":true,"myIndex":0,"sides":{"my":[{"name":"迪莫A","fainted":false}],"enemy":[]}}"#,
+        )
+        .expect("无 hp 注入");
+        assert_eq!(snap()["sides"][0]["pets"][0]["fainted"].as_bool(), Some(true));
+        assert_eq!(snap()["sides"][0]["pets"][0]["hp"].as_i64(), Some(0));
+
+        // ② hp=0 ⇒ 不满足 hp>0，保持死亡。
+        battle_apply_protocol_truth(
+            r#"{"turn":3,"structural":true,"myIndex":0,"sides":{"my":[{"name":"迪莫A","hp":0,"fainted":false}],"enemy":[]}}"#,
+        )
+        .expect("hp=0 注入");
+        assert_eq!(snap()["sides"][0]["pets"][0]["fainted"].as_bool(), Some(true));
+
+        // ③ 载荷无 turn ⇒ 无法判定覆盖窗口，保持死亡。
+        battle_apply_protocol_truth(
+            r#"{"structural":true,"myIndex":0,"sides":{"my":[{"name":"迪莫A","hp":171,"fainted":false}],"enemy":[]}}"#,
+        )
+        .expect("无 turn 注入");
+        assert_eq!(snap()["sides"][0]["pets"][0]["fainted"].as_bool(), Some(true));
+        assert_eq!(snap()["sides"][0]["pets"][0]["hp"].as_i64(), Some(0));
+
+        // ④ death_round 未知（外部直接置死）⇒ 保守保持死亡，不靠未知数据复活。
+        {
+            let mut guard = battle_session::session_lock();
+            let sess = guard.as_mut().expect("会话存在");
+            let pet = &mut sess.state.sides[0].pets[0];
+            pet.fainted = true;
+            pet.current_hp = 0;
+            pet.death_round = None;
+        }
+        battle_apply_protocol_truth(
+            r#"{"turn":10,"structural":true,"myIndex":0,"sides":{"my":[{"name":"迪莫A","hp":171,"fainted":false}],"enemy":[]}}"#,
+        )
+        .expect("death_round=None 注入");
+        assert_eq!(snap()["sides"][0]["pets"][0]["fainted"].as_bool(), Some(true));
+
+        // ⑤ 对照：补回 death_round=3 后同拍 turn=3 可恢复（F-136 假杀等值拍）。
+        {
+            let mut guard = battle_session::session_lock();
+            let sess = guard.as_mut().expect("会话存在");
+            sess.state.sides[0].pets[0].death_round = Some(3);
+            sess.state.turn = 3;
+        }
+        battle_apply_protocol_truth(
+            r#"{"turn":3,"structural":true,"myIndex":0,"sides":{"my":[{"name":"迪莫A","hp":171,"fainted":false}],"enemy":[]}}"#,
+        )
+        .expect("等值拍注入");
+        let revived = snap();
+        assert_eq!(revived["sides"][0]["pets"][0]["fainted"].as_bool(), Some(false));
+        assert_eq!(revived["sides"][0]["pets"][0]["hp"].as_i64(), Some(171));
+        let _ = battle_session::end();
+    }
+
+    /// issue #187 后续：death_round > 载荷 turn（死亡回合晚于真值覆盖窗口＝引擎超推/
+    /// 载荷滞后）⇒ structural 保持死亡；非 structural 全量注入维持旧复活语义（回落兼容）。
+    #[test]
+    fn protocol_truth_structural_keeps_death_when_truth_lags() {
+        let _guard = test_session_lock();
+        let _ = battle_session::end();
+        battle_session::start(&handle_snap(300), "Free", None).expect("开局成功");
+        let snap = || -> serde_json::Value {
+            serde_json::from_str(&battle_current_snapshot().expect("快照存在")).expect("快照 JSON")
+        };
+        // 判死于 turn=5 ⇒ death_round=5。
+        battle_apply_protocol_truth(
+            r#"{"turn":5,"myIndex":0,"sides":{"my":[{"name":"迪莫A","hp":0,"fainted":true}],"enemy":[]}}"#,
+        )
+        .expect("全量注入判死");
+        // structural 行说活着但载荷 turn=4（滞后本回合、未覆盖死亡回合）⇒ 保持死亡。
+        battle_apply_protocol_truth(
+            r#"{"turn":4,"structural":true,"myIndex":0,"sides":{"my":[{"name":"迪莫A","hp":171,"hpMax":300,"fainted":false}],"enemy":[]}}"#,
+        )
+        .expect("structural 滞后注入");
+        let held = snap();
+        assert_eq!(
+            held["sides"][0]["pets"][0]["fainted"].as_bool(),
+            Some(true),
+            "death_round > 载荷 turn ⇒ 保持死亡"
+        );
+        assert_eq!(held["sides"][0]["pets"][0]["hp"].as_i64(), Some(0));
+
+        // 全量注入（非 structural）行为不变：仍按旧语义复活并写 hp。
+        battle_apply_protocol_truth(
+            r#"{"turn":4,"myIndex":0,"sides":{"my":[{"name":"迪莫A","hp":171,"hpMax":300,"fainted":false}],"enemy":[]}}"#,
+        )
+        .expect("全量复活注入");
+        let full = snap();
+        assert_eq!(
+            full["sides"][0]["pets"][0]["fainted"].as_bool(),
+            Some(false),
+            "全量注入保持旧复活语义"
+        );
+        assert_eq!(full["sides"][0]["pets"][0]["hp"].as_i64(), Some(171));
         let _ = battle_session::end();
     }
 

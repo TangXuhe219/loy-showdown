@@ -426,6 +426,31 @@ impl BattleEngine {
     ///   跳过回合日志/首回合入场/1.5~1.9（已执行，PreTurnPhaseResolver
     ///   skip_turn_start=true 整体跳过，避免重复触发回合开始特性）。
     pub fn execute_pre_action(&self, state: &mut BattleState) -> bool {
+        let round = state.turn;
+        let out = self.execute_pre_action_inner(state);
+        Self::note_death_rounds(state, round);
+        out
+    }
+
+    /// 维护 `PetBattleState::death_round`（issue #187 后续 · structural 回灌安全启用）：
+    /// 步进进入时的回合号由调用方捕获；步进结束（含暂停 / 分胜负 / 提前返回）后扫描
+    /// 双方全部精灵——阵亡且未记回合 ⇒ 记本回合号；活着 ⇒ 清空（复活后不再算死亡）；
+    /// 已有更早死亡回合的阵亡宠保留原值（不覆盖）。`fainted_turn` 语义不动。
+    fn note_death_rounds(state: &mut BattleState, round: i32) {
+        for side in &mut state.sides {
+            for pet in &mut side.pets {
+                if pet.fainted {
+                    if pet.death_round.is_none() {
+                        pet.death_round = Some(round);
+                    }
+                } else {
+                    pet.death_round = None;
+                }
+            }
+        }
+    }
+
+    fn execute_pre_action_inner(&self, state: &mut BattleState) -> bool {
         // 已分胜负或超过最大回合数，直接返回
         if state.winner.is_some() {
             return true;
@@ -587,6 +612,18 @@ impl BattleEngine {
     /// - 技能阶段内部用 turn_resume_step（6/7/8）记录步骤级恢复点，避免
     ///   恢复时重复执行已结算的技能（对齐 Dart turnResumeStep）。
     pub fn execute_turn(
+        &self,
+        state: &mut BattleState,
+        action0: BattleAction,
+        action1: BattleAction,
+    ) -> Option<usize> {
+        let round = state.turn;
+        let out = self.execute_turn_inner(state, action0, action1);
+        Self::note_death_rounds(state, round);
+        out
+    }
+
+    fn execute_turn_inner(
         &self,
         state: &mut BattleState,
         action0: BattleAction,
@@ -1256,6 +1293,7 @@ mod tests {
             status_effects: vec![],
             fainted: false,
             fainted_turn: None,
+            death_round: None,
             faint_accounted: false,
             is_leader_transformed: false,
             is_evolution_transformed: false,
@@ -1600,6 +1638,43 @@ mod tests {
             "等待不得记录为使用技能，实际: {:?}",
             state.last_used_skill_by_side
         );
+    }
+
+    /// issue #187 后续（death_round 感知恢复）：引擎步进记录死亡回合、复活清零；
+    /// 与 `fainted_turn`（力竭/复活特性用）分开维护（不改特性语义）。
+    #[test]
+    fn execute_turn_tracks_death_round_without_touching_fainted_turn() {
+        let mut state = create_test_state();
+        state.turn = 3;
+        let engine = BattleEngine::new(None, None, |_attack_type, _defender_types| 1.0);
+        engine.execute_pre_action(&mut state);
+        // 敌方压到 1HP ⇒ 我方普攻必杀。
+        state.sides[1].pets[0].current_hp = 1;
+        let winner = engine.execute_turn(
+            &mut state,
+            BattleAction::UseSkill {
+                skill_index: 0,
+                use_resonance: false,
+                skill_choice: None,
+            },
+            BattleAction::Wait,
+        );
+        let dead = &state.sides[1].pets[0];
+        assert!(dead.fainted, "前置：本回合应击杀敌宠（winner={winner:?}）");
+        assert_eq!(dead.current_hp, 0);
+        assert_eq!(dead.death_round, Some(3), "死亡回合 = 步进入口回合号 3");
+        assert_eq!(dead.fainted_turn, None, "不得改 fainted_turn（特性语义独立）");
+
+        // 复位成活着后再步进 ⇒ death_round 清零。
+        state.winner = None;
+        state.sides[1].pets[0].fainted = false;
+        state.sides[1].pets[0].current_hp = 10;
+        state.sides[1].pets[0].faint_accounted = false;
+        state.turn = 4;
+        engine.execute_pre_action(&mut state);
+        let _ = engine.execute_turn(&mut state, BattleAction::Wait, BattleAction::Wait);
+        assert!(!state.sides[1].pets[0].fainted);
+        assert_eq!(state.sides[1].pets[0].death_round, None, "活着 ⇒ death_round 清零");
     }
 
     /// 共鸣魔法后暂停-恢复（对齐 Dart photosynthesis_pause_resume_test）：

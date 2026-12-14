@@ -79,6 +79,18 @@ pub struct PetBattleState {
     pub fainted: bool,
     /// 力竭时的回合号。
     pub fainted_turn: Option<i32>,
+    /// 死亡回合（issue #187 后续 · `death_round` 感知恢复；引擎维护，**不属于规则字段**）。
+    ///
+    /// = 该宠最近一次「活→死」发生时的引擎回合号（`BattleState::turn`；协议真值注入
+    /// 判死时记载荷回合号）。仅 `battle_apply_protocol_truth` 的 structural 回灌读取：
+    /// 协议行说活着（`fainted=false`）而引擎仍记着死亡时，`death_round <= 载荷 turn`
+    /// （死亡落在真值覆盖窗口内 ⇒ 引擎假杀，如 F-136；含同拍死亡等值放行）才恢复该行
+    /// hp 并解除阵亡；死亡回合晚于窗口（`death_round > 载荷 turn` = 引擎超推/载荷滞后）
+    /// 保持死亡。
+    /// 与 `fainted_turn`（力竭/复活特性专用，不改其语义）分开；不进入序列化契约
+    /// （`serde(skip)`：指纹/快照/存档结构不变）。
+    #[serde(skip)]
+    pub death_round: Option<i32>,
     /// 命格计账标记（2026-10-15 命格双杀根修）：同一死亡会被「协议注入链」（wasm
     /// `battle_apply_protocol_truth`）与引擎 `process_faints` 各触发一次——谁先把
     /// `fainted` 置 true 谁扣命格并置本标记，后到者跳过扣减（单一计账点）；
@@ -1807,6 +1819,7 @@ impl PetBattleState {
             status_effects: Vec::new(),
             fainted: false,
             fainted_turn: None,
+            death_round: None,
             faint_accounted: false,
             is_leader_transformed: false,
             is_evolution_transformed: false,

@@ -799,6 +799,7 @@ fn apply_observed(state: &mut BattleState, observed: &TurnObserved) {
             }
         }
     }
+    let replay_turn = state.turn;
     for death in &observed.deaths {
         if let Some(pet) = state
             .sides
@@ -807,6 +808,11 @@ fn apply_observed(state: &mut BattleState, observed: &TurnObserved) {
         {
             pet.fainted = true;
             pet.current_hp = 0;
+            // 与引擎/真值注入同口径维护 death_round（回放/对拍链当前无 structural 读者，
+            // 但保持字段不变量「fainted ⇒ death_round 有值」）。
+            if pet.death_round.is_none() {
+                pet.death_round = Some(replay_turn);
+            }
         }
     }
     if let Some(slot) = observed.my_on_field {
