@@ -1010,13 +1010,14 @@ fn render_pool_markdown(report: &Value) -> String {
         })
         .unwrap_or_default();
     s.push_str(&format!(
-        "- engine_rev: `{}` · engine_source_hash: `{}` · db_hash: `{}` · rule_hash: `{}`\n- config: `{}` · config_fnv1a64: `{}`\n- world prior: `{}` · cultivation: `{}` · dimensions: `{}`\n\n",
+        "- engine_rev: `{}` · engine_source_hash: `{}` · db_hash: `{}` · rule_hash: `{}`\n- config: `{}` · config_fnv1a64: `{}` · rollout_turns: `{}`\n- world prior: `{}` · cultivation: `{}` · dimensions: `{}`\n\n",
         m["engine_rev"].as_str().unwrap_or(""),
         m["engine_source_hash"].as_str().unwrap_or(""),
         m["db_hash"].as_str().unwrap_or(""),
         m["rule_hash"].as_str().unwrap_or(""),
         m["config_path"].as_str().unwrap_or(""),
         m["config_fnv1a64"].as_str().unwrap_or(""),
+        m["rollout_turns"],
         m["world_sampling"]["prior"].as_str().unwrap_or(""),
         m["world_sampling"]["cultivation"].as_str().unwrap_or(""),
         dims,
@@ -1189,7 +1190,16 @@ fn render_pool_markdown(report: &Value) -> String {
     for n in report["notes"].as_array().into_iter().flatten() {
         s.push_str(&format!("- {}\n", n.as_str().unwrap_or("")));
     }
-    s.push_str("\n> 复现：同 `--config` / `--seed` / `--games-per-matchup` 重跑，去时间戳报告逐字节一致（`--selftest` 机械校验）。\n");
+    s.push_str("\n> 复现：同 `--config` / `--seed` / `--games-per-matchup` 重跑，去时间戳报告逐字节一致（`--selftest` 机械校验）。\n\n");
+    s.push_str("## 复现命令（仓库根；私有数据环境）\n\n```bash\n");
+    s.push_str(&format!(
+        "cargo run --manifest-path core/Cargo.toml --release -p self-play --bin advisor_pool -- \\\n  --config {} --db {} --out docs/evals/advisor \\\n  --games-per-matchup {} --seed {}\n",
+        m["config_path"].as_str().unwrap_or("docs/evals/ai-bench/pool_v2.json"),
+        m["db_path"].as_str().unwrap_or(".dev_data/loy_showdown.sqlite"),
+        m["games_per_matchup"].as_u64().unwrap_or(4),
+        m["seed"].as_u64().unwrap_or(20261215),
+    ));
+    s.push_str("```\n\n> 同参数加 `--selftest` 可验双跑逐字节一致；`--seed-data-dir` 缺省 `assets/seed_data`（gamescript_plan 臂需要 vocab/bindings/skills/pets/authored 资产）；`--human-clone-prior` 缺省取配置 `model` 字段。\n");
     s
 }
 
@@ -1256,6 +1266,7 @@ fn render_calibration_markdown(cal: &Value) -> String {
     for x in cal["notes"].as_array().into_iter().flatten() {
         s.push_str(&format!("- {}\n", x.as_str().unwrap_or("")));
     }
+    s.push_str("\n> 复现：同 `hidden_info_pool` 报告命令（`advisor_pool --config ... --db ... --games-per-matchup ... --seed ...`）会同时写出本 `calibration_seed<seed>.{json,md}`；同参数加 `--selftest` 可验双跑逐字节一致。\n");
     s
 }
 
@@ -1756,6 +1767,7 @@ pub fn run_hidden_pool(cfg: &HiddenPoolConfig) -> Result<HiddenPoolRun> {
         "pool_name": cfg.pool.name,
         "total_games": total_games,
         "threads": effective_threads,
+        "rollout_turns": cfg.pool.rollout_turns.unwrap_or(20),
         "world_sampling": hw_cfg,
         "hidden_matchup_self_baseline": "pvp_standard_neutral_zero_iv",
     });
