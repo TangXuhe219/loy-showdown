@@ -739,25 +739,22 @@ fn run_game_inner(
             [(0usize, &chosen0, acting_slot0), (1usize, &chosen1, acting_slot1)]
         {
             if let BattleAction::UseSkill { skill_index, .. } = action {
-                // 只有携带技能面（下标 0..携带数，≤4）的施放才是携带槽观测；
-                // 追加在携带面之后的聚能/授予技能（runtime_skills 索引空间）不算携带槽。
-                let carried_len = state
-                    .sides
-                    .get(actor_side)
-                    .and_then(|s| s.pets.get(slot))
-                    .map(|p| p.spec.skills.len())
-                    .unwrap_or(0)
-                    .min(4);
-                if *skill_index < carried_len {
+                // 只有携带技能面原槽位（下标 0..携带面长，≤4）的施放才是携带槽观测：
+                // 变形技（skill_morphs 等）不 pin 进携带槽；追加的聚能/授予技能不算携带槽。
+                if let Some(face) =
+                    battle_ai::perception::belief::world_sampler::observed_cast_face_index(
+                        &state, actor_side, slot, *skill_index,
+                    )
+                {
                     if let Some(name) =
                         battle_core::engine::runtime_skills_for_side(&state, actor_side)
                             .get(*skill_index)
                             .map(|s| s.name.clone())
                     {
                         if actor_side == 0 {
-                            agent1.observe_opponent_cast(slot, *skill_index, &name);
+                            agent1.observe_opponent_cast(slot, face, &name);
                         } else {
-                            agent0.observe_opponent_cast(slot, *skill_index, &name);
+                            agent0.observe_opponent_cast(slot, face, &name);
                         }
                     }
                 }

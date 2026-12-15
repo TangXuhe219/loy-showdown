@@ -13,7 +13,7 @@
 //!      `skill_share` 收缩）；先验缺失时显式降级到学习面均匀（`prior_missing_uniform`）；
 //!      号位顺序保留：先验组建本身是有序 4 技能，逐槽填充按下标；
 //!   3. 随机/变形技能（借用/复写/取念/随机格）是引擎运行期逐回合行为，**不写入携带槽**、
-//!      不冻结；本采样器只在 `degradations` 中显式登记 `random_skill_channel_not_modeled`；
+//!      不冻结；本采样器在 `degradations` 显式登记 `skills:random_skill_channel_not_modeled`；
 //! - **特性独立于技能**：已揭示 pin；未揭示取形态域候选分布（DB 形态特性）；域缺失时
 //!   显式 `trait_domain_missing_assumed_none`；
 //! - **物种**：已揭示槽 pin；未揭示槽按「阵容假设」动态先验——优先用 `PriorBundle`
@@ -36,6 +36,7 @@ use serde::{Deserialize, Serialize};
 use battle_core::models::battle_pet_spec::PetStatsSpec;
 use battle_core::models::battle_skill_spec::BattleSkillSpec;
 use battle_core::models::battle_state::BattleState;
+use battle_core::models::pet_battle_state::PetBattleState;
 use damage_core::cultivation::{effective_ivs, Cultivation, PVP_STANDARD_STAGE, RAW_IV_VALUES};
 use damage_core::damage_core::{
     calculate_pet_stats_at, IndividualValues, NatureModifier, PetBaseStats, RoundingMode, StatType,
@@ -280,15 +281,6 @@ fn nature_display(nature: &NatureModifier) -> String {
     }
 }
 
-fn nature_snap_name(nature: &NatureModifier) -> String {
-    let label = nature_display(nature);
-    if label == "无修正" {
-        label
-    } else {
-        format!("采样 {label}")
-    }
-}
-
 fn weighted_pick(weights: &[f64], rng: &mut SimpleRng) -> usize {
     let total: f64 = weights.iter().filter(|w| **w > 0.0 && w.is_finite()).sum();
     if total <= 0.0 || !total.is_finite() {
@@ -430,7 +422,15 @@ pub fn sample_belief_worlds(
         return set;
     }
 
-    let mut set_degradations: Vec<String> = Vec::new();
+    let mut set_degradations: Vec<String> = vec![
+        // 随机/变形技是引擎运行期逐回合行为，不写入携带槽、不冻结、不进信念候选（CORR-BATTLE-093）。
+        "skills:random_skill_channel_not_modeled".to_string(),
+        // 对手共鸣魔法未建模（观测层未采集、信念域无候选）→ 物化世界按无共鸣处理。
+        "world:opponent_resonance_not_modeled_assumed_none".to_string(),
+        // 物化时后备槽按未观测重建（不继承真值运行时残留）；在场槽清空技能面覆写/冷却。
+        "world:bench_runtime_state_reset_to_fresh".to_string(),
+        "world:active_skill_face_runtime_overrides_cleared".to_string(),
+    ];
     let unrevealed_slots: Vec<usize> = (0..n_slots)
         .filter(|s| !revealed.contains_key(s))
         .collect();
@@ -509,6 +509,10 @@ pub fn sample_belief_worlds(
                     .then_with(|| a.id.cmp(&b.id))
             });
             lineup_candidates.truncate(config.max_lineup_hypotheses.max(1));
+            add_degradation(
+                &mut set_degradations,
+                "species:lineup_template_posterior_approx_no_conditioning_factor",
+            );
             let total: f64 = lineup_candidates.iter().map(|c| c.weight).sum();
             let count = lineup_candidates.len().max(1) as f64;
             for c in &mut lineup_candidates {
@@ -796,12 +800,7 @@ pub fn sample_belief_worlds(
                     6,
                     (slot as u64) * 100 + attempt as u64,
                 );
-                let nature = if attempt == 0 {
-                    natures[rng.gen_index(natures.len())].clone()
-                } else {
-                    // 后续尝试继续从同一条流取（确定性）
-                    natures[rng.gen_index(natures.len())].clone()
-                };
+                let nature = natures[rng.gen_index(natures.len())].clone();
                 let mut dims = [0usize, 1, 2, 3, 4, 5];
                 for i in (1..dims.len()).rev() {
                     let j = rng.gen_index(i + 1);
@@ -1143,7 +1142,7 @@ fn sample_skills(
                     chosen[*idx] = Some(s);
                 }
                 if prior.is_some() {
-                    add_degradation(degradations, "skills:prior_missing_uniform_learnable");
+                    add_degradation(degradations, "skills:prior_zero_support_uniform_learnable");
                 } else {
                     add_degradation(degradations, "skills:prior_missing_uniform_learnable");
                 }
@@ -1175,7 +1174,16 @@ fn sample_skills(
     provenance.insert("skills".to_string(), src);
 
     // 防退化世界：4 技能全无伤害时从学习面有伤害池替换一个「非 observed pin」槽位。
-    let mut list: Vec<String> = chosen.into_iter().flatten().collect();
+    // 压缩下标时必须同步保留「该列表项是否为 observed pin」标记（稀疏槽位下
+    // `list` 下标与原始 4 槽下标不再一一对应）。
+    let mut list: Vec<String> = Vec::new();
+    let mut list_pinned: Vec<bool> = Vec::new();
+    for (idx, entry) in chosen.into_iter().enumerate() {
+        if let Some(s) = entry {
+            list.push(s);
+            list_pinned.push(pinned_mask[idx]);
+        }
+    }
     let has_damage = list.iter().any(|s| {
         domain
             .skills
@@ -1197,7 +1205,7 @@ fn sample_skills(
             .collect();
         // 可替换的可选槽位（未被 observed pin）
         let replaceable: Vec<usize> = (0..list.len())
-            .filter(|i| !pinned_mask.get(*i).copied().unwrap_or(false))
+            .filter(|i| !list_pinned.get(*i).copied().unwrap_or(false))
             .collect();
         if !damaging.is_empty() && !replaceable.is_empty() {
             let mut rng = derive_rng(decision_seed, world_index, 10, slot);
@@ -1238,72 +1246,140 @@ pub fn materialize_world_state(
     if opp >= state.sides.len() {
         return state;
     }
+    // 对手共鸣魔法未在信念快照/世界中建模 → 显式按「无共鸣」处理（不读取真值）。
+    state.sides[opp].team_spec.resonance_magic = None;
+    state.sides[opp].resonance_uses_left = 0;
+    state.sides[opp].resonance_cooldown = 0;
     let active_idx = state.sides[opp].current_idx;
     let pet_count = state.sides[opp].pets.len();
     for slot in 0..pet_count {
         let Some(sw) = world.slots.iter().find(|s| s.slot == slot) else {
             continue;
         };
-        let form = sw
+        let Some(form) = sw
             .form_uid
             .as_deref()
-            .and_then(|uid| domain.forms.get(uid));
-        let Some(form) = form else {
+            .and_then(|uid| domain.forms.get(uid))
+        else {
             continue;
         };
-        let pet = &mut state.sides[opp].pets[slot];
-        if pet.is_placeholder {
+        if state.sides[opp].pets[slot].is_placeholder {
             continue;
         }
-        pet.spec.name = sw.species.clone();
-        pet.spec.form_uid = sw.form_uid.clone();
-        pet.spec.types = form.types.clone();
-        pet.spec.skills = sw
-            .skills
-            .iter()
-            .filter_map(|n| domain.skills.get(n).cloned())
-            .collect();
+        let truth_species = state.sides[opp].pets[slot].spec.name.clone();
+        let truth_form = state.sides[opp].pets[slot].spec.form_uid.clone();
+        let species_changed = truth_species != sw.species || truth_form != sw.form_uid;
         let pool: Vec<BattleSkillSpec> = form
             .learnable_skills
             .iter()
             .filter_map(|n| domain.skills.get(n).cloned())
             .collect();
-        pet.spec.skill_pool = pool.clone();
-        pet.spec.trait_name = sw.trait_name.clone();
-        pet.spec.nature_name = Some(if sw.nature_label == "无修正" {
-            "无修正".to_string()
-        } else {
-            format!("采样 {}", sw.nature_label)
-        });
-        pet.spec.stats = PetStatsSpec {
-            hp: sw.stats[0],
-            attack: sw.stats[1],
-            magic_attack: sw.stats[2],
-            defense: sw.stats[3],
-            magic_defense: sw.stats[4],
-            speed: sw.stats[5],
-        };
-        pet.spec.base_stats = PetStatsSpec {
-            hp: form.base_stats[0],
-            attack: form.base_stats[1],
-            magic_attack: form.base_stats[2],
-            defense: form.base_stats[3],
-            magic_defense: form.base_stats[4],
-            speed: form.base_stats[5],
-        };
-        pet.max_hp = sw.stats[0].max(1);
-        pet.energy_cap = form.energy_cap.max(1);
+        {
+            let pet = &mut state.sides[opp].pets[slot];
+            pet.spec.name = sw.species.clone();
+            pet.spec.form_uid = sw.form_uid.clone();
+            pet.spec.types = form.types.clone();
+            pet.spec.skills = sw
+                .skills
+                .iter()
+                .filter_map(|n| domain.skills.get(n).cloned())
+                .collect();
+            pet.spec.skill_pool = pool.clone();
+            pet.spec.trait_name = sw.trait_name.clone();
+            pet.spec.trait_uid = None;
+            pet.spec.nature_name = Some(if sw.nature_label == "无修正" {
+                "无修正".to_string()
+            } else {
+                format!("采样 {}", sw.nature_label)
+            });
+            pet.spec.stats = PetStatsSpec {
+                hp: sw.stats[0],
+                attack: sw.stats[1],
+                magic_attack: sw.stats[2],
+                defense: sw.stats[3],
+                magic_defense: sw.stats[4],
+                speed: sw.stats[5],
+            };
+            pet.spec.base_stats = PetStatsSpec {
+                hp: form.base_stats[0],
+                attack: form.base_stats[1],
+                magic_attack: form.base_stats[2],
+                defense: form.base_stats[3],
+                magic_defense: form.base_stats[4],
+                speed: form.base_stats[5],
+            };
+            pet.max_hp = sw.stats[0].max(1);
+            pet.energy_cap = form.energy_cap.max(1);
+            if species_changed {
+                // 物种/形态相关真值扩展字段未由信念域建模（采样物种与真值不同）→ 清空，
+                // 不把真值物种的进化/血脉/首领信息漏进世界（observed 红线）。
+                pet.spec.devolution_chain = None;
+                pet.spec.leader_forms = None;
+                pet.spec.leader_form_infos.clear();
+                pet.spec.leader_trait_name = None;
+                pet.spec.has_leader_form = false;
+                pet.spec.has_branch_evolution = false;
+                pet.spec.initial_evolution_index = None;
+                pet.spec.natural_moe_cap = 0;
+                pet.spec.weight = None;
+                pet.spec.bloodline_element = None;
+                pet.spec.bloodline_type = None;
+                pet.evolution_stage_index = None;
+                pet.max_evolution_stage_reached = None;
+                pet.stolen_trait_names.clear();
+            }
+        }
         if slot == active_idx {
-            // 公开在场生命/能量：保留并 clamp 到新上限。
+            // 在场槽：保留公开观测到的生命/能量/状态/增益等运行时事实，但清掉「技能面
+            // 覆写/变形/冷却」这类真值派生通道（观测层已把非变形施放 pin 进世界技能面）。
+            let pet = &mut state.sides[opp].pets[slot];
             pet.current_hp = pet.current_hp.clamp(1, pet.max_hp);
             pet.energy = pet.energy.clamp(0, pet.energy_cap);
+            pet.skill_morphs = None;
+            pet.qiao_bian_morphs = None;
+            pet.skill_replacements = None;
+            pet.pending_skill_replacements = None;
+            pet.carried_skills_override = None;
+            pet.permanent_skill_replacements = None;
+            pet.permanent_skill_name_replacements.clear();
+            pet.extra_skills.clear();
+            pet.extra_skills_granted = false;
+            pet.last_morph_skill_name = None;
+            // 冷却键 = 技能名（真值隐藏技能名的派生信息）→ 清空。
+            pet.skill_cooldowns.clear();
+            pet.cooldowns_applied_this_turn.clear();
         } else {
-            // 后备槽未观测生命/能量：按特性规则重置（不读取真值）。
-            let hp = ((pet.max_hp as f64) * form.initial_hp_percent).round() as i32;
-            pet.current_hp = hp.clamp(1, pet.max_hp);
-            pet.energy = form.initial_energy.clamp(0, pet.energy_cap);
+            // 后备槽：不继承任何真值运行时残留（技能冷却/状态/增益/变形/使用计数/入场标记…），
+            // 用全新 PetBattleState 构造，仅保留槽位身份与公开的阵亡事实。
+            let base_pet = &state.sides[opp].pets[slot];
+            let spec = base_pet.spec.clone();
+            let instance_id = base_pet.instance_id;
+            let fainted = base_pet.fainted;
+            let fainted_turn = base_pet.fainted_turn;
+            let death_round = base_pet.death_round;
+            let faint_accounted = base_pet.faint_accounted;
+            let max_hp = spec.stats.hp.max(1);
+            let hp_init = ((max_hp as f64) * form.initial_hp_percent).round() as i32;
+            let mut fresh = PetBattleState::new(
+                spec,
+                instance_id,
+                max_hp,
+                form.initial_energy,
+                form.energy_cap.max(1),
+            );
+            fresh.current_hp = if fainted {
+                0
+            } else {
+                hp_init.clamp(1, fresh.max_hp)
+            };
+            fresh.fainted = fainted;
+            fresh.fainted_turn = fainted_turn;
+            fresh.death_round = death_round;
+            fresh.faint_accounted = faint_accounted;
+            state.sides[opp].pets[slot] = fresh;
         }
         // 技能查找面（全局池 + 按 spec.id 键的形态学习面）
+        let spec_id = state.sides[opp].pets[slot].spec.id.clone();
         for sk in sw.skills.iter().filter_map(|n| domain.skills.get(n)) {
             state
                 .global_skill_pool
@@ -1316,9 +1392,54 @@ pub fn materialize_world_state(
                 .entry(sk.name.clone())
                 .or_insert_with(|| sk.clone());
         }
-        state.skill_pools.insert(pet.spec.id.clone(), pool);
+        state.skill_pools.insert(spec_id, pool);
     }
     state
+}
+
+/// ADR-487 Batch B：判定一次已选动作 `UseSkill { skill_index }` 是否对应「携带技能面
+/// 原槽位」——是则返回槽位下标（0..4），否则 None。
+///
+/// 当前实际实现效果（公开观测的边界）：
+/// - 携带技能面长度取 `carried_skills_override`（若存在）或 `spec.skills`，封顶 4；
+///   追加在携带面之后的聚能/授予技能（`extra_skills`）下标 ≥ 面长 → 不算携带槽；
+/// - 本回合变形（`skill_morphs` / `qiao_bian_morphs` / `skill_replacements`）命中该槽位
+///   → 该次施放是变形技（CORR-BATTLE-056 每回合刷新），**不得 pin 进携带槽**（不冻结）。
+pub fn observed_cast_face_index(
+    state: &BattleState,
+    actor_side: usize,
+    acting_slot: usize,
+    skill_index: usize,
+) -> Option<usize> {
+    let pet = state.sides.get(actor_side)?.pets.get(acting_slot)?;
+    if pet.is_placeholder {
+        return None;
+    }
+    let face_len = match &pet.carried_skills_override {
+        Some(v) => v.len(),
+        None => pet.spec.skills.len(),
+    }
+    .min(4);
+    if skill_index >= face_len {
+        return None;
+    }
+    let idx = skill_index as i32;
+    if let Some(m) = &pet.skill_morphs {
+        if m.contains_key(&idx) {
+            return None;
+        }
+    }
+    if let Some(m) = &pet.qiao_bian_morphs {
+        if m.contains_key(&idx) {
+            return None;
+        }
+    }
+    if let Some(m) = &pet.skill_replacements {
+        if m.contains_key(&idx) {
+            return None;
+        }
+    }
+    Some(skill_index)
 }
 
 // ─────────────────────────── 单元测试 ───────────────────────────
@@ -1656,5 +1777,88 @@ mod tests {
         // 再次使用同世界物化：逐值一致（确定性）
         let masked2 = materialize_world_state(&state, 0, world, &dom);
         assert_eq!(crate::deep_advisor::state_fingerprint(&masked), crate::deep_advisor::state_fingerprint(&masked2));
+    }
+
+    #[test]
+    fn materialize_sanitizes_unmodeled_truth_channels() {
+        use crate::perception::belief::world_sampler::observed_cast_face_index;
+        use battle_core::models::status_effect::{StatusEffect, StatusType};
+        let mut state = mk_state();
+        // 真值通道：对手共鸣魔法 / 后备槽冷却与状态 / 在场槽变形 / 物种扩展字段。
+        state.sides[1].team_spec.resonance_magic = Some("进化之力".to_string());
+        state.sides[1].resonance_uses_left = 2;
+        state.sides[1].pets[1].skill_cooldowns.insert("电击".to_string(), 2);
+        state.sides[1].pets[1].status_effects.push(StatusEffect {
+            r#type: StatusType::Poison,
+            stacks: 1,
+            parasited_by: None,
+        });
+        state.sides[1].pets[1].spec.devolution_chain = Some(Vec::new());
+        state.sides[1].pets[1].spec.has_leader_form = true;
+        state.sides[1].pets[1].spec.leader_forms = Some(vec!["X".to_string()]);
+        state.sides[1].pets[0].skill_morphs =
+            Some(std::collections::HashMap::from([(0i32, skill_spec("水枪", 60))]));
+        state.sides[1].pets[0].skill_cooldowns.insert("撞击".to_string(), 1);
+
+        let vis = roster_visibility();
+        let snap = build_snapshot(&state, &vis, None);
+        let dom = domain();
+        let cfg = BeliefWorldConfig { k: 1, ..Default::default() };
+        let set = sample_belief_worlds(&snap, 13, Some(&dom), None, &cfg);
+        // 强制 slot1 采样物种与真值（电苗）不同，以验证物种扩展字段不泄漏。
+        let mut world = set.worlds[0].clone();
+        let slot1 = world.slots.iter_mut().find(|s| s.slot == 1).unwrap();
+        slot1.species = "草苗".to_string();
+        slot1.form_uid = Some("uid-cao".to_string());
+        let masked = materialize_world_state(&state, 0, &world, &dom);
+        assert_eq!(masked.sides[1].team_spec.resonance_magic, None);
+        assert_eq!(masked.sides[1].resonance_uses_left, 0);
+        let bench = &masked.sides[1].pets[1];
+        assert!(bench.status_effects.is_empty(), "后备槽状态不继承真值");
+        assert!(bench.skill_cooldowns.is_empty(), "后备槽冷却不继承真值");
+        assert!(bench.spec.devolution_chain.is_none(), "物种改变 → 清空真值进化链");
+        assert!(!bench.spec.has_leader_form && bench.spec.leader_forms.is_none());
+        let active = &masked.sides[1].pets[0];
+        assert!(active.skill_morphs.is_none(), "在场槽变形不继承真值");
+        assert!(active.skill_cooldowns.is_empty());
+
+        // 施放观测边界：变形槽/追加技能（聚能等）不当作携带槽。
+        assert_eq!(observed_cast_face_index(&state, 1, 0, 0), None, "本回合变形槽不 pin");
+        assert_eq!(observed_cast_face_index(&state, 1, 0, 1), Some(1), "正常携带槽");
+        state.sides[1].pets[0]
+            .extra_skills
+            .push(skill_spec("聚能", 0));
+        assert_eq!(observed_cast_face_index(&state, 1, 0, 4), None, "追加技能不算携带槽");
+    }
+
+    #[test]
+    fn unrevealed_hidden_truth_does_not_change_sampled_worlds() {
+        let state_a = mk_state();
+        let mut state_b = mk_state();
+        // 隐藏真值差异：对手后备槽（未揭示）的技能/特性/面板完全不同。
+        state_b.sides[1].pets[1].spec.skills = vec![skill_spec("光刃", 80)];
+        state_b.sides[1].pets[1].spec.trait_name = Some("助燃".to_string());
+        state_b.sides[1].pets[1].spec.stats = PetStatsSpec {
+            hp: 999,
+            attack: 999,
+            magic_attack: 999,
+            defense: 999,
+            magic_defense: 999,
+            speed: 999,
+        };
+        let mut vis = ObservedVisibility::default();
+        vis.enemy_revealed_slots.insert(0);
+        vis.enemy_active_basics_visible = true;
+        let snap_a = build_snapshot(&state_a, &vis, None);
+        let snap_b = build_snapshot(&state_b, &vis, None);
+        assert_eq!(
+            snap_a.snapshot_hash, snap_b.snapshot_hash,
+            "快照只含观测可见内容：未揭示隐藏真值差异不得改变快照 hash"
+        );
+        let dom = domain();
+        let cfg = BeliefWorldConfig { k: 3, ..Default::default() };
+        let set_a = sample_belief_worlds(&snap_a, 77, Some(&dom), None, &cfg);
+        let set_b = sample_belief_worlds(&snap_b, 77, Some(&dom), None, &cfg);
+        assert_eq!(set_a.worlds, set_b.worlds, "未揭示隐藏真值不得影响世界采样（observed 红线）");
     }
 }

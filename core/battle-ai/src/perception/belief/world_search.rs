@@ -224,6 +224,64 @@ pub struct BeliefSearchOutcome {
     pub actions: Vec<BeliefActionValueOut>,
     pub policy_observed_turns: usize,
     pub total_simulations: u32,
+    /// 当前决策点快照的未知维度摘要（D2.4 可观测）。
+    pub unknown_dimensions: Vec<String>,
+    /// 本决策点归一化世界权重最大值（世界权重摘要；越接近 1 越集中）。
+    pub max_world_weight: f64,
+}
+
+impl BeliefSearchOutcome {
+    /// 单决策点可序列化进度视图片段（进度/日志/报告消费）。
+    pub fn progress_out(&self) -> BeliefProgressOut {
+        BeliefProgressOut {
+            belief_source: self.belief_source.clone(),
+            snapshot_hash: self.snapshot_hash.clone(),
+            fallback_reason: self.fallback_reason.clone(),
+            effective_worlds: self.effective_worlds,
+            k_requested: self.k_requested,
+            worlds_used: self.worlds_used,
+            world_weights: self.world_weights.clone(),
+            max_world_weight: self.max_world_weight,
+            world_hypotheses: self.world_hypotheses.clone(),
+            world_iterations: self.world_iterations.clone(),
+            lineup_hypotheses: self.lineup_hypotheses.clone(),
+            degradations: self.degradations.clone(),
+            unknown_dimensions: self.unknown_dimensions.clone(),
+            policy_observed_turns: self.policy_observed_turns,
+            chosen_action_id: self.chosen_action_id.clone(),
+            chosen_q: self.chosen_q,
+            baseline: self.baseline,
+            action_count: self.actions.len(),
+            total_simulations: self.total_simulations,
+        }
+    }
+}
+
+/// 单决策点信念搜索进度快照（可序列化；`AdvisorProgress`/日志/报告消费口径）。
+///
+/// 字段覆盖 ADR-487 D2.4：belief_source / effective_worlds / 世界权重摘要（权重向量 +
+/// 最大权重）/ 未知维度 / 降级原因 / 回退原因 / 入选动作与根基线。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BeliefProgressOut {
+    pub belief_source: String,
+    pub snapshot_hash: String,
+    pub fallback_reason: Option<String>,
+    pub effective_worlds: f64,
+    pub k_requested: u32,
+    pub worlds_used: usize,
+    pub world_weights: Vec<f64>,
+    pub max_world_weight: f64,
+    pub world_hypotheses: Vec<String>,
+    pub world_iterations: Vec<u32>,
+    pub lineup_hypotheses: Vec<LineupHypothesisOut>,
+    pub degradations: Vec<String>,
+    pub unknown_dimensions: Vec<String>,
+    pub policy_observed_turns: usize,
+    pub chosen_action_id: Option<String>,
+    pub chosen_q: Option<f64>,
+    pub baseline: Option<f64>,
+    pub action_count: usize,
+    pub total_simulations: u32,
 }
 
 /// 跨决策聚合（供报告/日志消费；可序列化）。
@@ -240,6 +298,8 @@ pub struct BeliefSearchAccumulator {
     pub effective_worlds_max: Option<f64>,
     pub world_hypothesis_counts: BTreeMap<String, u64>,
     pub lineup_hypothesis_counts: BTreeMap<String, u64>,
+    pub unknown_dimension_counts: BTreeMap<String, u64>,
+    pub max_world_weight_sum: f64,
     pub total_simulations: u64,
 }
 
@@ -275,6 +335,10 @@ impl BeliefSearchAccumulator {
         for l in &outcome.lineup_hypotheses {
             *self.lineup_hypothesis_counts.entry(l.id.clone()).or_insert(0) += 1;
         }
+        for d in &outcome.unknown_dimensions {
+            *self.unknown_dimension_counts.entry(d.clone()).or_insert(0) += 1;
+        }
+        self.max_world_weight_sum += outcome.max_world_weight;
         self.total_simulations += outcome.total_simulations as u64;
     }
 
@@ -296,6 +360,8 @@ impl BeliefSearchAccumulator {
         };
         merge_counts(&mut self.world_hypothesis_counts, &other.world_hypothesis_counts);
         merge_counts(&mut self.lineup_hypothesis_counts, &other.lineup_hypothesis_counts);
+        merge_counts(&mut self.unknown_dimension_counts, &other.unknown_dimension_counts);
+        self.max_world_weight_sum += other.max_world_weight_sum;
         self.total_simulations += other.total_simulations;
     }
 
@@ -304,6 +370,15 @@ impl BeliefSearchAccumulator {
             None
         } else {
             Some(self.effective_worlds_sum / self.decisions as f64)
+        }
+    }
+
+    /// 世界权重摘要：单决策点最大归一化世界权重的均值（越接近 1 越集中）。
+    pub fn max_world_weight_mean(&self) -> Option<f64> {
+        if self.decisions == 0 {
+            None
+        } else {
+            Some(self.max_world_weight_sum / self.decisions as f64)
         }
     }
 
@@ -320,6 +395,8 @@ impl BeliefSearchAccumulator {
             "effective_worlds_max": self.effective_worlds_max,
             "world_hypothesis_counts": self.world_hypothesis_counts,
             "lineup_hypothesis_counts": self.lineup_hypothesis_counts,
+            "unknown_dimension_counts": self.unknown_dimension_counts,
+            "max_world_weight_mean": self.max_world_weight_mean(),
             "total_simulations": self.total_simulations,
         })
     }
@@ -335,6 +412,32 @@ fn mix64(mut z: u64) -> u64 {
     z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
     z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
     z ^ (z >> 31)
+}
+
+fn fnv1a64_u64(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for &byte in bytes {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
+}
+
+/// 观测口径决策点种子：只由公开事实派生（回合、行动侧、对局基准种子、调用序、观测
+/// 可见性 JSON）——**不使用**含对手隐藏配置的全状态指纹（observed 红线：同观测不同
+/// 隐藏真值必须给出相同世界的采样分布；ADR-487 D2.2 的 decision_seed 在此为公开派生）。
+fn public_decision_seed(
+    turn: i32,
+    side_idx: usize,
+    base_seed: u64,
+    call_no: u64,
+    vis: &ObservedVisibility,
+) -> u64 {
+    let vis_json = serde_json::to_string(vis).unwrap_or_default();
+    let key = format!(
+        "belief_world_decision_seed/v1:{turn}:{side_idx}:{base_seed}:{call_no}:{vis_json}"
+    );
+    fnv1a64_u64(key.as_bytes())
 }
 
 fn derive_world_mcts_seed(decision_seed: u64, world_index: u32) -> u64 {
@@ -488,6 +591,8 @@ pub fn run_belief_worlds_search(
             actions: ranked,
             policy_observed_turns,
             total_simulations: agent.last_simulation_count.get(),
+            unknown_dimensions: snapshot.uncertainty.unknown_dimensions.clone(),
+            max_world_weight: 1.0,
         };
     }
 
@@ -601,6 +706,12 @@ pub fn run_belief_worlds_search(
         actions: ranked,
         policy_observed_turns,
         total_simulations: total_sims,
+        unknown_dimensions: snapshot.uncertainty.unknown_dimensions.clone(),
+        max_world_weight: world_set
+            .worlds
+            .iter()
+            .map(|w| w.weight)
+            .fold(0.0f64, f64::max),
     }
 }
 
@@ -654,6 +765,11 @@ impl BeliefWorldsAgent {
 
     pub fn accumulator(&self) -> &BeliefSearchAccumulator {
         &self.accumulator
+    }
+
+    /// 最近一次决策点的进度快照（可序列化；`AdvisorProgress`/日志/报告消费）。
+    pub fn progress_out(&self) -> Option<BeliefProgressOut> {
+        self.last_outcome.as_ref().map(|o| o.progress_out())
     }
 
     /// 公开施放观测（对手在 [slot] 的 [face_index] 号位施放 [skill_name]）。
@@ -722,11 +838,14 @@ impl BeliefWorldsAgent {
             team_belief: team_belief.as_ref(),
             intent: None,
         });
-        // 决策点种子：沿用 ADR-460 D3.4 既有单源（state_fingerprint 重解析；同状态可复现）。
-        let mut decision_seed = crate::battle_advisor::decision_seed(state);
-        if decision_seed == 0 {
-            decision_seed = (self.base_seed ^ self.call_counter.wrapping_mul(0x9E37_79B9_7F4A_7C15)) | 1;
-        }
+        // 决策点种子：公开观测派生（不使用含隐藏真值的全状态指纹；同观测可复现）。
+        let decision_seed = public_decision_seed(
+            state.turn,
+            side_idx,
+            self.base_seed,
+            self.call_counter,
+            &vis,
+        );
         let outcome = run_belief_worlds_search(
             state,
             side_idx,

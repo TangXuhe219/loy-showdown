@@ -730,19 +730,15 @@ where
                             .get(actor_side)
                             .map(|s| s.current_idx)
                             .unwrap_or(0);
-                        let carried_len = state
-                            .sides
-                            .get(actor_side)
-                            .and_then(|s| s.pets.get(acting_slot))
-                            .map(|p| p.spec.skills.len())
-                            .unwrap_or(0)
-                            .min(4);
-                        if *skill_index < carried_len {
+                        // 仅携带面原槽位、非变形技的施放才 pin 进携带技能面（CORR-BATTLE-093）。
+                        if let Some(face) = battle_ai::perception::belief::world_sampler::
+                            observed_cast_face_index(&state, actor_side, acting_slot, *skill_index)
+                        {
                             if let Some(name) = runtime_skills_for_side(&state, actor_side)
                                 .get(*skill_index)
                                 .map(|s| s.name.clone())
                             {
-                                observers[observer].observe_cast(acting_slot, *skill_index, &name);
+                                observers[observer].observe_cast(acting_slot, face, &name);
                             }
                         }
                     }

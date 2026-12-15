@@ -1189,6 +1189,43 @@ fn render_pool_markdown(report: &Value) -> String {
     }
     s.push('\n');
 
+    if report["belief_search"].is_object() {
+        s.push_str("## 信念多世界搜索（belief_mcts）\n\n");
+        if let Some(arms) = report["belief_search"]["arms"].as_object() {
+            for (arm_id, arm) in arms {
+                let st = &arm["stats"];
+                let deg = st["degradation_counts"]
+                    .as_object()
+                    .map(|m| {
+                        m.iter()
+                            .map(|(k, v)| format!("`{k}`×{v}"))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    })
+                    .unwrap_or_default();
+                let fmt_opt = |v: &Value| -> String {
+                    v.as_f64()
+                        .map(|x| format!("{x:.4}"))
+                        .unwrap_or_else(|| "—".to_string())
+                };
+                s.push_str(&format!(
+                    "- `{arm_id}`：K=`{}` · iterations=`{}` · visibility=`{}` · decisions=`{}` · effective_worlds mean=`{}`（min `{}` / max `{}`）· max_world_weight_mean=`{}` · fallback=`{}`\n  - degradation_counts: {}\n",
+                    arm["k"],
+                    arm["iterations"],
+                    arm["visibility_policy"].as_str().unwrap_or(""),
+                    st["decisions"],
+                    fmt_opt(&st["effective_worlds_mean"]),
+                    fmt_opt(&st["effective_worlds_min"]),
+                    fmt_opt(&st["effective_worlds_max"]),
+                    fmt_opt(&st["max_world_weight_mean"]),
+                    st["fallback_decisions"],
+                    if deg.is_empty() { "—".to_string() } else { deg },
+                ));
+            }
+        }
+        s.push('\n');
+    }
+
     s.push_str("## 汇总拆解\n\n");
     s.push_str("| 组 | single_world (wins/decided, rate, CI) | multi_world (wins/decided, rate, CI) |\n|---|---|---|\n");
     for (key, row) in [
@@ -1643,7 +1680,12 @@ pub fn run_hidden_pool(cfg: &HiddenPoolConfig) -> Result<HiddenPoolRun> {
         let category = opponent_category(opp_def);
         let hidden = is_hidden_world(opp_def);
         total_games += r.worlds.iter().map(|w| w.counters.games).sum::<usize>();
-        if r.belief_stats.decisions > 0 {
+        // 汇总口径与 self_play 一致（排除单列臂 human_clone / gamescript_plan）；
+        // 矩阵行自身仍保留逐格 self_belief（含单列对位明细）。
+        if r.belief_stats.decisions > 0
+            && category != "human_clone"
+            && category != "gamescript_plan"
+        {
             self_belief_totals
                 .entry(self_def.id.clone())
                 .or_default()
@@ -1988,6 +2030,8 @@ pub fn run_hidden_pool(cfg: &HiddenPoolConfig) -> Result<HiddenPoolRun> {
         degradations.push("belief_random_skill_channel_not_modeled: 借用/复写/取念等随机变形技由引擎每回合动态结算，不由信念采样写入携带槽（不冻结、不建模进信念候选）".into());
         degradations.push("belief_form_unrevealed_default_primary: 未出场槽形态未揭示，取物种主形态域（DB 非首领主形态优先）；在场形态公开观测".into());
         degradations.push("belief_world_rebuilt_per_decision: 每个决策点重建 belief_snapshot 并重采样 K 个世界（不整局冻结技能/特性面），已揭示项逐步 pin 真（CORR-BATTLE-093 / ADR-487 §5.2）".into());
+        degradations.push("belief_materialize_sanitized: 物化对手世界时清空未建模的真值通道（team_spec.resonance_magic→None；物种/形态改变的槽清空进化/血脉/首领扩展字段；后备槽以全新运行时状态重建；在场槽清空技能变形/覆写/冷却）".into());
+        degradations.push("belief_trait_from_domain_vs_bench: 隐藏池对手队伍未显式配置特性（真值 trait=None）；信念世界按形态域候选为未揭示特性取值（真实游戏口径）——输入前提差异只影响绝对胜率，K=1/K=3 同口径".into());
         if belief_prior_meta.is_none() {
             degradations.push("belief_usage_prior_not_injected: belief_mcts 臂未注入 prior_bundle 使用率/阵容先验 → 未揭示技能均匀学习面 / 未揭示物种域均匀（逐臂 self_belief.degradation_counts 计数；显式降级不冒充）".into());
         }
