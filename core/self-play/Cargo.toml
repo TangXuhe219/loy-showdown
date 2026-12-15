@@ -29,6 +29,11 @@ required-features = ["sqlite"]
 name = "advisor_eval"
 path = "src/bin/advisor_eval.rs"
 
+[[bin]]
+required-features = ["sqlite"]
+name = "belief_eval"
+path = "src/bin/belief_eval.rs"
+
 [features]
 default = ["sqlite"]
 sqlite = ["dep:rusqlite"]
