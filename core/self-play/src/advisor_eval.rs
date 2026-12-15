@@ -1,0 +1,1954 @@
+//! 军师强度评估基准（ADR-486 · Batch A）：冻结决策点集 + 版本化 oracle + L1 基线。
+//!
+//! ## 当前实际实现效果（v1）
+//! - **冻结集**：由确定性自对弈（`runner::run_game_traced`）产出源对局剧本（`SnapBattle` +
+//!   初始技能池 + 全局池 + 逐步动作/暂停解析 + 前后状态哈希）；按 `ActionSelection` /
+//!   `ForcedSwitch` 两类决策点重放采集，按「决策类型 × 回合段」跨对局轮转分层选出目标数量，
+//!   落 `advisor_frozen_v1.json`。剧本可用纯引擎重放（不跑 agent），同引擎版本逐帧可复现。
+//! - **oracle**：版本化强搜索代理——同引擎 `MctsAgent`，固定迭代预算、固定种子派生、
+//!   关闭前置启发式、根层全量铺满（`search_with_stats_for_display[_with_resume]`），
+//!   取各合法动作 Q 最高者。**不是绝对真值**；小残局精确求解器尚未接入（显式登记退化）。
+//! - **L1 基线**：`rule` 与若干固定迭代预算的 `mcts_<N>` 臂在冻结集上的
+//!   `top1_agree` / `mean_regret` / 分布与按类型拆分；同 seed 双跑逐字节一致。
+//! - **不做**：不改引擎/搜索默认行为（仅复用现有 API）；不评估隐藏信息池/校准/LLM 指标
+//!   （ADR-486 Batch B/C）；不把本报告数字当「胜率」。
+//!
+//! ## 口径
+//! - 决策点身份坐标沿用 ADR-477 D2（`ActionSelection` / `ForcedSwitch`），不另造时点；
+//! - 合法动作 = `battle_ai::deep_advisor::legal_actions`（引擎 `LegalActionGenerator` 投影），
+//!   `action_id` 复用 `action_id_for` 单点编码；
+//! - 自对弈源对局为全知状态（当前冻结集 v1 口径），隐藏信息/观测口径留给 Batch B。
+
+use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::path::{Path, PathBuf};
+
+use anyhow::{anyhow, bail, Context, Result};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use battle_ai::deep_advisor::{action_id_for, legal_actions as project_legal_actions};
+use battle_ai::mcts_agent::MctsAgent;
+use battle_ai::opponent_sampler::RandomOpponentSampler;
+use battle_ai::rollout_policy::HeuristicRolloutPolicy;
+use battle_ai::rule_based_agent::RuleBasedAgent;
+use battle_ai::rng::SimpleRng;
+use battle_core::abilities::TraitRegistry;
+use battle_core::engine::legal_action_generator::LegalActionGenerator;
+use battle_core::engine::battle_engine::BattleEngine;
+use battle_core::models::battle_action::BattleAction;
+use battle_core::models::battle_skill_spec::BattleSkillSpec;
+use battle_core::models::battle_state::BattleState;
+use boundary_common::snapshot::{build_state_with_registry, SnapBattle};
+
+use crate::ai_bench::{self, PoolConfig};
+use crate::convert;
+use crate::db::Db;
+use crate::manifest;
+use crate::recorder::TurnRecorder;
+use crate::replay_gate::{state_fingerprint, TracedGame};
+use crate::runner::{default_type_resolver, game_seed, run_game_traced_paused_faints};
+
+/// 冻结集文件 schema（变更字段形态时升版本）。
+pub const SCHEMA_FROZEN: &str = "advisor_frozen/v1";
+/// 评估报告 schema。
+pub const SCHEMA_EVAL: &str = "advisor_eval/v1";
+/// 生成器版本（进报告/冻结集，便于溯源）。
+pub const GENERATOR_VERSION: &str = "advisor-eval-v1";
+
+/// 默认 oracle 迭代预算（可 CLI 覆盖；与基线臂同口径只差迭代数）。
+pub const DEFAULT_ORACLE_ITERS: u32 = 500;
+/// 默认 rollout 截断深度（与 ai_bench 默认 20 同口径）。
+pub const DEFAULT_ROLLOUT_TURNS: u32 = 20;
+/// 默认基线臂（oracle 之外；`mcts_<N>` 的 N = 种子态迭代预算）。
+pub const DEFAULT_ARMS: &str = "rule,mcts_50,mcts_200";
+/// top1 同值容差（oracle 同值动作集合判据）。
+const TOP1_TIE_EPS: f64 = 1e-12;
+
+// ─────────────────────────── 冻结集数据结构 ───────────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ScriptPendingSwitch {
+    pub id: u64,
+    pub side: usize,
+    pub choice: Option<usize>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ScriptPendingEvolution {
+    pub side: usize,
+    pub pet_id: String,
+    pub choice: Option<usize>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ScriptResolutions {
+    #[serde(default)]
+    pub pending_switch: Option<ScriptPendingSwitch>,
+    #[serde(default)]
+    pub pending_evolution: Option<ScriptPendingEvolution>,
+}
+
+/// 一步可重放剧本操作（引擎调用 + 输入动作 + 暂停解析 + 前后状态哈希）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ScriptOp {
+    /// `pre_action` | `turn`
+    pub op: String,
+    /// `turn` 的动作对（`pre_action` = None）。
+    pub actions: Option<[BattleAction; 2]>,
+    #[serde(default)]
+    pub resolutions: ScriptResolutions,
+    /// 调用前状态指纹哈希（16 hex FNV-1a）。
+    pub pre_hash: String,
+    /// 调用后状态指纹哈希。
+    pub post_hash: String,
+}
+
+/// 一局源对局的可重放剧本（不依赖 agent 实现；只依赖引擎版本）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FrozenGame {
+    pub game_id: String,
+    pub game_index: usize,
+    pub team0_id: String,
+    pub team1_id: String,
+    pub agent0_id: String,
+    pub agent1_id: String,
+    pub winner_idx: usize,
+    pub end_reason: String,
+    pub total_turns: i32,
+    /// 源对局是否用暂停阵亡引擎（auto_switch=false）生成——重放必须使用同一
+    /// `FaintHandler` 模式，否则阵亡暂停语义不同（图谱失配）。
+    #[serde(default)]
+    pub paused_faints: bool,
+    pub snap: SnapBattle,
+    pub slot_pools: [Vec<Vec<BattleSkillSpec>>; 2],
+    pub ops: Vec<ScriptOp>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FrozenLegalAction {
+    pub action_id: String,
+    pub label: String,
+    pub slot: Option<u16>,
+    pub is_forced_switch: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FrozenStrata {
+    pub kind: String,
+    pub turn_bucket: String,
+    pub legal_count: usize,
+    pub alive_self: usize,
+    pub alive_enemy: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FrozenDecision {
+    pub id: String,
+    pub game_id: String,
+    /// 决策点对应的 `FrozenGame.ops` 下标（状态 = 该 op 调用前、解析前）。
+    pub op_index: usize,
+    /// `action_selection` | `forced_switch`
+    pub kind: String,
+    pub side: usize,
+    pub turn: i32,
+    pub state_fingerprint_hash: String,
+    pub legal_actions: Vec<FrozenLegalAction>,
+    /// `forced_switch` 的被打断回合动作对（MCTS 根节点恢复用）；其它 = None。
+    #[serde(default)]
+    pub resume_actions: Option<[BattleAction; 2]>,
+    pub strata: FrozenStrata,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FrozenMeta {
+    pub seed: u32,
+    pub source_agent0: String,
+    pub source_agent1: String,
+    pub games_requested: usize,
+    pub games_generated: usize,
+    pub games_skipped: usize,
+    pub decisions_requested: usize,
+    pub decisions_candidates: usize,
+    pub decisions_selected: usize,
+    pub engine_rev: String,
+    pub engine_source_hash: String,
+    pub db_hash: String,
+    pub rule_hash: String,
+    pub pool_config_hash: String,
+    pub strata: BTreeMap<String, usize>,
+    pub degradations: Vec<String>,
+    pub notes: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FrozenBundle {
+    pub schema: String,
+    pub generator_version: String,
+    pub meta: FrozenMeta,
+    /// 全局技能池（全部技能按名索引；所有源对局共享，避免逐局重复存储）。
+    pub global_pool: BTreeMap<String, BattleSkillSpec>,
+    pub source_games: Vec<FrozenGame>,
+    pub decisions: Vec<FrozenDecision>,
+}
+
+// ─────────────────────────── 评估配置与报告 ───────────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ArmSpec {
+    pub id: String,
+    /// `rule` | `mcts`
+    pub kind: String,
+    /// mcts：种子态迭代预算
+    #[serde(default)]
+    pub iterations: Option<u32>,
+}
+
+impl ArmSpec {
+    pub fn parse_list(spec: &str) -> Result<Vec<ArmSpec>> {
+        let mut out = Vec::new();
+        for raw in spec.split(',') {
+            let token = raw.trim();
+            if token.is_empty() {
+                continue;
+            }
+            if token == "rule" {
+                out.push(ArmSpec {
+                    id: "rule".into(),
+                    kind: "rule".into(),
+                    iterations: None,
+                });
+                continue;
+            }
+            if let Some(rest) = token.strip_prefix("mcts_") {
+                let iters: u32 = rest
+                    .parse()
+                    .with_context(|| format!("臂 `{token}` 的迭代数非法"))?;
+                if iters == 0 {
+                    bail!("臂 `{token}` 的迭代数必须 ≥1");
+                }
+                out.push(ArmSpec {
+                    id: format!("mcts_{iters}"),
+                    kind: "mcts".into(),
+                    iterations: Some(iters),
+                });
+                continue;
+            }
+            bail!("未知基线臂 `{token}`（合法：rule / mcts_<N>，逗号分隔）");
+        }
+        if out.is_empty() {
+            bail!("基线臂列表为空");
+        }
+        let mut seen = std::collections::HashSet::new();
+        for a in &out {
+            if !seen.insert(a.id.clone()) {
+                bail!("基线臂重复: {}", a.id);
+            }
+        }
+        Ok(out)
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OracleConfig {
+    pub kind: String,
+    pub iterations: u32,
+    pub rollout_turns: u32,
+    pub rollout_policy: String,
+    pub opponent_sampler: String,
+    pub frontier_heuristics: bool,
+    pub ranking: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ActionValueOut {
+    pub action_id: String,
+    pub visits: u32,
+    pub q: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OracleDecisionOut {
+    pub best_action_id: Option<String>,
+    pub best_q: Option<f64>,
+    pub best_visits: u32,
+    pub baseline: Option<f64>,
+    pub missing_stats: usize,
+    pub actions: Vec<ActionValueOut>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ArmDecisionOut {
+    pub pick: Option<String>,
+    pub valid: bool,
+    pub top1_agree: bool,
+    pub regret: Option<f64>,
+    pub chosen_q: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DecisionRowOut {
+    pub id: String,
+    pub game_id: String,
+    pub kind: String,
+    pub turn: i32,
+    pub side: usize,
+    pub legal_count: usize,
+    pub oracle: OracleDecisionOut,
+    pub arms: BTreeMap<String, ArmDecisionOut>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RateOut {
+    pub hits: usize,
+    pub total: usize,
+    pub rate: Option<f64>,
+    pub wilson_lo: Option<f64>,
+    pub wilson_hi: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RegretOut {
+    pub n: usize,
+    pub mean: Option<f64>,
+    pub p50: Option<f64>,
+    pub p90: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ArmMetricOut {
+    pub decisions: usize,
+    pub invalid_picks: usize,
+    pub top1: RateOut,
+    pub regret: RegretOut,
+    pub regret_unavailable: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ArmReportOut {
+    pub id: String,
+    pub kind: String,
+    pub iterations: Option<u32>,
+    pub overall: ArmMetricOut,
+    pub by_kind: BTreeMap<String, ArmMetricOut>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EvalManifestOut {
+    pub seed: u32,
+    pub source_games: usize,
+    pub decisions: usize,
+    pub frozen_hash: String,
+    pub engine_rev: String,
+    pub engine_source_hash: String,
+    pub db_hash: String,
+    pub rule_hash: String,
+    pub pool_config_hash: String,
+    pub oracle_config: OracleConfig,
+    pub arms: Vec<ArmSpec>,
+    pub threads: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EvalReport {
+    pub schema: String,
+    pub generator_version: String,
+    pub manifest: EvalManifestOut,
+    pub frozen: Value,
+    pub oracle: Value,
+    pub arms: Vec<ArmReportOut>,
+    pub degradations: Vec<String>,
+    pub notes: Vec<String>,
+    pub rows: Vec<DecisionRowOut>,
+}
+
+pub struct EvalRunOutput {
+    pub bundle: FrozenBundle,
+    pub report: EvalReport,
+    pub frozen_json: String,
+    pub report_json: String,
+    pub markdown: String,
+}
+
+// ─────────────────────────── 小工具 ───────────────────────────
+
+fn fnv_hex(bytes: &[u8]) -> String {
+    format!("{:016x}", manifest::fnv1a64(bytes))
+}
+
+fn fp_hash(state: &BattleState) -> String {
+    fnv_hex(state_fingerprint(state).as_bytes())
+}
+
+fn turn_bucket(turn: i32) -> &'static str {
+    if turn <= 2 {
+        "opening"
+    } else if turn <= 7 {
+        "mid"
+    } else {
+        "late"
+    }
+}
+
+fn alive_count(state: &BattleState, side: usize) -> usize {
+    state
+        .sides
+        .get(side)
+        .map(|s| {
+            s.pets
+                .iter()
+                .filter(|p| !p.fainted && !p.is_off_field)
+                .count()
+        })
+        .unwrap_or(0)
+}
+
+fn wilson_ci(hits: usize, total: usize) -> (Option<f64>, Option<f64>, Option<f64>) {
+    if total == 0 {
+        return (None, None, None);
+    }
+    let n = total as f64;
+    let p = hits as f64 / n;
+    let z = 1.959963984540054_f64;
+    let z2 = z * z;
+    let denom = 1.0 + z2 / n;
+    let center = (p + z2 / (2.0 * n)) / denom;
+    let half = (p * (1.0 - p) / n + z2 / (4.0 * n * n)).sqrt() * z / denom;
+    (
+        Some(p),
+        Some((center - half).max(0.0)),
+        Some((center + half).min(1.0)),
+    )
+}
+
+fn percentile(sorted: &[f64], p: f64) -> Option<f64> {
+    if sorted.is_empty() {
+        return None;
+    }
+    let idx = ((sorted.len() - 1) as f64 * p).round() as usize;
+    sorted.get(idx).copied()
+}
+
+// ─────────────────────────── 剧本重放与决策点采集 ───────────────────────────
+
+fn script_resolutions_from(op: &crate::replay_gate::TracedOp) -> ScriptResolutions {
+    ScriptResolutions {
+        pending_switch: op.resolutions.pending_switch.as_ref().map(|p| ScriptPendingSwitch {
+            id: p.id,
+            side: p.side_idx,
+            choice: p.choice,
+        }),
+        pending_evolution: op
+            .resolutions
+            .pending_evolution
+            .as_ref()
+            .map(|p| ScriptPendingEvolution {
+                side: p.side_idx,
+                pet_id: p.pet_id.clone(),
+                choice: p.choice,
+            }),
+    }
+}
+
+fn frozen_game_from_traced(
+    game_index: usize,
+    team0_id: &str,
+    team1_id: &str,
+    agent0_id: &str,
+    agent1_id: &str,
+    outcome: &crate::runner::GameOutcome,
+    traced: &TracedGame,
+) -> FrozenGame {
+    let ops: Vec<ScriptOp> = traced
+        .ops
+        .iter()
+        .map(|op| ScriptOp {
+            op: op.frame.op.clone(),
+            actions: op.actions.clone(),
+            resolutions: script_resolutions_from(op),
+            pre_hash: fnv_hex(op.frame.pre.as_bytes()),
+            post_hash: fnv_hex(op.frame.post.as_bytes()),
+        })
+        .collect();
+    FrozenGame {
+        game_id: format!("g{game_index:03}"),
+        game_index,
+        team0_id: team0_id.to_string(),
+        team1_id: team1_id.to_string(),
+        agent0_id: agent0_id.to_string(),
+        agent1_id: agent1_id.to_string(),
+        winner_idx: outcome.winner_idx,
+        end_reason: outcome.end_reason.clone(),
+        total_turns: outcome.total_turns,
+        paused_faints: true,
+        snap: traced.snap.clone(),
+        slot_pools: [
+            traced.teams.0.slot_pools.clone(),
+            traced.teams.1.slot_pools.clone(),
+        ],
+        ops,
+    }
+}
+
+fn apply_script_resolutions(
+    state: &mut BattleState,
+    resolutions: &ScriptResolutions,
+    frame: usize,
+) -> Result<(), String> {
+    if let Some(expected) = &resolutions.pending_switch {
+        let request = state
+            .pending_switch
+            .as_mut()
+            .ok_or_else(|| format!("帧 {frame}: 期望 pending_switch，实际无请求"))?;
+        if request.id != expected.id || request.side_idx != expected.side {
+            return Err(format!(
+                "帧 {frame}: pending_switch 不匹配（期望 id={} side={}，实际 id={} side={}）",
+                expected.id, expected.side, request.id, request.side_idx
+            ));
+        }
+        request.choice = expected.choice;
+    }
+    if let Some(expected) = &resolutions.pending_evolution {
+        let request = state
+            .pending_evolution_direction
+            .as_mut()
+            .ok_or_else(|| format!("帧 {frame}: 期望 pending_evolution，实际无请求"))?;
+        if request.side_idx != expected.side || request.pet_id != expected.pet_id {
+            return Err(format!(
+                "帧 {frame}: pending_evolution 不匹配（期望 side={} pet={}，实际 side={} pet={}）",
+                expected.side, expected.pet_id, request.side_idx, request.pet_id
+            ));
+        }
+        request.choice = expected.choice;
+    }
+    Ok(())
+}
+
+fn recipe_engine(paused_faints: bool) -> BattleEngine {
+    if paused_faints {
+        let handler = battle_core::engine::faint_handler::FaintHandler {
+            ability_hooks: Box::new(battle_core::abilities::TraitAwareHooks::new(
+                TraitRegistry::default_registry(),
+            )),
+            skill_effect_registry:
+                battle_core::abilities::SkillEffectRegistry::default_registry(),
+            auto_switch: false,
+        };
+        BattleEngine::new(None, Some(handler), default_type_resolver)
+    } else {
+        BattleEngine::new(None, None, default_type_resolver)
+    }
+}
+
+fn build_recipe_state(
+    game: &FrozenGame,
+    global_pool: &BTreeMap<String, BattleSkillSpec>,
+) -> BattleState {
+    let registry = TraitRegistry::default_registry();
+    let mut state = build_state_with_registry(&game.snap, &registry);
+    for (side_idx, pools) in [(0usize, &game.slot_pools[0]), (1usize, &game.slot_pools[1])] {
+        for (slot, pool) in pools.iter().enumerate() {
+            if let Some(pet) = state.sides.get(side_idx).and_then(|s| s.pets.get(slot)) {
+                state.skill_pools.insert(pet.spec.id.clone(), pool.clone());
+            }
+        }
+    }
+    for (name, spec) in global_pool {
+        state.global_skill_pool.insert(name.clone(), spec.clone());
+    }
+    state
+}
+
+/// 一次重放访问到的决策点视图。
+pub struct DecisionVisit<'a> {
+    pub op_index: usize,
+    pub kind: &'static str,
+    pub side: usize,
+    pub state: &'a BattleState,
+    pub resume_actions: Option<[BattleAction; 2]>,
+    pub turn: i32,
+}
+
+/// 纯引擎重放一局源对局剧本，按顺序访问所有可评估决策点。
+///
+/// 与 `replay_gate` 同一恢复语义；每步校验 `pre_hash` / `post_hash`
+/// （引擎或剧本失配时返回 Err，不静默跳过）。
+pub fn replay_frozen_game<F>(
+    game: &FrozenGame,
+    global_pool: &BTreeMap<String, BattleSkillSpec>,
+    mut on_decision: F,
+) -> Result<(), String>
+where
+    F: FnMut(&DecisionVisit<'_>) -> Result<(), String>,
+{
+    let mut state = build_recipe_state(game, global_pool);
+    let engine = recipe_engine(game.paused_faints);
+    let mut awaiting_action_selection = false;
+
+    for (idx, op) in game.ops.iter().enumerate() {
+        // 阵亡补位（action 决策点）：状态停在 pending_switch.choice == None，
+        // 当前 op 的 resolutions 将写入选择并恢复被打断的回合。
+        if let Some(req) = state.pending_switch.as_ref().filter(|r| r.choice.is_none()) {
+            let resume_pair = op
+                .resolutions
+                .pending_switch
+                .as_ref()
+                .filter(|p| p.side == req.side_idx && p.choice.is_some())
+                .and(op.actions.clone());
+            if !req.alive_indices.is_empty() {
+                if let Some(pair) = resume_pair {
+                    let visit = DecisionVisit {
+                        op_index: idx,
+                        kind: "forced_switch",
+                        side: req.side_idx,
+                        state: &state,
+                        resume_actions: Some(pair),
+                        turn: state.turn,
+                    };
+                    on_decision(&visit)?;
+                }
+            }
+        }
+
+        apply_script_resolutions(&mut state, &op.resolutions, idx)?;
+
+        let pre = fp_hash(&state);
+        if pre != op.pre_hash {
+            return Err(format!(
+                "{} 帧 {idx}: pre 指纹失配（存储 {} / 重放 {}）",
+                game.game_id, op.pre_hash, pre
+            ));
+        }
+
+        // 回合动作选择决策点：pre_action 完成后、首个 turn 调用前（尚无 pending_switch）。
+        if op.op == "turn"
+            && awaiting_action_selection
+            && state.pending_switch.is_none()
+            && state.winner.is_none()
+        {
+            awaiting_action_selection = false;
+            for side in [0usize, 1usize] {
+                let visit = DecisionVisit {
+                    op_index: idx,
+                    kind: "action_selection",
+                    side,
+                    state: &state,
+                    resume_actions: None,
+                    turn: state.turn,
+                };
+                on_decision(&visit)?;
+            }
+        }
+
+        match &op.actions {
+            None => {
+                let ended = engine.execute_pre_action(&mut state);
+                if !ended {
+                    awaiting_action_selection = true;
+                }
+            }
+            Some([a0, a1]) => {
+                engine.execute_turn(&mut state, a0.clone(), a1.clone());
+            }
+        }
+
+        let post = fp_hash(&state);
+        if post != op.post_hash {
+            return Err(format!(
+                "{} 帧 {idx}: post 指纹失配（存储 {} / 重放 {}）",
+                game.game_id, op.post_hash, post
+            ));
+        }
+    }
+    Ok(())
+}
+
+#[derive(Debug, Clone)]
+struct Candidate {
+    game_id: String,
+    game_index: usize,
+    op_index: usize,
+    kind: String,
+    side: usize,
+    turn: i32,
+    state_fingerprint_hash: String,
+    legal_actions: Vec<FrozenLegalAction>,
+    resume_actions: Option<[BattleAction; 2]>,
+    strata: FrozenStrata,
+}
+
+fn candidate_from_visit(game: &FrozenGame, visit: &DecisionVisit<'_>) -> Option<Candidate> {
+    let projected = project_legal_actions(visit.state, visit.side);
+    if projected.is_empty() {
+        return None;
+    }
+    let legal_actions: Vec<FrozenLegalAction> = projected
+        .iter()
+        .map(|a| FrozenLegalAction {
+            action_id: a.action_id.clone(),
+            label: a.label.clone(),
+            slot: a.slot,
+            is_forced_switch: a.is_forced_switch,
+        })
+        .collect();
+    let bucket = turn_bucket(visit.turn).to_string();
+    let strata = FrozenStrata {
+        kind: visit.kind.to_string(),
+        turn_bucket: bucket,
+        legal_count: legal_actions.len(),
+        alive_self: alive_count(visit.state, visit.side),
+        alive_enemy: alive_count(visit.state, 1 - visit.side),
+    };
+    Some(Candidate {
+        game_id: game.game_id.clone(),
+        game_index: game.game_index,
+        op_index: visit.op_index,
+        kind: visit.kind.to_string(),
+        side: visit.side,
+        turn: visit.turn,
+        state_fingerprint_hash: fp_hash(visit.state),
+        legal_actions,
+        resume_actions: visit.resume_actions.clone(),
+        strata,
+    })
+}
+
+fn stratum_key(c: &Candidate) -> String {
+    format!("{}/{}", c.kind, c.strata.turn_bucket)
+}
+
+/// 确定性分层选取：按「决策类型 × 回合段」占比做跨对局轮转（同层内按 game 轮转），
+/// 不依赖 HashMap 迭代序。
+fn select_candidates(candidates: Vec<Candidate>, target: usize) -> Vec<Candidate> {
+    if target == 0 || candidates.is_empty() {
+        return Vec::new();
+    }
+    if target >= candidates.len() {
+        let mut all = candidates;
+        sort_candidates(&mut all);
+        return all;
+    }
+    let mut by_stratum: BTreeMap<String, Vec<Candidate>> = BTreeMap::new();
+    for c in candidates {
+        by_stratum.entry(stratum_key(&c)).or_default().push(c);
+    }
+    let mut queues: BTreeMap<String, VecDeque<Candidate>> = BTreeMap::new();
+    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+    for (key, mut list) in by_stratum {
+        sort_candidates(&mut list);
+        // 按 game 分组后轮转交织，避免单局占满一层。
+        let mut by_game: BTreeMap<usize, VecDeque<Candidate>> = BTreeMap::new();
+        for c in list {
+            by_game.entry(c.game_index).or_default().push_back(c);
+        }
+        let mut queue = VecDeque::new();
+        loop {
+            let mut any = false;
+            for q in by_game.values_mut() {
+                if let Some(c) = q.pop_front() {
+                    queue.push_back(c);
+                    any = true;
+                }
+            }
+            if !any {
+                break;
+            }
+        }
+        counts.insert(key.clone(), queue.len());
+        queues.insert(key, queue);
+    }
+
+    let mut selected: Vec<Candidate> = Vec::with_capacity(target);
+    let mut picked: BTreeMap<String, usize> = BTreeMap::new();
+    while selected.len() < target {
+        let mut best_key: Option<String> = None;
+        for (key, queue) in queues.iter() {
+            if queue.is_empty() {
+                continue;
+            }
+            let count = *counts.get(key).unwrap_or(&1);
+            let picked_n = *picked.get(key).unwrap_or(&0);
+            match &best_key {
+                None => best_key = Some(key.clone()),
+                Some(bk) => {
+                    let b_count = *counts.get(bk).unwrap_or(&1);
+                    let b_picked = *picked.get(bk).unwrap_or(&0);
+                    // 选 picked/count 最小者（交叉相乘避免浮点）；并列取 key 字典序小者。
+                    let lhs = picked_n * b_count;
+                    let rhs = b_picked * count;
+                    if lhs < rhs || (lhs == rhs && key < bk) {
+                        best_key = Some(key.clone());
+                    }
+                }
+            }
+        }
+        let Some(key) = best_key else {
+            break;
+        };
+        if let Some(c) = queues.get_mut(&key).and_then(|q| q.pop_front()) {
+            selected.push(c);
+            *picked.entry(key).or_insert(0) += 1;
+        } else {
+            break;
+        }
+    }
+    sort_candidates(&mut selected);
+    selected
+}
+
+fn sort_candidates(list: &mut [Candidate]) {
+    list.sort_by(|a, b| {
+        (a.game_index, a.op_index, kind_rank(&a.kind), a.side).cmp(&(
+            b.game_index,
+            b.op_index,
+            kind_rank(&b.kind),
+            b.side,
+        ))
+    });
+}
+
+fn kind_rank(kind: &str) -> u8 {
+    match kind {
+        "action_selection" => 0,
+        "forced_switch" => 1,
+        _ => 2,
+    }
+}
+
+// ─────────────────────────── 冻结集构建 ───────────────────────────
+
+fn lookup_agent<'a>(
+    pool: &'a PoolConfig,
+    requested: Option<&str>,
+    prefer_self: bool,
+) -> Result<&'a ai_bench::AgentDef> {
+    if let Some(id) = requested {
+        return pool
+            .self_agents
+            .iter()
+            .chain(pool.opponents.iter())
+            .find(|a| a.id == id)
+            .ok_or_else(|| anyhow!("池配置里找不到源对局 agent: {id}"));
+    }
+    let first_pool = if prefer_self {
+        &pool.self_agents
+    } else {
+        &pool.opponents
+    };
+    if let Some(a) = first_pool.iter().find(|a| a.kind == "rule_based") {
+        return Ok(a);
+    }
+    if let Some(a) = pool
+        .self_agents
+        .iter()
+        .chain(pool.opponents.iter())
+        .find(|a| a.kind == "rule_based")
+    {
+        return Ok(a);
+    }
+    first_pool
+        .first()
+        .ok_or_else(|| anyhow!("池配置没有可用 agent（self/opponents 均为空）"))
+}
+
+/// 生成冻结集（Batch A）：确定性自对弈 → 剧本 → 决策点候选 → 分层冻结。
+#[allow(clippy::too_many_arguments)]
+pub fn build_frozen_bundle(
+    cfg: &PoolConfig,
+    config_bytes: &[u8],
+    db: &Db,
+    db_path: &Path,
+    games_requested: usize,
+    decisions_requested: usize,
+    seed: u32,
+    source_agent0: Option<&str>,
+    source_agent1: Option<&str>,
+) -> Result<FrozenBundle> {
+    if games_requested == 0 {
+        bail!("games_requested 必须 ≥1");
+    }
+    let global_pool: HashMap<String, BattleSkillSpec> = db
+        .all_skills()
+        .context("读取种子库技能表失败")?
+        .iter()
+        .map(|r| (r.name.clone(), convert::skill_row_to_spec(r)))
+        .collect();
+    if global_pool.is_empty() {
+        bail!("种子库技能表为空");
+    }
+    let built_teams: Vec<ai_bench::BuiltTeam> = cfg
+        .teams
+        .iter()
+        .map(|t| ai_bench::build_team(t, db))
+        .collect::<Result<_>>()?;
+    if built_teams.is_empty() {
+        bail!("池配置 teams 为空");
+    }
+    let all_agents: HashMap<String, ai_bench::AgentDef> = cfg
+        .self_agents
+        .iter()
+        .chain(cfg.opponents.iter())
+        .map(|a| (a.id.clone(), a.clone()))
+        .collect();
+
+    let def0 = lookup_agent(cfg, source_agent0, true)?.clone();
+    let def1 = lookup_agent(cfg, source_agent1, false)?.clone();
+
+    let mut degradations: Vec<String> = Vec::new();
+    for t in &built_teams {
+        for d in &t.degradations {
+            degradations.push(format!("team {}: {}", t.id, d));
+        }
+    }
+    let mut source_games: Vec<FrozenGame> = Vec::new();
+    let mut all_candidates: Vec<Candidate> = Vec::new();
+    let mut games_skipped = 0usize;
+    let n_teams = built_teams.len();
+
+    let global_pool_btree: BTreeMap<String, BattleSkillSpec> = global_pool
+        .iter()
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    for gi in 0..games_requested {
+        let t0_idx = gi % n_teams;
+        let t1_idx = if n_teams == 1 {
+            0
+        } else {
+            (t0_idx + 1 + (gi / n_teams) % (n_teams - 1)) % n_teams
+        };
+        let team0 = &built_teams[t0_idx];
+        let team1 = &built_teams[t1_idx];
+        let gseed = game_seed(seed, gi as u64);
+        let mut agent0 = ai_bench::build_agent(&def0, cfg, &all_agents, 0)
+            .with_context(|| format!("源对局 agent0 构建失败（{}）", def0.id))?;
+        let mut agent1 = ai_bench::build_agent(&def1, cfg, &all_agents, 0)
+            .with_context(|| format!("源对局 agent1 构建失败（{}）", def1.id))?;
+        agent0.set_seed(gseed as u64);
+        agent1.set_seed((gseed as u64) ^ 0x9E37_79B9_7F4A_7C15);
+        let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let mut rng = SimpleRng::from_seed(gseed);
+            let mut rec = TurnRecorder::benchmark();
+            run_game_traced_paused_faints(
+                gi,
+                &team0.sourced,
+                &team1.sourced,
+                &global_pool,
+                &mut rng,
+                &mut rec,
+                &mut agent0,
+                &mut agent1,
+            )
+        }));
+        let (outcome, traced) = match run {
+            Ok((outcome, traced)) => (outcome, traced),
+            Err(_) => {
+                games_skipped += 1;
+                degradations.push(format!("game {gi}: 引擎 panic，整局跳过"));
+                continue;
+            }
+        };
+        if outcome.end_reason == "engine_error" {
+            games_skipped += 1;
+            degradations.push(format!("game {gi}: engine_error 整局跳过"));
+            continue;
+        }
+        let game = frozen_game_from_traced(
+            gi,
+            &team0.id,
+            &team1.id,
+            &def0.id,
+            &def1.id,
+            &outcome,
+            &traced,
+        );
+
+        // 只在该局重放校验通过时才接收其决策点候选（避免半局污染冻结集）。
+        let mut game_candidates: Vec<Candidate> = Vec::new();
+        let replay_result = replay_frozen_game(&game, &global_pool_btree, |visit| {
+            if let Some(c) = candidate_from_visit(&game, visit) {
+                game_candidates.push(c);
+            }
+            Ok(())
+        });
+        match replay_result {
+            Ok(()) => {
+                all_candidates.extend(game_candidates);
+                source_games.push(game);
+            }
+            Err(e) => {
+                games_skipped += 1;
+                degradations.push(format!("game {gi}: 剧本重放校验失败，整局跳过（{e}）"));
+            }
+        }
+    }
+
+    let candidates_total = all_candidates.len();
+    let selected = select_candidates(all_candidates, decisions_requested);
+    let mut decisions: Vec<FrozenDecision> = Vec::with_capacity(selected.len());
+    let mut strata_counts: BTreeMap<String, usize> = BTreeMap::new();
+    for (i, c) in selected.into_iter().enumerate() {
+        *strata_counts.entry(stratum_key(&c)).or_insert(0) += 1;
+        decisions.push(FrozenDecision {
+            id: format!("d{:04}", i + 1),
+            game_id: c.game_id,
+            op_index: c.op_index,
+            kind: c.kind,
+            side: c.side,
+            turn: c.turn,
+            state_fingerprint_hash: c.state_fingerprint_hash,
+            legal_actions: c.legal_actions,
+            resume_actions: c.resume_actions,
+            strata: c.strata,
+        });
+    }
+
+    let mut notes = vec![
+        "冻结集 v1 源对局 = 确定性自对弈（rule_based 默认），全知状态口径；隐藏信息/观测口径留给 ADR-487 与 Batch B".to_string(),
+        "oracle v1 = 版本化高预算同引擎强搜索代理（非绝对真值）；小残局精确求解器尚未接入（见 degradations）".to_string(),
+        "决策点坐标沿用 ADR-477 D2：ActionSelection（pre_action 后首个 turn 前）/ ForcedSwitch（pending_switch.choice=None）".to_string(),
+        "forced_switch 冻结 v1 覆盖回合内阵亡暂停（turn resume）；pre_action 暂停（回合开始特性致死）待后续增量".to_string(),
+    ];
+    let mut degradations = degradations;
+    degradations.push(
+        "oracle_exact_endgame_solver: not_implemented_in_v1（当前一律用版本化强搜索代理；残局精确求解列为后续增量）"
+            .to_string(),
+    );
+    if games_skipped > 0 {
+        notes.push(format!("源对局跳过 {games_skipped} 局（见 degradations）"));
+    }
+
+    let meta = FrozenMeta {
+        seed,
+        source_agent0: def0.id.clone(),
+        source_agent1: def1.id.clone(),
+        games_requested,
+        games_generated: source_games.len(),
+        games_skipped,
+        decisions_requested,
+        decisions_candidates: candidates_total,
+        decisions_selected: decisions.len(),
+        engine_rev: manifest::git_rev(),
+        engine_source_hash: manifest::engine_source_hash().unwrap_or_else(|| "unknown".into()),
+        db_hash: manifest::hash_file(db_path).unwrap_or_else(|_| "unreadable".into()),
+        rule_hash: db.rule_hash(),
+        pool_config_hash: fnv_hex(config_bytes),
+        strata: strata_counts,
+        degradations,
+        notes,
+    };
+
+    Ok(FrozenBundle {
+        schema: SCHEMA_FROZEN.to_string(),
+        generator_version: GENERATOR_VERSION.to_string(),
+        meta,
+        global_pool: global_pool_btree,
+        source_games,
+        decisions,
+    })
+}
+
+// ─────────────────────────── oracle / 基线评估 ───────────────────────────
+
+#[derive(Debug, Clone)]
+struct SelectedState {
+    decision: FrozenDecision,
+    state: BattleState,
+    resume_actions: Option<(BattleAction, BattleAction)>,
+}
+
+fn collect_selected_states(bundle: &FrozenBundle) -> Result<Vec<SelectedState>> {
+    let mut by_game: HashMap<&str, Vec<usize>> = HashMap::new();
+    for (i, d) in bundle.decisions.iter().enumerate() {
+        by_game.entry(d.game_id.as_str()).or_default().push(i);
+    }
+    let mut slots: Vec<Option<SelectedState>> = (0..bundle.decisions.len()).map(|_| None).collect();
+    for game in &bundle.source_games {
+        let Some(indices) = by_game.get(game.game_id.as_str()) else {
+            continue;
+        };
+        let mut wanted: HashMap<(usize, String, usize), usize> = HashMap::new();
+        for &i in indices {
+            let d = &bundle.decisions[i];
+            wanted.insert((d.op_index, d.kind.clone(), d.side), i);
+        }
+        let mut matched = 0usize;
+        let mut mismatch: Option<String> = None;
+        replay_frozen_game(game, &bundle.global_pool, |visit| {
+            let key = (visit.op_index, visit.kind.to_string(), visit.side);
+            let Some(&idx) = wanted.get(&key) else {
+                return Ok(());
+            };
+            let d = &bundle.decisions[idx];
+            // 校验引擎合法集与冻结记录一致（引擎规则/版本变化必须显式失败，不静默）。
+            let cur_ids: Vec<String> = project_legal_actions(visit.state, visit.side)
+                .into_iter()
+                .map(|a| a.action_id)
+                .collect();
+            let stored_ids: Vec<String> = d.legal_actions.iter().map(|a| a.action_id.clone()).collect();
+            if cur_ids != stored_ids {
+                mismatch = Some(format!(
+                    "决策点 {} 合法集与冻结记录不一致（引擎版本变化？）",
+                    d.id
+                ));
+                return Err("legal_action_mismatch".into());
+            }
+            if fp_hash(visit.state) != d.state_fingerprint_hash {
+                mismatch = Some(format!("决策点 {} 状态指纹与冻结记录不一致", d.id));
+                return Err("state_fingerprint_mismatch".into());
+            }
+            let resume = visit
+                .resume_actions
+                .as_ref()
+                .map(|p| (p[0].clone(), p[1].clone()));
+            slots[idx] = Some(SelectedState {
+                decision: d.clone(),
+                state: visit.state.clone(),
+                resume_actions: resume,
+            });
+            matched += 1;
+            Ok(())
+        })
+        .map_err(|e| {
+            anyhow!(
+                "重放 {} 失败: {}{}",
+                game.game_id,
+                e,
+                mismatch
+                    .as_ref()
+                    .map(|m| format!("（{m}）"))
+                    .unwrap_or_default()
+            )
+        })?;
+        if matched != indices.len() {
+            bail!(
+                "{} 只匹配到 {matched}/{} 个选中决策点（冻结剧本与决策索引不一致）",
+                game.game_id,
+                indices.len()
+            );
+        }
+    }
+    let mut out = Vec::with_capacity(bundle.decisions.len());
+    for (i, slot) in slots.into_iter().enumerate() {
+        out.push(slot.ok_or_else(|| anyhow!("决策点 {} 未被重放匹配到", bundle.decisions[i].id))?);
+    }
+    Ok(out)
+}
+
+#[derive(Debug, Clone)]
+struct MctsEvalOutcome {
+    chosen: Option<String>,
+    chosen_q: Option<f64>,
+    oracle_best: Option<String>,
+    oracle_best_q: Option<f64>,
+    oracle_best_visits: u32,
+    baseline: Option<f64>,
+    missing_stats: usize,
+    actions: Vec<ActionValueOut>,
+    legal_ids: Vec<String>,
+}
+
+fn q_of(row: &ActionValueOut) -> f64 {
+    row.q
+}
+
+fn sort_for_rank(rows: &mut [ActionValueOut]) {
+    rows.sort_by(|a, b| {
+        b.q.total_cmp(&a.q)
+            .then_with(|| b.visits.cmp(&a.visits))
+            .then_with(|| a.action_id.cmp(&b.action_id))
+    });
+}
+
+fn run_mcts_eval(
+    state: &BattleState,
+    side: usize,
+    resume: Option<(BattleAction, BattleAction)>,
+    seed: u64,
+    iterations: u32,
+    rollout_turns: u32,
+) -> Result<MctsEvalOutcome> {
+    let mut agent = MctsAgent::new(
+        Box::new(RandomOpponentSampler::new()),
+        Some(Box::new(HeuristicRolloutPolicy::new(default_type_resolver))),
+        0,
+        rollout_turns.max(1),
+        default_type_resolver,
+    )
+    .with_seed(seed)
+    .without_frontier_heuristics();
+    agent.seeded_iteration_budget = iterations.max(1);
+
+    let (stats_map, baseline) = if resume.is_some() {
+        agent.search_with_stats_for_display_with_resume(state, side, resume)
+    } else {
+        agent.search_with_stats_for_display(state, side)
+    }
+    .ok_or_else(|| anyhow!("MCTS 搜索无合法动作/无法产出统计（side={side}, turn={}）", state.turn))?;
+
+    let engine_actions = LegalActionGenerator.generate_actions(state, side);
+    let mut rows: Vec<ActionValueOut> = Vec::new();
+    let mut legal_ids: Vec<String> = Vec::new();
+    let mut missing = 0usize;
+    for action in &engine_actions {
+        let id = action_id_for(action);
+        legal_ids.push(id.clone());
+        match stats_map.get(action) {
+            Some(st) if st.visits > 0 => rows.push(ActionValueOut {
+                action_id: id,
+                visits: st.visits,
+                q: st.total_reward / st.visits as f64,
+            }),
+            Some(st) => {
+                missing += 1;
+                rows.push(ActionValueOut {
+                    action_id: id,
+                    visits: st.visits,
+                    q: 0.0,
+                });
+            }
+            None => {
+                missing += 1;
+                rows.push(ActionValueOut {
+                    action_id: id,
+                    visits: 0,
+                    q: 0.0,
+                });
+            }
+        }
+    }
+    rows.sort_by(|a, b| a.action_id.cmp(&b.action_id));
+
+    let mut ranked: Vec<ActionValueOut> = rows.iter().filter(|r| r.visits > 0).cloned().collect();
+    sort_for_rank(&mut ranked);
+    let (best_id, best_q, best_visits) = ranked
+        .first()
+        .map(|r| (Some(r.action_id.clone()), Some(q_of(r)), r.visits))
+        .unwrap_or((None, None, 0));
+    let chosen = ranked.first().map(|r| r.action_id.clone());
+    let chosen_q = ranked.first().map(q_of);
+    Ok(MctsEvalOutcome {
+        chosen,
+        chosen_q,
+        oracle_best: best_id,
+        oracle_best_q: best_q,
+        oracle_best_visits: best_visits,
+        baseline,
+        missing_stats: missing,
+        actions: rows,
+        legal_ids,
+    })
+}
+
+fn run_arm_mcts(
+    state: &BattleState,
+    side: usize,
+    resume: Option<(BattleAction, BattleAction)>,
+    seed: u64,
+    iterations: u32,
+    rollout_turns: u32,
+) -> Result<(Option<String>, Option<f64>, Vec<String>)> {
+    let out = run_mcts_eval(state, side, resume, seed, iterations, rollout_turns)?;
+    Ok((out.chosen, out.chosen_q, out.legal_ids))
+}
+
+fn run_arm_rule(
+    state: &BattleState,
+    side: usize,
+    seed: u64,
+) -> Result<(Option<String>, Vec<String>)> {
+    let agent = RuleBasedAgent::new(default_type_resolver);
+    let mut rng = SimpleRng::from_seed((seed as u32) | 1);
+    let chosen = agent.search_with_rng(state, side, &mut rng).map(|a| action_id_for(&a));
+    let legal_ids: Vec<String> = LegalActionGenerator
+        .generate_actions(state, side)
+        .iter()
+        .map(action_id_for)
+        .collect();
+    Ok((chosen, legal_ids))
+}
+
+fn derive_seed(tag: &str, base_seed: u32, decision_id: &str) -> u64 {
+    manifest::fnv1a64(format!("{tag}:{base_seed}:{decision_id}").as_bytes())
+}
+
+struct DecisionEval {
+    row: DecisionRowOut,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn evaluate_decision(
+    sel: &SelectedState,
+    oracle_iters: u32,
+    rollout_turns: u32,
+    arms: &[ArmSpec],
+    base_seed: u32,
+) -> Result<DecisionEval> {
+    let d = &sel.decision;
+    let oracle = run_mcts_eval(
+        &sel.state,
+        d.side,
+        sel.resume_actions.clone(),
+        derive_seed("oracle", base_seed, &d.id),
+        oracle_iters,
+        rollout_turns,
+    )?;
+    // 合法集以引擎为准；冻结记录的合法集已在 collect 阶段核对过。
+    let legal_ids = oracle.legal_ids.clone();
+    let mut oracle_q_by_id: HashMap<String, f64> = HashMap::new();
+    for a in &oracle.actions {
+        oracle_q_by_id.insert(a.action_id.clone(), a.q);
+    }
+    let mut arms_out: BTreeMap<String, ArmDecisionOut> = BTreeMap::new();
+    for arm in arms {
+        let (pick, chosen_q_own, legal_for_arm) = match arm.kind.as_str() {
+            "rule" => {
+                let (pick, legal) = run_arm_rule(&sel.state, d.side, derive_seed("arm", base_seed, &format!("{}-{}", arm.id, d.id)))?;
+                (pick, None, legal)
+            }
+            "mcts" => {
+                let iters = arm.iterations.unwrap_or(50);
+                let (pick, q, legal) = run_arm_mcts(
+                    &sel.state,
+                    d.side,
+                    sel.resume_actions.clone(),
+                    derive_seed("arm", base_seed, &format!("{}-{}", arm.id, d.id)),
+                    iters,
+                    rollout_turns,
+                )?;
+                (pick, q, legal)
+            }
+            other => bail!("未知 arm kind: {other}"),
+        };
+        let valid = pick
+            .as_ref()
+            .map(|p| legal_for_arm.iter().any(|id| id == p) && legal_ids.iter().any(|id| id == p))
+            .unwrap_or(false);
+        let oracle_q = pick.as_ref().and_then(|p| oracle_q_by_id.get(p).copied());
+        let top1_agree = match (&pick, &oracle.oracle_best, oracle_q, oracle.oracle_best_q) {
+            (Some(p), Some(b), Some(q), Some(bq)) => p == b || (q - bq).abs() <= TOP1_TIE_EPS,
+            _ => false,
+        };
+        let regret = match (oracle.oracle_best_q, oracle_q) {
+            (Some(bq), Some(q)) if valid => Some((bq - q).max(0.0)),
+            _ => None,
+        };
+        arms_out.insert(
+            arm.id.clone(),
+            ArmDecisionOut {
+                pick: pick.clone(),
+                valid,
+                top1_agree,
+                regret,
+                chosen_q: oracle_q.or(chosen_q_own),
+            },
+        );
+    }
+    let row = DecisionRowOut {
+        id: d.id.clone(),
+        game_id: d.game_id.clone(),
+        kind: d.kind.clone(),
+        turn: d.turn,
+        side: d.side,
+        legal_count: d.legal_actions.len(),
+        oracle: OracleDecisionOut {
+            best_action_id: oracle.oracle_best,
+            best_q: oracle.oracle_best_q,
+            best_visits: oracle.oracle_best_visits,
+            baseline: oracle.baseline,
+            missing_stats: oracle.missing_stats,
+            actions: oracle.actions,
+        },
+        arms: arms_out,
+    };
+    Ok(DecisionEval { row })
+}
+
+fn aggregate_arm(arm: &ArmSpec, rows: &[DecisionRowOut]) -> Result<ArmMetricOut> {
+    let mut invalid = 0usize;
+    let mut top_hits = 0usize;
+    let mut total = 0usize;
+    let mut regrets: Vec<f64> = Vec::new();
+    let mut regret_unavailable = 0usize;
+    for row in rows {
+        let Some(a) = row.arms.get(&arm.id) else {
+            continue;
+        };
+        total += 1;
+        if !a.valid {
+            invalid += 1;
+        }
+        if a.top1_agree {
+            top_hits += 1;
+        }
+        match a.regret {
+            Some(r) => regrets.push(r),
+            None => regret_unavailable += 1,
+        }
+    }
+    let (rate, lo, hi) = wilson_ci(top_hits, total);
+    regrets.sort_by(f64::total_cmp);
+    let mean = if regrets.is_empty() {
+        None
+    } else {
+        Some(regrets.iter().sum::<f64>() / regrets.len() as f64)
+    };
+    Ok(ArmMetricOut {
+        decisions: total,
+        invalid_picks: invalid,
+        top1: RateOut {
+            hits: top_hits,
+            total,
+            rate,
+            wilson_lo: lo,
+            wilson_hi: hi,
+        },
+        regret: RegretOut {
+            n: regrets.len(),
+            mean,
+            p50: percentile(&regrets, 0.5),
+            p90: percentile(&regrets, 0.9),
+        },
+        regret_unavailable: regret_unavailable,
+    })
+}
+
+/// 在给定冻结集上跑 oracle + 基线臂，产出报告。
+#[allow(clippy::too_many_arguments)]
+pub fn evaluate_frozen(
+    bundle: &FrozenBundle,
+    oracle_iters: u32,
+    rollout_turns: u32,
+    arms: &[ArmSpec],
+    threads: usize,
+    frozen_json: &str,
+) -> Result<EvalReport> {
+    if oracle_iters == 0 {
+        bail!("oracle_iters 必须 ≥1");
+    }
+    let states = collect_selected_states(bundle)?;
+    let threads = if threads == 0 {
+        std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(1)
+            .clamp(1, 8)
+    } else {
+        threads.max(1).min(states.len().max(1))
+    };
+    let seed = bundle.meta.seed;
+    let mut results: Vec<Option<DecisionEval>> = (0..states.len()).map(|_| None).collect();
+    if threads <= 1 {
+        for (i, s) in states.iter().enumerate() {
+            results[i] = Some(evaluate_decision(s, oracle_iters, rollout_turns, arms, seed)?);
+        }
+    } else {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::mpsc;
+        let next = AtomicUsize::new(0);
+        let (tx, rx) = mpsc::channel::<(usize, Result<DecisionEval>)>();
+        std::thread::scope(|scope| {
+            for _ in 0..threads {
+                let tx = tx.clone();
+                let next = &next;
+                let states = &states;
+                scope.spawn(move || loop {
+                    let i = next.fetch_add(1, Ordering::Relaxed);
+                    if i >= states.len() {
+                        break;
+                    }
+                    let r = evaluate_decision(&states[i], oracle_iters, rollout_turns, arms, seed);
+                    if tx.send((i, r)).is_err() {
+                        break;
+                    }
+                });
+            }
+            drop(tx);
+            for (i, r) in rx {
+                match r {
+                    Ok(v) => results[i] = Some(v),
+                    Err(e) => {
+                        // 存错误占位：主线程按索引读出后统一报错
+                        eprintln!("[advisor-eval] 决策点 {} 评估失败: {e:#}", states[i].decision.id);
+                    }
+                }
+            }
+        });
+    }
+    let mut rows: Vec<DecisionRowOut> = Vec::with_capacity(states.len());
+    for (i, slot) in results.into_iter().enumerate() {
+        let Some(ev) = slot else {
+            bail!("决策点 {} 评估线程失败/未产出结果", bundle.decisions[i].id);
+        };
+        rows.push(ev.row);
+    }
+
+    let mut arm_reports: Vec<ArmReportOut> = Vec::new();
+    for arm in arms {
+        let overall = aggregate_arm(arm, &rows)?;
+        let mut kinds: BTreeMap<String, Vec<DecisionRowOut>> = BTreeMap::new();
+        for r in &rows {
+            kinds.entry(r.kind.clone()).or_default().push(r.clone());
+        }
+        let mut by_kind: BTreeMap<String, ArmMetricOut> = BTreeMap::new();
+        for (k, subset) in kinds {
+            by_kind.insert(k, aggregate_arm(arm, &subset)?);
+        }
+        arm_reports.push(ArmReportOut {
+            id: arm.id.clone(),
+            kind: arm.kind.clone(),
+            iterations: arm.iterations,
+            overall,
+            by_kind,
+        });
+    }
+
+    let legal_counts: Vec<usize> = rows.iter().map(|r| r.legal_count).collect();
+    let mean_legal = if legal_counts.is_empty() {
+        0.0
+    } else {
+        legal_counts.iter().sum::<usize>() as f64 / legal_counts.len() as f64
+    };
+    let oracle_missing: usize = rows.iter().map(|r| r.oracle.missing_stats).sum();
+    let oracle_mean_visits = {
+        let vals: Vec<u32> = rows.iter().map(|r| r.oracle.best_visits).collect();
+        if vals.is_empty() {
+            0.0
+        } else {
+            vals.iter().map(|v| *v as f64).sum::<f64>() / vals.len() as f64
+        }
+    };
+    let mut degradations = bundle.meta.degradations.clone();
+    if oracle_missing > 0 {
+        degradations.push(format!("oracle_missing_action_stats: {oracle_missing} 个动作无统计"));
+    }
+    let mut notes = bundle.meta.notes.clone();
+    notes.push(
+        "L1 指标口径：top1_agree = 所选动作等于 oracle 最高 Q 动作（同 Q 容差 1e-12 内任一）；mean_regret = oracle_best_q − oracle_chosen_q（仅 oracle 有该动作统计且选择合法时计入）".into(),
+    );
+    notes.push(
+        "oracle 与各 MCTS 臂同搜索机体（随机对手采样 + 启发式 rollout + 关前置启发式），仅迭代预算不同；种子按 `tag:seed:decision_id` 派生，与线程/顺序无关".into(),
+    );
+    notes.push(
+        "当前仅含 L1 决策质量基线；L2 隐藏信息池、L3 校准、L4 LLM 指标按 ADR-486 Batch B/C 增量".into(),
+    );
+
+    let oracle_config = OracleConfig {
+        kind: "mcts_strong_search_proxy".into(),
+        iterations: oracle_iters,
+        rollout_turns,
+        rollout_policy: "heuristic".into(),
+        opponent_sampler: "random".into(),
+        frontier_heuristics: false,
+        ranking: "q_desc,visits_desc,action_id_asc".into(),
+    };
+
+    let frozen_summary = json!({
+        "schema": bundle.schema,
+        "generator_version": bundle.generator_version,
+        "games_generated": bundle.meta.games_generated,
+        "games_requested": bundle.meta.games_requested,
+        "games_skipped": bundle.meta.games_skipped,
+        "decisions_candidates": bundle.meta.decisions_candidates,
+        "decisions_selected": bundle.meta.decisions_selected,
+        "strata": bundle.meta.strata,
+    });
+
+    let report = EvalReport {
+        schema: SCHEMA_EVAL.to_string(),
+        generator_version: GENERATOR_VERSION.to_string(),
+        manifest: EvalManifestOut {
+            seed,
+            source_games: bundle.source_games.len(),
+            decisions: bundle.decisions.len(),
+            frozen_hash: fnv_hex(frozen_json.as_bytes()),
+            engine_rev: bundle.meta.engine_rev.clone(),
+            engine_source_hash: bundle.meta.engine_source_hash.clone(),
+            db_hash: bundle.meta.db_hash.clone(),
+            rule_hash: bundle.meta.rule_hash.clone(),
+            pool_config_hash: bundle.meta.pool_config_hash.clone(),
+            oracle_config,
+            arms: arms.to_vec(),
+            threads,
+        },
+        frozen: frozen_summary,
+        oracle: json!({
+            "decisions": rows.len(),
+            "mean_legal_actions": mean_legal,
+            "mean_best_action_visits": oracle_mean_visits,
+            "missing_action_stats": oracle_missing,
+        }),
+        arms: arm_reports,
+        degradations,
+        notes,
+        rows,
+    };
+    Ok(report)
+}
+
+// ─────────────────────────── Markdown 渲染 ───────────────────────────
+
+fn fmt_opt(v: Option<f64>, digits: usize) -> String {
+    match v {
+        Some(x) => format!("{x:.digits$}"),
+        None => "—".into(),
+    }
+}
+
+fn render_markdown(report: &EvalReport) -> String {
+    let mut s = String::new();
+    s.push_str("# AI 军师强度评估基线（ADR-486 · L1 决策质量）\n\n");
+    s.push_str(&format!(
+        "- schema: `{}` · generator: `{}`\n",
+        report.schema, report.generator_version
+    ));
+    s.push_str(&format!(
+        "- seed: {} · 源对局: {} · 决策点: {} · frozen_hash: `{}`\n",
+        report.manifest.seed,
+        report.manifest.source_games,
+        report.manifest.decisions,
+        report.manifest.frozen_hash
+    ));
+    s.push_str(&format!(
+        "- engine_rev: `{}` · engine_source_hash: `{}` · db_hash: `{}` · rule_hash: `{}` · pool_hash: `{}`\n",
+        report.manifest.engine_rev,
+        report.manifest.engine_source_hash,
+        report.manifest.db_hash,
+        report.manifest.rule_hash,
+        report.manifest.pool_config_hash
+    ));
+    s.push_str(&format!(
+        "- oracle: {} · iterations={} · rollout_turns={} · rollout={} · opponent={} · frontier_heuristics={}\n\n",
+        report.manifest.oracle_config.kind,
+        report.manifest.oracle_config.iterations,
+        report.manifest.oracle_config.rollout_turns,
+        report.manifest.oracle_config.rollout_policy,
+        report.manifest.oracle_config.opponent_sampler,
+        report.manifest.oracle_config.frontier_heuristics
+    ));
+    s.push_str("## 冻结集分层\n\n| 分层 | 数量 |\n|---|---|\n");
+    if let Some(strata) = report.frozen.get("strata").and_then(|v| v.as_object()) {
+        for (k, v) in strata {
+            s.push_str(&format!("| `{k}` | {} |\n", v.as_u64().unwrap_or(0)));
+        }
+    }
+    s.push_str("\n## L1 基线（受测动作选择 vs oracle）\n\n");
+    s.push_str("| 臂 | 决策数 | 合法率 | top1_agree | Wilson 95% CI | mean_regret | p50 | p90 | 无 regret |\n");
+    s.push_str("|---|---|---|---|---|---|---|---|---|\n");
+    for arm in &report.arms {
+        let o = &arm.overall;
+        let valid_rate = if o.decisions == 0 {
+            "—".to_string()
+        } else {
+            format!("{:.4}", (o.decisions - o.invalid_picks) as f64 / o.decisions as f64)
+        };
+        s.push_str(&format!(
+            "| `{}` | {} | {} | {} | [{}, {}] | {} | {} | {} | {} |\n",
+            arm.id,
+            o.decisions,
+            valid_rate,
+            fmt_opt(o.top1.rate, 4),
+            fmt_opt(o.top1.wilson_lo, 4),
+            fmt_opt(o.top1.wilson_hi, 4),
+            fmt_opt(o.regret.mean, 4),
+            fmt_opt(o.regret.p50, 4),
+            fmt_opt(o.regret.p90, 4),
+            o.regret_unavailable
+        ));
+    }
+    s.push_str("\n### 按决策类型拆分（top1_agree / mean_regret）\n\n");
+    s.push_str("| 臂 | 类型 | 决策数 | top1_agree | mean_regret |\n|---|---|---|---|---|\n");
+    for arm in &report.arms {
+        for (kind, m) in &arm.by_kind {
+            s.push_str(&format!(
+                "| `{}` | `{}` | {} | {} | {} |\n",
+                arm.id,
+                kind,
+                m.decisions,
+                fmt_opt(m.top1.rate, 4),
+                fmt_opt(m.regret.mean, 4)
+            ));
+        }
+    }
+    s.push_str("\n## oracle 概况\n\n");
+    if let Some(o) = report.oracle.as_object() {
+        s.push_str(&format!(
+            "- 决策数: {} · 平均合法动作数: {} · best 平均访问数: {} · 缺统计动作数: {}\n",
+            o.get("decisions").and_then(|v| v.as_u64()).unwrap_or(0),
+            fmt_opt(o.get("mean_legal_actions").and_then(|v| v.as_f64()), 2),
+            fmt_opt(o.get("mean_best_action_visits").and_then(|v| v.as_f64()), 1),
+            o.get("missing_action_stats").and_then(|v| v.as_u64()).unwrap_or(0)
+        ));
+    }
+    if !report.degradations.is_empty() {
+        s.push_str("\n## 降级/限制登记\n\n");
+        for d in &report.degradations {
+            s.push_str(&format!("- {d}\n"));
+        }
+    }
+    if !report.notes.is_empty() {
+        s.push_str("\n## 口径说明\n\n");
+        for n in &report.notes {
+            s.push_str(&format!("- {n}\n"));
+        }
+    }
+    s.push_str("\n> 注：本报告是 L1 基线，不是天梯胜率；oracle 为版本化强搜索代理，不称绝对真值（L1-019）。\n");
+    s
+}
+
+// ─────────────────────────── 顶层入口（CLI 复用） ───────────────────────────
+
+pub struct AdvisorEvalConfig {
+    pub pool: PoolConfig,
+    pub pool_bytes: Vec<u8>,
+    pub db_path: PathBuf,
+    pub games: usize,
+    pub decisions: usize,
+    pub seed: u32,
+    pub oracle_iters: u32,
+    pub rollout_turns: u32,
+    pub arms: Vec<ArmSpec>,
+    pub source_agent0: Option<String>,
+    pub source_agent1: Option<String>,
+    pub threads: usize,
+}
+
+/// 计算冻结集 + 评估报告（不落盘；--selftest 双跑比对用）。
+pub fn compute_advisor_eval(cfg: &AdvisorEvalConfig) -> Result<EvalRunOutput> {
+    let db = Db::open(&cfg.db_path)
+        .with_context(|| format!("打开种子库失败: {}", cfg.db_path.display()))?;
+    let bundle = build_frozen_bundle(
+        &cfg.pool,
+        &cfg.pool_bytes,
+        &db,
+        &cfg.db_path,
+        cfg.games,
+        cfg.decisions,
+        cfg.seed,
+        cfg.source_agent0.as_deref(),
+        cfg.source_agent1.as_deref(),
+    )?;
+    let frozen_json = serde_json::to_string(&bundle)? + "\n";
+    let report = evaluate_frozen(
+        &bundle,
+        cfg.oracle_iters,
+        cfg.rollout_turns,
+        &cfg.arms,
+        cfg.threads,
+        &frozen_json,
+    )?;
+    let report_json = serde_json::to_string_pretty(&report)? + "\n";
+    let markdown = render_markdown(&report);
+    Ok(EvalRunOutput {
+        bundle,
+        report,
+        frozen_json,
+        report_json,
+        markdown,
+    })
+}
+
+pub fn write_outputs(out_dir: &Path, seed: u32, out: &EvalRunOutput) -> Result<(PathBuf, PathBuf, PathBuf)> {
+    std::fs::create_dir_all(out_dir)
+        .with_context(|| format!("创建输出目录失败: {}", out_dir.display()))?;
+    let frozen_path = out_dir.join("advisor_frozen_v1.json");
+    let report_path = out_dir.join(format!("advisor_eval_seed{seed}.json"));
+    let md_path = out_dir.join(format!("advisor_eval_seed{seed}.md"));
+    std::fs::write(&frozen_path, &out.frozen_json)?;
+    std::fs::write(&report_path, &out.report_json)?;
+    std::fs::write(&md_path, &out.markdown)?;
+    Ok((frozen_path, report_path, md_path))
+}
+
+/// 同参数双跑逐字节一致（冻结集 JSON + 报告 JSON + Markdown）。
+pub fn self_test(cfg: &AdvisorEvalConfig) -> Result<()> {
+    let a = compute_advisor_eval(cfg)?;
+    let b = compute_advisor_eval(cfg)?;
+    for (label, x, y) in [
+        ("frozen_json", &a.frozen_json, &b.frozen_json),
+        ("report_json", &a.report_json, &b.report_json),
+        ("markdown", &a.markdown, &b.markdown),
+    ] {
+        if x != y {
+            let pos = x
+                .bytes()
+                .zip(y.bytes())
+                .position(|(p, q)| p != q)
+                .unwrap_or(x.len().min(y.len()));
+            bail!("selftest 失败（{label}）：同参数双跑不一致（首个差异字节 {pos}）");
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use crate::ai_bench::{AgentDef, PetDef, PoolConfig, TeamDef};
+
+    fn test_pool() -> PoolConfig {
+        let pets = vec![
+            PetDef {
+                name: "草苗".into(),
+                form_uid: None,
+                form_name: None,
+                trait_name: None,
+                skills: vec!["飞叶快刀".into(), "撞击".into(), "护盾".into()],
+                leader_forms: vec![],
+                leader_trait_name: None,
+            },
+            PetDef {
+                name: "水苗".into(),
+                form_uid: None,
+                form_name: None,
+                trait_name: None,
+                skills: vec!["水枪".into(), "撞击".into()],
+                leader_forms: vec![],
+                leader_trait_name: None,
+            },
+            PetDef {
+                name: "火苗".into(),
+                form_uid: None,
+                form_name: None,
+                trait_name: None,
+                skills: vec!["火花".into(), "撞击".into()],
+                leader_forms: vec![],
+                leader_trait_name: None,
+            },
+        ];
+        let team = TeamDef {
+            id: "test_team".into(),
+            label: Some("测试队".into()),
+            source: Some("hand".into()),
+            note: None,
+            resonance_magic: None,
+            pets,
+        };
+        let mk_agent = |id: &str| AgentDef {
+            id: id.into(),
+            kind: "rule_based".into(),
+            label: None,
+            tier: None,
+            epsilon: None,
+            iterations: None,
+            of: None,
+            team: None,
+            template: None,
+            variant: None,
+            script_turns: None,
+            batch_len: None,
+            rollout_turns: None,
+        };
+        PoolConfig {
+            version: 1,
+            name: Some("advisor-eval-test".into()),
+            db: None,
+            notes: vec![],
+            corpus: None,
+            teams: vec![team],
+            self_agents: vec![mk_agent("self_rule")],
+            opponents: vec![mk_agent("rule_based")],
+            bench_teams: vec!["test_team".into()],
+            rollout_turns: Some(5),
+        }
+    }
+
+    fn write_test_db() -> (tempfile::TempDir, PathBuf, Db) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("seed.sqlite");
+        crate::db::test_support::write_test_db(&path);
+        let db = Db::open(&path).unwrap();
+        (dir, path, db)
+    }
+
+    #[test]
+    fn frozen_roundtrip_replay_and_determinism() {
+        let (_dir, db_path, db) = write_test_db();
+        let pool = test_pool();
+        let bytes = serde_json::to_vec(&pool).unwrap();
+        let a = build_frozen_bundle(
+            &pool,
+            &bytes,
+            &db,
+            &db_path,
+            2,
+            6,
+            42,
+            None,
+            None,
+        )
+        .unwrap();
+        let b = build_frozen_bundle(
+            &pool,
+            &bytes,
+            &db,
+            &db_path,
+            2,
+            6,
+            42,
+            None,
+            None,
+        )
+        .unwrap();
+        assert_eq!(a.schema, SCHEMA_FROZEN);
+        assert!(!a.source_games.is_empty(), "至少应有 1 局可用源对局");
+        assert!(!a.decisions.is_empty(), "应选出冻结决策点");
+        assert_eq!(
+            serde_json::to_string(&a).unwrap(),
+            serde_json::to_string(&b).unwrap(),
+            "同参数冻结集必须逐字节一致"
+        );
+        // 序列化往返 + 所有选中决策点可重放匹配。
+        let rt: FrozenBundle = serde_json::from_str(&serde_json::to_string(&a).unwrap()).unwrap();
+        let states = collect_selected_states(&rt).unwrap();
+        assert_eq!(states.len(), rt.decisions.len());
+        assert!(states.iter().all(|s| !s.decision.legal_actions.is_empty()));
+        // 冻结文件可被写入 JSON（无不可序列化字段）。
+        let s = serde_json::to_string_pretty(&a).unwrap();
+        assert!(s.contains("advisor_frozen/v1"));
+    }
+
+    #[test]
+    fn evaluate_report_reproducible_and_oracle_self_consistent() {
+        let (_dir, db_path, db) = write_test_db();
+        let pool = test_pool();
+        let bytes = serde_json::to_vec(&pool).unwrap();
+        let bundle = build_frozen_bundle(&pool, &bytes, &db, &db_path, 2, 4, 7, None, None).unwrap();
+        let frozen_json = serde_json::to_string_pretty(&bundle).unwrap();
+        let arms = ArmSpec::parse_list("rule,mcts_5").unwrap();
+        let r1 = evaluate_frozen(&bundle, 20, 5, &arms, 2, &frozen_json).unwrap();
+        let r2 = evaluate_frozen(&bundle, 20, 5, &arms, 2, &frozen_json).unwrap();
+        assert_eq!(
+            serde_json::to_string(&r1).unwrap(),
+            serde_json::to_string(&r2).unwrap(),
+            "同参数评估报告必须逐字节一致（与线程无关）"
+        );
+        assert_eq!(r1.schema, SCHEMA_EVAL);
+        assert_eq!(r1.rows.len(), bundle.decisions.len());
+        assert_eq!(r1.arms.len(), 2);
+        for row in &r1.rows {
+            assert!(row.oracle.best_action_id.is_some(), "每个合法决策点应有 oracle 最优");
+            for (_, a) in &row.arms {
+                assert!(a.valid, "rule/mcts 应给出合法动作");
+            }
+        }
+        // top1 比例在 [0,1]，regret 非负。
+        for arm in &r1.arms {
+            if let Some(rate) = arm.overall.top1.rate {
+                assert!((0.0..=1.0).contains(&rate));
+            }
+            if let Some(m) = arm.overall.regret.mean {
+                assert!(m >= 0.0);
+            }
+        }
+        let md = render_markdown(&r1);
+        assert!(md.contains("L1 基线"));
+        assert!(md.contains("mcts_5"));
+    }
+
+    #[test]
+    fn parse_arm_spec_rejects_invalid() {
+        assert!(ArmSpec::parse_list("rule,mcts_50").is_ok());
+        assert!(ArmSpec::parse_list("rule,mcts_0").is_err());
+        assert!(ArmSpec::parse_list("mystery").is_err());
+        assert!(ArmSpec::parse_list("").is_err());
+    }
+}

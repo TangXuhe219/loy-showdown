@@ -490,7 +490,7 @@ pub fn build_team(def: &TeamDef, db: &Db) -> Result<BuiltTeam> {
 
 // ─────────────────────────── agent 构建 ───────────────────────────
 
-fn build_agent(
+pub(crate) fn build_agent(
     def: &AgentDef,
     cfg: &PoolConfig,
     all: &HashMap<String, AgentDef>,
