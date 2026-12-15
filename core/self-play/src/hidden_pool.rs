@@ -1250,7 +1250,7 @@ fn render_calibration_markdown(cal: &Value) -> String {
                 ')'
             };
             s.push_str(&format!(
-                "| {} | [{:.1}, {:.1}{}] | {} | {} | {} | {} | {} |\n",
+                "| {} | [{:.1}, {:.1}{} | {} | {} | {} | {} | {} |\n",
                 b["bin"], b["lo"].as_f64().unwrap_or(0.0), b["hi"].as_f64().unwrap_or(0.0), right,
                 b["n"], b["weight"],
                 b["mean_pred"].as_f64().map(|v| format!("{v:.4}")).unwrap_or_else(|| "—".into()),
