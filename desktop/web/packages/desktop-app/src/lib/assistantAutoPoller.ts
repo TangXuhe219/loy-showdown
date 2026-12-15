@@ -323,6 +323,14 @@ import { bloodlineAtSlot, bloodlineFromSpecFields, creatureSlotLookup } from './
 import { noteTruthDiffTurnAtClose, truthDiffSummaryLine } from './truthCompare';
 // ADR-358：本局自审计（动作语义/换人因果/数值自洽）——结算时汇总一行，零发现也明说。
 import { auditFindingsSnapshot, auditSummaryLine, clearAuditFinding, noteAuditFinding } from './panelSelfAudit';
+// ADR-485：修复自验黑匣子（pass/fail/unobserved 三态 + 挂起期望在引擎快照回读确认）。
+import {
+  fixVerificationSnapshot,
+  fixVerificationSummaryLine,
+  pendingFixChecks,
+  queueFixPending,
+  resolveFixPending,
+} from './fixVerification';
 // ADR-359：审计汇总上报（服务端可按 app_version 聚合审计命中率；复用 visionCrossCheck 模板）
 import { reportDiagnostic } from './assistantDiagnostics';
 // ADR-098：视觉识别流采集（视觉原始值+协议同刻快照+三档 diff 落盘；零依赖叶子，主窗唯一生产者）
@@ -435,7 +443,72 @@ function overlayProtocolMyBloodline(
     next.bloodline_type = 'type';
     next.bloodline_element = proto.slice(5);
   }
+  const petName = typeof pet.name === 'string' ? pet.name.trim() : '';
+  if (petName) {
+    queueFixPending(
+      'f47_protocol_bloodline',
+      `${where}:${slot}:${petName}`,
+      `槽 ${slot + 1}「${petName}」带入=${cur ?? '无'}→协议 f47=${proto}（${where}），待引擎快照回读`,
+      undefined,
+      { petName, expected: proto },
+    );
+  }
   return next;
+}
+
+/**
+ * ADR-485：用引擎快照回读结算修复自验挂起项（只读诊断，不改状态）。
+ * - f47 血脉：快照该宠血脉字段必须等于协议 f47（不等即 fail 留证）；
+ * - 首领化：特性已切首领特性但 is_leader_transformed 仍 false ⇒ fail；为 true ⇒ pass；
+ *   快照尚未含该宠/特性尚未同步 ⇒ 继续挂起（不猜，结算显示 unobserved+待确认）。
+ */
+function resolvePendingFixChecksInSnapshot(snap: BattleSnapshot): void {
+  const homeIdx = typeof snap.home_side_idx === 'number' ? snap.home_side_idx : 0;
+  const myPets = (snap.sides[homeIdx]?.pets ?? []).concat();
+  const enemyPets = (snap.sides[1 - homeIdx]?.pets ?? []).concat();
+  for (const p of pendingFixChecks('f47_protocol_bloodline')) {
+    const d = p.data as { petName?: string; expected?: string } | undefined;
+    const petName = d?.petName;
+    const expected = d?.expected;
+    if (!petName || !expected) continue;
+    // f47 只注入我方：限定 home 侧，避免镜像局同名宠串到对面。
+    const hit = myPets.find(
+      (x) => x.name && (x.name === petName || x.name.includes(petName) || petName.includes(x.name)),
+    );
+    if (!hit) continue;
+    const actual = bloodlineFromSpecFields(hit.bloodline_type, hit.bloodline_element);
+    if (actual === expected) {
+      resolveFixPending(p.id, p.key, true, `${petName} 引擎血脉=${actual}（与协议 f47 一致）`);
+    } else {
+      resolveFixPending(p.id, p.key, false, `${petName} 期望协议 f47=${expected}，引擎快照=${actual ?? '无'}`);
+    }
+  }
+  for (const p of pendingFixChecks('leader_form_panel')) {
+    const d = p.data as { side?: 'my' | 'enemy'; fromName?: string; toName?: string; traitName?: string } | undefined;
+    if (!d) continue;
+    const names = [d.toName, d.fromName].filter((x): x is string => !!x);
+    if (names.length === 0) continue;
+    const pool = d.side === 'enemy' ? enemyPets : myPets;
+    const hit = pool.find((x) => x.name && names.some((n) => x.name === n || x.name.includes(n) || n.includes(x.name)));
+    if (!hit) continue;
+    if (typeof hit.is_leader_transformed !== 'boolean') continue; // 旧 wasm 缺字段：不判不猜
+    if (hit.is_leader_transformed === true) {
+      resolveFixPending(
+        p.id,
+        p.key,
+        true,
+        `${hit.name} is_leader_transformed=true trait=${hit.trait_name ?? '-'}`
+          + ` stats.attack=${hit.stats?.attack ?? '?'} effective.attack=${hit.stats_effective?.attack ?? '?'}`,
+      );
+    } else if (d.traitName && hit.trait_name === d.traitName) {
+      resolveFixPending(
+        p.id,
+        p.key,
+        false,
+        `${hit.name} 特性=「${d.traitName}」但 is_leader_transformed=false（首领形态面板未落地）`,
+      );
+    }
+  }
 }
 
 // ── AutoRecordPoller（Android AutoRecordPoller.kt 节奏控制移植） ──────────
@@ -1860,6 +1933,20 @@ async function onProtocolSettle(settle: {
     });
   } catch {
     /* 审计汇总/上报异常不影响结算主链 */
+  }
+  // ★ ADR-485：修复自验黑匣子结算汇总（未观测显式列出；fail 优先告警；不改结算主链）。
+  try {
+    const fixSummary = fixVerificationSummaryLine();
+    diagLog('auto', fixSummary);
+    const checks = fixVerificationSnapshot();
+    reportDiagnostic({
+      event: 'fix_verification_summary',
+      level: checks.some((c) => c.fail > 0) ? 'warning' : 'info',
+      summary: fixSummary,
+      context: { checks },
+    });
+  } catch {
+    /* 修复自验汇总/上报异常不影响结算主链 */
   }
   // 2026-10-18 Beta：结算结果/段位截图入账本 vision sidecar（立即 + 延迟；结果 UI 通常
   // 晚于 0x132c 出现）。同 ledger_id 去重；账本已切下一局时 Rust 拒绝挂错对局。
@@ -7311,6 +7398,13 @@ async function ensureEngineSessionInner(field: StarterFieldEvidence): Promise<vo
             'auto',
             `我方血脉协议优先（ADR-313 D8，播种）：槽 ${i + 1}「${name}」带入快照血脉=${teamBloodline ?? '无'}（含缺省兜底）→ 协议 f47=${protoBloodline}`,
           );
+          queueFixPending(
+            'f47_protocol_bloodline',
+            `播种:${i}:${name}`,
+            `槽 ${i + 1}「${name}」带入=${teamBloodline ?? '无'}→协议 f47=${protoBloodline}（播种），待引擎快照回读`,
+            undefined,
+            { petName: name, expected: protoBloodline },
+          );
         }
         const impBloodline = protoBloodline ?? teamBloodline;
         // 带入技能（SnapSkill.name）→ 图鉴 id；≥4 技才认整面（残缺面不写，同下方口径）。
@@ -7593,6 +7687,7 @@ async function ensureEngineSessionInner(field: StarterFieldEvidence): Promise<vo
     );
     if (magicName) diagLog('auto', `播种携带共鸣魔法：${magicName}（引擎按类型初始化剩余次数）`);
     engineSnapshot = snap;
+    resolvePendingFixChecksInSnapshot(snap);
     engineHomeIdx = typeof snap.home_side_idx === 'number' ? snap.home_side_idx : 0;
     engineActive = !snap.finished;
     // 新引擎会话 = 新错位基线（批10B-6 探针状态复位；含 P0-5 回升连击）
@@ -7732,6 +7827,7 @@ registerEngineSnapshotRefresher(() => {
     engineSnapshot = snap;
     // 2026-10-18：浮窗镜像同步吃最新引擎快照（配置回注/注入后即时刷新，不等下一回合 step）。
     adoptEngineSnapshot('engine', snap);
+    resolvePendingFixChecksInSnapshot(snap);
   }
 });
 
