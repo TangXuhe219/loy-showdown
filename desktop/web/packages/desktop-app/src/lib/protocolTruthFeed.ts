@@ -78,6 +78,8 @@ import { mergeGameSkillConf, type SkillCombatMeta } from './skillCombatTable';
 import { getLocalPanelGaps, setLocalPanelGap, setPanelGapChangeListener } from './panelGaps';
 // ADR-358：面板自审计（只诊断，零权级）——动作语义/换人因果/数值自洽/引擎对齐
 import { clearAuditFinding, noteAuditFinding, resetPanelSelfAudit } from './panelSelfAudit';
+// ADR-485：修复自验黑匣子（首领化协议观测挂起项 + 新局复位）
+import { queueFixPending, resetFixVerification } from './fixVerification';
 // ADR-358：技能描述语义 token 解析 + 伤害↔HP 自洽期望（纯函数，可单测）
 import { auditSyncRows, isCounterGated, parseForcedSwitchDirection } from './skillSemantics';
 // ADR-359：施放↔行闭合等式分类（纯函数）
@@ -6108,6 +6110,17 @@ function inferEvolutionFromTrait(
   }
   evolutionInferred.add(dedupeKey);
   const s: 'my' | 'enemy' = side === 'unknown' ? 'my' : side;
+  if (hit.isLord === true) {
+    // ADR-485：协议观测首领化挂起一项修复自验（等 truth 注入后的引擎快照回读
+    // is_leader_transformed / 面板；未确认不判 pass）。
+    queueFixPending(
+      'leader_form_panel',
+      `${s}:${cleanPet}->${hit.petName}:${cleanTrait}`,
+      `${s}「${cleanPet}」特性【${cleanTrait}】→首领形态「${hit.petName}」，待引擎快照回读`,
+      round,
+      { side: s, fromName: cleanPet, toName: hit.petName, traitName: cleanTrait },
+    );
+  }
   diagLog(
     'proto-truth',
     `[进化推断] ${cleanPet} 触发特性【${cleanTrait}】⇒ 同族形态「${hit.petName}」特性 ⇒ 判定本回合使用进化之力（ADR-114 A3 自动补行）`,
@@ -7835,6 +7848,8 @@ export function getMagicNameCandidates(): string[] {
 export function resetProtocolTruthForNewGame(): void {
   // ADR-358：审计发现与待验证期望不跨局（面板缺口随 panelGaps 一并清空）。
   resetPanelSelfAudit();
+  // ADR-485：修复自验 verdict/挂起项不跨局。
+  resetFixVerification();
   // ADR-359：施放对拍计数随局清零（局级口径，不累计历史）。
   resetPerformParity();
   // ADR-359：逐回合语料的账本归组随局重置（否则新局前几回合会记到上一局 ledgerId）。

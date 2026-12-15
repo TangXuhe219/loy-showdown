@@ -263,6 +263,8 @@ import { computeBonusSpeed, getTraitSpeedBonuses } from '@web/data/traitSpeedBon
 import { pickWishStrikePreview } from './wishStrikePreview';
 // ADR-358：能耗偏差进自审计（展示已用协议真值；偏差本身留痕供离线统计）
 import { clearAuditFinding, noteAuditFinding } from './panelSelfAudit';
+// ADR-485：修复自验黑匣子（协议观测伤害类修复自动判定：色散 / 运行时号位）
+import { fixCheckForSkillName, noteFixTrigger, noteFixVerdict } from './fixVerification';
 // ADR-359：面板面 vs 协议面的纯判据（多重集合 / 观测子集）
 import { compareObservedSubset, compareSkillFace } from './auditCompare';
 // ADR-221 D5：观战判定 ⇒ 撤销带入队注入（播种早于模式判定，只能撤不能防）。
@@ -2246,6 +2248,19 @@ export function applyProtocolDamageObservations(recs: ProtocolDamageObs[]): void
       ...(unmappedEffects.length > 0 ? { unmapped_effects: unmappedEffects } : {}),
     };
     const resp = recordBeliefObs(r.rowKey, ev, '协议观测');
+    // ADR-485：命中已知修复相关技能时自动判修复自验（条件只在真实施放时触发；
+    // 本局没施放 ⇒ 保持 unobserved，不要求用户复刻特殊条件）。
+    {
+      const fixId = fixCheckForSkillName(r.skillName);
+      if (fixId) {
+        const fixDetail =
+          `【${r.skillName}】观测${r.damage} → 信念 ${resp ? resp.status : '未送达'}`
+          + `${resp?.reason ? `（${resp.reason}）` : ''}`;
+        noteFixTrigger(fixId, fixDetail, traceRoundNo);
+        if (resp?.status === 'applied') noteFixVerdict(fixId, true, fixDetail, traceRoundNo);
+        else if (resp?.status === 'contradiction') noteFixVerdict(fixId, false, fixDetail, traceRoundNo);
+      }
+    }
     // ★ ADR-433 D5：反解 contradiction 连续 ≥5 条同一技能 ⇒ **WARN**（此前全链 INFO，
     // 真故障混在信息流里筛不出来）。连续计数只按「同一 skillId 连续观测」；任何非矛盾
     // 回执或换技能都会清零——避免把整局累计矛盾当成连续故障。
