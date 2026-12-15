@@ -9,6 +9,7 @@ use crate::models::damage_result::DamageResult;
 use crate::models::skill_choice::SkillChoice;
 use crate::models::status_effect::StatusType;
 use crate::models::team_mark::MarkType;
+use super::transmission_skill_effects::slot_position;
 
 /// 属性差分段威力加成（基础威力 60 已扣除，最高 +140 → 最终 200）。
 ///
@@ -84,7 +85,30 @@ impl SkillEffect for BeiXiSkillEffect {
         }
     }
 }
-/// 色散 — 敌方混血（双属性）→+50%伤害。条件百分比威力。
+/// 色散目标是否「混血精灵」。
+///
+/// 语义真源 = 官方术语表 `desc_3015 混血精灵`：
+/// 「非本系血脉的精灵，包括非本系的系别血脉、首领血脉、奇异血脉、污染血脉等。」
+/// （**不是**「双属性」；2026-12-15 数据卡 §7.8：28 条色散案按本判定 17 混血≈1.50× /
+/// 11 本系≈1.00×，旧 `types.len()>=2` 实现与官方文本冲突）。
+///
+/// - 系别血脉（`bloodline_type == "type"`）：`bloodline_element` 不在自身 `types` ⇒ 混血；
+/// - 首领/非系别血脉类型 ⇒ 混血（奇异/污染等以 `type` + 特殊元素传入时亦因元素不在自身属性命中）；
+/// - 血脉字段缺失（旧快照/未注入）⇒ 回落旧启发式 `types.len() >= 2`（近似口径，待血脉全路径
+///   注入后移除；登记 DBT-DATA-095）。
+fn is_mixed_bloodline_target(pet: &crate::models::pet_battle_state::PetBattleState) -> bool {
+    let spec = &pet.spec;
+    match spec.bloodline_type.as_deref() {
+        Some("type") => match spec.bloodline_element.as_deref() {
+            Some(element) if !element.is_empty() => !spec.types.iter().any(|t| t == element),
+            _ => spec.types.len() >= 2,
+        },
+        Some(_) => true,
+        None => spec.types.len() >= 2,
+    }
+}
+
+/// 色散 — 敌方混血（非本系血脉）→+50%伤害。条件百分比威力。
 pub struct SeSanSkillEffect;
 impl SkillEffect for SeSanSkillEffect {
     fn get_conditional_power_percent_delta(
@@ -93,9 +117,9 @@ impl SkillEffect for SeSanSkillEffect {
         attacker_idx: usize,
         _skill: &BattleSkillSpec,
     ) -> f64 {
-        // 敌方为混血精灵（双属性）→ +50%
+        // 敌方为混血精灵（非本系血脉）→ +50%
         let enemy = &state.sides[1 - attacker_idx].current_pet();
-        if enemy.spec.types.len() >= 2 {
+        if is_mixed_bloodline_target(enemy) {
             0.5
         } else {
             0.0
@@ -103,6 +127,9 @@ impl SkillEffect for SeSanSkillEffect {
     }
 }
 /// 离子震荡 — 3号位+40威力。条件固定威力。
+///
+/// 官方文本：本技能位于 3 号位时威力 +40、传动 1。号位按**运行时槽位顺序**
+/// `skill_slot_order`（传动后位置，与钢铁洪流/传感器一致；见数据卡 §7.3/§7.8）。
 pub struct LiZiZhenDangSkillEffect;
 impl SkillEffect for LiZiZhenDangSkillEffect {
     fn get_conditional_fixed_power_bonus(
@@ -111,10 +138,8 @@ impl SkillEffect for LiZiZhenDangSkillEffect {
         attacker_idx: usize,
         skill: &BattleSkillSpec,
     ) -> i32 {
-        // 3号位（技能列表索引 2）→ +40
-        // 注：按 spec.skills 中的槽位索引判定（传动移动后的运行时槽位未在此查询，对齐 1/3 号位钢系技能同模式）
-        let pet = &state.sides[attacker_idx].current_pet();
-        if pet.spec.skills.iter().position(|s| s.name == skill.name) == Some(2) {
+        // 3号位（运行时槽位索引 2）→ +40
+        if slot_position(state, attacker_idx, skill) == Some(2) {
             40
         } else {
             0
@@ -2505,7 +2530,7 @@ impl SkillEffect for LunBanSkillEffect {
         }
     }
 
-    /// 明分支：1号位时本次威力+65。
+    /// 明分支：1号位时本次威力+65（号位按运行时槽位 `skill_slot_order`，传动后位置）。
     fn get_conditional_fixed_power_bonus(
         &self,
         state: &BattleState,
@@ -2519,9 +2544,7 @@ impl SkillEffect for LunBanSkillEffect {
             .map(|s| SkillChoice::parse(s))
             .unwrap_or(SkillChoice::Light);
         if choice != SkillChoice::Light { return 0; }
-        // 查找本技能在 spec.skills 中的索引，idx == 0 即 1 号位
-        let pet = &state.sides[attacker_idx].current_pet();
-        if pet.spec.skills.iter().position(|s| s.name == skill.name) == Some(0) {
+        if slot_position(state, attacker_idx, skill) == Some(0) {
             65
         } else {
             0
@@ -2807,5 +2830,203 @@ mod weight_skill_tests {
         assert_eq!(ShaTangTanQiuSkillEffect.get_conditional_fixed_power_bonus(&s, 0, &skill(40)), 20);
         let s = state_with_weights(None, Some(5.0));
         assert_eq!(ShaTangTanQiuSkillEffect.get_conditional_fixed_power_bonus(&s, 0, &skill(40)), 0);
+    }
+}
+
+#[cfg(test)]
+mod sesan_mixed_bloodline_tests {
+    //! 色散混血判定（官方术语表 desc_3015 = 非本系血脉；见数据卡 §7.8）。
+    use super::*;
+    use crate::models::battle_pet_spec::BattlePetSpec;
+    use crate::models::battle_state::{BattleSide, BattleState};
+    use crate::models::pet_battle_state::PetBattleState;
+
+    fn state_with_target(
+        target_types: &[&str],
+        bloodline_type: Option<&str>,
+        bloodline_element: Option<&str>,
+    ) -> BattleState {
+        let mk_pet = |idx: usize, types: Vec<String>, bt: Option<String>, be: Option<String>| {
+            let spec = BattlePetSpec {
+                id: format!("pet_{idx}"),
+                name: format!("测试精灵{idx}"),
+                types,
+                bloodline_type: bt,
+                bloodline_element: be,
+                ..Default::default()
+            };
+            PetBattleState {
+                spec,
+                instance_id: idx as i32,
+                max_hp: 100,
+                current_hp: 100,
+                energy: 10,
+                energy_cap: 10,
+                ..Default::default()
+            }
+        };
+        let sides = vec![
+            BattleSide {
+                pets: vec![mk_pet(0, vec!["fire".to_string()], Some("type".to_string()), Some("fire".to_string()))],
+                current_idx: 0,
+                lives: 4,
+                ..Default::default()
+            },
+            BattleSide {
+                pets: vec![mk_pet(
+                    1,
+                    target_types.iter().map(|s| s.to_string()).collect(),
+                    bloodline_type.map(str::to_string),
+                    bloodline_element.map(str::to_string),
+                )],
+                current_idx: 0,
+                lives: 4,
+                ..Default::default()
+            },
+        ];
+        BattleState { sides, turn: 1, ..Default::default() }
+    }
+
+    fn sesan_delta(
+        target_types: &[&str],
+        bloodline_type: Option<&str>,
+        bloodline_element: Option<&str>,
+    ) -> f64 {
+        let s = state_with_target(target_types, bloodline_type, bloodline_element);
+        SeSanSkillEffect.get_conditional_power_percent_delta(&s, 0, &BattleSkillSpec::default())
+    }
+
+    #[test]
+    fn native_type_bloodline_is_not_mixed_even_with_two_types() {
+        // 尖嘴狐仙 fire/ice + 火血脉（本系）⇒ 不加成（旧实现误判 +50%）
+        assert_eq!(sesan_delta(&["fire", "ice"], Some("type"), Some("fire")), 0.0);
+        // 双属性匹配第二属性同样算本系
+        assert_eq!(sesan_delta(&["fire", "ice"], Some("type"), Some("ice")), 0.0);
+    }
+
+    #[test]
+    fn single_type_non_native_bloodline_is_mixed() {
+        // 雪灵 ice + 草血脉（非本系）⇒ +50%（旧实现漏加）
+        assert_eq!(sesan_delta(&["ice"], Some("type"), Some("grass")), 0.5);
+        // 特殊血脉（奇异/污染等以 type+特殊元素传入）⇒ 混血
+        assert_eq!(sesan_delta(&["ice"], Some("type"), Some("strange")), 0.5);
+        assert_eq!(sesan_delta(&["ice"], Some("type"), Some("polluted")), 0.5);
+    }
+
+    #[test]
+    fn leader_bloodline_is_mixed() {
+        // 黑猫巫师 normal + 首领血脉 ⇒ +50%
+        assert_eq!(sesan_delta(&["normal"], Some("leader"), None), 0.5);
+        assert_eq!(sesan_delta(&["fire", "ice"], Some("leader"), None), 0.5);
+    }
+
+    #[test]
+    fn missing_bloodline_falls_back_to_legacy_heuristic() {
+        // 血脉未注入（旧快照/未接线路径）：保留旧启发式，待血脉全路径接入后移除（DBT-DATA-095）
+        assert_eq!(sesan_delta(&["fire", "ice"], None, None), 0.5);
+        assert_eq!(sesan_delta(&["ice"], None, None), 0.0);
+        // 畸形空串元素视同缺失，同样回落（对齐 resonance 侧「element 非空才成立」口径）
+        assert_eq!(sesan_delta(&["fire", "ice"], Some("type"), Some("")), 0.5);
+        assert_eq!(sesan_delta(&["ice"], Some("type"), Some("")), 0.0);
+    }
+}
+
+#[cfg(test)]
+mod conditional_slot_tests {
+    //! 条件号位技能按运行时 `skill_slot_order` 判定（传动后位置，数据卡 §7.3/§7.8）。
+    use super::*;
+    use crate::models::battle_pet_spec::BattlePetSpec;
+    use crate::models::battle_state::{BattleSide, BattleState};
+    use crate::models::pet_battle_state::PetBattleState;
+
+    fn mk_skill(id: &str, name: &str) -> BattleSkillSpec {
+        BattleSkillSpec {
+            id: id.to_string(),
+            name: name.to_string(),
+            power: 90,
+            r#type: "electric".to_string(),
+            category: "magical".to_string(),
+            ..Default::default()
+        }
+    }
+
+    fn state_with_order(order: Vec<i32>, skills: Vec<BattleSkillSpec>) -> BattleState {
+        let mk_pet = |idx: usize, skills: Vec<BattleSkillSpec>, order: Vec<i32>| {
+            let spec = BattlePetSpec {
+                id: format!("pet_{idx}"),
+                name: format!("测试精灵{idx}"),
+                types: vec!["electric".to_string()],
+                skills,
+                ..Default::default()
+            };
+            PetBattleState {
+                spec,
+                instance_id: idx as i32,
+                max_hp: 100,
+                current_hp: 100,
+                energy: 10,
+                energy_cap: 10,
+                skill_slot_order: order,
+                ..Default::default()
+            }
+        };
+        BattleState {
+            sides: vec![
+                BattleSide {
+                    pets: vec![mk_pet(0, skills, order)],
+                    current_idx: 0,
+                    lives: 4,
+                    ..Default::default()
+                },
+                BattleSide {
+                    pets: vec![mk_pet(1, vec![], vec![])],
+                    current_idx: 0,
+                    lives: 4,
+                    ..Default::default()
+                },
+            ],
+            turn: 1,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn li_zi_zhen_dang_uses_runtime_slot_order() {
+        let lz = mk_skill("7070110", "离子震荡");
+        let other = mk_skill("7070040", "钢铁洪流");
+        let other2 = mk_skill("7070210", "其他");
+        // spec index 0 经传动后到 3 号位（order 末位 0）⇒ +40（旧静态索引判 0）
+        let s = state_with_order(vec![1, 2, 0], vec![lz.clone(), other.clone(), other2.clone()]);
+        assert_eq!(
+            LiZiZhenDangSkillEffect.get_conditional_fixed_power_bonus(&s, 0, &lz),
+            40
+        );
+        // spec index 2 经传动后到 1 号位（order 首位 2）⇒ 不加（旧静态索引误判 +40）
+        let s = state_with_order(vec![2, 0, 1], vec![lz, other, other2]);
+        let lz_spec2 = s.sides[0].current_pet().spec.skills[2].clone();
+        assert_eq!(
+            LiZiZhenDangSkillEffect.get_conditional_fixed_power_bonus(&s, 0, &lz_spec2),
+            0
+        );
+    }
+
+    #[test]
+    fn lun_ban_uses_runtime_slot_order() {
+        let lb = mk_skill("7070220", "轮班");
+        let other = mk_skill("7070040", "钢铁洪流");
+        let other2 = mk_skill("7070210", "其他");
+        // spec index 0 经传动后在 2 号位（order 位置 1）⇒ 明分支 1 号位不成立（旧静态索引误判 +65）
+        let s = state_with_order(vec![1, 0, 2], vec![lb.clone(), other.clone(), other2.clone()]);
+        assert_eq!(
+            LunBanSkillEffect.get_conditional_fixed_power_bonus(&s, 0, &lb),
+            0
+        );
+        // spec index 2 经传动后到 1 号位（order 首位 2）⇒ +65（旧静态索引判 0）
+        let s = state_with_order(vec![2, 0, 1], vec![lb, other, other2]);
+        let lb_spec2 = s.sides[0].current_pet().spec.skills[2].clone();
+        assert_eq!(
+            LunBanSkillEffect.get_conditional_fixed_power_bonus(&s, 0, &lb_spec2),
+            65
+        );
     }
 }

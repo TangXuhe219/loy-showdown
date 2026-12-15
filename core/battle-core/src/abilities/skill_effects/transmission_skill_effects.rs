@@ -49,7 +49,7 @@ use crate::models::battle_state::BattleState;
 ///
 /// 定位链：spec.skills 中按 id 找下标 → skill_slot_order 中该下标的位置。
 /// 技能不在携带列表或不在槽位顺序中（如额外技能）→ None。
-fn slot_position(state: &BattleState, attacker_idx: usize, skill: &BattleSkillSpec) -> Option<usize> {
+pub(crate) fn slot_position(state: &BattleState, attacker_idx: usize, skill: &BattleSkillSpec) -> Option<usize> {
     let pet = state.sides[attacker_idx].current_pet();
     let spec_idx = pet.spec.skills.iter().position(|s| s.id == skill.id)?;
     pet.skill_slot_order.iter().position(|&v| v as usize == spec_idx)
