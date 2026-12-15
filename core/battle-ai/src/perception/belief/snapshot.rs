@@ -119,9 +119,16 @@ pub struct ObservedVisibility {
     /// 已揭示的敌方槽位（出场过 / 身份已知）。
     #[serde(default)]
     pub enemy_revealed_slots: BTreeSet<usize>,
-    /// 敌方每槽已公开观测到的技能名（按槽位）。
+    /// 敌方每槽已公开观测到的技能名（按槽位；无序集合，保留向后兼容）。
     #[serde(default)]
     pub enemy_revealed_skills: BTreeMap<usize, BTreeSet<String>>,
+    /// ADR-487 Batch B：敌方每槽已揭示技能槽（技能面下标 0..4 → 技能名，保留号位顺序；
+    /// 号位敏感技能依赖槽位语义，CORR-BATTLE-093 / 规则卡 rule-skill-face-dynamics）。
+    #[serde(default)]
+    pub enemy_revealed_skill_slots: BTreeMap<usize, BTreeMap<usize, String>>,
+    /// ADR-487 Batch B：敌方已揭示形态（槽位 → form_uid；在场形态公开可见）。
+    #[serde(default)]
+    pub enemy_revealed_form_uids: BTreeMap<usize, String>,
     /// 敌方每槽已公开揭示的特性名。
     #[serde(default)]
     pub enemy_revealed_traits: BTreeMap<usize, String>,
@@ -209,6 +216,9 @@ pub struct OpponentRevealedPet {
     pub energy: Option<i32>,
     pub statuses: Option<Vec<StatusOut>>,
     pub revealed_skills: Vec<String>,
+    /// 已揭示技能槽（按技能面下标 0..4 保序：下标 → 技能名；ADR-487 Batch B 号位口径）。
+    #[serde(default)]
+    pub revealed_skill_slots: BTreeMap<usize, String>,
     pub revealed_trait: Option<String>,
     pub revealed_form: Option<String>,
 }
@@ -600,12 +610,28 @@ pub fn build_belief_snapshot(input: &BeliefSnapshotInput<'_>) -> BeliefSnapshot 
             let active = opp.current_idx == slot;
             let basics_visible =
                 active && input.visibility.enemy_active_basics_visible && !pet.is_placeholder;
-            let revealed_skills = input
+            let mut revealed_skill_set: BTreeSet<String> = input
                 .visibility
                 .enemy_revealed_skills
                 .get(&slot)
                 .map(|s| s.iter().cloned().collect())
                 .unwrap_or_default();
+            let revealed_skill_slots: BTreeMap<usize, String> = input
+                .visibility
+                .enemy_revealed_skill_slots
+                .get(&slot)
+                .cloned()
+                .unwrap_or_default();
+            for name in revealed_skill_slots.values() {
+                revealed_skill_set.insert(name.clone());
+            }
+            let revealed_skills: Vec<String> = revealed_skill_set.into_iter().collect();
+            let revealed_form = input
+                .visibility
+                .enemy_revealed_form_uids
+                .get(&slot)
+                .cloned()
+                .or_else(|| input.visibility.enemy_revealed_forms.get(&slot).cloned());
             opponent_pets.push(OpponentRevealedPet {
                 slot,
                 species: pet.spec.name.clone(),
@@ -615,8 +641,9 @@ pub fn build_belief_snapshot(input: &BeliefSnapshotInput<'_>) -> BeliefSnapshot 
                 energy: basics_visible.then_some(pet.energy),
                 statuses: basics_visible.then(|| statuses_out(pet)),
                 revealed_skills,
+                revealed_skill_slots,
                 revealed_trait: input.visibility.enemy_revealed_traits.get(&slot).cloned(),
-                revealed_form: input.visibility.enemy_revealed_forms.get(&slot).cloned(),
+                revealed_form,
             });
         }
         if opponent_pets.iter().any(|p| p.active) {

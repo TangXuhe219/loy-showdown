@@ -27,13 +27,26 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use battle_ai::deep_advisor::{action_id_for, legal_actions as project_legal_actions};
+use battle_ai::enemy_model::EnemyModel;
 use battle_ai::mcts_agent::MctsAgent;
 use battle_ai::opponent_sampler::RandomOpponentSampler;
+use battle_ai::perception::belief::prior_bundle::PriorBundle;
+use battle_ai::perception::belief::snapshot::{
+    build_belief_snapshot, BeliefSnapshotInput, DecisionKind, ObservedVisibility, VersionAnchors,
+};
+use battle_ai::perception::belief::world_sampler::{
+    BeliefWorldConfig, BeliefWorldDomain, DEFAULT_MAX_LINEUP_HYPOTHESES,
+};
+use battle_ai::perception::belief::world_search::{
+    run_belief_worlds_search, BeliefObservationTracker, BeliefSearchConfig,
+    BeliefVisibilityPolicy,
+};
 use battle_ai::rollout_policy::HeuristicRolloutPolicy;
 use battle_ai::rule_based_agent::RuleBasedAgent;
 use battle_ai::rng::SimpleRng;
 use battle_core::abilities::TraitRegistry;
 use battle_core::engine::legal_action_generator::LegalActionGenerator;
+use battle_core::engine::runtime_skills_for_side;
 use battle_core::engine::battle_engine::BattleEngine;
 use battle_core::models::battle_action::BattleAction;
 use battle_core::models::battle_skill_spec::BattleSkillSpec;
@@ -196,11 +209,14 @@ pub struct FrozenBundle {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ArmSpec {
     pub id: String,
-    /// `rule` | `mcts`
+    /// `rule` | `mcts` | `belief`
     pub kind: String,
-    /// mcts：种子态迭代预算
+    /// mcts / belief：种子态总迭代预算
     #[serde(default)]
     pub iterations: Option<u32>,
+    /// ADR-487 Batch B：`belief` 臂世界数 K（1..=32；缺省 3）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub belief_k: Option<u32>,
 }
 
 impl ArmSpec {
@@ -216,6 +232,7 @@ impl ArmSpec {
                     id: "rule".into(),
                     kind: "rule".into(),
                     iterations: None,
+                    belief_k: None,
                 });
                 continue;
             }
@@ -230,10 +247,42 @@ impl ArmSpec {
                     id: format!("mcts_{iters}"),
                     kind: "mcts".into(),
                     iterations: Some(iters),
+                    belief_k: None,
                 });
                 continue;
             }
-            bail!("未知基线臂 `{token}`（合法：rule / mcts_<N>，逗号分隔）");
+            if let Some(rest) = token.strip_prefix("belief_") {
+                // 形态：belief_<iters>_k<K>（如 belief_100_k1 / belief_100_k3）
+                let mut parts = rest.split('_');
+                let iters: u32 = parts
+                    .next()
+                    .and_then(|s| s.parse().ok())
+                    .with_context(|| format!("臂 `{token}` 的迭代数非法（期望 belief_<N>_k<K>）"))?;
+                if iters == 0 {
+                    bail!("臂 `{token}` 的迭代数必须 ≥1");
+                }
+                let ktok = parts
+                    .next()
+                    .with_context(|| format!("臂 `{token}` 缺 k<K> 段（期望 belief_<N>_k<K>）"))?;
+                let k: u32 = ktok
+                    .strip_prefix('k')
+                    .and_then(|s| s.parse().ok())
+                    .with_context(|| format!("臂 `{token}` 的 K 非法（期望 k1..k32）"))?;
+                if k == 0 || k > 32 {
+                    bail!("臂 `{token}` 的 K 必须在 1..=32");
+                }
+                if parts.next().is_some() {
+                    bail!("臂 `{token}` 有多余段（期望 belief_<N>_k<K>）");
+                }
+                out.push(ArmSpec {
+                    id: token.to_string(),
+                    kind: "belief".into(),
+                    iterations: Some(iters),
+                    belief_k: Some(k),
+                });
+                continue;
+            }
+            bail!("未知基线臂 `{token}`（合法：rule / mcts_<N> / belief_<N>_k<K>，逗号分隔）");
         }
         if out.is_empty() {
             bail!("基线臂列表为空");
@@ -328,6 +377,9 @@ pub struct ArmReportOut {
     pub id: String,
     pub kind: String,
     pub iterations: Option<u32>,
+    /// ADR-487 Batch B：belief 臂世界数 K（非 belief 臂缺省不序列化，保持旧报告字节兼容）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub belief_k: Option<u32>,
     pub overall: ArmMetricOut,
     pub by_kind: BTreeMap<String, ArmMetricOut>,
 }
@@ -559,6 +611,11 @@ pub struct DecisionVisit<'a> {
     pub state: &'a BattleState,
     pub resume_actions: Option<[BattleAction; 2]>,
     pub turn: i32,
+    /// ADR-487 Batch B：该决策点观察者（side）的观测可见性（协议名单物种 + 在场形态 +
+    /// 施放史有序技能槽 + 对手动作类型；不含隐藏真值）。
+    pub visibility: ObservedVisibility,
+    /// ADR-487 Batch B：观察者侧的对手倾向模型（公开动作类型观测累积）。
+    pub enemy_model: EnemyModel,
 }
 
 /// 纯引擎重放一局源对局剧本，按顺序访问所有可评估决策点。
@@ -576,6 +633,11 @@ where
     let mut state = build_recipe_state(game, global_pool);
     let engine = recipe_engine(game.paused_faints);
     let mut awaiting_action_selection = false;
+    // ADR-487 Batch B：双观察者公开观测跟踪器（side 0 / side 1 各自视角）。
+    let mut observers = [
+        BeliefObservationTracker::new(BeliefVisibilityPolicy::ProtocolRoster),
+        BeliefObservationTracker::new(BeliefVisibilityPolicy::ProtocolRoster),
+    ];
 
     for (idx, op) in game.ops.iter().enumerate() {
         // 阵亡补位（action 决策点）：状态停在 pending_switch.choice == None，
@@ -589,13 +651,21 @@ where
                 .and(op.actions.clone());
             if !req.alive_indices.is_empty() {
                 if let Some(pair) = resume_pair {
+                    let side = req.side_idx;
+                    if side < 2 {
+                        observers[side].observe_state(&state, side);
+                    }
+                    let visibility = observers[side.min(1)].visibility();
+                    let enemy_model = observers[side.min(1)].enemy_model().clone();
                     let visit = DecisionVisit {
                         op_index: idx,
                         kind: "forced_switch",
-                        side: req.side_idx,
+                        side,
                         state: &state,
                         resume_actions: Some(pair),
                         turn: state.turn,
+                        visibility,
+                        enemy_model,
                     };
                     on_decision(&visit)?;
                 }
@@ -620,6 +690,9 @@ where
         {
             awaiting_action_selection = false;
             for side in [0usize, 1usize] {
+                observers[side].observe_state(&state, side);
+                let visibility = observers[side].visibility();
+                let enemy_model = observers[side].enemy_model().clone();
                 let visit = DecisionVisit {
                     op_index: idx,
                     kind: "action_selection",
@@ -627,6 +700,8 @@ where
                     state: &state,
                     resume_actions: None,
                     turn: state.turn,
+                    visibility,
+                    enemy_model,
                 };
                 on_decision(&visit)?;
             }
@@ -640,6 +715,38 @@ where
                 }
             }
             Some([a0, a1]) => {
+                // ADR-487 Batch B：公开施放/动作类型观测（执行前；暂停恢复帧动作对重复，
+                // 不重复记对手动作类型）。
+                let resume_frame = op.resolutions.pending_switch.is_some()
+                    || op.resolutions.pending_evolution.is_some();
+                for (actor_side, action) in [(0usize, a0), (1usize, a1)] {
+                    let observer = 1 - actor_side;
+                    if !resume_frame {
+                        observers[observer].observe_opponent_action(action);
+                    }
+                    if let BattleAction::UseSkill { skill_index, .. } = action {
+                        let acting_slot = state
+                            .sides
+                            .get(actor_side)
+                            .map(|s| s.current_idx)
+                            .unwrap_or(0);
+                        let carried_len = state
+                            .sides
+                            .get(actor_side)
+                            .and_then(|s| s.pets.get(acting_slot))
+                            .map(|p| p.spec.skills.len())
+                            .unwrap_or(0)
+                            .min(4);
+                        if *skill_index < carried_len {
+                            if let Some(name) = runtime_skills_for_side(&state, actor_side)
+                                .get(*skill_index)
+                                .map(|s| s.name.clone())
+                            {
+                                observers[observer].observe_cast(acting_slot, *skill_index, &name);
+                            }
+                        }
+                    }
+                }
                 engine.execute_turn(&mut state, a0.clone(), a1.clone());
             }
         }
@@ -1050,6 +1157,17 @@ struct SelectedState {
     decision: FrozenDecision,
     state: BattleState,
     resume_actions: Option<(BattleAction, BattleAction)>,
+    /// ADR-487 Batch B：该决策点观察者的观测可见性（重放前缀累积；belief 臂输入）。
+    visibility: ObservedVisibility,
+    /// ADR-487 Batch B：观察者侧对手倾向模型（重放前缀公开动作类型）。
+    enemy_model: EnemyModel,
+}
+
+/// ADR-487 Batch B：冻结集 `belief` 臂评估上下文（合法域 + 可选先验 + 版本锚）。
+pub struct BeliefEvalCtx {
+    pub domain: std::sync::Arc<BeliefWorldDomain>,
+    pub prior: Option<std::sync::Arc<PriorBundle>>,
+    pub anchors: VersionAnchors,
 }
 
 fn collect_selected_states(bundle: &FrozenBundle) -> Result<Vec<SelectedState>> {
@@ -1100,6 +1218,8 @@ fn collect_selected_states(bundle: &FrozenBundle) -> Result<Vec<SelectedState>> 
                 decision: d.clone(),
                 state: visit.state.clone(),
                 resume_actions: resume,
+                visibility: visit.visibility.clone(),
+                enemy_model: visit.enemy_model.clone(),
             });
             matched += 1;
             Ok(())
@@ -1286,6 +1406,7 @@ fn evaluate_decision(
     rollout_turns: u32,
     arms: &[ArmSpec],
     base_seed: u32,
+    belief_ctx: Option<&BeliefEvalCtx>,
 ) -> Result<DecisionEval> {
     let d = &sel.decision;
     let oracle = run_mcts_eval(
@@ -1316,6 +1437,54 @@ fn evaluate_decision(
                     rollout_turns,
                 )?;
                 (pick, q, legal)
+            }
+            "belief" => {
+                // ADR-487 Batch B：观测口径 + 信念世界采样 + 多世界加权搜索（复用 battle-ai 单点实现）。
+                let ctx = belief_ctx.ok_or_else(|| {
+                    anyhow!("arm {} 为 belief 臂但评估缺少 BeliefEvalCtx（内部错误）", arm.id)
+                })?;
+                let k = arm.belief_k.unwrap_or(3);
+                let iters = arm.iterations.unwrap_or(100).max(1);
+                let cfg_b = BeliefSearchConfig {
+                    world: BeliefWorldConfig {
+                        k,
+                        max_lineup_hypotheses: DEFAULT_MAX_LINEUP_HYPOTHESES,
+                    },
+                    iterations: iters,
+                    rollout_turns: rollout_turns.max(1),
+                    heuristic_rollout: true,
+                    frontier_heuristics: false,
+                    visibility_policy: BeliefVisibilityPolicy::ProtocolRoster,
+                };
+                let decision_kind =
+                    DecisionKind::parse(&d.kind).unwrap_or(DecisionKind::ActionSelection);
+                let snapshot = build_belief_snapshot(&BeliefSnapshotInput {
+                    state: &sel.state,
+                    side: d.side,
+                    decision_kind,
+                    revision: 0,
+                    anchors: &ctx.anchors,
+                    visibility: &sel.visibility,
+                    enemy_model: Some(&sel.enemy_model),
+                    team_belief: None,
+                    intent: None,
+                });
+                let out = run_belief_worlds_search(
+                    &sel.state,
+                    d.side,
+                    &snapshot,
+                    derive_seed("arm", base_seed, &format!("{}-{}", arm.id, d.id)),
+                    &ctx.domain,
+                    ctx.prior.as_deref(),
+                    &cfg_b,
+                    sel.resume_actions.clone(),
+                );
+                let legal: Vec<String> = LegalActionGenerator
+                    .generate_actions(&sel.state, d.side)
+                    .iter()
+                    .map(action_id_for)
+                    .collect();
+                (out.chosen_action_id, out.chosen_q, legal)
             }
             other => bail!("未知 arm kind: {other}"),
         };
@@ -1423,9 +1592,13 @@ pub fn evaluate_frozen(
     arms: &[ArmSpec],
     threads: usize,
     frozen_json: &str,
+    belief_ctx: Option<&BeliefEvalCtx>,
 ) -> Result<EvalReport> {
     if oracle_iters == 0 {
         bail!("oracle_iters 必须 ≥1");
+    }
+    if arms.iter().any(|a| a.kind == "belief") && belief_ctx.is_none() {
+        bail!("包含 belief 臂但缺少 belief 评估上下文（合法域）");
     }
     let states = collect_selected_states(bundle)?;
     let threads = if threads == 0 {
@@ -1440,7 +1613,14 @@ pub fn evaluate_frozen(
     let mut results: Vec<Option<DecisionEval>> = (0..states.len()).map(|_| None).collect();
     if threads <= 1 {
         for (i, s) in states.iter().enumerate() {
-            results[i] = Some(evaluate_decision(s, oracle_iters, rollout_turns, arms, seed)?);
+            results[i] = Some(evaluate_decision(
+                s,
+                oracle_iters,
+                rollout_turns,
+                arms,
+                seed,
+                belief_ctx,
+            )?);
         }
     } else {
         use std::sync::atomic::{AtomicUsize, Ordering};
@@ -1457,7 +1637,14 @@ pub fn evaluate_frozen(
                     if i >= states.len() {
                         break;
                     }
-                    let r = evaluate_decision(&states[i], oracle_iters, rollout_turns, arms, seed);
+                    let r = evaluate_decision(
+                        &states[i],
+                        oracle_iters,
+                        rollout_turns,
+                        arms,
+                        seed,
+                        belief_ctx,
+                    );
                     if tx.send((i, r)).is_err() {
                         break;
                     }
@@ -1498,6 +1685,7 @@ pub fn evaluate_frozen(
             id: arm.id.clone(),
             kind: arm.kind.clone(),
             iterations: arm.iterations,
+            belief_k: arm.belief_k,
             overall,
             by_kind,
         });
@@ -1732,6 +1920,8 @@ pub struct AdvisorEvalConfig {
     pub source_agent0: Option<String>,
     pub source_agent1: Option<String>,
     pub threads: usize,
+    /// ADR-487 Batch B：belief 臂可选使用率/阵容先验包（`prior_bundle/v1` JSON）。
+    pub belief_prior: Option<PathBuf>,
 }
 
 /// 计算冻结集 + 评估报告（不落盘；--selftest 双跑比对用）。
@@ -1750,6 +1940,43 @@ pub fn compute_advisor_eval(cfg: &AdvisorEvalConfig) -> Result<EvalRunOutput> {
         cfg.source_agent1.as_deref(),
     )?;
     let frozen_json = serde_json::to_string(&bundle)? + "\n";
+    // ADR-487 Batch B：belief 臂上下文（合法域来自种子库；先验可选，缺省显式降级）。
+    let belief_ctx: Option<BeliefEvalCtx> = if cfg.arms.iter().any(|a| a.kind == "belief") {
+        let domain = crate::world_sampler::build_belief_domain(&db, &bundle.meta.db_hash)?;
+        let (prior, prior_version) = match &cfg.belief_prior {
+            Some(p) => {
+                let path = ai_bench::resolve_input(p);
+                let raw = std::fs::read_to_string(&path)
+                    .with_context(|| format!("读取 belief_prior 失败: {}", path.display()))?;
+                let bundle_prior = PriorBundle::from_json(&raw).map_err(|issues| {
+                    let first = issues
+                        .first()
+                        .map(|i| format!("{}: {}", i.code, i.message))
+                        .unwrap_or_default();
+                    anyhow!("belief_prior 校验失败（{} 条问题；首个: {first}）", issues.len())
+                })?;
+                let hash = manifest::fnv1a64(raw.as_bytes());
+                (
+                    Some(std::sync::Arc::new(bundle_prior)),
+                    Some(format!("prior_bundle/v1@{hash:016x}")),
+                )
+            }
+            None => (None, None),
+        };
+        Some(BeliefEvalCtx {
+            domain: std::sync::Arc::new(domain),
+            prior,
+            anchors: VersionAnchors {
+                engine_rev: bundle.meta.engine_rev.clone(),
+                rules_hash: bundle.meta.rule_hash.clone(),
+                db_hash: bundle.meta.db_hash.clone(),
+                prior_version,
+                calibration_version: None,
+            },
+        })
+    } else {
+        None
+    };
     let report = evaluate_frozen(
         &bundle,
         cfg.oracle_iters,
@@ -1757,6 +1984,7 @@ pub fn compute_advisor_eval(cfg: &AdvisorEvalConfig) -> Result<EvalRunOutput> {
         &cfg.arms,
         cfg.threads,
         &frozen_json,
+        belief_ctx.as_ref(),
     )?;
     let report_json = serde_json::to_string_pretty(&report)? + "\n";
     let markdown = render_markdown(&report);
@@ -1770,11 +1998,26 @@ pub fn compute_advisor_eval(cfg: &AdvisorEvalConfig) -> Result<EvalRunOutput> {
 }
 
 pub fn write_outputs(out_dir: &Path, seed: u32, out: &EvalRunOutput) -> Result<(PathBuf, PathBuf, PathBuf)> {
+    write_outputs_tagged(out_dir, seed, None, out)
+}
+
+/// [write_outputs] 变体：带 `tag` 时文件名插入标签（如 `advisor_eval_belief_seed20261215.*`，
+/// 冻结集写 `advisor_frozen_belief_v1.json`），避免覆盖既有 ADR-486 基线产物。
+pub fn write_outputs_tagged(
+    out_dir: &Path,
+    seed: u32,
+    tag: Option<&str>,
+    out: &EvalRunOutput,
+) -> Result<(PathBuf, PathBuf, PathBuf)> {
     std::fs::create_dir_all(out_dir)
         .with_context(|| format!("创建输出目录失败: {}", out_dir.display()))?;
-    let frozen_path = out_dir.join("advisor_frozen_v1.json");
-    let report_path = out_dir.join(format!("advisor_eval_seed{seed}.json"));
-    let md_path = out_dir.join(format!("advisor_eval_seed{seed}.md"));
+    let infix = match tag {
+        Some(t) if !t.is_empty() => format!("_{t}"),
+        _ => String::new(),
+    };
+    let frozen_path = out_dir.join(format!("advisor_frozen{infix}_v1.json"));
+    let report_path = out_dir.join(format!("advisor_eval{infix}_seed{seed}.json"));
+    let md_path = out_dir.join(format!("advisor_eval{infix}_seed{seed}.md"));
     std::fs::write(&frozen_path, &out.frozen_json)?;
     std::fs::write(&report_path, &out.report_json)?;
     std::fs::write(&md_path, &out.markdown)?;
@@ -1866,6 +2109,8 @@ mod tests {
             skeleton: None,
             rollout_policy: None,
             frontier_heuristics: None,
+            belief_k: None,
+            belief_visibility: None,
         };
         PoolConfig {
             version: 1,
@@ -1945,8 +2190,8 @@ mod tests {
         let bundle = build_frozen_bundle(&pool, &bytes, &db, &db_path, 2, 4, 7, None, None).unwrap();
         let frozen_json = serde_json::to_string_pretty(&bundle).unwrap();
         let arms = ArmSpec::parse_list("rule,mcts_5").unwrap();
-        let r1 = evaluate_frozen(&bundle, 20, 5, &arms, 2, &frozen_json).unwrap();
-        let r2 = evaluate_frozen(&bundle, 20, 5, &arms, 2, &frozen_json).unwrap();
+        let r1 = evaluate_frozen(&bundle, 20, 5, &arms, 2, &frozen_json, None).unwrap();
+        let r2 = evaluate_frozen(&bundle, 20, 5, &arms, 2, &frozen_json, None).unwrap();
         assert_eq!(
             serde_json::to_string(&r1).unwrap(),
             serde_json::to_string(&r2).unwrap(),
@@ -2000,5 +2245,60 @@ mod tests {
         assert!(ArmSpec::parse_list("rule,mcts_0").is_err());
         assert!(ArmSpec::parse_list("mystery").is_err());
         assert!(ArmSpec::parse_list("").is_err());
+        // ADR-487 Batch B：belief 臂解析
+        let arms = ArmSpec::parse_list("belief_100_k1,belief_100_k3").unwrap();
+        assert_eq!(arms.len(), 2);
+        assert_eq!(arms[0].kind, "belief");
+        assert_eq!(arms[0].iterations, Some(100));
+        assert_eq!(arms[0].belief_k, Some(1));
+        assert_eq!(arms[1].belief_k, Some(3));
+        assert!(ArmSpec::parse_list("belief_100").is_err());
+        assert!(ArmSpec::parse_list("belief_0_k2").is_err());
+        assert!(ArmSpec::parse_list("belief_100_k0").is_err());
+        assert!(ArmSpec::parse_list("belief_100_k99").is_err());
+    }
+
+    #[test]
+    fn belief_arm_evaluates_with_observability_and_is_reproducible() {
+        let (_dir, db_path, db) = write_test_db();
+        let pool = test_pool();
+        let bytes = serde_json::to_vec(&pool).unwrap();
+        let bundle = build_frozen_bundle(&pool, &bytes, &db, &db_path, 2, 4, 11, None, None).unwrap();
+        let frozen_json = serde_json::to_string_pretty(&bundle).unwrap();
+        let domain = crate::world_sampler::build_belief_domain(&db, &bundle.meta.db_hash).unwrap();
+        let ctx = BeliefEvalCtx {
+            domain: std::sync::Arc::new(domain),
+            prior: None,
+            anchors: VersionAnchors {
+                engine_rev: bundle.meta.engine_rev.clone(),
+                rules_hash: bundle.meta.rule_hash.clone(),
+                db_hash: bundle.meta.db_hash.clone(),
+                prior_version: None,
+                calibration_version: None,
+            },
+        };
+        let arms = ArmSpec::parse_list("rule,mcts_5,belief_5_k1,belief_5_k3").unwrap();
+        let r1 = evaluate_frozen(&bundle, 20, 5, &arms, 2, &frozen_json, Some(&ctx)).unwrap();
+        let r2 = evaluate_frozen(&bundle, 20, 5, &arms, 2, &frozen_json, Some(&ctx)).unwrap();
+        assert_eq!(
+            serde_json::to_string(&r1).unwrap(),
+            serde_json::to_string(&r2).unwrap(),
+            "含 belief 臂的同参数评估报告必须逐字节一致（与线程无关）"
+        );
+        assert_eq!(r1.arms.len(), 4);
+        let k3 = r1.arms.iter().find(|a| a.id == "belief_5_k3").unwrap();
+        assert_eq!(k3.kind, "belief");
+        assert_eq!(k3.belief_k, Some(3));
+        for row in &r1.rows {
+            let a = row.arms.get("belief_5_k3").unwrap();
+            assert!(a.valid, "belief 臂应给出合法动作");
+            let a1 = row.arms.get("belief_5_k1").unwrap();
+            assert!(a1.valid);
+        }
+        // 非 belief 臂序列化不新增 belief_k 字段（旧报告字节兼容）
+        let rule = r1.arms.iter().find(|a| a.id == "rule").unwrap();
+        assert!(rule.belief_k.is_none());
+        let json = serde_json::to_string(rule).unwrap();
+        assert!(!json.contains("belief_k"));
     }
 }

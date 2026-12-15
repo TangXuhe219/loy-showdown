@@ -685,6 +685,8 @@ mod tests {
             skeleton: None,
             rollout_policy: None,
             frontier_heuristics: None,
+            belief_k: None,
+            belief_visibility: None,
         };
         PoolConfig {
             version: 1,

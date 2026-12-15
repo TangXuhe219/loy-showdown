@@ -141,6 +141,8 @@ pub enum SelfPlayAgent {
     CalibMcts(Box<CalibMctsAgent>),
     /// 人类行为克隆臂 v1（ADR-486 Batch B · 仅内部评测）：频率型行为先验。
     HumanClone(Box<HumanCloneAgent>),
+    /// 信念多世界军师（ADR-487 Batch B）：观测可见性 + 每决策点重建信念 + K 世界加权搜索。
+    Belief(Box<battle_ai::perception::belief::world_search::BeliefWorldsAgent>),
 }
 
 impl SelfPlayAgent {
@@ -209,10 +211,31 @@ impl SelfPlayAgent {
         self
     }
 
-    /// P-c 真读源：把「对手本回合动作」喂给读源机体（仅 Nash 变体消费；其余变体忽略）。
+    /// P-c 真读源：把「对手本回合动作」喂给读源机体（Nash 变体消费动作本体；
+    /// 信念军师 Belief 变体只消费公开动作类型进 EnemyModel；其余变体忽略）。
     pub fn observe_opponent_action(&mut self, action: &BattleAction) {
-        if let SelfPlayAgent::Nash(a) = self {
-            a.observe_opponent_action(action);
+        match self {
+            SelfPlayAgent::Nash(a) => a.observe_opponent_action(action),
+            SelfPlayAgent::Belief(a) => a.observe_opponent_action(action),
+            _ => {}
+        }
+    }
+
+    /// ADR-487 Batch B：公开施放观测（对手在 `slot` 的 `face_index` 号位施放了 `skill_name`）。
+    /// 仅信念军师变体消费；其余变体为空操作。
+    pub fn observe_opponent_cast(&mut self, slot: usize, face_index: usize, skill_name: &str) {
+        if let SelfPlayAgent::Belief(a) = self {
+            a.observe_opponent_cast(slot, face_index, skill_name);
+        }
+    }
+
+    /// ADR-487 Batch B：读取信念军师跨决策累计统计（非 belief 臂 → None）。
+    pub fn belief_accumulator(
+        &self,
+    ) -> Option<&battle_ai::perception::belief::world_search::BeliefSearchAccumulator> {
+        match self {
+            SelfPlayAgent::Belief(a) => Some(a.accumulator()),
+            _ => None,
         }
     }
 
@@ -317,6 +340,8 @@ impl SelfPlayAgent {
             SelfPlayAgent::CalibMcts(a) => a.search(state, side_idx),
             // 人类行为克隆臂 v1：频率型行为先验（种子态内部派生）
             SelfPlayAgent::HumanClone(a) => a.search(state, side_idx),
+            // 信念多世界军师（ADR-487 Batch B）：观测重建信念 → K 世界加权搜索
+            SelfPlayAgent::Belief(a) => a.search(state, side_idx),
         }
     }
 
@@ -329,6 +354,7 @@ impl SelfPlayAgent {
             SelfPlayAgent::Probe(a) => a.inner.set_seed(Some(seed)),
             SelfPlayAgent::CalibMcts(a) => a.set_seed(Some(seed)),
             SelfPlayAgent::HumanClone(a) => a.set_seed(Some(seed)),
+            SelfPlayAgent::Belief(a) => a.set_seed(seed),
             SelfPlayAgent::Rule(_)
             | SelfPlayAgent::Template(_)
             | SelfPlayAgent::Archetype(_)
@@ -353,7 +379,8 @@ impl SelfPlayAgent {
             | SelfPlayAgent::Archetype(_)
             | SelfPlayAgent::Gamescript(_)
             | SelfPlayAgent::CalibMcts(_)
-            | SelfPlayAgent::HumanClone(_) => 0.5,
+            | SelfPlayAgent::HumanClone(_)
+            | SelfPlayAgent::Belief(_) => 0.5,
         }
     }
 }
@@ -703,9 +730,39 @@ fn run_game_inner(
         let acting_slot0 = state.sides[0].current_idx;
         let acting_slot1 = state.sides[1].current_idx;
         // P-c 真读源原料：双方互相观测对方本回合动作（执行前观测，语义 =「他选择了什么」；
-        // 仅 `proto_observed` 一类机体消费——其余机体该调用为空操作）。
+        // 仅 `proto_observed` / 信念军师一类机体消费——其余机体该调用为空操作）。
         agent0.observe_opponent_action(&chosen1);
         agent1.observe_opponent_action(&chosen0);
+        // ADR-487 Batch B：公开施放观测（技能名由运行时技能面解析；号位下标保留）。
+        // 仅信念军师（Belief）消费，其余机体为空操作。
+        for (actor_side, action, slot) in
+            [(0usize, &chosen0, acting_slot0), (1usize, &chosen1, acting_slot1)]
+        {
+            if let BattleAction::UseSkill { skill_index, .. } = action {
+                // 只有携带技能面（下标 0..携带数，≤4）的施放才是携带槽观测；
+                // 追加在携带面之后的聚能/授予技能（runtime_skills 索引空间）不算携带槽。
+                let carried_len = state
+                    .sides
+                    .get(actor_side)
+                    .and_then(|s| s.pets.get(slot))
+                    .map(|p| p.spec.skills.len())
+                    .unwrap_or(0)
+                    .min(4);
+                if *skill_index < carried_len {
+                    if let Some(name) =
+                        battle_core::engine::runtime_skills_for_side(&state, actor_side)
+                            .get(*skill_index)
+                            .map(|s| s.name.clone())
+                    {
+                        if actor_side == 0 {
+                            agent1.observe_opponent_cast(slot, *skill_index, &name);
+                        } else {
+                            agent0.observe_opponent_cast(slot, *skill_index, &name);
+                        }
+                    }
+                }
+            }
+        }
 
         // 4c. 执行回合
         let mut winner = crate::replay_gate::traced_execute_turn(

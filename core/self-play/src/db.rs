@@ -189,6 +189,45 @@ impl Db {
         Ok(rows.next().transpose()?)
     }
 
+    /// ADR-487 Batch B：全部非 leader 形态（主形态优先、form_uid 升序），供信念世界合法域。
+    pub fn all_forms(&self) -> Result<Vec<FormRow>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT form_uid, pet_name, form_name, pokedex_no, form_type, evolution_stage, \
+             primary_type, secondary_type, trait_name, hp, attack, magic_attack, defense, \
+             magic_defense, speed FROM pet_forms WHERE form_type != 'leader' \
+             ORDER BY is_primary_form DESC, form_uid ASC",
+        )?;
+        let rows = stmt.query_map([], row_to_form)?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r?);
+        }
+        Ok(out)
+    }
+
+    /// ADR-487 Batch B：全部形态的学习面技能名（有序；同名保尾去重，与
+    /// `skills_all_for_form` 同裁决）。一次查询批量构建合法域。
+    pub fn all_form_skill_names(&self) -> Result<HashMap<String, Vec<String>>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT l.pet_form_uid, s.name FROM pet_form_skills l \
+             JOIN skills s ON s.skill_uid = l.skill_uid \
+             ORDER BY l.pet_form_uid ASC, s.name ASC, s.game_skill_id ASC",
+        )?;
+        let mut rows = stmt.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        let mut out: HashMap<String, Vec<String>> = HashMap::new();
+        while let Some((form_uid, name)) = rows.next().transpose()? {
+            let list = out.entry(form_uid).or_default();
+            // 同名连续块保尾（ORDER BY name ⇒ 同名相邻；保留 game_skill_id 大者）
+            if list.last().map(|s| s == &name).unwrap_or(false) {
+                list.pop();
+            }
+            list.push(name);
+        }
+        Ok(out)
+    }
+
     /// 同一图鉴编号的全部非 leader 形态（evolution_stage 升序），退化链构建用。
     pub fn family_forms(&self, pokedex_no: i64) -> Result<Vec<FormRow>> {
         let mut stmt = self.conn.prepare(
