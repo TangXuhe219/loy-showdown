@@ -180,6 +180,15 @@ export function toWasmPetForm(
   const effectiveBloodline =
     bloodline || (fillDefaultBloodline && form.primaryType ? `type:${form.primaryType}` : null);
   const blood = slotBloodlineToWasm(effectiveBloodline);
+  // 首领形态按来源形态对齐（variant 家族：千棘盔 3332→196、3477→5029 同家族两个
+  // 首领形态共用特性名，引擎按特性名/顺序匹配时会取首项）。稳定排序把
+  // `evolvesFromId === form.formId` 的条目放前，`leader_forms` / `leader_form_infos`
+  // 保持同一顺序供引擎匹配（ADR-484）。
+  const leaderForms = [...(form.leaderForms ?? [])].sort((a, b) => {
+    const am = a.evolvesFromId === form.formId ? 0 : 1;
+    const bm = b.evolvesFromId === form.formId ? 0 : 1;
+    return am - bm;
+  });
   // 技能：优先使用槽位配置技能（有序保留用户选择）；空配置 → 引擎撞击兜底
   const pickedSkillIds = selectedSkillIds && selectedSkillIds.length > 0 ? selectedSkillIds : [];
   // 技能判定字段（2026-09-21 补齐）：引擎机制（蓄力 / 连击 / 打断 / 迸发 / 应对）
@@ -229,13 +238,22 @@ export function toWasmPetForm(
     // 分支进化（进化方向弹窗依赖）：家族级推导值透传 WASM SnapPet，
     // 引擎据此在进化之力时暂停等待玩家选择方向；退化链数据缺失时为空列表走默认进化。
     has_branch_evolution: form.hasBranchEvolution ?? false,
-    leader_forms: (form.leaderForms ?? []).map((f) => f.name),
+    leader_forms: leaderForms.map((f) => f.name),
     // 分支进化首领形态完整信息（进化方向弹窗卡片：形态名 + 特性名 + 属性标签，
     // 对齐 Flutter DevolutionStage；退化链数据缺失时为空，引擎兜底 leader_forms 名称）
-    leader_form_infos: (form.leaderForms ?? []).map((f) => ({
+    leader_form_infos: leaderForms.map((f) => ({
       name: f.name,
       trait_name: f.traitName,
       types: f.types,
+      // ADR-484：首领形态种族值（引擎首领化时保留同个体/性格重算面板用）。
+      base_stats: {
+        hp: f.baseStats.hp,
+        attack: f.baseStats.attack,
+        magic_attack: f.baseStats.magicAttack,
+        defense: f.baseStats.defense,
+        magic_defense: f.baseStats.magicDefense,
+        speed: f.baseStats.speed,
+      },
     })),
     // 退化链（DBT-ENGINE-008 退化链专项）：家族形态构建；缺省 = 无链（进化/退化不触发）
     ...(familyForms && familyForms.length > 0

@@ -226,6 +226,7 @@ mod tests {
                     name: format!("{trait_name}迪莫"),
                     trait_name: Some(trait_name.to_string()),
                     types: vec![element.to_string()],
+                    base_stats: None,
                 },
             ];
             branch_state.sides[0].team_spec.resonance_magic = Some("进化之力".into());

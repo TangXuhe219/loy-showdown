@@ -453,6 +453,8 @@ export interface LeaderFormEntry {
   name: string;
   traitName: string | null;
   types: string[];
+  /** 首领形态种族值（图鉴 base_stats；引擎首领化面板重算用，ADR-484）。 */
+  baseStats: BaseStats;
   /**
    * 本首领形态的来源形态 id（即 `evolves_from_id`，与 `PetFormEntry.formId` 同一 packet id 空间）。
    * 用于判定「从某形态出发的首领分支」（对齐 Flutter `lf.evolvesFromUid == form.formUid`
@@ -953,6 +955,7 @@ export async function loadPetCatalog(): Promise<PetFamily[]> {
         name: f.formName || f.petName,
         traitName: f.trait?.name ?? null,
         types: [f.primaryType, f.secondaryType].filter((t): t is string => Boolean(t)),
+        baseStats: f.baseStats,
         // 来源形态 id（同 packet id 空间，供「从本形态出发的首领分支」判定）
         evolvesFromId: f.evolvesFromId,
       }));

@@ -1488,6 +1488,11 @@ impl PetBattleState {
         if self.spec.devolution_chain.is_some() && self.evolve_up() {
             return true;
         }
+        self.apply_leader_form_info(direction)
+    }
+
+    /// 直接应用首领形态信息（标记/特性/名称/属性/种族值面板）；不走进化链、不触发钩子。
+    fn apply_leader_form_info(&mut self, direction: Option<usize>) -> bool {
         self.is_leader_transformed = true;
         let form = {
             let infos = &self.spec.leader_form_infos;
@@ -1495,10 +1500,11 @@ impl PetBattleState {
                 None
             } else {
                 let idx = direction.unwrap_or(0).min(infos.len() - 1);
-                Some(&infos[idx])
+                Some(infos[idx].clone())
             }
         };
-        if let Some(form) = form {
+        let leader_base_stats = form.as_ref().and_then(|f| f.base_stats);
+        if let Some(form) = form.as_ref() {
             if let Some(t) = &form.trait_name {
                 self.spec.trait_name = Some(t.clone());
             }
@@ -1509,7 +1515,107 @@ impl PetBattleState {
         } else if let Some(leader_trait) = self.spec.leader_trait_name.clone() {
             self.spec.trait_name = Some(leader_trait);
         }
+        // 首领形态种族值面板：保留同个体/性格（PVP 培养同快照口径），只换 base 重算六维。
+        if let Some(bs) = leader_base_stats {
+            self.apply_leader_base_stats(&bs);
+        }
         true
+    }
+
+    /// 首领形态种族值面板重算（首领化/协议观测首领化共用）。
+    ///
+    /// - 仅当首领形态种族值合法（各维 > 0）时替换 `spec.base_stats`（脏数据不进入
+    ///   「base 已换、面板未换」混合态，后续战斗内等级变化仍按原 base 重算）；
+    /// - 仅当 `spec.ivs`（公式个体）有效时才重算 `spec.stats` 面板——与快照面板同口径
+    ///   （`calculate_pet_stats_at` + PVP 培养 + 同性格）；旧快照无个体时保持原面板不猜；
+    /// - 不重算 `max_hp`（延续「进化之力不重算 maxHp」既有口径）。
+    fn apply_leader_base_stats(&mut self, base_stats: &crate::models::battle_pet_spec::PetStatsSpec) {
+        let base_vals = [
+            base_stats.hp,
+            base_stats.attack,
+            base_stats.magic_attack,
+            base_stats.defense,
+            base_stats.magic_defense,
+            base_stats.speed,
+        ];
+        if base_vals.iter().any(|v| *v <= 0) {
+            return;
+        }
+        self.spec.base_stats = *base_stats;
+        let Some(ivs) = self.spec.ivs else {
+            return;
+        };
+        let iv_vals = [
+            ivs.hp,
+            ivs.attack,
+            ivs.magic_attack,
+            ivs.defense,
+            ivs.magic_defense,
+            ivs.speed,
+        ];
+        if iv_vals.iter().any(|v| !(0..=60).contains(v)) {
+            return;
+        }
+        let base = damage_core::PetBaseStats::new(
+            base_stats.hp,
+            base_stats.attack,
+            base_stats.magic_attack,
+            base_stats.defense,
+            base_stats.magic_defense,
+            base_stats.speed,
+        );
+        let formula_ivs = damage_core::IndividualValues::new(
+            ivs.hp,
+            ivs.attack,
+            ivs.magic_attack,
+            ivs.defense,
+            ivs.magic_defense,
+            ivs.speed,
+        );
+        let nature = damage_core::parse_nature_modifier(self.spec.nature_name.as_deref());
+        let stats = damage_core::calculate_pet_stats_at(
+            &base,
+            &formula_ivs,
+            &nature,
+            damage_core::cultivation::Cultivation::pvp(),
+            damage_core::RoundingMode::Normal,
+        );
+        self.spec.stats = crate::models::battle_pet_spec::PetStatsSpec {
+            hp: stats.hp,
+            attack: stats.attack,
+            magic_attack: stats.magic_attack,
+            defense: stats.defense,
+            magic_defense: stats.magic_defense,
+            speed: stats.speed,
+        };
+    }
+
+    /// 协议观测到首领形态特性名时应用首领化（只改形态/特性/属性，不触发入场/首领化钩子）。
+    ///
+    /// 仅在尚未首领化、且 `trait_name` 命中 `leader_form_infos` 某方向特性名（或无方向信息时
+    /// 命中顶层 `leader_trait_name`）才生效；返回是否成功应用。名称/展示由调用方协议改名链负责。
+    pub fn apply_observed_leader_form(&mut self, trait_name: &str) -> bool {
+        if self.is_leader_transformed || !self.spec.has_leader_form {
+            return false;
+        }
+        let t = trait_name.trim();
+        if t.is_empty() {
+            return false;
+        }
+        if let Some(idx) = self
+            .spec
+            .leader_form_infos
+            .iter()
+            .position(|f| f.trait_name.as_deref() == Some(t))
+        {
+            return self.apply_leader_form_info(Some(idx));
+        }
+        if self.spec.leader_form_infos.is_empty()
+            && self.spec.leader_trait_name.as_deref() == Some(t)
+        {
+            return self.apply_leader_form_info(None);
+        }
+        false
     }
 
     /// 正向进化形态跃迁（对齐 Dart `transformToEvolutionForm`）。
@@ -2749,5 +2855,139 @@ mod level_stat_recompute_tests {
             .collect();
         let got4 = PetBattleState::rebuilt_slot_order(&prev, &before, 5, &longer);
         assert_eq!(got4, vec![0, 1, 2, 3, 4]);
+    }
+
+    /// ADR-484：首领化换首领形态种族值并按同个体/性格重算面板；max_hp 不重算（既有口径）。
+    #[test]
+    fn leader_transform_recomputes_panel_with_leader_base_stats() {
+        use crate::models::battle_pet_spec::{LeaderFormInfo, PetStatsSpec};
+        let base = PetStatsSpec {
+            hp: 100, attack: 50, magic_attack: 60, defense: 40, magic_defense: 50, speed: 60,
+        };
+        let leader_base = PetStatsSpec {
+            hp: 110, attack: 80, magic_attack: 95, defense: 70, magic_defense: 65, speed: 66,
+        };
+        let ivs = PetStatsSpec {
+            hp: 60, attack: 60, magic_attack: 42, defense: 0, magic_defense: 48, speed: 54,
+        };
+        let nature_name = "固执 物攻+ 魔攻-";
+        let spec = BattlePetSpec {
+            name: "基础形态".to_string(),
+            types: vec!["water".to_string()],
+            trait_name: Some("旧特性".to_string()),
+            level: 60,
+            nature_name: Some(nature_name.to_string()),
+            base_stats: base,
+            ivs: Some(ivs),
+            has_leader_form: true,
+            leader_form_infos: vec![LeaderFormInfo {
+                name: "首领形态".to_string(),
+                trait_name: Some("新特性".to_string()),
+                types: vec!["water".to_string(), "poison".to_string()],
+                base_stats: Some(leader_base),
+            }],
+            ..Default::default()
+        };
+        let mut pet = PetBattleState::new(spec, 1, 100, 0, 0);
+        let old_max_hp = pet.max_hp;
+        assert!(pet.transform_to_leader_with_direction(Some(0)));
+        assert_eq!(pet.spec.name, "首领形态");
+        assert_eq!(pet.spec.trait_name.as_deref(), Some("新特性"));
+        assert_eq!(pet.spec.base_stats, leader_base);
+        let expected = damage_core::calculate_pet_stats_at(
+            &damage_core::PetBaseStats::new(110, 80, 95, 70, 65, 66),
+            &damage_core::IndividualValues::new(60, 60, 42, 0, 48, 54),
+            &damage_core::parse_nature_modifier(Some(nature_name)),
+            damage_core::cultivation::Cultivation::pvp(),
+            damage_core::RoundingMode::Normal,
+        );
+        assert_eq!(
+            pet.spec.stats,
+            PetStatsSpec {
+                hp: expected.hp,
+                attack: expected.attack,
+                magic_attack: expected.magic_attack,
+                defense: expected.defense,
+                magic_defense: expected.magic_defense,
+                speed: expected.speed,
+            },
+            "首领形态面板 = 同个体/性格/培养 + 首领种族值"
+        );
+        assert_eq!(pet.max_hp, old_max_hp, "max_hp 不重算（既有进化之力口径）");
+    }
+
+    /// ADR-484：协议观测到首领形态特性名时按方向应用（只命中首领特性才生效，幂等）。
+    #[test]
+    fn observed_leader_form_applies_only_on_leader_trait_match() {
+        use crate::models::battle_pet_spec::{LeaderFormInfo, PetStatsSpec};
+        let base = PetStatsSpec {
+            hp: 100, attack: 50, magic_attack: 60, defense: 40, magic_defense: 50, speed: 60,
+        };
+        let leader_base = PetStatsSpec {
+            hp: 100, attack: 90, magic_attack: 60, defense: 40, magic_defense: 50, speed: 60,
+        };
+        let spec = BattlePetSpec {
+            name: "基础形态".to_string(),
+            trait_name: Some("旧特性".to_string()),
+            base_stats: base,
+            ivs: Some(PetStatsSpec {
+                hp: 60, attack: 60, magic_attack: 60, defense: 60, magic_defense: 60, speed: 60,
+            }),
+            level: 60,
+            has_leader_form: true,
+            leader_form_infos: vec![LeaderFormInfo {
+                name: "首领形态".to_string(),
+                trait_name: Some("溶解腐蚀".to_string()),
+                types: vec!["water".to_string(), "poison".to_string()],
+                base_stats: Some(leader_base),
+            }],
+            ..Default::default()
+        };
+        let mut pet = PetBattleState::new(spec, 1, 100, 0, 0);
+        assert!(!pet.apply_observed_leader_form("毫不相关的特性"));
+        assert!(!pet.is_leader_transformed);
+        assert_eq!(pet.spec.trait_name.as_deref(), Some("旧特性"));
+        assert!(pet.apply_observed_leader_form("溶解腐蚀"));
+        assert!(pet.is_leader_transformed);
+        assert_eq!(pet.spec.trait_name.as_deref(), Some("溶解腐蚀"));
+        assert_eq!(pet.spec.base_stats, leader_base);
+        assert_eq!(pet.spec.types, vec!["water".to_string(), "poison".to_string()]);
+        let attack_after = pet.spec.stats.attack;
+        assert!(!pet.apply_observed_leader_form("溶解腐蚀"), "已首领化幂等不重复应用");
+        assert_eq!(pet.spec.stats.attack, attack_after);
+    }
+
+    /// ADR-484 复核 W：脏首领种族值（任维 ≤0）不进入「base 已换、面板未换」混合态。
+    #[test]
+    fn invalid_leader_base_stats_keeps_original_base_and_panel() {
+        use crate::models::battle_pet_spec::{LeaderFormInfo, PetStatsSpec};
+        let base = PetStatsSpec {
+            hp: 100, attack: 50, magic_attack: 60, defense: 40, magic_defense: 50, speed: 60,
+        };
+        let dirty_leader_base = PetStatsSpec {
+            hp: 0, attack: 90, magic_attack: 60, defense: 40, magic_defense: 50, speed: 60,
+        };
+        let spec = BattlePetSpec {
+            name: "基础形态".to_string(),
+            trait_name: Some("旧特性".to_string()),
+            base_stats: base,
+            ivs: Some(PetStatsSpec {
+                hp: 60, attack: 60, magic_attack: 60, defense: 60, magic_defense: 60, speed: 60,
+            }),
+            level: 60,
+            has_leader_form: true,
+            leader_form_infos: vec![LeaderFormInfo {
+                name: "首领形态".to_string(),
+                trait_name: Some("溶解腐蚀".to_string()),
+                types: vec!["water".to_string()],
+                base_stats: Some(dirty_leader_base),
+            }],
+            ..Default::default()
+        };
+        let mut pet = PetBattleState::new(spec, 1, 100, 0, 0);
+        let old_stats = pet.spec.stats;
+        assert!(pet.apply_observed_leader_form("溶解腐蚀"));
+        assert_eq!(pet.spec.base_stats, base, "脏 base 不替换原种族值");
+        assert_eq!(pet.spec.stats, old_stats, "脏 base 不重算面板");
     }
 }

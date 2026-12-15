@@ -120,6 +120,9 @@ pub struct SnapLeaderFormInfo {
     /// 首领形态属性列表（1~2 个）。
     #[serde(default)]
     pub types: Vec<String>,
+    /// 首领形态种族值六维（图鉴 base_stats；首领化面板重算用；缺省 = 旧快照不换面板）。
+    #[serde(default)]
+    pub base_stats: Option<SnapBaseStats>,
 }
 
 /// 精灵快照（ffi / wasm 两方言的**字段超集**；全部扩展字段 `#[serde(default)]`，
@@ -442,6 +445,16 @@ pub fn build_pet(
                 name: f.name.clone(),
                 trait_name: f.trait_name.clone(),
                 types: f.types.clone(),
+                base_stats: f.base_stats.as_ref().map(|b| {
+                    battle_core::models::battle_pet_spec::PetStatsSpec {
+                        hp: b.hp,
+                        attack: b.attack,
+                        magic_attack: b.magic_attack,
+                        defense: b.defense,
+                        magic_defense: b.magic_defense,
+                        speed: b.speed,
+                    }
+                }),
             })
             .collect(),
         // 首领化特性名（transform_to_leader 特性切换；分支进化按方向从 infos 取）。
@@ -1247,7 +1260,8 @@ mod tests {
                 "name": "迪莫", "types": ["light"], "hp": 150,
                 "has_branch_evolution": true,
                 "leader_forms": ["圣光迪莫", "暗黑迪莫"],
-                "leader_form_infos": [{"name": "圣光迪莫", "trait_name": "光之守护", "types": ["light"]}],
+                "leader_form_infos": [{"name": "圣光迪莫", "trait_name": "光之守护", "types": ["light"],
+                    "base_stats": {"hp": 120, "attack": 90, "magic_attack": 110, "defense": 80, "magic_defense": 95, "speed": 100}}],
                 "ball_type": "prism",
                 "skills": [{"name": "光之冲击", "power": 90, "type": "light", "category": "magical"}]
             }]},
@@ -1264,6 +1278,11 @@ mod tests {
         );
         assert_eq!(spec.leader_form_infos.len(), 1, "leader_form_infos 应映射");
         assert_eq!(spec.leader_form_infos[0].name, "圣光迪莫");
+        let bs = spec.leader_form_infos[0]
+            .base_stats
+            .expect("首领形态 base_stats 应透传（ADR-484）");
+        assert_eq!((bs.hp, bs.attack, bs.magic_attack, bs.defense, bs.magic_defense, bs.speed),
+                   (120, 90, 110, 80, 95, 100));
         assert!(spec.ball_type.is_some(), "ball_type 应映射为 BallType 枚举");
     }
 
