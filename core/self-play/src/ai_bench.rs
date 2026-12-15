@@ -36,11 +36,12 @@ use battle_ai::habitual_agent::HabitualAgent;
 use battle_ai::mcts_agent::MctsAgent;
 use battle_ai::opponent_sampler::RandomOpponentSampler;
 use battle_ai::perception::intent::{TemplateKind, TemplateVariant};
-use battle_ai::rollout_policy::RandomRolloutPolicy;
+use battle_ai::rollout_policy::{HeuristicRolloutPolicy, RandomRolloutPolicy, RolloutPolicy};
 use battle_ai::rng::SimpleRng;
 use battle_core::models::battle_skill_spec::BattleSkillSpec;
 use boundary_common::snapshot::{SnapPet, SnapSkill};
 
+use crate::calib_agent::CalibMctsAgent;
 use crate::convert;
 use crate::db::{Db, FormRow, GameData};
 use crate::intent_engine_fixture::TemplateAgent;
@@ -52,6 +53,7 @@ use crate::runner::{
     ScriptedOpts, SelfPlayAgent,
 };
 use crate::sampler::{SourcedSide, TeamSampler, TeamSource};
+use crate::world_sampler::HiddenWorldConfig;
 
 /// 报告 schema 版本（变更报告字段形态时递增）。
 pub const SCHEMA: &str = "ai_bench/v1";
@@ -133,6 +135,9 @@ pub struct PoolConfig {
     /// 全局 rollout 深度覆写（缺省 20；与既有对弈闸 `--mcts-rollout-turns` 同口径）。
     #[serde(default)]
     pub rollout_turns: Option<u32>,
+    /// v2（ADR-486 Batch B）：隐藏信息对抗池的世界采样配置；v1 缺省 None。
+    #[serde(default)]
+    pub hidden_world: Option<HiddenWorldConfig>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -214,6 +219,25 @@ pub struct AgentDef {
     /// 该条目自己的 rollout 深度覆写。
     #[serde(default)]
     pub rollout_turns: Option<u32>,
+    /// v2（ADR-486 Batch B）：`fixed`（缺省，旧行为）或 `hidden`（对手队伍按隐藏世界采样）。
+    #[serde(default)]
+    pub world_policy: Option<String>,
+    /// v2：报告分类标签（`legacy` / `hidden_variant` / `strong_search` /
+    /// `human_clone` / `gamescript_plan`；缺省按 kind 推断）。
+    #[serde(default)]
+    pub category: Option<String>,
+    /// v2：`human_clone` 的 `human_clone_prior/v1` 产物路径（仓库根相对路径）。
+    #[serde(default)]
+    pub model: Option<String>,
+    /// v2：`gamescript_plan` 的骨架 id（缺省 `authored_snow_v1`）。
+    #[serde(default)]
+    pub skeleton: Option<String>,
+    /// v2：`mcts` / `calib_mcts` 的 rollout 策略（`heuristic` / `random`；缺省 `heuristic`）。
+    #[serde(default)]
+    pub rollout_policy: Option<String>,
+    /// v2：`mcts` / `calib_mcts` 是否启用前置启发式（缺省 false = 纯估值搜索）。
+    #[serde(default)]
+    pub frontier_heuristics: Option<bool>,
 }
 
 impl PoolConfig {
@@ -226,8 +250,14 @@ impl PoolConfig {
 
     /// 机械校验（缺项直接失败，不静默降级）。
     pub fn validate(&self) -> Result<()> {
-        if self.version != 1 {
-            bail!("池配置 version 必须为 1（实际 {}）", self.version);
+        if self.version != 1 && self.version != 2 {
+            bail!("池配置 version 必须为 1 或 2（实际 {}）", self.version);
+        }
+        if self.version == 1 && self.hidden_world.is_some() {
+            bail!("池配置 version 1 不允许 hidden_world（隐藏信息池需 version 2）");
+        }
+        if let Some(hw) = &self.hidden_world {
+            hw.validate()?;
         }
         if self.self_agents.is_empty() {
             bail!("池配置 self 为空：至少需要 1 个受测方");
@@ -243,17 +273,74 @@ impl PoolConfig {
             if !ids.insert(d.id.clone()) {
                 bail!("agent id 重复: {}", d.id);
             }
-            if !matches!(
+            let known = matches!(
                 d.kind.as_str(),
                 "rule_based" | "habitual" | "tier" | "weak_ismcts" | "mirror" | "archetype"
-            ) {
+            );
+            let v2_known = matches!(
+                d.kind.as_str(),
+                "mcts" | "calib_mcts" | "human_clone" | "gamescript_plan"
+            );
+            if !known && !(self.version >= 2 && v2_known) {
                 bail!("agent {} 的 kind 未知: {}", d.id, d.kind);
+            }
+            if self.version == 1 {
+                if d.world_policy.is_some()
+                    || d.category.is_some()
+                    || d.model.is_some()
+                    || d.skeleton.is_some()
+                    || d.rollout_policy.is_some()
+                    || d.frontier_heuristics.is_some()
+                {
+                    bail!(
+                        "agent {} 使用了 v2 字段（world_policy/category/model/skeleton/rollout_policy/frontier_heuristics），但池配置 version=1",
+                        d.id
+                    );
+                }
             }
             if d.kind == "tier" {
                 parse_grade(d.tier.as_deref().unwrap_or(""))?;
             }
             if d.kind == "archetype" && d.team.is_none() {
                 bail!("archetype {} 缺 team", d.id);
+            }
+            if d.kind == "human_clone" && d.model.is_none() {
+                bail!("human_clone {} 缺 model（human_clone_prior/v1 JSON 路径）", d.id);
+            }
+            if d.kind == "gamescript_plan" && d.team.is_none() {
+                bail!("gamescript_plan {} 缺 team（剧本执行器队伍 id）", d.id);
+            }
+            if let Some(policy) = &d.rollout_policy {
+                if !matches!(policy.as_str(), "heuristic" | "random") {
+                    bail!(
+                        "agent {} 的 rollout_policy 未知: {}（合法 heuristic/random）",
+                        d.id,
+                        policy
+                    );
+                }
+            }
+            if let Some(policy) = &d.world_policy {
+                if !matches!(policy.as_str(), "fixed" | "hidden") {
+                    bail!(
+                        "agent {} 的 world_policy 未知: {}（合法 fixed/hidden）",
+                        d.id,
+                        policy
+                    );
+                }
+                if policy == "hidden" {
+                    if self.version < 2 {
+                        bail!("agent {} 的 world_policy=hidden 需要池配置 version 2", d.id);
+                    }
+                    if self.hidden_world.is_none() {
+                        bail!("agent {} 的 world_policy=hidden 但池配置缺 hidden_world", d.id);
+                    }
+                    if d.team.is_none() {
+                        bail!("agent {} 的 world_policy=hidden 需要显式 team（世界集合按固定队伍采样）", d.id);
+                    }
+                    if d.kind == "mirror" {
+                        bail!("agent {} 的 world_policy=hidden 不支持 mirror（镜像需同队同配）", d.id);
+                    }
+                }
             }
             parse_template(d.template.as_deref().unwrap_or("T1"))?;
             parse_variant(d.variant.as_deref().unwrap_or("default"))?;
@@ -557,6 +644,50 @@ pub(crate) fn build_agent(
             );
             Ok(SelfPlayAgent::Archetype(Box::new(agent)))
         }
+        "mcts" => {
+            let iterations = def.iterations.unwrap_or(800).max(1);
+            let rollout: Option<Box<dyn RolloutPolicy>> =
+                match def.rollout_policy.as_deref().unwrap_or("heuristic") {
+                    "heuristic" => Some(Box::new(HeuristicRolloutPolicy::new(
+                        default_type_resolver,
+                    ))),
+                    "random" => Some(Box::new(RandomRolloutPolicy::new())),
+                    other => bail!("agent {} 的 rollout_policy 未知: {}", def.id, other),
+                };
+            let mut mcts = MctsAgent::new(
+                Box::new(RandomOpponentSampler::new()),
+                rollout,
+                0,
+                rollout_turns,
+                default_type_resolver,
+            )
+            .with_seed(0);
+            mcts.seeded_iteration_budget = iterations;
+            if !def.frontier_heuristics.unwrap_or(false) {
+                mcts = mcts.without_frontier_heuristics();
+            }
+            Ok(SelfPlayAgent::Mcts(mcts))
+        }
+        "calib_mcts" => {
+            let iterations = def.iterations.unwrap_or(100).max(1);
+            if let Some(p) = &def.rollout_policy {
+                if p != "heuristic" {
+                    bail!("calib_mcts {} 仅支持 heuristic rollout（实际 {p}）", def.id);
+                }
+            }
+            if def.frontier_heuristics == Some(true) {
+                bail!("calib_mcts {} 固定关前置启发式（根层全铺基线口径）", def.id);
+            }
+            Ok(SelfPlayAgent::CalibMcts(Box::new(CalibMctsAgent::new(
+                iterations,
+                rollout_turns,
+            ))))
+        }
+        "human_clone" | "gamescript_plan" => bail!(
+            "agent {} 的 kind `{}` 需由隐藏信息池编排器构建（需模型/队伍上下文）",
+            def.id,
+            def.kind
+        ),
         other => bail!("agent {} 的 kind 未知: {}", def.id, other),
     }
 }
@@ -832,6 +963,12 @@ pub fn run_bench(
     threads: usize,
     nash_eval: Option<usize>,
 ) -> Result<BenchRun> {
+    if cfg.version != 1 {
+        bail!(
+            "ai_bench 仅支持 PoolConfig v1（实际 version={}）；v2/隐藏信息对抗池请使用 advisor_pool（L1-019 不静默忽略 hidden_world/world_policy）",
+            cfg.version
+        );
+    }
     if games_per_matchup == 0 {
         bail!("games_per_matchup 必须 ≥1");
     }
@@ -1856,5 +1993,78 @@ mod tests {
             Err(e) => e.to_string(),
         };
         assert!(err.contains("解析深度超限") || err.contains("循环"), "实际: {err}");
+    }
+
+    #[test]
+    fn pool_config_v2_accepts_extended_kinds_and_guards_hidden_policy() {
+        let raw = r#"{
+            "version": 2,
+            "hidden_world": {"k": 2, "dimensions": ["nature", "iv"]},
+            "self": [
+                {"id":"cal","kind":"calib_mcts","iterations":4}
+            ],
+            "opponents": [
+                {"id":"a","kind":"rule_based"},
+                {"id":"b","kind":"mcts","iterations":10,"rollout_policy":"heuristic"},
+                {"id":"h","kind":"human_clone","model":"docs/evals/advisor/human_clone_prior_v1.json"},
+                {"id":"g","kind":"gamescript_plan","team":"t"},
+                {"id":"hid","kind":"rule_based","team":"t","world_policy":"hidden","category":"hidden_variant"},
+                {"id":"m","kind":"mirror","of":"cal"}
+            ],
+            "teams": [{"id":"t","pets":[{"name":"雪影娃娃"}]}]
+        }"#;
+        let cfg = PoolConfig::from_slice(raw.as_bytes()).expect("v2 扩展配置应合法");
+        assert_eq!(cfg.version, 2);
+        assert_eq!(cfg.hidden_world.as_ref().unwrap().k, 2);
+
+        // v1 不允许 v2 字段/新 kind/hidden_world
+        let raw_v1 = raw.replace("\"version\": 2", "\"version\": 1");
+        let err = PoolConfig::from_slice(raw_v1.as_bytes())
+            .err()
+            .expect("v1 + hidden_world 必须被拒")
+            .to_string();
+        assert!(err.contains("version 1 不允许 hidden_world") || err.contains("version"), "{err}");
+
+        // hidden 必须显式 team
+        let bad = raw.replace(
+            "{\"id\":\"hid\",\"kind\":\"rule_based\",\"team\":\"t\",\"world_policy\":\"hidden\",\"category\":\"hidden_variant\"}",
+            "{\"id\":\"hid\",\"kind\":\"rule_based\",\"world_policy\":\"hidden\"}",
+        );
+        let err = PoolConfig::from_slice(bad.as_bytes())
+            .err()
+            .expect("hidden 缺 team 必须被拒")
+            .to_string();
+        assert!(err.contains("需要显式 team"), "{err}");
+    }
+
+    #[test]
+    fn run_bench_rejects_v2_config_instead_of_ignoring_hidden_policy() {
+        let raw = r#"{
+            "version": 2,
+            "hidden_world": {"k": 2},
+            "self": [{"id":"s","kind":"rule_based"}],
+            "opponents": [
+                {"id":"a","kind":"rule_based"},{"id":"b","kind":"rule_based"},
+                {"id":"c","kind":"rule_based"},{"id":"d","kind":"rule_based"},
+                {"id":"e","kind":"rule_based"},
+                {"id":"h","kind":"rule_based","team":"t","world_policy":"hidden"}
+            ],
+            "teams": [{"id":"t","pets":[{"name":"草苗"}]}]
+        }"#;
+        let cfg = PoolConfig::from_slice(raw.as_bytes()).expect("v2 配置合法（拒绝在 run_bench 入口）");
+        let err = match run_bench(
+            &cfg,
+            raw.as_bytes(),
+            Path::new("pool_v2.json"),
+            Path::new("unused.sqlite"),
+            1,
+            1,
+            1,
+            None,
+        ) {
+            Ok(_) => panic!("ai_bench 不得静默接受 v2/隐藏池配置"),
+            Err(e) => e.to_string(),
+        };
+        assert!(err.contains("仅支持 PoolConfig v1"), "实际: {err}");
     }
 }

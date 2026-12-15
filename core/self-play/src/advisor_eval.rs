@@ -402,7 +402,8 @@ fn alive_count(state: &BattleState, side: usize) -> usize {
         .unwrap_or(0)
 }
 
-fn wilson_ci(hits: usize, total: usize) -> (Option<f64>, Option<f64>, Option<f64>) {
+/// Wilson 95% 置信区间（`(rate, lo, hi)`；total=0 全 None）。供本模块与 `hidden_pool` 共用单点实现。
+pub(crate) fn wilson_ci(hits: usize, total: usize) -> (Option<f64>, Option<f64>, Option<f64>) {
     if total == 0 {
         return (None, None, None);
     }
@@ -1859,6 +1860,12 @@ mod tests {
             script_turns: None,
             batch_len: None,
             rollout_turns: None,
+            world_policy: None,
+            category: None,
+            model: None,
+            skeleton: None,
+            rollout_policy: None,
+            frontier_heuristics: None,
         };
         PoolConfig {
             version: 1,
@@ -1871,6 +1878,7 @@ mod tests {
             opponents: vec![mk_agent("rule_based")],
             bench_teams: vec!["test_team".into()],
             rollout_turns: Some(5),
+            hidden_world: None,
         }
     }
 
