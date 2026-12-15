@@ -316,6 +316,8 @@ import {
   type RoundCloseInfo,
   type ProtocolActionLine,
 } from './protocolTruthFeed';
+// ADR-313 D8：我方协议 f47 血脉优先注入引擎；敌方禁注入（D5 红线）。
+import { bloodlineAtSlot, bloodlineFromSpecFields, creatureSlotLookup } from './protocolBloodline';
 // ADR-264 D1：真相比对汇总（收尾落 [verify]；只读，不改账本）。
 // ADR-264 D1：真相比对汇总（收尾落 [verify]）+ 回合收束时刻对拍；只读，不改账本。
 import { noteTruthDiffTurnAtClose, truthDiffSummaryLine } from './truthCompare';
@@ -404,6 +406,37 @@ import { uploadReplayFactsIfAny } from './replayFactsUpload';
 import { captureSettleSnapshots, type SettleSnapshots } from './assistantBattleSnapshot';
 import { createTurnRecorder, enqueueLocalBattleUpload } from '@web/core/battleTurnRecorder';
 import { getBattleMeta, type BattleMetaBundle } from '@web/data/battleMeta';
+
+// ── ADR-313 D8：我方协议 f47 血脉 → 引擎（仅我方；敌方禁注入 D5） ──────────
+/** 我方槽位协议 f47 血脉 → 引擎血脉规格；未达/缺字段 → null（回落带入配置/默认）。 */
+function protocolMyBloodlineAtSlot(slot: number): string | null {
+  return bloodlineAtSlot(getProtocolBattleCreatures()?.my, slot);
+}
+
+/** 把协议 f47 我方血脉覆盖到快照宠物 JSON 的血脉字段（返回新对象；无协议值原样返回）。 */
+function overlayProtocolMyBloodline(
+  pet: Record<string, unknown>,
+  slot: number,
+  where: string,
+): Record<string, unknown> {
+  const proto = protocolMyBloodlineAtSlot(slot);
+  if (!proto) return pet;
+  const cur = bloodlineFromSpecFields(pet.bloodline_type, pet.bloodline_element);
+  if (cur === proto) return pet;
+  diagLog(
+    'auto',
+    `我方血脉协议优先（ADR-313 D8，${where}）：槽 ${slot + 1}「${String(pet.name ?? '')}」带入快照血脉=${cur ?? '无'}（含缺省兜底）→ 协议 f47=${proto}`,
+  );
+  const next = { ...pet };
+  if (proto === 'leader') {
+    next.bloodline_type = 'leader';
+    delete next.bloodline_element;
+  } else {
+    next.bloodline_type = 'type';
+    next.bloodline_element = proto.slice(5);
+  }
+  return next;
+}
 
 // ── AutoRecordPoller（Android AutoRecordPoller.kt 节奏控制移植） ──────────
 
@@ -2114,8 +2147,13 @@ const pvpRecordUploader = createPvpRecordUploader({
     const skillList = await loadSkillCatalog().catch(() => []);
     const skillNameById = new Map(skillList.map((s) => [s.id, s.name] as const));
     const barByCluster = getProtocolSkillBarByCluster();
+    // ADR-364：敌 creatures 是揭示序稀疏数组 ⇒ 槽号必须按 clusterId 定槽，不得用数组下标。
+    const enemyAt = creatureSlotLookup(enemy).at;
     const rows = await Promise.all(
-      enemy.slice(0, 6).map(async (c, slot) => {
+      ([0, 1, 2, 3, 4, 5] as const).flatMap((slot) => {
+        const c = enemyAt(slot);
+        return c ? [{ slot, c }] : [];
+      }).map(async ({ slot, c }) => {
         const sources: string[] = ['0x1316/0x131a'];
         // 2026-12-14：有效性格（nature + f56/f57 覆盖；三字段齐才有值）优先；无覆盖字段
         // （敌侧单视角缺 f56/f57）回退 f7 原文（ADR-305 语义未取证仍由 sources 标明）。
@@ -5828,6 +5866,9 @@ async function enforceProtocolEnemyRoster(): Promise<void> {
               defaultSkillIds,
               undefined,
               hit.family.forms,
+              undefined,
+              // 敌方观测：血脉未知保持 None（D5 禁注入协议 f47，亦不伪装本系）。
+              false,
             ) as unknown as Record<string, unknown>,
             presentPet,
           );
@@ -5883,6 +5924,9 @@ async function enforceProtocolEnemyRoster(): Promise<void> {
           defaultSkillIds,
           undefined,
           hit.family.forms,
+          undefined,
+          // 敌方观测：血脉未知保持 None（D5 禁注入协议 f47，亦不伪装本系）。
+          false,
         ) as unknown as Record<string, unknown>,
         pets[target.idx],
       );
@@ -7259,13 +7303,16 @@ async function ensureEngineSessionInner(field: StarterFieldEvidence): Promise<vo
             speed: num(raw.speed),
           };
         })();
-        const impBloodline = (() => {
-          const t = typeof imp?.bloodline_type === 'string' ? imp.bloodline_type : '';
-          const el = typeof imp?.bloodline_element === 'string' ? imp.bloodline_element : '';
-          if (t === 'leader') return 'leader';
-          if (t === 'type' && el) return `type:${el}`;
-          return null;
-        })();
+        const teamBloodline = bloodlineFromSpecFields(imp?.bloodline_type, imp?.bloodline_element);
+        // ADR-313 D8：我方协议 f47 优先覆盖带入配置（差异留痕）；敌方禁注入协议血脉（D5 红线）。
+        const protoBloodline = enemy ? null : protocolMyBloodlineAtSlot(i);
+        if (!enemy && protoBloodline && protoBloodline !== teamBloodline) {
+          diagLog(
+            'auto',
+            `我方血脉协议优先（ADR-313 D8，播种）：槽 ${i + 1}「${name}」带入快照血脉=${teamBloodline ?? '无'}（含缺省兜底）→ 协议 f47=${protoBloodline}`,
+          );
+        }
+        const impBloodline = protoBloodline ?? teamBloodline;
         // 带入技能（SnapSkill.name）→ 图鉴 id；≥4 技才认整面（残缺面不写，同下方口径）。
         const impSkillIds = Array.isArray(imp?.skills)
           ? (imp.skills as Array<{ name?: unknown }>)
@@ -7355,6 +7402,8 @@ async function ensureEngineSessionInner(field: StarterFieldEvidence): Promise<vo
             impBall,
             hit.family.forms,
             faceAssumed ? 'assumed' : undefined,
+            // 我方：缺协议/配置血脉时按用户口径兜底首个系别；敌方：None 是未知（D5 不注入 f47）。
+            !enemy,
           ),
         );
         hitSlotsOut?.push(i);
@@ -7398,7 +7447,10 @@ async function ensureEngineSessionInner(field: StarterFieldEvidence): Promise<vo
     let importedOrdered: Array<Record<string, unknown> | null> | null = null;
     let myPets: Record<string, unknown>[];
     if (imported) {
-      importedOrdered = reorderImportedByRoster(imported, mergedMy);
+      importedOrdered = reorderImportedByRoster(imported, mergedMy).map((p, slot) =>
+        // ADR-313 D8：我方可带入队配置由协议 f47 血脉覆盖（差异留痕）。
+        p ? overlayProtocolMyBloodline(p, slot, '播种') : null,
+      );
       myPets = rotate(importedOrdered.slice(), myActiveIdx).filter(
         (p): p is Record<string, unknown> => p !== null,
       );
@@ -8384,7 +8436,9 @@ function applyImportedTeamToEngine(
     // 2026-10-20（F-180）：闭集纠错命中后，引擎宠物名用协议名单名（防「露雳迪迪」这类
     // 带入错字成为身份，后续换人/伤害/状态全链错名）。
     const rosterName = (rosterNames[slot] ?? '').trim();
-    const petForUpsert = rosterName && rosterName !== petName ? { ...pet, name: rosterName } : pet;
+    const namedPet = rosterName && rosterName !== petName ? { ...pet, name: rosterName } : pet;
+    // ADR-313 D8：我方协议 f47 血脉优先覆盖带入配置（差异留痕）。
+    const petForUpsert = overlayProtocolMyBloodline(namedPet, slot, '带入回注');
     try {
       // RM-REC-001（2026-11-10）：写入的是**带入队配置**（用户导入的队伍），槽位映射按
       // 协议名单锚定 ⇒ TruthOrigin 走 'config'（用户配置）通道。
@@ -8502,12 +8556,15 @@ async function applyStarterCorrectionToEngine(corr: StarterCorrectionInput): Pro
           null,
           skillById,
           undefined,
-          null,
+          // ADR-313 D8：我方协议 f47 血脉优先；敌方不注入协议血脉（D5）。
+          corr.side === 'my' ? protocolMyBloodlineAtSlot(i) : null,
           defaultSkillIds,
           undefined,
           hit.family.forms,
           // ADR-263：修正回注用的是图鉴配置（非携带面）⇒ 我方声明 assumed。
           corr.side === 'my' ? 'assumed' : undefined,
+          // 敌方观测形态不兜底首个系别血脉（None=未知）。
+          corr.side === 'my',
         ) as unknown as Record<string, unknown>;
         const raw = upsertSidePet('config', sideIdx, engineIdx, JSON.stringify(petObj));
         if (raw) engineSnapshot = raw as unknown as BattleSnapshot;
@@ -8551,12 +8608,15 @@ async function applyStarterCorrectionToEngine(corr: StarterCorrectionInput): Pro
             null,
             skillById,
             undefined,
-            null,
+            // ADR-313 D8：我方协议 f47 血脉优先；敌方不注入协议血脉（D5）。
+            corr.side === 'my' ? protocolMyBloodlineAtSlot(i) : null,
             defaultSkillIds,
             undefined,
             hit.family.forms,
             // ADR-263：同上——改名换真身回注的是图鉴配置面，我方标 assumed。
             corr.side === 'my' ? 'assumed' : undefined,
+            // 敌方观测形态不兜底首个系别血脉（None=未知）。
+            corr.side === 'my',
           ) as unknown as Record<string, unknown>;
           const raw = upsertSidePet('config', sideIdx, engineIdx, JSON.stringify(petObj));
           if (raw) engineSnapshot = raw as unknown as BattleSnapshot;

@@ -182,8 +182,9 @@ export function anyRosterDetails(slots: Array<RosterSlot | null>): boolean {
 // 服务端详情读面回的 `lineup` 块（ADR-405 D5 落下的三块，服务端只裁剪不解释）。
 // **对齐口径（已登记近似，见 ADR-419 §6）**：
 // - 我方：`myTeamConfig` 无显式槽序 ⇒ 按数组序配 `pets` 我方侧（按协议 slot 升序）；
-// - 敌方：`adversaryObserved.slot` 是**上传时的数组下标**（非协议槽号，且过滤后不连续）
-//   ⇒ **按名字匹配** `pets` 敌方侧的 `petName`，匹配不到则该槽只有名字。
+// - 敌方：`adversaryObserved.slot` 自 2026-12-15 起 = 按 clusterId 定槽后的名单槽号（与 `pets`
+//   敌方侧按协议 slot 升序对齐）；旧上传记录（此前）曾为揭示序数组下标 ⇒ **仍按名字匹配**
+//   `pets` 敌方侧的 `petName`，匹配不到则该槽只有名字（新旧记录统一口径）。
 
 export interface CloudLineupPayload {
   myTeamConfig?: Array<{ formUid?: string; nature?: string | null; skillIds?: number[] }> | null;
@@ -261,7 +262,7 @@ export function rosterFromCloudLineup(
     };
   });
 
-  // 敌方：按名字匹配 adversaryObserved（其 slot 是数组下标，不可用）。
+  // 敌方：按名字匹配 adversaryObserved（旧记录 slot 为数组下标；新记录为簇定槽号，统一按名匹配）。
   const obs = lineup?.adversaryObserved ?? [];
   const byName = new Map<string, (typeof obs)[number]>();
   for (const o of obs) {

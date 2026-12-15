@@ -168,12 +168,17 @@ export function toWasmPetForm(
    * （军师硬闸停发）；缺省 = `carried`（协议携带面 / 代入配置 / 用户既定配置）。
    */
   skillFaceSource?: 'carried' | 'assumed',
+  /**
+   * 血脉缺省兜底（2026-11-20 用户口径「游戏不存在无血脉」）：缺省 true 时未设置血脉
+   * 默认取形态首个系别——只适用于「用户阵容 → 引擎快照」链。敌方/观测快照必须传 false：
+   * 其 None 是「未知」，不得伪装成已知本系血脉（L1-019；ADR-313 D5 禁止协议 f47 注入）。
+   */
+  fillDefaultBloodline = true,
 ) {
   const ivStats = slotIvsToStats(ivs);
   const st = calculatePetStats(form.baseStats, ivStats, parseNatureModifier(natureName)) as Stats;
-  // 游戏不存在「无血脉」：未设置时默认取形态首个系别（2026-11-20 用户口径）。
-  // 只在「用户阵容 → 引擎快照」这条构造链兜底；敌方观测快照的 None 是未知，不在此处补。
-  const effectiveBloodline = bloodline || (form.primaryType ? `type:${form.primaryType}` : null);
+  const effectiveBloodline =
+    bloodline || (fillDefaultBloodline && form.primaryType ? `type:${form.primaryType}` : null);
   const blood = slotBloodlineToWasm(effectiveBloodline);
   // 技能：优先使用槽位配置技能（有序保留用户选择）；空配置 → 引擎撞击兜底
   const pickedSkillIds = selectedSkillIds && selectedSkillIds.length > 0 ? selectedSkillIds : [];

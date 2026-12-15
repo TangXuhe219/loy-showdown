@@ -28,6 +28,8 @@
 import { invoke } from '@tauri-apps/api/core';
 // 2026-12-02：簇→（侧别,槽位）纯解码口（实测伤害对位曾硬编码 1..6=my，见模块注释）。
 import { decodeClusterSlotWithBase, normalizeClusterBase } from './clusterSlotDecode';
+// ADR-364：creature 列表按槽取块（cluster 段地板自证；纯函数供血脉与回填共用）。
+import { creatureSlotLookup } from './protocolBloodline';
 // ADR-454 D4/D6：技能面快照唯一选择口（(side, cluster)；禁止按名匹配）。
 import { selectConfirmedSkillFace } from './skillFaceSelect';
 // ADR-473 链路 A：技能栏归属纯函数（簇侧内判定；簇只和簇比、实体只和实体比）。
@@ -8018,37 +8020,6 @@ function creatureFormName(c: ProtocolBattleCreature | undefined | null): string 
     if (fromConf) return fromConf;
   }
   return (c.formName ?? '').trim();
-}
-
-/**
- * ★ ADR-364（2026-11-19 局25 实机「敌方其他精灵都变成罗隐 / 加油蟹重复」定因）：
- * creature 列表 → **按槽位**取块。协议 0x131a 敌 wrapper 是**揭示序稀疏数组**
- * （局25 truth-diff 实证：显示「罗隐/加油蟹/加油蟹///」 vs 真值「罗隐//加油蟹///」
- * ——旧实现按数组下标 `creatures[i]` 填槽 i，把第 N 只**揭示**的精灵错填进第 N **槽**，
- * 名字串位/重复成族）。0x1316 的 creature 顺序 ≠ 名单槽序（报错 64 实锤）本已是代码内
- * 已知事实，但名单/形态/簇名回填三处仍按数组下标取块。
- *
- * 现口径（与 build() 揭示并入同源同算术）：**clusterId（state.f1）段地板自证定槽**
- * （1..9 ⇒ 槽 0..8；401..409 ⇒ 槽 0..8；供给簇 7-9/407-409 落槽 6..8，名单槽 0..5
- * 永不取到）；同槽后者覆盖（帧内最新块）。簇主矛盾由调用方既有守卫承担。
- *
- * 无 clusterId 的旧壳（契约未导出前）：整列表回退数组序——保持既有行为；
- * **混合**（部分块缺簇）缺簇块不入图（错位比缺显更糟，L1-019 不猜）。
- */
-function creatureSlotLookup(creatures: ProtocolBattleCreature[] | undefined | null): {
-  at: (slot: number) => ProtocolBattleCreature | undefined;
-} {
-  const list = creatures ?? [];
-  const hasCluster = list.some((c) => typeof c.clusterId === 'number' && (c.clusterId as number) > 0);
-  if (!hasCluster) return { at: (slot: number) => list[slot] };
-  const bySlot = new Map<number, ProtocolBattleCreature>();
-  for (const c of list) {
-    const cid = typeof c.clusterId === 'number' ? c.clusterId : 0;
-    if (!(cid > 0)) continue;
-    const slot = cid - (cid < 400 ? 1 : 401);
-    if (slot >= 0) bySlot.set(slot, c);
-  }
-  return { at: (slot: number) => bySlot.get(slot) };
 }
 
 /**
