@@ -39,6 +39,8 @@ import {
 import { natureIdToName } from '@web/core/lineupCodeCore';
 import { diagLog } from './assistantCapture';
 import { getImportedResonanceMagic } from './assistantTeamImport';
+// ADR-364：逐槽取 creature（揭示序数组 ≠ 槽序，防血脉/性格/技能面串槽）。
+import { creatureSlotLookup } from './protocolBloodline';
 
 /** ADR-302 D1：随机位统计上报条目（协议源；`unit_type` 缺席 = null 不猜，L1-020 红线）。 */
 export interface SettleRandomSlot {
@@ -219,12 +221,14 @@ export async function captureSettleSnapshots(): Promise<SettleSnapshots> {
       const forms = getProtocolLineupForms(side);
       // ADR-293：随机位标记与名单同序（展示用；不进 `pets` 的统计口径字段）。
       const randomFlags = getProtocolLineupRandomFlags(side);
+      // ADR-364：reveal 序稀疏数组按 clusterId 定槽（不得按数组下标填槽）。
+      const creatureAt = creatureSlotLookup(creatures?.[side]).at;
       /**
        * ADR-405 D4：逐槽协议可得配置（性格名/血脉）。
        * 只写**已观测**值，缺键省略（L1-019）；敌方血脉仅入快照留痕，不上屏（ADR-313 D5）。
        */
       const protocolExtras = (i: number): Record<string, unknown> => {
-        const c = creatures?.[side]?.[i];
+        const c = creatureAt(i);
         if (!c) return {};
         const out: Record<string, unknown> = {};
         // 2026-12-14：有效性格（含 f56/f57 覆盖）优先；无覆盖字段（敌侧/旧壳）回退 f7 原文。
@@ -248,7 +252,7 @@ export async function captureSettleSnapshots(): Promise<SettleSnapshots> {
        * 技能栏 = 该宠当前 4 技（进化后 7 技）；`>=2` 才采用（残面不覆盖，沿用 ADR-258 口径）。
        */
       const protocolSkillNames = (i: number): string[] => {
-        const c = creatures?.[side]?.[i];
+        const c = creatureAt(i);
         const cluster = typeof c?.clusterId === 'number' ? c.clusterId : null;
         const bar = cluster != null ? skillBarByCluster.get(cluster) ?? [] : [];
         const fromBar = bar.map((id) => skillNameById.get(id) ?? '').filter((n) => Boolean(n));

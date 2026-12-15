@@ -691,7 +691,7 @@ function CloudBattleDetail({
   const mySlots = slotsFromCloudPets(record.pets, 'my');
   const oppSlots = slotsFromCloudPets(record.pets, 'enemy');
   // ADR-419 云端分支：详情端点回的 `lineup` 块（旧记录为 null）→ 富阵容视图。
-  // 敌方按名字匹配 `adversaryObserved`（其 slot 是上传数组下标，不可与协议槽序对齐）。
+  // 敌方按名字匹配 `adversaryObserved`（旧记录 slot 为上传数组下标；新记录为簇定槽号，统一按名匹配）。
   const cloudRoster = useMemo(
     () => rosterFromCloudLineup(record.pets, record.lineup ?? null),
     [record.pets, record.lineup],
