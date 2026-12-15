@@ -1703,7 +1703,7 @@ fn render_markdown(report: &EvalReport) -> String {
         .join(",");
     s.push_str("\n## 复现命令（仓库根；私有数据环境）\n\n```bash\n");
     s.push_str(&format!(
-        "cargo run --manifest-path core/Cargo.toml --release -p self-play --bin advisor_eval -- \\n  --pool docs/evals/ai-bench/pool_v1.json --db .dev_data/loy_showdown.sqlite \\n  --out docs/evals/advisor --games {} --decisions {} --seed {} \\n  --oracle-iters {} --rollout-turns {} --arms {}\n",
+        "cargo run --manifest-path core/Cargo.toml --release -p self-play --bin advisor_eval -- \\\n  --pool docs/evals/ai-bench/pool_v1.json --db .dev_data/loy_showdown.sqlite \\\n  --out docs/evals/advisor --games {} --decisions {} --seed {} \\\n  --oracle-iters {} --rollout-turns {} --arms {}\n",
         report.frozen.get("games_requested").and_then(|v| v.as_u64()).unwrap_or(0),
         report.manifest.decisions,
         report.manifest.seed,
