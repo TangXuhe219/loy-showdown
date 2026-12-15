@@ -23,6 +23,8 @@ use battle_core::models::battle_skill_spec::BattleSkillSpec;
 use battle_core::models::battle_state::BattleState;
 use boundary_common::snapshot::{build_state_with_registry, SnapBattle};
 
+use crate::calib_agent::CalibMctsAgent;
+use crate::human_clone::HumanCloneAgent;
 use crate::intent_engine_fixture::TemplateAgent;
 use crate::recorder::{CSV_META_COLUMNS, TurnRecorder};
 use crate::sampler::SourcedSide;
@@ -135,6 +137,10 @@ pub enum SelfPlayAgent {
     /// `GamescriptParser::eval_fail` 失效永久回退；事件源在构造时注入
     /// （self-play 侧 `gamescript_event_adapter`，依赖方向 self-play → battle-ai）。
     Gamescript(Box<battle_ai::gamescript_agent::GamescriptAgent>),
+    /// 校准专用 MCTS（ADR-486 Batch B）：根层全铺并在每次决策记录根基线「局势分」。
+    CalibMcts(Box<CalibMctsAgent>),
+    /// 人类行为克隆臂 v1（ADR-486 Batch B · 仅内部评测）：频率型行为先验。
+    HumanClone(Box<HumanCloneAgent>),
 }
 
 impl SelfPlayAgent {
@@ -307,6 +313,10 @@ impl SelfPlayAgent {
             SelfPlayAgent::Archetype(a) => a.search(state, side_idx, rng),
             // 预设AI剧本执行器（ADR-466 D8）：喂事件 → eval_fail → 步内建议 → takeover 兜底
             SelfPlayAgent::Gamescript(a) => a.search(state, side_idx, rng),
+            // 校准臂：种子态 MCTS + 记录根节点基线（RNG 同款内部派生）
+            SelfPlayAgent::CalibMcts(a) => a.search(state, side_idx),
+            // 人类行为克隆臂 v1：频率型行为先验（种子态内部派生）
+            SelfPlayAgent::HumanClone(a) => a.search(state, side_idx),
         }
     }
 
@@ -317,6 +327,8 @@ impl SelfPlayAgent {
             SelfPlayAgent::Nash(a) => a.set_seed(Some(seed)),
             SelfPlayAgent::Habitual(a) => a.set_seed(Some(seed)),
             SelfPlayAgent::Probe(a) => a.inner.set_seed(Some(seed)),
+            SelfPlayAgent::CalibMcts(a) => a.set_seed(Some(seed)),
+            SelfPlayAgent::HumanClone(a) => a.set_seed(Some(seed)),
             SelfPlayAgent::Rule(_)
             | SelfPlayAgent::Template(_)
             | SelfPlayAgent::Archetype(_)
@@ -333,12 +345,15 @@ impl SelfPlayAgent {
             SelfPlayAgent::Mcts(a) => a.search_with_value(state, side_idx).1,
             SelfPlayAgent::Nash(a) => a.last_game_value(),
             SelfPlayAgent::Probe(a) => a.inner.search_with_value(state, side_idx).1,
-            // 习惯型对手/模板执行器/剧本 archetype/预设AI执行器无估值能力（教师标签链不消费该臂）
+            // 习惯型对手/模板执行器/剧本 archetype/预设AI执行器/人类克隆臂无估值能力
+            // （教师标签链不消费该臂）；校准臂的根值走自身记录，不重复调用搜索。
             SelfPlayAgent::Habitual(_)
             | SelfPlayAgent::Rule(_)
             | SelfPlayAgent::Template(_)
             | SelfPlayAgent::Archetype(_)
-            | SelfPlayAgent::Gamescript(_) => 0.5,
+            | SelfPlayAgent::Gamescript(_)
+            | SelfPlayAgent::CalibMcts(_)
+            | SelfPlayAgent::HumanClone(_) => 0.5,
         }
     }
 }

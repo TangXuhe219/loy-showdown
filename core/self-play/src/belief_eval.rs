@@ -679,6 +679,12 @@ mod tests {
             script_turns: None,
             batch_len: None,
             rollout_turns: None,
+            world_policy: None,
+            category: None,
+            model: None,
+            skeleton: None,
+            rollout_policy: None,
+            frontier_heuristics: None,
         };
         PoolConfig {
             version: 1,
@@ -691,6 +697,7 @@ mod tests {
             opponents: vec![mk_agent("rule_based")],
             bench_teams: vec!["test_team".into()],
             rollout_turns: Some(5),
+            hidden_world: None,
         }
     }
 

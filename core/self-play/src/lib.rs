@@ -29,10 +29,17 @@ pub mod advisor_eval;
 /// 信念快照覆盖基线（ADR-487 Batch A · 只读观测）：belief_snapshot/v1 在冻结集上的覆盖报告。
 #[cfg(feature = "sqlite")]
 pub mod belief_eval;
+/// 校准臂（ADR-486 Batch B）：种子态 MCTS + 根节点基线「局势分」记录。
+pub mod calib_agent;
 /// 格子估值训练标签采样（ADR-175 P2-B）：中局局面 × 双侧动作对 → MC 回报标签。
 pub mod cell_harvest;
 pub mod convert;
 pub mod db;
+/// 隐藏信息对抗池（ADR-486 Batch B）：隐藏世界采样 + 单/多 world 矩阵 + 校准报告。
+#[cfg(feature = "sqlite")]
+pub mod hidden_pool;
+/// 人类行为克隆臂 v1（ADR-486 Batch B · 仅内部评测）：频率型行为先验。
+pub mod human_clone;
 /// 引擎事件 → GamescriptEvent 折叠器（ADR-466 S3 批3 · 预设AI执行器事件源）。
 pub mod gamescript_event_adapter;
 pub mod intent_bridge;
@@ -54,3 +61,6 @@ pub mod stress;
 pub mod suggest;
 /// Teacher 标签管线 P1（ADR-117）：决策点采样 + teacher 求解批跑 → schema v1 标签。
 pub mod teacher_label;
+/// 隐藏信息对抗池的世界采样（ADR-486 Batch B · 仅评估层）。
+#[cfg(feature = "sqlite")]
+pub mod world_sampler;
