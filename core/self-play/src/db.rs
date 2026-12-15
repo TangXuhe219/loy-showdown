@@ -380,6 +380,14 @@ pub(crate) mod test_support {
     //! 测试用最小种子库（3 物种 × 2 形态 + 技能表）。
     use super::*;
 
+    /// 把测试库落成临时文件（ADR-486 评估测试需要 `Db::open(path)` 与真实 db_hash）。
+    pub fn write_test_db(path: &std::path::Path) {
+        let db = test_db();
+        db.conn
+            .execute("VACUUM INTO ?1", [path.to_string_lossy().to_string()])
+            .unwrap();
+    }
+
     pub fn test_db() -> Db {
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch(

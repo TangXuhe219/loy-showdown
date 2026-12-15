@@ -24,6 +24,11 @@ required-features = ["sqlite"]
 name = "replay_gate"
 path = "src/bin/replay_gate.rs"
 
+[[bin]]
+required-features = ["sqlite"]
+name = "advisor_eval"
+path = "src/bin/advisor_eval.rs"
+
 [features]
 default = ["sqlite"]
 sqlite = ["dep:rusqlite"]

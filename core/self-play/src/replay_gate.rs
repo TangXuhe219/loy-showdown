@@ -325,6 +325,10 @@ pub fn traced_pre_action(
     let seq = sink.take_seq();
     let pre = state_fingerprint(state);
     let events_from = state.events.len();
+    // 暂停恢复协议：pre_action 前可能已由驱动层写入 pending_switch.choice
+    // （auto_switch=false 的交互引擎；ADR-486 暂停模式源对局）。必须随帧记录，
+    // 否则重放侧按 choice=None 重跑会分叉。无暂停时与 Resolutions::default() 等价。
+    let resolutions = Resolutions::capture(state);
     let ended = engine.execute_pre_action(state);
     sink.push(
         seq,
@@ -334,7 +338,7 @@ pub fn traced_pre_action(
         events_from,
         Some(ended.to_string()),
         None,
-        Resolutions::default(),
+        resolutions,
     );
     ended
 }

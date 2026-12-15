@@ -452,7 +452,7 @@ pub fn run_game_opts(
 ) -> GameOutcome {
     run_game_inner(
         game_index, team0, team1, global_skill_pool, rng, rec, agent0, agent1, teacher, opts,
-        None,
+        None, false,
     )
 }
 
@@ -471,10 +471,84 @@ pub fn run_game_traced(
     agent0: &mut SelfPlayAgent,
     agent1: &mut SelfPlayAgent,
 ) -> (GameOutcome, crate::replay_gate::TracedGame) {
+    run_game_traced_with_faint_mode(
+        game_index,
+        team0,
+        team1,
+        global_skill_pool,
+        rng,
+        rec,
+        agent0,
+        agent1,
+        false,
+    )
+}
+
+/// 逐帧回放闸 · 暂停阵亡模式（ADR-486）：与 [run_game_traced] 唯一差异 =
+/// 引擎 `FaintHandler.auto_switch = false`——阵亡后按交互协议暂停并等待换人选择，
+/// 从而产出真实的 `ForcedSwitch` 决策点。其余执行路径、轨迹记录与确定性与默认一致。
+pub fn run_game_traced_paused_faints(
+    game_index: usize,
+    team0: &SourcedSide,
+    team1: &SourcedSide,
+    global_skill_pool: &HashMap<String, BattleSkillSpec>,
+    rng: &mut SimpleRng,
+    rec: &mut TurnRecorder,
+    agent0: &mut SelfPlayAgent,
+    agent1: &mut SelfPlayAgent,
+) -> (GameOutcome, crate::replay_gate::TracedGame) {
+    run_game_traced_with_faint_mode(
+        game_index,
+        team0,
+        team1,
+        global_skill_pool,
+        rng,
+        rec,
+        agent0,
+        agent1,
+        true,
+    )
+}
+
+/// 暂停阵亡模式引擎（`FaintHandler.auto_switch=false`，ADR-486）：阵亡后按交互
+/// 协议暂停等待换人选择。供源对局生成与冻结剧本重放共用（构造单点，避免漂移）。
+pub(crate) fn engine_with_paused_faints() -> BattleEngine {
+    let handler = battle_core::engine::faint_handler::FaintHandler {
+        ability_hooks: Box::new(battle_core::abilities::TraitAwareHooks::new(
+            TraitRegistry::default_registry(),
+        )),
+        skill_effect_registry: battle_core::abilities::SkillEffectRegistry::default_registry(),
+        auto_switch: false,
+    };
+    BattleEngine::new(None, Some(handler), default_type_resolver)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_game_traced_with_faint_mode(
+    game_index: usize,
+    team0: &SourcedSide,
+    team1: &SourcedSide,
+    global_skill_pool: &HashMap<String, BattleSkillSpec>,
+    rng: &mut SimpleRng,
+    rec: &mut TurnRecorder,
+    agent0: &mut SelfPlayAgent,
+    agent1: &mut SelfPlayAgent,
+    paused_faints: bool,
+) -> (GameOutcome, crate::replay_gate::TracedGame) {
     let mut sink = crate::replay_gate::TraceSink::default();
     let outcome = run_game_inner(
-        game_index, team0, team1, global_skill_pool, rng, rec, agent0, agent1, None,
-        &ScriptedOpts::default(), Some(&mut sink),
+        game_index,
+        team0,
+        team1,
+        global_skill_pool,
+        rng,
+        rec,
+        agent0,
+        agent1,
+        None,
+        &ScriptedOpts::default(),
+        Some(&mut sink),
+        paused_faints,
     );
     let snap = sink
         .snap
@@ -506,6 +580,7 @@ fn run_game_inner(
     mut teacher: Option<&mut SelfPlayAgent>,
     opts: &ScriptedOpts<'_>,
     mut trace: Option<&mut crate::replay_gate::TraceSink>,
+    paused_faints: bool,
 ) -> GameOutcome {
     let registry = TraitRegistry::default_registry();
     let snap = SnapBattle {
@@ -539,7 +614,11 @@ fn run_game_inner(
         state.global_skill_pool.insert(name.clone(), spec.clone());
     }
 
-    let engine = BattleEngine::new(None, None, default_type_resolver);
+    let engine = if paused_faints {
+        engine_with_paused_faints()
+    } else {
+        BattleEngine::new(None, None, default_type_resolver)
+    };
     // 我方剧本换人游标（跨回合持久；仅 switch_order0 = Some 时生效）
     let mut order0_cursor = 0usize;
     // β④ v2：我方强制换人（阵亡）信号——剧本先验仅在此信号后挂一次

@@ -607,7 +607,7 @@ impl MctsAgent {
         state: &BattleState,
         side_idx: usize,
     ) -> Option<(HashMap<BattleAction, ActionStats>, Option<f64>)> {
-        self.search_stats_impl(state, side_idx, true)
+        self.search_stats_impl(state, side_idx, true, None)
     }
 
     /// **显示用**变体：单合法动作不做占位短路，根层一次铺满，照常搜索并返回各动作的真实统计。
@@ -631,7 +631,21 @@ impl MctsAgent {
         state: &BattleState,
         side_idx: usize,
     ) -> Option<(HashMap<BattleAction, ActionStats>, Option<f64>)> {
-        self.search_stats_impl(state, side_idx, false)
+        self.search_stats_impl(state, side_idx, false, None)
+    }
+
+    /// 显示用统计入口的「根节点暂停恢复」变体（ADR-486 冻结集评估用）：
+    /// `resume_actions` 语义与 [`MctsNode::resume_actions`] 相同——当根状态停在
+    /// 阵亡/脱离待补位（`pending_switch.choice == None`）时，展开根动作后必须用
+    /// 被打断回合的原始动作对恢复（ADR-244 D4②），否则会按已阵亡当前宠新开一回合。
+    /// `None` 与 [`Self::search_with_stats_for_display`] 完全等价。
+    pub fn search_with_stats_for_display_with_resume(
+        &self,
+        state: &BattleState,
+        side_idx: usize,
+        resume_actions: Option<(BattleAction, BattleAction)>,
+    ) -> Option<(HashMap<BattleAction, ActionStats>, Option<f64>)> {
+        self.search_stats_impl(state, side_idx, false, resume_actions)
     }
 
     /// [Self::search_with_stats_with_baseline] / [Self::search_with_stats_for_display] 的
@@ -641,6 +655,7 @@ impl MctsAgent {
         state: &BattleState,
         side_idx: usize,
         short_circuit_single_action: bool,
+        resume_actions: Option<(BattleAction, BattleAction)>,
     ) -> Option<(HashMap<BattleAction, ActionStats>, Option<f64>)> {
         let root_actions = self.generate_legal_actions(state, side_idx);
         if root_actions.is_empty() {
@@ -678,6 +693,7 @@ impl MctsAgent {
         // 创建竞技场并初始化根节点（ADR-460 D3：树与 RNG 提到显式的 SearchTree，
         // 循环体经 iterate_tree 驱动；随机数消耗顺序与旧内联实现逐字节一致）
         let mut tree = SearchTree::new(state.clone(), side_idx, root_actions, rng);
+        tree.arena[0].resume_actions = resume_actions;
         self.last_simulation_count.set(0);
 
         // 根层全量展开（2026-11-06）：先铺满根层再加深。旧口径直接进 `expand`
@@ -2691,8 +2707,8 @@ mod tests {
             !acts.is_empty() && acts.iter().all(|a| matches!(a, BattleAction::SwitchPet { .. })),
             "暂停态合法动作必须全是补位候选: {acts:?}"
         );
-        let mut arena = vec![MctsNode::new(st, 0, None, None, Some(acts.clone()))];
-        arena[0].resume_actions = Some(pair);
+        let mut arena = vec![MctsNode::new(st.clone(), 0, None, None, Some(acts.clone()))];
+        arena[0].resume_actions = Some(pair.clone());
         // 展开一个子节点：transition 必须是「写 choice + 恢复被打断的回合」，
         // 而不是新开一回合（新开一回合会用已阵亡的当前宠，语义污染）。
         let child = agent.expand(0, &mut arena, &mut rng);
@@ -2712,6 +2728,27 @@ mod tests {
         assert!(
             arena[child].resume_actions.is_none(),
             "单次阵亡后子节点不再是决策点"
+        );
+        // ADR-486：评估入口的同语义变体（根节点带 resume_actions）必须能给出
+        // 全量补位候选的根层统计与基线（否则冻结集的 ForcedSwitch 决策点无法评估）。
+        let mut eval_agent = MctsAgent::new(
+            Box::new(RandomOpponentSampler::new()),
+            None,
+            100,
+            20,
+            |_a, _t| 1.0,
+        )
+        .without_frontier_heuristics()
+        .with_seed(7);
+        eval_agent.seeded_iteration_budget = 4;
+        let (stats, baseline) = eval_agent
+            .search_with_stats_for_display_with_resume(&st, 0, Some(pair.clone()))
+            .expect("暂停态根节点应可搜索");
+        assert_eq!(stats.len(), acts.len(), "根层统计应覆盖全部补位候选");
+        assert!(baseline.is_some(), "根层伪访问应产出基线");
+        assert!(
+            stats.contains_key(&acts[0]),
+            "补位候选动作必须带统计"
         );
     }
 }

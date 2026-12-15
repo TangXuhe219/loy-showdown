@@ -1,0 +1,172 @@
+//! `advisor_eval`：军师强度评估基准 CLI（ADR-486 Batch A）。
+//!
+//! ```text
+//! cargo run -p self-play --bin advisor_eval -- \
+//!   --pool ../docs/evals/ai-bench/pool_v1.json \
+//!   --db ../.dev_data/loy_showdown.sqlite \
+//!   --out ../docs/evals/advisor --games 8 --decisions 100 --seed 20261215
+//!
+//! cargo run -p self-play --bin advisor_eval -- --selftest --pool ... --db ... \
+//!   --games 2 --decisions 4 --oracle-iters 20
+//! ```
+//!
+//! 退出码：0 = 成功；非 0 = 配置/运行失败或 selftest 不一致。
+
+use std::path::PathBuf;
+
+use anyhow::{Context, Result};
+use clap::Parser;
+
+use self_play::advisor_eval::{self, AdvisorEvalConfig, ArmSpec};
+use self_play::ai_bench::{self, PoolConfig};
+
+#[derive(Debug, Parser)]
+#[command(
+    name = "advisor_eval",
+    about = "军师强度评估基准（ADR-486 L1）：冻结决策点 + 版本化 oracle + 基线臂",
+    version
+)]
+struct Args {
+    /// 池配置 JSON（复用 ai_bench::PoolConfig，提供队伍与源对局 agent 定义）。
+    #[arg(long)]
+    pool: PathBuf,
+
+    /// 种子库路径（缺省取配置 `db`，再缺省 `.dev_data/loy_showdown.sqlite`）。
+    #[arg(long)]
+    db: Option<PathBuf>,
+
+    /// 输出目录（缺省仓库根 docs/evals/advisor）。
+    #[arg(long, default_value = "docs/evals/advisor")]
+    out: PathBuf,
+
+    /// 源对局数。
+    #[arg(long, default_value_t = 8)]
+    games: usize,
+
+    /// 目标冻结决策点数（≤ 候选数时按分层比例选取）。
+    #[arg(long, default_value_t = 100)]
+    decisions: usize,
+
+    /// 基准种子（源对局 / oracle / 各基线臂均由其 + 决策点 id 派生）。
+    #[arg(long, default_value_t = 20261215)]
+    seed: u32,
+
+    /// oracle 迭代预算（同引擎强搜索代理，非绝对真值）。
+    #[arg(long, default_value_t = advisor_eval::DEFAULT_ORACLE_ITERS)]
+    oracle_iters: u32,
+
+    /// rollout 截断深度（oracle 与 mcts 臂共口径）。
+    #[arg(long, default_value_t = advisor_eval::DEFAULT_ROLLOUT_TURNS)]
+    rollout_turns: u32,
+
+    /// 基线臂列表（逗号分隔：rule / mcts_<N>）。
+    #[arg(long, default_value = advisor_eval::DEFAULT_ARMS)]
+    arms: String,
+
+    /// 源对局 agent0（池配置里的 agent id；缺省取首个 rule_based）。
+    #[arg(long)]
+    source_agent0: Option<String>,
+
+    /// 源对局 agent1（同上；缺省取 opponents 里首个 rule_based）。
+    #[arg(long)]
+    source_agent1: Option<String>,
+
+    /// 并行线程数（0 = 自动，上限 8；种子与线程无关）。
+    #[arg(long, default_value_t = 0)]
+    threads: usize,
+
+    /// 复现性自检：同参数双跑（冻结集 JSON + 报告 JSON + Markdown）逐字节一致才 exit 0。
+    #[arg(long)]
+    selftest: bool,
+}
+
+fn main() -> Result<()> {
+    let args = Args::parse();
+
+    let pool_path = ai_bench::resolve_input(&args.pool);
+    let pool_bytes = std::fs::read(&pool_path)
+        .with_context(|| format!("读取池配置失败: {}", pool_path.display()))?;
+    let pool = PoolConfig::from_slice(&pool_bytes)
+        .with_context(|| format!("池配置校验失败: {}", pool_path.display()))?;
+    let db_path = ai_bench::resolve_input(
+        &args
+            .db
+            .clone()
+            .or_else(|| pool.db.as_ref().map(PathBuf::from))
+            .unwrap_or_else(|| PathBuf::from(".dev_data/loy_showdown.sqlite")),
+    );
+    let arms = ArmSpec::parse_list(&args.arms)?;
+    let cfg = AdvisorEvalConfig {
+        pool,
+        pool_bytes,
+        db_path: db_path.clone(),
+        games: args.games,
+        decisions: args.decisions,
+        seed: args.seed,
+        oracle_iters: args.oracle_iters,
+        rollout_turns: args.rollout_turns,
+        arms,
+        source_agent0: args.source_agent0.clone(),
+        source_agent1: args.source_agent1.clone(),
+        threads: args.threads,
+    };
+
+    println!(
+        "[advisor-eval] pool={} db={} games={} decisions={} seed={} oracle_iters={} arms={} selftest={}",
+        ai_bench::display_path(&pool_path),
+        ai_bench::display_path(&db_path),
+        args.games,
+        args.decisions,
+        args.seed,
+        args.oracle_iters,
+        args.arms,
+        args.selftest
+    );
+
+    if args.selftest {
+        advisor_eval::self_test(&cfg)?;
+        println!("[advisor-eval] selftest 通过：同参数双跑冻结集/报告/Markdown 逐字节一致");
+        return Ok(());
+    }
+
+    let out = advisor_eval::compute_advisor_eval(&cfg)?;
+    let out_dir = if args.out.is_absolute() {
+        args.out.clone()
+    } else {
+        ai_bench::repo_root().join(&args.out)
+    };
+    let (frozen_path, report_path, md_path) =
+        advisor_eval::write_outputs(&out_dir, args.seed, &out)?;
+    println!(
+        "[advisor-eval] 冻结集: {} 局 / {} 决策点（候选 {}）→ {}",
+        out.bundle.meta.games_generated,
+        out.bundle.meta.decisions_selected,
+        out.bundle.meta.decisions_candidates,
+        frozen_path.display()
+    );
+    println!(
+        "[advisor-eval] 报告: {} · {} · frozen_hash={}",
+        report_path.display(),
+        md_path.display(),
+        out.report.manifest.frozen_hash
+    );
+    for arm in &out.report.arms {
+        println!(
+            "[advisor-eval] arm={} decisions={} top1={} mean_regret={} invalid={}",
+            arm.id,
+            arm.overall.decisions,
+            arm.overall
+                .top1
+                .rate
+                .map(|v| format!("{v:.4}"))
+                .unwrap_or_else(|| "—".into()),
+            arm.overall
+                .regret
+                .mean
+                .map(|v| format!("{v:.4}"))
+                .unwrap_or_else(|| "—".into()),
+            arm.overall.invalid_picks
+        );
+    }
+    Ok(())
+}
