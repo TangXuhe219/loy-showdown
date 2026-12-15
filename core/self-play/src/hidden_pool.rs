@@ -992,13 +992,14 @@ fn render_pool_markdown(report: &Value) -> String {
     let mut s = String::new();
     s.push_str("# 隐藏信息对抗池报告（ADR-486 Batch B · L2）\n\n");
     s.push_str(&format!(
-        "- schema: `{}` · generator: `{}`\n- seed: `{}` · games/matchup: `{}` · worlds K: `{}` · total games: `{}`\n",
+        "- schema: `{}` · generator: `{}`\n- seed: `{}` · games/matchup: `{}` · worlds K: `{}` · total games: `{}` · threads_config: `{}`\n",
         report["schema"].as_str().unwrap_or(""),
         report["generator_version"].as_str().unwrap_or(""),
         m["seed"],
         m["games_per_matchup"],
         m["worlds_k"],
         m["total_games"],
+        m["threads_config"],
     ));
     let dims = m["world_sampling"]["dimensions"]
         .as_array()
@@ -1024,7 +1025,7 @@ fn render_pool_markdown(report: &Value) -> String {
     ));
 
     s.push_str("## 单 world vs 多 world 胜率矩阵\n\n");
-    s.push_str("> 单元格 = `单 world 胜/已决 (胜率)` / `多 world 胜/已决 (胜率)`；多世界为 K 世界 pooled（分母 = K×局数，Wilson 95% CI 见 JSON）；fixed 对手多 world 不适用。\n\n");
+    s.push_str("> 单元格 = `单 world 胜/已决 (胜率)` / `多 world 胜/已决 (胜率)`；多世界为 K 世界 pooled（游戏数 = K×局数；胜率分母 = 已决局 decided，排除超时/异常；Wilson 95% CI 见 JSON）；fixed 对手多 world 不适用。\n\n");
     s.push_str("| self \\ opponent (category) | single_world | multi_world |\n|---|---|---|\n");
     for row in report["matrix"].as_array().into_iter().flatten() {
         let single = &row["single_world"];
@@ -1193,11 +1194,12 @@ fn render_pool_markdown(report: &Value) -> String {
     s.push_str("\n> 复现：同 `--config` / `--seed` / `--games-per-matchup` 重跑，去时间戳报告逐字节一致（`--selftest` 机械校验）。\n\n");
     s.push_str("## 复现命令（仓库根；私有数据环境）\n\n```bash\n");
     s.push_str(&format!(
-        "cargo run --manifest-path core/Cargo.toml --release -p self-play --bin advisor_pool -- \\\n  --config {} --db {} --out docs/evals/advisor \\\n  --games-per-matchup {} --seed {}\n",
+        "cargo run --manifest-path core/Cargo.toml --release -p self-play --bin advisor_pool -- \\\n  --config {} --db {} --out docs/evals/advisor \\\n  --games-per-matchup {} --seed {} --threads {}\n",
         m["config_path"].as_str().unwrap_or("docs/evals/ai-bench/pool_v2.json"),
         m["db_path"].as_str().unwrap_or(".dev_data/loy_showdown.sqlite"),
         m["games_per_matchup"].as_u64().unwrap_or(4),
         m["seed"].as_u64().unwrap_or(20261215),
+        m["threads_config"].as_u64().unwrap_or(0),
     ));
     s.push_str("```\n\n> 同参数加 `--selftest` 可验双跑逐字节一致；`--seed-data-dir` 缺省 `assets/seed_data`（gamescript_plan 臂需要 vocab/bindings/skills/pets/authored 资产）；`--human-clone-prior` 缺省取配置 `model` 字段。\n");
     s
@@ -1242,9 +1244,14 @@ fn render_calibration_markdown(cal: &Value) -> String {
         }
         s.push_str("| bin | 区间 | n | weight | mean_pred | mean_outcome | gap |\n|---|---|---|---|---|---|---|\n");
         for b in obj["bins"].as_array().into_iter().flatten() {
+            let right = if b["bin"].as_u64() == Some((CALIBRATION_BINS - 1) as u64) {
+                ']'
+            } else {
+                ')'
+            };
             s.push_str(&format!(
-                "| {} | [{:.1}, {:.1}) | {} | {} | {} | {} | {} |\n",
-                b["bin"], b["lo"].as_f64().unwrap_or(0.0), b["hi"].as_f64().unwrap_or(0.0),
+                "| {} | [{:.1}, {:.1}{}] | {} | {} | {} | {} | {} |\n",
+                b["bin"], b["lo"].as_f64().unwrap_or(0.0), b["hi"].as_f64().unwrap_or(0.0), right,
                 b["n"], b["weight"],
                 b["mean_pred"].as_f64().map(|v| format!("{v:.4}")).unwrap_or_else(|| "—".into()),
                 b["mean_outcome"].as_f64().map(|v| format!("{v:.4}")).unwrap_or_else(|| "—".into()),
@@ -1766,7 +1773,7 @@ pub fn run_hidden_pool(cfg: &HiddenPoolConfig) -> Result<HiddenPoolRun> {
         "pool_version": cfg.pool.version,
         "pool_name": cfg.pool.name,
         "total_games": total_games,
-        "threads": effective_threads,
+        "threads_config": cfg.threads,
         "rollout_turns": cfg.pool.rollout_turns.unwrap_or(20),
         "world_sampling": hw_cfg,
         "hidden_matchup_self_baseline": "pvp_standard_neutral_zero_iv",
@@ -1778,9 +1785,11 @@ pub fn run_hidden_pool(cfg: &HiddenPoolConfig) -> Result<HiddenPoolRun> {
         "hidden_panel_cultivation_pvp_standard: 隐藏变体面板固定 PVP 标准培养（60 级 / 5 星 / 成长 50）+ 合法性格/IV/技能/首发；旧 7 对手保持 base-stat 口径回归连续".into(),
         "hidden_matchup_self_pvp_baseline: 隐藏变体对位中自测方队伍也按 PVP 标准/中性性格/零个体面板物化（不改技能与首发），避免自测方 base-stat vs 隐藏对手 PVP 的尺度错配；旧 7 对手对位仍为 base-stat 口径".into(),
         "skill_sampling_learnable_uniform: 隐藏变体技能从学习面均匀不放回抽 4 个（空学习面回退原携带技；若 4 技能全无伤害则从学习面有伤害技能替换一个并登记 fallback；防退化世界）".into(),
+        "skill_sampling_domain_all_learnable: 技能采样面 = db.skills_all_for_form 全学习面（含 learn_method=bloodline/blood 等；与既有随机技能选择面同口径），未按 PVP 可装备面额外过滤".into(),
         "human_clone_arm_v1_frequency: 人类克隆臂为频率型行为先验（物种级，非神经 BC），单列统计不混入自对弈汇总；语料按 game_uid 分组切分，离线指标见 artifact".into(),
         "gamescript_plan_single_listed: 剧本计划执行器单列不与自对弈混统计；adapter 集群空间按剧本侧 0/1 分派".into(),
         "multi_world_ci_pooled: 多 world 的 Wilson CI 按 K 世界 pooled 计数计算（世界间非独立，逐 world 明细并列）".into(),
+        "weighted_expected_rate_decided_only: weighted_expected_win_rate 仅对 decided>0 的世界按先验权重加权并重归一（decided=0 的超时/异常世界不参与，避免 0/0 冒充 0%）；pooled win_rate 分母仍为已决局 decided".into(),
         "mirror_fixed_only: mirror 对手仅跑 single_world（镜像需同队同配，不采样隐藏世界）".into(),
     ];
     if !any_hidden {

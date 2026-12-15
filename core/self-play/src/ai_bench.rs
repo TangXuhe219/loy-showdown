@@ -963,6 +963,12 @@ pub fn run_bench(
     threads: usize,
     nash_eval: Option<usize>,
 ) -> Result<BenchRun> {
+    if cfg.version != 1 {
+        bail!(
+            "ai_bench 仅支持 PoolConfig v1（实际 version={}）；v2/隐藏信息对抗池请使用 advisor_pool（L1-019 不静默忽略 hidden_world/world_policy）",
+            cfg.version
+        );
+    }
     if games_per_matchup == 0 {
         bail!("games_per_matchup 必须 ≥1");
     }
@@ -2029,5 +2035,36 @@ mod tests {
             .expect("hidden 缺 team 必须被拒")
             .to_string();
         assert!(err.contains("需要显式 team"), "{err}");
+    }
+
+    #[test]
+    fn run_bench_rejects_v2_config_instead_of_ignoring_hidden_policy() {
+        let raw = r#"{
+            "version": 2,
+            "hidden_world": {"k": 2},
+            "self": [{"id":"s","kind":"rule_based"}],
+            "opponents": [
+                {"id":"a","kind":"rule_based"},{"id":"b","kind":"rule_based"},
+                {"id":"c","kind":"rule_based"},{"id":"d","kind":"rule_based"},
+                {"id":"e","kind":"rule_based"},
+                {"id":"h","kind":"rule_based","team":"t","world_policy":"hidden"}
+            ],
+            "teams": [{"id":"t","pets":[{"name":"草苗"}]}]
+        }"#;
+        let cfg = PoolConfig::from_slice(raw.as_bytes()).expect("v2 配置合法（拒绝在 run_bench 入口）");
+        let err = match run_bench(
+            &cfg,
+            raw.as_bytes(),
+            Path::new("pool_v2.json"),
+            Path::new("unused.sqlite"),
+            1,
+            1,
+            1,
+            None,
+        ) {
+            Ok(_) => panic!("ai_bench 不得静默接受 v2/隐藏池配置"),
+            Err(e) => e.to_string(),
+        };
+        assert!(err.contains("仅支持 PoolConfig v1"), "实际: {err}");
     }
 }
