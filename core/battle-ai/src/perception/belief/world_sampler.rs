@@ -1342,9 +1342,12 @@ pub fn materialize_world_state(
             pet.carried_skills_override = None;
             pet.permanent_skill_replacements = None;
             pet.permanent_skill_name_replacements.clear();
-            pet.extra_skills.clear();
+            // 额外技能段只保留引擎内建通用技能「聚能」（授予技能属真值派生，不继承）。
+            pet.extra_skills = vec![battle_core::models::common_skill::gather_energy_skill()];
             pet.extra_skills_granted = false;
             pet.last_morph_skill_name = None;
+            // 技能面被世界替换后号位序复位为自然序（旧置换与真值技能面绑定）。
+            pet.skill_slot_order = (0..pet.spec.skills.len() as i32).collect();
             // 冷却键 = 技能名（真值隐藏技能名的派生信息）→ 清空。
             pet.skill_cooldowns.clear();
             pet.cooldowns_applied_this_turn.clear();
