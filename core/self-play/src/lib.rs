@@ -26,6 +26,9 @@ pub mod ai_bench;
 /// 军师强度评估基准（ADR-486 Batch A）：冻结决策点集 + 版本化 oracle + L1 基线。
 #[cfg(feature = "sqlite")]
 pub mod advisor_eval;
+/// 信念快照覆盖基线（ADR-487 Batch A · 只读观测）：belief_snapshot/v1 在冻结集上的覆盖报告。
+#[cfg(feature = "sqlite")]
+pub mod belief_eval;
 /// 格子估值训练标签采样（ADR-175 P2-B）：中局局面 × 双侧动作对 → MC 回报标签。
 pub mod cell_harvest;
 pub mod convert;

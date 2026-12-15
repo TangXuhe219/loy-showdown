@@ -116,7 +116,11 @@ pub use payoff_matrix::{CellValuation, NashMixAgent, PayoffMatrixBuilder, Payoff
 pub use starter_selector::StarterSelector;
 pub use starter_heuristic::{StarterScoreWeights, StarterScorer};
 pub use value_network::ValueNetClient;
-pub use perception::belief::{BuildObservation, BuildPriorDB, BuildPriorEntry, TeamBelief};
+pub use perception::belief::{
+    build_belief_snapshot, BeliefSnapshot, BeliefSnapshotInput, BeliefSource, BuildObservation,
+    BuildPriorDB, BuildPriorEntry, DecisionKind, ObservedVisibility, TeamBelief, VersionAnchors,
+    BELIEF_SNAPSHOT_SCHEMA,
+};
 pub use perception::intent::{
     ActionBucket, BeliefEvent, BeliefLedger, BeliefState, Hypothesis, RGateParams, SkillBucketTable,
     TemplateKind, TemplateVariant,
