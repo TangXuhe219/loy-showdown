@@ -68,6 +68,10 @@ pub struct LeaderFormInfo {
     pub trait_name: Option<String>,
     /// 首领形态属性列表（1~2 个，ElementType.name）。
     pub types: Vec<String>,
+    /// 首领形态种族值六维（客户端图鉴 base_stats；首领化时按同个体/性格重算面板用）。
+    /// 缺省 None = 旧快照/数据缺失（仅切特性/名称，不换面板）。
+    #[serde(default)]
+    pub base_stats: Option<PetStatsSpec>,
 }
 
 /// 精灵静态规格。

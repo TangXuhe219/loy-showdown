@@ -5914,6 +5914,14 @@ fn apply_protocol_truth_in(sess: &mut battle_session::SessionState, v: &serde_js
                 .filter(|s| !s.is_empty())
             {
                 if pet.spec.trait_name.as_deref() != Some(tn) {
+                    // 首领化协议观测（ADR-484）：协议特性行切到首领形态特性名（改名链已把
+                    // 展示名切到首领形态）⇒ 引擎同步应用首领形态属性基值/类型/标记（不触发
+                    // 入场/首领化钩子，效果以协议真值注入为准）。仅命中首领形态信息时生效。
+                    let row_name = pet.spec.name.clone();
+                    if pet.apply_observed_leader_form(tn) {
+                        // 协议改名链给的展示名优先（首领形态信息 name 可能是形态名非物种名）。
+                        pet.spec.name = row_name;
+                    }
                     pet.spec.trait_name = Some(tn.to_string());
                 }
             }
@@ -10063,6 +10071,56 @@ mod tests {
         battle_apply_protocol_truth(r#"{"weather":{"key":"none"}}"#).expect("清天气");
         assert_eq!(read_weather().as_deref(), Some("None"));
 
+        let _ = battle_session::end();
+    }
+
+    /// ADR-484：协议特性行切到首领形态特性名 ⇒ 引擎应用首领形态（标记/特性/面板基值）。
+    #[test]
+    fn protocol_truth_leader_trait_applies_leader_form_panel() {
+        let _guard = test_session_lock();
+        let _ = battle_session::end();
+        let snap = r#"{
+            "my": {"pets": [{
+                "name": "千棘盔", "types": ["water", "poison"], "hp": 420,
+                "attack": 60, "magic_attack": 170, "defense": 100, "magic_defense": 150, "speed": 150,
+                "trait_name": "溶解扩散",
+                "nature_name": "无修正",
+                "base_stats": {"hp": 117, "attack": 41, "magic_attack": 100, "defense": 74, "magic_defense": 107, "speed": 105},
+                "ivs": {"hp": 60, "attack": 0, "magic_attack": 0, "defense": 60, "magic_defense": 0, "speed": 60},
+                "leader_forms": ["千棘海针"],
+                "leader_form_infos": [{
+                    "name": "千棘海针", "trait_name": "溶解腐蚀", "types": ["water", "poison"],
+                    "base_stats": {"hp": 117, "attack": 32, "magic_attack": 86, "defense": 94, "magic_defense": 133, "speed": 100}
+                }],
+                "skills": [{"name": "撞击", "power": 40, "type": "normal", "category": "physical", "energy_cost": 2}]
+            }]},
+            "enemy": {"pets": [{
+                "name": "敌T", "types": ["normal"], "hp": 200,
+                "skills": [{"name": "撞击", "power": 40, "type": "normal", "category": "physical", "energy_cost": 2}]
+            }]}
+        }"#;
+        battle_session::start(snap, "Free", None).expect("开局成功");
+        battle_apply_protocol_truth(
+            r#"{"myIndex":0,"sides":{"my":[{"name":"千棘盔","hp":420,"hpMax":420,"fainted":false,"traitName":"溶解腐蚀"}],"enemy":[]}}"#,
+        )
+        .expect("注入成功");
+        let s: serde_json::Value =
+            serde_json::from_str(&battle_current_snapshot().expect("快照存在")).unwrap();
+        let pet = &s["sides"][0]["pets"][0];
+        assert_eq!(pet["is_leader_transformed"].as_bool(), Some(true), "应置首领化标记");
+        assert_eq!(pet["trait_name"].as_str(), Some("溶解腐蚀"), "特性切到首领形态特性");
+        let expected = damage_core::calculate_pet_stats_at(
+            &damage_core::PetBaseStats::new(117, 32, 86, 94, 133, 100),
+            &damage_core::IndividualValues::new(60, 0, 0, 60, 0, 60),
+            &damage_core::NatureModifier::neutral(),
+            damage_core::cultivation::Cultivation::pvp(),
+            damage_core::RoundingMode::Normal,
+        );
+        assert_eq!(
+            pet["stats"]["magic_attack"].as_i64(),
+            Some(expected.magic_attack as i64),
+            "首领化后魔攻面板按首领形态种族值重算"
+        );
         let _ = battle_session::end();
     }
 
