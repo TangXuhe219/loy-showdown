@@ -594,6 +594,9 @@ pub fn build_belief_snapshot(input: &BeliefSnapshotInput<'_>) -> BeliefSnapshot 
                 continue;
             }
             let pet = &opp.pets[slot];
+            if pet.is_placeholder {
+                continue;
+            }
             let active = opp.current_idx == slot;
             let basics_visible =
                 active && input.visibility.enemy_active_basics_visible && !pet.is_placeholder;
@@ -627,7 +630,10 @@ pub fn build_belief_snapshot(input: &BeliefSnapshotInput<'_>) -> BeliefSnapshot 
     let enemy_slot_count = opp_side.map(|s| s.pets.len()).unwrap_or(0);
     let mut hidden_slots: Vec<OpponentSlotBelief> = Vec::new();
     for slot in 0..enemy_slot_count {
-        let revealed = input.visibility.enemy_revealed_slots.contains(&slot);
+        let slot_is_placeholder = opp_side
+            .and_then(|s| s.pets.get(slot))
+            .map_or(false, |p| p.is_placeholder);
+        let revealed = input.visibility.enemy_revealed_slots.contains(&slot) && !slot_is_placeholder;
         let mut unknown_fields: Vec<UnknownField> = Vec::new();
         let mut slot_provenance: BTreeMap<String, BeliefSource> = BTreeMap::new();
         if !revealed {
@@ -759,7 +765,10 @@ pub fn build_belief_snapshot(input: &BeliefSnapshotInput<'_>) -> BeliefSnapshot 
                 status: "provided".to_string(),
                 team_known: tb.team_known,
                 revealed_species,
-                unrevealed_slots: tb.unrevealed_slots(),
+                // 与 absent 分支同口径：按观测已揭示槽位计数（TeamBelief 自身的
+                // unrevealed_slots 是 6−revealed_species，可能与本次观测槽位集合不同步）。
+                unrevealed_slots: enemy_slot_count
+                    .saturating_sub(input.visibility.enemy_revealed_slots.len()),
                 candidate_probs,
                 source: Some(BeliefSource::PriorHost),
             }
@@ -782,7 +791,7 @@ pub fn build_belief_snapshot(input: &BeliefSnapshotInput<'_>) -> BeliefSnapshot 
     // ── intent（ADR-138 实例层只读适配器）──
     let mut intent_out = IntentBlock {
         status: "disabled".to_string(),
-        source: Some(BeliefSource::Inference),
+        source: None,
         ..Default::default()
     };
     match input.intent {
@@ -868,11 +877,19 @@ pub fn build_belief_snapshot(input: &BeliefSnapshotInput<'_>) -> BeliefSnapshot 
                 unknown_dimensions.insert("opponent_policy".to_string());
             } else {
                 let habit = em.habit_snapshot(8);
+                let observed_turns = em.observed_turns();
                 provenance.insert("policy".to_string(), BeliefSource::Engine);
                 known_dimensions.insert("opponent_policy".to_string());
+                if observed_turns == 0 {
+                    degradations.push("policy:no_observations".to_string());
+                }
                 policy = PolicyBlock {
-                    status: "available".to_string(),
-                    observed_turns: em.observed_turns(),
+                    status: if observed_turns == 0 {
+                        "no_evidence".to_string()
+                    } else {
+                        "available".to_string()
+                    },
+                    observed_turns,
                     style_posterior: TacticalStyle::ALL
                         .iter()
                         .zip(posterior.iter())
@@ -1097,6 +1114,7 @@ mod tests {
             .iter()
             .all(|s| !s.revealed && s.species.is_none() && s.stat_interval.is_none()));
         assert!(snap.intent.status == "disabled");
+        assert!(snap.intent.source.is_none());
         assert!(snap.policy.status == "absent");
         assert!(snap.unknown_dimensions_contains("opponent_team_belief"));
         assert!(snap.hash_is_valid());
@@ -1279,6 +1297,7 @@ mod tests {
             intent: Some(&empty),
         });
         assert_eq!(snap.intent.status, "no_evidence");
+        assert!(snap.intent.source.is_none());
         // 不允许把 BeliefAction 写入任何字段：本模块没有写入口（只读函数返回新快照）
         let _ = BattleAction::Wait;
     }

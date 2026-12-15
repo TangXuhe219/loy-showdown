@@ -393,7 +393,8 @@ pub fn evaluate_frozen_belief(bundle: &FrozenBundle) -> Result<(Value, String)> 
         "Batch A 只读观测：不改搜索/建议输出；尚未接入多世界采样、LLM 上下文渲染、训练样本字段。".to_string(),
         "观测策略 opponent_active_only_conservative：己方全知（用户配置）+ 敌方仅当前出战槽位已揭示（物种+面板基础事实）；技能/特性/形态/其余槽位未揭示；面板六维走 ADR-478 全未知合法区间。".to_string(),
         "冻结集 v1 不含使用率先验与意图层输入：TeamBelief 状态 absent、意图状态 disabled；因此 TeamBelief/意图概率校准（ECE/Brier）尚无标签，本轮只报覆盖基线（不伪造校准数字）。".to_string(),
-        "EnemyModel 仅由冻结剧本中此前回合的敌方动作类型重建（只读）；identity 动作身份计数未重建，policy.top_action_identities 为空属预期。".to_string(),
+        "EnemyModel 仅由冻结剧本中此前回合的敌方动作类型重建（只读）；identity 动作身份计数未重建，policy.top_action_identities 为空属预期；observed_turns=0 时 policy.status=no_evidence（附 degradation）。".to_string(),
+        "冻结集不含同纪元修订号：基线快照 revision 固定 0（Batch B 与线上快照对账时须按真实 revision 区分）。".to_string(),
         "面板区间覆盖率以冻结状态真值为评估侧对账（仅判定层读取，不进快照输入；L1-020/observed 红线）。".to_string(),
     ];
     if acc.interval_slot_all6_hits < acc.interval_slot_total {
@@ -415,6 +416,7 @@ pub fn evaluate_frozen_belief(bundle: &FrozenBundle) -> Result<(Value, String)> 
             "games": bundle.source_games.len(),
             "decisions": bundle.decisions.len(),
             "engine_rev": bundle.meta.engine_rev,
+            "generator_code_rev": manifest::git_rev(),
             "engine_source_hash": bundle.meta.engine_source_hash,
             "rule_hash": bundle.meta.rule_hash,
             "db_hash": bundle.meta.db_hash,
