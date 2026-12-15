@@ -525,15 +525,7 @@ fn apply_script_resolutions(
 
 fn recipe_engine(paused_faints: bool) -> BattleEngine {
     if paused_faints {
-        let handler = battle_core::engine::faint_handler::FaintHandler {
-            ability_hooks: Box::new(battle_core::abilities::TraitAwareHooks::new(
-                TraitRegistry::default_registry(),
-            )),
-            skill_effect_registry:
-                battle_core::abilities::SkillEffectRegistry::default_registry(),
-            auto_switch: false,
-        };
-        BattleEngine::new(None, Some(handler), default_type_resolver)
+        crate::runner::engine_with_paused_faints()
     } else {
         BattleEngine::new(None, None, default_type_resolver)
     }
@@ -1005,11 +997,15 @@ pub fn build_frozen_bundle(
         "冻结集 v1 源对局 = 确定性自对弈（rule_based 默认），全知状态口径；隐藏信息/观测口径留给 ADR-487 与 Batch B".to_string(),
         "oracle v1 = 版本化高预算同引擎强搜索代理（非绝对真值）；小残局精确求解器尚未接入（见 degradations）".to_string(),
         "决策点坐标沿用 ADR-477 D2：ActionSelection（pre_action 后首个 turn 前）/ ForcedSwitch（pending_switch.choice=None）".to_string(),
-        "forced_switch 冻结 v1 覆盖回合内阵亡暂停（turn resume）；pre_action 暂停（回合开始特性致死）待后续增量".to_string(),
+        "forced_switch 冻结 v1 覆盖回合内阵亡暂停（turn resume）；pre_action 暂停（回合开始特性致死）与 needs_skill_reselection 重搜决策点不在 v1 决策点集合内（后续增量）".to_string(),
     ];
     let mut degradations = degradations;
     degradations.push(
         "oracle_exact_endgame_solver: not_implemented_in_v1（当前一律用版本化强搜索代理；残局精确求解列为后续增量）"
+            .to_string(),
+    );
+    degradations.push(
+        "regret_at_k: not_implemented_in_v1（当前仅 top1_agree / mean_regret / p50 / p90；regret@k 列为后续增量）"
             .to_string(),
     );
     if games_skipped > 0 {
@@ -1158,6 +1154,14 @@ fn sort_for_rank(rows: &mut [ActionValueOut]) {
     });
 }
 
+/// 从 oracle 动作表取某动作的价值：**只认 visits>0 的已评估动作**（缺统计 = None，
+/// 不得按 q=0 计入 regret/top1，L1-019 口径诚实）。
+fn oracle_q_for(rows: &[ActionValueOut], action_id: &str) -> Option<f64> {
+    rows.iter()
+        .find(|r| r.action_id == action_id && r.visits > 0)
+        .map(|r| r.q)
+}
+
 fn run_mcts_eval(
     state: &BattleState,
     side: usize,
@@ -1293,10 +1297,6 @@ fn evaluate_decision(
     )?;
     // 合法集以引擎为准；冻结记录的合法集已在 collect 阶段核对过。
     let legal_ids = oracle.legal_ids.clone();
-    let mut oracle_q_by_id: HashMap<String, f64> = HashMap::new();
-    for a in &oracle.actions {
-        oracle_q_by_id.insert(a.action_id.clone(), a.q);
-    }
     let mut arms_out: BTreeMap<String, ArmDecisionOut> = BTreeMap::new();
     for arm in arms {
         let (pick, chosen_q_own, legal_for_arm) = match arm.kind.as_str() {
@@ -1322,7 +1322,9 @@ fn evaluate_decision(
             .as_ref()
             .map(|p| legal_for_arm.iter().any(|id| id == p) && legal_ids.iter().any(|id| id == p))
             .unwrap_or(false);
-        let oracle_q = pick.as_ref().and_then(|p| oracle_q_by_id.get(p).copied());
+        let oracle_q = pick
+            .as_ref()
+            .and_then(|p| oracle_q_for(&oracle.actions, p));
         let top1_agree = match (&pick, &oracle.oracle_best, oracle_q, oracle.oracle_best_q) {
             (Some(p), Some(b), Some(q), Some(bq)) => p == b || (q - bq).abs() <= TOP1_TIE_EPS,
             _ => false,
@@ -1529,6 +1531,9 @@ pub fn evaluate_frozen(
     notes.push(
         "当前仅含 L1 决策质量基线；L2 隐藏信息池、L3 校准、L4 LLM 指标按 ADR-486 Batch B/C 增量".into(),
     );
+    notes.push(
+        "pool/db/frozen 哈希沿用仓库既有 `manifest::fnv1a64`（与 ai_bench 同源）；不是标准 FNV-1a64 常数".into(),
+    );
 
     let oracle_config = OracleConfig {
         kind: "mcts_strong_search_proxy".into(),
@@ -1689,6 +1694,24 @@ fn render_markdown(report: &EvalReport) -> String {
             s.push_str(&format!("- {n}\n"));
         }
     }
+    let arms_joined = report
+        .manifest
+        .arms
+        .iter()
+        .map(|a| a.id.as_str())
+        .collect::<Vec<_>>()
+        .join(",");
+    s.push_str("\n## 复现命令（仓库根；私有数据环境）\n\n```bash\n");
+    s.push_str(&format!(
+        "cargo run --manifest-path core/Cargo.toml --release -p self-play --bin advisor_eval -- \\n  --pool docs/evals/ai-bench/pool_v1.json --db .dev_data/loy_showdown.sqlite \\n  --out docs/evals/advisor --games {} --decisions {} --seed {} \\n  --oracle-iters {} --rollout-turns {} --arms {}\n",
+        report.frozen.get("games_requested").and_then(|v| v.as_u64()).unwrap_or(0),
+        report.manifest.decisions,
+        report.manifest.seed,
+        report.manifest.oracle_config.iterations,
+        report.manifest.oracle_config.rollout_turns,
+        arms_joined
+    ));
+    s.push_str("```\n\n> 同参数加 `--selftest` 可验双跑逐字节一致。\n");
     s.push_str("\n> 注：本报告是 L1 基线，不是天梯胜率；oracle 为版本化强搜索代理，不称绝对真值（L1-019）。\n");
     s
 }
@@ -1942,6 +1965,25 @@ mod tests {
         let md = render_markdown(&r1);
         assert!(md.contains("L1 基线"));
         assert!(md.contains("mcts_5"));
+    }
+
+    #[test]
+    fn oracle_q_requires_positive_visits() {
+        let rows = vec![
+            ActionValueOut {
+                action_id: "a".into(),
+                visits: 0,
+                q: 0.0,
+            },
+            ActionValueOut {
+                action_id: "b".into(),
+                visits: 2,
+                q: 0.75,
+            },
+        ];
+        assert_eq!(oracle_q_for(&rows, "a"), None, "缺统计动作不得按 q=0 计 regret/top1");
+        assert_eq!(oracle_q_for(&rows, "b"), Some(0.75));
+        assert_eq!(oracle_q_for(&rows, "zzz"), None);
     }
 
     #[test]

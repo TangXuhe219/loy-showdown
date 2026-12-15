@@ -510,6 +510,19 @@ pub fn run_game_traced_paused_faints(
     )
 }
 
+/// 暂停阵亡模式引擎（`FaintHandler.auto_switch=false`，ADR-486）：阵亡后按交互
+/// 协议暂停等待换人选择。供源对局生成与冻结剧本重放共用（构造单点，避免漂移）。
+pub(crate) fn engine_with_paused_faints() -> BattleEngine {
+    let handler = battle_core::engine::faint_handler::FaintHandler {
+        ability_hooks: Box::new(battle_core::abilities::TraitAwareHooks::new(
+            TraitRegistry::default_registry(),
+        )),
+        skill_effect_registry: battle_core::abilities::SkillEffectRegistry::default_registry(),
+        auto_switch: false,
+    };
+    BattleEngine::new(None, Some(handler), default_type_resolver)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn run_game_traced_with_faint_mode(
     game_index: usize,
@@ -602,15 +615,7 @@ fn run_game_inner(
     }
 
     let engine = if paused_faints {
-        let handler = battle_core::engine::faint_handler::FaintHandler {
-            ability_hooks: Box::new(battle_core::abilities::TraitAwareHooks::new(
-                TraitRegistry::default_registry(),
-            )),
-            skill_effect_registry:
-                battle_core::abilities::SkillEffectRegistry::default_registry(),
-            auto_switch: false,
-        };
-        BattleEngine::new(None, Some(handler), default_type_resolver)
+        engine_with_paused_faints()
     } else {
         BattleEngine::new(None, None, default_type_resolver)
     };
