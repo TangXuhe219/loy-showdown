@@ -3,6 +3,8 @@ pub mod prior_bundle;
 pub mod prior_store;
 pub mod snapshot;
 pub mod team_belief;
+pub mod world_sampler;
+pub mod world_search;
 
 pub use build_prior_db::{BuildObservation, BuildPriorDB, BuildPriorEntry};
 pub use prior_bundle::{

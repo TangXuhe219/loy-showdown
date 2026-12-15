@@ -23,7 +23,7 @@ pub type TypeEffectivenessResolverFn = fn(&str, &[String]) -> f64;
 /// 与生产口径同源（`damage_core::full_type_chart` 全类型表，防御属性取第一个、
 /// 未知回退 1.0，同 boundary_common::parse::type_multiplier）。此前恒返 1.0 ⇒
 /// MCTS 搜索树内无克制、与真实引擎系统性偏离（审计 P0-MCTS）。
-pub(crate) fn tree_type_resolver(attack_type: &str, defend_types: &[String]) -> f64 {
+pub fn tree_type_resolver(attack_type: &str, defend_types: &[String]) -> f64 {
     // 双属性复合口径（与 boundary_common::parse::type_multiplier 同规则：
     // 克制加法 1+weak、抵抗乘法 ×0.5^n；审计 P0-8 收敛）
     let Some(atk) = damage_core::ElementType::from_name(attack_type) else {

@@ -59,7 +59,7 @@ struct Args {
     #[arg(long, default_value_t = advisor_eval::DEFAULT_ROLLOUT_TURNS)]
     rollout_turns: u32,
 
-    /// 基线臂列表（逗号分隔：rule / mcts_<N>）。
+    /// 基线臂列表（逗号分隔：rule / mcts_<N> / belief_<N>_k<K>）。
     #[arg(long, default_value = advisor_eval::DEFAULT_ARMS)]
     arms: String,
 
@@ -74,6 +74,15 @@ struct Args {
     /// 并行线程数（0 = 自动，上限 8；种子与线程无关）。
     #[arg(long, default_value_t = 0)]
     threads: usize,
+
+    /// ADR-487 Batch B：belief 臂可选使用率/阵容先验包（`prior_bundle/v1` JSON）。
+    #[arg(long)]
+    belief_prior: Option<PathBuf>,
+
+    /// ADR-487 Batch B：输出文件名标签（写 `advisor_eval_<tag>_seed<seed>.*` 与
+    /// `advisor_frozen_<tag>_v1.json`，避免覆盖既有基线产物）。
+    #[arg(long)]
+    tag: Option<String>,
 
     /// 复现性自检：同参数双跑（冻结集 JSON + 报告 JSON + Markdown）逐字节一致才 exit 0。
     #[arg(long)]
@@ -109,6 +118,7 @@ fn main() -> Result<()> {
         source_agent0: args.source_agent0.clone(),
         source_agent1: args.source_agent1.clone(),
         threads: args.threads,
+        belief_prior: args.belief_prior.clone(),
     };
 
     println!(
@@ -136,7 +146,7 @@ fn main() -> Result<()> {
         ai_bench::repo_root().join(&args.out)
     };
     let (frozen_path, report_path, md_path) =
-        advisor_eval::write_outputs(&out_dir, args.seed, &out)?;
+        advisor_eval::write_outputs_tagged(&out_dir, args.seed, args.tag.as_deref(), &out)?;
     println!(
         "[advisor-eval] 冻结集: {} 局 / {} 决策点（候选 {}）→ {}",
         out.bundle.meta.games_generated,

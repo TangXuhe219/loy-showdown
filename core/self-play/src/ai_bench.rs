@@ -238,6 +238,14 @@ pub struct AgentDef {
     /// v2：`mcts` / `calib_mcts` 是否启用前置启发式（缺省 false = 纯估值搜索）。
     #[serde(default)]
     pub frontier_heuristics: Option<bool>,
+    /// v2（ADR-487 Batch B）：`belief_mcts` 的信念世界数 K（缺省 3）。
+    /// 总迭代预算由 `iterations` 指定并在 K 个世界间均分（不放大预算）。
+    #[serde(default)]
+    pub belief_k: Option<u32>,
+    /// v2（ADR-487 Batch B）：`belief_mcts` 观测可见性策略
+    /// （`protocol_roster_v1` 缺省 / `opponent_active_only_conservative`）。
+    #[serde(default)]
+    pub belief_visibility: Option<String>,
 }
 
 impl PoolConfig {
@@ -279,7 +287,7 @@ impl PoolConfig {
             );
             let v2_known = matches!(
                 d.kind.as_str(),
-                "mcts" | "calib_mcts" | "human_clone" | "gamescript_plan"
+                "mcts" | "calib_mcts" | "human_clone" | "gamescript_plan" | "belief_mcts"
             );
             if !known && !(self.version >= 2 && v2_known) {
                 bail!("agent {} 的 kind 未知: {}", d.id, d.kind);
@@ -291,9 +299,11 @@ impl PoolConfig {
                     || d.skeleton.is_some()
                     || d.rollout_policy.is_some()
                     || d.frontier_heuristics.is_some()
+                    || d.belief_k.is_some()
+                    || d.belief_visibility.is_some()
                 {
                     bail!(
-                        "agent {} 使用了 v2 字段（world_policy/category/model/skeleton/rollout_policy/frontier_heuristics），但池配置 version=1",
+                        "agent {} 使用了 v2 字段（world_policy/category/model/skeleton/rollout_policy/frontier_heuristics/belief_k/belief_visibility），但池配置 version=1",
                         d.id
                     );
                 }
@@ -317,6 +327,25 @@ impl PoolConfig {
                         d.id,
                         policy
                     );
+                }
+            }
+            if let Some(k) = d.belief_k {
+                if d.kind != "belief_mcts" {
+                    bail!("agent {} 的 belief_k 仅对 kind=belief_mcts 生效", d.id);
+                }
+                if k == 0 || k > 32 {
+                    bail!("agent {} 的 belief_k 必须在 1..=32（实际 {}）", d.id, k);
+                }
+            }
+            if let Some(vis) = &d.belief_visibility {
+                if d.kind != "belief_mcts" {
+                    bail!("agent {} 的 belief_visibility 仅对 kind=belief_mcts 生效", d.id);
+                }
+                if !matches!(
+                    vis.as_str(),
+                    "protocol_roster_v1" | "opponent_active_only_conservative"
+                ) {
+                    bail!("agent {} 的 belief_visibility 未知: {}", d.id, vis);
                 }
             }
             if let Some(policy) = &d.world_policy {
@@ -687,6 +716,10 @@ pub(crate) fn build_agent(
             "agent {} 的 kind `{}` 需由隐藏信息池编排器构建（需模型/队伍上下文）",
             def.id,
             def.kind
+        ),
+        "belief_mcts" => bail!(
+            "agent {} 的 kind `belief_mcts`（ADR-487 Batch B）需由隐藏信息池编排器构建（需合法域/先验上下文）",
+            def.id
         ),
         other => bail!("agent {} 的 kind 未知: {}", def.id, other),
     }

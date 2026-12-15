@@ -57,6 +57,16 @@ struct Args {
     #[arg(long)]
     human_clone_prior: Option<PathBuf>,
 
+    /// ADR-487 Batch B：使用率/阵容先验包（`prior_bundle/v1` JSON）路径；缺省 →
+    /// belief_mcts 臂显式降级到学习面均匀（报告 degradation 计数可见）。
+    #[arg(long)]
+    belief_prior: Option<PathBuf>,
+
+    /// ADR-487 Batch B：报告文件名标签（写 `hidden_info_pool_<tag>_seed<seed>.*`，
+    /// 避免覆盖既有基线产物）。
+    #[arg(long)]
+    tag: Option<String>,
+
     /// 复现性自检：同参数双跑，去时间戳 JSON + Markdown 逐字节一致才 exit 0。
     #[arg(long)]
     selftest: bool,
@@ -86,6 +96,10 @@ fn main() -> Result<()> {
         .human_clone_prior
         .as_ref()
         .map(|p| ai_bench::resolve_input(p));
+    let belief_prior = args
+        .belief_prior
+        .as_ref()
+        .map(|p| ai_bench::resolve_input(p));
 
     let cfg = HiddenPoolConfig {
         pool,
@@ -97,6 +111,7 @@ fn main() -> Result<()> {
         threads: args.threads,
         seed_data_dir,
         human_clone_prior,
+        belief_prior,
     };
 
     if args.selftest {
@@ -109,7 +124,8 @@ fn main() -> Result<()> {
     }
 
     let run = hidden_pool::run_hidden_pool(&cfg)?;
-    let written = hidden_pool::write_outputs(&out_dir, args.seed, &run)?;
+    let written =
+        hidden_pool::write_outputs_tagged(&out_dir, args.seed, args.tag.as_deref(), &run)?;
     println!(
         "[advisor-pool] 完成 {} 局（schema={}, engine_rev={}）",
         run.total_games,
