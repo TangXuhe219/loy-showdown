@@ -11769,6 +11769,30 @@ impl FfiFlowCollector {
             }
         }
 
+        // 在线流缺口超时重同步（与 Windows pipeline 同口径，常量单点）：通道丢帧造成永久
+        // 缺口时 pending 永滞留 ⇒ 超时另起 run 续扫（不跨缺口拼接；BE21 自带 magic 重同步）。
+        for &idx in &touched {
+            let key = state.flow_order[idx].clone();
+            let gaps = match state.flows_map.get_mut(&key) {
+                Some(reas) => {
+                    let now_ts = reas.last_ts_usec;
+                    reas.resync_stale_gaps(
+                        now_ts,
+                        protocol_wire::flows::ONLINE_GAP_RESYNC_WAIT_USEC,
+                    )
+                }
+                None => 0,
+            };
+            if gaps > 0 {
+                eprintln!(
+                    "[ffi-flow] 流缺口重同步 flow={:?} 新缺口={}（pending 超 {}us 未补齐 ⇒ 另起 run 续扫）",
+                    key,
+                    gaps,
+                    protocol_wire::flows::ONLINE_GAP_RESYNC_WAIT_USEC
+                );
+            }
+        }
+
         // BE21 切分：逐 touched 流快照 → 只扫每 run 游标后的未消费后缀（不完整尾部留原地）
         let mut arena: Vec<PreparedPacket> = Vec::new();
         // 本批最新帧钟（回合机节奏门控的时钟；队列处理时顺带取 max）

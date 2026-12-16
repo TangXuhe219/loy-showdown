@@ -37,7 +37,7 @@ use protocol_wire::battle_roster::{battle_result_name, extract_battle_roster, Ba
 use protocol_wire::faint::{
     extract_perform_deaths, PerformEvent, PERFORM_MSG_TYPE, PREPLAY_MSG_TYPE, PVP_PERFORM_MSG_TYPE,
 };
-use protocol_wire::flows::{FlowKey, FlowReassembler, TcpSegment};
+use protocol_wire::flows::{FlowKey, FlowReassembler, TcpSegment, ONLINE_GAP_RESYNC_WAIT_USEC};
 use protocol_wire::lineup::LINEUP_MSG_TYPE;
 use protocol_wire::starter::{extract_starter_lineup, STARTER_MSG_TYPE, STARTER_REDACT_PATHS};
 use protocol_wire::tgcp;
@@ -550,6 +550,21 @@ impl ProtocolPipeline {
             let Some(state) = flows.get_mut(&flow_key) else {
                 continue;
             };
+            // 在线缺口超时重同步：抓包丢包时缺失 TCP 段永不到达，pending 会无限滞留、
+            // snapshot 恒不含 pending ⇒ 该流解码永久停住。超时仍缺即判永久缺口，按
+            // finalize 同口径另起 run 续扫（不跨缺口拼接；BE21 由 magic 重同步）。
+            let resync_now_ts = state.reassembler.last_ts_usec;
+            let resynced_gaps = state
+                .reassembler
+                .resync_stale_gaps(resync_now_ts, ONLINE_GAP_RESYNC_WAIT_USEC);
+            if resynced_gaps > 0 {
+                log::warn!(
+                    "[protocol-capture] 流缺口重同步 flow={:?} 新缺口={}（pending 超 {}us 未补齐 ⇒ 另起 run 续扫）",
+                    flow_key,
+                    resynced_gaps,
+                    ONLINE_GAP_RESYNC_WAIT_USEC
+                );
+            }
             let snapshot = state.reassembler.snapshot();
             for (run_index, run) in snapshot.runs.iter().enumerate() {
                 let cursor = state.scanned_to.get(run_index).copied().unwrap_or(0);
@@ -4306,5 +4321,33 @@ mod tests {
             .find(|r| r["feature"] == "advisor")
             .unwrap();
         assert_eq!(advisor["status"], "available");
+    }
+
+    /// 在线流缺口超时重同步（2026-12-16 实机回合流停滞根因）：
+    /// 抓包丢包 ⇒ pending 滞留；滞留超 500ms 后另起 run 并继续扫描后续 BE21 帧（不整局卡死）。
+    #[test]
+    fn ingest_resyncs_stale_flow_gap_and_scans_next_run() {
+        let mut pipeline = ProtocolPipeline::new();
+        let f1 = be21_frame(0x1316, 1, &[], b"");
+        let f2 = be21_frame(0x1316, 2, &[], b"");
+        let seq2 = 100 + f1.len() as u32 + 64; // 中间 64B 被抓包丢掉（永不到达）
+        // 第一批：缺口后段到达但 ts 仅落后 200ms（< 500ms 阈值）⇒ 保持 pending、不另起 run
+        pipeline.ingest(&[seg(100, &f1, 1_000_000), seg(seq2, &f2, 1_200_000)]);
+        {
+            let st = pipeline.flows.values().next().expect("flow");
+            let s = st.reassembler.snapshot();
+            assert_eq!((s.runs.len(), s.pending_count, s.gaps.len()), (1, 1, 0));
+        }
+        // 第二批：时间过了阈值（oldest pending 1.2s → now 1.7s = 500ms）⇒ 判缺口另起 run 并续扫
+        let f3 = be21_frame(0x1316, 3, &[], b"");
+        let seq3 = seq2 + f2.len() as u32;
+        pipeline.ingest(&[seg(seq3, &f3, 1_700_000)]);
+        let st = pipeline.flows.values().next().expect("flow");
+        let s = st.reassembler.snapshot();
+        assert_eq!(s.runs.len(), 2, "缺口另起 run（不跨缺口拼接）");
+        assert_eq!(s.pending_count, 0, "pending 已转为新 run");
+        assert_eq!(s.gaps.len(), 1, "缺口显式登记");
+        assert_eq!(st.scanned_to.len(), 2);
+        assert!(st.scanned_to[1] > 0, "新 run 已被增量扫描（后续帧可解）");
     }
 }

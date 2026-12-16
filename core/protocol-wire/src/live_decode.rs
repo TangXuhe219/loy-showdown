@@ -19,7 +19,7 @@ use std::net::IpAddr;
 use crate::be21::{self, Be21Packet};
 use crate::crypto::{self, TRAILER_TAIL_LEN};
 use crate::direction::Direction;
-use crate::flows::{FlowKey, FlowReassembler, TcpSegment};
+use crate::flows::{FlowKey, FlowReassembler, TcpSegment, ONLINE_GAP_RESYNC_WAIT_USEC};
 use crate::tgcp;
 
 /// 一条解出的明文消息（已裁掉 trailer）。
@@ -87,6 +87,12 @@ impl LiveDecoder {
                 .entry(flow_key)
                 .or_insert_with(|| FlowState::new(flow_key));
             state.reassembler.add(&segment);
+            // 在线缺口超时重同步（与 Windows pipeline / FFI FfiFlowCollector 同口径，常量单点）：
+            // 抓包/通道丢帧造成永久缺口时 pending 永滞留 ⇒ 超时另起 run 续扫，否则本流解码永久停住。
+            let resync_now_ts = state.reassembler.last_ts_usec;
+            let _ = state
+                .reassembler
+                .resync_stale_gaps(resync_now_ts, ONLINE_GAP_RESYNC_WAIT_USEC);
             let snapshot = state.reassembler.snapshot();
             for (run_index, run) in snapshot.runs.iter().enumerate() {
                 let cursor = state.scanned_to.get(run_index).copied().unwrap_or(0);
@@ -171,6 +177,41 @@ mod tests {
     use super::*;
     use crate::capture_file::read_records;
     use crate::flows::{extract_tcp, DLT_EN10MB};
+
+    /// 在线缺口超时重同步（2026-12-16 实机回合流停滞根因，盒子路径同型修复）：
+    /// 缺口后段滞留 pending，超 500ms 另起 run 并登记 gap，后续段落到新 run。
+    #[test]
+    fn on_segment_resyncs_stale_gap_after_threshold() {
+        let seg = |seq: u32, payload: &[u8], ts_usec: u64| TcpSegment {
+            ts_usec,
+            src: crate::ipv4_addr([10, 0, 0, 2]),
+            dst: crate::ipv4_addr([10, 0, 0, 1]),
+            src_port: 8195,
+            dst_port: 50000,
+            seq,
+            ack: 0,
+            flags: 0x18,
+            payload: payload.to_vec(),
+        };
+        let mut decoder = LiveDecoder::new();
+        let _ = decoder.on_segment(seg(100, b"aaaa", 1_000_000));
+        let _ = decoder.on_segment(seg(110, b"cccc", 1_200_000)); // 缺 104..110 → pending
+        {
+            let state = decoder.flows.values().next().expect("flow");
+            assert_eq!(state.reassembler.snapshot().pending_count, 1);
+            assert_eq!(state.reassembler.snapshot().runs.len(), 1);
+        }
+        // 距 oldest pending 1.2s → 1.7s = 500ms：触发重同步（另起 run 110 并续 114）
+        let _ = decoder.on_segment(seg(114, b"dd", 1_700_000));
+        let state = decoder.flows.values().next().expect("flow");
+        let snap = state.reassembler.snapshot();
+        assert_eq!(snap.pending_count, 0);
+        assert_eq!(snap.runs.len(), 2);
+        assert_eq!(snap.runs[0].data, b"aaaa");
+        assert_eq!(snap.runs[1].start_seq, 110);
+        assert_eq!(snap.runs[1].data, b"ccccdd");
+        assert_eq!(snap.gaps, [(104, 6)]);
+    }
 
     /// 真实对局流量采集回放：段 → 解码 → 能解出消息且能命中精灵盒子形状。
     ///
