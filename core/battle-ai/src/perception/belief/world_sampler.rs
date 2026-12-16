@@ -1037,6 +1037,8 @@ fn sample_skills(
     let mut fill_uniform = false;
 
     // 1) 使用率组建先验（有序 4 技能；与已揭示号位一致的组建优先）
+    //    组建 skills 顺序 = 技能栏号位顺序（export 导出器/prior_bundle 均不排序）；
+    //    已揭示号位逐位匹配，不兼容即显式退边际（不把无序集合硬当有序）。
     if let Some(p) = prior {
         let builds = p.builds_for(species);
         if !builds.is_empty() {
@@ -1716,6 +1718,48 @@ mod tests {
         // 无先验：均匀退化 + 显式降级码
         let set2 = sample_belief_worlds(&snap, 11, Some(&dom), None, &cfg);
         assert!(set2.degradations.iter().any(|d| d == "skills:prior_missing_uniform_learnable"));
+    }
+
+    #[test]
+    fn prior_build_matches_revealed_slots_in_order() {
+        let state = mk_state();
+        let mut vis = roster_visibility();
+        let mut slots = BTreeMap::new();
+        slots.insert(1usize, "电击".to_string());
+        slots.insert(3usize, "光刃".to_string());
+        vis.enemy_revealed_skill_slots.insert(1, slots);
+        let snap = build_snapshot(&state, &vis, Some("prior-test"));
+        let dom = domain();
+        let prior = simple_prior();
+        let cfg = BeliefWorldConfig { k: 1, ..Default::default() };
+
+        // 先验组建按号位顺序匹配已揭示槽 1/3 → 走 prior_build，不触发边际回退
+        let set = sample_belief_worlds(&snap, 11, Some(&dom), Some(&prior), &cfg);
+        let w = &set.worlds[0];
+        let slot1 = w.slots.iter().find(|s| s.slot == 1).unwrap();
+        assert_eq!(slot1.skills, vec!["撞击", "电击", "护盾", "光刃"]);
+        assert_eq!(
+            slot1.provenance.get("skills").map(String::as_str),
+            Some("observed+prior_build")
+        );
+        assert!(!set
+            .degradations
+            .iter()
+            .any(|d| d == "skills:build_inconsistent_fallback_marginal"));
+
+        // 同集合但号位顺序不同 ⇒ 不兼容，显式退边际（禁止把集合硬当有序组建）
+        let mut prior_reordered = simple_prior();
+        prior_reordered
+            .species
+            .get_mut("电苗")
+            .unwrap()
+            .builds[0]
+            .skills = vec!["撞击".into(), "护盾".into(), "电击".into(), "光刃".into()];
+        let set_bad = sample_belief_worlds(&snap, 11, Some(&dom), Some(&prior_reordered), &cfg);
+        assert!(set_bad
+            .degradations
+            .iter()
+            .any(|d| d == "skills:build_inconsistent_fallback_marginal"));
     }
 
     #[test]

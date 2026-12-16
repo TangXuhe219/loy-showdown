@@ -416,6 +416,10 @@ pub struct EvalManifestOut {
     pub oracle_config: OracleConfig,
     pub arms: Vec<ArmSpec>,
     pub threads: usize,
+    /// ADR-487 Batch B 复验：belief 臂注入的 `prior_bundle/v1` 版本锚
+    /// （`prior_bundle/v1@<fnv1a64>`）；未注入时省略（旧报告字段向后兼容）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub belief_prior: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1887,6 +1891,7 @@ pub fn evaluate_frozen(
             oracle_config,
             arms: arms.to_vec(),
             threads,
+            belief_prior: belief_ctx.and_then(|c| c.anchors.prior_version.clone()),
         },
         frozen: frozen_summary,
         oracle: json!({
@@ -1934,6 +1939,9 @@ fn render_markdown(report: &EvalReport) -> String {
         report.manifest.rule_hash,
         report.manifest.pool_config_hash
     ));
+    if let Some(prior) = &report.manifest.belief_prior {
+        s.push_str(&format!("- belief_prior: `{prior}`\n"));
+    }
     s.push_str(&format!(
         "- oracle: {} · iterations={} · rollout_turns={} · rollout={} · opponent={} · frontier_heuristics={}\n\n",
         report.manifest.oracle_config.kind,

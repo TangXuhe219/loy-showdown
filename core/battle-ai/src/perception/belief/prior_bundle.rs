@@ -57,6 +57,9 @@ pub struct PriorEstimate {
 }
 
 /// 一条组建先验（技能组 + 占比）。
+///
+/// `skills` 顺序 = 技能栏号位顺序（index 0..3 对应槽位；导出器保留源顺序，不排序）；
+/// 运行时按同一号位 pin 已揭示技能，同集合不同号位视为不同组建。
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct BuildPriorSpec {
     #[serde(default)]
@@ -639,13 +642,15 @@ fn blend_builds(
     alpha: f64,
     parent: &[BuildPriorEntry],
 ) -> Vec<BuildPriorEntry> {
+    // 技能组顺序 = 技能栏号位顺序（index = 槽位；运行时按号位 pin 已揭示技能）。
+    // 禁止 sort：同集合不同号位不是同一组建（号位敏感技能取决于槽位），且排序会让
+    // 已揭示号位 pin 与先验组建恒不兼容、整批退化为 marginal。
     let mut by_sig: HashMap<String, BuildPriorEntry> = HashMap::new();
     for b in species {
         if b.skills.is_empty() {
             continue;
         }
-        let mut skills = b.skills.clone();
-        skills.sort();
+        let skills = b.skills.clone();
         let sig = skills.join("\u{1f}");
         by_sig.insert(
             sig,
@@ -653,8 +658,7 @@ fn blend_builds(
         );
     }
     for p in parent {
-        let mut skills = p.skills.clone();
-        skills.sort();
+        let skills = p.skills.clone();
         let sig = skills.join("\u{1f}");
         let entry = by_sig
             .entry(sig)
@@ -833,6 +837,37 @@ mod tests {
         let builds = b.builds_for("迪莫");
         assert_eq!(builds.len(), 1);
         assert!(builds[0].skills.contains(&"X".to_string()));
+    }
+
+    #[test]
+    fn blend_builds_preserves_slot_order() {
+        let species = vec![BuildPriorSpec {
+            skills: vec!["B".into(), "A".into(), "D".into(), "C".into()],
+            share: 0.5,
+        }];
+        // 不同号位顺序不得按集合合并
+        let parent = vec![BuildPriorEntry::new(
+            vec!["A".into(), "B".into(), "D".into(), "C".into()],
+            None,
+            None,
+            0.5,
+        )];
+        let out = blend_builds(&species, 0.5, &parent);
+        assert_eq!(out.len(), 2, "不同号位顺序应保留为两个组建");
+        assert!(out.iter().any(|e| e.skills == vec!["B", "A", "D", "C"]));
+        assert!(out.iter().any(|e| e.skills == vec!["A", "B", "D", "C"]));
+
+        // 同号位顺序才合并概率
+        let parent_same = vec![BuildPriorEntry::new(
+            vec!["B".into(), "A".into(), "D".into(), "C".into()],
+            None,
+            None,
+            0.5,
+        )];
+        let out2 = blend_builds(&species, 0.5, &parent_same);
+        assert_eq!(out2.len(), 1);
+        assert_eq!(out2[0].skills, vec!["B", "A", "D", "C"]);
+        assert!((out2[0].probability - 0.5).abs() < 1e-9);
     }
 
     #[test]
