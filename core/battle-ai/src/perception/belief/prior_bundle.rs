@@ -673,6 +673,8 @@ fn blend_builds(
         b.probability
             .partial_cmp(&a.probability)
             .unwrap_or(std::cmp::Ordering::Equal)
+            // HashMap 迭代序不定；等概率时按技能顺序作全序 tie-break，保证重放/截断确定。
+            .then_with(|| a.skills.cmp(&b.skills))
     });
     out.truncate(MAX_BUILD_SKILLS);
     out
@@ -856,6 +858,16 @@ mod tests {
         assert_eq!(out.len(), 2, "不同号位顺序应保留为两个组建");
         assert!(out.iter().any(|e| e.skills == vec!["B", "A", "D", "C"]));
         assert!(out.iter().any(|e| e.skills == vec!["A", "B", "D", "C"]));
+        for _ in 0..20 {
+            let again = blend_builds(&species, 0.5, &parent);
+            assert_eq!(again.len(), 2);
+            assert_eq!(
+                again[0].skills,
+                vec!["A", "B", "D", "C"],
+                "等概率须按技能顺序确定性 tie-break"
+            );
+            assert_eq!(again[1].skills, vec!["B", "A", "D", "C"]);
+        }
 
         // 同号位顺序才合并概率
         let parent_same = vec![BuildPriorEntry::new(
