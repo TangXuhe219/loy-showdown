@@ -6112,6 +6112,8 @@ mod tests {
             live_level: None,
             cluster_id: None,
             nature: None,
+            nature_pos_attr: None,
+            nature_neg_attr: None,
             seed: None,
             has_ability: false,
             ability_raw: None,
