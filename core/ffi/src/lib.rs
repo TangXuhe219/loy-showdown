@@ -144,6 +144,105 @@ pub fn advisor_belief_config_json() -> String {
     boundary_common::advisor::advisor_belief_host_config_json()
 }
 
+/// ADR-487 审计锚：FFI 构建身份（crate 版本 + 跨语言契约指纹；与 wasm
+/// `advisor_engine_rev()` 同角色）。advice 与 LLM 上下文共用同一值（不再一处
+/// `contract_hash()`、一处版本串）。
+fn advisor_engine_rev() -> String {
+    format!(
+        "loy-showdown-ffi/{}+{}",
+        env!("CARGO_PKG_VERSION"),
+        boundary_common::contract_hash_generated::CONTRACT_HASH
+    )
+}
+
+/// ADR-487 审计锚：种子库静态数据表逻辑内容指纹（FNV-1a64 十六进制）。
+///
+/// 口径：对迁移后的种子库里静态数据表逐行按 SQLite 存储类型序列化（表名 + 值标签 +
+/// 小端/长度前缀），行字节排序后做 FNV-1a64 —— 与文件字节 / WAL / 迁移加列解耦
+/// （同一逻辑数据首次/二次启动稳定：`migrate_i18n_columns` 改文件字节不影响本锚）。
+/// 缺表记 `"<table>:missing"` 占位；行读取失败返回 None（显式空锚，不伪造）。
+/// 与 self-play `db_hash`（整库文件内容哈希）语义不同：仅覆盖静态数据表，不含 `app_meta`。
+static SEED_DB_HASH: Mutex<Option<String>> = Mutex::new(None);
+
+const SEED_DB_ANCHOR_TABLES: &[&str] = &[
+    "pet_forms",
+    "skills",
+    "pet_form_skills",
+    "traits",
+    "type_chart",
+    "resonance_magics",
+    "skill_effects",
+    "trait_effects",
+];
+
+fn seed_db_content_hash(conn: &rusqlite::Connection) -> Option<String> {
+    use rusqlite::types::ValueRef;
+    let mut row_bytes: Vec<Vec<u8>> = Vec::new();
+    for table in SEED_DB_ANCHOR_TABLES {
+        let mut stmt = match conn.prepare(&format!("SELECT * FROM {table}")) {
+            Ok(s) => s,
+            Err(_) => {
+                row_bytes.push(format!("{table}\u{0}missing").into_bytes());
+                continue;
+            }
+        };
+        let col_count = stmt.column_count();
+        let mut rows = match stmt.query([]) {
+            Ok(r) => r,
+            Err(_) => return None,
+        };
+        loop {
+            let row = match rows.next() {
+                Ok(Some(r)) => r,
+                Ok(None) => break,
+                Err(_) => return None,
+            };
+            let mut buf = Vec::new();
+            buf.extend_from_slice(table.as_bytes());
+            buf.push(0);
+            for i in 0..col_count {
+                match row.get_ref(i) {
+                    Ok(ValueRef::Null) => buf.push(0),
+                    Ok(ValueRef::Integer(v)) => {
+                        buf.push(1);
+                        buf.extend_from_slice(&v.to_le_bytes());
+                    }
+                    Ok(ValueRef::Real(v)) => {
+                        buf.push(2);
+                        buf.extend_from_slice(&v.to_le_bytes());
+                    }
+                    Ok(ValueRef::Text(v)) => {
+                        buf.push(3);
+                        buf.extend_from_slice(&(v.len() as u64).to_le_bytes());
+                        buf.extend_from_slice(v);
+                    }
+                    Ok(ValueRef::Blob(v)) => {
+                        buf.push(4);
+                        buf.extend_from_slice(&(v.len() as u64).to_le_bytes());
+                        buf.extend_from_slice(v);
+                    }
+                    Err(_) => return None,
+                }
+            }
+            row_bytes.push(buf);
+        }
+    }
+    row_bytes.sort();
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in row_bytes.iter().flatten() {
+        h ^= u64::from(*byte);
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    Some(format!("{h:016x}"))
+}
+
+fn seed_db_hash() -> Option<String> {
+    SEED_DB_HASH
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+}
+
 /// FFI 侧信念域构建：种子库行 → `belief_domain/v1` 原始输入 → 引擎规则单点补全。
 fn build_belief_domain_from_db(
     version: &str,
@@ -953,6 +1052,12 @@ fn init_database(seed_data_path: String) {
     // i18n 增量迁移（ADR-010）：assets 内旧种子库可能缺 _en 列，
     // 查询 SELECT _en 列会报 no such column → 打开即自愈补列。
     migrate_i18n_columns(&conn);
+    // ADR-487 审计锚：迁移完成后按静态表逻辑内容哈希（跨重启稳定；不随迁移/WAL
+    // 改文件字节漂移）。计算失败 ⇒ None（db_hash 显式留空或回退域版本，不伪造）。
+    let seed_hash = seed_db_content_hash(&conn);
+    *SEED_DB_HASH
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = seed_hash;
     // 首次调用：初始化 OnceLock；后续调用：替换 Option 内的连接。
     // 测试中 init_tmp_db() 会删除并重建数据库文件，
     // 旧连接的文件描述符指向已删除文件，必须替换为指向新文件的连接。
@@ -1610,6 +1715,10 @@ mod battle_session {
         /// 只记携带面原槽位且非本回合变形的施放（`observed_cast_face_index` 守卫）；
         /// 信念快照 `ObservedVisibility.enemy_revealed_skill_slots` 由此构建。
         pub observed_skill_slots: [std::collections::BTreeMap<usize, std::collections::BTreeMap<usize, String>>; 2],
+        /// ADR-474 D1：决策点修订号跟踪器（同纪元内观测序状态修订计数；身份层变化
+        /// 归零）。会话锁独占访问，`RefCell` 供只读入口在 `&SessionState` 上观测推进；
+        /// 新局自动复位。
+        pub decision_revision: std::cell::RefCell<battle_ai::decision_revision::DecisionRevisionTracker>,
         /// 对手行为建模库（P0-6 · AC-02）：对局内每回合 record 玩家真实动作，
         /// AI 搜索时按档位用 MixedOpponentSampler 采样（Standard 0.7 / Elite 0.85）。
         /// Free 档不采样建模（AiConfig.use_opponent_model=false），但 record 仍累积
@@ -1830,6 +1939,9 @@ mod battle_session {
             last_preaction_turn: 0,
             reveals: [[[false; 4]; 9]; 2],
             observed_skill_slots: Default::default(),
+            decision_revision: std::cell::RefCell::new(
+                battle_ai::decision_revision::DecisionRevisionTracker::new(),
+            ),
             // P0-6 对手建模：新对局空库（Kotlin 对局前可先 load_experience 注入历史）
             experience: battle_ai::ExperienceDB::new(),
             // P0-8 军师博弈倾向：新对局重置敌方风格后验（均匀先验 0.2）
@@ -2836,6 +2948,12 @@ return Ok(());
         advice_from_snapshot(out)
     }
 
+    /// ADR-474 D1：在读取边界观测会话决策修订号（同纪元状态变化 +1，身份层变化归零；
+    /// 重复读取幂等）。advice / LLM 上下文共用同一观测口径。
+    pub(crate) fn observe_decision_revision(sess: &SessionState) -> u32 {
+        sess.decision_revision.borrow_mut().observe(&sess.state)
+    }
+
     /// 军师类只读入口的会话快照（克隆完即可放锁；MCTS / rollout 一律不在锁内跑）。
     struct AdvisorSnap {
         state: BattleState,
@@ -2844,6 +2962,8 @@ return Ok(());
         reveals: [[[bool; 4]; 9]; 2],
         /// ADR-487：信念多世界启用时的公开观测可见性（未启用为 None；快照期构建）。
         visibility: Option<battle_ai::perception::belief::ObservedVisibility>,
+        /// ADR-474 D1：读取边界观测到的同纪元修订号（写入 setup / 快照 identity）。
+        revision: u32,
     }
 
     /// 快照结果：`Done` = 已有结论（终局 `None` / 硬闸降级载荷），无需再计算。
@@ -2866,6 +2986,7 @@ return Ok(());
                 return SnapshotOutcome::Done(Some(payload));
             }
         }
+        let revision = observe_decision_revision(sess);
         let belief_cfg = boundary_common::advisor::advisor_belief_host_config();
         let visibility = if belief_cfg.enabled {
             let empty = std::collections::BTreeMap::new();
@@ -2885,6 +3006,7 @@ return Ok(());
             ai_grade: sess.ai_grade.clone(),
             reveals: sess.reveals,
             visibility,
+            revision,
         })
     }
 
@@ -2896,6 +3018,7 @@ return Ok(());
             ai_grade,
             reveals,
             visibility,
+            revision,
         } = match out {
             SnapshotOutcome::Done(v) => return v,
             SnapshotOutcome::Ready(s) => s,
@@ -2943,7 +3066,9 @@ return Ok(());
                 &enemy_model,
                 visibility,
                 &belief_cfg,
-                &crate::contract_hash(),
+                &crate::advisor_engine_rev(),
+                revision,
+                crate::seed_db_hash().as_deref(),
             )
         } else {
             None
@@ -2977,6 +3102,7 @@ return Ok(());
             ai_grade,
             reveals,
             visibility: _,
+            revision: _,
         } = match out {
             SnapshotOutcome::Done(v) => return v,
             SnapshotOutcome::Ready(s) => s,
@@ -3568,6 +3694,9 @@ return Ok(());
         // pending_switch 补位候选快照（V-WIN-008/009 R2 簇根修；重算留痕走
         // state.log，1b 回执 7 键冻结不加新键）。
         let _pending_switch_refresh = sess.state.refresh_pending_switch_alive_indices();
+        // ADR-474 D1：真值注入即状态改写事件——在执行点主动观测修订号，使 revision 由
+        // 改写序列决定（不随读取节奏变化）；读取边界仍保留幂等 observe 兜底其它写入路径。
+        let _decision_revision = observe_decision_revision(sess);
         Some(receipt.to_legacy_json())
     }
 
@@ -5030,13 +5159,16 @@ pub(crate) fn advisor_context_in(
     let cfg = boundary_common::advisor::advisor_belief_host_config();
     let empty = std::collections::BTreeMap::new();
     let opp_slots = sess.observed_skill_slots.get(1).unwrap_or(&empty);
+    let revision = battle_session::observe_decision_revision(sess);
     req.belief_snapshot = Some(boundary_common::advisor::advisor_context_belief_snapshot(
         &sess.state,
         0,
         &sess.enemy_model,
         opp_slots,
         cfg.visibility_policy,
-        concat!("loy-showdown-ffi/", env!("CARGO_PKG_VERSION")),
+        &advisor_engine_rev(),
+        revision,
+        seed_db_hash().as_deref(),
     ));
     let doc = battle_ai::llm_context::build_context(&req);
     serde_json::to_string(&doc).ok()
@@ -21272,6 +21404,24 @@ mod tests {
     fn belief_domain_from_db_builds_and_installs() {
         let _guard = DB_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         init_tmp_db();
+        // ADR-487 审计锚：init_database 必须缓存种子库文件内容哈希（FNV-1a64 hex）。
+        let seed_hash = seed_db_hash().expect("init_tmp_db 后应有种子库哈希");
+        assert_eq!(seed_hash.len(), 16, "seed_db_hash={seed_hash}");
+        assert!(
+            seed_hash.chars().all(|c| c.is_ascii_hexdigit()),
+            "种子库哈希必须十六进制: {seed_hash}"
+        );
+        // 跨重启稳定（M1 回归）：同一已迁移库再次 init_database（迁移幂等/WAL 已存在、
+        // 文件字节与首次不同）必须得到同一逻辑内容锚，不得在二次启动翻转。
+        let dst = std::env::temp_dir()
+            .join("loy_ffi_test")
+            .join("seed_rust_test.db");
+        init_database(dst.to_string_lossy().into_owned());
+        assert_eq!(
+            seed_db_hash().as_deref(),
+            Some(seed_hash.as_str()),
+            "同一库二次启动 db_hash 必须稳定（文件字节/WAL/迁移列不得影响逻辑内容锚）"
+        );
         let generation =
             install_belief_world_domain_from_db("ffi-test-db".to_string()).expect("域构建成功");
         assert!(generation > 0);
@@ -21296,5 +21446,132 @@ mod tests {
             "形态 uid 非空"
         );
         battle_ai::perception::belief::BeliefDomainStore::global().clear();
+    }
+
+    /// ADR-487 审计锚 / DBT-AI-003 ② / DBT-AI-004 ④（FFI 端到端）：
+    /// ① LLM 上下文信念快照 identity 携带 revision + engine_rev/rules_hash/db_hash；
+    /// ② 同纪元 hp 真值改写 ⇒ revision+1（提示词渲染同值）；
+    /// ③ advice 的 belief 进度块透出同源 decision_revision + anchors。
+    #[test]
+    fn advisor_context_and_advice_expose_revision_and_anchors() {
+        // 串行 DB 锁：固定 `SEED_DB_HASH`（并行 DB 测试会重新 init_database 改写它）。
+        let _db_guard = DB_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _serial = SESSION_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        struct Guard;
+        impl Drop for Guard {
+            fn drop(&mut self) {
+                let _ = set_advisor_belief_config(r#"{"enabled":false}"#.to_string());
+                battle_ai::perception::belief::BeliefDomainStore::global().clear();
+                let _ = battle_session::end();
+            }
+        }
+        let _ = battle_session::end();
+        let _ = set_advisor_belief_config(r#"{"enabled":false}"#.to_string());
+        battle_ai::perception::belief::BeliefDomainStore::global().clear();
+        let _guard = Guard;
+        let skill = |name: &str, power: i32, category: &str, energy_cost: i32| {
+            serde_json::json!({
+                "id": name, "name": name, "power": power, "type": "normal",
+                "category": category, "priority": 0, "energy_cost": energy_cost,
+                "max_hits": null, "has_additional_effects": false, "transmission": 0,
+                "has_burst": false, "counter_type": "none", "is_combo": false,
+                "is_interrupt": false, "is_charge_skill": false, "is_swift": false,
+                "is_common": false, "qiao_bian_scope": null, "self_cooldown": 0
+            })
+        };
+        let domain_json = serde_json::json!({
+            "schema": "belief_domain/v1",
+            "version": "ffi-anchor-test-v1",
+            "forms": [
+                {"form_uid":"uid-dimo-ffi","species":"迪莫A","base_stats":[60,60,60,60,60,60],"types":["light"],"trait_name":null,"learnable_skills":["光之冲击","聚能"]},
+                {"form_uid":"uid-shuiling-ffi","species":"水灵C","base_stats":[60,60,60,60,60,60],"types":["water"],"trait_name":null,"learnable_skills":["水炮"]}
+            ],
+            "skills": [
+                skill("光之冲击", 90, "magical", 5),
+                skill("聚能", 0, "status", 0),
+                skill("水炮", 110, "magical", 7)
+            ]
+        })
+        .to_string();
+        assert!(install_belief_world_domain(domain_json).is_some(), "域安装成功");
+        assert!(
+            set_advisor_belief_config(r#"{"enabled":true,"k":3}"#.to_string()).is_some(),
+            "配置成功"
+        );
+        let snap = r#"{
+            "my": {"pets": [{
+                "name": "迪莫A", "form_uid": "uid-dimo-ffi", "types": ["light"], "hp": 150,
+                "skills": [
+                    {"name": "光之冲击", "power": 90, "type": "light", "category": "magical", "energy_cost": 5},
+                    {"name": "聚能", "power": 0, "type": "normal", "category": "status", "energy_cost": 0}
+                ]
+            }]},
+            "enemy": {"pets": [{
+                "name": "水灵C", "form_uid": "uid-shuiling-ffi", "types": ["water"], "hp": 160,
+                "skills": [{"name": "水炮", "power": 110, "type": "water", "category": "magical", "energy_cost": 7}]
+            }]}
+        }"#;
+        battle_start(snap.to_string(), "Free".to_string()).expect("开局成功");
+
+        let input = r#"{"enemy_config_source":"seed_default","mode":"explain"}"#;
+        let context = || -> serde_json::Value {
+            serde_json::from_str(&advisor_context(input.to_string()).expect("上下文可组装"))
+                .expect("上下文 JSON")
+        };
+        let rules_hash = battle_core::rules_hash::rules_hash();
+        let engine_rev = advisor_engine_rev();
+        // 并行/前序测试可能已 init_database ⇒ 宿主种子库哈希优先于域版本回退（钉死口径）。
+        let expected_db_hash =
+            crate::seed_db_hash().unwrap_or_else(|| "ffi-anchor-test-v1".to_string());
+        let doc0 = context();
+        let id0 = &doc0["blocks"]["belief"]["identity"];
+        assert_eq!(id0["revision"], 0, "初始纪元修订 0: {id0}");
+        assert_eq!(id0["engine_rev"], engine_rev);
+        assert_eq!(id0["rules_hash"], rules_hash);
+        assert_eq!(id0["db_hash"], expected_db_hash.as_str());
+        assert_eq!(
+            doc0["blocks"]["belief"]["degradations"]
+                .as_array()
+                .map(|a| a.iter().any(|d| d.as_str().unwrap_or("").starts_with("anchors:"))),
+            Some(false),
+            "锚齐全不得报 anchors 缺失: {}",
+            doc0["blocks"]["belief"]["degradations"]
+        );
+
+        // 同纪元 hp 真值改写（slot 1 行 hp 120；turn/active 不变）⇒ revision 1。
+        assert!(
+            battle_apply_protocol_live(
+                r#"{"myIndex":0,"sides":{"my":[{"slot":1,"hp":120}]}}"#.to_string()
+            )
+            .is_some(),
+            "协议注入成功"
+        );
+        let doc1 = context();
+        let id1 = &doc1["blocks"]["belief"]["identity"];
+        assert_eq!(id1["revision"], 1, "同纪元 hp 改写 = 修订 1: {id1}");
+        assert_eq!(id1["rules_hash"], rules_hash);
+        assert_eq!(id1["db_hash"], expected_db_hash.as_str());
+        assert!(
+            doc1["user_prompt"]
+                .as_str()
+                .unwrap_or("")
+                .contains("revision=1"),
+            "提示词应渲染 revision=1"
+        );
+
+        // advice（同步分析）的 belief 进度块透出同源 revision + anchors。
+        let advice_json = session_advice().expect("会话中应能生成军师建议");
+        let advice: serde_json::Value =
+            serde_json::from_str(&advice_json).expect("建议 JSON");
+        let belief = &advice["belief"];
+        assert!(
+            belief.is_object(),
+            "belief 配置开启时 advice 应透出 belief 块: {advice}"
+        );
+        assert_eq!(belief["decision_revision"], 1, "advice belief 块透出修订号");
+        assert_eq!(belief["anchors"]["engine_rev"], engine_rev);
+        assert_eq!(belief["anchors"]["rules_hash"], rules_hash);
+        assert_eq!(belief["anchors"]["db_hash"], expected_db_hash.as_str());
+        let _ = battle_end();
     }
 }

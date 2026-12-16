@@ -35,12 +35,21 @@ use battle_core::models::battle_state::BattleState;
 use serde::{Deserialize, Serialize};
 
 use crate::enemy_model::EnemyModel;
+use crate::perception::belief::snapshot::VersionAnchors;
 use crate::perception::belief::ObservedVisibility;
 
 /// 主窗导出 / Worker 导入的决策点搜索快照（全部字段纯数据，可无损往返）。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AdvisorSessionSnapshot {
     pub state: BattleState,
+    /// ADR-474 D1 决策点修订号（主窗会话在导出时观测；Worker 直接据此派生公开决策
+    /// 种子与 `belief_snapshot.identity.revision`，不自行重算历史）。
+    #[serde(default)]
+    pub decision_revision: u32,
+    /// ADR-487 审计版本锚（与主会话同一份；Worker 直接沿用，避免两侧安装时序差
+    /// 导致锚漂移或空串锚）。
+    #[serde(default)]
+    pub anchors: VersionAnchors,
     pub enemy_model: EnemyModel,
     /// 军师机体档。P2-2 删时间项后会换成机体配置；先保持与作业表 (`AdvisorJob`) 一致。
     pub ai_grade: String,
@@ -273,6 +282,14 @@ mod tests {
         belief_visibility.enemy_active_basics_visible = true;
         AdvisorSessionSnapshot {
             state,
+            decision_revision: 7,
+            anchors: VersionAnchors {
+                engine_rev: "snap-test-engine".into(),
+                rules_hash: "snap-test-rules".into(),
+                db_hash: "snap-test-db".into(),
+                prior_version: Some("prior@v1".into()),
+                calibration_version: None,
+            },
             enemy_model,
             ai_grade: "Standard".to_string(),
             reveals,
@@ -341,6 +358,14 @@ mod tests {
         );
         assert_eq!(back.reveals[1][2][3], true, "曝光快照无损");
         assert_eq!(back.ai_grade, "Standard");
+        assert_eq!(
+            back.decision_revision, s.decision_revision,
+            "ADR-474 D1 决策修订号无损"
+        );
+        assert_eq!(
+            back.anchors, s.anchors,
+            "ADR-487 审计版本锚无损（rules_hash/db_hash/engine_rev/prior_version）"
+        );
         assert_eq!(
             back.belief_visibility, s.belief_visibility,
             "ADR-487 公开观测可见性无损（Worker 信念多世界输入）"

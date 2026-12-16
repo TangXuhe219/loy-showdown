@@ -967,6 +967,18 @@ pub fn build_belief_snapshot(input: &BeliefSnapshotInput<'_>) -> BeliefSnapshot 
     degradations.push("effective_worlds:not_computed_in_batch_a".to_string());
     unknown_dimensions.insert("uncertainty.effective_worlds".to_string());
 
+    // ADR-487 / DBT-AI-003 ②：版本锚缺失必须显式降级（不静默留空串；与协议观测适配器
+    // `observed.rs` 同一码表，产品快照缺锚时在 degradations 里可审计）。
+    if input.anchors.engine_rev.trim().is_empty() {
+        degradations.push("anchors:engine_rev_missing".to_string());
+    }
+    if input.anchors.rules_hash.trim().is_empty() {
+        degradations.push("anchors:rules_hash_missing".to_string());
+    }
+    if input.anchors.db_hash.trim().is_empty() {
+        degradations.push("anchors:db_hash_missing".to_string());
+    }
+
     let mut unknown_dimensions: Vec<String> = unknown_dimensions.into_iter().collect();
     unknown_dimensions.sort();
     let known_dimensions: Vec<String> = known_dimensions.into_iter().collect();
@@ -1289,6 +1301,56 @@ mod tests {
             .any(|d| d == "opponent_slot_0:base_stats_missing"));
         // 面板点值 180 不得被当成已知静态属性输出
         assert!(!snap.canonical_json().contains("\"interval_from_base\""));
+    }
+
+    #[test]
+    fn missing_version_anchors_are_explicit_degradations() {
+        let state = mk_state();
+        let vis = ObservedVisibility::default();
+        let empty = VersionAnchors::default();
+        let snap = build_belief_snapshot(&BeliefSnapshotInput {
+            state: &state,
+            side: 0,
+            decision_kind: DecisionKind::ActionSelection,
+            revision: 0,
+            anchors: &empty,
+            visibility: &vis,
+            enemy_model: None,
+            team_belief: None,
+            intent: None,
+        });
+        for code in [
+            "anchors:engine_rev_missing",
+            "anchors:rules_hash_missing",
+            "anchors:db_hash_missing",
+        ] {
+            assert!(
+                snap.degradations.iter().any(|d| d == code),
+                "缺锚必须显式降级: {code} / {:?}",
+                snap.degradations
+            );
+        }
+        // 锚齐全时不得出现缺失降级（产品路径锚非空）。
+        let anchors = anchors();
+        let snap_ok = build_belief_snapshot(&BeliefSnapshotInput {
+            state: &state,
+            side: 0,
+            decision_kind: DecisionKind::ActionSelection,
+            revision: 0,
+            anchors: &anchors,
+            visibility: &vis,
+            enemy_model: None,
+            team_belief: None,
+            intent: None,
+        });
+        assert!(
+            snap_ok
+                .degradations
+                .iter()
+                .all(|d| !d.starts_with("anchors:")),
+            "锚齐全不得报 anchors 缺失: {:?}",
+            snap_ok.degradations
+        );
     }
 
     #[test]

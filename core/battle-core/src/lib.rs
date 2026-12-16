@@ -75,6 +75,9 @@ pub mod game_formula;
 // ── 引擎规则导出（总纲 §12 方案 E-2 · CORR-BATTLE-005：效果词汇表 + 流程事实，静态权威素材） ──
 pub mod rule_export;
 
+// ── 引擎规则源码指纹（ADR-487 审计锚 · DBT-AI-003 ②：构建期嵌入，跨端统一） ──
+pub mod rules_hash;
+
 // ── 引擎↔协议回合失同步对账与分级自愈决策（**ADR-306 W2 唯一实现**；纯决策，执行平台化） ──
 pub mod desync_guard;
 

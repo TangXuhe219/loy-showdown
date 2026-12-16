@@ -1149,6 +1149,10 @@ pub(crate) mod battle_session {
         /// 信念快照的 `ObservedVisibility.enemy_revealed_skill_slots` 由此构建。
         /// 随会话创建而空（新局自动复位）。
         pub observed_skill_slots: [std::collections::BTreeMap<usize, std::collections::BTreeMap<usize, String>>; 2],
+        /// ADR-474 D1：决策点修订号跟踪器（同纪元内观测序状态修订计数；身份层变化
+        /// 归零）。会话锁已保证独占访问，`RefCell` 仅供只读入口（advice / 快照导出 /
+        /// LLM 上下文）在 `&SessionState` 上观测推进；新局自动复位。
+        pub decision_revision: std::cell::RefCell<battle_ai::decision_revision::DecisionRevisionTracker>,
         /// 敌方博弈模型（M4 对手建模）：记录敌方（side 1）每回合实际指令动作，
         /// 维护 5 战术风格贝叶斯后验，供军师「博弈倾向」模块查询（对齐 Flutter
         /// `battle_advisor.dart` MctsBattleAdvisor._stylePosterior）。
@@ -1255,6 +1259,36 @@ pub(crate) mod battle_session {
         boundary_common::advisor::advisor_belief_host_config()
     }
 
+    /// ADR-474 D1：在读取边界观测会话决策修订号（同纪元状态变化 +1，身份层变化归零；
+    /// 重复读取幂等）。advice / 会话快照导出 / LLM 上下文共用同一观测口径。
+    pub(crate) fn observe_decision_revision(sess: &SessionState) -> u32 {
+        sess.decision_revision.borrow_mut().observe(&sess.state)
+    }
+
+    /// ADR-487 审计锚：wasm 构建身份（构建期 canary 形如 `loy-<commit7>-<UTC>`；
+    /// dev / 空 canary 构建回落 `dev+contract:<contract_hash>`，至少区分跨语言契约面）。
+    pub(crate) fn advisor_engine_rev() -> String {
+        let canary = crate::build_canary();
+        if canary == "dev" || canary.trim().is_empty() {
+            format!("dev+contract:{}", crate::contract_hash())
+        } else {
+            canary
+        }
+    }
+
+    /// ADR-487：导出决策点快照时冻结的版本锚（与 `advisor_belief_setup` 同源；
+    /// prior_version 仅在宿主配置启用且消费先验包时给出——不消费不给，避免锚与
+    /// 实际消费口径不一致）。
+    fn advisor_snapshot_anchors() -> battle_ai::perception::belief::VersionAnchors {
+        let cfg = advisor_belief_config();
+        let prior_version = if cfg.enabled && cfg.use_prior {
+            boundary_common::advisor::advisor_prior_version()
+        } else {
+            None
+        };
+        boundary_common::advisor::advisor_version_anchors(&advisor_engine_rev(), None, prior_version)
+    }
+
     /// ADR-487：由会话公开观测账构建决策点可见性（仅公开事实；不含隐藏真值）。
     fn belief_visibility_from_session(sess: &SessionState, side: usize) -> ObservedVisibility {
         let cfg = advisor_belief_config();
@@ -1282,6 +1316,7 @@ pub(crate) mod battle_session {
         side: usize,
         enemy_model: &battle_ai::EnemyModel,
         visibility: ObservedVisibility,
+        revision: u32,
     ) -> Option<battle_ai::AdvisorBeliefSetup> {
         let cfg = advisor_belief_config();
         boundary_common::advisor::advisor_belief_setup(
@@ -1290,7 +1325,9 @@ pub(crate) mod battle_session {
             enemy_model,
             visibility,
             &cfg,
-            &crate::build_canary(),
+            &advisor_engine_rev(),
+            revision,
+            None,
         )
     }
 
@@ -1660,6 +1697,9 @@ pub(crate) mod battle_session {
             last_actions: None,
             reveals: [[[false; 4]; 9]; 2],
             observed_skill_slots: Default::default(),
+            decision_revision: std::cell::RefCell::new(
+                battle_ai::decision_revision::DecisionRevisionTracker::new(),
+            ),
             enemy_model: EnemyModel::new(),
             // 新对局空库（Web 侧可在对局前 load_experience_records 注入历史）
             experience: battle_ai::ExperienceDB::new(),
@@ -1746,11 +1786,12 @@ pub(crate) mod battle_session {
 
         /// 军师五区块建议（句柄版；锁只在取快照期间持有，MCTS 不在锁内跑）。
         pub fn advice(&self) -> Option<String> {
-            let out = {
+            let (out, revision) = {
                 let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-                advice_snapshot_in(&guard)
+                let revision = observe_decision_revision(&guard);
+                (advice_snapshot_in(&guard), revision)
             };
-            advice_from_snapshot(out)
+            advice_from_snapshot(out, revision)
         }
 
         /// 阵亡/脱离补位候选（句柄版）。
@@ -3140,8 +3181,9 @@ pub(crate) mod battle_session {
         )
     }
 
-    /// 由快照计算军师建议（不碰会话、不持锁）。
-    fn advice_from_snapshot(out: AdviceSnapshot) -> Option<String> {
+    /// 由快照计算军师建议（不碰会话、不持锁）。`revision` = 读取边界观测的 ADR-474 D1
+    /// 修订号（随读取路径一起捕获，避免锁外重算历史）。
+    fn advice_from_snapshot(out: AdviceSnapshot, revision: u32) -> Option<String> {
         let (state, enemy_model, ai_grade, reveals, visibility) = match out {
             AdviceSnapshot::Done(v) => return v,
             AdviceSnapshot::Ready(state, enemy_model, ai_grade, reveals, visibility) => {
@@ -3149,7 +3191,7 @@ pub(crate) mod battle_session {
             }
         };
         let visibility = visibility.unwrap_or_else(|| belief_visibility_from_state(&state, 0));
-        let belief = advisor_belief_setup(&state, 0, &enemy_model, visibility);
+        let belief = advisor_belief_setup(&state, 0, &enemy_model, visibility, revision);
         let out = advisor_for(&enemy_model, &ai_grade, reveals)
             .analyze_with_belief(&state, belief.as_ref());
         serde_json::to_string(&out).ok()
@@ -3248,17 +3290,20 @@ pub(crate) mod battle_session {
     ///
     /// 返回 `(job_id, 停发载荷)`：`job_id > 0` = 成功；`job_id = 0` 时第二项为硬闸停发
     /// 载荷（技能面未校准）或 None（无活动会话 / 已终局）。种子由 Rust 从决策点指纹派生
-    /// （[`battle_ai::decision_seed`]），宿主不传——同一决策点在任何宿主、任何切分下都是
-    /// 同一条随机流，可逐值对账（L1-018）。
+    /// （[`battle_ai::decision_seed`]），宿主不传；信念模式开启时采样种子另混入公开观测
+    /// 与 ADR-474 D1 观测序修订号（`public_job_decision_seed`）：协议真值注入点在执行处
+    /// 主动观测（同注入序列各宿主可复现）；若宿主合并注入粒度不同或走引擎 step 类改写，
+    /// 修订号按读取边界合并观测，可能不同（详见 `decision_revision` 模块注释）。
     pub fn advisor_job_start() -> (u32, Option<String>) {
-        let out = {
+        let (out, revision) = {
             let Ok(guard) = session().lock() else {
                 return (0, None);
             };
             let Some(sess) = guard.as_ref() else {
                 return (0, None);
             };
-            advice_snapshot_in(sess)
+            let revision = observe_decision_revision(sess);
+            (advice_snapshot_in(sess), revision)
         };
         match out {
             AdviceSnapshot::Done(payload) => {
@@ -3271,7 +3316,7 @@ pub(crate) mod battle_session {
                 let seed = battle_ai::decision_seed(&state);
                 let visibility =
                     visibility.unwrap_or_else(|| belief_visibility_from_state(&state, 0));
-                let belief = advisor_belief_setup(&state, 0, &enemy_model, visibility);
+                let belief = advisor_belief_setup(&state, 0, &enemy_model, visibility, revision);
                 let job = advisor_for(&enemy_model, &ai_grade, reveals)
                     .open_search_job_with_belief(&state, seed, belief.as_ref());
                 store_job(state, enemy_model, ai_grade, reveals, job)
@@ -3288,10 +3333,14 @@ pub(crate) mod battle_session {
         let Some(sess) = guard.as_ref() else {
             return None;
         };
+        let revision = observe_decision_revision(sess);
+        let anchors = advisor_snapshot_anchors();
         match advice_snapshot_in(sess) {
             AdviceSnapshot::Ready(state, enemy_model, ai_grade, reveals, belief_visibility) => {
                 battle_ai::encode_snapshot(&battle_ai::AdvisorSessionSnapshot {
                     state,
+                    decision_revision: revision,
+                    anchors,
                     enemy_model,
                     ai_grade,
                     reveals,
@@ -3311,7 +3360,16 @@ pub(crate) mod battle_session {
         let visibility = snap
             .belief_visibility
             .unwrap_or_else(|| belief_visibility_from_state(&snap.state, 0));
-        let belief = advisor_belief_setup(&snap.state, 0, &snap.enemy_model, visibility);
+        let cfg = advisor_belief_config();
+        let belief = boundary_common::advisor::advisor_belief_setup_with_anchors(
+            &snap.state,
+            0,
+            &snap.enemy_model,
+            visibility,
+            &cfg,
+            snap.decision_revision,
+            snap.anchors.clone(),
+        );
         let job = advisor_for(&snap.enemy_model, &snap.ai_grade, snap.reveals)
             .open_search_job_with_belief(&snap.state, seed, belief.as_ref());
         Some(store_job(
@@ -6460,6 +6518,9 @@ fn apply_protocol_truth_in(sess: &mut battle_session::SessionState, v: &serde_js
     // 不刷新则补位推荐/军师合法动作会指向死槽（V-WIN-008/009 R2 簇根修）。
     // 重算留痕走 state.log；回执键冻结（ADR-329 1b）不加新键。
     let _pending_switch_refresh = sess.state.refresh_pending_switch_alive_indices();
+    // ADR-474 D1：真值注入即状态改写事件——在执行点主动观测修订号，使 revision 由
+    // 改写序列决定（不随读取节奏变化）；读取边界仍保留幂等 observe 兜底其它写入路径。
+    let _decision_revision = battle_session::observe_decision_revision(sess);
     let unmapped_ids_json = serde_json::Value::Array(effects_unmapped_ids.clone()).to_string();
     format!(
         "{{\"applied\":{applied},\"renamed\":{renamed},\"renameMisses\":{rename_misses},\"effectsApplied\":{effects_applied},\"effectsUnmapped\":{effects_unmapped},\"effectsUnmappedIds\":{unmapped_ids_json},\"livesCorrected\":{lives_corrected},\"marksApplied\":{marks_applied},\"vampirismApplied\":{vampirism_applied},\"slotNameMismatch\":{slot_name_mismatch},\"unfrozen\":{winner_cleared},\"entityRowHits\":{entity_row_hits},\"entityRowBackfills\":{entity_row_backfills},\"entityActiveHits\":{entity_active_hits},\"entityConflicts\":{entity_conflicts},\"levelTruthSet\":{level_truth_set}}}"
@@ -7313,13 +7374,16 @@ fn advisor_context_in(
     let cfg = boundary_common::advisor::advisor_belief_host_config();
     let empty = std::collections::BTreeMap::new();
     let opp_slots = sess.observed_skill_slots.get(1).unwrap_or(&empty);
+    let revision = battle_session::observe_decision_revision(sess);
     req.belief_snapshot = Some(boundary_common::advisor::advisor_context_belief_snapshot(
         &sess.state,
         0,
         &sess.enemy_model,
         opp_slots,
         cfg.visibility_policy,
-        &crate::build_canary(),
+        &battle_session::advisor_engine_rev(),
+        revision,
+        None,
     ));
     let doc = battle_ai::llm_context::build_context(&req);
     to_js(&doc)
@@ -9657,6 +9721,142 @@ mod tests {
                 "已揭示技能槽按号位出现在快照可见性"
             );
         }
+    }
+
+    /// ADR-487 审计锚 / DBT-AI-003 ② / DBT-AI-004 ④（wasm 端到端）：
+    /// ① 会话快照始终携带 decision_revision + anchors（rules_hash 编译期指纹 / db_hash
+    ///    取已安装域版本 / engine_rev 构建身份）；
+    /// ② 同纪元 hp 真值改写 ⇒ 下次读取边界 revision+1，并改变公开决策种子与快照哈希；
+    /// ③ 身份层变化（换出战位）⇒ 纪元切换、revision 归零；
+    /// ④ 快照通道开出的作业与会话内作业逐字段一致（同锚 / 同修订号）。
+    #[test]
+    fn decision_revision_and_audit_anchors_flow_through_snapshot_and_progress() {
+        struct Guard;
+        impl Drop for Guard {
+            fn drop(&mut self) {
+                let _ = crate::set_advisor_belief_config(r#"{"enabled":false}"#);
+                battle_ai::perception::belief::BeliefDomainStore::global().clear();
+                let _ = battle_session::end();
+            }
+        }
+        let _session_guard = test_session_lock();
+        let _ = battle_session::end();
+        let _ = crate::set_advisor_belief_config(r#"{"enabled":false}"#);
+        battle_ai::perception::belief::BeliefDomainStore::global().clear();
+        let _guard = Guard;
+        let skill = |name: &str, power: i32, category: &str, energy_cost: i32| {
+            serde_json::json!({
+                "id": name, "name": name, "power": power, "type": "normal",
+                "category": category, "priority": 0, "energy_cost": energy_cost,
+                "max_hits": null, "has_additional_effects": false, "transmission": 0,
+                "has_burst": false, "counter_type": "none", "is_combo": false,
+                "is_interrupt": false, "is_charge_skill": false, "is_swift": false,
+                "is_common": false, "qiao_bian_scope": null, "self_cooldown": 0
+            })
+        };
+        let domain_json = serde_json::json!({
+            "schema": "belief_domain/v1",
+            "version": "wasm-anchor-test-v1",
+            "forms": [
+                {"form_uid":"uid-dimo-anchor","species":"迪莫A","base_stats":[60,60,60,60,60,60],"types":["light"],"trait_name":null,"learnable_skills":["光之冲击","聚能"]},
+                {"form_uid":"uid-second-anchor","species":"二号","base_stats":[60,60,60,60,60,60],"types":["normal"],"trait_name":null,"learnable_skills":["撞击"]},
+                {"form_uid":"uid-shuiling-anchor","species":"水灵C","base_stats":[60,60,60,60,60,60],"types":["water"],"trait_name":null,"learnable_skills":["水幕"]}
+            ],
+            "skills": [
+                skill("光之冲击", 90, "magical", 5),
+                skill("聚能", 0, "status", 0),
+                skill("撞击", 40, "physical", 1),
+                skill("水幕", 0, "status", 2)
+            ]
+        })
+        .to_string();
+        assert!(crate::install_belief_world_domain(&domain_json).expect("域安装成功") > 0);
+        assert!(
+            crate::set_advisor_belief_config(r#"{"enabled":true,"k":3}"#).expect("配置成功") > 0
+        );
+        let json = r#"{
+            "my": {"pets": [
+                {"name": "迪莫A", "form_uid": "uid-dimo-anchor", "types": ["light"], "hp": 150,
+                 "skills": [
+                     {"name": "光之冲击", "power": 90, "type": "light", "category": "magical", "energy_cost": 5},
+                     {"name": "聚能", "power": 0, "type": "normal", "category": "status", "energy_cost": 0}
+                 ]},
+                {"name": "二号", "form_uid": "uid-second-anchor", "types": ["normal"], "hp": 140,
+                 "skills": [
+                     {"name": "撞击", "power": 40, "type": "normal", "category": "physical", "energy_cost": 1}
+                 ]}
+            ]},
+            "enemy": {"pets": [{
+                "name": "水灵C", "form_uid": "uid-shuiling-anchor", "types": ["water"], "hp": 160,
+                "skills": [{"name": "水幕", "power": 0, "type": "water", "category": "status", "energy_cost": 2}]
+            }]}
+        }"#;
+        battle_session::start(json, "Standard", None).expect("开局成功");
+
+        let rules_hash = battle_core::rules_hash::rules_hash();
+        let engine_rev = battle_session::advisor_engine_rev();
+        assert!(!engine_rev.is_empty(), "构建身份锚不得为空");
+
+        // ① 初始：rev 0 + 三锚齐全。
+        let bytes0 = battle_session::advisor_session_snapshot_export().expect("导出初始快照");
+        let snap0 = battle_ai::decode_snapshot(&bytes0).expect("快照可解码");
+        assert_eq!(snap0.decision_revision, 0);
+        assert_eq!(snap0.anchors.rules_hash, rules_hash);
+        assert_eq!(snap0.anchors.db_hash, "wasm-anchor-test-v1");
+        assert_eq!(snap0.anchors.engine_rev, engine_rev);
+        let started0: serde_json::Value = serde_json::from_str(&crate::advisor_job_start()).unwrap();
+        let job0 = u32::try_from(started0["job_id"].as_u64().unwrap_or(0)).unwrap();
+        let p0: serde_json::Value = serde_json::from_str(
+            &battle_session::advisor_job_step(job0, 1).expect("job0 step"),
+        )
+        .unwrap();
+        assert_eq!(p0["belief"]["decision_revision"], 0);
+        assert_eq!(p0["belief"]["anchors"]["rules_hash"], rules_hash);
+        assert_eq!(p0["belief"]["anchors"]["db_hash"], "wasm-anchor-test-v1");
+        assert_eq!(p0["belief"]["anchors"]["engine_rev"], engine_rev);
+
+        // ② 同纪元 hp 真值改写（turn / active 不变）⇒ 修订号 +1，种子与快照哈希改变。
+        crate::battle_apply_protocol_truth(
+            r#"{"myIndex":0,"turn":1,"sides":{"my":[{"name":"迪莫A","hp":120,"hpMax":150,"energy":10,"fainted":false},{"name":"二号","hp":140,"hpMax":140,"energy":10,"fainted":false}],"enemy":[{"name":"水灵C","hp":160,"hpMax":160,"energy":10,"fainted":false}]},"activeSlots":{"my":0,"enemy":0},"slotMaps":{"my":[0,1],"enemy":[0]}}"#,
+        )
+        .expect("协议注入成功");
+        let bytes1 = battle_session::advisor_session_snapshot_export().expect("导出修订快照");
+        let snap1 = battle_ai::decode_snapshot(&bytes1).expect("快照可解码");
+        assert_eq!(snap1.decision_revision, 1, "同纪元 hp 改写 = 修订 1");
+        assert_eq!(snap1.anchors, snap0.anchors);
+        let started1: serde_json::Value = serde_json::from_str(&crate::advisor_job_start()).unwrap();
+        let job1 = u32::try_from(started1["job_id"].as_u64().unwrap_or(0)).unwrap();
+        let p1: serde_json::Value = serde_json::from_str(
+            &battle_session::advisor_job_step(job1, 1).expect("job1 step"),
+        )
+        .unwrap();
+        assert_eq!(p1["belief"]["decision_revision"], 1);
+        assert_ne!(
+            p1["belief"]["snapshot_hash"], p0["belief"]["snapshot_hash"],
+            "revision 变化必须改变 belief 快照哈希"
+        );
+        assert_ne!(
+            p1["belief"]["public_decision_seed"], p0["belief"]["public_decision_seed"],
+            "revision 必须参与公开决策种子派生"
+        );
+        // ④ 快照通道沿用主窗冻结的 revision / anchors，与会话内作业同轨迹。
+        let from_snap = battle_session::advisor_job_start_from_snapshot(&bytes1).expect("快照开作业");
+        let snap_progress: serde_json::Value = serde_json::from_str(
+            &battle_session::advisor_job_step(from_snap.0, 1).expect("snap job step"),
+        )
+        .unwrap();
+        assert_eq!(snap_progress, p1, "快照通道沿用主窗 revision/anchors，同轨迹");
+
+        // ③ 身份层变化（换出战位）⇒ 新纪元，revision 归零。
+        crate::battle_apply_protocol_truth(
+            r#"{"myIndex":0,"turn":1,"sides":{"my":[{"name":"迪莫A","hp":120,"hpMax":150,"energy":10,"fainted":false},{"name":"二号","hp":140,"hpMax":140,"energy":10,"fainted":false}],"enemy":[{"name":"水灵C","hp":160,"hpMax":160,"energy":10,"fainted":false}]},"activeSlots":{"my":1,"enemy":0},"slotMaps":{"my":[0,1],"enemy":[0]}}"#,
+        )
+        .expect("协议注入（换出战）成功");
+        let bytes2 = battle_session::advisor_session_snapshot_export().expect("导出新纪元快照");
+        let snap2 = battle_ai::decode_snapshot(&bytes2).expect("快照可解码");
+        assert_eq!(snap2.decision_revision, 0, "身份层变化 ⇒ 新纪元修订号归零");
+        assert_eq!(snap2.anchors, snap0.anchors);
+        let _ = battle_session::end();
     }
 
     /// 复核 #82 [high] 回归：**停发判据先于作业缓存**。作业快照是开作业时刻的旧状态，

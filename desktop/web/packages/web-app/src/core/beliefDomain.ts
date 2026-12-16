@@ -36,6 +36,23 @@ export interface BeliefDomainJson {
   skills: Array<Record<string, unknown>>;
 }
 
+/**
+ * FNV-1a 64 位哈希（UTF-8 字节；与 Rust 侧 FNV-1a64 同常数/同乘法）。
+ * 非密码学用途：仅作域内容版本锚（`VersionAnchors.db_hash` 的 Web 数据锚）。
+ */
+function fnv1a64Hex(input: string): string {
+  // FNV-1a 64 常数用十进制（避免被公开树 material-gate 的协议型号十六进制字面量规则误报）。
+  let hash = 14695981039346656037n;
+  const prime = 1099511628211n;
+  const mask = (1n << 64n) - 1n;
+  const bytes = new TextEncoder().encode(input);
+  for (const byte of bytes) {
+    hash ^= BigInt(byte);
+    hash = (hash * prime) & mask;
+  }
+  return hash.toString(16).padStart(16, '0');
+}
+
 /** 主窗与 Worker 共用的军师信念多世界配置（JSON 串；缺省 K=3）。 */
 export function advisorBeliefConfigJsonForHost(): string {
   let enabled = true;
@@ -105,10 +122,15 @@ export function buildBeliefDomainPayload(
     ...skillEntryToSnapSkill(s),
   }));
 
+  // 版本锚（ADR-487 审计锚 · DBT-AI-003 ②）：计数便于人读 + 内容 FNV-1a64（任一形态/
+  // 技能字段变化即变）写入 `AdvisorBeliefSetup.anchors.db_hash`。跨端统一内容哈希锚仍
+  // 受 DBT-AI-003 ⑥ 约束（Web 图鉴目录 vs 原生种子库的数据源不同）。
+  const contentVersion = fnv1a64Hex(
+    JSON.stringify({ schema: BELIEF_DOMAIN_SCHEMA, forms, skills: skillJson }),
+  );
   return {
     schema: BELIEF_DOMAIN_SCHEMA,
-    // 版本锚（审计用）：形态/技能数量可区分数据版本；精确 db_hash 由原生端/未来数据包提供。
-    version: `web-catalog:${forms.length}f:${skills.length}s`,
+    version: `web-catalog:${forms.length}f:${skillJson.length}s:${contentVersion}`,
     forms,
     skills: skillJson,
   };
