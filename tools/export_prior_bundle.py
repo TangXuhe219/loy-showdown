@@ -18,6 +18,9 @@
 - 技能携带率按「观测到完整携带面」的记录统计；残缺观测请勿写入 records。
 - 顶层技能表按 TOP_SKILLS 截断 → 运行时把「粗层缺失」视为未知而非 0
   （见 core/battle-ai/src/perception/belief/prior_bundle.rs）。
+- 组建 `skills` 保留观测给出的技能栏号位顺序（index = 槽位），禁止按名称排序：
+  运行时 belief 世界采样会按同一号位 pin 已揭示技能；顺序被重排会让所有 pin 不兼容。
+  源数据若只有无序集合，应由上游显式归一（L1-019），不在导出器里偷偷排序。
 
 用法：
     python tools/export_prior_bundle.py --sqlite .dev_data/loy_showdown.sqlite \
@@ -112,7 +115,8 @@ class Agg:
         for skill in obs.skills:
             self.skill_counts[skill] += weight
         if obs.skills:
-            signature = tuple(sorted(set(obs.skills)))
+            # 保留技能栏号位顺序（index = 槽位）；同名去重保序，禁止 sorted 破坏号位语义。
+            signature = tuple(dict.fromkeys(obs.skills))
             if len(signature) <= MAX_BUILD_SKILLS:
                 self.build_counts[signature] += weight
         if obs.bloodline:
@@ -661,7 +665,7 @@ def run_self_test() -> int:
             "species": "甲",
             "family_id": "family_1",
             "types": ["water", "fairy"],
-            "skills": ["A", "B", "C", "D"],
+            "skills": ["D", "C", "B", "A"],
             "lead": True,
             "pick": 10,
             "team": ["甲", "乙", "丙"],
@@ -733,6 +737,9 @@ def run_self_test() -> int:
     assert bundle["global"]["skill_share"]["A"] == round(3 / 4, 6)
     assert bundle["teams"]["templates"], "队伍模板非空"
     assert bundle["coverage"]["species_global_only"] == 2, "丙/丁只能回全局层"
+    builds_jia = bundle["species"]["甲"]["builds"]
+    assert any(b["skills"] == ["D", "C", "B", "A"] for b in builds_jia), "组建必须保留技能栏号位顺序"
+    assert not any(b["skills"] == ["A", "B", "C", "D"] for b in builds_jia), "不得按名称排序"
 
     with tempfile.TemporaryDirectory() as tmp:
         p1 = Path(tmp) / "a.json"
