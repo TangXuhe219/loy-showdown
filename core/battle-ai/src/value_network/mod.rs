@@ -46,6 +46,55 @@ pub enum ValueNetFeatureMode {
     Observed,
 }
 
+/// 按特征口径编码某一侧视角的 3008/3011 维特征（解码器的单一实现）。
+///
+/// 价值网叶/格子评估与 policy 根层先验都必须走这一入口：
+/// - `Omniscient`：全知口径，忽略曝光快照；
+/// - `Observed`：观测口径（ADR-140/179）——敌方按曝光快照降级、M 位图驱动；
+///   `feature_dim` 仅认 3008（v8，经观测滤镜后 `encode_with_reveal`）或 3011（v9，
+///   `encode_observed_v9`）。
+///
+/// 公开性：`pub(crate)` —— 同 crate 的 `mcts_agent::PolicyPrior` 复用；平台层不可直接调用。
+pub(crate) fn encode_features_for_side(
+    state: &BattleState,
+    side_idx: usize,
+    features_mode: ValueNetFeatureMode,
+    feature_dim: usize,
+    provider: Option<&EmbeddingProvider>,
+    reveals: &[[[bool; 4]; 9]; 2],
+) -> Vec<f64> {
+    let v9 = feature_dim == battle_core::state_encoder::StateEncoder::K_TOTAL_DIMENSION_V9;
+    match features_mode {
+        ValueNetFeatureMode::Omniscient => match (provider, v9) {
+            (Some(p), true) => StateEncoder.encode_with_v9(state, side_idx, p),
+            (Some(p), false) => StateEncoder.encode_with(state, side_idx, p),
+            (None, true) => StateEncoder.encode_v9(state, side_idx),
+            (None, false) => StateEncoder.encode(state, side_idx),
+        },
+        ValueNetFeatureMode::Observed => {
+            // 观测口径（ADR-140）：敌方 = 1-side；曝光快照驱动；配置/永久
+            // 离线不可观测 → 哨兵 + M=0（与训练批同源同滤镜）。
+            //
+            // v9 分支走 `encode_observed_v9`（唯一配方的 v9 版本）：胜负量
+            // 段仍在**原始 state** 上算（命格公开可见，不属滤镜范围）。
+            if v9 {
+                StateEncoder.encode_observed_v9(state, side_idx, reveals, provider)
+            } else {
+                let enemy = 1 - side_idx;
+                let records: Vec<VisibilityRecord> = (0..9)
+                    .map(|slot| VisibilityRecord {
+                        revealed_skills: reveals[enemy][slot],
+                        ..Default::default()
+                    })
+                    .collect();
+                let (masked, bits) =
+                    ObservationFilter::apply(state, side_idx, &records, FillPolicy::Sentinel);
+                StateEncoder.encode_with_reveal(&masked, side_idx, provider, &bits)
+            }
+        }
+    }
+}
+
 /// 状态价值评估器（编码 + 价值网推理的单一入口,ADR-058 P4）。
 ///
 /// 特征口径与训练侧严格同源：[provider] 为预训练 embedding 表
@@ -140,51 +189,19 @@ impl StateValueEvaluator {
 
     /// 评估 [state] 中 [side_idx] 视角的胜率 [0,1]。
     pub fn evaluate_state(&self, state: &BattleState, side_idx: usize) -> f64 {
-        let v9 = self.feature_dim == battle_core::state_encoder::StateEncoder::K_TOTAL_DIMENSION_V9;
-        let features = match self.features_mode {
-            ValueNetFeatureMode::Omniscient => match (&self.provider, v9) {
-                (Some(p), true) => StateEncoder.encode_with_v9(state, side_idx, p),
-                (Some(p), false) => StateEncoder.encode_with(state, side_idx, p),
-                (None, true) => StateEncoder.encode_v9(state, side_idx),
-                (None, false) => StateEncoder.encode(state, side_idx),
-            },
-            ValueNetFeatureMode::Observed => {
-                // 观测口径（ADR-140）：敌方 = 1-side；曝光快照驱动；配置/永久
-                // 离线不可观测 → 哨兵 + M=0（与训练批同源同滤镜）。
-                //
-                // v9 分支走 `encode_observed_v9`（唯一配方的 v9 版本）：胜负量
-                // 段仍在**原始 state** 上算（命格公开可见，不属滤镜范围）。
-                let reveals = self
-                    .reveal
-                    .read()
-                    .map(|g| *g)
-                    .unwrap_or([[[false; 4]; 9]; 2]);
-                if v9 {
-                    StateEncoder.encode_observed_v9(
-                        state,
-                        side_idx,
-                        &reveals,
-                        self.provider.as_deref(),
-                    )
-                } else {
-                    let enemy = 1 - side_idx;
-                    let records: Vec<VisibilityRecord> = (0..9)
-                        .map(|slot| VisibilityRecord {
-                            revealed_skills: reveals[enemy][slot],
-                            ..Default::default()
-                        })
-                        .collect();
-                    let (masked, bits) =
-                        ObservationFilter::apply(state, side_idx, &records, FillPolicy::Sentinel);
-                    StateEncoder.encode_with_reveal(
-                        &masked,
-                        side_idx,
-                        self.provider.as_deref(),
-                        &bits,
-                    )
-                }
-            }
-        };
+        let reveals = self
+            .reveal
+            .read()
+            .map(|g| *g)
+            .unwrap_or([[[false; 4]; 9]; 2]);
+        let features = encode_features_for_side(
+            state,
+            side_idx,
+            self.features_mode,
+            self.feature_dim,
+            self.provider.as_deref(),
+            &reveals,
+        );
         self.net.evaluate(&features)
     }
 }

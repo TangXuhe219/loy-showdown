@@ -1396,14 +1396,14 @@ pub fn build_agent(
             let slots = battle_core::models::battle_action::ACTION_SLOT_COUNT as usize;
             let client = battle_ai::value_network::TractPolicyNetClient::load_checked(path, dim, slots)
                 .unwrap_or_else(|e| panic!("policy 网模型加载失败(tract): {e}"));
-            a.with_policy_prior(battle_ai::mcts_agent::PolicyPrior {
-                client: std::sync::Arc::new(client),
-                pruner: battle_ai::action_pruner::ActionPruner::new(
+            a.with_policy_prior(battle_ai::mcts_agent::PolicyPrior::new(
+                std::sync::Arc::new(client),
+                battle_ai::action_pruner::ActionPruner::new(
                     plan.policy_prune_max_actions,
                     plan.policy_prune_gather_threshold,
                 ),
-                prior_visits_k: plan.policy_prior_visits,
-            })
+                plan.policy_prior_visits,
+            ))
         }
         // ADR-122 P3-3 A/B 对照组：rollout 特性盲（与 mcts 基线只差
         // 「特性是否进仿真」一项，对弈闸可比）。
