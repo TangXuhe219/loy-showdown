@@ -151,7 +151,11 @@ fn build_belief_domain_from_db(
     use battle_ai::perception::belief::world_domain::{
         BeliefDomainFormInput, BeliefDomainInput, BELIEF_DOMAIN_SCHEMA,
     };
-    let learnable = query_all_form_skill_names();
+    // 文档口径：DB 未初始化 / 查询失败 ⇒ Err（调用方转 None），不 panic。
+    if try_db_conn().is_none() {
+        return Err("belief_domain_db_not_initialized".to_string());
+    }
+    let learnable = query_all_form_skill_names()?;
     // 与 self-play / Web 域构建同口径：剔除首领形态（非基础物种），主形态优先 + form_uid 升序
     // （`by_species` 首形态 = 主形态，三端一致）。
     let mut form_rows = query_all_pet_forms();
@@ -201,35 +205,43 @@ fn build_belief_domain_from_db(
 
 /// 学习面全量查询（`pet_forms.form_uid → 有序去重技能名`；同名连续块保 id 大者，
 /// 与 self-play 域构建同口径）。
-fn query_all_form_skill_names() -> std::collections::HashMap<String, Vec<String>> {
-    let conn = db_conn();
-    let Ok(mut stmt) = conn.prepare(
-        "SELECT pf.form_uid, s.name FROM pet_form_skills pfs \
-         JOIN pet_forms pf ON pf.id = pfs.form_id \
-         JOIN skills s ON s.id = pfs.skill_id \
-         ORDER BY pf.form_uid ASC, s.name ASC, s.id ASC",
-    ) else {
-        return std::collections::HashMap::new();
+fn query_all_form_skill_names(
+) -> Result<std::collections::HashMap<String, Vec<String>>, String> {
+    let Some(conn) = try_db_conn() else {
+        return Err("belief_domain_db_not_initialized".to_string());
     };
+    let mut stmt = conn
+        .prepare(
+            "SELECT pf.form_uid, s.name FROM pet_form_skills pfs \
+             JOIN pet_forms pf ON pf.id = pfs.form_id \
+             JOIN skills s ON s.id = pfs.skill_id \
+             ORDER BY pf.form_uid ASC, s.name ASC, s.id ASC",
+        )
+        .map_err(|e| format!("belief_domain_form_skills_prepare_failed: {e}"))?;
+    let rows = stmt
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })
+        .map_err(|e| format!("belief_domain_form_skills_query_failed: {e}"))?;
     let mut out: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
-    if let Ok(rows) = stmt.query_map([], |row| {
-        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-    }) {
-        for (form_uid, name) in rows.flatten() {
-            let list = out.entry(form_uid).or_default();
-            if list.last().map(|s| s == &name).unwrap_or(false) {
-                list.pop();
-            }
-            list.push(name);
+    for r in rows {
+        let (form_uid, name) =
+            r.map_err(|e| format!("belief_domain_form_skills_row_failed: {e}"))?;
+        let list = out.entry(form_uid).or_default();
+        if list.last().map(|s| s == &name).unwrap_or(false) {
+            list.pop();
         }
+        list.push(name);
     }
-    out
+    Ok(out)
 }
 
 /// 技能全表 → `BattleSkillSpec`（信念域专用；不改既有导出 Record `SkillRow`，防绑定校验和漂移）。
 fn query_all_skills_for_belief_domain(
 ) -> Result<Vec<battle_core::models::battle_skill_spec::BattleSkillSpec>, String> {
-    let conn = db_conn();
+    let Some(conn) = try_db_conn() else {
+        return Err("belief_domain_db_not_initialized".to_string());
+    };
     let mut stmt = conn
         .prepare(
             "SELECT name, power, type, category, priority, cost, max_hits, \

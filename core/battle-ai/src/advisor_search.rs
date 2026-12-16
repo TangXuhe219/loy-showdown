@@ -1507,6 +1507,13 @@ mod tests {
     fn belief_job_expands_dual_trees_k_worlds_and_reports_observability() {
         let (state, domain) = belief_fixture();
         let vis = protocol_visibility(&state);
+        // 未启用（旧单世界）时进度 JSON 形状不变（不含 belief 键）。
+        let disabled_json =
+            serde_json::to_string(&open_job(&state, 460).progress_out()).expect("进度可序列化");
+        assert!(
+            !disabled_json.contains("\"belief\""),
+            "未启用时 progress JSON 不得出现 belief 键: {disabled_json}"
+        );
         let job1 = open_belief_job(&state, 460, belief_setup(Some(domain.clone()), 1, vis.clone()));
         let mut job3 = open_belief_job(&state, 460, belief_setup(Some(domain.clone()), 3, vis));
 
@@ -1569,6 +1576,29 @@ mod tests {
         let p = job1.progress();
         assert!(p.belief.unwrap().my_action_q_variance.is_empty());
         assert!(!p.my_stats.is_empty());
+    }
+
+    /// 多世界 + 内存安全阀重建组合：每棵世界树各自受 cap 约束，重建后根层统计仍可融合、
+    /// belief 块仍完整；停止令牌冻结多世界作业。
+    #[test]
+    fn belief_job_memory_valve_rebuilds_across_worlds() {
+        let (state, domain) = belief_fixture();
+        let vis = protocol_visibility(&state);
+        let mut job = open_belief_job(&state, 460, belief_setup(Some(domain), 3, vis))
+            .with_tree_node_cap(6);
+        assert_eq!(job.step(120), 120);
+        let p = job.progress();
+        assert!(p.rebuilds > 0, "小阀值应触发多世界重建");
+        assert!(!p.my_stats.is_empty() && !p.enemy_stats.is_empty());
+        assert_eq!(p.belief.as_ref().unwrap().worlds_used, 3);
+        assert!(p.my_stats.iter().all(|(_, s)| s.visits >= 1));
+        let out = job.progress_out();
+        assert!(out.belief.is_some());
+        // 三棵世界树各自受 cap + 一次模拟加深余量约束（截断上界放宽到 64）。
+        assert!(out.my_node_count <= 3 * (6 + 64), "my nodes={}", out.my_node_count);
+        assert!(out.enemy_node_count <= 3 * (6 + 64), "enemy nodes={}", out.enemy_node_count);
+        job.stop();
+        assert_eq!(job.step(10), 0);
     }
 
     #[test]

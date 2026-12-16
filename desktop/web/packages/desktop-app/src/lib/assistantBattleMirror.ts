@@ -7216,6 +7216,13 @@ function openAdvisorJobForDecisionPoint(): void {
   }
   // ADR-487：首次决策点补装（battleStart 之外的会话来源；幂等）。
   ensureAdvisorBeliefInstalled();
+  if (beliefWorldDomainGeneration() === 0 && !advisorBeliefPendingLogged) {
+    advisorBeliefPendingLogged = true;
+    diagLog(
+      'advice-audit',
+      `kind=advisor-belief pending turn=${decisionPoint?.identity.turn ?? '-'}（域尚未装完：本决策点按单世界，装完下一决策点生效）`,
+    );
+  }
   if (advisorHostMode() === 'worker') {
     wireAdvisorWorkerOnce();
     ensureAdvisorWorkerStarted();
@@ -8783,6 +8790,7 @@ export function setOnBattleEndSettled(fn: (rating: number, tags: string[]) => vo
 
 // ── ADR-487：主窗信念域/配置安装（异步一次性；Worker init 走同一份载荷同源安装）──
 let advisorBeliefInstallPromise: Promise<void> | null = null;
+let advisorBeliefPendingLogged = false;
 function ensureAdvisorBeliefInstalled(): void {
   if (advisorBeliefInstallPromise) return;
   advisorBeliefInstallPromise = (async () => {
@@ -8794,9 +8802,14 @@ function ensureAdvisorBeliefInstalled(): void {
       }
       if (beliefWorldDomainGeneration() > 0) {
         setAdvisorBeliefConfig(payload.configJson);
+        diagLog(
+          'advice-audit',
+          `kind=advisor-belief installed gen=${beliefWorldDomainGeneration()} prior=${payload.priorJson ? 1 : 0}`,
+        );
       }
-    } catch {
+    } catch (e) {
       /* 信念多世界是可选增强：失败保持旧单世界（disabled）；进度 belief 缺省 */
+      diagLog('advice-audit', `kind=advisor-belief degrade reason=${String(e)}（保持单世界）`);
     }
   })();
 }
