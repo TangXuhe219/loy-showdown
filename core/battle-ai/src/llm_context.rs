@@ -872,6 +872,14 @@ fn render_revealed_slot(slot: &OpponentSlotBelief) -> String {
     bits.join("；")
 }
 
+fn belief_truncation_note(total: usize, shown: usize) -> String {
+    if total > shown {
+        format!("…（共 {total} 项，仅列前 {shown}）")
+    } else {
+        String::new()
+    }
+}
+
 /// ADR-487 Batch C · G 块：信念快照（只渲染快照内已观测/后验信息，不读取隐藏真值）。
 ///
 /// 显式区分「已确认（协议）/可能·推断/区间/未知」；旧调用方 `belief_snapshot=None` 时不出现本块。
@@ -943,13 +951,17 @@ fn render_belief_section(snapshot: &BeliefSnapshot) -> Section {
             .take(8)
             .map(|c| format!("{} {:.2}", c.species, c.probability))
             .collect();
-        lines.push(format!("  - 阵容候选：{}", top.join("；")));
+        lines.push(format!(
+            "  - 阵容候选：{}{}",
+            top.join("；"),
+            belief_truncation_note(team.candidate_probs.len(), 8)
+        ));
     }
-    if snapshot.intent.status != "available" || snapshot.intent.hypotheses.is_empty() {
+    if snapshot.intent.hypotheses.is_empty() {
         let status = if snapshot.intent.status.is_empty() {
             "未知".to_string()
         } else {
-            format!("{}（未知/未启用）", snapshot.intent.status)
+            format!("无（{}）", snapshot.intent.status)
         };
         lines.push(format!("  - 意图假设：{status}"));
     } else {
@@ -965,7 +977,19 @@ fn render_belief_section(snapshot: &BeliefSnapshot) -> Section {
                 )
             })
             .collect();
-        lines.push(format!("  - 意图假设：{}", top.join("；")));
+        let status_note = if snapshot.intent.status == "available"
+            || snapshot.intent.status.is_empty()
+        {
+            String::new()
+        } else {
+            format!("（状态 {}，未确认）", snapshot.intent.status)
+        };
+        lines.push(format!(
+            "  - 意图假设：{}{}{}",
+            status_note,
+            top.join("；"),
+            belief_truncation_note(snapshot.intent.hypotheses.len(), 4)
+        ));
     }
     if snapshot.policy.style_posterior.is_empty() {
         lines.push("  - 对手倾向：无（未知）".to_string());
@@ -978,8 +1002,9 @@ fn render_belief_section(snapshot: &BeliefSnapshot) -> Section {
             .map(|s| format!("{} {:.2}", s.style, s.probability))
             .collect();
         lines.push(format!(
-            "  - 对手倾向：{}（观测回合 {}）",
+            "  - 对手倾向：{}{}（观测回合 {}）",
             top.join("；"),
+            belief_truncation_note(snapshot.policy.style_posterior.len(), 4),
             snapshot.policy.observed_turns
         ));
     }
@@ -1614,5 +1639,78 @@ mod tests {
             !doc.user_prompt.contains("隐藏技能SECRET"),
             "隐藏真值（技能）不得进入 LLM prompt"
         );
+    }
+
+    /// Batch C 复审 low：截断必须显式标注「仅列前 N」；空意图列表措辞不矛盾。
+    #[test]
+    fn belief_snapshot_truncation_is_marked_and_empty_intent_wording_clear() {
+        use crate::perception::belief::snapshot::{
+            IntentBlock, IntentHypothesisOut, PolicyBlock, StylePosteriorOut, TeamBeliefOut,
+            WeightedSpecies,
+        };
+        let mut snapshot = BeliefSnapshot {
+            schema_version: "belief_snapshot/v1".to_string(),
+            ..Default::default()
+        };
+        snapshot.static_hidden.team_belief = TeamBeliefOut {
+            status: "provided".to_string(),
+            candidate_probs: (0..10)
+                .map(|i| WeightedSpecies {
+                    species: format!("候选{i}"),
+                    probability: 0.1,
+                })
+                .collect(),
+            ..Default::default()
+        };
+        snapshot.intent = IntentBlock {
+            status: "available".to_string(),
+            hypotheses: (0..6)
+                .map(|i| IntentHypothesisOut {
+                    id: i,
+                    template: format!("t{i}"),
+                    variant: "v".to_string(),
+                    phase: "opening".to_string(),
+                    weight: 0.1,
+                    gamescript_label: None,
+                })
+                .collect(),
+            ..Default::default()
+        };
+        snapshot.policy = PolicyBlock {
+            status: "available".to_string(),
+            observed_turns: 1,
+            style_posterior: (0..6)
+                .map(|i| StylePosteriorOut {
+                    style: format!("风格{i}"),
+                    probability: 0.1,
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let mut req = request(Chain::InBattle, Some(dynamic()));
+        req.belief_snapshot = Some(snapshot);
+        let doc = build_context(&req);
+        assert!(doc.user_prompt.contains("共 10 项，仅列前 8"), "{}", doc.user_prompt);
+        assert_eq!(
+            doc.user_prompt.matches("共 6 项，仅列前 4").count(),
+            2,
+            "意图/倾向两处截断均应标注: {}",
+            doc.user_prompt
+        );
+
+        let mut empty_intent = BeliefSnapshot {
+            schema_version: "belief_snapshot/v1".to_string(),
+            ..Default::default()
+        };
+        empty_intent.intent = IntentBlock {
+            status: "disabled".to_string(),
+            hypotheses: Vec::new(),
+            ..Default::default()
+        };
+        let mut req2 = request(Chain::InBattle, Some(dynamic()));
+        req2.belief_snapshot = Some(empty_intent);
+        let doc2 = build_context(&req2);
+        assert!(doc2.user_prompt.contains("意图假设：无（disabled）"));
+        assert!(!doc2.user_prompt.contains("disabled（未知/未启用）"));
     }
 }

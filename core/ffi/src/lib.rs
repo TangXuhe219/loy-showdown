@@ -5011,6 +5011,11 @@ pub(crate) fn advisor_context_in(
     deep_preview: &str,
     enemy_preview: &str,
 ) -> Option<String> {
+    // ADR-263 / L2-010：与 wasm 同一硬闸——技能面未校准时停止组装上下文，
+    // 避免 LLM 按推测面推荐未携带技能；返回 None（与无会话/解析失败同形）。
+    if boundary_common::advisor::skill_face_uncalibrated_payload(&sess.state).is_some() {
+        return None;
+    }
     let mut req = battle_ai::advisor_context_request::build_session_request(
         &sess.state,
         &sess.battle_log,
