@@ -35,6 +35,7 @@ use battle_core::models::battle_state::BattleState;
 use serde::{Deserialize, Serialize};
 
 use crate::enemy_model::EnemyModel;
+use crate::perception::belief::ObservedVisibility;
 
 /// 主窗导出 / Worker 导入的决策点搜索快照（全部字段纯数据，可无损往返）。
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -45,6 +46,10 @@ pub struct AdvisorSessionSnapshot {
     pub ai_grade: String,
     /// 曝光快照：`[侧 0..2][宠槽 0..9][技能槽 0..4]`（与 `SessionState.reveals` 同构）。
     pub reveals: [[[bool; 4]; 9]; 2],
+    /// ADR-487：主窗公开观测可见性（信念世界快照输入；Worker 侧打开多世界作业时复用。
+    /// 只含公开观测，不含隐藏真值）。`None` = 未启用信念模式或旧主窗。
+    #[serde(default)]
+    pub belief_visibility: Option<ObservedVisibility>,
 }
 
 /// 编码（postcard 规范二进制；默认特性 `alloc` 下的 `to_allocvec`）。
@@ -255,11 +260,23 @@ mod tests {
         let mut reveals = [[[false; 4]; 9]; 2];
         reveals[0][0][0] = true;
         reveals[1][2][3] = true;
+        let mut belief_visibility = ObservedVisibility::default();
+        belief_visibility.enemy_revealed_slots.insert(0);
+        belief_visibility
+            .enemy_revealed_skill_slots
+            .entry(0)
+            .or_default()
+            .insert(1, "雷霆万钧".to_string());
+        belief_visibility
+            .enemy_revealed_form_uids
+            .insert(0, "form-enemy-0".to_string());
+        belief_visibility.enemy_active_basics_visible = true;
         AdvisorSessionSnapshot {
             state,
             enemy_model,
             ai_grade: "Standard".to_string(),
             reveals,
+            belief_visibility: Some(belief_visibility),
         }
     }
 
@@ -324,6 +341,10 @@ mod tests {
         );
         assert_eq!(back.reveals[1][2][3], true, "曝光快照无损");
         assert_eq!(back.ai_grade, "Standard");
+        assert_eq!(
+            back.belief_visibility, s.belief_visibility,
+            "ADR-487 公开观测可见性无损（Worker 信念多世界输入）"
+        );
         // 逐字段存活断言（复核补强 2026-12-08）：指纹覆盖不到的嵌套集合必须逐一活着
         // 过通道——夹具见 `fixture()`，这里每类字段一条断言，丢字段即红。
         assert_eq!(back.state.weather, s.state.weather, "天气无损");

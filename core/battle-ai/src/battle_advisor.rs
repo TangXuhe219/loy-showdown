@@ -53,7 +53,9 @@ use crate::advisor_presentation::{
     display_win_rate, overall_sufficiency, pick_recommended, rate_sufficiency, summary_win_pct,
     RankedAction, MIN_VISITS_FOR_RATE, SUFFICIENT_SIMS, TIE_TOLERANCE,
 };
-use crate::advisor_search::{AdvisorProgress, AdvisorSearchJob, AdvisorSide};
+use crate::advisor_search::{
+    AdvisorBeliefProgress, AdvisorBeliefSetup, AdvisorProgress, AdvisorSearchJob, AdvisorSide,
+};
 use crate::enemy_model::{EnemyModel, TendencySummary};
 use crate::mcts_agent::{ActionStats, MctsAgent};
 use crate::nash_solver::NashSolver;
@@ -333,6 +335,9 @@ pub struct BattleAdviceOut {
     pub my_recommendation: ActionRecommendationOut,
     pub enemy_prediction: EnemyPredictionOut,
     pub tendency: TendencyOut,
+    /// ADR-487：信念多世界可观测块（additive；未启用时省略，保持旧 JSON 形状）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub belief: Option<AdvisorBeliefProgress>,
 }
 
 /// E4（ADR-206 D4 · B5 前置）：敌方单个动作的**我方视角**价值。
@@ -455,8 +460,20 @@ impl<'a> BattleAdvisor<'a> {
     /// `started` 在打开作业之前取，窗口含打开的毫秒级开销（两台机体构造 + 两份合法动作
     /// 生成）——方向保守（窗口只短不长）。
     pub fn analyze(&self, state: &BattleState) -> BattleAdviceOut {
+        self.analyze_with_belief(state, None)
+    }
+
+    /// ADR-487：可传入信念多世界配置的同步分析（`belief = None` 与 [`Self::analyze`] 等价）。
+    ///
+    /// 同步路径下 `run_side_until` 的墙钟窗口不变；多世界时 `iterate` 在 K 个世界树间
+    /// 轮转（预算不放大），故单棵树分到的样本约为单世界的 1/K。
+    pub fn analyze_with_belief(
+        &self,
+        state: &BattleState,
+        belief: Option<&AdvisorBeliefSetup>,
+    ) -> BattleAdviceOut {
         let started = Instant::now();
-        let mut job = self.open_search_job(state, decision_seed(state));
+        let mut job = self.open_search_job_with_belief(state, decision_seed(state), belief);
         job.run_side_until(
             AdvisorSide::My,
             started + Duration::from_millis(self.cfg.my_time_ms),
@@ -474,18 +491,33 @@ impl<'a> BattleAdvisor<'a> {
     /// 输入不可变：状态深拷贝 + 敌方倾向快照 + 机体配置；按决策点确定性播种（种子 =
     /// [`decision_seed`]，宿主不传）。此后的推进由宿主决定（step 多少次、何时停）。
     pub fn open_search_job(&self, state: &BattleState, seed: u64) -> AdvisorSearchJob {
+        self.open_search_job_with_belief(state, seed, None)
+    }
+
+    /// ADR-487：可传入信念多世界配置的作业打开（`belief = None` 与 [`Self::open_search_job`] 等价）。
+    ///
+    /// `belief = Some(setup)` 时作业按 `belief_snapshot/v1` 采样 K 个世界并为我方建议树 /
+    /// 敌方预测树各建 K 棵世界树（详见 [`AdvisorSearchJob::open_with_belief`]）；未提供则
+    /// 单世界旧行为（`progress.belief = None`）。
+    pub fn open_search_job_with_belief(
+        &self,
+        state: &BattleState,
+        seed: u64,
+        belief: Option<&AdvisorBeliefSetup>,
+    ) -> AdvisorSearchJob {
         // 我方建议机体：纯估值（关前置启发式）+ 叶评估器（无网 = 随机 rollout，旧行为）。
         let my_agent = self.build_search_machine(true);
         // 敌方预测机体：rollout 策略与旧实现一致（None）。P1 只做结构重构，不改搜索策略；
         // 「军师搜索统一机体」（ADR-460 D2.5）随 P2 零预算上线时切换。
         let enemy_agent = self.build_search_machine(false);
-        AdvisorSearchJob::open(
+        AdvisorSearchJob::open_with_belief(
             my_agent,
             enemy_agent,
             state,
             self.my_side,
             self.enemy_side,
             seed,
+            belief.cloned(),
         )
     }
 
@@ -528,6 +560,7 @@ impl<'a> BattleAdvisor<'a> {
             my_recommendation,
             enemy_prediction,
             tendency,
+            belief: progress.belief.clone(),
         }
     }
 
@@ -2882,6 +2915,7 @@ mod tests {
             enemy_simulations: 0,
             stopped: false,
             rebuilds: 0,
+            belief: None,
         };
         let rec = advisor
             .assemble_with(&state, &tied, SearchStatus::Running)
@@ -2923,6 +2957,7 @@ mod tests {
             enemy_simulations: 0,
             stopped: false,
             rebuilds: 0,
+            belief: None,
         };
         let out = advisor.assemble_with(&state, &thin, SearchStatus::Finished);
         assert!(

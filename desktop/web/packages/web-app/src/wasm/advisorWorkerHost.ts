@@ -175,11 +175,24 @@ function postInitWithNetBytes(w: Worker, mainCanary: string): void {
       netBytes = undefined;
       transfer.length = 0;
     }
+    // ADR-487：同一份信念域/配置随 init 带给 Worker（主窗与 Worker 必须同源；构建失败 ⇒
+    // 不带字段，两侧同时保持单世界旧行为，防只在一侧启用导致数字口径不一致）。
+    // 动态 import：不让未启用/测试导入本模块时被图鉴数据层拖入加载。
+    let belief: { domainJson: string; configJson: string } | undefined;
+    try {
+      const { loadAdvisorBeliefWorkerPayload } = await import('../core/beliefDomain');
+      belief = (await loadAdvisorBeliefWorkerPayload()) ?? undefined;
+    } catch {
+      belief = undefined;
+    }
     // 期间被 stop / 重建：本次 init 作废（新 Worker 会走自己的 init）。
     if (w !== worker || state.status !== 'starting') return;
     try {
-      if (netBytes) w.postMessage({ type: 'init', canary: mainCanary, netBytes }, transfer);
-      else w.postMessage({ type: 'init', canary: mainCanary });
+      const initMsg: Record<string, unknown> = { type: 'init', canary: mainCanary };
+      if (netBytes) initMsg.netBytes = netBytes;
+      if (belief) initMsg.belief = belief;
+      if (transfer.length > 0) w.postMessage(initMsg, transfer);
+      else w.postMessage(initMsg);
     } catch {
       // 投递失败：交给 15s starting 看门狗按启动失败降级（不在此重复置态）。
     }

@@ -20,14 +20,39 @@
 //!   丢弃子树后继续搜索，根层访问数与累计回报不减。
 //! - **确定性**：两棵树按决策点种子派生独立随机流；同种子下分步搜索与一次性搜索的根层
 //!   统计逐值相等，不同宿主之间可对账。
+//! - **ADR-487 信念多世界（可选，`open_with_belief`）**：宿主传入合法域/先验/观测可见性后，
+//!   每个决策点在打开时重建 `belief_snapshot/v1` 并采样 K 个信念世界（`belief_world/v1`）；
+//!   **我方建议树与敌方预测树各按同一批 K 个世界展开**（双树多世界，CORR-BATTLE-094）；
+//!   世界由 `materialize_world_state` 物化（只替换对手隐藏配置、清空未建模真值通道）。
+//!   总迭代预算在 K 个世界间轮转均分（不放大预算口径）；根层动作统计按世界权重融合
+//!   `Q(a)=Σw_k·q_k(a)` 并计算世界间方差；打开/推进/进度与单世界同构。
+//!   公开决策点种子只由公开观测/公开状态字段派生（`public_job_decision_seed`，observed
+//!   红线）；快照损坏/缺域/K 非法等 ⇒ `fallback_single_world` + 原因码（不阻塞建议）。
+//!   未提供 `AdvisorBeliefSetup` 时行为与旧单世界完全一致（`belief: None`）。
 
-use serde::Serialize;
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use serde::{Deserialize, Serialize};
 use web_time::Instant;
 
 use battle_core::models::battle_action::BattleAction;
 use battle_core::models::battle_state::BattleState;
 
+use crate::enemy_model::EnemyModel;
 use crate::mcts_agent::{ActionStats, MctsAgent, SearchTree};
+use crate::perception::belief::prior_bundle::PriorBundle;
+use crate::perception::belief::snapshot::{
+    build_belief_snapshot, BeliefSnapshotInput, DecisionKind, ObservedVisibility, VersionAnchors,
+};
+use crate::perception::belief::team_belief::TeamBelief;
+use crate::perception::belief::world_sampler::{
+    materialize_world_state, sample_belief_worlds, BeliefWorldConfig, BeliefWorldDomain,
+    LineupHypothesisOut, BELIEF_WORLD_SCHEMA,
+};
+use crate::perception::belief::world_search::{
+    build_team_belief_from_prior, public_job_decision_seed,
+};
 use crate::rng::SimpleRng;
 
 /// 我方 : 敌方 的迭代配比。初值沿用旧时间预算的比例（敌方预算 = 我方的 1/4）。
@@ -44,6 +69,9 @@ pub const MY_ENEMY_ITERATION_RATIO: (u32, u32) = (4, 1);
 /// 阀触发后分配器不还页，稳态内存 ≈ 高水位）。据此按「两棵树合计 ≈ 285MB 封顶」取
 /// 1500/树：8000/树实测会冲到 ~850MB-1GB，不可接受；1500 下页复用段步时仍为
 /// ~120-140ms/200 迭代，重建每 ~1900 迭代（≈1.5-2.5 秒）一次，展示口径（根层统计）不受影响。
+///
+/// 多世界模式（ADR-487）树数 = 2K；打开时单棵 cap 按 K 等比缩小（`1500 / K`），
+/// 总节点上限仍 ≈ 2×1500，内存高水位不随 K 放大。
 pub const TREE_NODE_CAP_DEFAULT: usize = 1_500;
 
 /// 决策点种子的派生标签（我方 / 敌方各一条独立随机流）。
@@ -60,6 +88,106 @@ fn derive_seed(seed: u64, tag: u64) -> u32 {
     (mix ^ (mix >> 32)) as u32
 }
 
+/// 多世界模式下「世界种子 × 侧」的树随机流种子（与单世界 `derive_seed` 同混合，但先把
+/// 世界下标折进种子；legacy 单世界路径不使用本函数，保证旧行为逐位不变）。
+fn derive_world_seed(seed: u64, tag: u64, world_index: u32) -> u32 {
+    let mixed = seed ^ (u64::from(world_index).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+    derive_seed(mixed, tag)
+}
+
+/// 打开单世界两棵树（旧行为；也用于信念采样回退 `fallback_single_world`）。
+fn open_single_world(
+    my_agent: MctsAgent,
+    enemy_agent: MctsAgent,
+    state: &BattleState,
+    my_side: usize,
+    enemy_side: usize,
+    seed: u64,
+) -> (SideSearch, SideSearch) {
+    let my = SideSearch {
+        worlds: vec![WorldTree {
+            world_index: 0,
+            weight: 1.0,
+            tree: my_agent.open_tree(
+                state,
+                my_side,
+                SimpleRng::from_seed(derive_seed(seed, SEED_TAG_MY)),
+            ),
+        }],
+        agent: my_agent,
+        cursor: 0,
+    };
+    let enemy = SideSearch {
+        worlds: vec![WorldTree {
+            world_index: 0,
+            weight: 1.0,
+            tree: enemy_agent.open_tree(
+                state,
+                enemy_side,
+                SimpleRng::from_seed(derive_seed(seed, SEED_TAG_ENEMY)),
+            ),
+        }],
+        agent: enemy_agent,
+        cursor: 0,
+    };
+    (my, enemy)
+}
+
+/// ADR-487 · 信念多世界作业输入（宿主提供；`None` = 关闭，走旧单世界行为）。
+///
+/// 宿主持有合法域 / 先验包 / 观测可见性等只读数据（`Arc` 共享，打开作业时只借用/克隆
+/// 引用；作业内不持有可变全局状态）。`domain: None` 或 `world.k` 非法时仍会打开为
+/// 单世界回退并带显式 `fallback_reason`（不阻塞建议，L1-019 / ADR-487 D2.7）。
+#[derive(Debug, Clone)]
+pub struct AdvisorBeliefSetup {
+    /// 世界采样配置（K / 阵容假设候选上限；默认 K=3，CORR-BATTLE-094）。
+    pub world: BeliefWorldConfig,
+    /// 宿主注入的合法域（None = 显式回退 `domain_missing`）。
+    pub domain: Option<Arc<BeliefWorldDomain>>,
+    /// 宿主注入的使用率/阵容先验包（None = 采样器显式降级 uniform）。
+    pub prior: Option<Arc<PriorBundle>>,
+    /// 决策点观测可见性（宿主只由公开观测构建，不得含隐藏真值；ADR-140/179）。
+    pub visibility: ObservedVisibility,
+    /// 版本锚（审计 / 过期判定）。
+    pub anchors: VersionAnchors,
+    /// 决策点类型（与 ADR-477 D2 同源）。
+    pub decision_kind: DecisionKind,
+    /// 同纪元内修订号（ADR-474 D1）。
+    pub revision: u32,
+    /// 敌方倾向模型（进入快照 `policy` 块；None = no_evidence 显式）。
+    pub enemy_model: Option<EnemyModel>,
+    /// 可选队伍信念（None 时若 `prior` 存在则经单点 `build_team_belief_from_prior` 构建）。
+    pub team_belief: Option<TeamBelief>,
+}
+
+/// 军师作业的信念多世界可观测进度（ADR-487 D2.4；序列化 additive 字段）。
+///
+/// 单世界（未启用或回退）时 `effective_worlds = 1.0`、`worlds_used = 0`（回退）或 1；
+/// 多世界时 `effective_worlds = 1/Σw²` 随 K 与权重集中度变化。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AdvisorBeliefProgress {
+    /// `belief_world/v1`（多世界生效）| `fallback_single_world`（显式回退）
+    pub belief_source: String,
+    pub snapshot_hash: String,
+    pub fallback_reason: Option<String>,
+    pub effective_worlds: f64,
+    pub k_requested: u32,
+    pub worlds_used: usize,
+    pub world_weights: Vec<f64>,
+    pub max_world_weight: f64,
+    pub world_hashes: Vec<String>,
+    pub world_hypotheses: Vec<String>,
+    pub lineup_hypotheses: Vec<LineupHypothesisOut>,
+    pub degradations: Vec<String>,
+    pub unknown_dimensions: Vec<String>,
+    pub policy_observed_turns: usize,
+    /// 公开观测派生的决策点种子（十六进制 16 位，审计/对账用；不含隐藏真值）。
+    pub public_decision_seed: String,
+    /// 我方根层动作的世界间加权 Q 方差（action_id → variance；单世界为空）。
+    #[serde(default)]
+    pub my_action_q_variance: BTreeMap<String, f64>,
+}
+
 /// 作业进度快照（轻量：根层统计 + 计数；装配与审计都从它取）。
 #[derive(Debug, Clone)]
 pub struct AdvisorProgress {
@@ -68,9 +196,9 @@ pub struct AdvisorProgress {
     pub my_stats: Vec<(BattleAction, ActionStats)>,
     /// 我方局面基线（根节点回传均值；根未访问为 None）。
     pub my_baseline: Option<f64>,
-    /// 我方树的模拟次数（含根层铺满）。
+    /// 我方树的模拟次数（含根层铺满；多世界为各世界树之和）。
     pub my_simulations: u32,
-    /// 我方树根节点访问数（= 已回传的模拟次数）。
+    /// 我方树根节点访问数（= 已回传的模拟次数；多世界为各世界根访问数之和）。
     pub my_root_visits: u32,
     /// 敌方根层各动作统计；空 = 敌方无合法动作，或该侧尚未开始模拟（打开不铺根层）。
     pub enemy_stats: Vec<(BattleAction, ActionStats)>,
@@ -78,8 +206,10 @@ pub struct AdvisorProgress {
     pub enemy_simulations: u32,
     /// 停止令牌是否已置位。
     pub stopped: bool,
-    /// 两棵树的内存安全阀重建次数之和。
+    /// 所有搜索树的内存安全阀重建次数之和。
     pub rebuilds: u32,
+    /// ADR-487：信念多世界可观测块；None = 未启用（旧单世界行为）。
+    pub belief: Option<AdvisorBeliefProgress>,
 }
 
 /// 进度里单个根层动作的可序列化视图。
@@ -109,6 +239,9 @@ pub struct AdvisorProgressOut {
     pub enemy_node_count: usize,
     /// 我方根层各动作（按子节点加入顺序）。
     pub my_actions: Vec<ProgressActionOut>,
+    /// ADR-487：信念多世界可观测块（additive；未启用时省略以保持旧 JSON 形状）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub belief: Option<AdvisorBeliefProgress>,
 }
 
 /// 作业里的一侧搜索（我方建议 / 敌方预测）。
@@ -118,10 +251,58 @@ pub enum AdvisorSide {
     Enemy,
 }
 
-/// 单侧搜索：机体（怎么模拟）+ 树（搜到哪了）。树为 None = 该侧无合法动作。
+/// 单侧一个信念世界的搜索树（单世界模式恒 1 个、权重 1.0）。
+struct WorldTree {
+    world_index: u32,
+    weight: f64,
+    /// None = 该世界下该侧无合法动作。
+    tree: Option<SearchTree>,
+}
+
+/// 单侧搜索：机体（怎么模拟）+ 世界树列表（搜到哪了）。
 struct SideSearch {
     agent: MctsAgent,
-    tree: Option<SearchTree>,
+    worlds: Vec<WorldTree>,
+    /// 世界轮转游标（多世界均分迭代；单世界恒 0）。
+    cursor: usize,
+}
+
+impl SideSearch {
+    fn has_tree(&self) -> bool {
+        self.worlds.iter().any(|w| w.tree.is_some())
+    }
+
+    fn simulations(&self) -> u32 {
+        self.worlds
+            .iter()
+            .filter_map(|w| w.tree.as_ref())
+            .map(|t| t.simulations())
+            .sum()
+    }
+
+    fn root_visits(&self) -> u32 {
+        self.worlds
+            .iter()
+            .filter_map(|w| w.tree.as_ref())
+            .map(|t| t.root_visits())
+            .sum()
+    }
+
+    fn rebuilds(&self) -> u32 {
+        self.worlds
+            .iter()
+            .filter_map(|w| w.tree.as_ref())
+            .map(|t| t.rebuilds())
+            .sum()
+    }
+
+    fn node_count(&self) -> usize {
+        self.worlds
+            .iter()
+            .filter_map(|w| w.tree.as_ref())
+            .map(|t| t.node_count())
+            .sum()
+    }
 }
 
 /// 绑定一个决策点的军师搜索作业。
@@ -134,6 +315,8 @@ pub struct AdvisorSearchJob {
     tree_node_cap: usize,
     /// 已完成的迭代次数（不含根层铺满）。
     iterations: u64,
+    /// ADR-487：信念多世界可观测块（打开时计算一次；None = 未启用）。
+    belief: Option<AdvisorBeliefProgress>,
 }
 
 impl AdvisorSearchJob {
@@ -154,25 +337,202 @@ impl AdvisorSearchJob {
         enemy_side: usize,
         seed: u64,
     ) -> Self {
-        let my = SideSearch {
-            tree: my_agent.open_tree(state, my_side, SimpleRng::from_seed(derive_seed(seed, SEED_TAG_MY))),
-            agent: my_agent,
+        Self::open_with_belief(my_agent, enemy_agent, state, my_side, enemy_side, seed, None)
+    }
+
+    /// 打开决策点搜索（ADR-487 信念多世界可选版）。
+    ///
+    /// - `belief = None`：与 [`Self::open`] 完全一致（单世界、旧种子派生、`belief: None`）。
+    /// - `belief = Some(setup)`：每个决策点（即每次打开）重建 `belief_snapshot/v1` 并采样
+    ///   K 个世界；**我方建议树与敌方预测树各建 K 棵世界树**（同一批世界/权重，双树多世界），
+    ///   世界由 `materialize_world_state(state, my_side, world, domain)` 物化后分别以
+    ///   `my_side` / `enemy_side` 开树；随机流种子由公开决策点种子（`public_job_decision_seed`）
+    ///   × 世界下标 × 侧派生。
+    /// - 回退：`sample_belief_worlds` 给出 `fallback_reason`（缺域/快照无效/K 非法等）时按
+    ///   旧单世界行为（`seed` 派生）打开两棵树，并记录 `belief_source=fallback_single_world`
+    ///   与原因码，不阻塞建议。
+    pub fn open_with_belief(
+        my_agent: MctsAgent,
+        enemy_agent: MctsAgent,
+        state: &BattleState,
+        my_side: usize,
+        enemy_side: usize,
+        seed: u64,
+        belief: Option<AdvisorBeliefSetup>,
+    ) -> Self {
+        let Some(setup) = belief else {
+            let (my, enemy) = open_single_world(my_agent, enemy_agent, state, my_side, enemy_side, seed);
+            return Self {
+                my,
+                enemy,
+                tick: 0,
+                stopped: false,
+                tree_node_cap: TREE_NODE_CAP_DEFAULT,
+                iterations: 0,
+                belief: None,
+            };
         };
-        let enemy = SideSearch {
-            tree: enemy_agent.open_tree(
-                state,
-                enemy_side,
-                SimpleRng::from_seed(derive_seed(seed, SEED_TAG_ENEMY)),
-            ),
-            agent: enemy_agent,
+
+        let decision_seed = public_job_decision_seed(
+            state,
+            my_side,
+            &setup.visibility,
+            setup.decision_kind,
+            setup.revision,
+        );
+        let team_belief = if setup.team_belief.is_some() {
+            setup.team_belief.clone()
+        } else {
+            build_team_belief_from_prior(state, my_side, &setup.visibility, setup.prior.as_deref())
         };
+        let snapshot = build_belief_snapshot(&BeliefSnapshotInput {
+            state,
+            side: my_side,
+            decision_kind: setup.decision_kind,
+            revision: setup.revision,
+            anchors: &setup.anchors,
+            visibility: &setup.visibility,
+            enemy_model: setup.enemy_model.as_ref(),
+            team_belief: team_belief.as_ref(),
+            intent: None,
+        });
+        let world_set = sample_belief_worlds(
+            &snapshot,
+            decision_seed,
+            setup.domain.as_deref(),
+            setup.prior.as_deref(),
+            &setup.world,
+        );
+        if let Some(reason) = world_set.fallback_reason.clone() {
+            let (my, enemy) =
+                open_single_world(my_agent, enemy_agent, state, my_side, enemy_side, seed);
+            let progress = AdvisorBeliefProgress {
+                belief_source: "fallback_single_world".to_string(),
+                snapshot_hash: snapshot.snapshot_hash.clone(),
+                fallback_reason: Some(reason),
+                effective_worlds: 1.0,
+                k_requested: setup.world.k,
+                worlds_used: 0,
+                world_weights: Vec::new(),
+                max_world_weight: 1.0,
+                world_hashes: Vec::new(),
+                world_hypotheses: Vec::new(),
+                lineup_hypotheses: world_set.lineup_hypotheses.clone(),
+                degradations: world_set.degradations.clone(),
+                unknown_dimensions: snapshot.uncertainty.unknown_dimensions.clone(),
+                policy_observed_turns: snapshot.policy.observed_turns,
+                public_decision_seed: format!("{decision_seed:016x}"),
+                my_action_q_variance: BTreeMap::new(),
+            };
+            return Self {
+                my,
+                enemy,
+                tick: 0,
+                stopped: false,
+                tree_node_cap: TREE_NODE_CAP_DEFAULT,
+                iterations: 0,
+                belief: Some(progress),
+            };
+        }
+        let Some(domain) = setup.domain.as_deref() else {
+            // 理论上不可达：domain=None 时 sample_belief_worlds 已返回 domain_missing 回退；
+            // 仍按显式回退处理（不 panic，L1-019）。
+            let (my, enemy) =
+                open_single_world(my_agent, enemy_agent, state, my_side, enemy_side, seed);
+            let progress = AdvisorBeliefProgress {
+                belief_source: "fallback_single_world".to_string(),
+                snapshot_hash: snapshot.snapshot_hash.clone(),
+                fallback_reason: Some("domain_missing".to_string()),
+                effective_worlds: 1.0,
+                k_requested: setup.world.k,
+                worlds_used: 0,
+                world_weights: Vec::new(),
+                max_world_weight: 1.0,
+                world_hashes: Vec::new(),
+                world_hypotheses: Vec::new(),
+                lineup_hypotheses: world_set.lineup_hypotheses.clone(),
+                degradations: world_set.degradations.clone(),
+                unknown_dimensions: snapshot.uncertainty.unknown_dimensions.clone(),
+                policy_observed_turns: snapshot.policy.observed_turns,
+                public_decision_seed: format!("{decision_seed:016x}"),
+                my_action_q_variance: BTreeMap::new(),
+            };
+            return Self {
+                my,
+                enemy,
+                tick: 0,
+                stopped: false,
+                tree_node_cap: TREE_NODE_CAP_DEFAULT,
+                iterations: 0,
+                belief: Some(progress),
+            };
+        };
+
+        let mut my_worlds = Vec::with_capacity(world_set.worlds.len());
+        let mut enemy_worlds = Vec::with_capacity(world_set.worlds.len());
+        for world in &world_set.worlds {
+            let masked = materialize_world_state(state, my_side, world, domain);
+            let my_rng = SimpleRng::from_seed(derive_world_seed(
+                decision_seed,
+                SEED_TAG_MY,
+                world.world_index,
+            ));
+            let enemy_rng = SimpleRng::from_seed(derive_world_seed(
+                decision_seed,
+                SEED_TAG_ENEMY,
+                world.world_index,
+            ));
+            my_worlds.push(WorldTree {
+                world_index: world.world_index,
+                weight: world.weight,
+                tree: my_agent.open_tree(&masked, my_side, my_rng),
+            });
+            enemy_worlds.push(WorldTree {
+                world_index: world.world_index,
+                weight: world.weight,
+                tree: enemy_agent.open_tree(&masked, enemy_side, enemy_rng),
+            });
+        }
+        let world_weights: Vec<f64> = world_set.worlds.iter().map(|w| w.weight).collect();
+        let max_world_weight = world_weights.iter().copied().fold(0.0f64, f64::max);
+        let progress = AdvisorBeliefProgress {
+            belief_source: BELIEF_WORLD_SCHEMA.to_string(),
+            snapshot_hash: snapshot.snapshot_hash.clone(),
+            fallback_reason: None,
+            effective_worlds: world_set.effective_worlds,
+            k_requested: setup.world.k,
+            worlds_used: world_set.worlds.len(),
+            world_weights,
+            max_world_weight,
+            world_hashes: world_set.worlds.iter().map(|w| w.hash.clone()).collect(),
+            world_hypotheses: world_set.worlds.iter().map(|w| w.hypothesis.clone()).collect(),
+            lineup_hypotheses: world_set.lineup_hypotheses.clone(),
+            degradations: world_set.degradations.clone(),
+            unknown_dimensions: snapshot.uncertainty.unknown_dimensions.clone(),
+            policy_observed_turns: snapshot.policy.observed_turns,
+            public_decision_seed: format!("{decision_seed:016x}"),
+            my_action_q_variance: BTreeMap::new(),
+        };
+        // 内存安全阀不是预算：默认 1500/树是按「两棵树合计 ≈ 285MB」标定的单世界口径；
+        // 多世界下树数 = 2K（我方/敌方各 K 棵），单棵 cap 按 K 等比缩小 → 总节点上限
+        // 仍维持 ≈ 2×1500（内存高水位不随 K 放大；阀只丢子树，根层统计永久累积）。
+        let tree_node_cap = (TREE_NODE_CAP_DEFAULT / my_worlds.len().max(1)).max(1);
         Self {
-            my,
-            enemy,
+            my: SideSearch {
+                agent: my_agent,
+                worlds: my_worlds,
+                cursor: 0,
+            },
+            enemy: SideSearch {
+                agent: enemy_agent,
+                worlds: enemy_worlds,
+                cursor: 0,
+            },
             tick: 0,
             stopped: false,
-            tree_node_cap: TREE_NODE_CAP_DEFAULT,
+            tree_node_cap,
             iterations: 0,
+            belief: Some(progress),
         }
     }
 
@@ -219,21 +579,39 @@ impl AdvisorSearchJob {
     }
 
     /// 无钟路径的一次迭代（[`Self::step`] 用）：根层未铺满先一次铺满；再过内存安全阀；
-    /// 最后加深一次。该侧无树 ⇒ 返回 false。
+    /// 最后加深一次。多世界模式下按游标轮转世界（每个世界均分迭代，不放大预算）。
+    /// 该侧所有世界都无树 ⇒ 返回 false。
     fn iterate(&mut self, side: AdvisorSide) -> bool {
         let cap = self.tree_node_cap;
         let s = self.side_mut(side);
-        let Some(tree) = s.tree.as_mut() else {
+        let n = s.worlds.len();
+        if n == 0 {
+            return false;
+        }
+        let mut chosen = None;
+        for step in 0..n {
+            let idx = (s.cursor + step) % n;
+            if s.worlds[idx].tree.is_some() {
+                chosen = Some(idx);
+                break;
+            }
+        }
+        let Some(idx) = chosen else {
+            return false;
+        };
+        s.cursor = (idx + 1) % n;
+        let SideSearch { agent, worlds, .. } = s;
+        let Some(tree) = worlds[idx].tree.as_mut() else {
             return false;
         };
         // 打开时不铺根层（见 [`Self::open`]）：这里补铺，整层一次铺完。
         if !tree.is_root_fully_expanded() {
-            s.agent.expand_root_layer_tree(tree, |_| false);
+            agent.expand_root_layer_tree(tree, |_| false);
         }
         if tree.node_count() >= cap {
-            s.agent.rebuild_tree_keep_root_stats(tree);
+            agent.rebuild_tree_keep_root_stats(tree);
         }
-        s.agent.iterate_tree(tree);
+        agent.iterate_tree(tree);
         true
     }
 
@@ -253,8 +631,8 @@ impl AdvisorSearchJob {
                 AdvisorSide::My => AdvisorSide::Enemy,
                 AdvisorSide::Enemy => AdvisorSide::My,
             };
-            let side_open = self.side_mut(side).tree.is_some();
-            let other_open = self.side_mut(other).tree.is_some();
+            let side_open = self.side_mut(side).has_tree();
+            let other_open = self.side_mut(other).has_tree();
             if !side_open && !other_open {
                 break;
             }
@@ -285,15 +663,22 @@ impl AdvisorSearchJob {
         }
         let mut ran = {
             let s = self.side_mut(side);
-            let Some(tree) = s.tree.as_mut() else {
-                return 0;
-            };
-            let before = tree.simulations();
-            if !tree.is_root_fully_expanded() {
-                s.agent.expand_root_layer_tree(tree, |_| false);
+            let SideSearch { agent, worlds, .. } = s;
+            let mut total = 0u64;
+            for w in worlds.iter_mut() {
+                if let Some(tree) = w.tree.as_mut() {
+                    let before = tree.simulations();
+                    if !tree.is_root_fully_expanded() {
+                        agent.expand_root_layer_tree(tree, |_| false);
+                    }
+                    total += u64::from(tree.simulations() - before);
+                }
             }
-            u64::from(tree.simulations() - before)
+            total
         };
+        if !self.side_mut(side).has_tree() {
+            return 0;
+        }
         while !self.stopped {
             if ran > 0 && Instant::now() >= deadline {
                 break;
@@ -307,29 +692,34 @@ impl AdvisorSearchJob {
         ran
     }
 
+    /// 信念多世界可观测块（None = 未启用；宿主/测试读取，装配也经 `progress()` 的同一块）。
+    pub fn belief_progress(&self) -> Option<&AdvisorBeliefProgress> {
+        self.belief.as_ref()
+    }
+
     /// 当前进度快照（轻量：只读根层统计与计数，不消耗随机数）。
+    ///
+    /// 单世界（未启用/回退/K=1 权重 1.0）：逐位返回树原始根层统计（旧行为不变）。
+    /// 多世界：按世界权重融合根层统计（`Q(a)=Σw_k·q_k(a)`，缺该动作的世界不参与并
+    /// 重归一；`visits(a)=round(Σw_k·visits_k(a))` 至少 1；`total_reward=Q·visits`），
+    /// 基线按有基线世界加权；世界间 Q 方差写入 `belief.my_action_q_variance`。
     pub fn progress(&self) -> AdvisorProgress {
-        let stats_of = |s: &SideSearch| {
-            s.tree
-                .as_ref()
-                .map(|t| s.agent.tree_root_stats(t))
-                .unwrap_or_default()
-        };
-        let sims_of = |s: &SideSearch| s.tree.as_ref().map_or(0, |t| t.simulations());
+        let my = weighted_side_progress(&self.my);
+        let enemy = weighted_side_progress(&self.enemy);
+        let mut belief = self.belief.clone();
+        if let Some(b) = belief.as_mut() {
+            b.my_action_q_variance = my.q_variance;
+        }
         AdvisorProgress {
-            my_stats: stats_of(&self.my),
-            my_baseline: self
-                .my
-                .tree
-                .as_ref()
-                .and_then(|t| self.my.agent.tree_root_baseline(t)),
-            my_simulations: sims_of(&self.my),
-            my_root_visits: self.my.tree.as_ref().map_or(0, |t| t.root_visits()),
-            enemy_stats: stats_of(&self.enemy),
-            enemy_simulations: sims_of(&self.enemy),
+            my_stats: my.stats,
+            my_baseline: my.baseline,
+            my_simulations: self.my.simulations(),
+            my_root_visits: self.my.root_visits(),
+            enemy_stats: enemy.stats,
+            enemy_simulations: self.enemy.simulations(),
             stopped: self.stopped,
-            rebuilds: self.my.tree.as_ref().map_or(0, |t| t.rebuilds())
-                + self.enemy.tree.as_ref().map_or(0, |t| t.rebuilds()),
+            rebuilds: self.my.rebuilds() + self.enemy.rebuilds(),
+            belief,
         }
     }
 
@@ -344,8 +734,8 @@ impl AdvisorSearchJob {
             enemy_simulations: p.enemy_simulations,
             stopped: p.stopped,
             rebuilds: p.rebuilds,
-            my_node_count: self.my.tree.as_ref().map_or(0, |t| t.node_count()),
-            enemy_node_count: self.enemy.tree.as_ref().map_or(0, |t| t.node_count()),
+            my_node_count: self.my.node_count(),
+            enemy_node_count: self.enemy.node_count(),
             my_actions: p
                 .my_stats
                 .iter()
@@ -359,7 +749,114 @@ impl AdvisorSearchJob {
                     },
                 })
                 .collect(),
+            belief: p.belief,
         }
+    }
+}
+
+/// 一侧搜索的多世界根层进度（加权融合结果 + 方差）。
+struct WeightedSideProgress {
+    stats: Vec<(BattleAction, ActionStats)>,
+    baseline: Option<f64>,
+    q_variance: BTreeMap<String, f64>,
+}
+
+/// 把一侧世界树列表的根层统计融合成一份根层统计。
+///
+/// - 单世界（权重 1.0）：走直通分支，返回与旧单树实现逐位相同的结果；
+/// - 多世界：按 action_id 字典序输出（确定性，不依赖树/哈希迭代序）；某动作只在部分
+///   世界有统计时按这些世界的权重重归一（与 `world_search` 同口径）。
+fn weighted_side_progress(s: &SideSearch) -> WeightedSideProgress {
+    if s.worlds.len() == 1 && (s.worlds[0].weight - 1.0).abs() <= f64::EPSILON {
+        let w = &s.worlds[0];
+        let stats = w
+            .tree
+            .as_ref()
+            .map(|t| s.agent.tree_root_stats(t))
+            .unwrap_or_default();
+        let baseline = w
+            .tree
+            .as_ref()
+            .and_then(|t| s.agent.tree_root_baseline(t));
+        return WeightedSideProgress {
+            stats,
+            baseline,
+            q_variance: BTreeMap::new(),
+        };
+    }
+    struct Acc {
+        action: BattleAction,
+        w_sum: f64,
+        wq_sum: f64,
+        wv_sum: f64,
+        terms: Vec<(f64, f64)>,
+    }
+    let mut acc: BTreeMap<String, Acc> = BTreeMap::new();
+    let mut bw_sum = 0.0f64;
+    let mut b_sum = 0.0f64;
+    for w in &s.worlds {
+        let weight = if w.weight.is_finite() && w.weight > 0.0 {
+            w.weight
+        } else {
+            0.0
+        };
+        let Some(tree) = w.tree.as_ref() else {
+            continue;
+        };
+        if weight <= 0.0 {
+            continue;
+        }
+        if let Some(b) = s.agent.tree_root_baseline(tree) {
+            bw_sum += weight;
+            b_sum += weight * b;
+        }
+        for (action, st) in s.agent.tree_root_stats(tree) {
+            if st.visits == 0 {
+                continue;
+            }
+            let q = st.total_reward / f64::from(st.visits);
+            let id = crate::deep_advisor::action_id_for(&action);
+            let e = acc.entry(id).or_insert_with(|| Acc {
+                action: action.clone(),
+                w_sum: 0.0,
+                wq_sum: 0.0,
+                wv_sum: 0.0,
+                terms: Vec::new(),
+            });
+            e.w_sum += weight;
+            e.wq_sum += weight * q;
+            e.wv_sum += weight * f64::from(st.visits);
+            e.terms.push((weight, q));
+        }
+    }
+    let mut stats = Vec::with_capacity(acc.len());
+    let mut q_variance = BTreeMap::new();
+    for (id, e) in acc {
+        if e.w_sum <= 0.0 {
+            continue;
+        }
+        let q = e.wq_sum / e.w_sum;
+        let visits = (e.wv_sum.round() as u32).max(1);
+        let mut var = 0.0f64;
+        for (weight, qk) in &e.terms {
+            let p = weight / e.w_sum;
+            let d = qk - q;
+            var += p * d * d;
+        }
+        if e.terms.len() > 1 {
+            q_variance.insert(id, var);
+        }
+        stats.push((e.action, ActionStats::new(visits, q * f64::from(visits))));
+    }
+    let baseline = if bw_sum > 0.0 {
+        Some((b_sum / bw_sum).clamp(0.0, 1.0))
+    } else {
+        None
+    };
+    WeightedSideProgress {
+        stats,
+        baseline,
+        q_variance,
     }
 }
 
@@ -841,5 +1338,337 @@ mod tests {
         state.sides[1].skip_to_end = true;
         let mut job = open_job(&state, 9);
         assert_eq!(job.run_side_until(AdvisorSide::Enemy, until), 0, "无树的一侧返回 0");
+    }
+
+    // ─────────────────────── ADR-487 信念多世界作业用例 ───────────────────────
+
+    use crate::perception::belief::world_domain::{
+        BeliefDomainFormInput, BeliefDomainInput, BELIEF_DOMAIN_SCHEMA,
+    };
+    use crate::perception::belief::world_search::{
+        AdvisorBeliefHostConfig, BeliefObservationTracker, BeliefVisibilityPolicy,
+    };
+    use battle_core::models::battle_pet_spec::PetStatsSpec;
+
+    /// 信念夹具：双方各 3 只、完整形态/技能域；对手 3 槽在协议名单口径下全揭示。
+    fn belief_fixture() -> (BattleState, Arc<BeliefWorldDomain>) {
+        let skill = |name: &str, power: i32| BattleSkillSpec {
+            id: name.to_string(),
+            name: name.to_string(),
+            power,
+            r#type: "normal".to_string(),
+            category: "physical".to_string(),
+            energy_cost: 1,
+            counter_type: "none".to_string(),
+            ..Default::default()
+        };
+        let stats = PetStatsSpec {
+            hp: 100,
+            attack: 100,
+            magic_attack: 100,
+            defense: 100,
+            magic_defense: 100,
+            speed: 100,
+        };
+        let base_stats = PetStatsSpec {
+            hp: 60,
+            attack: 60,
+            magic_attack: 60,
+            defense: 60,
+            magic_defense: 60,
+            speed: 60,
+        };
+        let pet = |name: &str, form_uid: &str, skill_names: &[&str]| {
+            let spec = BattlePetSpec {
+                id: format!("id-{name}"),
+                name: name.to_string(),
+                form_uid: Some(form_uid.to_string()),
+                types: vec!["normal".to_string()],
+                level: 60,
+                skills: skill_names.iter().map(|n| skill(n, 50)).collect(),
+                stats,
+                base_stats,
+                ..Default::default()
+            };
+            PetBattleState {
+                spec,
+                current_hp: 100,
+                max_hp: 100,
+                energy: 10,
+                energy_cap: 10,
+                ..Default::default()
+            }
+        };
+        let state = BattleState {
+            sides: vec![
+                BattleSide {
+                    pets: vec![
+                        pet("我方A", "uid-my-a", &["撞击", "猛击", "重压"]),
+                        pet("我方B", "uid-my-b", &["撞击"]),
+                        pet("我方C", "uid-my-c", &["撞击"]),
+                    ],
+                    current_idx: 0,
+                    lives: 4,
+                    ..Default::default()
+                },
+                BattleSide {
+                    pets: vec![
+                        pet("敌方A", "uid-en-a", &["水枪", "水炮"]),
+                        pet("敌方B", "uid-en-b", &["撞击"]),
+                        pet("敌方C", "uid-en-c", &["撞击"]),
+                    ],
+                    current_idx: 0,
+                    lives: 4,
+                    ..Default::default()
+                },
+            ],
+            turn: 2,
+            natural_round: 2,
+            ..Default::default()
+        };
+        let forms = vec![
+            ("我方A", "uid-my-a", vec!["撞击", "猛击", "重压"]),
+            ("我方B", "uid-my-b", vec!["撞击"]),
+            ("我方C", "uid-my-c", vec!["撞击"]),
+            ("敌方A", "uid-en-a", vec!["水枪", "水炮", "咬碎", "护盾"]),
+            ("敌方B", "uid-en-b", vec!["撞击", "咬碎"]),
+            ("敌方C", "uid-en-c", vec!["撞击", "护盾"]),
+        ]
+        .into_iter()
+        .map(|(species, uid, learn)| BeliefDomainFormInput {
+            form_uid: uid.to_string(),
+            species: species.to_string(),
+            base_stats: [60, 60, 60, 60, 60, 60],
+            types: vec!["normal".to_string()],
+            trait_name: None,
+            trait_candidates: Vec::new(),
+            learnable_skills: learn.iter().map(|s| s.to_string()).collect(),
+        })
+        .collect();
+        let skills = ["撞击", "猛击", "重压", "水枪", "水炮", "咬碎", "护盾"]
+            .iter()
+            .map(|n| skill(n, 50))
+            .collect();
+        let input = BeliefDomainInput {
+            schema: BELIEF_DOMAIN_SCHEMA.to_string(),
+            version: "job-test-domain-v1".to_string(),
+            forms,
+            skills,
+        };
+        let domain = Arc::new(BeliefWorldDomain::from_input(&input).expect("夹具域合法"));
+        (state, domain)
+    }
+
+    fn protocol_visibility(state: &BattleState) -> ObservedVisibility {
+        let mut tracker = BeliefObservationTracker::new(BeliefVisibilityPolicy::ProtocolRoster);
+        tracker.observe_state(state, 0);
+        tracker.visibility()
+    }
+
+    fn belief_setup(
+        domain: Option<Arc<BeliefWorldDomain>>,
+        k: u32,
+        visibility: ObservedVisibility,
+    ) -> AdvisorBeliefSetup {
+        AdvisorBeliefSetup {
+            world: BeliefWorldConfig {
+                k,
+                max_lineup_hypotheses: 8,
+            },
+            domain,
+            prior: None,
+            visibility,
+            anchors: VersionAnchors::default(),
+            decision_kind: DecisionKind::ActionSelection,
+            revision: 0,
+            enemy_model: None,
+            team_belief: None,
+        }
+    }
+
+    fn open_belief_job(
+        state: &BattleState,
+        seed: u64,
+        setup: AdvisorBeliefSetup,
+    ) -> AdvisorSearchJob {
+        AdvisorSearchJob::open_with_belief(
+            machine(),
+            machine(),
+            state,
+            0,
+            1,
+            seed,
+            Some(setup),
+        )
+    }
+
+    #[test]
+    fn belief_job_expands_dual_trees_k_worlds_and_reports_observability() {
+        let (state, domain) = belief_fixture();
+        let vis = protocol_visibility(&state);
+        let job1 = open_belief_job(&state, 460, belief_setup(Some(domain.clone()), 1, vis.clone()));
+        let mut job3 = open_belief_job(&state, 460, belief_setup(Some(domain.clone()), 3, vis));
+
+        // K=3：我方建议树与敌方预测树各 3 棵世界树（双树同一批世界）；K=1：单世界 1 棵。
+        assert_eq!(job1.my.worlds.len(), 1);
+        assert_eq!(job1.enemy.worlds.len(), 1);
+        assert_eq!(job3.my.worlds.len(), 3, "我方建议树应展开 K 个世界");
+        assert_eq!(job3.enemy.worlds.len(), 3, "敌方预测树必须同样多世界");
+        assert!(job3.my.worlds.iter().all(|w| w.tree.is_some()));
+        assert!(job3.enemy.worlds.iter().all(|w| w.tree.is_some()));
+        assert_eq!(
+            job3.tree_node_cap(),
+            (TREE_NODE_CAP_DEFAULT / 3).max(1),
+            "多世界树数 2K：单棵内存阀按 K 等比缩小（总内存高水位不放大）"
+        );
+        assert_eq!(job1.tree_node_cap(), TREE_NODE_CAP_DEFAULT);
+        let w = job3.my.worlds[0].weight;
+        assert!(job3.my.worlds.iter().all(|x| (x.weight - w).abs() < 1e-9));
+        assert!((job3.my.worlds.iter().map(|x| x.weight).sum::<f64>() - 1.0).abs() < 1e-9);
+
+        let p1 = job1.belief_progress().expect("K=1 有信念进度").clone();
+        let p3 = job3.belief_progress().expect("K=3 有信念进度").clone();
+        assert_eq!(p3.belief_source, BELIEF_WORLD_SCHEMA);
+        assert_eq!(p3.fallback_reason, None);
+        assert_eq!(p3.k_requested, 3);
+        assert_eq!(p3.worlds_used, 3);
+        assert_eq!(p3.world_hashes.len(), 3);
+        assert_eq!(p3.world_weights.len(), 3);
+        assert!((p3.effective_worlds - 3.0).abs() < 1e-9, "无先验/无阵容假设时权重均匀");
+        assert!((p3.max_world_weight - 1.0 / 3.0).abs() < 1e-9);
+        assert_eq!(p1.effective_worlds, 1.0);
+        assert_eq!(p1.k_requested, 1);
+        assert_eq!(p1.worlds_used, 1);
+        assert_ne!(p1.effective_worlds, p3.effective_worlds, "effective_worlds 随 K 变化");
+
+        // 推进后两侧根层均有统计；每个世界树都分到过迭代（预算轮转均分，不放大）。
+        assert_eq!(job3.step(240), 240);
+        let prog = job3.progress();
+        assert!(!prog.my_stats.is_empty(), "我方加权根层统计非空");
+        assert!(!prog.enemy_stats.is_empty(), "敌方预测树加权根层统计非空");
+        assert!(
+            job3.my.worlds.iter().all(|x| x.tree.as_ref().unwrap().simulations() > 0),
+            "每个我方世界树都被推进"
+        );
+        assert!(
+            job3.enemy.worlds.iter().all(|x| x.tree.as_ref().unwrap().simulations() > 0),
+            "每个敌方世界树都被推进"
+        );
+        let bp = prog.belief.clone().expect("progress 带 belief 块");
+        assert!(!bp.my_action_q_variance.is_empty(), "多世界应报世界间 Q 方差");
+        assert!(bp.my_action_q_variance.values().all(|v| v.is_finite() && *v >= 0.0));
+        let out = job3.progress_out();
+        assert!(out.belief.is_some(), "progress_out 透出 belief（宿主 JSON 消费）");
+        assert_eq!(out.iterations, 240);
+        assert!(out.my_actions.iter().all(|a| a.visits >= 1));
+        assert!(out.my_baseline.is_some() && out.my_baseline.unwrap() >= 0.0);
+        // 单世界（K=1）走直通统计：不产生世界间方差条目。
+        let mut job1 = job1;
+        job1.step(40);
+        let p = job1.progress();
+        assert!(p.belief.unwrap().my_action_q_variance.is_empty());
+        assert!(!p.my_stats.is_empty());
+    }
+
+    #[test]
+    fn belief_job_same_seed_replays_identically() {
+        let (state, domain) = belief_fixture();
+        let vis = protocol_visibility(&state);
+        let run = || {
+            let mut job = open_belief_job(
+                &state,
+                777,
+                belief_setup(Some(domain.clone()), 3, vis.clone()),
+            );
+            job.step(137);
+            let out = job.progress_out();
+            serde_json::to_string(&out).expect("序列化进度")
+        };
+        let a = run();
+        let b = run();
+        assert_eq!(a, b, "同种子同输入的分步搜索进度必须逐字段一致");
+    }
+
+    #[test]
+    fn belief_job_fallback_is_explicit_and_does_not_block_advice() {
+        let (state, domain) = belief_fixture();
+        let vis = protocol_visibility(&state);
+
+        // 缺域 ⇒ fallback_single_world + domain_missing，但仍可推进出根层统计。
+        let mut job = open_belief_job(&state, 11, belief_setup(None, 3, vis.clone()));
+        let bp = job.belief_progress().expect("回退也有显式信念进度").clone();
+        assert_eq!(bp.belief_source, "fallback_single_world");
+        assert_eq!(bp.fallback_reason.as_deref(), Some("domain_missing"));
+        assert_eq!(bp.effective_worlds, 1.0);
+        assert_eq!(bp.worlds_used, 0);
+        assert_eq!(bp.k_requested, 3);
+        assert_eq!(job.my.worlds.len(), 1);
+        job.step(40);
+        assert!(!job.progress().my_stats.is_empty(), "回退路径仍产出建议所需统计");
+
+        // K 非法 ⇒ 显式配置原因码回退。
+        let job = open_belief_job(&state, 11, belief_setup(Some(domain), 0, vis));
+        let bp = job.belief_progress().expect("回退有进度").clone();
+        assert_eq!(bp.belief_source, "fallback_single_world");
+        assert!(
+            bp.fallback_reason
+                .as_deref()
+                .unwrap_or_default()
+                .contains("belief_world_k_out_of_range"),
+            "reason={:?}",
+            bp.fallback_reason
+        );
+    }
+
+    /// observed 红线：同公开观测、不同隐藏真值（敌方未揭示技能不同）⇒ 世界采样分布逐字段相同。
+    #[test]
+    fn belief_job_world_sampling_depends_only_on_public_observation() {
+        let (state_a, domain) = belief_fixture();
+        let mut state_b = state_a.clone();
+        // 只改对手隐藏技能真值（公开观测：协议名单只揭示物种/形态，尚未有任何施放史）。
+        state_b.sides[1].pets[0].spec.skills = vec![BattleSkillSpec {
+            id: "咬碎".to_string(),
+            name: "咬碎".to_string(),
+            power: 50,
+            r#type: "normal".to_string(),
+            category: "physical".to_string(),
+            energy_cost: 1,
+            counter_type: "none".to_string(),
+            ..Default::default()
+        }];
+        let vis = protocol_visibility(&state_a);
+        assert_eq!(vis, protocol_visibility(&state_b), "公开观测一致");
+        let ja = open_belief_job(&state_a, 460, belief_setup(Some(domain.clone()), 3, vis.clone()));
+        let jb = open_belief_job(&state_b, 460, belief_setup(Some(domain), 3, vis));
+        let pa = ja.belief_progress().unwrap();
+        let pb = jb.belief_progress().unwrap();
+        assert_eq!(pa.public_decision_seed, pb.public_decision_seed, "公开决策种子不得含隐藏真值");
+        assert_eq!(pa.snapshot_hash, pb.snapshot_hash, "公开观测相同 ⇒ 信念快照哈希相同");
+        assert_eq!(pa.world_hashes, pb.world_hashes, "隐藏真值不得改变世界采样");
+        assert_eq!(pa.world_weights, pb.world_weights);
+    }
+
+    #[test]
+    fn advisor_belief_host_config_defaults_and_validation() {
+        let def = AdvisorBeliefHostConfig::from_json("{}").expect("缺省配置合法");
+        assert!(!def.enabled, "默认关闭（旧行为不变）");
+        assert_eq!(def.k, 3);
+        assert_eq!(def.visibility_policy, BeliefVisibilityPolicy::ProtocolRoster);
+        assert!(def.use_prior);
+
+        let cfg = AdvisorBeliefHostConfig::from_json(
+            r#"{"enabled":true,"k":4,"visibility_policy":"opponent_active_only_conservative"}"#,
+        )
+        .expect("显式配置合法");
+        assert!(cfg.enabled);
+        assert_eq!(cfg.k, 4);
+        assert_eq!(
+            cfg.visibility_policy,
+            BeliefVisibilityPolicy::ActiveOnlyConservative
+        );
+
+        assert!(AdvisorBeliefHostConfig::from_json(r#"{"k":0}"#).is_err());
+        assert!(AdvisorBeliefHostConfig::from_json(r#"{"k":33}"#).is_err());
+        assert!(AdvisorBeliefHostConfig::from_json("{oops").is_err());
     }
 }

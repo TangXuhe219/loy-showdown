@@ -85,6 +85,200 @@ pub fn prior_bundle_generation() -> u32 {
     battle_ai::perception::belief::PriorStore::global().generation() as u32
 }
 
+// ══════════════════════════════════════════════════
+//  ADR-487：信念多世界宿主通道（合法域 / 配置；wasm 同名同义）
+// ══════════════════════════════════════════════════
+
+/// ADR-487：安装/热替换信念世界合法域（`belief_domain/v1` JSON），返回安装序号。
+///
+/// 失败语义同 [`install_prior_bundle`]：解析/校验/构建失败返回 None 且旧域保持不变。
+/// 合法域只含宿主数据；引擎规则推导值（初始能量 / 上限 / 生命%）由 Rust 单点计算。
+#[uniffi::export]
+pub fn install_belief_world_domain(json: String) -> Option<u32> {
+    match battle_ai::perception::belief::BeliefDomainStore::global().install_json(&json) {
+        Ok(generation) => Some(generation as u32),
+        Err(e) => {
+            eprintln!("[install_belief_world_domain] 失败（旧域保持不变）: {e}");
+            None
+        }
+    }
+}
+
+/// 当前信念世界合法域安装序号（0 = 从未安装；作业按 `domain_missing` 显式回退单世界）。
+#[uniffi::export]
+pub fn belief_world_domain_generation() -> u32 {
+    battle_ai::perception::belief::BeliefDomainStore::global().generation() as u32
+}
+
+/// ADR-487：从已初始化的种子库（`init_database` 打开）构建并安装信念世界合法域。
+///
+/// 单点映射：`pet_forms` → 形态域（种族值/属性/特性/学习面）；`skills` → 完整技能规格
+/// （含 is_common/巧变范围/自带冷却）；初始能量/上限/生命% 由域构建期 `TraitRegistry`
+/// 求得（L1-018）。DB 未初始化 / 查询失败 / 域构建失败 ⇒ None（旧域保持不变）。
+#[uniffi::export]
+pub fn install_belief_world_domain_from_db(version: String) -> Option<u32> {
+    let domain = build_belief_domain_from_db(&version).ok()?;
+    Some(
+        battle_ai::perception::belief::BeliefDomainStore::global()
+            .install_domain(domain) as u32,
+    )
+}
+
+/// 设置军师信念多世界配置（`advisor_belief_config/v1` JSON；缺省 `enabled=false`）。
+///
+/// 返回配置序号；解析/校验失败返回 None 且旧配置保持不变。
+#[uniffi::export]
+pub fn set_advisor_belief_config(json: String) -> Option<u32> {
+    match boundary_common::advisor::set_advisor_belief_host_config(&json) {
+        Ok(generation) => Some(generation),
+        Err(e) => {
+            eprintln!("[set_advisor_belief_config] 失败（旧配置保持不变）: {e}");
+            None
+        }
+    }
+}
+
+/// 当前军师信念配置 JSON（`{generation, config}`；诊断/日志用）。
+#[uniffi::export]
+pub fn advisor_belief_config_json() -> String {
+    boundary_common::advisor::advisor_belief_host_config_json()
+}
+
+/// FFI 侧信念域构建：种子库行 → `belief_domain/v1` 原始输入 → 引擎规则单点补全。
+fn build_belief_domain_from_db(
+    version: &str,
+) -> Result<battle_ai::perception::belief::world_sampler::BeliefWorldDomain, String> {
+    use battle_ai::perception::belief::world_domain::{
+        BeliefDomainFormInput, BeliefDomainInput, BELIEF_DOMAIN_SCHEMA,
+    };
+    let learnable = query_all_form_skill_names();
+    // 与 self-play / Web 域构建同口径：剔除首领形态（非基础物种），主形态优先 + form_uid 升序
+    // （`by_species` 首形态 = 主形态，三端一致）。
+    let mut form_rows = query_all_pet_forms();
+    form_rows.retain(|f| f.form_type != "leader");
+    form_rows.sort_by(|a, b| {
+        b.is_primary_form
+            .cmp(&a.is_primary_form)
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    let forms: Vec<BeliefDomainFormInput> = form_rows
+        .into_iter()
+        .map(|f| {
+            let mut types = Vec::new();
+            if !f.primary_type.trim().is_empty() {
+                types.push(f.primary_type.clone());
+            }
+            if let Some(secondary) = f.secondary_type.clone().filter(|s| !s.trim().is_empty()) {
+                types.push(secondary);
+            }
+            BeliefDomainFormInput {
+                learnable_skills: learnable.get(&f.id).cloned().unwrap_or_default(),
+                form_uid: f.id.clone(),
+                species: f.pet_name.clone(),
+                base_stats: [
+                    f.hp,
+                    f.attack,
+                    f.magic_attack,
+                    f.defense,
+                    f.magic_defense,
+                    f.speed,
+                ],
+                types,
+                trait_name: f.trait_name.clone().filter(|s| !s.trim().is_empty()),
+                trait_candidates: Vec::new(),
+            }
+        })
+        .collect();
+    let skills = query_all_skills_for_belief_domain()?;
+    let input = BeliefDomainInput {
+        schema: BELIEF_DOMAIN_SCHEMA.to_string(),
+        version: version.to_string(),
+        forms,
+        skills,
+    };
+    battle_ai::perception::belief::world_sampler::BeliefWorldDomain::from_input(&input)
+}
+
+/// 学习面全量查询（`pet_forms.form_uid → 有序去重技能名`；同名连续块保 id 大者，
+/// 与 self-play 域构建同口径）。
+fn query_all_form_skill_names() -> std::collections::HashMap<String, Vec<String>> {
+    let conn = db_conn();
+    let Ok(mut stmt) = conn.prepare(
+        "SELECT pf.form_uid, s.name FROM pet_form_skills pfs \
+         JOIN pet_forms pf ON pf.id = pfs.form_id \
+         JOIN skills s ON s.id = pfs.skill_id \
+         ORDER BY pf.form_uid ASC, s.name ASC, s.id ASC",
+    ) else {
+        return std::collections::HashMap::new();
+    };
+    let mut out: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
+    if let Ok(rows) = stmt.query_map([], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+    }) {
+        for (form_uid, name) in rows.flatten() {
+            let list = out.entry(form_uid).or_default();
+            if list.last().map(|s| s == &name).unwrap_or(false) {
+                list.pop();
+            }
+            list.push(name);
+        }
+    }
+    out
+}
+
+/// 技能全表 → `BattleSkillSpec`（信念域专用；不改既有导出 Record `SkillRow`，防绑定校验和漂移）。
+fn query_all_skills_for_belief_domain(
+) -> Result<Vec<battle_core::models::battle_skill_spec::BattleSkillSpec>, String> {
+    let conn = db_conn();
+    let mut stmt = conn
+        .prepare(
+            "SELECT name, power, type, category, priority, cost, max_hits, \
+             COALESCE(has_additional_effects, 0), COALESCE(transmission, 0), COALESCE(has_burst, 0), \
+             COALESCE(counter_type, 'none'), COALESCE(is_combo, 0), COALESCE(is_interrupt, 0), \
+             COALESCE(is_charge_skill, 0), COALESCE(is_swift, 0), COALESCE(is_common, 0), \
+             COALESCE(qiao_bian_scope, ''), COALESCE(self_cooldown, 0) \
+             FROM skills ORDER BY name ASC, id ASC",
+        )
+        .map_err(|e| format!("belief_domain_skills_prepare_failed: {e}"))?;
+    let rows = stmt
+        .query_map([], |row| {
+            let name: String = row.get(0)?;
+            let qiao: String = row.get(16)?;
+            let qiao_bian_scope = if qiao.trim().is_empty() {
+                None
+            } else {
+                serde_json::from_str(&qiao).ok()
+            };
+            Ok(battle_core::models::battle_skill_spec::BattleSkillSpec {
+                id: name.clone(),
+                name,
+                power: row.get(1)?,
+                r#type: row.get(2)?,
+                category: row.get(3)?,
+                priority: row.get(4)?,
+                energy_cost: row.get(5)?,
+                max_hits: row.get::<_, Option<i32>>(6)?,
+                has_additional_effects: row.get::<_, i32>(7)? != 0,
+                transmission: row.get(8)?,
+                has_burst: row.get::<_, i32>(9)? != 0,
+                counter_type: row.get(10)?,
+                is_combo: row.get::<_, i32>(11)? != 0,
+                is_interrupt: row.get::<_, i32>(12)? != 0,
+                is_charge_skill: row.get::<_, i32>(13)? != 0,
+                is_swift: row.get::<_, i32>(14)? != 0,
+                is_common: row.get::<_, i32>(15)? != 0,
+                qiao_bian_scope,
+                self_cooldown: row.get(17)?,
+            })
+        })
+        .map_err(|e| format!("belief_domain_skills_query_failed: {e}"))?;
+    let mut out = Vec::new();
+    for r in rows {
+        out.push(r.map_err(|e| format!("belief_domain_skills_row_failed: {e}"))?);
+    }
+    Ok(out)
+}
+
 /// P1-6：隔离引擎 panic（对齐 wasm 侧 catch_unwind 兜底）。
 /// 在会话锁持有期间执行引擎调用；panic 被捕获前不会越过 MutexGuard Drop，
 /// 因此不会毒化会话锁（毒化后本局 step/start/end 全部失败且无法重置）。
@@ -1332,6 +1526,9 @@ mod battle_session {
 
     /// 曝光账更新（ADR-139/179）：**execute_turn 前**调用（捕获施放时在场宠槽）。
     /// 语义同 self-play `TurnRecorder::mark_revealed`：技能一经施放即公开；幂等。
+    ///
+    /// ADR-487：同时把「携带面原槽位且非变形」的公开施放写入 `observed_skill_slots`
+    /// （号位保留，供信念快照 `ObservedVisibility` 构建；守卫单点在 boundary-common）。
     pub(crate) fn mark_action_reveals(
         sess: &mut SessionState,
         a0: &BattleAction,
@@ -1339,6 +1536,19 @@ mod battle_session {
     ) {
         let slot0 = sess.state.sides[0].current_idx;
         let slot1 = sess.state.sides[1].current_idx;
+        let mut observed: Vec<(usize, usize, usize, String)> = Vec::new();
+        for (side, slot, action) in [(0usize, slot0, a0), (1usize, slot1, a1)] {
+            if let BattleAction::UseSkill { skill_index, .. } = action {
+                if let Some((face, name)) = boundary_common::advisor::observed_cast_record(
+                    &sess.state,
+                    side,
+                    slot,
+                    *skill_index,
+                ) {
+                    observed.push((side, slot, face, name));
+                }
+            }
+        }
         if let BattleAction::UseSkill { skill_index, .. } = a0 {
             if slot0 < 9 && *skill_index < 4 {
                 sess.reveals[0][slot0][*skill_index] = true;
@@ -1348,6 +1558,12 @@ mod battle_session {
             if slot1 < 9 && *skill_index < 4 {
                 sess.reveals[1][slot1][*skill_index] = true;
             }
+        }
+        for (side, slot, face, name) in observed {
+            sess.observed_skill_slots[side]
+                .entry(slot)
+                .or_default()
+                .insert(face, name);
         }
     }
 
@@ -1378,6 +1594,10 @@ mod battle_session {
         /// 技能置位（语义同 self-play `TurnRecorder::mark_revealed`）。军师 observed
         /// 网 `set_reveal` 快照来源；新对局随会话重建归零。
         pub reveals: [[[bool; 4]; 9]; 2],
+        /// ADR-487：公开施放观测账（与 wasm 同名同义；`[侧] → 宠槽 → 号位 → 技能名`）。
+        /// 只记携带面原槽位且非本回合变形的施放（`observed_cast_face_index` 守卫）；
+        /// 信念快照 `ObservedVisibility.enemy_revealed_skill_slots` 由此构建。
+        pub observed_skill_slots: [std::collections::BTreeMap<usize, std::collections::BTreeMap<usize, String>>; 2],
         /// 对手行为建模库（P0-6 · AC-02）：对局内每回合 record 玩家真实动作，
         /// AI 搜索时按档位用 MixedOpponentSampler 采样（Standard 0.7 / Elite 0.85）。
         /// Free 档不采样建模（AiConfig.use_opponent_model=false），但 record 仍累积
@@ -1597,6 +1817,7 @@ mod battle_session {
             pending_action1: None,
             last_preaction_turn: 0,
             reveals: [[[false; 4]; 9]; 2],
+            observed_skill_slots: Default::default(),
             // P0-6 对手建模：新对局空库（Kotlin 对局前可先 load_experience 注入历史）
             experience: battle_ai::ExperienceDB::new(),
             // P0-8 军师博弈倾向：新对局重置敌方风格后验（均匀先验 0.2）
@@ -2609,6 +2830,8 @@ return Ok(());
         enemy_model: battle_ai::EnemyModel,
         ai_grade: String,
         reveals: [[[bool; 4]; 9]; 2],
+        /// ADR-487：信念多世界启用时的公开观测可见性（未启用为 None；快照期构建）。
+        visibility: Option<battle_ai::perception::belief::ObservedVisibility>,
     }
 
     /// 快照结果：`Done` = 已有结论（终局 `None` / 硬闸降级载荷），无需再计算。
@@ -2631,11 +2854,25 @@ return Ok(());
                 return SnapshotOutcome::Done(Some(payload));
             }
         }
+        let belief_cfg = boundary_common::advisor::advisor_belief_host_config();
+        let visibility = if belief_cfg.enabled {
+            let empty = std::collections::BTreeMap::new();
+            let slots = sess.observed_skill_slots.get(1).unwrap_or(&empty);
+            Some(boundary_common::advisor::belief_visibility_from_observations(
+                &sess.state,
+                0,
+                belief_cfg.visibility_policy,
+                slots,
+            ))
+        } else {
+            None
+        };
         SnapshotOutcome::Ready(AdvisorSnap {
             state: sess.state.clone(),
             enemy_model: sess.enemy_model.clone(),
             ai_grade: sess.ai_grade.clone(),
             reveals: sess.reveals,
+            visibility,
         })
     }
 
@@ -2646,6 +2883,7 @@ return Ok(());
             enemy_model,
             ai_grade,
             reveals,
+            visibility,
         } = match out {
             SnapshotOutcome::Done(v) => return v,
             SnapshotOutcome::Ready(s) => s,
@@ -2677,7 +2915,28 @@ return Ok(());
             ve.set_reveal(reveals);
             advisor = advisor.with_leaf_evaluator(ve);
         }
-        let out = advisor.analyze(&state);
+        // ADR-487：信念多世界（宿主配置开启时；未启用 ⇒ belief=None 旧行为不变）。
+        let belief_cfg = boundary_common::advisor::advisor_belief_host_config();
+        let belief = if belief_cfg.enabled {
+            let visibility = visibility.unwrap_or_else(|| {
+                boundary_common::advisor::belief_visibility_from_state(
+                    &state,
+                    0,
+                    belief_cfg.visibility_policy,
+                )
+            });
+            boundary_common::advisor::advisor_belief_setup(
+                &state,
+                0,
+                &enemy_model,
+                visibility,
+                &belief_cfg,
+                &crate::contract_hash(),
+            )
+        } else {
+            None
+        };
+        let out = advisor.analyze_with_belief(&state, belief.as_ref());
         serde_json::to_string(&out).ok()
     }
 
@@ -2705,6 +2964,7 @@ return Ok(());
             enemy_model,
             ai_grade,
             reveals,
+            visibility: _,
         } = match out {
             SnapshotOutcome::Done(v) => return v,
             SnapshotOutcome::Ready(s) => s,
@@ -20949,5 +21209,37 @@ mod tests {
 
         let _ = battle_session::end();
         *battle_session::session_lock() = None;
+    }
+
+    /// ADR-487：FFI 从种子库构建并安装信念世界合法域（`pet_forms` + `skills` + 学习面），
+    /// 规则推导值（初始能量/上限/生命%）经引擎 `TraitRegistry` 单点求得。
+    #[test]
+    fn belief_domain_from_db_builds_and_installs() {
+        let _guard = DB_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        init_tmp_db();
+        let generation =
+            install_belief_world_domain_from_db("ffi-test-db".to_string()).expect("域构建成功");
+        assert!(generation > 0);
+        let domain = battle_ai::perception::belief::BeliefDomainStore::global()
+            .snapshot()
+            .expect("域已安装");
+        assert!(domain.forms.len() >= 500, "forms={}", domain.forms.len());
+        assert!(domain.skills.len() >= 500, "skills={}", domain.skills.len());
+        assert_eq!(domain.version, "ffi-test-db");
+        assert!(domain.by_species.contains_key("迪莫"), "主形态索引含迪莫");
+        let form = domain
+            .forms
+            .get(domain.by_species.get("迪莫").unwrap())
+            .expect("迪莫形态在域内");
+        assert!(!form.learnable_skills.is_empty(), "学习面非空");
+        let registry = battle_core::abilities::TraitRegistry::default_registry();
+        assert_eq!(form.initial_energy, registry.initial_energy_for(form.trait_name.as_deref()));
+        assert_eq!(form.energy_cap, registry.energy_cap_for(form.trait_name.as_deref()));
+        // 首领形态不进入基础物种域（与 self-play/Web 同口径）。
+        assert!(
+            domain.forms.values().all(|f| !f.form_uid.is_empty()),
+            "形态 uid 非空"
+        );
+        battle_ai::perception::belief::BeliefDomainStore::global().clear();
     }
 }

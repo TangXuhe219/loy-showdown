@@ -69,6 +69,41 @@ pub fn prior_bundle_generation() -> u32 {
     battle_ai::perception::belief::PriorStore::global().generation() as u32
 }
 
+/// ADR-487：安装/热替换信念世界合法域（`belief_domain/v1`），返回安装序号。
+///
+/// 失败语义：解析/校验/构建失败时返回错误，当前域保持不变（旧域继续服务）。
+/// 合法域只含宿主数据（形态/种族值/特性/学习面 + 技能规格）；引擎规则推导值
+/// （初始能量 / 上限 / 初始生命%）由 Rust `TraitRegistry` 单点计算（L1-018）。
+#[wasm_bindgen]
+pub fn install_belief_world_domain(json: &str) -> Result<u32, JsValue> {
+    battle_ai::perception::belief::BeliefDomainStore::global()
+        .install_json(json)
+        .map(|generation| generation as u32)
+        .map_err(|e| JsValue::from_str(&e))
+}
+
+/// 当前信念世界合法域安装序号（0 = 从未安装，信念作业按 `domain_missing` 显式回退单世界）。
+#[wasm_bindgen]
+pub fn belief_world_domain_generation() -> u32 {
+    battle_ai::perception::belief::BeliefDomainStore::global().generation() as u32
+}
+
+/// ADR-487：设置产品军师作业的信念多世界配置（`advisor_belief_config/v1` JSON）。
+///
+/// 缺省 `enabled=false`（旧单世界行为不变）；显式开启后 `k` 缺省 3。返回配置序号；
+/// 解析失败返回错误且旧配置保持不变。
+#[wasm_bindgen]
+pub fn set_advisor_belief_config(json: &str) -> Result<u32, JsValue> {
+    boundary_common::advisor::set_advisor_belief_host_config(json)
+        .map_err(|e| JsValue::from_str(&e))
+}
+
+/// 当前军师信念配置 JSON（`{generation, config}`；诊断/日志用）。
+#[wasm_bindgen]
+pub fn advisor_belief_config_json() -> String {
+    boundary_common::advisor::advisor_belief_host_config_json()
+}
+
 // ══════════════════════════════════════════════
 //  DTO 类型（ADR-047 O-1：单点定义于 boundary-common，此处按线上契约名重导出）
 // ══════════════════════════════════════════════
@@ -1064,6 +1099,7 @@ pub(crate) mod battle_session {
     use battle_core::engine::faint_handler::FaintHandler;
     use battle_core::abilities::{TraitAwareHooks, TraitRegistry};
     use battle_ai::enemy_model::EnemyModel;
+    use battle_ai::perception::belief::ObservedVisibility;
     use std::sync::{Mutex, OnceLock};
     use base64::Engine;
     // ADR-047 O-1：快照 DTO 超集 + 组装逻辑单点实现（原本模块内 SnapXxx /
@@ -1107,6 +1143,12 @@ pub(crate) mod battle_session {
         /// 技能置位（语义同 self-play `TurnRecorder::mark_revealed`：技能一经施放即公开）。
         /// 军师 observed 网的 `set_reveal` 快照来源；新对局随会话重建归零。
         pub reveals: [[[bool; 4]; 9]; 2],
+        /// ADR-487：公开施放观测账（`[侧] → 宠槽 → 技能面号位 → 观测技能名`）——
+        /// 只记「携带面原槽位且非本回合变形技」的公开施放（`observed_cast_face_index`
+        /// 守卫，CORR-BATTLE-093 不冻结变形技）；`mark_action_reveals` 在执行前写入。
+        /// 信念快照的 `ObservedVisibility.enemy_revealed_skill_slots` 由此构建。
+        /// 随会话创建而空（新局自动复位）。
+        pub observed_skill_slots: [std::collections::BTreeMap<usize, std::collections::BTreeMap<usize, String>>; 2],
         /// 敌方博弈模型（M4 对手建模）：记录敌方（side 1）每回合实际指令动作，
         /// 维护 5 战术风格贝叶斯后验，供军师「博弈倾向」模块查询（对齐 Flutter
         /// `battle_advisor.dart` MctsBattleAdvisor._stylePosterior）。
@@ -1165,6 +1207,10 @@ pub(crate) mod battle_session {
     /// 曝光账更新（ADR-139/179）：**execute_turn 前**调用（捕获施放时在场宠槽）。
     /// 语义同 self-play `TurnRecorder::mark_revealed`：技能一经施放即公开；
     /// 幂等（bool OR），恢复路径重复执行同一动作对不重复计。
+    ///
+    /// ADR-487：同时把「携带面原槽位且非变形」的公开施放写入 `observed_skill_slots`
+    /// （号位保留，供信念快照 `ObservedVisibility` 构建；`observed_cast_face_index`
+    /// 单点守卫拦住追加技能/本回合变形技，CORR-BATTLE-093 不冻结变形技）。
     pub(crate) fn mark_action_reveals(
         sess: &mut SessionState,
         a0: &BattleAction,
@@ -1172,6 +1218,20 @@ pub(crate) mod battle_session {
     ) {
         let slot0 = sess.state.sides[0].current_idx;
         let slot1 = sess.state.sides[1].current_idx;
+        // 先只读收集观测（state 在执行前），再一次性落账（借用分离）。
+        let mut observed: Vec<(usize, usize, usize, String)> = Vec::new();
+        for (side, slot, action) in [(0usize, slot0, a0), (1usize, slot1, a1)] {
+            if let BattleAction::UseSkill { skill_index, .. } = action {
+                if let Some((face, name)) = boundary_common::advisor::observed_cast_record(
+                    &sess.state,
+                    side,
+                    slot,
+                    *skill_index,
+                ) {
+                    observed.push((side, slot, face, name));
+                }
+            }
+        }
         if let BattleAction::UseSkill { skill_index, .. } = a0 {
             if slot0 < 9 && *skill_index < 4 {
                 sess.reveals[0][slot0][*skill_index] = true;
@@ -1182,6 +1242,56 @@ pub(crate) mod battle_session {
                 sess.reveals[1][slot1][*skill_index] = true;
             }
         }
+        for (side, slot, face, name) in observed {
+            sess.observed_skill_slots[side]
+                .entry(slot)
+                .or_default()
+                .insert(face, name);
+        }
+    }
+
+    /// ADR-487：当前军师信念配置（单点实现在 `boundary_common::advisor`，wasm/FFI 共用）。
+    fn advisor_belief_config() -> battle_ai::perception::belief::AdvisorBeliefHostConfig {
+        boundary_common::advisor::advisor_belief_host_config()
+    }
+
+    /// ADR-487：由会话公开观测账构建决策点可见性（仅公开事实；不含隐藏真值）。
+    fn belief_visibility_from_session(sess: &SessionState, side: usize) -> ObservedVisibility {
+        let cfg = advisor_belief_config();
+        let opp = 1usize.wrapping_sub(side);
+        let empty = std::collections::BTreeMap::new();
+        let slots = sess.observed_skill_slots.get(opp).unwrap_or(&empty);
+        boundary_common::advisor::belief_visibility_from_observations(
+            &sess.state,
+            side,
+            cfg.visibility_policy,
+            slots,
+        )
+    }
+
+    /// ADR-487：仅由公开状态构建可见性（快照缺 visibility 时的兜底：协议名单 + 在场形态；
+    /// 不含施放史，显式降级由调用方/日志留痕）。
+    fn belief_visibility_from_state(state: &BattleState, side: usize) -> ObservedVisibility {
+        let cfg = advisor_belief_config();
+        boundary_common::advisor::belief_visibility_from_state(state, side, cfg.visibility_policy)
+    }
+
+    /// ADR-487：按宿主配置构建军师作业/同步建议的信念多世界输入（单点边界层）。
+    fn advisor_belief_setup(
+        state: &BattleState,
+        side: usize,
+        enemy_model: &battle_ai::EnemyModel,
+        visibility: ObservedVisibility,
+    ) -> Option<battle_ai::AdvisorBeliefSetup> {
+        let cfg = advisor_belief_config();
+        boundary_common::advisor::advisor_belief_setup(
+            state,
+            side,
+            enemy_model,
+            visibility,
+            &cfg,
+            &crate::build_canary(),
+        )
     }
 
     pub(crate) fn session() -> &'static Mutex<Option<SessionState>> {
@@ -1549,6 +1659,7 @@ pub(crate) mod battle_session {
             pending_actions: None,
             last_actions: None,
             reveals: [[[false; 4]; 9]; 2],
+            observed_skill_slots: Default::default(),
             enemy_model: EnemyModel::new(),
             // 新对局空库（Web 侧可在对局前 load_experience_records 注入历史）
             experience: battle_ai::ExperienceDB::new(),
@@ -2906,7 +3017,7 @@ pub(crate) mod battle_session {
         };
         match out {
             AdviceSnapshot::Done(payload) => payload,
-            AdviceSnapshot::Ready(state, enemy_model, ai_grade, reveals) => {
+            AdviceSnapshot::Ready(state, enemy_model, ai_grade, reveals, _visibility) => {
                 Some(search_pending_payload(&state, &enemy_model, &ai_grade, reveals))
             }
         }
@@ -2944,6 +3055,7 @@ pub(crate) mod battle_session {
             enemy_simulations: 0,
             stopped: false,
             rebuilds: 0,
+            belief: None,
         };
         let out = advisor_for(enemy_model, ai_grade, reveals).assemble(state, &empty);
         serde_json::to_string(&out).unwrap_or_default()
@@ -2990,7 +3102,13 @@ pub(crate) mod battle_session {
     /// 军师快照结果：`Done` = 已有结论（终局 `None` / ADR-263 硬闸停发载荷），无需再计算。
     /// 与 core/ffi `SnapshotOutcome` 同型（ADR-329 1b 双端对称）。
     enum AdviceSnapshot {
-        Ready(BattleState, battle_ai::EnemyModel, String, [[[bool; 4]; 9]; 2]),
+        Ready(
+            BattleState,
+            battle_ai::EnemyModel,
+            String,
+            [[[bool; 4]; 9]; 2],
+            Option<ObservedVisibility>,
+        ),
         Done(Option<String>),
     }
 
@@ -3007,23 +3125,33 @@ pub(crate) mod battle_session {
         {
             return AdviceSnapshot::Done(Some(payload));
         }
+        // ADR-487：信念多世界启用时随快照携带公开观测可见性（Worker 快照通道复用）。
+        let visibility = if advisor_belief_config().enabled {
+            Some(belief_visibility_from_session(sess, 0))
+        } else {
+            None
+        };
         AdviceSnapshot::Ready(
             sess.state.clone(),
             sess.enemy_model.clone(),
             sess.ai_grade.clone(),
             sess.reveals,
+            visibility,
         )
     }
 
     /// 由快照计算军师建议（不碰会话、不持锁）。
     fn advice_from_snapshot(out: AdviceSnapshot) -> Option<String> {
-        let (state, enemy_model, ai_grade, reveals) = match out {
+        let (state, enemy_model, ai_grade, reveals, visibility) = match out {
             AdviceSnapshot::Done(v) => return v,
-            AdviceSnapshot::Ready(state, enemy_model, ai_grade, reveals) => {
-                (state, enemy_model, ai_grade, reveals)
+            AdviceSnapshot::Ready(state, enemy_model, ai_grade, reveals, visibility) => {
+                (state, enemy_model, ai_grade, reveals, visibility)
             }
         };
-        let out = advisor_for(&enemy_model, &ai_grade, reveals).analyze(&state);
+        let visibility = visibility.unwrap_or_else(|| belief_visibility_from_state(&state, 0));
+        let belief = advisor_belief_setup(&state, 0, &enemy_model, visibility);
+        let out = advisor_for(&enemy_model, &ai_grade, reveals)
+            .analyze_with_belief(&state, belief.as_ref());
         serde_json::to_string(&out).ok()
     }
 
@@ -3139,10 +3267,13 @@ pub(crate) mod battle_session {
                 let _ = advisor_jobs_clear();
                 (0, payload)
             }
-            AdviceSnapshot::Ready(state, enemy_model, ai_grade, reveals) => {
+            AdviceSnapshot::Ready(state, enemy_model, ai_grade, reveals, visibility) => {
                 let seed = battle_ai::decision_seed(&state);
-                let job =
-                    advisor_for(&enemy_model, &ai_grade, reveals).open_search_job(&state, seed);
+                let visibility =
+                    visibility.unwrap_or_else(|| belief_visibility_from_state(&state, 0));
+                let belief = advisor_belief_setup(&state, 0, &enemy_model, visibility);
+                let job = advisor_for(&enemy_model, &ai_grade, reveals)
+                    .open_search_job_with_belief(&state, seed, belief.as_ref());
                 store_job(state, enemy_model, ai_grade, reveals, job)
             }
         }
@@ -3158,12 +3289,13 @@ pub(crate) mod battle_session {
             return None;
         };
         match advice_snapshot_in(sess) {
-            AdviceSnapshot::Ready(state, enemy_model, ai_grade, reveals) => {
+            AdviceSnapshot::Ready(state, enemy_model, ai_grade, reveals, belief_visibility) => {
                 battle_ai::encode_snapshot(&battle_ai::AdvisorSessionSnapshot {
                     state,
                     enemy_model,
                     ai_grade,
                     reveals,
+                    belief_visibility,
                 })
                 .ok()
             }
@@ -3176,8 +3308,12 @@ pub(crate) mod battle_session {
     pub fn advisor_job_start_from_snapshot(bytes: &[u8]) -> Option<(u32, Option<String>)> {
         let snap = battle_ai::decode_snapshot(bytes).ok()?;
         let seed = battle_ai::decision_seed(&snap.state);
+        let visibility = snap
+            .belief_visibility
+            .unwrap_or_else(|| belief_visibility_from_state(&snap.state, 0));
+        let belief = advisor_belief_setup(&snap.state, 0, &snap.enemy_model, visibility);
         let job = advisor_for(&snap.enemy_model, &snap.ai_grade, snap.reveals)
-            .open_search_job(&snap.state, seed);
+            .open_search_job_with_belief(&snap.state, seed, belief.as_ref());
         Some(store_job(
             snap.state,
             snap.enemy_model,
@@ -9346,6 +9482,169 @@ mod tests {
         assert!(battle_session::advisor_job_start_from_snapshot(&padded).is_none());
 
         let _ = battle_session::end();
+    }
+
+    /// ADR-487 宿主通道端到端（wasm）：安装 `belief_domain/v1` + 开启信念配置后——
+    /// ① 作业进度透出 `belief`（K=3 双树多世界、effective_worlds/world_weights 可观测）；
+    /// ② 快照通道携带公开观测可见性，Worker 侧从快照开出的作业与会话内作业逐字段一致；
+    /// ③ 公开施放后 `observed_skill_slots` 记账且快照可见性含已揭示号位（号位保序），
+    ///    变形/追加技能不写携带槽。
+    #[test]
+    fn belief_multiworld_job_progress_and_snapshot_channel() {
+        struct Guard;
+        impl Drop for Guard {
+            fn drop(&mut self) {
+                let _ = crate::set_advisor_belief_config(r#"{"enabled":false}"#);
+                battle_ai::perception::belief::BeliefDomainStore::global().clear();
+                let _ = battle_session::end();
+            }
+        }
+        let _session_guard = test_session_lock();
+        let _ = battle_session::end();
+        let _ = crate::set_advisor_belief_config(r#"{"enabled":false}"#);
+        battle_ai::perception::belief::BeliefDomainStore::global().clear();
+        let _guard = Guard;
+
+        let skill = |name: &str, power: i32, category: &str, energy_cost: i32| {
+            serde_json::json!({
+                "id": name, "name": name, "power": power, "type": "normal",
+                "category": category, "priority": 0, "energy_cost": energy_cost,
+                "max_hits": null, "has_additional_effects": false, "transmission": 0,
+                "has_burst": false, "counter_type": "none", "is_combo": false,
+                "is_interrupt": false, "is_charge_skill": false, "is_swift": false,
+                "is_common": false, "qiao_bian_scope": null, "self_cooldown": 0
+            })
+        };
+        let domain_json = serde_json::json!({
+            "schema": "belief_domain/v1",
+            "version": "wasm-test-domain-v1",
+            "forms": [
+                {
+                    "form_uid": "uid-dimo-test", "species": "迪莫A",
+                    "base_stats": [60, 60, 60, 60, 60, 60], "types": ["light"],
+                    "trait_name": null,
+                    "learnable_skills": ["光之冲击", "聚能"]
+                },
+                {
+                    "form_uid": "uid-shuiling-test", "species": "水灵C",
+                    "base_stats": [60, 60, 60, 60, 60, 60], "types": ["water"],
+                    "trait_name": null,
+                    "learnable_skills": ["水幕", "水枪", "撞击", "护盾"]
+                }
+            ],
+            "skills": [
+                skill("光之冲击", 90, "magical", 5),
+                skill("聚能", 0, "status", 0),
+                skill("水幕", 0, "status", 2),
+                skill("水枪", 50, "magical", 2),
+                skill("撞击", 40, "physical", 1),
+                skill("护盾", 0, "defense", 2)
+            ]
+        })
+        .to_string();
+        assert!(
+            crate::install_belief_world_domain(&domain_json).expect("域安装成功") > 0
+        );
+        assert!(
+            crate::set_advisor_belief_config(r#"{"enabled":true,"k":3}"#).expect("配置成功") > 0
+        );
+
+        let json = r#"{
+            "my": {"pets": [{
+                "name": "迪莫A", "form_uid": "uid-dimo-test", "types": ["light"], "hp": 150,
+                "skills": [
+                    {"name": "光之冲击", "power": 90, "type": "light", "category": "magical", "energy_cost": 5},
+                    {"name": "聚能", "power": 0, "type": "normal", "category": "status", "energy_cost": 0}
+                ]
+            }]},
+            "enemy": {"pets": [{
+                "name": "水灵C", "form_uid": "uid-shuiling-test", "types": ["water"], "hp": 160,
+                "skills": [{"name": "水幕", "power": 0, "type": "water", "category": "status", "energy_cost": 2}]
+            }]}
+        }"#;
+        battle_session::start(json, "Standard", None).expect("开局成功");
+        let started: serde_json::Value = serde_json::from_str(&crate::advisor_job_start()).unwrap();
+        let job_id = u32::try_from(started["job_id"].as_u64().unwrap_or(0)).unwrap();
+        assert!(job_id > 0, "应能开多世界作业: {started}");
+        let progress: serde_json::Value = serde_json::from_str(
+            &battle_session::advisor_job_step(job_id, 12).expect("step 可用"),
+        )
+        .unwrap();
+        let belief = &progress["belief"];
+        assert_eq!(belief["belief_source"], "belief_world/v1", "{progress}");
+        assert_eq!(belief["fallback_reason"], serde_json::Value::Null);
+        assert_eq!(belief["k_requested"], 3);
+        assert_eq!(belief["worlds_used"], 3);
+        let ew = belief["effective_worlds"].as_f64().unwrap_or(0.0);
+        assert!(ew > 1.0 && ew <= 3.0 + 1e-9, "effective_worlds={ew}");
+        assert_eq!(belief["world_weights"].as_array().map(|a| a.len()), Some(3));
+        assert!(progress["my_actions"].as_array().map(|a| !a.is_empty()).unwrap_or(false));
+        assert!(progress.get("belief").is_some(), "progress JSON 透出 belief");
+
+        // 快照通道携带公开可见性；Worker 侧与会话内同状态同种子开出的作业逐字段一致。
+        let bytes = battle_session::advisor_session_snapshot_export().expect("导出快照");
+        let snap = battle_ai::decode_snapshot(&bytes).expect("快照可解码");
+        assert!(
+            snap.belief_visibility.is_some(),
+            "启用信念配置时快照必须携带公开观测可见性"
+        );
+        let in_session: serde_json::Value = serde_json::from_str(&crate::advisor_job_start()).unwrap();
+        let in_session_id =
+            u32::try_from(in_session["job_id"].as_u64().unwrap_or(0)).unwrap();
+        let in_session_progress: serde_json::Value = serde_json::from_str(
+            &battle_session::advisor_job_step(in_session_id, 9).expect("作业存在"),
+        )
+        .unwrap();
+        let from_snap = battle_session::advisor_job_start_from_snapshot(&bytes).expect("快照开作业");
+        let snap_id = from_snap.0;
+        let snap_progress: serde_json::Value = serde_json::from_str(
+            &battle_session::advisor_job_step(snap_id, 9).expect("作业存在"),
+        )
+        .unwrap();
+        assert_eq!(
+            snap_progress, in_session_progress,
+            "信念模式下快照通道与会话内作业必须同轨迹（含 belief 块）"
+        );
+        assert_eq!(snap_progress["belief"]["worlds_used"], 3);
+
+        // 一次公开施放（双方原槽位技能）：观测账号位保序记录，下一快照可见性可见。
+        let _ = crate::battle_step_both(
+            r#"{"type":"use_skill","skill_index":0}"#,
+            r#"{"type":"use_skill","skill_index":0}"#,
+        )
+        .expect("回合可执行");
+        {
+            let guard = battle_session::session_lock();
+            let sess = guard.as_ref().expect("会话仍在");
+            assert_eq!(
+                sess.observed_skill_slots[1]
+                    .get(&0)
+                    .and_then(|faces| faces.get(&0))
+                    .map(String::as_str),
+                Some("水幕"),
+                "敌方公开施放记入号位 0"
+            );
+            assert_eq!(
+                sess.observed_skill_slots[0]
+                    .get(&0)
+                    .and_then(|faces| faces.get(&0))
+                    .map(String::as_str),
+                Some("光之冲击")
+            );
+        }
+        let bytes_after = battle_session::advisor_session_snapshot_export();
+        if let Some(bytes_after) = bytes_after {
+            let snap2 = battle_ai::decode_snapshot(&bytes_after).expect("快照可解码");
+            let vis = snap2.belief_visibility.expect("有可见性");
+            assert_eq!(
+                vis.enemy_revealed_skill_slots
+                    .get(&0)
+                    .and_then(|m| m.get(&0))
+                    .map(String::as_str),
+                Some("水幕"),
+                "已揭示技能槽按号位出现在快照可见性"
+            );
+        }
     }
 
     /// 复核 #82 [high] 回归：**停发判据先于作业缓存**。作业快照是开作业时刻的旧状态，

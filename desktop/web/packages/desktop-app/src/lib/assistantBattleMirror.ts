@@ -75,6 +75,10 @@ import {
   advisorJobStop,
   advisorSessionSnapshotExport,
   buildCanary,
+  // ADR-487：信念世界合法域/配置（主窗与 Worker 同源安装；旧产物缺导出 ⇒ null 降级）
+  installBeliefWorldDomain,
+  setAdvisorBeliefConfig,
+  beliefWorldDomainGeneration,
   type CounterDamagePreview,
   type LegalActionView,
   type SkillDamagePreviewItem,
@@ -99,6 +103,8 @@ import { TrackEvents } from '@web/analytics/trackEvents.generated';
 // 使用率数据来自 wiki 培养参考（第三方聚合，DBT-DATA-019），主窗异步加载后随 DTO 透传。
 import { isLeaderForm, loadPetCatalog, normalizeNameForLookup, type PetFormEntry } from '@web/data/petCatalog';
 import { loadSkillCatalog, type SkillEntry } from '@web/data/skillCatalog';
+// ADR-487：信念多世界宿主载荷（与 Worker init 共用同一份；失败保持旧单世界行为）
+import { loadAdvisorBeliefWorkerPayload } from '@web/core/beliefDomain';
 import {
   getFormTrainingRef,
   loadTrainingReferenceCached,
@@ -7208,6 +7214,8 @@ function openAdvisorJobForDecisionPoint(): void {
     stopAdvisorPump(true);
     return;
   }
+  // ADR-487：首次决策点补装（battleStart 之外的会话来源；幂等）。
+  ensureAdvisorBeliefInstalled();
   if (advisorHostMode() === 'worker') {
     wireAdvisorWorkerOnce();
     ensureAdvisorWorkerStarted();
@@ -8773,6 +8781,26 @@ export function setOnBattleEndSettled(fn: (rating: number, tags: string[]) => vo
 
 // ── wasm 状态变更函数覆写（镜像点）──
 
+// ── ADR-487：主窗信念域/配置安装（异步一次性；Worker init 走同一份载荷同源安装）──
+let advisorBeliefInstallPromise: Promise<void> | null = null;
+function ensureAdvisorBeliefInstalled(): void {
+  if (advisorBeliefInstallPromise) return;
+  advisorBeliefInstallPromise = (async () => {
+    try {
+      const payload = await loadAdvisorBeliefWorkerPayload();
+      if (!payload) return;
+      if (beliefWorldDomainGeneration() === 0) {
+        installBeliefWorldDomain(payload.domainJson);
+      }
+      if (beliefWorldDomainGeneration() > 0) {
+        setAdvisorBeliefConfig(payload.configJson);
+      }
+    } catch {
+      /* 信念多世界是可选增强：失败保持旧单世界（disabled）；进度 belief 缺省 */
+    }
+  })();
+}
+
 export function battleStart(...args: Parameters<typeof realBattleStart>): BattleSnapshot {
   bindDispatcher();
   resetSessionState();
@@ -8780,6 +8808,7 @@ export function battleStart(...args: Parameters<typeof realBattleStart>): Battle
   resetSessionTrace({ appVersion: DESKTOP_APP_VERSION });
   const snap = realBattleStart(...args);
   mirrorSnapshot(snap);
+  ensureAdvisorBeliefInstalled();
   return snap;
 }
 

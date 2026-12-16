@@ -3,6 +3,7 @@ pub mod prior_bundle;
 pub mod prior_store;
 pub mod snapshot;
 pub mod team_belief;
+pub mod world_domain;
 pub mod world_sampler;
 pub mod world_search;
 
@@ -17,3 +18,12 @@ pub use snapshot::{
     ObservedVisibility, VersionAnchors, BELIEF_SNAPSHOT_SCHEMA,
 };
 pub use team_belief::TeamBelief;
+pub use world_domain::{
+    BeliefDomainFormInput, BeliefDomainInput, BeliefDomainStore, BELIEF_DOMAIN_SCHEMA,
+};
+pub use world_sampler::{
+    BeliefWorldConfig, BeliefWorldDomain, FormDomain, BELIEF_WORLD_SCHEMA, MAX_WORLDS,
+};
+pub use world_search::{
+    AdvisorBeliefHostConfig, BeliefObservationTracker, BeliefVisibilityPolicy, BeliefWorldsAgent,
+};

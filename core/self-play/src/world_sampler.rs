@@ -23,9 +23,8 @@
 
 use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 
-use battle_ai::perception::belief::world_sampler::{BeliefWorldDomain, FormDomain};
+use battle_ai::perception::belief::world_sampler::BeliefWorldDomain;
 use battle_ai::rng::SimpleRng;
 use battle_core::models::battle_skill_spec::BattleSkillSpec;
 use boundary_common::snapshot::{SnapBaseStats, SnapPet};
@@ -468,29 +467,19 @@ pub fn sample_world(
 /// ADR-487 Batch B：从种子库构建信念世界合法域（形态/种族值/学习面/特性候选 +
 /// 引擎特性能量/生命规则单点，L1-018 不手写规则数值）。供隐藏池 `belief_mcts` 臂与
 /// 冻结集 `belief` 臂共用（单一构建实现）。
+///
+/// 域构建规则（初始能量/上限/生命%）统一由 `BeliefWorldDomain::from_input` 经
+/// `TraitRegistry` 求得；本函数只负责把种子库行映射到 `belief_domain/v1` 原始输入。
 pub fn build_belief_domain(db: &Db, version: &str) -> Result<BeliefWorldDomain> {
     let forms_rows = db.all_forms()?;
     let learnable_by_form = db.all_form_skill_names()?;
     let all_skills = db.all_skills()?;
-    let skills: BTreeMap<String, BattleSkillSpec> = all_skills
+    let skills: Vec<BattleSkillSpec> = all_skills
         .iter()
-        .map(|r| (r.name.clone(), convert::skill_row_to_spec(r)))
+        .map(convert::skill_row_to_spec)
         .collect();
-    let registry = battle_core::abilities::TraitRegistry::default_registry();
-    let mut forms: BTreeMap<String, FormDomain> = BTreeMap::new();
-    let mut by_species: BTreeMap<String, String> = BTreeMap::new();
+    let mut forms = Vec::with_capacity(forms_rows.len());
     for f in forms_rows {
-        let trait_name = f.trait_name.clone().filter(|s| !s.is_empty());
-        let initial_energy = registry.initial_energy_for(trait_name.as_deref());
-        let energy_cap = registry.energy_cap_for(trait_name.as_deref());
-        let initial_hp_percent = registry.initial_hp_percent_for(trait_name.as_deref());
-        let learnable_skills = learnable_by_form
-            .get(&f.form_uid)
-            .cloned()
-            .unwrap_or_default();
-        by_species
-            .entry(f.pet_name.clone())
-            .or_insert_with(|| f.form_uid.clone());
         let mut types = Vec::new();
         if let Some(p) = f.primary_type.clone().filter(|s| !s.is_empty()) {
             types.push(p);
@@ -498,35 +487,34 @@ pub fn build_belief_domain(db: &Db, version: &str) -> Result<BeliefWorldDomain> 
         if let Some(s) = f.secondary_type.clone().filter(|s| !s.is_empty()) {
             types.push(s);
         }
-        forms.insert(
-            f.form_uid.clone(),
-            FormDomain {
-                form_uid: f.form_uid.clone(),
-                species: f.pet_name.clone(),
-                base_stats: [
-                    f.hp as i32,
-                    f.attack as i32,
-                    f.magic_attack as i32,
-                    f.defense as i32,
-                    f.magic_defense as i32,
-                    f.speed as i32,
-                ],
-                types,
-                trait_name: trait_name.clone(),
-                trait_candidates: trait_name.into_iter().collect(),
-                learnable_skills,
-                initial_energy,
-                energy_cap,
-                initial_hp_percent,
-            },
-        );
+        let learnable_skills = learnable_by_form
+            .get(&f.form_uid)
+            .cloned()
+            .unwrap_or_default();
+        forms.push(battle_ai::perception::belief::world_domain::BeliefDomainFormInput {
+            form_uid: f.form_uid.clone(),
+            species: f.pet_name.clone(),
+            base_stats: [
+                f.hp as i32,
+                f.attack as i32,
+                f.magic_attack as i32,
+                f.defense as i32,
+                f.magic_defense as i32,
+                f.speed as i32,
+            ],
+            types,
+            trait_name: f.trait_name.clone().filter(|s| !s.is_empty()),
+            trait_candidates: Vec::new(),
+            learnable_skills,
+        });
     }
-    Ok(BeliefWorldDomain {
+    let input = battle_ai::perception::belief::world_domain::BeliefDomainInput {
+        schema: battle_ai::perception::belief::world_domain::BELIEF_DOMAIN_SCHEMA.to_string(),
         version: version.to_string(),
         forms,
-        by_species,
         skills,
-    })
+    };
+    BeliefWorldDomain::from_input(&input).map_err(anyhow::Error::msg)
 }
 
 #[cfg(test)]

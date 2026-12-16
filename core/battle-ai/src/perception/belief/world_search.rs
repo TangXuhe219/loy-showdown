@@ -45,14 +45,86 @@ use super::world_sampler::{
 };
 
 /// 观测可见性策略（评测/产品可配置；默认协议名单口径）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BeliefVisibilityPolicy {
     /// 协议真值口径：双方 6 槽物种名单在开局即可见（协议开局名单帧）；
     /// 形态/技能/特性按在场与施放史逐步揭示；未揭示槽位配置由信念世界采样填充。
+    #[serde(rename = "protocol_roster_v1", alias = "protocol_roster")]
     ProtocolRoster,
     /// 保守口径（Batch A `opponent_active_only_conservative`）：仅当前出战槽可见；
     /// 后备物种由阵容假设先验（PriorBundle 模板）/边际先验/域均匀采样。
+    #[serde(
+        rename = "opponent_active_only_conservative",
+        alias = "active_only_conservative"
+    )]
     ActiveOnlyConservative,
+}
+
+fn default_belief_k() -> u32 {
+    3
+}
+
+fn default_lineup_budget() -> usize {
+    super::world_sampler::DEFAULT_MAX_LINEUP_HYPOTHESES
+}
+
+fn default_true() -> bool {
+    true
+}
+
+/// 产品军师作业的信念多世界宿主配置（`advisor_belief_config/v1` JSON；wasm/FFI 共用）。
+///
+/// 默认 `enabled = false`：不配置 = 旧单世界行为不变（回滚位）。宿主显式开启后，
+/// 合法域 / 先验缺失均按显式回退/降级处理（不阻塞建议，L1-019）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AdvisorBeliefHostConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    /// 世界数 K（1..=MAX_WORLDS；缺省 3，CORR-BATTLE-094 默认口径）。
+    #[serde(default = "default_belief_k")]
+    pub k: u32,
+    /// 阵容假设候选上限（预算参数）。
+    #[serde(default = "default_lineup_budget")]
+    pub max_lineup_hypotheses: usize,
+    /// 观测可见性策略（缺省协议名单口径）。
+    #[serde(default = "default_visibility_policy")]
+    pub visibility_policy: BeliefVisibilityPolicy,
+    /// 是否消费 `PriorStore` 先验包（缺省 true；无包时采样器显式降级 uniform）。
+    #[serde(default = "default_true")]
+    pub use_prior: bool,
+}
+
+fn default_visibility_policy() -> BeliefVisibilityPolicy {
+    BeliefVisibilityPolicy::ProtocolRoster
+}
+
+impl Default for AdvisorBeliefHostConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            k: default_belief_k(),
+            max_lineup_hypotheses: default_lineup_budget(),
+            visibility_policy: BeliefVisibilityPolicy::ProtocolRoster,
+            use_prior: true,
+        }
+    }
+}
+
+impl AdvisorBeliefHostConfig {
+    /// 解析宿主配置 JSON（缺省字段按默认；非法 K 明确报错）。
+    pub fn from_json(raw: &str) -> Result<Self, String> {
+        let cfg: Self = serde_json::from_str(raw)
+            .map_err(|e| format!("advisor_belief_config_json_invalid: {e}"))?;
+        cfg.world_config().validate()?;
+        Ok(cfg)
+    }
+
+    pub fn world_config(&self) -> BeliefWorldConfig {
+        BeliefWorldConfig {
+            k: self.k,
+            max_lineup_hypotheses: self.max_lineup_hypotheses.max(1),
+        }
+    }
 }
 
 impl BeliefVisibilityPolicy {
@@ -426,7 +498,7 @@ fn fnv1a64_u64(bytes: &[u8]) -> u64 {
 /// 观测口径决策点种子：只由公开事实派生（回合、行动侧、对局基准种子、调用序、观测
 /// 可见性 JSON）——**不使用**含对手隐藏配置的全状态指纹（observed 红线：同观测不同
 /// 隐藏真值必须给出相同世界的采样分布；ADR-487 D2.2 的 decision_seed 在此为公开派生）。
-fn public_decision_seed(
+pub(crate) fn public_decision_seed(
     turn: i32,
     side_idx: usize,
     base_seed: u64,
@@ -436,6 +508,38 @@ fn public_decision_seed(
     let vis_json = serde_json::to_string(vis).unwrap_or_default();
     let key = format!(
         "belief_world_decision_seed/v1:{turn}:{side_idx}:{base_seed}:{call_no}:{vis_json}"
+    );
+    fnv1a64_u64(key.as_bytes())
+}
+
+/// 产品军师作业的公开决策点种子：只由公开事实派生——回合 / 自然回合 / 行动侧 /
+/// 决策点类型 / 修订号 / 双方在场槽位与命格（公开）/ 主场方 / 观测可见性 JSON。
+///
+/// **不读取**任何隐藏配置（对手未揭示技能/特性/面板/种族、后备物种名，也不取含全状态
+/// 指纹的 `decision_seed`）⇒ 同公开观测、不同隐藏真值必得同一世界采样分布
+/// （observed 红线，ADR-140 / ADR-179；ADR-487 Batch B 复核修订）。产品作业每个决策点
+/// 重建一次 job（`call_no` 固定 0），不同决策点由上述公开字段区分。
+pub fn public_job_decision_seed(
+    state: &BattleState,
+    side_idx: usize,
+    vis: &ObservedVisibility,
+    decision_kind: DecisionKind,
+    revision: u32,
+) -> u64 {
+    let active = |s: usize| state.sides.get(s).map(|x| x.current_idx).unwrap_or(0);
+    let lives = |s: usize| state.sides.get(s).map(|x| x.lives).unwrap_or(0);
+    let vis_json = serde_json::to_string(vis).unwrap_or_default();
+    let key = format!(
+        "belief_job_decision_seed/v1:{turn}:{natural_round}:{side}:{kind}:{revision}:{active0}:{active1}:{lives0}:{lives1}:{home}:{vis_json}",
+        turn = state.turn,
+        natural_round = state.natural_round,
+        side = side_idx,
+        kind = decision_kind.as_str(),
+        active0 = active(0),
+        active1 = active(1),
+        lives0 = lives(0),
+        lives1 = lives(1),
+        home = state.home_side_idx.map(|h| h as i64).unwrap_or(-1),
     );
     fnv1a64_u64(key.as_bytes())
 }
@@ -715,6 +819,40 @@ pub fn run_belief_worlds_search(
     }
 }
 
+/// 由先验包 + 公开观测构建 `TeamBelief`（单点实现：评测代理与产品军师作业共用）。
+///
+/// 仅消费先验包中 `usage_share > 0` 的物种作为候选池；`revealed` 只包含可见性已揭示槽位
+/// 的非占位物种（不读隐藏配置）。无先验/池为空返回 None（调用方按显式降级处理）。
+pub fn build_team_belief_from_prior(
+    state: &BattleState,
+    side_idx: usize,
+    vis: &ObservedVisibility,
+    prior: Option<&PriorBundle>,
+) -> Option<TeamBelief> {
+    let prior = prior?;
+    let mut pool: std::collections::HashMap<String, f64> = std::collections::HashMap::new();
+    for (name, sp) in &prior.species {
+        if sp.usage_share.is_finite() && sp.usage_share > 0.0 {
+            pool.insert(name.clone(), sp.usage_share);
+        }
+    }
+    if pool.is_empty() {
+        return None;
+    }
+    let opp = 1usize.wrapping_sub(side_idx);
+    let mut revealed = std::collections::HashSet::new();
+    if let Some(opp_side) = state.sides.get(opp) {
+        for slot in &vis.enemy_revealed_slots {
+            if let Some(pet) = opp_side.pets.get(*slot) {
+                if !pet.is_placeholder {
+                    revealed.insert(pet.spec.name.clone());
+                }
+            }
+        }
+    }
+    Some(TeamBelief::new(pool, false, Some(revealed)))
+}
+
 /// 有状态信念搜索代理（每局一份；跨决策累积观测与统计；self-play / 未来 wasm-FFI 共用）。
 pub struct BeliefWorldsAgent {
     observer_side: usize,
@@ -793,28 +931,7 @@ impl BeliefWorldsAgent {
         side_idx: usize,
         vis: &ObservedVisibility,
     ) -> Option<TeamBelief> {
-        let prior = self.prior.as_ref()?;
-        let mut pool: std::collections::HashMap<String, f64> = std::collections::HashMap::new();
-        for (name, sp) in &prior.species {
-            if sp.usage_share.is_finite() && sp.usage_share > 0.0 {
-                pool.insert(name.clone(), sp.usage_share);
-            }
-        }
-        if pool.is_empty() {
-            return None;
-        }
-        let opp = 1usize.wrapping_sub(side_idx);
-        let mut revealed = std::collections::HashSet::new();
-        if let Some(opp_side) = state.sides.get(opp) {
-            for slot in &vis.enemy_revealed_slots {
-                if let Some(pet) = opp_side.pets.get(*slot) {
-                    if !pet.is_placeholder {
-                        revealed.insert(pet.spec.name.clone());
-                    }
-                }
-            }
-        }
-        Some(TeamBelief::new(pool, false, Some(revealed)))
+        build_team_belief_from_prior(state, side_idx, vis, self.prior.as_deref())
     }
 
     /// 单决策点建议：重建信念快照 → 采样 K 世界 → 多世界加权搜索。

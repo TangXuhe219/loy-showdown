@@ -49,6 +49,10 @@ interface AdvisorWorkerGlue {
   advisor_leaf_net_load_bytes: (bytes: Uint8Array) => boolean;
   /** ADR-469 D3：上次加载失败的 Rust 侧 Err 串（读后清空；旧产物无此导出 ⇒ 可选）。 */
   advisor_net_last_error?: () => string;
+  /** ADR-487：信念世界合法域安装（旧产物无此导出 ⇒ 可选，保持单世界旧行为）。 */
+  install_belief_world_domain?: (json: string) => number;
+  /** ADR-487：军师信念多世界配置（缺省关闭；旧产物无导出 ⇒ 跳过）。 */
+  set_advisor_belief_config?: (json: string) => number;
   memory: { buffer: ArrayBuffer };
 }
 
@@ -197,6 +201,8 @@ ctx.onmessage = async (ev: MessageEvent) => {
     jobKey?: number;
     snapshot?: ArrayBuffer;
     netBytes?: AdvisorWorkerNetBytes;
+    /** ADR-487：主窗同源信念域/配置（init 携带；缺省 ⇒ 单世界旧行为）。 */
+    belief?: { domainJson?: string; configJson?: string };
   };
   switch (msg?.type) {
     case 'init': {
@@ -239,6 +245,25 @@ ctx.onmessage = async (ev: MessageEvent) => {
         post({ type: 'handshake_failed', reason: 'engine_version_mismatch', workerCanary, mainCanary: msg.canary ?? '' });
         poisoned = true;
         return;
+      }
+      // ADR-487：主窗随 init 带来同一份合法域与配置（两侧同源；缺字段/旧产物 ⇒ 只在本侧
+      // 保持单世界旧行为，不阻断握手）。安装失败静默降级——进度 belief 块会显式报
+      // `domain_missing` 回退原因（L1-019）。
+      const belief = msg.belief as { domainJson?: string; configJson?: string } | undefined;
+      let domainInstalled = false;
+      if (belief?.domainJson && typeof glue.install_belief_world_domain === 'function') {
+        try {
+          domainInstalled = Number(glue.install_belief_world_domain(belief.domainJson)) > 0;
+        } catch {
+          /* 域非法/旧产物：保持单世界 */
+        }
+      }
+      if (domainInstalled && belief?.configJson && typeof glue.set_advisor_belief_config === 'function') {
+        try {
+          glue.set_advisor_belief_config(belief.configJson);
+        } catch {
+          /* 配置非法：保持缺省关闭 */
+        }
       }
       const valueNets = await loadValueNets(msg.netBytes);
       post({ type: 'ready', canary: workerCanary, valueNets, memMb: wasmMemMb() });

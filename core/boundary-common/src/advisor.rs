@@ -209,6 +209,173 @@ pub fn skill_face_uncalibrated_payload(state: &BattleState) -> Option<String> {
     ))
 }
 
+// ══════════════════════════════════════════════════
+//  ADR-487：信念多世界宿主通道（wasm / FFI 共用单点）
+// ══════════════════════════════════════════════════
+
+/// 一次公开施放观测 → `(携带面号位, 施放技能名)`（wasm / FFI 共用单点）。
+///
+/// 返回 `None` = 非携带面原槽位（追加技能 / 聚能）或本回合变形技（`observed_cast_face_index`
+/// 守卫，CORR-BATTLE-093 不冻结变形技）；调用方在 `execute_turn` 前写入会话观测账。
+pub fn observed_cast_record(
+    state: &BattleState,
+    side: usize,
+    slot: usize,
+    skill_index: usize,
+) -> Option<(usize, String)> {
+    let face = battle_ai::perception::belief::world_sampler::observed_cast_face_index(
+        state,
+        side,
+        slot,
+        skill_index,
+    )?;
+    let name = state
+        .sides
+        .get(side)?
+        .pets
+        .get(slot)?
+        .runtime_skills()
+        .get(skill_index)?
+        .name
+        .clone();
+    if name.is_empty() {
+        None
+    } else {
+        Some((face, name))
+    }
+}
+
+/// 公开观测可见性单点构建（wasm / FFI 共用）：协议名单/在场形态 + 会话观测到的公开施放
+/// （`observed_skill_slots` 为**对手侧**的 `宠槽 → 号位 → 技能名` 账）。
+pub fn belief_visibility_from_observations(
+    state: &BattleState,
+    side: usize,
+    policy: battle_ai::perception::belief::BeliefVisibilityPolicy,
+    observed_skill_slots: &std::collections::BTreeMap<
+        usize,
+        std::collections::BTreeMap<usize, String>,
+    >,
+) -> battle_ai::perception::belief::ObservedVisibility {
+    let mut tracker = battle_ai::perception::belief::BeliefObservationTracker::new(policy);
+    tracker.observe_state(state, side);
+    for (slot, faces) in observed_skill_slots {
+        for (face, name) in faces {
+            tracker.observe_cast(*slot, *face, name);
+        }
+    }
+    tracker.visibility()
+}
+
+/// 仅由公开状态构建可见性（无施放史时使用；显式降级由调用方留痕）。
+pub fn belief_visibility_from_state(
+    state: &BattleState,
+    side: usize,
+    policy: battle_ai::perception::belief::BeliefVisibilityPolicy,
+) -> battle_ai::perception::belief::ObservedVisibility {
+    let empty = std::collections::BTreeMap::new();
+    belief_visibility_from_observations(state, side, policy, &empty)
+}
+
+/// 军师信念配置宿主单例（wasm / FFI 共用同一模块实现；各自进程内一份）。
+fn advice_belief_config_cell(
+) -> &'static std::sync::Mutex<(battle_ai::perception::belief::AdvisorBeliefHostConfig, u32)> {
+    static CELL: std::sync::OnceLock<
+        std::sync::Mutex<(battle_ai::perception::belief::AdvisorBeliefHostConfig, u32)>,
+    > = std::sync::OnceLock::new();
+    CELL.get_or_init(|| {
+        std::sync::Mutex::new((
+            battle_ai::perception::belief::AdvisorBeliefHostConfig::default(),
+            0,
+        ))
+    })
+}
+
+/// 当前军师信念配置（缺省 `enabled=false`：旧单世界行为不变）。
+pub fn advisor_belief_host_config() -> battle_ai::perception::belief::AdvisorBeliefHostConfig {
+    advice_belief_config_cell()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .0
+        .clone()
+}
+
+/// 设置军师信念配置（`advisor_belief_config/v1` JSON）；失败保留旧配置。返回配置序号。
+pub fn set_advisor_belief_host_config(json: &str) -> Result<u32, String> {
+    let cfg = battle_ai::perception::belief::AdvisorBeliefHostConfig::from_json(json)?;
+    let mut guard = advice_belief_config_cell()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    guard.0 = cfg;
+    guard.1 += 1;
+    Ok(guard.1)
+}
+
+/// 当前配置 JSON（`{generation, config}`；诊断/日志用）。
+pub fn advisor_belief_host_config_json() -> String {
+    let guard = advice_belief_config_cell()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    serde_json::json!({ "generation": guard.1, "config": guard.0 }).to_string()
+}
+
+/// 按宿主配置构建军师作业/同步建议的信念多世界输入（wasm / FFI 共用单点）。
+///
+/// - `enabled = false` ⇒ `None`（旧单世界行为）；若 `visibility` 传 `Some` 也返回 `None`，
+///   由调用方仅在启用时构建可见性（省开销）；
+/// - `enabled = true` ⇒ `Some(setup)`：合法域 / 先验包从进程级 `BeliefDomainStore` /
+///   `PriorStore` 取当前快照；缺失即传 `None`（作业按 `domain_missing` /
+///   `prior_missing_uniform_learnable` 显式回退/降级，L1-019 不静默伪造）。
+///
+/// `engine_rev` 由边界层传入（wasm/FFI 各自的 `build_canary` / 版本串），仅作审计锚。
+pub fn advisor_belief_setup(
+    state: &BattleState,
+    side: usize,
+    enemy_model: &battle_ai::EnemyModel,
+    visibility: battle_ai::perception::belief::ObservedVisibility,
+    config: &battle_ai::perception::belief::AdvisorBeliefHostConfig,
+    engine_rev: &str,
+) -> Option<battle_ai::AdvisorBeliefSetup> {
+    if !config.enabled {
+        return None;
+    }
+    let domain = battle_ai::perception::belief::BeliefDomainStore::global().snapshot();
+    let prior_snapshot = if config.use_prior {
+        battle_ai::perception::belief::PriorStore::global().snapshot()
+    } else {
+        None
+    };
+    let prior = prior_snapshot.as_ref().map(|s| s.bundle.clone());
+    let prior_version = prior.as_ref().map(|b| {
+        if b.generated_at.is_empty() {
+            b.schema_version.clone()
+        } else {
+            format!("{}:{}", b.schema_version, b.generated_at)
+        }
+    });
+    let anchors = battle_ai::perception::belief::VersionAnchors {
+        engine_rev: engine_rev.to_string(),
+        rules_hash: String::new(),
+        db_hash: domain.as_ref().map(|d| d.version.clone()).unwrap_or_default(),
+        prior_version,
+        calibration_version: None,
+    };
+    let decision_kind = match battle_ai::forced_switch::pending_choice(state) {
+        Some((s, _)) if s == side => battle_ai::perception::belief::DecisionKind::ForcedSwitch,
+        _ => battle_ai::perception::belief::DecisionKind::ActionSelection,
+    };
+    Some(battle_ai::AdvisorBeliefSetup {
+        world: config.world_config(),
+        domain,
+        prior,
+        visibility,
+        anchors,
+        decision_kind,
+        revision: 0,
+        enemy_model: Some(enemy_model.clone()),
+        team_belief: None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
