@@ -16,6 +16,7 @@
 import { loadPetCatalog, type PetFamily, type PetFormEntry } from '../data/petCatalog';
 import { loadSkillCatalog, type SkillEntry } from '../data/skillCatalog';
 import { skillEntryToSnapSkill } from './teamToWasm';
+import { assetUrl } from '../utils/assetPath';
 
 export const BELIEF_DOMAIN_SCHEMA = 'belief_domain/v1';
 
@@ -113,16 +114,35 @@ export function buildBeliefDomainPayload(
   };
 }
 
+export interface AdvisorBeliefWorkerPayload {
+  domainJson: string;
+  configJson: string;
+  /** 可选先验包（`prior_bundle/v1`；Web 与主窗同源；Tauri 跳过与 `installBundledPrior` 同口径）。 */
+  priorJson?: string;
+}
+
+/** 可选先验包文本（与 `battleCore.ts::installBundledPrior` 同路径同跳过规则）。 */
+async function loadBundledPriorJson(): Promise<string | undefined> {
+  try {
+    if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) return undefined;
+    const url = assetUrl('data/prior.json');
+    if (!url) return undefined;
+    const res = await fetch(url, { cache: 'no-store' });
+    if (!res.ok) return undefined;
+    const text = await res.text();
+    return text.trim() ? text : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 let payloadPromise: Promise<string | null> | null = null;
 
 /**
- * 主窗与 Worker init 共用的载荷（`domainJson` + `configJson`；构建失败 ⇒ null，
- * 两侧同时保持单世界旧行为——不静默只在一侧启用）。
+ * 主窗与 Worker init 共用的载荷（`domainJson` + `configJson` + 可选 `priorJson`；构建失败 ⇒
+ * null，两侧同时保持单世界旧行为——不静默只在一侧启用）。
  */
-export function loadAdvisorBeliefWorkerPayload(): Promise<{
-  domainJson: string;
-  configJson: string;
-} | null> {
+export function loadAdvisorBeliefWorkerPayload(): Promise<AdvisorBeliefWorkerPayload | null> {
   if (!payloadPromise) {
     payloadPromise = (async () => {
       try {
@@ -134,9 +154,15 @@ export function loadAdvisorBeliefWorkerPayload(): Promise<{
       }
     })();
   }
-  return payloadPromise.then((domainJson) =>
-    domainJson ? { domainJson, configJson: advisorBeliefConfigJsonForHost() } : null,
-  );
+  return payloadPromise.then(async (domainJson) => {
+    if (!domainJson) return null;
+    const priorJson = await loadBundledPriorJson();
+    return {
+      domainJson,
+      configJson: advisorBeliefConfigJsonForHost(),
+      ...(priorJson ? { priorJson } : {}),
+    };
+  });
 }
 
 /** 测试用：清空载荷缓存。 */

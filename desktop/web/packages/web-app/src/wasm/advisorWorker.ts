@@ -53,6 +53,8 @@ interface AdvisorWorkerGlue {
   install_belief_world_domain?: (json: string) => number;
   /** ADR-487：军师信念多世界配置（缺省关闭；旧产物无导出 ⇒ 跳过）。 */
   set_advisor_belief_config?: (json: string) => number;
+  /** 先验包安装（与主窗同源；旧产物/缺字段 ⇒ 跳过，采样器显式降级 uniform）。 */
+  install_prior_bundle?: (json: string) => number;
   memory: { buffer: ArrayBuffer };
 }
 
@@ -202,7 +204,7 @@ ctx.onmessage = async (ev: MessageEvent) => {
     snapshot?: ArrayBuffer;
     netBytes?: AdvisorWorkerNetBytes;
     /** ADR-487：主窗同源信念域/配置（init 携带；缺省 ⇒ 单世界旧行为）。 */
-    belief?: { domainJson?: string; configJson?: string };
+    belief?: { domainJson?: string; configJson?: string; priorJson?: string };
   };
   switch (msg?.type) {
     case 'init': {
@@ -249,13 +251,22 @@ ctx.onmessage = async (ev: MessageEvent) => {
       // ADR-487：主窗随 init 带来同一份合法域与配置（两侧同源；缺字段/旧产物 ⇒ 只在本侧
       // 保持单世界旧行为，不阻断握手）。安装失败静默降级——进度 belief 块会显式报
       // `domain_missing` 回退原因（L1-019）。
-      const belief = msg.belief as { domainJson?: string; configJson?: string } | undefined;
+      const belief = msg.belief as
+        | { domainJson?: string; configJson?: string; priorJson?: string }
+        | undefined;
       let domainInstalled = false;
       if (belief?.domainJson && typeof glue.install_belief_world_domain === 'function') {
         try {
           domainInstalled = Number(glue.install_belief_world_domain(belief.domainJson)) > 0;
         } catch {
           /* 域非法/旧产物：保持单世界 */
+        }
+      }
+      if (belief?.priorJson && typeof glue.install_prior_bundle === 'function') {
+        try {
+          glue.install_prior_bundle(belief.priorJson);
+        } catch {
+          /* 先验包非法：旧先验/缺省 uniform（采样器显式降级） */
         }
       }
       if (domainInstalled && belief?.configJson && typeof glue.set_advisor_belief_config === 'function') {

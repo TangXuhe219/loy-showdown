@@ -178,7 +178,7 @@ function postInitWithNetBytes(w: Worker, mainCanary: string): void {
     // ADR-487：同一份信念域/配置随 init 带给 Worker（主窗与 Worker 必须同源；构建失败 ⇒
     // 不带字段，两侧同时保持单世界旧行为，防只在一侧启用导致数字口径不一致）。
     // 动态 import：不让未启用/测试导入本模块时被图鉴数据层拖入加载。
-    let belief: { domainJson: string; configJson: string } | undefined;
+    let belief: { domainJson: string; configJson: string; priorJson?: string } | undefined;
     try {
       const { loadAdvisorBeliefWorkerPayload } = await import('../core/beliefDomain');
       belief = (await loadAdvisorBeliefWorkerPayload()) ?? undefined;
