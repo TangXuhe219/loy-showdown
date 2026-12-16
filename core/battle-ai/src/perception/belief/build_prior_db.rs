@@ -197,6 +197,9 @@ impl BuildPriorDB {
                 b.probability
                     .partial_cmp(&a.probability)
                     .unwrap_or(std::cmp::Ordering::Equal)
+                    // counts 为 HashMap；等概率时按技能顺序全序 tie-break，保证截断确定
+                    // （同 prior_bundle::blend_builds 口径）。
+                    .then_with(|| a.skills.cmp(&b.skills))
             });
             entries.truncate(5);
             skill_priors.insert(name.clone(), entries);
@@ -448,6 +451,17 @@ mod tests {
             .iter()
             .zip(eb)
             .all(|(x, y)| (x.probability - y.probability).abs() < 1e-12));
+        let ea_skills: Vec<Vec<String>> = ea.iter().map(|e| e.skills.clone()).collect();
+        for _ in 0..20 {
+            let again = BuildPriorDB::from_wiki().unwrap();
+            let got: Vec<Vec<String>> = again
+                .skill_prior_for("迪莫")
+                .unwrap()
+                .iter()
+                .map(|e| e.skills.clone())
+                .collect();
+            assert_eq!(got, ea_skills, "等概率条目须按技能顺序确定性 tie-break");
+        }
         assert!(a.skill_share_for("不存在的精灵", "棘突").is_none());
         assert!(BuildPriorDB::from_wiki_json("not json").is_none());
     }
