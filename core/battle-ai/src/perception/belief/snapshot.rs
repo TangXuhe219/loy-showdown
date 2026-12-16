@@ -444,7 +444,7 @@ impl BeliefSnapshot {
 }
 
 /// 标准 FNV-1a64（与 deep_advisor 指纹同一常数；非密码学用途）。
-fn fnv1a64_hex(bytes: &[u8]) -> String {
+pub(crate) fn fnv1a64_hex(bytes: &[u8]) -> String {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for &byte in bytes {
         hash ^= u64::from(byte);
@@ -527,7 +527,7 @@ fn stat_interval_out(base: PetBaseStats) -> StatIntervalOut {
     }
 }
 
-fn opponent_dimension(field: &str) -> &'static str {
+pub(crate) fn opponent_dimension(field: &str) -> &'static str {
     match field {
         "species" => "opponent_species",
         "skills" => "opponent_skills",

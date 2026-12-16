@@ -29,6 +29,9 @@ pub mod advisor_eval;
 /// 信念快照覆盖基线（ADR-487 Batch A · 只读观测）：belief_snapshot/v1 在冻结集上的覆盖报告。
 #[cfg(feature = "sqlite")]
 pub mod belief_eval;
+/// 决策样本信念摘要管线（ADR-487 Batch D · D5）：逐视角语料 enrich + 冻结集自对弈样本导出。
+#[cfg(feature = "sqlite")]
+pub mod belief_samples;
 /// 校准臂（ADR-486 Batch B）：种子态 MCTS + 根节点基线「局势分」记录。
 pub mod calib_agent;
 /// 格子估值训练标签采样（ADR-175 P2-B）：中局局面 × 双侧动作对 → MC 回报标签。

@@ -36,6 +36,11 @@ path = "src/bin/belief_eval.rs"
 
 [[bin]]
 required-features = ["sqlite"]
+name = "belief_samples"
+path = "src/bin/belief_samples.rs"
+
+[[bin]]
+required-features = ["sqlite"]
 name = "advisor_pool"
 path = "src/bin/advisor_pool.rs"
 

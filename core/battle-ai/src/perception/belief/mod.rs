@@ -1,7 +1,9 @@
 ﻿pub mod build_prior_db;
+pub mod observed;
 pub mod prior_bundle;
 pub mod prior_store;
 pub mod snapshot;
+pub mod summary;
 pub mod team_belief;
 pub mod world_domain;
 pub mod world_sampler;
@@ -12,10 +14,18 @@ pub use prior_bundle::{
     AggregatePrior, BuildPriorSpec, Coverage, PriorBundle, PriorEstimate, PriorLevel, SpeciesPrior,
     ValidationIssue, SCHEMA_VERSION as PRIOR_BUNDLE_SCHEMA_VERSION,
 };
+pub use observed::{
+    build_protocol_belief_snapshot, ObservedOpponentSlot, ProtocolBeliefObservation,
+    PROTOCOL_OBSERVATION_SCHEMA,
+};
 pub use prior_store::{PriorInstallError, PriorSnapshot, PriorStore};
 pub use snapshot::{
     build_belief_snapshot, BeliefSnapshot, BeliefSnapshotInput, BeliefSource, DecisionKind,
     ObservedVisibility, VersionAnchors, BELIEF_SNAPSHOT_SCHEMA,
+};
+pub use summary::{
+    feature_catalog, summarize_belief_snapshot, validate_belief_summary, BeliefSummary,
+    SummaryAnchors, SummaryIdentity, BELIEF_SUMMARY_SCHEMA,
 };
 pub use team_belief::TeamBelief;
 pub use world_domain::{
