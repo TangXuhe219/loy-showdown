@@ -30,6 +30,8 @@ use battle_core::rule_export::{rule_facts, RuleFacts};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::perception::belief::snapshot::{BeliefSnapshot, OpponentSlotBelief, StatRangeOut};
+
 /// 文档 schema 版本（输出契约变更时递增）。
 pub const CONTEXT_SCHEMA_VERSION: u32 = 1;
 /// G 指令块版本（提示词常量改动时递增；F2 版本化纪律）。
@@ -255,6 +257,9 @@ pub struct LlmContextRequest {
     /// 对手先验（F 块；无记录 = None → 渲染「无先验」）。
     #[serde(default)]
     pub opponent_prior: Option<Value>,
+    /// ADR-487 Batch C：可选信念快照（`belief_snapshot/v1`；additive，旧调用方缺省不渲染）。
+    #[serde(default)]
+    pub belief_snapshot: Option<BeliefSnapshot>,
     /// 特性规范化材料表（名 → 实现级描述；S2 注入，S1 允许为空）。
     #[serde(default)]
     pub trait_materials: BTreeMap<String, String>,
@@ -312,6 +317,9 @@ pub struct Blocks {
     pub prior_layer: Option<Value>,
     /// F 对手先验。
     pub opponent_prior: Option<Value>,
+    /// ADR-487 Batch C 信念快照（缺省 None 时不出现在序列化输出中，旧消费方兼容）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub belief: Option<BeliefSnapshot>,
 }
 
 /// B 块（双方切片）。
@@ -362,6 +370,7 @@ pub fn build_context(req: &LlmContextRequest) -> LlmContextDocument {
     let section_d = (!req.history.is_empty()).then(|| render_history_section(req));
     let section_e = req.engine_eval.as_ref().map(render_engine_eval_section);
     let section_f = req.opponent_prior.as_ref().map(render_prior_section);
+    let section_belief = req.belief_snapshot.as_ref().map(render_belief_section);
     let task = task_instruction(req.chain, req.mode);
 
     let chars_a = section_a.text.chars().count();
@@ -407,6 +416,10 @@ pub fn build_context(req: &LlmContextRequest) -> LlmContextDocument {
         user_parts.push(s.text.clone());
         block_chars.insert("F_prior".to_string(), s.text.chars().count());
     }
+    if let Some(s) = &section_belief {
+        user_parts.push(s.text.clone());
+        block_chars.insert("G_belief".to_string(), s.text.chars().count());
+    }
     user_parts.push(task);
     let user_prompt = user_parts.join("\n\n");
 
@@ -432,6 +445,7 @@ pub fn build_context(req: &LlmContextRequest) -> LlmContextDocument {
             fact_layer: req.fact_layer.clone(),
             prior_layer: req.prior_layer.clone(),
             opponent_prior: req.opponent_prior.clone(),
+            belief: req.belief_snapshot.clone(),
         },
         system_prompt,
         user_prompt,
@@ -819,6 +833,192 @@ fn render_prior_section(prior: &Value) -> Section {
     }
 }
 
+fn stat_range_text(range: &StatRangeOut) -> String {
+    if range.min == range.max {
+        range.min.to_string()
+    } else {
+        format!("[{}..{}]", range.min, range.max)
+    }
+}
+
+fn render_revealed_slot(slot: &OpponentSlotBelief) -> String {
+    let mut bits = vec![format!(
+        "槽位{}({}{})",
+        slot.slot,
+        slot.species.as_deref().unwrap_or("未知"),
+        if slot.revealed { "" } else { "，未揭示" }
+    )];
+    if let Some(interval) = &slot.stat_interval {
+        bits.push(format!(
+            "HP{} 攻击{} 魔攻{} 防御{} 魔防{} 速度{}（{}）",
+            stat_range_text(&interval.hp),
+            stat_range_text(&interval.attack),
+            stat_range_text(&interval.magic_attack),
+            stat_range_text(&interval.defense),
+            stat_range_text(&interval.magic_defense),
+            stat_range_text(&interval.speed),
+            if interval.joint_consistent {
+                "联合一致"
+            } else {
+                "联合不一致"
+            }
+        ));
+    } else if slot.revealed {
+        bits.push(format!("无面板区间({})", slot.stats_status));
+    }
+    for unknown in &slot.unknown_fields {
+        bits.push(format!("未知：{}（{}）", unknown.field, unknown.reason));
+    }
+    bits.join("；")
+}
+
+/// ADR-487 Batch C · G 块：信念快照（只渲染快照内已观测/后验信息，不读取隐藏真值）。
+///
+/// 显式区分「已确认（协议）/可能·推断/区间/未知」；旧调用方 `belief_snapshot=None` 时不出现本块。
+fn render_belief_section(snapshot: &BeliefSnapshot) -> Section {
+    let mut lines = vec![
+        "【信念快照·认知边界】（来源：belief_snapshot/v1；已确认=协议真值，可能/推断/区间=后验假设，未知=无证据；禁止把推断或区间当作已确认事实）".to_string(),
+    ];
+    let id = &snapshot.identity;
+    let revision_note = if id.revision > 0 {
+        "（同纪元修订号>0：讲解期间如发生修订，以最新事实为准）"
+    } else {
+        ""
+    };
+    lines.push(format!(
+        "· 决策点身份：turn={} kind={} side={} revision={} hash={}{}",
+        id.turn,
+        id.decision_kind.as_str(),
+        id.side,
+        id.revision,
+        snapshot.snapshot_hash,
+        revision_note
+    ));
+
+    lines.push("· 已确认（协议真值）：".to_string());
+    if snapshot.revealed.opponent_pets.is_empty() {
+        lines.push("  - 暂无已揭示的对手信息".to_string());
+    } else {
+        for pet in &snapshot.revealed.opponent_pets {
+            let mut bits = vec![format!(
+                "槽位{}({}{})",
+                pet.slot,
+                pet.species,
+                if pet.active { "，在场" } else { "" }
+            )];
+            if let Some(form) = &pet.revealed_form {
+                bits.push(format!("形态={form}"));
+            }
+            if !pet.revealed_skill_slots.is_empty() {
+                let slots: Vec<String> = pet
+                    .revealed_skill_slots
+                    .iter()
+                    .map(|(idx, name)| format!("{idx}:{name}"))
+                    .collect();
+                bits.push(format!("已揭示技能号位[{}]", slots.join(" ")));
+            } else if !pet.revealed_skills.is_empty() {
+                bits.push(format!("已揭示技能[{}]", pet.revealed_skills.join("、")));
+            }
+            if let Some(trait_name) = &pet.revealed_trait {
+                bits.push(format!("已揭示特性={trait_name}"));
+            }
+            if let (Some(hp), Some(max_hp)) = (pet.hp, pet.max_hp) {
+                bits.push(format!("HP={hp}/{max_hp}"));
+            }
+            if let Some(energy) = pet.energy {
+                bits.push(format!("能量={energy}"));
+            }
+            lines.push(format!("  - {}", bits.join("；")));
+        }
+    }
+
+    lines.push("· 可能/推断（未确认，仅作后验参考）：".to_string());
+    let team = &snapshot.static_hidden.team_belief;
+    if team.candidate_probs.is_empty() {
+        lines.push("  - 阵容候选：无（未知）".to_string());
+    } else {
+        let top: Vec<String> = team
+            .candidate_probs
+            .iter()
+            .take(8)
+            .map(|c| format!("{} {:.2}", c.species, c.probability))
+            .collect();
+        lines.push(format!("  - 阵容候选：{}", top.join("；")));
+    }
+    if snapshot.intent.status != "available" || snapshot.intent.hypotheses.is_empty() {
+        let status = if snapshot.intent.status.is_empty() {
+            "未知".to_string()
+        } else {
+            format!("{}（未知/未启用）", snapshot.intent.status)
+        };
+        lines.push(format!("  - 意图假设：{status}"));
+    } else {
+        let top: Vec<String> = snapshot
+            .intent
+            .hypotheses
+            .iter()
+            .take(4)
+            .map(|h| {
+                format!(
+                    "{}/{} {} w={:.2}",
+                    h.template, h.variant, h.phase, h.weight
+                )
+            })
+            .collect();
+        lines.push(format!("  - 意图假设：{}", top.join("；")));
+    }
+    if snapshot.policy.style_posterior.is_empty() {
+        lines.push("  - 对手倾向：无（未知）".to_string());
+    } else {
+        let top: Vec<String> = snapshot
+            .policy
+            .style_posterior
+            .iter()
+            .take(4)
+            .map(|s| format!("{} {:.2}", s.style, s.probability))
+            .collect();
+        lines.push(format!(
+            "  - 对手倾向：{}（观测回合 {}）",
+            top.join("；"),
+            snapshot.policy.observed_turns
+        ));
+    }
+
+    lines.push("· 面板区间（合法范围，非点值）：".to_string());
+    if snapshot.static_hidden.opponent_slots.is_empty() {
+        lines.push("  - 无（未知）".to_string());
+    } else {
+        for slot in &snapshot.static_hidden.opponent_slots {
+            lines.push(format!("  - {}", render_revealed_slot(slot)));
+        }
+    }
+
+    let mut unknown = snapshot.uncertainty.unknown_dimensions.clone();
+    unknown.extend(snapshot.static_hidden.unknown_dimensions.iter().cloned());
+    unknown.sort();
+    unknown.dedup();
+    if !unknown.is_empty() {
+        lines.push(format!("· 未知：{}", unknown.join("、")));
+    }
+    if !snapshot.degradations.is_empty() {
+        lines.push(format!(
+            "· 显式降级/缺失：{}",
+            snapshot.degradations.join("；")
+        ));
+    }
+    if !snapshot.provenance.is_empty() {
+        let prov: Vec<String> = snapshot
+            .provenance
+            .iter()
+            .map(|(k, v)| format!("{k}={}", v.as_str()))
+            .collect();
+        lines.push(format!("· 字段来源：{}", prov.join("；")));
+    }
+    Section {
+        text: lines.join("\n"),
+    }
+}
+
 /// 紧凑 JSON（serde_json 默认 BTreeMap 键序 → 确定性；F12）。
 fn compact_json(v: &Value) -> String {
     serde_json::to_string(v).unwrap_or_else(|_| "<序列化失败>".to_string())
@@ -882,6 +1082,7 @@ mod tests {
             fact_layer: None,
             prior_layer: None,
             opponent_prior: None,
+            belief_snapshot: None,
             trait_materials: BTreeMap::new(),
             skill_materials: BTreeMap::new(),
             trait_tags: BTreeMap::new(),
@@ -1173,5 +1374,245 @@ mod tests {
         let doc = build_context(&req);
         assert!(doc.user_prompt.contains("覆盖材料文本"));
         assert!(!doc.user_prompt.contains(&compendium_text), "覆盖未生效");
+    }
+
+    /// ADR-487 Batch C：信念快照分块渲染（已确认/可能/区间/未知/来源 + 修订号）。
+    #[test]
+    fn belief_snapshot_block_renders_certainty_levels() {
+        use crate::perception::belief::snapshot::{
+            BeliefSource, IntentHypothesisOut, OpponentRevealedPet,
+        };
+        use crate::perception::belief::snapshot::{
+            IntentBlock, PolicyBlock, RevealedBlock, SnapshotIdentity, StatIntervalOut,
+            StaticHiddenBlock, StylePosteriorOut, TeamBeliefOut, UncertaintyBlock, UnknownField,
+            WeightedSpecies,
+        };
+        let snapshot = BeliefSnapshot {
+            schema_version: "belief_snapshot/v1".to_string(),
+            identity: SnapshotIdentity {
+                turn: 3,
+                side: 0,
+                decision_kind: crate::perception::belief::DecisionKind::ActionSelection,
+                revision: 1,
+                ..Default::default()
+            },
+            snapshot_hash: "hash-test".to_string(),
+            revealed: RevealedBlock {
+                opponent_pets: vec![OpponentRevealedPet {
+                    slot: 0,
+                    species: "霜狼".to_string(),
+                    active: true,
+                    hp: Some(55),
+                    max_hp: Some(100),
+                    energy: Some(4),
+                    statuses: None,
+                    revealed_skills: Vec::new(),
+                    revealed_skill_slots: BTreeMap::from([(1, "寒冰箭".to_string())]),
+                    revealed_trait: Some("冻结".to_string()),
+                    revealed_form: None,
+                }],
+                ..Default::default()
+            },
+            static_hidden: StaticHiddenBlock {
+                prior_version: Some("prior@v1".to_string()),
+                team_belief: TeamBeliefOut {
+                    status: "provided".to_string(),
+                    candidate_probs: vec![
+                        WeightedSpecies {
+                            species: "霜狼".to_string(),
+                            probability: 0.75,
+                        },
+                        WeightedSpecies {
+                            species: "雷狼".to_string(),
+                            probability: 0.25,
+                        },
+                    ],
+                    ..Default::default()
+                },
+                opponent_slots: vec![OpponentSlotBelief {
+                    slot: 0,
+                    revealed: true,
+                    species: Some("霜狼".to_string()),
+                    stat_interval: Some(StatIntervalOut {
+                        hp: StatRangeOut { min: 150, max: 180 },
+                        attack: StatRangeOut { min: 80, max: 90 },
+                        magic_attack: StatRangeOut { min: 70, max: 70 },
+                        defense: StatRangeOut { min: 60, max: 70 },
+                        magic_defense: StatRangeOut { min: 60, max: 70 },
+                        speed: StatRangeOut { min: 70, max: 80 },
+                        assumptions: Vec::new(),
+                        joint_consistent: true,
+                    }),
+                    stats_status: "interval_from_base".to_string(),
+                    unknown_fields: vec![UnknownField {
+                        field: "nature".to_string(),
+                        reason: "not_revealed".to_string(),
+                    }],
+                    provenance: BTreeMap::new(),
+                }],
+                unknown_dimensions: vec!["opponent_intent".to_string()],
+            },
+            intent: IntentBlock {
+                status: "available".to_string(),
+                hypotheses: vec![IntentHypothesisOut {
+                    id: 1,
+                    template: "weather".to_string(),
+                    variant: "rain".to_string(),
+                    phase: "opening".to_string(),
+                    weight: 0.6,
+                    gamescript_label: None,
+                }],
+                ..Default::default()
+            },
+            policy: PolicyBlock {
+                status: "available".to_string(),
+                observed_turns: 2,
+                style_posterior: vec![StylePosteriorOut {
+                    style: "控场".to_string(),
+                    probability: 0.5,
+                }],
+                ..Default::default()
+            },
+            uncertainty: UncertaintyBlock {
+                unknown_dimensions: vec!["opponent_skills".to_string()],
+                ..Default::default()
+            },
+            provenance: BTreeMap::from([(
+                "revealed.opponent".to_string(),
+                BeliefSource::Protocol,
+            )]),
+            degradations: vec!["world:bench_runtime_state_reset_to_fresh".to_string()],
+            ..Default::default()
+        };
+        let mut req = request(Chain::InBattle, Some(dynamic()));
+        req.belief_snapshot = Some(snapshot);
+        let doc = build_context(&req);
+        let prompt = &doc.user_prompt;
+        for needle in [
+            "【信念快照·认知边界】",
+            "已确认（协议真值）",
+            "1:寒冰箭",
+            "已揭示特性=冻结",
+            "HP=55/100",
+            "阵容候选",
+            "霜狼 0.75",
+            "意图假设",
+            "weather/rain",
+            "对手倾向",
+            "控场 0.50",
+            "面板区间",
+            "[150..180]",
+            "未知：opponent_intent、opponent_skills",
+            "显式降级/缺失",
+            "字段来源",
+            "revision=1",
+        ] {
+            assert!(prompt.contains(needle), "缺少信念渲染片段：{needle}\n{prompt}");
+        }
+        assert_eq!(
+            doc.blocks.belief.as_ref().map(|b| b.schema_version.as_str()),
+            Some("belief_snapshot/v1")
+        );
+        let v = serde_json::to_value(&doc).expect("文档可序列化");
+        assert!(v["blocks"].get("belief").is_some(), "blocks.belief 应随快照输出");
+    }
+
+    /// ADR-487 Batch C：旧调用方缺省不渲染；真实快照构建 + 渲染不得泄漏隐藏真值。
+    #[test]
+    fn belief_snapshot_absent_keeps_old_output_and_never_leaks_hidden_truth() {
+        let doc = build_context(&request(Chain::InBattle, Some(dynamic())));
+        assert!(!doc.user_prompt.contains("【信念快照"));
+        let v = serde_json::to_value(&doc).expect("文档可序列化");
+        assert!(
+            v["blocks"].get("belief").is_none(),
+            "无快照时不应序列化 belief 字段（旧消费方兼容）"
+        );
+
+        use battle_core::models::battle_pet_spec::{BattlePetSpec, PetStatsSpec};
+        use battle_core::models::battle_skill_spec::BattleSkillSpec;
+        use battle_core::models::battle_state::{BattleSide, BattleState};
+        use battle_core::models::battle_team_spec::BattleTeamSpec;
+        use battle_core::models::pet_battle_state::PetBattleState;
+        let mk_pet = |name: &str, trait_name: &str| {
+            let stat = |v: i32| PetStatsSpec {
+                hp: v,
+                attack: v,
+                magic_attack: v,
+                defense: v,
+                magic_defense: v,
+                speed: v,
+            };
+            let skill = |skill_name: &str| BattleSkillSpec {
+                id: format!("id-{skill_name}"),
+                name: skill_name.to_string(),
+                power: 60,
+                r#type: "normal".to_string(),
+                category: "physical".to_string(),
+                ..Default::default()
+            };
+            PetBattleState::new(
+                BattlePetSpec {
+                    id: format!("id-{name}"),
+                    name: name.to_string(),
+                    types: vec!["normal".to_string()],
+                    level: 60,
+                    trait_name: Some(trait_name.to_string()),
+                    nature_name: Some("无修正".to_string()),
+                    skills: vec![skill("普通技能"), skill("隐藏技能SECRET")],
+                    stats: stat(180),
+                    base_stats: stat(60),
+                    ..Default::default()
+                },
+                1,
+                300,
+                10,
+                10,
+            )
+        };
+        let own = BattleSide::new(
+            BattleTeamSpec {
+                player_id: "p0".into(),
+                player_name: "p0".into(),
+                pets: vec![],
+                resonance_magic: None,
+            },
+            vec![mk_pet("我方", "普通特性")],
+        );
+        let opp = BattleSide::new(
+            BattleTeamSpec {
+                player_id: "p1".into(),
+                player_name: "p1".into(),
+                pets: vec![],
+                resonance_magic: None,
+            },
+            vec![mk_pet("敌方", "隐藏特性SECRET")],
+        );
+        let state = BattleState::new(vec![own, opp]);
+        let snap = crate::perception::belief::build_belief_snapshot(
+            &crate::perception::belief::BeliefSnapshotInput {
+                state: &state,
+                side: 0,
+                decision_kind: crate::perception::belief::DecisionKind::ActionSelection,
+                revision: 0,
+                anchors: &crate::perception::belief::VersionAnchors::default(),
+                visibility: &crate::perception::belief::ObservedVisibility::default(),
+                enemy_model: None,
+                team_belief: None,
+                intent: None,
+            },
+        );
+        let mut req = request(Chain::InBattle, Some(dynamic()));
+        req.belief_snapshot = Some(snap);
+        let doc = build_context(&req);
+        assert!(doc.user_prompt.contains("【信念快照·认知边界】"));
+        assert!(doc.user_prompt.contains("暂无已揭示的对手信息"));
+        assert!(
+            !doc.user_prompt.contains("隐藏特性SECRET"),
+            "隐藏真值（特性）不得进入 LLM prompt"
+        );
+        assert!(
+            !doc.user_prompt.contains("隐藏技能SECRET"),
+            "隐藏真值（技能）不得进入 LLM prompt"
+        );
     }
 }

@@ -186,6 +186,8 @@ fn pregame_context_impl(
         fact_layer: None,
         prior_layer: None,
         opponent_prior,
+        // ADR-487 Batch C：赛前链暂无信念快照（缺省不渲染）。
+        belief_snapshot: None,
         // 规范化材料 S2 注入；S1 空表 = B 块显式「未收录」标注（禁官方文本回落）。
         trait_materials: BTreeMap::new(),
         skill_materials: BTreeMap::new(),

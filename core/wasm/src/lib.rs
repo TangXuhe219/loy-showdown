@@ -7306,9 +7306,21 @@ fn advisor_context_in(
             "技能面未校准：本局尚未拿到我方出战宠的携带技能，军师上下文已停发（不推荐未携带技能）",
         ));
     }
-    let req = battle_ai::advisor_context_request::build_session_request(
+    let mut req = battle_ai::advisor_context_request::build_session_request(
         &sess.state, &sess.battle_log, &sess.enemy_model, inp, deep_preview, enemy_preview,
     );
+    // ADR-487 Batch C：附加只读信念快照（公开观测可见性；旧调用方缺省不渲染）。
+    let cfg = boundary_common::advisor::advisor_belief_host_config();
+    let empty = std::collections::BTreeMap::new();
+    let opp_slots = sess.observed_skill_slots.get(1).unwrap_or(&empty);
+    req.belief_snapshot = Some(boundary_common::advisor::advisor_context_belief_snapshot(
+        &sess.state,
+        0,
+        &sess.enemy_model,
+        opp_slots,
+        cfg.visibility_policy,
+        &crate::build_canary(),
+    ));
     let doc = battle_ai::llm_context::build_context(&req);
     to_js(&doc)
 }
