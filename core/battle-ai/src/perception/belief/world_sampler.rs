@@ -1310,6 +1310,13 @@ pub fn materialize_world_state(
             };
             pet.max_hp = sw.stats[0].max(1);
             pet.energy_cap = form.energy_cap.max(1);
+            // ADR-487 / DBT-AI-002：隐藏配置/形态真值通道无条件清空（即使采样物种与真值
+            // 相同；产品 wasm/FFI 输入源可能携带这些字段）——不为信念世界建模的个体值、
+            // 咕噜球、正向进化目标、窃取特性一律不泄漏（observed 红线，L1-019）。
+            pet.spec.evolution_form = None;
+            pet.spec.ball_type = None;
+            pet.spec.ivs = None;
+            pet.stolen_trait_names.clear();
             if species_changed {
                 // 物种/形态相关真值扩展字段未由信念域建模（采样物种与真值不同）→ 清空，
                 // 不把真值物种的进化/血脉/首领信息漏进世界（observed 红线）。
@@ -1326,7 +1333,6 @@ pub fn materialize_world_state(
                 pet.spec.bloodline_type = None;
                 pet.evolution_stage_index = None;
                 pet.max_evolution_stage_reached = None;
-                pet.stolen_trait_names.clear();
             }
         }
         if slot == active_idx {
@@ -1351,6 +1357,18 @@ pub fn materialize_world_state(
             // 冷却键 = 技能名（真值隐藏技能名的派生信息）→ 清空。
             pet.skill_cooldowns.clear();
             pet.cooldowns_applied_this_turn.clear();
+            // DBT-AI-002：技能名键控账本（隐藏技能名/隐藏施放史的派生信息）同样清空，
+            // 不把真值覆写/使用计数/迅捷授予/蓄力技能索引进信念世界。
+            pet.skill_overrides.clear();
+            pet.skill_use_counts.clear();
+            pet.skill_choice_history.clear();
+            pet.triggered_burst_skill_names.clear();
+            pet.persistent_power_bonuses.clear();
+            pet.permanent_swift_skill_names.clear();
+            pet.released_swift_skill_names.clear();
+            pet.mechanical_variant_reduction.clear();
+            pet.charging_skill_index = None;
+            pet.charged_enemy_power_accumulated = None;
         } else {
             // 后备槽：不继承任何真值运行时残留（技能冷却/状态/增益/变形/使用计数/入场标记…），
             // 用全新 PetBattleState 构造，仅保留槽位身份与公开的阵亡事实。
@@ -1802,6 +1820,35 @@ mod tests {
         state.sides[1].pets[0].skill_morphs =
             Some(std::collections::HashMap::from([(0i32, skill_spec("水枪", 60))]));
         state.sides[1].pets[0].skill_cooldowns.insert("撞击".to_string(), 1);
+        // ADR-487 / DBT-AI-002 残余真值通道：个体值 / 咕噜球 / 正向进化 / 窃取特性 /
+        // 技能覆写与技能名键控账本 → 物化后必须全部清空。
+        state.sides[1].pets[0].spec.evolution_form = Some(
+            battle_core::models::battle_pet_spec::EvolutionForm {
+                name: "真值进化形态".to_string(),
+                trait_name: None,
+                types: vec![],
+                stats: Default::default(),
+            },
+        );
+        state.sides[1].pets[0].spec.ball_type =
+            Some(battle_core::models::ball_type::BallType::King);
+        state.sides[1].pets[0].spec.ivs = Some(Default::default());
+        state.sides[1].pets[0]
+            .stolen_trait_names
+            .push("真值窃取特性".to_string());
+        state.sides[1].pets[0]
+            .skill_overrides
+            .insert("真值隐藏技".to_string(), battle_core::models::skill_override::SkillOverride::new());
+        state.sides[1].pets[0]
+            .skill_use_counts
+            .insert("真值隐藏技".to_string(), 3);
+        state.sides[1].pets[0]
+            .persistent_power_bonuses
+            .insert("真值隐藏技".to_string(), 50);
+        state.sides[1].pets[0].charging_skill_index = Some(2);
+        state.sides[1].pets[0]
+            .triggered_burst_skill_names
+            .insert("真值隐藏技".to_string());
 
         let vis = roster_visibility();
         let snap = build_snapshot(&state, &vis, None);
@@ -1824,6 +1871,16 @@ mod tests {
         let active = &masked.sides[1].pets[0];
         assert!(active.skill_morphs.is_none(), "在场槽变形不继承真值");
         assert!(active.skill_cooldowns.is_empty());
+        assert!(active.spec.evolution_form.is_none(), "DBT-AI-002：正向进化目标清空");
+        assert!(active.spec.ball_type.is_none(), "DBT-AI-002：咕噜球清空");
+        assert!(active.spec.ivs.is_none(), "DBT-AI-002：个体值清空");
+        assert!(active.stolen_trait_names.is_empty(), "DBT-AI-002：窃取特性清空（同物种也清）");
+        assert!(active.skill_overrides.is_empty(), "DBT-AI-002：技能覆写清空");
+        assert!(active.skill_use_counts.is_empty(), "技能名键控使用计数清空");
+        assert!(active.persistent_power_bonuses.is_empty(), "技能名键控永久威力清空");
+        assert!(active.triggered_burst_skill_names.is_empty());
+        assert!(active.charging_skill_index.is_none());
+        assert!(bench.spec.evolution_form.is_none() && bench.spec.ball_type.is_none() && bench.spec.ivs.is_none());
 
         // 施放观测边界：变形槽/追加技能（聚能等）不当作携带槽。
         assert_eq!(observed_cast_face_index(&state, 1, 0, 0), None, "本回合变形槽不 pin");
