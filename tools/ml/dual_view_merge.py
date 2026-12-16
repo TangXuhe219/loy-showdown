@@ -14,6 +14,10 @@
   （ADR-479 D2），双侧 `label_present` 各记。
 - **共鸣事实**：`resonance_observed_uses`（决策时刻累计）与本回合 `resonance_*`
   计数随流携带；本脚本不解释限次规则（数值单源 = 引擎，L1-018）。
+- **信念摘要（ADR-487 D5 · additive）**：逐视角输入若带 `belief_summary`
+  （`belief_summary/v1`），合并样本按观察者写入 `belief_summary_a`（v0 的 my 侧）/
+  `belief_summary_b`（v1 的 my 侧）；输入缺该键时不写（旧输入/旧输出字节兼容），
+  不重算/不改写（摘要来源 = 逐视角 enrich 单点）。
 
 用法：
     python -I tools/ml/dual_view_merge.py <samples.jsonl> <out.jsonl> [report.json]
@@ -83,6 +87,21 @@ def uins(sample):
 
 def view_slot(view):
     return view.rsplit("_v", 1)[-1] if "_v" in view else ""
+
+
+def add_belief_summaries(entry, v0, v1, stats):
+    """additive：逐视角 `belief_summary` → `belief_summary_a` / `belief_summary_b`。
+
+    v0 的 my 侧 = 观察者 A（`belief_summary_a`），v1 的 my 侧 = 观察者 B
+    （`belief_summary_b`）。不重算、不改写；缺失时不写键（旧输出字节兼容）。
+    """
+    for key, sample in (("a", v0), ("b", v1)):
+        bs = sample.get("belief_summary")
+        if bs is None:
+            stats[f"belief_summary_{key}_missing"] += 1
+            continue
+        entry[f"belief_summary_{key}"] = bs
+        stats[f"belief_summary_{key}"] += 1
 
 
 def merge_action_selection(groups, stats, skill_agree_counter):
@@ -184,7 +203,7 @@ def merge_action_selection(groups, stats, skill_agree_counter):
         stats["state_both"] += 1 if comp["state_both_sides"] else 0
         stats["swift_a"] += len(sa)
         stats["swift_b"] += len(sb)
-        merged.append({
+        entry = {
             "schema": "decision_sample_dual/v2",
             "game_uid": gid,
             "round": rnd,
@@ -202,7 +221,9 @@ def merge_action_selection(groups, stats, skill_agree_counter):
             "outcome_a": o0,
             "outcome_b": o1,
             "outcome_pair": {"a": pair_codes[0], "b": pair_codes[1]},
-        })
+        }
+        add_belief_summaries(entry, v0, v1, stats)
+        merged.append(entry)
     return merged, hp_mismatch, outcome_pairs
 
 
@@ -231,7 +252,7 @@ def merge_forced_switch(groups, stats):
 
         owner = "a" if ((v0.get("decision_state") or {}).get("dead_side") == "my") else "b"
         labels_owner = choice(v0) or choice(v1)
-        merged.append({
+        entry = {
             "schema": "decision_sample_dual/v2",
             "game_uid": gid,
             "round": rnd,
@@ -248,7 +269,9 @@ def merge_forced_switch(groups, stats):
             "label_present_b": bool(v1.get("label_present")),
             "label_round_a": v0.get("label_round"),
             "label_round_b": v1.get("label_round"),
-        })
+        }
+        add_belief_summaries(entry, v0, v1, stats)
+        merged.append(entry)
         stats["forced_merged"] += 1
         stats["forced_label_a"] += 1 if v0.get("label_present") else 0
         stats["forced_label_b"] += 1 if v1.get("label_present") else 0
@@ -340,8 +363,9 @@ def selftest():
               "counts_as_turn_action": False, "rule_tags": ["forced_switch_choice"]}
     faint = {"kind": "faint", "side": "my", "dead_id": 401}
 
-    # ① 迅捷不进玩家标签、单独成事实字段；换人进标签。
-    v0 = _sample("gameA_v0", 2, [switch, swift])
+    # ① 迅捷不进玩家标签、单独成事实字段；换人进标签；belief_summary additive 透传。
+    fake_summary = {"schema_version": "belief_summary/v1", "summary_hash": "0000000000000000"}
+    v0 = _sample("gameA_v0", 2, [switch, swift], belief_summary=fake_summary)
     v1 = _sample("gameA_v1", 2, [switch, swift])
     v1["state"]["players"] = {"my_uin": 2, "enemy_uin": 1, "my_name": "B", "enemy_name": "A"}
     assert [a["kind"] for a in clean_actions(v0)] == ["switch"], clean_actions(v0)
@@ -356,8 +380,11 @@ def selftest():
     assert merged[0]["label_basis"] == "skill_bar_no_swift"
     assert merged[0]["completeness"]["swift_a"] == 1
     assert [a["kind"] for a in merged[0]["labels_a"]] == ["switch"]
+    assert merged[0]["belief_summary_a"] == fake_summary
+    assert "belief_summary_b" not in merged[0], "缺失不写键（旧输入/输出字节兼容）"
+    assert stats["belief_summary_a"] == 1 and stats["belief_summary_b_missing"] == 1
 
-    # ② ForcedSwitch 按 dead_id 配对，缺标签不插补。
+    # ② ForcedSwitch 按 dead_id 配对，缺标签不插补（无 belief_summary 时不写键）。
     f0 = _sample("gameA_v0", 2, [forced], decision="forced_switch", label_present=True,
                  decision_state={"basis": "faint_packet_sync_vitals", "dead_id": 401,
                                  "dead_side": "my", "dead_cluster": 401, "vitals_at_faint": {}})
