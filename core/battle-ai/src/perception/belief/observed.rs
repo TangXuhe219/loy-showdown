@@ -467,7 +467,8 @@ mod tests {
         let summary = summarize_belief_snapshot(&snap);
         assert!(validate_belief_summary(&summary).is_ok());
         assert_eq!(summary.feature("opp.revealed_slot_count"), Some(0.0));
-        assert!(!summary.is_known("opp.slot.0.revealed".to_string().as_str()) || true);
+        assert_eq!(summary.feature("opp.slot.0.present"), Some(0.0));
+        assert_eq!(summary.feature("opp.slot.0.revealed"), Some(0.0));
     }
 
     #[test]

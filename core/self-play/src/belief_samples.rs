@@ -234,19 +234,26 @@ impl ViewObserver {
                 continue;
             };
             let actor_slot = a.get("actor_slot").and_then(|v| v.as_u64());
-            // 先按当前敌方条目 cluster 精确匹配；匹配不到时仅接受协议 401..406 槽段约定
-            // （其他编号不猜，计 unattributed，避免凭数学回退错配到别的槽）。
+            // 先按当前敌方条目 cluster 精确匹配；匹配不到时仅当 401..406 对应下标条目
+            // 自身缺 cluster（Index 键）才回退到下标；否则不猜（计 unattributed，避免把
+            // 技能挂到永远读不到的孤儿 Cluster 键或错配到别的槽）。
             let key = actor_slot.and_then(|slot_id| {
-                enemy
+                if let Some((i, c)) = enemy
                     .iter()
                     .enumerate()
                     .find(|(_, c)| c.get("cluster").and_then(|v| v.as_u64()) == Some(slot_id))
-                    .map(|(i, c)| obs_key(i, c))
-                    .or_else(|| {
-                        (401..=406)
-                            .contains(&slot_id)
-                            .then_some(ObsKey::Cluster(slot_id))
-                    })
+                {
+                    return Some(obs_key(i, c));
+                }
+                if (401..=406).contains(&slot_id) {
+                    let idx = (slot_id - 401) as usize;
+                    if let Some(c) = enemy.get(idx) {
+                        if c.get("cluster").and_then(|v| v.as_u64()).is_none() {
+                            return Some(obs_key(idx, c));
+                        }
+                    }
+                }
+                None
             });
             match key {
                 Some(key) => {
