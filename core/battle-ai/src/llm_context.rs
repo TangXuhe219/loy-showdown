@@ -1534,6 +1534,7 @@ mod tests {
         ] {
             assert!(prompt.contains(needle), "缺少信念渲染片段：{needle}\n{prompt}");
         }
+        assert!(!prompt.contains("仅列前"), "未截断时不得出现截断标注");
         assert_eq!(
             doc.blocks.belief.as_ref().map(|b| b.schema_version.as_str()),
             Some("belief_snapshot/v1")
@@ -1712,5 +1713,30 @@ mod tests {
         let doc2 = build_context(&req2);
         assert!(doc2.user_prompt.contains("意图假设：无（disabled）"));
         assert!(!doc2.user_prompt.contains("disabled（未知/未启用）"));
+
+        let mut disabled_with_hyp = BeliefSnapshot {
+            schema_version: "belief_snapshot/v1".to_string(),
+            ..Default::default()
+        };
+        disabled_with_hyp.intent = IntentBlock {
+            status: "disabled".to_string(),
+            hypotheses: vec![IntentHypothesisOut {
+                id: 1,
+                template: "t".to_string(),
+                variant: "v".to_string(),
+                phase: "opening".to_string(),
+                weight: 0.4,
+                gamescript_label: None,
+            }],
+            ..Default::default()
+        };
+        let mut req3 = request(Chain::InBattle, Some(dynamic()));
+        req3.belief_snapshot = Some(disabled_with_hyp);
+        let doc3 = build_context(&req3);
+        assert!(
+            doc3.user_prompt.contains("（状态 disabled，未确认）"),
+            "{}",
+            doc3.user_prompt
+        );
     }
 }
