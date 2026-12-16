@@ -2,12 +2,14 @@
 //!
 //! ## 当前实际实现效果
 //! - **enrich 模式**：输入 `battle_decision_cli` 产出的逐视角 `decision_sample/v2` JSONL，
-//!   按 `(game_uid, view)` 流式分组（视图内缓冲，内存有界），**只累积公开观测**重建
-//!   对手可见性：
-//!   - 揭示槽 = 该视角 `state.enemy[i]` 有物种身份（`conf_id` 非空，或 `name` 非空，或
-//!     曾 `on_field=true`）——对齐 Batch B `BeliefVisibilityPolicy::ProtocolRoster`
-//!     （协议开局名单口径：对手 6 槽物种 id 在协议回合帧全量可见）；物种名缺失时以
-//!     `conf_id:<id>` 不透明标识（不伪造名字）；
+//!   按 `(game_uid, view)` 流式分组（视图内缓冲，内存有界；**输入须按视图连续分块**，
+//!   同视图被交错切段即报错，拒绝静默重置观测累积），**只累积公开观测**重建对手可见性：
+//!   - 揭示槽 = 该视角 `state.enemy[i]` 有物种身份（`conf_id` 非空，或 `name` 非空）——
+//!     对齐 Batch B `BeliefVisibilityPolicy::ProtocolRoster`（协议开局名单口径：对手 6 槽
+//!     物种 id 在协议回合帧全量可见）；物种名缺失时以 `conf_id:<id>` 不透明标识（不伪造
+//!     名字）；`on_field=true` 但既无 `name` 也无 `conf_id` 时只计 `active_without_species`
+//!     并保持未揭示（保守，不伪造物种）；
+//!   - 累积按对手条目的 `cluster`（跨回合稳定身份）归键，数组下标仅作槽位序号输出；
 //!   - 揭示技能 = 此前回合敌方实际施放的技能（`side=="enemy"` 且 `kind=="skill"` 且非
 //!     `trait_proc`；以 `skill_id:<id>` 不透明标识记录，协议帧里的敌方技能栏**不采信**）；
 //!   - active 基础值 = 仅当前出战槽的 `battle_attr[25]`（当前 HP）/ `battle_attr[1]`（HP
@@ -166,17 +168,31 @@ pub struct EnrichOptions {
     pub anchors: VersionAnchors,
 }
 
-/// 单视图公开观测累积状态（只含协议公开可见事实）。
+/// 对手观测归键：优先 `cluster`（跨回合稳定身份），缺失时退回数组下标。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum ObsKey {
+    Cluster(u64),
+    Index(usize),
+}
+
+fn obs_key(idx: usize, creature: &Value) -> ObsKey {
+    match creature.get("cluster").and_then(|v| v.as_u64()) {
+        Some(cluster) => ObsKey::Cluster(cluster),
+        None => ObsKey::Index(idx),
+    }
+}
+
+/// 单视图公开观测累积状态（只含协议公开可见事实；按 `cluster` 归键抗数组重排）。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct ViewObserver {
-    /// slot → 已揭示物种名（累积；名称出现后保持）。
-    species_by_slot: BTreeMap<usize, String>,
-    /// slot → 已揭示技能标识集合（来自此前回合敌方实际施放）。
-    revealed_skills: BTreeMap<usize, BTreeSet<String>>,
+    /// 对手稳定身份 → 已揭示物种名（累积；名称出现后保持）。
+    species_by_key: BTreeMap<ObsKey, String>,
+    /// 对手稳定身份 → 已揭示技能标识集合（来自此前回合敌方实际施放）。
+    revealed_skills: BTreeMap<ObsKey, BTreeSet<String>>,
 }
 
 impl ViewObserver {
-    /// 从决策时 `state.enemy` 吸收公开观测（物种名非空 / 在场标记）。
+    /// 从决策时 `state.enemy` 吸收公开观测（仅物种名非空；`on_field` 本身不改身份）。
     fn observe_state(&mut self, state: &Value) {
         let Some(enemy) = state.get("enemy").and_then(|v| v.as_array()) else {
             return;
@@ -187,7 +203,8 @@ impl ViewObserver {
                 .and_then(|v| v.as_str())
                 .filter(|s| !s.is_empty())
             {
-                self.species_by_slot.insert(idx, name.to_string());
+                self.species_by_key
+                    .insert(obs_key(idx, c), name.to_string());
             }
         }
     }
@@ -217,24 +234,24 @@ impl ViewObserver {
                 continue;
             };
             let actor_slot = a.get("actor_slot").and_then(|v| v.as_u64());
-            let slot = actor_slot.and_then(|slot_id| {
+            // 先按当前敌方条目 cluster 精确匹配；匹配不到时仅接受协议 401..406 槽段约定
+            // （其他编号不猜，计 unattributed，避免凭数学回退错配到别的槽）。
+            let key = actor_slot.and_then(|slot_id| {
                 enemy
                     .iter()
-                    .position(|c| c.get("cluster").and_then(|v| v.as_u64()) == Some(slot_id))
+                    .enumerate()
+                    .find(|(_, c)| c.get("cluster").and_then(|v| v.as_u64()) == Some(slot_id))
+                    .map(|(i, c)| obs_key(i, c))
                     .or_else(|| {
-                        if (401..=406).contains(&slot_id) {
-                            Some((slot_id - 401) as usize)
-                        } else if (1..=6).contains(&slot_id) {
-                            Some((slot_id - 1) as usize)
-                        } else {
-                            None
-                        }
+                        (401..=406)
+                            .contains(&slot_id)
+                            .then_some(ObsKey::Cluster(slot_id))
                     })
             });
-            match slot {
-                Some(slot) => {
+            match key {
+                Some(key) => {
                     self.revealed_skills
-                        .entry(slot)
+                        .entry(key)
                         .or_default()
                         .insert(format!("skill_id:{skill_id}"));
                 }
@@ -276,6 +293,7 @@ fn build_observation(
     let mut slots = Vec::with_capacity(enemy.len());
     for (idx, c) in enemy.iter().enumerate() {
         let cluster = c.get("cluster").and_then(|v| v.as_u64());
+        let key = obs_key(idx, c);
         let active = c.get("on_field").and_then(|v| v.as_bool()).unwrap_or(false);
         let state_name = c
             .get("name")
@@ -290,8 +308,8 @@ fn build_observation(
             .filter(|id| *id > 0)
             .map(|id| format!("conf_id:{id}"));
         let species = observer
-            .species_by_slot
-            .get(&idx)
+            .species_by_key
+            .get(&key)
             .cloned()
             .or(state_name)
             .or(conf_species);
@@ -321,7 +339,7 @@ fn build_observation(
             statuses: None,
             revealed_skills: observer
                 .revealed_skills
-                .get(&idx)
+                .get(&key)
                 .map(|s| s.iter().cloned().collect())
                 .unwrap_or_default(),
             revealed_skill_slots: BTreeMap::new(),
@@ -440,6 +458,7 @@ pub fn enrich_view_samples(
     };
     let mut acc = SummaryAccumulator::default();
     let mut current: Option<(String, String)> = None;
+    let mut finished_blocks: BTreeSet<(String, String)> = BTreeSet::new();
     let mut buffer: Vec<Value> = Vec::new();
     let mut line_no = 0u64;
     for line in reader.lines() {
@@ -470,6 +489,14 @@ pub fn enrich_view_samples(
         if current.as_ref() != Some(&key) {
             if let Some(prev) = current.as_ref() {
                 flush_view(prev, &mut buffer, options, &mut report, &mut acc, out)?;
+                finished_blocks.insert(prev.clone());
+            }
+            if finished_blocks.contains(&key) {
+                bail!(
+                    "第 {line_no} 行视图块交错/不连续：game_uid={} view={}（enrich 需按 (game_uid, view) 连续分块输入，拒绝静默重置观测累积）",
+                    key.0,
+                    key.1
+                );
             }
             current = Some(key);
         }
@@ -807,7 +834,7 @@ mod tests {
                 arr[0]["battle_attr"] = json!(ba);
             } else {
                 arr.push(json!({
-                    "cluster": 400 + i,
+                    "cluster": 401 + i,
                     "conf_id": null,
                     "name": "",
                     "on_field": false,
@@ -1122,5 +1149,55 @@ mod tests {
             "resonance_only"
         );
         assert_eq!(action_json(&BattleAction::Wait)["kind"], "wait");
+    }
+
+    #[test]
+    fn enrich_rejects_interleaved_view_blocks() {
+        let a = sample_line("g1_v0", 1, enemy_slots("甲", true, 300), json!([]), 1);
+        let b = sample_line("g1_v1", 1, enemy_slots("乙", true, 300), json!([]), 2);
+        let c = sample_line("g1_v0", 2, enemy_slots("甲", true, 290), json!([]), 1);
+        let input = format!("{a}\n{b}\n{c}\n");
+        let err = enrich_view_samples(input.as_bytes(), &mut Vec::new(), &EnrichOptions::default())
+            .unwrap_err();
+        assert!(
+            err.to_string().contains("交错/不连续"),
+            "应显式拒绝视图块交错，实际: {err}"
+        );
+    }
+
+    #[test]
+    fn cluster_identity_preserves_reveal_across_enemy_reorder() {
+        let enemy = enemy_slots("甲", true, 300);
+        let r1 = sample_line(
+            "g2_v0",
+            1,
+            enemy.clone(),
+            json!([{"kind": "skill", "side": "enemy", "skill_id": 555, "actor_slot": 401}]),
+            1,
+        );
+        // round2：同一 cluster 401 移到数组末尾且 name/conf_id 均空、on_field=false；
+        // 累积观测按 cluster 归键，仍把揭示物种/技能归到当前槽位 5。
+        let mut enemy2 = enemy;
+        {
+            let arr = enemy2.as_array_mut().unwrap();
+            arr[0]["name"] = json!("");
+            arr[0]["on_field"] = json!(false);
+            arr[0]["conf_id"] = json!(null);
+            arr.rotate_left(1);
+        }
+        let r2 = sample_line("g2_v0", 2, enemy2, json!([]), 1);
+        let input = format!("{r1}\n{r2}\n");
+        let mut out: Vec<u8> = Vec::new();
+        enrich_view_samples(input.as_bytes(), &mut out, &EnrichOptions::default()).unwrap();
+        let lines: Vec<Value> = String::from_utf8(out)
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        let s2 = &lines[1]["belief_summary"];
+        assert_eq!(s2["features"]["opp.slot.5.revealed"], 1.0);
+        assert_eq!(s2["features"]["opp.slot.0.revealed"], 0.0);
+        assert_eq!(s2["features"]["opp.revealed_skill_count_total"], 1.0);
+        assert_eq!(s2["features"]["opp.revealed_slot_count"], 1.0);
     }
 }

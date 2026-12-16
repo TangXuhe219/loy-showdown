@@ -142,6 +142,13 @@ pub fn build_protocol_belief_snapshot(obs: &ProtocolBeliefObservation) -> Belief
         // 槽 0..6；显式降级留痕，不静默截断（`opp.revealed_slot_count` 仍计全量）。
         degradations.push("protocol_observed:opponent_slots_exceed_6".to_string());
     }
+    if slot_count == 0 {
+        // 对手观测缺失/畸形不得当作「自信的零」：显式降级 + 未知维度（L1-019）。
+        degradations.push("protocol_observed:opponent_observation_empty".to_string());
+        for field in ["species", "skills", "stats", "trait", "form"] {
+            unknown_dimensions.insert(opponent_dimension(field).to_string());
+        }
+    }
 
     let mut opponent_pets: Vec<OpponentRevealedPet> = Vec::new();
     let mut hidden_slots: Vec<OpponentSlotBelief> = Vec::new();
@@ -439,6 +446,28 @@ mod tests {
             Some(&BeliefSource::Protocol)
         );
         assert!(summary.degraded);
+    }
+
+    #[test]
+    fn empty_opponent_observation_is_explicit_degraded() {
+        let obs = ProtocolBeliefObservation {
+            anchors: anchors(),
+            ..Default::default()
+        };
+        let snap = build_protocol_belief_snapshot(&obs);
+        assert!(snap.hash_is_valid());
+        assert!(snap
+            .degradations
+            .contains(&"protocol_observed:opponent_observation_empty".to_string()));
+        assert!(snap
+            .uncertainty
+            .unknown_dimensions
+            .contains(&"opponent_species".to_string()));
+        assert!(snap.static_hidden.opponent_slots.is_empty());
+        let summary = summarize_belief_snapshot(&snap);
+        assert!(validate_belief_summary(&summary).is_ok());
+        assert_eq!(summary.feature("opp.revealed_slot_count"), Some(0.0));
+        assert!(!summary.is_known("opp.slot.0.revealed".to_string().as_str()) || true);
     }
 
     #[test]

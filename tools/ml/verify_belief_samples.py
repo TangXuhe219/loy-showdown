@@ -91,11 +91,114 @@ def _sorted_unique(seq) -> bool:
     )
 
 
+_TOP_KEYS = [
+    "schema_version", "source_snapshot_schema", "summary_hash", "identity", "anchors",
+    "degraded", "degradations", "features", "mask", "sources",
+    "unknown_dimensions", "known_dimensions",
+]
+_IDENT_KEYS = ["revision", "turn", "side", "decision_kind", "engine_rev", "rules_hash", "db_hash"]
+_ANCHOR_KEYS = ["prior_version", "calibration_version"]
+
+
+def _fnv1a64_hex(data: bytes) -> str:
+    h = 0xCBF29CE484222325
+    for b in data:
+        h ^= b
+        h = (h * 1099511628211) & 0xFFFFFFFFFFFFFFFF
+    return format(h, "016x")
+
+
+def _serde_float(v) -> str:
+    """按 serde_json(ryu) 口径输出 f64（最短往返 + 指数去 +/前导零）。"""
+    f = float(v)
+    if not math.isfinite(f):
+        raise ValueError("non-finite feature")
+    s = repr(f)
+    if "e" in s or "E" in s:
+        mant, exp = s.lower().split("e")
+        sign = "-" if exp.startswith("-") else ""
+        exp = exp.lstrip("+-").lstrip("0") or "0"
+        s = f"{mant}e{sign}{exp}"
+    return s
+
+
+def _jstr(x) -> str:
+    return json.dumps(x, ensure_ascii=False, separators=(",", ":"))
+
+
+def canonical_summary_json(s: dict) -> str:
+    """按 Rust 结构体字段顺序复现规范化 JSON（`summary_hash` 复算用）。"""
+    ident = s["identity"]
+    anchors = s["anchors"]
+    ident_json = (
+        '{"revision":%d,"turn":%d,"side":%d,"decision_kind":%s,"engine_rev":%s,'
+        '"rules_hash":%s,"db_hash":%s}'
+        % (
+            int(ident["revision"]),
+            int(ident["turn"]),
+            int(ident["side"]),
+            _jstr(ident["decision_kind"]),
+            _jstr(ident["engine_rev"]),
+            _jstr(ident["rules_hash"]),
+            _jstr(ident["db_hash"]),
+        )
+    )
+    anchors_json = '{"prior_version":%s,"calibration_version":%s}' % (
+        _jstr(anchors["prior_version"]),
+        _jstr(anchors["calibration_version"]),
+    )
+    features_json = "{" + ",".join(
+        "%s:%s" % (_jstr(k), _serde_float(v)) for k, v in sorted(s["features"].items())
+    ) + "}"
+    mask_json = "{" + ",".join(
+        "%s:%s" % (_jstr(k), "true" if v else "false") for k, v in sorted(s["mask"].items())
+    ) + "}"
+    sources_json = "{" + ",".join(
+        "%s:%s" % (_jstr(k), _jstr(v)) for k, v in sorted(s["sources"].items())
+    ) + "}"
+
+    def arr(xs):
+        return "[" + ",".join(_jstr(x) for x in xs) + "]"
+
+    return (
+        "{"
+        + ",".join(
+            [
+                '"schema_version":' + _jstr(s["schema_version"]),
+                '"source_snapshot_schema":' + _jstr(s["source_snapshot_schema"]),
+                '"summary_hash":' + _jstr(s["summary_hash"]),
+                '"identity":' + ident_json,
+                '"anchors":' + anchors_json,
+                '"degraded":' + ("true" if s["degraded"] else "false"),
+                '"degradations":' + arr(s["degradations"]),
+                '"features":' + features_json,
+                '"mask":' + mask_json,
+                '"sources":' + sources_json,
+                '"unknown_dimensions":' + arr(s["unknown_dimensions"]),
+                '"known_dimensions":' + arr(s["known_dimensions"]),
+            ]
+        )
+        + "}"
+    )
+
+
+def summary_content_hash(s: dict) -> str:
+    clone = dict(s)
+    clone["summary_hash"] = ""
+    return _fnv1a64_hex(canonical_summary_json(clone).encode("utf-8"))
+
+
 def validate_summary(summary, where: str, catalog_features: dict) -> list[str]:
     """校验单个 `belief_summary/v1`；返回违规列表（空 = 通过）。"""
     errs: list[str] = []
     if not isinstance(summary, dict):
         return [f"{where}: belief_summary 不是对象"]
+    missing_top = sorted(set(_TOP_KEYS) - set(summary))
+    extra_top = sorted(set(summary) - set(_TOP_KEYS))
+    if missing_top:
+        errs.append(f"{where}: belief_summary 缺顶层键 {missing_top}")
+    if extra_top:
+        errs.append(f"{where}: belief_summary 含未定义顶层键 {extra_top}")
     if summary.get("schema_version") != SUMMARY_SCHEMA:
         errs.append(f"{where}: schema_version 非法 `{summary.get('schema_version')}`")
     if summary.get("source_snapshot_schema") != SNAPSHOT_SCHEMA:
@@ -108,6 +211,16 @@ def validate_summary(summary, where: str, catalog_features: dict) -> list[str]:
     if not isinstance(ident, dict):
         errs.append(f"{where}: identity 缺失/非对象")
     else:
+        extra_ident = sorted(set(ident) - set(_IDENT_KEYS))
+        missing_ident = sorted(set(_IDENT_KEYS) - set(ident))
+        if extra_ident:
+            errs.append(
+                f"{where}: identity 含未定义/禁用键 {extra_ident}（不得含全知状态指纹 epoch/state_fingerprint）"
+            )
+        if missing_ident:
+            errs.append(f"{where}: identity 缺键 {missing_ident}")
+        if not isinstance(ident.get("revision"), int) or isinstance(ident.get("revision"), bool):
+            errs.append(f"{where}: identity.revision 非法")
         if not isinstance(ident.get("turn"), int) or isinstance(ident.get("turn"), bool):
             errs.append(f"{where}: identity.turn 非法")
         if not isinstance(ident.get("side"), int) or isinstance(ident.get("side"), bool):
@@ -117,11 +230,20 @@ def validate_summary(summary, where: str, catalog_features: dict) -> list[str]:
         for k in ("engine_rev", "rules_hash", "db_hash"):
             if not isinstance(ident.get(k), str):
                 errs.append(f"{where}: identity.{k} 非字符串")
-        for banned in ("epoch", "state_fingerprint"):
-            if banned in ident:
-                errs.append(f"{where}: identity 不得含全知状态指纹 `{banned}`（学生输入泄漏面）")
-    if not isinstance(summary.get("anchors"), dict):
+    anchors = summary.get("anchors")
+    if not isinstance(anchors, dict):
         errs.append(f"{where}: anchors 缺失/非对象")
+    else:
+        extra_anchor = sorted(set(anchors) - set(_ANCHOR_KEYS))
+        missing_anchor = sorted(set(_ANCHOR_KEYS) - set(anchors))
+        if extra_anchor:
+            errs.append(f"{where}: anchors 含未定义键 {extra_anchor}")
+        if missing_anchor:
+            errs.append(f"{where}: anchors 缺键 {missing_anchor}")
+        for k in ("prior_version", "calibration_version"):
+            v = anchors.get(k)
+            if v is not None and not isinstance(v, str):
+                errs.append(f"{where}: anchors.{k} 须为字符串或 null")
     degradations = summary.get("degradations")
     degraded = summary.get("degraded")
     if not isinstance(degraded, bool):
@@ -175,6 +297,16 @@ def validate_summary(summary, where: str, catalog_features: dict) -> list[str]:
             break
     if any(v == "vision" for v in sources.values()):
         errs.append(f"{where}: sources 出现视觉来源（L1-020 禁止）")
+    # 内容哈希复算（Rust serde_json 字段顺序；落盘后篡改内容留旧哈希即判失败）。
+    try:
+        expected = summary_content_hash(summary)
+    except Exception as exc:  # noqa: BLE001
+        errs.append(f"{where}: summary_hash 复算失败（结构非法）: {exc}")
+    else:
+        if summary.get("summary_hash") != expected:
+            errs.append(
+                f"{where}: summary_hash 与内容不一致（文件 {summary.get('summary_hash')!r} / 复算 {expected}）"
+            )
     return errs
 
 
@@ -314,6 +446,19 @@ def _battle_attr_get(c: dict, idx: int):
     return None
 
 
+def _enemy_cast_slot(enemy, actor_slot):
+    """敌方施放 actor_slot → enemy 数组槽位（cluster 精确匹配；否则仅认 401..406 段）。"""
+    if not isinstance(actor_slot, int) or isinstance(actor_slot, bool):
+        return None
+    if isinstance(enemy, list):
+        for si, c in enumerate(enemy):
+            if isinstance(c, dict) and c.get("cluster") == actor_slot:
+                return si
+    if 401 <= actor_slot <= 406:
+        return actor_slot - 401
+    return None
+
+
 def _check_revealed_against_visible(
     summary: dict,
     revealed_visible: set[int],
@@ -349,8 +494,18 @@ def _check_active_basics(summary: dict, active_c: dict | None, where: str, rep: 
         if active_revealed == 1.0:
             rep.error("hidden_leak", f"{where}: 摘要称 active 已揭示但本视角无 on_field 对手")
         return
-    if active_revealed != 1.0:
+    name = active_c.get("name")
+    cid = active_c.get("conf_id")
+    has_identity = (isinstance(name, str) and bool(name)) or (
+        isinstance(cid, int) and not isinstance(cid, bool) and cid > 0
+    )
+    if active_revealed != 1.0 and has_identity:
         rep.error("visible_mismatch", f"{where}: 本视角有 active 对手但摘要 active_revealed!=1")
+    if active_revealed == 1.0 and not has_identity:
+        rep.error(
+            "hidden_leak",
+            f"{where}: 摘要称 active 已揭示但本视角 active 无物种身份（name/conf_id）",
+        )
     if mask.get("opp.active.hp") and active_c is not None:
         hp = features.get("opp.active.hp")
         ba_hp = _battle_attr_get(active_c, 25)
@@ -399,7 +554,9 @@ def verify_view_rows(rows, rep: Report):
                 rep.error("identity_mismatch", f"{where}: 逐视角摘要 identity.side 应为 0（观察者归一）")
 
         key = (str(sample.get("game_uid") or ""), str(sample.get("view") or ""))
-        track = obs.setdefault(key, {"revealed": set(), "cast_tokens": set()})
+        track = obs.setdefault(
+            key, {"revealed": set(), "cast_tokens": set(), "round_casts": {}}
+        )
         enemy = state.get("enemy")
         revealed_now = _revealed_slots_from_enemy(enemy)
         track["revealed"] |= revealed_now
@@ -412,15 +569,23 @@ def verify_view_rows(rows, rep: Report):
         _check_revealed_against_visible(summary, track["revealed"], where, rep, "view")
         _check_active_basics(summary, active_c, where, rep)
 
-        # 揭示技能数不得超过此前敌方实际施放累积（决策前口径；forced_switch 用当前累积）。
+        # 揭示技能数不得超过「该回合决策前」的敌方实际施放累积（forced_switch 用阵亡回合
+        # 决策前观测，对应 enrich 的保守口径）。
+        round_no = sample.get("round")
+        decision = sample.get("decision", "action_selection")
+        if decision == "action_selection":
+            track["round_casts"].setdefault(round_no, len(track["cast_tokens"]))
+            allowed = track["round_casts"][round_no]
+        else:
+            allowed = track["round_casts"].get(round_no, len(track["cast_tokens"]))
         feats = summary.get("features") if isinstance(summary.get("features"), dict) else {}
         skill_count = feats.get("opp.revealed_skill_count_total")
-        if isinstance(skill_count, (int, float)) and skill_count > len(track["cast_tokens"]):
+        if isinstance(skill_count, (int, float)) and skill_count > allowed:
             rep.error(
                 "hidden_leak",
-                f"{where}: 摘要揭示技能数 {skill_count} > 此前敌方施放累积 {len(track['cast_tokens'])}",
+                f"{where}: 摘要揭示技能数 {skill_count} > 该回合决策前敌方施放累积 {allowed}",
             )
-        if sample.get("decision", "action_selection") == "action_selection":
+        if decision == "action_selection":
             actions = sample.get("actions")
             if isinstance(actions, list):
                 for a in actions:
@@ -432,23 +597,15 @@ def verify_view_rows(rows, rep: Report):
                         continue
                     if not isinstance(a.get("skill_id"), int):
                         continue
-                    actor_slot = a.get("actor_slot")
-                    slot = None
-                    if isinstance(enemy, list):
-                        for si, c in enumerate(enemy):
-                            if isinstance(c, dict) and c.get("cluster") == actor_slot:
-                                slot = si
-                                break
-                    if slot is None and isinstance(actor_slot, int):
-                        if 401 <= actor_slot <= 406:
-                            slot = actor_slot - 401
-                        elif 1 <= actor_slot <= 6:
-                            slot = actor_slot - 1
+                    slot = _enemy_cast_slot(enemy, a.get("actor_slot"))
+                    if slot is None:
+                        continue
                     track["cast_tokens"].add((slot, a["skill_id"]))
 
 
 def verify_dual_rows(rows, rep: Report):
-    """双视角 enriched 合并样本校验（A/B 分别对照 visible_from_a/b）。"""
+    """双视角 enriched 合并样本校验（A/B 分别对照 visible_from_a/b 累积可见事实）。"""
+    dual_obs: dict = {}
     for idx, sample in enumerate(rows):
         rep.samples["dual"] += 1
         where = f"dual[{idx}] {sample.get('game_uid')}/r{sample.get('round')}/{sample.get('decision')}"
@@ -478,12 +635,14 @@ def verify_dual_rows(rows, rep: Report):
                 continue
             visible = state[visible_key]
             revealed_visible = _revealed_slots_from_enemy(visible)
+            track = dual_obs.setdefault((str(sample.get("game_uid") or ""), side_key), set())
+            track |= revealed_visible
             active_c = None
             for c in visible:
                 if isinstance(c, dict) and c.get("on_field") is True:
                     active_c = c
                     break
-            _check_revealed_against_visible(summary, revealed_visible, f"{where}/{label}", rep, label)
+            _check_revealed_against_visible(summary, track, f"{where}/{label}", rep, label)
             _check_active_basics(summary, active_c, f"{where}/{label}", rep)
 
 
@@ -578,11 +737,25 @@ def verify_selfplay_rows(rows, rep: Report):
                 active_c = c
                 break
         mask = summary.get("mask") if isinstance(summary.get("mask"), dict) else {}
-        if isinstance(active_c, dict) and mask.get("opp.active.hp"):
-            if feats.get("opp.active.hp") != (
-                float(active_c["hp"]) if isinstance(active_c.get("hp"), (int, float)) else None
+        if isinstance(active_c, dict):
+            for field_key, feature_key in (
+                ("hp", "opp.active.hp"),
+                ("max_hp", "opp.active.max_hp"),
+                ("energy", "opp.active.energy"),
             ):
-                rep.error("hidden_leak", f"{where}: opp.active.hp 与 student active 投影不一致")
+                if not mask.get(feature_key):
+                    continue
+                raw = active_c.get(field_key)
+                expected = (
+                    float(raw)
+                    if isinstance(raw, (int, float)) and not isinstance(raw, bool)
+                    else None
+                )
+                if feats.get(feature_key) != expected:
+                    rep.error(
+                        "hidden_leak",
+                        f"{where}: {feature_key} 与 student active 投影不一致",
+                    )
         if observer_side not in (0, 1):
             rep.error("schema", f"{where}: observer_side 非法 {observer_side!r}")
 
@@ -611,10 +784,10 @@ def _valid_summary(catalog: dict, turn=1, side=0, decision="action_selection", *
     for k, v in features.items():
         mask[k] = True
         feats[k] = float(v)
-    return {
+    summary = {
         "schema_version": SUMMARY_SCHEMA,
         "source_snapshot_schema": SNAPSHOT_SCHEMA,
-        "summary_hash": "0123456789abcdef",
+        "summary_hash": "",
         "identity": {"revision": 0, "turn": turn, "side": side, "decision_kind": decision,
                      "engine_rev": "rev", "rules_hash": "", "db_hash": ""},
         "anchors": {"prior_version": None, "calibration_version": None},
@@ -626,6 +799,8 @@ def _valid_summary(catalog: dict, turn=1, side=0, decision="action_selection", *
         "unknown_dimensions": [],
         "known_dimensions": [],
     }
+    summary["summary_hash"] = summary_content_hash(summary)
+    return summary
 
 
 def selftest(catalog: dict):
@@ -672,6 +847,15 @@ def selftest(catalog: dict):
     rep3 = Report(catalog)
     verify_view_rows([bad], rep3)
     assert rep3.error_counts.get("schema", 0) >= 1
+
+    # 内容篡改但保留旧哈希：必须被 summary_hash 复算拒绝（且无其他结构性问题也应拒绝）。
+    tampered = json.loads(json.dumps(view_row))
+    tampered["belief_summary"]["features"]["opp.active_revealed"] = 0.0
+    assert tampered["belief_summary"]["summary_hash"] == view_row["belief_summary"]["summary_hash"]
+    rep_t = Report(catalog)
+    verify_view_rows([tampered], rep_t)
+    assert rep_t.error_counts.get("schema", 0) >= 1, "篡改内容留旧哈希应被复算拒绝"
+    assert any("summary_hash" in e for e in rep_t.errors), rep_t.errors
 
     # 双视角：A 摘要透露只从 B 视角可见的槽（visible_from_a 只有槽 0）。
     dual_row = {
@@ -784,6 +968,11 @@ def main() -> int:
             return 2
         verify_selfplay_rows(_row_stream(path), rep)
     report = rep.to_json()
+    if sum(report["samples"].values()) == 0:
+        report["ok"] = False
+        report["validation_errors"] = report.get("validation_errors", 0) + 1
+        report["error_counts"]["empty_input"] = 1
+        report["error_examples"].append("没有任何样本通过输入校验（空输入/路径错）")
     if args.report:
         out = Path(args.report)
         out.parent.mkdir(parents=True, exist_ok=True)
