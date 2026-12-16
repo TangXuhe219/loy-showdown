@@ -248,11 +248,12 @@ ctx.onmessage = async (ev: MessageEvent) => {
         poisoned = true;
         return;
       }
-      // ADR-487：主窗随 init 带来同一份合法域与配置（两侧同源；缺字段/旧产物 ⇒ 只在本侧
-      // 保持单世界旧行为，不阻断握手）。安装失败静默降级——进度 belief 块会显式报
-      // `domain_missing` 回退原因（L1-019）。
+      // ADR-487：主窗随 init 带来同一份合法域、配置与可选先验包（两侧同源；Tauri 下先验包
+      // 也由主窗经 IPC 读取数据包同一文件后随载荷下发——DBT-AI-003 ①）。缺字段/旧产物 ⇒
+      // 只在本侧保持单世界旧行为，不阻断握手；先验缺失/非法由采样器显式降级
+      // `skills:prior_missing_uniform_learnable`（L1-019），不伪造先验。
       const belief = msg.belief as
-        | { domainJson?: string; configJson?: string; priorJson?: string }
+        | { domainJson?: string; configJson?: string; priorJson?: string; priorReason?: string }
         | undefined;
       let domainInstalled = false;
       if (belief?.domainJson && typeof glue.install_belief_world_domain === 'function') {

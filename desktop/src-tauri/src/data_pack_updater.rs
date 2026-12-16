@@ -125,6 +125,33 @@ pub fn resolved_prior_path(app: &AppHandle) -> Option<PathBuf> {
     }
 }
 
+/// ADR-487 / DBT-AI-003 ①：把当前生效数据包的先验包文本交给 WebView wasm（主窗 + Worker 同源）。
+///
+/// 读取口径与原生 [`install_prior_from_pack`] 共用 [`resolved_prior_path`] 单点（热更包优先、
+/// 其次随包内置 `assets/seed_data/prior.json`）：
+/// - `Ok(Some(text))` = 找到并读到非空文本（由前端 wasm `install_prior_bundle` 解析/校验，
+///   非法包被 wasm 拒绝并保留旧先验）；
+/// - `Ok(None)` = 没有可用先验包（缺失/空文件是合法降级状态：wasm 采样按 `prior=None` 显式
+///   报告 `skills:prior_missing_uniform_learnable` 等，不伪造先验）；
+/// - `Err(msg)` = 文件存在但读取失败（前端记录原因并同样按缺失降级）。
+#[tauri::command]
+pub fn read_prior_bundle(app: AppHandle) -> Result<Option<String>, String> {
+    read_prior_bundle_at(resolved_prior_path(&app))
+}
+
+/// [`read_prior_bundle`] 的纯核心（路径解析外置，便于单测；实际行为 = 读文本 + 空串视为缺失）。
+fn read_prior_bundle_at(path: Option<PathBuf>) -> Result<Option<String>, String> {
+    let Some(path) = path else {
+        return Ok(None);
+    };
+    let raw = fs::read_to_string(&path)
+        .map_err(|e| format!("读取先验包失败 {}: {e}", path.display()))?;
+    if raw.trim().is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(raw))
+}
+
 /// ADR-264 D4：把当前生效数据包的先验包装进引擎 `PriorStore`（**每进程一次**）。
 ///
 /// 语义边界（ADR-264 §五）：
@@ -568,5 +595,31 @@ mod tests {
         assert!(apply_mark_applied(&mut st, "x"));
         assert!(st.restart_guard_build_id.is_empty());
         assert_eq!(st.applied_build_id, "x");
+    }
+
+    /// ADR-487 / DBT-AI-003 ①：WebView wasm 先验通道的读取语义（缺失/空文件显式降级，不伪造）。
+    #[test]
+    fn read_prior_bundle_at_distinguishes_missing_empty_and_valid() {
+        // 无路径（resolved_prior_path 返回 None：数据包无 prior.json）⇒ 缺失（Ok(None)）
+        assert_eq!(read_prior_bundle_at(None).unwrap(), None);
+
+        let dir = std::env::temp_dir();
+        let base = format!("loy_prior_bundle_test_{}", std::process::id());
+        let empty_path = dir.join(format!("{base}_empty.json"));
+        fs::write(&empty_path, "  \n\t").unwrap();
+        assert_eq!(read_prior_bundle_at(Some(empty_path.clone())).unwrap(), None);
+        let _ = fs::remove_file(&empty_path);
+
+        let valid_path = dir.join(format!("{base}_valid.json"));
+        let body = r#"{"schema_version":"prior_bundle/v1"}"#;
+        fs::write(&valid_path, body).unwrap();
+        assert_eq!(
+            read_prior_bundle_at(Some(valid_path.clone())).unwrap(),
+            Some(body.to_string())
+        );
+        let _ = fs::remove_file(&valid_path);
+
+        let missing_path = dir.join(format!("{base}_missing.json"));
+        assert!(read_prior_bundle_at(Some(missing_path)).is_err());
     }
 }

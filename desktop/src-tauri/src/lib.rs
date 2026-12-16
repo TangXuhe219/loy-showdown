@@ -3899,6 +3899,8 @@ assistant_overlay::create_overlay_at_setup(app.handle())
             check_data_pack,
             pending_data_pack,
             restart_for_data_pack,
+            // ADR-487 / DBT-AI-003 ①：数据包先验包文本 → WebView wasm（主窗/Worker 同源）
+            data_pack_updater::read_prior_bundle,
             calculate_damage,
             calculate_pet_stats,
             get_type_effectiveness,
