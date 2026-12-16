@@ -40,7 +40,7 @@ pub const DLT_EN10MB: i32 = 1;
 pub const DLT_RAW: i32 = 101;
 
 /// 在线流重组缺口超时重同步默认阈值（微秒）：正常 TCP 乱序重传窗口通常 <200ms；
-/// 最早的 pending 段滞留 ≥ 该阈值仍未被前序补齐 ⇒ 判为抓包/通道丢包造成的永久缺口
+/// 最早的 pending 段滞留 ≥ 该阈值仍未被前序补齐 ⇒ 判为采集/通道丢包造成的永久缺口
 /// （继续等待永远不会成功），按 `finalize` 同口径另起 run 续扫。Windows pipeline 与
 /// FFI `FfiFlowCollector` 两类在线消费方共用本常量（L1-016 单点，禁止各写一份）。
 pub const ONLINE_GAP_RESYNC_WAIT_USEC: u64 = 500_000;
@@ -995,7 +995,7 @@ impl FlowReassembler {
 
     /// 在线缺口重同步：把滞留 `pending` 按 [`finalize`] 同口径判为缺口并另起 run。
     ///
-    /// 实时管线在**抓包丢包造成永久缺口**时调用（缺失段永不到达，`pending` 会无限滞留，
+    /// 实时管线在**采集链路丢包造成永久缺口**时调用（缺失段永不到达，`pending` 会无限滞留，
     /// 在线 `snapshot()` 又恒不含 pending ⇒ 解码永久停住）；不消费 `self`，返回本次新登记
     /// 的缺口数（0 = 无 pending 或仍能补齐）。调用方须先按到达时刻确认超时（见
     /// [`Self::resync_stale_gaps`]），否则会把正常跨批乱序误判为缺口。
@@ -1043,7 +1043,7 @@ impl FlowReassembler {
 
     /// 在线缺口**超时**重同步：仅当最早的 pending 段到达时刻距 `now_ts_usec` 已达
     /// `max_wait_usec` 时才执行 [`Self::flush_pending_gaps`]。正常 TCP 乱序重传通常毫秒级
-    /// 补齐；超时仍未补齐 = 抓包丢包造成的永久缺口，继续等待永远不会成功。
+    /// 补齐；超时仍未补齐 = 采集链路丢包造成的永久缺口，继续等待永远不会成功。
     /// 返回本次新登记缺口数（0 = 无 pending 或未超时）。
     pub fn resync_stale_gaps(&mut self, now_ts_usec: u64, max_wait_usec: u64) -> usize {
         let oldest = self.pending.values().map(|(_, ts)| *ts).min();
@@ -1635,7 +1635,7 @@ mod tests {
 
     #[test]
     fn snapshot_resync_stale_gap_restarts_run_and_records_gap() {
-        // 抓包丢包缺口永远补不齐：pending 超时后另起 run（与 finalize 同口径），
+        // 采集链路丢包缺口永远补不齐：pending 超时后另起 run（与 finalize 同口径），
         // 后续段落到新 run，在线解码可继续（BE21 scan_run 自行 resync magic）。
         let mut r = FlowReassembler::new(seg(200, b"aaaa", 1_000_000).key());
         r.add(&seg(200, b"aaaa", 1_000_000));

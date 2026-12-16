@@ -550,7 +550,7 @@ impl ProtocolPipeline {
             let Some(state) = flows.get_mut(&flow_key) else {
                 continue;
             };
-            // 在线缺口超时重同步：抓包丢包时缺失 TCP 段永不到达，pending 会无限滞留、
+            // 在线缺口超时重同步：采集链路丢包时缺失 TCP 段永不到达，pending 会无限滞留、
             // snapshot 恒不含 pending ⇒ 该流解码永久停住。超时仍缺即判永久缺口，按
             // finalize 同口径另起 run 续扫（不跨缺口拼接；BE21 由 magic 重同步）。
             let resync_now_ts = state.reassembler.last_ts_usec;
@@ -4324,13 +4324,13 @@ mod tests {
     }
 
     /// 在线流缺口超时重同步（2026-12-16 实机回合流停滞根因）：
-    /// 抓包丢包 ⇒ pending 滞留；滞留超 500ms 后另起 run 并继续扫描后续 BE21 帧（不整局卡死）。
+    /// 采集链路丢包 ⇒ pending 滞留；滞留超 500ms 后另起 run 并继续扫描后续 BE21 帧（不整局卡死）。
     #[test]
     fn ingest_resyncs_stale_flow_gap_and_scans_next_run() {
         let mut pipeline = ProtocolPipeline::new();
         let f1 = be21_frame(0x1316, 1, &[], b"");
         let f2 = be21_frame(0x1316, 2, &[], b"");
-        let seq2 = 100 + f1.len() as u32 + 64; // 中间 64B 被抓包丢掉（永不到达）
+        let seq2 = 100 + f1.len() as u32 + 64; // 中间 64B 被采集链路丢掉（永不到达）
         // 第一批：缺口后段到达但 ts 仅落后 200ms（< 500ms 阈值）⇒ 保持 pending、不另起 run
         pipeline.ingest(&[seg(100, &f1, 1_000_000), seg(seq2, &f2, 1_200_000)]);
         {
