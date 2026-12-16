@@ -10218,29 +10218,16 @@ async function poll(): Promise<void> {
             );
           }
         }
-        // 2026-11-02（P0 落地）：**HP 直读**——battle_attr[1]=最大HP / [25]=当前HP（已实测钉死：
-        // 开局 [25]==[1]，掉血后 [25] 同步下降；敌方 [2..7] 全 0 = 实战六维不下发）。
-        // 每帧 creature 到达即把在场宠的绝对 HP 写进 hpByNameAll（与伤害行同源同表），
-        // 面板/引擎血能不再只依赖「伤害行推算」。绝对值写 hp/hpMax 双写。
-        for (const [sideKey, list] of [
-          ['my', (parsed.myOnField ?? []).filter((c) => c.onField === true)],
-          ['enemy', (parsed.enemy ?? []).filter((c) => c.onField === true)],
-        ] as Array<['my' | 'enemy', NonNullable<typeof parsed.my>]>) {
-          for (const c of list) {
-            const nm = c.petName || c.name;
-            if (!nm) continue;
-            const maxHp = c.battleAttr?.[1];
-            const curHp = c.battleAttr?.[25];
-            if (typeof maxHp === 'number' && maxHp > 0) {
-              const key = sideNameKey(sideKey, nm);
-              const prev = hpByNameAll.get(key);
-              hpByNameAll.set(key, {
-                hp: typeof curHp === 'number' && curHp >= 0 ? curHp : (prev?.hp ?? maxHp),
-                hpMax: maxHp,
-              });
-            }
-          }
-        }
+        // ★ ADR-498 D1（2026-12-17）：**退役「0x131a battleAttr 直读」hp 写者**。
+        // 旧实现每次 poll 用 `parsed.myOnField/enemy` 的 `battleAttr[1]/[25]` 写
+        // `hpByNameAll`——它是**最近一次 0x131a 的缓存快照**（无时序比较），会在
+        // 0x1324 hp_after 已把新值写入之后把旧值盖回去（实机例：死亡 hp_after=0 →
+        // 旧 attr[25]=83 → 0↔83 每 3s 回跳）。
+        // 收口后 hp 写者：① `writeProtocolHp`（0x1324 同步块 hp_after，即时）；
+        // ② `pollBattleTruthSnapshot` 合并（Rust reducer `BattleTruth::hp`：0x131a
+        // `on_round_creatures` note_hp + 0x1324 `on_hp_observed` + 死亡 `push_death` 归零，
+        // last-write-wins）；③ 既有 0x132c roster 终值 hp、阵亡归零、改名迁移（均为终值/事件写，
+        // 非「每 poll 重放旧缓存」形态）——与 ADR-452 S2-c「切快照读」同向。
         // ADR-338（2026-11-10）：**协议等级真值**（state.f91 当前有效等级）写表——
         // 与 HP 同键空间（petName||name）。我方先写 0x1316 名单再写 0x131a 整队
         //（新帧覆盖）；敌方用 0x131a 完整 6 只。帧内无该字段不写（保留上次观测，

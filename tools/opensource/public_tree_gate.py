@@ -172,6 +172,9 @@ SIZE_ALLOW = {
     "assets/seed_data/evaluation_engine_ranking.json",
     # ADR-463 S3：特性浮窗截图 341KB（内部台账，永不导出；见 BINARY_ALLOW 同路径注）。
     "docs/verify/evidence/ADR-463-s3/trait-popup-quote.png",
+    # ADR-498 D1（2026-12-17）：hp 回跳回放回归 fixture（panel_replay 局 2 账本 ticks 切片，
+    # 前 18 tick，约 530KB；真实账本 ticks 无法压到 256KB 内；仅测试输入，非产品资源）。
+    "desktop/web/packages/desktop-app/tests/fixtures/hpFlipReplay/ledger_1797453246781_228720_2.jsonl",
 }
 
 # ── 公开仓专属占位件（strip 命中也放行；PUBLIC_ONLY_KEEP 同源）──────────────
