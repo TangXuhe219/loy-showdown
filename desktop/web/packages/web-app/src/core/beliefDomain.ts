@@ -16,7 +16,7 @@
 import { loadPetCatalog, type PetFamily, type PetFormEntry } from '../data/petCatalog';
 import { loadSkillCatalog, type SkillEntry } from '../data/skillCatalog';
 import { skillEntryToSnapSkill } from './teamToWasm';
-import { assetUrl } from '../utils/assetPath';
+import { loadBundledPriorJson, __resetBundledPriorCacheForTests } from './bundledPrior';
 
 export const BELIEF_DOMAIN_SCHEMA = 'belief_domain/v1';
 
@@ -117,30 +117,20 @@ export function buildBeliefDomainPayload(
 export interface AdvisorBeliefWorkerPayload {
   domainJson: string;
   configJson: string;
-  /** 可选先验包（`prior_bundle/v1`；Web 与主窗同源；Tauri 跳过与 `installBundledPrior` 同口径）。 */
+  /** 可选先验包（`prior_bundle/v1`；主窗与 Worker 同源，来自 `bundledPrior.ts` 单点）。 */
   priorJson?: string;
+  /** 先验包缺失/读取失败原因码（显式降级留痕；成功时缺省）。 */
+  priorReason?: string;
 }
 
-/** 可选先验包文本（与 `battleCore.ts::installBundledPrior` 同路径同跳过规则）。 */
-async function loadBundledPriorJson(): Promise<string | undefined> {
-  try {
-    if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) return undefined;
-    const url = assetUrl('data/prior.json');
-    if (!url) return undefined;
-    const res = await fetch(url, { cache: 'no-store' });
-    if (!res.ok) return undefined;
-    const text = await res.text();
-    return text.trim() ? text : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-let payloadPromise: Promise<string | null> | null = null;
+let payloadPromise: Promise<AdvisorBeliefWorkerPayload | null> | null = null;
 
 /**
  * 主窗与 Worker init 共用的载荷（`domainJson` + `configJson` + 可选 `priorJson`；构建失败 ⇒
  * null，两侧同时保持单世界旧行为——不静默只在一侧启用）。
+ *
+ * 先验包缺失/读取失败不阻断载荷：返回 `priorReason` 显式降级，两侧都拿到同一缺失结果，
+ * 由 wasm 采样报告 `skills:prior_missing_uniform_learnable` 等降级码（不伪造先验）。
  */
 export function loadAdvisorBeliefWorkerPayload(): Promise<AdvisorBeliefWorkerPayload | null> {
   if (!payloadPromise) {
@@ -148,24 +138,24 @@ export function loadAdvisorBeliefWorkerPayload(): Promise<AdvisorBeliefWorkerPay
       try {
         const [families, skills] = await Promise.all([loadPetCatalog(), loadSkillCatalog()]);
         const payload = buildBeliefDomainPayload(families, skills);
-        return payload ? JSON.stringify(payload) : null;
+        if (!payload) return null;
+        const prior = await loadBundledPriorJson();
+        return {
+          domainJson: JSON.stringify(payload),
+          configJson: advisorBeliefConfigJsonForHost(),
+          ...(prior.json ? { priorJson: prior.json } : {}),
+          ...(prior.reason ? { priorReason: prior.reason } : {}),
+        };
       } catch {
         return null;
       }
     })();
   }
-  return payloadPromise.then(async (domainJson) => {
-    if (!domainJson) return null;
-    const priorJson = await loadBundledPriorJson();
-    return {
-      domainJson,
-      configJson: advisorBeliefConfigJsonForHost(),
-      ...(priorJson ? { priorJson } : {}),
-    };
-  });
+  return payloadPromise;
 }
 
-/** 测试用：清空载荷缓存。 */
+/** 测试用：清空载荷缓存（含先验包读取缓存）。 */
 export function __resetBeliefDomainCacheForTests(): void {
   payloadPromise = null;
+  __resetBundledPriorCacheForTests();
 }

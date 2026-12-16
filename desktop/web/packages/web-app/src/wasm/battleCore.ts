@@ -23,7 +23,7 @@
 import { getCachedWasmModule, loadWasmModule } from './loader';
 import type { LoadCallbacks } from './loader';
 import type { TruthOrigin } from '../lib/truthOrigin';
-import { assetUrl } from '../utils/assetPath';
+import { loadBundledPriorJson } from '../core/bundledPrior';
 import { advisorNetUrl, opponentNetUrl } from './assetPaths';
 import { loadNetBytes } from './netBytes';
 
@@ -129,6 +129,8 @@ interface BattleWasmExports {
   contract_hash?: () => string;
   /** ADR-141 / ADR-264 D4：安装先验包（`prior_bundle/v1`）；返回安装序号。 */
   install_prior_bundle?: (json: string) => number;
+  /** ADR-141：当前先验包安装序号（0 = 未安装 / 旧产物无导出 ⇒ undefined）。 */
+  prior_bundle_generation?: () => number;
   /** ADR-487：安装信念世界合法域（`belief_domain/v1`）；返回安装序号（旧产物无导出 ⇒ undefined）。 */
   install_belief_world_domain?: (json: string) => number;
   /** ADR-487：当前合法域安装序号（0 = 未安装）。 */
@@ -572,7 +574,8 @@ export async function initBattleWasm(callbacks?: LoadCallbacks): Promise<boolean
     // ADR-179 §七：军师 observed 网同批预挂（失败 = 军师 rollout 格子，降级同上）。
     void ensureAdvisorCellNet();
     void ensureAdvisorLeafNet();
-    // ADR-264 D4：Web 端装载构建内置的可选先验包（Tauri 由主进程数据包链负责，避免双装）。
+    // ADR-264 D4 / ADR-487（DBT-AI-003 ①）：装载宿主可用的可选先验包（Web 走 data/prior.json；
+    // Tauri 走 IPC 读数据包同一文件）；缺失/失败由采样器显式降级，不阻塞对局。
     void installBundledPrior();
     return true;
   } catch {
@@ -605,27 +608,55 @@ export async function ensureBattleWasm(callbacks?: LoadCallbacks): Promise<boole
 }
 
 /**
- * ADR-264 D4：装载构建内置的可选先验包（`data/prior.json`，`prior_bundle/v1`）。
+ * ADR-264 D4 / ADR-487（DBT-AI-003 ①）：装载宿主可用的可选先验包（`prior_bundle/v1`）。
  *
  * - 只影响引擎初始信念 prior（敌方性格/个体/技能面先验分布），**不改结算规则**
  *   （规则面编译在 Rust、由 engine_rule_hash 锁定，L1-018）；
- * - 404 / 解析失败 / 旧产物无导出 ⇒ 静默跳过（缺失是合法状态，不打扰用户）；
- * - Tauri（Windows）端由主进程数据包链安装，这里直接跳过（防双装）。
+ * - 读取单点 = `core/bundledPrior.ts::loadBundledPriorJson`：Web 走 `data/prior.json`，
+ *   Tauri 走主进程 IPC `read_prior_bundle`（与原生 `PriorStore` 同一 `resolved_prior_path`
+ *   数据包文件）；主窗与 Worker 同源；
+ * - 缺失/解析失败/旧产物无导出 ⇒ 跳过（缺失是合法状态；采样器按 `prior=None` 显式降级
+ *   `skills:prior_missing_uniform_learnable`，不伪造先验）；
+ * - 已有先验包装载（generation > 0）⇒ 跳过，避免与 `ensureAdvisorBeliefInstalled` 重复安装。
  */
 async function installBundledPrior(): Promise<void> {
   try {
-    if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) return;
-    const fn = requireWasm().install_prior_bundle;
-    if (typeof fn !== 'function') return;
-    const url = assetUrl('data/prior.json');
-    if (!url) return;
-    const res = await fetch(url, { cache: 'no-store' });
-    if (!res.ok) return;
-    const json = await res.text();
-    if (!json.trim()) return;
-    fn(json);
+    if (!installPriorBundleAvailable()) return;
+    if (priorBundleGeneration() > 0) return;
+    const { json } = await loadBundledPriorJson();
+    if (!json) return;
+    installPriorBundle(json);
   } catch {
-    /* 静默：先验包是可选增强，任何失败都不影响对局 */
+    /* 静默：先验包是可选增强，任何失败都不影响对局（采样器显式降级） */
+  }
+}
+
+/** 当前 wasm 实例是否提供先验包安装导出（旧产物 ⇒ false）。 */
+function installPriorBundleAvailable(): boolean {
+  return typeof requireWasm().install_prior_bundle === 'function';
+}
+
+/**
+ * 安装先验包（`prior_bundle/v1`）到当前 wasm 实例的 `PriorStore`。
+ * 旧产物无导出 / 空文本 / 解析校验失败 ⇒ false（旧先验保留，不抛错）。
+ */
+export function installPriorBundle(json: string): boolean {
+  try {
+    const fn = requireWasm().install_prior_bundle;
+    if (typeof fn !== 'function' || !json.trim()) return false;
+    fn(json);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** 当前 wasm 实例的先验包安装序号（0 = 未安装；旧产物无导出 ⇒ 0）。 */
+export function priorBundleGeneration(): number {
+  try {
+    return requireWasm().prior_bundle_generation?.() ?? 0;
+  } catch {
+    return 0;
   }
 }
 

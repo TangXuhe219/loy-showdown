@@ -75,10 +75,12 @@ import {
   advisorJobStop,
   advisorSessionSnapshotExport,
   buildCanary,
-  // ADR-487：信念世界合法域/配置（主窗与 Worker 同源安装；旧产物缺导出 ⇒ null 降级）
+  // ADR-487：信念世界合法域/配置/先验（主窗与 Worker 同源安装；旧产物缺导出 ⇒ null 降级）
   installBeliefWorldDomain,
   setAdvisorBeliefConfig,
   beliefWorldDomainGeneration,
+  installPriorBundle,
+  priorBundleGeneration,
   type CounterDamagePreview,
   type LegalActionView,
   type SkillDamagePreviewItem,
@@ -8801,10 +8803,18 @@ function ensureAdvisorBeliefInstalled(): void {
         installBeliefWorldDomain(payload.domainJson);
       }
       if (beliefWorldDomainGeneration() > 0) {
+        // ADR-487 / DBT-AI-003 ①：主窗 wasm 先验安装与 Worker init 同源（同一 payload.priorJson，
+        // Tauri 下由 `bundledPrior.ts` 经 IPC 读取数据包同一文件）；initBattleWasm 已装过则
+        // 按 generation>0 跳过，避免重复安装。
+        let priorInstalled = priorBundleGeneration() > 0;
+        if (!priorInstalled && payload.priorJson) {
+          priorInstalled = installPriorBundle(payload.priorJson);
+        }
         setAdvisorBeliefConfig(payload.configJson);
         diagLog(
           'advice-audit',
-          `kind=advisor-belief installed gen=${beliefWorldDomainGeneration()} prior=${payload.priorJson ? 1 : 0}`,
+          `kind=advisor-belief installed gen=${beliefWorldDomainGeneration()} prior=${priorInstalled ? 1 : 0}` +
+            (payload.priorReason ? ` prior_reason=${payload.priorReason}` : ''),
         );
       }
     } catch (e) {
