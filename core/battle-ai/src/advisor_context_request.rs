@@ -260,6 +260,8 @@ pub fn build_session_request(
         fact_layer,
         prior_layer,
         opponent_prior,
+        // ADR-487 Batch C：信念快照由宿主（wasm/FFI）在组装后附加；此处缺省不渲染。
+        belief_snapshot: None,
         trait_materials: BTreeMap::new(),
         skill_materials: BTreeMap::new(),
         trait_tags: BTreeMap::new(),

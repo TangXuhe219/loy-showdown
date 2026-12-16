@@ -276,6 +276,48 @@ pub fn belief_visibility_from_state(
     belief_visibility_from_observations(state, side, policy, &empty)
 }
 
+/// ADR-487 Batch C：为 LLM 军师上下文构建只读信念快照（wasm / FFI 共用单点）。
+///
+/// 只消费公开观测可见性（协议名单/在场形态 + 已揭示号位/特性 + 会话对手模型），
+/// 不读取隐藏真值；快照仅作为 additive 材料进入 `LlmContextRequest.belief_snapshot`，
+/// 不改变建议决策结果（D4 / observed 红线）。
+pub fn advisor_context_belief_snapshot(
+    state: &BattleState,
+    side: usize,
+    enemy_model: &battle_ai::EnemyModel,
+    observed_skill_slots: &std::collections::BTreeMap<
+        usize,
+        std::collections::BTreeMap<usize, String>,
+    >,
+    policy: battle_ai::perception::belief::BeliefVisibilityPolicy,
+    engine_rev: &str,
+) -> battle_ai::perception::belief::BeliefSnapshot {
+    let visibility = belief_visibility_from_observations(state, side, policy, observed_skill_slots);
+    let decision_kind = match battle_ai::forced_switch::pending_choice(state) {
+        Some((s, _)) if s == side => battle_ai::perception::belief::DecisionKind::ForcedSwitch,
+        _ => battle_ai::perception::belief::DecisionKind::ActionSelection,
+    };
+    let anchors = battle_ai::perception::belief::VersionAnchors {
+        engine_rev: engine_rev.to_string(),
+        rules_hash: String::new(),
+        db_hash: String::new(),
+        prior_version: None,
+        calibration_version: None,
+    };
+    let input = battle_ai::perception::belief::BeliefSnapshotInput {
+        state,
+        side,
+        decision_kind,
+        revision: 0,
+        anchors: &anchors,
+        visibility: &visibility,
+        enemy_model: Some(enemy_model),
+        team_belief: None,
+        intent: None,
+    };
+    battle_ai::perception::belief::build_belief_snapshot(&input)
+}
+
 /// 军师信念配置宿主单例（wasm / FFI 共用同一模块实现；各自进程内一份）。
 fn advice_belief_config_cell(
 ) -> &'static std::sync::Mutex<(battle_ai::perception::belief::AdvisorBeliefHostConfig, u32)> {
