@@ -10223,10 +10223,11 @@ async function poll(): Promise<void> {
         // `hpByNameAll`——它是**最近一次 0x131a 的缓存快照**（无时序比较），会在
         // 0x1324 hp_after 已把新值写入之后把旧值盖回去（实机例：死亡 hp_after=0 →
         // 旧 attr[25]=83 → 0↔83 每 3s 回跳）。
-        // 收口后 hp 写者只剩：① `writeProtocolHp`（0x1324 同步块 hp_after，即时）；
+        // 收口后 hp 写者：① `writeProtocolHp`（0x1324 同步块 hp_after，即时）；
         // ② `pollBattleTruthSnapshot` 合并（Rust reducer `BattleTruth::hp`：0x131a
         // `on_round_creatures` note_hp + 0x1324 `on_hp_observed` + 死亡 `push_death` 归零，
-        // last-write-wins）——与 ADR-452 S2-c「切快照读」同向。
+        // last-write-wins）；③ 既有 0x132c roster 终值 hp、阵亡归零、改名迁移（均为终值/事件写，
+        // 非「每 poll 重放旧缓存」形态）——与 ADR-452 S2-c「切快照读」同向。
         // ADR-338（2026-11-10）：**协议等级真值**（state.f91 当前有效等级）写表——
         // 与 HP 同键空间（petName||name）。我方先写 0x1316 名单再写 0x131a 整队
         //（新帧覆盖）；敌方用 0x131a 完整 6 只。帧内无该字段不写（保留上次观测，

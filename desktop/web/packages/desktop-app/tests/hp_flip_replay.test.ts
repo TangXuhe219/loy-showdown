@@ -57,7 +57,13 @@ const localStorageStub = {
 const REAL_NOW = Date.now;
 Date.now = () => (globalThis as any).__PANEL_REPLAY_NOW ?? REAL_NOW();
 
-test('ADR-498 D1：hp 只随协议伤害真值走（battleAttr 直读已退役）', async () => {
+test('ADR-498 D1：hp 只随协议伤害真值走（battleAttr 直读已退役）', async (t) => {
+  if (!fs.existsSync(FIXTURE)) {
+    // 夹具（ledger ticks jsonl）不随公开仓导出（sync_public strip `*.jsonl`）⇒ 公开树 skip，
+    // 与 panelTruthReplay.test.ts 的「无 fixture 即 skip」同口径。
+    t.skip('无 fixture（hpFlipReplay 账本 ticks 不随公开仓导出）');
+    return;
+  }
   try {
     await import('./panelReplayHooks.mjs');
     const harness = await import('./panelReplayHarness.ts');
