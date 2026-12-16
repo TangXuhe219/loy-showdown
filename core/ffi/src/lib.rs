@@ -4979,7 +4979,9 @@ fn is_choice_skill(skill_name: String) -> bool {
 ///   include_engine_prior / engine_advice / opponent_prior / revealed_skills /
 ///   revealed_traits / popular_builds / history_lines / max_history；缺省走 serde default）。
 /// - 返回：`LlmContextDocument` JSON（`system_prompt` / `user_prompt` / `stats` /
-///   `g_prompt_version` 等，前端直送 BYOK 链）；无活动会话 / 入参解析失败 → null。
+///   `g_prompt_version` 等，前端直送 BYOK 链）；无活动会话 / 入参解析失败 /
+///   我方技能面未校准（ADR-263 硬闸，与 wasm 同源）→ null。
+///   （wasm 未校准返回带原因 `Err`；FFI 沿用本导出既有 `Option` 契约返回 `None`。）
 ///
 /// ⚠️ 深度档双侧伤害预览在函数内**先于会话锁**取得（preview 自持锁，不可重入）。
 #[uniffi::export]
@@ -5011,6 +5013,11 @@ pub(crate) fn advisor_context_in(
     deep_preview: &str,
     enemy_preview: &str,
 ) -> Option<String> {
+    // ADR-263 / L2-010：与 wasm 同一硬闸——技能面未校准时停止组装上下文，
+    // 避免 LLM 按推测面推荐未携带技能；返回 None（与无会话/解析失败同形）。
+    if boundary_common::advisor::skill_face_uncalibrated_payload(&sess.state).is_some() {
+        return None;
+    }
     let mut req = battle_ai::advisor_context_request::build_session_request(
         &sess.state,
         &sess.battle_log,
