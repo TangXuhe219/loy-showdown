@@ -26,10 +26,12 @@ use anyhow::{anyhow, bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use battle_ai::action_pruner::ActionPruner;
 use battle_ai::deep_advisor::{action_id_for, legal_actions as project_legal_actions};
 use battle_ai::enemy_model::EnemyModel;
-use battle_ai::mcts_agent::MctsAgent;
+use battle_ai::mcts_agent::{MctsAgent, PolicyPrior};
 use battle_ai::opponent_sampler::RandomOpponentSampler;
+use battle_ai::value_network::{PolicyNetClient, TractPolicyNetClient, ValueNetFeatureMode};
 use battle_ai::perception::belief::prior_bundle::PriorBundle;
 use battle_ai::perception::belief::snapshot::{
     build_belief_snapshot, BeliefSnapshotInput, DecisionKind, ObservedVisibility, VersionAnchors,
@@ -251,6 +253,22 @@ impl ArmSpec {
                 });
                 continue;
             }
+            if let Some(rest) = token.strip_prefix("policy_") {
+                // 形态：policy_<iters>（根层 student policy 先验，单变量对照同迭代 mcts_<iters>）
+                let iters: u32 = rest
+                    .parse()
+                    .with_context(|| format!("臂 `{token}` 的迭代数非法（期望 policy_<N>）"))?;
+                if iters == 0 {
+                    bail!("臂 `{token}` 的迭代数必须 ≥1");
+                }
+                out.push(ArmSpec {
+                    id: token.to_string(),
+                    kind: "policy".into(),
+                    iterations: Some(iters),
+                    belief_k: None,
+                });
+                continue;
+            }
             if let Some(rest) = token.strip_prefix("belief_") {
                 // 形态：belief_<iters>_k<K>（如 belief_100_k1 / belief_100_k3）
                 let mut parts = rest.split('_');
@@ -282,7 +300,7 @@ impl ArmSpec {
                 });
                 continue;
             }
-            bail!("未知基线臂 `{token}`（合法：rule / mcts_<N> / belief_<N>_k<K>，逗号分隔）");
+            bail!("未知基线臂 `{token}`（合法：rule / mcts_<N> / belief_<N>_k<K> / policy_<N>，逗号分隔）");
         }
         if out.is_empty() {
             bail!("基线臂列表为空");
@@ -1159,6 +1177,43 @@ struct SelectedState {
     enemy_model: EnemyModel,
 }
 
+/// 根层学生策略先验评估上下文（ADR-242 通道复用于 ADR-486 冻结集单变量实验）。
+///
+/// 仅进 L1 搜索根层软先验（`PolicyPrior`）；不改价值层（叶/格子 value net）与
+/// 博弈层（Nash/支付矩阵）。玩家侧必须用 `Observed` 特征口径 + 重放可见性曝光快照。
+pub struct PolicyEvalCtx {
+    pub client: std::sync::Arc<dyn PolicyNetClient + Send + Sync>,
+    pub pruner: ActionPruner,
+    pub prior_visits_k: u32,
+    pub features_mode: ValueNetFeatureMode,
+}
+
+/// 从重放的 `ObservedVisibility` 构造 `encode_observed` 同构曝光快照。
+///
+/// 只映射「敌方已公开施放的技能槽位」（`enemy_revealed_skill_slots` → 位图）；
+/// 不读隐藏真值（L1-020 / ADR-140）。未知槽位保持 false（哨兵降级）。
+pub(crate) fn reveals_from_visibility(
+    side: usize,
+    vis: &ObservedVisibility,
+) -> [[[bool; 4]; 9]; 2] {
+    let mut reveals = [[[false; 4]; 9]; 2];
+    if side > 1 {
+        return reveals;
+    }
+    let enemy = 1 - side;
+    for (&slot, faces) in &vis.enemy_revealed_skill_slots {
+        if slot >= 9 {
+            continue;
+        }
+        for (&face, _) in faces {
+            if face < 4 {
+                reveals[enemy][slot][face] = true;
+            }
+        }
+    }
+    reveals
+}
+
 /// ADR-487 Batch B：冻结集 `belief` 臂评估上下文（合法域 + 可选先验 + 版本锚）。
 pub struct BeliefEvalCtx {
     pub domain: std::sync::Arc<BeliefWorldDomain>,
@@ -1287,6 +1342,19 @@ fn run_mcts_eval(
     iterations: u32,
     rollout_turns: u32,
 ) -> Result<MctsEvalOutcome> {
+    run_mcts_eval_with_prior(state, side, resume, seed, iterations, rollout_turns, None)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_mcts_eval_with_prior(
+    state: &BattleState,
+    side: usize,
+    resume: Option<(BattleAction, BattleAction)>,
+    seed: u64,
+    iterations: u32,
+    rollout_turns: u32,
+    policy_prior: Option<PolicyPrior>,
+) -> Result<MctsEvalOutcome> {
     let mut agent = MctsAgent::new(
         Box::new(RandomOpponentSampler::new()),
         Some(Box::new(HeuristicRolloutPolicy::new(default_type_resolver))),
@@ -1296,6 +1364,9 @@ fn run_mcts_eval(
     )
     .with_seed(seed)
     .without_frontier_heuristics();
+    if let Some(prior) = policy_prior {
+        agent = agent.with_policy_prior(prior);
+    }
     agent.seeded_iteration_budget = iterations.max(1);
 
     let (stats_map, baseline) = if resume.is_some() {
@@ -1371,6 +1442,35 @@ fn run_arm_mcts(
     Ok((out.chosen, out.chosen_q, out.legal_ids))
 }
 
+fn run_arm_mcts_policy(
+    state: &BattleState,
+    side: usize,
+    resume: Option<(BattleAction, BattleAction)>,
+    seed: u64,
+    iterations: u32,
+    rollout_turns: u32,
+    priors: &PolicyEvalCtx,
+    reveal: [[[bool; 4]; 9]; 2],
+) -> Result<(Option<String>, Option<f64>, Vec<String>)> {
+    let prior = PolicyPrior::new(
+        priors.client.clone(),
+        priors.pruner.clone(),
+        priors.prior_visits_k,
+    )
+    .with_features_mode(priors.features_mode);
+    prior.set_reveal(reveal);
+    let out = run_mcts_eval_with_prior(
+        state,
+        side,
+        resume,
+        seed,
+        iterations,
+        rollout_turns,
+        Some(prior),
+    )?;
+    Ok((out.chosen, out.chosen_q, out.legal_ids))
+}
+
 fn run_arm_rule(
     state: &BattleState,
     side: usize,
@@ -1403,6 +1503,7 @@ fn evaluate_decision(
     arms: &[ArmSpec],
     base_seed: u32,
     belief_ctx: Option<&BeliefEvalCtx>,
+    policy_ctx: Option<&PolicyEvalCtx>,
 ) -> Result<DecisionEval> {
     let d = &sel.decision;
     let oracle = run_mcts_eval(
@@ -1431,6 +1532,29 @@ fn evaluate_decision(
                     derive_seed("arm", base_seed, &format!("{}-{}", arm.id, d.id)),
                     iters,
                     rollout_turns,
+                )?;
+                (pick, q, legal)
+            }
+            "policy" => {
+                // 根层 student policy 先验（ADR-242 通道）：观察口径特征 + 重放可见性
+                // 曝光快照；与同迭代 mcts 臂只差根层虚拟访问先验一项（单变量）。
+                let ctx = policy_ctx.ok_or_else(|| {
+                    anyhow!("arm {} 为 policy 臂但评估缺少 PolicyEvalCtx（内部错误）", arm.id)
+                })?;
+                let iters = arm.iterations.unwrap_or(100).max(1);
+                let reveal = reveals_from_visibility(d.side, &sel.visibility);
+                // 配对种子：与同迭代 `mcts_<iters>` 臂共用同一条初始随机流
+                //（`mcts_<N>` 臂 id 即 `mcts_{iters}`），只差根层先验一项。
+                let paired_key = format!("mcts_{iters}-{}", d.id);
+                let (pick, q, legal) = run_arm_mcts_policy(
+                    &sel.state,
+                    d.side,
+                    sel.resume_actions.clone(),
+                    derive_seed("arm", base_seed, &paired_key),
+                    iters,
+                    rollout_turns,
+                    ctx,
+                    reveal,
                 )?;
                 (pick, q, legal)
             }
@@ -1589,12 +1713,16 @@ pub fn evaluate_frozen(
     threads: usize,
     frozen_json: &str,
     belief_ctx: Option<&BeliefEvalCtx>,
+    policy_ctx: Option<&PolicyEvalCtx>,
 ) -> Result<EvalReport> {
     if oracle_iters == 0 {
         bail!("oracle_iters 必须 ≥1");
     }
     if arms.iter().any(|a| a.kind == "belief") && belief_ctx.is_none() {
         bail!("包含 belief 臂但缺少 belief 评估上下文（合法域）");
+    }
+    if arms.iter().any(|a| a.kind == "policy") && policy_ctx.is_none() {
+        bail!("包含 policy 臂但缺少 PolicyEvalCtx（策略先验模型未加载）");
     }
     let states = collect_selected_states(bundle)?;
     let threads = if threads == 0 {
@@ -1616,6 +1744,7 @@ pub fn evaluate_frozen(
                 arms,
                 seed,
                 belief_ctx,
+                policy_ctx,
             )?);
         }
     } else {
@@ -1640,6 +1769,7 @@ pub fn evaluate_frozen(
                         arms,
                         seed,
                         belief_ctx,
+                        policy_ctx,
                     );
                     if tx.send((i, r)).is_err() {
                         break;
@@ -1918,6 +2048,15 @@ pub struct AdvisorEvalConfig {
     pub threads: usize,
     /// ADR-487 Batch B：belief 臂可选使用率/阵容先验包（`prior_bundle/v1` JSON）。
     pub belief_prior: Option<PathBuf>,
+    /// 根层 student policy 先验实验：policy 头 ONNX（`policy_<N>` 臂必需）。
+    pub policy_net: Option<PathBuf>,
+    /// 根层策略先验总虚拟访问量 k（缺省 30，ADR-242 k 扫描口径）。
+    pub policy_prior_visits: u32,
+    /// policy 先验特征口径：`observed`（玩家侧，默认）| `omniscient`。
+    pub policy_features_mode: String,
+    /// 候选裁剪配方（必须与训练侧 teacher_prune 相等；observed_a 为 64 / 8.0）。
+    pub policy_prune_max_actions: usize,
+    pub policy_prune_gather_threshold: f64,
 }
 
 /// 计算冻结集 + 评估报告（不落盘；--selftest 双跑比对用）。
@@ -1973,7 +2112,46 @@ pub fn compute_advisor_eval(cfg: &AdvisorEvalConfig) -> Result<EvalRunOutput> {
     } else {
         None
     };
-    let report = evaluate_frozen(
+    // policy 臂上下文：仅加载一份客户端（Arc 共享），每决策点按重放可见性写曝光快照。
+    let mut policy_note: Option<String> = None;
+    let policy_ctx: Option<PolicyEvalCtx> = if cfg.arms.iter().any(|a| a.kind == "policy") {
+        let raw_path = cfg
+            .policy_net
+            .as_ref()
+            .ok_or_else(|| anyhow!("包含 policy 臂但未提供 --policy-net（policy 头 ONNX）"))?;
+        let path = ai_bench::resolve_input(raw_path);
+        let dim = battle_core::state_encoder::StateEncoder::K_TOTAL_DIMENSION;
+        let slots = battle_core::models::battle_action::ACTION_SLOT_COUNT as usize;
+        let client = TractPolicyNetClient::load_checked(&path.to_string_lossy(), dim, slots)
+            .map_err(|e| anyhow!("policy 网加载失败 {}: {e}", path.display()))?;
+        let features_mode = match cfg.policy_features_mode.as_str() {
+            "observed" => ValueNetFeatureMode::Observed,
+            "omniscient" => ValueNetFeatureMode::Omniscient,
+            other => bail!("policy_features_mode 非法 `{other}`（只认 observed / omniscient）"),
+        };
+        let file_hash = manifest::hash_file(&path).unwrap_or_else(|_| "unreadable".into());
+        policy_note = Some(format!(
+            "policy 臂口径：根层 PolicyPrior（k={}，features_mode={}，prune=({}, {})，model={}，file_hash={}）；只进 L1 搜索根层软先验（价值层/博弈层未改）；搜索状态仍为冻结集 v1 全知口径（与同迭代 mcts 臂相同），仅先验特征走 observed/曝光口径（重放可见性）——单变量对照：mcts_<N> vs policy_<N> 只差根层先验",
+            cfg.policy_prior_visits,
+            cfg.policy_features_mode,
+            cfg.policy_prune_max_actions,
+            cfg.policy_prune_gather_threshold,
+            path.file_name().and_then(|n| n.to_str()).unwrap_or("?"),
+            file_hash,
+        ));
+        Some(PolicyEvalCtx {
+            client: std::sync::Arc::new(client),
+            pruner: ActionPruner::new(
+                cfg.policy_prune_max_actions,
+                cfg.policy_prune_gather_threshold,
+            ),
+            prior_visits_k: cfg.policy_prior_visits,
+            features_mode,
+        })
+    } else {
+        None
+    };
+    let mut report = evaluate_frozen(
         &bundle,
         cfg.oracle_iters,
         cfg.rollout_turns,
@@ -1981,7 +2159,15 @@ pub fn compute_advisor_eval(cfg: &AdvisorEvalConfig) -> Result<EvalRunOutput> {
         cfg.threads,
         &frozen_json,
         belief_ctx.as_ref(),
+        policy_ctx.as_ref(),
     )?;
+    if let Some(note) = policy_note {
+        report.notes.push(note);
+        report.degradations.push(format!(
+            "policy_prior_rule_hash_unverified: 模型侧车 engine_rule_hash=pre-fix（未与当前 rule_hash {} 绑定；观察口径学生头为既有产品叶网同源 student.pt，本批仅作单变量诊断，不作部署闸）",
+            report.manifest.rule_hash
+        ));
+    }
     let report_json = serde_json::to_string_pretty(&report)? + "\n";
     let markdown = render_markdown(&report);
     Ok(EvalRunOutput {
@@ -2186,8 +2372,8 @@ mod tests {
         let bundle = build_frozen_bundle(&pool, &bytes, &db, &db_path, 2, 4, 7, None, None).unwrap();
         let frozen_json = serde_json::to_string_pretty(&bundle).unwrap();
         let arms = ArmSpec::parse_list("rule,mcts_5").unwrap();
-        let r1 = evaluate_frozen(&bundle, 20, 5, &arms, 2, &frozen_json, None).unwrap();
-        let r2 = evaluate_frozen(&bundle, 20, 5, &arms, 2, &frozen_json, None).unwrap();
+        let r1 = evaluate_frozen(&bundle, 20, 5, &arms, 2, &frozen_json, None, None).unwrap();
+        let r2 = evaluate_frozen(&bundle, 20, 5, &arms, 2, &frozen_json, None, None).unwrap();
         assert_eq!(
             serde_json::to_string(&r1).unwrap(),
             serde_json::to_string(&r2).unwrap(),
@@ -2274,8 +2460,8 @@ mod tests {
             },
         };
         let arms = ArmSpec::parse_list("rule,mcts_5,belief_5_k1,belief_5_k3").unwrap();
-        let r1 = evaluate_frozen(&bundle, 20, 5, &arms, 2, &frozen_json, Some(&ctx)).unwrap();
-        let r2 = evaluate_frozen(&bundle, 20, 5, &arms, 2, &frozen_json, Some(&ctx)).unwrap();
+        let r1 = evaluate_frozen(&bundle, 20, 5, &arms, 2, &frozen_json, Some(&ctx), None).unwrap();
+        let r2 = evaluate_frozen(&bundle, 20, 5, &arms, 2, &frozen_json, Some(&ctx), None).unwrap();
         assert_eq!(
             serde_json::to_string(&r1).unwrap(),
             serde_json::to_string(&r2).unwrap(),
@@ -2296,5 +2482,64 @@ mod tests {
         assert!(rule.belief_k.is_none());
         let json = serde_json::to_string(rule).unwrap();
         assert!(!json.contains("belief_k"));
+    }
+
+    #[test]
+    fn policy_arm_parses_and_maps_visibility_reveals() {
+        let arms = ArmSpec::parse_list("policy_100,policy_5").unwrap();
+        assert_eq!(arms[0].kind, "policy");
+        assert_eq!(arms[0].iterations, Some(100));
+        assert!(ArmSpec::parse_list("policy_0").is_err());
+        assert!(ArmSpec::parse_list("policy_x").is_err());
+
+        let mut vis = ObservedVisibility::default();
+        vis.enemy_revealed_skill_slots.insert(
+            2,
+            [(1usize, "电击".to_string())].into_iter().collect(),
+        );
+        let r_side0 = reveals_from_visibility(0, &vis);
+        assert!(r_side0[1][2][1], "side 0 视角：敌方 = 侧 1，槽 2 技能 1 已揭示");
+        assert_eq!(r_side0[0], [[false; 4]; 9], "己方位图不由 visibility 写入");
+        assert!(!r_side0[1][2][0], "同槽未揭示技能位保持 false");
+
+        let r_side1 = reveals_from_visibility(1, &vis);
+        assert!(r_side1[0][2][1], "side 1 视角：敌方 = 侧 0");
+        assert!(!r_side1[1][2][1]);
+    }
+
+    #[test]
+    fn policy_arm_evaluates_and_is_reproducible() {
+        struct ZeroPolicy;
+        impl PolicyNetClient for ZeroPolicy {
+            fn logits(&self, _features: &[f64]) -> Vec<f64> {
+                vec![0.0; 61]
+            }
+        }
+        let (_dir, db_path, db) = write_test_db();
+        let pool = test_pool();
+        let bytes = serde_json::to_vec(&pool).unwrap();
+        let bundle = build_frozen_bundle(&pool, &bytes, &db, &db_path, 2, 4, 13, None, None).unwrap();
+        let frozen_json = serde_json::to_string_pretty(&bundle).unwrap();
+        let ctx = PolicyEvalCtx {
+            client: std::sync::Arc::new(ZeroPolicy),
+            pruner: ActionPruner::new(64, 8.0),
+            prior_visits_k: 10,
+            features_mode: ValueNetFeatureMode::Observed,
+        };
+        let arms = ArmSpec::parse_list("mcts_5,policy_5").unwrap();
+        let r1 = evaluate_frozen(&bundle, 20, 5, &arms, 2, &frozen_json, None, Some(&ctx)).unwrap();
+        let r2 = evaluate_frozen(&bundle, 20, 5, &arms, 2, &frozen_json, None, Some(&ctx)).unwrap();
+        assert_eq!(
+            serde_json::to_string(&r1).unwrap(),
+            serde_json::to_string(&r2).unwrap(),
+            "含 policy 臂的同参数评估报告必须逐字节一致（与线程无关）"
+        );
+        assert_eq!(r1.arms.len(), 2);
+        let p = r1.arms.iter().find(|a| a.id == "policy_5").expect("policy 臂");
+        assert_eq!(p.kind, "policy");
+        assert_eq!(p.iterations, Some(5));
+        for row in &r1.rows {
+            assert!(row.arms.get("policy_5").unwrap().valid, "policy 臂应给出合法动作");
+        }
     }
 }

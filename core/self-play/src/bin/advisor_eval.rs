@@ -59,7 +59,7 @@ struct Args {
     #[arg(long, default_value_t = advisor_eval::DEFAULT_ROLLOUT_TURNS)]
     rollout_turns: u32,
 
-    /// 基线臂列表（逗号分隔：rule / mcts_<N> / belief_<N>_k<K>）。
+    /// 基线臂列表（逗号分隔：rule / mcts_<N> / belief_<N>_k<K> / policy_<N>）。
     #[arg(long, default_value = advisor_eval::DEFAULT_ARMS)]
     arms: String,
 
@@ -78,6 +78,26 @@ struct Args {
     /// ADR-487 Batch B：belief 臂可选使用率/阵容先验包（`prior_bundle/v1` JSON）。
     #[arg(long)]
     belief_prior: Option<PathBuf>,
+
+    /// 根层 student policy 先验：policy 头 ONNX（`policy_<N>` 臂必需）。
+    #[arg(long)]
+    policy_net: Option<PathBuf>,
+
+    /// policy 先验总虚拟访问量 k。
+    #[arg(long, default_value_t = 30)]
+    policy_prior_visits: u32,
+
+    /// policy 先验特征口径（observed | omniscient）。
+    #[arg(long, default_value = "observed")]
+    policy_features_mode: String,
+
+    /// policy 先验候选裁剪配方（须与训练侧 teacher_prune 相等）。
+    #[arg(long, default_value_t = 64)]
+    policy_prune_max_actions: usize,
+
+    /// policy 先验候选裁剪 gather 阈值（须与训练侧 teacher_prune 相等）。
+    #[arg(long, default_value_t = 8.0)]
+    policy_prune_gather_threshold: f64,
 
     /// ADR-487 Batch B：输出文件名标签（写 `advisor_eval_<tag>_seed<seed>.*` 与
     /// `advisor_frozen_<tag>_v1.json`，避免覆盖既有基线产物）。
@@ -119,6 +139,11 @@ fn main() -> Result<()> {
         source_agent1: args.source_agent1.clone(),
         threads: args.threads,
         belief_prior: args.belief_prior.clone(),
+        policy_net: args.policy_net.clone(),
+        policy_prior_visits: args.policy_prior_visits,
+        policy_features_mode: args.policy_features_mode.clone(),
+        policy_prune_max_actions: args.policy_prune_max_actions,
+        policy_prune_gather_threshold: args.policy_prune_gather_threshold,
     };
 
     println!(

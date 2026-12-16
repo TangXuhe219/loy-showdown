@@ -73,6 +73,9 @@ pub struct SearchTree {
     simulations: u32,
     /// 内存安全阀触发的重建次数（观测用，不参与搜索）。
     rebuilds: u32,
+    /// 根层策略先验虚拟访问表（ADR-242 通道）：`open_tree` 在计时窗外算好一次，
+    /// 根层铺满时按槽位注入；`None` = 无先验（历史行为逐字节一致）。
+    root_policy_prior: Option<HashMap<u16, u32>>,
 }
 
 impl SearchTree {
@@ -88,6 +91,7 @@ impl SearchTree {
             side_idx,
             simulations: 0,
             rebuilds: 0,
+            root_policy_prior: None,
         }
     }
 
@@ -176,6 +180,43 @@ pub struct PolicyPrior {
     pub pruner: crate::action_pruner::ActionPruner,
     /// 总虚拟访问量 k（候选 i 的虚拟访问 = round(k · p_i)；k 扫描 10/30/100）。
     pub prior_visits_k: u32,
+    /// 特征口径（ADR-140/179 口径守卫）：默认全知（ADR-242 自对弈/teacher 口径）；
+    /// 军师玩家侧必须用 `Observed` + 同一曝光快照，禁止全知 policy 网进玩家侧。
+    pub features_mode: crate::value_network::ValueNetFeatureMode,
+    /// 观测口径的公开曝光快照（`[侧][宠槽 0..9][前4技能槽]`）；与
+    /// `StateValueEvaluator::reveal` 同构同义，由宿主在每个决策点写入。
+    /// 全知口径忽略。`Arc<RwLock<...>>` = Clone 共享同一快照（同 agent 克隆场景）。
+    pub reveal: std::sync::Arc<std::sync::RwLock<[[[bool; 4]; 9]; 2]>>,
+}
+
+impl PolicyPrior {
+    /// 默认全知口径构造（ADR-242 既有调用方零行为变化）。
+    pub fn new(
+        client: std::sync::Arc<dyn crate::value_network::PolicyNetClient + Send + Sync>,
+        pruner: crate::action_pruner::ActionPruner,
+        prior_visits_k: u32,
+    ) -> Self {
+        Self {
+            client,
+            pruner,
+            prior_visits_k,
+            features_mode: crate::value_network::ValueNetFeatureMode::Omniscient,
+            reveal: std::sync::Arc::new(std::sync::RwLock::new([[[false; 4]; 9]; 2])),
+        }
+    }
+
+    /// 设置特征口径（Observed 时必须由宿主写入曝光快照，否则按全未揭示编码）。
+    pub fn with_features_mode(mut self, mode: crate::value_network::ValueNetFeatureMode) -> Self {
+        self.features_mode = mode;
+        self
+    }
+
+    /// 写入当前决策点的曝光快照（观测口径用；全知口径忽略）。
+    pub fn set_reveal(&self, snapshot: [[[bool; 4]; 9]; 2]) {
+        if let Ok(mut w) = self.reveal.write() {
+            *w = snapshot;
+        }
+    }
 }
 
 pub struct MctsAgent {
@@ -386,8 +427,12 @@ impl MctsAgent {
     /// 配方 = teacher 候选掩码精确复现：`pruner.prune_one_side(legal)` → 候选
     /// [action_slot]（越界 None 不赋先验）→ logits → **候选内 softmax**（max 平移
     /// 数值稳定）→ `v_i = round(k · p_i)`（0 则不注入；动作仍可被搜索正常选中，
-    /// 非「限制动作」，L1-019）。编码 = [StateEncoder::encode] 全知口径、行动方
-    /// 视角，与 teacher 标签同源（`features` 字段）。
+    /// 非「限制动作」，L1-019）。
+    ///
+    /// 特征编码 = `value_network::encode_features_for_side` 单点：
+    /// - `Omniscient`（默认，ADR-242 自对弈/teacher 口径）→ [StateEncoder::encode]；
+    /// - `Observed`（军师玩家侧口径，ADR-140/179）→ 按下发曝光快照走观测滤镜
+    ///   `encode_observed`（敌方未揭示技能/面板为哨兵，不读隐藏真值）。
     ///
     /// 降级语义（返回 None = 按无先验继续）：无 policy_prior / 无合法动作 / 候选
     /// 全越界 / 推理客户端异常（空 logits）。先验是软引导，缺先验不阻断对局。
@@ -413,7 +458,19 @@ impl MctsAgent {
         if slots.is_empty() {
             return None;
         }
-        let features = StateEncoder.encode(state, side_idx);
+        let reveals = cfg
+            .reveal
+            .read()
+            .map(|g| *g)
+            .unwrap_or([[[false; 4]; 9]; 2]);
+        let features = crate::value_network::encode_features_for_side(
+            state,
+            side_idx,
+            cfg.features_mode,
+            StateEncoder::K_TOTAL_DIMENSION,
+            None,
+            &reveals,
+        );
         let logits = cfg.client.logits(&features);
         if logits.len() <= *slots.iter().max().unwrap() as usize {
             return None; // 输出长度不符（客户端契约异常）⇒ 无先验降级
@@ -477,8 +534,8 @@ impl MctsAgent {
         // 计时公平（§4.3）：编码 + 前向推理在 derive_rng（墙钟 deadline 起点）之前
         // 完成，先验臂的搜索预算不被推理时间系统性吃掉；种子态按迭代预算计、与墙钟
         // 无关，同点注入。先验计算不消耗 RNG（确定性：同状态同模型同先验表）。
-        // 仅 search()（对弈闸路径）挂先验；search_with_value/stats 维持无先验
-        //（teacher 标签口径不变，ADR-242 §6 边界）。
+        // search() / search_with_stats* / open_tree（军师作业）均走同一根层先验通道；
+        // search_with_value（teacher 软标签蒸馏）仍维持无先验（ADR-242 §6 边界不变）。
         let root_policy_prior = self.compute_root_policy_prior(state, side_idx);
 
         // 创建竞技场并初始化根节点
@@ -688,12 +745,20 @@ impl MctsAgent {
             }
         }
 
+        // ── 根层策略先验（ADR-242 方案 A）──
+        // 与 search() 同口径：在 derive_rng（墙钟 deadline 起点）之前算好，先验臂
+        // 搜索预算不被推理时间吃掉；无 policy_prior 时立即返回 None（零行为变化）。
+        // 本路径服务军师作业/动作价值表（ADR-460 D3），补上 ADR-242 当时未覆盖的
+        // search_with_stats 入口（单变量：与同迭代 mcts 基线只差根层先验）。
+        let root_policy_prior = self.compute_root_policy_prior(state, side_idx);
+
         // 搜索 RNG 与终止条件（无种子 = 熵源 + 墙钟 deadline；有种子 = 迭代预算）
         let (deadline, rng) = self.derive_rng(state, side_idx);
         // 创建竞技场并初始化根节点（ADR-460 D3：树与 RNG 提到显式的 SearchTree，
         // 循环体经 iterate_tree 驱动；随机数消耗顺序与旧内联实现逐字节一致）
         let mut tree = SearchTree::new(state.clone(), side_idx, root_actions, rng);
         tree.arena[0].resume_actions = resume_actions;
+        tree.root_policy_prior = root_policy_prior;
         self.last_simulation_count.set(0);
 
         // 根层全量展开（2026-11-06）：先铺满根层再加深。旧口径直接进 `expand`
@@ -739,7 +804,11 @@ impl MctsAgent {
         if root_actions.is_empty() {
             return None;
         }
-        Some(SearchTree::new(state.clone(), side_idx, root_actions, rng))
+        let mut tree = SearchTree::new(state.clone(), side_idx, root_actions, rng);
+        // ADR-242 根层策略先验：open_tree 不消耗搜索 RNG，先验表在树外算好一次
+        //（无 policy_prior = None，历史行为逐字节一致）。
+        tree.root_policy_prior = self.compute_root_policy_prior(state, side_idx);
+        Some(tree)
     }
 
     /// 根层全量展开（2026-11-06 · 修「低预算只展开换人/等待」；ADR-460 D3 改为
@@ -794,7 +863,9 @@ impl MctsAgent {
             if expanded > 0 && should_stop(expanded) {
                 break;
             }
-            let child_idx = self.expand(root_idx, &mut tree.arena, &mut tree.rng);
+            let prior = tree.root_policy_prior.as_ref();
+            let child_idx =
+                self.expand_with_root_prior(root_idx, &mut tree.arena, &mut tree.rng, prior);
             let reward = self.simulate(child_idx, &tree.arena, &mut tree.rng);
             self.backpropagate(child_idx, reward, &mut tree.arena);
             tree.simulations += 1;
@@ -2438,11 +2509,11 @@ mod tests {
     fn policy_prior_agent(k: u32, logits: Vec<f64>) -> MctsAgent {
         use crate::action_pruner::ActionPruner;
         MctsAgent::new(Box::new(RandomOpponentSampler), None, 50, 20, |_a, _t| 1.0)
-            .with_policy_prior(PolicyPrior {
-                client: std::sync::Arc::new(FixedLogitsClient(logits)),
-                pruner: ActionPruner::new(64, 8.0), // v3 teacher 批配方（ADR-242 §2）
-                prior_visits_k: k,
-            })
+            .with_policy_prior(PolicyPrior::new(
+                std::sync::Arc::new(FixedLogitsClient(logits)),
+                ActionPruner::new(64, 8.0), // v3 teacher 批配方（ADR-242 §2）
+                k,
+            ))
     }
 
     /// 根层注入（ADR-242 §4.3）：候选槽位命中 → 虚拟访问 + 中性 reward；
@@ -2509,11 +2580,11 @@ mod tests {
             .with_root_switch_prior(HashMap::from([(1usize, 50u32)]));
         // 反向：policy_prior 后挂 ⇒ root_switch_prior 让位
         let agent3 = agent2
-            .with_policy_prior(PolicyPrior {
-                client: std::sync::Arc::new(FixedLogitsClient(vec![0.0; 61])),
-                pruner: crate::action_pruner::ActionPruner::new(64, 8.0),
-                prior_visits_k: 30,
-            });
+            .with_policy_prior(PolicyPrior::new(
+                std::sync::Arc::new(FixedLogitsClient(vec![0.0; 61])),
+                crate::action_pruner::ActionPruner::new(64, 8.0),
+                30,
+            ));
         assert!(agent3.root_switch_prior.is_none(), "policy_prior 后挂 ⇒ root_switch_prior 让位");
         assert!(agent3.policy_prior.is_some());
     }
@@ -2619,6 +2690,104 @@ mod tests {
         let mut rng = crate::rng::SimpleRng::from_seed(7);
         let c = agent.expand_with_root_prior(0, &mut arena, &mut rng, Some(&prior));
         assert_eq!(arena[c].visits, 0, "越界槽位（slot=None）不注入先验");
+    }
+
+    /// 观测口径策略先验（ADR-140/179 红线）：敌方未揭示技能必须被观测滤镜遮蔽
+    ///（改隐藏技能数值不改特征）；曝光后同一技能才进入特征。
+    #[test]
+    fn observed_policy_prior_masks_unrevealed_enemy_skills() {
+        use crate::value_network::{PolicyNetClient, ValueNetFeatureMode};
+        use crate::action_pruner::ActionPruner;
+        use std::sync::{Arc, Mutex};
+
+        struct SpyClient(Arc<Mutex<Vec<Vec<f64>>>>);
+        impl PolicyNetClient for SpyClient {
+            fn logits(&self, features: &[f64]) -> Vec<f64> {
+                self.0.lock().unwrap().push(features.to_vec());
+                vec![0.0; 61]
+            }
+        }
+
+        let base = emergency_state(100, 100, 150, 200, 60);
+        let mut hidden_a = base.clone();
+        hidden_a.sides[1].pets[0].spec.skills[0].power = 60;
+        let mut hidden_b = base.clone();
+        hidden_b.sides[1].pets[0].spec.skills[0].power = 999;
+
+        let captured = Arc::new(Mutex::new(Vec::new()));
+        let prior = PolicyPrior::new(
+            Arc::new(SpyClient(captured.clone())),
+            ActionPruner::new(64, 8.0),
+            30,
+        )
+        .with_features_mode(ValueNetFeatureMode::Observed);
+        let agent = MctsAgent::new(Box::new(RandomOpponentSampler), None, 50, 20, |_a, _t| 1.0)
+            .with_policy_prior(prior);
+
+        // 未揭示：隐藏敌方技能差异不得进入特征
+        let _ = agent.compute_root_policy_prior(&hidden_a, 0);
+        let _ = agent.compute_root_policy_prior(&hidden_b, 0);
+        {
+            let got = captured.lock().unwrap();
+            assert_eq!(got.len(), 2, "两次前向");
+            assert_eq!(got[0], got[1], "未揭示敌方技能差异必须被观测滤镜遮蔽");
+        }
+
+        // 曝光敌方 0 号槽技能 0 后：同一差异可见（特征不再相同）
+        let mut reveals = [[[false; 4]; 9]; 2];
+        reveals[1][0][0] = true;
+        agent
+            .policy_prior
+            .as_ref()
+            .unwrap()
+            .set_reveal(reveals);
+        let _ = agent.compute_root_policy_prior(&hidden_a, 0);
+        let _ = agent.compute_root_policy_prior(&hidden_b, 0);
+        let got = captured.lock().unwrap();
+        assert_eq!(got.len(), 4, "曝光后再前向两次");
+        assert_ne!(got[2], got[3], "已揭示敌方技能应进入特征");
+    }
+
+    /// search_with_stats/open_tree 路径（军师作业用）也注入根层策略先验：
+    /// 无先验 = 根层每个动作只拿到 1 次模拟访问；有先验时命中槽位额外带虚拟访问。
+    #[test]
+    fn policy_prior_applies_in_open_tree_root_layer() {
+        let state = emergency_state(100, 100, 150, 200, 60);
+
+        let plain = MctsAgent::new(Box::new(RandomOpponentSampler), None, 50, 20, |_a, _t| 1.0);
+        let mut tree_plain = plain
+            .open_tree(&state, 0, crate::rng::SimpleRng::from_seed(7))
+            .expect("有合法动作");
+        plain.expand_root_layer_tree(&mut tree_plain, |_| false);
+        let stats_plain = plain.tree_root_stats(&tree_plain);
+        assert!(!stats_plain.is_empty());
+        assert!(
+            stats_plain.iter().all(|(_, s)| s.visits == 1),
+            "无先验时根层每动作恰好 1 次模拟访问"
+        );
+
+        let with_prior = policy_prior_agent(30, vec![0.0; 61]);
+        let prior = with_prior
+            .compute_root_policy_prior(&state, 0)
+            .expect("应产出先验表");
+        assert!(!prior.is_empty());
+        let mut tree_prior = with_prior
+            .open_tree(&state, 0, crate::rng::SimpleRng::from_seed(7))
+            .expect("有合法动作");
+        with_prior.expand_root_layer_tree(&mut tree_prior, |_| false);
+        let stats_prior = with_prior.tree_root_stats(&tree_prior);
+        let (hit_action, hit) = stats_prior
+            .iter()
+            .find(|(a, _)| action_slot(a).map(|s| prior.contains_key(&s)).unwrap_or(false))
+            .expect("至少一个命中先验槽位的根动作");
+        let slot = action_slot(hit_action).unwrap();
+        let v = prior[&slot];
+        assert!(
+            hit.visits >= 1 + v,
+            "命中先验槽位 visits={} 应 ≥ 1 次模拟 + 虚拟访问 {}",
+            hit.visits,
+            v
+        );
     }
     // ── ADR-244 D4②：阵亡补位 = 树内决策点（不是「第一个存活」的固定策略）───────
     #[test]
