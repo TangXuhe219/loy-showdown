@@ -129,6 +129,14 @@ interface BattleWasmExports {
   contract_hash?: () => string;
   /** ADR-141 / ADR-264 D4：安装先验包（`prior_bundle/v1`）；返回安装序号。 */
   install_prior_bundle?: (json: string) => number;
+  /** ADR-487：安装信念世界合法域（`belief_domain/v1`）；返回安装序号（旧产物无导出 ⇒ undefined）。 */
+  install_belief_world_domain?: (json: string) => number;
+  /** ADR-487：当前合法域安装序号（0 = 未安装）。 */
+  belief_world_domain_generation?: () => number;
+  /** ADR-487：设置军师信念多世界配置（`advisor_belief_config/v1` JSON）；返回配置序号。 */
+  set_advisor_belief_config?: (json: string) => number;
+  /** ADR-487：当前军师信念配置 JSON（诊断用）。 */
+  advisor_belief_config_json?: () => string;
   /** 2026-10-19：回合末毒伤 → 毒层反推探针（引擎公式；无会话 → null） */
   battle_poison_probe?: (side: string, damage: number) => string | null | undefined;
   /** ADR-456：本回合末状态结算预览（只读；无会话/旧产物 → null） */
@@ -618,6 +626,53 @@ async function installBundledPrior(): Promise<void> {
     fn(json);
   } catch {
     /* 静默：先验包是可选增强，任何失败都不影响对局 */
+  }
+}
+
+// ── ADR-487：信念多世界宿主通道（合法域 / 配置；旧产物缺导出 ⇒ false/null 显式降级）──
+
+/** 安装信念世界合法域（`belief_domain/v1`）。返回安装序号；失败/旧产物 ⇒ null。 */
+export function installBeliefWorldDomain(json: string): number | null {
+  try {
+    const fn = requireWasm().install_belief_world_domain;
+    if (typeof fn !== 'function') return null;
+    const generation = fn(json);
+    return typeof generation === 'number' && generation > 0 ? generation : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 当前合法域安装序号（0 = 未安装；旧产物 ⇒ 0）。 */
+export function beliefWorldDomainGeneration(): number {
+  try {
+    return requireWasm().belief_world_domain_generation?.() ?? 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** 设置军师信念多世界配置（`advisor_belief_config/v1` JSON 或对象）。失败/旧产物 ⇒ null。 */
+export function setAdvisorBeliefConfig(config: string | Record<string, unknown>): number | null {
+  try {
+    const fn = requireWasm().set_advisor_belief_config;
+    if (typeof fn !== 'function') return null;
+    const json = typeof config === 'string' ? config : JSON.stringify(config);
+    const generation = fn(json);
+    return typeof generation === 'number' && generation > 0 ? generation : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 当前军师信念配置 JSON（诊断/日志用；旧产物 ⇒ null）。 */
+export function advisorBeliefConfigJson(): string | null {
+  try {
+    const fn = requireWasm().advisor_belief_config_json;
+    if (typeof fn !== 'function') return null;
+    return fn() ?? null;
+  } catch {
+    return null;
   }
 }
 

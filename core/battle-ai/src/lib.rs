@@ -88,8 +88,8 @@ pub use advisor_presentation::{
     MIN_VISITS_FOR_RATE, SUFFICIENT_SIMS, TIE_TOLERANCE,
 };
 pub use advisor_search::{
-    AdvisorProgress, AdvisorProgressOut, AdvisorSearchJob, AdvisorSide,
-    MY_ENEMY_ITERATION_RATIO, TREE_NODE_CAP_DEFAULT,
+    AdvisorBeliefProgress, AdvisorBeliefSetup, AdvisorProgress, AdvisorProgressOut,
+    AdvisorSearchJob, AdvisorSide, MY_ENEMY_ITERATION_RATIO, TREE_NODE_CAP_DEFAULT,
 };
 pub use advisor_snapshot::{decode_snapshot, encode_snapshot, AdvisorSessionSnapshot};
 pub use enemy_model::{

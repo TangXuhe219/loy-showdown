@@ -5,6 +5,7 @@ use crate::rng::SimpleRng;
 /// 队伍组成信念：P(enemy_team | observations)。
 ///
 /// 分层：battle_ai 纯 Rust（无 IO），候选池先验（天梯使用率）由宿主 App 注入。
+#[derive(Debug, Clone)]
 pub struct TeamBelief {
     /// 队伍是否已知（大师以上 = true，直接返回已知队伍，不采样）。
     pub team_known: bool,
