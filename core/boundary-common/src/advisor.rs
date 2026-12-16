@@ -276,11 +276,63 @@ pub fn belief_visibility_from_state(
     belief_visibility_from_observations(state, side, policy, &empty)
 }
 
+/// ADR-487 审计锚单点（wasm / FFI 共用；DBT-AI-003 ② / DBT-AI-004 ④ 收口）。
+///
+/// - `rules_hash`：编译期引擎规则源码指纹（`battle_core::rules_hash::rules_hash()`；
+///   恒非空，与平台/工作区 checkout 无关）；
+/// - `db_hash`：宿主数据/种子库内容锚优先（`host_db_hash` 非空，如 FFI 种子库文件
+///   FNV-1a64），否则取已安装信念合法域版本（`BeliefDomainStore`，过滤未知占位
+///   `"unknown"`）；仍无 ⇒ 空串（显式缺失，由快照 `degradations` 的
+///   `anchors:db_hash_missing` 留痕，不伪造）；
+/// - `engine_rev`：边界层构建身份（wasm canary / FFI 版本+契约指纹）；
+/// - `prior_version`：调用方按**实际消费**的先验包传入（未消费 = None）；
+/// - `calibration_version`：当前无校准版本锚 ⇒ None。
+pub fn advisor_version_anchors(
+    engine_rev: &str,
+    host_db_hash: Option<&str>,
+    prior_version: Option<String>,
+) -> battle_ai::perception::belief::VersionAnchors {
+    let host_db = host_db_hash
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let domain_version = battle_ai::perception::belief::BeliefDomainStore::global()
+        .snapshot()
+        .map(|d| d.version.trim().to_string())
+        .filter(|v| {
+            !v.is_empty()
+                && v != battle_ai::perception::belief::world_sampler::DOMAIN_VERSION_UNKNOWN
+        });
+    battle_ai::perception::belief::VersionAnchors {
+        engine_rev: engine_rev.trim().to_string(),
+        rules_hash: battle_core::rules_hash::rules_hash().to_string(),
+        db_hash: host_db.or(domain_version).unwrap_or_default(),
+        prior_version,
+        calibration_version: None,
+    }
+}
+
+/// 当前已安装先验包的版本锚（`<schema>:<generated_at>`；未安装 ⇒ None）。
+pub fn advisor_prior_version() -> Option<String> {
+    battle_ai::perception::belief::PriorStore::global()
+        .snapshot()
+        .map(|s| prior_version_of_bundle(&s.bundle))
+}
+
+fn prior_version_of_bundle(bundle: &battle_ai::perception::belief::PriorBundle) -> String {
+    if bundle.generated_at.is_empty() {
+        bundle.schema_version.clone()
+    } else {
+        format!("{}:{}", bundle.schema_version, bundle.generated_at)
+    }
+}
+
 /// ADR-487 Batch C：为 LLM 军师上下文构建只读信念快照（wasm / FFI 共用单点）。
 ///
 /// 只消费公开观测可见性（协议名单/在场形态 + 已揭示号位/特性 + 会话对手模型），
 /// 不读取隐藏真值；快照仅作为 additive 材料进入 `LlmContextRequest.belief_snapshot`，
-/// 不改变建议决策结果（D4 / observed 红线）。
+/// 不改变建议决策结果（D4 / observed 红线）。`revision` = ADR-474 D1 同纪元修订号
+/// （会话跟踪器观测值）；`host_db_hash` 语义见 [`advisor_version_anchors`]。
 pub fn advisor_context_belief_snapshot(
     state: &BattleState,
     side: usize,
@@ -291,24 +343,20 @@ pub fn advisor_context_belief_snapshot(
     >,
     policy: battle_ai::perception::belief::BeliefVisibilityPolicy,
     engine_rev: &str,
+    revision: u32,
+    host_db_hash: Option<&str>,
 ) -> battle_ai::perception::belief::BeliefSnapshot {
     let visibility = belief_visibility_from_observations(state, side, policy, observed_skill_slots);
     let decision_kind = match battle_ai::forced_switch::pending_choice(state) {
         Some((s, _)) if s == side => battle_ai::perception::belief::DecisionKind::ForcedSwitch,
         _ => battle_ai::perception::belief::DecisionKind::ActionSelection,
     };
-    let anchors = battle_ai::perception::belief::VersionAnchors {
-        engine_rev: engine_rev.to_string(),
-        rules_hash: String::new(),
-        db_hash: String::new(),
-        prior_version: None,
-        calibration_version: None,
-    };
+    let anchors = advisor_version_anchors(engine_rev, host_db_hash, None);
     let input = battle_ai::perception::belief::BeliefSnapshotInput {
         state,
         side,
         decision_kind,
-        revision: 0,
+        revision,
         anchors: &anchors,
         visibility: &visibility,
         enemy_model: Some(enemy_model),
@@ -368,7 +416,9 @@ pub fn advisor_belief_host_config_json() -> String {
 ///   `PriorStore` 取当前快照；缺失即传 `None`（作业按 `domain_missing` /
 ///   `prior_missing_uniform_learnable` 显式回退/降级，L1-019 不静默伪造）。
 ///
-/// `engine_rev` 由边界层传入（wasm/FFI 各自的 `build_canary` / 版本串），仅作审计锚。
+/// `engine_rev` 由边界层传入（wasm/FFI 各自的构建身份）；`revision` = ADR-474 D1 同纪元
+/// 修订号（会话跟踪器观测值，写入 `AdvisorBeliefSetup.revision` → `belief_snapshot.
+/// identity.revision` 与公开决策种子派生）；`host_db_hash` 语义见 [`advisor_version_anchors`]。
 pub fn advisor_belief_setup(
     state: &BattleState,
     side: usize,
@@ -376,6 +426,8 @@ pub fn advisor_belief_setup(
     visibility: battle_ai::perception::belief::ObservedVisibility,
     config: &battle_ai::perception::belief::AdvisorBeliefHostConfig,
     engine_rev: &str,
+    revision: u32,
+    host_db_hash: Option<&str>,
 ) -> Option<battle_ai::AdvisorBeliefSetup> {
     if !config.enabled {
         return None;
@@ -387,40 +439,102 @@ pub fn advisor_belief_setup(
         None
     };
     let prior = prior_snapshot.as_ref().map(|s| s.bundle.clone());
-    let prior_version = prior.as_ref().map(|b| {
-        if b.generated_at.is_empty() {
-            b.schema_version.clone()
-        } else {
-            format!("{}:{}", b.schema_version, b.generated_at)
-        }
-    });
-    let anchors = battle_ai::perception::belief::VersionAnchors {
-        engine_rev: engine_rev.to_string(),
-        rules_hash: String::new(),
-        db_hash: domain.as_ref().map(|d| d.version.clone()).unwrap_or_default(),
-        prior_version,
-        calibration_version: None,
+    let prior_version = prior_snapshot
+        .as_ref()
+        .map(|s| prior_version_of_bundle(&s.bundle));
+    let anchors = advisor_version_anchors(engine_rev, host_db_hash, prior_version);
+    Some(build_advisor_belief_setup(
+        state,
+        side,
+        enemy_model,
+        visibility,
+        config,
+        revision,
+        anchors,
+        domain,
+        prior,
+    ))
+}
+
+/// Worker 快照路径：沿用主窗冻结的 `engine_rev` / `calibration_version` 与修订号；
+/// `db_hash` / `prior_version` 按 Worker **实际消费**的域/先验重算（若 Worker 实际
+/// 装载的域/先验与主窗快照冻结值不同，锚必须描述实际采样输入，不能沿用主窗旧值——
+/// 审计口径 = 实际消费）；`rules_hash` 取当前编译期指纹（同构建握手保证与主窗一致）。
+/// 配置仍取 Worker 当前宿主配置，`enabled=false` ⇒ None。
+pub fn advisor_belief_setup_with_anchors(
+    state: &BattleState,
+    side: usize,
+    enemy_model: &battle_ai::EnemyModel,
+    visibility: battle_ai::perception::belief::ObservedVisibility,
+    config: &battle_ai::perception::belief::AdvisorBeliefHostConfig,
+    revision: u32,
+    snapshot_anchors: battle_ai::perception::belief::VersionAnchors,
+) -> Option<battle_ai::AdvisorBeliefSetup> {
+    if !config.enabled {
+        return None;
+    }
+    let domain = battle_ai::perception::belief::BeliefDomainStore::global().snapshot();
+    let prior_snapshot = if config.use_prior {
+        battle_ai::perception::belief::PriorStore::global().snapshot()
+    } else {
+        None
     };
+    let prior = prior_snapshot.as_ref().map(|s| s.bundle.clone());
+    let prior_version = prior_snapshot
+        .as_ref()
+        .map(|s| prior_version_of_bundle(&s.bundle));
+    let mut anchors =
+        advisor_version_anchors(&snapshot_anchors.engine_rev, None, prior_version);
+    anchors.calibration_version = snapshot_anchors.calibration_version;
+    Some(build_advisor_belief_setup(
+        state,
+        side,
+        enemy_model,
+        visibility,
+        config,
+        revision,
+        anchors,
+        domain,
+        prior,
+    ))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_advisor_belief_setup(
+    state: &BattleState,
+    side: usize,
+    enemy_model: &battle_ai::EnemyModel,
+    visibility: battle_ai::perception::belief::ObservedVisibility,
+    config: &battle_ai::perception::belief::AdvisorBeliefHostConfig,
+    revision: u32,
+    anchors: battle_ai::perception::belief::VersionAnchors,
+    domain: Option<std::sync::Arc<battle_ai::perception::belief::BeliefWorldDomain>>,
+    prior: Option<std::sync::Arc<battle_ai::perception::belief::PriorBundle>>,
+) -> battle_ai::AdvisorBeliefSetup {
     let decision_kind = match battle_ai::forced_switch::pending_choice(state) {
         Some((s, _)) if s == side => battle_ai::perception::belief::DecisionKind::ForcedSwitch,
         _ => battle_ai::perception::belief::DecisionKind::ActionSelection,
     };
-    Some(battle_ai::AdvisorBeliefSetup {
+    battle_ai::AdvisorBeliefSetup {
         world: config.world_config(),
         domain,
         prior,
         visibility,
         anchors,
         decision_kind,
-        revision: 0,
+        revision,
         enemy_model: Some(enemy_model.clone()),
         team_belief: None,
-    })
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 锚单测串行锁：`BeliefDomainStore` / `PriorStore` 是进程级全局单例，
+    /// 两个锚用例会装/清域，并行跑会互踩（cargo test 默认并行）。
+    static ADVISOR_ANCHOR_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     fn state_with_my_source(source: &str) -> BattleState {
         let json = format!(
@@ -516,5 +630,190 @@ mod tests {
         let s = v["situation_summary"].as_str().unwrap_or_default();
         assert!(s.contains("状态不完整"), "实际文案：{s}");
         assert!(!s.contains("技能面"), "不得把状态缺失写成技能面未校准");
+    }
+
+    fn domain_json(version: &str) -> String {
+        serde_json::json!({
+            "schema": "belief_domain/v1",
+            "version": version,
+            "forms": [{
+                "form_uid": "uid-anchor-test",
+                "species": "锚测试",
+                "base_stats": [60, 60, 60, 60, 60, 60],
+                "types": ["normal"],
+                "trait_name": null,
+                "learnable_skills": ["撞击"]
+            }],
+            "skills": [{
+                "id": "撞击", "name": "撞击", "power": 40, "type": "normal",
+                "category": "physical", "priority": 0, "energy_cost": 1,
+                "max_hits": null, "has_additional_effects": false, "transmission": 0,
+                "has_burst": false, "counter_type": "none", "is_combo": false,
+                "is_interrupt": false, "is_charge_skill": false, "is_swift": false,
+                "is_common": false, "qiao_bian_scope": null, "self_cooldown": 0
+            }]
+        })
+        .to_string()
+    }
+
+    /// DBT-AI-003 ② / DBT-AI-004 ④：审计锚单点——rules_hash 恒非空且等于引擎编译期
+    /// 规则指纹；db_hash 宿主种子库锚优先、已安装域版本回退（过滤 unknown）、都无则空。
+    #[test]
+    fn advisor_version_anchors_prefers_host_db_hash_and_populates_rules_hash() {
+        let _serial = ADVISOR_ANCHOR_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let expected_rules = battle_core::rules_hash::rules_hash();
+        assert_eq!(expected_rules.len(), 16);
+        assert!(expected_rules.chars().all(|c| c.is_ascii_hexdigit()));
+
+        let store = battle_ai::perception::belief::BeliefDomainStore::global();
+        store.clear();
+        // 无宿主锚、无域：db_hash 显式留空（不伪造）。
+        let none = advisor_version_anchors("loy-test", None, None);
+        assert_eq!(none.engine_rev, "loy-test");
+        assert_eq!(none.rules_hash, expected_rules);
+        assert!(none.db_hash.is_empty());
+
+        // 已安装域：回退到域版本（Web 端 web-catalog:<…> / FFI domain.version）。
+        store
+            .install_json(&domain_json("web-catalog:anchor-test"))
+            .expect("域安装成功");
+        let from_domain = advisor_version_anchors("loy-test", None, Some("prior@v1".into()));
+        assert_eq!(from_domain.db_hash, "web-catalog:anchor-test");
+        assert_eq!(from_domain.prior_version.as_deref(), Some("prior@v1"));
+
+        // 宿主种子库锚优先于域版本（FFI 种子库文件内容哈希）。
+        let from_host = advisor_version_anchors(
+            "loy-ffi",
+            Some("0123456789abcdef"),
+            None,
+        );
+        assert_eq!(from_host.db_hash, "0123456789abcdef");
+        assert_eq!(from_host.rules_hash, expected_rules);
+
+        // 空串 / 空白宿主锚不覆盖域版本。
+        let blank_host = advisor_version_anchors("loy-test", Some("   "), None);
+        assert_eq!(blank_host.db_hash, "web-catalog:anchor-test");
+
+        // 域的未知占位（"unknown"）不得冒充真实数据锚。
+        store
+            .install_json(&domain_json(""))
+            .expect("空版本域安装成功");
+        let unknown_domain = advisor_version_anchors("loy-test", None, None);
+        assert!(unknown_domain.db_hash.is_empty(), "unknown 域版本不得写成 db_hash");
+        store.clear();
+    }
+
+    /// DBT-AI-003 ② / DBT-AI-004 ④：revision 与版本锚必须写入 `AdvisorBeliefSetup` 与
+    /// LLM 上下文信念快照的 `identity`；锚齐全时快照不得出现 `anchors:*_missing` 降级。
+    #[test]
+    fn context_snapshot_and_setup_carry_revision_and_anchors() {
+        let _serial = ADVISOR_ANCHOR_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let state = state_with_my_source("carried");
+        let enemy_model = battle_ai::EnemyModel::new();
+        let empty = std::collections::BTreeMap::new();
+        let policy = battle_ai::perception::belief::BeliefVisibilityPolicy::ProtocolRoster;
+        let snap = advisor_context_belief_snapshot(
+            &state,
+            0,
+            &enemy_model,
+            &empty,
+            policy,
+            "loy-test-engine",
+            3,
+            Some("seedhash01234567"),
+        );
+        assert_eq!(snap.identity.revision, 3, "revision 写入 identity");
+        assert_eq!(snap.identity.engine_rev, "loy-test-engine");
+        assert_eq!(
+            snap.identity.rules_hash,
+            battle_core::rules_hash::rules_hash(),
+            "rules_hash 写入 identity（非空）"
+        );
+        assert_eq!(snap.identity.db_hash, "seedhash01234567");
+        assert!(
+            snap.degradations.iter().all(|d| !d.starts_with("anchors:")),
+            "锚齐全不得出现 anchors 缺失降级: {:?}",
+            snap.degradations
+        );
+
+        let cfg = battle_ai::perception::belief::AdvisorBeliefHostConfig {
+            enabled: true,
+            k: 3,
+            ..Default::default()
+        };
+        let visibility =
+            belief_visibility_from_state(&state, 0, cfg.visibility_policy);
+        let setup = advisor_belief_setup(
+            &state,
+            0,
+            &enemy_model,
+            visibility.clone(),
+            &cfg,
+            "loy-test-engine",
+            2,
+            Some("seedhash01234567"),
+        )
+        .expect("启用配置应产出 setup");
+        assert_eq!(setup.revision, 2);
+        assert_eq!(setup.anchors.engine_rev, "loy-test-engine");
+        assert_eq!(
+            setup.anchors.rules_hash,
+            battle_core::rules_hash::rules_hash()
+        );
+        assert_eq!(setup.anchors.db_hash, "seedhash01234567");
+
+        // Worker 快照路径：沿用主窗 engine_rev/revision；db_hash/prior_version 按 Worker
+        // 实际装载的域/先验重算（冻结锚与真实消费不一致时以实际消费为准，不沿用旧值）。
+        let store = battle_ai::perception::belief::BeliefDomainStore::global();
+        store.clear();
+        store
+            .install_json(&domain_json("worker-domain-v2"))
+            .expect("Worker 域安装成功");
+        let frozen_anchors = battle_ai::perception::belief::VersionAnchors {
+            engine_rev: "main-window-canary".into(),
+            rules_hash: "fedcba9876543210".into(),
+            db_hash: "frozen-db-hash".into(),
+            prior_version: Some("frozen-prior".into()),
+            calibration_version: None,
+        };
+        let from_snap = advisor_belief_setup_with_anchors(
+            &state,
+            0,
+            &enemy_model,
+            visibility,
+            &cfg,
+            4,
+            frozen_anchors.clone(),
+        )
+        .expect("启用配置应产出 setup");
+        assert_eq!(from_snap.revision, 4, "revision 沿用主窗冻结值");
+        assert_eq!(
+            from_snap.anchors.engine_rev, "main-window-canary",
+            "构建身份沿用主窗快照"
+        );
+        assert_eq!(
+            from_snap.anchors.rules_hash,
+            battle_core::rules_hash::rules_hash(),
+            "rules_hash 取当前编译期指纹"
+        );
+        assert_eq!(
+            from_snap.anchors.db_hash, "worker-domain-v2",
+            "db_hash 描述 Worker 实际消费的域（不沿用主窗冻结旧值）"
+        );
+        assert_eq!(
+            from_snap.anchors.prior_version,
+            advisor_prior_version(),
+            "prior_version 描述 Worker 实际消费的先验包（不沿用主窗冻结旧值）"
+        );
+        assert_ne!(
+            from_snap.anchors.prior_version.as_deref(),
+            Some("frozen-prior"),
+            "主窗冻结 prior_version 与实际消费不一致时不得沿用冻结值"
+        );
+        store.clear();
     }
 }

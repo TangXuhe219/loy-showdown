@@ -105,6 +105,17 @@ test('belief domain payload: leader filtered / primary first / learnable names /
   const s1 = payload.skills.find((s) => s.name === '护盾') as Record<string, unknown>;
   assert.equal(s1.counter_type, 'counter_status');
   assert.equal(s1.energy_cost, 2);
+  // 版本锚（ADR-487 / DBT-AI-003 ②）：<forms>f:<skills>s:<内容 FNV-1a64 16 位十六进制>。
+  assert.match(payload.version, /^web-catalog:2f:2s:[0-9a-f]{16}$/);
+  const payloadAgain = buildBeliefDomainPayload(families as never, skills as never);
+  assert.equal(payloadAgain?.version, payload.version, '同内容必须同版本锚（确定性）');
+  const mutatedFamilies = JSON.parse(JSON.stringify(families)) as Array<{
+    forms: Array<{ baseStats: Record<string, number> }>;
+  }>;
+  mutatedFamilies[0].forms[0].baseStats.hp += 1;
+  const mutated = buildBeliefDomainPayload(mutatedFamilies as never, skills as never);
+  assert.ok(mutated, '改动内容后仍可构建');
+  assert.notEqual(mutated.version, payload.version, '形态内容（种族值）变化必须改变版本锚');
 });
 
 test('belief domain payload: empty catalog returns null', () => {

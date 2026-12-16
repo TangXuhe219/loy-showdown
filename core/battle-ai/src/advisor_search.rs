@@ -183,6 +183,14 @@ pub struct AdvisorBeliefProgress {
     pub policy_observed_turns: usize,
     /// 公开观测派生的决策点种子（十六进制 16 位，审计/对账用；不含隐藏真值）。
     pub public_decision_seed: String,
+    /// ADR-474 D1 同纪元修订号（由 `AdvisorBeliefSetup.revision` 透传到建议/进度输出；
+    /// 与 `belief_snapshot.identity.revision` 同值）。
+    #[serde(default)]
+    pub decision_revision: u32,
+    /// ADR-487 审计版本锚（与 `belief_snapshot.identity` / `AdvisorBeliefSetup.anchors`
+    /// 同源；rules_hash / db_hash / engine_rev / prior_version）。
+    #[serde(default)]
+    pub anchors: VersionAnchors,
     /// 我方根层动作的世界间加权 Q 方差（action_id → variance；单世界为空）。
     #[serde(default)]
     pub my_action_q_variance: BTreeMap<String, f64>,
@@ -422,6 +430,8 @@ impl AdvisorSearchJob {
                 unknown_dimensions: snapshot.uncertainty.unknown_dimensions.clone(),
                 policy_observed_turns: snapshot.policy.observed_turns,
                 public_decision_seed: format!("{decision_seed:016x}"),
+                decision_revision: setup.revision,
+                anchors: setup.anchors.clone(),
                 my_action_q_variance: BTreeMap::new(),
             };
             return Self {
@@ -455,6 +465,8 @@ impl AdvisorSearchJob {
                 unknown_dimensions: snapshot.uncertainty.unknown_dimensions.clone(),
                 policy_observed_turns: snapshot.policy.observed_turns,
                 public_decision_seed: format!("{decision_seed:016x}"),
+                decision_revision: setup.revision,
+                anchors: setup.anchors.clone(),
                 my_action_q_variance: BTreeMap::new(),
             };
             return Self {
@@ -511,6 +523,8 @@ impl AdvisorSearchJob {
             unknown_dimensions: snapshot.uncertainty.unknown_dimensions.clone(),
             policy_observed_turns: snapshot.policy.observed_turns,
             public_decision_seed: format!("{decision_seed:016x}"),
+            decision_revision: setup.revision,
+            anchors: setup.anchors.clone(),
             my_action_q_variance: BTreeMap::new(),
         };
         // 内存安全阀不是预算：默认 1500/树是按「两棵树合计 ≈ 285MB」标定的单世界口径；
@@ -1501,6 +1515,58 @@ mod tests {
             seed,
             Some(setup),
         )
+    }
+
+    /// ADR-487 / DBT-AI-003 ② / DBT-AI-004 ④：`AdvisorBeliefSetup.revision` 与
+    /// `anchors` 必须进入 `belief_snapshot.identity`、公开决策种子与进度输出（建议 /
+    /// 作业进度 JSON 透出）；revision 变化 ⇒ 种子与快照哈希变化；同输入确定性不变。
+    #[test]
+    fn belief_progress_exposes_revision_and_anchors_and_seed_tracks_revision() {
+        let (state, domain) = belief_fixture();
+        let vis = protocol_visibility(&state);
+        let anchors = VersionAnchors {
+            engine_rev: "loy-test".into(),
+            rules_hash: "0123456789abcdef".into(),
+            db_hash: "domain-test-v1".into(),
+            prior_version: Some("prior_bundle/v1:gen".into()),
+            calibration_version: None,
+        };
+        let setup = |revision: u32| {
+            let mut s = belief_setup(Some(domain.clone()), 3, vis.clone());
+            s.anchors = anchors.clone();
+            s.revision = revision;
+            s
+        };
+        let job0 = open_belief_job(&state, 460, setup(0));
+        let job2 = open_belief_job(&state, 460, setup(2));
+        let job2b = open_belief_job(&state, 460, setup(2));
+        let p0 = job0.belief_progress().expect("K=3 有信念进度").clone();
+        let p2 = job2.belief_progress().expect("K=3 有信念进度").clone();
+        let p2b = job2b.belief_progress().expect("K=3 有信念进度").clone();
+        assert_eq!(p0.decision_revision, 0);
+        assert_eq!(p2.decision_revision, 2);
+        assert_eq!(p0.anchors, anchors);
+        assert_eq!(p2.anchors, anchors);
+        assert_eq!(p0.snapshot_hash.len(), 16);
+        assert_ne!(
+            p0.snapshot_hash, p2.snapshot_hash,
+            "revision 变化必须改变 belief snapshot 哈希（identity.revision 入哈希）"
+        );
+        assert_ne!(
+            p0.public_decision_seed, p2.public_decision_seed,
+            "revision 必须参与公开决策种子派生（修订点重采样）"
+        );
+        assert_eq!(p2.snapshot_hash, p2b.snapshot_hash, "同 input 确定性不变");
+
+        let v = serde_json::to_value(job2.progress_out()).expect("进度可序列化");
+        assert_eq!(v["belief"]["decision_revision"], 2);
+        assert_eq!(v["belief"]["anchors"]["rules_hash"], "0123456789abcdef");
+        assert_eq!(v["belief"]["anchors"]["db_hash"], "domain-test-v1");
+        assert_eq!(v["belief"]["anchors"]["engine_rev"], "loy-test");
+        assert_eq!(
+            v["belief"]["anchors"]["prior_version"],
+            "prior_bundle/v1:gen"
+        );
     }
 
     #[test]
