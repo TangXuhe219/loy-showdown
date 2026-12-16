@@ -88,7 +88,7 @@ impl LiveDecoder {
                 .or_insert_with(|| FlowState::new(flow_key));
             state.reassembler.add(&segment);
             // 在线缺口超时重同步（与 Windows pipeline / FFI FfiFlowCollector 同口径，常量单点）：
-            // 抓包/通道丢帧造成永久缺口时 pending 永滞留 ⇒ 超时另起 run 续扫，否则本流解码永久停住。
+            // 采集/通道丢帧造成永久缺口时 pending 永滞留 ⇒ 超时另起 run 续扫，否则本流解码永久停住。
             let resync_now_ts = state.reassembler.last_ts_usec;
             let _ = state
                 .reassembler
