@@ -39,6 +39,12 @@ pub const DLT_EN10MB: i32 = 1;
 /// 裸 IP（无链路层头）——`VpnService + TUN` 的出口形态。
 pub const DLT_RAW: i32 = 101;
 
+/// 在线流重组缺口超时重同步默认阈值（微秒）：正常 TCP 乱序重传窗口通常 <200ms；
+/// 最早的 pending 段滞留 ≥ 该阈值仍未被前序补齐 ⇒ 判为抓包/通道丢包造成的永久缺口
+/// （继续等待永远不会成功），按 `finalize` 同口径另起 run 续扫。Windows pipeline 与
+/// FFI `FfiFlowCollector` 两类在线消费方共用本常量（L1-016 单点，禁止各写一份）。
+pub const ONLINE_GAP_RESYNC_WAIT_USEC: u64 = 500_000;
+
 // ---- 以太网类型 ----
 /// IPv4 ethertype。
 pub const ETHERTYPE_IPV4: u16 = 0x0800;
@@ -987,43 +993,69 @@ impl FlowReassembler {
         }
     }
 
+    /// 在线缺口重同步：把滞留 `pending` 按 [`finalize`] 同口径判为缺口并另起 run。
+    ///
+    /// 实时管线在**抓包丢包造成永久缺口**时调用（缺失段永不到达，`pending` 会无限滞留，
+    /// 在线 `snapshot()` 又恒不含 pending ⇒ 解码永久停住）；不消费 `self`，返回本次新登记
+    /// 的缺口数（0 = 无 pending 或仍能补齐）。调用方须先按到达时刻确认超时（见
+    /// [`Self::resync_stale_gaps`]），否则会把正常跨批乱序误判为缺口。
+    pub fn flush_pending_gaps(&mut self) -> usize {
+        let Some(&anchor) = self.run_starts.first() else {
+            self.pending.clear();
+            return 0;
+        };
+        let gaps_before = self.gaps.len();
+        let mut seqs: Vec<u32> = self.pending.keys().copied().collect();
+        seqs.sort_by_key(|s| seq_delta(*s, anchor));
+        for seq in seqs {
+            let (payload, ts_usec) = match self.pending.remove(&seq) {
+                Some(entry) => entry,
+                None => continue,
+            };
+            let next = match self.next_seq {
+                // 理论不可达（已有 run 则必有 next_seq）
+                None => {
+                    self.start_run(seq, &payload, ts_usec);
+                    continue;
+                }
+                Some(next) => next,
+            };
+            let delta = seq_delta(seq, next);
+            if delta == 0 {
+                self.append(&payload, ts_usec);
+                continue;
+            }
+            if delta < 0 {
+                let overlap = (-delta) as usize;
+                if overlap >= payload.len() {
+                    self.retransmitted_bytes += payload.len() as u64;
+                    continue;
+                }
+                self.retransmitted_bytes += overlap as u64;
+                self.append(&payload[overlap..], ts_usec);
+                continue;
+            }
+            self.gaps.push((next, delta as usize));
+            self.start_run(seq, &payload, ts_usec);
+        }
+        self.gaps.len() - gaps_before
+    }
+
+    /// 在线缺口**超时**重同步：仅当最早的 pending 段到达时刻距 `now_ts_usec` 已达
+    /// `max_wait_usec` 时才执行 [`Self::flush_pending_gaps`]。正常 TCP 乱序重传通常毫秒级
+    /// 补齐；超时仍未补齐 = 抓包丢包造成的永久缺口，继续等待永远不会成功。
+    /// 返回本次新登记缺口数（0 = 无 pending 或未超时）。
+    pub fn resync_stale_gaps(&mut self, now_ts_usec: u64, max_wait_usec: u64) -> usize {
+        let oldest = self.pending.values().map(|(_, ts)| *ts).min();
+        match oldest {
+            Some(ts) if now_ts_usec.saturating_sub(ts) >= max_wait_usec => self.flush_pending_gaps(),
+            _ => 0,
+        }
+    }
+
     /// 收尾：仍留在 pending 的段说明其前序字节没抓到，据实登记缺口后另起 run。
     pub fn finalize(mut self) -> ReassembledFlow {
-        if let Some(&anchor) = self.run_starts.first() {
-            let mut seqs: Vec<u32> = self.pending.keys().copied().collect();
-            seqs.sort_by_key(|s| seq_delta(*s, anchor));
-            for seq in seqs {
-                let (payload, ts_usec) = match self.pending.remove(&seq) {
-                    Some(entry) => entry,
-                    None => continue,
-                };
-                let next = match self.next_seq {
-                    // 理论不可达（已有 run 则必有 next_seq）
-                    None => {
-                        self.start_run(seq, &payload, ts_usec);
-                        continue;
-                    }
-                    Some(next) => next,
-                };
-                let delta = seq_delta(seq, next);
-                if delta == 0 {
-                    self.append(&payload, ts_usec);
-                    continue;
-                }
-                if delta < 0 {
-                    let overlap = (-delta) as usize;
-                    if overlap >= payload.len() {
-                        self.retransmitted_bytes += payload.len() as u64;
-                        continue;
-                    }
-                    self.retransmitted_bytes += overlap as u64;
-                    self.append(&payload[overlap..], ts_usec);
-                    continue;
-                }
-                self.gaps.push((next, delta as usize));
-                self.start_run(seq, &payload, ts_usec);
-            }
-        }
+        self.flush_pending_gaps();
         self.pending.clear();
 
         let runs: Vec<FlowRun> = std::mem::take(&mut self.run_starts)
@@ -1084,13 +1116,15 @@ impl SnapshotRun<'_> {
 /// `pending` 判缺口后另起 run；`snapshot` 不消费、不动状态，残留 pending **保持 pending**——
 /// 因此带残留 pending 时两者不等价，且 `runs` 恒不含 pending 字节（**绝不跨缺口拼接**）；
 /// 全部段已按序落 run 时两者逐条一致。在线取流（B2-2）按此增量消费，禁再走
-/// `clone().finalize()` 绕行（那会把 pending 伪造成缺口）。
+/// `clone().finalize()` 绕行（那会把 pending 伪造成缺口）；丢包导致的永久缺口须由管线先
+/// 调用 [`FlowReassembler::resync_stale_gaps`] 显式另起 run（会登记 `gaps`），否则 pending
+/// 会无限滞留、在线解码停在缺口处。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Snapshot<'a> {
     /// 已连续成 run 的段序列（run 之间必有缺口；pending 字节不在其中）。
     pub runs: Vec<SnapshotRun<'a>>,
-    /// 已登记缺口（仅 `finalize` 会登记；在线视图在无 `finalize` 时恒为空，
-    /// 保留字段以与 `finalize` 产物同形对账）。
+    /// 已登记缺口（`finalize`，或在线 `flush_pending_gaps` / `resync_stale_gaps` 显式重同步时
+    /// 登记；保留字段以与 `finalize` 产物同形对账）。
     pub gaps: &'a [(u32, usize)],
     /// 仍滞留 pending 的段数（乱序等待前序补齐；诊断用）。
     pub pending_count: usize,
@@ -1597,6 +1631,74 @@ mod tests {
         // 已落 run 部分两出口一致（前缀稳定）
         assert_eq!(snapshot.runs[0].data, flow.runs[0].data.as_slice());
         assert_eq!(snapshot.runs[0].chunks, flow.runs[0].chunks.as_slice());
+    }
+
+    #[test]
+    fn snapshot_resync_stale_gap_restarts_run_and_records_gap() {
+        // 抓包丢包缺口永远补不齐：pending 超时后另起 run（与 finalize 同口径），
+        // 后续段落到新 run，在线解码可继续（BE21 scan_run 自行 resync magic）。
+        let mut r = FlowReassembler::new(seg(200, b"aaaa", 1_000_000).key());
+        r.add(&seg(200, b"aaaa", 1_000_000));
+        r.add(&seg(210, b"cccc", 1_000_000)); // 缺 204..210 → pending（ts=1.0s）
+        assert_eq!(r.snapshot().pending_count, 1);
+        assert_eq!(r.snapshot().runs.len(), 1);
+        // 未到超时阈值：保持 pending，不另起 run
+        assert_eq!(r.resync_stale_gaps(1_200_000, 500_000), 0);
+        assert_eq!(r.snapshot().pending_count, 1);
+        assert_eq!(r.snapshot().runs.len(), 1);
+        assert!(r.snapshot().gaps.is_empty());
+        // 到达超时阈值（1.5s-1.0s=500ms）：判缺口 (204,6) 并另起 run 210
+        assert_eq!(r.resync_stale_gaps(1_500_000, 500_000), 1);
+        let snap = r.snapshot();
+        assert_eq!(snap.pending_count, 0);
+        assert_eq!(snap.runs.len(), 2);
+        assert_eq!(snap.runs[0].data, b"aaaa");
+        assert_eq!(snap.runs[1].start_seq, 210);
+        assert_eq!(snap.runs[1].data, b"cccc");
+        assert_eq!(snap.gaps, [(204, 6)]);
+        // 后续段续到新 run（不再受旧缺口影响）
+        r.add(&seg(214, b"dd", 1_600_000));
+        let snap2 = r.snapshot();
+        assert_eq!(snap2.runs.len(), 2);
+        assert_eq!(snap2.runs[1].data, b"ccccdd");
+        assert_eq!(snap2.runs[1].start_seq, 210);
+        assert_eq!(snap2.gaps, [(204, 6)]);
+    }
+
+    #[test]
+    fn resync_ignores_filled_out_of_order_gap() {
+        // 正常跨批乱序（缺口被补齐）：pending 已 flush，超时重同步不得伪造缺口
+        let mut r = FlowReassembler::new(seg(100, b"aaaa", 1_000_000).key());
+        r.add(&seg(100, b"aaaa", 1_000_000));
+        r.add(&seg(106, b"ccc", 1_000_000)); // 乱序 → pending
+        r.add(&seg(104, b"bb", 1_100_000)); // 补齐 + flush pending
+        assert_eq!(r.resync_stale_gaps(2_000_000, 500_000), 0);
+        let snap = r.snapshot();
+        assert_eq!(snap.pending_count, 0);
+        assert_eq!(snap.runs.len(), 1);
+        assert_eq!(snap.runs[0].data, b"aaaabbccc");
+        assert!(snap.gaps.is_empty());
+    }
+
+    #[test]
+    fn online_resync_matches_finalize_on_permanent_gap() {
+        // 永久缺口：在线 resync 后 snapshot 与离线 finalize 逐条一致（同一条重组逻辑）
+        let segments = vec![
+            seg(200, b"aaaa", 5),
+            seg(210, b"cccc", 7),
+            seg(214, b"dd", 9),
+            seg(222, b"ee", 11),
+        ];
+        let mut online = FlowReassembler::new(segments[0].key());
+        feed_all(&mut online, &segments);
+        let mut offline = FlowReassembler::new(segments[0].key());
+        feed_all(&mut offline, &segments);
+        assert_eq!(online.resync_stale_gaps(1_000_000, 500_000), 2);
+        let snapshot = online.snapshot();
+        let flow = offline.finalize();
+        assert_eq!(snapshot.gaps, flow.gaps.as_slice());
+        assert_eq!(snapshot.runs.len(), flow.runs.len());
+        assert_runs_identical(&snapshot, &flow);
     }
 
     #[test]
