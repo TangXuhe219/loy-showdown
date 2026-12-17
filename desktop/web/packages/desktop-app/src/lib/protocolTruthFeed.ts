@@ -2317,9 +2317,9 @@ const hpByNameAll = new Map<string, { hp: number; hpMax: number }>();
  */
 let hpEnergyAheadOfStep = false;
 /**
- * ADR-498 D2：上一次快照 hp 值（键同 hpByNameAll）——判断快照 hp 是否变化用。
- * 与 hpByNameAll 比较而非快照自身：避免 132c roster 每拍重建覆写 hpByNameAll 造成
- * 「每拍都像变更」的误开窗（窗口会永久关闭不了 → 校准通道静默失效）。
+ * ADR-498 D2：上一次快照 hp 值（键同 hpByNameAll）——按「快照自身上次值」判变化（首见不入窗）。
+ * 不与 hpByNameAll 比较：132c roster 每拍重建无条件覆写 hpByNameAll，会让每拍都像变更
+ * 而误开窗/窗口永不关闭。
  */
 const lastSnapshotHpByKey = new Map<string, { hp: number; hpMax: number }>();
 /** ADR-498 D2：引擎 step 已消费本回合真值（清窗）——poller 在 step 与真值对齐后调用。 */

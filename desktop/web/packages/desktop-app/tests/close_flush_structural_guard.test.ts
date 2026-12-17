@@ -149,8 +149,14 @@ test('收束驱动：pre-step/tail 两处 structural 让路 + 其余 4 处 force
     ((body.match(/noteEngineRoundStepped\(\);/g) ?? []).length) >= 2,
     '收束驱动必须在幂等校准前与尾部让路后清「回合内真值领先」窗口',
   );
-  assert.match(body, /if \(hpEnergyAlignedWithTruth\(\)\)/, '清窗必须以 hp/energy 对齐为前提');
+  assert.match(body, /settleRoundTruthWindow\(/, '收束尾部必须走「对齐门控 + 兜底释放」窗口收口');
   assert.match(poller, /function hpEnergyAlignedWithTruth\(\): boolean \{/, '对齐判定函数必须在位');
+  assert.match(poller, /function settleRoundTruthWindow\(label: string\): void \{/);
+  assert.match(poller, /isEngineHpEnergyAligned\(/, '对齐判定本体必须调用纯叶子模块（单测覆盖）');
+  assert.match(poller, /from '\.\/engineTruthAlignment'/, '对齐判定叶子模块 import 必须在位');
+  // 未对齐连续保留达阈值兜底清窗（防校准通道永久锁死——复核 high）。
+  assert.match(poller, /const ENGINE_WINDOW_RETAIN_RELEASE = 2;/);
+  assert.match(poller, /noteEngineRoundStepped\(\);\s*\n\s*engineWindowRetainCloses = 0;/);
   // step 失败留痕 + 连续失败阈值清窗（防窗口常开 hp/energy 永久停灌）。
   assert.match(body, /ENGINE_ROUND_STEP_FAIL_CLEAR/, 'step 失败阈值兜底清窗必须保留');
   // death_round 感知恢复与 F-136 说明必须在位（谁改回全量须先说明原因）。
@@ -164,8 +170,8 @@ test('收束驱动：pre-step/tail 两处 structural 让路 + 其余 4 处 force
   );
   assert.equal(
     (poller.match(/flushEngineTruthNow\(true, true\);/g) ?? []).length,
-    2,
-    'structural(true,true) 两处：收束尾部 + 幂等分支未对齐让路',
+    1,
+    'structural(true,true) 一处：收束尾部让路',
   );
   assert.equal(
     (poller.match(/flushEngineTruthNow\(false, true\);/g) ?? []).length,

@@ -67,7 +67,9 @@ test('ADR-498 D2：回合内 hp 真值不提前写引擎（step 不双扣，无 
       }
       closeStepCount += 1;
       mods.feed.flushEngineTruthNow(true, true);
-      mods.feed.noteEngineRoundStepped();
+      // 对齐门控（对应真实 poller 的 settleRoundTruthWindow）：仅当引擎与协议 hp 对齐才清窗。
+      const truthHp = mods.feed.getEngineAlignmentTruth().hp['my|花衣蝶']?.hp;
+      if (truthHp === engine.hp) mods.feed.noteEngineRoundStepped();
     });
 
     for (let i = 0; i < ticks.length; i += 1) {
