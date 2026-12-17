@@ -1,0 +1,111 @@
+<!doctype html>
+<!--
+  对局分享卡本地实拍预览（开发工具页，不进构建：vite dev 打开 /dev/battle-share-preview.html）。
+  用 fixture 复刻 2026-12-17 实机那局（失败/24回合/pvp_human + AI 亮点），
+  并排渲染三个状态：①失败+AI亮点 ②胜利+二维码 ③失败+确定性回退（无 review）。
+  渲染完成后 window.__SHARE_READY = true，供浏览器自动化等待。
+-->
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>对局分享卡预览</title>
+    <style>
+      body { margin: 0; background: #2E2A26; display: flex; flex-wrap: wrap; gap: 24px; padding: 24px; }
+      .wrap { display: flex; flex-direction: column; gap: 8px; }
+      .wrap span { color: #ccc; font: 13px sans-serif; }
+      canvas { width: 390px; height: 540px; border-radius: 12px; box-shadow: 0 6px 24px rgba(0,0,0,0.4); }
+    </style>
+  </head>
+  <body>
+    <script type="module">
+      import { renderBattleShareCanvas } from '/src/components/share/battleShareCanvas.ts';
+      import { buildBattleDigest } from '/src/core/battleDigest.ts';
+
+      const snap = (names) => JSON.stringify({ pets: names.map((name) => ({ name })) });
+      const MY = ['花衣蝶', '铠甲虫', '恶魔红钻', '陨星虫', '飞飞钥', '椰浆布丁'];
+      const OPP = ['火焰猿', '爆焰喷喷', '燃薪虫', '烈火守护', '尖嘴狐仙', '霹雳迪迪'];
+
+      function makeBattle(result) {
+        return {
+          id: 'gb_preview',
+          playerName: '',
+          opponentName: '',
+          result,
+          totalTurns: 24,
+          endReason: 'all_pets_fainted',
+          endedAt: Date.UTC(2026, 11, 17, 12, 0, 0),
+          turns: [],
+          myTeamSnapshot: snap(MY),
+          opponentTeamSnapshot: snap(OPP),
+          matchType: 'pvp_human',
+        };
+      }
+      const frames = [];
+
+      // digest 结构走真实构建路径， fixture 事实字段（统计/出场/阵亡）按截图数据覆写
+      function makeDigest(result) {
+        const digest = buildBattleDigest(makeBattle(result), frames, { platform: 'web' });
+        const faint = (name, turn) => ({ name, faint_turn: turn, appeared: true, observed: true, first_seen_turn: 1, last_seen_turn: turn });
+        const played = (name) => ({ name, faint_turn: null, appeared: true, observed: true, first_seen_turn: 1, last_seen_turn: 24 });
+        const bench = (name) => ({ name, faint_turn: null, appeared: false, observed: true, first_seen_turn: null, last_seen_turn: null });
+        digest.teams.my = [
+          faint('花衣蝶', 19),
+          faint('铠甲虫', 22),
+          played('恶魔红钻'),
+          faint('陨星虫', 24),
+          faint('飞飞钥', 19),
+          played('椰浆布丁'),
+        ];
+        digest.teams.opp = [
+          faint('火焰猿', 21),
+          faint('爆焰喷喷', 15),
+          played('燃薪虫'),
+          bench('烈火守护'),
+          bench('尖嘴狐仙'),
+          faint('霹雳迪迪', 9),
+        ];
+        digest.appearance_order = {
+          my: ['椰浆布丁', '恶魔红钻', '铠甲虫', '飞飞钥', '陨星虫'],
+          opp: ['霹雳迪迪', '燃薪虫', '爆焰喷喷', '火焰猿'],
+          basis: 'protocol_truth',
+        };
+        digest.stats = {
+          damage_dealt: { my: 793, opp: 6468 },
+          kos: { my: 1, opp: 4 },
+          turns_on_field: {},
+        };
+        digest.total_turns = 24;
+        return digest;
+      }
+
+      const review = {
+        schema: 'battle_review/v1',
+        share: {
+          headline: '换人链系拖垮，山火三连秒',
+          bullets: [
+            { text: 'R19 燃薪虫山火秒杀飞飞钥1732、花衣蝶3265', evidence: [{ turn: 19 }] },
+            { text: 'R15 R15椰浆布丁水炮击杀爆焰喷喷', evidence: [{ turn: 15 }] },
+            { text: '对面燃薪虫站场三轮没有换人打断，伤害滚雪球', evidence: [{ turn: 18 }] },
+          ],
+          mvp_name: null,
+        },
+      };
+
+      async function show(label, input) {
+        const canvas = await renderBattleShareCanvas(input);
+        const wrap = document.createElement('div');
+        wrap.className = 'wrap';
+        const cap = document.createElement('span');
+        cap.textContent = label;
+        wrap.appendChild(cap);
+        wrap.appendChild(canvas);
+        document.body.appendChild(wrap);
+      }
+
+      await show('① 失败 + AI 亮点（复刻 2026-12-17 实机局）', { digest: makeDigest('loss'), review });
+      await show('② 胜利 + 二维码', { digest: makeDigest('win'), review, qrUrl: 'https://www.loyshowdown.com/s/battle/demo_token' });
+      await show('③ 失败 + 确定性回退（无 review）', { digest: makeDigest('loss'), review: null });
+      window.__SHARE_READY = true;
+    </script>
+  </body>
+</html>
