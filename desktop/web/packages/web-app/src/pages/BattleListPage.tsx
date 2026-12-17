@@ -29,7 +29,7 @@ import {
   useResponsive,
 } from '@loyshowdown/shared-ui';
 import { loadBattleRecords, type BattleRecord } from '../data/battleRecordStore';
-import { getReplay, type ReplayRecord } from '../data/replayStore';
+import { getReplayForBattle, type ReplayRecord } from '../data/replayStore';
 import { listMyPvpRecords, listMyGameAccounts, type CloudGameAccount } from '../api/pvpHistory';
 import { listMyClientBattleRecords } from '../api/battleRecords';
 import { getAccessToken, useAuthStore } from '../stores/authStore';
@@ -314,7 +314,7 @@ export default function BattleListPage() {
     }
     void Promise.all(
       missing.map(async (record) => {
-        const replay = await getReplay(record.id);
+        const replay = await getReplayForBattle(record.id);
         if (!replay || replay.frames.length === 0) return null;
         return [record.id, {
           my: namesFromReplayFrames(replay, 'my'),

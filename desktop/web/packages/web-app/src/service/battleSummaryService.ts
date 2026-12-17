@@ -29,7 +29,7 @@ import {
   type ReviewGenerator,
 } from '../core/battleReview';
 import { getBattleRecord } from '../data/battleRecordStore';
-import { getReplay } from '../data/replayStore';
+import { getReplayForBattle } from '../data/replayStore';
 import { saveBattleSummary } from '../data/battleSummaryStore';
 import { selectActiveProfile, useAiAssistantStore } from '../stores/aiAssistantStore';
 import { getHostInfo } from '../host/hostBridge';
@@ -389,7 +389,7 @@ export async function generateBattleSummaryForRecord(
 ): Promise<GenerateBattleSummaryResult> {
   const battle = getBattleRecord(battleId);
   if (!battle) throw new BattleSummaryError('no_data', '未找到对局记录');
-  const replay = await getReplay(battleId);
+  const replay = await getReplayForBattle(battleId);
   const frames = replay?.frames ?? [];
   if (!hasBattleSummaryData(battle, frames)) {
     throw new BattleSummaryError('no_data', '本局没有可复盘的回合记录');
