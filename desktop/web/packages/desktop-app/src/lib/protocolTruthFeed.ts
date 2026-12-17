@@ -2307,13 +2307,21 @@ export function postSkillPrior(petName: string, cluster: number, names: string[]
 /** 精灵名 → {hp, hpMax}（跨帧累积；血量真值）。 */
 const hpByNameAll = new Map<string, { hp: number; hpMax: number }>();
 /**
- * ADR-498 D2（2026-12-17）：「本回合 hp/energy 真值已领先引擎 step」窗口标志。
+ * ADR-498 D2（2026-12-17）：「本回合内协议 hp/energy 真值有更新」窗口标志（v2 语义见下）。
  *
- * 1324 同步块（伤害 hp_after / 施放 energy_after）在回合收束前就把本回合已结算的 hp/energy
- * 写进 hpByNameAll / energyBySide；若此时全量真值注入把它写进引擎，收束驱动 step 又按同回合
- * 动作结算一次 ⇒ 双扣（实机局2 花衣蝶 372→230→372）。窗口内注入自动降级 structural（hp/
- * hpMax/energy 让位，让 step 从引擎自己的上回合后状态起算）；收束驱动 step 完成后由
- * `noteEngineRoundStepped()` 清窗。
+ * 1324 同步块（伤害 hp_after / 施放 energy_after）等观测在回合收束前就写进 hpByNameAll /
+ * energyBySide；若此时全量真值注入把它写进引擎，收束驱动 step 又按同回合动作结算一次 ⇒
+ * 双扣（实机局2 花衣蝶 372→230→372）。窗口内（收束前/step 前）注入一律降级 structural
+ * （hp/hpMax/energy 让位，让 step 从引擎自己的上回合后状态起算）。
+ *
+ * ★ D2 v2（2026-12-17 实机复验后修订）：窗口在收束 step 收尾时**不再等「引擎==协议」对齐**
+ * 才清（实机引擎伤害/状态模型每回合都可能与协议不同，等对齐会把真值回灌永久卡住 20/22 回合，
+ * 军师在错误 hp/能量上下棋 ⇒「AI 很笨」）。改为 freshness 判据：
+ * - 窗口开着（本回合有 hp/energy 真值更新 = fresh）⇒ 清窗 + **全量回灌真值**（把引擎校准到
+ *   回合终态协议值）；
+ * - 窗口关着（无真值更新，可能协议滞后/无变化）⇒ 保持 structural（防把滞后旧值覆写 step
+ *   刚算出的值 ⇒ A→B→A 回跳）。
+ * 清窗由 `noteEngineRoundStepped()` 完成（poller 的 `settlePostStepTruth` 调用）。
  */
 let hpEnergyAheadOfStep = false;
 /**
@@ -2322,28 +2330,13 @@ let hpEnergyAheadOfStep = false;
  * 而误开窗/窗口永不关闭。
  */
 const lastSnapshotHpByKey = new Map<string, { hp: number; hpMax: number }>();
-/** ADR-498 D2：引擎 step 已消费本回合真值（清窗）——poller 在 step 与真值对齐后调用。 */
+/** ADR-498 D2 v2：清窗（本回合真值已处理/step 已消费）——poller 收束尾 settlePostStepTruth 调用。 */
 export function noteEngineRoundStepped(): void {
   hpEnergyAheadOfStep = false;
 }
-/** ADR-498 D2：窗口是否开启（测试/诊断用只读）。 */
+/** ADR-498 D2 v2：窗口是否开启（=本回合有 hp/energy 真值更新）；收束尾 freshness 判据/测试只读。 */
 export function isHpEnergyAheadOfStep(): boolean {
   return hpEnergyAheadOfStep;
-}
-/**
- * ADR-498 D2：引擎步进后「是否已与协议 hp/energy 对齐」判定用真值视图。
- * 直读 hpByNameAll / energyBySide（不读 truth.*.hpByName：那是 poll 开头的快照，⑤ 写值后
- * 可能滞后一拍）；键 = `side|pet`（与 sideNameKey 同口径）。
- */
-export function getEngineAlignmentTruth(): {
-  hp: Record<string, { hp: number; hpMax: number }>;
-  energy: Record<string, number>;
-} {
-  const hp: Record<string, { hp: number; hpMax: number }> = {};
-  const energy: Record<string, number> = {};
-  for (const [k, v] of hpByNameAll) hp[k] = { hp: v.hp, hpMax: v.hpMax };
-  for (const [k, v] of energyBySide) energy[k] = v;
-  return { hp, energy };
 }
 /**
  * ADR-338（2026-11-10）：协议等级真值表（`0x131a state.f91` 当前有效等级，键 =
