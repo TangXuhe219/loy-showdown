@@ -16,55 +16,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PKG_DIR = path.dirname(__dirname);
-// 仓库根 = desktop-app → packages → web → desktop → repo。
-const REPO = path.dirname(path.dirname(path.dirname(path.dirname(PKG_DIR))));
-const WEBAPP_DATA = path.resolve(REPO, 'desktop', 'web', 'packages', 'web-app', 'public', 'data');
-const FIXTURE = path.resolve(__dirname, 'fixtures', 'hpFlipReplay', 'ledger_1797453246781_228720_2.jsonl');
-const DATA_FILE_ALLOW = /^[\w.-]+\.json$/;
-
-// ── 环境桩（与 panelTruthReplay.test.ts 同口径） ─────────────────────────────
-
-const storage = new Map<string, string>();
-const localStorageStub = {
-  getItem: (k: string) => storage.get(k) ?? null,
-  setItem: (k: string, v: string) => storage.set(k, String(v)),
-  removeItem: (k: string) => storage.delete(k),
-  clear: () => storage.clear(),
-};
-(globalThis as any).localStorage = localStorageStub;
-(globalThis as any).window = { localStorage: localStorageStub };
-(globalThis as any).fetch = async (url: any) => {
-  const s = String(url);
-  const at = s.lastIndexOf('/data/');
-  if (at >= 0) {
-    const name = s.slice(at + '/data/'.length);
-    if (DATA_FILE_ALLOW.test(name)) {
-      const base = path.resolve(WEBAPP_DATA);
-      const target = path.resolve(base, name);
-      if (target.startsWith(base + path.sep) && fs.existsSync(target)) {
-        return new Response(fs.readFileSync(target), { headers: { 'content-type': 'application/json' } });
-      }
-    }
-  }
-  return new Response('', { status: 404 });
-};
-
-const REAL_NOW = Date.now;
-Date.now = () => (globalThis as any).__PANEL_REPLAY_NOW ?? REAL_NOW();
+import { HP_FLIP_FIXTURE, REAL_NOW, installReplayEnv, loadReplayTicks, tickInvoke } from './replayEnv.ts';
 
 test('ADR-498 D1：hp 只随协议伤害真值走（battleAttr 直读已退役）', async (t) => {
-  if (!fs.existsSync(FIXTURE)) {
+  if (!fs.existsSync(HP_FLIP_FIXTURE)) {
     // 夹具（ledger ticks jsonl）不随公开仓导出（sync_public strip `*.jsonl`）⇒ 公开树 skip，
     // 与 panelTruthReplay.test.ts 的「无 fixture 即 skip」同口径。
     t.skip('无 fixture（hpFlipReplay 账本 ticks 不随公开仓导出）');
     return;
   }
   try {
+    installReplayEnv();
     await import('./panelReplayHooks.mjs');
     const harness = await import('./panelReplayHarness.ts');
     const mods = await harness.loadModules();
@@ -72,32 +35,12 @@ test('ADR-498 D1：hp 只随协议伤害真值走（battleAttr 直读已退役�
     mods.feed.stopProtocolTruthFeed();
     await new Promise((r) => setTimeout(r, 300));
 
-    const lines = fs
-      .readFileSync(FIXTURE, 'utf8')
-      .split('\n')
-      .filter(Boolean)
-      .map((l) => JSON.parse(l));
-    const ticks = lines.filter((l: any) => l.type === 'tick');
+    const ticks = loadReplayTicks(HP_FLIP_FIXTURE);
 
     const seq: Record<string, number[]> = { 'enemy|邪眼巨魔': [], 'my|花衣蝶': [] };
     for (const tick of ticks) {
       (globalThis as any).__PANEL_REPLAY_NOW = Math.floor((tick.tWallUs ?? 0) / 1000);
-      const ans = tick.answers ?? {};
-      (globalThis as any).__PANEL_REPLAY_INVOKE = (cmd: string) => {
-        const a = ans[cmd];
-        if (a && a.ok !== undefined) return a.ok;
-        if (
-          cmd === 'assistant_panel_snapshot' ||
-          cmd === 'assistant_battle_truth_snapshot' ||
-          cmd === 'manual_corrections_get' ||
-          cmd === 'load_assistant_own_identity' ||
-          cmd === 'assistant_battle_truth_vision_evidence' ||
-          cmd === 'assistant_battle_truth_vision_conflict'
-        ) {
-          return null;
-        }
-        throw new Error(`hp-flip-replay: ${cmd} 本 tick 无答案`);
-      };
+      (globalThis as any).__PANEL_REPLAY_INVOKE = tickInvoke(tick.answers ?? {});
       for (const p of tick.payloads ?? []) {
         try {
           mods.seam.applyProtocolFeed(p);

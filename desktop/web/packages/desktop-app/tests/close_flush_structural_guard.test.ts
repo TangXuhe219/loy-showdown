@@ -128,7 +128,7 @@ test('buildTruthRow：缺省 hp=-1/hpMax=-1，energy=0 保留、未观测不带�
   assert.ok(!('energy' in missing), '未观测能量不带键');
 });
 
-test('收束驱动尾部：structural 双参启用 + 其余 4 处 force 保持全量 + death_round 注释在位', () => {
+test('收束驱动：pre-step/tail 两处 structural 让路 + 其余 4 处 force 仍全量 + death_round 注释在位', () => {
   const body = bodyOf(poller, 'driveEngineFromClosedRound');
   // 函数体内有多处回灌（幂等闸在前）：尾部那处 = 最后一次出现。
   const target = body.lastIndexOf('flushEngineTruthNow(true, true);');
@@ -137,6 +137,28 @@ test('收束驱动尾部：structural 双参启用 + 其余 4 处 force 保持�
   const desync = body.indexOf('observeDesyncAtClose(info.round);');
   assert.ok(boundary >= 0 && boundary < target, '回灌必须在指纹对账之后');
   assert.ok(desync > target, '回灌必须在失同步对账之前（原点位不变）');
+  // ADR-498 D2：step 前的真值注入（出战位对齐）必须对 hp/energy 让路（structural），
+  // 否则回合内 1324 真值会被 step 再扣一次 ⇒ 双扣回跳（局2 372→230→372）。
+  const preStep = body.indexOf('flushEngineTruthNow(false, true);');
+  assert.ok(preStep >= 0, '收束驱动 pre-step 回灌必须启用 structural（flushEngineTruthNow(false, true)）');
+  assert.ok(preStep < target, 'pre-step 回灌必须在尾部回灌之前');
+  assert.match(body, /ADR-498 D2/, 'pre-step 注释必须说明 ADR-498 D2 双扣让路');
+  // D2 清窗：幂等分支全量校准前 + 尾部让路后必须调用 noteEngineRoundStepped()，且必须
+  // 先过「引擎 hp/energy 与协议真值对齐」判定（批量跨回合事件下防误清窗 —— 复核 high）。
+  assert.ok(
+    ((body.match(/noteEngineRoundStepped\(\);/g) ?? []).length) >= 2,
+    '收束驱动必须在幂等校准前与尾部让路后清「回合内真值领先」窗口',
+  );
+  assert.match(body, /settleRoundTruthWindow\(/, '收束尾部必须走「对齐门控 + 兜底释放」窗口收口');
+  assert.match(poller, /function hpEnergyAlignedWithTruth\(\): boolean \{/, '对齐判定函数必须在位');
+  assert.match(poller, /function settleRoundTruthWindow\(label: string\): void \{/);
+  assert.match(poller, /isEngineHpEnergyAligned\(/, '对齐判定本体必须调用纯叶子模块（单测覆盖）');
+  assert.match(poller, /from '\.\/engineTruthAlignment'/, '对齐判定叶子模块 import 必须在位');
+  // 未对齐连续保留达阈值兜底清窗（防校准通道永久锁死——复核 high）。
+  assert.match(poller, /const ENGINE_WINDOW_RETAIN_RELEASE = 2;/);
+  assert.match(poller, /noteEngineRoundStepped\(\);\s*\n\s*engineWindowRetainCloses = 0;/);
+  // step 失败留痕 + 连续失败阈值清窗（防窗口常开 hp/energy 永久停灌）。
+  assert.match(body, /ENGINE_ROUND_STEP_FAIL_CLEAR/, 'step 失败阈值兜底清窗必须保留');
   // death_round 感知恢复与 F-136 说明必须在位（谁改回全量须先说明原因）。
   assert.match(body, /death_round/, '注释必须说明 death_round 感知恢复');
   assert.match(body, /F-136/, '注释必须保留 F-136 假杀保护说明');
@@ -149,7 +171,12 @@ test('收束驱动尾部：structural 双参启用 + 其余 4 处 force 保持�
   assert.equal(
     (poller.match(/flushEngineTruthNow\(true, true\);/g) ?? []).length,
     1,
-    '仅收束尾部一处 structural',
+    'structural(true,true) 一处：收束尾部让路',
+  );
+  assert.equal(
+    (poller.match(/flushEngineTruthNow\(false, true\);/g) ?? []).length,
+    2,
+    'structural(false,true) 两处：finished 解冻 + 收束 pre-step',
   );
   // 非 force 回灌点不受影响（参数形态不变）。
   assert.match(poller, /flushEngineTruthNow\(\);/);
@@ -158,9 +185,20 @@ test('收束驱动尾部：structural 双参启用 + 其余 4 处 force 保持�
 test('structural 开关走载荷顶层 + wasm/引擎死亡回合机制在位', () => {
   assert.match(
     feed,
-    /\.\.\.\(structural \? \{ structural: true \} : \{\}\)/,
-    'payload 必须携带顶层 structural 开关（仅 structural 时带键）',
+    /\.\.\.\(deferHpEnergy \? \{ structural: true \} : \{\}\)/,
+    'payload 必须携带顶层 structural 开关（仅 deferHpEnergy 时带键）',
   );
+  // ADR-498 D2：回合内 hp/energy 真值领先引擎 step 窗口 ⇒ 自动降级 structural。
+  assert.match(feed, /let hpEnergyAheadOfStep = false;/);
+  assert.match(feed, /const deferHpEnergy = structural \|\| hpEnergyAheadOfStep;/);
+  assert.match(feed, /export function noteEngineRoundStepped\(\): void \{/);
+  assert.match(feed, /export function isHpEnergyAheadOfStep\(\): boolean \{/);
+  assert.match(feed, /export function getEngineAlignmentTruth\(\)/);
+  // 快照 hp 变化按「上一次快照值」比对（防 roster 每拍覆写 hpByNameAll 误开窗）。
+  assert.match(feed, /const lastSnapshotHpByKey = new Map/);
+  assert.match(feed, /if \(snapPrev && \(snapPrev\.hp !== h\.hp \|\| snapPrev\.hpMax !== h\.hpMax\)\)/);
+  // 人工修正 hp 同样开窗（同为回合内真值写入）。
+  assert.match(feed, /writeProtocolHp\(side, pet, line\.hpAfter\);\s*\n\s*hpEnergyAheadOfStep = true;/);
   // wasm 侧：structural 时跳过 hp 写入；假杀恢复按 death_round <= 载荷 turn 门控。
   assert.match(wasmLib, /let structural = v\.get\("structural"\)/);
   assert.match(
@@ -186,7 +224,8 @@ test('注入出口签名透传 structural；行不再按 structural 丢键（开
 test('structural 注入不更新全量 sig（防收束后 2s 常规注入把旧 hp 写回）', () => {
   // structural 载荷天然与全量形态不同；若覆盖 lastInjectSig，下一拍常规全量注入会因
   // sig 差异把**尚未更新的旧 hp 行**整批写回——回退延迟复发（issue #187 复核补丁）。
-  assert.match(feed, /if \(!structural\) lastInjectSig = sig;/);
+  // ADR-498 D2：deferHpEnergy（显式 structural 或回合内窗口自动降级）同样不更新全量 sig。
+  assert.match(feed, /if \(!deferHpEnergy\) lastInjectSig = sig;/);
   assert.doesNotMatch(feed, /\n\s*lastInjectSig = sig;\n/);
 });
 
