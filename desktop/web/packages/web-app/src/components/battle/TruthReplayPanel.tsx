@@ -12,11 +12,12 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { colors, spacing, borderRadius, typography } from '@loyshowdown/shared-ui';
+import { Check } from 'lucide-react';
+import { colors, spacing, borderRadius, typography, tint } from '@loyshowdown/shared-ui';
 import type { ReplayFactsPayload } from '../../api/replayFacts';
 import type { TruthReplayFrame, TruthSlotState } from '../../core/truthReplay';
 import { foldTruthReplay, truthReplaySummary } from '../../core/truthReplay';
-import { ReplayBar } from '../selfCombat/ReplayBar';
+import { ReplayControls } from './ReplayControls';
 import type { StagePet, StageSide } from '../../types/battleStage';
 import BattleStage from './BattleStage';
 import { useBattleMotion } from './motion/useBattleMotion';
@@ -101,7 +102,7 @@ export interface TruthReplayPanelProps {
   oppName?: string;
 }
 
-const SPEEDS = [1, 2, 4] as const;
+const SPEEDS = [0.5, 1, 2] as const;
 
 function HpBar({ hp, dead }: { hp: number | null; dead: boolean }): React.ReactElement {
   const { t } = useTranslation();
@@ -164,7 +165,7 @@ function SideColumn({
               marginBottom: 2,
               flexDirection: align === 'right' ? 'row-reverse' : 'row',
               borderRadius: borderRadius.sm,
-              background: isActive ? `${colors.primary}1f` : 'transparent',
+              background: isActive ? tint(colors.primary, 12) : 'transparent',
               border: justDied ? `1px solid ${colors.error}` : '1px solid transparent',
             }}
           >
@@ -269,22 +270,57 @@ export default function TruthReplayPanel({
       <div
         style={{
           display: 'flex',
-          alignItems: 'baseline',
+          alignItems: 'center',
           gap: spacing.sm,
-          marginBottom: spacing.sm,
+          flexWrap: 'wrap',
         }}
       >
-        <span style={{ ...typography.h3, color: colors.text }}>{t('truth_replay_title')}</span>
-        <span style={{ fontSize: 12, color: colors.textTertiary }}>
+        <h2
+          style={{
+            ...typography.titleLarge,
+            fontWeight: 700,
+            color: colors.text,
+            margin: 0,
+            lineHeight: 1.3,
+          }}
+        >
+          {t('replay_title')}
+        </h2>
+        <span
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            height: 24,
+            padding: `0 ${spacing.s10}px`,
+            borderRadius: borderRadius.round,
+            background: colors.primarySoft,
+            color: colors.primary,
+            ...typography.caption,
+            fontWeight: 600,
+            fontVariantNumeric: 'tabular-nums',
+          }}
+        >
           {t('truth_replay_meta', {
             first: summary.firstTurn,
             last: summary.lastTurn,
             frames: summary.frames,
           })}
-          {summary.dropped > 0 ? ` · ${t('truth_replay_dropped', { count: summary.dropped })}` : ''}
         </span>
+        {summary.dropped > 0 && (
+          <span style={{ ...typography.caption, color: colors.textTertiary }}>
+            {t('truth_replay_dropped', { count: summary.dropped })}
+          </span>
+        )}
       </div>
-      <div style={{ marginBottom: spacing.sm }}>
+      <div
+        style={{
+          marginTop: spacing.md,
+          marginBottom: spacing.md,
+          background: colors.backgroundSecondary,
+          borderRadius: borderRadius.xl,
+          padding: spacing.md,
+        }}
+      >
         <BattleStage
           my={stageMy}
           opp={stageOpp}
@@ -295,7 +331,7 @@ export default function TruthReplayPanel({
           floats={<BattleFloatLayer active={motion.activeFloats} durationMs={motion.floatDurationMs} />}
         />
       </div>
-      <div style={{ display: 'flex', gap: spacing.lg, marginBottom: spacing.sm }}>
+      <div style={{ display: 'flex', gap: spacing.lg, marginBottom: spacing.md }}>
         <SideColumn
           title={myName?.trim() || t('battle_team_self')}
           slots={frame.my}
@@ -311,21 +347,32 @@ export default function TruthReplayPanel({
           align="right"
         />
       </div>
-      <ReplayBar
+      <ReplayControls
         currentStep={step}
-        totalSteps={frames.length}
+        totalSteps={Math.max(0, frames.length - 1)}
         canBackward={step > 0}
         canForward={step < frames.length - 1}
         isAutoReplaying={auto}
         speed={speed}
+        speeds={SPEEDS}
         onStepBackward={() => setStep((prev) => Math.max(0, prev - 1))}
         onStepForward={() => setStep((prev) => Math.min(frames.length - 1, prev + 1))}
         onToggleAuto={() => setAuto((prev) => !prev)}
         onJumpToStep={(next) => setStep(Math.max(0, Math.min(frames.length - 1, next)))}
-        onSetSpeed={(next) => setSpeed(SPEEDS.includes(next as 2) ? next : 1)}
+        onSetSpeed={(next) => setSpeed(next)}
       />
-      <div style={{ fontSize: 12, color: colors.textTertiary, marginTop: spacing.xs }}>
-        {t('truth_replay_turn_label', { turn: frame.turn })}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: spacing.xs,
+          ...typography.caption,
+          color: colors.textTertiary,
+          marginTop: spacing.sm,
+        }}
+      >
+        <Check size={14} aria-hidden="true" style={{ color: colors.success, flexShrink: 0 }} />
+        {t('replay_calibrated_note')}
       </div>
     </div>
   );

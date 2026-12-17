@@ -1,22 +1,23 @@
 /**
- * 对局历史列表页（2026-11-06 ADR-293：云端 PVP + 本机记录统一入口）
+ * 对局历史列表页（ADR-293 云端 PVP + 本机记录统一入口；ADR-496 页面重做）
  *
  * 数据源（合并规则见 `core/battleHistory.ts`）：
  * - **云端** `GET /pvp-battle-records/mine`（助手实战 PVP，三端共享；含双方完整 6 槽与随机位）；
  * - **本机** `battleRecordStore`（本地 AI / 左右互搏 / 选秀 / 在线对战；上传失败的助手局）；
  * - 只按游戏 `battleId` 精确去重（禁止按时间/名字模糊配对，L1-019）。
  *
- * 交互：
- * - 模式筛选（PVP 实战 / 在线对战 / 本地 AI / 选秀 / 左右互搏 / 其他）+ 结果筛选 + 搜索；
- * - 云端未登录/加载失败 → 顶部提示「仅显示本机记录」（不静默）；
- * - 云端分页「加载更多」；本机卡片标「本机」；
+ * 布局（ADR-496）：
+ * - 标题 / 计数 / 筛选工具条 / 单列行卡使用同一内容列（不再限宽 760 居中分叉）；
+ * - 模式筛选用无框线胶囊按钮、结果筛选用令牌化下拉；卡片一行一局、窄屏自动重排；
+ * - 云端未登录/加载失败 / 分页进度如实提示（不静默）；
  * - 随机位在卡片头像左上角带「?」角标（真实形态仍显示）。
  *
- * ✅ 符合 L1-003（UI 仅渲染/合并逻辑在 core）、L1-019（不猜）、L1-008（令牌化）
+ * ✅ 符合 L1-003（UI 仅渲染/合并逻辑在 core）、L1-019（不猜）、L1-008/L2-018（令牌化）
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import { ChevronDown, Search, Swords } from 'lucide-react';
 import {
   colors,
   spacing,
@@ -24,7 +25,8 @@ import {
   HarmonyCard,
   Skeleton,
   borderRadius,
-  tint,
+  dimensions,
+  useResponsive,
 } from '@loyshowdown/shared-ui';
 import { loadBattleRecords, type BattleRecord } from '../data/battleRecordStore';
 import { getReplay, type ReplayRecord } from '../data/replayStore';
@@ -115,15 +117,16 @@ function namesFromReplayFrames(replay: ReplayRecord, side: 'my' | 'opp'): string
 /** 骨架屏列表（对齐 Flutter _buildSkeletonList：6 条占位记录，脉冲动画） */
 function SkeletonList() {
   return (
-    <div data-testid="battles_skeleton" style={{ display: 'flex', flexDirection: 'column', gap: spacing.sm }}>
+    <div data-testid="battles_skeleton" style={{ display: 'flex', flexDirection: 'column', gap: spacing.s10 }}>
       {Array.from({ length: 6 }, (_, i) => (
-        <HarmonyCard key={i} style={{ marginBottom: 0 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 16, padding: `${spacing.sm}px 0` }}>
-            <Skeleton circle width={40} />
+        <HarmonyCard key={i} style={{ marginBottom: 0, padding: `${spacing.s14}px ${spacing.lg}px` }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: spacing.lg }}>
+            <Skeleton width={48} height={48} />
             <div style={{ flex: 1 }}>
-              <Skeleton width={120} height={14} style={{ marginBottom: 4 }} />
-              <Skeleton width={80} height={12} />
+              <Skeleton width={120} height={14} style={{ marginBottom: 6 }} />
+              <Skeleton width={176} height={22} />
             </div>
+            <Skeleton width={96} height={12} />
           </div>
         </HarmonyCard>
       ))}
@@ -131,47 +134,11 @@ function SkeletonList() {
   );
 }
 
-/** 筛选下拉（搜索框右侧；与结果筛选同款外观）。 */
-function FilterSelect<T extends string>({
-  testId,
-  value,
-  onChange,
-  options,
-}: {
-  testId: string;
-  value: T;
-  onChange: (v: T) => void;
-  options: Array<{ value: T; label: string }>;
-}): React.ReactElement {
-  return (
-    <select
-      data-testid={testId}
-      value={value}
-      onChange={(e) => onChange(e.target.value as T)}
-      style={{
-        padding: '8px 12px',
-        borderRadius: borderRadius.round,
-        border: `1px solid ${colors.border}`,
-        background: colors.surface,
-        fontSize: 13,
-        color: colors.text,
-        outline: 'none',
-        cursor: 'pointer',
-      }}
-    >
-      {options.map((o) => (
-        <option key={o.value} value={o.value}>
-          {o.label}
-        </option>
-      ))}
-    </select>
-  );
-}
-
 /** 对局历史列表页 */
 export default function BattleListPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const { isCompact } = useResponsive();
   const account = useAuthStore((s) => s.account);
   const [query, setQuery] = useState('');
   const [resultFilter, setResultFilter] = useState<ResultFilter>('any');
@@ -369,7 +336,7 @@ export default function BattleListPage() {
 
   /** 结果筛选选项（使用 t() 国际化） */
   const resultOptions: Array<{ value: ResultFilter; label: string }> = [
-    { value: 'any', label: t('battle_list_filter_all') },
+    { value: 'any', label: t('battle_list_filter_result_all') },
     { value: 'win', label: t('battle_list_filter_win') },
     { value: 'loss', label: t('battle_list_filter_loss') },
     { value: 'unknown', label: t('battle_list_filter_unknown') },
@@ -377,7 +344,7 @@ export default function BattleListPage() {
 
   /** 模式筛选选项（ADR-293：云端 PVP 实战 + 本机各玩法） */
   const modeOptions: Array<{ value: BattleModeFilter; label: string }> = [
-    { value: 'any', label: t('battle_list_mode_all') },
+    { value: 'any', label: t('battle_list_filter_all') },
     ...BATTLE_MODES.map((mode) => ({
       value: mode,
       label: t(`battle_list_mode_${mode}`),
@@ -414,17 +381,56 @@ export default function BattleListPage() {
 
   return (
     <div style={{ padding: spacing.xl }}>
-      <h1 data-testid="battles_title" style={{ ...typography.h2, color: colors.text, marginBottom: spacing.md }}>
-        {t('battle_list_title')}
-      </h1>
+      {/* 标题 + 计数（同一内容列） */}
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: spacing.sm, flexWrap: 'wrap' }}>
+        <h1 data-testid="battles_title" style={{ ...typography.h2, color: colors.text, margin: 0 }}>
+          {t('battle_list_title')}
+        </h1>
+        {!initialLoading && (
+          <span
+            data-testid="battles_count_row"
+            style={{ ...typography.bodySecondary, color: colors.textSecondary }}
+          >
+            {hasFilter
+              ? t('battle_list_count_format', { count: filtered.length, total: items.length })
+              : t('battle_list_count_simple', { count: filtered.length })}
+          </span>
+        )}
+        {!initialLoading && hasFilter && (
+          <button
+            data-testid="battles_clear_filter"
+            onClick={clearAllFilters}
+            style={{
+              marginLeft: 'auto',
+              padding: `4px ${spacing.md}px`,
+              borderRadius: borderRadius.round,
+              border: 'none',
+              background: colors.primarySoft,
+              color: colors.primary,
+              fontSize: typography.bodySecondary.fontSize,
+              cursor: 'pointer',
+            }}
+          >
+            {t('battle_list_clear_filter')}
+          </button>
+        )}
+      </div>
 
       {/* ADR-343：游戏号筛选（同一平台账号下多个号；只有一个号时不占版面） */}
       {accounts.length > 1 && (
         <div
           data-testid="battles_account_filter"
-          style={{ display: 'flex', alignItems: 'center', gap: spacing.xs, marginBottom: spacing.sm, flexWrap: 'wrap' }}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: spacing.xs,
+            marginTop: spacing.sm,
+            flexWrap: 'wrap',
+          }}
         >
-          <span style={{ ...typography.caption, color: colors.textTertiary }}>{t('battle_list_account_label')}</span>
+          <span style={{ ...typography.caption, color: colors.textTertiary }}>
+            {t('battle_list_account_label')}
+          </span>
           {[{ uin: null as number | null, label: t('battle_list_account_all'), games: null as number | null }, ...accounts.map((a) => ({ uin: a.myPlayerId, label: accountLabel(a, t('battle_list_account_unknown')), games: a.games }))].map(
             (opt) => {
               const active = accountFilter === opt.uin;
@@ -437,12 +443,13 @@ export default function BattleListPage() {
                     storeAccountFilter(opt.uin);
                   }}
                   style={{
-                    padding: `${spacing.xs}px ${spacing.sm}px`,
+                    padding: `4px ${spacing.sm + 2}px`,
                     borderRadius: borderRadius.round,
-                    border: `1px solid ${active ? colors.primary : colors.border}`,
-                    background: active ? tint(colors.primary, 0.12) : colors.surface,
+                    border: 'none',
+                    background: active ? colors.primarySoft : colors.backgroundSecondary,
                     color: active ? colors.primary : colors.textSecondary,
-                    ...typography.caption,
+                    fontSize: typography.caption.fontSize,
+                    fontWeight: active ? 600 : 400,
                     cursor: 'pointer',
                   }}
                 >
@@ -458,7 +465,7 @@ export default function BattleListPage() {
       {accountFilter !== null && (localUnstampedCount > 0 || unattributed > 0) && (
         <div
           data-testid="battles_account_unattributed_hint"
-          style={{ ...typography.caption, color: colors.textTertiary, marginBottom: spacing.sm }}
+          style={{ ...typography.caption, color: colors.textTertiary, marginTop: spacing.xs }}
         >
           {t('battle_list_account_unattributed_hint', {
             local: localUnstampedCount,
@@ -467,55 +474,136 @@ export default function BattleListPage() {
         </div>
       )}
 
-      {/* 搜索框 + 结果/模式筛选（对齐 Flutter AppBar 搜索 + SearchFilterBar 筛选） */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: spacing.sm, marginBottom: spacing.md, flexWrap: 'wrap' }}>
-        <input
-          data-testid="battles_search"
-          type="search"
-          placeholder={t('battle_list_search_placeholder')}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
+      {/* 搜索框 + 模式胶囊筛选 + 结果下拉 */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: spacing.s10,
+          marginTop: spacing.lg,
+          marginBottom: spacing.md,
+          flexWrap: 'wrap',
+        }}
+      >
+        <label
           style={{
-            width: '100%',
-            maxWidth: 420,
-            padding: '10px 14px',
+            flex: isCompact ? '1 1 100%' : '1 1 220px',
+            maxWidth: isCompact ? undefined : 320,
+            height: dimensions.searchInputHeight,
+            display: 'flex',
+            alignItems: 'center',
+            gap: spacing.sm,
+            padding: `0 ${spacing.s14}px`,
             borderRadius: borderRadius.round,
-            border: `1px solid ${colors.border}`,
             background: colors.surface,
-            fontSize: 13,
-            color: colors.text,
-            outline: 'none',
+            color: colors.textTertiary,
             boxSizing: 'border-box',
           }}
-        />
-        {/* 模式筛选（ADR-293：集中入口按玩法分流） */}
-        <FilterSelect
-          testId="battles_mode_filter"
-          value={modeFilter}
-          onChange={setModeFilter}
-          options={modeOptions}
-        />
-        {/* 结果筛选（ADR-252：全部/胜利/失败/未判定） */}
-        <FilterSelect
-          testId="battles_filter"
-          value={resultFilter}
-          onChange={setResultFilter}
-          options={resultOptions}
-        />
+        >
+          <Search size={16} aria-hidden="true" style={{ flexShrink: 0 }} />
+          <input
+            data-testid="battles_search"
+            type="search"
+            placeholder={t('battle_list_search_placeholder')}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            style={{
+              border: 'none',
+              outline: 'none',
+              background: 'transparent',
+              width: '100%',
+              minWidth: 0,
+              fontSize: typography.bodySecondary.fontSize,
+              color: colors.text,
+            }}
+          />
+        </label>
+
+        <div
+          data-testid="battles_mode_filter"
+          role="group"
+          aria-label={t('battle_list_mode_all')}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: spacing.xs,
+            flexWrap: 'wrap',
+            flex: isCompact ? '1 1 100%' : undefined,
+          }}
+        >
+          {modeOptions.map((opt) => {
+            const active = modeFilter === opt.value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                data-testid={`battles_mode_${opt.value}`}
+                aria-pressed={active}
+                onClick={() => setModeFilter(opt.value)}
+                style={{
+                  border: 'none',
+                  height: 34,
+                  padding: `0 ${spacing.md + 1}px`,
+                  borderRadius: borderRadius.round,
+                  background: active ? colors.primarySoft : 'transparent',
+                  color: active ? colors.primary : colors.textSecondary,
+                  fontSize: typography.bodySecondary.fontSize,
+                  fontWeight: active ? 600 : 400,
+                  whiteSpace: 'nowrap',
+                  cursor: 'pointer',
+                }}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <label
+          style={{
+            position: 'relative',
+            display: 'inline-flex',
+            alignItems: 'center',
+            marginLeft: isCompact ? 0 : 'auto',
+          }}
+        >
+          <select
+            data-testid="battles_filter"
+            aria-label={t('battle_list_filter_result_label')}
+            value={resultFilter}
+            onChange={(e) => setResultFilter(e.target.value as ResultFilter)}
+            style={{
+              appearance: 'none',
+              height: dimensions.searchInputHeight,
+              padding: `0 ${spacing.xxxl}px 0 ${spacing.lg}px`,
+              borderRadius: borderRadius.round,
+              border: 'none',
+              background: colors.surface,
+              color: colors.textSecondary,
+              fontSize: typography.bodySecondary.fontSize,
+              outline: 'none',
+              cursor: 'pointer',
+            }}
+          >
+            {resultOptions.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+          <ChevronDown
+            size={14}
+            aria-hidden="true"
+            style={{ position: 'absolute', right: spacing.md, color: colors.textTertiary, pointerEvents: 'none' }}
+          />
+        </label>
       </div>
 
       {/* 云端记录状态（未登录 / 加载失败如实提示，禁止把「没拉到」显示成「没有」） */}
       {!account && !loading && (
         <div
           data-testid="battles_cloud_hint"
-          style={{
-            ...typography.caption,
-            color: colors.textSecondary,
-            background: colors.backgroundSecondary,
-            borderRadius: borderRadius.chip,
-            padding: `${spacing.sm}px ${spacing.md}px`,
-            marginBottom: spacing.md,
-          }}
+          style={{ ...typography.caption, color: colors.textSecondary, marginBottom: spacing.sm }}
         >
           {t('battle_list_cloud_login_hint')}
         </div>
@@ -530,7 +618,7 @@ export default function BattleListPage() {
             ...typography.caption,
             color: colors.textSecondary,
             background: colors.backgroundSecondary,
-            borderRadius: borderRadius.chip,
+            borderRadius: borderRadius.r14,
             padding: `${spacing.sm}px ${spacing.md}px`,
             marginBottom: spacing.md,
           }}
@@ -540,12 +628,12 @@ export default function BattleListPage() {
             data-testid="battles_cloud_retry"
             onClick={() => void loadCloud()}
             style={{
-              padding: '4px 12px',
+              padding: `4px ${spacing.md}px`,
               borderRadius: borderRadius.round,
-              border: `1px solid ${colors.border}`,
+              border: 'none',
               background: colors.surface,
               color: colors.primary,
-              fontSize: 12,
+              fontSize: typography.caption.fontSize,
               cursor: 'pointer',
             }}
           >
@@ -554,39 +642,11 @@ export default function BattleListPage() {
         </div>
       )}
 
-      {/* 结果计数 + 一键清除筛选（对齐 Flutter SearchFilterBar：计数常显，清除仅筛选中显示） */}
-      {!initialLoading && (
-        <div data-testid="battles_count_row" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, marginBottom: spacing.md }}>
-          <span style={{ ...typography.caption, color: colors.textSecondary }}>
-            {hasFilter
-              ? t('battle_list_count_format', { count: filtered.length, total: items.length })
-              : t('battle_list_count_simple', { count: filtered.length })}
-          </span>
-          {hasFilter && (
-            <button
-              data-testid="battles_clear_filter"
-              onClick={clearAllFilters}
-              style={{
-                padding: '6px 14px',
-                borderRadius: borderRadius.round,
-                border: `1px solid ${colors.border}`,
-                background: colors.surface,
-                color: colors.primary,
-                fontSize: 12,
-                cursor: 'pointer',
-              }}
-            >
-              {t('battle_list_clear_filter')}
-            </button>
-          )}
-        </div>
-      )}
-
       {/* 云端分页进度（loaded < total 时如实说明，避免「共 N 个」被误读成全量） */}
       {!initialLoading && (hasMore || clientHasMore) && (
         <div
           data-testid="battles_cloud_more_hint"
-          style={{ ...typography.caption, color: colors.textTertiary, marginTop: -spacing.sm, marginBottom: spacing.md }}
+          style={{ ...typography.caption, color: colors.textTertiary, marginBottom: spacing.sm }}
         >
           {t('battle_list_cloud_more_hint', {
             loaded: cloudItems.length + clientItems.length,
@@ -600,34 +660,87 @@ export default function BattleListPage() {
 
       {/* 空态（无任何记录） */}
       {!initialLoading && items.length === 0 && (
-        <div data-testid="battles_empty" style={{ padding: spacing.xl, textAlign: 'center', color: colors.textSecondary, fontSize: 13 }}>
-          <div style={{ fontSize: 38, marginBottom: spacing.md }}>🎮</div>
-          <div style={{ ...typography.body, color: colors.textSecondary }}>{t('battle_list_empty')}</div>
-          <div style={{ fontSize: 12, color: colors.textTertiary, marginTop: 4 }}>{t('battle_list_empty_hint')}</div>
+        <div
+          data-testid="battles_empty"
+          style={{
+            padding: `${spacing.section}px ${spacing.xl}px`,
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: spacing.xs,
+            textAlign: 'center',
+            color: colors.textSecondary,
+          }}
+        >
+          <div
+            style={{
+              width: 52,
+              height: 52,
+              borderRadius: borderRadius.full,
+              background: colors.backgroundSecondary,
+              color: colors.textTertiary,
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              marginBottom: spacing.xs,
+            }}
+          >
+            <Swords size={22} aria-hidden="true" />
+          </div>
+          <div style={{ ...typography.bodySmall, fontWeight: 600, color: colors.textSecondary }}>
+            {t('battle_list_empty')}
+          </div>
+          <div style={{ ...typography.caption, color: colors.textTertiary }}>
+            {t('battle_list_empty_hint')}
+          </div>
         </div>
       )}
 
       {/* 未匹配（有记录但筛选无结果） */}
       {!initialLoading && items.length > 0 && filtered.length === 0 && (
-        <div data-testid="battles_no_match" style={{ padding: spacing.xl, textAlign: 'center', color: colors.textSecondary, fontSize: 13 }}>
-          <div style={{ fontSize: 30, marginBottom: spacing.md }}>🔍</div>
-          <div style={{ ...typography.body, color: colors.textSecondary }}>{t('battle_list_no_match')}</div>
-          <div style={{ fontSize: 12, color: colors.textTertiary, marginTop: 4 }}>{t('battle_list_no_match_hint')}</div>
+        <div
+          data-testid="battles_no_match"
+          style={{
+            padding: `${spacing.section}px ${spacing.xl}px`,
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: spacing.xs,
+            textAlign: 'center',
+          }}
+        >
+          <div
+            style={{
+              width: 52,
+              height: 52,
+              borderRadius: borderRadius.full,
+              background: colors.backgroundSecondary,
+              color: colors.textTertiary,
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              marginBottom: spacing.xs,
+            }}
+          >
+            <Search size={22} aria-hidden="true" />
+          </div>
+          <div style={{ ...typography.bodySmall, fontWeight: 600, color: colors.textSecondary }}>
+            {t('battle_list_no_match')}
+          </div>
+          <div style={{ ...typography.caption, color: colors.textTertiary }}>
+            {t('battle_list_no_match_hint')}
+          </div>
         </div>
       )}
 
-      {/* 对局记录列表（云端 + 本机合并，按时间降序）。
-          2026-11-24（用户口径：Windows/web 统一为窄屏紧凑卡样式）：卡片统一走 Compact 形态，
-          列表容器限宽 760 居中（宽屏两列、窄屏单列），不再被拉成整屏宽。 */}
+      {/* 对局记录列表（云端 + 本机合并，按时间降序；单列行卡与页头同容器） */}
       {!initialLoading && filtered.length > 0 && (
         <div
           data-testid="battles_list"
           style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 360px), 1fr))',
-            gap: spacing.sm,
-            maxWidth: 760,
-            margin: '0 auto',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: spacing.s10,
           }}
         >
           {filtered.map((item) => (
@@ -650,12 +763,14 @@ export default function BattleListPage() {
             onClick={() => void loadMore()}
             disabled={loadingMore}
             style={{
-              padding: '8px 20px',
+              height: dimensions.minTouchTarget,
+              padding: `0 ${spacing.xl}px`,
               borderRadius: borderRadius.round,
-              border: `1px solid ${colors.border}`,
-              background: colors.surface,
+              border: 'none',
+              background: colors.primarySoft,
               color: loadingMore ? colors.textTertiary : colors.primary,
-              fontSize: 13,
+              fontSize: typography.bodySecondary.fontSize,
+              fontWeight: 600,
               cursor: loadingMore ? 'default' : 'pointer',
             }}
           >

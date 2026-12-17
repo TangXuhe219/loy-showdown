@@ -58,6 +58,18 @@ export const settingsApi = {
     return data;
   },
 
+  /** ADR-493 D6：查询「上传对局总结帮助改进 AI」开关（opt-in，默认关；需登录） */
+  getBattleSummaryUpload: async (): Promise<{ opt_in: boolean }> => {
+    const { data } = await client.get('/settings/battle-summary-upload');
+    return data;
+  },
+
+  /** ADR-493 D6：更新「上传对局总结帮助改进 AI」开关（opt-in；需登录） */
+  updateBattleSummaryUpload: async (optIn: boolean): Promise<{ opt_in: boolean }> => {
+    const { data } = await client.put('/settings/battle-summary-upload', { opt_in: optIn });
+    return data;
+  },
+
   // ── 用户 UI 偏好（2026-10-25 公式 v2 · 批3.5：计算器档位三端同步）──
 
   /** 查询 UI 偏好 JSON（懒创建默认空对象；需登录） */

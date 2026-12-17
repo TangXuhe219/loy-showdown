@@ -76,6 +76,8 @@ const AiBattleReadyPage = lazy(() => import('@web/pages/AiBattleReadyPage'));
 const LocalAiBattlePage = lazy(() => import('@web/pages/LocalAiBattlePage'));
 const BattleListPage = lazy(() => import('@web/pages/BattleListPage'));
 const BattleDetailPage = lazy(() => import('@web/pages/BattleDetailPage'));
+// ADR-493 P4：对局公开分享只读页（/s/battle/:token；与 Web 同源页面）
+const PublicBattleSharePage = lazy(() => import('@web/pages/PublicBattleSharePage'));
 const TransmissionPage = lazy(() => import('@web/pages/TransmissionPage'));
 const LineupScanPage = lazy(() => import('@web/pages/LineupScanPage'));
 const PetDataDetailPage = lazy(() => import('@web/pages/PetDataDetailPage'));
@@ -164,6 +166,8 @@ import ChallengeToast from '@web/components/challenge/ChallengeToast';
 import NotificationToast from '@web/components/challenge/NotificationToast';
 // 8C-3（W47）：应对技能/映射补丁通知通道（web App.tsx:96 同款；登录态自启，离线零副作用）
 import BattlePatchChannel from '@web/lib/battlePatch';
+// ADR-493 D3：对局总结全局 Host（第一局结束后主动询问 / 自动生成触发；与 Web 同源组件）
+import BattleSummaryHost from '@web/components/battle/BattleSummaryHost';
 // ADR-079：开发进度公告弹窗（复用 @web 组件；管理端公告打「开发进度」标签即弹，可关闭）
 import DevProgressPopup from '@web/components/DevProgressPopup';
 // ADR-075/115：每日合并推题弹窗（特性快评 + 技能分校准；复用 @web 组件，自管拉取与
@@ -735,6 +739,8 @@ export default function App() {
       <NotificationToast />
       {/* 8C-3（W47）：补丁通知通道，与 web App.tsx:642 同位；组件自门控（登录态才连 /ws/notifications） */}
       <BattlePatchChannel />
+      {/* ADR-493 D3：对局总结全局 Host（首局结束后主动询问 + 自动生成触发；与 Web 同源组件） */}
+      <BattleSummaryHost />
       {/* ADR-079：开发进度公告弹窗（公开端自管拉取，命中「开发进度」标签且未关闭过才弹）；
           文章详情页不弹（全屏遮罩盖住正文，ADR-191 修订） */}
       {!articleDetailRoute && <DevProgressPopup />}
@@ -796,6 +802,8 @@ export default function App() {
         <Route path="/ai-assistant/models" element={<AiModelProfilesPage />} />
         <Route path="/battles" element={<BattleListPage />} />
         <Route path="/battles/:battleId" element={<BattleDetailPage />} />
+        {/* ADR-493 P4：对局公开分享页（/s/battle/:token；与 Web 同源） */}
+        <Route path="/s/battle/:token" element={<PublicBattleSharePage />} />
         {/* A5 传动模拟器（ToolsHub 卡片死链就此接活）/ A6 阵容扫码 T7（OCR 部分可裁，扫码/粘贴解码纯本地） */}
         <Route path="/transmission" element={<TransmissionPage />} />
         <Route path="/teams/scan" element={<LineupScanPage />} />

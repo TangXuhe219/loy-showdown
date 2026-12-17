@@ -118,6 +118,13 @@ export interface BattleRecord {
    * （`gb_<battleId>`）解析，不允许按时间/名字近似配对（L1-019）。
    */
   battleId?: string;
+  /**
+   * ADR-493 P5：开局冻结的我方队伍 id 与队伍剧本快照（`team_gamescript/v1` 原样 JSON 字符串）。
+   * 用于复盘「计划 vs 实际」对照与上传 team_context；不可用赛后当前队卡代替（防事后改卡改写历史）。
+   * 无队卡 = undefined（复盘 plan_comparison 必须为 null）。
+   */
+  myTeamId?: string;
+  myGamescriptSnapshot?: string;
   /** 是否 AI 对手 */
   isAiOpponent?: boolean;
   /**
@@ -189,6 +196,9 @@ export function getBattleRecord(id: string): BattleRecord | undefined {
   return loadBattleRecords().find((r) => r.id === id);
 }
 
+/** 对局记录落盘事件（ADR-493 D3：首局结束后主动询问 / 自动生成对局总结的全局触发点）。 */
+export const BATTLE_RECORD_SAVED_EVENT = 'loy:battle-record-saved';
+
 /** 保存一条对局记录（插入 + 持久化，按 endedAt 降序） */
 export function saveBattleRecord(record: BattleRecord): BattleRecord[] {
   const records = loadBattleRecords();
@@ -204,6 +214,14 @@ export function saveBattleRecord(record: BattleRecord): BattleRecord[] {
   void import('../core/clientRecordSync')
     .then((m) => m.enqueueClientRecordSync(record))
     .catch(() => {});
+  // ADR-493：通知全局对局总结 Host（首局结束后主动询问 / 自动生成；不阻塞本函数）
+  if (typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
+    try {
+      window.dispatchEvent(new CustomEvent(BATTLE_RECORD_SAVED_EVENT, { detail: { battleId: record.id } }));
+    } catch {
+      /* 事件派发失败不影响落盘 */
+    }
+  }
   return capped;
 }
 
@@ -251,6 +269,9 @@ export function buildBattleRecord(params: {
   snapshot: BattleSnapshot;
   myTeamSnapshot?: string;
   opponentTeamSnapshot?: string;
+  /** ADR-493 P5：开局冻结的我方队伍 id / 队卡快照 JSON（无则 undefined）。 */
+  myTeamId?: string;
+  myGamescriptSnapshot?: string;
   matchType?: BattleRecord['matchType'];
   /** 显式对局来源（优先于 matchType 派生；本地 AI 对战传 'local_sim'，在线传 'online'） */
   source?: 'local_sim' | 'online';
@@ -267,7 +288,8 @@ export function buildBattleRecord(params: {
 }): BattleRecord {
   const {
     playerName, opponentName, snapshot,
-    myTeamSnapshot, opponentTeamSnapshot, matchType, source: explicitSource, isAiOpponent, structuredTurns,
+    myTeamSnapshot, opponentTeamSnapshot, myTeamId, myGamescriptSnapshot,
+    matchType, source: explicitSource, isAiOpponent, structuredTurns,
     aiDifficulty, seasonId, packId, packVersion, aiSource, assistantGuided, resultOverride,
   } = params;
   const winner = snapshot.winner;
@@ -284,6 +306,8 @@ export function buildBattleRecord(params: {
     turns: buildTurnsFromLog(snapshot.log),
     ...(myTeamSnapshot !== undefined && { myTeamSnapshot }),
     ...(opponentTeamSnapshot !== undefined && { opponentTeamSnapshot }),
+    ...(myTeamId !== undefined && { myTeamId }),
+    ...(myGamescriptSnapshot !== undefined && { myGamescriptSnapshot }),
     ...(matchType !== undefined && {
       matchType,
       // 对局来源：显式传入优先（本地 AI 对战 pvp_ai 时 source='local_sim'，对齐 Flutter saveBattle source 参数）；

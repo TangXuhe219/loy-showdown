@@ -607,6 +607,8 @@ export default function DraftLivePage() {
               const readyFormMap = new Map<number, PetFamily['forms'][number]>();
               catalog.forEach((fam) => fam.forms.forEach((f) => readyFormMap.set(f.formId, f)));
               setReadyPets(readyPetsFromTeam(team, catalog, readyFormMap, skillMap));
+              // ADR-493 P5：选秀现场配队无真实队伍 id / 队卡 ⇒ 清空冻结快照（不落假队卡）
+              useOnlineBattleStore.getState().setMyTeamCard(null, null);
             }
             markDraftBattleTransfer();
             navigate('/online-battle');

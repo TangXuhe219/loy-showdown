@@ -45,6 +45,77 @@ export interface GamescriptMemberJson {
 
 export type GamescriptActionType = 'skill' | 'item' | 'switch_in';
 
+/** 条件解析状态（契约 v1.5）：explicit/confirmed 可供可信消费；inferred/unresolved 需人工确认。 */
+export type GamescriptConditionStatus = 'explicit' | 'inferred' | 'confirmed' | 'unresolved';
+export type GamescriptStatusName = 'poison' | 'burn' | 'freeze' | 'parasite' | 'stun' | 'paralysis';
+
+/**
+ * 结构化条件表达式（契约 v1.5）：
+ * - 逻辑组合 all_of / any_of / not；
+ * - 资源阈值 hp_pct（0..100）/ energy（整数）；
+ * - 异常状态 self/opponent_has_status（+可选 min_stacks）；
+ * - `self_defense_skill_ready` = 可使用防御技能时（防御技冷却完成且能量足够；用户口径「有盾点盾」）；
+ * - `opponent_expected_attack` / `opponent_expected_status` = 预计对手会出攻击/状态技能（策略判断）；
+ * - `unresolved` = 无法可靠结构化（显式标记，消费方不得当作无条件）。
+ */
+export type GamescriptConditionExpr =
+  | { kind: 'all_of'; items: GamescriptConditionExpr[] }
+  | { kind: 'any_of'; items: GamescriptConditionExpr[] }
+  | { kind: 'not'; item: GamescriptConditionExpr }
+  | {
+      kind:
+        | 'self_hp_pct_below'
+        | 'self_hp_pct_at_least'
+        | 'opponent_hp_pct_below'
+        | 'opponent_hp_pct_at_least';
+      value: number;
+    }
+  | {
+      kind:
+        | 'self_energy_below'
+        | 'self_energy_at_least'
+        | 'opponent_energy_below'
+        | 'opponent_energy_at_least';
+      value: number;
+    }
+  | {
+      kind: 'self_has_status' | 'opponent_has_status';
+      status: GamescriptStatusName;
+      min_stacks?: number;
+    }
+  | { kind: 'self_defense_skill_ready' }
+  | { kind: 'opponent_expected_attack' }
+  | { kind: 'opponent_expected_status' }
+  | { kind: 'unresolved' };
+
+export interface GamescriptWhen {
+  /** 条件原文（展示/溯源；explicit 时须能在原描述中找到）。 */
+  text: string;
+  /** explicit=原文明确；inferred=推断/预测；confirmed=用户确认；unresolved=待确认。 */
+  status: GamescriptConditionStatus;
+  expr: GamescriptConditionExpr;
+}
+
+/** 条件表达式里是否含 unresolved（未确认）节点。 */
+export function conditionHasUnresolved(expr: GamescriptConditionExpr): boolean {
+  switch (expr.kind) {
+    case 'unresolved':
+      return true;
+    case 'all_of':
+    case 'any_of':
+      return expr.items.some(conditionHasUnresolved);
+    case 'not':
+      return conditionHasUnresolved(expr.item);
+    default:
+      return false;
+  }
+}
+
+/** 条件是否可信（explicit/confirmed 且不含 unresolved）：仅可信条件可用于确定性消费。 */
+export function isConditionTrusted(when: GamescriptWhen): boolean {
+  return (when.status === 'explicit' || when.status === 'confirmed') && !conditionHasUnresolved(when.expr);
+}
+
 /**
  * 动作与本做法内「上一个动作」的关系（契约 v1.3，2026-12-14 用户裁定「两种并列都要」）：
  * - `seq`（缺省，兼容 v1）：顺序执行（→）；
@@ -63,6 +134,8 @@ export interface GamescriptActionJson {
   ref?: number | string;
   /** v1.3：与上一个动作的关系；缺省 = 'seq'（顺序）。 */
   join?: GamescriptActionJoin;
+  /** v1.5：该动作的执行条件（独立结构化字段，不写进 description）。 */
+  when?: GamescriptWhen;
 }
 
 /** 步骤内多条「做法」之间的关系：`or` = 或者（任选其一）；`all` = 并列（都做，不分先后）。 */
@@ -83,6 +156,10 @@ export interface GamescriptRouteJson {
   actions?: GamescriptActionJson[];
   /** 该做法的执行要点（可空，≤200 字）。 */
   note?: string | null;
+  /** v1.5：做法说明/条件说明（与步骤描述分离；≤300 字）。 */
+  description?: string;
+  /** v1.5：该做法的适用条件（结构化）。 */
+  when?: GamescriptWhen;
 }
 
 export interface GamescriptStepJson {
@@ -99,6 +176,10 @@ export interface GamescriptStepJson {
    */
   alts?: string[];
   note: string | null;
+  /** v1.5：整步整体描述/目标/判断（大步骤级，与做法 description 严格分层）。 */
+  description?: string;
+  /** v1.5：该步骤的适用条件（结构化）。 */
+  when?: GamescriptWhen;
 }
 
 /** 动作关系分组（纯函数；UI 渲染 / 描述投影 / 测试共用同一口径）。 */

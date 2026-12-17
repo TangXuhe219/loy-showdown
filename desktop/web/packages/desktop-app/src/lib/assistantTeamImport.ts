@@ -28,6 +28,7 @@ import { loadPetCatalog } from '@web/data/petCatalog';
 import { seedDataSource } from '@web/data/seedDataSource';
 import { loadSkillCatalog } from '@web/data/skillCatalog';
 import { toWasmPetForm } from '@web/core/teamToWasm';
+import { freezeTeamCard } from '@web/core/battleTeamCard';
 import { diagLog } from './assistantCapture';
 import {
   normalizeTradToSimp,
@@ -70,10 +71,27 @@ export type MyTeamConfigSnapshot = {
   skillIds: number[];
 };
 let importedMyTeamConfig: MyTeamConfigSnapshot[] | null = null;
+/**
+ * ADR-493 P5：开局带入时冻结的我方队伍 id + 队卡快照（`team_gamescript/v1` 原样 JSON 字符串）。
+ * 供悬浮助手局落 BattleRecord.myTeamId / myGamescriptSnapshot（复盘计划对照与上传 team_context）；
+ * 无带入 ⇒ null；在 `clearImportedTeam()` 前读取（结算落库早于边界清空）。
+ */
+let importedTeamId: string | null = null;
+let importedGamescriptSnapshot: string | null = null;
 
 /** 读我方配置统计快照（null = 本局未带入/已清空）。须在 `clearImportedTeam()` 前读取。 */
 export function getMyTeamConfigSnapshot(): MyTeamConfigSnapshot[] | null {
   return importedMyTeamConfig;
+}
+
+/** ADR-493 P5：读开局冻结的我方队伍 id（null = 本局未带入/已清空）。 */
+export function getImportedTeamId(): string | null {
+  return importedTeamId;
+}
+
+/** ADR-493 P5：读开局冻结的队卡快照 JSON（null = 无带入或队伍无剧本/已清空）。 */
+export function getImportedGamescriptSnapshot(): string | null {
+  return importedGamescriptSnapshot;
 }
 
 /** 读态（ensureEngineSession 消费）：null = 本局未带入（走视觉+白名单兜底路径）。 */
@@ -172,6 +190,8 @@ export function clearImportedTeam(): void {
   importedResonanceMagic = null;
   importedEpoch = 0;
   importedMyTeamConfig = null;
+  importedTeamId = null;
+  importedGamescriptSnapshot = null;
   publishImportedSkills(null);
   setImportedIvTextByPet({});
 }
@@ -286,12 +306,15 @@ async function applyTeamImport(teamId: string): Promise<void> {
     importedPets = pets;
     importedMyTeamConfig = config;
     importedTeamName = team.name;
+    const frozen = freezeTeamCard(team);
+    importedTeamId = frozen.teamId;
+    importedGamescriptSnapshot = frozen.gamescriptSnapshot;
     importedResonanceMagic = await resolveMagicName(team.magicId);
     importedEpoch = getProtocolBattleEpoch();
     publishImportedSkills(pets);
     diagLog(
       'team-import',
-      `队伍带入成功：「${team.name}」配置槽 ${named.length}/${pets.length}（纪元=${importedEpoch || '-'}；引擎我方侧将以此为准，识别仅交叉校验）`,
+      `队伍带入成功：「${team.name}」配置槽 ${named.length}/${pets.length}（纪元=${importedEpoch || '-'}；队卡=${frozen.gamescriptSnapshot ? '已冻结' : '无'}；引擎我方侧将以此为准，识别仅交叉校验）`,
     );
   } catch (e) {
     diagLog('team-import', `带入异常：${String(e)}`);
@@ -417,6 +440,9 @@ export async function tryAutoImportTeam(
     importedPets = pets;
     importedMyTeamConfig = config;
     importedTeamName = pick.name;
+    const frozen = freezeTeamCard(pick);
+    importedTeamId = frozen.teamId;
+    importedGamescriptSnapshot = frozen.gamescriptSnapshot;
     importedResonanceMagic = await resolveMagicName(pick.magicId);
     importedEpoch = getProtocolBattleEpoch();
     publishImportedSkills(pets);

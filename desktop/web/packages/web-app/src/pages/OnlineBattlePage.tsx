@@ -780,7 +780,12 @@ export default function OnlineBattlePage() {
    * 仅作用于训练/点评排除，见 battleKindMarker）。训练/点评类（assistant_sim 等）
    * 不经本页，天然排除。
    */
-  const saveOnlineBattleRecord = async (winnerId: string, finalState?: WsBattleState, reason?: string) => {
+  const saveOnlineBattleRecord = async (
+    winnerId: string,
+    finalState?: WsBattleState,
+    reason?: string,
+    frozenTeamCard?: { myTeamId?: string | null; myGamescriptSnapshot?: string | null },
+  ) => {
     try {
       // 终局快照实时定位我方侧（不依赖 WS 建连时的闭包 sideIdx，防首帧错位）
       const state = finalState ?? battleState;
@@ -821,6 +826,11 @@ export default function OnlineBattlePage() {
         isAiOpponent: false,
         assistantGuided: 0,
         nameLookup,
+        // ADR-493 P5：开局冻结的我方队伍 id / 队卡快照（在线匹配/房间/征召时写入 store）
+        ...(frozenTeamCard?.myTeamId ? { myTeamId: frozenTeamCard.myTeamId } : {}),
+        ...(frozenTeamCard?.myGamescriptSnapshot
+          ? { myGamescriptSnapshot: frozenTeamCard.myGamescriptSnapshot }
+          : {}),
       };
       // 回填赛季/数据包元数据（失败不阻塞落盘，与本地 AI 记录口径一致）
       const meta = await getBattleMeta().catch(() => null);
@@ -982,6 +992,13 @@ export default function OnlineBattlePage() {
         // 不写本地战绩、不入逐回合训练上传、不发奖励提示（服务端对取消局不持久化
         // 不发币，提示会虚标）；结算屏「对局取消」标题口径维持不变。
         const cancelledEnd = msg.winner_id === '';
+        // ADR-493 P5：setEnd 会清空开局冻结队卡快照（防跨局串队）⇒ 先抓取再落本地记录
+        const frozenTeamCard = cancelledEnd
+          ? null
+          : {
+              myTeamId: useOnlineBattleStore.getState().myTeamId,
+              myGamescriptSnapshot: useOnlineBattleStore.getState().myGamescriptSnapshot,
+            };
         setEnd(msg.winner_id, msg.reason);
         pushLog(t('online_battle_log_match_end', { reason: msg.reason }));
         // ADR-048 F-4：对局结束埋点（**核心动作 B**，北极星口径）。
@@ -1006,7 +1023,7 @@ export default function OnlineBattlePage() {
         }
         // B3：写本地战绩（/battles 可见在线对局，=BUG-7）；取消局不落库（会话AD）。
         if (!cancelledEnd) {
-          void saveOnlineBattleRecord(msg.winner_id, msg.state, msg.reason);
+          void saveOnlineBattleRecord(msg.winner_id, msg.state, msg.reason, frozenTeamCard ?? undefined);
           // ADR-027：终局入队逐回合数据（不依赖上报结果，双通道独立）。
           // pvp_room（自建房间）排除训练上传，对齐 Flutter startRoomBattle stateFeatures 空。
           if (battleKind === 'pvp_human') void enqueueOnlineTurnsUpload(msg.winner_id, msg.state);

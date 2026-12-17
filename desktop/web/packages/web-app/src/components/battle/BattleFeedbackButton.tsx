@@ -21,7 +21,8 @@
  */
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { colors, borderRadius, spacing } from '@loyshowdown/shared-ui';
+import { MessageSquare } from 'lucide-react';
+import { colors, borderRadius, spacing, typography } from '@loyshowdown/shared-ui';
 import { BugReportDialog } from '../selfCombat/BugReportDialog';
 import { buildBattleFeedbackPayload } from '../../data/battleFeedbackPayload';
 
@@ -63,16 +64,35 @@ export function BattleFeedbackButton({
         type="button"
         data-testid="battle_feedback_open"
         onClick={() => setOpen(true)}
-        style={{
-          padding: compact ? '2px 8px' : '6px 14px',
-          fontSize: compact ? 11 : 13,
-          borderRadius: borderRadius.sm,
-          border: `1px solid ${colors.border}`,
-          background: 'transparent',
-          color: colors.textSecondary,
-          cursor: 'pointer',
-        }}
+        style={
+          compact
+            ? {
+                padding: '2px 8px',
+                fontSize: typography.caption.fontSize,
+                borderRadius: borderRadius.sm,
+                border: `1px solid ${colors.border}`,
+                background: 'transparent',
+                color: colors.textSecondary,
+                cursor: 'pointer',
+              }
+            : {
+                height: 36,
+                padding: `0 ${spacing.s14}px`,
+                borderRadius: borderRadius.round,
+                border: 'none',
+                background: 'transparent',
+                color: colors.textSecondary,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: spacing.s6,
+                ...typography.bodySecondary,
+                fontWeight: 500,
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
+              }
+        }
       >
+        {!compact && <MessageSquare size={15} aria-hidden="true" />}
         {t('battle_feedback_entry')}
       </button>
       {open && (

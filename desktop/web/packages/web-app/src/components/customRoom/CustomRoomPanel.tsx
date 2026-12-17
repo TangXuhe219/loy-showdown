@@ -36,6 +36,7 @@ import { loadSkillCatalog } from '../../data/skillCatalog';
 import { resonanceMagicName } from '../../data/lineupCodeService';
 import { teamToServerSpec, type ServerTeamSpec } from '../../core/teamToServerSpec';
 import { buildReadyPets } from '../../core/readyPetSynthesis';
+import { freezeTeamCard } from '../../core/battleTeamCard';
 import { createCustomRoom, joinRoomByCode, startRoom, leaveRoom, roomStatus, type RoomStatusResponse } from '../../api/rooms';
 import { getAccessToken, useAuthStore } from '../../stores/authStore';
 import { useCustomRoomStore } from '../../stores/customRoomStore';
@@ -268,7 +269,12 @@ export default function CustomRoomPanel({ initialTeamId, wrapCard = true, maxWid
     }
     // 6v6：进房时机持久化首发确认完整预览（3v3 由征召完成后写入真实 3 只）
     if (!isDraft3v3 && selectedTeam) {
+      // ADR-493 P5：开局冻结我方队伍 id + 队卡快照（原样式冻结，不随赛后改卡变化）
+      const frozen = freezeTeamCard(selectedTeam);
+      useOnlineBattleStore.getState().setMyTeamCard(frozen.teamId, frozen.gamescriptSnapshot);
       void buildReadyPets(selectedTeam).then((pets) => useOnlineBattleStore.getState().setReadyPets(pets)).catch(() => undefined);
+    } else if (isDraft3v3) {
+      useOnlineBattleStore.getState().setMyTeamCard(null, null);
     }
     return spec;
   };

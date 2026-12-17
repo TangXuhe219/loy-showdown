@@ -24,6 +24,7 @@ import { animation, borderRadius, Button, colors, shadows, spacing, tint, typogr
 import { selectActiveProfile, useAiAssistantStore } from '../../stores/aiAssistantStore';
 import { AiAssistantHttpError, askAssistant } from '../../api/aiAssistant';
 import { loadPetCatalog, petAvatarUrlBySlot, type PetFamily } from '../../data/petCatalog';
+import { safeStorage } from '../../utils/safeStorage';
 import { seedDataSource, type ResonanceMagicData } from '../../data/seedDataSource';
 import { PetSelectionDialog } from '../petSelection/PetSelectionDialog';
 import type { Team } from '../../data/teamStore';
@@ -199,6 +200,36 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
     onChange(next);
     return true;
   };
+
+  // ADR-493 P5：消费「对局复盘 → 采纳到队伍剧本」交接草稿（一次性；只预填编辑器，不自动保存队伍）
+  useEffect(() => {
+    if (!team.id || team.id === 'new') return;
+    const key = `loy.gamescript.pending_adopt.v1:${team.id}`;
+    const raw = safeStorage.getItem(key);
+    if (!raw) return;
+    safeStorage.removeItem(key);
+    try {
+      const parsed = JSON.parse(raw) as { schema?: unknown; teamId?: unknown; draft?: unknown };
+      if (parsed.schema !== 'gamescript_pending_adopt/v1' || parsed.teamId !== team.id) return;
+      if (!parsed.draft || typeof parsed.draft !== 'object' || Array.isArray(parsed.draft)) return;
+      const draft = parsed.draft as GamescriptStepJson;
+      const current = steps;
+      if (current.length >= GAMESCRIPT_MAX_STEPS) {
+        setGenHint(t('team_edit_gamescript_adopted_full'));
+        return;
+      }
+      if (current.some((s) => JSON.stringify(s) === JSON.stringify(draft))) {
+        setGenHint(t('team_edit_gamescript_adopted_hint'));
+        return;
+      }
+      const ok = apply([...current, draft]);
+      setGenHint(ok ? t('team_edit_gamescript_adopted_hint') : t('team_edit_gamescript_adopt_failed'));
+      if (ok) setExpandedIndex(current.length);
+    } catch {
+      /* 损坏草稿忽略，不阻塞编辑 */
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [team.id]);
 
   const mutateStep = (index: number, patch: Partial<GamescriptStepJson>): boolean =>
     apply(steps.map((s, i) => (i === index ? { ...s, ...patch } : s)));
