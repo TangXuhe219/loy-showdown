@@ -436,7 +436,7 @@ function drawStatsBand(ctx: CanvasRenderingContext2D, digest: BattleDigest, acce
 
   ctx.fillStyle = TEXT_PRIMARY;
   ctx.font = `700 20px ${FONT_STACK}`;
-  ctx.fillText('亮点数据', PAD_X, STATS_BAND_Y + 34);
+  ctx.fillText('亮点数据', PAD_X, STATS_BAND_Y + 30);
 
   const barMaxW = CONTENT_W;
   const drawDamageRow = (label: string, value: number | null, baseY: number, color: string): void => {
@@ -455,12 +455,14 @@ function drawStatsBand(ctx: CanvasRenderingContext2D, digest: BattleDigest, acce
     ctx.fill();
   };
   if (hasDamage) {
-    drawDamageRow('我方总伤害', dmgMy, STATS_BAND_Y + 62, accent);
-    drawDamageRow('对手总伤害', dmgOpp, STATS_BAND_Y + 100, 'rgba(61,50,41,0.35)');
+    drawDamageRow('我方总伤害', dmgMy, STATS_BAND_Y + 56, accent);
+    // 行距 38：下一行标签文字顶（基线−14）不碰上一行伤害条底（+21）（2026-12-18 用户反馈重叠后全面复核）
+    drawDamageRow('对手总伤害', dmgOpp, STATS_BAND_Y + 94, 'rgba(61,50,41,0.35)');
   }
 
   if (hasKo) {
-    const koBaseY = STATS_BAND_Y + STATS_BAND_H - 17;
+    // 基线 = 带顶 +138：与对手伤害条底（+115）留 6px 净空，不压条
+    const koBaseY = STATS_BAND_Y + 138;
     ctx.fillStyle = TEXT_SECONDARY;
     ctx.font = `400 15px ${FONT_STACK}`;
     ctx.fillText('击杀', PAD_X, koBaseY);
@@ -603,10 +605,10 @@ export async function renderBattleShareCanvas(input: BattleShareRenderInput): Pr
   ctx.font = `400 18px ${FONT_STACK}`;
   ctx.fillText(clipText(ctx, metaParts.join(' · '), 620), PAD_X, 152);
 
-  // 双方阵容（真立绘小卡）
+  // 双方阵容（真立绘小卡；两队间 24px，标签行文字顶不贴上一队卡底）
   let y = 192;
   y = drawTeamSection(ctx, y, '我方', digest.teams.my, myVisuals, digest.appearance_order.my, digest.appearance_order.basis);
-  y = drawTeamSection(ctx, y + 20, '对手', digest.teams.opp, oppVisuals, digest.appearance_order.opp, digest.appearance_order.basis);
+  y = drawTeamSection(ctx, y + 24, '对手', digest.teams.opp, oppVisuals, digest.appearance_order.opp, digest.appearance_order.basis);
 
   // 本局亮点（底部不超过数据带顶 - 24）
   const highlights = battleShareHighlightsOf(digest, input.review);
