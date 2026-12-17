@@ -949,14 +949,9 @@ fn save_regions(root_dir: String, file_name: String, content: String) -> Result<
     Ok(())
 }
 
-/// 把标定热更档写入 `root_dir/regions_override/`（2026-10-18 标定热更机制）。
-///
-/// 与 `save_regions` 分开：override 是运行时热更层，优先于内置档、**不回写仓库源**；
-/// 远端校准包下载后落这里，下一次识别 `loadRegionConfigWithOverride` 直读生效。
-#[tauri::command]
-fn save_regions_override(root_dir: String, file_name: String, content: String) -> Result<(), String> {
-    let root = PathBuf::from(&root_dir);
-    let fname = PathBuf::from(&file_name);
+/// 校验热更标定档文件名（`regions_*.json` 纯文件名，禁路径穿越）。
+fn validate_region_override_file_name(file_name: &str) -> Result<(), String> {
+    let fname = PathBuf::from(file_name);
     if fname.is_absolute()
         || fname
             .components()
@@ -969,12 +964,50 @@ fn save_regions_override(root_dir: String, file_name: String, content: String) -
     {
         return Err("非法标定文件名（须为 regions_*.json 纯文件名）".to_string());
     }
-    let dir = root.join("regions_override");
-    std::fs::create_dir_all(&dir).map_err(|e| format!("创建 regions_override 失败: {e}"))?;
-    let path = dir.join(&fname);
+    Ok(())
+}
+
+/// 把热更标定档写到指定 `regions_override` 目录（路径可单测；不依赖进程级存储布局）。
+fn write_regions_override_at(override_dir: &Path, file_name: &str, content: &str) -> Result<PathBuf, String> {
+    validate_region_override_file_name(file_name)?;
+    std::fs::create_dir_all(override_dir).map_err(|e| format!("创建 regions_override 失败: {e}"))?;
+    let path = override_dir.join(file_name);
     std::fs::write(&path, content).map_err(|e| format!("写入标定 override 失败: {e}"))?;
+    Ok(path)
+}
+
+/// 从指定 `regions_override` 目录读热更标定档（不存在/非法名返回 Err）。
+fn read_regions_override_at(override_dir: &Path, file_name: &str) -> Result<String, String> {
+    validate_region_override_file_name(file_name)?;
+    let path = override_dir.join(file_name);
+    if !path.is_file() {
+        return Err("文件不存在".to_string());
+    }
+    std::fs::read_to_string(&path).map_err(|e| format!("读取标定 override 失败: {e}"))
+}
+
+/// 把标定热更档写入稳定数据目录 `<data_dir>/regions_override/`（2026-12-17 根治）。
+///
+/// 与 `save_regions` 分开：override 是运行时热更层，优先于内置档、**不回写仓库源**；
+/// 远端校准包下载后落这里，下一次识别 `loadRegionConfigWithOverride` 直读生效。
+///
+/// 落盘位置曾经是 exe 旁 `assets/config/regions_override/`，换候选包/重装换目录即丢失，
+/// 而 localStorage 的 `applied_version` 共享 → 跳过重下 → 标定档永久失配；
+/// 现改为稳定 `data_dir`（跨构建持久，遵守 ADR-182 自定义存储根）。
+#[tauri::command]
+fn save_regions_override(file_name: String, content: String) -> Result<(), String> {
+    crate::storage::ensure_writable()?;
+    let path = write_regions_override_at(&crate::storage::regions_override_dir(), &file_name, &content)?;
     log::info!(target: "loy::assistant", "[save_regions_override] 已写入热更档: {}", path.display());
     Ok(())
+}
+
+/// 读取稳定数据目录 `<data_dir>/regions_override/` 下的热更标定档。
+///
+/// 供前端 `loadRegionConfigWithOverride` 优先读取（旧 exe 旁 override 目录保留作兼容回退）。
+#[tauri::command]
+fn load_regions_override(file_name: String) -> Result<String, String> {
+    read_regions_override_at(&crate::storage::regions_override_dir(), &file_name)
 }
 
 /// 可选种子文件热更缓存白名单（ADR-207）。
@@ -1367,6 +1400,55 @@ mod region_mirror_tests {
         // 非标定档（模板热更产物等）一律不镜像：纯文件名门，无需文件系统
         assert!(mirror_regions_to_repo(std::path::Path::new("Z:/nowhere"), "head_templates.bin", "x").is_none());
         assert!(mirror_regions_to_repo(std::path::Path::new("Z:/nowhere"), "head_extra_v1.json", "x").is_none());
+    }
+}
+
+#[cfg(test)]
+mod regions_override_tests {
+    //! 热更标定档稳定目录读写 + 文件名闸单测（不触真实 data_dir）。
+
+    use super::*;
+
+    fn tmp_override_dir(tag: &str) -> PathBuf {
+        std::env::temp_dir().join(format!(
+            "loy_override_{tag}_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis())
+                .unwrap_or(0)
+        ))
+    }
+
+    #[test]
+    fn write_then_read_roundtrip_in_stable_override_dir() {
+        let dir = tmp_override_dir("roundtrip");
+        let content = r#"{"regions":{}}"#;
+        let path = write_regions_override_at(&dir, "regions_pc_1_60(1280x768).json", content).unwrap();
+        assert!(path.is_file());
+        assert_eq!(
+            read_regions_override_at(&dir, "regions_pc_1_60(1280x768).json").unwrap(),
+            content
+        );
+        // 不存在的档位 ⇒ Err（前端据此回退内置档）
+        assert!(read_regions_override_at(&dir, "regions_pc_1_60(1920x1200).json").is_err());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn override_file_name_guard_rejects_traversal_and_non_regions() {
+        for bad in [
+            "../regions_pc_evil.json",
+            "sub/regions_pc_evil.json",
+            "regions_pc_evil.txt",
+            "head_templates.bin",
+            "regions_..json",
+        ] {
+            assert!(validate_region_override_file_name(bad).is_err(), "应拒绝：{bad}");
+            assert!(write_regions_override_at(Path::new("Z:/nowhere"), bad, "x").is_err());
+            assert!(read_regions_override_at(Path::new("Z:/nowhere"), bad).is_err());
+        }
+        assert!(validate_region_override_file_name("regions_pc_1_60(1280x768).json").is_ok());
     }
 }
 
@@ -3944,6 +4026,7 @@ assistant_overlay::create_overlay_at_setup(app.handle())
             save_truth,
             save_regions,
             save_regions_override,
+            load_regions_override,
             read_seed_cache,
             save_seed_cache,
             load_region_config,

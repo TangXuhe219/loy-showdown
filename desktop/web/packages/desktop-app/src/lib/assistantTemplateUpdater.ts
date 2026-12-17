@@ -10,14 +10,14 @@
  * - 静默容错：任一步失败仅返回 reason，不抛出、不阻断主链路（识别回退内置模板）；
  * - 节流：CHECK_INTERVAL_MS（12h）内不重复检查（页面挂载触发点共用）；
  * - 完整性：逐文件 sha256 + size 校验，任一失败全部放弃（不落半套模板）；
- * - 已应用版本记录在 localStorage：同版本跳过下载（Android 侧另有磁盘 size 复核，
- *   桌面 override 落盘为 b64 文本，size 复核改为「应用清单 manifest 比对」，语义等价）；
+ * - 已应用版本记录在 localStorage：同版本且**本地文件实际校验通过**才跳过下载
+ *   （ADR-500：换构建/文件丢失时版本号仍在，旧实现会误判「已是最新版本」导致标定档永久失配）；
  * - 服务端版本回退（activate 到旧版）同样走「版本号变化 → 重下」。
  *
  * regions_override 热更语义（Android RegionConfigLoader §4.1-2 对齐）：
- * loadRegionConfigWithOverride 优先读 assets/config/regions_override/{同名文件}
- * （每次直读磁盘不缓存，手动放置/热更即生效），回退 assets/config/{文件}；
- * family 一致性由「同名文件 = 同家族」天然保证。
+ * 落盘稳定目录 `<data_dir>/regions_override/{同名文件}`（跨构建持久），读取顺序：
+ * 稳定 override → 旧 exe 旁 `assets/config/regions_override/{同名文件}`（兼容回退）→
+ * 内置 `assets/config/{文件}`；每次直读磁盘不缓存，手动放置/热更即生效。
  *
  * URL 安全：仅允许 http/https；目标 host 为用户在设置页显式配置的网关基地址
  * （gatewayConfig 归一化存储，与离线闸门/健康探针同一信任来源），非不可信输入。
@@ -30,6 +30,16 @@ import { getGatewayApiBase } from './gatewayConfig';
 // V42o：模板热更落盘后重载宿主识别引擎（前端侧仅需清状态缓存 + 记录留痕）。
 import { resetRecognitionEngine } from './assistantRecognitionEngine';
 import { diagLog } from './assistantCapture';
+import {
+  buildAppliedManifest,
+  isRegionsCalibrationPath,
+  manifestMatchesLatest,
+  parseAppliedManifest,
+  storedConfigFileName,
+  verifyAppliedFiles,
+  type ConfigTextReader,
+  type PhashFileMeta,
+} from './templateUpdatePolicy';
 
 /** 检查节流：12 小时内不重复（Android CHECK_INTERVAL_MS 同值）。 */
 const CHECK_INTERVAL_MS = 12 * 60 * 60 * 1000;
@@ -66,12 +76,7 @@ function isAllowedTemplateFile(name: string): boolean {
   return false;
 }
 
-/** /phash/latest 清单条目（服务端 routes/phash.rs 契约）。 */
-interface PhashFileMeta {
-  path: string;
-  sha256: string;
-  size: number;
-}
+/** /phash/latest 清单条目类型见 `templateUpdatePolicy.ts`（服务端 routes/phash.rs 契约）。 */
 
 /** 热更检查结果（供调用方提示/诊断）。 */
 export interface TemplateUpdateResult {
@@ -117,6 +122,25 @@ function writeLocal(key: string, value: string | null): void {
   else safeSetItem(key, value);
 }
 
+function configTextReader(dir: string): ConfigTextReader {
+  return async (kind, fileName) => {
+    try {
+      if (kind === 'stable_override') {
+        return await invoke<string>('load_regions_override', { fileName });
+      }
+      if (kind === 'legacy_override') {
+        return await invoke<string>('load_region_config', {
+          rootDir: dir,
+          fileName: `regions_override/${fileName}`,
+        });
+      }
+      return await invoke<string>('load_region_config', { rootDir: dir, fileName });
+    } catch {
+      return null;
+    }
+  };
+}
+
 /** 重置节流窗（诊断/手动触发用）。 */
 export function resetTemplateUpdateThrottle(): void {
   writeLocal(KEY_LAST_CHECK_MS, null);
@@ -125,15 +149,32 @@ export function resetTemplateUpdateThrottle(): void {
 /**
  * 检查并应用远端模板包（静默容错，任何失败返回 applied=false + reason）。
  *
- * 流程：节流 → 网关/登录态 → GET {api}/phash/latest（Bearer）→ 需下载文件过滤 →
- * 同版本跳过 → 逐文件下载 + sha256/size 校验 → 全部就绪后统一落盘
- * （JSON 直写；`.bin` 以 `.b64` 文本落盘）→ 记版本号。
+ * 流程：本地已应用文件完整性自检（缺失⇒跳过 12h 节流）→ 节流 → 网关/登录态 →
+ * GET {api}/phash/latest（Bearer）→ 需下载文件过滤 → 同版本且清单一致且本地文件
+ * 实际校验通过才跳过 → 逐文件下载 + sha256/size 校验 → 全部就绪后统一落盘
+ * （JSON 直写；`.bin` 以 `.b64` 文本落盘；`regions_*.json` 写稳定数据目录）→ 记版本号。
  */
 export async function checkAndApplyRemoteTemplates(): Promise<TemplateUpdateResult> {
   const now = Date.now();
   const last = Number.parseInt(readLocal(KEY_LAST_CHECK_MS) ?? '0', 10) || 0;
+  const appliedVersion = readLocal(KEY_APPLIED_VERSION);
+  const appliedManifest = parseAppliedManifest(readLocal(KEY_APPLIED_MANIFEST));
+  const configDir = await invoke<string>('default_assets_config_dir').catch(() => '');
   if (now - last < CHECK_INTERVAL_MS) {
-    return { applied: false, version: '', reason: '节流窗内（12h）' };
+    // ADR-500：节流前先复核已应用清单的本地文件是否还在（换构建目录/清盘/损坏）。
+    // 缺失时不能被 12h 节流压住，直接放行去服务端重下。
+    if (configDir && appliedVersion && appliedManifest && appliedManifest.length > 0) {
+      const local = await verifyAppliedFiles(appliedManifest, configTextReader(configDir), sha256Hex);
+      if (local.ok) {
+        return { applied: false, version: '', reason: '节流窗内（12h）' };
+      }
+      diagLog(
+        'recognition',
+        `热更本地文件缺失/不符（version=${appliedVersion}）⇒ 跳过 12h 节流，准备重新拉取：${local.mismatched.join(',')}`,
+      );
+    } else {
+      return { applied: false, version: '', reason: '节流窗内（12h）' };
+    }
   }
   writeLocal(KEY_LAST_CHECK_MS, String(now));
 
@@ -155,16 +196,20 @@ export async function checkAndApplyRemoteTemplates(): Promise<TemplateUpdateResu
     const files = (latest.files ?? []).filter((f) => isAllowedTemplateFile(f.path));
     if (files.length === 0) return { applied: false, version: '', reason: '清单无白名单内文件' };
 
-    // 同版本且清单一致（size 集合相同）→ 无需更新（版本回退会改变清单 → 触发重下）。
-    if (readLocal(KEY_APPLIED_VERSION) === version) {
-      const appliedManifest = readLocal(KEY_APPLIED_MANIFEST);
-      const manifest = JSON.stringify(files.map((f) => [f.path, f.size]));
-      if (appliedManifest === manifest) {
+    // ADR-500：同版本且清单一致还不够——必须本地文件实际校验通过；缺失/损坏则强制重下。
+    if (appliedVersion === version && manifestMatchesLatest(appliedManifest, files)) {
+      const local = configDir
+        ? await verifyAppliedFiles(files, configTextReader(configDir), sha256Hex)
+        : { ok: false, mismatched: ['assets_config_dir'] };
+      if (local.ok) {
         return { applied: false, version, reason: '已是最新版本' };
       }
+      diagLog(
+        'recognition',
+        `热更本地文件缺失/不符（version=${version}）⇒ 强制重新下载：${local.mismatched.join(',')}`,
+      );
     }
 
-    const configDir = await invoke<string>('default_assets_config_dir');
     if (!configDir) return { applied: false, version: '', reason: 'assets/config 目录不可用' };
 
     // 先全部下载到内存并校验（半套模板比旧模板更糟，全部通过才落盘）
@@ -186,20 +231,19 @@ export async function checkAndApplyRemoteTemplates(): Promise<TemplateUpdateResu
     }
 
     // 统一落盘：JSON 直写；.bin 以 .b64 文本落盘（String 通道安全），digitTemplates 读取侧同名约定。
-    // 区域标定 `regions_*.json` 写 regions_override/（热更优先层，不覆盖内置档）。
+    // 区域标定 `regions_*.json` 写稳定数据目录 regions_override/（跨构建持久，ADR-500）。
     for (const f of downloaded) {
-      const isRegionsCalibration = f.path.startsWith('regions_') && f.path.endsWith('.json');
-      const fileName = f.path.endsWith('.bin') ? `${f.path}.b64` : f.path;
+      const fileName = storedConfigFileName(f.path);
       const content = f.path.endsWith('.bin') ? base64FromBytes(f.bytes) : new TextDecoder().decode(f.bytes);
-      if (isRegionsCalibration) {
-        await invoke('save_regions_override', { rootDir: configDir, fileName, content });
+      if (isRegionsCalibrationPath(f.path)) {
+        await invoke('save_regions_override', { fileName, content });
       } else {
         await invoke('save_regions', { rootDir: configDir, fileName, content });
       }
     }
 
     writeLocal(KEY_APPLIED_VERSION, version);
-    writeLocal(KEY_APPLIED_MANIFEST, JSON.stringify(files.map((f) => [f.path, f.size])));
+    writeLocal(KEY_APPLIED_MANIFEST, buildAppliedManifest(files));
     // V42o（2026-09-23）：识别模板已落盘 ⇒ **宿主识别引擎必须重载**，否则新模板（尤其训练闭环
     // 附加索引 `head-templates_template_extra_v*`）要等下次重启才被读取——「热更落盘但引擎仍用旧池」
     // 是静默失效；此处显式重载 + 清前端状态缓存（下一次识别即生效）。
@@ -218,18 +262,23 @@ export async function checkAndApplyRemoteTemplates(): Promise<TemplateUpdateResu
 
 /**
  * 区域标定加载（regions_override 热更语义，Android RegionConfigLoader.loadFamily 对齐）：
- * 优先 assets/config/regions_override/{同名文件}（直读磁盘不缓存，热更即生效），
- * 回退 assets/config/{文件}；两处都失败抛错由调用方兜底。
+ * 优先稳定数据目录 `regions_override/{同名文件}`（直读磁盘不缓存，热更即生效），
+ * 回退旧 exe 旁 `assets/config/regions_override/{同名文件}`（兼容）→
+ * `assets/config/{文件}`（内置档）；都失败抛错由调用方兜底。
  *
  * `fileName` 须为纯文件名（如 `regions_mobile_2_33(2670x1200).json`）。
  */
 export async function loadRegionConfigWithOverride(dir: string, fileName: string): Promise<string> {
   try {
-    return await invoke<string>('load_region_config', {
-      rootDir: dir,
-      fileName: `regions_override/${fileName}`,
-    });
+    return await invoke<string>('load_regions_override', { fileName });
   } catch {
-    return invoke<string>('load_region_config', { rootDir: dir, fileName });
+    try {
+      return await invoke<string>('load_region_config', {
+        rootDir: dir,
+        fileName: `regions_override/${fileName}`,
+      });
+    } catch {
+      return invoke<string>('load_region_config', { rootDir: dir, fileName });
+    }
   }
 }
