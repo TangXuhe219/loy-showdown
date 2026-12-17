@@ -348,6 +348,9 @@ export default function SelfCombatPage() {
       // 个体/血脉/技能/球，与 LocalAiBattlePage 快照同形）。
       myTeamSnapshot: team0 ? JSON.stringify({ pets: teamToWasmPets(team0) }) : undefined,
       opponentTeamSnapshot: team1 ? JSON.stringify({ pets: teamToWasmPets(team1) }) : undefined,
+      // ADR-493 P5：开局冻结我方队伍 id 与队卡快照（用于复盘计划对照；无队卡 = undefined）
+      myTeamId: team0?.id,
+      myGamescriptSnapshot: team0?.gameScript ? JSON.stringify(team0.gameScript) : undefined,
       // 本地记录 matchType 与上传侧保持一致：manual_record（ADR-082：记录模式与互搏模拟同通道）
       matchType: 'manual_record',
       isAiOpponent: false,

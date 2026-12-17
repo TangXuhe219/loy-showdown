@@ -431,6 +431,10 @@ export default function SettingsPage() {
   const [trainingAllowed, setTrainingAllowed] = useState(true);
   const [trainingLoaded, setTrainingLoaded] = useState(false);
   const [trainingUpdating, setTrainingUpdating] = useState(false);
+  // ADR-493 D6：「上传对局总结帮助改进 AI」（opt-in，默认关）
+  const [summaryUploadOptIn, setSummaryUploadOptIn] = useState(false);
+  const [summaryUploadLoaded, setSummaryUploadLoaded] = useState(false);
+  const [summaryUploadUpdating, setSummaryUploadUpdating] = useState(false);
   const [cleaningCache, setCleaningCache] = useState(false);
   // ADR-027：隐私政策同意状态（入口跳转 /privacy 文档页，同意/撤回动作随文档）
   const { consented } = usePrivacyConsentStore();
@@ -482,6 +486,7 @@ export default function SettingsPage() {
     if (!account) {
       setPrivacyLoaded(false);
       setTrainingLoaded(false);
+      setSummaryUploadLoaded(false);
       return;
     }
     let cancelled = false;
@@ -508,6 +513,17 @@ export default function SettingsPage() {
       })
       .catch(() => {
         if (!cancelled) setTrainingLoaded(true);
+      });
+    // ADR-493 D6：对局总结上传开关（opt-in；失败保持默认关）
+    settingsApi
+      .getBattleSummaryUpload()
+      .then((res) => {
+        if (cancelled) return;
+        setSummaryUploadOptIn(res.opt_in === true);
+        setSummaryUploadLoaded(true);
+      })
+      .catch(() => {
+        if (!cancelled) setSummaryUploadLoaded(true);
       });
     return () => {
       cancelled = true;
@@ -546,6 +562,22 @@ export default function SettingsPage() {
       setTrainingAllowed(!v); // 回滚
     } finally {
       setTrainingUpdating(false);
+    }
+  };
+
+  /** ADR-493 D6：切换「上传对局总结帮助改进 AI」（乐观更新 + 回滚）。 */
+  const handleSummaryUploadChange = async (v: boolean) => {
+    if (summaryUploadUpdating) return;
+    setSummaryUploadOptIn(v);
+    setSummaryUploadUpdating(true);
+    try {
+      await settingsApi.updateBattleSummaryUpload(v);
+      toast(t('settings_training_consent_updated'), 'success');
+    } catch {
+      toast(t('settings_training_consent_save_failed'), 'error');
+      setSummaryUploadOptIn(!v);
+    } finally {
+      setSummaryUploadUpdating(false);
     }
   };
 
@@ -640,6 +672,15 @@ export default function SettingsPage() {
           subtitle={battle.acceptChallengeEnabled ? t('settings_challenge_on') : t('settings_challenge_off')}
           checked={battle.acceptChallengeEnabled}
           onChange={battle.setAcceptChallengeEnabled}
+        />
+        {/* ── ADR-493 D3：对局结束自动生成对局总结（默认关；标签逐字按用户拍板文案）── */}
+        <div style={{ height: 1, background: colors.border, margin: '0 16px' }} />
+        <SwitchRow
+          Icon={FileText}
+          title={t('settings_auto_battle_summary')}
+          subtitle={t('settings_auto_battle_summary_desc')}
+          checked={battle.autoBattleSummary}
+          onChange={battle.setAutoBattleSummary}
         />
         {/* ── 事件展示速度（B7 · 对齐 Flutter battle_settings_page._EventSpeedTile：
             控制回合事件浮层 TurnEventBanner 逐条展示间隔，三档 ChoiceChip）── */}
@@ -808,6 +849,16 @@ export default function SettingsPage() {
               checked={trainingLoaded && trainingAllowed}
               onChange={handleDataTrainingChange}
               disabled={!trainingLoaded || trainingUpdating}
+            />
+            <div style={{ height: 1, background: colors.border, margin: '0 16px' }} />
+            {/* ADR-493 D6：对局总结上传训练贡献（opt-in，默认关；上传原样、训练导出脱敏） */}
+            <SwitchRow
+              Icon={FileText}
+              title={t('settings_summary_upload_consent')}
+              subtitle={t('settings_summary_upload_consent_desc')}
+              checked={summaryUploadLoaded && summaryUploadOptIn}
+              onChange={handleSummaryUploadChange}
+              disabled={!summaryUploadLoaded || summaryUploadUpdating}
             />
             {/* ── 细粒度撤回开关（合规清单 §3.2 / ADR-028，与注销入口分开）──
                 Web 特化：仅「记住密码」「反馈/截图」两个有实际撤回行为；

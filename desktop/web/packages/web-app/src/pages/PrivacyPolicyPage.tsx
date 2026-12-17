@@ -17,8 +17,8 @@ import { colors, spacing, typography, borderRadius } from '@loyshowdown/shared-u
 import { useAuthStore } from '../stores/authStore';
 import { usePrivacyConsentStore } from '../stores/privacyConsentStore';
 
-/** 政策章节数（legal_privacy_web_title_/body_1..10；第 8 节 = ADR-089 云同步阵容训练贡献条款，第 9 节 = ADR-135 对手行为画像条款，第 10 节 = Beta 对局账本条款） */
-const POLICY_SECTION_COUNT = 10;
+/** 政策章节数（legal_privacy_web_title_/body_1..11；第 8 节 = ADR-089 云同步阵容训练贡献条款，第 9 节 = ADR-135 对手行为画像条款，第 10 节 = Beta 对局账本条款，第 11 节 = ADR-493 对局总结/可选训练贡献/公开分享条款） */
+const POLICY_SECTION_COUNT = 11;
 
 export default function PrivacyPolicyPage() {
   const { t } = useTranslation();

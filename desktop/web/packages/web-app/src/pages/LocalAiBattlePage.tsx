@@ -209,6 +209,8 @@ export default function LocalAiBattlePage() {
   const { t } = useTranslation();
   // 技能描述表（长按看效果用；技能目录加载后写入，避免每回合重复查表）
   const skillDescByNameRef = useRef<Map<string, string>>(new Map());
+  // ADR-493 P5：开局冻结我方队伍（含 gameScript 队卡快照；种子兜底队 = null）
+  const playerTeamRef = useRef<Team | null>(null);
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   // ADR-073 D2：旧战斗助手深链收敛——?assistant=1 一律重定向至 /self-combat?assistant=1
@@ -413,6 +415,11 @@ export default function LocalAiBattlePage() {
       snapshot: next,
       myTeamSnapshot,
       opponentTeamSnapshot,
+      // ADR-493 P5：开局冻结我方队伍 id 与队卡快照（种子兜底队无 Team ⇒ undefined）
+      myTeamId: playerTeamRef.current?.id,
+      myGamescriptSnapshot: playerTeamRef.current?.gameScript
+        ? JSON.stringify(playerTeamRef.current.gameScript)
+        : undefined,
       // 本地记录 matchType 与上传侧保持一致：pvp_ai=本地 AI 对战（source 显式 local_sim，对齐 Flutter saveBattle）；
       // ADR-113：选秀局独立打标 draft_pve（对局历史/筛选按模式区分）
       matchType: draftRef.current ? 'draft_pve' : 'pvp_ai',
@@ -497,6 +504,7 @@ export default function LocalAiBattlePage() {
             draft?: { coreId: string; poolVersion: string; draftToken: string };
           };
           const player = matchSnap.player;
+          playerTeamRef.current = player ?? null;
           const aiPets = matchSnap.ai ?? [];
           // E3：记录 AI 对局来源（fallback=匹配超时静默回退，可用于训练；explicit=主动选择 AI）
           aiSourceRef.current = matchSnap.aiSource === 'fallback' ? 'fallback' : 'explicit';
@@ -537,6 +545,7 @@ export default function LocalAiBattlePage() {
           }
         } else {
           snap = buildSnap(pets, skillMap, PLAYER_PET_IDS, AI_PET_IDS, starterIndex);
+          playerTeamRef.current = null;
         }
         // ADR-135 P3：训练对手（ghost）——本账号已由运营绑定则取画像并映射为引擎身份键负载；
         // 未绑定 / 拉取失败 / 映射为空 ⇒ undefined（第三参缺省 = 普通 AI；不降级不自造）。

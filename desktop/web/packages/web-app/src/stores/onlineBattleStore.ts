@@ -85,6 +85,10 @@ export interface OnlineBattleState {
   // ── 首发确认阶段（ReadyStage） ──
   /** 我方出战精灵（匹配页已选队伍持久化，供首发选择） */
   myReadyPets: ReadyPet[];
+  /** ADR-493 P5：开局冻结我方队伍 id / 队卡快照 JSON（匹配页/房间/挑战选定队伍时写入；
+   *  落本地记录 BattleRecord.myTeamId / myGamescriptSnapshot，供复盘 plan_comparison 对照）。 */
+  myTeamId: string | null;
+  myGamescriptSnapshot: string | null;
   /** 对手阵容预览（evt_opponent_joined.enemy_team；仅 p0 主持端会收到） */
   enemyTeam: ReadyPet[];
   /** 我方是否已确认首发（发送 req_confirm_starter 后置 true） */
@@ -115,6 +119,8 @@ export interface OnlineBattleState {
   setError: (msg: string | null) => void;
   /** 持久化我方出战精灵（匹配页在入队/撮合成功时写入） */
   setReadyPets: (pets: ReadyPet[]) => void;
+  /** ADR-493 P5：冻结开局我方队伍 id 与队卡快照（无队伍/选秀现场队传 null）。 */
+  setMyTeamCard: (teamId: string | null, gamescriptSnapshot: string | null) => void;
   /** 写入对手阵容预览（evt_opponent_joined.enemy_team） */
   setEnemyTeam: (pets: ReadyPet[]) => void;
   setMyConfirmed: (on: boolean) => void;
@@ -139,6 +145,8 @@ const initial = {
   opponentAvatarUrl: null,
   error: null,
   myReadyPets: [] as ReadyPet[],
+  myTeamId: null as string | null,
+  myGamescriptSnapshot: null as string | null,
   enemyTeam: [] as ReadyPet[],
   myConfirmed: false,
   enemyConfirmed: false,
@@ -165,6 +173,9 @@ interface BattleRecovery {
   playerId: string;
   opponentName: string | null;
   myReadyPets: ReadyPet[];
+  /** ADR-493 P5：开局冻结队卡（刷新恢复后仍可随结算落库）。 */
+  myTeamId?: string | null;
+  myGamescriptSnapshot?: string | null;
   myConfirmed: boolean;
   /** 自建房间局（CustomRoomPanel 移交前已打 loy.battle.kind=pvp_room 标记；
    * 刷新后标记被消费，由 OnlineBattlePage 挂载时按此重打） */
@@ -223,6 +234,11 @@ export const useOnlineBattleStore = create<OnlineBattleState>((set) => ({
         playerId: recovered.playerId,
         opponentName: recovered.opponentName ?? null,
         myReadyPets: Array.isArray(recovered.myReadyPets) ? recovered.myReadyPets : [],
+        myTeamId: typeof recovered.myTeamId === 'string' && recovered.myTeamId ? recovered.myTeamId : null,
+        myGamescriptSnapshot:
+          typeof recovered.myGamescriptSnapshot === 'string' && recovered.myGamescriptSnapshot
+            ? recovered.myGamescriptSnapshot
+            : null,
         myConfirmed: recovered.myConfirmed === true,
       }
     : {}),
@@ -243,7 +259,16 @@ export const useOnlineBattleStore = create<OnlineBattleState>((set) => ({
       } catch {
         isRoomBattle = false;
       }
-      saveRecovery({ roomId, playerId, opponentName, myReadyPets: s.myReadyPets, myConfirmed: s.myConfirmed, isRoomBattle });
+      saveRecovery({
+        roomId,
+        playerId,
+        opponentName,
+        myReadyPets: s.myReadyPets,
+        myTeamId: s.myTeamId,
+        myGamescriptSnapshot: s.myGamescriptSnapshot,
+        myConfirmed: s.myConfirmed,
+        isRoomBattle,
+      });
       recoveryPending = false;
       return {
         phase: 'matched',
@@ -270,6 +295,11 @@ export const useOnlineBattleStore = create<OnlineBattleState>((set) => ({
       patchRecovery({ myReadyPets });
       return { myReadyPets };
     }),
+  setMyTeamCard: (myTeamId, myGamescriptSnapshot) =>
+    set(() => {
+      patchRecovery({ myTeamId, myGamescriptSnapshot });
+      return { myTeamId, myGamescriptSnapshot };
+    }),
   setEnemyTeam: (enemyTeam) => set({ enemyTeam }),
   setMyConfirmed: (myConfirmed) =>
     set(() => {
@@ -287,7 +317,13 @@ export const useOnlineBattleStore = create<OnlineBattleState>((set) => ({
   setEnd: (winnerId, reason) =>
     set(() => {
       saveRecovery(null);
-      return { end: { winnerId, reason }, phase: 'finished', myReadyPets: [] };
+      return {
+        end: { winnerId, reason },
+        phase: 'finished',
+        myReadyPets: [],
+        myTeamId: null,
+        myGamescriptSnapshot: null,
+      };
     }),
   setReport: (report) => set({ report }),
   reset: () =>

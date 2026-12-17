@@ -17,6 +17,7 @@ import { useAuthStore } from '../../stores/authStore';
 import { useBattleSettingsStore } from '../../stores/battleSettingsStore';
 import { isInBattleFlow } from './OnlineChannel';
 import { loadTeams } from '../../data/teamStore';
+import { freezeTeamCard } from '../../core/battleTeamCard';
 import { loadLastSelectedTeamId } from '../../utils/selectedTeamMemory';
 import { loadPetCatalog } from '../../data/petCatalog';
 import { loadSkillCatalog } from '../../data/skillCatalog';
@@ -109,6 +110,9 @@ export default function ChallengeToast() {
         packFamilyId: challenge.packFamilyId,
       });
       if (res.status === 'matched' && res.room_id && res.player_id) {
+        // ADR-493 P5：开局冻结我方队伍 id + 队卡快照（挑战接受后用于复盘计划对照）
+        const frozen = freezeTeamCard(team);
+        useOnlineBattleStore.getState().setMyTeamCard(frozen.teamId, frozen.gamescriptSnapshot);
         setMatched(res.room_id, res.player_id, res.opponent_name ?? null);
         // 会话AD（P0）：挑战对局此前漏接首发预览填充（setMatched 后 ready 网格空，
         // W15 断链之一）。对齐 CustomRoomPanel.resolveSpec 口径：setMatched 之后异步

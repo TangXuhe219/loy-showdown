@@ -1,25 +1,18 @@
 /**
- * 对局双方阵容「已知信息」展示（2026-11-27）。
+ * 对局双方阵容「已知信息」展示（2026-11-27；ADR-496 重做可折叠阵容区）
  *
- * 布局：标题 + 6 槽网格；每槽显示 名字（+随机角标）/ 性格 / 血脉 / 特性 / 技能，
- * 并在槽底标该槽的**字段来源**（带入队配置 / 协议观测 / 仅名字）。
- *
- * 为什么不复用 `TeamSlotCardView`（广场那张完整卡）：那张卡绑定 `TeamSlotPet`
- * （familId/formId/ivs/ballType/testIds 等编辑器字段），回放侧只有名字/性格/血脉/技能，
- * 强行转换会造一堆空字段；且回放页是 6×2 共 12 槽，卡片过重。故本组件只做**只读轻量版**，
- * 字段口径与 `core/battleRoster.ts` 单源对齐。
- *
- * 口径（L1-019）：未知字段显示「未采集」，不推断、不兜底。
+ * 每侧一个列：标题 + 6 槽行卡（名字 / 特性，性格 · 血脉，技能 chips，来源标注）。
+ * - 未知字段显示「未采集」，不推断、不兜底（L1-019）；
+ * - 血脉中文展示（属性系 →「火系血脉」，首领 →「首领血脉」），不暴露内部 `type:fire` 枚举；
+ * - 只读轻量版：不绑定队伍编辑器字段（`core/battleRoster.ts` 同口径）。
  */
-import { colors, spacing, typography, borderRadius } from '@loyshowdown/shared-ui';
+import { colors, spacing, typography, borderRadius, getTypeName } from '@loyshowdown/shared-ui';
 import { useTranslation } from 'react-i18next';
 import type { RosterSlot } from '../../core/battleRoster';
 
 interface Props {
   title: string;
   slots: Array<RosterSlot | null>;
-  /** 紧凑模式：只显示 名字 + 一行摘要（对手侧/空间不足时用）。 */
-  compact?: boolean;
 }
 
 const PROVENANCE_KEY: Record<RosterSlot['provenance'], string> = {
@@ -34,93 +27,90 @@ const PROVENANCE_COLOR: Record<RosterSlot['provenance'], string> = {
   name_only: colors.textTertiary,
 };
 
-export default function BattleTeamRoster({ title, slots, compact = false }: Props) {
+function bloodlineText(
+  slot: RosterSlot,
+  t: (key: string, opts?: Record<string, unknown>) => string,
+): string | null {
+  if (!slot.bloodlineType) return null;
+  if (slot.bloodlineType === 'leader') return t('roster_bloodline_leader_value');
+  if (slot.bloodlineType === 'type' && slot.bloodlineElement) {
+    return t('roster_bloodline_type_value', { type: getTypeName(t, slot.bloodlineElement) });
+  }
+  return slot.bloodlineElement || slot.bloodlineType;
+}
+
+export default function BattleTeamRoster({ title, slots }: Props) {
   const { t } = useTranslation();
+  const tr = t as unknown as (key: string) => string;
   const filled = slots.filter((s): s is RosterSlot => Boolean(s));
   if (!filled.length) return null;
+  const configured = filled.filter((s) => s.provenance !== 'name_only').length;
 
   return (
-    <div data-testid="battle_team_roster">
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: spacing.xs,
-          marginBottom: spacing.xs,
-        }}
-      >
-        <span style={{ ...typography.body, fontWeight: 700, color: colors.text }}>{title}</span>
-        <span style={{ fontSize: 11, color: colors.textTertiary }}>
-          {filled.filter((s) => s.provenance !== 'name_only').length}/{filled.length}{' '}
-          {t('roster_slots_with_config')}
+    <div
+      data-testid="battle_team_roster"
+      style={{ display: 'flex', flexDirection: 'column', gap: spacing.xs, minWidth: 0 }}
+    >
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: spacing.sm }}>
+        <span style={{ ...typography.bodySecondary, fontWeight: 700, color: colors.text }}>
+          {title}
+        </span>
+        <span style={{ ...typography.captionSecondary, color: colors.textTertiary }}>
+          {configured}/{filled.length} {t('roster_slots_with_config')}
         </span>
       </div>
 
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: compact
-            ? 'repeat(auto-fill, minmax(120px, 1fr))'
-            : 'repeat(auto-fill, minmax(180px, 1fr))',
-          gap: spacing.xs,
-        }}
-      >
+      <div style={{ display: 'flex', flexDirection: 'column', gap: spacing.s6, minWidth: 0 }}>
         {slots.map((slot, idx) => {
-          const key = `slot-${idx}`;
           if (!slot) {
             return (
               <div
-                key={key}
+                key={`empty-${idx}`}
+                data-testid={`battle_team_roster_slot_${idx}`}
                 style={{
-                  border: `1px dashed ${colors.border}`,
-                  borderRadius: borderRadius.md,
-                  padding: spacing.xs,
-                  fontSize: 11,
+                  background: colors.surface,
+                  borderRadius: borderRadius.lg,
+                  padding: `${spacing.s10}px ${spacing.md}px`,
+                  ...typography.captionSecondary,
                   color: colors.textTertiary,
-                  minHeight: 42,
                 }}
               >
                 {idx + 1}. —
               </div>
             );
           }
-          const summaryParts: string[] = [];
-          if (slot.natureName) summaryParts.push(slot.natureName);
-          if (slot.bloodlineType) {
-            summaryParts.push(
-              slot.bloodlineElement
-                ? `${slot.bloodlineType}:${slot.bloodlineElement}`
-                : slot.bloodlineType,
-            );
-          }
-          if (slot.skillNames.length) {
-            summaryParts.push(`${slot.skillNames.length}${t('roster_skill_count_unit')}`);
-          } else if ((slot.skillIds?.length ?? 0) > 0) {
-            summaryParts.push(`${slot.skillIds!.length}${t('roster_skill_count_unit')}`);
-          }
+          const blood = bloodlineText(slot, tr);
+          const provenance = PROVENANCE_COLOR[slot.provenance];
           return (
             <div
-              key={key}
+              key={`slot-${idx}`}
               data-testid={`battle_team_roster_slot_${idx}`}
               style={{
-                border: `1px solid ${colors.border}`,
-                borderRadius: borderRadius.md,
-                padding: spacing.xs,
                 background: colors.surface,
-                minHeight: 42,
+                borderRadius: borderRadius.lg,
+                padding: `${spacing.s10}px ${spacing.md}px`,
+                minWidth: 0,
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'baseline', gap: 4 }}>
-                <span style={{ fontSize: 11, color: colors.textTertiary }}>{idx + 1}.</span>
-                <span style={{ ...typography.body, fontWeight: 600, color: colors.text, flex: 1 }}>
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: spacing.xs, flexWrap: 'wrap' }}>
+                <span
+                  style={{
+                    ...typography.captionSecondary,
+                    color: colors.textTertiary,
+                    fontVariantNumeric: 'tabular-nums',
+                  }}
+                >
+                  {idx + 1}
+                </span>
+                <span style={{ ...typography.bodySecondary, fontWeight: 700, color: colors.text }}>
                   {slot.name ?? '—'}
                 </span>
                 {slot.isRandom && (
                   <span
                     style={{
-                      fontSize: 10,
-                      padding: '0 4px',
-                      borderRadius: borderRadius.sm,
+                      ...typography.captionSecondary,
+                      padding: '0 5px',
+                      borderRadius: borderRadius.r6,
                       background: colors.primarySoft,
                       color: colors.primary,
                     }}
@@ -128,83 +118,88 @@ export default function BattleTeamRoster({ title, slots, compact = false }: Prop
                     {t('roster_random_badge')}
                   </span>
                 )}
+                {slot.formName && (
+                  <span style={{ ...typography.captionSecondary, color: colors.textSecondary }}>
+                    {slot.formName}
+                  </span>
+                )}
+                {slot.traitName && (
+                  <span
+                    style={{
+                      ...typography.captionSecondary,
+                      color: colors.textSecondary,
+                      marginLeft: 'auto',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {t('roster_trait')} · {slot.traitName}
+                  </span>
+                )}
               </div>
-              {slot.formName && (
-                <div style={{ fontSize: 11, color: colors.textTertiary }}>{slot.formName}</div>
-              )}
-
-              {compact ? (
-                <div style={{ fontSize: 11, color: colors.textSecondary, marginTop: 2 }}>
-                  {summaryParts.length ? summaryParts.join(' · ') : t('roster_unknown')}
-                </div>
-              ) : (
-                <div style={{ marginTop: 3, display: 'flex', flexDirection: 'column', gap: 1 }}>
-                  <FieldRow label={t('roster_nature')} value={slot.natureName} t={t} />
-                  <FieldRow
-                    label={t('roster_bloodline')}
-                    value={
-                      slot.bloodlineType
-                        ? slot.bloodlineElement
-                          ? `${slot.bloodlineType}:${slot.bloodlineElement}`
-                          : slot.bloodlineType
-                        : null
-                    }
-                    t={t}
-                  />
-                  <FieldRow label={t('roster_trait')} value={slot.traitName} t={t} />
-                  <FieldRow
-                    label={t('roster_skills')}
-                    value={
-                      slot.skillNames.length
-                        ? slot.skillNames.join(' / ')
-                        : (slot.skillIds?.length ?? 0) > 0
-                          ? // 云端 `myTeamConfig` 只有 id：显式标注「id 未映射」，不假装有名字
-                            `${slot.skillIds!.length}${t('roster_skill_count_unit')}（${t('roster_skill_ids_only')}）`
-                          : null
-                    }
-                    t={t}
-                  />
-                </div>
-              )}
 
               <div
                 style={{
+                  fontSize: typography.caption.fontSize,
+                  color: colors.textSecondary,
+                  lineHeight: 1.5,
                   marginTop: 3,
-                  fontSize: 10,
-                  color: PROVENANCE_COLOR[slot.provenance],
+                  overflowWrap: 'anywhere',
                 }}
               >
-                {t(PROVENANCE_KEY[slot.provenance])}
+                {t('roster_nature')} {slot.natureName ?? t('roster_unknown')}
+                <span style={{ color: colors.textTertiary, margin: '0 4px' }}>·</span>
+                {t('roster_bloodline')} {blood ?? t('roster_unknown')}
+              </div>
+
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: spacing.xs,
+                  flexWrap: 'wrap',
+                  marginTop: spacing.s6,
+                }}
+              >
+                {slot.skillNames.length > 0 ? (
+                  slot.skillNames.map((name, i) => (
+                    <span
+                      key={`${name}-${i}`}
+                      style={{
+                        ...typography.captionSecondary,
+                        color: colors.textSecondary,
+                        background: colors.backgroundSecondary,
+                        padding: '2px 7px',
+                        borderRadius: borderRadius.r6,
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {name}
+                    </span>
+                  ))
+                ) : (slot.skillIds?.length ?? 0) > 0 ? (
+                  <span style={{ ...typography.captionSecondary, color: colors.textSecondary }}>
+                    {slot.skillIds!.length}{t('roster_skill_count_unit')}（{t('roster_skill_ids_only')}）
+                  </span>
+                ) : (
+                  <span style={{ ...typography.captionSecondary, color: colors.textTertiary }}>
+                    {t('roster_skills')} {t('roster_unknown')}
+                  </span>
+                )}
+                <span
+                  style={{
+                    ...typography.captionSecondary,
+                    color: provenance,
+                    marginLeft: 'auto',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {t(PROVENANCE_KEY[slot.provenance])}
+                </span>
               </div>
             </div>
           );
         })}
       </div>
-    </div>
-  );
-}
-
-function FieldRow({
-  label,
-  value,
-  t,
-}: {
-  label: string;
-  value: string | null;
-  t: (k: string) => string;
-}) {
-  return (
-    <div style={{ display: 'flex', gap: 4, fontSize: 11, lineHeight: 1.4 }}>
-      <span style={{ color: colors.textTertiary, minWidth: 32, flex: 'none' }}>{label}</span>
-      <span
-        style={{
-          color: value ? colors.textSecondary : colors.textTertiary,
-          overflow: 'hidden',
-          textOverflow: 'ellipsis',
-        }}
-      >
-        {value ?? t('roster_unknown')}
-      </span>
     </div>
   );
 }

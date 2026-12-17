@@ -23,6 +23,7 @@ import { loadSkillCatalog } from '../data/skillCatalog';
 import { resonanceMagicName } from '../data/lineupCodeService';
 import { teamToServerSpec } from '../core/teamToServerSpec';
 import { readyPetsFromTeam } from '../core/readyPetSynthesis';
+import { freezeTeamCard } from '../core/battleTeamCard';
 import { generateRandomAiTeam } from '../core/randomTeamGenerator';
 import { MATCH_SNAP_KEY } from '../data/aiBattleSeed';
 import { joinQueue, waitQueue, leaveQueue } from '../api/battle';
@@ -113,6 +114,13 @@ export default function OnlineMatchmakingPage() {
         return;
       }
       if (selectedTeam) saveLastSelectedTeamId(selectedTeam.id);
+      // ADR-493 P5：开局冻结我方队伍 id + 队卡快照（选秀 3v3 现场配队无真实队卡 ⇒ 清空）
+      if (!isDraft3v3 && selectedTeam) {
+        const frozen = freezeTeamCard(selectedTeam);
+        useOnlineBattleStore.getState().setMyTeamCard(frozen.teamId, frozen.gamescriptSnapshot);
+      } else {
+        useOnlineBattleStore.getState().setMyTeamCard(null, null);
+      }
 
       // 1. 队伍 → 服务端 TeamSpec（图鉴/技能目录解析六维与技能）；选秀局入队只需占位
       //    （征召完成后由征召页装配真实队伍）。

@@ -100,7 +100,7 @@ export function TrainerBadge({
   );
 }
 
-/** 小标签（模式 / 本机来源 / 赛前；不参与交互）。 */
+/** 小标签（模式 / 来源；无框线色块，不参与交互）。 */
 export function MiniTag({
   label,
   tone,
@@ -111,15 +111,63 @@ export function MiniTag({
   return (
     <span
       style={{
-        padding: '1px 7px',
-        borderRadius: borderRadius.full,
-        border: `1px solid ${tone === 'primary' ? tint(colors.primary, 40) : colors.border}`,
-        background: tone === 'primary' ? tint(colors.primary, 10) : colors.surface,
-        color: tone === 'primary' ? colors.primary : colors.textTertiary,
-        fontSize: typography.tiny.fontSize,
-        lineHeight: 1.6,
+        padding: '2px 9px',
+        borderRadius: borderRadius.round,
+        background: tone === 'primary' ? colors.primarySoft : colors.backgroundSecondary,
+        color: tone === 'primary' ? colors.primary : colors.textSecondary,
+        fontSize: typography.caption.fontSize,
+        fontWeight: 500,
+        lineHeight: 1.4,
         whiteSpace: 'nowrap',
         flexShrink: 0,
+      }}
+    >
+      {label}
+    </span>
+  );
+}
+
+/** 对局结果色块（列表行卡 / 详情页头部共用；胜=绿 / 负=红 / 未判定=中性）。 */
+export function ResultChip({
+  result,
+  label,
+  size = 'md',
+  testId,
+}: {
+  result: BattleHistoryItem['result'];
+  label: string;
+  size?: 'md' | 'lg';
+  testId?: string;
+}): React.ReactElement {
+  const large = size === 'lg';
+  const dim = large ? 56 : 48;
+  const short = label.length <= 2;
+  const bg =
+    result === 'win'
+      ? tint(colors.success, 18)
+      : result === 'loss'
+        ? tint(colors.error, 12)
+        : tint(colors.textTertiary, 10);
+  const color =
+    result === 'win' ? colors.success : result === 'loss' ? colors.error : colors.textSecondary;
+  return (
+    <span
+      data-testid={testId}
+      aria-label={label}
+      style={{
+        width: dim,
+        height: dim,
+        flex: '0 0 auto',
+        borderRadius: large ? borderRadius.xl : borderRadius.r14,
+        background: bg,
+        color,
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        fontSize: short ? (large ? 21 : 18) : large ? 15 : 11,
+        fontWeight: 800,
+        lineHeight: 1,
+        letterSpacing: '-.2px',
       }}
     >
       {label}
@@ -145,9 +193,9 @@ export function rankText(rank: CloudBattleRankSide, missing: string): string {
   return text;
 }
 
-/** 头像行尺寸：宽卡 30px 固定；窄卡按容器等比收缩（上限 26px，下限由 flex 决定）。 */
-export const PET_AVATAR_SIZE = 30;
-const COMPACT_PET_MAX_SIZE = 26;
+/** 头像行默认尺寸（列表行卡 / 详情头部统一 26px；窄屏可缩到 22px）。 */
+export const PET_AVATAR_SIZE = 26;
+const COMPACT_PET_MAX_SIZE = 22;
 /** 随机位角标直径（随头像尺寸固定的小圆点；字号按比例收）。 */
 const RANDOM_BADGE_SIZE = 14;
 
@@ -192,11 +240,15 @@ function RandomBadge({ label }: { label: string }): React.ReactElement {
 export function PetSlotRow({
   slots,
   fluid = false,
+  size = PET_AVATAR_SIZE,
 }: {
   slots: Array<BattleSlot | null>;
   fluid?: boolean;
+  /** 固定尺寸（px）；fluid 时作为上限尺寸。缺省 26。 */
+  size?: number;
 }): React.ReactElement {
   const { t } = useTranslation();
+  const avatarSize = fluid ? Math.min(size, COMPACT_PET_MAX_SIZE) : size;
   return (
     <div
       style={{
@@ -212,13 +264,13 @@ export function PetSlotRow({
           ? {
               flex: '1 1 0%',
               minWidth: 0,
-              maxWidth: COMPACT_PET_MAX_SIZE,
+              maxWidth: avatarSize,
               aspectRatio: '1',
               display: 'inline-flex',
             }
           : {
-              width: PET_AVATAR_SIZE,
-              height: PET_AVATAR_SIZE,
+              width: avatarSize,
+              height: avatarSize,
               flexShrink: 0,
               display: 'inline-flex',
             };
@@ -230,7 +282,7 @@ export function PetSlotRow({
               style={{
                 ...slotStyle,
                 borderRadius: borderRadius.ico,
-                border: `1px dashed ${colors.border}`,
+                background: colors.backgroundSecondary,
                 boxSizing: 'border-box',
               }}
             />
@@ -259,7 +311,7 @@ export function PetSlotRow({
               fluid={fluid}
               name={displayName}
               src={src}
-              size={fluid ? COMPACT_PET_MAX_SIZE : PET_AVATAR_SIZE}
+              size={avatarSize}
               badge={pet.isRandom ? <RandomBadge label={t('battle_list_random_badge')} /> : undefined}
             />
           </span>

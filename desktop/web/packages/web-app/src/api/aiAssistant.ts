@@ -69,8 +69,12 @@ export interface AskContextBlock {
 
 /** 接地上下文（ADR-076 P2）：大块客户端实时状态（队伍配置 / 讲解链上下文）。 */
 export interface AskContextPayload {
-  /** 种类白名单（服务端校验）：`team_edit`（配队对话）/ `advisor_explain`（战斗讲解链） */
-  kind: 'team_edit' | 'advisor_explain' | 'lineup_analysis';
+  /**
+   * 种类白名单（服务端校验）：`team_edit`（配队对话）/ `advisor_explain`（战斗讲解链）/
+   * `gamescript_extract`（剧本抽取任务：跳过意图解析与提案契约的直答快通道，2026-12-15）/
+   * `battle_review`（对局复盘剧本 battle_review/v1：结构化 JSON 复盘直答快通道，ADR-493，2026-12-16）。
+   */
+  kind: 'team_edit' | 'advisor_explain' | 'lineup_analysis' | 'gamescript_extract' | 'battle_review';
   blocks: AskContextBlock[];
   /**
    * 打击面缺口攻击属性（2026-10-06 根修）：按「能 2x 克制的未覆盖防守属性数」降序的

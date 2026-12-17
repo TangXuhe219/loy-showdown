@@ -132,6 +132,8 @@ const EditProfilePage = lazy(() => import('./pages/EditProfilePage'));
 const FeedbackPage = lazy(() => import('./pages/FeedbackPage'));
 const BattleListPage = lazy(() => import('./pages/BattleListPage'));
 const BattleDetailPage = lazy(() => import('./pages/BattleDetailPage'));
+// ADR-493 P4：对局公开分享只读页（/s/battle/:token；匿名可访问）
+const PublicBattleSharePage = lazy(() => import('./pages/PublicBattleSharePage'));
 const LeaderboardPage = lazy(() => import('./pages/LeaderboardPage'));
 const ProposalPage = lazy(() => import('./pages/ProposalPage'));
 const MyDataProposalsPage = lazy(() => import('./pages/MyDataProposalsPage'));
@@ -151,6 +153,8 @@ import OnlineChannel from './components/challenge/OnlineChannel';
 import ChallengeToast from './components/challenge/ChallengeToast';
 import NotificationToast from './components/challenge/NotificationToast';
 import BattlePatchChannel from './lib/battlePatch';
+// ADR-493 D3：对局总结全局 Host（第一局结束后主动询问 / 自动生成触发）
+import BattleSummaryHost from './components/battle/BattleSummaryHost';
 import TraitQuizDialog from './components/TraitQuizDialog';
 // ADR-079：开发进度公告弹窗（悬浮助手开发中公示；管理端公告打「开发进度」标签即弹，可关闭）
 import DevProgressPopup from './components/DevProgressPopup';
@@ -860,6 +864,8 @@ export default function App() {
       <NotificationToast />
       {/* 5B-5：应对技能/映射补丁通知通道（/ws/notifications + 启动清单拉取，登录态下生效） */}
       <BattlePatchChannel />
+      {/* ADR-493 D3：对局总结全局 Host（第一局结束后主动询问 + 自动生成触发；不阻断对局结算） */}
+      <BattleSummaryHost />
       {/* ADR-075：每日特性快评弹窗（登录态自管拉取，当日未答才弹；内部会话级幂等） */}
       <TraitQuizDialog />
       {/* ADR-079：开发进度公告弹窗（公开端自管拉取，命中「开发进度」标签且未关闭过才弹）。
@@ -966,6 +972,8 @@ export default function App() {
         <Route path="/transmission" element={<TransmissionPage />} />
         <Route path="/battles" element={<BattleListPage />} />
         <Route path="/battles/:battleId" element={<BattleDetailPage />} />
+        {/* ADR-493 P4：对局公开分享页（二维码扫码落点；匿名只读） */}
+        <Route path="/s/battle/:token" element={<PublicBattleSharePage />} />
         <Route path="/leaderboard" element={<LeaderboardPage />} />
         <Route path="/proposals" element={<ProposalPage />} />
         {/* 数据修正提案工作流（P1-2：我的提案列表 / 提交页） */}

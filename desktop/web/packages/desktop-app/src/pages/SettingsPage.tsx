@@ -1868,6 +1868,14 @@ function SettingsContent() {
                 onChange: battle.setAcceptChallengeEnabled,
                 testId: 'settings_accept_challenge',
               },
+              {
+                icon: '📝',
+                title: t('settings_auto_battle_summary'),
+                desc: t('settings_auto_battle_summary_desc'),
+                checked: battle.autoBattleSummary,
+                onChange: battle.setAutoBattleSummary,
+                testId: 'settings_auto_battle_summary',
+              },
         ] as Array<{ icon: string; title: string; desc: string; checked: boolean; onChange: (v: boolean) => void; testId: string }>).map(
           (row, i, arr) => (
             <div
@@ -2506,6 +2514,10 @@ function PrivacyGroup() {
   const account = useAuthStore((s) => s.account);
   const [hideLeaderboard, setHideLeaderboard] = useState(false);
   const [privacyLoaded, setPrivacyLoaded] = useState(false);
+  // ADR-493 D6：「上传对局总结帮助改进 AI」（opt-in，默认关；与 web SettingsPage 同口径）
+  const [summaryUploadOptIn, setSummaryUploadOptIn] = useState(false);
+  const [summaryUploadLoaded, setSummaryUploadLoaded] = useState(false);
+  const [summaryUploadUpdating, setSummaryUploadUpdating] = useState(false);
   const { consented } = usePrivacyConsentStore();
   const revoke = useRevokeSettingsStore();
 
@@ -2528,6 +2540,17 @@ function PrivacyGroup() {
       .catch(() => {
         if (!cancelled) setPrivacyLoaded(true); // 加载失败保持默认 false，可再次切换重试
       });
+    // ADR-493 D6：对局总结上传开关（opt-in；失败保持默认关）
+    settingsApi
+      .getBattleSummaryUpload()
+      .then((res) => {
+        if (cancelled) return;
+        setSummaryUploadOptIn(res.opt_in === true);
+        setSummaryUploadLoaded(true);
+      })
+      .catch(() => {
+        if (!cancelled) setSummaryUploadLoaded(true);
+      });
     return () => {
       cancelled = true;
     };
@@ -2541,6 +2564,22 @@ function PrivacyGroup() {
     } catch {
       toast(t('settings_privacy_save_failed'), 'error');
       setHideLeaderboard(!v);
+    }
+  };
+
+  /** ADR-493 D6：切换「上传对局总结帮助改进 AI」（乐观更新 + 回滚，web 同款）。 */
+  const handleSummaryUploadChange = async (v: boolean) => {
+    if (summaryUploadUpdating) return;
+    setSummaryUploadOptIn(v);
+    setSummaryUploadUpdating(true);
+    try {
+      await settingsApi.updateBattleSummaryUpload(v);
+      toast(t('settings_training_consent_updated'), 'success');
+    } catch {
+      toast(t('settings_training_consent_save_failed'), 'error');
+      setSummaryUploadOptIn(!v);
+    } finally {
+      setSummaryUploadUpdating(false);
     }
   };
 
@@ -2562,6 +2601,16 @@ function PrivacyGroup() {
         subtitle={hideLeaderboard ? t('settings_hide_leaderboard_desc') : t('settings_hide_leaderboard_off')}
         checked={privacyLoaded && hideLeaderboard}
         onChange={(v) => void handlePrivacyChange(v)}
+      />
+      {/* ADR-493 D6：对局总结上传训练贡献（opt-in，默认关；上传原样、训练导出脱敏） */}
+      <ToggleRow
+        icon="📝"
+        testId="settings_summary_upload_consent"
+        title={t('settings_summary_upload_consent')}
+        subtitle={t('settings_summary_upload_consent_desc')}
+        checked={summaryUploadLoaded && summaryUploadOptIn}
+        onChange={(v) => void handleSummaryUploadChange(v)}
+        disabled={!summaryUploadLoaded || summaryUploadUpdating}
       />
       <ToggleRow
         icon="🔑"

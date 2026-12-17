@@ -344,6 +344,8 @@ import {
   getImportedTeamEpoch,
   getImportedTeamName,
   getImportedResonanceMagic,
+  getImportedTeamId,
+  getImportedGamescriptSnapshot,
   tryAutoImportTeam,
   resetAutoImportDedupe,
 } from './assistantTeamImport';
@@ -6690,6 +6692,9 @@ async function settleBattle(
   }
   // ADR-143：回放帧同样必须在边界清空前快照（边界会 resetReplayFrames）。
   const settledReplayFrames = takeReplayFrames();
+  // ADR-493 P5：开局带入时冻结的队卡快照（applyGameBoundaryCommon 会清带入队 ⇒ 必须先抓取）
+  const frozenTeamId = getImportedTeamId();
+  const frozenGamescriptSnapshot = getImportedGamescriptSnapshot();
   // F-43⑥（2026-10-07 实锤：结算后战斗卡继续收到 turn=6→11 的幻影推进载荷）：结算即停
   // 引擎镜像链——mirror 快照与共享引擎会话双双复位，迟到的协议 tick/真相通知不再把上一
   // 局卡复活推送（面板快速局瘫痪 + 跨局残留内容的直接根面之一）。0x3bc 新局路径本就走
@@ -6772,6 +6777,8 @@ async function settleBattle(
       ...(localUin !== null ? { gameUin: localUin } : {}),
       ...(settleSnapshots.myJson ? { myTeamSnapshot: settleSnapshots.myJson } : {}),
       ...(settleSnapshots.opponentJson ? { opponentTeamSnapshot: settleSnapshots.opponentJson } : {}),
+      ...(frozenTeamId ? { myTeamId: frozenTeamId } : {}),
+      ...(frozenGamescriptSnapshot ? { myGamescriptSnapshot: frozenGamescriptSnapshot } : {}),
       ...(battleMeta?.seasonId ? { seasonId: battleMeta.seasonId } : {}),
       ...(battleMeta?.packId ? { packId: battleMeta.packId } : {}),
       ...(Number.isFinite(packVersionNum) ? { packVersion: packVersionNum } : {}),

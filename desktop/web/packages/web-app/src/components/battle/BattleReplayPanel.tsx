@@ -1,25 +1,32 @@
 /**
- * 对局回放面板（ADR-143 P1/P2）
+ * 对局回放面板（ADR-143 P1/P2；ADR-496 统一回放卡）
  *
- * - 复用对战 UI `BattleStage`（只读，无操作面板）+ `ReplayBar`（逐回合拖动/播放）；
- * - 默认「真值优先」：协议观测到的 HP/能量/出战覆盖影子；可切「只看影子」；
- * - 逐宠差异条列出「真 vs 影」；无影子帧的回合如实空态（不伪造场面）；
+ * - 单结果呈现：以引擎逐回合状态为底、协议实测（HP/能量/出战）覆盖校准后只展示一份画面，
+ *   不再向用户提供「真值 / 影子」二选一开关与差异条（内部术语只留在日志/数据层）；
+ * - 复用对战 UI `BattleStage`（只读，无操作面板）+ `ReplayControls`（逐回合拖动/播放）；
+ * - 无画面帧的回合如实空态（不伪造场面）；
  * - AI 赛后复盘拆到 `BattleReplayAi`（单回合即时 / 整局可保存）。
  *
- * ✅ 符合 L1-003（UI 仅渲染）、L2-018（令牌/复用）、L1-019（真值/影分标）
+ * ✅ 符合 L1-003（UI 仅渲染）、L2-018（令牌/复用）、L1-019（缺数据不造）
  */
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { colors, spacing, borderRadius } from '@loyshowdown/shared-ui';
+import { Check } from 'lucide-react';
+import {
+  colors,
+  spacing,
+  typography,
+  borderRadius,
+  useResponsive,
+} from '@loyshowdown/shared-ui';
 import type { BattleRecord } from '../../data/battleRecordStore';
-import type { ReplayAnalysis, ReplayFrame, ReplayRecord, ReplayTruthSide } from '../../data/replayStore';
+import type { ReplayFrame, ReplayRecord, ReplayTruthSide } from '../../data/replayStore';
 import type { StagePet, StageSide } from '../../types/battleStage';
 import { useBattleLayoutMode } from '../../hooks/useBattleLayoutMode';
 import BattleStage from './BattleStage';
-import BattleReplayAi from './BattleReplayAi';
 import TurnEventBanner from './TurnEventBanner';
 import { EVENT_DISPLAY_SPEED_MILLIS, useBattleSettingsStore } from '../../stores/battleSettingsStore';
-import { ReplayBar } from '../selfCombat/ReplayBar';
+import { ReplayControls } from './ReplayControls';
 import { DamageDerivationToggle, derivationOf } from './DamageDerivation';
 import { useBattleMotion } from './motion/useBattleMotion';
 import { toStageMotion } from './motion/stageMotion';
@@ -93,28 +100,11 @@ function mergeTruthSide(side: StageSide, truth: ReplayTruthSide): StageSide {
   return { ...side, pets, currentIndex };
 }
 
-/** 真/影差异（只列有协议观测且不一致的项）。 */
-function diffRows(side: StageSide, truth: ReplayTruthSide): string[] {
-  const rows: string[] = [];
-  for (const p of side.pets) {
-    const hpKey = Object.keys(truth.hpByName).find((k) => norm(k) === norm(p.name));
-    const hp = hpKey ? truth.hpByName[hpKey] : null;
-    if (hp && hp.hp !== p.hp) rows.push(`${p.name} HP 真${hp.hp}/${hp.hpMax} / 影${p.hp}/${p.maxHp}`);
-    const eKey = Object.keys(truth.energyByName).find((k) => norm(k) === norm(p.name));
-    const energy = eKey != null ? truth.energyByName[eKey] : null;
-    if (energy != null && energy !== p.energy) rows.push(`${p.name} 能量 真${energy} / 影${p.energy}`);
-  }
-  return rows;
-}
-
 export interface BattleReplayPanelProps {
   battle: BattleRecord;
   replay: ReplayRecord;
   currentTurn: number | null;
   onSelectTurn: (turn: number) => void;
-  onClose: () => void;
-  /** 整局分析保存成功 → 上层刷新 replay.analysis（关闭再开仍可见）。 */
-  onAnalysisSaved?: (analysis: ReplayAnalysis) => void;
 }
 
 export default function BattleReplayPanel({
@@ -122,15 +112,13 @@ export default function BattleReplayPanel({
   replay,
   currentTurn,
   onSelectTurn,
-  onClose,
-  onAnalysisSaved,
 }: BattleReplayPanelProps) {
   const { t } = useTranslation();
   const { isLandscape } = useBattleLayoutMode();
+  const { isCompact } = useResponsive();
   const frames = useMemo(() => [...replay.frames].sort((a, b) => a.turn - b.turn), [replay.frames]);
   const index = Math.max(0, frames.findIndex((f) => f.turn === currentTurn));
   const frame: ReplayFrame | null = frames[index] ?? null;
-  const [mode, setMode] = useState<'truth' | 'shadow'>('truth');
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
   // ADR-373：回放速度只压缩横幅步进/换气间隔，不压缩动作时长（动作演完才换回合）。
@@ -143,15 +131,13 @@ export default function BattleReplayPanel({
   const truthOpp = frame.truth?.opp ?? EMPTY_TRUTH;
   const shadowMy = frame.my ?? emptySide('我方');
   const shadowOpp = frame.opp ?? emptySide('敌方');
-  const mergedMy = mode === 'truth' ? mergeTruthSide(shadowMy, truthMy) : shadowMy;
-  const mergedOpp = mode === 'truth' ? mergeTruthSide(shadowOpp, truthOpp) : shadowOpp;
-  // 无影子帧（引擎未播种/降级）时不能只给一句空态：协议真值已有双方 HP/能量/出战/名单，
-  // 直接用真值构造舞台，进入回放即看到战斗界面（2026-10-19 用户口径）。
+  // 回放 = 单一校准结果：引擎状态为底，实测（HP/能量/出战）覆盖缺失/偏差；不再给用户切来源。
+  const mergedMy = mergeTruthSide(shadowMy, truthMy);
+  const mergedOpp = mergeTruthSide(shadowOpp, truthOpp);
+  // 无引擎状态（未播种/降级）时仍按实测构造舞台，进入回放即看到战斗界面（2026-10-19 用户口径）。
   const my = mergedMy.pets.length > 0 ? mergedMy : (truthStageSide(truthMy, '我方') ?? emptySide('我方'));
   const opp = mergedOpp.pets.length > 0 ? mergedOpp : (truthStageSide(truthOpp, '敌方') ?? emptySide('敌方'));
   const hasStage = my.pets.length > 0 || opp.pets.length > 0;
-  const hasShadow = Boolean(frame.shadow?.available);
-  const diffs = [...diffRows(shadowMy, truthMy), ...diffRows(shadowOpp, truthOpp)];
   const actions = (frame.actions?.length ?? 0) > 0
     ? frame.actions
     : battle.turns.find((x) => x.turn === frame.turn)?.structuredActions ?? [];
@@ -278,22 +264,223 @@ export default function BattleReplayPanel({
   };
 
   return (
-    <div data-testid="battle_replay_panel" style={{ marginBottom: spacing.md }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: spacing.sm, flexWrap: 'wrap' }}>
-        <span style={{ fontSize: 14, fontWeight: 700, color: colors.text }}>{t('replay_title')}</span>
-        <span style={{ fontSize: 11, color: colors.textTertiary }}>{t('replay_legend')}</span>
-        <span style={{ flex: 1 }} />
-        <SegBtn active={mode === 'truth'} onClick={() => setMode('truth')} label={t('replay_mode_truth')} />
-        <SegBtn active={mode === 'shadow'} onClick={() => setMode('shadow')} label={t('replay_mode_shadow')} />
-        <button
-          onClick={onClose}
-          style={{ border: 'none', background: 'transparent', color: colors.textSecondary, cursor: 'pointer', fontSize: 12 }}
+    <div data-testid="battle_replay_panel">
+      <div style={{ display: 'flex', alignItems: 'center', gap: spacing.sm, flexWrap: 'wrap' }}>
+        <h2
+          style={{
+            ...typography.titleLarge,
+            fontWeight: 700,
+            color: colors.text,
+            margin: 0,
+            lineHeight: 1.3,
+          }}
         >
-          {t('replay_close')}
-        </button>
+          {t('replay_title')}
+        </h2>
+        <span
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            height: 24,
+            padding: `0 ${spacing.s10}px`,
+            borderRadius: borderRadius.round,
+            background: colors.primarySoft,
+            color: colors.primary,
+            ...typography.caption,
+            fontWeight: 600,
+            fontVariantNumeric: 'tabular-nums',
+          }}
+        >
+          {t('replay_turn_badge', { current: frame.turn, total: frames.length })}
+        </span>
       </div>
 
-      <ReplayBar
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: isCompact ? '1fr' : 'minmax(0, 1fr) 260px',
+          gap: spacing.md,
+          marginTop: spacing.md,
+          alignItems: 'stretch',
+        }}
+      >
+        <div
+          data-testid="replay_stage"
+          style={{
+            background: colors.backgroundSecondary,
+            borderRadius: borderRadius.xl,
+            padding: spacing.md,
+            minWidth: 0,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: spacing.sm,
+          }}
+        >
+          {hasStage ? (
+            <>
+              <BattleStage
+                my={my}
+                opp={opp}
+                turn={frame.turn}
+                weather={stageWeather(frame.weather)}
+                weatherTurns={frame.weatherTurns}
+                isLandscape={isLandscape}
+                motion={toStageMotion(replayMotion)}
+                floats={<BattleFloatLayer active={replayMotion.activeFloats} durationMs={replayMotion.floatDurationMs} />}
+                banner={
+                  replayBanner ? (
+                    <TurnEventBanner
+                      eventsJson={replayBanner.eventsJson}
+                      state={null}
+                      myPlayerId={replayBanner.myPlayerId}
+                      petNameOf={replayBanner.petNameOf}
+                      playerNameOf={replayBanner.playerNameOf}
+                      sideOfPet={replayBanner.sideOfPet}
+                      stepMs={stepMs}
+                    />
+                  ) : undefined
+                }
+              />
+              {frame.shadow?.degraded && (
+                <div
+                  style={{
+                    ...typography.caption,
+                    color: colors.warning,
+                  }}
+                >
+                  {t('replay_partial_data')}
+                </div>
+              )}
+            </>
+          ) : (
+            <div
+              data-testid="replay_no_shadow"
+              style={{
+                padding: spacing.lg,
+                borderRadius: borderRadius.r10,
+                background: colors.surface,
+                color: colors.textSecondary,
+                ...typography.bodySecondary,
+              }}
+            >
+              {t('replay_no_shadow')}
+            </div>
+          )}
+        </div>
+
+        <aside
+          style={{
+            background: colors.backgroundSecondary,
+            borderRadius: borderRadius.xl,
+            padding: spacing.md,
+            display: 'flex',
+            flexDirection: 'column',
+            minWidth: 0,
+          }}
+        >
+          <div style={{ ...typography.bodySecondary, fontWeight: 700, color: colors.text }}>
+            {t('replay_actions')}
+          </div>
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: spacing.s6,
+              marginTop: spacing.s10,
+            }}
+          >
+            {actions.length === 0 ? (
+              <div style={{ ...typography.caption, color: colors.textTertiary }}>—</div>
+            ) : (
+              actions.map((a, i) => (
+                <div key={`a-${i}`} style={{ display: 'flex', alignItems: 'flex-start', gap: spacing.s6 }}>
+                  <span
+                    style={{
+                      width: 3,
+                      alignSelf: 'stretch',
+                      minHeight: 15,
+                      borderRadius: 2,
+                      flexShrink: 0,
+                      background:
+                        a.side === 'enemy'
+                          ? colors.accent
+                          : a.side === 'my'
+                            ? colors.primary
+                            : colors.textTertiary,
+                    }}
+                  />
+                  <span style={{ fontSize: 12.5, color: colors.text, lineHeight: 1.55 }}>
+                    {a.text}
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
+
+          {/* ADR-334：回放伤害明细。数据源 = 帧里的本回合事件；旧录制无 events ⇒ 整节不渲染。 */}
+          {replayDamageRows.length > 0 && (
+            <div data-testid="replay_damage_detail" style={{ marginTop: spacing.md }}>
+              <div
+                style={{
+                  ...typography.caption,
+                  fontWeight: 600,
+                  color: colors.text,
+                  marginBottom: spacing.xs,
+                }}
+              >
+                {t('replay_damage_detail_title')}
+              </div>
+              {replayDamageRows.map((row, i) => (
+                <div
+                  key={`rd-${i}`}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    gap: spacing.s6,
+                    padding: '1px 0',
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <span
+                    style={{
+                      width: 3,
+                      alignSelf: 'stretch',
+                      minHeight: 15,
+                      borderRadius: 2,
+                      flexShrink: 0,
+                      background:
+                        row.side === 'enemy'
+                          ? colors.accent
+                          : row.side === 'my'
+                            ? colors.primary
+                            : colors.textTertiary,
+                    }}
+                  />
+                  <span style={{ fontSize: 12, color: colors.text, lineHeight: 1.6 }}>{row.text}</span>
+                  {row.derivation && <DamageDerivationToggle derivation={row.derivation} />}
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div
+            style={{
+              marginTop: 'auto',
+              paddingTop: spacing.md,
+              display: 'flex',
+              alignItems: 'center',
+              gap: spacing.xs,
+              ...typography.caption,
+              color: colors.textTertiary,
+            }}
+          >
+            <Check size={14} aria-hidden="true" style={{ color: colors.success, flexShrink: 0 }} />
+            {t('replay_calibrated_note')}
+          </div>
+        </aside>
+      </div>
+
+      <ReplayControls
         currentStep={index}
         totalSteps={Math.max(0, frames.length - 1)}
         canBackward={index > 0}
@@ -311,125 +498,47 @@ export default function BattleReplayPanel({
         onSetSpeed={setSpeed}
       />
 
-      {hasStage ? (
-        <div data-testid="replay_stage" style={{ background: colors.surface, borderRadius: borderRadius.lg, padding: spacing.sm }}>
-          <BattleStage
-            my={my}
-            opp={opp}
-            turn={frame.turn}
-            weather={stageWeather(frame.weather)}
-            weatherTurns={frame.weatherTurns}
-            isLandscape={isLandscape}
-            motion={toStageMotion(replayMotion)}
-            floats={<BattleFloatLayer active={replayMotion.activeFloats} durationMs={replayMotion.floatDurationMs} />}
-            banner={
-              replayBanner ? (
-                <TurnEventBanner
-                  eventsJson={replayBanner.eventsJson}
-                  state={null}
-                  myPlayerId={replayBanner.myPlayerId}
-                  petNameOf={replayBanner.petNameOf}
-                  playerNameOf={replayBanner.playerNameOf}
-                  sideOfPet={replayBanner.sideOfPet}
-                  stepMs={stepMs}
-                />
-              ) : undefined
-            }
-          />
-          {!hasShadow && (
-            <div data-testid="replay_truth_only" style={{ fontSize: 11, color: colors.textSecondary, marginTop: 4 }}>
-              {t('replay_truth_only')}
-            </div>
-          )}
-          {hasShadow && frame.shadow.degraded && (
-            <div style={{ fontSize: 11, color: colors.warning, marginTop: 4 }}>{t('replay_degraded')}</div>
-          )}
-        </div>
-      ) : (
-        <div data-testid="replay_no_shadow" style={{ padding: spacing.md, borderRadius: borderRadius.r10, background: colors.surfaceSecondary, color: colors.textSecondary, fontSize: 12 }}>
-          {t('replay_no_shadow')}
-        </div>
-      )}
-
-      {hasShadow && (
-        <div style={{ marginTop: spacing.sm, fontSize: 11, color: colors.textSecondary, lineHeight: 1.7 }}>
-          <span style={{ fontWeight: 600, color: colors.text }}>{t('replay_truth_diff')}</span>
-          {diffs.length === 0 ? (
-            <span style={{ marginLeft: 6 }}>{t('replay_truth_consistent')}</span>
-          ) : (
-            diffs.map((row, i) => (
-              <div key={`d-${i}`} data-testid="replay_truth_diff_row" style={{ paddingLeft: 8 }}>· {row}</div>
-            ))
-          )}
-        </div>
-      )}
-
-      <div style={{ marginTop: spacing.sm }}>
-        <div style={{ fontSize: 12, fontWeight: 600, color: colors.text, marginBottom: 3 }}>{t('replay_actions')}</div>
-        {actions.length === 0 ? (
-          <div style={{ fontSize: 11, color: colors.textTertiary }}>—</div>
-        ) : (
-          actions.map((a, i) => (
-            <div key={`a-${i}`} style={{ display: 'flex', alignItems: 'flex-start', gap: 6, padding: '1px 0' }}>
-              <span style={{ width: 2, height: 13, marginTop: 4, flexShrink: 0, background: a.side === 'enemy' ? colors.error : a.side === 'my' ? colors.primary : colors.borderStrong }} />
-              <span style={{ fontSize: 12, color: colors.text, lineHeight: 1.6 }}>{a.text}</span>
-            </div>
-          ))
-        )}
-      </div>
-
-      {/* ADR-334：回放伤害明细。数据源 = 帧里的本回合事件（采集端按回合切片存储）；
-          旧录制无 events 字段 ⇒ 本节整体不渲染（不显示空入口、不前端重算）。 */}
-      {replayDamageRows.length > 0 && (
-        <div data-testid="replay_damage_detail" style={{ marginTop: spacing.sm }}>
-          <div style={{ fontSize: 12, fontWeight: 600, color: colors.text, marginBottom: 3 }}>
-            {t('replay_damage_detail_title')}
-          </div>
-          {replayDamageRows.map((row, i) => (
-            <div key={`rd-${i}`} style={{ display: 'flex', alignItems: 'flex-start', gap: 6, padding: '1px 0', flexWrap: 'wrap' }}>
-              <span
-                style={{
-                  width: 2,
-                  height: 13,
-                  marginTop: 4,
-                  flexShrink: 0,
-                  background: row.side === 'enemy' ? colors.error : row.side === 'my' ? colors.primary : colors.borderStrong,
+      {frames.length > 1 && (
+        <div
+          role="group"
+          aria-label={t('replay_turn_strip_label')}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: spacing.xs,
+            flexWrap: 'wrap',
+            marginTop: spacing.s10,
+          }}
+        >
+          {frames.map((f, i) => {
+            const active = i === index;
+            return (
+              <button
+                key={f.turn}
+                type="button"
+                onClick={() => {
+                  setPlaying(false);
+                  onSelectTurn(f.turn);
                 }}
-              />
-              <span style={{ fontSize: 12, color: colors.text, lineHeight: 1.6 }}>{row.text}</span>
-              {row.derivation && <DamageDerivationToggle derivation={row.derivation} />}
-            </div>
-          ))}
+                style={{
+                  width: 28,
+                  height: 28,
+                  borderRadius: borderRadius.chip,
+                  border: 'none',
+                  background: active ? colors.primary : 'transparent',
+                  color: active ? colors.onPrimary : colors.textTertiary,
+                  fontSize: typography.caption.fontSize,
+                  fontWeight: 600,
+                  fontVariantNumeric: 'tabular-nums',
+                  cursor: 'pointer',
+                }}
+              >
+                {f.turn}
+              </button>
+            );
+          })}
         </div>
       )}
-
-      <BattleReplayAi
-        battle={battle}
-        frames={frames}
-        currentTurn={frame.turn}
-        savedWhole={replay.analysis?.wholeGame}
-        onSaved={onAnalysisSaved}
-      />
     </div>
-  );
-}
-
-function SegBtn(props: { active: boolean; label: string; onClick: () => void; disabled?: boolean }) {
-  return (
-    <button
-      onClick={props.disabled ? undefined : props.onClick}
-      disabled={props.disabled}
-      style={{
-        padding: '3px 10px',
-        borderRadius: borderRadius.round,
-        fontSize: 11,
-        cursor: props.disabled ? 'not-allowed' : 'pointer',
-        border: `1px solid ${props.active ? colors.primary : colors.border}`,
-        background: props.active ? colors.primarySoft : 'transparent',
-        color: props.disabled ? colors.textTertiary : props.active ? colors.primary : colors.textSecondary,
-      }}
-    >
-      {props.label}
-    </button>
   );
 }
