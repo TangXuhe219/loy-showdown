@@ -97,23 +97,23 @@ export interface ShareInfoCard {
 
 type Rgb = [number, number, number];
 
-function hexToRgb(hex: string): Rgb {
+export function hexToRgb(hex: string): Rgb {
   const h = hex.replace('#', '');
   const full = h.length === 3 ? h.split('').map((c) => c + c).join('') : h;
   const v = parseInt(full, 16);
   return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
 }
 
-function rgbStr(rgb: Rgb): string {
+export function rgbStr(rgb: Rgb): string {
   return `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
 }
 
-function mixRgb(base: Rgb, target: Rgb, t: number): Rgb {
+export function mixRgb(base: Rgb, target: Rgb, t: number): Rgb {
   const m = (c: number, d: number) => Math.round(c + (d - c) * t);
   return [m(base[0], target[0]), m(base[1], target[1]), m(base[2], target[2])];
 }
 
-function lighten(base: Rgb, t: number): string {
+export function lighten(base: Rgb, t: number): string {
   return rgbStr(mixRgb(base, [255, 255, 255], t));
 }
 
@@ -132,7 +132,7 @@ function contrastRatio(a: Rgb, b: Rgb): number {
 }
 
 /** 品牌渐变顶色：向黑调整直至与白字对比 ≥4.5（Flutter ensureBackdropFor 最小移植） */
-function ensureBackdropForWhite(hex: string): string {
+export function ensureBackdropForWhite(hex: string): string {
   const base = hexToRgb(hex);
   let t = 0;
   let rgb = base;
@@ -153,7 +153,7 @@ function ensureBackdropForWhite(hex: string): string {
  * 互补属性互混易出脏灰，平均结果饱和度低于阈值时向最高频属性色回融 50%；
  * 无属性（空队）回退默认暖橙。与 Android LineupShareScreen.deriveSmartAccent 同口径。
  */
-function deriveAccentFromTypes(types: string[]): string {
+export function deriveAccentFromTypes(types: string[]): string {
   const counts = new Map<string, number>();
   for (const t of types) counts.set(t, (counts.get(t) ?? 0) + 1);
   if (counts.size === 0) return DEFAULT_ACCENT;
@@ -241,9 +241,9 @@ const IMAGE_TIMEOUT_MS = 6000;
  * 单槽位图片总预算：候选链逐级兜底时防止「全部失败 × 每级超时」把分享图渲染拖到几十秒。
  * 6 个槽位并行，故整图渲染的最坏等待 ≈ 本预算 + 其余资源加载。
  */
-const SPRITE_SLOT_BUDGET_MS = 12000;
+export const SPRITE_SLOT_BUDGET_MS = 12000;
 
-function loadImage(url: string, timeoutMs = IMAGE_TIMEOUT_MS): Promise<HTMLImageElement | null> {
+export function loadImage(url: string, timeoutMs = IMAGE_TIMEOUT_MS): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
     if (!url) {
       resolve(null);
@@ -270,7 +270,7 @@ function loadImage(url: string, timeoutMs = IMAGE_TIMEOUT_MS): Promise<HTMLImage
  * 每个候选失败重试 1 次（抗网络抖动），重试同样受 [budgetMs] 总预算约束；
  * 预算耗尽立即放弃后续候选，避免分享图长时间空转。
  */
-async function loadFirstAvailable(
+export async function loadFirstAvailable(
   urls: string[],
   budgetMs: number,
 ): Promise<{ img: HTMLImageElement; url: string } | null> {
