@@ -1378,6 +1378,10 @@ export function buildTruthRow(parts: TruthRowParts): Record<string, unknown> {
  */
 function flushEngineTruthInjection(force = false, structural = false): void {
   try {
+    // ADR-498 D2：回合内 hp/energy 真值已领先引擎 step（见 hpEnergyAheadOfStep 注释）⇒
+    // 即使非 structural 调用也按 structural 发（只让位 hp/hpMax/energy），不更新全量 sig；
+    // 否则 poll ⑥ 会在收束 step 前把本回合已结算 hp 写进引擎，step 再扣一次 ⇒ 双扣回跳。
+    const deferHpEnergy = structural || hpEnergyAheadOfStep;
     if (truth.my || truth.enemy) {
       // 2026-10-15 unknown 桶防串侧：`unknown|名`（侧别不可解的死讯/击杀）在**两侧同名**
       // 时不得双侧判死/双侧套 killer（镜像局「双亡注入 → 命格扣穿 → 军师判终局」主嫌）。
@@ -1464,7 +1468,8 @@ function flushEngineTruthInjection(force = false, structural = false): void {
         myIndex: 0,
         // issue #187 后续：structural 开关上行到载荷顶层（wasm 单点裁定 hp/hpMax/energy
         // 写入让路 + death_round 感知假杀恢复；全量载荷不带该键，sig 口径不变）。
-        ...(structural ? { structural: true } : {}),
+        // ADR-498 D2：deferHpEnergy 含「回合内窗口自动降级」（hpEnergyAheadOfStep）。
+        ...(deferHpEnergy ? { structural: true } : {}),
         sides: { my: rowsOf(truth.my, 'my'), enemy: rowsOf(truth.enemy, 'enemy') },
         ...(engineSlotMap.my || engineSlotMap.enemy
           ? { slotMaps: { my: engineSlotMap.my, enemy: engineSlotMap.enemy } }
@@ -1529,7 +1534,7 @@ function flushEngineTruthInjection(force = false, structural = false): void {
             // 键与全量形态不同；若让它覆盖 lastInjectSig，收束后 2s 的常规全量注入会因
             // 「sig 变了」把**尚未更新的旧 hp 行**整批写回，回退只是延迟复发。全量去重只对
             // 全量内容比较：协议真值行真的变化（sig 变）才再次注入。
-            if (!structural) lastInjectSig = sig;
+            if (!deferHpEnergy) lastInjectSig = sig;
             // ADR-171：回执里的未映射效果 id 入机制缺口台账（报错快照自动携带）。
             try {
               const receipt = out ? (JSON.parse(out) as Record<string, unknown>) : null;
@@ -1539,7 +1544,7 @@ function flushEngineTruthInjection(force = false, structural = false): void {
             }
             // 注入即刷新引擎视图（阵亡/HP/出战位在面板同帧可见；不刷新 = 黑匣子「阵亡漏显」）。
             try { engineSnapshotRefresher?.(); } catch { /* 视图刷新失败不阻断注入 */ }
-            diagLog('proto-truth', `引擎真值注入：${out}（名单/HP/阵亡/出战名 → 会话）${structural ? '（structural：hp/energy 让位，假杀按 death_round 恢复）' : ''}`);
+            diagLog('proto-truth', `引擎真值注入：${out}（名单/HP/阵亡/出战名 → 会话）${deferHpEnergy ? '（structural：hp/energy 让位，假杀按 death_round 恢复）' : ''}`);
           } catch (e) {
             const msg = `引擎真值注入失败（fn 抛错）：${String(e)}`;
             if (!injectFailLogged.has(msg)) {
@@ -2076,7 +2081,13 @@ async function pollBattleTruthSnapshot(): Promise<void> {
     // HP 合并（battle_attr[1]/[25] 直读；死亡终态=0 已在 Rust 归零）。
     for (const h of snap.hp) {
       if (h.hpMax > 0) {
-        hpByNameAll.set(sideNameKey(h.side, h.pet), { hp: h.hp, hpMax: h.hpMax });
+        const hpKey = sideNameKey(h.side, h.pet);
+        const hpPrev = hpByNameAll.get(hpKey);
+        hpByNameAll.set(hpKey, { hp: h.hp, hpMax: h.hpMax });
+        // ADR-498 D2：回合内快照 hp 变更同样领先引擎 step（开局 roundNo=0 的首轮播种不入窗）。
+        if (truth.roundNo > 0 && (!hpPrev || hpPrev.hp !== h.hp || hpPrev.hpMax !== h.hpMax)) {
+          hpEnergyAheadOfStep = true;
+        }
       }
     }
     // ADR-452 S2-a：死亡二义只留痕（不写 protocolDeaths）；签名变化才打。
@@ -2291,6 +2302,20 @@ export function postSkillPrior(petName: string, cluster: number, names: string[]
 
 /** 精灵名 → {hp, hpMax}（跨帧累积；血量真值）。 */
 const hpByNameAll = new Map<string, { hp: number; hpMax: number }>();
+/**
+ * ADR-498 D2（2026-12-17）：「本回合 hp/energy 真值已领先引擎 step」窗口标志。
+ *
+ * 1324 同步块（伤害 hp_after / 施放 energy_after）在回合收束前就把本回合已结算的 hp/energy
+ * 写进 hpByNameAll / energyBySide；若此时全量真值注入把它写进引擎，收束驱动 step 又按同回合
+ * 动作结算一次 ⇒ 双扣（实机局2 花衣蝶 372→230→372）。窗口内注入自动降级 structural（hp/
+ * hpMax/energy 让位，让 step 从引擎自己的上回合后状态起算）；收束驱动 step 完成后由
+ * `noteEngineRoundStepped()` 清窗。
+ */
+let hpEnergyAheadOfStep = false;
+/** ADR-498 D2：引擎 step 已消费本回合真值（清窗）——poller 收束驱动 step 收尾 / 幂等校准前调用。 */
+export function noteEngineRoundStepped(): void {
+  hpEnergyAheadOfStep = false;
+}
 /**
  * ADR-338（2026-11-10）：协议等级真值表（`0x131a state.f91` 当前有效等级，键 =
  * `sideNameKey(side, petName||name)`，与 hpByNameAll 同键空间）。creature 帧到达即
@@ -5549,6 +5574,7 @@ export function resetClusterMaps(): void {
   // 2026-10-14 实机批：血量/形态键表随会话重置（hpMax 与形态不跨局复用——旧局残留
   // 会把上局血量/形态带回新局；键含侧前缀，整表清）。此前漏清 = 跨局残留源。
   hpByNameAll.clear();
+  hpEnergyAheadOfStep = false; // ADR-498 D2：窗口标志随局/会话清
   nameToFormAll.clear();
   // ADR-338：协议等级真值表随会话重置（跨局残留会把旧局等级带进新局，与 HP 同理）。
   liveLevelByName.clear();
@@ -6279,6 +6305,7 @@ function applyPerformSync(e: PerformEventRow): boolean {
           );
           if (name && enSide !== 'unknown') {
             energyBySide.set(sideNameKey(enSide, name), en.energyAfter);
+            hpEnergyAheadOfStep = true; // ADR-498 D2：回合内 energy 真值领先引擎 step
             // ADR-359：记录该观测落在哪一回合（逐回合语料必须区分「本回合值」与「旧值」）。
             energyAtRound.set(sideNameKey(enSide, name), truth.roundNo);
             diagLog(
@@ -6383,6 +6410,7 @@ function applyPerformSync(e: PerformEventRow): boolean {
         return Math.max(0, s.hpAfter + damage + overflow);
       })();
       writeProtocolHp(hpSide, name, s.hpAfter, hpFloor);
+      hpEnergyAheadOfStep = true; // ADR-498 D2：回合内 hp 真值领先引擎 step
       hpUpdated = true;
     }
     // ② 伤害行上屏 + ③ 观测环。
@@ -7846,6 +7874,7 @@ export function getMagicNameCandidates(): string[] {
  * 生命周期监听在每帧 0x3bc 时调用（幂等，跨局触发一次）。
  */
 export function resetProtocolTruthForNewGame(): void {
+  hpEnergyAheadOfStep = false; // ADR-498 D2：回合内 hp/energy 领先窗口不跨局
   // ADR-358：审计发现与待验证期望不跨局（面板缺口随 panelGaps 一并清空）。
   resetPanelSelfAudit();
   // ADR-485：修复自验 verdict/挂起项不跨局。

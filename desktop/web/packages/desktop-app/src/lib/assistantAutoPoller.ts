@@ -271,6 +271,7 @@ import {
   setEngineSlotMap,
   registerStarterCorrectionApplier,
   flushEngineTruthNow,
+  noteEngineRoundStepped,
   flushEngineRenames,
   resolvePetNameForMatch,
   petEvolutionOriginalNames,
@@ -8101,7 +8102,12 @@ function driveEngineFromClosedRound(info: RoundCloseInfo): void {
   // 2026-10-18：**先按真值注入对齐出战位再 step**——本轮含「换人 + 新宠出手」时，
   // 旧实现 step 后才注入 ⇒ 引擎仍用换下宠的动作表，技能找不到 → 占位推进，
   // 应对/打断（地刺 vs 羽化加速）整条不生效。
-  flushEngineTruthNow();
+  // ★ ADR-498 D2（2026-12-17）：此处是**收束驱动前**的真值注入——hp/energy 必须走
+  // structural 让位：回合内 1324 同步块已把本回合结算结果写进真值 hp/energy，若这里全量
+  // 写进引擎，随后 step 按同回合动作再结算一次 ⇒ 双扣（实机局2 花衣蝶 372→230→372，
+  // 20:35:13）。结构层（出战位/阵亡/改名/等级/效果）照灌，step 从引擎自己的上回合后状态
+  // 起算 ⇒ step 结果 = 真值。
+  flushEngineTruthNow(false, true);
   if (!engineSnapshot) return;
   // 局2 #7（2026-11-12 失同步根修）：**回合执行幂等闸**——引擎 turn > info.round ⇒
   // 该回合已被静止帧兜底占位执行过（0x131a hint 先到 + 阵亡回合画面静止 ⇒ 兜底先追步；
@@ -8118,6 +8124,9 @@ function driveEngineFromClosedRound(info: RoundCloseInfo): void {
       'auto',
       `收束驱动跳过（回合执行幂等）：R${info.round} 已被兜底通道执行过（引擎 turn=${engineTurnAtClose}）⇒ 只做真值回灌不重放（局2 #7）`,
     );
+    // ADR-498 D2：该回合已由兜底通道 step 过（非待 step 窗口）⇒ 清窗后做全量真值校准
+    // （占位回合的真实结果由覆写校正，F-136 语义）。
+    noteEngineRoundStepped();
     flushEngineTruthNow(true);
     return;
   }
@@ -8305,6 +8314,9 @@ function driveEngineFromClosedRound(info: RoundCloseInfo): void {
   // 代价登记：占位补步结算的 hp 不再在本收束点校准（延后到下一次全量注入），观察项见
   // ADR-474 §6.4。其余 4 处 force 回灌仍全量（幂等闸 / 回合错位 / 占位覆写 / 准心）。
   flushEngineTruthNow(true, true);
+  // ADR-498 D2：本回合 step（真实动作 + 追平补步）已结束 ⇒ 清「回合内真值领先」窗口，
+  // 下一次全量注入恢复正常（校准引擎与协议真值差异）。
+  noteEngineRoundStepped();
   // ★ 2026-12-02：本回合**全部步进结束后**做一次失同步对账（单点；修复追平补步被
   // 误计为多个收束点导致粘性降级）。判定仍在 Rust `desync_guard`，此处只触发 + 留痕。
   observeDesyncAtClose(info.round);
@@ -9049,7 +9061,11 @@ function advanceEngineTurn(
   }
   const ok = stepEngineBoth(my, enemy);
   // 2026-10-20（F-136）：step 后**强制**回灌协议真值——影子仿真重复结算/自死不得上屏。
-  if (ok) flushEngineTruthNow(true);
+  // ADR-498 D2：banner 通道 step 已消费本回合 ⇒ 清窗后再做全量回灌（语义同旧）。
+  if (ok) {
+    noteEngineRoundStepped();
+    flushEngineTruthNow(true);
+  }
   return ok;
 }
 
@@ -9145,6 +9161,8 @@ export function resetSharedEngineSession(): void {
   // ★ ADR-442：会话复位同清收束去重游标。
   lastCloseAppliedRound = -1;
   engineRealStepSeen = false;
+  // ADR-498 D2：新会话无待消费回合 ⇒ 清「回合内真值领先」窗口。
+  noteEngineRoundStepped();
   // 2026-10-20（跨局身份沿用）：会话复位 = 边界 ⇒ 未收到新局 0x3bc 前禁止协议播种。
   awaitingNewBattleStarter = true;
   engineSeededRosterSig = '';
