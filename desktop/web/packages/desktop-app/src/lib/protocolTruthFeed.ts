@@ -2090,7 +2090,7 @@ async function pollBattleTruthSnapshot(): Promise<void> {
         // 不与 hpByNameAll 比：132c roster 每拍无条件回写 hpByNameAll，会让「每拍变更」
         // 误开窗并永不关闭。
         if (snapPrev && (snapPrev.hp !== h.hp || snapPrev.hpMax !== h.hpMax)) {
-          hpEnergyAheadOfStep = true;
+          markHpEnergyTruthChanged();
         }
       }
     }
@@ -2307,43 +2307,77 @@ export function postSkillPrior(petName: string, cluster: number, names: string[]
 /** 精灵名 → {hp, hpMax}（跨帧累积；血量真值）。 */
 const hpByNameAll = new Map<string, { hp: number; hpMax: number }>();
 /**
- * ADR-498 D2（2026-12-17）：「本回合 hp/energy 真值已领先引擎 step」窗口标志。
+ * ADR-498 D2（2026-12-17）：「本回合内协议 hp/energy 真值有更新」窗口标志（v2 语义见下）。
  *
- * 1324 同步块（伤害 hp_after / 施放 energy_after）在回合收束前就把本回合已结算的 hp/energy
- * 写进 hpByNameAll / energyBySide；若此时全量真值注入把它写进引擎，收束驱动 step 又按同回合
- * 动作结算一次 ⇒ 双扣（实机局2 花衣蝶 372→230→372）。窗口内注入自动降级 structural（hp/
- * hpMax/energy 让位，让 step 从引擎自己的上回合后状态起算）；收束驱动 step 完成后由
- * `noteEngineRoundStepped()` 清窗。
+ * 1324 同步块（伤害 hp_after / 施放 energy_after）等观测在回合收束前就写进 hpByNameAll /
+ * energyBySide；若此时全量真值注入把它写进引擎，收束驱动 step 又按同回合动作结算一次 ⇒
+ * 双扣（实机局2 花衣蝶 372→230→372）。窗口内（收束前/step 前）注入一律降级 structural
+ * （hp/hpMax/energy 让位，让 step 从引擎自己的上回合后状态起算）。
+ *
+ * ★ D2 v2（2026-12-17 实机复验后修订）：窗口在收束 step 收尾时**不再等「引擎==协议」对齐**
+ * 才清（实机引擎伤害/状态模型每回合都可能与协议不同，等对齐会把真值回灌永久卡住 20/22 回合，
+ * 军师在错误 hp/能量上下棋 ⇒「AI 很笨」）。改为 freshness 判据：
+ * - 窗口开着（本回合有 hp/energy 真值更新 = fresh）⇒ 清窗 + **全量回灌真值**（把引擎校准到
+ *   回合终态协议值）；
+ * - 窗口关着（无真值更新，可能协议滞后/无变化）⇒ 保持 structural（防把滞后旧值覆写 step
+ *   刚算出的值 ⇒ A→B→A 回跳）。
+ * 清窗由 `noteEngineRoundStepped()` 完成（poller 的 `settlePostStepTruth` 调用）。
  */
 let hpEnergyAheadOfStep = false;
+/**
+ * ADR-498 D2 v2：本回合（自上次收束收口以来）是否观测到 hp/energy 真值更新（fresh 判据）。
+ * 与 hpEnergyAheadOfStep 的区别：ahead 是「注入降级开关」（窗口），dirty 是「本回合有新鲜
+ * 观测」；non-fresh 收束后会保持 ahead=true（挡下一拍 ⑥ 的全量旧值覆写）但 dirty=false，
+ * 直到下一次真值更新再开 dirty。
+ */
+let roundTruthDirty = false;
 /**
  * ADR-498 D2：上一次快照 hp 值（键同 hpByNameAll）——按「快照自身上次值」判变化（首见不入窗）。
  * 不与 hpByNameAll 比较：132c roster 每拍重建无条件覆写 hpByNameAll，会让每拍都像变更
  * 而误开窗/窗口永不关闭。
  */
 const lastSnapshotHpByKey = new Map<string, { hp: number; hpMax: number }>();
-/** ADR-498 D2：引擎 step 已消费本回合真值（清窗）——poller 在 step 与真值对齐后调用。 */
+/** ADR-498 D2 v2：观测到 hp/energy 真值更新 ⇒ 开窗（注入降级）+ 标记本回合 fresh。 */
+function markHpEnergyTruthChanged(): void {
+  hpEnergyAheadOfStep = true;
+  roundTruthDirty = true;
+}
+/** ADR-498 D2 v2：清窗（本回合真值已处理/step 已消费/失败兜底放行）——poller 收束尾 settle 调用。 */
 export function noteEngineRoundStepped(): void {
   hpEnergyAheadOfStep = false;
+  roundTruthDirty = false;
 }
-/** ADR-498 D2：窗口是否开启（测试/诊断用只读）。 */
+/** ADR-498 D2 v2：窗口是否开启（=当前 hp/energy 注入应让位）；测试/诊断只读。 */
 export function isHpEnergyAheadOfStep(): boolean {
   return hpEnergyAheadOfStep;
 }
 /**
- * ADR-498 D2：引擎步进后「是否已与协议 hp/energy 对齐」判定用真值视图。
- * 直读 hpByNameAll / energyBySide（不读 truth.*.hpByName：那是 poll 开头的快照，⑤ 写值后
- * 可能滞后一拍）；键 = `side|pet`（与 sideNameKey 同口径）。
+ * ADR-498 D2 v2：收束/banner step 后真值回灌收口（poller 在 step 完成后调用）。
+ *
+ * - `allowFresh=false`（同一批多个 finalize 的非末次收束）：不做 hp/energy 回灌——协议真值
+ *   可能已含后续回合终态，提前写入会让后续 step 双扣；保留窗口，待本批**末次收束**统一收口。
+ * - `allowFresh=true` 且 `roundTruthDirty`（本回合有 hp/energy 真值更新 = fresh）：清窗 +
+ *   全量回灌真值（引擎校准到回合终态协议值；解决引擎自算与协议偏差导致军师看错状态）。
+ * - 无真值更新（non-fresh）：structural 让路**并保持窗口开着**（defer 继续生效，挡下一拍 ⑥
+ *   因 turn 合成键变化触发的全量旧值覆写 ⇒ A→B→A）；待后续真值更新再 fresh 校准。
  */
-export function getEngineAlignmentTruth(): {
-  hp: Record<string, { hp: number; hpMax: number }>;
-  energy: Record<string, number>;
-} {
-  const hp: Record<string, { hp: number; hpMax: number }> = {};
-  const energy: Record<string, number> = {};
-  for (const [k, v] of hpByNameAll) hp[k] = { hp: v.hp, hpMax: v.hpMax };
-  for (const [k, v] of energyBySide) energy[k] = v;
-  return { hp, energy };
+export function settlePostStepTruth(roundLabel: string, allowFresh = true): void {
+  if (!allowFresh) {
+    diagLog('proto-truth', `${roundLabel}：批内非末次收束 ⇒ 暂不收口（保留真值窗口，待本批末次收束统一校准）`);
+    flushEngineTruthInjection(true, true);
+    return;
+  }
+  if (roundTruthDirty) {
+    hpEnergyAheadOfStep = false;
+    roundTruthDirty = false;
+    diagLog('proto-truth', `${roundLabel}：本回合 hp/energy 真值有更新（fresh）⇒ 清窗 + 全量回灌真值校准引擎`);
+    flushEngineTruthInjection(true, false);
+    return;
+  }
+  // non-fresh：保持 defer 窗口开着（挡下一拍 ⑥ 全量注入把滞后旧值写回 step 值）
+  hpEnergyAheadOfStep = true;
+  diagLog('proto-truth', `${roundLabel}：本回合无 hp/energy 真值更新 ⇒ structural 让路并保留窗口（待真值更新后 fresh 校准）`);
+  flushEngineTruthInjection(true, true);
 }
 /**
  * ADR-338（2026-11-10）：协议等级真值表（`0x131a state.f91` 当前有效等级，键 =
@@ -2616,14 +2650,20 @@ function clearRoundAccumulators(): void {
  * 引擎 `battleStepBoth` 是**推进主通道**（横幅驱动降为协议缺席期兜底）。两态语义：
  * - `bothActed` = 正常收束（双方动作齐）；
  * - `boundaryForce` = 单侧缺失强制闭合；**桶空 = 整回合漏采 ⇒ 漏帧保底**（调用方仍保底
- *   推进 1 回合 + 尾部 structural 回灌 + 留痕（hp/hpMax/energy 不覆写，校准延后到下一次
- *   全量注入）——占位从「常规纠偏路径」降级为纯保底，禁再累计降级）。
+ *   推进 1 回合 + 尾部按 freshness 收口（fresh=全量校准 / non-fresh=structural 让路）+ 留痕
+ *   ——占位从「常规纠偏路径」降级为纯保底，禁再累计降级）。
  */
 export interface RoundCloseInfo {
   round: number;
   reason: 'bothActed' | 'boundaryForce';
   my: ProtocolActionLine[];
   enemy: ProtocolActionLine[];
+  /**
+   * ADR-498 D2 v2：本次 applyRoundDecisions 批内是否**最后一个** finalize（缺省 true）。
+   * 批内非末次收束不得做 hp/energy fresh 回灌（协议真值可能已含后续回合终态 ⇒ 后续 step
+   * 双扣）；poller 收尾据此传 `settlePostStepTruth(..., allowFresh=false)`。
+   */
+  batchLast?: boolean;
 }
 type RoundCloseDriver = (info: RoundCloseInfo) => void;
 let roundCloseDriver: RoundCloseDriver | null = null;
@@ -2951,8 +2991,13 @@ function readTurnHintSafe(): number | null {
 }
 
 export function applyRoundDecisions(decisions: RoundAssemblyDecision[]): boolean {  let changed = false;
+  // ADR-498 D2 v2：同一批可能有多个 finalize（boundary 漏帧跳步连收 k 个）——只有末次收束
+  // 允许 hp/energy fresh 回灌（见 RoundCloseInfo.batchLast 注释）。
+  const finalizeTotal = decisions.filter((d) => d.type === 'finalize').length;
+  let finalizeSeen = 0;
   for (const d of decisions) {
     if (d.type === 'finalize') {
+      finalizeSeen += 1;
       // ADR-221 D2：回合收束 = 模式置信证据（收束 ≥2 且无 0x3bc/0x130b ⇒ spectate）。
       noteRoundClosed();
       const merged = mergeRoundBuckets();
@@ -3006,6 +3051,7 @@ export function applyRoundDecisions(decisions: RoundAssemblyDecision[]): boolean
         reason: d.reason,
         my: ordered.filter((a) => a.side === 'my'),
         enemy: ordered.filter((a) => a.side === 'enemy'),
+        batchLast: finalizeSeen === finalizeTotal,
       };
       // ADR-460 D6：收束观察者**先于**驱动（此时决策点通常仍开着，先回填 user_actual，
       // 再让驱动推进 / 生成新决策点）。
@@ -3606,7 +3652,7 @@ export function correctRoundAction(
       // 修正行自带侧别 ⇒ 归属侧单写（镜像局同名隔离，2026-10-14）。
       if (pet) {
         writeProtocolHp(side, pet, line.hpAfter);
-        hpEnergyAheadOfStep = true; // ADR-498 D2：人工修正 hp 同样领先引擎 step，不提前全量写入
+        markHpEnergyTruthChanged(); // ADR-498 D2 v2：人工修正 hp 同样算本回合真值更新（fresh）
       }
     }
     line.text = `${sidePrefix(side)}${pet || '（点选精灵）'} 受到 ${line.damage ?? '?'} 伤害${line.hpAfter != null ? `（剩 ${line.hpAfter}）` : ''}`;
@@ -5606,7 +5652,7 @@ export function resetClusterMaps(): void {
   // 2026-10-14 实机批：血量/形态键表随会话重置（hpMax 与形态不跨局复用——旧局残留
   // 会把上局血量/形态带回新局；键含侧前缀，整表清）。此前漏清 = 跨局残留源。
   hpByNameAll.clear();
-  hpEnergyAheadOfStep = false; // ADR-498 D2：窗口标志随局/会话清
+  noteEngineRoundStepped(); // ADR-498 D2 v2：窗口/新鲜标记随局/会话清
   lastSnapshotHpByKey.clear(); // ADR-498 D2：快照 hp 对比基线随局/会话清
   nameToFormAll.clear();
   // ADR-338：协议等级真值表随会话重置（跨局残留会把旧局等级带进新局，与 HP 同理）。
@@ -6338,7 +6384,7 @@ function applyPerformSync(e: PerformEventRow): boolean {
           );
           if (name && enSide !== 'unknown') {
             energyBySide.set(sideNameKey(enSide, name), en.energyAfter);
-            hpEnergyAheadOfStep = true; // ADR-498 D2：回合内 energy 真值领先引擎 step
+            markHpEnergyTruthChanged(); // ADR-498 D2 v2：本回合 energy 真值更新（fresh）
             // ADR-359：记录该观测落在哪一回合（逐回合语料必须区分「本回合值」与「旧值」）。
             energyAtRound.set(sideNameKey(enSide, name), truth.roundNo);
             diagLog(
@@ -6443,7 +6489,7 @@ function applyPerformSync(e: PerformEventRow): boolean {
         return Math.max(0, s.hpAfter + damage + overflow);
       })();
       writeProtocolHp(hpSide, name, s.hpAfter, hpFloor);
-      hpEnergyAheadOfStep = true; // ADR-498 D2：回合内 hp 真值领先引擎 step
+      markHpEnergyTruthChanged(); // ADR-498 D2 v2：本回合 hp 真值更新（fresh）
       hpUpdated = true;
     }
     // ② 伤害行上屏 + ③ 观测环。
@@ -7907,7 +7953,7 @@ export function getMagicNameCandidates(): string[] {
  * 生命周期监听在每帧 0x3bc 时调用（幂等，跨局触发一次）。
  */
 export function resetProtocolTruthForNewGame(): void {
-  hpEnergyAheadOfStep = false; // ADR-498 D2：回合内 hp/energy 领先窗口不跨局
+  noteEngineRoundStepped(); // ADR-498 D2 v2：窗口/新鲜标记不跨局
   lastSnapshotHpByKey.clear(); // ADR-498 D2：快照 hp 对比基线不跨局
   // ADR-358：审计发现与待验证期望不跨局（面板缺口随 panelGaps 一并清空）。
   resetPanelSelfAudit();
