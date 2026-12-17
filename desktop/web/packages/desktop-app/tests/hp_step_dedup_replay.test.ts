@@ -68,12 +68,8 @@ test('ADR-498 D2：回合内 hp 真值不提前写引擎（step 不双扣，无 
         if (engineSeq[engineSeq.length - 1] !== engine.hp) engineSeq.push(engine.hp);
       }
       closeStepCount += 1;
-      if (mods.feed.isHpEnergyAheadOfStep()) {
-        mods.feed.noteEngineRoundStepped();
-        mods.feed.flushEngineTruthNow(true);
-      } else {
-        mods.feed.flushEngineTruthNow(true, true);
-      }
+      // 直接调用 feed 的真实收口函数（D2 v2 freshness 判定 + 回灌/让路），不再内联复制策略。
+      mods.feed.settlePostStepTruth('桩收束 R2');
     });
 
     for (let i = 0; i < ticks.length; i += 1) {

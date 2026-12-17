@@ -59,13 +59,8 @@ test('ADR-498 D2 v2：引擎 step 偏差时收束尾按 fresh 真值校准（不
       engine.hp = Math.max(0, engine.hp - 297);
       if (engineSeq[engineSeq.length - 1] !== engine.hp) engineSeq.push(engine.hp);
       closeStepCount += 1;
-      // freshness 收口（D2 v2）：本回合有真值更新 ⇒ 清窗 + 全量回灌真值校准引擎
-      if (mods.feed.isHpEnergyAheadOfStep()) {
-        mods.feed.noteEngineRoundStepped();
-        mods.feed.flushEngineTruthNow(true);
-      } else {
-        mods.feed.flushEngineTruthNow(true, true);
-      }
+      // 直接调用 feed 的真实收口函数（D2 v2 freshness 判定 + 回灌/让路），不再内联复制策略。
+      mods.feed.settlePostStepTruth('桩收束 R2');
     });
 
     for (let i = 0; i < ticks.length; i += 1) {
