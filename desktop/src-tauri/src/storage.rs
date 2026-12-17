@@ -204,6 +204,15 @@ fn set_layout(l: StorageLayout) {
 pub fn data_dir() -> PathBuf {
     layout().data_dir.clone()
 }
+/// 区域标定热更档的稳定落盘目录（`<data_dir>/regions_override`）。
+///
+/// 为什么不能落 exe 旁 `assets/config/regions_override`：候选包/重装包每次都在新的
+/// artifact/资源目录，exe 旁热更档会随构建切换丢失；而 WebView2 localStorage 里的
+/// `applied_version` 跨构建共享，会继续判定「已是最新版本」跳过重下，导致 1280×768
+/// 这类自动标定档永久失配。放 data_dir 后跨构建/跨版本持久，且遵守 ADR-182 自定义存储根。
+pub fn regions_override_dir() -> PathBuf {
+    data_dir().join("regions_override")
+}
 pub fn local_dir() -> PathBuf {
     layout().local_dir.clone()
 }
