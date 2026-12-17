@@ -143,11 +143,16 @@ test('收束驱动：pre-step/tail 两处 structural 让路 + 其余 4 处 force
   assert.ok(preStep >= 0, '收束驱动 pre-step 回灌必须启用 structural（flushEngineTruthNow(false, true)）');
   assert.ok(preStep < target, 'pre-step 回灌必须在尾部回灌之前');
   assert.match(body, /ADR-498 D2/, 'pre-step 注释必须说明 ADR-498 D2 双扣让路');
-  // D2 清窗：幂等分支全量校准前 + 尾部让路后必须调用 noteEngineRoundStepped()。
+  // D2 清窗：幂等分支全量校准前 + 尾部让路后必须调用 noteEngineRoundStepped()，且必须
+  // 先过「引擎 hp/energy 与协议真值对齐」判定（批量跨回合事件下防误清窗 —— 复核 high）。
   assert.ok(
     ((body.match(/noteEngineRoundStepped\(\);/g) ?? []).length) >= 2,
     '收束驱动必须在幂等校准前与尾部让路后清「回合内真值领先」窗口',
   );
+  assert.match(body, /if \(hpEnergyAlignedWithTruth\(\)\)/, '清窗必须以 hp/energy 对齐为前提');
+  assert.match(poller, /function hpEnergyAlignedWithTruth\(\): boolean \{/, '对齐判定函数必须在位');
+  // step 失败留痕 + 连续失败阈值清窗（防窗口常开 hp/energy 永久停灌）。
+  assert.match(body, /ENGINE_ROUND_STEP_FAIL_CLEAR/, 'step 失败阈值兜底清窗必须保留');
   // death_round 感知恢复与 F-136 说明必须在位（谁改回全量须先说明原因）。
   assert.match(body, /death_round/, '注释必须说明 death_round 感知恢复');
   assert.match(body, /F-136/, '注释必须保留 F-136 假杀保护说明');
@@ -159,13 +164,13 @@ test('收束驱动：pre-step/tail 两处 structural 让路 + 其余 4 处 force
   );
   assert.equal(
     (poller.match(/flushEngineTruthNow\(true, true\);/g) ?? []).length,
-    1,
-    '收束尾部一处 structural(true,true)',
+    2,
+    'structural(true,true) 两处：收束尾部 + 幂等分支未对齐让路',
   );
   assert.equal(
     (poller.match(/flushEngineTruthNow\(false, true\);/g) ?? []).length,
-    1,
-    'pre-step 一处 structural(false,true)',
+    2,
+    'structural(false,true) 两处：finished 解冻 + 收束 pre-step',
   );
   // 非 force 回灌点不受影响（参数形态不变）。
   assert.match(poller, /flushEngineTruthNow\(\);/);
@@ -181,6 +186,13 @@ test('structural 开关走载荷顶层 + wasm/引擎死亡回合机制在位', (
   assert.match(feed, /let hpEnergyAheadOfStep = false;/);
   assert.match(feed, /const deferHpEnergy = structural \|\| hpEnergyAheadOfStep;/);
   assert.match(feed, /export function noteEngineRoundStepped\(\): void \{/);
+  assert.match(feed, /export function isHpEnergyAheadOfStep\(\): boolean \{/);
+  assert.match(feed, /export function getEngineAlignmentTruth\(\)/);
+  // 快照 hp 变化按「上一次快照值」比对（防 roster 每拍覆写 hpByNameAll 误开窗）。
+  assert.match(feed, /const lastSnapshotHpByKey = new Map/);
+  assert.match(feed, /if \(snapPrev && \(snapPrev\.hp !== h\.hp \|\| snapPrev\.hpMax !== h\.hpMax\)\)/);
+  // 人工修正 hp 同样开窗（同为回合内真值写入）。
+  assert.match(feed, /writeProtocolHp\(side, pet, line\.hpAfter\);\s*\n\s*hpEnergyAheadOfStep = true;/);
   // wasm 侧：structural 时跳过 hp 写入；假杀恢复按 death_round <= 载荷 turn 门控。
   assert.match(wasmLib, /let structural = v\.get\("structural"\)/);
   assert.match(

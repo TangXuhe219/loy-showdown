@@ -272,6 +272,7 @@ import {
   registerStarterCorrectionApplier,
   flushEngineTruthNow,
   noteEngineRoundStepped,
+  getEngineAlignmentTruth,
   flushEngineRenames,
   resolvePetNameForMatch,
   petEvolutionOriginalNames,
@@ -8069,7 +8070,9 @@ function driveEngineFromClosedRound(info: RoundCloseInfo): void {
   // **影子仿真自死**扣穿命格触发——finished 是辅助判据，不是判决（ADR-132 §2）。协议仍在
   // 对局 ⇒ 先按真值注入解冻（wasm 侧按协议阵亡数回正命格 + 清 winner），再继续推进。
   if (engineSnapshot.finished) {
-    flushEngineTruthNow();
+    // ADR-498 D2：解冻只需结构层（命格/阵亡/出战位/winner）——hp/energy 让位，防回合内
+    // 领先真值在 step 前写入引擎（窗口未开时也不提前写）。
+    flushEngineTruthNow(false, true);
     if (!engineSnapshot) return;
     if (engineSnapshot.finished) {
       if (!engineFinishedWhileLiveLogged) {
@@ -8124,10 +8127,20 @@ function driveEngineFromClosedRound(info: RoundCloseInfo): void {
       'auto',
       `收束驱动跳过（回合执行幂等）：R${info.round} 已被兜底通道执行过（引擎 turn=${engineTurnAtClose}）⇒ 只做真值回灌不重放（局2 #7）`,
     );
-    // ADR-498 D2：该回合已由兜底通道 step 过（非待 step 窗口）⇒ 清窗后做全量真值校准
-    // （占位回合的真实结果由覆写校正，F-136 语义）。
-    noteEngineRoundStepped();
-    flushEngineTruthNow(true);
+    // ADR-498 D2：该回合已由兜底通道 step 过（非待 step 窗口）。仅当引擎与协议 hp/energy
+    // 对齐时才清窗 + 全量校准（避免批内已含下一回合真值时把下回合 hp 提前写进引擎 ⇒
+    // 下回合 step 双扣）；未对齐（兜底占位未应用真实伤害）⇒ 保留窗口 + structural 让路，
+    // 待后续 step 对齐后再校准。
+    if (hpEnergyAlignedWithTruth()) {
+      noteEngineRoundStepped();
+      flushEngineTruthNow(true);
+    } else {
+      diagLog(
+        'auto',
+        `收束驱动·幂等分支：R${info.round} 引擎与协议 hp/energy 未对齐（兜底占位结果）⇒ 保留回合内真值领先窗口（structural 让路）`,
+      );
+      flushEngineTruthNow(true, true);
+    }
     return;
   }
   // 防超推闸（ADR-132 P1）：引擎已严格超前协议 ⇒ 不再步进（收敛判据=引擎滞后协议时收束
@@ -8220,7 +8233,26 @@ function driveEngineFromClosedRound(info: RoundCloseInfo): void {
       engineRealStepSeen = true;
     }
   }
-  if (!ok) return;
+  if (!ok) {
+    // ADR-498 D2：step 失败 ⇒ 本回合真值尚未被引擎消费，保留窗口（不提前全量写入）。
+    // 连续失败达阈值 ⇒ 清窗放行全量真值注入（引擎 step 通道异常，保面板/军师真值），
+    // 防「持续失败 ⇒ hp/energy 永久停灌」。
+    engineRoundStepFailStreak += 1;
+    diagLog(
+      'auto',
+      `收束驱动·step 失败（连续 ${engineRoundStepFailStreak} 次）：保留回合内真值领先窗口`,
+    );
+    if (engineRoundStepFailStreak >= ENGINE_ROUND_STEP_FAIL_CLEAR) {
+      noteEngineRoundStepped();
+      engineRoundStepFailStreak = 0;
+      diagLog(
+        'auto',
+        `收束驱动·连续 ${ENGINE_ROUND_STEP_FAIL_CLEAR} 次 step 失败 ⇒ 清窗放行全量真值注入（引擎 step 通道异常，保面板真值）`,
+      );
+    }
+    return;
+  }
+  engineRoundStepFailStreak = 0;
   if (alreadyApplied) {
     diagLog(
       'auto',
@@ -8312,11 +8344,20 @@ function driveEngineFromClosedRound(info: RoundCloseInfo): void {
   // （`death_round <= 载荷 turn`，含同拍死亡的 F-136 假杀）时用该行 hp 恢复并解除阵亡；
   // 死亡回合晚于窗口（`death_round > 载荷 turn`，引擎超推/载荷滞后）保持死亡。
   // 代价登记：占位补步结算的 hp 不再在本收束点校准（延后到下一次全量注入），观察项见
-  // ADR-474 §6.4。其余 4 处 force 回灌仍全量（幂等闸 / 回合错位 / 占位覆写 / 准心）。
+  // ADR-474 §6.4。其余 4 处 force 回灌调用形态仍为单参全量（幂等闸 / 回合错位 / 占位覆写 /
+  // 准心），但窗口开启时同样受 flushEngineTruthInjection 的 deferHpEnergy 自动降级 structural。
   flushEngineTruthNow(true, true);
-  // ADR-498 D2：本回合 step（真实动作 + 追平补步）已结束 ⇒ 清「回合内真值领先」窗口，
-  // 下一次全量注入恢复正常（校准引擎与协议真值差异）。
-  noteEngineRoundStepped();
+  // ADR-498 D2：本回合 step（真实动作 + 追平补步）已结束。**仅当引擎与协议 hp/energy 对齐
+  // 才清窗**——批内若已含下一回合真值（引擎≠协议），清窗会让下一拍全量注入把下回合 hp 提前
+  // 写进引擎 ⇒ 下回合 step 双扣（复核 high）。未对齐则保留窗口继续 structural 让路，待对齐。
+  if (hpEnergyAlignedWithTruth()) {
+    noteEngineRoundStepped();
+  } else {
+    diagLog(
+      'auto',
+      `收束驱动·窗口保留（R${info.round} step 后引擎 hp/energy 与协议未对齐；防下回合真值提前写入，待对齐后清窗）`,
+    );
+  }
   // ★ 2026-12-02：本回合**全部步进结束后**做一次失同步对账（单点；修复追平补步被
   // 误计为多个收束点导致粘性降级）。判定仍在 Rust `desync_guard`，此处只触发 + 留痕。
   observeDesyncAtClose(info.round);
@@ -8433,6 +8474,40 @@ function logRoundBoundaryFingerprint(round: number): void {
   } else {
     clearAuditFinding('engine_protocol_drift');
   }
+}
+
+/**
+ * ADR-498 D2：引擎 step 后是否已与协议 hp/energy 对齐（对齐才清「回合内真值领先」窗口）。
+ *
+ * 直读协议真值表（`getEngineAlignmentTruth()`：hpByNameAll / energyBySide）而非
+ * `getProtocolTruth().*.hpByName`（poll 开头构建，⑤ 写值后滞后一拍）。只比引擎现存宠
+ * 可比项（名字匹配 + hpMax>0），无可比项视为对齐（无领先证据）；容差同强维对账
+ * （HP |Δ|≤1、能量精确）。未对齐可能是①协议真值已领先下一回合（批内多回合事件）②引擎
+ * 自身仿真漂移（占位补步等）——两者都不得清窗（清窗会让下一拍全量注入提前写 hp/energy）。
+ */
+function hpEnergyAlignedWithTruth(): boolean {
+  if (!engineActive || !engineSnapshot) return true;
+  const t = getEngineAlignmentTruth();
+  for (const side of ['my', 'enemy'] as const) {
+    const view = engineSnapshot.sides[side === 'my' ? engineHomeIdx : 1 - engineHomeIdx] ?? null;
+    if (!view) continue;
+    const prefix = `${side}|`;
+    for (const [key, hp] of Object.entries(t.hp)) {
+      if (!key.startsWith(prefix) || !(hp.hpMax > 0)) continue;
+      const nm = key.slice(prefix.length);
+      const pet = view.pets.find((p) => nameMatches(p.name, nm));
+      if (!pet || !(pet.max_hp > 0)) continue;
+      if (Math.abs(hp.hp - pet.hp) > 1) return false;
+    }
+    for (const [key, en] of Object.entries(t.energy)) {
+      if (!key.startsWith(prefix)) continue;
+      const nm = key.slice(prefix.length);
+      const pet = view.pets.find((p) => nameMatches(p.name, nm));
+      if (!pet || typeof pet.energy !== 'number') continue;
+      if (Math.abs(en - pet.energy) > 0) return false;
+    }
+  }
+  return true;
 }
 
 /**
@@ -9028,6 +9103,10 @@ let roundCloseSkipLogged = false;
 let lastRoundCloseDrivenAt = 0;
 /** 局7 P4：收束驱动单次最多补几步（占位推进；尾部 structural 让路，hp 校准延后到下一次全量注入）。 */
 const CLOSE_CATCHUP_MAX = 4;
+/** ADR-498 D2：收束驱动 step 连续失败阈值——达阈值清窗（兜底，防窗口常开 hp/energy 永久停灌）。 */
+const ENGINE_ROUND_STEP_FAIL_CLEAR = 3;
+/** ADR-498 D2：收束驱动 step 连续失败计数（成功即清零；会话复位清）。 */
+let engineRoundStepFailStreak = 0;
 /** ADR-356：引擎回合停滞连续计数（收束后 engine turn 不推进；清零见收束驱动）。 */
 let engineRoundStallStrikes = 0;
 /** 2026-10-18：引擎假终局且协议未结算的跳过日志只打一次。 */
@@ -9161,8 +9240,9 @@ export function resetSharedEngineSession(): void {
   // ★ ADR-442：会话复位同清收束去重游标。
   lastCloseAppliedRound = -1;
   engineRealStepSeen = false;
-  // ADR-498 D2：新会话无待消费回合 ⇒ 清「回合内真值领先」窗口。
+  // ADR-498 D2：新会话无待消费回合 ⇒ 清「回合内真值领先」窗口 + step 失败计数。
   noteEngineRoundStepped();
+  engineRoundStepFailStreak = 0;
   // 2026-10-20（跨局身份沿用）：会话复位 = 边界 ⇒ 未收到新局 0x3bc 前禁止协议播种。
   awaitingNewBattleStarter = true;
   engineSeededRosterSig = '';

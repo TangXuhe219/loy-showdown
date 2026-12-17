@@ -85,9 +85,11 @@ test('ADR-498 D2：回合内 hp 真值不提前写引擎（step 不双扣，无 
       await mods.feed.pollProtocolTruthNow();
       // 局2 R2 收束时刻（实机 20:35:13.807，落在 tick 6 与 7 之间）：触发 finalize 收束。
       if (i === 6) {
+        assert.equal(mods.feed.isHpEnergyAheadOfStep(), true, '1324 hp 真值写入后窗口应开启');
         mods.feed.applyRoundDecisions([
           { type: 'finalize', roundNoAfterIncrement: 2, reason: 'bothActed' },
         ]);
+        assert.equal(mods.feed.isHpEnergyAheadOfStep(), false, 'step 收尾清窗后窗口应关闭');
       }
     }
 
