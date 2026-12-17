@@ -34,7 +34,12 @@ import { EVENT_DISPLAY_SPEED_MILLIS, useBattleSettingsStore } from '../../stores
  * 复用 BattleReplayPanel 同一条动效管线（L2-011），真值明细表保留在下方（诊断用）。
  * 未观测字段不伪造（无 HP 的槽位不进舞台；无对阵信息时不动）。
  */
-function stageSideOf(title: string, slots: TruthSlotState[], onField: number | null): StageSide {
+function stageSideOf(
+  title: string,
+  slots: TruthSlotState[],
+  onField: number | null,
+  maxHps: number[] = [],
+): StageSide {
   const pets: StagePet[] = [];
   let currentIndex = 0;
   slots.forEach((s, i) => {
@@ -47,13 +52,25 @@ function stageSideOf(title: string, slots: TruthSlotState[], onField: number | n
       name: s.name,
       types: [],
       hp,
-      maxHp: Math.max(hp, 1),
+      // 真值事实只有当前 HP、没有 maxHp：用整局该槽位观测到的最高 HP 作血条基准（避免恒满 100%）
+      maxHp: Math.max(hp, maxHps[i] ?? 0, 1),
       energy: 0,
       energyCap: null,
       fainted: s.dead || hp <= 0,
     });
   });
   return { playerName: title, pets, currentIndex };
+}
+
+/** 整局各槽位观测到的最高 HP（真值事实缺 maxHp 时的血条基准；不猜未来值）。 */
+function observedMaxHps(frames: TruthReplayFrame[], key: 'my' | 'enemy'): number[] {
+  const out = Array.from({ length: 6 }, () => 0);
+  for (const f of frames) {
+    (key === 'my' ? f.my : f.enemy).forEach((slot, i) => {
+      if (slot.hp != null && slot.hp > (out[i] ?? 0)) out[i] = slot.hp;
+    });
+  }
+  return out;
 }
 
 /** 帧间变化 → 动效事件（damage / switch）；信息不足的侧别跳过（不猜）。 */
@@ -224,8 +241,12 @@ export default function TruthReplayPanel({
   const eventSpeed = useBattleSettingsStore((s) => s.eventDisplaySpeed);
   const stepMs = EVENT_DISPLAY_SPEED_MILLIS[eventSpeed] / speed;
   // ── 舞台 + 动效（2026-11-24）：真值帧 → 双侧舞台；帧间变化 → damage/switch ──
-  const stageMy = useMemo(() => (frame ? stageSideOf(myName?.trim() || t('battle_team_self'), frame.my, frame.myOnField) : null), [frame, myName, t]);
-  const stageOpp = useMemo(() => (frame ? stageSideOf(oppName?.trim() || t('battle_team_enemy'), frame.enemy, frame.enemyOnField) : null), [frame, oppName, t]);
+  const maxHps = useMemo(
+    () => ({ my: observedMaxHps(frames, 'my'), enemy: observedMaxHps(frames, 'enemy') }),
+    [frames],
+  );
+  const stageMy = useMemo(() => (frame ? stageSideOf(myName?.trim() || t('battle_team_self'), frame.my, frame.myOnField, maxHps.my) : null), [frame, myName, t, maxHps]);
+  const stageOpp = useMemo(() => (frame ? stageSideOf(oppName?.trim() || t('battle_team_enemy'), frame.enemy, frame.enemyOnField, maxHps.enemy) : null), [frame, oppName, t, maxHps]);
   const motionEvents = useMemo(
     () => (frame ? motionEventsBetween(step > 0 ? frames[step - 1] : null, frame) : []),
     [frame, frames, step],

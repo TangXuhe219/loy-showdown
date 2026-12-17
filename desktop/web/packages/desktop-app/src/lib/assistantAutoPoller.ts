@@ -6801,8 +6801,9 @@ async function settleBattle(
         );
         // 2026-11-24：影子帧另传云端（登录态下；单局 ≤1MB、每账号保留最近 50 局）。
         // 失败只影响跨设备回放，不阻断本机——静默降级为「仅本机可看」。
-        if (ok) {
-          void uploadReplayFrames(recordId, replayFrames).then((ack) => {
+        if (ok && battleId && /^\d+$/.test(String(battleId))) {
+          // 服务端 battle_id 只收纯数字（与云端记录 id 同源）；recordId 的 gb_ 前缀仅用于本机缓存键
+          void uploadReplayFrames(String(battleId), replayFrames).then((ack) => {
             diagLog(
               'auto',
               ack

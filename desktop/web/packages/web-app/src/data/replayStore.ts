@@ -267,6 +267,27 @@ export async function getReplay(battleId: string): Promise<ReplayRecord | null> 
   }
 }
 
+/**
+ * 对局 id → 本机回放缓存候选键（云端记录 id 为纯数字；助手局本机键带 `gb_` / `floating_` 前缀）。
+ * 例：`4036157875322623610` ↔ `gb_4036157875322623610` 互通（同一局不同视图的 id 形态）。
+ */
+export function replayLookupKeys(battleId: string): string[] {
+  const raw = (battleId ?? '').trim();
+  if (!raw) return [];
+  const digits = raw.replace(/^(?:gb_|floating_)/, '');
+  if (!/^\d+$/.test(digits)) return [raw];
+  return [...new Set([raw, digits, `gb_${digits}`, `floating_${digits}`])];
+}
+
+/** 按任意形态 battleId 读取本机回放帧（云端纯数字 id 与助手局 `gb_<id>` 键互通；无 = null）。 */
+export async function getReplayForBattle(battleId: string): Promise<ReplayRecord | null> {
+  for (const key of replayLookupKeys(battleId)) {
+    const rec = await getReplay(key).catch(() => null);
+    if (rec && rec.frames.length > 0) return rec;
+  }
+  return null;
+}
+
 /** 删除一局回放。 */
 export async function deleteReplay(battleId: string): Promise<void> {
   const db = await openDb();

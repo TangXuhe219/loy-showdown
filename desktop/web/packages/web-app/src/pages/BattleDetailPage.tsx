@@ -25,7 +25,7 @@ import {
 } from '@loyshowdown/shared-ui';
 import { getBattleRecord, type BattleRecord } from '../data/battleRecordStore';
 // ADR-143：对局回放（IndexedDB 影子帧；对战 UI 逐回合拖动）
-import { getReplay, saveReplay, type ReplayRecord } from '../data/replayStore';
+import { getReplayForBattle, saveReplay, type ReplayRecord } from '../data/replayStore';
 import BattleReplayPanel from '../components/battle/BattleReplayPanel';
 // ADR-333 P3：真值回放（服务端 replay_facts/v1；跨设备对局也能回放）
 import TruthReplayPanel from '../components/battle/TruthReplayPanel';
@@ -397,12 +397,12 @@ export default function BattleDetailPage() {
     // 本机回放帧（键=记录 id）→ 云端回放帧（键=游戏 battleId，拉到即落本机缓存）→ 都没有走回放事实。
     void (async () => {
       const gameBattleId = (battle?.battleId ?? '').trim() || battleId;
-      let usable = await getReplay(battleId).catch(() => null);
+      let usable = await getReplayForBattle(battle?.id ?? battleId).catch(() => null);
       if (!usable || usable.frames.length === 0) {
         const fetched = await fetchReplayFrames(gameBattleId);
         if (fetched) {
           await saveReplay({ battleId, endedAt: Date.now(), frames: fetched.frames }).catch(() => false);
-          usable = await getReplay(battleId).catch(() => null);
+          usable = await getReplayForBattle(battle?.id ?? battleId).catch(() => null);
         }
       }
       if (!alive) return;
@@ -977,18 +977,20 @@ function CloudBattleDetail({
   // 两处都没有才退回回放事实（降级不阻断，L1-019 显式空态）。
   const [shadow, setShadow] = useState<ReplayRecord | null>(null);
   const [shadowTurn, setShadowTurn] = useState<number | null>(null);
+  const [shareOpen, setShareOpen] = useState(false);
   useEffect(() => {
     let alive = true;
     setShadow(null);
     setShadowTurn(null);
     void (async () => {
-      let rec = await getReplay(record.battleId).catch(() => null);
+      // 云端记录 id 为纯数字；本机缓存键为 `gb_<id>` / `floating_<id>` ⇒ 用互通查找
+      let rec = await getReplayForBattle(record.battleId).catch(() => null);
       if (!rec || rec.frames.length === 0) {
         const fetched = await fetchReplayFrames(record.battleId);
         if (fetched) {
           const now = Date.now();
           await saveReplay({ battleId: record.battleId, endedAt: now, frames: fetched.frames }).catch(() => false);
-          rec = await getReplay(record.battleId).catch(() => null);
+          rec = await getReplayForBattle(record.battleId).catch(() => null);
         }
       }
       if (alive && rec && rec.frames.length > 0) {
@@ -1000,20 +1002,34 @@ function CloudBattleDetail({
       alive = false;
     };
   }, [record.battleId]);
-  // 回放面板需要 BattleRecord 形参（仅 `turns` 参与横幅行匹配，云局无本机回合 ⇒ 空数组）。
-  const shadowBattle: BattleRecord = useMemo(
-    () => ({
-      id: record.battleId,
+  const cloudFrames = useMemo(() => shadow?.frames ?? [], [shadow]);
+  // 云端记录无 turns 字段：由回放帧的协议动作行还原回合记录（横幅/回合列表/总结输入共用）
+  const cloudTurns = useMemo(
+    () =>
+      cloudFrames.map((f) => ({
+        turn: f.turn,
+        events: (f.actions ?? []).map((a) => a.text),
+        structuredActions: f.actions ?? [],
+      })),
+    [cloudFrames],
+  );
+  // 回放面板/对局总结/分享卡需要 BattleRecord 形参（id 与助手局本地记录同源 gb_<battleId>）。
+  const shadowBattle: BattleRecord = useMemo(() => {
+    const parsedAt = Date.parse(record.clientTimestamp || record.serverReceivedAt || '');
+    return {
+      id: `gb_${record.battleId}`,
+      battleId: record.battleId,
       playerName: record.myNickname ?? '',
       opponentName: record.opponentName ?? '',
       result,
-      totalTurns: shadow?.frames.length ?? 0,
+      totalTurns: record.rounds ?? cloudFrames.length,
       endReason: '',
-      endedAt: Date.now(),
-      turns: [],
-    }),
-    [record.battleId, record.myNickname, record.opponentName, result, shadow],
-  );
+      endedAt: Number.isFinite(parsedAt) ? parsedAt : Date.now(),
+      turns: cloudTurns,
+      matchType: 'pvp_human',
+      source: 'online',
+    };
+  }, [record, result, cloudFrames.length, cloudTurns]);
   const metaParts: string[] = [];
   if (typeof record.rounds === 'number') metaParts.push(`${t('battle_detail_cloud_rounds')}：${record.rounds}`);
   if (typeof record.seconds === 'number') metaParts.push(`${t('battle_detail_cloud_seconds')}：${record.seconds}`);
@@ -1034,6 +1050,27 @@ function CloudBattleDetail({
         oppName={oppName}
         mySlots={mySlots}
         oppSlots={oppSlots}
+        actions={
+          <>
+            {/* ADR-493：对局概况分享卡入口（云端 PVP 详情同样可用；无帧/无总结走确定性亮点） */}
+            <button
+              type="button"
+              data-testid="battle_share_entry"
+              onClick={() => setShareOpen(true)}
+              style={topButtonStyle(true)}
+            >
+              <Share2 size={15} aria-hidden="true" />
+              {t('battle_share_open')}
+            </button>
+            <BattleFeedbackButton
+              surface="battle-detail"
+              turns={cloudTurns}
+              finalState={shadowBattle}
+              battleKind="pvp_human"
+              compact={false}
+            />
+          </>
+        }
         meta={
           <>
             <MiniTag label={t('battle_list_source_cloud')} tone="neutral" />
@@ -1083,19 +1120,14 @@ function CloudBattleDetail({
       />
 
       {shadow ? (
-        <>
-          <HarmonyCard style={{ marginBottom: spacing.md }} padding={spacing.lg}>
-            <BattleReplayPanel
-              battle={shadowBattle}
-              replay={shadow}
-              currentTurn={shadowTurn}
-              onSelectTurn={setShadowTurn}
-            />
-          </HarmonyCard>
-          <HarmonyCard style={{ marginBottom: spacing.md }} padding={spacing.lg}>
-            <BattleReplayAi battle={shadowBattle} frames={shadow.frames} currentTurn={shadowTurn} />
-          </HarmonyCard>
-        </>
+        <HarmonyCard style={{ marginBottom: spacing.md }} padding={spacing.lg}>
+          <BattleReplayPanel
+            battle={shadowBattle}
+            replay={shadow}
+            currentTurn={shadowTurn}
+            onSelectTurn={setShadowTurn}
+          />
+        </HarmonyCard>
       ) : factsLoading ? (
         <HarmonyCard style={{ marginBottom: spacing.md }} padding={spacing.lg}>
           <div style={{ ...typography.bodySecondary, color: colors.textTertiary }}>
@@ -1115,6 +1147,77 @@ function CloudBattleDetail({
       ) : (
         <ReplayEmptyCard note={t('battle_detail_cloud_note')} testId="truth_replay_missing" />
       )}
+
+      {/* ADR-496：主区顺序 回放 → 对局总结 → 回合记录（云端详情同样呈现） */}
+      <HarmonyCard style={{ marginBottom: spacing.md }} padding={spacing.lg}>
+        <BattleReplayAi
+          battle={shadowBattle}
+          frames={cloudFrames}
+          currentTurn={shadowTurn}
+          savedWhole={shadow?.analysis?.wholeGame}
+        />
+      </HarmonyCard>
+
+      {cloudTurns.length > 0 && (
+        <HarmonyCard padding={spacing.lg}>
+          <div data-testid="turns_list">
+            <h2
+              style={{
+                ...typography.titleLarge,
+                fontWeight: 700,
+                color: colors.text,
+                margin: 0,
+                marginBottom: spacing.sm,
+                lineHeight: 1.3,
+              }}
+            >
+              {t('battle_log_title')}
+            </h2>
+            {cloudTurns.map((turn) => (
+              <div
+                key={turn.turn}
+                data-testid="turn_block"
+                onClick={shadow ? () => setShadowTurn(turn.turn) : undefined}
+                style={{
+                  background: shadow && shadowTurn === turn.turn ? tint(colors.primary, 8) : colors.backgroundSecondary,
+                  borderRadius: borderRadius.r14,
+                  padding: `${spacing.md}px ${spacing.s14}px`,
+                  marginTop: spacing.sm,
+                  cursor: shadow ? 'pointer' : undefined,
+                }}
+              >
+                <div
+                  data-testid="turn_label"
+                  style={{
+                    ...typography.caption,
+                    fontWeight: 700,
+                    color: colors.textSecondary,
+                    marginBottom: spacing.xs,
+                  }}
+                >
+                  {t('battle_turn_n', { count: turn.turn })}
+                </div>
+                {(turn.structuredActions ?? []).map((a, i) => (
+                  <div
+                    key={`a-${i}`}
+                    data-testid="turn_action_tile"
+                    style={{ ...typography.bodySecondary, color: colors.text, padding: '2px 0' }}
+                  >
+                    {a.text}
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        </HarmonyCard>
+      )}
+
+      <BattleShareModal
+        open={shareOpen}
+        battle={shadowBattle}
+        frames={cloudFrames}
+        onClose={() => setShareOpen(false)}
+      />
     </div>
   );
 }
