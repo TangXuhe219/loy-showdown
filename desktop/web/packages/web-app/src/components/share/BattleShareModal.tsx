@@ -6,7 +6,8 @@
  * - 打开时用确定性 `battle_digest/v1` + 已保存的结构化对局总结（若有）渲染 3:4 竖版分享图；
  * - 无 LLM/无已保存总结 → 确定性亮点回退；有校验通过的 review → 用 `review.share` 并标「AI 生成·推断」；
  * - 保存图片（PNG blob 下载，复用 triggerDownload）；复制文字版（digest.text_summary）；
- * - 二维码/公开链接为 P4（`battle_share/v1` 分享快照）接入点；当前无链接时不显示二维码。
+ * - 二维码为固定模板（2026-12-18 用户要求）：有公开分享链接（P4 `battle_share/v1` 快照）
+ *   时指向本局详情，无链接时由渲染器兜底指向站点首页。
  *
  * ✅ 符合 L1-003（Canvas 渲染在 battleShareCanvas.ts）、L2-018（令牌/复用）
  */
