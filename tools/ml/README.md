@@ -26,6 +26,9 @@
 | `eval_*.py` / `evaluate*.py` | 评测脚本（基准数据不随仓） |
 | `export_*onnx.py` | 导出为 ONNX / TFLite |
 | `dataset.py` / `model.py` | 数据集与模型定义 |
+| `belief_features.py` | 信念摘要训练特征编码（`belief_feature_v1`：catalog 固定键序、缩放分组、mask 校验；ADR-503） |
+| `build_belief_imitation_samples.py` | 双视角信念语料 → 模仿学习数据集（观测口径防泄漏、数据侧 input_complete 代理闸、`human_clone_split_v1` 切分；ADR-503） |
+| `train_belief_imitation.py` | 信念特征模仿训练冒烟（base / +belief_dynamic / +belief_all 对照 + McNemar/按局聚类 bootstrap；ADR-503） |
 
 ## 运行预期
 
