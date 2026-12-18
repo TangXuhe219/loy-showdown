@@ -341,6 +341,7 @@ pub fn advisor_context_belief_snapshot(
         usize,
         std::collections::BTreeMap<usize, String>,
     >,
+    observed_stat_candidates: &[battle_ai::perception::belief::ObservedSlotStatCandidates],
     policy: battle_ai::perception::belief::BeliefVisibilityPolicy,
     engine_rev: &str,
     revision: u32,
@@ -363,7 +364,11 @@ pub fn advisor_context_belief_snapshot(
         team_belief: None,
         intent: None,
     };
-    battle_ai::perception::belief::build_belief_snapshot(&input)
+    // ADR-478 I2 / ADR-504：并入宿主观测候选约束（空切片 = 旧行为逐字节一致）。
+    battle_ai::perception::belief::build_belief_snapshot_with_stat_candidates(
+        &input,
+        observed_stat_candidates,
+    )
 }
 
 /// 军师信念配置宿主单例（wasm / FFI 共用同一模块实现；各自进程内一份）。
@@ -424,6 +429,7 @@ pub fn advisor_belief_setup(
     side: usize,
     enemy_model: &battle_ai::EnemyModel,
     visibility: battle_ai::perception::belief::ObservedVisibility,
+    observed_stat_candidates: &[battle_ai::perception::belief::ObservedSlotStatCandidates],
     config: &battle_ai::perception::belief::AdvisorBeliefHostConfig,
     engine_rev: &str,
     revision: u32,
@@ -448,6 +454,7 @@ pub fn advisor_belief_setup(
         side,
         enemy_model,
         visibility,
+        observed_stat_candidates.to_vec(),
         config,
         revision,
         anchors,
@@ -466,6 +473,7 @@ pub fn advisor_belief_setup_with_anchors(
     side: usize,
     enemy_model: &battle_ai::EnemyModel,
     visibility: battle_ai::perception::belief::ObservedVisibility,
+    observed_stat_candidates: &[battle_ai::perception::belief::ObservedSlotStatCandidates],
     config: &battle_ai::perception::belief::AdvisorBeliefHostConfig,
     revision: u32,
     snapshot_anchors: battle_ai::perception::belief::VersionAnchors,
@@ -491,6 +499,7 @@ pub fn advisor_belief_setup_with_anchors(
         side,
         enemy_model,
         visibility,
+        observed_stat_candidates.to_vec(),
         config,
         revision,
         anchors,
@@ -505,6 +514,7 @@ fn build_advisor_belief_setup(
     side: usize,
     enemy_model: &battle_ai::EnemyModel,
     visibility: battle_ai::perception::belief::ObservedVisibility,
+    observed_stat_candidates: Vec<battle_ai::perception::belief::ObservedSlotStatCandidates>,
     config: &battle_ai::perception::belief::AdvisorBeliefHostConfig,
     revision: u32,
     anchors: battle_ai::perception::belief::VersionAnchors,
@@ -525,6 +535,7 @@ fn build_advisor_belief_setup(
         revision,
         enemy_model: Some(enemy_model.clone()),
         team_belief: None,
+        observed_stat_candidates,
     }
 }
 
@@ -721,6 +732,7 @@ mod tests {
             0,
             &enemy_model,
             &empty,
+            &[],
             policy,
             "loy-test-engine",
             3,
@@ -752,6 +764,7 @@ mod tests {
             0,
             &enemy_model,
             visibility.clone(),
+            &[],
             &cfg,
             "loy-test-engine",
             2,
@@ -785,6 +798,7 @@ mod tests {
             0,
             &enemy_model,
             visibility,
+            &[],
             &cfg,
             4,
             frozen_anchors.clone(),

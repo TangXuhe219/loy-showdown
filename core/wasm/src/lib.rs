@@ -1206,6 +1206,29 @@ pub(crate) mod battle_session {
         shadow_last_range: Option<(i32, i32)>,
     }
 
+    impl EnemyBelief {
+        /// ADR-504：观测解集只读视图（`None` = 无有效观测）。
+        pub fn solutions_ref(&self) -> Option<&[damage_core::stat_reverse::NatureSolution]> {
+            self.solutions.as_deref()
+        }
+    }
+
+    impl SessionState {
+        /// ADR-478 I2 / ADR-504：把会话观测到的敌方配置信念解集投影为六维候选约束
+        /// （按槽，仅公开观测推导；只读、不改信念状态）。供信念快照收窄面板合法区间。
+        pub fn observed_stat_candidates(
+            &self,
+            opp_side: usize,
+        ) -> Vec<battle_ai::perception::belief::ObservedSlotStatCandidates> {
+            battle_ai::perception::belief::observed_stat_candidates_from_solutions(
+                opp_side,
+                self.enemy_beliefs
+                    .iter()
+                    .map(|((side, slot), belief)| (*side, *slot, belief.solutions_ref())),
+            )
+        }
+    }
+
     static SESSION: OnceLock<Mutex<Option<SessionState>>> = OnceLock::new();
 
     /// 曝光账更新（ADR-139/179）：**execute_turn 前**调用（捕获施放时在场宠槽）。
@@ -1311,11 +1334,13 @@ pub(crate) mod battle_session {
     }
 
     /// ADR-487：按宿主配置构建军师作业/同步建议的信念多世界输入（单点边界层）。
+    /// ADR-504：附带观测六维候选约束（来自 `enemy_beliefs` 解集，空 = 旧行为）。
     fn advisor_belief_setup(
         state: &BattleState,
         side: usize,
         enemy_model: &battle_ai::EnemyModel,
         visibility: ObservedVisibility,
+        observed_stat_candidates: &[battle_ai::perception::belief::ObservedSlotStatCandidates],
         revision: u32,
     ) -> Option<battle_ai::AdvisorBeliefSetup> {
         let cfg = advisor_belief_config();
@@ -1324,6 +1349,7 @@ pub(crate) mod battle_session {
             side,
             enemy_model,
             visibility,
+            observed_stat_candidates,
             &cfg,
             &advisor_engine_rev(),
             revision,
@@ -3058,9 +3084,14 @@ pub(crate) mod battle_session {
         };
         match out {
             AdviceSnapshot::Done(payload) => payload,
-            AdviceSnapshot::Ready(state, enemy_model, ai_grade, reveals, _visibility) => {
-                Some(search_pending_payload(&state, &enemy_model, &ai_grade, reveals))
-            }
+            AdviceSnapshot::Ready(
+                state,
+                enemy_model,
+                ai_grade,
+                reveals,
+                _visibility,
+                _observed_stat_candidates,
+            ) => Some(search_pending_payload(&state, &enemy_model, &ai_grade, reveals)),
         }
     }
 
@@ -3149,6 +3180,8 @@ pub(crate) mod battle_session {
             String,
             [[[bool; 4]; 9]; 2],
             Option<ObservedVisibility>,
+            /// ADR-504：会话观测到的敌方六维候选约束（仅信念模式启用时非空）。
+            Vec<battle_ai::perception::belief::ObservedSlotStatCandidates>,
         ),
         Done(Option<String>),
     }
@@ -3167,10 +3200,17 @@ pub(crate) mod battle_session {
             return AdviceSnapshot::Done(Some(payload));
         }
         // ADR-487：信念多世界启用时随快照携带公开观测可见性（Worker 快照通道复用）。
-        let visibility = if advisor_belief_config().enabled {
+        // ADR-504：同拍捕获观测六维候选约束（`enemy_beliefs` 解集投影；仅信念模式）。
+        let belief_enabled = advisor_belief_config().enabled;
+        let visibility = if belief_enabled {
             Some(belief_visibility_from_session(sess, 0))
         } else {
             None
+        };
+        let observed_stat_candidates = if belief_enabled {
+            sess.observed_stat_candidates(1)
+        } else {
+            Vec::new()
         };
         AdviceSnapshot::Ready(
             sess.state.clone(),
@@ -3178,20 +3218,40 @@ pub(crate) mod battle_session {
             sess.ai_grade.clone(),
             sess.reveals,
             visibility,
+            observed_stat_candidates,
         )
     }
 
     /// 由快照计算军师建议（不碰会话、不持锁）。`revision` = 读取边界观测的 ADR-474 D1
     /// 修订号（随读取路径一起捕获，避免锁外重算历史）。
     fn advice_from_snapshot(out: AdviceSnapshot, revision: u32) -> Option<String> {
-        let (state, enemy_model, ai_grade, reveals, visibility) = match out {
+        let (state, enemy_model, ai_grade, reveals, visibility, observed_stat_candidates) = match out {
             AdviceSnapshot::Done(v) => return v,
-            AdviceSnapshot::Ready(state, enemy_model, ai_grade, reveals, visibility) => {
-                (state, enemy_model, ai_grade, reveals, visibility)
-            }
+            AdviceSnapshot::Ready(
+                state,
+                enemy_model,
+                ai_grade,
+                reveals,
+                visibility,
+                observed_stat_candidates,
+            ) => (
+                state,
+                enemy_model,
+                ai_grade,
+                reveals,
+                visibility,
+                observed_stat_candidates,
+            ),
         };
         let visibility = visibility.unwrap_or_else(|| belief_visibility_from_state(&state, 0));
-        let belief = advisor_belief_setup(&state, 0, &enemy_model, visibility, revision);
+        let belief = advisor_belief_setup(
+            &state,
+            0,
+            &enemy_model,
+            visibility,
+            &observed_stat_candidates,
+            revision,
+        );
         let out = advisor_for(&enemy_model, &ai_grade, reveals)
             .analyze_with_belief(&state, belief.as_ref());
         serde_json::to_string(&out).ok()
@@ -3312,11 +3372,25 @@ pub(crate) mod battle_session {
                 let _ = advisor_jobs_clear();
                 (0, payload)
             }
-            AdviceSnapshot::Ready(state, enemy_model, ai_grade, reveals, visibility) => {
+            AdviceSnapshot::Ready(
+                state,
+                enemy_model,
+                ai_grade,
+                reveals,
+                visibility,
+                observed_stat_candidates,
+            ) => {
                 let seed = battle_ai::decision_seed(&state);
                 let visibility =
                     visibility.unwrap_or_else(|| belief_visibility_from_state(&state, 0));
-                let belief = advisor_belief_setup(&state, 0, &enemy_model, visibility, revision);
+                let belief = advisor_belief_setup(
+                    &state,
+                    0,
+                    &enemy_model,
+                    visibility,
+                    &observed_stat_candidates,
+                    revision,
+                );
                 let job = advisor_for(&enemy_model, &ai_grade, reveals)
                     .open_search_job_with_belief(&state, seed, belief.as_ref());
                 store_job(state, enemy_model, ai_grade, reveals, job)
@@ -3336,7 +3410,14 @@ pub(crate) mod battle_session {
         let revision = observe_decision_revision(sess);
         let anchors = advisor_snapshot_anchors();
         match advice_snapshot_in(sess) {
-            AdviceSnapshot::Ready(state, enemy_model, ai_grade, reveals, belief_visibility) => {
+            AdviceSnapshot::Ready(
+                state,
+                enemy_model,
+                ai_grade,
+                reveals,
+                belief_visibility,
+                observed_stat_candidates,
+            ) => {
                 battle_ai::encode_snapshot(&battle_ai::AdvisorSessionSnapshot {
                     state,
                     decision_revision: revision,
@@ -3345,6 +3426,7 @@ pub(crate) mod battle_session {
                     ai_grade,
                     reveals,
                     belief_visibility,
+                    observed_stat_candidates,
                 })
                 .ok()
             }
@@ -3366,6 +3448,7 @@ pub(crate) mod battle_session {
             0,
             &snap.enemy_model,
             visibility,
+            &snap.observed_stat_candidates,
             &cfg,
             snap.decision_revision,
             snap.anchors.clone(),
@@ -7375,11 +7458,19 @@ fn advisor_context_in(
     let empty = std::collections::BTreeMap::new();
     let opp_slots = sess.observed_skill_slots.get(1).unwrap_or(&empty);
     let revision = battle_session::observe_decision_revision(sess);
+    // ADR-504：与建议/作业同口径——仅信念配置启用时携带观测候选约束（未启用 ⇒ 空，
+    // 保持旧宽区间快照字节一致）。
+    let observed_stat_candidates = if cfg.enabled {
+        sess.observed_stat_candidates(1)
+    } else {
+        Vec::new()
+    };
     req.belief_snapshot = Some(boundary_common::advisor::advisor_context_belief_snapshot(
         &sess.state,
         0,
         &sess.enemy_model,
         opp_slots,
+        &observed_stat_candidates,
         cfg.visibility_policy,
         &battle_session::advisor_engine_rev(),
         revision,
@@ -11011,6 +11102,82 @@ mod tests {
         assert_eq!(r_bad["belief"]["contradictions"].as_i64().unwrap(), 1);
         assert!(r_bad["reason"].as_str().unwrap().contains("contradiction"));
         let _ = battle_session::end();
+    }
+
+    /// ADR-504：观测解集投影为六维候选约束（按槽；只读、不改信念状态）。
+    #[test]
+    fn observed_stat_candidates_project_from_enemy_beliefs() {
+        let _guard = test_session_lock();
+        let _ = battle_session::end();
+        let (snap, _) = belief_test_snap();
+        battle_session::start(&snap, "Free", None).expect("开局成功");
+        let enemy_pv: serde_json::Value =
+            serde_json::from_str(&battle_session::preview_skill_damages(1)).unwrap();
+        let observed = enemy_pv[0]["damage"].as_i64().unwrap() as i32;
+        let ev = format!(
+            r#"{{"type":"damage","side":1,"pet_slot":0,"direction":"attacker","skill_name":"水刃","observed_damage":{observed}}}"#
+        );
+        let r: serde_json::Value =
+            serde_json::from_str(&battle_session::observe_enemy_event(&ev)).unwrap();
+        assert_eq!(r["status"], "applied", "观测应落入解集: {r}");
+        let cands = {
+            let guard = battle_session::session_lock();
+            guard
+                .as_ref()
+                .expect("会话存在")
+                .observed_stat_candidates(1)
+        };
+        assert_eq!(cands.len(), 1, "仅观测到槽 0 的候选");
+        assert_eq!(cands[0].slot, 0);
+        assert!(!cands[0].by_stat.is_empty());
+        assert!(cands[0]
+            .to_damage_candidates()
+            .iter()
+            .any(|(stat, _)| *stat == damage_core::StatType::Attack));
+        // 对侧（side 0）无候选。
+        let opp_none = {
+            let guard = battle_session::session_lock();
+            guard.as_ref().unwrap().observed_stat_candidates(0)
+        };
+        assert!(opp_none.is_empty());
+        let _ = battle_session::end();
+    }
+
+    /// ADR-504：启用信念配置时，主窗快照导出携带观测候选约束；Worker 可从快照开作业。
+    #[test]
+    fn snapshot_export_carries_observed_stat_candidates() {
+        struct Guard;
+        impl Drop for Guard {
+            fn drop(&mut self) {
+                let _ = crate::set_advisor_belief_config(r#"{"enabled":false}"#);
+                let _ = battle_session::end();
+            }
+        }
+        let _session_guard = test_session_lock();
+        let _guard = Guard;
+        let _ = battle_session::end();
+        let _ = crate::set_advisor_belief_config(r#"{"enabled":true,"k":3}"#);
+        let (snap, _) = belief_test_snap();
+        battle_session::start(&snap, "Free", None).expect("开局成功");
+        let enemy_pv: serde_json::Value =
+            serde_json::from_str(&battle_session::preview_skill_damages(1)).unwrap();
+        let observed = enemy_pv[0]["damage"].as_i64().unwrap() as i32;
+        let ev = format!(
+            r#"{{"type":"damage","side":1,"pet_slot":0,"direction":"attacker","skill_name":"水刃","observed_damage":{observed}}}"#
+        );
+        let r: serde_json::Value =
+            serde_json::from_str(&battle_session::observe_enemy_event(&ev)).unwrap();
+        assert_eq!(r["status"], "applied", "观测应落入解集: {r}");
+        let bytes = battle_session::advisor_session_snapshot_export().expect("导出快照");
+        let decoded = battle_ai::decode_snapshot(&bytes).expect("快照可解码");
+        assert_eq!(decoded.observed_stat_candidates.len(), 1);
+        assert_eq!(decoded.observed_stat_candidates[0].slot, 0);
+        assert!(decoded.observed_stat_candidates[0]
+            .to_damage_candidates()
+            .iter()
+            .any(|(stat, _)| *stat == damage_core::StatType::Attack));
+        let from_snap = battle_session::advisor_job_start_from_snapshot(&bytes);
+        assert!(from_snap.is_some(), "Worker 应从携带候选的快照打开作业");
     }
 
     /// 拒收路径：连击不整除 / 未知通道 / 技能未携带，计数 rejected 且信念不变。

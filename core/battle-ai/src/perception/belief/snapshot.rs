@@ -23,10 +23,15 @@ use battle_core::models::battle_pet_spec::PetStatsSpec;
 use battle_core::models::battle_state::BattleState;
 use battle_core::models::pet_battle_state::PetBattleState;
 use battle_core::models::status_effect::StatusType;
-use damage_core::stat_interval::{stat_interval, CultivationSpec, KnownStats};
-use damage_core::{PetBaseStats, StatType};
+use damage_core::cultivation::Cultivation;
+use damage_core::stat_interval::{
+    narrow_stat_interval_by_candidates, stat_interval, CultivationSpec, IntervalNarrowError,
+    KnownStats, StatInterval,
+};
+use damage_core::{PetBaseStats, RoundingMode, StatType};
 
 use crate::enemy_model::{EnemyModel, TacticalStyle};
+use crate::perception::belief::stat_candidates::{ObservedSlotStatCandidates, ObservedStatKind};
 use crate::perception::belief::TeamBelief;
 use crate::perception::intent::{BeliefState, TemplateVariant};
 
@@ -275,7 +280,8 @@ pub struct OpponentSlotBelief {
     pub revealed: bool,
     pub species: Option<String>,
     pub stat_interval: Option<StatIntervalOut>,
-    /// `interval_from_base` | `base_stats_missing` | `not_revealed`
+    /// `interval_from_base` | `interval_from_base_narrowed`（ADR-504：并入观测候选收窄）|
+    /// `base_stats_missing` | `not_revealed`
     pub stats_status: String,
     pub unknown_fields: Vec<UnknownField>,
     #[serde(default)]
@@ -508,14 +514,72 @@ fn stat_range_out(range: damage_core::stat_interval::StatRange) -> StatRangeOut 
 }
 
 /// ADR-478 面板合法区间 → 契约输出（未知培养/个体/性格；不产出点值）。
-fn stat_interval_out(base: PetBaseStats) -> StatIntervalOut {
+///
+/// ADR-478 I2 / ADR-504：若宿主提供该槽的观测候选约束（`enemy_beliefs` 解集投影），
+/// 在 PVP 标准培养假说（等级 60 / 5 星 / 成长 50，与 `world_sampler` 采样域同口径）下
+/// 用 `narrow_stat_interval_by_candidates` 逐维收窄（只收窄不扩域）。边界显式降级并
+/// 保留原区间：等级未定（`level_down_stacks>0`/`level_override` 存在）、对手等级 ≠ 60、
+/// 候选空集 / 与合法区间交集为空（L1-019）。
+fn stat_interval_out(
+    base: PetBaseStats,
+    slot: usize,
+    slot_candidates: Option<&ObservedSlotStatCandidates>,
+    opp_level: i32,
+    level_settled: bool,
+    degradations: &mut Vec<String>,
+) -> (StatIntervalOut, bool) {
     let known = KnownStats {
         cultivation: CultivationSpec::all_unknown(),
         ivs: None,
         nature: None,
     };
-    let interval = stat_interval(base, known);
-    StatIntervalOut {
+    let mut interval: StatInterval = stat_interval(base, known);
+    let mut narrowed = false;
+    if let Some(sc) = slot_candidates {
+        let has_candidates = sc.by_stat.iter().any(|(_, list)| !list.is_empty());
+        if has_candidates {
+            if !level_settled {
+                degradations.push(format!("opponent_slot_{slot}:stat_candidates_level_unsettled"));
+            } else if opp_level != 60 {
+                degradations.push(format!(
+                    "opponent_slot_{slot}:stat_candidates_non_pvp_level_{opp_level}"
+                ));
+            } else {
+                let cultivation = Cultivation {
+                    level: 60,
+                    ..Cultivation::pvp()
+                };
+                for (stat, candidates) in sc.to_damage_candidates() {
+                    match narrow_stat_interval_by_candidates(
+                        &interval,
+                        &base,
+                        stat,
+                        &candidates,
+                        cultivation,
+                        RoundingMode::Normal,
+                    ) {
+                        Ok(next) => {
+                            interval = next;
+                            narrowed = true;
+                        }
+                        Err(IntervalNarrowError::EmptyCandidates) => {
+                            degradations.push(format!(
+                                "opponent_slot_{slot}:stat_candidates_empty_{}",
+                                ObservedStatKind::from_stat_type(stat).as_str()
+                            ));
+                        }
+                        Err(IntervalNarrowError::EmptyIntersection) => {
+                            degradations.push(format!(
+                                "opponent_slot_{slot}:stat_candidates_contradict_interval_{}",
+                                ObservedStatKind::from_stat_type(stat).as_str()
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let out = StatIntervalOut {
         hp: stat_range_out(interval.get(StatType::Hp)),
         attack: stat_range_out(interval.get(StatType::Attack)),
         magic_attack: stat_range_out(interval.get(StatType::MagicAttack)),
@@ -524,7 +588,8 @@ fn stat_interval_out(base: PetBaseStats) -> StatIntervalOut {
         speed: stat_range_out(interval.get(StatType::Speed)),
         assumptions: interval.assumptions,
         joint_consistent: interval.joint_consistent,
-    }
+    };
+    (out, narrowed)
 }
 
 pub(crate) fn opponent_dimension(field: &str) -> &'static str {
@@ -548,10 +613,40 @@ fn variant_name(variant: TemplateVariant) -> &'static str {
 
 /// 构建 `belief_snapshot/v1`（纯函数、只读；同输入逐字节一致）。
 pub fn build_belief_snapshot(input: &BeliefSnapshotInput<'_>) -> BeliefSnapshot {
+    build_belief_snapshot_impl(input, &[])
+}
+
+/// 构建 `belief_snapshot/v1`，并入宿主提供的观测候选约束（ADR-478 I2 / ADR-504）。
+///
+/// - 候选按槽生效于**已揭示**敌方槽位（未揭示槽位忽略，不读隐藏字段）；
+/// - 空切片 / 全空候选与 [`build_belief_snapshot`] 逐字节一致（旧调用方零回归）；
+/// - 只收窄不扩域；矛盾/空候选/非 PVP 等级/等级未定显式入 `degradations`（失败维
+///   保留原区间，已成功收窄的其它维保留；不 panic、不扩域）；
+/// - 收窄成功时 `stats_status = "interval_from_base_narrowed"` 且 `assumptions` 追加
+///   `narrow[belief_candidates[n=...]]:...` 标签（沿用 `StatInterval::narrow_by_range`）。
+pub fn build_belief_snapshot_with_stat_candidates(
+    input: &BeliefSnapshotInput<'_>,
+    observed_stat_candidates: &[ObservedSlotStatCandidates],
+) -> BeliefSnapshot {
+    build_belief_snapshot_impl(input, observed_stat_candidates)
+}
+
+fn build_belief_snapshot_impl(
+    input: &BeliefSnapshotInput<'_>,
+    observed_stat_candidates: &[ObservedSlotStatCandidates],
+) -> BeliefSnapshot {
     let mut degradations: Vec<String> = Vec::new();
     let mut unknown_dimensions: BTreeSet<String> = BTreeSet::new();
     let mut known_dimensions: BTreeSet<String> = BTreeSet::new();
     let mut provenance: BTreeMap<String, BeliefSource> = BTreeMap::new();
+    let mut observed_by_slot: BTreeMap<usize, &ObservedSlotStatCandidates> = BTreeMap::new();
+    for sc in observed_stat_candidates {
+        if observed_by_slot.contains_key(&sc.slot) {
+            degradations.push(format!("observed_stat_candidates:duplicate_slot_{}", sc.slot));
+            continue;
+        }
+        observed_by_slot.insert(sc.slot, sc);
+    }
 
     let state = input.state;
     let own_side = state.sides.get(input.side);
@@ -701,7 +796,20 @@ pub fn build_belief_snapshot(input: &BeliefSnapshotInput<'_>) -> BeliefSnapshot 
                     reason: "cultivation_iv_nature_unknown".to_string(),
                 });
                 unknown_dimensions.insert("opponent_stats".to_string());
-                (Some(stat_interval_out(base)), "interval_from_base".to_string())
+                let (interval, narrowed) = stat_interval_out(
+                    base,
+                    slot,
+                    observed_by_slot.get(&slot).copied(),
+                    pet.battle_level().max(1),
+                    pet.level_down_stacks == 0 && pet.level_override.is_none(),
+                    &mut degradations,
+                );
+                let status = if narrowed {
+                    "interval_from_base_narrowed"
+                } else {
+                    "interval_from_base"
+                };
+                (Some(interval), status.to_string())
             }
             None => {
                 unknown_fields.push(UnknownField {
@@ -1030,6 +1138,9 @@ mod tests {
     use battle_core::models::pet_battle_state::PetBattleState;
 
     use crate::enemy_model::EnemyModel;
+    use crate::perception::belief::stat_candidates::{
+        ObservedNatureDirection, ObservedStatCandidate,
+    };
     use crate::perception::intent::{Hypothesis, TemplateKind};
 
     fn mk_pet(name: &str, base: i32, skill: &str) -> PetBattleState {
@@ -1389,5 +1500,195 @@ mod tests {
         assert!(snap.intent.source.is_none());
         // 不允许把 BeliefAction 写入任何字段：本模块没有写入口（只读函数返回新快照）
         let _ = BattleAction::Wait;
+    }
+
+    fn revealed_slot0_vis() -> ObservedVisibility {
+        let mut vis = ObservedVisibility::default();
+        vis.enemy_revealed_slots.insert(0);
+        vis
+    }
+
+    fn slot_cand(
+        slot: usize,
+        kind: ObservedStatKind,
+        pairs: &[(i32, ObservedNatureDirection)],
+    ) -> ObservedSlotStatCandidates {
+        ObservedSlotStatCandidates {
+            slot,
+            by_stat: vec![(
+                kind,
+                pairs
+                    .iter()
+                    .map(|(iv, direction)| ObservedStatCandidate {
+                        iv: *iv,
+                        direction: *direction,
+                    })
+                    .collect(),
+            )],
+        }
+    }
+
+    fn input_for<'a>(
+        state: &'a BattleState,
+        anchors: &'a VersionAnchors,
+        vis: &'a ObservedVisibility,
+    ) -> BeliefSnapshotInput<'a> {
+        BeliefSnapshotInput {
+            state,
+            side: 0,
+            decision_kind: DecisionKind::ActionSelection,
+            revision: 0,
+            anchors,
+            visibility: vis,
+            enemy_model: None,
+            team_belief: None,
+            intent: None,
+        }
+    }
+
+    #[test]
+    fn stat_candidates_narrow_interval_and_empty_keeps_legacy() {
+        let state = mk_state();
+        let anchors = anchors();
+        let vis = revealed_slot0_vis();
+        let input = input_for(&state, &anchors, &vis);
+        let base_snap = build_belief_snapshot(&input);
+        // 空切片 / 全空候选 ⇒ 与旧路径逐字节一致。
+        let empty_slice = build_belief_snapshot_with_stat_candidates(&input, &[]);
+        assert_eq!(base_snap.canonical_json(), empty_slice.canonical_json());
+        assert_eq!(base_snap.snapshot_hash, empty_slice.snapshot_hash);
+        let empty_slot = ObservedSlotStatCandidates { slot: 0, by_stat: vec![] };
+        let empty_slot_snap = build_belief_snapshot_with_stat_candidates(&input, &[empty_slot]);
+        assert_eq!(base_snap.canonical_json(), empty_slot_snap.canonical_json());
+
+        let cand = slot_cand(
+            0,
+            ObservedStatKind::Attack,
+            &[(0, ObservedNatureDirection::Neutral)],
+        );
+        let narrowed = build_belief_snapshot_with_stat_candidates(&input, &[cand.clone()]);
+        let narrowed_again = build_belief_snapshot_with_stat_candidates(&input, &[cand]);
+        assert_eq!(narrowed.canonical_json(), narrowed_again.canonical_json());
+        let slot_base = base_snap.static_hidden.opponent_slots[0]
+            .stat_interval
+            .as_ref()
+            .expect("基础区间");
+        let slot_narrow = narrowed.static_hidden.opponent_slots[0]
+            .stat_interval
+            .as_ref()
+            .expect("收窄区间");
+        assert_eq!(
+            narrowed.static_hidden.opponent_slots[0].stats_status,
+            "interval_from_base_narrowed"
+        );
+        assert_eq!(slot_narrow.hp.min, slot_base.hp.min);
+        assert_eq!(slot_narrow.hp.max, slot_base.hp.max);
+        assert!(slot_narrow.attack.min >= slot_base.attack.min);
+        assert!(slot_narrow.attack.max <= slot_base.attack.max);
+        assert!(
+            slot_narrow.attack.max - slot_narrow.attack.min
+                < slot_base.attack.max - slot_base.attack.min,
+            "攻击区间必须收窄: base=[{},{}] narrow=[{},{}]",
+            slot_base.attack.min,
+            slot_base.attack.max,
+            slot_narrow.attack.min,
+            slot_narrow.attack.max
+        );
+        assert!(slot_narrow
+            .assumptions
+            .iter()
+            .any(|a| a.contains("belief_candidates")));
+        assert_ne!(base_snap.snapshot_hash, narrowed.snapshot_hash);
+
+        // 未揭示槽位的候选被忽略（不读隐藏字段、不改快照）。
+        let hidden_cand = slot_cand(
+            1,
+            ObservedStatKind::Attack,
+            &[(0, ObservedNatureDirection::Neutral)],
+        );
+        let hidden_snap = build_belief_snapshot_with_stat_candidates(&input, &[hidden_cand]);
+        assert_eq!(base_snap.canonical_json(), hidden_snap.canonical_json());
+        assert!(hidden_snap.static_hidden.opponent_slots[1].stat_interval.is_none());
+        assert_eq!(
+            hidden_snap.static_hidden.opponent_slots[1].stats_status,
+            "not_revealed"
+        );
+    }
+
+    #[test]
+    fn stat_candidates_contradiction_records_degradation_and_keeps_interval() {
+        let state = mk_state();
+        let anchors = anchors();
+        let vis = revealed_slot0_vis();
+        let input = input_for(&state, &anchors, &vis);
+        let base_snap = build_belief_snapshot(&input);
+        let bad = slot_cand(
+            0,
+            ObservedStatKind::Attack,
+            &[(9999, ObservedNatureDirection::Neutral)],
+        );
+        let snap = build_belief_snapshot_with_stat_candidates(&input, &[bad]);
+        assert_eq!(
+            snap.static_hidden.opponent_slots[0].stats_status,
+            "interval_from_base"
+        );
+        assert!(snap
+            .degradations
+            .iter()
+            .any(|d| d == "opponent_slot_0:stat_candidates_contradict_interval_attack"));
+        assert_eq!(
+            snap.static_hidden.opponent_slots[0].stat_interval.as_ref().map(|s| s.attack.clone()),
+            base_snap.static_hidden.opponent_slots[0].stat_interval.as_ref().map(|s| s.attack.clone()),
+            "矛盾候选不得改写区间（保留旧区间 + 显式降级）"
+        );
+        // 重复槽位：保留首个，后续忽略并显式降级。
+        let dup = build_belief_snapshot_with_stat_candidates(
+            &input,
+            &[
+                slot_cand(0, ObservedStatKind::Attack, &[(0, ObservedNatureDirection::Neutral)]),
+                slot_cand(0, ObservedStatKind::Attack, &[(42, ObservedNatureDirection::Neutral)]),
+            ],
+        );
+        assert!(dup
+            .degradations
+            .iter()
+            .any(|d| d == "observed_stat_candidates:duplicate_slot_0"));
+    }
+
+    #[test]
+    fn stat_candidates_skip_when_level_unsettled_or_non_pvp() {
+        let anchors = anchors();
+        let vis = revealed_slot0_vis();
+        let cand = slot_cand(
+            0,
+            ObservedStatKind::Attack,
+            &[(0, ObservedNatureDirection::Neutral)],
+        );
+
+        let mut unsettled = mk_state();
+        unsettled.sides[1].pets[0].level_down_stacks = 1;
+        let input = input_for(&unsettled, &anchors, &vis);
+        let snap = build_belief_snapshot_with_stat_candidates(&input, &[cand.clone()]);
+        assert_eq!(
+            snap.static_hidden.opponent_slots[0].stats_status,
+            "interval_from_base"
+        );
+        assert!(snap
+            .degradations
+            .iter()
+            .any(|d| d == "opponent_slot_0:stat_candidates_level_unsettled"));
+
+        let mut non_pvp = mk_state();
+        non_pvp.sides[1].pets[0].spec.level = 50;
+        let input = input_for(&non_pvp, &anchors, &vis);
+        let snap = build_belief_snapshot_with_stat_candidates(&input, &[cand]);
+        assert_eq!(
+            snap.static_hidden.opponent_slots[0].stats_status,
+            "interval_from_base"
+        );
+        assert!(snap
+            .degradations
+            .iter()
+            .any(|d| d == "opponent_slot_0:stat_candidates_non_pvp_level_50"));
     }
 }

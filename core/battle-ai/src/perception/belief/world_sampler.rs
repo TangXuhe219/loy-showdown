@@ -21,7 +21,9 @@
 //!   无模板则退到 TeamBelief/使用率边际分布，再无则域均匀；全部降级显式登记；
 //! - **面板六维**：在合法离散域（31 性格 × 合法个体档位 × PVP 标准培养）按世界种子采样
 //!   点值，经引擎单点公式 `damage_core::calculate_pet_stats_at` 计算（L1-018 不手写公式）；
-//!   快照给合法区间时做拒绝重采样约束；
+//!   快照给合法区间时做拒绝重采样约束；紧约束下 16 次拒绝耗尽时走确定性逐维恢复扫描
+//!   （ADR-504：31 性格 × 逐维合法原始个体档 ≤3 维非零；命中留
+//!   `stats:interval_rejection_exhausted_recovered_by_scan`，无可行解才留旧降级接受区间外）；
 //! - **回退**：快照版本不匹配 / hash 无效 / 缺域 / 域缺物种或技能 / K 非法 → 返回
 //!   `fallback_reason`（调用方走单世界旧行为并留原因码）；
 //! - **世界权重**：阵容假设后验权重（或边际 1.0）归一化后给出；`effective_worlds`
@@ -46,7 +48,7 @@ use damage_core::stat_reverse::all_natures;
 use crate::rng::SimpleRng;
 
 use super::prior_bundle::PriorBundle;
-use super::snapshot::{BeliefSnapshot, BELIEF_SNAPSHOT_SCHEMA};
+use super::snapshot::{BeliefSnapshot, StatIntervalOut, BELIEF_SNAPSHOT_SCHEMA};
 
 /// 世界集合契约版本。
 pub const BELIEF_WORLD_SCHEMA: &str = "belief_world/v1";
@@ -252,6 +254,136 @@ fn derive_rng(decision_seed: u64, world_index: u32, purpose: u64, extra: u64) ->
         ^ tag(extra.wrapping_add(0xD1B5_4A32_D192_ED03));
     z = mix64(z);
     SimpleRng::from_seed((z ^ (z >> 32)) as u32)
+}
+
+/// 判定六维面板值是否落在快照合法区间内（拒绝采样接受条件 / 恢复扫描共用）。
+fn stats_within_interval(stats: &[i32; 6], interval: &StatIntervalOut) -> bool {
+    stats[0] >= interval.hp.min
+        && stats[0] <= interval.hp.max
+        && stats[1] >= interval.attack.min
+        && stats[1] <= interval.attack.max
+        && stats[2] >= interval.magic_attack.min
+        && stats[2] <= interval.magic_attack.max
+        && stats[3] >= interval.defense.min
+        && stats[3] <= interval.defense.max
+        && stats[4] >= interval.magic_defense.min
+        && stats[4] <= interval.magic_defense.max
+        && stats[5] >= interval.speed.min
+        && stats[5] <= interval.speed.max
+}
+
+fn stat_at_dim(stats: &damage_core::PetStats, dim: usize) -> i32 {
+    match dim {
+        0 => stats.hp,
+        1 => stats.attack,
+        2 => stats.magic_attack,
+        3 => stats.defense,
+        4 => stats.magic_defense,
+        _ => stats.speed,
+    }
+}
+
+/// 拒绝重采样耗尽后的确定性恢复扫描（ADR-504）。
+///
+/// 区间收窄（观测候选约束）后随机采样命中率可能极低（紧约束 / 六维全钉时 < 1/8185），
+/// 16 次拒绝重采样常耗尽。本函数利用引擎公式逐维独立：按 31 性格 × 合法原始个体档
+/// （`RAW_IV_VALUES`，单只 ≤3 维非零，PVP 标准培养）逐维求满足区间的可行个体，再按
+/// `(decision_seed, world_index, slot)` 确定性选一个可行解（至多 31×6×5 次公式计算）。
+/// 无可行解 ⇒ `None`（调用方维持既有耗尽降级：接受区间外世界）。
+fn recover_stats_within_interval(
+    base: &PetBaseStats,
+    interval: &StatIntervalOut,
+    decision_seed: u64,
+    world_index: u32,
+    slot: usize,
+) -> Option<(NatureModifier, [i32; 6], [i32; 6], [i32; 6])> {
+    let ranges = [
+        (interval.hp.min, interval.hp.max),
+        (interval.attack.min, interval.attack.max),
+        (interval.magic_attack.min, interval.magic_attack.max),
+        (interval.defense.min, interval.defense.max),
+        (interval.magic_defense.min, interval.magic_defense.max),
+        (interval.speed.min, interval.speed.max),
+    ];
+    let mut rng = derive_rng(decision_seed, world_index, 7, slot as u64);
+    let natures = all_natures();
+    let mut feasible: Vec<(NatureModifier, [i32; 6], [i32; 6], [i32; 6])> = Vec::new();
+    for nature in &natures {
+        let mut iv_raw = [0i32; 6];
+        let mut ok = true;
+        for (dim, range) in ranges.iter().enumerate() {
+            let mut matches: Vec<i32> = Vec::new();
+            for &raw in RAW_IV_VALUES.iter() {
+                let mut probe = [0i32; 6];
+                probe[dim] = raw;
+                let probe_ivs = IndividualValues::new(
+                    probe[0], probe[1], probe[2], probe[3], probe[4], probe[5],
+                );
+                let eff = effective_ivs(&probe_ivs, PVP_STANDARD_STAGE);
+                let stats = calculate_pet_stats_at(
+                    base,
+                    &eff,
+                    nature,
+                    Cultivation::pvp(),
+                    RoundingMode::Normal,
+                );
+                let val = stat_at_dim(&stats, dim);
+                if val >= range.0 && val <= range.1 {
+                    matches.push(raw);
+                }
+            }
+            if matches.is_empty() {
+                ok = false;
+                break;
+            }
+            // 优先 0（节省「≤3 维非零」预算）；需要非零时在可行档中确定性随机选。
+            iv_raw[dim] = if matches.contains(&0) {
+                0
+            } else {
+                matches[rng.gen_index(matches.len())]
+            };
+        }
+        if !ok {
+            continue;
+        }
+        if iv_raw.iter().filter(|v| **v != 0).count() > 3 {
+            continue;
+        }
+        let raw_ivs = IndividualValues::new(
+            iv_raw[0], iv_raw[1], iv_raw[2], iv_raw[3], iv_raw[4], iv_raw[5],
+        );
+        let eff = effective_ivs(&raw_ivs, PVP_STANDARD_STAGE);
+        let eff_arr = [
+            eff.hp,
+            eff.attack,
+            eff.magic_attack,
+            eff.defense,
+            eff.magic_defense,
+            eff.speed,
+        ];
+        let stats = calculate_pet_stats_at(
+            base,
+            &eff,
+            nature,
+            Cultivation::pvp(),
+            RoundingMode::Normal,
+        );
+        let arr = [
+            stats.hp,
+            stats.attack,
+            stats.magic_attack,
+            stats.defense,
+            stats.magic_defense,
+            stats.speed,
+        ];
+        if stats_within_interval(&arr, interval) {
+            feasible.push((nature.clone(), iv_raw, eff_arr, arr));
+        }
+    }
+    if feasible.is_empty() {
+        return None;
+    }
+    Some(feasible.swap_remove(rng.gen_index(feasible.len())))
 }
 
 fn fnv1a64_hex(bytes: &[u8]) -> String {
@@ -832,13 +964,7 @@ pub fn sample_belief_worlds(
                         break;
                     }
                     Some(iv) => {
-                        let inside = arr[0] >= iv.hp.min && arr[0] <= iv.hp.max
-                            && arr[1] >= iv.attack.min && arr[1] <= iv.attack.max
-                            && arr[2] >= iv.magic_attack.min && arr[2] <= iv.magic_attack.max
-                            && arr[3] >= iv.defense.min && arr[3] <= iv.defense.max
-                            && arr[4] >= iv.magic_defense.min && arr[4] <= iv.magic_defense.max
-                            && arr[5] >= iv.speed.min && arr[5] <= iv.speed.max;
-                        if inside {
+                        if stats_within_interval(&arr, iv) {
                             accepted = true;
                             break;
                         }
@@ -846,7 +972,26 @@ pub fn sample_belief_worlds(
                 }
             }
             if !accepted {
-                add_degradation(&mut world_degradations, "stats:interval_rejection_exhausted_accepted_outside");
+                // ADR-504：紧约束下随机拒绝常耗尽 → 确定性逐维恢复扫描，命中则世界仍
+                // 落在收窄区间内（显式降级码留痕）；无解才维持旧降级接受区间外世界。
+                match interval.as_ref().and_then(|iv| {
+                    recover_stats_within_interval(&base, iv, decision_seed, world_index, slot)
+                }) {
+                    Some((nature, iv_raw, eff_arr, arr)) => {
+                        chosen_nature = nature;
+                        chosen_iv_raw = iv_raw;
+                        chosen_eff = eff_arr;
+                        chosen_stats = arr;
+                        add_degradation(
+                            &mut world_degradations,
+                            "stats:interval_rejection_exhausted_recovered_by_scan",
+                        );
+                    }
+                    None => add_degradation(
+                        &mut world_degradations,
+                        "stats:interval_rejection_exhausted_accepted_outside",
+                    ),
+                }
             }
             provenance.insert("stats".to_string(), "legal_domain_sample_engine_formula".to_string());
 
@@ -1964,5 +2109,69 @@ mod tests {
         let set_a = sample_belief_worlds(&snap_a, 77, Some(&dom), None, &cfg);
         let set_b = sample_belief_worlds(&snap_b, 77, Some(&dom), None, &cfg);
         assert_eq!(set_a.worlds, set_b.worlds, "未揭示隐藏真值不得影响世界采样（observed 红线）");
+    }
+
+    /// ADR-504：六维全钉的紧区间下 16 次拒绝重采样必耗尽，确定性恢复扫描应命中区间内
+    /// 世界并留降级码（旧路径会接受区间外世界）。
+    #[test]
+    fn tight_stat_interval_recovers_by_deterministic_scan() {
+        let state = mk_state();
+        let vis = roster_visibility();
+        let mut a = anchors();
+        a.prior_version = None;
+        let sol = damage_core::stat_reverse::NatureSolution {
+            nature: NatureModifier::new(Some(StatType::Attack), Some(StatType::Speed)),
+            per_stat_ivs: [vec![0], vec![42], vec![0], vec![0], vec![0], vec![48]],
+        };
+        let cand =
+            crate::perception::belief::stat_candidates::ObservedSlotStatCandidates::from_solutions(
+                0,
+                &[sol],
+            )
+            .expect("有候选");
+        let em = EnemyModel::new();
+        let input = BeliefSnapshotInput {
+            state: &state,
+            side: 0,
+            decision_kind: DecisionKind::ActionSelection,
+            revision: 0,
+            anchors: &a,
+            visibility: &vis,
+            enemy_model: Some(&em),
+            team_belief: None,
+            intent: None,
+        };
+        let snap =
+            crate::perception::belief::snapshot::build_belief_snapshot_with_stat_candidates(
+                &input,
+                &[cand],
+            );
+        let interval = snap.static_hidden.opponent_slots[0]
+            .stat_interval
+            .as_ref()
+            .expect("收窄区间")
+            .clone();
+        assert_eq!(interval.attack.min, interval.attack.max, "单候选应钉死攻维");
+        assert_eq!(interval.speed.min, interval.speed.max, "单候选应钉死速维");
+        let dom = domain();
+        let cfg = BeliefWorldConfig { k: 3, ..Default::default() };
+        let set = sample_belief_worlds(&snap, 42, Some(&dom), None, &cfg);
+        assert!(set.fallback_reason.is_none(), "{:?}", set.fallback_reason);
+        assert!(
+            set.degradations
+                .iter()
+                .any(|d| d == "stats:interval_rejection_exhausted_recovered_by_scan"),
+            "应走恢复扫描路径: {:?}",
+            set.degradations
+        );
+        for w in &set.worlds {
+            let slot0 = w.slots.iter().find(|s| s.slot == 0).expect("槽 0 世界");
+            assert!(
+                stats_within_interval(&slot0.stats, &interval),
+                "世界 stats 必须落在收窄区间: {:?} interval={:?}",
+                slot0.stats,
+                interval
+            );
+        }
     }
 }

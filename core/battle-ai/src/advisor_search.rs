@@ -43,8 +43,10 @@ use crate::enemy_model::EnemyModel;
 use crate::mcts_agent::{ActionStats, MctsAgent, SearchTree};
 use crate::perception::belief::prior_bundle::PriorBundle;
 use crate::perception::belief::snapshot::{
-    build_belief_snapshot, BeliefSnapshotInput, DecisionKind, ObservedVisibility, VersionAnchors,
+    build_belief_snapshot_with_stat_candidates, BeliefSnapshotInput, DecisionKind,
+    ObservedVisibility, VersionAnchors,
 };
+use crate::perception::belief::stat_candidates::ObservedSlotStatCandidates;
 use crate::perception::belief::team_belief::TeamBelief;
 use crate::perception::belief::world_sampler::{
     materialize_world_state, sample_belief_worlds, BeliefWorldConfig, BeliefWorldDomain,
@@ -158,6 +160,10 @@ pub struct AdvisorBeliefSetup {
     pub enemy_model: Option<EnemyModel>,
     /// 可选队伍信念（None 时若 `prior` 存在则经单点 `build_team_belief_from_prior` 构建）。
     pub team_belief: Option<TeamBelief>,
+    /// ADR-478 I2 / ADR-504：宿主会话已观测到的敌方六维候选约束（按槽；来自伤害/六维/
+    /// 先手观测通道的整只解集）。空 = 无观测证据（旧行为不变）；非空时在信念快照里
+    /// 收窄对应槽的面板合法区间（只收窄不扩域，边界显式降级）。
+    pub observed_stat_candidates: Vec<ObservedSlotStatCandidates>,
 }
 
 /// 军师作业的信念多世界可观测进度（ADR-487 D2.4；序列化 additive 字段）。
@@ -393,17 +399,20 @@ impl AdvisorSearchJob {
         } else {
             build_team_belief_from_prior(state, my_side, &setup.visibility, setup.prior.as_deref())
         };
-        let snapshot = build_belief_snapshot(&BeliefSnapshotInput {
-            state,
-            side: my_side,
-            decision_kind: setup.decision_kind,
-            revision: setup.revision,
-            anchors: &setup.anchors,
-            visibility: &setup.visibility,
-            enemy_model: setup.enemy_model.as_ref(),
-            team_belief: team_belief.as_ref(),
-            intent: None,
-        });
+        let snapshot = build_belief_snapshot_with_stat_candidates(
+            &BeliefSnapshotInput {
+                state,
+                side: my_side,
+                decision_kind: setup.decision_kind,
+                revision: setup.revision,
+                anchors: &setup.anchors,
+                visibility: &setup.visibility,
+                enemy_model: setup.enemy_model.as_ref(),
+                team_belief: team_belief.as_ref(),
+                intent: None,
+            },
+            &setup.observed_stat_candidates,
+        );
         let world_set = sample_belief_worlds(
             &snapshot,
             decision_seed,
@@ -1498,6 +1507,7 @@ mod tests {
             revision: 0,
             enemy_model: None,
             team_belief: None,
+            observed_stat_candidates: Vec::new(),
         }
     }
 
@@ -1567,6 +1577,56 @@ mod tests {
             v["belief"]["anchors"]["prior_version"],
             "prior_bundle/v1:gen"
         );
+    }
+
+    /// ADR-478 I2 / ADR-504：`AdvisorBeliefSetup.observed_stat_candidates` 进入信念快照并
+    /// 约束世界采样（快照哈希与世界哈希变化；无回退；同输入确定性）。
+    #[test]
+    fn belief_job_applies_observed_stat_candidates_to_snapshot_and_worlds() {
+        use crate::perception::belief::stat_candidates::{
+            ObservedNatureDirection, ObservedSlotStatCandidates, ObservedStatCandidate,
+            ObservedStatKind,
+        };
+        let (state, domain) = belief_fixture();
+        let vis = protocol_visibility(&state);
+        let base_job = open_belief_job(
+            &state,
+            460,
+            belief_setup(Some(domain.clone()), 3, vis.clone()),
+        );
+        let base_progress = base_job.belief_progress().expect("K=3 信念进度").clone();
+
+        let cand = ObservedSlotStatCandidates {
+            slot: 0,
+            by_stat: vec![(
+                ObservedStatKind::Attack,
+                vec![ObservedStatCandidate {
+                    iv: 0,
+                    direction: ObservedNatureDirection::Neutral,
+                }],
+            )],
+        };
+        let mut setup = belief_setup(Some(domain.clone()), 3, vis.clone());
+        setup.observed_stat_candidates = vec![cand.clone()];
+        let job = open_belief_job(&state, 460, setup);
+        let progress = job.belief_progress().expect("K=3 信念进度").clone();
+        assert_eq!(progress.fallback_reason, None);
+        assert_eq!(progress.worlds_used, 3);
+        assert_ne!(
+            base_progress.snapshot_hash, progress.snapshot_hash,
+            "观测候选收窄区间必须进入快照内容哈希"
+        );
+        assert_ne!(
+            base_progress.world_hashes, progress.world_hashes,
+            "收窄区间必须约束世界采样（世界哈希应变化）"
+        );
+
+        let mut setup2 = belief_setup(Some(domain), 3, vis);
+        setup2.observed_stat_candidates = vec![cand];
+        let job2 = open_belief_job(&state, 460, setup2);
+        let progress2 = job2.belief_progress().expect("K=3 信念进度").clone();
+        assert_eq!(progress.snapshot_hash, progress2.snapshot_hash);
+        assert_eq!(progress.world_hashes, progress2.world_hashes);
     }
 
     #[test]

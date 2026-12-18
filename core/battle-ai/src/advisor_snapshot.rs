@@ -36,6 +36,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::enemy_model::EnemyModel;
 use crate::perception::belief::snapshot::VersionAnchors;
+use crate::perception::belief::stat_candidates::ObservedSlotStatCandidates;
 use crate::perception::belief::ObservedVisibility;
 
 /// 主窗导出 / Worker 导入的决策点搜索快照（全部字段纯数据，可无损往返）。
@@ -59,6 +60,10 @@ pub struct AdvisorSessionSnapshot {
     /// 只含公开观测，不含隐藏真值）。`None` = 未启用信念模式或旧主窗。
     #[serde(default)]
     pub belief_visibility: Option<ObservedVisibility>,
+    /// ADR-478 I2 / ADR-504：主窗观测到的敌方六维候选约束（按槽；仅公开观测解集，
+    /// 不含隐藏真值；Worker 侧重建信念快照时用于收窄面板合法区间）。空 = 无证据。
+    #[serde(default)]
+    pub observed_stat_candidates: Vec<ObservedSlotStatCandidates>,
 }
 
 /// 编码（postcard 规范二进制；默认特性 `alloc` 下的 `to_allocvec`）。
@@ -294,6 +299,7 @@ mod tests {
             ai_grade: "Standard".to_string(),
             reveals,
             belief_visibility: Some(belief_visibility),
+            observed_stat_candidates: Vec::new(),
         }
     }
 
@@ -559,5 +565,32 @@ mod tests {
             ),
             "尾部多余字节 ⇒ 精确落在 TrailingBytes(1)"
         );
+    }
+
+    /// ADR-504：观测六维候选约束随主窗→Worker 快照无损往返（空/非空都保持）。
+    #[test]
+    fn observed_stat_candidates_survive_postcard_roundtrip() {
+        use crate::perception::belief::stat_candidates::{
+            ObservedNatureDirection, ObservedStatCandidate, ObservedStatKind,
+        };
+        let mut s = fixture();
+        assert!(s.observed_stat_candidates.is_empty());
+        s.observed_stat_candidates = vec![ObservedSlotStatCandidates {
+            slot: 1,
+            by_stat: vec![(
+                ObservedStatKind::Attack,
+                vec![ObservedStatCandidate {
+                    iv: 42,
+                    direction: ObservedNatureDirection::Up,
+                }],
+            )],
+        }];
+        let bytes = encode_snapshot(&s).expect("编码成功");
+        let back = decode_snapshot(&bytes).expect("解码成功");
+        assert_eq!(back.observed_stat_candidates, s.observed_stat_candidates);
+        let empty = fixture();
+        let back_empty =
+            decode_snapshot(&encode_snapshot(&empty).expect("编码成功")).expect("解码成功");
+        assert!(back_empty.observed_stat_candidates.is_empty());
     }
 }
