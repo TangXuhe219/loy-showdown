@@ -19,7 +19,8 @@
  *   胜 = 琥珀金条 #F1B95A→#F6C870 + 印章橙 #C55C22（徽章/印章水印/伤害条），
  *   败 = 暖灰 #66615C（徽章/条）+ 浅灰页脚；大字「胜/败」印章水印为官方签名元素；
  *   阵亡标注保留红（死亡语义，官方无对应）；
- * - 左缘结果色条（胜青/负红/未判定灰）+ 底部品牌渐变页脚带（同阵容卡右栏语言）；
+ * - 左缘结果色条 + 底部品牌渐变页脚带；二维码为固定模板（2026-12-18 用户要求：
+ *   不分胜负/有无分享链接页脚常驻二维码，无链接兜底站点首页，提示语区分）；
  * - 数据区改为全宽暖深数据带（ADR-077「色块分区」）：伤害对比条 + 击杀，锚定卡底，
  *   消除 v1 中部大片留白。
  *
@@ -62,6 +63,8 @@ const TEXT_SECONDARY = 'rgba(61,50,41,0.66)';
 const TEXT_TERTIARY = 'rgba(61,50,41,0.45)';
 const ACCENT_SOFT = '#F1E3D3';
 const SITE_LINK_TEXT = 'www.loyshowdown.com';
+/** 无公开分享链接时的二维码兜底内容：站点首页（二维码是固定模板的一部分；不编造战斗详情链接） */
+const SITE_QR_FALLBACK_URL = 'https://www.loyshowdown.com';
 const BRAND_TEXT = 'Loy Showdown';
 const FONT_STACK = '"Noto Sans SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif';
 
@@ -135,7 +138,7 @@ const STATS_BAND_Y = FOOTER_Y - STATS_BAND_H;
 export interface BattleShareRenderInput {
   digest: BattleDigest;
   review?: BattleReview | null;
-  /** 可选：公开分享页二维码内容（P4 接入后传入；缺省不画二维码）。 */
+  /** 可选：公开分享页二维码内容（P4 接入后传入）；缺省时二维码兜底指向站点首页（固定模板）。 */
   qrUrl?: string | null;
 }
 
@@ -568,11 +571,16 @@ function drawResultStamp(ctx: CanvasRenderingContext2D, result: BattleDigest['re
   ctx.restore();
 }
 
-/** 底部品牌渐变页脚带（配色随结果主题，浅底深字同官方横条语言）：站点链接 / 可选二维码。 */
+/**
+ * 底部品牌渐变页脚带（配色随结果主题，浅底深字同官方横条语言）。
+ * 二维码是固定模板的一部分：有公开分享链接时指向本局详情（提示「扫码看本局详情」），
+ * 没有时兜底指向站点首页（提示「扫码了解更多」）；二维码加载失败才回退「对局总结」文字。
+ */
 function drawFooterBand(
   ctx: CanvasRenderingContext2D,
   theme: (typeof RESULT_THEMES)[BattleDigest['result']],
   qrImg: HTMLImageElement | null,
+  qrHint: string | null,
 ): void {
   const grad = ctx.createLinearGradient(0, FOOTER_Y, 0, FOOTER_Y + FOOTER_H);
   grad.addColorStop(0, theme.footerTop);
@@ -596,7 +604,7 @@ function drawFooterBand(
     ctx.fillStyle = theme.footerText;
     ctx.font = `400 14px ${FONT_STACK}`;
     ctx.textAlign = 'right';
-    ctx.fillText('扫码看本局详情', boxX - 14, FOOTER_Y + FOOTER_H / 2);
+    ctx.fillText(qrHint ?? '扫码看本局详情', boxX - 14, FOOTER_Y + FOOTER_H / 2);
     ctx.textAlign = 'left';
   } else {
     ctx.font = `400 15px ${FONT_STACK}`;
@@ -636,7 +644,10 @@ export async function renderBattleShareCanvas(input: BattleShareRenderInput): Pr
   const theme = RESULT_THEMES[digest.result];
   const accent = theme.accentBase;
 
-  const qrImg = input.qrUrl ? await loadQr(input.qrUrl) : null;
+  // 二维码固定模板（2026-12-18 用户要求：不分胜负/分享与否，卡面结构一致）：
+  // 有公开分享链接 → 本局详情；无 → 站点首页兜底（不编造详情链接，L1-019）
+  const qrImg = await loadQr(input.qrUrl ?? SITE_QR_FALLBACK_URL);
+  const qrHint = input.qrUrl ? '扫码看本局详情' : '扫码了解更多';
 
   // 底图 + 卡体（裁剪到圆角内，左缘条/数据带/页脚带自动收进圆角）
   ctx.fillStyle = BG_CREAM;
@@ -689,7 +700,7 @@ export async function renderBattleShareCanvas(input: BattleShareRenderInput): Pr
 
   // 数据带（有观测才画）+ 页脚带
   if (statsDrawn) drawStatsBand(ctx, digest, accent);
-  drawFooterBand(ctx, theme, qrImg);
+  drawFooterBand(ctx, theme, qrImg, qrHint);
 
   ctx.restore();
   return canvas;
