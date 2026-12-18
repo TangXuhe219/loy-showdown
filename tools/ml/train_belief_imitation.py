@@ -9,7 +9,10 @@
 - **词表/缩放只从训练切分拟合**（ADM-479 D2 的 `human_clone_split_v1`）：conf/技能
   词表、信念动态列均只读 `split == "train"` 行；held-out 行中未见过的标签/技能不
   参与评估（计数 `skipped_unseen_label` / `skipped_no_candidates`），不静默改题。
-- **对照臂**（同 seed、同初始化、同 batch 顺序，唯一变量是特征）：
+- **对照臂**（同 seed、共享基座初始化、同 batch 顺序）：
+  - 初始化共享：embedding / fc2 / out 按固定生成器逐值同源；fc1 的 base 输入列
+    （emb+数值+两个技能 multi-hot）逐值同源、信念附加列**零初始化**、偏置同源
+    ⇒ 臂间差异仅来自「特征列是否启用/其对应 fc1 附加列」（见 `_Net._init_shared`）；
   - `base`：观测口径基础特征（己方 conf/team/技能栏 + 己方数值 10 维 + 对手观测
     active conf/等级/HP/能量 + 对手已揭示技能 multi-hot；不含对侧隐藏 f14）；
   - `base+belief_dynamic`：base + 训练切分动态信念列（`belief_features` 编码
@@ -28,7 +31,7 @@
         [--markdown <belief_imitation_smoke_report.md>]
     python -I tools/ml/train_belief_imitation.py --selftest
 
-退出码：0 成功；2 输入/环境错误。
+退出码：0 成功；2 输入/环境错误（空输入、schema/维度/非有限数值等显式失败）。
 """
 from __future__ import annotations
 
@@ -42,13 +45,13 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import belief_features as bf  # noqa: E402
-import build_human_clone_prior as hcp  # noqa: E402
 
 try:
     import torch
     import torch.nn as nn
 except ImportError as exc:  # pragma: no cover - 环境缺依赖时显式报错
-    raise SystemExit(f"需要 torch：{exc}") from exc
+    print(f"需要 torch：{exc}", file=sys.stderr)
+    raise SystemExit(2) from exc
 
 SAMPLE_SCHEMA = "belief_imitation_sample/v1"
 REPORT_SCHEMA = "belief_imitation_smoke/v1"
@@ -60,6 +63,11 @@ DEFAULT_SEED = 0
 DEFAULT_BOOTSTRAP = 2000
 
 
+def _die(msg: str) -> None:
+    print(msg, file=sys.stderr)
+    raise SystemExit(2)
+
+
 def load_rows(path: Path) -> list[dict]:
     rows: list[dict] = []
     with path.open(encoding="utf-8") as f:
@@ -68,12 +76,24 @@ def load_rows(path: Path) -> list[dict]:
                 continue
             row = json.loads(line)
             if row.get("schema") != SAMPLE_SCHEMA:
-                raise SystemExit(f"{path}:{i} schema 非法: {row.get('schema')}")
-            if not isinstance(row.get("numeric"), list) or len(row["numeric"]) != 10:
-                raise SystemExit(f"{path}:{i} numeric 维度非法")
+                _die(f"{path}:{i} schema 非法: {row.get('schema')}")
+            numeric = row.get("numeric")
+            if not isinstance(numeric, list) or len(numeric) != 10:
+                _die(f"{path}:{i} numeric 维度非法")
+            if any(isinstance(x, bool) or not isinstance(x, (int, float)) or not math.isfinite(float(x))
+                   for x in numeric):
+                _die(f"{path}:{i} numeric 含非有限数值")
+            known = row.get("belief_known")
+            if not isinstance(known, dict):
+                _die(f"{path}:{i} belief_known 非对象")
+            for k, v in known.items():
+                if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(float(v)):
+                    _die(f"{path}:{i} belief_known[{k}] 非有限数值")
+            if not isinstance(row.get("label_skill_id"), int) or isinstance(row.get("label_skill_id"), bool):
+                _die(f"{path}:{i} label_skill_id 非整数")
             rows.append(row)
     if not rows:
-        raise SystemExit("输入样本为空")
+        _die("输入样本为空")
     return rows
 
 
@@ -92,13 +112,45 @@ def build_vocabs(train_rows: list[dict]) -> tuple[dict[int, int], dict[int, int]
 
 
 class _Net(nn.Module):
-    def __init__(self, conf_vocab: int, n_skills: int, belief_dim: int):
+    """三臂共享基座初始化的小 MLP（`belief_dim=0` 即 base 臂）。
+
+    初始化不依赖 belief_dim：embedding / fc2 / out 用固定 tag 的独立生成器（形状同源
+    逐值一致）；fc1 的 base 输入列（emb 48 + numeric 10 + my_mh + opp_mh）用独立生成器
+    初始化后拷贝，信念附加列置零、偏置同源。⇒ 同 seed 下三臂唯一差异是启用哪些特征列
+    （以及对应的 fc1 附加列是否参与训练）。
+    """
+
+    def __init__(self, conf_vocab: int, n_skills: int, belief_dim: int, seed: int):
         super().__init__()
         self.conf = nn.Embedding(conf_vocab + 1, 16, padding_idx=0)
-        in_dim = 16 * 3 + 10 + n_skills * 2 + belief_dim
+        self.base_in = 16 * 3 + 10 + n_skills * 2
+        in_dim = self.base_in + belief_dim
         self.fc1 = nn.Linear(in_dim, 256)
         self.fc2 = nn.Linear(256, 256)
         self.out = nn.Linear(256, n_skills)
+        self._init_shared(seed)
+
+    def _init_shared(self, seed: int) -> None:
+        def gen(tag: int) -> torch.Generator:
+            return torch.Generator().manual_seed((seed + 1) * 1_000_003 + tag)
+
+        with torch.no_grad():
+            g = gen(1)
+            self.conf.weight.normal_(0.0, 1.0, generator=g)
+            if self.conf.padding_idx is not None:
+                self.conf.weight[self.conf.padding_idx].zero_()
+            for module, tag in ((self.fc2, 2), (self.out, 3)):
+                gg = gen(tag)
+                bound = 1.0 / math.sqrt(module.weight.size(1))
+                module.weight.uniform_(-bound, bound, generator=gg)
+                module.bias.uniform_(-bound, bound, generator=gg)
+            g1 = gen(4)
+            bound = 1.0 / math.sqrt(self.base_in)
+            base_w = torch.empty(256, self.base_in).uniform_(-bound, bound, generator=g1)
+            bias = torch.empty(256).uniform_(-bound, bound, generator=g1)
+            self.fc1.weight.zero_()
+            self.fc1.weight[:, :self.base_in].copy_(base_w)
+            self.fc1.bias.copy_(bias)
 
     def forward(self, my_conf, opp_conf, team, numeric, my_mh, opp_mh, belief):
         e = torch.cat([self.conf(my_conf), self.conf(opp_conf), self.conf(team).mean(dim=1)], dim=1)
@@ -179,7 +231,6 @@ def _masked_logits(logits, cands):
 
 def train_arm(arm: str, train_enc: dict, test_enc: dict, skill_idx: dict, conf_idx: dict,
               epochs: int, lr: float, batch_size: int, seed: int) -> dict:
-    torch.manual_seed(seed)
     torch.set_num_threads(1)
     n_skills = len(skill_idx)
     belief_dim = {
@@ -187,7 +238,7 @@ def train_arm(arm: str, train_enc: dict, test_enc: dict, skill_idx: dict, conf_i
         "base+belief_dynamic": train_enc["belief_dyn"].shape[1],
         "base+belief_all": train_enc["belief_all"].shape[1],
     }[arm]
-    model = _Net(len(conf_idx), n_skills, belief_dim)
+    model = _Net(len(conf_idx), n_skills, belief_dim, seed)
     opt = torch.optim.Adam(model.parameters(), lr=lr)
     gen = torch.Generator().manual_seed(seed)
     train_idx = [i for i, cand in enumerate(train_enc["cands"]) if cand]
@@ -325,7 +376,7 @@ def evaluate_seed(rows: list[dict], epochs: int = DEFAULT_EPOCHS, lr: float = DE
     train_rows = [r for r in rows if r["split"] == "train"]
     held_rows = [r for r in rows if r["split"] == "held_out"]
     if not train_rows or not held_rows:
-        raise SystemExit(f"切分缺失：train={len(train_rows)} held_out={len(held_rows)}")
+        _die(f"切分缺失：train={len(train_rows)} held_out={len(held_rows)}")
     skill_idx, conf_idx = build_vocabs(train_rows)
     catalog_keys = bf.catalog_keys(bf.load_catalog())
     dynamic_keys = bf.dynamic_belief_keys(train_rows, catalog_keys)
@@ -399,6 +450,7 @@ def evaluate_seed(rows: list[dict], epochs: int = DEFAULT_EPOCHS, lr: float = DE
         "notes": [
             "候选集 = 该行己方技能栏 ∩ 训练切分技能词表；held-out 未见标签/空候选被跳过并计数。",
             "base 为观测口径特征（不含对侧隐藏 f14 面板）；信念特征按 belief_features 缩放+mask 编码。",
+            "三臂共享基座初始化（emb/fc2/out 与 fc1 base 列逐值同源；信念附加列零初始化）与同 batch 顺序。",
             "配对比较：McNemar 精确双侧 p + 按局聚类 bootstrap 95% CI（确定性 seed）。",
         ],
     }
@@ -452,7 +504,8 @@ def render_markdown(report: dict) -> str:
         f"held-out {report['dataset']['rows_held_out']}；局 {report['dataset']['train_games']}/"
         f"{report['dataset']['held_out_games']}；eval {report['dataset']['eval_rows']}）",
         f"- 配置：epochs={report['config']['epochs']} lr={report['config']['lr']} "
-        f"batch={report['config']['batch_size']} seed={report['config']['seed']} "
+        f"batch={report['config']['batch_size']} "
+        f"seeds={report['config'].get('seeds') or [report['config']['seed']]} "
         f"bootstrap={report['config']['bootstrap']} torch={report['config']['torch_version']}",
         f"- 信念动态列（train 上 ≥2 取值）：{report['dataset']['belief_dynamic_keys']}",
         "",
@@ -517,6 +570,15 @@ def _selftest() -> None:
                 "belief_summary_hash": "0123456789abcdef",
                 "belief_degraded": True,
             })
+    # 初始化共享：base 臂与含信念臂的基座权重（emb / fc1 base 列 / fc2 / out / bias）逐值相同。
+    m0 = _Net(10, 4, 0, seed=0)
+    m1 = _Net(10, 4, 12, seed=0)
+    assert torch.equal(m0.conf.weight, m1.conf.weight)
+    assert torch.equal(m0.fc2.weight, m1.fc2.weight)
+    assert torch.equal(m0.out.weight, m1.out.weight)
+    assert torch.equal(m0.fc1.bias, m1.fc1.bias)
+    assert torch.equal(m0.fc1.weight, m1.fc1.weight[:, :m0.base_in])
+    assert float(m1.fc1.weight[:, m0.base_in:].abs().max()) == 0.0
     rep = evaluate(rows, epochs=2, bootstrap=50, seed=0)
     assert rep["schema"] == REPORT_SCHEMA
     assert rep["dataset"]["eval_rows"] == 6, rep["dataset"]
@@ -550,7 +612,7 @@ def main() -> None:
     args = ap.parse_args()
     samples_path = Path(args.samples)
     if not samples_path.is_file():
-        raise SystemExit("样本文件不存在")
+        _die("样本文件不存在")
     rows = load_rows(samples_path)
     seeds = [int(x) for x in args.seeds.split(",") if x.strip()] if args.seeds else [args.seed]
     report = evaluate(rows, epochs=args.epochs, lr=args.lr, batch_size=args.batch_size,

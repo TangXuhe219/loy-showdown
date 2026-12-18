@@ -35,7 +35,8 @@
         --report <belief_imitation_dataset_report.json>
     python -I tools/ml/build_belief_imitation_samples.py --selftest
 
-退出码：0 成功；2 输入/环境错误（对齐失配、空输入、参数非法等）。
+退出码：0 成功；2 对齐失配 / 空数据集 / 输入缺失（显式失败，不产出静默空报告）；
+其余参数/环境错误为非 0。
 """
 from __future__ import annotations
 
@@ -60,9 +61,9 @@ NUMERIC_FIELDS = [
     "my_level/100",
     "opp_level/100",
     "my_hp_ratio",
-    "opp_hp_ratio",
+    "opp_hp_ratio (-1=unknown)",
     "my_energy/100",
-    "opp_energy/100",
+    "opp_energy/100 (-1=unknown)",
     "my_speed/500",
     "round/50",
     "my_skill_count/10",
@@ -135,7 +136,7 @@ def gate_side(side: dict, vitals: dict, labels: list) -> tuple[list[str], dict |
         sid = primary.get("skill_id")
         if isinstance(sid, int) and sid not in skills:
             reasons.append("label_not_in_bar")
-    if not own_team_conf_ids(side):
+    if not (side.get("team") or []):
         reasons.append("no_team")
     return reasons, primary
 
@@ -198,10 +199,9 @@ def extract_side_row(dual: dict, side: str, keys: list[str]) -> tuple[dict | Non
         if isinstance(e, dict) and e.get("on_field"):
             opp_active = e
             break
-    if opp_active is None and vis:
-        opp_active = vis[0]
-    if not isinstance(opp_active, dict):
-        return None, "no_visible_opponent"
+    if opp_active is None:
+        # 未见在场对手时不回退到槽 0（避免把非在场/陈旧槽当 active）；显式跳过计数。
+        return None, "no_visible_active_opponent"
     ba = opp_active.get("battle_attr") or []
     opp_conf = opp_active.get("conf_id")
     opp_conf = int(opp_conf) if isinstance(opp_conf, int) else 0
@@ -283,6 +283,7 @@ def build_from_pairs(pairs, keys: list[str]):
         "complete_b": 0,
         "complete_both": 0,
         "complete_side_rows": 0,
+        "gate_flag_disagreement": 0,
         "gate_reasons": Counter(),
         "skipped": Counter(),
     }
@@ -325,7 +326,7 @@ def build_from_pairs(pairs, keys: list[str]):
         side_ok = complete
         for side in ("a", "b"):
             if ic and bool(ic.get(side)) != complete[side]:
-                stats["skipped"]["gate_flag_disagreement"] += 1
+                stats["gate_flag_disagreement"] += 1
 
         players = state.get("players") or {}
         uins = {u for u in (players.get("a_uin"), players.get("b_uin")) if u is not None}
@@ -559,7 +560,8 @@ def main() -> None:
     corpus_path = Path(args.corpus)
     gate_path = Path(args.gate)
     if not corpus_path.is_file() or not gate_path.is_file():
-        raise SystemExit("输入文件不存在")
+        print("输入文件不存在", file=sys.stderr)
+        raise SystemExit(2)
     catalog = bf.load_catalog(Path(args.catalog))
     keys = bf.catalog_keys(catalog)
 
@@ -572,7 +574,11 @@ def main() -> None:
                 if not l1 and not l2:
                     break
                 if not l1 or not l2:
-                    raise SystemExit(f"行数不一致：corpus={n1 + bool(l1)} gate={n2 + bool(l2)}")
+                    print(
+                        f"行数不一致：corpus={n1 + bool(l1)} gate={n2 + bool(l2)}",
+                        file=sys.stderr,
+                    )
+                    raise SystemExit(2)
                 n1 += 1
                 n2 += 1
                 if not l1.strip() and not l2.strip():
@@ -580,6 +586,15 @@ def main() -> None:
                 yield json.loads(l1), json.loads(l2)
 
     rows, stats = build_from_pairs(pairs(), keys)
+    if stats["alignment_mismatches"] > 0:
+        print(
+            f"对齐失配 {stats['alignment_mismatches']} 条（corpus/gate 键不一致），拒绝产出数据集",
+            file=sys.stderr,
+        )
+        raise SystemExit(2)
+    if not rows:
+        print("数据集为空（无可用样本），拒绝产出空报告", file=sys.stderr)
+        raise SystemExit(2)
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     with out_path.open("w", encoding="utf-8", newline="\n") as f:
@@ -612,9 +627,15 @@ def main() -> None:
             "ratios": stats["ratios"],
             "reasons": stats["gate_reasons"],
             "complete_side_rows": stats["complete_side_rows"],
+            "gate_flag_disagreement": stats["gate_flag_disagreement"],
             "skipped": stats["skipped"],
             "note": "数据侧 input_complete 代理闸；生产 input_complete 仍以引擎/语料闸为准",
         },
+        "notes": [
+            "行准入 = 重算代理闸（gate_side）；gated 文件的 input_complete 仅作逐行一致性核对（gate_flag_disagreement 计数，不作准入）。",
+            "候选技能栏并集沿用既有 input_complete_gate/冒烟口径：dynamic_skills + carried + skill_bars + init_skill_bars + skill_pools.all；skill_pools.all 可能含未装备技能（既有近似，未改口径）。",
+            "对手 active hp/energy 缺失时 numeric 用 -1.0 哨兵（NUMERIC_FIELDS 已标注）；未见在场对手的样本显式跳过。",
+        ],
         "split": {
             "rule": SPLIT_RULE,
             "uin_distinct_train": stats["uin_distinct_train"],
@@ -635,6 +656,7 @@ def main() -> None:
         "games_train": card["games_train"],
         "games_held_out": card["games_held_out"],
         "belief_dynamic_keys_train": card["belief_dynamic_keys_train"],
+        "gate_flag_disagreement": stats["gate_flag_disagreement"],
         "skipped": stats["skipped"],
         "uin_overlap": stats["uin_overlap"],
     }, ensure_ascii=True))
