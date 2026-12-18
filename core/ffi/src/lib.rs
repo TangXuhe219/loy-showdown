@@ -1768,24 +1768,24 @@ mod battle_session {
             &self,
             opp_side: usize,
         ) -> Vec<battle_ai::perception::belief::ObservedSlotStatCandidates> {
-            let mut out = Vec::new();
-            for ((side, slot), belief) in &self.enemy_beliefs {
-                if *side != opp_side {
-                    continue;
-                }
-                if let Some(sols) = belief.solutions.as_deref() {
-                    if let Some(sc) =
-                        battle_ai::perception::belief::ObservedSlotStatCandidates::from_solutions(
-                            *slot, sols,
-                        )
-                    {
-                        out.push(sc);
-                    }
-                }
-            }
-            out.sort_by_key(|sc| sc.slot);
-            out
+            battle_ai::perception::belief::observed_stat_candidates_from_solutions(
+                opp_side,
+                self.enemy_beliefs
+                    .iter()
+                    .map(|((side, slot), belief)| (*side, *slot, belief.solutions.as_deref())),
+            )
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn observed_stat_candidates_for_test(
+        opp_side: usize,
+    ) -> Vec<battle_ai::perception::belief::ObservedSlotStatCandidates> {
+        let guard = session().lock().unwrap_or_else(|e| e.into_inner());
+        guard
+            .as_ref()
+            .map(|sess| sess.observed_stat_candidates(opp_side))
+            .unwrap_or_default()
     }
 
     /// 敌方精灵单套六维变体（配置不确定性枚举之一，非引擎规则值，L1-018）。
@@ -5198,12 +5198,18 @@ pub(crate) fn advisor_context_in(
     let empty = std::collections::BTreeMap::new();
     let opp_slots = sess.observed_skill_slots.get(1).unwrap_or(&empty);
     let revision = battle_session::observe_decision_revision(sess);
+    // ADR-504：与建议同口径——仅信念配置启用时携带观测候选约束（未启用 ⇒ 空）。
+    let observed_stat_candidates = if cfg.enabled {
+        sess.observed_stat_candidates(1)
+    } else {
+        Vec::new()
+    };
     req.belief_snapshot = Some(boundary_common::advisor::advisor_context_belief_snapshot(
         &sess.state,
         0,
         &sess.enemy_model,
         opp_slots,
-        &sess.observed_stat_candidates(1),
+        &observed_stat_candidates,
         cfg.visibility_policy,
         &advisor_engine_rev(),
         revision,
@@ -18497,6 +18503,64 @@ mod tests {
                 && eskill.get("effective_power").is_some()
                 && eskill.get("power_delta").is_some(),
             "v2 行应含 counter/effective_power/power_delta: {eskill}"
+        );
+        let _ = battle_end();
+    }
+
+    /// ADR-504：ffi 会话观测解集投影为六维候选约束（与 wasm 同源单点；只读、不改信念）。
+    #[test]
+    fn observed_stat_candidates_project_from_enemy_beliefs() {
+        let _session_guard = SESSION_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _ = battle_end();
+        let base = damage_core::PetBaseStats::new(100, 120, 100, 100, 100, 100);
+        let ivs = damage_core::IndividualValues::new(60, 60, 48, 60, 48, 60);
+        let nature = damage_core::NatureModifier::new(
+            Some(damage_core::StatType::Attack),
+            Some(damage_core::StatType::Defense),
+        );
+        let truth =
+            damage_core::calculate_pet_stats(&base, &ivs, &nature, damage_core::RoundingMode::Normal);
+        let snap = format!(
+            r#"{{
+                "my": {{"pets": [{{
+                    "name": "迪莫A", "types": ["light"], "hp": 350,
+                    "attack": 160, "magic_attack": 140, "defense": 130, "magic_defense": 120, "speed": 180,
+                    "skills": [{{"name": "光刃", "power": 110, "type": "light", "category": "physical", "energy_cost": 5}}]
+                }}]}},
+                "enemy": {{"pets": [{{
+                    "name": "敌T", "types": ["water"], "hp": {hp},
+                    "attack": {attack}, "magic_attack": {magic_attack},
+                    "defense": {defense}, "magic_defense": {magic_defense}, "speed": {speed},
+                    "base_stats": {{"hp": 100, "attack": 120, "magic_attack": 100, "defense": 100, "magic_defense": 100, "speed": 100}},
+                    "skills": [{{"name": "水刃", "power": 90, "type": "water", "category": "physical", "energy_cost": 7}}]
+                }}]}}
+            }}"#,
+            hp = truth.hp,
+            attack = truth.attack,
+            magic_attack = truth.magic_attack,
+            defense = truth.defense,
+            magic_defense = truth.magic_defense,
+            speed = truth.speed,
+        );
+        battle_start(snap, "Free".to_string()).expect("开局成功");
+        let enemy_pv: serde_json::Value = serde_json::from_str(&preview_skill_damages_v2(1)).unwrap();
+        let observed = enemy_pv[0]["damage"].as_i64().unwrap();
+        let r: serde_json::Value = serde_json::from_str(&observe_enemy_event(format!(
+            r#"{{"type":"damage","side":1,"pet_slot":0,"direction":"attacker","skill_name":"水刃","observed_damage":{observed}}}"#
+        )))
+        .unwrap();
+        assert_eq!(r["status"], "applied", "观测应落入解集: {r}");
+        let cands = battle_session::observed_stat_candidates_for_test(1);
+        assert_eq!(cands.len(), 1, "仅观测到槽 0 的候选");
+        assert_eq!(cands[0].slot, 0);
+        assert!(!cands[0].by_stat.is_empty());
+        assert!(cands[0]
+            .to_damage_candidates()
+            .iter()
+            .any(|(stat, _)| *stat == damage_core::StatType::Attack));
+        assert!(
+            battle_session::observed_stat_candidates_for_test(0).is_empty(),
+            "对侧（side 0）无候选"
         );
         let _ = battle_end();
     }

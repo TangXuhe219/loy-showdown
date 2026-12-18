@@ -173,6 +173,31 @@ impl ObservedSlotStatCandidates {
     }
 }
 
+/// 从宿主信念解集集合投影（wasm/ffi 会话共用单点）：`entries` = `(side, slot, solutions)`。
+///
+/// 只收 `side == opp_side` 且 `solutions` 非空的条目；按槽升序返回（只读、确定性）。
+pub fn observed_stat_candidates_from_solutions<'a, I>(
+    opp_side: usize,
+    entries: I,
+) -> Vec<ObservedSlotStatCandidates>
+where
+    I: IntoIterator<Item = (usize, usize, Option<&'a [NatureSolution]>)>,
+{
+    let mut out = Vec::new();
+    for (side, slot, solutions) in entries {
+        if side != opp_side {
+            continue;
+        }
+        if let Some(sols) = solutions {
+            if let Some(sc) = ObservedSlotStatCandidates::from_solutions(slot, sols) {
+                out.push(sc);
+            }
+        }
+    }
+    out.sort_by_key(|sc| sc.slot);
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -249,10 +274,34 @@ mod tests {
         );
         let slot = ObservedSlotStatCandidates::from_solutions(2, &[sol]).unwrap();
         let json = serde_json::to_string(&slot).unwrap();
-        assert!(json.contains("\"schema\"") == false);
+        assert!(json.contains("\"slot\":2"));
+        assert!(json.contains("\"by_stat\""));
+        assert!(!json.contains("\"schema_version\""));
         let back: ObservedSlotStatCandidates = serde_json::from_str(&json).unwrap();
         assert_eq!(back, slot);
         let round = serde_json::to_string(&back).unwrap();
         assert_eq!(round, json);
+    }
+
+    #[test]
+    fn from_solutions_entries_filters_side_and_sorts_slots() {
+        let sols_a = [solution(
+            NatureModifier::neutral(),
+            [vec![0], vec![42], vec![0], vec![0], vec![0], vec![0]],
+        )];
+        let sols_b = [solution(
+            NatureModifier::neutral(),
+            [vec![0], vec![0], vec![42], vec![0], vec![0], vec![0]],
+        )];
+        let entries = vec![
+            (0usize, 0usize, Some(sols_a.as_slice())),
+            (1usize, 2usize, Some(sols_b.as_slice())),
+            (1usize, 0usize, Some(sols_a.as_slice())),
+            (1usize, 1usize, None),
+        ];
+        let out = observed_stat_candidates_from_solutions(1, entries);
+        let slots: Vec<usize> = out.iter().map(|sc| sc.slot).collect();
+        assert_eq!(slots, vec![0, 2], "只收 opp_side，按槽升序");
+        assert!(observed_stat_candidates_from_solutions(3, Vec::new()).is_empty());
     }
 }

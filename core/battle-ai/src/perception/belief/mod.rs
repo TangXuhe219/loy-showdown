@@ -26,8 +26,8 @@ pub use snapshot::{
     BELIEF_SNAPSHOT_SCHEMA,
 };
 pub use stat_candidates::{
-    ObservedNatureDirection, ObservedSlotStatCandidates, ObservedStatCandidate, ObservedStatKind,
-    OBSERVED_STAT_CANDIDATES_SCHEMA,
+    observed_stat_candidates_from_solutions, ObservedNatureDirection, ObservedSlotStatCandidates,
+    ObservedStatCandidate, ObservedStatKind, OBSERVED_STAT_CANDIDATES_SCHEMA,
 };
 pub use summary::{
     feature_catalog, summarize_belief_snapshot, validate_belief_summary, BeliefSummary,

@@ -280,7 +280,8 @@ pub struct OpponentSlotBelief {
     pub revealed: bool,
     pub species: Option<String>,
     pub stat_interval: Option<StatIntervalOut>,
-    /// `interval_from_base` | `base_stats_missing` | `not_revealed`
+    /// `interval_from_base` | `interval_from_base_narrowed`（ADR-504：并入观测候选收窄）|
+    /// `base_stats_missing` | `not_revealed`
     pub stats_status: String,
     pub unknown_fields: Vec<UnknownField>,
     #[serde(default)]

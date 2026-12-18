@@ -1220,23 +1220,12 @@ pub(crate) mod battle_session {
             &self,
             opp_side: usize,
         ) -> Vec<battle_ai::perception::belief::ObservedSlotStatCandidates> {
-            let mut out = Vec::new();
-            for ((side, slot), belief) in &self.enemy_beliefs {
-                if *side != opp_side {
-                    continue;
-                }
-                if let Some(sols) = belief.solutions_ref() {
-                    if let Some(sc) =
-                        battle_ai::perception::belief::ObservedSlotStatCandidates::from_solutions(
-                            *slot, sols,
-                        )
-                    {
-                        out.push(sc);
-                    }
-                }
-            }
-            out.sort_by_key(|sc| sc.slot);
-            out
+            battle_ai::perception::belief::observed_stat_candidates_from_solutions(
+                opp_side,
+                self.enemy_beliefs
+                    .iter()
+                    .map(|((side, slot), belief)| (*side, *slot, belief.solutions_ref())),
+            )
         }
     }
 
@@ -7469,12 +7458,19 @@ fn advisor_context_in(
     let empty = std::collections::BTreeMap::new();
     let opp_slots = sess.observed_skill_slots.get(1).unwrap_or(&empty);
     let revision = battle_session::observe_decision_revision(sess);
+    // ADR-504：与建议/作业同口径——仅信念配置启用时携带观测候选约束（未启用 ⇒ 空，
+    // 保持旧宽区间快照字节一致）。
+    let observed_stat_candidates = if cfg.enabled {
+        sess.observed_stat_candidates(1)
+    } else {
+        Vec::new()
+    };
     req.belief_snapshot = Some(boundary_common::advisor::advisor_context_belief_snapshot(
         &sess.state,
         0,
         &sess.enemy_model,
         opp_slots,
-        &sess.observed_stat_candidates(1),
+        &observed_stat_candidates,
         cfg.visibility_policy,
         &battle_session::advisor_engine_rev(),
         revision,

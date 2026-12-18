@@ -120,11 +120,11 @@ pub use starter_selector::StarterSelector;
 pub use starter_heuristic::{StarterScoreWeights, StarterScorer};
 pub use value_network::ValueNetClient;
 pub use perception::belief::{
-    build_belief_snapshot, build_belief_snapshot_with_stat_candidates, BeliefSnapshot,
-    BeliefSnapshotInput, BeliefSource, BuildObservation, BuildPriorDB, BuildPriorEntry,
-    DecisionKind, ObservedNatureDirection, ObservedSlotStatCandidates, ObservedStatCandidate,
-    ObservedStatKind, ObservedVisibility, TeamBelief, VersionAnchors, BELIEF_SNAPSHOT_SCHEMA,
-    OBSERVED_STAT_CANDIDATES_SCHEMA,
+    build_belief_snapshot, build_belief_snapshot_with_stat_candidates,
+    observed_stat_candidates_from_solutions, BeliefSnapshot, BeliefSnapshotInput, BeliefSource,
+    BuildObservation, BuildPriorDB, BuildPriorEntry, DecisionKind, ObservedNatureDirection,
+    ObservedSlotStatCandidates, ObservedStatCandidate, ObservedStatKind, ObservedVisibility,
+    TeamBelief, VersionAnchors, BELIEF_SNAPSHOT_SCHEMA, OBSERVED_STAT_CANDIDATES_SCHEMA,
 };
 pub use perception::intent::{
     ActionBucket, BeliefEvent, BeliefLedger, BeliefState, Hypothesis, RGateParams, SkillBucketTable,
