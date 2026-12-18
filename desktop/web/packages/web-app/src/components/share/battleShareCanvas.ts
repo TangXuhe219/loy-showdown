@@ -15,8 +15,10 @@
  * - 阵容从「纯文字线框格」升级为真立绘小卡（图鉴 family_id/form_id → 立绘缩略图链，
  *   失败逐级回退头像 → 属性色首字，不猜图）；阵亡宠置灰并标「阵亡 R{n}」（仅
    faint_turn 有观测时标注，L1-019 不编造）；未上场半透明；
- * - 主题色 = 结果色（胜青 / 负红 / 未判定暖橙），与左缘条/结果徽章同一色系（卡片主语是结局；
- *   不沿用阵容卡的属性派生色——混属性平均出脏灰且与结果色打架）；
+ * - 结果主题对齐官方历史战绩配色（2026-12-18 用户要求；色值取自官方截图采样）：
+ *   胜 = 琥珀金条 #F1B95A→#F6C870 + 印章橙 #C55C22（徽章/印章水印/伤害条），
+ *   败 = 暖灰 #66615C（徽章/条）+ 浅灰页脚；大字「胜/败」印章水印为官方签名元素；
+ *   阵亡标注保留红（死亡语义，官方无对应）；
  * - 左缘结果色条（胜青/负红/未判定灰）+ 底部品牌渐变页脚带（同阵容卡右栏语言）；
  * - 数据区改为全宽暖深数据带（ADR-077「色块分区」）：伤害对比条 + 击杀，锚定卡底，
  *   消除 v1 中部大片留白。
@@ -38,8 +40,6 @@ import {
   type PetFormEntry,
 } from '../../data/petCatalog';
 import {
-  ensureBackdropForWhite,
-  lighten,
   hexToRgb,
   mixRgb,
   loadFirstAvailable,
@@ -60,14 +60,58 @@ const BAND_DEEP = '#E3DACA';
 const TEXT_PRIMARY = '#3D3229';
 const TEXT_SECONDARY = 'rgba(61,50,41,0.66)';
 const TEXT_TERTIARY = 'rgba(61,50,41,0.45)';
-const ACCENT_DEFAULT = '#C67B47';
 const ACCENT_SOFT = '#F1E3D3';
-const RESULT_WIN = '#4E8D7C';
-const RESULT_LOSS = '#C0574F';
-const RESULT_UNKNOWN = '#8A8A8A';
 const SITE_LINK_TEXT = 'www.loyshowdown.com';
 const BRAND_TEXT = 'Loy Showdown';
 const FONT_STACK = '"Noto Sans SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif';
+
+// ── 结果主题（2026-12-18 用户要求对齐官方历史战绩配色；色值取自官方截图采样）──
+// 官方语言：胜 = 琥珀金横条（#F1B95A→#F6C870）+ 印章橙「胜」（#C55C22）；
+//           败 = 暖灰横条（#E8E0D3）+ 暖灰「败」（#66615C）；象牙面板 + 炭黑文字。
+const RESULT_THEMES: Record<
+  BattleDigest['result'],
+  {
+    /** 左缘条 */
+    strip: string;
+    /** 结果徽章底（白字，对比 ≥3:1 大字） */
+    badge: string;
+    /** 大字印章水印色（null = 未判定不画） */
+    stamp: string | null;
+    /** R 徽章文字/我方伤害条基色（画前按用途加深） */
+    accentBase: string;
+    footerTop: string;
+    footerBottom: string;
+    footerText: string;
+  }
+> = {
+  win: {
+    strip: '#F1B95A',
+    badge: '#C55C22',
+    stamp: '#C55C22',
+    accentBase: '#C55C22',
+    footerTop: '#F6C870',
+    footerBottom: '#EDAE4F',
+    footerText: 'rgba(39,39,39,0.85)',
+  },
+  loss: {
+    strip: '#8F897D',
+    badge: '#66615C',
+    stamp: '#66615C',
+    accentBase: '#66615C',
+    footerTop: '#D8D0C0',
+    footerBottom: '#C2B9A5',
+    footerText: 'rgba(39,39,39,0.85)',
+  },
+  unknown: {
+    strip: '#9A948A',
+    badge: '#8A8A8A',
+    stamp: null,
+    accentBase: '#8A8A8A',
+    footerTop: '#D8D3C8',
+    footerBottom: '#C4BEAF',
+    footerText: 'rgba(39,39,39,0.85)',
+  },
+};
 
 // ── 几何常量 ──
 const CARD_X = 24;
@@ -229,16 +273,15 @@ async function loadPetVisuals(pets: BattleDigestTeamPet[], families: PetFamily[]
 
 // ── 区块绘制 ──
 
-function resultColorOf(result: BattleDigest['result']): string {
-  return result === 'win' ? RESULT_WIN : result === 'loss' ? RESULT_LOSS : RESULT_UNKNOWN;
-}
+/** 阵亡标注红（死亡语义，官方历史战绩无对应色；区别于结果主题色） */
+const KO_RED = '#C0574F';
 
 function drawResultBadge(ctx: CanvasRenderingContext2D, result: BattleDigest['result']): void {
   const label = result === 'win' ? '胜利' : result === 'loss' ? '失败' : '未判定';
   ctx.font = `700 28px ${FONT_STACK}`;
   const w = Math.max(112, ctx.measureText(label).width + 48);
   roundRectPath(ctx, PAD_X, 62, w, 52, 26);
-  ctx.fillStyle = resultColorOf(result);
+  ctx.fillStyle = RESULT_THEMES[result].badge;
   ctx.fill();
   ctx.fillStyle = '#FFFFFF';
   ctx.textAlign = 'center';
@@ -303,7 +346,7 @@ function drawPetTile(
   // 状态角标（只在有观测时标注：阵亡 = faint_turn 有值；未上场 = appeared === false）
   ctx.textAlign = 'center';
   if (ko) {
-    ctx.fillStyle = RESULT_LOSS;
+    ctx.fillStyle = KO_RED;
     ctx.font = `600 11px ${FONT_STACK}`;
     ctx.fillText(`阵亡 R${pet.faint_turn}`, cx, y + h - 10);
   } else if (unplayed) {
@@ -501,16 +544,43 @@ async function loadQr(qrUrl: string): Promise<HTMLImageElement | null> {
   }
 }
 
-/** 底部品牌渐变页脚带（同阵容分享卡右栏语言）：站点链接 / 可选二维码。 */
-function drawFooterBand(ctx: CanvasRenderingContext2D, accent: string, qrImg: HTMLImageElement | null): void {
-  const accentRgb = hexToRgb(accent);
+/**
+ * 大字「胜/败」印章水印（官方历史战绩的签名元素，2026-12-18 用户要求对齐）：
+ * 圆角印框 + 单字，结果主题色低透明度，画在内容层之下（亮点区右侧留白带）。
+ * 未判定局不画（没有对应的官方样式，不编造）。
+ */
+function drawResultStamp(ctx: CanvasRenderingContext2D, result: BattleDigest['result']): void {
+  const color = RESULT_THEMES[result].stamp;
+  if (!color) return;
+  ctx.save();
+  ctx.globalAlpha = 0.1;
+  ctx.translate(560, 668);
+  ctx.rotate((-9 * Math.PI) / 180);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 7;
+  roundRectPath(ctx, -112, -112, 224, 224, 30);
+  ctx.stroke();
+  ctx.fillStyle = color;
+  ctx.font = `700 150px ${FONT_STACK}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(result === 'win' ? '胜' : '败', 0, 10);
+  ctx.restore();
+}
+
+/** 底部品牌渐变页脚带（配色随结果主题，浅底深字同官方横条语言）：站点链接 / 可选二维码。 */
+function drawFooterBand(
+  ctx: CanvasRenderingContext2D,
+  theme: (typeof RESULT_THEMES)[BattleDigest['result']],
+  qrImg: HTMLImageElement | null,
+): void {
   const grad = ctx.createLinearGradient(0, FOOTER_Y, 0, FOOTER_Y + FOOTER_H);
-  grad.addColorStop(0, ensureBackdropForWhite(accent));
-  grad.addColorStop(1, lighten(accentRgb, 0.35));
+  grad.addColorStop(0, theme.footerTop);
+  grad.addColorStop(1, theme.footerBottom);
   ctx.fillStyle = grad;
   ctx.fillRect(CARD_X, FOOTER_Y, CARD_W, FOOTER_H);
 
-  ctx.fillStyle = 'rgba(255,255,255,0.88)';
+  ctx.fillStyle = theme.footerText;
   ctx.font = `600 17px ${FONT_STACK}`;
   ctx.textBaseline = 'middle';
   ctx.fillText(SITE_LINK_TEXT, PAD_X, FOOTER_Y + FOOTER_H / 2);
@@ -523,13 +593,12 @@ function drawFooterBand(ctx: CanvasRenderingContext2D, accent: string, qrImg: HT
     roundRectPath(ctx, boxX, boxY, box, box, 10);
     ctx.fill();
     ctx.drawImage(qrImg, boxX + 5, boxY + 5, box - 10, box - 10);
-    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.fillStyle = theme.footerText;
     ctx.font = `400 14px ${FONT_STACK}`;
     ctx.textAlign = 'right';
     ctx.fillText('扫码看本局详情', boxX - 14, FOOTER_Y + FOOTER_H / 2);
     ctx.textAlign = 'left';
   } else {
-    ctx.fillStyle = 'rgba(255,255,255,0.85)';
     ctx.font = `400 15px ${FONT_STACK}`;
     ctx.textAlign = 'right';
     ctx.fillText('对局总结', CONTENT_R, FOOTER_Y + FOOTER_H / 2);
@@ -563,10 +632,9 @@ export async function renderBattleShareCanvas(input: BattleShareRenderInput): Pr
     loadPetVisuals(digest.teams.my, families),
     loadPetVisuals(digest.teams.opp, families),
   ]);
-  // 主题色 = 结果色（胜青 / 负红 / 未判定暖橙）：对局卡的视觉主语是「这一局的结局」，
-  // 与左缘条/结果徽章同一色系；不沿用阵容卡的属性派生色（混属性平均会出脏灰，且与结果色打架）
-  const accent =
-    digest.result === 'win' ? RESULT_WIN : digest.result === 'loss' ? RESULT_LOSS : ACCENT_DEFAULT;
+  // 结果主题（官方历史战绩配色，2026-12-18 用户要求对齐）：胜=琥珀金/印章橙，败=暖灰，未判定=中性灰
+  const theme = RESULT_THEMES[digest.result];
+  const accent = theme.accentBase;
 
   const qrImg = input.qrUrl ? await loadQr(input.qrUrl) : null;
 
@@ -580,8 +648,11 @@ export async function renderBattleShareCanvas(input: BattleShareRenderInput): Pr
   ctx.clip();
 
   // 左缘结果色条
-  ctx.fillStyle = resultColorOf(digest.result);
+  ctx.fillStyle = theme.strip;
   ctx.fillRect(CARD_X, CARD_Y, STRIP_W, CARD_H);
+
+  // 大字「胜/败」印章水印（官方签名元素，画在内容层之下）
+  drawResultStamp(ctx, digest.result);
 
   // 顶部：结果徽章 + 品牌 + 元信息
   drawResultBadge(ctx, digest.result);
@@ -618,7 +689,7 @@ export async function renderBattleShareCanvas(input: BattleShareRenderInput): Pr
 
   // 数据带（有观测才画）+ 页脚带
   if (statsDrawn) drawStatsBand(ctx, digest, accent);
-  drawFooterBand(ctx, accent, qrImg);
+  drawFooterBand(ctx, theme, qrImg);
 
   ctx.restore();
   return canvas;
