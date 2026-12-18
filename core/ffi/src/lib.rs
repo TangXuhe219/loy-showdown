@@ -1761,6 +1761,33 @@ mod battle_session {
         pub shadow_last_range: Option<(i32, i32)>,
     }
 
+    impl SessionState {
+        /// ADR-478 I2 / ADR-504：把会话观测到的敌方配置信念解集投影为六维候选约束
+        /// （按槽，仅公开观测推导；只读、不改信念状态）。供信念快照收窄面板合法区间。
+        pub fn observed_stat_candidates(
+            &self,
+            opp_side: usize,
+        ) -> Vec<battle_ai::perception::belief::ObservedSlotStatCandidates> {
+            let mut out = Vec::new();
+            for ((side, slot), belief) in &self.enemy_beliefs {
+                if *side != opp_side {
+                    continue;
+                }
+                if let Some(sols) = belief.solutions.as_deref() {
+                    if let Some(sc) =
+                        battle_ai::perception::belief::ObservedSlotStatCandidates::from_solutions(
+                            *slot, sols,
+                        )
+                    {
+                        out.push(sc);
+                    }
+                }
+            }
+            out.sort_by_key(|sc| sc.slot);
+            out
+        }
+    }
+
     /// 敌方精灵单套六维变体（配置不确定性枚举之一，非引擎规则值，L1-018）。
     ///
     /// 由 Kotlin 用 `calculate_pet_stats`（种族值 + 个体值 + 性格）算出的**最终六维**；
@@ -2962,6 +2989,8 @@ return Ok(());
         reveals: [[[bool; 4]; 9]; 2],
         /// ADR-487：信念多世界启用时的公开观测可见性（未启用为 None；快照期构建）。
         visibility: Option<battle_ai::perception::belief::ObservedVisibility>,
+        /// ADR-504：会话观测到的敌方六维候选约束（仅信念模式启用时非空）。
+        observed_stat_candidates: Vec<battle_ai::perception::belief::ObservedSlotStatCandidates>,
         /// ADR-474 D1：读取边界观测到的同纪元修订号（写入 setup / 快照 identity）。
         revision: u32,
     }
@@ -3000,12 +3029,18 @@ return Ok(());
         } else {
             None
         };
+        let observed_stat_candidates = if belief_cfg.enabled {
+            sess.observed_stat_candidates(1)
+        } else {
+            Vec::new()
+        };
         SnapshotOutcome::Ready(AdvisorSnap {
             state: sess.state.clone(),
             enemy_model: sess.enemy_model.clone(),
             ai_grade: sess.ai_grade.clone(),
             reveals: sess.reveals,
             visibility,
+            observed_stat_candidates,
             revision,
         })
     }
@@ -3018,6 +3053,7 @@ return Ok(());
             ai_grade,
             reveals,
             visibility,
+            observed_stat_candidates,
             revision,
         } = match out {
             SnapshotOutcome::Done(v) => return v,
@@ -3065,6 +3101,7 @@ return Ok(());
                 0,
                 &enemy_model,
                 visibility,
+                &observed_stat_candidates,
                 &belief_cfg,
                 &crate::advisor_engine_rev(),
                 revision,
@@ -3102,6 +3139,7 @@ return Ok(());
             ai_grade,
             reveals,
             visibility: _,
+            observed_stat_candidates: _,
             revision: _,
         } = match out {
             SnapshotOutcome::Done(v) => return v,
@@ -5165,6 +5203,7 @@ pub(crate) fn advisor_context_in(
         0,
         &sess.enemy_model,
         opp_slots,
+        &sess.observed_stat_candidates(1),
         cfg.visibility_policy,
         &advisor_engine_rev(),
         revision,

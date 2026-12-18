@@ -402,6 +402,46 @@ pub fn stat_candidate_hull(
     Some((min, max))
 }
 
+/// 整只解集（`NatureSolution`）→ 逐维 `StatCandidate` 列表（ADR-478 I2 / ADR-504）。
+///
+/// 返回数组顺序与 [`STAT_ORDER`] 同序；每维候选按 `(iv, direction)` 升序去重
+/// （方向序 `Up < Neutral < Down`），空解集 / 无可行 iv ⇒ 该维空列表（调用方按空候选
+/// 显式 Unknown，不扩域，L1-019）。纯函数、确定性、不读隐藏真值（解集由观测通道给出）。
+pub fn nature_solutions_to_stat_candidates(
+    solutions: &[NatureSolution],
+) -> [Vec<StatCandidate>; 6] {
+    fn direction_rank(d: NatureDirection) -> u8 {
+        match d {
+            NatureDirection::Up => 0,
+            NatureDirection::Neutral => 1,
+            NatureDirection::Down => 2,
+        }
+    }
+    let mut out: [Vec<StatCandidate>; 6] = Default::default();
+    for sol in solutions {
+        for (idx, stat) in STAT_ORDER.iter().enumerate() {
+            let direction = if sol.nature.increased_stat == Some(*stat) {
+                NatureDirection::Up
+            } else if sol.nature.decreased_stat == Some(*stat) {
+                NatureDirection::Down
+            } else {
+                NatureDirection::Neutral
+            };
+            for &iv in &sol.per_stat_ivs[idx] {
+                out[idx].push(StatCandidate { iv, direction });
+            }
+        }
+    }
+    for dim in out.iter_mut() {
+        dim.sort_by(|a, b| {
+            a.iv.cmp(&b.iv)
+                .then_with(|| direction_rank(a.direction).cmp(&direction_rank(b.direction)))
+        });
+        dim.dedup();
+    }
+    out
+}
+
 // ──────────────────────────────────────────────
 //  私有辅助：按 StatType 读写六维字段
 // ──────────────────────────────────────────────
@@ -791,5 +831,47 @@ mod tests {
         assert_eq!(three[3], vec![0], "已 3 维强制非零 ⇒ 其余维只能取 0");
         assert_eq!(three[5], vec![0]);
         assert_eq!(three[2], vec![54], "强制非零维的可行集不得被改动");
+    }
+
+    #[test]
+    fn nature_solutions_to_stat_candidates_projects_and_dedups() {
+        let up_attack = NatureModifier::new(Some(StatType::Attack), Some(StatType::Speed));
+        let neutral = NatureModifier::neutral();
+        let sol_a = NatureSolution {
+            nature: up_attack,
+            per_stat_ivs: [
+                vec![0, 42],
+                vec![48, 42],
+                vec![],
+                vec![0],
+                vec![0],
+                vec![54],
+            ],
+        };
+        let sol_b = NatureSolution {
+            nature: neutral,
+            per_stat_ivs: [vec![0], vec![42], vec![], vec![], vec![], vec![]],
+        };
+        let dims = nature_solutions_to_stat_candidates(&[sol_a, sol_b]);
+        // 顺序 = STAT_ORDER = [Hp, Attack, MagicAttack, Defense, MagicDefense, Speed]
+        assert_eq!(
+            dims[0],
+            vec![
+                StatCandidate { iv: 0, direction: NatureDirection::Neutral },
+                StatCandidate { iv: 42, direction: NatureDirection::Neutral },
+            ]
+        );
+        // Attack：42 同时以 Up（sol_a）与 Neutral（sol_b）出现，按 (iv, direction) 升序去重。
+        assert_eq!(
+            dims[1],
+            vec![
+                StatCandidate { iv: 42, direction: NatureDirection::Up },
+                StatCandidate { iv: 42, direction: NatureDirection::Neutral },
+                StatCandidate { iv: 48, direction: NatureDirection::Up },
+            ]
+        );
+        assert!(dims[2].is_empty(), "无可行 iv 的维输出空列表");
+        assert_eq!(dims[5], vec![StatCandidate { iv: 54, direction: NatureDirection::Down }]);
+        assert!(nature_solutions_to_stat_candidates(&[]).iter().all(Vec::is_empty));
     }
 }

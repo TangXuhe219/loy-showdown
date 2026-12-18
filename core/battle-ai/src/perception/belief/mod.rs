@@ -3,6 +3,7 @@ pub mod observed;
 pub mod prior_bundle;
 pub mod prior_store;
 pub mod snapshot;
+pub mod stat_candidates;
 pub mod summary;
 pub mod team_belief;
 pub mod world_domain;
@@ -20,8 +21,13 @@ pub use observed::{
 };
 pub use prior_store::{PriorInstallError, PriorSnapshot, PriorStore};
 pub use snapshot::{
-    build_belief_snapshot, BeliefSnapshot, BeliefSnapshotInput, BeliefSource, DecisionKind,
-    ObservedVisibility, VersionAnchors, BELIEF_SNAPSHOT_SCHEMA,
+    build_belief_snapshot, build_belief_snapshot_with_stat_candidates, BeliefSnapshot,
+    BeliefSnapshotInput, BeliefSource, DecisionKind, ObservedVisibility, VersionAnchors,
+    BELIEF_SNAPSHOT_SCHEMA,
+};
+pub use stat_candidates::{
+    ObservedNatureDirection, ObservedSlotStatCandidates, ObservedStatCandidate, ObservedStatKind,
+    OBSERVED_STAT_CANDIDATES_SCHEMA,
 };
 pub use summary::{
     feature_catalog, summarize_belief_snapshot, validate_belief_summary, BeliefSummary,
