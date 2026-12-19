@@ -42,7 +42,8 @@ pub fn is_poison_mark(id: u64) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProtocolEffect {
     pub id: u64,
-    /// 协议层数（buff 账 add_max 口径；钳 1..=9 与 wasm 历史一致）。
+    /// 协议层数（buff 账 add_max 口径；允许两位数——CORR-BATTLE-031 实测 19 层为真实协议值，
+    /// 双视角语料最大 92 层；应用侧钳 1..=99，不再沿用 wasm 历史 1..=9 截断）。
     pub stacks: i32,
     /// 协议声明的显示名（命中已注册特性 ⇒ 写 trait_buffs）。
     pub name: Option<String>,
@@ -109,7 +110,11 @@ pub fn apply_effects_to_pet(
     // 覆写而非累加——上一帧的额度消失就降，不吃旧值）。
     let mut lifesteal_layers: i32 = 0;
     for eff in effects {
-        let stacks = eff.stacks.clamp(1, 9);
+        // 层数上限 99：CORR-BATTLE-031（协议层数可合法两位数，禁宝可梦 ±6/9 先验）+
+        // CORR-BATTLE-087（99 层上限口径）。双视角语料实测最大 92（20010060 魔防提升）；
+        // 能力等级实测线性生效（20010010:10 → +100%，:20 → +200%、:25 → +250%），
+        // 旧 clamp(1, 9) 会把 >9 层截到 9（+90%）造成 effective_stats 偏差。
+        let stacks = eff.stacks.clamp(1, 99);
         // 通用「连击」（20450050）：协议 k 层 = 连击技 +k 段，对应引擎 `hitCount`
         // trait_buff（`derive_hit_count` 同门槛：仅连击技能生效）。协议实证（ADR-434 §5.8）：
         // 施放前持 k 层的 19 次连击技施放全部 = 基础 + k，54 次已知非连击技全部 1 段。
@@ -383,6 +388,44 @@ mod tests {
             1,
             "离场：空快照不清状态（换人保留层数）"
         );
+    }
+
+    /// 两位数层数不再被截到 9：能力等级 10 层 = +100%（effective_stats 同步生效），
+    /// 状态/连击层数保留协议原值；上限 99（>99 截 99）。
+    #[test]
+    fn protocol_stacks_above_nine_are_preserved() {
+        let mut p = pet_with_skills(&["撞击"]);
+        p.spec.stats.hp = 400;
+        p.spec.stats.attack = 200;
+        p.max_hp = 400;
+        let r = apply_effects_to_pet(&mut p, true, true, &[eff(20010010, 10)]);
+        assert_eq!(r.applied, 1);
+        assert_eq!(
+            p.effective_stats(&|_| 0.0).attack,
+            400,
+            "物攻 +10 层 = +100%（旧 clamp(1,9) 只到 +90%）"
+        );
+        // 上限 99：150 层截 99（effective_stats 线性 +990%）。
+        let _ = apply_effects_to_pet(&mut p, true, true, &[eff(20010010, 150)]);
+        assert_eq!(p.effective_stats(&|_| 0.0).attack, 2180, "150 层截 99 层（200×10.9）");
+
+        // 状态层数保留两位数（旧 clamp 9 会把 40 层中毒截成 9 层）。
+        let mut q = pet_with_skills(&["撞击"]);
+        let r = apply_effects_to_pet(&mut q, true, true, &[eff(20070010, 40)]);
+        assert_eq!(r.applied, 1);
+        assert_eq!(
+            q.status_effects
+                .iter()
+                .find(|s| s.r#type == StatusType::Poison)
+                .map(|s| s.stacks),
+            Some(40)
+        );
+
+        // 连击 hitCount 同样保留 12 层（不再截 9）。
+        let mut c = pet_with_skills(&["撞击"]);
+        let r = apply_effects_to_pet(&mut c, true, true, &[eff(20450050, 12)]);
+        assert_eq!(r.applied, 1);
+        assert_eq!(c.trait_buffs.get("hitCount"), Some(&12));
     }
 
     /// 能力等级：我方写入、敌方跳过（防双计）、方向与层数正确、快照重建幂等。
