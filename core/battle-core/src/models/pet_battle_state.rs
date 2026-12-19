@@ -450,7 +450,10 @@ impl PetBattleState {
     ///   'physicalDefense'/'magicDefense'/'speed'），调用方注入
     ///   （引擎通过 [AbilityHooks::get_conditional_stat_bonus] 查询）
     ///
-    /// 防御通道先合并能力等级与条件加成，负净修正 -p 用 1/(1+p)。
+    /// 攻/防**所有通道**同一口径：先合并能力等级与条件加成得净修正，净修正 ≥ 0 用 1+net，
+    /// 负净修正 -p 用 1/(1+p)（2026-12-19 起攻方负层数也走倒数，此前攻方误用线性）。
+    /// 注意：本函数把倍率结果**取整成整数属性**；游戏的伤害公式对能力等级倍率不取整
+    /// （双视角语料 66:0 裁决，登记 DBT-ENGINE-052），伤害入口的精确对齐另行处理。
     ///
     /// 双攻/双防通道说明（对齐 Dart）：
     /// - 'attack' 通道同时影响物攻+魔攻（如恶魔的晚宴双攻+50%）
@@ -681,18 +684,15 @@ impl PetBattleState {
             apply_entry(key, entry.stacks);
         }
 
-        // 整数净层数 → 通道倍率（一次乘 0.10，无逐项舍入）
-        let mut atk_mult = 1.0 + 0.10 * atk_stacks as f64; // 'attack' 双攻通道
-        let mut phys_atk_mult = 1.0 + 0.10 * phys_atk_stacks as f64; // 仅物攻
-        let mut magic_atk_mult = 1.0 + 0.10 * magic_atk_stacks as f64; // 仅魔攻
-
-        // 条件被动加成（特性通道，与 buffs 同通道累加）
-        atk_mult += conditional_stat_bonus("attack");
-        phys_atk_mult += conditional_stat_bonus("physicalAttack");
-        magic_atk_mult += conditional_stat_bonus("magicAttack");
-        spd_mult += conditional_stat_bonus("speed");
-
-        let defense_multiplier = |stacks, stat| {
+        // 通道倍率（攻/防**同一口径**，2026-12-19 双视角语料裁决）：
+        //   净增量 net = 0.10×层数 + 条件加成（同通道加法，一次乘 0.10，无逐项舍入）；
+        //   net ≥ 0 ⇒ 线性 1 + net；net < 0 ⇒ 倒数 1 / (1 − net)。
+        // 攻方旧实现对负层数用线性（−5 层 = ×0.5），与游戏客户端公式（k0
+        // `attackModifierPercent` 负值 = `1/(1+|p|/100)`）、信念反解
+        // `calculate_attack_defense_rank_modifier`（降幅进分母）都不一致：语料里攻方带
+        // 负层数的伤害行 29 行（全部同时带未建模效果），线性 0/29 命中、倒数 15/29 精确命中。
+        // 正层数 / 正向条件加成的算术顺序未变（与旧实现逐位一致）。
+        let stat_multiplier = |stacks: i64, stat: &str| {
             let buff_delta = 0.10 * stacks as f64;
             let conditional_delta = conditional_stat_bonus(stat);
             let net_delta = buff_delta + conditional_delta;
@@ -702,9 +702,13 @@ impl PetBattleState {
                 1.0 + buff_delta + conditional_delta
             }
         };
-        let def_mult = defense_multiplier(def_stacks, "defense");
-        let phys_def_mult = defense_multiplier(phys_def_stacks, "physicalDefense");
-        let magic_def_mult = defense_multiplier(magic_def_stacks, "magicDefense");
+        let atk_mult = stat_multiplier(atk_stacks, "attack"); // 'attack' 双攻通道
+        let phys_atk_mult = stat_multiplier(phys_atk_stacks, "physicalAttack"); // 仅物攻
+        let magic_atk_mult = stat_multiplier(magic_atk_stacks, "magicAttack"); // 仅魔攻
+        spd_mult += conditional_stat_bonus("speed");
+        let def_mult = stat_multiplier(def_stacks, "defense");
+        let phys_def_mult = stat_multiplier(phys_def_stacks, "physicalDefense");
+        let magic_def_mult = stat_multiplier(magic_def_stacks, "magicDefense");
 
         // 聚合倍率：双攻/双防通道 × 单侧通道，clamp ≥1 防除零
         let clamp_pos = |v: f64| v.max(1.0).round() as i32;
@@ -2407,6 +2411,61 @@ mod tests {
         });
         assert_eq!(stats.defense, 83); // 100 × 1.25 / 1.50
         assert_eq!(stats.magic_defense, 125);
+    }
+
+    fn typed_attack_key() -> BuffKey {
+        BuffKey::Typed { buff_type: BuffType::Attack, halved: false, source: None, from_trait: false }
+    }
+
+    /// 攻方负层数与守方**同一口径**（2026-12-19 双视角语料裁决：攻方带负层数的伤害行
+    /// 线性 0/29 命中、倒数 15/29 精确命中）：净修正为负时走倒数 1/(1−net)。
+    #[test]
+    fn attack_debuff_uses_reciprocal_like_defense() {
+        let mut pet = make_pet();
+        // 物攻 −5 层：100 / 1.5 = 66.7 → 67（旧线性口径 = 50）
+        insert_buff(&mut pet, typed_attack_key(), -5);
+        // 魔攻 −3 层：100 / 1.3 = 76.9 → 77（旧线性口径 = 70）
+        pet.buffs.insert(
+            BuffKey::Negative { negative_type: NegativeBuffType::MagicAttackDown, per_stack_value: 1, only_attack: false },
+            BuffEntry::negative(3),
+        );
+
+        let stats = pet.effective_stats(&|_| 0.0);
+        assert_eq!(stats.attack, 67);
+        assert_eq!(stats.magic_attack, 77);
+        assert_eq!(stats.defense, 100, "攻方减益不串守方通道");
+        assert_eq!(stats.magic_defense, 100);
+    }
+
+    /// 正层数 / 正向条件加成的算术未变（与旧实现逐位一致）：+2 层 ×1.2；再叠条件 +50% ⇒ ×1.7。
+    #[test]
+    fn attack_positive_stages_keep_linear_arithmetic() {
+        let mut pet = make_pet();
+        insert_buff(&mut pet, typed_attack_key(), 2);
+        assert_eq!(pet.effective_stats(&|_| 0.0).attack, 120);
+        assert_eq!(pet.effective_stats(&|s: &str| if s == "physicalAttack" { 0.5 } else { 0.0 }).attack, 170);
+    }
+
+    /// 净修正 = 层数 + 条件加成，**净值为负**才走倒数：
+    /// −3 层 + 条件 +20% ⇒ 净 −10% ⇒ ×1/1.1；同一 −3 层 + 条件 +50% ⇒ 净 +20% ⇒ 线性 ×1.2。
+    #[test]
+    fn attack_net_negative_buff_plus_conditional_uses_reciprocal() {
+        let mut pet = make_pet();
+        insert_buff(&mut pet, typed_attack_key(), -3);
+        assert_eq!(pet.effective_stats(&|s| if s == "physicalAttack" { 0.2 } else { 0.0 }).attack, 91);
+        assert_eq!(pet.effective_stats(&|s| if s == "physicalAttack" { 0.5 } else { 0.0 }).attack, 120);
+    }
+
+    /// 深度减益（≤ −10 层；双视角语料可见 −10 / −16 / −18 层）：旧线性口径倍率 ≤ 0 ⇒ 被
+    /// clamp 成 1 点属性；倒数口径单调收缩（−10 层 ×0.5、−18 层 ×1/2.8）。
+    #[test]
+    fn attack_deep_debuff_no_longer_collapses_to_one() {
+        let mut pet = make_pet();
+        insert_buff(&mut pet, typed_attack_key(), -10);
+        assert_eq!(pet.effective_stats(&|_| 0.0).attack, 50);
+        pet.buffs.clear();
+        insert_buff(&mut pet, typed_attack_key(), -18);
+        assert_eq!(pet.effective_stats(&|_| 0.0).attack, 36); // 100 / 2.8 = 35.7
     }
 
     fn typed_speed_key(halved: bool) -> BuffKey {
