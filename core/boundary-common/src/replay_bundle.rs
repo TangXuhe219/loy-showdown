@@ -22,9 +22,9 @@ use std::collections::BTreeMap;
 use battle_core::models::BattleSkillSpec;
 use battle_core::replay_facts::ReplayFacts;
 use battle_record::session_replay::{
-    ActionKind, ActionRecord, Comparable, EnergyInit, HpObs, Initial, Measurement, Meta, PetSeed,
-    Provenance, SessionReplay, SideSeed, SkillSeed, SlotRef, Stats6, TurnObserved, TurnRecord,
-    TypeChart,
+    ActionKind, ActionRecord, Comparable, EnergyInit, HpMaxObs, HpObs, Initial, Measurement, Meta,
+    PetSeed, Provenance, SessionReplay, SideSeed, SkillSeed, SlotRef, Stats6, TurnObserved,
+    TurnRecord, TypeChart,
 };
 
 /// 技能表：id → `BattleSkillSpec`（探针与 bundle 驱动器共用的单点）。
@@ -565,6 +565,12 @@ pub fn build_session_replay(input: BundleInput<'_>) -> SessionReplay {
         for (side, slot, hp) in &fact.hp {
             hp_last.insert((side.index(), *slot), *hp);
         }
+        // hpMax 同口径 last-wins（0x131a 回合首帧；与 hp 分开承载——本回合 HP 未变
+        // 的槽位也可能有 maxHp 变化，见 HpMaxObs 文档）。
+        let mut hp_max_last: BTreeMap<(u8, u8), i32> = BTreeMap::new();
+        for (side, slot, hp_max) in &fact.hp_max {
+            hp_max_last.insert((side.index(), *slot), *hp_max);
+        }
 
         replay.turns.push(TurnRecord {
             turn: fact.turn,
@@ -575,6 +581,10 @@ pub fn build_session_replay(input: BundleInput<'_>) -> SessionReplay {
                 hp: hp_last
                     .into_iter()
                     .map(|((side, slot), hp)| HpObs { side, slot, hp })
+                    .collect(),
+                hp_max: hp_max_last
+                    .into_iter()
+                    .map(|((side, slot), hp_max)| HpMaxObs { side, slot, hp_max })
                     .collect(),
                 deaths: fact
                     .deaths
@@ -662,6 +672,7 @@ mod tests {
                 my_on_field: Some(0),
                 enemy_on_field: Some(2),
                 hp: vec![(Side::My, 1, 18)],
+                hp_max: Vec::new(),
                 deaths: Vec::new(),
             })
             .unwrap();
@@ -771,6 +782,41 @@ mod tests {
         assert!(turn.comparable.reasons.contains(&"stats_not_injected".to_string()));
     }
 
+    /// hpMax 穿线：facts.hp_max → TurnObserved.hp_max（last-wins 去重，与 hp 同口径；
+    /// 未采集 = 空表，不产生条目）。
+    #[test]
+    fn hp_max_entries_flow_to_turn_observed() {
+        let seeds = seeds();
+        let mut facts = ReplayFacts::new("b1", "test", "2026-12-19");
+        facts
+            .ingest(TurnFact {
+                turn: 13,
+                my_on_field: Some(0),
+                enemy_on_field: Some(2),
+                hp: vec![(Side::My, 1, 18)],
+                hp_max: vec![(Side::My, 1, 300), (Side::My, 1, 280), (Side::Enemy, 2, 260)],
+                deaths: Vec::new(),
+            })
+            .unwrap();
+        let names = BTreeMap::new();
+        let mut fed = BTreeMap::new();
+        fed.insert(13, [None, None]);
+        let mut effects = empty_effects();
+        effects.insert(13, BTreeMap::new());
+        let mut energy = empty_energy();
+        energy.insert(13, [vec![None; 1], vec![None; 1]]);
+        let replay = build_session_replay(input(&seeds, &facts, &fed, &names, false, &effects, &energy));
+        let observed = &replay.turns[0].observed;
+        // 同槽重复条目帧序末值胜出；跨槽保留。
+        assert_eq!(
+            observed.hp_max,
+            vec![
+                HpMaxObs { side: 0, slot: 1, hp_max: 280 },
+                HpMaxObs { side: 1, slot: 2, hp_max: 260 },
+            ]
+        );
+    }
+
     /// 注入批（2026-12-01）：效果快照缺失 ⇒ 引擎状态层未注入，回合不可比（闸）。
     #[test]
     fn missing_effects_snapshot_blocks_comparability() {
@@ -847,6 +893,7 @@ mod tests {
                 my_on_field: Some(0),
                 enemy_on_field: Some(2),
                 hp: vec![(Side::My, 1, 18), (Side::My, 1, 7)],
+                hp_max: Vec::new(),
                 deaths: Vec::new(),
             })
             .unwrap();

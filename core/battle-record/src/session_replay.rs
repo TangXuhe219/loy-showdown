@@ -215,6 +215,19 @@ pub struct SlotRef {
     pub slot: u8,
 }
 
+/// 最大 HP 观测（绝对值；回合帧 creature `battle_attr[1]`，ADR-256 口径，
+/// 每回合 1–2 帧取末写、滞后至多一回合；我方仅在场位可见）。
+/// 与 [`HpObs`]（回合末当前值，来自执行同步块）**帧源与时刻都不同**，故独立成
+/// 结构与字段——本回合 HP 未变化的槽位也可能有 maxHp 变化（萌化退化/回升），
+/// 两者不得互相寄生。`Vec` 为空 = 未采集（旧语料），驱动器保持自身推导（不猜）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HpMaxObs {
+    pub side: u8,
+    pub slot: u8,
+    pub hp_max: i32,
+}
+
 /// 本回合的协议观测（对照真值，不是输入）。
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -225,6 +238,10 @@ pub struct TurnObserved {
     pub enemy_on_field: Option<u8>,
     #[serde(default)]
     pub hp: Vec<HpObs>,
+    /// 本回合观测到的最大 HP（协议 hpMax 权威值的载体；ADR-506 §D5 回放链）。
+    /// 空表不写出（旧 session_replay JSON 字节不变，缺省读入 = 未采集）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hp_max: Vec<HpMaxObs>,
     /// 本回合新增阵亡（增量；累计由消费方按回合折叠）。
     #[serde(default)]
     pub deaths: Vec<SlotRef>,
@@ -420,6 +437,11 @@ impl SessionReplay {
                     return Err(format!("T{} HP 越界: {}:{}", turn.turn, hp.side, hp.slot));
                 }
             }
+            for hp_max in &turn.observed.hp_max {
+                if hp_max.side > 1 || hp_max.slot > 5 {
+                    return Err(format!("T{} hpMax 越界: {}:{}", turn.turn, hp_max.side, hp_max.slot));
+                }
+            }
             for death in &turn.observed.deaths {
                 if death.side > 1 || death.slot > 5 {
                     return Err(format!("T{} 阵亡越界: {}:{}", turn.turn, death.side, death.slot));
@@ -507,6 +529,7 @@ mod tests {
                 my_on_field: Some(0),
                 enemy_on_field: None,
                 hp: vec![HpObs { side: 0, slot: 0, hp: 300 }],
+                hp_max: vec![HpMaxObs { side: 0, slot: 0, hp_max: 350 }],
                 deaths: Vec::new(),
                 effects_before_turn: None,
                 marks_before_turn: None,
@@ -528,8 +551,23 @@ mod tests {
         let json = replay.to_json();
         assert!(json.contains("\"schema\":\"battle_session_replay/v1\""));
         assert!(json.contains("\"statsProvenance\":\"absent\""));
+        assert!(json.contains("\"hpMax\":[{\"side\":0,\"slot\":0,\"hpMax\":350}]"));
         let parsed = SessionReplay::from_json(&json).unwrap();
         assert_eq!(parsed, replay);
+        // 旧包（无 hpMax 字段）反序列化 = 空表，不报错（加法字段向后兼容）。
+        // 结构化剥键（不依赖序列化键序/逗号位置）。
+        let mut legacy_value: serde_json::Value = serde_json::from_str(&json).unwrap();
+        if let Some(turns_arr) = legacy_value.get_mut("turns").and_then(serde_json::Value::as_array_mut) {
+            for turn_obj in turns_arr {
+                if let Some(observed) = turn_obj.get_mut("observed") {
+                    if let Some(map) = observed.as_object_mut() {
+                        map.remove("hpMax");
+                    }
+                }
+            }
+        }
+        let parsed_legacy = SessionReplay::from_json(&legacy_value.to_string()).unwrap();
+        assert!(parsed_legacy.turns[0].observed.hp_max.is_empty());
     }
 
     #[test]
