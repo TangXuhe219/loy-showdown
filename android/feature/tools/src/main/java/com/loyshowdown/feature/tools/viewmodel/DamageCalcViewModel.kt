@@ -1776,7 +1776,7 @@ class DamageCalcViewModel @Inject constructor(
         }
         // 守护物攻乘区（DBT-ENGINE-052）：不再此处 round 乘进攻击面板——面板留裸值，
         // 由伤害入口折进 rank 乘区（见 rankModifier 调用与 computeStarfall）。
-        stats
+        return stats
     }
 
     /**
@@ -2063,13 +2063,17 @@ class DamageCalcViewModel @Inject constructor(
 
         // 触发类型（CORR-BATTLE-073）：显式选择优先；auto = 较高攻击项估算
         // （引擎按真实触发技能类别结算，静态计算器没有触发技能上下文）。
-        // 比较用有效物攻（含守护乘区——面板裸值，DBT-ENGINE-052）。
+        // 比较用有效物攻（含守护乘区——面板裸值，DBT-ENGINE-052）；统一 Double 比较。
         val effAttackForTrigger =
-            if (attackerSide == 0) attackerStats.attack * battleAttackMultiplier else attackerStats.attack
+            if (attackerSide == 0) {
+                attackerStats.attack.toDouble() * battleAttackMultiplier
+            } else {
+                attackerStats.attack.toDouble()
+            }
         val isPhysical = when (attackerStatus.starfallTrigger) {
             "physical" -> true
             "magical" -> false
-            else -> effAttackForTrigger >= attackerStats.magicAttack
+            else -> effAttackForTrigger >= attackerStats.magicAttack.toDouble()
         }
         val triggerCategory = if (isPhysical) FfiSkillCategory.PHYSICAL else FfiSkillCategory.MAGICAL
         val attackerChange = (if (isPhysical) {
