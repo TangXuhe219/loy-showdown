@@ -104,18 +104,25 @@ pub struct QuickEstimateOutput {
     pub assumptions: Vec<String>,
 }
 
-/// 攻击档倍率：双向线性 `1 + 0.10×stage`（引擎攻击通道口径；引擎对层数无 clamp，
-/// 这里同步去掉旧 ±10 截断）。防御通道另见 [defense_stage_mult]。
-fn stage_mult(stage: i32) -> f64 {
-    1.0 + 0.10 * stage as f64
-}
-
-/// 防御档倍率：对齐引擎 `PetBattleState::effective_stats` 防御通道（公开仓 #40，
-/// 2026-12-02 合入）——净档为负时用倒数 `1/(1+|0.10×stage|)`，正档线性。
-/// 薄预估输入为合并后的单档，与引擎「同通道先合并再取倍率」同构。
-fn defense_stage_mult(stage: i32) -> f64 {
+/// 能力等级倍率（攻/防同一口径，对齐引擎 `PetBattleState::effective_stats`，公开仓 #303）：
+/// 净档 ≥ 0 线性 `1 + 0.10×stage`，净档 < 0 倒数 `1/(1+|0.10×stage|)`。
+/// 引擎对层数无 clamp，这里同步不设 ±10 截断。薄预估输入为合并后的单档，
+/// 与引擎「同通道先合并再取倍率」同构。
+fn stat_stage_mult(stage: i32) -> f64 {
     let net = 0.10 * stage as f64;
     if net < 0.0 { 1.0 / (1.0 - net) } else { 1.0 + net }
+}
+
+/// 攻击档倍率（物攻/魔攻通道）。2026-12-19 前是双向线性——攻方被降攻时 −5 档按 ×0.5 算，
+/// 实为 ×1/1.5（双视角语料：攻方负档伤害行线性 0/29、倒数 15/29 精确命中；游戏公式
+/// `attackModifierPercent` 负值即倒数）。与 [defense_stage_mult] 同构。
+fn stage_mult(stage: i32) -> f64 {
+    stat_stage_mult(stage)
+}
+
+/// 防御档倍率（物防/魔防通道，公开仓 #40 起负档走倒数）。
+fn defense_stage_mult(stage: i32) -> f64 {
+    stat_stage_mult(stage)
 }
 
 fn parse_types(types: &[String]) -> Vec<ElementType> {
@@ -169,8 +176,8 @@ pub fn estimate(input: &QuickEstimateInput) -> QuickEstimateOutput {
         };
     }
 
-    // 能力等级：物攻/魔攻、物防/魔防各自通道（每层 ±10%；攻击通道线性、防御通道
-    // 负档走倒数倍率，引擎 effective_stats 同口径，见 defense_stage_mult）。
+    // 能力等级：物攻/魔攻、物防/魔防各自通道（每层 ±10%；攻/防同口径——正档线性、
+    // 负档走倒数倍率，引擎 effective_stats 同口径，见 stat_stage_mult）。
     // ★ 必须写进**对应通道**：魔法技读 `magic_attack`/`magic_defense`，写错通道会静默丢层数
     //   （2026-11-28 自查 bug，测试 `magical_stages_change_damage_both_directions` 锁住）。
     let a_st = input.attacker_stages.clone().unwrap_or_default();
@@ -393,11 +400,47 @@ mod tests {
         assert_eq!(d_mstaged, d_mpanel, "魔防 −8 档应等价于面板 ×(1/1.8)：{d_mstaged} vs {d_mpanel}");
     }
 
-    /// helper 单元口径：攻击通道线性且层数无 ±10 截断（引擎同口径）；
-    /// 防御通道负档倒数、正档线性。
+    /// 攻击负档同走倒数倍率（引擎 #303 口径）：−5 档的伤害必须等价于把攻击面板
+    /// 缩到 ×1/1.5（≈0.667），而不是线性的 ×0.5；≤ −10 档也不再塌成 1 点攻击。
+    #[test]
+    fn attack_negative_stage_matches_reciprocal_panel() {
+        let base_atk = f64::from(base_input().attacker.attack);
+
+        let mut staged = base_input();
+        staged.attacker_stages = Some(QuickStages { attack: -5, ..Default::default() });
+        let d_staged = estimate(&staged).damage.unwrap();
+
+        let mut panel = base_input();
+        panel.attacker.attack = (base_atk * stage_mult(-5)).round() as i32;
+        let d_panel = estimate(&panel).damage.unwrap();
+
+        assert_eq!(d_staged, d_panel, "物攻 −5 档应等价于面板 ×(1/1.5)：{d_staged} vs {d_panel}");
+
+        let mut linear = base_input();
+        linear.attacker.attack = (base_atk * 0.5).round() as i32; // 旧线性口径
+        assert_ne!(d_staged, estimate(&linear).damage.unwrap(), "旧线性 ×0.5 口径不应再成立");
+
+        // 魔攻通道同构
+        let mut mstaged = base_input();
+        mstaged.skill.category = "magical".into();
+        mstaged.attacker_stages = Some(QuickStages { magic_attack: -5, ..Default::default() });
+        let mut mpanel = mstaged.clone();
+        mpanel.attacker_stages = None;
+        mpanel.attacker.magic_attack = (f64::from(mpanel.attacker.magic_attack) * stage_mult(-5)).round() as i32;
+        assert_eq!(estimate(&mstaged).damage.unwrap(), estimate(&mpanel).damage.unwrap(), "魔攻 −5 档同口径");
+
+        let mut deep = base_input();
+        deep.attacker_stages = Some(QuickStages { attack: -18, ..Default::default() });
+        let d_deep = estimate(&deep).damage.unwrap();
+        let mut deep_panel = base_input();
+        deep_panel.attacker.attack = (base_atk / 2.8).round() as i32;
+        assert_eq!(d_deep, estimate(&deep_panel).damage.unwrap(), "−18 档 = 面板 ×1/2.8，不塌成 1 点");
+    }
+
+    /// helper 单元口径：攻/防通道同口径——正档线性、负档倒数，层数无 ±10 截断（引擎同口径）。
     #[test]
     fn stage_mult_helpers_match_engine_channels() {
-        assert!((stage_mult(-8) - 0.2).abs() < 1e-9);
+        assert!((stage_mult(-8) - 1.0 / 1.8).abs() < 1e-9);
         assert!((stage_mult(12) - 2.2).abs() < 1e-9);
         assert!((defense_stage_mult(-8) - 1.0 / 1.8).abs() < 1e-9);
         assert!((defense_stage_mult(-12) - 1.0 / 2.2).abs() < 1e-9);

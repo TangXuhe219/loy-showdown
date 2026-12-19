@@ -301,8 +301,9 @@ fn observe_damage_candidates_impl(
     // （敌方）属性由本函数按种族值+个体枚举，引擎 `effective_stats` 只含**我方** buff
     // （我方等级不在此叠加，防双计）。层数来源 = 协议 et=2 真值（调用方随观测送入）。
     // 层数上限 ±99（2026-12-19）：与协议注入侧 `protocol_effects::apply_effects_to_pet` 的层数
-    // 钳制一致（CORR-BATTLE-031：层数可合法到两位数；双视角语料最大 92）。旧 `clamp(-10, 10)`
-    // 会把敌方 12~25 层截成 10 层——模型按 ×2.0 预测、实际 ×3.0+，高叠层敌人的观测必判矛盾。
+    // 钳制一致（CORR-BATTLE-031：层数可合法到两位数；协议效果账最大 92，能力等级攻方实测
+    // +11~+40 / −10~−18 层）。旧 `clamp(-10, 10)` 会把 >10 层截成 10 层：12 层按 ×2.0 预测
+    // （实际 ×2.2），这类高叠层观测更容易被判成模型可达区间外的矛盾。
     let stage_of = |key: &str| -> i32 {
         v.get("enemy_stages")
             .and_then(|s| s.get(key))
@@ -320,7 +321,10 @@ fn observe_damage_candidates_impl(
     // 如迪莫「最好的伙伴」造成克制伤害后攻防速 +20%/层（引擎 `ZuiHaoDeHuoBanTrait`
     // 已实现，trait_buffs 有真层数）。协议 et=2 只给能力等级、不含该类累积；旧反解
     // 只按种族值+个体枚举 ⇒ 每层少 20% 攻/防，观测必然落在可达区间外。
-    // 与能力等级同口径**加法**合并进攻防等级系数（引擎 effective_stats 亦为加法）。
+    // 合并方式（实现现状）：同号分量相加后进 `calculate_attack_defense_rank_modifier`
+    // （提升率进分子、降低率进分母）。与引擎 `effective_stats`「先合净额、净额为负取倒数」
+    // 在**混合符号**时不同（如 −3 层 + 条件 +20%：这里 (1+0.2)/(1+0.3)≈0.923，引擎
+    // 1/(1.1)≈0.909，差约 1.5%）；同号时两侧一致。既有口径，登记 DBT-ENGINE-053。
     let cond_of = |stat: &str| -> f64 {
         let side = if direction == "attacker" {
             attacker_side_idx
