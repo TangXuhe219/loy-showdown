@@ -152,10 +152,13 @@ def load_teacher_dataset(data_dir: Path, features_field: str = 'features',
                 r = json.loads(line)
                 sid = r.get('sample_id')
                 if sid is not None:
-                    if sid in seen_samples:
+                    # 去重按 (目录, sample_id)：不同冻结集 seed 的 game_id 可能同为 g000，
+                    # 同 sample_id 但状态不同（game_id 已按目录前缀区分 holdout）；目录内重复才弃用。
+                    key = (di, sid)
+                    if key in seen_samples:
                         skipped_duplicate += 1
                         continue
-                    seen_samples.add(sid)
+                    seen_samples.add(key)
                 cands = r['candidates']
                 if any(c.get('slot') is None for c in cands):
                     skipped_null_slot += 1
