@@ -327,13 +327,21 @@ impl BattleEngine {
         // 实时属性聚合：条件被动加成按 side 查询（攻击方/防守方各自查自己的通道）
         let cond_attacker = |stat: &str| conditional_stat_bonus(attacker_idx, stat);
         let cond_defender = |stat: &str| conditional_stat_bonus(defender_idx, stat);
-        let attacker_stats = attacker.effective_stats(&cond_attacker);
-        let defender_stats = defender.effective_stats(&cond_defender);
+        // DBT-ENGINE-052：游戏把能力等级 / 条件加成倍率作为**不取整**修饰符乘进伤害公式
+        // （语料 66:0）。伤害用「未乘倍率的整数面板 + 通道倍率」：攻方倍率 ÷ 守方倍率进
+        // `attack_defense_rank_modifier` 乘区（属于 display_power 的一部分）；`effective_stats`
+        // （取整）仍供速度 / 展示 / 条件判断使用。
+        let (attacker_stats, attacker_mult) = attacker.effective_damage_base(&cond_attacker);
+        let (defender_stats, defender_mult) = defender.effective_damage_base(&cond_defender);
 
         let category = match skill.category.as_str() {
             "physical" => SkillCategory::Physical,
             "magical" => SkillCategory::Magical,
             _ => return 0,
+        };
+        let rank_modifier = match category {
+            SkillCategory::Physical => attacker_mult.attack / defender_mult.defense,
+            SkillCategory::Magical => attacker_mult.magic_attack / defender_mult.magic_defense,
         };
         // 克制倍率：外部 override 优先，否则用注入的 type_resolver（ffi 接真实克制表）
         let type_modifier = match type_modifier_override {
@@ -355,7 +363,7 @@ impl BattleEngine {
             trait_power_delta,
             same_type,
             type_modifier,
-            1.0,
+            rank_modifier,
             incoming_damage_modifier.max(0.01),
             RoundingMode::Normal,
         );
@@ -384,6 +392,7 @@ impl BattleEngine {
                 trait_power_modifier_delta: trait_power_delta,
                 same_type_modifier: same_type,
                 type_modifier,
+                attack_defense_rank_modifier: rank_modifier,
                 incoming_damage_modifier: incoming_damage_modifier.max(0.01),
             };
             out.formula = crate::models::damage_derivation::DamageFormulaView {
@@ -1551,6 +1560,94 @@ mod tests {
         assert_eq!(state.sides.len(), 2);
         assert_eq!(state.sides[0].lives, 4);
         assert_eq!(state.sides[1].lives, 4);
+    }
+
+    /// DBT-ENGINE-052：引擎伤害入口 `calculate_skill_damage` 走**不取整**通道——
+    /// 80 攻 ×攻等级 −1（倍率 1/1.1 = 0.90909）/ 90 威力 / 80 防 / 60 级：
+    /// 不取整口径 73；若把 73 攻取整进面板会得 74。魔攻通道同样验证。
+    #[test]
+    fn test_calculate_skill_damage_stage_multiplier_unrounded() {
+        use crate::models::buff::{BuffEntry, BuffKey, BuffType};
+        let engine = BattleEngine::new(None, None, |_attack_type, _defender_types| 1.0);
+        let state = create_test_state();
+        let mut attacker = state.sides[0].pets[0].clone();
+        let mut defender = state.sides[1].pets[0].clone();
+        for pet in [&mut attacker, &mut defender] {
+            pet.spec.level = 60;
+            pet.spec.stats.hp = 100;
+            pet.spec.stats.attack = 80;
+            pet.spec.stats.magic_attack = 80;
+            pet.spec.stats.defense = 80;
+            pet.spec.stats.magic_defense = 80;
+            pet.spec.stats.speed = 100;
+        }
+        let mut skill = attacker.spec.skills[0].clone();
+        skill.power = 90;
+        skill.r#type = "fire".to_string(); // 攻击方为 normal ⇒ 本系 1.0
+        skill.category = "physical".to_string();
+        let physical_buff = BuffKey::Typed {
+            buff_type: BuffType::Attack,
+            halved: false,
+            source: None,
+            from_trait: false,
+        };
+        attacker.buffs.insert(physical_buff, BuffEntry::negative(-1));
+        let mut derivation = crate::models::damage_derivation::DamageDerivation::default();
+        let dmg = engine.calculate_skill_damage(
+            &attacker,
+            &defender,
+            &skill,
+            0,
+            1,
+            &|_, _| 0.0,
+            0.0,
+            0.0,
+            None,
+            1.0,
+            0,
+            1.0,
+            Some(&mut derivation),
+        );
+        assert_eq!(dmg, 73, "不取整 ⇒ 73（把 73 攻取整进面板 ⇒ 74）");
+        assert!(
+            (derivation.inputs.attack_defense_rank_modifier - 1.0 / 1.1).abs() < 1e-12,
+            "攻防倍率乘区必须携带未取整倍率：{}",
+            derivation.inputs.attack_defense_rank_modifier
+        );
+        assert_eq!(derivation.inputs.same_type_modifier, 1.0);
+
+        // 魔攻通道：80 魔攻 ×魔攻等级 −1 ⇒ 同样 73（复用守卫路径）。
+        attacker.buffs.clear();
+        let magical_buff = BuffKey::Typed {
+            buff_type: BuffType::MagicAttack,
+            halved: false,
+            source: None,
+            from_trait: false,
+        };
+        attacker.buffs.insert(magical_buff, BuffEntry::negative(-1));
+        skill.category = "magical".to_string();
+        let mut deriv_magical = crate::models::damage_derivation::DamageDerivation::default();
+        let dmg_magical = engine.calculate_skill_damage(
+            &attacker,
+            &defender,
+            &skill,
+            0,
+            1,
+            &|_, _| 0.0,
+            0.0,
+            0.0,
+            None,
+            1.0,
+            0,
+            1.0,
+            Some(&mut deriv_magical),
+        );
+        assert_eq!(dmg_magical, 73, "魔攻通道同样不取整");
+        assert!(
+            (deriv_magical.inputs.attack_defense_rank_modifier - 1.0 / 1.1).abs() < 1e-12,
+            "魔攻通道倍率同样折进攻防倍率乘区：{}",
+            deriv_magical.inputs.attack_defense_rank_modifier
+        );
     }
 
     /// 测试 execute_pre_action 基本流程。

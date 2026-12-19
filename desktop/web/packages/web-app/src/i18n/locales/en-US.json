@@ -5402,6 +5402,7 @@
   "battle_derivation_display_power": "Display power",
   "battle_derivation_same_type": "STAB",
   "battle_derivation_type_mult": "Type",
+  "battle_derivation_rank": "Atk/Def mult",
   "battle_derivation_panel": "Stats",
   "battle_derivation_panel_hidden": "Opponent stats (hidden)",
   "battle_derivation_attack": "Atk",

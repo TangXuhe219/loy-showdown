@@ -5128,6 +5128,68 @@ mod tests {
         assert!(overridden.damage_for_stacks(6) > ctx.damage_for_stacks(4));
     }
 
+    /// DBT-ENGINE-052：星陨引爆走**不取整**能力等级倍率（与主伤害同口径）——
+    /// 倍率之比 ≥1 与 <1 两个分支都验证：基数面板进公式，倍率经 rates 通道折入。
+    #[test]
+    fn starfall_damage_uses_unrounded_stage_ratio_in_both_directions() {
+        use crate::engine::starfall_preview::starfall_explosion_context;
+        use crate::models::buff::{BuffEntry, BuffKey, BuffType};
+        let engine = make_engine();
+
+        // 分支 ①（攻方倍率 > 1）：攻 56 ×+1 档（1.1）= 61.6（不取整），物防 100，4 层威力 88：
+        // floor(88 × 61.6 / 100 × 37/41) = 48；若先把 56×1.1 取整成 62 会得 49。
+        let mut up = make_starfall_state("physical");
+        up.sides[0].pets[0].spec.stats.attack = 56;
+        up.sides[0].pets[0].buffs.insert(
+            BuffKey::Typed {
+                buff_type: BuffType::Attack,
+                halved: false,
+                source: None,
+                from_trait: false,
+            },
+            BuffEntry::positive(1),
+        );
+        let up_ctx = starfall_explosion_context(&up, &engine, 0, 1, "physical", 0, None)
+            .expect("4 层星陨应产出上下文");
+        assert_eq!(up_ctx.damage_for_stacks(4), 48, "攻方倍率 >1：不取整 ⇒ 48（取整 62 攻 ⇒ 49）");
+
+        // 分支 ②（攻方倍率 < 1，走分母）：守方 54 防 ×+1 档（1.1）= 59.4（不取整），攻 200：
+        // floor(88 × 200 / 59.4 × 37/41) = 267；若先把 54×1.1 取整成 59 会得 269。
+        let mut down = make_starfall_state("physical");
+        down.sides[1].pets[0].spec.stats.defense = 54;
+        down.sides[1].pets[0].buffs.insert(
+            BuffKey::Typed {
+                buff_type: BuffType::Defense,
+                halved: false,
+                source: None,
+                from_trait: false,
+            },
+            BuffEntry::positive(1),
+        );
+        let down_ctx = starfall_explosion_context(&down, &engine, 0, 1, "physical", 0, None)
+            .expect("4 层星陨应产出上下文");
+        assert_eq!(
+            down_ctx.damage_for_stacks(4),
+            267,
+            "守方倍率 >1（攻方倍率 <1 走分母）：不取整 ⇒ 267（取整 59 防 ⇒ 269）"
+        );
+
+        // 魔攻分支同口径：魔攻 200 / 魔防 200 ×+1 档（1.1）⇒ floor(88 × 200/220 × 37/41) = 72。
+        let mut magical = make_starfall_state("magical");
+        magical.sides[1].pets[0].buffs.insert(
+            BuffKey::Typed {
+                buff_type: BuffType::MagicDefense,
+                halved: false,
+                source: None,
+                from_trait: false,
+            },
+            BuffEntry::positive(1),
+        );
+        let magical_ctx = starfall_explosion_context(&magical, &engine, 0, 1, "magical", 0, None)
+            .expect("4 层星陨应产出上下文");
+        assert_eq!(magical_ctx.damage_for_stacks(4), 72, "魔攻分支倍率 <1 走分母");
+    }
+
     /// ADR-457：所需层数含回合末结算；直伤/结算已击杀 ⇒ 0；直伤已杀 ⇒ 不引燃。
     #[test]
     fn starfall_kill_preview_required_layers_and_settlement() {

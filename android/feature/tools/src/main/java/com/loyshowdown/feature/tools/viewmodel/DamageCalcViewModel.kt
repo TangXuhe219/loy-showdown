@@ -1738,14 +1738,16 @@ class DamageCalcViewModel @Inject constructor(
      * ADR-383（2026-11-22）：[battleLevel] 非空 ⇒ **按战斗内等级全量重算六维**——
      * 个体值本身固定，但个体贡献在 `(等级+50)/(等级+25)` 项里随等级放大，
      * 只改伤害等级系数会低估高等级伤害（用户追问「等级提升后个体值也提升」）。
-     * [battleAttackMultiplier] = 引擎守护乘区（阿布首领化），最后乘在物攻上。
+     *
+     * DBT-ENGINE-052（2026-12-19）：守护物攻乘区（physicalAttack 条件通道）**不再 round 进
+     * 攻击面板**（游戏对能力/条件倍率不取整，语料 66:0）；伤害路径折进
+     * `attackDefenseRankModifier`（rankModifier 调用点 / computeStarfall），面板留裸值。
      */
     private fun statsForSlot(
         pet: PetForm,
         slot: FighterSlot,
         side: Int,
         battleLevel: Int? = null,
-        battleAttackMultiplier: Double = 1.0,
     ): FfiPetStats {
         val state = _uiState.value
         val professional = state.calcMode == DamageCalcMode.PROFESSIONAL
@@ -1772,20 +1774,9 @@ class DamageCalcViewModel @Inject constructor(
         } else {
             calculatePetStats(pet.toBaseStats(), toFfiIvs(slot.ivs), slot.nature)
         }
-        // 守护物攻乘区是独立乘区（与引擎 effective_stats 同序：先等级重算，再乘加成）。
-        return if (battleLevel != null && battleAttackMultiplier != 1.0) {
-            val boosted = Math.round(stats.attack * battleAttackMultiplier).toInt()
-            FfiPetStats(
-                hp = stats.hp,
-                attack = boosted,
-                magicAttack = stats.magicAttack,
-                defense = stats.defense,
-                magicDefense = stats.magicDefense,
-                speed = stats.speed,
-            )
-        } else {
-            stats
-        }
+        // 守护物攻乘区（DBT-ENGINE-052）：不再此处 round 乘进攻击面板——面板留裸值，
+        // 由伤害入口折进 rank 乘区（见 rankModifier 调用与 computeStarfall）。
+        return stats
     }
 
     /**
@@ -1856,12 +1847,24 @@ class DamageCalcViewModel @Inject constructor(
                         mySlot,
                         side = 0,
                         battleLevel = battleLevel,
-                        battleAttackMultiplier = battleMultiplier,
                     )
                     val enemyStats = statsForSlot(enemyPet, enemySlot, side = 1)
 
                     // 六维实际数值预览（对齐 Flutter _buildStatsPreview；速度 = 引擎速度 + 状态速度增减）
-                    val myStatsPreview = buildStatsPreview(myStats, state.myStatus.speedChange)
+                    // 展示口径：物攻含守护乘区（取整）；伤害口径不取整（DBT-ENGINE-052）。
+                    val myStatsForPreview = if (battleMultiplier != 1.0) {
+                        FfiPetStats(
+                            hp = myStats.hp,
+                            attack = Math.round(myStats.attack * battleMultiplier).toInt(),
+                            magicAttack = myStats.magicAttack,
+                            defense = myStats.defense,
+                            magicDefense = myStats.magicDefense,
+                            speed = myStats.speed,
+                        )
+                    } else {
+                        myStats
+                    }
+                    val myStatsPreview = buildStatsPreview(myStatsForPreview, state.myStatus.speedChange)
                     val enemyStatsPreview = buildStatsPreview(enemyStats, state.enemyStatus.speedChange)
 
                     // 星陨印记引爆（与攻击技能无关：0 层 → null 不触发；对齐 Web starfallFor）
@@ -1935,7 +1938,10 @@ class DamageCalcViewModel @Inject constructor(
                                         } else {
                                             state.enemyStatus.magicalDefenseChangePercent
                                         },
-                                    ),
+                                    ) *
+                                        // DBT-ENGINE-052：守护物攻乘区（physicalAttack 条件通道，
+                                        // 仅攻方、仅物攻）折进 rank 乘区（面板留裸值）。
+                                        (if (skill.category == "physical") battleMultiplier else 1.0),
                                     bloodline = mySlot.bloodline,
                                     status = state.myStatus,
                                     defenderStatus = state.enemyStatus,
@@ -2047,22 +2053,27 @@ class DamageCalcViewModel @Inject constructor(
             attackerSlot,
             attackerSide,
             battleLevel = if (attackerSide == 0) battleLevel else null,
-            battleAttackMultiplier = if (attackerSide == 0) battleAttackMultiplier else 1.0,
         )
         val defenderStats = statsForSlot(
             defender,
             defenderSlot,
             defenderSide,
             battleLevel = if (defenderSide == 0) battleLevel else null,
-            battleAttackMultiplier = if (defenderSide == 0) battleAttackMultiplier else 1.0,
         )
 
         // 触发类型（CORR-BATTLE-073）：显式选择优先；auto = 较高攻击项估算
         // （引擎按真实触发技能类别结算，静态计算器没有触发技能上下文）。
+        // 比较用有效物攻（含守护乘区——面板裸值，DBT-ENGINE-052）；统一 Double 比较。
+        val effAttackForTrigger =
+            if (attackerSide == 0) {
+                attackerStats.attack.toDouble() * battleAttackMultiplier
+            } else {
+                attackerStats.attack.toDouble()
+            }
         val isPhysical = when (attackerStatus.starfallTrigger) {
             "physical" -> true
             "magical" -> false
-            else -> attackerStats.attack >= attackerStats.magicAttack
+            else -> effAttackForTrigger >= attackerStats.magicAttack.toDouble()
         }
         val triggerCategory = if (isPhysical) FfiSkillCategory.PHYSICAL else FfiSkillCategory.MAGICAL
         val attackerChange = (if (isPhysical) {
@@ -2076,14 +2087,26 @@ class DamageCalcViewModel @Inject constructor(
             defenderStatus.magicalDefenseChangePercent
         }) / 100.0
 
+        // DBT-ENGINE-052：守护物攻乘区（physical 触发、攻方为我方）折进星陨分子：
+        // attack_correction = 1 + attackIncreaseRate + defenseDecreaseRate 要等于
+        // 原分子 (1 + attackInc + defenseDec) × 乘区，故重算 attackIncreaseRate；乘区 ≤1 不改。
+        val guardMult = if (isPhysical && attackerSide == 0) battleAttackMultiplier else 1.0
+        val attackIncreaseRaw = maxOf(attackerChange, 0.0)
+        val defenseDecreaseRaw = maxOf(-defenderChange, 0.0)
+        val attackIncreaseRate = if (guardMult > 1.0) {
+            (1.0 + attackIncreaseRaw + defenseDecreaseRaw) * guardMult - 1.0 - defenseDecreaseRaw
+        } else {
+            attackIncreaseRaw
+        }
+
         val result = calculateStarfallMarkExplosion(
             attacker = attackerStats,
             defender = defenderStats,
             triggerCategory = triggerCategory,
             stacks = stacks,
             attackerLevel = attackerLevel,
-            attackIncreaseRate = maxOf(attackerChange, 0.0),
-            defenseDecreaseRate = maxOf(-defenderChange, 0.0),
+            attackIncreaseRate = attackIncreaseRate,
+            defenseDecreaseRate = defenseDecreaseRaw,
             defenseIncreaseRate = maxOf(defenderChange, 0.0),
             attackDecreaseRate = maxOf(-attackerChange, 0.0),
             typeModifier = phantomTypeModifier(defender),

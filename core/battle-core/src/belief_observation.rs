@@ -278,8 +278,14 @@ fn observe_damage_candidates_impl(
     let cond = |sidx: usize, stat: &str| -> f64 {
         hooks.get_conditional_stat_bonus(state, sidx, stat)
     };
-    let att_stats = attacker.effective_stats(&|s: &str| cond(attacker_side_idx, s));
-    let def_stats = defender.effective_stats(&|s: &str| cond(defender_side_idx, s));
+    // DBT-ENGINE-052：伤害口径不取整（与 `BattleEngine::calculate_skill_damage` 同口径）——
+    // 基数面板进公式；**我方**（已知侧）的通道倍率不取整、折进下方 `rank_modifier`
+    // （方向 attacker：我方为守方 → 除以我方物防/魔防倍率；方向 defender：我方为攻方 →
+    // 乘以我方物攻/魔攻倍率）。敌方侧的通道倍率不进这里（敌方状态不含我方那种 buff）。
+    let (att_stats, att_dmg_mult) =
+        attacker.effective_damage_base(&|s: &str| cond(attacker_side_idx, s));
+    let (def_stats, def_dmg_mult) =
+        defender.effective_damage_base(&|s: &str| cond(defender_side_idx, s));
     let same_type = if attacker.spec.types.iter().any(|t| t == &skill.r#type) {
         1.25
     } else {
@@ -361,6 +367,20 @@ fn observe_damage_candidates_impl(
                 rate.max(0.0) + cond_rate,
             )
         }
+    };
+    // DBT-ENGINE-052：我方（已知侧）通道倍率折进 rank_modifier（不取整；见上方 att/def base 注释）。
+    let rank_modifier = if direction == "attacker" {
+        let our_def_mult = match category {
+            SkillCategory::Physical => def_dmg_mult.defense,
+            SkillCategory::Magical => def_dmg_mult.magic_defense,
+        };
+        rank_modifier / our_def_mult
+    } else {
+        let our_att_mult = match category {
+            SkillCategory::Physical => att_dmg_mult.attack,
+            SkillCategory::Magical => att_dmg_mult.magic_attack,
+        };
+        rank_modifier * our_att_mult
     };
     // 2026-10-20（F-138① 根因）：**威力装配必须与引擎同源**。旧实现只取
     // `skill.power + power_flat_delta + skill_power_delta`，漏了 `skill_phase_resolver`
@@ -1366,5 +1386,125 @@ mod tests {
         .expect("不应拒收");
         assert!(out.diag.contains("防御技·风墙"));
         assert_eq!(format!("{:?}", state), format!("{:?}", snapshot), "会话状态不得被重放改动");
+    }
+
+    /// 把反解候选 `(iv, 性格方向)` 还原为该维面板值（与反解器正向枚举同式）。
+    fn candidate_stat(
+        base: &crate::models::battle_pet_spec::PetStatsSpec,
+        stat: StatType,
+        c: &damage_core::stat_reverse::StatCandidate,
+    ) -> i32 {
+        let base = damage_core::PetBaseStats::new(
+            base.hp,
+            base.attack,
+            base.magic_attack,
+            base.defense,
+            base.magic_defense,
+            base.speed,
+        );
+        let iv = |s: StatType| if s == stat { c.iv } else { 0 };
+        let ivs = damage_core::IndividualValues::new(
+            iv(StatType::Hp),
+            iv(StatType::Attack),
+            iv(StatType::MagicAttack),
+            iv(StatType::Defense),
+            iv(StatType::MagicDefense),
+            iv(StatType::Speed),
+        );
+        let nature = match c.direction {
+            damage_core::stat_reverse::NatureDirection::Up => {
+                damage_core::NatureModifier::new(Some(stat), None)
+            }
+            damage_core::stat_reverse::NatureDirection::Neutral => {
+                damage_core::NatureModifier::neutral()
+            }
+            damage_core::stat_reverse::NatureDirection::Down => {
+                damage_core::NatureModifier::new(None, Some(stat))
+            }
+        };
+        let cultivation = damage_core::Cultivation {
+            level: 60,
+            ..damage_core::Cultivation::pvp()
+        };
+        let stats = damage_core::calculate_pet_stats_at(
+            &base,
+            &ivs,
+            &nature,
+            cultivation,
+            damage_core::RoundingMode::Normal,
+        );
+        match stat {
+            StatType::Attack => stats.attack,
+            StatType::Defense => stats.defense,
+            _ => 0,
+        }
+    }
+
+    /// DBT-ENGINE-052：信念观测把**我方**（已知侧）通道倍率以不取整口径折进
+    /// `rank_modifier`（与引擎 `calculate_skill_damage` 同口径）。两个方向各取一组
+    /// 「取整成整数面板会差 1 点伤害」的夹具，断言真值候选仍在解集中。
+    #[test]
+    fn our_side_stage_multiplier_folds_unrounded_into_rank_modifier() {
+        use crate::models::buff::{BuffEntry, BuffKey, BuffType};
+
+        // ① direction = attacker（敌攻我，约束敌攻击）：我方防 81 ×+1 档 = 89.1
+        // （不取整；取整 89）。敌 attack 基 120 可达 215（iv 42 中性）。60 级 40 威力本系 1.25：
+        // 不取整 ⇒ 108；取整 89 防 ⇒ 109（候选集不含 215）。
+        let mut state = state_with_enemy_skills(vec![skill("闪燃", 40, "fire")]);
+        state.sides[0].pets[0].spec.stats.defense = 81;
+        state.sides[0].pets[0].buffs.insert(
+            BuffKey::Typed {
+                buff_type: BuffType::Defense,
+                halved: false,
+                source: None,
+                from_trait: false,
+            },
+            BuffEntry::positive(1),
+        );
+        state.sides[1].pets[0].spec.stats.attack = 215;
+        let ev = serde_json::json!({
+            "direction": "attacker", "skill_name": "闪燃", "observed_damage": 108
+        });
+        let out = observe_damage_candidates(&state, &engine(), 1, 0, &ev, 60)
+            .expect("不应拒收");
+        assert_eq!(out.not_comparable, None, "{}", out.diag);
+        let has_215 = out.candidates.iter().any(|c| {
+            candidate_stat(&state.sides[1].pets[0].spec.base_stats, StatType::Attack, c) == 215
+        });
+        assert!(
+            has_215,
+            "不取整 89.1 防应让 215 攻留在候选集（取整 89 口径会得 109）：{}",
+            out.diag
+        );
+
+        // ② direction = defender（我攻敌，约束敌防御）：我方攻 104 ×+1 档 = 114.4
+        // （不取整；取整 114）。敌 defense 基 100 可达 179（iv 42 降）。40 威力 非本系：
+        // 不取整 ⇒ 23；取整 114 攻 ⇒ 22（候选集不含 179）。
+        let mut state = state_with_enemy_skills(vec![skill("闪燃", 40, "fire")]);
+        state.sides[0].pets[0].spec.skills = vec![skill("闪燃", 40, "fire")];
+        state.sides[0].pets[0].spec.stats.attack = 104;
+        state.sides[0].pets[0].buffs.insert(
+            BuffKey::Typed {
+                buff_type: BuffType::Attack,
+                halved: false,
+                source: None,
+                from_trait: false,
+            },
+            BuffEntry::positive(1),
+        );
+        let ev = serde_json::json!({
+            "direction": "defender", "skill_name": "闪燃", "observed_damage": 23
+        });
+        let out = observe_damage_candidates(&state, &engine(), 1, 0, &ev, 60)
+            .expect("不应拒收");
+        assert_eq!(out.not_comparable, None, "{}", out.diag);
+        let has_179 = out.candidates.iter().any(|c| {
+            candidate_stat(&state.sides[1].pets[0].spec.base_stats, StatType::Defense, c) == 179
+        });
+        assert!(
+            has_179,
+            "不取整 114.4 攻应让 179 防留在候选集（取整 114 口径会得 22）：{}",
+            out.diag
+        );
     }
 }

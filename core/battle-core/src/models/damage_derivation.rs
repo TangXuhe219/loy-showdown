@@ -27,7 +27,7 @@
 use serde::{Deserialize, Serialize};
 
 /// 公式输入（引擎侧口径，均为本次结算**实际使用**的值）。
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DamageInputsView {
     /// 战斗内等级（含运行时等级覆写，ADR-202 B3）。
@@ -59,8 +59,38 @@ pub struct DamageInputsView {
     pub same_type_modifier: f64,
     /// 克制倍率（含 override）。
     pub type_modifier: f64,
+    /// 攻防倍率修正（`BattleContext.attack_defense_rank_modifier`）：攻方通道倍率 ÷ 守方通道倍率
+    /// （能力等级 / 条件加成；DBT-ENGINE-052 起为**不取整**倍率之比，`display_power` 已含该因子）。
+    /// 旧数据 / 缺省 = 1.0（不加成）。
+    #[serde(default = "default_rank_modifier")]
+    pub attack_defense_rank_modifier: f64,
     /// 承伤修正（减伤）倍率。
     pub incoming_damage_modifier: f64,
+}
+
+/// `attack_defense_rank_modifier` 的 serde 缺省值（旧载荷无该字段 ⇒ 1.0 不加成）。
+fn default_rank_modifier() -> f64 {
+    1.0
+}
+
+/// 缺省语义与 serde 缺省保持一致：乘区字段（本系 / 克制 / 攻防倍率 / 承伤）缺省为 1.0
+/// （不加成）。`derive(Default)` 会给 0.0——`attack_defense_rank_modifier = 0.0` 会把
+/// 整段伤害乘成 0，与 `serde(default)` 的 1.0 相反（DBT-ENGINE-052 复核返修）。
+impl Default for DamageInputsView {
+    fn default() -> Self {
+        Self {
+            battle_level: 0,
+            base_power: 0,
+            fixed_power_delta: 0,
+            power_percent_delta: 0.0,
+            trait_power_percent_delta: 0.0,
+            trait_power_modifier_delta: 0.0,
+            same_type_modifier: 1.0,
+            type_modifier: 1.0,
+            attack_defense_rank_modifier: default_rank_modifier(),
+            incoming_damage_modifier: 1.0,
+        }
+    }
 }
 
 /// 公式分步（`damage_core::DamageBreakdown` 的镜像 + 最终伤害）。
@@ -149,5 +179,35 @@ mod tests {
         assert!(json.contains("\"typeModifier\":2.0"), "{json}");
         assert!(json.contains("\"flatDelta\":-30"), "负值必须保留符号: {json}");
         assert!(json.contains("\"source\":\"200096\""), "{json}");
+    }
+
+    /// DBT-ENGINE-052 复核返修：`Default` 与 serde 缺省同义——乘区类字段为 1.0（不加成），
+    /// 不是 `derive(Default)` 的 0.0（0.0 攻防倍率会把伤害乘成 0，与 serde default 的 1.0 相反）。
+    #[test]
+    fn default_uses_neutral_multipliers() {
+        let d = DamageInputsView::default();
+        assert_eq!(d.same_type_modifier, 1.0);
+        assert_eq!(d.type_modifier, 1.0);
+        assert_eq!(d.attack_defense_rank_modifier, 1.0);
+        assert_eq!(d.incoming_damage_modifier, 1.0);
+        assert_eq!(d.power_percent_delta, 0.0);
+        // 旧载荷（无 attackDefenseRankModifier 字段）反序列化也必须是 1.0（serde default 同口径）。
+        let legacy: DamageDerivation = serde_json::from_str(
+            r#"{"inputs":{"battleLevel":60,"basePower":90,"fixedPowerDelta":0,"powerPercentDelta":0.0,"traitPowerPercentDelta":0.0,"traitPowerModifierDelta":0.0,"sameTypeModifier":1.0,"typeModifier":1.0,"incomingDamageModifier":1.0},"formula":{"basePowerZone":90,"effectivePower":90,"displayPower":90.0,"attackValue":80,"defenseValue":80,"levelCoefficient":0.9,"rawDamage":72.0,"damage":72},"channels":[]}"#,
+        )
+        .expect("旧载荷应可反序列化");
+        assert_eq!(legacy.inputs.attack_defense_rank_modifier, 1.0);
+        assert_eq!(legacy.inputs, DamageInputsView {
+            battle_level: 60,
+            base_power: 90,
+            fixed_power_delta: 0,
+            power_percent_delta: 0.0,
+            trait_power_percent_delta: 0.0,
+            trait_power_modifier_delta: 0.0,
+            same_type_modifier: 1.0,
+            type_modifier: 1.0,
+            attack_defense_rank_modifier: 1.0,
+            incoming_damage_modifier: 1.0,
+        });
     }
 }

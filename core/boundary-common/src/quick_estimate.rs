@@ -180,18 +180,21 @@ pub fn estimate(input: &QuickEstimateInput) -> QuickEstimateOutput {
     // 负档走倒数倍率，引擎 effective_stats 同口径，见 stat_stage_mult）。
     // ★ 必须写进**对应通道**：魔法技读 `magic_attack`/`magic_defense`，写错通道会静默丢层数
     //   （2026-11-28 自查 bug，测试 `magical_stages_change_damage_both_directions` 锁住）。
+    // DBT-ENGINE-052（2026-12-19）：游戏把能力等级倍率当作**不取整**修饰符乘进伤害公式
+    // （语料 66:0）——不再把 ×倍率 后的属性 round 成整数面板，而是基数面板原样进公式、
+    // 倍率之比走 `attack_defense_rank_modifier` 乘区（与引擎 `effective_damage_base` 同口径）。
     let a_st = input.attacker_stages.clone().unwrap_or_default();
     let d_st = input.defender_stages.clone().unwrap_or_default();
     let physical = matches!(category, SkillCategory::Physical);
-    let attack_final = if physical { atk as f64 * stage_mult(a_st.attack) } else { atk as f64 };
-    let magic_attack_final = if physical { mag as f64 } else { mag as f64 * stage_mult(a_st.magic_attack) };
-    let defense_final = if physical { def as f64 * defense_stage_mult(d_st.defense) } else { def as f64 };
-    let magic_defense_final =
-        if physical { mdef as f64 } else { mdef as f64 * defense_stage_mult(d_st.magic_defense) };
+    let rank_modifier = if physical {
+        stage_mult(a_st.attack) / defense_stage_mult(d_st.defense)
+    } else {
+        stage_mult(a_st.magic_attack) / defense_stage_mult(d_st.magic_defense)
+    };
     let attacker = PetStats::new(
         input.attacker.hp,
-        attack_final.round().max(1.0) as i32,
-        magic_attack_final.round().max(1.0) as i32,
+        atk,
+        mag,
         input.attacker.defense,
         input.attacker.magic_defense,
         input.attacker.speed,
@@ -200,8 +203,8 @@ pub fn estimate(input: &QuickEstimateInput) -> QuickEstimateOutput {
         input.defender.hp,
         input.defender.attack,
         input.defender.magic_attack,
-        defense_final.round().max(1.0) as i32,
-        magic_defense_final.round().max(1.0) as i32,
+        def,
+        mdef,
         input.defender.speed,
     );
 
@@ -247,7 +250,7 @@ pub fn estimate(input: &QuickEstimateInput) -> QuickEstimateOutput {
         0.0,
         same_type_modifier,
         type_modifier,
-        1.0,
+        rank_modifier,
         input.final_modifier.unwrap_or(1.0),
         RoundingMode::Normal,
     );
@@ -435,6 +438,21 @@ mod tests {
         let mut deep_panel = base_input();
         deep_panel.attacker.attack = (base_atk / 2.8).round() as i32;
         assert_eq!(d_deep, estimate(&deep_panel).damage.unwrap(), "−18 档 = 面板 ×1/2.8，不塌成 1 点");
+    }
+
+    /// DBT-ENGINE-052：能力等级倍率**不取整**直接进伤害公式（游戏口径）。
+    /// 攻 80 × −1 档 = 72.727…（不是取整 73），90 威力 / 80 防 / 60 级 ⇒
+    /// floor(73.836) = 73；若先取整成 73 攻 ⇒ floor(74.113) = 74。
+    #[test]
+    fn stage_multiplier_is_not_rounded_before_damage() {
+        let mut input = base_input();
+        input.attacker = combatant(400, 80, 200);
+        input.defender = combatant(350, 80, 80);
+        input.skill.element = None;
+        input.skill.power = 90;
+        input.attacker_stages = Some(QuickStages { attack: -1, ..Default::default() });
+        let d = estimate(&input).damage.unwrap();
+        assert_eq!(d, 73, "攻击 −1 档应按 72.727 不取整算（取整口径会给 74）");
     }
 
     /// helper 单元口径：攻/防通道同口径——正档线性、负档倒数，层数无 ±10 截断（引擎同口径）。
