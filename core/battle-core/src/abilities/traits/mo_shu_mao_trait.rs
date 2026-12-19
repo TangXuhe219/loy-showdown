@@ -54,7 +54,7 @@ mod tests {
         }
     }
 
-    /// 双方、任意技能都应获得 sameType 范围（换碟只给自己的 4 个指定技能）。
+    /// 双方、任意技能都应获得 sameType 范围（换碟只给自己的 5 个指定技能：音波弹/音爆/金属噪音/午夜噪音/广播）。
     #[test]
     fn grants_same_type_scope_for_both_sides_any_skill() {
         let state = BattleState::default();
