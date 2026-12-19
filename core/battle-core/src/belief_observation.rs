@@ -300,12 +300,15 @@ fn observe_damage_candidates_impl(
     // 浮动，唯一会让观测伤害落到「模型可达区间」外的就是攻/防等级与威力修正。未知侧
     // （敌方）属性由本函数按种族值+个体枚举，引擎 `effective_stats` 只含**我方** buff
     // （我方等级不在此叠加，防双计）。层数来源 = 协议 et=2 真值（调用方随观测送入）。
+    // 层数上限 ±99（2026-12-19）：与协议注入侧 `protocol_effects::apply_effects_to_pet` 的层数
+    // 钳制一致（CORR-BATTLE-031：层数可合法到两位数；双视角语料最大 92）。旧 `clamp(-10, 10)`
+    // 会把敌方 12~25 层截成 10 层——模型按 ×2.0 预测、实际 ×3.0+，高叠层敌人的观测必判矛盾。
     let stage_of = |key: &str| -> i32 {
         v.get("enemy_stages")
             .and_then(|s| s.get(key))
             .and_then(|x| x.as_i64())
             .unwrap_or(0)
-            .clamp(-10, 10) as i32
+            .clamp(-99, 99) as i32
     };
     let enemy_stage = match (direction, category) {
         ("attacker", SkillCategory::Physical) => stage_of("attack"),
@@ -960,6 +963,23 @@ mod tests {
             "{}",
             out.diag
         );
+    }
+
+    /// DBT-ENGINE-050：敌方能力等级不再被 `clamp(-10, 10)` 截断——层数可合法到两位数
+    /// （双视角语料攻方 +10~+40 / −10~−18 层都出现过）。+12 层的模型上沿必须高于 +10 层。
+    #[test]
+    fn enemy_stage_above_ten_is_not_clamped() {
+        let state = state_with_enemy_skills(vec![skill("闪燃", 40, "fire")]);
+        let range_at = |stage: i64| {
+            let mut ev = attacker_event("闪燃", None);
+            ev["enemy_stages"] = serde_json::json!({ "attack": stage });
+            model_range(&state, &ev).0
+        };
+        let r0 = range_at(0);
+        let r10 = range_at(10);
+        let r12 = range_at(12);
+        assert!(r10.1 > r0.1, "+10 层应抬高模型上沿：{r0:?} → {r10:?}");
+        assert!(r12.1 > r10.1, "+12 层不得被截成 +10 层：{r10:?} vs {r12:?}");
     }
 
     /// 用一个必然低于模型下沿的观测值（1 点）逼出「模型可达区间」，从自解释文案里取回。
