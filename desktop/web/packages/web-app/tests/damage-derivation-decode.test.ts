@@ -71,6 +71,17 @@ test('无推演字段 ⇒ null（UI 不显示入口，不造零值）', () => {
   assert.equal(derivationOf(undefined), null);
 });
 
+test('攻防倍率修正解码（DBT-ENGINE-052 不取整倍率；旧载荷缺省 1）', () => {
+  const withRank = derivationOf({
+    derivation: { inputs: { ...valid.inputs, attackDefenseRankModifier: 1.35 }, formula: valid.formula },
+  });
+  assert.ok(withRank);
+  assert.equal(withRank.inputs.attackDefenseRankModifier, 1.35);
+  const legacy = derivationOf({ derivation: { inputs: valid.inputs, formula: valid.formula } });
+  assert.ok(legacy);
+  assert.equal(legacy.inputs.attackDefenseRankModifier, 1);
+});
+
 test('形状残缺 ⇒ null（不半渲染）', () => {
   assert.equal(derivationOf({ derivation: { channels: [] } }), null);
   assert.equal(derivationOf({ derivation: { inputs: valid.inputs } }), null);

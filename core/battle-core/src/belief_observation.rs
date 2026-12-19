@@ -278,8 +278,14 @@ fn observe_damage_candidates_impl(
     let cond = |sidx: usize, stat: &str| -> f64 {
         hooks.get_conditional_stat_bonus(state, sidx, stat)
     };
-    let att_stats = attacker.effective_stats(&|s: &str| cond(attacker_side_idx, s));
-    let def_stats = defender.effective_stats(&|s: &str| cond(defender_side_idx, s));
+    // DBT-ENGINE-052：伤害口径不取整（与 `BattleEngine::calculate_skill_damage` 同口径）——
+    // 基数面板进公式；**我方**（已知侧）的通道倍率不取整、折进下方 `rank_modifier`
+    // （方向 attacker：我方为守方 → 除以我方物防/魔防倍率；方向 defender：我方为攻方 →
+    // 乘以我方物攻/魔攻倍率）。敌方侧的通道倍率不进这里（敌方状态不含我方那种 buff）。
+    let (att_stats, att_dmg_mult) =
+        attacker.effective_damage_base(&|s: &str| cond(attacker_side_idx, s));
+    let (def_stats, def_dmg_mult) =
+        defender.effective_damage_base(&|s: &str| cond(defender_side_idx, s));
     let same_type = if attacker.spec.types.iter().any(|t| t == &skill.r#type) {
         1.25
     } else {
@@ -361,6 +367,20 @@ fn observe_damage_candidates_impl(
                 rate.max(0.0) + cond_rate,
             )
         }
+    };
+    // DBT-ENGINE-052：我方（已知侧）通道倍率折进 rank_modifier（不取整；见上方 att/def base 注释）。
+    let rank_modifier = if direction == "attacker" {
+        let our_def_mult = match category {
+            SkillCategory::Physical => def_dmg_mult.defense,
+            SkillCategory::Magical => def_dmg_mult.magic_defense,
+        };
+        rank_modifier / our_def_mult
+    } else {
+        let our_att_mult = match category {
+            SkillCategory::Physical => att_dmg_mult.attack,
+            SkillCategory::Magical => att_dmg_mult.magic_attack,
+        };
+        rank_modifier * our_att_mult
     };
     // 2026-10-20（F-138① 根因）：**威力装配必须与引擎同源**。旧实现只取
     // `skill.power + power_flat_delta + skill_power_delta`，漏了 `skill_phase_resolver`

@@ -327,13 +327,21 @@ impl BattleEngine {
         // 实时属性聚合：条件被动加成按 side 查询（攻击方/防守方各自查自己的通道）
         let cond_attacker = |stat: &str| conditional_stat_bonus(attacker_idx, stat);
         let cond_defender = |stat: &str| conditional_stat_bonus(defender_idx, stat);
-        let attacker_stats = attacker.effective_stats(&cond_attacker);
-        let defender_stats = defender.effective_stats(&cond_defender);
+        // DBT-ENGINE-052：游戏把能力等级 / 条件加成倍率作为**不取整**修饰符乘进伤害公式
+        // （语料 66:0）。伤害用「未乘倍率的整数面板 + 通道倍率」：攻方倍率 ÷ 守方倍率进
+        // `attack_defense_rank_modifier` 乘区（属于 display_power 的一部分）；`effective_stats`
+        // （取整）仍供速度 / 展示 / 条件判断使用。
+        let (attacker_stats, attacker_mult) = attacker.effective_damage_base(&cond_attacker);
+        let (defender_stats, defender_mult) = defender.effective_damage_base(&cond_defender);
 
         let category = match skill.category.as_str() {
             "physical" => SkillCategory::Physical,
             "magical" => SkillCategory::Magical,
             _ => return 0,
+        };
+        let rank_modifier = match category {
+            SkillCategory::Physical => attacker_mult.attack / defender_mult.defense,
+            SkillCategory::Magical => attacker_mult.magic_attack / defender_mult.magic_defense,
         };
         // 克制倍率：外部 override 优先，否则用注入的 type_resolver（ffi 接真实克制表）
         let type_modifier = match type_modifier_override {
@@ -355,7 +363,7 @@ impl BattleEngine {
             trait_power_delta,
             same_type,
             type_modifier,
-            1.0,
+            rank_modifier,
             incoming_damage_modifier.max(0.01),
             RoundingMode::Normal,
         );
@@ -384,6 +392,7 @@ impl BattleEngine {
                 trait_power_modifier_delta: trait_power_delta,
                 same_type_modifier: same_type,
                 type_modifier,
+                attack_defense_rank_modifier: rank_modifier,
                 incoming_damage_modifier: incoming_damage_modifier.max(0.01),
             };
             out.formula = crate::models::damage_derivation::DamageFormulaView {

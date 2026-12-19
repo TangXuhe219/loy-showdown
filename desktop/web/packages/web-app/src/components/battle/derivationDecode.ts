@@ -27,6 +27,9 @@ export interface DamageDerivationView {
     traitPowerModifierDelta: number;
     sameTypeModifier: number;
     typeModifier: number;
+    /** 攻防倍率修正（`BattleContext.attack_defense_rank_modifier`：攻方通道倍率 ÷ 守方通道倍率；
+     *  DBT-ENGINE-052 起为不取整倍率之比，已含在 displayPower 里）。旧载荷缺省 = 1。 */
+    attackDefenseRankModifier: number;
     incomingDamageModifier: number;
   };
   formula: {
@@ -75,6 +78,7 @@ export function derivationOf(payload: unknown): DamageDerivationView | null {
       traitPowerModifierDelta: num(d.inputs, 'traitPowerModifierDelta', 0),
       sameTypeModifier: num(d.inputs, 'sameTypeModifier', 1),
       typeModifier: num(d.inputs, 'typeModifier', 1),
+      attackDefenseRankModifier: num(d.inputs, 'attackDefenseRankModifier', 1),
       incomingDamageModifier: num(d.inputs, 'incomingDamageModifier', 1),
     },
     formula: {

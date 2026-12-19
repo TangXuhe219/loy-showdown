@@ -27,6 +27,9 @@ use damage_core::{calculate_starfall_mark_explosion, PetStats, SkillCategory};
 pub struct StarfallExplosionContext {
     attacker_stats: PetStats,
     defender_stats: PetStats,
+    /// 攻 / 守通道倍率（DBT-ENGINE-052 不取整口径；`damage_for_stacks` 折成 rates）。
+    attacker_mult: crate::models::pet_battle_state::EffectiveDamageMultipliers,
+    defender_mult: crate::models::pet_battle_state::EffectiveDamageMultipliers,
     attacker_level: i32,
     category: SkillCategory,
     type_modifier: f64,
@@ -65,15 +68,31 @@ impl StarfallExplosionContext {
         if stacks <= 0 {
             return 0;
         }
+        // DBT-ENGINE-052：能力等级倍率**不取整**——用基数面板 + 倍率之比经 rates 通道进入
+        // `calculate_starfall_mark_explosion`（`attack_correction / defense_correction`）：
+        // 基数攻 / 基数防 × (攻倍率 / 防倍率)，与主伤害同口径。该 API 的 rates 断言非负，
+        // 所以比值 ≥1 放分子（attack_increase_rate）、<1 放分母（defense_increase_rate）。
+        let (att_m, def_m) = match self.category {
+            SkillCategory::Physical => (self.attacker_mult.attack, self.defender_mult.defense),
+            SkillCategory::Magical => {
+                (self.attacker_mult.magic_attack, self.defender_mult.magic_defense)
+            }
+        };
+        let ratio = att_m / def_m;
+        let (attack_increase_rate, defense_increase_rate) = if ratio >= 1.0 {
+            (ratio - 1.0, 0.0)
+        } else {
+            (0.0, 1.0 / ratio - 1.0)
+        };
         calculate_starfall_mark_explosion(
             &self.attacker_stats,
             &self.defender_stats,
             self.category,
             stacks,
             self.attacker_level,
-            0.0, // attack_increase_rate（有效攻防已在 effective_stats 里）
+            attack_increase_rate,
             0.0, // defense_decrease_rate
-            0.0, // defense_increase_rate
+            defense_increase_rate,
             0.0, // attack_decrease_rate
             self.type_modifier,
             self.damage_reduce,
@@ -114,12 +133,13 @@ pub fn starfall_explosion_context(
         |stat: &str| engine.ability_hooks.get_conditional_stat_bonus(state, attacker_idx, stat);
     let cond_defender =
         |stat: &str| engine.ability_hooks.get_conditional_stat_bonus(state, defender_idx, stat);
-    let attacker_stats = state.sides[attacker_idx]
+    // DBT-ENGINE-052：基数面板 + 通道倍率（不取整；倍率在 damage_for_stacks 里折成 rates）。
+    let (attacker_stats, attacker_mult) = state.sides[attacker_idx]
         .current_pet()
-        .effective_stats(&cond_attacker);
-    let defender_stats = state.sides[defender_idx]
+        .effective_damage_base(&cond_attacker);
+    let (defender_stats, defender_mult) = state.sides[defender_idx]
         .current_pet()
-        .effective_stats(&cond_defender);
+        .effective_damage_base(&cond_defender);
 
     // 幻系克制 + 特性覆写（完全偏振等）。
     let starfall_original = (engine.type_resolver)(
@@ -175,6 +195,8 @@ pub fn starfall_explosion_context(
     Some(StarfallExplosionContext {
         attacker_stats,
         defender_stats,
+        attacker_mult,
+        defender_mult,
         attacker_level,
         category,
         type_modifier,

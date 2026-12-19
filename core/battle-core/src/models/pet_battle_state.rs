@@ -380,6 +380,29 @@ pub struct PetBattleState {
     pub active_skill_marks: HashSet<String>,
 }
 
+/// `effective_stats` / `effective_damage_base` 共用的中间拆分（DBT-ENGINE-052）。
+/// 六个因子保持与旧算术相同的相乘顺序，保证 `effective_stats` 取整结果逐位不变。
+struct EffectiveStatParts {
+    base: damage_core::PetStats,
+    attack_mult: f64,
+    physical_attack_mult: f64,
+    magic_attack_mult: f64,
+    defense_mult: f64,
+    physical_defense_mult: f64,
+    magic_defense_mult: f64,
+    speed: i32,
+}
+
+/// 伤害入口用的四通道倍率（DBT-ENGINE-052）：游戏把能力等级/条件加成倍率作为**不取整**
+/// 修饰符乘进伤害公式。`attack` 等已合并双攻/双防通道与单侧通道（`attack_mult × physical_attack_mult`）。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EffectiveDamageMultipliers {
+    pub attack: f64,
+    pub magic_attack: f64,
+    pub defense: f64,
+    pub magic_defense: f64,
+}
+
 impl PetBattleState {
     /// 是否存活。
     pub fn is_alive(&self) -> bool {
@@ -574,10 +597,12 @@ impl PetBattleState {
         ))
     }
 
-    pub fn effective_stats(
+    /// 有效属性「基数 + 通道倍率」中间拆分（DBT-ENGINE-052）：`effective_stats`（取整整数口径）
+    /// 与 `effective_damage_base`（伤害不取整口径）共用同一份基数与倍率算术。
+    fn effective_stat_parts(
         &self,
         conditional_stat_bonus: &dyn Fn(&str) -> f64,
-    ) -> damage_core::PetStats {
+    ) -> EffectiveStatParts {
         use damage_core::PetStats;
         use super::buff::{BuffType, NegativeBuffType, PositiveBuffType};
 
@@ -710,8 +735,6 @@ impl PetBattleState {
         let phys_def_mult = stat_multiplier(phys_def_stacks, "physicalDefense");
         let magic_def_mult = stat_multiplier(magic_def_stacks, "magicDefense");
 
-        // 聚合倍率：双攻/双防通道 × 单侧通道，clamp ≥1 防除零
-        let clamp_pos = |v: f64| v.max(1.0).round() as i32;
         // 速度固定值通道 1（"契约的形状"咕噜球：绝缘球 +50 / 淘沙球对手 -40；无该标记时为 0）
         let speed_flat = self.trait_buffs.get("契约的形状-speedFlat").copied().unwrap_or(0);
         // 速度固定值通道 2（特性增益，对齐 Dart _traitBuffSpeedFlatDelta：
@@ -734,14 +757,68 @@ impl PetBattleState {
             + (speed_flat as i64 + trait_speed_flat + speed_stage_flat) as f64)
             .trunc()
             .max(1.0) as i32;
+        EffectiveStatParts {
+            base,
+            attack_mult: atk_mult,
+            physical_attack_mult: phys_atk_mult,
+            magic_attack_mult: magic_atk_mult,
+            defense_mult: def_mult,
+            physical_defense_mult: phys_def_mult,
+            magic_defense_mult: magic_def_mult,
+            speed: speed_value,
+        }
+    }
+
+    /// 有效属性（取整整数口径）：速度 / 展示 / 条件判断用。攻击 / 魔攻 / 物防 / 魔防 =
+    /// 「基数 × 通道倍率」取整（clamp ≥1）——与原实现逐位一致。
+    pub fn effective_stats(
+        &self,
+        conditional_stat_bonus: &dyn Fn(&str) -> f64,
+    ) -> damage_core::PetStats {
+        use damage_core::PetStats;
+        let p = self.effective_stat_parts(conditional_stat_bonus);
+        // 聚合倍率：双攻/双防通道 × 单侧通道，clamp ≥1 防除零
+        let clamp_pos = |v: f64| v.max(1.0).round() as i32;
         PetStats::new(
             self.max_hp,
-            clamp_pos(base.attack as f64 * atk_mult * phys_atk_mult),
-            clamp_pos(base.magic_attack as f64 * atk_mult * magic_atk_mult),
-            clamp_pos(base.defense as f64 * def_mult * phys_def_mult),
-            clamp_pos(base.magic_defense as f64 * def_mult * magic_def_mult),
-            speed_value,
+            clamp_pos(p.base.attack as f64 * p.attack_mult * p.physical_attack_mult),
+            clamp_pos(p.base.magic_attack as f64 * p.attack_mult * p.magic_attack_mult),
+            clamp_pos(p.base.defense as f64 * p.defense_mult * p.physical_defense_mult),
+            clamp_pos(p.base.magic_defense as f64 * p.defense_mult * p.magic_defense_mult),
+            p.speed,
         )
+    }
+
+    /// 伤害入口用（DBT-ENGINE-052）：返回**未乘倍率**的整数面板 + 四通道倍率。
+    ///
+    /// 游戏把能力等级 / 条件加成倍率当作**不取整**修饰符乘进伤害公式：语料对账里
+    /// 「等级作 k0 不取整修饰符」vs「取整成整数属性」两变体预测不同的 119 / 1,521 行
+    /// （7.8%）中「只有不取整命中」:「只有取整命中」= 66 : 0。调用方把返回的 `base`
+    /// （hp = max_hp；攻 / 魔攻 / 防 / 魔防 = 未乘倍率的面板且 ≥1；speed = 有效速度，伤害公式不消费）
+    /// 直接喂 `damage_core::calculate_damage`，并把对应通道倍率之比放进
+    /// `BattleContext.attack_defense_rank_modifier`（攻方倍率 ÷ 守方倍率），与
+    /// `effective_stats` 取整口径并存（速度 / 展示 / 条件判断仍用后者）。
+    pub fn effective_damage_base(
+        &self,
+        conditional_stat_bonus: &dyn Fn(&str) -> f64,
+    ) -> (damage_core::PetStats, EffectiveDamageMultipliers) {
+        use damage_core::PetStats;
+        let p = self.effective_stat_parts(conditional_stat_bonus);
+        let base = PetStats::new(
+            self.max_hp,
+            p.base.attack.max(1),
+            p.base.magic_attack.max(1),
+            p.base.defense.max(1),
+            p.base.magic_defense.max(1),
+            p.speed,
+        );
+        let mult = EffectiveDamageMultipliers {
+            attack: p.attack_mult * p.physical_attack_mult,
+            magic_attack: p.attack_mult * p.magic_attack_mult,
+            defense: p.defense_mult * p.physical_defense_mult,
+            magic_defense: p.defense_mult * p.magic_defense_mult,
+        };
+        (base, mult)
     }
 
     /// 查询特性吸血率（trait_buffs 标记聚合，对齐 Dart lifeStealRate）。
@@ -2466,6 +2543,38 @@ mod tests {
         pet.buffs.clear();
         insert_buff(&mut pet, typed_attack_key(), -18);
         assert_eq!(pet.effective_stats(&|_| 0.0).attack, 36); // 100 / 2.8 = 35.7
+    }
+
+    /// DBT-ENGINE-052：伤害口径不取整——`effective_damage_base` 返回未乘倍率面板 + 四通道倍率，
+    /// 倍率之比经 `attack_defense_rank_modifier` 进公式。80 攻 × −1 档（72.727，不是取整 73）/
+    /// 90 威力 / 80 防 / 60 级 ⇒ 73；先取整成 73 攻的口径会给 74。
+    #[test]
+    fn damage_base_multiplier_is_unrounded() {
+        use damage_core::{BattleContext, RoundingMode, Skill, SkillCategory};
+        let mut pet = make_pet();
+        pet.spec.stats.attack = 80;
+        pet.spec.stats.magic_attack = 80;
+        pet.spec.stats.defense = 80;
+        pet.spec.stats.magic_defense = 80;
+        insert_buff(&mut pet, typed_attack_key(), -1);
+        let (base, mult) = pet.effective_damage_base(&|_| 0.0);
+        assert_eq!(base.attack, 80, "基数面板不含倍率");
+        assert!((mult.attack - 1.0 / 1.1).abs() < 1e-12, "−1 档 = 1/1.1：{}", mult.attack);
+        let mut defender = make_pet();
+        defender.spec.stats.defense = 80;
+        defender.spec.stats.magic_defense = 80;
+        let (def_base, def_mult) = defender.effective_damage_base(&|_| 0.0);
+        let rank = mult.attack / def_mult.defense;
+        let ctx = BattleContext::new(60, 0, 0.0, 0.0, 1.0, 1.0, rank, 1.0, RoundingMode::Normal);
+        let skill = Skill::new("t", 90, SkillCategory::Physical);
+        let d = damage_core::calculate_damage(&base, &def_base, &skill, &ctx).damage;
+        assert_eq!(d, 73, "不取整 ⇒ 73（先取整 73 攻 ⇒ 74）");
+        // 对照：旧的口径（effective_stats 取整后的 73 攻）会多 1 点。
+        let eff = pet.effective_stats(&|_| 0.0);
+        assert_eq!(eff.attack, 73);
+        let eff_pet = damage_core::PetStats::new(eff.hp, eff.attack, eff.magic_attack, eff.defense, eff.magic_defense, eff.speed);
+        let ctx_flat = BattleContext::new(60, 0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, RoundingMode::Normal);
+        assert_eq!(damage_core::calculate_damage(&eff_pet, &def_base, &skill, &ctx_flat).damage, 74);
     }
 
     fn typed_speed_key(halved: bool) -> BuffKey {

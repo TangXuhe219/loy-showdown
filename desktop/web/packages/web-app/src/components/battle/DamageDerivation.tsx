@@ -77,6 +77,7 @@ export function DamageDerivationBody({
         <span style={{ fontWeight: 700 }}>{t('battle_derivation_display_power')}</span>
         <span>
           {fmt(f.displayPower)} = {fmt(f.effectivePower)} × {t('battle_derivation_same_type')} {fmt(i.sameTypeModifier)} × {t('battle_derivation_type_mult')} {fmt(i.typeModifier)}
+          {i.attackDefenseRankModifier !== 1 && ` × ${t('battle_derivation_rank')} ${fmt(i.attackDefenseRankModifier)}`}
         </span>
       </div>
 

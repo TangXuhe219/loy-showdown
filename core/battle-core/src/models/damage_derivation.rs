@@ -59,8 +59,18 @@ pub struct DamageInputsView {
     pub same_type_modifier: f64,
     /// 克制倍率（含 override）。
     pub type_modifier: f64,
+    /// 攻防倍率修正（`BattleContext.attack_defense_rank_modifier`）：攻方通道倍率 ÷ 守方通道倍率
+    /// （能力等级 / 条件加成；DBT-ENGINE-052 起为**不取整**倍率之比，`display_power` 已含该因子）。
+    /// 旧数据 / 缺省 = 1.0（不加成）。
+    #[serde(default = "default_rank_modifier")]
+    pub attack_defense_rank_modifier: f64,
     /// 承伤修正（减伤）倍率。
     pub incoming_damage_modifier: f64,
+}
+
+/// `attack_defense_rank_modifier` 的 serde 缺省值（旧载荷无该字段 ⇒ 1.0 不加成）。
+fn default_rank_modifier() -> f64 {
+    1.0
 }
 
 /// 公式分步（`damage_core::DamageBreakdown` 的镜像 + 最终伤害）。
