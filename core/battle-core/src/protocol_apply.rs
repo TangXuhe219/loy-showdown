@@ -1148,6 +1148,10 @@ pub fn apply_truth_frame(state: &mut BattleState, frame: &TruthFrame) -> TruthWr
                 receipt.effects_unmapped += eff_receipt.unmapped;
                 side_wet = side_wet.max(eff_receipt.wet_stacks);
                 side_wet_touched = true;
+            } else {
+                // 萌化层数快照重建（DBT-ENGINE-054）：本行无效果账 ⇒ 视同协议效果全量为空
+                // ⇒ 萌化目标 0（解除萌化 / 上次带层本帧消失 ⇒ 沿链回升）。
+                pet.sync_moe_stacks_from_protocol(0);
             }
             receipt.applied += 1;
         }

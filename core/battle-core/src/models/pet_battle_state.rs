@@ -1844,6 +1844,18 @@ impl PetBattleState {
         if steps <= 0 {
             return;
         }
+        self.apply_devolution_steps(steps);
+        self.recompute_max_hp_after_devolution();
+    }
+
+    /// 退化步进本体（懒初始化 + 逐层退化；**不**重算 maxHp）。
+    ///
+    /// `apply_devolution_by`（引擎自算路径）与 `sync_moe_stacks_from_protocol`
+    /// （协议真值路径；maxHp 以协议 hpMax 为权威，不重算）共用。
+    fn apply_devolution_steps(&mut self, steps: i32) {
+        if steps <= 0 {
+            return;
+        }
         // 懒初始化（对齐 Dart addMoe 防御性初始化；正常路径入场已初始化）
         if let Some(chain) = self.spec.devolution_chain.as_ref() {
             let default_idx = self
@@ -1868,7 +1880,103 @@ impl PetBattleState {
                 break;
             }
         }
-        self.recompute_max_hp_after_devolution();
+    }
+
+    /// 沿退化链回升一阶（`sync_moe_stacks_from_protocol` 的层数下降路径）。
+    ///
+    /// 只切链上六维 / 名称并回填 `evolution_stage_index` / `max_evolution_stage_reached`；
+    /// **不**切特性（退化时 `retreat_stage` 已 `trait_locked`，回升保持锁定）、
+    /// **不**置 `is_leader_transformed`（首领化状态由协议 / 进化之力通道管）、不重算 maxHp。
+    fn restore_stage_one(&mut self) -> bool {
+        let Some(chain) = self.spec.devolution_chain.as_ref() else {
+            return false;
+        };
+        if chain.len() < 2 {
+            return false;
+        }
+        let Some(idx) = self.evolution_stage_index else {
+            return false;
+        };
+        let new_idx = idx + 1;
+        if new_idx < 0 || new_idx >= chain.len() as i32 {
+            return false;
+        }
+        self.evolution_stage_index = Some(new_idx);
+        if let Some(stage) = chain.get(new_idx as usize) {
+            let st = &mut self.spec.stats;
+            st.hp = stage.hp;
+            st.attack = stage.attack;
+            st.magic_attack = stage.magic_attack;
+            st.defense = stage.defense;
+            st.magic_defense = stage.magic_defense;
+            st.speed = stage.speed;
+            if let Some(n) = &stage.name {
+                self.spec.name = n.clone();
+            }
+        }
+        let max = self.max_evolution_stage_reached.unwrap_or(0).max(new_idx);
+        self.max_evolution_stage_reached = Some(max);
+        true
+    }
+
+    /// 协议真值同步萌化层数（DBT-ENGINE-054）：把 `moe_stacks` 幂等地设为 `target`
+    /// 并沿退化链调整形态。
+    ///
+    /// - `target > 当前`：走 `apply_devolution_steps`（逐层退化；首领化首层退出首领化）；
+    /// - `target < 当前`：逐层 `restore_stage_one` 回升（解除萌化）；若曾用首层萌化退出
+    ///   首领化（`retains_leader_traits` 且已回到链顶），同步还原首领化标记；
+    /// - 无链 / 单阶链：只记 `moe_stacks`，六维不动（`moe_cap` 语义；如无忧无虑无限叠层；
+    ///   无链首领化精灵只用首层萌化退首领化，回升时还原）；
+    /// - **不重算 maxHp**：协议真值写入顺序是「hp/hpMax 先写、效果后应用」（wasm / ffi 同），
+    ///   协议 hpMax 是权威值；本函数按链改的是 `spec.stats` 种族值面板（六维），
+    ///   `max_hp` 留给协议行 / 既有通道。
+    pub fn sync_moe_stacks_from_protocol(&mut self, target: i32) {
+        let target = target.max(0);
+        let cur = self.moe_stacks.max(0);
+        if target == cur {
+            return;
+        }
+        self.moe_stacks = target;
+        if target > cur {
+            let can_step = self.is_leader_transformed
+                || self
+                    .spec
+                    .devolution_chain
+                    .as_ref()
+                    .is_some_and(|c| c.len() >= 2);
+            if can_step {
+                self.apply_devolution_steps(target - cur);
+            }
+        } else {
+            let chain_top = self
+                .spec
+                .devolution_chain
+                .as_ref()
+                .map(|c| c.len() as i32 - 1);
+            let mut remaining = cur - target;
+            while remaining > 0 {
+                if self.restore_stage_one() {
+                    remaining -= 1;
+                    continue;
+                }
+                // 首领化首层萌化只退首领化标记、不动链索引（见 `apply_devolution_steps`）⇒
+                // 回升到链顶时把首领化状态还原（与 `restore_to_max_stage` 同条件；不重算 maxHp）。
+                let at_leader_top = self.retains_leader_traits
+                    && self.spec.has_leader_form
+                    && !self.is_leader_transformed
+                    && match chain_top {
+                        Some(top) => self.evolution_stage_index == Some(top),
+                        None => true,
+                    };
+                if at_leader_top {
+                    self.is_leader_transformed = true;
+                    self.retains_leader_traits = false;
+                    remaining -= 1;
+                    continue;
+                }
+                break;
+            }
+        }
     }
 
     /// 退化后重算 maxHp（对齐 Dart `_applyDevolution` → `_recomputeMaxHp`）。
@@ -2213,6 +2321,109 @@ mod tests {
         assert_eq!(pet.spec.name, "成年", "形态回到最高阶");
         assert_eq!(pet.spec.stats.attack, 120, "六维回到最高阶");
         assert!(pet.max_hp > devolved_max, "生命上限随形态回升");
+    }
+
+    /// DBT-ENGINE-054：首领化精灵的首层萌化只退「首领化标记」、不动链索引
+    /// （`apply_devolution_steps` 首层分支）——协议同步解除萌化时必须把首领化还原，
+    /// 否则一次萌化会永久丢首领化；无链首领化精灵同样支持退/还原。
+    #[test]
+    fn sync_moe_stacks_from_protocol_restores_leader_overlay() {
+        let stage = |name: &str, v: i32| DevolutionStage {
+            name: Some(name.to_string()),
+            trait_name: None,
+            hp: v,
+            attack: v,
+            magic_attack: v,
+            defense: v,
+            magic_defense: v,
+            speed: v,
+        };
+        let mut pet = make_pet();
+        pet.spec.devolution_chain = Some(vec![stage("幼年", 60), stage("成年", 120)]);
+        pet.spec.initial_evolution_index = Some(1);
+        pet.spec.has_leader_form = true;
+        pet.spec.stats = PetStatsSpec {
+            hp: 120,
+            attack: 120,
+            magic_attack: 120,
+            defense: 120,
+            magic_defense: 120,
+            speed: 120,
+        };
+        pet.evolution_stage_index = Some(1);
+        pet.max_evolution_stage_reached = Some(1);
+        pet.is_leader_transformed = true;
+
+        pet.sync_moe_stacks_from_protocol(1);
+        assert_eq!(pet.moe_stacks, 1);
+        assert!(!pet.is_leader_transformed, "首层萌化退出首领化");
+        assert!(pet.retains_leader_traits, "首领特性保留");
+        assert_eq!(pet.evolution_stage_index, Some(1), "首领化退层不动链索引");
+
+        pet.sync_moe_stacks_from_protocol(0);
+        assert_eq!(pet.moe_stacks, 0);
+        assert!(pet.is_leader_transformed, "解除萌化还原首领化");
+        assert!(!pet.retains_leader_traits);
+        assert_eq!(pet.evolution_stage_index, Some(1));
+
+        // 无链首领化（moe_cap = 1）：同口径只退/还原首领化标记。
+        let mut leader_only = make_pet();
+        leader_only.spec.has_leader_form = true;
+        leader_only.is_leader_transformed = true;
+        leader_only.sync_moe_stacks_from_protocol(1);
+        assert!(!leader_only.is_leader_transformed && leader_only.retains_leader_traits);
+        leader_only.sync_moe_stacks_from_protocol(0);
+        assert!(leader_only.is_leader_transformed && !leader_only.retains_leader_traits);
+    }
+
+    /// DBT-ENGINE-054：3 阶链逐步退化/回升（2→1→0 逐阶定位，不跳顶）；全程不重算 max_hp。
+    #[test]
+    fn sync_moe_stacks_from_protocol_walks_three_stage_chain_stepwise() {
+        let stage = |name: &str, v: i32| DevolutionStage {
+            name: Some(name.to_string()),
+            trait_name: None,
+            hp: v,
+            attack: v,
+            magic_attack: v,
+            defense: v,
+            magic_defense: v,
+            speed: v,
+        };
+        let mut pet = make_pet();
+        pet.spec.devolution_chain = Some(vec![
+            stage("一阶", 60),
+            stage("二阶", 90),
+            stage("三阶", 120),
+        ]);
+        pet.spec.initial_evolution_index = Some(2);
+        pet.spec.stats = PetStatsSpec {
+            hp: 120,
+            attack: 120,
+            magic_attack: 120,
+            defense: 120,
+            magic_defense: 120,
+            speed: 120,
+        };
+        pet.evolution_stage_index = Some(2);
+        pet.max_evolution_stage_reached = Some(2);
+        let max_hp_before = pet.max_hp;
+
+        pet.sync_moe_stacks_from_protocol(2);
+        assert_eq!(pet.evolution_stage_index, Some(0));
+        assert_eq!(pet.spec.stats.attack, 60);
+        assert_eq!(pet.spec.name, "一阶");
+        assert_eq!(pet.max_hp, max_hp_before, "协议口径不重算 max_hp");
+
+        pet.sync_moe_stacks_from_protocol(1);
+        assert_eq!(pet.evolution_stage_index, Some(1));
+        assert_eq!(pet.spec.stats.attack, 90, "2→1 层停在二阶（逐级，不跳顶）");
+        assert_eq!(pet.spec.name, "二阶");
+        assert_eq!(pet.max_hp, max_hp_before);
+
+        pet.sync_moe_stacks_from_protocol(0);
+        assert_eq!(pet.evolution_stage_index, Some(2));
+        assert_eq!(pet.spec.stats.attack, 120);
+        assert_eq!(pet.max_hp, max_hp_before);
     }
 
     /// CORR-BATTLE-024 边界：复活全清不得改变换人语义——换人仍保留萌化

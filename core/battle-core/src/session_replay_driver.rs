@@ -696,10 +696,14 @@ fn inject_effects(
             let Some(cluster) = pet_seed.cluster else { continue };
             let Some(effects) = by_cluster.get(&cluster.to_string()) else { continue };
             side_observed[side] = true;
+            let slot = pet_seed.slot as usize;
             if effects.is_empty() {
+                // DBT-ENGINE-054：快照明确为空 ⇒ 萌化目标 0（解除萌化沿链回升；与生产真值通道同口径）。
+                if let Some(pet) = state.sides[side].pets.get_mut(slot) {
+                    pet.sync_moe_stacks_from_protocol(0);
+                }
                 continue;
             }
-            let slot = pet_seed.slot as usize;
             let mut rest: Vec<ProtocolEffect> = Vec::new();
             for (id, stacks) in effects {
                 if protocol_poison_mark(*id) {
@@ -725,6 +729,10 @@ fn inject_effects(
                 });
             }
             if rest.is_empty() {
+                // 快照只含毒印/奉献（无萌化条目）⇒ 同样视同萌化目标 0。
+                if let Some(pet) = state.sides[side].pets.get_mut(slot) {
+                    pet.sync_moe_stacks_from_protocol(0);
+                }
                 continue;
             }
             let on_field = state.sides[side].current_idx == slot;
