@@ -38,6 +38,7 @@ use battle_ai::opponent_sampler::RandomOpponentSampler;
 use battle_ai::perception::intent::{TemplateKind, TemplateVariant};
 use battle_ai::rollout_policy::{HeuristicRolloutPolicy, RandomRolloutPolicy, RolloutPolicy};
 use battle_ai::rng::SimpleRng;
+use battle_ai::value_network::TractPolicyNetClient;
 use battle_core::models::battle_skill_spec::BattleSkillSpec;
 use boundary_common::snapshot::{SnapPet, SnapSkill};
 
@@ -53,6 +54,7 @@ use crate::runner::{
     ScriptedOpts, SelfPlayAgent,
 };
 use crate::sampler::{SourcedSide, TeamSampler, TeamSource};
+use crate::student_policy::StudentPolicyAgent;
 use crate::world_sampler::HiddenWorldConfig;
 
 /// 报告 schema 版本（变更报告字段形态时递增）。
@@ -306,6 +308,7 @@ impl PoolConfig {
                     | "style_balanced"
                     | "style_conservative"
                     | "style_aggressive"
+                    | "student"
             );
             if !known && !(self.version >= 2 && v2_known) {
                 bail!("agent {} 的 kind 未知: {}", d.id, d.kind);
@@ -334,6 +337,9 @@ impl PoolConfig {
             }
             if d.kind == "human_clone" && d.model.is_none() {
                 bail!("human_clone {} 缺 model（human_clone_prior/v1 JSON 路径）", d.id);
+            }
+            if d.kind == "student" && d.model.is_none() {
+                bail!("student {} 缺 model（policy_net.onnx 路径）", d.id);
             }
             if d.kind == "gamescript_plan" && d.team.is_none() {
                 bail!("gamescript_plan {} 缺 team（剧本执行器队伍 id）", d.id);
@@ -734,6 +740,31 @@ pub(crate) fn build_agent(
             Ok(SelfPlayAgent::CalibMcts(Box::new(CalibMctsAgent::new(
                 iterations,
                 rollout_turns,
+            ))))
+        }
+        "student" => {
+            // ADR-505 §17 DAgger 支持：风格 student 纯策略（observed + 全合法槽位 argmax）。
+            // `model` = 相对仓库根/绝对路径的 `policy_net.onnx`（3008→61）。
+            let model = def.model.as_deref().ok_or_else(|| {
+                anyhow!(
+                    "student {} 缺 model（policy_net.onnx 路径；AgentDef.model）",
+                    def.id
+                )
+            })?;
+            let path = resolve_input(Path::new(model));
+            let dim = battle_core::state_encoder::StateEncoder::K_TOTAL_DIMENSION;
+            let slots = battle_core::models::battle_action::ACTION_SLOT_COUNT as usize;
+            let client = TractPolicyNetClient::load_checked(&path.to_string_lossy(), dim, slots)
+                .map_err(|e| {
+                    anyhow!(
+                        "student {} policy ONNX 加载失败（{}）: {e}",
+                        def.id,
+                        path.display()
+                    )
+                })?;
+            Ok(SelfPlayAgent::Student(Box::new(StudentPolicyAgent::new(
+                std::sync::Arc::new(client),
+                dim,
             ))))
         }
         "human_clone" | "gamescript_plan" => bail!(
@@ -1962,6 +1993,34 @@ mod tests {
         }"#;
         let err = PoolConfig::from_slice(raw2.as_bytes()).unwrap_err().to_string();
         assert!(err.contains("kind 未知"), "实际: {err}");
+    }
+
+    #[test]
+    fn pool_config_accepts_student_kind_and_requires_model() {
+        let make = |model: Option<&str>| {
+            let model_field = match model {
+                Some(m) => format!(r#","model":"{m}""#),
+                None => String::new(),
+            };
+            format!(
+                r#"{{
+                    "version": 2,
+                    "self": [{{"id":"student_balanced","kind":"student"{model_field}}}],
+                    "opponents": [
+                        {{"id":"a","kind":"rule_based"}},{{"id":"b","kind":"rule_based"}},
+                        {{"id":"c","kind":"rule_based"}},{{"id":"d","kind":"rule_based"}},
+                        {{"id":"e","kind":"rule_based"}},{{"id":"f","kind":"rule_based"}}
+                    ],
+                    "teams": [{{"id":"t","pets":[{{"name":"雪影娃娃"}}]}}]
+                }}"#
+            )
+        };
+        let ok = PoolConfig::from_slice(make(Some("model.onnx")).as_bytes()).expect("解析");
+        assert!(ok.validate().is_ok(), "student kind + model 应通过校验");
+        let err = PoolConfig::from_slice(make(None).as_bytes())
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("缺 model"), "实际: {err}");
     }
 
     #[test]
