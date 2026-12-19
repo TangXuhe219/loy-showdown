@@ -82,6 +82,50 @@ impl OpponentSampler for RandomOpponentSampler {
     }
 }
 
+/// 预设对手采样器类型（离线评估/教师搜索 CLI 选择的单点，L1-016）。
+///
+/// 当前支持 `random` / `aggressive` / `conservative`（均为无外部资产依赖的确定性
+/// 构造；wiki/mixed 需私有先验数据或 ExperienceDB，待后续按需扩展）。
+/// 只影响搜索 rollout 里的对手模拟假设，不改引擎结算/对手真实动作（L1-018）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum OpponentSamplerKind {
+    #[default]
+    Random,
+    Aggressive,
+    Conservative,
+}
+
+impl OpponentSamplerKind {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "random" => Some(Self::Random),
+            "aggressive" => Some(Self::Aggressive),
+            "conservative" => Some(Self::Conservative),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Random => "random",
+            Self::Aggressive => "aggressive",
+            Self::Conservative => "conservative",
+        }
+    }
+
+    /// 构造采样器（无失败路径；参数类型 = `MctsAgent` 同款属性克制解析器）。
+    pub fn build(
+        self,
+        type_resolver: crate::mcts_agent::TypeEffectivenessResolverFn,
+    ) -> Box<dyn OpponentSampler> {
+        match self {
+            Self::Random => Box::new(RandomOpponentSampler::new()),
+            Self::Aggressive => Box::new(AggressiveOpponentSampler::new(type_resolver)),
+            Self::Conservative => Box::new(ConservativeOpponentSampler::new(type_resolver)),
+        }
+    }
+}
+
 /// 局内习惯条件对手采样器（ADR-122 P2，2026-10-15 · CORR-BATTLE-018③）。
 ///
 /// 以**局内动态观测**（[crate::enemy_model::EnemyModel] 在线计数快照）条件化对手
@@ -1108,6 +1152,36 @@ mod tests {
         match chosen {
             BattleAction::UseSkill { skill_index, .. } => assert_eq!(skill_index, 0),
             _ => panic!("应返回 UseSkill(0)"),
+        }
+    }
+
+    /// ADR-505 §17：预设对手采样器类型解析/构建（random/aggressive/conservative）。
+    #[test]
+    fn test_opponent_sampler_kind_parse_and_build() {
+        assert_eq!(OpponentSamplerKind::parse("random"), Some(OpponentSamplerKind::Random));
+        assert_eq!(
+            OpponentSamplerKind::parse(" Aggressive "),
+            Some(OpponentSamplerKind::Aggressive)
+        );
+        assert_eq!(
+            OpponentSamplerKind::parse("conservative"),
+            Some(OpponentSamplerKind::Conservative)
+        );
+        assert_eq!(OpponentSamplerKind::parse("bogus"), None);
+        assert_eq!(OpponentSamplerKind::default(), OpponentSamplerKind::Random);
+        fn flat_resolver(_a: &str, _t: &[String]) -> f64 {
+            1.0
+        }
+        let state = create_test_state();
+        let mut rng = SimpleRng::from_seed(7);
+        for kind in [
+            OpponentSamplerKind::Random,
+            OpponentSamplerKind::Aggressive,
+            OpponentSamplerKind::Conservative,
+        ] {
+            let sampler = kind.build(flat_resolver);
+            let _ = sampler.sample(&state, 0, &mut rng);
+            assert_eq!(kind.as_str(), kind.as_str());
         }
     }
 

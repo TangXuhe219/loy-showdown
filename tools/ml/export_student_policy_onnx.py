@@ -149,6 +149,7 @@ def write_model_card(model_path: str, output_path: str, slot_count: int,
         'encoder_version': metrics.get('encoder_version', 'unknown'),
         'engine_rule_hash': engine_rule_hash or 'pre-fix',
         'data': metrics.get('data'),
+        'policy_target_field': metrics.get('policy_target_field', 'policy_target'),
         'features_field': metrics.get('features_field', 'features'),
         'features_mode': ('observed' if metrics.get('features_field') == 'features_observed'
                           else 'omniscient'),

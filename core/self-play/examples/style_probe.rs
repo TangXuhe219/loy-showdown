@@ -31,7 +31,7 @@ use serde_json::{json, Value};
 use battle_ai::deep_advisor::{action_id_for, legal_actions as project_legal_actions};
 use battle_ai::enemy_model::EnemyModel;
 use battle_ai::mcts_agent::MctsAgent;
-use battle_ai::opponent_sampler::RandomOpponentSampler;
+use battle_ai::opponent_sampler::OpponentSamplerKind;
 use battle_ai::perception::belief::prior_bundle::PriorBundle;
 use battle_ai::perception::belief::snapshot::{
     build_belief_snapshot, BeliefSnapshotInput, DecisionKind, ObservedVisibility, VersionAnchors,
@@ -84,6 +84,12 @@ struct Args {
     /// 风格软标签温度（policy_target = softmax(style_score / T)；须 >0）。
     #[arg(long, default_value_t = 0.1)]
     policy_temperature: f64,
+    /// ADR-505 §17 棋力标签温度（strength_policy_target = softmax(q_mean / T)；须 >0）。
+    #[arg(long, default_value_t = 0.1)]
+    strength_temperature: f64,
+    /// 搜索 rollout 对手采样假设（random | aggressive | conservative）。
+    #[arg(long, default_value = "random")]
+    opponent_sampler: String,
     /// 信念世界数 K。
     #[arg(long, default_value_t = 5)]
     k: u32,
@@ -175,6 +181,11 @@ fn main() -> Result<()> {
     if !(args.policy_temperature.is_finite() && args.policy_temperature > 0.0) {
         bail!("--policy-temperature 必须在 (0, +inf) 内");
     }
+    if !(args.strength_temperature.is_finite() && args.strength_temperature > 0.0) {
+        bail!("--strength-temperature 必须在 (0, +inf) 内");
+    }
+    let opponent_kind = OpponentSamplerKind::parse(&args.opponent_sampler)
+        .ok_or_else(|| anyhow!("--opponent-sampler 非法 `{}`（只认 random/aggressive/conservative）", args.opponent_sampler))?;
     let weight_set: StyleWeightSet = match &args.weights {
         Some(p) => {
             let raw = std::fs::read_to_string(p)
@@ -348,7 +359,7 @@ fn main() -> Result<()> {
                 format!("style_probe:world:{:x}:{}", decision_seed, world.world_index).as_bytes(),
             );
             let mut agent = MctsAgent::new(
-                Box::new(RandomOpponentSampler::new()),
+                opponent_kind.build(default_type_resolver),
                 Some(Box::new(HeuristicRolloutPolicy::new(default_type_resolver))),
                 0,
                 args.rollout_turns.max(1),
@@ -600,6 +611,8 @@ fn main() -> Result<()> {
             "seed": args.seed,
             "limit": args.limit,
             "prior": prior_version,
+            "opponent_sampler": args.opponent_sampler,
+            "strength_temperature": args.strength_temperature,
         },
         "summary": {
             "selected": selected.len(),
@@ -671,6 +684,8 @@ fn main() -> Result<()> {
                 "features_mode": "both",
                 "filter_policy": "sentinel",
                 "policy_temperature": args.policy_temperature,
+                "strength_temperature": args.strength_temperature,
+                "opponent_sampler": args.opponent_sampler,
                 "weights": weights,
                 "frozen_hash": format!("{frozen_hash:016x}"),
                 "counts": {
@@ -680,7 +695,8 @@ fn main() -> Result<()> {
                 },
                 "notes": [
                     "ADR-505 priority4 pilot：冻结决策点状态 + 风格多世界 Q/画像特征 → 软策略目标；features_observed 为观测可见性特征；非产品默认。",
-                    "value_target=世界加权 MCTS 根基线；advantage=风格 Q 基准(mean/low/high)−value_target；policy_target=softmax(style_score/T) 仅在合法动作候选上。"
+                    "value_target=世界加权 MCTS 根基线；advantage=风格 Q 基准(mean/low/high)−value_target；policy_target=softmax(style_score/T) 仅在合法动作候选上。",
+                    "ADR-505 §17：strength_policy_target=softmax(q_mean/strength_temperature)（不混风格权重/尾 Q，风格仅作条件/style_id；用于棋力 student）。"
                 ],
             });
             let sdir = dir.join(style_name);
@@ -736,9 +752,12 @@ fn build_style_teacher_sample(
     }
     let mut scores = Vec::with_capacity(ids.len());
     let mut q_bases = Vec::with_capacity(ids.len());
+    let mut strength_scores = Vec::with_capacity(ids.len());
     for id in &ids {
         let row = row_by_id[id.as_str()];
         let mean = row.mean.unwrap_or(0.0);
+        // ADR-505 §17 棋力标签：只认世界加权 mean Q（不混风格权重/尾 Q、不随风格变化）。
+        strength_scores.push(mean);
         let q = QStats {
             mean,
             low: row.cvar_low.unwrap_or(mean),
@@ -767,6 +786,21 @@ fn build_style_teacher_sample(
     } else {
         vec![1.0 / scores.len() as f64; scores.len()]
     };
+    // 棋力 softmax（与风格软标签同候选顺序；风格只作条件，不混入 strength 目标）。
+    let max_strength = strength_scores
+        .iter()
+        .copied()
+        .fold(f64::NEG_INFINITY, f64::max);
+    let strength_exp: Vec<f64> = strength_scores
+        .iter()
+        .map(|q| ((q - max_strength) / args.strength_temperature).exp())
+        .collect();
+    let strength_sum: f64 = strength_exp.iter().sum();
+    let strength_policy: Vec<f64> = if strength_sum.is_finite() && strength_sum > 0.0 {
+        strength_exp.iter().map(|e| e / strength_sum).collect()
+    } else {
+        vec![1.0 / strength_scores.len() as f64; strength_scores.len()]
+    };
     let mut b_w = 0.0;
     let mut b_v = 0.0;
     for (i, b) in baselines.iter().enumerate() {
@@ -785,6 +819,7 @@ fn build_style_teacher_sample(
     };
     let advantage: Vec<f64> = q_bases.iter().map(|q| *q - value_target).collect();
     let top_k = teacher_label::top_k_entries(&policy, 3);
+    let strength_top_k = teacher_label::top_k_entries(&strength_policy, 3);
     let sample_id = teacher_label::sample_id(
         &decision.game_id,
         export_idx,
@@ -808,6 +843,9 @@ fn build_style_teacher_sample(
         candidates,
         policy_target: policy,
         top_k,
+        strength_policy_target: Some(strength_policy),
+        strength_top_k: Some(strength_top_k),
+        style_id: Some(style.as_str().to_string()),
         value_target,
         advantage,
         features: features.to_vec(),
