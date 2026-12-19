@@ -99,6 +99,11 @@ struct Args {
     #[arg(long, default_value_t = 8.0)]
     policy_prune_gather_threshold: f64,
 
+    /// policy 先验候选掩码语义（teacher_prune | all_legal；缺省读模型 sidecar
+    /// `mask_policy`，显式传参必须与 sidecar 相等——掩码即训练分布，L1-019）。
+    #[arg(long)]
+    policy_mask_policy: Option<String>,
+
     /// ADR-487 Batch B：输出文件名标签（写 `advisor_eval_<tag>_seed<seed>.*` 与
     /// `advisor_frozen_<tag>_v1.json`，避免覆盖既有基线产物）。
     #[arg(long)]
@@ -144,6 +149,7 @@ fn main() -> Result<()> {
         policy_features_mode: args.policy_features_mode.clone(),
         policy_prune_max_actions: args.policy_prune_max_actions,
         policy_prune_gather_threshold: args.policy_prune_gather_threshold,
+        policy_mask_policy: args.policy_mask_policy.clone(),
     };
 
     println!(
