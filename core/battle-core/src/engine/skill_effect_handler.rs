@@ -515,13 +515,8 @@ impl SkillEffectHandler {
                 let def_idx = state.opponent_index(attacker_idx);
                 add_status_to_defender(state, def_idx, StatusType::Burn, 4);
             }
-            "破防" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.incoming_damage_multiplier_this_turn = Some(0.50);
-                let def_idx = state.opponent_index(attacker_idx);
-                let def = &mut state.sides[def_idx].current_pet_mut();
-                apply_buff_simple(def, "defense", -8);
-            }
+            // 破防（518 行旧内联）已删除：SkillEffectRegistry 已注册 PoFangSkillEffect（双防 -8 层），
+            // 内联分支不可达且是旧 -70% 口径的遗留双写（DBT-ENGINE-055 / L1-016）。
 
             // ── 应对攻击类防御（阶段3.14c）──
             "有效预防" => {
@@ -581,7 +576,8 @@ impl SkillEffectHandler {
             }
 
             // ── 新版本防御/应对技能（阶段3.16-25）──
-            "委屈" | "暖气" => {
+            // 暖气已由 NuanQiSkillEffect 注册（减伤 80% = 0.20）；旧内联 0.30（70%）删除。
+            "委屈" => {
                 let pet = &mut state.sides[attacker_idx].current_pet_mut();
                 pet.incoming_damage_multiplier_this_turn = Some(0.30);
             }
@@ -851,11 +847,8 @@ impl SkillEffectHandler {
                     state.sides[side_idx].clear_all_marks();
                 }
             }
-            "焚毁" => {
-                let cleared = state.sides[defender_idx].clear_all_marks();
-                let atk = &mut state.sides[attacker_idx].current_pet_mut();
-                apply_buff_simple(atk, "attack", cleared as i32 * 2);
-            }
+            // 焚毁内联已删除：SkillEffectRegistry 已注册 FenHuiSkillEffect（魔攻 +20%/层，DBT-ENGINE-055），
+            // 内联分支不可达且是旧「物攻」口径的遗留双写（L1-016）。
             // 注（2026-11-30）：「焚烧烙印 / 食腐 / 焚尽 / 飞羽 / 落井下毒 / 毒雾」是
             // **状态技能**（category = status，无伤害），引擎不会把它们送到本攻击后处理器
             // （走 handle_status_effect → apply_status_effect）；其效果已迁到注册表
@@ -1976,7 +1969,7 @@ mod tests {
         assert!(state.sides[1].neg_mark.is_none());
     }
 
-    /// 测试焚毁：清除敌方印记+攻击加成。
+    /// 测试焚毁：清除敌方印记 + 每层魔攻 +20%（2026.10 公告：物攻→魔攻）。
     #[test]
     fn test_fen_hui() {
         let mut state = create_test_state();
@@ -1995,8 +1988,33 @@ mod tests {
         SkillEffectHandler::handle_after_damage(&mut state, &registry, 0, 1, &skill, &result);
         assert!(state.sides[1].pos_mark.is_none());
         assert!(state.sides[1].neg_mark.is_none());
-        let key = buff_key(crate::models::buff::BuffType::Attack);
-        assert_eq!(state.sides[0].current_pet().buffs.get(&key).map(|e| e.stacks), Some(4));
+        let magic_key = buff_key(crate::models::buff::BuffType::MagicAttack);
+        assert_eq!(state.sides[0].current_pet().buffs.get(&magic_key).map(|e| e.stacks), Some(4));
+        let atk_key = buff_key(crate::models::buff::BuffType::Attack);
+        assert!(state.sides[0].current_pet().buffs.get(&atk_key).is_none(), "不再加物攻");
+    }
+
+    /// 破防（2026.10 公告：双防 -70%→-80%）→ 敌方双防各 -8 层（DBT-ENGINE-055）。
+    #[test]
+    fn test_po_fang_minus_eight_stacks() {
+        let mut state = create_test_state();
+        let registry = make_registry();
+        let skill = BattleSkillSpec { name: "破防".to_string(), ..Default::default() };
+        SkillEffectHandler::handle_status_effect(&mut state, &registry, 0, &skill);
+        let def_key = buff_key(crate::models::buff::BuffType::Defense);
+        let mdef_key = buff_key(crate::models::buff::BuffType::MagicDefense);
+        assert_eq!(state.sides[1].current_pet().buffs.get(&def_key).map(|e| e.stacks), Some(-8));
+        assert_eq!(state.sides[1].current_pet().buffs.get(&mdef_key).map(|e| e.stacks), Some(-8));
+    }
+
+    /// 暖气（2026.10 公告：减伤 70%→80%）→ 承伤乘区 0.20（DBT-ENGINE-055）。
+    #[test]
+    fn test_nuan_qi_eighty_percent_reduction() {
+        let mut state = create_test_state();
+        let registry = make_registry();
+        let skill = BattleSkillSpec { name: "暖气".to_string(), ..Default::default() };
+        SkillEffectHandler::handle_status_effect(&mut state, &registry, 0, &skill);
+        assert_eq!(state.sides[0].current_pet().incoming_damage_multiplier_this_turn, Some(0.20));
     }
 
     /// 测试消毒法：移除敌方5个正面buff。

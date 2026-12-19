@@ -4,12 +4,12 @@ use crate::engine::effect_context::EffectContext;
 use crate::models::battle_skill_spec::BattleSkillSpec;
 use crate::models::battle_state::Weather;
 
-/// 滴眼液 — 天气为雨天时，使用水系攻击技能时吸血 50%（官方文本）。
+/// 滴眼液 — 天气为雨天时，使用水系攻击技能时吸血 100%（官方文本，1.112.0.179 / 2026.10 公告：50%→100%，DBT-ENGINE-055）。
 pub struct DiYanYeTrait;
 
 impl DiYanYeTrait {
     /// 吸血比例。
-    pub const LIFE_STEAL_RATIO: f64 = 0.5;
+    pub const LIFE_STEAL_RATIO: f64 = 1.0;
 }
 
 impl Trait for DiYanYeTrait {
@@ -56,7 +56,7 @@ mod tests {
     }
 
     #[test]
-    fn heals_half_in_rain() {
+    fn heals_full_in_rain() {
         let mut state = create_test_battle_state();
         state.weather = Weather::Rain;
         state.sides[0].current_pet_mut().current_hp = 50;
@@ -64,7 +64,8 @@ mod tests {
             let mut ctx = EngineContext::new(&mut state, 0, 1);
             DiYanYeTrait.on_after_skill_damage(&mut ctx, 0, 1, &water_skill(), 1.0, 2, false, 30);
         }
-        assert_eq!(state.sides[0].current_pet().current_hp, 65);
+        // 2026.10 公告：吸血 50%→100% ⇒ 30 点伤害回复 30
+        assert_eq!(state.sides[0].current_pet().current_hp, 80);
     }
 
     #[test]

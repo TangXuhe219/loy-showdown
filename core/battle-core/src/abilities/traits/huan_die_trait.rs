@@ -3,28 +3,32 @@ use crate::models::battle_skill_spec::BattleSkillSpec;
 use crate::models::battle_state::BattleState;
 use crate::models::qiao_bian_scope::QiaoBianScope;
 
-/// 换碟 — 自己携带的音波弹 / 音爆 / 金属噪音 / 午夜噪音 威力提升，
-/// 且这 4 个技能获得**巧变：同系别**。
+/// 换碟 — 自己携带的音波弹 / 音爆 / 金属噪音 / 午夜噪音 / 广播 威力提升，
+/// 且这 5 个技能获得**巧变：同系别**。
 ///
 /// 持有精灵：3729（猴脉仔）/ 3730（音碟后）。
 ///
 /// 实现（对齐参考端 `traits/3729_huan_die_trait.dart`）：
 /// 1. **威力提升**（固定值，走 `get_fixed_power_modifier` 通道，不写 skillOverrides）：
-///    音波弹 +15 / 音爆 +20 / 金属噪音 +20 / 午夜噪音 +5（数值由用户 2026-07-13 确认）；
+///    音波弹 +15 / 音爆 +20 / 金属噪音 +20 / 午夜噪音 +5 / 广播 +20（前四个由用户 2026-07-13 确认；
+///    广播 = 1.112.0.179 / 2026.10 公告新增，+20 取自 pak BUFFBASE_CONF 2064235 的 params[4]=20，
+///    与其余四个的同一结构逐项对照：2064133 金属噪音 20 / 2064134 午夜噪音 5 / 2064135 音波弹 15 /
+///    2064136 音爆 20，DBT-ENGINE-055）；
 /// 2. **巧变授予**（`get_granted_qiao_bian_scope`，2026-09-21 补全——此前为存根恒 None）：
-///    仅当 `my_side_idx == skill_side_idx`（**自己携带**的技能）且技能名 ∈ 上述 4 个时，
+///    仅当 `my_side_idx == skill_side_idx`（**自己携带**的技能）且技能名 ∈ 上述 5 个时，
 ///    授予 `special = sameType` 范围；变形目标由引擎按「与原技能同系别」二次筛选
 ///    （见 `SkillPhaseResolver::apply_qiao_bian`）。与「魔术帽」的区别：换碟只作用于
-///    自己的 4 个指定技能，魔术帽作用于双方全部携带技能。
+///    自己的 5 个指定技能，魔术帽作用于双方全部携带技能。
 pub struct HuanDieTrait;
 
 impl HuanDieTrait {
-    /// 受换碟影响的 4 个技能名 → 固定威力提升量。
+    /// 受换碟影响的 5 个技能名 → 固定威力提升量。
     const POWER_BONUSES: &'static [(&'static str, i32)] = &[
         ("音波弹", 15),
         ("音爆", 20),
         ("金属噪音", 20),
         ("午夜噪音", 5),
+        ("广播", 20),
     ];
 
     /// 巧变范围：同系别（所有受影响技能共享）。
@@ -116,6 +120,12 @@ mod tests {
             .expect("应授予巧变范围");
         assert_eq!(granted.special.as_deref(), Some("sameType"));
         assert!(granted.r#type.is_none() && granted.category.is_none());
+        // 1.112.0.179 / 2026.10 公告新增「广播」（+20，pak BUFFBASE_CONF 2064235 params[4]）
+        let granted_broadcast = trait_
+            .get_granted_qiao_bian_scope(&state, 0, 0, &skill("广播"))
+            .expect("广播应授予巧变范围");
+        assert_eq!(granted_broadcast.special.as_deref(), Some("sameType"));
+        assert_eq!(trait_.get_fixed_power_modifier(&state, 0, &skill("广播")), 20);
 
         // 自己携带但不在名单内 → 不授予
         assert!(

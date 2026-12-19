@@ -1569,7 +1569,9 @@ impl SkillEffect for WeiQuSkillEffect {
         ctx.set_damage_multiplier(attacker_idx, 0.30);
     }
 }
-/// 暖气 — 减伤70%+应对下次攻击威力+50。
+/// 暖气 — 减伤80%（乘区 0.20）+应对下次攻击威力+50。
+///
+/// 口径（1.112.0.179 / 2026.10 公告：减伤 70%→80%，DBT-ENGINE-055）。
 pub struct NuanQiSkillEffect;
 impl SkillEffect for NuanQiSkillEffect {
     fn apply_status_effect(
@@ -1578,7 +1580,7 @@ impl SkillEffect for NuanQiSkillEffect {
         attacker_idx: usize,
         _skill: &BattleSkillSpec,
     ) {
-        ctx.set_damage_multiplier(attacker_idx, 0.30);
+        ctx.set_damage_multiplier(attacker_idx, 0.20);
     }
 }
 /// 溶解 — 减伤90%+应对驱散敌方1种增益。
