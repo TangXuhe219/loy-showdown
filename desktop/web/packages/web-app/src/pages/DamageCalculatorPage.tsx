@@ -1712,13 +1712,14 @@ export default function DamageCalculatorPage() {
       ?? (professional ? (isEnemy ? enemyCultivation.level : myCultivation.level) : LEVEL);
     const stage = professional ? (isEnemy ? enemyCultivation.stage : myCultivation.stage) : 5;
     const growth = professional ? (isEnemy ? enemyCultivation.growth : myCultivation.growth) : 50;
-    // ADR-383：战斗内等级变化时按目标等级全量重算（个体贡献随等级项放大）；
-    // 守护物攻乘区是独立乘区，最后乘在攻击值上（与引擎 effective_stats 同序）。
+    // ADR-383：战斗内等级变化时按目标等级全量重算（个体贡献随等级项放大）。
+    // DBT-ENGINE-052：战斗内守护物攻乘区（physicalAttack 条件通道）**不再 round 进攻击面板**
+    //（游戏对能力/条件倍率不取整，语料 66:0）；伤害路径把乘区折进 attackDefenseRankModifier
+    //（见 computeDamage / starfallFor），六维预览在 myStatsPreview 处按展示口径单独乘回。
     const stats = professional || battle
       ? calculatePetStatsAt(base, slotRawIvs(slot), nature, level, stage, 'normal', growth)
       : calculatePetStats(base, slotIvsToStats(slot), nature);
-    const attack = battle ? Math.round(stats.attack * battle.attackMultiplier) : stats.attack;
-    return { ...stats, attack, speed: stats.speed + status.speedChange };
+    return { ...stats, speed: stats.speed + status.speedChange };
   };
 
   /** 槽位副属性（按当前形态） */
@@ -2114,6 +2115,11 @@ export default function DamageCalculatorPage() {
 
     const sameType = typesOf(attackerSlot).includes(skill.type) ? SAME_TYPE : 1.0;
     const deltas = resolveTraitDeltas(attackerStatus, traitPower);
+    const category = skill.category === 'magical' ? 'magical' : 'physical';
+    // DBT-ENGINE-052：战斗内守护物攻乘区（physicalAttack 条件通道：仅攻方、仅物攻）折进
+    // rank 乘区（面板留裸值——不再 round 进攻击面板；与引擎 effective_damage_base 同口径）。
+    const battleAttackMult =
+      category === 'physical' && attackerBattle ? attackerBattle.attackMultiplier : 1;
 
     const ctx: BattleContext = {
       attackerLevel: attackerBattle?.level
@@ -2125,14 +2131,15 @@ export default function DamageCalculatorPage() {
       traitPowerPercentDelta: deltas.traitPercent / 100,
       sameTypeModifier: sameType,
       typeModifier,
-      attackDefenseRankModifier: rankModifierOf(skill.category === 'magical' ? 'magical' : 'physical', attackerStatus, defenderStatus),
+      attackDefenseRankModifier:
+        rankModifierOf(category, attackerStatus, defenderStatus) * battleAttackMult,
       finalModifier: incomingMultiplier,
       roundingMode: 'normal',
     };
     return calculateDamage(attackerStats, defenderStats, {
       name: skill.name,
       basePower: skill.power ?? 0,
-      category: skill.category === 'magical' ? 'magical' : 'physical',
+      category,
     }, ctx);
   };
 
@@ -2317,8 +2324,16 @@ export default function DamageCalculatorPage() {
     [enemyStatus.damageReducePercent],
   );
 
-  /** 选中精灵六维预览（含状态速度增减；未选中为 null） */
-  const myStatsPreview = myTarget ? statsOf(myTarget, myStatus, 'my', battleCtx) : null;
+  /** 选中精灵六维预览（含状态速度增减；未选中为 null）
+   *  展示口径：物攻含战斗内守护乘区（取整）；伤害口径不取整（见 computeDamage）。 */
+  const myStatsPreview = myTarget
+    ? (() => {
+        const base = statsOf(myTarget, myStatus, 'my', battleCtx);
+        return battleCtx && battleCtx.attackMultiplier !== 1
+          ? { ...base, attack: Math.round(base.attack * battleCtx.attackMultiplier) }
+          : base;
+      })()
+    : null;
   const enemyStatsPreview = enemyTarget ? statsOf(enemyTarget, enemyStatus, 'enemy') : null;
 
   /** 引爆触发类型（CORR-BATTLE-073）：显式选择优先；`auto` = 较高攻击项估算
@@ -2330,8 +2345,11 @@ export default function DamageCalculatorPage() {
   ): 'physical' | 'magical' | null => {
     if (!attackerSlot) return null;
     if (attackerStatus.starfallTrigger !== 'auto') return attackerStatus.starfallTrigger;
-    const stats = statsOf(attackerSlot, attackerStatus, attackerSide, battleCtxFor(attackerSide));
-    return stats.attack >= stats.magicAttack ? 'physical' : 'magical';
+    const ctx = battleCtxFor(attackerSide);
+    const stats = statsOf(attackerSlot, attackerStatus, attackerSide, ctx);
+    // 比较用有效物攻（含守护乘区；面板裸值见 statsOf 注释）
+    const effAttack = ctx ? stats.attack * ctx.attackMultiplier : stats.attack;
+    return effAttack >= stats.magicAttack ? 'physical' : 'magical';
   };
 
   /** 星陨印记引爆（触发类型取攻击方更高攻击项；防守方印记层数引爆）。
@@ -2405,6 +2423,17 @@ export default function DamageCalculatorPage() {
     });
     const damageReduce = Math.min(1, Math.max(0, 1 - incoming.multiplier));
 
+    // DBT-ENGINE-052：战斗内守护物攻乘区（physical 触发、攻方为我方）折进星陨 rates 分子
+    //（面板留裸值）：attack_correction = 1 + attackIncreaseRate + defenseDecreaseRate 要等于
+    // 原分子 (1 + attackInc + defenseDec) × 乘区，故重算 attackIncreaseRate；乘区 ≤1 不改。
+    const battleMult =
+      isPhysical && attackerSide === 'my' ? (battleCtxFor('my')?.attackMultiplier ?? 1) : 1;
+    const attackIncreaseRaw = attackerChange > 0 ? attackerChange : 0;
+    const defenseDecreaseRaw = defenderChange < 0 ? -defenderChange : 0;
+    const attackIncreaseRate =
+      battleMult > 1
+        ? (1 + attackIncreaseRaw + defenseDecreaseRaw) * battleMult - 1 - defenseDecreaseRaw
+        : attackIncreaseRaw;
     try {
       return calculateStarfallMarkExplosion(
         attackerStats,
@@ -2412,8 +2441,8 @@ export default function DamageCalculatorPage() {
         triggerCategory,
         stacks,
         attackerLevel,
-        attackerChange > 0 ? attackerChange : 0,
-        defenderChange < 0 ? -defenderChange : 0,
+        attackIncreaseRate,
+        defenseDecreaseRaw,
         defenderChange > 0 ? defenderChange : 0,
         attackerChange < 0 ? -attackerChange : 0,
         incoming.effectiveTypeModifier,
