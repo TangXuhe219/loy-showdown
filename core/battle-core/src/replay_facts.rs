@@ -74,10 +74,12 @@ pub struct TurnFact {
     pub enemy_on_field: Option<u8>,
     /// 本回合**变化**的 HP：`(侧, 槽, 当前 HP)`。未变化的槽位不出现。
     pub hp: Vec<(Side, u8, i32)>,
-    /// 本回合观测到的最大 HP：`(侧, 槽, 最大 HP)`，来自 `0x131a` 回合首帧
-    /// `battle_attr[1]`（ADR-256 实测钉死口径）。只含**锚定到已知槽位**的簇；
-    /// 同回合多帧后写覆盖前写。**旧语料无此字段 = 未采集**（反序列化缺省为空，
-    /// 消费方保持自身推导值，不猜——L1-019）。加法可选字段，schema 保持 v1。
+    /// 本回合观测到的最大 HP：`(侧, 槽, 最大 HP)`，来自 `0x131a` 回合帧
+    /// `battle_attr[1]`（ADR-256 口径；每回合 1–2 帧、同回合多帧取末写覆盖，
+    /// 滞后至多一回合）。与 `hp`（回合内执行同步的**变化**增量）口径不同：
+    /// 本字段是**本回合可见锚定槽的全量观测**。只含锚定到已知槽位的簇；
+    /// 我方仅在场位可见（协议形态）。**旧语料无此字段 = 未采集**（反序列化
+    /// 缺省为空，消费方保持自身推导值，不猜——L1-019）。加法可选字段，schema 保持 v1。
     pub hp_max: Vec<(Side, u8, i32)>,
     /// 本回合新阵亡的槽位。
     pub deaths: Vec<(Side, u8)>,
@@ -414,15 +416,22 @@ impl ReplayFacts {
                 if arr.len() != 3 {
                     return Err(format!("turns[{index}].hp 条目长度非 3"));
                 }
-                let side_index = arr[0].as_u64().ok_or_else(|| format!("turns[{index}].hp 侧别非法"))? as u8;
-                let side = Side::from_index(side_index)
-                    .ok_or_else(|| format!("turns[{index}].hp 侧别越界: {side_index}"))?;
+                // 侧别先按 u64 判值再收窄：`as u8` 截断会把 256 静默变成 0=我方。
+                let side_raw = arr[0].as_u64().ok_or_else(|| format!("turns[{index}].hp 侧别非法"))?;
+                if side_raw > 1 {
+                    return Err(format!("turns[{index}].hp 侧别越界: {side_raw}"));
+                }
+                let side = Side::from_index(side_raw as u8)
+                    .ok_or_else(|| format!("turns[{index}].hp 侧别越界: {side_raw}"))?;
                 let slot = arr[1].as_u64().ok_or_else(|| format!("turns[{index}].hp 槽位非法"))?;
                 if slot > MAX_SLOT as u64 {
                     return Err(format!("turns[{index}].hp 槽位越界: {slot}"));
                 }
-                let hp_value = arr[2].as_i64().ok_or_else(|| format!("turns[{index}].hp 值非法"))?;
-                hp.push((side, slot as u8, hp_value as i32));
+                let hp_raw = arr[2].as_i64().ok_or_else(|| format!("turns[{index}].hp 值非法"))?;
+                // i32 边界显式拒收：`as i32` 截断会让越界值伪装成合法真值（L1-019）。
+                let hp_value = i32::try_from(hp_raw)
+                    .map_err(|_| format!("turns[{index}].hp 值越界: {hp_raw}"))?;
+                hp.push((side, slot as u8, hp_value));
             }
             // hpMax：加法可选字段（缺 = 未采集 = 空表）；条目结构与 hp 完全同构。
             let hp_max_json = turn_obj
@@ -439,17 +448,23 @@ impl ReplayFacts {
                 if arr.len() != 3 {
                     return Err(format!("turns[{index}].hpMax 条目长度非 3"));
                 }
-                let side_index =
-                    arr[0].as_u64().ok_or_else(|| format!("turns[{index}].hpMax 侧别非法"))? as u8;
-                let side = Side::from_index(side_index)
-                    .ok_or_else(|| format!("turns[{index}].hpMax 侧别越界: {side_index}"))?;
+                // 侧别/值域与 hp 同一套防截断校验（同类同修，L2-010）。
+                let side_raw =
+                    arr[0].as_u64().ok_or_else(|| format!("turns[{index}].hpMax 侧别非法"))?;
+                if side_raw > 1 {
+                    return Err(format!("turns[{index}].hpMax 侧别越界: {side_raw}"));
+                }
+                let side = Side::from_index(side_raw as u8)
+                    .ok_or_else(|| format!("turns[{index}].hpMax 侧别越界: {side_raw}"))?;
                 let slot = arr[1].as_u64().ok_or_else(|| format!("turns[{index}].hpMax 槽位非法"))?;
                 if slot > MAX_SLOT as u64 {
                     return Err(format!("turns[{index}].hpMax 槽位越界: {slot}"));
                 }
-                let hp_max_value =
+                let hp_max_raw =
                     arr[2].as_i64().ok_or_else(|| format!("turns[{index}].hpMax 值非法"))?;
-                hp_max.push((side, slot as u8, hp_max_value as i32));
+                let hp_max_value = i32::try_from(hp_max_raw)
+                    .map_err(|_| format!("turns[{index}].hpMax 值越界: {hp_max_raw}"))?;
+                hp_max.push((side, slot as u8, hp_max_value));
             }
             let deaths_json = turn_obj.get("deaths").and_then(Value::as_array).cloned().unwrap_or_default();
             if deaths_json.len() > MAX_DEATH_ENTRIES_PER_TURN {
@@ -461,9 +476,13 @@ impl ReplayFacts {
                 if arr.len() != 2 {
                     return Err(format!("turns[{index}].deaths 条目长度非 2"));
                 }
-                let side_index = arr[0].as_u64().ok_or_else(|| format!("turns[{index}].deaths 侧别非法"))? as u8;
-                let side = Side::from_index(side_index)
-                    .ok_or_else(|| format!("turns[{index}].deaths 侧别越界: {side_index}"))?;
+                let side_raw =
+                    arr[0].as_u64().ok_or_else(|| format!("turns[{index}].deaths 侧别非法"))?;
+                if side_raw > 1 {
+                    return Err(format!("turns[{index}].deaths 侧别越界: {side_raw}"));
+                }
+                let side = Side::from_index(side_raw as u8)
+                    .ok_or_else(|| format!("turns[{index}].deaths 侧别越界: {side_raw}"))?;
                 let slot = arr[1].as_u64().ok_or_else(|| format!("turns[{index}].deaths 槽位非法"))?;
                 if slot > MAX_SLOT as u64 {
                     return Err(format!("turns[{index}].deaths 槽位越界: {slot}"));
@@ -585,6 +604,18 @@ mod tests {
             .map(|slot| (Side::My, slot % 6, 1))
             .collect();
         assert_eq!(facts2.ingest(too_many_max), Err(IngestError::Overflow));
+
+        // 防截断拒收（hp/hpMax 同一套）：侧别 256 不得被 `as u8` 静默收成 0=我方；
+        // i32 范围外的值不得被 `as i32` 伪装成合法真值。
+        let side_trap = json.replace("[[0,0,300]", "[[256,0,300]");
+        assert!(ReplayFacts::from_json(&side_trap).is_err());
+        let value_trap = json.replace("[1,2,260]", "[1,2,4294967596]");
+        assert!(ReplayFacts::from_json(&value_trap).is_err());
+        let hp_value_trap = json.replace(
+            concat!("\"hp", "\":[[0,0,280]]"),
+            concat!("\"hp", "\":[[0,0,4294967596]]"),
+        );
+        assert!(ReplayFacts::from_json(&hp_value_trap).is_err());
     }
 
     /// 幂等：同回合重复喂入只记一次，重复条数如实计数。

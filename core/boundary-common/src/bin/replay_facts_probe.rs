@@ -240,8 +240,12 @@ fn main() {
                     cur_enemy_on_field = en_of;
                 }
                 // hpMax 真值（ADR-506 §D5）：0x131a creature `battle_attr[1]`（ADR-256
-                // 实测钉死：[1]=最大HP、[25]=当前HP）。槽位解析与 my_of 同链（实体锚
-                // 优先、簇锚回落），未定槽如实跳过不猜；同回合多帧后写覆盖前写。
+                // 口径：[1]=最大HP、[25]=当前HP；desktop 生产 hp_of 同源消费）。
+                // 槽位解析与 my_of 同链（实体锚优先、簇锚回落），未定槽如实跳过不猜。
+                // 帧口径：0x131a 每回合 1–2 帧（实测 38 回合 54 帧），同回合多帧后写
+                // 覆盖前写 = 取末帧 ⇒ 语义为「回合帧 hpMax」，滞后至多一回合。
+                // 覆盖面不对称（协议形态所致）：我方只发在战位（my_on_field）⇒ 我方
+                // 后排槽本通道不可见；敌方全列表 6 槽可见——如实缺口，不猜不补。
                 for (side, list) in [
                     (Side::My, &rc.my_on_field),
                     (Side::Enemy, &rc.enemy),
@@ -256,7 +260,8 @@ fn main() {
                             continue;
                         }
                         let Some(&max_hp) = c.battle_attr.get(1) else { continue };
-                        if max_hp <= 0 {
+                        // 防截断（L1-019）：越界/非正值不 `as i32` 硬转，跳过并保持计数。
+                        if max_hp <= 0 || max_hp > i32::MAX as i64 {
                             continue;
                         }
                         let key = (side.index(), slot);
@@ -267,6 +272,9 @@ fn main() {
                             entry.2 = max_hp as i32;
                         } else {
                             cur_hp_max.push((side.index(), slot, max_hp as i32));
+                            // 计数口径：仅统计**去重后的新槽位写入**（跨帧覆盖不重复
+                            // 计），与 hp_entries（逐同步事件累计）不同口径，并排读时
+                            // 注意分母含义不同。
                             hp_max_entries += 1;
                         }
                     }
