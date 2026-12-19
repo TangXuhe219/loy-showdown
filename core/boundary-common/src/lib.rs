@@ -36,6 +36,8 @@ pub mod rank_view;
 pub mod contract_hash_generated;
 /// 伤害预览与威胁分单点（E7/E2 · ADR-206 D6）：wasm/ffi 双边界共用，禁止再各自复制。
 pub mod preview;
+/// 对位/局面画像（ADR-505）：引擎派生的单宠交换卡、退路/后备、节奏/双换构造与阵容结构摘要。
+pub mod matchup_profile;
 /// ADR-423 P0.5：薄预估（不依赖引擎会话的只读伤害估算；wasm/ffi 同形 JSON）。
 pub mod quick_estimate;
 /// 面板内容组装单点（受击威胁表 KO 回合 / 防御候选解析）：两端只渲染，禁止各自排序截断。

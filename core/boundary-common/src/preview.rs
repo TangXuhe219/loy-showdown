@@ -222,7 +222,7 @@ pub fn one_skill(
 /// 只对**原本不在出战位**的那一侧触发入场特性（与 `bench_entry_preview` 同口径；
 /// 已在出战位的一侧其入场效果早已在真实状态里，再触发一次会重复叠加）。
 /// 任一侧不可战（阵亡 / 占位）或下标越界 ⇒ `None`。
-fn scratch_state_with(
+pub(crate) fn scratch_state_with(
     state: &BattleState,
     engine: &BattleEngine,
     attacker_side: usize,

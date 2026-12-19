@@ -8,6 +8,10 @@
 //!     PVP 标准培养；面板走引擎公式）；
 //!   - 强搜索臂 `mcts`（同引擎更高迭代预算，版本化标注）、人类行为克隆臂
 //!     `human_clone`（单列不混统计）、剧本计划臂 `gamescript_plan`（单列不混统计）。
+//!   - ADR-505 风格臂（v2 扩展）：`style_balanced` / `style_conservative` /
+//!     `style_aggressive`（`StyleAgent` + `StyleBeliefConfig`：观测可见性 + K 世界信念 Q +
+//!     画像分项；含风格机体的对位走阵亡暂停引擎让 `choose_forced_switch` 接管补位）；
+//!     矩阵行 additive 增 `self_style_belief`，summary 与报告顶层增 `style_belief` 可观测统计。
 //! - **单/多 world 两列**：fixed 对手只跑 `single_world`（world 0）；hidden 对手跑 K 个
 //!   世界：`single_world` = `single_world_index` 指定世界的结果，`multi_world` = K 世界
 //!   按先验权重合成期望（pooled 分母 + Wilson 95% CI + 每 world 明细）。世界 seed 由
@@ -55,8 +59,12 @@ use crate::gamescript_event_adapter::EngineEventAdapter;
 use crate::human_clone::{HumanCloneAgent, HumanCloneModel};
 use crate::manifest;
 use crate::recorder::TurnRecorder;
-use crate::runner::{game_seed, run_game_guarded_opts, ScriptedOpts, SelfPlayAgent};
+use crate::runner::{
+    default_type_resolver, game_seed, run_game_guarded_opts, run_game_guarded_opts_paused_faints,
+    ScriptedOpts, SelfPlayAgent,
+};
 use crate::sampler::SourcedSide;
+use crate::style_policy::{StyleAgent, StyleBeliefConfig, StyleBeliefStats};
 use crate::world_sampler::{
     derive_world_seed, sample_world, HiddenWorldConfig, SampledWorld, SampledWorldTeam,
 };
@@ -169,6 +177,8 @@ struct MatchupResult {
     calib_excluded_engine_errors: usize,
     /// ADR-487 Batch B：受测方（side 0）为 belief_mcts 时的信念搜索累计统计。
     belief_stats: BeliefSearchAccumulator,
+    /// ADR-505：受测方（side 0）为 style_* 时的 observed/belief 决策统计。
+    style_belief_stats: StyleBeliefStats,
 }
 
 // ─────────────────────────── 运行时上下文（资产/模型） ───────────────────────────
@@ -421,7 +431,7 @@ impl HiddenPoolCtx {
                     skeleton_ids.push(sid);
                 }
             }
-            if d.kind == "belief_mcts" {
+            if d.kind == "belief_mcts" || ai_bench::parse_style_kind(&d.kind).is_some() {
                 needs_belief_domain = true;
             }
         }
@@ -523,12 +533,22 @@ fn weighted_expected_rate(worlds: &[(f64, MatchupCounters)]) -> Option<f64> {
     }
 }
 
-/// ADR-487 Batch B：受测方有效世界数（belief_mcts 取实测均值；其它臂恒 1）。
-fn self_def_effective_worlds(def: &AgentDef, stats: &BeliefSearchAccumulator) -> f64 {
+/// ADR-487 Batch B / ADR-505：受测方有效世界数（belief_mcts/style_* 取实测均值；
+/// 其它臂恒 1）。
+fn self_def_effective_worlds(
+    def: &AgentDef,
+    stats: &BeliefSearchAccumulator,
+    style_stats: Option<&StyleBeliefStats>,
+) -> f64 {
     if def.kind == "belief_mcts" {
         stats
             .effective_worlds_mean()
             .map(round4)
+            .unwrap_or(def.belief_k.unwrap_or(3) as f64)
+    } else if ai_bench::parse_style_kind(&def.kind).is_some() {
+        style_stats
+            .filter(|s| s.decisions > 0)
+            .map(|s| round4(s.mean_worlds()))
             .unwrap_or(def.belief_k.unwrap_or(3) as f64)
     } else {
         1.0
@@ -604,6 +624,37 @@ fn build_arm_agent(
             );
             Ok(SelfPlayAgent::Belief(Box::new(agent)))
         }
+        kind if ai_bench::parse_style_kind(kind).is_some() => {
+            let style = ai_bench::parse_style_kind(kind).expect("checked style kind");
+            let domain = ctx
+                .belief_domain
+                .clone()
+                .ok_or_else(|| anyhow!("{} 缺合法域（内部错误）", def.id))?;
+            let k = def.belief_k.unwrap_or(3);
+            let visibility_policy = match def.belief_visibility.as_deref() {
+                None | Some("protocol_roster_v1") => BeliefVisibilityPolicy::ProtocolRoster,
+                Some("opponent_active_only_conservative") => {
+                    BeliefVisibilityPolicy::ActiveOnlyConservative
+                }
+                Some(other) => bail!("{} 的 belief_visibility 未知: {other}", def.id),
+            };
+            let rollout_turns = def.rollout_turns.or(cfg.rollout_turns).unwrap_or(20);
+            let iterations = def.iterations.unwrap_or(30).max(1);
+            let agent =
+                StyleAgent::new(style, default_type_resolver, iterations, rollout_turns, 0)
+                    .with_belief(StyleBeliefConfig {
+                        domain,
+                        prior: ctx.belief_prior.clone(),
+                        anchors: ctx.anchors.clone(),
+                        world: BeliefWorldConfig {
+                            k,
+                            max_lineup_hypotheses: DEFAULT_MAX_LINEUP_HYPOTHESES,
+                        },
+                        visibility_policy,
+                        q_tail_alpha: 0.3,
+                    });
+            Ok(SelfPlayAgent::Style(Box::new(agent)))
+        }
         _ => ai_bench::build_agent(def, cfg, all, 0),
     }
 }
@@ -669,6 +720,10 @@ fn run_hidden_matchup(
     } else {
         1
     };
+    // ADR-505：含风格机体的对位用阵亡暂停引擎，让 `StyleAgent::choose_forced_switch`
+    // 接管补位；其余对位保持既有 run_game_guarded_opts 行为不变。
+    let paused_faints = ai_bench::parse_style_kind(&self_def.kind).is_some()
+        || ai_bench::parse_style_kind(&opp_def.kind).is_some();
     let k = cfg.hidden_world.as_ref().map(|h| h.k).unwrap_or(1);
     let weight = if hidden && k > 0 {
         1.0 / k as f64
@@ -718,21 +773,39 @@ fn run_hidden_matchup(
             };
             let mut rng = SimpleRng::from_seed(rng_seed);
             let mut rec = TurnRecorder::benchmark();
-            let outcome = run_game_guarded_opts(
-                g,
-                self_sourced,
-                &opp_team,
-                global_pool,
-                &mut rng,
-                &mut rec,
-                &mut a0,
-                &mut a1,
-                None,
-                &ScriptedOpts::default(),
-            );
+            let outcome = if paused_faints {
+                run_game_guarded_opts_paused_faints(
+                    g,
+                    self_sourced,
+                    &opp_team,
+                    global_pool,
+                    &mut rng,
+                    &mut rec,
+                    &mut a0,
+                    &mut a1,
+                    None,
+                    &ScriptedOpts::default(),
+                )
+            } else {
+                run_game_guarded_opts(
+                    g,
+                    self_sourced,
+                    &opp_team,
+                    global_pool,
+                    &mut rng,
+                    &mut rec,
+                    &mut a0,
+                    &mut a1,
+                    None,
+                    &ScriptedOpts::default(),
+                )
+            };
             counters.record(outcome.winner_idx, &outcome.end_reason, outcome.total_turns);
             if let Some(acc) = a0.belief_accumulator() {
                 out.belief_stats.merge(acc);
+            }
+            if let Some(st) = a0.style_belief_stats() {
+                out.style_belief_stats.merge(&st);
             }
             if self_def.kind == "calib_mcts" {
                 out.calib_games_total += 1;
@@ -1659,6 +1732,7 @@ pub fn run_hidden_pool(cfg: &HiddenPoolConfig) -> Result<HiddenPoolRun> {
     let mut calib_excluded_engine_errors = 0usize;
     let mut calib_arm_id = String::new();
     let mut self_belief_totals: BTreeMap<String, BeliefSearchAccumulator> = BTreeMap::new();
+    let mut style_belief_totals: BTreeMap<String, StyleBeliefStats> = BTreeMap::new();
 
     // 预计算世界摘要
     for (opp_idx, worlds) in &worlds_by_opp {
@@ -1690,6 +1764,15 @@ pub fn run_hidden_pool(cfg: &HiddenPoolConfig) -> Result<HiddenPoolRun> {
                 .entry(self_def.id.clone())
                 .or_default()
                 .merge(&r.belief_stats);
+        }
+        if r.style_belief_stats.decisions > 0
+            && category != "human_clone"
+            && category != "gamescript_plan"
+        {
+            style_belief_totals
+                .entry(self_def.id.clone())
+                .or_default()
+                .merge(&r.style_belief_stats);
         }
         if self_def.kind == "calib_mcts" {
             calib_arm_id = self_def.id.clone();
@@ -1766,9 +1849,18 @@ pub fn run_hidden_pool(cfg: &HiddenPoolConfig) -> Result<HiddenPoolRun> {
             "self": self_def.id,
             "self_label": self_def.label.clone().unwrap_or_else(|| self_def.id.clone()),
             "self_kind": self_def.kind,
-            "self_effective_worlds": self_def_effective_worlds(self_def, &r.belief_stats),
+            "self_effective_worlds": self_def_effective_worlds(
+                self_def,
+                &r.belief_stats,
+                Some(&r.style_belief_stats),
+            ),
             "self_belief": if r.belief_stats.decisions > 0 {
                 r.belief_stats.to_json()
+            } else {
+                Value::Null
+            },
+            "self_style_belief": if r.style_belief_stats.decisions > 0 {
+                serde_json::to_value(&r.style_belief_stats).unwrap_or(Value::Null)
             } else {
                 Value::Null
             },
@@ -1796,18 +1888,27 @@ pub fn run_hidden_pool(cfg: &HiddenPoolConfig) -> Result<HiddenPoolRun> {
         let (sc, _) = aggregate_cell_counters(&self_play_rows, None, Some(&sdef.id), "single");
         let (mc, mc_cells) = aggregate_cell_counters(&self_play_rows, None, Some(&sdef.id), "multi");
         let belief_total = self_belief_totals.get(&sdef.id);
+        let style_total = style_belief_totals.get(&sdef.id);
+        let effective_worlds = if let Some(st) = style_total {
+            round4(st.mean_worlds())
+        } else {
+            belief_total
+                .and_then(|a| a.effective_worlds_mean())
+                .map(round4)
+                .unwrap_or_else(|| if sdef.kind == "belief_mcts" {
+                    sdef.belief_k.unwrap_or(3) as f64
+                } else {
+                    1.0
+                })
+        };
         by_self.insert(
             sdef.id.clone(),
             json!({
-                "self_effective_worlds": belief_total
-                    .and_then(|a| a.effective_worlds_mean())
-                    .map(round4)
-                    .unwrap_or_else(|| if sdef.kind == "belief_mcts" {
-                        sdef.belief_k.unwrap_or(3) as f64
-                    } else {
-                        1.0
-                    }),
+                "self_effective_worlds": effective_worlds,
                 "self_belief": belief_total.map(|a| a.to_json()).unwrap_or(Value::Null),
+                "self_style_belief": style_total
+                    .map(|s| serde_json::to_value(s).unwrap_or(Value::Null))
+                    .unwrap_or(Value::Null),
                 "single_world": rate_summary_json(&sc),
                 "multi_world": if mc_cells == 0 {
                     json!({"status":"not_applicable"})
@@ -1938,6 +2039,36 @@ pub fn run_hidden_pool(cfg: &HiddenPoolConfig) -> Result<HiddenPoolRun> {
             "note": "ADR-487 Batch B 信念多世界搜索可观测统计（effective_worlds/回退/降级计数/假设分布）",
         });
     }
+    if cfg
+        .pool
+        .self_agents
+        .iter()
+        .any(|d| ai_bench::parse_style_kind(&d.kind).is_some())
+    {
+        let arms: serde_json::Map<String, Value> = cfg
+            .pool
+            .self_agents
+            .iter()
+            .filter(|d| ai_bench::parse_style_kind(&d.kind).is_some())
+            .map(|d| {
+                (
+                    d.id.clone(),
+                    json!({
+                        "k": d.belief_k.unwrap_or(3),
+                        "iterations": d.iterations.unwrap_or(30),
+                        "visibility_policy": d.belief_visibility.clone().unwrap_or_else(|| "protocol_roster_v1".into()),
+                        "stats": style_belief_totals.get(&d.id)
+                            .map(|s| serde_json::to_value(s).unwrap_or(Value::Null))
+                            .unwrap_or(Value::Null),
+                    }),
+                )
+            })
+            .collect();
+        summary["style_belief"] = json!({
+            "arms": arms,
+            "note": "ADR-505 observed/belief 风格机体可观测统计（worlds/回退/调降）",
+        });
+    }
 
     // 镜像 sanity（fixed legacy mirror，仅 single_world）
     let sanity = build_sanity(&cfg.pool, &matrix);
@@ -2016,9 +2147,14 @@ pub fn run_hidden_pool(cfg: &HiddenPoolConfig) -> Result<HiddenPoolRun> {
     });
 
     let mut degradations: Vec<String> = Vec::new();
-    if cfg.pool.self_agents.iter().any(|d| d.kind != "belief_mcts") {
+    if cfg
+        .pool
+        .self_agents
+        .iter()
+        .any(|d| d.kind != "belief_mcts" && ai_bench::parse_style_kind(&d.kind).is_none())
+    {
         degradations.push(
-            "omniscient_self_arms: 非 belief_mcts 受测方仍以引擎全知状态运行（formal_v1 既有口径）；belief_mcts 臂按观测可见性 + 信念世界采样运行（ADR-487 Batch B）".into(),
+            "omniscient_self_arms: 非 belief_mcts / style_* 受测方仍以引擎全知状态运行（formal_v1 既有口径）；belief_mcts 与 style_* 臂按观测可见性 + 信念世界采样运行（ADR-487 Batch B / ADR-505）".into(),
         );
     }
     if cfg.pool.self_agents.iter().any(|d| d.kind == "belief_mcts") {
@@ -2034,6 +2170,17 @@ pub fn run_hidden_pool(cfg: &HiddenPoolConfig) -> Result<HiddenPoolRun> {
         degradations.push("belief_trait_from_domain_vs_bench: 隐藏池对手队伍未显式配置特性（真值 trait=None）；信念世界按形态域候选为未揭示特性取值（真实游戏口径）——输入前提差异只影响绝对胜率，K=1/K=3 同口径".into());
         if belief_prior_meta.is_none() {
             degradations.push("belief_usage_prior_not_injected: belief_mcts 臂未注入 prior_bundle 使用率/阵容先验 → 未揭示技能均匀学习面 / 未揭示物种域均匀（逐臂 self_belief.degradation_counts 计数；显式降级不冒充）".into());
+        }
+    }
+    if cfg
+        .pool
+        .self_agents
+        .iter()
+        .any(|d| ai_bench::parse_style_kind(&d.kind).is_some())
+    {
+        degradations.push("style_observed_input: style_* 受测方挂 StyleBeliefConfig（观测可见性 + K 世界信念采样 + 风格画像分项）；不读取对手隐藏真值（ADR-505/487）".into());
+        if belief_prior_meta.is_none() {
+            degradations.push("style_usage_prior_not_injected: style_* 臂未注入 prior_bundle → 未揭示技能/物种走显式均匀降级（style_belief.arms[*].stats.fallback_reasons 计数）".into());
         }
     }
     degradations.extend([
@@ -2073,6 +2220,7 @@ pub fn run_hidden_pool(cfg: &HiddenPoolConfig) -> Result<HiddenPoolRun> {
         "matrix": matrix,
         "summary": summary,
         "belief_search": summary.get("belief_search").cloned().unwrap_or(Value::Null),
+        "style_belief": summary.get("style_belief").cloned().unwrap_or(Value::Null),
         "sanity": sanity,
         "exploitability_nash": {
             "status": "not_integrated",
@@ -2549,5 +2697,65 @@ mod tests {
             .unwrap();
         assert!(cal_row["self_belief"].is_null());
         assert_eq!(cal_row["self_effective_worlds"], 1.0);
+    }
+
+    #[test]
+    fn style_arm_runs_with_belief_stats_and_reproducible() {
+        let (_dir, db_path) = write_db();
+        let mut pool = test_pool(true);
+        let mut style = pool.self_agents[0].clone();
+        style.id = "self_style_balanced".into();
+        style.kind = "style_balanced".into();
+        style.iterations = Some(2);
+        style.belief_k = Some(2);
+        style.belief_visibility = Some("protocol_roster_v1".into());
+        style.rollout_policy = Some("heuristic".into());
+        style.frontier_heuristics = Some(false);
+        pool.self_agents = vec![style];
+        let bytes = serde_json::to_vec(&pool).unwrap();
+        let cfg = HiddenPoolConfig {
+            pool,
+            pool_bytes: bytes,
+            pool_path: PathBuf::from("pool_v2_style_test.json"),
+            db_path: db_path.clone(),
+            games_per_matchup: 1,
+            seed: 23,
+            threads: 1,
+            seed_data_dir: PathBuf::from("assets/seed_data"),
+            human_clone_prior: None,
+            belief_prior: None,
+        };
+        let a = run_hidden_pool(&cfg).unwrap();
+        let b = run_hidden_pool(&cfg).unwrap();
+        assert_eq!(
+            canonical_json(&a.pool_report),
+            canonical_json(&b.pool_report),
+            "含 style_* 臂的同 seed 双跑必须逐字节一致"
+        );
+        let rep = &a.pool_report;
+        let row = rep["matrix"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["self"] == "self_style_balanced" && r["opponent"] == "rule_based")
+            .unwrap();
+        assert_eq!(row["self_kind"], "style_balanced");
+        assert!(row["self_belief"].is_null());
+        let stats = &row["self_style_belief"];
+        assert!(stats["decisions"].as_u64().unwrap() > 0, "style 统计应非空: {stats}");
+        assert_eq!(stats["fallbacks"].as_u64().unwrap(), 0);
+        assert_eq!(stats["multi_world_decisions"].as_u64().unwrap(), stats["decisions"].as_u64().unwrap());
+        assert!(stats["worlds_total"].as_u64().unwrap() == stats["decisions"].as_u64().unwrap() * 2);
+        assert_eq!(row["self_effective_worlds"], 2.0);
+        assert_eq!(rep["style_belief"]["arms"]["self_style_balanced"]["k"], 2);
+        // hidden 对手（world_policy=hidden）对位也应可跑且带风格统计
+        let hidden_row = rep["matrix"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["self"] == "self_style_balanced" && r["opponent"] == "hidden_rule")
+            .unwrap();
+        assert_eq!(hidden_row["multi_world"]["status"], "measured");
+        assert!(hidden_row["self_style_belief"]["decisions"].as_u64().unwrap() > 0);
     }
 }

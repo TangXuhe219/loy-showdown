@@ -248,6 +248,17 @@ pub struct AgentDef {
     pub belief_visibility: Option<String>,
 }
 
+/// ADR-505：隐藏信息池/评估编排用的风格机体 kind（`style_balanced` / `style_conservative` /
+/// `style_aggressive`）；构造需合法域/先验上下文，由 `hidden_pool::build_arm_agent` 负责。
+pub(crate) fn parse_style_kind(kind: &str) -> Option<crate::style_policy::StyleKind> {
+    match kind {
+        "style_balanced" => Some(crate::style_policy::StyleKind::Balanced),
+        "style_conservative" => Some(crate::style_policy::StyleKind::Conservative),
+        "style_aggressive" => Some(crate::style_policy::StyleKind::Aggressive),
+        _ => None,
+    }
+}
+
 impl PoolConfig {
     pub fn from_slice(bytes: &[u8]) -> Result<Self> {
         let cfg: Self = serde_json::from_slice(bytes)
@@ -287,7 +298,14 @@ impl PoolConfig {
             );
             let v2_known = matches!(
                 d.kind.as_str(),
-                "mcts" | "calib_mcts" | "human_clone" | "gamescript_plan" | "belief_mcts"
+                "mcts"
+                    | "calib_mcts"
+                    | "human_clone"
+                    | "gamescript_plan"
+                    | "belief_mcts"
+                    | "style_balanced"
+                    | "style_conservative"
+                    | "style_aggressive"
             );
             if !known && !(self.version >= 2 && v2_known) {
                 bail!("agent {} 的 kind 未知: {}", d.id, d.kind);
@@ -330,16 +348,22 @@ impl PoolConfig {
                 }
             }
             if let Some(k) = d.belief_k {
-                if d.kind != "belief_mcts" {
-                    bail!("agent {} 的 belief_k 仅对 kind=belief_mcts 生效", d.id);
+                if d.kind != "belief_mcts" && parse_style_kind(&d.kind).is_none() {
+                    bail!(
+                        "agent {} 的 belief_k 仅对 kind=belief_mcts / style_* 生效",
+                        d.id
+                    );
                 }
                 if k == 0 || k > 32 {
                     bail!("agent {} 的 belief_k 必须在 1..=32（实际 {}）", d.id, k);
                 }
             }
             if let Some(vis) = &d.belief_visibility {
-                if d.kind != "belief_mcts" {
-                    bail!("agent {} 的 belief_visibility 仅对 kind=belief_mcts 生效", d.id);
+                if d.kind != "belief_mcts" && parse_style_kind(&d.kind).is_none() {
+                    bail!(
+                        "agent {} 的 belief_visibility 仅对 kind=belief_mcts / style_* 生效",
+                        d.id
+                    );
                 }
                 if !matches!(
                     vis.as_str(),
@@ -720,6 +744,11 @@ pub(crate) fn build_agent(
         "belief_mcts" => bail!(
             "agent {} 的 kind `belief_mcts`（ADR-487 Batch B）需由隐藏信息池编排器构建（需合法域/先验上下文）",
             def.id
+        ),
+        "style_balanced" | "style_conservative" | "style_aggressive" => bail!(
+            "agent {} 的 kind `{}`（ADR-505 风格机体）需由隐藏信息池编排器构建（需合法域/先验上下文）",
+            def.id,
+            def.kind
         ),
         other => bail!("agent {} 的 kind 未知: {}", def.id, other),
     }
