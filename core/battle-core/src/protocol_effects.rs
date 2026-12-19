@@ -109,6 +109,8 @@ pub fn apply_effects_to_pet(
     // 吸血层数帧内取最大、循环后单次覆写（对齐 wasm 历史先收后写语义：协议权威，
     // 覆写而非累加——上一帧的额度消失就降，不吃旧值）。
     let mut lifesteal_layers: i32 = 0;
+    // 萌化层数（21020040；DBT-ENGINE-054）：帧内取最大，循环后单点同步（见收尾注释）。
+    let mut protocol_moe: Option<i32> = None;
     for eff in effects {
         // 层数上限 99：CORR-BATTLE-031（协议层数可合法两位数，禁宝可梦 ±6/9 先验）+
         // 参照 CORR-BATTLE-087 的 99 层实例（迪莫五形态特性 MAX_STACKS=99）；写入侧
@@ -116,6 +118,14 @@ pub fn apply_effects_to_pet(
         // （20010060 魔防提升）；能力等级实测线性生效（20010010:10 → +100%，:20 → +200%、
         // :25 → +250%），旧 clamp(1, 9) 会把 >9 层截到 9（+90%）造成 effective_stats 偏差。
         let stacks = eff.stacks.clamp(1, 99);
+        // 萌化（21020040；DBT-ENGINE-054）：协议层数 = 该精灵当前萌化层数（官方术语表：
+        // 退化到上一阶，种族资质相应降低）。循环后统一与引擎 `moe_stacks` 同步：
+        // 增 → 沿退化链退化（`apply_devolution_by` 同一逐层口径）；减 / 缺席 → 沿链回升。
+        // 不在此处计 applied，由收尾的单点同步统一计数。
+        if eff.id == 210_20040 {
+            protocol_moe = Some(protocol_moe.map_or(stacks, |v| v.max(stacks)));
+            continue;
+        }
         // 通用「连击」（20450050）：协议 k 层 = 连击技 +k 段，对应引擎 `hitCount`
         // trait_buff（`derive_hit_count` 同门槛：仅连击技能生效）。协议实证（ADR-434 §5.8）：
         // 施放前持 k 层的 19 次连击技施放全部 = 基础 + k，54 次已知非连击技全部 1 段。
@@ -221,6 +231,15 @@ pub fn apply_effects_to_pet(
         );
         receipt.lifesteal_layers = lifesteal_layers;
     }
+    // 萌化层数快照重建（21020040；DBT-ENGINE-054）：协议效果账按口径为「当前生效效果全量」——
+    // 本帧无 21020040 ⇒ 目标 0（解除萌化 / 效果消失时沿链回升）。**下场不会消失**（官方术语表 /
+    // CORR-BATTLE-020）——换下保留依赖协议帧仍把 21020040 留在该宠效果账（前端 clearEffectsOnSwitch
+    // 只移印记），本函数不另做换人特判。与引擎 `moe_stacks` 差量同步（`sync_moe_stacks_from_protocol`：
+    // 增 → 沿退化链、减 → 沿链回升；不重算 maxHp）。
+    if protocol_moe.is_some() {
+        receipt.applied += 1;
+    }
+    pet.sync_moe_stacks_from_protocol(protocol_moe.unwrap_or(0));
     receipt
 }
 
@@ -563,5 +582,67 @@ mod tests {
         let r = apply_effects_to_pet(&mut p, true, true, &[e.clone(), e]);
         assert_eq!(r.applied, 2);
         assert_eq!(p.trait_buffs.get(name), Some(&2), "max 幂等不叠层");
+    }
+
+    /// 萌化（21020040；DBT-ENGINE-054）：协议层数 = 该精灵萌化层数 → `moe_stacks` 与
+    /// 沿退化链的六维回落；缺席即回升（快照重建）。不改 `max_hp`（协议 hpMax 权威）。
+    #[test]
+    fn meng_hua_effect_degrades_stats_and_restores() {
+        use crate::models::battle_pet_spec::{BattlePetSpec, DevolutionStage, PetStatsSpec};
+        let stage = |name: &str, v: i32| DevolutionStage {
+            name: Some(name.to_string()),
+            trait_name: None,
+            hp: v,
+            attack: v,
+            magic_attack: v,
+            defense: v,
+            magic_defense: v,
+            speed: v,
+        };
+        let mut p = PetBattleState::new(
+            BattlePetSpec {
+                id: "p0".to_string(),
+                name: "测试精灵".to_string(),
+                level: 60,
+                stats: PetStatsSpec {
+                    hp: 120,
+                    attack: 120,
+                    magic_attack: 120,
+                    defense: 120,
+                    magic_defense: 120,
+                    speed: 120,
+                },
+                devolution_chain: Some(vec![stage("幼年", 60), stage("成年", 120)]),
+                initial_evolution_index: Some(1),
+                ..Default::default()
+            },
+            0,
+            300,
+            10,
+            10,
+        );
+        let max_hp_before = p.max_hp;
+        let r = apply_effects_to_pet(&mut p, false, true, &[eff(21020040, 1)]);
+        assert_eq!(r.applied, 1);
+        assert_eq!(r.unmapped, 0, "21020040 不再是未映射");
+        assert_eq!(p.moe_stacks, 1);
+        assert_eq!(p.spec.stats.attack, 60, "1 层萌化退到上一阶（60 攻）");
+        assert_eq!(p.spec.name, "幼年");
+        assert_eq!(p.max_hp, max_hp_before, "协议口径不重算 max_hp（协议 hpMax 权威）");
+        // 同一帧再同步同一层：幂等
+        let r = apply_effects_to_pet(&mut p, false, true, &[eff(21020040, 1)]);
+        assert_eq!(r.applied, 1);
+        assert_eq!(p.spec.stats.attack, 60);
+        // 快照缺席 ⇒ 解除萌化，沿链回升
+        let r = apply_effects_to_pet(&mut p, false, true, &[]);
+        assert_eq!(r.applied, 0);
+        assert_eq!(p.moe_stacks, 0);
+        assert_eq!(p.spec.stats.attack, 120, "回升到原阶");
+        assert_eq!(p.spec.name, "成年");
+        // 帧内多条 21020040：取最大层数（不累加）；超链长按可退步数止步。
+        let r = apply_effects_to_pet(&mut p, false, true, &[eff(21020040, 1), eff(21020040, 2)]);
+        assert_eq!(r.applied, 1);
+        assert_eq!(p.moe_stacks, 2, "帧内取 max（1+2 不累加成 3）");
+        assert_eq!(p.spec.stats.attack, 60, "2 阶链退到链底后止步");
     }
 }

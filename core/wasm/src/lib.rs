@@ -6364,6 +6364,10 @@ fn apply_protocol_truth_in(sess: &mut battle_session::SessionState, v: &serde_js
                     new_protocol_vampirism.push((side_idx, pet_idx));
                     vampirism_applied += 1;
                 }
+            } else {
+                // 萌化层数快照重建（DBT-ENGINE-054）：本行无 effects 键 ⇒ 视同协议效果账为空
+                // ⇒ 萌化目标 0（解除萌化照常沿链回升）。
+                pet.sync_moe_stacks_from_protocol(0);
             }
             applied += 1;
         }
