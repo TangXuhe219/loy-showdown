@@ -972,13 +972,15 @@ impl SkillEffect for PoZhanSkillEffect {
     }
 }
 
-/// 破防 — 敌方获得双防-70%（各 -7 层）；应对防御：额外使被应对技能冷却2回合。
+/// 破防 — 敌方获得双防-80%（各 -8 层）；应对防御：额外使被应对技能冷却2回合。
+///
+/// 口径（1.112.0.179 / 2026.10 公告：双防 -70%→-80%，DBT-ENGINE-055）：每 10% = 1 层 ⇒ -8 层。
 pub struct PoFangSkillEffect;
 impl SkillEffect for PoFangSkillEffect {
     fn apply_status_effect(&self, ctx: &mut dyn EffectContext, attacker_idx: usize, _skill: &BattleSkillSpec) {
         let enemy = ctx.opponent_index(attacker_idx);
-        ctx.apply_buff(enemy, "defense", -7);
-        ctx.apply_buff(enemy, "magicDefense", -7);
+        ctx.apply_buff(enemy, "defense", -8);
+        ctx.apply_buff(enemy, "magicDefense", -8);
     }
 
     fn apply_on_counter_success(&self, ctx: &mut dyn EffectContext, attacker_idx: usize, _defender_idx: usize, _skill: &BattleSkillSpec, _result: &crate::models::damage_result::DamageResult) {

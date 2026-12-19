@@ -4,11 +4,11 @@ use crate::models::battle_skill_spec::BattleSkillSpec;
 use crate::models::battle_state::BattleState;
 use crate::models::skill_choice::SkillChoice;
 
-/// 异类 — 携带的翼系攻击技能获得选择：能耗 +1，攻击时吸血 50%（官方文本）。
+/// 异类 — 携带的翼系攻击技能获得选择：能耗 +1，攻击时吸血 100%（官方文本，1.112.0.179 / 2026.10 公告：50%→100%，DBT-ENGINE-055）。
 pub struct YiLeiTrait;
 
 impl YiLeiTrait {
-    pub const LIFE_STEAL_RATIO: f64 = 0.5;
+    pub const LIFE_STEAL_RATIO: f64 = 1.0;
 }
 
 impl Trait for YiLeiTrait {
@@ -23,7 +23,7 @@ impl Trait for YiLeiTrait {
         }
         Some(SkillChoiceGrant {
             light_description: "翼系攻击技能原本效果".to_string(),
-            dark_description: "能耗+1，攻击时吸血50%".to_string(),
+            dark_description: "能耗+1，攻击时吸血100%".to_string(),
             replaces_original_status_effect: false,
             dark_cost_delta: 1,
         })
@@ -85,7 +85,7 @@ mod tests {
     }
 
     #[test]
-    fn dark_branch_heals_half_damage() {
+    fn dark_branch_heals_full_damage() {
         let mut state = create_test_battle_state();
         state.sides[0].current_pet_mut().current_hp = 50;
         let result = DamageResult::new(40, 40, 40, 1.0, 1, 40);
@@ -100,6 +100,7 @@ mod tests {
                 SkillChoice::Dark,
             );
         }
-        assert_eq!(state.sides[0].current_pet().current_hp, 70);
+        // 2026.10 公告：吸血 50%→100% ⇒ 40 点伤害回复 40
+        assert_eq!(state.sides[0].current_pet().current_hp, 90);
     }
 }

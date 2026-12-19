@@ -304,11 +304,12 @@ impl SkillEffect for QianFeiKuoSanSkillEffect {
     }
 }
 
-/// 暖阳 — 造成物伤；每使用 1 次其他火系技能，威力永久 +40，使用本技能后重置。
+/// 暖阳 — 造成物伤；每使用 1 次其他火系技能，威力永久 +60，使用本技能后重置。
 ///
 /// 实现：注册为被动监听（仅持有者出技能时派发）——
-/// - 使用其他火系技能 → `add_skill_power_delta(本技能, +40)`（线性累积，生效于后续使用）；
+/// - 使用其他火系技能 → `add_skill_power_delta(本技能, +60)`（线性累积，生效于后续使用）；
 /// - 使用暖阳本技能 → 本次的累计威力已在上文结算生效，随后 `reset_skill_power_delta` 清零。
+/// 口径（1.112.0.179 / 2026.10 公告：每火系技能 +40→+60，DBT-ENGINE-055）。
 pub struct NuanYangSkillEffect;
 impl SkillEffect for NuanYangSkillEffect {
     fn on_after_skill_used(
@@ -322,8 +323,8 @@ impl SkillEffect for NuanYangSkillEffect {
             ctx.reset_skill_power_delta(side_idx, &own_skill.name);
             ctx.add_log(format!("    [{}] 累计威力加成已重置", own_skill.name));
         } else if used_skill.r#type == "fire" {
-            ctx.add_skill_power_delta(side_idx, &own_skill.name, 40);
-            ctx.add_log(format!("    [{}] 其他火系技能使用，威力永久+40", own_skill.name));
+            ctx.add_skill_power_delta(side_idx, &own_skill.name, 60);
+            ctx.add_log(format!("    [{}] 其他火系技能使用，威力永久+60", own_skill.name));
         }
     }
 }
@@ -851,15 +852,15 @@ mod tests {
         let effect = NuanYangSkillEffect;
         {
             let mut ctx = EngineContext::new_status(&mut state, 0);
-            // 使用 2 次其他火系技能 → 累计 +80
+            // 使用 2 次其他火系技能 → 累计 +120（2026.10 公告 +60/次）
             effect.on_after_skill_used(&mut ctx, 0, &nuan_yang, &other_fire);
             effect.on_after_skill_used(&mut ctx, 0, &nuan_yang, &other_fire);
         }
         let pet = state.sides[0].current_pet();
         assert_eq!(
             pet.skill_overrides.get("暖阳").map(|o| o.power_delta),
-            Some(80),
-            "2 次其他火系 → 威力永久 +80"
+            Some(120),
+            "2 次其他火系 → 威力永久 +120（每次 +60）"
         );
         {
             let mut ctx = EngineContext::new_status(&mut state, 0);

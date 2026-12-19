@@ -839,7 +839,9 @@ impl SkillEffect for QingXieSkillEffect {
         }]
     }
 }
-/// 焚毁 — 魔伤+驱散敌方印记，每层+物攻20%。
+/// 焚毁 — 魔伤+驱散敌方印记，每层+魔攻20%。
+///
+/// 口径（1.112.0.179 / 2026.10 公告：每驱散 1 层 物攻+20%→魔攻+20%，DBT-ENGINE-055）。
 pub struct FenHuiSkillEffect;
 impl SkillEffect for FenHuiSkillEffect {
     fn apply_after_damage(
@@ -852,7 +854,7 @@ impl SkillEffect for FenHuiSkillEffect {
     ) {
         let def_idx = ctx.opponent_index(attacker_idx);
         let cleared = ctx.clear_all_marks(def_idx);
-        ctx.apply_buff(attacker_idx, "attack", cleared * 2);
+        ctx.apply_buff(attacker_idx, "magicAttack", cleared * 2);
     }
 }
 /// 焚烧烙印 — 驱散双方印记，每层敌方+5层灼烧。
