@@ -807,6 +807,30 @@ fn apply_observed(state: &mut BattleState, observed: &TurnObserved) {
             }
         }
     }
+    // 协议 hpMax 权威写入（ADR-506 §D5 根修：此前 max_hp 无协议写者，萌化退化/回升
+    // 改 spec.stats 后 max_hp 停在种子值，HP% 对照整局失真）。生产口径 = 协议 hpMax
+    // 权威（sync_moe_stacks_from_protocol 不重算 maxHp 同源）；因此观测到即整写，
+    // 不做 grow-only。只在 hp_max > 0 时写（0 = 脏值；未采集 = 空表，保持引擎自身
+    // 推导，不猜——L1-019）。回合首帧观测 ⇒ 带一回合滞后，退化发生的当
+    // 回合仍用旧 max（与 hp 的回合末口径对称），下一回合收敛。
+    for m in &observed.hp_max {
+        if m.hp_max <= 0 {
+            continue;
+        }
+        if let Some(pet) = state
+            .sides
+            .get_mut(m.side as usize)
+            .and_then(|side| side.pets.get_mut(m.slot as usize))
+        {
+            pet.max_hp = m.hp_max;
+            // 维持不变量 current ≤ max：仅当当前值超过**更新后**的 max 才截断
+            // （唯一会触发的场景 = 本回合中段已减 max，而回合首帧观测到更小的新值；
+            // 下一回合的 hp 观测会把 current 拉回协议真值）。
+            if pet.current_hp > pet.max_hp {
+                pet.current_hp = pet.max_hp;
+            }
+        }
+    }
     let replay_turn = state.turn;
     for death in &observed.deaths {
         if let Some(pet) = state
@@ -976,7 +1000,7 @@ fn stub_gather() -> BattleSkillSpec {
 mod tests {
     use super::*;
     use battle_record::session_replay::{
-        ActionRecord, Comparable, EnergyInit, HpObs, Measurement, Meta, PetSeed, SideSeed,
+        ActionRecord, Comparable, EnergyInit, HpMaxObs, HpObs, Measurement, Meta, PetSeed, SideSeed,
         SkillSeed, TurnRecord, TypeChart,
     };
 
@@ -1064,6 +1088,7 @@ mod tests {
                 my_on_field: Some(0),
                 enemy_on_field: Some(0),
                 hp: vec![HpObs { side: 0, slot: 0, hp }],
+                hp_max: Vec::new(),
                 deaths: Vec::new(),
                 effects_before_turn: None,
                 marks_before_turn: None,
@@ -1084,6 +1109,43 @@ mod tests {
             to_slot: None,
             source: Provenance::Observed,
         }
+    }
+
+    /// ADR-506 §D5 根修：协议 hpMax 权威写入（含下调；旧 grow-only 会让萌化退化后
+    /// max_hp 停在种子值）。未采集（空表）= 旧语料，保持引擎自身推导不猜。
+    #[test]
+    fn observed_hp_max_is_authoritative() {
+        let skills = skills();
+        let mut replay = replay(2, Some(action(1)), 180);
+        let mut missing = 0u64;
+        let mut state = build_state(&replay, &skills, &mut missing);
+        assert_eq!(state.sides[0].pets[0].max_hp, 300, "种子 max");
+
+        // 观测到更小的 hpMax（萌化退化后回合首帧）⇒ 权威下调；current ≤ 新 max 保持。
+        replay.turns[0].observed.hp_max = vec![HpMaxObs { side: 0, slot: 0, hp_max: 200 }];
+        apply_observed(&mut state, &replay.turns[0].observed);
+        assert_eq!(state.sides[0].pets[0].max_hp, 200);
+        assert_eq!(state.sides[0].pets[0].current_hp, 180);
+
+        // 当前值超过更新后的 max（中段退化 + 首帧更小新值）⇒ 截断到新 max 维持不变量。
+        replay.turns[0].observed.hp = vec![HpObs { side: 0, slot: 0, hp: 260 }];
+        apply_observed(&mut state, &replay.turns[0].observed);
+        assert_eq!(state.sides[0].pets[0].max_hp, 200);
+        assert_eq!(state.sides[0].pets[0].current_hp, 200);
+
+        // 未采集（空表）⇒ 不写（grow-only 回退维持旧口径）。
+        replay.turns[0].observed.hp_max = Vec::new();
+        replay.turns[0].observed.hp = vec![HpObs { side: 0, slot: 0, hp: 150 }];
+        apply_observed(&mut state, &replay.turns[0].observed);
+        assert_eq!(state.sides[0].pets[0].max_hp, 200);
+        assert_eq!(state.sides[0].pets[0].current_hp, 150);
+
+        // 脏值（hpMax = 0）⇒ 跳过不写。
+        replay.turns[0].observed.hp_max = vec![HpMaxObs { side: 0, slot: 0, hp_max: 0 }];
+        replay.turns[0].observed.hp = vec![HpObs { side: 0, slot: 0, hp: 140 }];
+        apply_observed(&mut state, &replay.turns[0].observed);
+        assert_eq!(state.sides[0].pets[0].max_hp, 200);
+        assert_eq!(state.sides[0].pets[0].current_hp, 140);
     }
 
     #[test]

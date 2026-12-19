@@ -74,6 +74,11 @@ pub struct TurnFact {
     pub enemy_on_field: Option<u8>,
     /// 本回合**变化**的 HP：`(侧, 槽, 当前 HP)`。未变化的槽位不出现。
     pub hp: Vec<(Side, u8, i32)>,
+    /// 本回合观测到的最大 HP：`(侧, 槽, 最大 HP)`，来自 `0x131a` 回合首帧
+    /// `battle_attr[1]`（ADR-256 实测钉死口径）。只含**锚定到已知槽位**的簇；
+    /// 同回合多帧后写覆盖前写。**旧语料无此字段 = 未采集**（反序列化缺省为空，
+    /// 消费方保持自身推导值，不猜——L1-019）。加法可选字段，schema 保持 v1。
+    pub hp_max: Vec<(Side, u8, i32)>,
     /// 本回合新阵亡的槽位。
     pub deaths: Vec<(Side, u8)>,
 }
@@ -134,6 +139,20 @@ impl ReplayFacts {
         hp: &[(u8, u8, i32)],
         dead_cumulative: &[(u8, u8)],
     ) -> Result<(), IngestError> {
+        self.ingest_snapshot_with_hp_max(turn, my_on_field, enemy_on_field, hp, &[], dead_cumulative)
+    }
+
+    /// [`Self::ingest_snapshot`] 的扩展入参版：额外携带本回合观测到的**最大 HP**
+    /// （`0x131a battle_attr[1]`；空切片 = 未采集，与旧调用方语义完全一致）。
+    pub fn ingest_snapshot_with_hp_max(
+        &mut self,
+        turn: i32,
+        my_on_field: Option<u8>,
+        enemy_on_field: Option<u8>,
+        hp: &[(u8, u8, i32)],
+        hp_max: &[(u8, u8, i32)],
+        dead_cumulative: &[(u8, u8)],
+    ) -> Result<(), IngestError> {
         // 先**显式校验**累计集合：越界条目一律拒收整条快照（不静默过滤——过滤会让
         // 「少了一个阵亡」看起来像数据正常，L1-019）。
         let mut current: std::collections::BTreeSet<(u8, u8)> =
@@ -167,11 +186,21 @@ impl ReplayFacts {
             };
             hp_entries.push((side, *slot, *value));
         }
+        // hpMax 与 hp 同一套越界校验（拒收整条快照，不静默过滤——L1-019）。
+        let mut hp_max_entries: Vec<(Side, u8, i32)> = Vec::with_capacity(hp_max.len());
+        for (side_index, slot, value) in hp_max {
+            let Some(side) = Side::from_index(*side_index) else {
+                self.dropped += 1;
+                return Err(IngestError::SlotOutOfRange { side: Side::Enemy, slot: *slot });
+            };
+            hp_max_entries.push((side, *slot, *value));
+        }
         let fact = TurnFact {
             turn,
             my_on_field,
             enemy_on_field,
             hp: hp_entries,
+            hp_max: hp_max_entries,
             deaths,
         };
         // 先跑通用闸；通过后才推进累计集合（拒收不得污染后续做差）。
@@ -212,6 +241,15 @@ impl ReplayFacts {
                 });
             }
         }
+        for (side, slot, _) in &fact.hp_max {
+            if *slot > MAX_SLOT {
+                self.dropped += 1;
+                return Err(IngestError::SlotOutOfRange {
+                    side: *side,
+                    slot: *slot,
+                });
+            }
+        }
         for (side, slot) in &fact.deaths {
             if *slot > MAX_SLOT {
                 self.dropped += 1;
@@ -221,7 +259,10 @@ impl ReplayFacts {
                 });
             }
         }
-        if fact.hp.len() > MAX_HP_ENTRIES_PER_TURN || fact.deaths.len() > MAX_DEATH_ENTRIES_PER_TURN {
+        if fact.hp.len() > MAX_HP_ENTRIES_PER_TURN
+            || fact.hp_max.len() > MAX_HP_ENTRIES_PER_TURN
+            || fact.deaths.len() > MAX_DEATH_ENTRIES_PER_TURN
+        {
             self.dropped += 1;
             return Err(IngestError::Overflow);
         }
@@ -263,7 +304,7 @@ impl ReplayFacts {
             .turns
             .iter()
             .map(|fact| {
-                json!({
+                let mut turn_obj = json!({
                     "turn": fact.turn,
                     "myOnField": fact.my_on_field,
                     "enemyOnField": fact.enemy_on_field,
@@ -277,7 +318,16 @@ impl ReplayFacts {
                         .iter()
                         .map(|(side, slot)| json!([side.index(), slot]))
                         .collect::<Vec<Value>>(),
-                })
+                });
+                // 空表不写出：旧语料往返字节不变（golden/体积双口径）；缺省读取 = 未采集。
+                if !fact.hp_max.is_empty() {
+                    turn_obj["hpMax"] = json!(fact
+                        .hp_max
+                        .iter()
+                        .map(|(side, slot, hp_max)| json!([side.index(), slot, hp_max]))
+                        .collect::<Vec<Value>>());
+                }
+                turn_obj
             })
             .collect();
         json!({
@@ -374,6 +424,33 @@ impl ReplayFacts {
                 let hp_value = arr[2].as_i64().ok_or_else(|| format!("turns[{index}].hp 值非法"))?;
                 hp.push((side, slot as u8, hp_value as i32));
             }
+            // hpMax：加法可选字段（缺 = 未采集 = 空表）；条目结构与 hp 完全同构。
+            let hp_max_json = turn_obj
+                .get("hpMax")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            if hp_max_json.len() > MAX_HP_ENTRIES_PER_TURN {
+                return Err(format!("turns[{index}].hpMax 条目超限"));
+            }
+            let mut hp_max = Vec::with_capacity(hp_max_json.len());
+            for entry in &hp_max_json {
+                let arr = entry.as_array().ok_or_else(|| format!("turns[{index}].hpMax 条目非数组"))?;
+                if arr.len() != 3 {
+                    return Err(format!("turns[{index}].hpMax 条目长度非 3"));
+                }
+                let side_index =
+                    arr[0].as_u64().ok_or_else(|| format!("turns[{index}].hpMax 侧别非法"))? as u8;
+                let side = Side::from_index(side_index)
+                    .ok_or_else(|| format!("turns[{index}].hpMax 侧别越界: {side_index}"))?;
+                let slot = arr[1].as_u64().ok_or_else(|| format!("turns[{index}].hpMax 槽位非法"))?;
+                if slot > MAX_SLOT as u64 {
+                    return Err(format!("turns[{index}].hpMax 槽位越界: {slot}"));
+                }
+                let hp_max_value =
+                    arr[2].as_i64().ok_or_else(|| format!("turns[{index}].hpMax 值非法"))?;
+                hp_max.push((side, slot as u8, hp_max_value as i32));
+            }
             let deaths_json = turn_obj.get("deaths").and_then(Value::as_array).cloned().unwrap_or_default();
             if deaths_json.len() > MAX_DEATH_ENTRIES_PER_TURN {
                 return Err(format!("turns[{index}].deaths 条目超限"));
@@ -398,6 +475,7 @@ impl ReplayFacts {
                 my_on_field,
                 enemy_on_field,
                 hp,
+                hp_max,
                 deaths,
             });
         }
@@ -432,6 +510,7 @@ mod tests {
             my_on_field: Some(0),
             enemy_on_field: Some(2),
             hp: vec![(Side::My, 0, 300), (Side::Enemy, 2, 255)],
+            hp_max: Vec::new(),
             deaths: Vec::new(),
         }
     }
@@ -451,6 +530,61 @@ mod tests {
         assert_eq!(parsed.turn_count(), 3);
         assert_eq!(parsed.turns()[1], fact(2));
         assert_eq!(parsed.battle_id(), "2598404597890420310");
+    }
+
+    /// hpMax（加法可选字段）：快照入参 → JSON → 反序列化往返无损；
+    /// **旧语料（无 hpMax 键）反序列化 = 空表**，空表不写出（旧输出字节不变）。
+    #[test]
+    fn hp_max_roundtrip_and_legacy_compat() {
+        let mut facts = ReplayFacts::new("b1", "windows", "2026-12-19T00:00:00Z");
+        facts
+            .ingest_snapshot_with_hp_max(
+                7,
+                Some(0),
+                Some(2),
+                &[(0, 0, 280)],
+                &[(0, 0, 300), (1, 2, 260), (1, 2, 250)],
+                &[(1, 3)],
+            )
+            .unwrap();
+        // 同槽重复条目按序保留（消费侧 last-wins，与 hp 约定一致）。
+        assert_eq!(
+            facts.turns()[0].hp_max,
+            vec![(Side::My, 0, 300), (Side::Enemy, 2, 260), (Side::Enemy, 2, 250)]
+        );
+        let json = facts.to_json();
+        assert!(json.contains("\"hpMax\":[[0,0,300],[1,2,260],[1,2,250]]"));
+        let parsed = ReplayFacts::from_json(&json).unwrap();
+        assert_eq!(parsed.turns()[0], facts.turns()[0]);
+
+        // 旧语料：结构化剥掉每个回合的 hpMax 键（不依赖键序）⇒ 空表（未采集，消费方不猜）。
+        let mut legacy_value: Value = serde_json::from_str(&json).unwrap();
+        if let Some(turns_arr) = legacy_value.get_mut("turns").and_then(Value::as_array_mut) {
+            for turn_obj in turns_arr {
+                if let Some(map) = turn_obj.as_object_mut() {
+                    map.remove("hpMax");
+                }
+            }
+        }
+        let parsed_legacy = ReplayFacts::from_json(&legacy_value.to_string()).unwrap();
+        assert!(parsed_legacy.turns()[0].hp_max.is_empty());
+
+        // 空表不写出：无 hpMax 的快照 to_json 不含该键（体积/golden 双口径）。
+        let mut empty = ReplayFacts::new("b2", "windows", "");
+        empty.ingest(fact(1)).unwrap();
+        assert!(!empty.to_json().contains("hpMax"));
+
+        // 越界/超限与 hp 同一套拒收。
+        let mut facts2 = ReplayFacts::new("b3", "windows", "");
+        assert_eq!(
+            facts2.ingest_snapshot_with_hp_max(1, Some(0), None, &[], &[(0, 6, 100)], &[]),
+            Err(IngestError::SlotOutOfRange { side: Side::My, slot: 6 })
+        );
+        let mut too_many_max = fact(1);
+        too_many_max.hp_max = (0..(MAX_HP_ENTRIES_PER_TURN as u8 + 1))
+            .map(|slot| (Side::My, slot % 6, 1))
+            .collect();
+        assert_eq!(facts2.ingest(too_many_max), Err(IngestError::Overflow));
     }
 
     /// 幂等：同回合重复喂入只记一次，重复条数如实计数。
@@ -550,6 +684,7 @@ mod tests {
                 my_on_field: None,
                 enemy_on_field: None,
                 hp: Vec::new(),
+                hp_max: Vec::new(),
                 deaths: Vec::new(),
             })
             .unwrap();
@@ -617,6 +752,7 @@ mod tests {
                         (Side::Enemy, 2, 255 - turn),
                         (Side::My, 3, 180 - turn),
                     ],
+                    hp_max: Vec::new(),
                     deaths: vec![(Side::Enemy, 2)],
                 })
                 .unwrap();

@@ -403,6 +403,7 @@ mod tests {
                     slot: 0,
                     hp: 400,
                 }],
+                hp_max: Vec::new(),
                 deaths: Vec::new(),
                 effects_before_turn: Some(Default::default()),
                 marks_before_turn: None,

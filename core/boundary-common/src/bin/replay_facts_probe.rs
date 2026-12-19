@@ -17,6 +17,8 @@
 //!   （my_on_field / enemy 的 on_field 标志）；
 //! - HP 真值：`0x1324` `extract_perform_events` 同步块 `PetSyncInfo.hp_after`（权威绝对值），
 //!   目标簇 → (侧,槽) 经 `0x1316`/`0x131a` creature 的 `cluster_id` 映射；
+//! - 最大 HP 真值：`0x131a` creature `battle_attr[1]`（ADR-256 口径；ADR-506 §D5 回放链
+//!   萌化退化 max_hp 根修），槽位解析与在场位同链（实体锚优先/簇锚回落），未定槽跳过；
 //! - 阵亡：HP 归零（`hp_after == 0`）累计集合，`ingest_snapshot` 单点做差；
 //! - 侧别锚：只认簇映射；映射不上的条目计入 `cluster_unresolved`（L1-019）。
 //!
@@ -141,6 +143,9 @@ fn main() {
     let mut cur_my_on_field: Option<u8> = None;
     let mut cur_enemy_on_field: Option<u8> = None;
     let mut cur_hp: Vec<(u8, u8, i32)> = Vec::new();
+    // 本回合观测到的最大 HP（0x131a battle_attr[1]；未定槽簇如实跳过不猜）。
+    let mut cur_hp_max: Vec<(u8, u8, i32)> = Vec::new();
+    let mut hp_max_entries = 0u64;
 
     fn flush(
         facts: &mut ReplayFacts,
@@ -148,14 +153,16 @@ fn main() {
         my_of: Option<u8>,
         en_of: Option<u8>,
         hp: &mut Vec<(u8, u8, i32)>,
+        hp_max: &mut Vec<(u8, u8, i32)>,
         dead: &[(u8, u8)],
     ) {
         if let Some(turn) = cur_turn {
             // 拒收（回退/重复/越界）由 ingest 计数进 dropped——本探针如实转述，不吞。
             // ★ingest 收切片不清空：调用方必须自己 drain，否则条目跨回合累积 →
             // 超 MAX_HP_ENTRIES_PER_TURN 整回合被拒（首跑 9 dropped 的根因）。
-            let _ = facts.ingest_snapshot(turn, my_of, en_of, hp, dead);
+            let _ = facts.ingest_snapshot_with_hp_max(turn, my_of, en_of, hp, hp_max, dead);
             hp.clear();
+            hp_max.clear();
         }
     }
 
@@ -223,7 +230,7 @@ fn main() {
                 let turn = turn as i32;
                 if cur_turn.is_some() && cur_turn != Some(turn) {
                     flush(&mut facts, cur_turn, cur_my_on_field, cur_enemy_on_field,
-                          &mut cur_hp, &dead_cumulative);
+                          &mut cur_hp, &mut cur_hp_max, &dead_cumulative);
                 }
                 cur_turn = Some(turn);
                 if my_of.is_some() {
@@ -231,6 +238,38 @@ fn main() {
                 }
                 if en_of.is_some() {
                     cur_enemy_on_field = en_of;
+                }
+                // hpMax 真值（ADR-506 §D5）：0x131a creature `battle_attr[1]`（ADR-256
+                // 实测钉死：[1]=最大HP、[25]=当前HP）。槽位解析与 my_of 同链（实体锚
+                // 优先、簇锚回落），未定槽如实跳过不猜；同回合多帧后写覆盖前写。
+                for (side, list) in [
+                    (Side::My, &rc.my_on_field),
+                    (Side::Enemy, &rc.enemy),
+                ] {
+                    for c in list {
+                        let anchor = entities
+                            .get(&c.entity_id)
+                            .copied()
+                            .or_else(|| c.cluster_id.and_then(|k| clusters.get(&k).copied()));
+                        let Some((anchor_side, slot)) = anchor else { continue };
+                        if anchor_side != side || slot == SLOT_UNKNOWN {
+                            continue;
+                        }
+                        let Some(&max_hp) = c.battle_attr.get(1) else { continue };
+                        if max_hp <= 0 {
+                            continue;
+                        }
+                        let key = (side.index(), slot);
+                        if let Some(entry) = cur_hp_max
+                            .iter_mut()
+                            .find(|(s, sl, _)| (*s, *sl) == key)
+                        {
+                            entry.2 = max_hp as i32;
+                        } else {
+                            cur_hp_max.push((side.index(), slot, max_hp as i32));
+                            hp_max_entries += 1;
+                        }
+                    }
                 }
             }
             PERFORM_MSG_TYPE => {
@@ -271,7 +310,7 @@ fn main() {
         }
     }
     flush(&mut facts, cur_turn, cur_my_on_field, cur_enemy_on_field,
-          &mut cur_hp, &dead_cumulative);
+          &mut cur_hp, &mut cur_hp_max, &dead_cumulative);
 
     let summary = serde_json::json!({
         "schema": "replay_facts_probe/v1",
@@ -284,6 +323,7 @@ fn main() {
         "turns_ingested": facts.turn_count(),
         "dropped_by_ingest": facts.dropped(),
         "hp_entries": hp_entries,
+        "hp_max_entries": hp_max_entries,
         "deaths_total": dead_cumulative.len(),
         "cluster_unresolved": unresolved,
         // ADR-453 D9：raw 解出的 (cluster → side/slot) 一并透出，供身份回放工具在
