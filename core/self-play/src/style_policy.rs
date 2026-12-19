@@ -31,7 +31,7 @@ use serde::{Deserialize, Serialize};
 use battle_ai::deep_advisor::action_id_for;
 use battle_ai::forced_switch::pending_choice;
 use battle_ai::mcts_agent::{MctsAgent, TypeEffectivenessResolverFn};
-use battle_ai::opponent_sampler::RandomOpponentSampler;
+use battle_ai::opponent_sampler::{OpponentSamplerKind, RandomOpponentSampler};
 use battle_ai::perception::belief::prior_bundle::PriorBundle;
 use battle_ai::perception::belief::snapshot::{
     build_belief_snapshot, BeliefSnapshotInput, DecisionKind, ObservedVisibility, VersionAnchors,
@@ -699,6 +699,8 @@ pub struct StyleAgent {
     rollout_turns: u32,
     type_resolver: TypeEffectivenessResolverFn,
     mcts: MctsAgent,
+    /// 搜索 rollout 的对手采样假设（默认 random；CLI 可切 aggressive/conservative）。
+    opponent_sampler_kind: OpponentSamplerKind,
     base_seed: u64,
     belief: Option<StyleBeliefRuntime>,
     /// 是否采集决策轨迹（默认关闭；开启后每次决策追加一条 `StyleDecisionTrace`）。
@@ -732,11 +734,19 @@ impl StyleAgent {
             rollout_turns: rollout_turns.max(1),
             type_resolver,
             mcts,
+            opponent_sampler_kind: OpponentSamplerKind::Random,
             base_seed: seed,
             belief: None,
             trace_enabled: false,
             traces: Vec::new(),
         }
+    }
+
+    /// 设置搜索 rollout 的对手采样假设（默认 `Random`；单世界与 belief 世界统一生效）。
+    pub fn with_opponent_sampler(mut self, kind: OpponentSamplerKind) -> Self {
+        self.opponent_sampler_kind = kind;
+        self.mcts.opponent_sampler = kind.build(self.type_resolver);
+        self
     }
 
     /// 纯 Q 对照：与风格机体共用 `search_with_stats_for_display` 搜索路径与预算，
@@ -1021,7 +1031,7 @@ impl StyleAgent {
                     .as_bytes(),
                 );
                 let mut agent = MctsAgent::new(
-                    Box::new(RandomOpponentSampler::new()),
+                    self.opponent_sampler_kind.build(self.type_resolver),
                     Some(Box::new(HeuristicRolloutPolicy::new(self.type_resolver))),
                     0,
                     self.rollout_turns,
@@ -1262,7 +1272,7 @@ impl StyleAgent {
                 .as_bytes(),
             );
             let mut agent = MctsAgent::new(
-                Box::new(RandomOpponentSampler::new()),
+                self.opponent_sampler_kind.build(self.type_resolver),
                 Some(Box::new(HeuristicRolloutPolicy::new(self.type_resolver))),
                 0,
                 self.rollout_turns,

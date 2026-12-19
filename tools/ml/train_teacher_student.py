@@ -88,70 +88,107 @@ def masked_log_softmax(logits: torch.Tensor, mask: torch.Tensor) -> torch.Tensor
 def load_teacher_dataset(data_dir: Path, features_field: str = 'features',
                          allow_pre_fix: bool = False,
                          require_rule_hash: str = None,
-                         allow_rule_mismatch: bool = False):
+                         allow_rule_mismatch: bool = False,
+                         policy_target_field: str = 'policy_target',
+                         merge_dirs=None):
     """读 teacher 批次 → (X, mask, policy, adv, value, game_ids, meta)。
 
     弃用规则：candidates 含 null slot 的样本整条弃用（计数上报）；
     features 维度以首个样本为准，不一致样本弃用（口径混批防御）。
     [features_field]：`features`（全知，缺省）| `features_observed`（观测口径，
     ADR-179 玩家侧网训练用；该字段为 null 的样本弃用并计数）。
+    [policy_target_field]：`policy_target`（风格软标签，缺省）| `strength_policy_target`
+    （ADR-505 §17 棋力软标签：强搜索 q_mean softmax，不混风格权重；批次缺该字段的样本弃用）。
     [allow_pre_fix]：旧 teacher_label/v2 批无 `engine_rule_hash`，默认拒绝训练；
     仅用于显式 baseline/回滚对照，不作为新引擎的训练数据。
     [require_rule_hash]：当前源码 `engine_rule_hash`（self-play
     `--print-engine-rule-hash` 打印）；非空时校验批次指纹与其等值（ADR-184 防混训，
     伤害公式 v2 后旧批不得训进新引擎）。不一致需 `allow_rule_mismatch` 显式放行。
+    [merge_dirs]：可选额外批次目录（共享同一 manifest 契约；按 sample_id 去重、game_id 加
+    目录前缀防跨批同名局泄漏）。
     """
-    manifest_path = data_dir / 'teacher_batch_manifest.json'
-    if not manifest_path.exists():
-        raise SystemExit(f'缺少批次清单: {manifest_path}')
-    manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
     from engine_guard import require_engine_rule_hash, assert_rule_hash_matches
-    engine_rule_hash = require_engine_rule_hash(
-        manifest, allow_pre_fix, 'teacher', 'teacher_label/v3'
-    )
-    if require_rule_hash:
-        assert_rule_hash_matches(engine_rule_hash, require_rule_hash, allow_rule_mismatch, 'teacher')
-    slot_count = int(manifest['action_slot_count'])
-    encoder_version = manifest.get('encoder_version', 'unknown')
-
-    rows_path = data_dir / 'teacher_labels.jsonl'
+    dirs = [Path(data_dir)] + [Path(p) for p in (merge_dirs or [])]
+    manifest = None
+    engine_rule_hash = None
+    slot_count = None
+    encoder_version = None
     feats, masks, pols, advs, vals, games = [], [], [], [], [], []
+    seen_samples = set()
     skipped_null_slot = 0
     skipped_dim = 0
     skipped_no_features = 0
+    skipped_no_target = 0
+    skipped_duplicate = 0
     input_dim = None
-    with rows_path.open(encoding='utf-8') as f:
-        for line in f:
-            line = line.strip()
-            if not line:
-                continue
-            r = json.loads(line)
-            cands = r['candidates']
-            if any(c.get('slot') is None for c in cands):
-                skipped_null_slot += 1
-                continue
-            x = r.get(features_field)
-            if x is None:
-                skipped_no_features += 1
-                continue
-            if input_dim is None:
-                input_dim = len(x)
-            if len(x) != input_dim or not cands:
-                skipped_dim += 1
-                continue
-            mask = np.zeros(slot_count, dtype=bool)
-            pol = np.zeros(slot_count, dtype=np.float32)
-            adv = np.zeros(slot_count, dtype=np.float32)
-            for c, p, a in zip(cands, r['policy_target'], r['advantage']):
-                mask[c['slot']] = True
-                pol[c['slot']] = p
-                adv[c['slot']] = a
-            feats.append(np.asarray(x, dtype=np.float32))
-            masks.append(mask)
-            pols.append(pol)
-            advs.append(adv)
-            vals.append(float(r['value_target']))
-            games.append(r['game_id'])
+    merged_from = []
+    for di, ddir in enumerate(dirs):
+        manifest_path = ddir / 'teacher_batch_manifest.json'
+        if not manifest_path.exists():
+            raise SystemExit(f'缺少批次清单: {manifest_path}')
+        m = json.loads(manifest_path.read_text(encoding='utf-8'))
+        er_hash = require_engine_rule_hash(m, allow_pre_fix, 'teacher', 'teacher_label/v3')
+        if require_rule_hash:
+            assert_rule_hash_matches(er_hash, require_rule_hash, allow_rule_mismatch, 'teacher')
+        m_slot = int(m['action_slot_count'])
+        m_enc = m.get('encoder_version', 'unknown')
+        if manifest is None:
+            manifest = m
+            engine_rule_hash = er_hash
+            slot_count = m_slot
+            encoder_version = m_enc
+        elif m_enc != encoder_version or m_slot != slot_count or er_hash != engine_rule_hash:
+            raise SystemExit(
+                f'合并批次契约不一致: {ddir} encoder={m_enc}/{encoder_version} '
+                f'slots={m_slot}/{slot_count} rule={er_hash}/{engine_rule_hash}'
+            )
+        merged_from.append(m.get('batch_id'))
+        rows_path = ddir / 'teacher_labels.jsonl'
+        with rows_path.open(encoding='utf-8') as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                r = json.loads(line)
+                sid = r.get('sample_id')
+                if sid is not None:
+                    if sid in seen_samples:
+                        skipped_duplicate += 1
+                        continue
+                    seen_samples.add(sid)
+                cands = r['candidates']
+                if any(c.get('slot') is None for c in cands):
+                    skipped_null_slot += 1
+                    continue
+                target = r.get(policy_target_field)
+                if target is None or len(target) != len(cands):
+                    skipped_no_target += 1
+                    continue
+                x = r.get(features_field)
+                if x is None:
+                    skipped_no_features += 1
+                    continue
+                if input_dim is None:
+                    input_dim = len(x)
+                if len(x) != input_dim or not cands:
+                    skipped_dim += 1
+                    continue
+                mask = np.zeros(slot_count, dtype=bool)
+                pol = np.zeros(slot_count, dtype=np.float32)
+                adv = np.zeros(slot_count, dtype=np.float32)
+                for c, p, a in zip(cands, target, r['advantage']):
+                    mask[c['slot']] = True
+                    pol[c['slot']] = p
+                    adv[c['slot']] = a
+                feats.append(np.asarray(x, dtype=np.float32))
+                masks.append(mask)
+                pols.append(pol)
+                advs.append(adv)
+                vals.append(float(r['value_target']))
+                gid = r['game_id']
+                if di > 0:
+                    gid = f'm{di}:{gid}'
+                games.append(gid)
     if input_dim is None:
         raise SystemExit('无可用样本（全部被弃用或文件为空）')
     meta = {
@@ -165,7 +202,11 @@ def load_teacher_dataset(data_dir: Path, features_field: str = 'features',
         'skipped_null_slot': skipped_null_slot,
         'skipped_dim_mismatch': skipped_dim,
         'skipped_no_features': skipped_no_features,
+        'skipped_no_target': skipped_no_target,
+        'skipped_duplicate': skipped_duplicate,
         'features_field': features_field,
+        'policy_target_field': policy_target_field,
+        'merged_from': [b for b in merged_from if b is not None],
     }
     return (
         torch.from_numpy(np.stack(feats)),
@@ -253,12 +294,14 @@ def train(args):
     t_start = time.time()
     X, mask, pol, adv, val, games, meta = load_teacher_dataset(
         Path(args.data_dir), args.features_field, allow_pre_fix=args.allow_pre_fix,
-        require_rule_hash=args.require_rule_hash, allow_rule_mismatch=args.allow_rule_mismatch
+        require_rule_hash=args.require_rule_hash, allow_rule_mismatch=args.allow_rule_mismatch,
+        policy_target_field=args.policy_target_field, merge_dirs=args.merge_data_dir,
     )
     logger.info(
-        '样本 %d（局 %d）· dim %d · slots %d · 弃用 null_slot=%d dim=%d · encoder=%s',
+        '样本 %d（局 %d）· dim %d · slots %d · 弃用 null_slot=%d dim=%d no_target=%d dup=%d · encoder=%s · target=%s',
         meta['n_samples'], meta['n_games'], meta['input_dim'], meta['slot_count'],
-        meta['skipped_null_slot'], meta['skipped_dim_mismatch'], meta['encoder_version'],
+        meta['skipped_null_slot'], meta['skipped_dim_mismatch'], meta['skipped_no_target'],
+        meta['skipped_duplicate'], meta['encoder_version'], meta['policy_target_field'],
     )
     if meta['n_samples'] < 50:
         logger.warning('样本量过小（%d），指标仅作冒烟参考', meta['n_samples'])
@@ -337,7 +380,11 @@ def train(args):
                    'data': meta['manifest'].get('batch_id'), 'encoder_version': meta['encoder_version'],
                    'engine_rule_hash': meta.get('engine_rule_hash', ''),
                    'features_field': meta.get('features_field', 'features'),
+                   'policy_target_field': meta.get('policy_target_field', 'policy_target'),
+                   'merged_from': meta.get('merged_from', []),
                    'skipped_no_features': meta.get('skipped_no_features', 0),
+                   'skipped_no_target': meta.get('skipped_no_target', 0),
+                   'skipped_duplicate': meta.get('skipped_duplicate', 0),
                    'input_dim': meta['input_dim'], 'slot_count': meta['slot_count']}
     logger.info('holdout 指标：%s', json.dumps(metrics_all, ensure_ascii=False, indent=2))
 
@@ -365,7 +412,7 @@ def write_model_card(out: Path, m, meta, args, param_count, elapsed_s):
 |---|---|
 | 模型 | TeacherStudent 三头（trunk {m['input_dim']}→256→128；value 1 / policy {m['slot_count']} 掩码 softmax / advantage {m['slot_count']}） |
 | 角色 | 标签消费验收 + student 基线台（博士侧主训练的本地对照；ADR-137 D-A1） |
-| 数据 | {m['data']}（encoder {m['encoder_version']}，engine_rule {m.get('engine_rule_hash') or 'pre-fix'}，样本 train {m['n_train']} / val {m['n_val']}，弃用 null_slot {meta['skipped_null_slot']}） |
+| 数据 | {m['data']}（encoder {m['encoder_version']}，engine_rule {m.get('engine_rule_hash') or 'pre-fix'}，target {m.get('policy_target_field', 'policy_target')}，样本 train {m['n_train']} / val {m['n_val']}，弃用 null_slot {meta['skipped_null_slot']} / no_target {meta['skipped_no_target']} / dup {meta['skipped_duplicate']}） |
 | 配方 | Adam {args.lr} · batch {args.batch} · epochs {args.epochs} · 按局 holdout {int(args.val_ratio * 100)}%（seed {args.seed}）· 权重 p/v/a = {m['weights']} |
 | 参数量 | {param_count:,} |
 
@@ -392,6 +439,13 @@ def main():
     ap.add_argument('--data-dir', required=True, help='teacher 批次目录（含 teacher_labels.jsonl + manifest）')
     ap.add_argument('--features-field', choices=['features', 'features_observed'], default='features',
                     help='特征字段：features=全知（缺省）；features_observed=观测口径（ADR-179 玩家侧网）')
+    ap.add_argument('--policy-target-field',
+                    choices=['policy_target', 'strength_policy_target'],
+                    default='policy_target',
+                    help='策略监督目标：policy_target=风格软标签（缺省）；'
+                         'strength_policy_target=ADR-505 §17 棋力软标签（强搜索 q_mean softmax）')
+    ap.add_argument('--merge-data-dir', action='append', default=None,
+                    help='可选额外 teacher 批次目录（重复传参；按 sample_id 去重、game_id 加前缀）')
     ap.add_argument('--output-dir', required=True)
     ap.add_argument('--epochs', type=int, default=60)
     ap.add_argument('--batch', type=int, default=256)

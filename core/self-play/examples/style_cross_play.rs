@@ -44,6 +44,7 @@ use battle_ai::perception::belief::world_sampler::{
 };
 use battle_ai::perception::belief::world_search::BeliefVisibilityPolicy;
 use battle_ai::rng::SimpleRng;
+use battle_ai::opponent_sampler::OpponentSamplerKind;
 use battle_ai::value_network::{PolicyNetClient, TractPolicyNetClient};
 use battle_core::models::battle_action::ACTION_SLOT_COUNT;
 use battle_core::models::battle_skill_spec::BattleSkillSpec;
@@ -112,6 +113,12 @@ struct Args {
     /// 风格软标签温度（policy_target = softmax(style_score / T)；须 >0）。
     #[arg(long, default_value_t = 0.1)]
     policy_temperature: f64,
+    /// ADR-505 §17 棋力标签温度（strength_policy_target = softmax(q_mean / T)；须 >0）。
+    #[arg(long, default_value_t = 0.1)]
+    strength_temperature: f64,
+    /// 搜索 rollout 对手采样假设（random | aggressive | conservative）。
+    #[arg(long, default_value = "random")]
+    opponent_sampler: String,
     /// 可选：风格 student policy ONNX 根目录（期望
     /// `<dir>/<style>/observed/policy_net.onnx`，由 `export_student_policy_onnx.py
     /// --mask-policy all_legal` 产出）；提供后 pairing 可用
@@ -137,8 +144,10 @@ fn style_agent(
     belief: Option<&StyleBeliefConfig>,
     weights: Option<&StyleWeightSet>,
     trace: bool,
+    opponent_kind: OpponentSamplerKind,
 ) -> SelfPlayAgent {
-    let mut a = StyleAgent::new(style, default_type_resolver, iterations, rollout, seed);
+    let mut a = StyleAgent::new(style, default_type_resolver, iterations, rollout, seed)
+        .with_opponent_sampler(opponent_kind);
     if let Some(cfg) = belief {
         a = a.with_belief(cfg.clone());
     }
@@ -156,9 +165,11 @@ fn mcts_baseline(
     rollout: u32,
     seed: u64,
     belief: Option<&StyleBeliefConfig>,
+    opponent_kind: OpponentSamplerKind,
 ) -> SelfPlayAgent {
     // 与 StyleAgent 同一条搜索路径/同预算，只关闭画像分项（纯 Q 对照）。
-    let mut a = StyleAgent::new_q_only(default_type_resolver, iterations, rollout, seed);
+    let mut a = StyleAgent::new_q_only(default_type_resolver, iterations, rollout, seed)
+        .with_opponent_sampler(opponent_kind);
     if let Some(cfg) = belief {
         a = a.with_belief(cfg.clone());
     }
@@ -186,6 +197,7 @@ fn build_agent(
     belief: Option<&StyleBeliefConfig>,
     weights: Option<&StyleWeightSet>,
     trace: bool,
+    opponent_kind: OpponentSamplerKind,
     student_clients: &HashMap<&'static str, Arc<dyn PolicyNetClient + Send + Sync>>,
 ) -> Result<SelfPlayAgent> {
     Ok(match name {
@@ -197,6 +209,7 @@ fn build_agent(
             belief,
             weights,
             trace,
+            opponent_kind,
         ),
         "conservative" => style_agent(
             StyleKind::Conservative,
@@ -206,6 +219,7 @@ fn build_agent(
             belief,
             weights,
             trace,
+            opponent_kind,
         ),
         "aggressive" => style_agent(
             StyleKind::Aggressive,
@@ -215,12 +229,13 @@ fn build_agent(
             belief,
             weights,
             trace,
+            opponent_kind,
         ),
         "student_balanced" => student_agent("balanced", student_clients)?,
         "student_conservative" => student_agent("conservative", student_clients)?,
         "student_aggressive" => student_agent("aggressive", student_clients)?,
         "uniform" => SelfPlayAgent::Uniform(Box::new(UniformPolicyAgent::new())),
-        "mcts" => mcts_baseline(iterations, rollout, seed, belief),
+        "mcts" => mcts_baseline(iterations, rollout, seed, belief, opponent_kind),
         "rule" => SelfPlayAgent::rule(default_type_resolver),
         other => return Err(anyhow!("未知 agent: {other}")),
     })
@@ -254,6 +269,11 @@ fn main() -> Result<()> {
     if !(args.policy_temperature.is_finite() && args.policy_temperature > 0.0) {
         bail!("--policy-temperature 必须在 (0, +inf) 内");
     }
+    if !(args.strength_temperature.is_finite() && args.strength_temperature > 0.0) {
+        bail!("--strength-temperature 必须在 (0, +inf) 内");
+    }
+    let opponent_kind = OpponentSamplerKind::parse(&args.opponent_sampler)
+        .ok_or_else(|| anyhow!("--opponent-sampler 非法 `{}`（只认 random/aggressive/conservative）", args.opponent_sampler))?;
     if args.export_teacher_dir.is_some() && args.belief_k == 0 {
         bail!("--export-teacher-dir 需配合 --belief-k > 0（observed 口径提供 features_observed 可见性）");
     }
@@ -479,6 +499,7 @@ fn main() -> Result<()> {
                     belief_cfg.as_ref(),
                     style_weights.as_ref(),
                     trace0,
+                    opponent_kind,
                     &student_clients,
                 )?;
                 let mut a1 = build_agent(
@@ -489,6 +510,7 @@ fn main() -> Result<()> {
                     belief_cfg.as_ref(),
                     style_weights.as_ref(),
                     trace1,
+                    opponent_kind,
                     &student_clients,
                 )?;
                 a0.set_seed(seed0 as u64);
@@ -623,6 +645,8 @@ fn main() -> Result<()> {
             "weights": args.weights.as_ref().map(|p| p.to_string_lossy().to_string()),
             "export_teacher_dir": args.export_teacher_dir.as_ref().map(|p| p.to_string_lossy().to_string()),
             "policy_temperature": args.policy_temperature,
+            "strength_temperature": args.strength_temperature,
+            "opponent_sampler": args.opponent_sampler,
             "student_dir": args.student_dir.as_ref().map(|p| p.to_string_lossy().to_string()),
             "mirror_teams": args.mirror_teams,
             "pairings": pairings_list,
@@ -790,6 +814,7 @@ impl TrajectoryExporter {
             let weights = weight_set.for_style(style_kind);
             let mut scores = Vec::with_capacity(trace.rows.len());
             let mut q_bases = Vec::with_capacity(trace.rows.len());
+            let mut strength_scores = Vec::with_capacity(trace.rows.len());
             for row in &trace.rows {
                 // 与 style_probe 导出同口径：Q 缺失按 0 兜底（低/高尾同 0）。
                 let q = row.q.unwrap_or(QStats {
@@ -808,6 +833,8 @@ impl TrajectoryExporter {
                 };
                 scores.push(score);
                 q_bases.push(q_base);
+                // ADR-505 §17 棋力标签：world-weighted mean Q（不混风格权重/尾 Q）。
+                strength_scores.push(q.mean);
             }
             let max_score = scores.iter().copied().fold(f64::NEG_INFINITY, f64::max);
             let raw_exp: Vec<f64> = scores
@@ -820,6 +847,20 @@ impl TrajectoryExporter {
             } else {
                 vec![1.0 / scores.len() as f64; scores.len()]
             };
+            let max_strength = strength_scores
+                .iter()
+                .copied()
+                .fold(f64::NEG_INFINITY, f64::max);
+            let strength_exp: Vec<f64> = strength_scores
+                .iter()
+                .map(|q| ((q - max_strength) / args.strength_temperature).exp())
+                .collect();
+            let strength_sum: f64 = strength_exp.iter().sum();
+            let strength_policy: Vec<f64> = if strength_sum.is_finite() && strength_sum > 0.0 {
+                strength_exp.iter().map(|e| e / strength_sum).collect()
+            } else {
+                vec![1.0 / strength_scores.len() as f64; strength_scores.len()]
+            };
             let entropy = policy
                 .iter()
                 .filter(|p| **p > 0.0)
@@ -828,6 +869,7 @@ impl TrajectoryExporter {
             *self.entropy_sum.get_mut(style_name).unwrap() += entropy;
             let advantage: Vec<f64> = q_bases.iter().map(|q| *q - value_target).collect();
             let top_k = teacher_label::top_k_entries(&policy, 3);
+            let strength_top_k = teacher_label::top_k_entries(&strength_policy, 3);
             let sample_id =
                 teacher_label::sample_id(game_id, decision_idx, &identity.0, &identity.1);
             let sample = TeacherSample {
@@ -847,6 +889,9 @@ impl TrajectoryExporter {
                 candidates: candidates.clone(),
                 policy_target: policy,
                 top_k,
+                strength_policy_target: Some(strength_policy),
+                strength_top_k: Some(strength_top_k),
+                style_id: Some(style_name.to_string()),
                 value_target,
                 advantage,
                 features: features.clone(),
@@ -935,11 +980,15 @@ impl TrajectoryExporter {
                 "features_mode": "both",
                 "filter_policy": "sentinel",
                 "policy_temperature": args.policy_temperature,
+                "strength_temperature": args.strength_temperature,
+                "opponent_sampler": args.opponent_sampler,
                 "weights": weights,
                 "config": {
                     "belief_k": args.belief_k,
                     "iterations": args.iterations,
                     "rollout_turns": args.rollout_turns,
+                    "opponent_sampler": args.opponent_sampler,
+                    "strength_temperature": args.strength_temperature,
                     "visibility": args.visibility,
                     "prior": prior_version,
                     "q_tail_alpha": args.q_tail_alpha,
@@ -966,6 +1015,7 @@ impl TrajectoryExporter {
                 "notes": [
                     "ADR-505 priority1：风格机体实际对局（style vs 对手，observed/belief K 世界）轨迹；每个决策点三风格软标签（state/candidates/features 同源）。",
                     "policy_target=softmax(style_score/T) 仅在合法动作候选上（Q 缺失按 0 兜底，与 style_probe 同口径）；value_target=世界加权 MCTS 根基线（forced_switch 有 resume 时带恢复搜索；缺失按 0.5 兜底并计数）；advantage=风格 Q 基准(mean/low/high)−value_target。",
+                    "ADR-505 §17：strength_policy_target=softmax(q_mean/strength_temperature)（不混风格权重/尾 Q；风格仅作条件/style_id，用于棋力 student）。",
                     "features_observed 为主训练特征（观测口径）；features 为全知诊断特征（仅作消融，禁用于产品/观测口径）。"
                 ],
             });

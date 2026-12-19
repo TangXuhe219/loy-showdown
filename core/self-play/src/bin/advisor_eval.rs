@@ -104,6 +104,11 @@ struct Args {
     #[arg(long)]
     policy_mask_policy: Option<String>,
 
+    /// 搜索 rollout 对手采样假设（random | aggressive | conservative；默认 random；
+    /// 作用于 oracle / mcts / policy 臂）。
+    #[arg(long, default_value = "random")]
+    opponent_sampler: String,
+
     /// ADR-487 Batch B：输出文件名标签（写 `advisor_eval_<tag>_seed<seed>.*` 与
     /// `advisor_frozen_<tag>_v1.json`，避免覆盖既有基线产物）。
     #[arg(long)]
@@ -150,6 +155,7 @@ fn main() -> Result<()> {
         policy_prune_max_actions: args.policy_prune_max_actions,
         policy_prune_gather_threshold: args.policy_prune_gather_threshold,
         policy_mask_policy: args.policy_mask_policy.clone(),
+        opponent_sampler: args.opponent_sampler.clone(),
     };
 
     println!(

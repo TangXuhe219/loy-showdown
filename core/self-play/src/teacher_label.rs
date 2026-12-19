@@ -210,6 +210,16 @@ pub struct TeacherSample {
     pub candidates: Vec<ActionV1>,
     pub policy_target: Vec<f64>,
     pub top_k: Vec<TopKEntry>,
+    /// ADR-505 §17 棋力标签（可选，仅风格 teacher 轨迹/probe 导出）：
+    /// `softmax(q_mean / strength_temperature)` over 合法候选（不混风格权重/尾 Q；
+    /// 缺 Q 按 0 兜底，与 policy_target 同候选顺序）。风格只作条件/数据多样性来源。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub strength_policy_target: Option<Vec<f64>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub strength_top_k: Option<Vec<TopKEntry>>,
+    /// 风格条件标识（`balanced` / `conservative` / `aggressive`）；非风格数据为 None。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub style_id: Option<String>,
     pub value_target: f64,
     pub advantage: Vec<f64>,
     /// 训练消费特征（ADR-137 D-A3）：决策点状态经 `StateEncoder` 编码（root 侧视角），
@@ -696,6 +706,9 @@ impl TeacherLabeler {
             candidates,
             policy_target: policy,
             top_k,
+            strength_policy_target: None,
+            strength_top_k: None,
+            style_id: None,
             value_target: value,
             advantage,
             features,

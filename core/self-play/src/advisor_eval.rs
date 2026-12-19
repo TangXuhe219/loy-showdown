@@ -30,7 +30,7 @@ use battle_ai::action_pruner::ActionPruner;
 use battle_ai::deep_advisor::{action_id_for, legal_actions as project_legal_actions};
 use battle_ai::enemy_model::EnemyModel;
 use battle_ai::mcts_agent::{MctsAgent, PolicyMaskPolicy, PolicyPrior};
-use battle_ai::opponent_sampler::RandomOpponentSampler;
+use battle_ai::opponent_sampler::OpponentSamplerKind;
 use battle_ai::value_network::{PolicyNetClient, TractPolicyNetClient, ValueNetFeatureMode};
 use battle_ai::perception::belief::prior_bundle::PriorBundle;
 use battle_ai::perception::belief::snapshot::{
@@ -1327,8 +1327,18 @@ fn run_mcts_eval(
     seed: u64,
     iterations: u32,
     rollout_turns: u32,
+    opponent_kind: OpponentSamplerKind,
 ) -> Result<MctsEvalOutcome> {
-    run_mcts_eval_with_prior(state, side, resume, seed, iterations, rollout_turns, None)
+    run_mcts_eval_with_prior(
+        state,
+        side,
+        resume,
+        seed,
+        iterations,
+        rollout_turns,
+        None,
+        opponent_kind,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1340,9 +1350,10 @@ fn run_mcts_eval_with_prior(
     iterations: u32,
     rollout_turns: u32,
     policy_prior: Option<PolicyPrior>,
+    opponent_kind: OpponentSamplerKind,
 ) -> Result<MctsEvalOutcome> {
     let mut agent = MctsAgent::new(
-        Box::new(RandomOpponentSampler::new()),
+        opponent_kind.build(default_type_resolver),
         Some(Box::new(HeuristicRolloutPolicy::new(default_type_resolver))),
         0,
         rollout_turns.max(1),
@@ -1423,8 +1434,17 @@ fn run_arm_mcts(
     seed: u64,
     iterations: u32,
     rollout_turns: u32,
+    opponent_kind: OpponentSamplerKind,
 ) -> Result<(Option<String>, Option<f64>, Vec<String>)> {
-    let out = run_mcts_eval(state, side, resume, seed, iterations, rollout_turns)?;
+    let out = run_mcts_eval(
+        state,
+        side,
+        resume,
+        seed,
+        iterations,
+        rollout_turns,
+        opponent_kind,
+    )?;
     Ok((out.chosen, out.chosen_q, out.legal_ids))
 }
 
@@ -1437,6 +1457,7 @@ fn run_arm_mcts_policy(
     rollout_turns: u32,
     priors: &PolicyEvalCtx,
     reveal: [[[bool; 4]; 9]; 2],
+    opponent_kind: OpponentSamplerKind,
 ) -> Result<(Option<String>, Option<f64>, Vec<String>)> {
     let prior = PolicyPrior::new(
         priors.client.clone(),
@@ -1454,6 +1475,7 @@ fn run_arm_mcts_policy(
         iterations,
         rollout_turns,
         Some(prior),
+        opponent_kind,
     )?;
     Ok((out.chosen, out.chosen_q, out.legal_ids))
 }
@@ -1491,6 +1513,7 @@ fn evaluate_decision(
     base_seed: u32,
     belief_ctx: Option<&BeliefEvalCtx>,
     policy_ctx: Option<&PolicyEvalCtx>,
+    opponent_kind: OpponentSamplerKind,
 ) -> Result<DecisionEval> {
     let d = &sel.decision;
     let oracle = run_mcts_eval(
@@ -1500,6 +1523,7 @@ fn evaluate_decision(
         derive_seed("oracle", base_seed, &d.id),
         oracle_iters,
         rollout_turns,
+        opponent_kind,
     )?;
     // 合法集以引擎为准；冻结记录的合法集已在 collect 阶段核对过。
     let legal_ids = oracle.legal_ids.clone();
@@ -1519,6 +1543,7 @@ fn evaluate_decision(
                     derive_seed("arm", base_seed, &format!("{}-{}", arm.id, d.id)),
                     iters,
                     rollout_turns,
+                    opponent_kind,
                 )?;
                 (pick, q, legal)
             }
@@ -1542,6 +1567,7 @@ fn evaluate_decision(
                     rollout_turns,
                     ctx,
                     reveal,
+                    opponent_kind,
                 )?;
                 (pick, q, legal)
             }
@@ -1701,6 +1727,7 @@ pub fn evaluate_frozen(
     frozen_json: &str,
     belief_ctx: Option<&BeliefEvalCtx>,
     policy_ctx: Option<&PolicyEvalCtx>,
+    opponent_kind: OpponentSamplerKind,
 ) -> Result<EvalReport> {
     if oracle_iters == 0 {
         bail!("oracle_iters 必须 ≥1");
@@ -1732,6 +1759,7 @@ pub fn evaluate_frozen(
                 seed,
                 belief_ctx,
                 policy_ctx,
+                opponent_kind,
             )?);
         }
     } else {
@@ -1757,6 +1785,7 @@ pub fn evaluate_frozen(
                         seed,
                         belief_ctx,
                         policy_ctx,
+                        opponent_kind,
                     );
                     if tx.send((i, r)).is_err() {
                         break;
@@ -1842,7 +1871,7 @@ pub fn evaluate_frozen(
         iterations: oracle_iters,
         rollout_turns,
         rollout_policy: "heuristic".into(),
-        opponent_sampler: "random".into(),
+        opponent_sampler: opponent_kind.as_str().into(),
         frontier_heuristics: false,
         ranking: "q_desc,visits_desc,action_id_asc".into(),
     };
@@ -2051,6 +2080,9 @@ pub struct AdvisorEvalConfig {
     /// 候选掩码语义（`teacher_prune` | `all_legal`；缺省 = 读 sidecar `mask_policy`，
     /// 显式传参必须与 sidecar 相等——掩码即训练分布，L1-019）。
     pub policy_mask_policy: Option<String>,
+    /// 搜索 rollout 对手采样假设（random | aggressive | conservative；默认 random）。
+    /// 作用于 oracle / mcts / policy 臂；belief 臂沿用其内置世界搜索（未接此参数）。
+    pub opponent_sampler: String,
 }
 
 /// 解析 policy sidecar 的掩码语义并与显式参数/训练配方做等值校验（L1-019）。
@@ -2127,6 +2159,12 @@ fn resolve_policy_mask_policy(
 
 /// 计算冻结集 + 评估报告（不落盘；--selftest 双跑比对用）。
 pub fn compute_advisor_eval(cfg: &AdvisorEvalConfig) -> Result<EvalRunOutput> {
+    let opponent_kind = OpponentSamplerKind::parse(&cfg.opponent_sampler).ok_or_else(|| {
+        anyhow!(
+            "opponent_sampler 非法 `{}`（只认 random/aggressive/conservative）",
+            cfg.opponent_sampler
+        )
+    })?;
     let db = Db::open(&cfg.db_path)
         .with_context(|| format!("打开种子库失败: {}", cfg.db_path.display()))?;
     let bundle = build_frozen_bundle(
@@ -2272,6 +2310,7 @@ pub fn compute_advisor_eval(cfg: &AdvisorEvalConfig) -> Result<EvalRunOutput> {
         &frozen_json,
         belief_ctx.as_ref(),
         policy_ctx.as_ref(),
+        opponent_kind,
     )?;
     if let Some(note) = policy_note {
         report.notes.push(note);
@@ -2483,8 +2522,14 @@ mod tests {
         let bundle = build_frozen_bundle(&pool, &bytes, &db, &db_path, 2, 4, 7, None, None).unwrap();
         let frozen_json = serde_json::to_string_pretty(&bundle).unwrap();
         let arms = ArmSpec::parse_list("rule,mcts_5").unwrap();
-        let r1 = evaluate_frozen(&bundle, 20, 5, &arms, 2, &frozen_json, None, None).unwrap();
-        let r2 = evaluate_frozen(&bundle, 20, 5, &arms, 2, &frozen_json, None, None).unwrap();
+        let r1 = evaluate_frozen(
+            &bundle, 20, 5, &arms, 2, &frozen_json, None, None, OpponentSamplerKind::Random,
+        )
+        .unwrap();
+        let r2 = evaluate_frozen(
+            &bundle, 20, 5, &arms, 2, &frozen_json, None, None, OpponentSamplerKind::Random,
+        )
+        .unwrap();
         assert_eq!(
             serde_json::to_string(&r1).unwrap(),
             serde_json::to_string(&r2).unwrap(),
@@ -2571,8 +2616,14 @@ mod tests {
             },
         };
         let arms = ArmSpec::parse_list("rule,mcts_5,belief_5_k1,belief_5_k3").unwrap();
-        let r1 = evaluate_frozen(&bundle, 20, 5, &arms, 2, &frozen_json, Some(&ctx), None).unwrap();
-        let r2 = evaluate_frozen(&bundle, 20, 5, &arms, 2, &frozen_json, Some(&ctx), None).unwrap();
+        let r1 = evaluate_frozen(
+            &bundle, 20, 5, &arms, 2, &frozen_json, Some(&ctx), None, OpponentSamplerKind::Random,
+        )
+        .unwrap();
+        let r2 = evaluate_frozen(
+            &bundle, 20, 5, &arms, 2, &frozen_json, Some(&ctx), None, OpponentSamplerKind::Random,
+        )
+        .unwrap();
         assert_eq!(
             serde_json::to_string(&r1).unwrap(),
             serde_json::to_string(&r2).unwrap(),
@@ -2676,8 +2727,14 @@ mod tests {
             features_mode: ValueNetFeatureMode::Observed,
         };
         let arms = ArmSpec::parse_list("mcts_5,policy_5").unwrap();
-        let r1 = evaluate_frozen(&bundle, 20, 5, &arms, 2, &frozen_json, None, Some(&ctx)).unwrap();
-        let r2 = evaluate_frozen(&bundle, 20, 5, &arms, 2, &frozen_json, None, Some(&ctx)).unwrap();
+        let r1 = evaluate_frozen(
+            &bundle, 20, 5, &arms, 2, &frozen_json, None, Some(&ctx), OpponentSamplerKind::Random,
+        )
+        .unwrap();
+        let r2 = evaluate_frozen(
+            &bundle, 20, 5, &arms, 2, &frozen_json, None, Some(&ctx), OpponentSamplerKind::Random,
+        )
+        .unwrap();
         assert_eq!(
             serde_json::to_string(&r1).unwrap(),
             serde_json::to_string(&r2).unwrap(),
