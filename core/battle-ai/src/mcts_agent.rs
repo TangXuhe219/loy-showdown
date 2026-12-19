@@ -163,21 +163,37 @@ pub enum ValueMode {
     HybridRollout,
 }
 
+/// 候选掩码语义（必须与训练侧候选口径一致，L1-019；静默换掩码 = 给未训练槽位赋先验，禁止）。
+///
+/// - `TeacherPrune`（默认，ADR-242）：teacher 标签同款 [crate::action_pruner::ActionPruner]
+///   裁剪候选（v3 批配方 `max_actions=64, gather=8.0`）；掩码配方与训练侧 sidecar
+///   `teacher_prune` 必须相等（ADR-242 §4.4 运行时单源）。
+/// - `AllLegal`（ADR-505 §15）：全部合法动作按 `action_slot` 掩码；对应 `mask_policy=all_legal`
+///   的风格轨迹 student，`pruner` 不参与（sidecar `teacher_prune=null`）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PolicyMaskPolicy {
+    /// teacher 标签同款 ActionPruner 裁剪候选（ADR-242 既有口径，默认）。
+    #[default]
+    TeacherPrune,
+    /// 全部合法动作按 `action_slot` 掩码（ADR-505 风格轨迹 student `all_legal` 口径）。
+    AllLegal,
+}
+
 /// 根层策略先验配置（ADR-242 方案 A）。
 ///
 /// 语义：每次 [MctsAgent::search] 起**计时窗口前**，对当前根局面编码 → policy 头
-/// logits → **裁剪候选内** softmax → 根层虚拟访问 `v_i = round(k · p_i)`（中性
+/// logits → **候选内** softmax → 根层虚拟访问 `v_i = round(k · p_i)`（中性
 /// reward 0.5，与 ADR-068 出场序先验同通道同语义，模拟证据可稀释/推翻）。
-///
-/// 候选掩码 = teacher 标签同款 [crate::action_pruner::ActionPruner]（v3 批配方
-/// `max_actions=64, gather=8.0`）。L1-019：policy 只在裁剪后候选上训练过，先验
-/// 落在候选外 = 给未训练槽位赋先验，禁止；掩码配方与训练侧 sidecar `teacher_prune`
-/// 必须相等（self-play 启动期断言，ADR-242 §4.4 运行时单源）。
+/// 候选集由 [PolicyMaskPolicy] 决定（默认 `TeacherPrune` = ActionPruner 裁剪；
+/// `AllLegal` = 全合法动作），必须与训练侧候选口径一致（L1-019）。
 pub struct PolicyPrior {
     /// policy 头推理客户端（61 槽原始 logits；Arc 共享，逐 agent 复用一份）。
     pub client: std::sync::Arc<dyn crate::value_network::PolicyNetClient + Send + Sync>,
-    /// 候选掩码复现配方（= teacher 批 ActionPruner 配置，含 max_actions/gather）。
+    /// 候选掩码复现配方（= teacher 批 ActionPruner 配置，含 max_actions/gather；
+    /// `mask_policy == AllLegal` 时不参与）。
     pub pruner: crate::action_pruner::ActionPruner,
+    /// 候选掩码语义（默认 `TeacherPrune`；`AllLegal` 时先验候选 = 全部合法动作）。
+    pub mask_policy: PolicyMaskPolicy,
     /// 总虚拟访问量 k（候选 i 的虚拟访问 = round(k · p_i)；k 扫描 10/30/100）。
     pub prior_visits_k: u32,
     /// 特征口径（ADR-140/179 口径守卫）：默认全知（ADR-242 自对弈/teacher 口径）；
@@ -190,7 +206,7 @@ pub struct PolicyPrior {
 }
 
 impl PolicyPrior {
-    /// 默认全知口径构造（ADR-242 既有调用方零行为变化）。
+    /// 默认全知口径构造（ADR-242 既有调用方零行为变化；掩码默认 `TeacherPrune`）。
     pub fn new(
         client: std::sync::Arc<dyn crate::value_network::PolicyNetClient + Send + Sync>,
         pruner: crate::action_pruner::ActionPruner,
@@ -199,10 +215,17 @@ impl PolicyPrior {
         Self {
             client,
             pruner,
+            mask_policy: PolicyMaskPolicy::TeacherPrune,
             prior_visits_k,
             features_mode: crate::value_network::ValueNetFeatureMode::Omniscient,
             reveal: std::sync::Arc::new(std::sync::RwLock::new([[[false; 4]; 9]; 2])),
         }
+    }
+
+    /// 设置候选掩码语义（默认 `TeacherPrune`；`AllLegal` 时忽略 `pruner`）。
+    pub fn with_mask_policy(mut self, mask_policy: PolicyMaskPolicy) -> Self {
+        self.mask_policy = mask_policy;
+        self
     }
 
     /// 设置特征口径（Observed 时必须由宿主写入曝光快照，否则按全未揭示编码）。
@@ -446,7 +469,11 @@ impl MctsAgent {
         if legal.is_empty() {
             return None;
         }
-        let candidates = cfg.pruner.prune_one_side(state, side_idx, &legal);
+        let candidates = match cfg.mask_policy {
+            PolicyMaskPolicy::TeacherPrune => cfg.pruner.prune_one_side(state, side_idx, &legal),
+            // all_legal：与 teacher 导出候选同源 = 合法动作全集原序（不走 ActionPruner）。
+            PolicyMaskPolicy::AllLegal => legal.clone(),
+        };
         if candidates.is_empty() {
             return None;
         }
@@ -2649,6 +2676,53 @@ mod tests {
         let got = agent.compute_root_policy_prior(&state, 0).expect("先验表");
         let top = got.get(&cand_slots[0]).copied().unwrap_or(0);
         assert!(top >= 90, "logit+10 候选应占先（got {top}/100）");
+    }
+
+    /// ADR-505 §15：`AllLegal` 掩码先验键 = 全部合法动作槽位（不经 ActionPruner）；
+    /// 默认 `TeacherPrune` 仍按裁剪候选（既有行为不变）。
+    #[test]
+    fn test_compute_root_policy_prior_all_legal_mask() {
+        use crate::action_pruner::ActionPruner;
+        let state = emergency_state(100, 100, 100, 100, 30);
+        let k = 30u32;
+        let mk_agent = |mask: PolicyMaskPolicy, pruner: ActionPruner| -> MctsAgent {
+            MctsAgent::new(Box::new(RandomOpponentSampler), None, 50, 20, |_a, _t| 1.0)
+                .with_policy_prior(
+                    PolicyPrior::new(
+                        std::sync::Arc::new(FixedLogitsClient(vec![0.0; 61])),
+                        pruner,
+                        k,
+                    )
+                    .with_mask_policy(mask),
+                )
+        };
+        let plain = mk_agent(PolicyMaskPolicy::TeacherPrune, ActionPruner::new(64, 8.0));
+        let legal = plain.generate_legal_actions(&state, 0);
+        let all_slots: std::collections::HashSet<u16> =
+            legal.iter().filter_map(|a| action_slot(a)).collect();
+        assert!(all_slots.len() >= 2, "夹具应有多合法动作槽位");
+        let pruner = ActionPruner::new(1, 8.0); // 极端裁剪 ⇒ 严格少于全合法
+        let pruned_slots: std::collections::HashSet<u16> = pruner
+            .prune_one_side(&state, 0, &legal)
+            .iter()
+            .filter_map(|a| action_slot(a))
+            .collect();
+        assert!(pruned_slots.len() < all_slots.len(), "极端裁剪应严格少于全合法");
+
+        let all_agent = mk_agent(PolicyMaskPolicy::AllLegal, pruner.clone());
+        let got_all = all_agent
+            .compute_root_policy_prior(&state, 0)
+            .expect("AllLegal 应产出先验表");
+        let got_all_slots: std::collections::HashSet<u16> = got_all.keys().copied().collect();
+        assert_eq!(got_all_slots, all_slots, "AllLegal 先验键 = 全部合法动作槽位");
+
+        let prune_agent = mk_agent(PolicyMaskPolicy::TeacherPrune, pruner);
+        let got_prune = prune_agent
+            .compute_root_policy_prior(&state, 0)
+            .expect("TeacherPrune 应产出先验表");
+        let got_prune_slots: std::collections::HashSet<u16> = got_prune.keys().copied().collect();
+        assert_eq!(got_prune_slots, pruned_slots, "TeacherPrune 默认行为保持裁剪候选");
+        assert_ne!(got_all_slots, got_prune_slots);
     }
 
     /// 降级语义（ADR-242 §4.3）：客户端空输出（推理异常）⇒ None（无先验继续）；

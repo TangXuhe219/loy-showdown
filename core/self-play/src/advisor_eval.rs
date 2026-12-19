@@ -29,7 +29,7 @@ use serde_json::{json, Value};
 use battle_ai::action_pruner::ActionPruner;
 use battle_ai::deep_advisor::{action_id_for, legal_actions as project_legal_actions};
 use battle_ai::enemy_model::EnemyModel;
-use battle_ai::mcts_agent::{MctsAgent, PolicyPrior};
+use battle_ai::mcts_agent::{MctsAgent, PolicyMaskPolicy, PolicyPrior};
 use battle_ai::opponent_sampler::RandomOpponentSampler;
 use battle_ai::value_network::{PolicyNetClient, TractPolicyNetClient, ValueNetFeatureMode};
 use battle_ai::perception::belief::prior_bundle::PriorBundle;
@@ -1188,6 +1188,8 @@ struct SelectedState {
 pub struct PolicyEvalCtx {
     pub client: std::sync::Arc<dyn PolicyNetClient + Send + Sync>,
     pub pruner: ActionPruner,
+    /// 候选掩码语义（sidecar `mask_policy` 单源；`AllLegal` 时忽略 `pruner`）。
+    pub mask_policy: PolicyMaskPolicy,
     pub prior_visits_k: u32,
     pub features_mode: ValueNetFeatureMode,
 }
@@ -1441,6 +1443,7 @@ fn run_arm_mcts_policy(
         priors.pruner.clone(),
         priors.prior_visits_k,
     )
+    .with_mask_policy(priors.mask_policy)
     .with_features_mode(priors.features_mode);
     prior.set_reveal(reveal);
     let out = run_mcts_eval_with_prior(
@@ -2045,6 +2048,81 @@ pub struct AdvisorEvalConfig {
     /// 候选裁剪配方（必须与训练侧 teacher_prune 相等；observed_a 为 64 / 8.0）。
     pub policy_prune_max_actions: usize,
     pub policy_prune_gather_threshold: f64,
+    /// 候选掩码语义（`teacher_prune` | `all_legal`；缺省 = 读 sidecar `mask_policy`，
+    /// 显式传参必须与 sidecar 相等——掩码即训练分布，L1-019）。
+    pub policy_mask_policy: Option<String>,
+}
+
+/// 解析 policy sidecar 的掩码语义并与显式参数/训练配方做等值校验（L1-019）。
+///
+/// 单源 = `policy_net.model_card.json` 的 `mask_policy`（旧卡缺字段按 `teacher_prune`）。
+/// - 显式 `--policy-mask-policy` 必须与 sidecar 相等；
+/// - sidecar 若声明 `features_mode` 必须与 `--policy-features-mode` 相等；
+/// - `teacher_prune` 掩码下裁剪配方必须与 sidecar `teacher_prune` 相等（`all_legal`
+///   时 sidecar `teacher_prune=null`，`pruner` 不参与）。
+fn resolve_policy_mask_policy(
+    card: &Value,
+    explicit_mask: Option<&str>,
+    cfg_features_mode: &str,
+    cfg_prune_max_actions: usize,
+    cfg_prune_gather_threshold: f64,
+) -> Result<PolicyMaskPolicy> {
+    let declared = card
+        .get("mask_policy")
+        .and_then(|v| v.as_str())
+        .unwrap_or("teacher_prune");
+    let declared_policy = match declared {
+        "teacher_prune" => PolicyMaskPolicy::TeacherPrune,
+        "all_legal" => PolicyMaskPolicy::AllLegal,
+        other => bail!("policy sidecar mask_policy 非法 `{other}`（只认 teacher_prune / all_legal）"),
+    };
+    if let Some(explicit) = explicit_mask {
+        let explicit_policy = match explicit {
+            "teacher_prune" => PolicyMaskPolicy::TeacherPrune,
+            "all_legal" => PolicyMaskPolicy::AllLegal,
+            other => bail!("--policy-mask-policy 非法 `{other}`（只认 teacher_prune / all_legal）"),
+        };
+        if explicit_policy != declared_policy {
+            bail!(
+                "--policy-mask-policy `{explicit}` ≠ policy sidecar mask_policy `{declared}`（掩码即训练分布，运行时不静默换掩码；L1-019）"
+            );
+        }
+    }
+    if let Some(declared_features) = card.get("features_mode").and_then(|v| v.as_str()) {
+        if declared_features != cfg_features_mode {
+            bail!(
+                "--policy-features-mode `{cfg_features_mode}` ≠ policy sidecar features_mode `{declared_features}`（特征口径即训练分布，L1-019）"
+            );
+        }
+    }
+    if declared_policy == PolicyMaskPolicy::TeacherPrune {
+        let prune = card
+            .get("teacher_prune")
+            .and_then(|v| v.as_object())
+            .ok_or_else(|| {
+                anyhow!("policy sidecar 为 teacher_prune 掩码但缺 teacher_prune 配方（max_actions/gather_threshold）")
+            })?;
+        let card_max = prune
+            .get("max_actions")
+            .and_then(|v| v.as_u64())
+            .ok_or_else(|| anyhow!("policy sidecar teacher_prune.max_actions 缺失/类型错"))?
+            as usize;
+        let card_gather = prune
+            .get("gather_threshold")
+            .and_then(|v| v.as_f64())
+            .ok_or_else(|| anyhow!("policy sidecar teacher_prune.gather_threshold 缺失/类型错"))?;
+        if cfg_prune_max_actions != card_max {
+            bail!(
+                "--policy-prune-max-actions {cfg_prune_max_actions} ≠ sidecar teacher_prune.max_actions {card_max}（掩码即训练分布；L1-019 / ADR-242 §4.4）"
+            );
+        }
+        if (cfg_prune_gather_threshold - card_gather).abs() > f64::EPSILON {
+            bail!(
+                "--policy-prune-gather-threshold {cfg_prune_gather_threshold} ≠ sidecar teacher_prune.gather_threshold {card_gather}（掩码即训练分布；L1-019 / ADR-242 §4.4）"
+            );
+        }
+    }
+    Ok(declared_policy)
 }
 
 /// 计算冻结集 + 评估报告（不落盘；--selftest 双跑比对用）。
@@ -2102,6 +2180,7 @@ pub fn compute_advisor_eval(cfg: &AdvisorEvalConfig) -> Result<EvalRunOutput> {
     };
     // policy 臂上下文：仅加载一份客户端（Arc 共享），每决策点按重放可见性写曝光快照。
     let mut policy_note: Option<String> = None;
+    let mut policy_degradation: Option<String> = None;
     let policy_ctx: Option<PolicyEvalCtx> = if cfg.arms.iter().any(|a| a.kind == "policy") {
         let raw_path = cfg
             .policy_net
@@ -2117,22 +2196,67 @@ pub fn compute_advisor_eval(cfg: &AdvisorEvalConfig) -> Result<EvalRunOutput> {
             "omniscient" => ValueNetFeatureMode::Omniscient,
             other => bail!("policy_features_mode 非法 `{other}`（只认 observed / omniscient）"),
         };
-        let file_hash = manifest::hash_file(&path).unwrap_or_else(|_| "unreadable".into());
-        policy_note = Some(format!(
-            "policy 臂口径：根层 PolicyPrior（k={}，features_mode={}，prune=({}, {})，model={}，file_hash={}）；只进 L1 搜索根层软先验（价值层/博弈层未改）；搜索状态仍为冻结集 v1 全知口径（与同迭代 mcts 臂相同），仅先验特征走 observed/曝光口径（重放可见性）——单变量对照：mcts_<N> vs policy_<N> 只差根层先验",
-            cfg.policy_prior_visits,
-            cfg.policy_features_mode,
+        // sidecar 单源校验（ADR-505 §15）：mask_policy / features_mode / teacher_prune
+        // 必须与运行口径一致（L1-019 不静默换掩码/分布）；engine_rule_hash 绑定如实记录。
+        let sidecar = path.with_extension("model_card.json");
+        let card_text = std::fs::read_to_string(&sidecar).with_context(|| {
+            format!(
+                "读取 policy sidecar 失败: {}（应由 export_student_policy_onnx.py 产出，含 mask_policy/teacher_prune/features_mode/engine_rule_hash）",
+                sidecar.display()
+            )
+        })?;
+        let card: Value = serde_json::from_str(&card_text)
+            .with_context(|| format!("policy sidecar 解析失败: {}", sidecar.display()))?;
+        let mask_policy = resolve_policy_mask_policy(
+            &card,
+            cfg.policy_mask_policy.as_deref(),
+            &cfg.policy_features_mode,
             cfg.policy_prune_max_actions,
             cfg.policy_prune_gather_threshold,
+        )?;
+        let mask_label = match mask_policy {
+            PolicyMaskPolicy::TeacherPrune => "teacher_prune",
+            PolicyMaskPolicy::AllLegal => "all_legal",
+        };
+        let declared_engine_hash = card
+            .get("engine_rule_hash")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let engine_hash_bound = !declared_engine_hash.is_empty()
+            && declared_engine_hash == bundle.meta.engine_source_hash;
+        let file_hash = manifest::hash_file(&path).unwrap_or_else(|_| "unreadable".into());
+        let prune_desc = match mask_policy {
+            PolicyMaskPolicy::TeacherPrune => format!(
+                "prune=({}, {})",
+                cfg.policy_prune_max_actions, cfg.policy_prune_gather_threshold
+            ),
+            PolicyMaskPolicy::AllLegal => "prune=all_legal（忽略 ActionPruner）".to_string(),
+        };
+        policy_note = Some(format!(
+            "policy 臂口径：根层 PolicyPrior（k={}，features_mode={}，mask_policy={}，{}，model={}，file_hash={}，sidecar_engine_rule_hash={}，engine_hash_bound={}）；只进 L1 搜索根层软先验（价值层/博弈层未改）；搜索状态仍为冻结集 v1 全知口径（与同迭代 mcts 臂相同），仅先验特征走 observed/曝光口径（重放可见性）——单变量对照：mcts_<N> vs policy_<N> 只差根层先验",
+            cfg.policy_prior_visits,
+            cfg.policy_features_mode,
+            mask_label,
+            prune_desc,
             path.file_name().and_then(|n| n.to_str()).unwrap_or("?"),
             file_hash,
+            if declared_engine_hash.is_empty() { "缺失" } else { declared_engine_hash },
+            engine_hash_bound,
         ));
+        if !engine_hash_bound {
+            policy_degradation = Some(format!(
+                "policy_prior_rule_hash_unverified: 模型侧车 engine_rule_hash={}（当前 engine_source_hash={}；规则指纹未绑定，仅作单变量诊断，不作部署闸）",
+                if declared_engine_hash.is_empty() { "缺失" } else { declared_engine_hash },
+                bundle.meta.engine_source_hash,
+            ));
+        }
         Some(PolicyEvalCtx {
             client: std::sync::Arc::new(client),
             pruner: ActionPruner::new(
                 cfg.policy_prune_max_actions,
                 cfg.policy_prune_gather_threshold,
             ),
+            mask_policy,
             prior_visits_k: cfg.policy_prior_visits,
             features_mode,
         })
@@ -2151,10 +2275,9 @@ pub fn compute_advisor_eval(cfg: &AdvisorEvalConfig) -> Result<EvalRunOutput> {
     )?;
     if let Some(note) = policy_note {
         report.notes.push(note);
-        report.degradations.push(format!(
-            "policy_prior_rule_hash_unverified: 模型侧车 engine_rule_hash=pre-fix（未与当前 rule_hash {} 绑定；观察口径学生头为既有产品叶网同源 student.pt，本批仅作单变量诊断，不作部署闸）",
-            report.manifest.rule_hash
-        ));
+    }
+    if let Some(deg) = policy_degradation {
+        report.degradations.push(deg);
     }
     let report_json = serde_json::to_string_pretty(&report)? + "\n";
     let markdown = render_markdown(&report);
@@ -2473,6 +2596,43 @@ mod tests {
     }
 
     #[test]
+    fn policy_mask_policy_sidecar_resolution_and_validation() {
+        let legacy_card = json!({
+            "features_mode": "observed",
+            "teacher_prune": {"max_actions": 64, "gather_threshold": 8.0}
+        });
+        assert_eq!(
+            resolve_policy_mask_policy(&legacy_card, None, "observed", 64, 8.0).unwrap(),
+            PolicyMaskPolicy::TeacherPrune,
+            "旧卡缺 mask_policy 默认 teacher_prune"
+        );
+        assert!(resolve_policy_mask_policy(&legacy_card, Some("all_legal"), "observed", 64, 8.0).is_err());
+        assert!(resolve_policy_mask_policy(&legacy_card, None, "omniscient", 64, 8.0).is_err());
+        assert!(resolve_policy_mask_policy(&legacy_card, None, "observed", 63, 8.0).is_err());
+        assert!(
+            resolve_policy_mask_policy(&legacy_card, None, "observed", 64, 8.5).is_err(),
+            "teacher_prune 的 gather 阈值也必须与 sidecar 相等"
+        );
+
+        let all_legal_card = json!({
+            "features_mode": "observed",
+            "teacher_prune": null,
+            "mask_policy": "all_legal"
+        });
+        assert_eq!(
+            resolve_policy_mask_policy(&all_legal_card, None, "observed", 64, 8.0).unwrap(),
+            PolicyMaskPolicy::AllLegal
+        );
+        assert_eq!(
+            resolve_policy_mask_policy(&all_legal_card, Some("all_legal"), "observed", 1, 99.0).unwrap(),
+            PolicyMaskPolicy::AllLegal,
+            "all_legal 忽略 pruner 配方"
+        );
+        assert!(resolve_policy_mask_policy(&all_legal_card, Some("teacher_prune"), "observed", 64, 8.0).is_err());
+        assert!(resolve_policy_mask_policy(&json!({"mask_policy": "bogus"}), None, "observed", 64, 8.0).is_err());
+    }
+
+    #[test]
     fn policy_arm_parses_and_maps_visibility_reveals() {
         let arms = ArmSpec::parse_list("policy_100,policy_5").unwrap();
         assert_eq!(arms[0].kind, "policy");
@@ -2511,6 +2671,7 @@ mod tests {
         let ctx = PolicyEvalCtx {
             client: std::sync::Arc::new(ZeroPolicy),
             pruner: ActionPruner::new(64, 8.0),
+            mask_policy: PolicyMaskPolicy::TeacherPrune,
             prior_visits_k: 10,
             features_mode: ValueNetFeatureMode::Observed,
         };
