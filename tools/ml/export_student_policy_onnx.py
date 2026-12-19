@@ -14,6 +14,9 @@
   （max_actions / gather_threshold）**：运行时（self-play --policy-prune-*）缺省
   从此读取并与显式传参做等值断言——掩码即训练分布，运行时静默改参 = 静默换分布
   （ADR-242 §4.4 运行时单源）。
+- `--mask-policy all_legal`（ADR-505 风格轨迹 student）：训练候选 = 全合法动作
+  （非 ActionPruner 裁剪）时跳过裁剪配置读取，sidecar 记 `mask_policy="all_legal"`
+  与 `teacher_prune=null`；消费方必须按全合法动作槽位掩码（不得套用裁剪配方）。
 - value/advantage 头不导出（本导出只服务 policy 先验实验）。
 
 用法：
@@ -125,7 +128,8 @@ def export(model_path: str, output_path: str) -> int:
 
 
 def write_model_card(model_path: str, output_path: str, slot_count: int,
-                     prune: dict, train_manifest: str, allow_pre_fix: bool) -> None:
+                     prune, train_manifest: str, allow_pre_fix: bool,
+                     mask_policy: str = 'teacher_prune') -> None:
     """写 sidecar：常规指纹 + teacher 批裁剪配置（运行时单源，ADR-242 §4.4）。"""
     metrics_path = Path(model_path).parent / 'metrics.json'
     metrics = json.loads(metrics_path.read_text(encoding='utf-8')) if metrics_path.exists() else {}
@@ -152,12 +156,13 @@ def write_model_card(model_path: str, output_path: str, slot_count: int,
         # gather_threshold).prune_one_side —— build_raw 无 R4/forced_rows。
         # 运行时 --policy-prune-* 缺省读此、显式传参须与此相等（防静默换分布）。
         'teacher_prune': prune,
+        'mask_policy': mask_policy,
         'role': 'policy_head_logits_root_prior',
     }
     sidecar = Path(output_path).with_suffix('.model_card.json')
     sidecar.write_text(json.dumps(card, ensure_ascii=False, indent=2), encoding='utf-8')
-    logger.info('sidecar 落盘：%s（engine_rule=%s, prune=%s）',
-                sidecar, card['engine_rule_hash'], prune)
+    logger.info('sidecar 落盘：%s（engine_rule=%s, mask_policy=%s, prune=%s）',
+                sidecar, card['engine_rule_hash'], mask_policy, prune)
 
 
 def main():
@@ -169,11 +174,16 @@ def main():
                     help='teacher 批 teacher_batch_manifest.json（读裁剪配置，ADR-242 §4.4）')
     ap.add_argument('--allow-pre-fix', action='store_true',
                     help='允许没有 engine_rule_hash 的 pre-fix 模型（仅 baseline；默认拒绝）')
+    ap.add_argument('--mask-policy', choices=['teacher_prune', 'all_legal'],
+                    default='teacher_prune',
+                    help='候选掩码语义：teacher_prune=ActionPruner 裁剪候选（缺省，ADR-242）；'
+                         'all_legal=全合法动作（ADR-505 风格轨迹 student，sidecar 记 mask_policy）')
     args = ap.parse_args()
-    prune = load_teacher_prune_config(args.train_manifest)
+    prune = (load_teacher_prune_config(args.train_manifest)
+             if args.mask_policy == 'teacher_prune' else None)
     slot_count = export(args.model, args.output)
     write_model_card(args.model, args.output, slot_count, prune,
-                     args.train_manifest, args.allow_pre_fix)
+                     args.train_manifest, args.allow_pre_fix, args.mask_policy)
 
 
 if __name__ == '__main__':

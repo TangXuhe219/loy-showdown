@@ -53,11 +53,17 @@ pub mod manifest;
 pub mod matchup;
 /// 纳什保真度探针（ADR-087 度量①：双评估器支付矩阵 vs 长rollout真值）。
 pub mod nash_eval;
+/// 观测可见性 → `encode_observed` 曝光快照（非 sqlite 门控单点；ADR-505 复用）。
+pub mod observed_reveals;
 pub mod recorder;
 /// 逐帧精确回放闸（RM 线 1a）：生成侧轨迹记录 + 重放 + 帧比对报告。
 pub mod replay_gate;
 pub mod runner;
 pub mod sampler;
+/// 风格策略（激进/保守/均衡）消费局面画像分项（ADR-505 下一步实验件）。
+pub mod style_policy;
+/// 风格 student 纯策略 agent + 同候选均匀 policy 对照（ADR-505 行为闸实验件）。
+pub mod student_policy;
 #[cfg(feature = "sqlite")]
 pub mod stress;
 #[cfg(feature = "sqlite")]

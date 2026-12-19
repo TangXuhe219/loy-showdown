@@ -1194,29 +1194,9 @@ pub struct PolicyEvalCtx {
 
 /// 从重放的 `ObservedVisibility` 构造 `encode_observed` 同构曝光快照。
 ///
-/// 只映射「敌方已公开施放的技能槽位」（`enemy_revealed_skill_slots` → 位图）；
-/// 不读隐藏真值（L1-020 / ADR-140）。未知槽位保持 false（哨兵降级）。
-pub(crate) fn reveals_from_visibility(
-    side: usize,
-    vis: &ObservedVisibility,
-) -> [[[bool; 4]; 9]; 2] {
-    let mut reveals = [[[false; 4]; 9]; 2];
-    if side > 1 {
-        return reveals;
-    }
-    let enemy = 1 - side;
-    for (&slot, faces) in &vis.enemy_revealed_skill_slots {
-        if slot >= 9 {
-            continue;
-        }
-        for (&face, _) in faces {
-            if face < 4 {
-                reveals[enemy][slot][face] = true;
-            }
-        }
-    }
-    reveals
-}
+/// 实现已移至非门控单点 [`crate::observed_reveals::reveals_from_visibility`]；
+/// 此处保留同路径 re-export 兼容既有调用方。
+pub use crate::observed_reveals::reveals_from_visibility;
 
 /// ADR-487 Batch B：冻结集 `belief` 臂评估上下文（合法域 + 可选先验 + 版本锚）。
 pub struct BeliefEvalCtx {

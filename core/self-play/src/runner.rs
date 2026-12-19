@@ -26,6 +26,10 @@ use boundary_common::snapshot::{build_state_with_registry, SnapBattle};
 use crate::calib_agent::CalibMctsAgent;
 use crate::human_clone::HumanCloneAgent;
 use crate::intent_engine_fixture::TemplateAgent;
+use crate::style_policy::{StyleAgent, StyleBeliefStats, StyleDecisionTrace};
+use crate::student_policy::{
+    StudentPolicyAgent, StudentPolicyStats, UniformPolicyAgent, UniformPolicyStats,
+};
 use crate::recorder::{CSV_META_COLUMNS, TurnRecorder};
 use crate::sampler::SourcedSide;
 
@@ -143,6 +147,12 @@ pub enum SelfPlayAgent {
     HumanClone(Box<HumanCloneAgent>),
     /// 信念多世界军师（ADR-487 Batch B）：观测可见性 + 每决策点重建信念 + K 世界加权搜索。
     Belief(Box<battle_ai::perception::belief::world_search::BeliefWorldsAgent>),
+    /// 风格策略（ADR-505 实验）：MCTS 根层 Q + 局面画像分项按风格选动作。
+    Style(Box<StyleAgent>),
+    /// 风格 student 纯策略（ADR-505 行为闸）：observed 可见性 + policy 头合法槽位 argmax。
+    Student(Box<StudentPolicyAgent>),
+    /// 同候选均匀 policy（ADR-505 行为闸干净对照）：全合法动作/存活槽位均匀抽取。
+    Uniform(Box<UniformPolicyAgent>),
 }
 
 impl SelfPlayAgent {
@@ -217,15 +227,53 @@ impl SelfPlayAgent {
         match self {
             SelfPlayAgent::Nash(a) => a.observe_opponent_action(action),
             SelfPlayAgent::Belief(a) => a.observe_opponent_action(action),
+            SelfPlayAgent::Style(a) => a.observe_opponent_action(action),
+            SelfPlayAgent::Student(a) => a.observe_opponent_action(action),
             _ => {}
         }
     }
 
     /// ADR-487 Batch B：公开施放观测（对手在 `slot` 的 `face_index` 号位施放了 `skill_name`）。
-    /// 仅信念军师变体消费；其余变体为空操作。
+    /// 信念军师与 observed/belief 模式风格机体消费；其余变体为空操作。
     pub fn observe_opponent_cast(&mut self, slot: usize, face_index: usize, skill_name: &str) {
-        if let SelfPlayAgent::Belief(a) = self {
-            a.observe_opponent_cast(slot, face_index, skill_name);
+        match self {
+            SelfPlayAgent::Belief(a) => a.observe_opponent_cast(slot, face_index, skill_name),
+            SelfPlayAgent::Style(a) => a.observe_opponent_cast(slot, face_index, skill_name),
+            SelfPlayAgent::Student(a) => a.observe_opponent_cast(slot, face_index, skill_name),
+            _ => {}
+        }
+    }
+
+    /// 风格机体 observed/belief 模式跨决策累计统计（未挂信念配置或非风格机体 → None）。
+    pub fn style_belief_stats(&self) -> Option<StyleBeliefStats> {
+        match self {
+            SelfPlayAgent::Style(a) => a.belief_stats().cloned(),
+            _ => None,
+        }
+    }
+
+    /// 取走风格机体已采集的决策轨迹（需先用 `StyleAgent::with_trace()` 开启；
+    /// 非风格机体或未开启 → 空 Vec）。
+    pub fn take_style_traces(&mut self) -> Vec<StyleDecisionTrace> {
+        match self {
+            SelfPlayAgent::Style(a) => a.take_traces(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// 风格 student 纯策略统计（非 Student 机体 → None）。
+    pub fn student_policy_stats(&self) -> Option<StudentPolicyStats> {
+        match self {
+            SelfPlayAgent::Student(a) => Some(a.stats().clone()),
+            _ => None,
+        }
+    }
+
+    /// 同候选均匀 policy 对照统计（非 Uniform 机体 → None）。
+    pub fn uniform_policy_stats(&self) -> Option<UniformPolicyStats> {
+        match self {
+            SelfPlayAgent::Uniform(a) => Some(a.stats().clone()),
+            _ => None,
         }
     }
 
@@ -342,6 +390,46 @@ impl SelfPlayAgent {
             SelfPlayAgent::HumanClone(a) => a.search(state, side_idx),
             // 信念多世界军师（ADR-487 Batch B）：观测重建信念 → K 世界加权搜索
             SelfPlayAgent::Belief(a) => a.search(state, side_idx),
+            // 风格策略（ADR-505 实验）：MCTS 根层 Q + 局面画像分项按风格选动作
+            SelfPlayAgent::Style(a) => a.search(state, side_idx),
+            // 风格 student 纯策略（ADR-505 行为闸）：policy 头合法槽位 argmax（无随机流）
+            SelfPlayAgent::Student(a) => a.search(state, side_idx),
+            // 同候选均匀 policy（ADR-505 行为闸对照）：消费注入 RNG
+            SelfPlayAgent::Uniform(a) => a.search(state, side_idx, rng),
+        }
+    }
+
+    /// 强制换人（阵亡补位）选择：返回 `Some(slot)` 时 runner 采用该槽位；
+    /// 返回 `None` 沿用历史默认「首个存活」。目前只有风格机体（且启用画像）会覆盖。
+    pub fn choose_forced_switch(
+        &mut self,
+        state: &BattleState,
+        side_idx: usize,
+        alive_indices: &[usize],
+        _rng: &mut SimpleRng,
+    ) -> Option<usize> {
+        self.choose_forced_switch_with_resume(state, side_idx, alive_indices, _rng, None)
+    }
+
+    /// 同 [`Self::choose_forced_switch`]，并携带被打断回合的原始动作对（暂停恢复语义）：
+    /// 风格机体开启决策轨迹时用它补做候选 Q/基线搜索（选人不变）；其余机体忽略。
+    pub fn choose_forced_switch_with_resume(
+        &mut self,
+        state: &BattleState,
+        side_idx: usize,
+        alive_indices: &[usize],
+        _rng: &mut SimpleRng,
+        resume: Option<&(BattleAction, BattleAction)>,
+    ) -> Option<usize> {
+        match self {
+            SelfPlayAgent::Style(a) => {
+                a.choose_forced_switch_with_resume(state, side_idx, alive_indices, resume)
+            }
+            SelfPlayAgent::Student(a) => a.choose_forced_switch(state, side_idx, alive_indices),
+            SelfPlayAgent::Uniform(a) => {
+                a.choose_forced_switch(state, side_idx, alive_indices, _rng)
+            }
+            _ => None,
         }
     }
 
@@ -355,6 +443,9 @@ impl SelfPlayAgent {
             SelfPlayAgent::CalibMcts(a) => a.set_seed(Some(seed)),
             SelfPlayAgent::HumanClone(a) => a.set_seed(Some(seed)),
             SelfPlayAgent::Belief(a) => a.set_seed(seed),
+            SelfPlayAgent::Style(a) => a.set_seed(seed),
+            SelfPlayAgent::Student(a) => a.set_seed(seed),
+            SelfPlayAgent::Uniform(a) => a.set_seed(seed),
             SelfPlayAgent::Rule(_)
             | SelfPlayAgent::Template(_)
             | SelfPlayAgent::Archetype(_)
@@ -380,7 +471,10 @@ impl SelfPlayAgent {
             | SelfPlayAgent::Gamescript(_)
             | SelfPlayAgent::CalibMcts(_)
             | SelfPlayAgent::HumanClone(_)
-            | SelfPlayAgent::Belief(_) => 0.5,
+            | SelfPlayAgent::Belief(_)
+            | SelfPlayAgent::Style(_)
+            | SelfPlayAgent::Student(_)
+            | SelfPlayAgent::Uniform(_) => 0.5,
         }
     }
 }
@@ -672,7 +766,16 @@ fn run_game_inner(
             break;
         }
         // 4a.1 preTurn 特性致死暂停：自动换人后重跑 executePreAction
-        if handle_paused_switch_opts(&mut state, opts, &mut order0_cursor, &mut forced_switch0) {
+        if handle_paused_switch_with_agents(
+            &mut state,
+            opts,
+            &mut order0_cursor,
+            &mut forced_switch0,
+            agent0,
+            agent1,
+            rng,
+            None,
+        ) {
             continue;
         }
 
@@ -808,7 +911,17 @@ fn run_game_inner(
                 continue;
             }
             // 强制换人（阵亡/脱离）
-            if handle_paused_switch_opts(&mut state, opts, &mut order0_cursor, &mut forced_switch0) {
+            let resume_pair = (cur0.clone(), cur1.clone());
+            if handle_paused_switch_with_agents(
+                &mut state,
+                opts,
+                &mut order0_cursor,
+                &mut forced_switch0,
+                agent0,
+                agent1,
+                rng,
+                Some(&resume_pair),
+            ) {
                 winner = crate::replay_gate::traced_execute_turn(
                     &engine,
                     &mut state,
@@ -904,10 +1017,52 @@ pub fn run_game_guarded_opts(
     teacher: Option<&mut SelfPlayAgent>,
     opts: &ScriptedOpts<'_>,
 ) -> GameOutcome {
+    run_game_guarded_opts_mode(
+        game_index, team0, team1, global_skill_pool, rng, rec, agent0, agent1, teacher, opts,
+        false,
+    )
+}
+
+/// 同 [run_game_guarded_opts]，但启用「阵亡暂停」引擎（`FaintHandler.auto_switch=false`）：
+/// 阵亡补位走 `SelfPlayAgent::choose_forced_switch`（风格机体可按画像选；其余回退首个存活）。
+/// 缺省自动换人路径仍走 [run_game_guarded_opts]（行为不变）。
+#[allow(clippy::too_many_arguments)]
+pub fn run_game_guarded_opts_paused_faints(
+    game_index: usize,
+    team0: &SourcedSide,
+    team1: &SourcedSide,
+    global_skill_pool: &HashMap<String, BattleSkillSpec>,
+    rng: &mut SimpleRng,
+    rec: &mut TurnRecorder,
+    agent0: &mut SelfPlayAgent,
+    agent1: &mut SelfPlayAgent,
+    teacher: Option<&mut SelfPlayAgent>,
+    opts: &ScriptedOpts<'_>,
+) -> GameOutcome {
+    run_game_guarded_opts_mode(
+        game_index, team0, team1, global_skill_pool, rng, rec, agent0, agent1, teacher, opts,
+        true,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_game_guarded_opts_mode(
+    game_index: usize,
+    team0: &SourcedSide,
+    team1: &SourcedSide,
+    global_skill_pool: &HashMap<String, BattleSkillSpec>,
+    rng: &mut SimpleRng,
+    rec: &mut TurnRecorder,
+    agent0: &mut SelfPlayAgent,
+    agent1: &mut SelfPlayAgent,
+    teacher: Option<&mut SelfPlayAgent>,
+    opts: &ScriptedOpts<'_>,
+    paused_faints: bool,
+) -> GameOutcome {
     // CSV v3：逐局队伍来源（闸 2 用它判别退化局归属，见 recorder 注释）。
     rec.set_game_source(format!("{}_{}", team0.source, team1.source));
     match catch_unwind(AssertUnwindSafe(|| {
-        run_game_opts(
+        run_game_inner(
             game_index,
             team0,
             team1,
@@ -918,6 +1073,8 @@ pub fn run_game_guarded_opts(
             agent1,
             teacher,
             opts,
+            None,
+            paused_faints,
         )
     })) {
         Ok(o) => o,
@@ -984,6 +1141,66 @@ fn handle_paused_switch_opts(
     }
     // β④ v2 修正：记录「我方发生了强制换人」——剧本先验只应在此信号后挂
     // （阵亡换人语义），主动换人时机不引导（v1 误挂导致 Δ=-0.0754 的根因）。
+    if side_idx == 0 {
+        *forced_switch0 = true;
+    }
+    true
+}
+
+/// 与 [`handle_paused_switch_opts`] 同语义，但允许 agent 覆盖强制换人槽位：
+/// 剧本序（side 0 + `switch_order0`）优先 → `agent.choose_forced_switch` →
+/// 历史默认「首个存活」。非风格机体 `choose_forced_switch` 返回 None，行为不变。
+#[allow(clippy::too_many_arguments)]
+fn handle_paused_switch_with_agents(
+    state: &mut BattleState,
+    opts: &ScriptedOpts<'_>,
+    cursor: &mut usize,
+    forced_switch0: &mut bool,
+    agent0: &mut SelfPlayAgent,
+    agent1: &mut SelfPlayAgent,
+    rng: &mut SimpleRng,
+    resume: Option<&(BattleAction, BattleAction)>,
+) -> bool {
+    let Some(req) = state.pending_switch.as_ref() else {
+        return false;
+    };
+    if req.choice.is_some() {
+        return false;
+    }
+    let side_idx = req.side_idx;
+    let alive = req.alive_indices.clone();
+    let scripted = if side_idx == 0 {
+        opts.switch_order0.and_then(|order| {
+            while *cursor < order.len() {
+                let slot = order[*cursor];
+                *cursor += 1;
+                if alive.contains(&slot) {
+                    return Some(slot);
+                }
+            }
+            None
+        })
+    } else {
+        None
+    };
+    let agent_choice = if scripted.is_none() && !alive.is_empty() {
+        let chosen = if side_idx == 0 {
+            agent0.choose_forced_switch_with_resume(state, side_idx, &alive, rng, resume)
+        } else {
+            agent1.choose_forced_switch_with_resume(state, side_idx, &alive, rng, resume)
+        };
+        chosen.filter(|slot| alive.contains(slot))
+    } else {
+        None
+    };
+    let fallback = state.sides.get(side_idx).map(|s| s.current_idx).unwrap_or(0);
+    let choice = scripted
+        .or(agent_choice)
+        .or_else(|| alive.first().copied())
+        .unwrap_or(fallback);
+    if let Some(req) = state.pending_switch.as_mut() {
+        req.choice = Some(choice);
+    }
     if side_idx == 0 {
         *forced_switch0 = true;
     }
