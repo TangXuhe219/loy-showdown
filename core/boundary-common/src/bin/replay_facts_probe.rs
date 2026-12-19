@@ -304,6 +304,12 @@ fn main() {
                             unresolved += 1;
                             continue;
                         };
+                        // 防截断（与 hpMax 采集同款，L1-019）：越界值不 `as i32` 硬转，
+                        // 如实计数 unresolved 并跳过（负值 HP 也不是合法观测）。
+                        if !(0..=i32::MAX as u64).contains(&hp_after) {
+                            unresolved += 1;
+                            continue;
+                        }
                         hp_entries += 1;
                         cur_hp.push((side.index(), slot, hp_after as i32));
                         if hp_after == 0

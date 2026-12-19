@@ -1149,19 +1149,32 @@ mod tests {
         assert_eq!(state.sides[0].pets[0].max_hp, 260, "有 HP 行 ⇒ 抬 max");
         assert_eq!(state.sides[0].pets[0].current_hp, 260, "current 不被陈旧 max 截断");
 
-        // 未采集（空表）⇒ 不写；current > max 的旧值经 hp 行触发原 grow-only。
+        // 有 HP 行且 hpMax ≥ current（主写入路径，无冲突不进分叉）⇒ 权威整写。
+        replay.turns[0].observed.hp = vec![HpObs { side: 0, slot: 0, hp: 240 }];
+        replay.turns[0].observed.hp_max = vec![HpMaxObs { side: 0, slot: 0, hp_max: 300 }];
+        apply_observed(&mut state, &replay.turns[0].observed);
+        assert_eq!(state.sides[0].pets[0].max_hp, 300, "hpMax ≥ current ⇒ 权威写");
+        assert_eq!(state.sides[0].pets[0].current_hp, 240);
+
+        // 未采集（空表）⇒ hpMax 不写（current 保持本回合 HP 行值）。
         replay.turns[0].observed.hp_max = Vec::new();
         replay.turns[0].observed.hp = vec![HpObs { side: 0, slot: 0, hp: 150 }];
         apply_observed(&mut state, &replay.turns[0].observed);
-        assert_eq!(state.sides[0].pets[0].max_hp, 260);
+        assert_eq!(state.sides[0].pets[0].max_hp, 300);
         assert_eq!(state.sides[0].pets[0].current_hp, 150);
+
+        // 未采集（空表）+ hp 超旧 max ⇒ 原 grow-only 路径直接断言（hp 通道不变量）。
+        replay.turns[0].observed.hp = vec![HpObs { side: 0, slot: 0, hp: 400 }];
+        apply_observed(&mut state, &replay.turns[0].observed);
+        assert_eq!(state.sides[0].pets[0].max_hp, 400, "无 hpMax ⇒ grow-only 保持");
+        assert_eq!(state.sides[0].pets[0].current_hp, 400);
 
         // 脏值（hpMax = 0 / 负值）⇒ 跳过不写。
         for dirty in [0, -5] {
             replay.turns[0].observed.hp_max = vec![HpMaxObs { side: 0, slot: 0, hp_max: dirty }];
             replay.turns[0].observed.hp = vec![HpObs { side: 0, slot: 0, hp: 140 }];
             apply_observed(&mut state, &replay.turns[0].observed);
-            assert_eq!(state.sides[0].pets[0].max_hp, 260, "hpMax={dirty} 跳过");
+            assert_eq!(state.sides[0].pets[0].max_hp, 400, "hpMax={dirty} 跳过");
             assert_eq!(state.sides[0].pets[0].current_hp, 140);
         }
 
