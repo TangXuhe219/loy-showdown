@@ -330,6 +330,10 @@ pub struct OracleConfig {
     /// oracle 种子盐（只影响 oracle 种子派生，不改冻结集/基线臂；缺省 0）。
     #[serde(default)]
     pub seed_salt: u32,
+    /// oracle 根层最低访问配额（0 = 关闭/旧 UCB 行为；>0 = 根层每个合法动作先补足
+    /// 配额再回 UCB，ADR-505 §18.10 尺子稳定化；缺省/旧报告按 0 读）。
+    #[serde(default)]
+    pub root_min_visits: u32,
 }
 
 fn default_oracle_replicates() -> u32 {
@@ -1403,6 +1407,7 @@ fn run_oracle_with_replicates(
     opponent_kind: OpponentSamplerKind,
     replicates: u32,
     seed_salt: u32,
+    root_min_visits: u32,
 ) -> Result<MctsEvalOutcome> {
     let r = replicates.max(1);
     if r == 1 {
@@ -1419,6 +1424,7 @@ fn run_oracle_with_replicates(
             oracle_iters,
             rollout_turns,
             opponent_kind,
+            root_min_visits,
         );
     }
     let mut outcomes = Vec::with_capacity(r as usize);
@@ -1440,6 +1446,7 @@ fn run_oracle_with_replicates(
             oracle_iters,
             rollout_turns,
             opponent_kind,
+            root_min_visits,
         )?);
     }
     Ok(merge_mcts_outcomes(outcomes))
@@ -1461,6 +1468,7 @@ fn run_mcts_eval(
     iterations: u32,
     rollout_turns: u32,
     opponent_kind: OpponentSamplerKind,
+    root_min_visits: u32,
 ) -> Result<MctsEvalOutcome> {
     run_mcts_eval_with_prior(
         state,
@@ -1471,6 +1479,7 @@ fn run_mcts_eval(
         rollout_turns,
         None,
         opponent_kind,
+        root_min_visits,
     )
 }
 
@@ -1484,6 +1493,7 @@ fn run_mcts_eval_with_prior(
     rollout_turns: u32,
     policy_prior: Option<PolicyPrior>,
     opponent_kind: OpponentSamplerKind,
+    root_min_visits: u32,
 ) -> Result<MctsEvalOutcome> {
     let mut agent = MctsAgent::new(
         opponent_kind.build(default_type_resolver),
@@ -1494,6 +1504,9 @@ fn run_mcts_eval_with_prior(
     )
     .with_seed(seed)
     .without_frontier_heuristics();
+    if root_min_visits > 0 {
+        agent = agent.with_root_min_visits(root_min_visits);
+    }
     if let Some(prior) = policy_prior {
         agent = agent.with_policy_prior(prior);
     }
@@ -1577,6 +1590,7 @@ fn run_arm_mcts(
         iterations,
         rollout_turns,
         opponent_kind,
+        0,
     )?;
     Ok((out.chosen, out.chosen_q, out.legal_ids))
 }
@@ -1609,6 +1623,7 @@ fn run_arm_mcts_policy(
         rollout_turns,
         Some(prior),
         opponent_kind,
+        0,
     )?;
     Ok((out.chosen, out.chosen_q, out.legal_ids))
 }
@@ -1649,6 +1664,7 @@ fn evaluate_decision(
     opponent_kind: OpponentSamplerKind,
     oracle_replicates: u32,
     oracle_seed_salt: u32,
+    oracle_root_min_visits: u32,
 ) -> Result<DecisionEval> {
     let d = &sel.decision;
     let oracle = run_oracle_with_replicates(
@@ -1662,6 +1678,7 @@ fn evaluate_decision(
         opponent_kind,
         oracle_replicates,
         oracle_seed_salt,
+        oracle_root_min_visits,
     )?;
     // 合法集以引擎为准；冻结记录的合法集已在 collect 阶段核对过。
     let legal_ids = oracle.legal_ids.clone();
@@ -1868,6 +1885,7 @@ pub fn evaluate_frozen(
     opponent_kind: OpponentSamplerKind,
     oracle_replicates: u32,
     oracle_seed_salt: u32,
+    oracle_root_min_visits: u32,
 ) -> Result<EvalReport> {
     if oracle_iters == 0 {
         bail!("oracle_iters 必须 ≥1");
@@ -1905,6 +1923,7 @@ pub fn evaluate_frozen(
                 opponent_kind,
                 oracle_replicates,
                 oracle_seed_salt,
+                oracle_root_min_visits,
             )?);
         }
     } else {
@@ -1933,6 +1952,7 @@ pub fn evaluate_frozen(
                         opponent_kind,
                         oracle_replicates,
                         oracle_seed_salt,
+                        oracle_root_min_visits,
                     );
                     if tx.send((i, r)).is_err() {
                         break;
@@ -2018,6 +2038,12 @@ pub fn evaluate_frozen(
             oracle_replicates, oracle_seed_salt
         ));
     }
+    if oracle_root_min_visits > 0 {
+        notes.push(format!(
+            "oracle 根层最低访问配额：root_min_visits={}（根层每个合法动作先补足配额再回 UCB；ADR-505 §18.10 opt-in，仅 oracle，不影响基线臂/默认搜索）",
+            oracle_root_min_visits
+        ));
+    }
 
     let oracle_config = OracleConfig {
         kind: "mcts_strong_search_proxy".into(),
@@ -2029,6 +2055,7 @@ pub fn evaluate_frozen(
         ranking: "q_desc,visits_desc,action_id_asc".into(),
         replicates: oracle_replicates,
         seed_salt: oracle_seed_salt,
+        root_min_visits: oracle_root_min_visits,
     };
 
     let frozen_summary = json!({
@@ -2244,6 +2271,8 @@ pub struct AdvisorEvalConfig {
     pub oracle_replicates: u32,
     /// oracle 种子盐（仅改 oracle 种子派生，不改冻结集/基线臂；默认 0）。
     pub oracle_seed_salt: u32,
+    /// oracle 根层最低访问配额（0 = 关闭/旧 UCB；>0 = ADR-505 §18.10 稳定化 opt-in）。
+    pub oracle_root_min_visits: u32,
 }
 
 /// 解析 policy sidecar 的掩码语义并与显式参数/训练配方做等值校验（L1-019）。
@@ -2474,6 +2503,7 @@ pub fn compute_advisor_eval(cfg: &AdvisorEvalConfig) -> Result<EvalRunOutput> {
         opponent_kind,
         cfg.oracle_replicates,
         cfg.oracle_seed_salt,
+        cfg.oracle_root_min_visits,
     )?;
     if let Some(note) = policy_note {
         report.notes.push(note);
@@ -2686,11 +2716,11 @@ mod tests {
         let frozen_json = serde_json::to_string_pretty(&bundle).unwrap();
         let arms = ArmSpec::parse_list("rule,mcts_5").unwrap();
         let r1 = evaluate_frozen(
-            &bundle, 20, 5, &arms, 2, &frozen_json, None, None, OpponentSamplerKind::Random, 1, 0,
+            &bundle, 20, 5, &arms, 2, &frozen_json, None, None, OpponentSamplerKind::Random, 1, 0, 0,
         )
         .unwrap();
         let r2 = evaluate_frozen(
-            &bundle, 20, 5, &arms, 2, &frozen_json, None, None, OpponentSamplerKind::Random, 1, 0,
+            &bundle, 20, 5, &arms, 2, &frozen_json, None, None, OpponentSamplerKind::Random, 1, 0, 0,
         )
         .unwrap();
         assert_eq!(
@@ -2780,11 +2810,11 @@ mod tests {
         };
         let arms = ArmSpec::parse_list("rule,mcts_5,belief_5_k1,belief_5_k3").unwrap();
         let r1 = evaluate_frozen(
-            &bundle, 20, 5, &arms, 2, &frozen_json, Some(&ctx), None, OpponentSamplerKind::Random, 1, 0,
+            &bundle, 20, 5, &arms, 2, &frozen_json, Some(&ctx), None, OpponentSamplerKind::Random, 1, 0, 0,
         )
         .unwrap();
         let r2 = evaluate_frozen(
-            &bundle, 20, 5, &arms, 2, &frozen_json, Some(&ctx), None, OpponentSamplerKind::Random, 1, 0,
+            &bundle, 20, 5, &arms, 2, &frozen_json, Some(&ctx), None, OpponentSamplerKind::Random, 1, 0, 0,
         )
         .unwrap();
         assert_eq!(
@@ -2891,11 +2921,11 @@ mod tests {
         };
         let arms = ArmSpec::parse_list("mcts_5,policy_5").unwrap();
         let r1 = evaluate_frozen(
-            &bundle, 20, 5, &arms, 2, &frozen_json, None, Some(&ctx), OpponentSamplerKind::Random, 1, 0,
+            &bundle, 20, 5, &arms, 2, &frozen_json, None, Some(&ctx), OpponentSamplerKind::Random, 1, 0, 0,
         )
         .unwrap();
         let r2 = evaluate_frozen(
-            &bundle, 20, 5, &arms, 2, &frozen_json, None, Some(&ctx), OpponentSamplerKind::Random, 1, 0,
+            &bundle, 20, 5, &arms, 2, &frozen_json, None, Some(&ctx), OpponentSamplerKind::Random, 1, 0, 0,
         )
         .unwrap();
         assert_eq!(
@@ -2921,11 +2951,11 @@ mod tests {
         let frozen_json = serde_json::to_string_pretty(&bundle).unwrap();
         let arms = ArmSpec::parse_list("rule").unwrap();
         let r1 = evaluate_frozen(
-            &bundle, 20, 5, &arms, 2, &frozen_json, None, None, OpponentSamplerKind::Random, 2, 3,
+            &bundle, 20, 5, &arms, 2, &frozen_json, None, None, OpponentSamplerKind::Random, 2, 3, 0,
         )
         .unwrap();
         let r2 = evaluate_frozen(
-            &bundle, 20, 5, &arms, 2, &frozen_json, None, None, OpponentSamplerKind::Random, 2, 3,
+            &bundle, 20, 5, &arms, 2, &frozen_json, None, None, OpponentSamplerKind::Random, 2, 3, 0,
         )
         .unwrap();
         assert_eq!(
@@ -2939,6 +2969,44 @@ mod tests {
             let legal_visits: u32 = row.oracle.actions.iter().map(|a| a.visits).sum();
             assert!(legal_visits > 0, "合并后应有访问统计");
             assert!(row.oracle.best_action_id.is_some(), "合并后应有 oracle best");
+        }
+    }
+
+    #[test]
+    fn oracle_root_min_visits_is_recorded_and_deterministic() {
+        let (_dir, db_path, db) = write_test_db();
+        let pool = test_pool();
+        let bytes = serde_json::to_vec(&pool).unwrap();
+        let bundle = build_frozen_bundle(&pool, &bytes, &db, &db_path, 2, 4, 19, None, None).unwrap();
+        let frozen_json = serde_json::to_string_pretty(&bundle).unwrap();
+        let arms = ArmSpec::parse_list("rule").unwrap();
+        let r1 = evaluate_frozen(
+            &bundle, 30, 5, &arms, 2, &frozen_json, None, None, OpponentSamplerKind::Random, 1, 0, 6,
+        )
+        .unwrap();
+        let r2 = evaluate_frozen(
+            &bundle, 30, 5, &arms, 2, &frozen_json, None, None, OpponentSamplerKind::Random, 1, 0, 6,
+        )
+        .unwrap();
+        assert_eq!(
+            serde_json::to_string(&r1).unwrap(),
+            serde_json::to_string(&r2).unwrap(),
+            "root_min_visits 同参数双跑必须逐字节一致"
+        );
+        assert_eq!(r1.manifest.oracle_config.root_min_visits, 6);
+        for row in &r1.rows {
+            let n_legal = row.oracle.actions.len();
+            // 预算 30、动作数 ~3-5，floor=6 时每个合法动作至少应获得 floor 次访问（若已被 engine 列为 legal）。
+            if n_legal > 0 && 30 > n_legal * 6 {
+                for a in &row.oracle.actions {
+                    assert!(
+                        a.visits >= 6,
+                        "动作 {} 访问数 {} 应 ≥ root_min_visits=6",
+                        a.action_id,
+                        a.visits
+                    );
+                }
+            }
         }
     }
 }

@@ -310,6 +310,15 @@ pub struct MctsAgent {
     /// - `true`：rollout 显式 `EmptyAbilityHooks`（特性盲）——**仅对弈闸对照组**
     ///   （`mcts_blind`）用于量化特性建模的强度贡献，生产禁用。
     pub trait_blind_rollouts: bool,
+    /// 根层每个合法动作的最低访问配额（oracle 稳定化选项，ADR-505 §18.10）。
+    ///
+    /// - `0`（默认）：关闭，根层完全按 UCB 选择——历史行为逐字节一致；
+    /// - `>0`：在标准 UCB 选择前，若根层仍有子节点访问数低于该配额，则强制
+    ///   选择「访问数最少」的那个根层子节点（并列按加入顺序）继续展开/模拟，
+    ///   直到所有根层动作达到配额或预算耗尽；达到配额后回到正常 UCB。
+    ///   只影响 `search_stats_impl`（显示/oracle 统计入口），不影响 `search`
+    ///   选动作与自博弈路径（它们不读该字段）。
+    pub root_min_visits: u32,
 }
 
 impl MctsAgent {
@@ -342,6 +351,7 @@ impl MctsAgent {
             policy_prior: None,
             frontier_heuristics: true,
             trait_blind_rollouts: false,
+            root_min_visits: 0,
         }
     }
 
@@ -356,6 +366,14 @@ impl MctsAgent {
     /// `EmptyAbilityHooks`，量化特性建模的强度贡献。生产禁用。
     pub fn with_trait_blind_rollouts(mut self) -> Self {
         self.trait_blind_rollouts = true;
+        self
+    }
+
+    /// 根层最低访问配额（oracle 稳定化 opt-in，ADR-505 §18.10）：0 = 关闭（默认，
+    /// 历史行为逐字节一致）；>0 = 根层动作先补足配额再回到 UCB。仅 `search_stats_impl`
+    /// 生效，选动作/自博弈路径不受影响。
+    pub fn with_root_min_visits(mut self, min_visits: u32) -> Self {
+        self.root_min_visits = min_visits;
         self
     }
 
@@ -808,7 +826,11 @@ impl MctsAgent {
             Some(d) => Instant::now() < *d,
             None => !self.budget_exhausted(),
         } {
-            self.iterate_tree(&mut tree);
+            if self.root_min_visits > 0 {
+                self.iterate_tree_with_root_floor(&mut tree);
+            } else {
+                self.iterate_tree(&mut tree);
+            }
             self.last_simulation_count.set(tree.simulations);
         }
 
@@ -912,6 +934,35 @@ impl MctsAgent {
         tree.simulations += 1;
     }
 
+    /// 根层最低访问配额版单次迭代（ADR-505 §18.10 oracle 稳定化，仅当
+    /// `root_min_visits > 0` 由 `search_stats_impl` 调用）。根层有子节点访问数
+    /// 低于配额时，强制选「访问数最少」的根层子节点（并列按加入顺序）作为本次
+    /// 迭代起点，再从该节点按正常 UCB 向下选择；全部达到配额后等价于
+    /// [`Self::iterate_tree`]。
+    fn iterate_tree_with_root_floor(&self, tree: &mut SearchTree) {
+        let forced_root_child = {
+            let root = &tree.arena[0];
+            let mut best: Option<(u32, usize)> = None;
+            for &ci in &root.children_indices {
+                let visits = tree.arena[ci].visits;
+                if visits < self.root_min_visits
+                    && best.map_or(true, |(bv, _)| visits < bv)
+                {
+                    best = Some((visits, ci));
+                }
+            }
+            best.map(|(_, ci)| ci)
+        };
+        let selected_idx = match forced_root_child {
+            Some(ci) => self.select_from(ci, &tree.arena, &mut tree.rng),
+            None => self.select(0, &tree.arena, &mut tree.rng),
+        };
+        let expanded_idx = self.expand(selected_idx, &mut tree.arena, &mut tree.rng);
+        let reward = self.simulate(expanded_idx, &tree.arena, &mut tree.rng);
+        self.backpropagate(expanded_idx, reward, &mut tree.arena);
+        tree.simulations += 1;
+    }
+
     /// 根层各子动作的统计（按子节点加入竞技场的顺序，稳定；只含带动作的节点）。
     pub fn tree_root_stats(&self, tree: &SearchTree) -> Vec<(BattleAction, ActionStats)> {
         tree.arena[0]
@@ -970,7 +1021,13 @@ impl MctsAgent {
     ///
     /// 返回选中节点在竞技场中的索引。
     fn select(&self, root_idx: usize, arena: &[MctsNode], rng: &mut SimpleRng) -> usize {
-        let mut node_idx = root_idx;
+        self.select_from(root_idx, arena, rng)
+    }
+
+    /// 从指定节点（根或某根层子节点）开始按正常 UCB 向下选择；供
+    /// [`Self::iterate_tree_with_root_floor`] 强制根层动作时复用同一选择逻辑。
+    fn select_from(&self, start_idx: usize, arena: &[MctsNode], rng: &mut SimpleRng) -> usize {
+        let mut node_idx = start_idx;
         loop {
             let node = &arena[node_idx];
             if node.children_indices.is_empty() || !node.is_fully_expanded() {
@@ -2067,6 +2124,93 @@ mod tests {
                 s.visits
             );
         }
+    }
+
+    /// ADR-505 §18.10：root_min_visits>0 时根层每个合法动作都被补足到配额
+    /// （预算足够时），且同 seed 双跑逐字节一致；默认 0 行为与不设置一致。
+    #[test]
+    fn test_root_min_visits_floor_and_default_unchanged() {
+        let state = multi_action_state();
+        let agent = MctsAgent::new(
+            Box::new(RandomOpponentSampler::new()),
+            None,
+            20,
+            10,
+            |_a, _t| 1.0,
+        )
+        .without_frontier_heuristics();
+        let n_actions = agent.generate_legal_actions(&state, 0).len();
+        let floor = 6u32;
+        let budget = (n_actions as u32) * floor + 3;
+
+        let mk = || {
+            let mut a = MctsAgent::new(
+                Box::new(RandomOpponentSampler::new()),
+                None,
+                0,
+                10,
+                |_a, _t| 1.0,
+            )
+            .with_seed(2026_1220)
+            .without_frontier_heuristics()
+            .with_root_min_visits(floor);
+            a.seeded_iteration_budget = budget;
+            a
+        };
+        let a1 = mk();
+        let a2 = mk();
+        let (s1, b1) = a1
+            .search_with_stats_for_display(&state, 0)
+            .expect("有合法动作");
+        let (s2, b2) = a2
+            .search_with_stats_for_display(&state, 0)
+            .expect("有合法动作");
+        let canon = |stats: &HashMap<BattleAction, ActionStats>, baseline: Option<f64>| {
+            let mut rows: Vec<(String, u32, u64)> = stats
+                .iter()
+                .map(|(a, s)| (format!("{a:?}"), s.visits, s.total_reward.to_bits()))
+                .collect();
+            rows.sort();
+            (rows, baseline.map(f64::to_bits))
+        };
+        assert_eq!(
+            canon(&s1, b1),
+            canon(&s2, b2),
+            "root_min_visits 同 seed 必须是确定性的"
+        );
+        assert_eq!(s1.len(), n_actions);
+        for (action, st) in &s1 {
+            assert!(
+                st.visits >= floor,
+                "根层动作 {:?} 访问数 {} 应 ≥ 配额 {}（预算充足）",
+                action,
+                st.visits,
+                floor
+            );
+        }
+
+        // 默认 root_min_visits=0 的结果不受新字段影响（与显式设置 0 等价）
+        let base = MctsAgent::new(
+            Box::new(RandomOpponentSampler::new()),
+            None,
+            20,
+            10,
+            |_a, _t| 1.0,
+        )
+        .without_frontier_heuristics();
+        let mut base_zero = MctsAgent::new(
+            Box::new(RandomOpponentSampler::new()),
+            None,
+            20,
+            10,
+            |_a, _t| 1.0,
+        )
+        .without_frontier_heuristics()
+        .with_root_min_visits(0);
+        assert_eq!(base.root_min_visits, 0);
+        assert_eq!(base_zero.root_min_visits, 0);
+        base_zero.seeded_iteration_budget = 40;
+        assert!(base_zero.search_with_stats_for_display(&state, 0).is_some());
     }
 
     /// 单合法动作：选动作的入口照旧短路（占位 `(1, 1.0)`，不花预算）；显示用入口照常搜索，
