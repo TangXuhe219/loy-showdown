@@ -29,9 +29,12 @@ use serde_json::{json, Value};
 use battle_ai::action_pruner::ActionPruner;
 use battle_ai::deep_advisor::{action_id_for, legal_actions as project_legal_actions};
 use battle_ai::enemy_model::EnemyModel;
-use battle_ai::mcts_agent::{MctsAgent, PolicyMaskPolicy, PolicyPrior};
+use battle_ai::mcts_agent::{MctsAgent, PolicyMaskPolicy, PolicyPrior, ValueMode};
 use battle_ai::opponent_sampler::OpponentSamplerKind;
-use battle_ai::value_network::{PolicyNetClient, TractPolicyNetClient, ValueNetFeatureMode};
+use battle_ai::value_network::{
+    PolicyNetClient, StateValueEvaluator, TractPolicyNetClient, TractValueNetClient,
+    ValueNetFeatureMode,
+};
 use battle_ai::perception::belief::prior_bundle::PriorBundle;
 use battle_ai::perception::belief::snapshot::{
     build_belief_snapshot, BeliefSnapshotInput, DecisionKind, ObservedVisibility, VersionAnchors,
@@ -334,10 +337,25 @@ pub struct OracleConfig {
     /// 配额再回 UCB，ADR-505 §18.10 尺子稳定化；缺省/旧报告按 0 读）。
     #[serde(default)]
     pub root_min_visits: u32,
+    /// oracle 叶评估价值网（缺省 None = 纯 rollout；Some = 单文件 ONNX 3008 维 omniscient）。
+    #[serde(default)]
+    pub value_net: Option<String>,
+    /// oracle 价值网使用方式（"leaf" = 叶直接估值 | "hybrid" = rollout 截断自举；缺省 None）。
+    #[serde(default)]
+    pub value_mode: Option<String>,
 }
 
 fn default_oracle_replicates() -> u32 {
     1
+}
+
+/// oracle 价值网上下文（ADR-505 路线 A 试点）：只挂给 oracle 搜索机体，
+/// 基线臂/默认路径不读。Clone = 共享同一评估器（StateValueEvaluator 内部 Arc）。
+#[derive(Clone)]
+pub struct OracleValueCtx {
+    evaluator: StateValueEvaluator,
+    mode: ValueMode,
+    path_label: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1408,6 +1426,7 @@ fn run_oracle_with_replicates(
     replicates: u32,
     seed_salt: u32,
     root_min_visits: u32,
+    oracle_value: Option<&OracleValueCtx>,
 ) -> Result<MctsEvalOutcome> {
     let r = replicates.max(1);
     if r == 1 {
@@ -1425,6 +1444,7 @@ fn run_oracle_with_replicates(
             rollout_turns,
             opponent_kind,
             root_min_visits,
+            oracle_value,
         );
     }
     let mut outcomes = Vec::with_capacity(r as usize);
@@ -1447,6 +1467,7 @@ fn run_oracle_with_replicates(
             rollout_turns,
             opponent_kind,
             root_min_visits,
+            oracle_value,
         )?);
     }
     Ok(merge_mcts_outcomes(outcomes))
@@ -1469,6 +1490,7 @@ fn run_mcts_eval(
     rollout_turns: u32,
     opponent_kind: OpponentSamplerKind,
     root_min_visits: u32,
+    oracle_value: Option<&OracleValueCtx>,
 ) -> Result<MctsEvalOutcome> {
     run_mcts_eval_with_prior(
         state,
@@ -1480,6 +1502,7 @@ fn run_mcts_eval(
         None,
         opponent_kind,
         root_min_visits,
+        oracle_value,
     )
 }
 
@@ -1494,6 +1517,7 @@ fn run_mcts_eval_with_prior(
     policy_prior: Option<PolicyPrior>,
     opponent_kind: OpponentSamplerKind,
     root_min_visits: u32,
+    oracle_value: Option<&OracleValueCtx>,
 ) -> Result<MctsEvalOutcome> {
     let mut agent = MctsAgent::new(
         opponent_kind.build(default_type_resolver),
@@ -1506,6 +1530,11 @@ fn run_mcts_eval_with_prior(
     .without_frontier_heuristics();
     if root_min_visits > 0 {
         agent = agent.with_root_min_visits(root_min_visits);
+    }
+    if let Some(vc) = oracle_value {
+        agent = agent
+            .with_value_evaluator(vc.evaluator.clone())
+            .with_value_mode(vc.mode);
     }
     if let Some(prior) = policy_prior {
         agent = agent.with_policy_prior(prior);
@@ -1591,6 +1620,7 @@ fn run_arm_mcts(
         rollout_turns,
         opponent_kind,
         0,
+        None,
     )?;
     Ok((out.chosen, out.chosen_q, out.legal_ids))
 }
@@ -1624,6 +1654,7 @@ fn run_arm_mcts_policy(
         Some(prior),
         opponent_kind,
         0,
+        None,
     )?;
     Ok((out.chosen, out.chosen_q, out.legal_ids))
 }
@@ -1665,6 +1696,7 @@ fn evaluate_decision(
     oracle_replicates: u32,
     oracle_seed_salt: u32,
     oracle_root_min_visits: u32,
+    oracle_value: Option<&OracleValueCtx>,
 ) -> Result<DecisionEval> {
     let d = &sel.decision;
     let oracle = run_oracle_with_replicates(
@@ -1679,6 +1711,7 @@ fn evaluate_decision(
         oracle_replicates,
         oracle_seed_salt,
         oracle_root_min_visits,
+        oracle_value,
     )?;
     // 合法集以引擎为准；冻结记录的合法集已在 collect 阶段核对过。
     let legal_ids = oracle.legal_ids.clone();
@@ -1886,6 +1919,7 @@ pub fn evaluate_frozen(
     oracle_replicates: u32,
     oracle_seed_salt: u32,
     oracle_root_min_visits: u32,
+    oracle_value: Option<&OracleValueCtx>,
 ) -> Result<EvalReport> {
     if oracle_iters == 0 {
         bail!("oracle_iters 必须 ≥1");
@@ -1924,6 +1958,7 @@ pub fn evaluate_frozen(
                 oracle_replicates,
                 oracle_seed_salt,
                 oracle_root_min_visits,
+                oracle_value,
             )?);
         }
     } else {
@@ -1953,6 +1988,7 @@ pub fn evaluate_frozen(
                         oracle_replicates,
                         oracle_seed_salt,
                         oracle_root_min_visits,
+                        oracle_value,
                     );
                     if tx.send((i, r)).is_err() {
                         break;
@@ -2044,6 +2080,16 @@ pub fn evaluate_frozen(
             oracle_root_min_visits
         ));
     }
+    if let Some(vc) = oracle_value {
+        notes.push(format!(
+            "oracle 叶评估价值网：{}（mode={}，features_mode=omniscient/3008；ADR-505 路线 A 试点，仅 oracle，不影响基线臂/默认搜索）",
+            vc.path_label,
+            match vc.mode {
+                ValueMode::LeafOnly => "leaf",
+                ValueMode::HybridRollout => "hybrid",
+            }
+        ));
+    }
 
     let oracle_config = OracleConfig {
         kind: "mcts_strong_search_proxy".into(),
@@ -2056,6 +2102,11 @@ pub fn evaluate_frozen(
         replicates: oracle_replicates,
         seed_salt: oracle_seed_salt,
         root_min_visits: oracle_root_min_visits,
+        value_net: oracle_value.map(|vc| vc.path_label.clone()),
+        value_mode: oracle_value.map(|vc| match vc.mode {
+            ValueMode::LeafOnly => "leaf".to_string(),
+            ValueMode::HybridRollout => "hybrid".to_string(),
+        }),
     };
 
     let frozen_summary = json!({
@@ -2273,6 +2324,10 @@ pub struct AdvisorEvalConfig {
     pub oracle_seed_salt: u32,
     /// oracle 根层最低访问配额（0 = 关闭/旧 UCB；>0 = ADR-505 §18.10 稳定化 opt-in）。
     pub oracle_root_min_visits: u32,
+    /// oracle 叶评估价值网（可选；单文件 ONNX 3008 维 omniscient；缺省 = 纯 rollout）。
+    pub oracle_value_net: Option<PathBuf>,
+    /// oracle 价值网使用方式（leaf | hybrid；缺省 leaf）。
+    pub oracle_value_mode: String,
 }
 
 /// 解析 policy sidecar 的掩码语义并与显式参数/训练配方做等值校验（L1-019）。
@@ -2491,6 +2546,25 @@ pub fn compute_advisor_eval(cfg: &AdvisorEvalConfig) -> Result<EvalRunOutput> {
     } else {
         None
     };
+    let oracle_value_mode = match cfg.oracle_value_mode.as_str() {
+        "leaf" => ValueMode::LeafOnly,
+        "hybrid" => ValueMode::HybridRollout,
+        other => bail!("--oracle-value-mode 非法 `{other}`（只认 leaf / hybrid）"),
+    };
+    let oracle_value: Option<OracleValueCtx> = if let Some(p) = &cfg.oracle_value_net {
+        let path = ai_bench::resolve_input(p);
+        let path_label = path.to_string_lossy().to_string();
+        let dim = battle_core::state_encoder::StateEncoder::K_TOTAL_DIMENSION;
+        let client = TractValueNetClient::load_checked(&path_label, dim)
+            .map_err(|e| anyhow!("oracle 价值网加载失败（{path_label}）: {e}"))?;
+        Some(OracleValueCtx {
+            evaluator: StateValueEvaluator::new(Box::new(client), None),
+            mode: oracle_value_mode,
+            path_label,
+        })
+    } else {
+        None
+    };
     let mut report = evaluate_frozen(
         &bundle,
         cfg.oracle_iters,
@@ -2504,6 +2578,7 @@ pub fn compute_advisor_eval(cfg: &AdvisorEvalConfig) -> Result<EvalRunOutput> {
         cfg.oracle_replicates,
         cfg.oracle_seed_salt,
         cfg.oracle_root_min_visits,
+        oracle_value.as_ref(),
     )?;
     if let Some(note) = policy_note {
         report.notes.push(note);
@@ -2716,11 +2791,11 @@ mod tests {
         let frozen_json = serde_json::to_string_pretty(&bundle).unwrap();
         let arms = ArmSpec::parse_list("rule,mcts_5").unwrap();
         let r1 = evaluate_frozen(
-            &bundle, 20, 5, &arms, 2, &frozen_json, None, None, OpponentSamplerKind::Random, 1, 0, 0,
+            &bundle, 20, 5, &arms, 2, &frozen_json, None, None, OpponentSamplerKind::Random, 1, 0, 0, None,
         )
         .unwrap();
         let r2 = evaluate_frozen(
-            &bundle, 20, 5, &arms, 2, &frozen_json, None, None, OpponentSamplerKind::Random, 1, 0, 0,
+            &bundle, 20, 5, &arms, 2, &frozen_json, None, None, OpponentSamplerKind::Random, 1, 0, 0, None,
         )
         .unwrap();
         assert_eq!(
@@ -2810,11 +2885,11 @@ mod tests {
         };
         let arms = ArmSpec::parse_list("rule,mcts_5,belief_5_k1,belief_5_k3").unwrap();
         let r1 = evaluate_frozen(
-            &bundle, 20, 5, &arms, 2, &frozen_json, Some(&ctx), None, OpponentSamplerKind::Random, 1, 0, 0,
+            &bundle, 20, 5, &arms, 2, &frozen_json, Some(&ctx), None, OpponentSamplerKind::Random, 1, 0, 0, None,
         )
         .unwrap();
         let r2 = evaluate_frozen(
-            &bundle, 20, 5, &arms, 2, &frozen_json, Some(&ctx), None, OpponentSamplerKind::Random, 1, 0, 0,
+            &bundle, 20, 5, &arms, 2, &frozen_json, Some(&ctx), None, OpponentSamplerKind::Random, 1, 0, 0, None,
         )
         .unwrap();
         assert_eq!(
@@ -2921,11 +2996,11 @@ mod tests {
         };
         let arms = ArmSpec::parse_list("mcts_5,policy_5").unwrap();
         let r1 = evaluate_frozen(
-            &bundle, 20, 5, &arms, 2, &frozen_json, None, Some(&ctx), OpponentSamplerKind::Random, 1, 0, 0,
+            &bundle, 20, 5, &arms, 2, &frozen_json, None, Some(&ctx), OpponentSamplerKind::Random, 1, 0, 0, None,
         )
         .unwrap();
         let r2 = evaluate_frozen(
-            &bundle, 20, 5, &arms, 2, &frozen_json, None, Some(&ctx), OpponentSamplerKind::Random, 1, 0, 0,
+            &bundle, 20, 5, &arms, 2, &frozen_json, None, Some(&ctx), OpponentSamplerKind::Random, 1, 0, 0, None,
         )
         .unwrap();
         assert_eq!(
@@ -2951,11 +3026,11 @@ mod tests {
         let frozen_json = serde_json::to_string_pretty(&bundle).unwrap();
         let arms = ArmSpec::parse_list("rule").unwrap();
         let r1 = evaluate_frozen(
-            &bundle, 20, 5, &arms, 2, &frozen_json, None, None, OpponentSamplerKind::Random, 2, 3, 0,
+            &bundle, 20, 5, &arms, 2, &frozen_json, None, None, OpponentSamplerKind::Random, 2, 3, 0, None,
         )
         .unwrap();
         let r2 = evaluate_frozen(
-            &bundle, 20, 5, &arms, 2, &frozen_json, None, None, OpponentSamplerKind::Random, 2, 3, 0,
+            &bundle, 20, 5, &arms, 2, &frozen_json, None, None, OpponentSamplerKind::Random, 2, 3, 0, None,
         )
         .unwrap();
         assert_eq!(
@@ -2981,11 +3056,11 @@ mod tests {
         let frozen_json = serde_json::to_string_pretty(&bundle).unwrap();
         let arms = ArmSpec::parse_list("rule").unwrap();
         let r1 = evaluate_frozen(
-            &bundle, 30, 5, &arms, 2, &frozen_json, None, None, OpponentSamplerKind::Random, 1, 0, 6,
+            &bundle, 30, 5, &arms, 2, &frozen_json, None, None, OpponentSamplerKind::Random, 1, 0, 6, None,
         )
         .unwrap();
         let r2 = evaluate_frozen(
-            &bundle, 30, 5, &arms, 2, &frozen_json, None, None, OpponentSamplerKind::Random, 1, 0, 6,
+            &bundle, 30, 5, &arms, 2, &frozen_json, None, None, OpponentSamplerKind::Random, 1, 0, 6, None,
         )
         .unwrap();
         assert_eq!(
@@ -3007,6 +3082,53 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn oracle_value_context_is_recorded_and_deterministic() {
+        use battle_ai::value_network::ValueNetClient;
+        struct HalfNet;
+        impl ValueNetClient for HalfNet {
+            fn evaluate(&self, _features: &[f64]) -> f64 {
+                0.5
+            }
+            fn evaluate_batch(&self, features_batch: &[Vec<f64>]) -> Vec<f64> {
+                vec![0.5; features_batch.len()]
+            }
+        }
+        let ctx = OracleValueCtx {
+            evaluator: StateValueEvaluator::new(Box::new(HalfNet), None),
+            mode: ValueMode::LeafOnly,
+            path_label: "stub-half.onnx".into(),
+        };
+        let (_dir, db_path, db) = write_test_db();
+        let pool = test_pool();
+        let bytes = serde_json::to_vec(&pool).unwrap();
+        let bundle = build_frozen_bundle(&pool, &bytes, &db, &db_path, 2, 4, 23, None, None).unwrap();
+        let frozen_json = serde_json::to_string_pretty(&bundle).unwrap();
+        let arms = ArmSpec::parse_list("rule").unwrap();
+        let r1 = evaluate_frozen(
+            &bundle, 20, 5, &arms, 2, &frozen_json, None, None,
+            OpponentSamplerKind::Random, 1, 0, 0, Some(&ctx),
+        )
+        .unwrap();
+        let r2 = evaluate_frozen(
+            &bundle, 20, 5, &arms, 2, &frozen_json, None, None,
+            OpponentSamplerKind::Random, 1, 0, 0, Some(&ctx),
+        )
+        .unwrap();
+        assert_eq!(
+            serde_json::to_string(&r1).unwrap(),
+            serde_json::to_string(&r2).unwrap(),
+            "oracle value_net 上下文同参数双跑必须逐字节一致"
+        );
+        assert_eq!(r1.manifest.oracle_config.value_net.as_deref(), Some("stub-half.onnx"));
+        assert_eq!(r1.manifest.oracle_config.value_mode.as_deref(), Some("leaf"));
+        for row in &r1.rows {
+            assert!(row.oracle.best_action_id.is_some());
+            let visits: u32 = row.oracle.actions.iter().map(|a| a.visits).sum();
+            assert!(visits > 0);
         }
     }
 }
