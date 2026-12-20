@@ -109,6 +109,14 @@ struct Args {
     #[arg(long, default_value = "random")]
     opponent_sampler: String,
 
+    /// oracle 独立种子重复次数（≥1；多 replicate 按 visits 加权平均 Q 降方差；默认 1 = 旧行为）。
+    #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..))]
+    oracle_replicates: u32,
+
+    /// oracle 种子盐（只改 oracle 种子派生，不改冻结集/基线臂种子；默认 0）。
+    #[arg(long, default_value_t = 0)]
+    oracle_seed_salt: u32,
+
     /// ADR-487 Batch B：输出文件名标签（写 `advisor_eval_<tag>_seed<seed>.*` 与
     /// `advisor_frozen_<tag>_v1.json`，避免覆盖既有基线产物）。
     #[arg(long)]
@@ -156,16 +164,20 @@ fn main() -> Result<()> {
         policy_prune_gather_threshold: args.policy_prune_gather_threshold,
         policy_mask_policy: args.policy_mask_policy.clone(),
         opponent_sampler: args.opponent_sampler.clone(),
+        oracle_replicates: args.oracle_replicates,
+        oracle_seed_salt: args.oracle_seed_salt,
     };
 
     println!(
-        "[advisor-eval] pool={} db={} games={} decisions={} seed={} oracle_iters={} arms={} selftest={}",
+        "[advisor-eval] pool={} db={} games={} decisions={} seed={} oracle_iters={} oracle_replicates={} oracle_seed_salt={} arms={} selftest={}",
         ai_bench::display_path(&pool_path),
         ai_bench::display_path(&db_path),
         args.games,
         args.decisions,
         args.seed,
         args.oracle_iters,
+        args.oracle_replicates,
+        args.oracle_seed_salt,
         args.arms,
         args.selftest
     );

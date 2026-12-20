@@ -324,6 +324,16 @@ pub struct OracleConfig {
     pub opponent_sampler: String,
     pub frontier_heuristics: bool,
     pub ranking: String,
+    /// 独立种子 replicate 数（>1 = 多 seed 搜索按 visits 加权平均 Q 降方差；缺省/旧报告按 1 读）。
+    #[serde(default = "default_oracle_replicates")]
+    pub replicates: u32,
+    /// oracle 种子盐（只影响 oracle 种子派生，不改冻结集/基线臂；缺省 0）。
+    #[serde(default)]
+    pub seed_salt: u32,
+}
+
+fn default_oracle_replicates() -> u32 {
+    1
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1312,6 +1322,129 @@ fn sort_for_rank(rows: &mut [ActionValueOut]) {
     });
 }
 
+/// 合并多个独立种子 oracle replicate 的动作统计：
+/// 按 visits 加权平均 Q（总回报 = Σ q_r·visits_r，除以总 visits），
+/// best 动作在合并后的平均 Q 上取（并列排序沿用 [sort_for_rank]）。
+/// 目的：多 seed oracle 平均降方差（ADR-505 §18 实验）；默认 replicates=1 走原路径。
+fn merge_mcts_outcomes(outcomes: Vec<MctsEvalOutcome>) -> MctsEvalOutcome {
+    if outcomes.len() == 1 {
+        return outcomes.into_iter().next().unwrap();
+    }
+    let legal_ids = outcomes[0].legal_ids.clone();
+    // 动作集合以首个 outcome 为准（同一状态合法动作一致；按 action_id 定位）。
+    let mut acc: Vec<(String, u64, f64)> = outcomes[0]
+        .actions
+        .iter()
+        .map(|a| (a.action_id.clone(), a.visits as u64, a.q * a.visits as f64))
+        .collect();
+    for o in outcomes.iter().skip(1) {
+        for a in &o.actions {
+            if let Some(slot) = acc.iter_mut().find(|x| x.0 == a.action_id) {
+                slot.1 += a.visits as u64;
+                slot.2 += a.q * a.visits as f64;
+            }
+        }
+    }
+    let mut missing = 0usize;
+    let mut rows: Vec<ActionValueOut> = Vec::with_capacity(acc.len());
+    for (action_id, visits, reward) in acc {
+        if visits == 0 {
+            missing += 1;
+            rows.push(ActionValueOut {
+                action_id,
+                visits: 0,
+                q: 0.0,
+            });
+        } else {
+            rows.push(ActionValueOut {
+                action_id,
+                visits: visits.min(u32::MAX as u64) as u32,
+                q: reward / visits as f64,
+            });
+        }
+    }
+    rows.sort_by(|a, b| a.action_id.cmp(&b.action_id));
+    let mut ranked: Vec<ActionValueOut> = rows.iter().filter(|r| r.visits > 0).cloned().collect();
+    sort_for_rank(&mut ranked);
+    let (best_id, best_q, best_visits) = ranked
+        .first()
+        .map(|r| (Some(r.action_id.clone()), Some(q_of(r)), r.visits))
+        .unwrap_or((None, None, 0));
+    let chosen = ranked.first().map(|r| r.action_id.clone());
+    let chosen_q = ranked.first().map(q_of);
+    let baselines: Vec<f64> = outcomes.iter().filter_map(|o| o.baseline).collect();
+    let baseline = if baselines.is_empty() {
+        None
+    } else {
+        Some(baselines.iter().sum::<f64>() / baselines.len() as f64)
+    };
+    MctsEvalOutcome {
+        chosen,
+        chosen_q,
+        oracle_best: best_id,
+        oracle_best_q: best_q,
+        oracle_best_visits: best_visits,
+        baseline,
+        missing_stats: missing,
+        actions: rows,
+        legal_ids,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_oracle_with_replicates(
+    state: &BattleState,
+    side: usize,
+    resume: Option<(BattleAction, BattleAction)>,
+    base_seed: u32,
+    decision_id: &str,
+    oracle_iters: u32,
+    rollout_turns: u32,
+    opponent_kind: OpponentSamplerKind,
+    replicates: u32,
+    seed_salt: u32,
+) -> Result<MctsEvalOutcome> {
+    let r = replicates.max(1);
+    if r == 1 {
+        let seed = if seed_salt == 0 {
+            derive_seed("oracle", base_seed, decision_id)
+        } else {
+            derive_seed(&format!("oracle:s{seed_salt}"), base_seed, decision_id)
+        };
+        return run_mcts_eval(
+            state,
+            side,
+            resume,
+            seed,
+            oracle_iters,
+            rollout_turns,
+            opponent_kind,
+        );
+    }
+    let mut outcomes = Vec::with_capacity(r as usize);
+    for i in 0..r {
+        let seed = if seed_salt == 0 && i == 0 {
+            derive_seed("oracle", base_seed, decision_id)
+        } else {
+            derive_seed(
+                &format!("oracle:s{seed_salt}:r{i}"),
+                base_seed,
+                decision_id,
+            )
+        };
+        outcomes.push(run_mcts_eval(
+            state,
+            side,
+            resume.clone(),
+            seed,
+            oracle_iters,
+            rollout_turns,
+            opponent_kind,
+        )?);
+    }
+    Ok(merge_mcts_outcomes(outcomes))
+}
+
 /// 从 oracle 动作表取某动作的价值：**只认 visits>0 的已评估动作**（缺统计 = None，
 /// 不得按 q=0 计入 regret/top1，L1-019 口径诚实）。
 fn oracle_q_for(rows: &[ActionValueOut], action_id: &str) -> Option<f64> {
@@ -1514,16 +1647,21 @@ fn evaluate_decision(
     belief_ctx: Option<&BeliefEvalCtx>,
     policy_ctx: Option<&PolicyEvalCtx>,
     opponent_kind: OpponentSamplerKind,
+    oracle_replicates: u32,
+    oracle_seed_salt: u32,
 ) -> Result<DecisionEval> {
     let d = &sel.decision;
-    let oracle = run_mcts_eval(
+    let oracle = run_oracle_with_replicates(
         &sel.state,
         d.side,
         sel.resume_actions.clone(),
-        derive_seed("oracle", base_seed, &d.id),
+        base_seed,
+        &d.id,
         oracle_iters,
         rollout_turns,
         opponent_kind,
+        oracle_replicates,
+        oracle_seed_salt,
     )?;
     // 合法集以引擎为准；冻结记录的合法集已在 collect 阶段核对过。
     let legal_ids = oracle.legal_ids.clone();
@@ -1728,9 +1866,14 @@ pub fn evaluate_frozen(
     belief_ctx: Option<&BeliefEvalCtx>,
     policy_ctx: Option<&PolicyEvalCtx>,
     opponent_kind: OpponentSamplerKind,
+    oracle_replicates: u32,
+    oracle_seed_salt: u32,
 ) -> Result<EvalReport> {
     if oracle_iters == 0 {
         bail!("oracle_iters 必须 ≥1");
+    }
+    if oracle_replicates == 0 {
+        bail!("oracle_replicates 必须 ≥1");
     }
     if arms.iter().any(|a| a.kind == "belief") && belief_ctx.is_none() {
         bail!("包含 belief 臂但缺少 belief 评估上下文（合法域）");
@@ -1760,6 +1903,8 @@ pub fn evaluate_frozen(
                 belief_ctx,
                 policy_ctx,
                 opponent_kind,
+                oracle_replicates,
+                oracle_seed_salt,
             )?);
         }
     } else {
@@ -1786,6 +1931,8 @@ pub fn evaluate_frozen(
                         belief_ctx,
                         policy_ctx,
                         opponent_kind,
+                        oracle_replicates,
+                        oracle_seed_salt,
                     );
                     if tx.send((i, r)).is_err() {
                         break;
@@ -1865,6 +2012,12 @@ pub fn evaluate_frozen(
     notes.push(
         "pool/db/frozen 哈希沿用仓库既有 `manifest::fnv1a64`（与 ai_bench 同源）；不是标准 FNV-1a64 常数".into(),
     );
+    if oracle_replicates > 1 || oracle_seed_salt != 0 {
+        notes.push(format!(
+            "oracle 降方差：{} 个独立种子搜索按 visits 加权平均 Q（seed_salt={}）；种子按 `oracle:s<salt>:r<idx>:seed:decision_id` 派生，与线程/顺序无关",
+            oracle_replicates, oracle_seed_salt
+        ));
+    }
 
     let oracle_config = OracleConfig {
         kind: "mcts_strong_search_proxy".into(),
@@ -1874,6 +2027,8 @@ pub fn evaluate_frozen(
         opponent_sampler: opponent_kind.as_str().into(),
         frontier_heuristics: false,
         ranking: "q_desc,visits_desc,action_id_asc".into(),
+        replicates: oracle_replicates,
+        seed_salt: oracle_seed_salt,
     };
 
     let frozen_summary = json!({
@@ -1955,13 +2110,15 @@ fn render_markdown(report: &EvalReport) -> String {
         s.push_str(&format!("- belief_prior: `{prior}`\n"));
     }
     s.push_str(&format!(
-        "- oracle: {} · iterations={} · rollout_turns={} · rollout={} · opponent={} · frontier_heuristics={}\n\n",
+        "- oracle: {} · iterations={} · rollout_turns={} · rollout={} · opponent={} · frontier_heuristics={} · replicates={} · seed_salt={}\n\n",
         report.manifest.oracle_config.kind,
         report.manifest.oracle_config.iterations,
         report.manifest.oracle_config.rollout_turns,
         report.manifest.oracle_config.rollout_policy,
         report.manifest.oracle_config.opponent_sampler,
-        report.manifest.oracle_config.frontier_heuristics
+        report.manifest.oracle_config.frontier_heuristics,
+        report.manifest.oracle_config.replicates,
+        report.manifest.oracle_config.seed_salt
     ));
     s.push_str("## 冻结集分层\n\n| 分层 | 数量 |\n|---|---|\n");
     if let Some(strata) = report.frozen.get("strata").and_then(|v| v.as_object()) {
@@ -2083,6 +2240,10 @@ pub struct AdvisorEvalConfig {
     /// 搜索 rollout 对手采样假设（random | aggressive | conservative；默认 random）。
     /// 作用于 oracle / mcts / policy 臂；belief 臂沿用其内置世界搜索（未接此参数）。
     pub opponent_sampler: String,
+    /// oracle 独立种子重复次数（≥1；>1 = 按 visits 加权平均 Q 降方差；默认 1 = 旧行为）。
+    pub oracle_replicates: u32,
+    /// oracle 种子盐（仅改 oracle 种子派生，不改冻结集/基线臂；默认 0）。
+    pub oracle_seed_salt: u32,
 }
 
 /// 解析 policy sidecar 的掩码语义并与显式参数/训练配方做等值校验（L1-019）。
@@ -2311,6 +2472,8 @@ pub fn compute_advisor_eval(cfg: &AdvisorEvalConfig) -> Result<EvalRunOutput> {
         belief_ctx.as_ref(),
         policy_ctx.as_ref(),
         opponent_kind,
+        cfg.oracle_replicates,
+        cfg.oracle_seed_salt,
     )?;
     if let Some(note) = policy_note {
         report.notes.push(note);
@@ -2523,11 +2686,11 @@ mod tests {
         let frozen_json = serde_json::to_string_pretty(&bundle).unwrap();
         let arms = ArmSpec::parse_list("rule,mcts_5").unwrap();
         let r1 = evaluate_frozen(
-            &bundle, 20, 5, &arms, 2, &frozen_json, None, None, OpponentSamplerKind::Random,
+            &bundle, 20, 5, &arms, 2, &frozen_json, None, None, OpponentSamplerKind::Random, 1, 0,
         )
         .unwrap();
         let r2 = evaluate_frozen(
-            &bundle, 20, 5, &arms, 2, &frozen_json, None, None, OpponentSamplerKind::Random,
+            &bundle, 20, 5, &arms, 2, &frozen_json, None, None, OpponentSamplerKind::Random, 1, 0,
         )
         .unwrap();
         assert_eq!(
@@ -2617,11 +2780,11 @@ mod tests {
         };
         let arms = ArmSpec::parse_list("rule,mcts_5,belief_5_k1,belief_5_k3").unwrap();
         let r1 = evaluate_frozen(
-            &bundle, 20, 5, &arms, 2, &frozen_json, Some(&ctx), None, OpponentSamplerKind::Random,
+            &bundle, 20, 5, &arms, 2, &frozen_json, Some(&ctx), None, OpponentSamplerKind::Random, 1, 0,
         )
         .unwrap();
         let r2 = evaluate_frozen(
-            &bundle, 20, 5, &arms, 2, &frozen_json, Some(&ctx), None, OpponentSamplerKind::Random,
+            &bundle, 20, 5, &arms, 2, &frozen_json, Some(&ctx), None, OpponentSamplerKind::Random, 1, 0,
         )
         .unwrap();
         assert_eq!(
@@ -2728,11 +2891,11 @@ mod tests {
         };
         let arms = ArmSpec::parse_list("mcts_5,policy_5").unwrap();
         let r1 = evaluate_frozen(
-            &bundle, 20, 5, &arms, 2, &frozen_json, None, Some(&ctx), OpponentSamplerKind::Random,
+            &bundle, 20, 5, &arms, 2, &frozen_json, None, Some(&ctx), OpponentSamplerKind::Random, 1, 0,
         )
         .unwrap();
         let r2 = evaluate_frozen(
-            &bundle, 20, 5, &arms, 2, &frozen_json, None, Some(&ctx), OpponentSamplerKind::Random,
+            &bundle, 20, 5, &arms, 2, &frozen_json, None, Some(&ctx), OpponentSamplerKind::Random, 1, 0,
         )
         .unwrap();
         assert_eq!(
@@ -2746,6 +2909,36 @@ mod tests {
         assert_eq!(p.iterations, Some(5));
         for row in &r1.rows {
             assert!(row.arms.get("policy_5").unwrap().valid, "policy 臂应给出合法动作");
+        }
+    }
+
+    #[test]
+    fn oracle_replicates_are_deterministic_and_recorded() {
+        let (_dir, db_path, db) = write_test_db();
+        let pool = test_pool();
+        let bytes = serde_json::to_vec(&pool).unwrap();
+        let bundle = build_frozen_bundle(&pool, &bytes, &db, &db_path, 2, 4, 17, None, None).unwrap();
+        let frozen_json = serde_json::to_string_pretty(&bundle).unwrap();
+        let arms = ArmSpec::parse_list("rule").unwrap();
+        let r1 = evaluate_frozen(
+            &bundle, 20, 5, &arms, 2, &frozen_json, None, None, OpponentSamplerKind::Random, 2, 3,
+        )
+        .unwrap();
+        let r2 = evaluate_frozen(
+            &bundle, 20, 5, &arms, 2, &frozen_json, None, None, OpponentSamplerKind::Random, 2, 3,
+        )
+        .unwrap();
+        assert_eq!(
+            serde_json::to_string(&r1).unwrap(),
+            serde_json::to_string(&r2).unwrap(),
+            "多 replicate oracle 报告必须与线程/顺序无关、逐字节一致"
+        );
+        assert_eq!(r1.manifest.oracle_config.replicates, 2);
+        assert_eq!(r1.manifest.oracle_config.seed_salt, 3);
+        for row in &r1.rows {
+            let legal_visits: u32 = row.oracle.actions.iter().map(|a| a.visits).sum();
+            assert!(legal_visits > 0, "合并后应有访问统计");
+            assert!(row.oracle.best_action_id.is_some(), "合并后应有 oracle best");
         }
     }
 }
