@@ -122,6 +122,14 @@ struct Args {
     #[arg(long, default_value_t = 0)]
     oracle_root_min_visits: u32,
 
+    /// oracle 叶评估价值网（可选；单文件 ONNX 3008 维 omniscient；缺省 = 纯 rollout）。
+    #[arg(long)]
+    oracle_value_net: Option<PathBuf>,
+
+    /// oracle 价值网使用方式（leaf = 叶直接估值；hybrid = rollout 截断后价值自举；默认 leaf）。
+    #[arg(long, default_value = "leaf")]
+    oracle_value_mode: String,
+
     /// ADR-487 Batch B：输出文件名标签（写 `advisor_eval_<tag>_seed<seed>.*` 与
     /// `advisor_frozen_<tag>_v1.json`，避免覆盖既有基线产物）。
     #[arg(long)]
@@ -172,10 +180,12 @@ fn main() -> Result<()> {
         oracle_replicates: args.oracle_replicates,
         oracle_seed_salt: args.oracle_seed_salt,
         oracle_root_min_visits: args.oracle_root_min_visits,
+        oracle_value_net: args.oracle_value_net.clone(),
+        oracle_value_mode: args.oracle_value_mode.clone(),
     };
 
     println!(
-        "[advisor-eval] pool={} db={} games={} decisions={} seed={} oracle_iters={} oracle_replicates={} oracle_seed_salt={} oracle_root_min_visits={} arms={} selftest={}",
+        "[advisor-eval] pool={} db={} games={} decisions={} seed={} oracle_iters={} oracle_replicates={} oracle_seed_salt={} oracle_root_min_visits={} oracle_value_net={} oracle_value_mode={} arms={} selftest={}",
         ai_bench::display_path(&pool_path),
         ai_bench::display_path(&db_path),
         args.games,
@@ -185,6 +195,11 @@ fn main() -> Result<()> {
         args.oracle_replicates,
         args.oracle_seed_salt,
         args.oracle_root_min_visits,
+        args.oracle_value_net
+            .as_ref()
+            .map(|p| ai_bench::display_path(p))
+            .unwrap_or_else(|| "none".to_string()),
+        args.oracle_value_mode,
         args.arms,
         args.selftest
     );
