@@ -175,6 +175,79 @@ struct GameOutcomeRecord {
     winner_idx: usize,
     end_reason: String,
     total_turns: i32,
+    /// ADR-507 后续 S1b 前置：GamescriptAgent 失效指标（仅 gamescript 侧 Some；零行为改动，仅报告）。
+    gamescript_self: Option<GameScriptStats>,
+    gamescript_opp: Option<GameScriptStats>,
+}
+
+/// GamescriptAgent 局末失效/执行统计（来自 decision_log + annotation）。
+#[derive(Debug, Clone, serde::Serialize)]
+struct GameScriptStats {
+    decision_records: usize,
+    script_actions: usize,
+    skipped_records: usize,
+    takeover_records: usize,
+    fail_triggers: usize,
+    fallback_turns: usize,
+    permanent_fallback_turns: usize,
+    satisfied_goals: usize,
+    completed_transitions: usize,
+    lost_transitions: usize,
+    steps_total: usize,
+    steps_with_emitted: usize,
+    actions_emitted_total: usize,
+}
+
+fn collect_gamescript_stats(agent: &SelfPlayAgent) -> Option<GameScriptStats> {
+    let SelfPlayAgent::Gamescript(a) = agent else {
+        return None;
+    };
+    let log = a.decision_log();
+    let ann = a.annotation();
+    let mut script_actions = 0usize;
+    let mut skipped_records = 0usize;
+    let mut takeover_records = 0usize;
+    for rec in log {
+        match rec.kind {
+            "skipped" => skipped_records += 1,
+            "takeover" => takeover_records += 1,
+            "skill" | "switch" | "resonance_item" => script_actions += 1,
+            _ => {}
+        }
+    }
+    let completed_transitions = ann
+        .goal_transitions
+        .iter()
+        .filter(|t| t.kind == "completed")
+        .count();
+    let lost_transitions = ann.goal_transitions.len() - completed_transitions;
+    let steps_total = ann.step_progress.len();
+    let steps_with_emitted = ann
+        .step_progress
+        .iter()
+        .filter(|s| s.actions_emitted > 0)
+        .count();
+    let actions_emitted_total = ann.step_progress.iter().map(|s| s.actions_emitted).sum();
+    let permanent_fallback_turns = ann
+        .fallback_turns
+        .iter()
+        .filter(|f| f.permanent)
+        .count();
+    Some(GameScriptStats {
+        decision_records: log.len(),
+        script_actions,
+        skipped_records,
+        takeover_records,
+        fail_triggers: ann.fail_triggers.len(),
+        fallback_turns: ann.fallback_turns.len(),
+        permanent_fallback_turns,
+        satisfied_goals: ann.satisfied_goals.len(),
+        completed_transitions,
+        lost_transitions,
+        steps_total,
+        steps_with_emitted,
+        actions_emitted_total,
+    })
 }
 
 #[derive(Debug, Clone)]
@@ -819,6 +892,8 @@ fn run_hidden_matchup(
                 )
             };
             counters.record(outcome.winner_idx, &outcome.end_reason, outcome.total_turns);
+            let gamescript_self = collect_gamescript_stats(&a0);
+            let gamescript_opp = collect_gamescript_stats(&a1);
             game_outcomes.push(GameOutcomeRecord {
                 world_index: world_index as u32,
                 g,
@@ -830,6 +905,8 @@ fn run_hidden_matchup(
                 winner_idx: outcome.winner_idx,
                 end_reason: outcome.end_reason.clone(),
                 total_turns: outcome.total_turns,
+                gamescript_self,
+                gamescript_opp,
             });
             if let Some(acc) = a0.belief_accumulator() {
                 out.belief_stats.merge(acc);
@@ -1892,6 +1969,8 @@ pub fn run_hidden_pool(cfg: &HiddenPoolConfig) -> Result<HiddenPoolRun> {
                         "winner_idx": g.winner_idx,
                         "end_reason": g.end_reason,
                         "total_turns": g.total_turns,
+                        "gamescript_self": g.gamescript_self.as_ref().map(|s| serde_json::to_value(s).unwrap_or(Value::Null)),
+                        "gamescript_opp": g.gamescript_opp.as_ref().map(|s| serde_json::to_value(s).unwrap_or(Value::Null)),
                     })
                 })
             })
@@ -2839,5 +2918,11 @@ mod tests {
             .unwrap();
         assert_eq!(hidden_row["multi_world"]["status"], "measured");
         assert!(hidden_row["self_style_belief"]["decisions"].as_u64().unwrap() > 0);
+    }
+
+    #[test]
+    fn gamescript_stats_helper_is_none_for_non_gamescript() {
+        let agent = SelfPlayAgent::rule(default_type_resolver);
+        assert!(collect_gamescript_stats(&agent).is_none());
     }
 }
