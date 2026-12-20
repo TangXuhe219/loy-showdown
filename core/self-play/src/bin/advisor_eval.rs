@@ -117,6 +117,11 @@ struct Args {
     #[arg(long, default_value_t = 0)]
     oracle_seed_salt: u32,
 
+    /// oracle 根层最低访问配额（0 = 关闭/旧 UCB 行为；>0 = 根层每个合法动作先补足
+    /// 配额再回 UCB，ADR-505 §18.10 尺子稳定化 opt-in；默认 0）。
+    #[arg(long, default_value_t = 0)]
+    oracle_root_min_visits: u32,
+
     /// ADR-487 Batch B：输出文件名标签（写 `advisor_eval_<tag>_seed<seed>.*` 与
     /// `advisor_frozen_<tag>_v1.json`，避免覆盖既有基线产物）。
     #[arg(long)]
@@ -166,10 +171,11 @@ fn main() -> Result<()> {
         opponent_sampler: args.opponent_sampler.clone(),
         oracle_replicates: args.oracle_replicates,
         oracle_seed_salt: args.oracle_seed_salt,
+        oracle_root_min_visits: args.oracle_root_min_visits,
     };
 
     println!(
-        "[advisor-eval] pool={} db={} games={} decisions={} seed={} oracle_iters={} oracle_replicates={} oracle_seed_salt={} arms={} selftest={}",
+        "[advisor-eval] pool={} db={} games={} decisions={} seed={} oracle_iters={} oracle_replicates={} oracle_seed_salt={} oracle_root_min_visits={} arms={} selftest={}",
         ai_bench::display_path(&pool_path),
         ai_bench::display_path(&db_path),
         args.games,
@@ -178,6 +184,7 @@ fn main() -> Result<()> {
         args.oracle_iters,
         args.oracle_replicates,
         args.oracle_seed_salt,
+        args.oracle_root_min_visits,
         args.arms,
         args.selftest
     );
