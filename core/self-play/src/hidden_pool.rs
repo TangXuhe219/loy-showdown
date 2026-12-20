@@ -158,6 +158,23 @@ struct WorldRunResult {
     world_index: u32,
     weight: f64,
     counters: MatchupCounters,
+    /// ADR-505 §18.17：逐局结果（配对分析用；仅报告追加，零行为改动）。
+    game_outcomes: Vec<GameOutcomeRecord>,
+}
+
+/// 单局结果记录（ADR-505 §18.17 预登记验证用；不改变游戏种子/策略/原有统计）。
+#[derive(Debug, Clone)]
+struct GameOutcomeRecord {
+    world_index: u32,
+    g: usize,
+    seed0: u32,
+    seed1: u32,
+    rng_seed: u32,
+    self_team: String,
+    opp_team: String,
+    winner_idx: usize,
+    end_reason: String,
+    total_turns: i32,
 }
 
 #[derive(Debug, Clone)]
@@ -733,6 +750,7 @@ fn run_hidden_matchup(
 
     for world_index in 0..world_count {
         let mut counters = MatchupCounters::default();
+        let mut game_outcomes: Vec<GameOutcomeRecord> = Vec::with_capacity(games_per_matchup);
         for g in 0..games_per_matchup {
             let key = (matchup_linear as u64)
                 .wrapping_mul(1_000_003)
@@ -801,6 +819,18 @@ fn run_hidden_matchup(
                 )
             };
             counters.record(outcome.winner_idx, &outcome.end_reason, outcome.total_turns);
+            game_outcomes.push(GameOutcomeRecord {
+                world_index: world_index as u32,
+                g,
+                seed0,
+                seed1,
+                rng_seed,
+                self_team: self_base.id.clone(),
+                opp_team: opp_base.id.clone(),
+                winner_idx: outcome.winner_idx,
+                end_reason: outcome.end_reason.clone(),
+                total_turns: outcome.total_turns,
+            });
             if let Some(acc) = a0.belief_accumulator() {
                 out.belief_stats.merge(acc);
             }
@@ -842,6 +872,7 @@ fn run_hidden_matchup(
             world_index: world_index as u32,
             weight,
             counters,
+            game_outcomes,
         });
     }
     Ok(out)
@@ -1845,6 +1876,26 @@ pub fn run_hidden_pool(cfg: &HiddenPoolConfig) -> Result<HiddenPoolRun> {
             })
         };
 
+        let game_outcomes_json: Vec<Value> = r
+            .worlds
+            .iter()
+            .flat_map(|w| {
+                w.game_outcomes.iter().map(|g| {
+                    json!({
+                        "world_index": g.world_index,
+                        "g": g.g,
+                        "seed0": g.seed0,
+                        "seed1": g.seed1,
+                        "rng_seed": g.rng_seed,
+                        "self_team": g.self_team,
+                        "opp_team": g.opp_team,
+                        "winner_idx": g.winner_idx,
+                        "end_reason": g.end_reason,
+                        "total_turns": g.total_turns,
+                    })
+                })
+            })
+            .collect();
         matrix.push(json!({
             "self": self_def.id,
             "self_label": self_def.label.clone().unwrap_or_else(|| self_def.id.clone()),
@@ -1871,6 +1922,7 @@ pub fn run_hidden_pool(cfg: &HiddenPoolConfig) -> Result<HiddenPoolRun> {
             "opponent_world_policy": world_policy_of(opp_def),
             "single_world": single_json,
             "multi_world": multi_json,
+            "game_outcomes": game_outcomes_json,
         }));
     }
 
@@ -2560,6 +2612,36 @@ mod tests {
         // 单/多 world 口径：single 只含 single_world_index 世界（1 局）；multi 含 K×局数
         assert_eq!(hidden_row["single_world"]["games"], 1);
         assert_eq!(hidden_row["multi_world"]["games"], 2);
+        // ADR-505 §18.17：逐局结果（配对分析用；按 world/g 记录，含种子与队伍）
+        let hidden_games = hidden_row["game_outcomes"].as_array().unwrap();
+        assert_eq!(hidden_games.len(), 2, "hidden 行 K=2 × 1 局应输出 2 条 game_outcomes");
+        assert_eq!(
+            hidden_games
+                .iter()
+                .map(|g| g["world_index"].as_u64().unwrap())
+                .collect::<Vec<_>>(),
+            vec![0, 1]
+        );
+        for g in hidden_games {
+            for key in [
+                "g",
+                "seed0",
+                "seed1",
+                "rng_seed",
+                "self_team",
+                "opp_team",
+                "winner_idx",
+                "end_reason",
+                "total_turns",
+            ] {
+                assert!(!g[key].is_null(), "game_outcomes 缺字段 {key}");
+            }
+            assert_eq!(g["self_team"], json!("t"));
+            assert_eq!(g["opp_team"], json!("t"));
+        }
+        let fixed_games = fixed_row["game_outcomes"].as_array().unwrap();
+        assert_eq!(fixed_games.len(), 1, "fixed 行 1 局应输出 1 条 game_outcomes");
+        assert_eq!(fixed_games[0]["world_index"], 0);
         // 校准：样本量不足时应显式不报（此单测仅 1 局且决策少）
         assert!(matches!(
             a.calibration_report["raw"]["status"].as_str(),
