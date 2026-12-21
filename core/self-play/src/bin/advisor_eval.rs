@@ -138,6 +138,11 @@ struct Args {
     /// 复现性自检：同参数双跑（冻结集 JSON + 报告 JSON + Markdown）逐字节一致才 exit 0。
     #[arg(long)]
     selftest: bool,
+
+    /// ADR-511 S0-1 前置：臂行导出根层逐动作统计（`arms.<id>.root_actions`：
+    /// action_id + visits + q）。默认关 = 报告与旧版字节兼容。
+    #[arg(long)]
+    arm_root_stats: bool,
 }
 
 fn main() -> Result<()> {
@@ -182,6 +187,7 @@ fn main() -> Result<()> {
         oracle_root_min_visits: args.oracle_root_min_visits,
         oracle_value_net: args.oracle_value_net.clone(),
         oracle_value_mode: args.oracle_value_mode.clone(),
+        arm_root_stats: args.arm_root_stats,
     };
 
     println!(

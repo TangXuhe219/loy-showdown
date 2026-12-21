@@ -382,6 +382,10 @@ pub struct ArmDecisionOut {
     pub top1_agree: bool,
     pub regret: Option<f64>,
     pub chosen_q: Option<f64>,
+    /// ADR-511 S0-1 前置：根层逐动作统计（action_id + visits + q；mcts/policy 臂
+    /// 在 `--arm-root-stats` 开启时 Some；其余臂/关闭时缺省不序列化，旧报告字节兼容）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub root_actions: Option<Vec<ActionValueOut>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -439,6 +443,9 @@ pub struct EvalManifestOut {
     pub seed: u32,
     pub source_games: usize,
     pub decisions: usize,
+    /// ADR-511 S0-1 前置：臂行根层统计导出开关（旧报告缺省 false）。
+    #[serde(default)]
+    pub arm_root_stats: bool,
     pub frozen_hash: String,
     pub engine_rev: String,
     pub engine_source_hash: String,
@@ -1611,7 +1618,7 @@ fn run_arm_mcts(
     iterations: u32,
     rollout_turns: u32,
     opponent_kind: OpponentSamplerKind,
-) -> Result<(Option<String>, Option<f64>, Vec<String>)> {
+) -> Result<(Option<String>, Option<f64>, Vec<String>, Vec<ActionValueOut>)> {
     let out = run_mcts_eval(
         state,
         side,
@@ -1623,7 +1630,7 @@ fn run_arm_mcts(
         0,
         None,
     )?;
-    Ok((out.chosen, out.chosen_q, out.legal_ids))
+    Ok((out.chosen, out.chosen_q, out.legal_ids, out.actions))
 }
 
 fn run_arm_mcts_policy(
@@ -1636,7 +1643,7 @@ fn run_arm_mcts_policy(
     priors: &PolicyEvalCtx,
     reveal: [[[bool; 4]; 9]; 2],
     opponent_kind: OpponentSamplerKind,
-) -> Result<(Option<String>, Option<f64>, Vec<String>)> {
+) -> Result<(Option<String>, Option<f64>, Vec<String>, Vec<ActionValueOut>)> {
     let prior = PolicyPrior::new(
         priors.client.clone(),
         priors.pruner.clone(),
@@ -1657,7 +1664,7 @@ fn run_arm_mcts_policy(
         0,
         None,
     )?;
-    Ok((out.chosen, out.chosen_q, out.legal_ids))
+    Ok((out.chosen, out.chosen_q, out.legal_ids, out.actions))
 }
 
 fn run_arm_rule(
@@ -1698,6 +1705,7 @@ fn evaluate_decision(
     oracle_seed_salt: u32,
     oracle_root_min_visits: u32,
     oracle_value: Option<&OracleValueCtx>,
+    arm_root_stats: bool,
 ) -> Result<DecisionEval> {
     let d = &sel.decision;
     let oracle = run_oracle_with_replicates(
@@ -1718,14 +1726,14 @@ fn evaluate_decision(
     let legal_ids = oracle.legal_ids.clone();
     let mut arms_out: BTreeMap<String, ArmDecisionOut> = BTreeMap::new();
     for arm in arms {
-        let (pick, chosen_q_own, legal_for_arm) = match arm.kind.as_str() {
+        let (pick, chosen_q_own, legal_for_arm, root_stats) = match arm.kind.as_str() {
             "rule" => {
                 let (pick, legal) = run_arm_rule(&sel.state, d.side, derive_seed("arm", base_seed, &format!("{}-{}", arm.id, d.id)))?;
-                (pick, None, legal)
+                (pick, None, legal, Vec::new())
             }
             "mcts" => {
                 let iters = arm.iterations.unwrap_or(50);
-                let (pick, q, legal) = run_arm_mcts(
+                let (pick, q, legal, root) = run_arm_mcts(
                     &sel.state,
                     d.side,
                     sel.resume_actions.clone(),
@@ -1734,7 +1742,7 @@ fn evaluate_decision(
                     rollout_turns,
                     opponent_kind,
                 )?;
-                (pick, q, legal)
+                (pick, q, legal, root)
             }
             "policy" => {
                 // 根层 student policy 先验（ADR-242 通道）：观察口径特征 + 重放可见性
@@ -1747,7 +1755,7 @@ fn evaluate_decision(
                 // 配对种子：与同迭代 `mcts_<iters>` 臂共用同一条初始随机流
                 //（`mcts_<N>` 臂 id 即 `mcts_{iters}`），只差根层先验一项。
                 let paired_key = format!("mcts_{iters}-{}", d.id);
-                let (pick, q, legal) = run_arm_mcts_policy(
+                let (pick, q, legal, root) = run_arm_mcts_policy(
                     &sel.state,
                     d.side,
                     sel.resume_actions.clone(),
@@ -1758,7 +1766,7 @@ fn evaluate_decision(
                     reveal,
                     opponent_kind,
                 )?;
-                (pick, q, legal)
+                (pick, q, legal, root)
             }
             "belief" => {
                 // ADR-487 Batch B：观测口径 + 信念世界采样 + 多世界加权搜索（复用 battle-ai 单点实现）。
@@ -1806,7 +1814,7 @@ fn evaluate_decision(
                     .iter()
                     .map(action_id_for)
                     .collect();
-                (out.chosen_action_id, out.chosen_q, legal)
+                (out.chosen_action_id, out.chosen_q, legal, Vec::new())
             }
             other => bail!("未知 arm kind: {other}"),
         };
@@ -1833,6 +1841,11 @@ fn evaluate_decision(
                 top1_agree,
                 regret,
                 chosen_q: oracle_q.or(chosen_q_own),
+                root_actions: if arm_root_stats && !root_stats.is_empty() {
+                    Some(root_stats)
+                } else {
+                    None
+                },
             },
         );
     }
@@ -1921,6 +1934,7 @@ pub fn evaluate_frozen(
     oracle_seed_salt: u32,
     oracle_root_min_visits: u32,
     oracle_value: Option<&OracleValueCtx>,
+    arm_root_stats: bool,
 ) -> Result<EvalReport> {
     if oracle_iters == 0 {
         bail!("oracle_iters 必须 ≥1");
@@ -1960,6 +1974,7 @@ pub fn evaluate_frozen(
                 oracle_seed_salt,
                 oracle_root_min_visits,
                 oracle_value,
+                arm_root_stats,
             )?);
         }
     } else {
@@ -1990,6 +2005,7 @@ pub fn evaluate_frozen(
                         oracle_seed_salt,
                         oracle_root_min_visits,
                         oracle_value,
+                        arm_root_stats,
                     );
                     if tx.send((i, r)).is_err() {
                         break;
@@ -2138,6 +2154,7 @@ pub fn evaluate_frozen(
             arms: arms.to_vec(),
             threads,
             belief_prior: belief_ctx.and_then(|c| c.anchors.prior_version.clone()),
+            arm_root_stats,
         },
         frozen: frozen_summary,
         oracle: json!({
@@ -2329,6 +2346,9 @@ pub struct AdvisorEvalConfig {
     pub oracle_value_net: Option<PathBuf>,
     /// oracle 价值网使用方式（leaf | hybrid；缺省 leaf）。
     pub oracle_value_mode: String,
+    /// ADR-511 S0-1 前置：臂行导出根层逐动作统计（`--arm-root-stats`；默认 false
+    /// = 旧报告字节兼容）。
+    pub arm_root_stats: bool,
 }
 
 /// 解析 policy sidecar 的掩码语义并与显式参数/训练配方做等值校验（L1-019）。
@@ -2580,6 +2600,7 @@ pub fn compute_advisor_eval(cfg: &AdvisorEvalConfig) -> Result<EvalRunOutput> {
         cfg.oracle_seed_salt,
         cfg.oracle_root_min_visits,
         oracle_value.as_ref(),
+        cfg.arm_root_stats,
     )?;
     if let Some(note) = policy_note {
         report.notes.push(note);
@@ -2644,6 +2665,99 @@ pub fn self_test(cfg: &AdvisorEvalConfig) -> Result<()> {
         }
     }
     Ok(())
+}
+
+// ─────────────── ADR-511 复盘卡：决策点局面摘要（human_audit_cards 消费） ───────────────
+//
+// 把重放出的引擎态压缩成人类可读摘要（人审复盘卡的「局面」区数据源）。只读导出，
+// 不参与任何评估/决策；全知口径（上帝视角复盘），卡片侧显式标注。
+
+/// 单只精灵摘要（在场宠附技能冷却）。
+#[derive(Debug, Clone, Serialize)]
+pub struct PetSummaryOut {
+    pub name: String,
+    pub current_hp: i32,
+    pub max_hp: i32,
+    pub energy: i32,
+    pub energy_cap: i32,
+    pub is_active: bool,
+    pub fainted: bool,
+    /// 状态效果（`类型 Debug 名 ×层数`；卡片侧按需映射中文）。
+    pub status_effects: Vec<String>,
+    /// 在场宠技能冷却（技能名 → 剩余回合；0 = 本回合可用，原样导出不猜不造）。
+    pub cooldowns: BTreeMap<String, i32>,
+}
+
+/// 单侧摘要。
+#[derive(Debug, Clone, Serialize)]
+pub struct SideSummaryOut {
+    pub active: Option<PetSummaryOut>,
+    pub bench: Vec<PetSummaryOut>,
+    pub alive: usize,
+}
+
+/// 决策点局面摘要。
+#[derive(Debug, Clone, Serialize)]
+pub struct StateSummaryOut {
+    pub turn: i32,
+    /// 天气（Debug 名；卡片侧映射中文）。
+    pub weather: String,
+    pub weather_turns: i32,
+    pub sides: [SideSummaryOut; 2],
+}
+
+fn summarize_pet(pet: &battle_core::models::pet_battle_state::PetBattleState, is_active: bool) -> PetSummaryOut {
+    let cooldowns = if is_active {
+        pet.skill_cooldowns
+            .iter()
+            .map(|(k, v)| (k.clone(), *v))
+            .collect::<BTreeMap<_, _>>()
+    } else {
+        BTreeMap::new()
+    };
+    PetSummaryOut {
+        name: pet.spec.name.clone(),
+        current_hp: pet.current_hp,
+        max_hp: pet.max_hp,
+        energy: pet.energy,
+        energy_cap: pet.energy_cap,
+        is_active,
+        fainted: pet.current_hp <= 0,
+        status_effects: pet
+            .status_effects
+            .iter()
+            .map(|se| format!("{:?}×{}", se.r#type, se.stacks))
+            .collect(),
+        cooldowns,
+    }
+}
+
+/// 决策点局面摘要（ADR-511 复盘卡数据源；纯读导出，零行为改动）。
+pub fn summarize_state(state: &BattleState) -> StateSummaryOut {
+    let summarize_side = |side: &battle_core::models::battle_state::BattleSide| -> SideSummaryOut {
+        let active = side
+            .pets
+            .get(side.current_idx)
+            .map(|p| summarize_pet(p, true));
+        let bench = side
+            .pets
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| *i != side.current_idx)
+            .map(|(_, p)| summarize_pet(p, false))
+            .collect();
+        SideSummaryOut {
+            active,
+            bench,
+            alive: side.pets.iter().filter(|p| p.current_hp > 0).count(),
+        }
+    };
+    StateSummaryOut {
+        turn: state.turn,
+        weather: format!("{:?}", state.weather),
+        weather_turns: state.weather_turns,
+        sides: [summarize_side(&state.sides[0]), summarize_side(&state.sides[1])],
+    }
 }
 
 #[cfg(test)]
@@ -2783,6 +2897,88 @@ mod tests {
         assert!(s.contains("advisor_frozen/v1"));
     }
 
+    /// ADR-511 S0-1 前置：`arm_root_stats` 开 = mcts 臂行带根层逐动作统计（visits
+    /// 覆盖全部根层动作）；关 = 报告无 `root_actions` 键（旧报告字节兼容）。
+    #[test]
+    fn arm_root_stats_flag_exports_and_default_off() {
+        let (_dir, db_path, db) = write_test_db();
+        let pool = test_pool();
+        let bytes = serde_json::to_vec(&pool).unwrap();
+        let bundle = build_frozen_bundle(&pool, &bytes, &db, &db_path, 2, 4, 13, None, None).unwrap();
+        let frozen_json = serde_json::to_string_pretty(&bundle).unwrap();
+        let arms = ArmSpec::parse_list("mcts_5").unwrap();
+        let on = evaluate_frozen(
+            &bundle, 20, 5, &arms, 2, &frozen_json, None, None, OpponentSamplerKind::Random, 1, 0, 0, None, true,
+        )
+        .unwrap();
+        let off = evaluate_frozen(
+            &bundle, 20, 5, &arms, 2, &frozen_json, None, None, OpponentSamplerKind::Random, 1, 0, 0, None, false,
+        )
+        .unwrap();
+        assert!(on.manifest.arm_root_stats);
+        assert!(!off.manifest.arm_root_stats);
+        let row = &on.rows[0];
+        let arm = &row.arms["mcts_5"];
+        let stats = arm.root_actions.as_ref().expect("开 = root_actions 必须存在");
+        assert!(!stats.is_empty(), "mcts 臂必须有根层统计");
+        for st in stats {
+            assert!(st.visits >= 1, "根层铺满后每动作 ≥1 次真实访问");
+            assert!(
+                row.legal_count == 0
+                    || bundle.decisions.iter().any(|d| d
+                        .legal_actions
+                        .iter()
+                        .any(|a| a.action_id == st.action_id)),
+                "统计动作 {} 必须在冻结合法集内（L1-019）",
+                st.action_id
+            );
+        }
+        let total_visits: u32 = stats.iter().map(|s| s.visits).sum();
+        assert!(total_visits >= stats.len() as u32, "visits 总和 ≥ 根层数");
+        // 关 = 序列化产物里不出现 root_actions 键（与旧报告字节兼容）
+        let off_json = serde_json::to_string(&off).unwrap();
+        assert!(!off_json.contains("root_actions"), "关 = 报告无 root_actions 键");
+        assert!(off.rows[0].arms["mcts_5"].root_actions.is_none());
+        let on_json = serde_json::to_string(&on).unwrap();
+        assert!(on_json.contains("root_actions"), "开 = 报告含 root_actions");
+    }
+
+    /// ADR-511 复盘卡数据源：summarize_state 对重放出的决策态产出双侧摘要
+    /// （在场宠 HP/能量/状态/冷却，后备在场标记，天气回合）。
+    #[test]
+    fn summarize_state_reports_both_sides_and_active_pet() {
+        let (_dir, db_path, db) = write_test_db();
+        let pool = test_pool();
+        let bytes = serde_json::to_vec(&pool).unwrap();
+        let bundle = build_frozen_bundle(&pool, &bytes, &db, &db_path, 2, 4, 7, None, None).unwrap();
+        let mut seen = 0usize;
+        let game = &bundle.source_games[0];
+        replay_frozen_game(game, &bundle.global_pool, |visit| {
+            let s = summarize_state(visit.state);
+            assert_eq!(s.turn, visit.turn);
+            for side in &s.sides {
+                let active = side.active.as_ref().expect("每侧必有在场宠");
+                assert!(active.is_active);
+                assert!(active.max_hp > 0);
+                assert!(active.current_hp >= 0 && active.current_hp <= active.max_hp);
+                assert!(side.alive >= 1);
+                assert_eq!(
+                    side.alive,
+                    side.bench
+                        .iter()
+                        .filter(|p| !p.fainted)
+                        .chain(side.active.iter().filter(|p| !p.fainted))
+                        .count(),
+                    "alive = 全队存活数"
+                );
+            }
+            seen += 1;
+            Ok(())
+        })
+        .unwrap();
+        assert!(seen > 0, "测试夹具应至少访问一个决策点");
+    }
+
     #[test]
     fn evaluate_report_reproducible_and_oracle_self_consistent() {
         let (_dir, db_path, db) = write_test_db();
@@ -2792,11 +2988,11 @@ mod tests {
         let frozen_json = serde_json::to_string_pretty(&bundle).unwrap();
         let arms = ArmSpec::parse_list("rule,mcts_5").unwrap();
         let r1 = evaluate_frozen(
-            &bundle, 20, 5, &arms, 2, &frozen_json, None, None, OpponentSamplerKind::Random, 1, 0, 0, None,
+            &bundle, 20, 5, &arms, 2, &frozen_json, None, None, OpponentSamplerKind::Random, 1, 0, 0, None, false,
         )
         .unwrap();
         let r2 = evaluate_frozen(
-            &bundle, 20, 5, &arms, 2, &frozen_json, None, None, OpponentSamplerKind::Random, 1, 0, 0, None,
+            &bundle, 20, 5, &arms, 2, &frozen_json, None, None, OpponentSamplerKind::Random, 1, 0, 0, None, false,
         )
         .unwrap();
         assert_eq!(
@@ -2886,11 +3082,11 @@ mod tests {
         };
         let arms = ArmSpec::parse_list("rule,mcts_5,belief_5_k1,belief_5_k3").unwrap();
         let r1 = evaluate_frozen(
-            &bundle, 20, 5, &arms, 2, &frozen_json, Some(&ctx), None, OpponentSamplerKind::Random, 1, 0, 0, None,
+            &bundle, 20, 5, &arms, 2, &frozen_json, Some(&ctx), None, OpponentSamplerKind::Random, 1, 0, 0, None, false,
         )
         .unwrap();
         let r2 = evaluate_frozen(
-            &bundle, 20, 5, &arms, 2, &frozen_json, Some(&ctx), None, OpponentSamplerKind::Random, 1, 0, 0, None,
+            &bundle, 20, 5, &arms, 2, &frozen_json, Some(&ctx), None, OpponentSamplerKind::Random, 1, 0, 0, None, false,
         )
         .unwrap();
         assert_eq!(
@@ -2997,11 +3193,11 @@ mod tests {
         };
         let arms = ArmSpec::parse_list("mcts_5,policy_5").unwrap();
         let r1 = evaluate_frozen(
-            &bundle, 20, 5, &arms, 2, &frozen_json, None, Some(&ctx), OpponentSamplerKind::Random, 1, 0, 0, None,
+            &bundle, 20, 5, &arms, 2, &frozen_json, None, Some(&ctx), OpponentSamplerKind::Random, 1, 0, 0, None, false,
         )
         .unwrap();
         let r2 = evaluate_frozen(
-            &bundle, 20, 5, &arms, 2, &frozen_json, None, Some(&ctx), OpponentSamplerKind::Random, 1, 0, 0, None,
+            &bundle, 20, 5, &arms, 2, &frozen_json, None, Some(&ctx), OpponentSamplerKind::Random, 1, 0, 0, None, false,
         )
         .unwrap();
         assert_eq!(
@@ -3027,11 +3223,11 @@ mod tests {
         let frozen_json = serde_json::to_string_pretty(&bundle).unwrap();
         let arms = ArmSpec::parse_list("rule").unwrap();
         let r1 = evaluate_frozen(
-            &bundle, 20, 5, &arms, 2, &frozen_json, None, None, OpponentSamplerKind::Random, 2, 3, 0, None,
+            &bundle, 20, 5, &arms, 2, &frozen_json, None, None, OpponentSamplerKind::Random, 2, 3, 0, None, false,
         )
         .unwrap();
         let r2 = evaluate_frozen(
-            &bundle, 20, 5, &arms, 2, &frozen_json, None, None, OpponentSamplerKind::Random, 2, 3, 0, None,
+            &bundle, 20, 5, &arms, 2, &frozen_json, None, None, OpponentSamplerKind::Random, 2, 3, 0, None, false,
         )
         .unwrap();
         assert_eq!(
@@ -3057,11 +3253,11 @@ mod tests {
         let frozen_json = serde_json::to_string_pretty(&bundle).unwrap();
         let arms = ArmSpec::parse_list("rule").unwrap();
         let r1 = evaluate_frozen(
-            &bundle, 30, 5, &arms, 2, &frozen_json, None, None, OpponentSamplerKind::Random, 1, 0, 6, None,
+            &bundle, 30, 5, &arms, 2, &frozen_json, None, None, OpponentSamplerKind::Random, 1, 0, 6, None, false,
         )
         .unwrap();
         let r2 = evaluate_frozen(
-            &bundle, 30, 5, &arms, 2, &frozen_json, None, None, OpponentSamplerKind::Random, 1, 0, 6, None,
+            &bundle, 30, 5, &arms, 2, &frozen_json, None, None, OpponentSamplerKind::Random, 1, 0, 6, None, false,
         )
         .unwrap();
         assert_eq!(
@@ -3111,12 +3307,12 @@ mod tests {
         let arms = ArmSpec::parse_list("rule").unwrap();
         let r1 = evaluate_frozen(
             &bundle, 20, 5, &arms, 2, &frozen_json, None, None,
-            OpponentSamplerKind::Random, 1, 0, 0, Some(&ctx),
+            OpponentSamplerKind::Random, 1, 0, 0, Some(&ctx), false,
         )
         .unwrap();
         let r2 = evaluate_frozen(
             &bundle, 20, 5, &arms, 2, &frozen_json, None, None,
-            OpponentSamplerKind::Random, 1, 0, 0, Some(&ctx),
+            OpponentSamplerKind::Random, 1, 0, 0, Some(&ctx), false,
         )
         .unwrap();
         assert_eq!(
