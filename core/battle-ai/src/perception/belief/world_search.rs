@@ -1235,4 +1235,51 @@ mod tests {
         // 公开施放已被跟踪（第二决策点的 snapshot 已包含它；last_outcome 的 snapshot_hash 应变化）
         assert_ne!(out.snapshot_hash, "");
     }
+
+    /// RM-AI-021 E2-A 机制闸：observed 信念搜索对未揭示隐藏真值不变；
+    /// 反向 sanity：改动公开可见字段（敌方在场 HP）必须改变快照/搜索输入。
+    #[test]
+    fn belief_search_ignores_unrevealed_hidden_truth_and_reflects_visible_state() {
+        let state_a = mk_state();
+        let mut state_b = mk_state();
+        // 未揭示隐藏真值：敌方后备槽技能/特性/面板完全不同（协议名单只揭示物种名）。
+        state_b.sides[1].pets[1].spec.skills = vec![skill("光刃", 80)];
+        state_b.sides[1].pets[1].spec.trait_name = Some("助燃".to_string());
+        state_b.sides[1].pets[1].spec.stats = PetStatsSpec {
+            hp: 999,
+            attack: 999,
+            magic_attack: 999,
+            defense: 999,
+            magic_defense: 999,
+            speed: 999,
+        };
+        let dom = domain();
+        let cfg = BeliefSearchConfig {
+            world: BeliefWorldConfig { k: 1, ..Default::default() },
+            iterations: 16,
+            rollout_turns: 4,
+            ..Default::default()
+        };
+        let run = |state: &BattleState| {
+            let mut agent =
+                BeliefWorldsAgent::new(0, dom.clone(), None, anchors(), cfg.clone());
+            agent.set_seed(9);
+            let a = agent.search(state, 0);
+            let o = agent.last_outcome().cloned().unwrap();
+            (a, o)
+        };
+        let (a1, o1) = run(&state_a);
+        let (a2, o2) = run(&state_b);
+        assert_eq!(o1.snapshot_hash, o2.snapshot_hash, "未揭示隐藏真值不得改变快照");
+        assert_eq!(o1.chosen_action_id, o2.chosen_action_id, "未揭示隐藏真值不得改变搜索决策");
+        assert_eq!(o1.actions, o2.actions, "未揭示隐藏真值不得改变根层动作 Q");
+
+        let mut state_c = mk_state();
+        state_c.sides[1].pets[0].current_hp -= 50;
+        let (_a3, o3) = run(&state_c);
+        assert_ne!(
+            o1.snapshot_hash, o3.snapshot_hash,
+            "公开可见字段（在场 HP）变化必须反映到快照（反向 sanity）"
+        );
+    }
 }

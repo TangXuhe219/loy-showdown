@@ -352,8 +352,14 @@ pub struct NashMixAgent {
     /// 原型层置 `false`：实测短路会让速杀局（5.75 回合）几乎每次都抢先返回，
     /// 有界偏移无从上场（该批的**显式偏离项**，同 ADR-122 P3-1 对军师搜索的处理）。
     frontier_heuristics: bool,
-    /// P-c 真读源原料：**已观测到的对手动作**计数（键 = [`action_key`]；有界，超上限停计）。
+    /// P-c 真读源原料（旧口径）：**已观测到的对手动作**计数（键 = [`action_key`] 动作面索引；
+    /// 有界 64 键，超上限停计）。保留给只调用 `observe_opponent_action` 的旧路径/单测。
     observed_opponent: Vec<((u8, usize), u32)>,
+    /// RM-AI-020 强 exploiter 读源：按**动作身份**计数的对手观测
+    /// （`EnemyModel::action_identity`：`skill:{技能名}` / `switch` / `other`；有界 128 键）。
+    /// 修复旧 `action_key` 只用技能面索引导致跨物种/形态同号位技能混键的问题；有状态观测时
+    /// `ObservedFrequencies` 优先消费本表，空表时回退旧表（旧行为/单测逐值不变）。
+    observed_identity: Vec<(String, u32)>,
 }
 
 /// 动作规范化键（观测与矩阵列**共用**——键不一致则读源定位落空）。
@@ -396,6 +402,7 @@ impl NashMixAgent {
             offset: None,
             frontier_heuristics: true,
             observed_opponent: Vec::new(),
+            observed_identity: Vec::new(),
         }
     }
 
@@ -409,6 +416,30 @@ impl NashMixAgent {
         if self.observed_opponent.len() < 64 {
             self.observed_opponent.push((key, 1));
         }
+    }
+
+    /// RM-AI-020 强 exploiter：带状态观测对手本回合动作，按动作身份
+    /// （`EnemyModel::action_identity`：`skill:{技能名}`/`switch`/`other`）计数，
+    /// 跨物种/形态不再因技能面索引相同而混键；去重上限 128 键，超限停计。
+    pub fn observe_opponent_action_with_state(
+        &mut self,
+        state: &BattleState,
+        opp_side: usize,
+        action: &BattleAction,
+    ) {
+        let key = crate::enemy_model::EnemyModel::action_identity(state, opp_side, action);
+        if let Some(entry) = self.observed_identity.iter_mut().find(|(k, _)| *k == key) {
+            entry.1 = entry.1.saturating_add(1);
+            return;
+        }
+        if self.observed_identity.len() < 128 {
+            self.observed_identity.push((key, 1));
+        }
+    }
+
+    /// 观测身份计数快照（诊断/单测用；不暴露可变引用）。
+    pub fn observed_identity_counts(&self) -> &[(String, u32)] {
+        &self.observed_identity
     }
 
     /// 挂/清偏移策略（对手原型层；`None` 恢复纳什语义）。
@@ -501,19 +532,37 @@ impl NashMixAgent {
                 }
                 crate::offset_policy::ReadingSource::ObservedFrequencies { prior_mix } => {
                     let n = matrix.values.first().map(|r| r.len()).unwrap_or(0);
-                    // 命中列 = 键在观测表里的列（键口径共用 `action_key`——不一致则定位落空）
-                    let matched: Vec<(usize, u32)> = matrix
-                        .opp_actions
-                        .iter()
-                        .enumerate()
-                        .filter_map(|(col, a)| {
-                            let key = action_key(a);
-                            self.observed_opponent
-                                .iter()
-                                .find(|(k, _)| *k == key)
-                                .map(|(_, cnt)| (col, *cnt))
-                        })
-                        .collect();
+                    // RM-AI-020：精确身份观测表非空时按 `action_identity` 命中（跨物种/形态
+                    // 技能名键）；否则回退旧 `action_key` 动作面索引口径（旧单测/旧调用逐值不变）。
+                    let matched: Vec<(usize, u32)> = if !self.observed_identity.is_empty() {
+                        matrix
+                            .opp_actions
+                            .iter()
+                            .enumerate()
+                            .filter_map(|(col, a)| {
+                                let key = crate::enemy_model::EnemyModel::action_identity(
+                                    state, opp_side, a,
+                                );
+                                self.observed_identity
+                                    .iter()
+                                    .find(|(k, _)| *k == key)
+                                    .map(|(_, cnt)| (col, *cnt))
+                            })
+                            .collect()
+                    } else {
+                        matrix
+                            .opp_actions
+                            .iter()
+                            .enumerate()
+                            .filter_map(|(col, a)| {
+                                let key = action_key(a);
+                                self.observed_opponent
+                                    .iter()
+                                    .find(|(k, _)| *k == key)
+                                    .map(|(_, cnt)| (col, *cnt))
+                            })
+                            .collect()
+                    };
                     crate::offset_policy::observed_column_dist(n, &matched, prior_mix)
                 }
             };
@@ -745,5 +794,46 @@ mod tests {
                 assert!((0.0..=1.0).contains(&v));
             }
         }
+    }
+
+    #[test]
+    fn observed_identity_key_distinguishes_skill_names_across_pets() {
+        let state = state_2x2();
+        let mut agent = NashMixAgent::new(
+            CellValuation::Rollout { rollouts_per_cell: 1 },
+            4,
+            None,
+            Some(1),
+        );
+        let skill0 = BattleAction::UseSkill {
+            skill_index: 0,
+            use_resonance: false,
+            skill_choice: None,
+        };
+        // 敌方当前宠技能面[0] = 敌强技
+        agent.observe_opponent_action_with_state(&state, 1, &skill0);
+        // 同一技能面索引、另一只宠（技能名不同）不应混到同一个身份键
+        let mut other = state.clone();
+        other.sides[1].pets[0].spec.skills[0] = skill("敌弱技", 15);
+        agent.observe_opponent_action_with_state(&other, 1, &skill0);
+        agent.observe_opponent_action_with_state(&other, 1, &skill0);
+        let counts = agent.observed_identity_counts();
+        assert_eq!(
+            counts.iter().find(|(k, _)| k == "skill:敌强技").map(|(_, c)| *c),
+            Some(1)
+        );
+        assert_eq!(
+            counts.iter().find(|(k, _)| k == "skill:敌弱技").map(|(_, c)| *c),
+            Some(2)
+        );
+        // 旧接口仍可用（动作面索引键，向后兼容路径）
+        let mut legacy = NashMixAgent::new(
+            CellValuation::Rollout { rollouts_per_cell: 1 },
+            4,
+            None,
+            Some(1),
+        );
+        legacy.observe_opponent_action(&skill0);
+        assert!(legacy.observed_identity_counts().is_empty());
     }
 }
