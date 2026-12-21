@@ -1045,6 +1045,64 @@ pub fn run_game_guarded_opts_paused_faints(
     )
 }
 
+/// [run_game_guarded_opts] 的轨迹形态（ADR-510 Q2 前置）：与缺省路径同一内核
+/// `run_game_inner`（`trace = Some` 只记录、不参与任何决策），外加同款 panic guard。
+/// 返回 (outcome, sink)：sink 由调用方提取逐回合动作后丢弃；panic 局 outcome 照常
+/// 为 `engine_error`，sink 停留在 panic 前的最后状态（轨迹如实截断）。
+#[allow(clippy::too_many_arguments)]
+pub fn run_game_guarded_opts_sink(
+    game_index: usize,
+    team0: &SourcedSide,
+    team1: &SourcedSide,
+    global_skill_pool: &HashMap<String, BattleSkillSpec>,
+    rng: &mut SimpleRng,
+    rec: &mut TurnRecorder,
+    agent0: &mut SelfPlayAgent,
+    agent1: &mut SelfPlayAgent,
+    teacher: Option<&mut SelfPlayAgent>,
+    opts: &ScriptedOpts<'_>,
+) -> (GameOutcome, crate::replay_gate::TraceSink) {
+    let mut sink = crate::replay_gate::TraceSink::default();
+    rec.set_game_source(format!("{}_{}", team0.source, team1.source));
+    let outcome = match catch_unwind(AssertUnwindSafe(|| {
+        run_game_inner(
+            game_index,
+            team0,
+            team1,
+            global_skill_pool,
+            rng,
+            rec,
+            agent0,
+            agent1,
+            teacher,
+            opts,
+            Some(&mut sink),
+            false,
+        )
+    })) {
+        Ok(o) => o,
+        Err(payload) => {
+            rec.discard_pending();
+            let msg = payload
+                .downcast_ref::<&str>()
+                .map(|s| (*s).to_string())
+                .or_else(|| payload.downcast_ref::<String>().cloned())
+                .unwrap_or_else(|| "unknown panic".to_string());
+            let detail = msg.lines().take(5).collect::<Vec<_>>().join("\n");
+            GameOutcome {
+                winner_idx: 0,
+                end_reason: "engine_error".to_string(),
+                total_turns: 0,
+                rows: Vec::new(),
+                error_message: Some(detail),
+                log: Vec::new(),
+                events: Vec::new(),
+            }
+        }
+    };
+    (outcome, sink)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn run_game_guarded_opts_mode(
     game_index: usize,
