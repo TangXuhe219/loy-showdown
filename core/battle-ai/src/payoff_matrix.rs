@@ -288,7 +288,7 @@ fn mc_rollout_mean(
 /// 镜像 [MctsAgent::run_turn] 时序（先 execute_pre_action，返回 true 表示
 /// 传动 / 复活扫描消耗本回合，动作不执行——同 run_turn 语义），唯一差别是
 /// 对手动作不采样、由调用方指定（矩阵列）。
-fn apply_action_pair(
+pub(crate) fn apply_action_pair(
     state: &BattleState,
     my_side: usize,
     my_action: &BattleAction,
@@ -360,6 +360,66 @@ pub struct NashMixAgent {
     /// 修复旧 `action_key` 只用技能面索引导致跨物种/形态同号位技能混键的问题；有状态观测时
     /// `ObservedFrequencies` 优先消费本表，空表时回退旧表（旧行为/单测逐值不变）。
     observed_identity: Vec<(String, u32)>,
+    /// RM-AI-020 Batch 0 状态条件读源：`(state_bucket, action_identity) → 次数`（有界 512 键）。
+    /// `ReadingSource::ObservedStateFrequencies` 优先消费当前 bucket（样本不足回退全局身份表）。
+    observed_state_identity: Vec<((String, String), u32)>,
+}
+
+/// 公开状态 bucket（仅公开信息：对手在场物种/形态、双方能量/HP 分箱、回合分箱）。
+fn observed_state_bucket(state: &BattleState, side_idx: usize, opp_side: usize) -> String {
+    let ebin = |e: i32| -> usize {
+        if e <= 1 {
+            0
+        } else if e <= 3 {
+            1
+        } else if e <= 5 {
+            2
+        } else if e <= 7 {
+            3
+        } else {
+            4
+        }
+    };
+    let hbin = |h: i32| -> usize {
+        if h <= 100 {
+            0
+        } else if h <= 250 {
+            1
+        } else if h <= 400 {
+            2
+        } else {
+            3
+        }
+    };
+    let opp_pet = state
+        .sides
+        .get(opp_side)
+        .and_then(|s| s.pets.get(s.current_idx));
+    let my_pet = state
+        .sides
+        .get(side_idx)
+        .and_then(|s| s.pets.get(s.current_idx));
+    let opp_species = opp_pet
+        .map(|p| {
+            format!(
+                "{}:{}",
+                p.spec.name,
+                p.spec.form_uid.clone().unwrap_or_default()
+            )
+        })
+        .unwrap_or_default();
+    let opp_e = opp_pet.map(|p| ebin(p.energy)).unwrap_or(0);
+    let opp_h = opp_pet.map(|p| hbin(p.current_hp)).unwrap_or(0);
+    let my_e = my_pet.map(|p| ebin(p.energy)).unwrap_or(0);
+    let my_h = my_pet.map(|p| hbin(p.current_hp)).unwrap_or(0);
+    let turn_bin = if state.turn <= 5 {
+        0
+    } else if state.turn <= 15 {
+        1
+    } else {
+        2
+    };
+    format!("{opp_species}|{}|{}|{}|{}|{}", opp_e, opp_h, my_e, my_h, turn_bin)
 }
 
 /// 动作规范化键（观测与矩阵列**共用**——键不一致则读源定位落空）。
@@ -403,6 +463,7 @@ impl NashMixAgent {
             frontier_heuristics: true,
             observed_opponent: Vec::new(),
             observed_identity: Vec::new(),
+            observed_state_identity: Vec::new(),
         }
     }
 
@@ -430,16 +491,27 @@ impl NashMixAgent {
         let key = crate::enemy_model::EnemyModel::action_identity(state, opp_side, action);
         if let Some(entry) = self.observed_identity.iter_mut().find(|(k, _)| *k == key) {
             entry.1 = entry.1.saturating_add(1);
-            return;
+        } else if self.observed_identity.len() < 128 {
+            self.observed_identity.push((key.clone(), 1));
         }
-        if self.observed_identity.len() < 128 {
-            self.observed_identity.push((key, 1));
+        let my_side = 1usize.saturating_sub(opp_side.min(1));
+        let bucket = observed_state_bucket(state, my_side, opp_side);
+        let skey = (bucket, key);
+        if let Some(entry) = self.observed_state_identity.iter_mut().find(|(k, _)| *k == skey) {
+            entry.1 = entry.1.saturating_add(1);
+        } else if self.observed_state_identity.len() < 512 {
+            self.observed_state_identity.push((skey, 1));
         }
     }
 
     /// 观测身份计数快照（诊断/单测用；不暴露可变引用）。
     pub fn observed_identity_counts(&self) -> &[(String, u32)] {
         &self.observed_identity
+    }
+
+    /// 状态条件观测计数快照（诊断/单测用）。
+    pub fn observed_state_identity_counts(&self) -> &[((String, String), u32)] {
+        &self.observed_state_identity
     }
 
     /// 挂/清偏移策略（对手原型层；`None` 恢复纳什语义）。
@@ -535,6 +607,61 @@ impl NashMixAgent {
                     // RM-AI-020：精确身份观测表非空时按 `action_identity` 命中（跨物种/形态
                     // 技能名键）；否则回退旧 `action_key` 动作面索引口径（旧单测/旧调用逐值不变）。
                     let matched: Vec<(usize, u32)> = if !self.observed_identity.is_empty() {
+                        matrix
+                            .opp_actions
+                            .iter()
+                            .enumerate()
+                            .filter_map(|(col, a)| {
+                                let key = crate::enemy_model::EnemyModel::action_identity(
+                                    state, opp_side, a,
+                                );
+                                self.observed_identity
+                                    .iter()
+                                    .find(|(k, _)| *k == key)
+                                    .map(|(_, cnt)| (col, *cnt))
+                            })
+                            .collect()
+                    } else {
+                        matrix
+                            .opp_actions
+                            .iter()
+                            .enumerate()
+                            .filter_map(|(col, a)| {
+                                let key = action_key(a);
+                                self.observed_opponent
+                                    .iter()
+                                    .find(|(k, _)| *k == key)
+                                    .map(|(_, cnt)| (col, *cnt))
+                            })
+                            .collect()
+                    };
+                    crate::offset_policy::observed_column_dist(n, &matched, prior_mix)
+                }
+                crate::offset_policy::ReadingSource::ObservedStateFrequencies {
+                    prior_mix,
+                    min_samples,
+                } => {
+                    let n = matrix.values.first().map(|r| r.len()).unwrap_or(0);
+                    let bucket = observed_state_bucket(state, side_idx, opp_side);
+                    let matched_state: Vec<(usize, u32)> = matrix
+                        .opp_actions
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(col, a)| {
+                            let key = crate::enemy_model::EnemyModel::action_identity(
+                                state, opp_side, a,
+                            );
+                            self.observed_state_identity
+                                .iter()
+                                .find(|((b, k), _)| *b == bucket && *k == key)
+                                .map(|(_, cnt)| (col, *cnt))
+                        })
+                        .collect();
+                    let state_total: u32 = matched_state.iter().map(|(_, c)| *c).sum();
+                    let matched: Vec<(usize, u32)> = if state_total >= min_samples.max(1) {
+                        matched_state
+                    } else if !self.observed_identity.is_empty() {
+                        // 当前 bucket 样本不足 → 回退全局身份频率（L1-019 显式降级）
                         matrix
                             .opp_actions
                             .iter()
@@ -835,5 +962,41 @@ mod tests {
         );
         legacy.observe_opponent_action(&skill0);
         assert!(legacy.observed_identity_counts().is_empty());
+    }
+
+    #[test]
+    fn observed_state_frequencies_bucket_and_fallback() {
+        let state = state_2x2();
+        let skill0 = BattleAction::UseSkill {
+            skill_index: 0,
+            use_resonance: false,
+            skill_choice: None,
+        };
+        let mut agent = NashMixAgent::new(
+            CellValuation::Rollout { rollouts_per_cell: 1 },
+            4,
+            None,
+            Some(1),
+        );
+        agent.set_offset(Some(
+            crate::offset_policy::OffsetPolicy::aggressive(1.0).with_reading(
+                crate::offset_policy::ReadingSource::ObservedStateFrequencies {
+                    prior_mix: 0.0,
+                    min_samples: 2,
+                },
+            ),
+        ));
+        agent.observe_opponent_action_with_state(&state, 1, &skill0);
+        let mut low_e = state.clone();
+        low_e.sides[1].pets[0].energy = 0;
+        agent.observe_opponent_action_with_state(&low_e, 1, &skill0);
+        let sc = agent.observed_state_identity_counts();
+        assert_eq!(sc.len(), 2, "不同公开状态 bucket 应分开计数: {sc:?}");
+        assert_eq!(sc.iter().map(|(_, c)| *c).sum::<u32>(), 2);
+        // 同 bucket 再观测一次达到 min_samples；search 应正常产出合法动作（非 panic）。
+        agent.observe_opponent_action_with_state(&state, 1, &skill0);
+        let action = agent.search(&state, 0).expect("应产出动作");
+        let legal = machine().generate_legal_actions(&state, 0);
+        assert!(legal.contains(&action));
     }
 }

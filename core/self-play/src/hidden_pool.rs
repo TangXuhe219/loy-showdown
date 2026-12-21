@@ -911,7 +911,12 @@ fn run_hidden_matchup(
     // RM-AI-020 抗剥削探针：`proto_observed` / `proto_uniform` 的 NashMixAgent 在重复
     // 对局间复用同一实例，使 `observed_opponent` 观测计数跨局累积（在线适应）；其余臂
     // 维持每局新建（既有行为零变化）。跨局状态按对位隔离（matchup 并行不共享）。
-    let adaptive_kind = |kind: &str| matches!(kind, "proto_observed" | "proto_uniform");
+    let adaptive_kind = |kind: &str| {
+        matches!(
+            kind,
+            "proto_observed" | "proto_uniform" | "proto_state_observed"
+        )
+    };
     let keep_self = adaptive_kind(&self_def.kind);
     let keep_opp = adaptive_kind(&opp_def.kind)
         && !(opp_def.kind == "mirror" && opp_def.of.as_deref() == Some("self"));

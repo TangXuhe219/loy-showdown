@@ -35,6 +35,10 @@ pub enum ReadingSource {
     /// **局内观测频率读**（真读源半边之一）：按**已观测到的对手动作**在该列的频率加权，
     /// 与均匀先验按 `prior_mix` 混合（样本少 ⇒ 回退均匀——不猜，L1-019）。
     ObservedFrequencies { prior_mix: f64 },
+    /// **状态条件观测频率读**（RM-AI-020 Batch 0 强 exploiter）：按当前公开状态 bucket
+    ///（对手在场物种/能量 HP 分箱/回合分箱）取对应观测频率；bucket 命中样本
+    /// `< min_samples` 时回退全局身份频率（仍无则均匀——L1-019 显式降级）。
+    ObservedStateFrequencies { prior_mix: f64, min_samples: u32 },
 }
 
 /// 观测列 → 分布（`ObservedFrequencies` 用；纯函数）：
