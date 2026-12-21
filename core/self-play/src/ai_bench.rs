@@ -318,6 +318,7 @@ impl PoolConfig {
                     | "nash_noheuristic"
                     | "proto_observed"
                     | "proto_uniform"
+                    | "proto_state_observed"
             );
             if !known && !(self.version >= 2 && v2_known) {
                 bail!("agent {} 的 kind 未知: {}", d.id, d.kind);
@@ -783,10 +784,12 @@ pub(crate) fn build_agent(
             ))))
         }
         "uniform" => Ok(SelfPlayAgent::Uniform(Box::new(UniformPolicyAgent::new()))),
-        "nash_rollout" | "nash_noheuristic" | "proto_observed" | "proto_uniform" => {
+        "nash_rollout" | "nash_noheuristic" | "proto_observed" | "proto_uniform"
+        | "proto_state_observed" => {
             // RM-AI-020 抗剥削探针：复用既有 NashMixAgent/offset_policy 单点实现
             // （L1-016）；`nash_rollout` = 均衡混合安全底，`proto_observed` = 观测频率读
-            // 有界偏移（prior_mix=0.2），`proto_uniform` = 同决策规则但不读（prior_mix=1.0）。
+            // 有界偏移（prior_mix=0.2），`proto_uniform` = 同决策规则但不读（prior_mix=1.0），
+            // `proto_state_observed` = 状态条件观测频率读（Batch 0，min_samples=4）。
             let rollouts = def.nash_rollouts_per_cell.unwrap_or(8).max(1);
             let valuation = battle_ai::payoff_matrix::CellValuation::Rollout {
                 rollouts_per_cell: rollouts,
@@ -797,15 +800,20 @@ pub(crate) fn build_agent(
                 "nash_noheuristic" => {
                     agent = agent.without_frontier_heuristics();
                 }
-                "proto_observed" | "proto_uniform" => {
-                    let prior_mix = if def.kind == "proto_uniform" { 1.0 } else { 0.2 };
+                "proto_observed" | "proto_uniform" | "proto_state_observed" => {
+                    let reading = if def.kind == "proto_state_observed" {
+                        battle_ai::offset_policy::ReadingSource::ObservedStateFrequencies {
+                            prior_mix: 0.2,
+                            min_samples: 4,
+                        }
+                    } else {
+                        let prior_mix = if def.kind == "proto_uniform" { 1.0 } else { 0.2 };
+                        battle_ai::offset_policy::ReadingSource::ObservedFrequencies { prior_mix }
+                    };
                     agent = agent
                         .with_offset(
-                            battle_ai::offset_policy::OffsetPolicy::aggressive(1.0).with_reading(
-                                battle_ai::offset_policy::ReadingSource::ObservedFrequencies {
-                                    prior_mix,
-                                },
-                            ),
+                            battle_ai::offset_policy::OffsetPolicy::aggressive(1.0)
+                                .with_reading(reading),
                         )
                         .without_frontier_heuristics();
                 }
