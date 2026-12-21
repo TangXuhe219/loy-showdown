@@ -233,6 +233,26 @@ impl SelfPlayAgent {
         }
     }
 
+    /// RM-AI-020 强 exploiter 读源：带当前状态观测对手动作（Nash 变体按
+    /// `EnemyModel::action_identity` 技能名身份键计数，修跨物种/形态混键；
+    /// 其余机体转发旧的无状态观测，行为不变）。
+    pub fn observe_opponent_action_with_state(
+        &mut self,
+        state: &BattleState,
+        opp_side: usize,
+        action: &BattleAction,
+    ) {
+        match self {
+            SelfPlayAgent::Nash(a) => {
+                a.observe_opponent_action_with_state(state, opp_side, action)
+            }
+            SelfPlayAgent::Belief(a) => a.observe_opponent_action(action),
+            SelfPlayAgent::Style(a) => a.observe_opponent_action(action),
+            SelfPlayAgent::Student(a) => a.observe_opponent_action(action),
+            _ => {}
+        }
+    }
+
     /// ADR-487 Batch B：公开施放观测（对手在 `slot` 的 `face_index` 号位施放了 `skill_name`）。
     /// 信念军师与 observed/belief 模式风格机体消费；其余变体为空操作。
     pub fn observe_opponent_cast(&mut self, slot: usize, face_index: usize, skill_name: &str) {
@@ -834,8 +854,8 @@ fn run_game_inner(
         let acting_slot1 = state.sides[1].current_idx;
         // P-c 真读源原料：双方互相观测对方本回合动作（执行前观测，语义 =「他选择了什么」；
         // 仅 `proto_observed` / 信念军师一类机体消费——其余机体该调用为空操作）。
-        agent0.observe_opponent_action(&chosen1);
-        agent1.observe_opponent_action(&chosen0);
+        agent0.observe_opponent_action_with_state(&state, 1, &chosen1);
+        agent1.observe_opponent_action_with_state(&state, 0, &chosen0);
         // ADR-487 Batch B：公开施放观测（技能名由运行时技能面解析；号位下标保留）。
         // 仅信念军师（Belief）消费，其余机体为空操作。
         for (actor_side, action, slot) in
