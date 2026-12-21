@@ -104,6 +104,11 @@ struct Args {
     #[arg(long)]
     policy_mask_policy: Option<String>,
 
+    /// ADR-511 S0-2：policy 臂己方 rollout 策略（heuristic 默认=旧行为；
+    /// student = 同一学生 policy 网 observed 特征 + 合法动作 argmax）。
+    #[arg(long, default_value = "heuristic")]
+    policy_rollout_policy: String,
+
     /// 搜索 rollout 对手采样假设（random | aggressive | conservative；默认 random；
     /// 作用于 oracle / mcts / policy 臂）。
     #[arg(long, default_value = "random")]
@@ -181,6 +186,7 @@ fn main() -> Result<()> {
         policy_prune_max_actions: args.policy_prune_max_actions,
         policy_prune_gather_threshold: args.policy_prune_gather_threshold,
         policy_mask_policy: args.policy_mask_policy.clone(),
+        policy_rollout_policy: args.policy_rollout_policy.clone(),
         opponent_sampler: args.opponent_sampler.clone(),
         oracle_replicates: args.oracle_replicates,
         oracle_seed_salt: args.oracle_seed_salt,

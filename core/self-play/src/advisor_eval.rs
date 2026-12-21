@@ -46,7 +46,7 @@ use battle_ai::perception::belief::world_search::{
     run_belief_worlds_search, BeliefObservationTracker, BeliefSearchConfig,
     BeliefVisibilityPolicy,
 };
-use battle_ai::rollout_policy::HeuristicRolloutPolicy;
+use battle_ai::rollout_policy::{HeuristicRolloutPolicy, StudentPolicyRolloutPolicy, StudentRolloutStats};
 use battle_ai::rule_based_agent::RuleBasedAgent;
 use battle_ai::rng::SimpleRng;
 use battle_core::abilities::TraitRegistry;
@@ -1232,6 +1232,34 @@ pub struct PolicyEvalCtx {
     /// PUCT 先验权重 w（ADR-511 S0；旧 `prior_visits_k` 虚拟访问语义已废止）。
     pub prior_weight: f64,
     pub features_mode: ValueNetFeatureMode,
+    /// ADR-511 S0-2：policy 臂己方 rollout 策略（heuristic = 旧行为；student = 同学生 policy）。
+    pub rollout_mode: PolicyRolloutMode,
+    /// S0-2 student rollout 显式降级统计（heuristic 时不消费）。
+    pub rollout_stats: std::sync::Arc<StudentRolloutStats>,
+}
+
+/// ADR-511 S0-2：policy 臂己方 rollout 策略开关。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PolicyRolloutMode {
+    Heuristic,
+    Student,
+}
+
+impl PolicyRolloutMode {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "heuristic" => Some(Self::Heuristic),
+            "student" => Some(Self::Student),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Heuristic => "heuristic",
+            Self::Student => "student",
+        }
+    }
 }
 
 /// 从重放的 `ObservedVisibility` 构造 `encode_observed` 同构曝光快照。
@@ -1508,6 +1536,7 @@ fn run_mcts_eval(
         iterations,
         rollout_turns,
         None,
+        None,
         opponent_kind,
         root_min_visits,
         oracle_value,
@@ -1523,13 +1552,16 @@ fn run_mcts_eval_with_prior(
     iterations: u32,
     rollout_turns: u32,
     policy_prior: Option<PolicyPrior>,
+    rollout_policy: Option<Box<dyn battle_ai::rollout_policy::RolloutPolicy>>,
     opponent_kind: OpponentSamplerKind,
     root_min_visits: u32,
     oracle_value: Option<&OracleValueCtx>,
 ) -> Result<MctsEvalOutcome> {
+    let rollout = rollout_policy
+        .unwrap_or_else(|| Box::new(HeuristicRolloutPolicy::new(default_type_resolver)));
     let mut agent = MctsAgent::new(
         opponent_kind.build(default_type_resolver),
-        Some(Box::new(HeuristicRolloutPolicy::new(default_type_resolver))),
+        Some(rollout),
         0,
         rollout_turns.max(1),
         default_type_resolver,
@@ -1652,6 +1684,18 @@ fn run_arm_mcts_policy(
     .with_mask_policy(priors.mask_policy)
     .with_features_mode(priors.features_mode);
     prior.set_reveal(reveal);
+    // ADR-511 S0-2：student 时共享根层同一曝光快照（observed 口径，rollout 反事实
+    // 推进不扩曝光）；heuristic 时 None = 旧行为不变。
+    let rollout_override: Option<Box<dyn battle_ai::rollout_policy::RolloutPolicy>> =
+        match priors.rollout_mode {
+            PolicyRolloutMode::Heuristic => None,
+            PolicyRolloutMode::Student => Some(Box::new(StudentPolicyRolloutPolicy::new(
+                priors.client.clone(),
+                priors.features_mode,
+                prior.reveal.clone(),
+                priors.rollout_stats.clone(),
+            ))),
+        };
     let out = run_mcts_eval_with_prior(
         state,
         side,
@@ -1660,6 +1704,7 @@ fn run_arm_mcts_policy(
         iterations,
         rollout_turns,
         Some(prior),
+        rollout_override,
         opponent_kind,
         0,
         None,
@@ -2107,6 +2152,19 @@ pub fn evaluate_frozen(
             }
         ));
     }
+    if let Some(ctx) = policy_ctx {
+        if ctx.rollout_mode == PolicyRolloutMode::Student {
+            let calls = ctx.rollout_stats.calls();
+            let fallbacks = ctx.rollout_stats.fallbacks();
+            let reasons = ctx.rollout_stats.fallback_reasons();
+            notes.push(format!(
+                "student rollout policy（ADR-511 S0-2 候选②）：calls={calls}, fallbacks={fallbacks}, fallback_reasons={reasons:?}（同学生 policy 网/同 features_mode/根曝光快照；合法动作 strict argmax；不消费 RNG）"
+            ));
+            if fallbacks > 0 {
+                degradations.push(format!("student_rollout_fallback: {fallbacks}/{calls}"));
+            }
+        }
+    }
 
     let oracle_config = OracleConfig {
         kind: "mcts_strong_search_proxy".into(),
@@ -2333,6 +2391,9 @@ pub struct AdvisorEvalConfig {
     /// 候选掩码语义（`teacher_prune` | `all_legal`；缺省 = 读 sidecar `mask_policy`，
     /// 显式传参必须与 sidecar 相等——掩码即训练分布，L1-019）。
     pub policy_mask_policy: Option<String>,
+    /// ADR-511 S0-2：policy 臂己方 rollout 策略（`heuristic` 默认 = 旧行为；
+    /// `student` = 同学生 policy 网 observed 特征 + 合法槽 argmax）。
+    pub policy_rollout_policy: String,
     /// 搜索 rollout 对手采样假设（random | aggressive | conservative；默认 random）。
     /// 作用于 oracle / mcts / policy 臂；belief 臂沿用其内置世界搜索（未接此参数）。
     pub opponent_sampler: String,
@@ -2500,6 +2561,12 @@ pub fn compute_advisor_eval(cfg: &AdvisorEvalConfig) -> Result<EvalRunOutput> {
             "omniscient" => ValueNetFeatureMode::Omniscient,
             other => bail!("policy_features_mode 非法 `{other}`（只认 observed / omniscient）"),
         };
+        let rollout_mode = PolicyRolloutMode::parse(&cfg.policy_rollout_policy).ok_or_else(|| {
+            anyhow!(
+                "policy_rollout_policy 非法 `{}`（只认 heuristic / student）",
+                cfg.policy_rollout_policy
+            )
+        })?;
         // sidecar 单源校验（ADR-505 §15）：mask_policy / features_mode / teacher_prune
         // 必须与运行口径一致（L1-019 不静默换掩码/分布）；engine_rule_hash 绑定如实记录。
         let sidecar = path.with_extension("model_card.json");
@@ -2536,8 +2603,8 @@ pub fn compute_advisor_eval(cfg: &AdvisorEvalConfig) -> Result<EvalRunOutput> {
             ),
             PolicyMaskPolicy::AllLegal => "prune=all_legal（忽略 ActionPruner）".to_string(),
         };
-        policy_note = Some(format!(
-            "policy 臂口径：根层 PolicyPrior（w={}（PUCT，ADR-511 S0），features_mode={}，mask_policy={}，{}，model={}，file_hash={}，sidecar_engine_rule_hash={}，engine_hash_bound={}）；只进 L1 搜索根层软先验（价值层/博弈层未改）；搜索状态仍为冻结集 v1 全知口径（与同迭代 mcts 臂相同），仅先验特征走 observed/曝光口径（重放可见性）——单变量对照：mcts_<N> vs policy_<N> 只差根层先验",
+        let mut note = format!(
+            "policy 臂口径：根层 PolicyPrior（w={}（PUCT，ADR-511 S0），features_mode={}，mask_policy={}，{}，model={}，file_hash={}，sidecar_engine_rule_hash={}，engine_hash_bound={}）；只进 L1 搜索根层软先验（价值层/博弈层未改）；搜索状态仍为冻结集 v1 全知口径（与同迭代 mcts 臂相同），仅先验特征走 observed/曝光口径（重放可见性）",
             cfg.policy_prior_weight,
             cfg.policy_features_mode,
             mask_label,
@@ -2546,7 +2613,16 @@ pub fn compute_advisor_eval(cfg: &AdvisorEvalConfig) -> Result<EvalRunOutput> {
             file_hash,
             if declared_engine_hash.is_empty() { "缺失" } else { declared_engine_hash },
             engine_hash_bound,
-        ));
+        );
+        match rollout_mode {
+            PolicyRolloutMode::Heuristic => {
+                note.push_str("——单变量对照：mcts_<N> vs policy_<N> 只差根层先验");
+            }
+            PolicyRolloutMode::Student => {
+                note.push_str("；ADR-511 S0-2（候选②）：己方 rollout=student policy（同网/同 features_mode/同根曝光快照；合法动作 strict argmax；确定性不消费 RNG）——与 S0 批 policy_100（heuristic rollout）只差 rollout 一项；本轮 mcts_<N> 臂未改 rollout，不与 policy_<N> 构成单变量对照");
+            }
+        }
+        policy_note = Some(note);
         if !engine_hash_bound {
             policy_degradation = Some(format!(
                 "policy_prior_rule_hash_unverified: 模型侧车 engine_rule_hash={}（当前 engine_source_hash={}；规则指纹未绑定，仅作单变量诊断，不作部署闸）",
@@ -2563,6 +2639,8 @@ pub fn compute_advisor_eval(cfg: &AdvisorEvalConfig) -> Result<EvalRunOutput> {
             mask_policy,
             prior_weight: cfg.policy_prior_weight,
             features_mode,
+            rollout_mode,
+            rollout_stats: std::sync::Arc::new(StudentRolloutStats::new()),
         })
     } else {
         None
@@ -3190,6 +3268,8 @@ mod tests {
             mask_policy: PolicyMaskPolicy::TeacherPrune,
             prior_weight: 1.25,
             features_mode: ValueNetFeatureMode::Observed,
+            rollout_mode: PolicyRolloutMode::Heuristic,
+            rollout_stats: std::sync::Arc::new(StudentRolloutStats::new()),
         };
         let arms = ArmSpec::parse_list("mcts_5,policy_5").unwrap();
         let r1 = evaluate_frozen(
@@ -3211,6 +3291,52 @@ mod tests {
         assert_eq!(p.iterations, Some(5));
         for row in &r1.rows {
             assert!(row.arms.get("policy_5").unwrap().valid, "policy 臂应给出合法动作");
+        }
+    }
+
+    /// ADR-511 S0-2：policy 臂 student rollout 接线 + 显式统计落 notes。
+    #[test]
+    fn student_rollout_policy_arm_evaluates_and_reports() {
+        struct ZeroPolicy;
+        impl PolicyNetClient for ZeroPolicy {
+            fn logits(&self, _features: &[f64]) -> Vec<f64> {
+                vec![0.0; 61]
+            }
+        }
+        let (_dir, db_path, db) = write_test_db();
+        let pool = test_pool();
+        let bytes = serde_json::to_vec(&pool).unwrap();
+        let bundle = build_frozen_bundle(&pool, &bytes, &db, &db_path, 2, 4, 13, None, None).unwrap();
+        let frozen_json = serde_json::to_string_pretty(&bundle).unwrap();
+        let stats = std::sync::Arc::new(StudentRolloutStats::new());
+        let ctx = PolicyEvalCtx {
+            client: std::sync::Arc::new(ZeroPolicy),
+            pruner: ActionPruner::new(64, 8.0),
+            mask_policy: PolicyMaskPolicy::AllLegal,
+            prior_weight: 1.25,
+            features_mode: ValueNetFeatureMode::Observed,
+            rollout_mode: PolicyRolloutMode::Student,
+            rollout_stats: stats.clone(),
+        };
+        let arms = ArmSpec::parse_list("policy_5").unwrap();
+        let r = evaluate_frozen(
+            &bundle, 20, 5, &arms, 2, &frozen_json, None, Some(&ctx), OpponentSamplerKind::Random, 1, 0, 0, None, false,
+        )
+        .unwrap();
+        assert!(
+            r.notes.iter().any(|n| n.contains("student rollout policy")),
+            "student rollout 应在 notes 留痕"
+        );
+        assert!(stats.calls() > 0, "student rollout 应被调用");
+        assert_eq!(stats.fallbacks(), 0, "零 logits 是合法 argmax 输入，不应触发 fallback");
+        assert!(
+            r.degradations.iter().all(|d| !d.starts_with("student_rollout_fallback")),
+            "无 fallback 时不得写 degradation"
+        );
+        let p = r.arms.iter().find(|a| a.id == "policy_5").expect("policy 臂");
+        assert_eq!(p.kind, "policy");
+        for row in &r.rows {
+            assert!(row.arms.get("policy_5").unwrap().valid, "student rollout policy 臂应给出合法动作");
         }
     }
 
