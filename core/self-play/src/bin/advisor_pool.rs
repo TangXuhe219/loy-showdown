@@ -70,6 +70,11 @@ struct Args {
     /// 复现性自检：同参数双跑，去时间戳 JSON + Markdown 逐字节一致才 exit 0。
     #[arg(long)]
     selftest: bool,
+
+    /// ADR-510 Q2 前置：每 (对手 × world) 前 N 局记录逐回合动作轨迹（0 = 关；
+    /// 仅追加报告 `matrix[].game_traces`，零行为改动；与风格臂组合不支持）。
+    #[arg(long, default_value_t = 0)]
+    trace_games: u32,
 }
 
 fn main() -> Result<()> {
@@ -107,6 +112,7 @@ fn main() -> Result<()> {
         pool_path: config_path,
         db_path,
         games_per_matchup: args.games_per_matchup,
+        trace_games: args.trace_games,
         seed: args.seed,
         threads: args.threads,
         seed_data_dir,

@@ -160,6 +160,8 @@ struct WorldRunResult {
     counters: MatchupCounters,
     /// ADR-505 §18.17：逐局结果（配对分析用；仅报告追加，零行为改动）。
     game_outcomes: Vec<GameOutcomeRecord>,
+    /// ADR-510 Q2 前置：逐回合轨迹（`--trace-games N` 时每 (对手 × world) 前 N 局）。
+    game_traces: Vec<GameTraceRecord>,
 }
 
 /// 单局结果记录（ADR-505 §18.17 预登记验证用；不改变游戏种子/策略/原有统计）。
@@ -178,6 +180,91 @@ struct GameOutcomeRecord {
     /// ADR-507 后续 S1b 前置：GamescriptAgent 失效指标（仅 gamescript 侧 Some；零行为改动，仅报告）。
     gamescript_self: Option<GameScriptStats>,
     gamescript_opp: Option<GameScriptStats>,
+}
+
+/// ADR-510 Q2 前置：逐回合动作轨迹（`--trace-games N` 时，每 (对手 × world) 前 N 局记录）。
+/// 从 `replay_gate::TraceSink` 提取最小字段（不含局初快照/队伍/全局技能池——避免报告膨胀）；
+/// 零行为改动，仅记录（`TraceSink` 只旁路观测，不参与任何决策）。
+#[derive(Debug, Clone, serde::Serialize)]
+struct GameTraceRecord {
+    world_index: u32,
+    g: usize,
+    winner_idx: usize,
+    end_reason: String,
+    total_turns: i32,
+    /// 引擎 `turn` 调用的动作对序列（`pre_action` 帧无动作，不记）。
+    turns: Vec<TraceTurnRecord>,
+}
+
+/// 单回合双方动作（`actions[0]`=side0/self，`actions[1]`=side1/opp）。
+#[derive(Debug, Clone, serde::Serialize)]
+struct TraceTurnRecord {
+    turn: i32,
+    a0: TraceActionRecord,
+    a1: TraceActionRecord,
+}
+
+/// 动作最小字段（`battle_core::BattleAction` 枚举的平铺）：`skill_index`/`pet_index`
+/// 为 runtime 面索引，技能名/宠物名由分析侧按队伍配置对表还原。
+#[derive(Debug, Clone, serde::Serialize)]
+struct TraceActionRecord {
+    kind: &'static str,
+    skill_index: Option<usize>,
+    pet_index: Option<usize>,
+    use_resonance: bool,
+}
+
+fn trace_action_of(a: &battle_core::models::battle_action::BattleAction) -> TraceActionRecord {
+    use battle_core::models::battle_action::BattleAction;
+    match a {
+        BattleAction::UseSkill {
+            skill_index,
+            use_resonance,
+            ..
+        } => TraceActionRecord {
+            kind: "use_skill",
+            skill_index: Some(*skill_index),
+            pet_index: None,
+            use_resonance: *use_resonance,
+        },
+        BattleAction::SwitchPet {
+            pet_index,
+            use_resonance,
+        } => TraceActionRecord {
+            kind: "switch_pet",
+            skill_index: None,
+            pet_index: Some(*pet_index),
+            use_resonance: *use_resonance,
+        },
+        BattleAction::ResonanceOnly => TraceActionRecord {
+            kind: "resonance_only",
+            skill_index: None,
+            pet_index: None,
+            use_resonance: true,
+        },
+        BattleAction::Wait => TraceActionRecord {
+            kind: "wait",
+            skill_index: None,
+            pet_index: None,
+            use_resonance: false,
+        },
+    }
+}
+
+/// 从轨迹收集器提取逐回合记录（panic 局 sink 停在 panic 前，轨迹如实截断）。
+fn extract_turn_records(sink: &crate::replay_gate::TraceSink) -> Vec<TraceTurnRecord> {
+    sink.ops
+        .iter()
+        .filter(|op| op.actions.is_some() && op.frame.op == "turn")
+        .filter_map(|op| {
+            let actions = op.actions.as_ref()?;
+            Some(TraceTurnRecord {
+                turn: op.frame.turn,
+                a0: trace_action_of(&actions[0]),
+                a1: trace_action_of(&actions[1]),
+            })
+        })
+        .collect()
 }
 
 /// GamescriptAgent 局末失效/执行统计（来自 decision_log + annotation）。
@@ -799,6 +886,7 @@ fn run_hidden_matchup(
     worlds: Option<&[SampledWorldTeam]>,
     pvp_baseline: &HashMap<String, SourcedSide>,
     ctx: &HiddenPoolCtx,
+    trace_games: u32,
 ) -> Result<MatchupResult> {
     let matchup_linear = self_idx * cfg.opponents.len() + opp_idx;
     let hidden = is_hidden_world(opp_def);
@@ -824,6 +912,7 @@ fn run_hidden_matchup(
     for world_index in 0..world_count {
         let mut counters = MatchupCounters::default();
         let mut game_outcomes: Vec<GameOutcomeRecord> = Vec::with_capacity(games_per_matchup);
+        let mut game_traces: Vec<GameTraceRecord> = Vec::new();
         for g in 0..games_per_matchup {
             let key = (matchup_linear as u64)
                 .wrapping_mul(1_000_003)
@@ -864,8 +953,18 @@ fn run_hidden_matchup(
             };
             let mut rng = SimpleRng::from_seed(rng_seed);
             let mut rec = TurnRecorder::benchmark();
-            let outcome = if paused_faints {
-                run_game_guarded_opts_paused_faints(
+            // ADR-510 Q2 前置：前 trace_games 局改走 traced 路径（同一内核，仅多记录
+            // 轨迹）；风格臂的阵亡暂停引擎不提供 traced 变体，显式拒绝组合。
+            let traced_this_game = trace_games > 0 && (g as u32) < trace_games;
+            if traced_this_game && paused_faints {
+                anyhow::bail!(
+                    "trace_games>0 与风格臂（阵亡暂停引擎）组合暂不支持：self={} opp={}",
+                    self_def.id,
+                    opp_def.id
+                );
+            }
+            let (outcome, trace_record) = if traced_this_game {
+                let (outcome, sink) = crate::runner::run_game_guarded_opts_sink(
                     g,
                     self_sourced,
                     &opp_team,
@@ -876,22 +975,56 @@ fn run_hidden_matchup(
                     &mut a1,
                     None,
                     &ScriptedOpts::default(),
+                );
+                let turns = extract_turn_records(&sink);
+                (
+                    outcome,
+                    Some(GameTraceRecord {
+                        world_index: world_index as u32,
+                        g,
+                        winner_idx: 0,
+                        end_reason: String::new(),
+                        total_turns: 0,
+                        turns,
+                    }),
                 )
             } else {
-                run_game_guarded_opts(
-                    g,
-                    self_sourced,
-                    &opp_team,
-                    global_pool,
-                    &mut rng,
-                    &mut rec,
-                    &mut a0,
-                    &mut a1,
-                    None,
-                    &ScriptedOpts::default(),
-                )
+                let outcome = if paused_faints {
+                    run_game_guarded_opts_paused_faints(
+                        g,
+                        self_sourced,
+                        &opp_team,
+                        global_pool,
+                        &mut rng,
+                        &mut rec,
+                        &mut a0,
+                        &mut a1,
+                        None,
+                        &ScriptedOpts::default(),
+                    )
+                } else {
+                    run_game_guarded_opts(
+                        g,
+                        self_sourced,
+                        &opp_team,
+                        global_pool,
+                        &mut rng,
+                        &mut rec,
+                        &mut a0,
+                        &mut a1,
+                        None,
+                        &ScriptedOpts::default(),
+                    )
+                };
+                (outcome, None)
             };
             counters.record(outcome.winner_idx, &outcome.end_reason, outcome.total_turns);
+            if let Some(mut tr) = trace_record {
+                tr.winner_idx = outcome.winner_idx;
+                tr.end_reason = outcome.end_reason.clone();
+                tr.total_turns = outcome.total_turns;
+                game_traces.push(tr);
+            }
             let gamescript_self = collect_gamescript_stats(&a0);
             let gamescript_opp = collect_gamescript_stats(&a1);
             game_outcomes.push(GameOutcomeRecord {
@@ -950,6 +1083,7 @@ fn run_hidden_matchup(
             weight,
             counters,
             game_outcomes,
+            game_traces,
         });
     }
     Ok(out)
@@ -1611,6 +1745,8 @@ pub struct HiddenPoolConfig {
     /// ADR-487 Batch B：可选使用率/阵容先验包（`prior_bundle/v1` JSON）；缺省 →
     /// belief_mcts 臂显式降级到学习面均匀（报告 degradation 计数可见）。
     pub belief_prior: Option<PathBuf>,
+    /// ADR-510 Q2 前置：每 (对手 × world) 前 N 局记录逐回合轨迹（0 = 关）。
+    pub trace_games: u32,
 }
 
 pub fn run_hidden_pool(cfg: &HiddenPoolConfig) -> Result<HiddenPoolRun> {
@@ -1791,6 +1927,7 @@ pub fn run_hidden_pool(cfg: &HiddenPoolConfig) -> Result<HiddenPoolRun> {
             worlds,
             &pvp_baseline,
             &ctx,
+            cfg.trace_games,
         )
     };
 
@@ -1975,6 +2112,13 @@ pub fn run_hidden_pool(cfg: &HiddenPoolConfig) -> Result<HiddenPoolRun> {
                 })
             })
             .collect();
+        // ADR-510 Q2 前置：逐回合轨迹（trace_games=0 时为空数组；非空时不进入任何统计）。
+        let game_traces_json: Vec<Value> = r
+            .worlds
+            .iter()
+            .flat_map(|w| w.game_traces.iter())
+            .map(|t| serde_json::to_value(t).unwrap_or(Value::Null))
+            .collect();
         matrix.push(json!({
             "self": self_def.id,
             "self_label": self_def.label.clone().unwrap_or_else(|| self_def.id.clone()),
@@ -2002,6 +2146,7 @@ pub fn run_hidden_pool(cfg: &HiddenPoolConfig) -> Result<HiddenPoolRun> {
             "single_world": single_json,
             "multi_world": multi_json,
             "game_outcomes": game_outcomes_json,
+            "game_traces": game_traces_json,
         }));
     }
 
@@ -2254,6 +2399,7 @@ pub fn run_hidden_pool(cfg: &HiddenPoolConfig) -> Result<HiddenPoolRun> {
     let manifest = json!({
         "seed": cfg.seed,
         "games_per_matchup": cfg.games_per_matchup,
+        "trace_games": cfg.trace_games,
         "worlds_k": worlds_k,
         "single_world_index": hw_cfg.single_world_index,
         "engine_rev": manifest_common["engine_rev"],
@@ -2645,6 +2791,7 @@ mod tests {
             seed_data_dir: PathBuf::from("assets/seed_data"),
             human_clone_prior: None,
             belief_prior: None,
+            trace_games: 0,
         };
         let a = run_hidden_pool(&cfg).unwrap();
         let b = run_hidden_pool(&cfg).unwrap();
@@ -2818,6 +2965,7 @@ mod tests {
             seed_data_dir: PathBuf::from("assets/seed_data"),
             human_clone_prior: None,
             belief_prior: None,
+            trace_games: 0,
         };
         let a = run_hidden_pool(&cfg).unwrap();
         let b = run_hidden_pool(&cfg).unwrap();
@@ -2885,6 +3033,7 @@ mod tests {
             seed_data_dir: PathBuf::from("assets/seed_data"),
             human_clone_prior: None,
             belief_prior: None,
+            trace_games: 0,
         };
         let a = run_hidden_pool(&cfg).unwrap();
         let b = run_hidden_pool(&cfg).unwrap();
@@ -2924,5 +3073,84 @@ mod tests {
     fn gamescript_stats_helper_is_none_for_non_gamescript() {
         let agent = SelfPlayAgent::rule(default_type_resolver);
         assert!(collect_gamescript_stats(&agent).is_none());
+    }
+
+    /// ADR-510 Q2 前置：`trace_games` 零行为改动——同 config 下开关 trace 前后
+    /// 池统计逐字节一致；trace 行结构合法且与 game_outcomes 对得上。
+    #[test]
+    fn trace_games_records_turns_without_behavior_change() {
+        let (_dir, db_path) = write_db();
+        let pool = test_pool(true);
+        let bytes = serde_json::to_vec(&pool).unwrap();
+        let mk_cfg = |trace_games: u32| HiddenPoolConfig {
+            pool: pool.clone(),
+            pool_bytes: bytes.clone(),
+            pool_path: PathBuf::from("pool_v2_trace_test.json"),
+            db_path: db_path.clone(),
+            games_per_matchup: 1,
+            seed: 29,
+            threads: 1,
+            seed_data_dir: PathBuf::from("assets/seed_data"),
+            human_clone_prior: None,
+            belief_prior: None,
+            trace_games,
+        };
+        let plain = run_hidden_pool(&mk_cfg(0)).unwrap();
+        let traced = run_hidden_pool(&mk_cfg(1)).unwrap();
+        // 零行为改动：去 trace 相关字段后池报告逐字节一致
+        let strip = |run: &HiddenPoolRun| -> Value {
+            let mut v = serde_json::to_value(&run.pool_report).unwrap();
+            for row in v["matrix"].as_array_mut().unwrap() {
+                row.as_object_mut().unwrap().remove("game_traces");
+            }
+            v.as_object_mut()
+                .unwrap()
+                .get_mut("manifest")
+                .unwrap()
+                .as_object_mut()
+                .unwrap()
+                .remove("trace_games");
+            v
+        };
+        assert_eq!(strip(&plain), strip(&traced), "trace 开关不得改变任何既有统计");
+        // 每行都有 game_traces；hidden 对手（K=2 世界）trace = 2 局
+        let m_traced = traced.pool_report;
+        let m_plain = plain.pool_report;
+        for row in m_plain["matrix"].as_array().unwrap() {
+            // 关闭时为空数组
+            assert_eq!(row["game_traces"].as_array().unwrap().len(), 0);
+        }
+        let hidden_row_traced = m_traced["matrix"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["opponent"] == "hidden_rule")
+            .unwrap();
+        let traces = hidden_row_traced["game_traces"].as_array().unwrap();
+        assert_eq!(traces.len(), 2, "hidden 行 K=2 × 1 局应各留一条轨迹");
+        for t in traces {
+            let turns = t["turns"].as_array().unwrap();
+            assert!(!turns.is_empty(), "轨迹必须有回合记录");
+            // `total_turns` 为终局回合计数（state.turn）：max_turns 局最后一回合在
+            // pre_action 判超时结束、不执行动作对，故动作对数允许少 1。
+            let n = turns.len() as u64;
+            let total = t["total_turns"].as_u64().unwrap();
+            assert!(n == total || n + 1 == total, "动作对数 {n} 应≈total_turns {total}");
+            // 与 game_outcomes 逐局对得上（world/g/winner/end_reason/turns 一致）
+            let matched = hidden_row_traced["game_outcomes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|g| {
+                    g["world_index"] == t["world_index"]
+                        && g["g"] == t["g"]
+                        && g["winner_idx"] == t["winner_idx"]
+                        && g["end_reason"] == t["end_reason"]
+                        && g["total_turns"] == t["total_turns"]
+                });
+            assert!(matched, "trace 记录必须与 game_outcomes 一一对应");
+        }
+        // manifest 记录 trace_games
+        assert_eq!(m_traced["manifest"]["trace_games"], json!(1));
     }
 }
