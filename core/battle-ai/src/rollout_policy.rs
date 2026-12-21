@@ -1,8 +1,14 @@
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
+
 use battle_core::engine::legal_action_generator::LegalActionGenerator;
-use battle_core::models::battle_action::BattleAction;
+use battle_core::models::battle_action::{action_slot, BattleAction};
 use battle_core::models::battle_state::BattleState;
+use battle_core::state_encoder::StateEncoder;
 
 use crate::rng::SimpleRng;
+use crate::value_network::{encode_features_for_side, PolicyNetClient, ValueNetFeatureMode};
 
 /// Rollout 策略接口。
 ///
@@ -51,6 +57,183 @@ impl RolloutPolicy for RandomRolloutPolicy {
         }
         let idx = rng.gen_index(actions.len());
         actions[idx].clone()
+    }
+
+    fn box_clone(&self) -> Box<dyn RolloutPolicy> {
+        Box::new(self.clone())
+    }
+}
+
+/// 学生 policy rollout 的显式降级统计（ADR-511 S0-2；L1-019 不静默）。
+///
+/// `calls` = choose_action 总调用次数（每次 = 一次 rollout 推演走子）；
+/// `fallbacks` = 无法按学生 argmax 产出合法动作而回退首个合法动作的次数。
+/// 由 `Arc` 跨线程共享；报告层读取并写入 notes/degradations。
+#[derive(Debug, Default)]
+pub struct StudentRolloutStats {
+    calls: AtomicU64,
+    fallbacks: AtomicU64,
+    fallback_reasons: Mutex<BTreeMap<String, u64>>,
+}
+
+impl StudentRolloutStats {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn calls(&self) -> u64 {
+        self.calls.load(Ordering::Relaxed)
+    }
+
+    pub fn fallbacks(&self) -> u64 {
+        self.fallbacks.load(Ordering::Relaxed)
+    }
+
+    pub fn fallback_reasons(&self) -> BTreeMap<String, u64> {
+        self.fallback_reasons
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_default()
+    }
+
+    fn record_call(&self) {
+        self.calls.fetch_add(1, Ordering::Relaxed);
+    }
+
+    fn record_fallback(&self, reason: &str) {
+        self.fallbacks.fetch_add(1, Ordering::Relaxed);
+        if let Ok(mut g) = self.fallback_reasons.lock() {
+            *g.entry(reason.to_string()).or_insert(0) += 1;
+        }
+    }
+}
+
+/// 学生 policy rollout 策略（ADR-511 S0-2 候选②）：
+///
+/// ## 当前实际实现效果
+/// - **就是部署侧学生的那一次前向**：与 `StudentPolicyAgent` 同口径——同一
+///   `policy_net.onnx`、同一 `features_mode` + 曝光快照（`reveal`，与根层
+///   `PolicyPrior` 共享同一把锁；observed 时固定为根决策点可见性，rollout 反事实
+///   推进不扩曝光、不读隐藏真值），在 `LegalActionGenerator` 的全部合法动作里按
+///   61 槽 logits **strict argmax**（并列保留合法动作序）。
+/// - 不消费 RNG（确定性；与 `StudentPolicyAgent` 无随机流一致）。
+/// - 降级显式计数：无合法动作 / 空 logits / 无有效槽 / 非有限 logits → 回退
+///   首个合法动作并记 `StudentRolloutStats`（报告层写 degradation；不静默）。
+pub struct StudentPolicyRolloutPolicy {
+    client: Arc<dyn PolicyNetClient + Send + Sync>,
+    features_mode: ValueNetFeatureMode,
+    reveal: Arc<RwLock<[[[bool; 4]; 9]; 2]>>,
+    stats: Arc<StudentRolloutStats>,
+}
+
+impl StudentPolicyRolloutPolicy {
+    pub fn new(
+        client: Arc<dyn PolicyNetClient + Send + Sync>,
+        features_mode: ValueNetFeatureMode,
+        reveal: Arc<RwLock<[[[bool; 4]; 9]; 2]>>,
+        stats: Arc<StudentRolloutStats>,
+    ) -> Self {
+        Self {
+            client,
+            features_mode,
+            reveal,
+            stats,
+        }
+    }
+
+    pub fn stats(&self) -> Arc<StudentRolloutStats> {
+        self.stats.clone()
+    }
+}
+
+impl std::fmt::Debug for StudentPolicyRolloutPolicy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StudentPolicyRolloutPolicy")
+            .field("features_mode", &self.features_mode)
+            .finish()
+    }
+}
+
+impl Clone for StudentPolicyRolloutPolicy {
+    fn clone(&self) -> Self {
+        Self {
+            client: self.client.clone(),
+            features_mode: self.features_mode,
+            reveal: self.reveal.clone(),
+            stats: self.stats.clone(),
+        }
+    }
+}
+
+impl RolloutPolicy for StudentPolicyRolloutPolicy {
+    fn choose_action(
+        &self,
+        state: &BattleState,
+        side_idx: usize,
+        _rng: &mut SimpleRng,
+    ) -> BattleAction {
+        self.stats.record_call();
+        let actions = LegalActionGenerator.generate_actions(state, side_idx);
+        if actions.is_empty() {
+            self.stats.record_fallback("no_legal_actions");
+            return BattleAction::UseSkill {
+                skill_index: 0,
+                use_resonance: false,
+                skill_choice: None,
+            };
+        }
+        let reveals = self
+            .reveal
+            .read()
+            .map(|g| *g)
+            .unwrap_or([[[false; 4]; 9]; 2]);
+        let features = encode_features_for_side(
+            state,
+            side_idx,
+            self.features_mode,
+            StateEncoder::K_TOTAL_DIMENSION,
+            None,
+            &reveals,
+        );
+        let logits = self.client.logits(&features);
+        if logits.is_empty() {
+            self.stats.record_fallback("empty_logits");
+            return actions[0].clone();
+        }
+        let mut best: Option<usize> = None;
+        let mut best_logit = f64::NEG_INFINITY;
+        let mut saw_in_range_slot = false;
+        for (i, action) in actions.iter().enumerate() {
+            let Some(slot) = action_slot(action) else {
+                continue;
+            };
+            let slot = slot as usize;
+            if slot >= logits.len() {
+                continue;
+            }
+            saw_in_range_slot = true;
+            let logit = logits[slot];
+            if !logit.is_finite() {
+                continue;
+            }
+            // strict >：并列保留合法动作序靠前者（与 StudentPolicyAgent 同口径）。
+            if best.is_none() || logit > best_logit {
+                best = Some(i);
+                best_logit = logit;
+            }
+        }
+        match best {
+            Some(i) => actions[i].clone(),
+            None => {
+                let reason = if saw_in_range_slot {
+                    "non_finite_logits"
+                } else {
+                    "no_valid_slots"
+                };
+                self.stats.record_fallback(reason);
+                actions[0].clone()
+            }
+        }
     }
 
     fn box_clone(&self) -> Box<dyn RolloutPolicy> {
@@ -925,5 +1108,71 @@ mod tests {
             BattleAction::UseSkill { skill_index, .. } => assert_eq!(skill_index, 1),
             _ => panic!("应返回 UseSkill"),
         }
+    }
+
+    struct FixedLogitsClient(Vec<f64>);
+
+    impl PolicyNetClient for FixedLogitsClient {
+        fn logits(&self, _features: &[f64]) -> Vec<f64> {
+            self.0.clone()
+        }
+    }
+
+    fn student_rollout_with_logits(
+        logits: Vec<f64>,
+    ) -> (StudentPolicyRolloutPolicy, Arc<StudentRolloutStats>) {
+        let stats = Arc::new(StudentRolloutStats::new());
+        let reveal = Arc::new(RwLock::new([[[false; 4]; 9]; 2]));
+        let policy = StudentPolicyRolloutPolicy::new(
+            Arc::new(FixedLogitsClient(logits)),
+            ValueNetFeatureMode::Observed,
+            reveal,
+            stats.clone(),
+        );
+        (policy, stats)
+    }
+
+    /// 学生 rollout：合法动作内按 61 槽 logits strict argmax（skill 1 slot=6）。
+    #[test]
+    fn test_student_rollout_argmax_legal_slot() {
+        let state = create_test_state();
+        let mut rng = SimpleRng::new();
+        let mut logits = vec![0.0; 61];
+        logits[0] = 1.0; // skill 0 聚能
+        logits[6] = 5.0; // skill 1 撞击
+        let (policy, stats) = student_rollout_with_logits(logits);
+        let action = policy.choose_action(&state, 0, &mut rng);
+        match action {
+            BattleAction::UseSkill { skill_index, .. } => assert_eq!(skill_index, 1),
+            _ => panic!("应返回 UseSkill"),
+        }
+        assert_eq!(stats.calls(), 1);
+        assert_eq!(stats.fallbacks(), 0);
+        assert!(stats.fallback_reasons().is_empty());
+    }
+
+    /// 学生 rollout：并列时保留合法动作序靠前者（与 StudentPolicyAgent 一致）。
+    #[test]
+    fn test_student_rollout_tie_keeps_first_legal() {
+        let state = create_test_state();
+        let mut rng = SimpleRng::new();
+        let first_legal = LegalActionGenerator.generate_actions(&state, 0)[0].clone();
+        let (policy, _stats) = student_rollout_with_logits(vec![0.0; 61]);
+        let action = policy.choose_action(&state, 0, &mut rng);
+        assert_eq!(format!("{action:?}"), format!("{first_legal:?}"));
+    }
+
+    /// 学生 rollout：空 logits 显式回退首个合法动作并计数（不静默）。
+    #[test]
+    fn test_student_rollout_empty_logits_fallback_counted() {
+        let state = create_test_state();
+        let mut rng = SimpleRng::new();
+        let first_legal = LegalActionGenerator.generate_actions(&state, 0)[0].clone();
+        let (policy, stats) = student_rollout_with_logits(vec![]);
+        let action = policy.choose_action(&state, 0, &mut rng);
+        assert_eq!(format!("{action:?}"), format!("{first_legal:?}"));
+        assert_eq!(stats.calls(), 1);
+        assert_eq!(stats.fallbacks(), 1);
+        assert_eq!(stats.fallback_reasons().get("empty_logits"), Some(&1));
     }
 }
