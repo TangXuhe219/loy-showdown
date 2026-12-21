@@ -1418,8 +1418,9 @@ pub struct GatePlan {
     /// ADR-242 方案 A · policy 头根层先验：单文件 ONNX（trunk+policy_head 61 槽
     /// logits）。None = 未启用（历史行为逐字节一致）。
     pub policy_net: Option<String>,
-    /// 先验总虚拟访问量 k（候选 i 虚拟访问 = round(k · softmax_i)；k 扫描 10/30/100）。
-    pub policy_prior_visits: u32,
+    /// PUCT 先验权重 w（ADR-511 S0：先验概率进根层选择公式，不写 visits/reward；
+    /// 对应 AlphaZero c_puct）。
+    pub policy_prior_weight: f64,
     /// 候选掩码复现配方（= teacher 批 ActionPruner；main 已对 sidecar `teacher_prune`
     /// 做等值断言——掩码即训练分布，静默改参 = 静默换分布，L1-019 / ADR-242 §4.4）。
     pub policy_prune_max_actions: usize,
@@ -1677,7 +1678,7 @@ pub fn build_agent(
                     plan.policy_prune_max_actions,
                     plan.policy_prune_gather_threshold,
                 ),
-                plan.policy_prior_visits,
+                plan.policy_prior_weight,
             ))
         }
         // ADR-122 P3-3 A/B 对照组：rollout 特性盲（与 mcts 基线只差

@@ -83,9 +83,9 @@ struct Args {
     #[arg(long)]
     policy_net: Option<PathBuf>,
 
-    /// policy 先验总虚拟访问量 k。
-    #[arg(long, default_value_t = 30)]
-    policy_prior_visits: u32,
+    /// policy 先验 PUCT 权重 w（ADR-511 S0；旧 `--policy-prior-visits` k 语义已废止）。
+    #[arg(long, default_value_t = 1.25)]
+    policy_prior_weight: f64,
 
     /// policy 先验特征口径（observed | omniscient）。
     #[arg(long, default_value = "observed")]
@@ -171,7 +171,7 @@ fn main() -> Result<()> {
         threads: args.threads,
         belief_prior: args.belief_prior.clone(),
         policy_net: args.policy_net.clone(),
-        policy_prior_visits: args.policy_prior_visits,
+        policy_prior_weight: args.policy_prior_weight,
         policy_features_mode: args.policy_features_mode.clone(),
         policy_prune_max_actions: args.policy_prune_max_actions,
         policy_prune_gather_threshold: args.policy_prune_gather_threshold,

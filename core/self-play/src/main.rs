@@ -152,9 +152,11 @@ struct Args {
     /// --train-manifest <teacher 批>（sidecar 固化掩码配方 teacher_prune）。
     #[arg(long)]
     policy_net: Option<PathBuf>,
-    /// 根层先验总虚拟访问量 k（候选内 softmax 后 v_i = round(k·p_i)；k 扫描 10/30/100）
-    #[arg(long, default_value_t = 30)]
-    policy_prior_visits: u32,
+    /// 根层先验 PUCT 权重 w（ADR-511 S0：先验概率进根层选择公式
+    /// `Q + w·p_a·√N/(1+N)`，不写 visits/reward；对应 AlphaZero c_puct）。
+    /// **语义变更**：旧 `--policy-prior-visits`（虚拟访问量 k，ADR-242）已废止。
+    #[arg(long, default_value_t = 1.25)]
+    policy_prior_weight: f64,
     /// 裁剪器 max_actions：**缺省读 policy sidecar teacher_prune**；显式传参必须
     /// 与 sidecar 相等（掩码即训练分布，静默改参 = 静默换分布，L1-019 / ADR-242 §4.4）。
     #[arg(long)]
@@ -429,7 +431,7 @@ fn main() -> Result<()> {
         },
         value_net: args.value_net.as_ref().map(|p| p.display().to_string()),
         policy_net: args.policy_net.as_ref().map(|p| p.display().to_string()),
-        policy_prior_visits: args.policy_prior_visits,
+        policy_prior_weight: args.policy_prior_weight,
         // 缺省 = sidecar teacher_prune（main 已断言显式传参与其相等）；未启用时
         // 的占位值不进任何执行路径（build_agent 只在 mcts_policy 臂读它们）。
         policy_prune_max_actions: policy_prior_cfg
@@ -737,7 +739,7 @@ fn main() -> Result<()> {
         value_mode: args.value_mode.clone(),
         // ADR-242 §4.4 记录完整性：policy 先验参数全量留痕（None = 未启用）
         policy_net: args.policy_net.as_ref().map(|p| p.display().to_string()),
-        policy_prior_visits: policy_prior_cfg.as_ref().map(|_| args.policy_prior_visits),
+        policy_prior_weight: policy_prior_cfg.as_ref().map(|_| args.policy_prior_weight),
         policy_prune_max_actions: policy_prior_cfg.as_ref().map(|c| c.max_actions),
         policy_prune_gather_threshold: policy_prior_cfg.as_ref().map(|c| c.gather_threshold),
         label_mode: args.label_mode.clone(),
