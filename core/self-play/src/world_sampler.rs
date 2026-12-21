@@ -573,6 +573,7 @@ mod tests {
             frontier_heuristics: None,
             belief_k: None,
             belief_visibility: None,
+            nash_rollouts_per_cell: None,
         };
         PoolConfig {
             version: 1,

@@ -54,7 +54,7 @@ use crate::runner::{
     ScriptedOpts, SelfPlayAgent,
 };
 use crate::sampler::{SourcedSide, TeamSampler, TeamSource};
-use crate::student_policy::StudentPolicyAgent;
+use crate::student_policy::{StudentPolicyAgent, UniformPolicyAgent};
 use crate::world_sampler::HiddenWorldConfig;
 
 /// 报告 schema 版本（变更报告字段形态时递增）。
@@ -248,6 +248,10 @@ pub struct AgentDef {
     /// （`protocol_roster_v1` 缺省 / `opponent_active_only_conservative`）。
     #[serde(default)]
     pub belief_visibility: Option<String>,
+    /// v2（RM-AI-020 抗剥削探针）：`nash_rollout` / `nash_noheuristic` / `proto_observed` /
+    /// `proto_uniform` 的支付矩阵每格 rollout 数（缺省 8，与 `self-play` 闸缺省同源）。
+    #[serde(default)]
+    pub nash_rollouts_per_cell: Option<u32>,
 }
 
 /// ADR-505：隐藏信息池/评估编排用的风格机体 kind（`style_balanced` / `style_conservative` /
@@ -309,6 +313,11 @@ impl PoolConfig {
                     | "style_conservative"
                     | "style_aggressive"
                     | "student"
+                    | "uniform"
+                    | "nash_rollout"
+                    | "nash_noheuristic"
+                    | "proto_observed"
+                    | "proto_uniform"
             );
             if !known && !(self.version >= 2 && v2_known) {
                 bail!("agent {} 的 kind 未知: {}", d.id, d.kind);
@@ -322,6 +331,7 @@ impl PoolConfig {
                     || d.frontier_heuristics.is_some()
                     || d.belief_k.is_some()
                     || d.belief_visibility.is_some()
+                    || d.nash_rollouts_per_cell.is_some()
                 {
                     bail!(
                         "agent {} 使用了 v2 字段（world_policy/category/model/skeleton/rollout_policy/frontier_heuristics/belief_k/belief_visibility），但池配置 version=1",
@@ -340,6 +350,11 @@ impl PoolConfig {
             }
             if d.kind == "student" && d.model.is_none() {
                 bail!("student {} 缺 model（policy_net.onnx 路径）", d.id);
+            }
+            if let Some(n) = d.nash_rollouts_per_cell {
+                if n == 0 {
+                    bail!("agent {} 的 nash_rollouts_per_cell 必须 ≥1", d.id);
+                }
             }
             if d.kind == "gamescript_plan" && d.team.is_none() {
                 bail!("gamescript_plan {} 缺 team（剧本执行器队伍 id）", d.id);
@@ -766,6 +781,37 @@ pub(crate) fn build_agent(
                 std::sync::Arc::new(client),
                 dim,
             ))))
+        }
+        "uniform" => Ok(SelfPlayAgent::Uniform(Box::new(UniformPolicyAgent::new()))),
+        "nash_rollout" | "nash_noheuristic" | "proto_observed" | "proto_uniform" => {
+            // RM-AI-020 抗剥削探针：复用既有 NashMixAgent/offset_policy 单点实现
+            // （L1-016）；`nash_rollout` = 均衡混合安全底，`proto_observed` = 观测频率读
+            // 有界偏移（prior_mix=0.2），`proto_uniform` = 同决策规则但不读（prior_mix=1.0）。
+            let rollouts = def.nash_rollouts_per_cell.unwrap_or(8).max(1);
+            let valuation = battle_ai::payoff_matrix::CellValuation::Rollout {
+                rollouts_per_cell: rollouts,
+            };
+            let mut agent = SelfPlayAgent::nash(valuation, rollout_turns, None);
+            match def.kind.as_str() {
+                "nash_rollout" => {}
+                "nash_noheuristic" => {
+                    agent = agent.without_frontier_heuristics();
+                }
+                "proto_observed" | "proto_uniform" => {
+                    let prior_mix = if def.kind == "proto_uniform" { 1.0 } else { 0.2 };
+                    agent = agent
+                        .with_offset(
+                            battle_ai::offset_policy::OffsetPolicy::aggressive(1.0).with_reading(
+                                battle_ai::offset_policy::ReadingSource::ObservedFrequencies {
+                                    prior_mix,
+                                },
+                            ),
+                        )
+                        .without_frontier_heuristics();
+                }
+                _ => unreachable!("外层 match 已限定"),
+            }
+            Ok(agent)
         }
         "human_clone" | "gamescript_plan" => bail!(
             "agent {} 的 kind `{}` 需由隐藏信息池编排器构建（需模型/队伍上下文）",

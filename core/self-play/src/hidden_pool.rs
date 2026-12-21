@@ -908,6 +908,15 @@ fn run_hidden_matchup(
     } else {
         1.0
     };
+    // RM-AI-020 抗剥削探针：`proto_observed` / `proto_uniform` 的 NashMixAgent 在重复
+    // 对局间复用同一实例，使 `observed_opponent` 观测计数跨局累积（在线适应）；其余臂
+    // 维持每局新建（既有行为零变化）。跨局状态按对位隔离（matchup 并行不共享）。
+    let adaptive_kind = |kind: &str| matches!(kind, "proto_observed" | "proto_uniform");
+    let keep_self = adaptive_kind(&self_def.kind);
+    let keep_opp = adaptive_kind(&opp_def.kind)
+        && !(opp_def.kind == "mirror" && opp_def.of.as_deref() == Some("self"));
+    let mut persistent_a0: Option<SelfPlayAgent> = None;
+    let mut persistent_a1: Option<SelfPlayAgent> = None;
 
     for world_index in 0..world_count {
         let mut counters = MatchupCounters::default();
@@ -935,11 +944,32 @@ fn run_hidden_matchup(
                 opp_base.sourced.clone()
             };
 
-            let mut a0 = build_arm_agent(self_def, cfg, all, ctx, &self_base, 0)?;
-            let mut a1 = if opp_def.kind == "mirror" && opp_def.of.as_deref() == Some("self") {
-                build_arm_agent(self_def, cfg, all, ctx, &opp_base, 1)?
-            } else {
-                build_arm_agent(opp_def, cfg, all, ctx, &opp_base, 1)?
+            if keep_self && persistent_a0.is_none() {
+                persistent_a0 = Some(build_arm_agent(self_def, cfg, all, ctx, &self_base, 0)?);
+            }
+            if keep_opp && persistent_a1.is_none() {
+                persistent_a1 = Some(build_arm_agent(opp_def, cfg, all, ctx, &opp_base, 1)?);
+            }
+            let mut fresh_a0;
+            let mut fresh_a1;
+            let a0: &mut SelfPlayAgent = match persistent_a0.as_mut() {
+                Some(p) => p,
+                None => {
+                    fresh_a0 = build_arm_agent(self_def, cfg, all, ctx, &self_base, 0)?;
+                    &mut fresh_a0
+                }
+            };
+            let a1: &mut SelfPlayAgent = match persistent_a1.as_mut() {
+                Some(p) => p,
+                None => {
+                    fresh_a1 = if opp_def.kind == "mirror" && opp_def.of.as_deref() == Some("self")
+                    {
+                        build_arm_agent(self_def, cfg, all, ctx, &opp_base, 1)?
+                    } else {
+                        build_arm_agent(opp_def, cfg, all, ctx, &opp_base, 1)?
+                    };
+                    &mut fresh_a1
+                }
             };
             a0.set_seed(seed0 as u64);
             a1.set_seed(seed1 as u64);
@@ -971,8 +1001,8 @@ fn run_hidden_matchup(
                     global_pool,
                     &mut rng,
                     &mut rec,
-                    &mut a0,
-                    &mut a1,
+                    a0,
+                    a1,
                     None,
                     &ScriptedOpts::default(),
                 );
@@ -997,8 +1027,8 @@ fn run_hidden_matchup(
                         global_pool,
                         &mut rng,
                         &mut rec,
-                        &mut a0,
-                        &mut a1,
+                        a0,
+                        a1,
                         None,
                         &ScriptedOpts::default(),
                     )
@@ -1010,8 +1040,8 @@ fn run_hidden_matchup(
                         global_pool,
                         &mut rng,
                         &mut rec,
-                        &mut a0,
-                        &mut a1,
+                        a0,
+                        a1,
                         None,
                         &ScriptedOpts::default(),
                     )
@@ -1025,8 +1055,8 @@ fn run_hidden_matchup(
                 tr.total_turns = outcome.total_turns;
                 game_traces.push(tr);
             }
-            let gamescript_self = collect_gamescript_stats(&a0);
-            let gamescript_opp = collect_gamescript_stats(&a1);
+            let gamescript_self = collect_gamescript_stats(a0);
+            let gamescript_opp = collect_gamescript_stats(a1);
             game_outcomes.push(GameOutcomeRecord {
                 world_index: world_index as u32,
                 g,
@@ -1055,7 +1085,7 @@ fn run_hidden_matchup(
                     _ => {}
                 }
             }
-            if let SelfPlayAgent::CalibMcts(a) = &mut a0 {
+            if let SelfPlayAgent::CalibMcts(a) = a0 {
                 let records: Vec<CalibDecisionRecord> = a.take_records();
                 if outcome.end_reason != "max_turns" && outcome.end_reason != "engine_error" {
                     let y = if outcome.winner_idx == 0 { 1.0 } else { 0.0 };
@@ -2726,6 +2756,7 @@ mod tests {
             frontier_heuristics: None,
             belief_k: None,
             belief_visibility: None,
+            nash_rollouts_per_cell: None,
         };
         let mut opponents = vec![
             mk("rule_based", "rule_based", None),
@@ -3152,5 +3183,59 @@ mod tests {
         }
         // manifest 记录 trace_games
         assert_eq!(m_traced["manifest"]["trace_games"], json!(1));
+    }
+
+    /// RM-AI-020 抗剥削探针：`proto_observed` / `proto_uniform` 池臂可运行，重复局
+    /// （跨局复用同一 NashMixAgent 累积观测计数）确定性可复现。
+    #[test]
+    fn proto_observed_arm_replays_across_repeated_games() {
+        let (_dir, db_path) = write_db();
+        let mut pool = test_pool(false);
+        let mut victim = pool.self_agents[0].clone();
+        victim.id = "self_rule".into();
+        victim.kind = "rule_based".into();
+        victim.iterations = None;
+        victim.rollout_policy = None;
+        let mut obs = victim.clone();
+        obs.id = "proto_observed".into();
+        obs.kind = "proto_observed".into();
+        obs.nash_rollouts_per_cell = Some(1);
+        let mut uni = obs.clone();
+        uni.id = "proto_uniform".into();
+        uni.kind = "proto_uniform".into();
+        let mut opponents = vec![obs, uni];
+        while opponents.len() < 6 {
+            let mut r = victim.clone();
+            r.id = format!("rule_filler_{}", opponents.len());
+            opponents.push(r);
+        }
+        pool.self_agents = vec![victim];
+        pool.opponents = opponents;
+        let bytes = serde_json::to_vec(&pool).unwrap();
+        let cfg = HiddenPoolConfig {
+            pool,
+            pool_bytes: bytes,
+            pool_path: PathBuf::from("pool_v2_exploit_probe_test.json"),
+            db_path,
+            games_per_matchup: 2,
+            seed: 31,
+            threads: 1,
+            seed_data_dir: PathBuf::from("assets/seed_data"),
+            human_clone_prior: None,
+            belief_prior: None,
+            trace_games: 0,
+        };
+        let a = run_hidden_pool(&cfg).unwrap();
+        let b = run_hidden_pool(&cfg).unwrap();
+        assert_eq!(canonical_json(&a.pool_report), canonical_json(&b.pool_report));
+        let rows = a.pool_report["matrix"].as_array().unwrap();
+        for id in ["proto_observed", "proto_uniform"] {
+            let row = rows
+                .iter()
+                .find(|r| r["self"] == "self_rule" && r["opponent"] == id)
+                .unwrap();
+            assert_eq!(row["game_outcomes"].as_array().unwrap().len(), 2);
+            assert_eq!(row["single_world"]["games"], 2);
+        }
     }
 }

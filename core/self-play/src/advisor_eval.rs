@@ -1859,7 +1859,20 @@ fn evaluate_decision(
                     .iter()
                     .map(action_id_for)
                     .collect();
-                (out.chosen_action_id, out.chosen_q, legal, Vec::new())
+                // RM-AI-021 E2-B：`--arm-root-stats` 开启时导出 belief 臂根层加权动作 Q，
+                // 供 observed-consistent oracle 离线分析消费（未开启时既有报告字节不变）。
+                let mut root_actions: Vec<ActionValueOut> = out
+                    .actions
+                    .iter()
+                    .filter(|a| a.visits > 0.0)
+                    .map(|a| ActionValueOut {
+                        action_id: a.action_id.clone(),
+                        visits: a.visits.round().min(u32::MAX as f64) as u32,
+                        q: a.q,
+                    })
+                    .collect();
+                root_actions.sort_by(|a, b| a.action_id.cmp(&b.action_id));
+                (out.chosen_action_id, out.chosen_q, legal, root_actions)
             }
             other => bail!("未知 arm kind: {other}"),
         };
@@ -2904,6 +2917,7 @@ mod tests {
             frontier_heuristics: None,
             belief_k: None,
             belief_visibility: None,
+            nash_rollouts_per_cell: None,
         };
         PoolConfig {
             version: 1,
@@ -3187,6 +3201,24 @@ mod tests {
         assert!(rule.belief_k.is_none());
         let json = serde_json::to_string(rule).unwrap();
         assert!(!json.contains("belief_k"));
+        // E2-B：--arm-root-stats 开启时 belief 臂必须导出根层动作 Q（observed oracle 标签源）。
+        let r3 = evaluate_frozen(
+            &bundle, 20, 5, &arms, 2, &frozen_json, Some(&ctx), None, OpponentSamplerKind::Random, 1, 0, 0, None, true,
+        )
+        .unwrap();
+        for row in &r3.rows {
+            let a = row.arms.get("belief_5_k1").unwrap();
+            let stats = a.root_actions.as_ref().expect("belief 臂开启 root stats 必须导出");
+            assert!(!stats.is_empty(), "belief 根层动作统计非空");
+            for st in stats {
+                assert!(st.visits >= 1);
+                let d = bundle.decisions.iter().find(|d| d.id == row.id).unwrap();
+                assert!(
+                    d.legal_actions.iter().any(|x| x.action_id == st.action_id),
+                    "belief 根层统计动作必须在冻结合法集内"
+                );
+            }
+        }
     }
 
     #[test]
