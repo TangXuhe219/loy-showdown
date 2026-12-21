@@ -732,7 +732,7 @@ mod tests {
         let plan = GatePlan {
             // ADR-242：policy 先验未启用（None / 占位值不进执行路径）
             policy_net: None,
-            policy_prior_visits: 30,
+            policy_prior_weight: 1.25,
             policy_prune_max_actions: 64,
             policy_prune_gather_threshold: 8.0,
             kind0: AgentKind::Rule,

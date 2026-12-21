@@ -1222,7 +1222,8 @@ pub struct PolicyEvalCtx {
     pub pruner: ActionPruner,
     /// 候选掩码语义（sidecar `mask_policy` 单源；`AllLegal` 时忽略 `pruner`）。
     pub mask_policy: PolicyMaskPolicy,
-    pub prior_visits_k: u32,
+    /// PUCT 先验权重 w（ADR-511 S0；旧 `prior_visits_k` 虚拟访问语义已废止）。
+    pub prior_weight: f64,
     pub features_mode: ValueNetFeatureMode,
 }
 
@@ -1639,7 +1640,7 @@ fn run_arm_mcts_policy(
     let prior = PolicyPrior::new(
         priors.client.clone(),
         priors.pruner.clone(),
-        priors.prior_visits_k,
+        priors.prior_weight,
     )
     .with_mask_policy(priors.mask_policy)
     .with_features_mode(priors.features_mode);
@@ -2305,8 +2306,8 @@ pub struct AdvisorEvalConfig {
     pub belief_prior: Option<PathBuf>,
     /// 根层 student policy 先验实验：policy 头 ONNX（`policy_<N>` 臂必需）。
     pub policy_net: Option<PathBuf>,
-    /// 根层策略先验总虚拟访问量 k（缺省 30，ADR-242 k 扫描口径）。
-    pub policy_prior_visits: u32,
+    /// PUCT 先验权重 w（ADR-511 S0；旧 k 虚拟访问语义已废止）。
+    pub policy_prior_weight: f64,
     /// policy 先验特征口径：`observed`（玩家侧，默认）| `omniscient`。
     pub policy_features_mode: String,
     /// 候选裁剪配方（必须与训练侧 teacher_prune 相等；observed_a 为 64 / 8.0）。
@@ -2516,8 +2517,8 @@ pub fn compute_advisor_eval(cfg: &AdvisorEvalConfig) -> Result<EvalRunOutput> {
             PolicyMaskPolicy::AllLegal => "prune=all_legal（忽略 ActionPruner）".to_string(),
         };
         policy_note = Some(format!(
-            "policy 臂口径：根层 PolicyPrior（k={}，features_mode={}，mask_policy={}，{}，model={}，file_hash={}，sidecar_engine_rule_hash={}，engine_hash_bound={}）；只进 L1 搜索根层软先验（价值层/博弈层未改）；搜索状态仍为冻结集 v1 全知口径（与同迭代 mcts 臂相同），仅先验特征走 observed/曝光口径（重放可见性）——单变量对照：mcts_<N> vs policy_<N> 只差根层先验",
-            cfg.policy_prior_visits,
+            "policy 臂口径：根层 PolicyPrior（w={}（PUCT，ADR-511 S0），features_mode={}，mask_policy={}，{}，model={}，file_hash={}，sidecar_engine_rule_hash={}，engine_hash_bound={}）；只进 L1 搜索根层软先验（价值层/博弈层未改）；搜索状态仍为冻结集 v1 全知口径（与同迭代 mcts 臂相同），仅先验特征走 observed/曝光口径（重放可见性）——单变量对照：mcts_<N> vs policy_<N> 只差根层先验",
+            cfg.policy_prior_weight,
             cfg.policy_features_mode,
             mask_label,
             prune_desc,
@@ -2540,7 +2541,7 @@ pub fn compute_advisor_eval(cfg: &AdvisorEvalConfig) -> Result<EvalRunOutput> {
                 cfg.policy_prune_gather_threshold,
             ),
             mask_policy,
-            prior_visits_k: cfg.policy_prior_visits,
+            prior_weight: cfg.policy_prior_weight,
             features_mode,
         })
     } else {
@@ -2991,7 +2992,7 @@ mod tests {
             client: std::sync::Arc::new(ZeroPolicy),
             pruner: ActionPruner::new(64, 8.0),
             mask_policy: PolicyMaskPolicy::TeacherPrune,
-            prior_visits_k: 10,
+            prior_weight: 1.25,
             features_mode: ValueNetFeatureMode::Observed,
         };
         let arms = ArmSpec::parse_list("mcts_5,policy_5").unwrap();

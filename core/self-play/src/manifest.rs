@@ -118,7 +118,7 @@ pub struct ManifestArgs {
     #[serde(default)]
     pub policy_net: Option<String>,
     #[serde(default)]
-    pub policy_prior_visits: Option<u32>,
+    pub policy_prior_weight: Option<f64>,
     /// 候选掩码配方（= policy sidecar teacher_prune，显式传参已等值断言）。
     #[serde(default)]
     pub policy_prune_max_actions: Option<usize>,

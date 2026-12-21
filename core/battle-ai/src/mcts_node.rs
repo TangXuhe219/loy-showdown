@@ -1,5 +1,6 @@
 use battle_core::models::battle_action::BattleAction;
 use battle_core::models::battle_state::BattleState;
+use std::collections::HashMap;
 
 use crate::rng::SimpleRng;
 
@@ -126,6 +127,53 @@ impl MctsNode {
         // C × sqrt(ln(N_parent) / N_child)
         let explore = 1.414 * ((parent_visits as f64).ln() / self.visits as f64).sqrt();
         exploit + explore
+    }
+
+    /// PUCT 值（ADR-511 S0 · 根层策略先验专用；AlphaZero 式）。
+    ///
+    /// 公式：PUCT = Q(s,a) + w × p_a × sqrt(N_parent) / (1 + N_child)
+    /// - Q(s,a) = avgReward（**只含真实模拟证据**——先验不写 visits/total_reward，
+    ///   旧虚拟访问按中性 0.5 计入 Q 的污染（ADR-505 §18.16 E）按构造消除）
+    /// - p_a = 根层候选内 softmax 概率（policy 头）；非候选动作 p_a = 0（纯利用）
+    /// - w = 先验权重（CLI `--policy-prior-weight`；对应 AlphaZero c_puct）
+    /// - 未访问节点返回 INFINITY 确保优先探索（与 UCB1 同语义）
+    pub fn puct_value(&self, parent_visits: u32, prior_p: f64, prior_weight: f64) -> f64 {
+        if self.visits == 0 {
+            return f64::INFINITY;
+        }
+        let exploit = self.avg_reward();
+        let explore =
+            prior_weight * prior_p * (parent_visits as f64).sqrt() / (1.0 + self.visits as f64);
+        exploit + explore
+    }
+
+    /// 根层 PUCT 选择：按 [Self::puct_value] 选最高子节点。
+    ///
+    /// [prior]：根层候选槽位 → 概率表；缺项槽位按 p_a=0（纯利用）参与。
+    /// [prior_weight]：先验权重 w。
+    pub fn select_best_child_puct(
+        &self,
+        arena: &[MctsNode],
+        prior: &HashMap<u16, f64>,
+        prior_weight: f64,
+    ) -> usize {
+        let mut best_idx = self.children_indices[0];
+        let mut best_value = f64::NEG_INFINITY;
+        for &child_idx in &self.children_indices {
+            let child = &arena[child_idx];
+            let prior_p = child
+                .action
+                .as_ref()
+                .and_then(battle_core::models::battle_action::action_slot)
+                .and_then(|slot| prior.get(&slot).copied())
+                .unwrap_or(0.0);
+            let value = child.puct_value(self.visits, prior_p, prior_weight);
+            if value > best_value {
+                best_value = value;
+                best_idx = child_idx;
+            }
+        }
+        best_idx
     }
 
     /// 选择 UCB1 值最高的子节点。

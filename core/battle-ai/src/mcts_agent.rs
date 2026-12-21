@@ -73,9 +73,11 @@ pub struct SearchTree {
     simulations: u32,
     /// 内存安全阀触发的重建次数（观测用，不参与搜索）。
     rebuilds: u32,
-    /// 根层策略先验虚拟访问表（ADR-242 通道）：`open_tree` 在计时窗外算好一次，
-    /// 根层铺满时按槽位注入；`None` = 无先验（历史行为逐字节一致）。
-    root_policy_prior: Option<HashMap<u16, u32>>,
+    /// 根层策略先验概率表（ADR-242 通道 · ADR-511 S0 改 PUCT 语义）：
+    /// `open_tree` 在计时窗外算好一次，候选槽位 → softmax 概率；**只进根层选择
+    /// 公式（PUCT），不写 visits/total_reward**（Q 只含真实模拟证据）。
+    /// `None` = 无先验（历史行为逐字节一致）。
+    root_policy_prior: Option<HashMap<u16, f64>>,
 }
 
 impl SearchTree {
@@ -179,11 +181,15 @@ pub enum PolicyMaskPolicy {
     AllLegal,
 }
 
-/// 根层策略先验配置（ADR-242 方案 A）。
+/// 根层策略先验配置（ADR-242 方案 A；**ADR-511 S0 改 PUCT 语义**）。
 ///
 /// 语义：每次 [MctsAgent::search] 起**计时窗口前**，对当前根局面编码 → policy 头
-/// logits → **候选内** softmax → 根层虚拟访问 `v_i = round(k · p_i)`（中性
-/// reward 0.5，与 ADR-068 出场序先验同通道同语义，模拟证据可稀释/推翻）。
+/// logits → **候选内** softmax 概率 p_i → 根层选择按 **PUCT** 引导：
+/// `Q + w · p_a · √N_parent / (1 + N_child)`。先验**不写 visits/total_reward**
+/// ——Q 只含真实模拟证据，旧「虚拟访问按中性 0.5 计入 Q」的污染
+/// （ADR-505 §18.16 E：mean best_q=.762 而 77.7% 决策学生 pick Q>0.5，
+/// 先验越强越把好动作拉向 0.5）按构造消除；先验的作用从「伪造证据」变为
+/// 「分配真实模拟预算」（先验偏好的动作获得**更多**而非更少真实证据）。
 /// 候选集由 [PolicyMaskPolicy] 决定（默认 `TeacherPrune` = ActionPruner 裁剪；
 /// `AllLegal` = 全合法动作），必须与训练侧候选口径一致（L1-019）。
 pub struct PolicyPrior {
@@ -194,8 +200,9 @@ pub struct PolicyPrior {
     pub pruner: crate::action_pruner::ActionPruner,
     /// 候选掩码语义（默认 `TeacherPrune`；`AllLegal` 时先验候选 = 全部合法动作）。
     pub mask_policy: PolicyMaskPolicy,
-    /// 总虚拟访问量 k（候选 i 的虚拟访问 = round(k · p_i)；k 扫描 10/30/100）。
-    pub prior_visits_k: u32,
+    /// PUCT 先验权重 w（对应 AlphaZero c_puct；旧 `prior_visits_k` 虚拟访问量语义
+    /// 已废止——ADR-511 S0）。w 越大先验引导越强；w=0 等价无先验。
+    pub prior_weight: f64,
     /// 特征口径（ADR-140/179 口径守卫）：默认全知（ADR-242 自对弈/teacher 口径）；
     /// 军师玩家侧必须用 `Observed` + 同一曝光快照，禁止全知 policy 网进玩家侧。
     pub features_mode: crate::value_network::ValueNetFeatureMode,
@@ -206,17 +213,18 @@ pub struct PolicyPrior {
 }
 
 impl PolicyPrior {
-    /// 默认全知口径构造（ADR-242 既有调用方零行为变化；掩码默认 `TeacherPrune`）。
+    /// 默认全知口径构造（掩码默认 `TeacherPrune`；`prior_weight` 对应 AlphaZero
+    /// c_puct，首版默认由调用方显式传入）。
     pub fn new(
         client: std::sync::Arc<dyn crate::value_network::PolicyNetClient + Send + Sync>,
         pruner: crate::action_pruner::ActionPruner,
-        prior_visits_k: u32,
+        prior_weight: f64,
     ) -> Self {
         Self {
             client,
             pruner,
             mask_policy: PolicyMaskPolicy::TeacherPrune,
-            prior_visits_k,
+            prior_weight,
             features_mode: crate::value_network::ValueNetFeatureMode::Omniscient,
             reveal: std::sync::Arc::new(std::sync::RwLock::new([[[false; 4]; 9]; 2])),
         }
@@ -481,7 +489,7 @@ impl MctsAgent {
         &self,
         state: &BattleState,
         side_idx: usize,
-    ) -> Option<HashMap<u16, u32>> {
+    ) -> Option<HashMap<u16, f64>> {
         let cfg = self.policy_prior.as_ref()?;
         let legal = self.generate_legal_actions(state, side_idx);
         if legal.is_empty() {
@@ -534,13 +542,11 @@ impl MctsAgent {
         if !sum.is_finite() || sum <= 0.0 {
             return None; // NaN/inf logits ⇒ 无先验降级（不猜）
         }
+        // ADR-511 S0：候选内概率原样返回（不做 k·p 舍入——PUCT 选择公式直接消费
+        // 概率，且舍入会truncate小概率候选的引导）。
         let mut prior = HashMap::with_capacity(pairs.len());
         for ((slot, _), e) in pairs.iter().zip(exps.iter()) {
-            let p = e / sum;
-            let v = (f64::from(cfg.prior_visits_k) * p).round() as u32;
-            if v > 0 {
-                prior.insert(*slot, v);
-            }
+            prior.insert(*slot, e / sum);
         }
         Some(prior)
     }
@@ -602,7 +608,7 @@ impl MctsAgent {
             None => !self.budget_exhausted(),
         } {
             // 1. Selection
-            let selected_idx = self.select(root_idx, &arena, &mut rng);
+            let selected_idx = self.select(root_idx, &arena, &mut rng, root_policy_prior.as_ref());
             // 2. Expansion
             let expanded_idx =
                 self.expand_with_root_prior(selected_idx, &mut arena, &mut rng, root_policy_prior.as_ref());
@@ -653,7 +659,7 @@ impl MctsAgent {
         self.last_simulation_count.set(0);
 
         loop {
-            let selected_idx = self.select(root_idx, &arena, &mut rng);
+            let selected_idx = self.select(root_idx, &arena, &mut rng, None);
             let expanded_idx = self.expand(selected_idx, &mut arena, &mut rng);
             let reward = self.simulate(expanded_idx, &arena, &mut rng);
             self.backpropagate(expanded_idx, reward, &mut arena);
@@ -926,8 +932,10 @@ impl MctsAgent {
     /// 单次迭代：选择 → 展开 → 模拟 → 回传；`tree.simulations += 1`。
     ///
     /// 调用方在每次迭代前自行检查内存安全阀（[`Self::rebuild_tree_keep_root_stats`]）。
+    /// 根层策略先验（ADR-511 S0）在 Selection 的根节点以 PUCT 生效。
     pub fn iterate_tree(&self, tree: &mut SearchTree) {
-        let selected_idx = self.select(0, &tree.arena, &mut tree.rng);
+        let prior = tree.root_policy_prior.clone();
+        let selected_idx = self.select(0, &tree.arena, &mut tree.rng, prior.as_ref());
         let expanded_idx = self.expand(selected_idx, &mut tree.arena, &mut tree.rng);
         let reward = self.simulate(expanded_idx, &tree.arena, &mut tree.rng);
         self.backpropagate(expanded_idx, reward, &mut tree.arena);
@@ -938,7 +946,7 @@ impl MctsAgent {
     /// `root_min_visits > 0` 由 `search_stats_impl` 调用）。根层有子节点访问数
     /// 低于配额时，强制选「访问数最少」的根层子节点（并列按加入顺序）作为本次
     /// 迭代起点，再从该节点按正常 UCB 向下选择；全部达到配额后等价于
-    /// [`Self::iterate_tree`]。
+    /// [`Self::iterate_tree`]（配额优先于 PUCT 引导——先证后引，口径同 §18.10）。
     fn iterate_tree_with_root_floor(&self, tree: &mut SearchTree) {
         let forced_root_child = {
             let root = &tree.arena[0];
@@ -953,9 +961,10 @@ impl MctsAgent {
             }
             best.map(|(_, ci)| ci)
         };
+        let prior = tree.root_policy_prior.clone();
         let selected_idx = match forced_root_child {
-            Some(ci) => self.select_from(ci, &tree.arena, &mut tree.rng),
-            None => self.select(0, &tree.arena, &mut tree.rng),
+            Some(ci) => self.select_from(ci, &tree.arena, &mut tree.rng, prior.as_ref()),
+            None => self.select(0, &tree.arena, &mut tree.rng, prior.as_ref()),
         };
         let expanded_idx = self.expand(selected_idx, &mut tree.arena, &mut tree.rng);
         let reward = self.simulate(expanded_idx, &tree.arena, &mut tree.rng);
@@ -1019,21 +1028,48 @@ impl MctsAgent {
 
     /// Selection：从根节点递归选择 UCB1 值最高的子节点。
     ///
+    /// [root_prior]：根层策略先验概率表（ADR-511 S0 PUCT）；`None` = 无先验
+    /// （历史 UCB1 行为逐字节一致）。
+    ///
     /// 返回选中节点在竞技场中的索引。
-    fn select(&self, root_idx: usize, arena: &[MctsNode], rng: &mut SimpleRng) -> usize {
-        self.select_from(root_idx, arena, rng)
+    fn select(
+        &self,
+        root_idx: usize,
+        arena: &[MctsNode],
+        rng: &mut SimpleRng,
+        root_prior: Option<&HashMap<u16, f64>>,
+    ) -> usize {
+        self.select_from(root_idx, arena, rng, root_prior)
     }
 
     /// 从指定节点（根或某根层子节点）开始按正常 UCB 向下选择；供
     /// [`Self::iterate_tree_with_root_floor`] 强制根层动作时复用同一选择逻辑。
-    fn select_from(&self, start_idx: usize, arena: &[MctsNode], rng: &mut SimpleRng) -> usize {
+    ///
+    /// [root_prior] 仅在**根节点**的选择生效（PUCT，ADR-511 S0）：先验概率进
+    /// 选择公式、不进 Q 账；根层以下与非根起点一律 UCB1（先验只在根存在一次）。
+    /// smooth_uct 与根先验组合时根层以 PUCT 为准（先验是比 η 调度更明确的引导源）。
+    fn select_from(
+        &self,
+        start_idx: usize,
+        arena: &[MctsNode],
+        rng: &mut SimpleRng,
+        root_prior: Option<&HashMap<u16, f64>>,
+    ) -> usize {
         let mut node_idx = start_idx;
         loop {
             let node = &arena[node_idx];
             if node.children_indices.is_empty() || !node.is_fully_expanded() {
                 break;
             }
-            if self.use_smooth_uct {
+            let is_root = node.parent_idx.is_none();
+            if let (true, Some(prior)) = (is_root, root_prior) {
+                let weight = self
+                    .policy_prior
+                    .as_ref()
+                    .map(|p| p.prior_weight)
+                    .unwrap_or(0.0);
+                node_idx = node.select_best_child_puct(arena, prior, weight);
+            } else if self.use_smooth_uct {
                 // 从搜索主 RNG 派生（审计 P1-确定性：此前每节点 from_entropy
                 // ⇒ 种子态也复现不了）
                 let mut rng = SimpleRng::from_seed(rng.next_u32());
@@ -1077,7 +1113,7 @@ impl MctsAgent {
         node_idx: usize,
         arena: &mut Vec<MctsNode>,
         rng: &mut SimpleRng,
-        policy_prior: Option<&HashMap<u16, u32>>,
+        policy_prior: Option<&HashMap<u16, f64>>,
     ) -> usize {
         // 检查是否有未尝试的动作
         let has_untried = match &arena[node_idx].untried_actions {
@@ -1154,21 +1190,13 @@ impl MctsAgent {
                         }
                     }
                 }
-                // 根层策略先验（ADR-242 方案 A）：裁剪候选内动作按 policy 分布
-                // 预置虚拟访问（中性 reward 0.5，与上方同语义）。与 root_switch_prior
-                // 互斥（构造期二选一，见 with_policy_prior）；槽位越界（action_slot
-                // None）不在此分支——compute 侧已剔除（L1-019 不赋先验）。
-                if let Some(prior) = policy_prior {
-                    if let Some(slot) = action_slot(&action) {
-                        if let Some(&v) = prior.get(&slot) {
-                            if v > 0 {
-                                arena[child_idx].visits =
-                                    arena[child_idx].visits.saturating_add(v);
-                                arena[child_idx].total_reward += f64::from(v) * 0.5;
-                            }
-                        }
-                    }
-                }
+                // 根层策略先验（ADR-242 方案 A → **ADR-511 S0 改 PUCT**）：策略先验
+                // **不再注入虚拟访问**——旧「中性 reward 0.5 计入 Q」的污染
+                // （ADR-505 §18.16 E）按构造消除；先验概率改为在根层 Selection 以
+                // PUCT 引导真实模拟预算（见 select_from / MctsNode::puct_value）。
+                // `policy_prior` 参数保留占位（同签名传参），此分支为空即语义：
+                // 展开阶段零先验写入。与 root_switch_prior 互斥（构造期二选一）。
+                let _ = policy_prior;
             }
 
             // 将子节点索引加入父节点的 children_indices
@@ -2435,7 +2463,7 @@ mod tests {
 
         let mut arena = vec![MctsNode::new(state.clone(), 0, None, None, None)];
         let mut rng = SimpleRng::from_seed(7);
-        let idx = agent.select(0, &arena, &mut rng);
+        let idx = agent.select(0, &arena, &mut rng, None);
         assert_eq!(idx, 0);
     }
 
@@ -2677,23 +2705,24 @@ mod tests {
         }
     }
 
-    fn policy_prior_agent(k: u32, logits: Vec<f64>) -> MctsAgent {
+    fn policy_prior_agent(w: f64, logits: Vec<f64>) -> MctsAgent {
         use crate::action_pruner::ActionPruner;
         MctsAgent::new(Box::new(RandomOpponentSampler), None, 50, 20, |_a, _t| 1.0)
             .with_policy_prior(PolicyPrior::new(
                 std::sync::Arc::new(FixedLogitsClient(logits)),
                 ActionPruner::new(64, 8.0), // v3 teacher 批配方（ADR-242 §2）
-                k,
+                w,
             ))
     }
 
-    /// 根层注入（ADR-242 §4.3）：候选槽位命中 → 虚拟访问 + 中性 reward；
-    /// 非根层不注入；未命中槽位不注入；None 通道 = 零注入（历史一致）。
+    /// 根层先验（ADR-242 §4.3 → ADR-511 S0 PUCT 语义）：**展开零注入**——
+    /// 先验命中与否都不写 visits/total_reward（Q 只含真实模拟证据，0.5-Q 污染
+    /// 按构造消除）；先验引导只发生在根层 Selection（PUCT）。
     #[test]
-    fn test_policy_prior_root_injection() {
-        let agent = policy_prior_agent(30, vec![0.0; 61]);
+    fn test_policy_prior_no_injection_and_puct_selection() {
+        let agent = policy_prior_agent(1.25, vec![0.0; 61]);
         let mut prior = HashMap::new();
-        prior.insert(0u16, 40u32); // slot 0 = UseSkill{skill_index:0, 无共鸣, 无抉择}
+        prior.insert(0u16, 0.9f64); // slot 0 = UseSkill{skill_index:0, 无共鸣, 无抉择}
 
         let state = create_test_state();
         let mut arena: Vec<MctsNode> = Vec::new();
@@ -2711,12 +2740,13 @@ mod tests {
 
         // pop() 取尾 ⇒ 第一次展开 SwitchPet{1}（slot 48 未命中）
         let c_miss = agent.expand_with_root_prior(0, &mut arena, &mut rng, Some(&prior));
-        assert_eq!(arena[c_miss].visits, 0, "未命中槽位不注入");
+        assert_eq!(arena[c_miss].visits, 0, "未命中槽位零注入");
+        assert_eq!(arena[c_miss].total_reward, 0.0);
 
-        // 第二次展开 UseSkill{0}（slot 0 命中）
+        // 第二次展开 UseSkill{0}（slot 0 命中）——同样零注入（PUCT：先验不写 Q 账）
         let c_hit = agent.expand_with_root_prior(0, &mut arena, &mut rng, Some(&prior));
-        assert_eq!(arena[c_hit].visits, 40, "命中槽位预置 40 虚拟访问");
-        assert!((arena[c_hit].total_reward - 20.0).abs() < 1e-9, "虚拟访问价值 = 40 × 0.5");
+        assert_eq!(arena[c_hit].visits, 0, "命中槽位也零注入（ADR-511 S0）");
+        assert_eq!(arena[c_hit].total_reward, 0.0, "先验不产生任何虚拟回报");
 
         // 非根层不注入
         arena[c_hit].untried_actions = Some(vec![
@@ -2737,12 +2767,32 @@ mod tests {
         ));
         let c_none = agent.expand_with_root_prior(0, &mut arena2, &mut rng, None);
         assert_eq!(arena2[c_none].visits, 0, "None 先验 = 历史行为零注入");
+
+        // PUCT 根层选择：两子节点各 1 次真实模拟、同回报 ⇒ 先验概率高者胜出
+        arena[0].visits = 2;
+        arena[c_miss].visits = 1;
+        arena[c_miss].total_reward = 0.5;
+        arena[c_hit].visits = 1;
+        arena[c_hit].total_reward = 0.5;
+        let picked = arena[0].select_best_child_puct(&arena, &prior, 1.25);
+        assert_eq!(picked, c_hit, "同证据下 PUCT 应选先验概率高的子节点");
+
+        // w=0 ⇒ PUCT 退化为纯利用（并列取先遍历者，先验无引导）
+        let picked0 = arena[0].select_best_child_puct(&arena, &prior, 0.0);
+        assert_eq!(picked0, arena[0].children_indices[0], "w=0 等价无先验引导");
+
+        // PUCT 值公式逐项核对：Q + w·p·√N_parent/(1+N_child)
+        let v = arena[c_hit].puct_value(2, 0.9, 1.25);
+        let expect = 0.5 + 1.25 * 0.9 * (2.0f64).sqrt() / (1.0 + 1.0);
+        assert!((v - expect).abs() < 1e-12, "PUCT 公式 {v} vs {expect}");
+        // 未访问节点优先探索（与 UCB1 同语义）
+        assert_eq!(arena[grandchild].puct_value(2, 0.9, 1.25), f64::INFINITY);
     }
 
     /// 互斥断言（ADR-242 §4.3）：后挂者让位，两者不得同时存在。
     #[test]
     fn test_policy_prior_mutually_exclusive_with_root_switch_prior() {
-        let agent = policy_prior_agent(30, vec![0.0; 61])
+        let agent = policy_prior_agent(1.25, vec![0.0; 61])
             .with_root_switch_prior(HashMap::from([(1usize, 50u32)]));
         assert!(agent.policy_prior.is_none(), "root_switch_prior 后挂 ⇒ policy_prior 让位");
         assert!(agent.root_switch_prior.is_some());
@@ -2754,21 +2804,20 @@ mod tests {
             .with_policy_prior(PolicyPrior::new(
                 std::sync::Arc::new(FixedLogitsClient(vec![0.0; 61])),
                 crate::action_pruner::ActionPruner::new(64, 8.0),
-                30,
+                1.25,
             ));
         assert!(agent3.root_switch_prior.is_none(), "policy_prior 后挂 ⇒ root_switch_prior 让位");
         assert!(agent3.policy_prior.is_some());
     }
 
-    /// 掩码对齐 + 候选内 softmax（ADR-242 §4.3）：先验键 ⊆ 裁剪候选槽位；
-    /// 常数 logits ⇒ 候选均匀 softmax，各键 = round(k/n) 且总和有界。
+    /// 掩码对齐 + 候选内 softmax（ADR-242 §4.3 / ADR-511 S0 概率口径）：先验键 ⊆
+    /// 裁剪候选槽位；常数 logits ⇒ 候选均匀 softmax，每键 = 1/n、总和 = 1。
     /// 夹具 = emergency_state（双宠 + 攻击技 ⇒ 有技能/换人候选；create_test_state
     /// 单宠无技能 → 合法动作空 → 正确降级 None，不适用于本用例）。
     #[test]
     fn test_compute_root_policy_prior_candidate_mask_and_softmax() {
         use crate::action_pruner::ActionPruner;
-        let k = 30u32;
-        let agent = policy_prior_agent(k, vec![0.0; 61]); // 常数 logits ⇒ 均匀
+        let agent = policy_prior_agent(1.25, vec![0.0; 61]); // 常数 logits ⇒ 均匀
         let state = emergency_state(100, 100, 100, 100, 30);
         let got = agent.compute_root_policy_prior(&state, 0)
             .expect("正常状态应产出先验表");
@@ -2786,23 +2835,24 @@ mod tests {
             assert!(cand_slots.contains(key), "先验槽位 {key} 不在裁剪候选内（L1-019）");
         }
 
-        // 常数 logits ⇒ 均匀 softmax：每键 = round(k/n)，无 NaN，值域 (0, k]
+        // 常数 logits ⇒ 均匀 softmax：每键 = 1/n（无舍入——PUCT 直接消费概率），
+        // 无 NaN，值域 (0, 1]，总和 = 1
         let n = cand_slots.len();
+        let expect_each = 1.0 / (n as f64);
         for v in got.values() {
-            assert!(*v > 0 && *v <= k, "虚拟访问 {v} 越界 (0, {k}]");
+            assert!(*v > 0.0 && *v <= 1.0, "先验概率 {v} 越界 (0, 1]");
+            assert!((*v - expect_each).abs() < 1e-12, "均匀 logits ⇒ 每候选 1/n = {expect_each}");
         }
-        let expect_each = ((k as f64) / (n as f64)).round() as u32;
-        for v in got.values() {
-            assert_eq!(*v, expect_each, "均匀 logits ⇒ 每候选 round(k/n) = {expect_each}");
-        }
+        let sum: f64 = got.values().sum();
+        assert!((sum - 1.0).abs() < 1e-9, "候选内概率和 = 1（got {sum}）");
     }
 
-    /// 高 logit 候选占先（softmax 加权）：单候选 logit +10 ⇒ 其虚拟访问逼近 k，
-    /// 其余候选逼近 0（round 后可为 0 = 不注入，动作仍可被搜索选中）。
+    /// 高 logit 候选占先（softmax 加权）：单候选 logit +10 ⇒ 其概率逼近 1，
+    /// 其余候选逼近 0（小概率候选不再被舍入清零——PUCT 消费连续概率）。
     #[test]
     fn test_compute_root_policy_prior_weights_by_logit() {
         use crate::action_pruner::ActionPruner;
-        let agent_base = policy_prior_agent(100, vec![0.0; 61]);
+        let agent_base = policy_prior_agent(1.25, vec![0.0; 61]);
         let state = emergency_state(100, 100, 100, 100, 30);
         let pruner = ActionPruner::new(64, 8.0);
         let legal = agent_base.generate_legal_actions(&state, 0);
@@ -2816,10 +2866,10 @@ mod tests {
         }
         let mut logits = vec![0.0f64; 61];
         logits[cand_slots[0] as usize] = 10.0;
-        let agent = policy_prior_agent(100, logits);
+        let agent = policy_prior_agent(1.25, logits);
         let got = agent.compute_root_policy_prior(&state, 0).expect("先验表");
-        let top = got.get(&cand_slots[0]).copied().unwrap_or(0);
-        assert!(top >= 90, "logit+10 候选应占先（got {top}/100）");
+        let top = got.get(&cand_slots[0]).copied().unwrap_or(0.0);
+        assert!(top >= 0.9, "logit+10 候选应占先（got {top}）");
     }
 
     /// ADR-505 §15：`AllLegal` 掩码先验键 = 全部合法动作槽位（不经 ActionPruner）；
@@ -2828,14 +2878,13 @@ mod tests {
     fn test_compute_root_policy_prior_all_legal_mask() {
         use crate::action_pruner::ActionPruner;
         let state = emergency_state(100, 100, 100, 100, 30);
-        let k = 30u32;
         let mk_agent = |mask: PolicyMaskPolicy, pruner: ActionPruner| -> MctsAgent {
             MctsAgent::new(Box::new(RandomOpponentSampler), None, 50, 20, |_a, _t| 1.0)
                 .with_policy_prior(
                     PolicyPrior::new(
                         std::sync::Arc::new(FixedLogitsClient(vec![0.0; 61])),
                         pruner,
-                        k,
+                        1.25,
                     )
                     .with_mask_policy(mask),
                 )
@@ -2874,12 +2923,12 @@ mod tests {
     #[test]
     fn test_compute_root_policy_prior_degrades_on_bad_client() {
         let state = emergency_state(100, 100, 100, 100, 30);
-        let empty = policy_prior_agent(30, vec![]);
+        let empty = policy_prior_agent(1.25, vec![]);
         assert!(empty.compute_root_policy_prior(&state, 0).is_none(), "空 logits ⇒ 无先验降级");
 
         let mut nan_logits = vec![0.0f64; 61];
         nan_logits[0] = f64::NAN;
-        let nan_agent = policy_prior_agent(30, nan_logits);
+        let nan_agent = policy_prior_agent(1.25, nan_logits);
         // NaN 在 max/sum 传播 ⇒ None；即便 max 落在别槽，含 NaN 的 exp 仍污染 sum
         assert!(nan_agent.compute_root_policy_prior(&state, 0).is_none(), "NaN logits ⇒ 无先验降级");
     }
@@ -2892,9 +2941,9 @@ mod tests {
         assert!(action_slot(&BattleAction::SwitchPet { pet_index: 6, use_resonance: false }).is_none());
 
         // expand 侧：越界动作（若混入 untried）不命中任何先验键
-        let agent = policy_prior_agent(30, vec![0.0; 61]);
+        let agent = policy_prior_agent(1.25, vec![0.0; 61]);
         let mut prior = HashMap::new();
-        prior.insert(0u16, 40u32);
+        prior.insert(0u16, 0.9f64);
         let mut arena: Vec<MctsNode> = Vec::new();
         arena.push(MctsNode::new(
             create_test_state(),
@@ -2936,7 +2985,7 @@ mod tests {
         let prior = PolicyPrior::new(
             Arc::new(SpyClient(captured.clone())),
             ActionPruner::new(64, 8.0),
-            30,
+            1.25,
         )
         .with_features_mode(ValueNetFeatureMode::Observed);
         let agent = MctsAgent::new(Box::new(RandomOpponentSampler), None, 50, 20, |_a, _t| 1.0)
@@ -2984,7 +3033,7 @@ mod tests {
             "无先验时根层每动作恰好 1 次模拟访问"
         );
 
-        let with_prior = policy_prior_agent(30, vec![0.0; 61]);
+        let with_prior = policy_prior_agent(1.25, vec![0.0; 61]);
         let prior = with_prior
             .compute_root_policy_prior(&state, 0)
             .expect("应产出先验表");
@@ -2994,18 +3043,19 @@ mod tests {
             .expect("有合法动作");
         with_prior.expand_root_layer_tree(&mut tree_prior, |_| false);
         let stats_prior = with_prior.tree_root_stats(&tree_prior);
-        let (hit_action, hit) = stats_prior
-            .iter()
-            .find(|(a, _)| action_slot(a).map(|s| prior.contains_key(&s)).unwrap_or(false))
-            .expect("至少一个命中先验槽位的根动作");
-        let slot = action_slot(hit_action).unwrap();
-        let v = prior[&slot];
+        // ADR-511 S0：先验命中槽位**零虚拟访问**——根层铺满后每动作（命中与否）
+        // 恰好 1 次真实模拟访问，与无先验一致（先验引导只发生在后续 Selection）。
         assert!(
-            hit.visits >= 1 + v,
-            "命中先验槽位 visits={} 应 ≥ 1 次模拟 + 虚拟访问 {}",
-            hit.visits,
-            v
+            stats_prior.iter().all(|(_, s)| s.visits == 1),
+            "PUCT 先验不写 visits：命中与否都恰好 1 次真实访问"
         );
+        assert!(
+            stats_prior.iter().all(|(_, s)| s.total_reward <= 1.0),
+            "先验不产生虚拟回报（total_reward 只来自真实模拟）"
+        );
+        // 概率表合法性：候选内和 = 1
+        let sum: f64 = prior.values().sum();
+        assert!((sum - 1.0).abs() < 1e-9, "先验概率和 = 1（got {sum}）");
     }
     // ── ADR-244 D4②：阵亡补位 = 树内决策点（不是「第一个存活」的固定策略）───────
     #[test]
