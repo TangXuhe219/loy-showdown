@@ -263,9 +263,10 @@ const CARDS = __CARDS_JSON__;
 const KEY = 'audit_cards_verdicts_v1';
 const VERDICTS = [['student_better','学生更好'],['equal','差不多'],['worse','学生更差'],['unclear','看不清']];
 const TAGS = [['energy','能量'],['robustness','稳健'],['tempo','节奏'],['tie','并列最优'],['noise','局面太乱']];
-function load(){ try { return JSON.parse(localStorage.getItem(KEY)||'{}'); } catch(e){ return {}; } }
-function save(d){ localStorage.setItem(KEY, JSON.stringify(d)); }
-function state(d){ const s = load(); return s[d.id] || (s[d.id] = {verdict:'', tags:[], note:''}); }
+let MEM = null;
+function load(){ if (MEM != null) return MEM; try { const raw = localStorage.getItem(KEY); if (raw != null) MEM = JSON.parse(raw); } catch(e){} if (MEM == null) MEM = {}; return MEM; }
+function save(d){ MEM = d; try { localStorage.setItem(KEY, JSON.stringify(d)); } catch(e){} }
+function state(id){ const s = load(); return s[id] || (s[id] = {verdict:'', tags:[], note:''}); }
 function label(d, aid){ const a=(d.legal_actions||[]).find(x=>x.action_id===aid); return a? a.label : aid; }
 function petHtml(p){
   const pct = p.max_hp>0? Math.round(100*p.current_hp/p.max_hp):0;
@@ -328,7 +329,7 @@ function render(){
 function setV(id,k){ state(id).verdict=k; save(load()); render(); }
 function toggleTag(id,k){ const s=state(id); s.tags=s.tags||[]; const i=s.tags.indexOf(k);
   i<0? s.tags.push(k): s.tags.splice(i,1); save(load()); render(); }
-function setNote(id,v){ state(id).note=v; const st=load(); save(st); }
+function setNote(id,v){ state(id).note=v; save(load()); }
 function exportJson(){
   const st=load(); const out=[];
   CARDS.forEach(d=>{ const v=st[d.id]||{};
@@ -337,7 +338,7 @@ function exportJson(){
   document.getElementById('dlg').showModal();
 }
 function copyOut(){ const t=document.getElementById('out'); t.select(); document.execCommand('copy'); }
-function clearAll(){ localStorage.removeItem(KEY); render(); }
+function clearAll(){ MEM=null; try { localStorage.removeItem(KEY); } catch(e){} render(); }
 document.getElementById('search').addEventListener('input', render);
 render();
 </script>
