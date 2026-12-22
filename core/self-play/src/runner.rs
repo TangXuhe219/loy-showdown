@@ -1335,7 +1335,7 @@ fn fallback_action(state: &BattleState, side_idx: usize) -> BattleAction {
 /// 结束原因判定（Dart `_determineEndReason`）：超回合 > 败方生命格归零 > 全队阵亡。
 ///
 /// 超回合口径 = 规则上限 [`battle_core::models::match_format::RULE_MAX_TURNS`]（100，
-/// 2026-11-10 分模式定案：排位 50 / 好友 100；自对弈没有「游戏内模式」概念，
+/// 2026-12-23 新赛季：排位 40 / 好友 100；自对弈没有「游戏内模式」概念，
 /// 取未知模式的安全上界 = 100），不是引擎死锁兜底 200——否则自对弈会产生规则外局面
 /// 并污染 teacher 标签。
 fn determine_end_reason(state: &BattleState) -> &'static str {
