@@ -18,6 +18,8 @@
  * formUid，识别缺失按空结果降级，不影响本地识别。
  * 匹配结果当前消费面 = 扫描页战场卡展示 + 浮窗镜像 JSON 透传（enemy_configs）；
  * 引擎级消费（桌面镜像无扫描侧 wasm 会话）不在本批能力内，挂账。
+ * 2026-12-23 ADR-514 P1 已开：L1/L2 产物经 battleSeedEnemyBelief 进 belief seed
+ * （assistantAutoPoller 接线）。
  * G5 兜底数据源（2026-10-14 接通）：wiki 培养参考快照（training_reference.json）
  * 「携带率高的几项」按用户口径替代旧「预填恒空」占位（快照缺失回落旧行为）。
  *
