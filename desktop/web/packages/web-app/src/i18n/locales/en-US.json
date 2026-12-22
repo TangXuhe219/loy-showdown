@@ -1207,6 +1207,7 @@
   "official_msg_type_system": "System Update",
   "official_msg_type_event": "Event Notification",
   "official_msg_type_other": "Policy Change",
+  "official_msg_view_conversation": "View conversation",
   "reply_mention_title": "Replies & @Mentions",
   "reply_mention_notification_settings": "Notification Settings",
   "reply_mention_filter_all": "All",

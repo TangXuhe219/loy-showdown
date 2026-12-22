@@ -164,6 +164,8 @@
     <string name="feedback_thread_sending">Sending…</string>
     <string name="feedback_thread_reopen_closed">Sending will reopen this feedback (back to Pending)</string>
     <string name="feedback_thread_reopen_pending_verification">Sending will move this feedback back to In Progress</string>
+    <string name="feedback_expand">Expand</string>
+    <string name="feedback_collapse">Collapse</string>
     <string name="feedback_retry">Retry</string>
     <string name="feedback_screenshot_limit">Up to %d images, max 2MB each</string>
     <string name="feedback_section_content">Feedback Content *</string>

@@ -156,6 +156,7 @@
     <string name="official_msg_type_event">活动通知</string>
     <string name="official_msg_type_other">政策变更</string>
     <string name="official_msg_type_system">系统更新</string>
+    <string name="official_msg_view_conversation">查看对话</string>
     <string name="reply_mention_filter_all">全部</string>
     <string name="reply_mention_filter_mention">仅@我</string>
     <string name="reply_mention_notification_settings">消息提醒设置</string>

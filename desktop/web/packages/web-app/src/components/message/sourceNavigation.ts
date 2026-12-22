@@ -50,3 +50,19 @@ export function sourceReplyRouteOf(sourceType: SourceType, sourceId: string, com
   if (!base) return null;
   return commentId ? `${base}?replyTo=${encodeURIComponent(commentId)}` : base;
 }
+
+/**
+ * 官方消息结构化跳转（ADR-523）：只消费服务端 link_type/link_id，不猜测正文。
+ * - feedback → /feedback?tab=mine&feedback=<id>（我的提交 Tab 并自动展开该反馈会话）
+ * - 其它/缺失 → null（不渲染跳转按钮）
+ */
+export function officialMessageLinkRoute(
+  linkType: string | null | undefined,
+  linkId: string | null | undefined,
+): string | null {
+  if (!linkType || !linkId) return null;
+  if (linkType === 'feedback') {
+    return `/feedback?tab=mine&feedback=${encodeURIComponent(linkId)}`;
+  }
+  return null;
+}

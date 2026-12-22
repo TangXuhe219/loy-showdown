@@ -68,6 +68,9 @@ export interface ServerOfficialMessage {
   /** 币附件（2026-10-13 管理端补偿发放）：可空字段，null/缺省=普通消息。 */
   coin_grant_amount?: number | null;
   coin_claimed_at?: string | null;
+  /** ADR-523：结构化跳转关联（可空；当前 link_type='feedback' + link_id=反馈 id）。 */
+  link_type?: string | null;
+  link_id?: string | null;
 }
 
 /** 领取消息币附件结果。 */

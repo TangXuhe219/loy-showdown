@@ -76,6 +76,9 @@ export interface OfficialMessage {
   coinGrantAmount: number | null;
   /** 领取时间（null=未领取；领取后按钮转已领取态）。 */
   coinClaimedAt: string | null;
+  /** ADR-523：结构化跳转关联（可空；旧持久化数据缺省视为 null）。 */
+  linkType?: string | null;
+  linkId?: string | null;
 }
 
 /** 私信会话（对齐 Flutter Conversation 摘要字段；id 为服务端 UUID 字符串，C6 接入后） */

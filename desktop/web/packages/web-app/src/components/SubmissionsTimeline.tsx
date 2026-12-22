@@ -7,6 +7,8 @@
  * - 类型筛选 chips：全部 / 反馈 / 提案
  * - 反馈卡片：#ID + 类型标签 + 状态标签 + 描述 + 创建时间；管理员最新回复、可能重复标记；
  *   pending_verification 状态可「确认已解决 / 未解决」
+ * - 反馈描述默认 3 行省略；实测溢出时显示「展开 / 收起」，展开线程后自动展示全文（ADR-523）
+ * - focusFeedbackId 命中时自动展开该反馈对话并滚动到位（官方消息「查看对话」直达，ADR-523）
  * - 提案卡片：复用 DataProposalCard（展开详情 + 撤回）
  * - 手动刷新（refreshToken 变化时亦重拉，供提交成功后同步时间线）
  *
@@ -16,7 +18,7 @@
  *
  * ✅ 符合 L1-002（API 层收口）、L1-003（UI 仅渲染）、L1-007/008（shared-ui tokens）
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { colors, spacing, typography, useToast, ConfirmModal, borderRadius } from '@loyshowdown/shared-ui';
 import {
@@ -54,12 +56,15 @@ function feedbackStatusColor(status: FeedbackItem['status']): string {
 /** 时间线中的反馈卡片（对齐 Flutter _FeedbackCard；ADR-461 增会话线程）。 */
 function FeedbackCard({
   item,
+  autoFocus,
   onConfirm,
   onReopen,
   onReplied,
   t,
 }: {
   item: FeedbackItem;
+  /** ADR-523：从官方消息「查看对话」跳入时为 true（自动展开线程并滚动到位）。 */
+  autoFocus?: boolean;
   onConfirm: (id: number) => void;
   onReopen: (id: number) => void;
   onReplied: (feedback: FeedbackItem) => void;
@@ -73,13 +78,15 @@ function FeedbackCard({
   const [threadError, setThreadError] = useState<string | null>(null);
   const [replyText, setReplyText] = useState('');
   const [sending, setSending] = useState(false);
+  // ADR-523：描述长文本展开/收起（3 行钳制 → 可展开全文；展开对话时直接显示全文）。
+  const [descExpanded, setDescExpanded] = useState(false);
+  const [descOverflow, setDescOverflow] = useState(false);
+  const descRef = useRef<HTMLParagraphElement>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const autoOpenedRef = useRef(false);
+  const descClamped = !descExpanded && !expanded;
 
-  const toggleThread = async () => {
-    if (expanded) {
-      setExpanded(false);
-      return;
-    }
-    setExpanded(true);
+  const loadThread = async () => {
     setThreadLoading(true);
     setThreadError(null);
     try {
@@ -91,6 +98,39 @@ function FeedbackCard({
       setThreadLoading(false);
     }
   };
+
+  const toggleThread = async () => {
+    if (expanded) {
+      setExpanded(false);
+      return;
+    }
+    setExpanded(true);
+    await loadThread();
+  };
+
+  // 描述溢出检测：仅在钳制态测量（展开后保留上次结果供「收起」按钮继续显示）。
+  useEffect(() => {
+    if (!descClamped) return;
+    const el = descRef.current;
+    if (!el) return;
+    const check = () => setDescOverflow(el.scrollHeight > el.clientHeight + 1);
+    check();
+    window.addEventListener('resize', check);
+    return () => window.removeEventListener('resize', check);
+  }, [item.description, descClamped]);
+
+  // ADR-523：官方消息「查看对话」直达 → 自动展开线程并放到视野中部（只自动触发一次）。
+  useEffect(() => {
+    if (!autoFocus || autoOpenedRef.current) return;
+    autoOpenedRef.current = true;
+    setExpanded(true);
+    void loadThread();
+    const raf = window.requestAnimationFrame(() => {
+      cardRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+    });
+    return () => window.cancelAnimationFrame(raf);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 仅按 autoFocus 触发一次（loadThread 每次渲染重建）
+  }, [autoFocus]);
 
   const sendReply = async () => {
     const content = replyText.trim();
@@ -120,6 +160,8 @@ function FeedbackCard({
 
   return (
     <div
+      ref={cardRef}
+      data-feedback-id={item.id}
       style={{
         background: colors.surface,
         borderRadius: borderRadius.xl,
@@ -141,20 +183,44 @@ function FeedbackCard({
           {fmtTime(item.created_at)}
         </span>
       </div>
-      {/* 描述 */}
+      {/* 描述（ADR-523：默认 3 行省略，溢出时可展开全文；展开对话时直接显示全文） */}
       <p
+        ref={descRef}
+        data-testid={`feedback_desc_${item.id}`}
         style={{
           ...typography.bodySmall,
           color: colors.textSecondary,
           margin: '8px 0 0',
-          display: '-webkit-box',
-          WebkitLineClamp: 3,
+          whiteSpace: 'pre-wrap',
+          wordBreak: 'break-word',
+          display: descClamped ? '-webkit-box' : undefined,
+          WebkitLineClamp: descClamped ? 3 : undefined,
           WebkitBoxOrient: 'vertical',
-          overflow: 'hidden',
+          overflow: descClamped ? 'hidden' : undefined,
         }}
       >
         {item.description}
       </p>
+      {descOverflow && !expanded && (
+        <button
+          type="button"
+          data-testid={`feedback_desc_toggle_${item.id}`}
+          aria-expanded={descExpanded}
+          onClick={() => setDescExpanded((v) => !v)}
+          style={{
+            marginTop: 4,
+            padding: 0,
+            border: 'none',
+            background: 'transparent',
+            color: colors.primary,
+            fontSize: 12,
+            fontWeight: 500,
+            cursor: 'pointer',
+          }}
+        >
+          {descExpanded ? t('collapse') : t('expand')}
+        </button>
+      )}
       {/* 折叠态：管理员最新回复预览（与展开后的线程同气泡语义，不再是独立“备注”块） */}
       {!expanded && item.admin_note && (
         <div style={{ marginTop: spacing.sm, display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
@@ -316,7 +382,14 @@ function FeedbackCard({
 }
 
 /** 我的提交统一时间线视图（父级保证已登录）。 */
-export default function SubmissionsTimeline({ refreshToken }: { refreshToken: number }) {
+export default function SubmissionsTimeline({
+  refreshToken,
+  focusFeedbackId = null,
+}: {
+  refreshToken: number;
+  /** ADR-523：官方消息「查看对话」直达目标（自动展开该反馈会话并滚动到位）。 */
+  focusFeedbackId?: number | null;
+}) {
   const { t } = useTranslation();
   const { toast } = useToast();
   const account = useAuthStore((s) => s.account);
@@ -463,6 +536,7 @@ export default function SubmissionsTimeline({ refreshToken }: { refreshToken: nu
             <FeedbackCard
               key={`fb-${entry.item.id}`}
               item={entry.item}
+              autoFocus={focusFeedbackId === entry.item.id}
               onConfirm={confirmFeedback}
               onReopen={reopenFeedback}
               onReplied={onReplied}

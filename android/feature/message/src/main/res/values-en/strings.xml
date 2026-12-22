@@ -156,6 +156,7 @@
     <string name="official_msg_type_event">Event Notification</string>
     <string name="official_msg_type_other">Policy Change</string>
     <string name="official_msg_type_system">System Update</string>
+    <string name="official_msg_view_conversation">View conversation</string>
     <string name="reply_mention_filter_all">All</string>
     <string name="reply_mention_filter_mention">@Me only</string>
     <string name="reply_mention_notification_settings">Notification Settings</string>

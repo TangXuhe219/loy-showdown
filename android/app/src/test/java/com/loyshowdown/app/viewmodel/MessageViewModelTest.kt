@@ -95,6 +95,16 @@ class MessageViewModelTest {
     }
 
     @Test
+    fun `loadOfficialMessages - parses link fields`() = runTest(testDispatcher) {
+        val viewModel = createViewModel()
+        viewModel.loadOfficialMessages()
+        advanceUntilIdle()
+        val linked = viewModel.uiState.value.officialMessages.firstOrNull { it.linkType == "feedback" }
+        assert(linked != null)
+        assert(linked!!.linkId == "77")
+    }
+
+    @Test
     fun `markAsRead - updates isRead`() = runTest(testDispatcher) {
         val viewModel = createViewModel()
         viewModel.loadOfficialMessages()
@@ -148,7 +158,8 @@ class MessageViewModelTest {
         // GET /api/messages — 官方消息（契约更新：仓库现直接返回 JSON 数组）。
         coEvery { messageRepo.getOfficialMessages(any()) } returns JsonParser.parseString(
             """[{"id":1,"type":"announcement","title":"版本更新","content":"v1.2.0 发布",
-              "is_read":false,"created_at":"2026-08-01T10:00:00.000Z","read_at":null}]""",
+              "is_read":false,"created_at":"2026-08-01T10:00:00.000Z","read_at":null,
+              "link_type":"feedback","link_id":"77"}]""",
         ).asJsonArray
 
         // 契约更新（2026-09）：MessageViewModel 新增 socialRepository 与 realtimeBridge 依赖。
