@@ -363,6 +363,11 @@ pub struct NashMixAgent {
     /// RM-AI-020 Batch 0 状态条件读源：`(state_bucket, action_identity) → 次数`（有界 512 键）。
     /// `ReadingSource::ObservedStateFrequencies` 优先消费当前 bucket（样本不足回退全局身份表）。
     observed_state_identity: Vec<((String, String), u32)>,
+    /// RM-AI-020 Batch 1：置信度门控有界剥削（`Some` ⇒ 决策走
+    /// `offset_policy::bounded_exploit_solution`；`None` = 旧路径逐值不变）。
+    bounded_exploit: Option<crate::offset_policy::BoundedExploitConfig>,
+    /// 最近一次 bounded 决策诊断（λ/置信度/样本/exploitability）。
+    last_bounded_exploit: Cell<crate::offset_policy::BoundedExploitTrace>,
 }
 
 /// 公开状态 bucket（仅公开信息：对手在场物种/形态、双方能量/HP 分箱、回合分箱）。
@@ -464,6 +469,8 @@ impl NashMixAgent {
             observed_opponent: Vec::new(),
             observed_identity: Vec::new(),
             observed_state_identity: Vec::new(),
+            bounded_exploit: None,
+            last_bounded_exploit: Cell::new(crate::offset_policy::BoundedExploitTrace::default()),
         }
     }
 
@@ -517,6 +524,76 @@ impl NashMixAgent {
     /// 挂/清偏移策略（对手原型层；`None` 恢复纳什语义）。
     pub fn set_offset(&mut self, policy: Option<crate::offset_policy::OffsetPolicy>) {
         self.offset = policy;
+    }
+
+    /// 挂/清置信度门控有界剥削（RM-AI-020 Batch 1；`None` 恢复旧路径）。
+    pub fn set_bounded_exploit(
+        &mut self,
+        config: Option<crate::offset_policy::BoundedExploitConfig>,
+    ) {
+        self.bounded_exploit = config;
+    }
+
+    /// 最近一次 bounded 决策诊断（未启用/未决策时 Default）。
+    pub fn last_bounded_exploit(&self) -> crate::offset_policy::BoundedExploitTrace {
+        self.last_bounded_exploit.get()
+    }
+
+    /// bounded 读源计数：优先当前公开状态 bucket（样本足），否则全局动作身份计数；
+    /// 两者皆空时回退旧 `action_key` 观测表（与旧偏移读源口径兼容）。
+    fn bounded_column_counts(
+        &self,
+        state: &BattleState,
+        side_idx: usize,
+        opp_side: usize,
+        opp_actions: &[BattleAction],
+        cfg: crate::offset_policy::BoundedExploitConfig,
+    ) -> Vec<(usize, u32)> {
+        let n = opp_actions.len();
+        if n == 0 {
+            return Vec::new();
+        }
+        let bucket = observed_state_bucket(state, side_idx, opp_side);
+        let mut global = vec![0u32; n];
+        let mut state_counts = vec![0u32; n];
+        for (col, a) in opp_actions.iter().enumerate() {
+            let key = crate::enemy_model::EnemyModel::action_identity(state, opp_side, a);
+            for (k, cnt) in &self.observed_identity {
+                if *k == key {
+                    global[col] = global[col].saturating_add(*cnt);
+                }
+            }
+            if cfg.state_conditional {
+                for ((b, k), cnt) in &self.observed_state_identity {
+                    if *b == bucket && *k == key {
+                        state_counts[col] = state_counts[col].saturating_add(*cnt);
+                    }
+                }
+            }
+        }
+        let state_total: u32 = state_counts.iter().fold(0u32, |a, b| a.saturating_add(*b));
+        let global_total: u32 = global.iter().fold(0u32, |a, b| a.saturating_add(*b));
+        let chosen = if cfg.state_conditional && state_total >= cfg.min_samples.max(1) {
+            state_counts
+        } else if global_total > 0 {
+            global
+        } else {
+            // 兼容只调用旧 `observe_opponent_action` 的路径
+            let mut legacy = vec![0u32; n];
+            for (col, a) in opp_actions.iter().enumerate() {
+                let key = action_key(a);
+                if let Some((_, cnt)) = self.observed_opponent.iter().find(|(k, _)| *k == key) {
+                    legacy[col] = legacy[col].saturating_add(*cnt);
+                }
+            }
+            legacy
+        };
+        chosen
+            .into_iter()
+            .enumerate()
+            .filter(|(_, c)| *c > 0)
+            .map(|(i, c)| (i, c))
+            .collect()
     }
 
     /// 前置启发式短路开关（见字段文档；`false` 让有界偏移真正上场）。
@@ -580,6 +657,38 @@ impl NashMixAgent {
         let matrix = self
             .builder
             .build(state, side_idx, opp_side, &self.machine, &[], &mut rng)?;
+        // RM-AI-020 Batch 1：置信度门控有界剥削（后验倾向 + Nash 安全底 + exploitability 预算）。
+        if let Some(cfg) = self.bounded_exploit {
+            let counts =
+                self.bounded_column_counts(state, side_idx, opp_side, &matrix.opp_actions, cfg);
+            let prior = crate::offset_policy::uniform_dist(matrix.opp_actions.len());
+            if let Some(sol) = crate::offset_policy::bounded_exploit_solution(
+                &matrix.values,
+                &counts,
+                &prior,
+                &cfg,
+            ) {
+                self.last_bounded_exploit
+                    .set(crate::offset_policy::BoundedExploitTrace {
+                        lambda: sol.lambda,
+                        confidence: sol.confidence,
+                        n_obs: sol.n_obs,
+                        exploitability: sol.exploitability,
+                        base_exploitability: sol.base_exploitability,
+                        br_row: sol.br_row,
+                    });
+                self.last_game_value.set(sol.game_value);
+                let r = rng.next_f64();
+                let mut cumulative = 0.0;
+                for (i, &prob) in sol.strategy.iter().enumerate() {
+                    cumulative += prob;
+                    if r < cumulative {
+                        return Some(matrix.my_actions[i].clone());
+                    }
+                }
+                return matrix.my_actions.last().cloned();
+            }
+        }
         // 对手原型层（规划_对手原型层 §2）：安全底 + 有界偏移（λ = budget×confidence×trigger）。
         // 读模型 = 朴素「对手按直觉压我均匀收益」软最优响应（τ=0.1；真画像/局内观测接入属 P-c）。
         // 偏移 = **确定性 argmax**（对弈闸可复现）；last_game_value 留痕为合成值最优行值
@@ -902,6 +1011,37 @@ mod tests {
         let action = a.expect("应产出动作");
         let legal = machine().generate_legal_actions(&state, 0);
         assert!(legal.contains(&action), "决策必须属于合法动作集");
+    }
+
+    #[test]
+    fn bounded_exploit_agent_is_legal_deterministic_and_gated_without_obs() {
+        let state = state_2x2();
+        let mut a = NashMixAgent::new(
+            CellValuation::Rollout { rollouts_per_cell: 1 },
+            4,
+            None,
+            Some(17),
+        );
+        let mut b = NashMixAgent::new(
+            CellValuation::Rollout { rollouts_per_cell: 1 },
+            4,
+            None,
+            Some(17),
+        );
+        a.set_bounded_exploit(Some(crate::offset_policy::BoundedExploitConfig::default()));
+        b.set_bounded_exploit(Some(crate::offset_policy::BoundedExploitConfig::default()));
+        a.set_frontier_heuristics(false);
+        b.set_frontier_heuristics(false);
+        let act_a = a.search(&state, 0).expect("action");
+        let act_b = b.search(&state, 0).expect("action");
+        assert_eq!(act_a, act_b, "同种子同起点确定性");
+        let legal = machine().generate_legal_actions(&state, 0);
+        assert!(legal.contains(&act_a), "有界剥削决策必须合法");
+        let tr = a.last_bounded_exploit();
+        assert_eq!(tr.n_obs, 0, "无观测时 n_obs=0");
+        assert_eq!(tr.confidence, 0.0);
+        assert_eq!(tr.lambda, 0.0, "无观测走门控关闭（λ=0）");
+        assert!(tr.exploitability <= 1.0 + 1e-9);
     }
 
     #[test]

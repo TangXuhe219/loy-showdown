@@ -13,6 +13,272 @@
 //! 做软最优响应——即"对手按直觉打最优"），真画像/局内观测接入属后续批次（P-c）。
 //!
 //! 纯函数、零平台依赖、零 panic（L1-001 / L2-015）；矩阵 API 复用 ADR-087（L1-016）。
+//!
+//! Stage 2（RM-AI-020 Batch 1）：新增 [`bounded_exploit_solution`]——把「读」升级为
+//! **带后验置信度的倾向估计 + exploitability 预算刹车的均衡凸混合**：
+//! - 观测计数 → Dirichlet 后验预测 `π` 与信心 `confidence = n/(n+κ)`；
+//! - 安全底 = `NashSolver` 均衡混合 `μ_eq`（不是 maximin 纯行），偏移目标 = 对 `π` 的
+//!   best-response 纯行 `e_br`；`μ(λ) = (1−λ)μ_eq + λ e_br`；
+//! - `exploitability(μ) = max(0, v_eq − min_j (μ^T V)_j)`；`λ_budget` 由线性约束精确解出，
+//!   保证 `exploitability ≤ budget`；`λ = min(λ_budget, confidence)`（样本不足/增益不足 ⇒ 0）；
+//! - 输出混合策略（采样执行），非确定性 argmax；旧偏移/纳什路径不受影响。
+
+use crate::nash_solver::NashSolver;
+
+/// 置信度门控有界剥削配置（RM-AI-020 Batch 1；`NashMixAgent` 消费）。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BoundedExploitConfig {
+    /// exploitability 预算 ε ∈ [0,1]：矩阵尺 worst-case 期望收益相对均衡值的最大允许损失。
+    pub budget: f64,
+    /// Dirichlet 先验浓度 κ ≥ 0（伪计数）；0 ⇒ 有样本即全信数据（用于强 exploiter 评估臂）。
+    pub kappa: f64,
+    /// 最少观测样本数（n < min_samples ⇒ λ=0，不偏移）。
+    pub min_samples: u32,
+    /// 确认收益门槛：后验期望收益增益 < margin ⇒ λ=0。
+    pub margin: f64,
+    /// 是否优先使用当前公开状态 bucket 的观测计数（不足回退全局身份计数）。
+    pub state_conditional: bool,
+}
+
+impl Default for BoundedExploitConfig {
+    fn default() -> Self {
+        Self {
+            budget: 0.02,
+            kappa: 8.0,
+            min_samples: 4,
+            margin: 0.0,
+            state_conditional: true,
+        }
+    }
+}
+
+impl BoundedExploitConfig {
+    /// 强 exploiter 评估臂：无预算刹车（ε=1）、无先验平滑（κ=0）、有 1 条样本即全信、
+    /// 无收益门槛 ⇒ λ=1 纯后验 BR（评估对手用，不作受测臂默认）。
+    pub fn strong_exploiter() -> Self {
+        Self {
+            budget: 1.0,
+            kappa: 0.0,
+            min_samples: 1,
+            margin: 0.0,
+            state_conditional: true,
+        }
+    }
+}
+
+/// 有界剥削诊断留痕（`NashMixAgent` 最近一次决策；Copy 可放 `Cell`）。
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct BoundedExploitTrace {
+    pub lambda: f64,
+    pub confidence: f64,
+    pub n_obs: u32,
+    pub exploitability: f64,
+    pub base_exploitability: f64,
+    pub br_row: usize,
+}
+
+/// 置信度门控有界剥削解（见 [`bounded_exploit_solution`]）。
+#[derive(Debug, Clone, PartialEq)]
+pub struct BoundedExploitSolution {
+    /// 最终行混合策略 `μ(λ)`（Σ=1，非负）。
+    pub strategy: Vec<f64>,
+    /// 均衡安全底 `μ_eq`。
+    pub base_strategy: Vec<f64>,
+    /// 后验对手动作分布 `π`。
+    pub posterior: Vec<f64>,
+    /// 后验 best-response 行下标。
+    pub br_row: usize,
+    /// 参与后验的观测样本总数。
+    pub n_obs: u32,
+    /// 后验信心 `n/(n+κ)`（κ=0 且 n>0 ⇒ 1；n=0 ⇒ 0）。
+    pub confidence: f64,
+    /// 后验期望收益增益 `E_π V[br] − E_π V[μ_eq]`。
+    pub gain: f64,
+    /// 矩阵均衡博弈值 `v_eq`。
+    pub game_value: f64,
+    /// 均衡基线的 exploitability（数值近似残差）。
+    pub base_exploitability: f64,
+    /// 最终策略的 exploitability（`≤ budget`，当 `base_exploitability ≤ budget`）。
+    pub exploitability: f64,
+    /// 预算允许的最大偏移比例（线性约束精确上界）。
+    pub lambda_budget: f64,
+    /// 生效偏移比例 `min(lambda_budget, confidence)`（门控不通过 ⇒ 0）。
+    pub lambda: f64,
+}
+
+/// 置信度门控有界剥削：Dirichlet 后验倾向 + Nash 安全底 + exploitability 预算刹车 + 混合策略。
+///
+/// 输入 `values`（m×n，我方行/对手列，∈[0,1]）、`counts`（对手动作列计数）、`prior`
+/// （对手动作先验，长度不符/非有限/全零 ⇒ 均匀）。矩阵空/畸形/非有限 ⇒ `None`（调用方
+/// 回退既有路径，不 panic）。确定性纯函数。
+pub fn bounded_exploit_solution(
+    values: &[Vec<f64>],
+    counts: &[(usize, u32)],
+    prior: &[f64],
+    cfg: &BoundedExploitConfig,
+) -> Option<BoundedExploitSolution> {
+    let m = values.len();
+    let n = values.first()?.len();
+    if m == 0 || n == 0 || values.iter().any(|r| r.len() != n) {
+        return None;
+    }
+    if values.iter().flatten().any(|v| !v.is_finite()) {
+        return None;
+    }
+    let prior_norm: Vec<f64> = if prior.len() == n
+        && prior.iter().all(|p| p.is_finite() && *p >= 0.0)
+        && prior.iter().sum::<f64>() > 0.0
+    {
+        let s: f64 = prior.iter().sum();
+        prior.iter().map(|p| p / s).collect()
+    } else {
+        uniform_dist(n)
+    };
+    let mut c = vec![0.0f64; n];
+    let mut n_obs: u32 = 0;
+    for (col, cnt) in counts {
+        if *col < n && *cnt > 0 {
+            let add = f64::from(*cnt);
+            c[*col] += add;
+            n_obs = n_obs.saturating_add(*cnt);
+        }
+    }
+    let n_obs_f = f64::from(n_obs);
+    let kappa = cfg.kappa.max(0.0);
+    let posterior: Vec<f64> = if n_obs_f <= 0.0 {
+        prior_norm.clone()
+    } else if kappa <= 0.0 {
+        c.iter().map(|x| x / n_obs_f).collect()
+    } else {
+        let denom = kappa + n_obs_f;
+        c.iter()
+            .zip(prior_norm.iter())
+            .map(|(x, p)| (kappa * p + x) / denom)
+            .collect()
+    };
+    if posterior.iter().any(|p| !p.is_finite()) || posterior.iter().sum::<f64>() <= 0.0 {
+        return None;
+    }
+    let confidence = if n_obs_f <= 0.0 {
+        0.0
+    } else if kappa <= 0.0 {
+        1.0
+    } else {
+        (n_obs_f / (n_obs_f + kappa)).clamp(0.0, 1.0)
+    };
+
+    // 安全底：既有 NashSolver 均衡混合（复用 ADR-087 单点）。
+    let sol = NashSolver.solve_zero_sum(values);
+    let mut base = sol.mixed_strategy.clone();
+    if base.len() != m || base.iter().any(|x| !x.is_finite() || *x < 0.0) {
+        base = uniform_dist(m);
+    }
+    let base_sum: f64 = base.iter().sum();
+    if base_sum > 0.0 {
+        for x in &mut base {
+            *x /= base_sum;
+        }
+    } else {
+        base = uniform_dist(m);
+    }
+    let v_eq = if sol.game_value.is_finite() {
+        sol.game_value
+    } else {
+        0.5
+    };
+
+    let col_values = |strategy: &[f64]| -> Vec<f64> {
+        (0..n)
+            .map(|j| {
+                strategy
+                    .iter()
+                    .enumerate()
+                    .map(|(i, p)| p * values[i][j])
+                    .sum::<f64>()
+            })
+            .collect()
+    };
+    let base_cols = col_values(&base);
+    let worst_base = base_cols.iter().cloned().fold(f64::INFINITY, f64::min);
+    let base_exploitability = (v_eq - worst_base).max(0.0);
+
+    let row_values_pi: Vec<f64> = (0..m)
+        .map(|i| {
+            values[i]
+                .iter()
+                .zip(posterior.iter())
+                .map(|(v, p)| v * p)
+                .sum::<f64>()
+        })
+        .collect();
+    let mut br_row = 0usize;
+    for i in 1..m {
+        if row_values_pi[i] > row_values_pi[br_row] {
+            br_row = i;
+        }
+    }
+    let base_pi_value: f64 = base
+        .iter()
+        .zip(row_values_pi.iter())
+        .map(|(p, v)| p * v)
+        .sum();
+    let gain = (row_values_pi[br_row] - base_pi_value).max(0.0);
+
+    let budget = cfg.budget.clamp(0.0, 1.0);
+    let threshold = v_eq - budget;
+    let mut lambda_budget = 1.0f64;
+    let mut feasible = base_exploitability <= budget + 1e-9;
+    if feasible {
+        for j in 0..n {
+            let base_j = base_cols[j];
+            let delta = values[br_row][j] - base_j;
+            if delta < -1e-12 {
+                let bound = (base_j - threshold) / (-delta);
+                if bound < lambda_budget {
+                    lambda_budget = bound;
+                }
+            } else if delta > 1e-12 {
+                let lower = (threshold - base_j) / delta;
+                if lower > 1.0 + 1e-9 {
+                    feasible = false;
+                }
+            } else if base_j < threshold - 1e-9 {
+                feasible = false;
+            }
+        }
+    }
+    if !feasible {
+        lambda_budget = 0.0;
+    }
+    lambda_budget = lambda_budget.clamp(0.0, 1.0);
+
+    let gate_ok = n_obs >= cfg.min_samples && gain >= cfg.margin;
+    let lambda = if gate_ok {
+        lambda_budget.min(confidence)
+    } else {
+        0.0
+    };
+    let strategy: Vec<f64> = (0..m)
+        .map(|i| (1.0 - lambda) * base[i] + if i == br_row { lambda } else { 0.0 })
+        .collect();
+    let final_cols = col_values(&strategy);
+    let worst_final = final_cols.iter().cloned().fold(f64::INFINITY, f64::min);
+    let exploitability = (v_eq - worst_final).max(0.0);
+    Some(BoundedExploitSolution {
+        strategy,
+        base_strategy: base,
+        posterior,
+        br_row,
+        n_obs,
+        confidence,
+        gain,
+        game_value: v_eq,
+        base_exploitability,
+        exploitability,
+        lambda_budget,
+        lambda,
+    })
+}
 
 /// 偏移触发模式（三原型的差异点之一）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -382,5 +648,101 @@ mod tests {
         let d = greedy_softmax_dist(&ragged, 0.1);
         assert_eq!(d.len(), 2, "锚行 = 行 1（maximin 0.2 > 0.1），列数随锚行");
         assert!((d.iter().sum::<f64>() - 1.0).abs() < 1e-9, "仍是分布");
+    }
+
+    // ---- Stage 2：置信度门控有界剥削 + exploitability 预算 ----
+
+    /// 2×2：均衡=行 0（值 .5，对两列均 .5）；后验钉列 0 时 BR=行 1（列0 .9）；
+    /// 预算 ε 限制 λ 使最坏列（列1）期望 ≥ v_eq−ε ⇒ base_j + λ·delta_j ≥ threshold。
+    fn bounded_test_matrix() -> Vec<Vec<f64>> {
+        vec![vec![0.5, 0.5], vec![0.9, 0.1]]
+    }
+
+    fn bounded_cfg(budget: f64) -> BoundedExploitConfig {
+        BoundedExploitConfig {
+            budget,
+            kappa: 0.0,
+            min_samples: 1,
+            margin: 0.0,
+            state_conditional: true,
+        }
+    }
+
+    #[test]
+    fn bounded_exploit_respects_exploitability_budget_and_mix() {
+        let v = bounded_test_matrix();
+        // 预算 .10 ⇒ col1 约束 .5−.4λ ≥ .4 ⇒ λ ≤ .25；有效策略 [.75,.25]，exploitability=.10
+        let s = bounded_exploit_solution(&v, &[(0, 4)], &uniform_dist(2), &bounded_cfg(0.10))
+            .expect("solution");
+        assert!((s.lambda - 0.25).abs() < 1e-3, "lambda_budget 应≈.25: {s:?}");
+        assert!((s.exploitability - 0.10).abs() < 1e-3, "最终 exploitability 应≈预算: {s:?}");
+        assert!(s.exploitability <= 0.10 + 1e-6);
+        assert_eq!(s.br_row, 1);
+        assert!((s.strategy.iter().sum::<f64>() - 1.0).abs() < 1e-9);
+        assert!((s.strategy[0] - 0.75).abs() < 1e-3 && (s.strategy[1] - 0.25).abs() < 1e-3);
+        // 预算 0 ⇒ 不抵消（λ≈0，回到均衡 base；Nash 迭代近似残差允许 1e-3）
+        let s0 = bounded_exploit_solution(&v, &[(0, 4)], &uniform_dist(2), &bounded_cfg(0.0))
+            .expect("solution");
+        assert!(s0.lambda.abs() < 1e-3, "budget=0 不偏移: {s0:?}");
+        assert!(s0.exploitability <= 1e-6);
+        // 预算 .05 ⇒ λ ≤ .125
+        let s5 = bounded_exploit_solution(&v, &[(0, 4)], &uniform_dist(2), &bounded_cfg(0.05))
+            .expect("solution");
+        assert!((s5.lambda - 0.125).abs() < 1e-3, "预算 .05 ⇒ λ≈.125: {s5:?}");
+    }
+
+    #[test]
+    fn bounded_exploit_posterior_confidence_and_gates() {
+        let v = bounded_test_matrix();
+        // Dirichlet(κ=1, prior=.5/.5, counts=[3,0]) ⇒ π=[3.5/4, .5/4]=[.875,.125]，conf=3/4=.75
+        let cfg = BoundedExploitConfig {
+            budget: 0.5,
+            kappa: 1.0,
+            min_samples: 1,
+            margin: 0.0,
+            state_conditional: true,
+        };
+        let s = bounded_exploit_solution(&v, &[(0, 3)], &[0.5, 0.5], &cfg).expect("solution");
+        assert!((s.posterior[0] - 0.875).abs() < 1e-9 && (s.posterior[1] - 0.125).abs() < 1e-9);
+        assert!((s.confidence - 0.75).abs() < 1e-9);
+        // 无观测 ⇒ conf 0 ⇒ λ=0；min_samples 门控 ⇒ λ=0；margin 门控 ⇒ λ=0
+        let zero = bounded_exploit_solution(&v, &[], &uniform_dist(2), &cfg).expect("solution");
+        assert_eq!(zero.confidence, 0.0);
+        assert_eq!(zero.lambda, 0.0);
+        let mut min_cfg = cfg;
+        min_cfg.min_samples = 2;
+        let low = bounded_exploit_solution(&v, &[(0, 1)], &uniform_dist(2), &min_cfg).expect("sol");
+        assert_eq!(low.lambda, 0.0, "样本不足不偏移");
+        let mut margin_cfg = cfg;
+        margin_cfg.margin = 1.0;
+        let no_gain = bounded_exploit_solution(&v, &[(0, 3)], &uniform_dist(2), &margin_cfg)
+            .expect("sol");
+        assert_eq!(no_gain.lambda, 0.0, "增益不足不偏移");
+        // κ 越大 conf 越低（同计数）⇒ λ 不增
+        let mut k_small = cfg;
+        k_small.kappa = 0.0;
+        k_small.budget = 0.05;
+        let small = bounded_exploit_solution(&v, &[(0, 4)], &uniform_dist(2), &k_small).unwrap();
+        let mut k_big = k_small;
+        k_big.kappa = 8.0; // conf=4/12=.333 > λ_budget .125.. 实际 λ_budget=.125 仍限；
+        let big = bounded_exploit_solution(&v, &[(0, 4)], &uniform_dist(2), &k_big).unwrap();
+        assert!(big.confidence <= small.confidence + 1e-12);
+        assert!(big.lambda <= small.lambda + 1e-12);
+    }
+
+    #[test]
+    fn bounded_exploit_strong_exploiter_is_full_br_and_deterministic() {
+        let v = bounded_test_matrix();
+        let cfg = BoundedExploitConfig::strong_exploiter();
+        let s1 = bounded_exploit_solution(&v, &[(0, 1)], &uniform_dist(2), &cfg).expect("sol");
+        assert!((s1.lambda - 1.0).abs() < 1e-9, "strong exploiter 应 λ=1: {s1:?}");
+        assert_eq!(s1.br_row, 1);
+        assert_eq!(s1.strategy, vec![0.0, 1.0]);
+        let s2 = bounded_exploit_solution(&v, &[(0, 1)], &uniform_dist(2), &cfg).expect("sol");
+        assert_eq!(s1, s2, "同参数双跑逐值一致");
+        // 空/畸形/非有限输入安全返回 None
+        assert!(bounded_exploit_solution(&[], &[], &[], &cfg).is_none());
+        assert!(bounded_exploit_solution(&[vec![0.5], vec![0.2, 0.9]], &[], &[], &cfg).is_none());
+        assert!(bounded_exploit_solution(&[vec![f64::NAN]], &[], &[], &cfg).is_none());
     }
 }

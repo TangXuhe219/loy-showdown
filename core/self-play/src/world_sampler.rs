@@ -574,6 +574,11 @@ mod tests {
             belief_k: None,
             belief_visibility: None,
             nash_rollouts_per_cell: None,
+            bounded_budget: None,
+            bounded_kappa: None,
+            bounded_min_samples: None,
+            bounded_margin: None,
+            bounded_state_conditional: None,
         };
         PoolConfig {
             version: 1,

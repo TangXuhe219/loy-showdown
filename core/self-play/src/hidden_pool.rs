@@ -914,7 +914,11 @@ fn run_hidden_matchup(
     let adaptive_kind = |kind: &str| {
         matches!(
             kind,
-            "proto_observed" | "proto_uniform" | "proto_state_observed"
+            "proto_observed"
+                | "proto_uniform"
+                | "proto_state_observed"
+                | "proto_bounded"
+                | "exploit_strong_br"
         )
     };
     let keep_self = adaptive_kind(&self_def.kind);
@@ -2762,6 +2766,11 @@ mod tests {
             belief_k: None,
             belief_visibility: None,
             nash_rollouts_per_cell: None,
+            bounded_budget: None,
+            bounded_kappa: None,
+            bounded_min_samples: None,
+            bounded_margin: None,
+            bounded_state_conditional: None,
         };
         let mut opponents = vec![
             mk("rule_based", "rule_based", None),

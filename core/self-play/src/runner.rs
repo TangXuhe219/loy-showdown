@@ -212,6 +212,17 @@ impl SelfPlayAgent {
         self
     }
 
+    /// RM-AI-020 Batch 1：挂置信度门控有界剥削（复用 Nash 机体 + 同一矩阵/观测入口）。
+    pub fn with_bounded_exploit(
+        mut self,
+        config: battle_ai::offset_policy::BoundedExploitConfig,
+    ) -> Self {
+        if let SelfPlayAgent::Nash(a) = &mut self {
+            a.set_bounded_exploit(Some(config));
+        }
+        self
+    }
+
     /// 对手原型层：关 Nash 机体的**前置启发式短路**——让有界偏移真正上场
     /// （实测短路主导速杀局、偏移无从触发；见 `battle_ai::payoff_matrix` 字段文档）。
     pub fn without_frontier_heuristics(mut self) -> Self {
