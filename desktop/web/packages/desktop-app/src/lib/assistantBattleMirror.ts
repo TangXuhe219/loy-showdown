@@ -1300,6 +1300,13 @@ export interface OverlaySideState {
   skills: OverlaySkillInfo[];
   /** 2026-10-18：技能面来源（protocol=协议实际携带；engine=配置/预填，首回合待 0x131a）。 */
   skillsSource?: 'protocol' | 'engine';
+  /**
+   * ★ 2026-12-23（ADR-514 修 · 敌方协议面附带先验候选）：仅敌方 `useProtoSkills` 整面替换时
+   * 携带——引擎先验面（`pet?.skills`）中不在协议面、非占位、经 `canonSkillName` 正名的技名。
+   * 显示层只作兜底候选（排在「本服/BWIKI/引擎面/常见配装」之后），不改引擎真值语义。
+   * 全空时不带字段。
+   */
+  priorSkillNames?: string[];
   /** ADR-258：技能面由战斗技能栏 OCR 4 技校准（当前出战的那一只）。 */
   skillsVisual?: boolean;
   /** 2026-10-19：本帧技能面为空、沿用上一帧非空集合（回合边界/池帧空档；不冒充新观测）。 */
@@ -2643,6 +2650,7 @@ export function resetBattleMirrorForNewGame(): void {
   lastInvariantDiffSig = '';
   // ADR-473 诊断批：`[face·source]` 去重签名随新局清（同一簇在下一局必须重新留痕）。
   faceSourceLogged.clear();
+  priorFaceLogged.clear();
   // 2026-12-02：薄预估缓存/指纹随新局清（新局内容可能恰好与上一局首拍相同）。
   quickDamageCache.clear();
   // 2026-12-02：实测对位日志去重随新局清（同一对位跨局不应吞掉本局首条）。
@@ -3607,6 +3615,8 @@ function buildSide(
     };
   })();
   let skills: OverlaySkillInfo[] = [];
+  // ★ 2026-12-23（ADR-514 修）：敌方协议面整面替换时附带先验候选技名（显示层兜底用）。
+  let priorSkillNames: string[] = [];
   const protoSkillCount = proto?.skills.length ?? 0;
   const engineSkillCount = pet?.skills.length ?? 0;
   // 2026-10-19（实机滚雪球预估缺失）：协议池对出战宠可能只有 1~2 个施放技（不含携带 4 技）；
@@ -3631,6 +3641,26 @@ function buildSide(
           'mirror',
           `[face·source] 敌方技能面整面替换为协议面：簇 ${sourceCluster} ${sourceIds.length} 技（来源 et=35/20 收束；使用率观测行保留在下拉）`,
         );
+      }
+      // ★ 2026-12-23（ADR-514 修）：协议面整面替换后，把引擎先验面（使用率 top-4 播种）
+      // 里不在协议面的技名随 DTO 附带，供显示层兜底候选（不压协议/使用率来源）。
+      // 正名经 canonSkillName，排除协议同名 + 占位技；全空时不带字段。
+      const protoCanonNames = new Set((proto?.skills ?? []).map((ps) => canonSkillName(ps.name)));
+      for (const sk of pet?.skills ?? []) {
+        const nm = canonSkillName(sk.name);
+        if (!nm || isPlaceholderSkillName(nm) || protoCanonNames.has(nm)) continue;
+        if (priorSkillNames.includes(nm)) continue;
+        priorSkillNames.push(nm);
+      }
+      if (priorSkillNames.length > 0) {
+        const priorSig = `${getProtocolBattleEpoch()}:${sourceCluster}:${priorSkillNames.join('/')}`;
+        if (!priorFaceLogged.has(priorSig)) {
+          priorFaceLogged.add(priorSig);
+          diagLog(
+            'mirror',
+            `[face·prior] 敌方协议面附带先验候选 ${priorSkillNames.length} 技：[${priorSkillNames.join('/')}]`,
+          );
+        }
       }
     }
     // V42：协议真值技能池（0x131a 实际携带技能）——名/属性/威力/能耗取自协议+图鉴；
@@ -4015,6 +4045,7 @@ function buildSide(
     // 2026-10-18（首回合技能面来源）：protocol = 0x131a 实际携带；engine = 队伍配置/
     // 引擎预填（首回合协议池尚未下发——用户「操作过才更新」的诚实标注面）。
     skillsSource: useProtoSkills ? 'protocol' : 'engine',
+    ...(priorSkillNames.length > 0 ? { priorSkillNames } : {}),
     ...(isVisualSkillFaceActive(sideKey) ? { skillsVisual: true } : {}),
     ...(skillsCached ? { skillsCached: true } : {}),
     // 命格（命数）：**保持引擎 lives 值**——用户口径（2026-09-29）：阵亡扣的命格**不恒为 1**
@@ -4135,6 +4166,11 @@ const previewMissLogged = new Set<string>();
  * 随新局 / 会话重置清（见 resetBattleMirrorForNewGame / resetSessionState）。
  */
 const faceSourceLogged = new Set<string>();
+/**
+ * ★ 2026-12-23（ADR-514 修）：`[face·prior]` 去重签名（键 = `纪元:簇:名/名…`），
+ * 随新局 / 会话重置清（与 faceSourceLogged 同点）。
+ */
+const priorFaceLogged = new Set<string>();
 
 /**
  * 取（或算一次）双侧伤害预览；wasm 未就绪/无会话 → 两侧空数组（无预览，安全降级）。
@@ -7046,6 +7082,7 @@ function resetSessionState(): void {
   lastSkillsBySidePet.clear();
   // ADR-473 诊断批：`[face·source]` 去重签名随会话复位清。
   faceSourceLogged.clear();
+  priorFaceLogged.clear();
 }
 
 // ── AI 军师（浮窗④；requestAdvice 异步计算，对齐参考端 c.requestAnalysis）──

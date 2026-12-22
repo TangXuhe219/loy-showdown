@@ -380,6 +380,56 @@ pub struct StarfallMarkResult {
 //  顶层函数
 // ──────────────────────────────────────────────
 
+/// 30 性格裸名 → (增属性, 减属性) 静态表（引擎内置名单表）。
+///
+/// 出处：`core/lineup-code/src/tables.rs::NATURE_TABLE`（ADR-064 性格表唯一真相源，
+/// 30 项中文名 + 增减属性 key）；与 Android `PetNature.kt::natureOptions`、
+/// Web `teamStore.ts` 性格名单逐项一致。
+///
+/// 用途：服务端预设 seed 下发裸性格名（如「平和」「开朗」，无「xx+ xx-」后缀），
+/// 严格解析直接查表救活；30 项全为「一项 +、一项 -」，无中性项。
+pub const NATURE_BARE_TABLE: &[(&str, StatType, StatType)] = &[
+    ("大胆", StatType::Attack, StatType::Defense),
+    ("固执", StatType::Attack, StatType::MagicAttack),
+    ("调皮", StatType::Attack, StatType::MagicDefense),
+    ("勇敢", StatType::Attack, StatType::Speed),
+    ("逞强", StatType::Attack, StatType::Hp),
+    ("稳重", StatType::Defense, StatType::Attack),
+    ("天真", StatType::Defense, StatType::MagicAttack),
+    ("懒散", StatType::Defense, StatType::MagicDefense),
+    ("悠闲", StatType::Defense, StatType::Speed),
+    ("坦率", StatType::Defense, StatType::Hp),
+    ("聪明", StatType::MagicAttack, StatType::Attack),
+    ("专注", StatType::MagicAttack, StatType::Defense),
+    ("偏执", StatType::MagicAttack, StatType::MagicDefense),
+    ("冷静", StatType::MagicAttack, StatType::Speed),
+    ("理性", StatType::MagicAttack, StatType::Hp),
+    ("警惕", StatType::MagicDefense, StatType::Attack),
+    ("温顺", StatType::MagicDefense, StatType::Defense),
+    ("害羞", StatType::MagicDefense, StatType::MagicAttack),
+    ("慎重", StatType::MagicDefense, StatType::Speed),
+    ("焦虑", StatType::MagicDefense, StatType::Hp),
+    ("胆小", StatType::Speed, StatType::Attack),
+    ("急躁", StatType::Speed, StatType::Defense),
+    ("开朗", StatType::Speed, StatType::MagicAttack),
+    ("莽撞", StatType::Speed, StatType::MagicDefense),
+    ("热情", StatType::Speed, StatType::Hp),
+    ("沉默", StatType::Hp, StatType::Attack),
+    ("忧郁", StatType::Hp, StatType::Defense),
+    ("平和", StatType::Hp, StatType::MagicAttack),
+    ("粗心", StatType::Hp, StatType::MagicDefense),
+    ("踏实", StatType::Hp, StatType::Speed),
+];
+
+/// 裸性格名（如「平和」「开朗」）→ 性格修正；名单表未命中返回 None（不猜）。
+pub fn nature_modifier_by_bare_name(name: &str) -> Option<NatureModifier> {
+    let trimmed = name.trim();
+    NATURE_BARE_TABLE
+        .iter()
+        .find(|(bare, _, _)| *bare == trimmed)
+        .map(|(_, inc, dec)| NatureModifier::new(Some(*inc), Some(*dec)))
+}
+
 /// 根据性格名解析为 NatureModifier。
 ///
 /// 性格名格式："中文名 属性+ 属性-"，如 "胆小 速度+ 物攻-"
@@ -410,9 +460,13 @@ pub fn parse_nature_modifier(name: Option<&str>) -> NatureModifier {
 
 /// ADR-514 D2：seed 注入用的严格性格解析——格式不符/无法解析返回 None，
 /// 供调用方拒绝注入（区别于 parse_nature_modifier 的中性兜底；L1-019 禁静默兜底）。
-/// 格式："中文名 属性+ 属性-"（三段，如 "胆小 速度+ 物攻-"）。
-/// 首段性格名不做名单校验（引擎侧无 30 性格名单单一真相源；消费面预设数据性格名经上游广场/本地快照自带），三段结构与后两段 StatType 解析仍严格。
+/// 格式："中文名 属性+ 属性-"（三段，如 "胆小 速度+ 物攻-"）；
+/// 裸性格名（服务端预设 seed 口径，如 "平和"/"开朗"）先查内置 30 性格名单表
+/// [`NATURE_BARE_TABLE`] 救活；未命中再走三段式严格解析。名单表外 → None。
 pub fn try_parse_nature_modifier_strict(name: &str) -> Option<NatureModifier> {
+    if let Some(modifier) = nature_modifier_by_bare_name(name) {
+        return Some(modifier);
+    }
     let parts: Vec<&str> = name.split(' ').collect();
     if parts.len() != 3 {
         return None;
@@ -1062,6 +1116,32 @@ mod tests {
         assert!(try_parse_nature_modifier_strict("胆小 速度+").is_none());
         // 4 段（多余尾巴）也须拒绝——段数必须恰为 3（名实相符）。
         assert!(try_parse_nature_modifier_strict("胆小 速度+ 物攻- 多余").is_none());
+    }
+
+    #[test]
+    fn test_try_parse_nature_modifier_strict_bare_names() {
+        // 2026-12-23（ADR-514 修）：服务端预设 seed 下发裸性格名，内置 30 性格名单表救活。
+        // 出处：core/lineup-code/src/tables.rs::NATURE_TABLE（平和高 hp+ 魔攻-、
+        // 开朗 23 速度+ 魔攻-、胆小 21 速度+ 物攻-）。
+        let heping = try_parse_nature_modifier_strict("平和").unwrap();
+        assert_eq!(heping.increased_stat, Some(StatType::Hp));
+        assert_eq!(heping.decreased_stat, Some(StatType::MagicAttack));
+
+        let kailang = try_parse_nature_modifier_strict("开朗").unwrap();
+        assert_eq!(kailang.increased_stat, Some(StatType::Speed));
+        assert_eq!(kailang.decreased_stat, Some(StatType::MagicAttack));
+
+        let danxiao = try_parse_nature_modifier_strict("胆小").unwrap();
+        assert_eq!(danxiao.increased_stat, Some(StatType::Speed));
+        assert_eq!(danxiao.decreased_stat, Some(StatType::Attack));
+
+        // 名单表外裸名仍拒绝（不猜）。
+        assert!(try_parse_nature_modifier_strict("未知性格").is_none());
+        assert_eq!(
+            nature_modifier_by_bare_name("平和")
+                .map(|m| (m.increased_stat, m.decreased_stat)),
+            Some((Some(StatType::Hp), Some(StatType::MagicAttack)))
+        );
     }
 
     #[test]
