@@ -255,3 +255,16 @@ test('decision-point-close 的 livedMs 与 tracker 同钟（Date.now）', () => 
     '不得再用 performance.now 尺度的 mirrorNowMs()',
   );
 });
+
+test('advice-audit 的 sinceOpenMs 与 openedAtMs 同钟（Date.now）', () => {
+  assert.ok(
+    mirror.includes(
+      "sinceOpenMs=${decisionPoint ? Math.max(0, Math.round(Date.now() - decisionPoint.openedAtMs)) : '-'}",
+    ),
+    '找不到 advice-audit sinceOpenMs 墙钟实现',
+  );
+  assert.ok(
+    !mirror.includes('Math.round(mirrorNowMs() - decisionPoint.openedAtMs)'),
+    '不得用 performance.now 尺度的 mirrorNowMs() 与墙钟 openedAtMs 混减',
+  );
+});

@@ -1005,7 +1005,10 @@ interface ClockAsk {
  * 追加用例专用最小依赖：`nowMs` 由用例推进（既有 `makeHarness` 的时钟固定为 1000，
  * 无法区分各段耗时；不改它，这里自建）。
  */
-function makeClockHarness(opts: { emitSummary?: (body: string) => void } = {}): {
+function makeClockHarness(opts: {
+  emitSummary?: (body: string) => void;
+  readLocalNetAttempts?: () => number;
+} = {}): {
   core: Core;
   audits: string[];
   summaries: string[];
@@ -1055,6 +1058,9 @@ function makeClockHarness(opts: { emitSummary?: (body: string) => void } = {}): 
             opts.emitSummary?.(body);
           },
         }
+      : {}),
+    ...(opts.readLocalNetAttempts
+      ? { readLocalNetAttempts: opts.readLocalNetAttempts }
       : {}),
   });
   return {
@@ -1128,4 +1134,38 @@ test('emitSummary：close 落一行 [llm-summary] 含 points=；未提供则不�
   h3.core.close('hide');
   assert.equal(h3.audits.length, 0);
   assert.equal(h3.summaries.length, 0);
+});
+
+test('emitSummary：撤回计数 / p95 耗时 / local 网络计数落汇总（ADR-513 P1）', async () => {
+  const summaries: string[] = [];
+  let netAttempts = 0;
+  const h = makeClockHarness({
+    emitSummary: (body) => summaries.push(body),
+    readLocalNetAttempts: () => netAttempts,
+  });
+  h.core.observe(obs({ sufficiency: 'sufficient' }));
+  await pump();
+  assert.equal(h.asks.length, 1);
+  h.tick(40);
+  h.asks[0].handlers.onDelta('在飞讲解');
+  // state 不可用 ⇒ 中止在飞请求并撤回正文，计一次 withdraw。
+  h.core.observe(obs({ sufficiency: 'sufficient', state: 'unavailable' }));
+  h.core.close('hide');
+
+  assert.equal(summaries.length, 1);
+  const line = summaries[0];
+  assert.match(line, /withdraw=1/);
+  assert.match(line, /local_net=0/);
+  // med / p95 同源数组：有样本时必须为数字（不是 `-`）。
+  assert.match(line, /p95_life_ms=\d+/);
+  assert.match(line, /p95_total_ms=\d+/);
+  assert.doesNotMatch(line, /p95_life_ms=-/);
+  assert.doesNotMatch(line, /p95_total_ms=-/);
+  // 无 readLocalNetAttempts 时记 null（`-`），不伪造成 0。
+  const summaries2: string[] = [];
+  const h2 = makeClockHarness({ emitSummary: (body) => summaries2.push(body) });
+  h2.core.observe(obs({ sufficiency: 'insufficient' }));
+  h2.core.close('hide');
+  assert.match(summaries2[0], /local_net=-/);
+  assert.equal(netAttempts, 0);
 });
