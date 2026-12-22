@@ -26,6 +26,7 @@ use battle_core::engine::runtime_skills_for_side;
 use battle_core::models::battle_action::BattleAction;
 use battle_core::models::battle_state::BattleState;
 
+use crate::action_pruner::ActionPruner;
 use crate::mcts_agent::{tree_type_resolver, MctsAgent};
 use crate::opponent_sampler::RandomOpponentSampler;
 use crate::rng::SimpleRng;
@@ -412,13 +413,47 @@ fn fnv1a32(bytes: &[u8]) -> u32 {
     h | 1
 }
 
+/// 引擎适配动作抽象档位（Stage 1 探矿用；原型，不接产品）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActionAbstraction {
+    /// 粗：Attack/Defense/Status/Gather/Switch 5 类各取首个合法代表动作（Batch 0 既有行为）。
+    Coarse,
+    /// 细：复用 `ActionPruner` 裁剪后的实际合法动作（保留技能身份；每方 ≤ max_actions）。
+    Fine { max_actions: usize },
+}
+
+/// 引擎动作类：0=Attack / 1=Defense / 2=Status / 3=Gather / 4=Switch / 5=Other。
+///
+/// 与 `EngineDuelGame` 粗抽象同一分类实现（公开给探矿/策略映射复用，避免复制分类规则）。
+pub fn engine_action_class(state: &BattleState, side: usize, action: &BattleAction) -> usize {
+    match action {
+        BattleAction::UseSkill { skill_index, .. } => {
+            let skills = runtime_skills_for_side(state, side);
+            match skills.get(*skill_index) {
+                Some(s) if s.name == "聚能" || s.is_common => 3,
+                Some(s) if s.is_attack() && s.power > 0 => 0,
+                Some(s) if s.is_defense() || s.category == "defense" => 1,
+                Some(s) if s.is_status() || s.category == "status" => 2,
+                _ => 5,
+            }
+        }
+        BattleAction::SwitchPet { .. } => 4,
+        BattleAction::ResonanceOnly | BattleAction::Wait => 5,
+    }
+}
+
 /// 真实引擎适配：`BattleState` 作为状态，动作按 5 类聚类取代表合法动作，
 /// 转移用既有 `payoff_matrix::apply_action_pair` 引擎结算，叶值用确定性 rollout。
+///
+/// Stage 1 扩展：`row_side`（视角，默认 0 = 旧行为）与 `abstraction`（粗/细两档，默认粗）。
 pub struct EngineDuelGame {
     root: BattleState,
     max_plies: usize,
     rollout_turns: u32,
     rollout_samples: u32,
+    row_side: usize,
+    abstraction: ActionAbstraction,
+    heuristic_leaf: bool,
 }
 
 impl EngineDuelGame {
@@ -428,6 +463,9 @@ impl EngineDuelGame {
             max_plies: max_plies.max(1),
             rollout_turns: rollout_turns.max(1),
             rollout_samples: 1,
+            row_side: 0,
+            abstraction: ActionAbstraction::Coarse,
+            heuristic_leaf: false,
         }
     }
 
@@ -436,22 +474,43 @@ impl EngineDuelGame {
         self
     }
 
-    /// 动作类：0=Attack / 1=Defense / 2=Status / 3=Gather / 4=Switch / 5=Other。
-    fn action_class(state: &BattleState, side: usize, action: &BattleAction) -> usize {
-        match action {
-            BattleAction::UseSkill { skill_index, .. } => {
-                let skills = runtime_skills_for_side(state, side);
-                match skills.get(*skill_index) {
-                    Some(s) if s.name == "聚能" || s.is_common => 3,
-                    Some(s) if s.is_attack() && s.power > 0 => 0,
-                    Some(s) if s.is_defense() || s.category == "defense" => 1,
-                    Some(s) if s.is_status() || s.category == "status" => 2,
-                    _ => 5,
-                }
-            }
-            BattleAction::SwitchPet { .. } => 4,
-            BattleAction::ResonanceOnly | BattleAction::Wait => 5,
+    /// 叶值 rollout 是否用引擎启发式 rollout 策略（默认 false = 旧随机 rollout）。
+    pub fn with_heuristic_leaf(mut self, enabled: bool) -> Self {
+        self.heuristic_leaf = enabled;
+        self
+    }
+
+    /// row 玩家视角（0 或 1；非 0 一律按 1）。默认 0 = Batch 0 旧行为。
+    pub fn with_row_side(mut self, side: usize) -> Self {
+        self.row_side = if side == 0 { 0 } else { 1 };
+        self
+    }
+
+    pub fn with_abstraction(mut self, abstraction: ActionAbstraction) -> Self {
+        self.abstraction = abstraction;
+        self
+    }
+
+    pub fn row_side(&self) -> usize {
+        self.row_side
+    }
+
+    pub fn abstraction(&self) -> ActionAbstraction {
+        self.abstraction
+    }
+
+    /// `player` 是 row/col 视角（0=row, 1=col）→ 引擎实际侧号。
+    fn actual_side(&self, player: usize) -> usize {
+        if player == 0 {
+            self.row_side
+        } else {
+            1 - self.row_side
         }
+    }
+
+    /// 动作类（保留旧关联函数名；实现单点在 [`engine_action_class`]）。
+    fn action_class(state: &BattleState, side: usize, action: &BattleAction) -> usize {
+        engine_action_class(state, side, action)
     }
 }
 
@@ -468,33 +527,52 @@ impl SimultaneousMoveGame for EngineDuelGame {
     }
 
     fn actions(&self, state: &Self::State, player: usize) -> Vec<Self::Action> {
-        let legal = LegalActionGenerator.generate_actions(state, player);
-        let mut seen = [false; 6];
-        let mut out = Vec::new();
-        for a in legal {
-            let c = Self::action_class(state, player, &a);
-            if c < seen.len() && !seen[c] {
-                seen[c] = true;
-                out.push(a);
+        let side = self.actual_side(player);
+        let legal = LegalActionGenerator.generate_actions(state, side);
+        match self.abstraction {
+            ActionAbstraction::Coarse => {
+                let mut seen = [false; 6];
+                let mut out = Vec::new();
+                for a in legal {
+                    let c = Self::action_class(state, side, &a);
+                    if c < seen.len() && !seen[c] {
+                        seen[c] = true;
+                        out.push(a);
+                    }
+                }
+                out
+            }
+            ActionAbstraction::Fine { max_actions } => {
+                let pruner = ActionPruner::new(max_actions.max(1), 8.0);
+                pruner.prune_one_side(state, side, &legal)
             }
         }
-        out
     }
 
     fn step(&self, state: &Self::State, a0: &Self::Action, a1: &Self::Action) -> Self::State {
-        crate::payoff_matrix::apply_action_pair(state, 0, a0, a1)
+        crate::payoff_matrix::apply_action_pair(state, self.row_side, a0, a1)
     }
 
     fn terminal_value(&self, state: &Self::State) -> Option<f64> {
-        state.winner.map(|w| if w == 0 { 1.0 } else { 0.0 })
+        state
+            .winner
+            .map(|w| if w == self.row_side { 1.0 } else { 0.0 })
     }
 
     fn leaf_value(&self, state: &Self::State) -> f64 {
         let seed = fnv1a32(self.state_key(state).as_bytes());
         let mut rng = SimpleRng::from_seed(seed);
+        let rollout: Option<Box<dyn crate::rollout_policy::RolloutPolicy>> = if self.heuristic_leaf
+        {
+            Some(Box::new(crate::rollout_policy::HeuristicRolloutPolicy::new(
+                tree_type_resolver,
+            )))
+        } else {
+            None
+        };
         let machine = MctsAgent::new(
             Box::new(RandomOpponentSampler::new()),
-            None,
+            rollout,
             0,
             self.rollout_turns,
             tree_type_resolver,
@@ -502,13 +580,109 @@ impl SimultaneousMoveGame for EngineDuelGame {
         let k = self.rollout_samples.max(1);
         let mut sum = 0.0;
         for _ in 0..k {
-            sum += machine.rollout_from_state(state, 0, &mut rng);
+            sum += machine.rollout_from_state(state, self.row_side, &mut rng);
         }
         (sum / f64::from(k)).clamp(0.0, 1.0)
     }
 
     fn max_plies(&self) -> usize {
         self.max_plies
+    }
+}
+
+/// 固定对手策略下 row 玩家 best-response 的价值报告。
+#[derive(Debug, Clone, PartialEq)]
+pub struct PolicyBrReport {
+    /// row 玩家最优响应期望收益（player 0 视角 ∈ [0,1]）。
+    pub value: f64,
+    /// 展开的非终局节点数。
+    pub nodes: usize,
+    /// 对手策略缺失/长度不符/全零 ⇒ 均匀回退的节点数（L1-019 显式降级）。
+    pub fallback_nodes: usize,
+}
+
+struct PolicyBrCalc<'a, G: SimultaneousMoveGame, F> {
+    game: &'a G,
+    policy: &'a mut F,
+    memo: HashMap<String, f64>,
+    nodes: usize,
+    fallback_nodes: usize,
+}
+
+impl<'a, G: SimultaneousMoveGame, F> PolicyBrCalc<'a, G, F>
+where
+    F: FnMut(&G::State, &[G::Action]) -> Option<Vec<f64>>,
+{
+    fn value(&mut self, state: &G::State, ply: usize) -> f64 {
+        if let Some(v) = self.game.terminal_value(state) {
+            return v.clamp(0.0, 1.0);
+        }
+        if ply >= self.game.max_plies() {
+            return self.game.leaf_value(state).clamp(0.0, 1.0);
+        }
+        let key = node_key(self.game, state, ply);
+        if let Some(v) = self.memo.get(&key) {
+            return *v;
+        }
+        let a0 = self.game.actions(state, 0);
+        let a1 = self.game.actions(state, 1);
+        if a0.is_empty() || a1.is_empty() {
+            let v = self.game.leaf_value(state).clamp(0.0, 1.0);
+            self.memo.insert(key, v);
+            return v;
+        }
+        let probs = match (self.policy)(state, &a1) {
+            Some(p)
+                if p.len() == a1.len()
+                    && p.iter().all(|x| x.is_finite() && *x >= 0.0)
+                    && p.iter().sum::<f64>() > 0.0 =>
+            {
+                let sum: f64 = p.iter().sum();
+                p.into_iter().map(|x| x / sum).collect::<Vec<f64>>()
+            }
+            _ => {
+                self.fallback_nodes += 1;
+                uniform(a1.len())
+            }
+        };
+        let mut best = f64::NEG_INFINITY;
+        for x in &a0 {
+            let mut ev = 0.0;
+            for (j, y) in a1.iter().enumerate() {
+                let next = self.game.step(state, x, y);
+                ev += probs[j] * self.value(&next, ply + 1);
+            }
+            best = best.max(ev);
+        }
+        let best = best.clamp(0.0, 1.0);
+        self.memo.insert(key, best);
+        self.nodes += 1;
+        best
+    }
+}
+
+/// row 玩家对固定对手策略（col 玩家）的 best-response 价值。
+///
+/// `policy(state, actions1)` 返回与 `actions1` 等长的 col 动作概率分布；缺失/长度不符/
+/// 全零 ⇒ 均匀回退并计入 `fallback_nodes`（不静默、不 panic）。
+pub fn best_response_against_policy<G, F>(game: &G, policy: &mut F) -> PolicyBrReport
+where
+    G: SimultaneousMoveGame,
+    F: FnMut(&G::State, &[G::Action]) -> Option<Vec<f64>>,
+{
+    let initial = game.initial_state();
+    let mut calc = PolicyBrCalc {
+        game,
+        policy,
+        memo: HashMap::new(),
+        nodes: 0,
+        fallback_nodes: 0,
+    };
+    let value = calc.value(&initial, 0).clamp(0.0, 1.0);
+    PolicyBrReport {
+        value,
+        nodes: calc.nodes,
+        fallback_nodes: calc.fallback_nodes,
     }
 }
 
@@ -770,6 +944,8 @@ mod tests {
     #[test]
     fn engine_duel_game_smoke_horizon_one_is_deterministic() {
         let game = EngineDuelGame::new(engine_test_state(), 1, 2);
+        assert_eq!(game.row_side(), 0);
+        assert_eq!(game.abstraction(), ActionAbstraction::Coarse);
         let sol = solve_finite_horizon(&game, 200);
         assert!(sol.value.is_finite() && (0.0..=1.0).contains(&sol.value));
         let rep = exploitability(&game, &sol);
@@ -778,5 +954,72 @@ mod tests {
         let sol2 = solve_finite_horizon(&game, 200);
         assert_eq!(sol.value, sol2.value);
         assert_eq!(sol.strategies.len(), sol2.strategies.len());
+    }
+
+    #[test]
+    fn best_response_against_policy_on_rps_matches_closed_form() {
+        let game = RpsGame;
+        // col 固定出剪刀（index 2）=> row 固定出石头（index 0）得 1.0
+        let mut fixed = |_s: &Option<(usize, usize)>, actions: &[usize]| {
+            Some(
+                actions
+                    .iter()
+                    .map(|a| if *a == 2 { 1.0 } else { 0.0 })
+                    .collect(),
+            )
+        };
+        let r = best_response_against_policy(&game, &mut fixed);
+        assert!((r.value - 1.0).abs() < 1e-9, "固定对手应可被 BR 到 1.0: {r:?}");
+        assert_eq!(r.fallback_nodes, 0);
+        assert!(r.nodes >= 1);
+
+        // 均匀对手 => BR = 0.5
+        let mut unif = |_s: &Option<(usize, usize)>, actions: &[usize]| {
+            Some(vec![1.0 / actions.len() as f64; actions.len()])
+        };
+        let r = best_response_against_policy(&game, &mut unif);
+        assert!((r.value - 0.5).abs() < 1e-9, "均匀对手 BR 应≈0.5: {r:?}");
+
+        // 策略缺失/长度不符 => 均匀回退并计数
+        let mut missing = |_s: &Option<(usize, usize)>, _a: &[usize]| None;
+        let r = best_response_against_policy(&game, &mut missing);
+        assert!((r.value - 0.5).abs() < 1e-9);
+        assert_eq!(r.fallback_nodes, 1);
+
+        let mut bad_len = |_s: &Option<(usize, usize)>, _a: &[usize]| Some(vec![1.0]);
+        let r = best_response_against_policy(&game, &mut bad_len);
+        assert!((r.value - 0.5).abs() < 1e-9);
+        assert_eq!(r.fallback_nodes, 1);
+    }
+
+    #[test]
+    fn engine_duel_game_row_side_and_fine_abstraction_are_consistent() {
+        let state = engine_test_state();
+        let default_game = EngineDuelGame::new(state.clone(), 1, 2);
+        let mut winner_state = state.clone();
+        winner_state.winner = Some(1);
+        assert_eq!(default_game.terminal_value(&winner_state), Some(0.0));
+        let row1_game = EngineDuelGame::new(state.clone(), 1, 2)
+            .with_row_side(1)
+            .with_abstraction(ActionAbstraction::Fine { max_actions: 4 });
+        assert_eq!(row1_game.row_side(), 1);
+        assert_eq!(
+            row1_game.abstraction(),
+            ActionAbstraction::Fine { max_actions: 4 }
+        );
+        assert_eq!(row1_game.terminal_value(&winner_state), Some(1.0));
+        let row_actions = row1_game.actions(&state, 0);
+        let col_actions = row1_game.actions(&state, 1);
+        assert!(!row_actions.is_empty() && !col_actions.is_empty());
+        assert!(row_actions.len() <= 4 && col_actions.len() <= 4, "细抽象每方 ≤4");
+        let legal_side1 = LegalActionGenerator.generate_actions(&state, 1);
+        assert!(row_actions.iter().all(|a| legal_side1.contains(a)));
+        let sol = solve_finite_horizon(&row1_game, 120);
+        assert!(sol.value.is_finite() && (0.0..=1.0).contains(&sol.value));
+        let rep = exploitability(&row1_game, &sol);
+        assert!(rep.exploitability.is_finite());
+        // 同参数双跑确定
+        let sol2 = solve_finite_horizon(&row1_game, 120);
+        assert_eq!(sol.value, sol2.value);
     }
 }

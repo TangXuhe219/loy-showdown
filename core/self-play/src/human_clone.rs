@@ -448,6 +448,119 @@ impl HumanCloneModel {
             _ => self.global_skill.values().sum(),
         }
     }
+
+    /// 当前状态下各合法动作的未归一化权重（与 `HumanCloneAgent::search` 同源单点）。
+    ///
+    /// 返回 `(legal_actions, weights)`，与引擎 `LegalActionGenerator` 顺序一致；无合法动作
+    /// 返回 `None`。权重全 ≤0（极端退化）时回退均匀权重（显式可观测，不 panic）。
+    /// v2 状态条件似然比只用公开状态/己方技能栏特征（`StateConditioningModel::build_features`）。
+    pub fn action_distribution(
+        &self,
+        state: &BattleState,
+        side_idx: usize,
+    ) -> Option<(Vec<BattleAction>, Vec<f64>)> {
+        let actions = LegalActionGenerator.generate_actions(state, side_idx);
+        if actions.is_empty() {
+            return None;
+        }
+        let all_switch = actions
+            .iter()
+            .all(|a| matches!(a, BattleAction::SwitchPet { .. }));
+        if all_switch {
+            let weights: Vec<f64> = actions
+                .iter()
+                .map(|a| match a {
+                    BattleAction::SwitchPet { pet_index, .. } => {
+                        self.forced_slots.get(*pet_index).copied().unwrap_or(0) as f64 + 1.0
+                    }
+                    _ => 1.0,
+                })
+                .collect();
+            return Some((actions, weights));
+        }
+
+        let pet = state
+            .sides
+            .get(side_idx)
+            .and_then(|s| s.pets.get(s.current_idx));
+        let species_name = pet.map(|p| p.spec.name.clone());
+        let species = species_name
+            .as_deref()
+            .and_then(|n| self.species.get(n));
+        let skill_total = self.skill_total(species);
+        let switch_total = self.switch_count(species);
+
+        // 类别质量（拉普拉斯平滑，避免「未见过的物种/技能」把某类封死）。
+        let skill_mass = skill_total as f64 + 1.0;
+        let switch_mass = switch_total as f64 + 1.0;
+
+        // 先按类别累加原始权重，再按类别质量缩放。
+        let mut skill_raw = vec![0.0f64; actions.len()];
+        let mut switch_raw = vec![0.0f64; actions.len()];
+        let mut other_raw = vec![0.0f64; actions.len()];
+        let runtime_skills = pet.map(|p| p.runtime_skills()).unwrap_or_default();
+        // v2：状态条件类别似然比（仅在加载 state_model 且状态齐全时启用；否则与 v1 相同）。
+        let state_probs: Option<Vec<f64>> = self.state_model.as_ref().and_then(|sm| {
+            let feats = sm.build_features(state, side_idx, &runtime_skills)?;
+            let probs = sm.class_probs(&feats);
+            if probs.iter().sum::<f64>() > 0.0 {
+                Some(probs)
+            } else {
+                None
+            }
+        });
+        let mut skill_sum = 0.0f64;
+        let mut switch_sum = 0.0f64;
+        for (i, a) in actions.iter().enumerate() {
+            match a {
+                BattleAction::UseSkill { skill_index, .. } => {
+                    let name = runtime_skills
+                        .get(*skill_index)
+                        .map(|s| s.name.as_str())
+                        .unwrap_or("");
+                    let c = self.skill_count(species, name) as f64;
+                    let mut raw = c + 0.1;
+                    if let (Some(sm), Some(probs)) = (self.state_model.as_ref(), state_probs.as_ref())
+                    {
+                        if let Some(skill) = runtime_skills.get(*skill_index) {
+                            let ci = StateConditioningModel::class_index_for_skill(skill);
+                            raw *= sm.ratio_for_class(probs, ci);
+                        }
+                    }
+                    skill_raw[i] = raw;
+                    skill_sum += raw;
+                }
+                BattleAction::SwitchPet { pet_index, .. } => {
+                    let raw = self.switch_slots.get(*pet_index).copied().unwrap_or(0) as f64
+                        + 0.1;
+                    switch_raw[i] = raw;
+                    switch_sum += raw;
+                }
+                BattleAction::ResonanceOnly | BattleAction::Wait => {
+                    other_raw[i] = 0.01;
+                }
+            }
+        }
+        let mut weights = vec![0.0f64; actions.len()];
+        for i in 0..actions.len() {
+            weights[i] = other_raw[i]
+                + if skill_sum > 0.0 {
+                    skill_mass * skill_raw[i] / skill_sum
+                } else {
+                    0.0
+                }
+                + if switch_sum > 0.0 {
+                    switch_mass * switch_raw[i] / switch_sum
+                } else {
+                    0.0
+                };
+        }
+        if weights.iter().all(|w| *w <= 0.0) {
+            let n = actions.len();
+            weights = vec![1.0 / n as f64; n];
+        }
+        Some((actions, weights))
+    }
 }
 
 /// 人类行为克隆臂。
@@ -490,107 +603,8 @@ impl HumanCloneAgent {
 
     /// 选一个合法动作；永远返回 `legal_actions` 中的成员。
     pub fn search(&mut self, state: &BattleState, side_idx: usize) -> Option<BattleAction> {
-        let actions = LegalActionGenerator.generate_actions(state, side_idx);
-        if actions.is_empty() {
-            return None;
-        }
+        let (actions, weights) = self.model.action_distribution(state, side_idx)?;
         let mut rng = self.next_rng(state);
-        let all_switch = actions
-            .iter()
-            .all(|a| matches!(a, BattleAction::SwitchPet { .. }));
-        if all_switch {
-            let weights: Vec<f64> = actions
-                .iter()
-                .map(|a| match a {
-                    BattleAction::SwitchPet { pet_index, .. } => {
-                        self.model.forced_slots.get(*pet_index).copied().unwrap_or(0) as f64 + 1.0
-                    }
-                    _ => 1.0,
-                })
-                .collect();
-            return Some(pick_weighted(&actions, &weights, rng.next_f64()));
-        }
-
-        let pet = state
-            .sides
-            .get(side_idx)
-            .and_then(|s| s.pets.get(s.current_idx));
-        let species_name = pet.map(|p| p.spec.name.clone());
-        let species = species_name
-            .as_deref()
-            .and_then(|n| self.model.species.get(n));
-        let skill_total = self.model.skill_total(species);
-        let switch_total = self.model.switch_count(species);
-
-        // 类别质量（拉普拉斯平滑，避免「未见过的物种/技能」把某类封死）。
-        let skill_mass = skill_total as f64 + 1.0;
-        let switch_mass = switch_total as f64 + 1.0;
-
-        // 先按类别累加原始权重，再按类别质量缩放。
-        let mut skill_raw = vec![0.0f64; actions.len()];
-        let mut switch_raw = vec![0.0f64; actions.len()];
-        let mut other_raw = vec![0.0f64; actions.len()];
-        let runtime_skills = pet.map(|p| p.runtime_skills()).unwrap_or_default();
-        // v2：状态条件类别似然比（仅在加载 state_model 且状态齐全时启用；否则与 v1 相同）。
-        let state_probs: Option<Vec<f64>> = self.model.state_model.as_ref().and_then(|sm| {
-            let feats = sm.build_features(state, side_idx, &runtime_skills)?;
-            let probs = sm.class_probs(&feats);
-            if probs.iter().sum::<f64>() > 0.0 {
-                Some(probs)
-            } else {
-                None
-            }
-        });
-        let mut skill_sum = 0.0f64;
-        let mut switch_sum = 0.0f64;
-        for (i, a) in actions.iter().enumerate() {
-            match a {
-                BattleAction::UseSkill { skill_index, .. } => {
-                    let name = runtime_skills
-                        .get(*skill_index)
-                        .map(|s| s.name.as_str())
-                        .unwrap_or("");
-                    let c = self.model.skill_count(species, name) as f64;
-                    let mut raw = c + 0.1;
-                    if let (Some(sm), Some(probs)) =
-                        (self.model.state_model.as_ref(), state_probs.as_ref())
-                    {
-                        if let Some(skill) = runtime_skills.get(*skill_index) {
-                            let ci = StateConditioningModel::class_index_for_skill(skill);
-                            raw *= sm.ratio_for_class(probs, ci);
-                        }
-                    }
-                    skill_raw[i] = raw;
-                    skill_sum += raw;
-                }
-                BattleAction::SwitchPet { pet_index, .. } => {
-                    let raw = self.model.switch_slots.get(*pet_index).copied().unwrap_or(0) as f64
-                        + 0.1;
-                    switch_raw[i] = raw;
-                    switch_sum += raw;
-                }
-                BattleAction::ResonanceOnly | BattleAction::Wait => {
-                    other_raw[i] = 0.01;
-                }
-            }
-        }
-        let mut weights = vec![0.0f64; actions.len()];
-        for i in 0..actions.len() {
-            weights[i] = other_raw[i]
-                + if skill_sum > 0.0 {
-                    skill_mass * skill_raw[i] / skill_sum
-                } else {
-                    0.0
-                }
-                + if switch_sum > 0.0 {
-                    switch_mass * switch_raw[i] / switch_sum
-                } else {
-                    0.0
-                };
-        }
-        if weights.iter().all(|w| *w <= 0.0) {
-            return Some(actions[rng.gen_index(actions.len())].clone());
-        }
         Some(pick_weighted(&actions, &weights, rng.next_f64()))
     }
 }
@@ -791,5 +805,20 @@ mod tests {
     fn v1_has_no_state_model() {
         let model = HumanCloneModel::from_json_str(&prior_json()).unwrap();
         assert!(model.state_model.is_none());
+    }
+
+    #[test]
+    fn action_distribution_is_normalized_and_legal() {
+        for raw in [prior_json(), v2_prior_json()] {
+            let model = HumanCloneModel::from_json_str(&raw).unwrap();
+            let state = test_state();
+            let (actions, weights) = model.action_distribution(&state, 0).expect("dist");
+            let legal = LegalActionGenerator.generate_actions(&state, 0);
+            assert_eq!(actions, legal);
+            assert_eq!(weights.len(), actions.len());
+            assert!(weights.iter().all(|w| w.is_finite() && *w > 0.0));
+            let sum: f64 = weights.iter().sum();
+            assert!(sum > 0.0);
+        }
     }
 }
