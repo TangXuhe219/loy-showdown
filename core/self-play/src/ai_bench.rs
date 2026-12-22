@@ -249,9 +249,21 @@ pub struct AgentDef {
     #[serde(default)]
     pub belief_visibility: Option<String>,
     /// v2（RM-AI-020 抗剥削探针）：`nash_rollout` / `nash_noheuristic` / `proto_observed` /
-    /// `proto_uniform` 的支付矩阵每格 rollout 数（缺省 8，与 `self-play` 闸缺省同源）。
+    /// `proto_uniform` / `proto_bounded` / `exploit_strong_br` 的支付矩阵每格 rollout 数
+    /// （缺省 8，与 `self-play` 闸缺省同源）。
     #[serde(default)]
     pub nash_rollouts_per_cell: Option<u32>,
+    /// v2（RM-AI-020 Batch 1）：置信度门控有界剥削参数（仅 `proto_bounded` / `exploit_strong_br`）。
+    #[serde(default)]
+    pub bounded_budget: Option<f64>,
+    #[serde(default)]
+    pub bounded_kappa: Option<f64>,
+    #[serde(default)]
+    pub bounded_min_samples: Option<u32>,
+    #[serde(default)]
+    pub bounded_margin: Option<f64>,
+    #[serde(default)]
+    pub bounded_state_conditional: Option<bool>,
 }
 
 /// ADR-505：隐藏信息池/评估编排用的风格机体 kind（`style_balanced` / `style_conservative` /
@@ -319,6 +331,8 @@ impl PoolConfig {
                     | "proto_observed"
                     | "proto_uniform"
                     | "proto_state_observed"
+                    | "proto_bounded"
+                    | "exploit_strong_br"
             );
             if !known && !(self.version >= 2 && v2_known) {
                 bail!("agent {} 的 kind 未知: {}", d.id, d.kind);
@@ -333,6 +347,11 @@ impl PoolConfig {
                     || d.belief_k.is_some()
                     || d.belief_visibility.is_some()
                     || d.nash_rollouts_per_cell.is_some()
+                    || d.bounded_budget.is_some()
+                    || d.bounded_kappa.is_some()
+                    || d.bounded_min_samples.is_some()
+                    || d.bounded_margin.is_some()
+                    || d.bounded_state_conditional.is_some()
                 {
                     bail!(
                         "agent {} 使用了 v2 字段（world_policy/category/model/skeleton/rollout_policy/frontier_heuristics/belief_k/belief_visibility），但池配置 version=1",
@@ -355,6 +374,34 @@ impl PoolConfig {
             if let Some(n) = d.nash_rollouts_per_cell {
                 if n == 0 {
                     bail!("agent {} 的 nash_rollouts_per_cell 必须 ≥1", d.id);
+                }
+            }
+            let bounded_kind = matches!(d.kind.as_str(), "proto_bounded" | "exploit_strong_br");
+            if !bounded_kind
+                && (d.bounded_budget.is_some()
+                    || d.bounded_kappa.is_some()
+                    || d.bounded_min_samples.is_some()
+                    || d.bounded_margin.is_some()
+                    || d.bounded_state_conditional.is_some())
+            {
+                bail!(
+                    "agent {} 的 bounded_* 字段仅对 kind=proto_bounded / exploit_strong_br 生效",
+                    d.id
+                );
+            }
+            if let Some(b) = d.bounded_budget {
+                if !b.is_finite() || !(0.0..=1.0).contains(&b) {
+                    bail!("agent {} 的 bounded_budget 必须在 [0,1]（实际 {}）", d.id, b);
+                }
+            }
+            if let Some(k) = d.bounded_kappa {
+                if !k.is_finite() || k < 0.0 {
+                    bail!("agent {} 的 bounded_kappa 必须 ≥0（实际 {}）", d.id, k);
+                }
+            }
+            if let Some(m) = d.bounded_margin {
+                if !m.is_finite() || m < 0.0 {
+                    bail!("agent {} 的 bounded_margin 必须 ≥0（实际 {}）", d.id, m);
                 }
             }
             if d.kind == "gamescript_plan" && d.team.is_none() {
@@ -819,6 +866,38 @@ pub(crate) fn build_agent(
                 }
                 _ => unreachable!("外层 match 已限定"),
             }
+            Ok(agent)
+        }
+        "proto_bounded" | "exploit_strong_br" => {
+            // RM-AI-020 Batch 1：置信度门控有界剥削（复用 NashMixAgent 矩阵/观测入口；
+            // `exploit_strong_br` = 同后验/身份键读数 + 无刹车全预算 BR，作评估对手）。
+            let rollouts = def.nash_rollouts_per_cell.unwrap_or(8).max(1);
+            let valuation = battle_ai::payoff_matrix::CellValuation::Rollout {
+                rollouts_per_cell: rollouts,
+            };
+            let mut cfg = if def.kind == "exploit_strong_br" {
+                battle_ai::offset_policy::BoundedExploitConfig::strong_exploiter()
+            } else {
+                battle_ai::offset_policy::BoundedExploitConfig::default()
+            };
+            if let Some(v) = def.bounded_budget {
+                cfg.budget = v;
+            }
+            if let Some(v) = def.bounded_kappa {
+                cfg.kappa = v;
+            }
+            if let Some(v) = def.bounded_min_samples {
+                cfg.min_samples = v;
+            }
+            if let Some(v) = def.bounded_margin {
+                cfg.margin = v;
+            }
+            if let Some(v) = def.bounded_state_conditional {
+                cfg.state_conditional = v;
+            }
+            let agent = SelfPlayAgent::nash(valuation, rollout_turns, None)
+                .with_bounded_exploit(cfg)
+                .without_frontier_heuristics();
             Ok(agent)
         }
         "human_clone" | "gamescript_plan" => bail!(
