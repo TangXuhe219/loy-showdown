@@ -16,7 +16,7 @@ import test from 'node:test';
 
 // 源码内相对导入为 vite 风格无扩展名（'./x'）；先装解析钩子再动态加载被测模块。
 await import('./panelReplayHooks.mjs');
-const { AdvisorLlmPipelineCore, isSufficientSignal, buildAdvisorLlmFailureDto } = await import(
+const { AdvisorLlmPipelineCore, isSufficientSignal, buildAdvisorLlmFailureDto, ADVISOR_LLM_REQUEST_TIMEOUT_MS } = await import(
   '../src/lib/advisorLlmPipeline.ts'
 );
 
@@ -43,8 +43,10 @@ interface Harness {
     enginePick: string | null;
     includeEnginePrior: boolean;
     notifyVerdict: boolean;
+    expectedPoint: { turn: number | null; fingerprint: string | null };
     result: { llmPick: string | null } | null;
   }>;
+  timeouts: Array<{ fn: () => void; ms: number; cancelled: boolean }>;
   pairs: Array<Record<string, unknown>>;
   protocolRound: number | null;
   sessionId: string;
@@ -66,6 +68,7 @@ function makeHarness(overrides: Partial<Harness> = {}): Harness {
     asks: [] as AskRecord[],
     aborts: 0,
     deepValidations: [] as Harness['deepValidations'],
+    timeouts: [] as Harness['timeouts'],
     pairs: [] as Array<Record<string, unknown>>,
     protocolRound: 1 as number | null,
     sessionId: 'sess_test',
@@ -98,13 +101,14 @@ function makeHarness(overrides: Partial<Harness> = {}): Harness {
       new Promise((resolve) => {
         h.asks.push({ doc, profileId, handlers, signal, resolve });
       }),
-    validateDeep: (rawOutput, enginePick, includeEnginePrior, notifyVerdict) => {
+    validateDeep: (rawOutput, enginePick, includeEnginePrior, notifyVerdict, expectedPoint) => {
       const result = h.deepPick ? { llmPick: h.deepPick } : null;
       h.deepValidations.push({
         rawOutput,
         enginePick,
         includeEnginePrior,
         notifyVerdict,
+        expectedPoint,
         result,
       });
       return result;
@@ -123,6 +127,13 @@ function makeHarness(overrides: Partial<Harness> = {}): Harness {
           h.aborts += 1;
           controller.abort();
         },
+      };
+    },
+    scheduleTimeout: (fn, ms) => {
+      const entry = { fn, ms, cancelled: false };
+      h.timeouts.push(entry);
+      return () => {
+        entry.cancelled = true;
       };
     },
     readProtocolRound: () => h.protocolRound,
@@ -256,6 +267,62 @@ test('state_not_ok：引擎停发不发请求，关闭记 state_not_ok', () => {
   assert.match(auditsFor(h, 1)[0], /reason=state_not_ok/);
 });
 
+test('state=unavailable：在飞请求中止、正文撤回，旧回包丢弃', async () => {
+  const h = makeHarness();
+  h.core.observe(obs({ sufficiency: 'sufficient' }));
+  await pump();
+  assert.equal(h.asks.length, 1);
+  h.asks[0].handlers.onDelta('本轮讲解正文');
+  assert.equal(h.dtos[h.dtos.length - 1].text, '本轮讲解正文');
+
+  h.core.observe(obs({ sufficiency: 'sufficient', state: 'unavailable' }));
+  assert.equal(h.aborts, 1, '停发必须中止在飞请求');
+  assert.equal(h.dtos[h.dtos.length - 1].text, '', '撤回后当前正文必须为空');
+  assert.match(auditsFor(h, 1)[0], /outcome=failed/);
+  assert.match(auditsFor(h, 1)[0], /reason=state_not_ok/);
+  assert.equal(h.timeouts[0]?.cancelled, true, '撤回必须取消请求截止计时');
+
+  h.asks[0].handlers.onDelta('迟到片段');
+  h.asks[0].resolve({ rawOutput: '迟到结果' });
+  await pump();
+  assert.equal(h.dtos[h.dtos.length - 1].text, '', '旧回包不得写回');
+  assert.equal(auditsFor(h, 1).length, 1, '仍只一行审计');
+});
+
+test('深度档：state 曾 ok 但当前 unavailable 时不再自动发第二意见', async () => {
+  const h = makeHarness({ mode: 'deep' });
+  h.core.observe(obs({ state: 'ok' }));
+  await pump();
+  assert.equal(h.asks.length, 1);
+  h.core.observe(obs({ state: 'unavailable' }));
+  // 新点：身份变化，当前 unavailable ⇒ 不自动发起
+  h.core.observe(obs({ seq: 2, turn: 2, fingerprint: 'fp2', state: 'unavailable' }));
+  await pump();
+  assert.equal(h.asks.length, 1, 'state 不可用不得自动发起 deep 第二意见');
+});
+
+test('请求截止：超时中止并落 timeout 审计，正文撤回', async () => {
+  const h = makeHarness();
+  h.core.observe(obs({ sufficiency: 'sufficient' }));
+  await pump();
+  assert.equal(h.asks.length, 1);
+  assert.equal(h.timeouts.length, 1);
+  assert.equal(h.timeouts[0].ms, ADVISOR_LLM_REQUEST_TIMEOUT_MS);
+  h.asks[0].handlers.onDelta('未完成的半截正文');
+
+  h.timeouts[0].fn();
+  assert.equal(h.aborts, 1);
+  assert.equal(h.dtos[h.dtos.length - 1].text, '');
+  assert.equal(h.dtos[h.dtos.length - 1].phase, 'error');
+  assert.match(auditsFor(h, 1)[0], /outcome=failed/);
+  assert.match(auditsFor(h, 1)[0], /reason=timeout/);
+
+  h.asks[0].resolve({ rawOutput: '超时后回包' });
+  await pump();
+  assert.equal(auditsFor(h, 1).length, 1, '超时后回包不产生第二行');
+  assert.equal(h.dtos[h.dtos.length - 1].text, '');
+});
+
 test('mode_local：纯本地档任何路径无请求（档案预载也不发生）', () => {
   const h = makeHarness();
   h.mode = 'local';
@@ -305,6 +372,11 @@ test('深度档 D5.4：身份解析后自动恰好一次（不等 sufficient）+
   assert.match(auditsFor(h, 1)[0], /trigger=auto/);
   assert.equal(h.deepValidations.length, 1);
   assert.equal(h.deepValidations[0].notifyVerdict, false, 'auto 第二意见不回推裁定');
+  assert.deepEqual(
+    h.deepValidations[0].expectedPoint,
+    { turn: 1, fingerprint: 'fp1' },
+    'deep 校验必须携带 LLM 输出所属决策点坐标',
+  );
 
   // 第二个决策点再触发一次 auto（每点各一次）。
   h.core.observe(obs({ seq: 2, turn: 2, fingerprint: 'fp2' }));

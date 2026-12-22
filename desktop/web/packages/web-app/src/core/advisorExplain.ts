@@ -110,6 +110,14 @@ export function buildAdvisorExplainDoc(corpus: AdvisorExplainCorpus): AdvisorExp
   // 优先取 Worker 里程碑装配回传；无新鲜回传再回落会话读操作。
   const adviceRaw = engineAdviceRawForHost();
   const engineAdvice = adviceRaw ? safeParse(adviceRaw) : null;
+  // ADR-459 P1-2：引擎停发（state=unavailable / 带 reason）时不得把停发载荷当 E 块
+  // 继续让 LLM 生成建议；返回 null 由 UI 走无上下文降级。
+  if (engineAdvice && typeof engineAdvice === 'object') {
+    const a = engineAdvice as Record<string, unknown>;
+    if (a.state === 'unavailable' || (typeof a.reason === 'string' && a.reason.length > 0)) {
+      return null;
+    }
+  }
   const deep = corpus.mode === 'deep';
   const doc = advisorContext({
     enemy_config_source: corpus.enemyConfigSource ?? 'seed_default',

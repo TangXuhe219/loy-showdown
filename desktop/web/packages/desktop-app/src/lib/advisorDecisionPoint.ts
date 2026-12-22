@@ -81,6 +81,22 @@ export function sameDecisionPointIdentity(
 }
 
 /**
+ * ADR-459 P1-1：预期决策点（LLM 输出所属点）与当前会话坐标是否不一致。
+ * expected 无坐标 ⇒ false（旧调用方兼容）；任一非空字段不一致或当前坐标缺失 ⇒ true（fail closed）。
+ */
+export function decisionPointCoordinatesMismatch(
+  expected: DecisionPointIdentity | null | undefined,
+  current: DecisionPointIdentity | null | undefined,
+): boolean {
+  const expTurn = expected?.turn ?? null;
+  const expFp = expected?.fingerprint ?? null;
+  if (expTurn === null && expFp === null) return false;
+  const curTurn = current?.turn ?? null;
+  const curFp = current?.fingerprint ?? null;
+  return (expTurn !== null && curTurn !== expTurn) || (expFp !== null && curFp !== expFp);
+}
+
+/**
  * 纯判定：prev=null ⇒ opened（openedAtMs=nowMs）。无身份（turn 与 fingerprint 皆 null）⇒ no_identity。
  * 身份不同 ⇒ superseded（openedAtMs=nowMs、revision 归零）。身份同、可用性不同 ⇒ availability
  * （openedAtMs/revision 不变）。身份同、可用性同、**全状态指纹变** ⇒ revised（身份/openedAtMs

@@ -5185,8 +5185,13 @@ pub(crate) fn advisor_context_in(
     if boundary_common::advisor::skill_face_uncalibrated_payload(&sess.state).is_some() {
         return None;
     }
-    let mut req = battle_ai::advisor_context_request::build_session_request(
+    // ADR-459 P1-2：与 wasm 同源——失同步降级期停止组装讲解/深度上下文。
+    if desync_advice_gate().is_some() {
+        return None;
+    }
+    let mut req = battle_ai::advisor_context_request::build_session_request_with_engine(
         &sess.state,
+        &sess.engine,
         &sess.battle_log,
         &sess.enemy_model,
         inp,

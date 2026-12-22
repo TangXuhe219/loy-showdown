@@ -116,6 +116,7 @@ import {
 import { emptyAdvice, mapSessionAdviceJson, type OverlayAdvice } from './assistantAdviceBlocks';
 import {
   createDecisionPointTracker,
+  decisionPointCoordinatesMismatch,
   shouldComputeAdvice,
   formatDecisionPointEvent,
   formatDecisionPointLife,
@@ -148,6 +149,7 @@ import {
 import { defenseCandidatesFor, loadDefenseCandidates } from '../overlay/defenseCandidates';
 // ADR-206 D7 第一级：本服真实单技能携带率（主窗拉取 + 6h 缓存；阈值以下不下发百分比）。
 import { ensureSkillUsage, type SkillUsageSnapshot } from './assistantSkillUsagePriors';
+import { readAdvisorMode } from '@web/core/advisorMode';
 // 2026-10-15 LLM 上线前置：讲解上下文取数回主窗（浮窗无 wasm）——共享实现单源组装。
 import { buildAdvisorExplainDoc, type AdvisorExplainCorpus, type AdvisorExplainDoc } from '@web/core/advisorExplain';
 // ADR-095：深度档校验裁定回推浮窗（事件广播）+ 偏好落盘命令。
@@ -7486,12 +7488,12 @@ function computeAdvice(): void {
         const enIdx = snapAt.sides[1 - (typeof snapAt.home_side_idx === 'number' ? snapAt.home_side_idx : 0)]?.current_idx ?? 0;
         const enName =
           snapAt.sides[1 - (typeof snapAt.home_side_idx === 'number' ? snapAt.home_side_idx : 0)]?.pets?.[enIdx]?.name ?? '';
-        if (enName && enName !== skillUsagePetName) {
+        if (enName && enName !== skillUsagePetName && readAdvisorMode() !== 'local') {
           skillUsagePetName = enName;
           skillUsageForActive = null;
           void ensureSkillUsage(enName).then((r) => {
-            // 名字在等待期间又变了 → 丢弃（防慢回包覆盖新对手）。
-            if (skillUsagePetName !== enName) return;
+            // 名字在等待期间又变了 / 已切到纯本地档 → 丢弃（防慢回包覆盖新对手 / 本地档上传）。
+            if (skillUsagePetName !== enName || readAdvisorMode() === 'local') return;
             skillUsageForActive = r.snapshot;
             // ADR-452 S3：使用率先验作为 L 层静态输入上报（只填空；observed 优先）。
             if (r.snapshot?.sufficient) {
@@ -7848,11 +7850,37 @@ export function runDeepDecisionValidate(
   rawOutput: string,
   enginePick: string | null,
   notifyVerdict = true,
+  expectedPoint?: { turn: number | null; fingerprint: string | null },
 ): DeepDecisionVerdict | null {
   if (!rawOutput) return null;
   try {
-    const verdict = deepDecisionValidate(rawOutput, enginePick, 'seed_default');
+    let verdict = deepDecisionValidate(rawOutput, enginePick, 'seed_default');
     if (!verdict) return null;
+    // ADR-459 P1-1：LLM 输出必须属于当前决策点；deep_decision_validate 本身只拿
+    // 「当前会话合法集」校验 action_id，若旧回合的输出恰好仍合法会被误采纳。
+    if (expectedPoint && (expectedPoint.turn != null || expectedPoint.fingerprint != null)) {
+      const env = battleLegalActionsEnvelope(0);
+      const currentFp = env.identity_fingerprint ?? env.state_fingerprint ?? null;
+      if (decisionPointCoordinatesMismatch(expectedPoint, { turn: env.turn, fingerprint: currentFp })) {
+        const fallback = deepDecisionValidate('', enginePick, 'seed_default');
+        if (fallback) {
+          const record = (fallback.record ?? {}) as Record<string, unknown>;
+          record.fallback_reason = '决策点坐标不一致（LLM 输出属于旧决策点）';
+          verdict = { ...fallback, status: 'fallback', record };
+        } else {
+          verdict = {
+            ...verdict,
+            status: 'fallback',
+            final_action: null,
+            record: { fallback_reason: '决策点坐标不一致（LLM 输出属于旧决策点）' },
+          };
+        }
+        diagLog(
+          'panel',
+          `[深度档·校验] 决策点已变化，拒绝旧输出（expected ${expectedPoint.turn ?? '-'}/${expectedPoint.fingerprint ?? '-'} current ${env.turn ?? '-'}/${currentFp ?? '-'}）`,
+        );
+      }
+    }
     const actionName = verdict.final_action ?? null;
     const record = (verdict.record ?? {}) as Record<string, unknown>;
     const llmPick =

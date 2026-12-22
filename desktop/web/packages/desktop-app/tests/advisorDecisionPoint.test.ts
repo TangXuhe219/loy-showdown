@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createDecisionPointTracker,
+  decisionPointCoordinatesMismatch,
   formatDecisionPointEvent,
   formatDecisionPointLife,
   reduceDecisionPoint,
@@ -494,4 +495,26 @@ test('tracker：身份不变、全指纹连续变 ⇒ opened → revised → rev
   h.runTimers();
   assert.equal(h.events[3].kind, 'superseded');
   assert.equal(h.tracker.state?.revision, 0, '新决策点修订号归零');
+});
+
+test('decisionPointCoordinatesMismatch：旧回合输出在当前合法集必须判 mismatch', () => {
+  // 同一回合、同一身份 ⇒ 不 mismatch
+  assert.equal(
+    decisionPointCoordinatesMismatch(id(3, 'fp3'), id(3, 'fp3')),
+    false,
+  );
+  // turn 不一致（上一回合输出）
+  assert.equal(
+    decisionPointCoordinatesMismatch(id(2, 'fp2'), id(3, 'fp2')),
+    true,
+  );
+  // 同 turn 但身份层换了（换宠/阵亡）
+  assert.equal(
+    decisionPointCoordinatesMismatch(id(3, 'fp3'), id(3, 'fp3b')),
+    true,
+  );
+  // 当前坐标缺失（无会话）⇒ fail closed
+  assert.equal(decisionPointCoordinatesMismatch(id(3, 'fp3'), null), true);
+  // 预期无坐标（旧调用方）⇒ 不阻断
+  assert.equal(decisionPointCoordinatesMismatch(id(null, null), id(3, 'fp3')), false);
 });

@@ -72,6 +72,11 @@ export const ADVISOR_LLM_MANUAL_ACTION = 'advisorLlmManual';
 export const ADVISOR_LLM_VISIBILITY_ACTION = 'advisorLlmVisibility';
 /** 浮窗 → 主窗：请求补发当前 DTO（挂载握手）。 */
 export const ADVISOR_LLM_SYNC_ACTION = 'advisorLlmSync';
+/**
+ * 单次 LLM 请求截止：新赛季单回合操作时限 35s，留约 10s 给玩家阅读与确认。
+ * 超时即中止流并落 `timeout` 审计（ADR-459 P1-2 / ADR-491）。
+ */
+export const ADVISOR_LLM_REQUEST_TIMEOUT_MS = 25_000;
 
 export type AdvisorLlmPhase = 'idle' | 'streaming' | 'done' | 'error';
 export type AdvisorLlmSufficiency = 'insufficient' | 'sufficient' | 'converged' | null;
@@ -205,10 +210,13 @@ export interface AdvisorLlmCoreDeps {
     enginePick: string | null,
     includeEnginePrior: boolean,
     notifyVerdict: boolean,
+    expectedPoint: PointIdentity,
   ): { llmPick: string | null } | null;
   emitAudit(body: string): void;
   broadcast(dto: AdvisorLlmDto): void;
   createAbortController(): AdvisorLlmAbortController;
+  /** 为请求安排截止计时并返回取消函数；缺省 = 不设截止（测试 / 旧宿主）。 */
+  scheduleTimeout?(fn: () => void, ms: number): () => void;
   /** 当前协议回合号（决策点开启时快照；偏好对按「下一回合收束」配对）。 */
   readProtocolRound(): number | null;
   /** 当前显示会话标识（偏好对行 `session` 字段）。 */
@@ -229,7 +237,7 @@ export interface AdvisorLlmCoreDeps {
   emitDiag?(body: string): void;
 }
 
-interface PointIdentity {
+export interface PointIdentity {
   turn: number | null;
   fingerprint: string | null;
 }
@@ -281,6 +289,8 @@ interface PointState {
   docMs: number | null;
   ttftMs: number | null;
   totalMs: number | null;
+  /** 本次请求的截止计时取消入口（请求结束 / 中止 / 换点都必须调用）。 */
+  cancelTimeout: (() => void) | null;
 }
 
 /** 已关闭但尚未等到下一回合收束的偏好对（`user_actual` 待回填）。 */
@@ -539,6 +549,7 @@ export class AdvisorLlmPipelineCore {
       this.broadcast();
       return;
     }
+    this.cancelPointTimeout(point);
     if (point.requestState === 'inflight') {
       this.requestToken += 1; // 令牌过期：迟到回包不得写 DTO
       point.requestState = 'failed';
@@ -700,6 +711,7 @@ export class AdvisorLlmPipelineCore {
       docMs: null,
       ttftMs: null,
       totalMs: null,
+      cancelTimeout: null,
     };
     this.phase = 'idle';
     this.text = '';
@@ -727,11 +739,40 @@ export class AdvisorLlmPipelineCore {
     point.sawStateOk = point.sawStateOk || obs.state === 'ok';
     point.sawSufficient = point.sawSufficient || isSufficientSignal(obs.sufficiency);
     point.sawVisible = point.sawVisible || this.deps.readCardVisible();
+    // ADR-459 P1-2：引擎停发（desync / 状态不可用）即撤回当前建议与讲解正文；
+    // 在飞请求必须真正中止，不能等返回后再丢弃（否则 35s 回合钟内白占预算）。
+    if (obs.state !== 'ok') {
+      this.cancelPointTimeout(point);
+      if (point.requestState === 'inflight') {
+        point.abort?.();
+        point.requestState = 'failed';
+        this.text = '';
+        this.prevText = '';
+        this.prevTextPartial = false;
+        this.prevTurn = null;
+        this.finish(
+          point,
+          this.requestToken,
+          'failed',
+          'state_not_ok',
+          { kind: 'no_context', detail: 'state_not_ok' },
+          'state_unavailable',
+        );
+      } else if (this.text || this.prevText) {
+        this.text = '';
+        this.prevText = '';
+        this.prevTextPartial = false;
+        this.prevTurn = null;
+        this.notice = { kind: 'no_context', detail: 'state_not_ok' };
+        this.broadcast();
+      }
+    }
   }
 
   private supersede(obs: AdvisorLlmObservation, identity: PointIdentity, known: boolean): void {
     const old = this.point;
     if (old) {
+      this.cancelPointTimeout(old);
       if (old.requestState === 'inflight') {
         this.requestToken += 1;
         old.requestState = 'failed';
@@ -831,7 +872,8 @@ export class AdvisorLlmPipelineCore {
 
     // D5.4：点开启快照 mode=deep ⇒ 身份解析后自动发一次第二意见，**不等 sufficient**
     //（事实层 = 合法集 + 静态伤害预览 + 击杀线）。条件沿用 skipReasonFor 的静态判定序：
-    // 卡片可见 / 档案可用 / 生命周期见过 state=ok；`autoAttempted` 保证每点恰一次。
+    // 卡片可见 / 档案可用 / 当前 state=ok（不是「曾经」ok——ADR-459 P1-2）；
+    // `autoAttempted` 保证每点恰一次。
     if (point.openMode === 'deep') {
       if (point.autoAttempted) return;
       const profile = this.deps.readProfile();
@@ -840,7 +882,7 @@ export class AdvisorLlmPipelineCore {
         return;
       }
       if (!this.deps.readCardVisible()) return;
-      if (!point.sawStateOk) return;
+      if (point.lastState !== 'ok') return;
       point.autoAttempted = true; // 每点至多一次（建流失败也不重试）
       this.startRequest(point, 'deep', 'auto', false);
       return;
@@ -885,6 +927,14 @@ export class AdvisorLlmPipelineCore {
     this.text = '';
     this.notice = null;
     this.broadcast();
+    if (this.deps.scheduleTimeout) {
+      point.cancelTimeout = this.deps.scheduleTimeout(() => {
+        if (!this.isCurrent(token) || point.requestState !== 'inflight') return;
+        controller.abort();
+        this.text = '';
+        this.finish(point, token, 'failed', 'timeout', 'stream_error', 'timeout');
+      }, ADVISOR_LLM_REQUEST_TIMEOUT_MS);
+    }
 
     const corpusBase = this.deps.getCorpus();
     // ADR-473 诊断批：讲解上下文里的技能名占位计数（只诊断，不改上下文内容）。
@@ -926,7 +976,11 @@ export class AdvisorLlmPipelineCore {
       } catch {
         popularBuilds = undefined; // S4 增强能力，失败静默缺省（ADR-060 口径）
       }
-      if (!this.isCurrent(token)) return;
+      if (!this.isCurrent(token) || point.auditEmitted) return;
+      if (this.deps.readMode() === 'local') {
+        this.finish(point, token, 'failed', 'mode_local', null, 'mode_changed');
+        return;
+      }
       point.fetchMs = Math.max(0, Math.round(this.deps.nowMs() - requestStartedAt));
       const docStartedAt = this.deps.nowMs();
       let doc: AdvisorExplainDoc | null = null;
@@ -941,7 +995,7 @@ export class AdvisorLlmPipelineCore {
       } catch {
         doc = null;
       }
-      if (!this.isCurrent(token)) return;
+      if (!this.isCurrent(token) || point.auditEmitted) return;
       point.docMs = Math.max(0, Math.round(this.deps.nowMs() - docStartedAt));
       if (!doc) {
         this.finish(point, token, 'failed', 'doc_build_failed', 'no_context');
@@ -956,7 +1010,13 @@ export class AdvisorLlmPipelineCore {
           profile.profileId!,
           {
             onDelta: (delta) => {
-              if (!this.isCurrent(token)) return;
+              if (!this.isCurrent(token) || point.auditEmitted) return;
+              if (this.deps.readMode() === 'local') {
+                controller.abort();
+                this.text = '';
+                this.finish(point, token, 'failed', 'mode_local', null, 'mode_changed');
+                return;
+              }
               if (point.ttftMs == null) {
                 point.ttftMs = Math.max(0, Math.round(this.deps.nowMs() - askStartedAt));
               }
@@ -972,7 +1032,7 @@ export class AdvisorLlmPipelineCore {
       } catch (err) {
         errorMessage = err instanceof Error ? err.message : String(err);
       }
-      if (!this.isCurrent(token)) return; // 决策点已变 / 已关闭：结果丢弃（不留痕第二行）
+      if (!this.isCurrent(token) || point.auditEmitted) return; // 决策点已变 / 已关闭 / 已撤回
       if (result) {
         if (mode === 'deep') {
           // 深度意见一律经既有 wasm `deep_decision_validate` 取规范 llm_pick（偏好对 D6
@@ -983,6 +1043,7 @@ export class AdvisorLlmPipelineCore {
               point.enginePick,
               includeEnginePrior,
               trigger === 'manual',
+              point.identity,
             );
             point.llmPick = verdict?.llmPick ?? null;
           } catch {
@@ -1009,6 +1070,7 @@ export class AdvisorLlmPipelineCore {
     detail = '',
   ): void {
     if (!this.isCurrent(token) || point.auditEmitted) return;
+    this.cancelPointTimeout(point);
     point.totalMs =
       point.reqStartedAtMs == null ? null : Math.max(0, Math.round(this.deps.nowMs() - point.reqStartedAtMs));
     point.requestState = outcome === 'ran' ? 'done' : 'failed';
@@ -1020,6 +1082,11 @@ export class AdvisorLlmPipelineCore {
 
   private isCurrent(token: number): boolean {
     return !this.closed && this.point !== null && token === this.requestToken;
+  }
+
+  private cancelPointTimeout(point: PointState): void {
+    point.cancelTimeout?.();
+    point.cancelTimeout = null;
   }
 
   private noticeForExistingRequest(point: PointState): AdvisorLlmNotice | null {
@@ -1455,13 +1522,15 @@ async function installAdvisorLlmPipelineOnce(): Promise<() => void> {
       );
       return result ? { rawOutput: result.rawOutput } : null;
     },
-    validateDeep: (rawOutput, enginePick, _includeEnginePrior, notifyVerdict) => {
+    validateDeep: (rawOutput, enginePick, _includeEnginePrior, notifyVerdict, expectedPoint) => {
       // 深度档校验 / 偏好落库仍在主窗（wasm 调用）；手动沿用 EV_OVERLAY_DEEP_VERDICT
       // 回推，auto 第二意见只取规范 llm_pick（不回推、不写既有偏好双轨）。
+      // expectedPoint = LLM 输出所属决策点；与当前会话不一致 ⇒ 旧输出拒绝并回落（ADR-459 P1-1）。
       const verdict = mirrorApi.runDeepDecisionValidate(
         rawOutput,
         enginePick || null,
         notifyVerdict,
+        expectedPoint,
       );
       return verdict ? { llmPick: verdict.llmPick } : null;
     },
@@ -1476,6 +1545,10 @@ async function installAdvisorLlmPipelineOnce(): Promise<() => void> {
     createAbortController: () => {
       const controller = new AbortController();
       return { signal: controller.signal, abort: () => controller.abort() };
+    },
+    scheduleTimeout: (fn, ms) => {
+      const timer = setTimeout(fn, ms);
+      return () => clearTimeout(timer);
     },
     readProtocolRound: () => {
       try {
