@@ -96,6 +96,7 @@ test('buildTruthRow：行始终带 hp/hpMax/energy（structural 假杀恢复需�
     energy: 5,
     level: 60,
     effects: [{ id: 2032007, stacks: 1, name: '全技能能耗-1' }],
+    skillRuntime: { observed: true, chargingSkillId: 0, skills: [] },
   });
   assert.equal(row.hp, 321);
   assert.equal(row.hpMax, 400);
@@ -108,6 +109,7 @@ test('buildTruthRow：行始终带 hp/hpMax/energy（structural 假杀恢复需�
   assert.equal(row.traitName, '偏振');
   assert.equal(row.level, 60);
   assert.deepEqual(row.effects, [{ id: 2032007, stacks: 1, name: '全技能能耗-1' }]);
+  assert.deepEqual(row.skillRuntime, { observed: true, chargingSkillId: 0, skills: [] });
 });
 
 test('buildTruthRow：缺省 hp=-1/hpMax=-1，energy=0 保留、未观测不带键', () => {

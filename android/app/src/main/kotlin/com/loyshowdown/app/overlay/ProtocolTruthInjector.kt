@@ -24,6 +24,74 @@ import uniffi.loy_showdown_ffi.battleApplyProtocolLive
  * 载荷示例：
  * `{"myIndex":0,"turn":3,"activeSlots":{"my":1,"enemy":3},"sides":{"my":[{"slot":1,"name":"水灵","hp":231,"hpMax":261,"energy":4,"fainted":false}],"enemy":[...]}}`
  */
+/**
+ * 按 `(side, slot)` 装配出战宠 `skillRuntime`（ADR-459 P2-1，Android 同契约）。
+ *
+ * 数据源 = `ProtocolCaptureProbe.creatureFullJson()`（`{lineup,round}`；round 含
+ * `myOnField`/`enemy` 的 `dynamicSkills` 与 `chargingSkillId`）。我方取 myOnField[0]；
+ * 敌方按 roster 簇号命中（缺簇回落 onField）。技能 id→名取 `probe.skillPools`
+ * 同侧同槽的 equipped_ids/equipped_names 逐位映射；未命中不带 name（Rust 显式降级）。
+ */
+private fun buildSkillRuntimeBySlot(
+    probe: ProtocolCaptureProbe.State,
+): Map<Pair<String, Int>, JSONObject> {
+    val raw = ProtocolCaptureProbe.creatureFullJson() ?: return emptyMap()
+    val root = runCatching { JSONObject(raw) }.getOrNull() ?: return emptyMap()
+    val round = root.optJSONObject("round") ?: return emptyMap()
+    val out = mutableMapOf<Pair<String, Int>, JSONObject>()
+    fun nameMap(side: String, slot: Int): Map<Long, String> {
+        val pool = probe.skillPools.firstOrNull { it.side == side && it.slot == slot } ?: return emptyMap()
+        return pool.equippedIds.zip(pool.equippedNames)
+            .filter { (_, n) -> n.isNotBlank() && !n.startsWith("技能#") }
+            .associate { (id, n) -> id.toLong() to n }
+    }
+    fun runtimeFor(c: JSONObject, names: Map<Long, String>): JSONObject? {
+        val dyn = c.optJSONArray("dynamicSkills") ?: return null
+        if (dyn.length() == 0) return null
+        val skills = JSONArray()
+        for (i in 0 until dyn.length()) {
+            val d = dyn.optJSONObject(i) ?: continue
+            val id = d.optLong("skillId", 0L).takeIf { it > 0 } ?: continue
+            val item = JSONObject().put("skillId", id)
+            names[id]?.let { item.put("name", it) }
+            if (d.has("state") && !d.isNull("state")) item.put("state", d.optInt("state"))
+            if (d.has("cdRound") && !d.isNull("cdRound")) item.put("cdRound", d.optLong("cdRound"))
+            skills.put(item)
+        }
+        if (skills.length() == 0) return null
+        val rt = JSONObject().put("observed", true).put("skills", skills)
+        if (c.has("chargingSkillId") && !c.isNull("chargingSkillId")) {
+            val cid = c.optLong("chargingSkillId")
+            rt.put("chargingSkillId", cid)
+            if (cid > 0) names[cid]?.let { rt.put("chargingSkillName", it) }
+        }
+        return rt
+    }
+    val mySlot = probe.myActiveSlot
+    if (mySlot in 1..6) {
+        val c = round.optJSONArray("myOnField")?.optJSONObject(0)
+        if (c != null) runtimeFor(c, nameMap("my", mySlot))?.let { out["my" to mySlot] = it }
+    }
+    val enemySlot = probe.enemyActiveSlot
+    if (enemySlot in 1..6) {
+        val arr = round.optJSONArray("enemy")
+        val cluster = probe.enemyRoster.firstOrNull { it.slot == enemySlot }?.clusterId ?: 0L
+        var hit: JSONObject? = null
+        if (arr != null) {
+            for (i in 0 until arr.length()) {
+                val c = arr.optJSONObject(i) ?: continue
+                if (cluster > 0L && c.optLong("clusterId", 0L) == cluster) {
+                    hit = c
+                    break
+                }
+                if (hit == null && c.optBoolean("onField", false)) hit = c
+            }
+        }
+        if (hit != null) runtimeFor(hit, nameMap("enemy", enemySlot))?.let { out["enemy" to enemySlot] = it }
+    }
+    return out
+}
+
 internal fun buildProtocolLivePayload(probe: ProtocolCaptureProbe.State): String? {
     if (probe.liveHp.isEmpty()) return null
     val myActiveKnown = probe.myActiveSlot in 1..6
@@ -56,6 +124,11 @@ internal fun buildProtocolLivePayload(probe: ProtocolCaptureProbe.State): String
         }
     }
 
+    // ADR-459 P2-1：双方出战宠技能回合态（冷却/蓄力）真值随行（与 Windows 同契约）。
+    // 来源 = creatureFull.round 的 dynamicSkills + chargingSkillId；技能 id→名用 probe
+    // skillPools（equipped_ids/equipped_names 逐位对应）解析，缺名不猜（Rust 侧记 incomplete）。
+    val skillRuntimeBySlot = buildSkillRuntimeBySlot(probe)
+
     fun rows(side: String, activeKnown: Boolean, clusterToSlot: Map<Long, Int>): JSONArray = JSONArray().apply {
         probe.liveHp
             .filter { it.side == side && it.slot in 1..6 }
@@ -79,6 +152,8 @@ internal fun buildProtocolLivePayload(probe: ProtocolCaptureProbe.State): String
                         // ADR-429 批2：效果账随行（状态系/特性层/能力等级/能耗/吸血/湿印记；
                         // Rust 单点 protocol_effects 消费，未映射族留痕不猜）。
                         effectsJson(row.slot, clusterToSlot)?.let { put("effects", it) }
+                        // ADR-459 P2-1：技能回合态真值（观测到才带键；缺失 = 不猜）。
+                        skillRuntimeBySlot[side to row.slot]?.let { put("skillRuntime", it) }
                     },
                 )
             }

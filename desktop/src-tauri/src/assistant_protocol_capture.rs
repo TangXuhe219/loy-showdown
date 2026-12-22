@@ -2476,6 +2476,9 @@ pub struct BattleCreatureEntry {
     pub form_name: Option<String>,
     /// 动态技能栏（wrapper state f8/f73；愿力冲击变体命中此栏，P1 实测可见）。
     pub dynamic_skills: Vec<BattleDynamicSkill>,
+    /// state.f35 `charging_skill_id`（蓄力技能 id；None = 无 state 块 / 未观测，
+    /// Some(0) = 已观测且未蓄力）。
+    pub charging_skill_id: Option<u64>,
     /// **在场**（f70 存在时只认 `is_entered`；`pos==1` 仅旧帧兜底）。
     pub on_field: bool,
     /// `state.f2` = **pos（场上位次）**：1 = 首发位、-1 = 场下（2026-11-01 官方 schema 校正）。
@@ -2681,6 +2684,7 @@ pub(crate) fn battle_creature_entry(c: &protocol_wire::BattleCreature) -> Battle
                 cast_cnt: s.cast_cnt,
             })
             .collect(),
+        charging_skill_id: c.charging_skill_id,
         on_field: c.on_field,
         pos: c.pos,
         is_entered: c.is_entered,

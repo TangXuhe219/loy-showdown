@@ -71,6 +71,7 @@ import { isComboFollowup } from './comboFollowup';
 // ADR-393：身份仲裁纯函数（唯一簇主 / 死讯反证；零依赖，单测见 tests/identity_arbiter.test.ts）。
 import { deathIdentityVerdict, soleOwnerIdentity } from './identityArbiter';
 import { loadSkillCatalog } from '@web/data/skillCatalog';
+import { buildSkillRuntimePayload } from './protocolSkillRuntime';
 import { loadPetCatalog } from '@web/data/petCatalog';
 // 2026-11-14：游戏自身技能战斗表合并（图鉴缺行 → 补全/校正；修「技能面少技 + 无预估」）
 import { mergeGameSkillConf, type SkillCombatMeta } from './skillCombatTable';
@@ -1348,6 +1349,8 @@ export interface TruthRowParts {
   energy?: number;
   level?: number;
   effects?: Array<{ id: number; stacks: number; name: string }>;
+  /** ADR-459 P2-1：技能回合态（冷却可用性 + 蓄力）协议真值。 */
+  skillRuntime?: Record<string, unknown>;
 }
 
 /** 装配单只宠的真值行（键序与旧内联实现一致：sig 去重依赖 JSON.stringify 的键序）。 */
@@ -1364,6 +1367,7 @@ export function buildTruthRow(parts: TruthRowParts): Record<string, unknown> {
     ...(typeof parts.energy === 'number' ? { energy: parts.energy } : {}),
     ...(typeof parts.level === 'number' ? { level: parts.level } : {}),
     ...(parts.effects && parts.effects.length > 0 ? { effects: parts.effects } : {}),
+    ...(parts.skillRuntime ? { skillRuntime: parts.skillRuntime } : {}),
   };
 }
 
@@ -1429,6 +1433,7 @@ function flushEngineTruthInjection(force = false, structural = false): void {
           const rowEntity = getRosterEntityBySlot(side, slotIdx);
           // issue #187 后续：行始终带 hp/hpMax/energy；structural 让路由载荷顶层开关
           // 交 wasm 单点裁定（skip 写入 + death_round 感知假杀恢复）。
+          const skillRuntime = skillRuntimeForRow(side, nm);
           return buildTruthRow({
             name: nm,
             hp,
@@ -1442,6 +1447,7 @@ function flushEngineTruthInjection(force = false, structural = false): void {
             energy: energyNow,
             level: levelNow,
             effects: effectsNow,
+            skillRuntime,
           });
         });
       };
@@ -4619,6 +4625,8 @@ export interface ProtocolBattleCreature {
   petName: string | null;
   /** 种子联立形态名（仅多形态家族非 null）。 */
   formName: string | null;
+  /** state.f35 `charging_skill_id`（蓄力技能 id；0/null = 未蓄力；undefined = 旧壳未带）。 */
+  chargingSkillId?: number | null;
   /** 动态技能栏（愿力冲击变体 77000xx 命中此栏；P1 实测可见）。 */
   dynamicSkills: Array<{
     skillId: number;
@@ -4725,6 +4733,32 @@ let battleCreatures: {
 /** 本局 creature 形态级身份（消费端：归属链 entity 锚 / 愿力变体呈现 / 进化跟随）；未达 = null。 */
 export function getProtocolBattleCreatures() {
   return battleCreatures;
+}
+
+/**
+ * ADR-459 P2-1：把本侧某宠的协议技能回合态装配成真值行 `skillRuntime`。
+ *
+ * 来源 = `0x131a` creature 动态技能栏（`state` 官方 SkillState 枚举 / `cdRound` 仅留痕）
+ * + `state.f35 chargingSkillId`。技能 id → 引擎名走现有 `protocolSkillNameOf` 单点；
+ * 解析不到名字时**不带 name 键**（Rust 侧记 incomplete，不猜）。未观测到动态技能栏
+ * （如旧壳 / 场下我方无动态栏）返回 undefined ⇒ Rust 按未观测处理。
+ */
+function skillRuntimeForRow(
+  side: 'my' | 'enemy',
+  petName: string,
+): Record<string, unknown> | undefined {
+  const lists =
+    side === 'my'
+      ? [...(battleCreatures?.myOnField ?? []), ...(battleCreatures?.my ?? [])]
+      : battleCreatures?.enemy ?? [];
+  for (const c of lists) {
+    const nm = c.petName || c.name || '';
+    if (!nm) continue;
+    if (!samePetIdentity(nm, petName) && !samePetIdentity(c.name || '', petName)) continue;
+    const payload = buildSkillRuntimePayload(c, (id) => protocolSkillNameOf(id));
+    if (payload) return payload;
+  }
+  return undefined;
 }
 
 // ── ADR-364（2026-11-19 局25）：号位/物种解析助手（协议 f25 槽位表 + 昵称/形态名→物种） ──
