@@ -28,6 +28,8 @@
 import { invoke } from '@tauri-apps/api/core';
 // 2026-12-02：簇→（侧别,槽位）纯解码口（实测伤害对位曾硬编码 1..6=my，见模块注释）。
 import { decodeClusterSlotWithBase, normalizeClusterBase } from './clusterSlotDecode';
+// 2026-12-23：技能栏特性格 id 归一化（8 位 ×100 形态 → 6 位特性 id；纯函数）。
+import { normalizeTraitBarId } from './traitBarId';
 // ADR-364：creature 列表按槽取块（cluster 段地板自证；纯函数供血脉与回填共用）。
 import { creatureSlotLookup } from './protocolBloodline';
 // ADR-454 D4/D6：技能面快照唯一选择口（(side, cluster)；禁止按名匹配）。
@@ -1423,7 +1425,9 @@ function flushEngineTruthInjection(force = false, structural = false): void {
                 // 与信念反解消费（旧实现只给 id/stacks，能力等级之外全部 unmapped）。
                 .map(([id, stacks]) => ({ id, stacks, name: effectDisplayName(id) }))
             : undefined;
-          const traitName = traitFor(nm);
+          // 2026-12-23：协议宣告特性 > 图鉴静态反查（不死鸟定因：图鉴联立缺席时
+          // 敌方特性从未入引擎，MCTS 对「保留 1 血」类特性推演系统性偏乐观）。
+          const traitName = declaredTraitByPet.get(sideNameKey(side, nm)) ?? traitFor(nm);
           // ADR-338：协议等级真值随行（0x131a state.f91 当前有效等级）——wasm 侧写
           // `level_truth` 压过引擎规则通道，伤害预估按实际等级（冥古龙降级逐档下移）。
           // 缺省不带键（回落引擎三通道），与 energy 同款「只写观测值」口径。
@@ -5019,6 +5023,11 @@ export function noteSkillBarUpdate(
   );
   const ids = sanitizeDynamicSkillIds(slots.map((s) => ({ skillId: s.skillId, slot: s.pos })));
   if (ids.length === 0) return false;
+  // 2026-12-23：特性格（pos=12）携带特性 id（8 位 = 6 位×100，如 20015100=不死鸟）——
+  // 残面/完整面都登记（特性宣告不依赖 4 技完整门），petId 即簇空间。
+  for (const s of slots) {
+    if (s.pos === 12 && s.skillId != null) noteDeclaredTrait(petId, s.skillId);
+  }
   // ADR-258：正常携带面 = 4 技（进化 7 技）；<4 是残面/占位（实机敌方动态栏 3 技 =
   // 洗礼/水泡盾/气泡，缺 水波术/寒风吹；旧实现用它整面覆盖 ⇒ 面板缺技）。
   // 残面只留档（skillBarByCluster）不覆盖展示面；等完整 4 技/视觉 4 技到达。
@@ -5690,6 +5699,8 @@ export function resetClusterMaps(): void {
   noteEngineRoundStepped(); // ADR-498 D2 v2：窗口/新鲜标记随局/会话清
   lastSnapshotHpByKey.clear(); // ADR-498 D2：快照 hp 对比基线随局/会话清
   nameToFormAll.clear();
+  // 2026-12-23：协议宣告特性表随会话重置（跨局残留同 HP/形态同理——特性归属不跨局）。
+  declaredTraitByPet.clear();
   // ADR-338：协议等级真值表随会话重置（跨局残留会把旧局等级带进新局，与 HP 同理）。
   liveLevelByName.clear();
   levelAtRound.clear();
@@ -6109,6 +6120,12 @@ function renamePetEverywhere(
     if (fx0 !== undefined) {
       nameToFormAll.delete(sideNameKey(s, oldName));
       nameToFormAll.set(sideNameKey(s, newName), fx0);
+    }
+    // 2026-12-23：协议宣告特性随改名迁移（同 hp/形态索引口径）。
+    const dt0 = declaredTraitByPet.get(sideNameKey(s, oldName));
+    if (dt0 !== undefined) {
+      declaredTraitByPet.delete(sideNameKey(s, oldName));
+      declaredTraitByPet.set(sideNameKey(s, newName), dt0);
     }
     const fx = activeEffectsByPet.get(sideNameKey(s, oldName));
     if (fx) {
@@ -7129,6 +7146,42 @@ function rebuildStatStagesTruth(): void {  const my: ProtocolStatStage[] = [];
 function traitFor(pet: string): string | null {
   const form = nameToFormAll.get(sideNameKey('my', pet)) ?? nameToFormAll.get(sideNameKey('enemy', pet)) ?? '';
   return traitByNameAll.get(`${pet}|${form}`) ?? traitByNameAll.get(pet) ?? null;
+}
+
+/**
+ * 协议宣告特性表（`sideNameKey(侧, 宠名)` → 特性名）。
+ *
+ * 2026-12-23 实机定因（局 ledger_1797974056429：回合 11「聚能」反被锁血反杀）：敌方火羽
+ * 特性「不死鸟」引擎实现完整存在（`bu_si_niao_trait.rs`），但 roster 行只走 `traitFor`
+ * 图鉴静态反查 ⇒ 图鉴联立缺失/键失配时 `traitName` 为空，引擎特性从未挂载 ⇒ MCTS 仿真
+ * 把「致命伤保留 1 血」的宠直接判死，推演系统性偏乐观。协议在宠上场时会以 **et=7/et=1
+ * 施放 200xxx 段 trait 伪技能**宣告特性（如 200151=不死鸟）、技能栏 et=35 特性格（pos=12，
+ * 8 位 = 特性 id×100）也携带同一信息——本表把这两路协议观测登记下来，roster 行注入时
+ * **协议宣告 > 图鉴反查**（L1-020 权级：协议帧是真值源）。
+ */
+const declaredTraitByPet = new Map<string, string>();
+
+/**
+ * 登记协议观测到的特性宣告（`cluster` = 簇空间：我方 401..406 / 敌方 1..6）。
+ * 名字未就绪 / 侧别不可判 / 名字查不到（`效果#` 占位）时静默跳过——下一轮重建再试，不猜。
+ */
+function noteDeclaredTrait(cluster: number | null | undefined, traitIdRaw: number): void {
+  if (cluster == null || !Number.isFinite(traitIdRaw)) return;
+  const traitId = normalizeTraitBarId(traitIdRaw);
+  if (traitId < 200000 || traitId >= 300000) return;
+  const nm = effectDisplayName(traitId);
+  if (!nm || nm.startsWith('效果#')) return;
+  const side = sideOfClusterTruth(cluster);
+  if (side === 'unknown') return;
+  const petName = clusterToName.get(cluster) ?? '';
+  if (!petName) return;
+  const key = sideNameKey(side, petName);
+  if (declaredTraitByPet.get(key) === nm) return;
+  declaredTraitByPet.set(key, nm);
+  diagLog(
+    'proto-truth',
+    `[特性·宣告] ${side === 'enemy' ? '敌' : '我'}方「${petName}」${nm}（协议 200xxx 段，#${traitId}）→ 随行引擎特性`,
+  );
 }
 
 /** 换人/阵亡清零（引擎规则：能力等级随换人清除）——按宠卸下全部等级 buff。
@@ -10519,7 +10572,16 @@ async function poll(): Promise<void> {
         targetClusterId?: number | null;
       }>;
       for (const e of rows) {
+        // 2026-12-23：et=7（上场特性宣告，如 200151=不死鸟）也是特性观测源——
+        // 与 et=1 触发共用 200xxx 段登记；原始观测日志仍只记 et=1（保持旧口径）。
+        if (e.et === 7 && e.skillId != null) {
+          noteDeclaredTrait(e.actorSlot ?? null, e.skillId);
+          continue;
+        }
         if (e.et !== 1) continue;
+        if (e.skillId != null && e.skillId >= 200000 && e.skillId < 300000) {
+          noteDeclaredTrait(e.actorSlot ?? null, e.skillId);
+        }
         // F-75b：观测键并入 packetIndex（旧键 ordinal 维度撞车 ⇒ recast 观测被吞，对表语料缺行）。
         const key = `ob:${e.packetIndex ?? 'p'}:${e.ordinal}:${e.actorSlot ?? '-'}:${e.targetClusterId ?? '-'}:${e.skillId ?? '-'}`;
         if (observedCasts.has(key)) continue;

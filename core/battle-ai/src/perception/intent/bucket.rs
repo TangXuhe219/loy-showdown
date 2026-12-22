@@ -179,8 +179,9 @@ impl SkillBucketTable {
             }
         }
         // 通用特殊技能「聚能」不在 skills 表（引擎内建 runtime skill）：
-        // 名称 / 游戏 id（7000010）双兜底，确保协议施放事件落 A11 而非 A10。
-        if id == "7000010" || name == Some("聚能") {
+        // 名称 / 游戏 id 双兜底，确保协议施放事件落 A11 而非 A10。
+        // 2026-12-23：id 族补全（官方 IsCollectEnergySkill 认 7000010/30/40/50）。
+        if matches!(id, "7000010" | "7000030" | "7000040" | "7000050") || name == Some("聚能") {
             return ActionBucket::Refill;
         }
         ActionBucket::Other
