@@ -7676,7 +7676,9 @@ function computeAdvice(): void {
           // 定向复验 [low]：显示闸停发原因在此行机读留痕（adviceGuarded 的 mismatch /
           // best_action_illegal / unknown 三态；ok = 不停发）——出问题可从本行直接回溯闸因。
           ` gate=${!comparable ? 'unknown' : mismatch ? 'mismatch' : bestHereIllegal ? 'best_action_illegal' : 'ok'}` +
-          ` seq=${decisionEventSeq} sinceOpenMs=${decisionPoint ? Math.max(0, Math.round(mirrorNowMs() - decisionPoint.openedAtMs)) : '-'} searchMs=${searchMs ?? '-'} sims=${sims ?? '-'} suff=${next.sufficiency ?? '-'} ready=${next.recommendationReady ? 1 : 0} status=${next.searchStatus} bestQ=${bestQ != null ? bestQ.toFixed(3) : '-'} bestVisits=${bestVisits ?? '-'}`,
+          // ADR-513 P1：openedAtMs 是 tracker 的墙钟（Date.now）；sinceOpenMs 必须同钟，
+          // 旧实现混用 mirrorNowMs()（performance.now）⇒ 恒负钳 0，延迟读数全失真。
+          ` seq=${decisionEventSeq} sinceOpenMs=${decisionPoint ? Math.max(0, Math.round(Date.now() - decisionPoint.openedAtMs)) : '-'} searchMs=${searchMs ?? '-'} sims=${sims ?? '-'} suff=${next.sufficiency ?? '-'} ready=${next.recommendationReady ? 1 : 0} status=${next.searchStatus} bestQ=${bestQ != null ? bestQ.toFixed(3) : '-'} bestVisits=${bestVisits ?? '-'}`,
       );
     } catch {
       /* 审计失败不阻断建议 */

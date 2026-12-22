@@ -231,6 +231,11 @@ export interface AdvisorLlmCoreDeps {
    */
   emitSummary?(body: string): void;
   /**
+   * ADR-513 P1 可用性观测：本会话 local 档下「本会命中网络」的违规计数（应恒 0）。
+   * runtime 在每处网络入口先查档位：命中 local 则直接拒发并 +1；未提供 ⇒ summary 记 null。
+   */
+  readLocalNetAttempts?(): number;
+  /**
    * ADR-473 诊断批：讲解上下文占位名计数行。**scope = advisor-llm**（与 emitAudit /
    * emitSummary 的 llm-audit 是两个 scope，按 scope 检索日志别漏）。
    * 走可选依赖而非直接 import assistantCapture——本模块的纯核心须可在 node:test 直接加载
@@ -361,6 +366,8 @@ export class AdvisorLlmPipelineCore {
     failed: 0,
     /** emitPendingAudit 的 best-effort 补行数（identity_unresolved；不占 points 计数）。 */
     pending: 0,
+    /** ADR-513 P1：state 不可用时撤回在飞请求/当前正文的次数（逐次清除计一次）。 */
+    withdraw: 0,
     lifetimesMs: [] as number[],
     requestMs: [] as number[],
   };
@@ -752,6 +759,7 @@ export class AdvisorLlmPipelineCore {
         this.prevText = '';
         this.prevTextPartial = false;
         this.prevTurn = null;
+        this.sessionStats.withdraw += 1;
         this.finish(
           point,
           this.requestToken,
@@ -766,6 +774,7 @@ export class AdvisorLlmPipelineCore {
         this.prevTextPartial = false;
         this.prevTurn = null;
         this.notice = { kind: 'no_context', detail: 'state_not_ok' };
+        this.sessionStats.withdraw += 1;
         this.broadcast();
       }
     }
@@ -1239,6 +1248,7 @@ export class AdvisorLlmPipelineCore {
       skipped: 0,
       failed: 0,
       pending: 0,
+      withdraw: 0,
       lifetimesMs: [],
       requestMs: [],
     };
@@ -1251,6 +1261,12 @@ export class AdvisorLlmPipelineCore {
       const mid = Math.floor(s.length / 2);
       return s.length % 2 ? s[mid] : Math.round((s[mid - 1] + s[mid]) / 2);
     };
+    // ADR-513 P1：p95（最近秩：ceil(0.95*n)-1）；与 med（p50）同源数组，不另存副本。
+    const p95 = (xs: number[]): number | null => {
+      if (xs.length === 0) return null;
+      const s = [...xs].sort((a, b) => a - b);
+      return s[Math.max(0, Math.ceil(s.length * 0.95) - 1)];
+    };
     // 汇总行不是审计行（没有 kind / seq），字段渲染与审计行同一口径（null ⇒ `-`）。
     emit(
       `[llm-summary] ${formatLlmAuditFields([
@@ -1262,6 +1278,10 @@ export class AdvisorLlmPipelineCore {
         ['pending', stats.pending > 0 ? stats.pending : null],
         ['med_life_ms', median(stats.lifetimesMs)],
         ['med_total_ms', median(stats.requestMs)],
+        ['p95_life_ms', p95(stats.lifetimesMs)],
+        ['p95_total_ms', p95(stats.requestMs)],
+        ['withdraw', stats.withdraw],
+        ['local_net', this.deps.readLocalNetAttempts?.() ?? null],
       ])}`,
     );
   }
@@ -1409,6 +1429,14 @@ async function installAdvisorLlmPipelineOnce(): Promise<() => void> {
   let profilesPromise: Promise<void> | null = null;
   let profilesPreloaded = false;
   let core: AdvisorLlmPipelineCore | null = null;
+  // ADR-513 P1：local 档零网络的可观测口径——每处网络入口先查档位，命中 local 直接拒发并计数
+  // （应为 0；非 0 即有一条守卫漏了，按 [llm-summary] local_net= 排查）。
+  let localNetAttempts = 0;
+  const guardLocalNet = (): boolean => {
+    if (modeApi.readAdvisorMode() !== 'local') return false;
+    localNetAttempts += 1;
+    return true;
+  };
 
   // 偏好对落盘通道（ADR-460 D6）：探测口径同 netBytes / damageCore（只认
   // `window.__TAURI_INTERNALS__.invoke`，不 import @tauri-apps/*；探测一次并缓存）。
@@ -1456,6 +1484,7 @@ async function installAdvisorLlmPipelineOnce(): Promise<() => void> {
 
   /** 档案预载：并发去重；`force` = 手动触发时补拉（首次失败 / 用户刚配好档案）。 */
   const ensureProfiles = (force = false): void => {
+    if (guardLocalNet()) return;
     if (profilesPromise) return;
     if (profilesPreloaded && !force) return;
     profilesPreloaded = true;
@@ -1471,6 +1500,7 @@ async function installAdvisorLlmPipelineOnce(): Promise<() => void> {
   const fetchPopularBuilds = async (
     enemyNames: string[],
   ): Promise<Record<string, unknown> | undefined> => {
+    if (guardLocalNet()) return undefined;
     if (enemyNames.length === 0) return undefined;
     try {
       const identity = JSON.parse(
@@ -1482,6 +1512,7 @@ async function installAdvisorLlmPipelineOnce(): Promise<() => void> {
         .filter((f) => f.form_uid && f.base_stats)
         .map((f) => ({ pet_form_uid: f.form_uid!, base_stats: f.base_stats! }));
       if (forms.length === 0) return undefined;
+      if (guardLocalNet()) return undefined;
       const configs = await buildsApi.fetchCommonBuilds(forms);
       if (!configs) return undefined;
       const popular: Record<string, unknown> = {};
@@ -1517,8 +1548,10 @@ async function installAdvisorLlmPipelineOnce(): Promise<() => void> {
       myGamescript: teamImport.getImportedGamescriptSnapshot(),
     }),
     fetchPopularBuilds,
+    readLocalNetAttempts: () => localNetAttempts,
     buildDoc: (corpus) => explainApi.buildAdvisorExplainDoc(corpus),
     ask: async (doc, profileId, handlers, signal) => {
+      if (guardLocalNet()) return null;
       const result = await explainApi.askAdvisorWithDoc(
         doc,
         profileId,
