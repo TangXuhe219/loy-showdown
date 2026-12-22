@@ -124,6 +124,7 @@ export default function LlmAdvisorSection({
   };
 
   const run = async () => {
+    if (readAdvisorMode() === 'local') return; // 纯本地档零上传（含切档竞态）
     if (!selectActiveProfile(useAiAssistantStore.getState())) {
       // 三端同步修（2026-10-15，§6.6）：档案只在 AI 助手/模型档案/队伍编辑页加载过，
       // 直接进战斗页时本 store 为空 → 同款「未配置模型档案」假报。兜底补拉一次再判定。
@@ -143,6 +144,12 @@ export default function LlmAdvisorSection({
     setPhase('streaming');
     setText('');
     setNotice('');
+    const popularBuilds = await fetchPopularBuilds();
+    if (readAdvisorMode() === 'local') {
+      setPhase('idle');
+      setText('');
+      return;
+    }
     const result = await explainAdvisorTurn(
       profileId,
       {
@@ -151,6 +158,7 @@ export default function LlmAdvisorSection({
         onError: (message) => {
           setPhase('error');
           setNotice(message);
+          setText(''); // ADR-459 P1-2：流失败 / 撤回必须清空已流出的正文
         },
       },
       {
@@ -158,13 +166,14 @@ export default function LlmAdvisorSection({
         revealedSkills: revealedSkills ?? [],
         enemyConfigSource,
         mode: deep ? 'deep' : 'explain',
-        popularBuilds: await fetchPopularBuilds(),
+        popularBuilds,
         includeEnginePrior: deep && prior,
       },
     );
     if (!result) {
       // 流失败已由 onError 落真实原因——保留它，不被「无上下文」覆盖。
       setPhase('error');
+      setText('');
       setNotice((prev) => prev || t('win_overlay_llm_explain_no_context'));
       return;
     }

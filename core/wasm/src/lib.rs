@@ -7454,8 +7454,18 @@ fn advisor_context_in(
             "技能面未校准：本局尚未拿到我方出战宠的携带技能，军师上下文已停发（不推荐未携带技能）",
         ));
     }
-    let mut req = battle_ai::advisor_context_request::build_session_request(
-        &sess.state, &sess.battle_log, &sess.enemy_model, inp, deep_preview, enemy_preview,
+    // ADR-459 P1-2：引擎与协议失同步（自愈耗尽）时 explain / deep 都不得继续生成建议。
+    if desync_advice_gate().is_some() {
+        return Err(JsValue::from_str("引擎与协议回合失同步：军师上下文已停发"));
+    }
+    let mut req = battle_ai::advisor_context_request::build_session_request_with_engine(
+        &sess.state,
+        &sess.engine,
+        &sess.battle_log,
+        &sess.enemy_model,
+        inp,
+        deep_preview,
+        enemy_preview,
     );
     // ADR-487 Batch C：附加只读信念快照（公开观测可见性；旧调用方缺省不渲染）。
     let cfg = boundary_common::advisor::advisor_belief_host_config();

@@ -823,13 +823,26 @@ fn render_engine_eval_section(eval: &Value) -> Section {
     }
 }
 
-/// F 块：对手先验。
+/// F 块：对手先验（来源必须按 `prior["source"]` 如实标注，ADR-459 P1-3）。
 fn render_prior_section(prior: &Value) -> Section {
+    let source = match prior.get("source").and_then(Value::as_str) {
+        Some("engine_enemy_model") => {
+            let turns = prior
+                .get("observed_turns")
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
+            if turns == 0 {
+                "本局对手模型先验（尚无观测，均匀先验；非本场真值）".to_string()
+            } else {
+                format!("本局对手模型后验（已观测 {turns} 回合；非本场真值）")
+            }
+        }
+        Some("history") | Some("historical") => "历史对局统计，非本场真值".to_string(),
+        Some("external") => "外部输入先验，非本场真值".to_string(),
+        _ => "对手先验，非本场真值".to_string(),
+    };
     Section {
-        text: format!(
-            "【对手先验】（来源：历史对局统计，非本场真值）\n{}",
-            compact_json(prior)
-        ),
+        text: format!("【对手先验】（来源：{source}）\n{}", compact_json(prior)),
     }
 }
 
@@ -1738,5 +1751,32 @@ mod tests {
             "{}",
             doc3.user_prompt
         );
+    }
+
+    #[test]
+    fn prior_section_source_matches_provenance() {
+        let zero = render_prior_section(&serde_json::json!({
+            "source": "engine_enemy_model",
+            "observed_turns": 0,
+            "styles": []
+        }));
+        assert!(zero.text.contains("本局对手模型先验（尚无观测"), "{}", zero.text);
+        assert!(!zero.text.contains("历史对局统计"), "{}", zero.text);
+
+        let observed = render_prior_section(&serde_json::json!({
+            "source": "engine_enemy_model",
+            "observed_turns": 3,
+            "styles": []
+        }));
+        assert!(observed.text.contains("已观测 3 回合"), "{}", observed.text);
+
+        let history = render_prior_section(&serde_json::json!({
+            "source": "history",
+            "rows": []
+        }));
+        assert!(history.text.contains("历史对局统计"), "{}", history.text);
+
+        let unknown = render_prior_section(&serde_json::json!({"rows": []}));
+        assert!(!unknown.text.contains("历史对局统计"), "{}", unknown.text);
     }
 }

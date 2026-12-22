@@ -10,6 +10,7 @@ use crate::llm_context::{
     BenchPet, Chain, DynamicInput, LlmContextRequest, Mode, PetDynamic, PetSlice, Provenance,
     RevealedInfo, SkillSlice, StatsSlice,
 };
+use battle_core::engine::BattleEngine;
 use battle_core::models::battle_skill_spec::BattleSkillSpec;
 use battle_core::models::buff::BuffPolarity;
 use battle_core::models::pet_battle_state::PetBattleState;
@@ -70,6 +71,47 @@ impl Default for AdvisorContextRequestInput {
 /// 取得——preview 自持锁，与本函数调用方的锁不可重入）；explain 档传空串。
 pub fn build_session_request(
     state: &BattleState,
+    battle_log: &[String],
+    enemy_model: &EnemyModel,
+    inp: &AdvisorContextRequestInput,
+    deep_preview_json: &str,
+    enemy_preview_json: &str,
+) -> LlmContextRequest {
+    build_session_request_inner(
+        state,
+        None,
+        battle_log,
+        enemy_model,
+        inp,
+        deep_preview_json,
+        enemy_preview_json,
+    )
+}
+
+/// 带引擎的上下文组装：深度档合法动作能耗用 effective 值（与合法性闸同源，ADR-459 P1-3）。
+pub fn build_session_request_with_engine(
+    state: &BattleState,
+    engine: &BattleEngine,
+    battle_log: &[String],
+    enemy_model: &EnemyModel,
+    inp: &AdvisorContextRequestInput,
+    deep_preview_json: &str,
+    enemy_preview_json: &str,
+) -> LlmContextRequest {
+    build_session_request_inner(
+        state,
+        Some(engine),
+        battle_log,
+        enemy_model,
+        inp,
+        deep_preview_json,
+        enemy_preview_json,
+    )
+}
+
+fn build_session_request_inner(
+    state: &BattleState,
+    engine: Option<&BattleEngine>,
     battle_log: &[String],
     enemy_model: &EnemyModel,
     inp: &AdvisorContextRequestInput,
@@ -186,7 +228,10 @@ pub fn build_session_request(
 
     // E 块档位分流（D2）：讲解档 = 建议全量；深度档 = 事实层必供 + 先验仅显式注入。
     let (mode, engine_eval, fact_layer, prior_layer) = if inp.mode == "deep" {
-        let legal = crate::deep_advisor::legal_actions(state, 0);
+        let mut legal = crate::deep_advisor::legal_actions(state, 0);
+        if let Some(engine) = engine {
+            crate::deep_advisor::apply_effective_energy_costs(&mut legal, state, engine, 0);
+        }
         let preview = serde_json::from_str::<serde_json::Value>(deep_preview_json)
             .unwrap_or(serde_json::Value::Null);
         let enemy_preview = serde_json::from_str::<serde_json::Value>(enemy_preview_json)

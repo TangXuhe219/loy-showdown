@@ -17,7 +17,7 @@
 //! - 偏好记录带 `has_seed_default`（上下文含推测配置标记）——近似样本不污染
 //!   gold 铁闸（L1-019 / ADR-059 近似禁入 gold）。
 
-use battle_core::engine::LegalActionGenerator;
+use battle_core::engine::{BattleEngine, LegalActionGenerator, SkillPhaseResolver};
 use battle_core::models::battle_action::{action_slot, BattleAction};
 use battle_core::models::pet_battle_state::PetBattleState;
 use battle_core::models::battle_skill_spec::BattleSkillSpec;
@@ -128,6 +128,26 @@ pub fn legal_actions(state: &BattleState, side_idx: usize) -> Vec<LegalAction> {
         .into_iter()
         .map(|action| project_action(side, current, &runtime, &action, forced))
         .collect()
+}
+
+/// 把合法动作行的 `energy_cost` 覆盖为 **effective 能耗**（与合法性闸同源，ADR-459 P1-3）。
+///
+/// `LegalAction.energy_cost` 初始值为图鉴基础值；本函数按引擎单点
+/// [`SkillPhaseResolver::preview_effective_energy_cost`] 重算，覆盖特性减耗/增耗、
+/// 印记、天气等通道。无 `skill_index` 的动作（换人/共鸣/等待）保持原值（0）。
+pub fn apply_effective_energy_costs(
+    actions: &mut [LegalAction],
+    state: &BattleState,
+    engine: &BattleEngine,
+    side_idx: usize,
+) {
+    for action in actions {
+        if let Some(skill_index) = action.skill_index {
+            action.energy_cost = SkillPhaseResolver::preview_effective_energy_cost(
+                state, engine, side_idx, skill_index,
+            );
+        }
+    }
 }
 
 /// 单个动作的展示行投影（与 [`legal_actions`] 同一实现 [`project_action`]，ADR-460 D4.5）。
@@ -521,11 +541,17 @@ pub fn validate_deep_decision(
             Some("输出解析失败".to_string()),
         ),
     };
-    // 最终动作：合法 → LLM 选择；回落 → 引擎首选，再退化合法集首项。
-    let final_action = match (&status, engine_pick) {
-        (DecisionStatus::Accepted, _) => llm_pick.clone(),
-        _ => engine_pick
-            .map(|s| s.to_string())
+    // 最终动作：合法 → LLM 选择；回落 → 引擎首选（仅当其仍在当前合法集内），
+    // 否则退化合法集首项。引擎首选可能是上一决策点的旧值（ADR-459 P1-1）。
+    let final_action = match &status {
+        DecisionStatus::Accepted => llm_pick.clone(),
+        DecisionStatus::Fallback => engine_pick
+            .and_then(|pick| {
+                legal
+                    .iter()
+                    .any(|a| a.action_id == pick)
+                    .then(|| pick.to_string())
+            })
             .or_else(|| legal.first().map(|a| a.action_id.clone())),
     };
     let record = PreferenceRecord {
@@ -820,6 +846,38 @@ mod tests {
         let (status, rec) = validate_deep_decision("{{{{", &legal, None, false, None);
         assert_eq!(status, DecisionStatus::Fallback);
         assert_eq!(rec.final_action.as_deref(), Some("use_skill:0"));
+    }
+
+    /// ADR-459 P1-1：引擎首选不在当前合法集（旧决策点/能量变更）⇒ 不得作为回落动作。
+    #[test]
+    fn stale_engine_pick_outside_legal_falls_back_to_first_legal() {
+        let legal = legal_actions(&state(), 0);
+        let (status, rec) =
+            validate_deep_decision("{{{{", &legal, Some("use_skill:99"), false, None);
+        assert_eq!(status, DecisionStatus::Fallback);
+        assert_eq!(rec.final_action.as_deref(), Some("use_skill:0"));
+        assert_eq!(
+            rec.engine_pick.as_deref(),
+            Some("use_skill:99"),
+            "原始首选保留供审计，但不得成为 final_action"
+        );
+    }
+
+    /// ADR-459 P1-3：effective 能耗覆盖基础值（与合法性闸同源）。
+    #[test]
+    fn effective_energy_costs_override_base_costs() {
+        let mut s = state();
+        s.sides[0].pets[0]
+            .trait_buffs
+            .insert("nextSkillCostDelta".to_string(), -1);
+        let engine = BattleEngine::new(None, None, |_atk: &str, _defs: &[String]| 1.0);
+        let mut legal = legal_actions(&s, 0);
+        apply_effective_energy_costs(&mut legal, &s, &engine, 0);
+        let row = legal
+            .iter()
+            .find(|a| a.action_id == "use_skill:0")
+            .expect("火苗应在合法集内");
+        assert_eq!(row.energy_cost, 1, "基础 2 + nextSkillCostDelta -1 = 1");
     }
 
     /// ADR-107：状态指纹确定性（同状态同指纹；任一 HP 变化 ⇒ 指纹变化）。
