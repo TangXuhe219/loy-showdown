@@ -2055,6 +2055,8 @@ export interface AdvisorContextInput {
   popular_builds?: Record<string, unknown>;
   history_lines?: string[];
   max_history?: number;
+  /** RM-LINEUP-007 B：我方队卡剧本原始 JSON（`team_gamescript/v1`；缺省不渲染计划块） */
+  my_gamescript?: string | null;
 }
 
 export interface DeepDecisionResult {

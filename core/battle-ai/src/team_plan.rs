@@ -1,0 +1,682 @@
+//! 我方队卡剧本（`team_gamescript/v1`）→ LLM 计划块（RM-LINEUP-007 B / ADR-475 §7）。
+//!
+//! ## 实际实现效果
+//! - 输入：队伍编辑/开局冻结的 `team_gamescript/v1` 原始 JSON 字符串（与队卡三通道同形）+
+//!   当前 `BattleState`（只读我方技能 id → 名称，不读隐藏真值/视觉）；
+//! - 输出：结构化 [`TeamPlanBlock`]（步骤/目标/描述/条件/动作/备选做法）与纯文本计划块；
+//! - 降级：空串不产块；JSON 损坏 / schema 不符 ⇒ `status=invalid_json|unsupported_schema`
+//!   的显式占位块（不猜、不阻断其余上下文，L1-019）；
+//! - 条件信任门（契约 §1.2）：仅 `explicit|confirmed` 且 expr 不含 `unresolved` 标可信；
+//!   其余标「待确认（不可当事实）」；
+//! - 定位：**只是用户意图先验**，不是引擎真值/合法动作；渲染头明示不得据此推算数值或
+//!   绕过引擎事实层。
+//!
+//! 纯函数、无 IO、可脱离平台单测（L1-003 / L2-004）。
+
+use battle_core::models::battle_state::BattleState;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+/// 计划块状态（机读；`ok` 之外均为显式降级占位）。
+pub const STATUS_OK: &str = "ok";
+pub const STATUS_INVALID_JSON: &str = "invalid_json";
+pub const STATUS_UNSUPPORTED_SCHEMA: &str = "unsupported_schema";
+
+const MAX_STEPS: usize = 8;
+const MAX_ACTIONS: usize = 8;
+const MAX_ROUTES: usize = 4;
+const MAX_TEXT_CHARS: usize = 300;
+
+/// 我方剧本计划块（LLM 上下文机器可读形态）。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct TeamPlanBlock {
+    /// 来源 schema（取自队卡；非法/缺失时为空串或原值）。
+    pub schema: String,
+    /// `ok` / `invalid_json` / `unsupported_schema`。
+    pub status: String,
+    /// 原始步骤数（截断前；`ok` 时用于诊断）。
+    #[serde(default)]
+    pub steps_total: usize,
+    #[serde(default)]
+    pub steps: Vec<TeamPlanStep>,
+    /// 显式降级/归一提示（不静默）。
+    #[serde(default)]
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct TeamPlanStep {
+    /// 1-based 步骤序号。
+    pub index: usize,
+    /// 原始 goal（自由文本；不猜词表）。
+    pub goal: String,
+    #[serde(default)]
+    pub description: String,
+    /// `seq` / `or` / `all`（与上一步关系；缺省 seq）。
+    #[serde(default)]
+    pub join: String,
+    #[serde(default)]
+    pub condition: Option<TeamPlanCondition>,
+    #[serde(default)]
+    pub actions: Vec<TeamPlanAction>,
+    #[serde(default)]
+    pub routes: Vec<TeamPlanRoute>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct TeamPlanRoute {
+    #[serde(default)]
+    pub description: String,
+    /// `seq` / `or` / `all`（与上一个兄弟做法关系；首条相对主做法）。
+    #[serde(default)]
+    pub join: String,
+    #[serde(default)]
+    pub condition: Option<TeamPlanCondition>,
+    #[serde(default)]
+    pub actions: Vec<TeamPlanAction>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct TeamPlanAction {
+    /// `skill` / `item` / `switch_in` / `unknown`。
+    pub kind: String,
+    /// 原始 ref（skill 为协议 id；item 为道具名；switch_in 无）。
+    #[serde(default)]
+    pub ref_id: Option<String>,
+    /// 可读标签（技能名已按当前我方精灵技能 id 解析；未命中显式保留 id）。
+    pub label: String,
+    /// `seq` / `or` / `all`（与上一个动作关系；缺省 seq）。
+    #[serde(default)]
+    pub join: String,
+    #[serde(default)]
+    pub condition: Option<TeamPlanCondition>,
+}
+
+/// 条件（契约 §1.2 信任门的只读投影）。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct TeamPlanCondition {
+    pub text: String,
+    pub status: String,
+    /// true 仅当 `status ∈ {explicit, confirmed}` 且 expr 不含 `unresolved`。
+    pub trusted: bool,
+}
+
+/// 把 `team_gamescript/v1` 原始 JSON 解析为计划块。
+///
+/// `state` 仅用于把技能 ref（协议 id）解析成当前我方技能名；不读敌方/隐藏字段。
+/// 空串/纯空白 ⇒ `None`（不产块）。任何畸形输入都返回显式降级块，不 panic、不猜。
+pub fn parse_team_plan(raw: &str, state: Option<&BattleState>) -> Option<TeamPlanBlock> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let parsed: Value = match serde_json::from_str(trimmed) {
+        Ok(v) => v,
+        Err(_) => {
+            return Some(TeamPlanBlock {
+                schema: String::new(),
+                status: STATUS_INVALID_JSON.to_string(),
+                steps_total: 0,
+                steps: Vec::new(),
+                warnings: vec!["json_parse_failed".to_string()],
+            })
+        }
+    };
+    let Some(obj) = parsed.as_object() else {
+        return Some(TeamPlanBlock {
+            schema: String::new(),
+            status: STATUS_INVALID_JSON.to_string(),
+            steps_total: 0,
+            steps: Vec::new(),
+            warnings: vec!["root_not_object".to_string()],
+        });
+    };
+    let schema = obj
+        .get("schema")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if schema != "team_gamescript/v1" {
+        return Some(TeamPlanBlock {
+            schema,
+            status: STATUS_UNSUPPORTED_SCHEMA.to_string(),
+            steps_total: 0,
+            steps: Vec::new(),
+            warnings: vec!["schema_not_team_gamescript_v1".to_string()],
+        });
+    }
+    let mut warnings = Vec::new();
+    let raw_steps = obj.get("steps").and_then(Value::as_array);
+    let steps_total = raw_steps.map(Vec::len).unwrap_or(0);
+    let mut steps = Vec::new();
+    if let Some(raw_steps) = raw_steps {
+        if raw_steps.len() > MAX_STEPS {
+            warnings.push(format!("steps_truncated:{}", raw_steps.len()));
+        }
+        for (idx, raw_step) in raw_steps.iter().take(MAX_STEPS).enumerate() {
+            steps.push(parse_step(idx + 1, raw_step, state, &mut warnings));
+        }
+    } else {
+        warnings.push("steps_missing_or_not_array".to_string());
+    }
+    Some(TeamPlanBlock {
+        schema,
+        status: STATUS_OK.to_string(),
+        steps_total,
+        steps,
+        warnings,
+    })
+}
+
+fn parse_step(
+    index: usize,
+    raw: &Value,
+    state: Option<&BattleState>,
+    warnings: &mut Vec<String>,
+) -> TeamPlanStep {
+    let Some(obj) = raw.as_object() else {
+        warnings.push(format!("step_not_object:{index}"));
+        return TeamPlanStep {
+            index,
+            goal: String::new(),
+            description: String::new(),
+            join: "seq".to_string(),
+            condition: None,
+            actions: Vec::new(),
+            routes: Vec::new(),
+        };
+    };
+    let goal = text_of(obj.get("goal"), MAX_TEXT_CHARS);
+    let description = text_of(obj.get("description"), MAX_TEXT_CHARS);
+    let join = join_of(obj.get("join"), "seq", warnings, &format!("step_join:{index}"));
+    let condition = parse_condition(obj.get("when"), warnings, &format!("step_when:{index}"));
+    let actions = parse_actions(obj.get("actions"), state, warnings, &format!("step_actions:{index}"));
+    let routes = parse_routes(obj, state, warnings, &format!("step_routes:{index}"));
+    TeamPlanStep {
+        index,
+        goal,
+        description,
+        join,
+        condition,
+        actions,
+        routes,
+    }
+}
+
+fn parse_routes(
+    step_obj: &serde_json::Map<String, Value>,
+    state: Option<&BattleState>,
+    warnings: &mut Vec<String>,
+    prefix: &str,
+) -> Vec<TeamPlanRoute> {
+    let Some(routes) = step_obj.get("routes").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    if routes.len() > MAX_ROUTES {
+        warnings.push(format!("{prefix}:truncated:{}", routes.len()));
+    }
+    // 契约 §1.1：routes 全部无显式 join 时回退 routeRelation（缺省 or）；
+    // 任一显式 join 存在即进入显式模式，其余缺省按 seq。
+    let has_explicit_route_join = routes.iter().any(|r| {
+        r.as_object()
+            .and_then(|o| o.get("join"))
+            .is_some_and(|j| !j.is_null())
+    });
+    let fallback_join = if has_explicit_route_join {
+        "seq"
+    } else {
+        step_obj
+            .get("routeRelation")
+            .and_then(Value::as_str)
+            .filter(|s| matches!(*s, "or" | "all"))
+            .unwrap_or("or")
+    };
+    routes
+        .iter()
+        .take(MAX_ROUTES)
+        .enumerate()
+        .map(|(i, raw)| {
+            let Some(obj) = raw.as_object() else {
+                warnings.push(format!("{prefix}:not_object:{i}"));
+                return TeamPlanRoute {
+                    description: String::new(),
+                    join: fallback_join.to_string(),
+                    condition: None,
+                    actions: Vec::new(),
+                };
+            };
+            TeamPlanRoute {
+                description: text_of(obj.get("description"), MAX_TEXT_CHARS),
+                join: join_of(obj.get("join"), fallback_join, warnings, &format!("{prefix}:join:{i}")),
+                condition: parse_condition(obj.get("when"), warnings, &format!("{prefix}:when:{i}")),
+                actions: parse_actions(
+                    obj.get("actions"),
+                    state,
+                    warnings,
+                    &format!("{prefix}:actions:{i}"),
+                ),
+            }
+        })
+        .collect()
+}
+
+fn parse_actions(
+    raw: Option<&Value>,
+    state: Option<&BattleState>,
+    warnings: &mut Vec<String>,
+    prefix: &str,
+) -> Vec<TeamPlanAction> {
+    let Some(arr) = raw.and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    if arr.len() > MAX_ACTIONS {
+        warnings.push(format!("{prefix}:truncated:{}", arr.len()));
+    }
+    arr.iter()
+        .take(MAX_ACTIONS)
+        .enumerate()
+        .map(|(i, raw_action)| {
+            let Some(obj) = raw_action.as_object() else {
+                warnings.push(format!("{prefix}:action_not_object:{i}"));
+                return TeamPlanAction {
+                    kind: "unknown".to_string(),
+                    ref_id: None,
+                    label: "未知动作".to_string(),
+                    join: "seq".to_string(),
+                    condition: None,
+                };
+            };
+            let kind = obj
+                .get("type")
+                .and_then(Value::as_str)
+                .unwrap_or("unknown")
+                .to_string();
+            let ref_id = match obj.get("ref") {
+                Some(Value::String(s)) => Some(s.trim().to_string()),
+                Some(Value::Number(n)) => Some(n.to_string()),
+                _ => None,
+            };
+            let label = action_label(&kind, ref_id.as_deref(), state);
+            TeamPlanAction {
+                kind,
+                ref_id,
+                label,
+                join: join_of(obj.get("join"), "seq", warnings, &format!("{prefix}:join:{i}")),
+                condition: parse_condition(obj.get("when"), warnings, &format!("{prefix}:when:{i}")),
+            }
+        })
+        .collect()
+}
+
+fn parse_condition(
+    raw: Option<&Value>,
+    warnings: &mut Vec<String>,
+    prefix: &str,
+) -> Option<TeamPlanCondition> {
+    let Some(v) = raw else {
+        return None;
+    };
+    if v.is_null() {
+        return None;
+    }
+    let Some(obj) = v.as_object() else {
+        warnings.push(format!("{prefix}:not_object"));
+        return Some(TeamPlanCondition {
+            text: sanitize_text(&format!("{v}"), MAX_TEXT_CHARS),
+            status: "unresolved".to_string(),
+            trusted: false,
+        });
+    };
+    let text = text_of(obj.get("text"), MAX_TEXT_CHARS);
+    let status = obj
+        .get("status")
+        .and_then(Value::as_str)
+        .unwrap_or("unresolved")
+        .trim()
+        .to_string();
+    let expr = obj.get("expr");
+    let expr_unresolved = match expr {
+        Some(e) => expr_has_unresolved(e),
+        None => true,
+    };
+    let trusted = matches!(status.as_str(), "explicit" | "confirmed") && !expr_unresolved;
+    if text.is_empty() && !trusted {
+        return None;
+    }
+    Some(TeamPlanCondition {
+        text,
+        status,
+        trusted,
+    })
+}
+
+fn expr_has_unresolved(v: &Value) -> bool {
+    match v {
+        Value::Object(map) => {
+            if map.get("kind").and_then(Value::as_str) == Some("unresolved") {
+                return true;
+            }
+            map.values().any(expr_has_unresolved)
+        }
+        Value::Array(items) => items.iter().any(expr_has_unresolved),
+        _ => false,
+    }
+}
+
+fn join_of(
+    raw: Option<&Value>,
+    default: &str,
+    warnings: &mut Vec<String>,
+    prefix: &str,
+) -> String {
+    let Some(v) = raw else {
+        return default.to_string();
+    };
+    match v.as_str() {
+        Some(s @ ("seq" | "or" | "all")) => s.to_string(),
+        Some(other) => {
+            warnings.push(format!("{prefix}:invalid:{other}"));
+            default.to_string()
+        }
+        None => {
+            warnings.push(format!("{prefix}:not_string"));
+            default.to_string()
+        }
+    }
+}
+
+fn action_label(kind: &str, ref_id: Option<&str>, state: Option<&BattleState>) -> String {
+    match kind {
+        "skill" => {
+            let Some(raw) = ref_id else {
+                return "技能（未填 ref）".to_string();
+            };
+            if let Some(name) = resolve_skill_name(raw, state) {
+                return format!("技能「{name}」");
+            }
+            format!("技能 id:{raw}")
+        }
+        "item" => {
+            let Some(raw) = ref_id else {
+                return "道具（未填名称）".to_string();
+            };
+            format!("道具「{raw}」")
+        }
+        "switch_in" => "换上（步骤指定成员）".to_string(),
+        other => format!("未识别动作类型:{other}"),
+    }
+}
+
+fn resolve_skill_name(raw: &str, state: Option<&BattleState>) -> Option<String> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    if matches!(raw, "7000010" | "7000030") {
+        return Some("聚能".to_string());
+    }
+    let state = state?;
+    let side = state.sides.first()?;
+    for pet in &side.pets {
+        for skill in pet
+            .spec
+            .skills
+            .iter()
+            .chain(pet.spec.skill_pool.iter())
+        {
+            if skill.id.trim() == raw && !skill.name.trim().is_empty() {
+                return Some(skill.name.trim().to_string());
+            }
+        }
+    }
+    None
+}
+
+fn text_of(raw: Option<&Value>, max_chars: usize) -> String {
+    let Some(v) = raw else {
+        return String::new();
+    };
+    let Some(s) = v.as_str() else {
+        return String::new();
+    };
+    sanitize_text(s, max_chars)
+}
+
+/// 单行化 + 折叠空白 + 字符上限（防多行内容破坏计划块结构）。
+fn sanitize_text(s: &str, max_chars: usize) -> String {
+    let collapsed: String = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    if collapsed.chars().count() <= max_chars {
+        collapsed
+    } else {
+        let mut out: String = collapsed.chars().take(max_chars).collect();
+        out.push('…');
+        out
+    }
+}
+
+/// 渲染为 LLM 用户消息中的计划块（纯文本；确定性）。
+pub fn render_plan_section(plan: &TeamPlanBlock) -> String {
+    let mut lines = vec![
+        "【我方剧本计划（用户手写队卡）】".to_string(),
+        "（来源：team_gamescript/v1；仅作用户意图先验，非引擎真值/合法动作；\
+不得据此推算数值或绕过引擎事实层；标注「待确认」的条件不得当作事实）"
+            .to_string(),
+    ];
+    if plan.status != STATUS_OK {
+        lines.push(format!(
+            "· 未载入（status={}；{}）——本块不提供计划内容，不猜",
+            plan.status,
+            if plan.warnings.is_empty() {
+                "无更多细节".to_string()
+            } else {
+                plan.warnings.join("、")
+            }
+        ));
+        return lines.join("\n");
+    }
+    if plan.steps.is_empty() {
+        lines.push("· 步骤为空（剧本卡未填写有效步骤）".to_string());
+        return lines.join("\n");
+    }
+    for step in &plan.steps {
+        let goal = if step.goal.is_empty() { "未命名目标" } else { &step.goal };
+        let rel = join_label(&step.join);
+        lines.push(format!("· 步骤{} [{}]（与上一步关系：{rel}）", step.index, goal));
+        if !step.description.is_empty() {
+            lines.push(format!("  - 说明：{}", step.description));
+        }
+        if let Some(cond) = &step.condition {
+            lines.push(format!("  - 条件：{}", render_condition(cond)));
+        }
+        if !step.actions.is_empty() {
+            lines.push(format!("  - 动作（主做法）：{}", render_actions(&step.actions)));
+        }
+        for (i, route) in step.routes.iter().enumerate() {
+            let desc = if route.description.is_empty() {
+                "未命名做法".to_string()
+            } else {
+                route.description.clone()
+            };
+            let rel = join_label(&route.join);
+            let mut bits = vec![format!("备选做法{}「{}」（关系：{rel}）", i + 1, desc)];
+            if let Some(cond) = &route.condition {
+                bits.push(format!("条件：{}", render_condition(cond)));
+            }
+            if !route.actions.is_empty() {
+                bits.push(format!("动作：{}", render_actions(&route.actions)));
+            }
+            lines.push(format!("  - {}", bits.join("；")));
+        }
+    }
+    lines.join("\n")
+}
+
+fn render_condition(cond: &TeamPlanCondition) -> String {
+    if cond.trusted {
+        format!("{}（{}，可信条件）", cond.text, cond.status)
+    } else {
+        format!(
+            "{}（{}，待确认·不可当事实）",
+            if cond.text.is_empty() { "未填写条件文本" } else { &cond.text },
+            cond.status
+        )
+    }
+}
+
+fn render_actions(actions: &[TeamPlanAction]) -> String {
+    actions
+        .iter()
+        .enumerate()
+        .map(|(i, a)| {
+            let rel = if i == 0 {
+                String::new()
+            } else {
+                format!("（关系：{}）", join_label(&a.join))
+            };
+            let cond = a
+                .condition
+                .as_ref()
+                .map(|c| format!("，条件：{}", render_condition(c)))
+                .unwrap_or_default();
+            format!("{}{}{}", a.label, rel, cond)
+        })
+        .collect::<Vec<_>>()
+        .join("；")
+}
+
+fn join_label(join: &str) -> &'static str {
+    match join {
+        "or" => "或",
+        "all" => "和（都要做）",
+        _ => "然后",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use battle_core::models::battle_pet_spec::BattlePetSpec;
+    use battle_core::models::battle_skill_spec::BattleSkillSpec;
+    use battle_core::models::battle_state::BattleSide;
+    use battle_core::models::pet_battle_state::PetBattleState;
+
+    fn state_with_skill(id: &str, name: &str) -> BattleState {
+        let pet = PetBattleState {
+            spec: BattlePetSpec {
+                name: "雪影冰灵".to_string(),
+                skills: vec![BattleSkillSpec {
+                    id: id.to_string(),
+                    name: name.to_string(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        BattleState {
+            sides: vec![BattleSide {
+                pets: vec![pet],
+                ..Default::default()
+            }],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn parse_valid_plan_resolves_skill_and_condition_trust() {
+        let raw = serde_json::json!({
+            "schema": "team_gamescript/v1",
+            "vocab_version": "2026-12-12.1",
+            "steps": [
+                {
+                    "goal": "setup_weather",
+                    "description": "先上雪影冰灵开天气",
+                    "actions": [{ "type": "skill", "ref": 7160430 }],
+                },
+                {
+                    "goal": "sweep",
+                    "description": "压血线后收割",
+                    "when": {
+                        "text": "对面血量低于30%时",
+                        "status": "explicit",
+                        "expr": { "kind": "opponent_hp_pct_below", "value": 30 }
+                    },
+                    "actions": [
+                        { "type": "skill", "ref": 7000010 },
+                        { "type": "skill", "ref": 9999999, "join": "or" }
+                    ],
+                    "routes": [
+                        {
+                            "description": "对面压能就换",
+                            "join": "or",
+                            "when": {
+                                "text": "预计对手会出状态技能",
+                                "status": "inferred",
+                                "expr": { "kind": "opponent_expected_status" }
+                            },
+                            "actions": [{ "type": "switch_in" }]
+                        }
+                    ]
+                }
+            ]
+        })
+        .to_string();
+        let state = state_with_skill("7160430", "吹雪");
+        let plan = parse_team_plan(&raw, Some(&state)).expect("valid plan block");
+        assert_eq!(plan.status, STATUS_OK);
+        assert_eq!(plan.steps_total, 2);
+        assert_eq!(plan.steps.len(), 2);
+        assert!(plan.steps[0].condition.is_none());
+        assert_eq!(plan.steps[0].actions[0].label, "技能「吹雪」");
+        let cond = plan.steps[1].condition.as_ref().unwrap();
+        assert!(cond.trusted, "explicit + concrete expr 应为可信");
+        assert_eq!(plan.steps[1].actions[0].label, "技能「聚能」");
+        assert_eq!(plan.steps[1].actions[0].join, "seq");
+        assert_eq!(plan.steps[1].actions[1].join, "or");
+        assert!(plan.steps[1].actions[1].label.contains("9999999"));
+        let unknown_cond = plan.steps[1].routes[0].condition.as_ref().unwrap();
+        assert!(!unknown_cond.trusted, "inferred 不可当事实");
+        let text = render_plan_section(&plan);
+        assert!(text.contains("【我方剧本计划（用户手写队卡）】"));
+        assert!(text.contains("技能「吹雪」"), "{text}");
+        assert!(text.contains("待确认·不可当事实"), "{text}");
+        assert!(text.contains("或"), "{text}");
+    }
+
+    #[test]
+    fn invalid_inputs_degrade_explicitly_without_panic() {
+        assert!(parse_team_plan("   ", None).is_none());
+        let bad = parse_team_plan("{bad", None).unwrap();
+        assert_eq!(bad.status, STATUS_INVALID_JSON);
+        assert!(render_plan_section(&bad).contains("未载入"));
+
+        let wrong = parse_team_plan(r#"{"schema":"team_gamescript/v0","steps":[]}"#, None).unwrap();
+        assert_eq!(wrong.status, STATUS_UNSUPPORTED_SCHEMA);
+        assert!(render_plan_section(&wrong).contains("未载入"));
+
+        let empty = parse_team_plan(r#"{"schema":"team_gamescript/v1"}"#, None).unwrap();
+        assert_eq!(empty.status, STATUS_OK);
+        assert!(render_plan_section(&empty).contains("步骤为空"));
+        assert!(empty.warnings.iter().any(|w| w.contains("steps_missing")));
+    }
+
+    #[test]
+    fn unresolved_expr_is_never_trusted() {
+        let raw = serde_json::json!({
+            "schema": "team_gamescript/v1",
+            "steps": [{
+                "goal": "sweep",
+                "when": {
+                    "text": "如果情况合适",
+                    "status": "confirmed",
+                    "expr": { "kind": "unresolved" }
+                }
+            }]
+        })
+        .to_string();
+        let plan = parse_team_plan(&raw, None).unwrap();
+        let cond = plan.steps[0].condition.as_ref().unwrap();
+        assert!(!cond.trusted, "expr unresolved 即使 status=confirmed 也不可信");
+    }
+}

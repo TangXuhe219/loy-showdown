@@ -163,6 +163,8 @@ export interface AdvisorLlmCorpusSource {
   historyLines: string[];
   revealedSkills: string[];
   enemyNames: string[];
+  /** RM-LINEUP-007 B：开局冻结的我方队卡剧本 JSON（无剧本/无带入 ⇒ null/缺省）。 */
+  myGamescript?: string | null;
 }
 
 export interface AdvisorLlmAskHandlers {
@@ -991,6 +993,7 @@ export class AdvisorLlmPipelineCore {
           mode,
           popularBuilds,
           includeEnginePrior: mode === 'deep' && includeEnginePrior,
+          myGamescript: corpusBase.myGamescript ?? undefined,
         });
       } catch {
         doc = null;
@@ -1384,7 +1387,7 @@ export function installAdvisorLlmPipeline(): Promise<() => void> {
 }
 
 async function installAdvisorLlmPipelineOnce(): Promise<() => void> {
-  const [tauriEvent, capture, modeApi, sessionApi, pollerApi, storeApi, explainApi, bufferApi, mirrorApi, buildsApi, tauriCore, truthApi] =
+  const [tauriEvent, capture, modeApi, sessionApi, pollerApi, storeApi, explainApi, bufferApi, mirrorApi, buildsApi, tauriCore, truthApi, teamImport] =
     await Promise.all([
       import('@tauri-apps/api/event'),
       import('./assistantCapture'),
@@ -1398,6 +1401,7 @@ async function installAdvisorLlmPipelineOnce(): Promise<() => void> {
       import('@web/api/commonBuilds'),
       import('@tauri-apps/api/core'),
       import('./protocolTruthFeed'),
+      import('./assistantTeamImport'),
     ]);
 
   let cardVisible = false;
@@ -1510,6 +1514,7 @@ async function installAdvisorLlmPipelineOnce(): Promise<() => void> {
       historyLines: bufferApi.getHistoryLines(),
       revealedSkills: bufferApi.getRevealedEnemySkills(),
       enemyNames: lastEnemyNames,
+      myGamescript: teamImport.getImportedGamescriptSnapshot(),
     }),
     fetchPopularBuilds,
     buildDoc: (corpus) => explainApi.buildAdvisorExplainDoc(corpus),
