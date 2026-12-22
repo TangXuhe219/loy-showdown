@@ -1181,6 +1181,9 @@ pub(crate) mod battle_session {
         pub pet_entity_ids: std::collections::HashMap<(usize, usize), u64>,
         /// ADR-459 P2-1：技能回合态（冷却/蓄力）真值覆盖表；随会话创建而空。
         pub skill_runtime_truth: battle_core::protocol_apply::RuntimeTruthTable,
+        /// RM-LINEUP-007 B：当前计划步搜索偏置提示（用户队卡意图先验；只软偏置根层，
+        /// 不写真值/不限制合法集）。随会话创建而空，由 `advisor_set_plan_prior` 更新。
+        pub plan_prior_hint: Option<battle_ai::team_plan::PlanPriorHint>,
     }
 
     /// 单精灵敌方配置信念（ADR-097 P2 · D3 序贯收窄）。
@@ -1739,6 +1742,8 @@ pub(crate) mod battle_session {
             pet_entity_ids,
             // ADR-459 P2-1：技能回合态覆盖表随会话创建而空
             skill_runtime_truth: Default::default(),
+            // RM-LINEUP-007 B：计划步搜索偏置提示随会话创建而空
+            plan_prior_hint: None,
         };
         Ok((session, init_json))
     }
@@ -3376,7 +3381,7 @@ pub(crate) mod battle_session {
     /// 主动观测（同注入序列各宿主可复现）；若宿主合并注入粒度不同或走引擎 step 类改写，
     /// 修订号按读取边界合并观测，可能不同（详见 `decision_revision` 模块注释）。
     pub fn advisor_job_start() -> (u32, Option<String>) {
-        let (out, revision) = {
+        let (out, revision, plan_prior) = {
             let Ok(guard) = session().lock() else {
                 return (0, None);
             };
@@ -3384,7 +3389,11 @@ pub(crate) mod battle_session {
                 return (0, None);
             };
             let revision = observe_decision_revision(sess);
-            (advice_snapshot_in(sess), revision)
+            (
+                advice_snapshot_in(sess),
+                revision,
+                sess.plan_prior_hint.clone(),
+            )
         };
         match out {
             AdviceSnapshot::Done(payload) => {
@@ -3413,7 +3422,12 @@ pub(crate) mod battle_session {
                     revision,
                 );
                 let job = advisor_for(&enemy_model, &ai_grade, reveals)
-                    .open_search_job_with_belief(&state, seed, belief.as_ref());
+                    .open_search_job_with_belief_and_plan(
+                        &state,
+                        seed,
+                        belief.as_ref(),
+                        plan_prior.as_ref(),
+                    );
                 store_job(state, enemy_model, ai_grade, reveals, job)
             }
         }
@@ -3448,6 +3462,7 @@ pub(crate) mod battle_session {
                     reveals,
                     belief_visibility,
                     observed_stat_candidates,
+                    plan_prior: sess.plan_prior_hint.clone(),
                 })
                 .ok()
             }
@@ -3475,7 +3490,12 @@ pub(crate) mod battle_session {
             snap.anchors.clone(),
         );
         let job = advisor_for(&snap.enemy_model, &snap.ai_grade, snap.reveals)
-            .open_search_job_with_belief(&snap.state, seed, belief.as_ref());
+            .open_search_job_with_belief_and_plan(
+                &snap.state,
+                seed,
+                belief.as_ref(),
+                snap.plan_prior.as_ref(),
+            );
         Some(store_job(
             snap.state,
             snap.enemy_model,
@@ -7302,6 +7322,46 @@ pub fn team_plan_line_json(my_gamescript: &str, observed_actions_json: &str) -> 
     }
 }
 
+/// RM-LINEUP-007 B：把当前计划步搜索偏置提示写入会话（主窗在开作业/导出快照前调用）。
+///
+/// 输入同 [`team_plan_line_json`]（冻结的 `team_gamescript/v1` + 我方协议动作账本）；
+/// 纯逻辑在 `battle_ai::team_plan::plan_prior_hint` 单源，与计划线共享推进状态机。
+/// 只写会话的诊断/搜索提示字段，不改引擎状态/真值/合法集；无剧本、解析失败、
+/// 已完成或偏离中 ⇒ 清空提示（不偏置）。返回 JSON 状态供宿主留痕：
+/// `{status: no_session|invalid_observed|none|applied, stepIndex?, actions?, warnings?}`。
+#[wasm_bindgen]
+pub fn advisor_set_plan_prior(my_gamescript: &str, observed_actions_json: &str) -> String {
+    let observed: Vec<battle_ai::team_plan::ObservedPlanAction> =
+        match serde_json::from_str(observed_actions_json) {
+            Ok(v) => v,
+            Err(_) => return r#"{"status":"invalid_observed"}"#.to_string(),
+        };
+    let hint = battle_ai::team_plan::plan_prior_hint(my_gamescript, &observed);
+    let Ok(mut guard) = battle_session::session().lock() else {
+        return r#"{"status":"no_session"}"#.to_string();
+    };
+    let Some(sess) = guard.as_mut() else {
+        return r#"{"status":"no_session"}"#.to_string();
+    };
+    let status = match &hint {
+        Some(h) => {
+            sess.plan_prior_hint = Some(h.clone());
+            serde_json::json!({
+                "status": "applied",
+                "stepIndex": h.step_index,
+                "goal": h.goal,
+                "actions": h.actions.len(),
+                "warnings": h.warnings,
+            })
+        }
+        None => {
+            sess.plan_prior_hint = None;
+            serde_json::json!({"status": "none"})
+        }
+    };
+    status.to_string()
+}
+
 const MAX_FINGERPRINT_DIFF_FIELDS: usize = 1024;
 
 /// 两份指纹投影的差异：**当前会话状态** vs 调用方留存的上一份投影（只读诊断；ADR-474 D8）。
@@ -9653,6 +9713,55 @@ mod tests {
         // 对局结束：在途作业清空（宿主漏调 drop 也不泄漏树内存）。
         let _ = battle_session::end();
         assert!(battle_session::advisor_job_progress(second_id).is_none(), "end 应清空作业表");
+    }
+
+    /// RM-LINEUP-007 B：计划步偏置提示 setter → 会话 → 快照 → Worker 作业全链透传。
+    #[test]
+    fn advisor_plan_prior_setter_and_snapshot_propagation() {
+        let _guard = test_session_lock();
+        let json = r#"{
+            "my": {"pets": [{
+                "name": "迪莫A", "types": ["light"], "hp": 150,
+                "skills": [
+                    {"id": "12345", "name": "光之冲击", "power": 90, "type": "light", "category": "magical", "energy_cost": 5},
+                    {"name": "聚能", "power": 0, "type": "normal", "category": "status", "energy_cost": 0}
+                ]
+            }]},
+            "enemy": {"pets": [{
+                "name": "水灵C", "types": ["water"], "hp": 160,
+                "skills": [{"name": "水炮", "power": 110, "type": "water", "category": "magical", "energy_cost": 7}]
+            }]}
+        }"#;
+        let _ = battle_session::end();
+        let no_sess: serde_json::Value =
+            serde_json::from_str(&crate::advisor_set_plan_prior("{}", "[]")).unwrap();
+        assert_eq!(no_sess["status"], "no_session", "{no_sess}");
+
+        battle_session::start(json, "Free", None).expect("开局成功");
+        let plan = r#"{"schema":"team_gamescript/v1","steps":[{"goal":"setup_weather","actions":[{"type":"skill","ref":12345}]}]}"#;
+        let applied: serde_json::Value =
+            serde_json::from_str(&crate::advisor_set_plan_prior(plan, "[]")).unwrap();
+        assert_eq!(applied["status"], "applied", "{applied}");
+        assert_eq!(applied["stepIndex"], 1, "{applied}");
+        assert_eq!(applied["actions"], 1, "{applied}");
+
+        let bytes = battle_session::advisor_session_snapshot_export().expect("可导出快照");
+        let snap = battle_ai::decode_snapshot(&bytes).expect("快照可解码");
+        let hint = snap.plan_prior.as_ref().expect("快照应携带计划先验提示");
+        assert_eq!(hint.step_index, 1);
+        assert_eq!(hint.actions[0].ref_id.as_deref(), Some("12345"));
+        let (job_id, _) = battle_session::advisor_job_start_from_snapshot(&bytes).expect("可开作业");
+        assert!(job_id > 0);
+        assert!(battle_session::advisor_job_drop(job_id));
+
+        // 空剧本 ⇒ 清空提示（不偏置），快照同步为空。
+        let cleared: serde_json::Value =
+            serde_json::from_str(&crate::advisor_set_plan_prior("", "[]")).unwrap();
+        assert_eq!(cleared["status"], "none", "{cleared}");
+        let bytes2 = battle_session::advisor_session_snapshot_export().expect("可导出快照");
+        let snap2 = battle_ai::decode_snapshot(&bytes2).expect("快照可解码");
+        assert!(snap2.plan_prior.is_none(), "清空后快照不得残留旧计划提示");
+        let _ = battle_session::end();
     }
 
     /// ADR-460 P2：无损快照通道（主窗导出 → Worker 从字节开作业）。会话内直接开的作业与

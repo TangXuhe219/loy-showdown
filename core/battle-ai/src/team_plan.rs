@@ -13,6 +13,9 @@
 //!
 //! 纯函数、无 IO、可脱离平台单测（L1-003 / L2-004）。
 
+use std::collections::{HashMap, HashSet};
+
+use battle_core::models::battle_action::{action_slot, BattleAction};
 use battle_core::models::battle_state::BattleState;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -99,6 +102,39 @@ pub struct TeamPlanCondition {
     pub status: String,
     /// true 仅当 `status ∈ {explicit, confirmed}` 且 expr 不含 `unresolved`。
     pub trusted: bool,
+}
+
+/// 当前计划步的搜索偏置提示（RM-LINEUP-007 B / ADR-475 §4.2）。
+///
+/// 只是用户意图先验：由当前计划步（主做法 + 备选做法）的可映射动作投影而来，
+/// 仅用于搜索根层的软偏置（不写 Q 账、不限制合法动作、不写任何真值字段；
+/// L1-019 / ADR-467「只偏置不硬决策」）。条件不可信的动作不进入偏置（显式警告）。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PlanPriorHint {
+    /// 当前步（1-based，对应 `PlanLineView.current_index`）。
+    pub step_index: usize,
+    /// 当前步 goal 原文（诊断用）。
+    #[serde(default)]
+    pub goal: String,
+    /// 可进入偏置的动作（仅保留 `skill` / `switch_in`；`item` 等无对应根动作则不启用）。
+    #[serde(default)]
+    pub actions: Vec<PlanPriorAction>,
+    /// 显式降级/跳过说明（不静默）。
+    #[serde(default)]
+    pub warnings: Vec<String>,
+}
+
+/// 计划步动作的轻量投影（不含 join / 条件树等展示字段）。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PlanPriorAction {
+    /// `skill` / `switch_in`。
+    pub kind: String,
+    /// 技能协议 id（`skill`；与 `BattleSkillSpec.id` 同空间）。
+    #[serde(default)]
+    pub ref_id: Option<String>,
+    /// 可读标签（仅诊断；不参与匹配）。
+    #[serde(default)]
+    pub label: String,
 }
 
 /// 把 `team_gamescript/v1` 原始 JSON 解析为计划块。
@@ -655,26 +691,7 @@ pub fn plan_line_view(raw: &str, observed: &[ObservedPlanAction]) -> Option<Plan
         });
     }
 
-    let mut current = 0usize;
-    let mut deviation: Option<PlanLineDeviationView> = None;
-    for act in observed {
-        if current >= total {
-            break;
-        }
-        let step = &block.steps[current];
-        if action_matches_step(step, act) {
-            current += 1;
-            deviation = None;
-            continue;
-        }
-        if is_significant_plan_action(act) && step_has_plan_actions(step) {
-            deviation = Some(PlanLineDeviationView {
-                step_index: current + 1,
-                expected: step_expected_label(step),
-                actual: sanitize_text(&act.text, 40),
-            });
-        }
-    }
+    let (current, deviation) = advance_plan_cursor(&block, observed);
 
     let completed = current >= total;
     let steps = block
@@ -732,6 +749,178 @@ pub fn plan_line_view(raw: &str, observed: &[ObservedPlanAction]) -> Option<Plan
         deviation: if completed { None } else { deviation },
         warnings: block.warnings,
     })
+}
+
+/// 计划线推进的共享状态机（`plan_line_view` 与 `plan_prior_hint` 单源，避免两处分叉）。
+fn advance_plan_cursor(
+    block: &TeamPlanBlock,
+    observed: &[ObservedPlanAction],
+) -> (usize, Option<PlanLineDeviationView>) {
+    let total = block.steps.len();
+    let mut current = 0usize;
+    let mut deviation: Option<PlanLineDeviationView> = None;
+    for act in observed {
+        if current >= total {
+            break;
+        }
+        let step = &block.steps[current];
+        if action_matches_step(step, act) {
+            current += 1;
+            deviation = None;
+            continue;
+        }
+        if is_significant_plan_action(act) && step_has_plan_actions(step) {
+            deviation = Some(PlanLineDeviationView {
+                step_index: current + 1,
+                expected: step_expected_label(step),
+                actual: sanitize_text(&act.text, 40),
+            });
+        }
+    }
+    (current, deviation)
+}
+
+/// 从当前计划步提取搜索先验提示（`team_gamescript/v1` + 观测动作）。
+///
+/// 返回 `None`：无剧本 / 解析失败 / 步骤为空 / 已完成 / 当前步偏离中（偏离时不与用户
+/// 实际动作对着干；重新回到当前步后自动恢复）。返回 `Some` 时动作可能为空（例如当前
+/// 步只有 item/未知动作或条件不可信）——调用方按无偏置继续，并可从 `warnings` 留痕。
+pub fn plan_prior_hint(raw: &str, observed: &[ObservedPlanAction]) -> Option<PlanPriorHint> {
+    let block = parse_team_plan(raw, None)?;
+    if block.status != STATUS_OK || block.steps.is_empty() {
+        return None;
+    }
+    let (current, deviation) = advance_plan_cursor(&block, observed);
+    if current >= block.steps.len() || deviation.is_some() {
+        return None;
+    }
+    let step = &block.steps[current];
+    let mut warnings = Vec::new();
+    let mut actions = Vec::new();
+    if step.condition.as_ref().is_some_and(|c| !c.trusted) {
+        warnings.push("step_condition_untrusted".to_string());
+    } else {
+        for action in &step.actions {
+            collect_prior_action(action, &mut actions, &mut warnings);
+        }
+        for (idx, route) in step.routes.iter().enumerate() {
+            if route.condition.as_ref().is_some_and(|c| !c.trusted) {
+                warnings.push(format!("route_condition_untrusted:{idx}"));
+                continue;
+            }
+            for action in &route.actions {
+                collect_prior_action(action, &mut actions, &mut warnings);
+            }
+        }
+    }
+    if actions.is_empty() && warnings.is_empty() {
+        warnings.push("no_prior_actions".to_string());
+    }
+    Some(PlanPriorHint {
+        step_index: current + 1,
+        goal: step.goal.clone(),
+        actions,
+        warnings,
+    })
+}
+
+fn collect_prior_action(
+    action: &TeamPlanAction,
+    actions: &mut Vec<PlanPriorAction>,
+    warnings: &mut Vec<String>,
+) {
+    if action.condition.as_ref().is_some_and(|c| !c.trusted) {
+        warnings.push(format!("action_condition_untrusted:{}", action.kind));
+        return;
+    }
+    match action.kind.as_str() {
+        "skill" => {
+            let ref_id = action.ref_id.as_deref().map(str::trim).unwrap_or("");
+            if ref_id.is_empty() {
+                warnings.push("skill_ref_missing".to_string());
+                return;
+            }
+            actions.push(PlanPriorAction {
+                kind: "skill".to_string(),
+                ref_id: Some(ref_id.to_string()),
+                label: action.label.clone(),
+            });
+        }
+        "switch_in" => actions.push(PlanPriorAction {
+            kind: "switch_in".to_string(),
+            ref_id: None,
+            label: action.label.clone(),
+        }),
+        "item" | "unknown" => {}
+        other => warnings.push(format!("action_kind_unmapped:{other}")),
+    }
+}
+
+/// 把计划先验提示映射到当前合法根动作的槽位偏置表（`slot → 1.0`；空表 = 不偏置）。
+///
+/// 匹配口径保持保守、可解释：
+/// - `skill`：按协议 id 精确匹配当前出战宠 `runtime_skills()` 的 id（`7000010/7000030`
+///   按「聚能」名匹配；与 `resolve_skill_name` 同口径）；命中技能的全部合法变体
+///   （共鸣/明暗分支）都获得偏置；
+/// - `switch_in`：所有合法换人动作获得偏置（队卡步骤成员目标不参与——现契约 switch_in
+///   无 ref，不猜成员）；
+/// - `Wait` 等无槽位动作不偏置（不造槽位，L1-019）。
+pub fn plan_prior_slots(
+    state: &BattleState,
+    side: usize,
+    root_actions: &[BattleAction],
+    hint: &PlanPriorHint,
+) -> HashMap<u16, f64> {
+    let mut slots = HashMap::new();
+    let Some(side_state) = state.sides.get(side) else {
+        return slots;
+    };
+    if root_actions.is_empty() {
+        return slots;
+    }
+    let runtime = side_state.current_pet().runtime_skills();
+    let mut wanted_skills: HashSet<usize> = HashSet::new();
+    let mut want_switch = false;
+    for action in &hint.actions {
+        match action.kind.as_str() {
+            "skill" => {
+                let Some(raw) = action
+                    .ref_id
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                else {
+                    continue;
+                };
+                let name_override = match raw {
+                    "7000010" | "7000030" => Some("聚能"),
+                    _ => None,
+                };
+                for (idx, skill) in runtime.iter().enumerate() {
+                    if skill.id.trim() == raw
+                        || name_override.is_some_and(|name| skill.name.trim() == name)
+                    {
+                        wanted_skills.insert(idx);
+                    }
+                }
+            }
+            "switch_in" => want_switch = true,
+            _ => {}
+        }
+    }
+    for action in root_actions {
+        let matched = match action {
+            BattleAction::UseSkill { skill_index, .. } => wanted_skills.contains(skill_index),
+            BattleAction::SwitchPet { .. } => want_switch,
+            _ => false,
+        };
+        if matched {
+            if let Some(slot) = action_slot(action) {
+                slots.insert(slot, 1.0);
+            }
+        }
+    }
+    slots
 }
 
 fn goal_label(goal: &str) -> String {
@@ -1061,5 +1250,206 @@ mod tests {
         assert_eq!(empty.status, STATUS_OK);
         assert_eq!(empty.total, 0);
         assert!(empty.steps.is_empty());
+    }
+
+    fn state_with_two_skills() -> BattleState {
+        let mk = |name: &str, id: &str| PetBattleState {
+            spec: BattlePetSpec {
+                name: name.to_string(),
+                skills: vec![
+                    BattleSkillSpec {
+                        id: "7160430".to_string(),
+                        name: "冬至".to_string(),
+                        ..Default::default()
+                    },
+                    BattleSkillSpec {
+                        id: id.to_string(),
+                        name: "聚能".to_string(),
+                        ..Default::default()
+                    },
+                ],
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        BattleState {
+            sides: vec![BattleSide {
+                pets: vec![mk("雪影冰灵", "7000010"), mk("饮雪狂兽", "7000030")],
+                ..Default::default()
+            }],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn plan_prior_hint_follows_current_step_and_suppresses_on_deviation() {
+        let raw = serde_json::json!({
+            "schema": "team_gamescript/v1",
+            "steps": [
+                { "goal": "setup_weather", "actions": [{ "type": "skill", "ref": 7160430 }] },
+                { "goal": "sweep", "actions": [{ "type": "skill", "ref": 7000010 }] }
+            ]
+        })
+        .to_string();
+        let h0 = plan_prior_hint(&raw, &[]).expect("第 1 步应有提示");
+        assert_eq!(h0.step_index, 1);
+        assert_eq!(h0.actions.len(), 1);
+        assert_eq!(h0.actions[0].kind, "skill");
+        assert_eq!(h0.actions[0].ref_id.as_deref(), Some("7160430"));
+        assert!(h0.warnings.is_empty(), "warnings={:?}", h0.warnings);
+
+        // 第 1 步命中 ⇒ 推进到第 2 步（聚能）
+        let h1 = plan_prior_hint(
+            &raw,
+            &[ObservedPlanAction {
+                kind: "skill".to_string(),
+                text: "使用冬至".to_string(),
+                skill_id: Some(7160430),
+                switch_to_name: None,
+            }],
+        )
+        .expect("第 2 步应有提示");
+        assert_eq!(h1.step_index, 2);
+        assert_eq!(h1.actions[0].ref_id.as_deref(), Some("7000010"));
+
+        // 当前步偏离 ⇒ 不偏置（不跟用户实际动作对着干）
+        assert!(
+            plan_prior_hint(
+                &raw,
+                &[
+                    ObservedPlanAction {
+                        kind: "skill".to_string(),
+                        text: "使用冬至".to_string(),
+                        skill_id: Some(7160430),
+                        switch_to_name: None,
+                    },
+                    ObservedPlanAction {
+                        kind: "skill".to_string(),
+                        text: "使用吹雪".to_string(),
+                        skill_id: Some(999_999),
+                        switch_to_name: None,
+                    },
+                ],
+            )
+            .is_none(),
+            "偏离步不得给出偏置"
+        );
+
+        // 全部完成 ⇒ None
+        let all = [
+            ObservedPlanAction {
+                kind: "skill".to_string(),
+                text: "使用冬至".to_string(),
+                skill_id: Some(7160430),
+                switch_to_name: None,
+            },
+            ObservedPlanAction {
+                kind: "skill".to_string(),
+                text: "使用聚能".to_string(),
+                skill_id: Some(7000010),
+                switch_to_name: None,
+            },
+        ];
+        assert!(plan_prior_hint(&raw, &all).is_none());
+    }
+
+    #[test]
+    fn plan_prior_hint_skips_untrusted_conditions_and_unmapped_items() {
+        let raw = serde_json::json!({
+            "schema": "team_gamescript/v1",
+            "steps": [{
+                "goal": "sweep",
+                "when": { "text": "条件不确定", "status": "inferred" },
+                "actions": [
+                    { "type": "skill", "ref": 7160430 },
+                    { "type": "item", "ref": "进化之力" }
+                ]
+            }]
+        })
+        .to_string();
+        let hint = plan_prior_hint(&raw, &[]).unwrap();
+        assert!(hint.actions.is_empty(), "步骤条件不可信 ⇒ 不偏置");
+        assert!(hint.warnings.iter().any(|w| w == "step_condition_untrusted"));
+
+        // 步骤条件可信但单动作条件不可信 ⇒ 单动作跳过；item 不进入偏置。
+        let raw2 = serde_json::json!({
+            "schema": "team_gamescript/v1",
+            "steps": [{
+                "goal": "sweep",
+                "actions": [
+                    { "type": "skill", "ref": 7160430, "when": { "text": "x", "status": "inferred" } },
+                    { "type": "item", "ref": "进化之力" }
+                ]
+            }]
+        })
+        .to_string();
+        let hint2 = plan_prior_hint(&raw2, &[]).unwrap();
+        assert!(hint2.actions.is_empty());
+        assert!(hint2
+            .warnings
+            .iter()
+            .any(|w| w.starts_with("action_condition_untrusted:")));
+    }
+
+    #[test]
+    fn plan_prior_slots_maps_skill_and_switch_only_to_matching_legal_actions() {
+        let state = state_with_two_skills();
+        let legal = vec![
+            BattleAction::UseSkill {
+                skill_index: 0,
+                use_resonance: false,
+                skill_choice: None,
+            },
+            BattleAction::UseSkill {
+                skill_index: 1,
+                use_resonance: false,
+                skill_choice: None,
+            },
+            BattleAction::SwitchPet {
+                pet_index: 1,
+                use_resonance: false,
+            },
+        ];
+        let skill_hint = PlanPriorHint {
+            step_index: 1,
+            goal: "setup_weather".into(),
+            actions: vec![PlanPriorAction {
+                kind: "skill".into(),
+                ref_id: Some("7160430".into()),
+                label: "技能「冬至」".into(),
+            }],
+            warnings: vec![],
+        };
+        let slots = plan_prior_slots(&state, 0, &legal, &skill_hint);
+        assert_eq!(slots.get(&0), Some(&1.0), "技能 0 应命中槽位 0");
+        assert!(!slots.contains_key(&6), "技能 1 不偏置");
+        assert!(!slots.contains_key(&48), "换人不偏置");
+
+        // 聚能按名称匹配（id 与 7000010 不同也命中）
+        let energy_hint = PlanPriorHint {
+            step_index: 1,
+            goal: "energy".into(),
+            actions: vec![PlanPriorAction {
+                kind: "skill".into(),
+                ref_id: Some("7000010".into()),
+                label: "技能「聚能」".into(),
+            }],
+            warnings: vec![],
+        };
+        let slots2 = plan_prior_slots(&state, 0, &legal, &energy_hint);
+        assert_eq!(slots2.get(&6), Some(&1.0), "技能 1=聚能应命中槽 1×6");
+
+        let switch_hint = PlanPriorHint {
+            step_index: 1,
+            goal: "pivot".into(),
+            actions: vec![PlanPriorAction {
+                kind: "switch_in".into(),
+                ref_id: None,
+                label: "换上".into(),
+            }],
+            warnings: vec![],
+        };
+        let slots3 = plan_prior_slots(&state, 0, &legal, &switch_hint);
+        assert_eq!(slots3.get(&50), Some(&1.0), "换人 pet_index=1 ⇒ 48+1*2=50");
     }
 }

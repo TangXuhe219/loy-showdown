@@ -14,6 +14,7 @@ use crate::mcts_node::MctsNode;
 use crate::opponent_sampler::OpponentSampler;
 use crate::rng::SimpleRng;
 use crate::rollout_policy::RolloutPolicy;
+use crate::team_plan::PlanPriorHint;
 
 /// 属性克制解析器函数签名（与 battle-core 的 TypeEffectivenessResolverFn 一致）。
 pub type TypeEffectivenessResolverFn = fn(&str, &[String]) -> f64;
@@ -65,6 +66,11 @@ impl ActionStats {
 ///
 /// **循环体内没有墙钟**：跑多少次由调用方的 step 循环决定。RNG 随树保存、重建不消耗
 /// 随机数 ⇒ 同种子下「分 N 步搜索」与「一次搜完」根层统计逐值相等。
+/// 根层计划先验偏置权重（RM-LINEUP-007 B"小加成"）：比 policy 先验权重（典型 1.25）
+/// 小一个量级——只用于让当前计划步动作在根层多拿真实模拟预算；不写 Q 账、不限制动作。
+/// 权重是产品软偏置常量（非实验调参）；与 `PolicyPrior` 的 `prior_weight` 不同通道。
+pub const ROOT_PLAN_PRIOR_WEIGHT: f64 = 0.2;
+
 pub struct SearchTree {
     arena: Vec<MctsNode>,
     rng: SimpleRng,
@@ -78,6 +84,10 @@ pub struct SearchTree {
     /// 公式（PUCT），不写 visits/total_reward**（Q 只含真实模拟证据）。
     /// `None` = 无先验（历史行为逐字节一致）。
     root_policy_prior: Option<HashMap<u16, f64>>,
+    /// 根层计划先验偏置（RM-LINEUP-007 B）：槽位 → 指示（`1.0` = 当前计划步动作）。
+    /// 与 `root_policy_prior` 一样只进根层选择公式，不写 visits / total_reward。
+    /// `None` = 无计划偏置（历史行为逐字节一致）。
+    root_plan_prior: Option<HashMap<u16, f64>>,
 }
 
 impl SearchTree {
@@ -94,6 +104,7 @@ impl SearchTree {
             simulations: 0,
             rebuilds: 0,
             root_policy_prior: None,
+            root_plan_prior: None,
         }
     }
 
@@ -115,6 +126,11 @@ impl SearchTree {
     /// 搜索方索引（己方视角）。
     pub fn side_idx(&self) -> usize {
         self.side_idx
+    }
+
+    /// 根层计划先验偏置槽位表（只读诊断/测试；`None` = 未施加）。
+    pub fn root_plan_prior_slots(&self) -> Option<&HashMap<u16, f64>> {
+        self.root_plan_prior.as_ref()
     }
 
     /// 根节点访问数（= 已回传的模拟次数）。
@@ -608,7 +624,8 @@ impl MctsAgent {
             None => !self.budget_exhausted(),
         } {
             // 1. Selection
-            let selected_idx = self.select(root_idx, &arena, &mut rng, root_policy_prior.as_ref());
+            let selected_idx =
+                self.select(root_idx, &arena, &mut rng, root_policy_prior.as_ref(), None);
             // 2. Expansion
             let expanded_idx =
                 self.expand_with_root_prior(selected_idx, &mut arena, &mut rng, root_policy_prior.as_ref());
@@ -659,7 +676,7 @@ impl MctsAgent {
         self.last_simulation_count.set(0);
 
         loop {
-            let selected_idx = self.select(root_idx, &arena, &mut rng, None);
+            let selected_idx = self.select(root_idx, &arena, &mut rng, None, None);
             let expanded_idx = self.expand(selected_idx, &mut arena, &mut rng);
             let reward = self.simulate(expanded_idx, &arena, &mut rng);
             self.backpropagate(expanded_idx, reward, &mut arena);
@@ -855,14 +872,34 @@ impl MctsAgent {
     /// 只打开不搜索：根层铺满与加深分别由 [`Self::expand_root_layer_tree`] /
     /// [`Self::iterate_tree`] 驱动。
     pub fn open_tree(&self, state: &BattleState, side_idx: usize, rng: SimpleRng) -> Option<SearchTree> {
+        self.open_tree_with_plan_prior(state, side_idx, rng, None)
+    }
+
+    /// 打开可续跑搜索树（RM-LINEUP-007 B：可附带当前计划步偏置提示）。
+    ///
+    /// `hint` 只用于映射当前合法根动作（槽位 → 1.0）写入 `root_plan_prior`；无
+    /// 匹配动作/`None` 时行为与 [`Self::open_tree`] 完全一致（历史行为逐字节不变）。
+    pub fn open_tree_with_plan_prior(
+        &self,
+        state: &BattleState,
+        side_idx: usize,
+        rng: SimpleRng,
+        plan_hint: Option<&PlanPriorHint>,
+    ) -> Option<SearchTree> {
         let root_actions = self.generate_legal_actions(state, side_idx);
         if root_actions.is_empty() {
             return None;
         }
-        let mut tree = SearchTree::new(state.clone(), side_idx, root_actions, rng);
+        let mut tree = SearchTree::new(state.clone(), side_idx, root_actions.clone(), rng);
         // ADR-242 根层策略先验：open_tree 不消耗搜索 RNG，先验表在树外算好一次
         //（无 policy_prior = None，历史行为逐字节一致）。
         tree.root_policy_prior = self.compute_root_policy_prior(state, side_idx);
+        if let Some(hint) = plan_hint {
+            let slots = crate::team_plan::plan_prior_slots(state, side_idx, &root_actions, hint);
+            if !slots.is_empty() {
+                tree.root_plan_prior = Some(slots);
+            }
+        }
         Some(tree)
     }
 
@@ -935,7 +972,14 @@ impl MctsAgent {
     /// 根层策略先验（ADR-511 S0）在 Selection 的根节点以 PUCT 生效。
     pub fn iterate_tree(&self, tree: &mut SearchTree) {
         let prior = tree.root_policy_prior.clone();
-        let selected_idx = self.select(0, &tree.arena, &mut tree.rng, prior.as_ref());
+        let plan_prior = tree.root_plan_prior.clone();
+        let selected_idx = self.select(
+            0,
+            &tree.arena,
+            &mut tree.rng,
+            prior.as_ref(),
+            plan_prior.as_ref(),
+        );
         let expanded_idx = self.expand(selected_idx, &mut tree.arena, &mut tree.rng);
         let reward = self.simulate(expanded_idx, &tree.arena, &mut tree.rng);
         self.backpropagate(expanded_idx, reward, &mut tree.arena);
@@ -962,9 +1006,22 @@ impl MctsAgent {
             best.map(|(_, ci)| ci)
         };
         let prior = tree.root_policy_prior.clone();
+        let plan_prior = tree.root_plan_prior.clone();
         let selected_idx = match forced_root_child {
-            Some(ci) => self.select_from(ci, &tree.arena, &mut tree.rng, prior.as_ref()),
-            None => self.select(0, &tree.arena, &mut tree.rng, prior.as_ref()),
+            Some(ci) => self.select_from(
+                ci,
+                &tree.arena,
+                &mut tree.rng,
+                prior.as_ref(),
+                plan_prior.as_ref(),
+            ),
+            None => self.select(
+                0,
+                &tree.arena,
+                &mut tree.rng,
+                prior.as_ref(),
+                plan_prior.as_ref(),
+            ),
         };
         let expanded_idx = self.expand(selected_idx, &mut tree.arena, &mut tree.rng);
         let reward = self.simulate(expanded_idx, &tree.arena, &mut tree.rng);
@@ -1038,8 +1095,9 @@ impl MctsAgent {
         arena: &[MctsNode],
         rng: &mut SimpleRng,
         root_prior: Option<&HashMap<u16, f64>>,
+        plan_prior: Option<&HashMap<u16, f64>>,
     ) -> usize {
-        self.select_from(root_idx, arena, rng, root_prior)
+        self.select_from(root_idx, arena, rng, root_prior, plan_prior)
     }
 
     /// 从指定节点（根或某根层子节点）开始按正常 UCB 向下选择；供
@@ -1054,6 +1112,7 @@ impl MctsAgent {
         arena: &[MctsNode],
         rng: &mut SimpleRng,
         root_prior: Option<&HashMap<u16, f64>>,
+        plan_prior: Option<&HashMap<u16, f64>>,
     ) -> usize {
         let mut node_idx = start_idx;
         loop {
@@ -1062,13 +1121,19 @@ impl MctsAgent {
                 break;
             }
             let is_root = node.parent_idx.is_none();
-            if let (true, Some(prior)) = (is_root, root_prior) {
-                let weight = self
+            if is_root && (root_prior.is_some() || plan_prior.is_some()) {
+                let policy_weight = self
                     .policy_prior
                     .as_ref()
                     .map(|p| p.prior_weight)
                     .unwrap_or(0.0);
-                node_idx = node.select_best_child_puct(arena, prior, weight);
+                node_idx = node.select_best_child_puct_with_plan(
+                    arena,
+                    root_prior,
+                    policy_weight,
+                    plan_prior,
+                    ROOT_PLAN_PRIOR_WEIGHT,
+                );
             } else if self.use_smooth_uct {
                 // 从搜索主 RNG 派生（审计 P1-确定性：此前每节点 from_entropy
                 // ⇒ 种子态也复现不了）
@@ -2463,7 +2528,7 @@ mod tests {
 
         let mut arena = vec![MctsNode::new(state.clone(), 0, None, None, None)];
         let mut rng = SimpleRng::from_seed(7);
-        let idx = agent.select(0, &arena, &mut rng, None);
+        let idx = agent.select(0, &arena, &mut rng, None, None);
         assert_eq!(idx, 0);
     }
 
