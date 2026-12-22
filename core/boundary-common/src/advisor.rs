@@ -190,6 +190,80 @@ pub fn engine_desync_payload(
     v.to_string()
 }
 
+/// ADR-459 P2-1：当前决策点是否依赖未被协议真值覆盖的技能回合态（冷却/蓄力）。
+///
+/// 只看**双方当前出战且可战**的精灵（决策/预测直接依赖其冷却与蓄力）：
+/// - 无技能回合态观测（`observed=false`）且引擎存在正冷却/蓄力 ⇒ 对应字段缺失；
+/// - 观测到但字段/映射不完整（`cooldown_missing` / `charging_missing`）⇒ 对应字段缺失。
+///
+/// **不随回合号追平清除**：只有后续真值观测真正覆盖对应字段才会改变状态。
+/// 返回值顺序稳定（先冷却后蓄力），供 `missingFields` 机读与文案消费。
+pub fn runtime_missing_fields(
+    state: &BattleState,
+    runtime: &battle_core::protocol_apply::RuntimeTruthTable,
+) -> Vec<&'static str> {
+    let mut missing: Vec<&'static str> = Vec::new();
+    for side_idx in 0..state.sides.len().min(2) {
+        let Some(side) = state.sides.get(side_idx) else {
+            continue;
+        };
+        let Some(pet) = side.pets.get(side.current_idx) else {
+            continue;
+        };
+        if pet.fainted || pet.is_placeholder {
+            continue;
+        }
+        let rt = runtime
+            .get(side_idx)
+            .and_then(|m| m.get(&side.current_idx))
+            .copied()
+            .unwrap_or_default();
+        let has_cd = pet.skill_cooldowns.values().any(|v| *v > 0);
+        let has_charge = pet.charging_skill_index.is_some();
+        if !rt.observed {
+            if has_cd && !missing.contains(&"skill_cooldowns") {
+                missing.push("skill_cooldowns");
+            }
+            if has_charge && !missing.contains(&"charging_skill") {
+                missing.push("charging_skill");
+            }
+        } else {
+            if rt.cooldown_missing && !missing.contains(&"skill_cooldowns") {
+                missing.push("skill_cooldowns");
+            }
+            if rt.charging_missing && !missing.contains(&"charging_skill") {
+                missing.push("charging_skill");
+            }
+        }
+    }
+    missing
+}
+
+/// ADR-459 D3 / P2-1：`state_incomplete` 停发载荷（带机读 `missingFields`）。
+///
+/// 仅在存在缺失字段时返回；缺失为空 ⇒ `None`（正常继续）。与技能面/失同步停发同结构，
+/// 作用域 = 当前决策点（`scope=decision` / `clearedBy=next_decision_point`），但缺口不会
+/// 因为「引擎回合号追上协议」被清掉——必须由真值观测覆盖。
+pub fn state_incomplete_payload(
+    state: &BattleState,
+    runtime: &battle_core::protocol_apply::RuntimeTruthTable,
+) -> Option<String> {
+    let missing = runtime_missing_fields(state, runtime);
+    if missing.is_empty() {
+        return None;
+    }
+    let mut v: serde_json::Value = serde_json::from_str(&advice_unavailable_payload(
+        AdviceUnavailableReason::StateIncomplete,
+        state.turn,
+        None,
+    ))
+    .ok()?;
+    if let Some(obj) = v.as_object_mut() {
+        obj.insert("missingFields".into(), serde_json::json!(missing));
+    }
+    Some(v.to_string())
+}
+
 /// 调用方：wasm / ffi 的 `session_advice`（同源单点，L1-012）。
 pub fn skill_face_uncalibrated_payload(state: &BattleState) -> Option<String> {
     let side = state.home_side_idx.unwrap_or(0).min(1);
@@ -585,6 +659,41 @@ mod tests {
             "真值面不得停发"
         );
         assert!(side_skill_face_calibrated(&carried, 0));
+    }
+
+    /// ADR-459 P2-1：冷却/蓄力真值缺口 ⇒ state_incomplete + missingFields；
+    /// 回合号前进不能清缺口；只有真值覆盖才清。
+    #[test]
+    fn state_incomplete_payload_surfaces_missing_fields_and_not_cleared_by_turn() {
+        let mut st = state_with_my_source("carried");
+        st.sides[0].pets[0].skill_cooldowns.insert("撞击".to_string(), 1);
+        st.sides[0].pets[0].charging_skill_index = Some(0);
+        let mut table: battle_core::protocol_apply::RuntimeTruthTable = Default::default();
+        let payload = state_incomplete_payload(&st, &table).expect("缺口必须停发");
+        let v: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(v["state"], "unavailable");
+        assert_eq!(v["reason"], "state_incomplete");
+        assert_eq!(
+            v["missingFields"],
+            serde_json::json!(["skill_cooldowns", "charging_skill"])
+        );
+
+        // 模拟「回合号追平」：不改真值覆盖表 ⇒ 缺口仍在（禁止冒充补齐）。
+        st.turn += 5;
+        let still = state_incomplete_payload(&st, &table).expect("不得因回合号前进而清除");
+        let v2: serde_json::Value = serde_json::from_str(&still).unwrap();
+        assert_eq!(v2["missingFields"], v["missingFields"]);
+
+        // 真值覆盖到当前出战宠（观测完整）⇒ 缺口清除。
+        table[0].insert(
+            0,
+            battle_core::protocol_apply::SkillRuntimeTruth {
+                observed: true,
+                cooldown_missing: false,
+                charging_missing: false,
+            },
+        );
+        assert!(state_incomplete_payload(&st, &table).is_none());
     }
 
     /// 停发载荷必须带**机读**宠物名与回合号，UI 才能自己组句（不做中文解析）。

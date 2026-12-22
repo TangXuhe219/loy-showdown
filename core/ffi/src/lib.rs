@@ -1738,6 +1738,8 @@ mod battle_session {
         /// 维护观测序贯收窄的解集。随会话创建而空、随会话结束而弃（新局自动复位）；
         /// `preview_skill_damages_v2` 的 min/max 在信念存在时消费其两极（P3 D4）。
         pub enemy_beliefs: std::collections::HashMap<(usize, usize), EnemyBelief>,
+        /// ADR-459 P2-1：技能回合态（冷却/蓄力）真值覆盖表；随会话创建而空。
+        pub skill_runtime_truth: battle_core::protocol_apply::RuntimeTruthTable,
     }
 
     /// 单精灵敌方配置信念（ADR-097 P2 · D3 序贯收窄；wasm 同名同义镜像）。
@@ -1977,6 +1979,8 @@ mod battle_session {
             enemy_variants: std::collections::HashMap::new(),
             // ADR-097 P2：信念随会话创建而空（新局自动复位）
             enemy_beliefs: std::collections::HashMap::new(),
+            // ADR-459 P2-1：技能回合态覆盖表随会话创建而空
+            skill_runtime_truth: Default::default(),
         };
         (session, init_json)
     }
@@ -3014,6 +3018,13 @@ return Ok(());
             {
                 return SnapshotOutcome::Done(Some(payload));
             }
+            // ADR-459 P2-1：技能回合态真值缺口逐决策点降级（不随回合号追平清除）。
+            if let Some(payload) = boundary_common::advisor::state_incomplete_payload(
+                &sess.state,
+                &sess.skill_runtime_truth,
+            ) {
+                return SnapshotOutcome::Done(Some(payload));
+            }
         }
         let revision = observe_decision_revision(sess);
         let belief_cfg = boundary_common::advisor::advisor_belief_host_config();
@@ -3728,6 +3739,12 @@ return Ok(());
     fn apply_protocol_truth_in(sess: &mut SessionState, json: &str) -> Option<String> {
         let v: serde_json::Value = serde_json::from_str(json).ok()?;
         let receipt = battle_core::protocol_apply::apply_truth_wire(&mut sess.state, &v);
+        // ADR-459 P2-1：技能回合态（冷却/蓄力）覆盖标记写回会话表。
+        for (side, pet_idx, rt) in &receipt.skill_runtime_updates {
+            if let Some(table) = sess.skill_runtime_truth.get_mut(*side) {
+                table.insert(*pet_idx, *rt);
+            }
+        }
         // ADR-298 D4-4（RM-OVL-006 / 1.1.0 执行单 P0-4）：真值应用后刷新
         // pending_switch 补位候选快照（V-WIN-008/009 R2 簇根修；重算留痕走
         // state.log，1b 回执 7 键冻结不加新键）。
@@ -5183,6 +5200,12 @@ pub(crate) fn advisor_context_in(
     // ADR-263 / L2-010：与 wasm 同一硬闸——技能面未校准时停止组装上下文，
     // 避免 LLM 按推测面推荐未携带技能；返回 None（与无会话/解析失败同形）。
     if boundary_common::advisor::skill_face_uncalibrated_payload(&sess.state).is_some() {
+        return None;
+    }
+    // ADR-459 P2-1：技能回合态真值缺口 ⇒ 与 wasm 同源停止组装讲解/深度上下文。
+    if boundary_common::advisor::state_incomplete_payload(&sess.state, &sess.skill_runtime_truth)
+        .is_some()
+    {
         return None;
     }
     // ADR-459 P1-2：与 wasm 同源——失同步降级期停止组装讲解/深度上下文。

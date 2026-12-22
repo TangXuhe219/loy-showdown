@@ -1179,6 +1179,8 @@ pub(crate) mod battle_session {
         /// 名字键）。占位降级 upsert 不带 entity ⇒ 摘除。随会话创建而空（新局
         /// 自动复位，禁跨局残留，L1-019）。
         pub pet_entity_ids: std::collections::HashMap<(usize, usize), u64>,
+        /// ADR-459 P2-1：技能回合态（冷却/蓄力）真值覆盖表；随会话创建而空。
+        pub skill_runtime_truth: battle_core::protocol_apply::RuntimeTruthTable,
     }
 
     /// 单精灵敌方配置信念（ADR-097 P2 · D3 序贯收窄）。
@@ -1735,6 +1737,8 @@ pub(crate) mod battle_session {
             protocol_name_aliases: std::collections::HashMap::new(),
             // ADR-178：实例锚表随播种登记（新局自动复位）
             pet_entity_ids,
+            // ADR-459 P2-1：技能回合态覆盖表随会话创建而空
+            skill_runtime_truth: Default::default(),
         };
         Ok((session, init_json))
     }
@@ -3106,7 +3110,17 @@ pub(crate) mod battle_session {
         if sess.state.winner.is_some() {
             return Some(None);
         }
-        boundary_common::advisor::skill_face_uncalibrated_payload(&sess.state).map(Some)
+        if let Some(payload) =
+            boundary_common::advisor::skill_face_uncalibrated_payload(&sess.state)
+        {
+            return Some(Some(payload));
+        }
+        // ADR-459 P2-1：技能回合态真值缺口逐决策点降级（不随回合号追平清除）。
+        boundary_common::advisor::state_incomplete_payload(
+            &sess.state,
+            &sess.skill_runtime_truth,
+        )
+        .map(Some)
     }
 
     /// 「推演中」载荷：对空进度走与有作业时**同一条装配路径**（[`assemble`] 对 0 样本
@@ -3197,6 +3211,13 @@ pub(crate) mod battle_session {
         if let Some(payload) =
             boundary_common::advisor::skill_face_uncalibrated_payload(&sess.state)
         {
+            return AdviceSnapshot::Done(Some(payload));
+        }
+        // ADR-459 P2-1：技能回合态真值缺口逐决策点降级（不随回合号追平清除）。
+        if let Some(payload) = boundary_common::advisor::state_incomplete_payload(
+            &sess.state,
+            &sess.skill_runtime_truth,
+        ) {
             return AdviceSnapshot::Done(Some(payload));
         }
         // ADR-487：信念多世界启用时随快照携带公开观测可见性（Worker 快照通道复用）。
@@ -6056,6 +6077,8 @@ fn apply_protocol_truth_in(sess: &mut battle_session::SessionState, v: &serde_js
     let mut level_truth_set = 0usize;
     let initial_lives = sess.initial_lives;
     let mut new_protocol_vampirism: Vec<(usize, usize)> = Vec::new();
+    let mut skill_runtime_updates: Vec<(usize, usize, battle_core::protocol_apply::SkillRuntimeTruth)> =
+        Vec::new();
     let mut winner_cleared = 0usize;
     for (key, side_idx) in [("my", my_idx), ("enemy", 1 - my_idx)] {
         let Some(rows) = v
@@ -6369,6 +6392,10 @@ fn apply_protocol_truth_in(sess: &mut battle_session::SessionState, v: &serde_js
                 // ⇒ 萌化目标 0（解除萌化照常沿链回升）。
                 pet.sync_moe_stacks_from_protocol(0);
             }
+            // ADR-459 P2-1：技能回合态（冷却/蓄力）真值重锚 + 覆盖标记（与 FFI 同源单点）。
+            let runtime_truth =
+                battle_core::protocol_apply::apply_skill_runtime_truth(pet, &truth_row.skill_runtime);
+            skill_runtime_updates.push((side_idx, pet_idx, runtime_truth));
             applied += 1;
         }
         // ── 2026-10-18：协议真值回正（影子仿真不得改写真实命格/印记/吸血）──────────
@@ -6515,6 +6542,12 @@ fn apply_protocol_truth_in(sess: &mut battle_session::SessionState, v: &serde_js
                     ));
                 }
             }
+        }
+    }
+    // ADR-459 P2-1：技能回合态覆盖标记写回会话表（行循环已结束，借用已释放）。
+    for (side, pet_idx, rt) in skill_runtime_updates {
+        if let Some(table) = sess.skill_runtime_truth.get_mut(side) {
+            table.insert(pet_idx, rt);
         }
     }
     // ADR-444 D3：先应用协议换入观测（显式 old/new，解决该侧既有 pending），
@@ -7469,6 +7502,14 @@ fn advisor_context_in(
     if boundary_common::advisor::skill_face_uncalibrated_payload(&sess.state).is_some() {
         return Err(JsValue::from_str(
             "技能面未校准：本局尚未拿到我方出战宠的携带技能，军师上下文已停发（不推荐未携带技能）",
+        ));
+    }
+    // ADR-459 P2-1：技能回合态真值缺口 ⇒ LLM 讲解/深度档不得以不完整状态生成建议。
+    if boundary_common::advisor::state_incomplete_payload(&sess.state, &sess.skill_runtime_truth)
+        .is_some()
+    {
+        return Err(JsValue::from_str(
+            "本决策点状态不完整（缺少重锚字段），军师上下文已停发——不补齐不推荐",
         ));
     }
     // ADR-459 P1-2：引擎与协议失同步（自愈耗尽）时 explain / deep 都不得继续生成建议。
@@ -11556,6 +11597,52 @@ mod tests {
                 }}]}}
             }}"#
         )
+    }
+
+    /// ADR-459 P2-1：技能回合态真值重锚 + `state_incomplete` 产出方。
+    /// 观测覆盖时正常出建议；真值缺 `skillRuntime` 且引擎有冷却 ⇒ 逐决策点停发
+    /// （`missingFields` 机读）；后续 READY 观测清除后恢复。
+    #[test]
+    fn state_incomplete_gate_tracks_skill_runtime_truth() {
+        let _guard = test_session_lock();
+        let _ = battle_session::end();
+        battle_session::start(&handle_snap(300), "Free", None).expect("开局成功");
+        // ① 观测：我方 光之冲击 IN_CD ⇒ 重锚出冷却；覆盖完整 ⇒ 不因 state_incomplete 停发。
+        crate::battle_apply_protocol_truth(
+            r#"{"myIndex":0,"sides":{"my":[{"name":"迪莫A","skillRuntime":{"observed":true,"chargingSkillId":0,"skills":[{"name":"光之冲击","state":2}]}}],"enemy":[{"name":"水灵B","skillRuntime":{"observed":true,"chargingSkillId":0,"skills":[{"name":"水炮","state":1}]}}]}}"#,
+        )
+        .expect("注入成功");
+        let first: serde_json::Value = serde_json::from_str(
+            &crate::session_advice().expect("覆盖完整时应出建议载荷"),
+        )
+        .expect("建议为 JSON");
+        assert_ne!(
+            first["reason"], "state_incomplete",
+            "真值覆盖完整时不得 state_incomplete: {first}"
+        );
+        // ② 同一决策点/回合号不变，后续载荷缺 skillRuntime ⇒ 缺口显式降级（不得沿用旧覆盖冒充）。
+        crate::battle_apply_protocol_truth(
+            r#"{"myIndex":0,"sides":{"my":[{"name":"迪莫A","hp":299}],"enemy":[{"name":"水灵B"}]}}"#,
+        )
+        .expect("注入成功");
+        let gate: serde_json::Value = serde_json::from_str(
+            &crate::session_advice().expect("缺覆盖时必须返回停发载荷"),
+        )
+        .expect("停发载荷为 JSON");
+        assert_eq!(gate["state"], "unavailable", "{gate}");
+        assert_eq!(gate["reason"], "state_incomplete", "{gate}");
+        assert_eq!(gate["missingFields"], serde_json::json!(["skill_cooldowns"]), "{gate}");
+        // ③ READY 观测真正覆盖冷却 + 蓄力字段 ⇒ 缺口清除。
+        crate::battle_apply_protocol_truth(
+            r#"{"myIndex":0,"sides":{"my":[{"name":"迪莫A","skillRuntime":{"observed":true,"chargingSkillId":0,"skills":[{"name":"光之冲击","state":1}]}}],"enemy":[{"name":"水灵B","skillRuntime":{"observed":true,"chargingSkillId":0,"skills":[{"name":"水炮","state":1}]}}]}}"#,
+        )
+        .expect("注入成功");
+        let after: serde_json::Value = serde_json::from_str(
+            &crate::session_advice().expect("缺口清除后应恢复正常载荷"),
+        )
+        .expect("建议为 JSON");
+        assert_ne!(after["reason"], "state_incomplete", "{after}");
+        let _ = battle_session::end();
     }
 
     /// ADR-329 1b-2：**双句柄隔离**——会话状态归句柄所有，推进 / 注入只影响本句柄，

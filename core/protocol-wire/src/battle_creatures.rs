@@ -114,6 +114,12 @@ const STATE_FIELD_ENTER_INDEX: u32 = 27;
 /// 战斗内等级必须读本字段（协议一级真值，CORR-BATTLE-066 D4）。
 /// 取证：`docs/协议取证_冥古龙等级系buff_20261110.md` 续节。
 const STATE_FIELD_LEVEL: u32 = 91;
+/// state.f35 = **`charging_skill_id`**（蓄力中的技能 id；0/缺失 = 未在蓄力）。
+///
+/// 来源：`BattleInsidePetInfo` 官方 schema（transport，`.Next.SkillState` 同源）；
+/// 0x131a state 块内字段。当前解析面只透传，不据此猜蓄力技能名
+/// （技能 id → 名字由消费端既有名字表解析；映射失败显式降级）。
+const STATE_FIELD_CHARGING_SKILL_ID: u32 = 35;
 /// **`PetData.f12` = `skill`（PetSkillInfo）** —— 每只宠**自己的技能表**（**在 creature 上，
 /// 不在 state 上**：2026-11-02 经 `青空对战助手` 内置 `all.pb` FileDescriptorSet 核对，
 /// `BattleInsidePetInfo` 无 #11/#12 字段）。
@@ -261,6 +267,9 @@ pub struct BattleCreature {
     /// 动态技能栏（wrapper state f8/f73）。**P1 真实帧实测可见**（1400 局椰浆布丁 7 条，
     /// 含槽位 0..13；愿力冲击系别变体 77000xx 命中此栏——待愿力局实机验证）。
     pub dynamic_skills: Vec<DynamicSkillEntry>,
+    /// state.f35 `charging_skill_id`（蓄力中的技能 id；`None` = 无 state 块 /
+    /// 未观测；`Some(0)` = state 块已观测且不在蓄力）。
+    pub charging_skill_id: Option<u64>,
     /// **在场**（派生值）——消费端判「谁在场上」的唯一入口。
     ///
     /// **ADR-258（2026-11-02 实机）**：`state.f70 is_entered` 存在时**只认它**；
@@ -361,6 +370,7 @@ impl BattleCreature {
                 // ADR-405 D2：个体值协议真值入口（我方 f14 才有）。
                 "talent": d.talent, "talentAdd": d.talent_add,
             })).collect::<Vec<_>>()),
+            "chargingSkillId": self.charging_skill_id,
             "dynamicSkills": self.dynamic_skills.iter().map(|s| serde_json::json!({
                 "skillId": s.skill_id, "slot": s.slot,
                 // 2026-11-10：回合态（skills 可用性真值；缺失不下发该键语义靠 None）
@@ -678,6 +688,10 @@ fn wrapper_creatures(wrapper: &[u8], dropped: &mut usize, require_name: bool) ->
             Some(mut creature) => {
                 for state in children(wrapper, WRAPPER_FIELD_STATE) {
                     creature.dynamic_skills = parse_dynamic_skills(&state);
+                    // state.f35 = charging_skill_id（官方 schema）；state 块存在而字段缺省
+                    // ⇒ proto3 默认 0 = 不在蓄力（与「无 state 块」区分，不混为一谈）。
+                    creature.charging_skill_id =
+                        Some(parse_state_varint(&state, STATE_FIELD_CHARGING_SKILL_ID).unwrap_or(0));
                     // 2026-11-01（官方 schema 校正）：f2 = pos（位次）、f70 = is_entered（在场位）。
                     // **ADR-258（2026-11-02 实机）**：f70 存在时只认它；`pos==1` 仅在 f70
                     // 缺失的旧帧兜底。旧实现无条件 `is_entered || pos==1` 把「队伍首发位」
@@ -972,6 +986,7 @@ fn parse_creature_relaxed(member: &[u8], require_name: bool) -> Option<BattleCre
         types,
         stats: parse_stats(member),
         dynamic_skills: Vec::new(),
+        charging_skill_id: None,
         on_field: false,
         pos: None,
         carried_skill_ids,
@@ -1411,6 +1426,40 @@ mod tests {
         let mut dropped2 = 0;
         let bare = wrapper_creatures(&bare_wrapper, &mut dropped2, true);
         assert_eq!(bare[0].live_level, None);
+    }
+
+    /// state.f35 `charging_skill_id`：有 state 块时缺省记 Some(0)（明确未蓄力）；
+    /// 无 state 块记 None（未观测，不混为一谈）。
+    #[test]
+    fn charging_skill_id_parsed_from_state() {
+        let mut creature = Vec::new();
+        push_varint_field(&mut creature, CREATURE_FIELD_ENTITY, 605);
+        push_varint_field(&mut creature, CREATURE_FIELD_FORM_CONF, 3_797_002);
+        push_bytes_field(&mut creature, CREATURE_FIELD_NAME, "迪莫".as_bytes());
+        let mut state = Vec::new();
+        push_varint_field(&mut state, STATE_FIELD_POS, 1);
+        push_varint_field(&mut state, STATE_FIELD_CHARGING_SKILL_ID, 7_700_008);
+        let mut wrapper = Vec::new();
+        push_bytes_field(&mut wrapper, WRAPPER_FIELD_STATE, &state);
+        push_bytes_field(&mut wrapper, WRAPPER_FIELD_CREATURE, &creature);
+        let mut dropped = 0;
+        let out = wrapper_creatures(&wrapper, &mut dropped, true);
+        assert_eq!(out[0].charging_skill_id, Some(7_700_008));
+
+        let mut zero_state = Vec::new();
+        push_varint_field(&mut zero_state, STATE_FIELD_POS, 1);
+        let mut zero_wrapper = Vec::new();
+        push_bytes_field(&mut zero_wrapper, WRAPPER_FIELD_STATE, &zero_state);
+        push_bytes_field(&mut zero_wrapper, WRAPPER_FIELD_CREATURE, &creature);
+        let mut dropped2 = 0;
+        let zero = wrapper_creatures(&zero_wrapper, &mut dropped2, true);
+        assert_eq!(zero[0].charging_skill_id, Some(0), "state 块在而 f35 缺省 = proto3 0");
+
+        let mut no_state = Vec::new();
+        push_bytes_field(&mut no_state, WRAPPER_FIELD_CREATURE, &creature);
+        let mut dropped3 = 0;
+        let bare = wrapper_creatures(&no_state, &mut dropped3, true);
+        assert_eq!(bare[0].charging_skill_id, None, "无 state 块 ⇒ 未观测");
     }
 
     #[test]

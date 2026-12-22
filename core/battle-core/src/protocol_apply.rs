@@ -566,6 +566,56 @@ fn digest_of(facts: &TurnFacts) -> u64 {
 // level/fainted 与胜负回正）后续按同一函数接入；wasm 独有的改名台账/实体锚/印记/
 // 吸血/效果映射属 B/C 桶，继续留在 wasm（ADR-329 §1c 登记差异表）。
 
+/// 协议 `SkillState` 枚举（来源：官方 transport schema `.Next.SkillState`）：
+/// 1=READY / 2=IN_CD / 8=LACK_ENERGY 等。本模块只消费 READY / IN_CD 两态做冷却重锚；
+/// 其余状态不推断冷却（保留引擎既有值，避免把能量不足/禁用误当可释放）。
+pub const SKILL_STATE_READY: i32 = 1;
+pub const SKILL_STATE_IN_CD: i32 = 2;
+
+/// 单条技能回合态观测（协议动态技能栏 f2/f28 + 技能 id/name 解析结果）。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TruthSkillRuntimeSkill {
+    /// 引擎技能名（由边界层用图鉴/别名名单点解析；缺省 = 未解析，不猜）。
+    pub name: Option<String>,
+    /// 协议技能 id（留痕/诊断；不参与引擎匹配）。
+    pub skill_id: Option<u64>,
+    /// 协议 `SkillState`（1=READY / 2=IN_CD / …）；缺省 = 未观测该字段。
+    pub state: Option<i32>,
+    /// 协议 `cd_round` 原值（**当前只留痕，不消费**：语义/回合口径未经取证，禁止当
+    /// 剩余回合数写入引擎——L1-019）。
+    pub cd_round: Option<i32>,
+}
+
+/// 一行真值里的技能回合态观测（冷却可用性 + 蓄力技能）。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TruthSkillRuntime {
+    /// 该行带技能回合态观测（哪怕列表为空/未蓄力）。
+    pub observed: bool,
+    /// `state.f35 charging_skill_id`：`Some(0)` = 已观测未蓄力；`Some(id)` = 蓄力中；
+    /// `None` = 字段未观测（不猜）。
+    pub charging_skill_id: Option<u64>,
+    /// 蓄力技能名（由边界层按 id 解析；`None` = 未解析/未蓄力）。
+    pub charging_skill_name: Option<String>,
+    /// 动态技能栏条目（冷却可用性观测）。
+    pub skills: Vec<TruthSkillRuntimeSkill>,
+}
+
+/// 一次真值注入对某宠技能回合态（冷却/蓄力）的覆盖标记（ADR-459 P2-1）。
+///
+/// - `observed=false`：最近一次对该宠的真值注入未带技能回合态（旧壳/协议缺口）；
+///   军师在引擎存在冷却/蓄力时须返回 `state_incomplete`（禁止用回合号追平冒充补齐）。
+/// - `cooldown_missing` / `charging_missing`：观测到了但存在无法映射/缺失字段；
+///   同样按该决策点降级，直到后续真值真正覆盖。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SkillRuntimeTruth {
+    pub observed: bool,
+    pub cooldown_missing: bool,
+    pub charging_missing: bool,
+}
+
+/// 会话级技能回合态覆盖表：`[side] → pet_idx → 状态`（不写入规则态/序列化快照）。
+pub type RuntimeTruthTable = [std::collections::BTreeMap<usize, SkillRuntimeTruth>; 2];
+
 /// 一行协议真值（已解析；字段 `None` = 该键未观测，**不是 0**）。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TruthRow {
@@ -586,6 +636,8 @@ pub struct TruthRow {
     /// 行级协议效果账（ADR-429 批 2；空 = 本行无效果观测）。键名与 wasm 现行契约一致
     /// （`effects: [{id, stacks, name}]`）。
     pub effects: Vec<crate::protocol_effects::ProtocolEffect>,
+    /// ADR-459 P2-1：技能回合态真值（冷却可用性 + 蓄力）。缺省 = 未观测（旧载荷兼容）。
+    pub skill_runtime: TruthSkillRuntime,
 }
 
 /// 一帧真值（两侧行 + 出战位）。
@@ -686,7 +738,58 @@ impl TruthRow {
                         .collect()
                 })
                 .unwrap_or_default(),
+            skill_runtime: parse_skill_runtime(row.get("skillRuntime")),
         }
+    }
+}
+
+/// 解析 `skillRuntime` 对象（缺省/null ⇒ observed=false；**不猜**）。
+fn parse_skill_runtime(v: Option<&serde_json::Value>) -> TruthSkillRuntime {
+    let Some(obj) = v.and_then(|x| x.as_object()) else {
+        return TruthSkillRuntime::default();
+    };
+    let observed = obj.get("observed").and_then(|x| x.as_bool()).unwrap_or(false);
+    if !observed {
+        return TruthSkillRuntime::default();
+    }
+    let charging_skill_id = obj.get("chargingSkillId").and_then(|x| x.as_u64());
+    let charging_skill_name = obj
+        .get("chargingSkillName")
+        .and_then(|x| x.as_str())
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string());
+    let skills = obj
+        .get("skills")
+        .and_then(|x| x.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|e| {
+                    let name = e
+                        .get("name")
+                        .and_then(|x| x.as_str())
+                        .filter(|s| !s.is_empty())
+                        .map(|s| s.to_string());
+                    let skill_id = e.get("skillId").and_then(|x| x.as_u64());
+                    let state = e.get("state").and_then(|x| x.as_i64()).map(|v| v as i32);
+                    let cd_round = e.get("cdRound").and_then(|x| x.as_i64()).map(|v| v as i32);
+                    if name.is_none() && skill_id.is_none() {
+                        return None;
+                    }
+                    Some(TruthSkillRuntimeSkill {
+                        name,
+                        skill_id,
+                        state,
+                        cd_round,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    TruthSkillRuntime {
+        observed: true,
+        charging_skill_id,
+        charging_skill_name,
+        skills,
     }
 }
 
@@ -958,6 +1061,8 @@ pub struct TruthWriteReceipt {
     pub effects_applied: usize,
     /// 协议效果未映射条数（L1-019：如实留痕，禁静默）。
     pub effects_unmapped: usize,
+    /// ADR-459 P2-1：技能回合态覆盖更新（side, pet_idx, 状态；会话侧收进覆盖表）。
+    pub skill_runtime_updates: Vec<(usize, usize, SkillRuntimeTruth)>,
 }
 
 impl TruthWriteReceipt {
@@ -1026,6 +1131,101 @@ pub fn write_pet_energy_level(pet: &mut PetBattleState, row: &TruthRow) -> Scala
 pub fn write_pet_scalars(pet: &mut PetBattleState, row: &TruthRow) -> ScalarWriteReceipt {
     write_pet_hp(pet, row);
     write_pet_energy_level(pet, row)
+}
+
+/// 单宠技能回合态真值写入（ADR-459 P2-1）：冷却可用性 + 蓄力。
+///
+/// 口径（**只重锚可证事实，不猜数值**）：
+/// - 协议 `SkillState`（官方枚举）：`1=READY` 清引擎该技能冷却；`2=IN_CD` 确保引擎
+///   该技能有冷却（已有值保留，缺失时按引擎规则 `self_cooldown.max(1)` 补最小可用
+///   回合数）；其余状态（能量不足/禁用等）不推断冷却。
+/// - 协议 `cd_round` **不消费**：实盘语料里它与回合号同量级、语义未经取证，禁止当
+///   「剩余冷却回合」写入引擎（L1-019；收敛见数据债）。
+/// - 蓄力：`charging_skill_id==0` 清空；`>0` 按技能名解析到 `runtime_skills` 下标；
+///   解析不到标记 `charging_missing`（军师据此 `state_incomplete`，不冒充已补齐）。
+/// - 任何引擎仍存在但未被 READY/IN_CD 覆盖的冷却项 ⇒ `cooldown_missing`。
+pub fn apply_skill_runtime_truth(
+    pet: &mut PetBattleState,
+    rt: &TruthSkillRuntime,
+) -> SkillRuntimeTruth {
+    if !rt.observed {
+        return SkillRuntimeTruth::default();
+    }
+    let runtime_skills = pet.runtime_skills();
+    let find_idx = |name: &str| -> Option<usize> {
+        let base = crate::models::battle_skill_spec::BattleSkillSpec::base_skill_name(name);
+        runtime_skills
+            .iter()
+            .position(|s| s.name == name)
+            .or_else(|| runtime_skills.iter().position(|s| s.name == base))
+    };
+    let mut covered: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut cooldown_missing = false;
+    for entry in &rt.skills {
+        if entry.state != Some(SKILL_STATE_READY) && entry.state != Some(SKILL_STATE_IN_CD) {
+            // 未带/非 READY|IN_CD 状态：不写冷却；若引擎已有该技能冷却，下方按未覆盖判缺。
+            continue;
+        }
+        let Some(name) = entry.name.as_deref() else {
+            // READY 未解析名：不写冷却；若引擎尚有该技能冷却，下方未覆盖检查兜底。
+            if entry.state == Some(SKILL_STATE_IN_CD) {
+                cooldown_missing = true;
+            }
+            continue;
+        };
+        let Some(idx) = find_idx(name) else {
+            if entry.state == Some(SKILL_STATE_IN_CD) {
+                cooldown_missing = true;
+            }
+            continue;
+        };
+        let skill_name = runtime_skills[idx].name.clone();
+        covered.insert(skill_name.clone());
+        if entry.state == Some(SKILL_STATE_READY) {
+            pet.skill_cooldowns.remove(&skill_name);
+            pet.cooldowns_applied_this_turn.remove(&skill_name);
+        } else {
+            let already = pet.skill_cooldowns.get(&skill_name).copied().unwrap_or(0) > 0;
+            if !already {
+                let duration = runtime_skills[idx].self_cooldown.max(1);
+                pet.skill_cooldowns.insert(skill_name, duration);
+            }
+        }
+    }
+    for (name, turns) in pet.skill_cooldowns.iter() {
+        if *turns > 0 && !covered.contains(name) {
+            cooldown_missing = true;
+            break;
+        }
+    }
+    let charging_missing = match rt.charging_skill_id {
+        Some(0) => {
+            pet.charging_skill_index = None;
+            false
+        }
+        Some(id) => {
+            let idx = rt
+                .charging_skill_name
+                .as_deref()
+                .and_then(&find_idx);
+            match idx {
+                Some(i) => {
+                    pet.charging_skill_index = Some(i as i32);
+                    false
+                }
+                None => {
+                    let _ = id;
+                    true
+                }
+            }
+        }
+        None => true,
+    };
+    SkillRuntimeTruth {
+        observed: true,
+        cooldown_missing,
+        charging_missing,
+    }
 }
 
 /// 应用一帧真值到 `BattleState`（A 桶单一实现；无全局、无 IO）。
@@ -1153,6 +1353,11 @@ pub fn apply_truth_frame(state: &mut BattleState, frame: &TruthFrame) -> TruthWr
                 // ⇒ 萌化目标 0（解除萌化 / 上次带层本帧消失 ⇒ 沿链回升）。
                 pet.sync_moe_stacks_from_protocol(0);
             }
+            // ADR-459 P2-1：技能回合态（冷却/蓄力）真值重锚 + 覆盖标记。
+            let runtime_truth = apply_skill_runtime_truth(pet, &row.skill_runtime);
+            receipt
+                .skill_runtime_updates
+                .push((side_idx, pet_idx, runtime_truth));
             receipt.applied += 1;
         }
         // 湿印记侧级聚合（一支一主位；0 且当前为湿 ⇒ 清）。
@@ -1753,6 +1958,112 @@ mod tests {
             name: Some(format!("槽{slot}")),
             ..Default::default()
         }
+    }
+
+    /// ADR-459 P2-1：协议技能回合态（READY/IN_CD + 蓄力）重锚到引擎。
+    #[test]
+    fn skill_runtime_reanchors_cooldown_and_charging() {
+        let mut st = wire_state();
+        let skill = |name: &str, defense: bool, self_cd: i32| {
+            crate::models::battle_skill_spec::BattleSkillSpec {
+                id: name.to_string(),
+                name: name.to_string(),
+                category: if defense { "defense".to_string() } else { "physical".to_string() },
+                self_cooldown: self_cd,
+                ..Default::default()
+            }
+        };
+        st.sides[0].pets[0].spec.skills = vec![skill("入梦", false, 2), skill("撞击", false, 0)];
+        let mut f = TruthFrame::default();
+        let mut r = row(1, Some(100), 100, Some(false));
+        r.skill_runtime = TruthSkillRuntime {
+            observed: true,
+            charging_skill_id: Some(0),
+            charging_skill_name: None,
+            skills: vec![
+                TruthSkillRuntimeSkill {
+                    name: Some("入梦".into()),
+                    skill_id: Some(1),
+                    state: Some(SKILL_STATE_IN_CD),
+                    cd_round: Some(99),
+                },
+                TruthSkillRuntimeSkill {
+                    name: Some("撞击".into()),
+                    skill_id: Some(2),
+                    state: Some(SKILL_STATE_READY),
+                    cd_round: Some(0),
+                },
+            ],
+        };
+        f.my = vec![r];
+        let receipt = apply_truth_frame(&mut st, &f);
+        let pet = &st.sides[0].pets[0];
+        assert_eq!(pet.skill_cooldowns.get("入梦"), Some(&2), "缺失冷却时按引擎规则 self_cooldown 补");
+        assert!(!pet.skill_cooldowns.contains_key("撞击"));
+        assert_eq!(pet.charging_skill_index, None);
+        assert_eq!(receipt.skill_runtime_updates.len(), 1);
+        let rt = receipt.skill_runtime_updates[0].2;
+        assert!(rt.observed && !rt.cooldown_missing && !rt.charging_missing, "{rt:?}");
+
+        // 次帧 READY 清冷却；protocol 蓄力 id → 技能名解析到运行时下标。
+        f.my[0].skill_runtime.skills[0].state = Some(SKILL_STATE_READY);
+        f.my[0].skill_runtime.charging_skill_id = Some(42);
+        f.my[0].skill_runtime.charging_skill_name = Some("入梦".into());
+        let receipt2 = apply_truth_frame(&mut st, &f);
+        let pet = &st.sides[0].pets[0];
+        assert!(!pet.skill_cooldowns.contains_key("入梦"), "READY 必须清掉旧冷却");
+        assert_eq!(pet.charging_skill_index, Some(0));
+        assert!(!receipt2.skill_runtime_updates[0].2.charging_missing);
+    }
+
+    /// 观测到但解析不了/缺字段 ⇒ 显式 missing 标记（军师据此 state_incomplete，不猜）。
+    #[test]
+    fn skill_runtime_missing_flags_unmapped_in_cd_and_charging() {
+        let mut st = wire_state();
+        let mut f = TruthFrame::default();
+        let mut r = row(1, Some(100), 100, Some(false));
+        r.skill_runtime = TruthSkillRuntime {
+            observed: true,
+            charging_skill_id: Some(77),
+            charging_skill_name: None,
+            skills: vec![TruthSkillRuntimeSkill {
+                name: Some("不存在的技能".into()),
+                skill_id: Some(9),
+                state: Some(SKILL_STATE_IN_CD),
+                cd_round: None,
+            }],
+        };
+        f.my = vec![r];
+        let receipt = apply_truth_frame(&mut st, &f);
+        let rt = receipt.skill_runtime_updates[0].2;
+        assert!(rt.observed);
+        assert!(rt.cooldown_missing, "IN_CD 技能无法映射必须标记缺失");
+        assert!(rt.charging_missing, "蓄力 id 无法解析必须标记缺失");
+    }
+
+    /// `skillRuntime` JSON 契约解析：缺省 = 未观测；有值则解析状态/蓄力。
+    #[test]
+    fn truth_row_parses_skill_runtime_json() {
+        let row = serde_json::json!({
+            "name": "迪莫",
+            "skillRuntime": {
+                "observed": true,
+                "chargingSkillId": 42,
+                "chargingSkillName": "入梦",
+                "skills": [
+                    {"skillId": 7170300, "name": "入梦", "state": 2, "cdRound": 8}
+                ]
+            }
+        });
+        let parsed = TruthRow::from_json(&row);
+        assert!(parsed.skill_runtime.observed);
+        assert_eq!(parsed.skill_runtime.charging_skill_id, Some(42));
+        assert_eq!(parsed.skill_runtime.charging_skill_name.as_deref(), Some("入梦"));
+        assert_eq!(parsed.skill_runtime.skills.len(), 1);
+        assert_eq!(parsed.skill_runtime.skills[0].state, Some(SKILL_STATE_IN_CD));
+        assert_eq!(parsed.skill_runtime.skills[0].cd_round, Some(8));
+        let bare = TruthRow::from_json(&serde_json::json!({"name": "迪莫"}));
+        assert!(!bare.skill_runtime.observed);
     }
 
     /// 帧带 `turn` 时只前进不后退（与 1a 会话语义一致）。
