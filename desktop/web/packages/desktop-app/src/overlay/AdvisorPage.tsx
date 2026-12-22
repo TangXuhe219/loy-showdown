@@ -7,6 +7,7 @@ import {
   adviceRateText,
   adviceSampleLabel,
 } from '../lib/assistantAdviceBlocks';
+import type { TeamPlanLineView } from '@web/wasm/battleCore';
 import './advisorPage.css';
 
 /**
@@ -40,6 +41,8 @@ export interface AdvisorPageProps {
   onModeChange: (mode: 'command' | 'analysis') => void;
   /** 分析档附带的原始文案（局面总结 + 理由 + 标注）。 */
   analysis: { summary: string; reason: string; annotations: string[] };
+  /** RM-LINEUP-007 B：我方剧本计划线（主窗 Rust 计算后随 DTO 下发；缺省不渲染）。 */
+  planLine?: TeamPlanLineView | null;
 }
 
 export function AdvisorPage(props: AdvisorPageProps): React.ReactElement {
@@ -129,6 +132,9 @@ export function AdvisorPage(props: AdvisorPageProps): React.ReactElement {
         </div>
       )}
 
+      {/* RM-LINEUP-007 B：我方剧本计划线（参考线，不替你出招；默认展开） */}
+      <PlanLineBlock plan={props.planLine ?? null} />
+
       {/* ADR-423 D2：模式级停发 ⇒ 双列整体不渲染 */}
       {!model.blocked && (
         <>
@@ -188,6 +194,82 @@ export function AdvisorPage(props: AdvisorPageProps): React.ReactElement {
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+/**
+ * RM-LINEUP-007 B：我方剧本计划线（参考线 · 不替你出招）。
+ *
+ * 信息量约束：默认展开只展示「步骤条 + 当前步一行」；偏离时用同一行替换为偏离文案
+ * （不叠加「下一步/说明」等多行）。无剧本/无步骤整块隐藏；解析失败给一行轻提示。
+ */
+function PlanLineBlock({ plan }: { plan: TeamPlanLineView | null }): React.ReactElement | null {
+  const [collapsed, setCollapsed] = useState(false);
+  if (!plan) return null;
+  if (plan.status !== 'ok') {
+    return (
+      <div
+        className="ad-plan ad-plan-invalid"
+        data-testid="advisor_plan_line"
+        data-state={plan.status}
+      >
+        <span className="ad-plan-title">剧本计划</span>
+        <span className="ad-plan-detail dim">未能载入（格式不符），不影响建议</span>
+      </div>
+    );
+  }
+  if (plan.total <= 0 || plan.steps.length === 0) return null;
+  const deviation = plan.completed ? null : plan.deviation;
+  const stateClass = deviation ? ' deviated' : '';
+  return (
+    <div
+      className={`ad-plan${collapsed ? ' collapsed' : ''}${stateClass}`}
+      data-testid="advisor_plan_line"
+      data-state={deviation ? 'deviated' : plan.completed ? 'completed' : 'ok'}
+    >
+      <div className="ad-plan-head">
+        <span className="ad-plan-title">剧本计划</span>
+        <span className="ad-plan-badge" title="参考线 · 不替你出招">
+          参考线 · 不替你出招
+        </span>
+        <span className="ad-plan-progress">
+          {plan.completed ? `已完成 ${plan.total}/${plan.total}` : `${plan.current_index ?? 1}/${plan.total}`}
+        </span>
+        <button
+          type="button"
+          className="ad-plan-toggle"
+          onClick={() => setCollapsed((v) => !v)}
+          aria-expanded={!collapsed}
+          data-testid="advisor_plan_toggle"
+        >
+          {collapsed ? '展开 ▾' : '收起 ▴'}
+        </button>
+      </div>
+      {!collapsed && (
+        <>
+          <div className="ad-plan-steps">
+            {plan.steps.map((step, i) => (
+              <React.Fragment key={step.index}>
+                {i > 0 && <span className="ad-plan-arrow">→</span>}
+                <span className={`ad-plan-step ${step.state}`} title={step.label}>
+                  <span className="ad-plan-dot" />
+                  {step.label}
+                </span>
+              </React.Fragment>
+            ))}
+          </div>
+          {deviation ? (
+            <div className="ad-plan-detail warn" data-testid="advisor_plan_deviation">
+              偏离：计划「{deviation.expected}」，实际「{deviation.actual}」
+            </div>
+          ) : plan.current_detail ? (
+            <div className="ad-plan-detail" data-testid="advisor_plan_detail">
+              当前：{plan.current_detail}
+            </div>
+          ) : null}
+        </>
+      )}
     </div>
   );
 }

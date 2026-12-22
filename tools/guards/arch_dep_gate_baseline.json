@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-12-16",
+  "updated": "2026-12-22",
   "note": "由 tools/guards/arch_dep_gate.py --update-baseline 生成；导出面只增不减（RM-ARCH-001）。有意新增导出后刷新；删除/改名导出需架构裁定。",
   "ffi": [
     "fn:acceptance_score_json",
@@ -476,6 +476,7 @@
     "fn:suggest_counter_pick_v2",
     "fn:suggest_lead",
     "fn:suggest_team_edit",
+    "fn:team_plan_line_json",
     "fn:threat_cross_view",
     "fn:trait_incoming_preview",
     "fn:trait_power_preview",
