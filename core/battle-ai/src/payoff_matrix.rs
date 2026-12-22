@@ -21,7 +21,7 @@
 //
 // 纯逻辑，可脱离平台单测（L2-004）。
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 use battle_core::engine::battle_engine::BattleEngine;
 use battle_core::models::battle_action::BattleAction;
@@ -368,6 +368,8 @@ pub struct NashMixAgent {
     bounded_exploit: Option<crate::offset_policy::BoundedExploitConfig>,
     /// 最近一次 bounded 决策诊断（λ/置信度/样本/exploitability）。
     last_bounded_exploit: Cell<crate::offset_policy::BoundedExploitTrace>,
+    /// RM-AI-020 Batch 1 定因：bounded 决策累计统计（λ 是否真打开/门控拦截分布）。
+    bounded_stats: RefCell<crate::offset_policy::BoundedExploitStats>,
 }
 
 /// 公开状态 bucket（仅公开信息：对手在场物种/形态、双方能量/HP 分箱、回合分箱）。
@@ -471,6 +473,7 @@ impl NashMixAgent {
             observed_state_identity: Vec::new(),
             bounded_exploit: None,
             last_bounded_exploit: Cell::new(crate::offset_policy::BoundedExploitTrace::default()),
+            bounded_stats: RefCell::new(crate::offset_policy::BoundedExploitStats::default()),
         }
     }
 
@@ -537,6 +540,11 @@ impl NashMixAgent {
     /// 最近一次 bounded 决策诊断（未启用/未决策时 Default）。
     pub fn last_bounded_exploit(&self) -> crate::offset_policy::BoundedExploitTrace {
         self.last_bounded_exploit.get()
+    }
+
+    /// bounded 累计诊断（λ 是否真打开/门控拦截分布）。
+    pub fn bounded_exploit_stats(&self) -> crate::offset_policy::BoundedExploitStats {
+        *self.bounded_stats.borrow()
     }
 
     /// bounded 读源计数：优先当前公开状态 bucket（样本足），否则全局动作身份计数；
@@ -659,6 +667,10 @@ impl NashMixAgent {
             .build(state, side_idx, opp_side, &self.machine, &[], &mut rng)?;
         // RM-AI-020 Batch 1：置信度门控有界剥削（后验倾向 + Nash 安全底 + exploitability 预算）。
         if let Some(cfg) = self.bounded_exploit {
+            {
+                let mut stats = self.bounded_stats.borrow_mut();
+                stats.calls = stats.calls.saturating_add(1);
+            }
             let counts =
                 self.bounded_column_counts(state, side_idx, opp_side, &matrix.opp_actions, cfg);
             let prior = crate::offset_policy::uniform_dist(matrix.opp_actions.len());
@@ -668,6 +680,7 @@ impl NashMixAgent {
                 &prior,
                 &cfg,
             ) {
+                self.bounded_stats.borrow_mut().record(&cfg, &sol);
                 self.last_bounded_exploit
                     .set(crate::offset_policy::BoundedExploitTrace {
                         lambda: sol.lambda,
@@ -687,6 +700,9 @@ impl NashMixAgent {
                     }
                 }
                 return matrix.my_actions.last().cloned();
+            } else {
+                let mut stats = self.bounded_stats.borrow_mut();
+                stats.solution_none = stats.solution_none.saturating_add(1);
             }
         }
         // 对手原型层（规划_对手原型层 §2）：安全底 + 有界偏移（λ = budget×confidence×trigger）。
@@ -1042,6 +1058,11 @@ mod tests {
         assert_eq!(tr.confidence, 0.0);
         assert_eq!(tr.lambda, 0.0, "无观测走门控关闭（λ=0）");
         assert!(tr.exploitability <= 1.0 + 1e-9);
+        let st = a.bounded_exploit_stats();
+        assert_eq!(st.calls, 1);
+        assert_eq!(st.decisions, 1);
+        assert_eq!(st.lambda_positive, 0);
+        assert_eq!(st.gate_min_samples, 1);
     }
 
     #[test]
