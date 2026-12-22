@@ -8419,6 +8419,8 @@ export function handleOverlayUserAction(payload: string): void {
               action.popularBuilds && typeof action.popularBuilds === 'object'
                 ? (action.popularBuilds as Record<string, unknown>)
                 : undefined,
+            myGamescript:
+              typeof action.myGamescript === 'string' ? action.myGamescript : undefined,
           };
           const doc = buildAdvisorExplainDoc(corpus);
           reply(doc != null, doc ?? undefined);

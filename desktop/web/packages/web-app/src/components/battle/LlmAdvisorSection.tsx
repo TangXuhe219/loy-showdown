@@ -33,6 +33,7 @@ export default function LlmAdvisorSection({
   enemyForms,
   revealedSkills,
   enemyConfigSource = 'seed_default',
+  myGamescript,
 }: {
   /** D 块语料：引擎战报 log 尾部（ADR-073 D8）。 */
   historyLines: string[];
@@ -42,6 +43,8 @@ export default function LlmAdvisorSection({
   revealedSkills?: string[];
   /** 敌方配置来源口径（ADR-082：记录模式 = 'protocol' 用户确认真值）。 */
   enemyConfigSource?: 'seed_default' | 'protocol';
+  /** RM-LINEUP-007 B：我方队卡剧本原始 JSON（`team_gamescript/v1`；缺省不渲染计划块）。 */
+  myGamescript?: string;
 }) {
   const { t } = useTranslation();
   const [phase, setPhase] = useState<'idle' | 'streaming' | 'done' | 'error'>('idle');
@@ -168,6 +171,7 @@ export default function LlmAdvisorSection({
         mode: deep ? 'deep' : 'explain',
         popularBuilds,
         includeEnginePrior: deep && prior,
+        myGamescript,
       },
     );
     if (!result) {

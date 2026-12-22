@@ -57,8 +57,10 @@ interface Harness {
   profile: { hasProfile: boolean; loading: boolean; error: boolean; profileId: string | null; name: string };
   cardVisible: boolean;
   displayOpen: boolean;
-  buildDocCalls: Array<{ mode?: string; includeEnginePrior?: boolean }>;
+  buildDocCalls: Array<{ mode?: string; includeEnginePrior?: boolean; myGamescript?: string }>;
   buildDoc: () => { system: string; user: string; approxTokens: number; gPromptVersion: string } | null;
+  /** RM-LINEUP-007 B：getCorpus 透传的我方队卡剧本快照（缺省 null）。 */
+  myGamescript: string | null;
 }
 
 function makeHarness(overrides: Partial<Harness> = {}): Harness {
@@ -80,6 +82,7 @@ function makeHarness(overrides: Partial<Harness> = {}): Harness {
     displayOpen: true,
     buildDocCalls: [] as Harness['buildDocCalls'],
     buildDoc: () => ({ system: 'sys', user: 'ctx', approxTokens: 10, gPromptVersion: 'v1' }),
+    myGamescript: null as string | null,
     ...overrides,
   } as unknown as Harness;
   const core = new AdvisorLlmPipelineCore({
@@ -91,7 +94,12 @@ function makeHarness(overrides: Partial<Harness> = {}): Harness {
     ensureProfiles: (force) => {
       h.ensureProfilesCalls.push(force ? 1 : 0);
     },
-    getCorpus: () => ({ historyLines: [], revealedSkills: [], enemyNames: ['敌方'] }),
+    getCorpus: () => ({
+      historyLines: [],
+      revealedSkills: [],
+      enemyNames: ['敌方'],
+      myGamescript: h.myGamescript,
+    }),
     fetchPopularBuilds: async () => undefined,
     buildDoc: (corpus) => {
       h.buildDocCalls.push(corpus as Harness['buildDocCalls'][number]);
@@ -206,6 +214,15 @@ test('opened → sufficient 只触发一次；同决策点重复 sufficient 不�
   assert.equal(dto.decisionFingerprint, 'fp1');
   assert.equal(dto.profileName, '模型A');
   assert.equal(dto.hasProfile, true);
+});
+
+test('RM-LINEUP-007 B：我方剧本快照透传到 buildDoc', async () => {
+  const snapshot = '{"schema":"team_gamescript/v1","steps":[]}';
+  const h = makeHarness({ myGamescript: snapshot });
+  h.core.observe(obs({ sufficiency: 'sufficient' }));
+  await pump();
+  assert.equal(h.asks.length, 1);
+  assert.equal(h.buildDocCalls[0].myGamescript, snapshot);
 });
 
 test('superseded：中止在飞请求 + 留痕；过期回包丢弃且不产生第二行审计', async () => {

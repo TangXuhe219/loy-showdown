@@ -62,6 +62,8 @@ pub mod deep_advisor;
 pub mod decision_revision;
 pub mod game_theory_layer;
 pub mod llm_context;
+/// RM-LINEUP-007 B：我方队卡剧本（`team_gamescript/v1`）→ LLM 计划块解析/渲染。
+pub mod team_plan;
 pub mod materials;
 pub mod mixed_strategy_sampler;
 pub mod nash_solver;

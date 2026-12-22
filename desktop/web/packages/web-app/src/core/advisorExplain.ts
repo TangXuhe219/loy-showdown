@@ -69,6 +69,8 @@ export interface AdvisorExplainCorpus {
   popularBuilds?: Record<string, unknown>;
   /** S4：深度档先验注入开关（D2 默认 false = 不注入）。 */
   includeEnginePrior?: boolean;
+  /** RM-LINEUP-007 B：我方队卡剧本原始 JSON（`team_gamescript/v1`；缺省不渲染计划块）。 */
+  myGamescript?: string | null;
 }
 
 /** 讲解上下文文档（G 指令 + A~F 战局上下文，wasm 侧组装产物——可跨窗经事件回路传递）。 */
@@ -127,6 +129,7 @@ export function buildAdvisorExplainDoc(corpus: AdvisorExplainCorpus): AdvisorExp
     history_lines: corpus.historyLines ?? [],
     revealed_skills: corpus.revealedSkills ?? [],
     popular_builds: corpus.popularBuilds,
+    my_gamescript: corpus.myGamescript ?? undefined,
   });
   if (!doc) return null;
 

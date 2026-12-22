@@ -46,6 +46,8 @@ pub struct AdvisorContextRequestInput {
     pub history_lines: Vec<String>,
     /// D 块行数上限（F-99 文档瘦身：24→12 行，约 4~6 回合；更早历史边际价值递减）。
     pub max_history: usize,
+    /// RM-LINEUP-007 B：我方队卡剧本原文（`team_gamescript/v1` 原始 JSON；缺省不渲染）。
+    pub my_gamescript: Option<String>,
 }
 
 impl Default for AdvisorContextRequestInput {
@@ -61,6 +63,7 @@ impl Default for AdvisorContextRequestInput {
             popular_builds: None,
             history_lines: Vec::new(),
             max_history: 12,
+            my_gamescript: None,
         }
     }
 }
@@ -226,6 +229,12 @@ fn build_session_request_inner(
         }))
     });
 
+    // P 块：我方队卡剧本（用户手写先验；只读我方技能 id → 名称，不碰隐藏真值）。
+    let my_plan = inp
+        .my_gamescript
+        .as_deref()
+        .and_then(|raw| crate::team_plan::parse_team_plan(raw, Some(state)));
+
     // E 块档位分流（D2）：讲解档 = 建议全量；深度档 = 事实层必供 + 先验仅显式注入。
     let (mode, engine_eval, fact_layer, prior_layer) = if inp.mode == "deep" {
         let mut legal = crate::deep_advisor::legal_actions(state, 0);
@@ -305,6 +314,7 @@ fn build_session_request_inner(
         fact_layer,
         prior_layer,
         opponent_prior,
+        plan: my_plan,
         // ADR-487 Batch C：信念快照由宿主（wasm/FFI）在组装后附加；此处缺省不渲染。
         belief_snapshot: None,
         trait_materials: BTreeMap::new(),

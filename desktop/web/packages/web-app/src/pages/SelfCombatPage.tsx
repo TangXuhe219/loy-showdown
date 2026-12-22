@@ -1908,6 +1908,7 @@ export default function SelfCombatPage() {
               enemyForms={speedSideRef.current?.enemyForms ?? []}
               revealedSkills={[...new Set([...revealedByPet.values()].flat())]}
               enemyConfigSource="protocol"
+              myGamescript={team0?.gameScript ? JSON.stringify(team0.gameScript) : undefined}
             />
           }
         />

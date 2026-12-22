@@ -31,6 +31,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::perception::belief::snapshot::{BeliefSnapshot, OpponentSlotBelief, StatRangeOut};
+use crate::team_plan::TeamPlanBlock;
 
 /// 文档 schema 版本（输出契约变更时递增）。
 pub const CONTEXT_SCHEMA_VERSION: u32 = 1;
@@ -257,6 +258,9 @@ pub struct LlmContextRequest {
     /// 对手先验（F 块；无记录 = None → 渲染「无先验」）。
     #[serde(default)]
     pub opponent_prior: Option<Value>,
+    /// RM-LINEUP-007 B：我方队卡剧本计划块（`team_gamescript/v1` 解析；缺省不渲染）。
+    #[serde(default)]
+    pub plan: Option<TeamPlanBlock>,
     /// ADR-487 Batch C：可选信念快照（`belief_snapshot/v1`；additive，旧调用方缺省不渲染）。
     #[serde(default)]
     pub belief_snapshot: Option<BeliefSnapshot>,
@@ -317,6 +321,9 @@ pub struct Blocks {
     pub prior_layer: Option<Value>,
     /// F 对手先验。
     pub opponent_prior: Option<Value>,
+    /// RM-LINEUP-007 B：我方剧本计划块（缺省 None 时不出现在序列化输出中）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plan: Option<TeamPlanBlock>,
     /// ADR-487 Batch C 信念快照（缺省 None 时不出现在序列化输出中，旧消费方兼容）。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub belief: Option<BeliefSnapshot>,
@@ -370,6 +377,9 @@ pub fn build_context(req: &LlmContextRequest) -> LlmContextDocument {
     let section_d = (!req.history.is_empty()).then(|| render_history_section(req));
     let section_e = req.engine_eval.as_ref().map(render_engine_eval_section);
     let section_f = req.opponent_prior.as_ref().map(render_prior_section);
+    let section_plan = req.plan.as_ref().map(|plan| Section {
+        text: crate::team_plan::render_plan_section(plan),
+    });
     let section_belief = req.belief_snapshot.as_ref().map(render_belief_section);
     let task = task_instruction(req.chain, req.mode);
 
@@ -380,6 +390,10 @@ pub fn build_context(req: &LlmContextRequest) -> LlmContextDocument {
         ("A_rule".to_string(), chars_a),
         ("B_pokedex".to_string(), chars_b),
     ]);
+    if let Some(s) = &section_plan {
+        user_parts.push(s.text.clone());
+        block_chars.insert("P_plan".to_string(), s.text.chars().count());
+    }
     if let Some(s) = &section_c {
         user_parts.push(s.text.clone());
         block_chars.insert("C_dynamic".to_string(), s.text.chars().count());
@@ -445,6 +459,7 @@ pub fn build_context(req: &LlmContextRequest) -> LlmContextDocument {
             fact_layer: req.fact_layer.clone(),
             prior_layer: req.prior_layer.clone(),
             opponent_prior: req.opponent_prior.clone(),
+            plan: req.plan.clone(),
             belief: req.belief_snapshot.clone(),
         },
         system_prompt,
@@ -1120,6 +1135,7 @@ mod tests {
             fact_layer: None,
             prior_layer: None,
             opponent_prior: None,
+            plan: None,
             belief_snapshot: None,
             trait_materials: BTreeMap::new(),
             skill_materials: BTreeMap::new(),
@@ -1778,5 +1794,20 @@ mod tests {
 
         let unknown = render_prior_section(&serde_json::json!({"rows": []}));
         assert!(!unknown.text.contains("历史对局统计"), "{}", unknown.text);
+    }
+
+    #[test]
+    fn plan_block_is_rendered_and_marked_as_user_prior() {
+        let mut req = request(Chain::InBattle, Some(dynamic()));
+        req.plan = crate::team_plan::parse_team_plan(
+            r#"{"schema":"team_gamescript/v1","steps":[{"goal":"setup","description":"先开天气","actions":[{"type":"skill","ref":7000010}]}]}"#,
+            None,
+        );
+        let doc = build_context(&req);
+        assert!(doc.user_prompt.contains("【我方剧本计划（用户手写队卡）】"));
+        assert!(doc.user_prompt.contains("技能「聚能」"), "{}", doc.user_prompt);
+        assert!(doc.user_prompt.contains("仅作用户意图先验"));
+        assert!(doc.stats.block_chars.contains_key("P_plan"));
+        assert!(doc.blocks.plan.is_some());
     }
 }
