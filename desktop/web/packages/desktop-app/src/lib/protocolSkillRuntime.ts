@@ -50,3 +50,20 @@ export function buildSkillRuntimePayload(
     skills,
   };
 }
+
+/**
+ * 按视角侧装配真值行 `skillRuntime`：**仅己方（`my`）**。
+ *
+ * 协议事实（ADR-349 §4 + 2026-12-23 实机复验）：敌方回合观测（131a）的 `dynamicSkills`
+ * 只下发已揭示子集、`state` 恒 0（或空）且常态缺 `state.f35`，不是技能回合态真值；
+ * 敌方冷却/蓄力继续由引擎规则从公开施放推演（缺口登记数据债台账）。把敌方动态栏
+ * 装成 `observed=true` 会误标 `cooldown_missing` 或把敌方蓄力清空 ⇒ 敌方一律未观测。
+ */
+export function buildSkillRuntimePayloadForSide(
+  side: 'my' | 'enemy',
+  creature: ProtocolSkillRuntimeCreature,
+  nameOf: (skillId: number) => string | null | undefined,
+): Record<string, unknown> | undefined {
+  if (side !== 'my') return undefined;
+  return buildSkillRuntimePayload(creature, nameOf);
+}

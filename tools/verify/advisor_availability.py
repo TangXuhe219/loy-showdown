@@ -5,15 +5,16 @@
 从 `assistant.log` 的 `[advice-audit]` / `[llm-audit]` 行离线计算可用性口径：
   - 决策点建议可用率（可用 / 关闭点总数）与 `ready` 率；
   - stale/mismatch 率与 gate（mismatch / best_action_illegal）计数；
-  - 决策点延迟 p50/p95（开点 → 首个 ready 建议的 `sinceOpenMs`；旧日志全 0 时显式标注）；
+  - 决策点延迟 p50/p95（开点 → 首个 ready 建议的 `sinceOpenMs`；旧日志全 0 行剔除并显式标注）；
   - 停发原因分布（按决策点去重计数；`state=unavailable` 的 reason）；
-  - LLM 撤回次数（`[llm-summary] withdraw=`，旧日志无该字段时为 null 不编 0）；
-  - local 档网络请求计数（`[llm-summary] local_net=`，应恒为 0）。
+  - LLM 撤回次数（`[llm-summary] withdraw=`；仅汇总带该字段的行，全旧日志无字段时为 null 不编 0）；
+  - local 档网络请求计数（`[llm-summary] local_net=`，应恒为 0；同 withdraw 口径）。
 另附 LLM 决策结局 / 原因 / total_ms p50/p95 供对照。
 
+支持 `--since "YYYY-MM-DD HH:MM:SS"` / `--until "..."` 只取日志时间窗（闭区间；用于单局报告）。
 只读、纯标准库；解析缺失的字段一律 null / unknown（L1-019 不猜）。
 用法：
-  python -I tools/verify/advisor_availability.py --log <assistant.log> [--out report.json] [--md report.md]
+  python -I tools/verify/advisor_availability.py --log <assistant.log> [--since ...] [--until ...] [--out report.json] [--md report.md]
   python -I tools/verify/advisor_availability.py --selftest
 """
 
@@ -169,6 +170,7 @@ def parse_log_lines(lines: list[str]) -> dict:
     stop_reason_points: collections.Counter[str] = collections.Counter()
     availability_events: collections.Counter[str] = collections.Counter()
     latency_values: list[float] = []
+    latency_zero_ignored = 0
     points_without_samples = 0
 
     for pt in points:
@@ -202,15 +204,19 @@ def parse_log_lines(lines: list[str]) -> dict:
         if has_ready:
             first_ready = next((s for s in samples if s["ready"]), None)
             if first_ready and first_ready["since_open_ms"] is not None:
-                latency_values.append(float(first_ready["since_open_ms"]))
+                if first_ready["since_open_ms"] > 0:
+                    latency_values.append(float(first_ready["since_open_ms"]))
+                else:
+                    # 旧日志混钟（performance.now 混 Date.now ⇒ 恒负钳 0）：不能混进分位数。
+                    latency_zero_ignored += 1
 
     latency_warning = None
     latency_p50 = _percentile(latency_values, 0.50)
     latency_p95 = _percentile(latency_values, 0.95)
-    if latency_values and max(latency_values) == 0:
+    if not latency_values and latency_zero_ignored > 0:
         latency_warning = "all_sinceOpenMs_zero_legacy_clock（旧日志混钟；新日志应 >0）"
-        latency_p50 = None
-        latency_p95 = None
+    elif latency_zero_ignored > 0:
+        latency_warning = f"ignored_zero_sinceOpenMs={latency_zero_ignored}（旧日志混钟行已剔除）"
 
     # ── LLM 口径 ──────────────────────────────────────────────────────────
     llm_total_ms = [
@@ -225,19 +231,21 @@ def parse_log_lines(lines: list[str]) -> dict:
         if d.get("reason") not in (None, "-", "")
     )
     llm_mode = collections.Counter(d.get("mode", "unknown") for d in llm_decisions)
-    summary_withdraw: int | None = 0 if llm_summaries else None
-    summary_local_net: int | None = 0 if llm_summaries else None
+    # 混合日志：旧 summary 行没有 withdraw/local_net 键，不得把新行的数值抹成 null；
+    # 只汇总带整数字段的行，并给出带字段行数供核对（全无字段 ⇒ null 不编 0）。
+    withdraw_sum: int | None = None
+    local_net_sum: int | None = None
+    with_withdraw = 0
+    with_local_net = 0
     for s in llm_summaries:
         w = _as_int(s.get("withdraw"))
-        if w is None:
-            summary_withdraw = None
-        elif summary_withdraw is not None:
-            summary_withdraw += w
+        if w is not None:
+            with_withdraw += 1
+            withdraw_sum = (withdraw_sum or 0) + w
         n = _as_int(s.get("local_net"))
-        if n is None:
-            summary_local_net = None
-        elif summary_local_net is not None:
-            summary_local_net += n
+        if n is not None:
+            with_local_net += 1
+            local_net_sum = (local_net_sum or 0) + n
 
     advice = {
         "decision_points": total,
@@ -256,6 +264,7 @@ def parse_log_lines(lines: list[str]) -> dict:
         "latency_p50_ms": latency_p50,
         "latency_p95_ms": latency_p95,
         "latency_samples": len(latency_values),
+        "latency_zero_ignored": latency_zero_ignored,
         "latency_warning": latency_warning,
         "unmatched_result_lines": unmatched_results,
         "ignored_after_close_results": ignored_after_close_results,
@@ -269,8 +278,10 @@ def parse_log_lines(lines: list[str]) -> dict:
         "total_ms_p95": _percentile(llm_total_ms, 0.95),
         "total_ms_samples": len(llm_total_ms),
         "summary_lines": len(llm_summaries),
-        "withdraw_count": summary_withdraw,
-        "local_net_requests": summary_local_net,
+        "summary_lines_with_withdraw": with_withdraw,
+        "summary_lines_with_local_net": with_local_net,
+        "withdraw_count": withdraw_sum,
+        "local_net_requests": local_net_sum,
         "state_not_ok_decisions": sum(
             1 for d in llm_decisions if _norm_reason(d.get("reason")) == "state_not_ok"
         ),
@@ -285,10 +296,14 @@ def parse_log_lines(lines: list[str]) -> dict:
 def _toml_safe_md(report: dict, source: str) -> str:
     a = report["advice"]
     l = report["llm"]
+    win = report.get("window") or {}
     lines = [
         "# 军师可用性观测报告",
         "",
         f"- 日志：`{source}`",
+        *((
+            [f"- 时间窗：`{win.get('since') or '开头'} .. {win.get('until') or '结尾'}`"]
+        ) if win.get("since") or win.get("until") else []),
         f"- 生成时间：{report.get('generated_at', '-')}",
         "",
         "## 引擎建议（advice-audit）",
@@ -319,14 +334,34 @@ def _toml_safe_md(report: dict, source: str) -> str:
     return "\n".join(lines) + "\n"
 
 
-def build_report(log_path: Path | None) -> dict:
+def _norm_bound(v: str | None) -> str:
+    return (v or "").strip().replace("T", " ")
+
+
+def build_report(log_path: Path | None, since: str = "", until: str = "") -> dict:
     src = str(log_path) if log_path else "<selftest>"
+    since = _norm_bound(since)
+    until = _norm_bound(until)
     if log_path is None:
         report = parse_log_lines([])
     else:
+        def keep(line: str) -> bool:
+            if not since and not until:
+                return True
+            m = TS_RE.match(line)
+            if not m:
+                return False
+            ts = f"{m.group(1)} {m.group(2)}"
+            if since and ts < since:
+                return False
+            if until and ts > until:
+                return False
+            return True
+
         with log_path.open("r", encoding="utf-8", errors="replace") as fh:
-            report = parse_log_lines(fh)
+            report = parse_log_lines([ln for ln in fh if keep(ln)])
     report["source_log"] = src
+    report["window"] = {"since": since or None, "until": until or None}
     report["generated_at"] = dt.datetime.now().isoformat(timespec="seconds")
     return report
 
@@ -375,6 +410,28 @@ def selftest() -> int:
     ):
         ok = False
         print("[selftest] FAIL legacy latency warning")
+    # 混合日志（旧+新）：旧 0 延迟行剔除、新行仍出 p50；旧 summary 缺字段不得抹掉新行汇总。
+    mixed = parse_log_lines(
+        [
+            "[2026-01-01][00:00:00][X] [advice-audit] kind=decision event=opened turn=1 fp=old avail=ok from=- source=mirror seq=1",
+            "[2026-01-01][00:00:01][X] [advice-audit] state=ok reason=- stale=ok gate=ok seq=1 sinceOpenMs=0 ready=1",
+            "[2026-12-23][10:00:00][X] [advice-audit] kind=decision event=opened turn=2 fp=new avail=ok from=- source=mirror seq=2",
+            "[2026-12-23][10:00:01][X] [advice-audit] state=ok reason=- stale=ok gate=ok seq=2 sinceOpenMs=1500 ready=1",
+            "[2026-01-01][00:00:02][X] [llm-audit] [llm-summary] points=1 ran=0 superseded=1 skipped=0 failed=0 pending=- med_life_ms=10 med_total_ms=10",
+            "[2026-12-23][10:00:02][X] [llm-audit] [llm-summary] points=2 ran=1 superseded=1 skipped=0 failed=0 pending=- med_life_ms=50 med_total_ms=60 p95_life_ms=80 p95_total_ms=90 withdraw=3 local_net=0",
+        ]
+    )
+    ma = mixed["advice"]
+    ml = mixed["llm"]
+    if (
+        ma["latency_p50_ms"] != 1500
+        or ma["latency_zero_ignored"] != 1
+        or ml["withdraw_count"] != 3
+        or ml["local_net_requests"] != 0
+        or ml["summary_lines_with_withdraw"] != 1
+    ):
+        ok = False
+        print(f"[selftest] FAIL mixed legacy/new: {ma} {ml}")
     print(f"[selftest] {'PASS' if ok else 'FAIL'}")
     return 0 if ok else 1
 
@@ -382,6 +439,8 @@ def selftest() -> int:
 def main() -> int:
     ap = argparse.ArgumentParser(description="军师可用性观测报告（离线 assistant.log）")
     ap.add_argument("--log", default=str(DEFAULT_LOG), help="assistant.log 路径")
+    ap.add_argument("--since", default="", help="起始时间（含）：YYYY-MM-DD HH:MM:SS")
+    ap.add_argument("--until", default="", help="结束时间（含）：YYYY-MM-DD HH:MM:SS")
     ap.add_argument("--out", default="", help="JSON 报告输出路径（可选）")
     ap.add_argument("--md", default="", help="Markdown 报告输出路径（可选）")
     ap.add_argument("--selftest", action="store_true", help="解析器自测")
@@ -396,7 +455,7 @@ def main() -> int:
     if not log_path.is_file():
         print(f"[advisor-availability] 日志不存在：{log_path}", file=sys.stderr)
         return 2
-    report = build_report(log_path)
+    report = build_report(log_path, since=args.since, until=args.until)
     if args.out:
         out = Path(args.out)
         out.parent.mkdir(parents=True, exist_ok=True)

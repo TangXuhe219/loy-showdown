@@ -302,3 +302,17 @@ test('adviceRateText：simulations 缺失时回落 rootVisits', () => {
     '—（样本不足 44 次）',
   );
 });
+
+test('mapSessionAdviceJson：state_incomplete 的 missingFields 透出机读字段', () => {
+  const out = mapSessionAdviceJson(
+    JSON.stringify({
+      reason: 'state_incomplete',
+      missingFields: ['skill_cooldowns', 'charging_skill'],
+      situation_summary: '状态不完整',
+      my_recommendation: {},
+    }),
+  );
+  assert.equal(out.unavailableReason, 'state_incomplete');
+  assert.deepEqual(out.unavailableMissingFields, ['skill_cooldowns', 'charging_skill']);
+  assert.deepEqual(emptyAdvice().unavailableMissingFields, []);
+});

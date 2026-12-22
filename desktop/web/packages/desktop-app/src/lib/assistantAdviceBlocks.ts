@@ -103,6 +103,8 @@ export interface OverlayAdvice {
     /** ★ ADR-423 D2：能力矩阵判定该模式/该场景不支持军师（如本地模拟无回合流）。 */
     | 'capability_unsupported'
     | null;
+  /** ADR-459 P2-1：`state_incomplete` 的机读缺失字段（`missingFields`；其它原因/旧载荷为空）。 */
+  unavailableMissingFields: string[];
   /**
    * ADR-298 D4-1：本建议对应的**决策点坐标**（= `my_recommendation.turn` /
    * `state_fingerprint`）。装配端必须与 `battleLegalActionsEnvelope` 比对；
@@ -171,6 +173,7 @@ export function emptyAdvice(degraded = false): OverlayAdvice {
     longTermWinRate: null,
     state: 'unavailable',
     unavailableReason: null,
+    unavailableMissingFields: [],
     decisionTurn: null,
     decisionFingerprint: null,
     decisionIdentityFingerprint: null,
@@ -218,6 +221,9 @@ export function mapSessionAdviceJson(raw: string | null | undefined): OverlayAdv
         : j.reason === 'state_incomplete'
           ? 'state_incomplete'
           : null;
+  out.unavailableMissingFields = Array.isArray(j.missingFields)
+    ? j.missingFields.filter((x): x is string => typeof x === 'string' && x.length > 0)
+    : [];
   const my = (j.my_recommendation ?? {}) as Record<string, unknown>;
   // ADR-298 D4-1：决策点坐标随建议透出（装配端与合法集信封比对）。
   out.decisionTurn = typeof my.turn === 'number' ? my.turn : null;

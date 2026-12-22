@@ -3,7 +3,10 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildSkillRuntimePayload } from '../src/lib/protocolSkillRuntime.ts';
+import {
+  buildSkillRuntimePayload,
+  buildSkillRuntimePayloadForSide,
+} from '../src/lib/protocolSkillRuntime.ts';
 
 const names: Record<number, string> = {
   7021130: '吓退',
@@ -58,4 +61,19 @@ test('skillRuntime：缺 chargingSkillId 时不伪造 0；动态栏空/缺失 = 
   assert.equal('chargingSkillId' in missingCharging, false);
   assert.equal(buildSkillRuntimePayload({ chargingSkillId: 0, dynamicSkills: [] }, nameOf), undefined);
   assert.equal(buildSkillRuntimePayload({ chargingSkillId: 0 }, nameOf), undefined);
+});
+
+test('skillRuntime：仅己方装配；敌方动态栏（已揭示子集/state 0）不得当回合态真值', () => {
+  const enemyCreature = {
+    chargingSkillId: 0,
+    dynamicSkills: [
+      { skillId: 7021130, state: 0, cdRound: 0 },
+      { skillId: 7150310, state: 2, cdRound: 20 },
+    ],
+  };
+  assert.equal(buildSkillRuntimePayloadForSide('enemy', enemyCreature, nameOf), undefined);
+  const mine = buildSkillRuntimePayloadForSide('my', enemyCreature, nameOf);
+  assert.ok(mine);
+  assert.equal(mine.observed, true);
+  assert.equal((mine.skills as unknown[]).length, 2);
 });
