@@ -408,6 +408,20 @@ pub fn parse_nature_modifier(name: Option<&str>) -> NatureModifier {
     }
 }
 
+/// ADR-514 D2：seed 注入用的严格性格解析——格式不符/无法解析返回 None，
+/// 供调用方拒绝注入（区别于 parse_nature_modifier 的中性兜底；L1-019 禁静默兜底）。
+/// 格式："中文名 属性+ 属性-"（三段，如 "胆小 速度+ 物攻-"）。
+/// 首段性格名不做名单校验（引擎侧无 30 性格名单单一真相源；消费面预设数据性格名经上游广场/本地快照自带），三段结构与后两段 StatType 解析仍严格。
+pub fn try_parse_nature_modifier_strict(name: &str) -> Option<NatureModifier> {
+    let parts: Vec<&str> = name.split(' ').collect();
+    if parts.len() != 3 {
+        return None;
+    }
+    let increased = parse_stat_type_from_nature_part(parts[1])?;
+    let decreased = parse_stat_type_from_nature_part(parts[2])?;
+    Some(NatureModifier::new(Some(increased), Some(decreased)))
+}
+
 /// 解析性格名中的属性片段（如 "速度+"、"物攻-"）为 StatType。
 fn parse_stat_type_from_nature_part(part: &str) -> Option<StatType> {
     if part.is_empty() {
@@ -1036,6 +1050,18 @@ mod tests {
         let neutral = parse_nature_modifier(None);
         assert_eq!(neutral.increased_stat, None);
         assert_eq!(neutral.decreased_stat, None);
+    }
+
+    #[test]
+    fn test_try_parse_nature_modifier_strict() {
+        let parsed = try_parse_nature_modifier_strict("胆小 速度+ 物攻-").unwrap();
+        assert_eq!(parsed.increased_stat, Some(StatType::Speed));
+        assert_eq!(parsed.decreased_stat, Some(StatType::Attack));
+        assert!(try_parse_nature_modifier_strict("认真").is_none());
+        assert!(try_parse_nature_modifier_strict("认真 中性 中性").is_none());
+        assert!(try_parse_nature_modifier_strict("胆小 速度+").is_none());
+        // 4 段（多余尾巴）也须拒绝——段数必须恰为 3（名实相符）。
+        assert!(try_parse_nature_modifier_strict("胆小 速度+ 物攻- 多余").is_none());
     }
 
     #[test]

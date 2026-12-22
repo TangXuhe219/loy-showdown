@@ -1274,6 +1274,18 @@ internal open class UniffiVTableCallbackInterfaceCaptureActivityListener(
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -1472,6 +1484,8 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_loy_showdown_ffi_fn_func_activate_evolution_power(`sideIdx`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
+    fun uniffi_loy_showdown_ffi_fn_func_advisor_belief_config_json(uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun uniffi_loy_showdown_ffi_fn_func_advisor_cell_net_clear(uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
     fun uniffi_loy_showdown_ffi_fn_func_advisor_cell_net_load(`path`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1510,6 +1524,8 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_loy_showdown_ffi_fn_func_battle_replace_runtime_skill(`sideIdx`: Byte,`petIdx`: Int,`slotIdx`: Int,`skillJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_loy_showdown_ffi_fn_func_battle_seed_enemy_belief(`side`: Byte,`petSlot`: Int,`nature`: RustBuffer.ByValue,`ivHp`: Int,`ivAttack`: Int,`ivMagicAttack`: Int,`ivDefense`: Int,`ivMagicDefense`: Int,`ivSpeed`: Int,`source`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun uniffi_loy_showdown_ffi_fn_func_battle_set_carried_skills(`sideIdx`: Byte,`petIdx`: Int,`skillsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_loy_showdown_ffi_fn_func_battle_set_enemy_variants(`petIdx`: Int,`variantsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1526,6 +1542,8 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_loy_showdown_ffi_fn_func_battle_upsert_side_pet(`sideIdx`: Byte,`petIdx`: Int,`petJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_loy_showdown_ffi_fn_func_belief_world_domain_generation(uniffi_out_err: UniffiRustCallStatus, 
+    ): Int
     fun uniffi_loy_showdown_ffi_fn_func_bench_entry_preview(`sideIdx`: Int,`petIdx`: Int,`assumeEvolution`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_loy_showdown_ffi_fn_func_build_replay_facts_json(`battleId`: RustBuffer.ByValue,`platform`: RustBuffer.ByValue,`capturedAt`: RustBuffer.ByValue,`roundsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1610,6 +1628,10 @@ internal interface UniffiLib : Library {
     ): Unit
     fun uniffi_loy_showdown_ffi_fn_func_init_templates(`indexJson`: RustBuffer.ByValue,`binData`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
+    fun uniffi_loy_showdown_ffi_fn_func_install_belief_world_domain(`json`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_loy_showdown_ffi_fn_func_install_belief_world_domain_from_db(`version`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun uniffi_loy_showdown_ffi_fn_func_install_prior_bundle(`json`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_loy_showdown_ffi_fn_func_is_choice_skill(`skillName`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1826,6 +1848,8 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_loy_showdown_ffi_fn_func_session_desync_observe(`protocolRound`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_loy_showdown_ffi_fn_func_set_advisor_belief_config(`json`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun uniffi_loy_showdown_ffi_fn_func_set_app_meta(`key`: RustBuffer.ByValue,`value`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
     fun uniffi_loy_showdown_ffi_fn_func_set_recognition_whitelist(`myJson`: RustBuffer.ByValue,`enemyJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1980,6 +2004,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_loy_showdown_ffi_checksum_func_activate_evolution_power(
     ): Short
+    fun uniffi_loy_showdown_ffi_checksum_func_advisor_belief_config_json(
+    ): Short
     fun uniffi_loy_showdown_ffi_checksum_func_advisor_cell_net_clear(
     ): Short
     fun uniffi_loy_showdown_ffi_checksum_func_advisor_cell_net_load(
@@ -2018,6 +2044,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_loy_showdown_ffi_checksum_func_battle_replace_runtime_skill(
     ): Short
+    fun uniffi_loy_showdown_ffi_checksum_func_battle_seed_enemy_belief(
+    ): Short
     fun uniffi_loy_showdown_ffi_checksum_func_battle_set_carried_skills(
     ): Short
     fun uniffi_loy_showdown_ffi_checksum_func_battle_set_enemy_variants(
@@ -2033,6 +2061,8 @@ internal interface UniffiLib : Library {
     fun uniffi_loy_showdown_ffi_checksum_func_battle_switch_options_json(
     ): Short
     fun uniffi_loy_showdown_ffi_checksum_func_battle_upsert_side_pet(
+    ): Short
+    fun uniffi_loy_showdown_ffi_checksum_func_belief_world_domain_generation(
     ): Short
     fun uniffi_loy_showdown_ffi_checksum_func_bench_entry_preview(
     ): Short
@@ -2117,6 +2147,10 @@ internal interface UniffiLib : Library {
     fun uniffi_loy_showdown_ffi_checksum_func_init_team_db(
     ): Short
     fun uniffi_loy_showdown_ffi_checksum_func_init_templates(
+    ): Short
+    fun uniffi_loy_showdown_ffi_checksum_func_install_belief_world_domain(
+    ): Short
+    fun uniffi_loy_showdown_ffi_checksum_func_install_belief_world_domain_from_db(
     ): Short
     fun uniffi_loy_showdown_ffi_checksum_func_install_prior_bundle(
     ): Short
@@ -2333,6 +2367,8 @@ internal interface UniffiLib : Library {
     fun uniffi_loy_showdown_ffi_checksum_func_session_desync_json(
     ): Short
     fun uniffi_loy_showdown_ffi_checksum_func_session_desync_observe(
+    ): Short
+    fun uniffi_loy_showdown_ffi_checksum_func_set_advisor_belief_config(
     ): Short
     fun uniffi_loy_showdown_ffi_checksum_func_set_app_meta(
     ): Short
@@ -2557,6 +2593,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_loy_showdown_ffi_checksum_func_activate_evolution_power() != 17477.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_loy_showdown_ffi_checksum_func_advisor_belief_config_json() != 37665.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_loy_showdown_ffi_checksum_func_advisor_cell_net_clear() != 31003.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2566,7 +2605,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_loy_showdown_ffi_checksum_func_advisor_cell_net_loaded() != 62498.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_loy_showdown_ffi_checksum_func_advisor_context() != 36124.toShort()) {
+    if (lib.uniffi_loy_showdown_ffi_checksum_func_advisor_context() != 49762.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_loy_showdown_ffi_checksum_func_advisor_leaf_net_clear() != 12751.toShort()) {
@@ -2614,6 +2653,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_loy_showdown_ffi_checksum_func_battle_replace_runtime_skill() != 3636.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_loy_showdown_ffi_checksum_func_battle_seed_enemy_belief() != 3069.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_loy_showdown_ffi_checksum_func_battle_set_carried_skills() != 31527.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2636,6 +2678,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_loy_showdown_ffi_checksum_func_battle_upsert_side_pet() != 25688.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_loy_showdown_ffi_checksum_func_belief_world_domain_generation() != 7579.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_loy_showdown_ffi_checksum_func_bench_entry_preview() != 11452.toShort()) {
@@ -2752,16 +2797,22 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_loy_showdown_ffi_checksum_func_init_digit_templates() != 29326.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_loy_showdown_ffi_checksum_func_init_extra_masked_templates() != 55978.toShort()) {
+    if (lib.uniffi_loy_showdown_ffi_checksum_func_init_extra_masked_templates() != 57910.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_loy_showdown_ffi_checksum_func_init_masked_templates() != 47697.toShort()) {
+    if (lib.uniffi_loy_showdown_ffi_checksum_func_init_masked_templates() != 62630.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_loy_showdown_ffi_checksum_func_init_team_db() != 59772.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_loy_showdown_ffi_checksum_func_init_templates() != 17532.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_loy_showdown_ffi_checksum_func_install_belief_world_domain() != 52243.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_loy_showdown_ffi_checksum_func_install_belief_world_domain_from_db() != 33289.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_loy_showdown_ffi_checksum_func_install_prior_bundle() != 39472.toShort()) {
@@ -3088,6 +3139,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_loy_showdown_ffi_checksum_func_session_desync_observe() != 9061.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_loy_showdown_ffi_checksum_func_set_advisor_belief_config() != 5190.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_loy_showdown_ffi_checksum_func_set_app_meta() != 10185.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -3361,7 +3415,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_loy_showdown_ffi_checksum_method_ffiflowcollector_protocol_skill_pools_json() != 31493.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_loy_showdown_ffi_checksum_method_ffiflowcollector_protocol_wild_units_json() != 8654.toShort()) {
+    if (lib.uniffi_loy_showdown_ffi_checksum_method_ffiflowcollector_protocol_wild_units_json() != 62614.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_loy_showdown_ffi_checksum_method_ffiflowcollector_set_local_ipv6() != 18715.toShort()) {
@@ -9348,8 +9402,10 @@ data class WhitelistEnvelope (
      */
     var `note`: kotlin.String, 
     /**
-     * 对手昵称（`0x3bc f1.f2.f3`，V59 金标准；`0x1316` 帧不带 ⇒ 沿用上次 0x3bc 的值）。
-     * 空串 = 未获得（不猜，L1-019）。
+     * 对手昵称（`0x3bc f1.f2.f3`，V59 金标准）。
+     *
+     * `0x1316` 的 `f6.6.1.2` 同样可得（ADR-476 落 `BattlePlayers`）；本字段保留
+     * 0x3bc 口径与「换名单不丢」语义。空串 = 未获得（不猜，L1-019）。
      */
     var `opponentNickname`: kotlin.String, 
     /**
@@ -9396,6 +9452,69 @@ public object FfiConverterTypeWhitelistEnvelope: FfiConverterRustBuffer<Whitelis
             FfiConverterString.write(value.`opponentNickname`, buf)
             FfiConverterOptionalULong.write(value.`opponentRoleId`, buf)
     }
+}
+
+
+
+
+
+/**
+ * 敌方信念预设 seed 注入错误（UniFFI 0.28 不支持 `String` 直抛，须用可抛枚举；
+ * 与 `FfiLineupError` / `FfiFlowError` 同惯例）。
+ */
+sealed class FfiBeliefSeedException: kotlin.Exception() {
+    
+    /**
+     * 性格无法解析 / 个体越界 / source 空白 / 无活动会话（消息透传调用方）。
+     */
+    class Message(
+        
+        val v1: kotlin.String
+        ) : FfiBeliefSeedException() {
+        override val message
+            get() = "v1=${ v1 }"
+    }
+    
+
+    companion object ErrorHandler : UniffiRustCallStatusErrorHandler<FfiBeliefSeedException> {
+        override fun lift(error_buf: RustBuffer.ByValue): FfiBeliefSeedException = FfiConverterTypeFfiBeliefSeedError.lift(error_buf)
+    }
+
+    
+}
+
+public object FfiConverterTypeFfiBeliefSeedError : FfiConverterRustBuffer<FfiBeliefSeedException> {
+    override fun read(buf: ByteBuffer): FfiBeliefSeedException {
+        
+
+        return when(buf.getInt()) {
+            1 -> FfiBeliefSeedException.Message(
+                FfiConverterString.read(buf),
+                )
+            else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: FfiBeliefSeedException): ULong {
+        return when(value) {
+            is FfiBeliefSeedException.Message -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterString.allocationSize(value.v1)
+            )
+        }
+    }
+
+    override fun write(value: FfiBeliefSeedException, buf: ByteBuffer) {
+        when(value) {
+            is FfiBeliefSeedException.Message -> {
+                buf.putInt(1)
+                FfiConverterString.write(value.v1, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+
 }
 
 
@@ -11054,6 +11173,18 @@ public object FfiConverterSequenceOptionalTypeFfiLineupPet: FfiConverterRustBuff
     
 
         /**
+         * 当前军师信念配置 JSON（`{generation, config}`；诊断/日志用）。
+         */ fun `advisorBeliefConfigJson`(): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_loy_showdown_ffi_fn_func_advisor_belief_config_json(
+        _status)
+}
+    )
+    }
+    
+
+        /**
          * 卸载军师格子网。
          */ fun `advisorCellNetClear`(): kotlin.Boolean {
             return FfiConverterBoolean.lift(
@@ -11099,7 +11230,9 @@ public object FfiConverterSequenceOptionalTypeFfiLineupPet: FfiConverterRustBuff
          * include_engine_prior / engine_advice / opponent_prior / revealed_skills /
          * revealed_traits / popular_builds / history_lines / max_history；缺省走 serde default）。
          * - 返回：`LlmContextDocument` JSON（`system_prompt` / `user_prompt` / `stats` /
-         * `g_prompt_version` 等，前端直送 BYOK 链）；无活动会话 / 入参解析失败 → null。
+         * `g_prompt_version` 等，前端直送 BYOK 链）；无活动会话 / 入参解析失败 /
+         * 我方技能面未校准（ADR-263 硬闸，与 wasm 同源）→ null。
+         * （wasm 未校准返回带原因 `Err`；FFI 沿用本导出既有 `Option` 契约返回 `None`。）
          *
          * ⚠️ 深度档双侧伤害预览在函数内**先于会话锁**取得（preview 自持锁，不可重入）。
          */ fun `advisorContext`(`inputJson`: kotlin.String): kotlin.String? {
@@ -11388,6 +11521,25 @@ public object FfiConverterSequenceOptionalTypeFfiLineupPet: FfiConverterRustBuff
     
 
         /**
+         * ADR-514 D2：注入敌方培养预设（单解 seed；与 wasm `battle_seed_enemy_belief`
+         * 同名同义，严格校验不静默兜底）。
+         *
+         * [nature]：三段式性格名（如 "胆小 速度+ 物攻-"）；六个 iv 各 0..=60；
+         * [source]：预设来源留痕（非空白）。成功返回
+         * `{"status":"seeded","seed_source":...,"solutions":1}`。
+         * 任一校验失败 / 无会话 → Err（消息与 wasm 侧逐字一致）。
+         */
+    @Throws(FfiBeliefSeedException::class) fun `battleSeedEnemyBelief`(`side`: kotlin.UByte, `petSlot`: kotlin.UInt, `nature`: kotlin.String, `ivHp`: kotlin.Int, `ivAttack`: kotlin.Int, `ivMagicAttack`: kotlin.Int, `ivDefense`: kotlin.Int, `ivMagicDefense`: kotlin.Int, `ivSpeed`: kotlin.Int, `source`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(FfiBeliefSeedException) { _status ->
+    UniffiLib.INSTANCE.uniffi_loy_showdown_ffi_fn_func_battle_seed_enemy_belief(
+        FfiConverterUByte.lower(`side`),FfiConverterUInt.lower(`petSlot`),FfiConverterString.lower(`nature`),FfiConverterInt.lower(`ivHp`),FfiConverterInt.lower(`ivAttack`),FfiConverterInt.lower(`ivMagicAttack`),FfiConverterInt.lower(`ivDefense`),FfiConverterInt.lower(`ivMagicDefense`),FfiConverterInt.lower(`ivSpeed`),FfiConverterString.lower(`source`),_status)
+}
+    )
+    }
+    
+
+        /**
          * [skills_json]：`SnapSkill` 数组 JSON（1..=7 条）。空数组 / 超 7 条 / 解析失败 /
          * 无活动会话 → null。
          */ fun `battleSetCarriedSkills`(`sideIdx`: kotlin.UByte, `petIdx`: kotlin.UInt, `skillsJson`: kotlin.String): kotlin.String? {
@@ -11524,6 +11676,18 @@ public object FfiConverterSequenceOptionalTypeFfiLineupPet: FfiConverterRustBuff
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_loy_showdown_ffi_fn_func_battle_upsert_side_pet(
         FfiConverterUByte.lower(`sideIdx`),FfiConverterUInt.lower(`petIdx`),FfiConverterString.lower(`petJson`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * 当前信念世界合法域安装序号（0 = 从未安装；作业按 `domain_missing` 显式回退单世界）。
+         */ fun `beliefWorldDomainGeneration`(): kotlin.UInt {
+            return FfiConverterUInt.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_loy_showdown_ffi_fn_func_belief_world_domain_generation(
+        _status)
 }
     )
     }
@@ -12243,6 +12407,37 @@ public object FfiConverterSequenceOptionalTypeFfiLineupPet: FfiConverterRustBuff
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_loy_showdown_ffi_fn_func_init_templates(
         FfiConverterString.lower(`indexJson`),FfiConverterByteArray.lower(`binData`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * ADR-487：安装/热替换信念世界合法域（`belief_domain/v1` JSON），返回安装序号。
+         *
+         * 失败语义同 [`install_prior_bundle`]：解析/校验/构建失败返回 None 且旧域保持不变。
+         * 合法域只含宿主数据；引擎规则推导值（初始能量 / 上限 / 生命%）由 Rust 单点计算。
+         */ fun `installBeliefWorldDomain`(`json`: kotlin.String): kotlin.UInt? {
+            return FfiConverterOptionalUInt.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_loy_showdown_ffi_fn_func_install_belief_world_domain(
+        FfiConverterString.lower(`json`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * ADR-487：从已初始化的种子库（`init_database` 打开）构建并安装信念世界合法域。
+         *
+         * 单点映射：`pet_forms` → 形态域（种族值/属性/特性/学习面）；`skills` → 完整技能规格
+         * （含 is_common/巧变范围/自带冷却）；初始能量/上限/生命% 由域构建期 `TraitRegistry`
+         * 求得（L1-018）。DB 未初始化 / 查询失败 / 域构建失败 ⇒ None（旧域保持不变）。
+         */ fun `installBeliefWorldDomainFromDb`(`version`: kotlin.String): kotlin.UInt? {
+            return FfiConverterOptionalUInt.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_loy_showdown_ffi_fn_func_install_belief_world_domain_from_db(
+        FfiConverterString.lower(`version`),_status)
 }
     )
     }
@@ -13884,6 +14079,20 @@ public object FfiConverterSequenceOptionalTypeFfiLineupPet: FfiConverterRustBuff
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_loy_showdown_ffi_fn_func_session_desync_observe(
         FfiConverterUInt.lower(`protocolRound`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * 设置军师信念多世界配置（`advisor_belief_config/v1` JSON；缺省 `enabled=false`）。
+         *
+         * 返回配置序号；解析/校验失败返回 None 且旧配置保持不变。
+         */ fun `setAdvisorBeliefConfig`(`json`: kotlin.String): kotlin.UInt? {
+            return FfiConverterOptionalUInt.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_loy_showdown_ffi_fn_func_set_advisor_belief_config(
+        FfiConverterString.lower(`json`),_status)
 }
     )
     }

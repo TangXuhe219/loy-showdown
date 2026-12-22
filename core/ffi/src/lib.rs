@@ -1761,6 +1761,10 @@ mod battle_session {
         pub shadow_applied: u32,
         pub shadow_contradictions: u32,
         pub shadow_last_range: Option<(i32, i32)>,
+        /// ADR-514 D2：预设 seed 来源标记（None=纯观测；Some=预设注入，留痕审计）。
+        pub seed_source: Option<String>,
+        /// ADR-514 D3：seed 与观测矛盾计数（≥2 弃置；弃置后保留作终局留痕，不参与逻辑）。
+        pub seed_contradictions: u32,
     }
 
     impl SessionState {
@@ -4698,6 +4702,25 @@ return Ok(());
                         }
                     }
                     belief.last_reason = format!("contradiction（{fail_detail}；保留旧信念）");
+                    // ADR-514 D3：预设与观测矛盾计数；连续 ≥2 次弃 seed——清解集与标记，
+                    // 下条观测从 None 路径重新生成（与 wasm 同名同义）。
+                    if belief.seed_source.is_some() {
+                        belief.seed_contradictions += 1;
+                        if belief.seed_contradictions >= 2 {
+                            let evicted_source = belief.seed_source.take().unwrap_or_default();
+                            belief.solutions = None;
+                            belief.last_reason = format!(
+                                "belief seed evicted（source={evicted_source}，矛盾 {} 次；弃置预设，待观测重建）",
+                                belief.seed_contradictions
+                            );
+                            let reason = belief.last_reason.clone();
+                            return observe_result_json(
+                                "contradiction",
+                                &reason,
+                                Some((belief, extremes_now(belief))),
+                            );
+                        }
+                    }
                     let reason = belief.last_reason.clone();
                     observe_result_json("contradiction", &reason, Some((belief, extremes_now(belief))))
                 }
@@ -4728,7 +4751,18 @@ return Ok(());
             return "{}".to_string();
         };
         let belief = sess.enemy_beliefs.get(&(side, pet_slot));
-        let (solutions, applied, contradictions, rejected, last_reason, evidence, nc_counts, shadow) = match belief {
+        let (
+            solutions,
+            applied,
+            contradictions,
+            rejected,
+            last_reason,
+            evidence,
+            nc_counts,
+            shadow,
+            seed_source,
+            seed_contradictions,
+        ) = match belief {
             Some(b) => (
                 b.solutions.as_ref(),
                 b.applied,
@@ -4738,8 +4772,10 @@ return Ok(());
                 Some(&b.multiplier_evidence),
                 Some(&b.not_comparable_by_reason),
                 Some((b.shadow_applied, b.shadow_contradictions, b.shadow_last_range)),
+                b.seed_source.clone(),
+                b.seed_contradictions,
             ),
-            None => (None, 0, 0, 0, String::new(), None, None, None),
+            None => (None, 0, 0, 0, String::new(), None, None, None, None, 0),
         };
         let extremes = solutions.and_then(|s| belief_extremes_json(&pet.spec.base_stats, s));
         // ADR-112 批：加点配置摘要（性格候选 + 逐维个体区间）随 summary 透出。
@@ -4756,6 +4792,9 @@ return Ok(());
             "last_reason": last_reason,
             "extremes": extremes,
             "configs": configs,
+            // ADR-514 D2/D3：预设 seed 来源留痕 + 与观测矛盾计数（加法字段）。
+            "seed_source": seed_source,
+            "seed_contradictions": seed_contradictions,
             // ADR-445 D5：与 wasm 同形（不可比分原因计数 + 等级门影子）。
             "not_comparable": nc_counts.cloned().unwrap_or_default(),
             "shadow": shadow
@@ -4838,6 +4877,85 @@ return Ok(());
     fn reset_enemy_beliefs_in(sess: &mut SessionState) -> bool {
         sess.enemy_beliefs.clear();
         true
+    }
+
+    /// ADR-514 D2：注入敌方培养预设（单解 seed；与 wasm 同名同义镜像）。
+    /// 同槽重复注入 = 更新预设（覆盖解集并清零 seed_contradictions）；矛盾 ≥2 次弃置。
+    /// 越界即拒：`side ∈ 0..=1`（0=我方 1=敌方）、`pet_slot` 须在该侧队伍内
+    /// （判据与 `enemy_belief_summary_in` 的 `sides[side].pets.get(slot)` 同界）。
+    pub fn battle_seed_enemy_belief(
+        side: usize,
+        pet_slot: usize,
+        nature: String,
+        iv_hp: i32,
+        iv_attack: i32,
+        iv_magic_attack: i32,
+        iv_defense: i32,
+        iv_magic_defense: i32,
+        iv_speed: i32,
+        source: String,
+    ) -> Result<String, String> {
+        let parsed_nature = damage_core::try_parse_nature_modifier_strict(&nature)
+            .ok_or_else(|| format!("nature 无法解析: {nature}"))?;
+        for (field, value) in [
+            ("iv_hp", iv_hp),
+            ("iv_attack", iv_attack),
+            ("iv_magic_attack", iv_magic_attack),
+            ("iv_defense", iv_defense),
+            ("iv_magic_defense", iv_magic_defense),
+            ("iv_speed", iv_speed),
+        ] {
+            if !(0..=60).contains(&value) {
+                return Err(format!("{field} 越界: {value}（合法范围 0..=60）"));
+            }
+        }
+        if source.trim().is_empty() {
+            return Err("source 不能为空".to_string());
+        }
+        // 越界校验①：side 仅 0=我方 / 1=敌方。写入路径不静默钳制（区别于
+        // enemy_belief_summary_in 的 `side.min(1)` 读取口径），越界直接拒绝。
+        if side > 1 {
+            return Err(format!("side 越界: {side}（合法 0..=1）"));
+        }
+        let mut guard = session_lock();
+        let Some(sess) = guard.as_mut() else {
+            return Err("no session".to_string());
+        };
+        // 越界校验②：pet_slot 判据与 `enemy_belief_summary_in` 同界——该侧队伍
+        // `pets` 内须存在（summary 对越界槽返回 `{}`，seed 写入路径改为显式拒绝，
+        // 不给不存在的槽建信念）。
+        let pet_count = sess.state.sides.get(side).map(|s| s.pets.len()).unwrap_or(0);
+        if pet_slot >= pet_count {
+            return Err(if pet_count == 0 {
+                format!("pet_slot 越界: {pet_slot}（该侧无精灵，无合法槽位）")
+            } else {
+                format!(
+                    "pet_slot 越界: {pet_slot}（该侧队伍 {pet_count} 只，合法 0..={max}）",
+                    max = pet_count - 1
+                )
+            });
+        }
+        let response_source = source.clone();
+        let belief = sess.enemy_beliefs.entry((side, pet_slot)).or_default();
+        belief.solutions = Some(vec![damage_core::stat_reverse::NatureSolution {
+            nature: parsed_nature,
+            per_stat_ivs: [
+                vec![iv_hp],
+                vec![iv_attack],
+                vec![iv_magic_attack],
+                vec![iv_defense],
+                vec![iv_magic_defense],
+                vec![iv_speed],
+            ],
+        }]);
+        belief.seed_source = Some(source);
+        belief.seed_contradictions = 0;
+        Ok(serde_json::json!({
+            "status": "seeded",
+            "seed_source": response_source,
+            "solutions": 1,
+        })
+        .to_string())
     }
 
     /// 屏显单次伤害 → 完整伤害换算（值①，含连击数）。
@@ -5580,6 +5698,58 @@ fn enemy_belief_summary(side_idx: u8, pet_slot: u32) -> String {
 #[uniffi::export]
 fn reset_enemy_beliefs() -> bool {
     battle_session::reset_enemy_beliefs()
+}
+
+/// 敌方信念预设 seed 注入错误（UniFFI 0.28 不支持 `String` 直抛，须用可抛枚举；
+/// 与 `FfiLineupError` / `FfiFlowError` 同惯例）。
+#[derive(Debug, uniffi::Error)]
+pub enum FfiBeliefSeedError {
+    /// 性格无法解析 / 个体越界 / source 空白 / 无活动会话（消息透传调用方）。
+    Message(String),
+}
+
+impl std::fmt::Display for FfiBeliefSeedError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            FfiBeliefSeedError::Message(m) => write!(f, "{m}"),
+        }
+    }
+}
+
+/// ADR-514 D2：注入敌方培养预设（单解 seed；与 wasm `battle_seed_enemy_belief`
+/// 同名同义，严格校验不静默兜底）。
+///
+/// [nature]：三段式性格名（如 "胆小 速度+ 物攻-"）；六个 iv 各 0..=60；
+/// [source]：预设来源留痕（非空白）；[side] ∈ 0..=1（0=我方 1=敌方）；
+/// [pet_slot] 须在该侧队伍内（与 `enemy_belief_summary` 同界）。成功返回
+/// `{"status":"seeded","seed_source":...,"solutions":1}`。
+/// 任一校验失败 / 无会话 → Err（消息与 wasm 侧逐字一致）。
+#[uniffi::export]
+fn battle_seed_enemy_belief(
+    side: u8,
+    pet_slot: u32,
+    nature: String,
+    iv_hp: i32,
+    iv_attack: i32,
+    iv_magic_attack: i32,
+    iv_defense: i32,
+    iv_magic_defense: i32,
+    iv_speed: i32,
+    source: String,
+) -> Result<String, FfiBeliefSeedError> {
+    battle_session::battle_seed_enemy_belief(
+        usize::from(side),
+        pet_slot as usize,
+        nature,
+        iv_hp,
+        iv_attack,
+        iv_magic_attack,
+        iv_defense,
+        iv_magic_defense,
+        iv_speed,
+        source,
+    )
+    .map_err(FfiBeliefSeedError::Message)
 }
 
 /// 写入敌方精灵配置变体（伤害范围数据源）。
