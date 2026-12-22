@@ -39,7 +39,8 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 use crate::perception::intent::{
-    action_bucket, ActionBucket, ObservedAction, SkillBucketTable, BUCKET_COUNT,
+    action_bucket, ActionBucket, LibraryEntry, MinedLibrary, ObservedAction, SkillBucketTable,
+    StepActionRef, BUCKET_COUNT,
 };
 use crate::rng::SimpleRng;
 use crate::rule_based_agent::RuleBasedAgent;
@@ -193,6 +194,241 @@ pub fn load_authored_skeleton(path: &std::path::Path, skeleton_id: &str) -> Resu
     found.ok_or_else(|| {
         format!("authored 骨架 `{skeleton_id}` 不在库中（现有: {ids:?}）")
     })
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// mined 库适配（`gamescript_library.json` → [AuthoredSkeletonEntry]）
+//
+// 入口 = [skeleton_from_mined_entry]：把 mined 库条目（148 条指纹级画像）的某个
+// variant 无损投影为 GamescriptAgent 可执行骨架（保留 skill/item/switch_in 动作、
+// member 身份、指纹、support/截断等缺口以 warnings 显式登记，L1-019）。
+// 命名契约：`mined_e<entry_index>_v<variant_index>`（稳定、可复现、不与 authored 冲突）。
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// mined 骨架 id 前缀（`mined_e<index>_v<variant>`）。
+pub const MINED_SKELETON_PREFIX: &str = "mined_e";
+
+/// mined 条目/变体 → 稳定骨架 id。
+pub fn mined_skeleton_id(entry_index: usize, variant_index: usize) -> String {
+    format!("{MINED_SKELETON_PREFIX}{entry_index}_v{variant_index}")
+}
+
+/// 解析 mined 骨架 id；非该格式返回 None（调用方回落 authored 查找）。
+pub fn parse_mined_skeleton_id(id: &str) -> Option<(usize, usize)> {
+    let rest = id.strip_prefix(MINED_SKELETON_PREFIX)?;
+    let (entry, variant) = rest.split_once("_v")?;
+    if entry.is_empty() || variant.is_empty() {
+        return None;
+    }
+    if !entry.bytes().all(|b| b.is_ascii_digit()) || !variant.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    Some((entry.parse().ok()?, variant.parse().ok()?))
+}
+
+/// mined 库骨架适配结果（骨架 + 显式降级/缺口警告）。
+pub struct MinedSkeletonConversion {
+    pub skeleton: AuthoredSkeletonEntry,
+    pub warnings: Vec<String>,
+}
+
+fn mined_member_to_authored(
+    member: &crate::perception::intent::StepMember,
+    step_idx: usize,
+    warnings: &mut Vec<String>,
+) -> Option<AuthoredMember> {
+    match (
+        i64::try_from(member.family_id),
+        i64::try_from(member.form_id),
+    ) {
+        (Ok(family_id), Ok(form_id)) => Some(AuthoredMember { family_id, form_id }),
+        _ => {
+            warnings.push(format!("mined_member_out_of_range:{step_idx}"));
+            None
+        }
+    }
+}
+
+/// mined 条目（`LibraryEntry`）的单个 variant → `AuthoredSkeletonEntry`（纯函数）。
+///
+/// 逐动作显式投影，不猜：
+/// - `skill` 需 `ref` 为数字 id；`item` 需 `ref` 为道具名；`switch_in` 无 ref（若带
+///   member ref 且步 member 缺省则回填 member，否则忽略并留 warning）；
+/// - 其它/缺失/不匹配 ref → 该动作跳过并记 `mined_action_*` warning；步本身保留；
+/// - variant 的 `goal_seq` 步数 > `steps.len()`（库截前 8 步）→ `mined_steps_truncated`；
+/// - entry 的 `sample_insufficient` / `unresolved_conf` / 低 support → 显式 warning。
+pub fn skeleton_from_mined_entry(
+    entry: &LibraryEntry,
+    entry_index: usize,
+    variant_index: usize,
+) -> Result<MinedSkeletonConversion, String> {
+    let variant = entry
+        .variants
+        .get(variant_index)
+        .ok_or_else(|| {
+            format!(
+                "mined 条目 {entry_index} 无 variant {variant_index}（共 {}）",
+                entry.variants.len()
+            )
+        })?;
+    let mut warnings = Vec::new();
+    if entry.sample_insufficient {
+        warnings.push("mined_sample_insufficient".to_string());
+    }
+    let unresolved_present = match &entry.unresolved_conf {
+        serde_json::Value::Null => false,
+        serde_json::Value::Object(m) => !m.is_empty(),
+        serde_json::Value::Array(a) => !a.is_empty(),
+        serde_json::Value::String(s) => !s.trim().is_empty(),
+        _ => true,
+    };
+    if unresolved_present {
+        warnings.push("mined_unresolved_conf_present".to_string());
+    }
+    if entry.support < 2 {
+        warnings.push(format!("mined_support_low:{}", entry.support));
+    }
+    if variant.support > 0 && variant.support < entry.support {
+        warnings.push(format!(
+            "mined_variant_support:{}/{}",
+            variant.support, entry.support
+        ));
+    }
+    let goal_seq_steps = variant
+        .goal_seq
+        .split("->")
+        .filter(|s| !s.trim().is_empty())
+        .count();
+    if goal_seq_steps > variant.steps.len() {
+        warnings.push(format!(
+            "mined_steps_truncated:{}/{}",
+            goal_seq_steps,
+            variant.steps.len()
+        ));
+    }
+
+    let mut steps = Vec::with_capacity(variant.steps.len());
+    for (step_idx, step) in variant.steps.iter().enumerate() {
+        let goal = step.goal.trim().to_string();
+        if goal.is_empty() {
+            warnings.push(format!("mined_goal_empty:{step_idx}"));
+        }
+        let mut member = step
+            .member
+            .as_ref()
+            .and_then(|m| mined_member_to_authored(m, step_idx, &mut warnings));
+        // switch_in 若带 member ref 且步 member 缺省，回填（仅取首个，显式不猜）。
+        if member.is_none() {
+            for action in &step.actions {
+                if action.kind == "switch_in" {
+                    if let Some(StepActionRef::Member {
+                        family_id,
+                        form_id,
+                    }) = &action.action_ref
+                    {
+                        let m = crate::perception::intent::StepMember {
+                            family_id: *family_id,
+                            form_id: *form_id,
+                        };
+                        member = mined_member_to_authored(&m, step_idx, &mut warnings);
+                        break;
+                    }
+                }
+            }
+        }
+        let mut actions_json = Vec::new();
+        for (action_idx, action) in step.actions.iter().enumerate() {
+            match action.kind.as_str() {
+                "skill" => match &action.action_ref {
+                    Some(StepActionRef::Skill(id)) => {
+                        actions_json.push(serde_json::json!({"type": "skill", "ref": *id}));
+                    }
+                    _ => warnings.push(format!(
+                        "mined_action_ref_mismatch:{step_idx}:{action_idx}:skill"
+                    )),
+                },
+                "item" => match &action.action_ref {
+                    Some(StepActionRef::Item(name)) if !name.trim().is_empty() => {
+                        actions_json
+                            .push(serde_json::json!({"type": "item", "ref": name.trim()}));
+                    }
+                    _ => warnings.push(format!(
+                        "mined_action_ref_mismatch:{step_idx}:{action_idx}:item"
+                    )),
+                },
+                "switch_in" => {
+                    if let Some(ref_id) = &action.action_ref {
+                        if !matches!(ref_id, StepActionRef::Member { .. }) {
+                            warnings.push(format!(
+                                "mined_switch_in_ref_ignored:{step_idx}:{action_idx}"
+                            ));
+                        }
+                    }
+                    actions_json.push(serde_json::json!({"type": "switch_in"}));
+                }
+                other => warnings.push(format!(
+                    "mined_action_kind_unknown:{step_idx}:{action_idx}:{other}"
+                )),
+            }
+        }
+        if !step.actions.is_empty() && actions_json.is_empty() {
+            warnings.push(format!("mined_step_actions_unmapped:{step_idx}"));
+        }
+        // 经 JSON 反序列化到 `AuthoredStep`：避免跨版本结构体新增字段（v1.5 条件/关系）
+        // 在公开/私有基线之间产生编译分叉（serde default 自动补齐旧字段）。
+        let mut step_json = serde_json::json!({
+            "goal": goal,
+            "actions": actions_json,
+        });
+        if let Some(member) = member {
+            step_json["member"] = serde_json::json!({
+                "family_id": member.family_id,
+                "form_id": member.form_id,
+            });
+        }
+        let authored_step: AuthoredStep = serde_json::from_value(step_json)
+            .map_err(|e| format!("mined 步 {step_idx} 转 AuthoredStep 失败: {e}"))?;
+        steps.push(authored_step);
+    }
+
+    Ok(MinedSkeletonConversion {
+        skeleton: AuthoredSkeletonEntry {
+            id: mined_skeleton_id(entry_index, variant_index),
+            name: format!(
+                "mined#{} v{} (support={}, freq={:.1}%)",
+                entry_index, variant_index, entry.support, variant.freq
+            ),
+            provenance: if entry.provenance.trim().is_empty() {
+                "mined".to_string()
+            } else {
+                entry.provenance.clone()
+            },
+            vocab_version: entry.vocab_version.clone(),
+            fingerprint: entry.fingerprint.clone(),
+            steps,
+        },
+        warnings,
+    })
+}
+
+/// 读取 mined 库文件并按稳定 id 取单个 variant 骨架。
+pub fn load_mined_skeleton(
+    path: &std::path::Path,
+    skeleton_id: &str,
+) -> Result<MinedSkeletonConversion, String> {
+    let (entry_index, variant_index) = parse_mined_skeleton_id(skeleton_id)
+        .ok_or_else(|| format!("非法 mined 骨架 id `{skeleton_id}`（应为 mined_e<idx>_v<variant>）"))?;
+    let bytes = std::fs::read(path)
+        .map_err(|e| format!("读取 mined 剧本库失败 {}: {e}", path.display()))?;
+    let library: MinedLibrary = serde_json::from_slice(&bytes)
+        .map_err(|e| format!("mined 剧本库 JSON 解析失败: {e}"))?;
+    let entry = library.entries.get(entry_index).ok_or_else(|| {
+        format!(
+            "mined 条目 {entry_index} 越界（共 {} 条）",
+            library.entries.len()
+        )
+    })?;
+    skeleton_from_mined_entry(entry, entry_index, variant_index)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -2216,5 +2452,102 @@ mod tests {
             .collect();
         assert_eq!(names, vec!["冬至"], "主做法命中后 Or 路由不再执行其它做法");
     }
+
+    #[test]
+    fn mined_skeleton_adapter_parses_ids_and_keeps_warnings_explicit() {
+        assert_eq!(parse_mined_skeleton_id("mined_e137_v0"), Some((137, 0)));
+        assert_eq!(parse_mined_skeleton_id("mined_e0_v2"), Some((0, 2)));
+        assert_eq!(parse_mined_skeleton_id("mined_e137"), None);
+        assert_eq!(parse_mined_skeleton_id("mined_ex_v0"), None);
+        assert_eq!(parse_mined_skeleton_id("authored_snow_v1"), None);
+        assert_eq!(mined_skeleton_id(137, 0), "mined_e137_v0");
+
+        let raw = serde_json::json!({
+            "entries": [{
+                "fingerprint": [1, 2, 3, 4, 5, 6],
+                "provenance": "mined",
+                "sample_insufficient": true,
+                "support": 1,
+                "unresolved_conf": {"x": 1},
+                "vocab_version": "2026-12-12.1",
+                "variants": [{
+                    "goal_seq": "setup_weather->sweep->pivot->stall",
+                    "freq": 100.0,
+                    "support": 1,
+                    "steps": [
+                        {
+                            "goal": "setup_weather",
+                            "member": {"family_id": 144, "form_id": 285},
+                            "actions": [
+                                {"type": "skill", "ref": 7090370},
+                                {"type": "item", "ref": "进化之力"}
+                            ]
+                        },
+                        {
+                            "goal": "sweep",
+                            "actions": [
+                                {"type": "skill", "ref": "bad"},
+                                {"type": "switch_in", "ref": {"family_id": 392, "form_id": 612}},
+                                {"type": "weird", "ref": 1}
+                            ]
+                        }
+                    ]
+                }]
+            }]
+        });
+        let lib: MinedLibrary = serde_json::from_value(raw).expect("mined library fixture");
+        let conv = skeleton_from_mined_entry(&lib.entries[0], 137, 0).expect("convert");
+        assert_eq!(conv.skeleton.id, "mined_e137_v0");
+        assert_eq!(conv.skeleton.provenance, "mined");
+        assert_eq!(conv.skeleton.fingerprint, vec![1, 2, 3, 4, 5, 6]);
+        assert_eq!(conv.skeleton.steps.len(), 2);
+        assert_eq!(conv.skeleton.steps[0].goal, "setup_weather");
+        assert_eq!(
+            conv.skeleton.steps[0].member,
+            Some(AuthoredMember {
+                family_id: 144,
+                form_id: 285
+            })
+        );
+        assert_eq!(conv.skeleton.steps[0].actions.len(), 2);
+        assert!(matches!(
+            conv.skeleton.steps[0].actions[0],
+            AuthoredAction::Skill { skill_ref: 7090370 }
+        ));
+        assert!(matches!(
+            &conv.skeleton.steps[0].actions[1],
+            AuthoredAction::Item { item } if item == "进化之力"
+        ));
+        // 步 member 缺省时由 switch_in 的 member ref 回填；坏 ref/未知类型只跳过+warning。
+        assert_eq!(
+            conv.skeleton.steps[1].member,
+            Some(AuthoredMember {
+                family_id: 392,
+                form_id: 612
+            })
+        );
+        assert_eq!(conv.skeleton.steps[1].actions.len(), 1);
+        assert!(matches!(
+            conv.skeleton.steps[1].actions[0],
+            AuthoredAction::SwitchIn
+        ));
+        for expected in [
+            "mined_sample_insufficient",
+            "mined_unresolved_conf_present",
+            "mined_support_low:1",
+            "mined_steps_truncated:4/2",
+            "mined_action_ref_mismatch:1:0:skill",
+            "mined_action_kind_unknown:1:2:weird",
+        ] {
+            assert!(
+                conv.warnings.iter().any(|w| w == expected),
+                "缺 warning {expected}: {:?}",
+                conv.warnings
+            );
+        }
+        // 越界 variant 显式 Err，不 panic
+        assert!(skeleton_from_mined_entry(&lib.entries[0], 0, 9).is_err());
+    }
+
 }
 

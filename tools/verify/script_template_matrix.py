@@ -4,12 +4,13 @@
 
 只读盘点：
   - authored 骨架（GamescriptAgent 可直接加载）→ 步骤 / goal / 动作 / 指纹；
-  - mined 库（gamescript_library.json，148 条）→ 覆盖 / 支持度 / 缺口（当前非
-    GamescriptAgent 可直接加载，显式标 blocked_mined_not_loadable，不假装可用）；
+  - mined 库（gamescript_library.json，148 条）→ 覆盖 / 支持度 / 缺口（经
+    `mined_e<idx>_v<variant>` 适配器可被 GamescriptAgent 加载；低支持/截断/动作跳过
+    以 warning 显式登记）；
   - pool_v2 阵容模板 → 由 pets.json 解析指纹（有 form_uid 用精确形态；否则唯一
     confId 或 primary form；歧义/找不到则显式 unresolved，不猜）；
   - 「阵容模板 × 剧本机制」固定 seed 回归矩阵清单：dev/holdout seed 固定、每格
-    标注 ready_authored / blocked_mined_not_loadable / missing_plan_asset。
+    标注 ready_authored / ready_mined_adapter / missing_plan_asset。
 
 本工具不跑对局、不改资产、不设阈值；正式实验阈值/判定仍须先预登记（L1-019）。
 
@@ -193,6 +194,11 @@ def build_inventory(
             "variants": len(variants),
             "goals": goals_in_entry,
         }
+    mined_loadable_entries = sum(
+        1
+        for entry in entries
+        if any(isinstance(v, dict) for v in (entry.get("variants") or []))
+    )
 
     # ── 队伍指纹解析 ──────────────────────────────────────────────────────
     forms_by_name: dict[str, list[dict[str, Any]]] = collections.defaultdict(list)
@@ -236,6 +242,7 @@ def build_inventory(
                 "authored_templates": sorted(authored_matches),
                 "mined_entry_index": mined_match["entry_index"] if mined_match else None,
                 "mined_entry_support": mined_match["support"] if mined_match else None,
+                "mined_variants": mined_match["variants"] if mined_match else 0,
                 "mined_goals": sorted(mined_goal_set),
             }
         )
@@ -249,17 +256,23 @@ def build_inventory(
             if covering_authored:
                 status = "ready_authored"
             elif mined_covers:
-                status = "blocked_mined_not_loadable"
+                status = "ready_mined_adapter"
             else:
                 status = "missing_plan_asset"
+            mined_entry_index = mined_match["entry_index"] if mined_covers else None
             cells.append(
                 {
                     "team_id": team_id,
                     "goal": goal_id,
                     "status": status,
                     "authored_templates": covering_authored,
-                    "mined_entry_index": mined_match["entry_index"] if mined_covers else None,
+                    "mined_entry_index": mined_entry_index,
                     "mined_entry_support": mined_match["support"] if mined_covers else None,
+                    "mined_skeleton_id": (
+                        f"mined_e{mined_entry_index}_v0"
+                        if mined_entry_index is not None
+                        else None
+                    ),
                 }
             )
 
@@ -273,7 +286,7 @@ def build_inventory(
         {c["goal"] for c in cells if c["status"] == "ready_authored"}
     )
     goal_covered_mined_only = sorted(
-        {c["goal"] for c in cells if c["status"] == "blocked_mined_not_loadable"}
+        {c["goal"] for c in cells if c["status"] == "ready_mined_adapter"}
     )
     # 全资产（authored + mined）都没有覆盖的机制；与「某队缺资产」区分。
     all_plan_goals = set(authored_goal_counts) | set(mined_goal_counts)
@@ -302,8 +315,8 @@ def build_inventory(
                 "unique_fingerprints": len(lib_by_fp),
                 "goal_counts": dict(sorted(mined_goal_counts.items())),
                 "action_counts": dict(sorted(mined_action_counts.items())),
-                "loadable_by_gamescript_agent": 0,
-                "blocker": "library_entries_not_in_authored_file（需 mined→AuthoredSkeletonEntry 适配批）",
+                "loadable_by_gamescript_agent": mined_loadable_entries,
+                "adapter": "mined_e<entry_index>_v<variant_index>（gamescript_agent::load_mined_skeleton；warning 显式）",
             },
             "teams": teams_report,
         },
@@ -326,7 +339,7 @@ def build_inventory(
             },
             "notes": [
                 "固定 seed 划分只是清单预定义，未跑任何对局；正式实验阈值/判定须先预登记（L1-019）。",
-                "mined 条目当前只能在意图层消费；作为 GamescriptAgent 技能级执行计划需先做适配批。",
+                "mined 条目经 mined→AuthoredSkeletonEntry 适配（mined_e<idx>_v<variant>）可跑 GamescriptAgent；低支持/截断/动作跳过以 warning 显式登记。",
                 "队伍指纹解析：显式 form_uid 优先；否则唯一 confId 或 primary form；歧义显式 unresolved 不猜。",
             ],
         },
@@ -347,7 +360,7 @@ def render_md(report: dict[str, Any]) -> str:
         "| 项 | 值 |",
         "|---|---|",
         f"| authored 骨架 | {inv['authored']['count']}（可直接加载） |",
-        f"| mined 条目 | {inv['mined']['count']} 条 / {inv['mined']['variants_total']} 变体（`loadable_by_gamescript_agent=0`） |",
+        f"| mined 条目 | {inv['mined']['count']} 条 / {inv['mined']['variants_total']} 变体（可适配加载 {inv['mined']['loadable_by_gamescript_agent']} 条） |",
         f"| mined 有动作条目 | {inv['mined']['entries_with_actions']} / 空动作 {inv['mined']['entries_without_actions']} |",
         f"| mined support 分布 | `{json.dumps(inv['mined']['support_dist'], ensure_ascii=False)}` |",
         f"| 队伍模板 | {s['teams_total']}（指纹可解析 {s['teams_fingerprint_resolved']}） |",
@@ -371,7 +384,7 @@ def render_md(report: dict[str, Any]) -> str:
             f"authored={t['authored_templates'] or '无'} · "
             f"mined_entry={t['mined_entry_index'] if t['mined_entry_index'] is not None else '无'}"
             + (
-                f"（support={t['mined_entry_support']}，goals={len(t['mined_goals'])}）"
+                f"（support={t['mined_entry_support']}，variants={t['mined_variants']}，goals={len(t['mined_goals'])}）"
                 if t["mined_entry_index"] is not None
                 else ""
             )
@@ -387,23 +400,24 @@ def render_md(report: dict[str, Any]) -> str:
         "",
         "## 阵容模板 × 剧本机制矩阵",
         "",
-        "| team | goal | status | authored | mined_entry |",
-        "|---|---|---|---|---|",
+        "| team | goal | status | authored | mined_entry | mined_skeleton |",
+        "|---|---|---|---|---|---|",
     ]
     for cell in mat["cells"]:
         lines.append(
             f"| {cell['team_id']} | {cell['goal']} | {cell['status']} | "
             f"{', '.join(cell['authored_templates']) or '-'} | "
-            f"{cell['mined_entry_index'] if cell['mined_entry_index'] is not None else '-'} |"
+            f"{cell['mined_entry_index'] if cell['mined_entry_index'] is not None else '-'} | "
+            f"{cell['mined_skeleton_id'] or '-'} |"
         )
     lines += [
         "",
         "## 缺口 / 下一步",
         "",
         f"- 含 authored 覆盖的机制（任一队 ready）：`{', '.join(s['goals_covered_authored']) or '无'}`",
-        f"- 仅 mined 覆盖的格（需适配后才可跑执行器）：`{', '.join(s['goals_covered_mined_only']) or '无'}`",
+        f"- 仅 mined 覆盖的格（经 mined 适配器可跑，warning 显式）：`{', '.join(s['goals_covered_mined_only']) or '无'}`",
         f"- 全资产均无覆盖的机制：`{', '.join(s['goals_missing_global']) or '无'}`",
-        "- 下一步：mined→AuthoredSkeletonEntry 适配批（保留支持度/缺口/显式降级），再按本矩阵跑固定 dev/holdout 回归；正式实验先预登记。",
+        "- 下一步：按本矩阵跑固定 dev/holdout 回归并回填结果；正式实验先预登记。",
     ]
     return "\n".join(lines) + "\n"
 
@@ -474,6 +488,7 @@ def selftest() -> int:
         report["inventory"]["authored"]["count"] == 1,
         report["inventory"]["mined"]["count"] == 1,
         report["inventory"]["mined"]["entries_with_actions"] == 1,
+        report["inventory"]["mined"]["loadable_by_gamescript_agent"] == 1,
         report["inventory"]["teams"][0]["fingerprint"] == [10, 20],
         cells.get(("t1", "sweep")) == "ready_authored",
         cells.get(("t1", "pivot")) == "ready_authored",
@@ -486,11 +501,11 @@ def selftest() -> int:
             if not ok:
                 print(f"[selftest] FAIL check#{idx}")
         return 1
-    # 仅在 mined 覆盖、无 authored 覆盖 ⇒ blocked_mined_not_loadable
+    # 仅 mined 覆盖、无 authored 覆盖 ⇒ ready_mined_adapter
     authored2 = {**authored, "skeletons": []}
     report2 = build_inventory(authored2, library, vocab, pool, pets)
     cells2 = {(c["team_id"], c["goal"]): c["status"] for c in report2["matrix"]["cells"]}
-    ok2 = cells2.get(("t1", "pivot")) == "blocked_mined_not_loadable"
+    ok2 = cells2.get(("t1", "pivot")) == "ready_mined_adapter"
     if not ok2:
         print(f"[selftest] FAIL mined_status cells={cells2}")
     print(f"[selftest] {'PASS' if ok2 else 'FAIL'}")
