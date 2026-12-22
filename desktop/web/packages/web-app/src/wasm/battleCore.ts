@@ -231,6 +231,22 @@ interface BattleWasmExports {
    */
   battle_reset_enemy_beliefs?: () => boolean;
   /**
+   * ADR-514 D2：注入敌方培养预设（单解 seed）。严格校验失败时 wasm 抛错
+   * （`Result<String, JsValue>`）；成功返回 `{"status":"seeded",...}`。
+   */
+  battle_seed_enemy_belief?: (
+    side: number,
+    petSlot: number,
+    nature: string,
+    ivHp: number,
+    ivAttack: number,
+    ivMagicAttack: number,
+    ivDefense: number,
+    ivMagicDefense: number,
+    ivSpeed: number,
+    source: string,
+  ) => string;
+  /**
    * ADR-351 P3 Batch A（2026-11-17）：面板呈现快照（`panel_snapshot/v2`，与 FFI
    * `panel_snapshot_json` 同名同义）。入参 = PanelInput 契约 JSON（camelCase，
    * v2 新增输入全部可选带默认）；出参 = PanelSnapshot JSON。解析失败 ⇒ `{"error":…}`
@@ -2953,7 +2969,7 @@ export function battleFingerprintDiff(
 
 /** ADR-097 P2 观测事件结果（Rust `observe_enemy_event` 出参）。 */
 export interface ObserveEventResult {
-  status: 'applied' | 'contradiction' | 'rejected';
+  status: 'applied' | 'contradiction' | 'rejected' | 'not_comparable';
   reason: string;
   belief: {
     solution_count: number;
@@ -2996,6 +3012,36 @@ export function battleResetEnemyBeliefs(): boolean {
 }
 
 /**
+ * ADR-514 D2：注入敌方培养预设（单解 seed；严格校验失败引擎返回错误串）。
+ * source 为预设来源留痕（如 'formation-l1'/'plaza-l2'），进审计日志。
+ *
+ * wasm 导出为 `Result<String, JsValue>`：成功返回引擎 JSON 字符串
+ * `{"status":"seeded","seed_source":...,"solutions":1}`；失败（校验/无会话/旧产物
+ * 缺导出/抛错）统一返回 `{"status":"error","error":...}`——错误显式回传，不静默吞。
+ */
+export function battleSeedEnemyBelief(
+  sideIdx: number, petIdx: number, natureName: string,
+  ivHp: number, ivAttack: number, ivMagicAttack: number,
+  ivDefense: number, ivMagicDefense: number, ivSpeed: number,
+  source: string,
+): string {
+  try {
+    const fn = requireWasm().battle_seed_enemy_belief;
+    if (!fn) {
+      return JSON.stringify({ status: 'error', error: 'wasm 导出缺失: battle_seed_enemy_belief' });
+    }
+    return fn(
+      sideIdx, petIdx, natureName,
+      ivHp, ivAttack, ivMagicAttack, ivDefense, ivMagicDefense, ivSpeed,
+      source,
+    );
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    return JSON.stringify({ status: 'error', error: msg || 'battle_seed_enemy_belief 抛出未知错误' });
+  }
+}
+
+/**
  * ADR-107：KO 回合数（含聚能补偿）——`damage_core::ko_turns_with_focus` 直通
  * （roco-sandbox MIT `calcKoTurns` 移植；语义源注记见 Rust 侧）。
  * 模型假设：初始能量=上限=10，聚能回合 +5。null = 无法 KO / wasm 缺导出。
@@ -3026,6 +3072,10 @@ export interface EnemyBeliefSummary {
   rejected: number;
   last_reason: string;
   extremes: { min: Record<string, number>; max: Record<string, number> } | null;
+  /** ADR-514 D2/D3：预设 seed 来源留痕（null = 无预设/已弃置）。 */
+  seed_source: string | null;
+  /** ADR-514 D3：与观测矛盾计数（≥2 自动弃置预设）。 */
+  seed_contradictions: number;
   /**
    * ADR-112 批：加点配置摘要（性格候选 + 逐维个体值区间）——用户口径「呈现实际
    * 加点配置（性格/个体）而非只六维区间」。natures 去重（increased/decreased =
@@ -3069,6 +3119,9 @@ export function battleEnemyBeliefSummary(sideIdx: number, petSlot: number): Enem
     return {
       ...(rec as EnemyBeliefSummary),
       configs: (rec.configs as EnemyBeliefSummary['configs']) ?? null,
+      // 旧 wasm 产物缺 seed 字段 ⇒ 兜 null/0（消费端按「无预设」降级）。
+      seed_source: typeof rec.seed_source === 'string' ? rec.seed_source : null,
+      seed_contradictions: typeof rec.seed_contradictions === 'number' ? rec.seed_contradictions : 0,
     };
   } catch {
     return null;

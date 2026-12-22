@@ -9,6 +9,10 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import uniffi.loy_showdown_ffi.FfiBeliefSeedException
+import uniffi.loy_showdown_ffi.battleSeedEnemyBelief
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * ADR-298 · 战斗会话进程级单点（批1）。
@@ -158,6 +162,16 @@ object BattleSessionState {
     @Volatile var latestEnemyConfigs: Map<Int, EnemyPetConfig> = emptyMap()
     @Volatile var forcedSwitchCache: ForcedSwitchUi? = null
 
+    /**
+     * ADR-514 P1：本局已挂敌方信念预设 seed 的槽位（0 基槽下标；与 `side=1` 绑定）。
+     *
+     * 随对局/引擎会话生命周期清空（[resetSessionState] / 新局边界 / 结算收场 /
+     * [startBattleEngine] 成功起新会话）。同槽本局只 seed 一次：重复调用 FFI 会重置
+     * `seed_contradictions` 并覆盖观测收窄后的解集；矛盾 ≥2 次被引擎弃置（ADR-514 D3）
+     * 后本局不重挂预设，由后续观测重建。
+     */
+    private val seededEnemyBeliefSlots: MutableSet<Int> = ConcurrentHashMap.newKeySet()
+
     @Volatile var protocolSettledEpoch: Long = -1L
     @Volatile var protocolEpochSeen: Long = 0L
     @Volatile var protocolPhaseSeen: ProtocolSessionState = ProtocolSessionState.IDLE
@@ -207,6 +221,7 @@ object BattleSessionState {
         correctedMyConfigs = emptyMap()
         protocolSyntheticResult = null
         latestEnemyConfigs = emptyMap()
+        seededEnemyBeliefSlots.clear()
         forcedSwitchCache = null
         protocolSettledEpoch = -1L
         protocolEpochSeen = 0L
@@ -778,6 +793,14 @@ object BattleSessionState {
             myResonanceMagic = req.importedResonanceMagic,
         )
         if (state != null) {
+            // ADR-514 P1：新引擎会话 = 新局，上一会话的 seed 槽记录作废。
+            seededEnemyBeliefSlots.clear()
+            // ADR-514 P1 复核：起引擎即挂载可见名单命中槽（大师以上 req.enemyConfigs
+            // 直接进引擎，原先全程不 seed ⇒ belief 预设缺席）。键 = 敌方槽下标 Map，
+            // 与补槽链共用同一 gate（L1/L2 + nature 三段 + ivs 完整 + ivDerived==false）。
+            req.enemyConfigs.forEach { (slot, config) ->
+                maybeSeedEnemyBelief(slot = slot, config = config)
+            }
             // 引擎活跃 = 对局中：上传闸门置位（对局结束点统一释放）。
             service?.setEngineActive(true)
             runCatching { orgEntryPoint(ctx).sampleContributor().uploadSuppressed = true }
@@ -836,6 +859,8 @@ object BattleSessionState {
         if (probe.epoch != protocolEnemyRosterEpoch) {
             protocolEnemyRosterEpoch = probe.epoch
             protocolEnemyRosterKey = ""
+            // ADR-514 P1：换局（纪元推进）⇒ 上一局 seed 槽记录作废（禁跨局重挂）。
+            seededEnemyBeliefSlots.clear()
         }
         // 观战局没有「敌方」语义（ADR-221）：不补槽、不推断。
         if (probe.viewMode == "spectate") return
@@ -913,6 +938,9 @@ object BattleSessionState {
                     if (nowSlots.getOrNull(i).orEmpty().isNotBlank()) continue
                     if (em.upsertSidePet(sideIdx = 1, petIdx = i, pet = pet, config = matched[i])) {
                         filled++
+                        // ADR-514 P1：补槽同步把 L1/L2 真实配置 seed 进敌方信念（预设档；
+                        // FALLBACK / 字段不全不猜）。失败只留日志，不中断补槽链。
+                        maybeSeedEnemyBelief(slot = i, config = matched[i])
                     }
                 }
                 protocolEnemyRosterKey = key
@@ -924,6 +952,66 @@ object BattleSessionState {
             } catch (e: Exception) {
                 android.util.Log.w("LoyFloating", "协议敌方补槽异常: ${e.message}", e)
             }
+        }
+    }
+
+    /**
+     * ADR-514 P1：协议敌方补槽命中配置 → 同步 seed 引擎信念（仅属性维）。
+     *
+     * 口径：
+     * - 档位：仅 [EnemyConfigSource.TEMPLATE_L1] / [EnemyConfigSource.SINGLE_L2] 可挂
+     *   （source = `formation-l1` / `plaza-l2`）；`FALLBACK`（图鉴/使用率推测，ADR-263
+     *   停发档）不挂；
+     * - 字段：性格须为引擎严格三段式「名 增+ 减-」（空格 split 恰 3 段，裸名不补后缀、
+     *   不猜）；六维 ivs 须齐 6 项且各在 0..=60（与引擎校验同口径，matcher 已存内部值）；
+     * - 失败（[FfiBeliefSeedException] / 其他异常）：日志留痕，不中断补槽循环；
+     * - 防重挂：同槽本局只 seed 一次（先登记再调用）；矛盾 ≥2 次被引擎弃置（ADR-514 D3）
+     *   后本局不重挂，避免重复 seed 清零 `seed_contradictions` 并覆盖观测收窄解。
+     */
+    private suspend fun maybeSeedEnemyBelief(slot: Int, config: EnemyPetConfig?) {
+        if (slot in seededEnemyBeliefSlots) return
+        val spec = enemyBeliefSeedSpec(config)
+        if (spec == null) {
+            android.util.Log.i(
+                "LoyFloating",
+                "ADR-514 信念 seed 跳过：槽=${slot + 1} source=${config?.source} " +
+                    "nature=${config?.natureName} ivs=${config?.ivs?.contentToString()}（不猜）",
+            )
+            return
+        }
+        // 同槽只挂一次：矛盾弃置后本局不重挂（ADR-514 D3）。
+        seededEnemyBeliefSlots.add(slot)
+        try {
+            val resp = withContext(Dispatchers.IO) {
+                battleSeedEnemyBelief(
+                    side = 1u,
+                    petSlot = slot.toUInt(),
+                    nature = spec.nature,
+                    ivHp = spec.ivHp,
+                    ivAttack = spec.ivAttack,
+                    ivMagicAttack = spec.ivMagicAttack,
+                    ivDefense = spec.ivDefense,
+                    ivMagicDefense = spec.ivMagicDefense,
+                    ivSpeed = spec.ivSpeed,
+                    source = spec.source,
+                )
+            }
+            android.util.Log.i(
+                "LoyFloating",
+                "ADR-514 信念 seed 成功：槽=${slot + 1} source=${spec.source} resp=$resp",
+            )
+        } catch (e: FfiBeliefSeedException) {
+            android.util.Log.w(
+                "LoyFloating",
+                "ADR-514 信念 seed 失败：槽=${slot + 1} source=${spec.source} msg=${e.message}",
+                e,
+            )
+        } catch (e: Exception) {
+            android.util.Log.w(
+                "LoyFloating",
+                "ADR-514 信念 seed 异常：槽=${slot + 1} source=${spec.source} ${e.message}",
+                e,
+            )
         }
     }
 
@@ -1112,6 +1200,8 @@ object BattleSessionState {
                     // 引擎会话已结束：注入签名必须清（新局同血量载荷也要重注入一次）。
                     lastProtocolLiveSignature = null
                     lastTruthRefreshRound = -1
+                    // ADR-514 P1：新局边界 ⇒ 上一局 seed 槽记录作废。
+                    seededEnemyBeliefSlots.clear()
                     // ADR-459 P0-3：失同步展示位按局隔离（Rust 守卫已在 epoch 内 reset，
                     // 这里同步清 Kotlin 消费位，避免新局开局短暂沿用上一局停发文案）。
                     protocolDesyncDegraded = false
@@ -1155,6 +1245,8 @@ object BattleSessionState {
             protocolSyntheticResult = null
             lastProtocolLiveSignature = null
             lastTruthRefreshRound = -1
+            // ADR-514 P1：局结束清 seed 槽记录（新局重新允许预设挂载）。
+            seededEnemyBeliefSlots.clear()
             // ADR-267：新局清信念观测去重表（Rust 侧 enemy_beliefs 随新会话重建）。
             BeliefObservationFeeder.reset()
             // [ADR-378 D5] 同一入口取管理器（首次构造在 IO；已构造则直接命中）。
@@ -1384,5 +1476,60 @@ object BattleSessionState {
         ready = false,
         startError = "引擎未就绪：正在用协议名单启动",
         viewMode = ProtocolCaptureProbe.state.value.viewMode,
+    )
+}
+
+
+/**
+ * ADR-514 P1：敌方信念 seed 载荷（纯函数产物，直接喂 FFI `battleSeedEnemyBelief`）。
+ */
+internal data class EnemyBeliefSeedSpec(
+    val nature: String,
+    val ivHp: Int,
+    val ivAttack: Int,
+    val ivMagicAttack: Int,
+    val ivDefense: Int,
+    val ivMagicDefense: Int,
+    val ivSpeed: Int,
+    val source: String,
+)
+
+/**
+ * ADR-514 P1：补槽配置 → 信念 seed 载荷判定（纯函数，可脱离 FFI/Android 单测）。
+ *
+ * 返回 null = 不可 seed（不猜，L1-019）：
+ * - 配置缺省 / 来源为 [EnemyConfigSource.FALLBACK]（wiki/使用率推测，ADR-263 停发档）；
+ * - `ivDerived == true`（老数据 60/0 推导或 `iv_values` 缺键 0 填 = 近似值，禁当精确预设）；
+ * - 性格非引擎严格三段式「名 增+ 减-」（空格 split 非恰 3 段，裸名/缺段不补造后缀）；
+ * - 六维 ivs 非恰 6 项或任一项越出 0..=60（引擎校验同界）。
+ *
+ * 通过时：L1=formation-l1 / L2=plaza-l2 留痕来源；ivs 顺序与 [EnemyPetConfig.ivs] 一致
+ * （hp/attack/magic_attack/defense/magic_defense/speed，matcher 已存 0-60 内部值）。
+ */
+internal fun enemyBeliefSeedSpec(config: EnemyPetConfig?): EnemyBeliefSeedSpec? {
+    if (config == null) return null
+    val source = when (config.source) {
+        EnemyConfigSource.TEMPLATE_L1 -> "formation-l1"
+        EnemyConfigSource.SINGLE_L2 -> "plaza-l2"
+        EnemyConfigSource.FALLBACK -> return null
+    }
+    // 推导/0 填 = 近似值，禁止当精确预设 seed（L1-019）。
+    if (config.ivDerived) return null
+    val nature = config.natureName
+    // 严格三段式（名 增+ 减-）：与引擎 try_parse_nature_modifier_strict 的段数判据一致，
+    // 裸名/缺段一律跳过（不补后缀、不猜）。
+    val parts = nature.split(' ')
+    if (parts.size != 3 || parts.any { it.isBlank() }) return null
+    val ivs = config.ivs
+    if (ivs.size != 6 || ivs.any { it !in 0..60 }) return null
+    return EnemyBeliefSeedSpec(
+        nature = nature,
+        ivHp = ivs[0],
+        ivAttack = ivs[1],
+        ivMagicAttack = ivs[2],
+        ivDefense = ivs[3],
+        ivMagicDefense = ivs[4],
+        ivSpeed = ivs[5],
+        source = source,
     )
 }

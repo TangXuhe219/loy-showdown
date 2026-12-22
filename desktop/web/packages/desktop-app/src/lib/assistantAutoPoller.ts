@@ -162,6 +162,7 @@ import {
   normalizeTradToSimp,
   replaceRuntimeSkill,
   setCarriedSkills,
+  battleSeedEnemyBelief,
   resetBattleMirrorForNewGame,
   setAdviceDegraded,
   applyProtocolDamageObservations,
@@ -357,7 +358,18 @@ import {
   type TruthVisibilitySnapshot,
 } from './assistantTruthGate';
 import { checkAndApplyRemoteTemplates } from './assistantTemplateUpdater';
-import { buildEnemyMatchPets, matchEnemyConfigs, wikiFallbackForForm } from './assistantEnemyConfigMatcher';
+import {
+  buildEnemyMatchPets,
+  matchEnemyConfigs,
+  wikiFallbackForForm,
+  type EnemyPetConfig,
+} from './assistantEnemyConfigMatcher';
+import {
+  clearEnemyBeliefSeedAttempts,
+  recordEnemyBeliefSeedAttempt,
+  seedEligibleSlots,
+  shouldAttemptEnemyBeliefSeed,
+} from './enemyBeliefSeed';
 // ADR-362：敌方槽「只有名字没有技能」判定（补先验面用）
 import { needsPriorSkillFace } from './enemyPriorFace';
 // F-85 P0 · D1（2026-10-16 拍板）：敌方首发先验 most（纯函数，冒烟可测）
@@ -966,6 +978,12 @@ let enemySkillNamesBySlot = new Map<number, string[]>();
 // F-85/D1（2026-10-16）：敌方各槽先验样本量（广场匹配 sampleCount，携带率代理）——
 // 备战期播种（0x3bc 名单证据）用于先验 most 首发假设；随新局/边界复位同源清空。
 let enemyPriorSampleBySlot = new Map<number, number>();
+/**
+ * ADR-514 P1：belief seed 防重挂 Map（键 `${epochKey}:${slot}` → 状态）。
+ * 同槽成功/失败都入账：观测矛盾 ≥2 自动弃置后本局不得自动重挂（ADR-514 D3）；
+ * 新局复位与 enemySkillNamesBySlot 同点位清空整个 Map。
+ */
+let enemyBeliefSeedAttempts = new Map<string, string>();
 /** 引擎错位连击计数（批10B-6 探针；识别 active vs 引擎 current 逐回合比对）。 */
 let misalignStreak = 0;
 /**
@@ -987,6 +1005,85 @@ let lastDesyncReinjectAt = 0;
 /** 合成派生标志（两个来源任一成立 ⇒ 引擎推进/展示层回落）。 */
 function recomputeEngineMisaligned(): void {
   engineMisaligned = combineEngineMisaligned(visualMisaligned, rustDesyncDegraded);
+}
+
+/** ADR-514 P1：解析 `battle_seed_enemy_belief` 回包（成功 `status:'seeded'` / 失败 `status:'error'`）。 */
+function parseEnemyBeliefSeedResult(raw: string): { ok: boolean; detail: string } {
+  try {
+    const parsed = JSON.parse(raw) as { status?: unknown; error?: unknown; seed_source?: unknown };
+    if (parsed.status === 'seeded') {
+      const src = typeof parsed.seed_source === 'string' ? parsed.seed_source : '-';
+      return { ok: true, detail: `seed_source=${src}` };
+    }
+    const err = typeof parsed.error === 'string' && parsed.error ? parsed.error : raw;
+    return { ok: false, detail: err };
+  } catch {
+    return { ok: false, detail: raw || 'empty response' };
+  }
+}
+
+/**
+ * ADR-514 P1：L1/L2 命中配置 → 引擎敌方 belief 预设档（`battle_seed_enemy_belief`）。
+ *
+ * - **只 seed 属性维**（性格+个体六维）；技能面不 seed——CORR-BATTLE-052④ 胜出
+ *   （推断配装不得进引擎，ADR-514 P1 勘误：技能面待整队强命中信号恢复后另批评估）；
+ * - 只在真实聚合（`l1_team`/`l2_pet`）且性格/个体六维齐全时 seed（纯逻辑见
+ *   `enemyBeliefSeed.seedEligibleSlots`）；
+ * - 槽位：matched 键 = 名单槽，引擎侧按播种旋转后的 `slotMap` 映射到引擎下标；
+ * - 防重挂：键 `${epochKey}:${slot}`，同槽成功/失败都入账——观测矛盾 ≥2 自动弃置后
+ *   本局不得自动重挂（ADR-514 D3）；局切换由复位点清空整个 Map；
+ * - 失败不抛、不重试风暴：留 `[belief-seed]` 日志。
+ */
+function seedEnemyBeliefsFromMatch(
+  matched: Map<number, EnemyPetConfig>,
+  opts: {
+    epochKey: string;
+    enemySide: number;
+    slotMap: readonly number[] | null;
+  },
+): void {
+  const eligible = seedEligibleSlots(matched);
+  if (eligible.length === 0) return;
+  const { epochKey, enemySide, slotMap } = opts;
+  let seeded = 0;
+  let failed = 0;
+  let skipped = 0;
+  for (const item of eligible) {
+    if (!shouldAttemptEnemyBeliefSeed(enemyBeliefSeedAttempts, epochKey, item.slot)) {
+      skipped += 1;
+      continue;
+    }
+    const mapped = slotMap ? slotMap[item.slot] : item.slot;
+    const engineSlot = typeof mapped === 'number' && mapped >= 0 ? mapped : item.slot;
+    const [ivHp, ivAttack, ivMagicAttack, ivDefense, ivMagicDefense, ivSpeed] = item.ivs;
+    let outcome: { ok: boolean; detail: string };
+    try {
+      const raw = battleSeedEnemyBelief(
+        enemySide, engineSlot, item.natureName,
+        ivHp, ivAttack, ivMagicAttack, ivDefense, ivMagicDefense, ivSpeed,
+        item.source,
+      );
+      outcome = parseEnemyBeliefSeedResult(raw);
+    } catch (e) {
+      outcome = { ok: false, detail: String(e) };
+    }
+    if (!outcome.ok) {
+      // 失败也入账：避免每轮重试风暴（同槽本局只尝试一次）。
+      recordEnemyBeliefSeedAttempt(enemyBeliefSeedAttempts, epochKey, item.slot, `failed:${outcome.detail}`);
+      failed += 1;
+      diagLog(
+        'belief-seed',
+        `槽 ${item.slot}→引擎${engineSlot} seed 失败（${item.source}）：${outcome.detail}`,
+      );
+      continue;
+    }
+    recordEnemyBeliefSeedAttempt(enemyBeliefSeedAttempts, epochKey, item.slot, `seeded:${item.source}`);
+    seeded += 1;
+  }
+  diagLog(
+    'belief-seed',
+    `seed 汇总（epoch=${epochKey} 敌侧=${enemySide}）：成功 ${seeded} 失败 ${failed} 跳过（本局已尝试）${skipped}`,
+  );
 }
 /** A2：协议静默离局——最近一次动作序号与时刻（仅本局；新局/停止复位）。 */
 let lastProtocolTurnHint: number | null = null;
@@ -1410,6 +1507,7 @@ async function startAssistantAutoLoopNow(opts?: {
   battleFramesTotal = 0;
   enemySkillNamesBySlot = new Map();
   enemyPriorSampleBySlot = new Map();
+  clearEnemyBeliefSeedAttempts(enemyBeliefSeedAttempts);
   resetEnemyCommonBuild();
   engineSeedAttempted = false;
   // ★ ADR-442：新局/边界复位收束去重游标（否则上一局末回合会把新局首回合当重复）。
@@ -3205,6 +3303,8 @@ async function protocolMirrorTick(): Promise<void> {
           `名单换局 ⇒ 重建引擎会话（不沿用上一局身份）：[${engineSeededRosterSig.slice(0, 90)}] → [${sigNow.slice(0, 90)}]`,
         );
         engineSeedAttempted = false;
+        // 会话重建 = 本局 belief 可重 seed（新 wasm 会话需重新注入；与旧局防重挂 Map 同源清）。
+        clearEnemyBeliefSeedAttempts(enemyBeliefSeedAttempts);
         engineSeededRosterSig = '';
         engineSeedMyStarterResolved = false;
         engineSeedEnemyStarterResolved = false;
@@ -7232,6 +7332,7 @@ async function ensureEngineSessionInner(field: StarterFieldEvidence): Promise<vo
     // ★ 2026-12-01（ADR-441 / F2）：**传未过滤的 mergedEnemy**——旧实现先 filter(Boolean)
     // 再匹配，隐藏局（0x132c 揭示前有 null 洞）下 index 被压缩 ⇒ matched 的 slot 与名单槽
     // 错位（此前只写不读没暴露；现在要消费，必须修）。
+    let enemyMatchedForSeed: Map<number, EnemyPetConfig> | null = null;
     if (mergedEnemy.some(Boolean)) {
       const enemyPetsForMatch = await buildEnemyMatchPets(mergedEnemy, async (name) => {
         const hit = byName.get(catalogNameKey(name));
@@ -7247,12 +7348,15 @@ async function ensureEngineSessionInner(field: StarterFieldEvidence): Promise<vo
         };
       });
       const matched = await matchEnemyConfigs(enemyPetsForMatch);
+      enemyMatchedForSeed = matched;
       // M2 2-5（Z-6 ② · ADR-044 D6）：FALLBACK/无配置显式标记，与 Android
       // EnemyConfigMatcher 汇总日志同口径（fallback=读库兜底 / 无配置=完全空，
       // 引擎对无配置槽走裸种族值+技能池兜底）——禁止以「匹配完成」掩盖配置不完整。
       let fallbackCount = 0;
       // ★ 2026-12-01：完整常见配装随槽留存（性格/个体/技能元数据）——**只读估算沙箱**用，
       // 不进引擎真值态（CORR-BATTLE-052④）。六维 = base + 个体 + 性格重算。
+      // ADR-514 P1 起 L1/L2 命中配置另经 battle_seed_enemy_belief 进 belief 预设档
+      // （观测可修正/矛盾弃置，非显示真值层——052 的显示协议单源口径不变）。
       const nextCommon = new Map<number, EnemyCommonBuildSlot>();
       matched.forEach((cfg, slot) => {
         if (cfg.source === 'fallback') fallbackCount += 1;
@@ -7430,6 +7534,7 @@ async function ensureEngineSessionInner(field: StarterFieldEvidence): Promise<vo
         // 防御反击/甜心续航/叠势/破罐破摔（别家配装）⇒ 预估按名匹配全失败 ⇒ 敌方技能恒「暂无预估」。
         // 口径：推断配装可以出现在「可能的威胁技能」候选区（不冒充携带），但**不得进引擎**
         // ——它会让预估/军师按错的技能面演算（L1-019：不猜的数据不进决策链）。
+        // 2026-12-23 ADR-514 P1 勘误：敌方培养配置（性格/个体）另经 battleSeedEnemyBelief 进 belief 预设档（观测可修正/矛盾弃置，属性维不属 052④ 管辖）；技能面 seed 待整队强命中信号恢复后另批评估（052④ 边界维持）
         const skillNames = enemy
           ? []
           : (popupSkills?.get(i) ?? (isSlot ? activeSkills : []));
@@ -7701,6 +7806,16 @@ async function ensureEngineSessionInner(field: StarterFieldEvidence): Promise<vo
     resolvePendingFixChecksInSnapshot(snap);
     engineHomeIdx = typeof snap.home_side_idx === 'number' ? snap.home_side_idx : 0;
     engineActive = !snap.finished;
+    // ADR-514 P1：会话已建 → L1/L2 命中配置（仅属性维）经 battle_seed_enemy_belief 进
+    // belief 预设档。必须在 battleStart 之后（之前无会话必失败），且按 enemySlotMap
+    // 把名单槽映射到引擎下标（首发旋转后二者不同空间）。
+    if (engineActive && enemyMatchedForSeed) {
+      seedEnemyBeliefsFromMatch(enemyMatchedForSeed, {
+        epochKey: String(epochNow),
+        enemySide: 1 - engineHomeIdx,
+        slotMap: enemySlotMap,
+      });
+    }
     // 新引擎会话 = 新错位基线（批10B-6 探针状态复位；含 P0-5 回升连击）
     misalignStreak = 0;
     misalignRecoverStreak = 0;
@@ -8884,6 +8999,8 @@ async function calibrateStartersWithRecognition(
   // 重启 = 清播种标记 + 引擎态后按本帧场上索引重播种（等价 Android 重启引擎；
   // 横幅驱动不重置：已 consume 的帧不得重放）。
   engineSeedAttempted = false;
+  // 会话重建 = 本局 belief 可重 seed（新 wasm 会话需重新注入；与旧局防重挂 Map 同源清）。
+  clearEnemyBeliefSeedAttempts(enemyBeliefSeedAttempts);
   engineActive = false;
   engineSnapshot = null;
   await ensureEngineSession(field);
@@ -9184,6 +9301,7 @@ export function resetSharedEngineSession(): void {
   resetReconcileState();
   enemySkillNamesBySlot = new Map();
   enemyPriorSampleBySlot = new Map();
+  clearEnemyBeliefSeedAttempts(enemyBeliefSeedAttempts);
   resetEnemyCommonBuild();
   engineSeedAttempted = false;
   // ★ ADR-442：会话复位同清收束去重游标。

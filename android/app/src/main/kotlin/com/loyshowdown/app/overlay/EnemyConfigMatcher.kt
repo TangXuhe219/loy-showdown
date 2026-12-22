@@ -265,66 +265,77 @@ class EnemyConfigMatcher(
         }
     }
 
-    // ── 配置解析 ──────────────────────────────────────────────
+    // ── 配置解析（纯函数已抽到文件顶层，便于单测；见 [buildEnemyConfig]）────
+}
 
-    /**
-     * 从快照成员 / 聚合响应构建 [EnemyPetConfig]。
-     *
-     * 响应字段（服务端契约见实施规范 §3.2）：
-     * - `iv_values`：六维精确值（新数据）；缺失时按 `iv_boosted_stats` 推导 60/0
-     * - `skill_names`：可能携带技能（已排序）
-     * - `bloodline_type/element`：血脉
-     */
-    private fun buildEnemyConfig(
-        petFormUid: String,
-        json: JsonObject,
-        source: EnemyConfigSource,
-    ): EnemyPetConfig {
-        val boosted = json.getAsJsonArrayOrNull("iv_boosted_stats")
-            ?.mapNotNull { if (it.isJsonPrimitive) it.asString else null }
-            .orEmpty()
-        val ivDerived = json.getBooleanOr("iv_derived", !json.has("iv_values"))
-        val ivs = if (json.has("iv_values")) {
-            parseIvValues(json.getAsJsonObjectOrNull("iv_values"))
-        } else {
-            deriveIvValues(boosted)
+/** `iv_values` 六维键序（与 [EnemyPetConfig.ivs] 同序）。 */
+private val IV_VALUE_KEYS = listOf("hp", "attack", "magic_attack", "defense", "magic_defense", "speed")
+
+/**
+ * 从快照成员 / 聚合响应构建 [EnemyPetConfig]（纯函数，可脱离 Android/网络单测）。
+ *
+ * 响应字段（服务端契约见实施规范 §3.2）：
+ * - `iv_values`：六维精确值（新数据）；缺失时按 `iv_boosted_stats` 推导 60/0；
+ *   **对象存在但缺任一键**（0 填）= 部分推导，强制 `ivDerived = true`（ADR-514 P1 复核：
+ *   缺键 0 填不得被当作精确预设 seed，L1-019）。只置标志，不改数组内容与下游物化行为；
+ * - `skill_names`：可能携带技能（已排序）
+ * - `bloodline_type/element`：血脉
+ */
+internal fun buildEnemyConfig(
+    petFormUid: String,
+    json: JsonObject,
+    source: EnemyConfigSource,
+): EnemyPetConfig {
+    val boosted = json.getAsJsonArrayOrNull("iv_boosted_stats")
+        ?.mapNotNull { if (it.isJsonPrimitive) it.asString else null }
+        .orEmpty()
+    val ivObject = json.getAsJsonObjectOrNull("iv_values")
+    val ivMissingKeys = json.has("iv_values") && (
+        ivObject == null || IV_VALUE_KEYS.any { key ->
+            !ivObject.has(key) || ivObject.get(key).isJsonNull
         }
-        val skillNames = json.getAsJsonArrayOrNull("skill_names")
-            ?.mapNotNull { if (it.isJsonPrimitive) it.asString else null }
-            .orEmpty()
-        return EnemyPetConfig(
-            petFormUid = petFormUid,
-            natureName = json.getStringOrEmpty("nature_name"),
-            ivs = ivs,
-            skillNames = skillNames,
-            bloodlineType = json.getStringOrNull("bloodline_type"),
-            bloodlineElement = json.getStringOrNull("bloodline_element"),
-            ivDerived = ivDerived,
-            source = source,
         )
+    val ivDerived = ivMissingKeys || json.getBooleanOr("iv_derived", !json.has("iv_values"))
+    val ivs = if (json.has("iv_values")) {
+        parseIvValues(ivObject)
+    } else {
+        deriveIvValues(boosted)
     }
+    val skillNames = json.getAsJsonArrayOrNull("skill_names")
+        ?.mapNotNull { if (it.isJsonPrimitive) it.asString else null }
+        .orEmpty()
+    return EnemyPetConfig(
+        petFormUid = petFormUid,
+        natureName = json.getStringOrEmpty("nature_name"),
+        ivs = ivs,
+        skillNames = skillNames,
+        bloodlineType = json.getStringOrNull("bloodline_type"),
+        bloodlineElement = json.getStringOrNull("bloodline_element"),
+        ivDerived = ivDerived,
+        source = source,
+    )
+}
 
-    /** 解析精确六维个体值对象 {hp, attack, magic_attack, defense, magic_defense, speed}。 */
-    private fun parseIvValues(obj: JsonObject?): IntArray {
-        if (obj == null) return IntArray(6)
-        return intArrayOf(
-            obj.getIntOr("hp", 0),
-            obj.getIntOr("attack", 0),
-            obj.getIntOr("magic_attack", 0),
-            obj.getIntOr("defense", 0),
-            obj.getIntOr("magic_defense", 0),
-            obj.getIntOr("speed", 0),
-        )
-    }
+/** 解析精确六维个体值对象 {hp, attack, magic_attack, defense, magic_defense, speed}。 */
+private fun parseIvValues(obj: JsonObject?): IntArray {
+    if (obj == null) return IntArray(6)
+    return intArrayOf(
+        obj.getIntOr("hp", 0),
+        obj.getIntOr("attack", 0),
+        obj.getIntOr("magic_attack", 0),
+        obj.getIntOr("defense", 0),
+        obj.getIntOr("magic_defense", 0),
+        obj.getIntOr("speed", 0),
+    )
+}
 
-    /** 老数据回退：iv_boosted_stats 中文属性名 → 对应项 60 其余 0。 */
-    private fun deriveIvValues(boosted: List<String>): IntArray {
-        val mapping = listOf(
-            "生命" to 0, "物攻" to 1, "魔攻" to 2,
-            "物防" to 3, "魔防" to 4, "速度" to 5,
-        )
-        val ivs = IntArray(6)
-        mapping.forEach { (zh, idx) -> if (boosted.contains(zh)) ivs[idx] = 60 }
-        return ivs
-    }
+/** 老数据回退：iv_boosted_stats 中文属性名 → 对应项 60 其余 0。 */
+private fun deriveIvValues(boosted: List<String>): IntArray {
+    val mapping = listOf(
+        "生命" to 0, "物攻" to 1, "魔攻" to 2,
+        "物防" to 3, "魔防" to 4, "速度" to 5,
+    )
+    val ivs = IntArray(6)
+    mapping.forEach { (zh, idx) -> if (boosted.contains(zh)) ivs[idx] = 60 }
+    return ivs
 }
