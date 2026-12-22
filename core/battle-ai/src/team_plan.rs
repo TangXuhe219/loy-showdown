@@ -553,6 +553,275 @@ fn join_label(join: &str) -> &'static str {
     }
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// 计划线视图（RM-LINEUP-007 B · UI 展示 / 偏离提示）
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// 一条我方已观测动作（主窗从协议回合账本投影；只用于计划线进度匹配，不写回任何真值）。
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+pub struct ObservedPlanAction {
+    /// 协议行类型（`skill` / `switch` / `magic` / `trait` …）。
+    #[serde(default)]
+    pub kind: String,
+    /// 协议行文（显示用；不参与除 item 文本外的数值判定）。
+    #[serde(default)]
+    pub text: String,
+    /// 结构化技能 id（skill 行；与 plan action `ref` 同空间，优先据此匹配）。
+    #[serde(default, alias = "skillId")]
+    pub skill_id: Option<u64>,
+    /// 换人目标名（switch 行，可选）。
+    #[serde(default, alias = "switchToName")]
+    pub switch_to_name: Option<String>,
+}
+
+/// 计划线单步状态视图（`done` / `current` / `deviated` / `todo`）。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PlanLineStepView {
+    /// 1-based 步骤号。
+    pub index: usize,
+    /// 短标签（goal 词表中文名，未知回退原文；≤10 字）。
+    pub label: String,
+    /// `done` / `current` / `deviated` / `todo`。
+    pub state: String,
+}
+
+/// 偏离提示（实际动作 vs 当前计划步）。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PlanLineDeviationView {
+    /// 当前计划步（1-based）。
+    pub step_index: usize,
+    /// 计划期望（短文本，≤28 字）。
+    pub expected: String,
+    /// 实际动作行（短文本，≤40 字）。
+    pub actual: String,
+}
+
+/// 我方计划线视图（浮窗只渲染；不含任何引擎数值）。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PlanLineView {
+    /// `ok` / `invalid_json` / `unsupported_schema`。
+    pub status: String,
+    pub total: usize,
+    /// 当前步（1-based；null = 已完成或无步骤）。
+    pub current_index: Option<usize>,
+    pub current_label: Option<String>,
+    /// 当前步一行说明（description 截断；≤56 字）。
+    pub current_detail: Option<String>,
+    /// 全部步骤已走完。
+    pub completed: bool,
+    pub steps: Vec<PlanLineStepView>,
+    /// 最近一次偏离提示（若后续回到当前步会自动清除）。
+    pub deviation: Option<PlanLineDeviationView>,
+    #[serde(default)]
+    pub warnings: Vec<String>,
+}
+
+/// 构造计划线视图：解析剧本 + 按观测动作推进当前步 / 标记偏离。
+///
+/// 匹配规则（保持保守、可解释，不猜词表外语义）：
+/// - `skill`：优先 `skill_id == ref`；其次 `ref` 字面量出现在动作行文；
+/// - `item`：道具名出现在动作行文；
+/// - `switch_in`：任意我方换人行（成员名解析暂不在本函数内做）；
+/// - 未匹配且动作属于 `skill|switch|magic` ⇒ 记录一次偏离（不推进当前步）；
+///   `trait`/`faint`/`buff` 等自动行不触发偏离（避免噪声）。
+/// - 空串/无步骤 ⇒ `None`（UI 不渲染）；解析失败返回显式降级 status。
+pub fn plan_line_view(raw: &str, observed: &[ObservedPlanAction]) -> Option<PlanLineView> {
+    let block = parse_team_plan(raw, None)?;
+    if block.status != STATUS_OK {
+        return Some(PlanLineView {
+            status: block.status,
+            total: 0,
+            current_index: None,
+            current_label: None,
+            current_detail: None,
+            completed: false,
+            steps: Vec::new(),
+            deviation: None,
+            warnings: block.warnings,
+        });
+    }
+    let total = block.steps.len();
+    if total == 0 {
+        return Some(PlanLineView {
+            status: STATUS_OK.to_string(),
+            total: 0,
+            current_index: None,
+            current_label: None,
+            current_detail: None,
+            completed: false,
+            steps: Vec::new(),
+            deviation: None,
+            warnings: block.warnings,
+        });
+    }
+
+    let mut current = 0usize;
+    let mut deviation: Option<PlanLineDeviationView> = None;
+    for act in observed {
+        if current >= total {
+            break;
+        }
+        let step = &block.steps[current];
+        if action_matches_step(step, act) {
+            current += 1;
+            deviation = None;
+            continue;
+        }
+        if is_significant_plan_action(act) && step_has_plan_actions(step) {
+            deviation = Some(PlanLineDeviationView {
+                step_index: current + 1,
+                expected: step_expected_label(step),
+                actual: sanitize_text(&act.text, 40),
+            });
+        }
+    }
+
+    let completed = current >= total;
+    let steps = block
+        .steps
+        .iter()
+        .enumerate()
+        .map(|(i, step)| {
+            let state = if i < current {
+                "done"
+            } else if i == current && !completed {
+                if deviation.is_some() {
+                    "deviated"
+                } else {
+                    "current"
+                }
+            } else {
+                "todo"
+            };
+            PlanLineStepView {
+                index: i + 1,
+                label: sanitize_text(&goal_label(&step.goal), 10),
+                state: state.to_string(),
+            }
+        })
+        .collect();
+    let current_step = if completed {
+        None
+    } else {
+        block.steps.get(current)
+    };
+    let (current_index, current_label, current_detail) = match current_step {
+        Some(step) => {
+            let detail = if step.description.is_empty() {
+                step_expected_label(step)
+            } else {
+                sanitize_text(&step.description, 56)
+            };
+            (
+                Some(current + 1),
+                Some(sanitize_text(&goal_label(&step.goal), 10)),
+                Some(detail),
+            )
+        }
+        None => (None, None, None),
+    };
+
+    Some(PlanLineView {
+        status: STATUS_OK.to_string(),
+        total,
+        current_index,
+        current_label,
+        current_detail,
+        completed,
+        steps,
+        deviation: if completed { None } else { deviation },
+        warnings: block.warnings,
+    })
+}
+
+fn goal_label(goal: &str) -> String {
+    let trimmed = goal.trim();
+    if trimmed.is_empty() {
+        return "未命名".to_string();
+    }
+    let table = crate::perception::intent::skeleton::GamescriptLibraryTable::embedded();
+    if let Some(entry) = table
+        .vocab()
+        .iter()
+        .find(|g| g.id == trimmed || g.name == trimmed)
+    {
+        return entry.name.clone();
+    }
+    trimmed.to_string()
+}
+
+fn action_matches_step(step: &TeamPlanStep, act: &ObservedPlanAction) -> bool {
+    let routes_actions = step.routes.iter().flat_map(|r| r.actions.iter());
+    for plan_action in step.actions.iter().chain(routes_actions) {
+        match plan_action.kind.as_str() {
+            "skill" => {
+                if let Some(rid) = plan_action.ref_id.as_deref() {
+                    if let Ok(id) = rid.parse::<u64>() {
+                        if act.skill_id == Some(id) {
+                            return true;
+                        }
+                    }
+                    if !rid.is_empty() && act.text.contains(rid) {
+                        return true;
+                    }
+                }
+            }
+            "item" => {
+                if let Some(rid) = plan_action.ref_id.as_deref() {
+                    if !rid.is_empty() && act.text.contains(rid) {
+                        return true;
+                    }
+                }
+            }
+            "switch_in" => {
+                if act.kind == "switch" {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+fn step_has_plan_actions(step: &TeamPlanStep) -> bool {
+    !step.actions.is_empty() || step.routes.iter().any(|r| !r.actions.is_empty())
+}
+
+fn is_significant_plan_action(act: &ObservedPlanAction) -> bool {
+    matches!(act.kind.as_str(), "skill" | "switch" | "magic")
+}
+
+/// 计划步期望的一行短文本（优先 description，其次可读动作标签，再退 goal 名）。
+fn step_expected_label(step: &TeamPlanStep) -> String {
+    if !step.description.is_empty() {
+        return sanitize_text(&step.description, 28);
+    }
+    for action in step
+        .actions
+        .iter()
+        .chain(step.routes.iter().flat_map(|r| r.actions.iter()))
+    {
+        match action.kind.as_str() {
+            "item" => {
+                if let Some(rid) = action.ref_id.as_deref() {
+                    if !rid.is_empty() {
+                        return format!("道具「{}」", sanitize_text(rid, 20));
+                    }
+                }
+            }
+            "switch_in" => return "换上成员".to_string(),
+            "skill" => {
+                if !action.label.contains("id:") && !action.label.is_empty() {
+                    return sanitize_text(&action.label, 28);
+                }
+            }
+            _ => {}
+        }
+    }
+    sanitize_text(&goal_label(&step.goal), 28)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -678,5 +947,119 @@ mod tests {
         let plan = parse_team_plan(&raw, None).unwrap();
         let cond = plan.steps[0].condition.as_ref().unwrap();
         assert!(!cond.trusted, "expr unresolved 即使 status=confirmed 也不可信");
+    }
+
+    #[test]
+    fn plan_line_view_advances_and_flags_deviation() {
+        let raw = serde_json::json!({
+            "schema": "team_gamescript/v1",
+            "steps": [
+                {
+                    "goal": "setup_weather",
+                    "description": "雪影冰灵使用冬至铺暴风雪",
+                    "actions": [{ "type": "skill", "ref": 7160430 }]
+                },
+                {
+                    "goal": "sweep",
+                    "description": "冰雹收割",
+                    "actions": [{ "type": "skill", "ref": 7000010 }]
+                }
+            ]
+        })
+        .to_string();
+
+        // 初始：第1步当前
+        let v0 = plan_line_view(&raw, &[]).unwrap();
+        assert_eq!(v0.status, STATUS_OK);
+        assert_eq!(v0.total, 2);
+        assert_eq!(v0.current_index, Some(1));
+        assert_eq!(v0.steps[0].state, "current");
+        assert_eq!(v0.steps[1].state, "todo");
+        assert!(v0.deviation.is_none());
+
+        // 命中第1步技能 ⇒ 推进到第2步
+        let v1 = plan_line_view(
+            &raw,
+            &[ObservedPlanAction {
+                kind: "skill".to_string(),
+                text: "我方雪影冰灵使用了【冬至】".to_string(),
+                skill_id: Some(7160430),
+                switch_to_name: None,
+            }],
+        )
+        .unwrap();
+        assert_eq!(v1.current_index, Some(2));
+        assert_eq!(v1.steps[0].state, "done");
+        assert_eq!(v1.steps[1].state, "current");
+        assert!(v1.deviation.is_none());
+
+        // 非计划动作（显著动作）⇒ 偏离，不推进
+        let v2 = plan_line_view(
+            &raw,
+            &[
+                ObservedPlanAction {
+                    kind: "skill".to_string(),
+                    text: "我方雪影冰灵使用了【冬至】".to_string(),
+                    skill_id: Some(7160430),
+                    switch_to_name: None,
+                },
+                ObservedPlanAction {
+                    kind: "skill".to_string(),
+                    text: "我方雪影冰灵使用了【吹雪】".to_string(),
+                    skill_id: Some(999_999),
+                    switch_to_name: None,
+                },
+            ],
+        )
+        .unwrap();
+        assert_eq!(v2.current_index, Some(2));
+        assert_eq!(v2.steps[1].state, "deviated");
+        let dev = v2.deviation.as_ref().expect("偏离应被记录");
+        assert_eq!(dev.step_index, 2);
+        assert!(dev.actual.contains("吹雪"));
+        assert!(dev.expected.contains("冰雹收割"));
+
+        // 计划内动作到达 ⇒ 完成并清除偏离
+        let v3 = plan_line_view(
+            &raw,
+            &[
+                ObservedPlanAction {
+                    kind: "skill".to_string(),
+                    text: "使用冬至".to_string(),
+                    skill_id: Some(7160430),
+                    switch_to_name: None,
+                },
+                ObservedPlanAction {
+                    kind: "skill".to_string(),
+                    text: "使用吹雪".to_string(),
+                    skill_id: Some(999_999),
+                    switch_to_name: None,
+                },
+                ObservedPlanAction {
+                    kind: "magic".to_string(),
+                    text: "使用聚能".to_string(),
+                    skill_id: Some(7000010),
+                    switch_to_name: None,
+                },
+            ],
+        )
+        .unwrap();
+        assert!(v3.completed);
+        assert_eq!(v3.current_index, None);
+        assert!(v3.deviation.is_none());
+        assert!(v3.steps.iter().all(|s| s.state == "done"));
+    }
+
+    #[test]
+    fn plan_line_view_degrades_explicitly() {
+        assert!(plan_line_view("   ", &[]).is_none());
+        let bad = plan_line_view("{bad", &[]).unwrap();
+        assert_eq!(bad.status, STATUS_INVALID_JSON);
+        let wrong = plan_line_view(r#"{"schema":"x","steps":[]}"#, &[]).unwrap();
+        assert_eq!(wrong.status, STATUS_UNSUPPORTED_SCHEMA);
+        let empty = plan_line_view(r#"{"schema":"team_gamescript/v1","steps":[]}"#, &[]).unwrap();
+        assert_eq!(empty.status, STATUS_OK);
+        assert_eq!(empty.total, 0);
+        assert!(empty.steps.is_empty());
     }
 }

@@ -7252,6 +7252,23 @@ fn state_projection_json_in(sess: &battle_session::SessionState) -> String {
 /// `battle_fingerprint_diff_json` 入参（上一份投影的 `fields`）的项数上限。
 /// 自产投影一局约几十项（6v6 不到 100 项），1024 留足余量；超过按坏入参拒绝，
 /// 不让调用方传入的任意大小数据进入会话锁。
+/// RM-LINEUP-007 B：我方队卡剧本 → 浮窗计划线视图（纯逻辑在 `battle-ai::team_plan`）。
+///
+/// [my_gamescript] = 开局冻结的 `team_gamescript/v1` 原始 JSON；
+/// [observed_actions_json] = 主窗从协议回合账本投影的我方动作数组
+/// `[{kind,text,skill_id?,switch_to_name?}]`。
+/// 返回 [`battle_ai::team_plan::PlanLineView`] JSON；空串/无步骤 ⇒ `"null"`。
+/// 只用于展示（计划线/偏离提示），不写回任何真值字段、不影响建议/合法集。
+#[wasm_bindgen]
+pub fn team_plan_line_json(my_gamescript: &str, observed_actions_json: &str) -> String {
+    let observed: Vec<battle_ai::team_plan::ObservedPlanAction> =
+        serde_json::from_str(observed_actions_json).unwrap_or_default();
+    match battle_ai::team_plan::plan_line_view(my_gamescript, &observed) {
+        Some(view) => serde_json::to_string(&view).unwrap_or_else(|_| "null".to_string()),
+        None => "null".to_string(),
+    }
+}
+
 const MAX_FINGERPRINT_DIFF_FIELDS: usize = 1024;
 
 /// 两份指纹投影的差异：**当前会话状态** vs 调用方留存的上一份投影（只读诊断；ADR-474 D8）。

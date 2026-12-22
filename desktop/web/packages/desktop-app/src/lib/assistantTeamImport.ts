@@ -31,6 +31,10 @@ import { toWasmPetForm } from '@web/core/teamToWasm';
 import { freezeTeamCard } from '@web/core/battleTeamCard';
 import { diagLog } from './assistantCapture';
 import {
+  getFrozenGamescriptSnapshot,
+  setFrozenGamescriptSnapshot,
+} from './assistantTeamCardSnapshot';
+import {
   normalizeTradToSimp,
   setImportedSkillsByPet,
   setImportedIvTextByPet,
@@ -77,7 +81,6 @@ let importedMyTeamConfig: MyTeamConfigSnapshot[] | null = null;
  * 无带入 ⇒ null；在 `clearImportedTeam()` 前读取（结算落库早于边界清空）。
  */
 let importedTeamId: string | null = null;
-let importedGamescriptSnapshot: string | null = null;
 
 /** 读我方配置统计快照（null = 本局未带入/已清空）。须在 `clearImportedTeam()` 前读取。 */
 export function getMyTeamConfigSnapshot(): MyTeamConfigSnapshot[] | null {
@@ -91,7 +94,7 @@ export function getImportedTeamId(): string | null {
 
 /** ADR-493 P5：读开局冻结的队卡快照 JSON（null = 无带入或队伍无剧本/已清空）。 */
 export function getImportedGamescriptSnapshot(): string | null {
-  return importedGamescriptSnapshot;
+  return getFrozenGamescriptSnapshot();
 }
 
 /** 读态（ensureEngineSession 消费）：null = 本局未带入（走视觉+白名单兜底路径）。 */
@@ -191,7 +194,7 @@ export function clearImportedTeam(): void {
   importedEpoch = 0;
   importedMyTeamConfig = null;
   importedTeamId = null;
-  importedGamescriptSnapshot = null;
+  setFrozenGamescriptSnapshot(null);
   publishImportedSkills(null);
   setImportedIvTextByPet({});
 }
@@ -308,7 +311,7 @@ async function applyTeamImport(teamId: string): Promise<void> {
     importedTeamName = team.name;
     const frozen = freezeTeamCard(team);
     importedTeamId = frozen.teamId;
-    importedGamescriptSnapshot = frozen.gamescriptSnapshot;
+    setFrozenGamescriptSnapshot(frozen.gamescriptSnapshot);
     importedResonanceMagic = await resolveMagicName(team.magicId);
     importedEpoch = getProtocolBattleEpoch();
     publishImportedSkills(pets);
@@ -442,7 +445,7 @@ export async function tryAutoImportTeam(
     importedTeamName = pick.name;
     const frozen = freezeTeamCard(pick);
     importedTeamId = frozen.teamId;
-    importedGamescriptSnapshot = frozen.gamescriptSnapshot;
+    setFrozenGamescriptSnapshot(frozen.gamescriptSnapshot);
     importedResonanceMagic = await resolveMagicName(pick.magicId);
     importedEpoch = getProtocolBattleEpoch();
     publishImportedSkills(pets);

@@ -81,9 +81,12 @@ import {
   beliefWorldDomainGeneration,
   installPriorBundle,
   priorBundleGeneration,
+  teamPlanLine,
   type CounterDamagePreview,
   type LegalActionView,
   type SkillDamagePreviewItem,
+  type TeamPlanLineView,
+  type TeamPlanObservedAction,
 } from '@web/wasm/battleCore';
 // ADR-460 P2-2b：Worker 宿主客户端（主线程侧；不 import 门面，见该文件头注）。
 import {
@@ -125,6 +128,7 @@ import {
 import { createFingerprintTrace } from './advisorFingerprintTrace';
 import { readAdviceBest } from './advisorPayloadDiagnostics';
 import { isPlaceholderSkillName } from './skillNameGuards';
+import { getFrozenGamescriptSnapshot } from './assistantTeamCardSnapshot';
 // ADR-452 S4：E 层派生契约（provenance/range/basedOn/stale；不计算数值）
 import { buildDerivedState, makeDerivedField, unavailableField, type DerivedFieldMeta, type DerivedState as DerivedStateType } from './derivedState';
 // 线 B1 / B1-4：溯源契约（零依赖叶子模块；仅类型与缺省值，不参与显示值选择）
@@ -1573,6 +1577,8 @@ export interface OverlayBattleState {
   /** ADR-452 S4：E 层派生块（provenance/range/basedOn/stale；P 层字段不在此）。 */
   derived?: DerivedStateType;
   phase: string;
+  /** RM-LINEUP-007 B：我方剧本计划线视图（缺省 = 无剧本/wasm 旧产物）。 */
+  planLine?: TeamPlanLineView | null;
   my: OverlaySideState;
   enemy: OverlaySideState;
   /**
@@ -5537,6 +5543,45 @@ function buildPanelSnapshotAttach(
 /** 2026-12-02：假阵亡黑匣子 diff 去重签名（计数不变不重复刷行；新局清空）。 */
 let lastInvariantDiffSig = '';
 
+let planLineCache: { key: string; view: TeamPlanLineView | null } | null = null;
+
+/**
+ * RM-LINEUP-007 B：我方剧本计划线（展示用）。
+ *
+ * 输入 = 开局冻结的 `team_gamescript/v1` 快照 + 协议回合账本里的我方动作；解析/推进/
+ * 偏离判定在 Rust `battle_ai::team_plan`（wasm `team_plan_line_json`），TS 只做投影缓存。
+ * 无剧本 / 旧 wasm 缺导出 ⇒ null（不渲染计划块，不影响军师）。
+ */
+function currentPlanLineForDto(): TeamPlanLineView | null {
+  let script: string | null = null;
+  try {
+    script = getFrozenGamescriptSnapshot();
+  } catch {
+    script = null;
+  }
+  if (!script) return null;
+  const observed: TeamPlanObservedAction[] = [];
+  for (const round of getRoundHistory()) {
+    for (const a of round.actions) {
+      if (a.side !== 'my' || a.damageLine) continue;
+      if (!['skill', 'switch', 'magic', 'trait'].includes(a.kind)) continue;
+      observed.push({
+        kind: a.kind,
+        text: a.text,
+        skill_id: a.skillId ?? null,
+        switch_to_name: a.switchToName ?? null,
+      });
+    }
+  }
+  const key = `${script.length}:${script}|${observed
+    .map((a) => `${a.kind}:${a.skill_id ?? ''}:${a.text}`)
+    .join('|')}`;
+  if (planLineCache && planLineCache.key === key) return planLineCache.view;
+  const view = teamPlanLine(script, observed);
+  planLineCache = { key, view };
+  return view;
+}
+
 export function snapshotToMirrorJson(snap: BattleSnapshot, cause: PreviewCause = 'unknown'): string | null {  if (!snap || !Array.isArray(snap.sides) || snap.sides.length < 2) return null;
   // ★ 2026-12-02（用户「非场上精灵伤害算得有点慢，rust 不是很快吗」）：**先量再优化**。
   // ADR-447 P1a：每次装配都计入直方图/总次数；明细行仍按总耗时阈值与签名去重防刷屏。
@@ -5647,6 +5692,7 @@ export function snapshotToMirrorJson(snap: BattleSnapshot, cause: PreviewCause =
     degraded: adviceDegraded,
     degradedReason: adviceDegraded ? adviceDegradedReason : null,
   };
+  const planLine = currentPlanLineForDto();
   const __tAdvice = mirrorNowMs();
   // 批10续（2026-09-22 用户反馈）：速度线按**实际速度降序全局混排**（旧：先我方全队再
   // 敌方全队——不反映速度序）。我方/敌方区分交给渲染端维度（色彩+字体），排序只认速度。
@@ -6062,6 +6108,7 @@ export function snapshotToMirrorJson(snap: BattleSnapshot, cause: PreviewCause =
     // ★ ADR-423 D2：能力矩阵军师门槛（adviceGated = 再叠一层模式级停发）。
     // ADR-460 D1.5/D7：建议产物携带决策点序号。
     advice: { ...adviceGated, decisionSeq: decisionEventSeq },
+    ...(planLine ? { planLine } : {}),
     ...(capability
       ? { capability: { ...capability, conclusionText: capabilityConclusionText(capability) } }
       : {}),

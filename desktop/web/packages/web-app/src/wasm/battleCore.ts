@@ -2103,6 +2103,57 @@ export function advisorContext(input: AdvisorContextInput): Record<string, unkno
   }
 }
 
+// ── RM-LINEUP-007 B：我方剧本计划线（浮窗展示；纯逻辑在 Rust team_plan） ──
+
+export interface TeamPlanObservedAction {
+  kind: string;
+  text: string;
+  skill_id?: number | null;
+  switch_to_name?: string | null;
+}
+
+export interface TeamPlanLineStepView {
+  index: number;
+  label: string;
+  state: 'done' | 'current' | 'deviated' | 'todo';
+}
+
+export interface TeamPlanLineDeviationView {
+  step_index: number;
+  expected: string;
+  actual: string;
+}
+
+export interface TeamPlanLineView {
+  status: string;
+  total: number;
+  current_index: number | null;
+  current_label: string | null;
+  current_detail: string | null;
+  completed: boolean;
+  steps: TeamPlanLineStepView[];
+  deviation: TeamPlanLineDeviationView | null;
+  warnings: string[];
+}
+
+export function teamPlanLine(
+  myGamescript: string,
+  observedActions: TeamPlanObservedAction[],
+): TeamPlanLineView | null {
+  try {
+    const fn = (requireWasm() as unknown as {
+      team_plan_line_json?: (script: string, actionsJson: string) => string;
+    }).team_plan_line_json;
+    if (!fn) return null;
+    const raw = fn(myGamescript, JSON.stringify(observedActions));
+    if (!raw || raw === 'null') return null;
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === 'object' ? (parsed as TeamPlanLineView) : null;
+  } catch {
+    return null;
+  }
+}
+
 // ── G4 注入闭环（E-8 · 与 FFI 同名同义，L1-012） ──
 
 /**

@@ -757,8 +757,8 @@ export class AdvisorLlmPipelineCore {
           this.requestToken,
           'failed',
           'state_not_ok',
-          { kind: 'no_context', detail: 'state_not_ok' },
-          'state_unavailable',
+          'no_context',
+          'state_not_ok',
         );
       } else if (this.text || this.prevText) {
         this.text = '';

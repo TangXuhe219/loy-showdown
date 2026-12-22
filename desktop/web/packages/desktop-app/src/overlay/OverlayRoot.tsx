@@ -178,7 +178,7 @@ import { counterDamageKey } from './pageModel';
 import { normalizeSkillCategory } from './pageModel';
 // ADR-377 G27-6 / CORR-RECOG-065 §4：愿力格保留条件（用满 2 次 ⇒ 不画）
 import { isWishCellPossible } from './pageModel';
-import type { DefenseScenarioPreview, DevotionConsumerRule, SkillVariantsPreview } from '@web/wasm/battleCore';
+import type { DefenseScenarioPreview, DevotionConsumerRule, SkillVariantsPreview, TeamPlanLineView } from '@web/wasm/battleCore';
 // ★ ADR-404 G+H：属性中文名（「威胁最高·武系」标注）——属性名单一真相源 = shared-ui `typeColorMap`
 // （CORR-LINEUP-001：禁止另造表；与培养参考、draft 等消费方同一入口）。
 import { typeColorMap } from '@loyshowdown/shared-ui';
@@ -1484,6 +1484,8 @@ export interface BattleStateView {  turn: number | null;
   /** ADR-452 S4：E 层派生块（每字段 provenance/basedOn/stale；缺省 = 旧 DTO）。 */
   derived?: DerivedState;
   phase: string;
+  /** RM-LINEUP-007 B：我方剧本计划线（主窗 Rust 计算；缺省 = 无剧本/旧 DTO）。 */
+  planLine?: TeamPlanLineView | null;
   /**
    * ADR-244 D3/D5：阵亡/脱离补位窗口（双源取先到）。
    * 缺省/undefined = 无窗口；`null` 同义。候选与估值来自 wasm，前端只渲染。
@@ -2162,6 +2164,10 @@ function parseBattleState(json: string): BattleStateView {
       view.derived = obj.derived as DerivedState;
     }
     view.phase = str(obj.phase);
+    // RM-LINEUP-007 B：计划线视图（主窗 Rust 计算；缺省 = 无剧本/旧 DTO ⇒ 不渲染）
+    if (obj.planLine && typeof obj.planLine === 'object') {
+      view.planLine = obj.planLine as TeamPlanLineView;
+    }
     view.battleLive = obj.battleLive !== false;
     // ADR-223：合成态预览标记（**顶层**字段，仅 /hud-preview 置位；见渲染闸的 dev 旁路）
     if (obj.preview === true) view.preview = true;
@@ -4757,6 +4763,7 @@ function BattleCard(props: BattleCardProps) {
             reason: adviceReasonName ? `推荐 ${adviceReasonName}` : '',
             annotations: s.advice.annotations ?? [],
           }}
+          planLine={s.planLine ?? null}
         />
       ) : (
         <div style={{ padding: '14px 0', textAlign: 'center', color: C.textDim, fontSize: 'var(--ov-fs-sub)' }}>
