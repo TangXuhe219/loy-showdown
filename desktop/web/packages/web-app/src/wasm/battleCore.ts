@@ -2154,6 +2154,28 @@ export function teamPlanLine(
   }
 }
 
+/**
+ * RM-LINEUP-007 B：把当前计划步搜索偏置提示写入 wasm 会话。
+ *
+ * 纯逻辑在 Rust `battle_ai::team_plan::plan_prior_hint`（与计划线共享推进状态机）；
+ * 只软偏置搜索根层（不写真值/不限制合法集）。旧 wasm 缺导出 / 异常 ⇒ null（不阻断军师）。
+ */
+export function advisorSetPlanPrior(
+  myGamescript: string,
+  observedActions: TeamPlanObservedAction[],
+): string | null {
+  try {
+    const fn = (requireWasm() as unknown as {
+      advisor_set_plan_prior?: (script: string, actionsJson: string) => string;
+    }).advisor_set_plan_prior;
+    if (!fn) return null;
+    const raw = fn(myGamescript, JSON.stringify(observedActions));
+    return raw && raw.length > 0 ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
 // ── G4 注入闭环（E-8 · 与 FFI 同名同义，L1-012） ──
 
 /**

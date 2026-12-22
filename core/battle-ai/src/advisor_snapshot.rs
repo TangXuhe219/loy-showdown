@@ -38,6 +38,7 @@ use crate::enemy_model::EnemyModel;
 use crate::perception::belief::snapshot::VersionAnchors;
 use crate::perception::belief::stat_candidates::ObservedSlotStatCandidates;
 use crate::perception::belief::ObservedVisibility;
+use crate::team_plan::PlanPriorHint;
 
 /// 主窗导出 / Worker 导入的决策点搜索快照（全部字段纯数据，可无损往返）。
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -64,6 +65,10 @@ pub struct AdvisorSessionSnapshot {
     /// 不含隐藏真值；Worker 侧重建信念快照时用于收窄面板合法区间）。空 = 无证据。
     #[serde(default)]
     pub observed_stat_candidates: Vec<ObservedSlotStatCandidates>,
+    /// RM-LINEUP-007 B：主窗当前计划步偏置提示（只作搜索根层软偏置；Worker 原样沿用，
+    /// 不参与决策点指纹/真值账；`None` = 无剧本/已完成/偏离中）。
+    #[serde(default)]
+    pub plan_prior: Option<PlanPriorHint>,
 }
 
 /// 编码（postcard 规范二进制；默认特性 `alloc` 下的 `to_allocvec`）。
@@ -300,6 +305,16 @@ mod tests {
             reveals,
             belief_visibility: Some(belief_visibility),
             observed_stat_candidates: Vec::new(),
+            plan_prior: Some(PlanPriorHint {
+                step_index: 1,
+                goal: "setup_weather".into(),
+                actions: vec![crate::team_plan::PlanPriorAction {
+                    kind: "skill".into(),
+                    ref_id: Some("7160430".into()),
+                    label: "技能「冬至」".into(),
+                }],
+                warnings: vec![],
+            }),
         }
     }
 

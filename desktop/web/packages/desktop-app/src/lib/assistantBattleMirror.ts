@@ -82,6 +82,7 @@ import {
   installPriorBundle,
   priorBundleGeneration,
   teamPlanLine,
+  advisorSetPlanPrior,
   type CounterDamagePreview,
   type LegalActionView,
   type SkillDamagePreviewItem,
@@ -5545,6 +5546,38 @@ let lastInvariantDiffSig = '';
 
 let planLineCache: { key: string; view: TeamPlanLineView | null } | null = null;
 
+/** 从协议回合账本投影我方动作（计划线展示与搜索偏置提示共用，避免两处分叉）。 */
+function collectPlanObservedActions(): TeamPlanObservedAction[] {
+  const observed: TeamPlanObservedAction[] = [];
+  for (const round of getRoundHistory()) {
+    for (const a of round.actions) {
+      if (a.side !== 'my' || a.damageLine) continue;
+      if (!['skill', 'switch', 'magic', 'trait'].includes(a.kind)) continue;
+      observed.push({
+        kind: a.kind,
+        text: a.text,
+        skill_id: a.skillId ?? null,
+        switch_to_name: a.switchToName ?? null,
+      });
+    }
+  }
+  return observed;
+}
+
+/**
+ * RM-LINEUP-007 B：把我方当前计划步写入 wasm 会话（搜索根层软偏置；不写真值）。
+ * 逻辑在 Rust `team_plan::plan_prior_hint` 单源；无剧本/旧 wasm 缺导出 ⇒ 静默不偏置。
+ */
+function syncAdvisorPlanPrior(): void {
+  try {
+    const script = getFrozenGamescriptSnapshot();
+    if (!script) return;
+    advisorSetPlanPrior(script, collectPlanObservedActions());
+  } catch {
+    /* 计划偏置失败不得阻断军师搜索 */
+  }
+}
+
 /**
  * RM-LINEUP-007 B：我方剧本计划线（展示用）。
  *
@@ -5560,19 +5593,7 @@ function currentPlanLineForDto(): TeamPlanLineView | null {
     script = null;
   }
   if (!script) return null;
-  const observed: TeamPlanObservedAction[] = [];
-  for (const round of getRoundHistory()) {
-    for (const a of round.actions) {
-      if (a.side !== 'my' || a.damageLine) continue;
-      if (!['skill', 'switch', 'magic', 'trait'].includes(a.kind)) continue;
-      observed.push({
-        kind: a.kind,
-        text: a.text,
-        skill_id: a.skillId ?? null,
-        switch_to_name: a.switchToName ?? null,
-      });
-    }
-  }
+  const observed = collectPlanObservedActions();
   const key = `${script.length}:${script}|${observed
     .map((a) => `${a.kind}:${a.skill_id ?? ''}:${a.text}`)
     .join('|')}`;
@@ -7267,6 +7288,8 @@ function openAdvisorJobForDecisionPoint(): void {
   }
   // ADR-487：首次决策点补装（battleStart 之外的会话来源；幂等）。
   ensureAdvisorBeliefInstalled();
+  // RM-LINEUP-007 B：开作业/导出快照前先把当前计划步提示写入会话（无剧本/偏离/完成 ⇒ 清空）。
+  syncAdvisorPlanPrior();
   if (beliefWorldDomainGeneration() === 0 && !advisorBeliefPendingLogged) {
     advisorBeliefPendingLogged = true;
     diagLog(
@@ -7327,6 +7350,7 @@ function openAdvisorJobForDecisionPoint(): void {
 function openInlineAdvisorJob(key: string): void {
   if (key === advisorJobFpKey && advisorPumpTimer != null) return;
   advisorJobFpKey = key;
+  syncAdvisorPlanPrior();
   const started = advisorJobStart();
   if (started && started.jobId > 0) {
     startAdvisorPump(started.jobId);

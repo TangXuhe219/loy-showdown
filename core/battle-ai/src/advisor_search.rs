@@ -56,6 +56,7 @@ use crate::perception::belief::world_search::{
     build_team_belief_from_prior, public_job_decision_seed,
 };
 use crate::rng::SimpleRng;
+use crate::team_plan::PlanPriorHint;
 
 /// 我方 : 敌方 的迭代配比。初值沿用旧时间预算的比例（敌方预算 = 我方的 1/4）。
 /// P2-0 标定（2026-12-08，`core/wasm/bench_advisor_job.mjs`，6v6×4 技真实快照）：4:1 下
@@ -105,15 +106,17 @@ fn open_single_world(
     my_side: usize,
     enemy_side: usize,
     seed: u64,
+    plan_prior: Option<&PlanPriorHint>,
 ) -> (SideSearch, SideSearch) {
     let my = SideSearch {
         worlds: vec![WorldTree {
             world_index: 0,
             weight: 1.0,
-            tree: my_agent.open_tree(
+            tree: my_agent.open_tree_with_plan_prior(
                 state,
                 my_side,
                 SimpleRng::from_seed(derive_seed(seed, SEED_TAG_MY)),
+                plan_prior,
             ),
         }],
         agent: my_agent,
@@ -374,8 +377,43 @@ impl AdvisorSearchJob {
         seed: u64,
         belief: Option<AdvisorBeliefSetup>,
     ) -> Self {
+        Self::open_with_belief_and_plan(
+            my_agent,
+            enemy_agent,
+            state,
+            my_side,
+            enemy_side,
+            seed,
+            belief,
+            None,
+        )
+    }
+
+    /// 打开决策点搜索（RM-LINEUP-007 B：附带当前计划步软偏置提示）。
+    ///
+    /// `plan_prior` 只写到我方建议树的根层偏置槽位（`SearchTree.root_plan_prior`），
+    /// **不写 Q 账、不限制合法集、敌方预测树不偏置**；`None` 时与
+    /// [`Self::open_with_belief`] 完全一致（历史行为逐字节不变）。
+    pub fn open_with_belief_and_plan(
+        my_agent: MctsAgent,
+        enemy_agent: MctsAgent,
+        state: &BattleState,
+        my_side: usize,
+        enemy_side: usize,
+        seed: u64,
+        belief: Option<AdvisorBeliefSetup>,
+        plan_prior: Option<&PlanPriorHint>,
+    ) -> Self {
         let Some(setup) = belief else {
-            let (my, enemy) = open_single_world(my_agent, enemy_agent, state, my_side, enemy_side, seed);
+            let (my, enemy) = open_single_world(
+                my_agent,
+                enemy_agent,
+                state,
+                my_side,
+                enemy_side,
+                seed,
+                plan_prior,
+            );
             return Self {
                 my,
                 enemy,
@@ -421,8 +459,15 @@ impl AdvisorSearchJob {
             &setup.world,
         );
         if let Some(reason) = world_set.fallback_reason.clone() {
-            let (my, enemy) =
-                open_single_world(my_agent, enemy_agent, state, my_side, enemy_side, seed);
+            let (my, enemy) = open_single_world(
+                my_agent,
+                enemy_agent,
+                state,
+                my_side,
+                enemy_side,
+                seed,
+                plan_prior,
+            );
             let progress = AdvisorBeliefProgress {
                 belief_source: "fallback_single_world".to_string(),
                 snapshot_hash: snapshot.snapshot_hash.clone(),
@@ -456,8 +501,15 @@ impl AdvisorSearchJob {
         let Some(domain) = setup.domain.as_deref() else {
             // 理论上不可达：domain=None 时 sample_belief_worlds 已返回 domain_missing 回退；
             // 仍按显式回退处理（不 panic，L1-019）。
-            let (my, enemy) =
-                open_single_world(my_agent, enemy_agent, state, my_side, enemy_side, seed);
+            let (my, enemy) = open_single_world(
+                my_agent,
+                enemy_agent,
+                state,
+                my_side,
+                enemy_side,
+                seed,
+                plan_prior,
+            );
             let progress = AdvisorBeliefProgress {
                 belief_source: "fallback_single_world".to_string(),
                 snapshot_hash: snapshot.snapshot_hash.clone(),
@@ -506,7 +558,7 @@ impl AdvisorSearchJob {
             my_worlds.push(WorldTree {
                 world_index: world.world_index,
                 weight: world.weight,
-                tree: my_agent.open_tree(&masked, my_side, my_rng),
+                tree: my_agent.open_tree_with_plan_prior(&masked, my_side, my_rng, plan_prior),
             });
             enemy_worlds.push(WorldTree {
                 world_index: world.world_index,
@@ -989,6 +1041,109 @@ mod tests {
             && a.iter().zip(b.iter()).all(|((aa, sa), (ab, sb))| {
                 aa == ab && sa.visits == sb.visits && sa.total_reward.to_bits() == sb.total_reward.to_bits()
             })
+    }
+
+    #[test]
+    fn open_with_plan_bias_sets_my_root_prior_only() {
+        let mut state = job_state();
+        state.sides[0].pets[0].spec.skills[0].id = "7160430".to_string();
+        let hint = PlanPriorHint {
+            step_index: 1,
+            goal: "setup_weather".to_string(),
+            actions: vec![crate::team_plan::PlanPriorAction {
+                kind: "skill".to_string(),
+                ref_id: Some("7160430".to_string()),
+                label: "技能「撞击」".to_string(),
+            }],
+            warnings: vec![],
+        };
+        let job = AdvisorSearchJob::open_with_belief_and_plan(
+            machine(),
+            machine(),
+            &state,
+            0,
+            1,
+            7,
+            None,
+            Some(&hint),
+        );
+        let my_slots = job.my.worlds[0]
+            .tree
+            .as_ref()
+            .and_then(|t| t.root_plan_prior_slots())
+            .expect("我方树应有计划先验槽位");
+        assert_eq!(my_slots.get(&0), Some(&1.0), "技能 0 槽位应被偏置");
+        let enemy_slots = job.enemy.worlds[0]
+            .tree
+            .as_ref()
+            .and_then(|t| t.root_plan_prior_slots());
+        assert!(enemy_slots.is_none(), "敌方预测树不施加我方计划偏置");
+
+        // 无提示 = 旧行为（两树均无计划先验）
+        let plain = open_job(&state, 7);
+        assert!(plain.my.worlds[0]
+            .tree
+            .as_ref()
+            .and_then(|t| t.root_plan_prior_slots())
+            .is_none());
+    }
+
+    #[test]
+    fn plan_bias_increases_target_visits_and_does_not_force() {
+        let mut state = job_state();
+        state.sides[0].pets[0].spec.skills[0].id = "7160430".to_string();
+        let hint = PlanPriorHint {
+            step_index: 1,
+            goal: "setup_weather".to_string(),
+            actions: vec![crate::team_plan::PlanPriorAction {
+                kind: "skill".to_string(),
+                ref_id: Some("7160430".to_string()),
+                label: "技能「撞击」".to_string(),
+            }],
+            warnings: vec![],
+        };
+        let mut base = open_job(&state, 77);
+        base.step(200);
+        let mut biased = AdvisorSearchJob::open_with_belief_and_plan(
+            machine(),
+            machine(),
+            &state,
+            0,
+            1,
+            77,
+            None,
+            Some(&hint),
+        );
+        biased.step(200);
+        let target = BattleAction::UseSkill {
+            skill_index: 0,
+            use_resonance: false,
+            skill_choice: None,
+        };
+        let target_visits = |job: &AdvisorSearchJob| -> u32 {
+            job.progress()
+                .my_stats
+                .iter()
+                .filter(|(a, _)| *a == target)
+                .map(|(_, s)| s.visits)
+                .sum()
+        };
+        let base_v = target_visits(&base);
+        let biased_v = target_visits(&biased);
+        assert!(
+            biased_v > base_v,
+            "计划先验应让目标动作拿到更多真实模拟（base={base_v}, biased={biased_v}）"
+        );
+        // 软偏置不是硬决策：根层仍完整展开并访问全部动作，Q 账只来自真实模拟。
+        let p = biased.progress();
+        assert!(p.my_stats.len() >= 3, "根层动作表必须完整: {:?}", p.my_stats.len());
+        assert!(
+            p.my_stats.iter().all(|(_, s)| s.visits > 0),
+            "不得因计划偏置跳过其它合法动作: {:?}",
+            p.my_stats
+        );
+        let stats_sum: u32 = p.my_stats.iter().map(|(_, s)| s.visits).sum();
+        assert_eq!(stats_sum, p.my_simulations, "根层访问总和=模拟数（无虚拟访问注入）");
     }
 
     /// ADR-460 P1 验收：同种子分 10 次 `step(100)` 与一次 `step(1000)`，根层统计逐值相等。

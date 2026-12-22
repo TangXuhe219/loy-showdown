@@ -58,6 +58,7 @@ use crate::advisor_search::{
 };
 use crate::enemy_model::{EnemyModel, TendencySummary};
 use crate::mcts_agent::{ActionStats, MctsAgent};
+use crate::team_plan::PlanPriorHint;
 use crate::nash_solver::NashSolver;
 use crate::opponent_sampler::HabitOpponentSampler;
 use crate::payoff_matrix::{solve_equilibrium, CellValuation, PayoffMatrixBuilder};
@@ -505,12 +506,26 @@ impl<'a> BattleAdvisor<'a> {
         seed: u64,
         belief: Option<&AdvisorBeliefSetup>,
     ) -> AdvisorSearchJob {
+        self.open_search_job_with_belief_and_plan(state, seed, belief, None)
+    }
+
+    /// ADR-487 + RM-LINEUP-007 B：带可选计划步偏置提示打开搜索作业。
+    ///
+    /// `plan_prior` 只写入我方建议树根层偏置通道（`SearchTree.root_plan_prior`），
+    /// 不写 Q 账、不限制合法动作；`None` 时与 [`Self::open_search_job_with_belief`] 等价。
+    pub fn open_search_job_with_belief_and_plan(
+        &self,
+        state: &BattleState,
+        seed: u64,
+        belief: Option<&AdvisorBeliefSetup>,
+        plan_prior: Option<&PlanPriorHint>,
+    ) -> AdvisorSearchJob {
         // 我方建议机体：纯估值（关前置启发式）+ 叶评估器（无网 = 随机 rollout，旧行为）。
         let my_agent = self.build_search_machine(true);
         // 敌方预测机体：rollout 策略与旧实现一致（None）。P1 只做结构重构，不改搜索策略；
         // 「军师搜索统一机体」（ADR-460 D2.5）随 P2 零预算上线时切换。
         let enemy_agent = self.build_search_machine(false);
-        AdvisorSearchJob::open_with_belief(
+        AdvisorSearchJob::open_with_belief_and_plan(
             my_agent,
             enemy_agent,
             state,
@@ -518,6 +533,7 @@ impl<'a> BattleAdvisor<'a> {
             self.enemy_side,
             seed,
             belief.cloned(),
+            plan_prior,
         )
     }
 
