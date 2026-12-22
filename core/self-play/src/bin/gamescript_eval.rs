@@ -78,6 +78,14 @@ struct Args {
     #[arg(long, default_value = "assets/seed_data/gamescript_authored_v1.json")]
     authored: PathBuf,
 
+    /// mined 剧本库（`mined_e<idx>_v<variant>` 骨架用；默认 seed_data/gamescript_library.json）。
+    #[arg(long, default_value = "assets/seed_data/gamescript_library.json")]
+    library: PathBuf,
+
+    /// 骨架 id（authored id 或 mined_e<idx>_v<variant>；teamcard 臂忽略）。
+    #[arg(long, default_value = "authored_snow_v1")]
+    skeleton: String,
+
     /// 队卡（team_gamescript/v1）适配输入：{id,name,fingerprint,member_forms?,gamescript:{schema,vocab_version?,steps}}。
     /// 传此参数时必须 `--arm teamcard`。
     #[arg(long)]
@@ -219,7 +227,7 @@ mod run {
             // 复核 W1：--authored 在 teamcard 下不生效，显式提示而非静默忽略。
             eprintln!("[teamcard] 注：--authored 在 teamcard 臂下不生效（骨架来源 = --team-card）");
         }
-        let (skeleton, card_warnings) = if teamcard_arm {
+        let (skeleton, card_warnings, warning_prefix) = if teamcard_arm {
             let card_path = team_card_path
                 .as_ref()
                 .ok_or_else(|| anyhow::anyhow!("--arm teamcard 必须配 --team-card <队卡 JSON>"))?;
@@ -261,19 +269,31 @@ mod run {
             for w in &conv.warnings {
                 eprintln!("[teamcard] {w}");
             }
-            (conv.skeleton, conv.warnings)
+            (conv.skeleton, conv.warnings, "team_card")
+        } else if battle_ai::gamescript_agent::parse_mined_skeleton_id(&args.skeleton).is_some() {
+            let library_path = ai_bench::resolve_input(&args.library);
+            let conv = battle_ai::gamescript_agent::load_mined_skeleton(
+                &library_path,
+                &args.skeleton,
+            )
+            .map_err(anyhow::Error::msg)?;
+            for w in &conv.warnings {
+                eprintln!("[mined] {w}");
+            }
+            (conv.skeleton, conv.warnings, "mined")
         } else {
             (
                 battle_ai::gamescript_agent::load_authored_skeleton(
                     &authored_path,
-                    "authored_snow_v1",
+                    &args.skeleton,
                 )
                 .map_err(anyhow::Error::msg)?,
                 Vec::new(),
+                "authored",
             )
         };
         for w in &card_warnings {
-            identity_gaps.push(format!("team_card:{w}"));
+            identity_gaps.push(format!("{warning_prefix}:{w}"));
         }
         if skeleton.vocab_version != vocab_version {
             anyhow::bail!(
@@ -828,6 +848,8 @@ mod tests {
             config: PathBuf::from("docs/evals/ai-bench/pool_v1.json"),
             side1_team: "corpus_control".to_string(),
             authored: PathBuf::from("assets/seed_data/gamescript_authored_v1.json"),
+            library: PathBuf::from("assets/seed_data/gamescript_library.json"),
+            skeleton: "authored_snow_v1".to_string(),
             team_card: None,
         };
         let code = run::run(&args).expect("run ok");
@@ -888,6 +910,8 @@ mod tests {
             config: PathBuf::from("docs/evals/ai-bench/pool_v1.json"),
             side1_team: "corpus_control".to_string(),
             authored: PathBuf::from("assets/seed_data/gamescript_authored_v1.json"),
+            library: PathBuf::from("assets/seed_data/gamescript_library.json"),
+            skeleton: "authored_snow_v1".to_string(),
             team_card: Some(card_path.clone()),
         };
         let code = run::run(&args).expect("run ok");

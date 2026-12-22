@@ -36,7 +36,8 @@ use anyhow::{anyhow, bail, Context, Result};
 use serde_json::{json, Value};
 
 use battle_ai::gamescript_agent::{
-    load_authored_skeleton, AuthoredSkeletonEntry, GamescriptAgent,
+    load_authored_skeleton, load_mined_skeleton, parse_mined_skeleton_id, AuthoredSkeletonEntry,
+    GamescriptAgent,
 };
 use battle_ai::perception::belief::prior_bundle::PriorBundle;
 use battle_ai::perception::belief::snapshot::VersionAnchors;
@@ -443,10 +444,27 @@ impl GamescriptPlanAssets {
             );
         }
         let authored_path = p("gamescript_authored_v1.json");
+        let library_path = p("gamescript_library.json");
         let mut skeletons = HashMap::new();
         for sid in skeleton_ids {
-            let entry = load_authored_skeleton(&authored_path, sid)
-                .map_err(|e| anyhow!("加载 authored 骨架 `{sid}` 失败: {e}"))?;
+            // RM-LINEUP-007 P2：`mined_e<idx>_v<variant>` 走 mined→AuthoredSkeletonEntry 适配；
+            // 其它 id 保持 authored 库原路径。mined 适配 warning（低支持/截断/动作跳过）
+            // 显式打印到 stderr，不静默（L1-019）。
+            let entry = if parse_mined_skeleton_id(sid).is_some() {
+                let conv = load_mined_skeleton(&library_path, sid)
+                    .map_err(|e| anyhow!("加载 mined 骨架 `{sid}` 失败: {e}"))?;
+                if !conv.warnings.is_empty() {
+                    eprintln!(
+                        "[gamescript_plan] mined 骨架 {sid} 适配警告（{} 条）: {}",
+                        conv.warnings.len(),
+                        conv.warnings.join(", ")
+                    );
+                }
+                conv.skeleton
+            } else {
+                load_authored_skeleton(&authored_path, sid)
+                    .map_err(|e| anyhow!("加载 authored 骨架 `{sid}` 失败: {e}"))?
+            };
             if entry.vocab_version != vocab.vocab_version {
                 bail!(
                     "gamescript_plan 骨架 `{sid}` vocab_version {} ≠ 词表 {}（ADR-466 D1 单源约束）",
