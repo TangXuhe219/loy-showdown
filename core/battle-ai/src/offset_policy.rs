@@ -106,6 +106,86 @@ pub struct BoundedExploitSolution {
     pub lambda: f64,
 }
 
+/// 置信度门控有界剥削累计诊断（跨决策/跨局累计；用于定因 λ 是否真打开）。
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct BoundedExploitStats {
+    /// `search()` 进入 bounded 分支的调用次数（含解出 None 的回退）。
+    pub calls: u64,
+    /// `bounded_exploit_solution` 返回 None、回退旧路径的次数。
+    pub solution_none: u64,
+    /// 解出解的决策次数。
+    pub decisions: u64,
+    /// 生效 `λ > 0` 的决策次数。
+    pub lambda_positive: u64,
+    pub lambda_sum: f64,
+    pub lambda_budget_sum: f64,
+    pub confidence_sum: f64,
+    pub n_obs_sum: u64,
+    pub gain_sum: f64,
+    pub exploitability_sum: f64,
+    pub base_exploitability_sum: f64,
+    /// `λ_budget == 0`（预算/可行域约束把偏移压死）的次数。
+    pub budget_zero: u64,
+    /// `n_obs < min_samples` 门控拦截次数。
+    pub gate_min_samples: u64,
+    /// 样本够但 `gain < margin` 门控拦截次数。
+    pub gate_margin: u64,
+    /// `λ = confidence` 截断（λ_budget > confidence 且 λ>0）的次数。
+    pub lambda_confidence_capped: u64,
+}
+
+impl BoundedExploitStats {
+    pub fn is_empty(&self) -> bool {
+        self.calls == 0
+    }
+
+    /// 记录一次成功求解（`calls` 由调用方在进入分支时先自增）。
+    pub fn record(&mut self, cfg: &BoundedExploitConfig, sol: &BoundedExploitSolution) {
+        self.decisions = self.decisions.saturating_add(1);
+        self.lambda_sum += sol.lambda;
+        self.lambda_budget_sum += sol.lambda_budget;
+        self.confidence_sum += sol.confidence;
+        self.n_obs_sum = self.n_obs_sum.saturating_add(u64::from(sol.n_obs));
+        self.gain_sum += sol.gain;
+        self.exploitability_sum += sol.exploitability;
+        self.base_exploitability_sum += sol.base_exploitability;
+        if sol.lambda > 0.0 {
+            self.lambda_positive = self.lambda_positive.saturating_add(1);
+        }
+        if sol.lambda_budget <= 0.0 {
+            self.budget_zero = self.budget_zero.saturating_add(1);
+        }
+        if sol.n_obs < cfg.min_samples {
+            self.gate_min_samples = self.gate_min_samples.saturating_add(1);
+        } else if sol.gain < cfg.margin {
+            self.gate_margin = self.gate_margin.saturating_add(1);
+        }
+        if sol.lambda > 0.0 && sol.lambda_budget > sol.confidence + 1e-12 {
+            self.lambda_confidence_capped = self.lambda_confidence_capped.saturating_add(1);
+        }
+    }
+
+    pub fn merge(&mut self, other: &Self) {
+        self.calls = self.calls.saturating_add(other.calls);
+        self.solution_none = self.solution_none.saturating_add(other.solution_none);
+        self.decisions = self.decisions.saturating_add(other.decisions);
+        self.lambda_positive = self.lambda_positive.saturating_add(other.lambda_positive);
+        self.lambda_sum += other.lambda_sum;
+        self.lambda_budget_sum += other.lambda_budget_sum;
+        self.confidence_sum += other.confidence_sum;
+        self.n_obs_sum = self.n_obs_sum.saturating_add(other.n_obs_sum);
+        self.gain_sum += other.gain_sum;
+        self.exploitability_sum += other.exploitability_sum;
+        self.base_exploitability_sum += other.base_exploitability_sum;
+        self.budget_zero = self.budget_zero.saturating_add(other.budget_zero);
+        self.gate_min_samples = self.gate_min_samples.saturating_add(other.gate_min_samples);
+        self.gate_margin = self.gate_margin.saturating_add(other.gate_margin);
+        self.lambda_confidence_capped = self
+            .lambda_confidence_capped
+            .saturating_add(other.lambda_confidence_capped);
+    }
+}
+
 /// 置信度门控有界剥削：Dirichlet 后验倾向 + Nash 安全底 + exploitability 预算刹车 + 混合策略。
 ///
 /// 输入 `values`（m×n，我方行/对手列，∈[0,1]）、`counts`（对手动作列计数）、`prior`

@@ -356,6 +356,10 @@ struct MatchupResult {
     belief_stats: BeliefSearchAccumulator,
     /// ADR-505：受测方（side 0）为 style_* 时的 observed/belief 决策统计。
     style_belief_stats: StyleBeliefStats,
+    /// RM-AI-020 Batch 1 定因：受测方 bounded 决策累计统计（λ 是否真打开/门控拦截）。
+    bounded_self_stats: battle_ai::offset_policy::BoundedExploitStats,
+    /// RM-AI-020 Batch 1 定因：对手 bounded 臂累计统计。
+    bounded_opp_stats: battle_ai::offset_policy::BoundedExploitStats,
 }
 
 // ─────────────────────────── 运行时上下文（资产/模型） ───────────────────────────
@@ -648,6 +652,34 @@ fn round4(v: f64) -> f64 {
 
 fn round6(v: f64) -> f64 {
     (v * 1_000_000.0).round() / 1_000_000.0
+}
+
+fn bounded_stats_json(s: &battle_ai::offset_policy::BoundedExploitStats) -> Value {
+    let calls = s.calls.max(1) as f64;
+    let decisions = s.decisions.max(1) as f64;
+    json!({
+        "calls": s.calls,
+        "solution_none": s.solution_none,
+        "decisions": s.decisions,
+        "lambda_positive": s.lambda_positive,
+        "lambda_positive_rate_all_calls": round4(s.lambda_positive as f64 / calls),
+        "lambda_positive_rate_solved": round4(s.lambda_positive as f64 / decisions),
+        "mean_lambda": round4(s.lambda_sum / decisions),
+        "mean_lambda_budget": round4(s.lambda_budget_sum / decisions),
+        "mean_confidence": round4(s.confidence_sum / decisions),
+        "mean_n_obs": round4(s.n_obs_sum as f64 / decisions),
+        "mean_gain": round4(s.gain_sum / decisions),
+        "mean_exploitability": round4(s.exploitability_sum / decisions),
+        "mean_base_exploitability": round4(s.base_exploitability_sum / decisions),
+        "budget_zero": s.budget_zero,
+        "budget_zero_rate": round4(s.budget_zero as f64 / decisions),
+        "gate_min_samples": s.gate_min_samples,
+        "gate_min_samples_rate": round4(s.gate_min_samples as f64 / decisions),
+        "gate_margin": s.gate_margin,
+        "gate_margin_rate": round4(s.gate_margin as f64 / decisions),
+        "lambda_confidence_capped": s.lambda_confidence_capped,
+        "lambda_confidence_capped_rate": round4(s.lambda_confidence_capped as f64 / decisions),
+    })
 }
 
 fn opponent_category(def: &AgentDef) -> String {
@@ -1124,6 +1156,16 @@ fn run_hidden_matchup(
             game_outcomes,
             game_traces,
         });
+    }
+    if let Some(p) = persistent_a0.as_ref() {
+        if let Some(st) = p.bounded_exploit_stats() {
+            out.bounded_self_stats = st;
+        }
+    }
+    if let Some(p) = persistent_a1.as_ref() {
+        if let Some(st) = p.bounded_exploit_stats() {
+            out.bounded_opp_stats = st;
+        }
     }
     Ok(out)
 }
@@ -2158,6 +2200,16 @@ pub fn run_hidden_pool(cfg: &HiddenPoolConfig) -> Result<HiddenPoolRun> {
             .flat_map(|w| w.game_traces.iter())
             .map(|t| serde_json::to_value(t).unwrap_or(Value::Null))
             .collect();
+        let self_bounded_stats_json = if r.bounded_self_stats.is_empty() {
+            Value::Null
+        } else {
+            bounded_stats_json(&r.bounded_self_stats)
+        };
+        let opp_bounded_stats_json = if r.bounded_opp_stats.is_empty() {
+            Value::Null
+        } else {
+            bounded_stats_json(&r.bounded_opp_stats)
+        };
         matrix.push(json!({
             "self": self_def.id,
             "self_label": self_def.label.clone().unwrap_or_else(|| self_def.id.clone()),
@@ -2186,6 +2238,8 @@ pub fn run_hidden_pool(cfg: &HiddenPoolConfig) -> Result<HiddenPoolRun> {
             "multi_world": multi_json,
             "game_outcomes": game_outcomes_json,
             "game_traces": game_traces_json,
+            "self_bounded_stats": self_bounded_stats_json,
+            "opponent_bounded_stats": opp_bounded_stats_json,
         }));
     }
 

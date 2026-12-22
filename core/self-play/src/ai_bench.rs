@@ -895,9 +895,13 @@ pub(crate) fn build_agent(
             if let Some(v) = def.bounded_state_conditional {
                 cfg.state_conditional = v;
             }
-            let agent = SelfPlayAgent::nash(valuation, rollout_turns, None)
-                .with_bounded_exploit(cfg)
-                .without_frontier_heuristics();
+            let mut agent = SelfPlayAgent::nash(valuation, rollout_turns, None)
+                .with_bounded_exploit(cfg);
+            // 默认关闭前置启发式（既有偏移臂口径）；显式 frontier_heuristics=true 时开启
+            // （对称 sanity 诊断用；旧配置未设该字段 ⇒ 行为不变）。
+            if !def.frontier_heuristics.unwrap_or(false) {
+                agent = agent.without_frontier_heuristics();
+            }
             Ok(agent)
         }
         "human_clone" | "gamescript_plan" => bail!(

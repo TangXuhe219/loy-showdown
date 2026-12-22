@@ -223,6 +223,23 @@ impl SelfPlayAgent {
         self
     }
 
+    /// RM-AI-020 Batch 1 定因：bounded 累计诊断（非 Nash/未启用返回 None）。
+    pub fn bounded_exploit_stats(
+        &self,
+    ) -> Option<battle_ai::offset_policy::BoundedExploitStats> {
+        match self {
+            SelfPlayAgent::Nash(a) => {
+                let stats = a.bounded_exploit_stats();
+                if stats.is_empty() {
+                    None
+                } else {
+                    Some(stats)
+                }
+            }
+            _ => None,
+        }
+    }
+
     /// 对手原型层：关 Nash 机体的**前置启发式短路**——让有界偏移真正上场
     /// （实测短路主导速杀局、偏移无从触发；见 `battle_ai::payoff_matrix` 字段文档）。
     pub fn without_frontier_heuristics(mut self) -> Self {
