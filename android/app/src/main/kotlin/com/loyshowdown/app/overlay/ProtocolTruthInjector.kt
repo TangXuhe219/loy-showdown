@@ -28,9 +28,11 @@ import uniffi.loy_showdown_ffi.battleApplyProtocolLive
  * 按 `(side, slot)` 装配出战宠 `skillRuntime`（ADR-459 P2-1，Android 同契约）。
  *
  * 数据源 = `ProtocolCaptureProbe.creatureFullJson()`（`{lineup,round}`；round 含
- * `myOnField`/`enemy` 的 `dynamicSkills` 与 `chargingSkillId`）。我方取 myOnField[0]；
- * 敌方按 roster 簇号命中（缺簇回落 onField）。技能 id→名取 `probe.skillPools`
- * 同侧同槽的 equipped_ids/equipped_names 逐位映射；未命中不带 name（Rust 显式降级）。
+ * `myOnField`/`enemy` 的 `dynamicSkills` 与 `chargingSkillId`）。**只装我方**（myOnField[0]）：
+ * 敌方动态栏只下发已揭示子集、`state` 恒 0/缺 `f35`（ADR-349 §4 + 2026-12-23 实机），
+ * 不能当技能回合态真值（否则误标 cooldown_missing 或清空敌方蓄力）。技能 id→名取
+ * `probe.skillPools` 同侧同槽的 equipped_ids/equipped_names 逐位映射；未命中不带 name
+ * （Rust 显式降级）。
  */
 private fun buildSkillRuntimeBySlot(
     probe: ProtocolCaptureProbe.State,
@@ -72,23 +74,7 @@ private fun buildSkillRuntimeBySlot(
         val c = round.optJSONArray("myOnField")?.optJSONObject(0)
         if (c != null) runtimeFor(c, nameMap("my", mySlot))?.let { out["my" to mySlot] = it }
     }
-    val enemySlot = probe.enemyActiveSlot
-    if (enemySlot in 1..6) {
-        val arr = round.optJSONArray("enemy")
-        val cluster = probe.enemyRoster.firstOrNull { it.slot == enemySlot }?.clusterId ?: 0L
-        var hit: JSONObject? = null
-        if (arr != null) {
-            for (i in 0 until arr.length()) {
-                val c = arr.optJSONObject(i) ?: continue
-                if (cluster > 0L && c.optLong("clusterId", 0L) == cluster) {
-                    hit = c
-                    break
-                }
-                if (hit == null && c.optBoolean("onField", false)) hit = c
-            }
-        }
-        if (hit != null) runtimeFor(hit, nameMap("enemy", enemySlot))?.let { out["enemy" to enemySlot] = it }
-    }
+    // 敌方不装配（协议事实：已揭示子集 + state 恒 0/缺 f35；冷却/蓄力由引擎规则推演）。
     return out
 }
 
@@ -124,9 +110,10 @@ internal fun buildProtocolLivePayload(probe: ProtocolCaptureProbe.State): String
         }
     }
 
-    // ADR-459 P2-1：双方出战宠技能回合态（冷却/蓄力）真值随行（与 Windows 同契约）。
+    // ADR-459 P2-1：我方出战宠技能回合态（冷却/蓄力）真值随行（与 Windows 同契约）。
     // 来源 = creatureFull.round 的 dynamicSkills + chargingSkillId；技能 id→名用 probe
     // skillPools（equipped_ids/equipped_names 逐位对应）解析，缺名不猜（Rust 侧记 incomplete）。
+    // 敌方不装配（协议动态栏是已揭示子集且 state 恒 0/缺 f35，见 buildSkillRuntimeBySlot）。
     val skillRuntimeBySlot = buildSkillRuntimeBySlot(probe)
 
     fun rows(side: String, activeKnown: Boolean, clusterToSlot: Map<Long, Int>): JSONArray = JSONArray().apply {

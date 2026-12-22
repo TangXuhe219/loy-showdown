@@ -192,7 +192,12 @@ pub fn engine_desync_payload(
 
 /// ADR-459 P2-1：当前决策点是否依赖未被协议真值覆盖的技能回合态（冷却/蓄力）。
 ///
-/// 只看**双方当前出战且可战**的精灵（决策/预测直接依赖其冷却与蓄力）：
+/// **只看我方（`home_side_idx`，缺省 0）当前出战且可战精灵**——协议 `skillRuntime`
+/// 只在己方视角可观测：己方回合观测（131a）creature 动态栏带完整 SkillState 与 `state.f35`；
+/// 敌方动态栏只下发已揭示子集、`state` 恒 0（或空）且常态缺 `f35`（ADR-349 §4 +
+/// 2026-12-23 实机复验）。敌方冷却/蓄力继续由引擎规则从公开施放推演，不纳入本门禁
+/// （否则敌方一有冷却就误停发；缺口登记见数据债台账）。
+///
 /// - 无技能回合态观测（`observed=false`）且引擎存在正冷却/蓄力 ⇒ 对应字段缺失；
 /// - 观测到但字段/映射不完整（`cooldown_missing` / `charging_missing`）⇒ 对应字段缺失。
 ///
@@ -203,37 +208,36 @@ pub fn runtime_missing_fields(
     runtime: &battle_core::protocol_apply::RuntimeTruthTable,
 ) -> Vec<&'static str> {
     let mut missing: Vec<&'static str> = Vec::new();
-    for side_idx in 0..state.sides.len().min(2) {
-        let Some(side) = state.sides.get(side_idx) else {
-            continue;
-        };
-        let Some(pet) = side.pets.get(side.current_idx) else {
-            continue;
-        };
-        if pet.fainted || pet.is_placeholder {
-            continue;
+    let side_idx = state.home_side_idx.unwrap_or(0).min(1);
+    let Some(side) = state.sides.get(side_idx) else {
+        return missing;
+    };
+    let Some(pet) = side.pets.get(side.current_idx) else {
+        return missing;
+    };
+    if pet.fainted || pet.is_placeholder {
+        return missing;
+    }
+    let rt = runtime
+        .get(side_idx)
+        .and_then(|m| m.get(&side.current_idx))
+        .copied()
+        .unwrap_or_default();
+    let has_cd = pet.skill_cooldowns.values().any(|v| *v > 0);
+    let has_charge = pet.charging_skill_index.is_some();
+    if !rt.observed {
+        if has_cd {
+            missing.push("skill_cooldowns");
         }
-        let rt = runtime
-            .get(side_idx)
-            .and_then(|m| m.get(&side.current_idx))
-            .copied()
-            .unwrap_or_default();
-        let has_cd = pet.skill_cooldowns.values().any(|v| *v > 0);
-        let has_charge = pet.charging_skill_index.is_some();
-        if !rt.observed {
-            if has_cd && !missing.contains(&"skill_cooldowns") {
-                missing.push("skill_cooldowns");
-            }
-            if has_charge && !missing.contains(&"charging_skill") {
-                missing.push("charging_skill");
-            }
-        } else {
-            if rt.cooldown_missing && !missing.contains(&"skill_cooldowns") {
-                missing.push("skill_cooldowns");
-            }
-            if rt.charging_missing && !missing.contains(&"charging_skill") {
-                missing.push("charging_skill");
-            }
+        if has_charge {
+            missing.push("charging_skill");
+        }
+    } else {
+        if rt.cooldown_missing {
+            missing.push("skill_cooldowns");
+        }
+        if rt.charging_missing {
+            missing.push("charging_skill");
         }
     }
     missing
@@ -694,6 +698,34 @@ mod tests {
             },
         );
         assert!(state_incomplete_payload(&st, &table).is_none());
+    }
+
+    /// 2026-12-23 实机（WIN-cand-493e6d1）：敌方回合观测（131a）动态栏只含已揭示子集且
+    /// `state` 恒 0 ⇒ 敌方冷却无协议真值可重锚；门禁只看我方，不得因敌方引擎冷却误停发。
+    /// 我方真值缺口仍必须停发。
+    #[test]
+    fn state_incomplete_ignores_enemy_side_rule_cooldowns() {
+        let mut st = state_with_my_source("carried");
+        let home = st.home_side_idx.unwrap_or(0);
+        let enemy = 1 - home;
+        let enemy_idx = st.sides[enemy].current_idx;
+        st.sides[enemy].pets[enemy_idx]
+            .skill_cooldowns
+            .insert("撞击".to_string(), 1);
+        st.sides[enemy].pets[enemy_idx].charging_skill_index = Some(0);
+        let table: battle_core::protocol_apply::RuntimeTruthTable = Default::default();
+        assert!(
+            state_incomplete_payload(&st, &table).is_none(),
+            "敌方冷却/蓄力不走协议 skillRuntime 门禁，不得误停发"
+        );
+
+        let home_idx = st.sides[home].current_idx;
+        st.sides[home].pets[home_idx]
+            .skill_cooldowns
+            .insert("撞击".to_string(), 1);
+        let payload = state_incomplete_payload(&st, &table).expect("我方缺口必须停发");
+        let v: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(v["missingFields"], serde_json::json!(["skill_cooldowns"]));
     }
 
     /// 停发载荷必须带**机读**宠物名与回合号，UI 才能自己组句（不做中文解析）。

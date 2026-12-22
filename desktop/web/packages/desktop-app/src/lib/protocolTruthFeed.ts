@@ -71,7 +71,7 @@ import { isComboFollowup } from './comboFollowup';
 // ADR-393：身份仲裁纯函数（唯一簇主 / 死讯反证；零依赖，单测见 tests/identity_arbiter.test.ts）。
 import { deathIdentityVerdict, soleOwnerIdentity } from './identityArbiter';
 import { loadSkillCatalog } from '@web/data/skillCatalog';
-import { buildSkillRuntimePayload } from './protocolSkillRuntime';
+import { buildSkillRuntimePayloadForSide } from './protocolSkillRuntime';
 import { loadPetCatalog } from '@web/data/petCatalog';
 // 2026-11-14：游戏自身技能战斗表合并（图鉴缺行 → 补全/校正；修「技能面少技 + 无预估」）
 import { mergeGameSkillConf, type SkillCombatMeta } from './skillCombatTable';
@@ -4742,20 +4742,21 @@ export function getProtocolBattleCreatures() {
  * + `state.f35 chargingSkillId`。技能 id → 引擎名走现有 `protocolSkillNameOf` 单点；
  * 解析不到名字时**不带 name 键**（Rust 侧记 incomplete，不猜）。未观测到动态技能栏
  * （如旧壳 / 场下我方无动态栏）返回 undefined ⇒ Rust 按未观测处理。
+ *
+ * **仅己方视角**（`buildSkillRuntimePayloadForSide` 单点守卫）：敌方动态栏是已揭示子集
+ * 且 state 恒 0/缺 f35（ADR-349 §4 + 2026-12-23 实机）⇒ 不可当回合态真值。
  */
 function skillRuntimeForRow(
   side: 'my' | 'enemy',
   petName: string,
 ): Record<string, unknown> | undefined {
-  const lists =
-    side === 'my'
-      ? [...(battleCreatures?.myOnField ?? []), ...(battleCreatures?.my ?? [])]
-      : battleCreatures?.enemy ?? [];
+  if (side !== 'my') return undefined;
+  const lists = [...(battleCreatures?.myOnField ?? []), ...(battleCreatures?.my ?? [])];
   for (const c of lists) {
     const nm = c.petName || c.name || '';
     if (!nm) continue;
     if (!samePetIdentity(nm, petName) && !samePetIdentity(c.name || '', petName)) continue;
-    const payload = buildSkillRuntimePayload(c, (id) => protocolSkillNameOf(id));
+    const payload = buildSkillRuntimePayloadForSide(side, c, (id) => protocolSkillNameOf(id));
     if (payload) return payload;
   }
   return undefined;

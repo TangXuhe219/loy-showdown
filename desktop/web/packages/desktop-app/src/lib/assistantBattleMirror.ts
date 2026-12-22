@@ -5904,7 +5904,7 @@ export function snapshotToMirrorJson(snap: BattleSnapshot, cause: PreviewCause =
       lastAdviceAuditSig = auditSig;
       diagLog(
         'advice-audit',
-        `state=${adviceGated.state} reason=${auditReason} scope=decision turn=${adviceGated.state === 'unavailable' ? (legalEnvHome.turn ?? advice.decisionTurn ?? '-') : (advice.decisionTurn ?? '-')} fingerprint=${advice.decisionFingerprint ?? '-'} legalTurn=${legalEnvHome.turn ?? '-'} clearedBy=${clearedBy}`,
+        `state=${adviceGated.state} reason=${auditReason} scope=decision turn=${adviceGated.state === 'unavailable' ? (legalEnvHome.turn ?? advice.decisionTurn ?? '-') : (advice.decisionTurn ?? '-')} fingerprint=${advice.decisionFingerprint ?? '-'} legalTurn=${legalEnvHome.turn ?? '-'} missing=${adviceGated.unavailableMissingFields.join(',') || '-'} clearedBy=${clearedBy}`,
       );
     }
   }
@@ -7692,7 +7692,7 @@ function computeAdvice(): void {
       );
       diagLog(
         'advice-audit',
-        `state=${next.state} reason=${next.unavailableReason ?? '-'} best=${next.bestAction || '-'}` +
+        `state=${next.state} reason=${next.unavailableReason ?? '-'} missing=${next.unavailableMissingFields.join(',') || '-'} best=${next.bestAction || '-'}` +
           ` acts=${adviceLabels.length} inter=${inter}/${adviceLabels.length}` +
           ` decTurn=${next.decisionTurn ?? '-'} decIdFp=${next.decisionIdentityFingerprint ?? '-'} revFp=${next.decisionFingerprint ?? '-'}` +
           ` legalTurn=${legalNow.turn ?? '-'} legalIdFp=${legalIdentityNow ?? '-'} legalFp=${legalNow.state_fingerprint ?? '-'}` +
