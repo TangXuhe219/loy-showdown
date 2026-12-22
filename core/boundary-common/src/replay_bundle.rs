@@ -119,6 +119,11 @@ pub fn load_skill_specs(path: Option<&str>) -> (BTreeMap<u64, BattleSkillSpec>, 
     for (id, name, energy_cost, category) in [
         (7000010u64, "聚能", 0i32, "status"),
         (7000030u64, "聚能", 0, "status"),
+        // 2026-12-23 族补全：官方客户端 `SkillUtils.IsCollectEnergySkill`（1.112.0.179
+        // SKILL_CONF）同认 7000040/7000050（同「恢复 5 点能量」、type 字段异）——旧表缺
+        // 这两个 id 时回放侧的聚能会落「表外技能」兜底。
+        (7000040u64, "聚能", 0, "status"),
+        (7000050u64, "聚能", 0, "status"),
     ] {
         specs.entry(id).or_insert_with(|| BattleSkillSpec {
             id: format!("skill_{id}"),
