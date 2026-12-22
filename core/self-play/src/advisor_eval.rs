@@ -21,6 +21,7 @@
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use anyhow::{anyhow, bail, Context, Result};
 use serde::{Deserialize, Serialize};
@@ -61,10 +62,13 @@ use boundary_common::snapshot::{build_state_with_registry, SnapBattle};
 use crate::ai_bench::{self, PoolConfig};
 use crate::convert;
 use crate::db::Db;
+use crate::human_clone::{HumanCloneAgent, HumanCloneModel};
 use crate::manifest;
 use crate::recorder::TurnRecorder;
 use crate::replay_gate::{state_fingerprint, TracedGame};
-use crate::runner::{default_type_resolver, game_seed, run_game_traced_paused_faints};
+use crate::runner::{
+    default_type_resolver, game_seed, run_game_traced_paused_faints, SelfPlayAgent,
+};
 
 /// 冻结集文件 schema（变更字段形态时升版本）。
 pub const SCHEMA_FROZEN: &str = "advisor_frozen/v1";
@@ -1007,6 +1011,29 @@ fn lookup_agent<'a>(
         .ok_or_else(|| anyhow!("池配置没有可用 agent（self/opponents 均为空）"))
 }
 
+/// 构建冻结集源对局 agent：`human_clone` 由本函数按 def.model 加载模型（隐藏池编排器
+/// 之外的最小支持，Stage 1 探矿用）；其余 kind 仍委托 `ai_bench::build_agent`，行为不变。
+fn build_source_agent(
+    def: &ai_bench::AgentDef,
+    cfg: &PoolConfig,
+    all: &HashMap<String, ai_bench::AgentDef>,
+) -> Result<SelfPlayAgent> {
+    if def.kind == "human_clone" {
+        let model_path = def
+            .model
+            .as_deref()
+            .ok_or_else(|| anyhow!("human_clone 源对局 {} 缺 model", def.id))?;
+        let path = ai_bench::resolve_input(Path::new(model_path));
+        let model = HumanCloneModel::load_path(&path)
+            .with_context(|| format!("源对局 human_clone 模型加载失败: {}", path.display()))?;
+        return Ok(SelfPlayAgent::HumanClone(Box::new(HumanCloneAgent::new(
+            Arc::new(model),
+            None,
+        ))));
+    }
+    ai_bench::build_agent(def, cfg, all, 0)
+}
+
 /// 生成冻结集（Batch A）：确定性自对弈 → 剧本 → 决策点候选 → 分层冻结。
 #[allow(clippy::too_many_arguments)]
 pub fn build_frozen_bundle(
@@ -1075,9 +1102,9 @@ pub fn build_frozen_bundle(
         let team0 = &built_teams[t0_idx];
         let team1 = &built_teams[t1_idx];
         let gseed = game_seed(seed, gi as u64);
-        let mut agent0 = ai_bench::build_agent(&def0, cfg, &all_agents, 0)
+        let mut agent0 = build_source_agent(&def0, cfg, &all_agents)
             .with_context(|| format!("源对局 agent0 构建失败（{}）", def0.id))?;
-        let mut agent1 = ai_bench::build_agent(&def1, cfg, &all_agents, 0)
+        let mut agent1 = build_source_agent(&def1, cfg, &all_agents)
             .with_context(|| format!("源对局 agent1 构建失败（{}）", def1.id))?;
         agent0.set_seed(gseed as u64);
         agent1.set_seed((gseed as u64) ^ 0x9E37_79B9_7F4A_7C15);
