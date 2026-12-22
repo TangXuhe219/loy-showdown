@@ -487,6 +487,8 @@ interface SideView {
   skills: SkillView[];
   /** 2026-10-18：技能面来源——protocol=0x131a 实际携带；engine=队伍配置/预填（首回合待协议）。 */
   skillsSource?: 'protocol' | 'engine';
+  /** ★ 2026-12-23（ADR-514 修）：敌方协议面整面替换时随 DTO 附带的引擎先验候选技名（兜底候选）。 */
+  priorSkillNames?: string[];
   /** ADR-258：技能面由战斗技能栏 OCR 4 技校准。 */
   skillsVisual?: boolean;
   /** 2026-10-19：本帧技能面为空、沿用上一帧非空集合（回合边界/池帧空档）。 */
@@ -1251,6 +1253,14 @@ function buildInferenceModelFromView(s: BattleStateView): InferencePageModel | n
         usageCells.push(bareCell(nm, 'unknown', 'prior', '常见配装（未观测携带）'));
       }
     }
+    // ★ 2026-12-23（ADR-514 修）：敌方协议面附带先验候选（引擎先验 top-4 中不在协议面的技名）——
+    // 排在「本服/BWIKI/引擎面/常见配装」之后，只作兜底候选，不压前面的来源。
+    for (const rawName of s.enemy.priorSkillNames ?? []) {
+      const nm = canonSkillName(rawName);
+      if (!nm || seen.has(nm) || isPlaceholderSkillName(nm) || isMorphReplaced(nm, activeRandomOf(s.enemy))) continue;
+      seen.add(nm);
+      usageCells.push(bareCell(nm, 'unknown', 'prior', '使用率先验（推断）'));
+    }
     if (usageCells.length === 0 && observed.length === 0) {
       // 2026-11-13 局11（用户：「有 Bwiki 使用率，怎么能到图鉴」）：**不再拿图鉴学习面
       // 冒充"敌方可能携带"**。图鉴学习面 = 该宠可学的全部技能（40+ 条里挑 5 条），与对面
@@ -1796,6 +1806,7 @@ function sideFromJson(obj: Record<string, unknown> | undefined): SideView {
   if (!obj) return base;
   const strArr = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
   const numArr = (v: unknown): number[] => (Array.isArray(v) ? v.filter((x): x is number => typeof x === 'number') : []);
+  const priorSkillNames = strArr(obj.priorSkillNames);
   const skills: SkillView[] = (Array.isArray(obj.skills) ? obj.skills : [])
     .filter((s): s is Record<string, unknown> => !!s && typeof s === 'object')
     .map((s) => ({
@@ -1950,6 +1961,7 @@ function sideFromJson(obj: Record<string, unknown> | undefined): SideView {
       : {}),
     skills,
     skillsSource: obj.skillsSource === 'protocol' ? 'protocol' : 'engine',
+    ...(priorSkillNames.length > 0 ? { priorSkillNames } : {}),
     aliveCount: typeof obj.aliveCount === 'number' ? obj.aliveCount : null,
     pinnedSkills: strArr(obj.pinnedSkills),
     switchPetIndices: numArr(obj.switchPetIndices),
