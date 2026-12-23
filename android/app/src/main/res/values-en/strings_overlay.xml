@@ -187,6 +187,7 @@
     <string name="overlay_speed_cmp_second">They go first: %1$d slower</string>
     <string name="overlay_speed_exact">Exact speed (nature + IV + training)</string>
     <string name="overlay_speed_enemy_range">Enemy speed range (engine estimate)</string>
+    <string name="overlay_speed_fainted">Fainted (grayed out, excluded from turn-order)</string>
     <string name="overlay_speed_matchup">Matchup: %1$s</string>
     <string name="overlay_speed_nature">Nature: %1$s</string>
     <string name="overlay_speed_nature_my_unknown">not imported (max IV / neutral)</string>

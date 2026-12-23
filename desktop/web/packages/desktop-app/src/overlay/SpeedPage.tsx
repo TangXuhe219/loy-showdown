@@ -158,6 +158,7 @@ export function SpeedPage(props: SpeedPageProps): React.ReactElement {
                 const iv = props.myIv?.[r.slot];
                 const tip = [
                   `我方 ${r.name}`,
+                  r.fainted ? '已阵亡（置灰沉底，不参与先后手排序）' : '',
                   r.speed != null ? `速度 ${r.speed}` : '速度未知',
                   r.speedEffective != null && r.speedEffective !== r.speed ? `含特性 ${r.speedEffective}` : '',
                   nat ? `性格 ${nat}` : '',
@@ -168,7 +169,7 @@ export function SpeedPage(props: SpeedPageProps): React.ReactElement {
                   .join(' · ');
                 return (
                   <div
-                    className="sp-fish-row my-row"
+                    className={`sp-fish-row my-row${r.fainted ? ' fainted' : ''}`}
                     key={r.key}
                     data-testid={`speed_my_${r.slot}`}
                     style={{ height: ROW_HEIGHT }}
@@ -189,7 +190,7 @@ export function SpeedPage(props: SpeedPageProps): React.ReactElement {
                         {typeof r.bonus === 'number' && r.bonus !== 0 && (
                           <span
                             className="sp-trait-bonus"
-                            title={`特性「${r.traitName ?? ''}」速度 ${r.bonus > 0 ? '+' : ''}${r.bonus}（配置 ${r.speed ?? '?'}）`}
+                            title={`有效速度 ${r.bonus > 0 ? '+' : ''}${r.bonus}（含特性/增益，配置 ${r.speed ?? '?'}${r.traitName ? `；特性「${r.traitName}」` : ''}）`}
                           >
                             {r.bonus > 0 ? `+${r.bonus}` : r.bonus}
                           </span>
@@ -203,13 +204,13 @@ export function SpeedPage(props: SpeedPageProps): React.ReactElement {
 
               const isSel = selectedEnemyKey === r.key;
               const advisors = findIntervalMyPets(rows, r.lowV, r.topV).slice(0, 3);
-              const tip = `${r.name} 速度区间 ${r.rangeText}${r.observed ? '（已观测收窄）' : ''}${
+              const tip = `${r.name}${r.fainted ? ' · 已阵亡（置灰沉底，不参与先后手排序）' : ''} 速度区间 ${r.rangeText}${r.observed ? '（已观测收窄）' : ''}${
                 r.traitName ? ` · 特性「${r.traitName}」${r.traitBonusText ?? ''}（区间已含）` : ''
               } · 点击${isSel ? '收起' : '展开'}区间段`;
 
               return (
                 <div
-                  className={`sp-fish-row en-row${isSel ? ' selected' : ''}`}
+                  className={`sp-fish-row en-row${isSel ? ' selected' : ''}${r.fainted ? ' fainted' : ''}`}
                   key={r.key}
                   data-testid={`speed_enemy_${r.slot}`}
                   style={{ height: ROW_HEIGHT }}

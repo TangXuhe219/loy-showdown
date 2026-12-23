@@ -297,6 +297,12 @@ data class SpeedRow(
     val enemyObsMin: Int? = null,
     val enemyObsMax: Int? = null,
     val obsBasis: String? = null,
+    /**
+     * 2026-12-23 速度线小修批（与 Windows 浮窗同口径）：该槽已阵亡（引擎 fainted）⇒
+     * 头像置灰、二级窗提示；双侧都阵亡的行沉底（阵亡宠无法出手，参与先后手排序只会误导）。
+     */
+    val myFainted: Boolean = false,
+    val enemyFainted: Boolean = false,
 )
 
 data class SpeedPageModel(

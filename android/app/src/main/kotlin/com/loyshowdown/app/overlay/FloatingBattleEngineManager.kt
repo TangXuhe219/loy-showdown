@@ -2565,6 +2565,9 @@ class FloatingBattleEngineManager(
                     tMax > 0 -> "理论 $tMin~$tMax"
                     else -> null
                 },
+                // 2026-12-23 速度线小修批：槽级阵亡标记（引擎 fainted；与 Windows 同口径）。
+                myFainted = state.my.getOrNull(i)?.fainted == true,
+                enemyFainted = state.enemy.getOrNull(i)?.fainted == true,
             )
         }
         SpeedPageModel(

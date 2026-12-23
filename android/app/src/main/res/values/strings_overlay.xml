@@ -215,6 +215,8 @@
     <string name="overlay_speed_cmp_second">对方先手：慢 %1$d</string>
     <string name="overlay_speed_exact">确定速度（性格+个体+培养）</string>
     <string name="overlay_speed_enemy_range">敌方速度区间（引擎推算）</string>
+    <!-- 2026-12-23 速度线小修批：阵亡置灰提示（与 Windows 浮窗同口径）。 -->
+    <string name="overlay_speed_fainted">已阵亡（置灰，不参与先后手排序）</string>
     <string name="overlay_speed_matchup">对位比较：%1$s</string>
     <string name="overlay_speed_nature">性格：%1$s</string>
     <string name="overlay_speed_nature_my_unknown">未带入（按满个体/中性）</string>

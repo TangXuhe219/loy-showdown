@@ -7,7 +7,8 @@
  * 输出：我方（≤6）+ 已揭示敌方（≤6）混排的一维行列表，一行只放 1 只精灵，按真实速度穿插：
  * - 我方：确定速度 `speed`；
  * - 敌方：当前区间上限 `topV = enemyObsMax ?? enemyTheoryMax`（`0/0` 哨兵 = 未揭示，过滤不入图）；
- * - 常规：速度降序（快者在上）；霞光梦境（`dreamland=true`）：反转升序（慢者在上）。
+ * - 常规：速度降序（快者在上）；霞光梦境（`dreamland=true`）：反转升序（慢者在上）；
+ * - 阵亡（2026-12-23 小修批）：置灰沉底（不参与速度序与区间配对）。
  */
 import type { SpeedRow } from './pageModel';
 
@@ -22,6 +23,8 @@ export interface FishboneMyRow {
   traitName?: string;
   /** 特性带来的速度增量（正数 = 更快）。 */
   bonus?: number;
+  /** 2026-12-23 小修批：已阵亡（置灰沉底，不参与区间配对）。 */
+  fainted?: boolean;
   sortKey: number;
 }
 
@@ -40,6 +43,8 @@ export interface FishboneEnemyRow {
   /** ★ ADR-441/E2：特性名与加成文案（区间已按有效值算）。 */
   traitName?: string;
   traitBonusText?: string;
+  /** 2026-12-23 小修批：已阵亡（置灰沉底，不参与区间配对）。 */
+  fainted?: boolean;
   sortKey: number;
 }
 
@@ -66,6 +71,7 @@ export function buildFishboneRows(rows: SpeedRow[], dreamland: boolean): Fishbon
         ...(r.mySpeedEffective != null ? { speedEffective: eff } : {}),
         ...(r.myTraitName ? { traitName: r.myTraitName } : {}),
         ...(typeof r.mySpeedBonus === 'number' && r.mySpeedBonus !== 0 ? { bonus: r.mySpeedBonus } : {}),
+        ...(r.myFainted ? { fainted: true } : {}),
         sortKey: eff ?? -1,
       });
     }
@@ -90,14 +96,17 @@ export function buildFishboneRows(rows: SpeedRow[], dreamland: boolean): Fishbon
         obsBasis: r.obsBasis,
         ...(r.enemyTraitName ? { traitName: r.enemyTraitName } : {}),
         ...(r.enemyTraitBonusText ? { traitBonusText: r.enemyTraitBonusText } : {}),
+        ...(r.enemyFainted ? { fainted: true } : {}),
         sortKey: topV,
       });
     }
   }
 
   const all: FishboneRow[] = [...myMap.values(), ...enMap.values()];
-  // 速度未知的我方行固定排在底部（不混入真实速度序列）
+  // 排序分层（2026-12-23 小修批）：活着的已知速 > 活着的未知速 > **阵亡**（沉底置灰，
+  // 不再混入真实速度序——阵亡宠无法出手，参与先后手排序只会误导）。
   all.sort((a, b) => {
+    if (!!a.fainted !== !!b.fainted) return a.fainted ? 1 : -1;
     const aKnown = a.sortKey > 0;
     const bKnown = b.sortKey > 0;
     if (aKnown !== bKnown) return aKnown ? -1 : 1;
@@ -172,7 +181,8 @@ export function computeEnemyRangeSpan(
  */
 export function findIntervalMyPets(rows: FishboneRow[], lowV: number, topV: number): FishboneMyRow[] {
   if (topV <= 0) return [];
+  // 阵亡我方不进「区间内可测速」提示（无法出手，测不了速）。
   return rows
-    .filter((r): r is FishboneMyRow => r.kind === 'my' && r.speed != null && r.speed >= lowV && r.speed <= topV)
+    .filter((r): r is FishboneMyRow => r.kind === 'my' && !r.fainted && r.speed != null && r.speed >= lowV && r.speed <= topV)
     .sort((a, b) => (b.speed ?? 0) - (a.speed ?? 0));
 }

@@ -626,6 +626,12 @@ export interface SpeedRow {
   enemyTheoryMaxEffective?: number;
   enemyObsMinEffective?: number;
   enemyObsMaxEffective?: number;
+  /**
+   * ★ 2026-12-23 速度线小修批：槽位**已阵亡**（协议阵亡名单 ∪ 引擎 fainted）⇒
+   * 鱼骨行置灰沉底、不再参与区间配对（阵亡宠无法出手，速度序里占位只会误导）。
+   */
+  myFainted?: boolean;
+  enemyFainted?: boolean;
 }
 
 export interface SpeedPageModel {
