@@ -306,6 +306,28 @@ test('state=unavailable：在飞请求中止、正文撤回，旧回包丢弃', 
   assert.equal(auditsFor(h, 1).length, 1, '仍只一行审计');
 });
 
+test('计算中占位（thinking:true + unavailable）不中止在飞请求 / 不撤回正文 / 不记失败审计', async () => {
+  const h = makeHarness();
+  h.core.observe(obs({ sufficiency: 'sufficient' }));
+  await pump();
+  assert.equal(h.asks.length, 1);
+  h.asks[0].handlers.onDelta('正文');
+  assert.equal(h.dtos[h.dtos.length - 1].text, '正文');
+
+  // computeAdvice 每次重算开头写入 emptyAdvice()+thinking:true：seq 沿用当前点、身份暂缺。
+  h.core.observe(
+    obs({ turn: null, fingerprint: null, sufficiency: null, state: 'unavailable', thinking: true }),
+  );
+  assert.equal(h.aborts, 0, '计算中占位不得中止在飞请求');
+  assert.equal(h.dtos[h.dtos.length - 1].text, '正文', '计算中占位不得撤回正文');
+  assert.equal(auditsFor(h, 1).length, 0, '计算中占位不得记失败审计');
+
+  h.asks[0].resolve({ rawOutput: '最终结果' });
+  await pump();
+  assert.equal(auditsFor(h, 1).length, 1);
+  assert.match(auditsFor(h, 1)[0], /outcome=ran/);
+});
+
 test('深度档：state 曾 ok 但当前 unavailable 时不再自动发第二意见', async () => {
   const h = makeHarness({ mode: 'deep' });
   h.core.observe(obs({ state: 'ok' }));
