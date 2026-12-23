@@ -405,6 +405,10 @@ export class AdvisorLlmPipelineCore {
       this.close('session_closed');
       return;
     }
+    // 计算中占位（computeAdvice 开头 `emptyAdvice()+thinking:true` ⇒ state=unavailable /
+    // unavailableReason=null）**不是引擎停发**：算力刷新每秒会推一次；若喂给本容器会误判
+    // `state_not_ok` 中止在飞 LLM 请求并撤回正文（2026-12-23 实机 18/33 请求被杀根因）。
+    if (obs.thinking && obs.state !== 'ok') return;
     if (obs.seq <= 0) {
       this.broadcast();
       return;
