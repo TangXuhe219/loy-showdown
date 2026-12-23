@@ -156,6 +156,12 @@ export interface AskAssistantParams {
    * `2` = 另一种解法（重做 + 多计划采样合并取数）。缺省 = 常规。
    */
   retry?: 1 | 2;
+  /**
+   * 思考档覆盖（2026-12-23）：军师链等**回合内时敏**调用显式传 `'off'`——缺省时服务端
+   * 按模型档案的 `thinking_level`（默认 medium），高思考档单次可达分钟级，远超 35s
+   * 回合窗（ADR-491 对 `gamescript_extract` 已同款强制关，本字段是通用化入口）。
+   */
+  thinkingLevel?: 'off' | 'low' | 'medium' | 'high';
 }
 
 /**
@@ -589,6 +595,8 @@ export async function askAssistant(
     ...(params.ephemeral ? { ephemeral: true } : {}),
     // ADR-128 重做模式（1=重新回答 / 2=另一种解法）；缺省不带。
     ...(params.retry != null ? { retry: params.retry } : {}),
+    // 2026-12-23：思考档覆盖（军师回合内时敏链传 'off'；缺省不带 = 服务端按档案）。
+    ...(params.thinkingLevel ? { thinking_level: params.thinkingLevel } : {}),
     ...(params.context
       ? {
           context: {

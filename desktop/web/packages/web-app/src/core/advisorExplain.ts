@@ -195,6 +195,9 @@ export async function askAdvisorWithDoc(
         style: 'advisor',
         modelProfileId,
         historyLimit: 0,
+        // 2026-12-23：回合内时敏链显式关思考档——缺省按模型档案（默认 medium），
+        // 高思考档 TTFT 可达分钟级，35s 回合窗内拿不到结果（ADR-491 gamescript 同款）。
+        thinkingLevel: 'off',
         ...(system && user ? { context: { kind: 'advisor_explain' as const, blocks: [{ title: '战局上下文（规则/双方精灵/局面/历史，引擎真值）', body: user }] } } : {}),
       },
       {

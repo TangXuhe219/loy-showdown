@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>深度档接管预览 v2 · 档位标 + LLM 徽标（2026-12-23 用户反馈迭代）</title>
+<style>
+  /* ══ overlay.html 的浮窗根变量（真实值内联，保证预览与实机同观感） ══ */
+  :root {
+    --ov-ink: #eef3f8;
+    --ov-ink-dim: #9fb0c3;
+    --ov-dmg-my: #7ce89d;
+    --ov-warn: #f0c94a;
+    --ov-fs-k: 1;
+    --ov-fs-hero: max(15px, calc(18px * var(--ov-fs-k)));
+    --ov-fs-meta: max(11px, calc(12px * var(--ov-fs-k)));
+  }
+  body {
+    margin: 0; padding: 24px;
+    background: #141a22;
+    color: var(--ov-ink);
+    font-family: "Noto Sans SC", "Microsoft YaHei", sans-serif;
+    display: flex; flex-direction: column; gap: 28px;
+  }
+  h2 { font-size: 14px; color: var(--ov-ink-dim); margin: 0 0 4px; font-weight: 600; }
+  .note { font-size: 12px; color: var(--ov-ink-dim); margin-bottom: 10px; line-height: 1.6; }
+  .delta { color: #7ce89d; }
+
+  /* ══ advisorPage.css 真实类（本批改动涉及的主卡段，原样摘录） ══ */
+  .ad-page { display: flex; flex-direction: column; gap: 8px; min-height: 150px; max-width: 380px; }
+  .ad-hero {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    padding: 9px 11px; border-radius: 9px;
+    background: linear-gradient(135deg, rgba(90, 163, 240, 0.2), rgba(36, 51, 70, 0.85));
+    border: 1px solid rgba(90, 163, 240, 0.45);
+  }
+  .ad-hero-act { font-size: var(--ov-fs-hero); font-weight: 800; color: var(--ov-ink); line-height: 1.25; }
+  .ad-hero-rate {
+    font-size: var(--ov-fs-meta); font-weight: 700; padding: 2px 8px; border-radius: 999px;
+    background: rgba(76, 201, 112, 0.16); color: var(--ov-dmg-my); font-variant-numeric: tabular-nums;
+  }
+  .ad-hero-r { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+  .ad-modes { display: flex; gap: 4px; }
+  .ad-modes button {
+    font-size: var(--ov-fs-meta); padding: 3px 10px; border-radius: 999px; cursor: pointer;
+    background: transparent; border: 1px solid rgba(159, 176, 195, 0.35); color: var(--ov-ink-dim);
+  }
+  .ad-modes button.on { background: rgba(90, 163, 240, 0.25); color: var(--ov-ink); border-color: rgba(90, 163, 240, 0.6); }
+
+  /* ★ 本批新增（advisorPage.css 原样） */
+  .ad-hero-tag {
+    font-size: var(--ov-fs-meta); font-weight: 800; padding: 2px 7px; border-radius: 999px;
+    letter-spacing: 0.5px;
+    background: color-mix(in srgb, var(--ov-warn) 16%, transparent);
+    color: var(--ov-warn);
+    border: 1px solid color-mix(in srgb, var(--ov-warn) 50%, transparent);
+  }
+  .ad-engine-pick {
+    font-size: var(--ov-fs-meta); color: var(--ov-ink-dim, var(--ov-ink));
+    opacity: 0.85; padding: 0 11px 2px;
+  }
+  .ad-mode-tag {
+    font-size: var(--ov-fs-meta); font-weight: 600;
+    color: var(--ov-ink-dim, var(--ov-ink)); opacity: 0.9;
+    padding: 2px 8px; border-radius: 999px;
+    border: 1px dashed rgba(159, 176, 195, 0.4); white-space: nowrap;
+  }
+</style>
+</head>
+<body>
+
+  <div>
+    <h2>状态 ① local 档（纯引擎）——档位标「纯引擎」，无徽标无并列行</h2>
+    <div class="note">v2 变更：<span class="delta">右上新增档位小字标（虚线胶囊，非按钮不可点）</span>。主卡前缀统一「推荐：」。</div>
+    <div class="ad-page">
+      <div class="ad-hero">
+        <span class="ad-hero-act">推荐：水炮</span>
+        <span class="ad-hero-rate">59%</span>
+        <div class="ad-hero-r">
+          <span class="ad-mode-tag" title="当前军师档位（在设置页切换）：纯引擎——对局中不可更改">纯引擎</span>
+          <div class="ad-modes"><button class="on">指挥</button><button>分析</button></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div>
+    <h2>状态 ② explain 档（引擎+讲解）——档位标区分</h2>
+    <div class="note">主卡与 local 完全一致（引擎单源），档位标文字不同——三档肉眼可辨。</div>
+    <div class="ad-page">
+      <div class="ad-hero">
+        <span class="ad-hero-act">推荐：水炮</span>
+        <span class="ad-hero-rate">59%</span>
+        <div class="ad-hero-r">
+          <span class="ad-mode-tag">引擎+讲解</span>
+          <div class="ad-modes"><button class="on">指挥</button><button>分析</button></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div>
+    <h2>状态 ③ deep 档 · LLM 选招写回（两源不同——核心新形态）</h2>
+    <div class="note">
+      v2 变更：<span class="delta">前缀去掉「LLM 选招」</span>（黄色 LLM 徽标已表达来源，不重复）；
+      档位标「深度参与」。主卡下小字并列引擎原建议。mock 取自定因局（LLM 水炮 vs 引擎聚能）。
+    </div>
+    <div class="ad-page">
+      <div class="ad-hero">
+        <span class="ad-hero-act">推荐：水炮</span>
+        <span class="ad-hero-tag" title="深度档 LLM 在引擎合法动作集内选招（校验通过写回；非法/超时自动回落引擎）">LLM</span>
+        <span class="ad-hero-rate">59%</span>
+        <div class="ad-hero-r">
+          <span class="ad-mode-tag">深度参与</span>
+          <div class="ad-modes"><button class="on">指挥</button><button>分析</button></div>
+        </div>
+      </div>
+      <div class="ad-engine-pick">引擎建议：聚能（两源不同，可对照动作表胜率）</div>
+    </div>
+  </div>
+
+  <div>
+    <h2>状态 ④ deep 档 · 两源一致</h2>
+    <div class="note">LLM 与引擎同选：徽标 + 并列行（文案「两源一致」）。</div>
+    <div class="ad-page">
+      <div class="ad-hero">
+        <span class="ad-hero-act">推荐：换人→恶魔红钻</span>
+        <span class="ad-hero-tag">LLM</span>
+        <span class="ad-hero-rate">48%</span>
+        <div class="ad-hero-r">
+          <span class="ad-mode-tag">深度参与</span>
+          <div class="ad-modes"><button class="on">指挥</button><button>分析</button></div>
+        </div>
+      </div>
+      <div class="ad-engine-pick">引擎建议：换人→恶魔红钻（两源一致）</div>
+    </div>
+  </div>
+
+  <div>
+    <h2>状态 ⑤ deep 档 · 回落态（LLM 未跑完 / 非法 / 超时 / 决策点已变）</h2>
+    <div class="note">
+      任一门禁不满足自动回落引擎——徽标与并列行不出现，但<span class="delta">档位标仍在</span>
+      （档位是设置态不随回落变）。覆盖「推演中」：主卡结论句、无胜率位、无徽标。
+    </div>
+    <div class="ad-page">
+      <div class="ad-hero">
+        <span class="ad-hero-act">局面评估中（已推演 310 次，样本尚不足）…</span>
+        <div class="ad-hero-r">
+          <span class="ad-mode-tag">深度参与</span>
+          <div class="ad-modes"><button class="on">指挥</button><button>分析</button></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</body>
+</html>

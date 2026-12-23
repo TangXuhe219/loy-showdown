@@ -55,6 +55,21 @@ export interface OverlayAdvice {
   /** ADR-460 D4：以下均为 Rust 判定结果的映射，TS 不自判。 */
   bestActionId: string | null;
   bestActionLabel: string;
+  /**
+   * 2026-12-23 深度档直接接管：最终推荐动作的来源。`'llm'` = 深度档 LLM 选招经
+   * `deep_decision_validate` 校验通过后写回主卡（兑现设置页「LLM 在引擎合法动作集内
+   * 选招，非法自动回落引擎」文案）；缺省/`'engine'` = 引擎（既有行为，其余两档不变）。
+   * 写回仅替换「推荐是哪个动作」；胜率/动作价值表仍为引擎产物（LLM 不产数值）。
+   */
+  pickedBy?: 'engine' | 'llm';
+  /** `pickedBy='llm'` 时的引擎原建议（并列呈现，不丢弃——两源对照）。 */
+  engineBestAction?: string | null;
+  engineBestActionId?: string | null;
+  /**
+   * 2026-12-23（用户预览反馈）：军师档位随行（与设置页联动、对局中只展示不可改）——
+   * 主卡顶部小字标「当前呈现结果怎么来的」。缺省 = 旧载荷（不显示档位标）。
+   */
+  advisorMode?: 'local' | 'explain' | 'deep';
   searchStatus: 'running' | 'finished';
   sufficiency: 'insufficient' | 'sufficient' | 'converged' | null;
   recommendationReady: boolean;

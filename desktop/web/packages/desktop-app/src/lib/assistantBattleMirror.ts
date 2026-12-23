@@ -2673,6 +2673,8 @@ export function resetBattleMirrorForNewGame(): void {
   // 边界重置此前只清快照/覆盖层，**军师缓存未清** ⇒ 残留上局建议；补清 + 推清空卡
   //（展示面立即归零，不等下一轮 tick）。
   adviceData = null;
+  // 2026-12-23：深度档接管覆盖随新局/会话重置清（特性归属不跨局同款口径）。
+  deepPickOverride = null;
   enemyActionValuesData = null;
   skillUsageForActive = null;
   skillUsagePetName = '';
@@ -2740,6 +2742,49 @@ function currentDisplayActiveName(side: 'my' | 'enemy'): string {
 const damageOverrides = new Map<string, number>();
 /** AI 军师缓存（requestAdvice 异步计算；thinking 态先行推送） */
 let adviceData: OverlayAdvice | null = null;
+
+/**
+ * 2026-12-23 深度档直接接管：当前决策点的 LLM 选招覆盖（协议宣告口径同 traitName 通道——
+ * 只在「同一决策点 + 动作仍在合法集」时生效；换点/换局/回落自动失效）。
+ * 用户拍板（2026-12-23）：设置页文案承诺「LLM 在引擎合法动作集内选招，非法自动回落引擎」
+ * 自本批兑现——auto 第二意见的 llm_pick 写回主卡（带来源标注 + 引擎建议并列）。
+ */
+let deepPickOverride: {
+  turn: number | null;
+  fingerprint: string | null;
+  seq: number | null;
+  llmPick: string;
+  enginePick: string | null;
+} | null = null;
+
+/**
+ * 登记深度档 LLM 选招（advisorLlmPipeline 在 `deep_decision_validate` 校验通过后调用；
+ * llmPick 为空 = 清除——回落/超时/作废）。fingerprint/turn 来自 LLM 输出所属决策点。
+ */
+export function noteDeepPickOverride(identity: {
+  turn: number | null;
+  fingerprint: string | null;
+  seq?: number | null;
+}, llmPick: string | null, enginePick: string | null): void {
+  if (!llmPick) {
+    if (deepPickOverride) {
+      diagLog('advisor', `[深度档·接管] 清除（回落/作废）`);
+      deepPickOverride = null;
+    }
+    return;
+  }
+  deepPickOverride = {
+    turn: identity.turn ?? null,
+    fingerprint: identity.fingerprint ?? null,
+    seq: identity.seq ?? null,
+    llmPick,
+    enginePick,
+  };
+  diagLog(
+    'advisor',
+    `[深度档·接管] llm=${llmPick} 引擎=${enginePick ?? '-'} turn=${identity.turn ?? '-'}（写回主卡，标注 pickedBy=llm）`,
+  );
+}
 
 /**
  * E4 敌方动作价值表（ADR-206 D4 · B5）：随军师建议同一拍刷新。
@@ -5923,6 +5968,43 @@ export function snapshotToMirrorJson(snap: BattleSnapshot, cause: PreviewCause =
           summary: capabilityConclusionText(capability),
         }
       : adviceGuarded;
+  // ── 2026-12-23 深度档直接接管：校验通过的 LLM 选招写回主卡 ──
+  // 门禁（全部满足才写回，任一不满足 = 自动回落引擎，与设置页文案一致）：
+  // ①深度档；②advice 处于 ok（引擎有建议可比对）；③override 属于当前决策点
+  // （turn+fingerprint 与 advice 载荷坐标一致——ADR-459 P1-1 旧输出拒绝）；④llm_pick
+  // 仍在当前合法集（能量修订/技能面更新后非法即回落）。胜率/动作价值表不替换（LLM 不产数值）。
+  let adviceFinal: OverlayAdvice = adviceGated;
+  const deepOv = deepPickOverride;
+  if (
+    readAdvisorMode() === 'deep' &&
+    deepOv &&
+    adviceGated.state === 'ok' &&
+    adviceGated.decisionTurn != null &&
+    deepOv.turn === adviceGated.decisionTurn &&
+    (deepOv.fingerprint == null || adviceGated.decisionIdentityFingerprint == null
+      ? true
+      : deepOv.fingerprint === adviceGated.decisionIdentityFingerprint) &&
+    legalIds.has(deepOv.llmPick)
+  ) {
+    const llmLabel =
+      legalEnvHome.actions.find((a) => a.action_id === deepOv.llmPick)?.label ?? deepOv.llmPick;
+    const engineLabel =
+      adviceGated.bestActionLabel || adviceGated.bestAction || '';
+    adviceFinal = {
+      ...adviceGated,
+      pickedBy: 'llm',
+      bestAction: deepOv.llmPick,
+      bestActionLabel: llmLabel,
+      bestActionId: deepOv.llmPick,
+      engineBestAction: adviceGated.bestAction,
+      engineBestActionId: adviceGated.bestActionId,
+      // 引擎建议不丢：置入 alternatives 首位（若不在表中），供浮窗并列呈现两源对照。
+      alternatives:
+        engineLabel && !adviceGated.alternatives.some((alt) => alt.name === engineLabel)
+          ? [{ name: engineLabel, winRate: adviceGated.myWinRate }, ...adviceGated.alternatives]
+          : adviceGated.alternatives,
+    };
+  }
   // ADR-459 D5：每次停发/原因变化打一行机读审计（含能力矩阵闸——旧实现该分支无日志）。
   {
     const auditReason =
@@ -6164,7 +6246,9 @@ export function snapshotToMirrorJson(snap: BattleSnapshot, cause: PreviewCause =
     // ADR-298 D4-1：坐标不一致时 adviceGuarded 已停发推荐（不静默沿用旧建议）。
     // ★ ADR-423 D2：能力矩阵军师门槛（adviceGated = 再叠一层模式级停发）。
     // ADR-460 D1.5/D7：建议产物携带决策点序号。
-    advice: { ...adviceGated, decisionSeq: decisionEventSeq },
+    // 2026-12-23：深度档接管在守闸/能力门之后（adviceFinal）——停发态不吃 LLM 覆盖。
+    // 档位随行（用户预览反馈：主卡顶部小字标当前档位，与设置联动、只展示）。
+    advice: { ...adviceFinal, decisionSeq: decisionEventSeq, advisorMode: readAdvisorMode() },
     ...(planLine ? { planLine } : {}),
     ...(capability
       ? { capability: { ...capability, conclusionText: capabilityConclusionText(capability) } }
@@ -7062,6 +7146,8 @@ function resetSessionState(): void {
   // ADR-112 防线4：观测台账随会话清空（禁跨局残留撤回错局观测）。
   beliefObsJournal.length = 0;
   adviceData = null;
+  // 2026-12-23：深度档接管覆盖随新局/会话重置清（特性归属不跨局同款口径）。
+  deepPickOverride = null;
   enemyActionValuesData = null;
   skillUsageForActive = null;
   skillUsagePetName = '';

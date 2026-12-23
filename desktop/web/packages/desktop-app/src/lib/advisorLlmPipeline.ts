@@ -1570,6 +1570,13 @@ async function installAdvisorLlmPipelineOnce(): Promise<() => void> {
         notifyVerdict,
         expectedPoint,
       );
+      // 2026-12-23 深度档直接接管（用户拍板）：校验通过的 llm_pick 写回主卡
+      // （mirror 侧守闸：同决策点 + 合法集内才生效；失败/回落/作废清除）。
+      mirrorApi.noteDeepPickOverride(
+        { turn: expectedPoint.turn, fingerprint: expectedPoint.fingerprint },
+        verdict?.llmPick ?? null,
+        enginePick || null,
+      );
       return verdict ? { llmPick: verdict.llmPick } : null;
     },
     emitAudit: (body) => capture.diagLog('llm-audit', body),

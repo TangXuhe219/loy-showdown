@@ -711,6 +711,18 @@ export interface AdvisorPageModel {
    * 结论句显示推演中文案。缺省 / false = 旧行为。
    */
   actionPending?: boolean;
+  /**
+   * 2026-12-23 深度档直接接管：推荐来源（`'llm'` = LLM 选招写回主卡，徽标 + 前缀
+   * 「LLM 选招」；缺省 = 引擎）。`enginePickLabel` = 引擎原建议（并列小字呈现，
+   * 两源对照）。缺省 = 纯引擎（其余两档恒为此态）。
+   */
+  pickedBy?: 'engine' | 'llm';
+  enginePickLabel?: string | null;
+  /**
+   * 2026-12-23（用户预览反馈）：当前军师档位（与设置联动、对局中只展示不可改）——
+   * 主卡顶部小字标，让用户知道「呈现的结果怎么来的」。缺省 = 旧载荷不显示。
+   */
+  advisorModeTag?: 'local' | 'explain' | 'deep';
 }
 
 // ── ADR-377 G27-6：技能格「号位板行 + 决策期愿力格」组合（纯函数，可单测） ──────────
