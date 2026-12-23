@@ -2672,6 +2672,9 @@ export function resetBattleMirrorForNewGame(): void {
   // 2026-10-15 实机批 #8（「对局结束面板残留：回合 0 但场面/军师/速度线还在」）：
   // 边界重置此前只清快照/覆盖层，**军师缓存未清** ⇒ 残留上局建议；补清 + 推清空卡
   //（展示面立即归零，不等下一轮 tick）。
+  planLineCache = null;
+  planLineLogSig = '';
+  planPriorLogSig = '';
   adviceData = null;
   enemyActionValuesData = null;
   skillUsageForActive = null;
@@ -5581,6 +5584,9 @@ function buildPanelSnapshotAttach(
 let lastInvariantDiffSig = '';
 
 let planLineCache: { key: string; view: TeamPlanLineView | null } | null = null;
+/** 黑匣子去重签名：计划线/搜索先验状态变化才打一行（`[advisor-plan]`），供打完一局机读判读。 */
+let planLineLogSig = '';
+let planPriorLogSig = '';
 
 /** 从协议回合账本投影我方动作（计划线展示与搜索偏置提示共用，避免两处分叉）。 */
 function collectPlanObservedActions(): TeamPlanObservedAction[] {
@@ -5608,7 +5614,15 @@ function syncAdvisorPlanPrior(): void {
   try {
     const script = getFrozenGamescriptSnapshot();
     if (!script) return;
-    advisorSetPlanPrior(script, collectPlanObservedActions());
+    const observed = collectPlanObservedActions();
+    const applied = advisorSetPlanPrior(script, observed);
+    // RM-LINEUP-007 B 黑匣子：同步结果（applied/none/no_session + 当前计划步）变化才留痕。
+    // 偏差/完成 ⇒ wasm 返回 none 并清空会话提示；实机日志可据此判「偏离后不再强推计划步」。
+    const sig = `${applied ?? 'null'}|${observed.length}`;
+    if (sig !== planPriorLogSig) {
+      planPriorLogSig = sig;
+      diagLog('advisor-plan', `prior=${applied ?? 'null'} observed=${observed.length}`);
+    }
   } catch {
     /* 计划偏置失败不得阻断军师搜索 */
   }
@@ -5636,6 +5650,26 @@ function currentPlanLineForDto(): TeamPlanLineView | null {
   if (planLineCache && planLineCache.key === key) return planLineCache.view;
   const view = teamPlanLine(script, observed);
   planLineCache = { key, view };
+  // RM-LINEUP-007 B 黑匣子：计划线状态（步骤 done/current/deviated/todo、当前步、偏离）变化才留痕，
+  // 用户实机只需说「打完了」，日志即可判 H1 计划线是否显示/推进/偏离替换，不靠截图口述（L1-019 不猜）。
+  const logSig = view
+    ? JSON.stringify({
+        status: view.status,
+        total: view.total,
+        current: view.current_index,
+        label: view.current_label,
+        detail: view.current_detail,
+        completed: view.completed,
+        steps: view.steps,
+        deviation: view.deviation,
+        warnings: view.warnings,
+        observed: observed.length,
+      })
+    : 'null';
+  if (logSig !== planLineLogSig) {
+    planLineLogSig = logSig;
+    diagLog('advisor-plan', `line=${logSig}`);
+  }
   return view;
 }
 

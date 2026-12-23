@@ -456,7 +456,7 @@ export async function tryAutoImportTeam(
     }
     diagLog(
       'team-import',
-      `队伍**自动代入**（${source}）：「${pick.name}」配置槽 ${named}/${pets.length}（名单精确匹配；引擎我方侧以此为准，识别仅交叉校验）`,
+      `队伍**自动代入**（${source}）：「${pick.name}」配置槽 ${named}/${pets.length}（名单精确匹配；队卡=${frozen.gamescriptSnapshot ? '已冻结' : '无'}；引擎我方侧以此为准，识别仅交叉校验）`,
     );
     return { teamId: pick.id, teamName: pick.name, pets };
   } catch (e) {
