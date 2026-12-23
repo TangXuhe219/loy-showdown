@@ -28,10 +28,12 @@ use serde::{Deserialize, Serialize};
 use battle_core::models::battle_action::BattleAction;
 use battle_core::models::battle_state::BattleState;
 
+use crate::action_pruner::ActionPruner;
 use crate::enemy_model::EnemyModel;
-use crate::mcts_agent::{tree_type_resolver, ActionStats, MctsAgent};
+use crate::mcts_agent::{tree_type_resolver, ActionStats, MctsAgent, PolicyMaskPolicy, PolicyPrior};
 use crate::opponent_sampler::RandomOpponentSampler;
 use crate::rollout_policy::{HeuristicRolloutPolicy, RandomRolloutPolicy, RolloutPolicy};
+use crate::value_network::{PolicyNetClient, ValueNetFeatureMode};
 
 use super::prior_bundle::PriorBundle;
 use super::snapshot::{
@@ -160,6 +162,22 @@ impl Default for BeliefSearchConfig {
             visibility_policy: BeliefVisibilityPolicy::ProtocolRoster,
         }
     }
+}
+
+/// 信念世界搜索的可选根层 policy 先验配置（RM-AI-021 observed-consistent 强搜索）。
+///
+/// 每个信念世界独立构造一份 `PolicyPrior`（PUCT 根层先验，ADR-511 S0：只进选择
+/// 公式、不写 visits/total_reward）；先验特征按 `features_mode` 编码——评测/军师
+/// 侧用 `Observed` + 同一根曝光快照（不读隐藏真值）；世界状态本身由
+/// `sample_belief_worlds` 从公开观测采样。缺省 None ⇒ 既有行为逐字节不变。
+pub struct BeliefPolicyPriorConfig {
+    pub client: Arc<dyn PolicyNetClient + Send + Sync>,
+    pub pruner: ActionPruner,
+    pub mask_policy: PolicyMaskPolicy,
+    pub prior_weight: f64,
+    pub features_mode: ValueNetFeatureMode,
+    /// 观测口径的根层公开曝光快照（`[侧][宠槽 0..9][前4技能槽]`），与 `PolicyPrior` 同义。
+    pub reveal: [[[bool; 4]; 9]; 2],
 }
 
 /// 观测跟踪器：只记录公开可观测信息（协议/引擎公开事实），不读隐藏真值。
@@ -573,6 +591,7 @@ fn build_single_agent(
     config: &BeliefSearchConfig,
     iterations: u32,
     seed: u64,
+    policy_prior: Option<&BeliefPolicyPriorConfig>,
 ) -> MctsAgent {
     let mut agent = MctsAgent::new(
         Box::new(RandomOpponentSampler::new()),
@@ -584,6 +603,13 @@ fn build_single_agent(
     .with_seed(seed);
     if !config.frontier_heuristics {
         agent = agent.without_frontier_heuristics();
+    }
+    if let Some(p) = policy_prior {
+        let prior = PolicyPrior::new(p.client.clone(), p.pruner.clone(), p.prior_weight)
+            .with_mask_policy(p.mask_policy)
+            .with_features_mode(p.features_mode);
+        prior.set_reveal(p.reveal);
+        agent = agent.with_policy_prior(prior);
     }
     agent.seeded_iteration_budget = iterations;
     agent
@@ -642,6 +668,38 @@ pub fn run_belief_worlds_search(
     config: &BeliefSearchConfig,
     resume_actions: Option<(BattleAction, BattleAction)>,
 ) -> BeliefSearchOutcome {
+    run_belief_worlds_search_with_policy_prior(
+        state,
+        side_idx,
+        snapshot,
+        decision_seed,
+        domain,
+        prior,
+        config,
+        resume_actions,
+        None,
+    )
+}
+
+/// 同 [run_belief_worlds_search]，可选**根层 policy 先验**（RM-AI-021 observed-consistent
+/// 强搜索：在观测信念世界内复用既有 `PolicyPrior` PUCT 通道）。
+///
+/// 世界采样 / 预算均分 / 加权融合 / 回退语义与无先验路径完全一致；唯一差异是每个
+/// 世界内的 `MctsAgent` 挂载一份 `PolicyPrior`（同模型、同根曝光快照、同先验权重）。
+/// 先验特征口径由 `BeliefPolicyPriorConfig.features_mode` 决定（observed 评测用
+/// `Observed`，不读隐藏真值）；`None` 时既有行为逐字节不变。
+#[allow(clippy::too_many_arguments)]
+pub fn run_belief_worlds_search_with_policy_prior(
+    state: &BattleState,
+    side_idx: usize,
+    snapshot: &BeliefSnapshot,
+    decision_seed: u64,
+    domain: &BeliefWorldDomain,
+    prior: Option<&PriorBundle>,
+    config: &BeliefSearchConfig,
+    resume_actions: Option<(BattleAction, BattleAction)>,
+    policy_prior: Option<&BeliefPolicyPriorConfig>,
+) -> BeliefSearchOutcome {
     let policy_observed_turns = snapshot.policy.observed_turns;
     let world_set = sample_belief_worlds(
         snapshot,
@@ -652,7 +710,12 @@ pub fn run_belief_worlds_search(
     );
     if let Some(reason) = world_set.fallback_reason.clone() {
         // 回退单世界旧行为（不在信念域内搜索；显式原因码）。
-        let agent = build_single_agent(config, config.iterations.max(1), decision_seed);
+        let agent = build_single_agent(
+            config,
+            config.iterations.max(1),
+            decision_seed,
+            policy_prior,
+        );
         let res = agent.search_with_stats_for_display_with_resume(
             state,
             side_idx,
@@ -708,7 +771,7 @@ pub fn run_belief_worlds_search(
     for (i, world) in world_set.worlds.iter().enumerate() {
         let masked = materialize_world_state(state, side_idx, world, domain);
         let seed = derive_world_mcts_seed(decision_seed, world.world_index);
-        let agent = build_single_agent(config, world_iters[i], seed);
+        let agent = build_single_agent(config, world_iters[i], seed, policy_prior);
         let res = agent.search_with_stats_for_display_with_resume(
             &masked,
             side_idx,
@@ -1281,5 +1344,89 @@ mod tests {
             o1.snapshot_hash, o3.snapshot_hash,
             "公开可见字段（在场 HP）变化必须反映到快照（反向 sanity）"
         );
+    }
+
+    /// RM-AI-021 observed-consistent 强搜索机制闸：信念世界内挂根层 policy 先验
+    /// （PUCT，observed 特征 + 根曝光快照）——同 seed 可复现、K 预算均分不变、
+    /// 未揭示隐藏真值不改变决策/根层 Q（与无先验 E2-A 同一红线）。
+    #[test]
+    fn belief_policy_prior_search_is_observed_consistent_and_reproducible() {
+        struct ZeroPolicy;
+        impl PolicyNetClient for ZeroPolicy {
+            fn logits(&self, _features: &[f64]) -> Vec<f64> {
+                vec![0.0; 61]
+            }
+        }
+        let state_a = mk_state();
+        let mut state_b = mk_state();
+        // 未揭示隐藏真值：敌方后备槽技能/面板完全不同（默认观测可见性下不可见）。
+        state_b.sides[1].pets[1].spec.skills = vec![skill("光刃", 80)];
+        state_b.sides[1].pets[1].spec.stats = PetStatsSpec {
+            hp: 999,
+            attack: 999,
+            magic_attack: 999,
+            defense: 999,
+            magic_defense: 999,
+            speed: 999,
+        };
+        let dom = domain();
+        let cfg = BeliefSearchConfig {
+            world: BeliefWorldConfig { k: 1, ..Default::default() },
+            iterations: 16,
+            rollout_turns: 4,
+            ..Default::default()
+        };
+        let prior_cfg = BeliefPolicyPriorConfig {
+            client: Arc::new(ZeroPolicy),
+            pruner: ActionPruner::new(64, 8.0),
+            mask_policy: PolicyMaskPolicy::AllLegal,
+            prior_weight: 1.25,
+            features_mode: ValueNetFeatureMode::Observed,
+            reveal: [[[false; 4]; 9]; 2],
+        };
+        let snapshot_of = |state: &BattleState| {
+            build_belief_snapshot(&BeliefSnapshotInput {
+                state,
+                side: 0,
+                decision_kind: DecisionKind::ActionSelection,
+                revision: 0,
+                anchors: &anchors(),
+                visibility: &ObservedVisibility::default(),
+                enemy_model: None,
+                team_belief: None,
+                intent: None,
+            })
+        };
+        let snap_a = snapshot_of(&state_a);
+        let snap_b = snapshot_of(&state_b);
+        let run = |state: &BattleState, snap: &BeliefSnapshot, cfg: &BeliefSearchConfig| {
+            run_belief_worlds_search_with_policy_prior(
+                state,
+                0,
+                snap,
+                9,
+                &dom,
+                None,
+                cfg,
+                None,
+                Some(&prior_cfg),
+            )
+        };
+        let o1 = run(&state_a, &snap_a, &cfg);
+        let o2 = run(&state_a, &snap_a, &cfg);
+        assert_eq!(o1.chosen_action_id, o2.chosen_action_id, "同 seed 决策必须一致");
+        assert_eq!(o1.actions, o2.actions, "同 seed 根层 Q 必须逐值一致");
+        let o3 = run(&state_b, &snap_b, &cfg);
+        assert_eq!(snap_a.snapshot_hash, snap_b.snapshot_hash, "未揭示隐藏真值不得改变快照");
+        assert_eq!(
+            o1.chosen_action_id, o3.chosen_action_id,
+            "先验↔世界路径对未揭示隐藏真值不得敏感"
+        );
+        assert_eq!(o1.actions, o3.actions, "先验↔世界路径根层 Q 不得泄漏隐藏真值");
+        let mut cfg3 = cfg.clone();
+        cfg3.world = BeliefWorldConfig { k: 3, ..Default::default() };
+        let o4 = run(&state_a, &snap_a, &cfg3);
+        assert_eq!(o4.world_iterations.iter().sum::<u32>(), 16, "预算均分不放大");
+        assert_eq!(o4.worlds_used, 3);
     }
 }

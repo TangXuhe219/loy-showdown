@@ -44,7 +44,8 @@ use battle_ai::perception::belief::world_sampler::{
     BeliefWorldConfig, BeliefWorldDomain, DEFAULT_MAX_LINEUP_HYPOTHESES,
 };
 use battle_ai::perception::belief::world_search::{
-    run_belief_worlds_search, BeliefObservationTracker, BeliefSearchConfig,
+    run_belief_worlds_search, run_belief_worlds_search_with_policy_prior,
+    BeliefObservationTracker, BeliefPolicyPriorConfig, BeliefSearchConfig,
     BeliefVisibilityPolicy,
 };
 use battle_ai::rollout_policy::{HeuristicRolloutPolicy, StudentPolicyRolloutPolicy, StudentRolloutStats};
@@ -218,14 +219,45 @@ pub struct FrozenBundle {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ArmSpec {
     pub id: String,
-    /// `rule` | `mcts` | `belief`
+    /// `rule` | `mcts` | `belief` | `belief_policy` | `policy`
     pub kind: String,
-    /// mcts / belief：种子态总迭代预算
+    /// mcts / belief / belief_policy / policy：种子态总迭代预算
     #[serde(default)]
     pub iterations: Option<u32>,
-    /// ADR-487 Batch B：`belief` 臂世界数 K（1..=32；缺省 3）
+    /// ADR-487 Batch B：`belief` / `belief_policy` 臂世界数 K（1..=32；缺省 3）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub belief_k: Option<u32>,
+}
+
+/// 解析 `<kind>_<iters>_k<K>` 形态臂（belief / belief_policy 共用，L2-011）。
+fn parse_belief_arm_token(token: &str, rest: &str, kind: &str) -> Result<ArmSpec> {
+    let mut parts = rest.split('_');
+    let iters: u32 = parts
+        .next()
+        .and_then(|s| s.parse().ok())
+        .with_context(|| format!("臂 `{token}` 的迭代数非法（期望 {kind}_<N>_k<K>）"))?;
+    if iters == 0 {
+        bail!("臂 `{token}` 的迭代数必须 ≥1");
+    }
+    let ktok = parts
+        .next()
+        .with_context(|| format!("臂 `{token}` 缺 k<K> 段（期望 {kind}_<N>_k<K>）"))?;
+    let k: u32 = ktok
+        .strip_prefix('k')
+        .and_then(|s| s.parse().ok())
+        .with_context(|| format!("臂 `{token}` 的 K 非法（期望 k1..k32）"))?;
+    if k == 0 || k > 32 {
+        bail!("臂 `{token}` 的 K 必须在 1..=32");
+    }
+    if parts.next().is_some() {
+        bail!("臂 `{token}` 有多余段（期望 {kind}_<N>_k<K>）");
+    }
+    Ok(ArmSpec {
+        id: token.to_string(),
+        kind: kind.to_string(),
+        iterations: Some(iters),
+        belief_k: Some(k),
+    })
 }
 
 impl ArmSpec {
@@ -276,38 +308,17 @@ impl ArmSpec {
                 });
                 continue;
             }
-            if let Some(rest) = token.strip_prefix("belief_") {
-                // 形态：belief_<iters>_k<K>（如 belief_100_k1 / belief_100_k3）
-                let mut parts = rest.split('_');
-                let iters: u32 = parts
-                    .next()
-                    .and_then(|s| s.parse().ok())
-                    .with_context(|| format!("臂 `{token}` 的迭代数非法（期望 belief_<N>_k<K>）"))?;
-                if iters == 0 {
-                    bail!("臂 `{token}` 的迭代数必须 ≥1");
-                }
-                let ktok = parts
-                    .next()
-                    .with_context(|| format!("臂 `{token}` 缺 k<K> 段（期望 belief_<N>_k<K>）"))?;
-                let k: u32 = ktok
-                    .strip_prefix('k')
-                    .and_then(|s| s.parse().ok())
-                    .with_context(|| format!("臂 `{token}` 的 K 非法（期望 k1..k32）"))?;
-                if k == 0 || k > 32 {
-                    bail!("臂 `{token}` 的 K 必须在 1..=32");
-                }
-                if parts.next().is_some() {
-                    bail!("臂 `{token}` 有多余段（期望 belief_<N>_k<K>）");
-                }
-                out.push(ArmSpec {
-                    id: token.to_string(),
-                    kind: "belief".into(),
-                    iterations: Some(iters),
-                    belief_k: Some(k),
-                });
+            if let Some(rest) = token.strip_prefix("belief_policy_") {
+                // 形态：belief_policy_<iters>_k<K>（observed 信念世界 + 根层 policy 先验）
+                out.push(parse_belief_arm_token(token, rest, "belief_policy")?);
                 continue;
             }
-            bail!("未知基线臂 `{token}`（合法：rule / mcts_<N> / belief_<N>_k<K> / policy_<N>，逗号分隔）");
+            if let Some(rest) = token.strip_prefix("belief_") {
+                // 形态：belief_<iters>_k<K>（如 belief_100_k1 / belief_100_k3）
+                out.push(parse_belief_arm_token(token, rest, "belief")?);
+                continue;
+            }
+            bail!("未知基线臂 `{token}`（合法：rule / mcts_<N> / belief_<N>_k<K> / belief_policy_<N>_k<K> / policy_<N>，逗号分隔）");
         }
         if out.is_empty() {
             bail!("基线臂列表为空");
@@ -1755,6 +1766,88 @@ fn run_arm_rule(
     Ok((chosen, legal_ids))
 }
 
+/// `belief` / `belief_policy` 臂共用执行器：观测口径快照 + 信念世界搜索。
+///
+/// `policy_prior` = None ⇒ 既有 `belief` 臂行为；Some ⇒ 每个信念世界挂根层
+/// policy 先验（`belief_policy`，observed-consistent 强搜索；世界/先验均不读隐藏真值）。
+#[allow(clippy::too_many_arguments)]
+fn run_arm_belief(
+    sel: &SelectedState,
+    d: &FrozenDecision,
+    iterations: u32,
+    k: u32,
+    rollout_turns: u32,
+    belief_ctx: &BeliefEvalCtx,
+    decision_seed: u64,
+    policy_prior: Option<&BeliefPolicyPriorConfig>,
+) -> Result<(Option<String>, Option<f64>, Vec<String>, Vec<ActionValueOut>)> {
+    let cfg_b = BeliefSearchConfig {
+        world: BeliefWorldConfig {
+            k,
+            max_lineup_hypotheses: DEFAULT_MAX_LINEUP_HYPOTHESES,
+        },
+        iterations,
+        rollout_turns: rollout_turns.max(1),
+        heuristic_rollout: true,
+        frontier_heuristics: false,
+        visibility_policy: BeliefVisibilityPolicy::ProtocolRoster,
+    };
+    let decision_kind = DecisionKind::parse(&d.kind).unwrap_or(DecisionKind::ActionSelection);
+    let snapshot = build_belief_snapshot(&BeliefSnapshotInput {
+        state: &sel.state,
+        side: d.side,
+        decision_kind,
+        revision: 0,
+        anchors: &belief_ctx.anchors,
+        visibility: &sel.visibility,
+        enemy_model: Some(&sel.enemy_model),
+        team_belief: None,
+        intent: None,
+    });
+    let out = match policy_prior {
+        Some(p) => run_belief_worlds_search_with_policy_prior(
+            &sel.state,
+            d.side,
+            &snapshot,
+            decision_seed,
+            &belief_ctx.domain,
+            belief_ctx.prior.as_deref(),
+            &cfg_b,
+            sel.resume_actions.clone(),
+            Some(p),
+        ),
+        None => run_belief_worlds_search(
+            &sel.state,
+            d.side,
+            &snapshot,
+            decision_seed,
+            &belief_ctx.domain,
+            belief_ctx.prior.as_deref(),
+            &cfg_b,
+            sel.resume_actions.clone(),
+        ),
+    };
+    let legal: Vec<String> = LegalActionGenerator
+        .generate_actions(&sel.state, d.side)
+        .iter()
+        .map(action_id_for)
+        .collect();
+    // RM-AI-021 E2-B：`--arm-root-stats` 开启时导出 belief 臂根层加权动作 Q，
+    // 供 observed-consistent oracle 离线分析消费（未开启时既有报告字节不变）。
+    let mut root_actions: Vec<ActionValueOut> = out
+        .actions
+        .iter()
+        .filter(|a| a.visits > 0.0)
+        .map(|a| ActionValueOut {
+            action_id: a.action_id.clone(),
+            visits: a.visits.round().min(u32::MAX as f64) as u32,
+            q: a.q,
+        })
+        .collect();
+    root_actions.sort_by(|a, b| a.action_id.cmp(&b.action_id));
+    Ok((out.chosen_action_id, out.chosen_q, legal, root_actions))
+}
+
 fn derive_seed(tag: &str, base_seed: u32, decision_id: &str) -> u64 {
     manifest::fnv1a64(format!("{tag}:{base_seed}:{decision_id}").as_bytes())
 }
@@ -1847,59 +1940,44 @@ fn evaluate_decision(
                 })?;
                 let k = arm.belief_k.unwrap_or(3);
                 let iters = arm.iterations.unwrap_or(100).max(1);
-                let cfg_b = BeliefSearchConfig {
-                    world: BeliefWorldConfig {
-                        k,
-                        max_lineup_hypotheses: DEFAULT_MAX_LINEUP_HYPOTHESES,
-                    },
-                    iterations: iters,
-                    rollout_turns: rollout_turns.max(1),
-                    heuristic_rollout: true,
-                    frontier_heuristics: false,
-                    visibility_policy: BeliefVisibilityPolicy::ProtocolRoster,
+                let decision_seed =
+                    derive_seed("arm", base_seed, &format!("{}-{}", arm.id, d.id));
+                run_arm_belief(sel, d, iters, k, rollout_turns, ctx, decision_seed, None)?
+            }
+            "belief_policy" => {
+                // RM-AI-021 observed-consistent 强搜索：观测信念世界 + 根层 PolicyPrior
+                // （observed 特征 + 根曝光快照；世界状态由公开观测采样，不读隐藏真值）。
+                let bctx = belief_ctx.ok_or_else(|| {
+                    anyhow!("arm {} 为 belief_policy 臂但评估缺少 BeliefEvalCtx（内部错误）", arm.id)
+                })?;
+                let pctx = policy_ctx.ok_or_else(|| {
+                    anyhow!("arm {} 为 belief_policy 臂但评估缺少 PolicyEvalCtx（内部错误）", arm.id)
+                })?;
+                let k = arm.belief_k.unwrap_or(3);
+                let iters = arm.iterations.unwrap_or(100).max(1);
+                let reveal = reveals_from_visibility(d.side, &sel.visibility);
+                let prior_cfg = BeliefPolicyPriorConfig {
+                    client: pctx.client.clone(),
+                    pruner: pctx.pruner.clone(),
+                    mask_policy: pctx.mask_policy,
+                    prior_weight: pctx.prior_weight,
+                    features_mode: pctx.features_mode,
+                    reveal,
                 };
-                let decision_kind =
-                    DecisionKind::parse(&d.kind).unwrap_or(DecisionKind::ActionSelection);
-                let snapshot = build_belief_snapshot(&BeliefSnapshotInput {
-                    state: &sel.state,
-                    side: d.side,
-                    decision_kind,
-                    revision: 0,
-                    anchors: &ctx.anchors,
-                    visibility: &sel.visibility,
-                    enemy_model: Some(&sel.enemy_model),
-                    team_belief: None,
-                    intent: None,
-                });
-                let out = run_belief_worlds_search(
-                    &sel.state,
-                    d.side,
-                    &snapshot,
-                    derive_seed("arm", base_seed, &format!("{}-{}", arm.id, d.id)),
-                    &ctx.domain,
-                    ctx.prior.as_deref(),
-                    &cfg_b,
-                    sel.resume_actions.clone(),
-                );
-                let legal: Vec<String> = LegalActionGenerator
-                    .generate_actions(&sel.state, d.side)
-                    .iter()
-                    .map(action_id_for)
-                    .collect();
-                // RM-AI-021 E2-B：`--arm-root-stats` 开启时导出 belief 臂根层加权动作 Q，
-                // 供 observed-consistent oracle 离线分析消费（未开启时既有报告字节不变）。
-                let mut root_actions: Vec<ActionValueOut> = out
-                    .actions
-                    .iter()
-                    .filter(|a| a.visits > 0.0)
-                    .map(|a| ActionValueOut {
-                        action_id: a.action_id.clone(),
-                        visits: a.visits.round().min(u32::MAX as f64) as u32,
-                        q: a.q,
-                    })
-                    .collect();
-                root_actions.sort_by(|a, b| a.action_id.cmp(&b.action_id));
-                (out.chosen_action_id, out.chosen_q, legal, root_actions)
+                // 配对种子：与同迭代同 K 的 `belief_<N>_k<K>` 臂共用世界采样种子
+                //（只差根层先验一项，单变量对照）。
+                let paired_key = format!("belief_{}_k{}-{}", iters, k, d.id);
+                let decision_seed = derive_seed("arm", base_seed, &paired_key);
+                run_arm_belief(
+                    sel,
+                    d,
+                    iters,
+                    k,
+                    rollout_turns,
+                    bctx,
+                    decision_seed,
+                    Some(&prior_cfg),
+                )?
             }
             other => bail!("未知 arm kind: {other}"),
         };
@@ -2027,11 +2105,19 @@ pub fn evaluate_frozen(
     if oracle_replicates == 0 {
         bail!("oracle_replicates 必须 ≥1");
     }
-    if arms.iter().any(|a| a.kind == "belief") && belief_ctx.is_none() {
-        bail!("包含 belief 臂但缺少 belief 评估上下文（合法域）");
+    if arms
+        .iter()
+        .any(|a| a.kind == "belief" || a.kind == "belief_policy")
+        && belief_ctx.is_none()
+    {
+        bail!("包含 belief / belief_policy 臂但缺少 belief 评估上下文（合法域）");
     }
-    if arms.iter().any(|a| a.kind == "policy") && policy_ctx.is_none() {
-        bail!("包含 policy 臂但缺少 PolicyEvalCtx（策略先验模型未加载）");
+    if arms
+        .iter()
+        .any(|a| a.kind == "policy" || a.kind == "belief_policy")
+        && policy_ctx.is_none()
+    {
+        bail!("包含 policy / belief_policy 臂但缺少 PolicyEvalCtx（策略先验模型未加载）");
     }
     let states = collect_selected_states(bundle)?;
     let threads = if threads == 0 {
@@ -2204,6 +2290,12 @@ pub fn evaluate_frozen(
                 degradations.push(format!("student_rollout_fallback: {fallbacks}/{calls}"));
             }
         }
+    }
+    if arms.iter().any(|a| a.kind == "belief_policy") {
+        notes.push(
+            "belief_policy 臂口径：observed 信念世界（K 世界均分预算；世界状态由公开观测采样）+ 根层 PolicyPrior（只进根层 PUCT 选择公式，不写 Q/visits）；先验特征走 observed/曝光快照、世界与先验均不读隐藏真值；与同迭代同 K 的 belief_<N>_k<K> 臂共用世界采样种子（只差根层先验）"
+                .into(),
+        );
     }
 
     let oracle_config = OracleConfig {
@@ -2547,7 +2639,11 @@ pub fn compute_advisor_eval(cfg: &AdvisorEvalConfig) -> Result<EvalRunOutput> {
     )?;
     let frozen_json = serde_json::to_string(&bundle)? + "\n";
     // ADR-487 Batch B：belief 臂上下文（合法域来自种子库；先验可选，缺省显式降级）。
-    let belief_ctx: Option<BeliefEvalCtx> = if cfg.arms.iter().any(|a| a.kind == "belief") {
+    let belief_ctx: Option<BeliefEvalCtx> = if cfg
+        .arms
+        .iter()
+        .any(|a| a.kind == "belief" || a.kind == "belief_policy")
+    {
         let domain = crate::world_sampler::build_belief_domain(&db, &bundle.meta.db_hash)?;
         let (prior, prior_version) = match &cfg.belief_prior {
             Some(p) => {
@@ -2583,14 +2679,16 @@ pub fn compute_advisor_eval(cfg: &AdvisorEvalConfig) -> Result<EvalRunOutput> {
     } else {
         None
     };
-    // policy 臂上下文：仅加载一份客户端（Arc 共享），每决策点按重放可见性写曝光快照。
-    let mut policy_note: Option<String> = None;
+    // policy / belief_policy 臂上下文：仅加载一份客户端（Arc 共享），每决策点按重放可见性写曝光快照。
+    let has_policy_arm = cfg.arms.iter().any(|a| a.kind == "policy");
+    let has_belief_policy_arm = cfg.arms.iter().any(|a| a.kind == "belief_policy");
+    let mut policy_notes: Vec<String> = Vec::new();
     let mut policy_degradation: Option<String> = None;
-    let policy_ctx: Option<PolicyEvalCtx> = if cfg.arms.iter().any(|a| a.kind == "policy") {
+    let policy_ctx: Option<PolicyEvalCtx> = if has_policy_arm || has_belief_policy_arm {
         let raw_path = cfg
             .policy_net
             .as_ref()
-            .ok_or_else(|| anyhow!("包含 policy 臂但未提供 --policy-net（policy 头 ONNX）"))?;
+            .ok_or_else(|| anyhow!("包含 policy / belief_policy 臂但未提供 --policy-net（policy 头 ONNX）"))?;
         let path = ai_bench::resolve_input(raw_path);
         let dim = battle_core::state_encoder::StateEncoder::K_TOTAL_DIMENSION;
         let slots = battle_core::models::battle_action::ACTION_SLOT_COUNT as usize;
@@ -2643,8 +2741,8 @@ pub fn compute_advisor_eval(cfg: &AdvisorEvalConfig) -> Result<EvalRunOutput> {
             ),
             PolicyMaskPolicy::AllLegal => "prune=all_legal（忽略 ActionPruner）".to_string(),
         };
-        let mut note = format!(
-            "policy 臂口径：根层 PolicyPrior（w={}（PUCT，ADR-511 S0），features_mode={}，mask_policy={}，{}，model={}，file_hash={}，sidecar_engine_rule_hash={}，engine_hash_bound={}）；只进 L1 搜索根层软先验（价值层/博弈层未改）；搜索状态仍为冻结集 v1 全知口径（与同迭代 mcts 臂相同），仅先验特征走 observed/曝光口径（重放可见性）",
+        let prior_desc = format!(
+            "w={}（PUCT，ADR-511 S0），features_mode={}，mask_policy={}，{}，model={}，file_hash={}，sidecar_engine_rule_hash={}，engine_hash_bound={}",
             cfg.policy_prior_weight,
             cfg.policy_features_mode,
             mask_label,
@@ -2654,15 +2752,25 @@ pub fn compute_advisor_eval(cfg: &AdvisorEvalConfig) -> Result<EvalRunOutput> {
             if declared_engine_hash.is_empty() { "缺失" } else { declared_engine_hash },
             engine_hash_bound,
         );
-        match rollout_mode {
-            PolicyRolloutMode::Heuristic => {
-                note.push_str("——单变量对照：mcts_<N> vs policy_<N> 只差根层先验");
+        if has_policy_arm {
+            let mut note = format!(
+                "policy 臂口径：根层 PolicyPrior（{prior_desc}）；只进 L1 搜索根层软先验（价值层/博弈层未改）；搜索状态仍为冻结集 v1 全知口径（与同迭代 mcts 臂相同），仅先验特征走 observed/曝光口径（重放可见性）"
+            );
+            match rollout_mode {
+                PolicyRolloutMode::Heuristic => {
+                    note.push_str("——单变量对照：mcts_<N> vs policy_<N> 只差根层先验");
+                }
+                PolicyRolloutMode::Student => {
+                    note.push_str("；ADR-511 S0-2（候选②）：己方 rollout=student policy（同网/同 features_mode/同根曝光快照；合法动作 strict argmax；确定性不消费 RNG）——与 S0 批 policy_100（heuristic rollout）只差 rollout 一项；本轮 mcts_<N> 臂未改 rollout，不与 policy_<N> 构成单变量对照");
+                }
             }
-            PolicyRolloutMode::Student => {
-                note.push_str("；ADR-511 S0-2（候选②）：己方 rollout=student policy（同网/同 features_mode/同根曝光快照；合法动作 strict argmax；确定性不消费 RNG）——与 S0 批 policy_100（heuristic rollout）只差 rollout 一项；本轮 mcts_<N> 臂未改 rollout，不与 policy_<N> 构成单变量对照");
-            }
+            policy_notes.push(note);
         }
-        policy_note = Some(note);
+        if has_belief_policy_arm {
+            policy_notes.push(format!(
+                "belief_policy 臂口径：observed 信念世界（K 世界均分预算；世界状态由公开观测采样）内挂根层 PolicyPrior（{prior_desc}，heuristic rollout 固定）；只进根层 PUCT 选择公式（不写 Q/visits）；先验特征走 observed/曝光快照、世界与先验均不读隐藏真值；与同迭代同 K 的 belief_<N>_k<K> 臂共用世界采样种子（只差根层先验）"
+            ));
+        }
         if !engine_hash_bound {
             policy_degradation = Some(format!(
                 "policy_prior_rule_hash_unverified: 模型侧车 engine_rule_hash={}（当前 engine_source_hash={}；规则指纹未绑定，仅作单变量诊断，不作部署闸）",
@@ -2720,7 +2828,7 @@ pub fn compute_advisor_eval(cfg: &AdvisorEvalConfig) -> Result<EvalRunOutput> {
         oracle_value.as_ref(),
         cfg.arm_root_stats,
     )?;
-    if let Some(note) = policy_note {
+    for note in policy_notes {
         report.notes.push(note);
     }
     if let Some(deg) = policy_degradation {
@@ -3183,6 +3291,14 @@ mod tests {
         assert!(ArmSpec::parse_list("belief_0_k2").is_err());
         assert!(ArmSpec::parse_list("belief_100_k0").is_err());
         assert!(ArmSpec::parse_list("belief_100_k99").is_err());
+        // RM-AI-021 observed-consistent 强搜索：belief_policy 臂解析
+        let bp = ArmSpec::parse_list("belief_policy_25_k2").unwrap();
+        assert_eq!(bp[0].kind, "belief_policy");
+        assert_eq!(bp[0].iterations, Some(25));
+        assert_eq!(bp[0].belief_k, Some(2));
+        assert!(ArmSpec::parse_list("belief_policy_25").is_err());
+        assert!(ArmSpec::parse_list("belief_policy_0_k1").is_err());
+        assert!(ArmSpec::parse_list("belief_policy_25_k33").is_err());
     }
 
     #[test]
@@ -3251,6 +3367,88 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn belief_policy_arm_evaluates_with_both_contexts_and_is_reproducible() {
+        struct ZeroPolicy;
+        impl PolicyNetClient for ZeroPolicy {
+            fn logits(&self, _features: &[f64]) -> Vec<f64> {
+                vec![0.0; 61]
+            }
+        }
+        let (_dir, db_path, db) = write_test_db();
+        let pool = test_pool();
+        let bytes = serde_json::to_vec(&pool).unwrap();
+        let bundle = build_frozen_bundle(&pool, &bytes, &db, &db_path, 2, 4, 11, None, None).unwrap();
+        let frozen_json = serde_json::to_string_pretty(&bundle).unwrap();
+        let domain = crate::world_sampler::build_belief_domain(&db, &bundle.meta.db_hash).unwrap();
+        let belief_ctx = BeliefEvalCtx {
+            domain: std::sync::Arc::new(domain),
+            prior: None,
+            anchors: VersionAnchors {
+                engine_rev: bundle.meta.engine_rev.clone(),
+                rules_hash: bundle.meta.rule_hash.clone(),
+                db_hash: bundle.meta.db_hash.clone(),
+                prior_version: None,
+                calibration_version: None,
+            },
+        };
+        let policy_ctx = PolicyEvalCtx {
+            client: std::sync::Arc::new(ZeroPolicy),
+            pruner: ActionPruner::new(64, 8.0),
+            mask_policy: PolicyMaskPolicy::AllLegal,
+            prior_weight: 1.25,
+            features_mode: ValueNetFeatureMode::Observed,
+            rollout_mode: PolicyRolloutMode::Heuristic,
+            rollout_stats: std::sync::Arc::new(StudentRolloutStats::new()),
+        };
+        let arms = ArmSpec::parse_list("belief_5_k1,belief_policy_5_k1,belief_policy_5_k3").unwrap();
+        assert_eq!(arms[1].kind, "belief_policy");
+        let r1 = evaluate_frozen(
+            &bundle, 20, 5, &arms, 2, &frozen_json, Some(&belief_ctx), Some(&policy_ctx),
+            OpponentSamplerKind::Random, 1, 0, 0, None, false,
+        )
+        .unwrap();
+        let r2 = evaluate_frozen(
+            &bundle, 20, 5, &arms, 2, &frozen_json, Some(&belief_ctx), Some(&policy_ctx),
+            OpponentSamplerKind::Random, 1, 0, 0, None, false,
+        )
+        .unwrap();
+        assert_eq!(
+            serde_json::to_string(&r1).unwrap(),
+            serde_json::to_string(&r2).unwrap(),
+            "含 belief_policy 臂的同参数评估报告必须逐字节一致（与线程无关）"
+        );
+        let bp = r1.arms.iter().find(|a| a.id == "belief_policy_5_k1").unwrap();
+        assert_eq!(bp.kind, "belief_policy");
+        assert_eq!(bp.belief_k, Some(1));
+        assert!(
+            r1.notes.iter().any(|n| n.contains("belief_policy 臂口径")),
+            "belief_policy 臂口径必须在 notes 留痕"
+        );
+        assert!(
+            !r1.notes.iter().any(|n| n.starts_with("policy 臂口径")),
+            "仅含 belief_policy 时不得误记全知树 policy 臂说明"
+        );
+        for row in &r1.rows {
+            assert!(row.arms.get("belief_policy_5_k1").unwrap().valid, "belief_policy k1 应给合法动作");
+            assert!(row.arms.get("belief_policy_5_k3").unwrap().valid, "belief_policy k3 应给合法动作");
+        }
+        // 缺 PolicyEvalCtx / 缺 BeliefEvalCtx 都必须被拒（双上下文）。
+        let need_policy = ArmSpec::parse_list("belief_policy_5_k1").unwrap();
+        let err = evaluate_frozen(
+            &bundle, 20, 5, &need_policy, 2, &frozen_json, Some(&belief_ctx), None,
+            OpponentSamplerKind::Random, 1, 0, 0, None, false,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("PolicyEvalCtx"));
+        let err = evaluate_frozen(
+            &bundle, 20, 5, &need_policy, 2, &frozen_json, None, Some(&policy_ctx),
+            OpponentSamplerKind::Random, 1, 0, 0, None, false,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("belief 评估上下文"));
     }
 
     #[test]
