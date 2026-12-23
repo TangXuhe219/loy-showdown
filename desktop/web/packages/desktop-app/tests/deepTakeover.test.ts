@@ -60,8 +60,17 @@ test('呈现：LLM 徽标 + 引擎建议并列行 + 顶部档位标（用户预�
   assert.match(pageSrc, /深度参与/, '档位文案：深度参与');
 });
 
-test('延迟：军师链显式关思考档（askAssistant 通道 + advisor 调用方 off）', () => {
-  assert.match(apiSrc, /thinkingLevel\?: 'off' \| 'low' \| 'medium' \| 'high'/, '参数通道');
+test('延迟：军师链默认关思考档（请求级覆盖 + advisor 默认 off，可由功能选择器覆盖）', () => {
+  assert.match(
+    apiSrc,
+    /AiRequestThinkingLevel = 'off' \| 'low' \| 'medium' \| 'high'/,
+    '参数通道（请求级四档）',
+  );
   assert.match(apiSrc, /thinking_level: params\.thinkingLevel/, 'body 字段');
-  assert.match(explainSrc, /thinkingLevel: 'off'/, '军师链必须显式 off');
+  assert.match(
+    explainSrc,
+    /thinkingLevel: AiRequestThinkingLevel = 'off'/,
+    '军师链默认 off（未选功能偏好时保持时敏）',
+  );
+  assert.match(explainSrc, /thinkingLevel,\s*\n/, '请求透传功能选择器覆盖');
 });

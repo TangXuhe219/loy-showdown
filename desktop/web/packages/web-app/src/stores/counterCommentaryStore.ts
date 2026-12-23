@@ -13,6 +13,7 @@ import { create } from 'zustand';
 import {
   askAssistant,
   AiAssistantHttpError,
+  type AiRequestThinkingLevel,
   type AskContextPayload,
 } from '../api/aiAssistant';
 import type { AiAssistantErrorCode } from './aiAssistantStore';
@@ -46,7 +47,13 @@ const TIMEOUT_MS = 180_000;
 
 interface CounterCommentaryState {
   commentary: CounterCommentary | null;
-  askCommentary: (params: { petName: string; question: string; context: AskContextPayload; modelProfileId: string }) => Promise<void>;
+  askCommentary: (params: {
+    petName: string;
+    question: string;
+    context: AskContextPayload;
+    modelProfileId: string;
+    thinkingLevel?: AiRequestThinkingLevel;
+  }) => Promise<void>;
   stopCommentary: () => void;
   resetCommentary: () => void;
 }
@@ -57,7 +64,7 @@ let activeController: AbortController | null = null;
 export const useCounterCommentaryStore = create<CounterCommentaryState>()((set) => ({
   commentary: null,
 
-  askCommentary: async ({ petName, question, context, modelProfileId }) => {
+  askCommentary: async ({ petName, question, context, modelProfileId, thinkingLevel }) => {
     if (!question.trim() || !modelProfileId) {
       set({ commentary: { petName, status: 'error', content: '', errorCode: modelProfileId ? 'bad_request' : 'no_profile' } });
       return;
@@ -74,6 +81,7 @@ export const useCounterCommentaryStore = create<CounterCommentaryState>()((set) 
           style: 'advisor',
           context,
           modelProfileId,
+          ...(thinkingLevel ? { thinkingLevel } : {}),
           // 每轮独立新会话（悬浮球 isolated 同语义）：不认领 id、不带历史
           conversationId: null,
           historyLimit: 0,

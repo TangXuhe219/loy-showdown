@@ -216,6 +216,27 @@ test('opened → sufficient 只触发一次；同决策点重复 sufficient 不�
   assert.equal(dto.hasProfile, true);
 });
 
+test('DTO 携带功能选择器元数据（profiles / selectedProfileId / thinkingLevel）', () => {
+  const h = makeHarness();
+  h.profile = {
+    hasProfile: true,
+    loading: false,
+    error: false,
+    profileId: 'p2',
+    name: '模型B',
+    profiles: [
+      { id: 'p1', name: '模型A', model: 'm1', protocol: 'openai_chat', thinkingLevel: 'high' },
+      { id: 'p2', name: '模型B', model: 'm2', protocol: 'anthropic_messages', thinkingLevel: 'low' },
+    ],
+    thinkingLevel: 'low',
+  } as Harness['profile'];
+  h.core.observe(obs());
+  const dto = h.dtos[h.dtos.length - 1] ?? h.core.getDto();
+  assert.deepEqual(dto.profiles.map((p) => p.id), ['p1', 'p2']);
+  assert.equal(dto.selectedProfileId, 'p2');
+  assert.equal(dto.thinkingLevel, 'low');
+});
+
 test('RM-LINEUP-007 B：我方剧本快照透传到 buildDoc', async () => {
   const snapshot = '{"schema":"team_gamescript/v1","steps":[]}';
   const h = makeHarness({ myGamescript: snapshot });

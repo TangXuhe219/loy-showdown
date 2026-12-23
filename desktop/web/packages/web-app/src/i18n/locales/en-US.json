@@ -338,6 +338,8 @@
   "ai_thinking_low": "Low",
   "ai_thinking_medium": "Medium",
   "ai_thinking_high": "High",
+  "ai_thinking_off": "Off",
+  "ai_thinking_for_feature_hint": "Applies only to this feature and is remembered; edit the profile default under Manage models",
   "ai_profile_new_title": "New model profile",
   "ai_profile_edit_title": "Edit model profile",
   "ai_profile_save": "Save",

@@ -24,6 +24,8 @@ import type { CounterCommentary } from '../../stores/counterCommentaryStore';
 import type { ThreatBuildSource } from '../../core/counterCommentary';
 import { stripProposalBlocks } from '../../utils/proposalFence';
 import { aiErrorTextKey } from '../aiAssistant/aiErrorText';
+import LlmModelPicker from '../aiAssistant/LlmModelPicker';
+import { useFeatureLlm } from '../aiAssistant/useFeatureLlm';
 import { SourceKindBadge, defaultSourceTitle } from '../SourceKindBadge';
 
 export interface CounterPickCardProps {
@@ -65,6 +67,8 @@ export function CounterPickCard({
 }: CounterPickCardProps) {
   const { t } = useTranslation();
   const [showEvidence, setShowEvidence] = useState(false);
+  // 反制推荐解读 = 独立对话位：模型 / 思考档按 counter_commentary 功能持久化
+  const llm = useFeatureLlm('counter_commentary');
   if (!op) {
     return (
       <HarmonyCard style={{ marginBottom: spacing.md }}>
@@ -126,7 +130,16 @@ export function CounterPickCard({
 
         {/* AI 解读（A 批 · LLM 解说层）：引擎事实为唯一数值来源，LLM 只做解读与风险提示（F8）。
             服务端 advisor_explain 直答模式：跳意图链与提案链——解读不产提案卡。 */}
-        <div style={{ marginBottom: 8 }}>
+        <div style={{ marginBottom: 8, display: 'flex', flexDirection: 'column', gap: spacing.xs }}>
+          <LlmModelPicker
+            profiles={llm.profiles}
+            profileId={llm.profileId}
+            thinkingLevel={llm.thinkingLevel}
+            onSelectProfile={llm.setProfile}
+            onSelectThinking={llm.setThinkingLevel}
+            disabled={busy || commentary?.status === 'streaming'}
+            testId="counter_commentary_model_picker"
+          />
           {!commentary ? (
             <button
               type="button"

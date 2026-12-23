@@ -44,12 +44,24 @@ export const THINKING_LABEL_KEY: Record<AiThinkingLevel, string> = {
 };
 
 /**
- * 该协议是否能**受控**设置思考强度（E-28「不可控」标注的依据）。
+ * 该协议 / 端点是否能**受控**设置思考强度（E-28「不可控」标注的依据）。
  *
  * 服务端单一真相源：`anthropic_messages` 发 `thinking.budget_tokens`、`openai_responses`
- * 发 `reasoning.effort`，二者档位可控；`openai_chat` **无思考参数可发**（只能被动接收上游
- * 可能夹带的 `reasoning_content`）⇒ 档位对该协议不生效，UI 须如实告知而非静默。
+ * 发 `reasoning.effort`，二者档位可控；`openai_chat` 一般无思考参数可发（只能被动接收上游
+ * 可能夹带的 `reasoning_content`）——**例外：MiMo 端点**（`llm_proxy.rs::is_mimo_endpoint`）
+ * 会按档位下发 `thinking.type`（low=disabled / medium|high=enabled；2026-12-23 请求级
+ * `off` 也显式 disabled），故按端点一并放行，UI 不再误报「档位不生效」。
  */
-export function supportsThinking(protocol: AiProtocol): boolean {
-  return protocol !== 'openai_chat';
+export function isMimoEndpoint(endpoint: string | null | undefined): boolean {
+  // 与服务端 `llm_proxy.rs::is_mimo_endpoint` 同口径（精确 host / 子域，不做任意子串匹配）。
+  const lower = (endpoint ?? '').trim().toLowerCase();
+  const rest = lower.includes('://') ? lower.slice(lower.indexOf('://') + 3) : lower;
+  const authority = rest.split('/')[0] ?? '';
+  const host = authority.split(':')[0] ?? authority;
+  return host === 'xiaomimimo.com' || host.endsWith('.xiaomimimo.com');
+}
+
+export function supportsThinking(protocol: AiProtocol, endpoint?: string | null): boolean {
+  if (protocol !== 'openai_chat') return true;
+  return isMimoEndpoint(endpoint);
 }

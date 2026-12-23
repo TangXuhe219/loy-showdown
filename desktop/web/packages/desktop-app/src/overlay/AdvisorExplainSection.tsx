@@ -20,11 +20,21 @@ import { EV_OVERLAY_DEEP_VERDICT, EV_OVERLAY_USER_ACTION } from '../lib/assistan
 import { advisorExplainView } from '../lib/advisorExplainGate';
 import {
   ADVISOR_LLM_MANUAL_ACTION,
+  ADVISOR_LLM_SELECT_PROFILE_ACTION,
+  ADVISOR_LLM_SELECT_THINKING_ACTION,
   ADVISOR_LLM_SYNC_ACTION,
   EV_OVERLAY_ADVISOR_LLM_DTO,
   type AdvisorLlmDto,
   type AdvisorLlmNotice,
 } from '../lib/advisorLlmPipeline';
+
+const THINKING_OPTS = ['off', 'low', 'medium', 'high'] as const;
+const THINKING_LABEL_KEYS: Record<(typeof THINKING_OPTS)[number], string> = {
+  off: 'ai_thinking_off',
+  low: 'ai_thinking_low',
+  medium: 'ai_thinking_medium',
+  high: 'ai_thinking_high',
+};
 
 // 提示文案色 = 浮窗壳层调色板 OverlayRoot `C.warn` 同值（壳层本地常量形态，勿另造色）
 const WARN = '#F0C94A';
@@ -161,6 +171,18 @@ export default function AdvisorExplainSection() {
   useEffect(() => {
     setDeepNotice('');
   }, [dto?.seq]);
+  // 功能内模型 / 思考档切换弹层（overlay_advisor：写主窗功能偏好，再经 DTO 回推）
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const pickThinking = (level: (typeof THINKING_OPTS)[number]) => {
+    void emit(EV_OVERLAY_USER_ACTION, {
+      json: JSON.stringify({ action: ADVISOR_LLM_SELECT_THINKING_ACTION, thinkingLevel: level }),
+    }).catch(() => {});
+  };
+  const pickProfile = (profileId: string) => {
+    void emit(EV_OVERLAY_USER_ACTION, {
+      json: JSON.stringify({ action: ADVISOR_LLM_SELECT_PROFILE_ACTION, profileId }),
+    }).catch(() => {});
+  };
 
   const deep = mode === 'deep';
   // S3 深度参与档（opt-in；D2：先验默认不注入）。浮窗开关 = explain/deep 两档互切
@@ -338,9 +360,33 @@ export default function AdvisorExplainSection() {
           flexWrap: 'wrap',
         }}
       >
-        <span style={{ fontSize: 'var(--ov-fs-meta)', fontWeight: 700, color: '#9bc8ff' }}>
-          模型解读（{dto.profileName || '—'}）
-        </span>
+        <button
+          type="button"
+          data-testid="overlay_llm_model_picker"
+          disabled={busy}
+          aria-haspopup="menu"
+          aria-expanded={pickerOpen}
+          onClick={() => setPickerOpen((v) => !v)}
+          title={t('ai_thinking_for_feature_hint')}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 6,
+            padding: '2px 7px',
+            borderRadius: 7,
+            border: '1px solid rgba(90,163,240,0.35)',
+            background: 'rgba(255,255,255,0.04)',
+            color: '#9bc8ff',
+            fontSize: 'var(--ov-fs-meta)',
+            fontWeight: 700,
+            cursor: busy ? 'default' : 'pointer',
+            opacity: busy ? 0.6 : 1,
+            fontFamily: 'inherit',
+          }}
+        >
+          模型解读（{dto.profileName || '—'}）·{' '}
+          {t(THINKING_LABEL_KEYS[(dto.thinkingLevel ?? 'off') as (typeof THINKING_OPTS)[number]])} ▾
+        </button>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
           <label
             style={{
@@ -391,6 +437,107 @@ export default function AdvisorExplainSection() {
           </button>
         </span>
       </div>
+      {pickerOpen && (dto.profiles?.length ?? 0) > 0 ? (
+        <div
+          data-testid="overlay_llm_model_menu"
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 6,
+            padding: '6px 8px',
+            borderRadius: 8,
+            border: '1px solid var(--ov-line)',
+            background: 'rgba(255,255,255,0.05)',
+          }}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            {(dto.profiles ?? []).map((p) => {
+              const selected = p.id === dto.selectedProfileId;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  data-testid="overlay_llm_model_option"
+                  disabled={busy}
+                  onClick={() => pickProfile(p.id)}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                    padding: '4px 7px',
+                    borderRadius: 6,
+                    border: `1px solid ${selected ? 'rgba(90,163,240,0.65)' : 'var(--ov-line)'}`,
+                    background: selected ? 'rgba(90,163,240,0.18)' : 'rgba(255,255,255,0.03)',
+                    color: 'var(--ov-ink)',
+                    fontSize: 'var(--ov-fs-meta)',
+                    cursor: busy ? 'default' : 'pointer',
+                    textAlign: 'left',
+                    fontFamily: 'inherit',
+                  }}
+                >
+                  <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {p.name}
+                    <span style={{ color: TEXT_DIM }}> · {p.model}</span>
+                  </span>
+                  {selected ? <span style={{ color: '#9bc8ff' }}>✓</span> : null}
+                </button>
+              );
+            })}
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
+            <span style={{ fontSize: 'var(--ov-fs-meta)', color: TEXT_DIM }}>
+              {t('ai_profile_thinking')}
+            </span>
+            {THINKING_OPTS.map((level) => {
+              const active = (dto.thinkingLevel ?? 'off') === level;
+              return (
+                <button
+                  key={level}
+                  type="button"
+                  data-testid={`overlay_llm_thinking_${level}`}
+                  disabled={busy}
+                  aria-pressed={active}
+                  onClick={() => pickThinking(level)}
+                  style={{
+                    padding: '2px 7px',
+                    borderRadius: 6,
+                    border: `1px solid ${active ? 'rgba(90,163,240,0.7)' : 'var(--ov-line)'}`,
+                    background: active ? 'rgba(90,163,240,0.22)' : 'transparent',
+                    color: active ? '#cfe6ff' : 'var(--ov-ink2)',
+                    fontSize: 'var(--ov-fs-meta)',
+                    cursor: busy ? 'default' : 'pointer',
+                    fontFamily: 'inherit',
+                  }}
+                >
+                  {t(THINKING_LABEL_KEYS[level])}
+                </button>
+              );
+            })}
+          </div>
+          <button
+            type="button"
+            data-testid="overlay_llm_manage_models"
+            onClick={() => {
+              setPickerOpen(false);
+              openModelSettings();
+            }}
+            style={{
+              alignSelf: 'flex-start',
+              padding: '2px 7px',
+              borderRadius: 6,
+              border: '1px solid var(--ov-line)',
+              background: 'transparent',
+              color: 'var(--ov-ink2)',
+              fontSize: 'var(--ov-fs-meta)',
+              cursor: 'pointer',
+              fontFamily: 'inherit',
+            }}
+          >
+            {t('ai_model_manage_entry')} →
+          </button>
+        </div>
+      ) : null}
       {notice && (
         <div style={{ fontSize: 'var(--ov-fs-meta)', color: WARN, lineHeight: 1.45 }}>{notice}</div>
       )}
