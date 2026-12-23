@@ -59,6 +59,9 @@ mod assistant_suggest_lead;
 mod assistant_advisor_context;
 // ADR-460 D6：军师偏好对 JSONL 落盘（append-only，数据根 preference_pairs.jsonl）
 mod assistant_preference_pairs;
+// 2026-12-23 命中素材批：敌方预测/实际动作 JSONL 落盘（append-only，数据根
+// enemy_prediction_rows.jsonl；观测素材，不参与建议计算）
+mod assistant_prediction_rows;
 // 数据包热更（ADR-256 P3 · 下载 + 校验 + 落盘 + 待重启判定）
 mod data_pack_updater;
 // 一键日志包（ADR-365）：日志窗口 + 脱敏 + 账本/快照合并打包 → `/log-uploads`
@@ -4075,6 +4078,8 @@ assistant_overlay::create_overlay_at_setup(app.handle())
             assistant_advisor_context::resolve_form_identity,
             // ADR-460 D6：偏好对 append-only 落盘（数据根 preference_pairs.jsonl）
             assistant_preference_pairs::append_preference_pair,
+            // 2026-12-23 命中素材批：敌方预测/实际动作 append-only 落盘
+            assistant_prediction_rows::append_enemy_prediction_row,
             adb_devices,
             adb_push_regions,
             adb_pull_recog_verify,
