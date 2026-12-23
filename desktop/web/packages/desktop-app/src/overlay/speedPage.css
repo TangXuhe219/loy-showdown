@@ -142,6 +142,15 @@
 .sp-fish-row.en-row {
   cursor: pointer;
 }
+/* 2026-12-23 速度线小修批：阵亡行置灰沉底（去饱和 + 半透明；仍可见信息、不删行）。 */
+.sp-fish-row.fainted {
+  opacity: 0.45;
+  filter: grayscale(0.85);
+}
+.sp-fish-row.fainted .sp-arm.my,
+.sp-fish-row.fainted .sp-arm.en {
+  opacity: 0.5;
+}
 .sp-fish-row.en-row:hover {
   background: rgba(240, 110, 110, 0.08);
   border-radius: 7px;

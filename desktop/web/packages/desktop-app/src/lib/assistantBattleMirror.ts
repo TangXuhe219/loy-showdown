@@ -5319,6 +5319,13 @@ function buildSpeedPage(snap: BattleSnapshot): OverlaySpeedPage | null {
     // 特性来源：速度行名命中的引擎宠（名字对不上时按同槽兜底）。
     const myPetForTrait = myPets.find((p) => m?.name && p.name === m.name) ?? myPets[i];
     const enemyPetForTrait = enemyPets.find((p) => e?.name && p.name === e.name) ?? enemyPets[i];
+    // ★ 2026-12-23 速度线小修批：有效速度优先取引擎 `stats_effective`（含特性条件加成 +
+    // buff 层数；与 HUD ADR-453 P3 同口径）——旧路径 traitDelta 只含特性、漏 buff 增减速。
+    // stats_effective 已含特性 ⇒ 不得再叠 traitDelta（双计）；旧 wasm 缺省时回落 traitDelta。
+    const myEffFromEngine =
+      typeof myPetForTrait?.stats_effective?.speed === 'number' && myPetForTrait.stats_effective.speed > 0
+        ? myPetForTrait.stats_effective.speed
+        : null;
     const myTrait = traitDelta(myPetForTrait?.trait_name, mySpeed ?? 0, myPetForTrait?.ball_type);
     const enemyTraitMin = traitDelta(enemyPetForTrait?.trait_name, theoryMin, enemyPetForTrait?.ball_type);
     const enemyTraitMax = traitDelta(enemyPetForTrait?.trait_name, theoryMax, enemyPetForTrait?.ball_type);
@@ -5340,13 +5347,26 @@ function buildSpeedPage(snap: BattleSnapshot): OverlaySpeedPage | null {
       enemyObsMax: obsMax,
       uncertain,
       obsBasis: basis,
-      ...(myTrait
-        ? {
-            myTraitName: myTrait.name,
-            mySpeedBonus: myTrait.delta,
-            mySpeedEffective: (mySpeed ?? 0) + myTrait.delta,
-          }
+      // ★ 2026-12-23 小修批：阵亡标记（协议阵亡名单 ∪ 引擎 fainted，与钉选死槽同口径）。
+      ...(myName && (myPets[i]?.fainted === true || isProtocolPetDead('my', myName))
+        ? { myFainted: true }
         : {}),
+      ...(enemyName && (enemyPets[i]?.fainted === true || isProtocolPetDead('enemy', enemyName))
+        ? { enemyFainted: true }
+        : {}),
+      ...(myEffFromEngine != null && mySpeed != null
+        ? {
+            mySpeedEffective: myEffFromEngine,
+            mySpeedBonus: myEffFromEngine - mySpeed,
+            ...(myPetForTrait?.trait_name ? { myTraitName: myPetForTrait.trait_name } : {}),
+          }
+        : myTrait
+          ? {
+              myTraitName: myTrait.name,
+              mySpeedBonus: myTrait.delta,
+              mySpeedEffective: (mySpeed ?? 0) + myTrait.delta,
+            }
+          : {}),
       ...(enemyTraitMax
         ? {
             enemyTraitName: enemyTraitMax.name,

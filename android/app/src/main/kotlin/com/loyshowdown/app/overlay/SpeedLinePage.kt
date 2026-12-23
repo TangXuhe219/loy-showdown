@@ -35,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -189,8 +190,11 @@ fun SpeedLinePage(
 /** 排序：不确定优先（默认，D8）→ 差距小 → 确定快；或速度降序。 */
 internal fun sortRows(rows: List<SpeedRow>, mode: SpeedSortMode): List<SpeedRow> {
     val list = rows.toList()
+    // 2026-12-23 小修批：双侧都已阵亡的行沉底（单侧阵亡仍留在原序——另一侧的对位信息仍有效）。
+    val alive = list.filter { !(it.myFainted && it.enemyFainted) }
+    val dead = list.filter { it.myFainted && it.enemyFainted }
     if (mode == SpeedSortMode.SPEED) {
-        return list.sortedByDescending { it.mySpeed ?: it.enemyObsMax ?: it.enemyTheoryMax }
+        return (alive.sortedByDescending { it.mySpeed ?: it.enemyObsMax ?: it.enemyTheoryMax }) + dead
     }
     fun gap(r: SpeedRow): Int {
         val my = r.mySpeed ?: return Int.MAX_VALUE
@@ -200,11 +204,11 @@ internal fun sortRows(rows: List<SpeedRow>, mode: SpeedSortMode): List<SpeedRow>
         if (my in min..max) return 0
         return if (my > max) my - max else min - my
     }
-    return list.sortedWith(
+    return alive.sortedWith(
         compareBy<SpeedRow> { if (it.uncertain) 0 else 1 }
             .thenBy { gap(it) }
             .thenByDescending { it.mySpeed ?: 0 },
-    )
+    ) + dead
 }
 
 /** 敌方最终区间（收窄优先）；max <= 0 = 未揭示。 */
@@ -268,6 +272,7 @@ private fun SpeedRowView(
                         else ui.copy(selectedSide = 0, selectedSlot = row.myIdx, popoverDrag = null),
                     )
                 },
+                fainted = row.myFainted,
             )
             Spacer(Modifier.width(5.dp))
             Box(
@@ -288,11 +293,13 @@ private fun SpeedRowView(
                         else ui.copy(selectedSide = 1, selectedSlot = row.enemyIdx, popoverDrag = null),
                     )
                 },
+                fainted = row.enemyFainted,
             )
             Spacer(Modifier.width(10.dp))
             // 名字标签：与敌方同一水平线（随敌方一起错位）
             Text(
-                text = "（${row.myName.ifBlank { "?" }}、${row.enemyName.ifBlank { "?" }}）" +
+                text = "（${row.myName.ifBlank { "?" }}${if (row.myFainted) "†" else ""}、" +
+                    "${row.enemyName.ifBlank { "?" }}${if (row.enemyFainted) "†" else ""}）" +
                     if (row.uncertain) " ?" else "",
                 fontSize = 9.5.sp,
                 color = if (row.uncertain) palette.textPrimary else palette.textSecondary,
@@ -316,6 +323,7 @@ private fun SpeedAvatar(
     selected: Boolean,
     offsetY: androidx.compose.ui.unit.Dp,
     onClick: () -> Unit,
+    fainted: Boolean = false,
 ) {
     val palette = loyPalette()
     val accent = if (enemy) Tokens.Colors.Error else palette.primary
@@ -323,6 +331,8 @@ private fun SpeedAvatar(
         modifier = Modifier
             .offset(y = offsetY)
             .size(22.dp)
+            // 2026-12-23 小修批：阵亡头像置灰（与面板行 0.35f 同档）。
+            .alpha(if (fainted) 0.35f else 1f)
             .clip(CircleShape)
             .background(accent.copy(alpha = 0.12f))
             .border(
@@ -498,6 +508,14 @@ private fun SpeedPopover(
             color = palette.textPrimary,
             maxLines = 1,
         )
+        // 2026-12-23 小修批：选中侧已阵亡的显式提示（灰头像之外再给文字，避免误读）。
+        if ((side == 0 && row.myFainted) || (side == 1 && row.enemyFainted)) {
+            Text(
+                text = stringResource(R.string.overlay_speed_fainted),
+                fontSize = 9.sp,
+                color = Tokens.Colors.Error,
+            )
+        }
         Text(
             text = if (side == 0) stringResource(R.string.overlay_speed_exact)
             else stringResource(R.string.overlay_speed_enemy_range),
