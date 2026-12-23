@@ -1351,9 +1351,16 @@ mod tests {
     /// 未揭示隐藏真值不改变决策/根层 Q（与无先验 E2-A 同一红线）。
     #[test]
     fn belief_policy_prior_search_is_observed_consistent_and_reproducible() {
-        struct ZeroPolicy;
-        impl PolicyNetClient for ZeroPolicy {
-            fn logits(&self, _features: &[f64]) -> Vec<f64> {
+        // Spy client：记录每次先验推理收到的特征向量（验证「先验真被调用」+「特征不泄漏隐藏真值」）。
+        struct SpyPolicy {
+            features: Arc<std::sync::Mutex<Vec<Vec<f64>>>>,
+        }
+        impl PolicyNetClient for SpyPolicy {
+            fn logits(&self, features: &[f64]) -> Vec<f64> {
+                self.features
+                    .lock()
+                    .expect("spy lock")
+                    .push(features.to_vec());
                 vec![0.0; 61]
             }
         }
@@ -1376,8 +1383,11 @@ mod tests {
             rollout_turns: 4,
             ..Default::default()
         };
+        let spy = Arc::new(std::sync::Mutex::new(Vec::new()));
         let prior_cfg = BeliefPolicyPriorConfig {
-            client: Arc::new(ZeroPolicy),
+            client: Arc::new(SpyPolicy {
+                features: spy.clone(),
+            }),
             pruner: ActionPruner::new(64, 8.0),
             mask_policy: PolicyMaskPolicy::AllLegal,
             prior_weight: 1.25,
@@ -1412,12 +1422,25 @@ mod tests {
                 Some(&prior_cfg),
             )
         };
+        let take_calls = |from: usize| -> Vec<Vec<f64>> {
+            spy.lock().expect("spy lock")[from..].to_vec()
+        };
+        let n0 = spy.lock().expect("spy lock").len();
         let o1 = run(&state_a, &snap_a, &cfg);
+        let calls_a = take_calls(n0);
+        assert_eq!(calls_a.len(), 1, "K=1 单世界应计算一次根层 policy 先验（先验挂载生效）");
+        assert!(calls_a.iter().all(|v| !v.is_empty()), "先验特征向量非空");
         let o2 = run(&state_a, &snap_a, &cfg);
         assert_eq!(o1.chosen_action_id, o2.chosen_action_id, "同 seed 决策必须一致");
         assert_eq!(o1.actions, o2.actions, "同 seed 根层 Q 必须逐值一致");
+        let n1 = spy.lock().expect("spy lock").len();
         let o3 = run(&state_b, &snap_b, &cfg);
+        let calls_b = take_calls(n1);
         assert_eq!(snap_a.snapshot_hash, snap_b.snapshot_hash, "未揭示隐藏真值不得改变快照");
+        assert_eq!(
+            calls_a, calls_b,
+            "observed 先验特征对未揭示隐藏真值必须逐值一致（防特征泄漏）"
+        );
         assert_eq!(
             o1.chosen_action_id, o3.chosen_action_id,
             "先验↔世界路径对未揭示隐藏真值不得敏感"
@@ -1425,7 +1448,10 @@ mod tests {
         assert_eq!(o1.actions, o3.actions, "先验↔世界路径根层 Q 不得泄漏隐藏真值");
         let mut cfg3 = cfg.clone();
         cfg3.world = BeliefWorldConfig { k: 3, ..Default::default() };
+        let n2 = spy.lock().expect("spy lock").len();
         let o4 = run(&state_a, &snap_a, &cfg3);
+        let calls_k3 = take_calls(n2);
+        assert_eq!(calls_k3.len(), 3, "K=3 每个信念世界各计算一次根层先验");
         assert_eq!(o4.world_iterations.iter().sum::<u32>(), 16, "预算均分不放大");
         assert_eq!(o4.worlds_used, 3);
     }
