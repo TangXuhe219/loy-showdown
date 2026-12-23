@@ -18,6 +18,10 @@ const battleCore = readFileSync(
   new URL('../../web-app/src/wasm/battleCore.ts', import.meta.url),
   'utf8',
 ).replace(/\r\n/g, '\n');
+const teamImport = readFileSync(
+  new URL('../src/lib/assistantTeamImport.ts', import.meta.url),
+  'utf8',
+).replace(/\r\n/g, '\n');
 
 test('battleCore 暴露 advisorSetPlanPrior 包装（缺导出返回 null）', () => {
   assert.match(battleCore, /export function advisorSetPlanPrior\(/);
@@ -30,7 +34,18 @@ test('计划线展示与搜索偏置共用 collectPlanObservedActions', () => {
   assert.match(mirror, /function currentPlanLineForDto\(\)[\s\S]*?const observed = collectPlanObservedActions\(\);/);
   assert.match(
     mirror,
-    /function syncAdvisorPlanPrior\(\): void \{[\s\S]*?getFrozenGamescriptSnapshot\(\)[\s\S]*?advisorSetPlanPrior\(script, collectPlanObservedActions\(\)\)/,
+    /function syncAdvisorPlanPrior\(\): void \{[\s\S]*?getFrozenGamescriptSnapshot\(\)[\s\S]*?const observed = collectPlanObservedActions\(\);[\s\S]*?advisorSetPlanPrior\(script, observed\)/,
+  );
+});
+
+test('黑匣子：计划线/搜索先验留痕 + 自动代入队卡冻结状态（打完一局可机读判读）', () => {
+  assert.match(mirror, /diagLog\('advisor-plan', `line=\$\{logSig\}`\)/);
+  assert.match(mirror, /diagLog\('advisor-plan', `prior=\$\{applied \?\? 'null'\} observed=\$\{observed\.length\}`\)/);
+  assert.match(mirror, /planLineLogSig = '';/);
+  assert.match(mirror, /planPriorLogSig = '';/);
+  assert.match(
+    teamImport,
+    /队伍\*\*自动代入\*\*[\s\S]{0,220}队卡=\$\{frozen\.gamescriptSnapshot \? '已冻结' : '无'\}/,
   );
 });
 
