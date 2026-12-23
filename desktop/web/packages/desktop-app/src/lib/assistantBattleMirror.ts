@@ -6247,7 +6247,8 @@ export function snapshotToMirrorJson(snap: BattleSnapshot, cause: PreviewCause =
     // ★ ADR-423 D2：能力矩阵军师门槛（adviceGated = 再叠一层模式级停发）。
     // ADR-460 D1.5/D7：建议产物携带决策点序号。
     // 2026-12-23：深度档接管在守闸/能力门之后（adviceFinal）——停发态不吃 LLM 覆盖。
-    advice: { ...adviceFinal, decisionSeq: decisionEventSeq },
+    // 档位随行（用户预览反馈：主卡顶部小字标当前档位，与设置联动、只展示）。
+    advice: { ...adviceFinal, decisionSeq: decisionEventSeq, advisorMode: readAdvisorMode() },
     ...(planLine ? { planLine } : {}),
     ...(capability
       ? { capability: { ...capability, conclusionText: capabilityConclusionText(capability) } }

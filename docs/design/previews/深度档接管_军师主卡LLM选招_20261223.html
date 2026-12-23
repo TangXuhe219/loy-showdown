@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<title>深度档接管预览 · 军师主卡 LLM 选招（2026-12-23）</title>
+<title>深度档接管预览 v2 · 档位标 + LLM 徽标（2026-12-23 用户反馈迭代）</title>
 <style>
   /* ══ overlay.html 的浮窗根变量（真实值内联，保证预览与实机同观感） ══ */
   :root {
@@ -23,9 +23,10 @@
   }
   h2 { font-size: 14px; color: var(--ov-ink-dim); margin: 0 0 4px; font-weight: 600; }
   .note { font-size: 12px; color: var(--ov-ink-dim); margin-bottom: 10px; line-height: 1.6; }
+  .delta { color: #7ce89d; }
 
   /* ══ advisorPage.css 真实类（本批改动涉及的主卡段，原样摘录） ══ */
-  .ad-page { display: flex; flex-direction: column; gap: 8px; min-height: 150px; max-width: 360px; }
+  .ad-page { display: flex; flex-direction: column; gap: 8px; min-height: 150px; max-width: 380px; }
   .ad-hero {
     display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
     padding: 9px 11px; border-radius: 9px;
@@ -57,18 +58,25 @@
     font-size: var(--ov-fs-meta); color: var(--ov-ink-dim, var(--ov-ink));
     opacity: 0.85; padding: 0 11px 2px;
   }
+  .ad-mode-tag {
+    font-size: var(--ov-fs-meta); font-weight: 600;
+    color: var(--ov-ink-dim, var(--ov-ink)); opacity: 0.9;
+    padding: 2px 8px; border-radius: 999px;
+    border: 1px dashed rgba(159, 176, 195, 0.4); white-space: nowrap;
+  }
 </style>
 </head>
 <body>
 
   <div>
-    <h2>状态 ① 纯引擎（local / explain 档现状——本批不改变的行为回归）</h2>
-    <div class="note">推荐前缀「推荐：」，无徽标、无并列行。其余两档主卡与本态完全一致。</div>
+    <h2>状态 ① local 档（纯引擎）——档位标「纯引擎」，无徽标无并列行</h2>
+    <div class="note">v2 变更：<span class="delta">右上新增档位小字标（虚线胶囊，非按钮不可点）</span>。主卡前缀统一「推荐：」。</div>
     <div class="ad-page">
       <div class="ad-hero">
         <span class="ad-hero-act">推荐：水炮</span>
         <span class="ad-hero-rate">59%</span>
         <div class="ad-hero-r">
+          <span class="ad-mode-tag" title="当前军师档位（在设置页切换）：纯引擎——对局中不可更改">纯引擎</span>
           <div class="ad-modes"><button class="on">指挥</button><button>分析</button></div>
         </div>
       </div>
@@ -76,18 +84,33 @@
   </div>
 
   <div>
-    <h2>状态 ② 深度档 · LLM 选招写回（两源不同——核心新形态）</h2>
+    <h2>状态 ② explain 档（引擎+讲解）——档位标区分</h2>
+    <div class="note">主卡与 local 完全一致（引擎单源），档位标文字不同——三档肉眼可辨。</div>
+    <div class="ad-page">
+      <div class="ad-hero">
+        <span class="ad-hero-act">推荐：水炮</span>
+        <span class="ad-hero-rate">59%</span>
+        <div class="ad-hero-r">
+          <span class="ad-mode-tag">引擎+讲解</span>
+          <div class="ad-modes"><button class="on">指挥</button><button>分析</button></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div>
+    <h2>状态 ③ deep 档 · LLM 选招写回（两源不同——核心新形态）</h2>
     <div class="note">
-      深度档 LLM 选招经校验通过后写回主卡：前缀变「LLM 选招」、右侧黄色 LLM 徽标、
-      主卡下一行小字并列引擎原建议。胜率/动作表仍是引擎产物。mock 取自 2026-12-23
-      定因局：引擎建议聚能、LLM 选招水炮（正是被丢弃的那次正确异议）。
+      v2 变更：<span class="delta">前缀去掉「LLM 选招」</span>（黄色 LLM 徽标已表达来源，不重复）；
+      档位标「深度参与」。主卡下小字并列引擎原建议。mock 取自定因局（LLM 水炮 vs 引擎聚能）。
     </div>
     <div class="ad-page">
       <div class="ad-hero">
-        <span class="ad-hero-act">LLM 选招：水炮</span>
+        <span class="ad-hero-act">推荐：水炮</span>
         <span class="ad-hero-tag" title="深度档 LLM 在引擎合法动作集内选招（校验通过写回；非法/超时自动回落引擎）">LLM</span>
         <span class="ad-hero-rate">59%</span>
         <div class="ad-hero-r">
+          <span class="ad-mode-tag">深度参与</span>
           <div class="ad-modes"><button class="on">指挥</button><button>分析</button></div>
         </div>
       </div>
@@ -96,14 +119,15 @@
   </div>
 
   <div>
-    <h2>状态 ③ 深度档 · LLM 选招写回（两源一致）</h2>
-    <div class="note">LLM 与引擎同选时仍显示徽标与并列行（文案标「两源一致」），三档行为可辨。</div>
+    <h2>状态 ④ deep 档 · 两源一致</h2>
+    <div class="note">LLM 与引擎同选：徽标 + 并列行（文案「两源一致」）。</div>
     <div class="ad-page">
       <div class="ad-hero">
-        <span class="ad-hero-act">LLM 选招：换人→恶魔红钻</span>
+        <span class="ad-hero-act">推荐：换人→恶魔红钻</span>
         <span class="ad-hero-tag">LLM</span>
         <span class="ad-hero-rate">48%</span>
         <div class="ad-hero-r">
+          <span class="ad-mode-tag">深度参与</span>
           <div class="ad-modes"><button class="on">指挥</button><button>分析</button></div>
         </div>
       </div>
@@ -112,16 +136,16 @@
   </div>
 
   <div>
-    <h2>状态 ④ 深度档 · 回落态（LLM 未跑完 / 非法 / 超时 / 决策点已变）</h2>
+    <h2>状态 ⑤ deep 档 · 回落态（LLM 未跑完 / 非法 / 超时 / 决策点已变）</h2>
     <div class="note">
-      任一门禁不满足（非深度档 / advice 停发 / 决策点不一致 / llm_pick 非法）自动回落引擎，
-      与状态①完全一致——徽标与并列行不出现。本态同时覆盖「推演中」（actionPending）：
-      主卡显示结论句、无胜率位、无徽标。
+      任一门禁不满足自动回落引擎——徽标与并列行不出现，但<span class="delta">档位标仍在</span>
+      （档位是设置态不随回落变）。覆盖「推演中」：主卡结论句、无胜率位、无徽标。
     </div>
     <div class="ad-page">
       <div class="ad-hero">
         <span class="ad-hero-act">局面评估中（已推演 310 次，样本尚不足）…</span>
         <div class="ad-hero-r">
+          <span class="ad-mode-tag">深度参与</span>
           <div class="ad-modes"><button class="on">指挥</button><button>分析</button></div>
         </div>
       </div>

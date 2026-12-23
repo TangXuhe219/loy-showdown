@@ -47,11 +47,17 @@ test('回落路径：null 清除 + 新局/会话重置清 + 失败不残留', ()
   assert.match(mirrorSrc, /deepPickOverride = null/, '重置/清除必须存在');
 });
 
-test('呈现：主卡前缀分流 + LLM 徽标 + 引擎建议并列行', () => {
-  assert.match(pageSrc, /LLM 选招/, '主卡前缀必须可辨');
+test('呈现：LLM 徽标 + 引擎建议并列行 + 顶部档位标（用户预览反馈）', () => {
   assert.match(pageSrc, /advisor_hero_llm_tag/, 'LLM 徽标 testid');
   assert.match(pageSrc, /advisor_engine_pick/, '引擎并列行 testid');
   assert.match(pageSrc, /引擎建议：/, '并列行文案');
+  // 2026-12-23 预览反馈：前缀不再重复「LLM 选招」（徽标已表达来源）；
+  // 顶部加档位小字标（与设置联动只展示）。
+  assert.doesNotMatch(pageSrc, /'LLM 选招'/, '主卡前缀不得重复 LLM 字样（徽标已表达）');
+  assert.match(pageSrc, /advisor_mode_tag/, '档位标 testid');
+  assert.match(pageSrc, /纯引擎/, '档位文案：纯引擎');
+  assert.match(pageSrc, /引擎\+讲解/, '档位文案：引擎+讲解');
+  assert.match(pageSrc, /深度参与/, '档位文案：深度参与');
 });
 
 test('延迟：军师链显式关思考档（askAssistant 通道 + advisor 调用方 off）', () => {

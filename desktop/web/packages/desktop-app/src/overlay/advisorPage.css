@@ -55,6 +55,18 @@
   padding: 0 11px 2px;
 }
 
+/* 2026-12-23（用户预览反馈）：档位小字标（与设置联动只展示，非按钮不可点） */
+.ad-mode-tag {
+  font-size: var(--ov-fs-meta);
+  font-weight: 600;
+  color: var(--ov-ink-dim, var(--ov-ink));
+  opacity: 0.9;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px dashed rgba(159, 176, 195, 0.4);
+  white-space: nowrap;
+}
+
 .ad-hero-r {
   margin-left: auto;
   display: flex;

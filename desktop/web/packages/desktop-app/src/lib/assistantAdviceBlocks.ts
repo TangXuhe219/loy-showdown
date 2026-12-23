@@ -65,6 +65,11 @@ export interface OverlayAdvice {
   /** `pickedBy='llm'` 时的引擎原建议（并列呈现，不丢弃——两源对照）。 */
   engineBestAction?: string | null;
   engineBestActionId?: string | null;
+  /**
+   * 2026-12-23（用户预览反馈）：军师档位随行（与设置页联动、对局中只展示不可改）——
+   * 主卡顶部小字标「当前呈现结果怎么来的」。缺省 = 旧载荷（不显示档位标）。
+   */
+  advisorMode?: 'local' | 'explain' | 'deep';
   searchStatus: 'running' | 'finished';
   sufficiency: 'insufficient' | 'sufficient' | 'converged' | null;
   recommendationReady: boolean;

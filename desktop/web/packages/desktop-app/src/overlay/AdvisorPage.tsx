@@ -60,8 +60,17 @@ export function AdvisorPage(props: AdvisorPageProps): React.ReactElement {
     : model.actionPending
       ? model.briefing.conclusion
       : topAction
-        ? `${model.pickedBy === 'llm' ? 'LLM 选招' : '推荐'}：${topAction.label}`
+        ? `推荐：${topAction.label}`
         : model.briefing.conclusion;
+  // 2026-12-23（用户预览反馈）：档位标文案（与设置页三档同名；对局中只展示不可改）。
+  const advisorModeText =
+    model.advisorModeTag === 'local'
+      ? '纯引擎'
+      : model.advisorModeTag === 'explain'
+        ? '引擎+讲解'
+        : model.advisorModeTag === 'deep'
+          ? '深度参与'
+          : null;
   const maxRows = showAllActions ? 20 : 4;
   const hasMoreRows = model.myActions.length > 4 || model.enemyActions.length > 4;
 
@@ -90,6 +99,17 @@ export function AdvisorPage(props: AdvisorPageProps): React.ReactElement {
           </span>
         )}
         <div className="ad-hero-r">
+          {/* 2026-12-23（用户预览反馈）：档位小字标——与设置联动、对局中只展示不可改；
+              让用户知道当前呈现结果怎么来的（LLM 徽标再细分深度档内的来源）。 */}
+          {advisorModeText && (
+            <span
+              className="ad-mode-tag"
+              data-testid="advisor_mode_tag"
+              title={`当前军师档位（在设置页切换）：${advisorModeText}——对局中不可更改`}
+            >
+              {advisorModeText}
+            </span>
+          )}
           <div className="ad-modes">
             {(['command', 'analysis'] as const).map((m) => (
               <button
@@ -398,6 +418,8 @@ export function buildAdvisorPageModel(input: {
     /** pickedBy='llm' 时的引擎原建议（并列呈现）。 */
     engineBestAction?: string | null;
     engineBestActionId?: string | null;
+    /** 2026-12-23（用户预览反馈）：档位随行（主卡顶部小字标，与设置联动只展示）。 */
+    advisorMode?: 'local' | 'explain' | 'deep';
     /** 2026-11-01：可空——模型未区分时降级为「—」（不再显示恒 100%）。 */
     myWinRate: number | null;
     myWinRateDelta: number | null;
@@ -591,6 +613,8 @@ export function buildAdvisorPageModel(input: {
     pickedBy: a.pickedBy ?? 'engine',
     enginePickLabel:
       a.pickedBy === 'llm' ? a.engineBestAction || a.engineBestActionId || null : null,
+    // 2026-12-23（用户预览反馈）：档位标（与设置联动只展示；缺省不显示）。
+    ...(a.advisorMode ? { advisorModeTag: a.advisorMode } : {}),
     briefing: {
       conclusion,
       enemyTendencies: tendencies.slice(0, 3),

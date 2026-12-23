@@ -718,6 +718,11 @@ export interface AdvisorPageModel {
    */
   pickedBy?: 'engine' | 'llm';
   enginePickLabel?: string | null;
+  /**
+   * 2026-12-23（用户预览反馈）：当前军师档位（与设置联动、对局中只展示不可改）——
+   * 主卡顶部小字标，让用户知道「呈现的结果怎么来的」。缺省 = 旧载荷不显示。
+   */
+  advisorModeTag?: 'local' | 'explain' | 'deep';
 }
 
 // ── ADR-377 G27-6：技能格「号位板行 + 决策期愿力格」组合（纯函数，可单测） ──────────
