@@ -1953,6 +1953,12 @@ fn evaluate_decision(
                 let pctx = policy_ctx.ok_or_else(|| {
                     anyhow!("arm {} 为 belief_policy 臂但评估缺少 PolicyEvalCtx（内部错误）", arm.id)
                 })?;
+                if pctx.features_mode != ValueNetFeatureMode::Observed {
+                    bail!(
+                        "arm {} 为 belief_policy 臂但 --policy-features-mode 非 observed（observed-consistent 强搜索要求 observed 特征 + 根曝光快照；禁止全知先验特征 / 全知世界）",
+                        arm.id
+                    );
+                }
                 let k = arm.belief_k.unwrap_or(3);
                 let iters = arm.iterations.unwrap_or(100).max(1);
                 let reveal = reveals_from_visibility(d.side, &sel.visibility);
@@ -2118,6 +2124,15 @@ pub fn evaluate_frozen(
         && policy_ctx.is_none()
     {
         bail!("包含 policy / belief_policy 臂但缺少 PolicyEvalCtx（策略先验模型未加载）");
+    }
+    if arms.iter().any(|a| a.kind == "belief_policy") {
+        if let Some(ctx) = policy_ctx {
+            if ctx.features_mode != ValueNetFeatureMode::Observed {
+                bail!(
+                    "包含 belief_policy 臂但 --policy-features-mode 非 observed（observed-consistent 强搜索要求 observed 特征 + 根曝光快照；禁止全知先验特征 / 全知世界）"
+                );
+            }
+        }
     }
     let states = collect_selected_states(bundle)?;
     let threads = if threads == 0 {
@@ -2292,10 +2307,18 @@ pub fn evaluate_frozen(
         }
     }
     if arms.iter().any(|a| a.kind == "belief_policy") {
-        notes.push(
-            "belief_policy 臂口径：observed 信念世界（K 世界均分预算；世界状态由公开观测采样）+ 根层 PolicyPrior（只进根层 PUCT 选择公式，不写 Q/visits）；先验特征走 observed/曝光快照、世界与先验均不读隐藏真值；与同迭代同 K 的 belief_<N>_k<K> 臂共用世界采样种子（只差根层先验）"
-                .into(),
-        );
+        let mode_desc = match policy_ctx.map(|c| c.features_mode) {
+            Some(ValueNetFeatureMode::Observed) => {
+                "先验特征走 observed/曝光快照、世界与先验均不读隐藏真值"
+            }
+            Some(ValueNetFeatureMode::Omniscient) => {
+                "⚠ 先验特征为 omniscient（非 observed-consistent 口径；正式 observed 评测禁止，evaluate_decision 已拦截）"
+            }
+            None => "缺少 policy 上下文（不应到达）",
+        };
+        notes.push(format!(
+            "belief_policy 臂口径：observed 信念世界（K 世界均分预算；世界状态由公开观测采样）+ 根层 PolicyPrior（只进根层 PUCT 选择公式，不写 Q/visits）；{mode_desc}；与同迭代同 K 的 belief_<N>_k<K> 臂共用世界采样种子（只差根层先验）"
+        ));
     }
 
     let oracle_config = OracleConfig {
@@ -3449,6 +3472,25 @@ mod tests {
         )
         .unwrap_err();
         assert!(err.to_string().contains("belief 评估上下文"));
+        // observed-consistent 红线：belief_policy 禁止 omniscient 先验特征。
+        let omni_ctx = PolicyEvalCtx {
+            client: std::sync::Arc::new(ZeroPolicy),
+            pruner: ActionPruner::new(64, 8.0),
+            mask_policy: PolicyMaskPolicy::AllLegal,
+            prior_weight: 1.25,
+            features_mode: ValueNetFeatureMode::Omniscient,
+            rollout_mode: PolicyRolloutMode::Heuristic,
+            rollout_stats: std::sync::Arc::new(StudentRolloutStats::new()),
+        };
+        let err = evaluate_frozen(
+            &bundle, 20, 5, &need_policy, 2, &frozen_json, Some(&belief_ctx), Some(&omni_ctx),
+            OpponentSamplerKind::Random, 1, 0, 0, None, false,
+        )
+        .unwrap_err();
+        assert!(
+            err.to_string().contains("非 observed"),
+            "belief_policy 必须拒绝 omniscient 特征口径: {err}"
+        );
     }
 
     #[test]

@@ -59,7 +59,7 @@ struct Args {
     #[arg(long, default_value_t = advisor_eval::DEFAULT_ROLLOUT_TURNS)]
     rollout_turns: u32,
 
-    /// 基线臂列表（逗号分隔：rule / mcts_<N> / belief_<N>_k<K> / policy_<N>）。
+    /// 基线臂列表（逗号分隔：rule / mcts_<N> / belief_<N>_k<K> / belief_policy_<N>_k<K> / policy_<N>）。
     #[arg(long, default_value = advisor_eval::DEFAULT_ARMS)]
     arms: String,
 
