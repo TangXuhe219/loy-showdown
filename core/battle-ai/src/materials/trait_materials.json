@@ -29,7 +29,7 @@
 "绝对秩序": {"text": "触发：受主技能攻击且技能系别不属于攻击方自身系别（spec.types）；结算：get_incoming_damage_modifier；效果：减伤；数值：×0.5（-50%）；限制：仅MainSkill通道，攻击方本系攻击不减伤", "anchors": ["absolute_order_trait.rs", "get_incoming_damage_modifier", "DAMAGE_REDUCE_MODIFIER=0.5"]},
 "诈死": {"text": "触发：自己阵亡时；结算：FaintHandler扣lives前 get_life_loss_reduction_on_faint 返回1；效果：本次不扣魔力（少损1点）；限制：最后一命（lives≤1）返回0不生效，正常扣减判负", "anchors": ["zha_si_trait.rs", "get_life_loss_reduction_on_faint"]},
 "化茧": {"text": "触发：受到致命伤害前（on_before_fatal_damage 返回true拦截）；效果：免疫本次伤害，施加1层萌化并保持退化前后HP比例；数值：每只精灵最多2次（traitBuffs计数）；限制：萌化上限=退化链长-1，无退化链或已满则不触发", "anchors": ["hua_jian_trait.rs", "on_before_fatal_damage", "MAX_TRIGGERS=2"]},
-"不朽": {"text": "触发：阵亡时 on_faint 记录力竭回合，且 get_life_loss_reduction_on_faint 返回1（少扣1生命格）；结算：get_revive_hp 判定；效果：力竭4回合后（turn≥力竭回合+4）复活并回满血maxHp，力竭当回合不计；持续：复活流程由引擎统一执行", "anchors": ["bu_xiu_trait.rs", "on_faint", "get_revive_hp"]},
+"不朽": {"text": "触发：阵亡时 on_faint 记录力竭回合；结算：get_revive_hp 判定；效果：力竭4回合后（turn≥力竭回合+4）复活并回满血maxHp，力竭当回合不计；限制：力竭照常扣1魔力（官方文本「力竭4回合后复活。」无减免，2026-12-23 修正旧素材误写少扣1），复活不返还已扣魔力", "anchors": ["bu_xiu_trait.rs", "on_faint", "get_revive_hp"]},
 "小偷小摸": {"text": "已实现：入场时偷取敌方当前精灵2能量（按敌方剩余能量截断，lose_energy→gain_energy；2026-10-23 补实）", "anchors": ["xiao_tou_xiao_mo_trait.rs", "on_switch_in", "STEAL_AMOUNT=2"]},
 "大捞一笔": {"text": "触发：主动换人入场（EntryType::Active，其他入场类型不触发）；结算：on_switch_in；效果：偷敌方当前精灵能量并加给自己；数值：偷3点（实际=min(敌方能量,3)），自身上限10；叠加：每次入场独立触发", "anchors": ["da_lao_yi_bi_trait.rs", "on_switch_in", "STEAL_AMOUNT=3"]},
 "做噩梦": {"text": "触发：敌方主动换入新精灵（on_opponent_switch_in）；效果：敌方新上场精灵能量-3（clamp不低于0）；数值：3点；持续：瞬时效果不写traitBuffs；限制：首回合初始补调、阵亡换人不触发", "anchors": ["zuo_e_meng_trait.rs", "on_opponent_switch_in", "LOSE_AMOUNT=3"]},

@@ -6385,7 +6385,8 @@ fn apply_protocol_truth_in(sess: &mut battle_session::SessionState, v: &serde_js
                 if f != pet.fainted {
                     // F-43③b（2026-10-07 用户口径）：命格扣减——注入路径此前直接置 fainted
                     // 绕过引擎 faint_handler ⇒ 命恒 4。现按**引擎规则源**扣减（特性注册表
-                    // lives_loss_on_faint_by_traits：诈死0/飓风·赎价2/御驾亲征4/基线1）。
+                    // lives_loss_on_faint_by_traits：诈死0/飓风·赎价2/御驾亲征4/基线1；不朽=基线1，
+                    // 官方文本「力竭4回合后复活。」无魔力减免）。
                     if f {
                         let victim_trait = pet.spec.trait_name.clone();
                         let killed_by_opponent = killer_trait.is_some();

@@ -536,6 +536,9 @@ mod tests {
     fn test_lives_loss_on_faint_by_traits() {
         // 无特性基线：被敌方击杀 = 1。
         assert_eq!(lives_loss_on_faint_by_traits(None, None, true, 4), 1);
+        // 不朽（骨龙家）：官方文本只写「力竭4回合后复活」，无生命格减免 ⇒ 基线 1
+        // （2026-12-23 实机报障修复：实现曾越权免扣，行为回归见 tests/revive_faint_life_loss.rs）。
+        assert_eq!(lives_loss_on_faint_by_traits(Some("不朽"), None, true, 4), 1);
         // 诈死（卡瓦重家）：非最后一命 ⇒ 0；最后一命守卫 ⇒ 回落 1。
         assert_eq!(lives_loss_on_faint_by_traits(Some("诈死"), None, true, 4), 0);
         assert_eq!(lives_loss_on_faint_by_traits(Some("诈死"), None, true, 1), 1);

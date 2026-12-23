@@ -1960,6 +1960,31 @@ mod tests {
         }
     }
 
+    /// 不朽（骨龙线）协议注入阵亡：照常扣 1 魔力——与引擎 faint_handler 同源
+    /// （官方文本「力竭4回合后复活。」无减免；协议链曾与引擎一起漏在这条上，
+    /// 2026-12-23 实机报障修，见规则卡 `rule-faint-life-loss`）。
+    #[test]
+    fn wire_faint_bu_xiu_costs_one_life() {
+        let mut state = wire_state();
+        state.sides[0].pets[0].spec.name = "寂灭骨龙".to_string();
+        state.sides[0].pets[0].spec.trait_name = Some("不朽".to_string());
+        let v = serde_json::json!({
+            "myIndex": 0,
+            "sides": { "my": [ {"slot": 1, "hp": 0, "fainted": true} ] }
+        });
+        let receipt = apply_truth_wire(&mut state, &v);
+        assert_eq!(receipt.faints_accounted, 1, "阵亡转移应计账");
+        assert_eq!(
+            state.sides[0].lives,
+            3,
+            "不朽注入阵亡照常扣 1 魔力（基线 4→3）"
+        );
+        assert!(
+            state.sides[0].pets[0].faint_accounted,
+            "单一计账点标记置位，防引擎链二次扣减"
+        );
+    }
+
     /// ADR-459 P2-1：协议技能回合态（READY/IN_CD + 蓄力）重锚到引擎。
     #[test]
     fn skill_runtime_reanchors_cooldown_and_charging() {
