@@ -60,7 +60,7 @@ export function AdvisorPage(props: AdvisorPageProps): React.ReactElement {
     : model.actionPending
       ? model.briefing.conclusion
       : topAction
-        ? `推荐：${topAction.label}`
+        ? `${model.pickedBy === 'llm' ? 'LLM 选招' : '推荐'}：${topAction.label}`
         : model.briefing.conclusion;
   const maxRows = showAllActions ? 20 : 4;
   const hasMoreRows = model.myActions.length > 4 || model.enemyActions.length > 4;
@@ -70,6 +70,16 @@ export function AdvisorPage(props: AdvisorPageProps): React.ReactElement {
       {/* 顶置推荐主卡：1 秒扫清本回合首要动作 + 指挥/分析/战前轻量切换 */}
       <div className="ad-hero" data-testid="advisor_conclusion">
         <span className="ad-hero-act">{heroHeadline}</span>
+        {/* 2026-12-23 深度档接管：来源徽标（LLM 选招时主卡可辨——三档行为差异可观测）。 */}
+        {model.pickedBy === 'llm' && !model.blocked && !model.actionPending && (
+          <span
+            className="ad-hero-tag"
+            data-testid="advisor_hero_llm_tag"
+            title="深度档 LLM 在引擎合法动作集内选招（校验通过写回；非法/超时自动回落引擎）"
+          >
+            LLM
+          </span>
+        )}
         {/* ADR-460 D4：胜率位 = 推荐动作的可展示胜率；样本不足 / 后台推演中时如实显示进度，不显示占位百分比。 */}
         {!model.blocked && !model.actionPending && topAction && model.rateText && (
           <span
@@ -106,6 +116,14 @@ export function AdvisorPage(props: AdvisorPageProps): React.ReactElement {
           )}
         </div>
       </div>
+
+      {/* 2026-12-23 深度档接管：LLM 选招写回时引擎建议并列（小字两源对照，不丢弃）。 */}
+      {model.pickedBy === 'llm' && !model.blocked && !model.actionPending && model.enginePickLabel && (
+        <div className="ad-engine-pick" data-testid="advisor_engine_pick">
+          引擎建议：{model.enginePickLabel}
+          {model.enginePickLabel !== topAction?.label ? '（两源不同，可对照动作表胜率）' : '（两源一致）'}
+        </div>
+      )}
 
       {/* 战前分析按需展开（角部按钮触发，不再带长时间戳横插在正文中间） */}
       {starterOpen && model.starterAnalysis && (
@@ -375,6 +393,11 @@ export function buildAdvisorPageModel(input: {
     thinking: boolean;
     summary: string;
     bestAction: string;
+    /** 2026-12-23 深度档接管：推荐来源（'llm' = LLM 选招写回；缺省 = 引擎）。 */
+    pickedBy?: 'engine' | 'llm';
+    /** pickedBy='llm' 时的引擎原建议（并列呈现）。 */
+    engineBestAction?: string | null;
+    engineBestActionId?: string | null;
     /** 2026-11-01：可空——模型未区分时降级为「—」（不再显示恒 100%）。 */
     myWinRate: number | null;
     myWinRateDelta: number | null;
@@ -564,6 +587,10 @@ export function buildAdvisorPageModel(input: {
     enemyEstimated: !e4,
     // ADR-474 D2：未就绪标志透出（主卡标题 / 胜率位据此不发布占位首选）。
     actionPending,
+    // 2026-12-23 深度档接管：来源标注 + 引擎建议并列（缺省 = 纯引擎，行为不变）。
+    pickedBy: a.pickedBy ?? 'engine',
+    enginePickLabel:
+      a.pickedBy === 'llm' ? a.engineBestAction || a.engineBestActionId || null : null,
     briefing: {
       conclusion,
       enemyTendencies: tendencies.slice(0, 3),

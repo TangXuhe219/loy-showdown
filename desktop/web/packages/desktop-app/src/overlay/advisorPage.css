@@ -35,6 +35,26 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* 2026-12-23 深度档接管：LLM 选招来源徽标（与胜率位同排；复用 warn 令牌与 hero 蓝错开） */
+.ad-hero-tag {
+  font-size: var(--ov-fs-meta);
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  letter-spacing: 0.5px;
+  background: color-mix(in srgb, var(--ov-warn) 16%, transparent);
+  color: var(--ov-warn);
+  border: 1px solid color-mix(in srgb, var(--ov-warn) 50%, transparent);
+}
+
+/* 2026-12-23 深度档接管：引擎建议并列行（小字两源对照） */
+.ad-engine-pick {
+  font-size: var(--ov-fs-meta);
+  color: var(--ov-ink-dim, var(--ov-ink));
+  opacity: 0.85;
+  padding: 0 11px 2px;
+}
+
 .ad-hero-r {
   margin-left: auto;
   display: flex;
