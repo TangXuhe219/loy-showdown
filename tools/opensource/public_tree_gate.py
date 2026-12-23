@@ -143,6 +143,8 @@ BINARY_ALLOW = {
     "docs/verify/evidence/ADR-463-s3/pet-quote-card.png",
     "docs/verify/evidence/ADR-463-s3/pet-comments-page.png",
     "docs/verify/evidence/ADR-463-s3/trait-popup-quote.png",
+    # ADR-523（2026-12-23）：反馈可读性与官方消息直达 UI 预览实拍（内部台账，永不导出）。
+    "docs/verify/evidence/ADR-523/preview_after.png",
 }
 SIZE_ALLOW = {
     "android/app/libs/PaddlePredictor.jar",

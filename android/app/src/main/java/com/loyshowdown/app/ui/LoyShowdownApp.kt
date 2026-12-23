@@ -1024,10 +1024,26 @@ internal fun LoyShowdownApp(
                         )
                     }
 
-                    // 反馈
-                    composable("feedback") {
+                    // 反馈（ADR-523：支持官方消息深链 ?tab=mine&feedbackId=<id>）
+                    composable(
+                        route = "feedback?tab={tab}&feedbackId={feedbackId}",
+                        arguments = listOf(
+                            navArgument("tab") {
+                                type = NavType.StringType
+                                defaultValue = "submit"
+                            },
+                            navArgument("feedbackId") {
+                                type = NavType.IntType
+                                defaultValue = -1
+                            },
+                        ),
+                    ) { backStackEntry ->
+                        val initialTab = if (backStackEntry.arguments?.getString("tab") == "mine") 1 else 0
+                        val focusId = backStackEntry.arguments?.getInt("feedbackId")?.takeIf { it > 0 }
                         FeedbackScreen(
                             navController = navController,
+                            initialTab = initialTab,
+                            initialFeedbackId = focusId,
                         )
                     }
 

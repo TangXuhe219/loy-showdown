@@ -187,6 +187,8 @@ function officialFromServer(m: ServerOfficialMessage): OfficialMessage {
     isRead: m.is_read,
     coinGrantAmount: m.coin_grant_amount ?? null,
     coinClaimedAt: m.coin_claimed_at ?? null,
+    linkType: m.link_type ?? null,
+    linkId: m.link_id ?? null,
   };
 }
 

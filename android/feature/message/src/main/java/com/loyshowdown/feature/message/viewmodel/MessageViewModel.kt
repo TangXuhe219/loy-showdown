@@ -139,6 +139,9 @@ class MessageViewModel @Inject constructor(
         /** 币附件（B4-1）：null=普通消息；领取语义对齐 Web coin_grant_amount/coin_claimed_at。 */
         val coinGrantAmount: Long? = null,
         val coinClaimedAt: String? = null,
+        /** ADR-523：结构化跳转关联（link_type='feedback' + link_id=反馈 id）。 */
+        val linkType: String? = null,
+        val linkId: String? = null,
     ) {
         val hasGrant: Boolean get() = coinGrantAmount != null
         val isClaimed: Boolean get() = coinClaimedAt != null
@@ -1003,6 +1006,8 @@ class MessageViewModel @Inject constructor(
                 isRead = obj.boolOr("is_read"),
                 coinGrantAmount = obj.get("coin_grant_amount")?.takeIf { !it.isJsonNull }?.asLong,
                 coinClaimedAt = obj.get("coin_claimed_at")?.takeIf { !it.isJsonNull }?.asString,
+                linkType = obj.get("link_type")?.takeIf { !it.isJsonNull }?.asString,
+                linkId = obj.get("link_id")?.takeIf { !it.isJsonNull }?.asString,
             )
         } ?: emptyList()
     }

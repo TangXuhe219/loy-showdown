@@ -10,9 +10,9 @@
  *
  * 契约对齐服务端 /feedback（2026-08-24）：feedback_type / description / env_info / screenshots[]
  * ✅ 符合 L1-003（UI 仅渲染）、L1-007/008（样式取 shared-ui tokens）、L1-014（状态在全局容器） */
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Info } from 'lucide-react';
 import { colors, spacing, typography, borderRadius } from '@loyshowdown/shared-ui';
 import { useAuthStore } from '../stores/authStore';
@@ -56,10 +56,18 @@ type Tab = 'submit' | 'mine';
 export default function FeedbackPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const account = useAuthStore((s) => s.account);
   // 细粒度撤回：反馈/截图上送关闭不收割不附带截图（A6/A7 停收集）
   const feedbackScreenshot = useRevokeSettingsStore((s) => s.feedbackScreenshot);
-  const [tab, setTab] = useState<Tab>('submit');
+  // ADR-523：官方消息「查看对话」深链 → /feedback?tab=mine&feedback=<id>（切到我的提交并自动展开该反馈）。
+  const tabParam = searchParams.get('tab');
+  const feedbackParam = searchParams.get('feedback');
+  const focusFeedbackId = feedbackParam && /^\d+$/.test(feedbackParam) ? Number(feedbackParam) : null;
+  const [tab, setTab] = useState<Tab>(tabParam === 'mine' || focusFeedbackId != null ? 'mine' : 'submit');
+  useEffect(() => {
+    if (tabParam === 'mine' || focusFeedbackId != null) setTab('mine');
+  }, [tabParam, focusFeedbackId]);
   // 默认数据错误（对齐 Flutter feedback_page.dart:149 FeedbackType.dataError）
   const [type, setType] = useState<FeedbackType>('data_error');
   const [description, setDescription] = useState('');
@@ -510,7 +518,9 @@ export default function FeedbackPage() {
       )}
 
       {/* ── Tab2：我的提交（反馈 + 提案统一时间线） ── */}
-      {tab === 'mine' && <SubmissionsTimeline refreshToken={refreshToken} />}
+      {tab === 'mine' && (
+        <SubmissionsTimeline refreshToken={refreshToken} focusFeedbackId={focusFeedbackId} />
+      )}
 
       {/* S20：全局底部临时消息宿主（提交成功/校验提示，对齐 Flutter AppMessage） */}
       <AppMessage />

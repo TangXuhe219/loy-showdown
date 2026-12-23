@@ -1,0 +1,319 @@
+<!doctype html>
+<!--
+  ADR-523 反馈可读性与官方消息直达 · UI 预览（开发预览页，不进构建）。
+
+  覆盖：
+  - 改前/改后对比：我的提交反馈正文（3 行省略无入口 → 溢出可展开/收起）与官方消息（无跳转 → 「查看对话」直达）
+  - 正常态 / 折叠态 / 展开全文 / 展开对话（深链到达）/ 短文本无按钮 / 无 link 消息无按钮
+  - 目标容器：FeedbackPage maxWidth 720 的「我的提交」与 OfficialMessagesPage 列表
+
+  设计令牌取自 packages/design-tokens/tokens.json（浅色档）。
+-->
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>反馈可读性与官方消息直达 · 预览（ADR-523）</title>
+    <style>
+      :root {
+        --bg: #fbf8f3;
+        --surface: #ffffff;
+        --surface-2: rgba(0, 0, 0, 0.05);
+        --surface-3: rgba(0, 0, 0, 0.1);
+        --text: rgba(0, 0, 0, 0.89);
+        --text-2: rgba(0, 0, 0, 0.6);
+        --text-3: rgba(0, 0, 0, 0.4);
+        --border: rgba(0, 0, 0, 0.2);
+        --primary: #5e7ea2;
+        --primary-soft: rgba(94, 126, 162, 0.2);
+        --warning: #ed6f21;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        padding: 24px 16px 64px;
+        background: var(--bg);
+        color: var(--text);
+        font-family: 'HarmonyOS Sans', 'Noto Sans SC', system-ui, -apple-system, 'Segoe UI', sans-serif;
+      }
+      .shell { max-width: 760px; margin: 0 auto; }
+      .top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+        margin-bottom: 16px;
+      }
+      h1 { font-size: 20px; margin: 0; }
+      .sub { color: var(--text-2); font-size: 12px; margin-top: 4px; }
+      .switch {
+        display: inline-flex;
+        padding: 4px;
+        border-radius: 999px;
+        background: var(--surface-3);
+        gap: 4px;
+      }
+      .switch button {
+        border: none;
+        background: transparent;
+        color: var(--text-2);
+        font-size: 13px;
+        padding: 8px 18px;
+        border-radius: 999px;
+        cursor: pointer;
+      }
+      .switch button.on { background: var(--surface); color: var(--primary); font-weight: 600; }
+      .section-title {
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--text-2);
+        margin: 20px 0 8px;
+      }
+      .page {
+        max-width: 720px;
+        margin: 0 auto;
+        padding: 16px;
+        background: var(--bg);
+        border-radius: 16px;
+        border: 1px dashed var(--border);
+      }
+      .card {
+        background: var(--surface);
+        border-radius: 16px;
+        border: 1px solid var(--border);
+        padding: 14px;
+        margin-bottom: 8px;
+      }
+      .card.flash { box-shadow: 0 0 0 2px var(--primary); }
+      .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+      .id { font-size: 16px; font-weight: 600; }
+      .pill {
+        font-size: 11px;
+        font-weight: 600;
+        padding: 2px 8px;
+        border-radius: 999px;
+      }
+      .pill.type { background: var(--primary-soft); color: var(--primary); }
+      .pill.status { background: var(--surface-3); color: var(--warning); }
+      .time { margin-left: auto; font-size: 11px; color: var(--text-3); }
+      .desc {
+        font-size: 13px;
+        line-height: 1.5;
+        color: var(--text-2);
+        margin: 8px 0 0;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+      .clamped {
+        display: -webkit-box;
+        -webkit-line-clamp: 3;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+      }
+      .link-btn {
+        margin-top: 4px;
+        padding: 0;
+        border: none;
+        background: transparent;
+        color: var(--primary);
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+      }
+      .primary-btn {
+        padding: 6px 14px;
+        border-radius: 999px;
+        border: 1px solid var(--border);
+        background: var(--surface);
+        color: var(--text-2);
+        font-size: 12px;
+        cursor: pointer;
+      }
+      .action-link {
+        align-self: flex-start;
+        padding: 6px 14px;
+        border-radius: 999px;
+        border: none;
+        background: var(--primary-soft);
+        color: var(--primary);
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .thread { margin-top: 8px; border-top: 1px solid var(--border); padding-top: 8px; }
+      .msg { display: flex; flex-direction: column; align-items: flex-start; margin-bottom: 8px; }
+      .msg.mine { align-items: flex-end; }
+      .msg-meta { font-size: 11px; color: var(--text-3); margin-bottom: 3px; }
+      .bubble {
+        max-width: 86%;
+        padding: 8px 10px;
+        border-radius: 10px;
+        background: var(--surface-2);
+        font-size: 13px;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+      .msg.mine .bubble { background: var(--primary-soft); }
+      .hint { font-size: 11px; color: var(--text-3); margin-top: 4px; }
+      .official-top { display: flex; align-items: center; gap: 6px; }
+      .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--primary); }
+      .official-type {
+        padding: 3px 8px;
+        border-radius: 4px;
+        background: var(--primary-soft);
+        color: var(--primary);
+        font-size: 11px;
+        font-weight: 600;
+      }
+      .official-title { font-size: 13px; font-weight: 600; margin-top: 6px; }
+      .official-body {
+        font-size: 13px;
+        color: var(--text-2);
+        line-height: 1.5;
+        margin-top: 6px;
+        white-space: pre-line;
+      }
+      .official-card { display: flex; flex-direction: column; gap: 6px; cursor: pointer; }
+      .badge {
+        display: inline-block;
+        margin-left: 6px;
+        padding: 1px 6px;
+        border-radius: 999px;
+        background: var(--primary-soft);
+        color: var(--primary);
+        font-size: 11px;
+      }
+      .note { font-size: 12px; color: var(--text-3); line-height: 1.6; margin-top: 8px; }
+      .hidden { display: none !important; }
+    </style>
+  </head>
+  <body>
+    <div class="shell">
+      <div class="top">
+        <div>
+          <h1>反馈可读性与官方消息直达 · 预览</h1>
+          <div class="sub">ADR-523 · 我的提交长文本展开/收起 + 官方消息「查看对话」直达目标反馈</div>
+        </div>
+        <div class="switch" role="tablist" aria-label="改前改后切换">
+          <button id="btnBefore" role="tab" aria-selected="false">改前</button>
+          <button id="btnAfter" class="on" role="tab" aria-selected="true">改后</button>
+        </div>
+      </div>
+
+      <div class="section-title">① 官方消息（/messages/official）</div>
+      <div class="page">
+        <div class="card official-card" id="officialCard" role="button" tabindex="0">
+          <div class="official-top">
+            <span class="dot"></span>
+            <span class="official-type">系统更新</span>
+            <span class="time">2026年12月23日 07:10</span>
+          </div>
+          <div class="official-title">反馈有新的回复</div>
+          <div class="official-body" id="officialBody">
+            你的反馈 #102「在「设置-我的提交」里看不到之前反馈的完整内容，长文本被省略了，想点开确认原文但找不到入口」有新的管理员回复：已定位，是列表卡片把正文限制为三行且没有展开按钮，下个版本一起修掉。
+            可在「反馈 → 我的提交」查看详情。
+          </div>
+          <button class="action-link after-only" id="openConversationBtn" type="button">查看对话</button>
+          <div class="note" id="officialNoteBefore">改前：只有正文文字提示，无跳转入口，用户需自行到「设置 → 反馈 → 我的提交」翻找。</div>
+          <div class="note after-only">改后：服务端 structured link（link_type=feedback / link_id=102），点击「查看对话」直达「我的提交」并自动展开该反馈会话、滚动到位。</div>
+        </div>
+      </div>
+
+      <div class="section-title">② 我的提交（设置 → 反馈 → 我的提交，maxWidth 720）</div>
+      <div class="page" id="timeline">
+        <div class="card" id="card102">
+          <div class="row">
+            <span class="id">#102</span>
+            <span class="pill type">界面问题</span>
+            <span class="pill status">处理中</span>
+            <span class="time">2026年12月11日 09:20</span>
+          </div>
+          <p class="desc clamped" id="desc102">在「设置-我的提交」里看不到之前反馈的完整内容，长文本被省略了，想点开确认原文但找不到入口。希望可以点开查看之前反馈的具体内容；现在只有三行缩略显示，后面直接是省略号，想确认当时写了什么很不方便。另外也希望消息里的官方消息能直接跳到对应反馈，不用自己再翻一遍列表。</p>
+          <button class="link-btn after-only" id="toggle102" type="button" aria-expanded="false">展开</button>
+          <div class="note" id="descNoteBefore">改前：正文恒为 3 行省略，没有任何展开入口（即使展开对话，原文仍保持截断）。</div>
+          <div class="thread hidden" id="thread102">
+            <div class="msg">
+              <div class="msg-meta">管理员 · 2026年12月11日 18:05</div>
+              <div class="bubble">已定位，是列表卡片把正文限制为三行且没有展开按钮，下个版本一起修掉。</div>
+            </div>
+            <div class="msg mine">
+              <div class="msg-meta">我 · 2026年12月11日 19:02</div>
+              <div class="bubble">好的，多谢！修好后我确认一下。</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" id="card101">
+          <div class="row">
+            <span class="id">#101</span>
+            <span class="pill type">功能建议</span>
+            <span class="pill status">已关闭</span>
+            <span class="time">2026年12月10日 14:03</span>
+          </div>
+          <p class="desc">希望阵容码复制后可以在导入时自动识别版本。</p>
+          <div class="hint">短文本：不显示「展开 / 收起」（与改前一致）</div>
+        </div>
+        <div class="note">
+          交互检查点：① 改后长文本可点「展开 / 收起」查看全文；② 展开对话后原文自动全文显示；
+          ③ 官方消息「查看对话」→ 跳到本页并滚动到 #102、自动展开对话；④ 无 link 的官方消息不显示按钮。
+        </div>
+      </div>
+    </div>
+
+    <script>
+      const btnBefore = document.getElementById('btnBefore');
+      const btnAfter = document.getElementById('btnAfter');
+      const desc102 = document.getElementById('desc102');
+      const toggle102 = document.getElementById('toggle102');
+      const thread102 = document.getElementById('thread102');
+      const officialNoteBefore = document.getElementById('officialNoteBefore');
+      const descNoteBefore = document.getElementById('descNoteBefore');
+      let after = true;
+      let descOpen = false;
+
+      function render() {
+        btnBefore.classList.toggle('on', !after);
+        btnAfter.classList.toggle('on', after);
+        btnBefore.setAttribute('aria-selected', String(!after));
+        btnAfter.setAttribute('aria-selected', String(after));
+        document.querySelectorAll('.after-only').forEach((el) => el.classList.toggle('hidden', !after));
+        officialNoteBefore.classList.toggle('hidden', after);
+        descNoteBefore.classList.toggle('hidden', after);
+
+        // 改前恒为 3 行省略；改后根据展开状态与对话展开状态决定
+        const expanded = after && (descOpen || !thread102.classList.contains('hidden'));
+        desc102.classList.toggle('clamped', !expanded);
+        toggle102.textContent = descOpen ? '收起' : '展开';
+        toggle102.setAttribute('aria-expanded', String(descOpen));
+        toggle102.classList.toggle('hidden', !after || !thread102.classList.contains('hidden'));
+      }
+
+      btnBefore.addEventListener('click', () => {
+        after = false;
+        thread102.classList.add('hidden');
+        render();
+      });
+      btnAfter.addEventListener('click', () => {
+        after = true;
+        render();
+      });
+      toggle102.addEventListener('click', () => {
+        descOpen = !descOpen;
+        render();
+      });
+      document.getElementById('openConversationBtn').addEventListener('click', () => {
+        if (!after) return;
+        thread102.classList.remove('hidden');
+        descOpen = true;
+        render();
+        const card = document.getElementById('card102');
+        card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        card.classList.add('flash');
+        setTimeout(() => card.classList.remove('flash'), 1400);
+      });
+
+      render();
+      window.__PREVIEW_READY = true;
+    </script>
+  </body>
+</html>

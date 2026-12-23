@@ -1207,6 +1207,7 @@
   "official_msg_type_system": "系统更新",
   "official_msg_type_event": "活动通知",
   "official_msg_type_other": "政策变更",
+  "official_msg_view_conversation": "查看对话",
   "reply_mention_title": "回复与@",
   "reply_mention_notification_settings": "消息提醒设置",
   "reply_mention_filter_all": "全部",

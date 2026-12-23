@@ -3,14 +3,17 @@
  * - 每条消息卡片：未读蓝点 + 类型标签（system）+ 时间 + 标题（未读加粗）+ 正文
  * - 点击卡片展开/收起正文；首次点击未读消息自动标记已读（用户已看到内容）
  * - 正文长度 > 80 或含换行时显示「展开/收起」按钮（对齐 _shouldShowToggleButton 启发式）
+ * - ADR-523：带 link_type/link_id 的消息显示「查看对话」直达关联会话（如反馈进展 → 我的提交对应反馈）
  * - 进入页面自动标记所有官方消息为已读，返回消息中心角标联动归零
  *
  * 数据源：messageStore 本地种子（服务端 API 未接收，P1，与既有页面同策略）
  * ✅ 符合 L1-003（UI 仅渲染）、L1-007/008（样式取 shared-ui tokens/规范色） */
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { RefreshCw } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { colors, spacing, typography, useToast, borderRadius } from '@loyshowdown/shared-ui';
+import { officialMessageLinkRoute } from '../components/message/sourceNavigation';
 import {
   useMessages,
   markAllOfficialMessagesRead,
@@ -29,6 +32,7 @@ import { NEAR_BOTTOM_THRESHOLD_PX } from '../components/message/notificationPagi
 /** 官方消息设置*/
 export default function OfficialMessagesPage() {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const { officialMessages } = useMessages();
   /** 展开状态（对齐 Flutter _expanded map） */
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
@@ -150,6 +154,8 @@ export default function OfficialMessagesPage() {
               coinClaimedAt={claimed[m.id] ?? m.coinClaimedAt}
               claiming={!!claiming[m.id]}
               onClaim={() => m.coinGrantAmount != null && void onClaim(m.id)}
+              linkRoute={officialMessageLinkRoute(m.linkType, m.linkId)}
+              onOpenLink={(route) => navigate(route)}
             />
           ))}
           <ListFooter
@@ -177,6 +183,8 @@ function MessageCard({
   coinClaimedAt,
   claiming,
   onClaim,
+  linkRoute,
+  onOpenLink,
 }: {
   title: string;
   content: string;
@@ -188,6 +196,9 @@ function MessageCard({
   coinClaimedAt: string | null;
   claiming: boolean;
   onClaim: () => void;
+  /** ADR-523：结构化关联跳转路由（null=不显示跳转按钮）。 */
+  linkRoute: string | null;
+  onOpenLink: (route: string) => void;
 }) {
   const { t } = useTranslation();
   /** 是否需要「展开/收起」按钮（含换行或长度 > 80） */
@@ -278,6 +289,31 @@ function MessageCard({
           )}
         </div>
       ) : null}
+      {/* ADR-523：关联会话直达入口（服务端 link_type/link_id 结构化字段；缺失不渲染） */}
+      {linkRoute && (
+        <button
+          type="button"
+          data-testid="official_message_link_button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpenLink(linkRoute);
+          }}
+          onKeyDown={(e) => e.stopPropagation()}
+          style={{
+            alignSelf: 'flex-start',
+            padding: '6px 14px',
+            borderRadius: borderRadius.round,
+            border: 'none',
+            background: colors.primarySoft,
+            color: colors.primary,
+            fontSize: 12,
+            fontWeight: 600,
+            cursor: 'pointer',
+          }}
+        >
+          {t('official_msg_view_conversation')}
+        </button>
+      )}
       {/* 展开/收起 按钮（会话AR：修复原文案后紧跟 aria-hidden 同文本重复渲染） */}
       {needToggle && (
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, color: colors.primary, fontSize: 12, fontWeight: 500, alignSelf: 'flex-start' }}>

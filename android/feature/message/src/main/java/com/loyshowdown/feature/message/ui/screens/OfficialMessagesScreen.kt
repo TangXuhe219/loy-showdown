@@ -210,6 +210,10 @@ fun OfficialMessagesScreen(
                             claiming = uiState.claimingMessageId == message.id,
                             claimError = if (uiState.claimErrorId == message.id) uiState.claimError else null,
                             onClaim = { viewModel.claimOfficialCoin(message) },
+                            // ADR-523：关联反馈对话直达（我的提交 Tab + 自动展开目标反馈）。
+                            onOpenFeedback = { feedbackId ->
+                                navController.navigate("feedback?tab=mine&feedbackId=$feedbackId")
+                            },
                             onToggleExpand = {
                                 if (isExpanded) {
                                     expandedIds.remove(message.id)
@@ -255,6 +259,7 @@ private fun OfficialMessageCard(
     claiming: Boolean,
     claimError: String?,
     onClaim: () -> Unit,
+    onOpenFeedback: (String) -> Unit,
     onToggleExpand: () -> Unit,
 ) {
     Surface(
@@ -360,6 +365,23 @@ private fun OfficialMessageCard(
                         modifier = Modifier.padding(top = Tokens.Spacing.Xs),
                     )
                 }
+            }
+
+            // ── ADR-523：关联会话直达入口（仅服务端结构化 link_type/link_id 命中时渲染）──
+            val feedbackLinkId = message.linkId?.takeIf { message.linkType == "feedback" && it.isNotBlank() }
+            if (feedbackLinkId != null) {
+                Spacer(Modifier.height(Tokens.Spacing.Sm))
+                Text(
+                    text = stringResource(R.string.official_msg_view_conversation),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = LoyThemeColors.Primary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(Tokens.Radius.Pill))
+                        .background(LoyThemeColors.PrimarySoft)
+                        .clickable { onOpenFeedback(feedbackLinkId) }
+                        .padding(horizontal = Tokens.Spacing.Md, vertical = Tokens.Spacing.Sm),
+                )
             }
 
             // ── 展开/收起按钮（正文较长时显示）──

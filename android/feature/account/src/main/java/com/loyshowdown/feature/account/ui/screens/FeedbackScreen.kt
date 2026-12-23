@@ -83,6 +83,10 @@ import com.loyshowdown.core.common.utils.formatIsoTime
 @Composable
 fun FeedbackScreen(
     navController: NavController,
+    /** ADR-523：外部深链初始 Tab（0=提交反馈 / 1=我的提交；官方消息「查看对话」传 1）。 */
+    initialTab: Int = 0,
+    /** ADR-523：外部深链目标反馈 id（非空时自动展开该反馈会话并滚动到位）。 */
+    initialFeedbackId: Int? = null,
     viewModel: FeedbackViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -97,6 +101,15 @@ fun FeedbackScreen(
     // 进入页面时刷新登录态（从登录页返回后门禁自动解除）。
     LaunchedEffect(Unit) {
         viewModel.refreshLoginState()
+    }
+
+    // ADR-523：官方消息「查看对话」深链 → 切到「我的提交」并打开目标反馈会话。
+    LaunchedEffect(initialTab, initialFeedbackId) {
+        if (initialFeedbackId != null) {
+            viewModel.openFeedbackThread(initialFeedbackId)
+        } else if (initialTab == 1) {
+            viewModel.setTab(1)
+        }
     }
 
     // 提交成功 → SnackBar 提示 + 重置表单。
@@ -606,6 +619,17 @@ private fun MySubmissionsTab(
                     }
                 }.sortedByDescending { it.sortKey }
 
+                // ADR-523：深链展开某条反馈后滚动到其卡片（目标不在当前筛选列表内则忽略）。
+                LaunchedEffect(uiState.expandedFeedbackId, uiState.timelineFilter, uiState.myFeedbacks.size, uiState.myProposals.size) {
+                    val targetId = uiState.expandedFeedbackId ?: return@LaunchedEffect
+                    val index = entries.indexOfFirst {
+                        it is TimelineEntryUi.Feedback && it.item.id == targetId
+                    }
+                    if (index >= 0) {
+                        listState.animateScrollToItem(index)
+                    }
+                }
+
                 // 下拉刷新（2026-09-16 对齐 Flutter 时间线 RefreshIndicator）：
                 // 已加载过时指示条驱动，重新拉取反馈+提案时间线。
                 PullToRefreshBox(
@@ -932,6 +956,10 @@ private fun FeedbackCard(
     onReplyDraftChange: (String) -> Unit,
     onSendReply: () -> Unit,
 ) {
+    // ADR-523：描述默认 3 行省略；实测溢出时可展开全文（展开对话时直接显示全文）。
+    var descExpanded by remember(item.id) { mutableStateOf(false) }
+    var descOverflow by remember(item.id) { mutableStateOf(false) }
+    val descFull = descExpanded || threadExpanded
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -964,14 +992,32 @@ private fun FeedbackCard(
 
             Spacer(Modifier.height(Tokens.Spacing.Sm))
 
-            // 描述（最多 3 行省略）。
+            // 描述（ADR-523：默认最多 3 行省略；溢出时提供「展开 / 收起」；展开对话后直接全量）。
             Text(
                 text = item.description,
-                maxLines = 3,
+                maxLines = if (descFull) Int.MAX_VALUE else 3,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                onTextLayout = { result ->
+                    if (!descFull) descOverflow = result.hasVisualOverflow
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = LoyThemeColors.TextSecondary,
             )
+            if (descOverflow && !threadExpanded) {
+                TextButton(
+                    onClick = { descExpanded = !descExpanded },
+                    contentPadding = PaddingValues(horizontal = 0.dp, vertical = Tokens.Spacing.Xs),
+                ) {
+                    Text(
+                        text = stringResource(
+                            if (descExpanded) R.string.feedback_collapse else R.string.feedback_expand,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                        color = LoyThemeColors.Primary,
+                    )
+                }
+            }
 
             // 管理员最新回复（折叠态预览；与展开后的线程同气泡语义，不再是独立“备注”块）。
             if (!threadExpanded && !item.adminNote.isNullOrEmpty()) {

@@ -145,6 +145,8 @@ class FeedbackViewModel @Inject constructor(
         val replyDraft: String = "",
         /** 回复发送中。 */
         val isSendingReply: Boolean = false,
+        /** ADR-523：官方消息「查看对话」直达目标（列表加载完成后自动展开该反馈线程并滚动到位）。 */
+        val pendingFocusFeedbackId: Int? = null,
     )
 
     private val _uiState = MutableStateFlow(UiState())
@@ -310,6 +312,26 @@ class FeedbackViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(timelineFilter = filter)
     }
 
+    /**
+     * ADR-523：官方消息「查看对话」直达某条反馈。
+     *
+     * 切到「我的提交」Tab 并自动展开该反馈线程；若列表尚未加载，则记为 pending，
+     * 待 [loadMyFeedbacks] 成功回填后自动展开并滚动到位（目标不在列表内则静默跳过）。
+     */
+    fun openFeedbackThread(id: Int) {
+        val current = _uiState.value
+        val keepFilter = if (current.timelineFilter == FILTER_PROPOSAL) FILTER_ALL else current.timelineFilter
+        _uiState.value = current.copy(selectedTab = 1, timelineFilter = keepFilter)
+        if (current.feedbacksLoaded) {
+            if (current.myFeedbacks.any { it.id == id } && current.expandedFeedbackId != id) {
+                toggleThread(id)
+            }
+        } else {
+            _uiState.value = _uiState.value.copy(pendingFocusFeedbackId = id)
+            loadMyFeedbacks()
+        }
+    }
+
     /** 加载我的反馈 + 提案列表（并行，任一失败降级为空列表不阻塞另一方）。 */
     fun loadMyFeedbacks() {
         viewModelScope.launch {
@@ -331,17 +353,24 @@ class FeedbackViewModel @Inject constructor(
                     Log.w("LoyShowdown", "[FeedbackVM] 提案加载失败，降级空列表: $e")
                     emptyList()
                 }
+                val pendingFocus = _uiState.value.pendingFocusFeedbackId
                 _uiState.value = _uiState.value.copy(
                     isLoadingFeedbacks = false,
                     myFeedbacks = feedbacks,
                     myProposals = proposals,
                     feedbacksLoaded = true,
+                    pendingFocusFeedbackId = null,
                 )
+                // ADR-523：深链目标等到列表回填后再展开（不在列表内则忽略）。
+                if (pendingFocus != null && feedbacks.any { it.id == pendingFocus }) {
+                    toggleThread(pendingFocus)
+                }
                 Log.i("LoyShowdown", "[FeedbackVM] 我的提交加载完成: 反馈=${feedbacks.size}, 提案=${proposals.size}")
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(
                     isLoadingFeedbacks = false,
                     feedbacksError = e.message ?: "加载失败，请稍后重试",
+                    pendingFocusFeedbackId = null,
                 )
             }
         }
