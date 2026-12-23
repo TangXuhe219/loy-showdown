@@ -63,7 +63,13 @@ import type {
   TestConnectivityParams,
   UpdateAiProfileParams,
 } from '../api/aiAssistant';
-import type { AskContextPayload, AiStructuredAnswer, AiTeamProposalView } from '../api/aiAssistant';
+import type {
+  AskContextPayload,
+  AiRequestThinkingLevel,
+  AiStructuredAnswer,
+  AiTeamProposalView,
+} from '../api/aiAssistant';
+import { getFeaturePref } from './llmFeaturePrefsStore';
 
 // ── 常量（对齐服务端，UI 侧据此设 maxLength / 选项上限）──
 /** 提问字符上限（服务端 MAX_QUESTION_CHARS，超出 → 413） */
@@ -440,7 +446,16 @@ export interface AiAssistantState {
    * [styleOverride] 显式风格（配队悬浮球传 'advisor'——推荐语义不随全局 fact 偏好走；
    * 缺省用全局风格）。
    */
-  ask: (question: string, context?: AskContextPayload, styleOverride?: AiAnswerStyle, isolated?: boolean, allow404Retry?: boolean, retry?: 1 | 2) => Promise<void>;
+  ask: (
+    question: string,
+    context?: AskContextPayload,
+    styleOverride?: AiAnswerStyle,
+    isolated?: boolean,
+    allow404Retry?: boolean,
+    retry?: 1 | 2,
+    /** 按功能选择器解析出的请求级覆盖（缺省走会话绑定档案 + chat 功能思考档偏好） */
+    llm?: { profileId?: string | null; thinkingLevel?: AiRequestThinkingLevel },
+  ) => Promise<void>;
   stop: () => void;
   clearError: () => void;
   /** 清空悬浮球隔离消息（换队伍 / 离开队伍编辑页时调用，防旧队伍提案卡残留可采纳——审计 C-P2-5②） */
@@ -800,7 +815,7 @@ export const useAiAssistantStore = create<AiAssistantState>((set, get) => {
       await get().ask(question);
     },
 
-    ask: async (question, context, styleOverride, isolated, allow404Retry = true, retry) => {
+    ask: async (question, context, styleOverride, isolated, allow404Retry = true, retry, llm) => {
       const q = question.trim();
       if (!q || get().streaming) return;
       if (q.length > AI_MAX_QUESTION_CHARS) {
@@ -808,7 +823,14 @@ export const useAiAssistantStore = create<AiAssistantState>((set, get) => {
         return;
       }
       // 无可用档案 ⇒ 仅引导配置态（页面已禁用发送，此处兜住程序化调用）；**不降级**走旧四字段
-      const profileId = resolveProfileId();
+      // 功能选择器传了有效 profileId 时优先（如配队悬浮球独立选择）；已删除/未知 id 回落原链。
+      const requestedProfile = llm?.profileId
+        ? get().profiles.find((p) => p.id === llm.profileId) ?? null
+        : null;
+      const profileId = requestedProfile?.id ?? resolveProfileId();
+      // 思考档覆盖：调用方显式传优先；通用助手不传时读 chat 功能持久偏好（未选过=undefined→按档案）。
+      const thinkingLevel =
+        llm?.thinkingLevel ?? (isolated ? undefined : getFeaturePref('chat').thinkingLevel);
       if (!profileId) {
         // 静默失败可见化（2026-10-06 审计 C-P3-4）：悬浮球渲染 store.error，不再「点了没反应」
         set({ error: { code: 'no_profile' } });
@@ -857,6 +879,8 @@ export const useAiAssistantStore = create<AiAssistantState>((set, get) => {
             ...(isolated ? { ephemeral: true } : {}),
             // ADR-128 重做模式（regenerate / compareVariants 透传；缺省不带）
             ...(retry != null ? { retry } : {}),
+            // 按功能思考档覆盖（缺省不带 = 服务端按档案默认）
+            ...(thinkingLevel ? { thinkingLevel } : {}),
           },
           {
             onMeta: (conversationId) => {

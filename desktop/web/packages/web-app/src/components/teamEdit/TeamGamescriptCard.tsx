@@ -21,8 +21,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, Sparkles, Trash2, Layers } from 'lucide-react';
 import { animation, borderRadius, Button, colors, shadows, spacing, tint, typography } from '@loyshowdown/shared-ui';
-import { selectActiveProfile, useAiAssistantStore } from '../../stores/aiAssistantStore';
 import { AiAssistantHttpError, askAssistant } from '../../api/aiAssistant';
+import { readFeatureLlm } from '../../stores/llmFeatureSelection';
+import LlmModelPicker from '../aiAssistant/LlmModelPicker';
+import { useFeatureLlm } from '../aiAssistant/useFeatureLlm';
 import { loadPetCatalog, petAvatarUrlBySlot, type PetFamily } from '../../data/petCatalog';
 import { safeStorage } from '../../utils/safeStorage';
 import { seedDataSource, type ResonanceMagicData } from '../../data/seedDataSource';
@@ -89,7 +91,8 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
   const [error, setError] = useState<string[] | null>(null);
   // ── ADR-471 S2：智能重排描述（两段式，用户 2026-12-13 定义流程）──
   // 一段=实体分析+指认面板（模糊精灵列候选）；确认后本地改写+落卡（单次 LLM 调用）。
-  const profile = useAiAssistantStore(selectActiveProfile);
+  // 剧本卡 AI = 独立对话位：模型 / 思考档按 team_gamescript 功能持久化
+  const llm = useFeatureLlm('team_gamescript');
   const [generating, setGenerating] = useState(false);
   const [genHint, setGenHint] = useState<string | null>(null);
   const [phase, setPhase] = useState<'idle' | 'entities' | 'generating'>('idle');
@@ -424,7 +427,8 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
     descriptionBody: string,
     teamBlocks: Array<{ title: string; body: string }> = [],
   ): Promise<{ raw: string; truncated: boolean }> => {
-    if (!profile) throw new Error(t('team_edit_gamescript_gen_no_profile'));
+    const sel = readFeatureLlm('team_gamescript');
+    if (!sel.profileId) throw new Error(t('team_edit_gamescript_gen_no_profile'));
     const { text: clamped, truncated } = clampDescription(descriptionBody);
     const blocks = [{ title: '对局解说文案', body: clamped }, ...teamBlocks]
       .filter((b) => b.body.trim() !== '')
@@ -434,7 +438,8 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
       let raw = '';
       await askAssistant(
         {
-          modelProfileId: profile.id,
+          modelProfileId: sel.profileId!,
+          thinkingLevel: sel.thinkingLevel,
           question,
           style: 'fact',
           ephemeral: true,
@@ -487,7 +492,7 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
       setGenHint(t('team_edit_gamescript_gen_no_desc'));
       return;
     }
-    if (!profile) {
+    if (!readFeatureLlm('team_gamescript').profile) {
       setGenHint(t('team_edit_gamescript_gen_no_profile'));
       return;
     }
@@ -647,6 +652,15 @@ export function TeamGamescriptCard({ team, value, onChange, onDescriptionChange,
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: spacing.xs, flexWrap: 'wrap' }}>
+          <LlmModelPicker
+            profiles={llm.profiles}
+            profileId={llm.profileId}
+            thinkingLevel={llm.thinkingLevel}
+            onSelectProfile={llm.setProfile}
+            onSelectThinking={llm.setThinkingLevel}
+            disabled={generating}
+            testId="team_gamescript_model_picker"
+          />
           <Button
             data-testid="gamescript_generate_btn"
             variant="secondary"

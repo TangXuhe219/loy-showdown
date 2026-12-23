@@ -23,6 +23,9 @@ import { useTranslation } from 'react-i18next';
 import { useAiAssistantStore } from '../../stores/aiAssistantStore';
 import { stripProposalBlocks } from '../../utils/proposalFence';
 import { aiErrorTextKey } from '../aiAssistant/aiErrorText';
+import LlmModelPicker from '../aiAssistant/LlmModelPicker';
+import { useFeatureLlm } from '../aiAssistant/useFeatureLlm';
+import { readFeatureLlm } from '../../stores/llmFeatureSelection';
 import type { AnalysisMember } from './TeamAnalysisCard';
 import { teamWeaknessCounts, teamResistanceCounts, teamCoverage } from '../../core/teamAnalysis';
 import type { TypeChart } from '../../data/typeChartCatalog';
@@ -131,7 +134,9 @@ export function AdvisorFloatBall({ chart, members, teamContext, onAdoptProposal 
   const ask = useAiAssistantStore((s) => s.ask);
   const stop = useAiAssistantStore((s) => s.stop);
   const pruneIsolatedMessages = useAiAssistantStore((s) => s.pruneIsolatedMessages);
-  const hasProfile = useAiAssistantStore((s) => s.profiles.length > 0);
+  // 配队悬浮球 = 独立对话位：模型 / 思考档按 team_assistant 功能持久化
+  const llm = useFeatureLlm('team_assistant');
+  const hasProfile = llm.profiles.length > 0;
 
   // ADR-136 即时对话（2026-10-16 用户口径「这些都是即时的，不需要历史记录」）：
   // 关闭浮球即清本轮配对对话，重开是新语境；换队伍清空的既有逻辑（TeamEditPage）不变。
@@ -192,7 +197,11 @@ export function AdvisorFloatBall({ chart, members, teamContext, onAdoptProposal 
     // 风格显式 advisor（2026-09-30 实机反馈修复）：配队推荐语义不随全局 fact 偏好走。
     // isolated 独立会话（2026-09-30 实机反馈修复）：不与 AI 助手主页共享会话、不回带历史——
     // 防上轮候选清单污染本轮（模型曾把历史候选当「站内图鉴全集」并幻觉队伍名单）。
-    void ask(q, teamContext ?? undefined, 'advisor', true);
+    const selection = readFeatureLlm('team_assistant');
+    void ask(q, teamContext ?? undefined, 'advisor', true, true, undefined, {
+      profileId: selection.profileId,
+      thinkingLevel: selection.thinkingLevel,
+    });
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -279,6 +288,27 @@ export function AdvisorFloatBall({ chart, members, teamContext, onAdoptProposal 
             >
               ✕
             </button>
+          </div>
+          {/* 功能内模型 / 思考档切换（按 team_assistant 持久化） */}
+          <div
+            data-testid="advisor_floatball_llm_picker"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: spacing.xs,
+              padding: `0 ${spacing.sm}px ${spacing.xs}px`,
+              borderBottom: `1px solid ${colors.border}`,
+            }}
+          >
+            <LlmModelPicker
+              profiles={llm.profiles}
+              profileId={llm.profileId}
+              thinkingLevel={llm.thinkingLevel}
+              onSelectProfile={llm.setProfile}
+              onSelectThinking={llm.setThinkingLevel}
+              disabled={streaming}
+              testId="advisor_floatball_model_picker"
+            />
           </div>
           {/* 消息流（复用 store 消息；空态显示军师待机语）。
               ⚠️ 修复（2026-09-24 用户反馈「回复显示不出来只显示一个小框」）：漫画气泡为

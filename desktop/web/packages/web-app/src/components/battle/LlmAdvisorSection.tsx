@@ -19,7 +19,10 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { colors, borderRadius } from '@loyshowdown/shared-ui';
-import { selectActiveProfile, useAiAssistantStore } from '../../stores/aiAssistantStore';
+import { useAiAssistantStore } from '../../stores/aiAssistantStore';
+import { readFeatureLlm } from '../../stores/llmFeatureSelection';
+import LlmModelPicker from '../aiAssistant/LlmModelPicker';
+import { useFeatureLlm } from '../aiAssistant/useFeatureLlm';
 import { engineAdviceRawForHost, explainAdvisorTurn, extractEnginePick } from '../../core/advisorExplain';
 import { readAdvisorMode, writeAdvisorMode, type AdvisorMode } from '../../core/advisorMode';
 import { deepDecisionValidate } from '../../wasm/battleCore';
@@ -77,6 +80,9 @@ export default function LlmAdvisorSection({
     writeAdvisorMode(next);
     setMode(next);
   };
+  // 战斗页 LLM 讲解 = 独立对话位：模型 / 思考档按 battle_advisor 持久化（默认 off）；
+  // local 档保持零网络：autoLoad 仅对云端档开启。
+  const llm = useFeatureLlm('battle_advisor', { autoLoad: mode !== 'local' });
 
   /** S4：敌方形态 → form_uid → common-builds → popular_builds 映射（失败静默降级）。 */
   const fetchPopularBuilds = async (): Promise<Record<string, unknown> | undefined> => {
@@ -128,22 +134,23 @@ export default function LlmAdvisorSection({
 
   const run = async () => {
     if (readAdvisorMode() === 'local') return; // 纯本地档零上传（含切档竞态）
-    if (!selectActiveProfile(useAiAssistantStore.getState())) {
+    let sel = readFeatureLlm('battle_advisor');
+    if (!sel.profile) {
       // 三端同步修（2026-10-15，§6.6）：档案只在 AI 助手/模型档案/队伍编辑页加载过，
       // 直接进战斗页时本 store 为空 → 同款「未配置模型档案」假报。兜底补拉一次再判定。
       await useAiAssistantStore.getState().loadProfiles();
+      sel = readFeatureLlm('battle_advisor');
     }
-    const st = useAiAssistantStore.getState();
-    const profile = selectActiveProfile(st);
-    if (!profile) {
+    if (!sel.profile) {
       // 2026-10-15 文案分流（L1-019）：「拉取失败」≠「未配置」（与浮窗同口径）。
+      const st = useAiAssistantStore.getState();
       setPhase('error');
       setNotice(
         t(st.profilesError ? 'win_overlay_llm_explain_load_failed' : 'win_overlay_llm_explain_no_profile'),
       );
       return;
     }
-    const profileId = profile.id;
+    const profileId = sel.profile.id;
     setPhase('streaming');
     setText('');
     setNotice('');
@@ -173,6 +180,7 @@ export default function LlmAdvisorSection({
         includeEnginePrior: deep && prior,
         myGamescript,
       },
+      sel.thinkingLevel,
     );
     if (!result) {
       // 流失败已由 onError 落真实原因——保留它，不被「无上下文」覆盖。
@@ -214,7 +222,7 @@ export default function LlmAdvisorSection({
   const busy = phase === 'streaming';
   return (
     <div style={{ marginTop: 8, borderTop: `1px solid ${colors.border}`, paddingTop: 8 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4, flexWrap: 'wrap' }}>
         {/* 档位徽标（ADR-071 D1 三档可视化） */}
         <span
           data-testid="llm_advisor_mode_badge"
@@ -239,6 +247,17 @@ export default function LlmAdvisorSection({
             {t('win_overlay_llm_prior_toggle')}
           </label>
         )}
+        <span style={{ marginLeft: 'auto' }}>
+          <LlmModelPicker
+            profiles={llm.profiles}
+            profileId={llm.profileId}
+            thinkingLevel={llm.thinkingLevel}
+            onSelectProfile={llm.setProfile}
+            onSelectThinking={llm.setThinkingLevel}
+            disabled={phase === 'streaming'}
+            testId="battle_advisor_model_picker"
+          />
+        </span>
       </div>
       {/* D8 隐私明示：开启云端档即上传对局状态；深度档决策偏好上报用于训练（ADR-082） */}
       <div style={{ fontSize: 10, color: colors.textTertiary, marginTop: 4 }}>

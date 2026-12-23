@@ -58,6 +58,7 @@ import {
   type PreferencePairRow,
 } from './advisorPreferencePairs';
 import type { AdvisorMode } from '@web/core/advisorMode';
+import type { AiRequestThinkingLevel } from '@web/api/aiAssistant';
 import type {
   AdvisorExplainCorpus,
   AdvisorExplainDoc,
@@ -72,6 +73,10 @@ export const ADVISOR_LLM_MANUAL_ACTION = 'advisorLlmManual';
 export const ADVISOR_LLM_VISIBILITY_ACTION = 'advisorLlmVisibility';
 /** 浮窗 → 主窗：请求补发当前 DTO（挂载握手）。 */
 export const ADVISOR_LLM_SYNC_ACTION = 'advisorLlmSync';
+/** 浮窗 → 主窗：切换本功能模型档案（写入 overlay_advisor 功能偏好）。 */
+export const ADVISOR_LLM_SELECT_PROFILE_ACTION = 'advisorLlmSelectProfile';
+/** 浮窗 → 主窗：切换本功能思考档（写入 overlay_advisor 功能偏好）。 */
+export const ADVISOR_LLM_SELECT_THINKING_ACTION = 'advisorLlmSelectThinking';
 /**
  * 单次 LLM 请求截止：新赛季单回合操作时限 35s，留约 10s 给玩家阅读与确认。
  * 超时即中止流并落 `timeout` 审计（ADR-459 P1-2 / ADR-491）。
@@ -122,6 +127,21 @@ export interface AdvisorLlmDto {
   prevTextPartial: boolean;
   /** 上一条所属回合（旧点 identity.turn；无上一条 = null）。 */
   prevTurn: number | null;
+  /** 模型档案列表（仅展示元数据，无 Key；供浮窗功能内切换模型）。 */
+  profiles: AdvisorLlmProfileOption[];
+  /** 当前功能选中的档案 id（overlay_advisor：功能偏好 → 全局当前/默认）。 */
+  selectedProfileId: string | null;
+  /** 当前功能思考档（overlay_advisor 默认 off；请求级覆盖）。 */
+  thinkingLevel: AiRequestThinkingLevel;
+}
+
+/** 浮窗可选模型档案（主窗投影；Key 永不进入该结构）。 */
+export interface AdvisorLlmProfileOption {
+  id: string;
+  name: string;
+  model: string;
+  protocol: string;
+  thinkingLevel: string;
 }
 
 /** 一次引擎状态推送里与 LLM 管线相关的字段（由 runtime 从 DTO JSON 映射）。 */
@@ -157,6 +177,10 @@ export interface AdvisorLlmProfile {
   error: boolean;
   profileId: string | null;
   name: string;
+  /** 供浮窗展示的档案元数据列表（可选：旧测试夹具可不填）。 */
+  profiles?: AdvisorLlmProfileOption[];
+  /** 功能级思考档（overlay_advisor；缺省 off）。 */
+  thinkingLevel?: AiRequestThinkingLevel;
 }
 
 export interface AdvisorLlmCorpusSource {
@@ -657,6 +681,9 @@ export class AdvisorLlmPipelineCore {
       prevText: this.prevText,
       prevTextPartial: this.prevTextPartial,
       prevTurn: this.prevTurn,
+      profiles: profile.profiles ?? [],
+      selectedProfileId: profile.profileId,
+      thinkingLevel: profile.thinkingLevel ?? 'off',
     };
   }
 
@@ -1341,6 +1368,9 @@ export function buildAdvisorLlmFailureDto(
     prevText: '',
     prevTextPartial: false,
     prevTurn: null,
+    profiles: [],
+    selectedProfileId: null,
+    thinkingLevel: 'off',
   };
 }
 
@@ -1411,7 +1441,7 @@ export function installAdvisorLlmPipeline(): Promise<() => void> {
 }
 
 async function installAdvisorLlmPipelineOnce(): Promise<() => void> {
-  const [tauriEvent, capture, modeApi, sessionApi, pollerApi, storeApi, explainApi, bufferApi, mirrorApi, buildsApi, tauriCore, truthApi, teamImport] =
+  const [tauriEvent, capture, modeApi, sessionApi, pollerApi, storeApi, explainApi, bufferApi, mirrorApi, buildsApi, tauriCore, truthApi, teamImport, prefsApi, selectionApi] =
     await Promise.all([
       import('@tauri-apps/api/event'),
       import('./assistantCapture'),
@@ -1426,6 +1456,8 @@ async function installAdvisorLlmPipelineOnce(): Promise<() => void> {
       import('@tauri-apps/api/core'),
       import('./protocolTruthFeed'),
       import('./assistantTeamImport'),
+      import('@web/stores/llmFeaturePrefsStore'),
+      import('@web/stores/llmFeatureSelection'),
     ]);
 
   let cardVisible = false;
@@ -1476,13 +1508,22 @@ async function installAdvisorLlmPipelineOnce(): Promise<() => void> {
 
   const readProfile = (): AdvisorLlmProfile => {
     const state = storeApi.useAiAssistantStore.getState();
-    const profile = storeApi.selectActiveProfile(state);
+    const selection = selectionApi.resolveFeatureLlmFromState('overlay_advisor', state);
+    const profile = selection.profile;
     return {
       hasProfile: profile !== null,
       loading: state.profilesLoading,
       error: state.profilesError,
       profileId: profile?.id ?? null,
       name: profile ? profile.name || profile.model : '',
+      profiles: state.profiles.map((p) => ({
+        id: p.id,
+        name: p.name,
+        model: p.model,
+        protocol: p.protocol,
+        thinkingLevel: p.thinkingLevel,
+      })),
+      thinkingLevel: selection.thinkingLevel,
     };
   };
 
@@ -1556,11 +1597,13 @@ async function installAdvisorLlmPipelineOnce(): Promise<() => void> {
     buildDoc: (corpus) => explainApi.buildAdvisorExplainDoc(corpus),
     ask: async (doc, profileId, handlers, signal) => {
       if (guardLocalNet()) return null;
+      const selection = selectionApi.readFeatureLlm('overlay_advisor');
       const result = await explainApi.askAdvisorWithDoc(
         doc,
         profileId,
         { onDelta: handlers.onDelta, onDone: () => {}, onError: handlers.onError },
         signal,
+        selection.thinkingLevel,
       );
       return result ? { rawOutput: result.rawOutput } : null;
     },
@@ -1714,6 +1757,26 @@ async function installAdvisorLlmPipelineOnce(): Promise<() => void> {
       case ADVISOR_LLM_SYNC_ACTION:
         core?.broadcastNow();
         break;
+      case ADVISOR_LLM_SELECT_PROFILE_ACTION: {
+        const profileId = typeof action.profileId === 'string' ? action.profileId : '';
+        const exists = storeApi.useAiAssistantStore
+          .getState()
+          .profiles.some((p) => p.id === profileId);
+        if (exists) {
+          prefsApi.setFeatureProfile('overlay_advisor', profileId);
+          core?.noteProfileChanged();
+          core?.broadcastNow();
+        }
+        break;
+      }
+      case ADVISOR_LLM_SELECT_THINKING_ACTION: {
+        if (prefsApi.isLlmRequestThinkingLevel(action.thinkingLevel)) {
+          prefsApi.setFeatureThinkingLevel('overlay_advisor', action.thinkingLevel);
+          core?.noteProfileChanged();
+          core?.broadcastNow();
+        }
+        break;
+      }
       default:
         break;
     }

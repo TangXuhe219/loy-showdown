@@ -26,6 +26,8 @@ import { buildReplayTurnDoc } from '../../core/replayExplain';
 import type { BattleReview, CandidateAdvice } from '../../core/battleReview';
 import { safeStorage } from '../../utils/safeStorage';
 import { BATTLE_SUMMARY_UPDATED_EVENT, loadBattleSummary } from '../../data/battleSummaryStore';
+import LlmModelPicker from '../aiAssistant/LlmModelPicker';
+import { useFeatureLlm } from '../aiAssistant/useFeatureLlm';
 import {
   BattleSummaryError,
   estimateBattleSummaryTokens,
@@ -46,6 +48,8 @@ export interface BattleReplayAiProps {
 export default function BattleReplayAi({ battle, frames, currentTurn, savedWhole }: BattleReplayAiProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  // 对局复盘 / 总结 = 独立对话位：模型 / 思考档按 battle_review 功能持久化
+  const llm = useFeatureLlm('battle_review');
   const [turnTexts, setTurnTexts] = useState<Record<number, string>>({});
   const [review, setReview] = useState<BattleReview | null>(null);
   const [summarySaved, setSummarySaved] = useState(false);
@@ -85,7 +89,7 @@ export default function BattleReplayAi({ battle, frames, currentTurn, savedWhole
       setAiNotice(t('replay_ai_no_data'));
       return;
     }
-    const { profile, errorKey } = await resolveBattleSummaryProfile();
+    const { profile, errorKey, thinkingLevel } = await resolveBattleSummaryProfile();
     if (!profile) {
       setAiNotice(t(errorKey ?? 'replay_ai_no_profile'));
       return;
@@ -93,18 +97,24 @@ export default function BattleReplayAi({ battle, frames, currentTurn, savedWhole
     const doc = buildReplayTurnDoc(battle, frames, targetTurn);
     setAiRunning('turn');
     setTurnTexts((prev) => ({ ...prev, [targetTurn]: '' }));
-    const result = await askAdvisorWithDoc(doc, profile.id, {
-      onDelta: (delta) => {
-        setTurnTexts((prev) => ({ ...prev, [targetTurn]: (prev[targetTurn] ?? '') + delta }));
+    const result = await askAdvisorWithDoc(
+      doc,
+      profile.id,
+      {
+        onDelta: (delta) => {
+          setTurnTexts((prev) => ({ ...prev, [targetTurn]: (prev[targetTurn] ?? '') + delta }));
+        },
+        onDone: () => setAiRunning(null),
+        onError: (message) => {
+          // 服务端 error 事件语义 = 本次已渲染内容作废（避免把被撤回的回答当成有效分析）
+          setTurnTexts((prev) => ({ ...prev, [targetTurn]: '' }));
+          setAiNotice(message);
+          setAiRunning(null);
+        },
       },
-      onDone: () => setAiRunning(null),
-      onError: (message) => {
-        // 服务端 error 事件语义 = 本次已渲染内容作废（避免把被撤回的回答当成有效分析）
-        setTurnTexts((prev) => ({ ...prev, [targetTurn]: '' }));
-        setAiNotice(message);
-        setAiRunning(null);
-      },
-    });
+      undefined,
+      thinkingLevel,
+    );
     if (!result) setAiRunning(null);
   };
 
@@ -115,7 +125,7 @@ export default function BattleReplayAi({ battle, frames, currentTurn, savedWhole
       setAiNotice(t('replay_ai_no_data'));
       return;
     }
-    const { profile, errorKey } = await resolveBattleSummaryProfile();
+    const { profile, errorKey, thinkingLevel } = await resolveBattleSummaryProfile();
     if (!profile) {
       setAiNotice(t(errorKey ?? 'replay_ai_no_profile'));
       return;
@@ -127,6 +137,7 @@ export default function BattleReplayAi({ battle, frames, currentTurn, savedWhole
         battle,
         frames,
         profile,
+        thinkingLevel,
         save: true,
         onProgress: (p) => setSummaryProgress({ chars: p.chars, thinking: p.thinking }),
       });
@@ -203,6 +214,15 @@ export default function BattleReplayAi({ battle, frames, currentTurn, savedWhole
         </span>
         <span style={{ flex: 1 }} />
         <div style={{ display: 'flex', alignItems: 'center', gap: spacing.xs, flexWrap: 'wrap' }}>
+          <LlmModelPicker
+            profiles={llm.profiles}
+            profileId={llm.profileId}
+            thinkingLevel={llm.thinkingLevel}
+            onSelectProfile={llm.setProfile}
+            onSelectThinking={llm.setThinkingLevel}
+            disabled={aiRunning != null}
+            testId="battle_replay_model_picker"
+          />
           <ActionBtn
             variant="ghost"
             icon={<MessageCircle size={15} aria-hidden="true" />}

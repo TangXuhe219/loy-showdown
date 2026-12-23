@@ -18,7 +18,7 @@
  */
 import { advisorContext, battleLegalActionsEnvelope, sessionAdvice } from '../wasm/battleCore';
 import { freshWorkerAdvice } from '../wasm/advisorWorkerHost';
-import { askAssistant, type AiUsage } from '../api/aiAssistant';
+import { askAssistant, type AiRequestThinkingLevel, type AiUsage } from '../api/aiAssistant';
 
 /**
  * ADR-460 P2-2b 军师读数接缝：Worker 宿主形态下会话侧无作业（`sessionAdvice` 恒
@@ -164,12 +164,16 @@ export function buildAdvisorExplainDoc(corpus: AdvisorExplainCorpus): AdvisorExp
  * 中止在飞请求时传入；不给则保持既有「新讲解先中止上一次」的单飞行语义（浮窗 /
  * Web 战斗页原样）。外部 signal 不占用也不改写模块级 `activeController`——两条
  * 通道各自负责自己的取消，避免跨调用方互相顶掉。
+ *
+ * [thinkingLevel]：请求级思考档覆盖（2026-12-23 按功能选择器；缺省 `'off'` 保持军师
+ * 时敏链默认——高思考档 TTFT 可达分钟级，35s 回合窗内拿不到结果）。
  */
 export async function askAdvisorWithDoc(
   doc: AdvisorExplainDoc,
   modelProfileId: string,
   handlers: AdvisorExplainHandlers,
   signal?: AbortSignal,
+  thinkingLevel: AiRequestThinkingLevel = 'off',
 ): Promise<AdvisorExplainResult | null> {
   const { system, user } = doc;
 
@@ -195,9 +199,8 @@ export async function askAdvisorWithDoc(
         style: 'advisor',
         modelProfileId,
         historyLimit: 0,
-        // 2026-12-23：回合内时敏链显式关思考档——缺省按模型档案（默认 medium），
-        // 高思考档 TTFT 可达分钟级，35s 回合窗内拿不到结果（ADR-491 gamescript 同款）。
-        thinkingLevel: 'off',
+        // 2026-12-23：默认 off（时敏链）；按功能选择器可传 low/medium/high 覆盖。
+        thinkingLevel,
         ...(system && user ? { context: { kind: 'advisor_explain' as const, blocks: [{ title: '战局上下文（规则/双方精灵/局面/历史，引擎真值）', body: user }] } } : {}),
       },
       {
@@ -238,10 +241,11 @@ export async function explainAdvisorTurn(
   modelProfileId: string,
   handlers: AdvisorExplainHandlers,
   corpus: AdvisorExplainCorpus = {},
+  thinkingLevel: AiRequestThinkingLevel = 'off',
 ): Promise<AdvisorExplainResult | null> {
   const doc = buildAdvisorExplainDoc(corpus);
   if (!doc) return null;
-  return askAdvisorWithDoc(doc, modelProfileId, handlers);
+  return askAdvisorWithDoc(doc, modelProfileId, handlers, undefined, thinkingLevel);
 }
 
 /**

@@ -47,6 +47,15 @@ export type AiAnswerStyle = 'fact' | 'advisor';
  */
 export type AiThinkingLevel = 'low' | 'medium' | 'high';
 
+/**
+ * 单次请求的思考档覆盖（2026-12-23 按功能选择器引入）：在档案三档基础上增加 `off`。
+ *
+ * 服务端 `AskRequest.thinking_level` 接受四值（`off/low/medium/high`）；`off` 对
+ * Anthropic/Responses 不注入思考参数、对 MiMo openai_chat 下发 `thinking.type=disabled`。
+ * 档案设置仍保持三档（E-27 不含关闭），本类型只用于**请求级覆盖**与按功能持久化偏好。
+ */
+export type AiRequestThinkingLevel = 'off' | 'low' | 'medium' | 'high';
+
 /** 归一化 token 用量（服务端 `LlmUsage`，不计费，仅作分析锚点） */
 export interface AiUsage {
   input_tokens: number;
@@ -161,7 +170,7 @@ export interface AskAssistantParams {
    * 按模型档案的 `thinking_level`（默认 medium），高思考档单次可达分钟级，远超 35s
    * 回合窗（ADR-491 对 `gamescript_extract` 已同款强制关，本字段是通用化入口）。
    */
-  thinkingLevel?: 'off' | 'low' | 'medium' | 'high';
+  thinkingLevel?: AiRequestThinkingLevel;
 }
 
 /**

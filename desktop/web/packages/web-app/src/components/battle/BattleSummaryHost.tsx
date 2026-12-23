@@ -26,6 +26,8 @@ import {
   generateBattleSummaryForRecord,
   resolveBattleSummaryProfile,
 } from '../../service/battleSummaryService';
+import LlmModelPicker from '../aiAssistant/LlmModelPicker';
+import { useFeatureLlm } from '../aiAssistant/useFeatureLlm';
 
 export default function BattleSummaryHost() {
   const { t } = useTranslation();
@@ -34,6 +36,8 @@ export default function BattleSummaryHost() {
   const location = useLocation();
   const [askBattleId, setAskBattleId] = useState<string | null>(null);
   const [askHasProfile, setAskHasProfile] = useState(false);
+  // 对局总结首次询问时也可选本功能模型 / 思考档（battle_review 持久偏好）
+  const llm = useFeatureLlm('battle_review', { autoLoad: false });
   const pendingRef = useRef<string | null>(null);
   const generatingRef = useRef<Set<string>>(new Set());
   const sessionAskedRef = useRef(false);
@@ -211,6 +215,18 @@ export default function BattleSummaryHost() {
         <div style={{ fontSize: 13, color: colors.textSecondary, lineHeight: 1.7 }}>
           {askHasProfile ? t('battle_summary_ask_body') : t('battle_summary_ask_no_profile')}
         </div>
+        {askHasProfile ? (
+          <div style={{ marginTop: spacing.sm }}>
+            <LlmModelPicker
+              profiles={llm.profiles}
+              profileId={llm.profileId}
+              thinkingLevel={llm.thinkingLevel}
+              onSelectProfile={llm.setProfile}
+              onSelectThinking={llm.setThinkingLevel}
+              testId="battle_summary_model_picker"
+            />
+          </div>
+        ) : null}
         <div style={{ display: 'flex', gap: spacing.sm, marginTop: spacing.md, justifyContent: 'flex-end' }}>
           <button
             data-testid="battle_summary_ask_later"

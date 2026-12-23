@@ -79,6 +79,7 @@ import { natureToStats } from '../core/natureLookup';
 import { BoxSelectionDialog } from '../components/petSelection/BoxSelectionDialog';
 import type { PetBoxPet } from '../api/petBox';
 import { useAiAssistantStore } from '../stores/aiAssistantStore';
+import { readFeatureLlm } from '../stores/llmFeatureSelection';
 import { loadSkillCatalog, skillIconUrl, type SkillEntry } from '../data/skillCatalog';
 import { loadTermGlossaryEntries } from '../data/termGlossary';
 import { seedDataSource, type ResonanceMagicData, type TrainingReferenceData } from '../data/seedDataSource';
@@ -1149,21 +1150,24 @@ function TeamEditView({
   const loadAiProfiles = useAiAssistantStore((s) => s.loadProfiles);
   const handleAskCommentary = useCallback(() => {
     if (!v2Pick) return;
-    // 档案解析（E-27 镜像：会话绑定 → 全局默认）：本页不预载档案列表，空时兜一次拉取；
+    // 功能选择器口径（counter_commentary）：模型 / 思考档按功能持久化；空档案时兜一次拉取，
     // 仍无档案传空 id，store 落 no_profile（卡片渲染引导文案，不静默）
-    const aiState = useAiAssistantStore.getState();
-    let profileId = aiState.activeProfileId ?? aiState.profiles[0]?.id ?? null;
-    if (!profileId) {
-      void loadAiProfiles().then(() => {
-        const fresh = useAiAssistantStore.getState();
-        const id = fresh.activeProfileId ?? fresh.profiles[0]?.id ?? '';
-        const payload = buildCounterCommentary({ op: v2Pick, threatBuilds: petBuildsCache });
-        void askCommentaryAction({ petName: v2Pick.pet_name, question: payload.question, context: payload.context, modelProfileId: id });
+    const send = () => {
+      const sel = readFeatureLlm('counter_commentary');
+      const payload = buildCounterCommentary({ op: v2Pick, threatBuilds: petBuildsCache });
+      void askCommentaryAction({
+        petName: v2Pick.pet_name,
+        question: payload.question,
+        context: payload.context,
+        modelProfileId: sel.profileId ?? '',
+        thinkingLevel: sel.thinkingLevel,
       });
+    };
+    if (!readFeatureLlm('counter_commentary').profileId) {
+      void loadAiProfiles().then(send);
       return;
     }
-    const payload = buildCounterCommentary({ op: v2Pick, threatBuilds: petBuildsCache });
-    void askCommentaryAction({ petName: v2Pick.pet_name, question: payload.question, context: payload.context, modelProfileId: profileId });
+    send();
   }, [v2Pick, petBuildsCache, askCommentaryAction, loadAiProfiles]);
 
   /** 配队 AI 接地上下文（ADR-076 P2）：完整队伍配置（精灵/性格/个体/血脉/技能，含空槽）

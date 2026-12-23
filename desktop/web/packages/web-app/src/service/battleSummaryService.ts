@@ -17,6 +17,7 @@ import {
   AiAssistantHttpError,
   askAssistant,
   type AiModelProfileView,
+  type AiRequestThinkingLevel,
   type AskContextPayload,
 } from '../api/aiAssistant';
 import { buildBattleDigest, type BattleDigest, type BattleDigestPlatform } from '../core/battleDigest';
@@ -32,6 +33,7 @@ import { getBattleRecord } from '../data/battleRecordStore';
 import { getReplayForBattle } from '../data/replayStore';
 import { saveBattleSummary } from '../data/battleSummaryStore';
 import { selectActiveProfile, useAiAssistantStore } from '../stores/aiAssistantStore';
+import { readFeatureLlm } from '../stores/llmFeatureSelection';
 import { getHostInfo } from '../host/hostBridge';
 import { getAccessToken } from '../stores/authStore';
 import { settingsApi } from '../api/settings';
@@ -77,6 +79,8 @@ export interface GenerateBattleSummaryParams {
   platform?: BattleDigestPlatform;
   /** 是否落本机总结存储（默认 true）。 */
   save?: boolean;
+  /** 功能级思考档覆盖（battle_review；缺省按服务端档案默认）。 */
+  thinkingLevel?: AiRequestThinkingLevel;
 }
 
 export interface GenerateBattleSummaryResult {
@@ -88,6 +92,8 @@ export interface GenerateBattleSummaryResult {
 export interface ResolveProfileResult {
   profile: AiModelProfileView | null;
   errorKey: 'replay_ai_load_failed' | 'replay_ai_no_profile' | null;
+  /** 功能级思考档（battle_review 持久偏好；无档案时仍可返回解析值供调用方忽略）。 */
+  thinkingLevel: AiRequestThinkingLevel;
 }
 
 /** 本局是否有可复盘素材（回放帧或逐回合行动/事件行）。 */
@@ -127,21 +133,25 @@ function digestOpts(platform?: BattleDigestPlatform) {
   return { platform: platform ?? detectBattlePlatform() };
 }
 
-/** 确保模型档案已加载并取当前可用档案（不抛：返回 errorKey 供 UI 文案）。 */
+/**
+ * 确保模型档案已加载并按 `battle_review` 功能偏好取模型（不抛：返回 errorKey 供 UI 文案）。
+ * 模型解析：功能自选（仍存在）→ 全局当前档案 → 全局默认 → 首项；思考档随同一偏好。
+ */
 export async function resolveBattleSummaryProfile(): Promise<ResolveProfileResult> {
   let state = useAiAssistantStore.getState();
   if (!selectActiveProfile(state)) {
     await state.loadProfiles();
-    state = useAiAssistantStore.getState();
   }
-  const profile = selectActiveProfile(state);
-  if (!profile) {
+  const sel = readFeatureLlm('battle_review');
+  if (!sel.profile) {
+    state = useAiAssistantStore.getState();
     return {
       profile: null,
       errorKey: state.profilesError ? 'replay_ai_load_failed' : 'replay_ai_no_profile',
+      thinkingLevel: sel.thinkingLevel,
     };
   }
-  return { profile, errorKey: null };
+  return { profile: sel.profile, errorKey: null, thinkingLevel: sel.thinkingLevel };
 }
 
 /** 预估生成所需 token（用于运行前提示；与真实计费口径无关，沿 replayExplain 估算方式）。 */
@@ -176,6 +186,7 @@ async function askOnce(
   signal: AbortSignal,
   attempt: number,
   onProgress?: (p: BattleSummaryProgress) => void,
+  thinkingLevel?: AiRequestThinkingLevel,
 ): Promise<string> {
   let raw = '';
   let thinking = false;
@@ -183,6 +194,7 @@ async function askOnce(
   await askAssistant(
     {
       modelProfileId: profileId,
+      ...(thinkingLevel ? { thinkingLevel } : {}),
       question: doc.system,
       style: 'fact',
       ephemeral: true,
@@ -226,12 +238,13 @@ async function askWithFallback(
   signal: AbortSignal,
   attempt: number,
   onProgress?: (p: BattleSummaryProgress) => void,
+  thinkingLevel?: AiRequestThinkingLevel,
 ): Promise<string> {
   const kinds: AskContextPayload['kind'][] = ['battle_review', 'advisor_explain', 'gamescript_extract'];
   let lastErr: unknown = null;
   for (let i = 0; i < kinds.length; i++) {
     try {
-      return await askOnce(kinds[i], doc, profileId, signal, attempt, onProgress);
+      return await askOnce(kinds[i], doc, profileId, signal, attempt, onProgress, thinkingLevel);
     } catch (e) {
       lastErr = e;
       if (e instanceof AiAssistantHttpError && e.status === 400 && i < kinds.length - 1) {
@@ -282,7 +295,14 @@ export async function generateBattleSummary(
     if (signal.aborted) throw new BattleSummaryError('aborted', '已取消');
     let raw: string;
     try {
-      raw = await askWithFallback(doc, profile.id, signal, attempt, params.onProgress);
+      raw = await askWithFallback(
+        doc,
+        profile.id,
+        signal,
+        attempt,
+        params.onProgress,
+        params.thinkingLevel,
+      );
     } catch (e) {
       if (signal.aborted) throw new BattleSummaryError('aborted', '已取消');
       if (e instanceof AiAssistantHttpError) {
@@ -394,7 +414,7 @@ export async function generateBattleSummaryForRecord(
   if (!hasBattleSummaryData(battle, frames)) {
     throw new BattleSummaryError('no_data', '本局没有可复盘的回合记录');
   }
-  const { profile, errorKey } = await resolveBattleSummaryProfile();
+  const { profile, errorKey, thinkingLevel } = await resolveBattleSummaryProfile();
   if (!profile) {
     throw new BattleSummaryError(
       errorKey === 'replay_ai_load_failed' ? 'load_failed' : 'no_profile',
@@ -408,5 +428,6 @@ export async function generateBattleSummaryForRecord(
     signal: opts.signal,
     onProgress: opts.onProgress,
     save: opts.save,
+    thinkingLevel,
   });
 }

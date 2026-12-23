@@ -347,7 +347,7 @@ export default function AiProfileForm({
         <Field
           label={t('ai_profile_thinking')}
           hint={
-            supportsThinking(protocol)
+            supportsThinking(protocol, endpoint)
               ? t('ai_profile_thinking_hint')
               : t('ai_profile_thinking_unsupported')
           }

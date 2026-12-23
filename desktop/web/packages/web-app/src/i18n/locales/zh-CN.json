@@ -338,6 +338,8 @@
   "ai_thinking_low": "低",
   "ai_thinking_medium": "中",
   "ai_thinking_high": "高",
+  "ai_thinking_off": "关闭",
+  "ai_thinking_for_feature_hint": "仅对当前功能生效并记住选择；模型档案的默认档位可到「管理模型」修改",
   "ai_profile_new_title": "新建模型档案",
   "ai_profile_edit_title": "编辑模型档案",
   "ai_profile_save": "保存",

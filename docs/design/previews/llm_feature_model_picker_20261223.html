@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<title>按功能 LLM 模型 / 思考档选择器 · 预览（2026-12-23）</title>
+<link rel="stylesheet" href="../../../packages/design-tokens/tokens.css" />
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 24px;
+    background: var(--loy-bg, #FBF8F3);
+    color: var(--loy-text, rgba(0,0,0,.89));
+    font: 13px/1.5 "Noto Sans SC", "HarmonyOS Sans SC", "Microsoft YaHei", sans-serif;
+  }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .sub { color: var(--loy-text-2, rgba(0,0,0,.6)); font-size: 12px; margin-bottom: 18px; }
+  .grid { display: flex; gap: 18px; flex-wrap: wrap; align-items: flex-start; }
+  .card {
+    background: var(--loy-surface, #fff);
+    border: 1px solid var(--loy-border, rgba(0,0,0,.2));
+    border-radius: 16px;
+    padding: 16px;
+    width: 520px;
+  }
+  .card h2 { font-size: 14px; margin: 0 0 2px; }
+  .card .note { color: var(--loy-text-2, rgba(0,0,0,.6)); font-size: 12px; margin-bottom: 12px; }
+  .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .muted { color: var(--loy-text-2, rgba(0,0,0,.6)); font-size: 12px; }
+  .tiny { color: var(--loy-text-3, rgba(0,0,0,.4)); font-size: 11px; }
+  .mock-btn {
+    border: 1px solid var(--loy-border, rgba(0,0,0,.2));
+    background: var(--loy-surface, #fff);
+    color: var(--loy-text, rgba(0,0,0,.89));
+    border-radius: 12px;
+    padding: 8px 14px;
+    font: inherit;
+  }
+  .mock-btn.primary { background: var(--loy-primary, #5E7EA2); color: var(--loy-on-primary, #fff); border-color: transparent; }
+  .mock-btn.ghost { background: transparent; color: var(--loy-text-2, rgba(0,0,0,.6)); }
+  .mock-btn.sm { padding: 5px 10px; font-size: 12px; }
+
+  /* ── 选择器触发按钮（对齐 LlmModelPicker.tsx） ── */
+  .picker-trigger {
+    display: inline-flex; align-items: center; gap: 4px;
+    max-width: 260px; padding: 4px 8px;
+    border: 1px solid var(--loy-border, rgba(0,0,0,.2));
+    border-radius: 12px;
+    background: var(--loy-surface, #fff);
+    color: var(--loy-text, rgba(0,0,0,.89));
+    font-size: 12px; cursor: pointer; font-family: inherit;
+  }
+  .picker-trigger .star { color: var(--loy-primary, #5E7EA2); flex: none; }
+  .picker-trigger .name { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .picker-trigger .level { color: var(--loy-text-2, rgba(0,0,0,.6)); flex: none; }
+  .picker-trigger:disabled { opacity: .55; cursor: default; }
+  .picker-trigger .chev { color: var(--loy-text-2, rgba(0,0,0,.6)); flex: none; }
+
+  /* ── 弹层（对齐 Modal 内容） ── */
+  .menu {
+    width: 392px; margin-top: 10px;
+    border: 1px solid var(--loy-border, rgba(0,0,0,.2));
+    border-radius: 16px;
+    background: var(--loy-surface, #fff);
+    box-shadow: 0 10px 30px rgba(0,0,0,.18);
+    padding: 14px;
+  }
+  .menu-title { font-size: 15px; font-weight: 700; margin-bottom: 10px; }
+  .profile {
+    display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+    width: 100%; padding: 8px 12px; margin-bottom: 6px;
+    border: 1px solid var(--loy-border, rgba(0,0,0,.2));
+    border-radius: 12px; background: var(--loy-surface, #fff);
+    color: var(--loy-text, rgba(0,0,0,.89)); text-align: left; cursor: pointer; font-family: inherit;
+  }
+  .profile.selected {
+    border-color: var(--loy-primary, #5E7EA2);
+    background: var(--loy-primary-soft, rgba(94,126,162,.2));
+  }
+  .profile .pname { display: flex; align-items: center; width: 100%; gap: 4px; font-size: 13px; font-weight: 600; }
+  .profile .pname span:first-child { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .profile .pmeta { font-size: 11px; color: var(--loy-text-2, rgba(0,0,0,.6)); width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .check { color: var(--loy-primary, #5E7EA2); flex: none; }
+  .sec-label { font-size: 11px; color: var(--loy-text-2, rgba(0,0,0,.6)); margin: 10px 0 4px; }
+  .levels { display: flex; gap: 4px; flex-wrap: wrap; }
+  .level-btn {
+    padding: 4px 10px; border-radius: 12px; font-size: 12px;
+    border: 1px solid var(--loy-border, rgba(0,0,0,.2));
+    background: var(--loy-surface, #fff); color: var(--loy-text, rgba(0,0,0,.89));
+    cursor: pointer; font-family: inherit;
+  }
+  .level-btn.active {
+    border-color: var(--loy-primary, #5E7EA2);
+    background: var(--loy-primary-soft, rgba(94,126,162,.2));
+    color: var(--loy-primary, #5E7EA2); font-weight: 700;
+  }
+  .level-btn:disabled { opacity: .5; cursor: default; }
+  .hint { margin-top: 4px; font-size: 11px; color: var(--loy-text-3, rgba(0,0,0,.4)); line-height: 1.5; }
+  .manage {
+    margin-top: 12px; width: 100%; padding: 8px 12px;
+    border-radius: 12px; border: 1px solid var(--loy-border, rgba(0,0,0,.2));
+    background: var(--loy-surface, #fff); color: var(--loy-text, rgba(0,0,0,.89));
+    font: inherit; cursor: pointer;
+  }
+  .context {
+    border: 1px solid var(--loy-border, rgba(0,0,0,.2));
+    border-radius: 12px; padding: 10px 12px; margin-bottom: 10px;
+  }
+  .context .ct-title { font-size: 12px; font-weight: 700; margin-bottom: 6px; }
+  .context .ct-sub { font-size: 11px; color: var(--loy-text-2, rgba(0,0,0,.6)); margin-bottom: 8px; }
+  .battle-badge {
+    display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 9px;
+    border: 1px solid var(--loy-primary, #5E7EA2); color: var(--loy-primary, #5E7EA2);
+    font-size: 10px; margin-right: 4px;
+  }
+  .counter-tag { color: var(--loy-primary, #5E7EA2); font-weight: 600; font-size: 12px; }
+
+  /* ── 深色主题块（模拟 data-theme=dark；不含 tokens.css 的暗色块时也可看） ── */
+  .dark-block {
+    margin-top: 20px; padding: 16px; border-radius: 16px;
+    background: #1d1c1a; color: rgba(255,255,255,.88);
+    --loy-surface: #272522; --loy-border: rgba(255,255,255,.2);
+    --loy-text: rgba(255,255,255,.88); --loy-text-2: rgba(255,255,255,.6);
+    --loy-text-3: rgba(255,255,255,.4); --loy-bg: #1d1c1a;
+    --loy-primary: #8FA9C8; --loy-primary-soft: rgba(143,169,200,.22);
+    --loy-on-primary: #10141a;
+  }
+  /* 浮窗 HUD 固定深色语境（对齐 AdvisorExplainSection 局部样式） */
+  .hud {
+    width: 460px; background: #1b1f26; border: 1px solid rgba(255,255,255,.14);
+    border-radius: 12px; padding: 10px 12px; color: #e8edf5;
+    --ov-fs-meta: 11px; --ov-fs-sub: 12px;
+    --ov-ink: #e8edf5; --ov-ink2: #aeb9c7; --ov-line: rgba(255,255,255,.16);
+  }
+  .hud-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .hud-picker {
+    display: inline-flex; align-items: center; gap: 6px; padding: 2px 7px; border-radius: 7px;
+    border: 1px solid rgba(90,163,240,.35); background: rgba(255,255,255,.04);
+    color: #9bc8ff; font-size: 11px; font-weight: 700;
+  }
+  .hud-menu { margin-top: 8px; padding: 6px 8px; border: 1px solid var(--ov-line); border-radius: 8px; background: rgba(255,255,255,.05); display: flex; flex-direction: column; gap: 6px; }
+  .hud-opt { display: flex; justify-content: space-between; align-items: center; padding: 4px 7px; border: 1px solid var(--ov-line); border-radius: 6px; background: rgba(255,255,255,.03); color: var(--ov-ink); font-size: 11px; }
+  .hud-opt.selected { border-color: rgba(90,163,240,.65); background: rgba(90,163,240,.18); }
+  .hud-lv { padding: 2px 7px; border: 1px solid var(--ov-line); border-radius: 6px; color: var(--ov-ink2); font-size: 11px; }
+  .hud-lv.active { border-color: rgba(90,163,240,.7); background: rgba(90,163,240,.22); color: #cfe6ff; }
+  .foot { margin-top: 16px; color: var(--loy-text-2, rgba(0,0,0,.6)); font-size: 12px; line-height: 1.8; }
+  .foot code { font-size: 11px; background: rgba(0,0,0,.06); padding: 1px 4px; border-radius: 4px; }
+  .pill { display: inline-block; padding: 1px 7px; border-radius: 999px; background: var(--loy-primary-soft, rgba(94,126,162,.2)); color: var(--loy-primary, #5E7EA2); font-size: 11px; font-weight: 600; margin-right: 4px; }
+  details { margin-top: 8px; }
+  summary { cursor: pointer; color: var(--loy-primary, #5E7EA2); font-size: 12px; }
+</style>
+</head>
+<body>
+  <h1>按功能 LLM 模型 / 思考档选择器 · 预览</h1>
+  <div class="sub">2026-12-23 · 每个涉及 LLM 的功能视为独立对话位：就地切换模型 + 思考档，按功能持久化（localStorage <code>loy_llm_feature_prefs_v1</code>）</div>
+
+  <div class="grid">
+    <section class="card">
+      <h2>① 触发按钮 · 常态 / 未选 / 禁用</h2>
+      <div class="note">紧凑形态显示「模型备注名 · 思考档 ▾」，点击展开模型 + 档位弹层</div>
+      <div class="row" style="margin-bottom:10px">
+        <button class="picker-trigger">
+          <span class="star">✦</span>
+          <span class="name">我的 MiMo</span>
+          <span class="level">低</span>
+          <span class="chev">▾</span>
+        </button>
+        <button class="picker-trigger">
+          <span class="star">✦</span>
+          <span class="name">DeepSeek 主力</span>
+          <span class="level">关闭</span>
+          <span class="chev">▾</span>
+        </button>
+      </div>
+      <div class="row" style="margin-bottom:10px">
+        <button class="picker-trigger">
+          <span class="star">✦</span>
+          <span class="name">未选择模型</span>
+          <span class="chev">▾</span>
+        </button>
+        <button class="picker-trigger" disabled>
+          <span class="star">✦</span>
+          <span class="name">正在生成…</span>
+          <span class="level">中</span>
+          <span class="chev">▾</span>
+        </button>
+      </div>
+      <div class="tiny">长备注名/长模型名：省略号截断（不换行撑破工具栏）；无档案不显示档位后缀。</div>
+    </section>
+
+    <section class="card">
+      <h2>② 展开弹层 · 模型列表 + 思考档</h2>
+      <div class="note">底部固定「管理模型 →」；选择模型/思考档后保持展开，便于连续调整，点外部 / Esc 关闭</div>
+      <div class="menu">
+        <div class="menu-title">选择模型</div>
+        <button class="profile selected">
+          <span class="pname"><span>我的 MiMo</span><span class="check">✓</span></span>
+          <span class="pmeta">OpenAI Chat · mimo-v2.6-flash · 中</span>
+        </button>
+        <button class="profile">
+          <span class="pname"><span>DeepSeek 主力</span></span>
+          <span class="pmeta">OpenAI Chat · deepseek-chat · 高</span>
+        </button>
+        <button class="profile">
+          <span class="pname"><span>GLM 长上下文</span></span>
+          <span class="pmeta">Anthropic Messages · GLM-5.3 · 低</span>
+        </button>
+        <div class="sec-label">思考强度</div>
+        <div class="levels">
+          <button class="level-btn">关闭</button>
+          <button class="level-btn active">低</button>
+          <button class="level-btn">中</button>
+          <button class="level-btn">高</button>
+        </div>
+        <div class="hint">仅对当前功能生效并记住选择；模型档案的默认档位可到「管理模型」修改</div>
+        <button class="manage">⚙ 管理模型</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>③ 各功能落点（就地入口）</h2>
+      <div class="note">不同 LLM 功能共用一个组件，位置各自贴近该功能的 AI 操作（不都挤在设置页）</div>
+
+      <div class="context">
+        <div class="ct-title">通用 AI 助手（chat）</div>
+        <div class="ct-sub">头部原模型选择 + 思考强度合并为统一选择器；思考档改「chat 功能覆盖」，不再改档案全局档位</div>
+        <div class="row">
+          <span class="muted">AI 助手</span>
+          <span style="flex:1"></span>
+          <button class="picker-trigger"><span class="star">✦</span><span class="name">我的 MiMo</span><span class="level">中</span><span class="chev">▾</span></button>
+        </div>
+      </div>
+
+      <div class="context">
+        <div class="ct-title">配队悬浮球军师（team_assistant）</div>
+        <div class="ct-sub">面板头下方一行：选模型/思考档后，发送的配队问答按该功能偏好发请求</div>
+        <div class="row">
+          <span class="muted">军师</span>
+          <button class="picker-trigger"><span class="star">✦</span><span class="name">DeepSeek 主力</span><span class="level">关闭</span><span class="chev">▾</span></button>
+        </div>
+      </div>
+
+      <div class="context">
+        <div class="ct-title">配队参谋 / 剧本卡 / 反制解读</div>
+        <div class="ct-sub">各自功能卡片工具栏：team_analysis / team_gamescript / counter_commentary</div>
+        <div class="row" style="margin-bottom:6px">
+          <span class="muted">AI 参谋</span>
+          <button class="picker-trigger"><span class="star">✦</span><span class="name">GLM 长上下文</span><span class="level">低</span><span class="chev">▾</span></button>
+          <span style="flex:1"></span>
+          <button class="mock-btn sm primary">AI 解读</button>
+        </div>
+        <div class="row" style="margin-bottom:6px">
+          <span class="muted">剧本卡</span>
+          <button class="picker-trigger"><span class="star">✦</span><span class="name">我的 MiMo</span><span class="level">中</span><span class="chev">▾</span></button>
+          <button class="mock-btn sm">✦ 生成步骤</button>
+        </div>
+        <div class="row">
+          <span class="counter-tag">✦ AI 解读</span>
+          <button class="picker-trigger"><span class="star">✦</span><span class="name">DeepSeek 主力</span><span class="level">高</span><span class="chev">▾</span></button>
+        </div>
+      </div>
+
+      <div class="context">
+        <div class="ct-title">对局复盘 / 总结（battle_review）</div>
+        <div class="ct-sub">复盘区标题行；首次对局结束的自动总结询问弹窗也带同一选择器</div>
+        <div class="row">
+          <span class="muted">AI 赛后复盘</span>
+          <span style="flex:1"></span>
+          <button class="picker-trigger"><span class="star">✦</span><span class="name">我的 MiMo</span><span class="level">中</span><span class="chev">▾</span></button>
+          <button class="mock-btn sm ghost">单回合分析</button>
+          <button class="mock-btn sm primary">生成总结</button>
+        </div>
+      </div>
+
+      <div class="context" style="margin-bottom:0">
+        <div class="ct-title">战斗页 LLM 讲解（battle_advisor）</div>
+        <div class="ct-sub">讲解/深度档控件行右侧；默认思考档 = 关闭（时敏），可按功能改成低/中/高</div>
+        <div class="row">
+          <span class="battle-badge">深度参与</span>
+          <label class="tiny"><input type="checkbox" /> 深度</label>
+          <span style="flex:1"></span>
+          <button class="picker-trigger"><span class="star">✦</span><span class="name">我的 MiMo</span><span class="level">关闭</span><span class="chev">▾</span></button>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>④ 状态面 · 无档案 / 接口不支持 / 模型被删</h2>
+      <div class="note">所有状态均显式可见，不静默降级</div>
+      <div class="context">
+        <div class="ct-title">无模型档案</div>
+        <div class="row">
+          <button class="picker-trigger"><span class="star">✦</span><span class="name">未选择模型</span><span class="chev">▾</span></button>
+          <span class="tiny">点开 → 空态 +「管理模型」入口</span>
+        </div>
+      </div>
+      <div class="context">
+        <div class="ct-title">OpenAI Chat 非 MiMo 端点</div>
+        <div class="row" style="margin-bottom:6px">
+          <button class="picker-trigger"><span class="star">✦</span><span class="name">某第三方 Chat</span><span class="level">中</span><span class="chev">▾</span></button>
+        </div>
+        <div class="levels" style="margin-bottom:4px">
+          <button class="level-btn active" disabled>关闭</button>
+          <button class="level-btn" disabled>低</button>
+          <button class="level-btn" disabled>中</button>
+          <button class="level-btn" disabled>高</button>
+        </div>
+        <div class="hint">该接口不支持受控思考强度</div>
+      </div>
+      <div class="context" style="margin-bottom:0">
+        <div class="ct-title">MiMo 端点（openai_chat + xiaomimimo.com）</div>
+        <div class="tiny">服务端按端点识别为可控：低 = thinking disabled；已放行可选档位</div>
+        <div class="hint">仅对当前功能生效并记住选择；模型档案的默认档位可到「管理模型」修改</div>
+      </div>
+    </section>
+  </div>
+
+  <div class="dark-block">
+    <h2 style="font-size:14px;margin:0 0 4px">⑤ 深色主题 · 弹层与触发按钮</h2>
+    <div class="muted" style="font-size:12px;margin-bottom:12px">所有颜色取自设计令牌（tokens.css 暗色档）；样式不硬编码主题色</div>
+    <div class="grid">
+      <div>
+        <button class="picker-trigger" style="margin-bottom:10px">
+          <span class="star">✦</span><span class="name">我的 MiMo</span><span class="level">低</span><span class="chev">▾</span>
+        </button>
+        <div class="menu">
+          <div class="menu-title">选择模型</div>
+          <button class="profile selected">
+            <span class="pname"><span>我的 MiMo</span><span class="check">✓</span></span>
+            <span class="pmeta">OpenAI Chat · mimo-v2.6-flash · 低</span>
+          </button>
+          <button class="profile">
+            <span class="pname"><span>DeepSeek 主力</span></span>
+            <span class="pmeta">OpenAI Chat · deepseek-chat · 高</span>
+          </button>
+          <div class="sec-label">思考强度</div>
+          <div class="levels">
+            <button class="level-btn">关闭</button>
+            <button class="level-btn active">低</button>
+            <button class="level-btn">中</button>
+            <button class="level-btn">高</button>
+          </div>
+          <div class="hint">仅对当前功能生效并记住选择；模型档案的默认档位可到「管理模型」修改</div>
+          <button class="manage">⚙ 管理模型</button>
+        </div>
+      </div>
+      <div>
+        <h2 style="font-size:13px;margin:0 0 8px;color:#cfd8e3">悬浮窗（Windows HUD）</h2>
+        <div class="hud">
+          <div class="hud-head">
+            <span class="hud-picker">模型解读（我的 MiMo）· 关闭 ▾</span>
+            <span class="row" style="gap:8px">
+              <label class="tiny"><input type="checkbox" /> 深度</label>
+              <button class="mock-btn sm" style="padding:3px 10px;border-radius:7px;background:rgba(90,163,240,.16);border-color:rgba(90,163,240,.45);color:#cfe6ff">讲解</button>
+            </span>
+          </div>
+          <div class="hud-menu">
+            <button class="hud-opt selected">我的 MiMo · mimo-v2.6-flash <span style="color:#9bc8ff">✓</span></button>
+            <button class="hud-opt">DeepSeek 主力 · deepseek-chat</button>
+            <div class="row" style="gap:4px">
+              <span style="font-size:11px;color:#aeb9c7">思考强度</span>
+              <span class="hud-lv active">关闭</span>
+              <span class="hud-lv">低</span>
+              <span class="hud-lv">中</span>
+              <span class="hud-lv">高</span>
+            </div>
+            <div><span class="hud-lv">管理模型 →</span></div>
+          </div>
+        </div>
+        <div class="tiny" style="margin-top:8px">浮窗不开 HTTP：选择经既有 user-action 事件回主窗写入偏好，再经 DTO 广播回推（无 Key 数据）</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="foot">
+    <div><span class="pill">覆盖功能位</span>chat · team_assistant · team_analysis · team_gamescript · battle_review · battle_advisor · overlay_advisor · counter_commentary</div>
+    <div><span class="pill">持久化</span>每功能独立记录 <code>profileId</code> + <code>thinkingLevel</code>；模型档案 / Key 仍只在服务端档案，不落客户端新增凭据</div>
+    <div><span class="pill">思考档</span>请求级 <code>thinking_level</code> = 关闭 / 低 / 中 / 高；军师链缺省关闭（保持时敏），其余缺省跟随档案；需服务端提交 7c1a0368c8 已支持的请求级覆盖</div>
+    <div><span class="pill">待确认</span>弹层选择后是否保持展开（当前预览按保持展开，便于连续调模型+档位）；是否需要在弹层加「恢复跟随默认」按钮</div>
+  </div>
+
+  <details>
+    <summary>覆盖状态清单（自查）</summary>
+    <div class="tiny" style="margin-top:6px;line-height:1.7">
+      常态触发 ✓ · 未选模型 ✓ · 流式禁用 ✓ · 长名截断 ✓ · 弹层模型列表/选中 ✓ · 思考档四档/选中 ✓ ·
+      无档案空态 ✓ · 非 MiMo openai_chat 不支持提示 ✓ · MiMo 端点可控提示 ✓ · 定位/浮窗变体 ✓ ·
+      浅色/深色 ✓ · 各功能落点（chat/悬浮球/参谋/剧本/反制/复盘/战斗讲解/悬浮窗）✓
+    </div>
+  </details>
+</body>
+</html>

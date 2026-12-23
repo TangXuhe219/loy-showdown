@@ -10,7 +10,9 @@
  * 头部两个控件（E-21 / E-27）：
  * - 模型按钮显示**用户备注名**，点击弹出档案列表弹层；弹层底部**固定**「管理模型」按钮
  *   跳转 `/ai-assistant/models`（与设置页入口构成双入口，见 E-22 / E-23）
- * - 思考强度为三档（低/中/高），改的是**当前档案的档位**（对该档案全部会话生效，见 store `setThinkingLevel`）
+ * - 模型 + 思考档统一收口 `LlmModelPicker`：模型仍绑定当前会话（服务端 `model_profile_id`）；
+ *   思考档改为**通用助手功能级请求覆盖**（`chat` 功能持久偏好，缺省跟随档案默认档位），
+ *   不再改写档案本身（2026-12-23 按功能持久化口径，见 `llmFeaturePrefsStore`）
  *
  * **E-08 未配置引导**：无可用档案时不发起提问（store 已守卫），页面引导到模型管理页；
  * **不提供任何平台内置 Key 的降级通道**（R-2 / B-03）。
@@ -24,10 +26,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { Check, ChevronDown, Settings, Sparkles } from 'lucide-react';
 import {
   Button,
-  Dropdown,
   EmptyState,
   Modal,
   Skeleton,
@@ -39,17 +39,14 @@ import {
   useToast,
   useWindowClass,
 } from '@loyshowdown/shared-ui';
-import type { AiThinkingLevel } from '../api/aiAssistant';
+import type { AiRequestThinkingLevel } from '../api/aiAssistant';
 import AiComposer from '../components/aiAssistant/AiComposer';
 import AiConversationList from '../components/aiAssistant/AiConversationList';
 import AiMessageList from '../components/aiAssistant/AiMessageList';
+import LlmModelPicker from '../components/aiAssistant/LlmModelPicker';
 import { aiErrorTextKey } from '../components/aiAssistant/aiErrorText';
-import {
-  PROTOCOL_LABEL_KEY,
-  THINKING_LABEL_KEY,
-  THINKING_LEVELS,
-  supportsThinking,
-} from '../components/aiAssistant/aiProfileMeta';
+import { supportsThinking } from '../components/aiAssistant/aiProfileMeta';
+import { useFeatureLlm } from '../components/aiAssistant/useFeatureLlm';
 import { selectActiveProfile, useAiAssistantStore } from '../stores/aiAssistantStore';
 
 /** 模型管理页路由（弹层底部按钮与未配置引导共用） */
@@ -76,10 +73,10 @@ export default function AiAssistantPage() {
   const clearError = useAiAssistantStore((s) => s.clearError);
   const loadProfiles = useAiAssistantStore((s) => s.loadProfiles);
   const selectProfile = useAiAssistantStore((s) => s.selectProfile);
-  const setThinkingLevel = useAiAssistantStore((s) => s.setThinkingLevel);
   const refreshConversations = useAiAssistantStore((s) => s.refreshConversations);
+  // 思考档 = chat 功能级持久偏好（不改写档案；缺省显示档案默认档位）
+  const llm = useFeatureLlm('chat', { followActiveProfile: true, autoLoad: false });
 
-  const [pickerOpen, setPickerOpen] = useState(false);
   /** 窄屏下会话侧栏降级为弹层（宽屏为常驻左栏） */
   const [showConversations, setShowConversations] = useState(false);
 
@@ -93,17 +90,17 @@ export default function AiAssistantPage() {
 
   /** E-08：有可用档案才算「已配置」（与 store `ask()` 守卫同口径；不再依赖旧的本地四字段） */
   const configured = activeProfile !== null;
-  const thinkingSupported = activeProfile !== null && supportsThinking(activeProfile.protocol);
+  const thinkingSupported =
+    activeProfile !== null &&
+    supportsThinking(activeProfile.protocol, activeProfile.endpoint);
   /** 档案首帧未就绪时不展示「未配置」，避免已有档案却闪一次引导态 */
   const bootstrapping = profilesLoading && profiles.length === 0;
 
   const goModelManage = () => {
-    setPickerOpen(false);
     navigate(MODEL_MANAGE_PATH);
   };
 
   const handleSelectProfile = (profileId: string) => {
-    setPickerOpen(false);
     if (profileId === activeProfileId) return;
     void (async () => {
       try {
@@ -114,14 +111,8 @@ export default function AiAssistantPage() {
     })();
   };
 
-  const handleThinkingChange = (level: AiThinkingLevel) => {
-    void (async () => {
-      try {
-        await setThinkingLevel(level);
-      } catch {
-        toast(t('common_operation_failed'), 'error');
-      }
-    })();
+  const handleThinkingChange = (level: AiRequestThinkingLevel) => {
+    llm.setThinkingLevel(level);
   };
 
   /** 错误是否已内联进助手气泡（流内 error）——避免同一错误展示两遍 */
@@ -206,61 +197,16 @@ export default function AiAssistantPage() {
             </Button>
           ) : null}
 
-          {/* E-21：模型按钮显示用户备注名，点击弹出档案列表 */}
-          <button
-            type="button"
+          {/* E-21 / 2026-12-23：模型 + 思考档统一选择器（思考档只作用于 chat 功能并持久化） */}
+          <LlmModelPicker
+            profiles={profiles}
+            profileId={activeProfileId}
+            thinkingLevel={llm.thinkingLevel}
+            onSelectProfile={handleSelectProfile}
+            onSelectThinking={handleThinkingChange}
             disabled={streaming}
-            aria-haspopup="dialog"
-            aria-expanded={pickerOpen}
-            onClick={() => setPickerOpen(true)}
-            data-testid="ai_model_picker"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: spacing.xs,
-              maxWidth: 220,
-              boxSizing: 'border-box',
-              padding: `${spacing.xs}px ${spacing.sm}px`,
-              borderRadius: borderRadius.ctrl,
-              border: `1px solid ${colors.border}`,
-              background: colors.surface,
-              color: colors.text,
-              ...typography.bodySmall,
-              cursor: streaming ? 'default' : 'pointer',
-              opacity: streaming ? 0.6 : 1,
-              fontFamily: 'inherit',
-            }}
-          >
-            <Sparkles size={14} style={{ flexShrink: 0, color: colors.primary }} />
-            <span
-              style={{
-                minWidth: 0,
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {activeProfile ? activeProfile.name : t('ai_model_picker_placeholder')}
-            </span>
-            <ChevronDown size={14} style={{ flexShrink: 0, color: colors.textSecondary }} />
-          </button>
-
-          {/* E-27：思考强度三档（改的是当前档案档位，对该档案全部会话生效） */}
-          <span style={{ ...typography.caption, color: colors.textSecondary }}>
-            {t('ai_profile_thinking')}
-          </span>
-          <Dropdown<AiThinkingLevel>
-            value={activeProfile?.thinkingLevel ?? 'medium'}
-            options={THINKING_LEVELS.map((level) => ({
-              value: level,
-              label: t(THINKING_LABEL_KEY[level]),
-            }))}
-            onChange={handleThinkingChange}
-            disabled={!configured || !thinkingSupported || streaming}
-            compact
-            align="right"
-            testId="ai_thinking_level"
-            ariaLabel={t('ai_profile_thinking')}
+            testId="ai_model_picker"
+            onManage={goModelManage}
           />
         </header>
 
@@ -326,109 +272,6 @@ export default function AiAssistantPage() {
 
         <AiComposer />
       </div>
-
-      {/* E-21 / E-22：模型选择弹层，底部固定「管理模型」按钮 */}
-      <Modal
-        open={pickerOpen}
-        onClose={() => setPickerOpen(false)}
-        title={t('ai_model_select_title')}
-        maxWidth={420}
-        footer={
-          <Button
-            variant="secondary"
-            fullWidth
-            icon={<Settings size={14} />}
-            onClick={goModelManage}
-            data-testid="ai_model_manage_entry"
-          >
-            {t('ai_model_manage_entry')}
-          </Button>
-        }
-      >
-        {profiles.length === 0 ? (
-          <span
-            data-testid="ai_model_picker_empty"
-            style={{ ...typography.bodySmall, color: colors.textTertiary }}
-          >
-            {t('ai_model_picker_empty')}
-          </span>
-        ) : (
-          <div
-            data-testid="ai_model_picker_list"
-            style={{ display: 'flex', flexDirection: 'column', gap: spacing.xs }}
-          >
-            {profiles.map((p) => {
-              const selected = p.id === activeProfileId;
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  disabled={streaming}
-                  onClick={() => handleSelectProfile(p.id)}
-                  data-testid="ai_model_picker_item"
-                  style={{
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'flex-start',
-                    gap: 2,
-                    width: '100%',
-                    boxSizing: 'border-box',
-                    padding: `${spacing.sm}px ${spacing.md}px`,
-                    borderRadius: borderRadius.ctrl,
-                    border: `1px solid ${selected ? colors.primary : colors.border}`,
-                    background: selected ? tint(colors.primary, 10) : colors.surface,
-                    color: colors.text,
-                    textAlign: 'left',
-                    cursor: streaming ? 'default' : 'pointer',
-                    opacity: streaming ? 0.6 : 1,
-                    fontFamily: 'inherit',
-                  }}
-                >
-                  <span
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: spacing.xs,
-                      width: '100%',
-                      minWidth: 0,
-                    }}
-                  >
-                    <span
-                      style={{
-                        ...typography.bodySmall,
-                        color: colors.text,
-                        flex: 1,
-                        minWidth: 0,
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {p.name}
-                    </span>
-                    {selected ? (
-                      <Check size={16} style={{ flexShrink: 0, color: colors.primary }} />
-                    ) : null}
-                  </span>
-                  <span
-                    style={{
-                      ...typography.caption,
-                      color: colors.textSecondary,
-                      width: '100%',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    {t(PROTOCOL_LABEL_KEY[p.protocol])} · {p.model} ·{' '}
-                    {t(THINKING_LABEL_KEY[p.thinkingLevel])}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </Modal>
 
       {/* 窄屏：会话侧栏降级为弹层（与宽屏左栏同一组件，不产生第二套列表逻辑） */}
       {isCompact ? (

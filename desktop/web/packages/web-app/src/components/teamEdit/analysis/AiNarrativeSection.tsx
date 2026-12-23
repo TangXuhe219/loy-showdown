@@ -26,7 +26,9 @@ import {
   resolveAiPicks,
   type AiPick,
 } from '../../../core/teamAiDossier';
-import { selectActiveProfile, useAiAssistantStore } from '../../../stores/aiAssistantStore';
+import LlmModelPicker from '../../aiAssistant/LlmModelPicker';
+import { useFeatureLlm } from '../../aiAssistant/useFeatureLlm';
+import { readFeatureLlm } from '../../../stores/llmFeatureSelection';
 
 // 约束文案由服务端 system 后缀单源持有（ADR-421 P1④ / CORR-AI-004）：
 // 客户端只发任务与上下文，不再手抄 picks/patches 契约（两份手抄曾漂移并互相冲突）。
@@ -68,10 +70,10 @@ export function AiNarrativeSection({
   busy?: boolean;
 }) {
   const { t } = useTranslation();
-  const profile = useAiAssistantStore(selectActiveProfile);
-  const profiles = useAiAssistantStore((s) => s.profiles);
-  const loadProfiles = useAiAssistantStore((s) => s.loadProfiles);
-  const profilesLoading = useAiAssistantStore((s) => s.profilesLoading);
+  // 配队参谋 = 独立对话位：模型 / 思考档按 team_analysis 功能持久化
+  const llm = useFeatureLlm('team_analysis');
+  const profile = llm.profile;
+  const profilesLoading = llm.profilesLoading;
   const [text, setText] = useState('');
   const [picks, setPicks] = useState<AiPick[]>([]);
   const [thinking, setThinking] = useState('');
@@ -106,14 +108,6 @@ export function AiNarrativeSection({
     setFollowLoading(false);
     setInput('');
   }, [analysis.analysis_id]);
-
-  // 报告可能先于 AI 助手页打开：档案列表为空时按需拉一次（失败由 store 记录，不阻塞报告）。
-  useEffect(() => {
-    if (profiles.length === 0 && !profilesLoading) {
-      void loadProfiles();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   const baseBlocks = () => [
     { title: '队伍档案与引擎建议（客户端实时状态）', body: buildTeamAiDossier(analysis, team) },
@@ -170,10 +164,13 @@ export function AiNarrativeSection({
       onDone: () => onDone(rawRef.current),
       onStreamError: (msg: string) => onFail(msg || 'AI 请求失败'),
     };
-    const call = (kind: 'lineup_analysis' | 'team_edit') =>
-      askAssistant(
+    const call = (kind: 'lineup_analysis' | 'team_edit') => {
+      const sel = readFeatureLlm('team_analysis');
+      if (!sel.profileId) throw new Error('未配置模型档案');
+      return askAssistant(
         {
-          modelProfileId: profile!.id,
+          modelProfileId: sel.profileId,
+          thinkingLevel: sel.thinkingLevel,
           question,
           style: 'advisor',
           ephemeral: true,
@@ -183,6 +180,7 @@ export function AiNarrativeSection({
         handlers,
         ctrl.signal,
       );
+    };
     try {
       await call('lineup_analysis');
     } catch (e) {
@@ -315,6 +313,15 @@ export function AiNarrativeSection({
             从引擎建议中挑最多 3 条并解释；可追问 3~5 轮，应用仍走引擎复算
           </div>
         </div>
+        <LlmModelPicker
+          profiles={llm.profiles}
+          profileId={llm.profileId}
+          thinkingLevel={llm.thinkingLevel}
+          onSelectProfile={llm.setProfile}
+          onSelectThinking={llm.setThinkingLevel}
+          disabled={asking}
+          testId="lineup_ai_model_picker"
+        />
         {asking ? (
           <button type="button" onClick={stop} style={btn(colors.error)}>停止</button>
         ) : (
