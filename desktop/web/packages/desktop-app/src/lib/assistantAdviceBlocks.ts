@@ -139,6 +139,12 @@ export interface OverlayAdvice {
   decisionSeq?: number;
   /** 敌方动作预测拼接文本（Top 预测按概率降序，"XX 40% / YY 25%"）。 */
   enemyPrediction: string;
+  /**
+   * 2026-12-23 命中素材批：敌方预测**结构化保留**（action_id 不再被展示串压缩丢弃）——
+   * `enemyPredictionRows.ts` 据此落 predict 行，供「预测 vs 实际」对账（观测素材）。
+   * 缺省 = 旧载荷无预测（不落行）。
+   */
+  enemyPredictions?: Array<{ actionId: string; name: string; probability: number }>;
   /** 博弈倾向拼接文本（"强攻型 40%（置信 低）"）。 */
   tendency: string;
   /** 风险提示（= risk_alert，null → 空串）。 */
@@ -385,6 +391,17 @@ export function mapSessionAdviceJson(raw: string | null | undefined): OverlayAdv
     out.enemyPrediction = (ep.predictions as Array<Record<string, unknown>>)
       .map((p) => `${asString(p.name)} ${asPercent(p.probability)}%`)
       .join(' / ');
+    // 2026-12-23 命中素材批：结构化保留（action_id + 概率原值；观测落盘消费）。
+    const structured = (ep.predictions as Array<Record<string, unknown>>)
+      .filter((p) => typeof p.action_id === 'string' && (p.action_id as string).length > 0)
+      .map((p) => ({
+        actionId: p.action_id as string,
+        name: asString(p.name),
+        probability: typeof p.probability === 'number' && Number.isFinite(p.probability)
+          ? (p.probability as number)
+          : 0,
+      }));
+    if (structured.length > 0) out.enemyPredictions = structured;
   }
   const td = (j.tendency ?? {}) as Record<string, unknown>;
   if (td.primary_label || td.primary_probability != null) {

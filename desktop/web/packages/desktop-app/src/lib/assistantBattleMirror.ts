@@ -150,6 +150,8 @@ import {
   EV_OVERLAY_ADVISOR_CONTEXT,
   EV_OVERLAY_SKILL_VARIANTS,
 } from './assistantCapture';
+// 2026-12-23 命中素材批：预测行 session 键（display epoch，与偏好对同款形态）。
+import { getDisplayEpoch } from './assistantDisplaySession';
 // ADR-206 B2 遗留收口：防御候选来自生成产物（携带率先验），已观测技优先——见文件头口径。
 import { defenseCandidatesFor, loadDefenseCandidates } from '../overlay/defenseCandidates';
 // ADR-206 D7 第一级：本服真实单技能携带率（主窗拉取 + 6h 缓存；阈值以下不下发百分比）。
@@ -160,6 +162,13 @@ import { buildAdvisorExplainDoc, type AdvisorExplainCorpus, type AdvisorExplainD
 // ADR-095：深度档校验裁定回推浮窗（事件广播）+ 偏好落盘命令。
 import { emit as tauriEmit } from '@tauri-apps/api/event';
 import { invoke as tauriInvoke } from '@tauri-apps/api/core';
+// 2026-12-23 命中素材批：敌方预测观测落盘（predict/actual 双行；纯逻辑在独立模块）。
+import {
+  installPredictionRowIo,
+  noteAdvicePredictions,
+  noteRoundCloseEnemy,
+  resetPredictionRows,
+} from './enemyPredictionRows';
 // 2026-10-18：报错快照上传服务器（管理端 feedback 列表 type=assistant_report 可查）。
 import { submitAssistantReport } from '@web/api/assistantReports';
 // V39：协议真值馈送（浮窗消费面——技能池/出战簇/名单）
@@ -253,6 +262,8 @@ import {
   getProtocolDevotionsBySide,
   // ★ 2026-12-15：et=29 共鸣施放观测（敌方非愿力强化 ⇒ 愿力格不画；ADR-313 D4）。
   getObservedResonanceMagic,
+  // ★ 2026-12-23 命中素材批：回合收束观察者（敌方实际动作回填预测行）。
+  subscribeRoundClose,
   WISH_RESONANCE_SKILL_ID,
   type ProtocolSideTruth,
   type ProtocolDamageObs,
@@ -2678,6 +2689,8 @@ export function resetBattleMirrorForNewGame(): void {
   adviceData = null;
   // 2026-12-23：深度档接管覆盖随新局/会话重置清（特性归属不跨局同款口径）。
   deepPickOverride = null;
+  // 2026-12-23 命中素材批：预测 pending 与去重键随新局清（观测不跨局）。
+  resetPredictionRows();
   enemyActionValuesData = null;
   skillUsageForActive = null;
   skillUsagePetName = '';
@@ -2759,6 +2772,71 @@ let deepPickOverride: {
   llmPick: string;
   enginePick: string | null;
 } | null = null;
+
+/**
+ * 2026-12-23 命中素材批：敌方预测观测落盘的 IO 安装 + 收束观察者（模块级一次性）。
+ * - IO：appendRow → Tauri `append_enemy_prediction_row`（Rust 闸校验后落
+ *   `enemy_prediction_rows.jsonl`）；失败静默（观测链不阻断建议主链）+ diagLog 留痕。
+ * - 观察者：回合收束 → 敌方实际动作按「协议技能 id → 名 → 合法集 label 匹配」归一到
+ *   引擎 action_id 空间（失败 = 不落 actual 行，诚实缺口不猜——L1-019）。
+ */
+installPredictionRowIo({
+  nowMs: () => Date.now(),
+  readSessionId: () => `display-${getDisplayEpoch()}`,
+  readProtocolRound: () => {
+    try {
+      const round = getProtocolTruth().roundNo;
+      return typeof round === 'number' ? round : null;
+    } catch {
+      return null;
+    }
+  },
+  appendRow: (rowJson) => {
+    void tauriInvoke('append_enemy_prediction_row', { row: rowJson }).catch((e) => {
+      diagLog('advisor', `[预测行] 落盘失败（观测链静默）：${String(e).slice(0, 120)}`);
+    });
+  },
+});
+subscribeRoundClose((info) => {
+  noteRoundCloseEnemy(info, enemyActionOfLine);
+});
+
+/**
+ * 当前**敌方**合法动作集快照（enemyActionIdOfLine 的 label→action_id 匹配源；预测的
+ * action_id 空间 = 敌方动作列同源，见 logEnemyActionValues）。空 = 引擎无活动会话，
+ * 调用方按 null 不落行处理。
+ */
+function currentLegalActionsSnapshot(): Array<{ action_id: string; label: string }> {
+  try {
+    const homeIdx = typeof lastSnapshot?.home_side_idx === 'number' ? lastSnapshot.home_side_idx : 0;
+    return battleLegalActionsEnvelope(1 - homeIdx).actions.map((a) => ({
+      action_id: a.action_id,
+      label: a.label,
+    }));
+  } catch {
+    return [];
+  }
+}
+
+/** 敌方动作行 → 引擎 action_id + 展示名（合法集 label 匹配；失败 null 不落行）。 */
+function enemyActionOfLine(line: ProtocolActionLine): { actionId: string; name: string } | null {
+  if (line.side !== 'enemy') return null;
+  const actions = currentLegalActionsSnapshot();
+  if (actions.length === 0) return null;
+  if (line.kind === 'switch') {
+    // 换人行：label 形如「换人→X」（switchToName 结构化字段优先）。
+    if (!line.switchToName) return null;
+    const hit = actions.find((a) => a.label.includes(line.switchToName!));
+    return hit ? { actionId: hit.action_id, name: `换人→${line.switchToName}` } : null;
+  }
+  if (line.kind === 'skill' && line.skillId != null) {
+    const name = protocolSkillNameOf(line.skillId);
+    if (!name) return null;
+    const hit = actions.find((a) => a.label === name || a.label.startsWith(`${name}｜`));
+    return hit ? { actionId: hit.action_id, name } : null;
+  }
+  return null;
+}
 
 /**
  * 登记深度档 LLM 选招（advisorLlmPipeline 在 `deep_decision_validate` 校验通过后调用；
@@ -7182,6 +7260,8 @@ function resetSessionState(): void {
   adviceData = null;
   // 2026-12-23：深度档接管覆盖随新局/会话重置清（特性归属不跨局同款口径）。
   deepPickOverride = null;
+  // 2026-12-23 命中素材批：预测 pending 与去重键随会话复位清（观测不跨局）。
+  resetPredictionRows();
   enemyActionValuesData = null;
   skillUsageForActive = null;
   skillUsagePetName = '';
@@ -7864,7 +7944,12 @@ function computeAdvice(): void {
     } catch {
       /* 审计失败不阻断建议 */
     }
+    // 2026-12-23 命中素材批：seq 与浮窗 DTO（adviceFinal 装配）同源打点——predict 行的
+    // join 键 (session, seq, turn) 由此锚定（mapSessionAdviceJson 不产 seq）。
+    next = { ...next, decisionSeq: decisionEventSeq };
     adviceData = next;
+    // 2026-12-23 命中素材批：建议到达即登记敌方预测（predict 行；同决策点去重）。
+    noteAdvicePredictions(next);
     bestPlayText = next.bestAction || next.summary;
     // L-8 验收观测（2026-09-21）：军师每回合计算落一行日志——此前成功路径零日志，
     // 实机无法区分「军师没算」与「算了没显示」（assistant.log 经 assistant_diag_log 落盘）。
