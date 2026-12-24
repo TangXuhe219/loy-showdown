@@ -59,6 +59,8 @@ pub mod advisor_snapshot;
 pub mod deep_advisor;
 /// A 轨/B 轨共用 observed 工具层（ADR-530/531：隐藏真值不变 + 公开先验允许）。
 pub mod observed_tool_layer;
+/// B 轨 B0.5 反事实复盘尺子 `counterfactual_review/v1`（regret 向量 + 跨世界稳定性；ADR-530）。
+pub mod counterfactual_review;
 /// ADR-474 D1 决策点修订号跟踪器（同纪元内观测序修订计数；wasm/FFI 会话快照与
 /// 信念快照的 `identity.revision` 同源）。
 pub mod decision_revision;
