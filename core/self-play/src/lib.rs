@@ -49,6 +49,8 @@ pub mod intent_bridge;
 /// 引擎夹具（ADR-138 P1）：模板执行器 vs 规则 AI 真实引擎对局 → 动作桶批次。
 pub mod intent_engine_fixture;
 pub mod kill_graph;
+/// 整局 LLM harness 代理（A1 P-G2 可行性；Rust ↔ Python JSONL）。
+pub mod llm_harness_agent;
 pub mod manifest;
 pub mod matchup;
 /// 纳什保真度探针（ADR-087 度量①：双评估器支付矩阵 vs 长rollout真值）。

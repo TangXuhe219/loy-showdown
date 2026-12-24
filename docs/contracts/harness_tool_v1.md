@@ -79,3 +79,20 @@
 - 轨迹 `harness_trajectory/v1`（`runner.py` 输出 JSONL）：decision_id / state_projection 哈希 /
   legal_actions / tool_calls（name/args/result 哈希/延迟）/ prior_version / model / prompt_version /
   temperature / thinking / raw_responses / parsed / tokens / cost / latency / errors / mock。
+
+## 7. 整局 live 协议（`llm_harness_game` + `game_worker.py`，A1 P-G2）
+
+- Rust 宿主 `llm_harness_game` 按 `PoolConfig` 的 `teams`/`bench_teams` 轮转队伍，
+  `--arm llm_harness|mcts_100` 两臂共用同队伍对/派生 seed/阵亡暂停引擎；harness 侧 0
+  每个决策（action_selection / forced_switch，含技能脱离补位）走 `SelfPlayAgent::Harness`。
+- 每局一个 `llm_harness_agent` 拉起一个 `game_worker.py`（heredoc-free JSONL stdio）：
+  - Rust → worker：`{"type":"decision","decision_id":...,"decision_kind":...,"turn":...,"side":...,
+    "base_seed":...,"legal_actions":[...],"has_resume":bool}`；
+  - worker → Rust：`{"type":"tool","id":N,"tool":"state_projection|legal_actions|belief_worlds|
+    evaluate_actions|rule_codex","args":{...}}`；Rust 回 `{"type":"tool_result","id":N,"ok":true,
+    "result":...}`（与 §6 同一请求语义，但作用于**当前 live 状态**）；
+  - worker → Rust：`{"type":"choose","action_id":"..."}`；Rust 只接受引擎合法动作，否则报错
+    （runner 隔离为 `engine_error`，不得静默换首选）。
+- 观测口径仍为 `harness_tools/v1`：快照由 `BeliefObservationTracker(ProtocolRoster)` 公开观测
+  构建，只有 `state_projection` 白名单字段；不暴露隐藏配置/oracle。BYOK key 仅从环境变量读，
+  不落日志/轨迹；每局轨迹为 `harness_trajectory/v1` 兼容 JSONL。
