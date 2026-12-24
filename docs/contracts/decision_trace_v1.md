@@ -112,8 +112,11 @@
   **一条最终建议**（source=engine 或 llm），因此：
   - source=engine → 填 `localModel`，`llm.nullReason="llm_not_captured_in_realtime_sample"`；
   - source=llm → 填 `llm`，若 `engineBestActionId` 存在则同时填 `localModel`；否则 local 缺失留原因；
-  - 更完整的双源并存、真实 LLM 延迟/成本/模型/提示词、展示面、决策延迟、队伍标签等由后续桌面
-    异步采集以 overlay 行补齐（builder 支持 `--overlay` 按 `(sessionId,turn,stateFingerprint)` 合并）；
+  - 真实 LLM 臂的 model / thinkingLevel / 耗时 / ran|skipped|failed 由桌面管线侧车
+    `decision_trace_overlay/v1`（§8）异步落盘；builder `--overlay` 按 `(turn, stateFingerprint)`
+    + 最近时间戳（或同 session 精确）合并，覆盖/补齐 `llm` 臂与 `adviceShown` 等字段；
+  - `promptVersion` / `inputTokens` / `outputTokens` / `estCost` 当前管线未提供 ⇒ overlay 记 null
+    （不伪造）；展示面 / 决策延迟 / 队伍标签仍待后续批；
 - `adviceShown` 在实时样本行不可知 ⇒ 默认 null，不把「有建议」冒充「已展示」；
 - 采集范围：桌面本地 `decision_samples.jsonl` / 未来 `decision_traces.jsonl`；Android 采集登记
   B87（未做前显式平台例外）；
@@ -135,3 +138,50 @@
 - 自测：两个脚本均带 `--selftest`（合成 fixture，无网络、无业务文件写入）；
 - 变更纪律：新增字段可向后兼容（缺省 null/原因）；破坏性变更必须 bump `decision_trace/v2` 并
   走 ADR/预登记（ADR-509）。
+
+## 8. 侧车 `decision_trace_overlay/v1`（本地 staging，桌面桌面管线异步采集）
+
+用于把 `realtime_decision_sample/v1` 装不下的真实 LLM 臂信息落到本机
+`app_data_dir()/decision_trace_overlays.jsonl`（append-only，本地-only，不上传），再由 builder
+合并成正行 `decision_trace/v1`；**不是**最终档案行，校验器只校验最终 `decision_trace/v1`。
+
+```json
+{
+  "schema": "decision_trace_overlay/v1",
+  "overlayId": "llm_<turn>_<stateFingerprint>_<seq>_<ts>",
+  "ts": 1766540000000,
+  "sessionId": "display-epoch-1",
+  "turn": 5,
+  "stateFingerprint": "fp-b5",
+  "identityFingerprint": "id-b5",
+  "decisionSeq": 7,
+  "source": "advisor_llm_pipeline",
+  "sourceClass": "real_interaction",
+  "llm": {
+    "present": true, "state": "ok", "recommendedActionId": "use_skill:2",
+    "recommendedLabel": null, "alternatives": [],
+    "profileId": "p1", "model": "mimo-v2", "promptVersion": null, "thinkingLevel": "off",
+    "latencyMs": 1500, "inputTokens": null, "outputTokens": null, "estCost": null,
+    "fallbackReason": null, "decisionFingerprint": "fp-b5", "nullReason": null
+  },
+  "meta": {
+    "outcome": "ran", "reason": null, "trigger": "auto", "mode": "deep",
+    "sufficiency": "sufficient", "fetchMs": 80, "docMs": 2, "ttftMs": 1100, "totalMs": 1500,
+    "detail": null, "pointNo": 3
+  }
+}
+```
+
+- **何时写**：`advisorLlmPipeline` 每决策点结论确定时（`[llm-audit] kind=decision` 同一时机）经
+  可选依赖 `emitDecisionTrace` → `decisionTraceOverlay.noteLlmTraceEvent` → Tauri
+  `decision_trace_append`（异步 fire-and-forget，失败只计数、不阻断主链、不改变建议/延迟）。
+- **语义**：`llm.present = outcome==='ran'`（LLM 请求跑完；即使校验拒绝 `recommendedActionId=null`
+  也保留 present=true + `fallbackReason="llm_pick_rejected_or_unparseable"`）；`skipped`/`failed`
+  ⇒ `present=false` + `nullReason=<reason|outcome>`（如 `mode_local` / `no_profile` / `card_hidden` /
+  `state_not_ok` / `decision_superseded` / `stream_error`）。非 LLM 档因此也显式入档。
+- **归属/join**：`sessionId` 来自管线显示会话（`display-*`）≠ 实时采样 `sessionId`（`sess_*`），
+  合并键以 `(turn, stateFingerprint)` 为主，多候选时取与样本 `tWallUs` 最近 `ts`；`stateFingerprint`
+  取 `point.stateFp ?? point.identity.fingerprint`（与样本 `state_fingerprint` 同源）。
+- **Tauri 闸**：`decision_trace_append` 校验 JSON 对象 + schema + 整数 `turn` + 非空
+  `stateFingerprint` + 行 ≤256KB；失败拒收返回错误（TS 侧吞并计数）。
+- **隐私**：本地-only，不写账号/昵称/密钥；导出/上传仍走 §6 脱敏与 ADR-493 opt-in 通道。

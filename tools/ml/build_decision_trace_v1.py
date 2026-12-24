@@ -67,8 +67,9 @@ from decision_trace_schema import (  # noqa: E402
 )
 from export_real_decision_batch import engine_rule_hash  # noqa: E402
 
-BUILDER_VERSION = "build_decision_trace_v1/v1"
+BUILDER_VERSION = "build_decision_trace_v1/v2"
 SAMPLE_SCHEMA = "realtime_decision_sample/v1"
+OVERLAY_SCHEMA = "decision_trace_overlay/v1"
 
 _LABEL_SUFFIXES = ("＋共鸣", "（明）", "（暗）")
 
@@ -220,46 +221,42 @@ def _arms_from_sample_model(
     )
 
 
+def _pick_matches(chosen: dict[str, Any], pick_id: Any, pick_label: Any) -> bool | None:
+    chosen_id = chosen.get("actionId")
+    if isinstance(pick_id, str) and pick_id and isinstance(chosen_id, str) and chosen_id:
+        return base_action_id(pick_id) == base_action_id(chosen_id)
+    chosen_label = chosen.get("label") or chosen.get("actionId")
+    if isinstance(pick_label, str) and pick_label and isinstance(chosen_label, str) and chosen_label:
+        return normalize_label(pick_label) == normalize_label(chosen_label)
+    return None
+
+
 def _follow_status(
-    model: dict[str, Any] | None,
     local_model: dict[str, Any],
     llm: dict[str, Any],
     chosen: dict[str, Any],
 ) -> tuple[bool | None, str | None]:
-    if not isinstance(model, dict):
+    """按分离后的两臂分别比对人类选择；任一臂命中即 followed=true。"""
+    local_match = (
+        _pick_matches(chosen, local_model.get("bestActionId"), local_model.get("bestActionLabel"))
+        if local_model.get("present")
+        else None
+    )
+    llm_match = (
+        _pick_matches(chosen, llm.get("recommendedActionId"), llm.get("recommendedLabel"))
+        if llm.get("present")
+        else None
+    )
+    if local_match is None and llm_match is None:
         return None, None
-    model_pick = model.get("bestActionId")
-    chosen_id = chosen.get("actionId")
-    if isinstance(model_pick, str) and model_pick and isinstance(chosen_id, str) and chosen_id:
-        followed = base_action_id(model_pick) == base_action_id(chosen_id)
-    else:
-        model_label = model.get("bestActionLabel") or model.get("bestAction")
-        chosen_label = chosen.get("label") or chosen.get("actionId")
-        if isinstance(model_label, str) and model_label and isinstance(chosen_label, str) and chosen_label:
-            followed = normalize_label(model_label) == normalize_label(chosen_label)
-        else:
-            return None, None
+    followed = bool(local_match) or bool(llm_match)
     if not followed:
         return False, "neither"
-    if llm.get("present") and local_model.get("present"):
-        llm_pick = llm.get("recommendedActionId")
-        local_pick = local_model.get("bestActionId")
-        llm_match = isinstance(llm_pick, str) and isinstance(chosen_id, str) and base_action_id(
-            llm_pick
-        ) == base_action_id(chosen_id)
-        local_match = isinstance(local_pick, str) and isinstance(chosen_id, str) and base_action_id(
-            local_pick
-        ) == base_action_id(chosen_id)
-        if llm_match and local_match:
-            return True, "both"
-        if llm_match:
-            return True, "llm"
-        if local_match:
-            return True, "local"
-        return True, "unknown"
-    if llm.get("present"):
+    if local_match and llm_match:
+        return True, "both"
+    if llm_match:
         return True, "llm"
-    if local_model.get("present"):
+    if local_match:
         return True, "local"
     return True, "unknown"
 
@@ -290,8 +287,12 @@ def parse_samples(path: Path) -> tuple[list[dict[str, Any]], dict[str, dict[str,
     return samples, settles, bad_lines
 
 
-def load_overlay(path: Path) -> tuple[dict[tuple[str, Any, Any], dict[str, Any]], int]:
-    out: dict[tuple[str, Any, Any], dict[str, Any]] = {}
+def load_overlay(path: Path) -> tuple[list[dict[str, Any]], int]:
+    """读 overlay 侧车（`decision_trace_overlay/v1` 或旧 `decision_trace/v1` 部分行）。
+
+    返回行列表（由 `_pick_overlay` 按 session 或 (turn,stateFingerprint)+最近时间戳匹配）。
+    """
+    out: list[dict[str, Any]] = []
     bad = 0
     with path.open(encoding="utf-8") as f:
         for line in f:
@@ -303,12 +304,93 @@ def load_overlay(path: Path) -> tuple[dict[tuple[str, Any, Any], dict[str, Any]]
             except Exception:
                 bad += 1
                 continue
-            if not isinstance(r, dict) or r.get("schema") != SCHEMA:
+            if not isinstance(r, dict) or r.get("schema") not in (SCHEMA, OVERLAY_SCHEMA):
                 bad += 1
                 continue
-            key = (str(r.get("sessionId") or ""), r.get("turn"), r.get("stateFingerprint"))
-            out[key] = r
+            out.append(r)
     return out, bad
+
+
+def _norm_overlay_arm(arm: Any, kind: str) -> dict[str, Any] | None:
+    """把 overlay 的 llm/localModel 补成契约最小形态（缺失字段填 null，不猜）。"""
+    if not isinstance(arm, dict):
+        return None
+    out = dict(arm)
+    present = out.get("present")
+    if not isinstance(present, bool):
+        present = False
+        out["present"] = False
+    out.setdefault("alternatives", [])
+    if not isinstance(out.get("alternatives"), list):
+        out["alternatives"] = []
+    if present:
+        if kind == "llm":
+            out.setdefault("state", None)
+            out.setdefault("recommendedActionId", None)
+            out.setdefault("recommendedLabel", None)
+            out.setdefault("profileId", None)
+            out.setdefault("model", None)
+            out.setdefault("promptVersion", None)
+            out.setdefault("thinkingLevel", None)
+            out.setdefault("latencyMs", None)
+            out.setdefault("inputTokens", None)
+            out.setdefault("outputTokens", None)
+            out.setdefault("estCost", None)
+            out.setdefault("fallbackReason", None)
+            out.setdefault("decisionFingerprint", None)
+            out["nullReason"] = None
+        else:
+            out.setdefault("source", "engine")
+            out.setdefault("bestActionId", None)
+            out.setdefault("bestActionLabel", None)
+            out.setdefault("confidence", None)
+            out.setdefault("modelHash", None)
+            out.setdefault("latencyMs", None)
+            out["nullReason"] = None
+    else:
+        if not isinstance(out.get("nullReason"), str) or not out.get("nullReason"):
+            out["nullReason"] = "overlay_absent_no_reason"
+    return out
+
+
+def _pick_overlay(
+    overlay: list[dict[str, Any]],
+    session_id: str,
+    turn: Any,
+    state_fp: Any,
+    t_wall_us: Any,
+) -> dict[str, Any] | None:
+    # 1) 同 session + 同 (turn, fp) 直接命中（旧 overlay / 测试）；
+    # 2) 不同 session（管线 display-* vs 采样 sess_*）按 (turn, fp) 候选 + 最近时间戳匹配。
+    exact = [
+        r
+        for r in overlay
+        if r.get("sessionId") == session_id
+        and r.get("turn") == turn
+        and r.get("stateFingerprint") == state_fp
+    ]
+    if exact:
+        return exact[0]
+    cands = [
+        r
+        for r in overlay
+        if r.get("turn") == turn and r.get("stateFingerprint") == state_fp
+    ]
+    if not cands:
+        return None
+    if len(cands) == 1:
+        return cands[0]
+    if isinstance(t_wall_us, (int, float)) and t_wall_us > 0:
+        def _dist(r: dict[str, Any]) -> float:
+            ts = r.get("ts")
+            if isinstance(ts, (int, float)):
+                return abs(float(ts) * 1000.0 - float(t_wall_us))
+            return float("inf")
+
+        cands_with_ts = [r for r in cands if isinstance(r.get("ts"), (int, float))]
+        if cands_with_ts:
+            return min(cands_with_ts, key=_dist)
+    return cands[0]
 
 
 def _merge_dict(base: dict[str, Any], extra: Any) -> dict[str, Any]:
@@ -324,7 +406,7 @@ def _merge_dict(base: dict[str, Any], extra: Any) -> dict[str, Any]:
 def build_rows(
     samples: list[dict[str, Any]],
     settles: dict[str, dict[str, Any]],
-    overlay: dict[tuple[str, Any, Any], dict[str, Any]] | None = None,
+    overlay: list[dict[str, Any]] | None = None,
     *,
     consent_version: str = DEFAULT_CONSENT_VERSION,
     mode: str = "raw_local",
@@ -336,7 +418,7 @@ def build_rows(
         raise ValueError(f"invalid mode: {mode}")
     if mode == "pseudonymous_export" and not salt:
         raise ValueError("pseudonymous_export requires --salt")
-    overlay = overlay or {}
+    overlay = overlay or []
     raw_hash = engine_hash if engine_hash is not None else engine_rule_hash()
     # 公开/离线环境无 self-play 二进制时 engine_rule_hash() 返回空串：显式记 unavailable，不伪造 hash。
     rules_hash = raw_hash if isinstance(raw_hash, str) and raw_hash else "unavailable"
@@ -392,7 +474,7 @@ def build_rows(
         if not in_legal:
             counts["chosen_outside_legal"] += 1
 
-        ov = overlay.get(key)
+        ov = _pick_overlay(overlay, sid_raw, turn, fp, r.get("tWallUs"))
         if ov is not None:
             counts["overlay_hits"] += 1
 
@@ -400,10 +482,12 @@ def build_rows(
         model = r.get("model") if isinstance(r.get("model"), dict) else None
         local_model, llm = _arms_from_sample_model(model)
         if ov is not None:
-            if isinstance(ov.get("localModel"), dict):
-                local_model = ov["localModel"]
-            if isinstance(ov.get("llm"), dict):
-                llm = ov["llm"]
+            ov_local = _norm_overlay_arm(ov.get("localModel"), "local")
+            if ov_local is not None:
+                local_model = ov_local
+            ov_llm = _norm_overlay_arm(ov.get("llm"), "llm")
+            if ov_llm is not None:
+                llm = ov_llm
 
         exposure = (
             "llm"
@@ -426,7 +510,7 @@ def build_rows(
             else "none"
         ] += 1
 
-        followed, followed_which = _follow_status(model, local_model, llm, chosen)
+        followed, followed_which = _follow_status(local_model, llm, chosen)
         advice_shown: bool | None = None
         advice_surface: str | None = None
         if ov is not None:
@@ -615,7 +699,7 @@ def build_from_files(
     engine_hash: str | None = None,
 ) -> tuple[int, dict[str, Any], list[tuple[str, list[str]]]]:
     samples, settles, bad_lines = parse_samples(input_path)
-    overlay: dict[tuple[str, Any, Any], dict[str, Any]] = {}
+    overlay: list[dict[str, Any]] = []
     overlay_bad = 0
     if overlay_path is not None:
         overlay, overlay_bad = load_overlay(overlay_path)
@@ -818,6 +902,84 @@ def selftest() -> int:
         errs2 = validate_trace_row(bad2, mode="raw_local")
         if not any("nullReason" in e for e in errs2):
             print("selftest: validator missed missing nullReason", file=sys.stderr)
+            return 1
+        # overlay 侧车：decision_trace_overlay/v1（管线真实 LLM 臂）按 (turn,fp)+时间合并
+        overlay_path = td_path / "overlays.jsonl"
+        overlay_rows = [
+            {
+                "schema": OVERLAY_SCHEMA,
+                "overlayId": "ov-b",
+                "ts": 1000,
+                "sessionId": "display-epoch-1",
+                "turn": 5,
+                "stateFingerprint": "fp-b5",
+                "identityFingerprint": "id-b5",
+                "decisionSeq": 7,
+                "llm": {
+                    "present": True,
+                    "state": "ok",
+                    "recommendedActionId": "use_skill:2",
+                    "recommendedLabel": "技能2",
+                    "alternatives": [],
+                    "profileId": "p1",
+                    "model": "mimo-v2",
+                    "promptVersion": None,
+                    "thinkingLevel": "off",
+                    "latencyMs": 1500,
+                    "inputTokens": None,
+                    "outputTokens": None,
+                    "estCost": None,
+                    "fallbackReason": None,
+                    "decisionFingerprint": "fp-b5",
+                    "nullReason": None,
+                },
+                "meta": {"outcome": "ran", "reason": None, "trigger": "auto", "mode": "deep"},
+            },
+            {
+                "schema": OVERLAY_SCHEMA,
+                "overlayId": "ov-d",
+                "ts": 2000,
+                "sessionId": "display-epoch-1",
+                "turn": 9,
+                "stateFingerprint": "fp-d9",
+                "llm": {
+                    "present": False,
+                    "state": None,
+                    "nullReason": "mode_local",
+                },
+                "adviceShown": True,
+            },
+        ]
+        overlay_path.write_text(
+            "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in overlay_rows),
+            encoding="utf-8",
+        )
+        out4 = td_path / "out4"
+        rc4, counts4, _invalid4 = build_from_files(inp, out4, overlay_path=overlay_path)
+        if rc4 != 0 or counts4.get("overlay_hits") != 2:
+            print("selftest: overlay build failed", rc4, counts4, file=sys.stderr)
+            return 1
+        orows = {
+            r["turn"]: r
+            for r in (
+                json.loads(x)
+                for x in (out4 / "decision_trace_v1.jsonl").read_text(encoding="utf-8").splitlines()
+                if x.strip()
+            )
+        }
+        b = orows[5]
+        if b["llm"].get("model") != "mimo-v2" or b["llm"].get("latencyMs") != 1500:
+            print("selftest: overlay llm meta not merged", b["llm"], file=sys.stderr)
+            return 1
+        if b["llm"].get("thinkingLevel") != "off" or b["adviceExposure"] != "both":
+            print("selftest: overlay thinking/exposure mismatch", b["llm"], b["adviceExposure"], file=sys.stderr)
+            return 1
+        d = orows[9]
+        if d["llm"].get("present") is not False or d["llm"].get("nullReason") != "mode_local":
+            print("selftest: overlay skipped llm not merged", d["llm"], file=sys.stderr)
+            return 1
+        if d["adviceShown"] is not True:
+            print("selftest: overlay adviceShown not merged", d["adviceShown"], file=sys.stderr)
             return 1
     print("build_decision_trace_v1 selftest PASS")
     return 0

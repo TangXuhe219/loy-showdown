@@ -64,6 +64,7 @@ import type {
   AdvisorExplainDoc,
 } from '@web/core/advisorExplain';
 import { isPlaceholderSkillName } from './skillNameGuards';
+import type { AdvisorLlmTraceEvent } from './decisionTraceOverlay';
 
 /** 主窗 → 浮窗的 LLM DTO 事件（Tauri 事件桥，非新 IPC 通道）。 */
 export const EV_OVERLAY_ADVISOR_LLM_DTO = 'loy:overlay:advisor-llm-dto';
@@ -266,6 +267,11 @@ export interface AdvisorLlmCoreDeps {
    * （L2-004；assistantCapture 顶层 import @tauri-apps）。未提供 ⇒ 不落。
    */
   emitDiag?(body: string): void;
+  /**
+   * B 轨 B0（ADR-530）：每决策点 LLM 结论侧车（`decision_trace_overlay/v1`）。可选依赖，
+   * 未提供 = 不影响既有行为/测试；失败不阻断主链。
+   */
+  emitDecisionTrace?(event: AdvisorLlmTraceEvent): void;
 }
 
 export interface PointIdentity {
@@ -1187,6 +1193,42 @@ export class AdvisorLlmPipelineCore {
     stats.lifetimesMs.push(elapsedMs);
     if (requestMs != null) stats.requestMs.push(requestMs);
     const visible = this.deps.readCardVisible();
+    // B 轨 B0：LLM 臂侧车（真实 model/thinking/耗时/ran|skipped|failed；不改审计行/决策）。
+    if (this.deps.emitDecisionTrace) {
+      try {
+        const profileHit = point.openProfile.profiles?.find(
+          (p) => p.id === point.openProfile.profileId,
+        );
+        this.deps.emitDecisionTrace({
+          ts: now,
+          sessionId: this.deps.readSessionId(),
+          turn: point.identity.turn,
+          stateFingerprint: point.stateFp ?? point.identity.fingerprint,
+          identityFingerprint: point.identity.fingerprint,
+          decisionSeq: point.seq,
+          pointNo: point.pointNo,
+          trigger: point.trigger,
+          mode: point.mode ?? point.openMode,
+          outcome,
+          reason,
+          llmPick: point.llmPick,
+          enginePick: point.enginePick,
+          profileId: point.openProfile.profileId,
+          model: profileHit?.model?.trim() || null,
+          promptVersion: null,
+          thinkingLevel: point.openProfile.thinkingLevel ?? null,
+          state: point.lastState,
+          sufficiency: point.lastSufficiency,
+          fetchMs: point.fetchMs,
+          docMs: point.docMs,
+          ttftMs: point.ttftMs,
+          totalMs: requestMs,
+          detail: detail ?? null,
+        });
+      } catch {
+        /* 观测侧车不得影响主链 */
+      }
+    }
     const body = formatLlmAuditLine('decision', [
       ['seq', point.seq],
       // ADR-474 D8：`pt` = 决策点唯一序号——`seq` 会随可用性事件推进、不同点可能同号；
@@ -1441,7 +1483,7 @@ export function installAdvisorLlmPipeline(): Promise<() => void> {
 }
 
 async function installAdvisorLlmPipelineOnce(): Promise<() => void> {
-  const [tauriEvent, capture, modeApi, sessionApi, pollerApi, storeApi, explainApi, bufferApi, mirrorApi, buildsApi, tauriCore, truthApi, teamImport, prefsApi, selectionApi] =
+  const [tauriEvent, capture, modeApi, sessionApi, pollerApi, storeApi, explainApi, bufferApi, mirrorApi, buildsApi, tauriCore, truthApi, teamImport, prefsApi, selectionApi, traceOverlayApi] =
     await Promise.all([
       import('@tauri-apps/api/event'),
       import('./assistantCapture'),
@@ -1458,6 +1500,7 @@ async function installAdvisorLlmPipelineOnce(): Promise<() => void> {
       import('./assistantTeamImport'),
       import('@web/stores/llmFeaturePrefsStore'),
       import('@web/stores/llmFeatureSelection'),
+      import('./decisionTraceOverlay'),
     ]);
 
   let cardVisible = false;
@@ -1631,6 +1674,9 @@ async function installAdvisorLlmPipelineOnce(): Promise<() => void> {
     emitSummary: (body) => capture.diagLog('llm-audit', body),
     // ADR-473 诊断批：占位名计数行（纯核心走可选依赖，运行时在这里接线）。
     emitDiag: (body) => capture.diagLog('advisor-llm', body),
+    emitDecisionTrace: (event) => {
+      void traceOverlayApi.noteLlmTraceEvent(event);
+    },
     broadcast: (dto) => {
       void tauriEvent.emit(EV_OVERLAY_ADVISOR_LLM_DTO, dto).catch(() => {});
     },
