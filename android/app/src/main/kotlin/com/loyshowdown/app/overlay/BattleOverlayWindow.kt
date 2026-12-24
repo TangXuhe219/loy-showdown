@@ -159,6 +159,12 @@ class BattleOverlayWindow(private val context: Context) {
 
         /** ADR-266 D1：上次浏览的区（与 Windows `ACTIVE_SECTION_KEY` 同语义）。 */
         private const val KEY_ACTIVE_SECTION = "active_section"
+
+        /**
+         * 2026-12-24 反馈引导批：战斗面板「反馈」首启引导条的一次性标记
+         * （与 Windows `REPORT_HINT_KEY` 同语义——关闭时才写，没看到不算看过）。
+         */
+        private const val KEY_FEEDBACK_HINT_DONE = "feedback_hint_done_v1"
     }
 
     /** 当前应处模式（未显示时也记录，show 时立即应用）。 */
@@ -262,6 +268,54 @@ class BattleOverlayWindow(private val context: Context) {
     /** 面板头动作回调（ADR-266 D2）：由 FloatingBallService 接线（形态写设置单源 / 反馈上报）。 */
     var onTogglePanelForm: (() -> Unit)? = null
     var onReportIssue: (() -> Unit)? = null
+
+    // ── 2026-12-24 反馈引导批（对齐 Windows 参照实现；浮窗禁 Dialog → 面板内联）──
+
+    /** 首启引导条可见态：构造时读一次性标记（没看过 = true；关闭时写 prefs，下次不再出）。 */
+    private val feedbackHintHolder = mutableStateOf(readFeedbackHintEnabled())
+
+    /** 局末「补充描述」卡片可见态（SETTLE 且本局点过反馈时由服务层置位；提交/跳过后复位）。 */
+    private val feedbackPromptHolder = mutableStateOf(false)
+
+    /** 局末补充卡片提交（tags + note；两者皆空 = 跳过）——由服务层上传并收场。 */
+    var onFeedbackNoteSubmit: ((tags: List<String>, note: String) -> Unit)? = null
+
+    /** 读一次性引导标记（prefs 不可用时视为未看过，宁可多提示一次）。 */
+    private fun readFeedbackHintEnabled(): Boolean = try {
+        !context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_FEEDBACK_HINT_DONE, false)
+    } catch (_: Exception) {
+        true
+    }
+
+    /** 用户关掉引导条：写一次性标记 + 隐藏。 */
+    fun dismissFeedbackHint() {
+        feedbackHintHolder.value = false
+        try {
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_FEEDBACK_HINT_DONE, true)
+                .apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    /**
+     * 局末弹「补充描述」卡片（服务层在协议结算且本局点过反馈时调用）。
+     * 状态读写可能来自 Main 之外的协程（protocolPanelScope），统一 post 到主线程。
+     */
+    fun showFeedbackPrompt() {
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            feedbackPromptHolder.value = true
+        }
+    }
+
+    /** 收掉局末补充卡片（提交/跳过/新局边界/收场漏斗）。 */
+    fun dismissFeedbackPrompt() {
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            feedbackPromptHolder.value = false
+        }
+    }
 
     // ── ADR-414 AD-3（二轮修订，2026-11-26）：**模式判定稳定化**（取代 ADR-268 面板人工仲裁）──
     //
@@ -561,6 +615,11 @@ class BattleOverlayWindow(private val context: Context) {
                     // ADR-266 D2：头动作（形态真相在 SettingsDataStore / 反馈在服务层）
                     onTogglePanelForm = { onTogglePanelForm?.invoke() },
                     onReportIssue = { onReportIssue?.invoke() },
+                    // 2026-12-24 反馈引导批：首启引导条 + 局末补充卡片（内联，禁 Dialog）
+                    showFeedbackHint = feedbackHintHolder.value,
+                    onFeedbackHintDismiss = { dismissFeedbackHint() },
+                    showFeedbackPrompt = feedbackPromptHolder.value,
+                    onFeedbackNoteSubmit = { tags, note -> onFeedbackNoteSubmit?.invoke(tags, note) },
                 )
             }
         }

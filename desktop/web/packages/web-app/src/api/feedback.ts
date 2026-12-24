@@ -131,9 +131,11 @@ export const feedbackApi = {
     return data as FeedbackMessagesResult;
   },
 
-  /** POST /feedback/{id}/messages — 追加一条回复（仅作者；状态按服务端口径联动） */
-  reply: async (id: number, content: string): Promise<FeedbackReplyResult> => {
-    const { data } = await client.post(`/feedback/${id}/messages`, { content });
+  /** POST /feedback/{id}/messages — 追加一条回复（仅作者；状态按服务端口径联动）；
+   *  tags 可选（悬浮助手局末补充，服务端合并挂到父条目 feedback_tags）。 */
+  reply: async (id: number, content: string, tags?: string[]): Promise<FeedbackReplyResult> => {
+    const body = tags && tags.length > 0 ? { content, tags } : { content };
+    const { data } = await client.post(`/feedback/${id}/messages`, body);
     return data as FeedbackReplyResult;
   },
 };

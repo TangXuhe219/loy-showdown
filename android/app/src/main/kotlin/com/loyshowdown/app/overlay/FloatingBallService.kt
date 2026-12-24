@@ -976,6 +976,24 @@ class FloatingBallService : Service() {
             cm?.setPrimaryClip(android.content.ClipData.newPlainText("悬浮助手诊断", text))
             cm != null
         }.getOrDefault(false)
+        // 2026-12-24 反馈引导批：登记「本局点过反馈」→ 协议结算时弹「补充描述」卡片
+        // （对齐 Windows 参照实现）；主通道改 POST /feedback（assistant_report，诊断文本
+        // 入 description/env_info）拿 feedbackId 供局末补充挂线程——未登录/失败回退既有
+        // /client-errors 匿名链（下方不变），pending 仍登记（feedbackId=null → 提交时回退）。
+        val clickEpoch = ProtocolSessionPhase.state.value.epoch
+        pendingFeedbackNote = PendingFeedbackNote(
+            feedbackId = null,
+            epoch = clickEpoch,
+            diagnosticsText = text,
+        )
+        protocolPanelScope.launch {
+            val id = uploadFeedbackReport(text, clickEpoch)
+            // 仅当还是同一次点击的 pending 时回写 id（防新点击/新局竞态覆盖）。
+            val cur = pendingFeedbackNote
+            if (cur != null && cur.epoch == clickEpoch && cur.feedbackId == null && id != null) {
+                pendingFeedbackNote = cur.copy(feedbackId = id)
+            }
+        }
         // ADR-270 P2：优先宿主回调（可带上下文），否则经 EntryPoint 自取上报器——
         // 不再依赖 Activity 存活/连接时序（实机 2026-11-04 forwarded=false 根因）。
         val viaCallback = onReportIssue?.let { cb -> runCatching { cb(text) }.isSuccess } == true
@@ -1005,6 +1023,125 @@ class FloatingBallService : Service() {
                 if (forwarded) "诊断已上报，可粘贴给支持" else if (copied) "诊断已复制到剪贴板" else "诊断已记录到日志",
                 android.widget.Toast.LENGTH_SHORT,
             ).show()
+        }
+    }
+
+    /** 本局「反馈」点击回执（悬浮助手反馈引导批）：feedbackId=POST /feedback 响应 id（未登录/失败为 null）。 */
+    private data class PendingFeedbackNote(
+        val feedbackId: Int?,
+        val epoch: Long,
+        val diagnosticsText: String,
+    )
+
+    @Volatile
+    private var pendingFeedbackNote: PendingFeedbackNote? = null
+
+    /**
+     * 点击时主通道：POST /feedback（type=assistant_report，requireAuth）→ 返回 feedback id。
+     * 失败/未登录返回 null（匿名链 + 局末回退通道兜底）；诊断文本不脱敏再传——它由
+     * [buildOverlayDiagnostics] 单点构造，只含阶段机/纪元/回合/技能池等结构化摘要（无账号键）。
+     */
+    private suspend fun uploadFeedbackReport(text: String, epoch: Long): Int? = runCatching {
+        val repo = overlayFeedbackRepository(this) ?: return null
+        val token = overlayAuthRepository(this)?.getAccessTokenValue() ?: return null
+        val envInfo = org.json.JSONObject().apply {
+            put("source", "overlay-feedback-button")
+            put("epoch", epoch)
+            put("diagnostics", text)
+        }.toString()
+        val body = com.google.gson.JsonObject().apply {
+            addProperty("feedback_type", "assistant_report")
+            addProperty("description", text)
+            addProperty("env_info", envInfo)
+        }
+        val response = requireNotNull(overlayFeedbackApi(this)).submitFeedback(body, token)
+        if (!response.isSuccessful) {
+            android.util.Log.w("LoyFloating", "[反馈引导] POST /feedback 失败 HTTP ${response.code()}（回退匿名链）")
+            return null
+        }
+        response.body()?.get("id")?.takeIf { !it.isJsonNull }?.asInt
+    }.onFailure {
+        android.util.Log.w("LoyFloating", "[反馈引导] POST /feedback 异常（回退匿名链）: ${it.message}")
+    }.getOrNull()
+
+    /**
+     * 局末补充卡片提交（悬浮助手反馈引导批；对齐 Windows `reportIssueNote` 回传分支）。
+     *
+     * 通道：本局点击已建 assistant_report 条目 → `POST /feedback/{id}/messages` 挂同一条
+     * 反馈线程（服务端把 tags 去重合并到父条目，管理端据此筛选）；无 id（未登录/上传失败）
+     * → 独立 assistant_report 条目（description 带 [局末补充] 前缀关联）；仍失败 → 匿名
+     * /client-errors 兜底（管理端 DiagnosticsView 可见）。收场统一走 [resetAssistantWindows]。
+     */
+    private fun submitFeedbackNote(rawTags: List<String>, rawNote: String) {
+        val pf = pendingFeedbackNote
+        pendingFeedbackNote = null
+        battleOverlayWindow?.dismissFeedbackPrompt()
+        val tags = OverlayFeedbackNote.normalizeTags(rawTags)
+        val note = rawNote.trim()
+        if (tags.isEmpty() && note.isEmpty()) {
+            resetAssistantWindows("局末补充·跳过")
+            android.os.Handler(mainLooper).post {
+                android.widget.Toast.makeText(this, getString(R.string.overlay_feedback_skipped), android.widget.Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
+        val content = OverlayFeedbackNote.buildMessageContent(tags, note)
+        protocolPanelScope.launch {
+            var ok = false
+            runCatching {
+                val repo = overlayFeedbackRepository(this@FloatingBallService)
+                val token = overlayAuthRepository(this@FloatingBallService)?.getAccessTokenValue()
+                if (repo == null || token == null) return@runCatching
+                val fid = pf?.feedbackId
+                if (fid != null) {
+                    repo.reply(fid, content, token, tags)
+                    ok = true
+                    android.util.Log.i("LoyFloating", "[反馈引导] 局末补充已挂反馈 #$fid（标签: ${tags.joinToString("/")}, 字数=${note.length}）")
+                } else {
+                    val envInfo = org.json.JSONObject().apply {
+                        put("source", "overlay-feedback-note")
+                        put("tags", org.json.JSONArray(tags))
+                        put("note", note)
+                        put("epoch", pf?.epoch ?: -1L)
+                        put("diagnostics", pf?.diagnosticsText ?: "")
+                    }.toString()
+                    val body = com.google.gson.JsonObject().apply {
+                        addProperty("feedback_type", "assistant_report")
+                        addProperty(
+                            "description",
+                            "${OverlayFeedbackNote.STANDALONE_PREFIX} ${content.take(200)}",
+                        )
+                        addProperty("env_info", envInfo)
+                    }
+                    val response = requireNotNull(overlayFeedbackApi(this@FloatingBallService))
+                        .submitFeedback(body, token)
+                    ok = response.isSuccessful
+                    android.util.Log.i(
+                        "LoyFloating",
+                        "[反馈引导] 局末补充按独立条目上传 HTTP ${response.code()}",
+                    )
+                }
+            }.onFailure {
+                android.util.Log.w("LoyFloating", "[反馈引导] 局末补充上传异常: ${it.message}")
+            }
+            if (!ok) {
+                // 匿名兜底：诊断/反馈事件同一管理端（DiagnosticsView），文字不丢。
+                runCatching {
+                    overlayErrorReporter(this@FloatingBallService)?.report(
+                        event = "overlay_feedback_note",
+                        level = "info",
+                        message = content,
+                    )
+                }
+            }
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                resetAssistantWindows("局末补充·收场")
+                android.widget.Toast.makeText(
+                    this@FloatingBallService,
+                    getString(if (ok) R.string.overlay_feedback_note_sent else R.string.overlay_feedback_note_fallback),
+                    android.widget.Toast.LENGTH_SHORT,
+                ).show()
+            }
         }
     }
 
@@ -1228,6 +1365,8 @@ class FloatingBallService : Service() {
             }
             // ADR-266 D2：反馈——上报一条诊断摘要 + 复制到剪贴板（用户可自行粘贴给支持）。
             onReportIssue = { reportOverlayDiagnostics() }
+            // 2026-12-24 反馈引导批：局末补充卡片提交（tags+note；皆空=跳过）→ 上传 + 收场。
+            onFeedbackNoteSubmit = { tags, note -> submitFeedbackNote(tags, note) }
             // ADR-414 AD-3 三砍③（2026-11-26）：**面板内不再挂模式仲裁入口**——模式判定改由
             // 显示层 `BattleViewModeMachine` 稳定自动识别（正证粘滞 + 单向升格），
             // 探针覆盖单源（`ProtocolCaptureProbe.setViewModeOverride`）只留诊断侧使用。
@@ -2713,6 +2852,12 @@ class FloatingBallService : Service() {
                             "LoyFloating",
                             "新局边界（0x3bc）⇒ 战斗卡收场（epoch=${snapshot.epoch}）",
                         )
+                        // 2026-12-24 反馈引导批：上一局的「局末补充」机会作废（卡片 + pending 一起清）。
+                        if (pendingFeedbackNote != null) {
+                            android.util.Log.i("LoyFloating", "[反馈引导] 新局边界 ⇒ 局末补充机会作废")
+                            pendingFeedbackNote = null
+                            battleOverlayWindow?.dismissFeedbackPrompt()
+                        }
                         hideBattleOverlay()
                         resetBattleOverlayTabs()
                         // 上一局缓存状态不得作为新局兜底内容（否则会显示上一局数据）。
@@ -2737,6 +2882,20 @@ class FloatingBallService : Service() {
                 }
                 if (snapshot.phase != ProtocolSessionState.SETTLE) return@collect
                 if (settledEpochHandled == snapshot.epoch) return@collect
+                // 2026-12-24 反馈引导批：本局点过「反馈」且战斗卡在场 ⇒ 延迟收场，面板
+                // 就地弹「补充描述」卡片（提交/跳过后走统一收场漏斗）；卡片不可见（HUD 档/
+                // 手动收起）或机会不匹配（点击在上一纪元）时照常收场（机会作废）。仅协议结算
+                // 触发——手动结束走 MainActivity 收场漏斗立即 teardown（对齐 Windows 有意收窄）。
+                val pfNow = pendingFeedbackNote
+                if (pfNow != null && pfNow.epoch == snapshot.epoch && battleOverlayWindow?.isShown == true) {
+                    settledEpochHandled = snapshot.epoch
+                    android.util.Log.i(
+                        "LoyFloating",
+                        "[反馈引导] 协议结算 ⇒ 延迟收场，面板弹「补充描述」卡片（feedbackId=${pfNow.feedbackId ?: "无"}）",
+                    )
+                    battleOverlayWindow?.showFeedbackPrompt()
+                    return@collect
+                }
                 settledEpochHandled = snapshot.epoch
                 resetAssistantWindows("协议结算（0x132c）")
             }
@@ -2752,6 +2911,9 @@ class FloatingBallService : Service() {
      */
     fun resetAssistantWindows(reason: String) {
         android.util.Log.i("LoyFloating", "显示漏斗收场：$reason")
+        // 2026-12-24 反馈引导批：收场漏斗一并作废局末补充机会（手动结束等路径结算不弹卡）。
+        pendingFeedbackNote = null
+        battleOverlayWindow?.dismissFeedbackPrompt()
         hideLineupPanel()
         hideBattleOverlay()
         resetBattleOverlayTabs()

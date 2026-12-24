@@ -74,6 +74,13 @@ export const EV_OVERLAY_BATTLE_HIDE = 'loy:overlay:battle-hide';
 export const EV_OVERLAY_BRIEF_NOTE = 'loy:overlay:brief-note';
 /** 用户动作（浮窗 → 主窗，载荷 = { json }，对齐 userAction） */
 export const EV_OVERLAY_USER_ACTION = 'loy:overlay:user-action';
+/**
+ * 局末「补充反馈描述」弹卡（主窗 → 浮窗，载荷 = { json }（暂空，语义即「弹一次」）；
+ * 2026-12-24 反馈引导批）。本局点过「🐞 报错」⇒ 结算时浮窗暂不隐藏，收到本事件后就地弹
+ * 「这局遇到了什么问题？」卡片；提交/跳过经 [EV_OVERLAY_USER_ACTION] `action=reportIssueNote`
+ * 回传，主窗再走统一 hide 收场。
+ */
+export const EV_OVERLAY_FEEDBACK_PROMPT = 'loy:overlay:feedback-prompt';
 /** 深度档校验裁定回推（主窗 → 浮窗；ADR-095：校验在主窗 wasm 执行，浮窗只收裁定渲染）。 */
 export const EV_OVERLAY_DEEP_VERDICT = 'loy:overlay:deep-verdict';
 /**

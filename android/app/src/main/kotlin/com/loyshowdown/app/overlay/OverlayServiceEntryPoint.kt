@@ -21,6 +21,15 @@ import dagger.hilt.components.SingletonComponent
 @InstallIn(SingletonComponent::class)
 interface OverlayServiceEntryPoint {
     fun errorReporter(): ErrorReportService
+
+    /** 2026-12-24 反馈引导批：局末补充挂线程用（POST /feedback/{id}/messages）。 */
+    fun feedbackRepository(): com.loyshowdown.core.data.repository.FeedbackRepository
+
+    /** 反馈主通道 API（POST /feedback 建条目）。 */
+    fun feedbackApi(): com.loyshowdown.core.data.api.FeedbackApi
+
+    /** /feedback 需登录态（requireAuth）；未登录时上层回退匿名通道。 */
+    fun authRepository(): com.loyshowdown.core.data.repository.AuthRepository
 }
 
 /** 服务侧取上报器；Hilt 未就绪时返回 null（不抛，反馈仍可复制到剪贴板）。 */
@@ -30,4 +39,31 @@ internal fun overlayErrorReporter(context: android.content.Context): ErrorReport
             context.applicationContext,
             OverlayServiceEntryPoint::class.java,
         ).errorReporter()
+    }.getOrNull()
+
+/** 服务侧取反馈仓库（局末补充挂线程）；Hilt 未就绪时返回 null（回退匿名通道）。 */
+internal fun overlayFeedbackRepository(context: android.content.Context): com.loyshowdown.core.data.repository.FeedbackRepository? =
+    runCatching {
+        EntryPointAccessors.fromApplication(
+            context.applicationContext,
+            OverlayServiceEntryPoint::class.java,
+        ).feedbackRepository()
+    }.getOrNull()
+
+/** 服务侧取反馈 API（点击时建条目/回退独立条目）。 */
+internal fun overlayFeedbackApi(context: android.content.Context): com.loyshowdown.core.data.api.FeedbackApi? =
+    runCatching {
+        EntryPointAccessors.fromApplication(
+            context.applicationContext,
+            OverlayServiceEntryPoint::class.java,
+        ).feedbackApi()
+    }.getOrNull()
+
+/** 服务侧取鉴权仓库（token 单点，对齐 TraitQuizViewModel 的 `getAccessTokenValue()` 口径）。 */
+internal fun overlayAuthRepository(context: android.content.Context): com.loyshowdown.core.data.repository.AuthRepository? =
+    runCatching {
+        EntryPointAccessors.fromApplication(
+            context.applicationContext,
+            OverlayServiceEntryPoint::class.java,
+        ).authRepository()
     }.getOrNull()

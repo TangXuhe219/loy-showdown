@@ -171,6 +171,14 @@ import {
 } from './enemyPredictionRows';
 // 2026-10-18：报错快照上传服务器（管理端 feedback 列表 type=assistant_report 可查）。
 import { submitAssistantReport } from '@web/api/assistantReports';
+// 2026-12-24 反馈引导批（ADR-533）：局末补充 = 报错条目线程挂接 + 标签。
+import { feedbackApi } from '@web/api/feedback';
+import {
+  buildFeedbackNoteContent,
+  FEEDBACK_NOTE_MAX_CHARS,
+  normalizeFeedbackTags,
+} from './overlayFeedbackNote';
+import { consumePendingFeedbackPrompt, noteFeedbackReported } from './overlayFeedbackPrompt';
 // V39：协议真值馈送（浮窗消费面——技能池/出战簇/名单）
 import {
   getProtocolLineupForms,
@@ -8509,10 +8517,63 @@ export function handleOverlayUserAction(payload: string): void {
           diagLog('panel', `[报错快照] 已上传服务器 id=${r.id}（管理端反馈列表 type=assistant_report 可查）`);
           // 2026-10-19 用户口径：点击需轻反馈——上传完成推 brief note（按钮即时态 + 最终结果）。
           void showBriefNote(`报错快照已上传（id=${r.id}，管理端可查）`).catch(() => {});
+          // 2026-12-24 反馈引导批：登记「本局点过报错」→ 结算时浮窗弹「补充描述」卡片
+          // （id 挂回同一条反馈线程；settleBattle 读 pending 决定延迟收场）。
+          noteFeedbackReported({ feedbackId: r.id, ledgerId: ledgerId || null });
         } catch (e) {
           diagLog('panel', `[报错快照] 上传失败（${String(e)}）——本地文件/日志已保留`);
           void showBriefNote('报错快照已存本地（上传失败，日志留路径）').catch(() => {});
+          // 上传失败也登记（feedbackId=null）：局末仍可补描述 → 提交时回退独立条目。
+          noteFeedbackReported({ feedbackId: null, ledgerId: ledgerId || null });
         }
+      })();
+      break;
+    }
+    case 'reportIssueNote': {
+      // 2026-12-24 反馈引导批：局末「补充描述」卡片回传（tags + note；两者皆空 = 跳过/
+      // 战斗卡不可见时不弹卡的自动应答）。主窗负责上传 + 统一 hide 收场（结算时延迟的那步）。
+      const noteTags = normalizeFeedbackTags(action.tags);
+      const noteText =
+        typeof action.note === 'string'
+          ? action.note.trim().slice(0, FEEDBACK_NOTE_MAX_CHARS)
+          : '';
+      const pendingPrompt = consumePendingFeedbackPrompt();
+      void (async () => {
+        if (noteTags.length > 0 || noteText) {
+          const content = buildFeedbackNoteContent(noteTags, noteText);
+          let ok = false;
+          if (pendingPrompt?.feedbackId != null) {
+            try {
+              await feedbackApi.reply(pendingPrompt.feedbackId, content, noteTags);
+              ok = true;
+              diagLog('panel', `[局末补充] 已挂到反馈 #${pendingPrompt.feedbackId}（标签: ${noteTags.join('/')}）`);
+            } catch (e) {
+              diagLog('panel', `[局末补充] 线程回复失败（${String(e)}）→ 回退独立条目`);
+            }
+          }
+          if (!ok) {
+            // 回退：独立 assistant_report 条目（description 前缀 [局末补充][ledger=..] 关联）。
+            try {
+              const ledgerTag = pendingPrompt?.ledgerId ? `[ledger=${pendingPrompt.ledgerId}] ` : '';
+              await submitAssistantReport(`[局末补充] ${ledgerTag}${content}`, {
+                tags: noteTags,
+                note: noteText,
+                ledgerId: pendingPrompt?.ledgerId ?? null,
+              });
+              ok = true;
+              diagLog('panel', '[局末补充] 已按独立条目上传（管理端 type=assistant_report）');
+            } catch (e) {
+              diagLog('panel', `[局末补充] 独立条目上传失败（${String(e)}）——文字丢弃留痕`);
+            }
+          }
+          void showBriefNote(
+            ok ? '反馈已补充，感谢！' : '补充反馈上传失败（可在主窗「反馈」页重新提交）',
+          ).catch(() => {});
+        } else {
+          void showBriefNote('已跳过补充描述').catch(() => {});
+        }
+        // 统一收场：结算时被延迟的 hide 在这里补上（对齐「结算·立即关门」语义）。
+        void hideBattleOverlay().catch(() => {});
       })();
       break;
     }
