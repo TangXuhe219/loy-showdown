@@ -60,9 +60,6 @@ impl LegalActionGenerator {
         if state.winner.is_some() {
             return vec![];
         }
-        if side.skip_to_end {
-            return vec![];
-        }
         if !side.is_alive() {
             return vec![];
         }
@@ -74,6 +71,11 @@ impl LegalActionGenerator {
         // 候选直接取引擎 `alive_indices`——它已排除阵亡 / 占位 / 当前出战，并含
         // 「狂欢开始随机精灵只能选持有者」过滤；禁止在此重算（会丢引擎语义，L1-016）。
         // `use_resonance` 恒 false：补位发生在回合外，不与共鸣魔法同回合配对。
+        //
+        // 2026-12-25（A1 整局 harness 实测）：补位暂停优先于 `skip_to_end` 门。
+        // 阵亡换入的新精灵会带 `skip_to_end=true`（faint_handler `skip_new_pet_to_end`）；
+        // 若同一回合内再次阵亡并进入补位暂停，旧顺序先判 skip_to_end 返回空集 ⇒
+        // 补位候选恒空、agent 无法选人。补位是回合外决策，不受剩余阶段跳过影响。
         if let Some(req) = state.pending_switch.as_ref() {
             if req.choice.is_none() && req.side_idx == side_idx {
                 return req
@@ -85,6 +87,9 @@ impl LegalActionGenerator {
                     })
                     .collect();
             }
+        }
+        if side.skip_to_end {
+            return vec![];
         }
         // 当前精灵已阵亡且**无待决策补位**（异常态：应由 faint_handler 先设
         // pending_switch）→ 无合法动作。
@@ -839,6 +844,16 @@ mod tests {
         // 已选定（choice=Some）⇒ 不再是待决策，回到「阵亡无动作」。
         state.pending_switch.as_mut().unwrap().choice = Some(1);
         assert!(LegalActionGenerator.generate_actions(&state, 0).is_empty());
+        // 2026-12-25：新精灵带 skip_to_end=true 时同回合再次进入补位暂停，仍须给出候选
+        //（否则整局 harness/交互在「阵亡换入→同回合再阵亡」时无合法动作）。
+        let mut skipped = state.clone();
+        skipped.pending_switch.as_mut().unwrap().choice = None;
+        skipped.sides[0].skip_to_end = true;
+        assert_eq!(
+            LegalActionGenerator.generate_actions(&skipped, 0).len(),
+            2,
+            "补位暂停不受 skip_to_end 门影响"
+        );
         // 他侧请求不影响本侧（side_idx 不匹配）：仍按阵亡态处理（不放行替代）。
         let mut other = state.clone();
         let req = other.pending_switch.as_mut().unwrap();
