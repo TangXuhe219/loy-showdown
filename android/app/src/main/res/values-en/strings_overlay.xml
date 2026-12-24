@@ -12,6 +12,22 @@
     <string name="overlay_form_desc">Switch panel layout (current %1$s)</string>
     <string name="overlay_feedback">Feedback</string>
     <string name="overlay_feedback_desc">Report diagnostics and copy to clipboard</string>
+    <!-- 2026-12-24 feedback guidance batch: first-run hint + post-battle supplement card -->
+    <string name="overlay_feedback_hint_text">Having trouble? Tap \"Feedback\" (top-right) to send us diagnostics</string>
+    <string name="overlay_feedback_hint_ok">Got it</string>
+    <string name="overlay_feedback_prompt_title">What went wrong this battle?</string>
+    <string name="overlay_feedback_prompt_desc">Your diagnostics were uploaded when you tapped Feedback. Add tags and a short note to help us pinpoint it faster (optional).</string>
+    <string name="overlay_feedback_custom_add">＋ Custom</string>
+    <string name="overlay_feedback_custom_chip">%1$s ✕</string>
+    <string name="overlay_feedback_custom_hint">Custom tag (≤12 chars)</string>
+    <string name="overlay_feedback_add">Add</string>
+    <string name="overlay_feedback_note_hint">e.g. Enemy skills shown differ from what was actually used… (optional)</string>
+    <string name="overlay_feedback_counter_idle">%1$d/%2$d · auto-skips after 90s idle</string>
+    <string name="overlay_feedback_skip">Skip</string>
+    <string name="overlay_feedback_submit">Submit</string>
+    <string name="overlay_feedback_note_sent">Feedback submitted. Thanks!</string>
+    <string name="overlay_feedback_note_fallback">Recorded via anonymous channel. Thanks!</string>
+    <string name="overlay_feedback_skipped">Supplement skipped</string>
     <string name="overlay_header_collapse">Hide</string>
     <string name="overlay_header_collapse_desc">Collapse panel (header and section bar only)</string>
 

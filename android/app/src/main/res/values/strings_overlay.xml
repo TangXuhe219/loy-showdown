@@ -21,6 +21,22 @@
     <string name="overlay_form_desc">面板形态切换（当前 %1$s）</string>
     <string name="overlay_feedback">反馈</string>
     <string name="overlay_feedback_desc">上报本局诊断并复制到剪贴板</string>
+    <!-- 2026-12-24 反馈引导批：首启引导条 + 局末「补充描述」卡片（禁 Dialog，全内联） -->
+    <string name="overlay_feedback_hint_text">遇到问题？点右上角「反馈」，会自动带上诊断数据</string>
+    <string name="overlay_feedback_hint_ok">知道了</string>
+    <string name="overlay_feedback_prompt_title">这局遇到了什么问题？</string>
+    <string name="overlay_feedback_prompt_desc">你刚点过「反馈」，诊断已上报。补充标签和描述，能帮我们更快定位（可跳过）</string>
+    <string name="overlay_feedback_custom_add">＋ 自定义</string>
+    <string name="overlay_feedback_custom_chip">%1$s ✕</string>
+    <string name="overlay_feedback_custom_hint">自定义标签（≤12 字）</string>
+    <string name="overlay_feedback_add">添加</string>
+    <string name="overlay_feedback_note_hint">例如：敌方技能显示和我实际放的不一样…（可留空）</string>
+    <string name="overlay_feedback_counter_idle">%1$d/%2$d · 90 秒无操作将自动跳过</string>
+    <string name="overlay_feedback_skip">跳过</string>
+    <string name="overlay_feedback_submit">提交</string>
+    <string name="overlay_feedback_note_sent">反馈已补充，感谢！</string>
+    <string name="overlay_feedback_note_fallback">已通过匿名通道记录，感谢反馈</string>
+    <string name="overlay_feedback_skipped">已跳过补充描述</string>
     <string name="overlay_header_collapse">收起</string>
     <string name="overlay_header_collapse_desc">折叠面板（只看标题条与区条）</string>
 

@@ -49,6 +49,11 @@ import {
 } from './assistantCapture';
 import { maybeAutoUploadLedger } from './assistantLedgerUpload';
 import { stopLatchShouldClear, type BattleEndReason } from './assistantStopLatch';
+import {
+  clearPendingFeedbackPrompt,
+  peekPendingFeedbackPrompt,
+  requestOverlayFeedbackPrompt,
+} from './overlayFeedbackPrompt';
 // ★ 2026-11-14 画面→面板视觉对拍（回合收束后触发；L1-020 视觉零权级只落诊断）。
 import { runVisionCrossCheck, resetVisionCrossCheckForNewGame } from './visionCrossCheck';
 // ADR-110：待选界面按钮态检测（右下角按钮亮态 = 换人/技能/共鸣魔法面板在场判据）。
@@ -1762,6 +1767,10 @@ export async function stopAssistantAutoLoop(reason: string = 'stop'): Promise<vo
     // **幂等**收尾——若本局已自动结算（settleBattle 把 running 置 false），用户再点球确认
     // 「结束对局」时旧实现整段跳过 ⇒ 浮窗若仍有任何残留面板无人清（实机 17:29 类路径）。
     // teardown 只发 hide 事件（清内容 + 无其他面板时真隐藏），重复调用无副作用。
+    // 2026-12-25：停止 = 边界——早退分支同样必须关决策点 + 停搜索宿主（幂等，无状态
+    // 时空操作）。实机结算后 running 已 false，但在途识别链可能重新播种出幻影决策点
+    // 拉起军师 Worker（1.75GB / sims 持续涨），用户点「结束对局」必须能停掉它。
+    resetBattleMirrorForNewGame();
     await teardownOverlayWindows();
     return;
   }
@@ -4452,7 +4461,19 @@ async function recognizeBattleFrame(
   // 批2 v2 收尾闸门：停止后（in-flight 识别链晚于 stop 完成）禁一切推送——
   // 实机「浮窗隐藏后又出现过一会儿又出现」即 in-flight 链在 stop 后 push
   // （Rust 侧推送是 emit+show 一体，推到即拉起浮窗）。
-  if (!running) return;
+  // 2026-12-25 实机定因（结算后主窗渲染进程 1.75GB+ / 单核 ~50% / 搜索 sims 持续涨）：
+  // 一条耗时 12.1s 的在途识别链在结算边界**之后**才完成——入口 `running` 守卫在
+  // 结算中段仍为 true，且跨过边界后无复查 ⇒ 在途链继续走 `ensureEngineSession`，
+  // 用结算保留的协议名单 + 自动代入队重新播种 turn=1 幻影会话 → `adopt` 开新决策点
+  // → 零预算军师 Worker 永不停机（此后无新协议帧来关闭决策点）。守卫 = 显示会话
+  // （结算/停止/新局边界立即 close 且纪元自增）+ running，每次长 await 后复查。
+  const boundarySnapshotAtEntry = getDisplaySessionSnapshot();
+  if (!running || !boundarySnapshotAtEntry.open) return;
+  const boundaryStillAlive = (): boolean => {
+    if (!running) return false;
+    const now = getDisplaySessionSnapshot();
+    return now.open && now.epoch === boundarySnapshotAtEntry.epoch;
+  };
   // V51（CORR-RECOG-011 阶段口径）：战斗卡可见性不依赖视觉识别成败——引擎镜像未流动时
   // 先推协议专用卡（名单/回合/动作真值；内部签名去重 + lastSnapshot 让位）。用户 7 症状
   // 之 3「半天不出战斗浮窗」：旧链视觉识别失败 ⇒ 本帧不推卡 ⇒ 卡整局缺席。
@@ -4495,6 +4516,12 @@ async function recognizeBattleFrame(
     // E-20：本局协议真值白名单（空 = 全量匹配；未接协议时恒为空 → 行为 = 现状）。
     whitelist: getRecognitionWhitelist(),
   });
+  // 长 await 后复查边界：识别期间若已结算/停止/新局，本帧是上一局残影 ⇒ 整帧丢弃
+  // （不得用结算保留名单重新播种，2026-12-25 幻影 Worker 定因链第一环）。
+  if (!boundaryStillAlive()) {
+    diagLog('auto', '战场识别跨过会话边界（结算/停止/新局）⇒ 丢弃本帧（防结算后幻影播种）');
+    return;
+  }
   if (outcome.kind !== 'success') {
     // 症状 C 埋点（2026-09-18 用户实跑「进入战斗后不弹战斗浮窗」）：旧实现此分支静默早退，
     // 无法区分「战场识别未成功」与「浮窗推送链断裂」。此后每帧未成功均留痕。
@@ -4531,6 +4558,11 @@ async function recognizeBattleFrame(
 
   // 引擎会话（一场对局一次播种；9A-4）。
   await ensureEngineSession(field);
+  // 播种本身可能跨过边界（wasm/图鉴异步）——之后的一切状态写入同属上一局残影，一律丢弃。
+  if (!boundaryStillAlive()) {
+    diagLog('auto', '引擎播种期间跨过会话边界（结算/停止/新局）⇒ 中止本帧后续同步');
+    return;
+  }
   // 带入纠错（每帧轻查：OCR 场上名 vs 引擎当前，不符即 G4 upsert 换真身）。
   await reconcileMySideWithVision(field);
   // 批2 v2 视觉技能回写：我方技能栏全程可见 ⇒ 引擎出战槽技能以识别为准（用户口径）。
@@ -6708,7 +6740,19 @@ async function settleBattle(
   // 被推上浮窗（0 回合 + 焦点落到替补槽 ⇒ 图鉴学习面）。显示/记账分离（ADR-127），
   // 提前关显示不影响结算快照/落库。
   closeDisplaySession('结算·立即关门（F-189）');
-  await hideBattleOverlay();
+  // 2026-12-24 反馈引导批：本局点过「🐞 报错」⇒ 结算后浮窗**暂不隐藏**，就地弹
+  // 「这局遇到了什么问题？」补充卡片；用户提交/跳过经 reportIssueNote 回传后走统一 hide。
+  // 仅协议结算触发（manual_stop 走 stopAssistant 收场漏斗会立即 teardown，弹了也被盖掉——
+  // 有意收窄）；new_game_boundary / silent_leave 机会作废（clearPending）。战斗卡不可见时
+  // 浮窗收到事件自行回传空应答（不复活窗口）。
+  const pendingFeedbackPrompt = peekPendingFeedbackPrompt();
+  if (pendingFeedbackPrompt !== null && endReason === 'protocol_settle') {
+    void requestOverlayFeedbackPrompt().catch(() => {});
+    diagLog('auto', '[反馈引导] 本局点过报错 → 延迟收场，浮窗弹「补充描述」卡片');
+  } else {
+    clearPendingFeedbackPrompt();
+    await hideBattleOverlay();
+  }
   // ADR-124 P1（2026-10-15）：**必须在本函数体内边界清空之前**抓双方阵容快照——
   // 下方 `applyGameBoundaryCommon()` 会重置协议真值/视觉名单/带入队（清后不可读）。
   // 失败返回空档（快照缺席 = 图鉴该局不出卡，不猜不阻断收尾）。
@@ -7262,6 +7306,11 @@ async function ensureEngineSession(field: StarterFieldEvidence): Promise<void> {
 }
 
 async function ensureEngineSessionInner(field: StarterFieldEvidence): Promise<void> {
+  // 2026-12-25：播种有多个异步 await（wasm 初始化/图鉴加载/敌方配置匹配），期间若跨过
+  // 显示会话边界（结算/停止/新局 ⇒ closeDisplaySession 纪元自增）⇒ 播种必须中止，
+  // 否则会用结算保留名单把上一局重新种成 turn=1 幻影会话并拉起军师 Worker。
+  // 判据取显示纪元（手动扫描页也可安全共用：无边界时纪元恒不变）。
+  const displayEpochAtSeedEntry = getDisplaySessionSnapshot().epoch;
   // 我方名册合成：视觉识别名 ∪ 协议白名单名（槽序对齐；识别优先，白名单补空）。
   // F-44③：合并顺序 = 协议真值（含用户首发修正，金标准）> 视觉 > 白名单——修正名
   //（如「妙脆角→迪莫」）必须压过未修正的视觉/白名单读数，全链才吃得到。
@@ -7793,6 +7842,12 @@ async function ensureEngineSessionInner(field: StarterFieldEvidence): Promise<vo
     // ADR-460 P2-2a：军师会话档位 Free → Standard。档位已不携带算力预算（搜索零预算化，
     // 推进由 inline 宿主泵决定），这里选的是**机体配置**——Standard 挂启发式 rollout
     // （ADR-298 D5），Free 的纯随机 rollout 已按零预算口径退役（wasm advisor_for 时间项恒 0）。
+    // 2026-12-25：真正写引擎/镜像前复查显示纪元——播种 await 期间发生边界则中止
+    //（不创建幻影会话，避免 adopt 打开新决策点拉起永不停机的军师 Worker）。
+    if (getDisplaySessionSnapshot().epoch !== displayEpochAtSeedEntry) {
+      diagLog('auto', '引擎播种中止：播种期间越过会话边界（结算/停止/新局）');
+      return;
+    }
     const snap = mirrorBattleStart(
       {
         my: { pets: myRotated },

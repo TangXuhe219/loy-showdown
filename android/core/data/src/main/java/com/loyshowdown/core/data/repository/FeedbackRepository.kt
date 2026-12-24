@@ -1,6 +1,7 @@
 package com.loyshowdown.core.data.repository
 
 import android.util.Log
+import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.loyshowdown.core.data.api.FeedbackApi
@@ -133,11 +134,25 @@ class FeedbackRepository @Inject constructor(
      *
      * 服务端可能按 D2 自动推进状态（closed→pending / pending_verification→in_progress），
      * 因此响应同时返回新消息与更新后的反馈条目。
+     *
+     * @param token 认证 token（保持第三位置参数——既有 FeedbackViewModel 位置调用不破坏）
+     * @param tags 问题标签（可选；悬浮助手局末补充反馈，服务端去重合并挂到父条目
+     *   feedback_tags join 表，管理端据此筛选——老服务端忽略未知字段，向后兼容）。
      */
-    suspend fun reply(id: Int, content: String, token: String): ReplyResult =
+    suspend fun reply(
+        id: Int,
+        content: String,
+        token: String,
+        tags: List<String> = emptyList(),
+    ): ReplyResult =
         withContext(Dispatchers.IO) {
-            Log.i("LoyShowdown", "[FeedbackRepository.reply] id=$id, len=${content.length}")
-            val body = JsonObject().apply { addProperty("content", content) }
+            Log.i("LoyShowdown", "[FeedbackRepository.reply] id=$id, len=${content.length}, tags=${tags.size}")
+            val body = JsonObject().apply {
+                addProperty("content", content)
+                if (tags.isNotEmpty()) {
+                    add("tags", JsonArray().apply { tags.forEach { add(it) } })
+                }
+            }
             val response = feedbackApi.reply(id, body, token)
             if (!response.isSuccessful) throw FeedbackException(parseErrorMessage(response))
             val json = response.body() ?: throw FeedbackException("空响应体")

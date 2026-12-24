@@ -96,6 +96,7 @@ import {
   EV_OVERLAY_BATTLE_STATE,
   EV_OVERLAY_BRIEF_NOTE,
   EV_OVERLAY_END_CONFIRM,
+  EV_OVERLAY_FEEDBACK_PROMPT,
   EV_OVERLAY_LINEUP_ANALYZE,
   EV_OVERLAY_LINEUP_CANCEL,
   EV_OVERLAY_LINEUP_HIDE,
@@ -116,6 +117,12 @@ import { EV_ASSISTANT_FOREGROUND, EV_OVERLAY_REOPEN } from '../lib/assistantOver
 // ADR-118 §2.1：敌方槽位视角（钉选名称归一 = 纯函数模块，带冒烟）
 import { normViewName } from '../lib/enemyViewSlot';
 import { ADVISOR_LLM_VISIBILITY_ACTION } from '../lib/advisorLlmPipeline';
+// 2026-12-24 反馈引导批：首启引导气泡 + 局末补充卡片（词表/规范化/正文拼装纯函数单源）
+import {
+  FEEDBACK_NOTE_MAX_CHARS,
+  FEEDBACK_PRESET_TAGS,
+  normalizeFeedbackTags,
+} from '../lib/overlayFeedbackNote';
 // 第 2 条（2026-10-13）：修正弹层候选池并入协议通用动作名（聚能等）——共享数据单源。
 import { PROTOCOL_BUILTIN_SKILL_NAMES } from '../data/protocolBuiltinSkills';
 // ADR-095 D3：startAssistantLineupFlow 已回主窗（assistantBackgroundBoot）——浮窗不再挂生产链。
@@ -1509,6 +1516,11 @@ export interface BattleStateView {  turn: number | null;
     rankSource: 'value_net' | 'unranked' | 'pending';
     note: string;
     candidates: Array<{ pet: string; petIndex: number; hpPct: number; speed: number; winRate: number | null }>;
+    /** 2026-12-24：faint=阵亡补位 / detach=技能脱离强制换人（风隐等）。 */
+    kind?: 'faint' | 'detach' | 'force';
+    reason?: string;
+    bothSides?: boolean;
+    enemyCandidates?: Array<{ pet: string; petIndex: number; hpPct: number; speed: number; winRate: number | null }>;
   } | null;
   /**
    * 2026-10-20（实机「结算后点球出现战斗面板」）：主窗会话相位是否处于真对局
@@ -2179,6 +2191,45 @@ function parseBattleState(json: string): BattleStateView {
     // RM-LINEUP-007 B：计划线视图（主窗 Rust 计算；缺省 = 无剧本/旧 DTO ⇒ 不渲染）
     if (obj.planLine && typeof obj.planLine === 'object') {
       view.planLine = obj.planLine as TeamPlanLineView;
+    }
+    // 2026-12-24（风隐实机）：强制换人窗口此前解析器**从未透传**（主窗已发 DTO 的
+    // `forcedSwitch`，OverlayRoot 解析时丢掉 ⇒ 阵亡/脱离补位面板永远不显示）。
+    // 逐字段白名单透传：阵亡补位 + 协议脱离（风隐等）+ 双方换人时的敌方候选。
+    {
+      const fsRaw = obj.forcedSwitch as Record<string, unknown> | undefined;
+      if (fsRaw && typeof fsRaw === 'object' && fsRaw.active === true) {
+        const parseCand = (c: unknown): { pet: string; petIndex: number; hpPct: number; speed: number; winRate: number | null } | null => {
+          if (!c || typeof c !== 'object') return null;
+          const r = c as Record<string, unknown>;
+          return {
+            pet: typeof r.pet === 'string' ? r.pet : '',
+            petIndex: typeof r.petIndex === 'number' ? r.petIndex : -1,
+            hpPct: typeof r.hpPct === 'number' ? r.hpPct : 0,
+            speed: typeof r.speed === 'number' ? r.speed : 0,
+            winRate: typeof r.winRate === 'number' ? r.winRate : null,
+          };
+        };
+        const mapCands = (v: unknown) =>
+          Array.isArray(v) ? v.map(parseCand).filter((x): x is NonNullable<typeof x> => x !== null) : [];
+        const kindRaw = fsRaw.kind;
+        view.forcedSwitch = {
+          active: true,
+          deadPet: typeof fsRaw.deadPet === 'string' ? fsRaw.deadPet : '',
+          source: fsRaw.source === 'both' ? 'both' : fsRaw.source === 'protocol' ? 'protocol' : 'engine',
+          rankSource:
+            fsRaw.rankSource === 'value_net' || fsRaw.rankSource === 'unranked'
+              ? fsRaw.rankSource
+              : 'pending',
+          note: typeof fsRaw.note === 'string' ? fsRaw.note : '',
+          candidates: mapCands(fsRaw.candidates),
+          kind: kindRaw === 'detach' ? 'detach' : kindRaw === 'force' ? 'force' : 'faint',
+          ...(typeof fsRaw.reason === 'string' && fsRaw.reason ? { reason: fsRaw.reason } : {}),
+          ...(fsRaw.bothSides === true ? { bothSides: true } : {}),
+          ...(Array.isArray(fsRaw.enemyCandidates)
+            ? { enemyCandidates: mapCands(fsRaw.enemyCandidates) }
+            : {}),
+        };
+      }
     }
     view.battleLive = obj.battleLive !== false;
     // ADR-223：合成态预览标记（**顶层**字段，仅 /hud-preview 置位；见渲染闸的 dev 旁路）
@@ -3041,6 +3092,18 @@ function OverlayMain() {
   const [ballReopen, setBallReopen] = useState(false);
   /** 「结束对局？」确认弹窗（运行中点球 → Rust 中转 → 本窗渲染，对齐 Android showEndBattleConfirm） */
   const [endConfirm, setEndConfirm] = useState(false);
+  // ── 2026-12-24 反馈引导批 ──
+  /** 首启引导气泡（战斗卡首次呈现且无一次性标记时展示；点钮/点🐞/10s 超时消失并写标记）。 */
+  const [reportHintVisible, setReportHintVisible] = useState(false);
+  /** 本次浮窗进程内已展示过引导（防止同进程内反复弹；跨进程靠 localStorage 标记）。 */
+  const reportHintShownRef = useRef(false);
+  /**
+   * 局末「补充描述」卡片（本局点过🐞 ⇒ 结算时主窗延迟 hide 并发
+   * EV_OVERLAY_FEEDBACK_PROMPT；本窗在战斗卡可见时弹卡，提交/跳过回传 reportIssueNote）。
+   */
+  const [feedbackPromptOpen, setFeedbackPromptOpen] = useState(false);
+  /** battleCardVisible 的事件时点镜像（prompt 到达时读最新值，免闭包旧值；见下方同步 effect）。 */
+  const battleCardVisibleRef = useRef(false);
 
   // ── 五窗本地 UI 态（纯展示：唯一交互是 tab 展开/收起，对齐 Android BattleOverlayPanel） ──
   /** 激活 tab：0=推断 1=速度线 2=AI军师；-1=全部收起（仅 tab 条）。 */
@@ -3754,6 +3817,8 @@ function OverlayMain() {
         }
         setBattleVisible(false);
         setBattleState(null);
+        // 2026-12-24 反馈引导批：任何 hide 路径都同步收掉局末补充卡片（防残留）。
+        setFeedbackPromptOpen(false);
         // F-55：结算隐藏 ⇒ 阶段回 idle（战斗视图使命结束）。
         setPhaseSync('idle');
         expandOnNextStateRef.current = true;
@@ -3807,6 +3872,9 @@ function OverlayMain() {
         setWhoFirstPayload(null);
         setEndConfirm(false);
         setBallReopen(false);
+        // 2026-12-24 反馈引导批：新局开局 ⇒ 局末补充卡片作废（上一局的机会已过期；
+        // 主窗侧 settleBattle new_game_boundary 分支同样 clearPending）。
+        setFeedbackPromptOpen(false);
         // ADR-118 D3：新对局 ⇒ 敌方视角重置为「跟随场上」（不跨局保留钉选）。
         setPinnedEnemySlot(null);
         setPhaseSync('starter');
@@ -3836,6 +3904,17 @@ function OverlayMain() {
       // 悬浮球单击（运行中）→ 结束对局确认弹窗（球窗经 Rust 中转，对齐 showEndBattleConfirm）
       const unEndConfirm = await listen(EV_OVERLAY_END_CONFIRM, () => {
         setEndConfirm(true);
+      });
+      // 2026-12-24 反馈引导批：局末「补充描述」卡片（主窗结算分支延迟 hide 后发来）。
+      // 战斗卡不可见（用户已手动收起）⇒ 不复活窗口：立即回传空应答（=跳过），主窗照常收场。
+      const unFeedbackPrompt = await listen(EV_OVERLAY_FEEDBACK_PROMPT, () => {
+        if (!battleCardVisibleRef.current) {
+          void emit(EV_OVERLAY_USER_ACTION, {
+            json: JSON.stringify({ action: 'reportIssueNote', tags: [], note: '' }),
+          }).catch(() => {});
+          return;
+        }
+        setFeedbackPromptOpen(true);
       });
       // 截图失败反馈（ADR-018）；成功反馈由识别链 loading 面板承担（6A-1 闭环后不再双报）
       const unCapErr = await listen<{ message?: string }>(EV_ASSISTANT_CAPTURE_ERROR, (event) => {
@@ -3882,6 +3961,7 @@ function OverlayMain() {
         unFg,
         unReopen,
         unEndConfirm,
+        unFeedbackPrompt,
         unCapErr,
         unTargetMissing,
         unSizeMode,
@@ -3933,6 +4013,46 @@ function OverlayMain() {
   // 引擎快照出现 `phase=battle 且 turn≥1` 本身就是「正在对局」的强证据 ⇒ 放行。
   (battleState.battleLive !== false ||
     (phase === 'battle' && (typeof battleState.turn === 'number' ? battleState.turn : 0) >= 1));
+
+  // 2026-12-24 反馈引导批：battleCardVisible 的事件时点镜像（prompt 到达时读最新值，免闭包旧值）。
+  useEffect(() => {
+    battleCardVisibleRef.current = battleCardVisible;
+  }, [battleCardVisible]);
+
+  // 首启引导气泡：战斗卡**首次呈现**且无一次性标记时展示；点「知道了」/点🐞/10s 超时
+  // 任一消失路径都写标记（消失时才写 = 没看到不算看过）。
+  const dismissReportHint = useCallback(() => {
+    setReportHintVisible(false);
+    try {
+      localStorage.setItem(REPORT_HINT_KEY, '1');
+    } catch {
+      /* 存储不可用：本进程内 reportHintShownRef 仍兜底 */
+    }
+  }, []);
+  useEffect(() => {
+    if (!battleCardVisible || reportHintShownRef.current) return;
+    let seen = false;
+    try {
+      seen = localStorage.getItem(REPORT_HINT_KEY) === '1';
+    } catch {
+      seen = false;
+    }
+    if (seen) return;
+    reportHintShownRef.current = true;
+    setReportHintVisible(true);
+    const timer = setTimeout(dismissReportHint, 10_000);
+    return () => clearTimeout(timer);
+  }, [battleCardVisible, dismissReportHint]);
+  // 用户直接点🐞 ⇒ 引导使命完成，气泡立即消失（捕获阶段监听，先于按钮自身 handler 也无妨）。
+  useEffect(() => {
+    if (!reportHintVisible) return;
+    const onCapClick = (e: MouseEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (el && el.closest('[data-testid="overlay_report_issue"]')) dismissReportHint();
+    };
+    window.addEventListener('click', onCapClick, true);
+    return () => window.removeEventListener('click', onCapClick, true);
+  }, [reportHintVisible, dismissReportHint]);
 
   /**
    * ADR-460 P3 / D5.3：主窗 LLM 管线只在**战斗卡可见**时发起云端调用（费用保护，
@@ -4510,8 +4630,296 @@ function OverlayMain() {
           </div>
         </div>
       </div>
+      )}
+    {/* 2026-12-24 反馈引导批 ①：战斗卡首启引导气泡——右上角指向 🐞 报错（一次性；
+        点「知道了」/点🐞/10s 超时消失并写 REPORT_HINT_KEY）。 */}
+    {reportHintVisible && battleCardVisible && !endConfirm && !feedbackPromptOpen && (
+      <div
+        data-testid="overlay_report_hint"
+        style={{
+          position: 'fixed',
+          top: 42,
+          right: 10,
+          width: 232,
+          background: C.card,
+          border: '1px solid rgba(79, 163, 247, 0.55)',
+          borderRadius: 10,
+          padding: '10px 12px',
+          zIndex: 30,
+          boxShadow: '0 4px 18px rgba(0,0,0,0.45)',
+        }}
+      >
+        <div style={{ color: C.text, fontSize: 12, lineHeight: 1.6 }}>
+          {t('win_overlay_report_hint_text')}
+        </div>
+        <button
+          data-testid="overlay_report_hint_ok"
+          onClick={dismissReportHint}
+          style={{
+            marginTop: 8,
+            border: 'none',
+            background: C.brand,
+            color: '#FFFFFF',
+            fontSize: 12,
+            borderRadius: 6,
+            padding: '4px 14px',
+            cursor: 'pointer',
+            float: 'right',
+          }}
+        >
+          {t('win_overlay_report_hint_ok')}
+        </button>
+      </div>
+    )}
+    {/* 2026-12-24 反馈引导批 ②：局末补充卡片——本局点过🐞的协议结算后，主窗延迟 hide
+        并发 EV_OVERLAY_FEEDBACK_PROMPT；此处居中模态（形态对齐 endConfirm），提交/跳过
+        经 reportIssueNote 回传主窗（主窗负责上传 + 统一 hide 收场）。 */}
+    {feedbackPromptOpen && (
+      <FeedbackPromptCard
+        onSubmit={(tags, note) => {
+          setFeedbackPromptOpen(false);
+          void emit(EV_OVERLAY_USER_ACTION, {
+            json: JSON.stringify({ action: 'reportIssueNote', tags, note }),
+          }).catch(() => {});
+        }}
+        onSkip={() => {
+          setFeedbackPromptOpen(false);
+          void emit(EV_OVERLAY_USER_ACTION, {
+            json: JSON.stringify({ action: 'reportIssueNote', tags: [], note: '' }),
+          }).catch(() => {});
+        }}
+      />
     )}
     </SizeModeContext.Provider>
+  );
+}
+
+// ── 2026-12-24 反馈引导批：局末「补充描述」卡片 ──
+//
+// 形态 = 居中模态（scrim + 卡片，对齐 endConfirm；点遮罩 = 跳过）。内容 = 预设标签 chips +
+// 自定义标签（≤12 字 × 最多 3 个，点已添加的自定义 chip = 删除）+ 描述 textarea（≤1000 字）
+// + 提交/跳过。提交需「至少 1 个标签或非空文字」；90s 无交互自动跳过（任何输入重置计时）——
+// 结算后浮窗保持是行为变更，不无限期占用桌面。词表/规范化单源 overlayFeedbackNote.ts
+// （服务端再做一次 normalize 兜底）。
+
+const FEEDBACK_CUSTOM_TAG_MAX_CHARS = 12;
+const FEEDBACK_CUSTOM_TAG_MAX_COUNT = 3;
+const FEEDBACK_PROMPT_IDLE_MS = 90_000;
+
+function FeedbackPromptCard(props: {
+  onSubmit: (tags: string[], note: string) => void;
+  onSkip: () => void;
+}) {
+  const { t } = useTranslation();
+  const [presetSelected, setPresetSelected] = useState<string[]>([]);
+  const [customTags, setCustomTags] = useState<string[]>([]);
+  const [customInput, setCustomInput] = useState('');
+  const [customInputOpen, setCustomInputOpen] = useState(false);
+  const [note, setNote] = useState('');
+
+  const tags = normalizeFeedbackTags([...presetSelected, ...customTags]);
+  const canSubmit = tags.length > 0 || note.trim().length > 0;
+
+  // 90s 无交互自动跳过：任何状态变化（含每次键入）都重置计时；onSkip 走 ref 取最新闭包。
+  const onSkipRef = useRef(props.onSkip);
+  onSkipRef.current = props.onSkip;
+  useEffect(() => {
+    const timer = setTimeout(() => onSkipRef.current(), FEEDBACK_PROMPT_IDLE_MS);
+    return () => clearTimeout(timer);
+  }, [presetSelected, customTags, note, customInput, customInputOpen]);
+
+  const togglePreset = (tag: string) => {
+    setPresetSelected((prev) =>
+      prev.includes(tag) ? prev.filter((x) => x !== tag) : [...prev, tag],
+    );
+  };
+  const addCustom = () => {
+    const tag = customInput.trim().slice(0, FEEDBACK_CUSTOM_TAG_MAX_CHARS);
+    if (!tag) return;
+    if (customTags.length >= FEEDBACK_CUSTOM_TAG_MAX_COUNT) return;
+    if (presetSelected.includes(tag) || customTags.includes(tag)) {
+      setCustomInput('');
+      return;
+    }
+    setCustomTags((prev) => [...prev, tag]);
+    setCustomInput('');
+    setCustomInputOpen(false);
+  };
+
+  const chipStyle = (on: boolean) => ({
+    border: `1px solid ${on ? C.brand : C.cardBorder}`,
+    background: on ? C.brand : C.rowBg,
+    color: on ? '#FFFFFF' : C.textBody,
+    fontSize: 12,
+    borderRadius: 999,
+    padding: '3px 10px',
+    cursor: 'pointer',
+    flexShrink: 0,
+  });
+  const miniBtnStyle = {
+    border: `1px solid ${C.cardBorder}`,
+    background: 'transparent',
+    color: C.textBody,
+    borderRadius: 6,
+    padding: '3px 10px',
+    fontSize: 12,
+    cursor: 'pointer',
+  } as const;
+
+  return (
+    <div
+      data-testid="overlay_feedback_prompt_scrim"
+      onClick={props.onSkip}
+      style={{
+        position: 'fixed',
+        inset: 0,
+        background: 'rgba(0, 0, 0, 0.45)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        zIndex: 50,
+      }}
+    >
+      <div
+        data-testid="overlay_feedback_prompt"
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          width: 300,
+          background: C.panel,
+          border: '1px solid rgba(74, 144, 217, 0.4)',
+          borderRadius: 16,
+          padding: '18px 16px 14px',
+          display: 'flex',
+          flexDirection: 'column',
+          boxSizing: 'border-box',
+        }}
+      >
+        <div style={{ color: C.text, fontSize: 15, fontWeight: 600, marginBottom: 6 }}>
+          {t('win_overlay_feedback_prompt_title')}
+        </div>
+        <div style={{ color: 'rgba(255,255,255,0.8)', fontSize: 12, lineHeight: 1.55, marginBottom: 12 }}>
+          {t('win_overlay_feedback_prompt_desc')}
+        </div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
+          {FEEDBACK_PRESET_TAGS.map((tag, i) => (
+            <button
+              key={tag}
+              data-testid={`overlay_feedback_tag_preset_${i}`}
+              onClick={() => togglePreset(tag)}
+              style={chipStyle(presetSelected.includes(tag))}
+            >
+              {tag}
+            </button>
+          ))}
+          <button
+            data-testid="overlay_feedback_tag_custom_add"
+            onClick={() => setCustomInputOpen((v) => !v)}
+            style={{ ...chipStyle(false), borderStyle: 'dashed', color: C.textDim }}
+          >
+            {t('win_overlay_feedback_custom_add')}
+          </button>
+          {customTags.map((tag, i) => (
+            <button
+              key={tag}
+              data-testid={`overlay_feedback_tag_custom_${i}`}
+              onClick={() => setCustomTags((prev) => prev.filter((x) => x !== tag))}
+              style={chipStyle(true)}
+              title={t('win_overlay_feedback_custom_remove_hint')}
+            >
+              {tag} ✕
+            </button>
+          ))}
+        </div>
+        {customInputOpen && (
+          <div style={{ display: 'flex', gap: 6, marginBottom: 10 }}>
+            <input
+              data-testid="overlay_feedback_custom_input"
+              value={customInput}
+              maxLength={FEEDBACK_CUSTOM_TAG_MAX_CHARS}
+              onChange={(e) => setCustomInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') addCustom();
+              }}
+              placeholder={t('win_overlay_feedback_custom_placeholder')}
+              style={{
+                flex: 1,
+                background: C.rowBg,
+                color: C.text,
+                border: `1px solid ${C.cardBorder}`,
+                borderRadius: 6,
+                padding: '4px 8px',
+                fontSize: 12,
+                outline: 'none',
+              }}
+            />
+            <button data-testid="overlay_feedback_custom_ok" onClick={addCustom} style={miniBtnStyle}>
+              {t('win_overlay_feedback_custom_ok')}
+            </button>
+          </div>
+        )}
+        <textarea
+          data-testid="overlay_feedback_note"
+          value={note}
+          maxLength={FEEDBACK_NOTE_MAX_CHARS}
+          onChange={(e) => setNote(e.target.value)}
+          placeholder={t('win_overlay_feedback_text_placeholder')}
+          style={{
+            width: '100%',
+            minHeight: 64,
+            boxSizing: 'border-box',
+            background: C.rowBg,
+            color: C.text,
+            border: `1px solid ${C.cardBorder}`,
+            borderRadius: 8,
+            padding: '7px 9px',
+            fontSize: 12,
+            lineHeight: 1.5,
+            resize: 'none',
+            outline: 'none',
+            fontFamily: 'inherit',
+          }}
+        />
+        <div style={{ textAlign: 'right', color: C.textDim, fontSize: 10, margin: '2px 0 8px' }}>
+          {note.length}/{FEEDBACK_NOTE_MAX_CHARS} · {t('win_overlay_feedback_idle_hint')}
+        </div>
+        <div style={{ display: 'flex', gap: 10 }}>
+          <button
+            data-testid="overlay_feedback_prompt_skip"
+            onClick={props.onSkip}
+            style={{
+              flex: 1,
+              border: 'none',
+              borderRadius: 8,
+              padding: '7px 0',
+              fontSize: 13,
+              cursor: 'pointer',
+              background: '#555555',
+              color: C.text,
+            }}
+          >
+            {t('win_overlay_feedback_skip')}
+          </button>
+          <button
+            data-testid="overlay_feedback_prompt_submit"
+            disabled={!canSubmit}
+            onClick={() => props.onSubmit(tags, note.trim())}
+            style={{
+              flex: 1,
+              border: 'none',
+              borderRadius: 8,
+              padding: '7px 0',
+              fontSize: 13,
+              cursor: canSubmit ? 'pointer' : 'not-allowed',
+              background: C.good,
+              color: '#FFFFFF',
+              opacity: canSubmit ? 1 : 0.45,
+            }}
+          >
+            {t('win_overlay_feedback_submit')}
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -4533,6 +4941,13 @@ type SectionId = 'field' | 'advice' | 'turnlog' | 'inference' | 'speed';
 const PAGES_3: SectionId[] = ['inference', 'speed', 'advice'];
 
 const SECTION_USAGE_KEY = 'loyshowdown_desktop_assistant.overlay.sectionUsage.v1';
+
+/**
+ * 2026-12-24 反馈引导批：战斗卡「🐞 报错」首启引导气泡的一次性标记（浮窗独立 profile 的
+ * localStorage，write-once）。**消失时才写**——没看到就不算看过（窗口提前被关则下次战斗卡
+ * 再现时会再提示一次）。清浮窗数据 = 重新引导一次（可接受）。
+ */
+const REPORT_HINT_KEY = 'loyshowdown_desktop_assistant.overlay.reportHint.v1';
 
 /**
  * 分区使用埋点（用户口径：后台看哪些区域被展示最多，据此调整内容）。
@@ -6628,6 +7043,8 @@ function ForcedSwitchPanel({ data }: { data?: BattleStateView['forcedSwitch'] | 
   if (!data?.active) return null;
   const ranked = data.rankSource === 'value_net';
   const best = ranked ? data.candidates[0] : null;
+  const detach = data.kind === 'detach';
+  const enemyCands = data.enemyCandidates ?? [];
   return (
     <div
       data-testid="overlay_forced_switch"
@@ -6640,9 +7057,11 @@ function ForcedSwitchPanel({ data }: { data?: BattleStateView['forcedSwitch'] | 
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 700, color: C.text }}>
-        <span>{t('overlay_forced_switch_title')}</span>
+        <span>{detach ? t('overlay_forced_switch_title_detach') : t('overlay_forced_switch_title')}</span>
         <span style={{ color: C.textDim, fontWeight: 400 }}>
-          {t('overlay_forced_switch_dead', { name: data.deadPet })}
+          {detach
+            ? t('overlay_forced_switch_detach', { name: data.deadPet, skill: data.reason ?? '' })
+            : t('overlay_forced_switch_dead', { name: data.deadPet })}
         </span>
       </div>
       {data.candidates.length === 0 ? (
@@ -6666,6 +7085,30 @@ function ForcedSwitchPanel({ data }: { data?: BattleStateView['forcedSwitch'] | 
           ))}
         </div>
       )}
+      {data.bothSides && enemyCands.length > 0 ? (
+        <div data-testid="overlay_forced_switch_enemy" style={{ marginTop: 6 }}>
+          <div style={{ fontSize: 11, fontWeight: 700, color: C.text }}>
+            {t('overlay_forced_switch_enemy_title')}
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 2, marginTop: 2 }}>
+            {enemyCands.map((c, i) => (
+              <div key={`enemy-${c.pet}-${c.petIndex}-${i}`} style={{ display: 'flex', alignItems: 'baseline', gap: 6, fontSize: 12 }}>
+                <span style={{ width: 14, color: C.textDim }}>{i + 1}</span>
+                <span style={{ color: C.text }}>{c.pet}</span>
+                <span style={{ color: C.textDim }}>
+                  HP {Math.round(c.hpPct * 100)}% · {t('overlay_forced_switch_speed')} {c.speed}
+                </span>
+                <span style={{ marginLeft: 'auto', color: C.textDim }}>
+                  {c.winRate == null ? '—' : `${Math.round(c.winRate * 100)}%`}
+                </span>
+              </div>
+            ))}
+          </div>
+          <div style={{ fontSize: 11, color: C.textDim, marginTop: 2 }}>
+            {t('overlay_forced_switch_enemy_note')}
+          </div>
+        </div>
+      ) : null}
       <div style={{ fontSize: 11, color: C.textDim, marginTop: 4 }}>
         {ranked
           ? t('overlay_forced_switch_note')

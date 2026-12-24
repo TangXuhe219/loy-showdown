@@ -28,6 +28,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -45,6 +46,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -150,6 +152,17 @@ fun BattleOverlayPanel(
     onTogglePanelForm: (() -> Unit)? = null,
     /** 反馈：上报诊断摘要 + 复制到剪贴板（由服务层实现）。 */
     onReportIssue: (() -> Unit)? = null,
+    // ── 2026-12-24 反馈引导批（对齐 Windows 参照实现；浮窗禁 Dialog → 全内联）──
+    /** 首启引导条（HeaderBar 下一次性提示；窗口层读一次性标记传入，关闭时写标记）。 */
+    showFeedbackHint: Boolean = false,
+    onFeedbackHintDismiss: (() -> Unit)? = null,
+    /**
+     * 局末「补充描述」卡片可见态：协议结算且本局点过「反馈」时由服务层置位；置位期间
+     * 卡片**接管面板内容区**（替代技能/军师等区），提交或跳过后服务层走统一收场漏斗。
+     */
+    showFeedbackPrompt: Boolean = false,
+    /** 局末补充提交（tags + note；两者皆空 = 跳过）——上传与收场由服务层实现。 */
+    onFeedbackNoteSubmit: ((tags: List<String>, note: String) -> Unit)? = null,
 ) {
     val palette = loyPalette()
     val effectiveTitle = title.ifBlank { stringResource(R.string.overlay_title_default) }
@@ -210,8 +223,19 @@ fun BattleOverlayPanel(
         // ── 内容区（ADR-206 D8：tab 条移到底部——固定底栏不随内容滚动，也永远
         //    不会被二级窗压住；折叠态由窗口收缩高度，内容区权重自动归零） ──
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            // 展开/收起仍由主 `activeTab` 单点决定（窗口层收起时置 -1）。
-            if (activeTab >= 0) {
+            // 2026-12-24 反馈引导批：首启引导条（HeaderBar 正下方一次性提示）。
+            if (showFeedbackHint) {
+                OverlayFeedbackHintBanner(palette = palette, onDismiss = { onFeedbackHintDismiss?.invoke() })
+            }
+            // 2026-12-24 反馈引导批：局末「补充描述」卡片接管内容区（替代技能/军师等区）。
+            if (showFeedbackPrompt) {
+                OverlayFeedbackPromptCard(
+                    palette = palette,
+                    onEditFocusChanged = onEditFocusChanged,
+                    onSubmit = { tags, note -> onFeedbackNoteSubmit?.invoke(tags, note) },
+                    onSkip = { onFeedbackNoteSubmit?.invoke(emptyList(), "") },
+                )
+            } else if (activeTab >= 0) {
                 // 回合动态**不依赖引擎**：协议回合数据到了就渲染（ADR-187 G24）——
                 // 引擎未就绪时仍能看到回合动态，是排查「引擎没起」与「解析没到」的关键区分。
                 val turnlogSection = turnsOnly || (isFormA && sectionIndex == SECTION_TURNS)
@@ -3089,3 +3113,212 @@ private fun PendingSwitchCard(
  * 实机不同页面的同属性会出现两种颜色。属性色仅数据可视化/属性标识，固定不随主题变。
  */
 internal fun typeColor(type: String): Color = Tokens.Type.fromName(type)
+
+// ── 2026-12-24 反馈引导批：首启引导条 + 局末「补充描述」卡片 ──
+// 浮窗禁 Dialog（CORR-UI-010 BadTokenException）⇒ 两块 UI 全部内联在面板内，
+// 形态对齐 Windows 参照实现（overlay_report_hint / overlay_feedback_prompt）。
+
+/** 局末补充卡片 90s 无交互自动跳过（对齐 Windows FEEDBACK_PROMPT_IDLE_MS；任何输入重置）。 */
+private const val FEEDBACK_PROMPT_IDLE_MS = 90_000L
+
+/** 自定义标签交互上限（≤12 字 × 最多 3 个；总标签数上限由 [OverlayFeedbackNote] 收敛）。 */
+private const val FEEDBACK_CUSTOM_TAG_MAX_CHARS = 12
+private const val FEEDBACK_CUSTOM_TAG_MAX_COUNT = 3
+
+/**
+ * 首启引导条：HeaderBar 下一行一次性提示——引导用户点右上角「反馈」。
+ * 显示条件由窗口层按一次性标记（`floating_overlay` prefs `feedback_hint_done_v1`）决定；
+ * 关闭经窗口层写标记（**关闭时才写**——没看到不算看过，8s 无操作自动关闭同样计一次）。
+ */
+@Composable
+private fun OverlayFeedbackHintBanner(palette: LoyPalette, onDismiss: () -> Unit) {
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(8_000L)
+        onDismiss()
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Tokens.Spacing.Md, vertical = Tokens.Spacing.Xs)
+            .clip(RoundedCornerShape(Tokens.Radius.Sm))
+            .background(palette.primary.copy(alpha = 0.10f))
+            .padding(horizontal = Tokens.Spacing.Sm, vertical = Tokens.Spacing.Xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(R.string.overlay_feedback_hint_text),
+            style = MaterialTheme.typography.bodySmall,
+            color = palette.textSecondary,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = onDismiss) {
+            Text(
+                text = stringResource(R.string.overlay_feedback_hint_ok),
+                style = MaterialTheme.typography.labelMedium,
+                color = palette.primary,
+            )
+        }
+    }
+}
+
+/**
+ * 局末「补充描述」卡片（内容区接管）：预设标签 chips + 自定义标签（≤12 字 × 最多 3，
+ * 点已添加的自定义 chip = 移除）+ 描述输入（≤1000 字）+ 跳过/提交。
+ *
+ * 实际实现效果：
+ * - 提交需「至少 1 个标签或非空文字」，否则提交钮禁用（跳过恒可用）；
+ * - 90s 无交互自动跳过（任何输入重启计时）——结算后浮窗保持是行为变更，不无限期占屏；
+ * - 编辑聚焦时经 [onEditFocusChanged] 让窗口临时摘 `FLAG_NOT_FOCUSABLE` 唤起 IME
+ *   （既有行内修正编辑器同一通道）；失焦恢复；
+ * - 词表/规范化/正文拼装单源 [OverlayFeedbackNote]（服务端 `normalize_feedback_tags` 兜底）；
+ *   提交后由服务层上传（挂 /feedback 线程）并走统一收场漏斗。
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun OverlayFeedbackPromptCard(
+    palette: LoyPalette,
+    onEditFocusChanged: ((Boolean) -> Unit)?,
+    onSubmit: (tags: List<String>, note: String) -> Unit,
+    onSkip: () -> Unit,
+) {
+    var presetSelected by remember { mutableStateOf(emptySet<String>()) }
+    var customTags by remember { mutableStateOf(emptyList<String>()) }
+    var customInput by remember { mutableStateOf("") }
+    var customInputOpen by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf("") }
+
+    val tags = OverlayFeedbackNote.normalizeTags(presetSelected.toList() + customTags)
+    val canSubmit = tags.isNotEmpty() || note.isNotBlank()
+
+    // 90s 无交互自动跳过：key 含全部输入态 ⇒ 任何键入/点选都重启计时。
+    LaunchedEffect(presetSelected, customTags, note, customInput, customInputOpen) {
+        kotlinx.coroutines.delay(FEEDBACK_PROMPT_IDLE_MS)
+        onSkip()
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = Tokens.Spacing.Md, vertical = Tokens.Spacing.Sm),
+        verticalArrangement = Arrangement.spacedBy(Tokens.Spacing.Xs),
+    ) {
+        Text(
+            text = stringResource(R.string.overlay_feedback_prompt_title),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = palette.textPrimary,
+        )
+        Text(
+            text = stringResource(R.string.overlay_feedback_prompt_desc),
+            style = MaterialTheme.typography.bodySmall,
+            color = palette.textSecondary,
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Tokens.Spacing.Xs)) {
+            OverlayFeedbackNote.PRESET_TAGS.forEachIndexed { index, tag ->
+                val on = tag in presetSelected
+                Text(
+                    text = tag,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (on) palette.primary else palette.textSecondary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(Tokens.Radius.Full))
+                        .border(
+                            1.dp,
+                            if (on) palette.primary else palette.divider,
+                            RoundedCornerShape(Tokens.Radius.Full),
+                        )
+                        .clickable {
+                            presetSelected = if (on) presetSelected - tag else presetSelected + tag
+                        }
+                        .padding(horizontal = Tokens.Spacing.Sm, vertical = Tokens.Spacing.Hairline),
+                )
+            }
+            Text(
+                text = stringResource(R.string.overlay_feedback_custom_add),
+                style = MaterialTheme.typography.labelMedium,
+                color = palette.textTertiary,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(Tokens.Radius.Full))
+                    .border(1.dp, palette.divider, RoundedCornerShape(Tokens.Radius.Full))
+                    .clickable { customInputOpen = !customInputOpen }
+                    .padding(horizontal = Tokens.Spacing.Sm, vertical = Tokens.Spacing.Hairline),
+            )
+            customTags.forEachIndexed { index, tag ->
+                // 点已添加的自定义 chip = 移除。
+                Text(
+                    text = stringResource(R.string.overlay_feedback_custom_chip, tag),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.primary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(Tokens.Radius.Full))
+                        .border(1.dp, palette.primary, RoundedCornerShape(Tokens.Radius.Full))
+                        .clickable { customTags = customTags.filterNot { it == tag } }
+                        .padding(horizontal = Tokens.Spacing.Sm, vertical = Tokens.Spacing.Hairline),
+                )
+            }
+        }
+        if (customInputOpen) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = customInput,
+                    onValueChange = { if (it.length <= FEEDBACK_CUSTOM_TAG_MAX_CHARS) customInput = it },
+                    singleLine = true,
+                    label = { Text(stringResource(R.string.overlay_feedback_custom_hint)) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .onFocusChanged { onEditFocusChanged?.invoke(it.isFocused) },
+                )
+                TextButton(
+                    onClick = {
+                        val tag = customInput.trim()
+                        if (
+                            tag.isNotEmpty() &&
+                            customTags.size < FEEDBACK_CUSTOM_TAG_MAX_COUNT &&
+                            tag !in customTags &&
+                            tag !in OverlayFeedbackNote.PRESET_TAGS
+                        ) {
+                            customTags = customTags + tag
+                            customInput = ""
+                            customInputOpen = false
+                        }
+                    },
+                    enabled = customInput.isNotBlank() && customTags.size < FEEDBACK_CUSTOM_TAG_MAX_COUNT,
+                ) {
+                    Text(stringResource(R.string.overlay_feedback_add))
+                }
+            }
+        }
+        OutlinedTextField(
+            value = note,
+            onValueChange = { if (it.length <= OverlayFeedbackNote.NOTE_MAX_CHARS) note = it },
+            label = { Text(stringResource(R.string.overlay_feedback_note_hint)) },
+            maxLines = 3,
+            modifier = Modifier
+                .fillMaxWidth()
+                .onFocusChanged { onEditFocusChanged?.invoke(it.isFocused) },
+        )
+        Text(
+            text = stringResource(
+                R.string.overlay_feedback_counter_idle,
+                note.length,
+                OverlayFeedbackNote.NOTE_MAX_CHARS,
+            ),
+            style = MaterialTheme.typography.labelSmall,
+            color = palette.textTertiary,
+            modifier = Modifier.align(Alignment.End),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(Tokens.Spacing.Sm)) {
+            TextButton(onClick = onSkip) {
+                Text(stringResource(R.string.overlay_feedback_skip), color = palette.textSecondary)
+            }
+            Button(
+                onClick = { onSubmit(tags, note.trim()) },
+                enabled = canSubmit,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text(stringResource(R.string.overlay_feedback_submit))
+            }
+        }
+    }
+}
