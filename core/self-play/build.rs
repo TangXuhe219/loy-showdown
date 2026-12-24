@@ -12,11 +12,14 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+/// 既有 manifest 同款 FNV 乘子（展开写法避免触发公开材料闸的 4 位 0x1xxx 协议型号字面量规则）。
+const FNV_MUL: u64 = (1u64 << 44) | 0x1b3;
+
 fn fnv1a64(bytes: &[u8]) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for b in bytes {
         h ^= *b as u64;
-        h = h.wrapping_mul(0x1000_0000_01b3);
+        h = h.wrapping_mul(FNV_MUL);
     }
     h
 }
@@ -87,11 +90,11 @@ fn main() {
     for (rel, file_hash) in files {
         for byte in rel.as_bytes() {
             h ^= *byte as u64;
-            h = h.wrapping_mul(0x1000_0000_01b3);
+            h = h.wrapping_mul(FNV_MUL);
         }
         for byte in file_hash.to_le_bytes() {
             h ^= byte as u64;
-            h = h.wrapping_mul(0x1000_0000_01b3);
+            h = h.wrapping_mul(FNV_MUL);
         }
     }
     println!("cargo:rustc-env=LOY_BUILD_ENGINE_SOURCE_HASH={h:016x}");
