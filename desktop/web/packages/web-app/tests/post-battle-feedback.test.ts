@@ -33,6 +33,8 @@ const {
   noteFeedbackSubmitted,
   resetPostBattleFeedbackState,
   loadPostBattleFeedbackState: loadState,
+  setPostBattleDivergenceProvider,
+  readPostBattleDivergenceTurns,
 } = await import('../src/service/postBattleFeedback.ts');
 
 function makeBattle(turns: Array<{ turn: number; actions: Array<{ side: 'my' | 'enemy'; kind: string; text: string }> }>) {
@@ -140,4 +142,15 @@ test('提交文本包含来源/回合/问题/回答', () => {
   assert.match(text, /问题：当时怎么想的？/);
   assert.match(text, /回答：想先骗技能/);
   assert.equal(loadPostBattleFeedbackState('missing').acceptCount, 0);
+});
+
+test('实时分歧回合提供者：读取过滤 + 复位/异常回退空', () => {
+  setPostBattleDivergenceProvider(() => [5, 3, 0, -1, 3.5, 8]);
+  assert.deepEqual(readPostBattleDivergenceTurns(), [5, 3, 8]);
+  setPostBattleDivergenceProvider(() => {
+    throw new Error('boom');
+  });
+  assert.deepEqual(readPostBattleDivergenceTurns(), []);
+  setPostBattleDivergenceProvider(null);
+  assert.deepEqual(readPostBattleDivergenceTurns(), []);
 });

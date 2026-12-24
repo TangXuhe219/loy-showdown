@@ -28,6 +28,7 @@ import {
   buildFeedbackSubmissionText,
   buildPostBattleFeedbackQuestion,
   buildRecordFeedbackQuestion,
+  readPostBattleDivergenceTurns,
   isFeedbackPromptEligible,
   loadPostBattleFeedbackState,
   noteFeedbackDeclined,
@@ -105,7 +106,7 @@ export default function PostBattleFeedbackHost() {
     try {
       const rec = await loadBattleSummary(battleId);
       if (!rec?.review) return;
-      const q = buildPostBattleFeedbackQuestion(battle, rec.review);
+      const q = buildPostBattleFeedbackQuestion(battle, rec.review, readPostBattleDivergenceTurns());
       if (!q) return;
       if (currentBattleRef.current !== battleId || accountIdRef.current !== accountId) return;
       preparedRef.current = q;

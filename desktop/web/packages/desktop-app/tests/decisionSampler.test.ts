@@ -28,6 +28,8 @@ import {
   onSettle,
   resetDecisionSamplerForTest,
   decisionSamplerSessionIdForTest,
+  noteDecisionDivergence,
+  recentDecisionDivergenceTurns,
   DECISION_SAMPLE_SCHEMA,
 } from '../src/lib/decisionSampler.ts';
 
@@ -310,4 +312,45 @@ test('Tauri 事件包装：starter_lineup 开启新会话（实机回归）', as
   const sid2 = decisionSamplerSessionIdForTest();
   assert.ok(sid2);
   assert.notEqual(sid2, before, 'starter_lineup 应为新局开启新会话');
+});
+
+test('反馈分歧回合：不一致记录 turn（同回合去重/一致忽略）；新会话清空', () => {
+  resetDecisionSamplerForTest();
+  noteDecisionDivergence({
+    turn: 3,
+    stateFingerprint: 'fp-abc',
+    chosenActionId: 'use_skill:0',
+    chosenLabel: '相位移动',
+    modelSource: 'llm',
+    modelBestActionId: 'use_skill:2:light',
+    modelBestAction: '齿轮切开（明）',
+  });
+  noteDecisionDivergence({
+    turn: 3,
+    stateFingerprint: 'fp-abc',
+    chosenActionId: 'use_skill:0',
+    chosenLabel: '相位移动',
+    modelSource: 'llm',
+    modelBestActionId: 'window_opens', // 同回合第二条不覆盖首条
+    modelBestAction: 'other',
+  });
+  noteDecisionDivergence({
+    turn: 5,
+    stateFingerprint: 'fp-abc',
+    chosenActionId: 'use_skill:0',
+    chosenLabel: '相位移动',
+    modelSource: 'engine',
+    modelBestActionId: 'use_skill:0', // 一致 → 不记录
+    modelBestAction: '相位移动',
+  });
+  noteDecisionDivergence({
+    turn: 0,
+    stateFingerprint: 'fp-abc',
+    chosenActionId: 'x',
+    chosenLabel: null,
+    modelSource: 'engine',
+    modelBestActionId: 'y',
+    modelBestAction: 'y',
+  });
+  assert.deepEqual(recentDecisionDivergenceTurns(), [3]);
 });

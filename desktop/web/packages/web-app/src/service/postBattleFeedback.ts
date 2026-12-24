@@ -41,6 +41,29 @@ export interface PostBattleFeedbackQuestion {
 const STORAGE_PREFIX = 'loy.post_battle_feedback.v1:';
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * 实时分歧回合提供者（2026-12-25）：由宿主（如 desktop-app）在启动时注入，
+ * 读取本局 `decisionSampler` 记录的人选 vs 模型建议分歧回合；Web 端未注入 → 返回 []。
+ */
+export type PostBattleDivergenceProvider = () => number[];
+let divergenceProvider: PostBattleDivergenceProvider | null = null;
+
+/** 宿主注册分歧回合读取器（传 null 复位；测试/诊断用）。 */
+export function setPostBattleDivergenceProvider(provider: PostBattleDivergenceProvider | null): void {
+  divergenceProvider = provider;
+}
+
+/** 读取可用分歧回合（非法值过滤；提供者异常静默返回 []，不阻断反馈）。 */
+export function readPostBattleDivergenceTurns(): number[] {
+  try {
+    const turns = divergenceProvider?.() ?? [];
+    if (!Array.isArray(turns)) return [];
+    return turns.filter((t): t is number => typeof t === 'number' && Number.isInteger(t) && t > 0);
+  } catch {
+    return [];
+  }
+}
+
 export const DEFAULT_FEEDBACK_STATE: PostBattleFeedbackState = {
   lastPromptDay: null,
   lastPromptAt: null,

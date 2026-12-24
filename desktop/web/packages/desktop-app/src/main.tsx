@@ -43,6 +43,9 @@ import { initTeamPersistence } from './lib/tauriTeamPersistence';
 import { startAssistantBackgroundServices } from './lib/assistantBackgroundBoot';
 // 2026-12-25 B 轨数据回流：对局决策数据自动后台上传（登录+政策同意+上传总开关时消费本地游标）
 import { startDecisionTraceUploader } from './lib/decisionTraceUploader';
+// 2026-12-25：对局结束反馈抽样可读取本局 human vs 模型分歧回合（主窗内存 -> 共享反馈问题挑选）
+import { recentDecisionDivergenceTurns } from './lib/decisionSampler';
+import { setPostBattleDivergenceProvider } from '@web/service/postBattleFeedback';
 // #75：AI 军师档位跨窗同步（主窗侧）——真相在 Rust，主窗 / 浮窗不共享 localStorage。
 import { installAdvisorModeBridge } from './lib/advisorModeHost';
 // ADR-460 P3：军师 LLM 管线归主窗（决策点驱动 / 档案预载 / 每点至多一次请求 / 审计主窗化）。
@@ -93,6 +96,8 @@ void Promise.all([initTeamPersistence(), initAssistantPersistence()]).finally(()
   startAssistantBackgroundServices();
   // 2026-12-25：决策数据自动上传轮询（每 30s + online；无登录/未同意/开关关时静默跳过）
   startDecisionTraceUploader();
+  // 2026-12-25：注册实时分歧回合读取器（本局采样器内存；Web 未注册时反馈问题回退总结/记录锚点）
+  setPostBattleDivergenceProvider(() => recentDecisionDivergenceTurns());
   startDevGate();
   createRoot(root).render(
     // W19/Q2（2026-09-09）：恢复 StrictMode（双开回归通过，带两条前置）。
