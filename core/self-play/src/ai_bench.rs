@@ -40,7 +40,11 @@ use battle_ai::rollout_policy::{HeuristicRolloutPolicy, RandomRolloutPolicy, Rol
 use battle_ai::rng::SimpleRng;
 use battle_ai::value_network::TractPolicyNetClient;
 use battle_core::models::battle_skill_spec::BattleSkillSpec;
-use boundary_common::snapshot::{SnapPet, SnapSkill};
+use boundary_common::snapshot::{SnapBaseStats, SnapPet, SnapSkill};
+use damage_core::cultivation::{effective_ivs, Cultivation, PVP_STANDARD_STAGE, RAW_IV_VALUES};
+use damage_core::{
+    calculate_pet_stats_at, IndividualValues, NatureModifier, PetBaseStats, RoundingMode,
+};
 
 use crate::calib_agent::CalibMctsAgent;
 use crate::convert;
@@ -180,6 +184,16 @@ pub struct PetDef {
     /// 首领化后的特性名（`transform_to_leader` 的切换目标）。
     #[serde(default)]
     pub leader_trait_name: Option<String>,
+    /// 真实配置（ADR-531 A2）：性格三段式 `"中文名 属性+ 属性-"`（如 `"胆小 速度+ 物攻-"`）
+    /// 或 `"无修正"`；缺省 = 中性旧行为。与 `ivs` 任一提供时按引擎 PVP 标准培养公式
+    /// 重算六维面板（`calculate_pet_stats_at`，5★ / 60 级 / 成长 50），写入快照真值。
+    #[serde(default)]
+    pub nature_name: Option<String>,
+    /// 真实配置（ADR-531 A2）：原始个体六维，顺序
+    /// `[hp, attack, magic_attack, defense, magic_defense, speed]`，合法值 `{0,7,8,9,10}`、
+    /// 最多 3 维非零；缺省 = 不建模个体旧行为。与 `nature_name` 任一提供时触发面板重算。
+    #[serde(default)]
+    pub ivs: Option<Vec<i32>>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -587,6 +601,126 @@ fn resolve_form(base: &FormRow, family: &[FormRow], def: &PetDef) -> Result<Form
 }
 
 /// 构建固定队伍（RM 线 1a：逐帧回放闸也走同一构建路径，禁止另造队伍口径）。
+/// 把 `PetDef.nature_name` / `PetDef.ivs`（真实配置）物化为引擎口径面板真值（ADR-531 A2）。
+///
+/// 仅 `nature_name` / `ivs` 至少一项提供时调用；无字段的旧池不受影响（旧行为逐值不变）。
+/// 六维按引擎单点公式 `calculate_pet_stats_at` 计算（5★ / 60 级 / 成长 50）；写入
+/// `SnapPet.hp..speed`（实际面板）、`SnapPet.ivs`（公式个体）与 `SnapPet.nature_name`，
+/// 种族值继续保留在 `SnapPet.base_stats`。
+fn apply_real_config(snap: &mut SnapPet, form: &FormRow, pet_def: &PetDef) -> Result<()> {
+    let nature = match pet_def.nature_name.as_deref() {
+        None => NatureModifier::neutral(),
+        Some(name) => {
+            let trimmed = name.trim();
+            if trimmed.is_empty() || trimmed == "无修正" {
+                NatureModifier::neutral()
+            } else {
+                // 兼容裸名（新引擎）与三段式（旧快照/评估 worktree）；解析失败不静默当中性。
+                let modifier = damage_core::parse_nature_modifier(Some(trimmed));
+                if modifier.increased_stat.is_none() && modifier.decreased_stat.is_none() {
+                    bail!(
+                        "{}: 性格 `{}` 无法解析（需 `中文名 属性+ 属性-` 或 `无修正`）",
+                        pet_def.name,
+                        name
+                    );
+                }
+                modifier
+            }
+        }
+    };
+    let raw_ivs = match pet_def.ivs.as_deref() {
+        None => [0i32; 6],
+        Some(raw) => {
+            if raw.len() != 6 {
+                bail!(
+                    "{}: ivs 必须 6 维（顺序 hp/attack/magic_attack/defense/magic_defense/speed），实际 {}",
+                    pet_def.name,
+                    raw.len()
+                );
+            }
+            let mut arr = [0i32; 6];
+            for (i, v) in raw.iter().enumerate() {
+                if !RAW_IV_VALUES.contains(v) {
+                    bail!(
+                        "{}: ivs[{i}] = {v} 非法（合法原始档 {RAW_IV_VALUES:?}）",
+                        pet_def.name
+                    );
+                }
+                arr[i] = *v;
+            }
+            if arr.iter().filter(|v| **v != 0).count() > 3 {
+                bail!(
+                    "{}: ivs 非零维数 {} > 3（最多 3 项加满）",
+                    pet_def.name,
+                    arr.iter().filter(|v| **v != 0).count()
+                );
+            }
+            arr
+        }
+    };
+    let base = PetBaseStats::new(
+        form.hp as i32,
+        form.attack as i32,
+        form.magic_attack as i32,
+        form.defense as i32,
+        form.magic_defense as i32,
+        form.speed as i32,
+    );
+    if [
+        base.hp,
+        base.attack,
+        base.magic_attack,
+        base.defense,
+        base.magic_defense,
+        base.speed,
+    ]
+    .iter()
+    .any(|v| *v <= 0)
+    {
+        bail!("{}: 种子库形态种族值缺失/非法，无法按真实配置计算面板", pet_def.name);
+    }
+    let raw = IndividualValues::new(
+        raw_ivs[0],
+        raw_ivs[1],
+        raw_ivs[2],
+        raw_ivs[3],
+        raw_ivs[4],
+        raw_ivs[5],
+    );
+    let effective = effective_ivs(&raw, PVP_STANDARD_STAGE);
+    let stats = calculate_pet_stats_at(
+        &base,
+        &effective,
+        &nature,
+        Cultivation::pvp(),
+        RoundingMode::Normal,
+    );
+    snap.hp = stats.hp;
+    snap.attack = stats.attack;
+    snap.magic_attack = stats.magic_attack;
+    snap.defense = stats.defense;
+    snap.magic_defense = stats.magic_defense;
+    snap.speed = stats.speed;
+    snap.base_stats = Some(SnapBaseStats {
+        hp: base.hp,
+        attack: base.attack,
+        magic_attack: base.magic_attack,
+        defense: base.defense,
+        magic_defense: base.magic_defense,
+        speed: base.speed,
+    });
+    snap.ivs = Some(SnapBaseStats {
+        hp: effective.hp,
+        attack: effective.attack,
+        magic_attack: effective.magic_attack,
+        defense: effective.defense,
+        magic_defense: effective.magic_defense,
+        speed: effective.speed,
+    });
+    snap.nature_name = pet_def.nature_name.clone();
+    Ok(())
+}
+
 pub fn build_team(def: &TeamDef, db: &Db) -> Result<BuiltTeam> {
     let mut degradations = Vec::new();
     let mut pets = Vec::new();
@@ -663,6 +797,9 @@ pub fn build_team(def: &TeamDef, db: &Db) -> Result<BuiltTeam> {
             }
         } else if pet_def.leader_trait_name.is_some() {
             snap.leader_trait_name = pet_def.leader_trait_name.clone();
+        }
+        if pet_def.nature_name.is_some() || pet_def.ivs.is_some() {
+            apply_real_config(&mut snap, &form, pet_def)?;
         }
         pets.push(snap);
 
@@ -2324,5 +2461,147 @@ mod tests {
             Err(e) => e.to_string(),
         };
         assert!(err.contains("仅支持 PoolConfig v1"), "实际: {err}");
+    }
+
+    fn real_config_test_db() -> (tempfile::TempDir, Db) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("seed.sqlite");
+        crate::db::test_support::write_test_db(&path);
+        let db = Db::open(&path).unwrap();
+        (dir, db)
+    }
+
+    fn pet_def_with_config(nature_name: Option<&str>, ivs: Option<Vec<i32>>) -> PetDef {
+        PetDef {
+            name: "草苗".into(),
+            form_uid: None,
+            form_name: None,
+            trait_name: None,
+            skills: vec!["飞叶快刀".into(), "撞击".into(), "护盾".into()],
+            leader_forms: vec![],
+            leader_trait_name: None,
+            nature_name: nature_name.map(str::to_string),
+            ivs,
+        }
+    }
+
+    fn team_with_pet(pet: PetDef) -> TeamDef {
+        TeamDef {
+            id: "real".into(),
+            label: Some("真实配置测试队".into()),
+            source: Some("corpus".into()),
+            note: None,
+            resonance_magic: None,
+            pets: vec![pet],
+        }
+    }
+
+    #[test]
+    fn pet_def_real_config_computes_pvp_panel_and_keeps_legacy_path() {
+        let (_dir, db) = real_config_test_db();
+        let form = db.form_by_name("草苗").unwrap().expect("测试库应有草苗");
+
+        // 真实配置：性格 + 原始个体 → 引擎 PVP 标准公式面板
+        let def = team_with_pet(pet_def_with_config(
+            Some("固执 物攻+ 魔攻-"),
+            Some(vec![10, 10, 0, 0, 0, 0]),
+        ));
+        let built = build_team(&def, &db).unwrap();
+        assert!(built.degradations.is_empty(), "{:?}", built.degradations);
+        let pet = &built.pets[0];
+        let base = PetBaseStats::new(
+            form.hp as i32,
+            form.attack as i32,
+            form.magic_attack as i32,
+            form.defense as i32,
+            form.magic_defense as i32,
+            form.speed as i32,
+        );
+        let raw = IndividualValues::new(10, 10, 0, 0, 0, 0);
+        let eff = effective_ivs(&raw, PVP_STANDARD_STAGE);
+        let nature = damage_core::parse_nature_modifier(Some("固执 物攻+ 魔攻-"));
+        let expected = calculate_pet_stats_at(
+            &base,
+            &eff,
+            &nature,
+            Cultivation::pvp(),
+            RoundingMode::Normal,
+        );
+        assert_eq!(
+            [
+                pet.hp,
+                pet.attack,
+                pet.magic_attack,
+                pet.defense,
+                pet.magic_defense,
+                pet.speed
+            ],
+            [
+                expected.hp,
+                expected.attack,
+                expected.magic_attack,
+                expected.defense,
+                expected.magic_defense,
+                expected.speed
+            ],
+            "SnapPet 面板必须等于引擎 PVP 公式值"
+        );
+        let loaded_ivs = pet.ivs.as_ref().expect("公式个体应写入 SnapPet.ivs");
+        assert_eq!(
+            [
+                loaded_ivs.hp,
+                loaded_ivs.attack,
+                loaded_ivs.magic_attack,
+                loaded_ivs.defense,
+                loaded_ivs.magic_defense,
+                loaded_ivs.speed
+            ],
+            [
+                eff.hp,
+                eff.attack,
+                eff.magic_attack,
+                eff.defense,
+                eff.magic_defense,
+                eff.speed
+            ],
+            "SnapPet.ivs 应为 5★ 公式个体（原始 × 6）"
+        );
+        assert_eq!(pet.nature_name.as_deref(), Some("固执 物攻+ 魔攻-"));
+        assert_eq!(
+            pet.base_stats.as_ref().map(|b| b.hp),
+            Some(form.hp as i32),
+            "种族值保留在 base_stats"
+        );
+
+        // 旧池无新字段：面板/个体/性格逐值保持旧行为
+        let legacy = team_with_pet(pet_def_with_config(None, None));
+        let built_old = build_team(&legacy, &db).unwrap();
+        let pet_old = &built_old.pets[0];
+        assert_eq!(pet_old.hp, form.hp as i32);
+        assert_eq!(pet_old.attack, form.attack as i32);
+        assert!(pet_old.ivs.is_none());
+        assert!(pet_old.nature_name.is_none());
+    }
+
+    #[test]
+    fn pet_def_real_config_rejects_invalid_inputs() {
+        let (_dir, db) = real_config_test_db();
+        for (nature, ivs, needle) in [
+            (Some("不是性格"), None, "无法解析"),
+            (None, Some(vec![10, 10, 0, 0, 0]), "必须 6 维"),
+            (None, Some(vec![10, 10, 0, 0, 0, 5]), "非法"),
+            (
+                None,
+                Some(vec![10, 10, 10, 10, 0, 0]),
+                "非零维数 4 > 3",
+            ),
+        ] {
+            let def = team_with_pet(pet_def_with_config(nature, ivs));
+            let err = build_team(&def, &db)
+                .err()
+                .unwrap_or_else(|| panic!("非法输入必须报错: {needle}"))
+                .to_string();
+            assert!(err.contains(needle), "实际: {err}");
+        }
     }
 }

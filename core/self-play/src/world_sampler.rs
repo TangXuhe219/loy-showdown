@@ -532,6 +532,8 @@ mod tests {
                 skills: vec!["飞叶快刀".into(), "撞击".into(), "护盾".into()],
                 leader_forms: vec![],
                 leader_trait_name: None,
+                nature_name: None,
+                ivs: None,
             },
             PetDef {
                 name: "水苗".into(),
@@ -541,6 +543,8 @@ mod tests {
                 skills: vec!["水枪".into(), "撞击".into()],
                 leader_forms: vec![],
                 leader_trait_name: None,
+                nature_name: None,
+                ivs: None,
             },
         ];
         let team = TeamDef {
