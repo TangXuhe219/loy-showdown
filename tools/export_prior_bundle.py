@@ -17,7 +17,8 @@
    先用真实对局小样本起量，也用于测试与回放。records 可选字段：
    `nature`（30 性格裸名）、`ivs`（6 维原始个体值，顺序见 IV_STAT_KEYS）、
    `resonance`（共鸣魔法名）、`team`（同侧完整队伍；可挂在每只观测上，
-   `team_weight` 只让其中一条 =1 防重复计数）、`game_uid` / `fold`（按局切分 / OOF）。
+   `team` 挂到每只观测时，必须只让其中一条 `team_weight=1`、其余显式写 `team_weight=0`
+   （缺省对有 `team` 的记录按 1 计，会重复计数队伍））、`game_uid` / `fold`（按局切分 / OOF）。
 
 口径红线（L1-019 / ADR-531）：
 - 只接受已入库的权威统计/真实对局观测，禁止把第三方猜值或公告解析结果当先验；
@@ -34,7 +35,7 @@
 
 用法：
     python tools/export_prior_bundle.py --sqlite .dev_data/loy_showdown.sqlite \
-        --season 3 --segment rank:top1000 --out assets/prior/prior_bundle_v1.json
+        --season 3 --segment rank:top1000 --out assets/prior/prior_bundle_v2.json
     python tools/export_prior_bundle.py --records obs.jsonl --out ... \
         [--exclude-fold 0] [--split "human_clone_split_v1:train(fold!=0)"]
     python tools/export_prior_bundle.py --check assets/prior/prior_bundle_v1.json

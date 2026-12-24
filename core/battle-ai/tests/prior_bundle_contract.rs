@@ -70,6 +70,7 @@ fn exported_v2_prior_distributions_are_consumable() {
     let member = tpl.member("甲").expect("阵容内单宠条件先验");
     assert_eq!(member.natures.get("固执"), Some(&1.0));
     assert!(member.skill_share.contains_key("A"));
+    assert_eq!(member.resonance.get("愿力强化"), Some(&1.0));
     assert!(tpl.member("乙").is_some());
     assert!(tpl.member("丙").is_some());
 }

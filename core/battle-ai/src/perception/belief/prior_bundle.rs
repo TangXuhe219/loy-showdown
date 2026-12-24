@@ -267,6 +267,9 @@ pub struct TeamMemberPrior {
     /// Top-K 有序组建（技能栏号位顺序不排序）。
     #[serde(default)]
     pub builds: Vec<BuildPriorSpec>,
+    /// 该物种在该阵容中的共鸣分布（与物种级 `resonance` 同口径；导出器 v2 写入）。
+    #[serde(default)]
+    pub resonance: HashMap<String, f64>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
@@ -580,6 +583,7 @@ impl PriorBundle {
                 check_natures(&mscope, &member.natures, &mut issues);
                 check_iv_patterns(&mscope, &member.iv_patterns, &mut issues);
                 check_iv_stat_share(&mscope, &member.iv_stat_share, &mut issues);
+                check_shares(&format!("{mscope}.resonance"), &member.resonance, &mut issues);
             }
         }
 
