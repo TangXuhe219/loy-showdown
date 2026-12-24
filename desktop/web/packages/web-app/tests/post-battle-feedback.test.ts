@@ -33,6 +33,8 @@ const {
   noteFeedbackSubmitted,
   resetPostBattleFeedbackState,
   loadPostBattleFeedbackState: loadState,
+  setPostBattleDivergenceProvider,
+  readPostBattleDivergenceTurns,
 } = await import('../src/service/postBattleFeedback.ts');
 
 function makeBattle(turns: Array<{ turn: number; actions: Array<{ side: 'my' | 'enemy'; kind: string; text: string }> }>) {
@@ -98,6 +100,11 @@ test('问题挑选：无总结时优先连续换人片段，否则取记录回�
   assert.equal(q!.turnEnd, 7);
   assert.equal(q!.questionKey, 'post_battle_feedback_q_record_switch_range');
   assert.equal(q!.linkQuery, 'summary=1&turn=6');
+  // 有实时分歧回合时无总结也优先分歧回合（早于连续换人片段）
+  const qd = buildRecordFeedbackQuestion(battle as never, [1]);
+  assert.ok(qd);
+  assert.equal(qd!.turnStart, 1);
+  assert.equal(qd!.questionKey, 'post_battle_feedback_q_record_turn_action');
 });
 
 test('问题挑选：AI 总结关键点 × 分歧优先（my_mistakes 回合）', () => {
@@ -140,4 +147,15 @@ test('提交文本包含来源/回合/问题/回答', () => {
   assert.match(text, /问题：当时怎么想的？/);
   assert.match(text, /回答：想先骗技能/);
   assert.equal(loadPostBattleFeedbackState('missing').acceptCount, 0);
+});
+
+test('实时分歧回合提供者：读取过滤 + 复位/异常回退空', () => {
+  setPostBattleDivergenceProvider(() => [5, 3, 0, -1, 3.5, 8]);
+  assert.deepEqual(readPostBattleDivergenceTurns(), [5, 3, 8]);
+  setPostBattleDivergenceProvider(() => {
+    throw new Error('boom');
+  });
+  assert.deepEqual(readPostBattleDivergenceTurns(), []);
+  setPostBattleDivergenceProvider(null);
+  assert.deepEqual(readPostBattleDivergenceTurns(), []);
 });

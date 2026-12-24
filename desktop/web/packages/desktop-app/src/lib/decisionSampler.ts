@@ -231,6 +231,46 @@ const stats = {
 
 // ── 生命周期 ──────────────────────────────────────────────────────────────
 
+/** 2026-12-25：本局 human 选择 vs 模型建议不一致的回合（仅内存；反馈抽样问题选择用）。 */
+export interface DecisionDivergenceRecord {
+  turn: number;
+  stateFingerprint: string | null;
+  chosenActionId: string;
+  chosenLabel: string | null;
+  modelSource: 'engine' | 'llm';
+  modelBestActionId: string;
+  modelBestAction: string;
+}
+
+/** 按回合记录分歧（同回合重复样本只留首条；新会话/测试复位清空）。 */
+const recentDivergences = new Map<number, DecisionDivergenceRecord>();
+
+/** 读取本局 human vs 模型分歧回合（升序；无数据返回 []，不伪造）。 */
+export function recentDecisionDivergenceTurns(): number[] {
+  return [...recentDivergences.keys()].sort((a, b) => a - b);
+}
+
+/** 读取本局分歧明细（反馈/诊断用；返回副本）。 */
+export function recentDecisionDivergences(): DecisionDivergenceRecord[] {
+  return [...recentDivergences.values()].sort((a, b) => a.turn - b.turn);
+}
+
+/**
+ * 记录一条 human vs 模型分歧（同回合只留首条；上限 200 回合防内存膨胀）。
+ * 宿主在样本落盘路径调用（公开树无模型臂时由上层/私有实现接入）。
+ */
+export function noteDecisionDivergence(record: DecisionDivergenceRecord): void {
+  if (!Number.isInteger(record.turn) || record.turn <= 0) return;
+  if (!record.chosenActionId || !record.modelBestActionId) return;
+  if (record.chosenActionId === record.modelBestActionId) return;
+  if (recentDivergences.has(record.turn)) return;
+  recentDivergences.set(record.turn, record);
+  if (recentDivergences.size > 200) {
+    const oldest = [...recentDivergences.keys()].sort((a, b) => a - b)[0];
+    if (oldest !== undefined) recentDivergences.delete(oldest);
+  }
+}
+
 function ensureStarted(): void {
   if (started) return;
   started = true;
@@ -290,6 +330,7 @@ function newSession(reason: string): void {
   curCapture = null;
   seenDecisionKeys = new Set<string>();
   rosterNamesMy = [];
+  recentDivergences.clear();
   log('session', `新采样会话 ${sessionId}（${reason}）`);
 }
 
@@ -484,6 +525,7 @@ export function decisionSamplerTick(myPlayerId: number | null, rosterNames?: str
         chosenInLegal,
         myPlayerId,
       };
+      // 2026-12-25：分歧记录接口见 noteDecisionDivergence（公开树样本无模型臂时不写入；私有实现接入）。
       stats.emitted += 1;
       try {
         await invokeNow('decision_sample_append', { line: JSON.stringify(sampleRow) });
@@ -510,6 +552,7 @@ export function resetDecisionSamplerForTest(): void {
   curCapture = null;
   seenDecisionKeys = new Set<string>();
   rosterNamesMy = [];
+  recentDivergences.clear();
   if (!transport.skillNameByIdImpl) skillNameById = null;
   stats.ticks = 0;
   stats.cmdsSeen = 0;

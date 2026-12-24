@@ -41,6 +41,29 @@ export interface PostBattleFeedbackQuestion {
 const STORAGE_PREFIX = 'loy.post_battle_feedback.v1:';
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * 实时分歧回合提供者（2026-12-25）：由宿主（如 desktop-app）在启动时注入，
+ * 读取本局 `decisionSampler` 记录的人选 vs 模型建议分歧回合；Web 端未注入 → 返回 []。
+ */
+export type PostBattleDivergenceProvider = () => number[];
+let divergenceProvider: PostBattleDivergenceProvider | null = null;
+
+/** 宿主注册分歧回合读取器（传 null 复位；测试/诊断用）。 */
+export function setPostBattleDivergenceProvider(provider: PostBattleDivergenceProvider | null): void {
+  divergenceProvider = provider;
+}
+
+/** 读取可用分歧回合（非法值过滤；提供者异常静默返回 []，不阻断反馈）。 */
+export function readPostBattleDivergenceTurns(): number[] {
+  try {
+    const turns = divergenceProvider?.() ?? [];
+    if (!Array.isArray(turns)) return [];
+    return turns.filter((t): t is number => typeof t === 'number' && Number.isInteger(t) && t > 0);
+  } catch {
+    return [];
+  }
+}
+
 export const DEFAULT_FEEDBACK_STATE: PostBattleFeedbackState = {
   lastPromptDay: null,
   lastPromptAt: null,
@@ -166,10 +189,39 @@ function switchActionsOfTurn(battle: BattleRecord, turnNo: number): string[] {
     .filter(Boolean);
 }
 
-/** 无 AI 总结时从对局记录挑一个锚定问题（优先换人/轮转片段，其次任一我方行动回合）。 */
-export function buildRecordFeedbackQuestion(battle: BattleRecord): PostBattleFeedbackQuestion | null {
+/**
+ * 无 AI 总结时从对局记录挑一个锚定问题：
+ * ① 实时分歧回合（human 选择 vs 模型建议不一致，若有）优先；② 连续换人/轮转片段；
+ * ③ 任一我方行动回合。
+ */
+export function buildRecordFeedbackQuestion(
+  battle: BattleRecord,
+  divergenceTurns?: number[],
+): PostBattleFeedbackQuestion | null {
   const turns = [...(battle.turns ?? [])].sort((a, b) => a.turn - b.turn);
   if (turns.length === 0) return null;
+  const withMyActions = turns
+    .map((t) => ({
+      turn: t.turn,
+      actions: (t.structuredActions ?? []).filter((a) => a.side === 'my').map((a) => a.text.trim()).filter(Boolean),
+    }))
+    .filter((x) => x.actions.length > 0);
+  // ⓪ 实时分歧回合优先（有行动文本时选最早一条，便于直接问「当时为什么这样选」）
+  const divSet = new Set<number>(divergenceTurns ?? []);
+  if (divSet.size > 0) {
+    const preferred = withMyActions.find((x) => divSet.has(x.turn));
+    if (preferred) {
+      return {
+        battleId: battle.id,
+        source: 'record',
+        turnStart: preferred.turn,
+        turnEnd: preferred.turn,
+        questionKey: 'post_battle_feedback_q_record_turn_action',
+        questionParams: { turn: preferred.turn, action: preferred.actions[0] },
+        linkQuery: `summary=1&turn=${preferred.turn}`,
+      };
+    }
+  }
   // ① 连续换人（双换/轮转）优先：找连续两个及以上我方换人回合；否则单个我方换人回合
   const switchTurns = turns.filter((t) => switchActionsOfTurn(battle, t.turn).length > 0).map((t) => t.turn);
   if (switchTurns.length > 0) {
@@ -211,12 +263,6 @@ export function buildRecordFeedbackQuestion(battle: BattleRecord): PostBattleFee
     };
   }
   // ② 否则取一个我方有行动文本的回合（优先有 multiple actions / 最后一回合）
-  const withMyActions = turns
-    .map((t) => ({
-      turn: t.turn,
-      actions: (t.structuredActions ?? []).filter((a) => a.side === 'my').map((a) => a.text.trim()).filter(Boolean),
-    }))
-    .filter((x) => x.actions.length > 0);
   const chosen = withMyActions[0] ?? { turn: turns[turns.length - 1].turn, actions: [] };
   return {
     battleId: battle.id,
@@ -241,7 +287,7 @@ export function buildPostBattleFeedbackQuestion(
   summary?: BattleReview | null,
   divergenceTurns?: number[],
 ): PostBattleFeedbackQuestion | null {
-  if (!summary) return buildRecordFeedbackQuestion(battle);
+  if (!summary) return buildRecordFeedbackQuestion(battle, divergenceTurns);
   const mistakeByTurn = new Map<number, string>();
   for (const m of summary.insights?.my_mistakes ?? []) {
     for (const ev of m.evidence ?? []) {
