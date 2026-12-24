@@ -153,79 +153,23 @@ pub fn hash_file(path: &Path) -> std::io::Result<String> {
     Ok(format!("{:016x}", fnv1a64(&bytes)))
 }
 
-/// 当前工作区 HEAD（进程内缓存：构建身份在一次运行内恒定）。
+/// 编译期构建身份：`git rev-parse HEAD`（DBT-AI-008）。
 ///
-/// 缓存动机：`ai_bench --selftest` 在同一进程内双跑并逐字节比对报告；若并发
-/// 会话在两次运行之间提交，逐次 `git rev-parse` 会让 `engine_rev` 不同而误报。
-/// 构建身份本就应在进程生命周期内固定（运行中源码变化不影响已编译二进制）。
+/// 由 `build.rs` 在编译时注入 `LOY_BUILD_GIT_REV`；反映**已编译二进制**的源码
+/// 提交，而不是运行期主工作树 HEAD（旧实现运行期读取会在并行会话提交后漂移）。
+/// 无 git 环境构建时回退 `unknown`。
 pub fn git_rev() -> String {
-    static CACHE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    CACHE.get_or_init(read_git_rev).clone()
+    env!("LOY_BUILD_GIT_REV").to_string()
 }
 
-fn read_git_rev() -> String {
-    std::process::Command::new("git")
-        .args(["rev-parse", "HEAD"])
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "unknown".to_string())
-}
-
-/// 引擎源码指纹（`battle-core/src` + `damage-core/src` 全量 `.rs`）。
+/// 引擎源码指纹（`battle-core/src` + `damage-core/src` 全量 `.rs`，编译期嵌入）。
 ///
-/// 与 `git_rev` 的区别：只对**规则实现**的变化敏感，不受文档/前端/提交顺序噪声影响。
-/// 源码树缺失（发布二进制在别的机器上运行）时返回 None，调用方回退 `git_rev`。
-/// 进程内缓存（同 [git_rev]：同一次运行的构建身份必须恒定，不受并发会话改写源码影响）。
+/// 由 `build.rs` 在编译时按既有算法（文件内容 FNV-1a64 → 按相对路径排序 →
+/// rel 字节 + 文件哈希小端 8 字节混入 FNV-1a64）注入 `LOY_BUILD_ENGINE_SOURCE_HASH`；
+/// 历史值可与旧运行期实现逐字节对账。只对**规则实现**变化敏感，不受文档/前端/
+/// 提交顺序噪声影响；返回 `Some` 恒成立（保留 Option 兼容旧调用方）。
 pub fn engine_source_hash() -> Option<String> {
-    static CACHE: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
-    CACHE.get_or_init(read_engine_source_hash).clone()
-}
-
-fn read_engine_source_hash() -> Option<String> {
-    let base = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut files: Vec<(String, u64)> = Vec::new();
-    for rel in ["../battle-core/src", "../damage-core/src"] {
-        let root = base.join(rel);
-        collect_rs(&root, &root, &mut files).ok()?;
-    }
-    if files.is_empty() {
-        return None;
-    }
-    files.sort_by(|a, b| a.0.cmp(&b.0));
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for (rel, file_hash) in files {
-        for byte in rel.as_bytes() {
-            h ^= *byte as u64;
-            h = h.wrapping_mul(0x1000_0000_01b3);
-        }
-        for byte in file_hash.to_le_bytes() {
-            h ^= byte as u64;
-            h = h.wrapping_mul(0x1000_0000_01b3);
-        }
-    }
-    Some(format!("{h:016x}"))
-}
-
-fn collect_rs(root: &Path, dir: &Path, out: &mut Vec<(String, u64)>) -> std::io::Result<()> {
-    for entry in std::fs::read_dir(dir)? {
-        let entry = entry?;
-        let path = entry.path();
-        if path.is_dir() {
-            collect_rs(root, &path, out)?;
-        } else if path.extension().and_then(|e| e.to_str()) == Some("rs") {
-            let rel = path
-                .strip_prefix(root)
-                .unwrap_or(&path)
-                .to_string_lossy()
-                .replace('\\', "/");
-            let bytes = std::fs::read(&path)?;
-            out.push((rel, fnv1a64(&bytes)));
-        }
-    }
-    Ok(())
+    Some(env!("LOY_BUILD_ENGINE_SOURCE_HASH").to_string())
 }
 
 /// 模型失效判据（ADR-141 AD-1）。
@@ -460,8 +404,13 @@ mod tests {
 
     #[test]
     fn engine_source_hash_is_available_in_repo() {
-        let h = engine_source_hash().expect("仓库内应能读取 battle-core/damage-core 源码");
+        let h = engine_source_hash().expect("编译期应嵌入 battle-core/damage-core 源码指纹");
         assert_eq!(h.len(), 16);
         assert_ne!(h, "0000000000000000");
+        let r = git_rev();
+        assert!(
+            r == "unknown" || r.len() == 40,
+            "编译期 git_rev 应为 40 位 HEAD 或 unknown，实际 `{r}`"
+        );
     }
 }
