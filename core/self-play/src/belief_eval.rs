@@ -652,6 +652,8 @@ mod tests {
             skills: vec![skill.into(), "撞击".into()],
             leader_forms: vec![],
             leader_trait_name: None,
+            nature_name: None,
+            ivs: None,
         };
         let team = TeamDef {
             id: "test_team".into(),
