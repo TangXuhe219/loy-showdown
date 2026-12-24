@@ -16,13 +16,18 @@
 //!   （`leads`）、阵容共鸣分布（`resonances`）与阵容内单宠条件配置（`members`）。
 //!   v1 包仍可解析（新字段按空/0 缺省，见 [`is_supported_schema_version`]）。
 //!   **只做分布先验，不点值断言、不覆盖观测**（ADR-531 D1/D2）。
+//! - **v2 低支持收缩（ADR-531 P2.1）**：性格 / 个体 / 模板成员组建在样本量低于
+//!   `min_species_samples` 时按 `alpha = n/(n+k)` 向父层（成员→物种→全局→域均匀）
+//!   收缩；达到阈值才直采自身分布。原始访问器（`nature_prior_for` / `iv_patterns_for` /
+//!   `builds_for`）保持原语义不变，消费侧走 `smoothed_*` 方法。
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
 use damage_core::cultivation::RAW_IV_VALUES;
 use damage_core::nature_modifier_by_bare_name;
+use damage_core::NATURE_BARE_TABLE;
 
 use super::build_prior_db::{BuildPriorDB, BuildPriorEntry};
 
@@ -105,6 +110,16 @@ pub struct IvPatternPrior {
     pub ivs: Vec<i32>,
     #[serde(default)]
     pub share: f64,
+}
+
+/// v2 个体加点收缩结果（ADR-531 P2.1）。
+///
+/// `patterns` 为已合并、按六维个体值排序的有效模式权重，`uniform_mass` 为 Top-K 截断 /
+/// 低支持回退到合法域均匀采样的质量；两者之和为 1（允许浮点微小误差）。
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SmoothedIvPrior {
+    pub patterns: Vec<IvPatternPrior>,
+    pub uniform_mass: f64,
 }
 
 /// 聚合层先验（全局 / 属性组合 / 同族共用）。
@@ -762,6 +777,165 @@ impl PriorBundle {
         }
     }
 
+    /// 样本量是否达到直采阈值（≥ `min_species_samples`）。
+    ///
+    /// 达到阈值时消费侧直接使用自身分布；低于阈值按 `alpha = n/(n+k)` 向父层收缩
+    /// （ADR-531 P2.1；`k = shrinkage_k`）。
+    pub fn has_direct_support(&self, n: u32) -> bool {
+        n >= self.min_species_samples
+    }
+
+    /// v2 性格分布（物种级）——低支持时按样本量向全局 / 域均匀收缩（ADR-531 P2.1）。
+    ///
+    /// - 达到 `min_species_samples`：返回自身分布（有效项归一化，同旧消费口径）；
+    /// - 低于阈值：`alpha = n/(n+k)` 自身 + `(1-alpha)` 父层（全局性格 → 域均匀）；
+    /// - 物种无性格字段但全局有：回退全局（v1 包全局也为空 → None，旧路径不变）。
+    pub fn smoothed_natures_for_species(&self, species: &str) -> Option<HashMap<String, f64>> {
+        let sp = self.species.get(species);
+        let global_raw = (!self.global.natures.is_empty()).then_some(&self.global.natures);
+        let raw = sp.map(|s| &s.natures).filter(|m| !m.is_empty());
+        match (raw, global_raw) {
+            (None, None) => None,
+            (None, Some(g)) => Some(complete_nature_distribution(g)),
+            (Some(raw), global_raw) => {
+                let n = sp.map(|s| s.n).unwrap_or(0);
+                if self.has_direct_support(n) {
+                    valid_nature_weights(raw)
+                } else {
+                    let child = complete_nature_distribution(raw);
+                    let parent = match global_raw {
+                        Some(g) => complete_nature_distribution(g),
+                        None => uniform_nature_distribution(),
+                    };
+                    let alpha = self.support_alpha(n);
+                    Some(blend_nature_distributions(&child, &parent, alpha))
+                }
+            }
+        }
+    }
+
+    /// v2 性格分布（模板成员条件优先）——低支持时向物种级（再全局 / 域均匀）收缩。
+    pub fn smoothed_natures_for_member(
+        &self,
+        species: &str,
+        member: &TeamMemberPrior,
+    ) -> Option<HashMap<String, f64>> {
+        if member.natures.is_empty() {
+            return None;
+        }
+        if self.has_direct_support(member.n) {
+            return valid_nature_weights(&member.natures);
+        }
+        let child = complete_nature_distribution(&member.natures);
+        let parent = self.smoothed_natures_for_species(species).unwrap_or_else(|| {
+            if !self.global.natures.is_empty() {
+                complete_nature_distribution(&self.global.natures)
+            } else {
+                uniform_nature_distribution()
+            }
+        });
+        let alpha = self.support_alpha(member.n);
+        Some(blend_nature_distributions(&child, &parent, alpha))
+    }
+
+    /// v2 个体加点分布（物种级）——低支持时向全局模式 / 合法域均匀收缩（ADR-531 P2.1）。
+    pub fn smoothed_iv_patterns_for_species(&self, species: &str) -> Option<SmoothedIvPrior> {
+        let sp = self.species.get(species);
+        let global = if self.global.iv_patterns.is_empty() {
+            None
+        } else {
+            iv_patterns_with_residual(&self.global.iv_patterns)
+        };
+        let raw = sp
+            .map(|s| s.iv_patterns.as_slice())
+            .filter(|p| !p.is_empty());
+        match (raw, global) {
+            (None, None) => None,
+            (None, Some(g)) => Some(g),
+            (Some(raw), global) => {
+                let n = sp.map(|s| s.n).unwrap_or(0);
+                if self.has_direct_support(n) {
+                    iv_patterns_normalized(raw)
+                } else {
+                    let child = iv_patterns_with_residual(raw)?;
+                    let parent = global.unwrap_or(SmoothedIvPrior {
+                        patterns: Vec::new(),
+                        uniform_mass: 1.0,
+                    });
+                    let alpha = self.support_alpha(n);
+                    Some(blend_iv_priors(&child, &parent, alpha))
+                }
+            }
+        }
+    }
+
+    /// v2 个体加点分布（模板成员条件优先）——低支持时向物种级（再全局 / 域均匀）收缩。
+    pub fn smoothed_iv_patterns_for_member(
+        &self,
+        species: &str,
+        member: &TeamMemberPrior,
+    ) -> Option<SmoothedIvPrior> {
+        if member.iv_patterns.is_empty() {
+            return None;
+        }
+        if self.has_direct_support(member.n) {
+            return iv_patterns_normalized(&member.iv_patterns);
+        }
+        let child = iv_patterns_with_residual(&member.iv_patterns)?;
+        let parent = self
+            .smoothed_iv_patterns_for_species(species)
+            .unwrap_or_else(|| {
+                if let Some(g) = iv_patterns_with_residual(&self.global.iv_patterns) {
+                    g
+                } else {
+                    SmoothedIvPrior {
+                        patterns: Vec::new(),
+                        uniform_mass: 1.0,
+                    }
+                }
+            });
+        let alpha = self.support_alpha(member.n);
+        Some(blend_iv_priors(&child, &parent, alpha))
+    }
+
+    /// v2 模板成员组建——低支持时按 `alpha = n/(n+k)` 向物种级组建（`builds_for`）收缩。
+    ///
+    /// 达到 `min_species_samples` 保持原成员组建（与旧消费口径一致）；空 → 空（调用方
+    /// 回落物种级）。物种级 `builds_for` 自身的收缩语义不变（ADR-531 P2.1）。
+    pub fn smoothed_member_builds_for(
+        &self,
+        species: &str,
+        member: &TeamMemberPrior,
+    ) -> Vec<BuildPriorEntry> {
+        if member.builds.is_empty() {
+            return Vec::new();
+        }
+        if self.has_direct_support(member.n) {
+            return to_entries(&member.builds, 1.0);
+        }
+        let alpha = self.support_alpha(member.n);
+        let parent = self.builds_for(species);
+        let mut out = blend_builds(&member.builds, alpha, &parent);
+        let total: f64 = out.iter().map(|e| e.probability).sum();
+        if total > 0.0 && (total - 1.0).abs() > SHARE_EPS {
+            for e in &mut out {
+                e.probability /= total;
+            }
+        }
+        out
+    }
+
+    fn support_alpha(&self, n: u32) -> f64 {
+        if self.has_direct_support(n) {
+            return 1.0;
+        }
+        let k = self.shrinkage_k.max(0.0);
+        if k <= 0.0 {
+            return 1.0;
+        }
+        n as f64 / (n as f64 + k)
+    }
+
     /// 队伍模板：按形态级组成键查（ADR-251 口径）。
     pub fn template_for_composition(&self, composition_key: &str) -> Option<&TeamTemplate> {
         self.teams.template_for_composition(composition_key)
@@ -968,6 +1142,198 @@ fn blend_builds(
     });
     out.truncate(MAX_BUILD_SKILLS);
     out
+}
+
+fn valid_nature_weights(raw: &HashMap<String, f64>) -> Option<HashMap<String, f64>> {
+    let mut out: HashMap<String, f64> = HashMap::new();
+    let mut total = 0.0;
+    for (name, w) in raw {
+        if w.is_finite() && *w > 0.0 && nature_modifier_by_bare_name(name).is_some() {
+            *out.entry(name.clone()).or_insert(0.0) += *w;
+            total += *w;
+        }
+    }
+    if total <= 0.0 {
+        return None;
+    }
+    for v in out.values_mut() {
+        *v /= total;
+    }
+    Some(out)
+}
+
+fn uniform_nature_distribution() -> HashMap<String, f64> {
+    let each = 1.0 / NATURE_BARE_TABLE.len() as f64;
+    NATURE_BARE_TABLE
+        .iter()
+        .map(|(name, _, _)| ((*name).to_string(), each))
+        .collect()
+}
+
+/// 把可能经 Top-K 截断的分布补成 30 性格上的完整分布：未列出的合法性格均分残差质量；
+/// 零/非法项忽略，脏数据份额 >1 时归一化。
+fn complete_nature_distribution(raw: &HashMap<String, f64>) -> HashMap<String, f64> {
+    let mut listed: HashMap<String, f64> = HashMap::new();
+    let mut mass = 0.0;
+    for (name, w) in raw {
+        if w.is_finite() && *w > 0.0 && nature_modifier_by_bare_name(name).is_some() {
+            *listed.entry(name.clone()).or_insert(0.0) += *w;
+            mass += *w;
+        }
+    }
+    if mass <= 0.0 {
+        return uniform_nature_distribution();
+    }
+    if mass > 1.0 {
+        let total: f64 = listed.values().sum();
+        for v in listed.values_mut() {
+            *v /= total;
+        }
+        return listed;
+    }
+    let unseen: Vec<&str> = NATURE_BARE_TABLE
+        .iter()
+        .map(|(name, _, _)| *name)
+        .filter(|name| !listed.contains_key(*name))
+        .collect();
+    let residual = (1.0 - mass).max(0.0);
+    if !unseen.is_empty() && residual > 0.0 {
+        let each = residual / unseen.len() as f64;
+        for name in unseen {
+            listed.insert(name.to_string(), each);
+        }
+    }
+    let total: f64 = listed.values().sum();
+    if total > 0.0 {
+        for v in listed.values_mut() {
+            *v /= total;
+        }
+    }
+    listed
+}
+
+fn blend_nature_distributions(
+    child: &HashMap<String, f64>,
+    parent: &HashMap<String, f64>,
+    alpha: f64,
+) -> HashMap<String, f64> {
+    let mut out: HashMap<String, f64> = HashMap::new();
+    for (name, w) in parent {
+        if w.is_finite() && *w > 0.0 {
+            out.insert(name.clone(), (1.0 - alpha) * *w);
+        }
+    }
+    for (name, w) in child {
+        if w.is_finite() && *w > 0.0 {
+            *out.entry(name.clone()).or_insert(0.0) += alpha * *w;
+        }
+    }
+    out.retain(|_, w| w.is_finite() && *w > 0.0);
+    out
+}
+
+fn to_iv_array(ivs: &[i32]) -> Option<[i32; 6]> {
+    if ivs.len() != 6 {
+        return None;
+    }
+    let mut arr = [0i32; 6];
+    for (i, v) in ivs.iter().enumerate() {
+        if !RAW_IV_VALUES.contains(v) {
+            return None;
+        }
+        arr[i] = *v;
+    }
+    if arr.iter().filter(|v| **v != 0).count() > MAX_NONZERO_IVS {
+        return None;
+    }
+    Some(arr)
+}
+
+/// 合法模式合并 + 排序；非法档 / 超 3 维非零 / 非正份额丢弃（与消费侧旧过滤同口径）。
+fn collect_valid_iv_patterns(patterns: &[IvPatternPrior]) -> Vec<([i32; 6], f64)> {
+    let mut map: BTreeMap<[i32; 6], f64> = BTreeMap::new();
+    for p in patterns {
+        if !p.share.is_finite() || p.share <= 0.0 {
+            continue;
+        }
+        let Some(arr) = to_iv_array(&p.ivs) else {
+            continue;
+        };
+        *map.entry(arr).or_insert(0.0) += p.share;
+    }
+    map.into_iter().collect()
+}
+
+/// 直采（达标样本）：有效模式归一化为 1，无均匀残差（保持旧消费口径）。
+fn iv_patterns_normalized(patterns: &[IvPatternPrior]) -> Option<SmoothedIvPrior> {
+    let items = collect_valid_iv_patterns(patterns);
+    let total: f64 = items.iter().map(|(_, w)| *w).sum();
+    if total <= 0.0 {
+        return None;
+    }
+    Some(SmoothedIvPrior {
+        patterns: items
+            .into_iter()
+            .map(|(arr, w)| IvPatternPrior {
+                ivs: arr.to_vec(),
+                share: w / total,
+            })
+            .collect(),
+        uniform_mass: 0.0,
+    })
+}
+
+/// 收缩输入：保留原始份额作为模式质量，份额不足 1 的残差记入均匀回退质量。
+fn iv_patterns_with_residual(patterns: &[IvPatternPrior]) -> Option<SmoothedIvPrior> {
+    let items = collect_valid_iv_patterns(patterns);
+    let total: f64 = items.iter().map(|(_, w)| *w).sum();
+    if total <= 0.0 {
+        return None;
+    }
+    if total > 1.0 {
+        return iv_patterns_normalized(patterns);
+    }
+    Some(SmoothedIvPrior {
+        patterns: items
+            .into_iter()
+            .map(|(arr, w)| IvPatternPrior {
+                ivs: arr.to_vec(),
+                share: w,
+            })
+            .collect(),
+        uniform_mass: (1.0 - total).max(0.0),
+    })
+}
+
+fn blend_iv_priors(
+    child: &SmoothedIvPrior,
+    parent: &SmoothedIvPrior,
+    alpha: f64,
+) -> SmoothedIvPrior {
+    let mut map: BTreeMap<[i32; 6], f64> = BTreeMap::new();
+    for p in &child.patterns {
+        if let Some(arr) = to_iv_array(&p.ivs) {
+            *map.entry(arr).or_insert(0.0) += alpha * p.share;
+        }
+    }
+    for p in &parent.patterns {
+        if let Some(arr) = to_iv_array(&p.ivs) {
+            *map.entry(arr).or_insert(0.0) += (1.0 - alpha) * p.share;
+        }
+    }
+    let patterns: Vec<IvPatternPrior> = map
+        .into_iter()
+        .filter(|(_, w)| w.is_finite() && *w > 0.0)
+        .map(|(arr, w)| IvPatternPrior {
+            ivs: arr.to_vec(),
+            share: w,
+        })
+        .collect();
+    let uniform = alpha * child.uniform_mass + (1.0 - alpha) * parent.uniform_mass;
+    SmoothedIvPrior {
+        patterns,
+        uniform_mass: uniform.clamp(0.0, 1.0),
+    }
 }
 
 fn check_shares(scope: &str, shares: &HashMap<String, f64>, issues: &mut Vec<ValidationIssue>) {
@@ -1371,6 +1737,226 @@ mod tests {
         assert!(b.template_for_composition("").is_none());
         assert!(b.template_for_species(&["迪莫".into(), "新宠".into()]).is_some());
         assert!(b.template_for_species(&["迪莫".into()]).is_none());
+    }
+
+    // ── ADR-531 P2.1：v2 低支持收缩（性格 / 个体 / 成员组建）──
+
+    fn smoothing_bundle() -> PriorBundle {
+        fn sp(
+            n: u32,
+            nature: &str,
+            species_iv: [i32; 6],
+            build: [&str; 4],
+        ) -> SpeciesPrior {
+            SpeciesPrior {
+                n,
+                natures: HashMap::from([(nature.to_string(), 1.0)]),
+                iv_patterns: vec![IvPatternPrior {
+                    ivs: species_iv.to_vec(),
+                    share: 1.0,
+                }],
+                builds: vec![BuildPriorSpec {
+                    skills: build.iter().map(|s| (*s).to_string()).collect(),
+                    share: 1.0,
+                }],
+                ..Default::default()
+            }
+        }
+        PriorBundle {
+            schema_version: SCHEMA_VERSION.to_string(),
+            generated_at: "2026-12-24T00:00:00Z".to_string(),
+            season: SeasonRef::default(),
+            segment: "test".to_string(),
+            source: SourceInfo::default(),
+            shrinkage_k: 20.0,
+            min_species_samples: 30,
+            species: HashMap::from([
+                (
+                    "低支持".to_string(),
+                    sp(1, "固执", [10, 0, 0, 0, 0, 0], ["甲", "乙", "丙", "丁"]),
+                ),
+                (
+                    "达标".to_string(),
+                    sp(30, "胆小", [0, 0, 0, 0, 10, 10], ["S1", "S2", "S3", "S4"]),
+                ),
+                ("缺性格".to_string(), SpeciesPrior::default()),
+            ]),
+            families: HashMap::new(),
+            type_combos: HashMap::new(),
+            global: AggregatePrior {
+                n: 100,
+                natures: HashMap::from([
+                    ("固执".to_string(), 0.5),
+                    ("开朗".to_string(), 0.5),
+                ]),
+                iv_patterns: vec![IvPatternPrior {
+                    ivs: vec![0, 0, 0, 10, 10, 10],
+                    share: 0.8,
+                }],
+                builds: vec![BuildPriorSpec {
+                    skills: vec!["G1".into(), "G2".into(), "G3".into(), "G4".into()],
+                    share: 0.5,
+                }],
+                ..Default::default()
+            },
+            teams: TeamPrior::default(),
+            coverage: Coverage::default(),
+        }
+    }
+
+    fn member_prior(
+        n: u32,
+        nature: &str,
+        ivs: [i32; 6],
+        skills: [&str; 4],
+    ) -> TeamMemberPrior {
+        TeamMemberPrior {
+            n,
+            natures: HashMap::from([(nature.to_string(), 1.0)]),
+            iv_patterns: vec![IvPatternPrior {
+                ivs: ivs.to_vec(),
+                share: 1.0,
+            }],
+            builds: vec![BuildPriorSpec {
+                skills: skills.iter().map(|s| (*s).to_string()).collect(),
+                share: 1.0,
+            }],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn v2_smoothed_natures_shrink_low_support_toward_global() {
+        let b = smoothing_bundle();
+        // n=1, k=20：alpha=1/21；child={"固执":1}，parent={"固执":.5,"开朗":.5}
+        let low = b.smoothed_natures_for_species("低支持").expect("低支持性格");
+        assert!((low["固执"] - 11.0 / 21.0).abs() < 1e-9, "{low:?}");
+        assert!((low["开朗"] - 10.0 / 21.0).abs() < 1e-9, "{low:?}");
+        assert!((low.values().sum::<f64>() - 1.0).abs() < 1e-9);
+
+        // n=30 达标：直采自身分布，不混全局
+        let direct = b.smoothed_natures_for_species("达标").expect("达标性格");
+        assert_eq!(direct.len(), 1);
+        assert!((direct["胆小"] - 1.0).abs() < 1e-9, "{direct:?}");
+
+        // 无物种性格但全局有：回退全局（v2 包）；v1 无全局 → None
+        let fallback = b.smoothed_natures_for_species("缺性格").expect("全局回退");
+        assert!((fallback["固执"] - 0.5).abs() < 1e-9, "{fallback:?}");
+        assert!(fallback.get("开朗").map_or(false, |w| (*w - 0.5).abs() < 1e-9));
+
+        // 成员 n=10 < 30：alpha=1/3，父层=物种达标（胆小 1.0）；n=30 直采
+        let member_low = member_prior(10, "平和", [0, 0, 0, 0, 0, 10], ["M1", "M2", "M3", "M4"]);
+        let mixed = b
+            .smoothed_natures_for_member("达标", &member_low)
+            .expect("成员性格");
+        assert!((mixed["平和"] - 1.0 / 3.0).abs() < 1e-9, "{mixed:?}");
+        assert!((mixed["胆小"] - 2.0 / 3.0).abs() < 1e-9, "{mixed:?}");
+        let member_direct = member_prior(30, "平和", [0, 0, 0, 0, 0, 10], ["M1", "M2", "M3", "M4"]);
+        let raw = b
+            .smoothed_natures_for_member("达标", &member_direct)
+            .expect("成员直采");
+        assert_eq!(raw.len(), 1);
+        assert!((raw["平和"] - 1.0).abs() < 1e-9, "{raw:?}");
+    }
+
+    #[test]
+    fn v2_smoothed_iv_patterns_shrink_low_support_toward_global_and_uniform() {
+        let b = smoothing_bundle();
+        let low = b.smoothed_iv_patterns_for_species("低支持").expect("低支持个体");
+        let a = low
+            .patterns
+            .iter()
+            .find(|p| p.ivs == vec![10, 0, 0, 0, 0, 0])
+            .expect("child 模式保留");
+        assert!((a.share - 1.0 / 21.0).abs() < 1e-9, "{low:?}");
+        let g = low
+            .patterns
+            .iter()
+            .find(|p| p.ivs == vec![0, 0, 0, 10, 10, 10])
+            .expect("global 模式混入");
+        assert!((g.share - (20.0 / 21.0) * 0.8).abs() < 1e-9, "{low:?}");
+        assert!((low.uniform_mass - (20.0 / 21.0) * 0.2).abs() < 1e-9, "{low:?}");
+        let sum: f64 = low.patterns.iter().map(|p| p.share).sum::<f64>() + low.uniform_mass;
+        assert!((sum - 1.0).abs() < 1e-9, "分布总和应为 1: {sum}");
+
+        let direct = b.smoothed_iv_patterns_for_species("达标").expect("达标个体");
+        assert_eq!(direct.patterns.len(), 1);
+        assert_eq!(direct.patterns[0].ivs, vec![0, 0, 0, 0, 10, 10]);
+        assert!((direct.patterns[0].share - 1.0).abs() < 1e-9);
+        assert_eq!(direct.uniform_mass, 0.0);
+
+        let member_low = member_prior(10, "平和", [10, 10, 10, 0, 0, 0], ["M1", "M2", "M3", "M4"]);
+        let mixed = b
+            .smoothed_iv_patterns_for_member("达标", &member_low)
+            .expect("成员个体");
+        let m = mixed
+            .patterns
+            .iter()
+            .find(|p| p.ivs == vec![10, 10, 10, 0, 0, 0])
+            .expect("成员模式保留");
+        assert!((m.share - 1.0 / 3.0).abs() < 1e-9, "{mixed:?}");
+        let sp = mixed
+            .patterns
+            .iter()
+            .find(|p| p.ivs == vec![0, 0, 0, 0, 10, 10])
+            .expect("物种父层混入");
+        assert!((sp.share - 2.0 / 3.0).abs() < 1e-9, "{mixed:?}");
+        assert_eq!(mixed.uniform_mass, 0.0);
+    }
+
+    #[test]
+    fn v2_smoothed_member_builds_shrink_toward_species() {
+        let b = smoothing_bundle();
+        let member_low = member_prior(10, "平和", [0, 0, 0, 0, 0, 10], ["M1", "M2", "M3", "M4"]);
+        let mixed = b.smoothed_member_builds_for("达标", &member_low);
+        let m = mixed
+            .iter()
+            .find(|e| e.skills == vec!["M1", "M2", "M3", "M4"])
+            .expect("成员组建保留");
+        assert!((m.probability - 1.0 / 3.0).abs() < 1e-9, "{mixed:?}");
+        let s = mixed
+            .iter()
+            .find(|e| e.skills == vec!["S1", "S2", "S3", "S4"])
+            .expect("物种父层混入");
+        assert!((s.probability - 2.0 / 3.0).abs() < 1e-9, "{mixed:?}");
+        let total: f64 = mixed.iter().map(|e| e.probability).sum();
+        assert!((total - 1.0).abs() < 1e-9, "{total}");
+
+        let member_direct = member_prior(30, "平和", [0, 0, 0, 0, 0, 10], ["M1", "M2", "M3", "M4"]);
+        let raw = b.smoothed_member_builds_for("达标", &member_direct);
+        assert_eq!(raw.len(), 1);
+        assert_eq!(raw[0].skills, vec!["M1", "M2", "M3", "M4"]);
+    }
+
+    #[test]
+    fn v2_smoothed_methods_stay_none_without_v2_fields() {
+        let b = PriorBundle {
+            schema_version: SCHEMA_VERSION_V1.to_string(),
+            generated_at: "2026-12-24T00:00:00Z".to_string(),
+            season: SeasonRef::default(),
+            segment: "test".to_string(),
+            source: SourceInfo::default(),
+            shrinkage_k: 20.0,
+            min_species_samples: 30,
+            species: HashMap::from([(
+                "无v2".to_string(),
+                SpeciesPrior {
+                    n: 5,
+                    ..Default::default()
+                },
+            )]),
+            families: HashMap::new(),
+            type_combos: HashMap::new(),
+            global: AggregatePrior::default(),
+            teams: TeamPrior::default(),
+            coverage: Coverage::default(),
+        };
+        assert!(b.smoothed_natures_for_species("无v2").is_none());
+        assert!(b.smoothed_iv_patterns_for_species("无v2").is_none());
+        let empty_member = TeamMemberPrior::default();
+        assert!(b.smoothed_natures_for_member("无v2", &empty_member).is_none());
+        assert!(b.smoothed_iv_patterns_for_member("无v2", &empty_member).is_none());
+        assert!(b.smoothed_member_builds_for("无v2", &empty_member).is_empty());
     }
 
     #[test]
