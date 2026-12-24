@@ -38,6 +38,11 @@ export function consumePendingFeedbackPrompt(): PendingFeedbackPrompt | null {
   return p;
 }
 
+/** 仅作废待弹机会（不返回内容；新局边界 / 静默离开 / 手动停止路径用）。 */
+export function clearPendingFeedbackPrompt(): void {
+  pending = null;
+}
+
 /** 浮窗侧弹「局末补充」卡片（主窗 → 浮窗；载荷暂空）。战斗卡不可见时浮窗自行回传跳过。 */
 export async function requestOverlayFeedbackPrompt(): Promise<void> {
   await emit(EV_OVERLAY_FEEDBACK_PROMPT, { json: JSON.stringify({}) });

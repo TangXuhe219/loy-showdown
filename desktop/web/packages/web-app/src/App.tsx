@@ -155,6 +155,8 @@ import NotificationToast from './components/challenge/NotificationToast';
 import BattlePatchChannel from './lib/battlePatch';
 // ADR-493 D3：对局总结全局 Host（第一局结束后主动询问 / 自动生成触发）
 import BattleSummaryHost from './components/battle/BattleSummaryHost';
+// 2026-12-25 隐私政策 v2：已同意但版本落后的用户需看全文重新同意
+import PrivacyPolicyReconsentGate from './components/legal/PrivacyPolicyReconsentGate';
 import TraitQuizDialog from './components/TraitQuizDialog';
 // ADR-079：开发进度公告弹窗（悬浮助手开发中公示；管理端公告打「开发进度」标签即弹，可关闭）
 import DevProgressPopup from './components/DevProgressPopup';
@@ -866,6 +868,7 @@ export default function App() {
       <BattlePatchChannel />
       {/* ADR-493 D3：对局总结全局 Host（第一局结束后主动询问 + 自动生成触发；不阻断对局结算） */}
       <BattleSummaryHost />
+      <PrivacyPolicyReconsentGate />
       {/* ADR-075：每日特性快评弹窗（登录态自管拉取，当日未答才弹；内部会话级幂等） */}
       <TraitQuizDialog />
       {/* ADR-079：开发进度公告弹窗（公开端自管拉取，命中「开发进度」标签且未关闭过才弹）。

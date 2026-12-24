@@ -5,9 +5,8 @@
  * - 撤回：请求服务端置空同意时间，此后 /analytics/upload 与 analytics/turns 返回 403
  *
  * 入口：设置页「隐私设置」、注册页《隐私政策》勾选链接
- * 正文消费 legal_privacy_web_title_/body_1..7 键（对应权威文档 temp_references/docs/隐私政策_Web版.md，
- * Web 版不含 App 版的屏幕捕获/OCR/样本贡献条款——legal_privacy_* 31 键为 App 版正文留作他处消费）；
- * 标题一旧文案「一、我们是否接收新增粉丝通知」系合并残留，按权威文档修正为「一、我们是谁」
+ * 正文消费 legal_privacy_web_title_/body_1..12 键（2026-12-25 政策 v2 新增第十二节；
+ * 正文组件与政策更新重同意门共用 PrivacyPolicyBody）。
  * ✅ 符合 L1-003（UI 仅渲染）、L1-014（状态经 privacyConsentStore）、L1-005（经 API 层）
  */
 import { useEffect, useState } from 'react';
@@ -15,10 +14,12 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { colors, spacing, typography, borderRadius } from '@loyshowdown/shared-ui';
 import { useAuthStore } from '../stores/authStore';
-import { usePrivacyConsentStore } from '../stores/privacyConsentStore';
-
-/** 政策章节数（legal_privacy_web_title_/body_1..11；第 8 节 = ADR-089 云同步阵容训练贡献条款，第 9 节 = ADR-135 对手行为画像条款，第 10 节 = Beta 对局账本条款，第 11 节 = ADR-493 对局总结/可选训练贡献/公开分享条款） */
-const POLICY_SECTION_COUNT = 11;
+import {
+  PRIVACY_POLICY_EFFECTIVE_DATE,
+  PRIVACY_POLICY_VERSION,
+  usePrivacyConsentStore,
+} from '../stores/privacyConsentStore';
+import PrivacyPolicyBody from '../components/legal/PrivacyPolicyBody';
 
 export default function PrivacyPolicyPage() {
   const { t } = useTranslation();
@@ -67,16 +68,14 @@ export default function PrivacyPolicyPage() {
       >
         {t('back')}
       </button>
-      <h1 data-testid="privacy_title" style={{ ...typography.h2, color: colors.text, marginBottom: spacing.lg }}>
+      <h1 data-testid="privacy_title" style={{ ...typography.h2, color: colors.text, marginBottom: spacing.xs }}>
         {t('privacy_dialog_title')}
       </h1>
+      <div data-testid="privacy_effective_date" style={{ ...typography.caption, color: colors.textTertiary, marginBottom: spacing.lg }}>
+        {t('privacy_effective_date_label', { date: PRIVACY_POLICY_EFFECTIVE_DATE, version: PRIVACY_POLICY_VERSION })}
+      </div>
 
-      {Array.from({ length: POLICY_SECTION_COUNT }, (_, i) => i + 1).map((n) => (
-        <div key={n} style={{ marginBottom: spacing.lg }}>
-          <h2 style={{ ...typography.h3, color: colors.text, marginBottom: spacing.sm }}>{t(`legal_privacy_web_title_${n}`)}</h2>
-          <p style={{ ...typography.body, color: colors.textSecondary, lineHeight: 1.8, whiteSpace: 'pre-line' }}>{t(`legal_privacy_web_body_${n}`)}</p>
-        </div>
-      ))}
+      <PrivacyPolicyBody />
 
       {/* ADR-027：同 / 撤回（仅登录；无显式开关，动作随文档页*/}
       {account && (

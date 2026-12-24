@@ -7,7 +7,9 @@
  * - recordMode：对局记录模式（manual=手动 / auto=自动，默认 manual，对齐 Android KEY_RECORD_MODE）
  * - eventDisplaySpeed：事件展示速度（B7 · 对齐 Flutter EventDisplaySpeed：
  *   控制回合事件浮层 TurnEventBanner 逐条展示的间隔，默认 normal=0.6s/条）
- * - autoBattleSummary：对局结束自动生成对局总结（ADR-493 D3；默认关；消耗用户 BYOK 模型额度）
+ * - autoBattleSummary：对局结束自动生成对局总结（ADR-493 D3；2026-12-25 起默认开并引导确认；
+ *   消耗用户 BYOK 模型额度；显式关闭过则保留关闭）
+ * - backfillAiAdvice：赛后补全 AI 建议（实验性；默认关；单独开关，委婉口径）
  *
  * 迁移说明：
  * - 旧 key `loy_web_battle_settings` → 新 key `loy.battle_settings.v2`（首启自动迁移）
@@ -36,8 +38,10 @@ export interface BattleSettingsState {
   acceptChallengeEnabled: boolean;
   recordMode: 'manual' | 'auto';
   eventDisplaySpeed: EventDisplaySpeed;
-  /** ADR-493 D3：对局结束自动生成对局总结（默认关；开关文案见 i18n settings_auto_battle_summary）。 */
+  /** ADR-493 D3：对局结束自动生成对局总结（2026-12-25 起默认开并引导确认）。 */
   autoBattleSummary: boolean;
+  /** 2026-12-25：赛后补全 AI 建议（实验性；默认关；会使用用户配置模型并消耗额度）。 */
+  backfillAiAdvice: boolean;
   /** 启动时从 localStorage 读取（含旧 key 迁移） */
   init: () => void;
   setAllowAiOpponent: (v: boolean) => void;
@@ -45,15 +49,17 @@ export interface BattleSettingsState {
   setRecordMode: (m: 'manual' | 'auto') => void;
   setEventDisplaySpeed: (s: EventDisplaySpeed) => void;
   setAutoBattleSummary: (v: boolean) => void;
+  setBackfillAiAdvice: (v: boolean) => void;
 }
 
-/** 默认值（对齐 Flutter lib/models/battle_settings.dart：两项均默认开启；autoBattleSummary 默认关） */
+/** 默认值（对齐 Flutter lib/models/battle_settings.dart：两项均默认开启；autoBattleSummary 默认开；backfill 默认关） */
 const DEFAULTS = {
   allowAiOpponent: true,
   acceptChallengeEnabled: true,
   recordMode: 'manual' as const,
   eventDisplaySpeed: 'normal' as const,
-  autoBattleSummary: false,
+  autoBattleSummary: true,
+  backfillAiAdvice: false,
 };
 
 interface CacheShape {
@@ -62,6 +68,7 @@ interface CacheShape {
   recordMode?: string;
   eventDisplaySpeed?: string;
   autoBattleSummary?: boolean;
+  backfillAiAdvice?: boolean;
 }
 
 function loadCache(): CacheShape {
@@ -107,7 +114,8 @@ export const useBattleSettingsStore = create<BattleSettingsState>((set, get) => 
       eventDisplaySpeed: (cached.eventDisplaySpeed === 'slow' || cached.eventDisplaySpeed === 'normal' || cached.eventDisplaySpeed === 'fast')
         ? cached.eventDisplaySpeed
         : DEFAULTS.eventDisplaySpeed,
-      autoBattleSummary: cached.autoBattleSummary === true,
+      autoBattleSummary: cached.autoBattleSummary ?? DEFAULTS.autoBattleSummary,
+      backfillAiAdvice: cached.backfillAiAdvice ?? DEFAULTS.backfillAiAdvice,
     });
   },
 
@@ -134,5 +142,10 @@ export const useBattleSettingsStore = create<BattleSettingsState>((set, get) => 
   setAutoBattleSummary: (v) => {
     set({ autoBattleSummary: v });
     saveCache({ ...get(), autoBattleSummary: v });
+  },
+
+  setBackfillAiAdvice: (v) => {
+    set({ backfillAiAdvice: v });
+    saveCache({ ...get(), backfillAiAdvice: v });
   },
 }));

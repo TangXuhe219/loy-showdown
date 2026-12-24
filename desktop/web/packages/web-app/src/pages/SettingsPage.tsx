@@ -851,7 +851,7 @@ export default function SettingsPage() {
               disabled={!trainingLoaded || trainingUpdating}
             />
             <div style={{ height: 1, background: colors.border, margin: '0 16px' }} />
-            {/* ADR-493 D6：对局总结上传训练贡献（opt-in，默认关；上传原样、训练导出脱敏） */}
+            {/* 2026-12-25：上传对局记录总项（合并原「上传对局总结」；生成与上传分开） */}
             <SwitchRow
               Icon={FileText}
               title={t('settings_summary_upload_consent')}
@@ -859,6 +859,26 @@ export default function SettingsPage() {
               checked={summaryUploadLoaded && summaryUploadOptIn}
               onChange={handleSummaryUploadChange}
               disabled={!summaryUploadLoaded || summaryUploadUpdating}
+            />
+            <div
+              data-testid="settings_upload_battle_records_detail"
+              style={{
+                padding: `0 ${spacing.lg}px ${spacing.md}px 48px`,
+                ...typography.caption,
+                color: colors.textSecondary,
+                lineHeight: 1.55,
+              }}
+            >
+              {t('settings_summary_upload_consent_desc_detail')}
+            </div>
+            <div style={{ height: 1, background: colors.border, margin: '0 16px' }} />
+            {/* 2026-12-25：赛后补全 AI 建议（实验性；默认关；单独开关） */}
+            <SwitchRow
+              Icon={Bot}
+              title={t('settings_after_battle_backfill')}
+              subtitle={t('settings_after_battle_backfill_desc')}
+              checked={battle.backfillAiAdvice}
+              onChange={battle.setBackfillAiAdvice}
             />
             {/* ── 细粒度撤回开关（合规清单 §3.2 / ADR-028，与注销入口分开）──
                 Web 特化：仅「记住密码」「反馈/截图」两个有实际撤回行为；

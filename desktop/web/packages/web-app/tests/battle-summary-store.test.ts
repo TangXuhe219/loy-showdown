@@ -86,17 +86,22 @@ test('battleSummaryStore：保存/读取/覆盖/删除；损坏数据忽略', as
   assert.equal(getBattleSummary('bad'), undefined);
 });
 
-test('battleSettingsStore：autoBattleSummary 默认关；开启后持久化并可重新 init 读回', () => {
+test('battleSettingsStore：autoBattleSummary 默认开；显式关闭可持久化；backfill 默认关', () => {
   store.clear();
   const s = useBattleSettingsStore.getState();
   s.init();
+  // 2026-12-25：默认开（引导开启）；旧缓存无字段也回落为开
+  assert.equal(useBattleSettingsStore.getState().autoBattleSummary, true);
+  assert.equal(useBattleSettingsStore.getState().backfillAiAdvice, false);
+  s.setAutoBattleSummary(false);
+  s.setBackfillAiAdvice(true);
   assert.equal(useBattleSettingsStore.getState().autoBattleSummary, false);
-  s.setAutoBattleSummary(true);
-  assert.equal(useBattleSettingsStore.getState().autoBattleSummary, true);
-  // 重新 init 应读回 true
-  useBattleSettingsStore.setState({ autoBattleSummary: false });
+  assert.equal(useBattleSettingsStore.getState().backfillAiAdvice, true);
+  // 重新 init 应读回显式选择
+  useBattleSettingsStore.setState({ autoBattleSummary: true, backfillAiAdvice: false });
   useBattleSettingsStore.getState().init();
-  assert.equal(useBattleSettingsStore.getState().autoBattleSummary, true);
+  assert.equal(useBattleSettingsStore.getState().autoBattleSummary, false);
+  assert.equal(useBattleSettingsStore.getState().backfillAiAdvice, true);
 });
 
 test('battleSummaryAsk：按账号 + 版本分别记已询问', () => {

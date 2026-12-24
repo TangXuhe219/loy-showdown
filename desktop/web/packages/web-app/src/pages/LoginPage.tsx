@@ -237,6 +237,8 @@ export default function LoginPage() {
     setError(null);
     try {
       const session = await authApi.register(regUsername.trim(), regPassword, regEmail.trim(), regCode, agreedPrivacyPolicy, agreedUserAgreement);
+      // 2026-12-25 政策 v2：注册页已勾选同意当前版本，本地记版本避免登录后被误判为旧版本重同意
+      usePrivacyConsentStore.getState().recordLocalPolicyAcceptance();
       setSession(session);
       afterAuth();
       claimDailyCoins();

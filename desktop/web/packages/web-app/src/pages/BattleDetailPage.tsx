@@ -11,7 +11,7 @@
  * ✅ 符合 L1-003（UI 仅渲染）、L1-008/L2-018（令牌化）、L1-016（多形态收敛）、L1-019（缺数据不造）
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft, FileText, Film, Share2 } from 'lucide-react';
 import {
@@ -259,6 +259,7 @@ function topButtonStyle(primary = false): React.CSSProperties {
 export default function BattleDetailPage() {
   const { battleId } = useParams();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { t } = useTranslation();
   const account = useAuthStore((s) => s.account);
   // 数据通道：本地 battles 存储（对局结束自动写入，见 battleRecordStore）；无记录不回退演示数据。
@@ -382,6 +383,17 @@ export default function BattleDetailPage() {
   // ADR-143：回放帧异步读取（IndexedDB）；无回放/读失败 = 不显示回放区（不阻断详情页）。
   const [replay, setReplay] = useState<ReplayRecord | null>(null);
   const [replayTurn, setReplayTurn] = useState<number | null>(null);
+  // 2026-12-25：从对局总结通知/反馈问题跳入时定位到对局总结区块（?summary=1[&turn=N]）
+  useEffect(() => {
+    if (searchParams.get('summary') !== '1') return;
+    const turnRaw = searchParams.get('turn');
+    const turnNum = turnRaw ? Number(turnRaw) : NaN;
+    if (Number.isInteger(turnNum) && turnNum > 0) setReplayTurn(turnNum);
+    const timer = window.setTimeout(() => {
+      document.getElementById('battle-summary')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [searchParams, battleId]);
   // ADR-493：对局概况分享卡弹层
   const [shareOpen, setShareOpen] = useState(false);
   // 2026-11-23（ADR-388）：回合记录默认「行动」视图（只保留行动行）；
@@ -620,14 +632,16 @@ export default function BattleDetailPage() {
       )}
 
       {/* ADR-493 D3：对局总结常驻入口（无回放帧也可见；放在回放之后、回合记录之前） */}
-      <HarmonyCard style={{ marginBottom: spacing.md }} padding={spacing.lg}>
-        <BattleReplayAi
-          battle={battle}
-          frames={replay?.frames ?? []}
-          currentTurn={replayTurn}
-          savedWhole={replay?.analysis?.wholeGame}
-        />
-      </HarmonyCard>
+      <div id="battle-summary">
+        <HarmonyCard style={{ marginBottom: spacing.md }} padding={spacing.lg}>
+          <BattleReplayAi
+            battle={battle}
+            frames={replay?.frames ?? []}
+            currentTurn={replayTurn}
+            savedWhole={replay?.analysis?.wholeGame}
+          />
+        </HarmonyCard>
+      </div>
 
       {/* 回合事件列表（B18 结构化事件 tile；旧记录回退文本行） */}
       <HarmonyCard padding={spacing.lg}>
@@ -1149,14 +1163,16 @@ function CloudBattleDetail({
       )}
 
       {/* ADR-496：主区顺序 回放 → 对局总结 → 回合记录（云端详情同样呈现） */}
-      <HarmonyCard style={{ marginBottom: spacing.md }} padding={spacing.lg}>
-        <BattleReplayAi
-          battle={shadowBattle}
-          frames={cloudFrames}
-          currentTurn={shadowTurn}
-          savedWhole={shadow?.analysis?.wholeGame}
-        />
-      </HarmonyCard>
+      <div id="battle-summary">
+        <HarmonyCard style={{ marginBottom: spacing.md }} padding={spacing.lg}>
+          <BattleReplayAi
+            battle={shadowBattle}
+            frames={cloudFrames}
+            currentTurn={shadowTurn}
+            savedWhole={shadow?.analysis?.wholeGame}
+          />
+        </HarmonyCard>
+      </div>
 
       {cloudTurns.length > 0 && (
         <HarmonyCard padding={spacing.lg}>
