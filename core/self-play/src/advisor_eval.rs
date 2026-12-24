@@ -470,8 +470,9 @@ pub struct EvalManifestOut {
     pub oracle_config: OracleConfig,
     pub arms: Vec<ArmSpec>,
     pub threads: usize,
-    /// ADR-487 Batch B 复验：belief 臂注入的 `prior_bundle/v1` 版本锚
-    /// （`prior_bundle/v1@<fnv1a64>`）；未注入时省略（旧报告字段向后兼容）。
+    /// ADR-487 Batch B 复验：belief 臂注入的 `prior_bundle` 版本锚
+    /// （`<schema_version>@<fnv1a64>`，如 `prior_bundle/v1@…` / `prior_bundle/v2@…`）；
+    /// 未注入时省略（旧报告字段向后兼容）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub belief_prior: Option<String>,
 }
@@ -2680,10 +2681,11 @@ pub fn compute_advisor_eval(cfg: &AdvisorEvalConfig) -> Result<EvalRunOutput> {
                         .unwrap_or_default();
                     anyhow!("belief_prior 校验失败（{} 条问题；首个: {first}）", issues.len())
                 })?;
+                let schema = bundle_prior.schema_version.clone();
                 let hash = manifest::fnv1a64(raw.as_bytes());
                 (
                     Some(std::sync::Arc::new(bundle_prior)),
-                    Some(format!("prior_bundle/v1@{hash:016x}")),
+                    Some(format!("{schema}@{hash:016x}")),
                 )
             }
             None => (None, None),
