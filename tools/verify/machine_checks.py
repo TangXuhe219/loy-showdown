@@ -64,6 +64,7 @@ class Inputs:
     artifact: Path | None = None
     snapshot: Path | None = None
     ledger: Path | None = None
+    trace_dir: Path | None = None
 
 
 INPUTS = Inputs()
@@ -742,8 +743,227 @@ def check_gs3_eval() -> Check:
                  str(log))
 
 
+# ── B 轨 B0：decision_trace 实机采集机判（ADR-530；PR #413/#422） ─────────────
+
+_TRACE_OVERLAY_SCHEMA = "decision_trace_overlay/v1"
+_TRACE_SAMPLE_SCHEMA = "realtime_decision_sample/v1"
+_TRACE_DEFAULT_LLM_REASONS = {
+    "llm_not_captured_in_realtime_sample",
+    "not_requested_or_no_advice",
+    "no_advice_at_decision",
+    "unknown_model_source",
+}
+_TRACE_FORBIDDEN_KEYS = {
+    "truth", "hiddenTruth", "hidden", "uid", "playerId", "myPlayerId", "nickname",
+    "nickName", "hidden_nature", "hiddenNature", "hidden_iv", "hiddenIv",
+    "hidden_skills", "hiddenSkills", "hidden_lead", "hiddenLead",
+}
+
+
+def _walk_keys(obj):
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            yield k
+            yield from _walk_keys(v)
+    elif isinstance(obj, list):
+        for v in obj:
+            yield from _walk_keys(v)
+
+
+def _trace_inputs() -> tuple[Path, Path] | str:
+    d = INPUTS.trace_dir
+    if not d or not d.is_dir():
+        return "缺 --trace-dir 或目录不存在"
+    sp = d / "decision_samples.jsonl"
+    op = d / "decision_trace_overlays.jsonl"
+    if not sp.is_file() or not op.is_file():
+        return f"缺输入文件：{sp.name if not sp.is_file() else op.name}（需 {sp.name} + {op.name}）"
+    return sp, op
+
+
+def _read_jsonl(path: Path) -> tuple[list[dict], int]:
+    rows: list[dict] = []
+    bad = 0
+    try:
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                obj = json.loads(line)
+            except Exception:
+                bad += 1
+                continue
+            if isinstance(obj, dict):
+                rows.append(obj)
+            else:
+                bad += 1
+    except OSError:
+        return [], 1
+    return rows, bad
+
+
+def check_trace_capture() -> Check:
+    """V-WIN-205 机判 A：原始侧车文件合法（samples + decision_trace_overlay/v1）。"""
+    key, title = "TRACE-CAPTURE", "B 轨 decision_trace 侧车采集（samples+overlays 原始文件完整）"
+    setup = _trace_inputs()
+    if isinstance(setup, str):
+        return Check(key, title, UNVERIFIED, setup)
+    sp, op = setup
+    srows, sbad = _read_jsonl(sp)
+    orows, obad = _read_jsonl(op)
+    samples = [r for r in srows if r.get("schema") == _TRACE_SAMPLE_SCHEMA and r.get("type") == "sample"]
+    settles = [r for r in srows if r.get("schema") == _TRACE_SAMPLE_SCHEMA and r.get("type") == "settle"]
+    if sbad or obad:
+        return Check(key, title, FAIL, f"JSONL 坏行：samples_bad={sbad} overlays_bad={obad}")
+    if not samples:
+        return Check(key, title, UNVERIFIED, "decision_samples.jsonl 无 sample 行（还没打对局或未开采样）")
+    if not orows:
+        return Check(key, title, FAIL, f"有 {len(samples)} 条样本但 decision_trace_overlays.jsonl 为空（LLM 侧车未落盘）")
+
+    errors: list[str] = []
+    llm_present = 0
+    for i, r in enumerate(orows):
+        if r.get("schema") != _TRACE_OVERLAY_SCHEMA:
+            errors.append(f"overlay[{i}] schema={r.get('schema')!r}")
+            continue
+        if not isinstance(r.get("turn"), int):
+            errors.append(f"overlay[{i}] turn 非整数")
+        if not isinstance(r.get("stateFingerprint"), str) or not r.get("stateFingerprint"):
+            errors.append(f"overlay[{i}] 缺 stateFingerprint")
+        arm = r.get("llm")
+        if not isinstance(arm, dict) or not isinstance(arm.get("present"), bool):
+            errors.append(f"overlay[{i}] llm 臂缺 present(bool)")
+        else:
+            if arm["present"]:
+                llm_present += 1
+                if arm.get("recommendedActionId") is None and not arm.get("fallbackReason"):
+                    errors.append(f"overlay[{i}] llm.present=true 但既无 recommendedActionId 也无 fallbackReason")
+            elif not isinstance(arm.get("nullReason"), str) or not arm.get("nullReason"):
+                errors.append(f"overlay[{i}] llm.present=false 但缺 nullReason")
+        for k in _walk_keys(r):
+            if isinstance(k, str) and (k.startswith("truth_") or k in _TRACE_FORBIDDEN_KEYS):
+                errors.append(f"overlay[{i}] 含禁用键 {k}")
+                break
+
+    log_note = ""
+    if INPUTS.log and INPUTS.log.is_file():
+        lines = _log_lines() or []
+        audit = sum(1 for ln in lines if "[llm-audit] kind=decision" in ln)
+        summaries = sum(1 for ln in lines if "[llm-summary]" in ln)
+        if audit == 0:
+            errors.append("assistant.log 无 [llm-audit] kind=decision 行")
+        elif len(orows) > audit:
+            errors.append(f"overlays={len(orows)} > llm-audit decisions={audit}（侧车多于决策点，疑似重复/串号）")
+        if summaries == 0:
+            errors.append("assistant.log 无 [llm-summary] 行")
+        log_note = f"；audit_decisions={audit} summaries={summaries}"
+
+    if errors:
+        return Check(key, title, FAIL, "；".join(errors[:6]), str(INPUTS.trace_dir))
+    return Check(
+        key,
+        title,
+        PASS,
+        f"samples={len(samples)} settles={len(settles)} overlays={len(orows)} llm_present={llm_present}{log_note}",
+        str(INPUTS.trace_dir),
+    )
+
+
+def check_trace_join() -> Check:
+    """V-WIN-205 机判 B：builder 离线合并 decision_trace/v1（确定性 + 字段/隐私/join 校验）。"""
+    key, title = "TRACE-JOIN", "B 轨 decision_trace 离线合并（builder 双跑确定性 + schema/隐私/join）"
+    setup = _trace_inputs()
+    if isinstance(setup, str):
+        return Check(key, title, UNVERIFIED, setup)
+    sp, op = setup
+    srows, sbad = _read_jsonl(sp)
+    orows, obad = _read_jsonl(op)
+    samples = [r for r in srows if r.get("schema") == _TRACE_SAMPLE_SCHEMA and r.get("type") == "sample"]
+    if sbad or obad or not samples or not orows:
+        return Check(key, title, UNVERIFIED, f"输入不足/坏行：samples={len(samples)} overlays={len(orows)} bad={sbad}+{obad}")
+
+    stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+    out_base = EVIDENCE_DIR / f"decision_trace_join_{stamp}"
+    out1, out2 = out_base / "out1", out_base / "out2"
+    out_base.mkdir(parents=True, exist_ok=True)
+    for out in (out1, out2):
+        code, log, tail = _run(
+            [sys.executable, "tools/ml/build_decision_trace_v1.py",
+             "--input", str(sp), "--overlay", str(op), "--out", str(out)],
+            REPO, "trace-join", timeout=300,
+        )
+        if code != 0:
+            return Check(key, title, FAIL, f"builder 退出码 {code}：{tail}", str(log))
+    p1, p2 = out1 / "decision_trace_v1.jsonl", out2 / "decision_trace_v1.jsonl"
+    if not p1.is_file():
+        return Check(key, title, FAIL, "builder 未产出 decision_trace_v1.jsonl", str(out_base))
+    if p1.read_bytes() != p2.read_bytes():
+        return Check(key, title, FAIL, "builder 双跑输出不一致（非确定性）", str(out_base))
+
+    manifest = json.loads((out1 / "decision_trace_manifest.json").read_text(encoding="utf-8"))
+    counts = manifest.get("counts") or {}
+    rows, bad = _read_jsonl(p1)
+    errors: list[str] = []
+    if bad or len(rows) != int(counts.get("kept", -1)):
+        errors.append(f"行数不符 kept={counts.get('kept')} parsed={len(rows)} bad={bad}")
+    if int(counts.get("invalid_rows", 0)) != 0:
+        errors.append(f"invalid_rows={counts.get('invalid_rows')}")
+    if int(counts.get("overlay_hits", 0)) <= 0:
+        errors.append("overlay_hits=0（侧车未命中任何样本）")
+    if int(counts.get("kept", 0)) <= 0:
+        errors.append("kept=0")
+
+    code, vlog, vtail = _run(
+        [sys.executable, "tools/ml/verify_decision_trace.py", "--input", str(p1), "--mode", "raw_local"],
+        REPO, "trace-verify", timeout=300,
+    )
+    if code != 0:
+        errors.append(f"verify_decision_trace 未过：{vtail}")
+
+    joined = any(
+        (isinstance(r.get("llm"), dict) and r["llm"].get("present") is True)
+        or (isinstance(r.get("llm"), dict) and r["llm"].get("nullReason") not in _TRACE_DEFAULT_LLM_REASONS)
+        for r in rows
+    )
+    if not joined:
+        errors.append("未见 overlay 合并痕迹（llm 臂全是默认未采集原因）")
+    if not any(((r.get("outcome") or {}).get("result") in ("win", "loss")) for r in rows):
+        errors.append("outcome 全 unknown（对局未结算/未 join 到 settle）")
+
+    # join 歧义：同一 (turn, fp) 在多局样本/侧车各出现多次时可能错配（单局实机应为 0）
+    from collections import Counter
+    sk = Counter((r.get("turn"), r.get("stateFingerprint")) for r in samples)
+    ok_ = Counter((r.get("turn"), r.get("stateFingerprint")) for r in orows)
+    ambiguous = [k for k in sk if sk[k] > 1 and ok_.get(k, 0) > 1]
+    if ambiguous:
+        errors.append(f"join 歧义键 {len(ambiguous)} 个（多局混文件；请只放单局 samples/overlays）：{ambiguous[:2]}")
+
+    for i, r in enumerate(rows):
+        for k in _walk_keys(r):
+            if isinstance(k, str) and (k.startswith("truth_") or k in _TRACE_FORBIDDEN_KEYS):
+                errors.append(f"trace[{i}] 含禁用键 {k}")
+                break
+        if "featuresBase64" in (r.get("observed") or {}):
+            errors.append(f"trace[{i}] 默认不应含 featuresBase64")
+            break
+
+    if errors:
+        return Check(key, title, FAIL, "；".join(errors[:6]), str(out_base))
+    return Check(
+        key,
+        title,
+        PASS,
+        f"kept={len(rows)} overlay_hits={counts.get('overlay_hits')} samples={counts.get('samples_read')} "
+        f"deterministic=yes double_run_match=yes",
+        str(out_base),
+    )
+
+
 CHECKS = [
     ("GS3-EVAL", check_gs3_eval),
+    ("TRACE-CAPTURE", check_trace_capture),
+    ("TRACE-JOIN", check_trace_join),
     ("REPLAY-PANEL", check_panel_replay),
     ("TRUTH-CHANNEL", check_truth_channel),
     ("STARTER-TRUTH", check_starter_truth),
@@ -801,8 +1021,55 @@ def selftest() -> int:
         and cap == [("unknown", "no_turn_stream")]
         and quick == [("3", "2", "1", "0")]
     )
+    # B 轨 B0 trace 机判自测：合成单局 samples/overlays → 两个 key 均 PASS
+    import tempfile
+    global EVIDENCE_DIR
+    trace_ok = False
+    with tempfile.TemporaryDirectory(prefix="trace_selftest_") as td:
+        tp = Path(td)
+        sample = {
+            "schema": _TRACE_SAMPLE_SCHEMA, "type": "sample", "sessionId": "sess-selftest",
+            "turn": 1, "stateFingerprint": "fp-selftest", "capturedAt": "prev_tick",
+            "encoderVersion": "v5", "featuresDim": 1, "featuresBase64": "AAAA",
+            "candidates": [{"action_id": "use_skill:0", "slot": 0, "label": "技能0",
+                            "energy_cost": 1, "affordable": True, "is_forced_switch": False}],
+            "chosen": {"actionId": "use_skill:0", "slot": 0, "kind": "skill",
+                       "matchedBy": "candidate_label", "label": "技能0"},
+            "chosenInLegal": True,
+            "model": {"source": "engine", "state": "ok", "bestActionId": "use_skill:0",
+                      "bestAction": "技能0", "bestActionLabel": "技能0",
+                      "engineBestActionId": "use_skill:0", "alternatives": []},
+        }
+        settle = {"schema": _TRACE_SAMPLE_SCHEMA, "type": "settle", "sessionId": "sess-selftest",
+                  "resultCode": 1, "value": 1}
+        overlay = {"schema": _TRACE_OVERLAY_SCHEMA, "overlayId": "ov-selftest", "ts": 1000,
+                   "sessionId": "display-selftest", "turn": 1, "stateFingerprint": "fp-selftest",
+                   "llm": {"present": False, "state": None, "nullReason": "mode_local"}}
+        (tp / "decision_samples.jsonl").write_text(
+            json.dumps(sample, ensure_ascii=False) + "\n" + json.dumps(settle, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+        (tp / "decision_trace_overlays.jsonl").write_text(
+            json.dumps(overlay, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+        old_inputs = INPUTS
+        old_evidence = EVIDENCE_DIR
+        INPUTS = Inputs(trace_dir=tp, log=None)
+        EVIDENCE_DIR = tp / "evidence"
+        try:
+            c_cap = check_trace_capture()
+            c_join = check_trace_join()
+            trace_ok = c_cap.status == PASS and c_join.status == PASS
+            if not trace_ok:
+                print(f"[selftest] trace capture={c_cap.status} {c_cap.detail}")
+                print(f"[selftest] trace join={c_join.status} {c_join.detail}")
+        finally:
+            INPUTS = old_inputs
+            EVIDENCE_DIR = old_evidence
+    ok = ok and trace_ok
     print(f"[selftest] vision stats={st}")
     print(f"[selftest] dmg rust={len(dmg_rust)} cap={cap} quick={quick}")
+    print(f"[selftest] trace_ok={trace_ok}")
     print(f"[selftest] {'PASS' if ok else 'FAIL'}")
     return 0 if ok else 1
 
@@ -814,6 +1081,7 @@ def main() -> int:
     ap.add_argument("--artifact", default="", help="产物目录（预留；当前 PKG-ORT 读仓库资源）")
     ap.add_argument("--snapshot", default="", help="报错快照 issue_*.json（预留）")
     ap.add_argument("--ledger", default="", help="battle_ledger/ledger_* 目录（IDENTITY-REPLAY 用）")
+    ap.add_argument("--trace-dir", default="", help="decision trace 采集目录（含 decision_samples.jsonl + decision_trace_overlays.jsonl；TRACE-* 用）")
     ap.add_argument("--out", default="", help="报告输出路径（默认 docs/verify/reports/machine_<时间戳>.json）")
     ap.add_argument("--selftest", action="store_true", help="解析器自测")
     args = ap.parse_args()
@@ -832,6 +1100,7 @@ def main() -> int:
         artifact=Path(args.artifact) if args.artifact else None,
         snapshot=Path(args.snapshot) if args.snapshot else None,
         ledger=Path(args.ledger) if args.ledger else None,
+        trace_dir=Path(args.trace_dir) if args.trace_dir else None,
     )
     wanted = {k.strip() for k in args.only.split(",") if k.strip()}
     checks: list[Check] = []

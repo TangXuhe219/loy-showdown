@@ -113,6 +113,8 @@ MACHINE_KEYS = (
     # ADR-454（2026-12-04）：开局槽锚定 / 侧别证据排序 / 每局 sideAudit
     # （machine_checks.py 已发射这些键；此前漏登记 ⇒ 队列 --check 误报「machine 键未知」）
     "STARTER-TRUTH", "IDENTITY-EVIDENCE", "SIDE-AUDIT",
+    # ADR-530 B 轨 B0（2026-12-24）：decision_trace 实机采集/离线合并机判（machine_checks TRACE-*）
+    "TRACE-CAPTURE", "TRACE-JOIN",
 )
 RESULTS = ("pass", "fail", "unverified")
 
