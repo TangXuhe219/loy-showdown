@@ -57,6 +57,8 @@ pub mod advisor_search;
 /// 军师会话无损快照（ADR-460 P2：主窗 → 搜索 Worker 的 postcard 二进制通道）。
 pub mod advisor_snapshot;
 pub mod deep_advisor;
+/// A 轨/B 轨共用 observed 工具层（ADR-530/531：隐藏真值不变 + 公开先验允许）。
+pub mod observed_tool_layer;
 /// ADR-474 D1 决策点修订号跟踪器（同纪元内观测序修订计数；wasm/FFI 会话快照与
 /// 信念快照的 `identity.revision` 同源）。
 pub mod decision_revision;

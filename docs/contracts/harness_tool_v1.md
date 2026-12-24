@@ -1,0 +1,59 @@
+# `harness_tools/v1` 契约（observed 工具层 · A/B 轨共用）
+
+> 依据：ADR-530（AI 双轨路线 A 轨离线 LLM harness 教师 / B 轨反事实复盘）、ADR-531（observed 口径：
+> 隐藏真值不变 + 公开先验允许 / 双验收）。实现：`core/battle-ai/src/observed_tool_layer.rs`。
+
+## 1. 定位
+
+- **单一实现**：A 轨离线教师与 B 轨离线反事实复盘共用同一套 observed 只读工具，禁止各端自建
+  第二套模拟/信念/规则查询（L1-016 / L1-018）。
+- **observed-consistent（ADR-531）**：
+  - 对当前局隐藏真值不敏感（同公开观测、不同隐藏配置 ⇒ 工具输出逐值一致）；
+  - 允许并消费公开先验 `prior(o)`（阵容构成 / 常见培养 / 配招 / 剧本先验；只作分布/摘要，
+    不点断言；观测收窄先验；先验版本锚 `prior_version`）。
+- **oracle 隔离**：本工具层不提供全知 oracle Q / 隐藏配置 / 2×500 oracle；评估侧 oracle 只由
+  独立评估器使用，不进教师工具输出。
+- **纯逻辑**：无 IO / 网络 / 平台依赖（L2-004 / F12）；同输入同 seed 逐值一致。
+
+## 2. 工具清单（`harness_tools/v1`）
+
+| 工具 | 实现函数 | 输出 schema | 说明 |
+|---|---|---|---|
+| `state_projection` | `build_state_projection(state, side, snapshot, prior)` | `observed_state_projection/v1` | observed 状态投影：己方公开态（`OwnSideView`）+ 脱敏信念快照 + 合法动作 + 公开先验摘要（`PriorSummary`）；不含敌方隐藏字段/视觉 |
+| `legal_actions` | `build_legal_actions(state, side)` | `LegalAction[]`（`deep_advisor::legal_actions`） | 引擎 `LegalActionGenerator` 全量合法集（不裁剪）；只对己方 |
+| `belief_worlds` | `belief_worlds_out(snapshot, seed, domain, prior, k)` | `harness_belief_worlds/v1` | K 个 observed-consistent 世界摘要：权重 / 假设 / 槽位物种·技能·性格·特性·面板·来源 / `effective_worlds` / `fallback_reason` / `prior_version` / `lineup_hypotheses` |
+| `engine_simulate` / `evaluation` | `evaluate_actions_out(state, side, snapshot, seed, domain, prior, iterations, rollout_turns, k)` | `harness_action_eval/v1` | 复用 `run_belief_worlds_search` 的信念世界内根层动作估值（Q / visits / 世界间方差 / 世界数 / 降级码）；**不是**全知 oracle；预算由调用参数显式指定 |
+| `rule_codex` | `rule_codex_facts()` / `rule_codex_lookup(kind, name)` | JSON | 引擎单源 `rule_export` 事实 + materials 技能/特性/名词文本；未命中返回 None（不猜）；LLM 不自行做战斗算术 |
+
+## 3. 脱敏与隐藏不变性（关键实现）
+
+- **快照脱敏 `observed_consistent_snapshot`**：引擎态 `belief_snapshot/v1` 的
+  `identity.epoch` / `identity.state_fingerprint` 来自完整 `BattleState`（含未揭示敌方的物种等
+  隐藏字段），直接暴露会破坏隐藏真值不变性。工具层所有输入快照先经该函数：
+  清空引擎态指纹 → 以 observed 内容重算身份 hash 与 `snapshot_hash`（`hash_is_valid()` 保持 true）；
+  可见字段（HP/能量/已揭示）变化仍会改变 hash。
+- **先验**：`PriorSummary` 只输出公开统计（`schema_version` / `segment` / `source` / 模板 top20 /
+  共鸣分布 / 样本量）；`belief_worlds` / `evaluate_actions` 通过 `prior` 消费（`prior_version` 可见）；
+  无 prior 时显式 `prior_missing` 注释与 `legal_uniform`/哨兵回退码。
+- **测试（`observed_tool_layer` 单测）**：
+  - `tool_layer_is_hidden_truth_invariant`：同 observed、不同敌方隐藏物种/技能 ⇒
+    `state_projection` / `belief_worlds` / `evaluate_actions` 序列化逐字节一致；
+  - `tool_layer_is_prior_sensitive`：同 observed、不同公开先验 ⇒ 世界采样/先验摘要改变；
+  - `tool_layer_legal_actions_non_empty_and_rule_codex_works`：合法集非空、无先验显式标注、
+    未知查询返回 None。
+
+## 4. 已知边界（L1-019）
+
+- `evaluate_actions_out` 复用既有 `run_belief_worlds_search`（其 materialize/观测口径由
+  `world_sampler`/`world_search` 单点负责；工具层负责快照脱敏与先验传入）；回退单世界显式返回
+  `fallback_reason`；迭代/rollout 预算由调用方显式给出，不内置「最优」预算；
+- `belief_worlds_out` 返回采样世界的假设配置（来自公开先验+观测采样），**不是**隐藏真值；
+  基于其上的模拟/评估均只读、不写回状态；
+- `rule_codex_facts` 为静态规则材料；数值计算仍须引擎/评估器完成，不允许 LLM 自算；
+- 本 PR 只落 Rust 工具层（库）与契约；离线 runner / JSONL 工具桥 / 轨迹导出在后续批次接入
+  （见 ADR-530 D12、RM-AI-025）。
+
+## 5. 版本与合规
+
+- schema 变更即 bump `harness_tools/v1`；向后兼容优先（新增字段可选）；破坏性变更走 ADR；
+- ✅ L1-003 / L1-016 / L1-018 / L1-019 / L1-020；L2-004；ADR-530 / ADR-531；F8 / F12。
