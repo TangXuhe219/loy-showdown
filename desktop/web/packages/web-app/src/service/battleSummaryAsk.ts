@@ -14,6 +14,9 @@ import { safeGetItem, safeSetItem } from '../utils/safeStorage';
 /** 询问版本（功能版本键；将来若有新发现流程可 bump 重新询问一次）。 */
 export const BATTLE_SUMMARY_ASK_VERSION = '2026-12-16';
 
+/** 首局询问弹窗关闭事件（2026-12-25：给对局结束后的轻量反馈弹窗让路，避免双弹窗叠加）。 */
+export const BATTLE_SUMMARY_ASK_DISMISSED_EVENT = 'loy:battle-summary-ask-dismissed';
+
 function askKey(accountId: string | null): string {
   return `loy.battle_summary_ask.v1:${BATTLE_SUMMARY_ASK_VERSION}:${accountId ?? 'guest'}`;
 }

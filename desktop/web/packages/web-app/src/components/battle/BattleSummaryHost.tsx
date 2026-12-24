@@ -20,7 +20,11 @@ import { BATTLE_RECORD_SAVED_EVENT } from '../../data/battleRecordStore';
 import { BATTLE_SUMMARY_UPDATED_EVENT, loadBattleSummary } from '../../data/battleSummaryStore';
 import { useBattleSettingsStore } from '../../stores/battleSettingsStore';
 import { useAuthStore } from '../../stores/authStore';
-import { hasAskedBattleSummary, markBattleSummaryAsked } from '../../service/battleSummaryAsk';
+import {
+  BATTLE_SUMMARY_ASK_DISMISSED_EVENT,
+  hasAskedBattleSummary,
+  markBattleSummaryAsked,
+} from '../../service/battleSummaryAsk';
 import {
   BattleSummaryError,
   generateBattleSummaryForRecord,
@@ -179,15 +183,26 @@ export default function BattleSummaryHost() {
     useBattleSettingsStore.getState().setAutoBattleSummary(true);
     pendingRef.current = null;
     setAskBattleId(null);
+    try {
+      window.dispatchEvent(new CustomEvent(BATTLE_SUMMARY_ASK_DISMISSED_EVENT, { detail: { battleId } }));
+    } catch {
+      /* 事件分发失败不影响主流程 */
+    }
     void runAutoGenerate(battleId);
   };
 
   const handleLater = (): void => {
+    const battleId = askBattleId;
     const accountId = accountIdOf();
     markBattleSummaryAsked(accountId);
     sessionAskedRef.current = true;
     pendingRef.current = null;
     setAskBattleId(null);
+    try {
+      window.dispatchEvent(new CustomEvent(BATTLE_SUMMARY_ASK_DISMISSED_EVENT, { detail: { battleId } }));
+    } catch {
+      /* 事件分发失败不影响主流程 */
+    }
   };
 
   const handleConfigure = (): void => {
