@@ -20,7 +20,7 @@
 | `arm_reviews[arm]` | `pick`、`valid`、`regret = best_q − q(pick)`、`bucket`（见 §3）；pick 缺失/不在动作表 ⇒ `valid=false, regret=null` |
 | `by_dimension[dim][bucket]` | `{n, sum_regret, mean_regret}`；跨臂 pooled（单决策点 n ≤ 臂数） |
 | `world_stability` | 可选；见 §4（无 worlds 输入时 `null`） |
-| `degradations` | 显式近似/缺口（L1-019）：本批固定含 `event_predicates:pending_next_batch`、`energy_next_turn:static_base_cost_approx`、`response_tag:counter_type_tag_proxy`；动作空表/臂 pick 不在 Q 表另有码 |
+| `degradations` | 显式近似/缺口（L1-019）：本批固定含 `event_predicates:static_engine_derived`、`event_predicates:damage_source_replay_pending`、`energy_next_turn:static_base_cost_approx`、`response_tag:counter_type_tag_proxy`；动作空表/臂 pick 不在 Q 表另有码 |
 
 ## 3. 维度与桶（固定闭集；变更即 bump schema）
 
@@ -44,14 +44,32 @@
   - `arm_regret[arm] = {pick, mean_regret, variance_regret, present_worlds}`：各世界 `best_q_w − q_w(pick)` 的加权均值/方差 ⇒ **方差大 = 该决策点信息价值高**；
   - `effective_worlds = 1 / Σ w_norm²`（权重全 0/空时 null）。
 
-## 5. 本批不包含（显式登记，下一批）
+## 5. 事件谓词 `EventPredicates`（引擎静态可判首批）
 
-- **可归因事件谓词**：伤害来源归因（直接/印记/强化/天气）、是否错过击杀窗口、换上后吃克制/被一击线、
-  低进展/stall 风险、实际行动后能量是否充足——需接引擎/回放事件流（`BattleEvent`/`TurnRecorder`），
-  另批实现并补契约；本批 `degradations` 显式标 `event_predicates:pending_next_batch`。
+`event_predicates(state, side, action_id) -> Option<EventPredicates>`（非法动作/缺侧返回 `None`，不猜）；
+`review_decision` 将其挂到每个合法臂 pick 的 `arm_reviews[arm].predicates`。
+
+| 字段 | 判定（引擎单源） |
+|---|---|
+| `energy_after_action` | 当前能量 − 技能基础能耗（非技能 0）；**近似**：未用有效能耗 |
+| `energy_sufficient_next_turn` | `energy_after_action ≥` 在场技能最小正能耗（无正能耗技能阈值 1） |
+| `switch_in_disadvantage` | 仅换人动作：目标属性对对方在场技能属性的最大克制倍率 > 1.0（`damage_core` 全量克制表）；无法解析/非换人 = `null` |
+| `ko_available_now` | 当前能量下存在可立即击杀对方在场精灵的技能（伤害 = `StateEncoder::kill_race_snapshot` 的伤害比 × 2 × 对方 max_hp，与 K 段/击杀启发式同源；只算前 4 个运行时技能） |
+| `ko_window_missed` | `ko_available_now && 所选动作伤害 < 对方当前 HP`（非攻击动作伤害按 0） |
+| `low_progress_stall_risk` | 非攻击动作 且 无立即击杀机会 且 对方存在正伤害威胁（`enemy_per_skill_damage_ratio` 有 >0）——**操作化启发式** |
+
+已知边界：以上为决策时刻的静态/引擎推算，**不包含**动作结算后事件（伤害来源归因：直接/印记/强化/天气、
+实际应对触发、回合后冷却/能量变化等）——需回放事件流另批补齐（`degradations` 显式标
+`event_predicates:damage_source_replay_pending`）；`kill_race_snapshot` 使用完整引擎态计算（离线评估器
+侧，允许；不进入 observed 学生/教师输入）。
+
+## 6. 本批不包含（显式登记，下一批）
+
+- **回放事件流谓词**：伤害来源归因 / 实际应对触发 / 回合后状态变化需接 `BattleEvent`/`TurnRecorder` 回放，
+  另批实现并补契约；
 - 批量聚合器 / CLI / trace 读取（`counterfactual_review` bin）在后续批接入 `decision_trace/v1`。
 
-## 6. 版本与合规
+## 7. 版本与合规
 
 - 纯函数、无 IO、无网络、确定性；同输入逐字节一致（单测覆盖）；
 - ✅ L1-003 / L1-016 / L1-018 / L1-019 / L1-020；L2-004；ADR-530 / ADR-531；F12。

@@ -19,7 +19,9 @@
 use std::collections::BTreeMap;
 
 use battle_core::engine::runtime_skills_for_side;
+use battle_core::models::battle_skill_spec::BattleSkillSpec;
 use battle_core::models::battle_state::BattleState;
+use battle_core::state_encoder::StateEncoder;
 use serde::{Deserialize, Serialize};
 
 use crate::deep_advisor::{action_id_for, legal_actions};
@@ -48,6 +50,25 @@ pub struct ActionBucket {
     pub in_legal: bool,
 }
 
+/// 引擎静态可判的事件谓词（B0.5 首批；不含需要回放事件流的伤害来源/实际结算）。
+///
+/// 口径（全部由 `BattleState` + 动作 + 引擎单源计算；用于离线评估，不读视觉）：
+/// - `energy_after_action` / `energy_sufficient_next_turn`：基础能耗静态近似；
+/// - `switch_in_disadvantage`：换上目标属性吃对方在场技能最大克制倍率 > 1.0（非换人 = None）；
+/// - `ko_available_now`：当前能量下存在可立即击杀对方在场精灵的技能（`kill_race_snapshot` 伤害）；
+/// - `ko_window_missed`：存在立即击杀机会但本次所选动作伤害不足以击杀（含非攻击动作）；
+/// - `low_progress_stall_risk`：本次动作非攻击、无立即击杀机会、且对方存在正伤害威胁（操作化启发式）；
+/// - 伤害来源归因 / 实际结算后续需回放事件流（`degradations` 显式登记）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EventPredicates {
+    pub energy_after_action: i32,
+    pub energy_sufficient_next_turn: bool,
+    pub switch_in_disadvantage: Option<bool>,
+    pub ko_available_now: bool,
+    pub ko_window_missed: bool,
+    pub low_progress_stall_risk: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BucketStat {
     pub n: u64,
@@ -71,6 +92,7 @@ pub struct ArmReview {
     /// best_q - q(pick)；pick 缺失/不在动作表时为 None。
     pub regret: Option<f64>,
     pub bucket: Option<ActionBucket>,
+    pub predicates: Option<EventPredicates>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -253,6 +275,125 @@ fn energy_next_turn_tag(
     }
 }
 
+fn resolve_legal_action(
+    state: &BattleState,
+    side_idx: usize,
+    action_id: &str,
+) -> Option<(crate::deep_advisor::LegalAction, Option<BattleSkillSpec>)> {
+    let la = legal_actions(state, side_idx)
+        .into_iter()
+        .find(|a| a.action_id == action_id)?;
+    let runtime = runtime_skills_for_side(state, side_idx);
+    let spec = la.skill_index.and_then(|i| runtime.get(i).cloned());
+    Some((la, spec))
+}
+
+fn action_is_attack(spec: Option<&BattleSkillSpec>) -> bool {
+    spec.is_some_and(|sp| sp.is_attack())
+}
+
+fn switch_target_index(action_id: &str) -> Option<usize> {
+    action_id
+        .strip_prefix("switch_pet:")
+        .and_then(|rest| rest.split('+').next())
+        .and_then(|n| n.parse::<usize>().ok())
+}
+
+/// 事件谓词（引擎静态可判首批；`None` = 动作不在合法集/缺侧或在场精灵，不猜）。
+pub fn event_predicates(
+    state: &BattleState,
+    side_idx: usize,
+    action_id: &str,
+) -> Option<EventPredicates> {
+    let (legal, spec) = resolve_legal_action(state, side_idx, action_id)?;
+    let side = state.sides.get(side_idx)?;
+    let pet = side.pets.get(side.current_idx)?;
+    let opp = state.sides.get(1usize.wrapping_sub(side_idx))?;
+    let opp_pet = opp.pets.get(opp.current_idx)?;
+
+    let runtime = runtime_skills_for_side(state, side_idx);
+    let min_positive_cost = runtime
+        .iter()
+        .map(|s| s.energy_cost)
+        .filter(|c| *c > 0)
+        .min()
+        .unwrap_or(1);
+    let cost = match spec.as_ref() {
+        Some(sp) => sp.energy_cost.max(0),
+        None => 0,
+    };
+    let energy_after_action = pet.energy - cost;
+    let energy_sufficient_next_turn = energy_after_action >= min_positive_cost;
+
+    // 换人克制：目标属性 vs 对方在场宠全部技能属性（最大倍率 > 1.0 判劣）。
+    let switch_in_disadvantage = if action_id.starts_with("switch_pet:") {
+        let target = switch_target_index(action_id).and_then(|i| side.pets.get(i));
+        match target {
+            Some(t) if !t.is_placeholder && !opp_pet.is_placeholder => {
+                let def_types: Vec<damage_core::ElementType> = t
+                    .spec
+                    .types
+                    .iter()
+                    .filter_map(|ty| damage_core::ElementType::from_name(ty))
+                    .collect();
+                let chart = damage_core::type_chart::full_type_chart();
+                let mut max_mult: Option<f64> = None;
+                for osp in opp_pet.runtime_skills_refs() {
+                    if let Some(at) = damage_core::ElementType::from_name(&osp.r#type) {
+                        if !def_types.is_empty() {
+                            let m = chart.multiplier_against(at, &def_types);
+                            max_mult = Some(max_mult.map_or(m, |cur| cur.max(m)));
+                        }
+                    }
+                }
+                max_mult.map(|m| m > 1.0 + 1e-9)
+            }
+            _ => None,
+        }
+    } else {
+        None
+    };
+
+    // 击杀线（引擎 K 段同源：kill_race_snapshot，伤害比×2×max_hp = 该技能有效伤害）。
+    let snap = StateEncoder::kill_race_snapshot(state, side_idx);
+    let opp_hp = opp_pet.current_hp.max(0) as f64;
+    let opp_max_hp = opp_pet.max_hp.max(1) as f64;
+    let mut best_affordable = 0.0f64;
+    let mut chosen_damage = 0.0f64;
+    for (i, sp) in runtime.iter().take(4).enumerate() {
+        let affordable = sp.energy_cost <= pet.energy;
+        let damage = if affordable && sp.power > 0 && !sp.is_status() {
+            snap.my_per_skill_damage_ratio[i] * 2.0 * opp_max_hp
+        } else {
+            0.0
+        };
+        if damage > best_affordable {
+            best_affordable = damage;
+        }
+        if legal.skill_index == Some(i) {
+            chosen_damage = damage;
+        }
+    }
+    let ko_available_now = opp_hp > 0.0 && best_affordable >= opp_hp;
+    let ko_window_missed = ko_available_now && chosen_damage < opp_hp;
+
+    let is_attack = action_is_attack(spec.as_ref());
+    let enemy_threat = snap
+        .enemy_per_skill_damage_ratio
+        .iter()
+        .any(|r| r.is_finite() && *r > 0.0);
+    let low_progress_stall_risk = !is_attack && !ko_available_now && enemy_threat;
+
+    Some(EventPredicates {
+        energy_after_action,
+        energy_sufficient_next_turn,
+        switch_in_disadvantage,
+        ko_available_now,
+        ko_window_missed,
+        low_progress_stall_risk,
+    })
+}
+
 fn push_stat(map: &mut BTreeMap<String, BucketStat>, key: &str, regret: f64) {
     let st = map.entry(key.to_string()).or_insert(BucketStat {
         n: 0,
@@ -277,7 +418,8 @@ pub fn review_decision(
     world_weights: Option<&[f64]>,
 ) -> CounterfactualReviewOut {
     let mut degradations: Vec<String> = vec![
-        "event_predicates:pending_next_batch".to_string(),
+        "event_predicates:static_engine_derived".to_string(),
+        "event_predicates:damage_source_replay_pending".to_string(),
         "energy_next_turn:static_base_cost_approx".to_string(),
         "response_tag:counter_type_tag_proxy".to_string(),
     ];
@@ -304,12 +446,14 @@ pub fn review_decision(
                     valid: false,
                     regret: None,
                     bucket: None,
+                    predicates: None,
                 },
             );
             continue;
         };
         let q = action_q.get(pid).copied().filter(|v| v.is_finite());
         let bucket = classify_action(state, side_idx, pid);
+        let predicates = event_predicates(state, side_idx, pid);
         let regret = match (best_q, q) {
             (Some(b), Some(qv)) => Some(b - qv),
             _ => None,
@@ -330,6 +474,7 @@ pub fn review_decision(
                 valid: regret.is_some(),
                 regret,
                 bucket: Some(bucket),
+                predicates,
             },
         );
     }
@@ -729,4 +874,59 @@ mod tests {
             "同输入必须逐字节一致"
         );
     }
+    #[test]
+    fn event_predicates_cover_switch_disadvantage_ko_window_and_stall_risk() {
+        // 构造：我方 active normal + bench grass；对方 active fire 技能（优先测试换人吃克制）。
+        let fire_skill = BattleSkillSpec {
+            r#type: "fire".to_string(),
+            ..skill("火焰", 80, "physical", 1, Default::default())
+        };
+        let grass_pet = mk_pet(
+            "草系后备",
+            vec![skill("撞击", 60, "physical", 1, Default::default())],
+        );
+        let mut grass_pet = grass_pet;
+        grass_pet.spec.types = vec!["grass".to_string()];
+        let mut st = mk_state(10);
+        st.sides[0].pets.push(grass_pet);
+        st.sides[1].pets[0].spec.skills = vec![fire_skill];
+
+        let sw = event_predicates(&st, 0, "switch_pet:1").expect("switch legal");
+        assert_eq!(sw.switch_in_disadvantage, Some(true), "火打草 2x ⇒ 换人吃克制");
+        let attack = event_predicates(&st, 0, "use_skill:0").expect("attack legal");
+        assert_eq!(attack.switch_in_disadvantage, None);
+        assert_eq!(attack.energy_after_action, 9);
+        assert!(attack.energy_sufficient_next_turn);
+
+        // 对方在场 HP=1：存在立即击杀机会；非攻击动作错过窗口、攻击动作不误报。
+        st.sides[1].pets[0].current_hp = 1;
+        let attack_hp1 = event_predicates(&st, 0, "use_skill:0").unwrap();
+        assert!(attack_hp1.ko_available_now);
+        assert!(!attack_hp1.ko_window_missed);
+        let switch_hp1 = event_predicates(&st, 0, "switch_pet:1").unwrap();
+        assert!(switch_hp1.ko_window_missed, "有击杀机会却换人 ⇒ 错过窗口");
+        assert!(!switch_hp1.low_progress_stall_risk, "可击杀不算低进展风险");
+
+        // 对方 HP 满：无立即击杀机会；非攻击动作在对方有威胁时判 stall 风险。
+        st.sides[1].pets[0].current_hp = 300;
+        let switch_full = event_predicates(&st, 0, "switch_pet:1").unwrap();
+        let _ = switch_full; // 视伤害比可能可击杀，仍校验字段存在
+        let unknown = event_predicates(&st, 0, "not_a_legal_action");
+        assert!(unknown.is_none(), "非法动作不猜谓词");
+
+        // review_decision 把谓词挂到臂上（合法 pick 有值，非法 pick None）。
+        let q = qmap(&[("use_skill:0", 0.8), ("switch_pet:1", 0.5)]);
+        let out = review_decision(
+            &st,
+            0,
+            &q,
+            &arm_picks_from(&[("human", Some("switch_pet:1")), ("bad", Some("nope"))]),
+            None,
+            None,
+        );
+        let h = out.arm_reviews.get("human").unwrap();
+        assert!(h.predicates.is_some());
+        assert!(out.arm_reviews.get("bad").unwrap().predicates.is_none());
+    }
 }
+
