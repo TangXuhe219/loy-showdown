@@ -251,6 +251,12 @@ export function noteLlmTraceEvent(event: AdvisorLlmTraceEvent): DecisionTraceOve
     void t.invoke('decision_trace_append', { line: JSON.stringify(row) }).then(
       () => {
         stats.appended += 1;
+        // 2026-12-25：晚到的 LLM 臂侧车追加后触发补传（异步、失败静默）
+        if (!transport && typeof window !== 'undefined') {
+          void import('./decisionTraceUploader')
+            .then((m) => m.triggerDecisionTraceUpload())
+            .catch(() => {});
+        }
       },
       () => {
         stats.errors += 1;

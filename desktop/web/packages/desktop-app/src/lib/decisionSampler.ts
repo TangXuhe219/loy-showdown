@@ -328,6 +328,12 @@ export async function onSettle(resultCode: number): Promise<void> {
     await invokeNow('decision_sample_append', { line: JSON.stringify(row) });
     stats.settleEmitted += 1;
     log('settle', `结算行落盘：code=${resultCode} result=${result}（${sid}）`);
+    // 2026-12-25：对局结束触发后台上传（异步、失败静默；测试注入 transport 时不触发）
+    if (typeof window !== 'undefined' && !transport.settleResultImpl) {
+      void import('./decisionTraceUploader')
+        .then((m) => m.triggerDecisionTraceUpload())
+        .catch(() => {});
+    }
   } catch (e) {
     stats.appendErrors += 1;
     log('settle', `结算行落盘失败：${String(e)}`);

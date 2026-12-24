@@ -2497,6 +2497,206 @@ pub async fn decision_trace_append(
         .map_err(|e| format!("序列化失败：{e}"))
 }
 
+/// 决策数据自动上传扫描单批上限（行数 / 字节；与 server 4MB/500 行上限留余量）。
+const DECISION_UPLOAD_MAX_ROWS: usize = 120;
+const DECISION_UPLOAD_MAX_BYTES: usize = 3 * 1024 * 1024;
+
+#[derive(Debug, Clone, Copy, Default)]
+struct DecisionUploadOffsets {
+    samples: u64,
+    overlays: u64,
+}
+
+fn decision_upload_state_path(dir: &Path) -> PathBuf {
+    dir.join("decision_trace_upload_state.json")
+}
+
+fn load_decision_upload_offsets(dir: &Path) -> DecisionUploadOffsets {
+    let p = decision_upload_state_path(dir);
+    let Ok(raw) = std::fs::read_to_string(&p) else {
+        return DecisionUploadOffsets::default();
+    };
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return DecisionUploadOffsets::default();
+    };
+    DecisionUploadOffsets {
+        samples: v.get("samplesOffset").and_then(|x| x.as_u64()).unwrap_or(0),
+        overlays: v.get("overlaysOffset").and_then(|x| x.as_u64()).unwrap_or(0),
+    }
+}
+
+fn save_decision_upload_offsets(dir: &Path, off: DecisionUploadOffsets) -> Result<(), String> {
+    let p = decision_upload_state_path(dir);
+    let body = serde_json::to_string(&serde_json::json!({
+        "samplesOffset": off.samples,
+        "overlaysOffset": off.overlays,
+    }))
+    .map_err(|e| format!("序列化上传偏移失败：{e}"))?;
+    let tmp = dir.join(".decision_trace_upload_state.json.tmp");
+    std::fs::write(&tmp, body.as_bytes()).map_err(|e| format!("写上传偏移临时文件失败：{e}"))?;
+    std::fs::rename(&tmp, &p).map_err(|e| format!("落盘上传偏移失败：{e}"))
+}
+
+/// 从 JSONL 文件 offset 起读取完整行（不跨越未写完的尾行），最多再填充 `remaining` 行；
+/// 返回 (新 offset, 读取行数)。`is_sample=true` 时去掉顶层 `myPlayerId`（PII 最小化；
+/// 服务端拒收 PII 键）；缺 sessionId 的行跳过但推进 offset（防单坏行卡死队列）。
+fn scan_jsonl_for_upload(
+    path: &Path,
+    offset: u64,
+    is_sample: bool,
+    rows: &mut Vec<serde_json::Value>,
+    bytes_acc: &mut usize,
+) -> (u64, usize) {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return (0, 0);
+    };
+    let len = meta.len();
+    let start = if offset > len { 0 } else { offset };
+    if start >= len {
+        return (start, 0);
+    }
+    let Ok(bytes) = std::fs::read(path) else {
+        return (start, 0);
+    };
+    let mut pos = start as usize;
+    let mut next_offset = start as usize;
+    let end = bytes.len();
+    while pos < end && rows.len() < DECISION_UPLOAD_MAX_ROWS {
+        let Some(rel_nl) = bytes[pos..].iter().position(|b| *b == b'\n') else {
+            break; // 尾行尚未写完，下次再读
+        };
+        let line_end = pos + rel_nl;
+        let line_bytes = &bytes[pos..line_end];
+        let next_pos = line_end + 1;
+        if rows.len() >= DECISION_UPLOAD_MAX_ROWS
+            || *bytes_acc + line_bytes.len() > DECISION_UPLOAD_MAX_BYTES
+        {
+            if rows.is_empty() && line_bytes.len() > DECISION_UPLOAD_MAX_BYTES {
+                // 单行超上限（异常/损坏行）：跳过并推进游标，避免整个队列永久卡死。
+                pos = next_pos;
+                next_offset = next_pos;
+                continue;
+            }
+            break;
+        }
+        pos = next_pos;
+        next_offset = next_pos;
+        let line = String::from_utf8_lossy(line_bytes);
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let Ok(mut v) = serde_json::from_str::<serde_json::Value>(trimmed) else {
+            continue;
+        };
+        let Some(obj) = v.as_object_mut() else {
+            continue;
+        };
+        let schema = obj.get("schema").and_then(|s| s.as_str()).unwrap_or("");
+        let expected = if is_sample {
+            "realtime_decision_sample/v1"
+        } else {
+            "decision_trace_overlay/v1"
+        };
+        if schema != expected {
+            continue;
+        }
+        let sid_ok = obj
+            .get("sessionId")
+            .and_then(|s| s.as_str())
+            .map(|s| !s.trim().is_empty())
+            .unwrap_or(false);
+        if !sid_ok {
+            continue;
+        }
+        if is_sample {
+            obj.remove("myPlayerId");
+        }
+        *bytes_acc += line_bytes.len();
+        rows.push(v);
+    }
+    (next_offset as u64, rows.len())
+}
+
+/// TS→磁盘：扫描本地决策样本/侧车中未上传的完整行（按 offset 游标；不修改本地文件）。
+///
+/// 返回 JSON 字符串 `{rows:[...], nextOffsets:{samples,overlays}, hasMore:bool}`。
+/// 旧本地文件（升级前/晚到 LLM 侧车）从 offset=0 起自动补传；上传成功后调用 ack 推进游标。
+#[tauri::command]
+pub async fn decision_trace_upload_scan(app: tauri::AppHandle) -> Result<String, String> {
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("app_data_dir 解析失败：{e}"))?;
+    std::fs::create_dir_all(&dir).map_err(|e| format!("创建目录失败：{e}"))?;
+    let off = load_decision_upload_offsets(&dir);
+    let mut rows: Vec<serde_json::Value> = Vec::new();
+    let mut bytes_acc = 0usize;
+    let (next_samples, _) = scan_jsonl_for_upload(
+        &dir.join("decision_samples.jsonl"),
+        off.samples,
+        true,
+        &mut rows,
+        &mut bytes_acc,
+    );
+    let (next_overlays, _) = scan_jsonl_for_upload(
+        &dir.join("decision_trace_overlays.jsonl"),
+        off.overlays,
+        false,
+        &mut rows,
+        &mut bytes_acc,
+    );
+    let samples_len = std::fs::metadata(dir.join("decision_samples.jsonl"))
+        .map(|m| m.len())
+        .unwrap_or(0);
+    let overlays_len = std::fs::metadata(dir.join("decision_trace_overlays.jsonl"))
+        .map(|m| m.len())
+        .unwrap_or(0);
+    let has_more = next_samples < samples_len || next_overlays < overlays_len;
+    serde_json::to_string(&serde_json::json!({
+        "rows": rows,
+        "nextOffsets": {
+            "samples": next_samples,
+            "overlays": next_overlays,
+        },
+        "hasMore": has_more,
+        "rowCount": rows.len(),
+    }))
+    .map_err(|e| format!("序列化扫描结果失败：{e}"))
+}
+
+/// TS→磁盘：上传成功后推进游标（`payload` 为 JSON：`{"samplesOffset":n,"overlaysOffset":m}`）。
+/// 单调前进（不允许回退）；游标只在上传成功后推进，失败保留待重试（服务端按内容 hash 幂等）。
+#[tauri::command]
+pub async fn decision_trace_upload_ack(app: tauri::AppHandle, payload: String) -> Result<String, String> {
+    let v: serde_json::Value =
+        serde_json::from_str(&payload).map_err(|e| format!("ack payload 不是合法 JSON：{e}"))?;
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("app_data_dir 解析失败：{e}"))?;
+    let cur = load_decision_upload_offsets(&dir);
+    let next = DecisionUploadOffsets {
+        samples: v
+            .get("samplesOffset")
+            .and_then(|x| x.as_u64())
+            .unwrap_or(cur.samples)
+            .max(cur.samples),
+        overlays: v
+            .get("overlaysOffset")
+            .and_then(|x| x.as_u64())
+            .unwrap_or(cur.overlays)
+            .max(cur.overlays),
+    };
+    save_decision_upload_offsets(&dir, next)?;
+    serde_json::to_string(&serde_json::json!({
+        "ok": true,
+        "samplesOffset": next.samples,
+        "overlaysOffset": next.overlays,
+    }))
+    .map_err(|e| format!("序列化 ack 结果失败：{e}"))
+}
+
 // ── ADR-114 P3 · 对局 creature 形态级身份缓存（0x1316/0x131a → 开局形态级阵容）──
 
 /// 单只对局 creature（协议抽取 + `form_conf` 种子联立标签）。

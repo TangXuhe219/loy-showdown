@@ -31,6 +31,7 @@
 | `train_belief_imitation.py` | 信念特征模仿训练冒烟（base / +belief_dynamic / +belief_all 对照 + McNemar/按局聚类 bootstrap；ADR-503） |
 | `build_decision_trace_v1.py` / `verify_decision_trace.py` | 实时决策样本+overlay → `decision_trace/v1`（B 轨 B0；ADR-530）与 schema/隐私校验 |
 | `analyze_decision_trace.py` | `decision_trace/v1` + `counterfactual_review/v1` 批量聚合：分歧簇/regret/谓词关联/候选假设（仅假设不验证；`decision_trace_analysis/v1`） |
+| `export_decision_traces.py` | 服务端/NAS 决策上传归档 → 去重合并的 `decision_samples.jsonl` + `decision_trace_overlays.jsonl` + `manifest.json`（喂 `build_decision_trace_v1.py`；晚到 overlay 与旧样本按内容 sha256 去重合并） |
 
 ## 运行预期
 

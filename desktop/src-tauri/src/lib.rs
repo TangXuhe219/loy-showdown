@@ -4167,6 +4167,9 @@ assistant_overlay::create_overlay_at_setup(app.handle())
             assistant_protocol_capture::decision_sample_append,
             // B 轨 B0（ADR-530）：LLM 臂决策 trace 侧车（decision_trace_overlay/v1）异步落盘
             assistant_protocol_capture::decision_trace_append,
+            // 2026-12-25 产品化数据回流：决策数据自动上传扫描/游标推进
+            assistant_protocol_capture::decision_trace_upload_scan,
+            assistant_protocol_capture::decision_trace_upload_ack,
             assistant_protocol_capture::assistant_protocol_battle_creatures,
             // ADR-295：精灵盒子（账号级全量收藏 + 盒子布局 + 玩家档案）
             assistant_protocol_capture::assistant_protocol_pet_box,
