@@ -13,14 +13,22 @@ import { colors, spacing, typography, shadows } from '../theme/tokens';
 
 export type ToastType = 'info' | 'success' | 'error' | 'warning';
 
+export interface ToastOptions {
+  /** 显示时长（毫秒）；缺省 3000 */
+  durationMs?: number;
+  /** 点击整条 toast 时执行（如“点击查看”跳转）；缺省仅关闭 */
+  onClick?: () => void;
+}
+
 export interface ToastItem {
   id: number;
   message: string;
   type: ToastType;
+  options?: ToastOptions;
 }
 
 export interface ToastContextValue {
-  toast: (message: string, type?: ToastType) => void;
+  toast: (message: string, type?: ToastType, options?: ToastOptions) => void;
 }
 
 /* ─── 常量 ─── */
@@ -57,10 +65,10 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const toast = useCallback(
-    (message: string, type: ToastType = 'info') => {
+    (message: string, type: ToastType = 'info', options?: ToastOptions) => {
       const id = ++_nextId;
       setToasts((prev) => {
-        const next = [...prev, { id, message, type }];
+        const next = [...prev, { id, message, type, options }];
         // 超出上限时移除最早的
         if (next.length > MAX_VISIBLE) {
           const removed = next.shift()!;
@@ -69,7 +77,11 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         }
         return next;
       });
-      const timer = setTimeout(() => remove(id), TOAST_DURATION);
+      const duration =
+        typeof options?.durationMs === 'number' && options.durationMs > 0
+          ? options.durationMs
+          : TOAST_DURATION;
+      const timer = setTimeout(() => remove(id), duration);
       timersRef.current.set(id, () => {
         clearTimeout(timer);
         remove(id);
@@ -127,7 +139,13 @@ function ToastItemView({ item, onDismiss }: { item: ToastItem; onDismiss: () => 
     <div
       role="status"
       aria-live="polite"
-      onClick={onDismiss}
+      onClick={() => {
+        try {
+          item.options?.onClick?.();
+        } finally {
+          onDismiss();
+        }
+      }}
       style={{
         pointerEvents: 'auto',
         maxWidth: 360,

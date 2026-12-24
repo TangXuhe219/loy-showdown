@@ -338,6 +338,16 @@ test('洞察信号：tactical_patterns / condition_gaps 合法保留，非法 ev
   assert.equal(r2.ok, false);
 });
 
+test('弱模型 JSON 修复：字符串内裸换行/制表符可被安全转义后通过', async () => {
+  const digest = makeDigest();
+  const good = validReviewJson();
+  // 模型常把输出里的换行/制表符直接写进 JSON 字符串（未转义 \n），旧实现直接判 invalid_json
+  const rawControl = good.replace('恶魔红钻翻盘', '恶魔红钻\n翻盘\t收尾');
+  const r = await parseBattleReview(rawControl, digest, meta());
+  assert.equal(r.ok, true, JSON.stringify(r));
+  if (r.ok) assert.match(r.review.summary.one_liner, /翻盘/);
+});
+
 test('确定性分享亮点回退：只用 digest 事实、带合法证据引用', () => {
   const digest = makeDigest();
   const share = buildDeterministicShare(digest);

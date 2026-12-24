@@ -260,12 +260,71 @@ const isStr = (v: unknown): v is string => typeof v === 'string';
 const charLen = (s: string): number => Array.from(s).length;
 const maxLen = (s: string, n: number): boolean => charLen(s) <= n;
 
+/** 转义 JSON 字符串内部未转义的控制字符（弱模型常在字符串里输出裸换行/制表符）。 */
+function escapeRawControlCharsInStrings(text: string): string {
+  let out = '';
+  let inStr = false;
+  let esc = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inStr) {
+      if (esc) {
+        esc = false;
+        out += ch;
+      } else if (ch === '\\') {
+        esc = true;
+        out += ch;
+      } else if (ch === '"') {
+        inStr = false;
+        out += ch;
+      } else {
+        const code = ch.charCodeAt(0);
+        if (code < 0x20) {
+          if (ch === '\n') out += '\\n';
+          else if (ch === '\r') out += '\\r';
+          else if (ch === '\t') out += '\\t';
+          else out += `\\u${code.toString(16).padStart(4, '0')}`;
+        } else {
+          out += ch;
+        }
+      }
+    } else {
+      if (ch === '"') inStr = true;
+      out += ch;
+    }
+  }
+  return out;
+}
+
+function parseJsonLoose(text: string): Record<string, unknown> | null {
+  const attempts = [
+    text,
+    () => escapeRawControlCharsInStrings(text),
+    () => escapeRawControlCharsInStrings(text).replace(/,\s*([}\]])/g, '$1'),
+    () => text.replace(/,\s*([}\]])/g, '$1'),
+  ];
+  for (const a of attempts) {
+    const candidate = typeof a === 'function' ? a() : a;
+    try {
+      const parsed = JSON.parse(candidate) as unknown;
+      if (isObj(parsed)) return parsed;
+    } catch {
+      /* 尝试下一种修复 */
+    }
+  }
+  return null;
+}
+
 function extractJsonObject(raw: string): Record<string, unknown> | null {
   if (typeof raw !== 'string') return null;
   let text = raw.trim();
-  // 剥代码块围栏
-  const fenced = text.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
-  if (fenced) text = fenced[1].trim();
+  // 剥代码块围栏（任意位置围栏：模型常在 JSON 前后加解释）
+  const fenceMatches = [...text.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi)]
+    .map((m) => (m[1] || '').trim())
+    .filter(Boolean);
+  if (fenceMatches.length > 0) {
+    text = fenceMatches.find((x) => x.includes('{')) ?? fenceMatches[0];
+  }
   if (!text.startsWith('{')) {
     const start = text.indexOf('{');
     if (start < 0) return null;
@@ -274,12 +333,7 @@ function extractJsonObject(raw: string): Record<string, unknown> | null {
   const end = text.lastIndexOf('}');
   if (end < 0) return null;
   text = text.slice(0, end + 1);
-  try {
-    const parsed = JSON.parse(text) as unknown;
-    return isObj(parsed) ? parsed : null;
-  } catch {
-    return null;
-  }
+  return parseJsonLoose(text);
 }
 
 export async function sha256Hex(text: string): Promise<string> {

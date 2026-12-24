@@ -28,6 +28,7 @@ import {
 } from '../../service/battleSummaryService';
 import LlmModelPicker from '../aiAssistant/LlmModelPicker';
 import { useFeatureLlm } from '../aiAssistant/useFeatureLlm';
+import { formatBeijingDateTime } from '../../utils/beijingTime';
 
 export default function BattleSummaryHost() {
   const { t } = useTranslation();
@@ -40,6 +41,7 @@ export default function BattleSummaryHost() {
   const llm = useFeatureLlm('battle_review', { autoLoad: false });
   const pendingRef = useRef<string | null>(null);
   const generatingRef = useRef<Set<string>>(new Set());
+  const runAutoGenerateRef = useRef<(battleId: string) => void>(() => {});
   const sessionAskedRef = useRef(false);
 
   const accountIdOf = (): string | null => useAuthStore.getState().account?.id ?? null;
@@ -52,7 +54,15 @@ export default function BattleSummaryHost() {
         if (await loadBattleSummary(battleId)) return;
         const result = await generateBattleSummaryForRecord(battleId);
         if (!result.saved) throw new Error(t('replay_ai_save_failed'));
-        toast(t('battle_summary_auto_done'), 'success');
+        // 2026-12-25：成功通知沿用原 toast 样式，整条可点击跳转对局记录总结区块（北京时间）
+        toast(
+          t('battle_summary_auto_done_at', { time: formatBeijingDateTime() }),
+          'success',
+          {
+            durationMs: 12000,
+            onClick: () => navigate(`/battles/${encodeURIComponent(battleId)}?summary=1`),
+          },
+        );
         if (typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
           try {
             window.dispatchEvent(new CustomEvent(BATTLE_SUMMARY_UPDATED_EVENT, { detail: { battleId } }));
@@ -71,13 +81,21 @@ export default function BattleSummaryHost() {
         } else if (e instanceof Error && e.message) {
           reason = e.message;
         }
-        toast(t('battle_summary_auto_failed', { reason }), 'warning');
+        toast(
+          `${t('battle_summary_auto_failed', { reason })} · ${t('battle_summary_auto_failed_action')}`,
+          'warning',
+          {
+            durationMs: 12000,
+            onClick: () => runAutoGenerateRef.current(battleId),
+          },
+        );
       } finally {
         generatingRef.current.delete(battleId);
       }
     },
-    [t, toast],
+    [t, toast, navigate],
   );
+  runAutoGenerateRef.current = (id: string) => void runAutoGenerate(id);
 
   const openAsk = useCallback(async (battleId: string): Promise<void> => {
     pendingRef.current = battleId;
