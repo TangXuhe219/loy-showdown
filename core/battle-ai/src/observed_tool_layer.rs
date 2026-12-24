@@ -593,6 +593,7 @@ mod tests {
                 kind: "test".into(),
                 rows: 10,
                 window: "test".into(),
+                ..Default::default()
             },
             shrinkage_k: 20.0,
             min_species_samples: 30,
@@ -608,6 +609,7 @@ mod tests {
             resonance: resonance.map(|s| s.to_string()),
             share,
             n: 10,
+            ..Default::default()
         });
         p
     }

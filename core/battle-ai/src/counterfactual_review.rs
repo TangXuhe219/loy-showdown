@@ -1,0 +1,732 @@
+//! 反事实复盘尺子 `counterfactual_review/v1`（B 轨 B0.5 首批 · ADR-530）。
+//!
+//! ## 当前实际实现效果（首批）
+//! - **regret 向量**：给定同决策点各合法动作的 Q（oracle 代理或 observed 信念世界估值）与
+//!   各臂 pick（human/local/llm），计算各臂 scalar regret，并按可机械判定的维度分桶：
+//!   `decision_kind`（action_selection / forced_switch）、`action_class`（skill / switch /
+//!   resonance_only / wait / unknown）、`skill_role`（attack / charge / defense_status /
+//!   switch / resonance / wait / unknown）、`response_tag`（counter_capable / none）、
+//!   `cooldown_tag`（self_cooldown / no_self_cooldown）、`energy_next_turn`
+//!   （sufficient / shortfall）。
+//! - **跨世界稳定性**：给定每世界动作 Q 表（belief worlds 的根层估值），计算各动作跨世界
+//!   均值/方差、top1 翻转率、模态 top1，以及各臂 pick 的跨世界 regret 均值/方差（信息价值）。
+//! - **不做/下一步**：本批不含可归因事件谓词（伤害来源/击杀窗口/换人克制等）——需接入
+//!   引擎事件流另批补齐；`degradations` 显式写 `event_predicates:pending_next_batch`。
+//!   `energy_next_turn` / `response_tag` 为**纯静态近似**（基础能耗/应对标签；非有效能耗与
+//!   实际应对触发），显式登记 L1-019；不读隐藏真值、不做 IO（L2-004 / F12）。
+//! - 与 `observed_tool_layer` 共用 `observed 世界`口径：世界 Q 只用于评估，不写回决策。
+
+use std::collections::BTreeMap;
+
+use battle_core::engine::runtime_skills_for_side;
+use battle_core::models::battle_state::BattleState;
+use serde::{Deserialize, Serialize};
+
+use crate::deep_advisor::{action_id_for, legal_actions};
+use crate::forced_switch::pending_choice;
+
+pub const SCHEMA: &str = "counterfactual_review/v1";
+
+/// 维度名（输出 `by_dimension` 键；固定闭集，变更即 bump schema）。
+pub const DIM_DECISION_KIND: &str = "decision_kind";
+pub const DIM_ACTION_CLASS: &str = "action_class";
+pub const DIM_SKILL_ROLE: &str = "skill_role";
+pub const DIM_RESPONSE_TAG: &str = "response_tag";
+pub const DIM_COOLDOWN_TAG: &str = "cooldown_tag";
+pub const DIM_ENERGY_NEXT_TURN: &str = "energy_next_turn";
+
+/// 单动作桶分类（可机械判定；未知显式 "unknown" 不猜）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActionBucket {
+    pub decision_kind: String,
+    pub action_class: String,
+    pub skill_role: String,
+    pub response_tag: String,
+    pub cooldown_tag: String,
+    pub energy_next_turn: String,
+    /// 动作是否命中当前 legal_actions（false ⇒ 仅按 action_id 前缀归类，技能细节 unknown）。
+    pub in_legal: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BucketStat {
+    pub n: u64,
+    pub sum_regret: f64,
+    pub mean_regret: f64,
+}
+
+impl BucketStat {
+    pub fn push(&mut self, regret: f64) {
+        self.n += 1;
+        self.sum_regret += regret;
+        self.mean_regret = if self.n == 0 { 0.0 } else { self.sum_regret / self.n as f64 };
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ArmReview {
+    pub arm: String,
+    pub pick: Option<String>,
+    pub valid: bool,
+    /// best_q - q(pick)；pick 缺失/不在动作表时为 None。
+    pub regret: Option<f64>,
+    pub bucket: Option<ActionBucket>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorldActionStat {
+    pub mean_q: f64,
+    pub variance_q: f64,
+    pub min_q: f64,
+    pub max_q: f64,
+    pub present_worlds: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ArmWorldRegret {
+    pub pick: String,
+    /// 各世界中 (best_q_w - q_w(pick)) 的均值与方差（pick 在全部/部分世界出现的口径分别记）。
+    pub mean_regret: f64,
+    pub variance_regret: f64,
+    pub present_worlds: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorldStabilityOut {
+    pub world_count: usize,
+    pub actions: BTreeMap<String, WorldActionStat>,
+    pub modal_top1: Option<String>,
+    /// 各世界 top1 与模态 top1 不一致的比例（0 = 完全一致；1 = 全翻转）。
+    pub top1_flip_rate: f64,
+    pub arm_regret: BTreeMap<String, ArmWorldRegret>,
+    pub effective_worlds: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CounterfactualReviewOut {
+    pub schema: String,
+    pub arm_reviews: BTreeMap<String, ArmReview>,
+    /// 维度 → 桶 → 统计（跨臂 pooled；单决策点 n ≤ 臂数）。
+    pub by_dimension: BTreeMap<String, BTreeMap<String, BucketStat>>,
+    pub world_stability: Option<WorldStabilityOut>,
+    pub degradations: Vec<String>,
+}
+
+fn dim_tags(bucket: &ActionBucket) -> [(&'static str, String); 6] {
+    [
+        (DIM_DECISION_KIND, bucket.decision_kind.clone()),
+        (DIM_ACTION_CLASS, bucket.action_class.clone()),
+        (DIM_SKILL_ROLE, bucket.skill_role.clone()),
+        (DIM_RESPONSE_TAG, bucket.response_tag.clone()),
+        (DIM_COOLDOWN_TAG, bucket.cooldown_tag.clone()),
+        (DIM_ENERGY_NEXT_TURN, bucket.energy_next_turn.clone()),
+    ]
+}
+
+fn decision_kind_str(state: &BattleState, side_idx: usize) -> &'static str {
+    match pending_choice(state) {
+        Some((side, _)) if side == side_idx => "forced_switch",
+        _ => "action_selection",
+    }
+}
+
+/// 动作分类（纯函数；不读隐藏真值）。
+///
+/// `energy_next_turn` 近似口径：当前能量 − 技能基础能耗 ≥ 当前在场技能中的最小正能耗
+/// （无正能耗技能时阈值 1）；不计算有效能耗/特性回能/共鸣，显式登记 L1-019。
+/// `response_tag`：`BattleSkillSpec.counter_type` 非空且非 none/无 ⇒ `counter_capable`。
+pub fn classify_action(state: &BattleState, side_idx: usize, action_id: &str) -> ActionBucket {
+    let dk = decision_kind_str(state, side_idx).to_string();
+    let legal = legal_actions(state, side_idx);
+    let hit = legal.iter().find(|a| a.action_id == action_id);
+
+    let (action_class, skill_spec, slot_ok) = if let Some(la) = hit {
+        let class = if action_id.starts_with("use_skill:") {
+            "skill"
+        } else if action_id.starts_with("switch_pet:") {
+            "switch"
+        } else if action_id == "resonance_only" {
+            "resonance_only"
+        } else if action_id == "wait" {
+            "wait"
+        } else {
+            "unknown"
+        };
+        let runtime = runtime_skills_for_side(state, side_idx);
+        let spec = la.skill_index.and_then(|i| runtime.get(i).cloned());
+        (class, spec, true)
+    } else {
+        let class = if action_id.starts_with("use_skill:") {
+            "skill"
+        } else if action_id.starts_with("switch_pet:") {
+            "switch"
+        } else if action_id == "resonance_only" {
+            "resonance_only"
+        } else if action_id == "wait" {
+            "wait"
+        } else {
+            "unknown"
+        };
+        (class, None, false)
+    };
+
+    let skill_role = match action_class {
+        "skill" => match &skill_spec {
+            Some(sp) if sp.is_charge_skill => "charge",
+            Some(sp) if sp.is_defense() || sp.is_status() => "defense_status",
+            Some(sp) if sp.is_attack() => "attack",
+            Some(_) => "other",
+            None => "unknown",
+        },
+        "switch" => "switch",
+        "resonance_only" => "resonance",
+        "wait" => "wait",
+        _ => "unknown",
+    }
+    .to_string();
+
+    let response_tag = match &skill_spec {
+        Some(sp) => {
+            let ct = sp.counter_type.trim().to_ascii_lowercase();
+            if ct.is_empty() || ct == "none" || ct == "无" {
+                "none"
+            } else {
+                "counter_capable"
+            }
+        }
+        None => "unknown",
+    }
+    .to_string();
+
+    let cooldown_tag = match &skill_spec {
+        Some(sp) if sp.self_cooldown > 0 => "self_cooldown",
+        Some(_) => "no_self_cooldown",
+        None => "unknown",
+    }
+    .to_string();
+
+    let energy_next_turn = energy_next_turn_tag(state, side_idx, action_class, skill_spec.as_ref());
+
+    ActionBucket {
+        decision_kind: dk,
+        action_class: action_class.to_string(),
+        skill_role,
+        response_tag,
+        cooldown_tag,
+        energy_next_turn,
+        in_legal: slot_ok,
+    }
+}
+
+fn energy_next_turn_tag(
+    state: &BattleState,
+    side_idx: usize,
+    action_class: &str,
+    skill_spec: Option<&battle_core::models::battle_skill_spec::BattleSkillSpec>,
+) -> String {
+    let Some(side) = state.sides.get(side_idx) else {
+        return "unknown".to_string();
+    };
+    let Some(pet) = side.pets.get(side.current_idx) else {
+        return "unknown".to_string();
+    };
+    let cost = match action_class {
+        "skill" => match skill_spec {
+            Some(sp) => sp.energy_cost.max(0),
+            None => return "unknown".to_string(),
+        },
+        "switch" | "resonance_only" | "wait" => 0,
+        _ => return "unknown".to_string(),
+    };
+    let runtime = runtime_skills_for_side(state, side_idx);
+    let min_positive_cost = runtime
+        .iter()
+        .map(|s| s.energy_cost)
+        .filter(|c| *c > 0)
+        .min()
+        .unwrap_or(1);
+    let after = pet.energy - cost;
+    if after >= min_positive_cost {
+        "sufficient".to_string()
+    } else {
+        "shortfall".to_string()
+    }
+}
+
+fn push_stat(map: &mut BTreeMap<String, BucketStat>, key: &str, regret: f64) {
+    let st = map.entry(key.to_string()).or_insert(BucketStat {
+        n: 0,
+        sum_regret: 0.0,
+        mean_regret: 0.0,
+    });
+    st.push(regret);
+}
+
+/// 反事实复盘批（纯函数）：Q 表 + 臂 pick (+ 多世界 Q 表) → regret 向量与跨世界稳定性。
+///
+/// - `action_q`：动作 id → Q（同决策点；oracle 代理或 observed 世界聚合值）；空表 ⇒ 无 regret。
+/// - `arm_picks`：臂名 → 选择的 action_id（`None` = 该臂无选择/未建议）。
+/// - `world_action_q`：可选每世界动作 Q 表（用于跨世界方差/翻转率）。
+/// - `world_weights`：可选世界权重（缺省等权）。
+pub fn review_decision(
+    state: &BattleState,
+    side_idx: usize,
+    action_q: &BTreeMap<String, f64>,
+    arm_picks: &BTreeMap<String, Option<String>>,
+    world_action_q: Option<&[BTreeMap<String, f64>]>,
+    world_weights: Option<&[f64]>,
+) -> CounterfactualReviewOut {
+    let mut degradations: Vec<String> = vec![
+        "event_predicates:pending_next_batch".to_string(),
+        "energy_next_turn:static_base_cost_approx".to_string(),
+        "response_tag:counter_type_tag_proxy".to_string(),
+    ];
+    let best_q = action_q
+        .values()
+        .copied()
+        .filter(|q| q.is_finite())
+        .fold(f64::NEG_INFINITY, f64::max);
+    let best_q = if best_q.is_finite() { Some(best_q) } else { None };
+    if best_q.is_none() {
+        degradations.push("action_q:empty_or_non_finite".to_string());
+    }
+
+    let mut arm_reviews: BTreeMap<String, ArmReview> = BTreeMap::new();
+    let mut by_dimension: BTreeMap<String, BTreeMap<String, BucketStat>> = BTreeMap::new();
+
+    for (arm, pick) in arm_picks {
+        let Some(pid) = pick.as_deref() else {
+            arm_reviews.insert(
+                arm.clone(),
+                ArmReview {
+                    arm: arm.clone(),
+                    pick: None,
+                    valid: false,
+                    regret: None,
+                    bucket: None,
+                },
+            );
+            continue;
+        };
+        let q = action_q.get(pid).copied().filter(|v| v.is_finite());
+        let bucket = classify_action(state, side_idx, pid);
+        let regret = match (best_q, q) {
+            (Some(b), Some(qv)) => Some(b - qv),
+            _ => None,
+        };
+        if regret.is_some() {
+            for (dim, tag) in dim_tags(&bucket) {
+                let dim_map = by_dimension.entry(dim.to_string()).or_default();
+                push_stat(dim_map, &tag, regret.unwrap_or(0.0));
+            }
+        } else {
+            degradations.push(format!("arm:{arm}:pick_not_in_action_q"));
+        }
+        arm_reviews.insert(
+            arm.clone(),
+            ArmReview {
+                arm: arm.clone(),
+                pick: Some(pid.to_string()),
+                valid: regret.is_some(),
+                regret,
+                bucket: Some(bucket),
+            },
+        );
+    }
+
+    let world_stability = world_action_q.map(|worlds| {
+        world_stability_out(worlds, world_weights, arm_picks)
+    });
+
+    CounterfactualReviewOut {
+        schema: SCHEMA.to_string(),
+        arm_reviews,
+        by_dimension,
+        world_stability,
+        degradations,
+    }
+}
+
+fn top1_of(qmap: &BTreeMap<String, f64>) -> Option<String> {
+    let mut best: Option<(&String, f64)> = None;
+    for (id, q) in qmap {
+        if !q.is_finite() {
+            continue;
+        }
+        match best {
+            None => best = Some((id, *q)),
+            Some((bid, bq)) => {
+                if *q > bq || (*q == bq && id < bid) {
+                    best = Some((id, *q));
+                }
+            }
+        }
+    }
+    best.map(|(id, _)| id.clone())
+}
+
+/// 跨世界稳定性（纯函数；等权或显式权重）。
+pub fn world_stability_out(
+    worlds: &[BTreeMap<String, f64>],
+    weights: Option<&[f64]>,
+    arm_picks: &BTreeMap<String, Option<String>>,
+) -> WorldStabilityOut {
+    let n = worlds.len();
+    let w: Vec<f64> = match weights {
+        Some(ws) if ws.len() == n && ws.iter().all(|x| x.is_finite() && *x >= 0.0) => ws.to_vec(),
+        _ => vec![1.0; n],
+    };
+    let total_w: f64 = w.iter().sum();
+    let norm_w: Vec<f64> = if total_w > 0.0 {
+        w.iter().map(|x| x / total_w).collect()
+    } else {
+        vec![1.0 / (n.max(1) as f64); n]
+    };
+    let effective_worlds = if n > 0 && total_w > 0.0 {
+        let sum_sq: f64 = norm_w.iter().map(|x| x * x).sum();
+        if sum_sq > 0.0 {
+            Some(1.0 / sum_sq)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+
+    let mut action_ids: BTreeMap<String, ()> = BTreeMap::new();
+    for m in worlds {
+        for id in m.keys() {
+            action_ids.insert(id.clone(), ());
+        }
+    }
+    let mut actions: BTreeMap<String, WorldActionStat> = BTreeMap::new();
+    for id in action_ids.keys() {
+        let mut present = 0u32;
+        let mut sum_w = 0.0;
+        let mut mean = 0.0;
+        let mut m2 = 0.0;
+        let mut min_q = f64::INFINITY;
+        let mut max_q = f64::NEG_INFINITY;
+        for (i, m) in worlds.iter().enumerate() {
+            let Some(q) = m.get(id).copied().filter(|v| v.is_finite()) else {
+                continue;
+            };
+            present += 1;
+            let wi = norm_w[i];
+            sum_w += wi;
+            let delta = q - mean;
+            let new_mean = if sum_w > 0.0 { mean + (wi / sum_w) * delta } else { q };
+            m2 += wi * delta * (q - new_mean);
+            mean = new_mean;
+            min_q = min_q.min(q);
+            max_q = max_q.max(q);
+        }
+        if present > 0 && sum_w > 0.0 {
+            actions.insert(
+                id.clone(),
+                WorldActionStat {
+                    mean_q: mean,
+                    variance_q: (m2 / sum_w).max(0.0),
+                    min_q,
+                    max_q,
+                    present_worlds: present,
+                },
+            );
+        }
+    }
+
+    let top1s: Vec<Option<String>> = worlds.iter().map(top1_of).collect();
+    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+    for t in top1s.iter().flatten() {
+        *counts.entry(t.clone()).or_default() += 1;
+    }
+    let modal_top1 = counts
+        .iter()
+        .max_by(|a, b| a.1.cmp(b.1).then_with(|| a.0.cmp(b.0)))
+        .map(|(id, _)| id.clone());
+    let top1_flip_rate = if n == 0 {
+        0.0
+    } else {
+        let flips = top1s
+            .iter()
+            .filter(|t| t.as_deref() != modal_top1.as_deref())
+            .count();
+        flips as f64 / n as f64
+    };
+
+    let mut arm_regret: BTreeMap<String, ArmWorldRegret> = BTreeMap::new();
+    for (arm, pick) in arm_picks {
+        let Some(pid) = pick.as_deref() else {
+            continue;
+        };
+        let mut present = 0u32;
+        let mut sum_w = 0.0;
+        let mut mean = 0.0;
+        let mut m2 = 0.0;
+        for (i, m) in worlds.iter().enumerate() {
+            let Some(best) = top1_of(m).and_then(|id| m.get(&id).copied()) else {
+                continue;
+            };
+            let Some(q) = m.get(pid).copied().filter(|v| v.is_finite()) else {
+                continue;
+            };
+            let regret = best - q;
+            present += 1;
+            let wi = norm_w[i];
+            sum_w += wi;
+            let delta = regret - mean;
+            let new_mean = if sum_w > 0.0 { mean + (wi / sum_w) * delta } else { regret };
+            m2 += wi * delta * (regret - new_mean);
+            mean = new_mean;
+        }
+        if present > 0 && sum_w > 0.0 {
+            arm_regret.insert(
+                arm.clone(),
+                ArmWorldRegret {
+                    pick: pid.to_string(),
+                    mean_regret: mean,
+                    variance_regret: (m2 / sum_w).max(0.0),
+                    present_worlds: present,
+                },
+            );
+        }
+    }
+
+    WorldStabilityOut {
+        world_count: n,
+        actions,
+        modal_top1,
+        top1_flip_rate,
+        arm_regret,
+        effective_worlds,
+    }
+}
+
+/// 便捷：把 HIT/LLM/本地模型常见臂名按固定顺序填入 arm_picks（缺省 None）。
+pub fn arm_picks_from(entries: &[(&str, Option<&str>)]) -> BTreeMap<String, Option<String>> {
+    entries
+        .iter()
+        .map(|(arm, pick)| ((*arm).to_string(), pick.map(|s| s.to_string())))
+        .collect()
+}
+
+/// 动作 id → 展示名（复盘卡/诊断用；复用引擎单点投影；失败回落 id）。
+pub fn action_label(state: &BattleState, side_idx: usize, action_id: &str) -> String {
+    legal_actions(state, side_idx)
+        .into_iter()
+        .find(|a| a.action_id == action_id)
+        .map(|a| a.label)
+        .unwrap_or_else(|| action_id.to_string())
+}
+
+/// 由 BattleAction 生成 action_id（与合法集同源；复盘输入用）。
+pub fn action_id(action: &battle_core::models::battle_action::BattleAction) -> String {
+    action_id_for(action)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use battle_core::models::battle_pet_spec::{BattlePetSpec, PetStatsSpec};
+    use battle_core::models::battle_skill_spec::BattleSkillSpec;
+    use battle_core::models::battle_state::{BattleSide, BattleState};
+    use battle_core::models::battle_team_spec::BattleTeamSpec;
+    use battle_core::models::pet_battle_state::PetBattleState;
+
+    fn skill(name: &str, power: i32, category: &str, cost: i32, extra: BattleSkillSpec) -> BattleSkillSpec {
+        BattleSkillSpec {
+            id: format!("id-{name}"),
+            name: name.to_string(),
+            power,
+            r#type: "normal".to_string(),
+            category: category.to_string(),
+            energy_cost: cost,
+            ..extra
+        }
+    }
+
+    fn mk_pet(name: &str, skills: Vec<BattleSkillSpec>) -> PetBattleState {
+        let stat = |v: i32| PetStatsSpec {
+            hp: v,
+            attack: v,
+            magic_attack: v,
+            defense: v,
+            magic_defense: v,
+            speed: v,
+        };
+        let spec = BattlePetSpec {
+            id: format!("id-{name}"),
+            name: name.to_string(),
+            types: vec!["normal".to_string()],
+            level: 60,
+            trait_name: Some("trait".to_string()),
+            nature_name: Some("无修正".to_string()),
+            skills,
+            stats: stat(180),
+            base_stats: stat(60),
+            ..Default::default()
+        };
+        let mut pet = PetBattleState::new(spec, 1, 300, 10, 10);
+        pet.energy = 10;
+        pet
+    }
+
+    fn mk_state(energy: i32) -> BattleState {
+        let attack = skill("撞击", 80, "physical", 1, Default::default());
+        let charge = skill("聚能", 0, "status", 0, BattleSkillSpec { is_charge_skill: true, ..Default::default() });
+        let defense = skill("护盾", 0, "defense", 2, BattleSkillSpec { self_cooldown: 2, ..Default::default() });
+        let counter = skill(
+            "应对！毒囊",
+            0,
+            "defense",
+            3,
+            BattleSkillSpec { counter_type: "defense".to_string(), ..Default::default() },
+        );
+        let mut p = mk_pet("己方", vec![attack, charge, defense, counter]);
+        p.energy = energy;
+        let opp = mk_pet(
+            "敌方",
+            vec![skill("撞击", 80, "physical", 1, Default::default())],
+        );
+        let own_side = BattleSide::new(
+            BattleTeamSpec { player_id: "p0".into(), player_name: "p0".into(), pets: vec![], resonance_magic: None },
+            vec![p],
+        );
+        let opp_side = BattleSide::new(
+            BattleTeamSpec { player_id: "p1".into(), player_name: "p1".into(), pets: vec![], resonance_magic: None },
+            vec![opp],
+        );
+        BattleState::new(vec![own_side, opp_side])
+    }
+
+    fn qmap(items: &[(&str, f64)]) -> BTreeMap<String, f64> {
+        items.iter().map(|(k, v)| ((*k).to_string(), *v)).collect()
+    }
+
+    #[test]
+    fn classify_buckets_cover_attack_charge_defense_counter_and_switch() {
+        let st = mk_state(10);
+        let attack = classify_action(&st, 0, "use_skill:0");
+        assert_eq!(attack.decision_kind, "action_selection");
+        assert_eq!(attack.action_class, "skill");
+        assert_eq!(attack.skill_role, "attack");
+        assert_eq!(attack.response_tag, "none");
+        assert_eq!(attack.cooldown_tag, "no_self_cooldown");
+        assert_eq!(attack.energy_next_turn, "sufficient");
+        assert!(attack.in_legal);
+
+        let charge = classify_action(&st, 0, "use_skill:1");
+        assert_eq!(charge.skill_role, "charge");
+
+        let defense = classify_action(&st, 0, "use_skill:2");
+        assert_eq!(defense.skill_role, "defense_status");
+        assert_eq!(defense.cooldown_tag, "self_cooldown");
+
+        let counter = classify_action(&st, 0, "use_skill:3");
+        assert_eq!(counter.response_tag, "counter_capable");
+
+        let switch = classify_action(&st, 0, "switch_pet:1");
+        assert_eq!(switch.action_class, "switch");
+        assert_eq!(switch.skill_role, "switch");
+        assert_eq!(switch.energy_next_turn, "sufficient");
+
+        // 低能量时技能 regret 桶落到 shortfall；非法/未知动作 in_legal=false 且细节 unknown。
+        let low = mk_state(1);
+        let low_attack = classify_action(&low, 0, "use_skill:0");
+        assert_eq!(low_attack.energy_next_turn, "shortfall");
+        let unknown = classify_action(&low, 0, "bogus_action");
+        assert!(!unknown.in_legal);
+        assert_eq!(unknown.action_class, "unknown");
+        assert_eq!(unknown.skill_role, "unknown");
+        assert_eq!(unknown.energy_next_turn, "unknown");
+    }
+
+    #[test]
+    fn regret_vector_and_arm_reviews_are_correct() {
+        let st = mk_state(10);
+        let q = qmap(&[("use_skill:0", 0.8), ("use_skill:1", 0.5), ("switch_pet:1", 0.6)]);
+        let picks = arm_picks_from(&[
+            ("human", Some("use_skill:0")),
+            ("local", Some("switch_pet:1")),
+            ("llm", Some("use_skill:1")),
+            ("missing", None),
+            ("bad", Some("not_in_legal")),
+        ]);
+        let out = review_decision(&st, 0, &q, &picks, None, None);
+        assert_eq!(out.schema, SCHEMA);
+        let human = out.arm_reviews.get("human").unwrap();
+        assert!(human.valid);
+        assert!((human.regret.unwrap() - 0.0).abs() < 1e-12);
+        assert_eq!(human.bucket.as_ref().unwrap().skill_role, "attack");
+        let local = out.arm_reviews.get("local").unwrap();
+        assert!((local.regret.unwrap() - 0.2).abs() < 1e-12);
+        assert_eq!(local.bucket.as_ref().unwrap().action_class, "switch");
+        let llm = out.arm_reviews.get("llm").unwrap();
+        assert!((llm.regret.unwrap() - 0.3).abs() < 1e-12);
+        let missing = out.arm_reviews.get("missing").unwrap();
+        assert!(!missing.valid && missing.regret.is_none());
+        let bad = out.arm_reviews.get("bad").unwrap();
+        assert!(!bad.valid && bad.regret.is_none());
+        assert!(out.degradations.iter().any(|d| d.contains("pick_not_in_action_q")));
+        // 按维度 pooled：action_class 的 skill 桶 = human(0)+llm(0.3) → mean 0.15
+        let skill_stat = out.by_dimension.get(DIM_ACTION_CLASS).unwrap().get("skill").unwrap();
+        assert_eq!(skill_stat.n, 2);
+        assert!((skill_stat.mean_regret - 0.15).abs() < 1e-12);
+        let switch_stat = out.by_dimension.get(DIM_ACTION_CLASS).unwrap().get("switch").unwrap();
+        assert_eq!(switch_stat.n, 1);
+        assert!((switch_stat.mean_regret - 0.2).abs() < 1e-12);
+        assert!(out.world_stability.is_none());
+        assert!(out.degradations.iter().any(|d| d.contains("event_predicates")));
+    }
+
+    #[test]
+    fn world_stability_reports_variance_and_top1_flip() {
+        let st = mk_state(10);
+        let worlds = vec![
+            qmap(&[("a", 0.9), ("b", 0.5)]),
+            qmap(&[("a", 0.7), ("b", 0.8)]),
+            qmap(&[("a", 0.9), ("b", 0.5)]),
+            qmap(&[("a", 0.8), ("b", 0.8)]),
+        ];
+        // 等权：a 均值 .825 方差...；b 均值 .65；top1 世界结果 a/b/a/a(平局取字典序 a) → modal a flip=1/4
+        let out = world_stability_out(
+            &worlds,
+            None,
+            &arm_picks_from(&[("human", Some("b")), ("llm", Some("a"))]),
+        );
+        assert_eq!(out.world_count, 4);
+        assert_eq!(out.modal_top1.as_deref(), Some("a"));
+        assert!((out.top1_flip_rate - 0.25).abs() < 1e-12);
+        let a = out.actions.get("a").unwrap();
+        assert!((a.mean_q - 0.825).abs() < 1e-12);
+        assert!(a.variance_q > 0.0);
+        let human = out.arm_regret.get("human").unwrap();
+        // human 选 b：regret 0.4/0.0/0.4/0.0 → 均值 .2，方差 .04
+        assert!((human.mean_regret - 0.2).abs() < 1e-12);
+        assert!((human.variance_regret - 0.04).abs() < 1e-12);
+        let llm = out.arm_regret.get("llm").unwrap();
+        // llm 选 a：世界 regret 0/.1/0/0 → 均值 .025，方差 .001875
+        assert!((llm.mean_regret - 0.025).abs() < 1e-12);
+        assert!((llm.variance_regret - 0.001875).abs() < 1e-12);
+        assert_eq!(out.effective_worlds, Some(4.0));
+
+        // review_decision 带 worlds 时产出 world_stability
+        let q = qmap(&[("a", 0.9), ("b", 0.5)]);
+        let rev = review_decision(
+            &st,
+            0,
+            &q,
+            &arm_picks_from(&[("human", Some("b"))]),
+            Some(&worlds),
+            None,
+        );
+        assert!(rev.world_stability.is_some());
+        let rev2 = review_decision(&st, 0, &q, &arm_picks_from(&[("human", Some("b"))]), Some(&worlds), None);
+        assert_eq!(
+            serde_json::to_string(&rev).unwrap(),
+            serde_json::to_string(&rev2).unwrap(),
+            "同输入必须逐字节一致"
+        );
+    }
+}
