@@ -41,6 +41,8 @@ import { initTeamPersistence } from './lib/tauriTeamPersistence';
 // 2026-12-01（ADR-438 D1）：beta 闸退役 ⇒ 后台服务恢复**无条件**挂载（助手 = 平台能力，
 // 离线可用）；开发者模式（ADR-323）改由 `startDevGate` 单独播种。
 import { startAssistantBackgroundServices } from './lib/assistantBackgroundBoot';
+// 2026-12-25 B 轨数据回流：对局决策数据自动后台上传（登录+政策同意+上传总开关时消费本地游标）
+import { startDecisionTraceUploader } from './lib/decisionTraceUploader';
 // #75：AI 军师档位跨窗同步（主窗侧）——真相在 Rust，主窗 / 浮窗不共享 localStorage。
 import { installAdvisorModeBridge } from './lib/advisorModeHost';
 // ADR-460 P3：军师 LLM 管线归主窗（决策点驱动 / 档案预载 / 每点至多一次请求 / 审计主窗化）。
@@ -89,6 +91,8 @@ void Promise.all([initTeamPersistence(), initAssistantPersistence()]).finally(()
   // 2026-12-01（ADR-438 D1）：助手后台服务无条件启动（不再有 beta 资格门）；
   // 开发者模式（ADR-323）按账号角色单独下发，离线一律关闭。
   startAssistantBackgroundServices();
+  // 2026-12-25：决策数据自动上传轮询（每 30s + online；无登录/未同意/开关关时静默跳过）
+  startDecisionTraceUploader();
   startDevGate();
   createRoot(root).render(
     // W19/Q2（2026-09-09）：恢复 StrictMode（双开回归通过，带两条前置）。
