@@ -1,0 +1,322 @@
+/**
+ * 对局结束后的轻量反馈抽样（2026-12-25 · 产品化数据回流）
+ *
+ * - 频率（用户口径）：每天最多 1 次；默认 7 天一次；提交 1 次 → 3 天；提交 ≥2 次 → 1 天；
+ *   点「下次吧」→ 首次 14 天、连续 ≥2 次 30 天；提交反馈重置拒绝计数。
+ *   状态按账号存本地 localStorage（`loy.post_battle_feedback.v1:<accountId>`），不上传。
+ * - 问题挑选（价值最大化）：优先 AI 总结关键点 × 模型/人类分歧（总结 insights.my_mistakes
+ *   命中回合；后续可经 divergenceTurns 传入实时样本 human/model 分歧回合）；无总结时从对局记录
+ *   挑换人/运营回合；问题在用户点「愿意」前预生成。
+ * - 本模块纯逻辑（无 UI/网络）；Host 组件负责弹窗与提交。
+ *
+ * ✅ 符合 L1-003 / L1-014（状态经全局 Host）/ L1-019（无数据不伪造，回退有明确口径）
+ */
+import type { BattleRecord } from '../data/battleRecordStore';
+import type { BattleReview } from '../core/battleReview';
+
+export interface PostBattleFeedbackState {
+  /** 最近一次弹出邀请的北京时间日（YYYY-MM-DD） */
+  lastPromptDay: string | null;
+  lastPromptAt: number | null;
+  /** 累计提交反馈次数（用于提升频率） */
+  acceptCount: number;
+  /** 连续点「下次吧」次数（用于降低频率） */
+  declineStreak: number;
+  nextEligibleAt: number | null;
+}
+
+export interface PostBattleFeedbackQuestion {
+  battleId: string;
+  source: 'summary' | 'record';
+  /** 问题锚定的回合（记录回退可能为连续换人片段 turnStart..turnEnd） */
+  turnStart: number;
+  turnEnd: number;
+  /** i18n key + 参数：由 UI 层 t(key, params) 本地化（核心只存结构） */
+  questionKey: string;
+  questionParams: Record<string, string | number>;
+  /** 回看链接 query（拼在 /battles/<id>?<linkQuery>） */
+  linkQuery: string;
+}
+
+const STORAGE_PREFIX = 'loy.post_battle_feedback.v1:';
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export const DEFAULT_FEEDBACK_STATE: PostBattleFeedbackState = {
+  lastPromptDay: null,
+  lastPromptAt: null,
+  acceptCount: 0,
+  declineStreak: 0,
+  nextEligibleAt: null,
+};
+
+export function beijingDayKey(now: number): string {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date(now));
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '';
+  return `${get('year')}-${get('month')}-${get('day')}`;
+}
+
+function storageKey(accountId: string): string {
+  return `${STORAGE_PREFIX}${accountId}`;
+}
+
+/** 读取账号反馈频率状态（损坏/缺失 → 默认）。 */
+export function loadPostBattleFeedbackState(accountId: string): PostBattleFeedbackState {
+  try {
+    const raw = localStorage.getItem(storageKey(accountId));
+    if (!raw) return { ...DEFAULT_FEEDBACK_STATE };
+    const o = JSON.parse(raw) as Partial<PostBattleFeedbackState>;
+    return {
+      lastPromptDay: typeof o.lastPromptDay === 'string' ? o.lastPromptDay : null,
+      lastPromptAt: typeof o.lastPromptAt === 'number' ? o.lastPromptAt : null,
+      acceptCount: typeof o.acceptCount === 'number' && o.acceptCount >= 0 ? Math.floor(o.acceptCount) : 0,
+      declineStreak: typeof o.declineStreak === 'number' && o.declineStreak >= 0 ? Math.floor(o.declineStreak) : 0,
+      nextEligibleAt: typeof o.nextEligibleAt === 'number' ? o.nextEligibleAt : null,
+    };
+  } catch {
+    return { ...DEFAULT_FEEDBACK_STATE };
+  }
+}
+
+export function savePostBattleFeedbackState(accountId: string, state: PostBattleFeedbackState): void {
+  try {
+    localStorage.setItem(storageKey(accountId), JSON.stringify(state));
+  } catch {
+    /* 存储不可用：仅当次会话内行为，不阻塞 */
+  }
+}
+
+/** 提交后下一次可弹出间隔（天）：首次提交 3 天，≥2 次 1 天。 */
+export function intervalDaysAfterSubmit(acceptCount: number): number {
+  if (acceptCount >= 2) return 1;
+  if (acceptCount === 1) return 3;
+  return 7;
+}
+
+/** 点「下次吧」后下一次可弹出间隔（天）：首次 14 天，连续 ≥2 次 30 天。 */
+export function intervalDaysAfterDecline(declineStreak: number): number {
+  return declineStreak >= 2 ? 30 : 14;
+}
+
+/** 是否可弹邀请：已过 nextEligibleAt 且北京时间今天尚未弹过（每天最多 1 次）。 */
+export function isFeedbackPromptEligible(state: PostBattleFeedbackState, now: number): boolean {
+  if (state.lastPromptDay === beijingDayKey(now)) return false;
+  return state.nextEligibleAt === null || now >= state.nextEligibleAt;
+}
+
+/** 记录「邀请已展示」：当天不再弹；若用户未处理，默认按 7 天后兜底。 */
+export function noteFeedbackPromptShown(accountId: string, now: number): PostBattleFeedbackState {
+  const s = loadPostBattleFeedbackState(accountId);
+  const next: PostBattleFeedbackState = {
+    ...s,
+    lastPromptDay: beijingDayKey(now),
+    lastPromptAt: now,
+    nextEligibleAt: now + 7 * DAY_MS,
+  };
+  savePostBattleFeedbackState(accountId, next);
+  return next;
+}
+
+/** 提交反馈成功：acceptCount+1、拒绝计数清零，按接受次数缩短间隔。 */
+export function noteFeedbackSubmitted(accountId: string, now: number): PostBattleFeedbackState {
+  const s = loadPostBattleFeedbackState(accountId);
+  const acceptCount = s.acceptCount + 1;
+  const next: PostBattleFeedbackState = {
+    ...s,
+    acceptCount,
+    declineStreak: 0,
+    nextEligibleAt: now + intervalDaysAfterSubmit(acceptCount) * DAY_MS,
+  };
+  savePostBattleFeedbackState(accountId, next);
+  return next;
+}
+
+/** 点「下次吧」/跳过：declineStreak+1，按连续拒绝次数降低频率（14/30 天）。 */
+export function noteFeedbackDeclined(accountId: string, now: number): PostBattleFeedbackState {
+  const s = loadPostBattleFeedbackState(accountId);
+  const declineStreak = s.declineStreak + 1;
+  const next: PostBattleFeedbackState = {
+    ...s,
+    declineStreak,
+    nextEligibleAt: now + intervalDaysAfterDecline(declineStreak) * DAY_MS,
+  };
+  savePostBattleFeedbackState(accountId, next);
+  return next;
+}
+
+/** 测试/账号切换清空（生产不调用；Host 可用在测试隔离）。 */
+export function resetPostBattleFeedbackState(accountId: string): void {
+  try {
+    localStorage.removeItem(storageKey(accountId));
+  } catch {
+    /* ignore */
+  }
+}
+
+function switchActionsOfTurn(battle: BattleRecord, turnNo: number): string[] {
+  const t = battle.turns?.find((x) => x.turn === turnNo);
+  if (!t?.structuredActions) return [];
+  return t.structuredActions
+    .filter((a) => a.side === 'my' && (a.kind === 'switch' || /换上|换人|替换/.test(a.text)))
+    .map((a) => a.text.trim())
+    .filter(Boolean);
+}
+
+/** 无 AI 总结时从对局记录挑一个锚定问题（优先换人/轮转片段，其次任一我方行动回合）。 */
+export function buildRecordFeedbackQuestion(battle: BattleRecord): PostBattleFeedbackQuestion | null {
+  const turns = [...(battle.turns ?? [])].sort((a, b) => a.turn - b.turn);
+  if (turns.length === 0) return null;
+  // ① 连续换人（双换/轮转）优先：找连续两个及以上我方换人回合；否则单个我方换人回合
+  const switchTurns = turns.filter((t) => switchActionsOfTurn(battle, t.turn).length > 0).map((t) => t.turn);
+  if (switchTurns.length > 0) {
+    let start = switchTurns[0];
+    let end = switchTurns[0];
+    for (const tn of switchTurns) {
+      if (tn <= end + 1) end = tn;
+      else break;
+    }
+    // 若存在连续两回合换人，优先取该片段；否则取首个换人回合
+    const consec = switchTurns.find((tn, i) => i + 1 < switchTurns.length && switchTurns[i + 1] === tn + 1);
+    if (consec != null) {
+      start = consec;
+      end = consec + 1;
+    } else {
+      start = switchTurns[0];
+      end = switchTurns[0];
+    }
+    const action = switchActionsOfTurn(battle, start).join(' / ') || switchActionsOfTurn(battle, end).join(' / ');
+    if (start === end) {
+      return {
+        battleId: battle.id,
+        source: 'record',
+        turnStart: start,
+        turnEnd: end,
+        questionKey: 'post_battle_feedback_q_record_switch',
+        questionParams: { turn: start, action },
+        linkQuery: `summary=1&turn=${start}`,
+      };
+    }
+    return {
+      battleId: battle.id,
+      source: 'record',
+      turnStart: start,
+      turnEnd: end,
+      questionKey: 'post_battle_feedback_q_record_switch_range',
+      questionParams: { start, end, action },
+      linkQuery: `summary=1&turn=${start}`,
+    };
+  }
+  // ② 否则取一个我方有行动文本的回合（优先有 multiple actions / 最后一回合）
+  const withMyActions = turns
+    .map((t) => ({
+      turn: t.turn,
+      actions: (t.structuredActions ?? []).filter((a) => a.side === 'my').map((a) => a.text.trim()).filter(Boolean),
+    }))
+    .filter((x) => x.actions.length > 0);
+  const chosen = withMyActions[0] ?? { turn: turns[turns.length - 1].turn, actions: [] };
+  return {
+    battleId: battle.id,
+    source: 'record',
+    turnStart: chosen.turn,
+    turnEnd: chosen.turn,
+    questionKey: chosen.actions.length > 0 ? 'post_battle_feedback_q_record_turn_action' : 'post_battle_feedback_q_record_turn',
+    questionParams: chosen.actions.length > 0
+      ? { turn: chosen.turn, action: chosen.actions[0] }
+      : { turn: chosen.turn },
+    linkQuery: `summary=1&turn=${chosen.turn}`,
+  };
+}
+
+/**
+ * 构造反馈问题：优先 AI 总结关键点 × 分歧（my_mistakes/可选 divergenceTurns），
+ * 其次总结转折点/关键回合，最后回退对局记录。
+ * `divergenceTurns`：可选（实时样本 human 选择 vs 模型建议不一致的回合），调用方有数据时传入。
+ */
+export function buildPostBattleFeedbackQuestion(
+  battle: BattleRecord,
+  summary?: BattleReview | null,
+  divergenceTurns?: number[],
+): PostBattleFeedbackQuestion | null {
+  if (!summary) return buildRecordFeedbackQuestion(battle);
+  const mistakeByTurn = new Map<number, string>();
+  for (const m of summary.insights?.my_mistakes ?? []) {
+    for (const ev of m.evidence ?? []) {
+      if (!mistakeByTurn.has(ev.turn)) mistakeByTurn.set(ev.turn, m.text);
+    }
+  }
+  const keyReasonByTurn = new Map<number, string>();
+  for (const kr of summary.summary?.key_rounds ?? []) {
+    keyReasonByTurn.set(kr.turn, kr.reason);
+  }
+  const roundByTurn = new Map(summary.rounds.map((r) => [r.turn, r]));
+  const divSet = new Set<number>(divergenceTurns ?? []);
+  const turnSet = new Set<number>([
+    ...roundByTurn.keys(),
+    ...keyReasonByTurn.keys(),
+    ...mistakeByTurn.keys(),
+    ...divSet,
+  ]);
+  if (turnSet.size === 0) return buildRecordFeedbackQuestion(battle);
+
+  let bestTurn: number | null = null;
+  let bestScore = -1;
+  for (const turn of [...turnSet].sort((a, b) => a - b)) {
+    const r = roundByTurn.get(turn);
+    let score = 0;
+    if (mistakeByTurn.has(turn)) score += 10;
+    if (divSet.has(turn)) score += 8;
+    if (r?.turning_point) score += 6;
+    if (keyReasonByTurn.has(turn)) score += 5;
+    if (r?.my_intent) score += 2;
+    if (roundByTurn.has(turn)) score += 1;
+    if (score > bestScore) {
+      bestScore = score;
+      bestTurn = turn;
+    }
+  }
+  if (bestTurn === null) return buildRecordFeedbackQuestion(battle);
+  const r = roundByTurn.get(bestTurn);
+  const linkQuery = `summary=1&turn=${bestTurn}`;
+  const base = { battleId: battle.id, source: 'summary' as const, turnStart: bestTurn, turnEnd: bestTurn, linkQuery };
+  const mistake = mistakeByTurn.get(bestTurn);
+  if (mistake) {
+    return {
+      ...base,
+      questionKey: divSet.has(bestTurn)
+        ? 'post_battle_feedback_q_summary_divergence'
+        : 'post_battle_feedback_q_summary_mistake',
+      questionParams: { turn: bestTurn, text: mistake },
+    };
+  }
+  if (divSet.has(bestTurn)) {
+    const reason = keyReasonByTurn.get(bestTurn) ?? r?.outcome ?? r?.my_action ?? '';
+    return {
+      ...base,
+      questionKey: 'post_battle_feedback_q_summary_divergence_key',
+      questionParams: { turn: bestTurn, reason },
+    };
+  }
+  const reason = keyReasonByTurn.get(bestTurn) ?? r?.outcome ?? r?.my_action ?? '';
+  return {
+    ...base,
+    questionKey: 'post_battle_feedback_q_summary_key',
+    questionParams: { turn: bestTurn, reason },
+  };
+}
+
+/** 拼装提交给既有反馈通道的文本（问题 + 回答 + 关联回合；不含昵称/账号）。 */
+export function buildFeedbackSubmissionText(
+  question: PostBattleFeedbackQuestion,
+  questionText: string,
+  answer: string,
+): string {
+  const turn =
+    question.turnStart === question.turnEnd
+      ? `第 ${question.turnStart} 回合`
+      : `第 ${question.turnStart}–${question.turnEnd} 回合`;
+  return `[对局反馈]\n来源：${question.source === 'summary' ? 'AI 对局总结' : '对局记录'} · ${turn}\n问题：${questionText}\n回答：${answer.trim()}`;
+}
