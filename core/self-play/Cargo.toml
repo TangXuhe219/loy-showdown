@@ -44,6 +44,11 @@ required-features = ["sqlite"]
 name = "advisor_pool"
 path = "src/bin/advisor_pool.rs"
 
+[[bin]]
+required-features = ["sqlite"]
+name = "llm_harness_bridge"
+path = "src/bin/llm_harness_bridge.rs"
+
 [features]
 default = ["sqlite"]
 sqlite = ["dep:rusqlite"]
