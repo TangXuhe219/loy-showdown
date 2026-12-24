@@ -98,6 +98,9 @@ interface SamplerTransport {
   skillNameByIdImpl?: Map<number, string>;
   /** 测试注入结算映射（生产经 assistantAutoPoller.settleCodeToResult 惰性解析）。 */
   settleResultImpl?: (code: number) => 'win' | 'loss' | 'unknown';
+  /** 测试注入协议事件名/监听（生产经 protocolFeed + @tauri-apps/api/event 惰性解析）。 */
+  eventConstImpl?: string;
+  eventListenImpl?: (event: string, handler: (payload: unknown) => void) => Promise<unknown>;
 }
 
 const transport: SamplerTransport = {};
@@ -125,30 +128,33 @@ function log(scope: string, message: string): void {
   console.info(`[assistant][decision-sampler][${scope}] ${message}`);
 }
 
-/** 解析运行时依赖（幂等；任一失败对应能力 inert）。 */
-function ensureRuntime(): void {
-  if (runtime.resolved) return;
-  runtime.resolved = true;
-  void (async () => {
-    try {
-      const core = await import('@tauri-apps/api/core');
-      runtime.invoke = (cmd, args) => core.invoke(cmd, args);
-    } catch { /* node/浏览器 dev：采样 inert */ }
-    try {
-      const bc = await import('@web/wasm/battleCore');
-      runtime.capture = (side) => bc.battleDecisionCapture(side);
-    } catch { /* wasm 未就绪 */ }
-    try {
-      const cap = await import('./assistantCapture');
-      runtime.isTauri = () => cap.isTauri();
-    } catch { /* 保底：window 判定 */ }
-    try {
-      const feed = await import('./protocolFeed');
-      const evt = await import('@tauri-apps/api/event');
-      runtime.eventConst = feed.EVENT_PROTOCOL_FEED;
-      runtime.eventListen = (name, handler) => evt.listen(name, handler as never);
-    } catch { /* 事件监听不可用（live 主路径总有事件；测试直调 onSettle） */ }
-  })();
+/** 解析运行时依赖（幂等；返回同一 promise，调用方 await 后再装事件监听）。 */
+let runtimePromise: Promise<void> | null = null;
+function ensureRuntime(): Promise<void> {
+  if (!runtimePromise) {
+    runtimePromise = (async () => {
+      try {
+        const core = await import('@tauri-apps/api/core');
+        runtime.invoke = (cmd, args) => core.invoke(cmd, args);
+      } catch { /* node/浏览器 dev：采样 inert */ }
+      try {
+        const bc = await import('@web/wasm/battleCore');
+        runtime.capture = (side) => bc.battleDecisionCapture(side);
+      } catch { /* wasm 未就绪 */ }
+      try {
+        const cap = await import('./assistantCapture');
+        runtime.isTauri = () => cap.isTauri();
+      } catch { /* 保底：window 判定 */ }
+      try {
+        const feed = await import('./protocolFeed');
+        const evt = await import('@tauri-apps/api/event');
+        runtime.eventConst = feed.EVENT_PROTOCOL_FEED;
+        runtime.eventListen = (name, handler) => evt.listen(name, handler as never);
+      } catch { /* 事件监听不可用（live 主路径总有事件；测试直调 onSettle） */ }
+      runtime.resolved = true;
+    })();
+  }
+  return runtimePromise;
 }
 
 /** 单测/回放注入；生产路径不调用。 */
@@ -158,6 +164,8 @@ export function configureDecisionSamplerForTest(t: SamplerTransport): void {
   if (t.isTauriImpl) transport.isTauriImpl = t.isTauriImpl;
   if (t.skillNameByIdImpl) skillNameById = t.skillNameByIdImpl;
   if (t.settleResultImpl) transport.settleResultImpl = t.settleResultImpl;
+  if (t.eventConstImpl) transport.eventConstImpl = t.eventConstImpl;
+  if (t.eventListenImpl) transport.eventListenImpl = t.eventListenImpl;
 }
 
 function invokeNow(cmd: string, args?: Record<string, unknown>): Promise<unknown> {
@@ -191,6 +199,8 @@ let skillNameById: Map<number, string> | null = null;
 let seenDecisionKeys = new Set<string>();
 /** 我方名单（换人解析用；tick 时刷新）。 */
 let rosterNamesMy: string[] = [];
+/** 事件监听是否已安装（starter_lineup / battle_settle 的唯一入口）。 */
+let feedListenerInstalled = false;
 /** 计数（诊断/测试断言用；`decisionSamplerStats()` 读出）。 */
 const stats = {
   ticks: 0,
@@ -225,13 +235,23 @@ function ensureStarted(): void {
   if (started) return;
   started = true;
   // 惰性解析运行时依赖（node 下全部失败 → inert，不抛）。
-  ensureRuntime();
-  // 事件监听（live 主路径：starter_lineup 开会话 / battle_settle 落结算行）。
+  // ★ 2026-12-23：旧实现 `ensureRuntime()` 不 await 就立刻检查 `runtime.eventListen` ⇒
+  // 动态 import 尚未完成时恒早退，监听从未装上 ⇒ starter_lineup 不开新会话、battle_settle
+  // 不落结算行、连打两局共用 sessionId 且跨局去重键吞样本。现先 await 再装监听。
+  // ★ 2026-12-24 实机复验：监听回调收到 Tauri Event 包装 `{ event, id, payload }`，
+  // 旧实现直接读入参 `payload.kind` 恒为 undefined（与 autoPoller 的 `event.payload` 不同），
+  // 同样导致结算行永不落盘；现统一解包 Event.payload（兼容测试注入的裸 payload）。
   void (async () => {
-    if (!runtime.eventListen || !runtime.eventConst) return;
+    if (!transport.eventListenImpl || !transport.eventConstImpl) await ensureRuntime();
+    const eventListen = transport.eventListenImpl ?? runtime.eventListen;
+    const eventConst = transport.eventConstImpl ?? runtime.eventConst;
+    if (feedListenerInstalled || !eventListen || !eventConst) return;
+    feedListenerInstalled = true;
     try {
-      await runtime.eventListen(runtime.eventConst, (payload) => {
-        const p = payload as { kind?: string; settleJson?: string | null } | null;
+      await eventListen(eventConst, (incoming) => {
+        const env = incoming as { payload?: unknown } | null;
+        const raw = env && typeof env === 'object' && 'payload' in env ? env.payload : incoming;
+        const p = raw as { kind?: string; settleJson?: string | null } | null;
         if (p?.kind === 'starter_lineup') {
           newSession('starter_lineup');
           return;
@@ -246,6 +266,7 @@ function ensureStarted(): void {
         }
       });
     } catch (e) {
+      feedListenerInstalled = false;
       log('boot', `事件监听安装失败：${String(e)}`);
     }
   })();
@@ -477,6 +498,7 @@ export function decisionSamplerStats(): Readonly<typeof stats> {
 /** 测试复位（生产不调用；计数一并清零，保证测试间隔离）。 */
 export function resetDecisionSamplerForTest(): void {
   started = false;
+  feedListenerInstalled = false;
   sessionId = null;
   prevCapture = null;
   curCapture = null;
