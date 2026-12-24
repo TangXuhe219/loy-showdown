@@ -34,3 +34,9 @@ python tools/llm_harness/runner.py \
 - 预登记预算：`--budget-usd 1000 --usd-in <$/1k> --usd-out <$/1k>`；工具预算默认
   `--max-tool-rounds 6 --max-simulate-calls 2`。
 - **A1 主臂默认不注入 prior**（不传 `--prior`）；先验副臂才显式传。
+- 提示词版本按 `--prompt` 文件 stem 记录（`teacher_v1` / `teacher_v2`）并写 `prompt_sha256`；
+  `--seed <base_seed>` 存在时，`evaluate_actions` / `belief_worlds` 的决策种子按
+  `fnv1a64("arm:{base_seed}:belief_{iterations}_k{k}-{decision_id}")` 派生（与 `advisor_eval`
+  `belief_<N>_k<K>` 基线完全同源，便于同种子公平比较；忽略模型请求中的 seed 以保持可复现）。
+- `teacher_v2`（dev 迭代）：要求 `evaluate_actions` 用 500 迭代、不传 seed；先看 Q 差距/降级码/
+  `effective_worlds` 再结合局面判断，不机械照抄 `chosen_action_id`；可辅以 `belief_worlds`/`rule_codex`。

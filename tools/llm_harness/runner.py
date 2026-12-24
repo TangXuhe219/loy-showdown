@@ -30,7 +30,6 @@ from typing import Any
 from urllib.parse import urlparse
 
 SCHEMA = "harness_trajectory/v1"
-PROMPT_VERSION = "teacher_v1"
 ALLOWED_TOOLS = {
     "state_projection",
     "belief_worlds",
@@ -236,6 +235,23 @@ def chat_completion(
     return str(content), usage
 
 
+def fnv1a64_bytes(data: bytes) -> int:
+    # Mirrors self-play manifest::fnv1a64: non-standard prime ((1<<44)|435),
+    # same as build.rs FNV_MUL, not the standard FNV prime (2^40 + 435).
+    h = 0xCBF29CE484222325
+    prime = (1 << 44) | 435
+    for b in data:
+        h ^= b
+        h = (h * prime) & 0xFFFFFFFFFFFFFFFF
+    return h
+
+
+def derive_belief_seed(base_seed: int, decision_id: str, iterations: int, k: int) -> int:
+    """Mirror self-play advisor_eval belief arm seed derivation (`derive_seed("arm", ...)`)."""
+    key = f"arm:{base_seed}:belief_{iterations}_k{k}-{decision_id}"
+    return fnv1a64_bytes(key.encode("utf-8"))
+
+
 def estimate_cost(usage: dict[str, Any], usd_in: float, usd_out: float) -> float:
     tokens_in = float(usage.get("prompt_tokens") or usage.get("input_tokens") or 0)
     tokens_out = float(usage.get("completion_tokens") or usage.get("output_tokens") or 0)
@@ -263,7 +279,9 @@ def run_one(
     bridge: BridgeClient,
     ping: dict[str, Any],
     system_prompt: str,
-    decision_seed: int | None,
+    base_seed: int | None,
+    prompt_version: str,
+    prompt_sha256: str,
 ) -> dict[str, Any]:
     t0 = time.time()
     errors: list[str] = []
@@ -282,7 +300,11 @@ def run_one(
         args2: dict[str, Any] = {"decision_id": decision_id}
         if tool == "belief_worlds":
             args2["k"] = int(targs.get("k", 3))
-            args2["seed"] = int(targs.get("seed", decision_seed if decision_seed is not None else 42))
+            args2["seed"] = (
+                derive_belief_seed(base_seed, decision_id, 500, args2["k"])
+                if base_seed is not None
+                else int(targs.get("seed", 42))
+            )
         elif tool == "state_projection":
             pass
         elif tool in ("evaluate_actions", "engine_simulate", "evaluation"):
@@ -291,7 +313,11 @@ def run_one(
             args2["iterations"] = int(targs.get("iterations", 100))
             args2["rollout_turns"] = int(targs.get("rollout_turns", 20))
             args2["k"] = int(targs.get("k", 1))
-            args2["seed"] = int(targs.get("seed", decision_seed if decision_seed is not None else 0))
+            args2["seed"] = (
+                derive_belief_seed(base_seed, decision_id, args2["iterations"], args2["k"])
+                if base_seed is not None
+                else int(targs.get("seed", 0))
+            )
         elif tool == "rule_codex":
             if targs.get("kind") is not None:
                 args2["kind"] = str(targs["kind"])
@@ -307,6 +333,7 @@ def run_one(
             {
                 "tool": tool,
                 "args": targs,
+                "bridge_args": args2,
                 "args_sha256": before,
                 "result_sha256": sha256_json(result),
                 "latency_ms": round((time.time() - st) * 1000, 2),
@@ -343,7 +370,7 @@ def run_one(
     invalid = False
     if args.mock:
         try:
-            call_tool("belief_worlds", {"k": 1, "seed": decision_seed if decision_seed is not None else 42})
+            call_tool("belief_worlds", {"k": 1})
         except Exception as e:
             errors.append(f"mock belief_worlds: {e}")
         chosen = legal_ids[0] if legal_ids else None
@@ -355,6 +382,7 @@ def run_one(
             return _trajectory(
                 decision_id, proj, legal_ids, tool_calls, raw_responses, None, False, errors,
                 retries, usage_totals, time.time() - t0, ping, args, invalid, budget_exceeded,
+                prompt_version, prompt_sha256,
             )
         max_rounds = max(0, args.max_tool_rounds)
         for round_idx in range(max_rounds + 1):
@@ -459,6 +487,8 @@ def run_one(
         args,
         invalid,
         budget_exceeded,
+        prompt_version,
+        prompt_sha256,
     )
 
 
@@ -478,6 +508,8 @@ def _trajectory(
     args: argparse.Namespace,
     invalid: bool,
     budget_exceeded: bool,
+    prompt_version: str,
+    prompt_sha256: str,
 ) -> dict[str, Any]:
     snap = (proj.get("snapshot") or {}) if isinstance(proj, dict) else {}
     ident = snap.get("identity") or {}
@@ -496,7 +528,8 @@ def _trajectory(
         "binary_engine_source_hash": ping.get("binary_engine_source_hash"),
         "binary_git_rev": ping.get("binary_git_rev"),
         "model": "mock" if args.mock else args.model,
-        "prompt_version": PROMPT_VERSION,
+        "prompt_version": prompt_version,
+        "prompt_sha256": prompt_sha256,
         "temperature": args.temperature,
         "thinking": args.thinking,
         "tool_calls": tool_calls,
@@ -562,6 +595,8 @@ def main() -> int:
     if not prompt_path.is_file():
         raise SystemExit(f"prompt file missing: {prompt_path}")
     system_prompt = prompt_path.read_text(encoding="utf-8")
+    prompt_version = prompt_path.stem
+    prompt_sha256 = hashlib.sha256(system_prompt.encode("utf-8")).hexdigest()
     decision_ids = load_decision_ids(args)
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -570,9 +605,10 @@ def main() -> int:
         ping = bridge.call("ping", {}).get("result", {})
         with out_path.open("w", encoding="utf-8") as f:
             n_ok = 0
-            for idx, did in enumerate(decision_ids):
-                dseed = (args.seed + idx) if args.seed is not None else None
-                rec = run_one(did, args, bridge, ping, system_prompt, dseed)
+            for did in decision_ids:
+                rec = run_one(
+                    did, args, bridge, ping, system_prompt, args.seed, prompt_version, prompt_sha256
+                )
                 f.write(json.dumps(rec, ensure_ascii=False, separators=(",", ":")) + "\n")
                 f.flush()
                 if rec.get("valid"):

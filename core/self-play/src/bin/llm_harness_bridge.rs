@@ -35,8 +35,8 @@ use serde_json::{json, Value};
 
 use battle_ai::enemy_model::EnemyModel;
 use battle_ai::observed_tool_layer::{
-    belief_worlds_out, build_legal_actions, build_state_projection, evaluate_actions_out,
-    rule_codex_facts, rule_codex_lookup,
+    belief_worlds_out, build_legal_actions, build_state_projection,
+    evaluate_actions_out_with_resume, rule_codex_facts, rule_codex_lookup,
 };
 use battle_ai::perception::belief::prior_bundle::PriorBundle;
 use battle_ai::perception::belief::snapshot::{
@@ -44,6 +44,7 @@ use battle_ai::perception::belief::snapshot::{
     VersionAnchors,
 };
 use battle_ai::perception::belief::world_sampler::BeliefWorldDomain;
+use battle_core::models::battle_action::BattleAction;
 use battle_core::models::battle_state::BattleState;
 use self_play::advisor_eval::{replay_frozen_game, FrozenBundle, FrozenDecision};
 use self_play::db::Db;
@@ -72,6 +73,7 @@ struct CachedDecision {
     state: BattleState,
     visibility: ObservedVisibility,
     enemy_model: EnemyModel,
+    resume_actions: Option<(BattleAction, BattleAction)>,
 }
 
 struct Bridge {
@@ -184,6 +186,10 @@ impl Bridge {
                         state: visit.state.clone(),
                         visibility: visit.visibility.clone(),
                         enemy_model: visit.enemy_model.clone(),
+                        resume_actions: visit
+                            .resume_actions
+                            .as_ref()
+                            .map(|p| (p[0].clone(), p[1].clone())),
                     });
                 }
                 Ok(())
@@ -292,7 +298,7 @@ impl Bridge {
                 let seed = req
                     .seed
                     .unwrap_or_else(|| Self::default_seed(&cached.decision.id));
-                let out = evaluate_actions_out(
+                let out = evaluate_actions_out_with_resume(
                     &cached.state,
                     cached.decision.side,
                     &snapshot,
@@ -302,6 +308,7 @@ impl Bridge {
                     req.iterations.unwrap_or(100),
                     req.rollout_turns.unwrap_or(20),
                     req.k.unwrap_or(1),
+                    cached.resume_actions.clone(),
                 );
                 Ok(serde_json::to_value(out)?)
             }
