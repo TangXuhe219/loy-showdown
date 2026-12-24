@@ -1786,7 +1786,7 @@ mod tests {
             },
         );
         PriorBundle {
-            schema_version: "prior_bundle/v1".into(),
+            schema_version: "prior_bundle/v2".into(),
             generated_at: "2026-12-16".into(),
             season: SeasonRef::default(),
             segment: "test".into(),
@@ -1947,12 +1947,14 @@ mod tests {
             resonance: None,
             share: 0.7,
             n: 10,
+            ..Default::default()
         });
         prior.teams.templates.push(TeamTemplate {
             species: vec!["水苗".into(), "草苗".into()],
             resonance: None,
             share: 0.3,
             n: 4,
+            ..Default::default()
         });
         let cfg = BeliefWorldConfig { k: 4, ..Default::default() };
         let set = sample_belief_worlds(&snap, 5, Some(&dom), Some(&prior), &cfg);

@@ -1,4 +1,4 @@
-//! 动态先验包 `prior_bundle/v1`（ADR-141）。
+//! 动态先验包 `prior_bundle/v2`（ADR-141；v2 增量见 ADR-531 P1）。
 //!
 //! 定位：把「谁在用、怎么配、首发什么」这类**随赛季/段位变化的环境知识**从代码与
 //! 权重里拆出来，做成带版本、可校验、可热替换的数据产物。模型权重只保留不随环境
@@ -10,21 +10,47 @@
 //!   只有该层确有记录时才参与收缩——避免新流行技能被上层稀疏表误罚；
 //! - 组建先验在物种样本不足时按 `alpha = n/(n+k)` 与上层混合（不是硬切换）；
 //! - 包体本身不含任何 IO；加载/热替换见 [`super::prior_store`]。
+//! - **v2 增量（ADR-531 P1，公开先验数据层）**：物种级 / 聚合层新增性格分布
+//!   （`natures`）、个体加点组合 Top-K（`iv_patterns`）与逐维边际（`iv_stat_share`）、
+//!   共鸣分布（`resonance`）；队伍模板新增形态级 `composition_key`、首发分布
+//!   （`leads`）、阵容共鸣分布（`resonances`）与阵容内单宠条件配置（`members`）。
+//!   v1 包仍可解析（新字段按空/0 缺省，见 [`is_supported_schema_version`]）。
+//!   **只做分布先验，不点值断言、不覆盖观测**（ADR-531 D1/D2）。
 
 use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
+use damage_core::cultivation::RAW_IV_VALUES;
+use damage_core::nature_modifier_by_bare_name;
+
 use super::build_prior_db::{BuildPriorDB, BuildPriorEntry};
 
-/// 先验包契约版本（破坏性变更必须升版本，旧消费端拒绝加载）。
-pub const SCHEMA_VERSION: &str = "prior_bundle/v1";
+/// 先验包契约版本（升版见 ADR-531 P1；新增字段均为 additive）。
+pub const SCHEMA_VERSION: &str = "prior_bundle/v2";
+/// v1 契约（兼容读取：缺 v2 新字段，按空/0 缺省）。
+pub const SCHEMA_VERSION_V1: &str = "prior_bundle/v1";
+/// 支持的契约版本（v1 向后兼容读取；写出一律由导出器写 [`SCHEMA_VERSION`]）。
+pub fn is_supported_schema_version(version: &str) -> bool {
+    version == SCHEMA_VERSION || version == SCHEMA_VERSION_V1
+}
 /// 收缩系数：新物种达到该样本量时，自身经验与上层先验约各占一半。
 pub const DEFAULT_SHRINKAGE_K: f64 = 20.0;
 /// 物种自身样本达到该值后不再向上回退（组建先验的硬阈值参考）。
 pub const DEFAULT_MIN_SPECIES_SAMPLES: u32 = 30;
 /// 单条组建技能数上限（防御脏数据；正常为 4）。
 pub const MAX_BUILD_SKILLS: usize = 8;
+/// 个体加点六维属性键顺序（与 `damage_core::stat_reverse::STAT_ORDER` / 引擎一致）。
+pub const IV_STAT_KEYS: [&str; 6] = [
+    "hp",
+    "attack",
+    "magic_attack",
+    "defense",
+    "magic_defense",
+    "speed",
+];
+/// 单只非零个体维数上限（游戏规则：最多 3 项加满）。
+pub const MAX_NONZERO_IVS: usize = 3;
 const SHARE_EPS: f64 = 1e-6;
 
 /// 先验层级（从粗到细）。
@@ -68,6 +94,19 @@ pub struct BuildPriorSpec {
     pub share: f64,
 }
 
+/// 一条个体加点先验（六维原始个体值 + 占比；ADR-531 P1）。
+///
+/// `ivs` 顺序固定 = [`IV_STAT_KEYS`]（hp / attack / magic_attack / defense /
+/// magic_defense / speed，与引擎 `STAT_ORDER` 一致）；取值域 = [`RAW_IV_VALUES`]
+/// `[0, 7, 8, 9, 10]`（原始档，×6 = 满星公式个体），单只最多 3 维非零。
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq)]
+pub struct IvPatternPrior {
+    #[serde(default)]
+    pub ivs: Vec<i32>,
+    #[serde(default)]
+    pub share: f64,
+}
+
 /// 聚合层先验（全局 / 属性组合 / 同族共用）。
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct AggregatePrior {
@@ -86,9 +125,18 @@ pub struct AggregatePrior {
     /// 该层常见组建（Top-K）。
     #[serde(default)]
     pub builds: Vec<BuildPriorSpec>,
-    /// 共鸣魔法分布（仅全局层使用）。
+    /// 共鸣魔法分布（v2：物种 / 聚合层均可有；全局层沿用）。
     #[serde(default)]
     pub resonance: HashMap<String, f64>,
+    /// 性格分布（裸 30 性格名 → 占比；v2 新增）。
+    #[serde(default)]
+    pub natures: HashMap<String, f64>,
+    /// 个体加点组合 Top-K（v2 新增）。
+    #[serde(default)]
+    pub iv_patterns: Vec<IvPatternPrior>,
+    /// 逐维个体值边际：属性 key → (原始个体值字符串 → 占比)（v2 新增）。
+    #[serde(default)]
+    pub iv_stat_share: HashMap<String, HashMap<String, f64>>,
 }
 
 /// 物种级先验。
@@ -125,6 +173,18 @@ pub struct SpeciesPrior {
     /// 血脉分布。
     #[serde(default)]
     pub bloodlines: HashMap<String, f64>,
+    /// 性格分布（裸 30 性格名 → 占比；v2 新增）。
+    #[serde(default)]
+    pub natures: HashMap<String, f64>,
+    /// 个体加点组合 Top-K（v2 新增）。
+    #[serde(default)]
+    pub iv_patterns: Vec<IvPatternPrior>,
+    /// 逐维个体值边际（v2 新增）。
+    #[serde(default)]
+    pub iv_stat_share: HashMap<String, HashMap<String, f64>>,
+    /// 共鸣魔法分布（该物种所在队伍的共鸣分布；v2 新增）。
+    #[serde(default)]
+    pub resonance: HashMap<String, f64>,
 }
 
 /// 队伍层先验（共现 + 成套阵容）。
@@ -134,6 +194,43 @@ pub struct TeamPrior {
     pub cooccurrence: Vec<CooccurrenceEdge>,
     #[serde(default)]
     pub templates: Vec<TeamTemplate>,
+}
+
+impl TeamPrior {
+    /// 按形态级组成键（ADR-251：6 个权威 form_uid 排序 `-` 连接）查队伍模板。
+    pub fn template_for_composition(&self, composition_key: &str) -> Option<&TeamTemplate> {
+        if composition_key.trim().is_empty() {
+            return None;
+        }
+        self.templates
+            .iter()
+            .find(|t| t.composition_key.as_deref() == Some(composition_key))
+    }
+
+    /// 按物种名集合（顺序无关）查队伍模板（无 `composition_key` 的旧包/记录回退）。
+    pub fn template_for_species(&self, species: &[String]) -> Option<&TeamTemplate> {
+        let mut want: Vec<String> = species
+            .iter()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+        want.sort();
+        want.dedup();
+        if want.is_empty() {
+            return None;
+        }
+        self.templates.iter().find(|t| {
+            let mut have: Vec<String> = t
+                .species
+                .iter()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect();
+            have.sort();
+            have.dedup();
+            have == want
+        })
+    }
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
@@ -149,16 +246,76 @@ pub struct CooccurrenceEdge {
     pub lift: f64,
 }
 
+/// 队伍模板内单个物种的条件先验（「这个精灵在这套阵容里通常怎么配」；ADR-531 P1）。
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+pub struct TeamMemberPrior {
+    /// 该模板内该物种的观测样本量（技能分布样本数；与 `Agg.n` 同口径）。
+    #[serde(default)]
+    pub n: u32,
+    /// 性格分布（裸 30 性格名 → 占比）。
+    #[serde(default)]
+    pub natures: HashMap<String, f64>,
+    /// 个体加点组合 Top-K。
+    #[serde(default)]
+    pub iv_patterns: Vec<IvPatternPrior>,
+    /// 逐维个体值边际。
+    #[serde(default)]
+    pub iv_stat_share: HashMap<String, HashMap<String, f64>>,
+    /// P(skill | 该阵容内该物种)。
+    #[serde(default)]
+    pub skill_share: HashMap<String, f64>,
+    /// Top-K 有序组建（技能栏号位顺序不排序）。
+    #[serde(default)]
+    pub builds: Vec<BuildPriorSpec>,
+    /// 该物种在该阵容中的共鸣分布（与物种级 `resonance` 同口径；导出器 v2 写入）。
+    #[serde(default)]
+    pub resonance: HashMap<String, f64>,
+}
+
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct TeamTemplate {
     #[serde(default)]
     pub species: Vec<String>,
+    /// 该阵容最常见的共鸣魔法（兼容 v1 单值字段；由 `resonances` 最高占比回填）。
     #[serde(default)]
     pub resonance: Option<String>,
     #[serde(default)]
     pub share: f64,
     #[serde(default)]
     pub n: u32,
+    /// 形态级组成键（ADR-251：6 个权威 `form_uid` 排序 `-` 连接；缺 meta = None）。
+    #[serde(default)]
+    pub composition_key: Option<String>,
+    /// 阵容共鸣魔法分布（v2 新增）。
+    #[serde(default)]
+    pub resonances: HashMap<String, f64>,
+    /// 阵容首发分布（物种名 → 占比；v2 新增，开局剧本先验）。
+    #[serde(default)]
+    pub leads: HashMap<String, f64>,
+    /// 阵容内各物种条件先验（物种名 → 配置分布；v2 新增）。
+    #[serde(default)]
+    pub members: HashMap<String, TeamMemberPrior>,
+}
+
+impl TeamTemplate {
+    /// 该模板内某物种的条件先验（不存在或空 → None）。
+    pub fn member(&self, species: &str) -> Option<&TeamMemberPrior> {
+        self.members.get(species)
+    }
+
+    /// 该模板内某物种的首发占比（无记录 → 0）。
+    pub fn lead_share(&self, species: &str) -> f64 {
+        self.leads.get(species).copied().unwrap_or(0.0).clamp(0.0, 1.0)
+    }
+
+    /// 该模板某共鸣的占比（无记录 → 0）。
+    pub fn resonance_share(&self, resonance: &str) -> f64 {
+        self.resonances
+            .get(resonance)
+            .copied()
+            .unwrap_or(0.0)
+            .clamp(0.0, 1.0)
+    }
 }
 
 /// 覆盖度报告（生成时写入，加载时可重算比对）。
@@ -187,6 +344,27 @@ pub struct Coverage {
     /// 有组建先验的物种数。
     #[serde(default)]
     pub builds_covered: u32,
+    /// 有性格先验的物种数（v2）。
+    #[serde(default)]
+    pub natures_covered: u32,
+    /// 有个体加点先验的物种数（v2）。
+    #[serde(default)]
+    pub ivs_covered: u32,
+    /// 有共鸣先验的物种数（v2）。
+    #[serde(default)]
+    pub resonance_covered: u32,
+    /// 队伍模板总数（v2）。
+    #[serde(default)]
+    pub team_templates: u32,
+    /// 有阵容内条件配置先验的模板数（v2）。
+    #[serde(default)]
+    pub compositions_covered: u32,
+    /// 有首发分布先验的模板数（v2）。
+    #[serde(default)]
+    pub leads_covered: u32,
+    /// 有共鸣分布的模板数（v2）。
+    #[serde(default)]
+    pub teams_resonance_covered: u32,
 }
 
 /// 校验问题级别。
@@ -273,6 +451,9 @@ pub struct SourceInfo {
     /// 时间窗描述（生成工具填入，供审计）。
     #[serde(default)]
     pub window: String,
+    /// 数据切分口径（如 `human_clone_split_v1:train(fold!=0)` / `exclude_fold=1`；v2）。
+    #[serde(default)]
+    pub split: String,
 }
 
 fn default_shrinkage_k() -> f64 {
@@ -305,11 +486,11 @@ impl PriorBundle {
     /// 结构校验（不做语义推断，只查契约可判定的部分）。
     pub fn validate(&self) -> Vec<ValidationIssue> {
         let mut issues = Vec::new();
-        if self.schema_version != SCHEMA_VERSION {
+        if !is_supported_schema_version(&self.schema_version) {
             issues.push(ValidationIssue::error(
                 "schema_version",
                 format!(
-                    "契约版本不匹配：期望 {SCHEMA_VERSION}，实际 {}",
+                    "契约版本不匹配：期望 {SCHEMA_VERSION}（兼容 {SCHEMA_VERSION_V1}），实际 {}",
                     if self.schema_version.is_empty() {
                         "<空>"
                     } else {
@@ -344,13 +525,16 @@ impl PriorBundle {
         }
 
         check_shares("global", &self.global.skill_share, &mut issues);
+        check_aggregate_v2("global", &self.global, &mut issues);
         for (key, agg) in &self.families {
             check_shares(&format!("families.{key}"), &agg.skill_share, &mut issues);
             check_builds(&format!("families.{key}"), &agg.builds, &mut issues);
+            check_aggregate_v2(&format!("families.{key}"), agg, &mut issues);
         }
         for (key, agg) in &self.type_combos {
             check_shares(&format!("type_combos.{key}"), &agg.skill_share, &mut issues);
             check_builds(&format!("type_combos.{key}"), &agg.builds, &mut issues);
+            check_aggregate_v2(&format!("type_combos.{key}"), agg, &mut issues);
         }
         for (name, sp) in &self.species {
             if name.trim().is_empty() {
@@ -369,6 +553,38 @@ impl PriorBundle {
             check_shares(&format!("species.{name}"), &sp.skill_share, &mut issues);
             check_shares(&format!("species.{name}.bloodlines"), &sp.bloodlines, &mut issues);
             check_builds(&format!("species.{name}"), &sp.builds, &mut issues);
+            check_natures(&format!("species.{name}"), &sp.natures, &mut issues);
+            check_iv_patterns(&format!("species.{name}"), &sp.iv_patterns, &mut issues);
+            check_iv_stat_share(&format!("species.{name}"), &sp.iv_stat_share, &mut issues);
+            check_shares(&format!("species.{name}.resonance"), &sp.resonance, &mut issues);
+        }
+        for (i, tpl) in self.teams.templates.iter().enumerate() {
+            let scope = format!("teams.templates[{i}]");
+            if !tpl.share.is_finite() || tpl.share < -SHARE_EPS || tpl.share > 1.0 + SHARE_EPS {
+                issues.push(ValidationIssue::error(
+                    "template_share",
+                    format!("{scope}.share = {}，必须在 [0,1]", tpl.share),
+                ));
+            }
+            if let Some(key) = &tpl.composition_key {
+                if key.trim().is_empty() {
+                    issues.push(ValidationIssue::error(
+                        "composition_key",
+                        format!("{scope}.composition_key 不能为空字符串"),
+                    ));
+                }
+            }
+            check_shares(&format!("{scope}.resonances"), &tpl.resonances, &mut issues);
+            check_shares(&format!("{scope}.leads"), &tpl.leads, &mut issues);
+            for (species, member) in &tpl.members {
+                let mscope = format!("{scope}.members.{species}");
+                check_shares(&format!("{mscope}.skill_share"), &member.skill_share, &mut issues);
+                check_builds(&mscope, &member.builds, &mut issues);
+                check_natures(&mscope, &member.natures, &mut issues);
+                check_iv_patterns(&mscope, &member.iv_patterns, &mut issues);
+                check_iv_stat_share(&mscope, &member.iv_stat_share, &mut issues);
+                check_shares(&format!("{mscope}.resonance"), &member.resonance, &mut issues);
+            }
         }
 
         // 覆盖度：生成值与重算值不一致只告警（允许生成器按更严口径统计）。
@@ -503,11 +719,65 @@ impl PriorBundle {
         &self.global.resonance
     }
 
+    /// 物种性格分布（物种级；空 → None；v2 新增）。
+    pub fn nature_prior_for(&self, species: &str) -> Option<&HashMap<String, f64>> {
+        let sp = self.species.get(species)?;
+        if sp.natures.is_empty() {
+            None
+        } else {
+            Some(&sp.natures)
+        }
+    }
+
+    /// 物种个体加点组合 Top-K（空 → None；v2 新增）。
+    pub fn iv_patterns_for(&self, species: &str) -> Option<&[IvPatternPrior]> {
+        let sp = self.species.get(species)?;
+        if sp.iv_patterns.is_empty() {
+            None
+        } else {
+            Some(&sp.iv_patterns)
+        }
+    }
+
+    /// 物种逐维个体值边际分布（空 → None；v2 新增）。
+    pub fn iv_stat_share_for(
+        &self,
+        species: &str,
+    ) -> Option<&HashMap<String, HashMap<String, f64>>> {
+        let sp = self.species.get(species)?;
+        if sp.iv_stat_share.is_empty() {
+            None
+        } else {
+            Some(&sp.iv_stat_share)
+        }
+    }
+
+    /// 物种共鸣分布（该物种所在队伍的共鸣分布；空 → None；v2 新增）。
+    pub fn species_resonance(&self, species: &str) -> Option<&HashMap<String, f64>> {
+        let sp = self.species.get(species)?;
+        if sp.resonance.is_empty() {
+            None
+        } else {
+            Some(&sp.resonance)
+        }
+    }
+
+    /// 队伍模板：按形态级组成键查（ADR-251 口径）。
+    pub fn template_for_composition(&self, composition_key: &str) -> Option<&TeamTemplate> {
+        self.teams.template_for_composition(composition_key)
+    }
+
+    /// 队伍模板：按物种名集合查（顺序无关；兼容无 composition_key 的旧包）。
+    pub fn template_for_species(&self, species: &[String]) -> Option<&TeamTemplate> {
+        self.teams.template_for_species(species)
+    }
+
     pub fn coverage_counts(&self) -> Coverage {
         let min = self.min_species_samples;
         let mut cov = Coverage {
             species_total: self.species.len() as u32,
             skills_covered: self.global.skill_share.len() as u32,
+            team_templates: self.teams.templates.len() as u32,
             ..Coverage::default()
         };
         for (name, sp) in &self.species {
@@ -522,6 +792,26 @@ impl PriorBundle {
             }
             if !sp.builds.is_empty() {
                 cov.builds_covered += 1;
+            }
+            if !sp.natures.is_empty() {
+                cov.natures_covered += 1;
+            }
+            if !sp.iv_patterns.is_empty() {
+                cov.ivs_covered += 1;
+            }
+            if !sp.resonance.is_empty() {
+                cov.resonance_covered += 1;
+            }
+        }
+        for tpl in &self.teams.templates {
+            if !tpl.members.is_empty() {
+                cov.compositions_covered += 1;
+            }
+            if !tpl.leads.is_empty() {
+                cov.leads_covered += 1;
+            }
+            if !tpl.resonances.is_empty() {
+                cov.teams_resonance_covered += 1;
             }
         }
         cov
@@ -717,6 +1007,105 @@ fn check_builds(scope: &str, builds: &[BuildPriorSpec], issues: &mut Vec<Validat
     }
 }
 
+fn check_natures(scope: &str, natures: &HashMap<String, f64>, issues: &mut Vec<ValidationIssue>) {
+    for (name, v) in natures {
+        if nature_modifier_by_bare_name(name).is_none() {
+            issues.push(ValidationIssue::error(
+                "nature_name",
+                format!("{scope}.natures 未知性格名 {name:?}（需为 30 性格裸名）"),
+            ));
+        }
+        if !v.is_finite() || *v < -SHARE_EPS || *v > 1.0 + SHARE_EPS {
+            issues.push(ValidationIssue::error(
+                "nature_share",
+                format!("{scope}.natures.{name} = {v}，占比必须在 [0,1]"),
+            ));
+        }
+    }
+}
+
+fn check_iv_patterns(
+    scope: &str,
+    patterns: &[IvPatternPrior],
+    issues: &mut Vec<ValidationIssue>,
+) {
+    for (i, p) in patterns.iter().enumerate() {
+        let pscope = format!("{scope}.iv_patterns[{i}]");
+        if p.ivs.len() != IV_STAT_KEYS.len() {
+            issues.push(ValidationIssue::error(
+                "iv_pattern_len",
+                format!(
+                    "{pscope}.ivs 长度 {} != {}（需按 {IV_STAT_KEYS:?} 顺序）",
+                    p.ivs.len(),
+                    IV_STAT_KEYS.len()
+                ),
+            ));
+        } else {
+            for (stat, v) in IV_STAT_KEYS.iter().zip(p.ivs.iter()) {
+                if !RAW_IV_VALUES.contains(v) {
+                    issues.push(ValidationIssue::error(
+                        "iv_value",
+                        format!("{pscope}.ivs.{stat} = {v}，必须在合法域 {RAW_IV_VALUES:?}"),
+                    ));
+                }
+            }
+            let nonzero = p.ivs.iter().filter(|v| **v != 0).count();
+            if nonzero > MAX_NONZERO_IVS {
+                issues.push(ValidationIssue::error(
+                    "iv_nonzero_count",
+                    format!("{pscope}.ivs 非零维数 {nonzero} > {MAX_NONZERO_IVS}"),
+                ));
+            }
+        }
+        if !p.share.is_finite() || p.share < -SHARE_EPS || p.share > 1.0 + SHARE_EPS {
+            issues.push(ValidationIssue::error(
+                "iv_pattern_share",
+                format!("{pscope}.share = {}，必须在 [0,1]", p.share),
+            ));
+        }
+    }
+}
+
+fn check_iv_stat_share(
+    scope: &str,
+    shares: &HashMap<String, HashMap<String, f64>>,
+    issues: &mut Vec<ValidationIssue>,
+) {
+    for (stat, by_value) in shares {
+        if !IV_STAT_KEYS.contains(&stat.as_str()) {
+            issues.push(ValidationIssue::error(
+                "iv_stat_key",
+                format!("{scope}.iv_stat_share 未知属性 key {stat:?}"),
+            ));
+            continue;
+        }
+        for (raw, v) in by_value {
+            let parsed = raw.parse::<i32>().ok();
+            if !parsed.map_or(false, |x| RAW_IV_VALUES.contains(&x)) {
+                issues.push(ValidationIssue::error(
+                    "iv_stat_value",
+                    format!(
+                        "{scope}.iv_stat_share.{stat}.{raw} 取值非法（需为 {RAW_IV_VALUES:?} 的字符串）"
+                    ),
+                ));
+            }
+            if !v.is_finite() || *v < -SHARE_EPS || *v > 1.0 + SHARE_EPS {
+                issues.push(ValidationIssue::error(
+                    "iv_stat_share",
+                    format!("{scope}.iv_stat_share.{stat}.{raw} = {v}，占比必须在 [0,1]"),
+                ));
+            }
+        }
+    }
+}
+
+fn check_aggregate_v2(scope: &str, agg: &AggregatePrior, issues: &mut Vec<ValidationIssue>) {
+    check_natures(scope, &agg.natures, issues);
+    check_iv_patterns(scope, &agg.iv_patterns, issues);
+    check_iv_stat_share(scope, &agg.iv_stat_share, issues);
+    check_shares(&format!("{scope}.resonance"), &agg.resonance, issues);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -727,13 +1116,17 @@ mod tests {
             "generated_at": "2026-10-18T00:00:00Z",
             "season": {"id": 3, "name": "S3"},
             "segment": "rank:top1000",
+            "source": {"kind": "records", "rows": 5, "window": "", "split": "exclude_fold=0"},
             "shrinkage_k": 20.0,
             "min_species_samples": 30,
             "global": {
                 "n": 1000, "members": 10,
                 "skill_share": {"棘突": 0.3, "通用技": 0.5},
                 "resonance": {"收割": 0.4},
-                "builds": [{"skills": ["通用技", "通用技2"], "share": 0.5}]
+                "builds": [{"skills": ["通用技", "通用技2"], "share": 0.5}],
+                "natures": {"固执": 0.6, "胆小": 0.4},
+                "iv_patterns": [{"ivs": [10, 10, 0, 0, 10, 0], "share": 0.5}],
+                "iv_stat_share": {"hp": {"10": 0.6, "0": 0.4}}
             },
             "type_combos": {
                 "water|fairy": {
@@ -755,7 +1148,17 @@ mod tests {
                     "n": 100, "pick_count": 120, "usage_share": 0.2, "lead_share": 0.4,
                     "skill_share": {"棘突": 0.6, "新技": 0.9},
                     "builds": [{"skills": ["棘突", "X"], "share": 0.5}],
-                    "bloodlines": {"火": 1.0}
+                    "bloodlines": {"火": 1.0},
+                    "natures": {"固执": 0.7, "胆小": 0.3},
+                    "iv_patterns": [
+                        {"ivs": [10, 10, 0, 0, 10, 0], "share": 0.8},
+                        {"ivs": [0, 0, 0, 0, 10, 10], "share": 0.2}
+                    ],
+                    "iv_stat_share": {
+                        "hp": {"10": 0.8, "0": 0.2},
+                        "speed": {"10": 0.6, "0": 0.4}
+                    },
+                    "resonance": {"收割": 0.9, "光合治愈": 0.1}
                 },
                 "新宠": {
                     "family_id": "1", "types": ["water", "fairy"],
@@ -764,6 +1167,29 @@ mod tests {
                 "孤儿": {
                     "n": 0, "usage_share": 0.0
                 }
+            },
+            "teams": {
+                "templates": [
+                    {
+                        "species": ["新宠", "迪莫"],
+                        "resonance": "收割",
+                        "share": 0.5,
+                        "n": 10,
+                        "composition_key": "u1-u2",
+                        "resonances": {"收割": 0.7, "光合治愈": 0.3},
+                        "leads": {"迪莫": 0.8, "新宠": 0.2},
+                        "members": {
+                            "迪莫": {
+                                "n": 10,
+                                "natures": {"固执": 1.0},
+                                "iv_patterns": [{"ivs": [10, 10, 0, 0, 10, 0], "share": 1.0}],
+                                "iv_stat_share": {"hp": {"10": 1.0}},
+                                "skill_share": {"棘突": 0.8},
+                                "builds": [{"skills": ["棘突", "X"], "share": 0.8}]
+                            }
+                        }
+                    }
+                ]
             }
         })
         .to_string()
@@ -914,6 +1340,86 @@ mod tests {
         assert_eq!(cov.species_backoff_family, 1);
         assert_eq!(cov.species_global_only, 1);
         assert_eq!(cov.builds_covered, 1);
+        assert_eq!(cov.natures_covered, 1);
+        assert_eq!(cov.ivs_covered, 1);
+        assert_eq!(cov.resonance_covered, 1);
+        assert_eq!(cov.team_templates, 1);
+        assert_eq!(cov.compositions_covered, 1);
+        assert_eq!(cov.leads_covered, 1);
+        assert_eq!(cov.teams_resonance_covered, 1);
+    }
+
+    #[test]
+    fn v2_accessors_expose_prior_distributions() {
+        let b = bundle();
+        assert_eq!(b.source.split, "exclude_fold=0");
+        assert_eq!(b.nature_prior_for("迪莫").unwrap().get("固执"), Some(&0.7));
+        assert!(b.nature_prior_for("新宠").is_none());
+        let patterns = b.iv_patterns_for("迪莫").unwrap();
+        assert_eq!(patterns.len(), 2);
+        assert_eq!(patterns[0].ivs, vec![10, 10, 0, 0, 10, 0]);
+        assert!(b.iv_patterns_for("新宠").is_none());
+        assert!((b.iv_stat_share_for("迪莫").unwrap()["hp"]["10"] - 0.8).abs() < 1e-9);
+        assert_eq!(b.species_resonance("迪莫").unwrap().get("收割"), Some(&0.9));
+
+        let tpl = b.template_for_composition("u1-u2").expect("composition_key 查询");
+        assert_eq!(tpl.species, vec!["新宠", "迪莫"]);
+        assert!((tpl.lead_share("迪莫") - 0.8).abs() < 1e-9);
+        assert!((tpl.resonance_share("收割") - 0.7).abs() < 1e-9);
+        assert_eq!(tpl.member("迪莫").unwrap().n, 10);
+        assert!(tpl.member("新宠").is_none());
+        assert!(b.template_for_composition("").is_none());
+        assert!(b.template_for_species(&["迪莫".into(), "新宠".into()]).is_some());
+        assert!(b.template_for_species(&["迪莫".into()]).is_none());
+    }
+
+    #[test]
+    fn legacy_v1_bundle_still_parses_with_empty_v2_fields() {
+        let mut v: serde_json::Value = serde_json::from_str(&sample_json()).unwrap();
+        v["schema_version"] = serde_json::json!("prior_bundle/v1");
+        for sp in v["species"].as_object_mut().unwrap().values_mut() {
+            sp.as_object_mut().unwrap().remove("natures");
+            sp.as_object_mut().unwrap().remove("iv_patterns");
+            sp.as_object_mut().unwrap().remove("iv_stat_share");
+            sp.as_object_mut().unwrap().remove("resonance");
+        }
+        v["global"].as_object_mut().unwrap().remove("natures");
+        v["global"].as_object_mut().unwrap().remove("iv_patterns");
+        v["global"].as_object_mut().unwrap().remove("iv_stat_share");
+        v["teams"] = serde_json::json!({"cooccurrence": [], "templates": [{"species": ["迪莫"], "resonance": serde_json::Value::Null, "share": 1.0, "n": 1}]});
+        let b = PriorBundle::from_json(&v.to_string()).expect("v1 向后兼容应可解析");
+        assert_eq!(b.schema_version, SCHEMA_VERSION_V1);
+        assert!(b.nature_prior_for("迪莫").is_none());
+        assert!(b.iv_patterns_for("迪莫").is_none());
+        assert!(b.template_for_species(&["迪莫".into()]).is_some());
+    }
+
+    #[test]
+    fn invalid_v2_prior_distributions_are_rejected() {
+        let mut v: serde_json::Value = serde_json::from_str(&sample_json()).unwrap();
+        v["species"]["迪莫"]["natures"]["不存在的性格"] = serde_json::json!(0.1);
+        let err = PriorBundle::from_json(&v.to_string()).unwrap_err();
+        assert!(err.iter().any(|i| i.code == "nature_name"), "{err:?}");
+
+        let mut v: serde_json::Value = serde_json::from_str(&sample_json()).unwrap();
+        v["species"]["迪莫"]["iv_patterns"][0]["ivs"] = serde_json::json!([10, 10, 10, 10, 0, 0]);
+        let err = PriorBundle::from_json(&v.to_string()).unwrap_err();
+        assert!(err.iter().any(|i| i.code == "iv_nonzero_count"), "{err:?}");
+
+        let mut v: serde_json::Value = serde_json::from_str(&sample_json()).unwrap();
+        v["species"]["迪莫"]["iv_patterns"][0]["ivs"] = serde_json::json!([10, 10, 0, 0, 10, 5]);
+        let err = PriorBundle::from_json(&v.to_string()).unwrap_err();
+        assert!(err.iter().any(|i| i.code == "iv_value"), "{err:?}");
+
+        let mut v: serde_json::Value = serde_json::from_str(&sample_json()).unwrap();
+        v["species"]["迪莫"]["iv_stat_share"]["hp"]["6"] = serde_json::json!(0.1);
+        let err = PriorBundle::from_json(&v.to_string()).unwrap_err();
+        assert!(err.iter().any(|i| i.code == "iv_stat_value"), "{err:?}");
+
+        let mut v: serde_json::Value = serde_json::from_str(&sample_json()).unwrap();
+        v["teams"]["templates"][0]["composition_key"] = serde_json::json!("");
+        let err = PriorBundle::from_json(&v.to_string()).unwrap_err();
+        assert!(err.iter().any(|i| i.code == "composition_key"), "{err:?}");
     }
 
     #[test]

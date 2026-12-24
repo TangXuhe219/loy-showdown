@@ -1,8 +1,11 @@
-//! 跨语言契约回归（ADR-141）：Python 导出器产物必须被 Rust 运行时原样消费。
+//! 跨语言契约回归（ADR-141 / ADR-531 P1）：Python 导出器 v2 产物必须被 Rust 运行时原样消费。
 //!
-//! fixture 由 `tools/export_prior_bundle.py --records ... --min-samples 2
-//! --generated-at 2026-10-18T00:00:00+00:00` 生成；导出器改动后需重生成，
-//! 本测试同时锁住「新物种无自身样本时按同族/属性/全局回退」的行为。
+//! fixture（文件名沿用历史 `prior_bundle_export_v1.json`，内容为 `prior_bundle/v2`）由
+//! `tools/export_prior_bundle.py --records tools/tests/prior_bundle_records_sample.json
+//! --min-samples 2 --min-composition-samples 1 --exclude-fold 0
+//! --generated-at 2026-10-18T00:00:00+00:00` 生成；导出器改动后需重生成。
+//! 本测试同时锁住「新物种无自身样本时按同族/属性/全局回退」与「v2 性格/个体/
+//! 阵容条件先验可被运行时读取」的行为。
 
 use std::path::Path;
 
@@ -30,6 +33,7 @@ fn exported_bundle_is_contract_compatible() {
     assert_eq!(b.source.rows, 5);
     assert_eq!(b.shrinkage_k, 20.0);
     assert_eq!(b.min_species_samples, 2);
+    assert_eq!(b.source.split, "exclude_fold=0");
 
     // 导出器写入的覆盖度必须与运行时重算一致（两端口径同源）
     assert_eq!(b.coverage, b.coverage_counts(), "{:?}", b.coverage);
@@ -37,6 +41,38 @@ fn exported_bundle_is_contract_compatible() {
     assert_eq!(b.coverage.species_direct, 1);
     assert_eq!(b.coverage.species_backoff_family, 1);
     assert_eq!(b.coverage.species_global_only, 2);
+    assert_eq!(b.coverage.natures_covered, 4);
+    assert_eq!(b.coverage.ivs_covered, 4);
+    assert_eq!(b.coverage.resonance_covered, 3);
+    assert_eq!(b.coverage.team_templates, 2);
+    assert_eq!(b.coverage.compositions_covered, 2);
+    assert_eq!(b.coverage.leads_covered, 1);
+    assert_eq!(b.coverage.teams_resonance_covered, 2);
+}
+
+#[test]
+fn exported_v2_prior_distributions_are_consumable() {
+    let Some(b) = bundle() else { return; }; // 缺夹具显式跳过
+    assert_eq!(b.nature_prior_for("甲").and_then(|m| m.get("固执")), Some(&1.0));
+    assert!(b.nature_prior_for("丁").is_some());
+    let patterns = b.iv_patterns_for("甲").expect("甲应有个体组合先验");
+    assert_eq!(patterns.len(), 2);
+    assert!(patterns.iter().all(|p| p.ivs.len() == 6));
+    assert!(b.iv_stat_share_for("甲").is_some());
+    assert!(b.species_resonance("甲").is_some());
+
+    let tpl = b
+        .template_for_composition("u1-u2-u3")
+        .expect("阵容组成键查询");
+    assert_eq!(tpl.species, vec!["丙", "乙", "甲"]);
+    assert!((tpl.lead_share("甲") - 1.0).abs() < 1e-9);
+    assert!((tpl.resonance_share("愿力强化") - 1.0).abs() < 1e-9);
+    let member = tpl.member("甲").expect("阵容内单宠条件先验");
+    assert_eq!(member.natures.get("固执"), Some(&1.0));
+    assert!(member.skill_share.contains_key("A"));
+    assert_eq!(member.resonance.get("愿力强化"), Some(&1.0));
+    assert!(tpl.member("乙").is_some());
+    assert!(tpl.member("丙").is_some());
 }
 
 #[test]
