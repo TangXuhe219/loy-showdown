@@ -44,6 +44,7 @@ TOOL_ARG_KEYS = {"k", "seed", "iterations", "rollout_turns", "kind", "name"}
 # SSRF guard: only HTTPS + explicit public BYOK hosts (extend here for other providers).
 ALLOWED_ENDPOINT_HOSTS = {
     "api.openai.com",
+    "api.xiaomimimo.com",
     "api.deepseek.com",
     "dashscope.aliyuncs.com",
     "open.bigmodel.cn",
@@ -205,14 +206,22 @@ def chat_completion(
     temperature: float,
     max_tokens: int,
     timeout_s: float,
+    *,
+    max_tokens_field: str = "max_tokens",
+    thinking: str = "off",
 ) -> tuple[str, dict[str, Any]]:
     validate_endpoint(endpoint)
-    payload = {
+    payload: dict[str, Any] = {
         "model": model,
         "messages": messages,
         "temperature": temperature,
-        "max_tokens": max_tokens,
+        max_tokens_field: max_tokens,
+        "stream": False,
     }
+    # MiMo v2.6 (and compatible Xiaomi endpoints) use extra_body thinking disabled to
+    # avoid reasoning tokens / empty content in JSON-only teacher turns.
+    if thinking == "disabled":
+        payload["thinking"] = {"type": "disabled"}
     req = urllib.request.Request(
         endpoint,
         data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
@@ -367,6 +376,8 @@ def run_one(
                         args.temperature,
                         args.max_tokens,
                         args.timeout_s,
+                        max_tokens_field=args.max_tokens_field,
+                        thinking=args.thinking,
                     )
                     usage_totals["prompt_tokens"] += int(
                         usage.get("prompt_tokens") or usage.get("input_tokens") or 0
@@ -525,6 +536,12 @@ def main() -> int:
     ap.add_argument("--api-key-env", default="OPENAI_API_KEY")
     ap.add_argument("--temperature", type=float, default=0.0)
     ap.add_argument("--max-tokens", type=int, default=1024)
+    ap.add_argument(
+        "--max-tokens-field",
+        default=os.environ.get("LLM_HARNESS_MAX_TOKENS_FIELD", "max_tokens"),
+        choices=["max_tokens", "max_completion_tokens"],
+        help="request field name for output token cap (MiMo uses max_completion_tokens)",
+    )
     ap.add_argument("--timeout-s", type=float, default=120.0)
     ap.add_argument("--max-tool-rounds", type=int, default=6)
     ap.add_argument("--max-simulate-calls", type=int, default=2)

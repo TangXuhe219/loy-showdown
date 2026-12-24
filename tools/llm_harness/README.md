@@ -25,6 +25,10 @@ python tools/llm_harness/runner.py \
 
 - 环境变量：`OPENAI_API_KEY`（或 `--api-key-env <ENV>`）、可选 `LLM_HARNESS_ENDPOINT`
   （默认 `https://api.openai.com/v1/chat/completions`）、`LLM_HARNESS_MODEL`。
+- **MiMo v2.6 示例**：`--api-key-env MIMO_API_KEY --model mimo-v2.6-flash
+  --endpoint https://api.xiaomimimo.com/v1/chat/completions --max-tokens-field
+  max_completion_tokens --thinking disabled`（对应请求体 `max_completion_tokens` 与
+  `thinking: {"type":"disabled"}`；key 只从环境变量读取，不写入源码/示例/轨迹）。
 - endpoint 仅允许 HTTPS + `runner.py::ALLOWED_ENDPOINT_HOSTS` 白名单且 DNS 解析全为公网、
   禁止重定向（SSRF 护栏）；接其他 provider 时显式扩展白名单。
 - 预登记预算：`--budget-usd 1000 --usd-in <$/1k> --usd-out <$/1k>`；工具预算默认
