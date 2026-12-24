@@ -12,7 +12,8 @@ pub mod world_search;
 
 pub use build_prior_db::{BuildObservation, BuildPriorDB, BuildPriorEntry};
 pub use prior_bundle::{
-    AggregatePrior, BuildPriorSpec, Coverage, PriorBundle, PriorEstimate, PriorLevel, SpeciesPrior,
+    AggregatePrior, BuildPriorSpec, Coverage, IvPatternPrior, PriorBundle, PriorEstimate,
+    PriorLevel, SourceInfo, SpeciesPrior, TeamMemberPrior, TeamPrior, TeamTemplate,
     ValidationIssue, SCHEMA_VERSION as PRIOR_BUNDLE_SCHEMA_VERSION,
 };
 pub use observed::{
