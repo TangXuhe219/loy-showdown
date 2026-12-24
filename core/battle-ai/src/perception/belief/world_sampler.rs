@@ -26,10 +26,13 @@
 //!   `stats:interval_rejection_exhausted_recovered_by_scan`，无可行解才留旧降级接受区间外）；
 //! - **v2 公开先验消费（ADR-531 P2）**：
 //!   - 性格 / 个体加点：优先阵容模板内单宠条件先验（`teams.templates[].members`），
-//!     次之物种级先验（`species[].natures` / `iv_patterns`）；缺失或全零显式回退
-//!     域均匀（31 性格 × 合法个体域）并留降级码；
-//!   - 阵容内条件配招：选中模板且该物种在模板内时优先 `members[].builds` /
-//!     `members[].skill_share`，否则回落物种级 `builds_for` / `skill_share`；
+//!     次之物种级先验（`species[].natures` / `iv_patterns`）；**低支持收缩（ADR-531
+//!     P2.1）**：样本量低于 `min_species_samples` 时按 `alpha = n/(n+k)` 向父层
+//!     （成员→物种→全局→合法域均匀）收缩，达到阈值才直采自身分布（来源标签带
+//!     `_shrunk` 留痕）；缺失或全零显式回退域均匀（31 性格 × 合法个体域）并留降级码；
+//!   - 阵容内条件配招：选中模板且该物种在模板内时优先 `members[].builds`（低支持同样
+//!     向物种级 `builds_for` 收缩）/ `members[].skill_share`，否则回落物种级
+//!     `builds_for` / `skill_share`；
 //!   - 对手共鸣魔法：优先模板 `resonances`（次之 `resonance` 单值），否则全局
 //!     `global.resonance`，按世界种子采样后写入 `SampledBeliefWorld.resonance_magic`，
 //!     物化时按引擎 `resonance_max_uses` 初始化次数（剩余次数按满额假设，留降级码）；
@@ -61,7 +64,7 @@ use damage_core::stat_reverse::all_natures;
 
 use crate::rng::SimpleRng;
 
-use super::prior_bundle::{IvPatternPrior, PriorBundle, TeamMemberPrior};
+use super::prior_bundle::{PriorBundle, SmoothedIvPrior, TeamMemberPrior};
 use super::snapshot::{BeliefSnapshot, StatIntervalOut, BELIEF_SNAPSHOT_SCHEMA};
 
 /// 世界集合契约版本。
@@ -453,9 +456,13 @@ fn pick_nature_from_prior(
     Some(items[idx].2.clone())
 }
 
-/// v2 公开先验：按个体加点组合 Top-K 加权采样（非法档/超 3 维非零丢弃；字典序 tie-break）。
-fn pick_iv_from_prior(patterns: &[IvPatternPrior], rng: &mut SimpleRng) -> Option<[i32; 6]> {
-    let mut items: Vec<([i32; 6], f64)> = patterns
+/// v2 公开先验：按收缩后的个体加点分布采样（模式加权 + 合法域均匀残差；字典序 tie-break）。
+///
+/// `uniform_mass > 0` 时先按权重抽「模式 vs 均匀」：落到均匀分支调用 `sample_iv_uniform`
+/// （低支持 / Top-K 截断残差）。非法档、超 3 维非零、非正份额忽略。
+fn pick_iv_from_prior(prior: &SmoothedIvPrior, rng: &mut SimpleRng) -> Option<[i32; 6]> {
+    let mut items: Vec<([i32; 6], f64)> = prior
+        .patterns
         .iter()
         .filter_map(|p| {
             if !p.share.is_finite() || p.share <= 0.0 || p.ivs.len() != 6 {
@@ -474,13 +481,29 @@ fn pick_iv_from_prior(patterns: &[IvPatternPrior], rng: &mut SimpleRng) -> Optio
             Some((arr, p.share))
         })
         .collect();
-    if items.is_empty() {
+    items.sort_by(|a, b| a.0.cmp(&b.0));
+    let pat_total: f64 = items.iter().map(|(_, w)| *w).sum();
+    let uniform = if prior.uniform_mass.is_finite() && prior.uniform_mass > 0.0 {
+        prior.uniform_mass
+    } else {
+        0.0
+    };
+    let total = pat_total + uniform;
+    if total <= 0.0 {
         return None;
     }
-    items.sort_by(|a, b| a.0.cmp(&b.0));
-    let weights: Vec<f64> = items.iter().map(|(_, w)| *w).collect();
-    let idx = weighted_pick(&weights, rng);
-    Some(items[idx].0)
+    let roll = rng.next_f64() * total;
+    if roll >= pat_total {
+        return Some(sample_iv_uniform(rng));
+    }
+    let mut acc = 0.0;
+    for (arr, w) in &items {
+        acc += *w;
+        if roll < acc {
+            return Some(*arr);
+        }
+    }
+    items.last().map(|(arr, _)| *arr)
 }
 
 /// 旧合法域均匀个体采样（保持原实现分布：洗维 + 0..=3 项非零 + 原始档）。
@@ -1097,34 +1120,91 @@ pub fn sample_belief_worlds(
                 .iter()
                 .find(|s| s.slot == slot)
                 .and_then(|s| s.stat_interval.clone());
-            // v2：性格/个体先验来源（阵容内条件优先 → 物种级）；无 v2 字段走旧合法域均匀。
-            let nature_prior_src: Option<(&'static str, &HashMap<String, f64>)> =
+            // v2：性格/个体先验来源（阵容内条件优先 → 物种级）；样本量低于
+            // min_species_samples 时经 PriorBundle::smoothed_* 向父层收缩（ADR-531 P2.1），
+            // 达标才直采自身分布；来源标签带 `_shrunk` 留痕。无 v2 字段走旧合法域均匀。
+            let species_n = prior
+                .and_then(|p| p.species.get(species))
+                .map(|s| s.n)
+                .unwrap_or(0);
+            let species_direct = prior.map_or(false, |p| p.has_direct_support(species_n));
+            let nature_prior_src: Option<(&'static str, HashMap<String, f64>)> =
                 if let Some(m) = member_prior {
                     if !m.natures.is_empty() {
-                        Some(("prior_member", &m.natures))
+                        let member_direct =
+                            prior.map_or(false, |p| p.has_direct_support(m.n));
+                        prior
+                            .and_then(|p| p.smoothed_natures_for_member(species, m))
+                            .map(|d| {
+                                let src = if member_direct {
+                                    "prior_member"
+                                } else {
+                                    "prior_member_shrunk"
+                                };
+                                (src, d)
+                            })
                     } else {
                         prior
-                            .and_then(|p| p.nature_prior_for(species))
-                            .map(|d| ("prior_species", d))
+                            .and_then(|p| p.smoothed_natures_for_species(species))
+                            .map(|d| {
+                                let src = if species_direct {
+                                    "prior_species"
+                                } else {
+                                    "prior_species_shrunk"
+                                };
+                                (src, d)
+                            })
                     }
                 } else {
                     prior
-                        .and_then(|p| p.nature_prior_for(species))
-                        .map(|d| ("prior_species", d))
+                        .and_then(|p| p.smoothed_natures_for_species(species))
+                        .map(|d| {
+                            let src = if species_direct {
+                                "prior_species"
+                            } else {
+                                "prior_species_shrunk"
+                            };
+                            (src, d)
+                        })
                 };
-            let iv_prior_src: Option<(&'static str, &[IvPatternPrior])> =
+            let iv_prior_src: Option<(&'static str, SmoothedIvPrior)> =
                 if let Some(m) = member_prior {
                     if !m.iv_patterns.is_empty() {
-                        Some(("prior_member", m.iv_patterns.as_slice()))
+                        let member_direct =
+                            prior.map_or(false, |p| p.has_direct_support(m.n));
+                        prior
+                            .and_then(|p| p.smoothed_iv_patterns_for_member(species, m))
+                            .map(|d| {
+                                let src = if member_direct {
+                                    "prior_member"
+                                } else {
+                                    "prior_member_shrunk"
+                                };
+                                (src, d)
+                            })
                     } else {
                         prior
-                            .and_then(|p| p.iv_patterns_for(species))
-                            .map(|d| ("prior_species", d))
+                            .and_then(|p| p.smoothed_iv_patterns_for_species(species))
+                            .map(|d| {
+                                let src = if species_direct {
+                                    "prior_species"
+                                } else {
+                                    "prior_species_shrunk"
+                                };
+                                (src, d)
+                            })
                     }
                 } else {
                     prior
-                        .and_then(|p| p.iv_patterns_for(species))
-                        .map(|d| ("prior_species", d))
+                        .and_then(|p| p.smoothed_iv_patterns_for_species(species))
+                        .map(|d| {
+                            let src = if species_direct {
+                                "prior_species"
+                            } else {
+                                "prior_species_shrunk"
+                            };
+                            (src, d)
+                        })
                 };
             let stats_prior_mode = nature_prior_src.is_some() || iv_prior_src.is_some();
             let natures = all_natures();
@@ -1181,10 +1261,10 @@ pub fn sample_belief_worlds(
                         11,
                         (slot as u64) * 100 + attempt as u64,
                     );
-                    let nature = match nature_prior_src {
+                    let nature = match nature_prior_src.as_ref() {
                         Some((src, dist)) => match pick_nature_from_prior(dist, &mut rng) {
                             Some(n) => {
-                                provenance.insert("nature".to_string(), src.to_string());
+                                provenance.insert("nature".to_string(), (*src).to_string());
                                 n
                             }
                             None => {
@@ -1198,10 +1278,10 @@ pub fn sample_belief_worlds(
                             natures[rng.gen_index(natures.len())].clone()
                         }
                     };
-                    let iv_raw = match iv_prior_src {
-                        Some((src, patterns)) => match pick_iv_from_prior(patterns, &mut rng) {
+                    let iv_raw = match iv_prior_src.as_ref() {
+                        Some((src, prior)) => match pick_iv_from_prior(prior, &mut rng) {
                             Some(v) => {
-                                provenance.insert("ivs".to_string(), src.to_string());
+                                provenance.insert("ivs".to_string(), (*src).to_string());
                                 v
                             }
                             None => {
@@ -1533,22 +1613,38 @@ fn sample_skills(
     let mut fill_uniform = false;
 
     // 1) 组建先验（有序 4 技能；与已揭示号位一致的组建优先）
-    //    v2：选中阵容模板且该物种有成员条件组建时优先（members.builds），
-    //    否则回落物种级 builds_for（ADR-531 P2）。
+    //    v2：选中阵容模板且该物种有成员条件组建时优先（members.builds；低支持时按
+    //    ADR-531 P2.1 向物种级 builds_for 收缩），否则回落物种级 builds_for（ADR-531 P2）。
     //    组建 skills 顺序 = 技能栏号位顺序（export 导出器/prior_bundle 均不排序）；
     //    已揭示号位逐位匹配，不兼容即显式退边际（不把无序集合硬当有序）。
-    let member_builds: Vec<(Vec<String>, f64)> = member
-        .map(|m| {
-            m.builds
-                .iter()
-                .filter(|b| !b.skills.is_empty())
-                .map(|b| {
-                    let w = if b.share.is_finite() && b.share > 0.0 { b.share } else { 1.0 };
-                    (b.skills.clone(), w)
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    let member_direct = prior
+        .zip(member)
+        .map_or(false, |(p, m)| p.has_direct_support(m.n));
+    let member_builds: Vec<(Vec<String>, f64)> = match (prior, member) {
+        (Some(p), Some(m)) => p
+            .smoothed_member_builds_for(species, m)
+            .into_iter()
+            .filter(|b| !b.skills.is_empty())
+            .map(|b| {
+                let w = if b.probability.is_finite() && b.probability > 0.0 {
+                    b.probability
+                } else {
+                    1.0
+                };
+                (b.skills, w)
+            })
+            .collect(),
+        (None, Some(m)) => m
+            .builds
+            .iter()
+            .filter(|b| !b.skills.is_empty())
+            .map(|b| {
+                let w = if b.share.is_finite() && b.share > 0.0 { b.share } else { 1.0 };
+                (b.skills.clone(), w)
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
     let species_builds: Vec<(Vec<String>, f64)> = prior
         .map(|p| {
             p.builds_for(species)
@@ -1567,7 +1663,14 @@ fn sample_skills(
         .unwrap_or_default();
     let (builds, build_label): (&[(Vec<String>, f64)], &'static str) =
         if !member_builds.is_empty() {
-            (&member_builds, "prior_member_build")
+            (
+                &member_builds,
+                if member_direct {
+                    "prior_member_build"
+                } else {
+                    "prior_member_build_shrunk"
+                },
+            )
         } else {
             (&species_builds, "prior_build")
         };
@@ -2615,7 +2718,7 @@ mod tests {
             members: HashMap::from([(
                 "电苗".to_string(),
                 TeamMemberPrior {
-                    n: 10,
+                    n: 30,
                     natures: HashMap::from([("开朗".to_string(), 1.0)]),
                     iv_patterns: vec![IvPatternPrior {
                         ivs: vec![10, 0, 0, 0, 10, 0],
@@ -2806,5 +2909,120 @@ mod tests {
             .worlds
             .iter()
             .all(|w| w.resonance_magic.as_deref() == Some("进化之力")));
+    }
+
+    // ── ADR-531 P2.1：v2 低支持收缩（性格 / 个体 / 成员组建）──
+
+    #[test]
+    fn v2_low_support_species_prior_is_shrunk_not_point_guessed() {
+        let state = mk_state();
+        let vis = roster_visibility();
+        let snap = build_snapshot(&state, &vis, Some("prior-test"));
+        let dom = domain();
+        let mut prior = simple_prior();
+        if let Some(sp) = prior.species.get_mut("电苗") {
+            sp.n = 1;
+            sp.natures = HashMap::from([("固执".to_string(), 1.0)]);
+            sp.iv_patterns = vec![IvPatternPrior {
+                ivs: vec![10, 10, 0, 0, 10, 0],
+                share: 1.0,
+            }];
+        }
+        let cfg = BeliefWorldConfig { k: 1, ..Default::default() };
+        let mut natures = BTreeSet::new();
+        let mut ivs = BTreeSet::new();
+        for seed in 0..80u64 {
+            let set = sample_belief_worlds(&snap, seed, Some(&dom), Some(&prior), &cfg);
+            assert!(!set.is_fallback(), "{:?}", set.fallback_reason);
+            let w = &set.worlds[0];
+            let slot = w.slots.iter().find(|s| s.slot == 1).unwrap();
+            assert_eq!(
+                slot.provenance.get("nature").map(String::as_str),
+                Some("prior_species_shrunk"),
+                "低支持（n=1）性格必须走收缩来源标签"
+            );
+            assert_eq!(
+                slot.provenance.get("ivs").map(String::as_str),
+                Some("prior_species_shrunk"),
+                "低支持（n=1）个体必须走收缩来源标签"
+            );
+            natures.insert(slot.nature_label.clone());
+            ivs.insert(slot.iv_raw);
+        }
+        assert!(
+            natures.len() > 1,
+            "n=1 的先验不得把性格坍缩成 100% 点猜: {natures:?}"
+        );
+        assert!(
+            ivs.len() > 1,
+            "n=1 的先验不得把个体坍缩成 100% 点猜: {ivs:?}"
+        );
+    }
+
+    #[test]
+    fn v2_low_support_member_prior_shrinks_toward_species() {
+        let state = mk_state();
+        let mut vis = ObservedVisibility::default();
+        vis.enemy_revealed_slots.insert(0);
+        vis.enemy_active_basics_visible = true;
+        let snap = build_snapshot(&state, &vis, Some("prior-test"));
+        let dom = domain();
+        let mut prior = v2_member_template_prior();
+        // 物种层给足样本（直接采信）：固执 / 物种个体 / 物种组建。
+        if let Some(sp) = prior.species.get_mut("电苗") {
+            sp.n = 30;
+            sp.natures = HashMap::from([("固执".to_string(), 1.0)]);
+            sp.iv_patterns = vec![IvPatternPrior {
+                ivs: vec![0, 0, 0, 10, 10, 10],
+                share: 1.0,
+            }];
+            sp.builds = vec![BuildPriorSpec {
+                skills: vec!["撞击".into(), "电击".into(), "护盾".into(), "光刃".into()],
+                share: 1.0,
+            }];
+        }
+        // 成员层低支持（n=10 < 30）：开朗 / 成员个体 / 成员组建按 1/3 权重保留。
+        if let Some(tpl) = prior.teams.templates.last_mut() {
+            if let Some(m) = tpl.members.get_mut("电苗") {
+                m.n = 10;
+            }
+        }
+        let cfg = BeliefWorldConfig { k: 1, ..Default::default() };
+        let mut natures = BTreeSet::new();
+        let mut ivs = BTreeSet::new();
+        let mut skills = BTreeSet::new();
+        for seed in 0..40u64 {
+            let set = sample_belief_worlds(&snap, seed, Some(&dom), Some(&prior), &cfg);
+            assert!(!set.is_fallback(), "{:?}", set.fallback_reason);
+            let w = &set.worlds[0];
+            let slot = w.slots.iter().find(|s| s.slot == 1).unwrap();
+            assert_eq!(slot.species, "电苗");
+            assert_eq!(
+                slot.provenance.get("nature").map(String::as_str),
+                Some("prior_member_shrunk")
+            );
+            assert_eq!(
+                slot.provenance.get("ivs").map(String::as_str),
+                Some("prior_member_shrunk")
+            );
+            assert_eq!(
+                slot.provenance.get("skills").map(String::as_str),
+                Some("prior_member_build_shrunk")
+            );
+            natures.insert(slot.nature_label.clone());
+            ivs.insert(slot.iv_raw);
+            skills.insert(slot.skills.join("\u{1f}"));
+        }
+        assert!(natures.contains("速度+ 魔攻-"), "成员原始性格仍应保留概率质量: {natures:?}");
+        assert!(natures.contains("物攻+ 魔攻-"), "低支持成员性格应混入物种父层: {natures:?}");
+        assert!(ivs.contains(&[0, 0, 0, 10, 10, 10]), "低支持成员个体应混入物种父层: {ivs:?}");
+        assert!(
+            skills.contains("护盾\u{1f}光刃\u{1f}撞击\u{1f}电击"),
+            "成员组建仍应保留概率质量: {skills:?}"
+        );
+        assert!(
+            skills.contains("撞击\u{1f}电击\u{1f}护盾\u{1f}光刃"),
+            "低支持成员组建应混入物种父层: {skills:?}"
+        );
     }
 }
