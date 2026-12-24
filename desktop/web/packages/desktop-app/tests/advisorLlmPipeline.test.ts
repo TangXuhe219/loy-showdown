@@ -61,6 +61,8 @@ interface Harness {
   buildDoc: () => { system: string; user: string; approxTokens: number; gPromptVersion: string } | null;
   /** RM-LINEUP-007 B：getCorpus 透传的我方队卡剧本快照（缺省 null）。 */
   myGamescript: string | null;
+  /** B 轨 B0：emitDecisionTrace 侧车事件（ADR-530）。 */
+  traces: Array<Record<string, unknown>>;
 }
 
 function makeHarness(overrides: Partial<Harness> = {}): Harness {
@@ -83,6 +85,7 @@ function makeHarness(overrides: Partial<Harness> = {}): Harness {
     buildDocCalls: [] as Harness['buildDocCalls'],
     buildDoc: () => ({ system: 'sys', user: 'ctx', approxTokens: 10, gPromptVersion: 'v1' }),
     myGamescript: null as string | null,
+    traces: [] as Array<Record<string, unknown>>,
     ...overrides,
   } as unknown as Harness;
   const core = new AdvisorLlmPipelineCore({
@@ -148,6 +151,9 @@ function makeHarness(overrides: Partial<Harness> = {}): Harness {
     readSessionId: () => h.sessionId,
     appendPreferencePair: (row) => {
       h.pairs.push(row as unknown as Record<string, unknown>);
+    },
+    emitDecisionTrace: (event) => {
+      h.traces.push(event as unknown as Record<string, unknown>);
     },
   });
   h.core = core;
@@ -1211,4 +1217,36 @@ test('emitSummary：撤回计数 / p95 耗时 / local 网络计数落汇总（AD
   h2.core.close('hide');
   assert.match(summaries2[0], /local_net=-/);
   assert.equal(netAttempts, 0);
+});
+
+test('B 轨 B0：决策点结论侧车 emitDecisionTrace 输出 LLM 臂真实元数据', async () => {
+  const h = makeHarness({ sessionId: 'display-1' });
+  h.profile = {
+    hasProfile: true,
+    loading: false,
+    error: false,
+    profileId: 'p1',
+    name: '模型A',
+    profiles: [
+      { id: 'p1', name: '模型A', model: 'mimo-v2', protocol: 'openai_chat', thinkingLevel: 'off' },
+    ],
+    thinkingLevel: 'off',
+  } as Harness['profile'];
+  h.core.observe(obs({ sufficiency: 'sufficient' }));
+  await pump();
+  assert.equal(h.asks.length, 1);
+  h.asks[0].handlers.onDelta('建议');
+  h.asks[0].resolve({ rawOutput: '建议 use_skill:1' });
+  await pump();
+  const ev = h.traces.find((t) => t.turn === 1 && t.outcome === 'ran');
+  assert.ok(ev, 'emitDecisionTrace 应收到 ran 事件');
+  assert.equal(ev!.sessionId, 'display-1');
+  assert.equal(ev!.stateFingerprint, 'fp1');
+  assert.equal(ev!.identityFingerprint, 'fp1');
+  assert.equal(ev!.profileId, 'p1');
+  assert.equal(ev!.model, 'mimo-v2');
+  assert.equal(ev!.thinkingLevel, 'off');
+  assert.equal(ev!.state, 'ok');
+  assert.equal(ev!.promptVersion, null);
+  assert.equal(ev!.outcome, 'ran');
 });

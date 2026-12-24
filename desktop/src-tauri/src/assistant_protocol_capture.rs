@@ -2442,6 +2442,61 @@ pub async fn decision_sample_append(
         .map_err(|e| format!("序列化失败：{e}"))
 }
 
+/// 决策 trace 侧车单行体积上限（LLM 臂元数据 ≪ 256KB；超限拒收防异常载荷撑爆）。
+const DECISION_TRACE_OVERLAY_MAX_LINE: usize = 256 * 1024;
+
+/// TS→磁盘：`decision_trace_overlay/v1` 侧车 JSONL 追加（`app_data_dir()/decision_trace_overlays.jsonl`，
+/// append-only；B 轨 B0 · ADR-530）。
+///
+/// 行合法性闸：JSON 对象 + `schema == "decision_trace_overlay/v1"` + 必填 join 键
+/// `turn`（整数）与 `stateFingerprint`（非空字符串）；超长拒收。返回 `{"ok":true,"bytes":n}`。
+#[tauri::command]
+pub async fn decision_trace_append(
+    app: tauri::AppHandle,
+    line: String,
+) -> Result<String, String> {
+    let trimmed = line.trim().to_string();
+    if trimmed.len() > DECISION_TRACE_OVERLAY_MAX_LINE {
+        return Err(format!(
+            "trace 侧车行超限（{} > {} 字节），拒收",
+            trimmed.len(),
+            DECISION_TRACE_OVERLAY_MAX_LINE
+        ));
+    }
+    let parsed: serde_json::Value =
+        serde_json::from_str(&trimmed).map_err(|e| format!("trace 侧车行不是合法 JSON：{e}"))?;
+    if parsed.get("schema").and_then(|s| s.as_str()) != Some("decision_trace_overlay/v1") {
+        return Err("trace 侧车行 schema 不是 decision_trace_overlay/v1，拒收".to_string());
+    }
+    if parsed.get("turn").and_then(|v| v.as_i64()).is_none() {
+        return Err("trace 侧车行缺整数 turn，拒收".to_string());
+    }
+    if parsed
+        .get("stateFingerprint")
+        .and_then(|s| s.as_str())
+        .map_or(true, |s| s.is_empty())
+    {
+        return Err("trace 侧车行缺非空 stateFingerprint，拒收".to_string());
+    }
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("app_data_dir 解析失败：{e}"))?;
+    std::fs::create_dir_all(&dir).map_err(|e| format!("创建目录失败：{e}"))?;
+    let path = dir.join("decision_trace_overlays.jsonl");
+    use std::io::Write;
+    let mut f = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+        .map_err(|e| format!("打开 {} 失败：{e}", path.display()))?;
+    let body = format!("{trimmed}\n");
+    f.write_all(body.as_bytes())
+        .map_err(|e| format!("写入失败：{e}"))?;
+    serde_json::to_string(&serde_json::json!({"ok": true, "bytes": body.len()}))
+        .map_err(|e| format!("序列化失败：{e}"))
+}
+
 // ── ADR-114 P3 · 对局 creature 形态级身份缓存（0x1316/0x131a → 开局形态级阵容）──
 
 /// 单只对局 creature（协议抽取 + `form_conf` 种子联立标签）。
