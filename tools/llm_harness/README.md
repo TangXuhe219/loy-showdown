@@ -40,3 +40,25 @@ python tools/llm_harness/runner.py \
   `belief_<N>_k<K>` 基线完全同源，便于同种子公平比较；忽略模型请求中的 seed 以保持可复现）。
 - `teacher_v2`（dev 迭代）：要求 `evaluate_actions` 用 500 迭代、不传 seed；先看 Q 差距/降级码/
   `effective_worlds` 再结合局面判断，不机械照抄 `chosen_action_id`；可辅以 `belief_worlds`/`rule_codex`。
+
+## 整局可行性（A1 P-G2 独立 runner）
+
+- **Rust 整局宿主** `core/self-play/src/bin/llm_harness_game.rs` + `src/llm_harness_agent.rs`：
+  从代表池 v3 配置取 `teams`/`bench_teams`，按 `bench_teams` 轮转队伍；两臂
+  （`--arm llm_harness` / `--arm mcts_100`）共用同队伍对/派生 seed/阵亡暂停引擎，
+  用于 A1 预登记的 20 局/臂整局可行性（仅描述性，不作资格结论）。
+- **Python live worker** `tools/llm_harness/game_worker.py`：每局由 Rust 侧 0 启一个 worker
+  进程，复用 `runner.py` 的提示词/工具轮次/预算/成本与 BYOK 调用；Rust 向 worker 发
+  `decision`，worker 通过 `tool` / `tool_result` 调 observed 工具，最后回 `choose(action_id)`；
+  轨迹逐局落 `harness_trajectory/v1` 兼容 JSONL（不写 API key）。
+- 用法（仓库根；路径按实际替换）：
+
+```bash
+python tools/llm_harness/game_worker.py --help   # 通常由 Rust 宿主拉起，无需手跑
+llm_harness_game --pool <pool_v3_meta_student.json> --db <seed.sqlite>   --arm llm_harness --games 20 --opponent-plan rule_based:10,human_clone_v2:10   --seed 20262501 --threads 6 --worker <game_worker.py> --prompt <teacher_v2.md>   --log-dir <logs> --human-clone-model <human_clone_prior_v2.json> --out <summary.json>
+```
+
+- BYOK 环境变量由外层加载 `.local` 私密文件注入：`<API_KEY_ENV>`、
+  `LLM_HARNESS_ENDPOINT`、`LLM_HARNESS_MODEL`、`LLM_HARNESS_MAX_TOKENS_FIELD`、
+  `LLM_HARNESS_THINKING`、`LLM_HARNESS_USD_PER_1K_IN/OUT`；不写入 JSON/日志/代码。
+- 仅 P-G2 可行性；不改产品默认路径、不接线上军师。

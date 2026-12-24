@@ -153,6 +153,8 @@ pub enum SelfPlayAgent {
     Student(Box<StudentPolicyAgent>),
     /// 同候选均匀 policy（ADR-505 行为闸干净对照）：全合法动作/存活槽位均匀抽取。
     Uniform(Box<UniformPolicyAgent>),
+    /// 整局 LLM harness 代理（A1 P-G2 可行性）：侧 0 每个决策交外部 Python worker。
+    Harness(Box<crate::llm_harness_agent::LlmHarnessAgent>),
 }
 
 impl SelfPlayAgent {
@@ -257,6 +259,7 @@ impl SelfPlayAgent {
             SelfPlayAgent::Belief(a) => a.observe_opponent_action(action),
             SelfPlayAgent::Style(a) => a.observe_opponent_action(action),
             SelfPlayAgent::Student(a) => a.observe_opponent_action(action),
+            SelfPlayAgent::Harness(a) => a.observe_opponent_action(action),
             _ => {}
         }
     }
@@ -277,6 +280,7 @@ impl SelfPlayAgent {
             SelfPlayAgent::Belief(a) => a.observe_opponent_action(action),
             SelfPlayAgent::Style(a) => a.observe_opponent_action(action),
             SelfPlayAgent::Student(a) => a.observe_opponent_action(action),
+            SelfPlayAgent::Harness(a) => a.observe_opponent_action(action),
             _ => {}
         }
     }
@@ -288,6 +292,7 @@ impl SelfPlayAgent {
             SelfPlayAgent::Belief(a) => a.observe_opponent_cast(slot, face_index, skill_name),
             SelfPlayAgent::Style(a) => a.observe_opponent_cast(slot, face_index, skill_name),
             SelfPlayAgent::Student(a) => a.observe_opponent_cast(slot, face_index, skill_name),
+            SelfPlayAgent::Harness(a) => a.observe_opponent_cast(slot, face_index, skill_name),
             _ => {}
         }
     }
@@ -444,6 +449,8 @@ impl SelfPlayAgent {
             SelfPlayAgent::Student(a) => a.search(state, side_idx),
             // 同候选均匀 policy（ADR-505 行为闸对照）：消费注入 RNG
             SelfPlayAgent::Uniform(a) => a.search(state, side_idx, rng),
+            // 整局 LLM harness 代理（A1 P-G2）：外部 worker 决策
+            SelfPlayAgent::Harness(a) => a.search(state, side_idx),
         }
     }
 
@@ -477,6 +484,9 @@ impl SelfPlayAgent {
             SelfPlayAgent::Uniform(a) => {
                 a.choose_forced_switch(state, side_idx, alive_indices, _rng)
             }
+            SelfPlayAgent::Harness(a) => {
+                a.choose_forced_switch_with_resume(state, side_idx, alive_indices, resume)
+            }
             _ => None,
         }
     }
@@ -494,6 +504,7 @@ impl SelfPlayAgent {
             SelfPlayAgent::Style(a) => a.set_seed(seed),
             SelfPlayAgent::Student(a) => a.set_seed(seed),
             SelfPlayAgent::Uniform(a) => a.set_seed(seed),
+            SelfPlayAgent::Harness(a) => a.set_seed(seed),
             SelfPlayAgent::Rule(_)
             | SelfPlayAgent::Template(_)
             | SelfPlayAgent::Archetype(_)
@@ -522,7 +533,8 @@ impl SelfPlayAgent {
             | SelfPlayAgent::Belief(_)
             | SelfPlayAgent::Style(_)
             | SelfPlayAgent::Student(_)
-            | SelfPlayAgent::Uniform(_) => 0.5,
+            | SelfPlayAgent::Uniform(_)
+            | SelfPlayAgent::Harness(_) => 0.5,
         }
     }
 }
