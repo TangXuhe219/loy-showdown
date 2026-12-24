@@ -58,6 +58,7 @@ import com.loyshowdown.app.R
 import com.loyshowdown.app.capture.BannerEvidenceRing
 import com.loyshowdown.app.capture.ProtocolCaptureHints
 import com.loyshowdown.app.capture.ProtocolCaptureProbe
+import com.loyshowdown.core.ui.components.LoyTextField
 import com.loyshowdown.core.ui.components.PetHeadImage
 import com.loyshowdown.core.ui.theme.LoyPalette
 import com.loyshowdown.core.ui.theme.Tokens
@@ -3260,11 +3261,13 @@ private fun OverlayFeedbackPromptCard(
         }
         if (customInputOpen) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
+                // ADR-201 D1 / ADR-342：新代码用基座 LoyTextField（IME 聚焦桥走 modifier 链
+                // onFocusChanged——焦点事件自内部 BasicTextField 沿修饰链上浮，无需改基座）。
+                LoyTextField(
                     value = customInput,
                     onValueChange = { if (it.length <= FEEDBACK_CUSTOM_TAG_MAX_CHARS) customInput = it },
+                    label = stringResource(R.string.overlay_feedback_custom_hint),
                     singleLine = true,
-                    label = { Text(stringResource(R.string.overlay_feedback_custom_hint)) },
                     modifier = Modifier
                         .weight(1f)
                         .onFocusChanged { onEditFocusChanged?.invoke(it.isFocused) },
@@ -3289,10 +3292,12 @@ private fun OverlayFeedbackPromptCard(
                 }
             }
         }
-        OutlinedTextField(
+        LoyTextField(
             value = note,
             onValueChange = { if (it.length <= OverlayFeedbackNote.NOTE_MAX_CHARS) note = it },
-            label = { Text(stringResource(R.string.overlay_feedback_note_hint)) },
+            label = stringResource(R.string.overlay_feedback_note_hint),
+            singleLine = false,
+            minLines = 2,
             maxLines = 3,
             modifier = Modifier
                 .fillMaxWidth()
