@@ -29,6 +29,8 @@
 | `belief_features.py` | 信念摘要训练特征编码（`belief_feature_v1`：catalog 固定键序、缩放分组、mask 校验；ADR-503） |
 | `build_belief_imitation_samples.py` | 双视角信念语料 → 模仿学习数据集（观测口径防泄漏、数据侧 input_complete 代理闸、`human_clone_split_v1` 切分；ADR-503） |
 | `train_belief_imitation.py` | 信念特征模仿训练冒烟（base / +belief_dynamic / +belief_all 对照 + McNemar/按局聚类 bootstrap；ADR-503） |
+| `build_decision_trace_v1.py` / `verify_decision_trace.py` | 实时决策样本+overlay → `decision_trace/v1`（B 轨 B0；ADR-530）与 schema/隐私校验 |
+| `analyze_decision_trace.py` | `decision_trace/v1` + `counterfactual_review/v1` 批量聚合：分歧簇/regret/谓词关联/候选假设（仅假设不验证；`decision_trace_analysis/v1`） |
 
 ## 运行预期
 
