@@ -27,6 +27,7 @@ import {
   decisionSamplerTick,
   onSettle,
   resetDecisionSamplerForTest,
+  decisionSamplerSessionIdForTest,
   DECISION_SAMPLE_SCHEMA,
 } from '../src/lib/decisionSampler.ts';
 
@@ -58,10 +59,18 @@ function cmd(action: Record<string, unknown>, tWallUs = 1) {
 function rig(capture: () => Record<string, unknown> | null) {
   const appended: Record<string, unknown>[] = [];
   let drainQueue: unknown[] = [];
+  let eventHandler: ((incoming: unknown) => void) | null = null;
+  let eventConst = '';
   resetDecisionSamplerForTest();
   configureDecisionSamplerForTest({
     isTauriImpl: () => true,
     captureImpl: () => capture() as never,
+    eventConstImpl: 'assistant://protocol-feed',
+    eventListenImpl: (name, handler) => {
+      eventConst = name;
+      eventHandler = handler;
+      return Promise.resolve(() => {});
+    },
     invokeImpl: (c: string, args) => {
       if (c === 'assistant_protocol_decision_commands_drain') {
         const rows = drainQueue;
@@ -90,6 +99,11 @@ function rig(capture: () => Record<string, unknown> | null) {
     appended,
     feed: (rows: unknown[]) => {
       drainQueue = rows;
+    },
+    eventName: () => eventConst,
+    emit: (incoming: unknown) => {
+      assert.ok(eventHandler, '协议事件监听应已安装');
+      eventHandler(incoming);
     },
   };
 }
@@ -253,4 +267,47 @@ test('无 wasm 快照 → no_capture 弃置（不伪造观测）', async () => {
   const s = decisionSamplerStats();
   assert.equal(s.emitted, 0);
   assert.equal(s.dropped.no_capture, 1);
+});
+
+test('Tauri 事件包装：battle_settle 触发结算行落盘（实机回归）', async () => {
+  const r = rig(() => makeCapture());
+  decisionSamplerTick(7, []);
+  await settleMicrotasks();
+  r.feed([cmd({ playerUin: 7, skillId: 7070290, syncEmpty: false, incomplete: false })]);
+  decisionSamplerTick(7, []);
+  await settleMicrotasks();
+
+  const sample = r.appended.find((x) => (x as Record<string, any>).type === 'sample') as Record<string, any>;
+  assert.ok(sample, '先落一条样本以建立会话');
+  assert.equal(r.eventName(), 'assistant://protocol-feed');
+  // 真实 Tauri listen 回调入参是 Event 包装（payload 在 .payload），不是裸载荷。
+  r.emit({
+    event: 'assistant://protocol-feed',
+    id: 1,
+    payload: { kind: 'battle_settle', settleJson: JSON.stringify({ resultCode: 66, rounds: 5 }) },
+  });
+  await settleMicrotasks();
+
+  const settleRow = r.appended.find((x) => (x as Record<string, any>).type === 'settle') as Record<string, any>;
+  assert.ok(settleRow, 'battle_settle 事件应落 settle 行');
+  assert.equal(settleRow.result, 'win');
+  assert.equal(settleRow.value, 1);
+  assert.equal(settleRow.sessionId, sample.sessionId, '结算行按当前 sessions 关联样本');
+});
+
+test('Tauri 事件包装：starter_lineup 开启新会话（实机回归）', async () => {
+  const r = rig(() => makeCapture());
+  decisionSamplerTick(7, []);
+  await settleMicrotasks();
+  r.feed([cmd({ playerUin: 7, skillId: 7070290, syncEmpty: false, incomplete: false })]);
+  decisionSamplerTick(7, []);
+  await settleMicrotasks();
+
+  const sid1 = decisionSamplerSessionIdForTest();
+  assert.ok(sid1, '样本落盘后应有会话 id');
+  const before = decisionSamplerSessionIdForTest();
+  r.emit({ event: 'assistant://protocol-feed', id: 2, payload: { kind: 'starter_lineup' } });
+  const sid2 = decisionSamplerSessionIdForTest();
+  assert.ok(sid2);
+  assert.notEqual(sid2, before, 'starter_lineup 应为新局开启新会话');
 });
