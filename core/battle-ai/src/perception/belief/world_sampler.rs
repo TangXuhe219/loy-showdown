@@ -24,17 +24,30 @@
 //!   快照给合法区间时做拒绝重采样约束；紧约束下 16 次拒绝耗尽时走确定性逐维恢复扫描
 //!   （ADR-504：31 性格 × 逐维合法原始个体档 ≤3 维非零；命中留
 //!   `stats:interval_rejection_exhausted_recovered_by_scan`，无可行解才留旧降级接受区间外）；
+//! - **v2 公开先验消费（ADR-531 P2）**：
+//!   - 性格 / 个体加点：优先阵容模板内单宠条件先验（`teams.templates[].members`），
+//!     次之物种级先验（`species[].natures` / `iv_patterns`）；缺失或全零显式回退
+//!     域均匀（31 性格 × 合法个体域）并留降级码；
+//!   - 阵容内条件配招：选中模板且该物种在模板内时优先 `members[].builds` /
+//!     `members[].skill_share`，否则回落物种级 `builds_for` / `skill_share`；
+//!   - 对手共鸣魔法：优先模板 `resonances`（次之 `resonance` 单值），否则全局
+//!     `global.resonance`，按世界种子采样后写入 `SampledBeliefWorld.resonance_magic`，
+//!     物化时按引擎 `resonance_max_uses` 初始化次数（剩余次数按满额假设，留降级码）；
+//!     无来源时维持旧行为（按无共鸣 + `world:opponent_resonance_not_modeled_assumed_none`）；
+//!   - 以上先验均只来自调用方注入的 `PriorBundle`（公开数据），**不读当前局隐藏真值**；
+//!     同公开观测/同 prior/同 seed 逐值一致；
 //! - **回退**：快照版本不匹配 / hash 无效 / 缺域 / 域缺物种或技能 / K 非法 → 返回
 //!   `fallback_reason`（调用方走单世界旧行为并留原因码）；
 //! - **世界权重**：阵容假设后验权重（或边际 1.0）归一化后给出；`effective_worlds`
 //!   = 1/Σw²，随 K 与信念集中度变化（验收锚）。
 //!
-//! 合规：✅ L1-016 / L1-018 / L1-019 / L1-020 / ADR-140 / ADR-179；F8 / F12。
+//! 合规：✅ L1-016 / L1-018 / L1-019 / L1-020 / ADR-140 / ADR-179 / ADR-531；F8 / F12。
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use serde::{Deserialize, Serialize};
 
+use battle_core::engine::{resonance_max_uses, resonance_type_key};
 use battle_core::models::battle_pet_spec::PetStatsSpec;
 use battle_core::models::battle_skill_spec::BattleSkillSpec;
 use battle_core::models::battle_state::BattleState;
@@ -43,11 +56,12 @@ use damage_core::cultivation::{effective_ivs, Cultivation, PVP_STANDARD_STAGE, R
 use damage_core::damage_core::{
     calculate_pet_stats_at, IndividualValues, NatureModifier, PetBaseStats, RoundingMode, StatType,
 };
+use damage_core::nature_modifier_by_bare_name;
 use damage_core::stat_reverse::all_natures;
 
 use crate::rng::SimpleRng;
 
-use super::prior_bundle::PriorBundle;
+use super::prior_bundle::{IvPatternPrior, PriorBundle, TeamMemberPrior};
 use super::snapshot::{BeliefSnapshot, StatIntervalOut, BELIEF_SNAPSHOT_SCHEMA};
 
 /// 世界集合契约版本。
@@ -180,6 +194,8 @@ pub struct SampledBeliefWorld {
     /// 世界假设标识（`lineup_template:<idx>` / `marginal:<source>` / `revealed_roster`）。
     pub hypothesis: String,
     pub slots: Vec<SampledBeliefSlot>,
+    /// 对手队伍共鸣魔法（v2：由公开先验采样；None = 无来源/按无共鸣处理）。
+    pub resonance_magic: Option<String>,
     /// 规范化内容哈希（FNV-1a64 hex）。
     pub hash: String,
     pub degradations: Vec<String>,
@@ -413,6 +429,99 @@ fn nature_display(nature: &NatureModifier) -> String {
     }
 }
 
+/// v2 公开先验：按性格裸名分布加权采样（未知名/非正权重忽略；字典序 tie-break 保证确定）。
+fn pick_nature_from_prior(
+    dist: &HashMap<String, f64>,
+    rng: &mut SimpleRng,
+) -> Option<NatureModifier> {
+    let mut items: Vec<(String, f64, NatureModifier)> = dist
+        .iter()
+        .filter_map(|(name, w)| {
+            if w.is_finite() && *w > 0.0 {
+                nature_modifier_by_bare_name(name).map(|m| (name.clone(), *w, m))
+            } else {
+                None
+            }
+        })
+        .collect();
+    if items.is_empty() {
+        return None;
+    }
+    items.sort_by(|a, b| a.0.cmp(&b.0));
+    let weights: Vec<f64> = items.iter().map(|(_, w, _)| *w).collect();
+    let idx = weighted_pick(&weights, rng);
+    Some(items[idx].2.clone())
+}
+
+/// v2 公开先验：按个体加点组合 Top-K 加权采样（非法档/超 3 维非零丢弃；字典序 tie-break）。
+fn pick_iv_from_prior(patterns: &[IvPatternPrior], rng: &mut SimpleRng) -> Option<[i32; 6]> {
+    let mut items: Vec<([i32; 6], f64)> = patterns
+        .iter()
+        .filter_map(|p| {
+            if !p.share.is_finite() || p.share <= 0.0 || p.ivs.len() != 6 {
+                return None;
+            }
+            let mut arr = [0i32; 6];
+            for (i, v) in p.ivs.iter().enumerate() {
+                arr[i] = *v;
+            }
+            if arr.iter().any(|v| !RAW_IV_VALUES.contains(v)) {
+                return None;
+            }
+            if arr.iter().filter(|v| **v != 0).count() > 3 {
+                return None;
+            }
+            Some((arr, p.share))
+        })
+        .collect();
+    if items.is_empty() {
+        return None;
+    }
+    items.sort_by(|a, b| a.0.cmp(&b.0));
+    let weights: Vec<f64> = items.iter().map(|(_, w)| *w).collect();
+    let idx = weighted_pick(&weights, rng);
+    Some(items[idx].0)
+}
+
+/// 旧合法域均匀个体采样（保持原实现分布：洗维 + 0..=3 项非零 + 原始档）。
+fn sample_iv_uniform(rng: &mut SimpleRng) -> [i32; 6] {
+    let mut dims = [0usize, 1, 2, 3, 4, 5];
+    for i in (1..dims.len()).rev() {
+        let j = rng.gen_index(i + 1);
+        dims.swap(i, j);
+    }
+    let nonzero = rng.gen_index(4); // 0..=3
+    let mut iv_raw = [0i32; 6];
+    for dim in dims.iter().take(nonzero) {
+        iv_raw[*dim] = RAW_IV_VALUES[1 + rng.gen_index(RAW_IV_VALUES.len() - 1)];
+    }
+    iv_raw
+}
+
+/// v2 公开先验：共鸣分布采样；仅接受引擎识别的共鸣类型（unknown 不写空壳）。
+fn pick_resonance_from_prior(
+    dist: &HashMap<String, f64>,
+    rng: &mut SimpleRng,
+) -> Option<String> {
+    let mut items: Vec<(String, f64)> = dist
+        .iter()
+        .filter_map(|(name, w)| {
+            if w.is_finite() && *w > 0.0 && resonance_type_key(name) != "unknown" {
+                Some((name.clone(), *w))
+            } else {
+                None
+            }
+        })
+        .collect();
+    if items.is_empty() {
+        return None;
+    }
+    items.sort_by(|a, b| a.0.cmp(&b.0));
+    let weights: Vec<f64> = items.iter().map(|(_, w)| *w).collect();
+    let idx = weighted_pick(&weights, rng);
+    Some(items[idx].0.clone())
+}
+
 fn weighted_pick(weights: &[f64], rng: &mut SimpleRng) -> usize {
     let total: f64 = weights.iter().filter(|w| **w > 0.0 && w.is_finite()).sum();
     if total <= 0.0 || !total.is_finite() {
@@ -557,8 +666,6 @@ pub fn sample_belief_worlds(
     let mut set_degradations: Vec<String> = vec![
         // 随机/变形技是引擎运行期逐回合行为，不写入携带槽、不冻结、不进信念候选（CORR-BATTLE-093）。
         "skills:random_skill_channel_not_modeled".to_string(),
-        // 对手共鸣魔法未建模（观测层未采集、信念域无候选）→ 物化世界按无共鸣处理。
-        "world:opponent_resonance_not_modeled_assumed_none".to_string(),
         // 物化时后备槽按未观测重建（不继承真值运行时残留）；在场槽清空技能面覆写/冷却。
         "world:bench_runtime_state_reset_to_fresh".to_string(),
         "world:active_skill_face_runtime_overrides_cleared".to_string(),
@@ -631,6 +738,7 @@ pub fn sample_belief_worlds(
                     species,
                     weight: w,
                     samples: t.n,
+                    template_index: Some(idx),
                 });
             }
         }
@@ -742,8 +850,8 @@ pub fn sample_belief_worlds(
         for (slot, info) in &revealed {
             slot_species.insert(*slot, (info.species.clone(), info.form.clone(), "observed"));
         }
-        let (hypothesis, raw_weight) = if unrevealed_slots.is_empty() {
-            ("revealed_roster".to_string(), 1.0)
+        let (hypothesis, raw_weight, selected_template_index) = if unrevealed_slots.is_empty() {
+            ("revealed_roster".to_string(), 1.0, None)
         } else if !lineup_candidates.is_empty() {
             let weights: Vec<f64> = lineup_candidates.iter().map(|c| c.weight).collect();
             let mut rng = derive_rng(decision_seed, world_index, 1, 0);
@@ -798,7 +906,7 @@ pub fn sample_belief_worlds(
                     slot_species.insert(*slot, (sp, None, "marginal"));
                 }
             }
-            (cand.id.clone(), cand.weight)
+            (cand.id.clone(), cand.weight, cand.template_index)
         } else {
             // 边际采样（无放回）
             let mut used: BTreeSet<String> = revealed_species.clone();
@@ -820,8 +928,73 @@ pub fn sample_belief_worlds(
                 used.insert(sp.clone());
                 slot_species.insert(*slot, (sp, None, "marginal"));
             }
-            (format!("marginal:{marginal_kind}"), 1.0)
+            (format!("marginal:{marginal_kind}"), 1.0, None)
         };
+
+        // v2：选中模板的引用（取阵容内单宠条件先验与阵容共鸣分布）。
+        // 全部物种已揭示（unrevealed_slots 为空）时也按已揭示物种集合匹配模板，
+        // 否则成员条件先验/阵容共鸣在「阵容已知」这一最常见场景反而用不上。
+        let selected_template = if let Some(idx) = selected_template_index {
+            prior.and_then(|p| p.teams.templates.get(idx))
+        } else if unrevealed_slots.is_empty() {
+            prior.and_then(|p| {
+                let species: Vec<String> = revealed_species.iter().cloned().collect();
+                p.template_for_species(&species)
+            })
+        } else {
+            None
+        };
+        // v2：对手共鸣魔法按公开先验采样（模板 resonances → 模板单值 resonance → 全局 resonance）。
+        // 无来源时保持旧行为（物化按无共鸣 + 显式降级）；只读 prior，不读本局隐藏真值。
+        let mut world_resonance: Option<String> = None;
+        if let Some(t) = selected_template {
+            if !t.resonances.is_empty() {
+                let mut rng = derive_rng(decision_seed, world_index, 13, 0);
+                world_resonance = pick_resonance_from_prior(&t.resonances, &mut rng);
+                if world_resonance.is_none() {
+                    add_degradation(
+                        &mut world_degradations,
+                        "world:opponent_resonance_unknown_assumed_none",
+                    );
+                }
+            } else if let Some(single) = t.resonance.as_ref() {
+                if resonance_type_key(single) != "unknown" {
+                    world_resonance = Some(single.clone());
+                } else {
+                    add_degradation(
+                        &mut world_degradations,
+                        "world:opponent_resonance_unknown_assumed_none",
+                    );
+                }
+            }
+        }
+        if world_resonance.is_none() {
+            if let Some(p) = prior {
+                if !p.global.resonance.is_empty() {
+                    let mut rng = derive_rng(decision_seed, world_index, 13, 0);
+                    world_resonance = pick_resonance_from_prior(&p.global.resonance, &mut rng);
+                    if world_resonance.is_none() {
+                        add_degradation(
+                            &mut world_degradations,
+                            "world:opponent_resonance_unknown_assumed_none",
+                        );
+                    }
+                }
+            }
+        }
+        if world_resonance.is_some() {
+            // 观测侧没有对手共鸣已用次数/冷却真值 → 按满额初始化并留痕（不静默）。
+            add_degradation(
+                &mut world_degradations,
+                "world:opponent_resonance_prior_sampled_uses_assumed_full",
+            );
+        } else {
+            // 无先验来源或全 unknown ⇒ 维持旧行为（按无共鸣处理）。
+            add_degradation(
+                &mut world_degradations,
+                "world:opponent_resonance_not_modeled_assumed_none",
+            );
+        }
 
         // 2) 逐槽配置（技能/特性/面板）
         let mut slot_out: Vec<SampledBeliefSlot> = Vec::with_capacity(n_slots);
@@ -842,6 +1015,10 @@ pub fn sample_belief_worlds(
             let mut provenance: BTreeMap<String, String> = BTreeMap::new();
             provenance.insert("species".to_string(), species_source.to_string());
             provenance.insert("form".to_string(), "domain_form".to_string());
+            // v2：选中模板内该物种的条件先验（仅当物种属于该模板；边际补位不套用）。
+            let member_prior: Option<&TeamMemberPrior> = selected_template
+                .filter(|t| t.species.iter().any(|s| s == species))
+                .and_then(|t| t.member(species));
 
             // 技能（有序槽位）
             let skills = match sample_skills(
@@ -849,6 +1026,7 @@ pub fn sample_belief_worlds(
                 form,
                 revealed_info,
                 domain,
+                member_prior,
                 prior,
                 decision_seed,
                 world_index,
@@ -919,56 +1097,163 @@ pub fn sample_belief_worlds(
                 .iter()
                 .find(|s| s.slot == slot)
                 .and_then(|s| s.stat_interval.clone());
+            // v2：性格/个体先验来源（阵容内条件优先 → 物种级）；无 v2 字段走旧合法域均匀。
+            let nature_prior_src: Option<(&'static str, &HashMap<String, f64>)> =
+                if let Some(m) = member_prior {
+                    if !m.natures.is_empty() {
+                        Some(("prior_member", &m.natures))
+                    } else {
+                        prior
+                            .and_then(|p| p.nature_prior_for(species))
+                            .map(|d| ("prior_species", d))
+                    }
+                } else {
+                    prior
+                        .and_then(|p| p.nature_prior_for(species))
+                        .map(|d| ("prior_species", d))
+                };
+            let iv_prior_src: Option<(&'static str, &[IvPatternPrior])> =
+                if let Some(m) = member_prior {
+                    if !m.iv_patterns.is_empty() {
+                        Some(("prior_member", m.iv_patterns.as_slice()))
+                    } else {
+                        prior
+                            .and_then(|p| p.iv_patterns_for(species))
+                            .map(|d| ("prior_species", d))
+                    }
+                } else {
+                    prior
+                        .and_then(|p| p.iv_patterns_for(species))
+                        .map(|d| ("prior_species", d))
+                };
+            let stats_prior_mode = nature_prior_src.is_some() || iv_prior_src.is_some();
             let natures = all_natures();
             let mut chosen_nature = natures[0].clone();
             let mut chosen_iv_raw = [0i32; 6];
             let mut chosen_eff = [0i32; 6];
             let mut chosen_stats = [0i32; 6];
             let mut accepted = false;
-            for attempt in 0..INTERVAL_REJECTION_ATTEMPTS {
-                let mut rng = derive_rng(
-                    decision_seed,
-                    world_index,
-                    6,
-                    (slot as u64) * 100 + attempt as u64,
-                );
-                let nature = natures[rng.gen_index(natures.len())].clone();
-                let mut dims = [0usize, 1, 2, 3, 4, 5];
-                for i in (1..dims.len()).rev() {
-                    let j = rng.gen_index(i + 1);
-                    dims.swap(i, j);
-                }
-                let nonzero = rng.gen_index(4); // 0..=3
-                let mut iv_raw = [0i32; 6];
-                for dim in dims.iter().take(nonzero) {
-                    iv_raw[*dim] = RAW_IV_VALUES[1 + rng.gen_index(RAW_IV_VALUES.len() - 1)];
-                }
-                let raw_ivs = IndividualValues::new(iv_raw[0], iv_raw[1], iv_raw[2], iv_raw[3], iv_raw[4], iv_raw[5]);
-                let eff = effective_ivs(&raw_ivs, PVP_STANDARD_STAGE);
-                let eff_arr = [eff.hp, eff.attack, eff.magic_attack, eff.defense, eff.magic_defense, eff.speed];
-                let stats = calculate_pet_stats_at(
-                    &base,
-                    &eff,
-                    &nature,
-                    Cultivation::pvp(),
-                    RoundingMode::Normal,
-                );
-                let arr = [stats.hp, stats.attack, stats.magic_attack, stats.defense, stats.magic_defense, stats.speed];
-                chosen_nature = nature;
-                chosen_iv_raw = iv_raw;
-                chosen_eff = eff_arr;
-                chosen_stats = arr;
-                match &interval {
-                    None => {
-                        accepted = true;
-                        break;
-                    }
-                    Some(iv) => {
-                        if stats_within_interval(&arr, iv) {
+            if !stats_prior_mode {
+                for attempt in 0..INTERVAL_REJECTION_ATTEMPTS {
+                    let mut rng = derive_rng(
+                        decision_seed,
+                        world_index,
+                        6,
+                        (slot as u64) * 100 + attempt as u64,
+                    );
+                    let nature = natures[rng.gen_index(natures.len())].clone();
+                    let iv_raw = sample_iv_uniform(&mut rng);
+                    let raw_ivs = IndividualValues::new(iv_raw[0], iv_raw[1], iv_raw[2], iv_raw[3], iv_raw[4], iv_raw[5]);
+                    let eff = effective_ivs(&raw_ivs, PVP_STANDARD_STAGE);
+                    let eff_arr = [eff.hp, eff.attack, eff.magic_attack, eff.defense, eff.magic_defense, eff.speed];
+                    let stats = calculate_pet_stats_at(
+                        &base,
+                        &eff,
+                        &nature,
+                        Cultivation::pvp(),
+                        RoundingMode::Normal,
+                    );
+                    let arr = [stats.hp, stats.attack, stats.magic_attack, stats.defense, stats.magic_defense, stats.speed];
+                    chosen_nature = nature;
+                    chosen_iv_raw = iv_raw;
+                    chosen_eff = eff_arr;
+                    chosen_stats = arr;
+                    match &interval {
+                        None => {
                             accepted = true;
                             break;
                         }
+                        Some(iv) => {
+                            if stats_within_interval(&arr, iv) {
+                                accepted = true;
+                                break;
+                            }
+                        }
                     }
+                }
+            } else {
+                let mut nature_fallback_uniform = false;
+                let mut iv_fallback_uniform = false;
+                for attempt in 0..INTERVAL_REJECTION_ATTEMPTS {
+                    let mut rng = derive_rng(
+                        decision_seed,
+                        world_index,
+                        11,
+                        (slot as u64) * 100 + attempt as u64,
+                    );
+                    let nature = match nature_prior_src {
+                        Some((src, dist)) => match pick_nature_from_prior(dist, &mut rng) {
+                            Some(n) => {
+                                provenance.insert("nature".to_string(), src.to_string());
+                                n
+                            }
+                            None => {
+                                nature_fallback_uniform = true;
+                                provenance.insert("nature".to_string(), "domain_uniform".to_string());
+                                natures[rng.gen_index(natures.len())].clone()
+                            }
+                        },
+                        None => {
+                            provenance.insert("nature".to_string(), "domain_uniform".to_string());
+                            natures[rng.gen_index(natures.len())].clone()
+                        }
+                    };
+                    let iv_raw = match iv_prior_src {
+                        Some((src, patterns)) => match pick_iv_from_prior(patterns, &mut rng) {
+                            Some(v) => {
+                                provenance.insert("ivs".to_string(), src.to_string());
+                                v
+                            }
+                            None => {
+                                iv_fallback_uniform = true;
+                                provenance.insert("ivs".to_string(), "domain_uniform".to_string());
+                                sample_iv_uniform(&mut rng)
+                            }
+                        },
+                        None => {
+                            provenance.insert("ivs".to_string(), "domain_uniform".to_string());
+                            sample_iv_uniform(&mut rng)
+                        }
+                    };
+                    let raw_ivs = IndividualValues::new(iv_raw[0], iv_raw[1], iv_raw[2], iv_raw[3], iv_raw[4], iv_raw[5]);
+                    let eff = effective_ivs(&raw_ivs, PVP_STANDARD_STAGE);
+                    let eff_arr = [eff.hp, eff.attack, eff.magic_attack, eff.defense, eff.magic_defense, eff.speed];
+                    let stats = calculate_pet_stats_at(
+                        &base,
+                        &eff,
+                        &nature,
+                        Cultivation::pvp(),
+                        RoundingMode::Normal,
+                    );
+                    let arr = [stats.hp, stats.attack, stats.magic_attack, stats.defense, stats.magic_defense, stats.speed];
+                    chosen_nature = nature;
+                    chosen_iv_raw = iv_raw;
+                    chosen_eff = eff_arr;
+                    chosen_stats = arr;
+                    match &interval {
+                        None => {
+                            accepted = true;
+                            break;
+                        }
+                        Some(iv) => {
+                            if stats_within_interval(&arr, iv) {
+                                accepted = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+                if nature_fallback_uniform {
+                    add_degradation(
+                        &mut world_degradations,
+                        "stats:nature_prior_empty_fallback_uniform",
+                    );
+                }
+                if iv_fallback_uniform {
+                    add_degradation(
+                        &mut world_degradations,
+                        "stats:iv_prior_empty_fallback_uniform",
+                    );
                 }
             }
             if !accepted {
@@ -982,6 +1267,10 @@ pub fn sample_belief_worlds(
                         chosen_iv_raw = iv_raw;
                         chosen_eff = eff_arr;
                         chosen_stats = arr;
+                        if stats_prior_mode {
+                            provenance.insert("nature".to_string(), "recovered_scan".to_string());
+                            provenance.insert("ivs".to_string(), "recovered_scan".to_string());
+                        }
                         add_degradation(
                             &mut world_degradations,
                             "stats:interval_rejection_exhausted_recovered_by_scan",
@@ -1020,7 +1309,7 @@ pub fn sample_belief_worlds(
 
         dedupe_sorted(&mut world_degradations);
         // 3) 规范化哈希（不含 seed/weight，纯内容；同内容同 hash）
-        let digest = serde_json::json!({
+        let mut digest = serde_json::json!({
             "hypothesis": hypothesis,
             "slots": slot_out.iter().map(|s| serde_json::json!({
                 "slot": s.slot,
@@ -1033,6 +1322,9 @@ pub fn sample_belief_worlds(
                 "stats": s.stats,
             })).collect::<Vec<_>>(),
         });
+        if let Some(r) = world_resonance.as_ref() {
+            digest["resonance"] = serde_json::json!(r);
+        }
         let hash = fnv1a64_hex(serde_json::to_string(&digest).unwrap_or_default().as_bytes());
         let seed = mix64(
             decision_seed
@@ -1048,6 +1340,7 @@ pub fn sample_belief_worlds(
             raw_weight,
             hypothesis,
             slots: slot_out,
+            resonance_magic: world_resonance,
             hash,
             degradations: deg,
         });
@@ -1100,6 +1393,8 @@ struct LineupCandidate {
     species: Vec<String>,
     weight: f64,
     samples: u32,
+    /// 来源 `PriorBundle.teams.templates` 下标（v2：用于取阵容内单宠条件先验/共鸣）。
+    template_index: Option<usize>,
 }
 
 fn team_belief_weights(
@@ -1131,12 +1426,67 @@ fn team_belief_weights(
 }
 
 /// 单槽技能面采样（有序 4 槽；已揭示下标 pin 真）。
+/// 尝试用一组有序组建填充未揭示技能槽；返 `Ok(true)` 已填 / `Ok(false)` 无空槽可填 /
+/// `Err(())` 有组建但全部与已揭示号位不兼容（调用方留显式降级码）。
+#[allow(clippy::too_many_arguments)]
+fn try_fill_from_builds(
+    builds: &[(Vec<String>, f64)],
+    pinned_mask: &[bool; 4],
+    chosen: &mut [Option<String>; 4],
+    unfilled: &[usize],
+    used: &mut BTreeSet<String>,
+    domain: &BeliefWorldDomain,
+    decision_seed: u64,
+    world_index: u32,
+    slot: u64,
+) -> Result<bool, ()> {
+    let mut cands: Vec<(Vec<String>, f64)> = Vec::new();
+    for (skills, weight) in builds {
+        if skills.is_empty() {
+            continue;
+        }
+        if !skills.iter().all(|s| domain.skills.contains_key(s)) {
+            continue;
+        }
+        let compatible = pinned_mask.iter().enumerate().all(|(idx, pinned)| {
+            if !*pinned {
+                true
+            } else {
+                skills.get(idx).map(|s| Some(s.clone()) == chosen[idx]).unwrap_or(false)
+            }
+        });
+        if compatible {
+            let w = if weight.is_finite() && *weight > 0.0 { *weight } else { 1.0 };
+            cands.push((skills.clone(), w));
+        }
+    }
+    if cands.is_empty() {
+        return Err(());
+    }
+    let weights: Vec<f64> = cands.iter().map(|(_, w)| *w).collect();
+    let mut rng = derive_rng(decision_seed, world_index, 7, slot);
+    let pick = weighted_pick(&weights, &mut rng);
+    let build = &cands[pick].0;
+    let mut filled = false;
+    for idx in unfilled {
+        if let Some(s) = build.get(*idx) {
+            if !used.contains(s) && domain.skills.contains_key(s) {
+                chosen[*idx] = Some(s.clone());
+                used.insert(s.clone());
+                filled = true;
+            }
+        }
+    }
+    Ok(filled)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn sample_skills(
     species: &str,
     form: &FormDomain,
     revealed: Option<&RevealedSlot>,
     domain: &BeliefWorldDomain,
+    member: Option<&TeamMemberPrior>,
     prior: Option<&PriorBundle>,
     decision_seed: u64,
     world_index: u32,
@@ -1177,61 +1527,65 @@ fn sample_skills(
         return Ok(chosen.into_iter().flatten().collect());
     }
     let mut used: BTreeSet<String> = chosen.iter().flatten().cloned().collect();
-    let mut fill_from_prior_build = false;
+    let mut build_source: Option<&'static str> = None;
+    let mut marginal_source: &'static str = "prior_marginal";
     let mut fill_from_prior_marginal = false;
     let mut fill_uniform = false;
 
-    // 1) 使用率组建先验（有序 4 技能；与已揭示号位一致的组建优先）
+    // 1) 组建先验（有序 4 技能；与已揭示号位一致的组建优先）
+    //    v2：选中阵容模板且该物种有成员条件组建时优先（members.builds），
+    //    否则回落物种级 builds_for（ADR-531 P2）。
     //    组建 skills 顺序 = 技能栏号位顺序（export 导出器/prior_bundle 均不排序）；
     //    已揭示号位逐位匹配，不兼容即显式退边际（不把无序集合硬当有序）。
-    if let Some(p) = prior {
-        let builds = p.builds_for(species);
-        if !builds.is_empty() {
-            let mut cands: Vec<(Vec<String>, f64)> = Vec::new();
-            for b in &builds {
-                if b.skills.is_empty() {
-                    continue;
-                }
-                if !b.skills.iter().all(|s| domain.skills.contains_key(s)) {
-                    continue;
-                }
-                let compatible = pinned_mask.iter().enumerate().all(|(idx, pinned)| {
-                    if !*pinned {
-                        true
-                    } else {
-                        b.skills.get(idx).map(|s| Some(s.clone()) == chosen[idx]).unwrap_or(false)
-                    }
-                });
-                if compatible {
+    let member_builds: Vec<(Vec<String>, f64)> = member
+        .map(|m| {
+            m.builds
+                .iter()
+                .filter(|b| !b.skills.is_empty())
+                .map(|b| {
+                    let w = if b.share.is_finite() && b.share > 0.0 { b.share } else { 1.0 };
+                    (b.skills.clone(), w)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let species_builds: Vec<(Vec<String>, f64)> = prior
+        .map(|p| {
+            p.builds_for(species)
+                .into_iter()
+                .filter(|b| !b.skills.is_empty())
+                .map(|b| {
                     let w = if b.probability.is_finite() && b.probability > 0.0 {
                         b.probability
                     } else {
                         1.0
                     };
-                    cands.push((b.skills.clone(), w));
-                }
-            }
-            if cands.is_empty() {
-                add_degradation(degradations, "skills:build_inconsistent_fallback_marginal");
-            } else {
-                let weights: Vec<f64> = cands.iter().map(|(_, w)| *w).collect();
-                let mut rng = derive_rng(decision_seed, world_index, 7, slot);
-                let pick = weighted_pick(&weights, &mut rng);
-                let build = &cands[pick].0;
-                for idx in &unfilled {
-                    if let Some(s) = build.get(*idx) {
-                        if !used.contains(s) && domain.skills.contains_key(s) {
-                            chosen[*idx] = Some(s.clone());
-                            used.insert(s.clone());
-                            fill_from_prior_build = true;
-                        }
-                    }
-                }
-                // 组建可能不满 4 槽：未填槽位继续走边际/均匀。
-                if fill_from_prior_build {
-                    sources.push("prior_build");
-                }
-            }
+                    (b.skills, w)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let (builds, build_label): (&[(Vec<String>, f64)], &'static str) =
+        if !member_builds.is_empty() {
+            (&member_builds, "prior_member_build")
+        } else {
+            (&species_builds, "prior_build")
+        };
+    if !builds.is_empty() {
+        match try_fill_from_builds(
+            builds,
+            &pinned_mask,
+            &mut chosen,
+            &unfilled,
+            &mut used,
+            domain,
+            decision_seed,
+            world_index,
+            slot,
+        ) {
+            Ok(true) => build_source = Some(build_label),
+            Ok(false) => {}
+            Err(()) => add_degradation(degradations, "skills:build_inconsistent_fallback_marginal"),
         }
     }
 
@@ -1239,20 +1593,42 @@ fn sample_skills(
     let remaining: Vec<usize> = (0..4).filter(|i| chosen[*i].is_none()).collect();
     if !remaining.is_empty() {
         let mut marginal: Option<Vec<(String, f64)>> = None;
-        if let Some(p) = prior {
-            let mut cands: Vec<(String, f64)> = Vec::new();
-            for s in &learnable {
-                if used.contains(s) {
-                    continue;
-                }
-                if let Some(est) = p.skill_share(species, s) {
-                    if est.value.is_finite() && est.value > 0.0 {
-                        cands.push((s.clone(), est.value));
+        // v2：阵容内单宠条件边际（members.skill_share）优先。
+        if let Some(m) = member {
+            if !m.skill_share.is_empty() {
+                let mut cands: Vec<(String, f64)> = Vec::new();
+                for s in &learnable {
+                    if used.contains(s) {
+                        continue;
+                    }
+                    if let Some(w) = m.skill_share.get(s).copied() {
+                        if w.is_finite() && w > 0.0 {
+                            cands.push((s.clone(), w));
+                        }
                     }
                 }
+                if !cands.is_empty() {
+                    marginal = Some(cands);
+                    marginal_source = "prior_member_marginal";
+                }
             }
-            if !cands.is_empty() {
-                marginal = Some(cands);
+        }
+        if marginal.is_none() {
+            if let Some(p) = prior {
+                let mut cands: Vec<(String, f64)> = Vec::new();
+                for s in &learnable {
+                    if used.contains(s) {
+                        continue;
+                    }
+                    if let Some(est) = p.skill_share(species, s) {
+                        if est.value.is_finite() && est.value > 0.0 {
+                            cands.push((s.clone(), est.value));
+                        }
+                    }
+                }
+                if !cands.is_empty() {
+                    marginal = Some(cands);
+                }
             }
         }
         match marginal {
@@ -1288,7 +1664,7 @@ fn sample_skills(
                     used.insert(s.clone());
                     chosen[*idx] = Some(s);
                 }
-                if prior.is_some() {
+                if prior.is_some() || member.is_some() {
                     add_degradation(degradations, "skills:prior_zero_support_uniform_learnable");
                 } else {
                     add_degradation(degradations, "skills:prior_missing_uniform_learnable");
@@ -1297,11 +1673,11 @@ fn sample_skills(
         }
     }
 
-    if fill_from_prior_build {
-        sources.push("prior_build");
+    if let Some(src) = build_source {
+        sources.push(src);
     }
     if fill_from_prior_marginal {
-        sources.push("prior_marginal");
+        sources.push(marginal_source);
     }
     if fill_uniform {
         sources.push("uniform_learnable");
@@ -1393,10 +1769,18 @@ pub fn materialize_world_state(
     if opp >= state.sides.len() {
         return state;
     }
-    // 对手共鸣魔法未在信念快照/世界中建模 → 显式按「无共鸣」处理（不读取真值）。
+    // 对手共鸣魔法：先清空真值通道（不读取当前局真值），再按采样世界写入公开先验
+    // 采样结果（v2；未知类型/None = 按无共鸣处理）。次数单源引擎 resonance_max_uses。
     state.sides[opp].team_spec.resonance_magic = None;
     state.sides[opp].resonance_uses_left = 0;
     state.sides[opp].resonance_cooldown = 0;
+    if let Some(r) = world.resonance_magic.as_deref() {
+        if resonance_type_key(r) != "unknown" {
+            state.sides[opp].team_spec.resonance_magic = Some(r.to_string());
+            state.sides[opp].resonance_uses_left = resonance_max_uses(Some(r));
+            state.sides[opp].resonance_cooldown = 0;
+        }
+    }
     let active_idx = state.sides[opp].current_idx;
     let pet_count = state.sides[opp].pets.len();
     for slot in 0..pet_count {
@@ -1617,7 +2001,8 @@ mod tests {
     use super::*;
     use crate::enemy_model::EnemyModel;
     use crate::perception::belief::prior_bundle::{
-        PriorBundle, SeasonRef, SourceInfo, SpeciesPrior, TeamPrior, TeamTemplate,
+        BuildPriorSpec, IvPatternPrior, PriorBundle, SeasonRef, SourceInfo, SpeciesPrior,
+        TeamMemberPrior, TeamPrior, TeamTemplate,
     };
     use crate::perception::belief::snapshot::{
         build_belief_snapshot, BeliefSnapshotInput, DecisionKind, ObservedVisibility, VersionAnchors,
@@ -2175,5 +2560,251 @@ mod tests {
                 interval
             );
         }
+        // ADR-531 P2：v2 先验与观测区间冲突时，观测收窄优先（只收窄不覆盖）。
+        let mut prior_conflict = simple_prior();
+        if let Some(sp) = prior_conflict.species.get_mut("水苗") {
+            sp.natures = HashMap::from([("开朗".to_string(), 1.0)]);
+            sp.iv_patterns = vec![IvPatternPrior {
+                ivs: vec![10, 10, 0, 0, 10, 0],
+                share: 1.0,
+            }];
+        }
+        let set_prior = sample_belief_worlds(&snap, 42, Some(&dom), Some(&prior_conflict), &cfg);
+        assert!(
+            set_prior.fallback_reason.is_none(),
+            "{:?}",
+            set_prior.fallback_reason
+        );
+        for w in &set_prior.worlds {
+            let slot0 = w.slots.iter().find(|s| s.slot == 0).expect("槽 0 世界");
+            assert!(
+                stats_within_interval(&slot0.stats, &interval),
+                "先验不得覆盖观测区间: {:?} interval={:?}",
+                slot0.stats,
+                interval
+            );
+        }
+    }
+
+    // ── ADR-531 P2：v2 公开先验消费（先验敏感性 + 隐藏不变性 + 确定性）──
+
+    fn v2_species_prior(nature: &str, ivs: [i32; 6], resonance: &str) -> PriorBundle {
+        let mut prior = simple_prior();
+        if let Some(sp) = prior.species.get_mut("电苗") {
+            sp.natures = HashMap::from([(nature.to_string(), 1.0)]);
+            sp.iv_patterns = vec![IvPatternPrior {
+                ivs: ivs.to_vec(),
+                share: 1.0,
+            }];
+        }
+        prior.global.resonance = HashMap::from([(resonance.to_string(), 1.0)]);
+        prior
+    }
+
+    fn v2_member_template_prior() -> PriorBundle {
+        let mut prior = simple_prior();
+        prior.global.resonance = HashMap::from([("光合治愈".to_string(), 1.0)]);
+        prior.teams.templates.push(TeamTemplate {
+            species: vec!["水苗".into(), "电苗".into()],
+            resonance: None,
+            share: 1.0,
+            n: 10,
+            composition_key: Some("uid-dian-uid-shui".into()),
+            resonances: HashMap::from([("进化之力".to_string(), 1.0)]),
+            leads: HashMap::from([("水苗".to_string(), 1.0)]),
+            members: HashMap::from([(
+                "电苗".to_string(),
+                TeamMemberPrior {
+                    n: 10,
+                    natures: HashMap::from([("开朗".to_string(), 1.0)]),
+                    iv_patterns: vec![IvPatternPrior {
+                        ivs: vec![10, 0, 0, 0, 10, 0],
+                        share: 1.0,
+                    }],
+                    skill_share: Default::default(),
+                    builds: vec![BuildPriorSpec {
+                        skills: vec!["护盾".into(), "光刃".into(), "撞击".into(), "电击".into()],
+                        share: 1.0,
+                    }],
+                    ..Default::default()
+                },
+            )]),
+            ..Default::default()
+        });
+        prior
+    }
+
+    #[test]
+    fn v2_species_prior_controls_nature_iv_resonance_and_is_sensitive() {
+        let state = mk_state();
+        let vis = roster_visibility();
+        let snap = build_snapshot(&state, &vis, Some("prior-test"));
+        let dom = domain();
+        let cfg = BeliefWorldConfig { k: 1, ..Default::default() };
+        let prior_a = v2_species_prior("固执", [10, 10, 0, 0, 10, 0], "愿力强化");
+        let prior_b = v2_species_prior("胆小", [0, 0, 0, 10, 10, 10], "光合治愈");
+        let set_a = sample_belief_worlds(&snap, 5, Some(&dom), Some(&prior_a), &cfg);
+        let set_b = sample_belief_worlds(&snap, 5, Some(&dom), Some(&prior_b), &cfg);
+        assert!(!set_a.is_fallback(), "{:?}", set_a.fallback_reason);
+        assert!(!set_b.is_fallback(), "{:?}", set_b.fallback_reason);
+        let w_a = &set_a.worlds[0];
+        let w_b = &set_b.worlds[0];
+        let s_a = w_a.slots.iter().find(|s| s.slot == 1).unwrap();
+        let s_b = w_b.slots.iter().find(|s| s.slot == 1).unwrap();
+        assert_eq!(s_a.nature_label, "物攻+ 魔攻-");
+        assert_eq!(s_b.nature_label, "速度+ 物攻-");
+        assert_eq!(s_a.iv_raw, [10, 10, 0, 0, 10, 0]);
+        assert_eq!(s_b.iv_raw, [0, 0, 0, 10, 10, 10]);
+        assert_eq!(
+            s_a.provenance.get("nature").map(String::as_str),
+            Some("prior_species")
+        );
+        assert_eq!(
+            s_a.provenance.get("ivs").map(String::as_str),
+            Some("prior_species")
+        );
+        assert_eq!(w_a.resonance_magic.as_deref(), Some("愿力强化"));
+        assert_eq!(w_b.resonance_magic.as_deref(), Some("光合治愈"));
+        assert_ne!(w_a.hash, w_b.hash, "同观测不同公开先验应改变世界内容");
+        assert_ne!(w_a, w_b);
+
+        // 物化：先清真值通道再写先验采样共鸣；次数走引擎 resonance_max_uses 单源。
+        let mut truth = mk_state();
+        truth.sides[1].team_spec.resonance_magic = Some("进化之力".to_string());
+        truth.sides[1].resonance_uses_left = 1;
+        let masked = materialize_world_state(&truth, 0, w_a, &dom);
+        assert_eq!(
+            masked.sides[1].team_spec.resonance_magic.as_deref(),
+            Some("愿力强化")
+        );
+        assert_eq!(masked.sides[1].resonance_uses_left, 2);
+        assert_eq!(masked.sides[1].resonance_cooldown, 0);
+        let masked_b = materialize_world_state(&truth, 0, w_b, &dom);
+        assert_eq!(
+            masked_b.sides[1].team_spec.resonance_magic.as_deref(),
+            Some("光合治愈")
+        );
+        assert_eq!(masked_b.sides[1].resonance_uses_left, 1);
+
+        // 同输入同 seed 逐值一致
+        let again = sample_belief_worlds(&snap, 5, Some(&dom), Some(&prior_a), &cfg);
+        assert_eq!(set_a.worlds, again.worlds);
+    }
+
+    #[test]
+    fn v2_member_prior_conditions_template_skills_and_config() {
+        let state = mk_state();
+        let mut vis = ObservedVisibility::default();
+        vis.enemy_revealed_slots.insert(0);
+        vis.enemy_active_basics_visible = true;
+        let snap = build_snapshot(&state, &vis, Some("prior-test"));
+        let dom = domain();
+        let cfg = BeliefWorldConfig { k: 1, ..Default::default() };
+        let prior = v2_member_template_prior();
+        let set = sample_belief_worlds(&snap, 21, Some(&dom), Some(&prior), &cfg);
+        assert!(!set.is_fallback(), "{:?}", set.fallback_reason);
+        let w = &set.worlds[0];
+        assert_eq!(w.hypothesis, "lineup_template:0");
+        let slot1 = w.slots.iter().find(|s| s.slot == 1).unwrap();
+        assert_eq!(slot1.species, "电苗");
+        assert_eq!(slot1.skills, vec!["护盾", "光刃", "撞击", "电击"]);
+        assert_eq!(
+            slot1.provenance.get("skills").map(String::as_str),
+            Some("prior_member_build"),
+            "阵容内成员组建应优先于物种级组建"
+        );
+        assert_eq!(slot1.nature_label, "速度+ 魔攻-");
+        assert_eq!(slot1.iv_raw, [10, 0, 0, 0, 10, 0]);
+        assert_eq!(
+            slot1.provenance.get("nature").map(String::as_str),
+            Some("prior_member")
+        );
+        assert_eq!(
+            slot1.provenance.get("ivs").map(String::as_str),
+            Some("prior_member")
+        );
+        assert_eq!(w.resonance_magic.as_deref(), Some("进化之力"));
+        assert!(set
+            .degradations
+            .iter()
+            .any(|d| d == "world:opponent_resonance_prior_sampled_uses_assumed_full"));
+        assert!(!set
+            .degradations
+            .iter()
+            .any(|d| d == "world:opponent_resonance_not_modeled_assumed_none"));
+        let masked = materialize_world_state(&state, 0, w, &dom);
+        assert_eq!(
+            masked.sides[1].team_spec.resonance_magic.as_deref(),
+            Some("进化之力")
+        );
+        assert_eq!(masked.sides[1].resonance_uses_left, 1);
+    }
+
+    #[test]
+    fn v2_member_prior_applies_when_full_roster_already_revealed() {
+        let state = mk_state();
+        let vis = roster_visibility();
+        let snap = build_snapshot(&state, &vis, Some("prior-test"));
+        let dom = domain();
+        let cfg = BeliefWorldConfig { k: 1, ..Default::default() };
+        let prior = v2_member_template_prior();
+        let set = sample_belief_worlds(&snap, 31, Some(&dom), Some(&prior), &cfg);
+        assert!(!set.is_fallback(), "{:?}", set.fallback_reason);
+        let w = &set.worlds[0];
+        assert_eq!(w.hypothesis, "revealed_roster");
+        let slot1 = w.slots.iter().find(|s| s.slot == 1).unwrap();
+        assert_eq!(slot1.species, "电苗");
+        assert_eq!(slot1.skills, vec!["护盾", "光刃", "撞击", "电击"]);
+        assert_eq!(
+            slot1.provenance.get("skills").map(String::as_str),
+            Some("prior_member_build"),
+            "阵容已知时仍应按模板成员先验配招"
+        );
+        assert_eq!(slot1.nature_label, "速度+ 魔攻-");
+        assert_eq!(
+            slot1.provenance.get("nature").map(String::as_str),
+            Some("prior_member")
+        );
+        assert_eq!(w.resonance_magic.as_deref(), Some("进化之力"));
+    }
+
+    #[test]
+    fn v2_prior_is_hidden_truth_invariant_and_deterministic() {
+        let state_a = mk_state();
+        let mut state_b = mk_state();
+        state_b.sides[1].pets[1].spec.skills = vec![skill_spec("光刃", 80)];
+        state_b.sides[1].pets[1].spec.trait_name = Some("助燃".to_string());
+        state_b.sides[1].pets[1].spec.stats = PetStatsSpec {
+            hp: 999,
+            attack: 999,
+            magic_attack: 999,
+            defense: 999,
+            magic_defense: 999,
+            speed: 999,
+        };
+        let mut vis = ObservedVisibility::default();
+        vis.enemy_revealed_slots.insert(0);
+        vis.enemy_active_basics_visible = true;
+        let snap_a = build_snapshot(&state_a, &vis, Some("prior-test"));
+        let snap_b = build_snapshot(&state_b, &vis, Some("prior-test"));
+        assert_eq!(
+            snap_a.snapshot_hash, snap_b.snapshot_hash,
+            "快照只含观测可见内容"
+        );
+        let dom = domain();
+        let cfg = BeliefWorldConfig { k: 3, ..Default::default() };
+        let prior = v2_member_template_prior();
+        let set_a = sample_belief_worlds(&snap_a, 77, Some(&dom), Some(&prior), &cfg);
+        let set_b = sample_belief_worlds(&snap_b, 77, Some(&dom), Some(&prior), &cfg);
+        assert_eq!(
+            set_a.worlds, set_b.worlds,
+            "v2 先验采样不得对未揭示隐藏真值敏感（observed 红线）"
+        );
+        let again = sample_belief_worlds(&snap_a, 77, Some(&dom), Some(&prior), &cfg);
+        assert_eq!(set_a.worlds, again.worlds, "同 seed 必须逐值一致");
+        assert!(set_a
+            .worlds
+            .iter()
+            .all(|w| w.resonance_magic.as_deref() == Some("进化之力")));
     }
 }
