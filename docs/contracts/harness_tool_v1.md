@@ -22,7 +22,7 @@
 | `state_projection` | `build_state_projection(state, side, snapshot, prior)` | `observed_state_projection/v1` | observed 状态投影：己方公开态（`OwnSideView`）+ 脱敏信念快照 + 合法动作 + 公开先验摘要（`PriorSummary`）；不含敌方隐藏字段/视觉 |
 | `legal_actions` | `build_legal_actions(state, side)` | `LegalAction[]`（`deep_advisor::legal_actions`） | 引擎 `LegalActionGenerator` 全量合法集（不裁剪）；只对己方 |
 | `belief_worlds` | `belief_worlds_out(snapshot, seed, domain, prior, k)` | `harness_belief_worlds/v1` | K 个 observed-consistent 世界摘要：权重 / 假设 / 槽位物种·技能·性格·特性·面板·来源 / `effective_worlds` / `fallback_reason` / `prior_version` / `lineup_hypotheses` |
-| `engine_simulate` / `evaluation` | `evaluate_actions_out(state, side, snapshot, seed, domain, prior, iterations, rollout_turns, k)` | `harness_action_eval/v1` | 复用 `run_belief_worlds_search` 的信念世界内根层动作估值（Q / visits / 世界间方差 / 世界数 / 降级码）；**不是**全知 oracle；预算由调用参数显式指定 |
+| `engine_simulate` / `evaluation` | `evaluate_actions_out(state, side, snapshot, seed, domain, prior, iterations, rollout_turns, k)` / `evaluate_actions_out_with_resume(..., resume_actions)` | `harness_action_eval/v1` | 复用 `run_belief_worlds_search` 的信念世界内根层动作估值（Q / visits / 世界间方差 / 世界数 / 降级码）；`forced_switch` 决策点由桥传 `resume_actions` 以对齐 `advisor_eval` 口径；**不是**全知 oracle；预算由调用参数显式指定 |
 | `rule_codex` | `rule_codex_facts()` / `rule_codex_lookup(kind, name)` | JSON | 引擎单源 `rule_export` 事实 + materials 技能/特性/名词文本；未命中返回 None（不猜）；LLM 不自行做战斗算术 |
 
 ## 3. 脱敏与隐藏不变性（关键实现）
@@ -44,9 +44,10 @@
 
 ## 4. 已知边界（L1-019）
 
-- `evaluate_actions_out` 复用既有 `run_belief_worlds_search`（其 materialize/观测口径由
-  `world_sampler`/`world_search` 单点负责；工具层负责快照脱敏与先验传入）；回退单世界显式返回
-  `fallback_reason`；迭代/rollout 预算由调用方显式给出，不内置「最优」预算；
+- `evaluate_actions_out` / `evaluate_actions_out_with_resume` 复用既有 `run_belief_worlds_search`
+  （其 materialize/观测口径由 `world_sampler`/`world_search` 单点负责；工具层负责快照脱敏与先验传入）；
+  `llm_harness_bridge` 对 `forced_switch` 决策点传入重放 `resume_actions`，普通决策 `None`；
+  回退单世界显式返回 `fallback_reason`；迭代/rollout 预算由调用方显式给出，不内置「最优」预算；
 - `belief_worlds_out` 返回采样世界的假设配置（来自公开先验+观测采样），**不是**隐藏真值；
   基于其上的模拟/评估均只读、不写回状态；
 - `rule_codex_facts` 为静态规则材料；数值计算仍须引擎/评估器完成，不允许 LLM 自算；

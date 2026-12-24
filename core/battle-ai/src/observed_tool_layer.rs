@@ -21,6 +21,7 @@
 
 use std::collections::BTreeMap;
 
+use battle_core::models::battle_action::BattleAction;
 use battle_core::models::battle_state::BattleState;
 use battle_core::rule_export::rule_facts;
 use serde::Serialize;
@@ -369,6 +370,34 @@ pub fn evaluate_actions_out(
     rollout_turns: u32,
     k: u32,
 ) -> ActionEvalOut {
+    evaluate_actions_out_with_resume(
+        state,
+        side_idx,
+        snapshot,
+        decision_seed,
+        domain,
+        prior,
+        iterations,
+        rollout_turns,
+        k,
+        None,
+    )
+}
+
+/// 同 [`evaluate_actions_out`]，额外支持 `forced_switch` 决策点的 `resume_actions`
+///（与 `advisor_eval` belief 臂同口径；普通决策传 None）。
+pub fn evaluate_actions_out_with_resume(
+    state: &BattleState,
+    side_idx: usize,
+    snapshot: &BeliefSnapshot,
+    decision_seed: u64,
+    domain: &BeliefWorldDomain,
+    prior: Option<&PriorBundle>,
+    iterations: u32,
+    rollout_turns: u32,
+    k: u32,
+    resume_actions: Option<(BattleAction, BattleAction)>,
+) -> ActionEvalOut {
     let snapshot = observed_consistent_snapshot(snapshot);
     let config = BeliefSearchConfig {
         world: BeliefWorldConfig {
@@ -389,7 +418,7 @@ pub fn evaluate_actions_out(
         domain,
         prior,
         &config,
-        None,
+        resume_actions,
     );
     let lineup = serde_json::to_value(&out.lineup_hypotheses).unwrap_or(Value::Null);
     ActionEvalOut {
