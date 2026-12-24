@@ -1,4 +1,4 @@
-# `counterfactual_review/v1` 契约（反事实复盘尺子 · B 轨 B0.5 首批）
+# `counterfactual_review/v1` 契约（反事实复盘尺子 · B 轨 B0.5 首批 + 回放事件流谓词第二批）
 
 > 依据：ADR-530（B 轨 B0.5 尺子扩维）、ADR-531（observed 口径：隐藏真值不变 + 公开先验允许）、
 > ADR-509（预登记 / semantic dry-run）。实现：`core/battle-ai/src/counterfactual_review.rs`。
@@ -20,7 +20,8 @@
 | `arm_reviews[arm]` | `pick`、`valid`、`regret = best_q − q(pick)`、`bucket`（见 §3）；pick 缺失/不在动作表 ⇒ `valid=false, regret=null` |
 | `by_dimension[dim][bucket]` | `{n, sum_regret, mean_regret}`；跨臂 pooled（单决策点 n ≤ 臂数） |
 | `world_stability` | 可选；见 §4（无 worlds 输入时 `null`） |
-| `degradations` | 显式近似/缺口（L1-019）：本批固定含 `event_predicates:static_engine_derived`、`event_predicates:damage_source_replay_pending`、`energy_next_turn:static_base_cost_approx`、`response_tag:counter_type_tag_proxy`；动作空表/臂 pick 不在 Q 表另有码 |
+| `replay_events` | 可选；见 §5b（提供回合事件批时出现，未提供省略 JSON 键） |
+| `degradations` | 显式近似/缺口（L1-019）：未提供事件批时含 `event_predicates:damage_source_replay_pending`；提供后替换为 `replay_events:turn_batch_all_sides`（归属歧义另加 `replay_events:side_attribution_by_spec_id_ambiguous`）；恒有 `event_predicates:static_engine_derived`、`energy_next_turn:static_base_cost_approx`、`response_tag:counter_type_tag_proxy`；动作空表/臂 pick 不在 Q 表另有码 |
 
 ## 3. 维度与桶（固定闭集；变更即 bump schema）
 
@@ -63,11 +64,29 @@
 `event_predicates:damage_source_replay_pending`）；`kill_race_snapshot` 使用完整引擎态计算（离线评估器
 侧，允许；不进入 observed 学生/教师输入）。
 
+## 5b. 回放事件流谓词 `ReplayEventPredicates`（B0.5 第二批）
+
+`replay_event_predicates(state, side, events: &[BattleEvent]) -> ReplayEventPredicates`；`review_decision_with_replay(...)`
+可传入决策点对应回合的引擎事件批，结果挂 `CounterfactualReviewOut.replay_events`（`review_decision` 不带事件批时省略）。
+
+- **输入与边界**：事件批为**回合级**（回放/引擎结算 `BattleEvent`，包含双方动作）；不是单臂因果归因，不声称
+  「某臂动作单独导致」。侧归属按 `BattleState` 两侧宠物 `spec.id` 集合近似；同一 id 同时出现在两侧或不在任一侧
+  ⇒ 不计入 dealt/taken（总量仍记），并置 `attribution_ambiguous=true`、`degradations` 加
+  `replay_events:side_attribution_by_spec_id_ambiguous`；提供事件批时 `degradations` 不再含
+  `event_predicates:damage_source_replay_pending`，改含 `replay_events:turn_batch_all_sides`。
+- **字段**：
+  - 伤害来源：`direct_skill_damage`（`Damage.skill_id != "counter"`）、`direct_skill_damage_dealt/taken`（按攻击方侧归属）、
+    `counter_damage`（`Damage.skill_id == "counter"`）、`status_tick_damage` 及 `_on_ours/_on_opponent`（`StatusTick`）；
+    `damage_source_counts` = `{direct_skill, counter, status_tick}` 计数。
+  - 实际应对：`counter_successes`（`Damage/SkillUsed.is_counter_success` 次数）、`countered_skill_categories`（被应对技能类别计数）。
+  - 回合内状态/事件标记：`status_applied`、`status_cleared`、`weather_changed`、`mark_applied`、`mark_consumed`、
+    `stat_stage_changes`、`trait_triggers`、`resonance_triggers`、`switches`、`faints`、`revives`、`skill_uses`、`events_total`。
+- **不伪造**：印记/天气/特性/应对等无数值伤害的事件只记次数；不把事件标记折算成伤害量。
+
 ## 6. 本批不包含（显式登记，下一批）
 
-- **回放事件流谓词**：伤害来源归因 / 实际应对触发 / 回合后状态变化需接 `BattleEvent`/`TurnRecorder` 回放，
-  另批实现并补契约；
-- 批量聚合器 / CLI / trace 读取（`counterfactual_review` bin）在后续批接入 `decision_trace/v1`。
+- 批量聚合器 / CLI / trace 读取（`counterfactual_review` bin）在后续批接入 `decision_trace/v1`；
+- 单臂因果事件流归因（当前 `replay_events` 是回合级摘要；若后续需要按臂拆分需回放驱动按动作时间片/施放者归属）。
 
 ## 7. 版本与合规
 
