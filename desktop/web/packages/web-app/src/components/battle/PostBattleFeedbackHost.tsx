@@ -125,7 +125,7 @@ export default function PostBattleFeedbackHost() {
       if (!isFeedbackPromptEligible(loadPostBattleFeedbackState(accountId), now)) return;
       const battle = getBattleRecord(battleId) ?? getBattleRecord(`gb_${battleId}`);
       if (!battle) return;
-      const base = buildRecordFeedbackQuestion(battle);
+      const base = buildRecordFeedbackQuestion(battle, readPostBattleDivergenceTurns());
       if (!base) return;
       promptedBattlesRef.current.add(battleId);
       noteFeedbackPromptShown(accountId, now);

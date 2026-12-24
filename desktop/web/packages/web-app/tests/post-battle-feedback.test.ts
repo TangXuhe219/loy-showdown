@@ -100,6 +100,11 @@ test('问题挑选：无总结时优先连续换人片段，否则取记录回�
   assert.equal(q!.turnEnd, 7);
   assert.equal(q!.questionKey, 'post_battle_feedback_q_record_switch_range');
   assert.equal(q!.linkQuery, 'summary=1&turn=6');
+  // 有实时分歧回合时无总结也优先分歧回合（早于连续换人片段）
+  const qd = buildRecordFeedbackQuestion(battle as never, [1]);
+  assert.ok(qd);
+  assert.equal(qd!.turnStart, 1);
+  assert.equal(qd!.questionKey, 'post_battle_feedback_q_record_turn_action');
 });
 
 test('问题挑选：AI 总结关键点 × 分歧优先（my_mistakes 回合）', () => {

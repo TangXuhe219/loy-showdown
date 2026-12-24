@@ -88,13 +88,17 @@ export async function processDecisionTraceUploadQueue(): Promise<void> {
     const c = d.getConsent();
     // 必须已加载、已同意、且本地政策版本为当前版（旧版用户须先完成全文重同意）
     if (!c.loaded || !c.consented || c.needsReconsent || c.policyVersion !== d.policyVersion) return;
-    // 上传总开关（复用「上传对局记录帮助改进 AI」服务端开关；关闭时保留本地游标不扫描）
+
+    // 先扫本地游标：无待上传行直接结束（避免每 30s 为空队列请求服务端开关）
+    let scan = JSON.parse(
+      (await d.invoke('decision_trace_upload_scan')) as string,
+    ) as DecisionTraceUploadScanResult;
+    if (!Array.isArray(scan.rows) || scan.rows.length === 0) return;
+    // 上传总开关（复用「上传对局记录帮助改进 AI」服务端开关；关闭时保留本地游标）
     const opt = await d.getUploadOptIn();
     if (!opt.opt_in) return;
 
     for (let i = 0; i < MAX_BATCHES_PER_CYCLE; i++) {
-      const raw = (await d.invoke('decision_trace_upload_scan')) as string;
-      const scan = JSON.parse(raw) as DecisionTraceUploadScanResult;
       if (!Array.isArray(scan.rows) || scan.rows.length === 0) break;
       await d.uploadRows(scan.rows);
       await d.invoke('decision_trace_upload_ack', {
@@ -104,6 +108,9 @@ export async function processDecisionTraceUploadQueue(): Promise<void> {
         }),
       });
       if (!scan.hasMore) break;
+      scan = JSON.parse(
+        (await d.invoke('decision_trace_upload_scan')) as string,
+      ) as DecisionTraceUploadScanResult;
     }
   } catch {
     /* 网络/服务端失败：保留游标，下轮重试（不阻塞对局、不打扰用户） */
