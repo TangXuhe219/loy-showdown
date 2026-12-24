@@ -50,10 +50,31 @@
 - `belief_worlds_out` 返回采样世界的假设配置（来自公开先验+观测采样），**不是**隐藏真值；
   基于其上的模拟/评估均只读、不写回状态；
 - `rule_codex_facts` 为静态规则材料；数值计算仍须引擎/评估器完成，不允许 LLM 自算；
-- 本 PR 只落 Rust 工具层（库）与契约；离线 runner / JSONL 工具桥 / 轨迹导出在后续批次接入
-  （见 ADR-530 D12、RM-AI-025）。
+- 离线 runner / JSONL 工具桥 / 轨迹导出：A0 第二批接入 `core/self-play/src/bin/llm_harness_bridge.rs`
+  + `tools/llm_harness/runner.py`（`harness_trajectory/v1`；`--mock` 可离线验证链路，真实 LLM
+  调用走显式 BYOK 端点）；本文件 `harness_tools/v1` 库契约不变。
 
 ## 5. 版本与合规
 
 - schema 变更即 bump `harness_tools/v1`；向后兼容优先（新增字段可选）；破坏性变更走 ADR；
 - ✅ L1-003 / L1-016 / L1-018 / L1-019 / L1-020；L2-004；ADR-530 / ADR-531；F8 / F12。
+
+## 6. JSONL 工具桥协议（`llm_harness_bridge`，A0 第二批）
+
+- 启动：`llm_harness_bridge --bundle <advisor_frozen/v1.json> --db <seed.sqlite> [--prior <prior_bundle.json>]`。
+  桥重放源对局只为请求的 `decision_id` 还原公开观测（`ObservedVisibility` / `EnemyModel`），
+  不把 `source_games` / 隐藏配置打印到输出；不读取 oracle（bundle 不含 oracle）。
+- stdin 一行一个请求 → stdout 一行一个响应（逐行 flush）：
+  - `{"id":1,"tool":"ping"}` → schema / 工具白名单 / `prior_version` / `engine_source_hash`；
+  - `{"id":2,"tool":"state_projection","decision_id":"d0001"}`；
+  - `{"id":3,"tool":"legal_actions","decision_id":"d0001"}`；
+  - `{"id":4,"tool":"belief_worlds","decision_id":"d0001","k":3,"seed":42}`；
+  - `{"id":5,"tool":"evaluate_actions","decision_id":"d0001","iterations":100,"rollout_turns":20,"k":1,"seed":42}`
+    （`engine_simulate` / `evaluation` 为同义别名，均返回 `harness_action_eval/v1`）；
+  - `{"id":6,"tool":"rule_codex","kind":"skill","name":"..."}`（无 `name` 返回全量 facts）；
+  - `{"id":7,"tool":"shutdown"}`。
+- 响应：`{"id":...,"ok":true,"tool":"...","result":...}` 或
+  `{"id":...,"ok":false,"tool":"...","error":"..."}`；未知工具显式报错（白名单外不存在）。
+- 轨迹 `harness_trajectory/v1`（`runner.py` 输出 JSONL）：decision_id / state_projection 哈希 /
+  legal_actions / tool_calls（name/args/result 哈希/延迟）/ prior_version / model / prompt_version /
+  temperature / thinking / raw_responses / parsed / tokens / cost / latency / errors / mock。
