@@ -197,6 +197,41 @@ pub struct MultiTurnSolution<A> {
     pub leaf_evaluations: usize,
 }
 
+/// 求解预算（0 = 不限制）；用于防止状态/转移爆炸卡死。
+/// 超预算时不是报错，而是**显式降级为叶值**并置 `budget_exceeded`（L1-019 不静默）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SolverBudget {
+    /// 最多展开的矩阵节点数（含根；0 = 不限制）。
+    pub max_states: usize,
+    /// 最多叶值评估次数（含预算降级叶；0 = 不限制）。
+    pub max_leaf_evaluations: usize,
+    /// 最多状态转移 `step` 调用次数（0 = 不限制）。
+    pub max_transitions: usize,
+}
+
+impl SolverBudget {
+    pub fn unlimited() -> Self {
+        Self::default()
+    }
+
+    pub fn is_unlimited(&self) -> bool {
+        self.max_states == 0 && self.max_leaf_evaluations == 0 && self.max_transitions == 0
+    }
+}
+
+/// 带预算求解结果（预算触顶时 value/策略为显式近似的叶值降级）。
+#[derive(Debug, Clone)]
+pub struct BudgetedSolution<A> {
+    pub solution: MultiTurnSolution<A>,
+    pub budget_exceeded: bool,
+    /// 实际 `game.step` 调用次数。
+    pub transitions: usize,
+    /// 实际展开的矩阵节点数。
+    pub states_expanded: usize,
+    /// 因预算触顶改为直接取叶值的次数。
+    pub budget_fallbacks: usize,
+}
+
 fn node_key<G: SimultaneousMoveGame>(game: &G, state: &G::State, ply: usize) -> String {
     format!("{ply}|{}", game.state_key(state))
 }
@@ -208,9 +243,27 @@ struct Solver<'a, G: SimultaneousMoveGame> {
     strategies: HashMap<String, NodeSolution<G::Action>>,
     states_solved: usize,
     leaf_evaluations: usize,
+    budget: SolverBudget,
+    transitions: usize,
+    states_expanded: usize,
+    budget_exceeded: bool,
+    budget_fallbacks: usize,
 }
 
 impl<'a, G: SimultaneousMoveGame> Solver<'a, G> {
+    fn budget_hit(&self) -> bool {
+        (self.budget.max_states > 0 && self.states_expanded >= self.budget.max_states)
+            || (self.budget.max_leaf_evaluations > 0
+                && self.leaf_evaluations >= self.budget.max_leaf_evaluations)
+            || (self.budget.max_transitions > 0 && self.transitions >= self.budget.max_transitions)
+    }
+
+    fn leaf_fallback(&mut self, state: &G::State) -> f64 {
+        self.budget_fallbacks += 1;
+        self.leaf_evaluations += 1;
+        self.game.leaf_value(state).clamp(0.0, 1.0)
+    }
+
     fn value(&mut self, state: &G::State, ply: usize) -> f64 {
         if let Some(v) = self.game.terminal_value(state) {
             return v.clamp(0.0, 1.0);
@@ -223,6 +276,10 @@ impl<'a, G: SimultaneousMoveGame> Solver<'a, G> {
         if let Some(v) = self.values.get(&key) {
             return *v;
         }
+        if self.budget_hit() {
+            self.budget_exceeded = true;
+            return self.leaf_fallback(state);
+        }
         let a0 = self.game.actions(state, 0);
         let a1 = self.game.actions(state, 1);
         if a0.is_empty() || a1.is_empty() {
@@ -231,12 +288,19 @@ impl<'a, G: SimultaneousMoveGame> Solver<'a, G> {
             self.values.insert(key, v);
             return v;
         }
+        self.states_expanded += 1;
         let mut matrix = Vec::with_capacity(a0.len());
         for x in &a0 {
             let mut row = Vec::with_capacity(a1.len());
             for y in &a1 {
-                let next = self.game.step(state, x, y);
-                row.push(self.value(&next, ply + 1));
+                if self.budget_hit() {
+                    self.budget_exceeded = true;
+                    row.push(self.leaf_fallback(state));
+                } else {
+                    self.transitions += 1;
+                    let next = self.game.step(state, x, y);
+                    row.push(self.value(&next, ply + 1));
+                }
             }
             matrix.push(row);
         }
@@ -258,11 +322,20 @@ impl<'a, G: SimultaneousMoveGame> Solver<'a, G> {
     }
 }
 
-/// 有限期同时行动零和博弈回溯求解（每状态矩阵用 regret matching+）。
+/// 有限期同时行动零和博弈回溯求解（无预算；旧行为不变）。
 pub fn solve_finite_horizon<G: SimultaneousMoveGame>(
     game: &G,
     matrix_iterations: usize,
 ) -> MultiTurnSolution<G::Action> {
+    solve_finite_horizon_with_budget(game, matrix_iterations, SolverBudget::unlimited()).solution
+}
+
+/// 有限期同时行动零和博弈回溯求解（带节点/叶值/转移预算；超预算显式降级叶值）。
+pub fn solve_finite_horizon_with_budget<G: SimultaneousMoveGame>(
+    game: &G,
+    matrix_iterations: usize,
+    budget: SolverBudget,
+) -> BudgetedSolution<G::Action> {
     let initial = game.initial_state();
     let mut solver = Solver {
         game,
@@ -271,13 +344,29 @@ pub fn solve_finite_horizon<G: SimultaneousMoveGame>(
         strategies: HashMap::new(),
         states_solved: 0,
         leaf_evaluations: 0,
+        budget,
+        transitions: 0,
+        states_expanded: 0,
+        budget_exceeded: false,
+        budget_fallbacks: 0,
     };
     let value = solver.value(&initial, 0);
-    MultiTurnSolution {
+    let budget_exceeded = solver.budget_exceeded;
+    let transitions = solver.transitions;
+    let states_expanded = solver.states_expanded;
+    let budget_fallbacks = solver.budget_fallbacks;
+    let solution = MultiTurnSolution {
         value,
         strategies: solver.strategies,
         states_solved: solver.states_solved,
         leaf_evaluations: solver.leaf_evaluations,
+    };
+    BudgetedSolution {
+        solution,
+        budget_exceeded,
+        transitions,
+        states_expanded,
+        budget_fallbacks,
     }
 }
 
@@ -882,6 +971,38 @@ mod tests {
         fn max_plies(&self) -> usize {
             3
         }
+    }
+
+    #[test]
+    fn solver_budget_degrades_to_leaf_and_flags() {
+        let game = EnergyDuelGame;
+        let capped = solve_finite_horizon_with_budget(
+            &game,
+            600,
+            SolverBudget {
+                max_states: 1,
+                ..SolverBudget::default()
+            },
+        );
+        assert!(capped.budget_exceeded);
+        assert!(capped.solution.value.is_finite());
+        assert!((0.0..=1.0).contains(&capped.solution.value));
+        assert_eq!(capped.states_expanded, 1);
+        assert!(capped.budget_fallbacks > 0);
+
+        let leaf_capped = solve_finite_horizon_with_budget(
+            &game,
+            600,
+            SolverBudget {
+                max_leaf_evaluations: 1,
+                ..SolverBudget::default()
+            },
+        );
+        assert!(leaf_capped.budget_exceeded);
+
+        let unlimited = solve_finite_horizon_with_budget(&game, 600, SolverBudget::unlimited());
+        assert!(!unlimited.budget_exceeded);
+        assert_eq!(unlimited.budget_fallbacks, 0);
     }
 
     #[test]

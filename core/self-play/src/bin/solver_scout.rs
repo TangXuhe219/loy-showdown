@@ -18,7 +18,9 @@
 //!   默认 `rollout_samples=1` 时叶值方差大，GTO 值仅作粗探矿；正式比较请对齐 Stage 1
 //!   的 K=8（或明确报告 K）。同 op 双侧默认只解 side0 一档（`--endgame-gto-both-sides` 可关）；
 //!   `--limit` 抽样按局轮转均匀覆盖（避免只落在前几局）；`--endgame-leaf-mode static`
-//!   用零 rollout 静态叶（命格差 + 能量/成长/HP 势能 tie-break；非精确终局值）做便宜基线。
+//!   用零 rollout 静态叶（命格差 + 能量/成长/HP 势能 tie-break；非精确终局值）做便宜基线；
+//!   `--max-states/--max-leaf-evals/--max-transitions` 求解预算（0=不限）：超预算显式降级叶值、
+//!   标 `budget_exceeded` 并跳过 BR/exploitability 计算（避免继续放大耗时）。
 //!
 //! 边界（L1-019）：原型/探矿用；真值动作仅作离线 oracle 评估，不进入 observed 特征；
 //! 不改引擎/规则/产品默认路径。`human_clone_v2` 分布只用公开状态特征。
@@ -39,8 +41,9 @@ use battle_ai::endgame::{
     ENDGAME_ASSESSMENT_SCHEMA,
 };
 use battle_ai::multi_turn_solver::{
-    best_response_against_policy, engine_action_class, exploitability, solve_finite_horizon,
-    ActionAbstraction, EngineDuelGame, LeafEvalMode, SimultaneousMoveGame,
+    best_response_against_policy, engine_action_class, exploitability,
+    solve_finite_horizon_with_budget, ActionAbstraction, EngineDuelGame, LeafEvalMode,
+    SimultaneousMoveGame, SolverBudget,
 };
 use battle_core::engine::legal_action_generator::LegalActionGenerator;
 use battle_core::models::battle_action::BattleAction;
@@ -160,6 +163,26 @@ struct Args {
     /// （零 rollout 便宜静态叶：命格差 + 能量/成长/HP 势能 tie-break；非精确终局值）。
     #[arg(long, default_value = "rollout")]
     endgame_leaf_mode: String,
+
+    /// 求解预算：最大矩阵节点展开数（0 = 不限制；超预算显式降级叶值并标记）。
+    #[arg(long, default_value_t = 0)]
+    max_states: usize,
+
+    /// 求解预算：最大叶值评估次数（含预算降级叶；0 = 不限制）。
+    #[arg(long, default_value_t = 0)]
+    max_leaf_evals: usize,
+
+    /// 求解预算：最大状态转移 `step` 调用次数（0 = 不限制）。
+    #[arg(long, default_value_t = 0)]
+    max_transitions: usize,
+}
+
+fn solver_budget_from_args(args: &Args) -> SolverBudget {
+    SolverBudget {
+        max_states: args.max_states,
+        max_leaf_evaluations: args.max_leaf_evals,
+        max_transitions: args.max_transitions,
+    }
 }
 
 fn endgame_config_from_args(args: &Args) -> EndgameConfig {
@@ -708,6 +731,7 @@ fn eval_exploitability_state(
     matrix_iterations: usize,
     with_leaf_calib: bool,
     leaf_mode: LeafEvalMode,
+    budget: SolverBudget,
 ) -> Value {
     let d = &cap.decision;
     let state = &cap.state;
@@ -721,8 +745,52 @@ fn eval_exploitability_state(
         .with_leaf_mode(leaf_mode);
     let row_actions = game.actions(state, 0);
     let col_actions = game.actions(state, 1);
-    let sol = solve_finite_horizon(&game, matrix_iterations);
-    let rep = exploitability(&game, &sol);
+    let budgeted = solve_finite_horizon_with_budget(&game, matrix_iterations, budget);
+    let sol = &budgeted.solution;
+    let budget_fields = (
+        budgeted.budget_exceeded,
+        budgeted.transitions,
+        budgeted.states_expanded,
+        budgeted.budget_fallbacks,
+    );
+    let base = json!({
+        "id": d.id,
+        "game_id": d.game_id,
+        "side": d.side,
+        "turn": d.turn,
+        "turn_bucket": d.strata.turn_bucket,
+        "row_side": row_side,
+        "row_actions": row_actions.len(),
+        "col_actions": col_actions.len(),
+        "value_nash": sol.value,
+        "states_solved": sol.states_solved,
+        "leaf_evaluations": sol.leaf_evaluations,
+        "budget_exceeded": budget_fields.0,
+        "transitions": budget_fields.1,
+        "states_expanded": budget_fields.2,
+        "budget_fallbacks": budget_fields.3,
+    });
+    if budgeted.budget_exceeded {
+        // 预算触顶：显式降级（不再跑 BR/exploitability/calibration，避免继续放大耗时）。
+        let mut v = base;
+        if let Some(obj) = v.as_object_mut() {
+            for key in [
+                "br_gap",
+                "row_best_response",
+                "col_best_response",
+                "value_br_hc_v2",
+                "real_gap",
+                "policy_nodes",
+                "policy_fallback_nodes",
+                "abstraction_calibration",
+                "leaf_calibration",
+            ] {
+                obj.insert(key.into(), Value::Null);
+            }
+        }
+        return v;
+    }
+    let rep = exploitability(&game, sol);
     let mut policy = |st: &BattleState, acts: &[BattleAction]| -> Option<Vec<f64>> {
         hc_policy_weights(model, st, col_side, acts, abstraction)
     };
@@ -741,28 +809,22 @@ fn eval_exploitability_state(
     } else {
         None
     };
-    json!({
-        "id": d.id,
-        "game_id": d.game_id,
-        "side": d.side,
-        "turn": d.turn,
-        "turn_bucket": d.strata.turn_bucket,
-        "row_side": row_side,
-        "row_actions": row_actions.len(),
-        "col_actions": col_actions.len(),
-        "value_nash": sol.value,
-        "br_gap": rep.exploitability,
-        "row_best_response": rep.row_best_response,
-        "col_best_response": rep.col_best_response,
-        "value_br_hc_v2": br.value,
-        "real_gap": real_gap,
-        "policy_nodes": br.nodes,
-        "policy_fallback_nodes": br.fallback_nodes,
-        "states_solved": sol.states_solved,
-        "leaf_evaluations": sol.leaf_evaluations,
-        "abstraction_calibration": calib,
-        "leaf_calibration": leaf_calib,
-    })
+    let mut v = base;
+    if let Some(obj) = v.as_object_mut() {
+        obj.insert("br_gap".into(), json!(rep.exploitability));
+        obj.insert("row_best_response".into(), json!(rep.row_best_response));
+        obj.insert("col_best_response".into(), json!(rep.col_best_response));
+        obj.insert("value_br_hc_v2".into(), json!(br.value));
+        obj.insert("real_gap".into(), json!(real_gap));
+        obj.insert("policy_nodes".into(), json!(br.nodes));
+        obj.insert("policy_fallback_nodes".into(), json!(br.fallback_nodes));
+        obj.insert(
+            "abstraction_calibration".into(),
+            calib.unwrap_or(Value::Null),
+        );
+        obj.insert("leaf_calibration".into(), leaf_calib.unwrap_or(Value::Null));
+    }
+    v
 }
 
 fn argmax_index(vals: &[f64]) -> usize {
@@ -1101,6 +1163,7 @@ fn main() -> Result<()> {
     match args.mode.as_str() {
         "endgame_gto_eval" => {
             let config = endgame_config_from_args(&args);
+            let budget = solver_budget_from_args(&args);
             let (captured, errors, candidates_found) = capture_endgame_gto_states(
                 &bundle,
                 &config,
@@ -1143,6 +1206,7 @@ fn main() -> Result<()> {
                             matrix_iterations,
                             false,
                             leaf_mode,
+                            budget,
                         );
                         let elapsed_ms = t0.elapsed().as_millis() as f64;
                         if let Some(obj) = v.as_object_mut() {
@@ -1177,6 +1241,13 @@ fn main() -> Result<()> {
             let states_solved = result_f64(&state_results, "states_solved");
             let leaf_evaluations = result_f64(&state_results, "leaf_evaluations");
             let solve_elapsed = result_f64(&state_results, "solve_elapsed_ms");
+            let budget_exceeded_count = state_results
+                .iter()
+                .filter(|v| v.get("budget_exceeded").and_then(Value::as_bool) == Some(true))
+                .count();
+            let transitions = result_f64(&state_results, "transitions");
+            let states_expanded = result_f64(&state_results, "states_expanded");
+            let budget_fallbacks = result_f64(&state_results, "budget_fallbacks");
             let mut elapsed_sorted = solve_elapsed.clone();
             elapsed_sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
             let elapsed_p90 = if elapsed_sorted.is_empty() {
@@ -1204,6 +1275,12 @@ fn main() -> Result<()> {
                     "limit": args.limit,
                     "threads": threads,
                     "endgame_gto_both_sides": args.endgame_gto_both_sides,
+                    "budget": {
+                        "max_states": budget.max_states,
+                        "max_leaf_evaluations": budget.max_leaf_evaluations,
+                        "max_transitions": budget.max_transitions,
+                        "unlimited": budget.is_unlimited(),
+                    },
                 },
                 "validity": {
                     "games": bundle.source_games.len(),
@@ -1225,6 +1302,13 @@ fn main() -> Result<()> {
                     "solve_elapsed_ms_p90": elapsed_p90,
                     "solve_elapsed_ms_max": max_or_null(&solve_elapsed),
                     "solve_elapsed_ms_total": json!(solve_elapsed.iter().sum::<f64>()),
+                    "budget_exceeded_count": budget_exceeded_count,
+                    "transitions_mean": mean_or_null(&transitions),
+                    "transitions_max": max_or_null(&transitions),
+                    "states_expanded_mean": mean_or_null(&states_expanded),
+                    "states_expanded_max": max_or_null(&states_expanded),
+                    "budget_fallbacks_mean": mean_or_null(&budget_fallbacks),
+                    "budget_fallbacks_max": max_or_null(&budget_fallbacks),
                 },
                 "state_results": state_results,
             });
@@ -1282,6 +1366,7 @@ fn main() -> Result<()> {
                             matrix_iterations,
                             with_leaf_calib,
                             LeafEvalMode::Rollout,
+                            SolverBudget::unlimited(),
                         );
                         let mut guard = results.lock().unwrap();
                         guard[i] = Some(v);
