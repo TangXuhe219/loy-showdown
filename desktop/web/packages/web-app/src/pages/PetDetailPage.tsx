@@ -33,6 +33,7 @@ import { loadTermGlossaryEntries } from '../data/termGlossary';
 // 「传动」术语跳转按钮（弹窗标题行右侧图标按钮；非「传动」术语不渲染）
 import { TermTransmissionAction } from '../components/term/TermTransmissionAction';
 import { seedDataSource } from '../data/seedDataSource';
+import { canonicalSkillGameId } from '../data/skillNameFixes';
 import { assetUrl } from '../utils/assetPath';
 import { type MatchupResult, type MatchupSummary } from '../core/matchupAnalyzer';
 import { getIdealMatchupSummary } from '../core/matchupCache';
@@ -956,7 +957,8 @@ function SkillsTab({ family, formIndex, terms }: {
         for (const p of pets) {
           for (const f of p.forms ?? []) {
             for (const sk of f.skills ?? []) {
-              map.set(`${f.id}:${sk.skill_id}`, sk.learn_level ?? null);
+              // 2026-12-25：学习面链接已按协议 id 归一，等级表键同口径（否则撞鬼等 Lv 标签丢失）
+              map.set(`${f.id}:${canonicalSkillGameId(sk.skill_id) || sk.skill_id}`, sk.learn_level ?? null);
             }
           }
         }

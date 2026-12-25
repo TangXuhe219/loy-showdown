@@ -892,15 +892,7 @@ impl SkillEffect for DieJiaTaiSkillEffect {
         }
     }
 }
-/// 过山车 — 己方所有精灵携带技能跨精灵向下移动1个位置。巧变批次。
-///
-/// 实际实现效果（对齐 Dart `GuoShanCheSkillEffect`）：
-/// - 状态技能，己方全部 6 只精灵的携带技能环形向下移位 1 位：
-///   精灵 i 的新1号位 = 精灵(i-1) 的旧4号位（i=0 时取最后一只），
-///   精灵 i 的新2/3/4号位 = 精灵 i 的旧1/2/3号位；
-///   写入各自 `carried_skills_override`（队伍级永久效果，换人不清除）。
-/// - 先快照所有精灵旧技能（`carried_skills_override ?? spec.skills`，取前 4 个）
-///   再统一写入，多次使用时以当前 override 为基础再次移位。
+/// 过山车：按队伍顺序将携带技能循环后移一格，保留每只精灵的携带数量。
 pub struct GuoShanCheSkillEffect;
 impl SkillEffect for GuoShanCheSkillEffect {
     fn apply_status_effect(
@@ -909,32 +901,20 @@ impl SkillEffect for GuoShanCheSkillEffect {
         attacker_idx: usize,
         _skill: &BattleSkillSpec,
     ) {
-        // 对齐 Dart GuoShanCheSkillEffect：己方全部精灵携带技能环形向下移位 1 位。
-        // 先快照所有精灵旧技能（carried_skills_override ?? spec.skills，取前 4 个），
-        // 再统一写入，避免覆盖过程中读到已修改的数据。
-        let pet_count = ctx.get_side_pet_count(attacker_idx);
-        if pet_count == 0 {
-            return;
+        let mut team: Vec<_> = (0..ctx.get_side_pet_count(attacker_idx))
+            .map(|i| ctx.transmission_loadout(attacker_idx, i))
+            .collect();
+        // 以首格为交换点，逐格交换即可右移一格，无需复制每个技能两次。
+        let mut slots = team.iter_mut().flat_map(|moves| moves.iter_mut().take(4))
+            .filter(|s| !s.is_common && s.name != "聚能");
+        let Some(first) = slots.next() else { return };
+        for next in slots {
+            std::mem::swap(first, next);
         }
-        let mut old_skills: Vec<Vec<BattleSkillSpec>> = Vec::with_capacity(pet_count);
-        for i in 0..pet_count {
-            let mut carried = ctx.get_carried_skills(attacker_idx, i);
-            carried.truncate(4);
-            old_skills.push(carried);
-        }
-        // 环形向下移位 1 位：
-        // - 精灵 i 新1号位 = 精灵(i-1) 的旧4号位（i=0 时取最后一只）
-        // - 精灵 i 新2/3/4号位 = 精灵 i 旧1/2/3号位
-        // - 精灵 i 旧4号位 → 精灵(i+1) 新1号位（最后一只 → 第一只，环形）
-        for i in 0..pet_count {
-            let prev_i = (i + pet_count - 1) % pet_count;
-            let new_skills = vec![
-                old_skills[prev_i][3].clone(),
-                old_skills[i][0].clone(),
-                old_skills[i][1].clone(),
-                old_skills[i][2].clone(),
-            ];
-            ctx.set_carried_skills_override(attacker_idx, i, new_skills);
+        for (i, moves) in team.into_iter().enumerate() {
+            if !moves.is_empty() {
+                ctx.set_carried_skills_override(attacker_idx, i, moves);
+            }
         }
     }
 }
@@ -1400,7 +1380,7 @@ impl SkillEffect for TianMiXianJingSkillEffect {
         pet.energy * 10
     }
 }
-/// 血契 — 每失去10%生命威力+10。
+/// 血契 — 每失去10%生命威力+15。
 ///
 /// 实际实现效果（对齐 Dart `XueQiAttackSkillEffect`）：
 /// - 条件固定威力：失去生命百分比 = (1 - current_hp / max_hp) × 100 向下取整，
@@ -1417,8 +1397,7 @@ impl SkillEffect for XueQiAttackSkillEffect {
         if pet.max_hp <= 0 {
             return 0;
         }
-        let lost_percent = ((1.0 - pet.current_hp as f64 / pet.max_hp as f64) * 100.0).floor() as i32;
-        (lost_percent / 10) * 10
+        ((pet.max_hp - pet.current_hp).max(0) * 10 / pet.max_hp) * 15
     }
 }
 /// 叠浪 — 能耗每-1威力+10。
@@ -1437,12 +1416,11 @@ impl SkillEffect for DieLangSkillEffect {
     ) -> i32 {
         // 本技能净能耗增量（skillOverrides 永久能耗通道，对齐 Dart skillOverrides costDelta）
         let pet = &state.sides[attacker_idx].current_pet();
-        let cost_delta = pet.skill_overrides.get(&skill.name).map(|o| o.cost_delta).unwrap_or(0);
-        if cost_delta < 0 {
-            (-cost_delta) * 10
-        } else {
-            0
-        }
+        let cost_delta = pet.skill_overrides.get(&skill.name).map_or(0, |o| o.cost_delta);
+        let reduction = pet.trait_buffs.get("costReduction").copied().unwrap_or(0) + pet.water_wing_discount();
+        let delta = state.phase_context.active_cost_delta.filter(|(i,_)| *i == attacker_idx)
+            .map_or(cost_delta - reduction, |(_, n)| n);
+        (-delta).clamp(0, skill.energy_cost) * 10
     }
 }
 /// 雪原狩猎 — 雪天威力+50（2026-09-02 官方调整：原 +50% 改为固定 +50）。
@@ -1505,7 +1483,7 @@ impl SkillEffect for HuanYiHuanSkillEffect {
     ) {
         ctx.gain_energy(attacker_idx, 1);
         ctx.heal(attacker_idx, (ctx.get_max_hp(attacker_idx) as f64 * 0.10) as i32);
-        ctx.apply_buff(attacker_idx, "attack", 1);
+        ctx.apply_buff(attacker_idx, "magicDefense", 1);
         ctx.apply_buff(attacker_idx, "magicAttack", 1);
         ctx.apply_buff(attacker_idx, "speed", 1);
     }
@@ -2109,6 +2087,14 @@ impl SkillEffect for MaBuSkillEffect {
 ///    apply_on_counter_success_with_choice dark 时施加 Stun 1 层）
 pub struct LongShouWangSkillEffect;
 impl SkillEffect for LongShouWangSkillEffect {
+    fn can_be_used_while_charging(&self) -> bool { true }
+
+    fn apply_status_effect_with_choice(
+        &self, ctx: &mut dyn EffectContext, side: usize, _: &BattleSkillSpec, _: SkillChoice,
+    ) {
+        ctx.set_pending_no_charge_next_skill(side);
+    }
+
     fn is_choice_skill(&self) -> bool { true }
 
     fn get_choice_description(&self, choice: SkillChoice) -> Option<String> {
@@ -2163,8 +2149,7 @@ impl SkillEffect for LongShouWangSkillEffect {
 /// 实际实现效果（对齐 Dart）：
 /// - 明：本次威力+40（get_conditional_fixed_power_bonus light 时返回 +40）
 ///   + 伤害后自己生命-10%（apply_after_damage_with_choice light 时扣血）
-/// - 暗：自己生命<50%时本次威力+100%（get_conditional_power_percent_delta
-///   dark 且 hp<50% 时返回 +1.0）
+/// - 暗：自己生命<50%时本次威力固定+100。
 pub struct XiaZhuSkillEffect;
 impl SkillEffect for XiaZhuSkillEffect {
     fn is_choice_skill(&self) -> bool { true }
@@ -2176,43 +2161,14 @@ impl SkillEffect for XiaZhuSkillEffect {
         }
     }
 
-    /// 明分支：本次威力+40。
     fn get_conditional_fixed_power_bonus(
-        &self,
-        state: &BattleState,
-        _attacker_idx: usize,
-        _skill: &BattleSkillSpec,
+        &self, state: &BattleState, side: usize, _: &BattleSkillSpec,
     ) -> i32 {
-        let choice = state
-            .phase_context
-            .current_skill_choice
-            .as_ref()
-            .map(|s| SkillChoice::parse(s))
-            .unwrap_or(SkillChoice::Light);
-        if choice == SkillChoice::Light { 40 } else { 0 }
-    }
-
-    /// 暗分支：自己生命<50%时本次威力+100%。
-    fn get_conditional_power_percent_delta(
-        &self,
-        state: &BattleState,
-        attacker_idx: usize,
-        _skill: &BattleSkillSpec,
-    ) -> f64 {
-        let choice = state
-            .phase_context
-            .current_skill_choice
-            .as_ref()
-            .map(|s| SkillChoice::parse(s))
-            .unwrap_or(SkillChoice::Light);
-        if choice == SkillChoice::Dark {
-            let pet = &state.sides[attacker_idx].current_pet();
-            let hp_ratio = pet.current_hp as f64 / pet.max_hp as f64;
-            if hp_ratio < 0.5 {
-                return 1.0; // 威力+100%
-            }
+        if state.phase_context.current_skill_choice.as_deref() != Some("dark") {
+            return 40;
         }
-        0.0
+        let pet = state.sides[side].current_pet();
+        if pet.current_hp * 2 < pet.max_hp { 100 } else { 0 }
     }
 
     /// 明分支：伤害后自己生命-10%。

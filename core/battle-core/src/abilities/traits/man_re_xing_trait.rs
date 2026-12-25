@@ -4,6 +4,12 @@ use crate::abilities::r#trait::Trait;
 pub struct ManReXingTrait;
 
 impl Trait for ManReXingTrait {
+    fn on_ally_counter_success(&self, ctx: &mut dyn crate::engine::effect_context::EffectContext, side: usize, slot: usize) {
+        if !ctx.has_pet_ever_entered(side, slot) {
+            ctx.gain_energy_by_pet_idx(side, slot, 5);
+        }
+    }
+
     fn initial_energy(&self) -> i32 {
         0
     }
