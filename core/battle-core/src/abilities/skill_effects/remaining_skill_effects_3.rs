@@ -366,18 +366,22 @@ impl SkillEffect for ChongFenRanShaoSkillEffect {
         ctx.double_burn_stacks(ctx.opponent_index(attacker_idx));
     }
 }
-/// 魔能爆 — 按消耗能量查表加成威力，伤害后消耗所有能量。条件固定威力。
+/// 魔能爆：预览读取可用能量，执行按本次实际支付的能量查表。
 pub struct MoNengBaoSkillEffect;
 impl SkillEffect for MoNengBaoSkillEffect {
-    fn apply_after_damage(
-        &self,
-        ctx: &mut dyn EffectContext,
-        attacker_idx: usize,
-        _defender_idx: usize,
-        _skill: &BattleSkillSpec,
-        _result: &DamageResult,
-    ) {
-        ctx.lose_energy(attacker_idx, ctx.get_energy(attacker_idx));
+    fn spends_all_energy(&self) -> bool { true }
+
+    fn get_conditional_fixed_power_bonus(
+        &self, state: &BattleState, side: usize, skill: &BattleSkillSpec,
+    ) -> i32 {
+        self.fixed_bonus_after_payment(state, side, skill, state.sides[side].current_pet().energy)
+    }
+
+    fn fixed_bonus_after_payment(
+        &self, _state: &BattleState, _side: usize, skill: &BattleSkillSpec, paid: i32,
+    ) -> i32 {
+        // https://rocoduel.com/zh/skill/mana-burst (community table; verify against S5 replays)
+        [45,70,90,110,135,155,165,180,190,200,210][paid.clamp(0, 10) as usize] - skill.power
     }
 }
 /// 杠杆置换 — 回复2能量+交换当前槽位左右两侧的技能槽位。状态技能。

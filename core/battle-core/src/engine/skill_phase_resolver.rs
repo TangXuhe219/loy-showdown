@@ -1473,6 +1473,7 @@ impl SkillPhaseResolver {
             false,
         );
 
+        let quoted_cost = energy_cost;
         // Preview already tests the granted dark action separately. Charge only at execution.
         if state.phase_context.current_skill_choice.as_deref() == Some("dark") {
             if let Some(grant) = engine.ability_hooks.get_granted_skill_choice(state, attacker_idx, &skill) {
@@ -1529,6 +1530,11 @@ impl SkillPhaseResolver {
             }
         }
 
+        // 一次性修正仍按原时点消费，但全能量技能总是按出手时余额支付。
+        if energy_cost != quoted_cost && engine.skill_effect_registry.resolve(&skill.name)
+            .is_some_and(|e| e.spends_all_energy()) {
+            energy_cost = quoted_cost;
+        }
         // Snapshot after discounts but before energy shortfall (paying HP is not a discount).
         state.phase_context.active_cost_delta = Some((attacker_idx, energy_cost - skill.energy_cost));
         // 蓄力开始：扣能量 → 进入蓄力状态 → 跳过伤害结算
@@ -3423,14 +3429,15 @@ impl SkillPhaseResolver {
             // （conditional 默认返回 0.0）——T2′ 数值核验实弹捕获:攻击侧应对
             // 倍率 16 技能实测全 ≈1×（技巧打击 10× 实测 1.10×）。
             // 条件修正语义为**叠加**（对齐 Dart effectivePower 累加口径）。
-            fixed_power_bonus += effect.get_conditional_fixed_power_bonus(state, attacker_idx, skill);
+            let conditional_bonus = effect.fixed_bonus_after_payment(state, attacker_idx, skill, effective_cost);
+            fixed_power_bonus += conditional_bonus;
             // 条件百分比威力加成
             power_percent_delta += effect.get_conditional_power_percent_delta(state, attacker_idx, skill);
             if let Some(d) = capture.as_deref_mut() {
                 d.push_channel(
                     "skill_conditional",
                     effect.get_conditional_power_percent_delta(state, attacker_idx, skill),
-                    effect.get_conditional_fixed_power_bonus(state, attacker_idx, skill),
+                    conditional_bonus,
                     &skill.name,
                 );
             }
@@ -5366,6 +5373,10 @@ impl SkillPhaseResolver {
         // 覆写 / 迸发 / 一次性 delta 等一切能耗修正都不应作用于它。
         // 作用面：目前唯一通用技能 = 聚能（`models::common_skill`，0 能耗）。
         // 注意：仅跳过**能耗修正段**，技能本身照常执行（聚能回复能量）。
+        let effect = engine.skill_effect_registry.resolve(&skill.name);
+        if effect.is_some_and(|e| e.spends_all_energy()) {
+            return state.sides[attacker_idx].current_pet().energy.max(0);
+        }
         if skill.name == "岩脉崩毁" { return 4; }
         let mut energy_cost = skill.energy_cost;
         if !skill.is_common {
