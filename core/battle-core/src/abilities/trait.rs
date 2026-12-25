@@ -359,6 +359,8 @@ pub trait Trait: Send + Sync {
     /// 对齐：全类别（攻击/状态/防御）均触发，主动使用与额外释放均触发；
     /// 调用点为 `skill_phase_resolver` 状态路径早返回尾 + 攻击路径步骤 9 后。
     /// 典型应用：储备金（聚能计数）/沙滩节拍（水系置标）/虫草多糖（草虫系分流）。
+    fn on_opponent_released(&self, _ctx: &mut dyn EffectContext, _actor: usize, _skill: &BattleSkillSpec) {  }
+
     fn on_self_skill_used(
         &self,
         _ctx: &mut dyn EffectContext,

@@ -97,11 +97,12 @@ impl TurnEndPhaseResolver {
     ///
     /// 计时口径（用户 2026-09-25 裁定）：「a 回合施加 N 回合冷却 ⇒ 第 a+N+1
     /// 回合可用」⇒ 施加回合末 **不**递减（否则 off-by-one）；之后每回合末 -1，
-    /// 归零移除。覆盖双方**全部非阵亡精灵**（含场下——冷却场下正常计时）。
+    /// 归零移除。只计持有者可行动的在场回合，换下与返场均不消耗冷却。
     pub fn tick_skill_cooldowns(state: &mut BattleState) {
-        for side in &mut state.sides {
-            for pet in &mut side.pets {
-                if pet.fainted {
+        for (idx,side) in state.sides.iter_mut().enumerate() {
+            for (slot,pet) in side.pets.iter_mut().enumerate() {
+                if pet.fainted || slot != side.current_idx || state.switched_in_this_turn.contains(&idx) {
+                    pet.cooldowns_applied_this_turn.clear();
                     continue;
                 }
                 // 本回合新施加的冷却跳过（一次性消费标记）

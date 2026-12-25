@@ -293,6 +293,20 @@ impl SkillPhaseResolver {
             }
         }
 
+        // A locked release cannot win priority, interrupt, or trigger a counter trait.
+        if resume_step == 0 {
+            for i in 0..2 {
+                let Some(slot) = skill_actions[i] else { continue };
+                let pet = state.sides[i].current_pet();
+                if pet.skill_cooldowns.is_empty() { continue; }
+                let resolved = Self::resolve_skill_at(state, i, slot);
+                if pet.skill_cooldowns.contains_key(&resolved.name) {
+                    state.add_log(format!("  [拒绝] {} 的技能「{}」冷却中，本回合无法使用", pet.spec.name, resolved.name));
+                    skill_actions[i] = None;
+                }
+            }
+        }
+
         // 应对检测（对齐 Dart 阶段 2.4 步骤3）：
         // - 双方都释放技能时检查应对关系
         // - 应对成功 → 应对方必定先手，触发 onCounterSuccess + invokeAnyCounterSuccess
@@ -1769,6 +1783,7 @@ impl SkillPhaseResolver {
             }
             // ADR-042：引力偏转应对分支——以魔法伤害触发敌方（攻击方）星陨效果，
             // 走统一引爆漏斗（正常消耗层数，用户口径 2026-09-16）。
+            engine.ability_hooks.on_opponent_released(state, attacker_idx, &skill);
             if skill.name == "引力偏转"
                 && state.phase_context.counter_success_side == Some(attacker_idx)
                 && !state.sides[defender_idx].current_pet().fainted
@@ -1829,6 +1844,7 @@ impl SkillPhaseResolver {
         // 状态/防御技能早返回之后才到这里，攻击技能（含 0 威力）写入。
         // 绵里藏针（on_after_skill_used）等被动据此判定；回合末清空、
         // 回合末快照到 last_turn_used_attack_skill。
+        engine.ability_hooks.on_opponent_released(state, attacker_idx, &skill);
         state.used_attack_skill_this_turn.insert(attacker_idx);
 
         // 一次性"下次攻击"加成消费（对齐 Dart _resolveSkill L3629-3670）：
