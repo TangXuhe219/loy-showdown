@@ -522,7 +522,7 @@ fn mirror_reflection_copies_countered_skill() {
 /// 选择系统（9.5/9.6）：固有选择技能（振翅）使用后
 /// - 记录 `skill_choice_history`（按 choice 计数）与 `choice_skill_use_count`；
 /// - 持「一意孤行」时额外触发**相同** choice（历史再 +1）；
-/// - 一意孤行冷却写入：所有技能 `choice_skill_cooldowns = 2`。
+/// - 一意孤行仅给实际释放的技能增加 1 回合冷却。
 #[test]
 fn choice_system_records_and_yiyiguxing_extra_triggers() {
     let engine = engine();
@@ -552,10 +552,13 @@ fn choice_system_records_and_yiyiguxing_extra_triggers() {
         vec![en_state],
     );
     let mut state = BattleState::new(vec![side0, side1]);
-    // 指定暗分支
-    state.phase_context.current_skill_choice = Some("dark".to_string());
     engine.execute_pre_action(&mut state);
-    engine.execute_turn(&mut state, use_skill(0), use_skill(0));
+    let dark = BattleAction::UseSkill {
+        skill_index: 0,
+        use_resonance: false,
+        skill_choice: Some(battle_core::models::skill_choice::SkillChoice::Dark),
+    };
+    engine.execute_turn(&mut state, dark, use_skill(0));
 
     let pet = state.sides[0].current_pet();
     // 9.5 记录 + 9.6 额外触发（相同 choice）→ dark 计 2 次
