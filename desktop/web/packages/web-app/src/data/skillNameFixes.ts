@@ -79,6 +79,28 @@ export function canonicalSkillGameId(id: number | null | undefined): number {
   return SKILL_ID_REMAP[id] ?? id;
 }
 
+/**
+ * 协议 id → 旧本地 id（服务端/历史数据键空间兜底；无旧 id 时原样返回）。
+ *
+ * 2026-12-25 补：客户端技能目录/队伍/评分统一收敛到协议 id，但服务端 `skill_scores.json`
+ * 与 `skill_feedback` 记录仍按旧 id 建键（DBT-DATA-086 B2 数据迁移待落）——
+ * 调服务端技能反馈接口时用本函数映回旧 id，避免撞鬼/冷凝等 9 个技能综合分缺分或票分叉。
+ * 输入本身是旧 id 时原样返回（每日推题条目即服务端旧 id）。
+ */
+const SKILL_ID_LEGACY: Record<number, number> = (() => {
+  const m: Record<number, number> = {};
+  for (const [oldId, newId] of Object.entries(SKILL_ID_REMAP)) {
+    const oldNum = Number(oldId);
+    if (m[newId] == null) m[newId] = oldNum;
+  }
+  return m;
+})();
+
+export function legacySkillGameId(id: number | null | undefined): number {
+  if (id == null || id <= 0) return 0;
+  return SKILL_ID_LEGACY[id] ?? id;
+}
+
 /** 技能 id 列表归一 + 按归一后 id 去重（保序；用于队伍/学习面/picker）。 */
 export function canonicalSkillGameIdList(ids: Array<number | null | undefined>): number[] {
   const out: number[] = [];

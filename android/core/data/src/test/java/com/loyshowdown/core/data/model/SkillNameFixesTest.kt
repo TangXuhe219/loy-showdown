@@ -59,4 +59,21 @@ class SkillNameFixesTest {
             SkillNameFixes.canonicalGameIdList(listOf(7999184, 7999160, 7999184)),
         )
     }
+
+    // ── 2026-12-25：学习面合并查询 / 服务端旧键空间兼容 ──
+
+    @Test
+    fun `legacy ids and api id reverse-map from protocol id`() {
+        assertEquals(listOf(7999113), SkillNameFixes.legacyGameIdsOf(7170290)) // 撞鬼
+        assertEquals(listOf(7999123), SkillNameFixes.legacyGameIdsOf(7090430)) // 冷凝
+        assertEquals(listOf(7999184), SkillNameFixes.legacyGameIdsOf(7070290)) // 过山车
+        assertEquals(emptyList<Int>(), SkillNameFixes.legacyGameIdsOf(7130280))
+
+        assertEquals(7999113, SkillNameFixes.legacyApiId(7170290))
+        assertEquals(7999123, SkillNameFixes.legacyApiId(7090430))
+        // 旧 id / 非映射 id / 0 原样返回（每日推题条目即服务端旧 id）
+        assertEquals(7999113, SkillNameFixes.legacyApiId(7999113))
+        assertEquals(7130280, SkillNameFixes.legacyApiId(7130280))
+        assertEquals(0, SkillNameFixes.legacyApiId(0))
+    }
 }
