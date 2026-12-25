@@ -127,8 +127,7 @@ impl SkillEffect for LueYingSkillEffect {
         _result: &DamageResult,
     ) {
         if ctx.last_turn_skill_types_contain("fire") {
-            ctx.lose_energy(defender_idx, 3);
-            ctx.gain_energy(attacker_idx, 3);
+            ctx.steal_energy_from(attacker_idx, defender_idx, 3);
             ctx.add_log(format!("    [{}] 上回合有火系技能，偷取敌方 3 能量", skill.name));
         }
     }
@@ -194,8 +193,7 @@ impl SkillEffect for LiHunShuSkillEffect {
         _skill: &BattleSkillSpec,
     ) {
         let defender_idx = ctx.opponent_index(attacker_idx);
-        ctx.lose_energy(defender_idx, 2);
-        ctx.gain_energy(attacker_idx, 2);
+        ctx.steal_energy_from(attacker_idx, defender_idx, 2);
         ctx.set_switch_out(attacker_idx);
         ctx.add_log("    [离魂术] 偷取敌方 2 能量，脱离".to_string());
     }

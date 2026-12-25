@@ -178,7 +178,9 @@ class PetRepository @Inject constructor(
                     logSeedIdentityCheck(dbFile.length())
                     val tQueryNs = System.nanoTime()
                     val petForms = queryAllPetForms().map { it.toPetForm() }
-                    val skills = queryAllSkills().map { it.toSkill() }
+                    // 2026-12-25：技能缓存按协议 id 归一 + 去重（同 Web skillCatalog 口径）；
+                    // 学习面/队伍已用协议 id，缓存仍留 7999xxx 会导致 picker/详情按协议 id 查不到。
+                    val skills = canonicalizeSkillList(queryAllSkills().map { it.toSkill() })
                     val queryMs = (System.nanoTime() - tQueryNs) / 1_000_000
                     Log.i(
                         TAG,
@@ -572,6 +574,36 @@ class PetRepository @Inject constructor(
 
     /** FFI 行 → 应用模型（max_hits=0 视为无多段，transmission/防御/应对字段直读）。
      *  2026-08-24 补：skillUid / powerType / powerDescription（数据契约缺口）。 */
+    /**
+     * 技能对象按协议 id 归一（2026-12-25 · DBT-DATA-086 B2 客户端归一补完）。
+     * 名称修正与 id 收缩都在这一处做，避免各查询入口口径分叉（L1-016）。
+     */
+    private fun canonicalizeSkill(raw: Skill): Skill {
+        val cid = SkillNameFixes.canonicalGameId(raw.id)
+        if (cid <= 0) return raw
+        return raw.copy(id = cid, name = SkillNameFixes.canonical(cid, raw.name))
+    }
+
+    /**
+     * 技能列表按协议 id 归一 + 去重。
+     * 同一规范 id 优先保留「本身已是协议 id」的行（协议真值）；仅旧行存在时以旧行内容补出。
+     * 学习面查询可能同时返回新旧两行（如 700xxx + 7999xxx 同技能），去重后 picker/战斗装配不再重复。
+     */
+    private fun canonicalizeSkillList(raw: List<Skill>): List<Skill> {
+        // value = (规范技能, 来源行是否已是协议 id)
+        val chosen = LinkedHashMap<Int, Pair<Skill, Boolean>>()
+        for (s in raw) {
+            val cid = SkillNameFixes.canonicalGameId(s.id)
+            if (cid <= 0) continue
+            val isProtocolRow = s.id == cid
+            val existing = chosen[cid]
+            if (existing == null || (isProtocolRow && !existing.second)) {
+                chosen[cid] = canonicalizeSkill(s) to isProtocolRow
+            }
+        }
+        return chosen.values.map { it.first }
+    }
+
     private fun SkillRow.toSkill() = Skill(
         id = id.toInt(),
         // 2026-11-20：图鉴/旧 data pack 的已知 id 错名（7130330→振翅 等）在映射单点修正。
@@ -665,7 +697,9 @@ class PetRepository @Inject constructor(
      */
     suspend fun skillsForForm(formUid: String): List<Skill> = withContext(Dispatchers.IO) {
         Log.d("LoyShowdown", "[PetRepository.skillsForForm] 开始查询: formUid=$formUid")
-        val result = querySkillsForForm(formUid).map { it.toSkill() }
+        // 2026-12-25：与 skillsForFormWithMethod 同口径按协议 id 归一 + 去重——
+        // 战斗装配按槽位技能 id（协议 id）从本表筛选，未归一会被滤掉导致配招丢失。
+        val result = canonicalizeSkillList(querySkillsForForm(formUid).map { it.toSkill() })
         Log.d("LoyShowdown", "[PetRepository.skillsForForm] 查询完成: count=${result.size}")
         result
     }
@@ -941,8 +975,10 @@ class PetRepository @Inject constructor(
      * 按 ID 获取单个技能（从缓存查找）。
      */
     suspend fun getSkillById(id: Int): Skill? {
-        val result = skillCache.find { it.id == id }
-        Log.d("LoyShowdown", "[PetRepository.getSkillById] id=$id, found=${result != null}")
+        // 2026-12-25：调用方可能传旧本地 id（旧存档/旧路由）→ 缓存按协议 id 建键，查询侧归一。
+        val cid = SkillNameFixes.canonicalGameId(id)
+        val result = skillCache.find { it.id == cid }
+        Log.d("LoyShowdown", "[PetRepository.getSkillById] id=$id canonical=$cid, found=${result != null}")
         return result
     }
 
@@ -1081,15 +1117,29 @@ class PetRepository @Inject constructor(
      */
     suspend fun formsBySkill(skillId: Int): List<SkillLearner> = withContext(Dispatchers.IO) {
         Log.d("LoyShowdown", "[PetRepository.formsBySkill] 开始查询: skillId=$skillId")
-        val result = uniffi.loy_showdown_ffi.queryFormsBySkill(skillId.toUInt()).map { row ->
-            SkillLearner(
-                formUid = row.formUid,
-                petName = row.petName,
-                formName = row.formName,
-                primaryType = row.primaryType,
-                learnMethod = row.learnMethod,
-                learnLevel = row.learnLevel,
-            )
+        val canonical = SkillNameFixes.canonicalGameId(skillId)
+        if (canonical <= 0) return@withContext emptyList()
+        // 2026-12-25：学习面链接仍可能落在旧 7999xxx 与协议两套 id（DBT-DATA-086 B2 数据
+        // 迁移待落）——按规范 id 合并查询并按 (formUid, learnMethod) 去重；否则撞鬼/冷凝等
+        // 按协议 id 反查恒为空（"无精灵可学习"）。
+        val queryIds = listOf(canonical) + SkillNameFixes.legacyGameIdsOf(canonical)
+        val seen = HashSet<String>()
+        val result = ArrayList<SkillLearner>()
+        for (qid in queryIds) {
+            for (row in uniffi.loy_showdown_ffi.queryFormsBySkill(qid.toUInt())) {
+                val key = "${row.formUid}|${row.learnMethod}"
+                if (!seen.add(key)) continue
+                result.add(
+                    SkillLearner(
+                        formUid = row.formUid,
+                        petName = row.petName,
+                        formName = row.formName,
+                        primaryType = row.primaryType,
+                        learnMethod = row.learnMethod,
+                        learnLevel = row.learnLevel,
+                    ),
+                )
+            }
         }
         Log.i("LoyShowdown", "[PetRepository.formsBySkill] 查询完成: count=${result.size}")
         result
@@ -1106,8 +1156,15 @@ class PetRepository @Inject constructor(
         // 2026-12-03（DBT-DATA-086）：旧 7999xxx 本地 id 单向收敛到协议 id（阵容码/扫码/分享同入口）。
         val gid = SkillNameFixes.canonicalGameId(gameSkillId)
         Log.d(TAG, "[getSkillByGameId] gameSkillId=$gameSkillId canonical=$gid")
-        val row = uniffi.loy_showdown_ffi.querySkillByGameId(gid.toUInt())
-        row?.let { it.toSkill() }
+        var row = uniffi.loy_showdown_ffi.querySkillByGameId(gid.toUInt())
+        if (row == null) {
+            // 2026-12-25：协议 id 行可能尚未进库（9 个技能只有旧 7999xxx 行）→ 回退旧 id 查。
+            for (legacy in SkillNameFixes.legacyGameIdsOf(gid)) {
+                row = uniffi.loy_showdown_ffi.querySkillByGameId(legacy.toUInt())
+                if (row != null) break
+            }
+        }
+        row?.let { canonicalizeSkill(it.toSkill()) }
     }
 
     /** 按 game_base_conf_id 查询本地精灵。

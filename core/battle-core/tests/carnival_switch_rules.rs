@@ -198,3 +198,25 @@ fn refresh_pending_switch_owner_dead_excludes_random() {
     let refreshed = state.refresh_pending_switch_alive_indices();
     assert_eq!(refreshed, Some(vec![3, 4]));
 }
+
+#[test]
+fn carnival_draws_three_once_and_binds_them_to_the_owner() {
+    use battle_core::abilities::r#trait::EntryType;
+    let mut state = carnival_state(3, &[]);
+    let side = &mut state.sides[0];
+    side.pets[3].spec.trait_name = Some("狂欢开始".into());
+    state.random_pet_pool = ["甲", "乙", "丙", "丁"].iter().map(|name| pet(name, name)).collect();
+    let hooks = battle_core::BattleEngine::new(None, None, |_, _| 1.0).ability_hooks;
+    let start = state.sides[0].pets.len();
+    hooks.on_switch_in(&mut state, 0, 3, EntryType::Initial);
+    let team = &state.sides[0].pets;
+    assert_eq!(team.len(), start + 3);
+    for p in &team[start..] {
+        assert!(p.is_random_pet);
+        assert_eq!(p.random_pet_source_idx, Some(3));
+    }
+    assert_eq!(state.random_pet_pool.len(), 1);
+    hooks.on_switch_in(&mut state, 0, 3, EntryType::Active);
+    assert_eq!(state.sides[0].pets.len(), start + 3);
+    assert_eq!(state.random_pet_pool.len(), 1);
+}

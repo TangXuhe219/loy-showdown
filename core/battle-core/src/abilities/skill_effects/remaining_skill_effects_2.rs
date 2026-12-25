@@ -26,7 +26,6 @@ fn total_mark_stacks(state: &BattleState, side_idx: usize) -> i32 {
         MarkType::Meteor,
         MarkType::Poison,
         MarkType::Thorn,
-        MarkType::ElectricInduction,
         MarkType::DarkSurge,
     ];
     types.iter().map(|t| state.sides[side_idx].stacks_of(*t)).sum()
@@ -153,7 +152,9 @@ impl SkillEffect for NiXiSkillEffect {
     ) -> i32 {
         // 本技能净能耗增量（skillOverrides 永久能耗通道，对齐 Dart skillOverrides costDelta）
         let pet = &state.sides[attacker_idx].current_pet();
-        let cost_delta = pet.skill_overrides.get(&skill.name).map(|o| o.cost_delta).unwrap_or(0);
+        let cost_delta = state.phase_context.active_cost_delta
+            .filter(|(side, _)| *side == attacker_idx).map(|(_, delta)| delta)
+            .unwrap_or_else(|| pet.skill_overrides.get(&skill.name).map_or(0, |o| o.cost_delta + o.timed_cost_delta));
         if cost_delta > 0 { cost_delta * 50 } else { 0 }
     }
 }
@@ -168,7 +169,9 @@ impl SkillEffect for YongQuanSkillEffect {
     ) -> i32 {
         // 本技能净能耗增量（skillOverrides 永久能耗通道，对齐 Dart skillOverrides costDelta）
         let pet = &state.sides[attacker_idx].current_pet();
-        let cost_delta = pet.skill_overrides.get(&skill.name).map(|o| o.cost_delta).unwrap_or(0);
+        let cost_delta = state.phase_context.active_cost_delta
+            .filter(|(side, _)| *side == attacker_idx).map(|(_, delta)| delta)
+            .unwrap_or_else(|| pet.skill_overrides.get(&skill.name).map_or(0, |o| o.cost_delta + o.timed_cost_delta));
         if cost_delta < 0 { (-cost_delta) * 10 } else { 0 }
     }
 }
@@ -302,12 +305,7 @@ impl SkillEffect for TianXinXuHangSkillEffect {
         }
     }
 }
-/// 示弱 — 自己+1层萌化。
-///
-/// 实际实现效果（对齐 Dart `ShiRuoSkillEffect` 萌化部分）：
-/// - 状态技能，自己 +1 层萌化
-/// - Dart 另有"速度永久+150"（permanentBuffs 通道），Rust 端 EffectContext
-///   暂无永久 buff 通道，永久速度增益留待后续扩展
+/// 示弱 — 获得一层萌化，永久速度+130。
 pub struct ShiRuoSkillEffect;
 impl SkillEffect for ShiRuoSkillEffect {
     fn apply_status_effect(
@@ -316,6 +314,7 @@ impl SkillEffect for ShiRuoSkillEffect {
         attacker_idx: usize,
         _skill: &BattleSkillSpec,
     ) {
+        ctx.add_permanent_stat(attacker_idx, crate::models::buff::BuffType::Speed, 13);
         ctx.add_moe_stacks(attacker_idx, 1);
     }
 }
@@ -990,13 +989,7 @@ impl SkillEffect for QingXiSkillEffect {
         _skill: &BattleSkillSpec,
     ) -> i32 {
         let pet = state.sides[attacker_idx].current_pet();
-        let debuff_stacks = pet
-            .buffs
-            .iter()
-            .filter(|(_, e)| e.polarity == BuffPolarity::Negative)
-            .map(|(_, e)| e.stacks.abs())
-            .sum::<i32>();
-        // ADR-344：降级层不再是减益（官方 buff_type 2→3）⇒ 不计入「每层减益能耗-1」。
+        let debuff_stacks = pet.debuff_layers();
         -debuff_stacks
     }
     fn apply_status_effect(
@@ -1095,8 +1088,7 @@ impl SkillEffect for GuoZaoSkillEffect {
         _skill: &BattleSkillSpec,
     ) {
         let enemy_idx = ctx.opponent_index(attacker_idx);
-        let current = ctx.get_trait_buff_stacks(enemy_idx, "attackCostIncrease");
-        ctx.add_trait_buff(enemy_idx, "attackCostIncrease", current + 2);
+        ctx.timed_cost_on_slots(enemy_idx, None, 2);
     }
 }
 /// 霜天 — 冻结1层+全技能能耗=冻结层数。
@@ -1147,8 +1139,7 @@ impl SkillEffect for CaoKongSkillEffect {
         _skill: &BattleSkillSpec,
     ) {
         let enemy_idx = ctx.opponent_index(attacker_idx);
-        let current = ctx.get_trait_buff_stacks(enemy_idx, "selectedSkillCostIncrease");
-        ctx.add_trait_buff(enemy_idx, "selectedSkillCostIncrease", current + 7);
+        ctx.timed_cost_on_slots(enemy_idx, Some(true), 7);
     }
 }
 /// 激怒 — 敌方其他技能能耗+3。
@@ -1167,8 +1158,7 @@ impl SkillEffect for JiNuSkillEffect {
         _skill: &BattleSkillSpec,
     ) {
         let enemy_idx = ctx.opponent_index(attacker_idx);
-        let current = ctx.get_trait_buff_stacks(enemy_idx, "otherSkillCostIncrease");
-        ctx.add_trait_buff(enemy_idx, "otherSkillCostIncrease", current + 3);
+        ctx.timed_cost_on_slots(enemy_idx, Some(false), 3);
     }
 }
 /// 蓄水 — 下次技能能耗-6。

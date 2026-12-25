@@ -178,6 +178,10 @@ impl MarkEffectResolver {
             };
             let damage = ((max_hp as f64) * 0.25).floor() as i32;
             let actual = state.sides[side_idx].current_pet_mut().take_damage(damage);
+            state.add_event(BattleEvent::StatusTick {
+                pet_id: state.sides[side_idx].current_pet().spec.id.clone(),
+                status_type: "electric_induction".into(), damage: actual,
+            });
             state.add_log(format!(
                 "    [引电爆发] {name} 受到 {actual} 点电系伤害（25% maxHp={max_hp}，消耗2层引电，剩余 {remaining} 层）"
             ));
@@ -214,11 +218,9 @@ impl MarkEffectResolver {
             state.add_log(format!(
                 "  {name} 棘刺印记 -{actual} HP (印记:{thorn_stacks}层, HP:{hp_now}/{max_hp})"
             ));
-            // 事件复用 poison 通道（对齐 Dart StatusTickEvent statusType=poison
-            // 的图标复用口径），语义以日志行为准。
             state.add_event(BattleEvent::StatusTick {
                 pet_id,
-                status_type: "poison".to_string(),
+                status_type: "thorn".to_string(),
                 damage: actual,
             });
             if state.sides[side_idx].current_pet().fainted {
@@ -236,6 +238,10 @@ impl MarkEffectResolver {
             if actual_loss > 0 {
                 let name = pet.spec.name.clone();
                 let energy = pet.energy;
+                let pet_id = pet.spec.id.clone();
+                state.add_event(BattleEvent::SettlementEnergy {
+                    pet_id, source: "spirit".into(), amount: -actual_loss,
+                });
                 state.add_log(format!(
                     "  {name} 降灵印记 -{actual_loss} 能量 (印记:{spirit_stacks}层, 能量:{energy})"
                 ));

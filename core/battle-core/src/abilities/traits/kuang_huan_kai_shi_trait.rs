@@ -3,17 +3,10 @@ use crate::abilities::r#trait::{EntryType, Trait};
 use crate::models::battle_skill_spec::BattleSkillSpec;
 use crate::models::battle_state::BattleState;
 use crate::engine::effect_context::EffectContext;
-/// 狂欢开??入场时生?只随机精灵，克制伤害+25%?
+/// 狂欢开始：首次有效入场取出至多三只随机精灵，被克制时倍率再乘 1.25。
 pub struct KuangHuanKaiShiTrait;
 impl Trait for KuangHuanKaiShiTrait {
-    /// 入场触发（对齐参考端 `KuangHuanKaiShiTrait.onSwitchIn`）：
-    /// - 阵亡换入不触发（项目硬规则：阵亡换入是被动事件）；
-    /// - 幂等：`random_pets_generated` 已置位则跳过（换下再换上不重复生成）；
-    /// - 随机精灵生成需要注入生成器（Dart `state.randomPetGenerator` 回调）——
-    ///   Rust 引擎无注入通道且随机池未定义 → **安全降级**：仅生效
-    ///   「受到的克制伤害+25%」（`get_type_modifier_override`，已实现），
-    ///   置幂等标记并记录日志。生成器注入后在此处补 3 只随机精灵入队 +
-    ///   `is_random_pet`/`random_pet_source_idx` 标记。
+    /// 从快照提供的池中取用，生成时绑定来源槽位。阵亡换入跳过，返场不重抽。
     fn on_switch_in(
         &self,
         ctx: &mut dyn EffectContext,

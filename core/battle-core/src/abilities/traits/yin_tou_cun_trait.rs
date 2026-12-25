@@ -10,8 +10,7 @@
 //! **通道与持续口径（用户 2026-11-10 裁定）**：走特性通道；**换人不保留**
 //! ⇒ 不覆写 `is_permanent`（默认 false = 换人时 `clear_trait_buffs` 清除
 //! `银头寸` / `银头寸_回合初能量` / `银头寸_回合获得`）。
-//! 已知近似（仍开放）：被敌方偷取等「非消耗性失去」无独立失去钩子可扣减，
-//! 会计入消耗（DBT-ENGINE-028-⑦ 数值级验收待实机；收敛 = 引擎补 on_energy_lost 广播）。
+//! 扣除对手通过 EffectContext::lose_energy 造成的实际失能。
 use crate::abilities::r#trait::Trait;
 use crate::engine::effect_context::EffectContext;
 use crate::models::battle_state::BattleState;
@@ -20,6 +19,7 @@ use crate::models::pet_battle_state::PetBattleState;
 pub struct YinTouCunTrait;
 
 impl YinTouCunTrait {
+    const LOST: &'static str = "银头寸_被动失能";
     /// 已结算层数 key。
     pub const BUFF_KEY: &'static str = "银头寸";
     /// 回合初能量快照 key。
@@ -39,6 +39,14 @@ impl Trait for YinTouCunTrait {
     fn on_turn_start(&self, ctx: &mut dyn EffectContext, side_idx: usize) {
         ctx.add_trait_buff(side_idx, Self::TURN_START_KEY, ctx.get_energy(side_idx));
         ctx.add_trait_buff(side_idx, Self::GAINED_KEY, 0);
+        if ctx.get_trait_buff_stacks(side_idx, Self::LOST) != 0 {
+            ctx.add_trait_buff(side_idx, Self::LOST, 0);
+        }
+    }
+
+    fn on_forced_energy_loss(&self, ctx: &mut dyn EffectContext, side: usize, amount: i32) {
+        let lost = ctx.get_trait_buff_stacks(side, Self::LOST);
+        ctx.add_trait_buff(side, Self::LOST, lost + amount);
     }
 
     fn on_energy_gained(&self, ctx: &mut dyn EffectContext, side_idx: usize, amount: i32) {
@@ -53,7 +61,7 @@ impl Trait for YinTouCunTrait {
         let start = ctx.get_trait_buff_stacks(side_idx, Self::TURN_START_KEY);
         let gained = ctx.get_trait_buff_stacks(side_idx, Self::GAINED_KEY);
         let now = ctx.get_energy(side_idx);
-        let consumed = (start + gained - now).max(0);
+        let consumed = (start + gained - now - ctx.get_trait_buff_stacks(side_idx, Self::LOST)).max(0);
         if consumed <= 0 {
             return;
         }
@@ -142,7 +150,7 @@ mod tests {
             // 回合初能量 5；获得 3 → 8；消耗 6 → 2。消耗 = 5 + 3 − 2 = 6。
             YinTouCunTrait.on_turn_start(&mut ctx, 0);
             ctx.gain_energy(0, 3);
-            YinTouCunTrait.on_energy_gained(&mut ctx, 0, 3);
+            assert_eq!(ctx.get_trait_buff_stacks(0, YinTouCunTrait::GAINED_KEY), 3);
             ctx.lose_energy(0, 6);
             YinTouCunTrait.on_turn_end(&mut ctx, 0);
         }
@@ -155,6 +163,19 @@ mod tests {
     }
 
     #[test]
+    fn capped_energy_gain_only_counts_actual_gain() {
+        let mut state = make_state();
+        let mut ctx = EngineContext::new_status(&mut state, 0);
+        YinTouCunTrait.on_turn_start(&mut ctx, 0);
+        ctx.gain_energy(0, 8); // 5 -> 10, only 5 gained.
+        ctx.gain_energy(0, 3); // Full, no second gain.
+        assert_eq!(ctx.get_trait_buff_stacks(0, YinTouCunTrait::GAINED_KEY), 5);
+        ctx.lose_energy(0, 1);
+        YinTouCunTrait.on_turn_end(&mut ctx, 0);
+        assert_eq!(ctx.get_trait_buff_stacks(0, YinTouCunTrait::BUFF_KEY), 1);
+    }
+
+    #[test]
     fn no_consumption_no_stacks() {
         let mut state = make_state();
         {
@@ -162,7 +183,7 @@ mod tests {
             YinTouCunTrait.on_turn_start(&mut ctx, 0);
             // 只获得不消耗。
             ctx.gain_energy(0, 2);
-            YinTouCunTrait.on_energy_gained(&mut ctx, 0, 2);
+            assert_eq!(ctx.get_trait_buff_stacks(0, YinTouCunTrait::GAINED_KEY), 2);
             YinTouCunTrait.on_turn_end(&mut ctx, 0);
         }
         let pet = state.sides[0].current_pet();

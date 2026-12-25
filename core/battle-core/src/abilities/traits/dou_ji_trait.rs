@@ -9,7 +9,7 @@ pub struct DouJiTrait;
 
 impl DouJiTrait {
     /// 每层固定威力加成?
-    pub const POWER_BONUS_PER_STACK: i32 = 20;
+    pub const POWER_BONUS_PER_STACK: i32 = 30;
 }
 
 impl Trait for DouJiTrait {
