@@ -25,6 +25,9 @@ pub struct PhaseContext {
     pub last_counter_type: Option<CounterType>,
     /// 技能阶段：应对成功方索引。
     pub counter_success_side: Option<usize>,
+    /// In faint order: (side, original slot, outstanding magic loss).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub vacancies: Vec<(usize,usize,i32)>,
     #[serde(default)]
     pub chain_target: Option<(usize,usize)> ,
     pub inherited_on_exit: bool,

@@ -1522,6 +1522,7 @@ mod tests {
                 interrupted_skill_index: None,
                 last_counter_type: None,
                 counter_success_side: None,
+                vacancies: Vec::new(),
                 chain_target: None,
                 inherited_on_exit: false,
                 contact_hits: 0,
