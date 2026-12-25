@@ -25,6 +25,11 @@ pub struct PhaseContext {
     pub last_counter_type: Option<CounterType>,
     /// 技能阶段：应对成功方索引。
     pub counter_success_side: Option<usize>,
+    /// 应对时已取得脱离资格，承伤后才执行。绑定原出战位，可在暂停后恢复。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub committed_exit: Option<(usize, usize)>,
+    #[serde(default)]
+    pub locks_at_switch: [Option<(usize,i32)>;2],
     /// 技能阶段：是否为额外迸发执行。
     pub is_extra_burst_execution: bool,
     /// 技能阶段：是否为额外迅捷释放。
@@ -88,6 +93,7 @@ impl PhaseContext {
         self.interrupted_skill_index = None;
         self.last_counter_type = None;
         self.counter_success_side = None;
+        self.committed_exit = None;
         self.is_extra_burst_execution = false;
         self.is_extra_swift_release = false;
         self.is_extra_use_release = false;

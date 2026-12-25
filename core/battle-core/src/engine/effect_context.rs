@@ -1447,7 +1447,12 @@ impl<'a> EffectContext for EngineContext<'a> {
     }
     
     fn set_switch_lock(&mut self, side: usize, turns: i32) {
-        self.state.sides[side].current_pet_mut().switch_lock_turns = turns;
+        if self.state.sides[side].current_pet().fainted { return; }
+        // 禁足期间不能获得新的禁足。保留显式清除。
+        let pet = self.state.sides[side].current_pet_mut();
+        if turns == 0 || pet.switch_lock_turns == 0 {
+            pet.switch_lock_turns = turns;
+        }
     }
 
     fn get_battle_level(&self, side: usize) -> i32 {
@@ -1642,6 +1647,7 @@ impl<'a> EffectContext for EngineContext<'a> {
     fn keep_only_positive_buffs(&mut self, side: usize) {
         let pet = &mut self.state.sides[side].current_pet_mut();
         pet.keep_only_positive_buffs_and_clear_statuses();
+        self.state.phase_context.locks_at_switch[side] = None;
     }
     
     fn double_negative_buffs(&mut self, side: usize) {

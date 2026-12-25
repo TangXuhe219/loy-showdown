@@ -422,6 +422,17 @@ impl SkillPhaseResolver {
 
         // ── 步骤5：先手技能结算（恢复模式 resume_step >= 6 时跳过：已执行） ──
         if resume_step < 6 {
+            // BV1QPYN6DEH3 1012s: absorb the attack before leaving at step 7.
+            let responder = state.sides[first_idx].current_idx;
+            let (defer_exit, commit_exit) = if state.phase_context.counter_success_side == Some(first_idx) {
+                skill_actions[first_idx].map_or((false, false), |slot| {
+                    match Self::resolve_skill_at(state, first_idx, slot).name.as_str() {
+                        "泡沫幻影" => (true, true),
+                        "遁地" => (true, false), // 仅确认承伤后脱离，禁足交互待实测
+                        _ => (false, false),
+                    }
+                })
+            } else { (false, false) };
             if let Some(skill_idx) = skill_actions[first_idx] {
                 if !Self::execute_skill_for_side(state, engine, first_idx, skill_idx) {
                     // 返回 false 可能是真正分胜负，也可能是阵亡暂停
@@ -457,7 +468,17 @@ impl SkillPhaseResolver {
 
             // 步骤5.5：先手方技能结算后立即消费状态脱离标记（风隐等"用完即换"），
             // 让后手方技能作用于新换入的精灵（脱离方避免被攻击）
-            Self::consume_pending_switch_out(state, engine, first_idx);
+            let active = state.sides[first_idx].current_pet();
+            if !defer_exit || active.pending_switch_out_is_emergency {
+                Self::consume_pending_switch_out(state, engine, first_idx);
+            } else if commit_exit && active.pending_switch_out && active.switch_lock_turns == 0
+                && state.sides[first_idx].current_idx == responder
+            {
+                // 实机 00:44.641 显示禁止更换，00:45.094 已离场。
+                // 只保留这一次的资格，伤害和命中效果仍结算给原精灵。
+                state.phase_context.committed_exit = Some((first_idx, responder));
+                state.add_log("  应对成功，已预定承伤后脱离".to_string());
+            }
             if state.pending_switch.is_some() {
                 // 脱离换人暂停：恢复点 6（跳过先手技能，从后手技能继续；
                 // consume 幂等，恢复时重复调用安全）
@@ -638,7 +659,12 @@ impl SkillPhaseResolver {
         let burst_entry_turn = state.sides[side_idx].current_pet().burst_entry_turn;
 
         // 禁足检查：石锁/流沙使敌方 3 回合无法换人，技能效果脱离同样被阻止
-        if switch_lock > 0 {
+        let committed = state.phase_context.committed_exit
+            == Some((side_idx, state.sides[side_idx].current_idx));
+        if committed {
+            state.phase_context.committed_exit = None;
+        }
+        if switch_lock > 0 && !committed {
             state.sides[side_idx].current_pet_mut().pending_switch_out = false;
             // 脱离失效 → 技能排队的继承一并作废（CORR-BATTLE-018①：击鼓传花
             // 「自己脱离，下个入场精灵继承自己增益」中继承与脱离绑定，脱离未发生
@@ -684,6 +710,9 @@ impl SkillPhaseResolver {
 
         // 紧急脱离（掩护/羽刃）：faint 入场语义（对齐 Dart `pendingSwitchOutIsEmergency`
         // 分支——trigger_full_entry=false、is_faint=true、新精灵继续后续行动）。
+        if committed && switch_lock > 0 {
+            state.add_log(format!("  {pet_name} 获得禁足，已预定的脱离继续执行"));
+        }
         let is_emergency = state.sides[side_idx]
             .current_pet()
             .pending_switch_out_is_emergency;

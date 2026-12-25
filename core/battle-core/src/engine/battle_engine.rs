@@ -1493,6 +1493,8 @@ mod tests {
                 interrupted_skill_index: None,
                 last_counter_type: None,
                 counter_success_side: None,
+                committed_exit: None,
+                locks_at_switch: [None; 2],
                 is_extra_burst_execution: false,
                 is_extra_swift_release: false,
                 is_extra_use_release: false,
