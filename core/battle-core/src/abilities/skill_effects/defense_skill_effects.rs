@@ -526,7 +526,7 @@ impl SkillEffect for YouXiaoYuFangSkillEffect {
     }
 }
 
-/// 血气 — 减伤60%，应对攻击：本回合受到致命伤害时，保留1生命值。
+/// 血气 — 减伤60%，应对攻击：本回合零血不力竭，回合末回到1。
 pub struct XueQiSkillEffect;
 impl SkillEffect for XueQiSkillEffect {
     fn apply_status_effect(&self, ctx: &mut dyn EffectContext, attacker_idx: usize, _skill: &BattleSkillSpec) {
@@ -534,7 +534,7 @@ impl SkillEffect for XueQiSkillEffect {
     }
 
     fn apply_on_counter_success(&self, ctx: &mut dyn EffectContext, attacker_idx: usize, _defender_idx: usize, _skill: &BattleSkillSpec, _result: &crate::models::damage_result::DamageResult) {
-        ctx.set_retain_hp(attacker_idx);
+        ctx.enable_blood_guard(attacker_idx);
     }
 }
 
@@ -737,8 +737,9 @@ impl SkillEffect for ShiTongSkillEffect {
         if !ctx.has_active_skill_mark(defender_idx, "嗜痛") {
             return;
         }
-        ctx.apply_buff(defender_idx, "attack", 4);
-        ctx.apply_buff(defender_idx, "magicAttack", 4);
+        let gain = 4 * result.hit_count.max(1);
+        ctx.apply_buff(defender_idx, "attack", gain);
+        ctx.apply_buff(defender_idx, "magicAttack", gain);
     }
 }
 

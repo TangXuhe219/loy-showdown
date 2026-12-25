@@ -24,6 +24,7 @@ impl ChangJiuBaoCunZhiFaTrait {
             return;
         }
         ctx.gain_energy(side_idx, stolen);
+        ctx.on_successful_theft(side_idx);
         ctx.add_log(format!("    [长久保存制法] 聚能暗分支：偷取敌方 {} 能量", stolen));
     }
 }

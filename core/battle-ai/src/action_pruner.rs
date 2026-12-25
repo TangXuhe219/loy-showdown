@@ -247,8 +247,13 @@ impl ActionPruner {
         scored.into_iter().take(n).map(|(a, _)| a).collect()
     }
 
-    /// 启发式评分（仅用于 R5 Top-N 截断，不保证博弈论精确性）。
-    fn heuristic_score(&self, state: &BattleState, side_idx: usize, action: &BattleAction) -> f64 {
+    /// 启发式评分（仅用于 R5 Top-N 截断 / 类别保序代表的类内比较，不保证博弈论精确性）。
+    pub(crate) fn heuristic_score(
+        &self,
+        state: &BattleState,
+        side_idx: usize,
+        action: &BattleAction,
+    ) -> f64 {
         let Some(side) = state.sides.get(side_idx) else {
             return 0.3;
         };

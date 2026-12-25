@@ -40,6 +40,7 @@ import { PetSpriteImage } from '../components/PetSpriteImage';
 import SkillFeedbackSpontaneousDialog from '../components/SkillFeedbackSpontaneousDialog';
 import { loadSkillScores, type SkillScoreEntry } from '../data/petDimensionScores';
 import { SkillFormulaScoreBadges } from '../components/SkillFormulaScoreBadges';
+import { canonicalSkillGameId } from '../data/skillNameFixes';
 
 /** 四属性深色卡底色（对齐 Flutter inverseSurface 深底色） */
 const INVERSE_BG = '#2E3033';
@@ -393,6 +394,8 @@ function SkillLearnersSection({ skillId }: {
 export default function SkillDetailPage() {
   const { t } = useTranslation();
   const { skillId } = useParams<{ skillId: string }>();
+  // 2026-12-25：技能目录/评分表统一用协议 id；旧同步链接/收藏路由仍可能是 7999xxx，读边界归一。
+  const canonicalSkillId = canonicalSkillGameId(Number(skillId));
   // ADR-048 F-1：技能详情浏览。
   useEffect(() => {
     if (skillId) trackEvent(TrackEvents.SKILL_DETAIL_VIEW, { skill_id: skillId });
@@ -421,7 +424,7 @@ export default function SkillDetailPage() {
     let alive = true;
     loadSkillScores()
       .then((m) => {
-        if (alive) setScoreEntry(m.get(Number(skillId)) ?? null);
+        if (alive) setScoreEntry(m.get(canonicalSkillId) ?? null);
       })
       .catch(() => undefined);
     return () => {
@@ -434,7 +437,7 @@ export default function SkillDetailPage() {
     setLoading(true);
     loadSkillCatalog()
       .then((skills) => {
-        const found = skills.find((s) => s.id === Number(skillId));
+        const found = skills.find((s) => s.id === canonicalSkillId);
         if (alive) {
           setSkill(found ?? null);
           setLoading(false);

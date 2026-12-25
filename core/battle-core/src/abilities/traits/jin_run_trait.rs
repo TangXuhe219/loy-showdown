@@ -8,6 +8,10 @@ use crate::models::battle_skill_spec::BattleSkillSpec;
 pub struct JinRunTrait;
 
 impl Trait for JinRunTrait {
+    fn get_self_cost_increase(&self, state: &crate::models::battle_state::BattleState, side: usize, _: &BattleSkillSpec) -> i32 {
+        -state.sides[side].current_pet().trait_buffs.get("浸润").copied().unwrap_or(0) * 1
+    }
+
     fn on_after_skill_damage(&self, ctx: &mut dyn EffectContext,
         attacker_idx: usize,
         _defender_idx: usize,
