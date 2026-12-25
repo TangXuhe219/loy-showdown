@@ -109,10 +109,13 @@ pub struct PetBattleState {
     /// 特性增益映射。
     pub trait_buffs: HashMap<String, i32>,
     /// 增益减益效果映射。
+    #[serde(default, with="super::buff::json_buffs")]
     pub buffs: HashMap<BuffKey, BuffEntry>,
     /// 永久增益减益效果映射（换人不清除）。
+    #[serde(default, with="super::buff::json_buffs")]
     pub permanent_buffs: HashMap<BuffKey, BuffEntry>,
     /// 永久减益效果映射（换人不清除）。
+    #[serde(default, with="super::buff::json_buffs")]
     pub permanent_debuffs: HashMap<BuffKey, BuffEntry>,
     /// 萌化层数（退化层数）。
     pub moe_stacks: i32,
