@@ -30,6 +30,7 @@ use crate::action_pruner::ActionPruner;
 use crate::mcts_agent::{tree_type_resolver, MctsAgent};
 use crate::opponent_sampler::RandomOpponentSampler;
 use crate::rng::SimpleRng;
+use crate::value_network::StateValueEvaluator;
 
 /// 有限期同时行动零和博弈接口（player 0 视角收益 ∈ [0, 1]，player 1 相反）。
 pub trait SimultaneousMoveGame {
@@ -522,6 +523,9 @@ pub enum LeafEvalMode {
     /// 便宜静态叶：零 rollout，直接用 `MctsAgent::static_state_value`
     /// （命格差主导 + 同命格下能量/成长/HP 势能 tie-break；非精确终局值）。
     StaticHeuristic,
+    /// 价值网叶：调用挂载的 `StateValueEvaluator`（特征口径/维度由调用方按模型卡配置）。
+    /// 未挂载评估器时显式回退 `StaticHeuristic`（调用方应显式加载，不应依赖回退）。
+    ValueNet,
 }
 
 /// 类别保序裁剪（`ActionAbstraction::CategoryBalanced` 实现）：
@@ -607,6 +611,8 @@ pub struct EngineDuelGame {
     abstraction: ActionAbstraction,
     heuristic_leaf: bool,
     leaf_mode: LeafEvalMode,
+    /// `LeafEvalMode::ValueNet` 使用的状态价值评估器（含特征口径/曝光快照）。
+    value_evaluator: Option<StateValueEvaluator>,
 }
 
 impl EngineDuelGame {
@@ -620,12 +626,20 @@ impl EngineDuelGame {
             abstraction: ActionAbstraction::Coarse,
             heuristic_leaf: false,
             leaf_mode: LeafEvalMode::Rollout,
+            value_evaluator: None,
         }
     }
 
-    /// 叶值档位：默认 `Rollout`（旧行为）；`StaticHeuristic` 为便宜静态叶（非精确）。
+    /// 叶值档位：默认 `Rollout`（旧行为）；`StaticHeuristic` 为便宜静态叶（非精确）；
+    /// `ValueNet` 为状态价值评估器叶（需同时 `with_value_evaluator`）。
     pub fn with_leaf_mode(mut self, leaf_mode: LeafEvalMode) -> Self {
         self.leaf_mode = leaf_mode;
+        self
+    }
+
+    /// 挂载价值网叶评估器（`LeafEvalMode::ValueNet` 消费；评估器内含特征口径/曝光快照）。
+    pub fn with_value_evaluator(mut self, value_evaluator: StateValueEvaluator) -> Self {
+        self.value_evaluator = Some(value_evaluator);
         self
     }
 
@@ -723,8 +737,18 @@ impl SimultaneousMoveGame for EngineDuelGame {
     }
 
     fn leaf_value(&self, state: &Self::State) -> f64 {
-        if self.leaf_mode == LeafEvalMode::StaticHeuristic {
-            return MctsAgent::static_state_value(state, self.row_side).clamp(0.0, 1.0);
+        match self.leaf_mode {
+            LeafEvalMode::StaticHeuristic => {
+                return MctsAgent::static_state_value(state, self.row_side).clamp(0.0, 1.0);
+            }
+            LeafEvalMode::ValueNet => {
+                if let Some(ve) = &self.value_evaluator {
+                    return ve.evaluate_state(state, self.row_side).clamp(0.0, 1.0);
+                }
+                // 显式降级：未挂评估器时退静态叶（调用方应预检；不 panic 以免中断批量探矿）。
+                return MctsAgent::static_state_value(state, self.row_side).clamp(0.0, 1.0);
+            }
+            LeafEvalMode::Rollout => {}
         }
         let seed = fnv1a32(self.state_key(state).as_bytes());
         let mut rng = SimpleRng::from_seed(seed);
@@ -1167,6 +1191,36 @@ mod tests {
             .collect();
         assert!(classes.contains(&0), "应保留攻击类: {classes:?}");
         assert!(classes.contains(&1), "应保留防御类（应对三角）: {classes:?}");
+    }
+
+    #[test]
+    fn value_net_leaf_uses_evaluator_and_falls_back_when_missing() {
+        struct ConstNet(f64);
+        impl crate::value_network::ValueNetClient for ConstNet {
+            fn evaluate(&self, _features: &[f64]) -> f64 {
+                self.0
+            }
+            fn evaluate_batch(&self, features_batch: &[Vec<f64>]) -> Vec<f64> {
+                vec![self.0; features_batch.len()]
+            }
+        }
+        let state = engine_test_state();
+        let ev = crate::value_network::StateValueEvaluator::new(Box::new(ConstNet(0.73)), None);
+        let g = EngineDuelGame::new(state.clone(), 1, 2)
+            .with_leaf_mode(LeafEvalMode::ValueNet)
+            .with_value_evaluator(ev);
+        let v = SimultaneousMoveGame::leaf_value(&g, &state);
+        assert!((v - 0.73).abs() < 1e-9, "应调用挂载价值网: {v}");
+
+        let g_missing =
+            EngineDuelGame::new(state.clone(), 1, 2).with_leaf_mode(LeafEvalMode::ValueNet);
+        let v_missing = SimultaneousMoveGame::leaf_value(&g_missing, &state);
+        let static_leaf = SimultaneousMoveGame::leaf_value(
+            &EngineDuelGame::new(state.clone(), 1, 2)
+                .with_leaf_mode(LeafEvalMode::StaticHeuristic),
+            &state,
+        );
+        assert!((v_missing - static_leaf).abs() < 1e-9, "未挂评估器应显式回退静态叶");
     }
 
     #[test]

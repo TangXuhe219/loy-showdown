@@ -19,6 +19,8 @@
 //!   的 K=8（或明确报告 K）。同 op 双侧默认只解 side0 一档（`--endgame-gto-both-sides` 可关）；
 //!   `--limit` 抽样按局轮转均匀覆盖（避免只落在前几局）；`--endgame-leaf-mode static`
 //!   用零 rollout 静态叶（命格差 + 能量/成长/HP 势能 tie-break；非精确终局值）做便宜基线；
+//!   `--endgame-leaf-mode value --endgame-value-net <onnx> [--endgame-value-features observed|omniscient]
+//!   [--endgame-value-dim 3008|3011]` 用 `StateValueEvaluator` 价值网叶（口径/维度按模型卡显式指定）；
 //!   `--max-states/--max-leaf-evals/--max-transitions` 求解预算（0=不限）：超预算显式降级叶值、
 //!   标 `budget_exceeded` 并跳过 BR/exploitability 计算（避免继续放大耗时）。
 //!
@@ -31,7 +33,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use clap::Parser;
 use serde_json::{json, Value};
 
@@ -45,6 +47,9 @@ use battle_ai::multi_turn_solver::{
     solve_finite_horizon_with_budget, ActionAbstraction, EngineDuelGame, LeafEvalMode,
     SimultaneousMoveGame, SolverBudget,
 };
+use battle_ai::value_network::{
+    StateValueEvaluator, TractValueNetClient, ValueNetClient, ValueNetFeatureMode,
+};
 use battle_core::engine::legal_action_generator::LegalActionGenerator;
 use battle_core::models::battle_action::BattleAction;
 use battle_core::models::battle_state::BattleState;
@@ -55,6 +60,7 @@ use self_play::advisor_eval::{
 };
 use self_play::human_clone::HumanCloneModel;
 use self_play::manifest;
+use self_play::observed_reveals::reveals_from_visibility;
 use self_play::replay_gate::state_fingerprint;
 
 #[derive(Debug, Parser)]
@@ -175,6 +181,25 @@ struct Args {
     /// 求解预算：最大状态转移 `step` 调用次数（0 = 不限制）。
     #[arg(long, default_value_t = 0)]
     max_transitions: usize,
+
+    /// endgame_gto_eval：价值网叶模型 ONNX 路径（`--endgame-leaf-mode value` 时必填）。
+    #[arg(long)]
+    endgame_value_net: Option<PathBuf>,
+
+    /// endgame_gto_eval：价值网叶特征口径 `observed` | `omniscient`（按模型卡 features_mode）。
+    #[arg(long, default_value = "observed")]
+    endgame_value_features: String,
+
+    /// endgame_gto_eval：价值网叶特征维度 3008 | 3011（按模型卡 input_dim）。
+    #[arg(long, default_value_t = 3008)]
+    endgame_value_dim: usize,
+}
+
+#[derive(Clone)]
+struct ValueNetSpec {
+    net: Arc<dyn ValueNetClient + Send + Sync>,
+    features_mode: ValueNetFeatureMode,
+    feature_dim: usize,
 }
 
 fn solver_budget_from_args(args: &Args) -> SolverBudget {
@@ -235,7 +260,8 @@ fn parse_leaf_mode(name: &str) -> Result<LeafEvalMode> {
     match name {
         "rollout" => Ok(LeafEvalMode::Rollout),
         "static" => Ok(LeafEvalMode::StaticHeuristic),
-        other => bail!("未知 endgame-leaf-mode: {other}（期望 rollout | static）"),
+        "value" => Ok(LeafEvalMode::ValueNet),
+        other => bail!("未知 endgame-leaf-mode: {other}（期望 rollout | static | value）"),
     }
 }
 
@@ -243,6 +269,15 @@ fn leaf_mode_label(mode: LeafEvalMode) -> &'static str {
     match mode {
         LeafEvalMode::Rollout => "rollout",
         LeafEvalMode::StaticHeuristic => "static",
+        LeafEvalMode::ValueNet => "value",
+    }
+}
+
+fn parse_value_features_mode(name: &str) -> Result<ValueNetFeatureMode> {
+    match name {
+        "observed" => Ok(ValueNetFeatureMode::Observed),
+        "omniscient" => Ok(ValueNetFeatureMode::Omniscient),
+        other => bail!("未知 endgame-value-features: {other}（期望 observed | omniscient）"),
     }
 }
 
@@ -278,6 +313,8 @@ struct CapturedState {
     actual_actions: Option<[BattleAction; 2]>,
     /// `endgame_gto_eval` 模式下附带残局判定结果；既有模式为 None。
     endgame: Option<EndgameAssessment>,
+    /// 观察者视角公开曝光快照（`[side][槽][前4技能槽]`；价值网 observed 叶用）。
+    reveal: [[[bool; 4]; 9]; 2],
 }
 
 fn select_exploitability_decisions(
@@ -381,6 +418,7 @@ fn capture_states(
                     state: visit.state.clone(),
                     actual_actions: actual,
                     endgame: None,
+                    reveal: reveals_from_visibility(visit.side, &visit.visibility),
                 },
             ));
             Ok(())
@@ -476,6 +514,7 @@ fn capture_endgame_gto_states(
                 state: visit.state.clone(),
                 actual_actions: actual,
                 endgame: Some(a),
+                reveal: reveals_from_visibility(visit.side, &visit.visibility),
             });
             Ok(())
         });
@@ -738,17 +777,27 @@ fn eval_exploitability_state(
     with_leaf_calib: bool,
     leaf_mode: LeafEvalMode,
     budget: SolverBudget,
+    value_net: Option<&ValueNetSpec>,
 ) -> Value {
     let d = &cap.decision;
     let state = &cap.state;
     let row_side = if d.side == 0 { 0 } else { 1 };
     let col_side = 1 - row_side;
-    let game = EngineDuelGame::new(state.clone(), horizon, rollout_turns)
+    let mut game = EngineDuelGame::new(state.clone(), horizon, rollout_turns)
         .with_row_side(row_side)
         .with_abstraction(abstraction)
         .with_heuristic_leaf(heuristic_leaf)
         .with_rollout_samples(rollout_samples)
         .with_leaf_mode(leaf_mode);
+    if leaf_mode == LeafEvalMode::ValueNet {
+        if let Some(spec) = value_net {
+            let ve = StateValueEvaluator::from_shared(spec.net.clone(), None)
+                .with_feature_dim(spec.feature_dim)
+                .with_features_mode(spec.features_mode);
+            ve.set_reveal(cap.reveal);
+            game = game.with_value_evaluator(ve);
+        }
+    }
     let row_actions = game.actions(state, 0);
     let col_actions = game.actions(state, 1);
     let budgeted = solve_finite_horizon_with_budget(&game, matrix_iterations, budget);
@@ -1157,6 +1206,26 @@ fn main() -> Result<()> {
         other => bail!("未知 leaf-rollout: {other}（期望 random | heuristic）"),
     };
     let leaf_mode = parse_leaf_mode(&args.endgame_leaf_mode)?;
+    let value_net_spec: Option<ValueNetSpec> =
+        if args.mode == "endgame_gto_eval" && leaf_mode == LeafEvalMode::ValueNet {
+        let path = args.endgame_value_net.as_ref().ok_or_else(|| {
+            anyhow!("--endgame-leaf-mode value 需要 --endgame-value-net <onnx>")
+        })?;
+        let features_mode = parse_value_features_mode(&args.endgame_value_features)?;
+        let dim = args.endgame_value_dim;
+        if dim != 3008 && dim != 3011 {
+            bail!("--endgame-value-dim 只支持 3008 | 3011（实际 {dim}）");
+        }
+        let client = TractValueNetClient::load_checked(&path.to_string_lossy(), dim)
+            .map_err(|e| anyhow!("加载价值网失败 {}: {e}", path.display()))?;
+        Some(ValueNetSpec {
+            net: Arc::new(client),
+            features_mode,
+            feature_dim: dim,
+        })
+    } else {
+        None
+    };
     let threads = if args.threads == 0 {
         std::thread::available_parallelism()
             .map(|n| n.get())
@@ -1189,12 +1258,14 @@ fn main() -> Result<()> {
             let rollout_turns = args.rollout_turns.max(1);
             let rollout_samples = args.rollout_samples.max(1);
             let matrix_iterations = args.matrix_iterations.max(1);
+            let value_net_ref = value_net_spec.as_ref();
             std::thread::scope(|scope| {
                 for _ in 0..threads.min(captured.len().max(1)) {
                     let next = &next;
                     let results = &results;
                     let captured = &captured;
                     let model = &model;
+                    let value_net_ref = value_net_ref;
                     scope.spawn(move || loop {
                         let i = next.fetch_add(1, Ordering::Relaxed);
                         if i >= captured.len() {
@@ -1213,6 +1284,7 @@ fn main() -> Result<()> {
                             false,
                             leaf_mode,
                             budget,
+                            value_net_ref,
                         );
                         let elapsed_ms = t0.elapsed().as_millis() as f64;
                         if let Some(obj) = v.as_object_mut() {
@@ -1276,6 +1348,9 @@ fn main() -> Result<()> {
                     "rollout_samples": rollout_samples,
                     "leaf_rollout": args.leaf_rollout.as_str(),
                     "leaf_mode": leaf_mode_label(leaf_mode),
+                    "value_net_loaded": value_net_spec.is_some(),
+                    "value_features_mode": args.endgame_value_features.as_str(),
+                    "value_dim": args.endgame_value_dim,
                     "rollout_turns": rollout_turns,
                     "matrix_iterations": matrix_iterations,
                     "limit": args.limit,
@@ -1373,6 +1448,7 @@ fn main() -> Result<()> {
                             with_leaf_calib,
                             LeafEvalMode::Rollout,
                             SolverBudget::unlimited(),
+                            None,
                         );
                         let mut guard = results.lock().unwrap();
                         guard[i] = Some(v);
