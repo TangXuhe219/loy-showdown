@@ -2313,7 +2313,7 @@ mod tests {
         assert_eq!(def.status_effects[0].stacks, 20);
     }
 
-    /// 测试缓一缓：回1能量+10%HP+全属性+1。
+    /// 测试缓一缓：回复1能量与10%生命，魔攻、魔防、速度各加1层。
     #[test]
     fn test_huan_yi_huan() {
         let mut state = create_test_state();
@@ -2324,10 +2324,11 @@ mod tests {
         SkillEffectHandler::handle_status_effect(&mut state, &registry, 0, &skill);
         assert_eq!(state.sides[0].current_pet().energy, 6);
         assert_eq!(state.sides[0].current_pet().current_hp, 70);
-        let atk_key = buff_key(crate::models::buff::BuffType::Attack);
+        let mdef_key = buff_key(crate::models::buff::BuffType::MagicDefense);
+        assert!(!state.sides[0].current_pet().buffs.contains_key(&buff_key(crate::models::buff::BuffType::Attack)));
         let matk_key = buff_key(crate::models::buff::BuffType::MagicAttack);
         let spd_key = buff_key(crate::models::buff::BuffType::Speed);
-        assert_eq!(state.sides[0].current_pet().buffs.get(&atk_key).map(|e| e.stacks), Some(1));
+        assert_eq!(state.sides[0].current_pet().buffs.get(&mdef_key).map(|e| e.stacks), Some(1));
         assert_eq!(state.sides[0].current_pet().buffs.get(&matk_key).map(|e| e.stacks), Some(1));
         assert_eq!(state.sides[0].current_pet().buffs.get(&spd_key).map(|e| e.stacks), Some(1));
     }
