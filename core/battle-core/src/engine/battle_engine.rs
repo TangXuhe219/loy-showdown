@@ -354,6 +354,12 @@ impl BattleEngine {
         } else {
             1.0
         };
+        // Preserve full immunity in both the calculation and its derivation.
+        let incoming_damage_modifier = if incoming_damage_modifier <= 0.0 {
+            0.0
+        } else {
+            incoming_damage_modifier.max(0.01)
+        };
         let context = BattleContext::new(
             // 战斗内等级（ADR-202 B3）：优先运行时覆写（恶龙的奢望/荒芜之噬的
             // 等级±），未覆写回退静态 spec.level。
@@ -364,7 +370,7 @@ impl BattleEngine {
             same_type,
             type_modifier,
             rank_modifier,
-            incoming_damage_modifier.max(0.01),
+            incoming_damage_modifier,
             RoundingMode::Normal,
         );
         let result = damage_core::calculate_damage(
@@ -393,7 +399,7 @@ impl BattleEngine {
                 same_type_modifier: same_type,
                 type_modifier,
                 attack_defense_rank_modifier: rank_modifier,
-                incoming_damage_modifier: incoming_damage_modifier.max(0.01),
+                incoming_damage_modifier: incoming_damage_modifier,
             };
             out.formula = crate::models::damage_derivation::DamageFormulaView {
                 base_power_zone: result.breakdown.base_power_zone,
