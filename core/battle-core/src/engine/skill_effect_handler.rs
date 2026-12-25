@@ -883,11 +883,6 @@ impl SkillEffectHandler {
             }
 
             // ── 特殊机制攻击（阶段3.16-16）──
-            "魔能爆" => {
-                let atk = &mut state.sides[attacker_idx].current_pet_mut();
-                atk.lose_energy(atk.energy);
-            }
-
             // ── 萌化相关攻击（阶段3.16-4）──
             // 注：「超级糖果」已在 SkillEffectRegistry 注册
             // （ChaoJiTangGuoSkillEffect.apply_after_damage → add_moe_stacks 漏斗，
@@ -2153,7 +2148,7 @@ mod tests {
 
     // ── 特殊机制攻击 ──
 
-    /// 测试魔能爆：清空自身能量。
+    /// 魔能爆已在费用阶段支付，伤害后不应再次清空新获得的能量。
     #[test]
     fn test_mo_neng_bao() {
         let mut state = create_test_state();
@@ -2162,7 +2157,7 @@ mod tests {
         state.sides[0].current_pet_mut().energy = 8;
         let result = DamageResult::new(40, 40, 40, 1.0, 1, 40);
         SkillEffectHandler::handle_after_damage(&mut state, &registry, 0, 1, &skill, &result);
-        assert_eq!(state.sides[0].current_pet().energy, 0);
+        assert_eq!(state.sides[0].current_pet().energy, 8);
     }
 
     /// 测试超级糖果：萌化+1。
