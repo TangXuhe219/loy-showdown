@@ -119,7 +119,6 @@ impl PreTurnPhaseResolver {
                         let player_name = state.sides[side_idx].player_name().to_string();
                         let player_id = state.sides[side_idx].player_id().to_string();
                         let pet_id = state.sides[side_idx].pets[i].spec.id.clone();
-                        let pet_name = state.sides[side_idx].pets[i].spec.name.clone();
 
                         // 执行复活（在有限作用域内进行可变访问）
                         let (new_hp, max_hp) = {
@@ -180,7 +179,7 @@ impl PreTurnPhaseResolver {
 
                         state.add_log(format!(
                             "  {} 的 {} 复活了！（HP: {}/{}）",
-                            player_name, pet_name, new_hp, max_hp
+                            player_name, state.sides[side_idx].pets[i].spec.name, new_hp, max_hp
                         ));
                         state.add_event(BattleEvent::Revive {
                             player_id,
