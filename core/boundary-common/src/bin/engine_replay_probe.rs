@@ -789,6 +789,10 @@ fn main() {
         .and_then(|v| v.as_str())
         .map(|s| s == "v8")
         .unwrap_or(false);
+    let emit_unlabeled = samples_cfg
+        .get("emit_unlabeled")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
     let mut stats = SampleStats::default();
     stats.pool_cluster_unmapped = pool_cluster_unmapped;
     let mut sample_lines: Vec<String> = Vec::new();
@@ -1408,6 +1412,33 @@ fn main() {
         // 锚定用的「上一回合」必须在任何 continue 之前固定（样本分支里的 continue 不得吃掉）。
         let previous = prev_fact;
         prev_fact = Some(fact);
+
+        // ── 双视角 744 专用：每回合开始前（truth_state 尚未应用本回合结果）导出双方
+        //    StateEncoder 312 维特征（无命令/无标签；供双视角语料专用状态编码入口）──
+        if samples_enabled && emit_unlabeled {
+            for side_idx in 0..2usize {
+                let features = if use_v8 {
+                    StateEncoder.encode(&truth_state, side_idx)
+                } else {
+                    StateEncoder.encode_snapshot_v5(&truth_state, side_idx)
+                };
+                let mut raw = Vec::with_capacity(features.len() * 8);
+                for f in &features {
+                    raw.extend_from_slice(&f.to_bits().to_le_bytes());
+                }
+                let row = serde_json::json!({
+                    "schema_version": "replay_state_feature/v1",
+                    "session_id": session_id,
+                    "turn_no": turn,
+                    "side_idx": side_idx,
+                    "state_fingerprint": format!("{:016x}", fnv1a(&raw)),
+                    "features": features,
+                    "encoder_version": if use_v8 { "v8-3008-rust" } else { "v5-312-rust" },
+                });
+                sample_lines.push(serde_json::to_string(&row).unwrap_or_default());
+                stats.emitted += 1;
+            }
+        }
 
         // ── 决策样本：本回合**开始前**的真值锚定状态（先发样本，再应用本回合结果）──
         if samples_enabled {
