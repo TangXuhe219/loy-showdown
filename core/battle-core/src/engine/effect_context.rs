@@ -1966,19 +1966,26 @@ impl<'a> EffectContext for EngineContext<'a> {
         cost_delta: i32,
     ) -> i32 {
         let pet = &mut self.state.sides[side].pets[pet_idx];
+        if !source.is_morph_target() { return 0; }
         let carried = pet.spec.skills.len();
         let slot_cap = 4usize;
         if carried >= slot_cap {
             return 0;
         }
+        // Empty slot fillers belong to the carried face until switching out.
+        // Unlike mirror reflection they must not disappear at the turn boundary.
+        let mut face = pet.spec.skills.clone();
         let mut filled = 0;
         let replacements = pet.skill_replacements.get_or_insert_with(Default::default);
         for slot in carried..slot_cap {
             let mut spec = source.clone();
             spec.energy_cost = (spec.energy_cost - cost_delta).max(0);
+            face.push(spec.clone());
             replacements.insert(slot as i32, spec);
             filled += 1;
         }
+        pet.skill_slot_order = (0..face.len() as i32).collect();
+        pet.carried_skills_override = Some(face);
         filled
     }
 
@@ -2948,165 +2955,16 @@ impl<'a> EffectContext for EngineContext<'a> {
         self.state.sides[side].current_pet().healed_this_turn
     }
 
-    fn morph_skill_from_teammates(&mut self, side: usize, own_skill_name: &str) -> bool {
-        let (spec_idx, mut candidates, last_morph) = {
-            let pet = &self.state.sides[side].current_pet();
-            let spec_idx = match pet.spec.skills.iter().position(|s| s.name == own_skill_name) {
-                Some(i) => i,
-                None => return false,
-            };
-            let current_idx = self.state.sides[side].current_idx;
-            let mut candidates: Vec<BattleSkillSpec> = Vec::new();
-            // 候选：己方队伍其他精灵的技能（含阵亡，对齐 Dart），排除通用技能与自身
-            for (i, other) in self.state.sides[side].pets.iter().enumerate() {
-                if i == current_idx {
-                    continue;
-                }
-                for s in &other.spec.skills {
-                    if s.is_common {
-                        continue;
-                    }
-                    if s.name == own_skill_name {
-                        continue;
-                    }
-                    candidates.push(s.clone());
-                }
-            }
-            (spec_idx, candidates, pet.last_morph_skill_name.clone())
-        };
-        apply_morph_repeat_avoidance(&mut candidates, &last_morph, self.pseudo_seed(0x51A0_0002));
-        let Some(selected) = random_skill(&candidates, self.pseudo_seed(0x51A0_0003)) else {
-            return false;
-        };
-        let pet = &mut self.state.sides[side].current_pet_mut();
-        pet.skill_morphs
-            .get_or_insert_with(HashMap::new)
-            .insert(spec_idx as i32, selected.clone());
-        pet.last_morph_skill_name = Some(selected.name.clone());
-        true
+    fn morph_skill_from_teammates(&mut self, side: usize, name: &str) -> bool {
+        self.roll_copy(side, name, CopySource::Ally)
     }
 
-    fn morph_skill_from_enemy_team(&mut self, side: usize, own_skill_name: &str) -> bool {
-        let (spec_idx, mut effective, last_morph) = {
-            let pet = &self.state.sides[side].current_pet();
-            let spec_idx = match pet.spec.skills.iter().position(|s| s.name == own_skill_name) {
-                Some(i) => i,
-                None => return false,
-            };
-            let enemy_idx = self.state.opponent_index(side);
-            // 候选：敌方所有精灵的技能（含阵亡），每只精灵一个候选列表（先选精灵再选技能，概率均等）
-            let mut per_pet: Vec<Vec<BattleSkillSpec>> = Vec::new();
-            for enemy_pet in &self.state.sides[enemy_idx].pets {
-                let mut skills = Vec::new();
-                for s in &enemy_pet.spec.skills {
-                    if s.is_common {
-                        continue;
-                    }
-                    if s.name == own_skill_name {
-                        continue;
-                    }
-                    skills.push(s.clone());
-                }
-                per_pet.push(skills);
-            }
-            (spec_idx, per_pet, pet.last_morph_skill_name.clone())
-        };
-        // 1/12 重复避免：从所有精灵的候选列表中排除上回合技能
-        if let Some(last) = &last_morph {
-            let has_last = effective.iter().any(|list| list.iter().any(|s| &s.name == last));
-            if has_last {
-                if self.pseudo_seed(0x51A0_0004) % 12 != 0 {
-                    let filtered: Vec<Vec<BattleSkillSpec>> = effective
-                        .iter()
-                        .map(|list| list.iter().filter(|s| &s.name != last).cloned().collect())
-                        .collect();
-                    if filtered.iter().any(|l| !l.is_empty()) {
-                        effective = filtered;
-                    }
-                }
-            }
-        }
-        // 先按 1/N 概率随机选择精灵，再从该精灵的技能中随机选（最多尝试 N 次）
-        let pet_count = effective.len();
-        if pet_count == 0 {
-            return false;
-        }
-        let mut selected = None;
-        for attempt in 0..pet_count {
-            let idx = crate::engine::pseudo_random::pick_index(
-                self.state,
-                0x51A0_0005 ^ attempt as u64,
-                pet_count,
-            );
-            if effective[idx].is_empty() {
-                continue;
-            }
-            selected = random_skill(
-                &effective[idx],
-                crate::engine::pseudo_random::mix_seed(self.state, 0x51A0_0006 ^ idx as u64),
-            );
-            break;
-        }
-        let Some(selected) = selected else {
-            return false;
-        };
-        let pet = &mut self.state.sides[side].current_pet_mut();
-        pet.skill_morphs
-            .get_or_insert_with(HashMap::new)
-            .insert(spec_idx as i32, selected.clone());
-        pet.last_morph_skill_name = Some(selected.name.clone());
-        // 本次使用能耗-2
-        pet.skill_overrides
-            .entry(selected.name.clone())
-            .or_insert_with(SkillOverride::new)
-            .cost_delta = -2;
-        true
+    fn morph_skill_from_enemy_team(&mut self, side: usize, name: &str) -> bool {
+        self.roll_copy(side, name, CopySource::Enemy)
     }
 
-    fn morph_skill_from_skill_pool(&mut self, side: usize, own_skill_name: &str) -> bool {
-        let (spec_idx, mut candidates, last_morph) = {
-            let pet = &self.state.sides[side].current_pet();
-            let spec_idx = match pet.spec.skills.iter().position(|s| s.name == own_skill_name) {
-                Some(i) => i,
-                None => return false,
-            };
-            // 候选：当前精灵技能池中未携带的技能（按 name 去重，对齐 Dart 修复），
-            // 排除通用技能与"复写"自身
-            let pool = match self.state.skill_pools.get(&pet.spec.id) {
-                Some(p) => p.clone(),
-                None => return false,
-            };
-            let equipped: Vec<String> = pet.spec.skills.iter().map(|s| s.name.clone()).collect();
-            let mut candidates: Vec<BattleSkillSpec> = Vec::new();
-            for s in &pool {
-                if equipped.contains(&s.name) {
-                    continue;
-                }
-                if s.is_common {
-                    continue;
-                }
-                if s.name == own_skill_name {
-                    continue;
-                }
-                candidates.push(s.clone());
-            }
-            (spec_idx, candidates, pet.last_morph_skill_name.clone())
-        };
-        apply_morph_repeat_avoidance(&mut candidates, &last_morph, self.pseudo_seed(0x51A0_0002));
-        let Some(selected) = random_skill(&candidates, self.pseudo_seed(0x51A0_0003)) else {
-            return false;
-        };
-        let pet = &mut self.state.sides[side].current_pet_mut();
-        pet.skill_morphs
-            .get_or_insert_with(HashMap::new)
-            .insert(spec_idx as i32, selected.clone());
-        pet.last_morph_skill_name = Some(selected.name.clone());
-        // 本次使用能耗-2
-        pet.skill_overrides
-            .entry(selected.name.clone())
-            .or_insert_with(SkillOverride::new)
-            .cost_delta = -2;
-        true
+    fn morph_skill_from_skill_pool(&mut self, side: usize, name: &str) -> bool {
+        self.roll_copy(side, name, CopySource::Pool)
     }
 
     fn grant_extra_skills_on_leader(&mut self, side: usize) -> usize {
@@ -3221,7 +3079,7 @@ impl<'a> EffectContext for EngineContext<'a> {
     }
 
     fn get_carried_skills(&self, side_idx: usize, pet_idx: usize) -> Vec<BattleSkillSpec> {
-        self.state.sides[side_idx].pets[pet_idx].runtime_skills()
+        self.state.sides[side_idx].pets[pet_idx].carried_skills()
     }
 
     fn set_carried_skills_override(
@@ -3524,34 +3382,68 @@ impl<'a> EffectContext for EngineContext<'a> {
     }
 }
 
-/// 1/12 概率判定：避免连续两回合变形为同一技能（对齐 Dart `_applyRepeatAvoidance`）。
-///
-/// - 上回合技能名不在候选列表中：不做处理
-/// - 1/12 概率（纳秒取模）：允许选到上回合技能
-/// - 11/12 概率：排除上回合技能；排除后候选为空则回退原列表
-fn apply_morph_repeat_avoidance(
-    candidates: &mut Vec<BattleSkillSpec>,
-    last_morph: &Option<String>,
-    seed: u64,
-) {
-    let Some(last) = last_morph else { return };
-    if !candidates.iter().any(|s| &s.name == last) {
-        return;
-    }
-    if seed % 12 == 0 {
-        return; // 1/12 概率允许选到上回合技能（确定性掷点，CORR-BATTLE-001）
-    }
-    let filtered: Vec<BattleSkillSpec> = candidates.iter().filter(|s| &s.name != last).cloned().collect();
-    if !filtered.is_empty() {
-        *candidates = filtered;
-    }
-}
+enum CopySource { Ally, Enemy, Pool }
 
-/// 从候选技能列表中随机选一个（确定性：调用点传入 [crate::engine::pseudo_random] 种子）。
-fn random_skill(candidates: &[BattleSkillSpec], seed: u64) -> Option<BattleSkillSpec> {
-    if candidates.is_empty() {
-        return None;
+impl EngineContext<'_> {
+    // Inspect original carried faces on both teams. Earlier morphs in this
+    // phase must not change the draw of a slower actor.
+    fn roll_copy(&mut self, side: usize, name: &str, source: CopySource) -> bool {
+        use crate::models::pet_battle_state::PetBattleState;
+        use crate::engine::pseudo_random::pick_index;
+        fn face(p: &PetBattleState) -> &[BattleSkillSpec] {
+            p.carried_skills_override.as_deref().unwrap_or(&p.spec.skills)
+        }
+        let team = &self.state.sides[side];
+        let pet = team.current_pet();
+        let equipped = face(pet);
+        // One watcher per equipped slot. Preserve any morph still charging.
+        let Some(slot) = equipped.iter().enumerate().find_map(|(i,s)| {
+            (s.name == name && !pet.vacant_morph(i) && !pet.skill_morphs.as_ref().is_some_and(|m| m.contains_key(&(i as i32)))).then_some(i)
+        }) else { return false };
+        let previous = pet.last_morph_skill_name.as_deref();
+        let valid = |s: &&BattleSkillSpec| s.is_morph_target() && s.name != name;
+        let choose = |mut refs: Vec<&BattleSkillSpec>| -> Option<BattleSkillSpec> {
+            if previous.is_some() && self.pseudo_seed(0x51A0_0002) % 12 != 0
+                && refs.iter().any(|s| Some(s.name.as_str()) != previous) {
+                refs.retain(|s| Some(s.name.as_str()) != previous);
+            }
+            if refs.is_empty() { return None; }
+            Some(refs[pick_index(self.state, 0x51A0_0003, refs.len())].clone())
+        };
+        let selected = match source {
+            CopySource::Ally => choose(team.pets.iter().enumerate()
+                .filter(|(i, _)| *i != team.current_idx)
+                .flat_map(|(_, p)| face(p)).filter(valid).collect()),
+            CopySource::Pool => {
+                let pool = self.state.skill_pools.get(&pet.spec.id).map(Vec::as_slice).unwrap_or_default();
+                let mut seen = std::collections::HashSet::with_capacity(pool.len());
+                choose(pool.iter().filter(valid).filter(|s| {
+                    !equipped.iter().any(|e| e.name == s.name) && seen.insert(s.name.as_str())
+                }).collect())
+            }
+            CopySource::Enemy => {
+                // Draw uniformly among eligible pets, then among that pet's skills.
+                // Exclude empty faces before drawing; bounded retries can miss all valid pets.
+                let enemies = &self.state.sides[self.state.opponent_index(side)].pets;
+                let avoid = previous.is_some() && self.pseudo_seed(0x51A0_0004) % 12 != 0 &&
+                    enemies.iter().flat_map(face).filter(valid).any(|s| Some(s.name.as_str()) != previous);
+                let eligible = |s: &&BattleSkillSpec| valid(s) && (!avoid || Some(s.name.as_str()) != previous);
+                let mut owners = enemies.iter().enumerate().filter(|(_, p)| face(p).iter().filter(eligible).next().is_some());
+                let count = owners.clone().count();
+                if count == 0 { None } else {
+                let (idx, owner) = owners.nth(pick_index(self.state, 0x51A0_0005, count)).unwrap();
+                let mut skills = face(owner).iter().filter(eligible);
+                let n = skills.clone().count();
+                skills.nth(pick_index(self.state, 0x51A0_0006 ^ idx as u64, n)).cloned() }
+            }
+        };
+        let Some(skill) = selected else {
+            self.state.sides[side].current_pet_mut().vacant_morph_slots |= 1u32.checked_shl(slot as u32).unwrap_or(0);
+            return false;
+        };
+        let pet = self.state.sides[side].current_pet_mut();
+        pet.last_morph_skill_name = Some(skill.name.clone());
+        pet.skill_morphs.get_or_insert_with(HashMap::new).insert(slot as i32, skill);
+        true
     }
-    let idx = crate::engine::pseudo_random::pick_index_from_seed(seed, candidates.len());
-    Some(candidates[idx].clone())
 }

@@ -154,6 +154,16 @@ impl SkillPhaseResolver {
                             ));
                             continue;
                         }
+                        let actor = state.sides[i].current_pet();
+                        if actor.action_skill_ref(*skill_index).is_some_and(|s| s.name == "疾风涡轮") {
+                            state.add_log("  [拒绝] 疾风涡轮只能自动触发".to_owned());
+                            continue;
+                        }
+                        let face = actor.carried_skills_override.as_deref().unwrap_or(&actor.spec.skills);
+                        if *skill_index < face.len() && engine.ability_hooks.is_skill_slot_disabled(state, i, *skill_index as i32) {
+                            state.add_log(format!("  [拒绝] 特性禁用技能位置 {}", *skill_index + 1));
+                            continue;
+                        }
                         // 愿力冲击（共鸣「愿力强化」授予）只允许「技能＋共鸣」形态：
                         // 裸 `use_skill` 会绕过共鸣次数 / 冷却，变成无限 80 威力应对技
                         //（规则单源 L1-018）。合法动作生成器本就不产出该形态，这里对
@@ -195,7 +205,9 @@ impl SkillPhaseResolver {
                 }
                 if let Some(swift) = engine.ability_hooks.check_swift(state, i) {
                     let swift_idx = swift.skill_index.max(0) as usize;
-                    if swift_idx < Self::runtime_skill_count(state, i) {
+                    if swift_idx < Self::runtime_skill_count(state, i)
+                        && !engine.ability_hooks.is_skill_slot_disabled(state, i, swift_idx as i32)
+                        && Self::preview_effective_energy_cost(state, engine, i, swift_idx) <= state.sides[i].current_pet().energy {
                         // P1-5：迅捷触发后消费一次性入场标记（对齐 Dart check_swift 内 remove），
                         // 同一次入场至多触发一次技能级迅捷。
                         state.sides[i]
@@ -290,6 +302,17 @@ impl SkillPhaseResolver {
                 BattleAction::UseSkill { skill_choice: Some(_), .. }
             ) {
                 state.phase_context.current_skill_choice = None;
+            }
+        }
+
+        // A locked release cannot win priority, interrupt, or trigger a counter trait.
+        if resume_step == 0 {
+            for i in 0..2 {
+                let Some(slot) = skill_actions[i] else { continue };
+                let pet = state.sides[i].current_pet();
+                if pet.vacant_morph(slot) {
+                    skill_actions[i] = None;
+                }
             }
         }
 
@@ -787,8 +810,7 @@ impl SkillPhaseResolver {
         // 越界索引（客户端/探针提交非法下标）**拒绝而非 panic**（与 runtime_skill_count
         // 同纪律；2026-12-14 实证：覆写面短于 spec 面时索引错位直接打崩对局）——
         // 兜底聚能（status、零耗），语义=未执行任何攻击技。
-        pet.runtime_skills()
-            .get(skill_index)
+        pet.action_skill_ref(skill_index)
             .cloned()
             .unwrap_or_else(|| BattleSkillSpec {
                 id: "skill_gather_fallback".into(),
@@ -836,57 +858,57 @@ impl SkillPhaseResolver {
         engine: &BattleEngine,
         attacker_idx: usize,
         skill_index: usize,
+        original: &BattleSkillSpec,
     ) {
-        let original = Self::resolve_skill_at(state, attacker_idx, skill_index);
-        let pet_name = state.sides[attacker_idx].current_pet().spec.name.clone();
-
-        // ── 情况 1：本次执行的是变形技能 → 变回原技能 ──
-        let morphed = state.sides[attacker_idx]
-            .current_pet()
-            .qiao_bian_morphs
-            .as_ref()
-            .and_then(|m| m.get(&(skill_index as i32)))
-            .cloned();
-        if let Some(morphed) = morphed {
+        // Work from the skill that actually ran. Its effect may already have rotated
+        // the carried slots (过山车) or applied a replacement.
+        let pet = state.sides[attacker_idx].current_pet();
+        let slot = skill_index as i32;
+        if let Some(m) = pet.qiao_bian_morphs.as_ref().and_then(|m| m.get(&slot)) {
+            // A higher-priority temporary replacement did not spend this morph.
+            if pet.skill_replacements.as_ref().is_some_and(|r| r.contains_key(&slot))
+                || pet.skill_morphs.as_ref().is_some_and(|r| r.contains_key(&slot))
+                || m.name != original.name || m.id != original.id { return; }
             let pet = state.sides[attacker_idx].current_pet_mut();
-            if let Some(m) = pet.qiao_bian_morphs.as_mut() {
-                m.remove(&(skill_index as i32));
-                if m.is_empty() {
-                    pet.qiao_bian_morphs = None;
-                }
+            if let Some(map) = &mut pet.qiao_bian_morphs {
+                map.remove(&slot);
+                if map.is_empty() { pet.qiao_bian_morphs = None; }
             }
-            state.add_log(format!(
-                "  [巧变] {} 使用变形技能「{}」后变回原技能",
-                pet_name, morphed.name
-            ));
+            let msg = format!("  [巧变] {} 使用变形技能「{}」后变回原技能",
+                pet.spec.name, original.name);
+            state.add_log(msg);
             return;
         }
 
-        // ── 情况 2：本次执行的是巧变技能 → 触发变形 ──
-        // 范围来源优先级：技能自身 qiao_bian_scope > 特性授予（换碟 / 魔术帽等）
-        let scope = original.qiao_bian_scope.clone().or_else(|| {
-            engine
-                .ability_hooks
-                .get_granted_qiao_bian_scope(state, attacker_idx, &original)
-        });
-        let Some(scope) = scope else {
-            return;
+        // Native scope precedes grants. Only choose from this battle's versioned pool.
+        let grant;
+        let scope = if let Some(scope) = &original.qiao_bian_scope {
+            scope
+        } else {
+            if skill_index >= pet.carried_skills_override.as_ref().unwrap_or(&pet.spec.skills).len().min(4) { return; }
+            grant = engine.ability_hooks.get_granted_qiao_bian_scope(state, attacker_idx, original);
+            let Some(scope) = grant.as_ref() else { return; };
+            scope
+        };
+        let pet_name = &pet.spec.name;
+        let same_type_only = scope.special.as_deref() == Some("sameType");
+        let eligible = |c: &&BattleSkillSpec| c.is_morph_target() && c.name != original.name && c.name != "聚能"
+            && (!same_type_only || c.r#type == original.r#type) && scope.matches(c);
+        let mut candidates: Vec<&BattleSkillSpec> = if scope.special.as_deref() == Some("bugSong") {
+            state.global_skill_pool.get("虫鸣").into_iter().filter(eligible).collect()
+        } else {
+            state.global_skill_pool.values().filter(eligible).collect()
         };
 
-        let same_type_only = scope.special.as_deref() == Some("sameType");
-        let mut candidates: Vec<BattleSkillSpec> = state
-            .global_skill_pool
-            .values()
-            .filter(|c| c.name != original.name && c.name != "聚能")
-            .filter(|c| scope.matches(c))
-            .filter(|c| !same_type_only || c.r#type == original.r#type)
-            .cloned()
-            .collect();
-        candidates.sort_by(|a, b| a.name.cmp(&b.name));
-
         if candidates.is_empty() {
+            // A cross-team rotation may have replaced this slot during the cast.
+            // Only the source can become vacant, never the newly arrived move.
+            let carried = pet.carried_skills_override.as_deref().unwrap_or(&pet.spec.skills);
+            if !carried.get(skill_index).is_some_and(|s| s.id == original.id) { return; }
+            let pet_name = pet_name.clone();
+            state.sides[attacker_idx].current_pet_mut().vacant_qiao_slots |= 1u32.checked_shl(skill_index as u32).unwrap_or(0);
             state.add_log(format!(
-                "  [巧变] {} 使用「{}」，但全局技能池中无匹配范围内的其他技能，未变形",
+                "  [巧变] {} 使用「{}」，无可用候选，巧变槽留空",
                 pet_name, original.name
             ));
             return;
@@ -897,7 +919,9 @@ impl SkillPhaseResolver {
             0x51A0_0001 ^ (skill_index as u64),
             candidates.len(),
         );
-        let morphed = candidates[idx].clone();
+        // Select the same lexical rank as sorting, in linear time. Clone only the winner.
+        let morphed = (**candidates.select_nth_unstable_by(idx, |a,b| a.name.cmp(&b.name)).1).clone();
+        let pet_name = pet_name.clone();
         let morphed_name = morphed.name.clone();
 
         let pet = state.sides[attacker_idx].current_pet_mut();
@@ -1822,6 +1846,14 @@ impl SkillPhaseResolver {
             if skill.energy_cost == 3 {
                 state.cost3_skill_use_count[attacker_idx] += 1;
             }
+            if !state.phase_context.is_extra_swift_release
+                && !state.phase_context.is_extra_use_release
+                && !state.phase_context.is_extra_burst_execution
+                && !state.sides[attacker_idx].current_pet().fainted
+                && skill.name != "聚能"
+            {
+                Self::apply_qiao_bian(state, engine, attacker_idx, skill_index, &skill);
+            }
             return true;
         }
 
@@ -2676,7 +2708,7 @@ impl SkillPhaseResolver {
             && !state.sides[attacker_idx].current_pet().fainted
             && skill.name != "聚能"
         {
-            Self::apply_qiao_bian(state, engine, attacker_idx, skill_index);
+            Self::apply_qiao_bian(state, engine, attacker_idx, skill_index, &skill);
         }
 
         // 透射标记即时清理：主结算后清空当前执行方本技能的透射标记
@@ -3502,7 +3534,12 @@ impl SkillPhaseResolver {
             .get_fixed_power_modifier(state, attacker_idx, skill);
         // 骰子固定威力通道（「游戏的本质」S5 二阶 2 点「技能威力+20」，ADR-303）
         let dice_fixed_power = state.dice_power_flat(attacker_idx);
-        let total_fixed_power = fixed_power_bonus
+        let valve = state.phase_context.selected_skill_indices_this_turn[attacker_idx]
+            .filter(|&idx| attacker.action_skill_ref(idx).is_some_and(|s| s.id == skill.id))
+            .or_else(|| (0..attacker.skill_slot_order.len()).find(|&idx|
+                attacker.action_skill_ref(idx).is_some_and(|s| s.id == skill.id)))
+            .map_or(0, |idx| attacker.neighbor_bonus(idx, "减压阀", 10, 20));
+        let total_fixed_power = fixed_power_bonus + valve
             + attacker.power_flat_delta(skill)
             + attacker.skill_power_delta(skill)
             + attacker.buff_power_flat_delta()
@@ -3511,6 +3548,7 @@ impl SkillPhaseResolver {
             + next_attack_flat_bonus;
         if let Some(d) = capture.as_deref_mut() {
             // 固定威力细分来源（合计见 inputs.fixedPowerDelta）。
+            d.push_channel("adjacent_valve", 0.0, valve, "");
             d.push_channel("buff_flat_power", 0.0, attacker.buff_power_flat_delta(), "");
             d.push_channel("trait_fixed_power", 0.0, trait_fixed_power, "");
             d.push_channel("dice", 0.0, dice_fixed_power, "");
@@ -5295,6 +5333,16 @@ impl SkillPhaseResolver {
         // + opponentCostIncrease + selfCostIncrease − totalCostReduction − wetStacks，
         // 乘 get_energy_cost_change_multiplier（青鸦/对垒，激活死通道）后加到基础能耗。
         let mut cost_change = 0i32;
+        let holder = state.sides[attacker_idx].current_pet();
+        if let Some(morphs) = &holder.skill_morphs {
+            let slot = skill_index as i32;
+            let face = holder.carried_skills_override.as_deref().unwrap_or(&holder.spec.skills);
+            if morphs.get(&slot).is_some_and(|m| m.name == skill.name)
+                && !holder.skill_replacements.as_ref().is_some_and(|r| r.contains_key(&slot))
+                && face.get(skill_index).is_some_and(|s| matches!(s.name.as_str(), "取念" | "复写")) {
+                cost_change -= 2;
+            }
+        }
 
         // 特性层能耗修正（缩壳/消波块等，P1-D）
         let self_cost_inc = engine.ability_hooks.get_self_cost_increase(state, attacker_idx, &skill);
@@ -5375,9 +5423,10 @@ impl SkillPhaseResolver {
             }
             // 巧变变形技能的能耗-1（槽位级应用，语义与 Dart 等价）
             if let Some(morphs) = my_pet.qiao_bian_morphs.as_ref() {
-                if morphs
-                    .get(&(skill_index as i32))
-                    .is_some_and(|m| m.name == skill.name)
+                let slot = skill_index as i32;
+                if !my_pet.skill_morphs.as_ref().is_some_and(|m| m.contains_key(&slot))
+                    && !my_pet.skill_replacements.as_ref().is_some_and(|r| r.contains_key(&slot))
+                    && morphs.get(&slot).is_some_and(|m| m.name == skill.name)
                 {
                     cost_change -= 1;
                 }
@@ -5390,6 +5439,7 @@ impl SkillPhaseResolver {
         // 能耗变化乘区（青鸦/对垒等特性覆写；默认 1.0，行为与线性累加一致）
         let cost_multiplier =
             engine.ability_hooks.get_energy_cost_change_multiplier(state, attacker_idx);
+        cost_change -= state.sides[attacker_idx].current_pet().neighbor_bonus(skill_index, "轴承支撑", 1, 1);
         energy_cost += (cost_multiplier * cost_change as f64).floor() as i32;
 
         // ── 非乘区通道（对齐 Dart：markCostDelta / burst / conditional 在乘区外）──

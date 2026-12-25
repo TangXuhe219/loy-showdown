@@ -188,9 +188,9 @@ fn using_morphed_skill_restores_original() {
     );
 }
 
-/// 范围内无候选 → 不变形（仅记日志，不产生空变形条目）。
+/// 无候选时仅原槽留空，不能回退到原技能。
 #[test]
-fn no_candidate_keeps_original() {
+fn no_candidate_leaves_source_slot_vacant() {
     let engine = engine();
     let mut state = state();
     engine.execute_pre_action(&mut state);
@@ -199,11 +199,8 @@ fn no_candidate_keeps_original() {
     state.global_skill_pool.clear();
     engine.execute_turn(&mut state, use_skill(0), use_skill(0));
 
-    assert!(
-        log_contains(&state, "无匹配范围内的其他技能，未变形"),
-        "无候选应记日志且不变形；实际日志：{:#?}",
-        state.log
-    );
+    assert_eq!(state.sides[0].current_pet().vacant_qiao_slots, 1);
+    assert!(log_contains(&state, "巧变槽留空"));
     assert!(
         state.sides[0].current_pet().qiao_bian_morphs.is_none(),
         "不得写入空变形状态"

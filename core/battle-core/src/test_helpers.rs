@@ -24,7 +24,7 @@ pub(crate) mod test_helpers {
                     priority: 0,
                     energy_cost: 2,
                     max_hits: None,
-                    has_additional_effects: false,
+                    has_additional_effects: false, dynamic_neighbors: false, legendary_exclusive: false,
                     transmission: 0,
                     has_burst: false,
                     counter_type: "none".to_string(),

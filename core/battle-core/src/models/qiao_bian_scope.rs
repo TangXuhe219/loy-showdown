@@ -46,7 +46,7 @@ const VAMPIRE_SKILLS: &[&str] = &[
 /// 补「冷凝」「打喷嚏」，移除库内已无「冻结」字样的「冰封」。
 const FREEZE_SKILLS: &[&str] = &[
     "冰墙", "冰点", "冷凝", "寒潮", "打喷嚏", "暴风雪", "极寒领域", "滚雪球", "碎冰冰", "霜天",
-    "霜降",
+    "霜降", "严霜", "冷冻",
 ];
 
 impl QiaoBianScope {
@@ -80,6 +80,7 @@ impl QiaoBianScope {
         if let Some(sp) = &self.special {
             let ok = match sp.as_str() {
                 "vampire" => VAMPIRE_SKILLS.contains(&skill.name.as_str()),
+                "bugSong" => skill.name == "虫鸣",
                 "freeze" => FREEZE_SKILLS.contains(&skill.name.as_str()),
                 "sameType" => true,
                 _ => false,

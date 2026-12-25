@@ -11,7 +11,7 @@ use crate::models::battle_state::BattleState;
 /// 每次重建会重新注册数百条技能效果（L1-015 热路径红线）。与
 /// `boundary_common::state_json` 的「每次快照建一次预览引擎」同模式，但更省。
 thread_local! {
-    static PREVIEW_COST_ENGINE: crate::engine::BattleEngine =
+    pub(crate) static PREVIEW_COST_ENGINE: crate::engine::BattleEngine =
         crate::engine::BattleEngine::new(None, None, |_t: &str, _d: &[String]| 1.0);
 }
 
@@ -180,37 +180,20 @@ impl LegalActionGenerator {
         // [`crate::engine::runtime_skills_for_side`]），与
         // `SkillPhaseResolver::resolve_skill_at` 同索引空间（对齐 Dart
         // LegalActionGenerator 遍历 `pet.runtimeSkills`；聚能由引擎内建注入）。
-        // ADR-042：并含 skill_replacements 填充的空槽（翻垃圾桶），替换值优先。
-        // 技能表只克隆一次（MCTS 热路径，L1-015）：愿力冲击按需追加末位，与
-        // [`crate::engine::runtime_skills_for_side`] 同构成。
-        let mut runtime_skills = pet.runtime_skills();
-        // 愿力冲击下标（有 = 末尾追加项）。它**只能经「技能＋共鸣」使用**：
-        // 愿力强化消耗是它的唯一来源，裸 `use_skill:{i}` 会变成无次数 / 无冷却的
-        // 白嫖 80 威力应对技（规则单源 L1-018）。
-        let wish_index = match crate::engine::resonance_willpower_strike(state, side_idx) {
-            Some(wish) => {
-                let idx = runtime_skills.len();
-                runtime_skills.push(wish);
-                Some(idx)
-            }
-            None => None,
-        };
-        let base_len = runtime_skills.len();
-        let fill_len = pet
-            .skill_replacements
-            .as_ref()
-            .and_then(|r| r.keys().max().map(|k| (*k as usize) + 1))
-            .unwrap_or(0);
-        let skill_len = base_len.max(fill_len);
-        for i in 0..skill_len {
-            let replacement = pet
-                .skill_replacements
-                .as_ref()
-                .and_then(|r| r.get(&(i as i32)));
-            let skill = match replacement {
-                Some(replaced) => replaced.clone(),
-                None => runtime_skills[i].clone(),
-            };
+        // Empty slots filled by 翻垃圾桶 are part of the carried face. Use
+        // runtime_skill_count bounds so stale replacements cannot create phantom actions.
+        let runtime = pet.runtime_skills_refs();
+        let wish = crate::engine::resonance_willpower_strike(state, side_idx);
+        let wish_index = wish.as_ref().map(|_| runtime.len());
+        for (i, base) in runtime.into_iter().chain(wish.as_ref()).enumerate() {
+            if pet.vacant_morph(i) { continue; }
+            // Follow resolve_skill_at for cooldowns, defense and choice expansion.
+            let slot = i as i32;
+            let replacement = pet.skill_replacements.as_ref().and_then(|m| m.get(&slot));
+            let skill = replacement
+                .or_else(|| pet.skill_morphs.as_ref().and_then(|m| m.get(&slot)))
+                .or_else(|| pet.qiao_bian_morphs.as_ref().and_then(|m| m.get(&slot)))
+                .unwrap_or(base);
             // 愿力冲击判定：优先 `skill_replacements`（同槽被翻垃圾桶等填充时，实际结算
             // 走替换值 ⇒ 不得再标成愿力冲击，防「标签/结算不一致」）。
             let is_wish_strike = replacement.is_none() && wish_index == Some(i);
@@ -230,7 +213,7 @@ impl LegalActionGenerator {
             // 技能冷却检查
             // 技能冷却（单通道，键 = 技能名；含「一意孤行/有求必应」与威慑/
             // 破防/上锁——同键空间 ⇒ 多来源天然叠加，用户 2026-09-25 裁定）
-            if pet.skill_cooldowns.contains_key(&skill.name) {
+            if skill.name == "疾风涡轮" || pet.skill_cooldowns.contains_key(&skill.name) {
                 continue;
             }
 
@@ -238,7 +221,8 @@ impl LegalActionGenerator {
             // 「宝剑王牌：仅可使用1号和3号位技能」「正位宝剑：仅可以使用1号位技能」）。
             // 经全局注册表解析当前精灵特性（与 EffectContext::add_moe_stacks 同模式，
             // OnceLock 单例无逐调用重建开销）。
-            if crate::abilities::trait_registry_singleton()
+            let carried = pet.carried_skills_override.as_deref().unwrap_or(&pet.spec.skills);
+            if i < carried.len() && crate::abilities::trait_registry_singleton()
                 .resolve(pet.spec.trait_name.as_deref().unwrap_or(""))
                 .map(|t| t.is_skill_slot_disabled(state, side_idx, i as i32))
                 .unwrap_or(false)
@@ -428,6 +412,31 @@ mod tests {
             turn: 1,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn active_morph_drives_choices_and_cooldowns_without_moving_gather() {
+        let mut state = stun_scenario(false);
+        let choices = |s: &BattleState, index: usize| {
+            LegalActionGenerator.generate_actions(s, 0).into_iter().filter_map(|a| match a {
+                BattleAction::UseSkill { skill_index, skill_choice, use_resonance: false }
+                    if skill_index == index => Some(skill_choice),
+                _ => None,
+            }).collect::<Vec<_>>()
+        };
+        let pet = state.sides[0].current_pet_mut();
+        let plain = pet.spec.skills[0].clone();
+        let choice = pet.spec.skills[1].clone();
+        pet.qiao_bian_morphs = Some([(0, choice.clone())].into());
+        assert_eq!(choices(&state, 0), vec![Some(SkillChoice::Light), Some(SkillChoice::Dark)]);
+        state.sides[0].current_pet_mut().skill_cooldowns.insert(choice.name.clone(), 1);
+        assert!(choices(&state, 0).is_empty());
+        state.sides[0].current_pet_mut().skill_morphs = Some([(0, plain)].into());
+        assert_eq!(choices(&state, 0), vec![None]);
+        state.sides[0].current_pet_mut().skill_replacements = Some([(0, choice.clone()), (6, choice)].into());
+        assert!(choices(&state, 0).is_empty());
+        assert!(choices(&state, 6).is_empty());
+        assert_eq!(choices(&state, 2), vec![None]);
     }
 
     /// ① 眩晕时合法动作**不含任何 `UseSkill`**——含通用技能「聚能」、含明暗选择

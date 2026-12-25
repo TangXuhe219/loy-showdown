@@ -916,25 +916,21 @@ impl SkillEffect for GuoShanCheSkillEffect {
         if pet_count == 0 {
             return;
         }
-        let mut old_skills: Vec<Vec<BattleSkillSpec>> = Vec::with_capacity(pet_count);
+        // The bridge permits partial lineups. Rotate only actual carried skills;
+        // do not invent empty placeholders or move granted skills such as 聚能.
+        let mut slots = Vec::with_capacity(pet_count * 4);
+        let mut sizes = Vec::with_capacity(pet_count);
         for i in 0..pet_count {
-            let mut carried = ctx.get_carried_skills(attacker_idx, i);
-            carried.truncate(4);
-            old_skills.push(carried);
+            let carried = ctx.get_carried_skills(attacker_idx, i);
+            sizes.push(carried.len().min(4));
+            slots.extend(carried.into_iter().take(4));
         }
-        // 环形向下移位 1 位：
-        // - 精灵 i 新1号位 = 精灵(i-1) 的旧4号位（i=0 时取最后一只）
-        // - 精灵 i 新2/3/4号位 = 精灵 i 旧1/2/3号位
-        // - 精灵 i 旧4号位 → 精灵(i+1) 新1号位（最后一只 → 第一只，环形）
-        for i in 0..pet_count {
-            let prev_i = (i + pet_count - 1) % pet_count;
-            let new_skills = vec![
-                old_skills[prev_i][3].clone(),
-                old_skills[i][0].clone(),
-                old_skills[i][1].clone(),
-                old_skills[i][2].clone(),
-            ];
-            ctx.set_carried_skills_override(attacker_idx, i, new_skills);
+        if slots.is_empty() { return; }
+        slots.rotate_right(1);
+        let mut rotated = slots.into_iter();
+        for (i, size) in sizes.into_iter().enumerate() {
+            let moved = rotated.by_ref().take(size).collect();
+            ctx.set_carried_skills_override(attacker_idx, i, moved);
         }
     }
 }
@@ -2575,7 +2571,7 @@ impl SkillEffect for LunBanSkillEffect {
 ///
 /// 实现现状：
 /// - 明：敌方携光系时本次威力+50（get_conditional_fixed_power_bonus，
-///   light 且 defender.types.contains('light') 时返回 +50）——✅ 与文本一致。
+///   敌方携带任一光技能时返回 +50）——✅ 与文本一致。
 /// - 暗：**已按文本修正（DBT-ENGINE-016 收敛，2026-09-25）**——应对状态成功时把
 ///   被应对方该技能**整场替换为「透射」技能**（光系物攻、能耗 1）。此前为移植期
 ///   误读实现（`set_skill_pierce_this_turn` + 抬克制下限 = 无视抵抗），已废弃；
@@ -2607,7 +2603,7 @@ impl SkillEffect for TouJingShiYanSkillEffect {
             .unwrap_or(SkillChoice::Light);
         if choice != SkillChoice::Light { return 0; }
         let defender = &state.sides[1 - attacker_idx].current_pet();
-        if defender.spec.types.contains(&"light".to_string()) {
+        if defender.carried_skills().iter().take(4).any(|s| s.r#type == "light") {
             50
         } else {
             0

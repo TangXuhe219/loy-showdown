@@ -1093,17 +1093,16 @@ impl TurnEndPhaseResolver {
 
         // 阶段3.16-20：技能变形（借用/取念/复写）回合末清空（对齐 Dart
         // turn_end_phase_resolver 3.16-20，审计 P0-10）。
-        // 写入变形时同时写了 skillOverrides[变形后技能.id].costDelta = -2；
-        // 清空 skillMorphs 须同步移除对应 skillOverrides 条目，避免 -2 能耗残留
-        //（此前引擎无清理点 ⇒ 变形跨回合残留、能耗被永久压低）。
+        // Temporary discounts are attached to the slot, never to permanent overrides.
         for side in &mut state.sides {
             for pet in &mut side.pets {
-                if let Some(morphs) = pet.skill_morphs.take() {
-                    // Rust 的 skill_overrides 以技能名为 key（写入点 effect_context
-                    // `entry(selected.name.clone())`），按变形后技能名移除。
-                    for morphed in morphs.values() {
-                        pet.skill_overrides.remove(&morphed.name);
-                    }
+                pet.vacant_morph_slots = 0;
+                // Only the paid charge survives. Other slots draw normally next turn.
+                if let (Some(slot), Some(map)) = (pet.charging_skill_index, &mut pet.skill_morphs) {
+                    map.retain(|k, _| *k == slot);
+                    if map.is_empty() { pet.skill_morphs = None; }
+                } else {
+                    pet.skill_morphs = None;
                 }
             }
         }
