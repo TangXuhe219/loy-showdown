@@ -3320,8 +3320,6 @@ impl SkillPhaseResolver {
                 state, attacker_idx, skill,
             ) {
                 // 特性级动态系别覆写（CORR-BATTLE-012，展翅等）。
-                // 注：Dart 中该覆写同时影响 STAB 判定；Rust 当前仅接入克制乘区通道，
-                // STAB 通道随带该类特性的特性实装时一并补（既有登记缺口）。
                 ty = trait_type;
             }
             ty
@@ -3556,6 +3554,12 @@ impl SkillPhaseResolver {
             d.push_channel("next_attack_flat", 0.0, next_attack_flat_bonus, "");
         }
 
+        // Keep STAB and matchup on the same effective type. Borrow the common path.
+        let changed;
+        let skill = if effective_type != skill.r#type {
+            changed = BattleSkillSpec { r#type: effective_type.clone(), ..skill.clone() };
+            &changed
+        } else { skill };
         let damage = engine.calculate_skill_damage(
             attacker,
             defender,
