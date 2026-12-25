@@ -302,12 +302,7 @@ impl SkillEffect for TianXinXuHangSkillEffect {
         }
     }
 }
-/// 示弱 — 自己+1层萌化。
-///
-/// 实际实现效果（对齐 Dart `ShiRuoSkillEffect` 萌化部分）：
-/// - 状态技能，自己 +1 层萌化
-/// - Dart 另有"速度永久+150"（permanentBuffs 通道），Rust 端 EffectContext
-///   暂无永久 buff 通道，永久速度增益留待后续扩展
+/// 示弱 — 获得一层萌化，永久速度+130。
 pub struct ShiRuoSkillEffect;
 impl SkillEffect for ShiRuoSkillEffect {
     fn apply_status_effect(
@@ -316,6 +311,7 @@ impl SkillEffect for ShiRuoSkillEffect {
         attacker_idx: usize,
         _skill: &BattleSkillSpec,
     ) {
+        ctx.add_permanent_stat(attacker_idx, crate::models::buff::BuffType::Speed, 13);
         ctx.add_moe_stacks(attacker_idx, 1);
     }
 }

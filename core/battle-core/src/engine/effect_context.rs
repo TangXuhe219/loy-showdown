@@ -362,6 +362,8 @@ pub trait EffectContext {
     /// 默认空实现（测试桩无语义）。
     fn add_level_down(&mut self, _side: usize, _stacks: i32) {}
     
+    fn add_permanent_stat(&mut self, _side: usize, _stat: BuffType, _stacks: i32) {}
+
     /// 增加萌化层数。
     fn add_moe_stacks(&mut self, side: usize, stacks: i32);
 
@@ -1475,6 +1477,14 @@ impl<'a> EffectContext for EngineContext<'a> {
         pet.level_down_stacks = (pet.level_down_stacks + stacks).max(0);
     }
     
+    fn add_permanent_stat(&mut self, side: usize, stat: BuffType, stacks: i32) {
+        let pet = self.state.sides[side].current_pet_mut();
+        let key = BuffKey::Typed { buff_type: stat, halved: false, source: None, from_trait: false };
+        pet.permanent_buffs.entry(key).or_insert(BuffEntry {
+            stacks: 0, polarity: BuffPolarity::Permanent, parasite_source: None, duration: None,
+        }).stacks += stacks;
+    }
+
     fn add_moe_stacks(&mut self, side: usize, stacks: i32) {
         if stacks <= 0 {
             return;

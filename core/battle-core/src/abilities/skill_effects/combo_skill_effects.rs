@@ -308,20 +308,7 @@ impl SkillEffect for JiFengCiSkillEffect {
         }
     }
 }
-/// 撒娇 — 3连击；本技能使用后：自己获得 1 层萌化 + 威力永久+20。
-///
-/// Dart 基准：`SaJiaoSkillEffect.onAfterSkillUsed`（combo_skill_effects.dart），
-/// 触发条件 `ownSkill.name == usedSkill.name`（仅本技能使用后自触发）。
-/// 行为要点与差异标注：
-/// - 萌化：Dart `pet.addMoe(1)`（受 devolutionChain 存在性/moeCap/拦截回调门控，
-///   无进化链精灵不加层）；Rust [EffectContext::add_moe_stacks] 已实现等价门控
-///   （2026-09-21 萌化上限系统：moe_cap + apply_devolution_by），语义一致。
-/// - 威力永久+20：Dart 写 `permanentBuffs[TypedBuffKey(BuffType.power, perStackValue=10)]`
-///   +2 层（宠内全技能威力 +10/层、换人不清除、可被驱散类效果影响）。
-///   Rust 端 `power_flat_delta` 尚未聚合 buffs/permanent_buffs 的威力条目
-///   （引擎聚合缺口，EffectContext 亦无 permanent_buffs 通用写入口），
-///   按交接文档 5.1 固定威力通道写 `skill_overrides.power_delta`
-///   （本技能 +20/次，换人清空）——差异标注，待引擎补威力 buff 聚合后可迁移。
+/// 撒娇 — 萌化一次，全技能永久威力+10。
 pub struct SaJiaoSkillEffect;
 impl SkillEffect for SaJiaoSkillEffect {
     fn on_after_skill_used(
@@ -337,8 +324,7 @@ impl SkillEffect for SaJiaoSkillEffect {
         }
         // 1. 自己获得 1 层萌化（Dart addMoe 有门控，见上方差异标注）
         ctx.add_moe_stacks(side_idx, 1);
-        // 2. 威力永久+20（Dart permanentBuffs power +2 层，见上方差异标注）
-        ctx.add_skill_power_delta(side_idx, &own_skill.name, 20);
+        ctx.add_permanent_stat(side_idx, crate::models::buff::BuffType::Power, 1);
     }
 }
 /// 叠势 — 2连击；己方任意技能应对成功后，本技能连击数永久+2。
@@ -769,30 +755,27 @@ mod tests {
         }
         assert_eq!(state.sides[0].current_pet().moe_stacks, 0);
         assert_eq!(
-            state.sides[0].current_pet().skill_overrides.get("撒娇").map(|o| o.power_delta),
-            None
+            state.sides[0].current_pet().buff_power_flat_delta(), 0
         );
 
-        // 使用本技能：萌化 +1、威力永久 +20
+        // 使用本技能：萌化 +1、威力永久 +10
         {
             let mut ctx = EngineContext::new_status(&mut state, 0);
             effect.on_after_skill_used(&mut ctx, 0, &own, &own);
         }
         assert_eq!(state.sides[0].current_pet().moe_stacks, 1);
         assert_eq!(
-            state.sides[0].current_pet().skill_overrides.get("撒娇").map(|o| o.power_delta),
-            Some(20)
+            state.sides[0].current_pet().buff_power_flat_delta(), 10
         );
 
-        // 累积：再使用 2 次 → 萌化 +3、威力永久 +60
+        // 累积：再使用 2 次 → 萌化 +3、威力永久 +30
         for _ in 0..2 {
             let mut ctx = EngineContext::new_status(&mut state, 0);
             effect.on_after_skill_used(&mut ctx, 0, &own, &own);
         }
         assert_eq!(state.sides[0].current_pet().moe_stacks, 3);
         assert_eq!(
-            state.sides[0].current_pet().skill_overrides.get("撒娇").map(|o| o.power_delta),
-            Some(60)
+            state.sides[0].current_pet().buff_power_flat_delta(), 30
         );
     }
 
