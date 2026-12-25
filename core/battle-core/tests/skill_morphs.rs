@@ -370,3 +370,27 @@ fn legal_actions_drop_skill_when_effective_cost_exceeds_energy() {
         .any(|a| matches!(a, BattleAction::UseSkill { skill_index, .. } if *skill_index == 1));
     assert!(has_charge, "聚能应始终可用");
 }
+
+#[test]
+fn exclusive_only_sources_leave_borrow_and_read_slots_empty() {
+    for name in ["过山车", "疾风连袭", "恶念交换", "疾风涡轮", "做好事",
+                 "吃独食", "月蚀", "荒芜之噬", "圣龙狂斩"] {
+        for source in ["借用", "取念"] {
+            let action = skill(source);
+            let mut state = battle(
+                vec![pet("a", "机幕方舟", vec![action.clone()]), pet("b", "队友", vec![skill(name)])],
+                vec![pet("c", "对方", vec![skill(name)])],
+            );
+            let mut ctx = EngineContext::new(&mut state, 0, 0);
+            if source == "借用" {
+                JieYongSkillEffect.on_turn_start(&mut ctx, 0, &action, 1);
+            } else {
+                QuNianSkillEffect.on_turn_start(&mut ctx, 0, &action, 1);
+            }
+            assert!(state.sides[0].current_pet().vacant_morph(0), "{source} -> {name}");
+        }
+    }
+    let mut future = skill("新专属");
+    future.legendary_exclusive = true;
+    assert!(!future.is_morph_target());
+}

@@ -63,7 +63,12 @@ impl BattleSkillSpec {
     /// Source ownership never grants permission to copy a legendary exclusive.
     #[inline]
     pub fn is_morph_target(&self) -> bool {
-        !self.is_common && !self.legendary_exclusive
+        // Older snapshots omit the flag. Ownership does not change eligibility.
+        !self.is_common && !self.legendary_exclusive && !matches!(
+            self.name.as_str(),
+            "过山车" | "疾风连袭" | "恶念交换" | "疾风涡轮" | "做好事"
+                | "吃独食" | "月蚀" | "荒芜之噬" | "圣龙狂斩"
+        )
     }
 
     /// 是否为攻击技能。
