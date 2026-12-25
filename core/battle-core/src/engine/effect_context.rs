@@ -692,6 +692,7 @@ pub trait EffectContext {
     
     /// 获取当前回合数。
     fn get_turn(&self) -> i32;
+    fn defeated_trait(&self, side: usize) -> Option<String> { self.get_trait_name_of(side) }
     
     /// 设置阵亡回合。
     fn set_fainted_turn(&mut self, side: usize, turn: i32);
@@ -2185,6 +2186,13 @@ impl<'a> EffectContext for EngineContext<'a> {
         *pet.mechanical_variant_reduction.entry(skill_id.to_string()).or_insert(0) += amount;
     }
     
+
+    fn defeated_trait(&self, side: usize) -> Option<String> {
+        let team = &self.state.sides[side];
+        let slot = self.state.phase_context.defeated_slot.unwrap_or(team.current_idx);
+        team.pets.get(slot)?.spec.trait_name.clone()
+    }
+
     fn get_turn(&self) -> i32 {
         self.state.turn
     }
