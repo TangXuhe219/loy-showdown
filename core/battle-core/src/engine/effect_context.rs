@@ -923,6 +923,8 @@ pub trait EffectContext {
     fn swap_carried_skills_with_opponent(&mut self, side: usize) -> bool;
 
     /// 读取指定 side 当前精灵本回合回复量（伪造账单用）。
+    fn actual_healing_total(&self, _side: usize) -> i32 { 0 }
+    fn schedule_reboot(&mut self, _side: usize) {}
     fn get_healed_this_turn(&self, side: usize) -> i32;
 
     /// 借用：回合开始时随机变形为己方队伍其他精灵的技能。
@@ -1269,6 +1271,10 @@ impl<'a> EffectContext for EngineContext<'a> {
         } else {
             let polarity = if new_stacks > 0 { BuffPolarity::Positive } else { BuffPolarity::Negative };
             pet.buffs.insert(key, BuffEntry { stacks: new_stacks, polarity, parasite_source: None, duration: None });
+        }
+        // Count applications, not stacks. Self-inflicted penalties do not qualify.
+        if delta < 0 && side != self.attacker_idx {
+            self.state.sides[self.attacker_idx].current_pet_mut().inflicted_stat_drops += 1;
         }
         // 9D-4（2026-09-10）：能力等级变化结构化事件（ctx 漏斗主路径，abilities
         // 122 调用点收敛于此；skill_effect_handler 内联 fallback 漏斗无 state 访问
@@ -2944,6 +2950,12 @@ impl<'a> EffectContext for EngineContext<'a> {
         true
     }
 
+    fn actual_healing_total(&self, side: usize) -> i32 {
+        self.state.sides[side].current_pet().actual_healing_total
+    }
+    fn schedule_reboot(&mut self, side: usize) {
+        self.state.sides[side].current_pet_mut().reboot_until = Some(self.state.turn + 1);
+    }
     fn get_healed_this_turn(&self, side: usize) -> i32 {
         self.state.sides[side].current_pet().healed_this_turn
     }

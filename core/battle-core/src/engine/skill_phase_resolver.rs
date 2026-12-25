@@ -1384,9 +1384,6 @@ impl SkillPhaseResolver {
         // - used_skill_energy_cost_sum_this_turn：双方基础能耗总和（回合末轮转，
         //   供基因编辑的「基础能耗变为上回合双方技能能耗之和」）。
         state.used_skill_types_this_turn.insert(skill.r#type.clone());
-        *state.skill_type_use_counts[attacker_idx]
-            .entry(skill.r#type.clone())
-            .or_insert(0) += 1;
         state.used_skill_energy_cost_sum_this_turn += skill.energy_cost;
         // ADR-042 基建：追踪每侧最近使用过的技能（翻垃圾桶「敌方最近使用过的技能」）
         state.last_used_skill_by_side[attacker_idx] = Some(skill.clone());
@@ -1419,7 +1416,8 @@ impl SkillPhaseResolver {
         // - is_charge_release：释放已蓄力技能 → 清空蓄力状态，能耗绝对 0
         let charging_idx = state.sides[attacker_idx].current_pet().charging_skill_index;
         let no_charge = state.sides[attacker_idx].current_pet().next_skill_no_charge;
-        let is_charge_start = is_charge_skill && charging_idx.is_none() && !no_charge;
+        let mastered = skill.name == "画龙点睛" && state.sides[attacker_idx].current_pet().charge_starts >= 2;
+        let is_charge_start = is_charge_skill && charging_idx.is_none() && !no_charge && !mastered;
         let is_charge_release = charging_idx == Some(skill_index as i32) && is_charge_skill;
 
         // 一次性"下次技能能耗变化"消费（对齐 Dart _calculateEffectiveCost L1364-1387）：
@@ -1484,6 +1482,7 @@ impl SkillPhaseResolver {
                 .lose_energy(effective_cost);
             // 逐宠累计消耗（ADR-305「碎银」）：蓄力开始同样计入（实际扣除量）。
             state.sides[attacker_idx].current_pet_mut().cumulative_energy_spent += effective_cost;
+            state.sides[attacker_idx].current_pet_mut().charge_starts += 1;
             state.sides[attacker_idx].current_pet_mut().charging_skill_index = Some(skill_index as i32);
             state.add_log(format!(
                 "  {} {} 进入蓄力状态（技能:{}，能耗:{}，剩余能量:{}）",
@@ -1666,6 +1665,7 @@ impl SkillPhaseResolver {
             (effective_cost + burst_cost_delta).max(0)
         };
 
+        *state.skill_type_use_counts[attacker_idx].entry(skill.r#type.clone()).or_insert(0) += 1;
         // 技能自带冷却（2026-09-25 新增）：技能「已确认释放」后给自身挂冷却。
         // 走与威慑/上锁/破防/一意孤行同一条 `add_skill_cooldown` 漏斗（名称键 +
         // 施加标记 ⇒ 施加回合不递减，a 回合使用、a+N+1 恢复）。
@@ -1692,6 +1692,7 @@ impl SkillPhaseResolver {
         }
 
         // 状态/防御技能：调用处理器
+        if skill.is_status() { state.used_status_skill_this_turn.insert(attacker_idx); }
         if skill.is_status() || skill.is_defense() {
             // 7D-4（2026-09-10）：非攻击技能结构化事件（对齐 Dart
             // _applyNonAttackSkillEffects，skill_phase_resolver.dart:3984-3998）——
@@ -1792,6 +1793,7 @@ impl SkillPhaseResolver {
                     0,
                 );
             }
+            engine.skill_effect_registry.invoke_after_skill_used(state, attacker_idx, &skill);
             // 状态/防御技能同样消耗「下回合所选技能使用次数+1」挂起计数
             // （电磁偏转为防御技能，其额度由下一次技能行动兑现）
             if !Self::resolve_extra_uses(

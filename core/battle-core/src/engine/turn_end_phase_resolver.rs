@@ -902,6 +902,14 @@ impl TurnEndPhaseResolver {
         if state.sides[side_idx].current_pet().fainted {
             return false;
         }
+        let turn = state.turn;
+        let pet = state.sides[side_idx].current_pet_mut();
+        if pet.reboot_until.is_some_and(|end| turn <= end) && pet.reboot_last != Some(turn) {
+            pet.reboot_last = Some(turn);
+            state.add_log("  [重启] 回合末返场".to_owned());
+            return crate::engine::switch_phase_resolver::SwitchPhaseResolver::perform_instant_switch_out_and_in(
+                state, engine, side_idx);
+        }
         if !state.sides[side_idx].current_pet().pending_return_this_turn {
             return false;
         }

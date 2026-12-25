@@ -48,6 +48,11 @@ impl SkillEffect for ZhouHuoSkillEffect {
 /// （能耗下限 0 由引擎保证；换人清空与 overrides 通道语义一致）。
 pub struct ShenHongLongJiSkillEffect;
 impl SkillEffect for ShenHongLongJiSkillEffect {
+    fn get_conditional_cost_delta(&self, state: &crate::models::battle_state::BattleState,
+        side: usize, _: &BattleSkillSpec) -> i32 {
+        -2 * state.sides[side].current_pet().charge_starts
+    }
+
     fn on_after_skill_used(
         &self,
         ctx: &mut dyn EffectContext,
@@ -600,11 +605,8 @@ impl SkillEffect for SuiYinSkillEffect {
         ctx: &mut dyn EffectContext,
         side_idx: usize,
         _skill: &BattleSkillSpec,
-        used_skill: &BattleSkillSpec,
+        _used_skill: &BattleSkillSpec,
     ) {
-        if used_skill.name != Self::SKILL_NAME {
-            return;
-        }
         let spent = ctx.get_cumulative_energy_spent(side_idx);
         let current_delta = ctx.get_skill_cost_delta(side_idx, Self::SKILL_NAME);
         // 已触发次数从 cost_delta 反推（幂等：同累计值重复调用不重复扣减）

@@ -239,6 +239,16 @@ pub struct PetBattleState {
     pub skill_face_source: SkillFaceSource,
     /// 本回合回复量。
     pub healed_this_turn: i32,
+    #[serde(default)]
+    pub actual_healing_total: i32,
+    #[serde(default)]
+    pub charge_starts: i32,
+    #[serde(default)]
+    pub inflicted_stat_drops: i32,
+    #[serde(default)]
+    pub reboot_until: Option<i32>,
+    #[serde(default)]
+    pub reboot_last: Option<i32>,
     /// 迸发入场回合号。
     pub burst_entry_turn: i32,
     /// 下次攻击威力倍率。
@@ -450,6 +460,7 @@ impl PetBattleState {
         };
         self.current_hp += actual;
         self.healed_this_turn += actual;
+        self.actual_healing_total += actual.max(0);
         actual
     }
 
@@ -2171,6 +2182,11 @@ impl PetBattleState {
             // 播种方显式声明（`SnapPet.skill_face_source = "assumed"`）。
             skill_face_source: SkillFaceSource::Carried,
             healed_this_turn: 0,
+            actual_healing_total: 0,
+            charge_starts: 0,
+            inflicted_stat_drops: 0,
+            reboot_until: None,
+            reboot_last: None,
             burst_entry_turn: 0,
             next_attack_power_multiplier: None,
             next_attack_power_flat_bonus: None,
