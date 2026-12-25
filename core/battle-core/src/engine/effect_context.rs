@@ -786,6 +786,8 @@ pub trait EffectContext {
 
     /// 读取当前选择技能的明/暗分支（供 on_after_skill_used 等无 choice 参数的钩子查询）。
     fn get_current_skill_choice(&self) -> Option<crate::models::skill_choice::SkillChoice>;
+    fn active_cost_delta(&self, _side: usize) -> Option<i32> { None }
+    fn timed_cost_on_slots(&mut self, _side: usize, _selected: Option<bool>, _amount: i32) {}
 
     /// 获取指定 side 当前精灵的萌化层数。
     fn get_moe_stacks(&self, side: usize) -> i32;
@@ -1097,6 +1099,7 @@ pub trait EffectContext {
     fn clear_ice_skill_usage(&mut self, side: usize);
 
     /// 读取本场累计消耗能量（整点报时判定用，对齐 Dart `state.totalEnergySpent`）。
+    fn resolved_action_cost(&self, _side: usize) -> Option<i32> { None }
     fn get_total_energy_spent(&self) -> i32;
 
     /// 查询「狂欢开始」随机精灵是否已生成（幂等保护）。
@@ -2554,6 +2557,28 @@ impl<'a> EffectContext for EngineContext<'a> {
         }
     }
 
+    fn active_cost_delta(&self, side: usize) -> Option<i32> {
+        self.state.phase_context.active_cost_delta.filter(|(i,_)| *i == side).map(|(_,n)| n)
+    }
+
+    fn timed_cost_on_slots(&mut self, side: usize, selected: Option<bool>, amount: i32) {
+        let chosen = self.state.phase_context.selected_skill_indices_this_turn[side];
+        let pet = self.state.sides[side].current_pet();
+        // Only copy identity keys for the affected moves, never clone skill specs.
+        let mut names: [Option<String>; 4] = Default::default();
+        for (slot, skill) in pet.runtime_skills_refs().into_iter().take(4).enumerate() {
+            if skill.is_common { continue; }
+            let applies = selected.map_or_else(|| skill.is_attack(), |include| include == (chosen == Some(slot)));
+            if applies { names[slot] = Some(skill.name.clone()); }
+        }
+        let pet = self.state.sides[side].current_pet_mut();
+        for name in names.into_iter().flatten() {
+            let entry = pet.skill_overrides.entry(name).or_default();
+            entry.timed_cost_delta += amount;
+            entry.duration = Some(3);
+        }
+    }
+
     fn get_current_skill_choice(&self) -> Option<crate::models::skill_choice::SkillChoice> {
         self.state.phase_context.current_skill_choice
             .as_ref()
@@ -3371,6 +3396,11 @@ impl<'a> EffectContext for EngineContext<'a> {
 
     fn clear_ice_skill_usage(&mut self, side: usize) {
         self.state.sides[side].current_pet_mut().used_ice_skill_ids.clear();
+    }
+
+    fn resolved_action_cost(&self, side: usize) -> Option<i32> {
+        let (slot, cost) = self.state.phase_context.action_costs[side]?;
+        (slot == self.state.sides[side].current_idx).then_some(cost)
     }
 
     fn get_total_energy_spent(&self) -> i32 {

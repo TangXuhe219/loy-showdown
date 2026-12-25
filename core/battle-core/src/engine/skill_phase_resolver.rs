@@ -1501,6 +1501,8 @@ impl SkillPhaseResolver {
             }
         }
 
+        // Snapshot after discounts but before energy shortfall (paying HP is not a discount).
+        state.phase_context.active_cost_delta = Some((attacker_idx, energy_cost - skill.energy_cost));
         // 蓄力开始：扣能量 → 进入蓄力状态 → 跳过伤害结算
         if is_charge_start {
             // 能量不足处理（对齐 Dart 蓄力开始路径 L1580-1601）：
@@ -1705,6 +1707,9 @@ impl SkillPhaseResolver {
         } else {
             (effective_cost + burst_cost_delta).max(0)
         };
+
+        state.phase_context.action_costs[attacker_idx] =
+            Some((state.sides[attacker_idx].current_idx, effective_cost));
 
         // 技能自带冷却（2026-09-25 新增）：技能「已确认释放」后给自身挂冷却。
         // 走与威慑/上锁/破防/一意孤行同一条 `add_skill_cooldown` 漏斗（名称键 +
@@ -5330,6 +5335,7 @@ impl SkillPhaseResolver {
         // 覆写 / 迸发 / 一次性 delta 等一切能耗修正都不应作用于它。
         // 作用面：目前唯一通用技能 = 聚能（`models::common_skill`，0 能耗）。
         // 注意：仅跳过**能耗修正段**，技能本身照常执行（聚能回复能量）。
+        if skill.name == "岩脉崩毁" { return 4; }
         let mut energy_cost = skill.energy_cost;
         if !skill.is_common {
         // ── 乘区通道（cost_change，CORR-BATTLE-012 批D 重构）──
@@ -5342,6 +5348,12 @@ impl SkillPhaseResolver {
         let self_cost_inc = engine.ability_hooks.get_self_cost_increase(state, attacker_idx, &skill);
         let opp_cost_inc = engine.ability_hooks.get_opponent_energy_cost_increase(state, defender_idx);
         cost_change += self_cost_inc + opp_cost_inc;
+        cost_change -= state.sides[attacker_idx].current_pet().water_wing_discount();
+        let active = state.sides[attacker_idx].current_pet();
+        if skill.r#type == "electric" && active.trait_buffs.contains_key("生物电")
+            && active.burst_entry_turn >= 0 && state.turn == active.burst_entry_turn {
+            cost_change -= 2;
+        }
 
         // 冻结触发的全技能能耗修正（ADR-108 P0-1，回合作用域）：
         // 施放者身上的计数（每次被「捉迷藏/抓到你了」方施加冻结事件 +1，不按
@@ -5361,21 +5373,21 @@ impl SkillPhaseResolver {
         // - attackCostIncrease（聒噪+2）：敌方全攻击技能能耗+2（攻击技能生效）
         // - selectedSkillCostIncrease（操控+7）：敌方本回合选中技能能耗+7
         // - otherSkillCostIncrease（激怒+3）：敌方其他技能能耗+3
-        let enemy_buffs = &state.sides[defender_idx].current_pet().trait_buffs;
+        let cost_buffs = &state.sides[attacker_idx].current_pet().trait_buffs;
         // CORR-BATTLE-011(2026-09-24):costIncrease 按文本为「全技能能耗+1/层」,
         // 移出攻击技门槛;增/减益双向封顶 ±10(最高能耗技能即 10,多了无意义)。
-        if let Some(&stacks) = enemy_buffs.get("costIncrease") {
+        if let Some(&stacks) = cost_buffs.get("costIncrease") {
             cost_change += stacks.min(10);
         }
         if skill.is_attack() {
-            if let Some(&stacks) = enemy_buffs.get("attackCostIncrease") {
+            if let Some(&stacks) = cost_buffs.get("attackCostIncrease") {
                 cost_change += stacks.min(10);
             }
         }
-        if let Some(&stacks) = enemy_buffs.get("selectedSkillCostIncrease") {
+        if let Some(&stacks) = cost_buffs.get("selectedSkillCostIncrease") {
             cost_change += stacks;
         }
-        if let Some(&stacks) = enemy_buffs.get("otherSkillCostIncrease") {
+        if let Some(&stacks) = cost_buffs.get("otherSkillCostIncrease") {
             cost_change += stacks;
         }
         // 自己（attacker_idx）标记 → 攻击方能耗增减：
@@ -5388,6 +5400,10 @@ impl SkillPhaseResolver {
             let my_pet = &state.sides[attacker_idx].current_pet();
             if let Some(&delta) = my_pet.trait_buffs.get("nextSkillCostDelta") {
                 cost_change += delta;
+            }
+            // The switch hook stores trigger count, not a flat cost reduction.
+            if let Some(&stacks) = my_pet.trait_buffs.get("珊瑚骨") {
+                cost_change -= stacks * 3;
             }
             if let Some(&reduction) = my_pet.trait_buffs.get("costReduction") {
                 // CORR-BATTLE-011:减能耗增益同样封顶 10
@@ -5413,7 +5429,7 @@ impl SkillPhaseResolver {
             }
             // 技能永久能耗覆写（对齐 Dart 第 6 通道 / totalCostIncrease；中央聚合）
             if let Some(over) = my_pet.skill_overrides.get(&skill.name) {
-                cost_change += over.cost_delta;
+                cost_change += over.cost_delta + over.timed_cost_delta;
             }
             // 巧变变形技能的能耗-1（槽位级应用，语义与 Dart 等价）
             if let Some(morphs) = my_pet.qiao_bian_morphs.as_ref() {

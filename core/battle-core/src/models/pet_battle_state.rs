@@ -1222,6 +1222,12 @@ impl PetBattleState {
         self.extra_skills.iter().any(|s| !s.is_common)
     }
 
+    pub fn water_wing_discount(&self) -> i32 {
+        self.trait_buffs.get("水翼推进")
+            .or_else(|| self.trait_buffs.get("水翼飞升"))
+            .copied().unwrap_or(0).clamp(0, 99)
+    }
+
     /// **携带**技能里的 0 能耗数量（「贮藏」消费；单源实现，L1-016）。
     ///
     /// 2026-10-31 用户实机口径：贮藏 = 自己双攻 +50%，**每携带 1 个 0 能耗技能额外 +50%**
@@ -1235,10 +1241,11 @@ impl PetBattleState {
     /// 走 [`Self::carried_skills`]（`carried_skills_override` 优先 = 过山车/隐藏条款覆写），
     /// 与传动/槽位规则的「已装备」口径同源。
     pub fn carried_zero_cost_skill_count(&self) -> i32 {
+        let discount = self.water_wing_discount();
         self.carried_skills()
             .iter()
             .take(4)
-            .filter(|s| s.energy_cost == 0)
+            .filter(|s| s.energy_cost <= discount)
             .count() as i32
     }
 

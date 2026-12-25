@@ -8,6 +8,10 @@ use crate::models::battle_skill_spec::BattleSkillSpec;
 pub struct LangChaoTrait;
 
 impl Trait for LangChaoTrait {
+    fn get_self_cost_increase(&self, state: &crate::models::battle_state::BattleState, side: usize, _: &BattleSkillSpec) -> i32 {
+        -state.sides[side].current_pet().trait_buffs.get("浪潮").copied().unwrap_or(0) * 2
+    }
+
     fn on_after_skill_damage(&self, ctx: &mut dyn EffectContext,
         attacker_idx: usize,
         _defender_idx: usize,
@@ -19,6 +23,7 @@ impl Trait for LangChaoTrait {
     ) {
         if skill.r#type != "water" { return; }
         // 全技能能耗-2（由引擎层通过 totalCostReduction 处理）
-        ctx.add_trait_buff(attacker_idx, "浪潮", 1);
+        let current = ctx.get_trait_buff_stacks(attacker_idx, "浪潮");
+        ctx.add_trait_buff(attacker_idx, "浪潮", current + 1);
     }
 }

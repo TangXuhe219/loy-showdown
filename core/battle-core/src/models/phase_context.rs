@@ -46,6 +46,8 @@ pub struct PhaseContext {
     pub burst_count: i32,
     /// 技能阶段：当前选择技能的分支。
     pub current_skill_choice: Option<String>,
+    #[serde(default)]
+    pub active_cost_delta: Option<(usize, i32)>,
     /// 技能阶段：被击败精灵的中毒状态层数（感染病用）。
     ///
     /// 引擎在阵亡结算（6a process_faints）**之前**捕获（对齐 Dart
@@ -62,6 +64,8 @@ pub struct PhaseContext {
     /// 6/7/8）从快照重建 skill_actions，避免重新从 actions 推导导致换人后的
     /// 新精灵被错误分配技能。阶段结束时随 [Self::reset_skill] 清空。
     pub selected_skill_indices_this_turn: [Option<usize>; 2],
+    #[serde(default)]
+    pub action_costs: [Option<(usize, i32)>; 2],
     /// 抑制日志输出（伤害预计算阶段使用）。
     pub suppress_logs: bool,
     // Scoped to the post-damage callback after a possible replacement.
@@ -79,6 +83,7 @@ impl PhaseContext {
 
     /// 重置回合开始特性阶段字段。
     pub fn reset_turn_start(&mut self) {
+        self.action_costs = [None; 2];
         self.predicted_max_incoming_damage = [0; 2];
     }
 
@@ -100,6 +105,7 @@ impl PhaseContext {
         self.pending_extra_burst_attacker = None;
         self.burst_count = 0;
         self.current_skill_choice = None;
+        self.active_cost_delta = None;
         self.defeated_pet_poison_stacks = None;
         self.selected_skill_indices_this_turn = [None, None];
         self.countered_skill_specs.clear();
