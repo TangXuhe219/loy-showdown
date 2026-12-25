@@ -17,7 +17,8 @@
 //!   real_gap / states_solved / leaf_evaluations / solve_elapsed_ms + 残局 metrics）。
 //!   默认 `rollout_samples=1` 时叶值方差大，GTO 值仅作粗探矿；正式比较请对齐 Stage 1
 //!   的 K=8（或明确报告 K）。同 op 双侧默认只解 side0 一档（`--endgame-gto-both-sides` 可关）；
-//!   `--limit` 抽样按局轮转均匀覆盖（避免只落在前几局）。
+//!   `--limit` 抽样按局轮转均匀覆盖（避免只落在前几局）；`--endgame-leaf-mode static`
+//!   用零 rollout 静态叶（命格差 + 能量/成长/HP 势能 tie-break；非精确终局值）做便宜基线。
 //!
 //! 边界（L1-019）：原型/探矿用；真值动作仅作离线 oracle 评估，不进入 observed 特征；
 //! 不改引擎/规则/产品默认路径。`human_clone_v2` 分布只用公开状态特征。
@@ -39,7 +40,7 @@ use battle_ai::endgame::{
 };
 use battle_ai::multi_turn_solver::{
     best_response_against_policy, engine_action_class, exploitability, solve_finite_horizon,
-    ActionAbstraction, EngineDuelGame, SimultaneousMoveGame,
+    ActionAbstraction, EngineDuelGame, LeafEvalMode, SimultaneousMoveGame,
 };
 use battle_core::engine::legal_action_generator::LegalActionGenerator;
 use battle_core::models::battle_action::BattleAction;
@@ -154,6 +155,11 @@ struct Args {
     /// 零和博弈下侧 1 值 = 1 - side0 值，先解一档可省约一半算力）。
     #[arg(long, default_value_t = false)]
     endgame_gto_both_sides: bool,
+
+    /// endgame_gto_eval：叶值模式 `rollout`（默认，既有确定性 rollout）| `static`
+    /// （零 rollout 便宜静态叶：命格差 + 能量/成长/HP 势能 tie-break；非精确终局值）。
+    #[arg(long, default_value = "rollout")]
+    endgame_leaf_mode: String,
 }
 
 fn endgame_config_from_args(args: &Args) -> EndgameConfig {
@@ -196,6 +202,21 @@ fn parse_abstraction(name: &str, fine_max: usize) -> Result<ActionAbstraction> {
             max_actions: fine_max.max(1),
         }),
         other => bail!("未知 abstraction: {other}（期望 coarse | fine）"),
+    }
+}
+
+fn parse_leaf_mode(name: &str) -> Result<LeafEvalMode> {
+    match name {
+        "rollout" => Ok(LeafEvalMode::Rollout),
+        "static" => Ok(LeafEvalMode::StaticHeuristic),
+        other => bail!("未知 endgame-leaf-mode: {other}（期望 rollout | static）"),
+    }
+}
+
+fn leaf_mode_label(mode: LeafEvalMode) -> &'static str {
+    match mode {
+        LeafEvalMode::Rollout => "rollout",
+        LeafEvalMode::StaticHeuristic => "static",
     }
 }
 
@@ -686,6 +707,7 @@ fn eval_exploitability_state(
     heuristic_leaf: bool,
     matrix_iterations: usize,
     with_leaf_calib: bool,
+    leaf_mode: LeafEvalMode,
 ) -> Value {
     let d = &cap.decision;
     let state = &cap.state;
@@ -695,7 +717,8 @@ fn eval_exploitability_state(
         .with_row_side(row_side)
         .with_abstraction(abstraction)
         .with_heuristic_leaf(heuristic_leaf)
-        .with_rollout_samples(rollout_samples);
+        .with_rollout_samples(rollout_samples)
+        .with_leaf_mode(leaf_mode);
     let row_actions = game.actions(state, 0);
     let col_actions = game.actions(state, 1);
     let sol = solve_finite_horizon(&game, matrix_iterations);
@@ -1065,6 +1088,7 @@ fn main() -> Result<()> {
         "heuristic" => true,
         other => bail!("未知 leaf-rollout: {other}（期望 random | heuristic）"),
     };
+    let leaf_mode = parse_leaf_mode(&args.endgame_leaf_mode)?;
     let threads = if args.threads == 0 {
         std::thread::available_parallelism()
             .map(|n| n.get())
@@ -1118,6 +1142,7 @@ fn main() -> Result<()> {
                             heuristic_leaf,
                             matrix_iterations,
                             false,
+                            leaf_mode,
                         );
                         let elapsed_ms = t0.elapsed().as_millis() as f64;
                         if let Some(obj) = v.as_object_mut() {
@@ -1173,6 +1198,7 @@ fn main() -> Result<()> {
                     "horizon": horizon,
                     "rollout_samples": rollout_samples,
                     "leaf_rollout": args.leaf_rollout.as_str(),
+                    "leaf_mode": leaf_mode_label(leaf_mode),
                     "rollout_turns": rollout_turns,
                     "matrix_iterations": matrix_iterations,
                     "limit": args.limit,
@@ -1255,6 +1281,7 @@ fn main() -> Result<()> {
                             heuristic_leaf,
                             matrix_iterations,
                             with_leaf_calib,
+                            LeafEvalMode::Rollout,
                         );
                         let mut guard = results.lock().unwrap();
                         guard[i] = Some(v);

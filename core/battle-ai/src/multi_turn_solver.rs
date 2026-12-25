@@ -422,6 +422,16 @@ pub enum ActionAbstraction {
     Fine { max_actions: usize },
 }
 
+/// 叶值评估档位（探矿用；原型，不接产品）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LeafEvalMode {
+    /// 既有 behavior：确定性 rollout（`rollout_turns` 截断后走截断回报）。
+    Rollout,
+    /// 便宜静态叶：零 rollout，直接用 `MctsAgent::static_state_value`
+    /// （命格差主导 + 同命格下能量/成长/HP 势能 tie-break；非精确终局值）。
+    StaticHeuristic,
+}
+
 /// 引擎动作类：0=Attack / 1=Defense / 2=Status / 3=Gather / 4=Switch / 5=Other。
 ///
 /// 与 `EngineDuelGame` 粗抽象同一分类实现（公开给探矿/策略映射复用，避免复制分类规则）。
@@ -454,6 +464,7 @@ pub struct EngineDuelGame {
     row_side: usize,
     abstraction: ActionAbstraction,
     heuristic_leaf: bool,
+    leaf_mode: LeafEvalMode,
 }
 
 impl EngineDuelGame {
@@ -466,7 +477,14 @@ impl EngineDuelGame {
             row_side: 0,
             abstraction: ActionAbstraction::Coarse,
             heuristic_leaf: false,
+            leaf_mode: LeafEvalMode::Rollout,
         }
+    }
+
+    /// 叶值档位：默认 `Rollout`（旧行为）；`StaticHeuristic` 为便宜静态叶（非精确）。
+    pub fn with_leaf_mode(mut self, leaf_mode: LeafEvalMode) -> Self {
+        self.leaf_mode = leaf_mode;
+        self
     }
 
     pub fn with_rollout_samples(mut self, samples: u32) -> Self {
@@ -560,6 +578,9 @@ impl SimultaneousMoveGame for EngineDuelGame {
     }
 
     fn leaf_value(&self, state: &Self::State) -> f64 {
+        if self.leaf_mode == LeafEvalMode::StaticHeuristic {
+            return MctsAgent::static_state_value(state, self.row_side).clamp(0.0, 1.0);
+        }
         let seed = fnv1a32(self.state_key(state).as_bytes());
         let mut rng = SimpleRng::from_seed(seed);
         let rollout: Option<Box<dyn crate::rollout_policy::RolloutPolicy>> = if self.heuristic_leaf
@@ -954,6 +975,22 @@ mod tests {
         let sol2 = solve_finite_horizon(&game, 200);
         assert_eq!(sol.value, sol2.value);
         assert_eq!(sol.strategies.len(), sol2.strategies.len());
+    }
+
+    #[test]
+    fn static_heuristic_leaf_is_zero_sum_and_rollout_free() {
+        let state = engine_test_state();
+        let g0 = EngineDuelGame::new(state.clone(), 1, 20)
+            .with_row_side(0)
+            .with_leaf_mode(LeafEvalMode::StaticHeuristic);
+        let g1 = EngineDuelGame::new(state.clone(), 1, 20)
+            .with_row_side(1)
+            .with_leaf_mode(LeafEvalMode::StaticHeuristic);
+        let v0 = SimultaneousMoveGame::leaf_value(&g0, &state);
+        let v1 = SimultaneousMoveGame::leaf_value(&g1, &state);
+        assert!((0.0..=1.0).contains(&v0) && (0.0..=1.0).contains(&v1));
+        assert!((v0 + v1 - 1.0).abs() < 1e-9, "静态叶应零和: {v0} + {v1}");
+        assert_eq!(v0, SimultaneousMoveGame::leaf_value(&g0, &state));
     }
 
     #[test]
