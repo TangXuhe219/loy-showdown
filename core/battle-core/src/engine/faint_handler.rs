@@ -496,6 +496,8 @@ impl FaintHandler {
         // 换人清除可清异常状态（CORR-BATTLE-012 补接，对齐 Dart clearDebuffs
         // 调用点 faint_handler.dart:561）：中毒/灼烧/寄生/麻痹清，冻结/眩晕保留。
         old_pet.clear_switch_clearable_statuses();
+        // 已获准的脱离实际完成后才清除新禁足，既不传给替补，也不冻结在后排。
+        old_pet.switch_lock_turns = 0;
 
         // 2.5 暗涌印记离场效果（CORR-BATTLE-012 接线，对齐 Dart
         // FaintHandler.completeForceSwitch → applyDarkSurgeOnSwitchOut：阵亡/

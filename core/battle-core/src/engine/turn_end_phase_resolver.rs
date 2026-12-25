@@ -241,6 +241,17 @@ impl TurnEndPhaseResolver {
         // 阶段3.7：回合末特性后触发被动监听 invokeTurnEnd
         engine.skill_effect_registry.invoke_turn_end(state, side_idx, state.turn);
 
+        if state.sides[side_idx].current_pet_mut().trait_buffs.remove("羽刃_回合末脱离").is_some()
+            && !state.sides[side_idx].current_pet().fainted {
+            let pet = state.sides[side_idx].current_pet_mut();
+            pet.pending_switch_out = true;
+            pet.pending_switch_out_is_emergency = true;
+            pet.pending_force_switch_opts = Some((false, true, true));
+            crate::engine::skill_phase_resolver::SkillPhaseResolver::consume_pending_switch_out(
+                state, engine, side_idx);
+            return false;
+        }
+
         // ── 回合末脱离检查（CORR-BATTLE-012 批D 补接，对齐 Dart
         // turn_end_phase_resolver.dart:584，激活 shouldForceSwitchAtTurnEnd
         // 死通道：奔波命/警提等）。processForceSwitch 默认参数：faint 入场 /
@@ -252,7 +263,7 @@ impl TurnEndPhaseResolver {
                 .should_force_switch_at_turn_end(state, side_idx)
         {
             let name = state.sides[side_idx].current_pet().spec.name.clone();
-            state.add_log(format!("  {name} 回合末脱离战场"));
+            state.add_log(format!("  {name} 回合末尝试脱离战场"));
             let pet = state.sides[side_idx].current_pet_mut();
             pet.pending_switch_out = true;
             pet.pending_force_switch_opts = Some((false, true, false));
@@ -1026,6 +1037,14 @@ impl TurnEndPhaseResolver {
         }
 
         // 技能冷却每回合末递减（提取为公开单点，供回合末与测试共用）
+        for (i,lock) in std::mem::take(&mut state.phase_context.locks_at_switch).into_iter().enumerate() {
+            if let Some((slot,n)) = lock {
+                let side = &mut state.sides[i];
+                if side.current_idx == slot && side.current_pet().switch_lock_turns == n {
+                    side.current_pet_mut().switch_lock_turns -= 1;
+                }
+            }
+        }
         Self::tick_skill_cooldowns(state);
 
         // 共鸣魔法冷却每回合末递减（对齐 Dart `turn_end_phase_resolver.dart:378-383`：

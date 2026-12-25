@@ -878,7 +878,9 @@ impl SkillEffectHandler {
             // ── 交换/锁定类攻击（阶段3.16-12）──
             "石锁" => {
                 let def = &mut state.sides[defender_idx].current_pet_mut();
-                def.switch_lock_turns = 3;
+                if def.switch_lock_turns == 0 {
+                    def.switch_lock_turns = 3;
+                }
             }
 
             // ── 特殊机制攻击（阶段3.16-16）──
