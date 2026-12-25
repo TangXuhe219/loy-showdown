@@ -160,6 +160,12 @@ impl BattleEngine {
         amount: i32,
         is_life_steal: bool,
     ) -> i32 {
+        self.heal_from(state, side_idx, amount, is_life_steal,
+            if is_life_steal { "life_steal" } else { "heal" })
+    }
+
+    pub(crate) fn heal_from(&self, state: &mut BattleState, side_idx: usize, amount: i32,
+                           is_life_steal: bool, source: &str) -> i32 {
         let interception_active = state.heal_hook_side == Some(side_idx);
         if interception_active && self.ability_hooks.on_before_heal(state, side_idx, amount) {
             return 0;
@@ -171,6 +177,12 @@ impl BattleEngine {
             return 0;
         }
         let actual = state.sides[side_idx].current_pet_mut().heal(amount);
+        if actual > 0 {
+            state.add_event(BattleEvent::Healing {
+                pet_id: state.sides[side_idx].current_pet().spec.id.clone(),
+                source: source.into(), amount: actual,
+            });
+        }
         if interception_active {
             self.ability_hooks.on_healed(state, side_idx, amount, actual);
         }

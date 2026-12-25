@@ -48,8 +48,12 @@ impl SkillPhaseResolver {
         if floor > 0 && pet.current_hp > 0 && pet.current_hp < floor {
             let name = pet.spec.name.clone();
             let pet = state.sides[side_idx].current_pet_mut();
+            let tick = BattleEvent::StatusTick {
+                pet_id: pet.spec.id.clone(), status_type: "freeze".into(), damage: pet.current_hp,
+            };
             pet.current_hp = 0;
             pet.fainted = true;
+            state.add_event(tick);
             state.add_log(format!("  [冻结] {name} 血量越过冻结死亡线,直接阵亡"));
         }
     }
@@ -2079,6 +2083,12 @@ impl SkillPhaseResolver {
             let reduced = (raw_before_reduction - actual_main_damage).max(0);
             if reduced > 0 {
                 let healed = state.sides[defender_idx].current_pet_mut().heal(reduced);
+                if healed > 0 {
+                    state.add_event(BattleEvent::Healing {
+                        pet_id: state.sides[defender_idx].current_pet().spec.id.clone(),
+                        source: "reduction".into(), amount: healed,
+                    });
+                }
                 state.add_log(format!(
                     "    [无畏之心] 减免伤害转为回复：+{} HP（{} HP:{}/{})",
                     healed,
