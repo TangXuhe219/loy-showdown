@@ -2078,6 +2078,7 @@ mod tests {
             winner: None,
             home_side_idx: None,
             phase_context: PhaseContext {
+                defeated_slot: None,
                 last_transmission_changes: Default::default(),
                 predicted_max_incoming_damage: [0; 2],
                 in_active_switch_phase: false,
@@ -2420,6 +2421,7 @@ mod tests {
             winner: None,
             home_side_idx: None,
             phase_context: PhaseContext {
+                defeated_slot: None,
                 last_transmission_changes: Default::default(),
                 predicted_max_incoming_damage: [0; 2],
                 in_active_switch_phase: false,

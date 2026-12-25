@@ -2223,6 +2223,7 @@ impl SkillPhaseResolver {
         // defenderDefeated 在阵亡结算前捕获（含星陨引爆致死），供 6.7 击败触发
         // 与步骤8 onAfterSkillDamage 使用（换人后仍视为本次击杀）。
         let defender_defeated = state.sides[defender_idx].current_pet().fainted;
+        let defeated_slot = defender_defeated.then_some(state.sides[defender_idx].current_idx);
 
         // 感染病专用（对齐 Dart L2131-2135）：捕获被击败精灵的中毒层数。
         // 必须在 6a 阵亡结算之前——process_faints 会换上替补并清除原精灵
@@ -2489,6 +2490,7 @@ impl SkillPhaseResolver {
         // - 守卫：仅攻击方存活时触发（对齐 Dart）。
         // 实际实现效果：氧循环/地脉/浸润/爆燃等约 60 个「技能命中后」特性由此恢复触发。
         if !state.sides[attacker_idx].current_pet().fainted {
+            let previous = std::mem::replace(&mut state.phase_context.defeated_slot, defeated_slot);
             engine.ability_hooks.on_after_skill_damage(
                 state,
                 attacker_idx,
@@ -2499,6 +2501,7 @@ impl SkillPhaseResolver {
                 defender_defeated,
                 actual_main_damage,
             );
+            state.phase_context.defeated_slot = previous;
         }
 
         // ── 9. 技能使用后触发被动监听 invokeAfterSkillUsed（对齐 Dart：无条件触发）──

@@ -62,6 +62,9 @@ pub struct PhaseContext {
     pub selected_skill_indices_this_turn: [Option<usize>; 2],
     /// 抑制日志输出（伤害预计算阶段使用）。
     pub suppress_logs: bool,
+    // Scoped to the post-damage callback after a possible replacement.
+    #[serde(skip)]
+    pub defeated_slot: Option<usize>,
 }
 
 impl PhaseContext {
