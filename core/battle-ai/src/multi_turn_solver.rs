@@ -509,6 +509,9 @@ pub enum ActionAbstraction {
     Coarse,
     /// 细：复用 `ActionPruner` 裁剪后的实际合法动作（保留技能身份；每方 ≤ max_actions）。
     Fine { max_actions: usize },
+    /// 类别保序：每类（攻/防/状态/聚能/换人/其他）先取启发式分最高代表，再按优先级保留
+    /// 最多 `max_actions` 个类别（应对三角优先；低能量聚能优先于换人，否则换人优先；Other 最后）。
+    CategoryBalanced { max_actions: usize },
 }
 
 /// 叶值评估档位（探矿用；原型，不接产品）。
@@ -519,6 +522,56 @@ pub enum LeafEvalMode {
     /// 便宜静态叶：零 rollout，直接用 `MctsAgent::static_state_value`
     /// （命格差主导 + 同命格下能量/成长/HP 势能 tie-break；非精确终局值）。
     StaticHeuristic,
+}
+
+/// 类别保序裁剪（`ActionAbstraction::CategoryBalanced` 实现）：
+/// 先按动作类各取启发式分最高代表，再按优先级保留最多 `max_actions` 类；
+/// 优先级 = 攻/防/状态（应对三角）→ 低能量（<5）时聚能优先于换人、否则换人优先 → Other。
+fn category_balanced_actions(
+    state: &BattleState,
+    side: usize,
+    legal: Vec<BattleAction>,
+    max_actions: usize,
+) -> Vec<BattleAction> {
+    let n = max_actions.max(1);
+    let pruner = ActionPruner::new(n, 8.0);
+    let mut best: Vec<Option<(usize, BattleAction, f64)>> = (0..6).map(|_| None).collect();
+    for (idx, a) in legal.into_iter().enumerate() {
+        let c = engine_action_class(state, side, &a).min(5);
+        let score = pruner.heuristic_score(state, side, &a);
+        let take = match &best[c] {
+            None => true,
+            Some((_, _, s)) => score > *s,
+        };
+        if take {
+            best[c] = Some((idx, a, score));
+        }
+    }
+    let energy = state
+        .sides
+        .get(side)
+        .map(|s| s.current_pet().energy)
+        .unwrap_or(0);
+    let mut order = vec![0usize, 1, 2];
+    if energy < 5 {
+        order.push(3);
+        order.push(4);
+    } else {
+        order.push(4);
+        order.push(3);
+    }
+    order.push(5);
+    let mut chosen: Vec<(usize, BattleAction)> = Vec::new();
+    for c in order {
+        if chosen.len() >= n {
+            break;
+        }
+        if let Some((idx, a, _)) = best[c].take() {
+            chosen.push((idx, a));
+        }
+    }
+    chosen.sort_by_key(|(idx, _)| *idx);
+    chosen.into_iter().map(|(_, a)| a).collect()
 }
 
 /// 引擎动作类：0=Attack / 1=Defense / 2=Status / 3=Gather / 4=Switch / 5=Other。
@@ -652,6 +705,9 @@ impl SimultaneousMoveGame for EngineDuelGame {
             ActionAbstraction::Fine { max_actions } => {
                 let pruner = ActionPruner::new(max_actions.max(1), 8.0);
                 pruner.prune_one_side(state, side, &legal)
+            }
+            ActionAbstraction::CategoryBalanced { max_actions } => {
+                category_balanced_actions(state, side, legal, max_actions)
             }
         }
     }
@@ -1096,6 +1152,21 @@ mod tests {
         let sol2 = solve_finite_horizon(&game, 200);
         assert_eq!(sol.value, sol2.value);
         assert_eq!(sol.strategies.len(), sol2.strategies.len());
+    }
+
+    #[test]
+    fn category_balanced_keeps_triangle_before_switch_under_cap() {
+        let state = engine_test_state();
+        let game = EngineDuelGame::new(state.clone(), 1, 2)
+            .with_abstraction(ActionAbstraction::CategoryBalanced { max_actions: 2 });
+        let acts = game.actions(&state, 0);
+        assert_eq!(acts.len(), 2);
+        let classes: Vec<usize> = acts
+            .iter()
+            .map(|a| engine_action_class(&state, 0, a))
+            .collect();
+        assert!(classes.contains(&0), "应保留攻击类: {classes:?}");
+        assert!(classes.contains(&1), "应保留防御类（应对三角）: {classes:?}");
     }
 
     #[test]
