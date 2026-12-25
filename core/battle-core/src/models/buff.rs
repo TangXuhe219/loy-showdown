@@ -1,3 +1,31 @@
+// JSON object keys must be strings. Preserve every field of composite buff keys.
+pub mod json_buffs {
+    use super::{BuffEntry, BuffKey};
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use std::collections::{BTreeMap, HashMap};
+    type Buffs = HashMap<BuffKey, BuffEntry>;
+
+    pub fn serialize<S: Serializer>(map: &Buffs, s: S) -> Result<S::Ok, S::Error> {
+        map.iter().map(|(k,v)| serde_json::to_string(k).map(|key| (key,v)))
+            .collect::<Result<BTreeMap<_,_>,_>>().map_err(serde::ser::Error::custom)?.serialize(s)
+    }
+    pub fn deserialize<'de,D: Deserializer<'de>>(d: D) -> Result<Buffs,D::Error> {
+        BTreeMap::<String,BuffEntry>::deserialize(d)?.into_iter()
+            .map(|(k,v)| serde_json::from_str(&k).map(|key| (key,v)).map_err(serde::de::Error::custom)).collect()
+    }
+    #[derive(Serialize, Deserialize)]
+    struct Wrapped(#[serde(with="super::json_buffs")] Buffs);
+    pub mod optional {
+        use super::*;
+        pub fn serialize<S: Serializer>(map: &Option<Buffs>, s: S) -> Result<S::Ok,S::Error> {
+            match map { Some(m) => super::serialize(m,s), None => s.serialize_none() }
+        }
+        pub fn deserialize<'de,D: Deserializer<'de>>(d: D) -> Result<Option<Buffs>,D::Error> {
+            Ok(Option::<Wrapped>::deserialize(d)?.map(|m|m.0))
+        }
+    }
+}
+
 /// Buff key 枚举。
 ///
 /// 对应 Dart 端的 sealed class [BuffKey] 体系，统一表示增益/减益/常驻/特性效果。
@@ -139,6 +167,32 @@ impl BuffEntry {
             polarity: BuffPolarity::Permanent,
             parasite_source: None,
             duration: None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod json_roundtrip {
+    use super::*;
+    use crate::models::pet_battle_state::PetBattleState;
+
+    #[test]
+    fn json_roundtrips_distinct_buff_sources() {
+        let mut pet = PetBattleState::default();
+        for (source, count) in [("first", 2), ("second", 3)] {
+            let key = BuffKey::Typed {
+                buff_type: BuffType::Speed,
+                halved: false,
+                source: Some(source.to_owned()),
+                from_trait: false,
+            };
+            pet.buffs.insert(key, BuffEntry::positive(count));
+        }
+        let json = serde_json::to_string(&pet).unwrap();
+        let restored: PetBattleState = serde_json::from_str(&json).unwrap();
+        assert_eq!(restored.buffs.len(), 2);
+        for (key, entry) in &pet.buffs {
+            assert_eq!(restored.buffs[key].stacks, entry.stacks);
         }
     }
 }

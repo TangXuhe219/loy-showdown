@@ -16,7 +16,7 @@ use crate::models::team_mark::MarkType;
 pub struct YuXingXingTongXingTrait;
 
 /// 全部印记类型（枚举清单，用于逐类型盘点敌方印记层数）。
-const ALL_MARK_TYPES: [MarkType; 15] = [
+const ALL_MARK_TYPES: [MarkType; 14] = [
     MarkType::Wet,
     MarkType::Dragon,
     MarkType::Charge,
@@ -30,7 +30,6 @@ const ALL_MARK_TYPES: [MarkType; 15] = [
     MarkType::Meteor,
     MarkType::Poison,
     MarkType::Thorn,
-    MarkType::ElectricInduction,
     MarkType::DarkSurge,
 ];
 

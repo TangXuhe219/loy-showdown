@@ -345,13 +345,17 @@ fn legal_actions_drop_skill_when_effective_cost_exceeds_energy() {
     use battle_core::models::battle_action::BattleAction;
 
     let (s0, mut p0) = pet("p1_0", "我方A", vec![skill("二费技")]);
-    let (es, mut ep) = pet("p2_0", "敌方", vec![skill("敌技Y")]);
+    let (es, ep) = pet("p2_0", "敌方", vec![skill("敌技Y")]);
     // 我方剩 4 能量；二费技基础 2（旧实现：2 <= 4 ⇒ 入列）
     p0.energy = 4;
-    // 敌方持续性「全技能能耗+3」⇒ 有效能耗 5 > 4（新口径：不入列）
-    ep.trait_buffs.insert("costIncrease".to_string(), 3);
+    // 受影响精灵持有「全技能能耗+3」⇒ 有效能耗 5 > 4（新口径：不入列）
+    p0.trait_buffs.insert("costIncrease".to_string(), 3);
     let state = battle(vec![(s0, p0)], vec![(es, ep)]);
 
+    let engine = BattleEngine::new(None, None, |_a, _b| 1.0);
+    let cost = |side| battle_core::engine::SkillPhaseResolver::preview_effective_energy_cost(&state, &engine, side, 0);
+    assert_eq!(cost(0), 5);
+    assert_eq!(cost(1), 2);
     let actions = LegalActionGenerator.generate_actions(&state, 0);
     let has_skill = actions
         .iter()

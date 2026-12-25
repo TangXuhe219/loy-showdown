@@ -25,21 +25,11 @@ impl Trait for DiMaiKuiZengTrait {
         }
     }
 
-    fn on_after_skill_damage(&self, ctx: &mut dyn EffectContext,
-        attacker_idx: usize,
-        _defender_idx: usize,
-        skill: &BattleSkillSpec,
-        _type_modifier: f64,
-        _effective_cost: i32,
-        _defender_defeated: bool,
-        _actual_damage: i32,
-    ) {
-        // 仅在地系技能时触发
-        if skill.r#type != "ground" {
-            return;
+    fn on_ally_after_skill_damage(&self, ctx: &mut dyn EffectContext, side: usize,
+        slot: usize, _: usize, skill: &BattleSkillSpec, _: f64) {
+        if ctx.has_pet_ever_entered(side, slot) { return; }
+        if skill.r#type == "ground" {
+            ctx.gain_energy_by_pet_idx(side, slot, Self::ENERGY_GAIN_PER_TRIGGER);
         }
-
-        // 给场下所有非阵亡精灵回复能量（引擎通过 AbilityHooks 过滤仅地脉馈赠精灵）
-        ctx.gain_energy_backup(attacker_idx, Self::ENERGY_GAIN_PER_TRIGGER);
     }
 }

@@ -3,6 +3,9 @@
 /// 引擎在 6 个阶段产出的事件，服务端在回合结算后下发给客户端。
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub enum BattleEvent {
+    SettlementEnergy { pet_id: String, source: String, amount: i32 },
+    /// Internal accounting only. Emit at the HP write, before on_healed callbacks.
+    Healing { pet_id: String, source: String, amount: i32 },
     /// 阶段开始事件。
     PhaseStart {
         phase_code: String,

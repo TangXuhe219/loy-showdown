@@ -75,6 +75,8 @@ pub mod nash_solver;
 pub mod payoff_matrix;
 /// RM-AI-020 Batch 0：有限期同时行动零和博弈求解器原型（多回合/能量冷却抽象 + BR 尺）。
 pub mod multi_turn_solver;
+/// 残局判定（残局段 / 前中段两阶段入口原型；阈值 config 化、只用公开观测字段）。
+pub mod endgame;
 /// 对手原型层 · 偏移预算（规划_对手原型层：安全底 + 有界偏移；三原型参数化）。
 pub mod offset_policy;
 /// 习惯型对手（原型层 P-c 实验件：有习惯可读的构造对手，仅训练/评测域）。

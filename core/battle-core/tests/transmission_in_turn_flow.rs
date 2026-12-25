@@ -120,3 +120,30 @@ fn slot_order_actually_changes_across_turns() {
     let after_turn2 = order(&state);
     assert_ne!(after_turn2, after_turn1, "第二回合应继续滚动（位置跨回合继承），实际={after_turn2:?}");
 }
+
+#[test]
+fn roller_coaster_rotates_short_loadouts_without_granted_moves() {
+    use battle_core::engine::skill_effect_handler::SkillEffectHandler;
+    let mut roller = skill("过山车", 0);
+    roller.category = "status".into();
+    roller.power = 0;
+    let (a, mut first) = pet("a", "机幕方舟", vec![roller.clone(), skill("甲", 0)]);
+    first.extra_skills.push(skill("授予技", 0));
+    let (b, second) = pet("b", "空位", vec![]);
+    let (c, third) = pet("c", "队友", vec![skill("乙", 0)]);
+    let (d, foe) = pet("d", "对方", vec![skill("丙", 0)]);
+    let mut state = BattleState::new(vec![
+        BattleSide::new(BattleTeamSpec { pets: vec![a, b, c], ..Default::default() },
+                        vec![first, second, third]),
+        BattleSide::new(BattleTeamSpec { pets: vec![d], ..Default::default() }, vec![foe]),
+    ]);
+    let engine = engine();
+    for (front, back) in [(["乙", "过山车"], "甲"), (["甲", "乙"], "过山车")] {
+        SkillEffectHandler::handle_status_effect(&mut state, &engine.skill_effect_registry, 0, &roller);
+        let pets = &state.sides[0].pets;
+        let names = |i: usize| pets[i].runtime_skills().into_iter().map(|s| s.name).collect::<Vec<_>>();
+        assert_eq!(names(0), [front[0], front[1], "聚能", "授予技"]);
+        assert_eq!(names(1), ["聚能"]);
+        assert_eq!(names(2), [back, "聚能"]);
+    }
+}

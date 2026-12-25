@@ -271,7 +271,20 @@ export function loadTeamDraft(): TeamDraft | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as TeamDraft;
     if (!parsed || !Array.isArray(parsed.slots)) return null;
-    return teamDraftHasContent(parsed) ? parsed : null;
+    if (!teamDraftHasContent(parsed)) return null;
+    // 技能 id 收敛协议 id（与 loadTeams 同口径；旧草稿可能仍存 7999xxx）。
+    const slots = parsed.slots.map((slot) => {
+      if (!slot.pet) return slot;
+      return {
+        ...slot,
+        pet: {
+          ...slot.pet,
+          skills: slot.pet.skills.map((id) => canonicalSkillGameId(id)),
+          gameSkillIds: migrateSkillIdList(slot.pet.gameSkillIds),
+        },
+      };
+    });
+    return { ...parsed, slots };
   } catch {
     return null;
   }
@@ -321,7 +334,8 @@ export function loadTeamEditDraft(): TeamEditDraft | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as TeamEditDraft;
     if (!parsed || typeof parsed.teamId !== 'string' || !parsed.team || !Array.isArray(parsed.team.slots)) return null;
-    return parsed;
+    // 技能 id 收敛协议 id（与 loadTeams 同口径；旧编辑草稿可能仍存 7999xxx）。
+    return { ...parsed, team: migrateTeamSkillIds(parsed.team) };
   } catch {
     return null;
   }

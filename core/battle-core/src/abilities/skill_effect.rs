@@ -9,6 +9,15 @@ use super::rule_capability::RuleCapability;
 ///
 /// 所有方法默认空实现，子类按需覆写。
 pub trait SkillEffect: Send + Sync {
+    /// 出手时按全部可用能量支付。
+    fn spends_all_energy(&self) -> bool { false }
+
+    /// 动态费用技能可按本次实际支付值计算威力。
+    fn fixed_bonus_after_payment(&self, state: &BattleState, side: usize,
+        skill: &BattleSkillSpec, _paid: i32) -> i32 {
+        self.get_conditional_fixed_power_bonus(state, side, skill)
+    }
+
     /// 该技能的规则能力描述（配置/对局分析消费；默认无）。
     fn rule_capabilities(&self) -> Vec<RuleCapability> {
         Vec::new()
