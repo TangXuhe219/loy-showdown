@@ -1542,7 +1542,20 @@ impl<'a> EffectContext for EngineContext<'a> {
     }
     
     fn add_trait_buff(&mut self, side: usize, name: &str, stacks: i32) {
-        self.state.sides[side].current_pet_mut().trait_buffs.insert(name.to_string(), stacks);
+        let pet = self.state.sides[side].current_pet_mut();
+        pet.trait_buffs.insert(name.to_string(), stacks);
+        if stacks > 0 && matches!(name, "哨兵" | "预警" | "先知") {
+            let event = crate::models::battle_event::BattleEvent::TraitTriggered {
+                pet_id: pet.spec.id.clone(), trait_name: name.into(),
+                effect_brief: match name {
+                    "哨兵" => "速度+50，行动后脱离".into(),
+                    "先知" => "速度+50，双攻+50%".into(),
+                    _ => format!("速度累计+{}", stacks * 50),
+                },
+            };
+            self.state.add_log(format!("  {} 触发{}（速度+50）", self.state.sides[side].current_pet().spec.name, name));
+            self.state.add_event(event);
+        }
     }
     
     fn set_weather(&mut self, weather: Weather, turns: i32) {
