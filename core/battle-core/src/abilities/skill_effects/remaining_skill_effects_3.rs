@@ -1380,7 +1380,7 @@ impl SkillEffect for TianMiXianJingSkillEffect {
         pet.energy * 10
     }
 }
-/// 血契 — 每失去10%生命威力+10。
+/// 血契 — 每失去10%生命威力+15。
 ///
 /// 实际实现效果（对齐 Dart `XueQiAttackSkillEffect`）：
 /// - 条件固定威力：失去生命百分比 = (1 - current_hp / max_hp) × 100 向下取整，
@@ -1397,8 +1397,7 @@ impl SkillEffect for XueQiAttackSkillEffect {
         if pet.max_hp <= 0 {
             return 0;
         }
-        let lost_percent = ((1.0 - pet.current_hp as f64 / pet.max_hp as f64) * 100.0).floor() as i32;
-        (lost_percent / 10) * 10
+        ((pet.max_hp - pet.current_hp).max(0) * 10 / pet.max_hp) * 15
     }
 }
 /// 叠浪 — 能耗每-1威力+10。
