@@ -16,7 +16,8 @@
 //!   action_selection 状态并跑现有 `multi_turn_solver`（输出 value_nash / br_gap /
 //!   real_gap / states_solved / leaf_evaluations / solve_elapsed_ms + 残局 metrics）。
 //!   默认 `rollout_samples=1` 时叶值方差大，GTO 值仅作粗探矿；正式比较请对齐 Stage 1
-//!   的 K=8（或明确报告 K）。
+//!   的 K=8（或明确报告 K）。同 op 双侧默认只解 side0 一档（`--endgame-gto-both-sides` 可关）；
+//!   `--limit` 抽样按局轮转均匀覆盖（避免只落在前几局）。
 //!
 //! 边界（L1-019）：原型/探矿用；真值动作仅作离线 oracle 评估，不进入 observed 特征；
 //! 不改引擎/规则/产品默认路径。`human_clone_v2` 分布只用公开状态特征。
@@ -148,6 +149,11 @@ struct Args {
     /// endgame_scan 模式：决胜残局命格阈值（双方命格均 ≤ 此值）。
     #[arg(long, default_value_t = 1)]
     endgame_final_life: i32,
+
+    /// endgame_gto_eval：同一 action_selection 双侧都单独求解（默认只保留 side0 一档；
+    /// 零和博弈下侧 1 值 = 1 - side0 值，先解一档可省约一半算力）。
+    #[arg(long, default_value_t = false)]
+    endgame_gto_both_sides: bool,
 }
 
 fn endgame_config_from_args(args: &Args) -> EndgameConfig {
@@ -361,6 +367,7 @@ fn capture_endgame_gto_states(
     bundle: &FrozenBundle,
     config: &EndgameConfig,
     limit: usize,
+    both_sides: bool,
 ) -> (Vec<CapturedState>, Vec<String>, usize) {
     let mut captured: Vec<CapturedState> = Vec::new();
     let mut errors: Vec<String> = Vec::new();
@@ -427,8 +434,41 @@ fn capture_endgame_gto_states(
         }
     }
     captured.sort_by(|a, b| a.decision.id.cmp(&b.decision.id));
+    if !both_sides {
+        // 同一 action_selection op 双侧共用同一状态（零和：侧1 值 = 1 - 侧0 值）；
+        // 默认只解 side0 一档，避免近似两倍算力。
+        let mut seen = BTreeSet::new();
+        captured.retain(|c| seen.insert((c.decision.game_id.clone(), c.decision.op_index)));
+    }
     if limit > 0 && captured.len() > limit {
-        captured.truncate(limit);
+        // 按局轮转抽样：避免按 id 排序后只落在前几局，保证 pilot 覆盖多局。
+        let mut groups: BTreeMap<String, Vec<CapturedState>> = BTreeMap::new();
+        for c in captured.drain(..) {
+            groups
+                .entry(c.decision.game_id.clone())
+                .or_default()
+                .push(c);
+        }
+        let mut picked = Vec::with_capacity(limit);
+        let mut rank = 0usize;
+        while picked.len() < limit {
+            let mut progressed = false;
+            for v in groups.values() {
+                if let Some(c) = v.get(rank) {
+                    picked.push(c.clone());
+                    progressed = true;
+                    if picked.len() >= limit {
+                        break;
+                    }
+                }
+            }
+            if !progressed {
+                break;
+            }
+            rank += 1;
+        }
+        picked.sort_by(|a, b| a.decision.id.cmp(&b.decision.id));
+        captured = picked;
     }
     (captured, errors, candidates_found)
 }
@@ -1037,8 +1077,12 @@ fn main() -> Result<()> {
     match args.mode.as_str() {
         "endgame_gto_eval" => {
             let config = endgame_config_from_args(&args);
-            let (captured, errors, candidates_found) =
-                capture_endgame_gto_states(&bundle, &config, args.limit);
+            let (captured, errors, candidates_found) = capture_endgame_gto_states(
+                &bundle,
+                &config,
+                args.limit,
+                args.endgame_gto_both_sides,
+            );
             eprintln!(
                 "[solver-scout] endgame_gto_eval: candidates_found={} selected={} errors={}",
                 candidates_found,
@@ -1133,6 +1177,7 @@ fn main() -> Result<()> {
                     "matrix_iterations": matrix_iterations,
                     "limit": args.limit,
                     "threads": threads,
+                    "endgame_gto_both_sides": args.endgame_gto_both_sides,
                 },
                 "validity": {
                     "games": bundle.source_games.len(),
