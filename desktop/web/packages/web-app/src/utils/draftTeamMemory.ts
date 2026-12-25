@@ -16,6 +16,7 @@
  * ✅ 符合 L1-008（存储键集中单点）、L1-019（无静默近似）
  */
 import type { SlotIvs } from '../data/teamStore';
+import { canonicalSkillGameId } from '../data/skillNameFixes';
 
 const DRAFT_TEAM_MEMORY_KEY = 'loy.draft_last_team_v1';
 
@@ -110,10 +111,18 @@ export function parseDraftTeamMemory(raw: string | null): DraftTeamSnapshot | nu
   const magicId = parsed.magicId;
   if (magicId !== null && typeof magicId !== 'number') return null;
 
+  // 技能 id 收敛协议 id（2026-12-25：技能目录已按协议 id 归一，旧记忆里的 7999xxx 同步映射）
+  const picksNormalized = picks.map((p) => ({
+    ...p,
+    config: {
+      ...p.config,
+      skills: p.config.skills.map((id) => canonicalSkillGameId(id)).filter((id) => id > 0),
+    },
+  }));
   return {
     version: 1,
     updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : 0,
-    picks,
+    picks: picksNormalized,
     ban,
     magicId,
   };

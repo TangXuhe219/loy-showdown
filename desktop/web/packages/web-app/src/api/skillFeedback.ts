@@ -18,6 +18,7 @@
  */
 import client from './client';
 import { getAccessToken } from '../stores/authStore';
+import { canonicalSkillGameId, legacySkillGameId } from '../data/skillNameFixes';
 
 /** 服务端 verdict_labels 行。 */
 export interface SkillVerdictLabel {
@@ -190,7 +191,8 @@ export async function fetchSkillFeedbackToday(): Promise<SkillFeedbackToday | nu
 /** 提交三态反馈（upsert 改票）；失败抛错由调用方提示（有明确用户意图，不静默吞）。 */
 export async function submitSkillFeedback(input: SkillFeedbackSubmitInput): Promise<SkillFeedbackSubmitResult> {
   const { data } = await client.post<SkillFeedbackSubmitResult>('/social/skill-feedback', {
-    skill_id: input.skill_id,
+    // 服务端技能反馈库仍按旧本地 id 建键（DBT-DATA-086 B2 数据迁移待落）→ 协议 id 映回旧 id
+    skill_id: legacySkillGameId(input.skill_id),
     verdict: input.verdict,
     reason: input.reason?.trim() ? input.reason.trim().slice(0, 200) : undefined,
     seen_score: input.seen_score,
@@ -222,7 +224,7 @@ export async function fetchSkillFeedbackSummary(
       score_version: string | null;
       correction_version: number | null;
       formula_meta: SkillFormulaMeta | null;
-    }>(`/social/skill-feedback/${skillId}/summary`);
+    }>(`/social/skill-feedback/${legacySkillGameId(skillId)}/summary`);
     if (!data) return null;
     // 综合分 8 字段平铺在响应根（ADR-462 D7）；旧服务端（未升级）缺字段 → null 由调用方回退。
     const composite: SkillCompositeFields | null =
@@ -247,14 +249,16 @@ export async function fetchSkillFeedbackSummary(
 /** 批量技能反馈总数（公开；图鉴技能 Tab 中性计数徽章一次拉）。 */
 export async function fetchSkillFeedbackCounts(skillIds: number[]): Promise<Map<number, number>> {
   if (skillIds.length === 0) return new Map();
-  const ids = skillIds.slice(0, 100).join(',');
+  // 服务端按旧 id 建键：请求映回旧 id，响应键映回协议 id（调用方按 skill.id 查）。
+  const ids = skillIds.slice(0, 100).map((id) => legacySkillGameId(id)).join(',');
   try {
     const { data } = await client.get<{ counts: Record<string, number> }>('/social/skill-feedback/counts', {
       params: { ids },
     });
     const map = new Map<number, number>();
     for (const [k, v] of Object.entries(data.counts ?? {})) {
-      map.set(Number(k), v);
+      const raw = Number(k);
+      map.set(canonicalSkillGameId(raw) || raw, v);
     }
     return map;
   } catch {

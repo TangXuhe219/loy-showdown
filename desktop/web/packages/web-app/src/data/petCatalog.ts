@@ -1087,6 +1087,10 @@ export interface SkillLearners {
  * 现改为按形态聚合（对齐 Android `SkillDetailScreen.buildLearnerTabs` 的 `distinctBy { it.formUid }`）。
  */
 export function findSkillLearners(catalog: PetFamily[], skillId: number): SkillLearners {
+  // 2026-12-25：学习面链接已在 loadPetCatalog 按协议 id 归一（canonicalSkillGameId），
+  // 调用方可能传旧 id（旧书签/旧路由）或重复行 id —— 两侧统一按协议 id 比较，
+  // 否则撞鬼/冷凝等被 B2 归一的技能按旧 id 反查恒为空（"无精灵可学习"）。
+  const canonicalId = canonicalSkillGameId(skillId) || skillId;
   const base = new Map<number, SkillLearner>();
   const stone = new Map<number, SkillLearner>();
   const bloodline = new Map<number, SkillLearner>();
@@ -1096,7 +1100,7 @@ export function findSkillLearners(catalog: PetFamily[], skillId: number): SkillL
   for (const family of catalog) {
     for (const form of family.forms) {
       for (const link of form.skills) {
-        if (link.skillId !== skillId) continue;
+        if ((canonicalSkillGameId(link.skillId) || link.skillId) !== canonicalId) continue;
         const entry: SkillLearner = { family, form };
         if (link.learnMethod === 'skill_stone') put(stone, entry);
         else if (link.learnMethod === 'bloodline') put(bloodline, entry);

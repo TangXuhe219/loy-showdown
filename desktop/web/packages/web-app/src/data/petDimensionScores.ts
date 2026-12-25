@@ -12,6 +12,8 @@
  * ✅ 符合 L1-001（数据层独立）、L1-008（资源路径集中）、L2-004（核心可独立单测）
  */
 
+import { canonicalSkillGameId } from './skillNameFixes';
+
 // ── 模型（对齐生成器 pet_rating_gen 产物 schema） ──
 
 /**
@@ -262,10 +264,18 @@ export function loadSkillScores(): Promise<Map<number, SkillScoreEntry>> {
           };
         }
         const map = new Map<number, SkillScoreEntry>();
+        // 2026-12-25：评分表按协议 id 归一键（与 skillCatalog 同口径）。
+        // 产物里同一技能可能新旧两行（如 7999160/7070280），优先保留协议 id 行。
+        const protocolKeys = new Set<number>();
         for (const s of data.skills ?? []) {
           if (s.id == null) continue;
-          map.set(s.id, {
-            id: s.id,
+          const canonicalId = canonicalSkillGameId(s.id) || s.id;
+          const isProtocolRow = canonicalId === s.id;
+          if (protocolKeys.has(canonicalId)) continue;
+          if (map.has(canonicalId) && !isProtocolRow) continue;
+          if (isProtocolRow) protocolKeys.add(canonicalId);
+          map.set(canonicalId, {
+            id: canonicalId,
             name: s.name ?? '',
             category: s.category ?? '',
             score: s.score ?? 0,

@@ -68,6 +68,7 @@ import { ASSISTANT_SNAP_KEY, ASSISTANT_SPEEDLINE_KEY, type AssistantSpeedlinePay
 import { generateAdvice, localFallbackAdvice, type I18nText } from '../core/battleAdvice';
 import { SetupPhase, StarterPhase, TeamSelectModal } from '../components/selfCombat/SetupPhase';
 import { BattlePhase, defaultSideAction, type SideActionState } from '../components/selfCombat/BattlePhase';
+import { buildSelfCombatStartSnapshot } from '../components/selfCombat/selfCombatStartSnapshot';
 import BattleLogSheet, { type BattleLogTurn } from '../components/battle/BattleLogSheet';
 // ADR-336：互搏页动效（2026-11-11 接入，与本地 AI/在线/回放同口径）
 import { useBattleMotion } from '../components/battle/motion/useBattleMotion';
@@ -1069,15 +1070,19 @@ export default function SelfCombatPage() {
       battleEnd();
       const myPets = teamToWasmPets(team0);
       const enemyPets = teamToWasmPets(team1);
-      const reorder = <T,>(arr: T[], lead: number): T[] => {
-        if (lead <= 0) return [...arr];
-        return [arr[lead], ...arr.slice(0, lead), ...arr.slice(lead + 1)];
-      };
-      const snap = {
-        my: { pets: reorder(myPets, starter0) },
-        enemy: { pets: reorder(enemyPets, starter1) },
-        home_side_idx: homeSideIdx,
-      };
+      // 2026-12-25（用户反馈：左右互搏找不到释放共鸣魔法选项）：
+      // 共鸣魔法由引擎按快照 `my_resonance_magic`/`enemy_resonance_magic` 初始化
+      // side.resonance_uses_left；此前未透传 ⇒ 次数恒 0 ⇒ BattlePhase 的共鸣入口永不显示。
+      // 组装单点见 buildSelfCombatStartSnapshot（自带单测）。
+      const snap = buildSelfCombatStartSnapshot({
+        myPets,
+        enemyPets,
+        starter0,
+        starter1,
+        homeSideIdx,
+        team0MagicId: team0.magicId,
+        team1MagicId: team1.magicId,
+      });
       const init = battleStart(snap, 'Free');
       commitSnapshots([init]);
       // ADR-027：初始化回合采集（基线回)return 0
