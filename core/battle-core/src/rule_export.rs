@@ -612,7 +612,7 @@ mod tests {
         assert_eq!(skill_set, expect);
         let trait_set: std::collections::BTreeSet<String> = names.traits.iter().cloned().collect();
         let expect_traits: std::collections::BTreeSet<String> =
-            ["振奋虫心", "虫草多糖", "花精灵", "扫拖一体"].iter().map(|s| s.to_string()).collect();
+            ["振奋虫心", "虫草多糖", "花精灵", "扫拖一体", "坚韧铠甲"].iter().map(|s| s.to_string()).collect();
         assert_eq!(trait_set, expect_traits);
         assert!(names.skills.is_sorted() && names.traits.is_sorted(), "排序输出保证确定性");
         // 消费方（用户 2026-11-25：「主要是啃咬和虫群这两个攻击技能」）。
