@@ -10,6 +10,12 @@ use crate::models::status_effect::StatusType;
 /// 中毒状态附加 — 攻击后给敌方附加 N 层中毒。
 pub struct PoisonStatusEffect(pub i32);
 impl SkillEffect for PoisonStatusEffect {
+    fn get_conditional_cost_delta(&self, state: &crate::models::battle_state::BattleState,
+        side: usize, skill: &BattleSkillSpec) -> i32 {
+        if skill.name != "毒液渗透" { return 0; }
+        -state.sides[1 - side].current_pet().status_stacks(StatusType::Poison)
+    }
+
     fn apply_after_damage(&self, ctx: &mut dyn EffectContext, _attacker_idx: usize, defender_idx: usize, _skill: &BattleSkillSpec, _result: &DamageResult) {
         ctx.add_status(defender_idx, StatusType::Poison, self.0);
     }

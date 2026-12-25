@@ -639,27 +639,12 @@ impl SkillEffect for YinCangTiaoKuanSkillEffect {
         }
     }
 }
-/// 伪造账单 — 若敌方本回合回复生命，改为失去2倍。独立技能。
-///
-/// 实际实现效果（对齐 Dart `WeiZaoZhangDanSkillEffect`）：
-/// - 释放时查询敌方本回合回复量（healed_this_turn，由 heal 累加，回合末重置）
-/// - 若敌方本回合回复过生命，对其造成 回复量 × 2 的伤害（经 take_damage）
-/// - 敌方未回复时无效果
+/// Turn-scoped replacement: even overhealing is converted to damage.
 pub struct WeiZaoZhangDanSkillEffect;
 impl SkillEffect for WeiZaoZhangDanSkillEffect {
-    fn apply_status_effect(
-        &self,
-        ctx: &mut dyn EffectContext,
-        attacker_idx: usize,
-        _skill: &BattleSkillSpec,
-    ) {
-        // 敌方本回合回复过生命 → 改为失去 2 倍
-        let def_idx = ctx.opponent_index(attacker_idx);
-        let healed = ctx.get_healed_this_turn(def_idx);
-        if healed <= 0 {
-            return;
-        }
-        ctx.damage_current_pet(def_idx, healed * 2);
+    fn apply_status_effect(&self, ctx: &mut dyn EffectContext, attacker: usize, _: &BattleSkillSpec) {
+        let target = ctx.opponent_index(attacker);
+        ctx.add_trait_buff(target, "伪造账单", 1);
     }
 }
 /// 借用 — 回合开始时变形为随机技能。技能复制。

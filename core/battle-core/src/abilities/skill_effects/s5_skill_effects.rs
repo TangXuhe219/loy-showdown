@@ -490,6 +490,7 @@ impl SkillEffect for MingAnZuZhouSkillEffect {
         let opp = ctx.opponent_index(attacker_idx);
         ctx.lose_energy(opp, Self::LOSE);
         ctx.set_delayed_gain_energy(opp, Self::DELAYED_GAIN);
+        ctx.add_trait_buff(opp, "冥暗诅咒到期", ctx.get_turn() + 1);
         ctx.add_log(format!(
             "    [{}] 敌方失去{}能量，下回合末回复{}能量",
             skill.name,
@@ -508,6 +509,7 @@ impl SkillEffect for MingAnZuZhouSkillEffect {
     ) {
         let opp = ctx.opponent_index(attacker_idx);
         ctx.set_delayed_gain_energy(opp, 0);
+        ctx.remove_trait_buff(opp, "冥暗诅咒到期");
         ctx.add_log(format!(
             "    [{}] 应对防御成功 → 敌方下回合不回复{}能量",
             skill.name,

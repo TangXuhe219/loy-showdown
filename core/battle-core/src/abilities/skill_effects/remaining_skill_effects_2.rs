@@ -1329,12 +1329,7 @@ impl SkillEffect for ChaoXinXingKuiZengSkillEffect {
         ctx.increment_skill_use_count(attacker_idx, &skill.name);
     }
 }
-/// 捆缚 — 己方获得1次中毒奉献。
-///
-/// 实际实现效果（对齐 Dart `KunFuSkillEffect`）：
-/// - 状态技能，仅授予己方 [DevotionType::Bind] 奉献 +1
-/// - 中毒效果（敌方 +2 层中毒/层）由"受奉献影响"的技能（虫群/啃咬）触发，
-///   非本技能直接施加
+/// 捆缚 — 敌方获得2层中毒，另授予己方1次中毒奉献。
 pub struct KunFuSkillEffect;
 impl SkillEffect for KunFuSkillEffect {
     /// ADR-404 D：奉献相关（规则能力声明——推断页奉献面板显隐取引擎事实，不在前端拼名单）。
@@ -1349,6 +1344,7 @@ impl SkillEffect for KunFuSkillEffect {
         attacker_idx: usize,
         _skill: &BattleSkillSpec,
     ) {
+        ctx.add_status(ctx.opponent_index(attacker_idx), crate::models::status_effect::StatusType::Poison, 2);
         ctx.add_devotion(attacker_idx, DevotionType::Bind, 1);
     }
 }

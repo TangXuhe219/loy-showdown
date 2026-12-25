@@ -1532,7 +1532,7 @@ mod tests {
 
     // ── 异常状态附加（状态技能）──
 
-    /// 测试孢子：敌方寄生1层。
+    /// 测试孢子：敌方寄生3层。
     #[test]
     fn test_spore() {
         let mut state = create_test_state();
@@ -1542,7 +1542,7 @@ mod tests {
         let def = state.sides[1].current_pet();
         assert_eq!(def.status_effects.len(), 1);
         assert_eq!(def.status_effects[0].r#type, StatusType::Parasite);
-        assert_eq!(def.status_effects[0].stacks, 1);
+        assert_eq!(def.status_effects[0].stacks, 3);
     }
 
     /// 测试引燃：敌方烧伤10层。

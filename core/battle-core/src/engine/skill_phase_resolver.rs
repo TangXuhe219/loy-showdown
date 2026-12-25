@@ -1913,6 +1913,10 @@ impl SkillPhaseResolver {
                     engine.ability_hooks.with_stat_buff_callback(state, &mut |battle| {
                         engine.ability_hooks.with_status_callback(battle, attacker_idx, &mut |s| {
                             SkillEffectHandler::handle_status_effect(s, &engine.skill_effect_registry, attacker_idx, &skill);
+                            // 充分燃烧：施放时立即结算一次灼烧（非连击状态技，hits=1，每次施放一次）。
+                            if skill.name == "充分燃烧" {
+                                crate::engine::turn_end_phase_resolver::TurnEndPhaseResolver::burn_damage_now(s, engine, defender_idx);
+                            }
                         });
                     });
                 }
