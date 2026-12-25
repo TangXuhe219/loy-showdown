@@ -8,6 +8,6 @@ pub struct YueGuangShenPanTrait;
 impl Trait for YueGuangShenPanTrait {
     fn get_power_percent_delta(&self, state: &BattleState, _side_idx: usize, _skill: &BattleSkillSpec) -> f64 {
         let enemy = state.sides[1 - _side_idx].current_pet();
-        if enemy.spec.has_leader_form { 1.0 } else { 0.0 }
+        if enemy.spec.bloodline_type.as_deref() == Some("leader") { 1.0 } else { 0.0 }
     }
 }
