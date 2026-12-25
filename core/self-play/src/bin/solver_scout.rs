@@ -93,11 +93,11 @@ struct Args {
     #[arg(long)]
     ids: Option<String>,
 
-    /// `coarse` | `fine`。
+    /// `coarse` | `fine` | `balanced`（balanced=类别保序：每类取最优代表，按优先级保留 max 类）。
     #[arg(long, default_value = "coarse")]
     abstraction: String,
 
-    /// 细抽象最大动作数（仅 fine 生效）。
+    /// 细抽象/类别保序最大动作数（fine / balanced 生效）。
     #[arg(long, default_value_t = 4)]
     fine_max_actions: usize,
 
@@ -224,7 +224,10 @@ fn parse_abstraction(name: &str, fine_max: usize) -> Result<ActionAbstraction> {
         "fine" => Ok(ActionAbstraction::Fine {
             max_actions: fine_max.max(1),
         }),
-        other => bail!("未知 abstraction: {other}（期望 coarse | fine）"),
+        "balanced" => Ok(ActionAbstraction::CategoryBalanced {
+            max_actions: fine_max.max(1),
+        }),
+        other => bail!("未知 abstraction: {other}（期望 coarse | fine | balanced）"),
     }
 }
 
@@ -247,6 +250,9 @@ fn abstraction_label(a: ActionAbstraction) -> String {
     match a {
         ActionAbstraction::Coarse => "coarse".into(),
         ActionAbstraction::Fine { max_actions } => format!("fine_max{max_actions}"),
+        ActionAbstraction::CategoryBalanced { max_actions } => {
+            format!("balanced_max{max_actions}")
+        }
     }
 }
 
@@ -558,7 +564,7 @@ fn hc_policy_weights(
     let (legal, weights) = model.action_distribution(state, opp_side)?;
     let mut out = vec![0.0f64; abstract_actions.len()];
     match abstraction {
-        ActionAbstraction::Coarse => {
+        ActionAbstraction::Coarse | ActionAbstraction::CategoryBalanced { .. } => {
             let mut class_w = [0.0f64; 6];
             for (a, w) in legal.iter().zip(weights.iter()) {
                 let c = engine_action_class(state, opp_side, a);
@@ -613,7 +619,7 @@ fn abstraction_calibration(
         return None;
     }
     let row_covered = match abstraction {
-        ActionAbstraction::Coarse => {
+        ActionAbstraction::Coarse | ActionAbstraction::CategoryBalanced { .. } => {
             let c = engine_action_class(state, row_side, &actual_row);
             abs_row
                 .iter()
@@ -623,7 +629,7 @@ fn abstraction_calibration(
     };
     let col_side = 1 - row_side;
     let col_covered = match abstraction {
-        ActionAbstraction::Coarse => {
+        ActionAbstraction::Coarse | ActionAbstraction::CategoryBalanced { .. } => {
             let c = engine_action_class(state, col_side, &actual_col);
             abs_col
                 .iter()
@@ -634,7 +640,7 @@ fn abstraction_calibration(
     let rep_row = abs_row
         .iter()
         .find(|a| match abstraction {
-            ActionAbstraction::Coarse => {
+            ActionAbstraction::Coarse | ActionAbstraction::CategoryBalanced { .. } => {
                 engine_action_class(state, row_side, a)
                     == engine_action_class(state, row_side, &actual_row)
             }
@@ -645,7 +651,7 @@ fn abstraction_calibration(
     let rep_col = abs_col
         .iter()
         .find(|a| match abstraction {
-            ActionAbstraction::Coarse => {
+            ActionAbstraction::Coarse | ActionAbstraction::CategoryBalanced { .. } => {
                 engine_action_class(state, col_side, a)
                     == engine_action_class(state, col_side, &actual_col)
             }
