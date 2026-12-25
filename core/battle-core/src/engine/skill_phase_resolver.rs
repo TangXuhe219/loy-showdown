@@ -1731,19 +1731,35 @@ impl SkillPhaseResolver {
                 .map(|g| g.replaces_original_status_effect)
                 .unwrap_or(false);
             if !skip_original {
-                engine.ability_hooks.with_status_callback(state, attacker_idx, &mut |s| {
-                    SkillEffectHandler::handle_status_effect(s, &engine.skill_effect_registry, attacker_idx, &skill);
-                });
+                // Snapshot combo count before any per-hit buff. Counter and
+                // after-use hooks below still fire just once per skill.
+                let hits = if skill.is_status() && skill.is_combo {
+                    Self::derive_hit_count(state, engine, attacker_idx, &skill)
+                } else { 1 };
+                for _ in 0..hits {
+                    engine.ability_hooks.with_stat_buff_callback(state, &mut |battle| {
+                        engine.ability_hooks.with_status_callback(battle, attacker_idx, &mut |s| {
+                            SkillEffectHandler::handle_status_effect(s, &engine.skill_effect_registry, attacker_idx, &skill);
+                        });
+                    });
+                }
+                if skill.name == "聚盐" {
+                    use crate::engine::effect_context::EffectContext as _;
+                    crate::engine::effect_context::EngineContext::new_status(state, attacker_idx)
+                        .add_skill_hit_count_delta(attacker_idx, &skill.name, 1);
+                }
             }
             if granted_choice.is_some() {
                 // 授予选择的附加/替代效果（光度换算暗分支、长久保存制法偷能等）
-                engine.ability_hooks.with_status_callback(state, attacker_idx, &mut |s| {
-                    engine.ability_hooks.apply_granted_choice_status_effect(
-                        s,
-                        attacker_idx,
-                        &skill,
-                        crate::models::skill_choice::SkillChoice::parse(&choice_ctx),
-                    );
+                engine.ability_hooks.with_stat_buff_callback(state, &mut |battle| {
+                    engine.ability_hooks.with_status_callback(battle, attacker_idx, &mut |s| {
+                        engine.ability_hooks.apply_granted_choice_status_effect(
+                            s,
+                            attacker_idx,
+                            &skill,
+                            crate::models::skill_choice::SkillChoice::parse(&choice_ctx),
+                        );
+                    });
                 });
             }
 
@@ -1754,15 +1770,17 @@ impl SkillPhaseResolver {
                 && !state.sides[attacker_idx].current_pet().fainted
             {
                 let result = DamageResult::new(0, 0, 0, 1.0, 1, 0);
-                engine.ability_hooks.with_status_callback(state, attacker_idx, &mut |s| {
-                    SkillEffectHandler::handle_counter_success(
-                        s,
-                        &engine.skill_effect_registry,
-                        attacker_idx,
-                        defender_idx,
-                        &skill,
-                        &result,
-                    );
+                engine.ability_hooks.with_stat_buff_callback(state, &mut |battle| {
+                    engine.ability_hooks.with_status_callback(battle, attacker_idx, &mut |s| {
+                        SkillEffectHandler::handle_counter_success(
+                            s,
+                            &engine.skill_effect_registry,
+                            attacker_idx,
+                            defender_idx,
+                            &skill,
+                            &result,
+                        );
+                    });
                 });
                 // 应对反击伤害（官方文本：听桥 = 被应对技能威力；硬门 = 90 威力物伤）
                 Self::resolve_counter_damage(state, engine, attacker_idx);
