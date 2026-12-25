@@ -18,7 +18,7 @@ use crate::models::buff::{BuffEntry, BuffKey, BuffType, BuffPolarity};
 use crate::models::team_mark::MarkType;
 
 /// 全部印记类型（9D-1 驱散/偷取消耗事件按类型逐一盘点用）。
-const ALL_MARK_TYPES: [MarkType; 15] = [
+const ALL_MARK_TYPES: [MarkType; 14] = [
     MarkType::Wet,
     MarkType::Dragon,
     MarkType::Charge,
@@ -32,7 +32,6 @@ const ALL_MARK_TYPES: [MarkType; 15] = [
     MarkType::Meteor,
     MarkType::Poison,
     MarkType::Thorn,
-    MarkType::ElectricInduction,
     MarkType::DarkSurge,
 ];
 
@@ -134,6 +133,7 @@ pub(crate) fn apply_status_checked(
         return true;
     }
     let pet = state.sides[side_idx].current_pet_mut();
+    if pet.fainted { return false; }
     let applied = pet.add_status(status_type, stacks);
     if !applied {
         let name = pet.spec.name.clone();
@@ -279,6 +279,19 @@ pub trait EffectContext {
     
     /// 消耗能量。
     fn lose_energy(&mut self, side: usize, amount: i32);
+
+    /// Transfer only the amount actually removed. Gains may be capped.
+    fn steal_energy_from(&mut self, side: usize, target: usize, amount: i32) -> i32 {
+        let before = self.get_energy(target);
+        self.lose_energy(target, amount.min(before).max(0));
+        let taken = (before - self.get_energy(target)).max(0);
+        if taken > 0 {
+            self.gain_energy(side, taken);
+            self.on_successful_theft(side);
+        }
+        taken
+    }
+    fn on_successful_theft(&mut self, _side: usize) {}
     
     /// 设置本回合受伤倍率。
     fn set_damage_multiplier(&mut self, side: usize, multiplier: f64);
@@ -313,7 +326,7 @@ pub trait EffectContext {
     fn set_priority_delta(&mut self, side: usize, delta: i32);
     
     /// 设置锁血标记。
-    fn set_retain_hp(&mut self, side: usize);
+    fn enable_blood_guard(&mut self, side: usize);
     
     /// 设置下次技能免蓄力。
     fn set_next_skill_no_charge(&mut self, side: usize);
@@ -362,6 +375,8 @@ pub trait EffectContext {
     /// 默认空实现（测试桩无语义）。
     fn add_level_down(&mut self, _side: usize, _stacks: i32) {}
     
+    fn add_permanent_stat(&mut self, _side: usize, _stat: BuffType, _stacks: i32) {}
+
     /// 增加萌化层数。
     fn add_moe_stacks(&mut self, side: usize, stacks: i32);
 
@@ -692,6 +707,8 @@ pub trait EffectContext {
     
     /// 获取当前回合数。
     fn get_turn(&self) -> i32;
+    fn kingdom_night(&self) -> bool { false }
+    fn defeated_trait(&self, side: usize) -> Option<String> { self.get_trait_name_of(side) }
     
     /// 设置阵亡回合。
     fn set_fainted_turn(&mut self, side: usize, turn: i32);
@@ -782,6 +799,8 @@ pub trait EffectContext {
 
     /// 读取当前选择技能的明/暗分支（供 on_after_skill_used 等无 choice 参数的钩子查询）。
     fn get_current_skill_choice(&self) -> Option<crate::models::skill_choice::SkillChoice>;
+    fn active_cost_delta(&self, _side: usize) -> Option<i32> { None }
+    fn timed_cost_on_slots(&mut self, _side: usize, _selected: Option<bool>, _amount: i32) {}
 
     /// 获取指定 side 当前精灵的萌化层数。
     fn get_moe_stacks(&self, side: usize) -> i32;
@@ -999,6 +1018,11 @@ pub trait EffectContext {
     /// carriedSkillsOverride ?? spec.skills）。
     fn get_carried_skills(&self, side_idx: usize, pet_idx: usize) -> Vec<BattleSkillSpec>;
 
+    /// 队伍传动只读实际携带面，不将额外授予技能或临时变招固化。
+    fn transmission_loadout(&self, side_idx: usize, pet_idx: usize) -> Vec<BattleSkillSpec> {
+        self.get_carried_skills(side_idx, pet_idx)
+    }
+
     /// 覆写指定精灵的携带技能（过山车环形移位/隐藏条款用，写入 carried_skills_override）。
     fn set_carried_skills_override(
         &mut self,
@@ -1088,6 +1112,7 @@ pub trait EffectContext {
     fn clear_ice_skill_usage(&mut self, side: usize);
 
     /// 读取本场累计消耗能量（整点报时判定用，对齐 Dart `state.totalEnergySpent`）。
+    fn resolved_action_cost(&self, _side: usize) -> Option<i32> { None }
     fn get_total_energy_spent(&self) -> i32;
 
     /// 查询「狂欢开始」随机精灵是否已生成（幂等保护）。
@@ -1166,6 +1191,12 @@ pub struct EngineContext<'a> {
     actual_damage: i32,
 }
 
+// Resource callbacks use the same registry for every turn on this worker.
+thread_local! {
+    static RESOURCE_TRAITS: crate::abilities::trait_registry::TraitRegistry =
+        crate::abilities::trait_registry::TraitRegistry::default_registry();
+}
+
 impl<'a> EngineContext<'a> {
     pub fn new(state: &'a mut BattleState, attacker_idx: usize, defender_idx: usize) -> Self {
         Self {
@@ -1183,6 +1214,17 @@ impl<'a> EngineContext<'a> {
             attacker_idx,
             defender_idx,
             actual_damage: 0,
+        }
+    }
+
+    fn notify_forced_loss(&mut self, side: usize, actual: i32) {
+        if actual > 0 && side != self.attacker_idx {
+            RESOURCE_TRAITS.with(|registry| {
+                if let Some(hook) = self.state.sides[side].current_pet().spec.trait_name.as_deref()
+                    .and_then(|name| registry.resolve(name)) {
+                    hook.on_forced_energy_loss(self, side, actual);
+                }
+            });
         }
     }
 }
@@ -1232,6 +1274,7 @@ impl<'a> EffectContext for EngineContext<'a> {
     }
 
     fn apply_buff(&mut self, side: usize, stat: &str, delta: i32) {
+        if self.state.sides[side].current_pet().fainted { return; }
         if delta == 0 { return; }
         // 萌芽印记（CORR-BATTLE-012 接线，与 helpers::apply_stat_buff 同口径）：
         // 正面能力等级增益额外 +萌芽层数。
@@ -1296,6 +1339,7 @@ impl<'a> EffectContext for EngineContext<'a> {
     }
 
     fn add_status_with_source(&mut self, side: usize, status_type: StatusType, stacks: i32, source_side: usize) {
+        if self.state.sides[side].current_pet().fainted { return; }
         apply_status_checked(self.state, side, status_type, stacks);
         // 寄生记录来源精灵（回合末 heal_parasiter 按 spec.id 匹配回复；
         // 此前施加通道从不带来源 ⇒ 寄生退化为纯伤害状态，审计 P0-4）。
@@ -1318,8 +1362,17 @@ impl<'a> EffectContext for EngineContext<'a> {
     }
     
     fn heal(&mut self, side: usize, amount: i32) {
-        let pet = &mut self.state.sides[side].current_pet_mut();
-        pet.heal(amount);
+        if amount <= 0 { return; }
+        RESOURCE_TRAITS.with(|registry| {
+            let hook = self.state.sides[side].current_pet().spec.trait_name.as_deref()
+                .and_then(|name| registry.resolve(name));
+            if hook.is_some_and(|h| h.on_before_heal(self.state, side, amount)) { return; }
+            let pet = self.state.sides[side].current_pet_mut();
+            let before = pet.current_hp;
+            pet.heal(amount);
+            let actual = (pet.current_hp - before).max(0);
+            if let Some(h) = hook { h.on_healed(self, side, amount, actual); }
+        });
     }
 
     fn heal_by_pet_idx(&mut self, side: usize, pet_idx: usize, amount: i32) -> i32 {
@@ -1328,7 +1381,14 @@ impl<'a> EffectContext for EngineContext<'a> {
         };
         let before = pet.current_hp;
         pet.heal(amount);
-        pet.current_hp - before
+        let actual = pet.current_hp - before;
+        if actual > 0 {
+            let pet_id = pet.spec.id.clone();
+            self.state.add_event(crate::models::battle_event::BattleEvent::Healing {
+                pet_id, source: "targeted".into(), amount: actual,
+            });
+        }
+        actual
     }
     
     fn gain_energy(&mut self, side: usize, amount: i32) {
@@ -1345,7 +1405,17 @@ impl<'a> EffectContext for EngineContext<'a> {
             }
         };
         let pet = &mut self.state.sides[side].current_pet_mut();
+        let before = pet.energy;
         pet.gain_energy(reduced);
+        let gained = pet.energy - before;
+        if gained > 0 {
+            RESOURCE_TRAITS.with(|registry| {
+                if let Some(hook) = self.state.sides[side].current_pet().spec.trait_name.as_deref()
+                    .and_then(|name| registry.resolve(name)) {
+                    hook.on_energy_gained(self, side, gained);
+                }
+            });
+        }
     }
     
     fn set_next_turn_energy_recovery_delta(&mut self, side: usize, delta: i32) {
@@ -1356,10 +1426,19 @@ impl<'a> EffectContext for EngineContext<'a> {
         pet.pending_energy_recovery_delta_next_turn = delta;
     }
     
+    fn on_successful_theft(&mut self, side: usize) {
+        let pet = self.state.sides[side].current_pet_mut();
+        if pet.carried_skills().iter().take(4).any(|s| s.name == "灵扰")
+            && !pet.skill_overrides.get("灵扰").is_some_and(|o| o.hit_count_delta > 0) {
+            self.add_skill_hit_count_delta(side, "灵扰", 1);
+        }
+    }
+
     fn lose_energy(&mut self, side: usize, amount: i32) {
         let pet = &mut self.state.sides[side].current_pet_mut();
         let actual = pet.lose_energy(amount);
         self.state.total_energy_spent += actual;
+        self.notify_forced_loss(side, actual);
     }
     
     fn set_damage_multiplier(&mut self, side: usize, multiplier: f64) {
@@ -1379,6 +1458,7 @@ impl<'a> EffectContext for EngineContext<'a> {
     }
     
     fn set_switch_out(&mut self, side: usize) {
+        if self.state.sides[side].current_pet().fainted { return; }
         self.state.sides[side].current_pet_mut().pending_switch_out = true;
     }
     
@@ -1426,8 +1506,8 @@ impl<'a> EffectContext for EngineContext<'a> {
         self.state.sides[side].current_pet_mut().pending_priority_delta = delta;
     }
     
-    fn set_retain_hp(&mut self, side: usize) {
-        self.state.sides[side].current_pet_mut().retain_hp_this_turn = true;
+    fn enable_blood_guard(&mut self, side: usize) {
+        self.state.sides[side].current_pet_mut().blood_guard_this_turn = true;
     }
     
     fn set_next_skill_no_charge(&mut self, side: usize) {
@@ -1475,8 +1555,21 @@ impl<'a> EffectContext for EngineContext<'a> {
         pet.level_down_stacks = (pet.level_down_stacks + stacks).max(0);
     }
     
+    fn add_permanent_stat(&mut self, side: usize, stat: BuffType, stacks: i32) {
+        let pet = self.state.sides[side].current_pet_mut();
+        let key = BuffKey::Typed { buff_type: stat, halved: false, source: None, from_trait: false };
+        pet.permanent_buffs.entry(key).or_insert(BuffEntry {
+            stacks: 0, polarity: BuffPolarity::Permanent, parasite_source: None, duration: None,
+        }).stacks += stacks;
+    }
+
     fn add_moe_stacks(&mut self, side: usize, stacks: i32) {
-        if stacks <= 0 {
+        if stacks < 0 {
+            let pet = self.state.sides[side].current_pet_mut();
+            pet.sync_moe_stacks_from_protocol(pet.moe_stacks.saturating_add(stacks));
+            return;
+        }
+        if stacks == 0 {
             return;
         }
         // 萌化拦截链（对齐 Dart `withMoeInterception` → `onBeforeMoeGain`）：
@@ -1542,7 +1635,20 @@ impl<'a> EffectContext for EngineContext<'a> {
     }
     
     fn add_trait_buff(&mut self, side: usize, name: &str, stacks: i32) {
-        self.state.sides[side].current_pet_mut().trait_buffs.insert(name.to_string(), stacks);
+        let pet = self.state.sides[side].current_pet_mut();
+        pet.trait_buffs.insert(name.to_string(), stacks);
+        if stacks > 0 && matches!(name, "哨兵" | "预警" | "先知") {
+            let event = crate::models::battle_event::BattleEvent::TraitTriggered {
+                pet_id: pet.spec.id.clone(), trait_name: name.into(),
+                effect_brief: match name {
+                    "哨兵" => "速度+50，行动后脱离".into(),
+                    "先知" => "速度+50，双攻+50%".into(),
+                    _ => format!("速度累计+{}", stacks * 50),
+                },
+            };
+            self.state.add_log(format!("  {} 触发{}（速度+50）", self.state.sides[side].current_pet().spec.name, name));
+            self.state.add_event(event);
+        }
     }
     
     fn set_weather(&mut self, weather: Weather, turns: i32) {
@@ -1603,11 +1709,21 @@ impl<'a> EffectContext for EngineContext<'a> {
             });
         }
         positive_keys.sort_by(|a, b| format!("{:?}", a).cmp(&format!("{:?}", b)));
-        for key in positive_keys.into_iter().take(count.max(0) as usize) {
+        let mut left = count;
+        for key in positive_keys {
+            if left <= 0 { break; }
             if matches!(&key, BuffKey::Trait { effect_name, .. } if effect_name == "变形活画") {
-                pet.trait_buffs.remove("变形活画");
-            } else {
-                pet.buffs.remove(&key);
+                if let Some(n) = pet.trait_buffs.get_mut("变形活画") {
+                    let take = left.min(*n);
+                    left -= take;
+                    *n -= take;
+                    if *n == 0 { pet.trait_buffs.remove("变形活画"); }
+                }
+            } else if let Some(entry) = pet.buffs.get_mut(&key) {
+                let take = entry.stacks.min(left);
+                entry.stacks -= take;
+                left -= take;
+                if entry.stacks == 0 { pet.buffs.remove(&key); }
             }
         }
     }
@@ -1651,6 +1767,10 @@ impl<'a> EffectContext for EngineContext<'a> {
                 e.stacks *= 2;
             }
         }
+        let moe = pet.moe_stacks;
+        let induction = pet.induction_stacks;
+        self.add_moe_stacks(side, moe);
+        if induction > 0 { self.add_mark(side, MarkType::ElectricInduction, induction); }
         // ADR-344：降级层**不是减益**（官方把 23032730 的 buff_type 由 2 改为 3）
         // ⇒ 减益翻倍族不再连带降级层。
     }
@@ -1914,9 +2034,15 @@ impl<'a> EffectContext for EngineContext<'a> {
     }
 
     fn lose_energy_all_pets(&mut self, side: usize, amount: i32) {
-        for pet in &mut self.state.sides[side].pets {
-            pet.lose_energy(amount);
+        let team = &mut self.state.sides[side];
+        let active = team.current_idx;
+        let mut lost = 0;
+        for (idx, pet) in team.pets.iter_mut().enumerate() {
+            let actual = pet.lose_energy(amount);
+            if idx == active { lost = actual; }
         }
+        // Use the actual active loss only. Bench losses never pay for a move.
+        self.notify_forced_loss(side, lost);
     }
 
     fn reset_skill_power_delta(&mut self, side: usize, skill_name: &str) {
@@ -2185,6 +2311,14 @@ impl<'a> EffectContext for EngineContext<'a> {
         *pet.mechanical_variant_reduction.entry(skill_id.to_string()).or_insert(0) += amount;
     }
     
+    fn kingdom_night(&self) -> bool { self.state.kingdom_night }
+
+    fn defeated_trait(&self, side: usize) -> Option<String> {
+        let team = &self.state.sides[side];
+        let slot = self.state.phase_context.defeated_slot.unwrap_or(team.current_idx);
+        team.pets.get(slot)?.spec.trait_name.clone()
+    }
+
     fn get_turn(&self) -> i32 {
         self.state.turn
     }
@@ -2299,7 +2433,8 @@ impl<'a> EffectContext for EngineContext<'a> {
         if from_side == to_side && from_idx == to_idx {
             return 0;
         }
-        let (buffs, permanent, debuffs) = {
+        if from_side == to_side && self.state.phase_context.inherited_on_exit { return 0; }
+        let (buffs, permanent, debuffs, moe, induction, statuses) = {
             let Some(src) = self
                 .state
                 .sides
@@ -2321,6 +2456,7 @@ impl<'a> EffectContext for EngineContext<'a> {
                     .iter()
                     .map(|(k, v)| (k.clone(), v.clone()))
                     .collect::<Vec<_>>(),
+                src.moe_stacks, src.induction_stacks, src.status_effects.clone(),
             )
         };
         let Some(dst) = self
@@ -2344,6 +2480,20 @@ impl<'a> EffectContext for EngineContext<'a> {
             merge_buff_entry(&mut dst.permanent_debuffs, key, &entry);
             count += 1;
         }
+        for status in statuses {
+            if dst.add_status(status.r#type,status.stacks) {
+                if let Some(s) = dst.status_effects.iter_mut().find(|s| s.r#type == status.r#type) {
+                    if s.parasited_by.is_none() { s.parasited_by = status.parasited_by; }
+                }
+                count += 1;
+            }
+        }
+        if induction > 0 { dst.induction_stacks += induction; count += 1; }
+        if moe > 0 {
+            let n = moe.min(dst.moe_cap());
+            if n > 0 { dst.moe_stacks += n; dst.apply_devolution_by(n); count += 1; }
+        }
+        if from_side == to_side { self.state.phase_context.inherited_on_exit = true; }
         // ADR-344：降级层不再按减益随换人移交（官方 buff_type 2→3）；它仍按
         // ADR-338 的协议事实**留在原精灵身上**（换人不清除、场下不增长）。
         count
@@ -2504,6 +2654,28 @@ impl<'a> EffectContext for EngineContext<'a> {
             let chosen = all[idx];
             let side_ref = &mut self.state.sides[side];
             *side_ref.devotions.entry(chosen).or_insert(0) += 1;
+        }
+    }
+
+    fn active_cost_delta(&self, side: usize) -> Option<i32> {
+        self.state.phase_context.active_cost_delta.filter(|(i,_)| *i == side).map(|(_,n)| n)
+    }
+
+    fn timed_cost_on_slots(&mut self, side: usize, selected: Option<bool>, amount: i32) {
+        let chosen = self.state.phase_context.selected_skill_indices_this_turn[side];
+        let pet = self.state.sides[side].current_pet();
+        // Only copy identity keys for the affected moves, never clone skill specs.
+        let mut names: [Option<String>; 4] = Default::default();
+        for (slot, skill) in pet.runtime_skills_refs().into_iter().take(4).enumerate() {
+            if skill.is_common { continue; }
+            let applies = selected.map_or_else(|| skill.is_attack(), |include| include == (chosen == Some(slot)));
+            if applies { names[slot] = Some(skill.name.clone()); }
+        }
+        let pet = self.state.sides[side].current_pet_mut();
+        for name in names.into_iter().flatten() {
+            let entry = pet.skill_overrides.entry(name).or_default();
+            entry.timed_cost_delta += amount;
+            entry.duration = Some(3);
         }
     }
 
@@ -2759,6 +2931,16 @@ impl<'a> EffectContext for EngineContext<'a> {
         self.state.sides[side].current_pet_mut().permanent_buffs = b_permanent;
         self.state.sides[opp].current_pet_mut().buffs = a_buffs;
         self.state.sides[opp].current_pet_mut().permanent_buffs = a_permanent;
+        let a = self.state.sides[side].current_pet();
+        let (am, ai) = (a.moe_stacks, a.induction_stacks);
+        let b = self.state.sides[opp].current_pet();
+        let (bm, bi) = (b.moe_stacks, b.induction_stacks);
+        for (idx, m, ind) in [(side,bm,bi),(opp,am,ai)] {
+            let pet = self.state.sides[idx].current_pet_mut();
+            pet.induction_stacks = ind;
+            pet.sync_moe_stacks_from_protocol(0);
+            if m > 0 { self.add_moe_stacks(idx,m); }
+        }
         // ADR-344：降级层不再是减益 ⇒ 欺诈契约不交换降级层（永久加成 +39/+20
         // 同样不交换——两代口径一致）。
     }
@@ -3220,6 +3402,11 @@ impl<'a> EffectContext for EngineContext<'a> {
         self.state.sides[side_idx].current_idx
     }
 
+    fn transmission_loadout(&self, side_idx: usize, pet_idx: usize) -> Vec<BattleSkillSpec> {
+        let pet = &self.state.sides[side_idx].pets[pet_idx];
+        pet.carried_skills_override.as_deref().unwrap_or(&pet.spec.skills).to_vec()
+    }
+
     fn get_carried_skills(&self, side_idx: usize, pet_idx: usize) -> Vec<BattleSkillSpec> {
         self.state.sides[side_idx].pets[pet_idx].runtime_skills()
     }
@@ -3319,6 +3506,11 @@ impl<'a> EffectContext for EngineContext<'a> {
 
     fn clear_ice_skill_usage(&mut self, side: usize) {
         self.state.sides[side].current_pet_mut().used_ice_skill_ids.clear();
+    }
+
+    fn resolved_action_cost(&self, side: usize) -> Option<i32> {
+        let (slot, cost) = self.state.phase_context.action_costs[side]?;
+        (slot == self.state.sides[side].current_idx).then_some(cost)
     }
 
     fn get_total_energy_spent(&self) -> i32 {

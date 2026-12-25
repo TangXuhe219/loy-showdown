@@ -36,6 +36,7 @@ import {
   type SkillFeedbackToday,
 } from '../api/skillFeedback';
 import { getSkillScoresVersion, loadSkillScores } from '../data/petDimensionScores';
+import { canonicalSkillGameId } from '../data/skillNameFixes';
 import { TraitQuizCard, TraitObjectivityNote, TraitTierOptions } from './TraitQuizParts';
 import { SkillFeedbackCard, SkillFeedbackReveal, SkillObjectivityNote, VerdictOptions } from './SkillFeedbackParts';
 import { beginImmersiveSession, endImmersiveSession } from '../utils/immersiveSession';
@@ -305,6 +306,8 @@ export default function TraitQuizDialog() {
     if (!item) return null;
     const labels = skillToday?.verdict_labels ?? [];
     const reward = skillToday?.reward;
+    // 2026-12-25：服务端题面仍是旧 7999xxx id；本地评分表/目录已按协议 id 归一 → 查分前归一。
+    const skillKey = canonicalSkillGameId(item.skill_id) || item.skill_id;
     return shell(
       <>
         <div style={{ fontSize: 18, fontWeight: 700, color: colors.text }}>
@@ -322,7 +325,7 @@ export default function TraitQuizDialog() {
           cost={item.cost}
           description={item.description}
           composite={item}
-          offlineBase={scoreMap?.get(item.skill_id) ?? null}
+          offlineBase={scoreMap?.get(skillKey) ?? null}
         />
         <VerdictOptions
           labels={labels}

@@ -12,6 +12,7 @@
 import { seedDataSource } from './seedDataSource';
 import { SKILL_PINYIN_MAP } from './skillPinyinMap';
 import { assetUrl } from '../utils/assetPath';
+import { canonicalSkillGameId } from './skillNameFixes';
 
 /** 技能分类（与 Flutter SkillCategory 对应） */
 export type SkillCategory = 'physical' | 'magical' | 'defense' | 'status';
@@ -121,7 +122,7 @@ export const categoryLabels: Record<SkillCategory, string> = {
 // ── 内存缓存 ──
 let skillCache: SkillEntry[] | null = null;
 
-interface RawSkill {
+export interface RawSkill {
   id: number;
   game_skill_id: number;
   /** 16 位 skill_uid（2026-08-25 起导出，旧数据缺失） */
@@ -183,6 +184,31 @@ function normalizeCategory(cat: string): SkillCategory {
   }
 }
 
+/**
+ * 技能原始行按协议 id 归一 + 去重（2026-12-25 · DBT-DATA-086 B2 客户端归一补完）。
+ *
+ * 学习面（petCatalog）/队伍存档已用协议 id（canonicalSkillGameId），旧图鉴 skills.json
+ * 却仍保留 7999xxx 旧行：9 个协议 id 完全缺行（撞鬼 7170290 / 冷凝 7090430 等）、
+ * 12 组新旧双行。不归一时 picker 按协议 id 查不到、技能图鉴出现重复条目。
+ * 去重规则：同一规范 id 优先保留「本身已是协议 id」的行（其内容/uid 为协议真值）；
+ * 仅旧行存在时以旧行内容补出协议 id 条目。
+ */
+export function dedupeSkillRows(raw: RawSkill[]): Array<{ s: RawSkill; canonicalId: number }> {
+  const deduped: Array<{ s: RawSkill; canonicalId: number }> = [];
+  const indexByCanonical = new Map<number, number>();
+  for (const s of raw) {
+    const canonicalId = canonicalSkillGameId(s.id) || s.id;
+    const existingIdx = indexByCanonical.get(canonicalId);
+    if (existingIdx == null) {
+      indexByCanonical.set(canonicalId, deduped.length);
+      deduped.push({ s, canonicalId });
+    } else if (s.id === canonicalId && deduped[existingIdx].s.id !== canonicalId) {
+      deduped[existingIdx] = { s, canonicalId };
+    }
+  }
+  return deduped;
+}
+
 /** 加载技能目录（内存缓存，幂等） */
 export async function loadSkillCatalog(): Promise<SkillEntry[]> {
   if (skillCache) return skillCache;
@@ -206,9 +232,11 @@ export async function loadSkillCatalog(): Promise<SkillEntry[]> {
     }
   }
 
-  skillCache = raw.map((s) => ({
-    id: s.id,
-    gameSkillId: s.game_skill_id ?? s.id,
+  const deduped = dedupeSkillRows(raw);
+
+  skillCache = deduped.map(({ s, canonicalId }) => ({
+    id: canonicalId,
+    gameSkillId: canonicalSkillGameId(s.game_skill_id ?? s.id) || canonicalId,
     skillUid: s.skill_uid ?? null,
     effects: s.skill_uid ? (effectsByUid.get(s.skill_uid) ?? []) : [],
     name: s.name,

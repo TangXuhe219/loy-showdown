@@ -8,12 +8,12 @@ use crate::models::battle_state::BattleState;
 pub struct WuChaBieGuoLvTrait;
 
 impl Trait for WuChaBieGuoLvTrait {
-    fn get_hit_count(
+    fn get_hit_count_override(
         &self,
         _state: &BattleState,
         _side_idx: usize,
         _skill: &BattleSkillSpec,
-    ) -> i32 {
-        0
+    ) -> Option<i32> {
+        Some(2)
     }
 }

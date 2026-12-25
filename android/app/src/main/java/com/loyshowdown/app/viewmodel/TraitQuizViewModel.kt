@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.loyshowdown.core.data.SettingsDataStore
 import com.loyshowdown.core.data.constants.ServerConfig
+import com.loyshowdown.core.data.constants.SkillNameFixes
 import com.loyshowdown.core.data.model.DailyQuizPhase
 import com.loyshowdown.core.data.model.DailyQuizQueue
 import com.loyshowdown.core.data.model.SkillFeedbackItem
@@ -231,7 +232,8 @@ class TraitQuizViewModel @Inject constructor(
         val phase = state.phase as? DailyQuizPhase.Skill ?: return
         val item = state.pendingSkills.getOrNull(phase.index) ?: return
         val verdict = state.selectedVerdict ?: return
-        val localScore = state.scoreMap[item.skillId]
+        // 2026-12-25：本地评分表按协议 id 建键；服务端题面仍给旧 7999xxx id → 查分前归一。
+        val localScore = state.scoreMap[SkillNameFixes.canonicalGameId(item.skillId.toInt()).toLong()]
         val seenScore = item.composite?.compositeScore ?: localScore ?: return
         val seenVersion = item.composite?.anchor
             ?: petDimensionScoresRepository.skillScoresVersion()

@@ -38,10 +38,7 @@ impl SkillEffect for PoGuanPoShuaiSkillEffect {
     ) -> i32 {
         // 自己 buffs 中存在任一减益条目（仅极性判定，对齐 Dart）
         let pet = &state.sides[attacker_idx].current_pet();
-        let has_debuff = pet
-            .buffs
-            .values()
-            .any(|e| e.polarity == BuffPolarity::Negative);
+        let has_debuff = pet.debuff_layers() > 0;
         if has_debuff {
             60
         } else {

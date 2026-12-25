@@ -61,10 +61,33 @@ object SkillNameFixes {
         7999184 to 7070290, // 过山车
     )
 
+    /** 协议 id → 旧本地 id 列表（无旧 id = 空；用于学习面/服务端旧键空间兼容查询）。 */
+    private val LEGACY_IDS_BY_CANONICAL: Map<Int, List<Int>> = buildMap<Int, MutableList<Int>> {
+        for ((oldId, newId) in ID_REMAP) {
+            getOrPut(newId) { mutableListOf() }.add(oldId)
+        }
+    }
+
     /** 旧本地技能 id → 协议 id（未命中原样返回；0/负数保持 0）。 */
     fun canonicalGameId(id: Int): Int {
         if (id <= 0) return 0
         return ID_REMAP[id] ?: id
+    }
+
+    /** 归一到某协议 id 的旧本地 id 列表（按映射表声明序；无旧 id 为空）。 */
+    fun legacyGameIdsOf(canonicalId: Int): List<Int> =
+        if (canonicalId <= 0) emptyList() else LEGACY_IDS_BY_CANONICAL[canonicalId] ?: emptyList()
+
+    /**
+     * 协议 id → 服务端旧键空间 id（2026-12-25 补）。
+     *
+     * 客户端技能目录/队伍/评分统一用协议 id，但服务端 `skill_scores.json` / `skill_feedback`
+     * 记录仍按旧 7999xxx 建键（DBT-DATA-086 B2 数据迁移待落）——调服务端技能反馈接口前
+     * 映回旧 id；输入本身是旧 id（每日推题条目）时原样返回。
+     */
+    fun legacyApiId(id: Int): Int {
+        if (id <= 0) return 0
+        return LEGACY_IDS_BY_CANONICAL[id]?.firstOrNull() ?: id
     }
 
     /** 技能 id 列表归一 + 按归一后 id 去重（保序；用于学习面/picker）。 */

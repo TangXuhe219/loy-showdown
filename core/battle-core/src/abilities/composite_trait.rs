@@ -553,6 +553,8 @@ impl<'a> Trait for CompositeTrait<'a> {
         }
     }
 
+    fn on_opponent_released(&self, ctx: &mut dyn EffectContext, actor: usize, skill: &BattleSkillSpec) { for t in &self.traits { t.on_opponent_released(ctx, actor, skill); } }
+
     fn on_self_skill_used(
         &self,
         ctx: &mut dyn EffectContext,

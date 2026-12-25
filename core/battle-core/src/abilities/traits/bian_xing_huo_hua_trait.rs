@@ -274,9 +274,16 @@ mod tests {
         }
         assert_eq!(state.sides[0].current_pet().trait_buffs.get("变形活画").copied(), Some(3));
         {
-            // 驱散 1 条正面增益：变形活画速度 buff 与 buffs 同池参与
+            // 驱散 1 层正面增益：变形活画速度 buff 与 buffs 同池参与
             let mut ctx = EngineContext::new_status(&mut state, 0);
             ctx.remove_positive_buffs(0, 1);
+        }
+        let pet = state.sides[0].current_pet();
+        assert_eq!(pet.trait_buffs.get("变形活画").copied(), Some(2));
+        assert_eq!(pet.effective_stats(&|_| 0.0).speed, 310, "保留两层，每层速度 +5");
+        {
+            let mut ctx = EngineContext::new_status(&mut state, 0);
+            ctx.remove_positive_buffs(0, 2);
         }
         assert_eq!(
             state.sides[0].current_pet().trait_buffs.get("变形活画"),
