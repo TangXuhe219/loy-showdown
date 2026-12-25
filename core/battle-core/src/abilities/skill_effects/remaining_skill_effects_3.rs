@@ -2087,6 +2087,14 @@ impl SkillEffect for MaBuSkillEffect {
 ///    apply_on_counter_success_with_choice dark 时施加 Stun 1 层）
 pub struct LongShouWangSkillEffect;
 impl SkillEffect for LongShouWangSkillEffect {
+    fn can_be_used_while_charging(&self) -> bool { true }
+
+    fn apply_status_effect_with_choice(
+        &self, ctx: &mut dyn EffectContext, side: usize, _: &BattleSkillSpec, _: SkillChoice,
+    ) {
+        ctx.set_pending_no_charge_next_skill(side);
+    }
+
     fn is_choice_skill(&self) -> bool { true }
 
     fn get_choice_description(&self, choice: SkillChoice) -> Option<String> {
@@ -2141,8 +2149,7 @@ impl SkillEffect for LongShouWangSkillEffect {
 /// 实际实现效果（对齐 Dart）：
 /// - 明：本次威力+40（get_conditional_fixed_power_bonus light 时返回 +40）
 ///   + 伤害后自己生命-10%（apply_after_damage_with_choice light 时扣血）
-/// - 暗：自己生命<50%时本次威力+100%（get_conditional_power_percent_delta
-///   dark 且 hp<50% 时返回 +1.0）
+/// - 暗：自己生命<50%时本次威力固定+100。
 pub struct XiaZhuSkillEffect;
 impl SkillEffect for XiaZhuSkillEffect {
     fn is_choice_skill(&self) -> bool { true }
@@ -2154,43 +2161,14 @@ impl SkillEffect for XiaZhuSkillEffect {
         }
     }
 
-    /// 明分支：本次威力+40。
     fn get_conditional_fixed_power_bonus(
-        &self,
-        state: &BattleState,
-        _attacker_idx: usize,
-        _skill: &BattleSkillSpec,
+        &self, state: &BattleState, side: usize, _: &BattleSkillSpec,
     ) -> i32 {
-        let choice = state
-            .phase_context
-            .current_skill_choice
-            .as_ref()
-            .map(|s| SkillChoice::parse(s))
-            .unwrap_or(SkillChoice::Light);
-        if choice == SkillChoice::Light { 40 } else { 0 }
-    }
-
-    /// 暗分支：自己生命<50%时本次威力+100%。
-    fn get_conditional_power_percent_delta(
-        &self,
-        state: &BattleState,
-        attacker_idx: usize,
-        _skill: &BattleSkillSpec,
-    ) -> f64 {
-        let choice = state
-            .phase_context
-            .current_skill_choice
-            .as_ref()
-            .map(|s| SkillChoice::parse(s))
-            .unwrap_or(SkillChoice::Light);
-        if choice == SkillChoice::Dark {
-            let pet = &state.sides[attacker_idx].current_pet();
-            let hp_ratio = pet.current_hp as f64 / pet.max_hp as f64;
-            if hp_ratio < 0.5 {
-                return 1.0; // 威力+100%
-            }
+        if state.phase_context.current_skill_choice.as_deref() != Some("dark") {
+            return 40;
         }
-        0.0
+        let pet = state.sides[side].current_pet();
+        if pet.current_hp * 2 < pet.max_hp { 100 } else { 0 }
     }
 
     /// 明分支：伤害后自己生命-10%。

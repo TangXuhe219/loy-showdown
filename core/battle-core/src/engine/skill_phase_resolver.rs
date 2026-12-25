@@ -165,6 +165,10 @@ impl SkillPhaseResolver {
         // - 恢复流程（is_resume）：从快照重建——恢复时部分精灵可能已换人
         //   （阵亡/脱离），重新从 actions 推导会错误地把旧技能索引分配给
         //   新精灵（对齐 Dart selectedSkillIndicesThisTurn）
+        let mut choices: [Option<String>; 2] = std::array::from_fn(|i| match &actions[i] {
+            BattleAction::UseSkill { skill_choice: Some(choice), .. } => Some(choice.to_string()),
+            _ => None,
+        });
         let mut skill_actions: [Option<usize>; 2] = if is_resume {
             [
                 state.phase_context.selected_skill_indices_this_turn[0],
@@ -329,7 +333,7 @@ impl SkillPhaseResolver {
                 &actions[i],
                 BattleAction::UseSkill { skill_choice: Some(_), .. }
             ) {
-                state.phase_context.current_skill_choice = None;
+                choices[i] = None;
             }
         }
 
@@ -343,6 +347,7 @@ impl SkillPhaseResolver {
             counter_success_side = Self::check_counter_success(state, engine, &skill_actions);
         }
         if let Some(counter_side) = counter_success_side {
+            state.phase_context.current_skill_choice = choices[counter_side].clone();
             let countered_side = 1 - counter_side;
             let counter_skill = Self::resolve_skill_at(state, counter_side, skill_actions[counter_side].unwrap());
 
@@ -463,6 +468,7 @@ impl SkillPhaseResolver {
         // ── 步骤5：先手技能结算（恢复模式 resume_step >= 6 时跳过：已执行） ──
         if resume_step < 6 {
             if let Some(skill_idx) = skill_actions[first_idx] {
+                state.phase_context.current_skill_choice = choices[first_idx].clone();
                 if !Self::execute_skill_for_side(state, engine, first_idx, skill_idx) {
                     // 返回 false 可能是真正分胜负，也可能是阵亡暂停
                     //（process_faints 设置 pending_switch）——暂停时记录恢复点 6
@@ -511,6 +517,7 @@ impl SkillPhaseResolver {
             if let Some(second) = second_idx {
                 if let Some(skill_idx) = skill_actions[second] {
                     if !state.sides[second].skip_to_end {
+                        state.phase_context.current_skill_choice = choices[second].clone();
                         if !Self::execute_skill_for_side(state, engine, second, skill_idx) {
                             if state.pending_switch.is_some() {
                                 state.turn_resume_step = 7;
@@ -1095,7 +1102,7 @@ impl SkillPhaseResolver {
     /// 经 `on_choice_skill_used` 通知 + `get_extra_choice_to_trigger` 查询；
     /// 命中则切换 currentSkillChoice 并**重新调用 WithChoice 钩子**（不重新结算伤害），
     /// 同时按 extraChoice 计入历史与计数；随后 `should_cooldown_skill` 命中时对
-    /// **所有技能**写 `choice_skill_cooldowns[name] = 2`（回合末 tick 两回合可用性）。
+    /// 仅本次使用的技能冷却 1 回合。
     ///
     /// 精灵绑定语义：history / use_count / cooldowns 均精灵绑定，换人不清除。
     fn resolve_choice_system(
@@ -1113,6 +1120,12 @@ impl SkillPhaseResolver {
         let granted = engine
             .ability_hooks
             .get_granted_skill_choice(state, attacker_idx, skill);
+        // 冷却针对全部已释放技能，额外分支不重复计入冷却。
+        if engine.ability_hooks.should_cooldown_skill(state, attacker_idx, skill) {
+            use crate::engine::effect_context::EffectContext as _;
+            crate::engine::effect_context::EngineContext::new_status(state, attacker_idx)
+                .add_skill_cooldown(attacker_idx, &skill.name, 1);
+        }
         let is_choice = is_inherent_choice || granted.is_some();
         if !is_choice {
             return;
@@ -1152,7 +1165,18 @@ impl SkillPhaseResolver {
         if let Some(extra_choice) = extra {
             // 切换 choice 并重新调用 WithChoice 钩子（不重新结算伤害）
             let prev = state.phase_context.current_skill_choice.replace(format!("{extra_choice}"));
-            let effect_ref = engine.skill_effect_registry.resolve(&skill.name);
+            // Replay the branch's own hooks only, not the general skill-used listeners.
+            let effect_ref = effect;
+            if let Some(e) = effect_ref.filter(|_| is_inherent_choice) {
+                let target = state.opponent_index(attacker_idx);
+                let counter = state.phase_context.counter_success_side == Some(attacker_idx);
+                let mut ctx = crate::engine::effect_context::EngineContext::new(state, attacker_idx, target);
+                e.on_after_skill_used(&mut ctx, attacker_idx, skill, skill);
+                if counter {
+                    let result = crate::models::damage_result::DamageResult::new(0, 0, 0, 1.0, 1, 0);
+                    e.apply_on_counter_success_with_choice(&mut ctx, attacker_idx, target, skill, &result, extra_choice);
+                }
+            }
             if skill.is_attack() {
                 let defender_now = state.opponent_index(attacker_idx);
                 if let Some(e) = effect_ref {
@@ -1198,23 +1222,6 @@ impl SkillPhaseResolver {
             state.phase_context.current_skill_choice = prev;
         }
 
-        // ── 冷却写入（B 类「一意孤行/有求必应」）──
-        // 官方文本：「使用任意技能后，**该技能**冷却**1回合**」（用户 2026-09-25
-        // 裁定：默认叠加）。此前实现对**全部技能**写 `= 2`（范围与数值双误），
-        // 现改为「刚使用的该技能 +1 回合」，与威慑/破防/上锁同通道累加。
-        if engine
-            .ability_hooks
-            .should_cooldown_skill(state, attacker_idx, skill)
-        {
-            let name = skill.name.clone();
-            let ctx_mut = crate::engine::effect_context::EngineContext::new_status(
-                state,
-                attacker_idx,
-            );
-            let mut adapter = ctx_mut;
-            use crate::engine::effect_context::EffectContext as _;
-            adapter.add_skill_cooldown(attacker_idx, &name, 1);
-        }
         let _ = skill_index; // 槽位预留（冷却按技能名记录，与覆写通道同 key）
     }
 
@@ -1451,6 +1458,13 @@ impl SkillPhaseResolver {
             skill_index,
             false,
         );
+
+        // Preview already tests the granted dark action separately. Charge only at execution.
+        if state.phase_context.current_skill_choice.as_deref() == Some("dark") {
+            if let Some(grant) = engine.ability_hooks.get_granted_skill_choice(state, attacker_idx, &skill) {
+                energy_cost = (energy_cost + grant.dark_cost_delta).max(0);
+            }
+        }
 
         let is_charge_skill = skill.is_charge_skill;
 
@@ -5299,7 +5313,7 @@ impl SkillPhaseResolver {
         dry_run: bool,
     ) -> i32 {
         let energy_cost = Self::read_effective_energy_cost(
-            state, engine, attacker_idx, defender_idx, skill, skill_index,
+            state, engine, attacker_idx, defender_idx, skill, skill_index, None,
         );
         if !dry_run && !skill.is_common {
             // 蓄水标记一次性消费：读取后立即清除（用完即止，与 Dart 语义一致）。
@@ -5320,13 +5334,14 @@ impl SkillPhaseResolver {
     /// 消费在 compute 层按执行/预览语义做，不在此层）。
     ///
     /// ── 通用技能（is_common）：能耗固定，不受任何修正影响 ──
-    fn read_effective_energy_cost(
+    pub(super) fn read_effective_energy_cost(
         state: &BattleState,
         engine: &BattleEngine,
         attacker_idx: usize,
         defender_idx: usize,
         skill: &BattleSkillSpec,
         skill_index: usize,
+        preview_dark: Option<bool>,
     ) -> i32 {
         //
         // 对齐 Dart `_calculateEffectiveCost` 早返回（用户规则 2026-07-16：「聚能属于
@@ -5457,7 +5472,10 @@ impl SkillPhaseResolver {
         );
         // 条件能耗修正（get_conditional_cost_delta，如彼岸之手/四维降解；
         // 对齐 Dart：在乘区/印记/沙暴之后应用）
-        if let Some(effect) = engine.skill_effect_registry.resolve(&skill.name) {
+        // Preview the actual variant before clamping. Execution uses the submitted branch.
+        if let Some(dark) = preview_dark.filter(|_| matches!(skill.name.as_str(), "超声波" | "龙守望")) {
+            if !dark { energy_cost -= 1; }
+        } else if let Some(effect) = engine.skill_effect_registry.resolve(&skill.name) {
             energy_cost += effect.get_conditional_cost_delta(state, attacker_idx, &skill);
         }
         if energy_cost < 0 {
@@ -5496,6 +5514,12 @@ impl SkillPhaseResolver {
         side_idx: usize,
         skill_index: usize,
     ) -> i32 {
+        Self::preview_variant_cost(state, engine, side_idx, skill_index, false)
+    }
+
+    pub(crate) fn preview_variant_cost(
+        state: &BattleState, engine: &BattleEngine, side_idx: usize, skill_index: usize, dark: bool,
+    ) -> i32 {
         // 零克隆：直接走纯读路径（与 compute dry_run=true 同源同值）。此前每次调用
         // clone 整个 BattleState，而本函数在 state_to_json 的技能槽循环中逐槽调用
         // （每次 UI 渲染战斗状态 = N 个技能槽 × 全状态深拷贝）。
@@ -5515,6 +5539,6 @@ impl SkillPhaseResolver {
         {
             return skill.energy_cost;
         }
-        Self::read_effective_energy_cost(state, engine, side_idx, defender_idx, &skill, skill_index)
+        Self::read_effective_energy_cost(state, engine, side_idx, defender_idx, &skill, skill_index, Some(dark))
     }
 }
