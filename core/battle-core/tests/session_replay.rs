@@ -303,6 +303,8 @@ fn event_kind(event: &BattleEvent) -> &'static str {
     match event {
         BattleEvent::PhaseStart { .. } => "phase_start",
         BattleEvent::Damage { .. } => "damage",
+        BattleEvent::SettlementEnergy { .. } => "settlement_energy",
+        BattleEvent::Healing { .. } => "healing",
         BattleEvent::Faint { .. } => "faint",
         BattleEvent::Revive { .. } => "revive",
         BattleEvent::Switch { .. } => "switch",

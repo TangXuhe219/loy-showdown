@@ -359,6 +359,10 @@ impl TurnEndPhaseResolver {
             });
             state.sides[side_idx].current_pet_mut().delayed_gain_energy = 0;
             if gained > 0 {
+                state.add_event(BattleEvent::SettlementEnergy {
+                    pet_id: state.sides[side_idx].current_pet().spec.id.clone(),
+                    source: "delayed".into(), amount: gained,
+                });
                 let pet = state.sides[side_idx].current_pet();
                 state.add_log(format!(
                     "  冥暗诅咒延迟回复：{} +{} 能量（{}/{}）",
@@ -385,6 +389,10 @@ impl TurnEndPhaseResolver {
                 energy_cap = pet.energy_cap;
             });
             if gained > 0 {
+                state.add_event(BattleEvent::SettlementEnergy {
+                    pet_id: state.sides[side_idx].current_pet().spec.id.clone(),
+                    source: "photo".into(), amount: gained,
+                });
                 state.add_log(format!(
                     "  {} 光合印记 +{} 能量 (印记:{}层, 能量:{}/{})",
                     name, gained, photo_stacks, energy, energy_cap
@@ -401,7 +409,7 @@ impl TurnEndPhaseResolver {
             let mut actual = 0;
             if heal_amount > 0 {
                 engine.ability_hooks.with_energy_and_heal_callback(state, side_idx, &mut |st| {
-                    actual = engine.heal_with_interception(st, side_idx, heal_amount, false);
+                    actual = engine.heal_from(st, side_idx, heal_amount, false, "photosynthesis_hot");
                 });
             }
             state.sides[side_idx].current_pet_mut().photosynthesis_hot_turns -= 1;
@@ -471,7 +479,7 @@ impl TurnEndPhaseResolver {
                 ));
                 state.add_event(BattleEvent::StatusTick {
                     pet_id: state.sides[side_idx].current_pet().spec.id.clone(),
-                    status_type: "poison".to_string(),
+                    status_type: "poison_mark".to_string(),
                     damage: actual,
                 });
                 if type_modifier != 1.0 {
@@ -630,7 +638,7 @@ impl TurnEndPhaseResolver {
             return;
         }
         engine.ability_hooks.with_energy_and_heal_callback(state, side_idx, &mut |st| {
-            let healed = engine.heal_with_interception(st, side_idx, amount, true);
+            let healed = engine.heal_from(st, side_idx, amount, true, "parasite");
             let pet = st.sides[side_idx].current_pet();
             if healed > 0 {
                 st.add_log(format!(
@@ -1289,7 +1297,7 @@ mod tests {
         TurnEndPhaseResolver::resolve(&mut state, &engine());
         let ticks = status_ticks(&state, before);
         assert_eq!(ticks.len(), 1, "仅中毒印记一个 tick 源: {:?}", ticks);
-        assert_eq!(ticks[0].1, "poison");
+        assert_eq!(ticks[0].1, "poison_mark");
         assert_eq!(ticks[0].2, 6, "3%×2层×100HP");
     }
 

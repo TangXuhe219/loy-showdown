@@ -1336,7 +1336,14 @@ impl<'a> EffectContext for EngineContext<'a> {
         };
         let before = pet.current_hp;
         pet.heal(amount);
-        pet.current_hp - before
+        let actual = pet.current_hp - before;
+        if actual > 0 {
+            let pet_id = pet.spec.id.clone();
+            self.state.add_event(crate::models::battle_event::BattleEvent::Healing {
+                pet_id, source: "targeted".into(), amount: actual,
+            });
+        }
+        actual
     }
     
     fn gain_energy(&mut self, side: usize, amount: i32) {
