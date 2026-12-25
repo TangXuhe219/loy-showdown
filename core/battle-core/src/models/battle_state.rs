@@ -467,6 +467,13 @@ impl BattleSide {
     /// 共存行为（异类型不替换）仅由「吟游之弦」触发，走
     /// [`BattleState::apply_mark`] → [`Self::add_coexisting_mark`]。
     pub fn add_mark(&mut self, mark_type: MarkType, stacks: i32) {
+        if mark_type == MarkType::ElectricInduction {
+            // Migrate legacy snapshots that used a team mark slot.
+            let n = self.stacks_of(mark_type);
+            self.clear_mark(mark_type);
+            self.current_pet_mut().induction_stacks = n.saturating_add(stacks.max(0));
+            return;
+        }
         if stacks <= 0 {
             return;
         }
@@ -492,6 +499,13 @@ impl BattleSide {
     /// 同类型叠加层数（主印记或 extras 均可），异类型追加到
     /// `extra_pos_marks`/`extra_neg_marks` 共存，**不替换**主印记。
     pub fn add_coexisting_mark(&mut self, mark_type: MarkType, stacks: i32) {
+        if mark_type == MarkType::ElectricInduction {
+            // Migrate legacy snapshots that used a team mark slot.
+            let n = self.stacks_of(mark_type);
+            self.clear_mark(mark_type);
+            self.current_pet_mut().induction_stacks = n.saturating_add(stacks.max(0));
+            return;
+        }
         if stacks <= 0 {
             return;
         }
@@ -545,11 +559,13 @@ impl BattleSide {
         };
         collect(&self.pos_mark, &self.extra_pos_marks);
         collect(&self.neg_mark, &self.extra_neg_marks);
+        if mark_type == MarkType::ElectricInduction { total += self.current_pet().induction_stacks; }
         total
     }
 
     /// 清除指定类型印记（主印记 + 额外印记）。
     pub fn clear_mark(&mut self, mark_type: MarkType) {
+        if mark_type == MarkType::ElectricInduction { self.current_pet_mut().induction_stacks = 0; }
         if self.pos_mark.as_ref().map(|m| m.r#type) == Some(mark_type) {
             self.pos_mark = None;
         }
@@ -562,6 +578,10 @@ impl BattleSide {
 
     /// 减少指定类型印记层数（先减额外印记，再减主印记）。
     pub fn reduce_mark(&mut self, mark_type: MarkType, amount: i32) {
+        if mark_type == MarkType::ElectricInduction { let n = self.stacks_of(mark_type);
+            self.clear_mark(mark_type);
+            self.current_pet_mut().induction_stacks = (n-amount.max(0)).max(0);
+            return; }
         let mut remaining = amount;
         // 先减额外印记
         for mark in self

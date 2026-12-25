@@ -1153,7 +1153,7 @@ impl SkillEffect for NiJiShengSkillEffect {
     ) {
         let def_idx = ctx.opponent_index(attacker_idx);
         // 遍历顺序对齐 Dart MarkType.values（正面 8 种 → 负面 6 种）
-        const ALL_MARK_TYPES: [MarkType; 15] = [
+        const ALL_MARK_TYPES: [MarkType; 14] = [
             MarkType::Wet,
             MarkType::Dragon,
             MarkType::Charge,
@@ -1167,7 +1167,6 @@ impl SkillEffect for NiJiShengSkillEffect {
             MarkType::Meteor,
             MarkType::Poison,
             MarkType::Thorn,
-            MarkType::ElectricInduction,
             MarkType::DarkSurge,
         ];
         for mark_type in ALL_MARK_TYPES {
@@ -1196,7 +1195,7 @@ impl SkillEffect for XuYuanChiSkillEffect {
     ) {
         let def_idx = ctx.opponent_index(attacker_idx);
         // 遍历顺序对齐 Dart MarkType.values
-        const ALL_MARK_TYPES: [MarkType; 15] = [
+        const ALL_MARK_TYPES: [MarkType; 14] = [
             MarkType::Wet,
             MarkType::Dragon,
             MarkType::Charge,
@@ -1210,7 +1209,6 @@ impl SkillEffect for XuYuanChiSkillEffect {
             MarkType::Meteor,
             MarkType::Poison,
             MarkType::Thorn,
-            MarkType::ElectricInduction,
             MarkType::DarkSurge,
         ];
         for side_idx in [attacker_idx, def_idx] {
@@ -1304,15 +1302,7 @@ impl SkillEffect for JiZhongShengZhiSkillEffect {
         // 负面 buffs + 永久表负面条目（Rust 以 polarity 承载，恒空的
         // permanent_debuffs 通道不使用）+ 全部异常状态层（审计 P1）。
         let pet = &state.sides[attacker_idx].current_pet();
-        let has_debuff = pet
-            .buffs
-            .values()
-            .any(|e| e.polarity == BuffPolarity::Negative && e.stacks != 0)
-            || pet
-                .permanent_buffs
-                .values()
-                .any(|e| e.polarity == BuffPolarity::Negative && e.stacks != 0)
-            || pet.status_effects.iter().any(|s| s.stacks > 0);
+        let has_debuff = pet.debuff_layers() > 0;
         if has_debuff {
             40
         } else {
@@ -1491,6 +1481,12 @@ impl SkillEffect for HuanYiHuanSkillEffect {
 /// 耍赖 — 双攻永久+10%+条件连击。
 pub struct ShuaLaiSkillEffect;
 impl SkillEffect for ShuaLaiSkillEffect {
+    fn get_conditional_hit_count_delta(&self, state: &BattleState, side: usize, _: &BattleSkillSpec, _: i32) -> i32 {
+        let pet = state.sides[side].current_pet();
+        let debuffed = pet.debuff_layers() > 0;
+        i32::from(debuffed)
+    }
+
     fn apply_status_effect(
         &self,
         ctx: &mut dyn EffectContext,
@@ -1881,7 +1877,6 @@ impl SkillEffect for BoShaHuanSkillEffect {
                     MarkType::Meteor,
                     MarkType::Poison,
                     MarkType::Thorn,
-                    MarkType::ElectricInduction,
                     MarkType::DarkSurge,
                 ];
                 let idx = (ctx.pseudo_seed(0x51A0_000E) % neg_marks.len() as u64) as usize;
@@ -2283,8 +2278,6 @@ impl SkillEffect for YouYiManYiSkillEffect {
 /// 实际实现效果（对齐 Dart）：
 /// - 明：驱散敌方所有增益（移除防守方全部正面 buff）
 /// - 暗：驱散双方各1层印记（双方各自随机选1种存在的印记类型减1层）
-///   当前实现近似：使用 clear_all_marks_both 清除双方所有印记
-///   TODO: 引擎扩展查询已有印记类型后改为精确减1层
 pub struct ChuiSanSkillEffect;
 impl SkillEffect for ChuiSanSkillEffect {
     fn is_choice_skill(&self) -> bool { true }
@@ -2311,9 +2304,13 @@ impl SkillEffect for ChuiSanSkillEffect {
                 ctx.remove_positive_buffs(defender_idx, i32::MAX);
             }
             SkillChoice::Dark => {
-                // 暗：驱散双方印记（近似：清除双方所有印记）
-                // TODO: 改为精确"各减1层随机印记"（需引擎扩展查询已有印记类型）
-                ctx.clear_all_marks_both();
+                for side in 0..2 {
+                    let marks = ctx.marks_on(side);
+                    if !marks.is_empty() {
+                        let index = (ctx.pseudo_seed(0x51A0_0010 ^ side as u64) % marks.len() as u64) as usize;
+                        ctx.reduce_mark(side, marks[index].0, 1);
+                    }
+                }
             }
         }
     }
@@ -2437,12 +2434,7 @@ impl SkillEffect for BengDaSkillEffect {
     ) -> i32 {
         // 查询减益总层数（含负面 buff）；状态效果（中毒/灼烧等）也视为减益
         let pet = &state.sides[attacker_idx].current_pet();
-        let has_debuff = pet.buffs.values().any(|e| e.polarity == BuffPolarity::Negative && e.stacks != 0)
-            || pet
-                .permanent_buffs
-                .values()
-                .any(|e| e.polarity == BuffPolarity::Negative && e.stacks != 0)
-            || pet.status_effects.iter().any(|s| s.stacks > 0);
+        let has_debuff = pet.debuff_layers() > 0;
         if has_debuff { -1 } else { 0 }
     }
 

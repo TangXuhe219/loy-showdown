@@ -119,6 +119,8 @@ pub struct PetBattleState {
     pub permanent_debuffs: HashMap<BuffKey, BuffEntry>,
     /// 萌化层数（退化层数）。
     pub moe_stacks: i32,
+    #[serde(default)]
+    pub induction_stacks: i32,
     /// 冻结触发的全技能能耗修正（本回合，ADR-108 P0-1）。
     ///
     /// 语义（用户 2026-10-13 三轮裁定）：持有「捉迷藏/抓到你了」的一方每次**使敌方
@@ -410,6 +412,14 @@ pub struct EffectiveDamageMultipliers {
 }
 
 impl PetBattleState {
+    pub fn debuff_layers(&self) -> i32 {
+        let numeric: i32 = self.buffs.values().chain(self.permanent_buffs.values())
+            .filter(|e| e.polarity == BuffPolarity::Negative)
+            .chain(self.permanent_debuffs.values()).map(|e| e.stacks.abs()).sum();
+        numeric + self.status_effects.iter().map(|s| s.stacks.max(0)).sum::<i32>()
+            + self.moe_stacks + self.induction_stacks + i32::from(self.switch_lock_turns > 0)
+    }
+
     /// 是否存活。
     pub fn is_alive(&self) -> bool {
         !self.fainted && (self.current_hp > 0 || self.blood_guard_this_turn)
@@ -1374,6 +1384,7 @@ impl PetBattleState {
     /// **冻结/眩晕保留**（Dart 存 permanentDebuffs，换人不清、驱散技可清）。
     /// 队伍印记（MarkType）不受影响。调用方：主动换人下场 / 强制换人下场。
     pub fn clear_switch_clearable_statuses(&mut self) {
+        self.induction_stacks = 0;
         self.status_effects
             .retain(|s| matches!(s.r#type, StatusType::Freeze | StatusType::Stun));
     }
@@ -1396,7 +1407,9 @@ impl PetBattleState {
         // `23032730` 的 buff_type 由 2 改为 3）⇒ 驱散不清降级、也不计入
         // 「有减益被驱散」标记（换牙等消费方随之不再被它触发）。
         let had_negative = self.buffs.values().any(|e| e.polarity == BuffPolarity::Negative)
-            || !self.status_effects.is_empty();
+            || !self.status_effects.is_empty() || self.switch_lock_turns > 0 || self.moe_stacks > 0 || self.induction_stacks > 0;
+        self.induction_stacks = 0;
+        self.switch_lock_turns = 0;
         self.buffs.retain(|_, e| e.polarity == BuffPolarity::Positive);
         self.status_effects.clear();
         if self.moe_stacks > 0 {
@@ -2153,7 +2166,7 @@ impl PetBattleState {
             buffs: HashMap::new(),
             permanent_buffs: HashMap::new(),
             permanent_debuffs: HashMap::new(),
-            moe_stacks: 0,
+            moe_stacks: 0, induction_stacks: 0,
             freeze_energy_cost_delta_this_turn: 0,
             retains_leader_traits: false,
             evolution_stage_index: None,
