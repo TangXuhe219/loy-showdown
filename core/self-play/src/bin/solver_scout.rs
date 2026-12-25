@@ -1,6 +1,6 @@
 //! `solver_scout`：RM-AI-020/021 Stage 1 探矿 CLI（离线原型，不接产品）。
 //!
-//! 三种模式：
+//! 四种模式：
 //! - `exploitability`：在冻结决策状态上跑 `multi_turn_solver::EngineDuelGame`
 //!   （horizon 2/3、粗/细两档动作抽象），输出 `value_nash` / `br_gap` /
 //!   `value_br_hc_v2`（对 `human_clone_v2` 状态条件策略的 row BR）/ `real_gap`
@@ -12,6 +12,11 @@
 //!   v1 阈值默认：6v6 双方命格≤2 为残局段；GTO 候选另需我方合法动作≤8、非强制换人；
 //!   敌方在场未知技能槽默认上限 4 = 不按信息完整度挡，可经 `--endgame-gto-max-unknown-skills`
 //!   显式收紧）。不加载 human_clone prior、不跑搜索、不写产品路径。
+//! - `endgame_gto_eval`：重放冻结集，只捕获 `assess_endgame` 判为 GTO 候选的
+//!   action_selection 状态并跑现有 `multi_turn_solver`（输出 value_nash / br_gap /
+//!   real_gap / states_solved / leaf_evaluations / solve_elapsed_ms + 残局 metrics）。
+//!   默认 `rollout_samples=1` 时叶值方差大，GTO 值仅作粗探矿；正式比较请对齐 Stage 1
+//!   的 K=8（或明确报告 K）。
 //!
 //! 边界（L1-019）：原型/探矿用；真值动作仅作离线 oracle 评估，不进入 observed 特征；
 //! 不改引擎/规则/产品默认路径。`human_clone_v2` 分布只用公开状态特征。
@@ -28,7 +33,8 @@ use serde_json::{json, Value};
 
 use battle_ai::deep_advisor::legal_actions as project_legal_actions;
 use battle_ai::endgame::{
-    assess_endgame, EndgameConfig, EndgameDecisionKind, ENDGAME_ASSESSMENT_SCHEMA,
+    assess_endgame, EndgameAssessment, EndgameConfig, EndgameDecisionKind,
+    ENDGAME_ASSESSMENT_SCHEMA,
 };
 use battle_ai::multi_turn_solver::{
     best_response_against_policy, engine_action_class, exploitability, solve_finite_horizon,
@@ -38,7 +44,10 @@ use battle_core::engine::legal_action_generator::LegalActionGenerator;
 use battle_core::models::battle_action::BattleAction;
 use battle_core::models::battle_state::BattleState;
 
-use self_play::advisor_eval::{replay_frozen_game, FrozenBundle, FrozenDecision, SCHEMA_FROZEN};
+use self_play::advisor_eval::{
+    replay_frozen_game, FrozenBundle, FrozenDecision, FrozenLegalAction, FrozenStrata,
+    SCHEMA_FROZEN,
+};
 use self_play::human_clone::HumanCloneModel;
 use self_play::manifest;
 use self_play::replay_gate::state_fingerprint;
@@ -70,7 +79,8 @@ struct Args {
     #[arg(long, default_value_t = 1)]
     per_stratum: usize,
 
-    /// hc_search_check 模式：取前 N 个 side0 action_selection 决策（0 = 全部）。
+    /// hc_search_check 模式：取前 N 个 side0 action_selection 决策（0 = 全部）；
+    /// endgame_gto_eval 模式：最多评估前 N 个 GTO 候选（0 = 全部）。
     #[arg(long, default_value_t = 0)]
     limit: usize,
 
@@ -140,6 +150,32 @@ struct Args {
     endgame_final_life: i32,
 }
 
+fn endgame_config_from_args(args: &Args) -> EndgameConfig {
+    EndgameConfig {
+        initial_lives: args.endgame_initial_lives,
+        endgame_lives_ratio: args.endgame_lives_ratio,
+        endgame_max_alive_per_side: if args.endgame_max_alive_per_side == 0 {
+            None
+        } else {
+            Some(args.endgame_max_alive_per_side)
+        },
+        gto_max_legal_actions: args.endgame_gto_max_legal,
+        gto_max_unknown_active_skills: args.endgame_gto_max_unknown_skills,
+        final_life_at_most: args.endgame_final_life,
+        ..EndgameConfig::default()
+    }
+}
+
+fn turn_bucket_of(turn: i32) -> &'static str {
+    if turn <= 2 {
+        "opening"
+    } else if turn <= 7 {
+        "mid"
+    } else {
+        "late"
+    }
+}
+
 fn fp_hash(state: &BattleState) -> String {
     format!(
         "{:016x}",
@@ -184,6 +220,8 @@ struct CapturedState {
     state: BattleState,
     /// `FrozenGame.ops[op_index].actions`（side0/side1 顺序）；缺失 = None。
     actual_actions: Option<[BattleAction; 2]>,
+    /// `endgame_gto_eval` 模式下附带残局判定结果；既有模式为 None。
+    endgame: Option<EndgameAssessment>,
 }
 
 fn select_exploitability_decisions(
@@ -286,6 +324,7 @@ fn capture_states(
                     decision: d.clone(),
                     state: visit.state.clone(),
                     actual_actions: actual,
+                    endgame: None,
                 },
             ));
             Ok(())
@@ -314,6 +353,110 @@ fn capture_states(
         }
     }
     (out, errors)
+}
+
+/// `endgame_gto_eval`：重放冻结集，只捕获 `assess_endgame` 判为 GTO 候选的
+/// `action_selection` 决策（含判定结果）；不依赖冻结抽样集里恰好有多少残局。
+fn capture_endgame_gto_states(
+    bundle: &FrozenBundle,
+    config: &EndgameConfig,
+    limit: usize,
+) -> (Vec<CapturedState>, Vec<String>, usize) {
+    let mut captured: Vec<CapturedState> = Vec::new();
+    let mut errors: Vec<String> = Vec::new();
+    let mut candidates_found = 0usize;
+    for game in &bundle.source_games {
+        let res = replay_frozen_game(game, &bundle.global_pool, |visit| {
+            if visit.kind != "action_selection" {
+                return Ok(());
+            }
+            let a = assess_endgame(
+                visit.state,
+                visit.side,
+                &visit.visibility,
+                EndgameDecisionKind::ActionSelection,
+                config,
+                None,
+            );
+            if !a.gto_candidate {
+                return Ok(());
+            }
+            candidates_found += 1;
+            let legal = project_legal_actions(visit.state, visit.side);
+            let legal_actions: Vec<FrozenLegalAction> = legal
+                .iter()
+                .map(|x| FrozenLegalAction {
+                    action_id: x.action_id.clone(),
+                    label: x.label.clone(),
+                    slot: x.slot,
+                    is_forced_switch: x.is_forced_switch,
+                })
+                .collect();
+            let decision = FrozenDecision {
+                id: format!("{}_op{}_s{}", game.game_id, visit.op_index, visit.side),
+                game_id: game.game_id.clone(),
+                op_index: visit.op_index,
+                kind: "action_selection".to_string(),
+                side: visit.side,
+                turn: visit.turn,
+                state_fingerprint_hash: fp_hash(visit.state),
+                strata: FrozenStrata {
+                    kind: "action_selection".to_string(),
+                    turn_bucket: turn_bucket_of(visit.turn).to_string(),
+                    legal_count: legal_actions.len(),
+                    alive_self: a.metrics.alive_self,
+                    alive_enemy: a.metrics.alive_opp,
+                },
+                legal_actions,
+                resume_actions: None,
+            };
+            let actual = game
+                .ops
+                .get(visit.op_index)
+                .and_then(|op| op.actions.clone());
+            captured.push(CapturedState {
+                decision,
+                state: visit.state.clone(),
+                actual_actions: actual,
+                endgame: Some(a),
+            });
+            Ok(())
+        });
+        if let Err(e) = res {
+            errors.push(format!("game {}: {}", game.game_id, e));
+        }
+    }
+    captured.sort_by(|a, b| a.decision.id.cmp(&b.decision.id));
+    if limit > 0 && captured.len() > limit {
+        captured.truncate(limit);
+    }
+    (captured, errors, candidates_found)
+}
+
+fn result_f64(results: &[Value], key: &str) -> Vec<f64> {
+    results
+        .iter()
+        .filter_map(|v| v.get(key).and_then(Value::as_f64))
+        .collect()
+}
+
+fn mean_or_null(vals: &[f64]) -> Value {
+    if vals.is_empty() {
+        Value::Null
+    } else {
+        json!(vals.iter().sum::<f64>() / vals.len() as f64)
+    }
+}
+
+fn max_or_null(vals: &[f64]) -> Value {
+    vals.iter()
+        .copied()
+        .fold(None, |acc: Option<f64>, x| match acc {
+            Some(m) => Some(m.max(x)),
+            None => Some(x),
+        })
+        .map(|v| json!(v))
+        .unwrap_or(Value::Null)
 }
 
 /// human_clone 动作分布映射到当前抽象动作集（coarse 按动作类聚合质量；fine 取精确保留
@@ -868,19 +1011,7 @@ fn main() -> Result<()> {
     };
     let bundle = load_bundle(&frozen_path)?;
     if args.mode == "endgame_scan" {
-        let config = EndgameConfig {
-            initial_lives: args.endgame_initial_lives,
-            endgame_lives_ratio: args.endgame_lives_ratio,
-            endgame_max_alive_per_side: if args.endgame_max_alive_per_side == 0 {
-                None
-            } else {
-                Some(args.endgame_max_alive_per_side)
-            },
-            gto_max_legal_actions: args.endgame_gto_max_legal,
-            gto_max_unknown_active_skills: args.endgame_gto_max_unknown_skills,
-            final_life_at_most: args.endgame_final_life,
-            ..EndgameConfig::default()
-        };
+        let config = endgame_config_from_args(&args);
         run_endgame_scan(&bundle, &config, &frozen_path, &out_path, &started)?;
         return Ok(());
     }
@@ -904,6 +1035,139 @@ fn main() -> Result<()> {
     };
 
     match args.mode.as_str() {
+        "endgame_gto_eval" => {
+            let config = endgame_config_from_args(&args);
+            let (captured, errors, candidates_found) =
+                capture_endgame_gto_states(&bundle, &config, args.limit);
+            eprintln!(
+                "[solver-scout] endgame_gto_eval: candidates_found={} selected={} errors={}",
+                candidates_found,
+                captured.len(),
+                errors.len()
+            );
+            let results: Mutex<Vec<Option<Value>>> =
+                Mutex::new((0..captured.len()).map(|_| None).collect());
+            let next = AtomicUsize::new(0);
+            let horizon = args.horizon.max(1);
+            let rollout_turns = args.rollout_turns.max(1);
+            let rollout_samples = args.rollout_samples.max(1);
+            let matrix_iterations = args.matrix_iterations.max(1);
+            std::thread::scope(|scope| {
+                for _ in 0..threads.min(captured.len().max(1)) {
+                    let next = &next;
+                    let results = &results;
+                    let captured = &captured;
+                    let model = &model;
+                    scope.spawn(move || loop {
+                        let i = next.fetch_add(1, Ordering::Relaxed);
+                        if i >= captured.len() {
+                            break;
+                        }
+                        let t0 = Instant::now();
+                        let mut v = eval_exploitability_state(
+                            &captured[i],
+                            model,
+                            abstraction,
+                            horizon,
+                            rollout_turns,
+                            rollout_samples,
+                            heuristic_leaf,
+                            matrix_iterations,
+                            false,
+                        );
+                        let elapsed_ms = t0.elapsed().as_millis() as f64;
+                        if let Some(obj) = v.as_object_mut() {
+                            obj.insert("solve_elapsed_ms".into(), json!(elapsed_ms));
+                            if let Some(e) = &captured[i].endgame {
+                                obj.insert(
+                                    "endgame".into(),
+                                    serde_json::to_value(e).unwrap_or(Value::Null),
+                                );
+                            }
+                        }
+                        let mut guard = results.lock().unwrap();
+                        guard[i] = Some(v);
+                    });
+                }
+            });
+            let mut state_results: Vec<Value> = results
+                .into_inner()
+                .unwrap()
+                .into_iter()
+                .flatten()
+                .collect();
+            state_results.sort_by(|a, b| {
+                a["id"]
+                    .as_str()
+                    .unwrap_or("")
+                    .cmp(b["id"].as_str().unwrap_or(""))
+            });
+            let value_nash = result_f64(&state_results, "value_nash");
+            let br_gap = result_f64(&state_results, "br_gap");
+            let real_gap = result_f64(&state_results, "real_gap");
+            let states_solved = result_f64(&state_results, "states_solved");
+            let leaf_evaluations = result_f64(&state_results, "leaf_evaluations");
+            let solve_elapsed = result_f64(&state_results, "solve_elapsed_ms");
+            let mut elapsed_sorted = solve_elapsed.clone();
+            elapsed_sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+            let elapsed_p90 = if elapsed_sorted.is_empty() {
+                Value::Null
+            } else {
+                let idx = ((elapsed_sorted.len() - 1) as f64 * 0.9).floor() as usize;
+                json!(elapsed_sorted[idx])
+            };
+            let report = json!({
+                "schema": "solver_scout_endgame_gto_eval/v1",
+                "mode": "endgame_gto_eval",
+                "endgame_schema": ENDGAME_ASSESSMENT_SCHEMA,
+                "frozen": frozen_path.file_name().and_then(|s| s.to_str()).unwrap_or(""),
+                "frozen_seed": bundle.meta.seed,
+                "engine_source_hash": manifest::engine_source_hash().unwrap_or_else(|| "unknown".into()),
+                "config": {
+                    "endgame": serde_json::to_value(&config).unwrap_or(Value::Null),
+                    "abstraction": abstraction_label(abstraction),
+                    "horizon": horizon,
+                    "rollout_samples": rollout_samples,
+                    "leaf_rollout": args.leaf_rollout.as_str(),
+                    "rollout_turns": rollout_turns,
+                    "matrix_iterations": matrix_iterations,
+                    "limit": args.limit,
+                    "threads": threads,
+                },
+                "validity": {
+                    "games": bundle.source_games.len(),
+                    "gto_candidates_found": candidates_found,
+                    "states_selected": captured.len(),
+                    "replay_errors": errors,
+                },
+                "summary": {
+                    "n": state_results.len(),
+                    "value_nash_mean": mean_or_null(&value_nash),
+                    "br_gap_mean": mean_or_null(&br_gap),
+                    "br_gap_max": max_or_null(&br_gap),
+                    "real_gap_mean": mean_or_null(&real_gap),
+                    "states_solved_mean": mean_or_null(&states_solved),
+                    "states_solved_max": max_or_null(&states_solved),
+                    "leaf_evaluations_mean": mean_or_null(&leaf_evaluations),
+                    "leaf_evaluations_max": max_or_null(&leaf_evaluations),
+                    "solve_elapsed_ms_mean": mean_or_null(&solve_elapsed),
+                    "solve_elapsed_ms_p90": elapsed_p90,
+                    "solve_elapsed_ms_max": max_or_null(&solve_elapsed),
+                    "solve_elapsed_ms_total": json!(solve_elapsed.iter().sum::<f64>()),
+                },
+                "state_results": state_results,
+            });
+            if let Some(parent) = out_path.parent() {
+                std::fs::create_dir_all(parent).ok();
+            }
+            std::fs::write(&out_path, serde_json::to_string_pretty(&report)?)?;
+            eprintln!(
+                "[solver-scout] endgame_gto_eval done: states={} elapsed_ms={} out={}",
+                state_results.len(),
+                started.elapsed().as_millis(),
+                out_path.display()
+            );
+        }
         "exploitability" => {
             let selected = apply_ids_filter(
                 select_exploitability_decisions(&bundle, args.per_stratum.max(1)),
@@ -1101,7 +1365,7 @@ fn main() -> Result<()> {
             );
         }
         other => {
-            bail!("未知 mode: {other}（期望 exploitability | hc_search_check | endgame_scan）")
+            bail!("未知 mode: {other}（期望 exploitability | hc_search_check | endgame_scan | endgame_gto_eval）")
         }
     }
     Ok(())
