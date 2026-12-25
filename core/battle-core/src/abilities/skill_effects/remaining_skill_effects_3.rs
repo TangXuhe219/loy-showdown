@@ -551,7 +551,7 @@ impl SkillEffect for JiaShiSkillEffect {
         let heal = (ctx.get_max_hp(attacker_idx) as f64 * 0.20) as i32;
         ctx.heal(attacker_idx, heal);
         // 设置下次技能免蓄力
-        ctx.set_next_skill_no_charge(attacker_idx);
+        ctx.set_pending_no_charge_next_skill(attacker_idx);
     }
 }
 /// 感电 — 每离场1次使用次数永久+1。独立技能。
@@ -1560,6 +1560,11 @@ impl SkillEffect for TongDianSkillEffect {
 /// 委屈 — 减伤70%+应对获萌芽印记。
 pub struct WeiQuSkillEffect;
 impl SkillEffect for WeiQuSkillEffect {
+    fn apply_on_counter_success(&self, ctx: &mut dyn EffectContext, side: usize, _target: usize,
+        _: &BattleSkillSpec, _: &DamageResult) {
+        ctx.add_mark(side, MarkType::Sprout, 1);
+    }
+
     fn apply_status_effect(
         &self,
         ctx: &mut dyn EffectContext,
@@ -1574,6 +1579,11 @@ impl SkillEffect for WeiQuSkillEffect {
 /// 口径（1.112.0.179 / 2026.10 公告：减伤 70%→80%，DBT-ENGINE-055）。
 pub struct NuanQiSkillEffect;
 impl SkillEffect for NuanQiSkillEffect {
+    fn apply_on_counter_success(&self, ctx: &mut dyn EffectContext, side: usize, _target: usize,
+        _: &BattleSkillSpec, _: &DamageResult) {
+        ctx.set_next_attack_power_bonus(side, 50);
+    }
+
     fn apply_status_effect(
         &self,
         ctx: &mut dyn EffectContext,
@@ -1586,6 +1596,11 @@ impl SkillEffect for NuanQiSkillEffect {
 /// 溶解 — 减伤90%+应对驱散敌方1种增益。
 pub struct RongJieSkillEffect;
 impl SkillEffect for RongJieSkillEffect {
+    fn apply_on_counter_success(&self, ctx: &mut dyn EffectContext, _side: usize, target: usize,
+        _: &BattleSkillSpec, _: &DamageResult) {
+        ctx.remove_one_positive_buff(target);
+    }
+
     fn apply_status_effect(
         &self,
         ctx: &mut dyn EffectContext,
@@ -1598,6 +1613,11 @@ impl SkillEffect for RongJieSkillEffect {
 /// 点亮 — 减伤90%+应对光系技能威力永久+50%。
 pub struct DianLiangSkillEffect;
 impl SkillEffect for DianLiangSkillEffect {
+    fn apply_on_counter_success(&self, ctx: &mut dyn EffectContext, side: usize, _target: usize,
+        _: &BattleSkillSpec, _: &DamageResult) {
+        ctx.apply_power_percent_buff(side, 10, Some("light"), 5, true);
+    }
+
     fn apply_status_effect(
         &self,
         ctx: &mut dyn EffectContext,
