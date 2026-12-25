@@ -2033,6 +2033,11 @@ impl SkillPhaseResolver {
         engine.ability_hooks.on_opponent_released(state, attacker_idx, &skill);
         state.used_attack_skill_this_turn.insert(attacker_idx);
 
+        // 灾厄 only targets the opponent on a successful counter. Keep the real
+        // opponent index for later team notifications; a self-KO grants no kill.
+        let self_target = skill.name == "灾厄" && state.phase_context.counter_success_side != Some(attacker_idx);
+        let defender_idx = if self_target { attacker_idx } else { defender_idx };
+
         // 一次性"下次攻击"加成消费（对齐 Dart _resolveSkill L3629-3670）：
         // - next_attack_power_multiplier：下次攻击威力倍率（如"持续高温"应对成功后下次攻击×2）
         // - next_attack_power_flat_bonus：下次攻击固定威力加成（如"伺机而动"+70、
@@ -2224,6 +2229,15 @@ impl SkillPhaseResolver {
             }
         }
 
+        if self_target {
+            if state.sides[attacker_idx].current_pet().fainted {
+                return !engine.faint_handler.process_faints(state, &[attacker_idx]);
+            }
+            engine.ability_hooks.on_after_skill_damage(state, attacker_idx, state.opponent_index(attacker_idx),
+                &skill, computed_type_modifier, effective_cost, false, actual_main_damage);
+            engine.skill_effect_registry.invoke_after_skill_used(state, attacker_idx, &skill);
+            return true;
+        }
 
         // ── 「减免的伤害变为回复自己生命」（官方文本：无畏之心）──
         // 被减免部分 = 减伤前伤害 − 实际伤害；由技能效果在应对成功时置位

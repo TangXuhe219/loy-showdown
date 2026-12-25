@@ -12,7 +12,12 @@ impl SiWeiZhiDunTrait {
 }
 
 impl Trait for SiWeiZhiDunTrait {
-    fn on_counter_success(&self, ctx: &mut dyn EffectContext, side_idx: usize) {
+    fn get_self_cost_increase(&self, state: &crate::models::battle_state::BattleState, side: usize,
+        _: &crate::models::battle_skill_spec::BattleSkillSpec) -> i32 {
+        -state.sides[side].current_pet().trait_buffs.get(Self::BUFF_KEY).copied().unwrap_or(0) * 5
+    }
+
+    fn on_counter_resolved(&self, ctx: &mut dyn EffectContext, side_idx: usize, _skill: &crate::models::battle_skill_spec::BattleSkillSpec) {
         ctx.add_trait_buff(side_idx, Self::BUFF_KEY, 1);
     }
 

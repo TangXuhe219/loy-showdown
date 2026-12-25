@@ -589,7 +589,7 @@ impl SkillEffect for LongXueSkillEffect {
     }
 
     fn apply_on_counter_success(&self, ctx: &mut dyn EffectContext, attacker_idx: usize, _defender_idx: usize, _skill: &BattleSkillSpec, _result: &crate::models::damage_result::DamageResult) {
-        ctx.set_next_skill_no_charge(attacker_idx);
+        ctx.set_pending_no_charge_next_skill(attacker_idx);
     }
 
     fn can_be_used_while_charging(&self) -> bool {
@@ -922,11 +922,13 @@ impl SkillEffect for NiJiangKaiJiaSkillEffect {
 pub struct YanShuiYuSkillEffect;
 impl SkillEffect for YanShuiYuSkillEffect {
     fn apply_status_effect(&self, ctx: &mut dyn EffectContext, attacker_idx: usize, _skill: &BattleSkillSpec) {
-        ctx.add_trait_buff(attacker_idx, "costReduction", 2);
+        let prior = ctx.get_trait_buff_stacks(attacker_idx, "costReduction");
+        ctx.add_trait_buff(attacker_idx, "costReduction", prior + 2);
     }
 
     fn apply_on_counter_success(&self, ctx: &mut dyn EffectContext, attacker_idx: usize, _defender_idx: usize, _skill: &BattleSkillSpec, _result: &crate::models::damage_result::DamageResult) {
-        ctx.add_trait_buff(attacker_idx, "costReduction", 1);
+        let prior = ctx.get_trait_buff_stacks(attacker_idx, "costReduction");
+        ctx.add_trait_buff(attacker_idx, "costReduction", prior + 1);
     }
 }
 
@@ -934,11 +936,13 @@ impl SkillEffect for YanShuiYuSkillEffect {
 pub struct JingShenRaoLuanSkillEffect;
 impl SkillEffect for JingShenRaoLuanSkillEffect {
     fn apply_status_effect(&self, ctx: &mut dyn EffectContext, attacker_idx: usize, _skill: &BattleSkillSpec) {
-        ctx.add_trait_buff(ctx.opponent_index(attacker_idx), "costIncrease", 1);
+        let prior = ctx.get_trait_buff_stacks(ctx.opponent_index(attacker_idx), "costIncrease");
+        ctx.add_trait_buff(ctx.opponent_index(attacker_idx), "costIncrease", prior + 1);
     }
 
     fn apply_on_counter_success(&self, ctx: &mut dyn EffectContext, _attacker_idx: usize, defender_idx: usize, _skill: &BattleSkillSpec, _result: &crate::models::damage_result::DamageResult) {
-        ctx.add_trait_buff(defender_idx, "costIncrease", 2);
+        let prior = ctx.get_trait_buff_stacks(defender_idx, "costIncrease");
+        ctx.add_trait_buff(defender_idx, "costIncrease", prior + 2);
     }
 }
 

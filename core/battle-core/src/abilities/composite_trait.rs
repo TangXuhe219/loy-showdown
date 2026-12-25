@@ -728,6 +728,10 @@ impl<'a> Trait for CompositeTrait<'a> {
         }
     }
 
+    fn on_counter_resolved(&self, ctx: &mut dyn EffectContext, side: usize, skill: &BattleSkillSpec) {
+        for t in &self.traits { t.on_counter_resolved(ctx, side, skill); }
+    }
+
     fn on_ally_counter_success(
         &self,
         ctx: &mut dyn EffectContext,

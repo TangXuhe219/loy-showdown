@@ -389,6 +389,8 @@ impl AbilityHooks for TraitAwareHooks {
     ) {
         // 1. 出战精灵自身特性
         if let Some(t) = self.trait_of(state, attacker_idx) {
+            let countered = state.phase_context.counter_success_side == Some(attacker_idx)
+                && !state.phase_context.is_extra_burst_execution;
             let mut ctx = EngineContext::new(state, attacker_idx, defender_idx);
             t.on_after_skill_damage(
                 &mut ctx,
@@ -400,6 +402,7 @@ impl AbilityHooks for TraitAwareHooks {
                 defender_defeated,
                 actual_damage,
             );
+            if countered { t.on_counter_resolved(&mut ctx, attacker_idx, skill); }
         }
         self.mark_trait_triggered(state, attacker_idx);
 

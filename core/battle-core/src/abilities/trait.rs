@@ -565,6 +565,9 @@ pub trait Trait: Send + Sync {
     /// 应对成功时触发。
     fn on_counter_success(&self, _ctx: &mut dyn EffectContext, _side_idx: usize) {}
 
+    /// Counter rewards granted after the selected skill consumes its cost and resolves.
+    fn on_counter_resolved(&self, _ctx: &mut dyn EffectContext, _side: usize, _skill: &BattleSkillSpec) {}
+
     /// 己方应对成功时，场下精灵视角触发的钩子。
     fn on_ally_counter_success(&self, _ctx: &mut dyn EffectContext, _ally_idx: usize, _my_idx: usize) {}
 
