@@ -288,6 +288,9 @@ pub struct PetBattleState {
     pub stun_clear_eligible_this_turn: bool,
     /// 本回合受到致命伤害时是否保留 1 HP。
     pub retain_hp_this_turn: bool,
+    /// 血气应对成功后允许生命为零，回合末统一解除。
+    #[serde(default)]
+    pub blood_guard_this_turn: bool,
     /// 下次技能是否无需蓄力。
     pub next_skill_no_charge: bool,
     /// 待消费的免蓄力标志。
@@ -406,7 +409,7 @@ pub struct EffectiveDamageMultipliers {
 impl PetBattleState {
     /// 是否存活。
     pub fn is_alive(&self) -> bool {
-        self.current_hp > 0 && !self.fainted
+        !self.fainted && (self.current_hp > 0 || self.blood_guard_this_turn)
     }
 
     /// 是否可作为战斗主体「参战」（存活且非未确定占位槽）。
@@ -433,7 +436,7 @@ impl PetBattleState {
         self.current_hp -= actual;
         if self.current_hp <= 0 {
             self.current_hp = 0;
-            self.fainted = true;
+            self.fainted = !self.blood_guard_this_turn;
         }
         actual
     }
@@ -1511,6 +1514,9 @@ impl PetBattleState {
         }
         self.pending_an_ke_switch = false;
         self.retain_hp_this_turn = false;
+        if self.current_hp > 0 {
+            self.blood_guard_this_turn = false;
+        }
         self.reduction_to_heal_this_turn = false;
         self.counter_damage_on_hit = None;
         self.next_skill_no_charge = false;
@@ -2189,6 +2195,7 @@ impl PetBattleState {
             pending_switch_out_is_emergency: false,
             stun_clear_eligible_this_turn: false,
             retain_hp_this_turn: false,
+            blood_guard_this_turn: false,
             next_skill_no_charge: false,
             pending_no_charge_next_skill: false,
             used_fire_skill_ids: HashSet::new(),

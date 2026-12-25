@@ -13,7 +13,7 @@ use crate::models::battle_state::BattleState;
 ///   迁移到 on_before_heal，扩展拦截范围）
 /// - 把本应当回复的血量转为对敌方造等量伤害
 /// - 敌方扣血量 = 实际回复量（min(incoming, max_hp - current_hp)），不计算溢出
-/// - 敌方扣血为直接扣血（纯伤害），不走 take_damage 流程，
+/// - 敌方扣血为直接扣血（纯伤害），共用生命扣减，
 ///   不触发偏振减免、不触发受击特性（如刺肤反击）、不算作"攻击"
 /// - 返回 true 阻止自身回复（heal 返回 0，不修改 current_hp）
 pub struct XiShuaTrait;
@@ -42,18 +42,12 @@ impl Trait for XiShuaTrait {
             ));
             return true;
         }
-        // 对敌方造成直接伤害（纯伤害，不走 take_damage 流程）
+        // 对敌方造成直接伤害（纯伤害，共用生命扣减）
         // 不触发偏振减免、不触发受击特性、不算作"攻击"
         let opponent_name = state.sides[opponent_idx].current_pet().spec.name.clone();
         let opponent = state.sides[opponent_idx].current_pet_mut();
-        let new_hp = opponent.current_hp - actual_heal;
-        let actual_damage = if new_hp < 0 { opponent.current_hp } else { actual_heal };
-        opponent.current_hp = if new_hp < 0 { 0 } else { new_hp };
-        // 如果敌方 HP 归 0，标记为阵亡（引擎在后续流程进行二次阵亡检查）
-        let fainted = opponent.current_hp == 0;
-        if fainted {
-            opponent.fainted = true;
-        }
+        let actual_damage = opponent.take_damage(actual_heal);
+        let fainted = opponent.fainted;
         let opp_hp = opponent.current_hp;
         let opp_max_hp = opponent.max_hp;
         // 结束对 opponent 的可变借用后再写日志
@@ -162,5 +156,18 @@ mod tests {
         assert!(blocked);
         assert_eq!(state.sides[1].current_pet().current_hp, 0);
         assert!(state.sides[1].current_pet().fainted);
+    }
+
+    #[test]
+    fn blood_guard_survives_converted_healing_until_turn_end() {
+        let mut state = make_state(40, 15);
+        state.sides[1].current_pet_mut().blood_guard_this_turn = true;
+        assert!(XiShuaTrait.on_before_heal(&mut state, 0, 30));
+        let target = state.sides[1].current_pet_mut();
+        assert_eq!(target.current_hp, 0);
+        assert!(target.is_alive());
+        assert_eq!(target.take_damage(5), 0);
+        assert!(!target.fainted);
+        assert_eq!(state.sides[0].current_pet().current_hp, 40);
     }
 }

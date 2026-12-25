@@ -1390,6 +1390,7 @@ mod tests {
             pending_switch_out_is_emergency: false,
             stun_clear_eligible_this_turn: false,
             retain_hp_this_turn: false,
+            blood_guard_this_turn: false,
             next_skill_no_charge: false,
             pending_no_charge_next_skill: false,
             used_fire_skill_ids: HashSet::new(),
