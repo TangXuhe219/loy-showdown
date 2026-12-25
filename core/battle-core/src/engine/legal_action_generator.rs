@@ -222,7 +222,10 @@ impl LegalActionGenerator {
             // 蓄力锁定：非蓄力持有者只能释放已蓄力技能或聚能
             if is_charging {
                 let charging_idx = pet.charging_skill_index.unwrap_or(-1) as usize;
-                if i != charging_idx && skill.name != "聚能" {
+                if i != charging_idx && skill.name != "聚能"
+                    && !engine.ability_hooks.can_use_any_skill_while_charging(state, side_idx)
+                    && !engine.skill_effect_registry.resolve(&skill.name)
+                        .is_some_and(|effect| effect.can_be_used_while_charging()) {
                     continue;
                 }
             }
@@ -290,6 +293,13 @@ impl LegalActionGenerator {
             match effect.as_ref() {
                 Some(e) if e.is_choice_skill() => {
                     for c in e.get_skill_choices() {
+                        if c == crate::models::skill_choice::SkillChoice::Dark {
+                            let surcharge = granted_choice.as_ref().map_or(0, |g| g.dark_cost_delta);
+                            let cost = if matches!(skill.name.as_str(), "超声波" | "龙守望") {
+                                crate::engine::SkillPhaseResolver::preview_variant_cost(state, engine, side_idx, i, true)
+                            } else { effective_cost };
+                            if pet.energy < cost + surcharge { continue; }
+                        }
                         base_choices.push(Some(c));
                     }
                 }
@@ -504,6 +514,31 @@ mod tests {
     }
 
     /// 振翅 = 已注册固有选择技能（ZhenChiSkillEffect，is_choice_skill=true）。
+    #[test]
+    fn light_only_discount_never_leaks_to_dark_actions() {
+        for name in ["超声波", "龙守望"] {
+            let spec = BattlePetSpec {
+                name: "test".into(), skills: vec![BattleSkillSpec {
+                    name: name.into(), energy_cost: 2, category: "status".into(), ..Default::default()
+                }], ..Default::default()
+            };
+            let side = BattleSide {
+                pets: vec![PetBattleState::new(spec, 1, 500, 10, 10)], lives: 4, ..Default::default()
+            };
+            let mut state = BattleState { sides: vec![side.clone(), side], turn: 1, ..Default::default() };
+            for (energy, off, light, dark) in [(0,0,false,false), (1,0,true,false), (2,0,true,true), (0,2,true,true)] {
+                let pet = state.sides[0].current_pet_mut();
+                pet.energy = energy;
+                pet.trait_buffs.insert("costReduction".into(), off);
+                state.phase_context.current_skill_choice = Some("dark".into());
+                let actions = LegalActionGenerator.generate_actions(&state, 0);
+                let can = |choice| actions.iter().any(|a| matches!(a,
+                    BattleAction::UseSkill { skill_index: 0, skill_choice: Some(c), .. } if *c == choice));
+                assert_eq!((can(SkillChoice::Light), can(SkillChoice::Dark)), (light, dark), "{name} {energy} {off}");
+            }
+        }
+    }
+
     #[test]
     fn choice_skill_expands_to_light_and_dark_variants() {
         let spec = BattlePetSpec {

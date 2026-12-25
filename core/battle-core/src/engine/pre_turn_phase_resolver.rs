@@ -119,7 +119,6 @@ impl PreTurnPhaseResolver {
                         let player_name = state.sides[side_idx].player_name().to_string();
                         let player_id = state.sides[side_idx].player_id().to_string();
                         let pet_id = state.sides[side_idx].pets[i].spec.id.clone();
-                        let pet_name = state.sides[side_idx].pets[i].spec.name.clone();
 
                         // 执行复活（在有限作用域内进行可变访问）
                         let (new_hp, max_hp) = {
@@ -180,7 +179,7 @@ impl PreTurnPhaseResolver {
 
                         state.add_log(format!(
                             "  {} 的 {} 复活了！（HP: {}/{}）",
-                            player_name, pet_name, new_hp, max_hp
+                            player_name, state.sides[side_idx].pets[i].spec.name, new_hp, max_hp
                         ));
                         state.add_event(BattleEvent::Revive {
                             player_id,
@@ -420,7 +419,7 @@ impl PreTurnPhaseResolver {
     ///   预警不触发是安全的，误触发不安全）
     /// - 威力通道对齐 _resolveSkill 基础查询：特性 percent/power/fixed +
     ///   天气（雨天水系+75%；雷鸣无威力加成，DBT-ENGINE-010）+ 永久威力% buff + 下次攻击倍率/
-    ///   固定（只读不清除，倍率取最坏）+ 印记（is_first=true 保守取最大）+
+    ///   固定（只读不清除，倍率取最坏）+ 印记（未确定行动顺序，不计风起）+
     ///   持久威力加成 + 条件固定威力（SkillEffect）
     /// - 防御方减伤：特性独立减伤 × 防御技能回合级减伤
     /// - 单段伤害 × 连击数，取全技能最大
@@ -434,12 +433,14 @@ impl PreTurnPhaseResolver {
         let defender = state.sides[defender_idx].current_pet();
         let mut max_damage = 0;
 
-        let carried = attacker
-            .carried_skills_override
-            .clone()
-            .unwrap_or_else(|| attacker.spec.skills.clone());
-
-        for skill in &carried {
+        let face = attacker.carried_skills_override.as_deref().unwrap_or(&attacker.spec.skills);
+        let runtime = attacker.runtime_skills_refs();
+        for slot in 0..face.len() {
+            let Some(skill) = attacker.skill_replacements.as_ref().and_then(|m| m.get(&(slot as i32)))
+                .or_else(|| runtime.get(slot).copied()) else { continue; };
+            // The wish action is normally appended outside the carried face.
+            // Exclude copied or permanently replaced wishes here as well.
+            if matches!(skill.name.as_str(), "疾风涡轮" | "愿力冲击") { continue; }
             if !skill.is_attack() || skill.power <= 0 {
                 continue;
             }
@@ -478,20 +479,20 @@ impl PreTurnPhaseResolver {
                 }
             }
 
-            // 队伍印记威力修正（is_first=true 保守：覆盖敌方先手+风起场景）
+            // 先后手尚未确定，不能用风起加成反过来触发加速。
             let (mark_percent, mark_flat) =
                 crate::engine::mark_effect_resolver::MarkEffectResolver::get_skill_power_modifiers(
-                    state, attacker_idx, skill, true,
+                    state, attacker_idx, skill, false,
                 );
             power_percent_delta += mark_percent;
             trait_fixed_power_delta += mark_flat;
 
-            // 持久威力加成（漫反射累积等，按技能 id）
-            trait_fixed_power_delta += attacker
-                .persistent_power_bonuses
-                .get(&skill.id)
-                .copied()
-                .unwrap_or(0);
+            // Match the flat channels of the damage resolver, using the candidate
+            // slot rather than an action selected on the previous turn.
+            trait_fixed_power_delta += attacker.power_flat_delta(skill)
+                + attacker.skill_power_delta(skill)
+                + attacker.buff_power_flat_delta()
+                + state.dice_power_flat(attacker_idx);
 
             // 下次攻击固定威力加成（踏雷复制·迸发等）
             if let Some(b) = attacker.next_attack_power_flat_bonus {
@@ -500,17 +501,29 @@ impl PreTurnPhaseResolver {
 
             // 条件固定威力加成（钢铁洪流/械斗/磁暴/离子震荡等位置相关）
             if let Some(effect) = engine.skill_effect_registry.resolve(&skill.name) {
-                trait_fixed_power_delta +=
-                    effect.get_conditional_fixed_power_bonus(state, attacker_idx, skill);
+                // No Light/Dark decision exists yet. Keep base power and unconditional
+                // modifiers, but do not borrow the resolver's default Light branch.
+                if !effect.is_choice_skill() {
+                    trait_fixed_power_delta +=
+                        effect.get_conditional_fixed_power_bonus(state, attacker_idx, skill);
+                }
             }
 
             // 防御方减伤：特性独立减伤 × 防御技能回合级减伤
+            use crate::engine::skill_phase_resolver::SkillPhaseResolver;
+            // Only this immunity depends on cost. Do not pay or consume one-shot buffs.
+            let effective_cost = if defender.spec.trait_name.as_deref() == Some("逐魂鸟")
+                || defender.stolen_trait_names.iter().any(|name| name == "逐魂鸟") {
+                SkillPhaseResolver::preview_effective_energy_cost(state, engine, attacker_idx, slot)
+            } else {
+                skill.energy_cost
+            };
             let mut incoming_damage_modifier = engine.ability_hooks.get_incoming_damage_modifier(
                 state,
                 defender_idx,
                 &skill.r#type,
                 crate::abilities::ability_hooks::DamageSource::MainSkill,
-                0,
+                effective_cost,
             );
             if let Some(dm) = defender.incoming_damage_multiplier_this_turn {
                 if dm < 1.0 {
@@ -541,11 +554,7 @@ impl PreTurnPhaseResolver {
                 None,
             );
 
-            let hit_count = engine
-                .ability_hooks
-                .get_hit_count(state, attacker_idx, skill)
-                .clamp(1, 999);
-
+            let hit_count = SkillPhaseResolver::derive_hit_count(state, engine, attacker_idx, skill);
             max_damage = max_damage.max(single_damage * hit_count);
         }
 

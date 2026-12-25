@@ -13,6 +13,6 @@ impl Trait for YouYiTrait {
     }
 
     fn get_conditional_stat_bonus(&self, _pet: &PetBattleState, stat: &str) -> f64 {
-        if stat == "defense" { 1.0 } else { 0.0 }
+        if _pet.charging_skill_index.is_some() && stat == "defense" { 1.0 } else { 0.0 }
     }
 }
