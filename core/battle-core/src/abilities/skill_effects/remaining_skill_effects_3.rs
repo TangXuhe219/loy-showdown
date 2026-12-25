@@ -366,18 +366,22 @@ impl SkillEffect for ChongFenRanShaoSkillEffect {
         ctx.double_burn_stacks(ctx.opponent_index(attacker_idx));
     }
 }
-/// 魔能爆 — 按消耗能量查表加成威力，伤害后消耗所有能量。条件固定威力。
+/// 魔能爆：预览读取可用能量，执行按本次实际支付的能量查表。
 pub struct MoNengBaoSkillEffect;
 impl SkillEffect for MoNengBaoSkillEffect {
-    fn apply_after_damage(
-        &self,
-        ctx: &mut dyn EffectContext,
-        attacker_idx: usize,
-        _defender_idx: usize,
-        _skill: &BattleSkillSpec,
-        _result: &DamageResult,
-    ) {
-        ctx.lose_energy(attacker_idx, ctx.get_energy(attacker_idx));
+    fn spends_all_energy(&self) -> bool { true }
+
+    fn get_conditional_fixed_power_bonus(
+        &self, state: &BattleState, side: usize, skill: &BattleSkillSpec,
+    ) -> i32 {
+        self.fixed_bonus_after_payment(state, side, skill, state.sides[side].current_pet().energy)
+    }
+
+    fn fixed_bonus_after_payment(
+        &self, _state: &BattleState, _side: usize, skill: &BattleSkillSpec, paid: i32,
+    ) -> i32 {
+        // https://rocoduel.com/zh/skill/mana-burst (community table; verify against S5 replays)
+        [45,70,90,110,135,155,165,180,190,200,210][paid.clamp(0, 10) as usize] - skill.power
     }
 }
 /// 杠杆置换 — 回复2能量+交换当前槽位左右两侧的技能槽位。状态技能。
@@ -551,7 +555,7 @@ impl SkillEffect for JiaShiSkillEffect {
         let heal = (ctx.get_max_hp(attacker_idx) as f64 * 0.20) as i32;
         ctx.heal(attacker_idx, heal);
         // 设置下次技能免蓄力
-        ctx.set_next_skill_no_charge(attacker_idx);
+        ctx.set_pending_no_charge_next_skill(attacker_idx);
     }
 }
 /// 感电 — 每离场1次使用次数永久+1。独立技能。
@@ -635,27 +639,12 @@ impl SkillEffect for YinCangTiaoKuanSkillEffect {
         }
     }
 }
-/// 伪造账单 — 若敌方本回合回复生命，改为失去2倍。独立技能。
-///
-/// 实际实现效果（对齐 Dart `WeiZaoZhangDanSkillEffect`）：
-/// - 释放时查询敌方本回合回复量（healed_this_turn，由 heal 累加，回合末重置）
-/// - 若敌方本回合回复过生命，对其造成 回复量 × 2 的伤害（经 take_damage）
-/// - 敌方未回复时无效果
+/// Turn-scoped replacement: even overhealing is converted to damage.
 pub struct WeiZaoZhangDanSkillEffect;
 impl SkillEffect for WeiZaoZhangDanSkillEffect {
-    fn apply_status_effect(
-        &self,
-        ctx: &mut dyn EffectContext,
-        attacker_idx: usize,
-        _skill: &BattleSkillSpec,
-    ) {
-        // 敌方本回合回复过生命 → 改为失去 2 倍
-        let def_idx = ctx.opponent_index(attacker_idx);
-        let healed = ctx.get_healed_this_turn(def_idx);
-        if healed <= 0 {
-            return;
-        }
-        ctx.damage_current_pet(def_idx, healed * 2);
+    fn apply_status_effect(&self, ctx: &mut dyn EffectContext, attacker: usize, _: &BattleSkillSpec) {
+        let target = ctx.opponent_index(attacker);
+        ctx.add_trait_buff(target, "伪造账单", 1);
     }
 }
 /// 借用 — 回合开始时变形为随机技能。技能复制。
@@ -837,16 +826,7 @@ impl SkillEffect for JiFengLianXiSkillEffect {
         _skill: &BattleSkillSpec,
     ) -> i32 {
         let pet = &state.sides[attacker_idx].current_pet();
-        // 计算已释放迅捷技能的能耗总和（排除自身）
-        let mut swift_cost_sum = 0;
-        for skill_name in &pet.released_swift_skill_names {
-            if skill_name == "疾风连袭" {
-                continue;
-            }
-            if let Some(s) = pet.spec.skills.iter().find(|s| &s.name == skill_name) {
-                swift_cost_sum += s.energy_cost;
-            }
-        }
+        let swift_cost_sum: i32 = pet.swift_history().map(|(_, s)| s.energy_cost).sum();
         // 额外能耗 = 迅捷技能能耗和 / 2（向下取整）+ 使用次数
         let extra_cost = swift_cost_sum / 2 + pet.ji_feng_lian_xi_use_count;
         if extra_cost > 0 {
@@ -855,26 +835,7 @@ impl SkillEffect for JiFengLianXiSkillEffect {
         extra_cost
     }
 
-    fn get_extra_skill_releases(
-        &self,
-        state: &BattleState,
-        attacker_idx: usize,
-        _skill: &BattleSkillSpec,
-    ) -> Vec<i32> {
-        // 注意：此处为只读查询。使用次数递增与日志由引擎在
-        // 非额外释放时通过专门的副作用方法触发（见 skill_phase_resolver）。
-        let pet = &state.sides[attacker_idx].current_pet();
-        let mut indices = Vec::new();
-        for (i, runtime_skill) in pet.spec.skills.iter().enumerate() {
-            if runtime_skill.name == "疾风连袭" {
-                continue;
-            }
-            if pet.released_swift_skill_names.contains(&runtime_skill.name) {
-                indices.push(i as i32);
-            }
-        }
-        indices
-    }
+    // Replay is resolved by skill identity, not the current occupants of old slots.
 }
 /// 叠加态 — 随机16层属性增益。巧变批次。
 pub struct DieJiaTaiSkillEffect;
@@ -892,15 +853,7 @@ impl SkillEffect for DieJiaTaiSkillEffect {
         }
     }
 }
-/// 过山车 — 己方所有精灵携带技能跨精灵向下移动1个位置。巧变批次。
-///
-/// 实际实现效果（对齐 Dart `GuoShanCheSkillEffect`）：
-/// - 状态技能，己方全部 6 只精灵的携带技能环形向下移位 1 位：
-///   精灵 i 的新1号位 = 精灵(i-1) 的旧4号位（i=0 时取最后一只），
-///   精灵 i 的新2/3/4号位 = 精灵 i 的旧1/2/3号位；
-///   写入各自 `carried_skills_override`（队伍级永久效果，换人不清除）。
-/// - 先快照所有精灵旧技能（`carried_skills_override ?? spec.skills`，取前 4 个）
-///   再统一写入，多次使用时以当前 override 为基础再次移位。
+/// 过山车：按队伍顺序将携带技能循环后移一格，保留每只精灵的携带数量。
 pub struct GuoShanCheSkillEffect;
 impl SkillEffect for GuoShanCheSkillEffect {
     fn apply_status_effect(
@@ -909,28 +862,20 @@ impl SkillEffect for GuoShanCheSkillEffect {
         attacker_idx: usize,
         _skill: &BattleSkillSpec,
     ) {
-        // 对齐 Dart GuoShanCheSkillEffect：己方全部精灵携带技能环形向下移位 1 位。
-        // 先快照所有精灵旧技能（carried_skills_override ?? spec.skills，取前 4 个），
-        // 再统一写入，避免覆盖过程中读到已修改的数据。
-        let pet_count = ctx.get_side_pet_count(attacker_idx);
-        if pet_count == 0 {
-            return;
+        let mut team: Vec<_> = (0..ctx.get_side_pet_count(attacker_idx))
+            .map(|i| ctx.transmission_loadout(attacker_idx, i))
+            .collect();
+        // 以首格为交换点，逐格交换即可右移一格，无需复制每个技能两次。
+        let mut slots = team.iter_mut().flat_map(|moves| moves.iter_mut().take(4))
+            .filter(|s| !s.is_common && s.name != "聚能");
+        let Some(first) = slots.next() else { return };
+        for next in slots {
+            std::mem::swap(first, next);
         }
-        // The bridge permits partial lineups. Rotate only actual carried skills;
-        // do not invent empty placeholders or move granted skills such as 聚能.
-        let mut slots = Vec::with_capacity(pet_count * 4);
-        let mut sizes = Vec::with_capacity(pet_count);
-        for i in 0..pet_count {
-            let carried = ctx.get_carried_skills(attacker_idx, i);
-            sizes.push(carried.len().min(4));
-            slots.extend(carried.into_iter().take(4));
-        }
-        if slots.is_empty() { return; }
-        slots.rotate_right(1);
-        let mut rotated = slots.into_iter();
-        for (i, size) in sizes.into_iter().enumerate() {
-            let moved = rotated.by_ref().take(size).collect();
-            ctx.set_carried_skills_override(attacker_idx, i, moved);
+        for (i, moves) in team.into_iter().enumerate() {
+            if !moves.is_empty() {
+                ctx.set_carried_skills_override(attacker_idx, i, moves);
+            }
         }
     }
 }
@@ -1169,7 +1114,7 @@ impl SkillEffect for NiJiShengSkillEffect {
     ) {
         let def_idx = ctx.opponent_index(attacker_idx);
         // 遍历顺序对齐 Dart MarkType.values（正面 8 种 → 负面 6 种）
-        const ALL_MARK_TYPES: [MarkType; 15] = [
+        const ALL_MARK_TYPES: [MarkType; 14] = [
             MarkType::Wet,
             MarkType::Dragon,
             MarkType::Charge,
@@ -1183,7 +1128,6 @@ impl SkillEffect for NiJiShengSkillEffect {
             MarkType::Meteor,
             MarkType::Poison,
             MarkType::Thorn,
-            MarkType::ElectricInduction,
             MarkType::DarkSurge,
         ];
         for mark_type in ALL_MARK_TYPES {
@@ -1212,7 +1156,7 @@ impl SkillEffect for XuYuanChiSkillEffect {
     ) {
         let def_idx = ctx.opponent_index(attacker_idx);
         // 遍历顺序对齐 Dart MarkType.values
-        const ALL_MARK_TYPES: [MarkType; 15] = [
+        const ALL_MARK_TYPES: [MarkType; 14] = [
             MarkType::Wet,
             MarkType::Dragon,
             MarkType::Charge,
@@ -1226,7 +1170,6 @@ impl SkillEffect for XuYuanChiSkillEffect {
             MarkType::Meteor,
             MarkType::Poison,
             MarkType::Thorn,
-            MarkType::ElectricInduction,
             MarkType::DarkSurge,
         ];
         for side_idx in [attacker_idx, def_idx] {
@@ -1320,15 +1263,7 @@ impl SkillEffect for JiZhongShengZhiSkillEffect {
         // 负面 buffs + 永久表负面条目（Rust 以 polarity 承载，恒空的
         // permanent_debuffs 通道不使用）+ 全部异常状态层（审计 P1）。
         let pet = &state.sides[attacker_idx].current_pet();
-        let has_debuff = pet
-            .buffs
-            .values()
-            .any(|e| e.polarity == BuffPolarity::Negative && e.stacks != 0)
-            || pet
-                .permanent_buffs
-                .values()
-                .any(|e| e.polarity == BuffPolarity::Negative && e.stacks != 0)
-            || pet.status_effects.iter().any(|s| s.stacks > 0);
+        let has_debuff = pet.debuff_layers() > 0;
         if has_debuff {
             40
         } else {
@@ -1396,7 +1331,7 @@ impl SkillEffect for TianMiXianJingSkillEffect {
         pet.energy * 10
     }
 }
-/// 血契 — 每失去10%生命威力+10。
+/// 血契 — 每失去10%生命威力+15。
 ///
 /// 实际实现效果（对齐 Dart `XueQiAttackSkillEffect`）：
 /// - 条件固定威力：失去生命百分比 = (1 - current_hp / max_hp) × 100 向下取整，
@@ -1413,8 +1348,7 @@ impl SkillEffect for XueQiAttackSkillEffect {
         if pet.max_hp <= 0 {
             return 0;
         }
-        let lost_percent = ((1.0 - pet.current_hp as f64 / pet.max_hp as f64) * 100.0).floor() as i32;
-        (lost_percent / 10) * 10
+        ((pet.max_hp - pet.current_hp).max(0) * 10 / pet.max_hp) * 15
     }
 }
 /// 叠浪 — 能耗每-1威力+10。
@@ -1433,12 +1367,11 @@ impl SkillEffect for DieLangSkillEffect {
     ) -> i32 {
         // 本技能净能耗增量（skillOverrides 永久能耗通道，对齐 Dart skillOverrides costDelta）
         let pet = &state.sides[attacker_idx].current_pet();
-        let cost_delta = pet.skill_overrides.get(&skill.name).map(|o| o.cost_delta).unwrap_or(0);
-        if cost_delta < 0 {
-            (-cost_delta) * 10
-        } else {
-            0
-        }
+        let cost_delta = pet.skill_overrides.get(&skill.name).map_or(0, |o| o.cost_delta);
+        let reduction = pet.trait_buffs.get("costReduction").copied().unwrap_or(0) + pet.water_wing_discount();
+        let delta = state.phase_context.active_cost_delta.filter(|(i,_)| *i == attacker_idx)
+            .map_or(cost_delta - reduction, |(_, n)| n);
+        (-delta).clamp(0, skill.energy_cost) * 10
     }
 }
 /// 雪原狩猎 — 雪天威力+50（2026-09-02 官方调整：原 +50% 改为固定 +50）。
@@ -1501,7 +1434,7 @@ impl SkillEffect for HuanYiHuanSkillEffect {
     ) {
         ctx.gain_energy(attacker_idx, 1);
         ctx.heal(attacker_idx, (ctx.get_max_hp(attacker_idx) as f64 * 0.10) as i32);
-        ctx.apply_buff(attacker_idx, "attack", 1);
+        ctx.apply_buff(attacker_idx, "magicDefense", 1);
         ctx.apply_buff(attacker_idx, "magicAttack", 1);
         ctx.apply_buff(attacker_idx, "speed", 1);
     }
@@ -1509,6 +1442,12 @@ impl SkillEffect for HuanYiHuanSkillEffect {
 /// 耍赖 — 双攻永久+10%+条件连击。
 pub struct ShuaLaiSkillEffect;
 impl SkillEffect for ShuaLaiSkillEffect {
+    fn get_conditional_hit_count_delta(&self, state: &BattleState, side: usize, _: &BattleSkillSpec, _: i32) -> i32 {
+        let pet = state.sides[side].current_pet();
+        let debuffed = pet.debuff_layers() > 0;
+        i32::from(debuffed)
+    }
+
     fn apply_status_effect(
         &self,
         ctx: &mut dyn EffectContext,
@@ -1556,6 +1495,11 @@ impl SkillEffect for TongDianSkillEffect {
 /// 委屈 — 减伤70%+应对获萌芽印记。
 pub struct WeiQuSkillEffect;
 impl SkillEffect for WeiQuSkillEffect {
+    fn apply_on_counter_success(&self, ctx: &mut dyn EffectContext, side: usize, _target: usize,
+        _: &BattleSkillSpec, _: &DamageResult) {
+        ctx.add_mark(side, MarkType::Sprout, 1);
+    }
+
     fn apply_status_effect(
         &self,
         ctx: &mut dyn EffectContext,
@@ -1570,6 +1514,11 @@ impl SkillEffect for WeiQuSkillEffect {
 /// 口径（1.112.0.179 / 2026.10 公告：减伤 70%→80%，DBT-ENGINE-055）。
 pub struct NuanQiSkillEffect;
 impl SkillEffect for NuanQiSkillEffect {
+    fn apply_on_counter_success(&self, ctx: &mut dyn EffectContext, side: usize, _target: usize,
+        _: &BattleSkillSpec, _: &DamageResult) {
+        ctx.set_next_attack_power_bonus(side, 50);
+    }
+
     fn apply_status_effect(
         &self,
         ctx: &mut dyn EffectContext,
@@ -1582,6 +1531,11 @@ impl SkillEffect for NuanQiSkillEffect {
 /// 溶解 — 减伤90%+应对驱散敌方1种增益。
 pub struct RongJieSkillEffect;
 impl SkillEffect for RongJieSkillEffect {
+    fn apply_on_counter_success(&self, ctx: &mut dyn EffectContext, _side: usize, target: usize,
+        _: &BattleSkillSpec, _: &DamageResult) {
+        ctx.remove_one_positive_buff(target);
+    }
+
     fn apply_status_effect(
         &self,
         ctx: &mut dyn EffectContext,
@@ -1594,6 +1548,11 @@ impl SkillEffect for RongJieSkillEffect {
 /// 点亮 — 减伤90%+应对光系技能威力永久+50%。
 pub struct DianLiangSkillEffect;
 impl SkillEffect for DianLiangSkillEffect {
+    fn apply_on_counter_success(&self, ctx: &mut dyn EffectContext, side: usize, _target: usize,
+        _: &BattleSkillSpec, _: &DamageResult) {
+        ctx.apply_power_percent_buff(side, 10, Some("light"), 5, true);
+    }
+
     fn apply_status_effect(
         &self,
         ctx: &mut dyn EffectContext,
@@ -1899,7 +1858,6 @@ impl SkillEffect for BoShaHuanSkillEffect {
                     MarkType::Meteor,
                     MarkType::Poison,
                     MarkType::Thorn,
-                    MarkType::ElectricInduction,
                     MarkType::DarkSurge,
                 ];
                 let idx = (ctx.pseudo_seed(0x51A0_000E) % neg_marks.len() as u64) as usize;
@@ -2105,6 +2063,14 @@ impl SkillEffect for MaBuSkillEffect {
 ///    apply_on_counter_success_with_choice dark 时施加 Stun 1 层）
 pub struct LongShouWangSkillEffect;
 impl SkillEffect for LongShouWangSkillEffect {
+    fn can_be_used_while_charging(&self) -> bool { true }
+
+    fn apply_status_effect_with_choice(
+        &self, ctx: &mut dyn EffectContext, side: usize, _: &BattleSkillSpec, _: SkillChoice,
+    ) {
+        ctx.set_pending_no_charge_next_skill(side);
+    }
+
     fn is_choice_skill(&self) -> bool { true }
 
     fn get_choice_description(&self, choice: SkillChoice) -> Option<String> {
@@ -2159,8 +2125,7 @@ impl SkillEffect for LongShouWangSkillEffect {
 /// 实际实现效果（对齐 Dart）：
 /// - 明：本次威力+40（get_conditional_fixed_power_bonus light 时返回 +40）
 ///   + 伤害后自己生命-10%（apply_after_damage_with_choice light 时扣血）
-/// - 暗：自己生命<50%时本次威力+100%（get_conditional_power_percent_delta
-///   dark 且 hp<50% 时返回 +1.0）
+/// - 暗：自己生命<50%时本次威力固定+100。
 pub struct XiaZhuSkillEffect;
 impl SkillEffect for XiaZhuSkillEffect {
     fn is_choice_skill(&self) -> bool { true }
@@ -2172,43 +2137,14 @@ impl SkillEffect for XiaZhuSkillEffect {
         }
     }
 
-    /// 明分支：本次威力+40。
     fn get_conditional_fixed_power_bonus(
-        &self,
-        state: &BattleState,
-        _attacker_idx: usize,
-        _skill: &BattleSkillSpec,
+        &self, state: &BattleState, side: usize, _: &BattleSkillSpec,
     ) -> i32 {
-        let choice = state
-            .phase_context
-            .current_skill_choice
-            .as_ref()
-            .map(|s| SkillChoice::parse(s))
-            .unwrap_or(SkillChoice::Light);
-        if choice == SkillChoice::Light { 40 } else { 0 }
-    }
-
-    /// 暗分支：自己生命<50%时本次威力+100%。
-    fn get_conditional_power_percent_delta(
-        &self,
-        state: &BattleState,
-        attacker_idx: usize,
-        _skill: &BattleSkillSpec,
-    ) -> f64 {
-        let choice = state
-            .phase_context
-            .current_skill_choice
-            .as_ref()
-            .map(|s| SkillChoice::parse(s))
-            .unwrap_or(SkillChoice::Light);
-        if choice == SkillChoice::Dark {
-            let pet = &state.sides[attacker_idx].current_pet();
-            let hp_ratio = pet.current_hp as f64 / pet.max_hp as f64;
-            if hp_ratio < 0.5 {
-                return 1.0; // 威力+100%
-            }
+        if state.phase_context.current_skill_choice.as_deref() != Some("dark") {
+            return 40;
         }
-        0.0
+        let pet = state.sides[side].current_pet();
+        if pet.current_hp * 2 < pet.max_hp { 100 } else { 0 }
     }
 
     /// 明分支：伤害后自己生命-10%。
@@ -2323,8 +2259,6 @@ impl SkillEffect for YouYiManYiSkillEffect {
 /// 实际实现效果（对齐 Dart）：
 /// - 明：驱散敌方所有增益（移除防守方全部正面 buff）
 /// - 暗：驱散双方各1层印记（双方各自随机选1种存在的印记类型减1层）
-///   当前实现近似：使用 clear_all_marks_both 清除双方所有印记
-///   TODO: 引擎扩展查询已有印记类型后改为精确减1层
 pub struct ChuiSanSkillEffect;
 impl SkillEffect for ChuiSanSkillEffect {
     fn is_choice_skill(&self) -> bool { true }
@@ -2351,9 +2285,13 @@ impl SkillEffect for ChuiSanSkillEffect {
                 ctx.remove_positive_buffs(defender_idx, i32::MAX);
             }
             SkillChoice::Dark => {
-                // 暗：驱散双方印记（近似：清除双方所有印记）
-                // TODO: 改为精确"各减1层随机印记"（需引擎扩展查询已有印记类型）
-                ctx.clear_all_marks_both();
+                for side in 0..2 {
+                    let marks = ctx.marks_on(side);
+                    if !marks.is_empty() {
+                        let index = (ctx.pseudo_seed(0x51A0_0010 ^ side as u64) % marks.len() as u64) as usize;
+                        ctx.reduce_mark(side, marks[index].0, 1);
+                    }
+                }
             }
         }
     }
@@ -2477,12 +2415,7 @@ impl SkillEffect for BengDaSkillEffect {
     ) -> i32 {
         // 查询减益总层数（含负面 buff）；状态效果（中毒/灼烧等）也视为减益
         let pet = &state.sides[attacker_idx].current_pet();
-        let has_debuff = pet.buffs.values().any(|e| e.polarity == BuffPolarity::Negative && e.stacks != 0)
-            || pet
-                .permanent_buffs
-                .values()
-                .any(|e| e.polarity == BuffPolarity::Negative && e.stacks != 0)
-            || pet.status_effects.iter().any(|s| s.stacks > 0);
+        let has_debuff = pet.debuff_layers() > 0;
         if has_debuff { -1 } else { 0 }
     }
 

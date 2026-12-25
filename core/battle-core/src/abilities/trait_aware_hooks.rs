@@ -220,6 +220,7 @@ impl AbilityHooks for TraitAwareHooks {
         old_pet_idx: usize,
         new_pet_idx: usize,
     ) {
+        state.phase_context.inherited_on_exit = false;
         if let Some(t) = self.trait_of(state, side_idx) {
             let mut ctx = EngineContext::new_status(state, side_idx);
             t.on_switch_out(&mut ctx, side_idx, old_pet_idx, new_pet_idx);
@@ -360,6 +361,13 @@ impl AbilityHooks for TraitAwareHooks {
         self.mark_trait_triggered(state, attacker_idx);
     }
 
+    fn on_opponent_released(&self, state: &mut BattleState, actor: usize, skill: &BattleSkillSpec) {
+        let opponent = state.opponent_index(actor);
+        if let Some(t) = self.trait_of(state, opponent) {
+            t.on_opponent_released(&mut EngineContext::new_status(state, opponent), actor, skill);
+        }
+    }
+
     fn on_self_skill_used(&self, state: &mut BattleState, side_idx: usize, skill: &BattleSkillSpec) {
         if let Some(t) = self.trait_of(state, side_idx) {
             let mut ctx = EngineContext::new_status(state, side_idx);
@@ -381,6 +389,8 @@ impl AbilityHooks for TraitAwareHooks {
     ) {
         // 1. 出战精灵自身特性
         if let Some(t) = self.trait_of(state, attacker_idx) {
+            let countered = state.phase_context.counter_success_side == Some(attacker_idx)
+                && !state.phase_context.is_extra_burst_execution;
             let mut ctx = EngineContext::new(state, attacker_idx, defender_idx);
             t.on_after_skill_damage(
                 &mut ctx,
@@ -392,6 +402,7 @@ impl AbilityHooks for TraitAwareHooks {
                 defender_defeated,
                 actual_damage,
             );
+            if countered { t.on_counter_resolved(&mut ctx, attacker_idx, skill); }
         }
         self.mark_trait_triggered(state, attacker_idx);
 
@@ -929,23 +940,28 @@ impl AbilityHooks for TraitAwareHooks {
         use crate::models::buff::{BuffKey, BuffPolarity};
         use std::collections::HashMap;
 
-        let snap = |state: &mut BattleState| -> Vec<HashMap<BuffKey, (i32, BuffPolarity)>> {
-            (0..2)
-                .map(|s| {
-                    state.sides[s]
-                        .current_pet()
-                        .buffs
-                        .iter()
-                        .map(|(k, e)| (k.clone(), (e.stacks, e.polarity)))
-                        .collect()
-                })
-                .collect()
+        // Fast path for ordinary battles. No buffs are cloned when neither
+        // side has an observer. Include layered traits acquired during play.
+        let watches = |name: &str| matches!(name, "营养液泡" | "衡量" | "王子的诺言");
+        if !state.sides.iter().any(|side| {
+            let p = side.current_pet();
+            p.spec.trait_name.as_deref().is_some_and(watches) ||
+                p.stolen_trait_names.iter().any(|name| watches(name))
+        }) {
+            action(state);
+            return;
+        }
+        let snap = |state: &BattleState| -> [HashMap<BuffKey, (i32, BuffPolarity)>; 2] {
+            std::array::from_fn(|s| state.sides[s].current_pet().buffs.iter()
+                .map(|(k, e)| (k.clone(), (e.stacks, e.polarity))).collect())
         };
         let before = snap(state);
         action(state);
+        // Freeze the delta set before firing any effects. In particular an
+        // opponent's 衡量 copy cannot trigger a second copy in this batch.
+        let after = snap(state);
         for gained_side in 0..2 {
-            let after = snap(state);
-            let gained: Vec<(BuffKey, i32)> = after[gained_side]
+            let mut gained: Vec<(BuffKey, i32)> = after[gained_side]
                 .iter()
                 .filter_map(|(k, &(s, polarity))| {
                     let prev = before[gained_side]
@@ -964,6 +980,7 @@ impl AbilityHooks for TraitAwareHooks {
             if gained.is_empty() {
                 continue;
             }
+            gained.sort_by_cached_key(|(k, _)| format!("{:?}", k));
             for (key, delta) in gained {
                 // 供特性使用的 key 标签：Typed 用 buff_type 的 Debug 名（对齐 apply_buff_delta 匹配分支）
                 let label = match &key {
@@ -1002,30 +1019,20 @@ impl AbilityHooks for TraitAwareHooks {
         }
 
         // ── 负向差分（2026-10-23：王子的诺言需要「获得减益」通知）──
-        // Positive 层数下降 = 失去增益；Negative 幅度上升 = 获得减益。
-        // `lost` 统一传正数层数。
-        let after = snap(state);
+        // Receiving a debuff includes the very first negative entry. A dispel
+        // that only removes a positive buff is not a debuff application.
         for lost_side in 0..2 {
-            if state.sides[lost_side].current_pet().fainted {
-                continue;
-            }
-            let lost: Vec<(BuffKey, i32)> = before[lost_side]
-                .iter()
-                .filter_map(|(k, &(prev, polarity))| {
-                    let now = after[lost_side]
-                        .get(k)
-                        .map(|(stacks, _)| *stacks)
-                        .unwrap_or(0);
-                    match polarity {
-                        BuffPolarity::Positive | BuffPolarity::Permanent => {
-                            (now < prev).then(|| (k.clone(), prev - now))
-                        }
-                        BuffPolarity::Negative => (now.abs() > prev.abs())
-                            .then(|| (k.clone(), now.abs() - prev.abs())),
-                        BuffPolarity::Neutral => None,
-                    }
-                })
-                .collect();
+            if state.sides[lost_side].current_pet().fainted { continue; }
+            let mut lost: Vec<(BuffKey, i32)> = after[lost_side].iter()
+                .filter_map(|(key, &(now, polarity))| {
+                    if !matches!(polarity, BuffPolarity::Negative) { return None; }
+                    let prev = match before[lost_side].get(key) {
+                        Some((value, BuffPolarity::Negative)) => value.abs(),
+                        _ => 0,
+                    };
+                    (now.abs() > prev).then(|| (key.clone(), now.abs() - prev))
+                }).collect();
+            lost.sort_by_cached_key(|(k, _)| format!("{:?}", k));
             for (key, amount) in lost {
                 let label = match &key {
                     BuffKey::Typed { buff_type, .. } => format!("{:?}", buff_type),

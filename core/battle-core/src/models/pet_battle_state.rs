@@ -109,13 +109,18 @@ pub struct PetBattleState {
     /// 特性增益映射。
     pub trait_buffs: HashMap<String, i32>,
     /// 增益减益效果映射。
+    #[serde(default, with="super::buff::json_buffs")]
     pub buffs: HashMap<BuffKey, BuffEntry>,
     /// 永久增益减益效果映射（换人不清除）。
+    #[serde(default, with="super::buff::json_buffs")]
     pub permanent_buffs: HashMap<BuffKey, BuffEntry>,
     /// 永久减益效果映射（换人不清除）。
+    #[serde(default, with="super::buff::json_buffs")]
     pub permanent_debuffs: HashMap<BuffKey, BuffEntry>,
     /// 萌化层数（退化层数）。
     pub moe_stacks: i32,
+    #[serde(default)]
+    pub induction_stacks: i32,
     /// 冻结触发的全技能能耗修正（本回合，ADR-108 P0-1）。
     ///
     /// 语义（用户 2026-10-13 三轮裁定）：持有「捉迷藏/抓到你了」的一方每次**使敌方
@@ -197,6 +202,9 @@ pub struct PetBattleState {
     pub last_morph_skill_name: Option<String>,
     /// 记录精灵通过 checkSwift 触发过的迅捷技能名。
     pub released_swift_skill_names: HashSet<String>,
+    // Only copied/granted skills need a snapshot. Native skills already live in spec.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub swift_guest_skills: Vec<(usize, BattleSkillSpec)>,
     /// **永久**获得迅捷的技能名（起飞加速 / 相争「本场战斗首次使用的技能获得迅捷」）。
     ///
     /// 用户 2026-11-07 口径：首次**使用**过该技能后整场带迅捷，之后每次主动换入
@@ -243,6 +251,16 @@ pub struct PetBattleState {
     pub skill_face_source: SkillFaceSource,
     /// 本回合回复量。
     pub healed_this_turn: i32,
+    #[serde(default)]
+    pub actual_healing_total: i32,
+    #[serde(default)]
+    pub charge_starts: i32,
+    #[serde(default)]
+    pub inflicted_stat_drops: i32,
+    #[serde(default)]
+    pub reboot_until: Option<i32>,
+    #[serde(default)]
+    pub reboot_last: Option<i32>,
     /// 迸发入场回合号。
     pub burst_entry_turn: i32,
     /// 下次攻击威力倍率。
@@ -292,6 +310,9 @@ pub struct PetBattleState {
     pub stun_clear_eligible_this_turn: bool,
     /// 本回合受到致命伤害时是否保留 1 HP。
     pub retain_hp_this_turn: bool,
+    /// 血气应对成功后允许生命为零，回合末统一解除。
+    #[serde(default)]
+    pub blood_guard_this_turn: bool,
     /// 下次技能是否无需蓄力。
     pub next_skill_no_charge: bool,
     /// 待消费的免蓄力标志。
@@ -412,11 +433,17 @@ impl PetBattleState {
     pub fn vacant_morph(&self, slot: usize) -> bool {
         (self.vacant_morph_slots | self.vacant_qiao_slots) & 1u32.checked_shl(slot as u32).unwrap_or(0) != 0
             && !self.skill_replacements.as_ref().is_some_and(|m| m.contains_key(&(slot as i32)))
+    pub fn debuff_layers(&self) -> i32 {
+        let numeric: i32 = self.buffs.values().chain(self.permanent_buffs.values())
+            .filter(|e| e.polarity == BuffPolarity::Negative)
+            .chain(self.permanent_debuffs.values()).map(|e| e.stacks.abs()).sum();
+        numeric + self.status_effects.iter().map(|s| s.stacks.max(0)).sum::<i32>()
+            + self.moe_stacks + self.induction_stacks + i32::from(self.switch_lock_turns > 0)
     }
 
     /// 是否存活。
     pub fn is_alive(&self) -> bool {
-        self.current_hp > 0 && !self.fainted
+        !self.fainted && (self.current_hp > 0 || self.blood_guard_this_turn)
     }
 
     /// 是否可作为战斗主体「参战」（存活且非未确定占位槽）。
@@ -443,7 +470,7 @@ impl PetBattleState {
         self.current_hp -= actual;
         if self.current_hp <= 0 {
             self.current_hp = 0;
-            self.fainted = true;
+            self.fainted = !self.blood_guard_this_turn;
         }
         actual
     }
@@ -461,11 +488,31 @@ impl PetBattleState {
             }
         }
         sum
+    pub fn remember_swift(&mut self, slot: usize, skill: &BattleSkillSpec) {
+        if !self.released_swift_skill_names.contains(&skill.name) {
+            self.released_swift_skill_names.insert(skill.name.clone());
+        }
+        if !self.spec.skills.iter().any(|s| s.name == skill.name)
+            && !self.swift_guest_skills.iter().any(|(_,s)| s.name == skill.name) {
+            self.swift_guest_skills.push((slot, skill.clone()));
+        }
+    }
+
+    // Stable native order, then guest skills by first use. Never iterate a HashSet for replay.
+    pub fn swift_history(&self) -> impl Iterator<Item=(usize, &BattleSkillSpec)> {
+        self.spec.skills.iter().enumerate()
+            .filter(|(i,s)| !self.spec.skills[..*i].iter().any(|prior| prior.name == s.name))
+            .chain(self.swift_guest_skills.iter().map(|(i,s)| (*i,s)))
+            .filter(|(_,s)| s.name != "疾风连袭" && self.released_swift_skill_names.contains(&s.name))
     }
 
     /// 回复 HP，返回实际回复量。
     pub fn heal(&mut self, amount: i32) -> i32 {
         if amount <= 0 || self.fainted {
+            return 0;
+        }
+        if self.trait_buffs.contains_key("伪造账单") {
+            self.take_damage(amount.saturating_mul(2));
             return 0;
         }
         let actual = if (self.max_hp - self.current_hp) < amount {
@@ -475,6 +522,7 @@ impl PetBattleState {
         };
         self.current_hp += actual;
         self.healed_this_turn += actual;
+        self.actual_healing_total += actual.max(0);
         actual
     }
 
@@ -1255,6 +1303,12 @@ impl PetBattleState {
         self.extra_skills.iter().any(|s| !s.is_common)
     }
 
+    pub fn water_wing_discount(&self) -> i32 {
+        self.trait_buffs.get("水翼推进")
+            .or_else(|| self.trait_buffs.get("水翼飞升"))
+            .copied().unwrap_or(0).clamp(0, 99)
+    }
+
     /// **携带**技能里的 0 能耗数量（「贮藏」消费；单源实现，L1-016）。
     ///
     /// 2026-10-31 用户实机口径：贮藏 = 自己双攻 +50%，**每携带 1 个 0 能耗技能额外 +50%**
@@ -1268,10 +1322,11 @@ impl PetBattleState {
     /// 走 [`Self::carried_skills`]（`carried_skills_override` 优先 = 过山车/隐藏条款覆写），
     /// 与传动/槽位规则的「已装备」口径同源。
     pub fn carried_zero_cost_skill_count(&self) -> i32 {
+        let discount = self.water_wing_discount();
         self.carried_skills()
             .iter()
             .take(4)
-            .filter(|s| s.energy_cost == 0)
+            .filter(|s| s.energy_cost <= discount)
             .count() as i32
     }
 
@@ -1400,6 +1455,7 @@ impl PetBattleState {
     /// **冻结/眩晕保留**（Dart 存 permanentDebuffs，换人不清、驱散技可清）。
     /// 队伍印记（MarkType）不受影响。调用方：主动换人下场 / 强制换人下场。
     pub fn clear_switch_clearable_statuses(&mut self) {
+        self.induction_stacks = 0;
         self.status_effects
             .retain(|s| matches!(s.r#type, StatusType::Freeze | StatusType::Stun));
     }
@@ -1422,7 +1478,9 @@ impl PetBattleState {
         // `23032730` 的 buff_type 由 2 改为 3）⇒ 驱散不清降级、也不计入
         // 「有减益被驱散」标记（换牙等消费方随之不再被它触发）。
         let had_negative = self.buffs.values().any(|e| e.polarity == BuffPolarity::Negative)
-            || !self.status_effects.is_empty();
+            || !self.status_effects.is_empty() || self.switch_lock_turns > 0 || self.moe_stacks > 0 || self.induction_stacks > 0;
+        self.induction_stacks = 0;
+        self.switch_lock_turns = 0;
         self.buffs.retain(|_, e| e.polarity == BuffPolarity::Positive);
         self.status_effects.clear();
         if self.moe_stacks > 0 {
@@ -1467,7 +1525,7 @@ impl PetBattleState {
         // 2026-10-19（赤子之心「永久-2」）：permanentCostReduction 是永久键——
         // 不随换人/阵亡清除；其余 trait buff 按调用方谓词/瞬态语义处理。
         self.trait_buffs
-            .retain(|key, _| key == "permanentCostReduction" || keep_trait_buff(key));
+            .retain(|key, _| matches!(key.as_str(), "permanentCostReduction" | "化茧" | "_不死鸟_已用") || keep_trait_buff(key));
         self.buffs.clear();
         // 冻结触发的能耗修正随换下场清零（ADR-108 P0-1：「能耗不存续」；
         // 冻结层数本身换人保留，见 clear_switch_clearable_statuses）
@@ -1535,6 +1593,9 @@ impl PetBattleState {
         }
         self.pending_an_ke_switch = false;
         self.retain_hp_this_turn = false;
+        if self.current_hp > 0 {
+            self.blood_guard_this_turn = false;
+        }
         self.reduction_to_heal_this_turn = false;
         self.counter_damage_on_hit = None;
         self.next_skill_no_charge = false;
@@ -2078,6 +2139,9 @@ impl PetBattleState {
                 break;
             }
         }
+        if !self.spec.stage_bases.is_empty() {
+            self.recompute_max_hp_after_devolution();
+        }
     }
 
     /// 退化后重算 maxHp（对齐 Dart `_applyDevolution` → `_recomputeMaxHp`）。
@@ -2085,6 +2149,15 @@ impl PetBattleState {
     /// 满个体 + 中性性格（Dart 调用不传 nature 即中性）；种族值任一项
     /// <= 0 时跳过（数据缺失防御，calculate_pet_stats 内部断言六项 > 0）。
     fn recompute_max_hp_after_devolution(&mut self) {
+        if let Some((base, types)) = self.evolution_stage_index
+            .and_then(|i| self.spec.stage_bases.get(i as usize))
+        {
+            self.spec.base_stats.clone_from(base);
+            self.spec.types.clone_from(types);
+            self.max_hp = self.spec.stats.hp.max(1);
+            self.current_hp = self.current_hp.min(self.max_hp);
+            return;
+        }
         let s = self.spec.stats.clone();
         self.recompute_max_hp_from_stats(&s);
     }
@@ -2149,7 +2222,7 @@ impl PetBattleState {
             buffs: HashMap::new(),
             permanent_buffs: HashMap::new(),
             permanent_debuffs: HashMap::new(),
-            moe_stacks: 0,
+            moe_stacks: 0, induction_stacks: 0,
             freeze_energy_cost_delta_this_turn: 0,
             retains_leader_traits: false,
             evolution_stage_index: None,
@@ -2182,6 +2255,7 @@ impl PetBattleState {
             skill_morphs: None,
             last_morph_skill_name: None,
             released_swift_skill_names: HashSet::new(),
+            swift_guest_skills: Vec::new(),
             permanent_swift_skill_names: HashSet::new(),
             ji_feng_lian_xi_use_count: 0,
             wing_skill_use_count: 0,
@@ -2196,6 +2270,11 @@ impl PetBattleState {
             // 播种方显式声明（`SnapPet.skill_face_source = "assumed"`）。
             skill_face_source: SkillFaceSource::Carried,
             healed_this_turn: 0,
+            actual_healing_total: 0,
+            charge_starts: 0,
+            inflicted_stat_drops: 0,
+            reboot_until: None,
+            reboot_last: None,
             burst_entry_turn: 0,
             next_attack_power_multiplier: None,
             next_attack_power_flat_bonus: None,
@@ -2214,6 +2293,7 @@ impl PetBattleState {
             pending_switch_out_is_emergency: false,
             stun_clear_eligible_this_turn: false,
             retain_hp_this_turn: false,
+            blood_guard_this_turn: false,
             next_skill_no_charge: false,
             pending_no_charge_next_skill: false,
             used_fire_skill_ids: HashSet::new(),

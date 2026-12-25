@@ -7,12 +7,7 @@ use crate::models::team_mark::MarkType;
 ///
 /// 描述来源：seed.db `traits` 表（玳龟/玳塔特性，Bwiki 实页核验 2026-09-15，ADR-042 批次 2）。
 ///
-/// 实现口径（ADR-042 D6，待实测校正）：
-/// - "每受到 1 次攻击伤害" 按**每次技能行动**粒度（新钩子
-///   `on_after_taking_damage_mut` 每技能触发一次、带主段合计伤害，非每连击段）；
-/// - 仅实际伤害（damage > 0）触发，对齐"刺肤"先例；
-/// - 星陨印记加在**敌方 side 级**（`MarkType::Meteor`，与奇点/量子涨落等施加侧一致），
-///   供星陨引爆通道消费；多特性组合下与其他受击反应并存（composite 逐一遍历）。
+/// 一次技能按完整连击段数累计，含致命连击。
 pub struct WuGuiTaLiLunTrait;
 
 impl WuGuiTaLiLunTrait {
@@ -29,21 +24,18 @@ impl Trait for WuGuiTaLiLunTrait {
         _skill: &BattleSkillSpec,
         damage: i32,
         _type_modifier: f64,
-        _hit_count: i32,
+        hit_count: i32,
     ) {
         // 仅实际伤害触发（对齐刺肤：damage <= 0 不算"受到伤害"）
         if damage <= 0 {
             return;
         }
-        // 防守方（自己）已阵亡不触发（阵亡换人由引擎后续流程处理）
-        if state.sides[defender_idx].current_pet().fainted {
-            return;
-        }
-        state.sides[attacker_idx].add_mark(MarkType::Meteor, Self::METEOR_STACKS_PER_HIT);
+        let stacks = Self::METEOR_STACKS_PER_HIT * hit_count.max(1);
+        state.sides[attacker_idx].add_mark(MarkType::Meteor, stacks);
         let holder = state.sides[defender_idx].current_pet().spec.name.clone();
         state.add_log(format!(
             "    [乌龟塔理论] {} 受击，敌方获得 {} 层星陨印记",
-            holder, Self::METEOR_STACKS_PER_HIT
+            holder, stacks
         ));
     }
 }
@@ -110,14 +102,14 @@ mod tests {
     }
 
     #[test]
-    fn test_no_trigger_on_zero_damage_or_fainted() {
+    fn test_no_trigger_on_zero_damage_but_lethal_combo_counts() {
         let mut state = make_state();
         let skill = BattleSkillSpec::default();
         let t = WuGuiTaLiLunTrait;
         t.on_after_taking_damage_mut(&mut state, 1, 0, &skill, 0, 1.0, 1);
         assert_eq!(state.sides[1].stacks_of(MarkType::Meteor), 0, "无实际伤害不触发");
         state.sides[0].current_pet_mut().fainted = true;
-        t.on_after_taking_damage_mut(&mut state, 1, 0, &skill, 30, 1.0, 1);
-        assert_eq!(state.sides[1].stacks_of(MarkType::Meteor), 0, "持有者已阵亡不触发");
+        t.on_after_taking_damage_mut(&mut state, 1, 0, &skill, 30, 1.0, 3);
+        assert_eq!(state.sides[1].stacks_of(MarkType::Meteor), 9, "致命连击按整招计数");
     }
 }

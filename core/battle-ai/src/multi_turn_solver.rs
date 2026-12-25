@@ -197,6 +197,41 @@ pub struct MultiTurnSolution<A> {
     pub leaf_evaluations: usize,
 }
 
+/// 求解预算（0 = 不限制）；用于防止状态/转移爆炸卡死。
+/// 超预算时不是报错，而是**显式降级为叶值**并置 `budget_exceeded`（L1-019 不静默）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SolverBudget {
+    /// 最多展开的矩阵节点数（含根；0 = 不限制）。
+    pub max_states: usize,
+    /// 最多叶值评估次数（含预算降级叶；0 = 不限制）。
+    pub max_leaf_evaluations: usize,
+    /// 最多状态转移 `step` 调用次数（0 = 不限制）。
+    pub max_transitions: usize,
+}
+
+impl SolverBudget {
+    pub fn unlimited() -> Self {
+        Self::default()
+    }
+
+    pub fn is_unlimited(&self) -> bool {
+        self.max_states == 0 && self.max_leaf_evaluations == 0 && self.max_transitions == 0
+    }
+}
+
+/// 带预算求解结果（预算触顶时 value/策略为显式近似的叶值降级）。
+#[derive(Debug, Clone)]
+pub struct BudgetedSolution<A> {
+    pub solution: MultiTurnSolution<A>,
+    pub budget_exceeded: bool,
+    /// 实际 `game.step` 调用次数。
+    pub transitions: usize,
+    /// 实际展开的矩阵节点数。
+    pub states_expanded: usize,
+    /// 因预算触顶改为直接取叶值的次数。
+    pub budget_fallbacks: usize,
+}
+
 fn node_key<G: SimultaneousMoveGame>(game: &G, state: &G::State, ply: usize) -> String {
     format!("{ply}|{}", game.state_key(state))
 }
@@ -208,9 +243,27 @@ struct Solver<'a, G: SimultaneousMoveGame> {
     strategies: HashMap<String, NodeSolution<G::Action>>,
     states_solved: usize,
     leaf_evaluations: usize,
+    budget: SolverBudget,
+    transitions: usize,
+    states_expanded: usize,
+    budget_exceeded: bool,
+    budget_fallbacks: usize,
 }
 
 impl<'a, G: SimultaneousMoveGame> Solver<'a, G> {
+    fn budget_hit(&self) -> bool {
+        (self.budget.max_states > 0 && self.states_expanded >= self.budget.max_states)
+            || (self.budget.max_leaf_evaluations > 0
+                && self.leaf_evaluations >= self.budget.max_leaf_evaluations)
+            || (self.budget.max_transitions > 0 && self.transitions >= self.budget.max_transitions)
+    }
+
+    fn leaf_fallback(&mut self, state: &G::State) -> f64 {
+        self.budget_fallbacks += 1;
+        self.leaf_evaluations += 1;
+        self.game.leaf_value(state).clamp(0.0, 1.0)
+    }
+
     fn value(&mut self, state: &G::State, ply: usize) -> f64 {
         if let Some(v) = self.game.terminal_value(state) {
             return v.clamp(0.0, 1.0);
@@ -223,6 +276,10 @@ impl<'a, G: SimultaneousMoveGame> Solver<'a, G> {
         if let Some(v) = self.values.get(&key) {
             return *v;
         }
+        if self.budget_hit() {
+            self.budget_exceeded = true;
+            return self.leaf_fallback(state);
+        }
         let a0 = self.game.actions(state, 0);
         let a1 = self.game.actions(state, 1);
         if a0.is_empty() || a1.is_empty() {
@@ -231,12 +288,19 @@ impl<'a, G: SimultaneousMoveGame> Solver<'a, G> {
             self.values.insert(key, v);
             return v;
         }
+        self.states_expanded += 1;
         let mut matrix = Vec::with_capacity(a0.len());
         for x in &a0 {
             let mut row = Vec::with_capacity(a1.len());
             for y in &a1 {
-                let next = self.game.step(state, x, y);
-                row.push(self.value(&next, ply + 1));
+                if self.budget_hit() {
+                    self.budget_exceeded = true;
+                    row.push(self.leaf_fallback(state));
+                } else {
+                    self.transitions += 1;
+                    let next = self.game.step(state, x, y);
+                    row.push(self.value(&next, ply + 1));
+                }
             }
             matrix.push(row);
         }
@@ -258,11 +322,20 @@ impl<'a, G: SimultaneousMoveGame> Solver<'a, G> {
     }
 }
 
-/// 有限期同时行动零和博弈回溯求解（每状态矩阵用 regret matching+）。
+/// 有限期同时行动零和博弈回溯求解（无预算；旧行为不变）。
 pub fn solve_finite_horizon<G: SimultaneousMoveGame>(
     game: &G,
     matrix_iterations: usize,
 ) -> MultiTurnSolution<G::Action> {
+    solve_finite_horizon_with_budget(game, matrix_iterations, SolverBudget::unlimited()).solution
+}
+
+/// 有限期同时行动零和博弈回溯求解（带节点/叶值/转移预算；超预算显式降级叶值）。
+pub fn solve_finite_horizon_with_budget<G: SimultaneousMoveGame>(
+    game: &G,
+    matrix_iterations: usize,
+    budget: SolverBudget,
+) -> BudgetedSolution<G::Action> {
     let initial = game.initial_state();
     let mut solver = Solver {
         game,
@@ -271,13 +344,29 @@ pub fn solve_finite_horizon<G: SimultaneousMoveGame>(
         strategies: HashMap::new(),
         states_solved: 0,
         leaf_evaluations: 0,
+        budget,
+        transitions: 0,
+        states_expanded: 0,
+        budget_exceeded: false,
+        budget_fallbacks: 0,
     };
     let value = solver.value(&initial, 0);
-    MultiTurnSolution {
+    let budget_exceeded = solver.budget_exceeded;
+    let transitions = solver.transitions;
+    let states_expanded = solver.states_expanded;
+    let budget_fallbacks = solver.budget_fallbacks;
+    let solution = MultiTurnSolution {
         value,
         strategies: solver.strategies,
         states_solved: solver.states_solved,
         leaf_evaluations: solver.leaf_evaluations,
+    };
+    BudgetedSolution {
+        solution,
+        budget_exceeded,
+        transitions,
+        states_expanded,
+        budget_fallbacks,
     }
 }
 
@@ -420,6 +509,69 @@ pub enum ActionAbstraction {
     Coarse,
     /// 细：复用 `ActionPruner` 裁剪后的实际合法动作（保留技能身份；每方 ≤ max_actions）。
     Fine { max_actions: usize },
+    /// 类别保序：每类（攻/防/状态/聚能/换人/其他）先取启发式分最高代表，再按优先级保留
+    /// 最多 `max_actions` 个类别（应对三角优先；低能量聚能优先于换人，否则换人优先；Other 最后）。
+    CategoryBalanced { max_actions: usize },
+}
+
+/// 叶值评估档位（探矿用；原型，不接产品）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LeafEvalMode {
+    /// 既有 behavior：确定性 rollout（`rollout_turns` 截断后走截断回报）。
+    Rollout,
+    /// 便宜静态叶：零 rollout，直接用 `MctsAgent::static_state_value`
+    /// （命格差主导 + 同命格下能量/成长/HP 势能 tie-break；非精确终局值）。
+    StaticHeuristic,
+}
+
+/// 类别保序裁剪（`ActionAbstraction::CategoryBalanced` 实现）：
+/// 先按动作类各取启发式分最高代表，再按优先级保留最多 `max_actions` 类；
+/// 优先级 = 攻/防/状态（应对三角）→ 低能量（<5）时聚能优先于换人、否则换人优先 → Other。
+fn category_balanced_actions(
+    state: &BattleState,
+    side: usize,
+    legal: Vec<BattleAction>,
+    max_actions: usize,
+) -> Vec<BattleAction> {
+    let n = max_actions.max(1);
+    let pruner = ActionPruner::new(n, 8.0);
+    let mut best: Vec<Option<(usize, BattleAction, f64)>> = (0..6).map(|_| None).collect();
+    for (idx, a) in legal.into_iter().enumerate() {
+        let c = engine_action_class(state, side, &a).min(5);
+        let score = pruner.heuristic_score(state, side, &a);
+        let take = match &best[c] {
+            None => true,
+            Some((_, _, s)) => score > *s,
+        };
+        if take {
+            best[c] = Some((idx, a, score));
+        }
+    }
+    let energy = state
+        .sides
+        .get(side)
+        .map(|s| s.current_pet().energy)
+        .unwrap_or(0);
+    let mut order = vec![0usize, 1, 2];
+    if energy < 5 {
+        order.push(3);
+        order.push(4);
+    } else {
+        order.push(4);
+        order.push(3);
+    }
+    order.push(5);
+    let mut chosen: Vec<(usize, BattleAction)> = Vec::new();
+    for c in order {
+        if chosen.len() >= n {
+            break;
+        }
+        if let Some((idx, a, _)) = best[c].take() {
+            chosen.push((idx, a));
+        }
+    }
+    chosen.sort_by_key(|(idx, _)| *idx);
+    chosen.into_iter().map(|(_, a)| a).collect()
 }
 
 /// 引擎动作类：0=Attack / 1=Defense / 2=Status / 3=Gather / 4=Switch / 5=Other。
@@ -454,6 +606,7 @@ pub struct EngineDuelGame {
     row_side: usize,
     abstraction: ActionAbstraction,
     heuristic_leaf: bool,
+    leaf_mode: LeafEvalMode,
 }
 
 impl EngineDuelGame {
@@ -466,7 +619,14 @@ impl EngineDuelGame {
             row_side: 0,
             abstraction: ActionAbstraction::Coarse,
             heuristic_leaf: false,
+            leaf_mode: LeafEvalMode::Rollout,
         }
+    }
+
+    /// 叶值档位：默认 `Rollout`（旧行为）；`StaticHeuristic` 为便宜静态叶（非精确）。
+    pub fn with_leaf_mode(mut self, leaf_mode: LeafEvalMode) -> Self {
+        self.leaf_mode = leaf_mode;
+        self
     }
 
     pub fn with_rollout_samples(mut self, samples: u32) -> Self {
@@ -546,6 +706,9 @@ impl SimultaneousMoveGame for EngineDuelGame {
                 let pruner = ActionPruner::new(max_actions.max(1), 8.0);
                 pruner.prune_one_side(state, side, &legal)
             }
+            ActionAbstraction::CategoryBalanced { max_actions } => {
+                category_balanced_actions(state, side, legal, max_actions)
+            }
         }
     }
 
@@ -560,6 +723,9 @@ impl SimultaneousMoveGame for EngineDuelGame {
     }
 
     fn leaf_value(&self, state: &Self::State) -> f64 {
+        if self.leaf_mode == LeafEvalMode::StaticHeuristic {
+            return MctsAgent::static_state_value(state, self.row_side).clamp(0.0, 1.0);
+        }
         let seed = fnv1a32(self.state_key(state).as_bytes());
         let mut rng = SimpleRng::from_seed(seed);
         let rollout: Option<Box<dyn crate::rollout_policy::RolloutPolicy>> = if self.heuristic_leaf
@@ -864,6 +1030,38 @@ mod tests {
     }
 
     #[test]
+    fn solver_budget_degrades_to_leaf_and_flags() {
+        let game = EnergyDuelGame;
+        let capped = solve_finite_horizon_with_budget(
+            &game,
+            600,
+            SolverBudget {
+                max_states: 1,
+                ..SolverBudget::default()
+            },
+        );
+        assert!(capped.budget_exceeded);
+        assert!(capped.solution.value.is_finite());
+        assert!((0.0..=1.0).contains(&capped.solution.value));
+        assert_eq!(capped.states_expanded, 1);
+        assert!(capped.budget_fallbacks > 0);
+
+        let leaf_capped = solve_finite_horizon_with_budget(
+            &game,
+            600,
+            SolverBudget {
+                max_leaf_evaluations: 1,
+                ..SolverBudget::default()
+            },
+        );
+        assert!(leaf_capped.budget_exceeded);
+
+        let unlimited = solve_finite_horizon_with_budget(&game, 600, SolverBudget::unlimited());
+        assert!(!unlimited.budget_exceeded);
+        assert_eq!(unlimited.budget_fallbacks, 0);
+    }
+
+    #[test]
     fn energy_cooldown_multiturn_solver_returns_valid_strategy_and_small_gap() {
         let game = EnergyDuelGame;
         let sol = solve_finite_horizon(&game, 600);
@@ -954,6 +1152,37 @@ mod tests {
         let sol2 = solve_finite_horizon(&game, 200);
         assert_eq!(sol.value, sol2.value);
         assert_eq!(sol.strategies.len(), sol2.strategies.len());
+    }
+
+    #[test]
+    fn category_balanced_keeps_triangle_before_switch_under_cap() {
+        let state = engine_test_state();
+        let game = EngineDuelGame::new(state.clone(), 1, 2)
+            .with_abstraction(ActionAbstraction::CategoryBalanced { max_actions: 2 });
+        let acts = game.actions(&state, 0);
+        assert_eq!(acts.len(), 2);
+        let classes: Vec<usize> = acts
+            .iter()
+            .map(|a| engine_action_class(&state, 0, a))
+            .collect();
+        assert!(classes.contains(&0), "应保留攻击类: {classes:?}");
+        assert!(classes.contains(&1), "应保留防御类（应对三角）: {classes:?}");
+    }
+
+    #[test]
+    fn static_heuristic_leaf_is_zero_sum_and_rollout_free() {
+        let state = engine_test_state();
+        let g0 = EngineDuelGame::new(state.clone(), 1, 20)
+            .with_row_side(0)
+            .with_leaf_mode(LeafEvalMode::StaticHeuristic);
+        let g1 = EngineDuelGame::new(state.clone(), 1, 20)
+            .with_row_side(1)
+            .with_leaf_mode(LeafEvalMode::StaticHeuristic);
+        let v0 = SimultaneousMoveGame::leaf_value(&g0, &state);
+        let v1 = SimultaneousMoveGame::leaf_value(&g1, &state);
+        assert!((0.0..=1.0).contains(&v0) && (0.0..=1.0).contains(&v1));
+        assert!((v0 + v1 - 1.0).abs() < 1e-9, "静态叶应零和: {v0} + {v1}");
+        assert_eq!(v0, SimultaneousMoveGame::leaf_value(&g0, &state));
     }
 
     #[test]

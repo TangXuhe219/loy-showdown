@@ -14,7 +14,7 @@ impl YeXingGanGuanTrait {
 }
 
 impl Trait for YeXingGanGuanTrait {
-    fn on_counter_success(&self, ctx: &mut dyn EffectContext, side_idx: usize) {
+    fn on_counter_resolved(&self, ctx: &mut dyn EffectContext, side_idx: usize, _skill: &crate::models::battle_skill_spec::BattleSkillSpec) {
         // 应对成功时写入 traitBuffs['野性感官'] = 1，下次行动先手 +1。
         // 防御性检查：阵亡精灵不触发（引擎层已保证存活，此处保留兜底）。
         // 注意：EffectContext 的 add_trait_buff 操作的是当前精灵，

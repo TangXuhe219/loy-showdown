@@ -10,7 +10,7 @@ impl HeXianGongZhenTrait {
     pub const MAGIC_ATTACK_BONUS_PER_MARK_TYPE: f64 = 0.5;
 
     /// 全部印记类型（用于统计「不同印记」种类）。
-    const ALL_MARK_TYPES: [MarkType; 15] = [
+    const ALL_MARK_TYPES: [MarkType; 14] = [
         MarkType::Wet,
         MarkType::Dragon,
         MarkType::Charge,
@@ -24,7 +24,6 @@ impl HeXianGongZhenTrait {
         MarkType::Meteor,
         MarkType::Poison,
         MarkType::Thorn,
-        MarkType::ElectricInduction,
         MarkType::DarkSurge,
     ];
 }

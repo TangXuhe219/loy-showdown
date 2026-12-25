@@ -510,6 +510,46 @@ impl SkillEffectRegistry {
         reg.register("防御反击", Box::new(super::skill_effects::FangFanFanJiSkillEffect));
         reg.register("淬火", Box::new(super::skill_effects::CuiHuoSkillEffect));
         reg.register("能量守恒", Box::new(super::skill_effects::NengLiangShouHengSkillEffect));
+        use crate::engine::effect_context::EffectContext;
+        struct DragonSlash;
+        impl SkillEffect for DragonSlash {
+            fn apply_after_damage(&self, ctx: &mut dyn EffectContext, side: usize, _: usize, _: &BattleSkillSpec, _: &DamageResult) {
+                ctx.add_level(side, -5);
+            }
+        }
+        struct VascularRepair;
+        impl SkillEffect for VascularRepair {
+            fn apply_after_damage(&self, ctx: &mut dyn EffectContext, side: usize, _: usize, _: &BattleSkillSpec, _: &DamageResult) {
+                if ctx.actual_healing_total(side) * 5 >= ctx.get_max_hp(side) * 2 {
+                    ctx.gain_energy(side, 3);
+                }
+            }
+        }
+        struct DragonFinish;
+        impl SkillEffect for DragonFinish {
+            fn apply_status_effect(&self, ctx: &mut dyn EffectContext, side: usize, _: &BattleSkillSpec) {
+                ctx.apply_buff(side, "attack", 8);
+                ctx.apply_buff(side, "magicAttack", 8);
+                ctx.apply_buff(side, "speed", 3);
+            }
+        }
+        struct Reboot;
+        impl SkillEffect for Reboot {
+            fn apply_status_effect(&self, ctx: &mut dyn EffectContext, side: usize, _: &BattleSkillSpec) {
+                ctx.schedule_reboot(side);
+            }
+        }
+        struct Reluctance;
+        impl SkillEffect for Reluctance {
+            fn get_conditional_fixed_power_bonus(&self, state: &BattleState, side: usize, _: &BattleSkillSpec) -> i32 {
+                if state.sides[side].current_pet().inflicted_stat_drops >= 3 { 30 } else { 0 }
+            }
+        }
+        reg.register("圣龙狂斩", Box::new(DragonSlash));
+        reg.register("维管束重构", Box::new(VascularRepair));
+        reg.register("画龙点睛", Box::new(DragonFinish));
+        reg.register("重启", Box::new(Reboot));
+        reg.register("恋恋不舍", Box::new(Reluctance));
         reg.register("放晴", Box::new(super::skill_effects::FangQingSkillEffect));
         reg.register("热身", Box::new(super::skill_effects::ReShenSkillEffect));
         reg.register("盛开", Box::new(super::skill_effects::ShengKaiSkillEffect));
@@ -848,6 +888,8 @@ impl SkillEffectRegistry {
         reg.register("投毒", Box::new(super::skill_effects::s5_skill_effects::TouDuSkillEffect));
         reg.register("混合态", Box::new(super::skill_effects::s5_skill_effects::HunHeTaiSkillEffect));
         reg.register_passive_watcher("月影交错");
+        reg.register_passive_watcher("过充电");
+        reg.register_passive_watcher("离岸流");
         reg.register("重组", Box::new(super::skill_effects::s4_skill_effects::ChongZuSkillEffect));
         reg.register("观测者效应", Box::new(super::skill_effects::s4_skill_effects::GuanCeZheXiaoYingSkillEffect));
         reg

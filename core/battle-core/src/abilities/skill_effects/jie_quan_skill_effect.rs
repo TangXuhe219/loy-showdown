@@ -15,6 +15,8 @@ impl SkillEffect for JieQuanSkillEffect {
         _skill: &BattleSkillSpec,
         _result: &DamageResult,
     ) {
-        ctx.gain_energy(attacker_idx, 3);
+        if let Some(interrupted) = ctx.get_countered_skill_spec(attacker_idx) {
+            ctx.gain_energy(attacker_idx, interrupted.energy_cost);
+        }
     }
 }

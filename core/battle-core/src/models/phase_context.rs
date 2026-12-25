@@ -25,6 +25,18 @@ pub struct PhaseContext {
     pub last_counter_type: Option<CounterType>,
     /// 技能阶段：应对成功方索引。
     pub counter_success_side: Option<usize>,
+    /// 应对时已取得脱离资格，承伤后才执行。绑定原出战位，可在暂停后恢复。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub committed_exit: Option<(usize, usize)>,
+    #[serde(default)]
+    pub locks_at_switch: [Option<(usize,i32)>;2],
+    /// In faint order: (side, original slot, outstanding magic loss).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub vacancies: Vec<(usize,usize,i32)>,
+    #[serde(default)]
+    pub chain_target: Option<(usize,usize)> ,
+    pub inherited_on_exit: bool,
+    pub contact_hits: i32,
     /// 技能阶段：是否为额外迸发执行。
     pub is_extra_burst_execution: bool,
     /// 技能阶段：是否为额外迅捷释放。
@@ -44,6 +56,8 @@ pub struct PhaseContext {
     pub burst_count: i32,
     /// 技能阶段：当前选择技能的分支。
     pub current_skill_choice: Option<String>,
+    #[serde(default)]
+    pub active_cost_delta: Option<(usize, i32)>,
     /// 技能阶段：被击败精灵的中毒状态层数（感染病用）。
     ///
     /// 引擎在阵亡结算（6a process_faints）**之前**捕获（对齐 Dart
@@ -60,10 +74,15 @@ pub struct PhaseContext {
     /// 6/7/8）从快照重建 skill_actions，避免重新从 actions 推导导致换人后的
     /// 新精灵被错误分配技能。阶段结束时随 [Self::reset_skill] 清空。
     pub selected_skill_indices_this_turn: [Option<usize>; 2],
+    #[serde(default)]
+    pub action_costs: [Option<(usize, i32)>; 2],
     /// 抑制日志输出（伤害预计算阶段使用）。
     pub suppress_logs: bool,
     #[serde(default)]
     pub prepared_turn: Option<i32>,
+    // Scoped to the post-damage callback after a possible replacement.
+    #[serde(skip)]
+    pub defeated_slot: Option<usize>,
 }
 
 impl PhaseContext {
@@ -76,6 +95,7 @@ impl PhaseContext {
 
     /// 重置回合开始特性阶段字段。
     pub fn reset_turn_start(&mut self) {
+        self.action_costs = [None; 2];
         self.predicted_max_incoming_damage = [0; 2];
     }
 
@@ -90,6 +110,7 @@ impl PhaseContext {
         self.interrupted_skill_index = None;
         self.last_counter_type = None;
         self.counter_success_side = None;
+        self.committed_exit = None;
         self.is_extra_burst_execution = false;
         self.is_extra_swift_release = false;
         self.is_extra_use_release = false;
@@ -97,6 +118,7 @@ impl PhaseContext {
         self.pending_extra_burst_attacker = None;
         self.burst_count = 0;
         self.current_skill_choice = None;
+        self.active_cost_delta = None;
         self.defeated_pet_poison_stacks = None;
         self.selected_skill_indices_this_turn = [None, None];
         self.countered_skill_specs.clear();

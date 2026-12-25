@@ -18,15 +18,10 @@ impl SwitchPhaseResolver {
     /// 返回 true 表示已分胜负。
     pub fn resolve(state: &mut BattleState, engine: &BattleEngine, actions: &[BattleAction; 2]) -> bool {
         let result = Self::phase_switch(state, engine, actions);
-        // 阶段3.14e / 阶段8：递减 switch_lock_turns（禁足计时）——对齐 Dart
-        // `_phaseSwitch` 的 finally 语义（"检查后递减"：设置 3 禁 3 回合）。
-        // 此前引擎置 3 后从不递减 ⇒ 石锁/流沙目标整场禁足（审计 P0-3）。
-        // 仅递减当前场上精灵（已下场旧精灵的值不再生效，与 Dart 口径一致）。
-        for side in &mut state.sides {
-            let pet = side.current_pet_mut();
-            if pet.switch_lock_turns > 0 {
-                pet.switch_lock_turns -= 1;
-            }
+        // Snapshot existing locks. The last locked turn includes all skill and end-turn exits.
+        for (i,side) in state.sides.iter().enumerate() {
+            let n = side.current_pet().switch_lock_turns;
+            state.phase_context.locks_at_switch[i] = (n > 0).then_some((side.current_idx,n));
         }
         result
     }
@@ -328,6 +323,10 @@ impl SwitchPhaseResolver {
         engine: &BattleEngine,
         side_idx: usize,
     ) -> bool {
+        if state.sides[side_idx].current_pet().switch_lock_turns > 0 {
+            state.add_log("  禁足阻止即时脱离".to_string());
+            return false;
+        }
         let ability_hooks = engine.ability_hooks.as_ref();
         let current_idx = state.sides[side_idx].current_idx;
 

@@ -95,7 +95,9 @@ impl FaintHandler {
     ) -> bool {
         for &side_idx in faint_order {
             // 跳过未阵亡或已处理的（使用索引访问避免持有引用）
-            if !state.sides[side_idx].current_pet().fainted {
+            let slot = state.sides[side_idx].current_idx;
+            if !state.sides[side_idx].current_pet().fainted ||
+                state.phase_context.vacancies.iter().any(|&(s,i,_)| s==side_idx && i==slot) {
                 continue;
             }
 
@@ -138,16 +140,28 @@ impl FaintHandler {
             // battle_apply_protocol_truth）与本函数各触发一次，先到者扣命并置
             // faint_accounted，后到者跳过扣减（事件/特性/换人/判负检查照常）。
             let already_accounted = state.sides[side_idx].current_pet().faint_accounted;
+            use crate::models::battle_state::TurnPhase;
+            let defer = matches!(state.current_turn_phase, TurnPhase::Skill | TurnPhase::TurnEnd);
+            let mut outstanding = 0;
             if !already_accounted {
                 let actual_loss = (1 - reduction + extra_loss).clamp(0, 999);
-                state.sides[side_idx].lives -= actual_loss;
-                let s = &mut state.sides[side_idx];
-                s.pets[s.current_idx].faint_accounted = true;
+                // Non-terminal skill exits finish before the survivor's end effects.
+                if state.current_turn_phase == TurnPhase::Skill && actual_loss > 0
+                    && state.sides[side_idx].lives > actual_loss
+                    && !state.sides[side_idx].faint_switch_candidates().is_empty() {
+                    outstanding = actual_loss;
+                } else {
+                    state.sides[side_idx].lives -= actual_loss;
+                    let s = &mut state.sides[side_idx];
+                    s.pets[s.current_idx].faint_accounted = true;
+                }
             }
 
             let trait_name = state.sides[side_idx].current_pet().spec.trait_name.clone()
                 .unwrap_or_else(|| "未知".to_string());
-            if reduction >= 1 {
+            if outstanding > 0 {
+                state.add_log(format!("  {} 倒下，待结算魔力", state.sides[side_idx].current_pet().spec.name));
+            } else if reduction >= 1 {
                 state.add_log(format!(
                     "  ⚡ {} 倒下！由于「{}」特性，{} 没有扣除魔力值（生命格: {}）",
                     state.sides[side_idx].current_pet().spec.name,
@@ -166,6 +180,11 @@ impl FaintHandler {
 
             // 3. 触发阵亡特性
             let fainted_pet = state.sides[side_idx].current_pet().clone();
+            let turn = state.turn;
+            let side = &mut state.sides[side_idx];
+            if side.pets.iter().any(|p| p.spec.trait_name.as_deref() == Some("正模标本")) {
+                side.current_pet_mut().fainted_turn.get_or_insert(turn);
+            }
             self.ability_hooks.on_faint(state, side_idx, &fainted_pet);
 
             // 4. 检查生命格是否到 0 → 判负
@@ -175,6 +194,42 @@ impl FaintHandler {
                 return true;
             }
 
+            if defer && (outstanding > 0 || !state.sides[side_idx].faint_switch_candidates().is_empty()) {
+                state.phase_context.vacancies.push((side_idx, slot, outstanding));
+                continue;
+            }
+            if self.replace_fainted(state, side_idx) { return true; }
+        }
+        state.winner.is_some()
+    }
+
+    pub(crate) fn settle_magic(state: &mut BattleState) -> bool {
+        for n in 0..state.phase_context.vacancies.len() {
+            let (side,slot,loss) = state.phase_context.vacancies[n];
+            if loss == 0 { continue; }
+            state.phase_context.vacancies[n].2 = 0;
+            if state.sides[side].pets[slot].faint_accounted { continue; }
+            state.sides[side].pets[slot].faint_accounted = true;
+            state.sides[side].lives -= loss;
+            state.add_log(format!("  {} 生命格: {}", state.sides[side].player_name(), state.sides[side].lives));
+            if state.sides[side].lives <= 0 {
+                state.winner = Some(state.opponent_index(side));
+                return true;
+            }
+        }
+        false
+    }
+
+    pub(crate) fn fill_vacancies(&self, state: &mut BattleState) -> bool {
+        while !state.phase_context.vacancies.is_empty() {
+            let (side,slot,_) = state.phase_context.vacancies.remove(0);
+            if state.sides[side].current_idx == slot && state.sides[side].current_pet().fainted
+                && self.replace_fainted(state,side) { return true; }
+        }
+        false
+    }
+
+    fn replace_fainted(&self, state: &mut BattleState, side_idx: usize) -> bool {
             // 5. 选择替换精灵
             // 规则A（2026-11-20 用户裁定）：候选 = BattleSide::faint_switch_candidates
             // 单一实现——①随机精灵阵亡⇒替补只能回持有者（既有阶段E-4）
@@ -274,8 +329,6 @@ impl FaintHandler {
                 });
                 return true;
             }
-        }
-
         state.winner.is_some()
     }
 
@@ -443,6 +496,8 @@ impl FaintHandler {
         // 换人清除可清异常状态（CORR-BATTLE-012 补接，对齐 Dart clearDebuffs
         // 调用点 faint_handler.dart:561）：中毒/灼烧/寄生/麻痹清，冻结/眩晕保留。
         old_pet.clear_switch_clearable_statuses();
+        // 已获准的脱离实际完成后才清除新禁足，既不传给替补，也不冻结在后排。
+        old_pet.switch_lock_turns = 0;
 
         // 2.5 暗涌印记离场效果（CORR-BATTLE-012 接线，对齐 Dart
         // FaintHandler.completeForceSwitch → applyDarkSurgeOnSwitchOut：阵亡/

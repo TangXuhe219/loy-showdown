@@ -59,6 +59,21 @@ pub(crate) fn parasite_tick_damage(max_hp: i32, stacks: i32, incoming_modifier: 
 /// - 每个伤害源后检查阵亡 → 扣生命格 → 检查胜负
 pub struct TurnEndPhaseResolver;
 
+fn end_rounds(modifiers: impl IntoIterator<Item=i32>) -> i32 {
+    let mut rounds = 1i32;
+    for modifier in modifiers {
+        if modifier < 0 { return 0; }
+        rounds = rounds.saturating_add(modifier);
+    }
+    rounds
+}
+
+#[test]
+fn multiple_end_contributors() {
+    assert_eq!(end_rounds([1,1,1,0]),4);
+    assert_eq!(end_rounds([1,1,-1,1]),0);
+}
+
 impl TurnEndPhaseResolver {
     /// 执行回合末阶段。
     ///
@@ -97,11 +112,12 @@ impl TurnEndPhaseResolver {
     ///
     /// 计时口径（用户 2026-09-25 裁定）：「a 回合施加 N 回合冷却 ⇒ 第 a+N+1
     /// 回合可用」⇒ 施加回合末 **不**递减（否则 off-by-one）；之后每回合末 -1，
-    /// 归零移除。覆盖双方**全部非阵亡精灵**（含场下——冷却场下正常计时）。
+    /// 归零移除。只计持有者可行动的在场回合，换下与返场均不消耗冷却。
     pub fn tick_skill_cooldowns(state: &mut BattleState) {
-        for side in &mut state.sides {
-            for pet in &mut side.pets {
-                if pet.fainted {
+        for (idx,side) in state.sides.iter_mut().enumerate() {
+            for (slot,pet) in side.pets.iter_mut().enumerate() {
+                if pet.fainted || slot != side.current_idx || state.switched_in_this_turn.contains(&idx) {
+                    pet.cooldowns_applied_this_turn.clear();
                     continue;
                 }
                 // 本回合新施加的冷却跳过（一次性消费标记）
@@ -120,6 +136,11 @@ impl TurnEndPhaseResolver {
 
     fn phase_turn_end(state: &mut BattleState, engine: &BattleEngine) -> bool {
         state.set_phase("2.5", "2.5 回合末");
+        if crate::engine::faint_handler::FaintHandler::settle_magic(state) { return true; }
+        if state.sides.iter().any(|s| s.current_pet().fainted && !s.current_pet().faint_accounted) {
+            let order = engine.sort_by_speed(state, &[0,1]);
+            if engine.faint_handler.process_faints(state, &order) { return true; }
+        }
 
         // 暂停-恢复：读取并重置恢复状态（turn_resume_step 1/2 + 迭代跟踪）
         // - turn_resume_step：0 = 从头；1 = 先手方暂停点（恢复后跳过先手方①）；
@@ -136,13 +157,8 @@ impl TurnEndPhaseResolver {
         // 判定"首次进入"：resume_step == 0 && start_iteration == 0
         // —— 恢复时至少有一个非零（暂停时会设置 turn_resume_step 或 turn_end_loop_iteration）
         if resume_step == 0 && start_iteration == 0 {
-            let mod0 = engine.ability_hooks.get_turn_end_trigger_count_modifier(state, 0);
-            let mod1 = engine.ability_hooks.get_turn_end_trigger_count_modifier(state, 1);
-            state.turn_end_trigger_count = if mod0 < 0 || mod1 < 0 {
-                0
-            } else {
-                1 + mod0 + mod1
-            };
+            state.turn_end_trigger_count = end_rounds((0..state.sides.len()).filter(|&i| !state.sides[i].current_pet().fainted).map(|side|
+                engine.ability_hooks.get_turn_end_trigger_count_modifier(state, side)));
 
             // 双方结算顺序（官方 2026-09 公告第 4 条：速度高者优先，同速伪随机），
             // 首次进入时结算并缓存，恢复进入复用缓存（见函数头注释）
@@ -153,126 +169,61 @@ impl TurnEndPhaseResolver {
         let first_idx = state.turn_end_side_order[0];
         let second_idx = state.turn_end_side_order[1];
 
-        // 触发次数循环：先手方 ①→②→③→2.5.3.5→①脱离返场 → 后手方 … → 下一轮
-        //（trigger_count == 0 时循环不执行，"陨落"抑制所有回合末效果）
+        // 旧录像 1/2 指向双方特性之后。新游标 10..22 指向下一个未结算阶段。
+        let resume = match resume_step {
+            1 => 1, 2 => 7, 10.. => resume_step - 10, _ => 0,
+        };
         for iter in start_iteration..trigger_count {
-            let is_resume_iter = iter == start_iteration;
-
-            // 先手方 ① 回合末特性（恢复迭代且 resume_step >= 1 时跳过：已执行）
-            if !(is_resume_iter && resume_step >= 1) {
-                if Self::apply_turn_end_abilities(state, engine, first_idx) {
-                    // 返回 true 可能是分胜负，也可能是阵亡暂停
-                    //（process_faints 设置 pending_switch）——暂停时记录恢复点
+            let from = if iter == start_iteration { resume } else { 0 };
+            for cursor in from..12 {
+                let side = if cursor < 6 { first_idx } else { second_idx };
+                let stop = match cursor % 6 {
+                    0 => Self::apply_turn_end_abilities(state, engine, side),
+                    1 => Self::apply_side_status_ticks(state, engine, side),
+                    2 => Self::apply_side_weather(state, engine, side),
+                    3 => { Self::apply_side_stun_clear(state, side); false }
+                    4 => Self::apply_pending_return(state, engine, side),
+                    _ => Self::apply_bench_switch_in(state, engine, side),
+                };
+                if stop || state.pending_switch.is_some() {
                     if state.pending_switch.is_some() {
-                        state.turn_resume_step = 1;
+                        state.turn_resume_step = 11 + cursor;
                         state.turn_end_loop_iteration = iter;
                     }
                     return true;
                 }
             }
-
-            // 先手方 ② 状态tick + ③ 天气tick + 2.5.3.5 眩晕结算 + ① 脱离返场
-            //（恢复迭代且 resume_step >= 2 时跳过整组；resume_step == 1 时执行——
-            // 对齐 Dart：暂停点恢复后从 ② 继续。②③ 内的暂停：恢复时该方
-            // 新精灵 skip_to_end=true 使其 ②③ 自动跳过，不会重复结算）
-            if !(is_resume_iter && resume_step >= 2) {
-                if Self::apply_side_status_ticks(state, engine, first_idx) {
+            // 骰子也是回合末效果。暂定每轮双方完成后执行，阵亡换入后从下一轮继续。
+            if !state.dice_effects.is_empty() {
+                state.dice_turn_end_applied_turn = None;
+                if crate::abilities::traits::you_xi_de_ben_zhi_trait::YouXiDeBenZhiTrait::apply_turn_end_effects(state, engine) {
                     if state.pending_switch.is_some() {
-                        state.turn_resume_step = 1;
-                        state.turn_end_loop_iteration = iter;
+                        state.turn_resume_step = 10;
+                        state.turn_end_loop_iteration = iter + 1;
                     }
                     return true;
                 }
-                if Self::apply_side_weather(state, engine, first_idx) {
-                    if state.pending_switch.is_some() {
-                        state.turn_resume_step = 1;
-                        state.turn_end_loop_iteration = iter;
-                    }
-                    return true;
-                }
-                // 2.5.3.5 眩晕清除（天气tick之后、过载回路返场之前）
-                Self::apply_side_stun_clear(state, first_idx);
-                // ① 脱离返场（过载回路/集中/踏雷返场）
-                if Self::apply_pending_return(state, engine, first_idx) {
-                    if state.pending_switch.is_some() {
-                        state.turn_resume_step = 1;
-                        state.turn_end_loop_iteration = iter;
-                    }
-                    return true;
-                }
-                // ② 场下精灵替换上场（星地善良：场上精灵能量为 0 时自动换上）
-                if Self::apply_bench_switch_in(state, engine, first_idx) {
-                    if state.pending_switch.is_some() {
-                        state.turn_resume_step = 1;
-                        state.turn_end_loop_iteration = iter;
-                    }
-                    return true;
-                }
-            }
-
-            // 后手方 ① 回合末特性（恢复迭代且 resume_step >= 2 时跳过：已执行）
-            if !(is_resume_iter && resume_step >= 2) {
-                if Self::apply_turn_end_abilities(state, engine, second_idx) {
-                    if state.pending_switch.is_some() {
-                        state.turn_resume_step = 2;
-                        state.turn_end_loop_iteration = iter;
-                    }
-                    return true;
-                }
-            }
-
-            // 后手方 ② 状态tick + ③ 天气tick + 2.5.3.5 眩晕结算 + ① 脱离返场
-            //（无论 resume_step 为何值，只要执行到这里都需要执行）
-            if Self::apply_side_status_ticks(state, engine, second_idx) {
-                if state.pending_switch.is_some() {
-                    state.turn_resume_step = 2;
-                    state.turn_end_loop_iteration = iter;
-                }
-                return true;
-            }
-            if Self::apply_side_weather(state, engine, second_idx) {
-                if state.pending_switch.is_some() {
-                    state.turn_resume_step = 2;
-                    state.turn_end_loop_iteration = iter;
-                }
-                return true;
-            }
-            // 2.5.3.5 眩晕清除
-            Self::apply_side_stun_clear(state, second_idx);
-            // ① 脱离返场（过载回路/集中/踏雷返场）
-            if Self::apply_pending_return(state, engine, second_idx) {
-                if state.pending_switch.is_some() {
-                    state.turn_resume_step = 2;
-                    state.turn_end_loop_iteration = iter;
-                }
-                return true;
-            }
-            // ② 场下精灵替换上场（星地善良：场上精灵能量为 0 时自动换上）
-            if Self::apply_bench_switch_in(state, engine, second_idx) {
-                if state.pending_switch.is_some() {
-                    state.turn_resume_step = 2;
-                    state.turn_end_loop_iteration = iter;
-                }
-                return true;
             }
         }
 
-        // ── 全局骰子回合末效果（「游戏的本质」S5，ADR-303）：触发次数循环之后、
-        // 全局清理之前，**每回合至多一次**（幂等闸 dice_turn_end_applied_turn 防
-        // 暂停-恢复重入重复结算；turn_end_trigger_count == 0 陨落时与其余回合末
-        // 效果一致被抑制）。返回 true = 阵亡暂停（恢复点已由应用函数写入：
-        // resume_step=2 + 迭代到最后一位，恢复时跳过双方侧步骤），直接透传。
-        // [TODO·ADR-303] 与侧步骤的相对结算顺序官方未公布，暂置全局末位。
-        if state.turn_end_trigger_count > 0
-            && crate::abilities::traits::you_xi_de_ben_zhi_trait::YouXiDeBenZhiTrait::apply_turn_end_effects(
-                state,
-                engine,
-            )
-        {
+
+        // Fill only after both sides and all repeated ticks. Resume after the loop.
+        if engine.faint_handler.fill_vacancies(state) {
+            if state.pending_switch.is_some() {
+                state.turn_resume_step = 22;
+                state.turn_end_loop_iteration = trigger_count;
+            }
             return true;
         }
-
         // 全局清理（仅执行 1 次，不受触发次数循环影响）
+        // 血气在最后一轮回合末效果之后解除。回到 1 不是治疗。
+        for side in &mut state.sides {
+            for pet in &mut side.pets {
+                if std::mem::take(&mut pet.blood_guard_this_turn) && !pet.fainted && pet.current_hp == 0 {
+                    pet.current_hp = 1;
+                }
+            }
+        }
         Self::global_cleanup(state);
 
         false
@@ -290,6 +241,17 @@ impl TurnEndPhaseResolver {
         // 阶段3.7：回合末特性后触发被动监听 invokeTurnEnd
         engine.skill_effect_registry.invoke_turn_end(state, side_idx, state.turn);
 
+        if state.sides[side_idx].current_pet_mut().trait_buffs.remove("羽刃_回合末脱离").is_some()
+            && !state.sides[side_idx].current_pet().fainted {
+            let pet = state.sides[side_idx].current_pet_mut();
+            pet.pending_switch_out = true;
+            pet.pending_switch_out_is_emergency = true;
+            pet.pending_force_switch_opts = Some((false, true, true));
+            crate::engine::skill_phase_resolver::SkillPhaseResolver::consume_pending_switch_out(
+                state, engine, side_idx);
+            return false;
+        }
+
         // ── 回合末脱离检查（CORR-BATTLE-012 批D 补接，对齐 Dart
         // turn_end_phase_resolver.dart:584，激活 shouldForceSwitchAtTurnEnd
         // 死通道：奔波命/警提等）。processForceSwitch 默认参数：faint 入场 /
@@ -301,7 +263,7 @@ impl TurnEndPhaseResolver {
                 .should_force_switch_at_turn_end(state, side_idx)
         {
             let name = state.sides[side_idx].current_pet().spec.name.clone();
-            state.add_log(format!("  {name} 回合末脱离战场"));
+            state.add_log(format!("  {name} 回合末尝试脱离战场"));
             let pet = state.sides[side_idx].current_pet_mut();
             pet.pending_switch_out = true;
             pet.pending_force_switch_opts = Some((false, true, false));
@@ -344,13 +306,19 @@ impl TurnEndPhaseResolver {
         // 经统一回复漏斗（拦截链 + 钳 energy_cap），消费后清零。
         // 位置在光合印记之前（均为回合末回能，相对顺序待实机 [TODO·ADR-305]）。
         let delayed_gain = state.sides[side_idx].current_pet().delayed_gain_energy;
-        if delayed_gain > 0 {
+        if delayed_gain > 0 && state.sides[side_idx].current_pet()
+            .trait_buffs.get("冥暗诅咒到期").copied().unwrap_or(0) <= state.turn {
+            state.sides[side_idx].current_pet_mut().trait_buffs.remove("冥暗诅咒到期");
             let mut gained = 0;
             engine.ability_hooks.with_energy_and_heal_callback(state, side_idx, &mut |st| {
                 gained = engine.gain_energy_with_interception(st, side_idx, delayed_gain);
             });
             state.sides[side_idx].current_pet_mut().delayed_gain_energy = 0;
             if gained > 0 {
+                state.add_event(BattleEvent::SettlementEnergy {
+                    pet_id: state.sides[side_idx].current_pet().spec.id.clone(),
+                    source: "delayed".into(), amount: gained,
+                });
                 let pet = state.sides[side_idx].current_pet();
                 state.add_log(format!(
                     "  冥暗诅咒延迟回复：{} +{} 能量（{}/{}）",
@@ -377,6 +345,10 @@ impl TurnEndPhaseResolver {
                 energy_cap = pet.energy_cap;
             });
             if gained > 0 {
+                state.add_event(BattleEvent::SettlementEnergy {
+                    pet_id: state.sides[side_idx].current_pet().spec.id.clone(),
+                    source: "photo".into(), amount: gained,
+                });
                 state.add_log(format!(
                     "  {} 光合印记 +{} 能量 (印记:{}层, 能量:{}/{})",
                     name, gained, photo_stacks, energy, energy_cap
@@ -385,7 +357,7 @@ impl TurnEndPhaseResolver {
         }
 
         // a2. 光合治愈持续回复（2026-09-02 官方改版：立即15% + 每回合结束15%×3回合）。
-        // 精灵级字段 photosynthesis_hot_turns > 0 时回复当前精灵 15% maxHp 并递减；
+        // 精灵级字段 photosynthesis_hot_turns > 0 时每轮回复当前精灵 15% maxHp，计时独立；
         // 经拦截链结算（与共鸣阶段即时部分同通道）；换下场经 clear_trait_buffs
         // 清除（2026-09-15 用户口径：换下场即失效，再次上场不恢复）。
         if state.sides[side_idx].current_pet().photosynthesis_hot_turns > 0 {
@@ -393,28 +365,48 @@ impl TurnEndPhaseResolver {
             let mut actual = 0;
             if heal_amount > 0 {
                 engine.ability_hooks.with_energy_and_heal_callback(state, side_idx, &mut |st| {
-                    actual = engine.heal_with_interception(st, side_idx, heal_amount, false);
+                    actual = engine.heal_from(st, side_idx, heal_amount, false, "photosynthesis_hot");
                 });
             }
-            state.sides[side_idx].current_pet_mut().photosynthesis_hot_turns -= 1;
+            // 伪造账单和戏耍都能在回复回调中造成力竭，不能依赖下一方的结算。
+            if state.sides.iter().any(|side| {
+                let pet = side.current_pet();
+                pet.fainted && !pet.faint_accounted
+            }) {
+                let owner = state.sides[side_idx].current_idx;
+                if engine.faint_handler.process_faints(state, &[side_idx, 1 - side_idx]) {
+                    return true;
+                }
+                if state.sides[side_idx].current_idx != owner || state.sides[side_idx].current_pet().fainted {
+                    return false;
+                }
+            }
+            // Duration advances once in global_cleanup, even with extra effect rounds.
             if actual > 0 {
                 let pet = state.sides[side_idx].current_pet();
                 state.add_log(format!(
-                    "  {} 光合治愈持续回复了 {} HP（{}/{}），剩余 {} 回合",
+                    "  {} 光合治愈持续回复了 {} HP（{}/{}），本轮计时 {} 回合",
                     pet.spec.name, actual, pet.current_hp, pet.max_hp, pet.photosynthesis_hot_turns
                 ));
             }
         }
 
         // b. 中毒伤害（中毒印记 + 中毒状态，同时存在时印记先结算）
+        // A synchronous replacement changes current_pet without pausing the resolver.
+        // Do not apply the original occupant's remaining status queue to its substitute.
+        let owner = state.sides[side_idx].current_idx;
         if Self::apply_poison_damage(state, engine, side_idx) {
             return true;
         }
+
+        if state.sides[side_idx].current_idx != owner || state.sides[side_idx].current_pet().fainted { return false; }
 
         // c. 寄生
         if Self::apply_parasite_tick(state, engine, side_idx) {
             return true;
         }
+
+        if state.sides[side_idx].current_idx != owner || state.sides[side_idx].current_pet().fainted { return false; }
 
         // d. 灼烧
         if Self::apply_burn_tick(state, engine, side_idx) {
@@ -463,7 +455,7 @@ impl TurnEndPhaseResolver {
                 ));
                 state.add_event(BattleEvent::StatusTick {
                     pet_id: state.sides[side_idx].current_pet().spec.id.clone(),
-                    status_type: "poison".to_string(),
+                    status_type: "poison_mark".to_string(),
                     damage: actual,
                 });
                 if type_modifier != 1.0 {
@@ -482,7 +474,8 @@ impl TurnEndPhaseResolver {
                     if engine.faint_handler.process_faints(state, &[side_idx, opponent_idx]) {
                         return true;
                     }
-                    break;
+                    // The status snapshot belongs to the fainted pet.
+                    return false;
                 }
             }
         }
@@ -583,7 +576,7 @@ impl TurnEndPhaseResolver {
                 state, opponent_idx, side_idx, StatusType::Parasite, actual);
         }
         // 寄生吸血：回复给寄生来源方当前场上精灵（CORR-BATTLE-028）。
-        // 来源已换下 / 阵亡时，由接替上场的精灵获得回复。
+        // 来源主动换下时治疗当前在场者；力竭空位没有治疗对象。
         // 目标恒在场上 → 统一包裹 with_energy_and_heal_callback 注入 on_before_heal
         // 回调，使"戏耍"等回复拦截特性对寄生吸血生效。
         let parasited_by = state.sides[side_idx]
@@ -622,7 +615,7 @@ impl TurnEndPhaseResolver {
             return;
         }
         engine.ability_hooks.with_energy_and_heal_callback(state, side_idx, &mut |st| {
-            let healed = engine.heal_with_interception(st, side_idx, amount, true);
+            let healed = engine.heal_from(st, side_idx, amount, true, "parasite");
             let pet = st.sides[side_idx].current_pet();
             if healed > 0 {
                 st.add_log(format!(
@@ -639,13 +632,11 @@ impl TurnEndPhaseResolver {
         });
     }
 
-    /// 灼烧 tick — 2%×层数 maxHp，先扣血后层数减半（向下取整）。
-    ///
-    /// onBurnTick 钩子允许特性修改衰减后的层数（焰色反应转中毒、煤渣草增长）。
-    fn apply_burn_tick(state: &mut BattleState, engine: &BattleEngine, side_idx: usize) -> bool {
+    /// 仅触发灼烧伤害及监听。充分燃烧在行动时调用，层数只在回合末衰减。
+    pub(crate) fn burn_damage_now(state: &mut BattleState, engine: &BattleEngine, side_idx: usize) -> i32 {
         let burn_stacks = state.sides[side_idx].current_pet().status_stacks(StatusType::Burn);
         if burn_stacks <= 0 {
-            return false;
+            return 0;
         }
         let (damage, type_modifier, modifier) = {
             let pet = state.sides[side_idx].current_pet();
@@ -680,10 +671,23 @@ impl TurnEndPhaseResolver {
             engine.ability_hooks.on_opponent_status_tick(
                 state, opponent_idx, side_idx, StatusType::Burn, actual);
         }
+        burn_stacks
+    }
+
+    fn apply_burn_tick(state: &mut BattleState, engine: &BattleEngine, side_idx: usize) -> bool {
+        let burn_stacks = Self::burn_damage_now(state, engine, side_idx);
+        if burn_stacks == 0 { return false; }
+        let opponent_idx = state.opponent_index(side_idx);
 
         // 层数减半（向下取整），onBurnTick 钩子可修改衰减结果
         let default_decayed = burn_stacks / 2;
-        let new_stacks = engine.ability_hooks.on_burn_tick(state, side_idx, burn_stacks, default_decayed);
+        let mut new_stacks = engine.ability_hooks.on_burn_tick(state, side_idx, burn_stacks, default_decayed);
+        let active = |name: &str| state.sides.iter().any(|side| !side.current_pet().fainted
+            && side.current_pet().spec.trait_name.as_deref() == Some(name));
+        if active("煤渣草") { new_stacks = burn_stacks * 2; }
+        if new_stacks < burn_stacks && active("焰色反应") && !state.sides[side_idx].current_pet().fainted {
+            state.sides[side_idx].current_pet_mut().add_status(StatusType::Poison, burn_stacks - new_stacks);
+        }
         if new_stacks <= 0 {
             let pet = state.sides[side_idx].current_pet_mut();
             pet.status_effects.retain(|s| s.r#type != StatusType::Burn);
@@ -902,6 +906,14 @@ impl TurnEndPhaseResolver {
         if state.sides[side_idx].current_pet().fainted {
             return false;
         }
+        let turn = state.turn;
+        let pet = state.sides[side_idx].current_pet_mut();
+        if pet.reboot_until.is_some_and(|end| turn <= end) && pet.reboot_last != Some(turn) {
+            pet.reboot_last = Some(turn);
+            state.add_log("  [重启] 回合末返场".to_owned());
+            return crate::engine::switch_phase_resolver::SwitchPhaseResolver::perform_instant_switch_out_and_in(
+                state, engine, side_idx);
+        }
         if !state.sides[side_idx].current_pet().pending_return_this_turn {
             return false;
         }
@@ -1006,6 +1018,11 @@ impl TurnEndPhaseResolver {
 
     /// 全局清理（天气回合递减、技能冷却递减等）。
     fn global_cleanup(state: &mut BattleState) {
+        for side in &mut state.sides {
+            let pet = side.current_pet_mut();
+            pet.photosynthesis_hot_turns = (pet.photosynthesis_hot_turns - 1).max(0);
+            pet.trait_buffs.remove("奔波命");
+        }
         // 天气回合 -1
         if state.weather != crate::models::battle_state::Weather::None && state.weather_turns > 0 {
             state.weather_turns -= 1;
@@ -1020,6 +1037,14 @@ impl TurnEndPhaseResolver {
         }
 
         // 技能冷却每回合末递减（提取为公开单点，供回合末与测试共用）
+        for (i,lock) in std::mem::take(&mut state.phase_context.locks_at_switch).into_iter().enumerate() {
+            if let Some((slot,n)) = lock {
+                let side = &mut state.sides[i];
+                if side.current_idx == slot && side.current_pet().switch_lock_turns == n {
+                    side.current_pet_mut().switch_lock_turns -= 1;
+                }
+            }
+        }
         Self::tick_skill_cooldowns(state);
 
         // 共鸣魔法冷却每回合末递减（对齐 Dart `turn_end_phase_resolver.dart:378-383`：
@@ -1280,7 +1305,7 @@ mod tests {
         TurnEndPhaseResolver::resolve(&mut state, &engine());
         let ticks = status_ticks(&state, before);
         assert_eq!(ticks.len(), 1, "仅中毒印记一个 tick 源: {:?}", ticks);
-        assert_eq!(ticks[0].1, "poison");
+        assert_eq!(ticks[0].1, "poison_mark");
         assert_eq!(ticks[0].2, 6, "3%×2层×100HP");
     }
 
@@ -1668,5 +1693,22 @@ mod tests {
         // 次数不被 tick 改动（次数只由使用动作消耗）
         assert_eq!(state.sides[0].resonance_uses_left, 1);
         assert_eq!(state.sides[1].resonance_cooldown, 0);
+    }
+
+    #[test]
+    fn blood_guard_restores_one_only_once() {
+        let mut state = create_test_state();
+        let pet = state.sides[0].current_pet_mut();
+        pet.blood_guard_this_turn = true;
+        pet.current_hp = 1;
+        assert_eq!(pet.take_damage(9), 1);
+        assert_eq!(pet.current_hp, 0);
+        assert!(!pet.fainted);
+        TurnEndPhaseResolver::resolve(&mut state, &engine());
+        let pet = state.sides[0].current_pet_mut();
+        assert_eq!(pet.current_hp, 1);
+        assert!(!pet.blood_guard_this_turn);
+        pet.take_damage(1);
+        assert!(pet.fainted);
     }
 }

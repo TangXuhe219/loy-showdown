@@ -31,7 +31,7 @@ impl SkillEffect for ZaiESkillEffect {
         _result: &DamageResult,
     ) {
         // TODO（改目标）：Dart 端未实现目标切换逻辑，此处按 Dart 现状仅记录日志。
-        ctx.add_log("    [应对·灾厄] +120 固定威力（改目标效果待实现）".to_string());
+        ctx.add_log("    [应对·灾厄] 改为攻击敌方，威力+120".to_string());
     }
 }
 

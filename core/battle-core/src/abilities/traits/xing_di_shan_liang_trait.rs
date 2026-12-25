@@ -14,8 +14,16 @@ impl Trait for XingDiShanLiangTrait {
         &self,
         state: &BattleState,
         side_idx: usize,
-        _pet_idx: usize,
+        pet_idx: usize,
     ) -> bool {
-        state.sides[side_idx].current_pet().energy == 0
+        let team = &state.sides[side_idx];
+        let current = team.current_pet();
+        if current.energy != 0 || current.switch_lock_turns > 0 {
+            return false;
+        }
+        let incoming = &team.pets[pet_idx];
+        !incoming.is_random_pet || incoming.random_pet_source_idx.is_some_and(|owner| {
+            team.current_idx == owner || current.random_pet_source_idx == Some(owner)
+        })
     }
 }
