@@ -837,16 +837,7 @@ impl SkillEffect for JiFengLianXiSkillEffect {
         _skill: &BattleSkillSpec,
     ) -> i32 {
         let pet = &state.sides[attacker_idx].current_pet();
-        // 计算已释放迅捷技能的能耗总和（排除自身）
-        let mut swift_cost_sum = 0;
-        for skill_name in &pet.released_swift_skill_names {
-            if skill_name == "疾风连袭" {
-                continue;
-            }
-            if let Some(s) = pet.spec.skills.iter().find(|s| &s.name == skill_name) {
-                swift_cost_sum += s.energy_cost;
-            }
-        }
+        let swift_cost_sum: i32 = pet.swift_history().map(|(_, s)| s.energy_cost).sum();
         // 额外能耗 = 迅捷技能能耗和 / 2（向下取整）+ 使用次数
         let extra_cost = swift_cost_sum / 2 + pet.ji_feng_lian_xi_use_count;
         if extra_cost > 0 {
@@ -855,26 +846,7 @@ impl SkillEffect for JiFengLianXiSkillEffect {
         extra_cost
     }
 
-    fn get_extra_skill_releases(
-        &self,
-        state: &BattleState,
-        attacker_idx: usize,
-        _skill: &BattleSkillSpec,
-    ) -> Vec<i32> {
-        // 注意：此处为只读查询。使用次数递增与日志由引擎在
-        // 非额外释放时通过专门的副作用方法触发（见 skill_phase_resolver）。
-        let pet = &state.sides[attacker_idx].current_pet();
-        let mut indices = Vec::new();
-        for (i, runtime_skill) in pet.spec.skills.iter().enumerate() {
-            if runtime_skill.name == "疾风连袭" {
-                continue;
-            }
-            if pet.released_swift_skill_names.contains(&runtime_skill.name) {
-                indices.push(i as i32);
-            }
-        }
-        indices
-    }
+    // Replay is resolved by skill identity, not the current occupants of old slots.
 }
 /// 叠加态 — 随机16层属性增益。巧变批次。
 pub struct DieJiaTaiSkillEffect;
