@@ -433,6 +433,8 @@ impl PetBattleState {
     pub fn vacant_morph(&self, slot: usize) -> bool {
         (self.vacant_morph_slots | self.vacant_qiao_slots) & 1u32.checked_shl(slot as u32).unwrap_or(0) != 0
             && !self.skill_replacements.as_ref().is_some_and(|m| m.contains_key(&(slot as i32)))
+    }
+
     pub fn debuff_layers(&self) -> i32 {
         let numeric: i32 = self.buffs.values().chain(self.permanent_buffs.values())
             .filter(|e| e.polarity == BuffPolarity::Negative)
@@ -488,6 +490,8 @@ impl PetBattleState {
             }
         }
         sum
+    }
+
     pub fn remember_swift(&mut self, slot: usize, skill: &BattleSkillSpec) {
         if !self.released_swift_skill_names.contains(&skill.name) {
             self.released_swift_skill_names.insert(skill.name.clone());
