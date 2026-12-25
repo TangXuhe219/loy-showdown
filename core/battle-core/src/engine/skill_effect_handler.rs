@@ -2208,7 +2208,7 @@ mod tests {
 
     // ── 应对成功效果 ──
 
-    /// 测试截拳：应对成功回复3能量。
+    /// 测试截拳：仅回复被打断技能的能耗。
     #[test]
     fn test_jie_quan() {
         let mut state = create_test_state();
@@ -2217,7 +2217,15 @@ mod tests {
         state.sides[0].current_pet_mut().energy = 5;
         let result = DamageResult::new(0, 0, 0, 1.0, 1, 0);
         SkillEffectHandler::handle_counter_success(&mut state, &registry, 0, 1, &skill, &result);
-        assert_eq!(state.sides[0].current_pet().energy, 8);
+        assert_eq!(state.sides[0].current_pet().energy, 5);
+        for cost in [2, 4] {
+            state.sides[0].current_pet_mut().energy = 5;
+            state.phase_context.countered_skill_specs.insert(0, BattleSkillSpec {
+                name: "测试状态技能".into(), category: "status".into(), energy_cost: cost, ..Default::default()
+            });
+            SkillEffectHandler::handle_counter_success(&mut state, &registry, 0, 1, &skill, &result);
+            assert_eq!(state.sides[0].current_pet().energy, 5 + cost);
+        }
     }
 
     // ── 天气切换 ──

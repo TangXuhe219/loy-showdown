@@ -1437,12 +1437,11 @@ impl SkillEffect for DieLangSkillEffect {
     ) -> i32 {
         // 本技能净能耗增量（skillOverrides 永久能耗通道，对齐 Dart skillOverrides costDelta）
         let pet = &state.sides[attacker_idx].current_pet();
-        let cost_delta = pet.skill_overrides.get(&skill.name).map(|o| o.cost_delta).unwrap_or(0);
-        if cost_delta < 0 {
-            (-cost_delta) * 10
-        } else {
-            0
-        }
+        let cost_delta = pet.skill_overrides.get(&skill.name).map_or(0, |o| o.cost_delta);
+        let reduction = pet.trait_buffs.get("costReduction").copied().unwrap_or(0) + pet.water_wing_discount();
+        let delta = state.phase_context.active_cost_delta.filter(|(i,_)| *i == attacker_idx)
+            .map_or(cost_delta - reduction, |(_, n)| n);
+        (-delta).clamp(0, skill.energy_cost) * 10
     }
 }
 /// 雪原狩猎 — 雪天威力+50（2026-09-02 官方调整：原 +50% 改为固定 +50）。

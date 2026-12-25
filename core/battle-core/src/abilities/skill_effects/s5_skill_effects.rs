@@ -120,9 +120,14 @@ impl SkillEffect for JingZheSkillEffect {
 pub struct XuBeiSkillEffect;
 impl SkillEffect for XuBeiSkillEffect {
     fn apply_status_effect(&self, ctx: &mut dyn EffectContext, attacker_idx: usize, skill: &BattleSkillSpec) {
-        let extra = (-ctx.get_skill_cost_delta(attacker_idx, &skill.name)).max(0);
+        let discount = ctx.get_trait_buff_stacks(attacker_idx, "costReduction")
+            + ctx.get_trait_buff_stacks(attacker_idx, "水翼推进")
+            + ctx.get_trait_buff_stacks(attacker_idx, "水翼飞升");
+        let extra = ctx.active_cost_delta(attacker_idx)
+            .map_or_else(|| discount - ctx.get_skill_cost_delta(attacker_idx, &skill.name), |n| -n).max(0);
         let layers = 5 + 5 * extra;
         ctx.apply_buff(attacker_idx, "attack", layers);
+        ctx.apply_buff(attacker_idx, "magicAttack", layers);
         ctx.add_log(format!(
             "    [{}] 双攻+{}%（基础50% + 减耗×50%）",
             skill.name,
@@ -727,7 +732,7 @@ mod tests {
             .filter(|(_, e)| e.polarity == crate::models::buff::BuffPolarity::Positive)
             .map(|(_, e)| e.stacks)
             .sum();
-        assert_eq!(layers, 15, "基础5层 + 减耗2×5层 = 15层（+150%）");
+        assert_eq!(layers, 30, "双攻各 15 层");
     }
 
     #[test]
