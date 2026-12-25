@@ -232,13 +232,7 @@ impl SkillEffect for JianXiQuanSkillEffect {
         attacker_idx: usize,
         _skill: &BattleSkillSpec,
     ) -> i32 {
-        let debuff_stacks = state.sides[attacker_idx]
-            .current_pet()
-            .buffs
-            .iter()
-            .filter(|(_, e)| e.polarity == crate::models::buff::BuffPolarity::Negative)
-            .map(|(_, e)| e.stacks.abs())
-            .sum::<i32>();
+        let debuff_stacks = state.sides[attacker_idx].current_pet().debuff_layers();
         -debuff_stacks
     }
 }

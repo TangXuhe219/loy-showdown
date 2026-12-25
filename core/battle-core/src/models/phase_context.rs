@@ -25,6 +25,8 @@ pub struct PhaseContext {
     pub last_counter_type: Option<CounterType>,
     /// 技能阶段：应对成功方索引。
     pub counter_success_side: Option<usize>,
+    #[serde(default)]
+    pub inherited_on_exit: bool,
     /// 技能阶段：是否为额外迸发执行。
     pub is_extra_burst_execution: bool,
     /// 技能阶段：是否为额外迅捷释放。

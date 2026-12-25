@@ -18,7 +18,7 @@ use crate::models::buff::{BuffEntry, BuffKey, BuffType, BuffPolarity};
 use crate::models::team_mark::MarkType;
 
 /// 全部印记类型（9D-1 驱散/偷取消耗事件按类型逐一盘点用）。
-const ALL_MARK_TYPES: [MarkType; 15] = [
+const ALL_MARK_TYPES: [MarkType; 14] = [
     MarkType::Wet,
     MarkType::Dragon,
     MarkType::Charge,
@@ -32,7 +32,6 @@ const ALL_MARK_TYPES: [MarkType; 15] = [
     MarkType::Meteor,
     MarkType::Poison,
     MarkType::Thorn,
-    MarkType::ElectricInduction,
     MarkType::DarkSurge,
 ];
 
@@ -1476,7 +1475,12 @@ impl<'a> EffectContext for EngineContext<'a> {
     }
     
     fn add_moe_stacks(&mut self, side: usize, stacks: i32) {
-        if stacks <= 0 {
+        if stacks < 0 {
+            let pet = self.state.sides[side].current_pet_mut();
+            pet.sync_moe_stacks_from_protocol(pet.moe_stacks.saturating_add(stacks));
+            return;
+        }
+        if stacks == 0 {
             return;
         }
         // 萌化拦截链（对齐 Dart `withMoeInterception` → `onBeforeMoeGain`）：
@@ -1603,11 +1607,21 @@ impl<'a> EffectContext for EngineContext<'a> {
             });
         }
         positive_keys.sort_by(|a, b| format!("{:?}", a).cmp(&format!("{:?}", b)));
-        for key in positive_keys.into_iter().take(count.max(0) as usize) {
+        let mut left = count;
+        for key in positive_keys {
+            if left <= 0 { break; }
             if matches!(&key, BuffKey::Trait { effect_name, .. } if effect_name == "变形活画") {
-                pet.trait_buffs.remove("变形活画");
-            } else {
-                pet.buffs.remove(&key);
+                if let Some(n) = pet.trait_buffs.get_mut("变形活画") {
+                    let take = left.min(*n);
+                    left -= take;
+                    *n -= take;
+                    if *n == 0 { pet.trait_buffs.remove("变形活画"); }
+                }
+            } else if let Some(entry) = pet.buffs.get_mut(&key) {
+                let take = entry.stacks.min(left);
+                entry.stacks -= take;
+                left -= take;
+                if entry.stacks == 0 { pet.buffs.remove(&key); }
             }
         }
     }
@@ -1651,6 +1665,10 @@ impl<'a> EffectContext for EngineContext<'a> {
                 e.stacks *= 2;
             }
         }
+        let moe = pet.moe_stacks;
+        let induction = pet.induction_stacks;
+        self.add_moe_stacks(side, moe);
+        if induction > 0 { self.add_mark(side, MarkType::ElectricInduction, induction); }
         // ADR-344：降级层**不是减益**（官方把 23032730 的 buff_type 由 2 改为 3）
         // ⇒ 减益翻倍族不再连带降级层。
     }
@@ -2299,7 +2317,8 @@ impl<'a> EffectContext for EngineContext<'a> {
         if from_side == to_side && from_idx == to_idx {
             return 0;
         }
-        let (buffs, permanent, debuffs) = {
+        if from_side == to_side && self.state.phase_context.inherited_on_exit { return 0; }
+        let (buffs, permanent, debuffs, moe, induction, statuses) = {
             let Some(src) = self
                 .state
                 .sides
@@ -2321,6 +2340,7 @@ impl<'a> EffectContext for EngineContext<'a> {
                     .iter()
                     .map(|(k, v)| (k.clone(), v.clone()))
                     .collect::<Vec<_>>(),
+                src.moe_stacks, src.induction_stacks, src.status_effects.clone(),
             )
         };
         let Some(dst) = self
@@ -2344,6 +2364,20 @@ impl<'a> EffectContext for EngineContext<'a> {
             merge_buff_entry(&mut dst.permanent_debuffs, key, &entry);
             count += 1;
         }
+        for status in statuses {
+            if dst.add_status(status.r#type,status.stacks) {
+                if let Some(s) = dst.status_effects.iter_mut().find(|s| s.r#type == status.r#type) {
+                    if s.parasited_by.is_none() { s.parasited_by = status.parasited_by; }
+                }
+                count += 1;
+            }
+        }
+        if induction > 0 { dst.induction_stacks += induction; count += 1; }
+        if moe > 0 {
+            let n = moe.min(dst.moe_cap());
+            if n > 0 { dst.moe_stacks += n; dst.apply_devolution_by(n); count += 1; }
+        }
+        if from_side == to_side { self.state.phase_context.inherited_on_exit = true; }
         // ADR-344：降级层不再按减益随换人移交（官方 buff_type 2→3）；它仍按
         // ADR-338 的协议事实**留在原精灵身上**（换人不清除、场下不增长）。
         count
@@ -2759,6 +2793,16 @@ impl<'a> EffectContext for EngineContext<'a> {
         self.state.sides[side].current_pet_mut().permanent_buffs = b_permanent;
         self.state.sides[opp].current_pet_mut().buffs = a_buffs;
         self.state.sides[opp].current_pet_mut().permanent_buffs = a_permanent;
+        let a = self.state.sides[side].current_pet();
+        let (am, ai) = (a.moe_stacks, a.induction_stacks);
+        let b = self.state.sides[opp].current_pet();
+        let (bm, bi) = (b.moe_stacks, b.induction_stacks);
+        for (idx, m, ind) in [(side,bm,bi),(opp,am,ai)] {
+            let pet = self.state.sides[idx].current_pet_mut();
+            pet.induction_stacks = ind;
+            pet.sync_moe_stacks_from_protocol(0);
+            if m > 0 { self.add_moe_stacks(idx,m); }
+        }
         // ADR-344：降级层不再是减益 ⇒ 欺诈契约不交换降级层（永久加成 +39/+20
         // 同样不交换——两代口径一致）。
     }

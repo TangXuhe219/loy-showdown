@@ -26,7 +26,6 @@ fn total_mark_stacks(state: &BattleState, side_idx: usize) -> i32 {
         MarkType::Meteor,
         MarkType::Poison,
         MarkType::Thorn,
-        MarkType::ElectricInduction,
         MarkType::DarkSurge,
     ];
     types.iter().map(|t| state.sides[side_idx].stacks_of(*t)).sum()
@@ -990,13 +989,7 @@ impl SkillEffect for QingXiSkillEffect {
         _skill: &BattleSkillSpec,
     ) -> i32 {
         let pet = state.sides[attacker_idx].current_pet();
-        let debuff_stacks = pet
-            .buffs
-            .iter()
-            .filter(|(_, e)| e.polarity == BuffPolarity::Negative)
-            .map(|(_, e)| e.stacks.abs())
-            .sum::<i32>();
-        // ADR-344：降级层不再是减益（官方 buff_type 2→3）⇒ 不计入「每层减益能耗-1」。
+        let debuff_stacks = pet.debuff_layers();
         -debuff_stacks
     }
     fn apply_status_effect(
