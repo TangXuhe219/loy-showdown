@@ -1435,7 +1435,7 @@ impl PetBattleState {
         // 2026-10-19（赤子之心「永久-2」）：permanentCostReduction 是永久键——
         // 不随换人/阵亡清除；其余 trait buff 按调用方谓词/瞬态语义处理。
         self.trait_buffs
-            .retain(|key, _| key == "permanentCostReduction" || keep_trait_buff(key));
+            .retain(|key, _| matches!(key.as_str(), "permanentCostReduction" | "化茧" | "_不死鸟_已用") || keep_trait_buff(key));
         self.buffs.clear();
         // 冻结触发的能耗修正随换下场清零（ADR-108 P0-1：「能耗不存续」；
         // 冻结层数本身换人保留，见 clear_switch_clearable_statuses）
@@ -2054,6 +2054,9 @@ impl PetBattleState {
                 break;
             }
         }
+        if !self.spec.stage_bases.is_empty() {
+            self.recompute_max_hp_after_devolution();
+        }
     }
 
     /// 退化后重算 maxHp（对齐 Dart `_applyDevolution` → `_recomputeMaxHp`）。
@@ -2061,6 +2064,15 @@ impl PetBattleState {
     /// 满个体 + 中性性格（Dart 调用不传 nature 即中性）；种族值任一项
     /// <= 0 时跳过（数据缺失防御，calculate_pet_stats 内部断言六项 > 0）。
     fn recompute_max_hp_after_devolution(&mut self) {
+        if let Some((base, types)) = self.evolution_stage_index
+            .and_then(|i| self.spec.stage_bases.get(i as usize))
+        {
+            self.spec.base_stats.clone_from(base);
+            self.spec.types.clone_from(types);
+            self.max_hp = self.spec.stats.hp.max(1);
+            self.current_hp = self.current_hp.min(self.max_hp);
+            return;
+        }
         let s = self.spec.stats.clone();
         self.recompute_max_hp_from_stats(&s);
     }

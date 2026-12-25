@@ -134,6 +134,7 @@ pub(crate) fn apply_status_checked(
         return true;
     }
     let pet = state.sides[side_idx].current_pet_mut();
+    if pet.fainted { return false; }
     let applied = pet.add_status(status_type, stacks);
     if !applied {
         let name = pet.spec.name.clone();
@@ -1232,6 +1233,7 @@ impl<'a> EffectContext for EngineContext<'a> {
     }
 
     fn apply_buff(&mut self, side: usize, stat: &str, delta: i32) {
+        if self.state.sides[side].current_pet().fainted { return; }
         if delta == 0 { return; }
         // 萌芽印记（CORR-BATTLE-012 接线，与 helpers::apply_stat_buff 同口径）：
         // 正面能力等级增益额外 +萌芽层数。
@@ -1296,6 +1298,7 @@ impl<'a> EffectContext for EngineContext<'a> {
     }
 
     fn add_status_with_source(&mut self, side: usize, status_type: StatusType, stacks: i32, source_side: usize) {
+        if self.state.sides[side].current_pet().fainted { return; }
         apply_status_checked(self.state, side, status_type, stacks);
         // 寄生记录来源精灵（回合末 heal_parasiter 按 spec.id 匹配回复；
         // 此前施加通道从不带来源 ⇒ 寄生退化为纯伤害状态，审计 P0-4）。
@@ -1379,6 +1382,7 @@ impl<'a> EffectContext for EngineContext<'a> {
     }
     
     fn set_switch_out(&mut self, side: usize) {
+        if self.state.sides[side].current_pet().fainted { return; }
         self.state.sides[side].current_pet_mut().pending_switch_out = true;
     }
     

@@ -737,8 +737,9 @@ impl SkillEffect for ShiTongSkillEffect {
         if !ctx.has_active_skill_mark(defender_idx, "嗜痛") {
             return;
         }
-        ctx.apply_buff(defender_idx, "attack", 4);
-        ctx.apply_buff(defender_idx, "magicAttack", 4);
+        let gain = 4 * result.hit_count.max(1);
+        ctx.apply_buff(defender_idx, "attack", gain);
+        ctx.apply_buff(defender_idx, "magicAttack", gain);
     }
 }
 
