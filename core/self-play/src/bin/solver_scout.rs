@@ -1,6 +1,6 @@
 //! `solver_scout`：RM-AI-020/021 Stage 1 探矿 CLI（离线原型，不接产品）。
 //!
-//! 两种模式：
+//! 三种模式：
 //! - `exploitability`：在冻结决策状态上跑 `multi_turn_solver::EngineDuelGame`
 //!   （horizon 2/3、粗/细两档动作抽象），输出 `value_nash` / `br_gap` /
 //!   `value_br_hc_v2`（对 `human_clone_v2` 状态条件策略的 row BR）/ `real_gap`
@@ -8,11 +8,15 @@
 //! - `hc_search_check`：一步强度上界对照——对冻结状态（side0=我方）计算全合法动作
 //!   矩阵 `H[a0][a1]`（引擎转移 + rollout 叶值），比较「喂真值（实际对手动作）」
 //!   与「喂 human_clone_v2 预测分布」两种一步搜索动作的强度差 Δ=V_truth−V_v2。
+//! - `endgame_scan`：只读扫描冻结集全部决策点的残局判定分布（`battle_ai::endgame`，
+//!   v1 阈值默认：6v6 双方命格≤2 为残局段；GTO 候选另需我方合法动作≤8、非强制换人；
+//!   敌方在场未知技能槽默认上限 4 = 不按信息完整度挡，可经 `--endgame-gto-max-unknown-skills`
+//!   显式收紧）。不加载 human_clone prior、不跑搜索、不写产品路径。
 //!
 //! 边界（L1-019）：原型/探矿用；真值动作仅作离线 oracle 评估，不进入 observed 特征；
 //! 不改引擎/规则/产品默认路径。`human_clone_v2` 分布只用公开状态特征。
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -23,6 +27,9 @@ use clap::Parser;
 use serde_json::{json, Value};
 
 use battle_ai::deep_advisor::legal_actions as project_legal_actions;
+use battle_ai::endgame::{
+    assess_endgame, EndgameConfig, EndgameDecisionKind, ENDGAME_ASSESSMENT_SCHEMA,
+};
 use battle_ai::multi_turn_solver::{
     best_response_against_policy, engine_action_class, exploitability, solve_finite_horizon,
     ActionAbstraction, EngineDuelGame, SimultaneousMoveGame,
@@ -31,9 +38,7 @@ use battle_core::engine::legal_action_generator::LegalActionGenerator;
 use battle_core::models::battle_action::BattleAction;
 use battle_core::models::battle_state::BattleState;
 
-use self_play::advisor_eval::{
-    replay_frozen_game, FrozenBundle, FrozenDecision, SCHEMA_FROZEN,
-};
+use self_play::advisor_eval::{replay_frozen_game, FrozenBundle, FrozenDecision, SCHEMA_FROZEN};
 use self_play::human_clone::HumanCloneModel;
 use self_play::manifest;
 use self_play::replay_gate::state_fingerprint;
@@ -49,7 +54,7 @@ struct Args {
     #[arg(long)]
     frozen: PathBuf,
 
-    /// `exploitability` | `hc_search_check`。
+    /// `exploitability` | `hc_search_check` | `endgame_scan`。
     #[arg(long, default_value = "exploitability")]
     mode: String,
 
@@ -108,6 +113,31 @@ struct Args {
     /// 并行线程数（0 = 自动，上限 8）。
     #[arg(long, default_value_t = 0)]
     threads: usize,
+
+    /// endgame_scan 模式：初始命格（6v6=4 / 3v3=2）。
+    #[arg(long, default_value_t = 4)]
+    endgame_initial_lives: i32,
+
+    /// endgame_scan 模式：残局段命格比例（0.5 → 6v6 命格≤2 / 3v3 命格≤1）。
+    #[arg(long, default_value_t = 0.5)]
+    endgame_lives_ratio: f64,
+
+    /// endgame_scan 模式：可选残局段存活上限（0 = 不额外限制，仅按命格线）。
+    #[arg(long, default_value_t = 0)]
+    endgame_max_alive_per_side: usize,
+
+    /// endgame_scan 模式：GTO 可解候选的我方合法动作数上限。
+    #[arg(long, default_value_t = 8)]
+    endgame_gto_max_legal: usize,
+
+    /// endgame_scan 模式：GTO 可解候选的敌方在场未揭示技能槽上限（默认 4 = 不按信息完整度挡；
+    /// 冻结集残局段实测未知槽 3–4；要精确单世界求解可调到 2）。
+    #[arg(long, default_value_t = 4)]
+    endgame_gto_max_unknown_skills: usize,
+
+    /// endgame_scan 模式：决胜残局命格阈值（双方命格均 ≤ 此值）。
+    #[arg(long, default_value_t = 1)]
+    endgame_final_life: i32,
 }
 
 fn fp_hash(state: &BattleState) -> String {
@@ -156,7 +186,10 @@ struct CapturedState {
     actual_actions: Option<[BattleAction; 2]>,
 }
 
-fn select_exploitability_decisions(bundle: &FrozenBundle, per_stratum: usize) -> Vec<FrozenDecision> {
+fn select_exploitability_decisions(
+    bundle: &FrozenBundle,
+    per_stratum: usize,
+) -> Vec<FrozenDecision> {
     let mut groups: BTreeMap<(String, usize), Vec<&FrozenDecision>> = BTreeMap::new();
     for d in &bundle.decisions {
         if d.kind != "action_selection" {
@@ -246,10 +279,7 @@ fn capture_states(
                 game_err = Some(format!("{}: 合法动作集与冻结记录不一致", d.id));
                 return Err("legal_action_mismatch".into());
             }
-            let actual = game
-                .ops
-                .get(d.op_index)
-                .and_then(|op| op.actions.clone());
+            let actual = game.ops.get(d.op_index).and_then(|op| op.actions.clone());
             captured.push((
                 idx,
                 CapturedState {
@@ -629,10 +659,7 @@ fn eval_hc_decision(
     let actual_class = engine_action_class(state, 1, &legal_opp[a1_idx]);
     let p_actual = pi[a1_idx];
     let nll = -p_actual.max(1e-12).ln();
-    let rank = 1 + pi
-        .iter()
-        .filter(|p| **p > p_actual + 1e-15)
-        .count();
+    let rank = 1 + pi.iter().filter(|p| **p > p_actual + 1e-15).count();
     let result = json!({
         "id": d.id,
         "game_id": d.game_id,
@@ -656,6 +683,163 @@ fn eval_hc_decision(
         "pi_fallback": pi_fallback,
     });
     (Some(result), "ok")
+}
+
+fn run_endgame_scan(
+    bundle: &FrozenBundle,
+    config: &EndgameConfig,
+    frozen_path: &Path,
+    out_path: &Path,
+    started: &Instant,
+) -> Result<()> {
+    let mut decisions_total = 0usize;
+    let mut action_selection_total = 0usize;
+    let mut forced_switch_total = 0usize;
+    let mut phase_counts: BTreeMap<String, usize> = BTreeMap::new();
+    let mut by_kind_phase: BTreeMap<String, BTreeMap<String, usize>> = BTreeMap::new();
+    let mut action_alive_pair_hist: BTreeMap<String, usize> = BTreeMap::new();
+    let mut action_lives_pair_hist: BTreeMap<String, usize> = BTreeMap::new();
+    let mut action_legal_hist: BTreeMap<String, usize> = BTreeMap::new();
+    let mut action_endgame_unknown_hist: BTreeMap<String, usize> = BTreeMap::new();
+    let mut action_reason_counts: BTreeMap<String, usize> = BTreeMap::new();
+    let mut action_final_life = 0usize;
+    let mut endgame_games: BTreeSet<String> = BTreeSet::new();
+    let mut gto_games: BTreeSet<String> = BTreeSet::new();
+    let mut replay_errors: Vec<String> = Vec::new();
+    let mut per_game: Vec<Value> = Vec::new();
+
+    for game in &bundle.source_games {
+        let mut game_phase: BTreeMap<String, usize> = BTreeMap::new();
+        let mut game_action_decisions = 0usize;
+        let res = replay_frozen_game(game, &bundle.global_pool, |visit| {
+            let kind = match visit.kind {
+                "action_selection" => EndgameDecisionKind::ActionSelection,
+                "forced_switch" => EndgameDecisionKind::ForcedSwitch,
+                _ => EndgameDecisionKind::Other,
+            };
+            let a = assess_endgame(
+                visit.state,
+                visit.side,
+                &visit.visibility,
+                kind,
+                config,
+                None,
+            );
+            let phase = a.phase.as_str().to_string();
+            decisions_total += 1;
+            *phase_counts.entry(phase.clone()).or_insert(0) += 1;
+            *by_kind_phase
+                .entry(visit.kind.to_string())
+                .or_default()
+                .entry(phase.clone())
+                .or_insert(0) += 1;
+            *game_phase.entry(phase).or_insert(0) += 1;
+            match kind {
+                EndgameDecisionKind::ActionSelection => {
+                    action_selection_total += 1;
+                    game_action_decisions += 1;
+                    *action_alive_pair_hist
+                        .entry(format!("{}x{}", a.metrics.alive_self, a.metrics.alive_opp))
+                        .or_insert(0) += 1;
+                    *action_lives_pair_hist
+                        .entry(format!("{}x{}", a.metrics.lives_self, a.metrics.lives_opp))
+                        .or_insert(0) += 1;
+                    *action_legal_hist
+                        .entry(a.metrics.legal_actions_self.to_string())
+                        .or_insert(0) += 1;
+                    if a.is_endgame {
+                        *action_endgame_unknown_hist
+                            .entry(a.metrics.opp_active_unknown_skills.to_string())
+                            .or_insert(0) += 1;
+                    }
+                    if a.final_life {
+                        action_final_life += 1;
+                    }
+                    for r in &a.reasons {
+                        *action_reason_counts
+                            .entry(r.as_str().to_string())
+                            .or_insert(0) += 1;
+                    }
+                    if a.is_endgame {
+                        endgame_games.insert(game.game_id.clone());
+                    }
+                    if a.gto_candidate {
+                        gto_games.insert(game.game_id.clone());
+                    }
+                }
+                EndgameDecisionKind::ForcedSwitch => {
+                    forced_switch_total += 1;
+                }
+                EndgameDecisionKind::Other => {}
+            }
+            Ok(())
+        });
+        if let Err(e) = res {
+            replay_errors.push(format!("{}: {}", game.game_id, e));
+        }
+        per_game.push(json!({
+            "game_id": game.game_id,
+            "action_selection": game_action_decisions,
+            "phase_counts": game_phase,
+        }));
+    }
+
+    let report = json!({
+        "schema": "solver_scout_endgame_scan/v1",
+        "mode": "endgame_scan",
+        "endgame_schema": ENDGAME_ASSESSMENT_SCHEMA,
+        "frozen": frozen_path.file_name().and_then(|s| s.to_str()).unwrap_or(""),
+        "frozen_seed": bundle.meta.seed,
+        "engine_source_hash": manifest::engine_source_hash().unwrap_or_else(|| "unknown".into()),
+        "config": {
+            "initial_lives": config.initial_lives,
+            "endgame_lives_ratio": config.endgame_lives_ratio,
+            "lives_cap": config.lives_cap(),
+            "endgame_max_alive_per_side": config.endgame_max_alive_per_side,
+            "gto_max_legal_actions": config.gto_max_legal_actions,
+            "gto_max_unknown_active_skills": config.gto_max_unknown_active_skills,
+            "final_life_at_most": config.final_life_at_most,
+            "require_action_selection_for_gto": config.require_action_selection_for_gto,
+        },
+        "validity": {
+            "games": bundle.source_games.len(),
+            "decisions_total": decisions_total,
+            "replay_errors": replay_errors,
+        },
+        "summary": {
+            "phase_counts": phase_counts,
+            "by_kind_phase": by_kind_phase,
+            "action_selection": {
+                "n": action_selection_total,
+                "alive_pair_hist": action_alive_pair_hist,
+                "lives_pair_hist": action_lives_pair_hist,
+                "legal_hist": action_legal_hist,
+                "endgame_unknown_hist": action_endgame_unknown_hist,
+                "reason_counts": action_reason_counts,
+                "final_life": action_final_life,
+                "games_with_endgame": endgame_games.len(),
+                "games_with_gto_candidate": gto_games.len(),
+            },
+            "forced_switch": {
+                "n": forced_switch_total,
+            },
+        },
+        "per_game": per_game,
+    });
+    if let Some(parent) = out_path.parent() {
+        std::fs::create_dir_all(parent).ok();
+    }
+    std::fs::write(out_path, serde_json::to_string_pretty(&report)?)?;
+    eprintln!(
+        "[solver-scout] endgame_scan done: decisions={} action_selection={} forced_switch={} phase_counts={:?} elapsed_ms={} out={}",
+        decisions_total,
+        action_selection_total,
+        forced_switch_total,
+        phase_counts,
+        started.elapsed().as_millis(),
+        out_path.display()
+    );
+    Ok(())
 }
 
 fn main() -> Result<()> {
@@ -683,6 +867,23 @@ fn main() -> Result<()> {
             .join(&args.human_clone_prior)
     };
     let bundle = load_bundle(&frozen_path)?;
+    if args.mode == "endgame_scan" {
+        let config = EndgameConfig {
+            initial_lives: args.endgame_initial_lives,
+            endgame_lives_ratio: args.endgame_lives_ratio,
+            endgame_max_alive_per_side: if args.endgame_max_alive_per_side == 0 {
+                None
+            } else {
+                Some(args.endgame_max_alive_per_side)
+            },
+            gto_max_legal_actions: args.endgame_gto_max_legal,
+            gto_max_unknown_active_skills: args.endgame_gto_max_unknown_skills,
+            final_life_at_most: args.endgame_final_life,
+            ..EndgameConfig::default()
+        };
+        run_endgame_scan(&bundle, &config, &frozen_path, &out_path, &started)?;
+        return Ok(());
+    }
     let model = Arc::new(
         HumanCloneModel::load_path(&prior_path)
             .with_context(|| format!("加载 human_clone prior 失败: {}", prior_path.display()))?,
@@ -799,7 +1000,10 @@ fn main() -> Result<()> {
             );
         }
         "hc_search_check" => {
-            let selected = apply_ids_filter(select_hc_decisions(&bundle, args.limit), args.ids.as_deref());
+            let selected = apply_ids_filter(
+                select_hc_decisions(&bundle, args.limit),
+                args.ids.as_deref(),
+            );
             let (captured, errors) = capture_states(&bundle, &selected);
             eprintln!(
                 "[solver-scout] hc_search_check: selected={} captured={} errors={}",
@@ -896,7 +1100,9 @@ fn main() -> Result<()> {
                 out_path.display()
             );
         }
-        other => bail!("未知 mode: {other}（期望 exploitability | hc_search_check）"),
+        other => {
+            bail!("未知 mode: {other}（期望 exploitability | hc_search_check | endgame_scan）")
+        }
     }
     Ok(())
 }
