@@ -1484,7 +1484,7 @@ impl SkillEffect for HuanYiHuanSkillEffect {
     ) {
         ctx.gain_energy(attacker_idx, 1);
         ctx.heal(attacker_idx, (ctx.get_max_hp(attacker_idx) as f64 * 0.10) as i32);
-        ctx.apply_buff(attacker_idx, "attack", 1);
+        ctx.apply_buff(attacker_idx, "magicDefense", 1);
         ctx.apply_buff(attacker_idx, "magicAttack", 1);
         ctx.apply_buff(attacker_idx, "speed", 1);
     }
