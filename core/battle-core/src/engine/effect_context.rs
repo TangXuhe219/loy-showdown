@@ -708,6 +708,7 @@ pub trait EffectContext {
     
     /// 获取当前回合数。
     fn get_turn(&self) -> i32;
+    fn kingdom_night(&self) -> bool { false }
     fn defeated_trait(&self, side: usize) -> Option<String> { self.get_trait_name_of(side) }
     
     /// 设置阵亡回合。
@@ -2292,6 +2293,7 @@ impl<'a> EffectContext for EngineContext<'a> {
         *pet.mechanical_variant_reduction.entry(skill_id.to_string()).or_insert(0) += amount;
     }
     
+    fn kingdom_night(&self) -> bool { self.state.kingdom_night }
 
     fn defeated_trait(&self, side: usize) -> Option<String> {
         let team = &self.state.sides[side];
