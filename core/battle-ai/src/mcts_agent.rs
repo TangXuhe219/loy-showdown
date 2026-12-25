@@ -1358,6 +1358,15 @@ impl MctsAgent {
         Self::truncated_reward(&state, side_idx)
     }
 
+    /// 公开静态截断回报（零 rollout 的便宜叶值）：与 `rollout_from_state` 截断回退同源
+    /// （命格差主导 + 同命格下 能量/永久成长/HP 势能 tie-break）。
+    ///
+    /// 语义是非精确的启发式叶值（不是终局真值）；用于求解器/探矿的静态叶基线，
+    /// 避免每次叶子都做整回合模拟。`side_idx` 为被评估方视角（∈[0,1]）。
+    pub fn static_state_value(state: &BattleState, side_idx: usize) -> f64 {
+        Self::truncated_reward(state, side_idx)
+    }
+
     /// 截断回报（ADR-298 D2）：**命格差主导，势能只做同命格下的 tie-break**。
     ///
     /// 旧口径 `0.5 + (HP总和比差) × 0.4` 用 HP 总和**代理**魔力值，系统性奖励

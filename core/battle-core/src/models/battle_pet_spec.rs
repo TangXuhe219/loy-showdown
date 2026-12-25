@@ -134,6 +134,9 @@ pub struct BattlePetSpec {
     pub leader_form_infos: Vec<LeaderFormInfo>,
     /// 自然萌化上限。
     pub natural_moe_cap: i32,
+    /// For locally precomputed panels, keep raw stats and elements by stage.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stage_bases: Vec<(PetStatsSpec, Vec<String>)>,
     /// 血脉系别。
     pub bloodline_element: Option<String>,
     /// 血脉类型。

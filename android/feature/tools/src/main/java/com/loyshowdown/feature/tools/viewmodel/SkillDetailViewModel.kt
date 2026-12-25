@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.loyshowdown.core.data.constants.SkillNameFixes
 import com.loyshowdown.core.data.model.PetForm
 import com.loyshowdown.core.data.model.PetSpeciesAnalyzer
 import com.loyshowdown.core.data.model.Skill
@@ -173,8 +174,10 @@ class SkillDetailViewModel @Inject constructor(
      */
     init {
         viewModelScope.launch {
+            // 2026-12-25：评分表按协议 id 建键；路由/深链可能仍是旧 7999xxx → 查分前归一。
+            val canonicalSkillId = SkillNameFixes.canonicalGameId(skillId).toLong()
             val localScore = try {
-                petDimensionScoresRepository.loadSkillScores()[skillId.toLong()]?.score
+                petDimensionScoresRepository.loadSkillScores()[canonicalSkillId]?.score
             } catch (e: Exception) {
                 null
             }

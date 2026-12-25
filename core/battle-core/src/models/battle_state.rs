@@ -231,8 +231,10 @@ pub struct BattleSide {
     /// 队伍级"入场buff继承"配置。
     pub inherited_switch_in_buff: Option<InheritedSwitchInBuff>,
     /// 队伍级"buffs 继承"快照。
+    #[serde(default, with="super::buff::json_buffs::optional")]
     pub inherited_stat_buffs: Option<HashMap<BuffKey, BuffEntry>>,
     /// 队伍级"permanentBuffs 继承"快照。
+    #[serde(default, with="super::buff::json_buffs::optional")]
     pub inherited_permanent_buffs: Option<HashMap<BuffKey, BuffEntry>>,
     /// 2026-10-19（赤子之心 + 击鼓传花）：全技能永久能耗减免继承层数。
     /// 与 trait_buffs["permanentCostReduction"] 同键；击鼓传花快照后由下个入场精灵消费。
@@ -695,6 +697,11 @@ pub struct BattleState {
     pub opening_transmission_applied: bool,
     /// 当前自然回合数（从 1 开始）。
     pub natural_round: i32,
+    // Explicit replay inputs, independent of the machine clock.
+    #[serde(default)]
+    pub kingdom_weekend: bool,
+    #[serde(default)]
+    pub kingdom_night: bool,
     /// 当前天气。
     pub weather: Weather,
     /// 天气剩余自然回合数。
@@ -1041,6 +1048,8 @@ impl BattleState {
             turn: 1,
             opening_transmission_applied: false,
             natural_round: 1,
+            kingdom_weekend: false,
+            kingdom_night: false,
             weather: Weather::None,
             weather_turns: 0,
             winner: None,

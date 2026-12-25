@@ -3,6 +3,7 @@ package com.loyshowdown.core.data.repository
 import android.util.Log
 import com.google.gson.JsonParser
 import com.loyshowdown.core.data.api.SkillFeedbackApi
+import com.loyshowdown.core.data.constants.SkillNameFixes
 import com.loyshowdown.core.data.model.SkillFeedbackSubmitResult
 import com.loyshowdown.core.data.model.SkillFeedbackSummaryResult
 import com.loyshowdown.core.data.model.SkillFeedbackToday
@@ -60,7 +61,9 @@ class SkillFeedbackRepository @Inject constructor(
     suspend fun fetchSummary(skillId: Long, token: String?): SkillFeedbackSummaryResult? =
         withContext(Dispatchers.IO) {
             try {
-                val response = api.getSummary(skillId, authHeader(token))
+                // 服务端技能反馈库仍按旧 7999xxx 建键（DBT-DATA-086 B2 数据迁移待落）→ 协议 id 映回旧 id
+                val apiId = SkillNameFixes.legacyApiId(skillId.toInt()).toLong()
+                val response = api.getSummary(apiId, authHeader(token))
                 if (!response.isSuccessful) return@withContext null
                 response.body()?.let { SkillFeedbackSummaryResult.fromJson(it) }
             } catch (e: Exception) {
@@ -82,9 +85,11 @@ class SkillFeedbackRepository @Inject constructor(
         source: String,
         token: String,
     ): SkillFeedbackSubmitResult = withContext(Dispatchers.IO) {
-        Log.d("LoyShowdown", "[SkillFeedbackRepository.submit] skill=$skillId verdict=$verdict source=$source")
+        val apiId = SkillNameFixes.legacyApiId(skillId.toInt()).toLong()
+        Log.d("LoyShowdown", "[SkillFeedbackRepository.submit] skill=$skillId api=$apiId verdict=$verdict source=$source")
         val body = buildMap<String, Any> {
-            put("skill_id", skillId)
+            // 服务端仍按旧 id 建键 → 协议 id 映回旧 id（每日推题条目本身是旧 id，原样返回）
+            put("skill_id", apiId)
             put("verdict", verdict)
             if (!reason.isNullOrBlank()) put("reason", reason.take(200))
             put("seen_score", seenScore)
@@ -101,14 +106,18 @@ class SkillFeedbackRepository @Inject constructor(
     suspend fun fetchCounts(skillIds: List<Long>): Map<Long, Int> = withContext(Dispatchers.IO) {
         if (skillIds.isEmpty()) return@withContext emptyMap()
         try {
-            val ids = skillIds.take(100).joinToString(",") { it.toString() }
+            // 服务端按旧 id 建键：请求映回旧 id，响应键映回协议 id（调用方按 Skill.id 查）。
+            val ids = skillIds.take(100).joinToString(",") { SkillNameFixes.legacyApiId(it.toInt()).toString() }
             val response = api.getCounts(ids)
             if (!response.isSuccessful) return@withContext emptyMap()
             val raw = response.body() ?: return@withContext emptyMap()
             val counts = raw.getAsJsonObject("counts") ?: return@withContext emptyMap()
             buildMap {
                 for ((k, v) in counts.entrySet()) {
-                    k.toLongOrNull()?.let { id -> put(id, v.asInt) }
+                    k.toLongOrNull()?.let { id ->
+                        val canonical = SkillNameFixes.canonicalGameId(id.toInt()).toLong()
+                        put(if (canonical > 0L) canonical else id, v.asInt)
+                    }
                 }
             }
         } catch (e: Exception) {

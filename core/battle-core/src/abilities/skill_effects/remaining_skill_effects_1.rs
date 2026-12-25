@@ -651,9 +651,7 @@ impl SkillEffect for GouHunSkillEffect {
         _skill: &BattleSkillSpec,
     ) {
         let def_idx = ctx.opponent_index(attacker_idx);
-        let stolen = ctx.get_energy(def_idx).min(3);
-        ctx.lose_energy(def_idx, stolen);
-        ctx.gain_energy(attacker_idx, stolen);
+        ctx.steal_energy_from(attacker_idx, def_idx, 3);
     }
 }
 /// 富养化 — 场下精灵各+3能量。
@@ -679,7 +677,7 @@ impl SkillEffect for WuQiHuanRaoSkillEffect {
     ) {
         let def_idx = ctx.opponent_index(attacker_idx);
         let total_cost = ctx.get_skill_energy_cost_sum(def_idx);
-        ctx.heal(attacker_idx, total_cost / 2);
+        ctx.gain_energy(attacker_idx, total_cost / 2);
     }
 }
 /// 针刺射击 — 物伤+回复7能量。

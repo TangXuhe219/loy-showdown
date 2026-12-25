@@ -9,5 +9,12 @@ impl PanGenMuTrait {
 }
 impl Trait for PanGenMuTrait {
     fn initial_hp_percent(&self) -> f64 { Self::INITIAL_HP_PERCENT }
-    fn on_ally_after_skill_damage(&self, _ctx: &mut dyn EffectContext, _ally_idx: usize, _my_idx: usize, _defender_idx: usize, _skill: &BattleSkillSpec, _type_modifier: f64) {}
+    fn on_ally_after_skill_damage(&self, ctx: &mut dyn EffectContext, side: usize,
+        slot: usize, _: usize, skill: &BattleSkillSpec, _: f64) {
+        if ctx.has_pet_ever_entered(side, slot) { return; }
+        if skill.r#type == "grass" {
+            let amount = ctx.get_max_hp_by_pet_idx(side, slot) * 3 / 10;
+            ctx.heal_by_pet_idx(side, slot, amount);
+        }
+    }
 }

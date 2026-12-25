@@ -553,8 +553,7 @@ impl SkillEffectHandler {
             }
             "血气" => {
                 let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.incoming_damage_multiplier_this_turn = Some(0.50);
-                pet.retain_hp_this_turn = true;
+                pet.incoming_damage_multiplier_this_turn = Some(0.40); // 保命由应对成功回调开启
             }
             "听桥" => {}
             "龙血" => {
@@ -2208,7 +2207,7 @@ mod tests {
 
     // ── 应对成功效果 ──
 
-    /// 测试截拳：应对成功回复3能量。
+    /// 测试截拳：仅回复被打断技能的能耗。
     #[test]
     fn test_jie_quan() {
         let mut state = create_test_state();
@@ -2217,7 +2216,15 @@ mod tests {
         state.sides[0].current_pet_mut().energy = 5;
         let result = DamageResult::new(0, 0, 0, 1.0, 1, 0);
         SkillEffectHandler::handle_counter_success(&mut state, &registry, 0, 1, &skill, &result);
-        assert_eq!(state.sides[0].current_pet().energy, 8);
+        assert_eq!(state.sides[0].current_pet().energy, 5);
+        for cost in [2, 4] {
+            state.sides[0].current_pet_mut().energy = 5;
+            state.phase_context.countered_skill_specs.insert(0, BattleSkillSpec {
+                name: "测试状态技能".into(), category: "status".into(), energy_cost: cost, ..Default::default()
+            });
+            SkillEffectHandler::handle_counter_success(&mut state, &registry, 0, 1, &skill, &result);
+            assert_eq!(state.sides[0].current_pet().energy, 5 + cost);
+        }
     }
 
     // ── 天气切换 ──
@@ -2313,7 +2320,7 @@ mod tests {
         assert_eq!(def.status_effects[0].stacks, 20);
     }
 
-    /// 测试缓一缓：回1能量+10%HP+全属性+1。
+    /// 测试缓一缓：回复1能量与10%生命，魔攻、魔防、速度各加1层。
     #[test]
     fn test_huan_yi_huan() {
         let mut state = create_test_state();
@@ -2324,10 +2331,11 @@ mod tests {
         SkillEffectHandler::handle_status_effect(&mut state, &registry, 0, &skill);
         assert_eq!(state.sides[0].current_pet().energy, 6);
         assert_eq!(state.sides[0].current_pet().current_hp, 70);
-        let atk_key = buff_key(crate::models::buff::BuffType::Attack);
+        let mdef_key = buff_key(crate::models::buff::BuffType::MagicDefense);
+        assert!(!state.sides[0].current_pet().buffs.contains_key(&buff_key(crate::models::buff::BuffType::Attack)));
         let matk_key = buff_key(crate::models::buff::BuffType::MagicAttack);
         let spd_key = buff_key(crate::models::buff::BuffType::Speed);
-        assert_eq!(state.sides[0].current_pet().buffs.get(&atk_key).map(|e| e.stacks), Some(1));
+        assert_eq!(state.sides[0].current_pet().buffs.get(&mdef_key).map(|e| e.stacks), Some(1));
         assert_eq!(state.sides[0].current_pet().buffs.get(&matk_key).map(|e| e.stacks), Some(1));
         assert_eq!(state.sides[0].current_pet().buffs.get(&spd_key).map(|e| e.stacks), Some(1));
     }
@@ -2623,16 +2631,18 @@ mod tests {
 
     // ── 雾气环绕：根据敌方技能能耗回血 ──
 
-    /// 测试雾气环绕：根据敌方技能总能耗/2回血。
+    /// 测试雾气环绕：回复敌方技能总能耗一半的能量。
     #[test]
     fn test_wu_qi_huan_rao() {
         let mut state = create_test_state();
         let registry = make_registry();
-        // 敌方默认技能能耗2 → 回 2/2 = 1 HP
+        // 敌方默认技能能耗2，回复1能量，生命不变。
+        state.sides[0].current_pet_mut().energy = 5;
         state.sides[0].current_pet_mut().current_hp = 80;
         let skill = BattleSkillSpec { name: "雾气环绕".to_string(), ..Default::default() };
         SkillEffectHandler::handle_status_effect(&mut state, &registry, 0, &skill);
-        assert_eq!(state.sides[0].current_pet().current_hp, 81);
+        assert_eq!(state.sides[0].current_pet().current_hp, 80);
+        assert_eq!(state.sides[0].current_pet().energy, 6);
     }
 
     // ── 贮藏：根据0能耗技能数加双攻 ──

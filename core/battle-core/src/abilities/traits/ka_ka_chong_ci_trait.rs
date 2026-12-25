@@ -42,14 +42,9 @@ impl Trait for KaKaChongCiTrait {
         // 技能基础连击数（默认为 1）
         let base = skill.max_hits.unwrap_or(1).max(1);
 
-        // 连击加成仅对连击技能生效
-        if !skill.is_combo {
-            return base;
-        }
-
         let pet = &state.sides[side_idx].current_pet();
         let bonus = pet.trait_buffs.get(Self::BUFF_KEY).copied().unwrap_or(0);
 
-        base + bonus
+        if skill.is_combo { base + bonus } else { base }
     }
 }

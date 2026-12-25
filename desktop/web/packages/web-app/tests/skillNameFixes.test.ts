@@ -12,6 +12,7 @@ import {
   canonicalSkillGameId,
   canonicalSkillGameIdList,
   canonicalSkillName,
+  legacySkillGameId,
 } from '../src/data/skillNameFixes';
 
 test('已知 id 错位按 SKILL_CONF 正名', () => {
@@ -57,4 +58,19 @@ test('列表归一 + 去重（旧/新同技能只留一个，保序）', () => {
     [7130330, 7130130],
   );
   assert.deepEqual(canonicalSkillGameIdList([7999184, 7999160, 7999184]), [7070290, 7070280]);
+});
+
+// ── 2026-12-25：协议 id → 服务端旧键空间 id 兜底 ──
+
+test('协议 id 映回旧本地 id（服务端技能反馈/评分键空间兼容）', () => {
+  assert.equal(legacySkillGameId(7170290), 7999113); // 撞鬼
+  assert.equal(legacySkillGameId(7090430), 7999123); // 冷凝
+  assert.equal(legacySkillGameId(7070290), 7999184); // 过山车
+});
+
+test('旧 id / 非映射 id / 0 原样返回', () => {
+  assert.equal(legacySkillGameId(7999113), 7999113);
+  assert.equal(legacySkillGameId(7130280), 7130280);
+  assert.equal(legacySkillGameId(0), 0);
+  assert.equal(legacySkillGameId(null), 0);
 });

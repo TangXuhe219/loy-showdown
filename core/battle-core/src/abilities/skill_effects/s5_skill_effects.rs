@@ -120,9 +120,14 @@ impl SkillEffect for JingZheSkillEffect {
 pub struct XuBeiSkillEffect;
 impl SkillEffect for XuBeiSkillEffect {
     fn apply_status_effect(&self, ctx: &mut dyn EffectContext, attacker_idx: usize, skill: &BattleSkillSpec) {
-        let extra = (-ctx.get_skill_cost_delta(attacker_idx, &skill.name)).max(0);
+        let discount = ctx.get_trait_buff_stacks(attacker_idx, "costReduction")
+            + ctx.get_trait_buff_stacks(attacker_idx, "水翼推进")
+            + ctx.get_trait_buff_stacks(attacker_idx, "水翼飞升");
+        let extra = ctx.active_cost_delta(attacker_idx)
+            .map_or_else(|| discount - ctx.get_skill_cost_delta(attacker_idx, &skill.name), |n| -n).max(0);
         let layers = 5 + 5 * extra;
         ctx.apply_buff(attacker_idx, "attack", layers);
+        ctx.apply_buff(attacker_idx, "magicAttack", layers);
         ctx.add_log(format!(
             "    [{}] 双攻+{}%（基础50% + 减耗×50%）",
             skill.name,
@@ -359,29 +364,7 @@ impl SkillEffect for XiaZheSkillEffect {
 /// 首次成功偷取（敌方有能量可偷）置标记 +1 连击；标记与 overrides 同为
 /// 换人清空生命周期。
 pub struct LingRaoSkillEffect;
-impl SkillEffect for LingRaoSkillEffect {
-    fn apply_after_damage(
-        &self,
-        ctx: &mut dyn EffectContext,
-        attacker_idx: usize,
-        _defender_idx: usize,
-        skill: &BattleSkillSpec,
-        _result: &DamageResult,
-    ) {
-        if ctx.get_trait_buff_stacks(attacker_idx, "灵扰_已偷取") > 0 {
-            return;
-        }
-        let opp = ctx.opponent_index(attacker_idx);
-        if ctx.get_energy(opp) <= 0 {
-            return;
-        }
-        ctx.lose_energy(opp, 1);
-        ctx.gain_energy(attacker_idx, 1);
-        ctx.add_trait_buff(attacker_idx, "灵扰_已偷取", 1);
-        ctx.add_skill_hit_count_delta(attacker_idx, &skill.name, 1);
-        ctx.add_log(format!("    [{}] 偷取1能量 → 本技能连击数永久+1", skill.name));
-    }
-}
+impl SkillEffect for LingRaoSkillEffect {}
 
 /// 投毒 — 造成物伤，使敌方获得至少2次中毒后，每次使用本技能攻击中毒目标威力+25。
 ///
@@ -721,7 +704,7 @@ mod tests {
             .filter(|(_, e)| e.polarity == crate::models::buff::BuffPolarity::Positive)
             .map(|(_, e)| e.stacks)
             .sum();
-        assert_eq!(layers, 15, "基础5层 + 减耗2×5层 = 15层（+150%）");
+        assert_eq!(layers, 30, "双攻各 15 层");
     }
 
     #[test]
@@ -858,21 +841,17 @@ mod tests {
     #[test]
     fn ling_rao_steal_once_hit_plus_1() {
         let mut state = create_test_battle_state();
-        let skill = make_skill("灵扰");
-        {
-            // 预扣自己能量腾出上限，否则 gain 在 cap 处截断。
-            let mut ctx = EngineContext::new(&mut state, 0, 1);
-            ctx.lose_energy(0, 5);
-        }
-        let (e0, e1) = (state.sides[0].pets[0].energy, state.sides[1].pets[0].energy);
-        {
-            let mut ctx = EngineContext::new(&mut state, 0, 1);
-            LingRaoSkillEffect.apply_after_damage(&mut ctx, 0, 1, &skill, &damage_result());
-            LingRaoSkillEffect.apply_after_damage(&mut ctx, 0, 1, &skill, &damage_result());
-        }
-        assert_eq!(state.sides[0].pets[0].skill_overrides["灵扰"].hit_count_delta, 1, "仅首次偷取触发");
-        assert_eq!(state.sides[0].pets[0].energy, e0 + 1, "偷取+1");
-        assert_eq!(state.sides[1].pets[0].energy, e1 - 1, "被偷-1");
+        state.sides[0].pets[0].spec.skills = vec![make_skill("灵扰")];
+        state.sides[1].pets[0].energy = 2;
+        let mut ctx = EngineContext::new(&mut state, 0, 1);
+        ctx.lose_energy(0, 5);
+        let before = ctx.get_energy(0);
+        assert_eq!(ctx.steal_energy_from(0, 1, 1), 1);
+        assert_eq!(ctx.steal_energy_from(0, 1, 3), 1);
+        assert_eq!(ctx.steal_energy_from(0, 1, 1), 0);
+        assert_eq!(ctx.get_energy(0), before + 2);
+        assert_eq!(ctx.get_energy(1), 0);
+        assert_eq!(state.sides[0].pets[0].skill_overrides["灵扰"].hit_count_delta, 1);
     }
 
     #[test]

@@ -10,7 +10,7 @@ pub struct ZiYouPiaoTrait;
 
 impl ZiYouPiaoTrait {
     /// 每层萌化增加的连击数。
-        const EXTRA_HITS_PER_MOE: i32 = 2;
+        const EXTRA_HITS_PER_MOE: i32 = 3;
 }
 
 impl Trait for ZiYouPiaoTrait {

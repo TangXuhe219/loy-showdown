@@ -361,6 +361,13 @@ impl AbilityHooks for TraitAwareHooks {
         self.mark_trait_triggered(state, attacker_idx);
     }
 
+    fn on_opponent_released(&self, state: &mut BattleState, actor: usize, skill: &BattleSkillSpec) {
+        let opponent = state.opponent_index(actor);
+        if let Some(t) = self.trait_of(state, opponent) {
+            t.on_opponent_released(&mut EngineContext::new_status(state, opponent), actor, skill);
+        }
+    }
+
     fn on_self_skill_used(&self, state: &mut BattleState, side_idx: usize, skill: &BattleSkillSpec) {
         if let Some(t) = self.trait_of(state, side_idx) {
             let mut ctx = EngineContext::new_status(state, side_idx);
