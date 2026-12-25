@@ -905,7 +905,10 @@ impl BattleEngine {
         // 伪造账单等「敌方本回合回复量」条件按本回合语义查询。
         // 此前无重置点 ⇒ 该值跨回合单调累加，条件一旦满足永久满足（审计 P0-9）。
         for side in &mut state.sides {
-            side.current_pet_mut().healed_this_turn = 0;
+            for pet in &mut side.pets {
+                pet.healed_this_turn = 0;
+                pet.trait_buffs.remove("伪造账单");
+            }
         }
 
         // 变形活画速度增益（协议 20630080，`buff_type=3` 普通增益）：按「本次行动」

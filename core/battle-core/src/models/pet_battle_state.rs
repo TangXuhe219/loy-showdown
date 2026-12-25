@@ -443,6 +443,10 @@ impl PetBattleState {
         if amount <= 0 || self.fainted {
             return 0;
         }
+        if self.trait_buffs.contains_key("伪造账单") {
+            self.take_damage(amount.saturating_mul(2));
+            return 0;
+        }
         let actual = if (self.max_hp - self.current_hp) < amount {
             self.max_hp - self.current_hp
         } else {

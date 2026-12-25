@@ -1733,6 +1733,9 @@ impl SkillPhaseResolver {
             if !skip_original {
                 engine.ability_hooks.with_status_callback(state, attacker_idx, &mut |s| {
                     SkillEffectHandler::handle_status_effect(s, &engine.skill_effect_registry, attacker_idx, &skill);
+                    if skill.name == "充分燃烧" {
+                        crate::engine::turn_end_phase_resolver::TurnEndPhaseResolver::burn_damage_now(s, engine, defender_idx);
+                    }
                 });
             }
             if granted_choice.is_some() {

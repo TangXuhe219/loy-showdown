@@ -14,6 +14,11 @@ use crate::models::status_effect::StatusType;
 /// - 极寒领域本身不施加冻结（无基础冻结层数）
 pub struct JiHanLingYuSkillEffect;
 impl SkillEffect for JiHanLingYuSkillEffect {
+    fn get_conditional_fixed_power_bonus(&self, state: &crate::models::battle_state::BattleState,
+        side: usize, _: &BattleSkillSpec) -> i32 {
+        if state.sides[state.opponent_index(side)].current_pet().status_stacks(StatusType::Freeze) > 0 { 60 } else { 0 }
+    }
+
     fn apply_on_counter_success(
         &self,
         ctx: &mut dyn EffectContext,
