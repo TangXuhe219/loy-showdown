@@ -2458,7 +2458,13 @@ impl SkillPhaseResolver {
         // - 击杀仍吸血（actualMainDamage 已封顶为阵亡前剩余HP）
         if !state.sides[attacker_idx].current_pet().fainted && main_damage > 0 {
             // 骰子吸血通道（「游戏的本质」S5 二阶 17 点「吸血+50%」，ADR-303）
-            let rate = state.sides[attacker_idx].current_pet().life_steal_rate()
+            // 普通吸血技已在自身 apply_after_damage 处理，不重复累计。
+            let conditional = match skill.name.as_str() {
+                "撕裂" if state.phase_context.counter_success_side == Some(attacker_idx) => 1.0,
+                "暗突袭" => 0.5,
+                _ => 0.0,
+            };
+            let rate = conditional + state.sides[attacker_idx].current_pet().life_steal_rate()
                 + state.dice_life_steal(attacker_idx);
             if rate > 0.0 {
                 let steal_base = if damage_negated {
