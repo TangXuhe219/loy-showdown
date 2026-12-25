@@ -1,6 +1,6 @@
 //! `solver_scout`：RM-AI-020/021 Stage 1 探矿 CLI（离线原型，不接产品）。
 //!
-//! 两种模式：
+//! 四种模式：
 //! - `exploitability`：在冻结决策状态上跑 `multi_turn_solver::EngineDuelGame`
 //!   （horizon 2/3、粗/细两档动作抽象），输出 `value_nash` / `br_gap` /
 //!   `value_br_hc_v2`（对 `human_clone_v2` 状态条件策略的 row BR）/ `real_gap`
@@ -8,11 +8,24 @@
 //! - `hc_search_check`：一步强度上界对照——对冻结状态（side0=我方）计算全合法动作
 //!   矩阵 `H[a0][a1]`（引擎转移 + rollout 叶值），比较「喂真值（实际对手动作）」
 //!   与「喂 human_clone_v2 预测分布」两种一步搜索动作的强度差 Δ=V_truth−V_v2。
+//! - `endgame_scan`：只读扫描冻结集全部决策点的残局判定分布（`battle_ai::endgame`，
+//!   v1 阈值默认：6v6 双方命格≤2 为残局段；GTO 候选另需我方合法动作≤8、非强制换人；
+//!   敌方在场未知技能槽默认上限 4 = 不按信息完整度挡，可经 `--endgame-gto-max-unknown-skills`
+//!   显式收紧）。不加载 human_clone prior、不跑搜索、不写产品路径。
+//! - `endgame_gto_eval`：重放冻结集，只捕获 `assess_endgame` 判为 GTO 候选的
+//!   action_selection 状态并跑现有 `multi_turn_solver`（输出 value_nash / br_gap /
+//!   real_gap / states_solved / leaf_evaluations / solve_elapsed_ms + 残局 metrics）。
+//!   默认 `rollout_samples=1` 时叶值方差大，GTO 值仅作粗探矿；正式比较请对齐 Stage 1
+//!   的 K=8（或明确报告 K）。同 op 双侧默认只解 side0 一档（`--endgame-gto-both-sides` 可关）；
+//!   `--limit` 抽样按局轮转均匀覆盖（避免只落在前几局）；`--endgame-leaf-mode static`
+//!   用零 rollout 静态叶（命格差 + 能量/成长/HP 势能 tie-break；非精确终局值）做便宜基线；
+//!   `--max-states/--max-leaf-evals/--max-transitions` 求解预算（0=不限）：超预算显式降级叶值、
+//!   标 `budget_exceeded` 并跳过 BR/exploitability 计算（避免继续放大耗时）。
 //!
 //! 边界（L1-019）：原型/探矿用；真值动作仅作离线 oracle 评估，不进入 observed 特征；
 //! 不改引擎/规则/产品默认路径。`human_clone_v2` 分布只用公开状态特征。
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -23,16 +36,22 @@ use clap::Parser;
 use serde_json::{json, Value};
 
 use battle_ai::deep_advisor::legal_actions as project_legal_actions;
+use battle_ai::endgame::{
+    assess_endgame, EndgameAssessment, EndgameConfig, EndgameDecisionKind,
+    ENDGAME_ASSESSMENT_SCHEMA,
+};
 use battle_ai::multi_turn_solver::{
-    best_response_against_policy, engine_action_class, exploitability, solve_finite_horizon,
-    ActionAbstraction, EngineDuelGame, SimultaneousMoveGame,
+    best_response_against_policy, engine_action_class, exploitability,
+    solve_finite_horizon_with_budget, ActionAbstraction, EngineDuelGame, LeafEvalMode,
+    SimultaneousMoveGame, SolverBudget,
 };
 use battle_core::engine::legal_action_generator::LegalActionGenerator;
 use battle_core::models::battle_action::BattleAction;
 use battle_core::models::battle_state::BattleState;
 
 use self_play::advisor_eval::{
-    replay_frozen_game, FrozenBundle, FrozenDecision, SCHEMA_FROZEN,
+    replay_frozen_game, FrozenBundle, FrozenDecision, FrozenLegalAction, FrozenStrata,
+    SCHEMA_FROZEN,
 };
 use self_play::human_clone::HumanCloneModel;
 use self_play::manifest;
@@ -49,7 +68,7 @@ struct Args {
     #[arg(long)]
     frozen: PathBuf,
 
-    /// `exploitability` | `hc_search_check`。
+    /// `exploitability` | `hc_search_check` | `endgame_scan`。
     #[arg(long, default_value = "exploitability")]
     mode: String,
 
@@ -65,7 +84,8 @@ struct Args {
     #[arg(long, default_value_t = 1)]
     per_stratum: usize,
 
-    /// hc_search_check 模式：取前 N 个 side0 action_selection 决策（0 = 全部）。
+    /// hc_search_check 模式：取前 N 个 side0 action_selection 决策（0 = 全部）；
+    /// endgame_gto_eval 模式：最多评估前 N 个 GTO 候选（0 = 全部）。
     #[arg(long, default_value_t = 0)]
     limit: usize,
 
@@ -73,11 +93,11 @@ struct Args {
     #[arg(long)]
     ids: Option<String>,
 
-    /// `coarse` | `fine`。
+    /// `coarse` | `fine` | `balanced`（balanced=类别保序：每类取最优代表，按优先级保留 max 类）。
     #[arg(long, default_value = "coarse")]
     abstraction: String,
 
-    /// 细抽象最大动作数（仅 fine 生效）。
+    /// 细抽象/类别保序最大动作数（fine / balanced 生效）。
     #[arg(long, default_value_t = 4)]
     fine_max_actions: usize,
 
@@ -108,6 +128,87 @@ struct Args {
     /// 并行线程数（0 = 自动，上限 8）。
     #[arg(long, default_value_t = 0)]
     threads: usize,
+
+    /// endgame_scan 模式：初始命格（6v6=4 / 3v3=2）。
+    #[arg(long, default_value_t = 4)]
+    endgame_initial_lives: i32,
+
+    /// endgame_scan 模式：残局段命格比例（0.5 → 6v6 命格≤2 / 3v3 命格≤1）。
+    #[arg(long, default_value_t = 0.5)]
+    endgame_lives_ratio: f64,
+
+    /// endgame_scan 模式：可选残局段存活上限（0 = 不额外限制，仅按命格线）。
+    #[arg(long, default_value_t = 0)]
+    endgame_max_alive_per_side: usize,
+
+    /// endgame_scan 模式：GTO 可解候选的我方合法动作数上限。
+    #[arg(long, default_value_t = 8)]
+    endgame_gto_max_legal: usize,
+
+    /// endgame_scan 模式：GTO 可解候选的敌方在场未揭示技能槽上限（默认 4 = 不按信息完整度挡；
+    /// 冻结集残局段实测未知槽 3–4；要精确单世界求解可调到 2）。
+    #[arg(long, default_value_t = 4)]
+    endgame_gto_max_unknown_skills: usize,
+
+    /// endgame_scan 模式：决胜残局命格阈值（双方命格均 ≤ 此值）。
+    #[arg(long, default_value_t = 1)]
+    endgame_final_life: i32,
+
+    /// endgame_gto_eval：同一 action_selection 双侧都单独求解（默认只保留 side0 一档；
+    /// 零和博弈下侧 1 值 = 1 - side0 值，先解一档可省约一半算力）。
+    #[arg(long, default_value_t = false)]
+    endgame_gto_both_sides: bool,
+
+    /// endgame_gto_eval：叶值模式 `rollout`（默认，既有确定性 rollout）| `static`
+    /// （零 rollout 便宜静态叶：命格差 + 能量/成长/HP 势能 tie-break；非精确终局值）。
+    #[arg(long, default_value = "rollout")]
+    endgame_leaf_mode: String,
+
+    /// 求解预算：最大矩阵节点展开数（0 = 不限制；超预算显式降级叶值并标记）。
+    #[arg(long, default_value_t = 0)]
+    max_states: usize,
+
+    /// 求解预算：最大叶值评估次数（含预算降级叶；0 = 不限制）。
+    #[arg(long, default_value_t = 0)]
+    max_leaf_evals: usize,
+
+    /// 求解预算：最大状态转移 `step` 调用次数（0 = 不限制）。
+    #[arg(long, default_value_t = 0)]
+    max_transitions: usize,
+}
+
+fn solver_budget_from_args(args: &Args) -> SolverBudget {
+    SolverBudget {
+        max_states: args.max_states,
+        max_leaf_evaluations: args.max_leaf_evals,
+        max_transitions: args.max_transitions,
+    }
+}
+
+fn endgame_config_from_args(args: &Args) -> EndgameConfig {
+    EndgameConfig {
+        initial_lives: args.endgame_initial_lives,
+        endgame_lives_ratio: args.endgame_lives_ratio,
+        endgame_max_alive_per_side: if args.endgame_max_alive_per_side == 0 {
+            None
+        } else {
+            Some(args.endgame_max_alive_per_side)
+        },
+        gto_max_legal_actions: args.endgame_gto_max_legal,
+        gto_max_unknown_active_skills: args.endgame_gto_max_unknown_skills,
+        final_life_at_most: args.endgame_final_life,
+        ..EndgameConfig::default()
+    }
+}
+
+fn turn_bucket_of(turn: i32) -> &'static str {
+    if turn <= 2 {
+        "opening"
+    } else if turn <= 7 {
+        "mid"
+    } else {
+        "late"
+    }
 }
 
 fn fp_hash(state: &BattleState) -> String {
@@ -123,7 +224,25 @@ fn parse_abstraction(name: &str, fine_max: usize) -> Result<ActionAbstraction> {
         "fine" => Ok(ActionAbstraction::Fine {
             max_actions: fine_max.max(1),
         }),
-        other => bail!("未知 abstraction: {other}（期望 coarse | fine）"),
+        "balanced" => Ok(ActionAbstraction::CategoryBalanced {
+            max_actions: fine_max.max(1),
+        }),
+        other => bail!("未知 abstraction: {other}（期望 coarse | fine | balanced）"),
+    }
+}
+
+fn parse_leaf_mode(name: &str) -> Result<LeafEvalMode> {
+    match name {
+        "rollout" => Ok(LeafEvalMode::Rollout),
+        "static" => Ok(LeafEvalMode::StaticHeuristic),
+        other => bail!("未知 endgame-leaf-mode: {other}（期望 rollout | static）"),
+    }
+}
+
+fn leaf_mode_label(mode: LeafEvalMode) -> &'static str {
+    match mode {
+        LeafEvalMode::Rollout => "rollout",
+        LeafEvalMode::StaticHeuristic => "static",
     }
 }
 
@@ -131,6 +250,9 @@ fn abstraction_label(a: ActionAbstraction) -> String {
     match a {
         ActionAbstraction::Coarse => "coarse".into(),
         ActionAbstraction::Fine { max_actions } => format!("fine_max{max_actions}"),
+        ActionAbstraction::CategoryBalanced { max_actions } => {
+            format!("balanced_max{max_actions}")
+        }
     }
 }
 
@@ -154,9 +276,14 @@ struct CapturedState {
     state: BattleState,
     /// `FrozenGame.ops[op_index].actions`（side0/side1 顺序）；缺失 = None。
     actual_actions: Option<[BattleAction; 2]>,
+    /// `endgame_gto_eval` 模式下附带残局判定结果；既有模式为 None。
+    endgame: Option<EndgameAssessment>,
 }
 
-fn select_exploitability_decisions(bundle: &FrozenBundle, per_stratum: usize) -> Vec<FrozenDecision> {
+fn select_exploitability_decisions(
+    bundle: &FrozenBundle,
+    per_stratum: usize,
+) -> Vec<FrozenDecision> {
     let mut groups: BTreeMap<(String, usize), Vec<&FrozenDecision>> = BTreeMap::new();
     for d in &bundle.decisions {
         if d.kind != "action_selection" {
@@ -246,16 +373,14 @@ fn capture_states(
                 game_err = Some(format!("{}: 合法动作集与冻结记录不一致", d.id));
                 return Err("legal_action_mismatch".into());
             }
-            let actual = game
-                .ops
-                .get(d.op_index)
-                .and_then(|op| op.actions.clone());
+            let actual = game.ops.get(d.op_index).and_then(|op| op.actions.clone());
             captured.push((
                 idx,
                 CapturedState {
                     decision: d.clone(),
                     state: visit.state.clone(),
                     actual_actions: actual,
+                    endgame: None,
                 },
             ));
             Ok(())
@@ -286,6 +411,144 @@ fn capture_states(
     (out, errors)
 }
 
+/// `endgame_gto_eval`：重放冻结集，只捕获 `assess_endgame` 判为 GTO 候选的
+/// `action_selection` 决策（含判定结果）；不依赖冻结抽样集里恰好有多少残局。
+fn capture_endgame_gto_states(
+    bundle: &FrozenBundle,
+    config: &EndgameConfig,
+    limit: usize,
+    both_sides: bool,
+) -> (Vec<CapturedState>, Vec<String>, usize) {
+    let mut captured: Vec<CapturedState> = Vec::new();
+    let mut errors: Vec<String> = Vec::new();
+    let mut candidates_found = 0usize;
+    for game in &bundle.source_games {
+        let res = replay_frozen_game(game, &bundle.global_pool, |visit| {
+            if visit.kind != "action_selection" {
+                return Ok(());
+            }
+            let a = assess_endgame(
+                visit.state,
+                visit.side,
+                &visit.visibility,
+                EndgameDecisionKind::ActionSelection,
+                config,
+                None,
+            );
+            if !a.gto_candidate {
+                return Ok(());
+            }
+            candidates_found += 1;
+            let legal = project_legal_actions(visit.state, visit.side);
+            let legal_actions: Vec<FrozenLegalAction> = legal
+                .iter()
+                .map(|x| FrozenLegalAction {
+                    action_id: x.action_id.clone(),
+                    label: x.label.clone(),
+                    slot: x.slot,
+                    is_forced_switch: x.is_forced_switch,
+                })
+                .collect();
+            let decision = FrozenDecision {
+                id: format!("{}_op{}_s{}", game.game_id, visit.op_index, visit.side),
+                game_id: game.game_id.clone(),
+                op_index: visit.op_index,
+                kind: "action_selection".to_string(),
+                side: visit.side,
+                turn: visit.turn,
+                state_fingerprint_hash: fp_hash(visit.state),
+                strata: FrozenStrata {
+                    kind: "action_selection".to_string(),
+                    turn_bucket: turn_bucket_of(visit.turn).to_string(),
+                    legal_count: legal_actions.len(),
+                    alive_self: a.metrics.alive_self,
+                    alive_enemy: a.metrics.alive_opp,
+                },
+                legal_actions,
+                resume_actions: None,
+            };
+            let actual = game
+                .ops
+                .get(visit.op_index)
+                .and_then(|op| op.actions.clone());
+            captured.push(CapturedState {
+                decision,
+                state: visit.state.clone(),
+                actual_actions: actual,
+                endgame: Some(a),
+            });
+            Ok(())
+        });
+        if let Err(e) = res {
+            errors.push(format!("game {}: {}", game.game_id, e));
+        }
+    }
+    captured.sort_by(|a, b| a.decision.id.cmp(&b.decision.id));
+    if !both_sides {
+        // 同一 action_selection op 双侧共用同一状态（零和：侧1 值 = 1 - 侧0 值）；
+        // 默认只解 side0 一档，避免近似两倍算力。
+        let mut seen = BTreeSet::new();
+        captured.retain(|c| seen.insert((c.decision.game_id.clone(), c.decision.op_index)));
+    }
+    if limit > 0 && captured.len() > limit {
+        // 按局轮转抽样：避免按 id 排序后只落在前几局，保证 pilot 覆盖多局。
+        let mut groups: BTreeMap<String, Vec<CapturedState>> = BTreeMap::new();
+        for c in captured.drain(..) {
+            groups
+                .entry(c.decision.game_id.clone())
+                .or_default()
+                .push(c);
+        }
+        let mut picked = Vec::with_capacity(limit);
+        let mut rank = 0usize;
+        while picked.len() < limit {
+            let mut progressed = false;
+            for v in groups.values() {
+                if let Some(c) = v.get(rank) {
+                    picked.push(c.clone());
+                    progressed = true;
+                    if picked.len() >= limit {
+                        break;
+                    }
+                }
+            }
+            if !progressed {
+                break;
+            }
+            rank += 1;
+        }
+        picked.sort_by(|a, b| a.decision.id.cmp(&b.decision.id));
+        captured = picked;
+    }
+    (captured, errors, candidates_found)
+}
+
+fn result_f64(results: &[Value], key: &str) -> Vec<f64> {
+    results
+        .iter()
+        .filter_map(|v| v.get(key).and_then(Value::as_f64))
+        .collect()
+}
+
+fn mean_or_null(vals: &[f64]) -> Value {
+    if vals.is_empty() {
+        Value::Null
+    } else {
+        json!(vals.iter().sum::<f64>() / vals.len() as f64)
+    }
+}
+
+fn max_or_null(vals: &[f64]) -> Value {
+    vals.iter()
+        .copied()
+        .fold(None, |acc: Option<f64>, x| match acc {
+            Some(m) => Some(m.max(x)),
+            None => Some(x),
+        })
+        .map(|v| json!(v))
+        .unwrap_or(Value::Null)
+}
+
 /// human_clone 动作分布映射到当前抽象动作集（coarse 按动作类聚合质量；fine 取精确保留
 /// 动作权重并交给 `best_response_against_policy` 重归一）。全零/缺失 → None（显式回退均匀）。
 fn hc_policy_weights(
@@ -301,7 +564,7 @@ fn hc_policy_weights(
     let (legal, weights) = model.action_distribution(state, opp_side)?;
     let mut out = vec![0.0f64; abstract_actions.len()];
     match abstraction {
-        ActionAbstraction::Coarse => {
+        ActionAbstraction::Coarse | ActionAbstraction::CategoryBalanced { .. } => {
             let mut class_w = [0.0f64; 6];
             for (a, w) in legal.iter().zip(weights.iter()) {
                 let c = engine_action_class(state, opp_side, a);
@@ -356,7 +619,7 @@ fn abstraction_calibration(
         return None;
     }
     let row_covered = match abstraction {
-        ActionAbstraction::Coarse => {
+        ActionAbstraction::Coarse | ActionAbstraction::CategoryBalanced { .. } => {
             let c = engine_action_class(state, row_side, &actual_row);
             abs_row
                 .iter()
@@ -366,7 +629,7 @@ fn abstraction_calibration(
     };
     let col_side = 1 - row_side;
     let col_covered = match abstraction {
-        ActionAbstraction::Coarse => {
+        ActionAbstraction::Coarse | ActionAbstraction::CategoryBalanced { .. } => {
             let c = engine_action_class(state, col_side, &actual_col);
             abs_col
                 .iter()
@@ -377,7 +640,7 @@ fn abstraction_calibration(
     let rep_row = abs_row
         .iter()
         .find(|a| match abstraction {
-            ActionAbstraction::Coarse => {
+            ActionAbstraction::Coarse | ActionAbstraction::CategoryBalanced { .. } => {
                 engine_action_class(state, row_side, a)
                     == engine_action_class(state, row_side, &actual_row)
             }
@@ -388,7 +651,7 @@ fn abstraction_calibration(
     let rep_col = abs_col
         .iter()
         .find(|a| match abstraction {
-            ActionAbstraction::Coarse => {
+            ActionAbstraction::Coarse | ActionAbstraction::CategoryBalanced { .. } => {
                 engine_action_class(state, col_side, a)
                     == engine_action_class(state, col_side, &actual_col)
             }
@@ -473,6 +736,8 @@ fn eval_exploitability_state(
     heuristic_leaf: bool,
     matrix_iterations: usize,
     with_leaf_calib: bool,
+    leaf_mode: LeafEvalMode,
+    budget: SolverBudget,
 ) -> Value {
     let d = &cap.decision;
     let state = &cap.state;
@@ -482,11 +747,56 @@ fn eval_exploitability_state(
         .with_row_side(row_side)
         .with_abstraction(abstraction)
         .with_heuristic_leaf(heuristic_leaf)
-        .with_rollout_samples(rollout_samples);
+        .with_rollout_samples(rollout_samples)
+        .with_leaf_mode(leaf_mode);
     let row_actions = game.actions(state, 0);
     let col_actions = game.actions(state, 1);
-    let sol = solve_finite_horizon(&game, matrix_iterations);
-    let rep = exploitability(&game, &sol);
+    let budgeted = solve_finite_horizon_with_budget(&game, matrix_iterations, budget);
+    let sol = &budgeted.solution;
+    let budget_fields = (
+        budgeted.budget_exceeded,
+        budgeted.transitions,
+        budgeted.states_expanded,
+        budgeted.budget_fallbacks,
+    );
+    let base = json!({
+        "id": d.id,
+        "game_id": d.game_id,
+        "side": d.side,
+        "turn": d.turn,
+        "turn_bucket": d.strata.turn_bucket,
+        "row_side": row_side,
+        "row_actions": row_actions.len(),
+        "col_actions": col_actions.len(),
+        "value_nash": sol.value,
+        "states_solved": sol.states_solved,
+        "leaf_evaluations": sol.leaf_evaluations,
+        "budget_exceeded": budget_fields.0,
+        "transitions": budget_fields.1,
+        "states_expanded": budget_fields.2,
+        "budget_fallbacks": budget_fields.3,
+    });
+    if budgeted.budget_exceeded {
+        // 预算触顶：显式降级（不再跑 BR/exploitability/calibration，避免继续放大耗时）。
+        let mut v = base;
+        if let Some(obj) = v.as_object_mut() {
+            for key in [
+                "br_gap",
+                "row_best_response",
+                "col_best_response",
+                "value_br_hc_v2",
+                "real_gap",
+                "policy_nodes",
+                "policy_fallback_nodes",
+                "abstraction_calibration",
+                "leaf_calibration",
+            ] {
+                obj.insert(key.into(), Value::Null);
+            }
+        }
+        return v;
+    }
+    let rep = exploitability(&game, sol);
     let mut policy = |st: &BattleState, acts: &[BattleAction]| -> Option<Vec<f64>> {
         hc_policy_weights(model, st, col_side, acts, abstraction)
     };
@@ -505,28 +815,22 @@ fn eval_exploitability_state(
     } else {
         None
     };
-    json!({
-        "id": d.id,
-        "game_id": d.game_id,
-        "side": d.side,
-        "turn": d.turn,
-        "turn_bucket": d.strata.turn_bucket,
-        "row_side": row_side,
-        "row_actions": row_actions.len(),
-        "col_actions": col_actions.len(),
-        "value_nash": sol.value,
-        "br_gap": rep.exploitability,
-        "row_best_response": rep.row_best_response,
-        "col_best_response": rep.col_best_response,
-        "value_br_hc_v2": br.value,
-        "real_gap": real_gap,
-        "policy_nodes": br.nodes,
-        "policy_fallback_nodes": br.fallback_nodes,
-        "states_solved": sol.states_solved,
-        "leaf_evaluations": sol.leaf_evaluations,
-        "abstraction_calibration": calib,
-        "leaf_calibration": leaf_calib,
-    })
+    let mut v = base;
+    if let Some(obj) = v.as_object_mut() {
+        obj.insert("br_gap".into(), json!(rep.exploitability));
+        obj.insert("row_best_response".into(), json!(rep.row_best_response));
+        obj.insert("col_best_response".into(), json!(rep.col_best_response));
+        obj.insert("value_br_hc_v2".into(), json!(br.value));
+        obj.insert("real_gap".into(), json!(real_gap));
+        obj.insert("policy_nodes".into(), json!(br.nodes));
+        obj.insert("policy_fallback_nodes".into(), json!(br.fallback_nodes));
+        obj.insert(
+            "abstraction_calibration".into(),
+            calib.unwrap_or(Value::Null),
+        );
+        obj.insert("leaf_calibration".into(), leaf_calib.unwrap_or(Value::Null));
+    }
+    v
 }
 
 fn argmax_index(vals: &[f64]) -> usize {
@@ -629,10 +933,7 @@ fn eval_hc_decision(
     let actual_class = engine_action_class(state, 1, &legal_opp[a1_idx]);
     let p_actual = pi[a1_idx];
     let nll = -p_actual.max(1e-12).ln();
-    let rank = 1 + pi
-        .iter()
-        .filter(|p| **p > p_actual + 1e-15)
-        .count();
+    let rank = 1 + pi.iter().filter(|p| **p > p_actual + 1e-15).count();
     let result = json!({
         "id": d.id,
         "game_id": d.game_id,
@@ -656,6 +957,163 @@ fn eval_hc_decision(
         "pi_fallback": pi_fallback,
     });
     (Some(result), "ok")
+}
+
+fn run_endgame_scan(
+    bundle: &FrozenBundle,
+    config: &EndgameConfig,
+    frozen_path: &Path,
+    out_path: &Path,
+    started: &Instant,
+) -> Result<()> {
+    let mut decisions_total = 0usize;
+    let mut action_selection_total = 0usize;
+    let mut forced_switch_total = 0usize;
+    let mut phase_counts: BTreeMap<String, usize> = BTreeMap::new();
+    let mut by_kind_phase: BTreeMap<String, BTreeMap<String, usize>> = BTreeMap::new();
+    let mut action_alive_pair_hist: BTreeMap<String, usize> = BTreeMap::new();
+    let mut action_lives_pair_hist: BTreeMap<String, usize> = BTreeMap::new();
+    let mut action_legal_hist: BTreeMap<String, usize> = BTreeMap::new();
+    let mut action_endgame_unknown_hist: BTreeMap<String, usize> = BTreeMap::new();
+    let mut action_reason_counts: BTreeMap<String, usize> = BTreeMap::new();
+    let mut action_final_life = 0usize;
+    let mut endgame_games: BTreeSet<String> = BTreeSet::new();
+    let mut gto_games: BTreeSet<String> = BTreeSet::new();
+    let mut replay_errors: Vec<String> = Vec::new();
+    let mut per_game: Vec<Value> = Vec::new();
+
+    for game in &bundle.source_games {
+        let mut game_phase: BTreeMap<String, usize> = BTreeMap::new();
+        let mut game_action_decisions = 0usize;
+        let res = replay_frozen_game(game, &bundle.global_pool, |visit| {
+            let kind = match visit.kind {
+                "action_selection" => EndgameDecisionKind::ActionSelection,
+                "forced_switch" => EndgameDecisionKind::ForcedSwitch,
+                _ => EndgameDecisionKind::Other,
+            };
+            let a = assess_endgame(
+                visit.state,
+                visit.side,
+                &visit.visibility,
+                kind,
+                config,
+                None,
+            );
+            let phase = a.phase.as_str().to_string();
+            decisions_total += 1;
+            *phase_counts.entry(phase.clone()).or_insert(0) += 1;
+            *by_kind_phase
+                .entry(visit.kind.to_string())
+                .or_default()
+                .entry(phase.clone())
+                .or_insert(0) += 1;
+            *game_phase.entry(phase).or_insert(0) += 1;
+            match kind {
+                EndgameDecisionKind::ActionSelection => {
+                    action_selection_total += 1;
+                    game_action_decisions += 1;
+                    *action_alive_pair_hist
+                        .entry(format!("{}x{}", a.metrics.alive_self, a.metrics.alive_opp))
+                        .or_insert(0) += 1;
+                    *action_lives_pair_hist
+                        .entry(format!("{}x{}", a.metrics.lives_self, a.metrics.lives_opp))
+                        .or_insert(0) += 1;
+                    *action_legal_hist
+                        .entry(a.metrics.legal_actions_self.to_string())
+                        .or_insert(0) += 1;
+                    if a.is_endgame {
+                        *action_endgame_unknown_hist
+                            .entry(a.metrics.opp_active_unknown_skills.to_string())
+                            .or_insert(0) += 1;
+                    }
+                    if a.final_life {
+                        action_final_life += 1;
+                    }
+                    for r in &a.reasons {
+                        *action_reason_counts
+                            .entry(r.as_str().to_string())
+                            .or_insert(0) += 1;
+                    }
+                    if a.is_endgame {
+                        endgame_games.insert(game.game_id.clone());
+                    }
+                    if a.gto_candidate {
+                        gto_games.insert(game.game_id.clone());
+                    }
+                }
+                EndgameDecisionKind::ForcedSwitch => {
+                    forced_switch_total += 1;
+                }
+                EndgameDecisionKind::Other => {}
+            }
+            Ok(())
+        });
+        if let Err(e) = res {
+            replay_errors.push(format!("{}: {}", game.game_id, e));
+        }
+        per_game.push(json!({
+            "game_id": game.game_id,
+            "action_selection": game_action_decisions,
+            "phase_counts": game_phase,
+        }));
+    }
+
+    let report = json!({
+        "schema": "solver_scout_endgame_scan/v1",
+        "mode": "endgame_scan",
+        "endgame_schema": ENDGAME_ASSESSMENT_SCHEMA,
+        "frozen": frozen_path.file_name().and_then(|s| s.to_str()).unwrap_or(""),
+        "frozen_seed": bundle.meta.seed,
+        "engine_source_hash": manifest::engine_source_hash().unwrap_or_else(|| "unknown".into()),
+        "config": {
+            "initial_lives": config.initial_lives,
+            "endgame_lives_ratio": config.endgame_lives_ratio,
+            "lives_cap": config.lives_cap(),
+            "endgame_max_alive_per_side": config.endgame_max_alive_per_side,
+            "gto_max_legal_actions": config.gto_max_legal_actions,
+            "gto_max_unknown_active_skills": config.gto_max_unknown_active_skills,
+            "final_life_at_most": config.final_life_at_most,
+            "require_action_selection_for_gto": config.require_action_selection_for_gto,
+        },
+        "validity": {
+            "games": bundle.source_games.len(),
+            "decisions_total": decisions_total,
+            "replay_errors": replay_errors,
+        },
+        "summary": {
+            "phase_counts": phase_counts,
+            "by_kind_phase": by_kind_phase,
+            "action_selection": {
+                "n": action_selection_total,
+                "alive_pair_hist": action_alive_pair_hist,
+                "lives_pair_hist": action_lives_pair_hist,
+                "legal_hist": action_legal_hist,
+                "endgame_unknown_hist": action_endgame_unknown_hist,
+                "reason_counts": action_reason_counts,
+                "final_life": action_final_life,
+                "games_with_endgame": endgame_games.len(),
+                "games_with_gto_candidate": gto_games.len(),
+            },
+            "forced_switch": {
+                "n": forced_switch_total,
+            },
+        },
+        "per_game": per_game,
+    });
+    if let Some(parent) = out_path.parent() {
+        std::fs::create_dir_all(parent).ok();
+    }
+    std::fs::write(out_path, serde_json::to_string_pretty(&report)?)?;
+    eprintln!(
+        "[solver-scout] endgame_scan done: decisions={} action_selection={} forced_switch={} phase_counts={:?} elapsed_ms={} out={}",
+        decisions_total,
+        action_selection_total,
+        forced_switch_total,
+        phase_counts,
+        started.elapsed().as_millis(),
+        out_path.display()
+    );
+    Ok(())
 }
 
 fn main() -> Result<()> {
@@ -683,6 +1141,11 @@ fn main() -> Result<()> {
             .join(&args.human_clone_prior)
     };
     let bundle = load_bundle(&frozen_path)?;
+    if args.mode == "endgame_scan" {
+        let config = endgame_config_from_args(&args);
+        run_endgame_scan(&bundle, &config, &frozen_path, &out_path, &started)?;
+        return Ok(());
+    }
     let model = Arc::new(
         HumanCloneModel::load_path(&prior_path)
             .with_context(|| format!("加载 human_clone prior 失败: {}", prior_path.display()))?,
@@ -693,6 +1156,7 @@ fn main() -> Result<()> {
         "heuristic" => true,
         other => bail!("未知 leaf-rollout: {other}（期望 random | heuristic）"),
     };
+    let leaf_mode = parse_leaf_mode(&args.endgame_leaf_mode)?;
     let threads = if args.threads == 0 {
         std::thread::available_parallelism()
             .map(|n| n.get())
@@ -703,6 +1167,168 @@ fn main() -> Result<()> {
     };
 
     match args.mode.as_str() {
+        "endgame_gto_eval" => {
+            let config = endgame_config_from_args(&args);
+            let budget = solver_budget_from_args(&args);
+            let (captured, errors, candidates_found) = capture_endgame_gto_states(
+                &bundle,
+                &config,
+                args.limit,
+                args.endgame_gto_both_sides,
+            );
+            eprintln!(
+                "[solver-scout] endgame_gto_eval: candidates_found={} selected={} errors={}",
+                candidates_found,
+                captured.len(),
+                errors.len()
+            );
+            let results: Mutex<Vec<Option<Value>>> =
+                Mutex::new((0..captured.len()).map(|_| None).collect());
+            let next = AtomicUsize::new(0);
+            let horizon = args.horizon.max(1);
+            let rollout_turns = args.rollout_turns.max(1);
+            let rollout_samples = args.rollout_samples.max(1);
+            let matrix_iterations = args.matrix_iterations.max(1);
+            std::thread::scope(|scope| {
+                for _ in 0..threads.min(captured.len().max(1)) {
+                    let next = &next;
+                    let results = &results;
+                    let captured = &captured;
+                    let model = &model;
+                    scope.spawn(move || loop {
+                        let i = next.fetch_add(1, Ordering::Relaxed);
+                        if i >= captured.len() {
+                            break;
+                        }
+                        let t0 = Instant::now();
+                        let mut v = eval_exploitability_state(
+                            &captured[i],
+                            model,
+                            abstraction,
+                            horizon,
+                            rollout_turns,
+                            rollout_samples,
+                            heuristic_leaf,
+                            matrix_iterations,
+                            false,
+                            leaf_mode,
+                            budget,
+                        );
+                        let elapsed_ms = t0.elapsed().as_millis() as f64;
+                        if let Some(obj) = v.as_object_mut() {
+                            obj.insert("solve_elapsed_ms".into(), json!(elapsed_ms));
+                            if let Some(e) = &captured[i].endgame {
+                                obj.insert(
+                                    "endgame".into(),
+                                    serde_json::to_value(e).unwrap_or(Value::Null),
+                                );
+                            }
+                        }
+                        let mut guard = results.lock().unwrap();
+                        guard[i] = Some(v);
+                    });
+                }
+            });
+            let mut state_results: Vec<Value> = results
+                .into_inner()
+                .unwrap()
+                .into_iter()
+                .flatten()
+                .collect();
+            state_results.sort_by(|a, b| {
+                a["id"]
+                    .as_str()
+                    .unwrap_or("")
+                    .cmp(b["id"].as_str().unwrap_or(""))
+            });
+            let value_nash = result_f64(&state_results, "value_nash");
+            let br_gap = result_f64(&state_results, "br_gap");
+            let real_gap = result_f64(&state_results, "real_gap");
+            let states_solved = result_f64(&state_results, "states_solved");
+            let leaf_evaluations = result_f64(&state_results, "leaf_evaluations");
+            let solve_elapsed = result_f64(&state_results, "solve_elapsed_ms");
+            let budget_exceeded_count = state_results
+                .iter()
+                .filter(|v| v.get("budget_exceeded").and_then(Value::as_bool) == Some(true))
+                .count();
+            let transitions = result_f64(&state_results, "transitions");
+            let states_expanded = result_f64(&state_results, "states_expanded");
+            let budget_fallbacks = result_f64(&state_results, "budget_fallbacks");
+            let mut elapsed_sorted = solve_elapsed.clone();
+            elapsed_sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+            let elapsed_p90 = if elapsed_sorted.is_empty() {
+                Value::Null
+            } else {
+                let idx = ((elapsed_sorted.len() - 1) as f64 * 0.9).floor() as usize;
+                json!(elapsed_sorted[idx])
+            };
+            let report = json!({
+                "schema": "solver_scout_endgame_gto_eval/v1",
+                "mode": "endgame_gto_eval",
+                "endgame_schema": ENDGAME_ASSESSMENT_SCHEMA,
+                "frozen": frozen_path.file_name().and_then(|s| s.to_str()).unwrap_or(""),
+                "frozen_seed": bundle.meta.seed,
+                "engine_source_hash": manifest::engine_source_hash().unwrap_or_else(|| "unknown".into()),
+                "config": {
+                    "endgame": serde_json::to_value(&config).unwrap_or(Value::Null),
+                    "abstraction": abstraction_label(abstraction),
+                    "horizon": horizon,
+                    "rollout_samples": rollout_samples,
+                    "leaf_rollout": args.leaf_rollout.as_str(),
+                    "leaf_mode": leaf_mode_label(leaf_mode),
+                    "rollout_turns": rollout_turns,
+                    "matrix_iterations": matrix_iterations,
+                    "limit": args.limit,
+                    "threads": threads,
+                    "endgame_gto_both_sides": args.endgame_gto_both_sides,
+                    "budget": {
+                        "max_states": budget.max_states,
+                        "max_leaf_evaluations": budget.max_leaf_evaluations,
+                        "max_transitions": budget.max_transitions,
+                        "unlimited": budget.is_unlimited(),
+                    },
+                },
+                "validity": {
+                    "games": bundle.source_games.len(),
+                    "gto_candidates_found": candidates_found,
+                    "states_selected": captured.len(),
+                    "replay_errors": errors,
+                },
+                "summary": {
+                    "n": state_results.len(),
+                    "value_nash_mean": mean_or_null(&value_nash),
+                    "br_gap_mean": mean_or_null(&br_gap),
+                    "br_gap_max": max_or_null(&br_gap),
+                    "real_gap_mean": mean_or_null(&real_gap),
+                    "states_solved_mean": mean_or_null(&states_solved),
+                    "states_solved_max": max_or_null(&states_solved),
+                    "leaf_evaluations_mean": mean_or_null(&leaf_evaluations),
+                    "leaf_evaluations_max": max_or_null(&leaf_evaluations),
+                    "solve_elapsed_ms_mean": mean_or_null(&solve_elapsed),
+                    "solve_elapsed_ms_p90": elapsed_p90,
+                    "solve_elapsed_ms_max": max_or_null(&solve_elapsed),
+                    "solve_elapsed_ms_total": json!(solve_elapsed.iter().sum::<f64>()),
+                    "budget_exceeded_count": budget_exceeded_count,
+                    "transitions_mean": mean_or_null(&transitions),
+                    "transitions_max": max_or_null(&transitions),
+                    "states_expanded_mean": mean_or_null(&states_expanded),
+                    "states_expanded_max": max_or_null(&states_expanded),
+                    "budget_fallbacks_mean": mean_or_null(&budget_fallbacks),
+                    "budget_fallbacks_max": max_or_null(&budget_fallbacks),
+                },
+                "state_results": state_results,
+            });
+            if let Some(parent) = out_path.parent() {
+                std::fs::create_dir_all(parent).ok();
+            }
+            std::fs::write(&out_path, serde_json::to_string_pretty(&report)?)?;
+            eprintln!(
+                "[solver-scout] endgame_gto_eval done: states={} elapsed_ms={} out={}",
+                state_results.len(),
+                started.elapsed().as_millis(),
+                out_path.display()
+            );
+        }
         "exploitability" => {
             let selected = apply_ids_filter(
                 select_exploitability_decisions(&bundle, args.per_stratum.max(1)),
@@ -745,6 +1371,8 @@ fn main() -> Result<()> {
                             heuristic_leaf,
                             matrix_iterations,
                             with_leaf_calib,
+                            LeafEvalMode::Rollout,
+                            SolverBudget::unlimited(),
                         );
                         let mut guard = results.lock().unwrap();
                         guard[i] = Some(v);
@@ -799,7 +1427,10 @@ fn main() -> Result<()> {
             );
         }
         "hc_search_check" => {
-            let selected = apply_ids_filter(select_hc_decisions(&bundle, args.limit), args.ids.as_deref());
+            let selected = apply_ids_filter(
+                select_hc_decisions(&bundle, args.limit),
+                args.ids.as_deref(),
+            );
             let (captured, errors) = capture_states(&bundle, &selected);
             eprintln!(
                 "[solver-scout] hc_search_check: selected={} captured={} errors={}",
@@ -896,7 +1527,9 @@ fn main() -> Result<()> {
                 out_path.display()
             );
         }
-        other => bail!("未知 mode: {other}（期望 exploitability | hc_search_check）"),
+        other => {
+            bail!("未知 mode: {other}（期望 exploitability | hc_search_check | endgame_scan | endgame_gto_eval）")
+        }
     }
     Ok(())
 }

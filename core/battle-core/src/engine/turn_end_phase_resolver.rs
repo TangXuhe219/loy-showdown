@@ -112,11 +112,12 @@ impl TurnEndPhaseResolver {
     ///
     /// 计时口径（用户 2026-09-25 裁定）：「a 回合施加 N 回合冷却 ⇒ 第 a+N+1
     /// 回合可用」⇒ 施加回合末 **不**递减（否则 off-by-one）；之后每回合末 -1，
-    /// 归零移除。覆盖双方**全部非阵亡精灵**（含场下——冷却场下正常计时）。
+    /// 归零移除。只计持有者可行动的在场回合，换下与返场均不消耗冷却。
     pub fn tick_skill_cooldowns(state: &mut BattleState) {
-        for side in &mut state.sides {
-            for pet in &mut side.pets {
-                if pet.fainted {
+        for (idx,side) in state.sides.iter_mut().enumerate() {
+            for (slot,pet) in side.pets.iter_mut().enumerate() {
+                if pet.fainted || slot != side.current_idx || state.switched_in_this_turn.contains(&idx) {
+                    pet.cooldowns_applied_this_turn.clear();
                     continue;
                 }
                 // 本回合新施加的冷却跳过（一次性消费标记）
@@ -215,6 +216,14 @@ impl TurnEndPhaseResolver {
             return true;
         }
         // 全局清理（仅执行 1 次，不受触发次数循环影响）
+        // 血气在最后一轮回合末效果之后解除。回到 1 不是治疗。
+        for side in &mut state.sides {
+            for pet in &mut side.pets {
+                if std::mem::take(&mut pet.blood_guard_this_turn) && !pet.fainted && pet.current_hp == 0 {
+                    pet.current_hp = 1;
+                }
+            }
+        }
         Self::global_cleanup(state);
 
         false
@@ -286,13 +295,19 @@ impl TurnEndPhaseResolver {
         // 经统一回复漏斗（拦截链 + 钳 energy_cap），消费后清零。
         // 位置在光合印记之前（均为回合末回能，相对顺序待实机 [TODO·ADR-305]）。
         let delayed_gain = state.sides[side_idx].current_pet().delayed_gain_energy;
-        if delayed_gain > 0 {
+        if delayed_gain > 0 && state.sides[side_idx].current_pet()
+            .trait_buffs.get("冥暗诅咒到期").copied().unwrap_or(0) <= state.turn {
+            state.sides[side_idx].current_pet_mut().trait_buffs.remove("冥暗诅咒到期");
             let mut gained = 0;
             engine.ability_hooks.with_energy_and_heal_callback(state, side_idx, &mut |st| {
                 gained = engine.gain_energy_with_interception(st, side_idx, delayed_gain);
             });
             state.sides[side_idx].current_pet_mut().delayed_gain_energy = 0;
             if gained > 0 {
+                state.add_event(BattleEvent::SettlementEnergy {
+                    pet_id: state.sides[side_idx].current_pet().spec.id.clone(),
+                    source: "delayed".into(), amount: gained,
+                });
                 let pet = state.sides[side_idx].current_pet();
                 state.add_log(format!(
                     "  冥暗诅咒延迟回复：{} +{} 能量（{}/{}）",
@@ -319,6 +334,10 @@ impl TurnEndPhaseResolver {
                 energy_cap = pet.energy_cap;
             });
             if gained > 0 {
+                state.add_event(BattleEvent::SettlementEnergy {
+                    pet_id: state.sides[side_idx].current_pet().spec.id.clone(),
+                    source: "photo".into(), amount: gained,
+                });
                 state.add_log(format!(
                     "  {} 光合印记 +{} 能量 (印记:{}层, 能量:{}/{})",
                     name, gained, photo_stacks, energy, energy_cap
@@ -335,7 +354,7 @@ impl TurnEndPhaseResolver {
             let mut actual = 0;
             if heal_amount > 0 {
                 engine.ability_hooks.with_energy_and_heal_callback(state, side_idx, &mut |st| {
-                    actual = engine.heal_with_interception(st, side_idx, heal_amount, false);
+                    actual = engine.heal_from(st, side_idx, heal_amount, false, "photosynthesis_hot");
                 });
             }
             // 伪造账单和戏耍都能在回复回调中造成力竭，不能依赖下一方的结算。
@@ -425,7 +444,7 @@ impl TurnEndPhaseResolver {
                 ));
                 state.add_event(BattleEvent::StatusTick {
                     pet_id: state.sides[side_idx].current_pet().spec.id.clone(),
-                    status_type: "poison".to_string(),
+                    status_type: "poison_mark".to_string(),
                     damage: actual,
                 });
                 if type_modifier != 1.0 {
@@ -585,7 +604,7 @@ impl TurnEndPhaseResolver {
             return;
         }
         engine.ability_hooks.with_energy_and_heal_callback(state, side_idx, &mut |st| {
-            let healed = engine.heal_with_interception(st, side_idx, amount, true);
+            let healed = engine.heal_from(st, side_idx, amount, true, "parasite");
             let pet = st.sides[side_idx].current_pet();
             if healed > 0 {
                 st.add_log(format!(
@@ -602,13 +621,11 @@ impl TurnEndPhaseResolver {
         });
     }
 
-    /// 灼烧 tick — 2%×层数 maxHp，先扣血后层数减半（向下取整）。
-    ///
-    /// onBurnTick 钩子允许特性修改衰减后的层数（焰色反应转中毒、煤渣草增长）。
-    fn apply_burn_tick(state: &mut BattleState, engine: &BattleEngine, side_idx: usize) -> bool {
+    /// 仅触发灼烧伤害及监听。充分燃烧在行动时调用，层数只在回合末衰减。
+    pub(crate) fn burn_damage_now(state: &mut BattleState, engine: &BattleEngine, side_idx: usize) -> i32 {
         let burn_stacks = state.sides[side_idx].current_pet().status_stacks(StatusType::Burn);
         if burn_stacks <= 0 {
-            return false;
+            return 0;
         }
         let (damage, type_modifier, modifier) = {
             let pet = state.sides[side_idx].current_pet();
@@ -643,10 +660,23 @@ impl TurnEndPhaseResolver {
             engine.ability_hooks.on_opponent_status_tick(
                 state, opponent_idx, side_idx, StatusType::Burn, actual);
         }
+        burn_stacks
+    }
+
+    fn apply_burn_tick(state: &mut BattleState, engine: &BattleEngine, side_idx: usize) -> bool {
+        let burn_stacks = Self::burn_damage_now(state, engine, side_idx);
+        if burn_stacks == 0 { return false; }
+        let opponent_idx = state.opponent_index(side_idx);
 
         // 层数减半（向下取整），onBurnTick 钩子可修改衰减结果
         let default_decayed = burn_stacks / 2;
-        let new_stacks = engine.ability_hooks.on_burn_tick(state, side_idx, burn_stacks, default_decayed);
+        let mut new_stacks = engine.ability_hooks.on_burn_tick(state, side_idx, burn_stacks, default_decayed);
+        let active = |name: &str| state.sides.iter().any(|side| !side.current_pet().fainted
+            && side.current_pet().spec.trait_name.as_deref() == Some(name));
+        if active("煤渣草") { new_stacks = burn_stacks * 2; }
+        if new_stacks < burn_stacks && active("焰色反应") && !state.sides[side_idx].current_pet().fainted {
+            state.sides[side_idx].current_pet_mut().add_status(StatusType::Poison, burn_stacks - new_stacks);
+        }
         if new_stacks <= 0 {
             let pet = state.sides[side_idx].current_pet_mut();
             pet.status_effects.retain(|s| s.r#type != StatusType::Burn);
@@ -864,6 +894,14 @@ impl TurnEndPhaseResolver {
         // 新换上的精灵如有待返场状态也应正常处理（对齐 Dart）。
         if state.sides[side_idx].current_pet().fainted {
             return false;
+        }
+        let turn = state.turn;
+        let pet = state.sides[side_idx].current_pet_mut();
+        if pet.reboot_until.is_some_and(|end| turn <= end) && pet.reboot_last != Some(turn) {
+            pet.reboot_last = Some(turn);
+            state.add_log("  [重启] 回合末返场".to_owned());
+            return crate::engine::switch_phase_resolver::SwitchPhaseResolver::perform_instant_switch_out_and_in(
+                state, engine, side_idx);
         }
         if !state.sides[side_idx].current_pet().pending_return_this_turn {
             return false;
@@ -1249,7 +1287,7 @@ mod tests {
         TurnEndPhaseResolver::resolve(&mut state, &engine());
         let ticks = status_ticks(&state, before);
         assert_eq!(ticks.len(), 1, "仅中毒印记一个 tick 源: {:?}", ticks);
-        assert_eq!(ticks[0].1, "poison");
+        assert_eq!(ticks[0].1, "poison_mark");
         assert_eq!(ticks[0].2, 6, "3%×2层×100HP");
     }
 
@@ -1637,5 +1675,22 @@ mod tests {
         // 次数不被 tick 改动（次数只由使用动作消耗）
         assert_eq!(state.sides[0].resonance_uses_left, 1);
         assert_eq!(state.sides[1].resonance_cooldown, 0);
+    }
+
+    #[test]
+    fn blood_guard_restores_one_only_once() {
+        let mut state = create_test_state();
+        let pet = state.sides[0].current_pet_mut();
+        pet.blood_guard_this_turn = true;
+        pet.current_hp = 1;
+        assert_eq!(pet.take_damage(9), 1);
+        assert_eq!(pet.current_hp, 0);
+        assert!(!pet.fainted);
+        TurnEndPhaseResolver::resolve(&mut state, &engine());
+        let pet = state.sides[0].current_pet_mut();
+        assert_eq!(pet.current_hp, 1);
+        assert!(!pet.blood_guard_this_turn);
+        pet.take_damage(1);
+        assert!(pet.fainted);
     }
 }

@@ -297,6 +297,17 @@ impl TraitRegistry {
         // 第九批 - 能量/能耗相关
         reg.register("慢热型", Box::new(super::ManReXingTrait));
         reg.register("多人宿舍", Box::new(super::DuoRenSuSheTrait));
+        struct HappyChime;
+        impl Trait for HappyChime {
+            fn on_turn_end(&self, ctx: &mut dyn crate::engine::effect_context::EffectContext, side: usize) {
+                use crate::models::{battle_state::Weather, status_effect::StatusType};
+                if ctx.get_weather() == Weather::Dreamland {
+                    ctx.add_status_with_source(1 - side, StatusType::Parasite, 3, side);
+                    ctx.add_log("  [幸福铃音] 尝试施加3层寄生".to_owned());
+                }
+            }
+        }
+        reg.register("幸福铃音", Box::new(HappyChime));
         reg.register("珊瑚骨", Box::new(super::ShanHuGuTrait));
         // 第九批 - 传动/位置相关
         reg.register("机械变式", Box::new(super::JiXieBianShiTrait));
