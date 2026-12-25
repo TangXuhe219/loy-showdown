@@ -1,11 +1,16 @@
-use crate::abilities::r#trait::Trait;
-use crate::models::battle_state::BattleState;
+use crate::abilities::r#trait::{EntryType, Trait};
+use crate::engine::effect_context::EffectContext;
 use crate::models::pet_battle_state::PetBattleState;
 
-/// 构装契约者 — 敌方魔力值剩余1点时，双防+50%。
+/// 构装契约者读取入场瞬间的敌方魔力，站场期间不跟随魔力变化。
 pub struct GouZhuangQiYueZheTrait;
 impl Trait for GouZhuangQiYueZheTrait {
-    fn get_conditional_stat_bonus_with_state(&self, state: &BattleState, _side_idx: usize, _pet: &PetBattleState, stat: &str) -> f64 {
-        if stat == "defense" && state.sides[1 - _side_idx].lives <= 1 { 0.5 } else { 0.0 }
+    fn on_switch_in(&self, ctx: &mut dyn EffectContext, side: usize, _slot: usize, _entry: EntryType) {
+        let enabled = ctx.get_lives(ctx.opponent_index(side)) == 1;
+        ctx.add_trait_buff(side, "构装契约者", i32::from(enabled));
+    }
+
+    fn get_conditional_stat_bonus(&self, pet: &PetBattleState, stat: &str) -> f64 {
+        if stat == "defense" && pet.trait_buffs.get("构装契约者") == Some(&1) { 1.0 } else { 0.0 }
     }
 }
