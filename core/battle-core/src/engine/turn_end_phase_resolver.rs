@@ -273,6 +273,14 @@ impl TurnEndPhaseResolver {
         }
 
         // 全局清理（仅执行 1 次，不受触发次数循环影响）
+        // 血气在最后一轮回合末效果之后解除。回到 1 不是治疗。
+        for side in &mut state.sides {
+            for pet in &mut side.pets {
+                if std::mem::take(&mut pet.blood_guard_this_turn) && !pet.fainted && pet.current_hp == 0 {
+                    pet.current_hp = 1;
+                }
+            }
+        }
         Self::global_cleanup(state);
 
         false
@@ -1669,5 +1677,22 @@ mod tests {
         // 次数不被 tick 改动（次数只由使用动作消耗）
         assert_eq!(state.sides[0].resonance_uses_left, 1);
         assert_eq!(state.sides[1].resonance_cooldown, 0);
+    }
+
+    #[test]
+    fn blood_guard_restores_one_only_once() {
+        let mut state = create_test_state();
+        let pet = state.sides[0].current_pet_mut();
+        pet.blood_guard_this_turn = true;
+        pet.current_hp = 1;
+        assert_eq!(pet.take_damage(9), 1);
+        assert_eq!(pet.current_hp, 0);
+        assert!(!pet.fainted);
+        TurnEndPhaseResolver::resolve(&mut state, &engine());
+        let pet = state.sides[0].current_pet_mut();
+        assert_eq!(pet.current_hp, 1);
+        assert!(!pet.blood_guard_this_turn);
+        pet.take_damage(1);
+        assert!(pet.fainted);
     }
 }

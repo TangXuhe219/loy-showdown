@@ -553,8 +553,7 @@ impl SkillEffectHandler {
             }
             "血气" => {
                 let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.incoming_damage_multiplier_this_turn = Some(0.50);
-                pet.retain_hp_this_turn = true;
+                pet.incoming_damage_multiplier_this_turn = Some(0.40); // 保命由应对成功回调开启
             }
             "听桥" => {}
             "龙血" => {

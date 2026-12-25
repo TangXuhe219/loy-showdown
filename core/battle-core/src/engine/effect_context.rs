@@ -313,7 +313,7 @@ pub trait EffectContext {
     fn set_priority_delta(&mut self, side: usize, delta: i32);
     
     /// 设置锁血标记。
-    fn set_retain_hp(&mut self, side: usize);
+    fn enable_blood_guard(&mut self, side: usize);
     
     /// 设置下次技能免蓄力。
     fn set_next_skill_no_charge(&mut self, side: usize);
@@ -1429,8 +1429,8 @@ impl<'a> EffectContext for EngineContext<'a> {
         self.state.sides[side].current_pet_mut().pending_priority_delta = delta;
     }
     
-    fn set_retain_hp(&mut self, side: usize) {
-        self.state.sides[side].current_pet_mut().retain_hp_this_turn = true;
+    fn enable_blood_guard(&mut self, side: usize) {
+        self.state.sides[side].current_pet_mut().blood_guard_this_turn = true;
     }
     
     fn set_next_skill_no_charge(&mut self, side: usize) {
