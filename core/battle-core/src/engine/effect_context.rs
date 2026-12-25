@@ -279,6 +279,19 @@ pub trait EffectContext {
     
     /// 消耗能量。
     fn lose_energy(&mut self, side: usize, amount: i32);
+
+    /// Transfer only the amount actually removed. Gains may be capped.
+    fn steal_energy_from(&mut self, side: usize, target: usize, amount: i32) -> i32 {
+        let before = self.get_energy(target);
+        self.lose_energy(target, amount.min(before).max(0));
+        let taken = (before - self.get_energy(target)).max(0);
+        if taken > 0 {
+            self.gain_energy(side, taken);
+            self.on_successful_theft(side);
+        }
+        taken
+    }
+    fn on_successful_theft(&mut self, _side: usize) {}
     
     /// 设置本回合受伤倍率。
     fn set_damage_multiplier(&mut self, side: usize, multiplier: f64);
@@ -1166,6 +1179,12 @@ pub struct EngineContext<'a> {
     actual_damage: i32,
 }
 
+// Resource callbacks use the same registry for every turn on this worker.
+thread_local! {
+    static RESOURCE_TRAITS: crate::abilities::trait_registry::TraitRegistry =
+        crate::abilities::trait_registry::TraitRegistry::default_registry();
+}
+
 impl<'a> EngineContext<'a> {
     pub fn new(state: &'a mut BattleState, attacker_idx: usize, defender_idx: usize) -> Self {
         Self {
@@ -1183,6 +1202,17 @@ impl<'a> EngineContext<'a> {
             attacker_idx,
             defender_idx,
             actual_damage: 0,
+        }
+    }
+
+    fn notify_forced_loss(&mut self, side: usize, actual: i32) {
+        if actual > 0 && side != self.attacker_idx {
+            RESOURCE_TRAITS.with(|registry| {
+                if let Some(hook) = self.state.sides[side].current_pet().spec.trait_name.as_deref()
+                    .and_then(|name| registry.resolve(name)) {
+                    hook.on_forced_energy_loss(self, side, actual);
+                }
+            });
         }
     }
 }
@@ -1318,8 +1348,17 @@ impl<'a> EffectContext for EngineContext<'a> {
     }
     
     fn heal(&mut self, side: usize, amount: i32) {
-        let pet = &mut self.state.sides[side].current_pet_mut();
-        pet.heal(amount);
+        if amount <= 0 { return; }
+        RESOURCE_TRAITS.with(|registry| {
+            let hook = self.state.sides[side].current_pet().spec.trait_name.as_deref()
+                .and_then(|name| registry.resolve(name));
+            if hook.is_some_and(|h| h.on_before_heal(self.state, side, amount)) { return; }
+            let pet = self.state.sides[side].current_pet_mut();
+            let before = pet.current_hp;
+            pet.heal(amount);
+            let actual = (pet.current_hp - before).max(0);
+            if let Some(h) = hook { h.on_healed(self, side, amount, actual); }
+        });
     }
 
     fn heal_by_pet_idx(&mut self, side: usize, pet_idx: usize, amount: i32) -> i32 {
@@ -1345,7 +1384,17 @@ impl<'a> EffectContext for EngineContext<'a> {
             }
         };
         let pet = &mut self.state.sides[side].current_pet_mut();
+        let before = pet.energy;
         pet.gain_energy(reduced);
+        let gained = pet.energy - before;
+        if gained > 0 {
+            RESOURCE_TRAITS.with(|registry| {
+                if let Some(hook) = self.state.sides[side].current_pet().spec.trait_name.as_deref()
+                    .and_then(|name| registry.resolve(name)) {
+                    hook.on_energy_gained(self, side, gained);
+                }
+            });
+        }
     }
     
     fn set_next_turn_energy_recovery_delta(&mut self, side: usize, delta: i32) {
@@ -1356,10 +1405,19 @@ impl<'a> EffectContext for EngineContext<'a> {
         pet.pending_energy_recovery_delta_next_turn = delta;
     }
     
+    fn on_successful_theft(&mut self, side: usize) {
+        let pet = self.state.sides[side].current_pet_mut();
+        if pet.carried_skills().iter().take(4).any(|s| s.name == "灵扰")
+            && !pet.skill_overrides.get("灵扰").is_some_and(|o| o.hit_count_delta > 0) {
+            self.add_skill_hit_count_delta(side, "灵扰", 1);
+        }
+    }
+
     fn lose_energy(&mut self, side: usize, amount: i32) {
         let pet = &mut self.state.sides[side].current_pet_mut();
         let actual = pet.lose_energy(amount);
         self.state.total_energy_spent += actual;
+        self.notify_forced_loss(side, actual);
     }
     
     fn set_damage_multiplier(&mut self, side: usize, multiplier: f64) {
@@ -1914,9 +1972,15 @@ impl<'a> EffectContext for EngineContext<'a> {
     }
 
     fn lose_energy_all_pets(&mut self, side: usize, amount: i32) {
-        for pet in &mut self.state.sides[side].pets {
-            pet.lose_energy(amount);
+        let team = &mut self.state.sides[side];
+        let active = team.current_idx;
+        let mut lost = 0;
+        for (idx, pet) in team.pets.iter_mut().enumerate() {
+            let actual = pet.lose_energy(amount);
+            if idx == active { lost = actual; }
         }
+        // Use the actual active loss only. Bench losses never pay for a move.
+        self.notify_forced_loss(side, lost);
     }
 
     fn reset_skill_power_delta(&mut self, side: usize, skill_name: &str) {

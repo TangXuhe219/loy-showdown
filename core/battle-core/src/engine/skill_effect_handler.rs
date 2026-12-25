@@ -2623,16 +2623,18 @@ mod tests {
 
     // ── 雾气环绕：根据敌方技能能耗回血 ──
 
-    /// 测试雾气环绕：根据敌方技能总能耗/2回血。
+    /// 测试雾气环绕：回复敌方技能总能耗一半的能量。
     #[test]
     fn test_wu_qi_huan_rao() {
         let mut state = create_test_state();
         let registry = make_registry();
-        // 敌方默认技能能耗2 → 回 2/2 = 1 HP
+        // 敌方默认技能能耗2，回复1能量，生命不变。
+        state.sides[0].current_pet_mut().energy = 5;
         state.sides[0].current_pet_mut().current_hp = 80;
         let skill = BattleSkillSpec { name: "雾气环绕".to_string(), ..Default::default() };
         SkillEffectHandler::handle_status_effect(&mut state, &registry, 0, &skill);
-        assert_eq!(state.sides[0].current_pet().current_hp, 81);
+        assert_eq!(state.sides[0].current_pet().current_hp, 80);
+        assert_eq!(state.sides[0].current_pet().energy, 6);
     }
 
     // ── 贮藏：根据0能耗技能数加双攻 ──

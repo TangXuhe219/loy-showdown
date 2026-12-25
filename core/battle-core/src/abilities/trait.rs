@@ -453,6 +453,8 @@ pub trait Trait: Send + Sync {
 
     /// 自身获得能量时触发。
     fn on_energy_gained(&self, _ctx: &mut dyn EffectContext, _side_idx: usize, _amount: i32) {}
+    /// Actual loss inflicted by an opponent, separate from paying the actor's skill cost.
+    fn on_forced_energy_loss(&self, _ctx: &mut dyn EffectContext, _side: usize, _amount: i32) {}
 
     /// 自身回复生命时触发。
     fn on_healed(

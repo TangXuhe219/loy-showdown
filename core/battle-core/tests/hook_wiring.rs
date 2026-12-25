@@ -857,8 +857,7 @@ fn da_xue_qiu_freezes_after_two_distinct_ice_skills() {
 
 /// 整点报时（回合末特性）：累计消耗能量恰好 12 → 回满能量和生命（每场 1 次）。
 ///
-/// 消费链路：lose_energy 实际扣除量累加到 `total_energy_spent`（此前该字段
-/// 只写不读——写侧同样缺失，本批在主消耗点与 EffectContext::lose_energy 双点累加）。
+/// 只计施招精灵的实际支出，另测余额不足时未达门槛。
 #[test]
 fn zheng_dian_bao_shi_restores_at_exact_twelve_spent() {
     let engine = engine();
@@ -893,7 +892,13 @@ fn zheng_dian_bao_shi_restores_at_exact_twelve_spent() {
 
     // 回合 1：花 6 能量（10 → 4）
     engine.execute_turn(&mut state, use_skill(0), use_skill(0));
-    // 回合 2：再花 6 能量（4 → 0），累计恰好 12 → 回合末回满
+    // 先补足 2 点，确保第二次实付 6 点。只有 4 点时实际累计为 10。
+    assert_eq!(state.sides[0].current_pet().energy, 4);
+    let mut insufficient = state.clone();
+    engine.execute_turn(&mut insufficient, use_skill(1), use_skill(0));
+    assert_eq!(insufficient.sides[0].current_pet().cumulative_energy_spent, 10);
+    assert!(!insufficient.log.iter().any(|l| l.contains("[整点报时]")));
+    state.sides[0].current_pet_mut().energy = 6;
     engine.execute_turn(&mut state, use_skill(1), use_skill(0));
 
     assert!(
