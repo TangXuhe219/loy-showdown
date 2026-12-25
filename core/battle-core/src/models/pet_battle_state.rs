@@ -198,6 +198,9 @@ pub struct PetBattleState {
     pub last_morph_skill_name: Option<String>,
     /// 记录精灵通过 checkSwift 触发过的迅捷技能名。
     pub released_swift_skill_names: HashSet<String>,
+    // Only copied/granted skills need a snapshot. Native skills already live in spec.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub swift_guest_skills: Vec<(usize, BattleSkillSpec)>,
     /// **永久**获得迅捷的技能名（起飞加速 / 相争「本场战斗首次使用的技能获得迅捷」）。
     ///
     /// 用户 2026-11-07 口径：首次**使用**过该技能后整场带迅捷，之后每次主动换入
@@ -452,6 +455,24 @@ impl PetBattleState {
             self.fainted = !self.blood_guard_this_turn;
         }
         actual
+    }
+
+    pub fn remember_swift(&mut self, slot: usize, skill: &BattleSkillSpec) {
+        if !self.released_swift_skill_names.contains(&skill.name) {
+            self.released_swift_skill_names.insert(skill.name.clone());
+        }
+        if !self.spec.skills.iter().any(|s| s.name == skill.name)
+            && !self.swift_guest_skills.iter().any(|(_,s)| s.name == skill.name) {
+            self.swift_guest_skills.push((slot, skill.clone()));
+        }
+    }
+
+    // Stable native order, then guest skills by first use. Never iterate a HashSet for replay.
+    pub fn swift_history(&self) -> impl Iterator<Item=(usize, &BattleSkillSpec)> {
+        self.spec.skills.iter().enumerate()
+            .filter(|(i,s)| !self.spec.skills[..*i].iter().any(|prior| prior.name == s.name))
+            .chain(self.swift_guest_skills.iter().map(|(i,s)| (*i,s)))
+            .filter(|(_,s)| s.name != "疾风连袭" && self.released_swift_skill_names.contains(&s.name))
     }
 
     /// 回复 HP，返回实际回复量。
@@ -2198,6 +2219,7 @@ impl PetBattleState {
             skill_morphs: None,
             last_morph_skill_name: None,
             released_swift_skill_names: HashSet::new(),
+            swift_guest_skills: Vec::new(),
             permanent_swift_skill_names: HashSet::new(),
             ji_feng_lian_xi_use_count: 0,
             wing_skill_use_count: 0,

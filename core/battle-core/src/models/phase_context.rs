@@ -26,6 +26,7 @@ pub struct PhaseContext {
     /// 技能阶段：应对成功方索引。
     pub counter_success_side: Option<usize>,
     #[serde(default)]
+    pub chain_target: Option<(usize,usize)> ,
     pub inherited_on_exit: bool,
     pub contact_hits: i32,
     /// 技能阶段：是否为额外迸发执行。
