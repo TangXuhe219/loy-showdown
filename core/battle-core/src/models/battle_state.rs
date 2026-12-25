@@ -675,6 +675,11 @@ pub struct BattleState {
     pub opening_transmission_applied: bool,
     /// 当前自然回合数（从 1 开始）。
     pub natural_round: i32,
+    // Explicit replay inputs, independent of the machine clock.
+    #[serde(default)]
+    pub kingdom_weekend: bool,
+    #[serde(default)]
+    pub kingdom_night: bool,
     /// 当前天气。
     pub weather: Weather,
     /// 天气剩余自然回合数。
@@ -1021,6 +1026,8 @@ impl BattleState {
             turn: 1,
             opening_transmission_applied: false,
             natural_round: 1,
+            kingdom_weekend: false,
+            kingdom_night: false,
             weather: Weather::None,
             weather_turns: 0,
             winner: None,
