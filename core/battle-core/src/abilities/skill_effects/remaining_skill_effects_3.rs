@@ -2504,7 +2504,7 @@ impl SkillEffect for LunBanSkillEffect {
 ///
 /// 实现现状：
 /// - 明：敌方携光系时本次威力+50（get_conditional_fixed_power_bonus，
-///   light 且 defender.types.contains('light') 时返回 +50）——✅ 与文本一致。
+///   敌方携带任一光技能时返回 +50）——✅ 与文本一致。
 /// - 暗：**已按文本修正（DBT-ENGINE-016 收敛，2026-09-25）**——应对状态成功时把
 ///   被应对方该技能**整场替换为「透射」技能**（光系物攻、能耗 1）。此前为移植期
 ///   误读实现（`set_skill_pierce_this_turn` + 抬克制下限 = 无视抵抗），已废弃；
@@ -2536,7 +2536,7 @@ impl SkillEffect for TouJingShiYanSkillEffect {
             .unwrap_or(SkillChoice::Light);
         if choice != SkillChoice::Light { return 0; }
         let defender = &state.sides[1 - attacker_idx].current_pet();
-        if defender.spec.types.contains(&"light".to_string()) {
+        if defender.carried_skills().iter().take(4).any(|s| s.r#type == "light") {
             50
         } else {
             0

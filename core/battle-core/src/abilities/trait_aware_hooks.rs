@@ -782,12 +782,21 @@ impl AbilityHooks for TraitAwareHooks {
         attacker_idx: usize,
         skill: &BattleSkillSpec,
     ) -> Option<QiaoBianScope> {
-        // 查询双方特性
-        for side_idx in 0..2 {
-            if let Some(t) = self.trait_of(state, side_idx) {
-                if let Some(scope) =
-                    t.get_granted_qiao_bian_scope(state, side_idx, attacker_idx, skill)
-                {
+        // 齐鸣 grants a team-wide named target. A native skill scope was checked first.
+        if skill.r#type == "bug" && skill.name != "虫鸣" &&
+            state.sides[attacker_idx].pets.iter().any(|p| !p.fainted &&
+                (p.spec.trait_name.as_deref() == Some("齐鸣") ||
+                 p.stolen_trait_names.iter().any(|n| n == "齐鸣"))) {
+            return Some(QiaoBianScope { special: Some("bugSong".into()), ..Default::default() });
+        }
+        // No allocation for the normal non-morphing path. Only active holders
+        // can grant 换碟 / 魔术帽. Attacker first to keep side reversal symmetric.
+        for side_idx in [attacker_idx, 1 - attacker_idx] {
+            let pet = state.sides[side_idx].current_pet();
+            if pet.fainted { continue; }
+            for name in pet.spec.trait_name.iter().chain(&pet.stolen_trait_names) {
+                if let Some(scope) = self.registry.resolve(name).and_then(|t|
+                    t.get_granted_qiao_bian_scope(state, side_idx, attacker_idx, skill)) {
                     return Some(scope);
                 }
             }

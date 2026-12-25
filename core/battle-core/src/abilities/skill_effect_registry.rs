@@ -85,14 +85,24 @@ impl SkillEffectRegistry {
             .collect()
     }
 
+    // Snapshot listeners before dispatch. Effects may rotate or replace slots while
+    // iterating. Borrow the equipped slots and clone only actual passive listeners.
+    fn equipped_watchers(&self, pet: &crate::models::pet_battle_state::PetBattleState) -> Vec<BattleSkillSpec> {
+        let face = pet.carried_skills_override.as_deref().unwrap_or(&pet.spec.skills);
+        if pet.skill_replacements.is_none() && pet.skill_morphs.is_none()
+            && pet.qiao_bian_morphs.is_none() && pet.permanent_skill_name_replacements.is_empty() {
+            return self.filter_watchers(face.iter());
+        }
+        self.filter_watchers((0..face.len()).filter_map(|i| pet.action_skill_ref(i)))
+    }
+
     /// 触发入场时的被动监听钩子。
     ///
     /// 在引擎精灵入场流程中调用（首发首回合 / 替补换人入场 / 阵亡换入）。
     /// 遍历当前精灵的 runtimeSkills，对注册了被动监听的技能调用 [onInitialEntry]。
     pub fn invoke_initial_entry(&self, state: &mut BattleState, side_idx: usize, turn: i32) {
         let current_idx = state.sides[side_idx].current_idx;
-        let skills =
-            self.filter_watchers(state.sides[side_idx].pets[current_idx].spec.skills.iter());
+        let skills = self.equipped_watchers(&state.sides[side_idx].pets[current_idx]);
         if skills.is_empty() {
             return;
         }
@@ -115,8 +125,8 @@ impl SkillEffectRegistry {
         used_skill: &BattleSkillSpec,
     ) {
         let current_idx = state.sides[side_idx].current_idx;
-        let skills =
-            self.filter_watchers(state.sides[side_idx].pets[current_idx].spec.skills.iter());
+        let pet = &state.sides[side_idx].pets[current_idx];
+        let skills = self.equipped_watchers(pet);
         if skills.is_empty() {
             return;
         }
@@ -141,8 +151,7 @@ impl SkillEffectRegistry {
         result: &DamageResult,
     ) {
         let current_idx = state.sides[defender_idx].current_idx;
-        let skills =
-            self.filter_watchers(state.sides[defender_idx].pets[current_idx].spec.skills.iter());
+        let skills = self.equipped_watchers(&state.sides[defender_idx].pets[current_idx]);
         if skills.is_empty() {
             return;
         }
@@ -173,8 +182,7 @@ impl SkillEffectRegistry {
         countered_side: usize,
     ) {
         let current_idx = state.sides[side_idx].current_idx;
-        let skills =
-            self.filter_watchers(state.sides[side_idx].pets[current_idx].spec.skills.iter());
+        let skills = self.equipped_watchers(&state.sides[side_idx].pets[current_idx]);
         if skills.is_empty() {
             return;
         }
@@ -198,7 +206,7 @@ impl SkillEffectRegistry {
     /// 位于 [AbilityHooks.onSwitchOut] 之后、清除旧精灵状态之前。
     /// 遍历下场精灵的 runtimeSkills，对注册了被动监听的技能调用 [onSwitchOut]。
     pub fn invoke_switch_out(&self, state: &mut BattleState, side_idx: usize, old_pet_idx: usize) {
-        let skills = self.filter_watchers(state.sides[side_idx].pets[old_pet_idx].spec.skills.iter());
+        let skills = self.equipped_watchers(&state.sides[side_idx].pets[old_pet_idx]);
         if skills.is_empty() {
             return;
         }
@@ -218,8 +226,8 @@ impl SkillEffectRegistry {
     pub fn invoke_turn_start(&self, state: &mut BattleState, side_idx: usize, turn: i32) {
         let current_idx = state.sides[side_idx].current_idx;
         let pet = &state.sides[side_idx].pets[current_idx];
-        // 遍历原始技能列表（spec.skills + extraSkills），而非 runtimeSkills
-        let skills = self.filter_watchers(pet.spec.skills.iter().chain(pet.extra_skills.iter()));
+        let face = pet.carried_skills_override.as_deref().unwrap_or(&pet.spec.skills);
+        let skills = self.filter_watchers(face.iter().chain(pet.extra_skills.iter()));
         if skills.is_empty() {
             return;
         }
@@ -237,8 +245,7 @@ impl SkillEffectRegistry {
     /// 遍历当前精灵的 runtimeSkills，对注册了被动监听的技能调用 [onTurnEnd]。
     pub fn invoke_turn_end(&self, state: &mut BattleState, side_idx: usize, turn: i32) {
         let current_idx = state.sides[side_idx].current_idx;
-        let skills =
-            self.filter_watchers(state.sides[side_idx].pets[current_idx].spec.skills.iter());
+        let skills = self.equipped_watchers(&state.sides[side_idx].pets[current_idx]);
         if skills.is_empty() {
             return;
         }
@@ -264,8 +271,7 @@ impl SkillEffectRegistry {
             return;
         }
         let current_idx = state.sides[side_idx].current_idx;
-        let skills =
-            self.filter_watchers(state.sides[side_idx].pets[current_idx].spec.skills.iter());
+        let skills = self.equipped_watchers(&state.sides[side_idx].pets[current_idx]);
         if skills.is_empty() {
             return;
         }

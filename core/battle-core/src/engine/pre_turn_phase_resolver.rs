@@ -236,18 +236,13 @@ impl PreTurnPhaseResolver {
     /// 1.6 回合开始变形（取念/借用/复写）。
     fn phase_skill_morphs(state: &mut BattleState, engine: &BattleEngine) {
         state.add_log("═══ 1.6 回合开始变形 ═══".to_string());
-        // 骨架实现：按速度排序触发 invokeTurnStart
+        // 变形先于传动及回合开始特性，每回合仅触发一次
         let order = engine.sort_by_speed(state, &[0, 1]);
         for &side_idx in &order {
             if state.sides[side_idx].current_pet().fainted {
                 continue;
             }
-            // 触发技能变形（通过 SkillEffectRegistry）
-            // 骨架：仅记录日志
-            state.add_log(format!(
-                "  {} 回合开始变形检查",
-                state.sides[side_idx].current_pet().spec.name
-            ));
+            engine.skill_effect_registry.invoke_turn_start(state, side_idx, state.turn);
         }
     }
 
@@ -279,11 +274,10 @@ impl PreTurnPhaseResolver {
             // 技能源 = carried_skills()（**覆写感知**,用户 2026-09-25 裁定,DBT-ENGINE-015）：
             // 「隐藏条款」全量交换后,carried_skills_override 持有的新列表即为传动对象
             // （此前直读 spec.skills ⇒ 交换后传动按原始技能传动值排序,位置语义分叉）。
-            let skills = state.sides[i].current_pet().carried_skills();
-            let old_order = state.sides[i].current_pet().skill_slot_order.clone();
-            if skills.is_empty() || old_order.is_empty() {
-                continue;
-            }
+            let holder = state.sides[i].current_pet();
+            let face = holder.carried_skills_override.as_deref().unwrap_or(&holder.spec.skills);
+            let old_order = &holder.skill_slot_order;
+            if face.is_empty() || old_order.is_empty() { continue; }
 
             // 特性传动值覆写（key = 当前号位）
             let overrides = engine
@@ -294,47 +288,35 @@ impl PreTurnPhaseResolver {
             // P1-10：位置锁定查询（对齐 Dart :430-443 完全锁定方案）——
             // 遍历当前槽位，`is_position_locked` 为真（锁芯/主轴）则加入锁定槽。
             let mut locked = std::collections::HashSet::new();
-            for slot in 0..old_order.len() {
-                let idx = old_order[slot].max(0) as usize;
-                if let Some(skill) = skills.get(idx.min(skills.len().saturating_sub(1))) {
-                    if engine
-                        .skill_effect_registry
-                        .resolve(&skill.name)
-                        .map_or(false, |e| e.is_position_locked(state, i, skill))
-                    {
-                        locked.insert(slot as i32);
-                    }
+            // Resolve each live slot once. Most turns have no movement, and the
+            // normal four-slot case needs no heap buffer for the transmission values.
+            let mut inline = [0i32; 4];
+            let mut overflow;
+            let values = if old_order.len() <= inline.len() {
+                &mut inline[..old_order.len()]
+            } else {
+                overflow = vec![0i32; old_order.len()];
+                &mut overflow[..]
+            };
+            for (slot, &idx) in old_order.iter().enumerate() {
+                if idx < 0 || idx as usize >= face.len() { continue; }
+                let Some(skill) = holder.action_skill_ref(idx as usize) else { continue; };
+                if engine.skill_effect_registry.resolve(&skill.name)
+                    .is_some_and(|e| e.is_position_locked(state, i, skill)) {
+                    locked.insert(slot as i32);
+                    continue;
                 }
+                values[slot] = overrides.get(&(slot as i32)).copied().unwrap_or(skill.transmission);
             }
-
-            // 执行传动计算（槽位顺序感知初始化在计算器内完成）
-            // ADR-042 基建：本回合将消耗的传动总量 = 各槽位初始传动值之和
-            // （口径与计算器一致：锁定槽 0 / 覆写值优先 / 否则技能原始传动值），
-            // 累计到当前精灵 transmission_consumed，供风速仪「每累计传动 8」兑换。
-            let consumed_this_turn: i32 = (0..old_order.len())
-                .map(|slot| {
-                    if locked.contains(&(slot as i32)) {
-                        return 0;
-                    }
-                    if let Some(&v) = overrides.get(&(slot as i32)) {
-                        return v;
-                    }
-                    let idx = old_order[slot].max(0) as usize;
-                    skills.get(idx).map(|s| s.transmission).unwrap_or(0)
-                })
-                .sum();
-            state.sides[i].current_pet_mut().transmission_consumed += consumed_this_turn.max(0);
-
-            let new_order = engine
-                .transmission_calculator
-                .calculate(&skills, &old_order, &locked, &overrides);
+            if values.iter().all(|&v| v <= 0) { continue; }
+            let consumed_this_turn = values.iter().sum::<i32>().max(0);
+            let new_order = crate::engine::transmission_calculator::apply_transmission(values, old_order, &locked);
 
             // 检测变化（变化槽位的技能 ID 集合）+ 日志（对齐 Dart :462-463）
-            let pet_name = state.sides[i].current_pet().spec.name.clone();
             for (slot, &order_idx) in new_order.iter().enumerate() {
                 if order_idx != old_order[slot] {
                     let idx = order_idx.max(0) as usize;
-                    if let Some(skill) = skills.get(idx) {
+                    if let Some(skill) = holder.action_skill_ref(idx) {
                         changes_by_side[i].insert(skill.id.clone());
                     }
                 }
@@ -342,13 +324,15 @@ impl PreTurnPhaseResolver {
             if !changes_by_side[i].is_empty() {
                 state.add_log(format!(
                     "  [传动] {} 的技能位置变化：{} 个技能",
-                    pet_name,
+                    holder.spec.name,
                     changes_by_side[i].len()
                 ));
             }
 
             // 更新槽位顺序（滚动式累积：下回合从本结果继续）
-            state.sides[i].current_pet_mut().skill_slot_order = new_order;
+            let pet = state.sides[i].current_pet_mut();
+            pet.transmission_consumed += consumed_this_turn;
+            pet.skill_slot_order = new_order;
 
             // 按侧落库传动变化（P1-10 契约，供机械变式等按 side 读取；对齐 Dart :461）
             state.phase_context.last_transmission_changes[i] = changes_by_side[i].clone();
@@ -400,10 +384,6 @@ impl PreTurnPhaseResolver {
                 continue;
             }
             engine.ability_hooks.on_turn_start(state, side_idx);
-            // 阶段3.8：回合开始特性后触发被动监听 invokeTurnStart
-            // 遍历当前精灵原始技能列表（spec.skills + extra_skills），
-            // 对注册了被动监听的技能调用 on_turn_start。
-            engine.skill_effect_registry.invoke_turn_start(state, side_idx, state.turn);
         }
 
         // 特性可能造成伤害，检查阵亡

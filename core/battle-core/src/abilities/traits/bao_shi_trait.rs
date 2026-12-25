@@ -5,7 +5,7 @@ use crate::models::battle_state::BattleState;
 
 /// 暴食：主动换人入场回合自动使用第一个能量足够的龙系技能。
 ///
-/// 与"快锤"同型，区别为筛选条件（龙系 vs 能量≤3）。
+/// 与"快锤"同型，区别为筛选条件（龙系 vs 能耗<3）。
 pub struct BaoShiTrait;
 
 impl BaoShiTrait {
@@ -28,8 +28,16 @@ impl Trait for BaoShiTrait {
         ctx.add_trait_buff(_side_idx, Self::ENTRY_MARK_KEY, 1);
     }
 
-    fn check_swift(&self, _state: &BattleState, _side_idx: usize) -> Option<SwiftResult> {
-        // 查询型钩子：引擎根据特性名在 AbilityHooks 中执行迅捷检查。
-        None
+    fn check_swift(&self, state: &BattleState, side_idx: usize) -> Option<SwiftResult> {
+        let pet = state.sides[side_idx].current_pet();
+        if pet.burst_entry_turn != state.turn || !pet.trait_buffs.contains_key(Self::ENTRY_MARK_KEY) {
+            return None;
+        }
+        let face = pet.carried_skills_override.as_deref().unwrap_or(&pet.spec.skills);
+        face.iter().enumerate().find_map(|(i, skill)| {
+            (!skill.is_common && skill.r#type == "dragon" && skill.energy_cost <= pet.energy
+                && !pet.skill_cooldowns.contains_key(&skill.name))
+                .then_some(SwiftResult { skill_index: i as i32 })
+        })
     }
 }

@@ -4,11 +4,7 @@ use crate::models::pet_battle_state::PetBattleState;
 
 /// 保守派 — 总技能能耗 < 4 时，双防 +80%（条件型被动）。
 ///
-/// 效果由 [Trait.getConditionalStatBonus] 实时查询，本类不实现任何触发逻辑。
-/// 仅 defense 通道返回 0.8，toPetStats 中 defense 通道同时应用到双防。
-///
-/// 注意：Rust 版暂使用原始能耗之和（不含减免），与 Flutter 版使用有效能耗不同。
-/// 待引擎 cost reduction 通道就绪后对齐。
+/// 当前携带面逐槽按有效能耗计算，聚能、额外授予和空槽不计。
 pub struct BaoShouPaiTrait;
 
 impl BaoShouPaiTrait {
@@ -20,21 +16,18 @@ impl BaoShouPaiTrait {
 }
 
 impl Trait for BaoShouPaiTrait {
-    fn get_conditional_stat_bonus(&self, pet: &PetBattleState, stat: &str) -> f64 {
-        // (trait condition)
-        if stat != "defense" {
-            return 0.0;
-        }
-
-        // 计算当前所有携带技能的原始能耗之和
-        // TODO: 待引擎 cost reduction 通道就绪后改用有效能耗
-        let total_cost: i32 = pet.spec.skills.iter().map(|s| s.energy_cost).sum();
-
-        if total_cost < Self::TOTAL_ENERGY_THRESHOLD {
+    fn get_conditional_stat_bonus_with_state(&self, state: &BattleState, side: usize, pet: &PetBattleState, stat: &str) -> f64 {
+        if stat != "defense" { return 0.0; }
+        let face = pet.carried_skills_override.as_deref().unwrap_or(&pet.spec.skills);
+        crate::engine::legal_action_generator::PREVIEW_COST_ENGINE.with(|engine| {
+            let mut total = 0;
+            for (i, skill) in face.iter().enumerate() {
+                if skill.is_common || pet.vacant_morph(i) { continue; }
+                total += crate::engine::SkillPhaseResolver::preview_effective_energy_cost(state, engine, side, i);
+                if total >= Self::TOTAL_ENERGY_THRESHOLD { return 0.0; }
+            }
             Self::DEFENSE_BONUS_RATE
-        } else {
-            0.0
-        }
+        })
     }
 
     fn get_passive_bonus_label(
@@ -43,7 +36,7 @@ impl Trait for BaoShouPaiTrait {
         _side_idx: usize,
         pet: &PetBattleState,
     ) -> Option<String> {
-        if self.get_conditional_stat_bonus(pet, "defense") > 0.0 {
+        if self.get_conditional_stat_bonus_with_state(_state, _side_idx, pet, "defense") > 0.0 {
             Some("双防+80%".to_string())
         } else {
             None

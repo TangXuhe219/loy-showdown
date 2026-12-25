@@ -8,7 +8,9 @@ pub struct ZhengWeiBaoJianTrait;
 
 impl Trait for ZhengWeiBaoJianTrait {
     /// 官方文本「仅可以使用1号位技能」→ 禁用 0 以外槽位（0-based）。
-    fn is_skill_slot_disabled(&self, _state: &BattleState, _side_idx: usize, skill_index: i32) -> bool {
+    fn is_skill_slot_disabled(&self, state: &BattleState, side_idx: usize, skill_index: i32) -> bool {
+        let order = &state.sides[side_idx].current_pet().skill_slot_order;
+        let skill_index = order.iter().position(|&idx| idx == skill_index).map_or(skill_index, |i| i as i32);
         skill_index != 0
     }
 }

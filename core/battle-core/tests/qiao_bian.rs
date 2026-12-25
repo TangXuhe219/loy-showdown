@@ -5,7 +5,7 @@
 //! 锚定官方巧变机制（术语 desc_id=3011）的两向语义，移植自参考端
 //! `skill_phase_resolver.dart`（`_triggerQiaoBianMorph` + 使用变形技能后的还原）：
 //!   1. **变形**：使用巧变技能后，变为范围内**随机**技能，该技能**能耗-1**；
-//!      范围内无候选 → 不变形（仅记日志）；
+//!      范围内无候选 → 原槽留空；
 //!   2. **还原**：使用变形技能后变回原技能（清变形条目 + 撤下能耗覆写）；
 //!   3. **随换人清空**：变形状态精灵绑定，换人后新精灵不继承。
 //!
@@ -188,9 +188,9 @@ fn using_morphed_skill_restores_original() {
     );
 }
 
-/// 范围内无候选 → 不变形（仅记日志，不产生空变形条目）。
+/// 无候选时仅原槽留空，不能回退到原技能。
 #[test]
-fn no_candidate_keeps_original() {
+fn no_candidate_leaves_source_slot_vacant() {
     let engine = engine();
     let mut state = state();
     engine.execute_pre_action(&mut state);
@@ -199,11 +199,8 @@ fn no_candidate_keeps_original() {
     state.global_skill_pool.clear();
     engine.execute_turn(&mut state, use_skill(0), use_skill(0));
 
-    assert!(
-        log_contains(&state, "无匹配范围内的其他技能，未变形"),
-        "无候选应记日志且不变形；实际日志：{:#?}",
-        state.log
-    );
+    assert_eq!(state.sides[0].current_pet().vacant_qiao_slots, 1);
+    assert!(log_contains(&state, "巧变槽留空"));
     assert!(
         state.sides[0].current_pet().qiao_bian_morphs.is_none(),
         "不得写入空变形状态"
@@ -302,4 +299,20 @@ fn non_qiao_bian_skill_does_not_morph() {
         state.log
     );
     assert!(state.sides[0].current_pet().qiao_bian_morphs.is_none());
+}
+
+#[test]
+fn legacy_pool_cannot_offer_exclusive_moves_to_their_owner() {
+    let engine = engine();
+    for (owner, exclusive) in [("机幕方舟", "过山车"), ("圣羽翼王", "疾风连袭")] {
+        let mut state = state();
+        state.sides[0].current_pet_mut().spec.name = owner.into();
+        engine.execute_pre_action(&mut state);
+        state.global_skill_pool.clear();
+        // Match the scope deliberately so only the exclusive rule can reject it.
+        let candidate = skill(exclusive, "magical", 3, None);
+        state.global_skill_pool.insert(exclusive.into(), candidate);
+        engine.execute_turn(&mut state, use_skill(0), use_skill(0));
+        assert_eq!(state.sides[0].current_pet().vacant_qiao_slots, 1, "{exclusive}");
+    }
 }

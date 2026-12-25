@@ -25,6 +25,11 @@ pub struct BattleSkillSpec {
     pub has_additional_effects: bool,
     /// 传动值。
     pub transmission: i32,
+    /// S5 passive follows current neighbours. Old snapshots keep the activation-only rule.
+    #[serde(default)]
+    pub dynamic_neighbors: bool,
+    #[serde(default)]
+    pub legendary_exclusive: bool,
     /// 是否有迸发效果。
     pub has_burst: bool,
     /// 应对类型。
@@ -55,6 +60,17 @@ pub struct BattleSkillSpec {
 }
 
 impl BattleSkillSpec {
+    /// Source ownership never grants permission to copy a legendary exclusive.
+    #[inline]
+    pub fn is_morph_target(&self) -> bool {
+        // Older snapshots omit the flag. Ownership does not change eligibility.
+        !self.is_common && !self.legendary_exclusive && !matches!(
+            self.name.as_str(),
+            "过山车" | "疾风连袭" | "恶念交换" | "疾风涡轮" | "做好事"
+                | "吃独食" | "月蚀" | "荒芜之噬" | "圣龙狂斩"
+        )
+    }
+
     /// 是否为攻击技能。
     pub fn is_attack(&self) -> bool {
         self.category == "physical" || self.category == "magical"

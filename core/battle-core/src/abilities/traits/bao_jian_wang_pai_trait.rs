@@ -8,7 +8,9 @@ pub struct BaoJianWangPaiTrait;
 
 impl Trait for BaoJianWangPaiTrait {
     /// 官方文本「仅可使用1号和3号位技能」→ 禁用 0/2/4/5 号位（0-based）。
-    fn is_skill_slot_disabled(&self, _state: &BattleState, _side_idx: usize, skill_index: i32) -> bool {
+    fn is_skill_slot_disabled(&self, state: &BattleState, side_idx: usize, skill_index: i32) -> bool {
+        let order = &state.sides[side_idx].current_pet().skill_slot_order;
+        let skill_index = order.iter().position(|&idx| idx == skill_index).map_or(skill_index, |i| i as i32);
         !matches!(skill_index, 0 | 2)
     }
 }

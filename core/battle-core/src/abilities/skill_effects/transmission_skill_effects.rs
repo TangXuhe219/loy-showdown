@@ -247,6 +247,11 @@ impl SkillEffect for JianYaFaSkillEffect {
         attacker_idx: usize,
         skill: &BattleSkillSpec,
     ) {
+        if skill.dynamic_neighbors {
+            ctx.increment_skill_use_count(attacker_idx, &skill.name);
+            return;
+        }
+
         // 本技能威力永久 +20
         ctx.add_skill_power_delta(attacker_idx, &skill.name, 20);
 
@@ -276,6 +281,11 @@ impl SkillEffect for ZhouChengZhiChengSkillEffect {
         attacker_idx: usize,
         skill: &BattleSkillSpec,
     ) {
+        if skill.dynamic_neighbors {
+            ctx.increment_skill_use_count(attacker_idx, &skill.name);
+            return;
+        }
+
         // 本技能能耗永久 -1
         ctx.add_skill_cost_delta(attacker_idx, &skill.name, -1);
 

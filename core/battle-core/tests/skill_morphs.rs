@@ -12,7 +12,7 @@
 //! - **借用**：候选 = 己方队伍**其他**精灵（含阵亡）的技能,排除通用技能（is_common）
 //!   与同名技能;无能耗折扣。
 //! - **取念**：候选 = 敌方**所有**精灵（含阵亡）的技能,先随机选精灵再选技能;
-//!   本次使用**能耗 -2**（写入 skill_overrides.cost_delta）。
+//!   本次使用**能耗 -2**（仅当前槽，保留永久修正）。
 //! - **复写**：候选 = 技能池（`state.skill_pools[spec.id]`）中**未携带**的技能,
 //!   排除通用技能与自身;本次使用**能耗 -2**。
 //! - 三者均：本回合生效（skill_morphs,key = spec.skills 槽位索引）,回合末清空,
@@ -159,9 +159,11 @@ fn qu_nian_reads_enemy_skill_and_discounts_cost() {
     let pet = state.sides[0].current_pet();
     let picked = &pet.skill_morphs.as_ref().expect("取念应写入变形")[&0];
     assert_eq!(picked.name, "敌技Y", "应取自敌方技能（且排除通用技能）");
+    let engine = BattleEngine::new(None, None, |_a, _b| 1.0);
+    assert!(!pet.skill_overrides.contains_key(&picked.name));
     assert_eq!(
-        pet.skill_overrides.get("敌技Y").map(|o| o.cost_delta),
-        Some(-2),
+        battle_core::engine::SkillPhaseResolver::preview_effective_energy_cost(&state, &engine, 0, 0),
+        (picked.energy_cost - 2).max(0),
         "取念本次使用应能耗 -2"
     );
 }
@@ -200,9 +202,11 @@ fn fu_xie_copies_from_pool_excluding_equipped() {
         "应取自技能池未携带技能（实际:{}）",
         picked.name
     );
+    let engine = BattleEngine::new(None, None, |_a, _b| 1.0);
+    assert!(!pet.skill_overrides.contains_key(&picked.name));
     assert_eq!(
-        pet.skill_overrides.get(&picked.name).map(|o| o.cost_delta),
-        Some(-2),
+        battle_core::engine::SkillPhaseResolver::preview_effective_energy_cost(&state, &engine, 0, 0),
+        (picked.energy_cost - 2).max(0),
         "复写本次使用应能耗 -2"
     );
 }
@@ -369,4 +373,28 @@ fn legal_actions_drop_skill_when_effective_cost_exceeds_energy() {
         .iter()
         .any(|a| matches!(a, BattleAction::UseSkill { skill_index, .. } if *skill_index == 1));
     assert!(has_charge, "聚能应始终可用");
+}
+
+#[test]
+fn exclusive_only_sources_leave_borrow_and_read_slots_empty() {
+    for name in ["过山车", "疾风连袭", "恶念交换", "疾风涡轮", "做好事",
+                 "吃独食", "月蚀", "荒芜之噬", "圣龙狂斩"] {
+        for source in ["借用", "取念"] {
+            let action = skill(source);
+            let mut state = battle(
+                vec![pet("a", "机幕方舟", vec![action.clone()]), pet("b", "队友", vec![skill(name)])],
+                vec![pet("c", "对方", vec![skill(name)])],
+            );
+            let mut ctx = EngineContext::new(&mut state, 0, 0);
+            if source == "借用" {
+                JieYongSkillEffect.on_turn_start(&mut ctx, 0, &action, 1);
+            } else {
+                QuNianSkillEffect.on_turn_start(&mut ctx, 0, &action, 1);
+            }
+            assert!(state.sides[0].current_pet().vacant_morph(0), "{source} -> {name}");
+        }
+    }
+    let mut future = skill("新专属");
+    future.legendary_exclusive = true;
+    assert!(!future.is_morph_target());
 }

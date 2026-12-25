@@ -193,6 +193,10 @@ pub struct PetBattleState {
     /// 消费点 = [`Self::runtime_skills`]（合法动作枚举 / 结算解析 / 状态导出的单一入口）。
     pub permanent_skill_name_replacements: HashMap<String, BattleSkillSpec>,
     /// 本回合技能变形。
+    #[serde(default)]
+    pub vacant_morph_slots: u32,
+    #[serde(default)]
+    pub vacant_qiao_slots: u32,
     pub skill_morphs: Option<HashMap<i32, BattleSkillSpec>>,
     /// 上回合变形后的技能名。
     pub last_morph_skill_name: Option<String>,
@@ -425,6 +429,12 @@ pub struct EffectiveDamageMultipliers {
 }
 
 impl PetBattleState {
+    #[inline]
+    pub fn vacant_morph(&self, slot: usize) -> bool {
+        (self.vacant_morph_slots | self.vacant_qiao_slots) & 1u32.checked_shl(slot as u32).unwrap_or(0) != 0
+            && !self.skill_replacements.as_ref().is_some_and(|m| m.contains_key(&(slot as i32)))
+    }
+
     pub fn debuff_layers(&self) -> i32 {
         let numeric: i32 = self.buffs.values().chain(self.permanent_buffs.values())
             .filter(|e| e.polarity == BuffPolarity::Negative)
@@ -465,6 +475,21 @@ impl PetBattleState {
             self.fainted = !self.blood_guard_this_turn;
         }
         actual
+    }
+
+    /// Resolve the two adjacent carried slots without allocating runtime skill vectors.
+    pub fn neighbor_bonus(&self, index: usize, source: &str, base: i32, per_use: i32) -> i32 {
+        let order = &self.skill_slot_order;
+        let n = order.len().min(4);
+        if n < 2 || index >= n { return 0; }
+        let Some(pos) = order[..n].iter().position(|&k| k as usize == index) else { return 0; };
+        let mut sum = 0;
+        for slot in [(pos+n-1)%n, (pos+1)%n].into_iter().take(if n == 2 { 1 } else { 2 }) {
+            if self.action_skill_ref(order[slot] as usize).is_some_and(|m| m.dynamic_neighbors && m.name == source) {
+                sum += base + per_use * self.skill_use_counts.get(source).copied().unwrap_or(0);
+            }
+        }
+        sum
     }
 
     pub fn remember_swift(&mut self, slot: usize, skill: &BattleSkillSpec) {
@@ -1211,6 +1236,20 @@ impl PetBattleState {
         self.skill_face_source = source;
     }
 
+    /// Slot overlays in execution order; resonance-only actions are handled by the engine.
+    pub fn action_skill_ref(&self, index: usize) -> Option<&BattleSkillSpec> {
+        let face = self.carried_skills_override.as_deref().unwrap_or(&self.spec.skills);
+        let base = match face.get(index) {
+            Some(s) => self.permanent_skill_name_replacements.get(&s.name).unwrap_or(s),
+            None => self.extra_skills.get(index - face.len())?,
+        };
+        let slot = index as i32;
+        Some(self.skill_replacements.as_ref().and_then(|m| m.get(&slot))
+            .or_else(|| self.skill_morphs.as_ref().and_then(|m| m.get(&slot)))
+            .or_else(|| self.qiao_bian_morphs.as_ref().and_then(|m| m.get(&slot)))
+            .unwrap_or(base))
+    }
+
     /// [Self::runtime_skills] 的借用形态（ADR-224 P2 编码热路径）：同语义
     /// （整场名替换按引用解析 + 额外技能），**不深克隆**——runtime_skills 每次
     /// 调用克隆全部技能（含 String 名），编码器一次 encode 最多调 ~24 次。
@@ -1487,13 +1526,6 @@ impl PetBattleState {
         keep_trait_buff: &dyn Fn(&str) -> bool,
         keep_skill_overrides: bool,
     ) {
-        // 巧变变形引入的能耗修正名单（须在 morphs 清除前捕获；keep_skill_overrides
-        // 场景下仅移除这些条目而非全清，对齐 Dart clearQiaoBianMorphs）
-        let qiao_bian_names: Vec<String> = self
-            .qiao_bian_morphs
-            .as_ref()
-            .map(|m| m.values().map(|s| s.name.clone()).collect())
-            .unwrap_or_default();
         // 2026-10-19（赤子之心「永久-2」）：permanentCostReduction 是永久键——
         // 不随换人/阵亡清除；其余 trait buff 按调用方谓词/瞬态语义处理。
         self.trait_buffs
@@ -1510,17 +1542,12 @@ impl PetBattleState {
         // 技能冷却**不随换人清除**（用户 2026-09-25 口径：场下正常计时，
         // 由回合末 tick 递减；键为技能名，不随传动/槽位变化）
         // skill_overrides：普通换人清瞬态、**永久字段存续**；同一只精灵返场全保留
-        //（仅移除巧变引入条目）。
         // 2026-10-13 CORR-BATTLE-003 双查裁决（官方描述「每次使用其他草系技能后，
         // 本技能威力**永久**+60」= 语义真源）：power_delta / cost_delta 字段文档即
         // 「**永久**变化量」——此前整表 clear 把永久累积随换人抹掉（光能聚集攒层换人
         // 归零 ⇒ 伤害低于实际，用户实测反馈）。改：永久字段换人存续，瞬态字段
         //（应对减免/定时能耗/倍率/连击变化）照旧清，空条目回收。
-        if keep_skill_overrides {
-            for name in &qiao_bian_names {
-                self.skill_overrides.remove(name);
-            }
-        } else {
+        if !keep_skill_overrides {
             for ov in self.skill_overrides.values_mut() {
                 // 仅保留字段文档标注「永久变化量」的两项，其余瞬态字段（倍率/连击/
                 // 应对减免/定时能耗/持续回合/附加状态/透射/入场待结/迅捷授予）复位。
@@ -1534,14 +1561,9 @@ impl PetBattleState {
                 .retain(|_, ov| ov.cost_delta != 0 || ov.power_delta != 0);
         }
         self.triggered_burst_skill_names.clear();
-        // 巧变变形随换人清空（对齐 Dart clearTraitBuffs → clearQiaoBianMorphs：
-        // 变形状态精灵绑定，新上场精灵不继承）。变形引入的能耗修正同步移除
-        //（对齐 Dart clearQiaoBianMorphs 移除对应 skillOverrides 条目）。
-        if let Some(morphs) = self.qiao_bian_morphs.take() {
-            for m in morphs.values() {
-                self.skill_overrides.remove(&m.name);
-            }
-        }
+        // Morph discounts are slot-local, never written to a named override.
+        self.vacant_qiao_slots = 0;
+        self.qiao_bian_morphs = None;
         // 大冰球/大火球系别技能使用计数随下场清零（对齐 Dart clearTraitBuffs，
         // 审计矩阵#12：充能进度禁止跨离场延续）
         self.used_fire_skill_ids.clear();
@@ -1552,6 +1574,8 @@ impl PetBattleState {
         self.pending_skill_replacements = None;
         // 隐匿随离场解除（对齐 Dart clearTraitBuffs，审计矩阵#8）
         self.is_concealed = false;
+        self.vacant_morph_slots = 0;
+        self.skill_morphs = None;
         self.charging_skill_index = None;
         self.charged_enemy_power_accumulated = None;
         self.burst_entry_turn = -1;
@@ -2231,6 +2255,7 @@ impl PetBattleState {
             persistent_power_bonuses: HashMap::new(),
             permanent_skill_replacements: None,
             permanent_skill_name_replacements: HashMap::new(),
+            vacant_morph_slots: 0, vacant_qiao_slots: 0,
             skill_morphs: None,
             last_morph_skill_name: None,
             released_swift_skill_names: HashSet::new(),

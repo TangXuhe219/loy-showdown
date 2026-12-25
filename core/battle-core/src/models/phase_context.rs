@@ -78,6 +78,8 @@ pub struct PhaseContext {
     pub action_costs: [Option<(usize, i32)>; 2],
     /// 抑制日志输出（伤害预计算阶段使用）。
     pub suppress_logs: bool,
+    #[serde(default)]
+    pub prepared_turn: Option<i32>,
     // Scoped to the post-damage callback after a possible replacement.
     #[serde(skip)]
     pub defeated_slot: Option<usize>,
