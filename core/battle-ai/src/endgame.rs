@@ -82,10 +82,10 @@ pub struct EndgameConfig {
     pub gto_max_legal_actions: usize,
     /// GTO 可解候选：敌方在场未揭示技能槽上限（4 槽公开面内）。
     ///
-    /// 默认 **4 = 不按信息完整度挡**：v1 实测冻结集残局段里敌方在场未知技能槽为
-    /// 3–4（新上场收尾终端常未揭示），若默认 2 会把 710 个残局 action_selection 全降为
-    /// 近似、GTO 候选=0。隐藏技能由后续信念世界/先验参与求解；若调用方只接受
-    /// 单世界精确求解，可把此值调到 2（或更低）作显式收紧。
+    /// 默认 **4 = 不按信息完整度挡**：10 冻结包 / 240 局同源快照重放里，残局段 740 个
+    /// action_selection 的敌方在场未知技能槽以 3–4 为主（3:494 / 4:237 / 2:6 / 1:3）；
+    /// 若默认 2，仅 9 个（1.2%）留为 GTO 候选。隐藏技能由后续信念世界/先验参与求解；
+    /// 若调用方只接受单世界精确求解，可把此值调到 2（或更低）作显式收紧。
     pub gto_max_unknown_active_skills: usize,
     /// 决胜残局：双方命格均 ≤ 此值。默认 1。
     pub final_life_at_most: i32,
@@ -490,7 +490,7 @@ mod tests {
         );
         assert_eq!(a.metrics.opp_active_unknown_skills, 0);
 
-        // v1 默认 unknown 上限=4（不按信息完整度挡）；冻结集残局段实测未知槽 3–4。
+        // v1 默认 unknown 上限=4（不按信息完整度挡）；冻结集残局段未知槽以 3–4 为主。
         let vis_empty = ObservedVisibility::default();
         let b = assess(
             &state,
