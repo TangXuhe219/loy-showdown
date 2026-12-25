@@ -1,10 +1,10 @@
 use crate::abilities::r#trait::Trait;
 use crate::engine::effect_context::EffectContext;
 
-/// 洄游 — 每次进入蓄力状态，全技能能耗永久 -1（累积型）。
+/// 洄游 — 每次进入蓄力状态，全技能能耗永久 -2（累积型）。
 ///
 /// 查询+通知型特性：引擎在进入蓄力状态时调用本钩子。
-/// 每层效果：全技能有效能耗 -1，在 PetBattleState.totalCostReduction 中计算。
+/// 每层效果：全技能有效能耗 -2，在 PetBattleState.totalCostReduction 中计算。
 pub struct HuiYouTrait;
 
 impl HuiYouTrait {
@@ -13,6 +13,11 @@ impl HuiYouTrait {
 }
 
 impl Trait for HuiYouTrait {
+    fn get_self_cost_increase(&self, state: &crate::models::battle_state::BattleState, side: usize,
+        _: &crate::models::battle_skill_spec::BattleSkillSpec) -> i32 {
+        -state.sides[side].current_pet().trait_buffs.get(Self::BUFF_KEY).copied().unwrap_or(0) * 2
+    }
+
     fn is_permanent(&self) -> bool {
         true
     }

@@ -133,6 +133,8 @@ pub trait AbilityHooks: Send + Sync {
     /// 自己使用技能后触发（ADR-202 B1 新增广播，全类别，对齐
     /// SkillEffect::invoke_after_skill_used 时序；由 TraitAwareHooks 委派
     /// 当前出战精灵特性）。
+    fn on_opponent_released(&self, _state: &mut BattleState, _actor: usize, _skill: &BattleSkillSpec) {}
+
     fn on_self_skill_used(
         &self,
         _state: &mut BattleState,
@@ -1242,6 +1244,10 @@ impl<T: AbilityHooks + ?Sized> AbilityHooks for Box<T> {
     // Box<dyn AbilityHooks> 生产路径（skill_phase_resolver 步骤 9.1 / 状态路径尾）
     // 静默走空默认实现 → 储备金/沙滩节拍/虫草多糖在线上不会触发（测试直调 trait
     // 方法故不可见）。**教训：每次给 AbilityHooks 加方法必须同步补此处转发。**
+    fn on_opponent_released(&self, state: &mut BattleState, actor: usize, skill: &BattleSkillSpec) {
+        (**self).on_opponent_released(state, actor, skill);
+    }
+
     fn on_self_skill_used(&self, state: &mut BattleState, side_idx: usize, skill: &BattleSkillSpec) {
         (**self).on_self_skill_used(state, side_idx, skill)
     }

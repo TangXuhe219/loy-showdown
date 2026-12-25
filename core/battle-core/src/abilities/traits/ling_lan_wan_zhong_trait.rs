@@ -5,6 +5,9 @@ use crate::engine::effect_context::EffectContext;
 pub struct LingLanWanZhongTrait;
 
 impl Trait for LingLanWanZhongTrait {
+    // The first-entry flag belongs to this pet, not its current field stint.
+    fn is_permanent(&self) -> bool { true }
+
     fn on_switch_in(&self, ctx: &mut dyn EffectContext, side_idx: usize, pet_idx: usize, _entry_type: EntryType) {
         let stacks = ctx.get_trait_buff_stacks_by_pet_idx(side_idx, pet_idx, "铃兰晚钟");
         if stacks > 0 {

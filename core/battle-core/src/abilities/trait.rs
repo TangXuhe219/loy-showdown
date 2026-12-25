@@ -359,6 +359,8 @@ pub trait Trait: Send + Sync {
     /// 对齐：全类别（攻击/状态/防御）均触发，主动使用与额外释放均触发；
     /// 调用点为 `skill_phase_resolver` 状态路径早返回尾 + 攻击路径步骤 9 后。
     /// 典型应用：储备金（聚能计数）/沙滩节拍（水系置标）/虫草多糖（草虫系分流）。
+    fn on_opponent_released(&self, _ctx: &mut dyn EffectContext, _actor: usize, _skill: &BattleSkillSpec) {  }
+
     fn on_self_skill_used(
         &self,
         _ctx: &mut dyn EffectContext,
@@ -453,6 +455,8 @@ pub trait Trait: Send + Sync {
 
     /// 自身获得能量时触发。
     fn on_energy_gained(&self, _ctx: &mut dyn EffectContext, _side_idx: usize, _amount: i32) {}
+    /// Actual loss inflicted by an opponent, separate from paying the actor's skill cost.
+    fn on_forced_energy_loss(&self, _ctx: &mut dyn EffectContext, _side: usize, _amount: i32) {}
 
     /// 自身回复生命时触发。
     fn on_healed(
@@ -560,6 +564,9 @@ pub trait Trait: Send + Sync {
 
     /// 应对成功时触发。
     fn on_counter_success(&self, _ctx: &mut dyn EffectContext, _side_idx: usize) {}
+
+    /// Counter rewards granted after the selected skill consumes its cost and resolves.
+    fn on_counter_resolved(&self, _ctx: &mut dyn EffectContext, _side: usize, _skill: &BattleSkillSpec) {}
 
     /// 己方应对成功时，场下精灵视角触发的钩子。
     fn on_ally_counter_success(&self, _ctx: &mut dyn EffectContext, _ally_idx: usize, _my_idx: usize) {}

@@ -13,6 +13,7 @@ import { loadPetCatalog, type PetFormEntry } from './petCatalog';
 import { loadSkillCatalog, type SkillEntry } from './skillCatalog';
 import { safeStorage } from '../utils/safeStorage';
 import { normalizeBallTypeKey } from './petBuildBalls';
+import { canonicalSkillGameId } from './skillNameFixes';
 
 /** 精灵配置 */
 export interface PetBuild {
@@ -69,8 +70,13 @@ export function loadBuilds(): PetBuild[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    // 读边界归一咕噜球键（Android 旧 PascalCase → canonical key）。
-    return (parsed as PetBuild[]).map((b) => ({ ...b, ballType: normalizeBallTypeKey(b.ballType) }));
+    // 读边界归一咕噜球键（Android 旧 PascalCase → canonical key）+ 技能 id 收敛协议 id
+    // （2026-12-25：技能目录已按协议 id 归一，旧存档里的 7999xxx 需同步映射）。
+    return (parsed as PetBuild[]).map((b) => ({
+      ...b,
+      ballType: normalizeBallTypeKey(b.ballType),
+      skills: (Array.isArray(b.skills) ? b.skills : []).map((id) => canonicalSkillGameId(id)).filter((id) => id > 0),
+    }));
   } catch {
     return [];
   }
@@ -153,7 +159,8 @@ export async function buildSnapshotJson(build: PetBuild, petTypes: string[]): Pr
     // 目录不可用：仅落 Web 遗留基础字段
   }
 
-  const resolved = [0, 1, 2, 3].map((i) => (build.skills[i] != null ? skillByLocalId.get(build.skills[i]) ?? null : null));
+  const canonicalSkillOf = (sid: number) => skillByLocalId.get(canonicalSkillGameId(sid)) ?? null;
+  const resolved = [0, 1, 2, 3].map((i) => (build.skills[i] != null ? canonicalSkillOf(build.skills[i]) : null));
   const skillUids = resolved.map((s) => s?.skillUid ?? null);
   const skillNames = resolved.map((s) => s?.name ?? null);
   const skillTypes = resolved.map((s) => s?.type ?? null);
@@ -176,7 +183,7 @@ export async function buildSnapshotJson(build: PetBuild, petTypes: string[]): Pr
     bloodline,
     ball_type: build.ballType ?? null,
     // game_skill_id（本地 id 未收录时原样透传，历史兼容）
-    skills: build.skills.map((sid) => skillByLocalId.get(sid)?.gameSkillId ?? sid),
+    skills: build.skills.map((sid) => canonicalSkillOf(sid)?.gameSkillId ?? canonicalSkillGameId(sid)),
   };
   if (form?.formUid) snapshot.pet_form_uid = form.formUid;
   if (build.nature) snapshot.nature_name = build.nature;
@@ -272,7 +279,12 @@ export function loadBuildDraft(): BuildDraft | null {
     if (!parsed || typeof parsed.sessionKey !== 'string' || !parsed.build || !Array.isArray(parsed.build.skills)) {
       return null;
     }
-    return buildDraftHasContent(parsed.build) ? parsed : null;
+    // 技能 id 收敛协议 id（与 loadBuilds 同口径；草稿也可能来自 B2 前的旧存档）。
+    const build: PetBuild = {
+      ...parsed.build,
+      skills: parsed.build.skills.map((id) => canonicalSkillGameId(id)).filter((id) => id > 0),
+    };
+    return buildDraftHasContent(build) ? { ...parsed, build } : null;
   } catch {
     return null;
   }

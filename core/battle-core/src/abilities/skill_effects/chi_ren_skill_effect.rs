@@ -8,7 +8,7 @@ use crate::models::team_mark::MarkType;
 /// 全部印记类型（翅刃偷取/驱散遍历用；对齐 Dart candidateTypes 收集策略——
 /// Dart 收集防守方 pos/neg/extra 中实际存在的类型，此处按全类型枚举逐个
 /// 检查层数 > 0，语义等价）。
-const ALL_MARK_TYPES: [MarkType; 15] = [
+const ALL_MARK_TYPES: [MarkType; 14] = [
     MarkType::Wet,
     MarkType::Dragon,
     MarkType::Charge,
@@ -22,7 +22,6 @@ const ALL_MARK_TYPES: [MarkType; 15] = [
     MarkType::Meteor,
     MarkType::Poison,
     MarkType::Thorn,
-    MarkType::ElectricInduction,
     MarkType::DarkSurge,
 ];
 

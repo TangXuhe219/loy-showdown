@@ -3,6 +3,7 @@ package com.loyshowdown.core.data.repository
 import android.content.Context
 import android.util.Log
 import com.google.gson.JsonParser
+import com.loyshowdown.core.data.constants.SkillNameFixes
 import com.loyshowdown.core.data.model.CompositeWeights
 import com.loyshowdown.core.data.model.PetDimensionScores
 import com.loyshowdown.core.data.model.SkillScore
@@ -79,7 +80,19 @@ class PetDimensionScoresRepository @Inject constructor(
                     if (el.isJsonObject) SkillScore.fromJson(el.asJsonObject) else null
                 }
             } ?: emptyList()
-            val map = list.associateBy { it.id }
+            // 2026-12-25：评分表按协议 id 归一键（与技能缓存同口径）；同一技能新旧两行时
+            // 优先保留本身即协议 id 的行（微型斥候 7070280 取 85 威力行评分，非旧行）。
+            val chosen = LinkedHashMap<Long, Pair<SkillScore, Boolean>>()
+            for (s in list) {
+                val cid = SkillNameFixes.canonicalGameId(s.id.toInt()).toLong()
+                if (cid <= 0L) continue
+                val isProtocolRow = cid == s.id
+                val existing = chosen[cid]
+                if (existing == null || (isProtocolRow && !existing.second)) {
+                    chosen[cid] = s.copy(id = cid) to isProtocolRow
+                }
+            }
+            val map = chosen.mapValues { it.value.first }
             Log.d("LoyShowdown", "[PetDimensionScoresRepository] 技能评分 ${map.size} 条")
             skillScoresCache = map
             map

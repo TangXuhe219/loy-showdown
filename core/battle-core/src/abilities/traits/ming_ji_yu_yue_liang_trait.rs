@@ -37,9 +37,9 @@ impl Trait for MingJiYuYueLiangTrait {
     ) {
         // 1. 击败 → 叠加窃取被击败精灵的特性（不覆盖主特性）
         if defender_defeated {
-            if let Some(stolen) = ctx.get_trait_name_of(defender_idx) {
+            if let Some(stolen) = ctx.defeated_trait(defender_idx) {
                 if ctx.add_stolen_trait(attacker_idx, stolen.clone()) {
-                    if let Some(name) = ctx.get_pet_name(attacker_idx, attacker_idx) {
+                    if let Some(name) = ctx.get_pet_name(attacker_idx, ctx.get_current_pet_idx(attacker_idx)) {
                         ctx.add_log(format!(
                             "    [铭记于月亮] {} 铭记被击败者的特性「{}」（与原有特性同时生效）",
                             name, stolen
@@ -49,12 +49,13 @@ impl Trait for MingJiYuYueLiangTrait {
             }
         }
         // 2. 每次攻击后自损 5% 生命
+        if !_skill.is_attack() { return; }
         let max_hp = ctx.get_max_hp(attacker_idx);
         if max_hp > 0 {
             let loss = ((max_hp as f64) * Self::SELF_DAMAGE_RATIO).floor() as i32;
             if loss > 0 {
                 ctx.damage_current_pet(attacker_idx, loss);
-                if let Some(name) = ctx.get_pet_name(attacker_idx, attacker_idx) {
+                if let Some(name) = ctx.get_pet_name(attacker_idx, ctx.get_current_pet_idx(attacker_idx)) {
                     ctx.add_log(format!("    [铭记于月亮] {} 攻击后失去 {} 点生命", name, loss));
                 }
             }
@@ -113,7 +114,7 @@ mod tests {
         {
             let mut ctx = EngineContext::new(&mut state, 0, 1);
             t.on_after_skill_damage(
-                &mut ctx, 0, 1, &BattleSkillSpec::default(), 1.0, 3, true, 100,
+                &mut ctx, 0, 1, &BattleSkillSpec { category: "physical".into(), ..Default::default() }, 1.0, 3, true, 100,
             );
         }
         let pet = state.sides[0].current_pet();
@@ -140,7 +141,7 @@ mod tests {
         {
             let mut ctx = EngineContext::new(&mut state, 0, 1);
             t.on_after_skill_damage(
-                &mut ctx, 0, 1, &BattleSkillSpec::default(), 1.0, 3, true, 100,
+                &mut ctx, 0, 1, &BattleSkillSpec { category: "physical".into(), ..Default::default() }, 1.0, 3, true, 100,
             );
         }
         // 换第二个敌方（不同特性）再击败
@@ -149,7 +150,7 @@ mod tests {
         {
             let mut ctx = EngineContext::new(&mut state, 0, 1);
             t.on_after_skill_damage(
-                &mut ctx, 0, 1, &BattleSkillSpec::default(), 1.0, 3, true, 100,
+                &mut ctx, 0, 1, &BattleSkillSpec { category: "physical".into(), ..Default::default() }, 1.0, 3, true, 100,
             );
         }
         let pet = state.sides[0].current_pet();
@@ -167,7 +168,7 @@ mod tests {
         {
             let mut ctx = EngineContext::new(&mut state, 0, 1);
             t.on_after_skill_damage(
-                &mut ctx, 0, 1, &BattleSkillSpec::default(), 1.0, 3, false, 50,
+                &mut ctx, 0, 1, &BattleSkillSpec { category: "physical".into(), ..Default::default() }, 1.0, 3, false, 50,
             );
         }
         let pet = state.sides[0].current_pet();
@@ -185,7 +186,7 @@ mod tests {
         {
             let mut ctx = EngineContext::new(&mut state, 0, 1);
             t.on_after_skill_damage(
-                &mut ctx, 0, 1, &BattleSkillSpec::default(), 1.0, 3, true, 100,
+                &mut ctx, 0, 1, &BattleSkillSpec { category: "physical".into(), ..Default::default() }, 1.0, 3, true, 100,
             );
         }
         assert!(

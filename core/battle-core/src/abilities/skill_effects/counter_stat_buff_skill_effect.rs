@@ -28,6 +28,13 @@ pub struct CounterStatBuffSkillEffect {
     pub delta: i32,
 }
 impl SkillEffect for CounterStatBuffSkillEffect {
+    fn apply_after_damage(&self, ctx: &mut dyn EffectContext, attacker: usize, _: usize,
+        skill: &BattleSkillSpec, _: &DamageResult) {
+        if skill.name == "跌落" && ctx.get_countered_skill_spec(attacker).is_none() {
+            ctx.apply_buff(attacker, "attack", -5);
+        }
+    }
+
     fn apply_on_counter_success(
         &self,
         ctx: &mut dyn EffectContext,

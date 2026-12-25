@@ -203,7 +203,8 @@ impl ResonancePhaseResolver {
     fn phase_resonance_and_leader(state: &mut BattleState, engine: &BattleEngine, actions: &[BattleAction; 2]) -> bool {
         state.set_phase("2.1", "2.1 共鸣魔法阶段");
 
-        for i in 0..2 {
+        // Simultaneous effects: speed first, seeded tie break. No fixed home side.
+        for i in engine.sort_by_speed(state, &[0, 1]) {
             let use_resonance = match &actions[i] {
                 BattleAction::UseSkill { use_resonance, .. } => *use_resonance,
                 BattleAction::SwitchPet { use_resonance, .. } => *use_resonance,

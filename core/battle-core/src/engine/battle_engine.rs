@@ -160,6 +160,12 @@ impl BattleEngine {
         amount: i32,
         is_life_steal: bool,
     ) -> i32 {
+        self.heal_from(state, side_idx, amount, is_life_steal,
+            if is_life_steal { "life_steal" } else { "heal" })
+    }
+
+    pub(crate) fn heal_from(&self, state: &mut BattleState, side_idx: usize, amount: i32,
+                           is_life_steal: bool, source: &str) -> i32 {
         let interception_active = state.heal_hook_side == Some(side_idx);
         if interception_active && self.ability_hooks.on_before_heal(state, side_idx, amount) {
             return 0;
@@ -171,6 +177,12 @@ impl BattleEngine {
             return 0;
         }
         let actual = state.sides[side_idx].current_pet_mut().heal(amount);
+        if actual > 0 {
+            state.add_event(BattleEvent::Healing {
+                pet_id: state.sides[side_idx].current_pet().spec.id.clone(),
+                source: source.into(), amount: actual,
+            });
+        }
         if interception_active {
             self.ability_hooks.on_healed(state, side_idx, amount, actual);
         }
@@ -354,6 +366,12 @@ impl BattleEngine {
         } else {
             1.0
         };
+        // Preserve full immunity in both the calculation and its derivation.
+        let incoming_damage_modifier = if incoming_damage_modifier <= 0.0 {
+            0.0
+        } else {
+            incoming_damage_modifier.max(0.01)
+        };
         let context = BattleContext::new(
             // 战斗内等级（ADR-202 B3）：优先运行时覆写（恶龙的奢望/荒芜之噬的
             // 等级±），未覆写回退静态 spec.level。
@@ -364,7 +382,7 @@ impl BattleEngine {
             same_type,
             type_modifier,
             rank_modifier,
-            incoming_damage_modifier.max(0.01),
+            incoming_damage_modifier,
             RoundingMode::Normal,
         );
         let result = damage_core::calculate_damage(
@@ -393,7 +411,7 @@ impl BattleEngine {
                 same_type_modifier: same_type,
                 type_modifier,
                 attack_defense_rank_modifier: rank_modifier,
-                incoming_damage_modifier: incoming_damage_modifier.max(0.01),
+                incoming_damage_modifier: incoming_damage_modifier,
             };
             out.formula = crate::models::damage_derivation::DamageFormulaView {
                 base_power_zone: result.breakdown.base_power_zone,
@@ -905,7 +923,10 @@ impl BattleEngine {
         // 伪造账单等「敌方本回合回复量」条件按本回合语义查询。
         // 此前无重置点 ⇒ 该值跨回合单调累加，条件一旦满足永久满足（审计 P0-9）。
         for side in &mut state.sides {
-            side.current_pet_mut().healed_this_turn = 0;
+            for pet in &mut side.pets {
+                pet.healed_this_turn = 0;
+                pet.trait_buffs.remove("伪造账单");
+            }
         }
 
         // 变形活画速度增益（协议 20630080，`buff_type=3` 普通增益）：按「本次行动」
@@ -1273,7 +1294,7 @@ mod tests {
             devolution_chain: None,
             leader_forms: None,
             leader_form_infos: vec![],
-            natural_moe_cap: 0,
+            stage_bases: Vec::new(), natural_moe_cap: 0,
             bloodline_element: None,
             bloodline_type: None,
             weight: None,
@@ -1313,7 +1334,7 @@ mod tests {
             buffs: HashMap::new(),
             permanent_buffs: HashMap::new(),
             permanent_debuffs: HashMap::new(),
-            moe_stacks: 0,
+            moe_stacks: 0, induction_stacks: 0,
             freeze_energy_cost_delta_this_turn: 0,
             retains_leader_traits: false,
             evolution_stage_index: None,
@@ -1361,6 +1382,7 @@ mod tests {
             last_morph_skill_name: None,
             skill_face_source: Default::default(),
             released_swift_skill_names: HashSet::new(),
+            swift_guest_skills: Vec::new(),
             permanent_swift_skill_names: HashSet::new(),
             ji_feng_lian_xi_use_count: 0,
             wing_skill_use_count: 0,
@@ -1372,6 +1394,11 @@ mod tests {
             qiao_bian_morphs: None,
             carried_skills_override: None,
             healed_this_turn: 0,
+            actual_healing_total: 0,
+            charge_starts: 0,
+            inflicted_stat_drops: 0,
+            reboot_until: None,
+            reboot_last: None,
             burst_entry_turn: 0,
             next_attack_power_multiplier: None,
             next_attack_power_flat_bonus: None,
@@ -1390,6 +1417,7 @@ mod tests {
             pending_switch_out_is_emergency: false,
             stun_clear_eligible_this_turn: false,
             retain_hp_this_turn: false,
+            blood_guard_this_turn: false,
             next_skill_no_charge: false,
             pending_no_charge_next_skill: false,
             used_fire_skill_ids: HashSet::new(),
@@ -1486,6 +1514,7 @@ mod tests {
             winner: None,
             home_side_idx: None,
             phase_context: PhaseContext {
+                defeated_slot: None,
                 last_transmission_changes: Default::default(),
                 predicted_max_incoming_damage: [0; 2],
                 in_active_switch_phase: false,
@@ -1495,6 +1524,10 @@ mod tests {
                 counter_success_side: None,
                 committed_exit: None,
                 locks_at_switch: [None; 2],
+                vacancies: Vec::new(),
+                chain_target: None,
+                inherited_on_exit: false,
+                contact_hits: 0,
                 is_extra_burst_execution: false,
                 is_extra_swift_release: false,
                 is_extra_use_release: false,
@@ -1502,8 +1535,10 @@ mod tests {
                 pending_extra_burst_attacker: None,
                 burst_count: 0,
                 current_skill_choice: None,
+                active_cost_delta: None,
                 defeated_pet_poison_stacks: None,
                 selected_skill_indices_this_turn: [None, None],
+                action_costs: [None, None],
                 countered_skill_specs: HashMap::new(),
                 suppress_logs: false,
             },

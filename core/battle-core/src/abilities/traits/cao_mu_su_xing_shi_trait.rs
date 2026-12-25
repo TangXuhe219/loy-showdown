@@ -24,7 +24,7 @@ impl Trait for CaoMuSuXingShiTrait {
     }
 
     fn on_after_skill_damage(&self, ctx: &mut dyn EffectContext, attacker_idx: usize, _defender_idx: usize, _skill: &BattleSkillSpec, _type_modifier: f64, _effective_cost: i32, _defender_defeated: bool, _actual_damage: i32) {
-        ctx.remove_trait_buff(attacker_idx, "草木苏醒时");
+        if _skill.is_attack() { ctx.remove_trait_buff(attacker_idx, "草木苏醒时"); }
     }
 
     fn get_conditional_stat_bonus_with_state(&self, state: &BattleState, side_idx: usize, _pet: &PetBattleState, stat: &str) -> f64 {

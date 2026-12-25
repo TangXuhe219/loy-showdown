@@ -174,7 +174,7 @@ impl SkillEffect for LiLiangTunShiSkillEffect {
         ctx.apply_buff(attacker_idx, "power", 2);
     }
 }
-/// 孢子 — 敌方+1层寄生。
+/// 孢子 — 敌方+3层寄生。
 pub struct BaoZiSkillEffect;
 impl SkillEffect for BaoZiSkillEffect {
     fn apply_status_effect(
@@ -185,7 +185,7 @@ impl SkillEffect for BaoZiSkillEffect {
     ) {
         let def_idx = ctx.opponent_index(attacker_idx);
         // 寄生带来源（heal_parasiter 按 spec.id 回复；审计 P0-4）
-        ctx.add_status_with_source(def_idx, StatusType::Parasite, 1, attacker_idx);
+        ctx.add_status_with_source(def_idx, StatusType::Parasite, 3, attacker_idx);
     }
 }
 /// 引燃 — 敌方+10层灼烧。
@@ -505,7 +505,8 @@ impl SkillEffect for TiQiSkillEffect {
         attacker_idx: usize,
         _skill: &BattleSkillSpec,
     ) {
-        ctx.apply_buff(attacker_idx, "power", 4);
+        let switched = ctx.has_switched_in_this_turn(ctx.opponent_index(attacker_idx));
+        ctx.apply_buff(attacker_idx, "power", if switched { 9 } else { 4 });
     }
 }
 /// 排气 — 敌方威力-20（-2层）；若自己受到过抵抗伤害，敌方**额外**威力-20（-2层），
@@ -525,7 +526,9 @@ impl SkillEffect for PaiQiSkillEffect {
         let def_idx = ctx.opponent_index(attacker_idx);
         ctx.apply_buff(def_idx, "power", -2);
         if ctx.get_resisted_since_last_reset(attacker_idx) {
-            ctx.apply_buff(def_idx, "power", -2);
+            let count = ctx.get_trait_buff_stacks(attacker_idx, "排气计数").max(1);
+            ctx.apply_buff(def_idx, "power", -2 * count);
+            ctx.remove_trait_buff(attacker_idx, "排气计数");
             ctx.reset_resisted_since_last_reset(attacker_idx);
         }
     }
@@ -552,6 +555,9 @@ impl SkillEffect for ChaoNongSkillEffect {
         _skill: &BattleSkillSpec,
     ) {
         ctx.apply_buff(attacker_idx, "magicAttack", 9);
+        if ctx.has_switched_in_this_turn(ctx.opponent_index(attacker_idx)) {
+            ctx.apply_buff(attacker_idx, "speed", 7);
+        }
     }
 }
 /// 贮藏 — 自己双攻+5+0能耗技能数×5。
@@ -651,9 +657,7 @@ impl SkillEffect for GouHunSkillEffect {
         _skill: &BattleSkillSpec,
     ) {
         let def_idx = ctx.opponent_index(attacker_idx);
-        let stolen = ctx.get_energy(def_idx).min(3);
-        ctx.lose_energy(def_idx, stolen);
-        ctx.gain_energy(attacker_idx, stolen);
+        ctx.steal_energy_from(attacker_idx, def_idx, 3);
     }
 }
 /// 富养化 — 场下精灵各+3能量。
@@ -679,7 +683,7 @@ impl SkillEffect for WuQiHuanRaoSkillEffect {
     ) {
         let def_idx = ctx.opponent_index(attacker_idx);
         let total_cost = ctx.get_skill_energy_cost_sum(def_idx);
-        ctx.heal(attacker_idx, total_cost / 2);
+        ctx.gain_energy(attacker_idx, total_cost / 2);
     }
 }
 /// 针刺射击 — 物伤+回复7能量。
