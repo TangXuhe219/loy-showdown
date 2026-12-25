@@ -999,6 +999,11 @@ pub trait EffectContext {
     /// carriedSkillsOverride ?? spec.skills）。
     fn get_carried_skills(&self, side_idx: usize, pet_idx: usize) -> Vec<BattleSkillSpec>;
 
+    /// 队伍传动只读实际携带面，不将额外授予技能或临时变招固化。
+    fn transmission_loadout(&self, side_idx: usize, pet_idx: usize) -> Vec<BattleSkillSpec> {
+        self.get_carried_skills(side_idx, pet_idx)
+    }
+
     /// 覆写指定精灵的携带技能（过山车环形移位/隐藏条款用，写入 carried_skills_override）。
     fn set_carried_skills_override(
         &mut self,
@@ -3218,6 +3223,11 @@ impl<'a> EffectContext for EngineContext<'a> {
 
     fn get_current_pet_idx(&self, side_idx: usize) -> usize {
         self.state.sides[side_idx].current_idx
+    }
+
+    fn transmission_loadout(&self, side_idx: usize, pet_idx: usize) -> Vec<BattleSkillSpec> {
+        let pet = &self.state.sides[side_idx].pets[pet_idx];
+        pet.carried_skills_override.as_deref().unwrap_or(&pet.spec.skills).to_vec()
     }
 
     fn get_carried_skills(&self, side_idx: usize, pet_idx: usize) -> Vec<BattleSkillSpec> {
