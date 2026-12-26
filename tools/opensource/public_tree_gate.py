@@ -73,12 +73,16 @@ BINARY_ALLOW = {
     "android/app/libs/PaddlePredictor.jar",
     "android/app/src/main/res/font/hud_tangyuan.ttf",
     "android/core/ui/src/main/res/font/noto_sans_sc.otf",
-    # 公开内容资产（OFL 字体 / 捐赠码）与已登记测试样本（见 check_test_fixtures 清单）
+    # 公开内容资产（OFL 字体）与已登记测试样本（见 check_test_fixtures 清单）
     "assets/fonts/猫啃网糖圆体(测试版)0.11.ttf",
     "fonts/NotoSansSC-Regular.otf",
-    "docs/assets/donation/alipay.jpg",
-    "docs/assets/donation/donation-qr.png",
-    "docs/assets/donation/wechat-pay.png",
+    # 网页版捐赠页收款码（2026-12-26）：仅供 Web SupportAuthorPage 浏览器态展示。
+    # GitHub 文档侧只放链接不放图（README / docs/DONATION.md 指向网页捐赠页，
+    # 收款码单点维护在 web-app public/assets）。
+    # 原 docs/assets/donation/{alipay.jpg,donation-qr.png,wechat-pay.png} 三条豁免
+    # 已随之移除：仓库里从未落地这些图，文档也不再引用。
+    "desktop/web/packages/web-app/public/assets/images/support/alipay_qr.jpg",
+    "desktop/web/packages/web-app/public/assets/images/support/wechat_pay_qr.jpg",
     "core/battle-ai/tests/fixtures/hp_330_330.raw",
     "core/battle-ai/tests/fixtures/synthetic_330330.raw",
     # b_panel_v2_sample 交互样品图标（ADR-436）：web-app public/assets 同字节副本

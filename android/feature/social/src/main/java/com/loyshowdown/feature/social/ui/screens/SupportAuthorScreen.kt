@@ -1,8 +1,7 @@
 package com.loyshowdown.feature.social.ui.screens
 
 import android.content.Intent
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import android.net.Uri
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -10,14 +9,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -26,8 +23,8 @@ import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
+import com.loyshowdown.core.data.constants.ServerConfig
 import com.loyshowdown.core.ui.components.BackToTopFab
 import com.loyshowdown.core.ui.components.HarmonyTopBar
 import com.loyshowdown.core.ui.components.LoyCard
@@ -40,11 +37,15 @@ import com.loyshowdown.feature.social.R
  * 支持作者页。
  *
  * 提供两种支持方式：
- * 1. 收款码 — 微信 / 支付宝两张收款码卡（扫码支持，当前为占位形态）
+ * 1. 支持方式一 — **网页版捐赠页链接**（2026-12-26 起）：点击在系统浏览器打开
+ *    `https://loyshowdown.com/app/support-author`，微信 / 支付宝收款码只维护在该页
+ *    （与 Web SupportAuthorPage 桌面壳形态同口径：收款码单点在网页，客户端只放链接）
  * 2. 推荐给好友 — 系统分享
  *
  * 2026-10-26：移除「好评支持」与「赞助开发」两区块（无法接入快捷支付接口），
  * 预设金额 / 自定义金额 / 支付按钮一并下线；对应 SupportAuthorViewModel 已删除。
+ * 2026-10-26 起收款码为占位框；2026-12-26 按用户口径改为只放网页捐赠页链接
+ * （占位卡与 support_qr_* 文案一并下线）。
  *
  * 视觉对齐（2026-08-22，对齐 Flutter support_author_page.dart / 项目复刻规范）：
  * - 所有卡片改为 HarmonyUtilityCard 模式（白底 16dp 圆角 + 右下中性阴影 + 0 elevation）
@@ -147,30 +148,26 @@ fun SupportAuthorScreen(
 
             Spacer(Modifier.height(Tokens.Spacing.Lg))
 
-            // ── 支持方式一：收款码（对齐 Flutter support_author_page.dart / Web SupportAuthorPage）──
+            // ── 支持方式一：网页版捐赠页链接（2026-12-26 起；收款码单点维护在网页）──
             SectionHeaderTitle(
-                icon = Icons.Default.QrCode2,
-                title = stringResource(R.string.support_qr_title),
+                icon = Icons.Default.OpenInNew,
+                title = stringResource(R.string.support_web_donation_title),
                 modifier = Modifier.padding(horizontal = Tokens.Spacing.Md),
             )
 
             Spacer(Modifier.height(Tokens.Spacing.Sm))
 
-            QrCodeCard(
-                emoji = "💬",
-                title = stringResource(R.string.support_qr_wechat),
-                placeholder = stringResource(R.string.support_qr_wechat_placeholder),
-                testTag = "support_qr_wechat",
-                modifier = Modifier.padding(horizontal = Tokens.Spacing.Md),
-            )
-
-            Spacer(Modifier.height(Tokens.Spacing.Sm))
-
-            QrCodeCard(
-                emoji = "👛",
-                title = stringResource(R.string.support_qr_alipay),
-                placeholder = stringResource(R.string.support_qr_alipay_placeholder),
-                testTag = "support_qr_alipay",
+            WebDonationLinkCard(
+                heading = stringResource(R.string.support_web_donation_heading),
+                desc = stringResource(R.string.support_web_donation_desc),
+                openLabel = stringResource(R.string.support_web_donation_open),
+                url = ServerConfig.WEB_DONATION_PAGE,
+                onClick = {
+                    // 系统浏览器打开网页捐赠页（收款码在该页；http(s) 常量来自 ServerConfig）
+                    context.startActivity(
+                        Intent(Intent.ACTION_VIEW, Uri.parse(ServerConfig.WEB_DONATION_PAGE)),
+                    )
+                },
                 modifier = Modifier.padding(horizontal = Tokens.Spacing.Md),
             )
 
@@ -306,70 +303,75 @@ private fun HarmonyCard(
 }
 
 /**
- * 收款码卡（对齐 Flutter _QrCodeCard / Web QrCodeCard：
- * 标题行「emoji + 标题」居中 → 180×180 占位框（二维码图标 + 占位文案）。
- * 收款码图片就绪后，把占位框替换为 Image 即可，卡片结构不变。
+ * 「网页版捐赠页」链接卡（2026-12-26，替代原收款码占位卡）：
+ * 标题 + 说明 + URL 原样展示 + 右侧「打开页面 →」；点击整卡经 ACTION_VIEW
+ * 在系统浏览器打开网页捐赠页（微信 / 支付宝收款码只在该页维护）。
  */
 @Composable
-private fun QrCodeCard(
-    emoji: String,
-    title: String,
-    placeholder: String,
-    testTag: String,
+private fun WebDonationLinkCard(
+    heading: String,
+    desc: String,
+    openLabel: String,
+    url: String,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    HarmonyCard(modifier = modifier.semantics { this.testTag = testTag }) {
-        Column(
+    HarmonyCard(
+        onClick = onClick,
+        modifier = modifier.semantics { this.testTag = "support_web_donation_link" },
+    ) {
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(Tokens.Spacing.Lg),
-            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Tokens.Spacing.Sm),
-            ) {
-                Text(text = emoji, fontSize = 22.sp, lineHeight = 22.sp)
+            Icon(
+                Icons.Default.Favorite,
+                contentDescription = null,
+                tint = LoyThemeColors.Primary,
+                modifier = Modifier.size(28.dp),
+            )
+
+            Spacer(Modifier.width(Tokens.Spacing.Md))
+
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = title,
+                    text = heading,
                     style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Medium,
+                )
+                Text(
+                    text = desc,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LoyThemeColors.TextSecondary,
+                )
+                // URL 原样展示：可复制 / 手动打开（外链被拦时的退路）
+                Text(
+                    text = url,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = LoyThemeColors.TextTertiary,
+                    modifier = Modifier.padding(top = Tokens.Spacing.Xs),
                 )
             }
 
-            Spacer(Modifier.height(Tokens.Spacing.Md))
+            Spacer(Modifier.width(Tokens.Spacing.Sm))
 
-            // 收款码占位框（180×180，浅底 + 描边；占位文案居中）
-            Box(
-                modifier = Modifier
-                    .size(180.dp)
-                    .clip(RoundedCornerShape(Tokens.Radius.Lg))
-                    .background(LoyThemeColors.SurfaceSecondary)
-                    .border(
-                        width = 1.dp,
-                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f),
-                        shape = RoundedCornerShape(Tokens.Radius.Lg),
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = Tokens.Spacing.Md),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Icon(
-                        Icons.Default.QrCode2,
-                        contentDescription = null,
-                        tint = LoyThemeColors.TextTertiary,
-                        modifier = Modifier.size(48.dp),
-                    )
-                    Spacer(Modifier.height(Tokens.Spacing.Xs))
-                    Text(
-                        text = placeholder,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = LoyThemeColors.TextTertiary,
-                        textAlign = TextAlign.Center,
-                    )
-                }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = openLabel,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = LoyThemeColors.Primary,
+                )
+                Icon(
+                    Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = null,
+                    tint = LoyThemeColors.Primary,
+                    modifier = Modifier
+                        .size(18.dp)
+                        .graphicsLayer { rotationZ = 180f },
+                )
             }
         }
     }

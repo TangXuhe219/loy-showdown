@@ -225,11 +225,6 @@
     <string name="retry">Retry</string>
     <string name="support_app_name">Loy Showdown Platform</string>
     <string name="support_developer_info">Developer: Loy Studio</string>
-    <string name="support_qr_alipay">Alipay QR Code</string>
-    <string name="support_qr_alipay_placeholder">Alipay QR code not available yet</string>
-    <string name="support_qr_title">Donation QR Codes</string>
-    <string name="support_qr_wechat">WeChat QR Code</string>
-    <string name="support_qr_wechat_placeholder">WeChat QR code not available yet</string>
     <string name="support_share_arrow">Share</string>
     <string name="support_share_chooser">Share via</string>
     <string name="support_share_desc">Recommend this app to your friends</string>
@@ -240,6 +235,10 @@
     <string name="support_thanks_subtitle">Thank you for your support</string>
     <string name="support_thanks_title">Thank You!</string>
     <string name="support_title">Support the Author</string>
+    <string name="support_web_donation_desc">WeChat / Alipay QR codes are on the web donation page. Open it and scan to support.</string>
+    <string name="support_web_donation_heading">Open the donation page in your browser</string>
+    <string name="support_web_donation_open">Open page</string>
+    <string name="support_web_donation_title">Web Donation Page</string>
     <string name="user_profile_article_no_title">Untitled Article</string>
     <string name="user_profile_articles_empty">No articles yet</string>
     <string name="user_profile_articles_empty_desc">This user hasn\'t published any articles</string>
