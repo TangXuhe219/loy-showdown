@@ -3791,11 +3791,12 @@ pub fn run() {
                     }),
                 ])
                 // V50（2026-09-28 实机事故）：KeepOne 在 5MB 触顶时**丢弃旧日志**——整局协议/
-                // 死讯/手动记录证据在局中被轮转吃掉（11:29 边界截断，诊断直接失明）。改为
-                // KeepAll + 20MB：轮转文件全保留，对局证据不可再丢（诊断优先，磁盘占用可承受）。
+                // 死讯/手动记录证据在局中被轮转吃掉（11:29 边界截断，诊断直接失明）。
                 // F-47（2026-10-08 用户裁定）：20MB 单文件在多轮验收局下**中途轮转**（F-44 取证
-                // 时 10 万行被切走），跨局对账断链 ⇒ 提到 100MB（KeepAll 全保留不变）。
-                .rotation_strategy(tauri_plugin_log::RotationStrategy::KeepAll)
+                // 时 10 万行被切走），跨局对账断链 ⇒ 提到 100MB。
+                // DBT-DATA-043（2026-12-26）：日志总量封顶——KeepSome(4) = 最多 4 个归档 + 1 个
+                // 当前文件（约 500MB 上限），避免 KeepAll 无限增长；仍保留最近多局证据。
+                .rotation_strategy(tauri_plugin_log::RotationStrategy::KeepSome(4))
                 .max_file_size(100_000_000)
                 .build(),
         )

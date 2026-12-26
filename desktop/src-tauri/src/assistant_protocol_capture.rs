@@ -4855,6 +4855,40 @@ pub async fn battle_ledger_export(app: AppHandle, ledger_id: Option<String>) -> 
     ledger::export_current(&dest, ledger_id.as_deref())
 }
 
+/// DBT-DATA-043：服务端确认 `include_raw=true` 上传成功后，清理该局本地 raw/。
+/// no-raw / 未确认 / 活跃局一律不删；返回摘要（不改变主上传结果）。
+fn prune_ledger_raw_after_upload(ledger_id: &str, body: &str, include_raw: bool) -> Option<serde_json::Value> {
+    if !include_raw {
+        return None;
+    }
+    let cur = ledger::current_info();
+    if cur.active && cur.ledger_id.as_deref() == Some(ledger_id) {
+        log::info!("[ledger] DBT-DATA-043 跳过 raw 清理：ledger={ledger_id} 仍为活跃局");
+        return Some(serde_json::json!({ "status": "skipped", "reason": "ledger_active" }));
+    }
+    let resp = serde_json::from_str::<serde_json::Value>(body).unwrap_or_else(|_| {
+        serde_json::json!({ "raw": body.chars().take(300).collect::<String>() })
+    });
+    let root = crate::storage::data_dir().join("battle_ledger");
+    match ledger::prune_raw_after_confirmed_upload(&root, ledger_id, &resp) {
+        Ok(r) => {
+            let files = r.get("removed_files").and_then(|v| v.as_u64()).unwrap_or(0);
+            let bytes = r.get("removed_bytes").and_then(|v| v.as_u64()).unwrap_or(0);
+            log::info!("[ledger] DBT-DATA-043 上传确认后清理 raw：ledger={ledger_id} files={files} bytes={bytes}");
+            Some(serde_json::json!({
+                "status": "pruned",
+                "removedFiles": files,
+                "removedBytes": bytes,
+                "receipt": ledger::RAW_UPLOAD_RECEIPT_FILE,
+            }))
+        }
+        Err(e) => {
+            log::warn!("[ledger] DBT-DATA-043 raw 清理跳过：ledger={ledger_id} err={e}");
+            Some(serde_json::json!({ "status": "error", "error": e }))
+        }
+    }
+}
+
 /// 2026-10-20 Beta 数据管道：导出 zip 并直传服务端 `/ledger-uploads`。
 ///
 /// 默认包 = NDJSON + manifest + vision 截图；raw 协议帧只有 `include_raw=true` 才带
@@ -4919,6 +4953,7 @@ pub async fn battle_ledger_upload(
     if !status.is_success() {
         return Err(format!("上传失败 HTTP {}：{}", status.as_u16(), body));
     }
+    let raw_retention = prune_ledger_raw_after_upload(&zip.ledger_id, &body, zip.include_raw);
     Ok(serde_json::json!({
         "ok": true,
         "status": status.as_u16(),
@@ -4928,6 +4963,7 @@ pub async fn battle_ledger_upload(
         "sha256": zip.sha256,
         "includeRaw": zip.include_raw,
         "files": zip.files,
+        "rawRetention": raw_retention,
         "server": body,
     })
     .to_string())
