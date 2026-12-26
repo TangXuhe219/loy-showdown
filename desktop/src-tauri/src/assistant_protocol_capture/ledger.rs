@@ -189,6 +189,101 @@ fn parser_rev() -> String {
     format!("protocol-wire@{}@app-{}", protocol_wire::CRATE_VERSION, env!("CARGO_PKG_VERSION"))
 }
 
+/// DBT-DATA-043：raw 上传确认回执文件名（放在 `battle_ledger/<ledger_id>/`）。
+pub const RAW_UPLOAD_RECEIPT_FILE: &str = "raw_upload_receipt.json";
+
+fn valid_ledger_id(ledger_id: &str) -> bool {
+    !ledger_id.is_empty()
+        && !ledger_id.contains("..")
+        && !ledger_id.contains('/')
+        && !ledger_id.contains('\\')
+        && ledger_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
+/// DBT-DATA-043：仅在服务端确认「本次上传含 raw」成功后，清理该局本地 `raw/*.bin`。
+///
+/// 口径：
+/// - 调用前必须已有服务端 `accepted=true` 响应；本函数再次校验；
+/// - 只删 `raw/` 下 `.bin`/`.tmp`，保留 NDJSON / vision / timeline / manifest；
+/// - 删的是**已上传副本**，不是唯一副本；no-raw / 未确认 / 活跃局一律不调；
+/// - 幂等：raw 已不存在仍写回执（removed_files=0）；回执原子落盘。
+pub fn prune_raw_after_confirmed_upload(
+    root: &Path,
+    ledger_id: &str,
+    server_response: &Value,
+) -> Result<Value, String> {
+    if !valid_ledger_id(ledger_id) {
+        return Err(format!("非法 ledger_id：{ledger_id}"));
+    }
+    if server_response.get("accepted").and_then(|v| v.as_bool()) != Some(true) {
+        return Err("服务端响应未确认 accepted=true，拒绝清理本地 raw".to_string());
+    }
+    let dir = root.join(ledger_id);
+    if !dir.is_dir() {
+        return Err(format!("账本目录不存在：{}", dir.display()));
+    }
+    let raw_dir = dir.join("raw");
+    let raw_present_before = raw_dir.is_dir();
+    let mut removed_files = 0u64;
+    let mut removed_bytes = 0u64;
+    let mut remove_errors: Vec<String> = Vec::new();
+    if raw_present_before {
+        match fs::read_dir(&raw_dir) {
+            Ok(rd) => {
+                for entry in rd.flatten() {
+                    let path = entry.path();
+                    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+                    if !matches!(ext, "bin" | "tmp") {
+                        continue;
+                    }
+                    let meta = match entry.metadata() {
+                        Ok(m) => m,
+                        Err(e) => {
+                            remove_errors.push(format!("{}: {e}", path.display()));
+                            continue;
+                        }
+                    };
+                    if !meta.is_file() {
+                        continue;
+                    }
+                    let len = meta.len();
+                    match fs::remove_file(&path) {
+                        Ok(()) => {
+                            removed_files += 1;
+                            removed_bytes += len;
+                        }
+                        Err(e) => remove_errors.push(format!("{}: {e}", path.display())),
+                    }
+                }
+            }
+            Err(e) => remove_errors.push(format!("{}: {e}", raw_dir.display())),
+        }
+        let _ = fs::remove_dir(&raw_dir);
+    }
+    let receipt = json!({
+        "schema": "ledger_raw_upload_receipt/v1",
+        "ledger_id": ledger_id,
+        "uploaded_at": chrono::Utc::now().to_rfc3339(),
+        "include_raw": true,
+        "server_response": server_response,
+        "raw_present_before": raw_present_before,
+        "removed_files": removed_files,
+        "removed_bytes": removed_bytes,
+        "remove_errors": remove_errors,
+        "preserved": ["ndjson", "manifest", "vision", "timeline"],
+        "note": "仅在服务端确认 include_raw=true 上传成功后清理本地 raw；删的是已上传副本，不是唯一副本；NDJSON/vision/timeline 保留"
+    });
+    let receipt_path = dir.join(RAW_UPLOAD_RECEIPT_FILE);
+    let tmp_path = dir.join(format!("{RAW_UPLOAD_RECEIPT_FILE}.tmp"));
+    fs::write(&tmp_path, serde_json::to_string_pretty(&receipt).unwrap_or_default())
+        .map_err(|e| format!("写 raw 上传回执失败 {}: {e}", tmp_path.display()))?;
+    fs::rename(&tmp_path, &receipt_path)
+        .map_err(|e| format!("回执 rename 失败 {}: {e}", receipt_path.display()))?;
+    Ok(receipt)
+}
+
 impl LedgerWriter {
     pub(crate) fn new(root: PathBuf) -> Self {
         let _ = fs::create_dir_all(&root);
@@ -907,6 +1002,48 @@ mod tests {
         assert_ne!(no_raw.sha256, with_raw.sha256);
         let _ = fs::remove_dir_all(root);
         let _ = fs::remove_dir_all(out);
+    }
+
+    #[test]
+    fn raw_prune_after_confirmed_upload_preserves_ndjson_and_writes_receipt() {
+        let _g = test_guard();
+        let root = temp_root("raw_prune");
+        let mut w = LedgerWriter::new(root.clone());
+        w.start_new_battle(1).unwrap();
+        let raw = w.write_raw(0x1324, "s2c", 2, b"abc").unwrap();
+        w.write_event(2, 0x1324, "s2c", "perform", Some(1), &raw, json!({"k": 1})).unwrap();
+        let ledger_id = current_info().ledger_id.clone().unwrap();
+        w.finish("settle");
+        let dir = root.join(&ledger_id);
+        assert!(dir.join("raw/raw_0001.bin").is_file());
+        assert!(dir.join(format!("{ledger_id}.ndjson")).is_file());
+
+        // 未确认 accepted=true / 非法 id：拒绝且不删 raw
+        assert!(prune_raw_after_confirmed_upload(&root, &ledger_id, &json!({"accepted": false})).is_err());
+        assert!(dir.join("raw/raw_0001.bin").is_file());
+        assert!(prune_raw_after_confirmed_upload(&root, "../evil", &json!({"accepted": true})).is_err());
+
+        let rec = prune_raw_after_confirmed_upload(
+            &root,
+            &ledger_id,
+            &json!({"accepted": true, "ledgerId": ledger_id, "sha256": "deadbeef"}),
+        )
+        .unwrap();
+        assert_eq!(rec["removed_files"], 1);
+        assert_eq!(rec["removed_bytes"], 3);
+        assert!(!dir.join("raw/raw_0001.bin").exists());
+        assert!(dir.join(format!("{ledger_id}.ndjson")).is_file(), "NDJSON 必须保留");
+        assert!(dir.join(RAW_UPLOAD_RECEIPT_FILE).is_file(), "回执必须落盘");
+        let receipt: Value =
+            serde_json::from_str(&fs::read_to_string(dir.join(RAW_UPLOAD_RECEIPT_FILE)).unwrap()).unwrap();
+        assert_eq!(receipt["schema"], "ledger_raw_upload_receipt/v1");
+        assert_eq!(receipt["include_raw"], true);
+
+        // 幂等：raw 已不存在时仍写回执、removed=0
+        let rec2 = prune_raw_after_confirmed_upload(&root, &ledger_id, &json!({"accepted": true})).unwrap();
+        assert_eq!(rec2["removed_files"], 0);
+        assert_eq!(rec2["raw_present_before"], false);
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]
