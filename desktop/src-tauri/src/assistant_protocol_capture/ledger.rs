@@ -30,7 +30,7 @@ use sha2::{Digest, Sha256};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
-pub(crate) const LEDGER_SCHEMA: &str = "battle_ledger/v1";
+pub const LEDGER_SCHEMA: &str = "battle_ledger/v1";
 
 /// 单帧 raw 上限（proto 区实测远小于此；异常帧直接截断并记 note，不撑爆磁盘）。
 const MAX_RAW_BYTES: usize = 2 * 1024 * 1024;
