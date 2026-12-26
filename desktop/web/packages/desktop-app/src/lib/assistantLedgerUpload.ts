@@ -2,11 +2,10 @@
  * 对局账本上传（ADR-172 · Beta 数据管道，2026-10-20）。
  *
  * 口径：
- * - **默认包 = NDJSON + manifest + vision 结算截图**；`raw/` 协议帧默认不传（可能含会话令牌），
- *   只有显式 `includeRaw=true` 才带；
- * - 2026-12-26 用户裁定：**非反馈关联对局默认不上传**（普通对局只保留本地，按本地账本上限
- *   自动清理）；仅报错/反馈与强异常证据包上传；`loy_ledger_auto_upload` 默认关闭（历史
- *   opt-in 才为 true），`maybeAutoUploadLedger` 不再由结算流程调用；
+ * - **默认包 = NDJSON + manifest + vision 结算截图**；基础对局包（auto_settle）按 2026-12-26
+ *   用户裁定上传完整协议：**含 raw**（身份/对手字段保留，仅会话令牌 leaf 遮蔽）+ 版本/身份
+ *   元信息；用于训练素材与后台对手画像；反馈/异常证据包才额外附日志窗口/设置/时间线；
+ * - 非反馈对局仍默认上传基础对局包（`loy_ledger_auto_upload !== '0'`）；
  * - 一键上传：浮窗顶部 ⬆ / 主窗动作手动触发（同一账本成功过会跳过，`force=true` 可重传）；
  * - 服务端私有卷存储，仅 admin 列表/下载；Rust 侧打包上传，token 不落盘。
  */
@@ -34,10 +33,9 @@ export interface LedgerUploadResult {
 
 export function ledgerAutoUploadEnabled(): boolean {
   try {
-    // 2026-12-26：默认关闭（非反馈对局不上传；仅显式 opt-in = '1' 才为 true）。
-    return localStorage.getItem(AUTO_KEY) === '1';
+    return localStorage.getItem(AUTO_KEY) !== '0';
   } catch {
-    return false;
+    return true;
   }
 }
 
@@ -122,15 +120,11 @@ export async function uploadLedger(
   }
 }
 
-/** 结算后自动上传（10s 导出完成后调用；受自动开关/去重门禁）。 */
-/**
- * 结算后自动上传（2026-12-26 起**不再由结算流程调用**；默认关闭，仅历史 opt-in
- * `loy_ledger_auto_upload='1'` 时手动调用才会生效；普通对局只保留本地）。
- */
+/** 结算后自动上传基础对局包（完整协议含 raw + 版本/身份元信息；不含错误分析日志/设置）。 */
 export async function maybeAutoUploadLedger(ledgerId: string): Promise<void> {
   if (!ledgerAutoUploadEnabled()) {
-    diagLog('ledger', '自动上传已关闭（默认不上传非反馈对局；仅本地保留）');
+    diagLog('ledger', '自动上传已关闭（localStorage.loy_ledger_auto_upload=0）');
     return;
   }
-  await uploadLedger(ledgerId, 'auto_settle', false, false);
+  await uploadLedger(ledgerId, 'auto_settle', true, false);
 }

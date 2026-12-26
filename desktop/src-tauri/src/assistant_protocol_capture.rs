@@ -4916,13 +4916,24 @@ pub async fn battle_ledger_upload(
     let zip = ledger::export_zip(&dest, ledger_id.as_deref(), include_raw.unwrap_or(false))?;
     let bytes = std::fs::read(&zip.path).map_err(|e| format!("读 zip 失败：{e}"))?;
     let info = ledger::current_info();
+    let source_str = source.unwrap_or_else(|| "manual".to_string());
+    let upload_kind = if matches!(source_str.as_str(), "report" | "report_settle" | "anomaly_auto") {
+        "feedback"
+    } else {
+        "base"
+    };
     let meta = serde_json::json!({
         "ledger_id": zip.ledger_id,
         "battle_id": zip.battle_id,
         "sha256": zip.sha256,
         "size": zip.size_bytes,
         "include_raw": zip.include_raw,
-        "source": source.unwrap_or_else(|| "manual".to_string()),
+        "source": source_str,
+        "upload_kind": upload_kind,
+        "ledger_schema": ledger::LEDGER_SCHEMA,
+        "ledger_started_at": info.started_at.clone(),
+        "raw_redaction": "token_leaves_only",
+        "identity_fields": "preserved",
         "app_version": env!("CARGO_PKG_VERSION"),
         "engine_rev": info.engine_rev,
         "data_rev": info.data_rev,
