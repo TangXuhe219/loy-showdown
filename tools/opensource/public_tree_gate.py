@@ -76,9 +76,9 @@ BINARY_ALLOW = {
     # 公开内容资产（OFL 字体）与已登记测试样本（见 check_test_fixtures 清单）
     "assets/fonts/猫啃网糖圆体(测试版)0.11.ttf",
     "fonts/NotoSansSC-Regular.otf",
-    # 网页版捐赠页收款码（2026-12-26）：仅供 Web SupportAuthorPage 浏览器态展示。
-    # GitHub 文档侧只放链接不放图（README / docs/DONATION.md 指向网页捐赠页，
-    # 收款码单点维护在 web-app public/assets）。
+    # 网页版捐赠页收款码（2026-12-26）：**仅私有仓入库需要**（生产 web 由私有仓构建）。
+    # 公开仓不带这两张图——支付类资产进公开树 = 换图 PR 风险（diff 只有字节数），
+    # 公开树由 check_tree 的 deny_extensions + PUBLIC_BINARY_ALLOW 拒收（见那两处注）。
     # 原 docs/assets/donation/{alipay.jpg,donation-qr.png,wechat-pay.png} 三条豁免
     # 已随之移除：仓库里从未落地这些图，文档也不再引用。
     "desktop/web/packages/web-app/public/assets/images/support/alipay_qr.jpg",
@@ -187,6 +187,39 @@ SIZE_ALLOW = {
 PUBLIC_KEEP = {
     "core/protocol-wire/tests/fixtures/placeholder_skill_names.json",
 }
+
+# ── 公开树禁入扩展名的例外（只减不增）──────────────────────────────────────
+# 为什么单独收一份（2026-12-26 支付收款码事件）：public_manifest.yaml 的
+# deny.deny_extensions 早就声明「位图 / 字体 / 数据库等任一命中即整体失败」，但它的
+# 公开侧执行件 scripts/check_public_tree.sh 从未落地（ADR-248 §5 P1），公开 CI 只跑
+# 本闸的 check_tree —— 而 check_tree 对二进制只认 BINARY_ALLOW。于是「把收款码登记进
+# BINARY_ALLOW」就足以让换图 PR 全绿：diff 只显示 `Bin 158625 → 160000 bytes`，
+# 评审看不见内容，CI 也不报。支付类资产被替换 = 资金风险，故公开树收口到本表。
+# 口径：BINARY_ALLOW = 「私有仓可入库」（私有专属 webp/png/截图都登记在那里）；
+#       PUBLIC_BINARY_ALLOW = 「公开树允许出现」（仅编译必需字体，只减不增）。
+PUBLIC_BINARY_ALLOW = {
+    "android/app/src/main/res/font/hud_tangyuan.ttf",
+    "android/core/ui/src/main/res/font/noto_sans_sc.otf",
+    "fonts/NotoSansSC-Regular.otf",
+}
+
+
+def public_deny_extensions() -> frozenset[str]:
+    """公开仓禁入扩展名 —— 唯一真相源 = public_manifest.yaml 的 deny.deny_extensions。
+
+    manifest 早有这条规则但没有执行者，这里按文本机械解析（不引 YAML 依赖）让 CI
+    真正吃到它，避免第二份手抄清单（L1-016）。解析失败即抛错：闸自己坏了必须红，
+    不能静默放行（fail-closed）。
+    """
+    manifest = Path(__file__).resolve().parent / "public_manifest.yaml"
+    text = manifest.read_text(encoding="utf-8")
+    m = re.search(r"deny_extensions:\s*\[([^\]]*)\]", text, re.S)
+    if not m:
+        raise RuntimeError(f"{TAG} public_manifest.yaml 缺 deny_extensions 块（fail-closed）")
+    exts = {t.strip().lower() for t in m.group(1).replace("\n", " ").split(",") if t.strip()}
+    if not exts:
+        raise RuntimeError(f"{TAG} deny_extensions 解析为空（fail-closed）")
+    return frozenset(exts)
 
 # ── 内容禁入（与 public_manifest deny.content_patterns 同源镜像）─────────────
 # 携带正则的两个文件（本文件与 sync_public.py）扫自身时跳过——它们的职责就是内嵌这些正则。
@@ -532,6 +565,7 @@ def check_tree(root: Path) -> list[str]:
     """尽头闸/巡检：公开树里不该有的东西。"""
     bad: list[str] = []
     baseline = content_baseline()
+    deny_exts = public_deny_extensions()
     for f in sorted(root.rglob("*")):
         if not f.is_file():
             continue
@@ -542,6 +576,17 @@ def check_tree(root: Path) -> list[str]:
             continue
         if _hit_strip(rel) and rel not in PUBLIC_KEEP:
             bad.append(f"{TAG} FAIL strip 类材料出现在公开树：{rel}")
+            continue
+        # 公开仓禁入扩展名（manifest deny.deny_extensions）：例外只认 PUBLIC_BINARY_ALLOW。
+        # BINARY_ALLOW 管不到这里——它是「私有仓可入库」，公开树另收一份只减不增的例外表
+        # （2026-12-26 支付收款码换图风险，见 PUBLIC_BINARY_ALLOW 注）。
+        ext = f.suffix.lower()
+        if ext in deny_exts and rel not in PUBLIC_BINARY_ALLOW:
+            bad.append(
+                f"{TAG} FAIL 公开仓禁入扩展名 {ext}：{rel}"
+                f"（唯一真相源 public_manifest deny.deny_extensions；"
+                f"确属公开内容资产才登记 PUBLIC_BINARY_ALLOW）"
+            )
             continue
         try:
             data = f.read_bytes()
