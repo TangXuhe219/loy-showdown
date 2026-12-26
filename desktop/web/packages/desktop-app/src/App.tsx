@@ -211,6 +211,7 @@ import { useToast } from '@loyshowdown/shared-ui';
 import { getAccessToken } from '@web/stores/authStore';
 import { syncTeamsNow } from '@web/service/teamAutoSync';
 import { syncPetBuildsNow } from '@web/core/petBuildSync';
+import { syncBattleSettingsOnBoot } from '@web/core/battleSettingsSync';
 
 import { authApi } from '@web/api/auth';
 import { SESSION_EXPIRED_EVENT } from '@web/api/client';
@@ -658,6 +659,9 @@ export default function App() {
     if (!teamSyncAccount) return;
     void syncTeamsNow('boot');
     void syncPetBuildsNow().catch(() => undefined);
+    // ADR-568：对局总结自动生成 / 赛后补全 AI 建议 两开关账号级 LWW 对齐（换端一致；
+    // 桌面壳此前没有任何偏好 boot 同步，本批起与网页同口径）
+    void syncBattleSettingsOnBoot();
   }, [teamSyncAccount]);
 
   // 修 isTester/头像/昵称等管理端变更需重启才生效的问题）。

@@ -7,8 +7,8 @@
  *   （对齐 Flutter :221-278 点击即上传）
  * - 个性签名输入（100 字上限 + 字数统计）
  * - 隐私三项：粉丝列表可见 / 关注列表可见 / 主页可见性（对齐 Flutter :163-164）
- *   服务端 UpdateProfileRequest 有契约形状但 update_profile 处理器仅落 username
- *   （routes/social.rs:322，2026-09-08 核对）→ 本地持久化+记录缺口
+ *   ADR-568（2026-12-27）：服务端 `update_profile` 已落三列（COALESCE，social.rs 核对）
+ *   → 挂载时服务端回填本地 + 保存时下发，账号级换端一致（旧「仅本地」口径作废）
  * - G3-6：布局为四独立卡分区 用户名→头像→签名→隐私（SectionTitle，对齐 edit_profile_page.dart:149-166）
  * - 保存：本地持久化 + 登录时同步用户名到服务端（PATCH /social/profiles/me）
  *
@@ -170,6 +170,15 @@ export default function EditProfilePage() {
   // initialRef 记录「进入页面时的服务端值」，用于保存时的变更检测（与本地隐私三项不同源）。
   const [anonymous, setAnonymous] = useState<boolean>(false);
   const anonymousInitialRef = useRef<boolean>(false);
+  // 用户名格式错误（保存时校验，输入即清除；对齐 Flutter _usernameError）
+  const [usernameError, setUsernameError] = useState<string | null>(null);
+  // 头像（本地 dataURL；即选即存，对齐 Flutter 点击上传立即生效）
+  const [avatar, setAvatar] = useState<string | null>(() => loadLocalAvatar());
+  // 隐私三项（对齐 Flutter _followersListVisible / _followingListVisible / _profileVisible）
+  const [privacy, setPrivacy] = useState<PrivacySettings>(() => loadPrivacySettings());
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // 挂载时拉服务端账号级设置（匿名开关 + 隐私三项 ADR-568）。
   useEffect(() => {
     if (!account) return;
     let cancelled = false;
@@ -179,19 +188,46 @@ export default function EditProfilePage() {
         if (cancelled) return;
         setAnonymous(p.is_anonymous);
         anonymousInitialRef.current = p.is_anonymous;
+        // ADR-568：隐私三项账号级——服务端值回填本地镜像与页面状态（换端一致）。
+        // 字段缺席（旧服务端）→ 对应项保持本地值；一次性迁移口径：旧版本只写本地的选择
+        // 本就没能跨端，服务端值即账号级真相（本地镜像随之对齐，保存基线不误判为「已改」）。
+        if (
+          p.followers_list_visible !== undefined ||
+          p.following_list_visible !== undefined ||
+          p.profile_visible !== undefined
+        ) {
+          const local = loadPrivacySettings();
+          const next: PrivacySettings = {
+            followersListVisible:
+              p.followers_list_visible !== undefined
+                ? p.followers_list_visible !== 0
+                : local.followersListVisible,
+            followingListVisible:
+              p.following_list_visible !== undefined
+                ? p.following_list_visible !== 0
+                : local.followingListVisible,
+            profileVisible:
+              p.profile_visible === 'private'
+                ? 'private'
+                : p.profile_visible === 'public'
+                  ? 'public'
+                  : local.profileVisible,
+          };
+          if (
+            next.followersListVisible !== local.followersListVisible ||
+            next.followingListVisible !== local.followingListVisible ||
+            next.profileVisible !== local.profileVisible
+          ) {
+            safeStorage.setItem(PRIVACY_STORAGE_KEY, JSON.stringify(next));
+            setPrivacy(next);
+          }
+        }
       })
-      .catch(() => {}); // 拉取失败保持默认关闭；保存时按「相对初始值有变化」判定，不会误发
+      .catch(() => {}); // 拉取失败保持本地值；保存时按「相对初始值有变化」判定，不会误发
     return () => {
       cancelled = true;
     };
   }, [account]);
-  // 用户名格式错误（保存时校验，输入即清除；对齐 Flutter _usernameError）
-  const [usernameError, setUsernameError] = useState<string | null>(null);
-  // 头像（本地 dataURL；即选即存，对齐 Flutter 点击上传立即生效）
-  const [avatar, setAvatar] = useState<string | null>(() => loadLocalAvatar());
-  // 隐私三项（对齐 Flutter _followersListVisible / _followingListVisible / _profileVisible）
-  const [privacy, setPrivacy] = useState<PrivacySettings>(() => loadPrivacySettings());
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
   /** 选择头像（≤2MB 预检 + 缩放；本地即选即存 + 登录态同步服务端，对齐 Flutter 点击即上传） */
   const handleAvatarPick = async (file: File | undefined) => {
@@ -253,13 +289,15 @@ export default function EditProfilePage() {
     if (hasPrivacyChange) {
       safeStorage.setItem(PRIVACY_STORAGE_KEY, JSON.stringify(privacy));
     }
-    // 登录时同步用户名到服务端（服务端仅落 username；失败不阻塞本地保存）
+    // 登录时同步用户名/匿名/隐私三项到服务端（失败不阻塞本地保存）
     if (account) {
       setSaving(true);
       try {
         await authApi.updateProfile({
           username: finalNickname,
           ...(hasAnonymousChange ? { isAnonymous: anonymous } : {}),
+          // ADR-568：隐私三项变更即下发（服务端 COALESCE 落库，账号级换端一致）
+          ...(hasPrivacyChange ? { privacy } : {}),
         });
         setAccount({ ...account, username: finalNickname });
         if (hasAnonymousChange) anonymousInitialRef.current = anonymous;

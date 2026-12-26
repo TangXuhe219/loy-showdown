@@ -15,6 +15,11 @@ import client from './client';
 export interface PrivacyConsentResponse {
   consented: boolean;
   consented_at: string | null;
+  /**
+   * ADR-568：账号级「已同意的政策版本」（旧服务端不回此字段 = undefined）。
+   * 客户端据此判定重同意门；undefined 时回退本地缓存口径（不恶化旧行为）。
+   */
+  policy_version?: string | null;
 }
 
 export const settingsApi = {
@@ -36,9 +41,19 @@ export const settingsApi = {
     return data;
   },
 
-  /** 同意 / 撤回隐私政策（ADR-027；false=撤回，服务端置空同意时间） */
-  updatePrivacyConsent: async (consented: boolean): Promise<PrivacyConsentResponse> => {
-    const { data } = await client.put('/settings/privacy-consent', { consented });
+  /**
+   * 同意 / 撤回隐私政策（ADR-027 + ADR-568；false=撤回，服务端置空同意时间与版本）。
+   * `policyVersion`：同意时传当前政策版本（账号级落库，换端不再重复弹门）；
+   * 撤回时忽略。旧服务端不识别该字段（忽略多余键），无副作用。
+   */
+  updatePrivacyConsent: async (
+    consented: boolean,
+    policyVersion?: string,
+  ): Promise<PrivacyConsentResponse> => {
+    const { data } = await client.put('/settings/privacy-consent', {
+      consented,
+      ...(policyVersion ? { policy_version: policyVersion } : {}),
+    });
     return data;
   },
 

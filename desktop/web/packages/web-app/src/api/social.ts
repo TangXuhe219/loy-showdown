@@ -156,6 +156,11 @@ export interface UserProfile {
   created_at: string;  /** 匿名参与开关（DBT-PROTO-010）：本人视角恒为真实值（EditProfile 开关的数据源）；
    *  他人视角为 true 时 username/avatar 已被服务端掩码为「匿名用户」/null。 */
   is_anonymous: boolean;
+  /** ADR-568：隐私三项（服务端 UserProfile 恒带；旧服务端可能缺席 → 可选）。
+   *  1=公开 / 0=仅本人可见；profile_visible='public'|'private'。 */
+  followers_list_visible?: number;
+  following_list_visible?: number;
+  profile_visible?: string;
 }
 
 /** 黑名单条目（对齐服务端 models::social::BlacklistEntry，GET /social/blacklist 裸数组） */
