@@ -220,3 +220,107 @@ fn carnival_draws_three_once_and_binds_them_to_the_owner() {
     assert_eq!(state.sides[0].pets.len(), start + 3);
     assert_eq!(state.random_pet_pool.len(), 1);
 }
+
+/// [issue #522 契约 2026-12-26] 双持有者共享单池按序 drain：两只方舟各取 3 只、
+/// 候选互不串用；培养字段（ivs/性格/种族值）随候选透传并在抽取后保持不变（同一性：
+/// 抽取/换入/返场沿用同一个体）。[用例 4] 等级变化对照：有 ivs → 精确公式（性格
+/// 参与结算，去掉性格结果可判别）；无 ivs → 面板缩放回退（与精确值可判别）。
+#[test]
+fn two_holders_draw_distinct_candidates_and_keep_culture() {
+    use battle_core::abilities::r#trait::EntryType;
+    use battle_core::models::battle_pet_spec::PetStatsSpec;
+    let mut state = carnival_state(3, &[]);
+    state.sides[0].pets[3].spec.trait_name = Some("狂欢开始".into());
+    state.sides[0].pets[4].spec.trait_name = Some("狂欢开始".into());
+    // 池 6 只（双舟各 3），ivs/性格各异 → 「候选不串用」可判别
+    let iv_sets = [
+        (60, 42, 0, 48, 54, 42),
+        (0, 0, 60, 60, 60, 60),
+        (30, 30, 30, 30, 30, 30),
+        (10, 20, 30, 40, 50, 60),
+        (60, 60, 60, 60, 60, 0),
+        (6, 12, 18, 24, 30, 36),
+    ];
+    let natures = [
+        Some("固执 物攻+ 魔攻-"),
+        Some("聪明 魔攻+ 物攻-"),
+        None,
+        Some("大胆 物攻+ 物防-"),
+        None,
+        Some("慎重 魔防+ 速度-"),
+    ];
+    state.random_pet_pool = ["甲", "乙", "丙", "丁", "戊", "己"]
+        .iter()
+        .enumerate()
+        .map(|(i, name)| {
+            let mut p = pet(name, name);
+            p.spec.level = 60; // 等级重算闸门要求合法基础等级（合成夹具默认 0 会被跳过）
+            let (hp, at, ma, df, md, sp) = iv_sets[i];
+            p.spec.ivs = Some(PetStatsSpec {
+                hp,
+                attack: at,
+                magic_attack: ma,
+                defense: df,
+                magic_defense: md,
+                speed: sp,
+            });
+            p.spec.nature_name = natures[i].map(|s| s.to_string());
+            p.spec.base_stats = PetStatsSpec {
+                hp: 90,
+                attack: 73,
+                magic_attack: 60,
+                defense: 65,
+                magic_defense: 62,
+                speed: 70,
+            };
+            p
+        })
+        .collect();
+    let hooks = battle_core::BattleEngine::new(None, None, |_, _| 1.0).ability_hooks;
+    let start = state.sides[0].pets.len();
+    hooks.on_switch_in(&mut state, 0, 3, EntryType::Initial);
+    hooks.on_switch_in(&mut state, 0, 4, EntryType::Initial);
+    let team = &state.sides[0].pets;
+    assert_eq!(team.len(), start + 6, "双舟各取 3 只");
+    for (i, p) in team[start..].iter().enumerate() {
+        let want_source = if i < 3 { 3 } else { 4 };
+        assert_eq!(p.random_pet_source_idx, Some(want_source), "第 {i} 只绑定来源 {want_source}");
+        assert!(p.is_random_pet);
+    }
+    assert_eq!(team[start].spec.name, "甲", "第一舟取池前 3");
+    assert_eq!(team[start + 3].spec.name, "丁", "第二舟取剩余候选，不与第一舟串用");
+    assert_eq!(state.random_pet_pool.len(), 0, "6 只池被双舟抽空");
+    // 培养字段抽取后原样保留（不重随机、不从持有者继承）
+    let taken = &team[start];
+    let ivs = taken.spec.ivs.as_ref().expect("候选应携带个体值");
+    assert_eq!(
+        (ivs.hp, ivs.attack, ivs.magic_attack, ivs.defense, ivs.magic_defense, ivs.speed),
+        (60, 42, 0, 48, 54, 42)
+    );
+    assert_eq!(taken.spec.nature_name.as_deref(), Some("固执 物攻+ 魔攻-"));
+
+    // [用例 4] 等级变化：有 ivs → 精确公式（性格参与）
+    let mut exact = team[start].clone();
+    exact.level_override = Some(70);
+    let exact_stats = exact.stats_at_battle_level().expect("有 ivs 候选应精确重算");
+    let expected = damage_core::calculate_pet_stats_at(
+        &damage_core::PetBaseStats::new(90, 73, 60, 65, 62, 70),
+        &damage_core::IndividualValues::new(60, 42, 0, 48, 54, 42),
+        &damage_core::parse_nature_modifier(Some("固执 物攻+ 魔攻-")),
+        damage_core::cultivation::Cultivation::new(70, damage_core::cultivation::PVP_STANDARD_STAGE),
+        damage_core::RoundingMode::Normal,
+    );
+    assert_eq!(exact_stats.attack, expected.attack, "物攻+ 性格应参与精确重算");
+    // 加性格 vs 不加性格对照：只写名称不参与结算的实现会被这里抓住
+    let mut neutral = team[start].clone();
+    neutral.spec.nature_name = None;
+    neutral.level_override = Some(70);
+    let neutral_stats = neutral.stats_at_battle_level().expect("无性格也应有重算结果");
+    assert_ne!(neutral_stats.attack, exact_stats.attack, "性格应实际参与重算（对照可判别）");
+    // 同候选去掉 ivs → 面板缩放回退，与精确值可判别
+    let mut legacy = team[start].clone();
+    legacy.spec.ivs = None;
+    legacy.level_override = Some(70);
+    let legacy_stats = legacy.stats_at_battle_level().expect("无 ivs 应走缩放回退");
+    assert_ne!(legacy_stats.attack, exact_stats.attack, "缩放回退与精确公式应可判别");
+}

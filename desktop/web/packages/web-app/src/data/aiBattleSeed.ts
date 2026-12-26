@@ -10,6 +10,7 @@
  */
 import type { PetFamily } from './petCatalog';
 import type { SkillEntry } from './skillCatalog';
+import { maybeBuildRandomPetPool } from '../core/randomTeamGenerator';
 
 /** 玩家出战队伍槽位（图鉴 id 列表，id 1/2/3 = 迪莫/喵喵/喵呜） */
 export const PLAYER_PET_IDS = [1, 2, 3];
@@ -115,8 +116,16 @@ export function buildSnap(
   const ordered = reorderForStarter(playerIds, starterIndex);
   const player = ordered.map((id) => byId.get(id)).filter((f): f is PetFamily => Boolean(f));
   const ai = aiIds.map((id) => byId.get(id)).filter((f): f is PetFamily => Boolean(f));
+  const pets = [
+    ...player.map((f) => toWasmPet(f, skills)),
+    ...ai.map((f) => toWasmPet(f, skills)),
+  ];
+  // 「狂欢开始」随机精灵池（issue #522 契约）：任一侧持有者才注入；无持有者省略键
+  //（快照缺省 = 无池，引擎安全降级）。候选培养字段契约见 randomTeamGenerator。
+  const randomPetPool = maybeBuildRandomPetPool(pets, catalog, skills);
   return {
-    my: { pets: player.map((f) => toWasmPet(f, skills)) },
-    enemy: { pets: ai.map((f) => toWasmPet(f, skills)) },
+    my: { pets: pets.slice(0, player.length) },
+    enemy: { pets: pets.slice(player.length) },
+    ...(randomPetPool.length > 0 ? { random_pet_pool: randomPetPool } : {}),
   };
 }

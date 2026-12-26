@@ -328,7 +328,12 @@ pub struct SnapBattle {
     pub my: SnapSide,
     pub enemy: SnapSide,
     /// 「狂欢开始」随机精灵池（DBT-ENGINE-008 N 段：Web 从图鉴构建——
-    /// 最高阶非首领形态、排除传说家族；预构建 3 只注入）。
+    /// 最高阶非首领形态；预构建 6 只 = 双方舟各 3，单舟只取前 3，余量无害）。
+    /// 候选培养字段契约（公开仓 issue #522，2026-12-26）：每只候选可带 `ivs`
+    /// （六项公式个体值）+ `nature_name` + `base_stats`，生成端一次性随机确定，
+    /// 抽取/换入/返场沿用同一个体；缺省 None = 旧快照（等级变化回退面板缩放）。
+    /// 「排除传说家族」待图鉴补家族级传说标记后接入（[PENDING·数据]：现状仅技能
+    /// learn_method=legend 可判，家族无标记）。
     /// 空 = 无池（特性安全降级：仅克制伤害+25%）。
     #[serde(default)]
     pub random_pet_pool: Vec<SnapPet>,
@@ -1452,5 +1457,82 @@ mod tests {
         let plain = pair(1, "聚能");
         assert!(plain.choices.is_empty(), "无授予特性时聚能无明暗");
         assert_eq!(plain, SkillChoicePair::default(), "无分支时描述均为 None");
+    }
+
+    /// [issue #522 契约 2026-12-26] 旧快照无 `random_pet_pool` 键 → 缺省空池，
+    /// 解析与 build_state 行为不变（serde default 兼容）。
+    #[test]
+    fn random_pet_pool_missing_defaults_empty() {
+        let json = r#"{
+            "my": {"pets": [{"name": "宠物A", "types": ["normal"], "hp": 150, "skills": []}]},
+            "enemy": {"pets": [{"name": "敌方甲", "types": ["water"], "hp": 160, "skills": []}]}
+        }"#;
+        let snap: SnapBattle = serde_json::from_str(json).expect("快照合法");
+        assert!(snap.random_pet_pool.is_empty(), "无池键 → 空池");
+        let state = build_state(&snap);
+        assert!(state.random_pet_pool.is_empty(), "build_state 空池缺省");
+    }
+
+    /// [issue #522 契约 2026-12-26] 池候选携带培养字段（ivs/nature_name/base_stats）：
+    /// serde 解析存活 + JSON 往返不丢（守卫 CORR-BATTLE-099 第 8 点序列化面回归）+
+    /// build_state 经与普通精灵同一条 build_pet 通道透传 spec；旧形态候选（无培养
+    /// 字段）→ spec.ivs None，等级变化走面板缩放回退，零迁移。
+    #[test]
+    fn random_pet_pool_candidates_carry_culture_fields() {
+        let json = r#"{
+            "my": {"pets": [{"name": "方舟持有者", "types": ["normal"], "hp": 200,
+                "trait_name": "狂欢开始",
+                "skills": [{"name": "撞击", "power": 40, "type": "normal", "category": "physical"}]}]},
+            "enemy": {"pets": [{"name": "敌方甲", "types": ["water"], "hp": 160, "skills": []}]},
+            "random_pet_pool": [
+                {"name": "随机甲", "types": ["fire"], "level": 60, "trait_name": "引燃",
+                 "nature_name": "固执 物攻+ 魔攻-",
+                 "hp": 300, "attack": 120, "magic_attack": 80, "defense": 90, "magic_defense": 85, "speed": 100,
+                 "base_stats": {"hp": 90, "attack": 73, "magic_attack": 60, "defense": 65, "magic_defense": 62, "speed": 70},
+                 "ivs": {"hp": 42, "attack": 60, "magic_attack": 0, "defense": 48, "magic_defense": 54, "speed": 42},
+                 "skills": [{"name": "火花", "power": 40, "type": "fire", "category": "magical"}]},
+                {"name": "随机乙", "types": ["water"], "hp": 280,
+                 "skills": [{"name": "水炮", "power": 110, "type": "water", "category": "magical"}]}
+            ]
+        }"#;
+        let snap: SnapBattle = serde_json::from_str(json).expect("快照合法");
+        assert_eq!(snap.random_pet_pool.len(), 2, "候选 1 带培养字段 / 候选 2 旧形态");
+        // JSON 往返：培养字段不得被序列化面丢弃
+        let round: SnapBattle =
+            serde_json::from_str(&serde_json::to_string(&snap).expect("序列化")).expect("往返解析");
+        for s in [&snap, &round] {
+            let pet = &s.random_pet_pool[0];
+            assert_eq!(pet.nature_name.as_deref(), Some("固执 物攻+ 魔攻-"));
+            let ivs = pet.ivs.as_ref().expect("候选应携带公式个体值");
+            assert_eq!(
+                (ivs.hp, ivs.attack, ivs.magic_attack, ivs.defense, ivs.magic_defense, ivs.speed),
+                (42, 60, 0, 48, 54, 42)
+            );
+            let base = pet.base_stats.as_ref().expect("候选应携带种族值");
+            assert_eq!(
+                (base.hp, base.attack, base.magic_attack, base.defense, base.magic_defense, base.speed),
+                (90, 73, 60, 65, 62, 70)
+            );
+        }
+        // build_state：池候选与普通精灵同一条 build_pet 通道，培养字段透传 spec
+        let state = build_state(&snap);
+        assert_eq!(state.random_pet_pool.len(), 2);
+        let spec = &state.random_pet_pool[0].spec;
+        assert_eq!(spec.nature_name.as_deref(), Some("固执 物攻+ 魔攻-"));
+        let spec_ivs = spec.ivs.as_ref().expect("spec 应携带个体值");
+        assert_eq!(
+            (spec_ivs.hp, spec_ivs.attack, spec_ivs.magic_attack, spec_ivs.defense, spec_ivs.magic_defense, spec_ivs.speed),
+            (42, 60, 0, 48, 54, 42)
+        );
+        assert_eq!(
+            (spec.base_stats.hp, spec.base_stats.attack, spec.base_stats.magic_attack,
+             spec.base_stats.defense, spec.base_stats.magic_defense, spec.base_stats.speed),
+            (90, 73, 60, 65, 62, 70),
+            "种族值透传（等级重算与伤害预估依赖）"
+        );
+        // 旧形态候选：无培养字段 → None（等级变化回退面板缩放，行为不变）
+        let legacy = &state.random_pet_pool[1];
+        assert!(legacy.spec.ivs.is_none(), "旧候选无 ivs → None");
+        assert!(legacy.spec.nature_name.is_none(), "旧候选无性格 → None");
     }
 }

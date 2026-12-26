@@ -9,7 +9,9 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { generateRandomAiTeam } from '../src/core/randomTeamGenerator';
+import { generateRandomAiTeam, buildRandomPetPool, maybeBuildRandomPetPool, CARNIVAL_TRAIT_NAME } from '../src/core/randomTeamGenerator';
+import { calculatePetStats, parseNatureModifier } from '../src/wasm/damageCore';
+import { NATURES } from '../src/data/teamStore';
 import type { PetFamily, PetFormEntry } from '../src/data/petCatalog';
 import type { SkillEntry } from '../src/data/skillCatalog';
 
@@ -96,4 +98,83 @@ test('同链只出一只（链级家族唯一）', () => {
     const team = generateRandomAiTeam(catalog, skills, 4, 2);
     assert.equal(team.length, 4, '每链一只 ⇒ 4 条链出满 4 只');
   }
+});
+
+/** —— 「狂欢开始」随机精灵池（issue #522 契约，2026-12-26）—— */
+
+/** 8 条独立链的目录（链级收敛后 ≥8 只候选，满足 6 只池）。 */
+function poolCatalog(): PetFamily[] {
+  return ['甲', '乙', '丙', '丁', '戊', '己', '庚', '辛'].map((name, i) =>
+    family(i + 1, `chain_${name}`, form(name, 'default', 1), 1),
+  );
+}
+
+test('池候选携带培养字段且面板与公式同源（issue #522 契约）', () => {
+  const catalog = poolCatalog();
+  const pool = buildRandomPetPool(catalog, skills, 6);
+  assert.equal(pool.length, 6, '默认 6 = 双方舟各 3');
+  const names = pool.map((p) => p.name as string);
+  assert.equal(new Set(names).size, names.length, '候选不重复');
+  const sixKeys = ['hp', 'attack', 'magic_attack', 'defense', 'magic_defense', 'speed'] as const;
+  for (const p of pool) {
+    // ivs：六项 0~60 整数（公式个体值内部值域）
+    const ivs = p.ivs as Record<string, number>;
+    for (const k of sixKeys) {
+      assert.ok(Number.isInteger(ivs[k]) && ivs[k] >= 0 && ivs[k] <= 60, `ivs.${k} 应为 0~60 整数`);
+    }
+    // nature_name：来自 NATURES 表（或 null 兜底）
+    const nature = p.nature_name as string | null;
+    assert.ok(nature === null || NATURES.includes(nature), `性格应来自 NATURES：${nature}`);
+    // base_stats：候选形态种族值（snake_case 六键）
+    const fam = catalog.find((f) => f.mainForm.petName === p.name)!;
+    assert.deepEqual(
+      p.base_stats,
+      { hp: 100, attack: 50, magic_attack: 50, defense: 50, magic_defense: 50, speed: 50 },
+      'base_stats = 形态种族值',
+    );
+    // 面板 = calculatePetStats(种族值, ivs, 性格)——与 toWasmPetForm 同一条 wasm 公式
+    const ivStats = {
+      hp: ivs.hp,
+      attack: ivs.attack,
+      magicAttack: ivs.magic_attack,
+      defense: ivs.defense,
+      magicDefense: ivs.magic_defense,
+      speed: ivs.speed,
+    };
+    const expected = calculatePetStats(fam.mainForm.baseStats, ivStats, parseNatureModifier(nature)) as Record<string, number>;
+    assert.equal(p.hp, expected.hp, '面板 HP 应与公式同源');
+    assert.equal(p.attack, expected.attack, '面板物攻应与公式同源');
+    assert.equal(p.magic_attack, expected.magicAttack, '面板魔攻应与公式同源');
+    assert.equal(p.defense, expected.defense, '面板物防应与公式同源');
+    assert.equal(p.magic_defense, expected.magicDefense, '面板魔防应与公式同源');
+    assert.equal(p.speed, expected.speed, '面板速度应与公式同源');
+    // 技能：白名单可学技（夹具仅撞击）；等级 60 口径
+    assert.equal(p.level, 60);
+    assert.ok(Array.isArray(p.skills) && (p.skills as unknown[]).length > 0, '候选应携带技能');
+  }
+});
+
+test('池候选 JSON 往返培养字段存活（Rust serde 契约对侧）', () => {
+  const pool = buildRandomPetPool(poolCatalog(), skills, 3);
+  const round = JSON.parse(JSON.stringify({ random_pet_pool: pool })) as {
+    random_pet_pool: Array<Record<string, unknown>>;
+  };
+  assert.equal(round.random_pet_pool.length, pool.length);
+  for (const p of round.random_pet_pool) {
+    const ivs = p.ivs as Record<string, number>;
+    assert.ok(ivs && Number.isInteger(ivs.hp) && ivs.hp >= 0 && ivs.hp <= 60, '往返后 ivs 应存活');
+    assert.ok('nature_name' in p, '往返后 nature_name 键应存在（None 也保留键位）');
+    assert.ok(p.base_stats, '往返后 base_stats 应存活');
+  }
+});
+
+test('无「狂欢开始」持有者不构建池；有持有者才注入', () => {
+  const catalog = poolCatalog();
+  assert.deepEqual(
+    maybeBuildRandomPetPool([{ trait_name: null }, { trait_name: '引燃' }], catalog, skills),
+    [],
+    '无持有者 → 空池（调用方省略 random_pet_pool 键）',
+  );
+  const holder = maybeBuildRandomPetPool([{ trait_name: CARNIVAL_TRAIT_NAME }], catalog, skills);
+  assert.equal(holder.length, 6, '单持有者 → 6 只候选（双舟余量无害）');
 });
