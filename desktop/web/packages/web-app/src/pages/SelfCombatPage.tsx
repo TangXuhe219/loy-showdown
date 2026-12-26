@@ -62,6 +62,7 @@ import type { PetFormEntry } from '../data/petCatalog';
 import InfoPanel, { type InfoPanelPet } from '../components/battle/InfoPanel';
 import { toWasmPetForm } from '../core/teamToWasm';
 import { resolveSlotForm } from '../core/readyPetSynthesis';
+import { maybeBuildRandomPetPool } from '../core/randomTeamGenerator';
 import { importLineupCode, exportLineupCode, type LineupImportResult } from '../data/lineupCodeService';
 import { MARK_LABELS, detectTurnEvents, type TurnEvent } from '../pages/battleView';
 import { ASSISTANT_SNAP_KEY, ASSISTANT_SPEEDLINE_KEY, type AssistantSpeedlinePayload } from '../data/aiBattleSeed';
@@ -1083,6 +1084,10 @@ export default function SelfCombatPage() {
         team0MagicId: team0.magicId,
         team1MagicId: team1.magicId,
       });
+      // 「狂欢开始」随机精灵池（issue #522 契约）：任一侧持有者才注入；无持有者省略键
+      //（快照缺省 = 无池，引擎安全降级）。候选培养字段契约见 randomTeamGenerator。
+      const carnivalPool = maybeBuildRandomPetPool([...myPets, ...enemyPets], catalog, skillMap);
+      if (carnivalPool.length > 0) snap.random_pet_pool = carnivalPool;
       const init = battleStart(snap, 'Free');
       commitSnapshots([init]);
       // ADR-027：初始化回合采集（基线回)return 0
