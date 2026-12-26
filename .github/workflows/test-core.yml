@@ -39,9 +39,11 @@ concurrency:
 
 jobs:
   cargo-test:
+    # 显示名被分支保护 required check 引用，**不得改名**（改名 = 所有 PR 永远等一个
+    # 不会来的检查）。2026-12-26 起本 job 还跑 battle-core 全量 + battle-ai lib 测试。
     name: cargo check + protocol-wire lib tests
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
 
     steps:
       # ── 1. 拉取代码 ──
@@ -78,6 +80,19 @@ jobs:
         run: |
           cargo test -p protocol-wire --lib
 
+      # 引擎测试入闸（2026-12-26，#545 合入后跟进，见 #542）：
+      # 此前只跑 cargo check + protocol-wire lib ——「check 绿但测试红」的合入交互不可见
+      # （实例：#542 的快照 postcard 回归，五个 PR 单独正确、合并后快照解码必败）。
+      # - battle-core 全量（lib + 集成测试 + doc-tests）；
+      # - battle-ai lib（军师快照 postcard 往返测试在此 crate）。
+      # 其余成员（ffi / wasm / battle-server / data-pipeline）不随公开仓完整分发，维持 cargo check 覆盖。
+      # 注意：本 job 的显示名被分支保护 required check 引用，改动内容时**不得改名**。
+      - name: Run battle-core tests + battle-ai lib tests
+        working-directory: core
+        run: |
+          cargo test -p battle-core
+          cargo test -p battle-ai --lib
+
       # ── 5. 测试摘要 ──
       - name: Test summary
         if: always()
@@ -87,7 +102,7 @@ jobs:
           echo "- **触发分支**: ${{ github.ref_name }}" >> $GITHUB_STEP_SUMMARY
           echo "- **Commit**: ${{ github.sha }}" >> $GITHUB_STEP_SUMMARY
           if [ "${{ job.status }}" = "success" ]; then
-            echo "- **状态**: ✅ cargo check + protocol-wire lib tests 全绿" >> $GITHUB_STEP_SUMMARY
+            echo "- **状态**: ✅ cargo check + protocol-wire / battle-core / battle-ai(lib) 测试全绿" >> $GITHUB_STEP_SUMMARY
           else
             echo "- **状态**: ❌ 核心测试失败，请检查 Actions 日志" >> $GITHUB_STEP_SUMMARY
           fi
