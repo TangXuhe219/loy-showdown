@@ -18,7 +18,10 @@ export interface CreatorKeyApplication {
   name: string;
   contact: string;
   purpose: string;
-  github_profile: string | null;
+  /** 创作平台标识（bilibili/douyin/…；创作者≠开发者，2026-12-26 用户口径）。 */
+  platform: string;
+  /** 平台主页链接（http/https，提交时已校验）。 */
+  platform_url: string;
   status: CreatorKeyApplicationStatus;
   status_label: string;
   admin_note: string | null;
@@ -31,7 +34,10 @@ export interface CreatorKeyApplyPayload {
   name: string;
   contact: string;
   purpose: string;
-  github_profile?: string;
+  /** 创作平台标识（必填；创作者身份核对依据）。 */
+  platform: string;
+  /** 平台主页链接（必填，http/https）。 */
+  platform_url: string;
   /** 必须为 true：同意非商用 + 禁止用于 AI 训练（ADR-396 口径）。 */
   consent: boolean;
 }
