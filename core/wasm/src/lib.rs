@@ -3913,6 +3913,9 @@ pub(crate) mod battle_session {
             qiao_bian_scope: s.qiao_bian_scope,
             // 技能自带冷却（2026-09-25）：替换入场的技能同样携带自带冷却。
             self_cooldown: s.self_cooldown,
+            // PR #492 新增的数据管线标志（传说专属排除 / 相邻槽加成）；SnapSkill 契约未携带，缺省 false。
+            dynamic_neighbors: false,
+            legendary_exclusive: false,
         };
         let mut guard = session().lock().ok()?;
         replace_runtime_skill_in(guard.as_mut()?, side_idx, pet_idx, slot_idx, spec)

@@ -26,12 +26,17 @@ pub struct PhaseContext {
     /// 技能阶段：应对成功方索引。
     pub counter_success_side: Option<usize>,
     /// 应对时已取得脱离资格，承伤后才执行。绑定原出战位，可在暂停后恢复。
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ///
+    /// 不加 `skip_serializing_if`：`PhaseContext` 随 `BattleState` 进军师快照（postcard，
+    /// 按位置读字段）——`None` 时省略字段会让后续字段整体错位，解码报
+    /// `DeserializeBadOption`。`default` 已保证旧 JSON 输入可缺省。
+    #[serde(default)]
     pub committed_exit: Option<(usize, usize)>,
     #[serde(default)]
     pub locks_at_switch: [Option<(usize,i32)>;2],
     /// In faint order: (side, original slot, outstanding magic loss).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    /// （同 `committed_exit`：空 Vec 也必须写出长度，不得按 `skip_serializing_if` 省略。）
+    #[serde(default)]
     pub vacancies: Vec<(usize,usize,i32)>,
     #[serde(default)]
     pub chain_target: Option<(usize,usize)> ,

@@ -135,7 +135,8 @@ pub struct BattlePetSpec {
     /// 自然萌化上限。
     pub natural_moe_cap: i32,
     /// For locally precomputed panels, keep raw stats and elements by stage.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    /// （随 `BattleState` 进 postcard 快照：空 Vec 也须写出长度，不得 `skip_serializing_if` 省略。）
+    #[serde(default)]
     pub stage_bases: Vec<(PetStatsSpec, Vec<String>)>,
     /// 血脉系别。
     pub bloodline_element: Option<String>,

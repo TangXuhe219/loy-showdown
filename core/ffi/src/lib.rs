@@ -380,6 +380,8 @@ fn query_all_skills_for_belief_domain(
                 is_common: row.get::<_, i32>(15)? != 0,
                 qiao_bian_scope,
                 self_cooldown: row.get(17)?,
+                dynamic_neighbors: false,
+                legendary_exclusive: false,
             })
         })
         .map_err(|e| format!("belief_domain_skills_query_failed: {e}"))?;
@@ -21388,6 +21390,7 @@ mod tests {
             types: Vec::new(),
             stats: None,
             dynamic_skills: Vec::new(),
+            charging_skill_id: None,
             on_field: true,
             pos: Some(1),
             is_entered: true,

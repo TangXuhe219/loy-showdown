@@ -241,5 +241,5 @@
 "风速仪": {"text": "触发：回合末且持有者当场；结算：on_turn_end按drain_transmission_marks(8)兑换；效果：每累计8点已消耗传动兑1层风起印记（side级Wind）；数值：8传动=1层，余数跨回合滚动保留；离场不结算、累计值保留", "anchors": ["feng_su_yi_trait.rs", "on_turn_end", "drain_transmission_marks", "add_mark(Wind)"]},
 "乌龟塔理论": {"text": "触发：自己受到攻击伤害>0（每技能行动一次，非每连击段）；结算：on_after_taking_damage_mut；效果：攻击方side级获得星陨印记；数值：3层/次（METEOR_STACKS_PER_HIT=3）；自己已阵亡或零伤害不触发，可累计", "anchors": ["wu_gui_ta_li_lun_trait.rs", "on_after_taking_damage_mut", "add_mark(Meteor)"]},
 "护犊": {"text": "条件：己方队伍（含场下）存在被萌化的精灵（moe_stacks>0）；结算：get_conditional_stat_bonus_with_state实时查询；效果：自身防御（双防）+50%，引擎以defense双防通道同时作用于物防/魔防；数值：BONUS=0.50；持续：条件式，萌化消失即失去（非入场一次性buff）", "anchors": ["hu_du_trait.rs", "get_conditional_stat_bonus_with_state", "BONUS=0.50", "team_has_moe"]},
-"秋收": {"text": "白板：注册但无行为实现（trait_registry按ADR-042用户裁决将\"秋收\"注册为NoTrait空特性，所有触发点空操作）", "anchors": ["no_trait.rs", "impl Trait for NoTrait（空）", "trait_registry.rs"]}
+"秋收": {"text": "白板：注册但无行为实现（trait_registry按ADR-042用户裁决将\"秋收\"注册为NoTrait空特性，所有触发点空操作）", "anchors": ["no_trait.rs", "impl Trait for NoTrait（空）", "trait_registry.rs"]}, "幸福铃音": {"text": "触发：天气为霞光梦境时，回合结束；效果：敌方获得3层寄生。依据：官方1.112.0.179解包SKILL_CONF 200339（2026-12-26录入，PR#484内联实现）", "anchors": ["trait_registry.rs", "HappyChime"]}
 }

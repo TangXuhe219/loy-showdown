@@ -429,7 +429,9 @@ impl EngineEventAdapter {
             | BattleEvent::StatStageChanged { .. }
             | BattleEvent::TraitTriggered { .. }
             | BattleEvent::DiceRolled { .. }
-            | BattleEvent::DiceEffectsCleared { .. } => {
+            | BattleEvent::DiceEffectsCleared { .. }
+            | BattleEvent::SettlementEnergy { .. }
+            | BattleEvent::Healing { .. } => {
                 let _ = state;
                 0
             }

@@ -203,7 +203,8 @@ pub struct PetBattleState {
     /// 记录精灵通过 checkSwift 触发过的迅捷技能名。
     pub released_swift_skill_names: HashSet<String>,
     // Only copied/granted skills need a snapshot. Native skills already live in spec.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    // （随 `BattleState` 进 postcard 快照：空 Vec 也须写出长度，不得 `skip_serializing_if` 省略。）
+    #[serde(default)]
     pub swift_guest_skills: Vec<(usize, BattleSkillSpec)>,
     /// **永久**获得迅捷的技能名（起飞加速 / 相争「本场战斗首次使用的技能获得迅捷」）。
     ///
