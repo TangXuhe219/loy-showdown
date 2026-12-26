@@ -178,6 +178,7 @@ const ArticleEditorPage = lazy(() => import('./pages/ArticleEditorPage'));
 const PetVersionAdjustmentsPage = lazy(() => import('./pages/PetVersionAdjustmentsPage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const AboutPage = lazy(() => import('./pages/AboutPage'));
+const CreatorsPage = lazy(() => import('./pages/CreatorsPage'));
 const AnnouncementListPage = lazy(() => import('./pages/AnnouncementListPage'));
 const CommunityPage = lazy(() => import('./pages/CommunityPage'));
 const SupportAuthorPage = lazy(() => import('./pages/SupportAuthorPage'));
@@ -1011,6 +1012,8 @@ export default function App() {
         <Route path="/community" element={<CommunityPage />} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="/about" element={<AboutPage />} />
+        {/* ADR-563：开发者与创作者门户（公开可浏览；申请表单需登录）。 */}
+        <Route path="/creators" element={<CreatorsPage />} />
         <Route path="/announcements" element={<AnnouncementListPage />} />
         {/* BK③：404 通配兜底——未知 URL 不再渲染空白内容区（壳层导航仍在） */}
         <Route path="*" element={<NotFoundPage />} />

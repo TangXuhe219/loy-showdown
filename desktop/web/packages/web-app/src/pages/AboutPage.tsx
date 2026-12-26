@@ -22,6 +22,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import {
+  Braces,
   ChevronRight,
   Heart,
   KeyRound,
@@ -369,6 +370,9 @@ export default function AboutPage() {
         <AboutRow Icon={RefreshCw} title={t('about_check_update')} onClick={checkUpdate} />
         <Divider />
         <AboutRow Icon={Heart} title={t('about_support_author')} onClick={() => navigate('/support-author')} />
+        <Divider />
+        {/* ADR-563：开发者与创作者门户入口（2026-11-22 口径：关于类唯一入口归本页，不另开导航 Tab）。 */}
+        <AboutRow Icon={Braces} title={t('about_creators_portal')} onClick={() => navigate('/creators')} />
         <Divider />
         {/* 彩蛋口令入口（可见行，命中口令才跳隐藏页）：
             口令原文 / 跳转路由 / 下载项单点在 config/easterEgg.ts，本页不写死任何字符串 */}

@@ -52,6 +52,8 @@ const ROUTE_TITLE_EXACT: Record<string, string> = {
   '/assistant': 'battle_assistant_title',
   '/support-author': 'support_title',
   '/about': 'about_title',
+  // ADR-563：开发者与创作者门户。
+  '/creators': 'creators_title',
   '/announcements': 'announcement_title',
   // ── 会话BD 补齐（复用既有键）──
   '/user-agreement': 'legal_default_user_agreement_title',
