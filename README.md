@@ -73,11 +73,13 @@ cd desktop && pnpm install && pnpm -C web/packages/shared-ui build
 ## 💖 支持本项目
 
 本项目除自训练模型外，全部开源、免费，任何人都可以自由使用，无需付费。
-如果它帮到了你，欢迎扫码自愿赞赏——完全自愿，不影响任何功能与更新。
+如果它帮到了你，欢迎到**网页版捐赠页**用微信 / 支付宝扫码自愿赞赏——完全自愿，不影响任何功能与更新。
 
-<img src="docs/assets/donation/donation-qr.png" alt="微信 / 支付宝收款码" width="520">
+🔗 **https://loyshowdown.com/app/support-author**
 
-捐赠说明与单独大图见 [捐赠页](docs/DONATION.md)。
+（收款码只放在网页上：仓库内的图片在 GitHub 页面无法正常显示，且更换收款码时只改网页一处。）
+
+捐赠说明见 [捐赠页](docs/DONATION.md)。
 
 ## 可持续性与风险（请先读）
 

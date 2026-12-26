@@ -28,6 +28,19 @@ object ServerConfig {
             "https://loyshowdown.com"
         }
 
+    // ── 站点公开深链（Web SPA 页面；对齐 Web `config/externalLinks.ts` 的
+    //    SITE_ORIGIN + WEB_APP_BASE_PATH，两处须同步改，L1-007 禁散落硬编码）──
+    /** Web 端 SPA 挂载基路径（vite `base='/app/'`，nginx location ^~ /app 静态服务）。 */
+    const val WEB_APP_BASE: String = "https://loyshowdown.com/app"
+
+    /**
+     * 捐赠页深链（Web `/support-author`）。
+     *
+     * 微信 / 支付宝收款码**只**在该页维护（2026-12-26 用户口径：客户端只放链接，
+     * 收款码单点在网页；见 SupportAuthorScreen / Web SupportAuthorPage）。
+     */
+    val WEB_DONATION_PAGE: String get() = "$WEB_APP_BASE/support-author"
+
     // ── Auth 端点 ──
     val AUTH_LOGIN: String get() = "$BASE_URL/auth/login"
     val AUTH_REFRESH: String get() = "$BASE_URL/auth/refresh"

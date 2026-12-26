@@ -253,11 +253,6 @@
     <string name="retry">重试</string>
     <string name="support_app_name">洛奕对战平台</string>
     <string name="support_developer_info">开发者：洛奕工作室</string>
-    <string name="support_qr_alipay">支付宝收款码</string>
-    <string name="support_qr_alipay_placeholder">支付宝收款码暂未提供</string>
-    <string name="support_qr_title">收款码</string>
-    <string name="support_qr_wechat">微信收款码</string>
-    <string name="support_qr_wechat_placeholder">微信收款码暂未提供</string>
     <string name="support_share_arrow">分享</string>
     <string name="support_share_chooser">分享给</string>
     <string name="support_share_desc">将应用推荐给身边的朋友</string>
@@ -268,6 +263,10 @@
     <string name="support_thanks_subtitle">感谢你的使用与支持</string>
     <string name="support_thanks_title">感谢你的支持！</string>
     <string name="support_title">支持作者</string>
+    <string name="support_web_donation_desc">微信 / 支付宝收款码在网页版捐赠页，打开后扫码即可支持</string>
+    <string name="support_web_donation_heading">在浏览器打开网页版捐赠页</string>
+    <string name="support_web_donation_open">打开页面</string>
+    <string name="support_web_donation_title">网页版捐赠页</string>
     <string name="user_profile_article_no_title">无标题文章</string>
     <string name="user_profile_articles_empty">暂无文章</string>
     <string name="user_profile_articles_empty_desc">该用户还没有发布文章</string>
