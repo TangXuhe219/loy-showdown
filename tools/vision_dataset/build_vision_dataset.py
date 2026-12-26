@@ -28,7 +28,9 @@ import hashlib
 import io
 import json
 import os
+import posixpath
 import re
+import stat
 import sys
 import tempfile
 import zipfile
@@ -655,6 +657,26 @@ def upload_outputs(transport, out_dir: Path, remote_dataset_root: str) -> None:
 # ───────────────────────── 主流程 ─────────────────────────
 
 def iter_remote_zips(transport, samples_root: str) -> Iterable[tuple[str, str]]:
+    # SFTP 通道（新 NAS 端口 2022 无 SSH-exec）：递归列目录实现，不依赖远端 find。
+    sftp = getattr(transport, "sftp", None)
+    if sftp is not None:
+        found: list[str] = []
+        stack = [samples_root.rstrip("/") or "/"]
+        while stack:
+            cur = stack.pop()
+            try:
+                attrs = sftp.listdir_attr(cur)
+            except IOError:
+                continue
+            for a in attrs:
+                path = posixpath.join(cur, a.filename)
+                if stat.S_ISDIR(a.st_mode or 0):
+                    stack.append(path)
+                elif a.filename.endswith(".zip"):
+                    found.append(path)
+        for p in sorted(found):
+            yield p, Path(p).name
+        return
     rc, out, err = transport._run(f"find {samples_root} -type f -name '*.zip' | sort")
     if rc != 0:
         raise RuntimeError(f"NAS find 失败 rc={rc}: {err[:300]}")
@@ -733,13 +755,15 @@ def main() -> int:
         else:
             helper = find_helper_dir(args.helper_dir)
             sys.path.insert(0, str(helper))
-            from archive_samples_to_nas import SshExecTransport  # type: ignore
+            from archive_samples_to_nas import _build_transport  # type: ignore
 
             if not remote_root:
                 raise SystemExit("缺少 NAS_ARCHIVE_ROOT / --remote-samples-root")
             samples_root = f"{remote_root}/samples"
             source_root = samples_root
-            transport = SshExecTransport()
+            # 2026-12-26：与 archive_samples_to_nas 共用同一传输选择（NAS_TRANSPORT=sftp|ssh|auto）；
+            # 新 NAS（端口 2022）仅支持 SFTP，SSH-exec 会 Channel closed。
+            transport = _build_transport()
             temp_dir = tempfile.TemporaryDirectory(prefix="loy_vision_build_")
             entries = list(iter_remote_zips(transport, samples_root))
             if args.limit:
@@ -767,8 +791,8 @@ def main() -> int:
             if transport is None:
                 helper = find_helper_dir(args.helper_dir)
                 sys.path.insert(0, str(helper))
-                from archive_samples_to_nas import SshExecTransport  # type: ignore
-                transport = SshExecTransport()
+                from archive_samples_to_nas import _build_transport  # type: ignore
+                transport = _build_transport()
             if not remote_root:
                 raise SystemExit("上传缺少 NAS_ARCHIVE_ROOT")
             upload_outputs(transport, out_dir, f"{remote_root}/datasets/vision/v1")
