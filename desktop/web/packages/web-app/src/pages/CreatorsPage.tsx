@@ -2,13 +2,14 @@
  * 开发者与创作者门户页（ADR-563；公开路由 /creators，无需登录可浏览宣传区）。
  *
  * 实际实现效果：
- * - 理念区：项目是什么 + 开源协作理念 + GitHub 仓库外链（externalLinks 单源）；
- *   开发者合作指引写明「协作者私聊站长授号」（不做 GitHub 自动验证，ADR-563 D4）
- * - 数据 API 区（分层呈现，页面常量可扩展——后续新数据面加条目即可）：
- *   匿名可用（图鉴 / 聚合统计 / 积分榜 / 羁绊排行前 10）与免费 key 解锁
- *   （羁绊热度全量 / 飙升反向榜 / 跨期历史 / 使用率对位阵容投影）
- * - 申请区：未登录显示登录引导；登录后表单（称呼/联系方式/用途/GitHub 主页选填/
- *   条款勾选必填）；已提交显示状态卡（pending/approved/rejected/revoked + 管理备注）
+ * - 开发者区块（与创作者完全独立，2026-12-26 用户口径）：开源协作理念 + GitHub 仓库
+ *   外链（externalLinks 单源）；开发者合作 = 协作者私聊站长授号（不做自动验证，ADR-563 D4）
+ * - 创作者区块（数据 API + 申请）：数据 API 区分层呈现（页面常量可扩展——后续新数据面
+ *   加条目即可）：匿名可用（图鉴 / 聚合统计 / 积分榜 / 羁绊排行前 10）与免费 key 解锁
+ *   （羁绊热度全量 / 飙升反向榜 / 跨期历史 / 使用率对位阵容投影）；尾部未开放数据
+ *   悬念区（吸引创作者：首批权益 + 开放时第一时间通知）
+ * - 申请表单（创作者侧）：称呼/联系方式/创作平台 + 平台主页链接（必填，B站/抖音等
+ *   内容平台——创作者不是开发者、不用 GitHub）/用途/条款勾选必填；已提交显示状态卡
  *
  * 设计决策：
  * - 布局对齐 AboutPage（SectionTitle 分组 + 卡片行）；文案走 i18n（creators_* 前缀）
@@ -48,6 +49,15 @@ import { GITHUB_REPO_URL } from '../config/externalLinks';
 
 const PURPOSE_MAX = 1000;
 const FIELD_MAX = 200;
+const PLATFORM_URL_MAX = 256;
+
+/** 创作平台选项（值=提交给服务端的标识；显示名走 i18n。新平台在此追加即可）。 */
+const PLATFORM_OPTIONS = ['bilibili', 'douyin', 'xiaohongshu', 'kuaishou', 'weibo', 'other'] as const;
+
+function isHttpUrl(url: string): boolean {
+  const lower = url.toLowerCase();
+  return lower.startsWith('http://') || lower.startsWith('https://');
+}
 
 /** 匿名可用的公开数据端点（宣传清单；后续新数据面在此追加）。 */
 const OPEN_DATA_ITEMS: Array<{ key: string }> = [
@@ -89,7 +99,8 @@ export default function CreatorsPage() {
   const [name, setName] = useState('');
   const [contact, setContact] = useState('');
   const [purpose, setPurpose] = useState('');
-  const [githubProfile, setGithubProfile] = useState('');
+  const [platform, setPlatform] = useState<string>('bilibili');
+  const [platformUrl, setPlatformUrl] = useState('');
   const [consent, setConsent] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
@@ -121,11 +132,24 @@ export default function CreatorsPage() {
       toast(t('creators_form_missing'), 'error');
       return;
     }
+    if (!platformUrl.trim()) {
+      toast(t('creators_form_platform_missing'), 'error');
+      return;
+    }
+    if (!isHttpUrl(platformUrl.trim())) {
+      toast(t('creators_form_url_invalid'), 'error');
+      return;
+    }
     if (!consent) {
       toast(t('creators_consent_required'), 'error');
       return;
     }
-    if (purpose.length > PURPOSE_MAX || name.length > FIELD_MAX || contact.length > FIELD_MAX) {
+    if (
+      purpose.length > PURPOSE_MAX ||
+      name.length > FIELD_MAX ||
+      contact.length > FIELD_MAX ||
+      platformUrl.length > PLATFORM_URL_MAX
+    ) {
       toast(t('creators_form_too_long'), 'error');
       return;
     }
@@ -135,7 +159,8 @@ export default function CreatorsPage() {
         name: name.trim(),
         contact: contact.trim(),
         purpose: purpose.trim(),
-        github_profile: githubProfile.trim() || undefined,
+        platform,
+        platform_url: platformUrl.trim(),
         consent: true,
       });
       setApplication(res.application);
@@ -266,6 +291,30 @@ export default function CreatorsPage() {
             </span>
           </div>
         </div>
+
+        {/* 未开放数据悬念区（吸引创作者：首批权益 + 开放时第一时间通知） */}
+        <div
+          style={{
+            marginTop: spacing.md,
+            padding: spacing.md,
+            borderRadius: borderRadius.md,
+            background: colors.surfaceSecondary ?? colors.surface,
+            border: `1px solid ${colors.border}`,
+          }}
+        >
+          <div style={{ display: 'flex', gap: spacing.sm, alignItems: 'center', marginBottom: spacing.xs }}>
+            <Sparkles size={15} style={{ color: colors.primary }} />
+            <span style={{ ...typography.body, fontWeight: 600, color: colors.text }}>
+              {t('creators_api_more_title')}
+            </span>
+          </div>
+          <p style={{ ...typography.caption, color: colors.textSecondary, lineHeight: 1.7, margin: 0 }}>
+            {t('creators_api_more_body')}
+          </p>
+          <p style={{ ...typography.caption, color: colors.primary, lineHeight: 1.7, margin: `${spacing.xs} 0 0` }}>
+            {t('creators_api_more_hint')}
+          </p>
+        </div>
       </div>
 
       {/* ── 申请 ── */}
@@ -366,17 +415,35 @@ export default function CreatorsPage() {
             </label>
             <input style={inputStyle} maxLength={FIELD_MAX} value={contact} onChange={(e) => setContact(e.target.value)} />
           </div>
-          <div style={{ marginBottom: spacing.md }}>
-            <label style={{ ...typography.caption, color: colors.textSecondary, display: 'block', marginBottom: 4 }}>
-              {t('creators_form_github')}
-            </label>
-            <input
-              style={inputStyle}
-              maxLength={FIELD_MAX}
-              placeholder={t('creators_form_github_placeholder')}
-              value={githubProfile}
-              onChange={(e) => setGithubProfile(e.target.value)}
-            />
+          <div style={{ display: 'flex', gap: spacing.md, marginBottom: spacing.md, flexWrap: 'wrap' }}>
+            <div style={{ flex: '0 0 180px' }}>
+              <label style={{ ...typography.caption, color: colors.textSecondary, display: 'block', marginBottom: 4 }}>
+                {t('creators_form_platform')}
+              </label>
+              <select
+                style={{ ...inputStyle, appearance: 'auto' }}
+                value={platform}
+                onChange={(e) => setPlatform(e.target.value)}
+              >
+                {PLATFORM_OPTIONS.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {t(`creators_platform_${opt}`)}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div style={{ flex: 1, minWidth: 220 }}>
+              <label style={{ ...typography.caption, color: colors.textSecondary, display: 'block', marginBottom: 4 }}>
+                {t('creators_form_platform_url')}
+              </label>
+              <input
+                style={inputStyle}
+                maxLength={PLATFORM_URL_MAX}
+                placeholder={t('creators_form_platform_url_placeholder')}
+                value={platformUrl}
+                onChange={(e) => setPlatformUrl(e.target.value)}
+              />
+            </div>
           </div>
           <div style={{ marginBottom: spacing.md }}>
             <label style={{ ...typography.caption, color: colors.textSecondary, display: 'block', marginBottom: 4 }}>
