@@ -84,6 +84,12 @@ pub struct BattlePetSpec {
     /// 形态稳定 ID（`pet_forms.form_uid`;预训练 species embedding 的查表键
     /// `pet:{form_uid}`,P2/ADR-058 AD-4。快照方言可缺省 → None,编码回退类型占位）。
     pub form_uid: Option<String>,
+    /// 形态显示名（如「雪山附近的样子」）：同名多形态（4×卡瓦重）的**展示级**身份，
+    /// 仅透传给 `PetPreviewSpec.form_name` 等展示面（联机对手阵容预览），
+    /// 引擎规则/结算不消费（L1-018：非规则值）。协议 `PetSpec.form_name` → `convert_pet`
+    /// 灌入；快照方言无此字段 → None（本地对战预览走客户端合成，不经本字段）。
+    #[serde(default)]
+    pub form_name: Option<String>,
     /// 精灵名称。
     pub name: String,
     /// 精灵属性列表。

@@ -851,12 +851,18 @@ export function noteStarterCorrection(
   // 口径（L1-019：协议=真值、视觉=取样）：协议该侧名单基本完整时，修正只允许**小改动**
   //（人工纠错通常 1~2 槽）；重名（同一份名单里同只出现 ≥2 次）或改动 ≥3 槽 ⇒ 判为识别错位，
   // 整份拒收并留痕（真值保持协议名单）。
+  // ★ CORR-RECOG-003（多形态同名）：重名判定按 **(名, 形态)** 形态级键——4×卡瓦重
+  //（同名不同形态）是合法队伍，按名判重会整份拒收；形态缺席（forms 空/未传）时键
+  // 退化为纯名 = 与旧行为逐字节一致（视觉预填无形态 ⇒ 错位名单仍被拒，2026-11-01
+  // 「兽花蕾/卡瓦重错位」事故判据不放松）。名+形态全同才算重复（真复制/错位）。
   {
-    const nonEmpty = names.slice(0, 6).filter((n): n is string => !!n);
     const seen = new Set<string>();
     let duplicate = false;
-    for (const n of nonEmpty) {
-      const k = nameKey(resolvePetNameForSide(n, side));
+    for (let i = 0; i < 6; i += 1) {
+      const n = names[i];
+      if (!n) continue;
+      const form = (forms ?? [])[i]?.trim() ?? '';
+      const k = `${nameKey(resolvePetNameForSide(n, side))}|${form}`;
       if (seen.has(k)) {
         duplicate = true;
         break;
@@ -7923,10 +7929,18 @@ export function projectSideTruth(
       : -1;
   const activeCluster = active?.confirmed ? active.cluster ?? 0 : 0;
   const formByName: Record<string, string> = {};
+  // ★ CORR-RECOG-003（多形态同名 4×卡瓦重）：本侧名单同名 >1 时按名入表会互相
+  // 覆盖（末写代表全部 ⇒ 形态显示随写入序跳变）——歧义名不入 name 单值表；
+  // `rosterForms` 逐槽数组原样保留（同源同索引配对，有槽上下文的消费端可用）。
+  // 名字唯一时行为与旧版一致。
+  const rosterNameCount = new Map<string, number>();
+  for (const n of rosterNames) {
+    if (n) rosterNameCount.set(n, (rosterNameCount.get(n) ?? 0) + 1);
+  }
   for (let i = 0; i < 6; i += 1) {
     const n = rosterNames[i];
     const f = rosterForms[i];
-    if (n && f) formByName[n] = f;
+    if (n && f && (rosterNameCount.get(n) ?? 0) === 1) formByName[n] = f;
   }
   const hpByName: Record<string, { hp: number; hpMax: number }> = {};
   for (const h of snap.hp) {
@@ -8376,7 +8390,8 @@ export function getProtocolLineupNames(side: 'my' | 'enemy'): string[] {
  * 形态源 = 0x132c confId 反查（局中快照；首发窗口内可能尚未到 ⇒ 该槽为空，消费端可手选）。
  */
 export function getProtocolLineupForms(side: 'my' | 'enemy'): string[] {
-  // ADR-452 S2-c：形态名单读 Rust 快照 slots（与名字逐槽同源）。
+  // ADR-452 S2-c：形态名单读 Rust 快照 slots（与名字逐槽同源；簇/实体键控 ⇒
+  // 同名多形态逐槽保真，是多形态局的首选路径）。
   const snapSlots = truthSnap?.slots?.[side];
   if (snapSlots && snapSlots.some((r) => !!r?.pet)) {
     return snapSlots.map((r) => (r?.pet?.form ?? '').trim());
@@ -8392,18 +8407,36 @@ export function getProtocolLineupForms(side: 'my' | 'enemy'): string[] {
   // 2026-11-14 局12：开局阵容（0x1316 f21 形态级 conf）→ 图鉴 formName 优先（结构键，免疫名字漂移）。
   const enter = getEnterLineup();
   const enterRows = enter ? (side === 'my' ? enter.my : enter.enemy) : [];
-  return getProtocolLineupNames(side).map(
-    (n, i) => {
-      // ★ ADR-364：enter 行按 petId 段地板定槽（同 getProtocolConfForSlot 口径）。
-      const row = enterRows.find((r) => {
-        const pid = typeof (r as { petId?: number }).petId === 'number' ? (r as { petId?: number }).petId as number : 0;
-        return pid > 0 && pid - (pid < 400 ? 1 : 401) === i;
-      });
-      const conf = row?.confId ?? null;
-      const fromEnter = conf != null ? confToForm.get(conf) ?? '' : '';
-      return fromEnter || byName[n] || creatureFormName(creatureAt(i)) || '';
-    },
-  );
+  const names = getProtocolLineupNames(side);
+  // ★ CORR-RECOG-003（多形态同名 4×卡瓦重）：`formByName` 是「名 → 形态」单值表，
+  // 同名多形态互相覆盖（写入序末者代表全部）⇒ 按名取形态对多形态**必错**。
+  // 判据：该名在本侧名单出现 >1 次 ⇒ 按名不可定形态，跳过 byName（留空由消费端
+  // 手选/走逐槽源），只在名字唯一时采信（单形态名行为与旧版逐字节一致）。
+  const nameCount = new Map<string, number>();
+  for (const n of names) {
+    if (n) nameCount.set(n, (nameCount.get(n) ?? 0) + 1);
+  }
+  let ambiguousLogged = '';
+  return names.map((n, i) => {
+    // ★ ADR-364：enter 行按 petId 段地板定槽（同 getProtocolConfForSlot 口径）。
+    const row = enterRows.find((r) => {
+      const pid = typeof (r as { petId?: number }).petId === 'number' ? (r as { petId?: number }).petId as number : 0;
+      return pid > 0 && pid - (pid < 400 ? 1 : 401) === i;
+    });
+    const conf = row?.confId ?? null;
+    const fromEnter = conf != null ? confToForm.get(conf) ?? '' : '';
+    if (fromEnter) return fromEnter;
+    if (n && (nameCount.get(n) ?? 0) > 1) {
+      // 同名多形：byName 不可用；逐槽 creature 源仍可定形态，缺席则如实留空（L1-019）。
+      const fromCreatureAmb = creatureFormName(creatureAt(i));
+      if (!fromCreatureAmb && ambiguousLogged !== `${side}:${n}`) {
+        ambiguousLogged = `${side}:${n}`;
+        diagLog('proto-truth', `形态按名不可定（${side}）：「${n}」本侧同名多形态 ×${nameCount.get(n)}——跳过名映射，逐槽源缺席留空（可手选）`);
+      }
+      return fromCreatureAmb;
+    }
+    return byName[n] || creatureFormName(creatureAt(i)) || '';
+  });
 }
 
 /**
@@ -10984,9 +11017,19 @@ async function poll(): Promise<void> {
       const hpByName: Record<string, { hp: number; hpMax: number }> = {};
       // ADR-350 C（2026-11-17 局17）：f91 等级真值随名单上面板消费面（镜像 Lv 回落源）。
       const levelByName: Record<string, number> = {};
+      // ★ CORR-RECOG-003（多形态同名 4×卡瓦重）：`rows.find(r => r.name === n)` 首个
+      // 命中会让全部同名槽拿到**同一只**的形态（互相覆盖、显示随写入序跳变）。
+      // 同名行 >1 或名单同名 >1 ⇒ 按名不可定形态 ⇒ 不入表（留空 = 未知，消费端走
+      // 逐槽源/手选；L1-019 不猜）。名字唯一时行为与旧版一致。
+      const nameCount = new Map<string, number>();
+      for (const n of names) {
+        if (n) nameCount.set(n, (nameCount.get(n) ?? 0) + 1);
+      }
       for (const n of names) {
         if (!n) continue;
-        const f = rows.find((r) => r.name === n)?.form ?? sideScopedGet(nameToFormAll, side, n) ?? '';
+        const rowHits = rows.filter((r) => r.name === n);
+        const ambiguous = rowHits.length > 1 || (nameCount.get(n) ?? 0) > 1;
+        const f = ambiguous ? '' : (rowHits[0]?.form ?? sideScopedGet(nameToFormAll, side, n) ?? '');
         if (f) formByName[n] = f;
         const hp = sideScopedGet(hpByNameAll, side, n);
         if (hp) hpByName[n] = hp;

@@ -99,6 +99,9 @@ export function readyPetsFromTeam(
     pets.push({
       id: `${slotPet.name}-${i}`,
       name: form.petName,
+      // 形态显示名（默认形态 pets.json 恒空串 → null 不显示；变体形态显示供
+      // ReadySlot 形态级呈现——多形态同名 4×卡瓦重 按槽可区分，CORR-RECOG-003）。
+      formName: form.formName || null,
       // 形态级精确解析（2026-09-18 修「头像串形态」）：上方已解析出 form，
       // 而全库非 leader 形态 pet_name === 家族名，故 petAvatarUrl(form.petName, form)
       // 恒等价正确；禁止再用名字级入口重猜形态（同伴 lineupCodeService.ts:156）。

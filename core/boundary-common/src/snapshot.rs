@@ -428,6 +428,8 @@ pub fn build_pet(
     let spec = BattlePetSpec {
         id: format!("{}_{}", p.name, i),
         form_uid: p.form_uid.clone(),
+        // 快照方言无形态显示名字段（本地对战预览走客户端合成，不经此字段）。
+        form_name: None,
         name: p.name.clone(),
         types: p.types.clone(),
         level: p.level,

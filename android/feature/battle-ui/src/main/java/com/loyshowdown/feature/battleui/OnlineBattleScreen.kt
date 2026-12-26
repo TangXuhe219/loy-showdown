@@ -271,9 +271,13 @@ private fun ReadyContent(
 
     // B3-Android（ADR-053 AD-4）：整页形态收敛为共用 BattleReadyStage（横竖屏/双方6槽/中央详情/底栏）。
     BattleReadyStage(
-        myPets = pets.map { ReadySlotPet(key = it.petFormId ?: it.name, name = it.name, types = it.types) },
+        myPets = pets.map {
+            ReadySlotPet(key = it.petFormId ?: it.name, name = it.name, types = it.types, formName = it.formName)
+        },
         enemyPets = uiState.enemyTeam.map {
-            ReadySlotPet(key = it.name, name = it.name, types = listOfNotNull(it.type1, it.type2))
+            // 形态级展示（CORR-RECOG-003）：PetPreview.formName 在防作弊契约白名单内，
+            // 多形态同名（4×卡瓦重）按槽可区分；旧服务端缺席 → null 走名字级（零破坏）。
+            ReadySlotPet(key = it.name, name = it.name, types = listOfNotNull(it.type1, it.type2), formName = it.formName)
         },
         selectedIndex = starterIndex,
         onSelectIndex = { starterIndex = it },
