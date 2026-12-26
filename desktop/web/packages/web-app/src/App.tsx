@@ -47,6 +47,7 @@ import { authSync } from './host/hostBridge';
 import { syncTeamsNow } from './service/teamAutoSync';
 import { syncPetBuildsNow } from './core/petBuildSync';
 import { syncDamageCalcModeOnBoot } from './core/uiPreferencesSync';
+import { syncBattleSettingsOnBoot } from './core/battleSettingsSync';
 import { syncUiHintsOnBoot } from './core/uiHints';
 import { syncSlotCardsExpandedOnBoot } from './core/slotCardsPreference';
 import { syncGameRankSpiritsShownOnBoot } from './core/gameRankSpiritsPreference';
@@ -776,6 +777,8 @@ export default function App() {
   useEffect(() => {
     if (!authAccount) return;
     void syncDamageCalcModeOnBoot();
+    // ADR-568：对局总结自动生成 / 赛后补全 AI 建议 两开关账号级 LWW 对齐（换端一致）
+    void syncBattleSettingsOnBoot();
     // 2026-11-21：编辑提示「不再提示」账号级标记（勾选才落；换设备后回来）。
     void syncUiHintsOnBoot();
     // ADR-386：工具页自定义顺序账号级同步（只比 tools_hub_order 自己的按键时间戳）

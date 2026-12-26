@@ -19,7 +19,7 @@ import { authApi } from '../api/auth';
 // 每日登录领币（对齐 Flutter daily_login_provider：显式登录/注册成功即 claim）
 import { claimDailyLoginCoins } from '../api/dailyLogin';
 import { useAuthStore } from '../stores/authStore';
-import { usePrivacyConsentStore } from '../stores/privacyConsentStore';
+import { usePrivacyConsentStore, PRIVACY_POLICY_VERSION } from '../stores/privacyConsentStore';
 // 细粒度撤回开关：记住密码 key 单一来源（撤销时由设置页清除）
 import { REMEMBERED_CREDENTIALS_KEY } from '../stores/revokeSettingsStore';
 import { safeStorage } from '../utils/safeStorage';
@@ -236,8 +236,18 @@ export default function LoginPage() {
     setSubmitting(true);
     setError(null);
     try {
-      const session = await authApi.register(regUsername.trim(), regPassword, regEmail.trim(), regCode, agreedPrivacyPolicy, agreedUserAgreement);
+      const session = await authApi.register(
+        regUsername.trim(),
+        regPassword,
+        regEmail.trim(),
+        regCode,
+        agreedPrivacyPolicy,
+        agreedUserAgreement,
+        // ADR-568：注册勾选即把当前版本落账号级（换端不再弹重同意门）
+        agreedPrivacyPolicy ? PRIVACY_POLICY_VERSION : undefined,
+      );
       // 2026-12-25 政策 v2：注册页已勾选同意当前版本，本地记版本避免登录后被误判为旧版本重同意
+      // （ADR-568 后服务端已记版本，此本地记录仅作离线兜底）
       usePrivacyConsentStore.getState().recordLocalPolicyAcceptance();
       setSession(session);
       afterAuth();
