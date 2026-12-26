@@ -385,6 +385,9 @@ pub fn to_skill_spec(s: &SnapSkill) -> BattleSkillSpec {
         is_common: s.is_common,
         qiao_bian_scope: s.qiao_bian_scope.clone(),
         self_cooldown: s.self_cooldown,
+        // PR #492 新增的数据管线标志（传说专属排除 / 相邻槽加成）；SnapSkill 契约未携带，缺省 false。
+        dynamic_neighbors: false,
+        legendary_exclusive: false,
     }
 }
 
@@ -853,6 +856,19 @@ pub fn battle_event_to_json(e: &BattleEvent) -> serde_json::Value {
             "kind": "dice_effects_cleared",
             "switching_side": switching_side,
             "cleared": cleared,
+        }),
+        // 2026-12-25：回合结算能源/治疗事件（与 battle-core session_replay kind 命名对齐）。
+        BE::SettlementEnergy { pet_id, source, amount } => serde_json::json!({
+            "kind": "settlement_energy",
+            "pet_id": pet_id,
+            "source": source,
+            "amount": amount,
+        }),
+        BE::Healing { pet_id, source, amount } => serde_json::json!({
+            "kind": "healing",
+            "pet_id": pet_id,
+            "source": source,
+            "amount": amount,
         }),
     }
 }

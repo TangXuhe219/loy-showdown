@@ -17,8 +17,19 @@ pub mod json_buffs {
     struct Wrapped(#[serde(with="super::json_buffs")] Buffs);
     pub mod optional {
         use super::*;
+        /// Some 分支的载体：与 Wrapped 的字段级 `with` 同一条序列化路径（写 map）。
+        struct SomeBuffs<'a>(&'a Buffs);
+        impl Serialize for SomeBuffs<'_> {
+            fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+                super::serialize(self.0, s)
+            }
+        }
+        /// 必须与 `deserialize`（经 `Option::<Wrapped>`）对称：Some 走 `serialize_some`，
+        /// 由格式的 Option 编解码写入/读取选项标记。此前 Some 直接写 map、解码却先读标记，
+        /// 在 JSON（自描述）下看不出来，在 postcard（ADR-460 快照通道）下必报
+        /// `DeserializeBadOption`。
         pub fn serialize<S: Serializer>(map: &Option<Buffs>, s: S) -> Result<S::Ok,S::Error> {
-            match map { Some(m) => super::serialize(m,s), None => s.serialize_none() }
+            match map { Some(m) => s.serialize_some(&SomeBuffs(m)), None => s.serialize_none() }
         }
         pub fn deserialize<'de,D: Deserializer<'de>>(d: D) -> Result<Option<Buffs>,D::Error> {
             Ok(Option::<Wrapped>::deserialize(d)?.map(|m|m.0))

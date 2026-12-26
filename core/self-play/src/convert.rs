@@ -61,6 +61,8 @@ pub fn snap_skill_to_spec(s: &SnapSkill) -> BattleSkillSpec {
         is_common: s.is_common,
         qiao_bian_scope: s.qiao_bian_scope.clone(),
         self_cooldown: s.self_cooldown,
+        dynamic_neighbors: Default::default(),
+        legendary_exclusive: Default::default(),
     }
 }
 

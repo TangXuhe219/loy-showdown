@@ -223,7 +223,13 @@ fn apply_field(
         TraitContextField::EnemyCarriedSkillTypes => {
             query.enemy_carried_skill_types = Some(fixture.enemy_types.clone())
         }
-        TraitContextField::EnemyHasLeaderForm => query.enemy_has_leader_form = Some(bool_on),
+        // 血脉两档互斥（PR #503 后按血脉判定）：on = 异系属性血脉（绒粉星光成立）、
+        // off = 首领血脉（月光审判成立）——这是这对互斥条件的唯一覆盖手段，别删极性档。
+        TraitContextField::EnemyBloodline => {
+            query.enemy_bloodline = Some(
+                if bool_on { "type:fire" } else { "leader" }.to_string(),
+            )
+        }
         TraitContextField::EnemyMeteorStacks => query.enemy_meteor_stacks = Some(3),
         TraitContextField::SelfTraitBuffStacks => {
             query.self_trait_buff_stacks = Some(buffs.clone())

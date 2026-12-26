@@ -454,6 +454,8 @@ mod tests {
                     is_common: false,
                     qiao_bian_scope: None,
                     self_cooldown: 0,
+                    dynamic_neighbors: Default::default(),
+                    legendary_exclusive: Default::default(),
                 }],
                 ..Default::default()
             };

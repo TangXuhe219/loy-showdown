@@ -360,6 +360,7 @@ mod tests {
             stun_clear_eligible_this_turn: false,
             pending_force_switch_opts: None,
             retain_hp_this_turn: false,
+            blood_guard_this_turn: false,
             next_skill_no_charge: false,
             pending_no_charge_next_skill: false,
             used_fire_skill_ids: HashSet::new(),
@@ -384,6 +385,15 @@ mod tests {
             random_pets_generated: false,
             immune_statuses: HashSet::new(),
             active_skill_marks: HashSet::new(),
+            induction_stacks: Default::default(),
+            vacant_morph_slots: Default::default(),
+            vacant_qiao_slots: Default::default(),
+            swift_guest_skills: Default::default(),
+            actual_healing_total: Default::default(),
+            charge_starts: Default::default(),
+            inflicted_stat_drops: Default::default(),
+            reboot_until: Default::default(),
+            reboot_last: Default::default(),
         };
         let team_spec = BattleTeamSpec {
             player_id: "player_0".to_string(),

@@ -53,8 +53,11 @@ pub enum TraitContextField {
     EnemyCarriedEnergyCosts,
     /// 敌方当前精灵携带技能的系别列表（血型吸引）
     EnemyCarriedSkillTypes,
-    /// 敌方是否为领袖形态（绒粉星光 / 月光审判）
-    EnemyHasLeaderForm,
+    /// 敌方当前精灵血脉（绒粉星光 / 月光审判）：`"leader"` = 首领血脉，
+    /// `"type:<系别>"` = 属性血脉。PR #503 后引擎按血脉判定，不再读领袖形态；
+    /// 调用方未提供时，月光审判回退到查询里旧的 `enemyHasLeaderForm` 字段作兼容代理，
+    /// 绒粉星光不触发（官方文本要求敌方确有属性血脉）。
+    EnemyBloodline,
     /// 敌方身上的星陨印记层数（坠星 / 观星）
     EnemyMeteorStacks,
     /// 自身特性带来的增益层数（圣火骑士 / 水翼飞升 / 拨浪鼓 等）
@@ -76,7 +79,7 @@ impl TraitContextField {
             Self::SelfCarriedSkillTypes => "selfCarriedSkillTypes",
             Self::EnemyCarriedEnergyCosts => "enemyCarriedEnergyCosts",
             Self::EnemyCarriedSkillTypes => "enemyCarriedSkillTypes",
-            Self::EnemyHasLeaderForm => "enemyHasLeaderForm",
+            Self::EnemyBloodline => "enemyBloodline",
             Self::EnemyMeteorStacks => "enemyMeteorStacks",
             Self::SelfTraitBuffStacks => "selfTraitBuffStacks",
             Self::SkillSlotIndex => "skillSlotIndex",
@@ -117,11 +120,11 @@ pub const TRAIT_POWER_REQUIREMENTS: &[(&str, &[TraitContextField])] = &[
     ("冻土", &[Field::SelfCarriedSkillTypes]),
     ("夺目", &[]),
     ("观星", &[Field::EnemyMeteorStacks]),
-    ("绒粉星光", &[Field::EnemyHasLeaderForm]),
+    ("绒粉星光", &[Field::EnemyBloodline]),
     ("身经百练", &[Field::SelfTraitBuffStacks]),
     ("目空", &[]),
     ("烈冰钻", &[Field::EnemyCarriedEnergyCosts]),
-    ("月光审判", &[Field::EnemyHasLeaderForm]),
+    ("月光审判", &[Field::EnemyBloodline]),
     // —— get_fixed_power_modifier 通道（12）——
     ("电流刺激", &[Field::SelfBurstActive]),
     ("斗技", &[Field::SelfTraitBuffStacks]),
@@ -166,8 +169,11 @@ pub struct TraitPowerQuery {
     pub enemy_carried_energy_costs: Option<Vec<i32>>,
     /// 敌方当前精灵携带技能系别（血型吸引用）
     pub enemy_carried_skill_types: Option<Vec<String>>,
-    /// 敌方是否领袖形态（绒粉星光 / 月光审判用）
+    /// 敌方是否领袖形态（旧字段；现作「首领血脉」的兼容代理——月光审判用）
     pub enemy_has_leader_form: Option<bool>,
+    /// 敌方当前精灵血脉：`"leader"`（首领血脉）或 `"type:<系别>"`（属性血脉）；
+    /// `None` = 未知。PR #503 后绒粉星光 / 月光审判按此判定。
+    pub enemy_bloodline: Option<String>,
     /// 上回合双方使用过的技能系别（热成像 / 冷光源用）
     pub last_turn_used_skill_types: Option<Vec<String>>,
     /// 本次行动是否先手（破空 / 顺风用）
@@ -272,7 +278,10 @@ fn satisfied(field: TraitContextField, query: &TraitPowerQuery) -> bool {
             query.enemy_carried_energy_costs.is_some()
         }
         TraitContextField::EnemyCarriedSkillTypes => query.enemy_carried_skill_types.is_some(),
-        TraitContextField::EnemyHasLeaderForm => query.enemy_has_leader_form.is_some(),
+        // 血脉未提供时，月光审判回退到旧的领袖形态上下文（兼容代理，见下方 rebuild_enemy）
+        TraitContextField::EnemyBloodline => {
+            query.enemy_bloodline.is_some() || query.enemy_has_leader_form.is_some()
+        }
         TraitContextField::EnemyMeteorStacks => query.enemy_meteor_stacks.is_some(),
         TraitContextField::SelfTraitBuffStacks => query.self_trait_buff_stacks.is_some(),
         TraitContextField::SkillSlotIndex => query.skill_slot_index.is_some(),
@@ -371,8 +380,25 @@ fn build_stub_state(query: &TraitPowerQuery) -> BattleState {
             })
             .collect();
     }
-    if query.enemy_has_leader_form == Some(true) {
-        enemy_pet.spec.has_leader_form = true;
+    // 敌方血脉（PR #503：绒粉星光 / 月光审判按血脉判定，与 trait 实现同口径）：
+    // - "leader"            ⇒ bloodline_type = leader
+    // - "type:<系别>"       ⇒ bloodline_type = type + bloodline_element
+    // - 未提供、且旧字段 enemyHasLeaderForm=true ⇒ 按「首领血脉」兼容代理（旧调用方不改也能得到
+    //   与此前一致的首领判定）；enemyHasLeaderForm=false 不推断属性血脉——官方文本「敌方非本系
+    //   系别血脉时」要求敌方确有属性血脉，缺证据不触发（L1-019，不静默近似为加成）。
+    let bloodline = query.enemy_bloodline.clone().or_else(|| {
+        (query.enemy_has_leader_form == Some(true)).then(|| "leader".to_string())
+    });
+    if let Some(b) = bloodline {
+        if b == "leader" {
+            enemy_pet.spec.bloodline_type = Some("leader".to_string());
+            enemy_pet.spec.bloodline_element = None;
+        } else if let Some(element) = b.strip_prefix("type:") {
+            if !element.is_empty() {
+                enemy_pet.spec.bloodline_type = Some("type".to_string());
+                enemy_pet.spec.bloodline_element = Some(element.to_string());
+            }
+        }
     }
 
     let side = |pet: PetBattleState| BattleSide {
@@ -594,6 +620,7 @@ mod tests {
                             "ice".to_string(),
                         ]),
                         enemy_has_leader_form: Some(false),
+                        enemy_bloodline: Some("leader".to_string()),
                         last_turn_used_skill_types: Some(all_types.clone()),
                         self_moves_first: Some(true),
                         enemy_meteor_stacks: Some(3),
