@@ -2235,6 +2235,7 @@ mod tests {
             spec: BattlePetSpec {
                 id: String::new(),
                 form_uid: None,
+                form_name: None,
                 name: String::new(),
                 types: vec!["normal".to_string()],
                 level: 1,

@@ -1260,6 +1260,7 @@ mod tests {
         let pet_spec = BattlePetSpec {
             id: "test_pet".to_string(),
             form_uid: None,
+            form_name: None,
             name: "测试精灵".to_string(),
             types: vec!["normal".to_string()],
             level: 100,

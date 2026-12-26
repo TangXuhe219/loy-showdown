@@ -22,7 +22,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { colors, spacing, borderRadius, typography, useToast } from '@loyshowdown/shared-ui';
-import { loadPetCatalog, type PetFamily } from '../data/petCatalog';
+import { loadPetCatalog, petAvatarUrl, type PetFamily } from '../data/petCatalog';
 import { loadSkillCatalog, type SkillEntry } from '../data/skillCatalog';
 import { loadTrainingReferenceCached, type TrainingReferenceData } from '../data/trainingReference';
 import { seedDataSource, type ResonanceMagicData } from '../data/seedDataSource';
@@ -35,6 +35,7 @@ import { getDraftState, postDraftAction, type DraftPickDto, type DraftStateDto }
 import { useOnlineBattleStore } from '../stores/onlineBattleStore';
 import { markDraftBattleTransfer } from '../data/battleKindMarker';
 import { findDraftFamily, isReuseFamilyLegal, resolveReuseTeam, reuseConfigFields } from '../core/draftReuse';
+import { resolveDraftFamily } from '../core/draftMaterialize';
 import { loadDraftTeamMemory, saveDraftTeamMemory, type DraftTeamSnapshot } from '../utils/draftTeamMemory';
 
 const POLL_MS = 1500;
@@ -549,7 +550,20 @@ export default function DraftLivePage() {
               setConfigs((prev) => prev.map((c, idx) => (idx === i ? { ...c, formId, skills: [] } : c)))
             }
             onNotify={(msg) => toast(msg, 'error')}
-            enemyCards={state.opponent_picks.map((p) => ({ name: p.name, formLabel: p.name, types: [], avatar: null }))}
+            enemyCards={state.opponent_picks.map((p) => {
+              // 形态级揭示（CORR-RECOG-003）：DraftPickDto.formUid 精确解析 → 形态名 +
+              // 属性 + 形态头像（与 DraftBattlePage 揭示卡同口径）；目录缺席/未命中
+              // → 维持旧降级（仅名字、无属性无头像，不猜）。
+              const resolved = catalog ? resolveDraftFamily(catalog, { formUid: p.formUid, confId: 0 }) : null;
+              if (!resolved) return { name: p.name, formLabel: p.name, types: [], avatar: null };
+              const { family, form } = resolved;
+              return {
+                name: p.name,
+                formLabel: form.formName ? `${form.petName}·${form.formName}` : form.petName,
+                types: [form.primaryType, form.secondaryType].filter((tp): tp is string => Boolean(tp)),
+                avatar: petAvatarUrl(family.name, form),
+              };
+            })}
           />
           {state.you_submitted ? (
             <span style={{ fontSize: 13, color: colors.textSecondary }}>{t('draft_live_submitted')} · {t('draft_live_waiting')}</span>
