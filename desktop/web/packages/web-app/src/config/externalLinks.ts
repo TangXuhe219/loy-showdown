@@ -30,3 +30,10 @@ export const SITE_ORIGIN = 'https://loyshowdown.com';
  * （2026-10-17 分享链接缺陷根因）。
  */
 export const WEB_APP_BASE_PATH = '/app/';
+
+/**
+ * 公开 GitHub 仓库（ADR-563：开发者与创作者门户页的外链入口）。
+ *
+ * 私有开发仓（loy_showdown）不发此链接；此地址即开源协作面（issues / PR / 贡献指南）。
+ */
+export const GITHUB_REPO_URL = 'https://github.com/TangXuhe219/loy-showdown';
