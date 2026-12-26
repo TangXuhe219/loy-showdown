@@ -47,7 +47,6 @@ import {
   readStarterInspectScope,
   type WindowCapture,
 } from './assistantCapture';
-import { maybeAutoUploadLedger } from './assistantLedgerUpload';
 import { stopLatchShouldClear, type BattleEndReason } from './assistantStopLatch';
 import {
   clearPendingFeedbackPrompt,
@@ -2401,12 +2400,12 @@ const pvpRecordUploader = createPvpRecordUploader({
 } satisfies PvpRecordUploaderDeps);
 
 /**
- * ADR-177 P0（2026-10-22）：结算后账本收尾——导出 + 自动上传。
+ * ADR-177 P0（2026-10-22）：结算后账本收尾——导出到本地（2026-12-26 用户裁定：非反馈关联
+ * 对局默认不上传，本地按账本上限清理；仅反馈/强异常证据包上传）。
  *
- * 原实现只在 `onProtocolSettle` 的 `running` 分支执行 ⇒ 不点球/记录模式永远不传账本。
- * 现由结算监听在所有模式调用（隐藏主窗可执行）：assist 等 10s 让结算截图落盘；
- * record/未运行 1.5s 即导出（无截图可等）。`ledgerId` 先取当前账本，防切局后导错；
- * 失败只留痕，不影响结算主链。
+ * 原实现只在 `onProtocolSettle` 的 `running` 分支执行；现由结算监听在所有模式调用
+ * （隐藏主窗可执行）：assist 等 10s 让结算截图落盘；record/未运行 1.5s 即导出（无截图可等）。
+ * `ledgerId` 先取当前账本，防切局后导错；失败只留痕，不影响结算主链。
  */
 function finalizeLedgerAfterSettle(): void {
   void (async () => {
@@ -2421,13 +2420,12 @@ function finalizeLedgerAfterSettle(): void {
     const delayMs = running ? 10000 : 1500;
     diagLog(
       'ledger',
-      `结算收尾：账本 ${ledgerId ?? '-'}，${delayMs}ms 后导出/上传（running=${running}）`,
+      `结算收尾：账本 ${ledgerId ?? '-'}，${delayMs}ms 后导出到本地（不上传；running=${running}）`,
     );
     setTimeout(() => {
       void invoke<string>('battle_ledger_export', { ledgerId })
-        .then(async (p) => {
-          diagLog('ledger', `结算后自动导出：${p}`);
-          if (ledgerId) await maybeAutoUploadLedger(ledgerId);
+        .then((p) => {
+          diagLog('ledger', `结算后自动导出：${p}（非反馈对局默认不上传，按本地上限清理）`);
         })
         .catch((e) => diagLog('ledger', `结算后自动导出失败：${String(e)}`));
     }, delayMs);

@@ -284,9 +284,192 @@ pub fn prune_raw_after_confirmed_upload(
     Ok(receipt)
 }
 
+/// DBT-DATA-043：本地 `battle_ledger` 目录总占用上限（默认 2 GiB；可用
+/// `LOY_LEDGER_LOCAL_CAP_BYTES` 覆盖；0 = 不启用）。普通对局不上传 raw，本地按此上限
+/// 淘汰最旧账本的 raw（保留 NDJSON/vision/timeline/manifest；最新一局受保护）。
+pub const DEFAULT_LEDGER_LOCAL_CAP_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+/// 本地上限清理回执（写在被清理账本目录内）。
+pub const RAW_LOCAL_CAP_RECEIPT_FILE: &str = "raw_retention.json";
+
+pub fn ledger_local_cap_bytes() -> u64 {
+    std::env::var("LOY_LEDGER_LOCAL_CAP_BYTES")
+        .ok()
+        .and_then(|s| s.trim().parse::<u64>().ok())
+        .unwrap_or(DEFAULT_LEDGER_LOCAL_CAP_BYTES)
+}
+
+fn dir_size_bytes(path: &Path) -> u64 {
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return 0;
+    };
+    if meta.file_type().is_file() {
+        return meta.len();
+    }
+    if !meta.file_type().is_dir() {
+        return 0;
+    }
+    let mut total = 0u64;
+    if let Ok(rd) = fs::read_dir(path) {
+        for entry in rd.flatten() {
+            total = total.saturating_add(dir_size_bytes(&entry.path()));
+        }
+    }
+    total
+}
+
+/// DBT-DATA-043：强制本地账本上限；按（NDJSON mtime, ledger_id）从旧到新清理 raw/*.bin|tmp，
+/// 直到总占用 <= cap_bytes 或没有可清理 raw；始终保护最新一局 + `protect_ledger_id`。
+pub fn enforce_local_ledger_cap(
+    root: &Path,
+    cap_bytes: u64,
+    protect_ledger_id: Option<&str>,
+) -> Result<Value, String> {
+    if cap_bytes == 0 {
+        return Ok(json!({ "schema": "ledger_local_cap/v1", "enabled": false, "cap_bytes": 0 }));
+    }
+    if !root.is_dir() {
+        return Ok(json!({
+            "schema": "ledger_local_cap/v1", "enabled": true, "cap_bytes": cap_bytes,
+            "before_bytes": 0, "after_bytes": 0, "pruned_ledgers": 0, "removed_files": 0, "removed_bytes": 0,
+            "pruned_ids": [],
+        }));
+    }
+    let mut rows: Vec<(PathBuf, String, SystemTime, u64)> = Vec::new();
+    let mut total = 0u64;
+    for entry in fs::read_dir(root).map_err(|e| format!("读账本根失败 {}: {e}", root.display()))?.flatten() {
+        let Ok(ft) = entry.file_type() else { continue };
+        if !ft.is_dir() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().to_string();
+        // 只处理 ledger_* 目录，避免误伤 root 下其它目录（如 evidence_outbox）。
+        if !name.starts_with("ledger_") || !valid_ledger_id(&name) {
+            continue;
+        }
+        let path = entry.path();
+        let size = dir_size_bytes(&path);
+        total = total.saturating_add(size);
+        // 用 NDJSON 的 mtime 排序（raw 清理会改目录 mtime，不能用作稳定时序/最新保护）。
+        let ndjson_mtime = fs::metadata(path.join(format!("{name}.ndjson")))
+            .and_then(|m| m.modified())
+            .unwrap_or_else(|_| entry.metadata().and_then(|m| m.modified()).unwrap_or(UNIX_EPOCH));
+        rows.push((path, name, ndjson_mtime, size));
+    }
+    let before = total;
+    if rows.is_empty() || total <= cap_bytes {
+        return Ok(json!({
+            "schema": "ledger_local_cap/v1", "enabled": true, "cap_bytes": cap_bytes,
+            "before_bytes": before, "after_bytes": total,
+            "pruned_ledgers": 0, "removed_files": 0, "removed_bytes": 0, "pruned_ids": [],
+        }));
+    }
+    rows.sort_by(|a, b| a.2.cmp(&b.2).then_with(|| a.1.cmp(&b.1)));
+    let newest_id = rows.last().map(|r| r.1.clone());
+    let mut pruned_ids: Vec<String> = Vec::new();
+    let mut removed_files_total = 0u64;
+    let mut removed_bytes_total = 0u64;
+    let mut remove_errors: Vec<String> = Vec::new();
+    for (dir, name, _mtime, _size) in rows {
+        if total <= cap_bytes {
+            break;
+        }
+        if name == newest_id.as_deref().unwrap_or("") || protect_ledger_id == Some(name.as_str()) {
+            continue;
+        }
+        let raw_dir = dir.join("raw");
+        if !raw_dir.is_dir() {
+            continue;
+        }
+        let mut removed_files = 0u64;
+        let mut removed_bytes = 0u64;
+        if let Ok(rd) = fs::read_dir(&raw_dir) {
+            for entry in rd.flatten() {
+                let path = entry.path();
+                let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+                if !matches!(ext, "bin" | "tmp") {
+                    continue;
+                }
+                let Ok(meta) = entry.metadata() else { continue };
+                if !meta.is_file() {
+                    continue;
+                }
+                let len = meta.len();
+                match fs::remove_file(&path) {
+                    Ok(()) => {
+                        removed_files += 1;
+                        removed_bytes += len;
+                    }
+                    Err(e) => remove_errors.push(format!("{}: {e}", path.display())),
+                }
+            }
+        }
+        if removed_files == 0 {
+            continue;
+        }
+        let _ = fs::remove_dir(&raw_dir);
+        total = total.saturating_sub(removed_bytes);
+        removed_files_total += removed_files;
+        removed_bytes_total += removed_bytes;
+        pruned_ids.push(name.clone());
+        let receipt = json!({
+            "schema": "ledger_raw_local_cap/v1",
+            "reason": "local_cap",
+            "pruned_at": chrono::Utc::now().to_rfc3339(),
+            "cap_bytes": cap_bytes,
+            "removed_files": removed_files,
+            "removed_bytes": removed_bytes,
+            "total_after_bytes": total,
+            "preserved": ["ndjson", "vision", "timeline", "manifest"],
+            "note": "本地账本总占用超过上限，按最旧优先清理 raw；仅本地保留策略，不代表已上传；NDJSON/vision/timeline 保留"
+        });
+        let rp = dir.join(RAW_LOCAL_CAP_RECEIPT_FILE);
+        let tmp = dir.join(format!("{RAW_LOCAL_CAP_RECEIPT_FILE}.tmp"));
+        if let Err(e) = fs::write(&tmp, serde_json::to_string_pretty(&receipt).unwrap_or_default())
+            .and_then(|_| fs::rename(&tmp, &rp))
+        {
+            remove_errors.push(format!("回执写入失败 {}: {e}", rp.display()));
+        }
+    }
+    Ok(json!({
+        "schema": "ledger_local_cap/v1",
+        "enabled": true,
+        "cap_bytes": cap_bytes,
+        "before_bytes": before,
+        "after_bytes": total,
+        "pruned_ledgers": pruned_ids.len(),
+        "removed_files": removed_files_total,
+        "removed_bytes": removed_bytes_total,
+        "pruned_ids": pruned_ids,
+        "remove_errors": remove_errors,
+    }))
+}
+
+fn enforce_local_ledger_cap_best_effort(root: &Path, protect_ledger_id: Option<&str>) {
+    let cap = ledger_local_cap_bytes();
+    match enforce_local_ledger_cap(root, cap, protect_ledger_id) {
+        Ok(r) => {
+            let n = r.get("removed_files").and_then(|v| v.as_u64()).unwrap_or(0);
+            if n > 0 {
+                let bytes = r.get("removed_bytes").and_then(|v| v.as_u64()).unwrap_or(0);
+                log::info!(
+                    "[ledger] DBT-DATA-043 本地上限清理 raw：ledgers={} files={} bytes={} before={} after={} cap={}",
+                    r.get("pruned_ledgers").and_then(|v| v.as_u64()).unwrap_or(0),
+                    n,
+                    bytes,
+                    r.get("before_bytes").and_then(|v| v.as_u64()).unwrap_or(0),
+                    r.get("after_bytes").and_then(|v| v.as_u64()).unwrap_or(0),
+                    cap
+                );
+            }
+        }
+        Err(e) => log::warn!("[ledger] DBT-DATA-043 本地上限清理失败（不阻断对局）：{e}"),
+    }
+}
+
 impl LedgerWriter {
     pub(crate) fn new(root: PathBuf) -> Self {
         let _ = fs::create_dir_all(&root);
+        enforce_local_ledger_cap_best_effort(&root, None);
         Self { root, active: None }
     }
 
@@ -531,6 +714,8 @@ impl LedgerWriter {
     /// 收尾：写 `end`、flush、关闭；幂等。finish 时组装 RTR 快照入 slot（ADR-218 B3）。
     pub(crate) fn finish(&mut self, reason: &str) {
         let Some(mut active) = self.active.take() else { return };
+        let root = self.root.clone();
+        let active_id = active.ledger_id.clone();
         // RTR 快照：只在确有事件时发布（空账本 = 没有可重放内容，不留空壳）。
         if !active.truth_events.is_empty() {
             store_truth_snapshot(Self::build_truth(&active));
@@ -541,6 +726,8 @@ impl LedgerWriter {
         let _ = Self::write_record_on(&mut active, "end", t, extra);
         let _ = active.writer.flush();
         publish_from(&active, false);
+        drop(active);
+        enforce_local_ledger_cap_best_effort(&root, Some(&active_id));
     }
 
     fn write_record(&mut self, kind: &str, t_wall_us: u64, extra: Map<String, Value>) -> Result<(), String> {
@@ -1043,6 +1230,41 @@ mod tests {
         let rec2 = prune_raw_after_confirmed_upload(&root, &ledger_id, &json!({"accepted": true})).unwrap();
         assert_eq!(rec2["removed_files"], 0);
         assert_eq!(rec2["raw_present_before"], false);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn local_cap_prunes_oldest_raw_and_keeps_newest_ndjson() {
+        let _g = test_guard();
+        let root = temp_root("local_cap");
+        fs::create_dir_all(&root).unwrap();
+        let ids = ["ledger_1000_1_0", "ledger_2000_1_1", "ledger_3000_1_2"];
+        for id in ids {
+            let dir = root.join(id);
+            fs::create_dir_all(dir.join("raw")).unwrap();
+            fs::write(dir.join(format!("{id}.ndjson")), b"0123456789").unwrap();
+            fs::write(dir.join("raw/raw_0001.bin"), vec![0u8; 1000]).unwrap();
+        }
+        // 3*(1000+10)=3030；cap=2100 -> 只淘汰最旧一局 raw（剩 2030 <= 2100）
+        let rec = enforce_local_ledger_cap(&root, 2100, None).unwrap();
+        assert_eq!(rec["pruned_ledgers"], 1);
+        assert_eq!(rec["removed_files"], 1);
+        assert_eq!(rec["removed_bytes"], 1000);
+        assert_eq!(rec["pruned_ids"][0], "ledger_1000_1_0");
+        assert!(!root.join(ids[0]).join("raw/raw_0001.bin").exists());
+        assert!(root.join(ids[0]).join("ledger_1000_1_0.ndjson").is_file());
+        assert!(root.join(ids[0]).join(RAW_LOCAL_CAP_RECEIPT_FILE).is_file());
+        assert!(root.join(ids[1]).join("raw/raw_0001.bin").is_file());
+        assert!(root.join(ids[2]).join("raw/raw_0001.bin").is_file());
+        assert_eq!(rec["after_bytes"], 2030);
+
+        // 极端 cap=1：只保护最新一局，其余 raw 清空
+        let rec2 = enforce_local_ledger_cap(&root, 1, None).unwrap();
+        assert_eq!(rec2["pruned_ledgers"], 1);
+        assert!(!root.join(ids[1]).join("raw/raw_0001.bin").exists());
+        assert!(root.join(ids[2]).join("raw/raw_0001.bin").is_file(), "最新一局 raw 必须受保护");
+        let rec3 = enforce_local_ledger_cap(&root, 0, None).unwrap();
+        assert_eq!(rec3["enabled"], false);
         let _ = fs::remove_dir_all(root);
     }
 
