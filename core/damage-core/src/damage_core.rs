@@ -537,17 +537,45 @@ pub fn calculate_pet_stats_at(
     cultivation: crate::cultivation::Cultivation,
     rounding_mode: RoundingMode,
 ) -> PetStats {
+    calculate_pet_stats_at_inner(base_stats, individual_values, nature, cultivation, rounding_mode, None)
+}
+
+/// 显式使用指定版本的性格规则，其余口径同 [`calculate_pet_stats_at`]。
+pub fn calculate_pet_stats_at_with_rules(
+    base_stats: &PetBaseStats,
+    individual_values: &IndividualValues,
+    nature: &NatureModifier,
+    cultivation: crate::cultivation::Cultivation,
+    rounding_mode: RoundingMode,
+    rules: &crate::cultivation::NatureRules,
+) -> PetStats {
+    calculate_pet_stats_at_inner(base_stats, individual_values, nature, cultivation, rounding_mode, Some(rules))
+}
+
+pub(crate) fn calculate_pet_stats_at_inner(
+    base_stats: &PetBaseStats,
+    individual_values: &IndividualValues,
+    nature: &NatureModifier,
+    cultivation: crate::cultivation::Cultivation,
+    rounding_mode: RoundingMode,
+    rules: Option<&crate::cultivation::NatureRules>,
+) -> PetStats {
     validate_base_stats(base_stats);
     validate_individual_values(individual_values);
     validate_cultivation(&cultivation);
 
+    let stage = cultivation.breakthrough_stage;
+    let percentages = match rules {
+        Some(version) => version.percentages(stage),
+        None => (crate::cultivation::nature_up_percent(stage), crate::cultivation::nature_down_percent()),
+    };
     PetStats::new(
-        stat_value(base_stats.hp, individual_values.hp, nature.modifier_for(StatType::Hp), cultivation, StatType::Hp, rounding_mode),
-        stat_value(base_stats.attack, individual_values.attack, nature.modifier_for(StatType::Attack), cultivation, StatType::Attack, rounding_mode),
-        stat_value(base_stats.magic_attack, individual_values.magic_attack, nature.modifier_for(StatType::MagicAttack), cultivation, StatType::MagicAttack, rounding_mode),
-        stat_value(base_stats.defense, individual_values.defense, nature.modifier_for(StatType::Defense), cultivation, StatType::Defense, rounding_mode),
-        stat_value(base_stats.magic_defense, individual_values.magic_defense, nature.modifier_for(StatType::MagicDefense), cultivation, StatType::MagicDefense, rounding_mode),
-        stat_value(base_stats.speed, individual_values.speed, nature.modifier_for(StatType::Speed), cultivation, StatType::Speed, rounding_mode),
+        stat_value(base_stats.hp, individual_values.hp, nature.modifier_for(StatType::Hp), percentages, cultivation, StatType::Hp, rounding_mode),
+        stat_value(base_stats.attack, individual_values.attack, nature.modifier_for(StatType::Attack), percentages, cultivation, StatType::Attack, rounding_mode),
+        stat_value(base_stats.magic_attack, individual_values.magic_attack, nature.modifier_for(StatType::MagicAttack), percentages, cultivation, StatType::MagicAttack, rounding_mode),
+        stat_value(base_stats.defense, individual_values.defense, nature.modifier_for(StatType::Defense), percentages, cultivation, StatType::Defense, rounding_mode),
+        stat_value(base_stats.magic_defense, individual_values.magic_defense, nature.modifier_for(StatType::MagicDefense), percentages, cultivation, StatType::MagicDefense, rounding_mode),
+        stat_value(base_stats.speed, individual_values.speed, nature.modifier_for(StatType::Speed), percentages, cultivation, StatType::Speed, rounding_mode),
     )
 }
 
@@ -913,6 +941,7 @@ fn stat_value(
     base_stat: i32,
     formula_iv: i32,
     nature_modifier: f64,
+    percentages: (i32, i32),
     cultivation: crate::cultivation::Cultivation,
     stat: StatType,
     rounding_mode: RoundingMode,
@@ -933,11 +962,11 @@ fn stat_value(
     };
     let before_nature = round_stat_f32(raw, rounding_mode);
 
-    // 性格乘区：提升项 = 10% + 2%×星级（封顶 20%），降低项恒 −10%（NATURE_CONF：1000‰ ± 200‰×星）。
+    // 默认规则：提升项 = 10% + 2%×星级（封顶 20%），降低项恒 −10%（NATURE_CONF：1000‰ ± 200‰×星）。
     let percent: i32 = if nature_modifier > 0.0 {
-        crate::cultivation::nature_up_percent(cultivation.breakthrough_stage)
+        percentages.0
     } else if nature_modifier < 0.0 {
-        crate::cultivation::nature_down_percent()
+        percentages.1
     } else {
         0
     };

@@ -191,6 +191,44 @@ pub const fn nature_down_percent() -> i32 {
     -10
 }
 
+/// 单次计算使用的完整性格规则。版本由宿主绑定，数组下标为突破阶段。
+/// 不改变已有培养入口、技能描述或快照格式。
+#[derive(Debug)]
+pub struct NatureRules {
+    version: String,
+    up: [i32; MAX_BREAKTHROUGH_STAGE as usize + 1],
+    down: i32,
+}
+
+impl NatureRules {
+    /// 单位为整数百分比。试点限定提升 1..=100、降低 -99..=-1，
+    /// 保证方向不反转且降低后保留正倍率。缺行/多行不能构造定长数组。
+    pub fn new(
+        version: &str,
+        up: [i32; MAX_BREAKTHROUGH_STAGE as usize + 1],
+        down: i32,
+    ) -> Result<Self, &'static str> {
+        if version.is_empty() || version.trim() != version {
+            return Err("性格规则版本为空或带首尾空白");
+        }
+        if !up.iter().all(|p| (1..=100).contains(p)) {
+            return Err("性格提升百分比越界");
+        }
+        if !(-99..=-1).contains(&down) {
+            return Err("性格降低百分比越界");
+        }
+        Ok(Self { version: version.to_owned(), up, down })
+    }
+
+    pub fn version(&self) -> &str {
+        &self.version
+    }
+
+    pub(crate) fn percentages(&self, stage: i32) -> (i32, i32) {
+        (self.up[stage as usize], self.down)
+    }
+}
+
 /// 成长值：HP = 2×成长等级，非 HP = 1×成长等级（游戏内「每级 HP +2 / 其余 +1」）。
 ///
 /// 旧口径 `10×星级` 等价于「成长等级 = 10×星」（升星即满）——多数样本符合，

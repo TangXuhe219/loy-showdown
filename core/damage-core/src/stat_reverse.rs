@@ -134,6 +134,18 @@ pub fn reverse_single_stat_at(
     iv_max: i32,
     cultivation: crate::cultivation::Cultivation,
 ) -> Vec<StatCandidate> {
+    reverse_single_stat_at_inner(stat, base_stat, observed_total, rounding_mode, iv_max, cultivation, None)
+}
+
+fn reverse_single_stat_at_inner(
+    stat: StatType,
+    base_stat: i32,
+    observed_total: i32,
+    rounding_mode: RoundingMode,
+    iv_max: i32,
+    cultivation: crate::cultivation::Cultivation,
+    rules: Option<&crate::cultivation::NatureRules>,
+) -> Vec<StatCandidate> {
     assert!(base_stat > 0, "种族值必须大于 0");
     assert!(iv_max >= 0, "个体值上限不能为负");
     let probe_base = make_base(stat, base_stat);
@@ -149,7 +161,9 @@ pub fn reverse_single_stat_at(
         let nature = direction_probe_nature(stat, direction);
         for &iv in &domain {
             let ivs = make_ivs(stat, iv);
-            let calc = calculate_pet_stats_at(&probe_base, &ivs, &nature, cultivation, rounding_mode);
+            let calc = crate::damage_core::calculate_pet_stats_at_inner(
+                &probe_base, &ivs, &nature, cultivation, rounding_mode, rules,
+            );
             if total_stat_of(&calc, stat) == observed_total {
                 out.push(StatCandidate { iv, direction });
             }
@@ -179,15 +193,39 @@ pub fn reverse_pet_stats_at(
     iv_max: i32,
     cultivation: crate::cultivation::Cultivation,
 ) -> Vec<NatureSolution> {
+    reverse_pet_stats_at_inner(base, observed, rounding_mode, iv_max, cultivation, None)
+}
+
+/// 显式使用指定版本的性格规则，其余口径同 [`reverse_pet_stats_at`]。
+pub fn reverse_pet_stats_at_with_rules(
+    base: &PetBaseStats,
+    observed: &PetStats,
+    rounding_mode: RoundingMode,
+    iv_max: i32,
+    cultivation: crate::cultivation::Cultivation,
+    rules: &crate::cultivation::NatureRules,
+) -> Vec<NatureSolution> {
+    reverse_pet_stats_at_inner(base, observed, rounding_mode, iv_max, cultivation, Some(rules))
+}
+
+fn reverse_pet_stats_at_inner(
+    base: &PetBaseStats,
+    observed: &PetStats,
+    rounding_mode: RoundingMode,
+    iv_max: i32,
+    cultivation: crate::cultivation::Cultivation,
+    rules: Option<&crate::cultivation::NatureRules>,
+) -> Vec<NatureSolution> {
     let mut per_stat: Vec<Vec<StatCandidate>> = Vec::with_capacity(STAT_ORDER.len());
     for &stat in &STAT_ORDER {
-        let cands = reverse_single_stat_at(
+        let cands = reverse_single_stat_at_inner(
             stat,
             base_stat_of(base, stat),
             total_stat_of(observed, stat),
             rounding_mode,
             iv_max,
             cultivation,
+            rules,
         );
         if cands.is_empty() {
             return Vec::new();
@@ -528,6 +566,64 @@ mod tests {
             magic_defense: 92,
             speed: 100,
         }
+    }
+
+    #[test]
+    fn complete_nature_rules_reject_invalid_inputs() {
+        use crate::cultivation::{NatureRules, MAX_BREAKTHROUGH_STAGE};
+        let mut up = [1; MAX_BREAKTHROUGH_STAGE as usize + 1];
+        for version in ["", " ", " v"] {
+            assert!(NatureRules::new(version, up, -1).is_err());
+        }
+        for down in [-100, 0, 1] {
+            assert!(NatureRules::new("v", up, down).is_err());
+        }
+        for bad in [0, 101] {
+            up[MAX_BREAKTHROUGH_STAGE as usize] = bad;
+            assert!(NatureRules::new("v", up, -1).is_err());
+        }
+    }
+
+    #[test]
+    fn explicit_nature_versions_are_isolated() {
+        use crate::cultivation::{
+            nature_down_percent, nature_up_percent, Cultivation, NatureRules, MAX_BREAKTHROUGH_STAGE,
+        };
+        use crate::damage_core::calculate_pet_stats_at_with_rules;
+        let up = std::array::from_fn(|stage| nature_up_percent(stage as i32));
+        let a = NatureRules::new("a", up, nature_down_percent()).unwrap();
+        let b = NatureRules::new("b", up.map(|p| p + 5), -15).unwrap();
+        assert_eq!(a.version(), "a");
+        let base = sample_base();
+        let iv = IndividualValues::new(42, 48, 60, 0, 0, 0);
+        let nature = NatureModifier::new(Some(StatType::Speed), Some(StatType::Attack));
+        let calculate = |rules: &NatureRules, c, mode| {
+            calculate_pet_stats_at_with_rules(&base, &iv, &nature, c, mode, rules)
+        };
+        for stage in 0..=MAX_BREAKTHROUGH_STAGE {
+            let c = Cultivation::new(Cultivation::pvp().level, stage);
+            for mode in [NORMAL, RoundingMode::Floor, RoundingMode::Ceil] {
+                assert_eq!(calculate(&a, c, mode), calculate_pet_stats_at(&base, &iv, &nature, c, mode));
+            }
+        }
+        let c = Cultivation::pvp();
+        let run = |rules: &NatureRules| {
+            let stats = calculate(rules, c, NORMAL);
+            let solutions = reverse_pet_stats_at_with_rules(&base, &stats, NORMAL, 60, c, rules);
+            assert!(solutions.iter().any(|s| s.nature == nature
+                && s.per_stat_ivs.iter().zip([42, 48, 60, 0, 0, 0]).all(|(set, v)| set.contains(&v))));
+            stats
+        };
+        let first = run(&a);
+        let second = run(&b);
+        assert!(second.speed > first.speed && second.attack < first.attack);
+        assert_eq!(second.hp, first.hp);
+        assert_eq!(run(&a), first);
+        std::thread::scope(|scope| {
+            let worker = scope.spawn(|| run(&a));
+            assert_eq!(run(&b), second);
+            assert_eq!(worker.join().unwrap(), first);
+        });
     }
 
     #[test]
