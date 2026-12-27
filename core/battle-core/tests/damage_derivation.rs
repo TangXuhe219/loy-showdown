@@ -126,6 +126,45 @@ fn battle_with_my_trait(
     state
 }
 
+#[test]
+fn rain_trait_adds_to_physical_boost_until_rain_ends() {
+    use battle_core::models::battle_state::Weather;
+    for (rain, boost, expected) in [
+        (false, false, 1.0), (true, false, 2.0),
+        (false, true, 2.0), (true, true, 3.0),
+    ] {
+        let engine = engine();
+        let mut state = battle_with_my_trait(
+            "得寸进尺",
+            vec![typed_skill("先发制人", 55, "normal"), skill("力量增效", 0, 1, "status")],
+            vec![],
+        );
+        if rain {
+            state.weather = Weather::Rain;
+            state.weather_turns = 6;
+        }
+        if boost {
+            engine.execute_pre_action(&mut state);
+            engine.execute_turn(&mut state, use_skill(1), BattleAction::Wait);
+        }
+        let rank = |state: &mut BattleState| {
+            engine.execute_pre_action(state);
+            engine.execute_turn(state, use_skill(0), BattleAction::Wait);
+            state.events.iter().rev().find_map(|e| match e {
+                BattleEvent::Damage { derivation: Some(d), .. } =>
+                    Some(d.inputs.attack_defense_rank_modifier),
+                _ => None,
+            }).expect("physical hit")
+        };
+        assert_eq!(rank(&mut state), expected);
+        if rain && boost {
+            state.weather = Weather::default();
+            state.weather_turns = 0;
+            assert_eq!(rank(&mut state), 2.0);
+        }
+    }
+}
+
 /// 跑一回合，返回所有伤害事件（含推演）。
 fn damage_events(my_skills: Vec<BattleSkillSpec>, enemy_skills: Vec<BattleSkillSpec>) -> Vec<(i32, String, Option<DamageDerivation>)> {
     let engine = engine();

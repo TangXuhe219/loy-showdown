@@ -407,11 +407,12 @@ pub struct PetBattleState {
 }
 
 /// `effective_stats` / `effective_damage_base` 共用的中间拆分（DBT-ENGINE-052）。
-/// 六个因子保持与旧算术相同的相乘顺序，保证 `effective_stats` 取整结果逐位不变。
+/// 物攻的条件加成与正等级合并规则由面板和伤害共用。
 struct EffectiveStatParts {
     base: damage_core::PetStats,
     attack_mult: f64,
     physical_attack_mult: f64,
+    additive_physical_boost: bool,
     magic_attack_mult: f64,
     defense_mult: f64,
     physical_defense_mult: f64,
@@ -419,8 +420,18 @@ struct EffectiveStatParts {
     speed: i32,
 }
 
+impl EffectiveStatParts {
+    fn physical_attack(&self, base: f64) -> f64 {
+        if self.additive_physical_boost {
+            base * (self.attack_mult + (self.physical_attack_mult - 1.0))
+        } else {
+            base * self.attack_mult * self.physical_attack_mult
+        }
+    }
+}
+
 /// 伤害入口用的四通道倍率（DBT-ENGINE-052）：游戏把能力等级/条件加成倍率作为**不取整**
-/// 修饰符乘进伤害公式。`attack` 等已合并双攻/双防通道与单侧通道（`attack_mult × physical_attack_mult`）。
+/// 修饰符乘进伤害公式。`attack` 等已合并双攻/双防通道与单侧通道。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct EffectiveDamageMultipliers {
     pub attack: f64,
@@ -839,6 +850,12 @@ impl PetBattleState {
             base,
             attack_mult: atk_mult,
             physical_attack_mult: phys_atk_mult,
+            // #561 同目标雨末/雨停为 162/108。仅合并得寸进尺激活时的物攻正等级，
+            // 不改变其他特性、降攻的倒数规则或魔攻通道。
+            additive_physical_boost: phys_atk_stacks > 0
+                && self.spec.trait_name.as_deref() == Some("得寸进尺")
+                && atk_mult == 1.0 + crate::abilities::DeCunJinChiTrait::RAIN_ATTACK_BONUS
+                && phys_atk_mult > 1.0,
             magic_attack_mult: magic_atk_mult,
             defense_mult: def_mult,
             physical_defense_mult: phys_def_mult,
@@ -859,7 +876,7 @@ impl PetBattleState {
         let clamp_pos = |v: f64| v.max(1.0).round() as i32;
         PetStats::new(
             self.max_hp,
-            clamp_pos(p.base.attack as f64 * p.attack_mult * p.physical_attack_mult),
+            clamp_pos(p.physical_attack(p.base.attack as f64)),
             clamp_pos(p.base.magic_attack as f64 * p.attack_mult * p.magic_attack_mult),
             clamp_pos(p.base.defense as f64 * p.defense_mult * p.physical_defense_mult),
             clamp_pos(p.base.magic_defense as f64 * p.defense_mult * p.magic_defense_mult),
@@ -891,7 +908,7 @@ impl PetBattleState {
             p.speed,
         );
         let mult = EffectiveDamageMultipliers {
-            attack: p.attack_mult * p.physical_attack_mult,
+            attack: p.physical_attack(1.0),
             magic_attack: p.attack_mult * p.magic_attack_mult,
             defense: p.defense_mult * p.physical_defense_mult,
             magic_defense: p.defense_mult * p.magic_defense_mult,
