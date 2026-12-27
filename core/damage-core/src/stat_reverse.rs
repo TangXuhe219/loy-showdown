@@ -45,6 +45,16 @@ pub enum NatureDirection {
 }
 
 impl NatureDirection {
+    fn for_stat(nature: &NatureModifier, stat: StatType) -> Self {
+        if nature.increased_stat == Some(stat) {
+            Self::Up
+        } else if nature.decreased_stat == Some(stat) {
+            Self::Down
+        } else {
+            Self::Neutral
+        }
+    }
+
     /// 与 [`NatureModifier::modifier_for`] 对应的修正系数。
     pub fn modifier(self) -> f64 {
         match self {
@@ -190,9 +200,11 @@ pub fn reverse_pet_stats_at(
         let mut per_ivs: [Vec<i32>; 6] = std::array::from_fn(|_| Vec::new());
         let mut consistent = true;
         for (i, cands) in per_stat.iter().enumerate() {
+            // 候选已按培养阶段正算验证。联合过滤只比较方向，不依赖展示倍率。
+            let direction = NatureDirection::for_stat(&nature, STAT_ORDER[i]);
             let matching: Vec<i32> = cands
                 .iter()
-                .filter(|c| c.direction.modifier() == nature.modifier_for(STAT_ORDER[i]))
+                .filter(|c| c.direction == direction)
                 .map(|c| c.iv)
                 .collect();
             if matching.is_empty() {
@@ -420,13 +432,7 @@ pub fn nature_solutions_to_stat_candidates(
     let mut out: [Vec<StatCandidate>; 6] = Default::default();
     for sol in solutions {
         for (idx, stat) in STAT_ORDER.iter().enumerate() {
-            let direction = if sol.nature.increased_stat == Some(*stat) {
-                NatureDirection::Up
-            } else if sol.nature.decreased_stat == Some(*stat) {
-                NatureDirection::Down
-            } else {
-                NatureDirection::Neutral
-            };
+            let direction = NatureDirection::for_stat(&sol.nature, *stat);
             for &iv in &sol.per_stat_ivs[idx] {
                 out[idx].push(StatCandidate { iv, direction });
             }
@@ -521,6 +527,17 @@ mod tests {
             defense: 90,
             magic_defense: 92,
             speed: 100,
+        }
+    }
+
+    #[test]
+    fn directions_match_all_natures() {
+        for nature in all_natures() {
+            for stat in STAT_ORDER {
+                let direction = NatureDirection::for_stat(&nature, stat);
+                assert_eq!(direction == NatureDirection::Up, nature.increased_stat == Some(stat));
+                assert_eq!(direction == NatureDirection::Down, nature.decreased_stat == Some(stat));
+            }
         }
     }
 
