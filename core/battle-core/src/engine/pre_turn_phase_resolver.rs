@@ -1,5 +1,5 @@
 use crate::models::battle_event::BattleEvent;
-use crate::models::battle_state::{BattleState, Weather};
+use crate::models::battle_state::BattleState;
 
 use super::battle_engine::BattleEngine;
 
@@ -442,13 +442,6 @@ impl PreTurnPhaseResolver {
             let mut trait_fixed_power_delta =
                 engine.ability_hooks.get_fixed_power_modifier(state, attacker_idx, skill);
 
-            // 天气威力加成（与本批 skill_phase_resolver 主路径同口径；
-            // 雷鸣无威力加成，DBT-ENGINE-010）
-            match state.weather {
-                Weather::Rain if skill.r#type == "water" => power_percent_delta += 0.75,
-                _ => {}
-            }
-
             // 永久威力% buff（放晴等）
             power_percent_delta += attacker.buff_power_percent_delta(skill);
 
@@ -517,6 +510,10 @@ impl PreTurnPhaseResolver {
                     .ability_hooks
                     .get_conditional_stat_bonus(state, side_idx, stat)
             };
+            let skill_mult = attacker.skill_power_multiplier(skill);
+            let (rain_pct, rain_flat) = state.weather.water_power_bonus(
+                skill, trait_fixed_power_delta, power_percent_delta, skill_mult,
+            );
             let single_damage = engine.calculate_skill_damage(
                 attacker,
                 defender,
@@ -524,12 +521,12 @@ impl PreTurnPhaseResolver {
                 attacker_idx,
                 defender_idx,
                 &stat_fn,
-                power_percent_delta,
+                power_percent_delta + rain_pct,
                 trait_power_delta,
                 Some(type_modifier),
                 incoming_damage_modifier,
-                trait_fixed_power_delta,
-                attacker.skill_power_multiplier(skill),
+                trait_fixed_power_delta + rain_flat,
+                skill_mult,
                 // ADR-334：威胁估算热路径不采集推演。
                 None,
             );

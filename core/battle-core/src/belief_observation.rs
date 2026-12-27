@@ -390,9 +390,6 @@ fn observe_damage_candidates_impl(
     // ⇒ 28 条观测 27 条判矛盾（"正向模型无候选"）。
     let mut fixed_power_bonus: i32 = 0;
     let mut power_percent_delta: f64 = 0.0;
-    if matches!(state.weather, Weather::Rain) && skill.r#type == "water" {
-        power_percent_delta += 0.75;
-    }
     power_percent_delta += attacker.buff_power_percent_delta(&skill);
     if let Some(effect) = engine.skill_effect_registry.resolve(&skill.name) {
         fixed_power_bonus += effect.get_conditional_fixed_power_bonus(state, attacker_side_idx, &skill);
@@ -502,12 +499,16 @@ fn observe_damage_candidates_impl(
             not_comparable: Some(reason),
         });
     }
+    let skill_mult = attacker.skill_power_multiplier(&skill);
+    let (rain_pct, rain_flat) = state.weather.water_power_bonus(
+        &skill, total_fixed_power, power_percent_delta, skill_mult,
+    );
     let context = BattleContext::new(
         // ADR-338：反推/观测通道按战斗内实际等级（协议真值 f91 或引擎三通道），
         // 不再按静态 spec.level（冥古龙局按 60 反推会整档错位）。
         attacker_level,
-        total_fixed_power,
-        power_percent_delta,
+        total_fixed_power + rain_flat,
+        power_percent_delta + rain_pct,
         trait_power_delta,
         same_type,
         type_modifier,
@@ -517,7 +518,7 @@ fn observe_damage_candidates_impl(
     );
     let dc_skill = Skill::new(
         &skill.name,
-        (skill.power as f64 * attacker.skill_power_multiplier(&skill)).round() as i32,
+        (skill.power as f64 * skill_mult).round() as i32,
         category,
     );
     let enemy_base = PetBaseStats::new(

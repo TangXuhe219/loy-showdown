@@ -3426,21 +3426,6 @@ impl SkillPhaseResolver {
         // 查询技能效果的条件钩子
         let mut fixed_power_bonus = 0;
         let mut power_percent_delta = 0.0;
-        // 天气通用威力加成：雨天水系 +75%（官方 desc_3008 明写），走
-        // powerPercentDelta 通道；仅主技能路径（反击路径不经过此处）。
-        // 雷鸣无威力加成（DBT-ENGINE-010 收敛，2026-09-24 裁决）：官方现行
-        // desc_3021 仅定义「每回合结束双方+1层引电」，且种子库无任何技能/特性
-        // 文本提及雷鸣威力加成（雨天文本明写+75% 形成对照），旧 Dart 口径
-        // 「电系+50%」随官方改版移除。
-        match state.weather {
-            Weather::Rain if skill.r#type == "water" => {
-                power_percent_delta += 0.75;
-                if let Some(d) = capture.as_deref_mut() {
-                    d.push_channel("weather_rain", 0.75, 0, "");
-                }
-            }
-            _ => {}
-        }
         // 能力等级/常驻「威力百分比」增益（对齐 Dart _buffPowerPercentDelta：
         // 「放晴」光系技能威力永久+50% 等，按 element_type 限定系别）
         let buff_power_percent = attacker.buff_power_percent_delta(skill);
@@ -3700,7 +3685,13 @@ impl SkillPhaseResolver {
             + trait_fixed_power
             + dice_fixed_power
             + next_attack_flat_bonus;
+        let (rain_pct, rain_flat) = state.weather.water_power_bonus(
+            skill, total_fixed_power, power_percent_delta, skill_power_mult,
+        );
+        power_percent_delta += rain_pct;
+        let total_fixed_power = total_fixed_power + rain_flat;
         if let Some(d) = capture.as_deref_mut() {
+            d.push_channel("weather_rain", rain_pct, rain_flat, "");
             // 固定威力细分来源（合计见 inputs.fixedPowerDelta）。
             d.push_channel("adjacent_valve", 0.0, valve, "");
             d.push_channel("buff_flat_power", 0.0, attacker.buff_power_flat_delta(), "");

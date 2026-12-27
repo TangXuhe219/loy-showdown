@@ -305,3 +305,41 @@ fn trait_channel_attribution_names_the_trait_and_counts_enemy_gain_layers() {
         ch.percent_delta
     );
 }
+
+#[test]
+fn rain_truncates_water_power_before_stab() {
+    use battle_core::models::battle_state::Weather;
+    for (weather, ty, power, defense, display, expected) in [
+        (Weather::Rain, "water", 125, 221, 272.5, 301),
+        (Weather::Rain, "water", 115, 241, 251.25, 254),
+        (Weather::None, "water", 115, 175, 143.75, 200),
+        (Weather::Rain, "normal", 115, 175, 143.75, 200),
+    ] {
+        let mut state = battle(vec![typed_skill("test", power, ty)], vec![]);
+        state.weather = weather;
+        state.weather_turns = 4;
+        for side in &mut state.sides {
+            let spec = &mut side.current_pet_mut().spec;
+            spec.level = 60;
+            spec.types = vec![ty.to_string()];
+            spec.stats.attack = 271;
+            spec.stats.defense = defense;
+            spec.base_stats = spec.stats;
+            side.team_spec.pets[0] = spec.clone();
+        }
+        let engine = engine();
+        engine.execute_pre_action(&mut state);
+        engine.execute_turn(&mut state, use_skill(0), BattleAction::Wait);
+        let (damage, derivation) = state.events.iter().find_map(|e| match e {
+            BattleEvent::Damage { damage, derivation: Some(d), .. } => Some((*damage, d)),
+            _ => None,
+        }).expect("damage with derivation");
+        assert_eq!(damage, expected);
+        assert_eq!(derivation.formula.display_power, display);
+        if weather == Weather::Rain && ty == "water" {
+            let rain = derivation.channels.iter().find(|c| c.channel == "weather_rain").unwrap();
+            assert_eq!(rain.flat_delta, power * 3 / 4);
+            assert_eq!(rain.percent_delta, 0.0);
+        }
+    }
+}
