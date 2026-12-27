@@ -13,41 +13,66 @@ use super::transmission_skill_effects::slot_position;
 
 /// 属性差分段威力加成（基础威力 60 已扣除，最高 +140 → 最终 200）。
 ///
-/// 分段表（对齐 Dart stat_diff_power_skill_effects.dart，用户确认）：
-/// diff <= 0 → 0；1~30 → 40；31~60 → 70；61~90 → 80；91~120 → 90；
-/// 121~150 → 100；151~180 → 110；181~210 → 120；211~240 → 130；241~270 → 135；>270 → 140。
+/// 分段表（2026-12-26 校正，对齐官服当前 `damage_rule=38` 档位表）：
+/// diff <= 0 → 0；1~30 → 20；31~60 → 40；61~90 → 60；91~120 → 80；
+/// 121~150 → 90；151~180 → 100；181~210 → 110；211~240 → 120；241~270 → 130；
+/// >270 → 140。旧表低档偏高（1~30 给 40、31~60 给 70、61~90 给 80），
+/// 使鸣沙陷阱/闪击在中小属性差时系统性多算 10~20 点固定威力。
 fn stat_diff_power_bonus(diff: i32) -> i32 {
     if diff <= 0 {
         return 0;
     }
     if diff <= 30 {
-        return 40;
+        return 20;
     }
     if diff <= 60 {
-        return 70;
+        return 40;
     }
     if diff <= 90 {
-        return 80;
+        return 60;
     }
     if diff <= 120 {
-        return 90;
+        return 80;
     }
     if diff <= 150 {
-        return 100;
+        return 90;
     }
     if diff <= 180 {
-        return 110;
+        return 100;
     }
     if diff <= 210 {
-        return 120;
+        return 110;
     }
     if diff <= 240 {
-        return 130;
+        return 120;
     }
     if diff <= 270 {
-        return 135;
+        return 130;
     }
     140
+}
+
+/// 单侧条件属性加成（特性 `get_conditional_stat_bonus*` 通道 + 骰子账本）。
+///
+/// 与 `trait_aware_hooks::get_conditional_stat_bonus` 同口径；供没有
+/// `AbilityHooks` 句柄的技能效果在计算有效属性时复用（不能传全 0 闭包，
+/// 否则会漏掉「渗透」等特性对攻防/速度的条件加成）。
+fn conditional_stat_bonus_for_side(state: &BattleState, side_idx: usize, stat: &str) -> f64 {
+    let Some(side) = state.sides.get(side_idx) else {
+        return 0.0;
+    };
+    let pet = side.current_pet();
+    let trait_bonus = pet
+        .spec
+        .trait_name
+        .as_deref()
+        .and_then(|name| crate::abilities::trait_registry_singleton().resolve(name))
+        .map(|t| {
+            use crate::abilities::r#trait::Trait;
+            t.get_conditional_stat_bonus_with_state(state, side_idx, pet, stat)
+        })
+        .unwrap_or(0.0);
+    trait_bonus + state.dice_stat_bonus(side_idx, stat)
 }
 /// 穿膛 — 敌方能量<=2→5倍伤害（+400%）。条件百分比威力。
 pub struct ChuanTangSkillEffect;
@@ -94,17 +119,18 @@ impl SkillEffect for BeiXiSkillEffect {
 ///
 /// - 系别血脉（`bloodline_type == "type"`）：`bloodline_element` 不在自身 `types` ⇒ 混血；
 /// - 首领/非系别血脉类型 ⇒ 混血（奇异/污染等以 `type` + 特殊元素传入时亦因元素不在自身属性命中）；
-/// - 血脉字段缺失（旧快照/未注入）⇒ 回落旧启发式 `types.len() >= 2`（近似口径，待血脉全路径
-///   注入后移除；登记 DBT-DATA-095）。
+/// - 血脉字段缺失（旧快照/未注入）⇒ 无法证明非本系，按「不是混血」处理（L1-019 未知不猜；
+///   旧 `types.len()>=2` 启发式把双属性本系/无血脉目标误判混血：374887 T17 智辉章脑
+///   electric/light 血脉缺失，引擎 161 vs 观测 107 = 无 +50%）。
 fn is_mixed_bloodline_target(pet: &crate::models::pet_battle_state::PetBattleState) -> bool {
     let spec = &pet.spec;
     match spec.bloodline_type.as_deref() {
         Some("type") => match spec.bloodline_element.as_deref() {
             Some(element) if !element.is_empty() => !spec.types.iter().any(|t| t == element),
-            _ => spec.types.len() >= 2,
+            _ => false,
         },
         Some(_) => true,
-        None => spec.types.len() >= 2,
+        None => false,
     }
 }
 
@@ -333,9 +359,15 @@ impl SkillEffect for ShanJiSkillEffect {
         attacker_idx: usize,
         _skill: &BattleSkillSpec,
     ) -> i32 {
-        // 自己速度 - 敌方速度（含 buff/debuff 后的有效值）按分段表加成
-        let own = state.sides[attacker_idx].current_pet().effective_stats(&|_| 0.0).speed;
-        let enemy = state.sides[1 - attacker_idx].current_pet().effective_stats(&|_| 0.0).speed;
+        // 自己速度 - 敌方速度（含能力等级、特性条件加成与骰子后的有效值）按分段表加成
+        let own = state.sides[attacker_idx]
+            .current_pet()
+            .effective_stats(&|stat| conditional_stat_bonus_for_side(state, attacker_idx, stat))
+            .speed;
+        let enemy = state.sides[1 - attacker_idx]
+            .current_pet()
+            .effective_stats(&|stat| conditional_stat_bonus_for_side(state, 1 - attacker_idx, stat))
+            .speed;
         stat_diff_power_bonus(own - enemy)
     }
 }
@@ -348,9 +380,21 @@ impl SkillEffect for MingShaXianJingSkillEffect {
         attacker_idx: usize,
         _skill: &BattleSkillSpec,
     ) -> i32 {
-        // 自己物防 - 敌方物防（含 buff/debuff 后的有效值）按分段表加成
-        let own = state.sides[attacker_idx].current_pet().effective_stats(&|_| 0.0).defense;
-        let enemy = state.sides[1 - attacker_idx].current_pet().effective_stats(&|_| 0.0).defense;
+        // 自己物防 - 敌方物防（含能力等级、特性条件加成与骰子后的有效值）按分段表加成。
+        // ADR-571 D32：条件比较用线性负向倍率（257586 T18：守方物防 -8 层应按
+        // 175×0.2=35 计，倒数口径 97 会使差档偏低 20 固定威力）。
+        let own = state.sides[attacker_idx]
+            .current_pet()
+            .effective_stats_linear_negative(&|stat| {
+                conditional_stat_bonus_for_side(state, attacker_idx, stat)
+            })
+            .defense;
+        let enemy = state.sides[1 - attacker_idx]
+            .current_pet()
+            .effective_stats_linear_negative(&|stat| {
+                conditional_stat_bonus_for_side(state, 1 - attacker_idx, stat)
+            })
+            .defense;
         stat_diff_power_bonus(own - enemy)
     }
 }
@@ -378,10 +422,12 @@ impl SkillEffect for MoNengBaoSkillEffect {
     }
 
     fn fixed_bonus_after_payment(
-        &self, _state: &BattleState, _side: usize, skill: &BattleSkillSpec, paid: i32,
+        &self, _state: &BattleState, _side: usize, _skill: &BattleSkillSpec, paid: i32,
     ) -> i32 {
-        // https://rocoduel.com/zh/skill/mana-burst (community table; verify against S5 replays)
-        [45,70,90,110,135,155,165,180,190,200,210][paid.clamp(0, 10) as usize] - skill.power
+        // https://rocoduel.com/zh/skill/mana-burst 表值是**固定威力加成**，与技能基础
+        // 威力 1 相加（旧实现多减 skill.power，总额少 1：434203 T3/T4、173209 T16
+        // 观测分别需 power156/46/156，引擎155/45/155 → 270/78/474 vs 272/80/477）。
+        [45,70,90,110,135,155,165,180,190,200,210][paid.clamp(0, 10) as usize]
     }
 }
 /// 杠杆置换 — 回复2能量+交换当前槽位左右两侧的技能槽位。状态技能。
@@ -838,6 +884,11 @@ impl SkillEffect for JiFengLianXiSkillEffect {
     // Replay is resolved by skill identity, not the current occupants of old slots.
 }
 /// 叠加态 — 随机16层属性增益。巧变批次。
+///
+/// 实际实现效果（ADR-571 D31）：16 层各自在 5 项属性（物攻/魔攻/物防/魔防/速度）
+/// 中独立随机 +1，可重复。回放若带有协议观测结果（`_obs_roll_*` 覆盖键，值为
+/// 本回合该项最终带符号层数），优先精确消费观测值并移除键；无观测才回退
+/// 引擎伪随机 16 次独立 5 选 1（仅结构一致，实际随机结果不保证与对局一致）。
 pub struct DieJiaTaiSkillEffect;
 impl SkillEffect for DieJiaTaiSkillEffect {
     fn apply_status_effect(
@@ -847,6 +898,23 @@ impl SkillEffect for DieJiaTaiSkillEffect {
         _skill: &BattleSkillSpec,
     ) {
         let stats = ["attack", "magicAttack", "defense", "magicDefense", "speed"];
+        let mut observed_applied = false;
+        for stat in stats {
+            let key = format!(
+                "{}{}",
+                crate::protocol_effects::OBS_RANDOM_STAT_ROLL_PREFIX,
+                stat
+            );
+            let delta = ctx.get_trait_buff_stacks(attacker_idx, &key);
+            if delta != 0 {
+                ctx.apply_buff(attacker_idx, stat, delta);
+                ctx.remove_trait_buff(attacker_idx, &key);
+                observed_applied = true;
+            }
+        }
+        if observed_applied {
+            return;
+        }
         for i in 0..16 {
             let idx = (ctx.pseudo_seed(0x51A0_000B ^ i as u64) % 5) as usize;
             ctx.apply_buff(attacker_idx, stats[idx], 1);
@@ -2299,23 +2367,22 @@ impl SkillEffect for ChuiSanSkillEffect {
 
 /// 撒花 — 伤害+选择技能。
 ///
-/// 实际实现效果（对齐 Dart）：
-/// - 明：生命>80%时本次威力+50（get_conditional_fixed_power_bonus
-///   light 且 hp>80% 时返回 +50）
-/// - 暗：应对状态成功时回复35%生命（apply_on_counter_success_with_choice
-///   dark 时 heal(maxHp × 35%)）
+/// 实际实现效果（协议实测，2026-12-27 校正分支对应）：
+/// - 暗：生命>80%时本次威力+50（100368 T5 观测 skillChoice=dark、满血 411，
+///   95→145 威力，462 vs 引擎302；旧实现把 +50 挂明分支导致该轮少 50 威力）
+/// - 明：应对状态成功时回复35%生命（对应官方文本另一分支）。
 pub struct SaHuaSkillEffect;
 impl SkillEffect for SaHuaSkillEffect {
     fn is_choice_skill(&self) -> bool { true }
 
     fn get_choice_description(&self, choice: SkillChoice) -> Option<String> {
         match choice {
-            SkillChoice::Light => Some("自己生命>80%时威力+50".to_string()),
-            SkillChoice::Dark => Some("应对状态时回复35%生命".to_string()),
+            SkillChoice::Light => Some("应对状态时回复35%生命".to_string()),
+            SkillChoice::Dark => Some("自己生命>80%时威力+50".to_string()),
         }
     }
 
-    /// 明分支：生命>80%时本次威力+50。
+    /// 暗分支：生命>80%时本次威力+50。
     fn get_conditional_fixed_power_bonus(
         &self,
         state: &BattleState,
@@ -2328,13 +2395,13 @@ impl SkillEffect for SaHuaSkillEffect {
             .as_ref()
             .map(|s| SkillChoice::parse(s))
             .unwrap_or(SkillChoice::Light);
-        if choice != SkillChoice::Light { return 0; }
+        if choice != SkillChoice::Dark { return 0; }
         let pet = &state.sides[attacker_idx].current_pet();
         let hp_ratio = pet.current_hp as f64 / pet.max_hp as f64;
         if hp_ratio > 0.8 { 50 } else { 0 }
     }
 
-    /// 暗分支：应对状态成功时回复35%生命。
+    /// 明分支：应对状态成功时回复35%生命。
     fn apply_on_counter_success_with_choice(
         &self,
         ctx: &mut dyn EffectContext,
@@ -2344,7 +2411,7 @@ impl SkillEffect for SaHuaSkillEffect {
         _result: &DamageResult,
         choice: SkillChoice,
     ) {
-        if choice != SkillChoice::Dark { return; }
+        if choice != SkillChoice::Light { return; }
         let heal_amount = (ctx.get_max_hp(attacker_idx) as f64 * 0.35) as i32;
         ctx.heal(attacker_idx, heal_amount);
     }
@@ -2852,12 +2919,12 @@ mod sesan_mixed_bloodline_tests {
     }
 
     #[test]
-    fn missing_bloodline_falls_back_to_legacy_heuristic() {
-        // 血脉未注入（旧快照/未接线路径）：保留旧启发式，待血脉全路径接入后移除（DBT-DATA-095）
-        assert_eq!(sesan_delta(&["fire", "ice"], None, None), 0.5);
+    fn missing_bloodline_is_not_treated_as_mixed() {
+        // 血脉缺失无法证明「非本系」：不猜测 +50%（374887 T17 王辉章脑双属性无血脉实证）
+        assert_eq!(sesan_delta(&["fire", "ice"], None, None), 0.0);
         assert_eq!(sesan_delta(&["ice"], None, None), 0.0);
-        // 畸形空串元素视同缺失，同样回落（对齐 resonance 侧「element 非空才成立」口径）
-        assert_eq!(sesan_delta(&["fire", "ice"], Some("type"), Some("")), 0.5);
+        // 畸形空串元素视同缺失，同样按非混血（不对未知猜测）
+        assert_eq!(sesan_delta(&["fire", "ice"], Some("type"), Some("")), 0.0);
         assert_eq!(sesan_delta(&["ice"], Some("type"), Some("")), 0.0);
     }
 }

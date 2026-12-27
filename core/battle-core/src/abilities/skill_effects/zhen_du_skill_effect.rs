@@ -3,35 +3,66 @@ use crate::abilities::skill_effect::SkillEffect;
 use crate::models::battle_skill_spec::BattleSkillSpec;
 use crate::models::battle_state::BattleState;
 use crate::models::status_effect::StatusType;
+use crate::models::team_mark::MarkType;
 
-/// 鸩毒 — 应对成功时每层敌方中毒 +40 固定威力。
+/// 鸩毒 — 敌方每有 1 层中毒效果，本次技能威力 +10；应对状态：改为每层 +40。
 ///
-/// Dart 语义（counter_power_skill_effects.dart `ZhenDuCounterSkillEffect`）：
-/// - 钩子：getCounterSuccessFixedPowerBonus（应对成功时动态查询）
-/// - 效果：固定威力加成 = 40 × 防守方当前中毒层数（StatusType.poison）
-/// - 无中毒层数时加成为 0（仅基础威力，应对成功但无额外加成）
-/// - 通道：traitFixedPowerDelta（在百分比修正之前应用：
-///   effectivePower = (basePower + fixedPowerDelta) × (1 + powerPercentDelta) × ...）
+/// 中毒层数口径（语料实证 2026-12-26）：防守方精灵级中毒状态层数
+/// （`StatusType::Poison`）+ 防守方 side 级中毒印记层数（`MarkType::Poison`）。
+/// 434203 T14 两层并存（4+8）实测 +480 威力；143170 T2 仅印记 1 层实测 +40；
+/// 245087 T2 仅状态 6 层实测 +60。
 ///
-/// 数值注记：2026-07-25 Dart 修订每层加成从 +20 提升到 +40，按 Dart 现行实现取 40
-/// （Rust 空桩旧注释"+20"已过时）。
+/// 应对判定双通道：引擎 counter 成功阶段走 `get_counter_success_fixed_power_bonus`
+/// （+40/层）；回放协议「应对！X」变体行直接以变体名结算（未置 counter 标志）走
+/// `get_conditional_fixed_power_bonus`（+40/层），两者互斥不叠加（counter 阶段
+/// conditional 返回 0）。普通施放走 conditional +10/层。
 pub struct ZhenDuSkillEffect;
+
+impl ZhenDuSkillEffect {
+    fn poison_layers(state: &BattleState, attacker_idx: usize) -> i32 {
+        let defender_idx = state.opponent_index(attacker_idx);
+        let status = state.sides[defender_idx]
+            .current_pet()
+            .status_effects
+            .iter()
+            .filter(|s| s.r#type == StatusType::Poison)
+            .map(|s| s.stacks)
+            .sum::<i32>();
+        let mark = state.sides[defender_idx].stacks_of(MarkType::Poison);
+        status.max(0) + mark.max(0)
+    }
+}
+
 impl SkillEffect for ZhenDuSkillEffect {
+    fn get_conditional_fixed_power_bonus(
+        &self,
+        state: &BattleState,
+        attacker_idx: usize,
+        skill: &BattleSkillSpec,
+    ) -> i32 {
+        // 正常应对成功由 counter 分支记 +40/层（下方），避免 10+40 双计。
+        if state.phase_context.counter_success_side == Some(attacker_idx) {
+            return 0;
+        }
+        let layers = Self::poison_layers(state, attacker_idx);
+        let per_layer = if skill
+            .name
+            .starts_with(BattleSkillSpec::COUNTER_SKILL_PREFIX)
+        {
+            40
+        } else {
+            10
+        };
+        per_layer * layers
+    }
+
     fn get_counter_success_fixed_power_bonus(
         &self,
         state: &BattleState,
         attacker_idx: usize,
         _skill: &BattleSkillSpec,
     ) -> i32 {
-        let defender_idx = state.opponent_index(attacker_idx);
-        let poison_stacks = state.sides[defender_idx]
-            .current_pet()
-            .status_effects
-            .iter()
-            .find(|s| s.r#type == StatusType::Poison)
-            .map(|s| s.stacks)
-            .unwrap_or(0);
-        40 * poison_stacks
+        40 * Self::poison_layers(state, attacker_idx)
     }
 }
 

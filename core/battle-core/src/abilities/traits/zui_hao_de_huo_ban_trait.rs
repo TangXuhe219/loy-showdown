@@ -14,6 +14,8 @@ impl ZuiHaoDeHuoBanTrait {
     pub const MAX_STACKS: i32 = 99;
     /// traitBuffs 中存储层数的 key。
     pub const BUFF_KEY: &'static str = "最好的伙伴";
+    /// 本回合触发、待回合末才生效的层数（实际实现：克制伤害后层数下回合才计入属性）。
+    pub const PENDING_KEY: &'static str = "最好的伙伴_待结算";
     /// 每层攻防速加成倍率（0.20 = +20%）。
     pub const BONUS_PER_STACK: f64 = 0.20;
 }
@@ -21,9 +23,32 @@ impl ZuiHaoDeHuoBanTrait {
 impl Trait for ZuiHaoDeHuoBanTrait {
     fn on_after_skill_damage(&self, ctx: &mut dyn EffectContext, attacker_idx: usize, _defender_idx: usize, _skill: &BattleSkillSpec, type_modifier: f64, _effective_cost: i32, _defender_defeated: bool, _actual_damage: i32) {
         if type_modifier <= 1.0 { return; }
+        // ADR-571 D32：克制伤害后**立即**获得 1 层（攻防速 +20%）并回 2 能量。
+        // 旧实现记为「待结算」延迟到回合末，源自 311152 T5 的误读（实际观测顺序是
+        // 愿力冲击先、折射后，未证明延迟）；129706 T6 铁证：连连先手棘突克制命中
+        // 405 后，同回合对方灵媒承伤按 3 层（防御 ×1.6）结算 225；引擎延迟仍按
+        // 2 层（×1.4）算 257。即时入账后同回合后续攻防均生效，回合末协议快照继续校正。
         let current = ctx.get_trait_buff_stacks(attacker_idx, Self::BUFF_KEY);
-        ctx.add_trait_buff(attacker_idx, Self::BUFF_KEY, (current + 1).min(Self::MAX_STACKS));
+        ctx.add_trait_buff(
+            attacker_idx,
+            Self::BUFF_KEY,
+            (current + 1).min(Self::MAX_STACKS),
+        );
         ctx.gain_energy(attacker_idx, 2);
+    }
+
+    fn on_turn_end(&self, ctx: &mut dyn EffectContext, side_idx: usize) {
+        // 兼容旧态：若仍有历史路径写入待结算层，回合末并入主层后清空。
+        let pending = ctx.get_trait_buff_stacks(side_idx, Self::PENDING_KEY);
+        if pending > 0 {
+            let current = ctx.get_trait_buff_stacks(side_idx, Self::BUFF_KEY);
+            ctx.add_trait_buff(
+                side_idx,
+                Self::BUFF_KEY,
+                (current + pending).min(Self::MAX_STACKS),
+            );
+            ctx.remove_trait_buff(side_idx, Self::PENDING_KEY);
+        }
     }
 
     /// 攻防速三通道（`attack` 双攻 / `defense` 双防 / `speed` 速度百分比）。

@@ -21,6 +21,7 @@
 //! 本模块是纯函数（无 IO、无随机数、不依赖会话），可脱离平台单测（L2-004）。
 
 use battle_core::models::battle_action::BattleAction;
+use battle_core::models::battle_state::BattleState;
 use serde::{Deserialize, Serialize};
 
 /// 单动作胜率可显示所需的最少访问次数。[TODO] 按回放语料标定。
@@ -31,8 +32,96 @@ pub const HIGH_CONFIDENCE_VISITS: u32 = 200;
 pub const SUFFICIENT_SIMS: u32 = 200;
 /// 平局裁决的容差（胜率小数）：两个动作的 Q 相差小于它即视为平局。
 pub const TIE_TOLERANCE: f64 = 0.01;
+/// 自由回合窗口下，铺场/强化技与最优纯输出技允许的 Q 差（胜率小数）。
+///
+/// 对手能量不足以使用任何真实技能（只能聚能/换人）时，本回合是确定性可算的「安全
+/// 铺场窗口」（职业选手审计 G3）。纯输出与铺场技的胜率差在该容差内时优先铺场技；
+/// 差得更多（例如可斩杀/明显收益更高）仍保留纯输出。
+pub const FREE_TURN_SETUP_TOLERANCE: f64 = 0.02;
 /// Wilson 置信区间的 z 值（95%）。
 const WILSON_Z: f64 = 1.96;
+
+/// 对手当前是否处于「自由回合」：其**合法动作**里没有任何真实技能——
+/// 只能换人 / 聚能 / 共鸣 / 等待（真实技能 = 非通用聚能、非占位「撞击」）。
+///
+/// 返回 `Some(对手当前能量)`；以下情况返回 `None`（不猜）：
+/// - 对手技能面未知（连一个非占位真实技能都没有——占位「撞击」不算）；
+/// - 对手有任意可用真实技能（能量足够且未在冷却/蓄力/眩晕封锁）。
+pub fn opponent_free_turn(state: &BattleState, opp_side: usize) -> Option<i32> {
+    let side = state.sides.get(opp_side)?;
+    let pet = side.pets.get(side.current_idx)?;
+    if pet.fainted || pet.is_placeholder {
+        return None;
+    }
+    let skills = battle_core::engine::runtime_skills_for_side(state, opp_side);
+    let has_known_real_skill = skills
+        .iter()
+        .any(|s| !s.is_common && !s.name.trim().is_empty() && s.name != "撞击");
+    if !has_known_real_skill {
+        return None;
+    }
+    let actions = battle_core::engine::legal_action_generator::LegalActionGenerator
+        .generate_actions(state, opp_side);
+    let has_usable_real_skill = actions.iter().any(|a| match a {
+        BattleAction::UseSkill { skill_index, .. } => skills.get(*skill_index).is_some_and(|s| {
+            !s.is_common && !s.name.trim().is_empty() && s.name != "撞击"
+        }),
+        _ => false,
+    });
+    if has_usable_real_skill {
+        None
+    } else {
+        Some(pet.energy)
+    }
+}
+
+/// 是否为「浪费的聚能」：当前能量已达聚能浪费阈值（与 `ActionPruner` R2 同源 8.0）
+/// 或已满上限 ⇒ 聚能只回 0~2 能量，不应作为推荐动作。
+pub fn is_wasteful_gather(state: &BattleState, side_idx: usize, action: &BattleAction) -> bool {
+    let BattleAction::UseSkill { skill_index, .. } = action else {
+        return false;
+    };
+    let Some(side) = state.sides.get(side_idx) else {
+        return false;
+    };
+    let Some(pet) = side.pets.get(side.current_idx) else {
+        return false;
+    };
+    let skills = battle_core::engine::runtime_skills_for_side(state, side_idx);
+    let Some(skill) = skills.get(*skill_index) else {
+        return false;
+    };
+    if !skill.is_common {
+        return false;
+    }
+    pet.energy as f64 >= crate::payoff_matrix::PayoffMatrixBuilder::DEFAULT_GATHER_THRESHOLD
+        || pet.energy >= pet.energy_cap
+}
+
+/// 是否为「铺场/强化」候选动作：非通用、非占位的状态技能（不含纯伤害/防御/换人/聚能）。
+pub fn is_support_setup_action(
+    state: &BattleState,
+    side_idx: usize,
+    action: &BattleAction,
+) -> bool {
+    let BattleAction::UseSkill {
+        skill_index,
+        use_resonance: false,
+        ..
+    } = action
+    else {
+        return false;
+    };
+    let skills = battle_core::engine::runtime_skills_for_side(state, side_idx);
+    let Some(skill) = skills.get(*skill_index) else {
+        return false;
+    };
+    !skill.is_common
+        && !skill.name.trim().is_empty()
+        && skill.name != "撞击"
+        && skill.is_status()
+        && skill.power <= 0
+}
 
 /// 单动作样本充分性。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -129,6 +218,62 @@ pub fn wilson_interval(win_rate: f64, visits: u32) -> Option<(f64, f64)> {
 /// 是否换人动作。
 pub fn is_switch(action: &BattleAction) -> bool {
     matches!(action, BattleAction::SwitchPet { .. })
+}
+
+/// 换入目标是否带「迅捷入场」收益（主动换入当回合自动释放迅捷技，需能量足够）。
+///
+/// 平局裁决「换人有状态代价，平局优先出招」只在普通换人消耗整回合时成立；换入带
+/// 迅捷技（技能自带 is_swift / 永久或一次性授予；飓风按翼系队友同名技能判定）时，
+/// 换人回合新宠仍会自动放技能，代价更低——此时即使换人 Q 略高也不应被平局裁决降级。
+///
+/// 说明：`pet_index` 是 `BattleAction::SwitchPet` 的目标下标（side.pets 下标）。
+/// 判定为保守近似：要求对应技能能量足够（与 `check_swift` 同门槛）。
+pub fn switch_entry_has_swift(state: &BattleState, side_idx: usize, pet_index: usize) -> bool {
+    let Some(side) = state.sides.get(side_idx) else {
+        return false;
+    };
+    let Some(pet) = side.pets.get(pet_index) else {
+        return false;
+    };
+    if pet.fainted || pet.is_placeholder {
+        return false;
+    }
+    let has_energy = |s: &battle_core::models::battle_skill_spec::BattleSkillSpec| {
+        pet.energy >= s.energy_cost.max(0)
+    };
+    let granted_swift = |name: &str| {
+        pet.permanent_swift_skill_names.contains(&name.to_string())
+            || pet
+                .skill_overrides
+                .get(name)
+                .map(|o| o.is_swift_granted)
+                .unwrap_or(false)
+    };
+    for s in pet.runtime_skills() {
+        if (s.is_swift || granted_swift(&s.name)) && has_energy(&s) {
+            return true;
+        }
+    }
+    // 飓风：其他翼系队友携带同名技能时，该技能入场自动释放迅捷。
+    if pet.spec.trait_name.as_deref() == Some("飓风") {
+        let wing_skill_names: Vec<String> = side
+            .pets
+            .iter()
+            .enumerate()
+            .filter(|(i, ally)| {
+                *i != pet_index
+                    && !ally.fainted
+                    && ally.spec.types.iter().any(|t| t == "flying")
+            })
+            .flat_map(|(_, ally)| ally.spec.skills.iter().map(|s| s.name.clone()))
+            .collect();
+        for s in pet.runtime_skills() {
+            if wing_skill_names.iter().any(|n| n == &s.name) && has_energy(&s) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// 推荐动作的选择结果。
@@ -409,5 +554,121 @@ mod tests {
             overall_sufficiency(&[], 0, 1000),
             OverallSufficiency::Insufficient
         );
+    }
+
+    fn skill(name: &str, power: i32, category: &str, cost: i32, common: bool) -> battle_core::models::battle_skill_spec::BattleSkillSpec {
+        battle_core::models::battle_skill_spec::BattleSkillSpec {
+            id: name.to_string(),
+            name: name.to_string(),
+            power,
+            r#type: "normal".to_string(),
+            category: category.to_string(),
+            energy_cost: cost,
+            is_common: common,
+            ..Default::default()
+        }
+    }
+
+    fn state2(
+        my_energy: i32,
+        my_skills: Vec<battle_core::models::battle_skill_spec::BattleSkillSpec>,
+        opp_energy: i32,
+        opp_skills: Vec<battle_core::models::battle_skill_spec::BattleSkillSpec>,
+    ) -> BattleState {
+        use battle_core::models::battle_pet_spec::BattlePetSpec;
+        use battle_core::models::battle_state::BattleSide;
+        use battle_core::models::pet_battle_state::PetBattleState;
+        let mk = |skills, energy| {
+            let spec = BattlePetSpec {
+                id: "p".to_string(),
+                name: "p".to_string(),
+                types: vec!["normal".to_string()],
+                skills,
+                ..Default::default()
+            };
+            PetBattleState::new(spec, 1, 400, energy, 10)
+        };
+        let mut st = BattleState::default();
+        st.sides = vec![
+            BattleSide { pets: vec![mk(my_skills, my_energy)], current_idx: 0, lives: 4, ..Default::default() },
+            BattleSide { pets: vec![mk(opp_skills, opp_energy)], current_idx: 0, lives: 4, ..Default::default() },
+        ];
+        st
+    }
+
+    #[test]
+    fn free_turn_requires_known_face_and_no_usable_real_skill() {
+        let opp_skills = || vec![
+            skill("火云车", 140, "physical", 5, false),
+            skill("跌落", 120, "physical", 3, false),
+        ];
+        // 能量 1 < 最低能耗 3 ⇒ 自由回合。
+        let st = state2(10, vec![skill("疫病吐息", 0, "status", 3, false)], 1, opp_skills());
+        assert_eq!(opponent_free_turn(&st, 1), Some(1));
+        // 能量 3 可用「跌落」⇒ 不是自由回合。
+        let st = state2(10, vec![skill("疫病吐息", 0, "status", 3, false)], 3, opp_skills());
+        assert_eq!(opponent_free_turn(&st, 1), None);
+        // 技能面未知（只有占位「撞击」）⇒ 不猜自由回合。
+        let st = state2(
+            10,
+            vec![skill("疫病吐息", 0, "status", 3, false)],
+            0,
+            vec![skill("撞击", 40, "physical", 2, false)],
+        );
+        assert_eq!(opponent_free_turn(&st, 1), None);
+    }
+
+    #[test]
+    fn wasteful_gather_only_for_common_skill_at_high_energy() {
+        let kit = || vec![skill("不可接触", 0, "defense", 1, false)];
+        let st = state2(9, kit(), 10, kit());
+        // runtime_skills = 携带技能 + 聚能(extra) ⇒ 聚能下标 = 1。
+        let gather = use_skill(1);
+        assert!(is_wasteful_gather(&st, 0, &gather), "9/10 能量聚能仅 +1 → 浪费");
+        assert!(!is_wasteful_gather(&st, 0, &use_skill(0)), "非通用技能不判浪费");
+        let st7 = state2(7, kit(), 10, kit());
+        assert!(!is_wasteful_gather(&st7, 0, &gather), "7/10 能量聚能仍可用");
+        let st10 = state2(10, kit(), 10, kit());
+        assert!(is_wasteful_gather(&st10, 0, &gather), "满能量恒浪费");
+    }
+
+    #[test]
+    fn support_setup_action_matches_status_non_common_only() {
+        let st = state2(
+            10,
+            vec![
+                skill("疫病吐息", 0, "status", 3, false),
+                skill("天洪", 150, "magical", 7, false),
+                skill("不可接触", 0, "defense", 1, false),
+            ],
+            1,
+            vec![skill("撞击", 40, "physical", 2, false)],
+        );
+        assert!(is_support_setup_action(&st, 0, &use_skill(0)));
+        assert!(!is_support_setup_action(&st, 0, &use_skill(1)));
+        assert!(!is_support_setup_action(&st, 0, &use_skill(2)));
+        assert!(!is_support_setup_action(&st, 0, &use_skill(3)), "聚能（通用）不是铺场技");
+    }
+
+    #[test]
+    fn switch_entry_has_swift_detects_swift_skill_and_energy() {
+        let mut st = state2(
+            10,
+            vec![skill("撞击", 40, "physical", 2, false)],
+            10,
+            vec![skill("撞击", 40, "physical", 2, false)],
+        );
+        let mut bench = st.sides[0].pets[0].clone();
+        bench.instance_id = 2;
+        bench.spec.name = "翼王".to_string();
+        let mut swift = skill("飞羽", 0, "status", 1, false);
+        swift.is_swift = true;
+        bench.spec.skills = vec![swift];
+        bench.energy = 1;
+        st.sides[0].pets.push(bench);
+        assert!(switch_entry_has_swift(&st, 0, 1), "带迅捷技且能量足够");
+        st.sides[0].pets[1].energy = 0;
+        assert!(!switch_entry_has_swift(&st, 0, 1), "能量不足不触发迅捷");
+        assert!(!switch_entry_has_swift(&st, 0, 0), "当前宠非迅捷");
     }
 }

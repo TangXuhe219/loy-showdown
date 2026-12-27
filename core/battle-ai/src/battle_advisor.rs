@@ -50,8 +50,10 @@ use serde::{Deserialize, Serialize};
 use web_time::{Duration, Instant};
 
 use crate::advisor_presentation::{
-    display_win_rate, overall_sufficiency, pick_recommended, rate_sufficiency, summary_win_pct,
-    RankedAction, MIN_VISITS_FOR_RATE, SUFFICIENT_SIMS, TIE_TOLERANCE,
+    display_win_rate, is_support_setup_action, is_wasteful_gather, overall_sufficiency,
+    opponent_free_turn, pick_recommended, rate_sufficiency, summary_win_pct,
+    switch_entry_has_swift, RankedAction, FREE_TURN_SETUP_TOLERANCE, MIN_VISITS_FOR_RATE,
+    SUFFICIENT_SIMS, TIE_TOLERANCE,
 };
 use crate::advisor_search::{
     AdvisorBeliefProgress, AdvisorBeliefSetup, AdvisorProgress, AdvisorSearchJob, AdvisorSide,
@@ -60,7 +62,7 @@ use crate::enemy_model::{EnemyModel, TendencySummary};
 use crate::mcts_agent::{ActionStats, MctsAgent};
 use crate::team_plan::PlanPriorHint;
 use crate::nash_solver::NashSolver;
-use crate::opponent_sampler::HabitOpponentSampler;
+use crate::opponent_sampler::HabitWithUsagePriorSampler;
 use crate::payoff_matrix::{solve_equilibrium, CellValuation, PayoffMatrixBuilder};
 use crate::rng::SimpleRng;
 use crate::starter_heuristic::softmax_scores;
@@ -591,7 +593,7 @@ impl<'a> BattleAdvisor<'a> {
             None
         };
         let mut agent = MctsAgent::new(
-            Box::new(HabitOpponentSampler::from_model(self.enemy_model)),
+            Box::new(HabitWithUsagePriorSampler::from_model(self.enemy_model)),
             rollout_policy,
             self.cfg.my_time_ms,
             self.cfg.max_turns,
@@ -640,7 +642,7 @@ impl<'a> BattleAdvisor<'a> {
     ) -> ActionRecommendationOut {
         // ADR-122 P0（2026-10-15）：旧「三规则止损短路」已废——决策标注与建议一并产出，
         // 建议恒出搜索。
-        let notes = self.build_decision_notes(state);
+        let mut notes = self.build_decision_notes(state);
 
         // ADR-298 D4：输出侧合法集单点——**兜底与硬闸共用同一份**，禁止在
         // fallback 内自己从 runtime_skills 构造（那样会绕过冷却/蓄力/眩晕/槽位禁用）。
@@ -673,10 +675,35 @@ impl<'a> BattleAdvisor<'a> {
         // 旧口径按 total_reward = visits × Q 排序（注释称对齐 Flutter）：把访问次数
         // 混进了"哪个动作更好"——先展开/多拿访问的动作天然占优，会出现
         // 「推荐 0.60，而动作表里另有 0.90」的自相矛盾。
-        let ranked_all = rank_actions(&stats, state, self.my_side);
+        let mut ranked_all = rank_actions(&stats, state, self.my_side);
         if ranked_all.is_empty() {
             let out = self.fallback_recommendation(state, &legal);
             return with_meta(out, notes, false, None);
+        }
+        // 2026-12-26：浪费聚能整行剔除（不再只跳过推荐）——能量已达浪费阈值（8）或满上限时，
+        // 聚能只回 0~2 能量，MCTS 采样噪声仍可能把它顶到 Q 榜首，动作表显示「聚能 89%」
+        // 会让玩家读成「该聚能」（实机：满能量优优聚能压过换人踩毒）。与 ActionPruner R2
+        // 同源，直接移出 rank 列表（同时影响推荐/备选/动作表/胜率表），仅当移出后为空时
+        // 保底保留（避免唯一合法动作被清空）。
+        let mut wasteful_gather_note: Option<String> = None;
+        if ranked_all
+            .iter()
+            .any(|(a, _)| legal.iter().any(|l| l == *a) && is_wasteful_gather(state, self.my_side, a))
+        {
+            let filtered: Vec<(&BattleAction, &ActionStats)> = ranked_all
+                .iter()
+                .copied()
+                .filter(|(a, _)| !is_wasteful_gather(state, self.my_side, a))
+                .collect();
+            if !filtered.is_empty() {
+                let pet = state.sides[self.my_side].current_pet();
+                let gain = ((pet.energy + 5).min(pet.energy_cap) - pet.energy).max(0);
+                wasteful_gather_note = Some(format!(
+                    "「聚能」在当前能量 {}/{} 下收益过低（聚能仅回 {}），已从推荐/动作表剔除",
+                    pet.energy, pet.energy_cap, gain
+                ));
+                ranked_all = filtered;
+            }
         }
         let baseline = progress.my_baseline;
 
@@ -734,9 +761,23 @@ impl<'a> BattleAdvisor<'a> {
                 win_rate: win_rate(s),
             })
             .collect();
-        let pick = pick_recommended(&rows);
-        let best = ranked[pick.index];
-        let tie_break_note = pick.tie_break.then(|| {
+        let mut pick = pick_recommended(&rows);
+        // 2026-12-25：换入目标带迅捷入场（主动换入当回合自动释放迅捷技）时，「换人有
+        // 状态代价」不成立——不平局降级，保留 Q 更高的换人（死切/迅捷场景误伤修复）。
+        if pick.tie_break {
+            if let Some(BattleAction::SwitchPet { pet_index, .. }) =
+                rows.first().map(|r| r.action)
+            {
+                if switch_entry_has_swift(state, self.my_side, *pet_index) {
+                    pick.index = 0;
+                    pick.tie_break = false;
+                }
+            }
+        }
+        let mut pick_index = pick.index;
+        let mut tie_break_applied = pick.tie_break;
+        let mut best = ranked[pick_index];
+        let mut tie_break_note = pick.tie_break.then(|| {
             format!(
                 "「{}」与「{}」价值相同（相差不足 {}%），换人有状态代价，平局优先出招",
                 action_label(state, self.my_side, best.0),
@@ -744,17 +785,68 @@ impl<'a> BattleAdvisor<'a> {
                 (TIE_TOLERANCE * 100.0) as i32
             )
         });
+        // 浪费聚能整行剔除说明（若同时有平局改选，两条说明合并，不丢信息）。
+        if let Some(msg) = wasteful_gather_note.clone() {
+            notes.push(msg.clone());
+            if tie_break_applied {
+                tie_break_note = Some(format!(
+                    "{}；{}",
+                    tie_break_note.unwrap_or_default(),
+                    msg
+                ));
+            } else {
+                tie_break_applied = true;
+                tie_break_note = Some(msg);
+            }
+        }
+
+        // 2026-12-25：自由回合铺场优先（职业选手审计 G3 确定性启发项）——对手能量不足以
+        // 使用任何真实技能（只能聚能/换人）时，若当前推荐是纯伤害技且存在 Q 差在容差内
+        // 的状态铺场技，改推铺场/强化；差得更多（可斩杀/明显收益更高）仍保留纯输出。
+        if let Some(opp_energy) = opponent_free_turn(state, self.enemy_side) {
+            let best_is_damage = match best.0 {
+                BattleAction::UseSkill { skill_index, .. } => {
+                    battle_core::engine::runtime_skills_for_side(state, self.my_side)
+                        .get(*skill_index)
+                        .is_some_and(|s| s.is_attack() && s.power > 0)
+                }
+                _ => false,
+            };
+            if best_is_damage {
+                let best_q = win_rate(best.1);
+                if let Some((idx, (action, _))) =
+                    ranked.iter().enumerate().find(|(i, (a, s))| {
+                        *i != pick_index
+                            && is_support_setup_action(state, self.my_side, a)
+                            && s.visits > 0
+                            && best_q - win_rate(s) <= FREE_TURN_SETUP_TOLERANCE + 1e-9
+                    })
+                {
+                    let msg = format!(
+                        "自由回合：对手能量 {} 不足以使用任何非聚能技能（只能换人/聚能）→ 优先铺场/强化「{}」而非纯输出「{}」",
+                        opp_energy,
+                        action_label(state, self.my_side, action),
+                        action_label(state, self.my_side, best.0),
+                    );
+                    notes.push(msg.clone());
+                    pick_index = idx;
+                    best = ranked[idx];
+                    tie_break_applied = true;
+                    tie_break_note = Some(msg);
+                }
+            }
+        }
 
         let best_name = action_to_name(state, best.0, self.my_side);
         // 统一命名口径（ADR-460 D4.5）：与合法动作集 label 逐字相同。
         let best_label = action_label(state, self.my_side, best.0);
         let best_win_rate = win_rate(best.1);
 
-        // 备选 = 排序里除推荐动作之外的前 3 个（平局裁决改选后，被让位的换人仍列在备选）。
+        // 备选 = 排序里除推荐动作之外的前 3 个（平局裁决/启发项改选后，被让位者仍列在备选）。
         let alternatives = ranked
             .iter()
             .enumerate()
-            .filter(|(i, _)| *i != pick.index)
+            .filter(|(i, _)| *i != pick_index)
             .take(3)
             .map(|(_, (action, s))| AlternativeActionInfo {
                 name: action_to_name(state, action, self.my_side),
@@ -823,7 +915,7 @@ impl<'a> BattleAdvisor<'a> {
                 }
             })
             .collect();
-        let sufficiency = overall_sufficiency(&rows, pick.index, progress.my_simulations);
+        let sufficiency = overall_sufficiency(&rows, pick_index, progress.my_simulations);
 
         with_meta(
             ActionRecommendationOut {
@@ -855,7 +947,7 @@ impl<'a> BattleAdvisor<'a> {
                     sufficiency,
                     crate::advisor_presentation::OverallSufficiency::Insufficient
                 ),
-                tie_break_applied: pick.tie_break,
+                tie_break_applied,
                 tie_break_note,
                 min_visits_for_rate: MIN_VISITS_FOR_RATE,
                 sufficient_sims: SUFFICIENT_SIMS,
@@ -892,7 +984,7 @@ impl<'a> BattleAdvisor<'a> {
         };
         // 机体与纳什覆盖层同参（同口径 rollout/价值自举，避免两处行为分叉）。
         let machine = MctsAgent::new(
-            Box::new(HabitOpponentSampler::from_model(self.enemy_model)),
+            Box::new(HabitWithUsagePriorSampler::from_model(self.enemy_model)),
             self.build_rollout_policy(),
             self.cfg.my_time_ms,
             self.cfg.max_turns,
@@ -984,7 +1076,7 @@ impl<'a> BattleAdvisor<'a> {
         // rollout 机体：与搜索 agent 同参（rollout 策略同档位口径、对手 = 随机采样）；
         // 挂了评估器则截断自举同步生效（与 NashMixAgent 机体同口径）。
         let machine = MctsAgent::new(
-            Box::new(HabitOpponentSampler::from_model(self.enemy_model)),
+            Box::new(HabitWithUsagePriorSampler::from_model(self.enemy_model)),
             self.build_rollout_policy(),
             self.cfg.my_time_ms,
             self.cfg.max_turns,
@@ -1049,32 +1141,18 @@ impl<'a> BattleAdvisor<'a> {
         let mut notes = Vec::new();
 
         // 0. F-111（2026-10-16 用户拍板「军师只接标注层」）：**先验假设标注**——敌方当前
-        // 宠的技能面含 wiki 常见配置兜底（非观测确证）时，明示哪些技是先验假设（先验只
+        // 宠的技能面含使用率先验常见配置兜底（非观测确证）时，明示哪些技是先验假设（先验只
         // 解释建议、不决定建议；决策主链不动，防 mcts_prior 同款搜索污染）。
         let prior_db = crate::perception::belief::BuildPriorDB::current();
-        if let Some(builds) = prior_db
-            .as_ref()
-            .and_then(|db| db.skill_prior_for(&opp_pet.spec.name))
-        {
-            let known: std::collections::HashSet<String> = opp_pet
-                .runtime_skills()
+        if let Some(db) = prior_db.as_deref() {
+            let runtime_skills = opp_pet.runtime_skills();
+            let known: std::collections::HashSet<&str> = runtime_skills
                 .iter()
-                .map(|s| s.name.clone())
+                .map(|s| s.name.as_str())
                 .collect();
-            // 2026-11-01（报障 #53 生产实机）：多套常见配装 `flat_map` 后**未按名去重** ——
-            // 同一技在 3 套配装里都出现时注解写成「晒太阳、晒太阳、晒太阳」（实机原文），
-            // 虚增未揭示威胁面且明显是机器拼串（L1-019：近似可以，但不得以「看起来对」
-            // 的形态误导）。按名去重后取前 3。
-            let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
-            let assumed: Vec<String> = builds
-                .iter()
-                .flat_map(|b| b.skills.iter())
-                .filter(|sk| !known.contains(*sk))
-                .filter(|sk| seen.insert(sk.as_str()))
-                .take(3)
-                .cloned()
-                .collect();
-            if !assumed.is_empty() {
+            // 2026-11-01（报障 #53 生产实机）：多套常见配装同技重复——
+            // `prior_skill_hints` 内部按名去重（L1-016 单点实现），取前 3。
+            if let Some(assumed) = db.prior_skill_hints(&opp_pet.spec.name, &known, 3) {
                 notes.push(format!(
                     "先验假设：敌方「{}」另有未揭示技按常见配置假设 {}（非真值，仅威胁预判参考）",
                     opp_pet.spec.name,
@@ -1084,6 +1162,9 @@ impl<'a> BattleAdvisor<'a> {
         }
 
         // 1. 击杀威胁（引擎实算，能耗足够的已揭示攻击技才构成本回合威胁）
+        // 2026-12-25：改用 `predict_skill_damage`（与 1.9 预计算同源单点，含特性威力
+        // 如冰钻 +10%/能耗点、永久技能覆写 `skill_power_delta` 如落雷累加 +40、固定威力
+        // 通道与防御方减伤）；旧调用传 0 特性威力/0 固定威力 ⇒ 威胁被系统低估。
         let engine = BattleEngine::new(None, None, self.type_resolver);
         let mut kill_threats = 0usize;
         for skill in opp_pet.runtime_skills() {
@@ -1093,21 +1174,12 @@ impl<'a> BattleAdvisor<'a> {
             if skill.energy_cost > opp_pet.energy {
                 continue;
             }
-            let damage = engine.calculate_skill_damage(
-                opp_pet,
-                my_pet,
-                &skill,
+            let damage = battle_core::engine::pre_turn_phase_resolver::predict_skill_damage(
+                state,
+                &engine,
                 self.enemy_side,
                 self.my_side,
-                &|_, _| 0.0,
-                0.0,
-                0.0,
-                None,
-                1.0,
-                0,
-                1.0,
-                // ADR-334：军师估算热路径不采集推演。
-                None,
+                &skill,
             );
             if damage >= my_pet.current_hp {
                 kill_threats += 1;
@@ -1152,7 +1224,7 @@ impl<'a> BattleAdvisor<'a> {
             ));
         }
 
-        // 5. 或携未揭示技（P1-1 · 使用率先验，wiki 常见配装携带率）：只报「存在 + 携带率」，
+        // 5. 或携未揭示技（P1-1 · 使用率先验，参考使用率）：只报「存在 + 使用率」，
         //    不估伤害——未揭示技能在引擎侧无威力/属性实参（技能表不入 Rust Core），
         //    口径②「能用引擎必须用引擎」之下禁止用粗公式补估（CORR-BATTLE-018②）。
         if let Some(db) = crate::perception::belief::BuildPriorDB::current() {
@@ -1168,11 +1240,18 @@ impl<'a> BattleAdvisor<'a> {
                 unrev.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
                 for (name, share) in unrev.iter().take(2) {
                     notes.push(format!(
-                        "或携未揭示技【{}】（该形态常见配装携带率 {:.0}%）——威胁待其揭示后引擎实算",
+                        "或携未揭示技【{}】（该形态参考使用率 {:.0}%）——威胁待其揭示后引擎实算",
                         name,
                         share * 100.0
                     ));
                 }
+            }
+        }
+
+        // 5b. 参考配装先验（性格/天分，非真值；使用率先验表热更；只作提示不承载决策）。
+        if let Some(db) = prior_db.as_deref() {
+            if let Some(parts) = db.prior_build_hints(&opp_pet.spec.name) {
+                notes.push(format!("参考配装先验（非真值）：{}", parts.join("；")));
             }
         }
 
@@ -1344,12 +1423,17 @@ impl<'a> BattleAdvisor<'a> {
             );
         }
 
-        // 2) 聚能（引擎注入的通用回复技，合法集内才可用）
+        // 2) 聚能（引擎注入的通用回复技，合法集内才可用；浪费聚能同样跳过，
+        // 满能量/高能量不因「能量不足，建议回复」规则兜底而误推聚能）
         if let Some((idx, _)) = legal.iter().find_map(|a| match a {
-            BattleAction::UseSkill { skill_index, .. } => skills
-                .get(*skill_index)
-                .filter(|s| s.is_common)
-                .map(|s| (*skill_index, s)),
+            BattleAction::UseSkill { skill_index, .. }
+                if !is_wasteful_gather(state, self.my_side, a) =>
+            {
+                skills
+                    .get(*skill_index)
+                    .filter(|s| s.is_common)
+                    .map(|s| (*skill_index, s))
+            }
             _ => None,
         }) {
             let action = BattleAction::UseSkill {
@@ -1615,9 +1699,18 @@ fn action_to_name(state: &BattleState, action: &BattleAction, side_idx: usize) -
         BattleAction::UseSkill {
             skill_index,
             skill_choice,
-            ..
+            use_resonance,
         } => {
-            let name = skill_name_at(state, side_idx, *skill_index);
+            // 2026-12-16（七问 Q2）：愿力强化 2.1 替换首技能（索引 0）为愿力冲击；决策期
+            // runtime 仍是原技能名 ⇒ 按真实结算技能取名，避免把「愿力冲击＋共鸣」叫作
+            // 「晒太阳＋共鸣」。
+            let name = if *use_resonance && *skill_index == 0 {
+                battle_core::engine::resonance_willpower_strike(state, side_idx)
+                    .map(|w| w.name)
+                    .unwrap_or_else(|| skill_name_at(state, side_idx, *skill_index))
+            } else {
+                skill_name_at(state, side_idx, *skill_index)
+            };
             match skill_choice {
                 Some(SkillChoice::Light) => format!("{name}（明）"),
                 Some(SkillChoice::Dark) => format!("{name}（暗）"),
@@ -2177,8 +2270,8 @@ mod tests {
         );
     }
 
-    /// ADR-122 P1-1：未揭示常见技标注（wiki 使用率先验）——敌方「一窝蜂」只揭示
-    /// 1 技，携带率榜首的未揭示技能应作「或携未揭示技」提示；不带伤害估算
+    /// ADR-122 P1-1：未揭示常见技标注（使用率先验）——敌方「一窝蜂」只揭示
+    /// 1 技，使用率榜首的未揭示技能应作「或携未揭示技」提示；不带伤害估算
     /// （口径②禁粗公式：未揭示技能无引擎实参，威胁待揭示后实算）。
     #[test]
     fn unrevealed_common_skill_usage_prior_note() {
@@ -2190,7 +2283,7 @@ mod tests {
             vec![skill("鸣叫", 0, "normal", "status", 0)],
             150,
         );
-        // wiki 先验键 = 形态展示名（一窝蜂常见配装榜首含「魔法增效」59%）
+        // 先验键 = 形态展示名（一窝蜂常见配装榜首含「魔法增效」59%）
         state.sides[1].pets[0].spec.name = "一窝蜂".to_string();
         let advisor = BattleAdvisor::new(
             AdvisorTimeConfig { my_time_ms: 30, enemy_time_ms: 20, max_turns: 40, use_heuristic_rollout: false },
@@ -2205,7 +2298,7 @@ mod tests {
             notes
                 .iter()
                 .any(|n| n.contains("或携未揭示技") && n.contains("魔法增效")),
-            "应提示一窝蜂未揭示的高携带率技能（魔法增效），实际 {notes:?}"
+            "应提示一窝蜂未揭示的高使用率技能（魔法增效），实际 {notes:?}"
         );
         assert!(
             notes
@@ -3004,5 +3097,145 @@ mod tests {
         let again: ActionRecommendationOut = serde_json::from_str(&json).unwrap();
         assert_eq!(again.best_action, "撞击");
         assert_eq!(again.action_id, "use_skill:0");
+    }
+
+    fn state_energies(
+        my_energy: i32,
+        my_cap: i32,
+        my_skills: Vec<BattleSkillSpec>,
+        opp_energy: i32,
+        opp_skills: Vec<BattleSkillSpec>,
+    ) -> BattleState {
+        let mk = |name: &str, skills: Vec<BattleSkillSpec>, energy: i32, cap: i32| {
+            let spec = BattlePetSpec {
+                name: name.to_string(),
+                skills,
+                ..Default::default()
+            };
+            PetBattleState::new(spec, 1, 400, energy, cap)
+        };
+        BattleState {
+            sides: vec![
+                BattleSide {
+                    pets: vec![mk("我方", my_skills, my_energy, my_cap)],
+                    current_idx: 0,
+                    lives: 4,
+                    ..Default::default()
+                },
+                BattleSide {
+                    pets: vec![mk("敌方", opp_skills, opp_energy, my_cap)],
+                    current_idx: 0,
+                    lives: 4,
+                    ..Default::default()
+                },
+            ],
+            turn: 2,
+            ..Default::default()
+        }
+    }
+
+    fn stat(visits: u32, q: f64) -> ActionStats {
+        ActionStats::new(visits, visits as f64 * q)
+    }
+
+    /// 2026-12-25 反馈图 2：对手 1 能量（只能聚能/换人）时，天洪 78% vs 疫病吐息 77%
+    /// （差 1pp < 2pp 容差）⇒ 自由回合启发项应改推铺场技「疫病吐息」并留说明。
+    #[test]
+    fn free_turn_prefers_status_setup_over_close_damage() {
+        let state = state_energies(
+            10,
+            10,
+            vec![
+                skill("疫病吐息", 0, "poison", "status", 3),
+                skill("天洪", 150, "water", "magical", 7),
+            ],
+            1,
+            vec![skill("水炮", 60, "water", "magical", 5)],
+        );
+        let model = model_with_observations(2);
+        let advisor = BattleAdvisor::new(
+            AdvisorTimeConfig { my_time_ms: 30, enemy_time_ms: 20, max_turns: 40, use_heuristic_rollout: false },
+            mock_resolver,
+            &model,
+            0,
+            1,
+        );
+        let damage = BattleAction::UseSkill { skill_index: 1, use_resonance: false, skill_choice: None };
+        let setup = BattleAction::UseSkill { skill_index: 0, use_resonance: false, skill_choice: None };
+        let progress = AdvisorProgress {
+            my_stats: vec![(damage, stat(200, 0.78)), (setup, stat(200, 0.77))],
+            my_baseline: Some(0.77),
+            my_simulations: 500,
+            my_root_visits: 500,
+            enemy_stats: Vec::new(),
+            enemy_simulations: 0,
+            stopped: false,
+            rebuilds: 0,
+            belief: None,
+        };
+        let rec = advisor
+            .assemble_with(&state, &progress, SearchStatus::Finished)
+            .my_recommendation;
+        assert_eq!(rec.action_id, "use_skill:0", "自由回合应优先铺场技");
+        assert!(rec.tie_break_applied);
+        let note = rec.tie_break_note.unwrap_or_default();
+        assert!(note.contains("自由回合") && note.contains("疫病吐息"), "{note}");
+        let annotations = rec.annotations.unwrap_or_default();
+        assert!(annotations.iter().any(|n| n.contains("自由回合")), "{annotations:?}");
+    }
+
+    /// 2026-12-25 反馈图 1：9/10 能量时聚能只回 1——即使 MCTS Q 最高也不推荐，
+    /// 改选下一非浪费动作并留说明。
+    #[test]
+    fn wasteful_gather_is_not_recommended_at_high_energy() {
+        let state = state_energies(
+            9,
+            10,
+            vec![skill("水枪", 60, "water", "magical", 2)],
+            10,
+            vec![skill("水炮", 60, "water", "magical", 5)],
+        );
+        let model = model_with_observations(2);
+        let advisor = BattleAdvisor::new(
+            AdvisorTimeConfig { my_time_ms: 30, enemy_time_ms: 20, max_turns: 40, use_heuristic_rollout: false },
+            mock_resolver,
+            &model,
+            0,
+            1,
+        );
+        // runtime_skills = [水枪, 聚能]（聚能 = 通用 extra，索引 1）。
+        let attack = BattleAction::UseSkill { skill_index: 0, use_resonance: false, skill_choice: None };
+        let gather = BattleAction::UseSkill { skill_index: 1, use_resonance: false, skill_choice: None };
+        let progress = AdvisorProgress {
+            my_stats: vec![(gather, stat(200, 0.90)), (attack, stat(200, 0.85))],
+            my_baseline: Some(0.85),
+            my_simulations: 500,
+            my_root_visits: 500,
+            enemy_stats: Vec::new(),
+            enemy_simulations: 0,
+            stopped: false,
+            rebuilds: 0,
+            belief: None,
+        };
+        let rec = advisor
+            .assemble_with(&state, &progress, SearchStatus::Finished)
+            .my_recommendation;
+        assert_eq!(rec.action_id, "use_skill:0", "9/10 能量不推荐聚能");
+        assert!(rec.tie_break_applied);
+        let note = rec.tie_break_note.unwrap_or_default();
+        assert!(note.contains("聚能仅回 1"), "{note}");
+        // 2026-12-26：浪费聚能整行剔除（不再出现在动作表/胜率表里显示 90%）。
+        assert!(
+            rec.actions.iter().all(|r| r.action_id != "use_skill:1"),
+            "动作表不应保留浪费聚能行: {:?}",
+            rec.actions.iter().map(|r| &r.action_id).collect::<Vec<_>>()
+        );
+        assert_eq!(rec.actions.len(), 1, "只剩非浪费动作");
+        if let Some(rates) = rec.action_win_rates.as_ref() {
+            assert!(
+                !rates.contains_key("聚能"),
+                "胜率表也不应保留浪费聚能：{rates:?}"
+            );
+        }
     }
 }

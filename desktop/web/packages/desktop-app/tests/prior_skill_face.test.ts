@@ -74,3 +74,15 @@ test('OverlayRoot 敌方桶排在「常见配装」之后、「配置未知」�
   assert.match(priorSlice, /isMorphReplaced\(nm, activeRandomOf\(s\.enemy\)\)/, '变形技过滤');
   assert.match(priorSlice, /usageCells\.push\(bareCell\(nm, 'unknown', 'prior', '使用率先验（推断）'\)\)/);
 });
+
+
+test('ADR-544 D4：priorSkillNames 须过「引擎出战宠 = 协议出战宠」同一只闸（防换人竞态串宠）', () => {
+  const branch = sliceBetween(mirror, 'const useProtoSkills', '} else {\n    (pet?.skills');
+  const guardIdx = branch.indexOf('engineActiveMatchesProtoActive(');
+  const loopIdx = branch.indexOf('for (const sk of pet?.skills ?? []) {');
+  assert.ok(guardIdx > 0, '须调用 engineActiveMatchesProtoActive 判据');
+  assert.ok(loopIdx > guardIdx, '同一只闸须在引擎技能面 → 先验候选循环之前');
+  assert.match(branch, /protoName: resolvedActiveName/, '协议侧取 resolvedActiveName（死宠/未判定为空）');
+  assert.match(branch, /getActiveCreatureEntity\(sideKey\)/, '实体锚分叉也要拦');
+  assert.match(branch, /if \(priorOwnerSame\) \{[\s\S]{0,300}for \(const sk of pet\?\.skills/, '不同一只不挂先验候选');
+});

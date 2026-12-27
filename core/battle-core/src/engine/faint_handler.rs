@@ -384,16 +384,18 @@ impl FaintHandler {
         // 走 complete_force_switch / 主动换人路径，不受此闸影响。）
         state.sides[side_idx].drop_inherited_queue();
 
-        // 2.5 暗涌印记离场效果（审计矩阵#3：对齐 Dart faint_handler.dart:282，
-        // 阵亡离场同样触发 applyDarkSurgeOnSwitchOut——此前只接了普通换人单点）
-        crate::engine::mark_effect_resolver::MarkEffectResolver::apply_dark_surge_on_switch_out(
-            state, side_idx, new_idx,
-        );
+        // 2.5 暗涌印记：阵亡换人不触发（ADR-571 D31 语料实证 317345 T14 死亡换入
+        // 无暗涌减益；存活主动/强制换人才触发，见 complete_force_switch 与
+        // switch_phase_resolver 调用点）。保留此注释防误接回。
 
         // 3. 记录本回合换人标记（P1-1：此前只 clear 不 insert → 换人检测类技能恒不触发）
         state.switched_in_this_turn.insert(side_idx);
         // 3.1 触发阵亡换入入场特性（entryType: faint）
         ability_hooks.on_switch_in(state, side_idx, new_idx, crate::abilities::r#trait::EntryType::Faint);
+        // 通知对方场下精灵：敌方更换了精灵（与 complete_force_switch 同口径）。
+        // 此前阵亡换人/紧急脱离走本路径缺这一步：搜刮等「敌方换人累积」特性漏层
+        // （123387 T6 倾泻行动后紧急脱离 → T9 阻断 引擎 rank1.4 应 1.6：116 vs 132）。
+        ability_hooks.notify_opponent_switch_in(state, side_idx);
 
         // 4. 阶段3.6：被动监听技能入场钩子（落雷等入场时威力+40）
         skill_effect_registry.invoke_initial_entry(state, side_idx, state.turn);
@@ -403,6 +405,15 @@ impl FaintHandler {
 
         // 6. 跳过剩余阶段到回合末（ADR-444 D3.3：由 created_turn/state.turn 决定）
         state.sides[side_idx].skip_to_end = skip_to_end;
+
+        // 7. 回合末阶段内完成的阵亡换人：新上场精灵补跑回合末被动监听
+        // （375124 T15 岚鸟倒下后 pet0_3 在 2.5 补位，观测 T16 绵里藏针应多 1 层
+        // +20 永久威力；旧实现 fill_vacancies 在回合末能力钩子之后才换人，导致漏层。
+        // 仅补 invoke_turn_end（水波术/绵里藏针等被动 watcher），不重跑完整 trait
+        // end-turn 避免与既有阶段顺序叠加。）
+        if state.current_turn_phase == crate::models::battle_state::TurnPhase::TurnEnd {
+            skill_effect_registry.invoke_turn_end(state, side_idx, state.turn);
+        }
     }
 
     /// 完成阵亡换人（恢复时调用）。
@@ -475,6 +486,7 @@ impl FaintHandler {
     ) {
         let old_idx = state.sides[side_idx].current_idx;
         let old_pet = state.sides[side_idx].current_pet().clone();
+        let old_was_fainted = old_pet.fainted;
         let old_name = old_pet.spec.name.clone();
         let switch_out_reason = state.sides[side_idx].pending_switch_out_reason.clone();
         // 注：随机精灵阵亡换人的持有者过滤在 process_faints 候选处（本文件上方）。
@@ -499,12 +511,13 @@ impl FaintHandler {
         // 已获准的脱离实际完成后才清除新禁足，既不传给替补，也不冻结在后排。
         old_pet.switch_lock_turns = 0;
 
-        // 2.5 暗涌印记离场效果（CORR-BATTLE-012 接线，对齐 Dart
-        // FaintHandler.completeForceSwitch → applyDarkSurgeOnSwitchOut：阵亡/
-        // 强制换人离场同样触发；印记常驻不消耗）。
-        crate::engine::mark_effect_resolver::MarkEffectResolver::apply_dark_surge_on_switch_out(
-            state, side_idx, choice,
-        );
+        // 2.5 暗涌印记离场效果（CORR-BATTLE-012 / ADR-571 D31）：存活强制换人
+        // 触发；阵亡换人不触发（317345 T14 语料实证）。
+        if !old_was_fainted {
+            crate::engine::mark_effect_resolver::MarkEffectResolver::apply_dark_surge_on_switch_out(
+                state, side_idx, choice,
+            );
+        }
 
         // 3. 执行换人
         state.sides[side_idx].current_idx = choice;
@@ -526,7 +539,9 @@ impl FaintHandler {
 
         // 4. 应用继承的减伤/buff
         state.sides[side_idx].apply_inherited_damage_reduction();
-        state.sides[side_idx].apply_inherited_switch_in_buff();
+        self.ability_hooks.with_stat_buff_callback(state, &mut |battle| {
+            battle.sides[side_idx].apply_inherited_switch_in_buff();
+        });
         state.sides[side_idx].apply_inherited_stat_buffs();
 
         // 4.5 on_opponent_switch_out_after_clear（对齐 Dart switch_phase_resolver L366，P0-1 接线）

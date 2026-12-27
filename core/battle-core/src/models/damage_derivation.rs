@@ -39,22 +39,22 @@ pub struct DamageInputsView {
     pub base_power: i32,
     /// 固定威力增减区合计（特性/位置/持久/一次性/能力等级/骰子）。
     pub fixed_power_delta: i32,
-    /// 威力百分比增减**合计**（天气/常驻/应对/条件/印记/技能条件/**特性百分比**）。
+    /// 常规威力百分比增减**合计**（天气/常驻/条件/印记/技能条件/**特性百分比**/
+    /// **特性修正**；ADR-561 起统一加法进第一乘区 `(1 + power_percent_delta)`）。
     ///
-    /// 口径 = 主乘区 `(1 + power_percent_delta)` 的全部来源合计（含特性百分比）；
-    /// 与 [`Self::trait_power_percent_delta`] 是「全体 ⊃ 其中特性部分」关系。
+    /// 与 [`Self::trait_power_percent_delta`] / [`Self::trait_power_modifier_delta`]
+    /// 是「全体 ⊃ 其中特性部分」关系；应对成功百分比在第二乘区单独相加相乘。
     pub power_percent_delta: f64,
-    /// 特性威力**百分比**部分的合计（[`Self::power_percent_delta`] 的子集，仅用于通道归属）。
-    ///
-    /// 不参与第二个乘区——第二个乘区见 [`Self::trait_power_modifier_delta`]。
+    /// 特性威力**百分比**部分（`get_power_percent_delta`）的合计，仅用于通道归属
+    /// （已包含在 [`Self::power_percent_delta`] 内，不再单独乘算）。
     pub trait_power_percent_delta: f64,
-    /// 特性威力**修正**通道（`get_power_modifier`）：公式第二个乘区
-    /// `× (1 + trait_power_modifier_delta)`。
-    ///
-    /// 2026-11-10 契约修正：旧实现把本通道的值填进 [`Self::trait_power_percent_delta`]，
-    /// 于是 UI 的「特性百分比」显示 0、通道归因里却有 +30%（用户报障「变形活画增伤
-    /// 没算也没标注」）——按真实乘区拆成两个字段。
+    /// 特性威力**修正**通道（`get_power_modifier`）的合计，仅用于通道归属
+    /// （ADR-561 起并入 [`Self::power_percent_delta`] 加法，不再独立乘区）。
     pub trait_power_modifier_delta: f64,
+    /// 应对成功威力百分比（`get_counter_success_power_percent_delta`；ADR-561 独立
+    /// 第二乘区 `× (1 + counter_power_percent_delta)`）；旧载荷缺省 0。
+    #[serde(default)]
+    pub counter_power_percent_delta: f64,
     /// 本系加成（1.25 / 1.0）。
     pub same_type_modifier: f64,
     /// 克制倍率（含 override）。
@@ -85,6 +85,7 @@ impl Default for DamageInputsView {
             power_percent_delta: 0.0,
             trait_power_percent_delta: 0.0,
             trait_power_modifier_delta: 0.0,
+            counter_power_percent_delta: 0.0,
             same_type_modifier: 1.0,
             type_modifier: 1.0,
             attack_defense_rank_modifier: default_rank_modifier(),
@@ -99,7 +100,7 @@ impl Default for DamageInputsView {
 pub struct DamageFormulaView {
     /// 基础威力区 = 原始威力 + 固定威力增减区。
     pub base_power_zone: i32,
-    /// 有效威力 = 基础威力区 ×(1+威力%合计)×(1+特性威力修正%)。
+    /// 有效威力 = 基础威力区 ×(1+常规威力%合计)×(1+应对成功威力%)。
     pub effective_power: i32,
     /// 显示威力 = 有效威力 × 本系 × 克制 × 攻防等级（保留小数，不取整）。
     pub display_power: f64,
@@ -204,6 +205,7 @@ mod tests {
             power_percent_delta: 0.0,
             trait_power_percent_delta: 0.0,
             trait_power_modifier_delta: 0.0,
+            counter_power_percent_delta: 0.0,
             same_type_modifier: 1.0,
             type_modifier: 1.0,
             attack_defense_rank_modifier: 1.0,

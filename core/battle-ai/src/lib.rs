@@ -41,6 +41,8 @@ pub mod ismcts_agent;
 pub mod rule_based_agent;
 // 预设AI剧本执行器（ADR-466 D8 · S3 批3）：authored 骨架步进 + parser 失效回退。
 pub mod gamescript_agent;
+// 剧本卡 v1.5 结构化条件（when）解析 / 校验 / 三值求值。
+pub mod gamescript_condition;
 // state_encoder 已下沉 battle-core（ADR-027：在线对局服务端编码特征需用，battle-core 为纯逻辑层）。
 // 保留模块路径兼容：ffi / wasm / tract_inference 仍引用 battle_ai::state_encoder::StateEncoder。
 pub mod state_encoder {
@@ -114,7 +116,8 @@ pub use mcts_node::MctsNode;
 pub use mcts_agent::{ActionStats, MctsAgent, SearchTree};
 pub use opponent_sampler::{
     AggressiveOpponentSampler, ConservativeOpponentSampler, ExperienceDbOpponentSampler,
-    MixedOpponentSampler, OpponentSampler, RandomOpponentSampler, WikiPriorOpponentSampler,
+    HabitWithUsagePriorSampler, MixedOpponentSampler, OpponentSampler, RandomOpponentSampler,
+    UsagePriorOpponentSampler,
 };
 pub use rollout_policy::{HeuristicRolloutPolicy, RandomRolloutPolicy, RolloutPolicy};
 pub use ismcts_agent::{DefaultWorlds, IsmctsAgent, PossibleWorld};
@@ -130,11 +133,13 @@ pub use starter_selector::StarterSelector;
 pub use starter_heuristic::{StarterScoreWeights, StarterScorer};
 pub use value_network::ValueNetClient;
 pub use perception::belief::{
-    build_belief_snapshot, build_belief_snapshot_with_stat_candidates,
-    observed_stat_candidates_from_solutions, BeliefSnapshot, BeliefSnapshotInput, BeliefSource,
-    BuildObservation, BuildPriorDB, BuildPriorEntry, DecisionKind, ObservedNatureDirection,
-    ObservedSlotStatCandidates, ObservedStatCandidate, ObservedStatKind, ObservedVisibility,
-    TeamBelief, VersionAnchors, BELIEF_SNAPSHOT_SCHEMA, OBSERVED_STAT_CANDIDATES_SCHEMA,
+    build_belief_snapshot, build_belief_snapshot_with_priors,
+    build_belief_snapshot_with_stat_candidates, observed_stat_candidates_from_solutions,
+    scope_solutions_by_species_prior, species_stat_variants, BeliefSnapshot, BeliefSnapshotInput,
+    BeliefSource, BuildObservation, BuildPriorDB, BuildPriorEntry, DecisionKind,
+    ObservedNatureDirection, ObservedSlotStatCandidates, ObservedStatCandidate, ObservedStatKind,
+    ObservedVisibility, SpeciesUsagePrior, TeamBelief, VersionAnchors, BELIEF_SNAPSHOT_SCHEMA,
+    OBSERVED_STAT_CANDIDATES_SCHEMA,
 };
 pub use perception::intent::{
     ActionBucket, BeliefEvent, BeliefLedger, BeliefState, Hypothesis, RGateParams, SkillBucketTable,

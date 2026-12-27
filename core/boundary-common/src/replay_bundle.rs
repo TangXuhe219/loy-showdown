@@ -22,10 +22,23 @@ use std::collections::BTreeMap;
 use battle_core::models::BattleSkillSpec;
 use battle_core::replay_facts::ReplayFacts;
 use battle_record::session_replay::{
-    ActionKind, ActionRecord, Comparable, EnergyInit, HpMaxObs, HpObs, Initial, Measurement, Meta,
-    PetSeed, Provenance, SessionReplay, SideSeed, SkillSeed, SlotRef, Stats6, TurnObserved,
-    TurnRecord, TypeChart,
+    ActionKind, ActionRecord, Comparable, DevolutionStageSeed, EnergyInit, HpMaxObs, HpObs,
+    Initial, Measurement, Meta, PetSeed, PetSkillRuntimeObs, Provenance, SessionReplay, SideSeed,
+    SkillSeed, SlotRef, Stats6, TurnObserved, TurnRecord, TypeChart, WeatherObs,
 };
+
+/// 技能威力字段兼容两种种子格式：整数（官方补充表）与 `{type:"fixed", value:N}`
+/// （`assets/seed_data/skills.json` 的 382 个威力技均为对象）。旧实现只认整数，
+/// 把 seed 技能威力全部读成 0 → 回放探针引擎伤害恒 0（Table 2 基线定因）。
+fn skill_power_value(row: &serde_json::Value) -> i32 {
+    match row.get("power") {
+        Some(serde_json::Value::Number(n)) => n.as_i64().unwrap_or(0) as i32,
+        Some(serde_json::Value::Object(o)) => {
+            o.get("value").and_then(|x| x.as_i64()).unwrap_or(0) as i32
+        }
+        _ => 0,
+    }
+}
 
 /// 技能表：id → `BattleSkillSpec`（探针与 bundle 驱动器共用的单点）。
 ///
@@ -46,6 +59,51 @@ pub fn load_skill_specs(path: Option<&str>) -> (BTreeMap<u64, BattleSkillSpec>, 
     let mut specs = BTreeMap::new();
     let mut loaded = false;
     let seed_text = std::fs::read_to_string(&path).ok();
+    // seed 表 id 集：用于区分「seed 行 priority 已是引擎值」与「官方 game_conf 补缺
+    // 行 priority = 战斗 priority + 5 编码」（5=0 / 6=+1 / 4=-1；612/616 双方共有
+    // 行满足 offset=5）。不区分会把 game_conf 独有技能（如 速冻 priority5）当成
+    // 先手+5，恒抢在攻击技前出手（291910 T5 离岸流/速冻 顺序实证）。
+    let seed_ids: std::collections::HashSet<u64> = seed_text
+        .as_deref()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(text).ok())
+        .and_then(|v| {
+            v.get("skills").and_then(|s| s.as_array()).map(|rows| {
+                rows.iter()
+                    .filter_map(|r| r.get("id").and_then(|x| x.as_u64()))
+                    .collect()
+            })
+        })
+        .unwrap_or_default();
+    // 官方表 desc（按 id）：seed 行缺的机制标记（迸发/迅捷/应对类型/传动 N）只能从
+    // 官方描述文本的稳定标记恢复（seed skills.json 634 行里 has_burst 仅 1 行、
+    // is_swift 仅 6 行；电弧/天旋地转/双联脉冲/雷暴等 6 个迸发技全缺 → 迸发窗口
+    // 恒不开）。只解析带 `<desc_id=...>` 的稳定术语标记，不按自然语言猜。
+    let game_desc: BTreeMap<u64, String> = std::fs::read_to_string(
+        std::path::Path::new(&path).with_file_name("skills_game_conf.json"),
+    )
+    .ok()
+    .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+    .and_then(|v| v.get("skills").and_then(|s| s.as_object()).cloned())
+    .map(|map| {
+        map.into_iter()
+            .filter_map(|(k, v)| {
+                let id = k.parse::<u64>().ok()?;
+                let desc = v.get("desc").and_then(|d| d.as_str())?;
+                Some((id, desc.to_string()))
+            })
+            .collect()
+    })
+    .unwrap_or_default();
+    let desc_number = |desc: &str, marker: &str| -> Option<i32> {
+        let idx = desc.find(marker)?;
+        let rest = &desc[idx + marker.len()..];
+        let digits: String = rest
+            .chars()
+            .skip_while(|c| !c.is_ascii_digit())
+            .take_while(|c| c.is_ascii_digit())
+            .collect();
+        digits.parse::<i32>().ok()
+    };
     // 三表合并文本：缺省路径补官方表与 143 增量（补缺行透传 type/category/power/priority）。
     let merged_text: Option<String> = match &seed_text {
         Some(seed) if !explicit => {
@@ -84,6 +142,25 @@ pub fn load_skill_specs(path: Option<&str>) -> (BTreeMap<u64, BattleSkillSpec>, 
         ) else {
             continue;
         };
+        let desc = game_desc
+            .get(&id)
+            .map(String::as_str)
+            .or_else(|| row.get("desc").and_then(|x| x.as_str()))
+            .or_else(|| row.get("description").and_then(|x| x.as_str()))
+            .unwrap_or("");
+        let mut transmission = row.get("transmission").and_then(|x| x.as_i64()).unwrap_or(0) as i32;
+        if transmission == 0 {
+            transmission = desc_number(desc, "传动</>").unwrap_or(0);
+        }
+        let counter_type = row
+            .get("counter_type")
+            .and_then(|x| x.as_str())
+            .unwrap_or("none")
+            .to_string();
+        let has_burst = row.get("has_burst").and_then(|x| x.as_bool()).unwrap_or(false)
+            || desc.contains("迸发");
+        let is_swift = row.get("is_swift").and_then(|x| x.as_bool()).unwrap_or(false);
+        let is_interrupt = row.get("is_interrupt").and_then(|x| x.as_bool()).unwrap_or(false);
         specs.insert(
             id,
             BattleSkillSpec {
@@ -99,13 +176,36 @@ pub fn load_skill_specs(path: Option<&str>) -> (BTreeMap<u64, BattleSkillSpec>, 
                     .and_then(|x| x.as_str())
                     .unwrap_or("physical")
                     .to_string(),
-                power: row.get("power").and_then(|x| x.as_i64()).unwrap_or(0) as i32,
-                priority: row.get("priority").and_then(|x| x.as_i64()).unwrap_or(0) as i32,
+                power: skill_power_value(row),
+                priority: map_skill_priority(
+                    seed_ids.contains(&id),
+                    name,
+                    row.get("priority").and_then(|x| x.as_i64()),
+                ),
                 energy_cost: row
                     .get("cost")
                     .and_then(|c| c.get("base"))
                     .and_then(|x| x.as_i64())
                     .unwrap_or(2) as i32,
+                // 回放引擎消费的其余技能静态字段（seed 行有即透传；缺省保持引擎默认）。
+                // 此前只填 power/cost，导致迅捷/应对/迸发/冷却/连击等全部丢失（Table 2 基线定因）。
+                max_hits: row.get("max_hits").and_then(|x| x.as_i64()).map(|v| v.max(1) as i32),
+                has_additional_effects: row
+                    .get("has_additional_effects")
+                    .and_then(|x| x.as_bool())
+                    .unwrap_or(false),
+                transmission,
+                has_burst,
+                counter_type,
+                is_combo: row.get("is_combo").and_then(|x| x.as_bool()).unwrap_or(false),
+                is_interrupt,
+                is_charge_skill: row
+                    .get("is_charge_skill")
+                    .and_then(|x| x.as_bool())
+                    .unwrap_or(false),
+                is_swift,
+                is_common: row.get("is_common").and_then(|x| x.as_bool()).unwrap_or(false),
+                self_cooldown: row.get("self_cooldown").and_then(|x| x.as_i64()).unwrap_or(0) as i32,
                 ..Default::default()
             },
         );
@@ -134,7 +234,14 @@ pub fn load_skill_specs(path: Option<&str>) -> (BTreeMap<u64, BattleSkillSpec>, 
             energy_cost,
             ..Default::default()
         });
+        // ADR-560：聚能是通用技（非携带技）。旧缺省 false 会被「飓风/顺风」等
+        // 入场迅捷当成可授予技能（观测迅捷水刃却选了聚能，switch_plus 目标错配）。
+        // 官方 game_conf 合并行已存在该 id（上面 entry 不覆盖），统一由
+        // `correct_replay_skill_specs` 收口（含 priority 0 修正）。
+        let _ = id;
     }
+    let counter_pairs = load_counter_pairs(None);
+    correct_replay_skill_specs(&mut specs, &counter_pairs);
     // PF-002 输入补全：基础段数表（`skill_base_hits.json`，与 skills.json 同目录）。
     // 表缺失 = 不覆盖（保持旧行为）；表存在但条目冲突由生成器负责（`--check` 闸）。
     if let Some(parent) = std::path::Path::new(&path).parent() {
@@ -164,6 +271,119 @@ pub fn load_skill_specs(path: Option<&str>) -> (BTreeMap<u64, BattleSkillSpec>, 
         }
     }
     (specs, loaded)
+}
+
+/// 技能先手值归一：seed 行已是战斗 priority；官方 game_conf 补缺行编码为
+/// `战斗优先 + 5`（5=0 / 6=+1 / 4=-1）。应对！变体保留原值（其先手由应对通道
+/// 表达，降 0 会让部分防御应对后手）。缺省 0。
+fn map_skill_priority(seed_row: bool, name: &str, raw: Option<i64>) -> i32 {
+    if seed_row || name.starts_with(BattleSkillSpec::COUNTER_SKILL_PREFIX) {
+        raw.unwrap_or(0) as i32
+    } else {
+        raw.map(|p| (p - 5) as i32).unwrap_or(0)
+    }
+}
+
+/// 回放技能表收口修正（单一实现，load_skill_specs 与单测共用）：
+/// 1. 通用聚能 4 个 id 置 `is_common=true` + `priority=0`（官方 game_conf 把
+///    聚能标 priority=5，但实战观测按正常速序出手：285113 T9 聚能后手于下注）；
+/// 2. 应对变体类别校正：game_conf 少数「应对！X」错标为攻击（7140181 硬门 /
+///    7140191 听桥 → physical），基础技能是 defense。按 counterPairs 基础类别
+///    把 variant∈{physical,magical} 修正为 defense（否则减伤/反击全丢）。
+fn correct_replay_skill_specs(
+    specs: &mut BTreeMap<u64, BattleSkillSpec>,
+    counter_pairs: &BTreeMap<u64, u64>,
+) {
+    for id in [7000010u64, 7000030, 7000040, 7000050] {
+        if let Some(spec) = specs.get_mut(&id) {
+            spec.is_common = true;
+            spec.priority = 0;
+        }
+    }
+    let fix_defense_variants: Vec<u64> = specs
+        .iter()
+        .filter_map(|(id, spec)| {
+            if !spec.name.starts_with(BattleSkillSpec::COUNTER_SKILL_PREFIX) {
+                return None;
+            }
+            let base = specs.get(counter_pairs.get(id)?)?;
+            (base.category == "defense"
+                && spec.category != "defense"
+                && spec.category != "status")
+                .then_some(*id)
+        })
+        .collect();
+    for id in fix_defense_variants {
+        if let Some(spec) = specs.get_mut(&id) {
+            spec.category = "defense".to_string();
+        }
+    }
+    // 3. 应对变体行（官方 game_conf 补缺行）只有 name/type/power/cost/category/desc，
+    //    缺 seed 行的静态机制字段（counter_type / is_combo / max_hits / is_swift 等）；
+    //    旧实现让变体落成 counter_type="none"，引擎应对判定失效 ⇒ 追打变体只打 1 段
+    //    （270818 T22 观测 3 段）、迅捷/打断/连击等也丢失。按 counterPairs 从基础技
+    //    补齐缺失静态标志（power/category/type 不复制，保留变体自身表值）。
+    let variant_ids: Vec<u64> = counter_pairs
+        .keys()
+        .copied()
+        .filter(|id| {
+            specs
+                .get(id)
+                .is_some_and(|s| s.name.starts_with(BattleSkillSpec::COUNTER_SKILL_PREFIX))
+                && specs.contains_key(counter_pairs.get(id).unwrap())
+        })
+        .collect();
+    for id in variant_ids {
+        let base_id = *counter_pairs.get(&id).unwrap();
+        let base = specs.get(&base_id).cloned().unwrap();
+        // 变体行与基础技威力不同 ⇒ 官方表已把应对威力预乘进变体 power（虫击
+        // 180=90×2、愿力冲击 200=80×2.5 等）：记 counter_power_preapplied，
+        // 供应对成功分支跳过百分比/固定威力再加成，防双计；但仍补静态标志以
+        // 恢复无视抵抗/打断/连击等语义。
+        let preapplied = specs.get(&id).map_or(false, |s| s.power != base.power);
+        if preapplied {
+            if let Some(spec) = specs.get_mut(&id) {
+                spec.counter_power_preapplied = true;
+            }
+            // 预乘变体不继承基础技的 is_swift/is_combo 等标志（应对！龙卷风被复制
+            // is_swift=true 后在换人时被引擎误判自动迅捷释放，27081893966 T12 多出
+            // 88 伤害 only_engine）；应对成功本身由协议变体提示表达。
+            continue;
+        }
+        if let Some(spec) = specs.get_mut(&id) {
+            spec.counter_power_preapplied = false;
+            if spec.counter_type == "none" || spec.counter_type.is_empty() {
+                spec.counter_type = base.counter_type;
+            }
+            if !spec.is_combo && base.is_combo {
+                spec.is_combo = true;
+            }
+            if spec.max_hits.is_none() {
+                spec.max_hits = base.max_hits;
+            }
+            if !spec.is_interrupt && base.is_interrupt {
+                spec.is_interrupt = true;
+            }
+            if !spec.is_charge_skill && base.is_charge_skill {
+                spec.is_charge_skill = true;
+            }
+            if !spec.is_swift && base.is_swift {
+                spec.is_swift = true;
+            }
+            if !spec.has_additional_effects && base.has_additional_effects {
+                spec.has_additional_effects = true;
+            }
+            if spec.self_cooldown == 0 && base.self_cooldown != 0 {
+                spec.self_cooldown = base.self_cooldown;
+            }
+            if spec.transmission == 0 && base.transmission != 0 {
+                spec.transmission = base.transmission;
+            }
+            if !spec.has_burst && base.has_burst {
+                spec.has_burst = true;
+            }
+        }
+    }
 }
 
 /// confId → 特性（`form_traits/v1` 生成表的投影；缺失 = 未知）。
@@ -207,6 +427,156 @@ pub fn load_form_types(path: Option<&str>) -> BTreeMap<u64, Vec<String>> {
             if !types.is_empty() {
                 out.insert(conf, types);
             }
+        }
+    }
+    out
+}
+
+/// 读取 confId → 退化链（`pets.json` 形态表 `evolution_chain` + 各阶种族值；ADR-560）。
+///
+/// 链阶统计取 `pets.json` 家族节点同名宠物的主形态 `base_stats`（引擎
+/// `DevolutionStage` 的 hp..speed 即种族值口径）。任一节点缺统计/缺链 →
+/// 该 confId 不注入（不猜部分链）；加载失败返回空表。
+pub fn load_form_devolution_chain(path: Option<&str>) -> BTreeMap<u64, Vec<DevolutionStageSeed>> {
+    let path = path.map(str::to_string).unwrap_or_else(|| {
+        let mut p = std::env::current_exe().unwrap_or_default();
+        for _ in 0..4 {
+            p.pop();
+        }
+        p.join("assets/seed_data/pets.json").to_string_lossy().to_string()
+    });
+    let mut out = BTreeMap::new();
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return out;
+    };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return out;
+    };
+    let rows = value.get("pets").and_then(|x| x.as_array()).cloned().unwrap_or_default();
+    let stats_from_form = |form: &serde_json::Value| -> Option<Stats6> {
+        let base = form.get("base_stats")?;
+        let get = |key: &str| base.get(key).and_then(|x| x.as_i64()).map(|v| v as i32);
+        Some(Stats6 {
+            hp: get("hp")?,
+            attack: get("attack")?,
+            magic_attack: get("magic_attack")?,
+            defense: get("defense")?,
+            magic_defense: get("magic_defense")?,
+            speed: get("speed")?,
+        })
+    };
+    // 同名主形态（is_primary_form 优先，缺省 default/首形态）→ 种族值 + 特性名。
+    let mut by_name: BTreeMap<String, (Stats6, Option<String>)> = BTreeMap::new();
+    for pet in &rows {
+        let Some(pname) = pet.get("name").and_then(|x| x.as_str()) else { continue };
+        let forms = pet.get("forms").and_then(|x| x.as_array()).cloned().unwrap_or_default();
+        let primary = forms
+            .iter()
+            .find(|f| f.get("is_primary_form").and_then(|x| x.as_bool()) == Some(true))
+            .or_else(|| {
+                forms
+                    .iter()
+                    .find(|f| f.get("form_type").and_then(|x| x.as_str()) == Some("default"))
+            })
+            .or_else(|| forms.first());
+        if let Some(form) = primary {
+            if let Some(stats) = stats_from_form(form) {
+                let trait_name = form
+                    .get("trait")
+                    .and_then(|t| t.get("name"))
+                    .and_then(|x| x.as_str())
+                    .map(str::to_string);
+                by_name.insert(pname.to_string(), (stats, trait_name));
+            }
+        }
+    }
+    for pet in &rows {
+        for form in pet.get("forms").and_then(|x| x.as_array()).into_iter().flatten() {
+            let Some(conf) = form.get("game_base_conf_id").and_then(|x| x.as_u64()) else {
+                continue;
+            };
+            let Some(nodes) = form.get("evolution_chain").and_then(|x| x.as_array()) else {
+                continue;
+            };
+            if nodes.len() < 2 {
+                continue;
+            }
+            let mut sorted: Vec<&serde_json::Value> = nodes.iter().collect();
+            sorted.sort_by_key(|node| {
+                node.get("sort_order").and_then(|x| x.as_i64()).unwrap_or(i64::MAX)
+            });
+            let mut stages = Vec::with_capacity(sorted.len());
+            let mut complete = true;
+            for node in sorted {
+                let Some(name) = node.get("node_name").and_then(|x| x.as_str()) else {
+                    complete = false;
+                    break;
+                };
+                let Some((stats, trait_name)) = by_name.get(name) else {
+                    complete = false;
+                    break;
+                };
+                stages.push(DevolutionStageSeed {
+                    name: Some(name.to_string()),
+                    trait_name: trait_name.clone(),
+                    hp: stats.hp,
+                    attack: stats.attack,
+                    magic_attack: stats.magic_attack,
+                    defense: stats.defense,
+                    magic_defense: stats.magic_defense,
+                    speed: stats.speed,
+                });
+            }
+            if complete && stages.len() >= 2 {
+                out.insert(conf, stages);
+            }
+        }
+    }
+    out
+}
+
+/// 读取 confId → 种族值六维（`pets.json` 形态表 `base_stats`；ADR-477 D3 静态底座）。
+///
+/// 与 `stats`（面板终值）**不同口径**：本表只作区间/先验底座，不得当面板值使用，
+/// 也不得用于翻 `stats_injected`。缺失 = 该形态未知（调用方如实留空，不猜）。
+pub fn load_form_base_stats(path: Option<&str>) -> BTreeMap<u64, Stats6> {
+    let path = path.map(str::to_string).unwrap_or_else(|| {
+        let mut p = std::env::current_exe().unwrap_or_default();
+        for _ in 0..4 {
+            p.pop();
+        }
+        p.join("assets/seed_data/pets.json").to_string_lossy().to_string()
+    });
+    let mut out = BTreeMap::new();
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return out;
+    };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return out;
+    };
+    let rows = value.get("pets").and_then(|x| x.as_array()).cloned().unwrap_or_default();
+    for pet in rows {
+        for form in pet.get("forms").and_then(|x| x.as_array()).into_iter().flatten() {
+            let Some(conf) = form.get("game_base_conf_id").and_then(|x| x.as_u64()) else {
+                continue;
+            };
+            let Some(base) = form.get("base_stats") else {
+                continue;
+            };
+            let get = |key: &str| base.get(key).and_then(|x| x.as_i64()).map(|v| v as i32);
+            let Some(stats) = (|| {
+                Some(Stats6 {
+                    hp: get("hp")?,
+                    attack: get("attack")?,
+                    magic_attack: get("magic_attack")?,
+                    defense: get("defense")?,
+                    magic_defense: get("magic_defense")?,
+                    speed: get("speed")?,
+                })
+            })() else {
+                continue;
+            };
+            out.insert(conf, stats);
         }
     }
     out
@@ -331,6 +701,12 @@ pub struct SeedPet {
     /// 精灵属性（form confId → `pets.json` 形态表；空 = 未观测，驱动器回退 `normal`）。
     /// 决定属性克制：伤害、中毒/灼烧 tick 都走 `type_resolver`。
     pub types: Vec<String>,
+    /// 退化链（`pets.json` 形态表 `evolution_chain`；空 = 无链/未注入）。
+    /// 供引擎萌化/化茧/进化之力切换形态（ADR-560）。
+    pub devolution_chain: Vec<DevolutionStageSeed>,
+    /// 协议 f47 逐只血脉 id（`None` = 该帧未观测/旧包）。边界面由 lineup-code 单表派生
+    /// `bloodline_type/element` 写入 PetSeed，引擎据此判定色散混血/愿力系别。
+    pub blood_id: Option<u64>,
 }
 
 /// 一回合某侧**观测到**的动作（尚未映射到引擎技能槽）。
@@ -361,6 +737,10 @@ pub struct FedAction {
     /// 应对变体施放（协议事实，透传进 ActionRecord；见其字段注）。
     pub counter_variant: bool,
     pub to_slot: Option<u8>,
+    /// 换人同回合观测到的迅捷施放技能 id（ADR-560；驱动器据此重排号位序）。
+    pub swift_skill_id: Option<u64>,
+    /// 选择技能明/暗分支（协议瞬态效果 21080114 = 暗；None = 未观测）。
+    pub skill_choice: Option<String>,
     pub source: Provenance,
 }
 
@@ -389,6 +769,10 @@ pub struct BundleInput<'a> {
     pub marks_before_turn: &'a BTreeMap<i32, std::collections::BTreeMap<u8, std::collections::BTreeMap<u64, i32>>>,
     /// 每回合开始前各槽能量 `turn → side → [slot0..5]`（`None` = 未观测）。
     pub energy_before_turn: &'a BTreeMap<i32, [Vec<Option<i32>>; 2]>,
+    /// 每回合开始前天气（Gate 2；缺回合 = 未观测，驱动器保持当前天气）。
+    pub weather_before_turn: &'a BTreeMap<i32, WeatherObs>,
+    /// 每回合开始前各宠技能回合态（冷却/蓄力；缺回合 = 未观测）。
+    pub skill_states_before_turn: &'a BTreeMap<i32, Vec<PetSkillRuntimeObs>>,
     /// 克制表口径：探针接上 `damage_core` 单点表 ⇒ `Table`；无注入 ⇒ `Neutral`（漂移源）。
     pub type_chart: TypeChart,
 }
@@ -442,6 +826,17 @@ fn side_seed(seeds: &[SeedPet], skill_names: &BTreeMap<u64, String>, side: usize
         } else {
             Provenance::Observed
         };
+        // 血脉映射：协议 f47 id → 系别/类型走 lineup-code 单一表（表外不猜）。
+        let (bloodline_type, bloodline_element) = match seed.blood_id {
+            Some(id) => match u32::try_from(id).ok().and_then(|v| {
+                loy_showdown_lineup_code::tables::blood_id_to_element(v as i32)
+            }) {
+                Some("leader") => (Some("leader".to_string()), Some("leader".to_string())),
+                Some(element) => (Some("type".to_string()), Some(element.to_string())),
+                None => (None, None),
+            },
+            None => (None, None),
+        };
         pets.push(PetSeed {
             slot: slot as u8,
             cluster: seed.cluster,
@@ -452,8 +847,12 @@ fn side_seed(seeds: &[SeedPet], skill_names: &BTreeMap<u64, String>, side: usize
             max_hp: (seed.hp_max > 0).then_some(seed.hp_max),
             skills,
             types: seed.types.clone(),
+            bloodline_id: seed.blood_id,
+            bloodline_type,
+            bloodline_element,
             stats: seed.stats,
             base_stats: seed.base_stats,
+            devolution_chain: seed.devolution_chain.clone(),
             stats_provenance: if seed.stats.is_some() {
                 Provenance::Protocol
             } else {
@@ -614,6 +1013,11 @@ pub fn build_session_replay(input: BundleInput<'_>) -> SessionReplay {
                 }),
                 // 队伍级印记（探针按帧序跟踪的「最新写入」；缺回合 = None，驱动器回退按簇路径）。
                 marks_before_turn: input.marks_before_turn.get(&fact.turn).cloned(),
+                weather_before_turn: input.weather_before_turn.get(&fact.turn).cloned(),
+                skill_states_before_turn: input.skill_states_before_turn.get(&fact.turn).cloned(),
+                stats_before_turn: None,
+                random_stat_rolls: None,
+                first_side: None,
             },
             // 能量已由协议逐回合覆盖（energy_before_turn）⇒ 不再是测量缺口；
             // 六维与克制表仍只阻塞伤害数值域（ok），不阻塞计数域（count_domain_ok）。
@@ -660,6 +1064,8 @@ fn to_action_record(action: FedAction) -> ActionRecord {
         skill_name: action.skill_name,
         counter_variant: action.counter_variant,
         to_slot: action.to_slot,
+        swift_skill_id: action.swift_skill_id,
+        skill_choice: action.skill_choice,
         source: action.source,
     }
 }
@@ -695,6 +1101,8 @@ mod tests {
     /// 输入引用需要 'a 生命周期的空印记表（`&BTreeMap::new()` 是临时值不能返回借用）。
     static NO_MARKS: BTreeMap<i32, std::collections::BTreeMap<u8, std::collections::BTreeMap<u64, i32>>> =
         BTreeMap::new();
+    static NO_WEATHER: BTreeMap<i32, WeatherObs> = BTreeMap::new();
+    static NO_SKILL_STATES: BTreeMap<i32, Vec<PetSkillRuntimeObs>> = BTreeMap::new();
 
     fn seeds() -> [Vec<SeedPet>; 2] {
         [
@@ -740,6 +1148,8 @@ mod tests {
             marks_before_turn: &NO_MARKS,
             type_chart: TypeChart::Neutral,
             energy_before_turn: energy,
+            weather_before_turn: &NO_WEATHER,
+            skill_states_before_turn: &NO_SKILL_STATES,
         }
     }
 
@@ -760,6 +1170,8 @@ mod tests {
                     skill_name: Some("聚能".into()),
                     counter_variant: false,
                     to_slot: None,
+                    swift_skill_id: None,
+                    skill_choice: None,
                     source: Provenance::Observed,
                 }),
                 Some(FedAction {
@@ -769,6 +1181,8 @@ mod tests {
                     skill_name: None,
                     counter_variant: false,
                     to_slot: Some(1),
+                    swift_skill_id: None,
+                    skill_choice: None,
                     source: Provenance::Observed,
                 }),
             ],
@@ -866,6 +1280,8 @@ mod tests {
                     skill_name: Some("聚能".into()),
                     counter_variant: false,
                     to_slot: None,
+                    swift_skill_id: None,
+                    skill_choice: None,
                     source: Provenance::Observed,
                 }),
                 Some(FedAction {
@@ -875,6 +1291,8 @@ mod tests {
                     skill_name: Some("聚能".into()),
                     counter_variant: false,
                     to_slot: None,
+                    swift_skill_id: None,
+                    skill_choice: None,
                     source: Provenance::Observed,
                 }),
             ],
@@ -919,6 +1337,10 @@ mod tests {
         );
         let (specs, loaded) = load_skill_specs(Some(path));
         assert!(loaded);
+        // Gate 1 follow-up：seed 的 power 是 `{type:"fixed", value:N}` 对象；此前只认整数
+        // 导致 382 个威力技全部读成 0（回放引擎伤害恒 0 的 Table 2 基线定因）。
+        let fire = specs.get(&7040390).expect("7040390 火焰切割应在技能表");
+        assert_eq!(fire.power, 100, "对象格式 power.value 必须解析");
         let spec = specs.get(&7120080).expect("7120080 应在技能表");
         assert_eq!(spec.max_hits, Some(2));
         assert!(spec.is_combo);
@@ -949,6 +1371,94 @@ mod tests {
             map.get(&3108).and_then(|info| info.trait_name.as_deref()),
             Some("刺肤")
         );
+    }
+
+    /// ADR-477 D3：baseStats 静态表按 confId 解析；与面板 `stats` 分列。
+    #[test]
+    fn form_base_stats_resolve_by_conf_id() {
+        let path = std::env::temp_dir().join(format!(
+            "loy_base_stats_{}_{}.json",
+            std::process::id(),
+            line!()
+        ));
+        let json = r#"{"pets":[{"forms":[{"game_base_conf_id":3123,"base_stats":{
+            "hp":120,"attack":80,"magic_attack":80,"defense":105,"magic_defense":105,"speed":92
+        }}]}]}"#;
+        std::fs::write(&path, json).unwrap();
+        let map = load_form_base_stats(Some(path.to_str().unwrap()));
+        std::fs::remove_file(&path).ok();
+        let stats = map.get(&3123).expect("confId 3123 应解析");
+        assert_eq!(stats.hp, 120);
+        assert_eq!(stats.speed, 92);
+    }
+
+    /// ADR-563：协议 f47 blood_id → PetSeed 血脉字段（系别/首领，表外不猜）。
+    #[test]
+    fn side_seed_maps_blood_id_to_type_and_element() {
+        let mut type_seed = SeedPet::default();
+        type_seed.blood_id = Some(6); // 地系血脉
+        let mapped = side_seed(&[type_seed], &BTreeMap::new(), 0);
+        let pet = &mapped.pets[0];
+        assert_eq!(pet.bloodline_id, Some(6));
+        assert_eq!(pet.bloodline_type.as_deref(), Some("type"));
+        assert_eq!(pet.bloodline_element.as_deref(), Some("ground"));
+
+        let mut leader = SeedPet::default();
+        leader.blood_id = Some(19);
+        let mapped_leader = side_seed(&[leader], &BTreeMap::new(), 0);
+        assert_eq!(mapped_leader.pets[0].bloodline_type.as_deref(), Some("leader"));
+
+        let unknown = side_seed(&[SeedPet::default()], &BTreeMap::new(), 0);
+        assert_eq!(unknown.pets[0].bloodline_type, None, "未观测不猜");
+    }
+
+    /// ADR-563：游戏官方表 priority 编码 = 战斗先手 + 5；seed 行与应对变体保留。
+    #[test]
+    fn skill_priority_maps_game_conf_offset_only_for_non_variants() {
+        assert_eq!(map_skill_priority(true, "速冻", Some(0)), 0, "seed 行原样");
+        assert_eq!(map_skill_priority(true, "速冻", Some(5)), 5, "seed 行不偏移");
+        assert_eq!(map_skill_priority(false, "速冻", Some(5)), 0, "5→0 正常速序");
+        assert_eq!(map_skill_priority(false, "先发制人", Some(6)), 1, "6→+1");
+        assert_eq!(map_skill_priority(false, "后发制人", Some(4)), -1, "4→-1");
+        assert_eq!(map_skill_priority(false, "应对！听桥", Some(5)), 5, "变体保留");
+        assert_eq!(map_skill_priority(false, "无字段", None), 0);
+    }
+
+    /// ADR-563：应对变体类别错标校正 + 聚能 priority=0。
+    #[test]
+    fn correct_replay_skill_specs_fixes_defense_variant_and_common_priority() {
+        let mut specs = BTreeMap::new();
+        specs.insert(7140190, BattleSkillSpec {
+            id: "skill_7140190".into(),
+            name: "听桥".into(),
+            category: "defense".into(),
+            ..Default::default()
+        });
+        specs.insert(7140191, BattleSkillSpec {
+            id: "skill_7140191".into(),
+            name: "应对！听桥".into(),
+            category: "physical".into(),
+            ..Default::default()
+        });
+        specs.insert(7140181, BattleSkillSpec {
+            id: "skill_7140181".into(),
+            name: "应对！硬门".into(),
+            category: "physical".into(),
+            ..Default::default()
+        });
+        specs.insert(7000010, BattleSkillSpec {
+            id: "skill_7000010".into(),
+            name: "聚能".into(),
+            category: "status".into(),
+            priority: 5,
+            ..Default::default()
+        });
+        let pairs = BTreeMap::from([(7140191, 7140190), (7140181, 7140180)]);
+        correct_replay_skill_specs(&mut specs, &pairs);
+        assert_eq!(specs[&7140191].category, "defense");
+        assert_eq!(specs[&7140181].category, "physical", "无基础 defense 行不改");
+        assert_eq!(specs[&7000010].priority, 0);
+        assert!(specs[&7000010].is_common);
     }
 
     #[test]

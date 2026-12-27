@@ -233,6 +233,12 @@ impl TurnEndPhaseResolver {
     fn apply_turn_end_abilities(state: &mut BattleState, engine: &BattleEngine, side_idx: usize) -> bool {
         // 阵亡精灵跳过整个回合末
         if state.sides[side_idx].current_pet().fainted || state.sides[side_idx].skip_to_end {
+            // 换入当回合 skip_to_end 只跳过技能阶段；回合末被动 watcher（水波术/绵里藏针）
+            // 仍按「本回合在场未攻击」成长（432356 T1 紧急脱离换上 pet1_0 → T5 水波术
+            // 少 1 层 +20：引擎 60 vs 观测 80 固定威力；该宠 T1 回合末仍存活在场）。
+            if !state.sides[side_idx].current_pet().fainted && state.sides[side_idx].skip_to_end {
+                engine.skill_effect_registry.invoke_turn_end(state, side_idx, state.turn);
+            }
             return false;
         }
 
@@ -1037,11 +1043,23 @@ impl TurnEndPhaseResolver {
         }
 
         // 技能冷却每回合末递减（提取为公开单点，供回合末与测试共用）
-        for (i,lock) in std::mem::take(&mut state.phase_context.locks_at_switch).into_iter().enumerate() {
-            if let Some((slot,n)) = lock {
-                let side = &mut state.sides[i];
-                if side.current_idx == slot && side.current_pet().switch_lock_turns == n {
-                    side.current_pet_mut().switch_lock_turns -= 1;
+        for (i, lock) in std::mem::take(&mut state.phase_context.locks_at_switch).into_iter().enumerate() {
+            match lock {
+                Some((slot, n)) => {
+                    let side = &mut state.sides[i];
+                    if side.current_idx == slot && side.current_pet().switch_lock_turns == n {
+                        side.current_pet_mut().switch_lock_turns -= 1;
+                    }
+                }
+                None => {
+                    // 本回合技能阶段新施加的禁足（石锁/流沙/矿物置换）：游戏把
+                    // 施加回合算作第 1 回合（869382 T11 石锁 → T12/T13 禁足，
+                    // T14 已可换人；旧实现 T11 末不减 ⇒ T14 仍剩 1 回合被误拦，
+                    // 连带缺回合末钩子）。此处对“换人阶段后才获得”的 lock 当回合末递减。
+                    let side = &mut state.sides[i];
+                    if side.current_pet().switch_lock_turns > 0 {
+                        side.current_pet_mut().switch_lock_turns -= 1;
+                    }
                 }
             }
         }

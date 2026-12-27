@@ -26,12 +26,41 @@ pub struct CounterStatBuffSkillEffect {
     pub target: i32, // 0=attacker, 1=defender
     pub stat: &'static str,
     pub delta: i32,
+    /// 官方 cast_moment 6/7（出伤前）语义：true 时在伤害计算前生效（崩拳 +100% 物攻
+    /// 须参与本次崩拳伤害）；false = 官方 cm11（出伤后，裂石/跌落）。
+    pub pre_damage: bool,
+    /// 非应对成功时的基础修正（官方 cm11 基础效果，如跌落「自己获得物攻-50%」）。
+    /// 应对成功时「改为」delta（不再施加基础修正）。
+    pub base_delta_when_not_counter: Option<i32>,
 }
 impl SkillEffect for CounterStatBuffSkillEffect {
-    fn apply_after_damage(&self, ctx: &mut dyn EffectContext, attacker: usize, _: usize,
-        skill: &BattleSkillSpec, _: &DamageResult) {
-        if skill.name == "跌落" && ctx.get_countered_skill_spec(attacker).is_none() {
-            ctx.apply_buff(attacker, "attack", -5);
+    fn apply_on_counter_success_pre_damage(
+        &self,
+        ctx: &mut dyn EffectContext,
+        attacker_idx: usize,
+        defender_idx: usize,
+        _skill: &BattleSkillSpec,
+    ) {
+        if self.pre_damage {
+            let target_idx = if self.target == 0 { attacker_idx } else { defender_idx };
+            ctx.apply_buff(target_idx, self.stat, self.delta);
+        }
+    }
+
+    fn apply_after_damage(
+        &self,
+        ctx: &mut dyn EffectContext,
+        attacker_idx: usize,
+        defender_idx: usize,
+        _skill: &BattleSkillSpec,
+        _result: &DamageResult,
+    ) {
+        // 基础效果（非应对成功）：官方 cm11；应对成功走「改为」语义，不叠加基础修正。
+        if let Some(base_delta) = self.base_delta_when_not_counter {
+            if !ctx.is_counter_success_side(attacker_idx) {
+                let target_idx = if self.target == 0 { attacker_idx } else { defender_idx };
+                ctx.apply_buff(target_idx, self.stat, base_delta);
+            }
         }
     }
 
@@ -43,8 +72,10 @@ impl SkillEffect for CounterStatBuffSkillEffect {
         _skill: &BattleSkillSpec,
         _result: &DamageResult,
     ) {
-        let target_idx = if self.target == 0 { attacker_idx } else { defender_idx };
-        ctx.apply_buff(target_idx, self.stat, self.delta);
+        if !self.pre_damage {
+            let target_idx = if self.target == 0 { attacker_idx } else { defender_idx };
+            ctx.apply_buff(target_idx, self.stat, self.delta);
+        }
     }
 }
 
@@ -73,11 +104,17 @@ mod tests {
     #[test]
     fn beng_quan_self_attack_up_on_counter_success() {
         // 对齐注册表：崩拳 = { target: 0, stat: "attack", delta: 10 }
-        let effect = CounterStatBuffSkillEffect { target: 0, stat: "attack", delta: 10 };
+        let effect = CounterStatBuffSkillEffect {
+            target: 0,
+            stat: "attack",
+            delta: 10,
+            pre_damage: true,
+            base_delta_when_not_counter: None,
+        };
         let mut state = create_test_battle_state();
         {
             let mut ctx = EngineContext::new(&mut state, 0, 1);
-            effect.apply_on_counter_success(&mut ctx, 0, 1, &BattleSkillSpec::default(), &DamageResult::new(100, 80, 80, 1.0, 1, 100));
+            effect.apply_on_counter_success_pre_damage(&mut ctx, 0, 1, &BattleSkillSpec::default());
         }
         assert_eq!(stacks_of_polarity(&state, 0, BuffPolarity::Positive), 10);
         // 负例：敌方不受影响
@@ -88,7 +125,13 @@ mod tests {
     #[test]
     fn lie_shi_enemy_defense_down_on_counter_success() {
         // 对齐注册表：裂石 = { target: 1, stat: "defense", delta: -8 }
-        let effect = CounterStatBuffSkillEffect { target: 1, stat: "defense", delta: -8 };
+        let effect = CounterStatBuffSkillEffect {
+            target: 1,
+            stat: "defense",
+            delta: -8,
+            pre_damage: false,
+            base_delta_when_not_counter: None,
+        };
         let mut state = create_test_battle_state();
         {
             let mut ctx = EngineContext::new(&mut state, 0, 1);
@@ -101,16 +144,34 @@ mod tests {
     }
 
     #[test]
-    fn die_luo_self_attack_up_5_on_counter_success() {
-        // 对齐注册表：跌落 = { target: 0, stat: "attack", delta: 5 }
-        let effect = CounterStatBuffSkillEffect { target: 0, stat: "attack", delta: 5 };
+    fn die_luo_self_attack_up_5_on_counter_success_and_down_5_on_base() {
+        // 对齐注册表：跌落 = { target: 0, stat: "attack", delta: +5, base_delta_when_not_counter: Some(-5) }
+        // 官方文本：自己获得物攻-50%，应对状态：改为获得物攻+50%。
+        let effect = CounterStatBuffSkillEffect {
+            target: 0,
+            stat: "attack",
+            delta: 5,
+            pre_damage: false,
+            base_delta_when_not_counter: Some(-5),
+        };
+        // 应对成功：apply_after_damage 不施加基础 -5（「改为」语义），应对钩子施加 +5。
         let mut state = create_test_battle_state();
-        // 负例基线：触发前无 buff
-        assert_eq!(stacks_of_polarity(&state, 0, BuffPolarity::Positive), 0);
+        state.phase_context.counter_success_side = Some(0);
         {
             let mut ctx = EngineContext::new(&mut state, 0, 1);
+            effect.apply_after_damage(&mut ctx, 0, 1, &BattleSkillSpec::default(), &DamageResult::new(100, 80, 80, 1.0, 1, 100));
             effect.apply_on_counter_success(&mut ctx, 0, 1, &BattleSkillSpec::default(), &DamageResult::new(100, 80, 80, 1.0, 1, 100));
         }
         assert_eq!(stacks_of_polarity(&state, 0, BuffPolarity::Positive), 5);
+        assert_eq!(stacks_of_polarity(&state, 0, BuffPolarity::Negative), 0);
+
+        // 非应对成功：只施加基础 -5。
+        let mut state = create_test_battle_state();
+        {
+            let mut ctx = EngineContext::new(&mut state, 0, 1);
+            effect.apply_after_damage(&mut ctx, 0, 1, &BattleSkillSpec::default(), &DamageResult::new(100, 80, 80, 1.0, 1, 100));
+        }
+        assert_eq!(stacks_of_polarity(&state, 0, BuffPolarity::Negative), -5);
+        assert_eq!(stacks_of_polarity(&state, 0, BuffPolarity::Positive), 0);
     }
 }

@@ -11,6 +11,7 @@
 //!
 //! 输出 `bundle_replay_probe/v1`：三域计数 + 首分叉（带 comparable 回填）+ 原因直方图。
 //! 退出码：0 成功；2 用法/解析失败（不产出半份报告）。
+#![recursion_limit = "256"]
 
 use std::collections::BTreeMap;
 use std::io::Read;
@@ -234,7 +235,14 @@ fn main() {
         "actor_overrides": result.actor_overrides,
         "injected_effects": result.injected_effects,
         "unmapped_effects": result.unmapped_effects,
+        "unmapped_effect_ids": result.unmapped_effect_ids,
         "effects_turns_skipped": result.effects_turns_skipped,
+        "weather_applied": result.weather_applied,
+        "weather_unknown": result.weather_unknown,
+        "skill_runtime_applied": result.skill_runtime_applied,
+        "skill_runtime_missing": result.skill_runtime_missing,
+        "observed_cast_cleared_cooldown": result.observed_cast_cleared_cooldown,
+        "pause_resumes": result.pause_resumes,
         "initial_anchor": result.initial_anchor,
         "first_divergence": {
             "step": if req["anchor"].as_str().unwrap_or("start") == "each_turn" {
