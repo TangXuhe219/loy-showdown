@@ -1,4 +1,4 @@
-use crate::abilities::ability_hooks::DamageSource;
+use crate::abilities::ability_hooks::{CounterAttack, DamageSource};
 use crate::abilities::r#trait::Trait;
 use crate::models::battle_state::BattleState;
 
@@ -18,11 +18,19 @@ impl Trait for PolarizationTrait {
         state: &BattleState,
         defender_idx: usize,
         attack_type: &str,
-        _source: DamageSource,
+        source: DamageSource,
         _effective_cost: i32,
     ) -> f64 {
-        // 查询防御方携带技能的系别集合（含本系技能）
         let defender = state.sides[defender_idx].current_pet();
+        // 刺肤是当前唯一的无属性反击。仅在偏振匹配时按普通系查当前技能面，
+        // 不改变反击的本系、克制或其他受击特性。镜像反射会整场替换原技能。
+        if source == DamageSource::CounterAttack && attack_type == CounterAttack::TYPELESS_TYPE {
+            let has_normal = (0..)
+                .map_while(|slot| defender.action_skill_ref(slot).map(|skill| (slot, skill)))
+                .any(|(slot, skill)| !defender.vacant_morph(slot) && skill.r#type == "normal");
+            return if has_normal { Self::DAMAGE_REDUCE_MODIFIER } else { 1.0 };
+        }
+
         let carried_types: std::collections::HashSet<&str> =
             defender.spec.skills.iter().map(|s| s.r#type.as_str()).collect();
 
