@@ -723,6 +723,30 @@ fn hard_gate_deals_counter_damage_on_counter() {
     assert!(dealt > 0, "官方文本「并造成90威力物伤」→ 敌方应掉血（实际 {dealt}）");
 }
 
+#[test]
+fn defense_counter_checks_carried_type_for_polarization() {
+    for name in ["硬门", "听桥"] {
+        let run = |carried: &str, ability: Option<&str>| {
+            let engine = engine();
+            let mut state = battle_with_defense(skill(name, 0, 1, "defense", "none"));
+            let target = state.sides[1].current_pet_mut();
+            target.spec.trait_name = ability.map(str::to_owned);
+            let mut extra = skill("备用", 0, 1, "status", "none");
+            extra.r#type = carried.into();
+            target.spec.skills.push(extra);
+            engine.execute_pre_action(&mut state);
+            let hp = state.sides[1].current_pet().current_hp;
+            engine.execute_turn(&mut state, use_skill(0), use_skill(0));
+            hp - state.sides[1].current_pet().current_hp
+        };
+        let base = run("fighting", None);
+        assert!(base > 0);
+        assert_eq!(run("fire", Some("偏振")), base);
+        let reduced = run("fighting", Some("偏振"));
+        assert!((reduced * 5 - base * 3).abs() < 5, "{name}: {base} -> {reduced}");
+    }
+}
+
 /// 无畏之心（防御 vs 攻击）：减伤 100% ⇒ 本回合不受伤，且被减免的伤害转为回复。
 #[test]
 fn fearless_heart_converts_reduced_damage_to_heal() {

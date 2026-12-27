@@ -1386,6 +1386,12 @@ impl SkillPhaseResolver {
         };
         let counter_attacker = state.sides[countering_idx].current_pet().clone();
         let counter_defender = state.sides[opponent_idx].current_pet().clone();
+        let incoming = engine.ability_hooks.get_incoming_damage_modifier(
+            state, opponent_idx, &spec.r#type, DamageSource::CounterAttack, spec.energy_cost,
+        );
+        if incoming <= 0.0 {
+            return;
+        }
         let damage = engine.calculate_skill_damage(
             &counter_attacker,
             &counter_defender,
@@ -1396,7 +1402,7 @@ impl SkillPhaseResolver {
             0.0,
             0.0,
             None,
-            1.0,
+            incoming,
             0,
             1.0,
             // ADR-334：应对反击不采集推演（推演只描述主伤害结算）。
