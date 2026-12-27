@@ -1354,12 +1354,38 @@ impl SkillPhaseResolver {
         let _ = skill_index; // 槽位预留（冷却按技能名记录，与覆写通道同 key）
     }
 
+    /// 听桥先手结算。只读预演被应对招式的单段显示威力，不消费下次攻击增益，
+    /// 不把防御减伤、生命封顶、攻防面板比或连击次数带入反击。
+    fn countered_display_power(
+        state: &BattleState,
+        engine: &BattleEngine,
+        countering_idx: usize,
+    ) -> Option<f64> {
+        let side = state.opponent_index(countering_idx);
+        let skill = state.phase_context.countered_skill_specs.get(&countering_idx)?;
+        let attacker = state.sides[side].current_pet();
+        let cost = state.phase_context.selected_skill_indices_this_turn[side]
+            .map(|slot| Self::preview_effective_energy_cost(state, engine, side, slot))
+            .unwrap_or(skill.energy_cost);
+        let mut derivation = crate::models::damage_derivation::DamageDerivation::default();
+        Self::calculate_damage(
+            state, engine, side, countering_idx, skill, cost,
+            attacker.next_attack_power_multiplier.filter(|m| *m > 0.0).unwrap_or(1.0),
+            attacker.next_attack_power_flat_bonus.unwrap_or(0),
+            Some(&mut derivation),
+        );
+        Some(derivation.formula.display_power)
+    }
+
     /// 「应对后对敌方造成反击伤害」消费端（官方文本：听桥 / 硬门）。
     ///
     /// 技能效果在应对成功时经 `set_counter_damage_on_hit` 置位（威力/系别/类别）；
     /// 此处立即结算一次独立伤害（不扣能量、不触发反击/特性链以免递归）并清空标记。
     /// 放在**应对后置效果**处而非受击处：硬门会打断被应对技能，被应对技能可能不落地。
-    fn resolve_counter_damage(state: &mut BattleState, engine: &BattleEngine, countering_idx: usize) {
+    fn resolve_counter_damage(
+        state: &mut BattleState, engine: &BattleEngine, countering_idx: usize,
+        responder: &BattleSkillSpec,
+    ) {
         let opponent_idx = state.opponent_index(countering_idx);
         if state.sides[opponent_idx].current_pet().fainted {
             return;
@@ -1372,6 +1398,18 @@ impl SkillPhaseResolver {
             return;
         };
         state.sides[countering_idx].current_pet_mut().counter_damage_on_hit = None;
+        // 保留技能表和状态中的整型威力。听桥的小数部分通过现有威力乘区传递。
+        let (power, power_delta) = if responder.name == "听桥" {
+            let Some(display) = Self::countered_display_power(state, engine, countering_idx) else {
+                return;
+            };
+            if display <= 0.0 {
+                return;
+            }
+            (1, display - 1.0)
+        } else {
+            (power, 0.0)
+        };
         if power <= 0 {
             return;
         }
@@ -1393,7 +1431,7 @@ impl SkillPhaseResolver {
             countering_idx,
             opponent_idx,
             &|_, _| 0.0,
-            0.0,
+            power_delta,
             0.0,
             None,
             1.0,
@@ -2013,7 +2051,7 @@ impl SkillPhaseResolver {
                     });
                 });
                 // 应对反击伤害（官方文本：听桥 = 被应对技能威力；硬门 = 90 威力物伤）
-                Self::resolve_counter_damage(state, engine, attacker_idx);
+                Self::resolve_counter_damage(state, engine, attacker_idx, &skill);
             }
             // ADR-042：引力偏转应对分支——以魔法伤害触发敌方（攻击方）星陨效果，
             // 走统一引爆漏斗（正常消耗层数，用户口径 2026-09-16）。
@@ -2670,7 +2708,7 @@ impl SkillPhaseResolver {
                 );
             });
             // 应对反击伤害（同状态/防御路径：应对成功后立即结算）
-            Self::resolve_counter_damage(state, engine, attacker_idx);
+            Self::resolve_counter_damage(state, engine, attacker_idx, &skill);
         }
 
         // ── 6.7 击败触发（对齐 Dart 步骤6.7：defenderDefeated && 攻击方存活）──

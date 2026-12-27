@@ -251,6 +251,29 @@ fn fire_shield_reduction_and_burn_counter() {
     );
 }
 
+#[test]
+fn listening_bridge_tracks_one_hit_before_reduction() {
+    let run = |name: &str, multiplier, hits, attack_type: &str| {
+        let engine = engine();
+        let mut state = battle_with_defense(skill(name, 0, 1, "defense", "none"));
+        let attacker = state.sides[1].current_pet_mut();
+        attacker.next_attack_power_multiplier = multiplier;
+        attacker.spec.skills[0].max_hits = Some(hits);
+        attacker.spec.skills[0].r#type = attack_type.into();
+        engine.execute_pre_action(&mut state);
+        let hp = state.sides[1].current_pet().current_hp;
+        engine.execute_turn(&mut state, use_skill(0), use_skill(0));
+        (hp - state.sides[1].current_pet().current_hp, state.sides[0].current_pet().current_hp)
+    };
+    let (base, remaining) = run("听桥", None, 1, "normal");
+    let (boosted, after_boost) = run("听桥", Some(2.0), 1, "normal");
+    assert!(base > 0 && (boosted - base * 2).abs() <= 1, "{base} -> {boosted}");
+    assert!(after_boost < remaining, "预览不能消耗下次攻击倍率");
+    assert_eq!(run("听桥", None, 2, "normal").0, base);
+    assert!(run("听桥", None, 1, "fire").0 < base);
+    assert_eq!(run("硬门", Some(2.0), 1, "normal").0, run("硬门", None, 1, "normal").0);
+}
+
 /// 硬门（防御 vs 攻击）：无减伤（数据列 0.0），应对成功必须**打断**被应对技能。
 #[test]
 fn hard_gate_interrupts_on_counter() {
