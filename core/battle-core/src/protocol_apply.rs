@@ -633,6 +633,8 @@ pub struct TruthRow {
     /// 当前有效等级（ADR-338 `0x131a state.f91`）；`Some(<=0)` 视为未观测。
     pub level: Option<i32>,
     pub fainted: Option<bool>,
+    /// 特性名（协议 `traitName`；`None` = 本行未观测）。
+    pub trait_name: Option<String>,
     /// 行级协议效果账（ADR-429 批 2；空 = 本行无效果观测）。键名与 wasm 现行契约一致
     /// （`effects: [{id, stacks, name}]`）。
     pub effects: Vec<crate::protocol_effects::ProtocolEffect>,
@@ -719,6 +721,11 @@ impl TruthRow {
             energy: i32_of("energy"),
             level: i32_of("level"),
             fainted: row.get("fainted").and_then(|x| x.as_bool()),
+            trait_name: row
+                .get("traitName")
+                .and_then(|x| x.as_str())
+                .filter(|s| !s.is_empty())
+                .map(|s| s.to_string()),
             effects: row
                 .get("effects")
                 .and_then(|x| x.as_array())
@@ -1207,7 +1214,23 @@ pub fn apply_skill_runtime_truth(
             let idx = rt
                 .charging_skill_name
                 .as_deref()
-                .and_then(&find_idx);
+                .and_then(&find_idx)
+                .or_else(|| {
+                    // 协议 f35 可能给技能 uid（如 710038000 = 7100380×100；100368 T7
+                    // 画龙点睛），charging_skill_name 解析不到时按 id / id÷100 精确匹配
+                    // 运行时技能面（仅当可整除 100 才试归一，不猜）。
+                    let mut candidates = vec![id];
+                    if id % 100 == 0 {
+                        candidates.push(id / 100);
+                    }
+                    candidates.into_iter().find_map(|cid| {
+                        let target_dash = format!("skill_{cid}");
+                        let target_plain = cid.to_string();
+                        runtime_skills
+                            .iter()
+                            .position(|s| s.id == target_dash || s.id == target_plain)
+                    })
+                });
             match idx {
                 Some(i) => {
                     pet.charging_skill_index = Some(i as i32);
@@ -1225,6 +1248,102 @@ pub fn apply_skill_runtime_truth(
         observed: true,
         cooldown_missing,
         charging_missing,
+    }
+}
+
+/// 契约层技能回合态观测（`battle_session_replay`）→ 引擎单点 [apply_skill_runtime_truth]。
+///
+/// 单点：回放驱动器与 `engine_replay_probe` 内部推演共用，禁止各自复制 `TruthSkillRuntime` 装配。
+pub fn apply_skill_runtime_obs(
+    pet: &mut PetBattleState,
+    row: &battle_record::session_replay::PetSkillRuntimeObs,
+) -> SkillRuntimeTruth {
+    let rt = TruthSkillRuntime {
+        observed: true,
+        charging_skill_id: row.charging_skill_id,
+        charging_skill_name: row.charging_skill_name.clone(),
+        skills: row
+            .skills
+            .iter()
+            .map(|s| TruthSkillRuntimeSkill {
+                name: s.name.clone(),
+                skill_id: s.skill_id,
+                state: s.state,
+                cd_round: s.cd_round,
+            })
+            .collect(),
+    };
+    let truth = apply_skill_runtime_truth(pet, &rt);
+    truth
+}
+
+/// ADR-560：协议 skillState 携带真实技能槽位号（f25 slot，1..=4 = 携带技
+/// 1..4 号位；12/13 = 特性/通用）。正位宝剑/宝剑王派等号位门禁依赖
+/// `skill_slot_order`，旧回放按 bundle 面下标固定，旋转/传动后整片禁错
+/// （Table2 trait_skill_slot_disabled）。按协议号位重排携带技，其余面内技能
+/// （特性伪技/通用/愿力）按原序附后。
+///
+/// **调用时机**：必须在 `execute_pre_action`（phase 1.8 技能传动会重算
+/// `skill_slot_order`）之后调用，否则协议号位会被传动再转一次；协议回合帧
+/// 的号位是已含本轮传动结果的当回合真值。
+pub fn apply_skill_slot_order_obs(
+    pet: &mut PetBattleState,
+    row: &battle_record::session_replay::PetSkillRuntimeObs,
+) {
+    let bar_len = pet.spec.skills.len().min(4);
+    if bar_len < 2 {
+        return;
+    }
+    let mut slot_pairs: Vec<(i32, usize)> = Vec::new();
+    for s in &row.skills {
+        let Some(slot) = s.slot.filter(|v| (1..=bar_len as i32).contains(v)) else { continue };
+        let idx = pet.spec.skills.iter().position(|spec| {
+            s.skill_id.is_some_and(|id| {
+                spec.id == format!("skill_{id}") || spec.id == id.to_string()
+            }) || s.name.as_deref().is_some_and(|name| {
+                spec.name == name
+                    || crate::models::battle_skill_spec::BattleSkillSpec::base_skill_name(name)
+                        == spec.name.as_str()
+            })
+        });
+        if let Some(idx) = idx {
+            if !slot_pairs.iter().any(|(_, existing)| *existing == idx) {
+                slot_pairs.push((slot, idx));
+            }
+        }
+    }
+    // ADR-565：只有协议快照覆盖**完整携带四技**（每号位都观测到）才覆盖号位序；
+    // 旧实现 slot_pairs.len()>=2 即把子集按相对顺序压到 0..k-1（如仅观测到 3/4 号位
+    // 的钢铁洪流+冰晶坠被压成 1/2 号位），既篡改绝对号位也每回合压掉 1.8 传动结果。
+    if slot_pairs.len() == bar_len {
+        slot_pairs.sort_by_key(|(slot, _)| *slot);
+        let mut order: Vec<i32> = vec![-1; pet.spec.skills.len()];
+        for (slot, idx) in &slot_pairs {
+            let pos = (*slot - 1) as usize;
+            if pos < bar_len {
+                order[pos] = *idx as i32;
+            }
+        }
+        let mut rest = Vec::new();
+        for idx in 0..pet.spec.skills.len() {
+            if !slot_pairs.iter().any(|(_, existing)| *existing == idx) {
+                rest.push(idx as i32);
+            }
+        }
+        let mut rest_iter = rest.into_iter();
+        for cell in order.iter_mut() {
+            if *cell < 0 {
+                if let Some(next) = rest_iter.next() {
+                    *cell = next;
+                }
+            }
+        }
+        for idx in rest_iter {
+            order.push(idx);
+        }
+        if order.len() == pet.spec.skills.len() && order.iter().all(|v| *v >= 0) {
+            pet.skill_slot_order = order;
+        }
     }
 }
 
@@ -1258,6 +1377,10 @@ pub fn apply_truth_frame(state: &mut BattleState, frame: &TruthFrame) -> TruthWr
         // 湿印记侧级聚合（ADR-429 批 2）：任一行带湿族效果即触写/清队伍主印记位。
         let mut side_wet: i32 = 0;
         let mut side_wet_touched = false;
+        // 中毒印记侧级聚合（2026-12-25）：毒印族 20070011/12 由 receipt 返回，
+        // 侧级写 `MarkType::Poison`（不再作为宠物级中毒状态）。
+        let mut side_poison_mark: i32 = 0;
+        let mut side_poison_mark_touched = false;
         for row in rows {
             // 身份解析（ADR-329 D1 单一实现）：只为拿到引擎槽位。
             let key = RowKey {
@@ -1348,6 +1471,8 @@ pub fn apply_truth_frame(state: &mut BattleState, frame: &TruthFrame) -> TruthWr
                 receipt.effects_unmapped += eff_receipt.unmapped;
                 side_wet = side_wet.max(eff_receipt.wet_stacks);
                 side_wet_touched = true;
+                side_poison_mark = side_poison_mark.max(eff_receipt.poison_mark_stacks);
+                side_poison_mark_touched = true;
             } else {
                 // 萌化层数快照重建（DBT-ENGINE-054）：本行无效果账 ⇒ 视同协议效果全量为空
                 // ⇒ 萌化目标 0（解除萌化 / 上次带层本帧消失 ⇒ 沿链回升）。
@@ -1363,6 +1488,10 @@ pub fn apply_truth_frame(state: &mut BattleState, frame: &TruthFrame) -> TruthWr
         // 湿印记侧级聚合（一支一主位；0 且当前为湿 ⇒ 清）。
         if side_wet_touched {
             crate::protocol_effects::apply_wet_mark(side, side_wet);
+        }
+        // 中毒印记侧级聚合（队伍级负印记；快照权威，0 ⇒ 清）。
+        if side_poison_mark_touched {
+            crate::protocol_effects::apply_poison_mark(side, side_poison_mark);
         }
     }
 
@@ -1382,6 +1511,57 @@ pub fn apply_truth_frame(state: &mut BattleState, frame: &TruthFrame) -> TruthWr
     // 顶层天气真值（ADR-429 批 2；未建模键单点拒写，不猜）。
     if let Some((key, expire)) = &frame.weather {
         crate::protocol_effects::apply_weather_truth(state, key, *expire);
+    }
+    receipt
+}
+
+/// 与 [`apply_truth_frame`] 同义，但在「存活旧宠 → 存活新宠」的出战位切换后补齐引擎
+/// 换人阶段钩子（`invoke_initial_entry` 落雷 +40、孤傲/下黑手对手响应、`_activeSwitchEntry`
+/// 等）。2026-12-25 定因：`apply_active_slot` 只改 `current_idx`，FFI live 真值路径因此
+/// 丢失全部换人阶段钩子；wasm 侧同理另有独立注入路径。
+///
+/// 只在旧宠**未阵亡**时补主动换人钩子；阵亡换入仍由既有阵亡换人链路（entryType=Faint）
+/// 负责，不在此重复触发。
+pub fn apply_truth_frame_with_switch_hooks(
+    state: &mut BattleState,
+    engine: &crate::engine::battle_engine::BattleEngine,
+    frame: &TruthFrame,
+) -> TruthWriteReceipt {
+    let my_idx = frame.my_index.min(1);
+    let sides = [my_idx, 1 - my_idx];
+    let before: Vec<Option<(usize, bool)>> = sides
+        .iter()
+        .map(|&side| {
+            state.sides.get(side).map(|s| {
+                let idx = s.current_idx;
+                let fainted = s.pets.get(idx).map(|p| p.fainted).unwrap_or(true);
+                (idx, fainted)
+            })
+        })
+        .collect();
+    let receipt = apply_truth_frame(state, frame);
+    let mut switches: Vec<(usize, usize, usize)> = Vec::new();
+    for (i, &side) in sides.iter().enumerate() {
+        let Some((old_idx, old_fainted)) = before[i] else {
+            continue;
+        };
+        let Some(s) = state.sides.get(side) else {
+            continue;
+        };
+        if s.current_idx == old_idx || old_fainted {
+            continue;
+        }
+        let new_idx = s.current_idx;
+        let new_alive = s
+            .pets
+            .get(new_idx)
+            .is_some_and(|p| !p.fainted && !p.is_placeholder);
+        if new_alive {
+            switches.push((side, old_idx, new_idx));
+        }
+    }
+    if !switches.is_empty() {
+        crate::protocol_switch::apply_protocol_active_switches(state, engine, &switches);
     }
     receipt
 }
@@ -2293,5 +2473,120 @@ mod tests {
         let v2 = serde_json::json!({"myIndex": 0, "weather": {"key": "dreamland"}});
         let _ = apply_truth_wire(&mut state, &v2);
         assert_eq!(state.weather, Weather::Rain, "未建模键拒写");
+    }
+
+    /// 2026-12-25：协议中毒印记（20070011/12）→ 侧级 MarkType::Poison（队伍级），
+    /// 不写成精灵级中毒状态；快照随后不含毒印 ⇒ 按快照清除。
+    #[test]
+    fn wire_poison_mark_routes_to_side_mark_not_pet_status() {
+        use crate::models::status_effect::StatusType;
+        use crate::models::team_mark::MarkType;
+        let mut state = wire_state();
+        let v = serde_json::json!({
+            "myIndex": 0,
+            "sides": {
+                "my": [],
+                "enemy": [{
+                    "slot": 1,
+                    "effects": [{"id": 20070011, "stacks": 3, "name": "中毒印记"}]
+                }]
+            }
+        });
+        let r = apply_truth_wire(&mut state, &v);
+        assert_eq!(r.effects_applied, 1);
+        assert_eq!(state.sides[1].stacks_of(MarkType::Poison), 3);
+        assert!(
+            !state.sides[1].pets[0]
+                .status_effects
+                .iter()
+                .any(|s| s.r#type == StatusType::Poison),
+            "毒印不得写成宠物级中毒状态"
+        );
+        // 下一帧带别的效果（无 20070011/12）⇒ 快照权威清除毒印。
+        let v2 = serde_json::json!({
+            "myIndex": 0,
+            "sides": {
+                "my": [],
+                "enemy": [{
+                    "slot": 1,
+                    "effects": [{"id": 20070020, "stacks": 1, "name": "灼烧"}]
+                }]
+            }
+        });
+        let _ = apply_truth_wire(&mut state, &v2);
+        assert_eq!(state.sides[1].stacks_of(MarkType::Poison), 0);
+    }
+
+    /// 2026-12-25：FFI 真值帧切出战位（旧宠存活）必须补跑换人阶段钩子——
+    /// 落雷每次入场即时 +40 不得因 apply_active_slot 直切 current_idx 而丢失。
+    #[test]
+    fn truth_frame_active_switch_runs_entry_hooks() {
+        let my = build_side(
+            0,
+            &[pet("我方甲", 100, &[]), pet("我方乙", 90, &["落雷"])],
+            Some(0),
+        );
+        let enemy = build_side(1, &[pet("敌方甲", 110, &[])], Some(0));
+        let mut state = BattleState::default();
+        state.sides = vec![my, enemy];
+        let engine = crate::engine::battle_engine::BattleEngine::new(None, None, |_a, _b| 1.0);
+        let mut frame = TruthFrame::default();
+        frame.my_active = Some(2); // 1-based 槽 2 → 引擎下标 1
+        let receipt = apply_truth_frame_with_switch_hooks(&mut state, &engine, &frame);
+        assert_eq!(receipt.active_set, 1);
+        assert_eq!(state.sides[0].current_idx, 1);
+        let delta = state.sides[0].pets[1]
+            .skill_overrides
+            .get("落雷")
+            .map(|o| o.power_delta)
+            .unwrap_or(0);
+        assert_eq!(delta, 40, "FFI 主动换入应补触发落雷入场 +40");
+    }
+
+    /// ADR-560/564：协议 skillState 槽位号重锚 `skill_slot_order`（1..=4 携带技号位，
+    /// 0/12/13 等非携带位忽略）；只有覆盖完整携带四技的快照才覆盖号位序。
+    #[test]
+    fn skill_slot_order_obs_reorders_carried_skills_by_protocol_slot() {
+        let spec = BattlePetSpec {
+            id: "p0".into(),
+            name: "甲".into(),
+            skills: vec![
+                crate::models::battle_skill_spec::BattleSkillSpec { id: "s_a".into(), name: "甲技".into(), ..Default::default() },
+                crate::models::battle_skill_spec::BattleSkillSpec { id: "s_b".into(), name: "乙技".into(), ..Default::default() },
+                crate::models::battle_skill_spec::BattleSkillSpec { id: "s_c".into(), name: "丙技".into(), ..Default::default() },
+                crate::models::battle_skill_spec::BattleSkillSpec { id: "s_d".into(), name: "丁技".into(), ..Default::default() },
+                crate::models::battle_skill_spec::BattleSkillSpec { id: "s_t".into(), name: "特性技".into(), ..Default::default() },
+            ],
+            ..Default::default()
+        };
+        let mut pet = PetBattleState::new(spec, 0, 300, 10, 10);
+        let obs = |name: &str, slot: i32| battle_record::session_replay::SkillStateObs {
+            skill_id: None,
+            name: Some(name.into()),
+            state: None,
+            slot: Some(slot),
+            cd_round: None,
+        };
+        let mut row = battle_record::session_replay::PetSkillRuntimeObs {
+            side: 0,
+            slot: 0,
+            skills: vec![
+                obs("乙技", 1),
+                obs("丙技", 2),
+                obs("甲技", 0), // 非携带位 ⇒ 忽略
+                obs("特性技", 12), // 特性位 ⇒ 忽略
+            ],
+            charging_skill_id: None,
+            charging_skill_name: None,
+        };
+        // 快照只观测到 2/4 携带位：不得把子集压成 1/2 号位，保持原序。
+        apply_skill_slot_order_obs(&mut pet, &row);
+        assert_eq!(pet.skill_slot_order, vec![0, 1, 2, 3, 4]);
+
+        // 覆盖完整携带四技（号位 4=甲技）才按绝对号位重排；特性位 12 忽略并附后。
+        row.skills.push(obs("甲技", 4));
+        row.skills.push(obs("丁技", 3));
+        apply_skill_slot_order_obs(&mut pet, &row);
+        assert_eq!(pet.skill_slot_order, vec![1, 2, 3, 0, 4]);
     }
 }

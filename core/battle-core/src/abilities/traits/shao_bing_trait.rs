@@ -9,8 +9,7 @@ pub struct ShaoBingTrait;
 
 impl Trait for ShaoBingTrait {
     fn on_turn_start(&self, ctx: &mut dyn EffectContext, side_idx: usize) {
-        let predicted = ctx.get_predicted_max_incoming_damage(side_idx);
-        if predicted >= ctx.get_current_hp(side_idx) {
+        if ctx.would_incoming_damage_defeat(side_idx) {
             ctx.add_trait_buff(side_idx, "哨兵", 1);
         }
     }

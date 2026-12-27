@@ -416,17 +416,34 @@ struct EffectiveStatParts {
     defense_mult: f64,
     physical_defense_mult: f64,
     magic_defense_mult: f64,
+    /// 四通道净增量（0.10×层数 + 条件加成，未做正/负映射）；供伤害公式按
+    /// `calculate_attack_defense_rank_modifier` 拆成提升/降低率。
+    physical_attack_delta: f64,
+    magic_attack_delta: f64,
+    physical_defense_delta: f64,
+    magic_defense_delta: f64,
     speed: i32,
 }
 
 /// 伤害入口用的四通道倍率（DBT-ENGINE-052）：游戏把能力等级/条件加成倍率作为**不取整**
-/// 修饰符乘进伤害公式。`attack` 等已合并双攻/双防通道与单侧通道（`attack_mult × physical_attack_mult`）。
+/// 修饰符乘进伤害公式。`attack` 等已合并双攻/双防条件通道与能力等级单侧通道（ADR-565 起
+/// 同一通道净加法合并，不再把双攻条件与物攻等级分成两个相乘倍率）。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct EffectiveDamageMultipliers {
     pub attack: f64,
     pub magic_attack: f64,
     pub defense: f64,
     pub magic_defense: f64,
+    /// 正/负增量拆分（`calculate_attack_defense_rank_modifier` 的分子/分母通道）：
+    /// 攻方提升 + 守方降低进分子，攻方降低 + 守方提升进分母。
+    pub attack_increase: f64,
+    pub attack_decrease: f64,
+    pub magic_attack_increase: f64,
+    pub magic_attack_decrease: f64,
+    pub defense_increase: f64,
+    pub defense_decrease: f64,
+    pub magic_defense_increase: f64,
+    pub magic_defense_decrease: f64,
 }
 
 impl PetBattleState {
@@ -591,6 +608,12 @@ impl PetBattleState {
         if target == self.spec.level {
             return None;
         }
+        // 圣龙的心愿「入场前等级+2」只抬战斗等级（等级系数/守护阈值），不重算六维
+        // 面板：144236 T24 为梦想兜底入场 60→84，观测伤害按 60 级防御 219 结算
+        // （引擎按 84 级重算 254 → 252 vs 观测 293 精确反推 219）。
+        if self.spec.trait_name.as_deref() == Some("圣龙的心愿") {
+            return None;
+        }
         // 基础等级非法（合成夹具常为 0 / 未注入）⇒ 无法换算（不猜）。
         if self.spec.level < Self::LEVEL_MIN {
             return None;
@@ -681,6 +704,14 @@ impl PetBattleState {
         &self,
         conditional_stat_bonus: &dyn Fn(&str) -> f64,
     ) -> EffectiveStatParts {
+        self.effective_stat_parts_mode(conditional_stat_bonus, false)
+    }
+
+    fn effective_stat_parts_mode(
+        &self,
+        conditional_stat_bonus: &dyn Fn(&str) -> f64,
+        linear_negative: bool,
+    ) -> EffectiveStatParts {
         use damage_core::PetStats;
         use super::buff::{BuffType, NegativeBuffType, PositiveBuffType};
 
@@ -702,10 +733,8 @@ impl PetBattleState {
         // 恒为 ±0.10×整数层 ⇒ 先按通道整数求和、再一次乘 0.10，聚合结果与
         // HashMap 迭代序完全无关（此前 f64 逐项累加在多 buff 叠加落 IEEE 舍入
         // 边界时可随迭代序差 1 点属性）。
-        let mut atk_stacks: i64 = 0; // 'attack' 双攻通道
-        let mut phys_atk_stacks: i64 = 0; // 仅物攻
+        let mut phys_atk_stacks: i64 = 0; // 仅物攻（含 Typed Attack / Positive AttackUp）
         let mut magic_atk_stacks: i64 = 0; // 仅魔攻
-        let mut def_stacks: i64 = 0; // 'defense' 双防通道
         let mut phys_def_stacks: i64 = 0; // 仅物防
         let mut magic_def_stacks: i64 = 0; // 仅魔防
         let mut spd_mult = 1.0; // 速度百分比（仅条件被动 'speed' 通道）
@@ -795,23 +824,32 @@ impl PetBattleState {
         // `calculate_attack_defense_rank_modifier`（降幅进分母）都不一致：语料里攻方带
         // 负层数的伤害行 29 行（全部同时带未建模效果），线性 0/29 命中、倒数 15/29 精确命中。
         // 正层数 / 正向条件加成的算术顺序未变（与旧实现逐位一致）。
-        let stat_multiplier = |stacks: i64, stat: &str| {
+        // ADR-153：特性条件加成（双攻/双防通用键）与能力等级（单侧键）在**同一通道
+        // 加法合并**后再过一次正/负映射；旧实现把双攻通道与物攻通道分别算倍率再相乘，
+        // 导致「渗透 + 物攻等级提升」等组合被算成 (1+0.8)×(1+0.8)=3.24 而非 2.6。
+        let stat_net_delta = |stacks: i64, stats: &[&str]| -> f64 {
             let buff_delta = 0.10 * stacks as f64;
-            let conditional_delta = conditional_stat_bonus(stat);
-            let net_delta = buff_delta + conditional_delta;
-            if net_delta < 0.0 {
+            let conditional_delta: f64 = stats.iter().map(|stat| conditional_stat_bonus(stat)).sum();
+            buff_delta + conditional_delta
+        };
+        let multiplier_from_delta = |net_delta: f64| -> f64 {
+            if net_delta < 0.0 && !linear_negative {
                 1.0 / (1.0 - net_delta)
             } else {
-                1.0 + buff_delta + conditional_delta
+                1.0 + net_delta
             }
         };
-        let atk_mult = stat_multiplier(atk_stacks, "attack"); // 'attack' 双攻通道
-        let phys_atk_mult = stat_multiplier(phys_atk_stacks, "physicalAttack"); // 仅物攻
-        let magic_atk_mult = stat_multiplier(magic_atk_stacks, "magicAttack"); // 仅魔攻
+        let atk_mult = 1.0; // 双攻条件通道已并入 physicalAttack / magicAttack 合并键
+        let phys_atk_delta = stat_net_delta(phys_atk_stacks, &["physicalAttack", "attack"]);
+        let magic_atk_delta = stat_net_delta(magic_atk_stacks, &["magicAttack", "attack"]);
+        let phys_atk_mult = multiplier_from_delta(phys_atk_delta);
+        let magic_atk_mult = multiplier_from_delta(magic_atk_delta);
         spd_mult += conditional_stat_bonus("speed");
-        let def_mult = stat_multiplier(def_stacks, "defense");
-        let phys_def_mult = stat_multiplier(phys_def_stacks, "physicalDefense");
-        let magic_def_mult = stat_multiplier(magic_def_stacks, "magicDefense");
+        let def_mult = 1.0; // 双防条件通道已并入 physicalDefense / magicDefense 合并键
+        let phys_def_delta = stat_net_delta(phys_def_stacks, &["physicalDefense", "defense"]);
+        let magic_def_delta = stat_net_delta(magic_def_stacks, &["magicDefense", "defense"]);
+        let phys_def_mult = multiplier_from_delta(phys_def_delta);
+        let magic_def_mult = multiplier_from_delta(magic_def_delta);
 
         // 速度固定值通道 1（"契约的形状"咕噜球：绝缘球 +50 / 淘沙球对手 -40；无该标记时为 0）
         let speed_flat = self.trait_buffs.get("契约的形状-speedFlat").copied().unwrap_or(0);
@@ -843,6 +881,10 @@ impl PetBattleState {
             defense_mult: def_mult,
             physical_defense_mult: phys_def_mult,
             magic_defense_mult: magic_def_mult,
+            physical_attack_delta: phys_atk_delta,
+            magic_attack_delta: magic_atk_delta,
+            physical_defense_delta: phys_def_delta,
+            magic_defense_delta: magic_def_delta,
             speed: speed_value,
         }
     }
@@ -855,7 +897,32 @@ impl PetBattleState {
     ) -> damage_core::PetStats {
         use damage_core::PetStats;
         let p = self.effective_stat_parts(conditional_stat_bonus);
-        // 聚合倍率：双攻/双防通道 × 单侧通道，clamp ≥1 防除零
+        // 聚合倍率：双攻/双防条件通道已并入单侧通道净加法合并，clamp ≥1 防除零
+        let clamp_pos = |v: f64| v.max(1.0).round() as i32;
+        PetStats::new(
+            self.max_hp,
+            clamp_pos(p.base.attack as f64 * p.attack_mult * p.physical_attack_mult),
+            clamp_pos(p.base.magic_attack as f64 * p.attack_mult * p.magic_attack_mult),
+            clamp_pos(p.base.defense as f64 * p.defense_mult * p.physical_defense_mult),
+            clamp_pos(p.base.magic_defense as f64 * p.defense_mult * p.magic_defense_mult),
+            p.speed,
+        )
+    }
+
+    /// ADR-571 D32：条件类技能（鸣沙陷阱/闪击）比较双方有效属性时，负向能力等级
+    /// 按**线性** `base × (1 + 0.1×层数)` 计入（而非伤害乘区的倒数口径）。
+    ///
+    /// 证据：257586 T18 鸣沙陷阱 攻击方 406 物防 183×1.6(渗透+12层)=292，
+    /// 守方 3 物防 175 带 20010070:8（物防 -8 层）→ 线性 175×0.2=35，差 257
+    /// → 档位 +130 → 威力 190 → 伤害 1450 与观测精确；倒数口径得 97，差 195
+    /// → 档位 +110 → 威力 170 → 引擎 1297 偏差。伤害公式本身仍走
+    /// `effective_damage_base` + rank_modifier（不受此方法影响）。
+    pub fn effective_stats_linear_negative(
+        &self,
+        conditional_stat_bonus: &dyn Fn(&str) -> f64,
+    ) -> damage_core::PetStats {
+        use damage_core::PetStats;
+        let p = self.effective_stat_parts_mode(conditional_stat_bonus, true);
         let clamp_pos = |v: f64| v.max(1.0).round() as i32;
         PetStats::new(
             self.max_hp,
@@ -890,11 +957,26 @@ impl PetBattleState {
             p.base.magic_defense.max(1),
             p.speed,
         );
+        let split = |delta: f64| -> (f64, f64) {
+            if delta >= 0.0 { (delta, 0.0) } else { (0.0, -delta) }
+        };
+        let (phys_atk_inc, phys_atk_dec) = split(p.physical_attack_delta);
+        let (magic_atk_inc, magic_atk_dec) = split(p.magic_attack_delta);
+        let (phys_def_inc, phys_def_dec) = split(p.physical_defense_delta);
+        let (magic_def_inc, magic_def_dec) = split(p.magic_defense_delta);
         let mult = EffectiveDamageMultipliers {
             attack: p.attack_mult * p.physical_attack_mult,
             magic_attack: p.attack_mult * p.magic_attack_mult,
             defense: p.defense_mult * p.physical_defense_mult,
             magic_defense: p.defense_mult * p.magic_defense_mult,
+            attack_increase: phys_atk_inc,
+            attack_decrease: phys_atk_dec,
+            magic_attack_increase: magic_atk_inc,
+            magic_attack_decrease: magic_atk_dec,
+            defense_increase: phys_def_inc,
+            defense_decrease: phys_def_dec,
+            magic_defense_increase: magic_def_inc,
+            magic_defense_decrease: magic_def_dec,
         };
         (base, mult)
     }
@@ -1013,8 +1095,14 @@ impl PetBattleState {
     ///
     /// 消费点：技能伤害结算的 `powerPercentDelta`（[crate::engine::skill_phase_resolver]）。
     /// 官方文本用例：「放晴」光系技能威力永久+50%（5 层 × 10%）。
+    ///
+    /// **协议快照去重**（ADR-561 续修）：同一 `(系别, 每层百分比)` 的
+    /// `PowerUpPercent` 既可能由引擎技能效果写入（放晴/点亮 source=None），又由
+    /// 协议快照 `20230900` 写入（source=Some("protocol")）；两者描述同一份游戏
+    /// 增益，相加会双计（实测 389162 虹光冲击 300 vs 观测 224）。同组同时存在
+    /// 时取两来源合计的较大值（协议滞后时保住引擎已累计值），不叠加。
     pub fn buff_power_percent_delta(&self, skill: &BattleSkillSpec) -> f64 {
-        let mut total = 0.0;
+        let mut by_source: HashMap<(&str, i32), (f64, f64)> = HashMap::new();
         for (key, entry) in self
             .buffs
             .iter()
@@ -1025,6 +1113,7 @@ impl PetBattleState {
                 positive_type: PositiveBuffType::PowerUpPercent,
                 per_stack_value,
                 element_type,
+                source,
                 ..
             } = key
             {
@@ -1033,10 +1122,26 @@ impl PetBattleState {
                         continue;
                     }
                 }
-                total += (*per_stack_value * entry.stacks) as f64 / 100.0;
+                let group = (element_type.as_deref().unwrap_or(""), *per_stack_value);
+                let bucket = by_source.entry(group).or_insert((0.0, 0.0));
+                let value = (*per_stack_value * entry.stacks) as f64 / 100.0;
+                if source.as_deref() == Some("protocol") {
+                    bucket.0 += value;
+                } else {
+                    bucket.1 += value;
+                }
             }
         }
-        total
+        by_source
+            .values()
+            .map(|(protocol, engine)| {
+                if *protocol > 0.0 && *engine > 0.0 {
+                    protocol.max(*engine)
+                } else {
+                    protocol + engine
+                }
+            })
+            .sum()
     }
 
     /// **增益层数**（官方术语 `desc_1012` 单点口径）。
@@ -1547,19 +1652,24 @@ impl PetBattleState {
         // 本技能威力**永久**+60」= 语义真源）：power_delta / cost_delta 字段文档即
         // 「**永久**变化量」——此前整表 clear 把永久累积随换人抹掉（光能聚集攒层换人
         // 归零 ⇒ 伤害低于实际，用户实测反馈）。改：永久字段换人存续，瞬态字段
-        //（应对减免/定时能耗/倍率/连击变化）照旧清，空条目回收。
+        //（应对减免/定时能耗/倍率）照旧清，空条目回收。
+        // 2026-12-26 ADR-561 续修：hit_count_delta 同样存续——全部写入方（趁火打劫/
+        // 叠势/乘胜追击/孢子爆散/聚盐/灵扰）官方文本均为「永久+X」，119706 厉毒修萝
+        // 换下返场后 趁火打劫 应保留击败累计 +2（观测 5 段；旧清理压回 3 段）。
         if !keep_skill_overrides {
             for ov in self.skill_overrides.values_mut() {
-                // 仅保留字段文档标注「永久变化量」的两项，其余瞬态字段（倍率/连击/
-                // 应对减免/定时能耗/持续回合/附加状态/透射/入场待结/迅捷授予）复位。
+                // 保留永久变化量三项；其余瞬态字段（倍率/应对减免/定时能耗/持续回合/
+                // 附加状态/透射/入场待结/迅捷授予）复位。
                 *ov = SkillOverride {
                     cost_delta: ov.cost_delta,
                     power_delta: ov.power_delta,
+                    hit_count_delta: ov.hit_count_delta,
                     ..SkillOverride::new()
                 };
             }
-            self.skill_overrides
-                .retain(|_, ov| ov.cost_delta != 0 || ov.power_delta != 0);
+            self.skill_overrides.retain(|_, ov| {
+                ov.cost_delta != 0 || ov.power_delta != 0 || ov.hit_count_delta != 0
+            });
         }
         self.triggered_burst_skill_names.clear();
         // Morph discounts are slot-local, never written to a named override.
@@ -2144,9 +2254,11 @@ impl PetBattleState {
                 break;
             }
         }
-        if !self.spec.stage_bases.is_empty() {
-            self.recompute_max_hp_after_devolution();
-        }
+        // 协议真值同步不重算 maxHp（与上方文档/既有测试契约一致）：hp/hpMax 是协议
+        // 权威行，driver 会在回合末/下回合初整写；在此按链阶面板重算会把
+        // `current_hp` 钳到本地面板值（如 101379 T4 协议萌化 1 层把 386→310），
+        // 随后协议只抬 max_hp、不回填 current_hp，导致后续伤害误杀。
+        // 引擎自算萌化（add_moe_stacks）仍走 apply_devolution_by 的 maxHp 重算。
     }
 
     /// 退化后重算 maxHp（对齐 Dart `_applyDevolution` → `_recomputeMaxHp`）。
@@ -2613,6 +2725,47 @@ mod tests {
         assert_eq!(pet.max_hp, max_hp_before);
     }
 
+    /// ADR-561：即使 `stage_bases` 非空，协议真值同步也不得按链阶面板重算/钳制 HP
+    ///（协议 hp/hpMax 才是权威；旧实现在此把 101379 T4 的 386 钳回 310）。
+    #[test]
+    fn sync_moe_stacks_from_protocol_does_not_clamp_hp_with_stage_bases() {
+        let stage = |name: &str, v: i32| DevolutionStage {
+            name: Some(name.to_string()),
+            trait_name: None,
+            hp: v,
+            attack: v,
+            magic_attack: v,
+            defense: v,
+            magic_defense: v,
+            speed: v,
+        };
+        let stats = |v: i32| PetStatsSpec {
+            hp: v,
+            attack: v,
+            magic_attack: v,
+            defense: v,
+            magic_defense: v,
+            speed: v,
+        };
+        let mut pet = make_pet();
+        pet.spec.devolution_chain = Some(vec![stage("幼年", 60), stage("成年", 120)]);
+        pet.spec.initial_evolution_index = Some(1);
+        pet.spec.stage_bases = vec![
+            (stats(60), vec!["normal".to_string()]),
+            (stats(120), vec!["normal".to_string()]),
+        ];
+        pet.spec.stats = stats(120);
+        pet.evolution_stage_index = Some(1);
+        pet.max_evolution_stage_reached = Some(1);
+        pet.max_hp = 500;
+        pet.current_hp = 400;
+
+        pet.sync_moe_stacks_from_protocol(1);
+        assert_eq!(pet.evolution_stage_index, Some(0), "形态按链退化");
+        assert_eq!(pet.max_hp, 500, "协议口径不重算 max_hp");
+        assert_eq!(pet.current_hp, 400, "不得把协议当前血钳到链阶面板");
+    }
+
     /// CORR-BATTLE-024 边界：复活全清不得改变换人语义——换人仍保留萌化
     /// （CORR-BATTLE-020）、永久增益两表、赤子之心永久减能与永久威力积累。
     #[test]
@@ -2649,7 +2802,7 @@ mod tests {
 
     /// 2026-10-13 用户实证（「光能聚集的效果在一局会永久累计，不会清空，换人也不会
     /// 清空」）× CORR-BATTLE-003（官方描述「永久+60」=语义真源）：换人清瞬态、
-    /// 永久字段（power_delta/cost_delta）存续，空条目回收。
+    /// 永久字段（power_delta/cost_delta/hit_count_delta）存续，空条目回收。
     #[test]
     fn switch_out_keeps_permanent_overrides_clears_transient() {
         let mut pet = make_pet();
@@ -2657,13 +2810,14 @@ mod tests {
         guang.cost_delta = -1;
         guang.power_delta = 120; // 攒了 2 层
         guang.power_multiplier = 1.5;
-        guang.hit_count_delta = 2;
+        guang.hit_count_delta = 2; // 临时字段名延续；官方永久连击累积（趁火打劫等）
         guang.counter_cost_delta = 3;
         guang.timed_cost_delta = 4;
         guang.duration = Some(3);
         pet.skill_overrides.insert("光能聚集".to_string(), guang);
         let mut transient = SkillOverride::new();
-        transient.hit_count_delta = 1; // 纯瞬态 ⇒ 换人后整条回收
+        transient.counter_cost_delta = 1; // 纯瞬态 ⇒ 换人后整条回收
+        transient.power_multiplier = 2.0;
         pet.skill_overrides.insert("瞬态技".to_string(), transient);
 
         pet.clear_trait_buffs(&|_| false, false);
@@ -2672,7 +2826,7 @@ mod tests {
         assert_eq!(kept.power_delta, 120, "威力永久累积不清（用户实证）");
         assert_eq!(kept.cost_delta, -1, "能耗永久变化存续（字段文档「永久变化量」）");
         assert_eq!(kept.power_multiplier, 1.0, "瞬态倍率清");
-        assert_eq!(kept.hit_count_delta, 0, "瞬态连击变化清");
+        assert_eq!(kept.hit_count_delta, 2, "永久连击累积跨换人存续");
         assert_eq!(kept.counter_cost_delta, 0, "应对减免清");
         assert_eq!(kept.timed_cost_delta, 0, "定时能耗覆写清");
         assert_eq!(kept.duration, None, "定时持续清");
@@ -2680,6 +2834,46 @@ mod tests {
             !pet.skill_overrides.contains_key("瞬态技"),
             "无永久字段的空条目回收"
         );
+    }
+
+    /// ADR-561 续修：放晴/点亮引擎自算（source=None）与协议快照 20230900
+    /// （source=protocol）描述同一份光系威力 +50%，不得双计成 +100%。
+    #[test]
+    fn power_percent_buff_dedups_protocol_snapshot_against_engine_permanent() {
+        let mut pet = make_pet();
+        let key = |source: Option<&str>| BuffKey::Positive {
+            positive_type: PositiveBuffType::PowerUpPercent,
+            halved: false,
+            per_stack_value: 10,
+            element_type: Some("light".to_string()),
+            only_attack: false,
+            source: source.map(str::to_string),
+            from_trait: false,
+        };
+        let light = BattleSkillSpec {
+            r#type: "light".to_string(),
+            ..Default::default()
+        };
+        let fire = BattleSkillSpec {
+            r#type: "fire".to_string(),
+            ..Default::default()
+        };
+
+        pet.permanent_buffs.insert(key(None), BuffEntry::positive(5));
+        assert!((pet.buff_power_percent_delta(&light) - 0.5).abs() < 1e-9);
+        pet.buffs.insert(key(Some("protocol")), BuffEntry::positive(5));
+        assert!(
+            (pet.buff_power_percent_delta(&light) - 0.5).abs() < 1e-9,
+            "同组双来源同一增益取较大值，不叠成 +100%"
+        );
+        assert_eq!(pet.buff_power_percent_delta(&fire), 0.0, "非光系不受影响");
+
+        // 协议累计更多时以协议为准；引擎累计更多时保住引擎值。
+        pet.buffs.insert(key(Some("protocol")), BuffEntry::positive(7));
+        assert!((pet.buff_power_percent_delta(&light) - 0.7).abs() < 1e-9);
+        pet.permanent_buffs
+            .insert(key(None), BuffEntry::positive(10));
+        assert!((pet.buff_power_percent_delta(&light) - 1.0).abs() < 1e-9);
     }
 
     #[test]
@@ -2807,7 +3001,9 @@ mod tests {
             "physicalDefense" => -0.7,
             _ => 0.0,
         });
-        assert_eq!(stats.defense, 83); // 100 × 1.25 / 1.50
+        // ADR-565：双防条件 +25% 与物防单侧条件 -70% / 能力等级 +20% 同一通道净合并
+        // = -25% ⇒ 1/1.25 = 0.8；魔防只合并双防条件 +25% ⇒ ×1.25。
+        assert_eq!(stats.defense, 80);
         assert_eq!(stats.magic_defense, 125);
     }
 

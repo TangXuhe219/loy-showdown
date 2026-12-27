@@ -85,7 +85,7 @@ impl OpponentSampler for RandomOpponentSampler {
 /// 预设对手采样器类型（离线评估/教师搜索 CLI 选择的单点，L1-016）。
 ///
 /// 当前支持 `random` / `aggressive` / `conservative`（均为无外部资产依赖的确定性
-/// 构造；wiki/mixed 需私有先验数据或 ExperienceDB，待后续按需扩展）。
+/// 构造；usage-prior/mixed 需先验数据或 ExperienceDB，待后续按需扩展）。
 /// 只影响搜索 rollout 里的对手模拟假设，不改引擎结算/对手真实动作（L1-018）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum OpponentSamplerKind {
@@ -209,6 +209,58 @@ impl OpponentSampler for HabitOpponentSampler {
             })
             .collect();
         weighted_choice(&actions, &weights, rng)
+    }
+
+    fn box_clone(&self) -> Box<dyn OpponentSampler> {
+        Box::new(self.clone())
+    }
+}
+
+/// 局内习惯 + 使用率先验兜底（军师搜索对手采样，ADR-534；替代观测不足时的纯均匀随机）：
+/// - 局内观测充分（≥3 回合）→ 沿用 [`HabitOpponentSampler`]（本局观测优先，口径③不变）；
+/// - 观测不足 → 回退到 [`UsagePriorOpponentSampler`]（当前生效先验表：先验包 / 热更先验表 /
+///   内嵌表）；先验表缺失 ⇒ 再退化均匀随机。
+#[derive(Debug)]
+pub struct HabitWithUsagePriorSampler {
+    habit: HabitOpponentSampler,
+    fallback: Box<dyn OpponentSampler>,
+}
+
+impl Clone for HabitWithUsagePriorSampler {
+    fn clone(&self) -> Self {
+        Self {
+            habit: self.habit.clone(),
+            fallback: self.fallback.box_clone(),
+        }
+    }
+}
+
+impl HabitWithUsagePriorSampler {
+    /// 以当前生效使用率先验表为兜底构造（先验表缺失 ⇒ 兜底退化均匀随机）。
+    pub fn from_model(model: &crate::enemy_model::EnemyModel) -> Self {
+        let fallback: Box<dyn OpponentSampler> = match UsagePriorOpponentSampler::cached() {
+            Some(s) => Box::new(s),
+            None => Box::new(RandomOpponentSampler::new()),
+        };
+        Self {
+            habit: HabitOpponentSampler::from_model(model),
+            fallback,
+        }
+    }
+}
+
+impl OpponentSampler for HabitWithUsagePriorSampler {
+    fn sample(
+        &self,
+        state: &BattleState,
+        opponent_side_idx: usize,
+        rng: &mut SimpleRng,
+    ) -> BattleAction {
+        if self.habit.is_uniform() {
+            self.fallback.sample(state, opponent_side_idx, rng)
+        } else {
+            self.habit.sample(state, opponent_side_idx, rng)
+        }
     }
 
     fn box_clone(&self) -> Box<dyn OpponentSampler> {
@@ -619,8 +671,8 @@ impl MixedOpponentSampler {
         }
     }
 
-    /// 指定数据不足 / 未命中时的回退采样器（wiki 先验转正，2026-10-14 用户拍板：
-    /// 实战行为数据不足时用 wiki 携带率先验兜底，而非均匀随机）。
+    /// 指定数据不足 / 未命中时的回退采样器（使用率先验转正，2026-10-14 用户拍板：
+    /// 实战行为数据不足时用使用率先验兜底，而非均匀随机）。
     pub fn with_fallback(
         experience_db: ExperienceDB,
         model_probability: f64,
@@ -654,17 +706,17 @@ impl OpponentSampler for MixedOpponentSampler {
     }
 }
 
-/// wiki 培养参考对手采样器（ADR-093 五批，2026-10-10）。
+/// 使用率先验对手采样器（ADR-093 五批，2026-10-10）。
 ///
-/// 对手动作按 **P(skill | 精灵) 携带率** 加权——「对手更可能打他实际会带的技能」。
-/// 先验 = BWIKI 培养参考聚合样本（第三方口径，DBT-DATA-024 近似登记），仅作对手
+/// 对手动作按 **P(skill | 精灵) 使用率** 加权——「对手更可能打他实际会带的技能」。
+/// 先验 = 第三方参考聚合使用率（DBT-DATA-024 近似登记），仅作对手
 /// **行为模型**参与我方搜索 rollout，不改引擎结算、不改对手真实动作。
 /// 口径细节：
-/// - 技能动作权重 = 携带率（未收录技能给地板权重 [SKILL_FLOOR]，不归零防误判绝迹）；
+/// - 技能动作权重 = 使用率（未收录技能给地板权重 [SKILL_FLOOR]，不归零防误判绝迹）；
 /// - 非技能动作（换人等）中性权重 [NEUTRAL_ACTION]；
 /// - 该精灵无先验数据 ⇒ 各动作地板权重 = 近似均匀（退化为随机档语义）。
 #[derive(Clone, Debug)]
-pub struct WikiPriorOpponentSampler {
+pub struct UsagePriorOpponentSampler {
     pub priors: std::sync::Arc<crate::perception::belief::BuildPriorDB>,
 }
 
@@ -673,12 +725,12 @@ const SKILL_FLOOR: f64 = 0.02;
 /// 非技能动作中性权重（0.1：换人等保持可观测性，不压死也不喧宾）。
 const NEUTRAL_ACTION: f64 = 0.1;
 
-impl WikiPriorOpponentSampler {
-    /// 从内嵌 wiki 先验表构建（数据缺失返回 None，调用方回退随机采样档）。
+impl UsagePriorOpponentSampler {
+    /// 从内嵌使用率先验表构建（数据缺失返回 None，调用方回退随机采样档）。
     pub fn new() -> Option<Self> {
         Some(Self {
             priors: std::sync::Arc::new(
-                crate::perception::belief::BuildPriorDB::from_wiki()?,
+                crate::perception::belief::BuildPriorDB::from_embedded()?,
             ),
         })
     }
@@ -690,17 +742,16 @@ impl WikiPriorOpponentSampler {
         Self { priors }
     }
 
-    /// 当前生效先验（ADR-141）：优先热更新包，未安装时回退内嵌 wiki。
+    /// 当前生效先验（ADR-141 / ADR-534）：优先热更新包/先验表，未安装时回退内嵌表。
     ///
-    /// 与旧实现的差异：不再用 `OnceLock` 把结果钉死——每次调用读一次仓库快照
-    /// （RwLock 读 + Arc 克隆），因此运行中 `PriorStore::install_json` 换包后，
-    /// 下一回合即生效，无需重启进程或重建 agent。
+    /// 每次调用读一次仓库快照（RwLock 读 + Arc 克隆），因此运行中
+    /// `PriorStore::install_*` 换包后，下一回合即生效，无需重启进程或重建 agent。
     pub fn cached() -> Option<Self> {
         crate::perception::belief::BuildPriorDB::current().map(Self::from_db)
     }
 }
 
-impl OpponentSampler for WikiPriorOpponentSampler {
+impl OpponentSampler for UsagePriorOpponentSampler {
     fn sample(
         &self,
         state: &BattleState,
@@ -852,6 +903,7 @@ mod tests {
                     category: "status".to_string(),
                     priority: 0,
                     energy_cost: 0,
+                    counter_power_preapplied: false,
                     max_hits: None,
                     has_additional_effects: false,
                     transmission: 0,
@@ -875,6 +927,7 @@ mod tests {
                     category: "physical".to_string(),
                     priority: 0,
                     energy_cost: 2,
+                    counter_power_preapplied: false,
                     max_hits: None,
                     has_additional_effects: false,
                     transmission: 0,
@@ -1199,12 +1252,12 @@ mod tests {
         }
     }
 
-    /// wiki 先验转正（2026-10-14）：进程级缓存与直接构建等价（内嵌表存在性一致）。
+    /// 使用率先验转正（2026-10-14）：进程级缓存与直接构建等价（内嵌表存在性一致）。
     #[test]
-    fn test_wiki_prior_cached_matches_new() {
+    fn test_usage_prior_cached_matches_new() {
         assert_eq!(
-            WikiPriorOpponentSampler::cached().is_some(),
-            WikiPriorOpponentSampler::new().is_some(),
+            UsagePriorOpponentSampler::cached().is_some(),
+            UsagePriorOpponentSampler::new().is_some(),
         );
     }
 
@@ -1213,7 +1266,7 @@ mod tests {
     fn test_mixed_with_fallback_always_falls_back() {
         let state = create_test_state();
         let mut rng = SimpleRng::new();
-        let fallback: Box<dyn OpponentSampler> = match WikiPriorOpponentSampler::new() {
+        let fallback: Box<dyn OpponentSampler> = match UsagePriorOpponentSampler::new() {
             Some(s) => Box::new(s),
             // 内嵌表缺失时退化为随机档，测试仍应走通回退链
             None => Box::new(RandomOpponentSampler::new()),

@@ -279,6 +279,14 @@ impl PreTurnPhaseResolver {
             let old_order = &holder.skill_slot_order;
             if face.is_empty() || old_order.is_empty() { continue; }
 
+            // ADR-565：传动只作用于携带四技所在的**前 4 个号位**。回放/部分入口的
+            // spec.skills 是「携带四技 + 聚能/特性伪技/观测学习」的并集（>4）；旧实现把
+            // 整条 skill_slot_order 当传动环（n=6..10），钢铁洪流(传动2)等旋转周期被
+            // 拉长，1/3 号位条件与齿轮扭矩「位置变化」计数系统性偏移。携带四技不足 4
+            // 个时按实际数量。尾部额外技能保持原位不动。
+            let bar_len = old_order.len().min(4);
+            if bar_len == 0 { continue; }
+
             // 特性传动值覆写（key = 当前号位）
             let overrides = engine
                 .ability_hooks
@@ -288,17 +296,9 @@ impl PreTurnPhaseResolver {
             // P1-10：位置锁定查询（对齐 Dart :430-443 完全锁定方案）——
             // 遍历当前槽位，`is_position_locked` 为真（锁芯/主轴）则加入锁定槽。
             let mut locked = std::collections::HashSet::new();
-            // Resolve each live slot once. Most turns have no movement, and the
-            // normal four-slot case needs no heap buffer for the transmission values.
-            let mut inline = [0i32; 4];
-            let mut overflow;
-            let values = if old_order.len() <= inline.len() {
-                &mut inline[..old_order.len()]
-            } else {
-                overflow = vec![0i32; old_order.len()];
-                &mut overflow[..]
-            };
-            for (slot, &idx) in old_order.iter().enumerate() {
+            // Resolve each live slot once; only the four bar slots participate.
+            let mut values = vec![0i32; bar_len];
+            for (slot, &idx) in old_order.iter().take(bar_len).enumerate() {
                 if idx < 0 || idx as usize >= face.len() { continue; }
                 let Some(skill) = holder.action_skill_ref(idx as usize) else { continue; };
                 if engine.skill_effect_registry.resolve(&skill.name)
@@ -310,7 +310,12 @@ impl PreTurnPhaseResolver {
             }
             if values.iter().all(|&v| v <= 0) { continue; }
             let consumed_this_turn = values.iter().sum::<i32>().max(0);
-            let new_order = crate::engine::transmission_calculator::apply_transmission(values, old_order, &locked);
+            let mut new_order = crate::engine::transmission_calculator::apply_transmission(
+                &values,
+                &old_order[..bar_len],
+                &locked,
+            );
+            new_order.extend_from_slice(&old_order[bar_len..]);
 
             // 检测变化（变化槽位的技能 ID 集合）+ 日志（对齐 Dart :462-463）
             for (slot, &order_idx) in new_order.iter().enumerate() {
@@ -393,15 +398,16 @@ impl PreTurnPhaseResolver {
     /// 预测 [defender_idx] 本回合可能受到的最大伤害（CORR-BATTLE-012 补实，
     /// 对齐 Dart `_predictMaxIncomingDamage`）。
     ///
-    /// 遍历攻击方携带技能（carried_skills_override ?? spec.skills）的攻击技能：
+    /// 遍历攻击方运行时技能面（carried_skills_override ?? spec.skills，含临时变招）的攻击技能，
+    /// 排除疾风涡轮与愿力冲击（愿力动作通常追加在携带面之外，PR #491）：
     /// - **跳过 power<=0**（动态威力/数据缺失技能）：预测阶段无法准确计算其
     ///   最终威力，保守降级为不纳入（用户确认「不放宽条件」——预测偏低导致
     ///   预警不触发是安全的，误触发不安全）
     /// - 威力通道对齐 _resolveSkill 基础查询：特性 percent/power/fixed +
     ///   天气（雨天水系+75%；雷鸣无威力加成，DBT-ENGINE-010）+ 永久威力% buff + 下次攻击倍率/
-    ///   固定（只读不清除，倍率取最坏）+ 印记（未确定行动顺序，不计风起）+
-    ///   持久威力加成 + 条件固定威力（SkillEffect）
-    /// - 防御方减伤：特性独立减伤 × 防御技能回合级减伤
+    ///   固定（只读不清除，倍率取最坏）+ 印记（先后手未定，不计风起）+
+    ///   持久威力加成 + 永久技能覆写（`skill_power_delta` 落雷等）+ 条件固定威力（明暗未选，不借默认分支）
+    /// - 防御方减伤：特性独立减伤 × 防御技能回合级减伤（逐魂鸟按有效能耗判免疫）
     /// - 单段伤害 × 连击数，取全技能最大
     fn predict_max_incoming_damage(
         state: &BattleState,
@@ -409,137 +415,203 @@ impl PreTurnPhaseResolver {
         defender_idx: usize,
     ) -> i32 {
         let attacker_idx = 1 - defender_idx;
-        let attacker = state.sides[attacker_idx].current_pet();
-        let defender = state.sides[defender_idx].current_pet();
         let mut max_damage = 0;
 
+        let attacker = state.sides[attacker_idx].current_pet();
         let face = attacker.carried_skills_override.as_deref().unwrap_or(&attacker.spec.skills);
         let runtime = attacker.runtime_skills_refs();
         for slot in 0..face.len() {
             let Some(skill) = attacker.skill_replacements.as_ref().and_then(|m| m.get(&(slot as i32)))
                 .or_else(|| runtime.get(slot).copied()) else { continue; };
-            // The wish action is normally appended outside the carried face.
-            // Exclude copied or permanently replaced wishes here as well.
+            // 愿力动作通常追加在携带面之外；连复制/永久替换来的愿力也一并排除（PR #491）。
             if matches!(skill.name.as_str(), "疾风涡轮" | "愿力冲击") { continue; }
             if !skill.is_attack() || skill.power <= 0 {
                 continue;
             }
-
-            // 属性克制 + 防御方特性覆盖
-            let original_modifier = (engine.type_resolver)(&skill.r#type, &defender.spec.types);
-            let type_modifier = engine
-                .ability_hooks
-                .get_type_modifier_override(
-                    state, attacker_idx, defender_idx, skill, original_modifier,
-                )
-                .unwrap_or(original_modifier);
-
-            // 威力通道（与 _resolveSkill 基础查询一致）
-            let mut power_percent_delta =
-                engine.ability_hooks.get_power_percent_delta(state, attacker_idx, skill);
-            let trait_power_delta =
-                engine.ability_hooks.get_power_modifier(state, attacker_idx, skill);
-            let mut trait_fixed_power_delta =
-                engine.ability_hooks.get_fixed_power_modifier(state, attacker_idx, skill);
-
-            // 天气威力加成（与本批 skill_phase_resolver 主路径同口径；
-            // 雷鸣无威力加成，DBT-ENGINE-010）
-            match state.weather {
-                Weather::Rain if skill.r#type == "water" => power_percent_delta += 0.75,
-                _ => {}
+            // 能量不足的技能本回合不可施放，不参与致命预测（432356 T6：
+            // 敌方 pet1_0 能量 0，水波术 cost4 不可用 → 哨兵不应触发；
+            // 旧预测仍按 764>342 误判致死，T6 提前脱离导致 T7 沉溺错打绒光优优）。
+            let cost_index = runtime
+                .iter()
+                .position(|s| std::ptr::eq(*s, skill))
+                .or_else(|| runtime.iter().position(|s| s.id == skill.id && s.name == skill.name));
+            let effective_cost = cost_index
+                .map(|i| {
+                    crate::engine::skill_phase_resolver::SkillPhaseResolver::preview_effective_energy_cost(
+                        state,
+                        engine,
+                        attacker_idx,
+                        i,
+                    )
+                })
+                .unwrap_or(skill.energy_cost);
+            if effective_cost > attacker.energy {
+                continue;
             }
-
-            // 永久威力% buff（放晴等）
-            power_percent_delta += attacker.buff_power_percent_delta(skill);
-
-            // 下次攻击威力倍率（一次性；预测只读不清除，按最坏情况纳入）
-            if let Some(m) = attacker.next_attack_power_multiplier {
-                if m > 0.0 {
-                    power_percent_delta += m - 1.0;
-                }
-            }
-
-            // 先后手尚未确定，不能用风起加成反过来触发加速。
-            let (mark_percent, mark_flat) =
-                crate::engine::mark_effect_resolver::MarkEffectResolver::get_skill_power_modifiers(
-                    state, attacker_idx, skill, false,
-                );
-            power_percent_delta += mark_percent;
-            trait_fixed_power_delta += mark_flat;
-
-            // Match the flat channels of the damage resolver, using the candidate
-            // slot rather than an action selected on the previous turn.
-            trait_fixed_power_delta += attacker.power_flat_delta(skill)
-                + attacker.skill_power_delta(skill)
-                + attacker.buff_power_flat_delta()
-                + state.dice_power_flat(attacker_idx);
-
-            // 下次攻击固定威力加成（踏雷复制·迸发等）
-            if let Some(b) = attacker.next_attack_power_flat_bonus {
-                trait_fixed_power_delta += b;
-            }
-
-            // 条件固定威力加成（钢铁洪流/械斗/磁暴/离子震荡等位置相关）
-            if let Some(effect) = engine.skill_effect_registry.resolve(&skill.name) {
-                // No Light/Dark decision exists yet. Keep base power and unconditional
-                // modifiers, but do not borrow the resolver's default Light branch.
-                if !effect.is_choice_skill() {
-                    trait_fixed_power_delta +=
-                        effect.get_conditional_fixed_power_bonus(state, attacker_idx, skill);
-                }
-            }
-
-            // 防御方减伤：特性独立减伤 × 防御技能回合级减伤
-            use crate::engine::skill_phase_resolver::SkillPhaseResolver;
-            // Only this immunity depends on cost. Do not pay or consume one-shot buffs.
-            let effective_cost = if defender.spec.trait_name.as_deref() == Some("逐魂鸟")
-                || defender.stolen_trait_names.iter().any(|name| name == "逐魂鸟") {
-                SkillPhaseResolver::preview_effective_energy_cost(state, engine, attacker_idx, slot)
-            } else {
-                skill.energy_cost
-            };
-            let mut incoming_damage_modifier = engine.ability_hooks.get_incoming_damage_modifier(
+            max_damage = max_damage.max(predict_skill_damage(
                 state,
-                defender_idx,
-                &skill.r#type,
-                crate::abilities::ability_hooks::DamageSource::MainSkill,
-                effective_cost,
-            );
-            if let Some(dm) = defender.incoming_damage_multiplier_this_turn {
-                if dm < 1.0 {
-                    incoming_damage_modifier *= dm;
-                }
-            }
-
-            // 单段伤害（纯计算，复用引擎伤害入口）
-            let stat_fn = |side_idx: usize, stat: &str| {
-                engine
-                    .ability_hooks
-                    .get_conditional_stat_bonus(state, side_idx, stat)
-            };
-            let single_damage = engine.calculate_skill_damage(
-                attacker,
-                defender,
-                skill,
+                engine,
                 attacker_idx,
                 defender_idx,
-                &stat_fn,
-                power_percent_delta,
-                trait_power_delta,
-                Some(type_modifier),
-                incoming_damage_modifier,
-                trait_fixed_power_delta,
-                attacker.skill_power_multiplier(skill),
-                // ADR-334：威胁估算热路径不采集推演。
-                None,
-            );
-
-            let hit_count = SkillPhaseResolver::derive_hit_count(state, engine, attacker_idx, skill);
-            max_damage = max_damage.max(single_damage * hit_count);
+                skill,
+            ));
         }
 
         max_damage
     }
+}
+
+/// 单技能对当前在场目标的预测伤害（含连击数），与 `predict_max_incoming_damage`
+/// 及军师决策标注共用（L1-016 单点）：
+/// 按真实伤害路径装配全部威力通道——特性 percent/modifier/fixed、天气、永久威力%
+/// buff、下次攻击倍率/固定、队伍印记、持久威力加成、**永久技能覆写 `skill_power_delta`
+/// （落雷入场 +40 等）**、能力等级威力固定、骰子固定、条件固定威力、防御方减伤。
+///
+/// 2026-12-25 定因：旧实现漏 `skill_power_delta`（以及 power_flat/buff_flat/dice 固定
+/// 通道）⇒ 落雷累积威力在哨兵/预警/先知预计算与军师「击杀威胁」实算里被低估。
+pub fn predict_skill_damage(
+    state: &BattleState,
+    engine: &BattleEngine,
+    attacker_idx: usize,
+    defender_idx: usize,
+    skill: &crate::models::battle_skill_spec::BattleSkillSpec,
+) -> i32 {
+    use crate::engine::skill_phase_resolver::SkillPhaseResolver;
+    let attacker = state.sides[attacker_idx].current_pet();
+    let defender = state.sides[defender_idx].current_pet();
+
+    // 属性克制 + 防御方特性覆盖
+    let original_modifier = (engine.type_resolver)(&skill.r#type, &defender.spec.types);
+    let type_modifier = engine
+        .ability_hooks
+        .get_type_modifier_override(
+            state, attacker_idx, defender_idx, skill, original_modifier,
+        )
+        .unwrap_or(original_modifier);
+
+    // 威力通道（与 _resolveSkill 基础查询一致）
+    let mut power_percent_delta =
+        engine.ability_hooks.get_power_percent_delta(state, attacker_idx, skill);
+    let trait_power_delta =
+        engine.ability_hooks.get_power_modifier(state, attacker_idx, skill);
+    let mut trait_fixed_power_delta =
+        engine.ability_hooks.get_fixed_power_modifier(state, attacker_idx, skill);
+
+    // 天气威力加成（与本批 skill_phase_resolver 主路径同口径；
+    // 雷鸣无威力加成，DBT-ENGINE-010）
+    match state.weather {
+        Weather::Rain if skill.r#type == "water" => power_percent_delta += 0.75,
+        _ => {}
+    }
+
+    // 永久威力% buff（放晴等）
+    power_percent_delta += attacker.buff_power_percent_delta(skill);
+
+    // 下次攻击威力倍率（一次性；预测只读不清除，按最坏情况纳入）
+    if let Some(m) = attacker.next_attack_power_multiplier {
+        if m > 0.0 {
+            power_percent_delta += m - 1.0;
+        }
+    }
+
+    // 队伍印记威力修正：先后手尚未确定，不能用风起加成反过来触发加速（PR #491）。
+    let (mark_percent, mark_flat) =
+        crate::engine::mark_effect_resolver::MarkEffectResolver::get_skill_power_modifiers(
+            state, attacker_idx, skill, false,
+        );
+    power_percent_delta += mark_percent;
+    trait_fixed_power_delta += mark_flat;
+
+    // 持久威力加成（漫反射累积等，按技能 id）
+    trait_fixed_power_delta += attacker
+        .persistent_power_bonuses
+        .get(&skill.id)
+        .copied()
+        .unwrap_or(0);
+
+    // 下次攻击固定威力加成（踏雷复制·迸发等）
+    if let Some(b) = attacker.next_attack_power_flat_bonus {
+        trait_fixed_power_delta += b;
+    }
+
+    // 固定威力通道（与 skill_phase_resolver 主路径 total_fixed_power 对齐）：
+    // 永久技能覆写（落雷/吹火等）+ 能力等级「威力」buff + 骰子固定。
+    trait_fixed_power_delta += attacker.skill_power_delta(skill)
+        + attacker.power_flat_delta(skill)
+        + attacker.buff_power_flat_delta()
+        + state.dice_power_flat(attacker_idx);
+
+    // 条件固定威力加成（钢铁洪流/械斗/磁暴/离子震荡等位置相关）。
+    // 明暗选择尚未发生：保留基础威力与无条件修正，不借结算器的默认明分支（PR #491）。
+    if let Some(effect) = engine.skill_effect_registry.resolve(&skill.name) {
+        if !effect.is_choice_skill() {
+            trait_fixed_power_delta +=
+                effect.get_conditional_fixed_power_bonus(state, attacker_idx, skill);
+        }
+    }
+    // 迸发固定威力（电弧 +40 等，本次使用有效）：与实战结算同判据
+    // （`burst_active_for`：入场窗口内技能自带 / 特性授予）。
+    if SkillPhaseResolver::burst_active_for(state, engine, attacker_idx, skill) {
+        if let Some(effect) = engine.skill_effect_registry.resolve(&skill.name) {
+            trait_fixed_power_delta +=
+                effect.get_burst_fixed_power_bonus(state, attacker_idx, skill);
+        }
+    }
+
+    // 防御方减伤：特性独立减伤 × 防御技能回合级减伤。
+    // 只有逐魂鸟的免疫依赖能耗：按候选招式在运行时技能面的槽位预览有效能耗
+    // （只读，不支付、不消费一次性 buff）；其余情形零成本直接用基础能耗（PR #491）。
+    let effective_cost = if defender.spec.trait_name.as_deref() == Some("逐魂鸟")
+        || defender.stolen_trait_names.iter().any(|name| name == "逐魂鸟")
+    {
+        let runtime = attacker.runtime_skills_refs();
+        runtime.iter().position(|s| std::ptr::eq(*s, skill))
+            .or_else(|| runtime.iter().position(|s| s.id == skill.id && s.name == skill.name))
+            .map(|slot| SkillPhaseResolver::preview_effective_energy_cost(state, engine, attacker_idx, slot))
+            .unwrap_or(skill.energy_cost)
+    } else {
+        skill.energy_cost
+    };
+    let mut incoming_damage_modifier = engine.ability_hooks.get_incoming_damage_modifier(
+        state,
+        defender_idx,
+        &skill.r#type,
+        crate::abilities::ability_hooks::DamageSource::MainSkill,
+        effective_cost,
+    );
+    if let Some(dm) = defender.incoming_damage_multiplier_this_turn {
+        if dm < 1.0 {
+            incoming_damage_modifier *= dm;
+        }
+    }
+
+    // 单段伤害（纯计算，复用引擎伤害入口）
+    let stat_fn = |side_idx: usize, stat: &str| {
+        engine
+            .ability_hooks
+            .get_conditional_stat_bonus(state, side_idx, stat)
+    };
+    let single_damage = engine.calculate_skill_damage(
+        attacker,
+        defender,
+        skill,
+        attacker_idx,
+        defender_idx,
+        &stat_fn,
+        power_percent_delta + trait_power_delta,
+        0.0,
+        Some(type_modifier),
+        incoming_damage_modifier,
+        trait_fixed_power_delta,
+        attacker.skill_power_multiplier(skill),
+        // ADR-334：威胁估算热路径不采集推演。
+        None,
+    );
+
+    // 连击数与结算器同源派生（含连击增减通道），不再走 clamp 的保守下限（PR #491）。
+    let hit_count = SkillPhaseResolver::derive_hit_count(state, engine, attacker_idx, skill);
+
+    single_damage * hit_count
 }
 
 #[cfg(test)]
@@ -610,6 +682,156 @@ mod tests {
         );
         // side1（强攻手）面对 40 威力撞击 → 预测 > 0
         assert!(state.phase_context.predicted_max_incoming_damage[1] > 0);
+    }
+
+    /// 2026-12-25：预测伤害必须消费永久技能覆写 `skill_power_delta`（落雷每次入场 +40）。
+    #[test]
+    fn predict_skill_damage_includes_skill_power_delta() {
+        use crate::models::battle_pet_spec::PetStatsSpec;
+        use crate::models::battle_state::{BattleSide, BattleState};
+        use crate::models::battle_pet_spec::BattlePetSpec;
+        use crate::models::battle_skill_spec::BattleSkillSpec;
+        use crate::models::pet_battle_state::PetBattleState;
+        use crate::models::skill_override::SkillOverride;
+        let skill = BattleSkillSpec {
+            id: "落雷".to_string(),
+            name: "落雷".to_string(),
+            power: 35,
+            r#type: "electric".to_string(),
+            category: "magical".to_string(),
+            energy_cost: 3,
+            ..Default::default()
+        };
+        let stats = PetStatsSpec {
+            hp: 500,
+            attack: 100,
+            magic_attack: 100,
+            defense: 100,
+            magic_defense: 100,
+            speed: 100,
+        };
+        let mk = |name: &str, with_luolei: bool| {
+            let mut p = PetBattleState {
+                spec: BattlePetSpec {
+                    id: name.to_string(),
+                    name: name.to_string(),
+                    types: vec!["normal".to_string()],
+                    skills: if with_luolei { vec![skill.clone()] } else { vec![] },
+                    stats: stats.clone(),
+                    base_stats: stats.clone(),
+                    ..Default::default()
+                },
+                instance_id: 1,
+                max_hp: 500,
+                current_hp: 500,
+                energy: 10,
+                energy_cap: 10,
+                ..Default::default()
+            };
+            if with_luolei {
+                let mut ov = SkillOverride::new();
+                ov.power_delta = 80; // 两次入场累积
+                p.skill_overrides.insert("落雷".to_string(), ov);
+            }
+            p
+        };
+        let mut state = BattleState {
+            sides: vec![
+                BattleSide {
+                    pets: vec![mk("攻方", true)],
+                    current_idx: 0,
+                    lives: 4,
+                    ..Default::default()
+                },
+                BattleSide {
+                    pets: vec![mk("受方", false)],
+                    current_idx: 0,
+                    lives: 4,
+                    ..Default::default()
+                },
+            ],
+            turn: 1,
+            ..Default::default()
+        };
+        let engine = crate::engine::battle_engine::BattleEngine::new(None, None, |_, _| 1.0);
+        let with_delta = predict_skill_damage(&state, &engine, 0, 1, &skill);
+        state.sides[0].pets[0].skill_overrides.clear();
+        let without_delta = predict_skill_damage(&state, &engine, 0, 1, &skill);
+        assert!(
+            with_delta > without_delta,
+            "落雷累积威力必须进入预测：with={with_delta} without={without_delta}"
+        );
+    }
+
+    /// 2026-12-26：预测伤害（哨兵/预警/先知/击杀威胁）也必须消费迸发固定威力（电弧 +40）。
+    #[test]
+    fn predict_skill_damage_includes_burst_fixed_power() {
+        use crate::models::battle_pet_spec::{BattlePetSpec, PetStatsSpec};
+        use crate::models::battle_skill_spec::BattleSkillSpec;
+        use crate::models::battle_state::{BattleSide, BattleState};
+        use crate::models::pet_battle_state::PetBattleState;
+        let skill = BattleSkillSpec {
+            id: "电弧".to_string(),
+            name: "电弧".to_string(),
+            power: 80,
+            r#type: "electric".to_string(),
+            category: "physical".to_string(),
+            energy_cost: 3,
+            has_burst: true,
+            ..Default::default()
+        };
+        let stats = PetStatsSpec {
+            hp: 500,
+            attack: 120,
+            magic_attack: 120,
+            defense: 100,
+            magic_defense: 100,
+            speed: 100,
+        };
+        let mk = |name: &str| PetBattleState {
+            spec: BattlePetSpec {
+                id: name.to_string(),
+                name: name.to_string(),
+                types: vec!["normal".to_string()],
+                skills: vec![skill.clone()],
+                stats: stats.clone(),
+                base_stats: stats.clone(),
+                ..Default::default()
+            },
+            instance_id: 1,
+            max_hp: 500,
+            current_hp: 500,
+            energy: 10,
+            energy_cap: 10,
+            ..Default::default()
+        };
+        let mut state = BattleState {
+            sides: vec![
+                BattleSide {
+                    pets: vec![mk("攻方")],
+                    current_idx: 0,
+                    lives: 4,
+                    ..Default::default()
+                },
+                BattleSide {
+                    pets: vec![mk("受方")],
+                    current_idx: 0,
+                    lives: 4,
+                    ..Default::default()
+                },
+            ],
+            turn: 3,
+            ..Default::default()
+        };
+        let engine = crate::engine::battle_engine::BattleEngine::new(None, None, |_, _| 1.0);
+        state.sides[0].pets[0].burst_entry_turn = 3;
+        let with_burst = predict_skill_damage(&state, &engine, 0, 1, &skill);
+        state.sides[0].pets[0].burst_entry_turn = -1;
+        let without_burst = predict_skill_damage(&state, &engine, 0, 1, &skill);
+        assert!(
+            with_burst > without_burst,
+            "电弧入场迸发 +40 必须进入预测：with={with_burst} without={without_burst}"
+        );
     }
 
     #[test]

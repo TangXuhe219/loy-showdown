@@ -32,6 +32,7 @@ use damage_core::{PetBaseStats, RoundingMode, StatType};
 
 use crate::enemy_model::{EnemyModel, TacticalStyle};
 use crate::perception::belief::stat_candidates::{ObservedSlotStatCandidates, ObservedStatKind};
+use crate::perception::belief::usage_prior::SpeciesUsagePrior;
 use crate::perception::belief::TeamBelief;
 use crate::perception::intent::{BeliefState, TemplateVariant};
 
@@ -280,8 +281,8 @@ pub struct OpponentSlotBelief {
     pub revealed: bool,
     pub species: Option<String>,
     pub stat_interval: Option<StatIntervalOut>,
-    /// `interval_from_base` | `interval_from_base_narrowed`（ADR-504：并入观测候选收窄）|
-    /// `base_stats_missing` | `not_revealed`
+    /// `interval_from_base` | `interval_from_base_narrowed`（ADR-504 观测候选收窄 /
+    /// ADR-540 使用率先验收窄；任一成功即 `_narrowed`）| `base_stats_missing` | `not_revealed`
     pub stats_status: String,
     pub unknown_fields: Vec<UnknownField>,
     #[serde(default)]
@@ -520,10 +521,15 @@ fn stat_range_out(range: damage_core::stat_interval::StatRange) -> StatRangeOut 
 /// 用 `narrow_stat_interval_by_candidates` 逐维收窄（只收窄不扩域）。边界显式降级并
 /// 保留原区间：等级未定（`level_down_stacks>0`/`level_override` 存在）、对手等级 ≠ 60、
 /// 候选空集 / 与合法区间交集为空（L1-019）。
+///
+/// ADR-540：同一 PVP 标准假说下，若宿主提供物种使用率先验画像且无观测矛盾，再按先验
+/// 六维变体（性格 × 个体边际支持，引擎公式）求交收窄（label `prior_conditioned[species]`）；
+/// 与观测/合法区间交集为空时先验让位（保留观测收窄结果，不报错），并显式登记降级。
 fn stat_interval_out(
     base: PetBaseStats,
     slot: usize,
     slot_candidates: Option<&ObservedSlotStatCandidates>,
+    prior: Option<&SpeciesUsagePrior>,
     opp_level: i32,
     level_settled: bool,
     degradations: &mut Vec<String>,
@@ -579,6 +585,65 @@ fn stat_interval_out(
             }
         }
     }
+    // ADR-540：使用率先验收窄（PVP 标准培养假说下；先验 ≠ 真值，观测优先、冲突让位）。
+    if let Some(prior) = prior {
+        if level_settled && opp_level == 60 {
+            if let Some(variants) =
+                prior.stat_variants_at(&base, Cultivation::pvp(), RoundingMode::Normal)
+            {
+                let mut minmax: [(i32, i32); 6] = [(i32::MAX, i32::MIN); 6];
+                for stats in &variants {
+                    let vals = [
+                        stats.hp,
+                        stats.attack,
+                        stats.magic_attack,
+                        stats.defense,
+                        stats.magic_defense,
+                        stats.speed,
+                    ];
+                    for (i, v) in vals.into_iter().enumerate() {
+                        minmax[i].0 = minmax[i].0.min(v);
+                        minmax[i].1 = minmax[i].1.max(v);
+                    }
+                }
+                let label = format!("prior_conditioned[{}]", prior.species);
+                let mut applied_any = false;
+                for (idx, (lo, hi)) in minmax.iter().enumerate() {
+                    let stat = match idx {
+                        0 => StatType::Hp,
+                        1 => StatType::Attack,
+                        2 => StatType::MagicAttack,
+                        3 => StatType::Defense,
+                        4 => StatType::MagicDefense,
+                        _ => StatType::Speed,
+                    };
+                    match interval.narrow_by_range(
+                        stat,
+                        damage_core::stat_interval::StatRange {
+                            min: *lo,
+                            max: *hi,
+                        },
+                        &label,
+                    ) {
+                        Ok(next) => {
+                            interval = next;
+                            applied_any = true;
+                        }
+                        Err(_) => {
+                            degradations.push(format!(
+                                "opponent_slot_{slot}:prior_conditioned_empty_intersection_{}",
+                                ObservedStatKind::from_stat_type(stat).as_str()
+                            ));
+                        }
+                    }
+                }
+                if applied_any {
+                    interval.assumptions.push(prior.assumption_line());
+                    narrowed = true;
+                }
+            }
+        }
+    }
     let out = StatIntervalOut {
         hp: stat_range_out(interval.get(StatType::Hp)),
         attack: stat_range_out(interval.get(StatType::Attack)),
@@ -613,7 +678,7 @@ fn variant_name(variant: TemplateVariant) -> &'static str {
 
 /// 构建 `belief_snapshot/v1`（纯函数、只读；同输入逐字节一致）。
 pub fn build_belief_snapshot(input: &BeliefSnapshotInput<'_>) -> BeliefSnapshot {
-    build_belief_snapshot_impl(input, &[])
+    build_belief_snapshot_impl(input, &[], &|_| None)
 }
 
 /// 构建 `belief_snapshot/v1`，并入宿主提供的观测候选约束（ADR-478 I2 / ADR-504）。
@@ -623,17 +688,31 @@ pub fn build_belief_snapshot(input: &BeliefSnapshotInput<'_>) -> BeliefSnapshot 
 /// - 只收窄不扩域；矛盾/空候选/非 PVP 等级/等级未定显式入 `degradations`（失败维
 ///   保留原区间，已成功收窄的其它维保留；不 panic、不扩域）；
 /// - 收窄成功时 `stats_status = "interval_from_base_narrowed"` 且 `assumptions` 追加
-///   `narrow[belief_candidates[n=...]]:...` 标签（沿用 `StatInterval::narrow_by_range`）。
+///   `narrow[belief_candidates[n=...]]` 标签（沿用 `StatInterval::narrow_by_range`）。
 pub fn build_belief_snapshot_with_stat_candidates(
     input: &BeliefSnapshotInput<'_>,
     observed_stat_candidates: &[ObservedSlotStatCandidates],
 ) -> BeliefSnapshot {
-    build_belief_snapshot_impl(input, observed_stat_candidates)
+    build_belief_snapshot_impl(input, observed_stat_candidates, &|_| None)
+}
+
+/// 构建 `belief_snapshot/v1`，同时并入观测候选约束与物种使用率先验画像（ADR-540）。
+///
+/// 先验回调由宿主提供（如 `SpeciesUsagePrior::for_species`），使本函数本身仍保持
+/// 纯函数/可复现（同一回调与输入 ⇒ 同输出）；未知物种/先验缺失时回调返回 `None`，
+/// 结果与 [`build_belief_snapshot_with_stat_candidates`] 逐字节一致。
+pub fn build_belief_snapshot_with_priors(
+    input: &BeliefSnapshotInput<'_>,
+    observed_stat_candidates: &[ObservedSlotStatCandidates],
+    prior_for_species: &dyn Fn(&str) -> Option<SpeciesUsagePrior>,
+) -> BeliefSnapshot {
+    build_belief_snapshot_impl(input, observed_stat_candidates, prior_for_species)
 }
 
 fn build_belief_snapshot_impl(
     input: &BeliefSnapshotInput<'_>,
     observed_stat_candidates: &[ObservedSlotStatCandidates],
+    prior_for_species: &dyn Fn(&str) -> Option<SpeciesUsagePrior>,
 ) -> BeliefSnapshot {
     let mut degradations: Vec<String> = Vec::new();
     let mut unknown_dimensions: BTreeSet<String> = BTreeSet::new();
@@ -796,10 +875,12 @@ fn build_belief_snapshot_impl(
                     reason: "cultivation_iv_nature_unknown".to_string(),
                 });
                 unknown_dimensions.insert("opponent_stats".to_string());
+                let prior = prior_for_species(&species);
                 let (interval, narrowed) = stat_interval_out(
                     base,
                     slot,
                     observed_by_slot.get(&slot).copied(),
+                    prior.as_ref(),
                     pet.battle_level().max(1),
                     pet.level_down_stacks == 0 && pet.level_override.is_none(),
                     &mut degradations,
@@ -1690,5 +1771,74 @@ mod tests {
             .degradations
             .iter()
             .any(|d| d == "opponent_slot_0:stat_candidates_non_pvp_level_50"));
+    }
+
+    /// ADR-540：有使用率先验的物种，在 PVP 标准假说下静态区间比合法全域更窄，
+    /// 且先验来源/覆盖显式写入 assumptions；未知物种保持原宽区间（不套全局分布）。
+    #[test]
+    fn prior_narrows_stat_interval_only_for_known_species() {
+        let anchors = anchors();
+        let vis = revealed_slot0_vis();
+
+        let mut state = mk_state();
+        state.sides[1].pets[0].spec.name = "冥古龙".to_string();
+        let input = input_for(&state, &anchors, &vis);
+        let base = build_belief_snapshot(&input);
+        let with_prior = build_belief_snapshot_with_priors(
+            &input,
+            &[],
+            &SpeciesUsagePrior::for_species,
+        );
+        let base_iv = base.static_hidden.opponent_slots[0]
+            .stat_interval
+            .as_ref()
+            .expect("合法区间");
+        let prior_iv = with_prior.static_hidden.opponent_slots[0]
+            .stat_interval
+            .as_ref()
+            .expect("先验区间");
+        assert!(
+            prior_iv
+                .assumptions
+                .iter()
+                .any(|a| a.contains("prior_conditioned[species=冥古龙")),
+            "先验假设须留痕: {:?}",
+            prior_iv.assumptions
+        );
+        let width_sum = |iv: &StatIntervalOut| -> i64 {
+            [
+                iv.hp,
+                iv.attack,
+                iv.magic_attack,
+                iv.defense,
+                iv.magic_defense,
+                iv.speed,
+            ]
+            .iter()
+            .map(|r| (r.max - r.min) as i64)
+            .sum()
+        };
+        let base_width = width_sum(base_iv);
+        let prior_width = width_sum(prior_iv);
+        assert!(
+            prior_width < base_width,
+            "先验区间应更窄: prior={prior_width} base={base_width}"
+        );
+        assert_eq!(
+            with_prior.static_hidden.opponent_slots[0].stats_status,
+            "interval_from_base_narrowed"
+        );
+
+        // 未知名物种：先验回调返回 None ⇒ 与无先验路径逐字节一致。
+        let unknown_state = mk_state();
+        let unknown_input = input_for(&unknown_state, &anchors, &vis);
+        let a = build_belief_snapshot(&unknown_input);
+        let b = build_belief_snapshot_with_priors(
+            &unknown_input,
+            &[],
+            &SpeciesUsagePrior::for_species,
+        );
+        assert_eq!(a.canonical_json(), b.canonical_json());
+        assert_eq!(a.snapshot_hash, b.snapshot_hash);
     }
 }

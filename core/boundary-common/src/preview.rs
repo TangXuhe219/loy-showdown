@@ -86,13 +86,23 @@ pub fn power_modifiers(
     if let Some(b) = attacker.next_attack_power_flat_bonus {
         fixed += b;
     }
-    // 条件固定威力（钢铁洪流/械斗/磁暴/离子震荡等位置相关）
+    // 条件固定威力（钢铁洪流/械斗/磁暴/离子震荡等位置相关）+ 条件威力%（扇风等）
     if let Some(effect) = engine.skill_effect_registry.resolve(&skill.name) {
         fixed += effect.get_conditional_fixed_power_bonus(state, attacker_side, skill);
+        percent += effect.get_conditional_power_percent_delta(state, attacker_side, skill);
+    }
+    // 迸发固定威力（电弧 +40 等，本次使用有效）：与结算阶段同一判定（入场窗口内
+    // 技能自带/特性授予）；旧预览漏此通道 ⇒ 入场回合电弧等被系统性低估。
+    if battle_core::SkillPhaseResolver::burst_active_for(state, engine, attacker_side, skill) {
+        if let Some(effect) = engine.skill_effect_registry.resolve(&skill.name) {
+            fixed += effect.get_burst_fixed_power_bonus(state, attacker_side, skill);
+        }
     }
     let mult = attacker.skill_power_multiplier(skill);
-    let effective_power = ((skill.power as f64 * mult).floor() * (1.0 + percent)).floor() as i32
-        + fixed;
+    // ADR-561：常规威力%（含 trait get_power_modifier）统一加法进第一乘区。
+    let effective_power =
+        ((skill.power as f64 * mult).floor() * (1.0 + percent + trait_power)).floor() as i32
+            + fixed;
     (percent, trait_power, fixed, mult, effective_power)
 }
 
@@ -137,20 +147,22 @@ pub fn one_skill(
         attacker_side,
         defender_side,
         &cond,
-        power_percent,
-        trait_power,
+        power_percent + trait_power,
+        0.0,
         None,
         incoming_modifier,
         fixed_power,
         power_mult,
         Some(&mut derivation),
     );
-    // 特性百分比拆分回填（ADR-334 契约修正 2026-11-10）：`power_percent` 是含特性的
-    // 合计；百分比字段只描述「其中特性那部分」，公式第二乘区仍是 trait_power。
+    // ADR-561：常规威力%（含特性百分比 + trait get_power_modifier）统一进第一乘区；
+    // 第二乘区是应对成功百分比（此调用 counter=0）。
+    derivation.inputs.power_percent_delta = power_percent + trait_power;
     derivation.inputs.trait_power_percent_delta =
         engine
             .ability_hooks
             .get_power_percent_delta(state, attacker_side, skill);
+    derivation.inputs.trait_power_modifier_delta = trait_power;
     let hit_count =
         battle_core::SkillPhaseResolver::derive_hit_count(state, engine, attacker_side, skill)
             .max(1);
@@ -161,12 +173,27 @@ pub fn one_skill(
         0.0
     };
     // 应对成功 = 可能性（用户口径 2026-10-19）：应对威力倍率通道进第二条伤害曲线。
-    let counter_delta = engine
-        .skill_effect_registry
-        .resolve(&skill.name)
+    let counter_effect = engine.skill_effect_registry.resolve(&skill.name);
+    let counter_delta = counter_effect
         .map(|e| e.get_counter_success_power_percent_delta(state, attacker_side, skill))
         .unwrap_or(0.0);
-    let counter_single = if counter_delta != 0.0 {
+    // 应对无视抵抗（虫击类：「本次技能威力变为2倍，无视敌方系别抵抗」）：
+    // 与实战结算 `skill_phase_resolver::calculate_damage` 同口径——仅当克制倍率
+    // < 1.0 时抬到 1.0（克制倍率 > 1.0 保持不变）。旧预览只乘威力倍率、漏了这一半
+    // ⇒ 虫击应对抵抗目标显示 2× 而实战 4×，面板/军师预估系统性偏低。
+    let counter_type_override = if counter_effect
+        .is_some_and(|e| e.counter_success_ignores_resistance())
+    {
+        let original = (engine.type_resolver)(&skill.r#type, &defender.spec.types);
+        if original < 1.0 {
+            Some(1.0)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    let counter_single = if counter_delta != 0.0 || counter_type_override.is_some() {
         engine.calculate_skill_damage(
             attacker,
             defender,
@@ -174,9 +201,9 @@ pub fn one_skill(
             attacker_side,
             defender_side,
             &cond,
-            power_percent + counter_delta,
-            trait_power,
-            None,
+            power_percent + trait_power,
+            counter_delta,
+            counter_type_override,
             incoming_modifier,
             fixed_power,
             power_mult,
@@ -236,15 +263,22 @@ pub(crate) fn scratch_state_with(
         return None;
     }
     let mut scratch = state.clone();
+    let entry_turn = scratch.turn;
     for (side, pet_idx) in [(attacker_side, attacker_pet_idx), (defender_side, defender_pet_idx)] {
         if scratch.sides[side].current_idx != pet_idx {
             scratch.sides[side].current_idx = pet_idx;
+            // 与真实换人阶段同口径：入场回合（迸发窗口）+ 入场特性 + 被动入场技能
+            // （落雷每次入场 +40 等），否则替补/选中宠预览漏落雷成长与迸发威力。
+            scratch.sides[side].current_pet_mut().burst_entry_turn = entry_turn;
             engine.ability_hooks.on_switch_in(
                 &mut scratch,
                 side,
                 pet_idx,
                 battle_core::abilities::r#trait::EntryType::Active,
             );
+            engine
+                .skill_effect_registry
+                .invoke_initial_entry(&mut scratch, side, entry_turn);
         }
     }
     Some(scratch)
@@ -433,9 +467,11 @@ pub struct ThreatRow {
 pub enum VariantSource {
     /// 该侧配置已知（我方），min = max = most。
     Known,
-    /// 信念解集两极（随观测收窄，优先）。
+    /// 信念解集两极（随观测收窄，优先）。观测后若启用使用率先验，解集已按先验收窄/排序。
     Belief,
-    /// IV×性格全枚举（信念缺失时的理论区间）。
+    /// 公开使用率先验区间（无信念/未造伤时的先验条件范围；先验非真值）。
+    Prior,
+    /// IV×性格全枚举（无信念且无先验时的理论区间）。
     Enumerate,
     /// 旧客户端兼容通道 `set_enemy_variants` 注入的两极。
     Legacy,
@@ -447,6 +483,7 @@ impl VariantSource {
         match self {
             VariantSource::Known => "none",
             VariantSource::Belief => "belief",
+            VariantSource::Prior => "prior",
             VariantSource::Enumerate | VariantSource::Legacy => "enumerate",
         }
     }
@@ -458,14 +495,20 @@ pub struct StatVariants {
     pub side: usize,
     pub stats: Vec<battle_core::models::battle_pet_spec::PetStatsSpec>,
     pub source: VariantSource,
+    /// 区间来源假设（L1-019：先验来源/覆盖/近似口径显式留痕；非先验为空）。
+    pub assumptions: Vec<String>,
 }
 
-/// 解析「配置未知侧」的统计变体（信念两极 > IV×性格全枚举 > 旧变体通道）。
+/// 解析「配置未知侧」的统计变体（信念两极 > 使用率先验 > IV×性格全枚举 > 旧变体通道）。
 ///
 /// `belief_solutions`：该侧当前信念解集（`None` = 无信念）；`legacy`：仅 ffi 侧
 /// 存在的历史注入通道（wasm 传空切片）。
 ///
 /// 我方（side 0）配置已知 ⇒ 恒返回空 + [VariantSource::Known]。
+///
+/// ADR-540：无信念（未造伤/冷门队伍）时先用公开使用率先验（性格 × 个体边际支持，经
+/// 引擎公式在实战等级计算）给出比中性全枚举更窄的 `prior` 区间；先验缺失/残差过大
+/// 自动回落完整枚举（不拿噪声先验硬收窄）。
 pub fn unknown_stat_variants(
     state: &BattleState,
     unknown_side: usize,
@@ -476,6 +519,7 @@ pub fn unknown_stat_variants(
         side: unknown_side,
         stats: Vec::new(),
         source: VariantSource::Known,
+        assumptions: Vec::new(),
     };
     let Some(pet) = state
         .sides
@@ -506,8 +550,18 @@ pub fn unknown_stat_variants(
                 side: unknown_side,
                 stats: vec![to_stats_spec(min), to_stats_spec(max)],
                 source: VariantSource::Belief,
+                assumptions: Vec::new(),
             };
         }
+    }
+    // ADR-540：公开使用率先验区间（无信念时收窄；先验来源/覆盖/近似显式入 assumptions）。
+    if let Some((stats, assumption)) = prior_stat_variants_for_pet(pet) {
+        return StatVariants {
+            side: unknown_side,
+            stats,
+            source: VariantSource::Prior,
+            assumptions: vec![assumption],
+        };
     }
     let enumerated = battle_core::engine::battle_engine::enumerate_defender_stat_variants(
         &base,
@@ -521,6 +575,7 @@ pub fn unknown_stat_variants(
             side: unknown_side,
             stats: enumerated.into_iter().map(|v| v.stats).collect(),
             source: VariantSource::Enumerate,
+            assumptions: Vec::new(),
         };
     }
     if !legacy.is_empty() {
@@ -528,6 +583,7 @@ pub fn unknown_stat_variants(
             side: unknown_side,
             stats: legacy.to_vec(),
             source: VariantSource::Legacy,
+            assumptions: Vec::new(),
         };
     }
     known
@@ -542,6 +598,39 @@ fn to_stats_spec(s: damage_core::PetStats) -> battle_core::models::battle_pet_sp
         magic_defense: s.magic_defense,
         speed: s.speed,
     }
+}
+
+/// ADR-540：单只敌方精灵的使用率先验六维变体（实战等级 + 5 星标准培养；引擎公式单点）。
+///
+/// 伤害预览（E1 三场景 / `preview_skill_damages_v2` / 愿力威胁）共用。返回
+/// `(变体六维, 先验假设)`；先验缺失/残差过大/无合法个体组合 ⇒ `None`（调用方回落全枚举，
+/// 不拿噪声先验硬收窄，L1-019）。
+pub fn prior_stat_variants_for_pet(
+    pet: &battle_core::models::pet_battle_state::PetBattleState,
+) -> Option<(
+    Vec<battle_core::models::battle_pet_spec::PetStatsSpec>,
+    String,
+)> {
+    // 种族值未注入（任一维 ≤ 0）⇒ 先验区间不可算：引擎公式对非正种族值直接断言
+    // （`validate_base_stats`），而先验查表只看物种名、与种族值是否注入无关。此处返回
+    // `None` 让调用方走既有的「全枚举不可用 ⇒ 旧变体通道」回退，与下方全枚举路径同口径。
+    let b = &pet.spec.base_stats;
+    if b.hp <= 0 || b.attack <= 0 || b.magic_attack <= 0 || b.defense <= 0 || b.magic_defense <= 0
+        || b.speed <= 0
+    {
+        return None;
+    }
+    let base = damage_core::PetBaseStats::new(b.hp, b.attack, b.magic_attack, b.defense, b.magic_defense, b.speed);
+    let (stats, assumption) = battle_ai::perception::belief::species_stat_variants(
+        &pet.spec.name,
+        &base,
+        damage_core::cultivation::Cultivation {
+            level: pet.battle_level().max(1),
+            ..damage_core::cultivation::Cultivation::pvp()
+        },
+        damage_core::RoundingMode::Normal,
+    )?;
+    Some((stats.into_iter().map(to_stats_spec).collect(), assumption))
 }
 
 /// 单场景数值（直接命中 / 应对成功共用）。
@@ -573,6 +662,8 @@ pub struct SkillVariants {
     pub normal: VariantNumbers,
     pub counter: Option<VariantNumbers>,
     pub after_defense: Vec<AfterDefenseRow>,
+    /// 区间来源假设（ADR-540 先验区间时带来源/覆盖；其余为空）。
+    pub assumptions: Vec<String>,
 }
 
 impl SkillVariants {
@@ -592,6 +683,7 @@ impl SkillVariants {
         serde_json::json!({
             "ok": true,
             "range_source": self.range_source,
+            "assumptions": self.assumptions,
             "normal": numbers(&self.normal),
             "counter": self.counter.as_ref().map(|n| {
                 let mut v = numbers(n);
@@ -693,6 +785,7 @@ pub fn skill_variants(
 
     SkillVariants {
         range_source: variants.source.as_str(),
+        assumptions: variants.assumptions.clone(),
         normal: VariantNumbers {
             damage: base.damage,
             hp_percent: base.hp_percent,
@@ -853,13 +946,19 @@ pub fn bench_entry_preview(
     let original_trait = pet.spec.trait_name.clone();
     let base_level = pet.battle_level();
     let mut preview = state.clone();
+    let entry_turn = preview.turn;
     preview.sides[side_idx].current_idx = pet_idx;
+    // 替补入场同真实换人口径：记录入场回合（迸发窗口）并触发被动入场技能（落雷 +40）。
+    preview.sides[side_idx].current_pet_mut().burst_entry_turn = entry_turn;
     engine.ability_hooks.on_switch_in(
         &mut preview,
         side_idx,
         pet_idx,
         battle_core::abilities::r#trait::EntryType::Active,
     );
+    engine
+        .skill_effect_registry
+        .invoke_initial_entry(&mut preview, side_idx, entry_turn);
 
     let mut assumed_evolution = false;
     let mut branch_pending = false;
@@ -971,6 +1070,38 @@ mod tests {
             energy_cost: 3,
             ..Default::default()
         }
+    }
+
+    /// 虫击（应对状态）：官方文本「本次技能威力变为2倍，无视敌方系别抵抗」。
+    /// 预览 `counter_damage` 必须与实战同口径：抵抗目标（火抵抗虫 0.5）下
+    /// 应对伤害 ≈ 普通伤害 × 2（威力）× 2（拆掉抵抗）= 约 4 倍，而不是只 ×2。
+    #[test]
+    fn one_skill_bug_strike_counter_ignores_resistance() {
+        let snap_json = snap();
+        let sb: SnapBattle = serde_json::from_str(&snap_json).unwrap();
+        let mut state = build_state(&sb);
+        let engine = BattleEngine::new(None, None, crate::parse::type_multiplier);
+        state.sides[1].current_pet_mut().spec.types = vec!["fire".to_string()];
+        let s = BattleSkillSpec {
+            id: "虫击".to_string(),
+            name: "虫击".to_string(),
+            power: 90,
+            r#type: "bug".to_string(),
+            category: "physical".to_string(),
+            energy_cost: 3,
+            counter_type: "counter_status".to_string(),
+            ..Default::default()
+        };
+        let a = &state.sides[0].pets[0];
+        let d = &state.sides[1].pets[0];
+        let o = one_skill(&state, &engine, 0, a, d, &s, None);
+        assert!(o.damage > 0 && o.counter_damage > 0, "两者均应有伤害: {o:?}");
+        assert!(
+            o.counter_damage >= o.damage * 3,
+            "抵抗目标下应对伤害应 ≈ 4× 普通伤害（2× 威力 + 无视抵抗），实际 {} vs {}",
+            o.counter_damage,
+            o.damage
+        );
     }
 
     #[test]
@@ -1415,5 +1546,263 @@ mod tests {
         // 首领血脉 ⇒ 不授予愿力冲击。
         state.sides[1].current_pet_mut().spec.bloodline_type = Some("leader".to_string());
         assert!(wish_strike_threat(&state, &engine, 1, 0, 0).is_none());
+    }
+
+    /// ADR-540：无信念时伤害变体先走使用率先验（比中性全枚举窄），
+    /// 先验缺失物种回落全枚举；先验假设显式带来源/覆盖/近似。
+    #[test]
+    fn unknown_stat_variants_use_usage_prior_before_full_enumeration() {
+        use battle_core::models::battle_pet_spec::{BattlePetSpec, PetStatsSpec};
+        use battle_core::models::battle_state::{BattleSide, BattleState};
+        use battle_core::models::pet_battle_state::PetBattleState;
+
+        let stats = PetStatsSpec {
+            hp: 400, attack: 120, magic_attack: 100, defense: 100, magic_defense: 100, speed: 100,
+        };
+        let mk = |name: &str| BattlePetSpec {
+            name: name.to_string(),
+            level: 60,
+            stats,
+            base_stats: PetStatsSpec {
+                hp: 100, attack: 120, magic_attack: 100, defense: 100, magic_defense: 100, speed: 100,
+            },
+            ..Default::default()
+        };
+        let state_for = |enemy_name: &str| {
+            BattleState::new(vec![
+                BattleSide {
+                    pets: vec![PetBattleState::new(mk("我方"), 0, 400, 10, 10)],
+                    current_idx: 0,
+                    lives: 4,
+                    ..Default::default()
+                },
+                BattleSide {
+                    pets: vec![PetBattleState::new(mk(enemy_name), 1, 400, 10, 10)],
+                    current_idx: 0,
+                    lives: 4,
+                    ..Default::default()
+                },
+            ])
+        };
+
+        let state = state_for("冥古龙");
+        let prior = unknown_stat_variants(&state, 1, None, &[]);
+        assert_eq!(prior.source, VariantSource::Prior, "先验可用 ⇒ range_source=prior");
+        assert!(
+            prior.assumptions.iter().any(|a| a.contains("prior_conditioned[species=冥古龙")),
+            "假设须显式留痕: {:?}",
+            prior.assumptions
+        );
+        assert!(!prior.stats.is_empty());
+
+        // 同状态若跳过先验全枚举：变体数应远大于先验（3750 vs 先验少量性格×合法个体组合）。
+        let base = damage_core::PetBaseStats::new(100, 120, 100, 100, 100, 100);
+        let full = battle_core::engine::battle_engine::enumerate_defender_stat_variants(
+            &base,
+            &stats,
+            &[None],
+            60,
+        );
+        assert!(
+            prior.stats.len() < full.len(),
+            "先验变体应收窄：prior={} full={}",
+            prior.stats.len(),
+            full.len()
+        );
+        // 先验区间应落在完整枚举包络内，且宽度更小（受击三属性 hp/物防/魔防）。
+        let span = |vals: &[i32]| -> i64 {
+            let lo = *vals.iter().min().unwrap() as i64;
+            let hi = *vals.iter().max().unwrap() as i64;
+            hi - lo
+        };
+        let full_hp: Vec<i32> = full.iter().map(|v| v.stats.hp).collect();
+        let full_def: Vec<i32> = full.iter().map(|v| v.stats.defense).collect();
+        let full_mdef: Vec<i32> = full.iter().map(|v| v.stats.magic_defense).collect();
+        let prior_hp: Vec<i32> = prior.stats.iter().map(|v| v.hp).collect();
+        let prior_def: Vec<i32> = prior.stats.iter().map(|v| v.defense).collect();
+        let prior_mdef: Vec<i32> = prior.stats.iter().map(|v| v.magic_defense).collect();
+        let full_width = span(&full_hp) + span(&full_def) + span(&full_mdef);
+        let prior_width = span(&prior_hp) + span(&prior_def) + span(&prior_mdef);
+        assert!(
+            prior_width < full_width,
+            "先验区间应更窄：prior={prior_width} full={full_width}"
+        );
+
+        // 先验表不存在的物种 ⇒ 回落完整枚举（不拿全局分布硬套）。
+        let unknown = state_for("不存在的测试物种XYZ");
+        let fallback = unknown_stat_variants(&unknown, 1, None, &[]);
+        assert_eq!(fallback.source, VariantSource::Enumerate);
+        assert!(fallback.assumptions.is_empty());
+    }
+
+    fn preview_test_pet(name: &str, types: &[&str], trait_name: Option<&str>) -> battle_core::models::battle_pet_spec::BattlePetSpec {
+        use battle_core::models::battle_pet_spec::{BattlePetSpec, PetStatsSpec};
+        let stats = PetStatsSpec {
+            hp: 500,
+            attack: 180,
+            magic_attack: 180,
+            defense: 120,
+            magic_defense: 120,
+            speed: 100,
+        };
+        BattlePetSpec {
+            name: name.to_string(),
+            types: types.iter().map(|t| (*t).to_string()).collect(),
+            level: 60,
+            stats: stats.clone(),
+            base_stats: stats,
+            trait_name: trait_name.map(|s| s.to_string()),
+            ..Default::default()
+        }
+    }
+
+    /// 2026-12-26 实机反馈（波普鹿电弧）：爆发威力（电弧 +40）必须进入面板预览与
+    /// 威胁估算；超级电池层数（协议 stack 已是触发次数）也必须进入预览伤害。
+    #[test]
+    fn burst_skill_and_battery_stacks_change_preview_damage() {
+        use battle_core::models::battle_state::{BattleSide, BattleState};
+        use battle_core::models::pet_battle_state::PetBattleState;
+
+        let mut state = BattleState::new(vec![
+            BattleSide {
+                pets: vec![PetBattleState::new(
+                    preview_test_pet("波普鹿", &["electric"], Some("超级电池")),
+                    0,
+                    500,
+                    10,
+                    10,
+                )],
+                current_idx: 0,
+                lives: 4,
+                ..Default::default()
+            },
+            BattleSide {
+                pets: vec![PetBattleState::new(
+                    preview_test_pet("琉璃水母", &["water", "poison"], None),
+                    1,
+                    500,
+                    10,
+                    10,
+                )],
+                current_idx: 0,
+                lives: 4,
+                ..Default::default()
+            },
+        ]);
+        state.turn = 3;
+        let dianhu = BattleSkillSpec {
+            id: "电弧".to_string(),
+            name: "电弧".to_string(),
+            power: 80,
+            r#type: "electric".to_string(),
+            category: "physical".to_string(),
+            energy_cost: 3,
+            has_burst: true,
+            ..Default::default()
+        };
+        let engine = BattleEngine::new(None, None, crate::parse::type_multiplier);
+
+        // 入场回合（burst_entry_turn == turn）→ 电弧 80 + 迸发 40 = 120。
+        state.sides[0].pets[0].burst_entry_turn = state.turn;
+        let with_burst = {
+            let a = &state.sides[0].pets[0];
+            let d = &state.sides[1].pets[0];
+            one_skill(&state, &engine, 0, a, d, &dianhu, None)
+        };
+        assert_eq!(with_burst.effective_power, 120, "电弧 80 + 迸发 40");
+
+        // 非入场窗口 → 不触发迸发。
+        state.sides[0].pets[0].burst_entry_turn = -1;
+        let without_burst = {
+            let a = &state.sides[0].pets[0];
+            let d = &state.sides[1].pets[0];
+            one_skill(&state, &engine, 0, a, d, &dianhu, None)
+        };
+        assert_eq!(without_burst.effective_power, 80);
+        assert!(
+            with_burst.damage > without_burst.damage,
+            "迸发应提高伤害：with={} without={}",
+            with_burst.damage,
+            without_burst.damage
+        );
+
+        // 超级电池 3 层 → +120% 双攻（协议 stack=3 原样入引擎，不再被 4 除成 1）。
+        state.sides[0].pets[0].trait_buffs.insert("超级电池".to_string(), 3);
+        state.sides[0].pets[0].burst_entry_turn = state.turn;
+        let buffed = {
+            let a = &state.sides[0].pets[0];
+            let d = &state.sides[1].pets[0];
+            one_skill(&state, &engine, 0, a, d, &dianhu, None)
+        };
+        assert!(
+            buffed.damage > with_burst.damage,
+            "超级电池 3 层应提高电弧伤害：buffed={} base={}",
+            buffed.damage,
+            with_burst.damage
+        );
+    }
+
+    /// 替补/选中宠预览（`skills_against`）模拟入场时必须触发入场窗口（电弧迸发）
+    /// 与被动入场技（落雷每次入场 +40）——旧实现只调 on_switch_in、漏这两项。
+    #[test]
+    fn scratch_bench_entry_preview_triggers_burst_and_luolei_growth() {
+        use battle_core::models::battle_state::{BattleSide, BattleState};
+        use battle_core::models::pet_battle_state::PetBattleState;
+
+        let mut state = BattleState::new(vec![
+            BattleSide {
+                pets: vec![
+                    PetBattleState::new(preview_test_pet("在场", &["normal"], None), 0, 500, 10, 10),
+                    PetBattleState::new(
+                        preview_test_pet("波普鹿", &["electric"], Some("超级电池")),
+                        1,
+                        500,
+                        10,
+                        10,
+                    ),
+                ],
+                current_idx: 0,
+                lives: 4,
+                ..Default::default()
+            },
+            BattleSide {
+                pets: vec![PetBattleState::new(
+                    preview_test_pet("靶子", &["water"], None),
+                    2,
+                    500,
+                    10,
+                    10,
+                )],
+                current_idx: 0,
+                lives: 4,
+                ..Default::default()
+            },
+        ]);
+        let engine = BattleEngine::new(None, None, crate::parse::type_multiplier);
+        let dianhu = BattleSkillSpec {
+            id: "电弧".to_string(),
+            name: "电弧".to_string(),
+            power: 80,
+            r#type: "electric".to_string(),
+            category: "physical".to_string(),
+            energy_cost: 3,
+            has_burst: true,
+            ..Default::default()
+        };
+        let luolei = BattleSkillSpec {
+            id: "落雷".to_string(),
+            name: "落雷".to_string(),
+            power: 35,
+            r#type: "electric".to_string(),
+            category: "magical".to_string(),
+            energy_cost: 3,
+            ..Default::default()
+        };
+        // 被动入场技（落雷）由引擎按携带技能面查找，故替补宠的 spec.skills 必须含它。
+        state.sides[0].pets[1].spec.skills = vec![dianhu.clone(), luolei.clone()];
+        let rows = skills_against(&state, &engine, 0, 1, 0, &[dianhu, luolei])
+            .expect("替补预览应有结果");
+        assert_eq!(rows[0].effective_power, 120, "电弧入场迸发 80 + 40");
+        assert_eq!(rows[1].effective_power, 75, "落雷入场被动 +40: 35 + 40");
     }
 }

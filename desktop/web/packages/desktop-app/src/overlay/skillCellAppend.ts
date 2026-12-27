@@ -62,6 +62,44 @@ export function appendComposedCandidateCells(
 }
 
 /**
+ * ADR-544 D3：板行 + 协议面**已确认但板行缺失**的技能格并入（纯函数）。
+ *
+ * 背景（2026-12-25 13:14 实机）：引擎号位板（= 引擎携带面）与协议已确认面（4890
+ * 技能栏 / 快照投影）可能不一致——会话重建后引擎只剩观测回写的 2 技（泥浆铠甲/地刺），
+ * 协议面却有完整 4 技（撞鬼/月蚀/泥浆铠甲/地刺）。旧实现有板就只渲染板行，而
+ * `appendComposedCandidateCells` 又把拼装面里的 `observed/confirmed` 格当「板行职责」
+ * 跳过 ⇒ 协议已确认的 撞鬼/月蚀 被静默丢弃，屏幕只剩 2 格；同时 `composeSkillSlots`
+ * 按协议面 4 技判「面已完整」把使用率候选也压掉 ⇒ 用户看到「只剩俩技且无使用率补充」。
+ *
+ * 本函数把拼装面里 `evidence === 'observed'`（含 marker `confirmed`）的格按原相对序并入
+ * 板行之后（愿力/随机/威胁/折叠格不在此列，由既有单点函数处理）：
+ * - 按名字去重（板行已有同名不并入；同名只留板行那一格，保住号位/伤害预估）；
+ * - 保序：板行在前，并入项按 fallback 原序排在板行之后；
+ * - 不超 `total` 上限（缺省 7）。
+ *
+ * 纪律：只搬运不造数据、不改来源标注（L1-019）；无缺失/旧载荷 ⇒ 原样返回。
+ */
+export function mergeObservedCellsIntoBoard(
+  cells: readonly SkillCell[],
+  fallback: readonly SkillCell[],
+  total = 7,
+): SkillCell[] {
+  const out = cells.slice();
+  if (out.length >= total) return out;
+  const names = new Set(out.map((c) => c.name));
+  for (const cell of fallback) {
+    if (out.length >= total) break;
+    if (cell.collapsed === true) continue;
+    if (cell.isWishStrike === true || cell.marker === 'extra') continue;
+    if (cell.evidence !== 'observed') continue;
+    if (!cell.name || names.has(cell.name)) continue;
+    names.add(cell.name);
+    out.push(cell);
+  }
+  return out;
+}
+
+/**
  * 拼装面（`model.mySkills` / `enemySkills`，按**本侧当前出战**组装）→ 当前选中槽可用的候选格。
  *
  * ★ 2026-12-15（实机「花衣蝶最后看起来像合并了铠甲虫的技能」）：拼装面按出战那只组装，

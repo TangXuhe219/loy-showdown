@@ -62,6 +62,10 @@ SEMANTIC_ALLOW = {
     # ADR-466 S3 批2 意图层骨架域校准报告（合成域统计数字 + 复跑命令）：
     # 是「校准报告」不是标定真值/训练语料，同名 .md 一并入库（ADR-466 D6-补③ E-1 重标定交付物）。
     "docs/ml/intent_calibration_gamescript_s3_20261212.json",
+    # ADR-534（2026-12-25）：培养参考使用率契约（第三方聚合使用率快照，非训练语料/
+    # 标定真值；`training_reference` 文件名被语义名正则误伤）及其换源转换报告。
+    "assets/seed_data/training_reference.json",
+    "docs/data/candymo_training_reference_conversion.json",
 }
 
 # ── 二进制/体积豁免（编译必需或公开内容资产，逐个登记）──────────────────────
@@ -141,6 +145,64 @@ BINARY_ALLOW = {
     "desktop/web/packages/web-app/public/assets/images/icons/pets/head_big/headicon_256_conf_3910.webp",
     "desktop/web/packages/web-app/public/assets/images/icons/pets/head_big/headicon_256_conf_3911.webp",
     "desktop/web/packages/web-app/public/assets/images/icons/traits/trait_jiushengyuan.webp",
+    # 2026-12-14 出包批：conf 头像批量重生成（tools/rebuild_conf_head_icons.py，同 conf
+    # 换源图重渲），与既有图鉴头像同类公开内容资产；原文件入库早于本闸（2026-11-30），
+    # 首次触碰补登记。
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head/headicon_conf_3308.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head/headicon_conf_3431.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head/headicon_conf_3432.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head/headicon_conf_3433.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head/headicon_conf_3458.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head/headicon_conf_3459.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head/headicon_conf_3460.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head/headicon_conf_3461.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head/headicon_conf_3463.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head/headicon_conf_3465.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head/headicon_conf_3478.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head/headicon_conf_3479.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head/headicon_conf_3582.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head/headicon_conf_3583.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head/headicon_conf_3584.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head/headicon_conf_3585.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head/headicon_conf_3663.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head/headicon_conf_3664.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head/headicon_conf_3759.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head/headicon_conf_3760.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head/headicon_conf_3761.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head/headicon_conf_4064.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head/headicon_conf_4078.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head/headicon_conf_5055.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head_big/headicon_256_conf_3431.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head_big/headicon_256_conf_3432.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head_big/headicon_256_conf_3433.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head_big/headicon_256_conf_3458.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head_big/headicon_256_conf_3459.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head_big/headicon_256_conf_3460.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head_big/headicon_256_conf_3461.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head_big/headicon_256_conf_3463.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head_big/headicon_256_conf_3465.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head_big/headicon_256_conf_3478.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head_big/headicon_256_conf_3479.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head_big/headicon_256_conf_3582.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head_big/headicon_256_conf_3583.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head_big/headicon_256_conf_3584.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head_big/headicon_256_conf_3585.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head_big/headicon_256_conf_3663.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head_big/headicon_256_conf_3664.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head_big/headicon_256_conf_3759.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head_big/headicon_256_conf_3760.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head_big/headicon_256_conf_3761.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head_big/headicon_256_conf_4064.webp",
+    "desktop/web/packages/web-app/public/assets/images/icons/pets/head_big/headicon_256_conf_5055.webp",
+    # ADR-493（2026-12-16）：Windows 桌面候选车前端口径 smoke 截图（docs/verify/evidence 内部台账，永不导出）
+    "docs/verify/evidence/ADR-493/detail.png",
+    "docs/verify/evidence/ADR-493/settings.png",
+    "docs/verify/evidence/ADR-493/share_modal.png",
+    "docs/verify/evidence/ADR-493/adr493_detail.png",
+    "docs/verify/evidence/ADR-493/adr493_settings.png",
+    "docs/verify/evidence/ADR-493/adr493_share_modal.png",
+    "docs/verify/evidence/ADR-493/adr493_review.png",
+    "docs/verify/evidence/ADR-493/adr493_ask_modal.png",
     # ADR-463 S3（2026-12-11）：本地联调截图（docs/verify/evidence 内部台账，永不导出；
     # 与既有 ADR-368/383 等 41 张已跟踪证据同口径，新增需逐个登记）。
     "docs/verify/evidence/ADR-463-s3/pet-tags.png",
@@ -160,8 +222,12 @@ SIZE_ALLOW = {
     # 语言包与代码内嵌数据（编译依赖 include_str!）
     "desktop/web/packages/web-app/src/i18n/locales/en-US.json",
     "desktop/web/packages/web-app/src/i18n/locales/zh-CN.json",
-    "core/battle-ai/src/data/wiki_build_priors.json",
+    "core/battle-ai/src/data/usage_priors.json",
+    "core/battle-ai/src/data/wiki_build_priors.json",  # 公开仓既有豁免（Table2 批 2026-12-27 对齐两侧口径：私有表此前漏登，PR 合并回灌即同步）
     "core/lineup-analysis/data/bloodline_moves.json",
+    # ADR-224 P2（2026-10-29）：状态编码器位级黄金基线（合成种子对局，f64::to_bits 逐位，
+    # 兼作口径守门；非真实对局数据）——Table2 对齐批触碰后随批公开化（2026-12-27）。
+    "core/battle-core/tests/golden/state_encoder_v8_golden.json",
     # 待裁决（游戏数据派生但工具输入，见交付说明裁决清单）
     "tools/lineup_stress/cloud_sync_pool.json",
     # 图鉴技能表（存量，游戏数据派生；引擎/工具输入，公开包既有文件）——PF-008 改两行时
@@ -176,6 +242,14 @@ SIZE_ALLOW = {
     "assets/seed_data/skill_scores.json",
     "assets/seed_data/pet_dimension_scores.json",
     "assets/seed_data/evaluation_engine_ranking.json",
+    # ADR-534（2026-12-25）：培养参考使用率契约（2.4MB，四端消费的运行时参考数据）+
+    # AI 使用率先验表（~0.9MB）+ 完整使用率先验包 prior_bundle/v2（~0.8MB）+ 上游平行
+    # 快照（4.9MB，换源溯源留痕）。与 skills/pets 同类：游戏数据派生的运行时参考/先验，
+    # 公开包既有文件（candymo_pet_stat 存量为既有跟踪）。
+    "assets/seed_data/training_reference.json",
+    "assets/seed_data/usage_priors.json",
+    "assets/seed_data/prior_bundle.json",
+    "assets/seed_data/candymo_pet_stat.json",
     # ADR-463 S3：特性浮窗截图 341KB（内部台账，永不导出；见 BINARY_ALLOW 同路径注）。
     "docs/verify/evidence/ADR-463-s3/trait-popup-quote.png",
     # ADR-498 D1（2026-12-17）：hp 回跳回放回归 fixture（panel_replay 局 2 账本 ticks 切片，

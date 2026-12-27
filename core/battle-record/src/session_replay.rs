@@ -111,6 +111,71 @@ pub struct Stats6 {
     pub speed: i32,
 }
 
+/// 回合开始时的单个精灵战斗面板（外部/协议诊断口径；`Stats6` 为含性格/萌化等
+/// 当前有效面板，不是种族值）。回放驱动器按回合注入 `spec.stats`（ADR-560）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PetStatsObs {
+    pub side: u8,
+    pub slot: u8,
+    pub stats: Stats6,
+}
+
+/// 退化链中的一阶形态（萌化/化茧/进化之力回放用；静态种子数据，缺失 = 空链）。
+///
+/// 字段与引擎 `DevolutionStage` 对齐；`hp..speed` 是**种族值**口径
+/// （`recompute_max_hp_from_stats` 会按等级/个体重算战力面板）。
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DevolutionStageSeed {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub trait_name: Option<String>,
+    #[serde(default)]
+    pub hp: i32,
+    #[serde(default)]
+    pub attack: i32,
+    #[serde(default)]
+    pub magic_attack: i32,
+    #[serde(default)]
+    pub defense: i32,
+    #[serde(default)]
+    pub magic_defense: i32,
+    #[serde(default)]
+    pub speed: i32,
+}
+
+/// 首领形态静态种子（`pets.json` 形态表 `form_type=leader`；旧包缺省 = 无）。
+///
+/// 与引擎 `LeaderFormInfo` 同口径：`base_stats` 为**种族值**（首领化时用于
+/// 按同个体/性格重算面板；回放另由逐回合 `statsBeforeTurn` 注入真实面板）。
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LeaderFormSeed {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub trait_name: Option<String>,
+    #[serde(default)]
+    pub types: Vec<String>,
+    #[serde(default)]
+    pub base_stats: Option<Stats6>,
+}
+
+/// 回合开始的协议事实：某侧本回合在 2.1 使用「进化之力（首领化）」（et=29
+/// skill=7010070）。`turns[side]` 按回合升序；`forms` 按协议簇号映射形态种子。
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LeaderTransformPlan {
+    /// 下标 0/1 = 我方/敌方；值为触发首领化的回合列表。
+    #[serde(default)]
+    pub turns: [Vec<i32>; 2],
+    /// 协议簇号 → 首领形态（仅实际首领化用到的簇填充即可）。
+    #[serde(default)]
+    pub forms: std::collections::BTreeMap<u64, LeaderFormSeed>,
+}
+
 /// 技能引用（id 可能缺失：兜底聚能没有协议 id）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -148,6 +213,16 @@ pub struct PetSeed {
     /// 不注入时回放毒 tick 恒按中性算，与协议实测的 1.5×/2× 对不上）。
     #[serde(default)]
     pub types: Vec<String>,
+    /// 协议 f47 血脉 id（逐只；`None` = 未观测/旧包）。边界层按 lineup-code 单表派生
+    /// `bloodline_type` / `bloodline_element` 后写入下方字段，供引擎混血判定/愿力系别消费。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bloodline_id: Option<u64>,
+    /// 血脉类型（`"type"` = 系别血脉；`"leader"` = 首领血脉等），缺失 = 未知（不猜）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bloodline_type: Option<String>,
+    /// 系别血脉对应的元素（如 `"light"`；首领/未观测 = None 或 `"leader"`，按表派生）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bloodline_element: Option<String>,
     /// **面板终值**六维（协议 f14 `StatValue.total = calc + bonus`）。
     #[serde(default)]
     pub stats: Option<Stats6>,
@@ -155,6 +230,10 @@ pub struct PetSeed {
     /// 填进这里会与等级/个体缩放叠加，重复放大伤害（2026-12-01 实测 6 倍）。
     #[serde(default)]
     pub base_stats: Option<Stats6>,
+    /// 退化链（静态种子：`pets.json` 形态表的进化链；空 = 无链/未注入）。
+    /// 供引擎萌化/化茧/进化之力切换形态（ADR-560）；旧包缺省空 = 旧行为。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub devolution_chain: Vec<DevolutionStageSeed>,
     pub stats_provenance: Provenance,
     pub skills_provenance: Provenance,
 }
@@ -195,6 +274,14 @@ pub struct ActionRecord {
     /// 换人目标槽（`kind = switch`）。
     #[serde(default)]
     pub to_slot: Option<u8>,
+    /// 换人同回合的迅捷施放技能 id（`kind = switch` 协议事实：换人入场后引擎
+    /// 自动触发迅捷，观测侧另有 et=1 cast；驱动器据此把该技能排到号位序首位，
+    /// 避免默认按技能面下标选错 1 号位技能——ADR-560）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub swift_skill_id: Option<u64>,
+    /// 选择技能明/暗分支（协议瞬态效果 21080114 = 暗分支；None = 未观测，按明）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skill_choice: Option<String>,
     pub source: Provenance,
 }
 
@@ -226,6 +313,53 @@ pub struct HpMaxObs {
     pub side: u8,
     pub slot: u8,
     pub hp_max: i32,
+}
+
+/// 回合开始前的天气观测（Gate 2 动态态注入；`apply_weather_truth` 的输入口径）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WeatherObs {
+    /// 引擎天气键（`none|rain|snow|sandstorm|thunder`）；未建模协议 id 记
+    /// `unknown:<weatherId>`，驱动器拒绝写入并计数（不猜）。
+    pub key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expire_round: Option<i64>,
+}
+
+/// 单条技能回合态观测（Gate 1 skillState → Gate 2 注入）。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillStateObs {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skill_id: Option<u64>,
+    /// 技能名（边界层按技能表解析；缺失 = 未解析，不猜）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// 协议 `SkillState` 原值（1=READY / 2=IN_CD / …）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<i32>,
+    /// 协议技能槽位号（`f25 slot`；1..=4 为携带技号位，12/13 等为特性/通用位）。
+    /// 引擎据此重锚 `skill_slot_order`（正位宝剑/宝剑王派等号位门禁，ADR-560）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slot: Option<i32>,
+    /// 协议 `cd_round` 原值（引擎当前不消费，只留痕；口径同 `TruthSkillRuntimeSkill`）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cd_round: Option<i32>,
+}
+
+/// 一只精灵的回合开始技能回合态（冷却 + 蓄力）。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PetSkillRuntimeObs {
+    pub side: u8,
+    pub slot: u8,
+    #[serde(default)]
+    pub skills: Vec<SkillStateObs>,
+    /// `Some(0)` = 已观测未蓄力；`Some(id)` = 蓄力中；`None` = 未观测。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub charging_skill_id: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub charging_skill_name: Option<String>,
 }
 
 /// 本回合的协议观测（对照真值，不是输入）。
@@ -262,6 +396,30 @@ pub struct TurnObserved {
     /// 缺 = 未观测，引擎保留自身值）。
     #[serde(default)]
     pub energy_before_turn: Option<std::collections::BTreeMap<u8, Vec<Option<i32>>>>,
+    /// 回合开始前天气（Gate 2 动态态；`None` = 旧包/未观测，引擎保留当前天气）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weather_before_turn: Option<WeatherObs>,
+    /// 回合开始前各精灵技能回合态（冷却/蓄力；`None` = 旧包/未观测）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skill_states_before_turn: Option<Vec<PetSkillRuntimeObs>>,
+    /// 回合开始时的战斗面板快照（`battle_attr` 含性格/萌化/形态；`None` = 未观测）。
+    /// 回放驱动器按回合覆盖 `spec.stats`（ADR-560；Table2 外补丁动态面板）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stats_before_turn: Option<Vec<PetStatsObs>>,
+    /// 回合内协议观测到的随机属性增减结果（回放用；仅随机源结果，不做推演）。
+    ///
+    /// 键 = 协议簇号字符串；值 = 规范属性键（attack/magicAttack/defense/
+    /// magicDefense/speed）→ **带符号层数**（正=增益，负=减益）。来源仅限
+    /// 协议明确记录的随机源（暗涌印记 20490390 tick / 叠加态 21460290），
+    /// 驱动器写入引擎侧 `_obs_roll_*` 覆盖键，随机消费者优先用观测结果、
+    /// 缺失才回退伪随机（旧包兼容：None）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub random_stat_rolls: Option<std::collections::BTreeMap<String, std::collections::BTreeMap<String, i32>>>,
+    /// 协议观测到的本回合首个施放方（0/1；双方向均施放且有明确协议顺序时写入）。
+    /// ADR-571 D32：同速平局由 rng_seed 决定，回放无法从种子复现；仅在双动同速时
+    /// 用该协议事实消歧。缺失 = 旧包，沿用 rng_seed。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_side: Option<u8>,
 }
 
 /// 可归因性：三者同时成立才允许把本回合差异当「引擎问题」。
@@ -344,6 +502,12 @@ pub struct SessionReplay {
     /// （L1-001），名字由边界层装配时带上——与 wasm/ffi 由协议层传 `name` 同构。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effect_names: Option<std::collections::BTreeMap<u64, String>>,
+    /// 协议 et=29 skill=7010070 观测到的「进化之力（首领化）」回合计划与形态种子。
+    ///
+    /// **可空、additive**：旧包没有此字段 ⇒ 驱动器不触发首领化（旧行为）。
+    /// 形态种子留在边界/离线层装配（battle-record 无 IO、不查配置表）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leader_transform: Option<LeaderTransformPlan>,
 }
 
 impl SessionReplay {
@@ -357,6 +521,7 @@ impl SessionReplay {
             sides,
             turns: Vec::new(),
             effect_names: None,
+            leader_transform: None,
         }
     }
 
@@ -490,8 +655,12 @@ mod tests {
                 name: Some("聚能".into()),
             }],
             types: Vec::new(),
+            bloodline_id: None,
+            bloodline_type: None,
+            bloodline_element: None,
             stats: None,
             base_stats: None,
+            devolution_chain: Vec::new(),
             stats_provenance: Provenance::Absent,
             skills_provenance: Provenance::Protocol,
         };
@@ -521,6 +690,8 @@ mod tests {
                     skill_name: Some("聚能".into()),
                     counter_variant: false,
                     to_slot: None,
+                    swift_skill_id: None,
+                    skill_choice: None,
                     source: Provenance::Observed,
                 }),
                 None,
@@ -534,6 +705,11 @@ mod tests {
                 effects_before_turn: None,
                 marks_before_turn: None,
                 energy_before_turn: None,
+                weather_before_turn: None,
+                skill_states_before_turn: None,
+                stats_before_turn: None,
+                random_stat_rolls: None,
+                first_side: None,
             },
             comparable: Comparable::new(
                 true,

@@ -466,6 +466,7 @@ fn probe_filler_skill(slot: usize) -> BattleSkillSpec {
         dynamic_neighbors: false, legendary_exclusive: false,
         transmission: 0,
         has_burst: false,
+        counter_power_preapplied: false,
         counter_type: "none".to_string(),
         is_combo: false,
         is_interrupt: false,
@@ -786,6 +787,9 @@ fn probe_skill_inner(skill: &BattleSkillSpec, forced_choice: Option<SkillChoice>
                     } else {
                         e.apply_on_counter_success(&mut ctx, 0, 1, skill, &result);
                     }
+                    // 应对成功·出伤前档（官方 cast_moment 6/7，如崩拳 +100% 物攻）：
+                    // 直调法同样补齐，避免前置 buff 在评分侧漏计价。
+                    e.apply_on_counter_success_pre_damage(&mut ctx, 0, 1, skill);
                 }));
                 if run.is_err() {
                     state.add_log(format!(
@@ -1013,6 +1017,7 @@ mod tests {
             has_additional_effects: false, dynamic_neighbors: false, legendary_exclusive: false,
             transmission: 0,
             has_burst: false,
+            counter_power_preapplied: false,
             counter_type: "none".to_string(),
             is_combo: false,
             is_interrupt: false,

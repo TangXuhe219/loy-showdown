@@ -56,6 +56,7 @@ import {
   // ADR-452 D10：无状态先手规则（天气层；不依赖引擎会话）
   battleRuleFirstMove,
   battleResetEnemyBeliefs,
+  battleSeedEnemyBelief,
   battleSkillBoard,
   // ★ ADR-423 P0.5：薄预估（不依赖引擎会话；只读展示）
   battleQuickDamage,
@@ -169,9 +170,10 @@ import {
   noteRoundCloseEnemy,
   resetPredictionRows,
 } from './enemyPredictionRows';
+// 2026-12-23：决策样本记录「模型选了什么」（与人类 chosen / 结算行同 session 关联）。
+import { noteDecisionAdvisorAdvice } from './decisionSampler';
 // 2026-10-18：报错快照上传服务器（管理端 feedback 列表 type=assistant_report 可查）。
 import { submitAssistantReport } from '@web/api/assistantReports';
-// 2026-12-24 反馈引导批（ADR-533）：局末补充 = 报错条目线程挂接 + 标签。
 import { feedbackApi } from '@web/api/feedback';
 import {
   buildFeedbackNoteContent,
@@ -201,6 +203,7 @@ import {
   // 原始 slots 留在 protocolTruthFeed 供 pos 诊断）+ id→名解析（无 id 行真值名集合）
   getProtocolSkillBarByCluster,
   getProtocolSkillNameById,
+  getActiveCreatureEntity,
   isProtocolPetDead,
   getProtocolTruth,
   // ★ 2026-11-14 供给区（机幕方舟随机 3 只）随镜像下发——浮窗生产者已退役。
@@ -275,8 +278,17 @@ import {
   WISH_RESONANCE_SKILL_ID,
   type ProtocolSideTruth,
   type ProtocolDamageObs,
+  type ProtocolDotObs,
   type ProtocolActionLine,
 } from './protocolTruthFeed';
+// ADR-569 批2.5：漂移哨兵（生产检测点）——引擎伤害事件/观测行入账 + 结算出账单。
+import {
+  finalizeBattleDriftSummary,
+  recordBattleDriftEngineSnapshot,
+  recordBattleDriftObservedRows,
+  resetBattleDriftForNewGame,
+  setBattleDriftUnmappedProvider,
+} from './battleDriftSummary';
 // ADR-456 P0：状态结算视图 + 技能附带异常层数（图鉴文案估算；P1 换完整引擎）
 import { parseStatusSettlement, type StatusSettlementView } from './statusSettlement';
 import { parseSkillStatusDelta, type StatusDelta } from './skillStatusDelta';
@@ -295,6 +307,8 @@ import { resolveDamagePresentation } from './damagePresentation';
 import { computeBonusSpeed, getTraitSpeedBonuses } from '@web/data/traitSpeedBonusPreview';
 // ADR-377 G27-6：愿力冲击 → 引擎伤害预览条目（索引优先 + 名字回落，纯函数可单测）
 import { pickWishStrikePreview } from './wishStrikePreview';
+// ADR-544 D4：换人竞态下「引擎当前出战宠是否协议当前出战宠」纯函数判据（先验候选不得串宠）。
+import { engineActiveMatchesProtoActive } from './enemyActiveIdentity';
 // ADR-358：能耗偏差进自审计（展示已用协议真值；偏差本身留痕供离线统计）
 import { clearAuditFinding, noteAuditFinding } from './panelSelfAudit';
 // ADR-485：修复自验黑匣子（协议观测伤害类修复自动判定：色散 / 运行时号位）
@@ -354,7 +368,8 @@ import {
   type TraceSideState,
   type TraceSkillState,
 } from './assistantSessionTrace';
-import { uploadLedger } from './assistantLedgerUpload';
+import { uploadLedger, type LedgerUploadResult } from './assistantLedgerUpload';
+import { buildEvidenceContextJson, collectReportSettings } from './assistantEvidenceContext';
 // ADR-369：战前分析留存（开局生成；军师 tab 常驻 + 对局后回看——浮窗经 DTO 读快照）
 import { getLatestStarterAnalysis, getStarterAnalysisHistory } from './starterAnalysisStore';
 
@@ -363,6 +378,10 @@ import { getLatestStarterAnalysis, getStarterAnalysisHistory } from './starterAn
 registerEngineInjector((payloadJson: string): string => battleApplyProtocolTruth(payloadJson));
 // 2026-10-19：毒层反推探针注入（protocolTruthFeed 不静态 import battleCore——防循环依赖白屏）。
 registerPoisonProbe((side, damage) => battlePoisonProbe(side, damage));
+
+// ADR-569 批2.5：漂移哨兵的未映射效果账接线（依赖倒置同上——battleDriftSummary 保持
+// 零静态依赖可单测，账本读数由镜像注入）。
+setBattleDriftUnmappedProvider(() => getUnmappedEffectsReport());
 
 // ADR-094（2026-10-10）：注册回合状态机桥（同 V53 依赖倒置模式——决策单源 = Rust
 // core/protocol-wire round_assembly，经 wasm 五导出；feed 只做执行器。F-72⑦：回合号
@@ -1585,6 +1604,14 @@ export interface OverlayForcedSwitch {
   candidates: OverlayForcedSwitchCandidate[];
   rankSource: 'value_net' | 'unranked' | 'pending';
   note: string;
+  /** 2026-12-24：窗口类型——阵亡补位 / 技能脱离强制换人（风隐等）。 */
+  kind?: 'faint' | 'detach' | 'force';
+  /** 触发脱离的技能名（协议名；kind=detach 时有值）。 */
+  reason?: string;
+  /** 双方均被迫换人（风隐/无风）：enemyCandidates 有值。 */
+  bothSides?: boolean;
+  /** 敌方可能换上的候选（仅 bothSides；按补位后我方胜率升序，越低越不利）。 */
+  enemyCandidates?: OverlayForcedSwitchCandidate[];
 }
 
 export interface OverlayBattleState {
@@ -2028,6 +2055,54 @@ interface BeliefObsEntry {
 }
 const beliefObsJournal: BeliefObsEntry[] = [];
 
+/**
+ * ADR-529（2026-12-24 用户口径）：先验预设 seed 台账。
+ *
+ * `replayBeliefObs` 会先 `battle_reset_enemy_beliefs` 清空全部敌方信念再重放观测；
+ * 旧实现没有重挂预设 ⇒ 任何一次替换/撤回重放（如先手观测换锚、fixDamage）都会让
+ * 先验基线永久丢失、只剩观测解——「先验 + 局内观测」的校准链断裂。重放必须先按
+ * 台账重挂 seed（完整性格+六维个体），再按序重放观测（只收窄不覆盖）。
+ */
+export interface BeliefSeedJournalEntry {
+  side: number;
+  petSlot: number;
+  natureName: string;
+  /** hp/attack/magic_attack/defense/magic_defense/speed（内部 0~60）。 */
+  ivs: readonly [number, number, number, number, number, number];
+  source: string;
+}
+const beliefSeedJournal = new Map<string, BeliefSeedJournalEntry>();
+
+/** 记录一次成功的 preset seed（键 = side:petSlot，同槽新 seed 覆盖旧条目）。 */
+export function recordBeliefSeedForReplay(entry: BeliefSeedJournalEntry): void {
+  beliefSeedJournal.set(`${entry.side}:${entry.petSlot}`, entry);
+}
+
+/** 新局/会话复位清空 seed 台账（禁跨局重挂上一局预设）。 */
+export function clearBeliefSeedForReplay(): void {
+  beliefSeedJournal.clear();
+}
+
+/** 重放前重挂全部先验预设；返回成功条数（旧 wasm/无会话时失败不抛）。 */
+function replayBeliefSeedJournal(): number {
+  let ok = 0;
+  for (const e of beliefSeedJournal.values()) {
+    try {
+      const raw = battleSeedEnemyBelief(
+        e.side,
+        e.petSlot,
+        e.natureName,
+        ...e.ivs,
+        e.source,
+      );
+      if (raw.includes('"seeded"')) ok += 1;
+    } catch {
+      /* 单槽重挂失败留痕在汇总里，不阻断观测重放 */
+    }
+  }
+  return ok;
+}
+
 /** 观测入账并推送 wasm（同锚点替换 = 先撤后推，防重复修正累积矛盾观测）。 */
 function recordBeliefObs(
   anchor: string,
@@ -2077,10 +2152,12 @@ function retractBeliefObs(anchor: string, label: string): boolean {
   return true;
 }
 
-/** 全量重放（撤回/替换后调用）：reset 敌方信念 → 台账按序重推。 */
+/** 全量重放（撤回/替换后调用）：reset 敌方信念 → 重挂先验 seed → 台账按序重推。 */
 function replayBeliefObs(reason: string): void {
   const ok = battleResetEnemyBeliefs();
   beliefVersion += 1;
+  // ADR-529：先验是校准链的基线，重放必须重挂（旧实现丢预设 ⇒ 观测成了无先验的裸解）。
+  const reseeded = replayBeliefSeedJournal();
   let applied = 0;
   for (const { ev } of beliefObsJournal) {
     const r = battleObserveEnemyEvent(JSON.stringify(ev));
@@ -2088,7 +2165,7 @@ function replayBeliefObs(reason: string): void {
   }
   diagLog(
     'panel',
-    `[信念] 撤回重放（${reason}）：reset=${ok ? '成功' : '未送达（wasm 旧产物）'} 台账 ${beliefObsJournal.length} 条重推，applied ${applied}`,
+    `[信念] 撤回重放（${reason}）：reset=${ok ? '成功' : '未送达（wasm 旧产物）'} 预设重挂 ${reseeded}/${beliefSeedJournal.size} 台账 ${beliefObsJournal.length} 条重推，applied ${applied}`,
   );
 }
 
@@ -2106,10 +2183,41 @@ function pushSpeedOrderingObservation(
   const homeIdx = typeof lastSnapshot.home_side_idx === 'number' ? lastSnapshot.home_side_idx : 0;
   const enemySide = 1 - homeIdx;
   const enemySlot = lastSnapshot.sides[enemySide]?.current_idx ?? 0;
-  // ADR-112 防线4：入台账（同源锚点替换——人工重选先手 = 修正旧观测，不累积矛盾）。
+  const enemyPetName =
+    lastSnapshot.sides[enemySide]?.pets?.[enemySlot]?.name ??
+    getProtocolSideTruth('enemy')?.activeName ??
+    '';
+  // ADR-529：先手观测锚点按「回合 + 敌方引擎槽」分条——旧实现全auto共用 `speed:auto`
+  // 一个锚点，每回合替换且整链重放 ⇒ 回合间加速度约束累积丢失；按回合分条后每条
+  // 观测都作为独立约束进入同一份完整（性格+六维个体）解集。
+  const roundNo =
+    getProtocolTruth().roundNo || (typeof lastSnapshot.turn === 'number' ? lastSnapshot.turn : 0);
+  let anchor = `speed:${source}:${roundNo}:${enemySlot}`;
+  if (source === 'manual') {
+    // 人工确认 = 金标准：若同槽已有自动推导条目，复用其锚点替换（不叠加矛盾观测）。
+    for (let i = beliefObsJournal.length - 1; i >= 0; i -= 1) {
+      const e = beliefObsJournal[i];
+      if (
+        e.anchor.startsWith('speed:auto:') &&
+        e.ev.type === 'speed' &&
+        e.ev.pet_slot === enemySlot
+      ) {
+        anchor = e.anchor;
+        break;
+      }
+    }
+  }
+  // ADR-112 防线4：入台账（同锚点替换——人工重选先手 = 修正旧观测，不累积矛盾）。
   const r = recordBeliefObs(
-    `speed:${source}`,
-    { type: 'speed', side: enemySide, pet_slot: enemySlot, ordering },
+    anchor,
+    {
+      type: 'speed',
+      side: enemySide,
+      pet_slot: enemySlot,
+      // wasm 优先按名定位引擎宠（槽位仅兜底）：名单槽/引擎槽旋转时防收窄错宠。
+      ...(enemyPetName ? { pet_name: enemyPetName } : {}),
+      ordering,
+    },
     `先手·${source}`,
   );
   const b = r?.applied;
@@ -2185,6 +2293,8 @@ function enemyStatStageMap(petName: string): Record<string, number> | undefined 
 const contradictionStreakBySkill = new Map<string, number>();
 export function applyProtocolDamageObservations(recs: ProtocolDamageObs[]): void {
   if (recs.length === 0) return;
+  // ADR-569 批2.5：漂移哨兵——观测行进账（rowKey 去重；与信念开关无关，协议事实照收）。
+  recordBattleDriftObservedRows(recs);
   // ADR-172：观测到达前确保当前回合轨迹已存在（伤害按 roundNo 归回合）。
   try {
     captureSessionTracePoint();
@@ -2246,7 +2356,8 @@ export function applyProtocolDamageObservations(recs: ProtocolDamageObs[]): void
     const enemyName = enemyRoster[r.enemySlot] ?? '';
     // 2026-12-02（19 vs 182~273 定因）：把攻/守两侧的**未映射效果**随观测带入 wasm 文案。
     // 只做留痕（不改判定）：下一局矛盾行会直接写「未映射效果 90减伤」，可对回机制缺口台账。
-    const myActiveName = getProtocolSideTruth('my')?.activeName ?? '';
+    // 2026-12-25：我方出战名/敌方能力等级优先读采集时刻冻结值（消费时可能已换人/阶段已变）。
+    const myActiveName = r.ourPetName ?? getProtocolSideTruth('my')?.activeName ?? '';
     const petHit = (p: string, name: string): boolean =>
       !!name && (p === name || p.includes(name) || name.includes(p));
     const unmappedEffects = getUnmappedEffectsReport()
@@ -2259,7 +2370,7 @@ export function applyProtocolDamageObservations(recs: ProtocolDamageObs[]): void
       .map((e) => ({ id: e.id, name: e.name, side: e.side }));
     // 2026-10-20（F-138②）：敌方能力等级随观测送入（wasm 按技能分类取攻/防维，
     // 折算攻防等级系数）——增益/减益不入公式时，观测伤害必落在模型区间外。
-    const enemyStages = enemyStatStageMap(enemyName);
+    const enemyStages = r.enemyStages ?? enemyStatStageMap(enemyName);
     // ★ ADR-404（2026-11-24 实机）：协议显示名 → 引擎技能名。观测来的「愿力冲击（武系）」/
     // 「应对！闪燃」在引擎技能面里是「愿力冲击」/「闪燃」；不归一 ⇒ wasm 按名查携带面恒 miss
     // ⇒ 428 点的愿力观测被 `rejected skill not carried` 整条丢弃。
@@ -2276,6 +2387,12 @@ export function applyProtocolDamageObservations(recs: ProtocolDamageObs[]): void
       skill_name: r.skillName,
       observed_damage: r.damage,
       hit_count: 1,
+      // 2026-12-25：我方出战名借 wasm 按名定位（引擎槽位/换人滞后时不再错用 current_idx）。
+      ...(r.ourPetName ? { our_pet_name: r.ourPetName } : {}),
+      // 2026-12-25：攻方威力增幅效果快照（协议 et=2 原值；模型按已知效果族折威力%）。
+      ...(r.attackerEffects && r.attackerEffects.length > 0
+        ? { attacker_effects: r.attackerEffects }
+        : {}),
       ...(enemyStages ? { enemy_stages: enemyStages } : {}),
       // ADR-404：应对通道事实（采集时刻冻结）——信念模型据此走应对威力分支。
       // 名字已归一掉「应对！」前缀，必须显式带标记，否则模型按基础威力建模。
@@ -2371,6 +2488,45 @@ export function applyProtocolDamageObservations(recs: ProtocolDamageObs[]): void
   }
   if (droppedNoSlot > 0) {
     diagLog('panel', `[信念·协议] ${droppedNoSlot} 条槽位无证据丢弃（敌方槽位解不出，不猜）`);
+  }
+}
+
+/**
+ * 2026-12-25：协议 DoT tick 观测消费（中毒/中毒印记/灼烧/寄生）。
+ *
+ * 敌方身上的状态 tick 伤害只依赖受方 maxHp × 层数 × 属性克制 × 受方减免——送入 Rust
+ * `observe_dot_candidates` 反解 HP 个体 × 性格 HP 方向候选，与直伤/先手同一份解集收窄。
+ * 我方身上的 DoT 不携带敌方配置信息（maxHp 已知）⇒ 采集层不投递（不浪费观测配额）。
+ */
+export function applyProtocolDotObservations(recs: ProtocolDotObs[]): void {
+  if (recs.length === 0) return;
+  if (!protoAutoObserveEnabled()) {
+    diagLog('panel', `[信念·DoT] 自动观测已关（localStorage protoAutoObserve=0），丢弃 ${recs.length} 条`);
+    return;
+  }
+  if (!lastSnapshot) return;
+  const homeIdx = typeof lastSnapshot.home_side_idx === 'number' ? lastSnapshot.home_side_idx : 0;
+  const enemySide = 1 - homeIdx;
+  const enemyRoster = getProtocolSideTruth('enemy')?.rosterNames ?? [];
+  for (const r of recs) {
+    if (r.enemySlot == null || r.enemySlot < 0) continue;
+    if (!(r.stacks > 0) || !(r.observedDamage > 0)) continue;
+    const enemyName = enemyRoster[r.enemySlot] ?? '';
+    const ev = {
+      type: 'dot',
+      side: enemySide,
+      pet_slot: r.enemySlot,
+      ...(enemyName ? { pet_name: enemyName } : {}),
+      kind: r.kind,
+      stacks: r.stacks,
+      observed_damage: r.observedDamage,
+      row_key: r.rowKey,
+    };
+    const resp = recordBeliefObs(r.rowKey, ev, '状态伤害');
+    diagLog(
+      'panel',
+      `[信念·DoT] 敌【${enemyName || `槽${r.enemySlot}`}】${r.kind} ${r.stacks}层 tick=${r.observedDamage}：${resp ? resp.status : '未送达'}${resp?.reason ? ` ${resp.reason}` : ''}`,
+    );
   }
 }
 
@@ -2646,6 +2802,8 @@ export function noteBattleSettled(): void {
   if (!authoritativeSettled) {
     authoritativeSettled = true;
     diagLog('mirror', '权威结算到达 ⇒ 镜像 phase 允许 finished（引擎判终局降为辅助留痕）');
+    // ADR-569 批2.5：漂移哨兵按局结算一次（构建账单 → 探针入队；异常静默）。
+    void finalizeBattleDriftSummary();
   }
 }
 
@@ -2657,11 +2815,27 @@ export function noteBattleSettled(): void {
  * resetProtocolTruthForNewGame 同链）。
  */
 export function resetBattleMirrorForNewGame(): void {
+  // 2026-12-16 实机定因（对局结算后主窗渲染进程单核 100% + 内存 2.5GB→3GB 持续涨）：
+  // 协议结算（0x132c）走 applyGameBoundaryCommon → 本函数；旧实现只清快照/建议缓存，
+  // 未关闭决策点 tracker、也未停军师搜索宿主。结算尾部 `mirrorBattleEnd()` 又因本函数
+  // 已把 `mirrored` 清零而跳过 `resetSessionState()`——而 `decisionTracker.reset()` /
+  // `resetAdvisorSearchHost()`（向 Worker 发 stop）原本只挂在那里与引擎终局分支
+  //（2026-12-25 起引擎 `snap.finished` 分支不再关决策点/停搜索，权威结算路径的本处即唯一停算点）。
+  // 结果：Worker 的零预算 pumpLoop 继续推上一局最后一个决策点，永不停止（搜索树内存
+  // 安全阀重建只能封顶不能停机，CPU 保持满载、内存高水位只升不降）。
+  // 边界（新局 / 结算 / 停止）同源：这里显式关决策点（发 closed ⇒ stopAdvisorPump，
+  // inline 停泵 / Worker 发 stop）并清搜索宿主缓存。幂等：无状态 / 无作业时空操作。
+  decisionTracker.reset();
+  resetAdvisorSearchHost();
   lastSnapshot = null;
   mirrored = false;
   authoritativeSettled = false;
+  // ADR-569 批2.5：漂移哨兵累计随新局复位（上一局已结算上报或作废）。
+  resetBattleDriftForNewGame();
   // ADR-433 D5：矛盾连续计数随局清（跨局累计会把上一局的 4 条算进本局）。
   contradictionStreakBySkill.clear();
+  // ADR-529：先验 seed 台账随局清（禁跨局重挂上一局预设）。
+  beliefSeedJournal.clear();
   // ADR-445 D3.5：新局信念版本必须自增——否则相同 ctxHash 会命中上一局由旧信念
   // 算出的预估区间（独立复核 2026-12-02 更正：旧实现只清台账/速度缓存，版本不自增）。
   beliefVersion += 1;
@@ -2826,10 +3000,21 @@ function currentLegalActionsSnapshot(): Array<{ action_id: string; label: string
   }
 }
 
-/** 敌方动作行 → 引擎 action_id + 展示名（合法集 label 匹配；失败 null 不落行）。 */
+/**
+ * 敌方动作行 → 引擎 action_id + 展示名（合法集 label 匹配；失败 null 不落行）。
+ * 2026-12-23：回合收束时引擎可能已切到下一拍（合法集不包含本回合实际动作），改为
+ * 同时参考建议产出时刻的敌方合法动作快照；技能名优先 id→名，缺失回落行文「【…】」。
+ */
+let enemyLegalAtAdvice: Array<{ action_id: string; label: string }> = [];
 function enemyActionOfLine(line: ProtocolActionLine): { actionId: string; name: string } | null {
   if (line.side !== 'enemy') return null;
-  const actions = currentLegalActionsSnapshot();
+  const seen = new Set<string>();
+  const actions = [...currentLegalActionsSnapshot(), ...enemyLegalAtAdvice].filter((a) => {
+    const k = `${a.action_id}|${a.label}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
   if (actions.length === 0) return null;
   if (line.kind === 'switch') {
     // 换人行：label 形如「换人→X」（switchToName 结构化字段优先）。
@@ -2837,10 +3022,14 @@ function enemyActionOfLine(line: ProtocolActionLine): { actionId: string; name: 
     const hit = actions.find((a) => a.label.includes(line.switchToName!));
     return hit ? { actionId: hit.action_id, name: `换人→${line.switchToName}` } : null;
   }
-  if (line.kind === 'skill' && line.skillId != null) {
-    const name = protocolSkillNameOf(line.skillId);
+  if (line.kind === 'skill') {
+    const skillNameFromText = line.text.match(/【(.+?)】/)?.[1] ?? '';
+    const name =
+      (line.skillId != null ? protocolSkillNameOf(line.skillId) : null) || skillNameFromText;
     if (!name) return null;
-    const hit = actions.find((a) => a.label === name || a.label.startsWith(`${name}｜`));
+    const hit = actions.find(
+      (a) => a.label === name || a.label.startsWith(`${name}｜`) || a.label === `${name}＋共鸣`,
+    );
     return hit ? { actionId: hit.action_id, name } : null;
   }
   return null;
@@ -3119,6 +3308,123 @@ function enemyBeliefsBySlot(): OverlaySideState['beliefsBySlot'] {
   } catch {
     return undefined;
   }
+}
+
+/**
+ * 2026-12-25：对局记录敌方配置推断快照（局内观测/先验校准后的 belief 解集投影）。
+ *
+ * 用途：结算时落进本机 `opponentTeamSnapshot.pets[].inferred` 与云端上传
+ * `adversaryObserved[].inferred`，让对局记录展示「识别到的全部信息」：
+ * 性格候选（实际生效性格以观测推断为准，不展示可能被道具改过的协议 f7）+
+ * 逐维个体区间（内部 0..60；前端按用户刻度 ÷6）+ 六维面板区间（引擎公式）。
+ *
+ * 时序纪律：必须在 `applyGameBoundaryCommon()`（清会话）**之前**调用；结算监听入口
+ * 先抓一次。抓取前把 `0x132c` roster 的敌方 `hpMax` 作为 HP total 观测灌进信念
+ * （最强约束：可直接钉死 HP 个体与性格 HP 方向），再读 `battle_enemy_belief_summary`。
+ */
+export interface EnemyInferenceSnapshot {
+  solutions: number;
+  applied: number;
+  contradictions: number;
+  seedSource: string | null;
+  natures: Array<{ increased: string | null; decreased: string | null }>;
+  ivRanges: Record<string, [number, number]>;
+  statRange: { min: Record<string, number>; max: Record<string, number> } | null;
+}
+
+let settleEnemyInferencesBySlot: Array<EnemyInferenceSnapshot | null> = [];
+let settleEnemyInferencesByName = new Map<string, EnemyInferenceSnapshot>();
+
+/** 结算时点抓取敌方每槽推断快照（幂等覆盖；返回按协议名单槽序的数组）。 */
+export function captureSettleEnemyInferences(): Array<EnemyInferenceSnapshot | null> {
+  settleEnemyInferencesBySlot = [];
+  settleEnemyInferencesByName.clear();
+  try {
+    const snap = lastSnapshot;
+    if (!snap) return [];
+    const homeIdx = typeof snap.home_side_idx === 'number' ? snap.home_side_idx : 0;
+    const enemySide = 1 - homeIdx;
+    const pets = snap.sides[enemySide]?.pets ?? [];
+    const truthEnemy = getProtocolSideTruth('enemy');
+    const roster =
+      truthEnemy?.rosterNames?.filter((n): n is string => !!n) ?? pets.map((p) => p.name);
+    // ① 0x132c roster 敌方 hpMax → HP total 观测（最强约束；只在结算拿到，此前 totals 队列
+    //    在结算复位时丢失 ⇒ 历史实现从未消费过）。名称取协议名单原值（与 totals 消费同口径）。
+    const hpRecs: Array<{ rowKey: string; enemySlot: number; hpTotal: number }> = [];
+    roster.forEach((name, slot) => {
+      const hp = truthEnemy?.hpByName?.[name];
+      if (hp && typeof hp.hpMax === 'number' && hp.hpMax > 0) {
+        hpRecs.push({ rowKey: `totals:hp:settle:${slot}`, enemySlot: slot, hpTotal: hp.hpMax });
+      }
+    });
+    if (hpRecs.length > 0) {
+      applyProtocolTotalsObservations(hpRecs);
+      diagLog('panel', `[结算·推断快照] 敌方 hpMax totals 注入 ${hpRecs.length} 槽`);
+    }
+    // ② 逐槽读 belief 解集投影（按协议名单名对位引擎槽，与 beliefsBySlot 同单点）。
+    for (let i = 0; i < roster.length; i += 1) {
+      const name = roster[i];
+      if (!name) continue;
+      const slot = pets.findIndex(
+        (p) => typeof p?.name === 'string' && nameMatches(p.name, name),
+      );
+      if (slot < 0) continue;
+      const b = battleEnemyBeliefSummary(enemySide, slot);
+      if (!b || !b.has_belief) continue;
+      const cfg = b.configs;
+      const natures = Array.isArray(cfg?.natures)
+        ? cfg!.natures.map((n) => ({ increased: n.increased ?? null, decreased: n.decreased ?? null }))
+        : [];
+      const ivRanges: Record<string, [number, number]> = {};
+      if (cfg && cfg.iv_ranges && typeof cfg.iv_ranges === 'object') {
+        for (const [k, v] of Object.entries(cfg.iv_ranges)) {
+          if (Array.isArray(v) && v.length >= 2 && typeof v[0] === 'number' && typeof v[1] === 'number') {
+            ivRanges[k] = [v[0], v[1]];
+          }
+        }
+      }
+      const statRange =
+        b.extremes && b.extremes.min && b.extremes.max
+          ? {
+              min: { ...(b.extremes.min as Record<string, number>) },
+              max: { ...(b.extremes.max as Record<string, number>) },
+            }
+          : null;
+      if (natures.length === 0 && Object.keys(ivRanges).length === 0 && !statRange) continue;
+      const item: EnemyInferenceSnapshot = {
+        solutions: typeof b.solution_count === 'number' ? b.solution_count : 0,
+        applied: typeof b.applied === 'number' ? b.applied : 0,
+        contradictions: typeof b.contradictions === 'number' ? b.contradictions : 0,
+        seedSource: typeof b.seed_source === 'string' && b.seed_source ? b.seed_source : null,
+        natures,
+        ivRanges,
+        statRange,
+      };
+      settleEnemyInferencesBySlot[i] = item;
+      settleEnemyInferencesByName.set(name, item);
+      diagLog(
+        'panel',
+        `[结算·推断快照] 敌槽${i} ${name}：解=${item.solutions} 性格候选=${item.natures.length} 个体维=${Object.keys(item.ivRanges).length} 面板=${statRange ? '有' : '无'}（seed=${item.seedSource ?? '-'}）`,
+      );
+    }
+  } catch (e) {
+    diagLog('panel', `[结算·推断快照] 抓取异常（忽略）：${String(e)}`);
+  }
+  return settleEnemyInferencesBySlot;
+}
+
+/** 取已抓取的结算推断（按协议槽序或名单名；未抓/无解 ⇒ null）。 */
+export function getSettleEnemyInference(
+  key: number | string,
+): EnemyInferenceSnapshot | null {
+  if (typeof key === 'number') return settleEnemyInferencesBySlot[key] ?? null;
+  return settleEnemyInferencesByName.get(key) ?? null;
+}
+
+/** 新局/边界复位清空结算推断缓存（防跨局残留进下一次记录；L1-019）。 */
+export function clearSettleEnemyInferences(): void {
+  settleEnemyInferencesBySlot = [];
+  settleEnemyInferencesByName.clear();
 }
 
 /** 愿力格「无预览条目」留痕去重（每侧/下标/名字一次，避免每帧刷屏）。 */
@@ -3779,12 +4085,27 @@ function buildSide(
       // ★ 2026-12-23（ADR-514 修）：协议面整面替换后，把引擎先验面（使用率 top-4 播种）
       // 里不在协议面的技名随 DTO 附带，供显示层兜底候选（不压协议/使用率来源）。
       // 正名经 canonSkillName，排除协议同名 + 占位技；全空时不带字段。
+      // ★ ADR-544 D4（2026-12-25 实机）：换人瞬间协议已切新宠、引擎 current 仍停上一只
+      // （13:12:13 卡瓦重→银月狼王：银月狼王 DTO 被挂上卡瓦重的 筛管奔流/冰雹/冰锥；
+      // 13:13:02 银月狼王→布灵布灵：布灵布灵 DTO 被挂上 泥浆铠甲/地刺）——引擎技能面
+      // 不属于当前协议出战宠时**不挂**（宁缺毋错，下一拍两边对齐再补）。
+      const priorOwnerSame = engineActiveMatchesProtoActive({
+        engineName: pet?.name ?? '',
+        protoName: resolvedActiveName,
+        engineEntityId: typeof pet?.entityId === 'number' ? pet.entityId : null,
+        protoEntityId: getActiveCreatureEntity(sideKey),
+        aliasesOf: (n) => petAliasCandidatesFor(n),
+        sameName: nameMatches,
+        speciesKey: (n) => normKey(resolveSpeciesName(n)),
+      });
       const protoCanonNames = new Set((proto?.skills ?? []).map((ps) => canonSkillName(ps.name)));
-      for (const sk of pet?.skills ?? []) {
-        const nm = canonSkillName(sk.name);
-        if (!nm || isPlaceholderSkillName(nm) || protoCanonNames.has(nm)) continue;
-        if (priorSkillNames.includes(nm)) continue;
-        priorSkillNames.push(nm);
+      if (priorOwnerSame) {
+        for (const sk of pet?.skills ?? []) {
+          const nm = canonSkillName(sk.name);
+          if (!nm || isPlaceholderSkillName(nm) || protoCanonNames.has(nm)) continue;
+          if (priorSkillNames.includes(nm)) continue;
+          priorSkillNames.push(nm);
+        }
       }
       if (priorSkillNames.length > 0) {
         const priorSig = `${getProtocolBattleEpoch()}:${sourceCluster}:${priorSkillNames.join('/')}`;
@@ -5079,6 +5400,8 @@ function benchEntryPreviewsForBoards(boards: {
 // 同回合多次采集由 trace 模块合并：协议先到、引擎后到、面板再推都能补齐。
 
 let lastTraceCaptureSig = '';
+/** ADR-551 P1：timeline 追加失败只告警一次（旧壳无命令/账本未建时静默降级）。 */
+let timelinePersistWarned = false;
 
 /** 名字归一（去零宽/空白；与 buildSide 的 normKey 同口径，模块级供伤害轨迹复用）。 */
 function normTraceName(s: string): string {
@@ -5206,7 +5529,7 @@ export function captureSessionTracePoint(
   const enemySide = snapNow.sides[1 - homeIdx];
   if (!mySide || !enemySide) return;
   const advice = dtoNow?.advice;
-  recordTraceTurn({
+  const traceTurn: Parameters<typeof recordTraceTurn>[0] = {
     roundNo: truthNow.roundNo || snapNow.turn,
     engineTurn: snapNow.turn,
     capturedAt: new Date().toISOString(),
@@ -5260,7 +5583,29 @@ export function captureSessionTracePoint(
           },
         }
       : {}),
-  });
+  };
+  recordTraceTurn(traceTurn);
+  // ADR-551 P1：整局时间线（match_timeline/v1）追加到当前账本目录 timeline.ndjson，
+  // 随导出/上传 zip 自动携带（不再只有 5 回合环形缓冲）。失败不阻断主链、只告警一次。
+  try {
+    void tauriInvoke('battle_ledger_timeline_append', {
+      recordJson: JSON.stringify({
+        schema: 'match_timeline/v1',
+        kind: 'trace',
+        ...traceTurn,
+      }),
+    }).catch((e) => {
+      if (!timelinePersistWarned) {
+        timelinePersistWarned = true;
+        diagLog('panel', `[时间线] 追加失败（不阻断；旧壳/账本未建时正常降级）：${String(e)}`);
+      }
+    });
+  } catch (e) {
+    if (!timelinePersistWarned) {
+      timelinePersistWarned = true;
+      diagLog('panel', `[时间线] 追加异常（不阻断）：${String(e)}`);
+    }
+  }
 }
 
 /**
@@ -5303,6 +5648,17 @@ function buildSpeedPage(snap: BattleSnapshot): OverlaySpeedPage | null {
     return { delta, text: parts.join('·'), name: traitName };
   };
   const count = Math.max(mine?.length ?? 0, theirs?.length ?? 0, myPets.length, enemyPets.length);
+  // ADR-529：速度行槽位改按协议名单槽输出——引擎 pets 数组按首发旋转过，直接用引擎下标会把
+  // 速度行高亮/选中、性格/个体映射（名单槽空间）错配到另一只宠；名称对位后统一到名单槽。
+  const myRosterNames = getProtocolLineupNames('my');
+  const enemyRosterNames = getProtocolLineupNames('enemy');
+  const rosterSlotOf = (names: string[], name: string, fallback: number): number => {
+    if (!name || names.length === 0) return fallback;
+    const exact = names.findIndex((n) => n === name);
+    if (exact >= 0) return exact;
+    const loose = names.findIndex((n) => !!n && nameMatches(n, name));
+    return loose >= 0 ? loose : fallback;
+  };
   const rows: OverlaySpeedRow[] = [];
   for (let i = 0; i < count && i < 6; i += 1) {
     const m = mine?.[i];
@@ -5344,8 +5700,8 @@ function buildSpeedPage(snap: BattleSnapshot): OverlaySpeedPage | null {
       ? traitDelta(enemyPetForTrait?.trait_name, obsMax, enemyPetForTrait?.ball_type)
       : null;
     rows.push({
-      myIdx: i,
-      enemyIdx: i,
+      myIdx: rosterSlotOf(myRosterNames, myName, i),
+      enemyIdx: rosterSlotOf(enemyRosterNames, enemyName, i),
       myName,
       enemyName,
       mySpeed,
@@ -5890,8 +6246,35 @@ export function snapshotToMirrorJson(snap: BattleSnapshot, cause: PreviewCause =
     __tSacrifice = mirrorNowMs();
     if (engineReq || protoDead) {
       let candidates: OverlayForcedSwitchCandidate[] = [];
+      let enemyCandidates: OverlayForcedSwitchCandidate[] = [];
       let rankSource: OverlayForcedSwitch['rankSource'] = 'pending';
       let note = '';
+      // 2026-12-24：脱离强制换人（风隐等）通过 pending.source 前缀 `protocol_detach`
+      // 识别；wasm switch_options 另给 kind/reason/bothSides/enemyCandidates（单源）。
+      const pendingSource = String((engineReq as { source?: unknown } | null)?.source ?? '');
+      const detachSource = pendingSource.startsWith('protocol_detach');
+      let kind: NonNullable<OverlayForcedSwitch['kind']> = detachSource
+        ? 'detach'
+        : engineReq && engineReq.is_faint === false
+          ? 'force'
+          : 'faint';
+      let reason = detachSource
+        ? pendingSource.replace(/^protocol_detach:/, '').replace(/:both$/, '')
+        : '';
+      let bothSides = detachSource && pendingSource.endsWith(':both');
+      const mapCand = (c: {
+        pet?: string;
+        petIndex?: number;
+        hpPct?: number;
+        speed?: number;
+        winRate?: number | null;
+      }): OverlayForcedSwitchCandidate => ({
+        pet: String(c.pet ?? ''),
+        petIndex: Number(c.petIndex ?? -1),
+        hpPct: Number(c.hpPct ?? 0),
+        speed: Number(c.speed ?? 0),
+        winRate: typeof c.winRate === 'number' ? c.winRate : null,
+      });
       if (engineReq) {
         const raw = sessionSwitchOptions();
         if (raw) {
@@ -5900,18 +6283,24 @@ export function snapshotToMirrorJson(snap: BattleSnapshot, cause: PreviewCause =
               available?: boolean;
               source?: string;
               note?: string;
+              kind?: string;
+              reason?: string;
+              bothSides?: boolean;
               candidates?: Array<{ pet?: string; petIndex?: number; hpPct?: number; speed?: number; winRate?: number | null }>;
+              enemyCandidates?: Array<{ pet?: string; petIndex?: number; hpPct?: number; speed?: number; winRate?: number | null }>;
             };
             if (parsed.available && Array.isArray(parsed.candidates)) {
-              candidates = parsed.candidates.map((c) => ({
-                pet: String(c.pet ?? ''),
-                petIndex: Number(c.petIndex ?? -1),
-                hpPct: Number(c.hpPct ?? 0),
-                speed: Number(c.speed ?? 0),
-                winRate: typeof c.winRate === 'number' ? c.winRate : null,
-              }));
+              candidates = parsed.candidates.map(mapCand);
               rankSource = parsed.source === 'value_net' ? 'value_net' : 'unranked';
               note = String(parsed.note ?? '');
+              if (parsed.kind === 'faint' || parsed.kind === 'detach' || parsed.kind === 'force') {
+                kind = parsed.kind;
+              }
+              if (typeof parsed.reason === 'string') reason = parsed.reason;
+              if (typeof parsed.bothSides === 'boolean') bothSides = parsed.bothSides;
+              if (Array.isArray(parsed.enemyCandidates) && parsed.bothSides) {
+                enemyCandidates = parsed.enemyCandidates.map(mapCand);
+              }
             }
           } catch {
             /* 解析失败 = 不展示候选（不编数据） */
@@ -5925,6 +6314,10 @@ export function snapshotToMirrorJson(snap: BattleSnapshot, cause: PreviewCause =
         candidates,
         rankSource,
         note,
+        kind,
+        ...(reason ? { reason } : {}),
+        ...(bothSides ? { bothSides: true } : {}),
+        ...(enemyCandidates.length > 0 ? { enemyCandidates } : {}),
       };
     }
   }
@@ -5939,6 +6332,9 @@ export function snapshotToMirrorJson(snap: BattleSnapshot, cause: PreviewCause =
   // 批10续（2026-09-22 用户反馈）：速度线按**实际速度降序全局混排**（旧：先我方全队再
   // 敌方全队——不反映速度序）。我方/敌方区分交给渲染端维度（色彩+字体），排序只认速度。
   const speedLine: OverlaySpeedPoint[] = [];
+  // ADR-529：敌方速度 = 校准配置投影（先验 seed + 局内观测同一解集）；Rust 单点
+  // `battle_speed_line` 与 belief summary 共用同一份解集，TS 只做配对/渲染。
+  const enemyCalibratedSpeedRows = battleSpeedLine(1 - homeIdx);
   for (const side of [mySide, enemySide]) {
     const isEnemy = side === enemySide;
     const lineupNames = getProtocolLineupNames(isEnemy ? 'enemy' : 'my');
@@ -5951,35 +6347,60 @@ export function snapshotToMirrorJson(snap: BattleSnapshot, cause: PreviewCause =
       const placeholder = !p.name || p.name.startsWith('未知精灵');
       const nm = placeholder ? (lineupNames[i] ?? p.name ?? '') : p.name;
       if (!nm) return;
+      if (isEnemy) {
+        // 旧实现先看 `p.stats.speed > 0` 判 exact——敌我引擎播种后该值恒 >0（只是先验
+        // 满个体/播种配置），导致速度线永不吃信念/观测收窄，且与速度线页双来源。
+        // 现统一：校准解集（先验+观测）→ 区间/单点；无解集才回落 Rust 理论区间。
+        const beliefRange = lastSnapshot ? beliefSpeedRangeFor(1 - homeIdx, i) : null;
+        if (beliefRange && beliefRange.max > 0) {
+          const exact = beliefRange.min === beliefRange.max;
+          speedLine.push(
+            exact
+              ? { name: nm, speed: beliefRange.min, isEnemy, speedSource: 'belief' }
+              : {
+                  name: nm,
+                  speed: 0,
+                  isEnemy,
+                  speedMin: beliefRange.min,
+                  speedMax: beliefRange.max,
+                  speedSource: 'belief',
+                },
+          );
+          return;
+        }
+        const row = enemyCalibratedSpeedRows?.[i];
+        const theoryMin = typeof row?.theory_min === 'number' ? row.theory_min : null;
+        const theoryMax = typeof row?.theory_max === 'number' ? row.theory_max : null;
+        if (theoryMin != null && theoryMax != null && theoryMax > 0) {
+          speedLine.push({
+            name: nm,
+            speed: 0,
+            isEnemy,
+            speedMin: theoryMin,
+            speedMax: theoryMax,
+            speedSource: 'dex',
+          });
+          return;
+        }
+        // 旧 wasm（无 battle_speed_line）降级：图鉴结构区间（当前产物不走到这里）。
+        const fallback = speedRangeFor(nm);
+        speedLine.push(
+          fallback
+            ? { name: nm, speed: 0, isEnemy, speedMin: fallback.min, speedMax: fallback.max, speedSource: 'dex' }
+            : { name: nm, speed: 0, isEnemy },
+        );
+        return;
+      }
       const known = p.stats.speed;
       if (known > 0) {
         speedLine.push({ name: nm, speed: known, isEnemy, speedSource: 'exact' });
         return;
       }
-      // 速度未知（引擎该侧无数据）⇒ 给图鉴种族值区间（用户口径：显区间比显 0 有用）
-      // ADR-097 P4：敌方且信念存在 ⇒ 取「图鉴区间 ∪ 信念两极」更窄者（先手观测收窄后
-      // 速度线随之收窄；信念只在窄于结构推算时替代——未约束维不把显示变宽）。
-      const baseRange = speedRangeFor(nm);
-      let range = baseRange;
-      let rangeSource: 'dex' | 'belief' = 'dex';
-      if (isEnemy && lastSnapshot) {
-        const homeIdx =
-          typeof lastSnapshot.home_side_idx === 'number' ? lastSnapshot.home_side_idx : 0;
-        const beliefRange = beliefSpeedRangeFor(1 - homeIdx, i);
-        if (beliefRange) {
-          const wBase = baseRange ? baseRange.max - baseRange.min : Infinity;
-          const wBelief = beliefRange.max - beliefRange.min;
-          if (wBelief < wBase) {
-            range = beliefRange;
-            rangeSource = 'belief';
-          }
-        } else if (baseRange && beliefRange === null) {
-          /* 无信念：图鉴区间原样 */
-        }
-      }
+      // 我方速度未知（引擎该侧无数据）⇒ 给图鉴种族值区间（用户口径：显区间比显 0 有用）
+      const range = speedRangeFor(nm);
       speedLine.push(
         range
-          ? { name: nm, speed: 0, isEnemy, speedMin: range.min, speedMax: range.max, speedSource: rangeSource }
+          ? { name: nm, speed: 0, isEnemy, speedMin: range.min, speedMax: range.max, speedSource: 'dex' }
           : { name: nm, speed: 0, isEnemy },
       );
     });
@@ -6144,6 +6565,26 @@ export function snapshotToMirrorJson(snap: BattleSnapshot, cause: PreviewCause =
           ? [{ name: engineLabel, winRate: adviceGated.myWinRate }, ...adviceGated.alternatives]
           : adviceGated.alternatives,
     };
+  }
+  // 2026-12-23：决策样本「模型选了什么」快照（与 decisionSampler 的 chosen/结算行同 session）。
+  // 只记录有建议的事实，不参与任何建议计算。
+  if (adviceFinal.state === 'ok' && (adviceFinal.bestAction || adviceFinal.bestActionId)) {
+    noteDecisionAdvisorAdvice({
+      source: adviceFinal.pickedBy === 'llm' ? 'llm' : 'engine',
+      state: adviceFinal.state,
+      bestActionId: adviceFinal.bestActionId ?? null,
+      bestAction: adviceFinal.bestAction ?? '',
+      bestActionLabel: adviceFinal.bestActionLabel ?? null,
+      engineBestActionId: adviceFinal.engineBestActionId ?? null,
+      alternatives: (adviceFinal.alternatives ?? []).map((alt) => ({
+        name: alt.name,
+        winRate: alt.winRate ?? null,
+      })),
+      decisionSeq: decisionEventSeq,
+      decisionTurn: adviceFinal.decisionTurn ?? null,
+      decisionFingerprint: adviceFinal.decisionFingerprint ?? null,
+      decisionIdentityFingerprint: adviceFinal.decisionIdentityFingerprint ?? null,
+    });
   }
   // ADR-459 D5：每次停发/原因变化打一行机读审计（含能力矩阵闸——旧实现该分支无日志）。
   {
@@ -6402,8 +6843,11 @@ export function snapshotToMirrorJson(snap: BattleSnapshot, cause: PreviewCause =
     ...(quickDamage ? { quickDamage } : {}),
     benchEntryPreviews: benchPreviewsForDto,
     confirmAvailable: phase === 'battle' && myAction !== null && !advice.thinking,
-    finished: snap.finished,
-    winner: snap.winner,
+    // ★ CORR-UI-006 / ADR-127（2026-12-25 实机）：`finished`/`winner` 只在**权威结算**后
+    // 发布（同 phase 闸）。旧实现直出 `snap.finished`/`snap.winner`，引擎假终局/结算前
+    // 收尾窗口会把卡头提前翻成「我方胜利/敌方胜利」——引擎判终局只允许留痕，不得驱动显示。
+    finished: authoritativeSettled && snap.finished,
+    winner: authoritativeSettled ? snap.winner : null,
     // F-51 B/C 段 · 监督台「回合」tab 数据（随卡捎带，浮窗纯展示）：
     // - fieldState：引擎推演的场面字段（天气/冻结/能量/印记，battleReadFieldState）；
     // - rounds：回合历史账本（truth feed 收束累积）；
@@ -7225,10 +7669,12 @@ export function adoptEngineSnapshot(origin: TruthOrigin, snap: BattleSnapshot | 
 
 /** 记录最近快照并推送镜像（无 Tauri 通道时仅记账，供分发器技能名解析）。 */
 function mirrorSnapshot(snap: BattleSnapshot): void {
-  if (!snap || !Array.isArray(snap.sides) || snap.sides.length < 2) return;
-  lastSnapshot = snap;
-  // ADR-474 D8：引擎 step / 回合推进后的状态写入——指纹变了就留一行字段级差异。
-  fingerprintTrace.sample('mirror');
+    if (!snap || !Array.isArray(snap.sides) || snap.sides.length < 2) return;
+    lastSnapshot = snap;
+    // ADR-569 批2.5：漂移哨兵——引擎伤害事件（会话累计，整体替换缓存）随手入账。
+    recordBattleDriftEngineSnapshot(snap);
+    // ADR-474 D8：引擎 step / 回合推进后的状态写入——指纹变了就留一行字段级差异。
+    fingerprintTrace.sample('mirror');
   if (!isTauri()) return;
   const json = snapshotToMirrorJson(snap, 'snapshot');
   if (!json) return;
@@ -7237,8 +7683,15 @@ function mirrorSnapshot(snap: BattleSnapshot): void {
   // M2 2-2：每回合快照镜像后自动触发军师五区块（终局除外）——浮窗纯展示化后
   // requestAdvice 已无页面发送者，此处为唯一生产触发点（对齐 Android
   // launchAdvisor 逐回合语义； thinking 在途时内部去重跳过）。
-  // ADR-460 D1：改由决策点事件触发（身份或可用性变化才算；trailing 去抖吸收连续 step）。终局快照 = 决策点关闭。
-  if (snap.finished) {
+  // ADR-460 D1：改由决策点事件触发（身份或可用性变化才算；trailing 去抖吸收连续 step）。
+  // ★ CORR-UI-006 / ADR-127（2026-12-25 实机）：引擎 `snap.finished` 仅辅助判据、**不驱动
+  // 决策点关闭/停搜索**。旧实现在这里 `decisionTracker.reset()` + `resetAdvisorSearchHost()`，
+  // 结果是：①真收尾窗口（协议结算迟到 20s）军师立刻变成「推演中（0 次）+ 暂无建议」；
+  // ②引擎**假终局**（如 2026-12-12 命账误扣后对局实际还打了 8 回合）军师整段停算。
+  // 真正停算只认权威结算（`settleBattle` → `applyGameBoundaryCommon` → 边界漏斗里
+  // `decisionTracker.reset()` + `resetAdvisorSearchHost()`）；这里只有权威结算已到才关门，
+  // 否则照常（引擎判终局期间保留既有作业/建议，假终局解冻后自然继续）。
+  if (snap.finished && authoritativeSettled) {
     decisionTracker.reset();
     fingerprintTrace.reset();
     resetAdvisorSearchHost();
@@ -7285,11 +7738,14 @@ function resetSessionState(): void {
   beliefVersion += 1;
   // ADR-112 防线4：观测台账随会话清空（禁跨局残留撤回错局观测）。
   beliefObsJournal.length = 0;
+  // ADR-529：先验 seed 台账同源清空（新局由 poller 按新匹配重新登记）。
+  beliefSeedJournal.clear();
   adviceData = null;
   // 2026-12-23：深度档接管覆盖随新局/会话重置清（特性归属不跨局同款口径）。
   deepPickOverride = null;
   // 2026-12-23 命中素材批：预测 pending 与去重键随会话复位清（观测不跨局）。
   resetPredictionRows();
+  enemyLegalAtAdvice = [];
   enemyActionValuesData = null;
   skillUsageForActive = null;
   skillUsagePetName = '';
@@ -7535,7 +7991,9 @@ function wireAdvisorWorkerOnce(): void {
 
 /** 决策点事件驱动的开搜索入口（onEvent 调用）。幂等：同决策点已开 ⇒ 不动（重开 = 丢树）。 */
 function openAdvisorJobForDecisionPoint(): void {
-  if (!lastSnapshot || lastSnapshot.finished) {
+  // ★ CORR-UI-006 / ADR-127（2026-12-25 实机）：结束闸只看权威结算；引擎 `snap.finished`
+  // 可能为假终局，据此停泵会让军师在真实对局继续时永久停在「推演中（0 次）」。
+  if (!lastSnapshot || authoritativeSettled) {
     stopAdvisorPump(true);
     return;
   }
@@ -7977,6 +8435,16 @@ function computeAdvice(): void {
     next = { ...next, decisionSeq: decisionEventSeq };
     adviceData = next;
     // 2026-12-23 命中素材批：建议到达即登记敌方预测（predict 行；同决策点去重）。
+    // 同时缓存本决策点的敌方合法动作集（actual 行归一兜底：回合收束时引擎可能已推进）。
+    try {
+      const homeIdx = typeof snapAt.home_side_idx === 'number' ? snapAt.home_side_idx : 0;
+      const env = battleLegalActionsEnvelope(1 - homeIdx);
+      if (env.actions.length > 0) {
+        enemyLegalAtAdvice = env.actions.map((a) => ({ action_id: a.action_id, label: a.label }));
+      }
+    } catch {
+      /* 观测旁路：失败不阻断 */
+    }
     noteAdvicePredictions(next);
     bestPlayText = next.bestAction || next.summary;
     // L-8 验收观测（2026-09-21）：军师每回合计算落一行日志——此前成功路径零日志，
@@ -8303,7 +8771,9 @@ export function handleOverlayUserAction(payload: string): void {
       }
       lastReportAtMs = nowMs;
       const view = action.view ?? null;
+      const settingsSnapshot = collectReportSettings();
       void (async () => {
+        void showBriefNote('报错证据包上传中…').catch(() => {});
         // ADR-172：报错时强制刷新当前回合的五段证据（面板字段可能刚变化）。
         try {
           captureSessionTracePoint(undefined, undefined, true);
@@ -8325,17 +8795,42 @@ export function handleOverlayUserAction(payload: string): void {
         } catch (e) {
           diagLog('panel', `[账本] 视觉证据审计失败（不影响反馈）：${String(e)}`);
         }
+        const ledgerId = typeof ledgerInfo?.ledgerId === 'string' ? ledgerInfo.ledgerId : '';
+        let ledgerUpload: LedgerUploadResult | null = null;
+        let ledgerUploadError: string | null = null;
         try {
-          const ledgerIdForExport =
-            typeof ledgerInfo?.ledgerId === 'string' ? ledgerInfo.ledgerId : null;
+          const ledgerIdForExport = ledgerId || null;
           ledgerExportPath = await tauriInvoke<string>('battle_ledger_export', {
             ledgerId: ledgerIdForExport,
           });
           diagLog('panel', `[账本] 已导出本局：${ledgerExportPath}`);
-          // ADR-172 Beta：报错同时把完整账本 zip 传服务端（自动上传已成功则跳过）。
-          void uploadLedger(ledgerIdForExport, 'report', false, false);
+          // 2026-12-25 报错证据包（P0）：raw 默认包含（落账前已令牌 leaf 遮蔽）、同 zip 附
+          // 本局日志窗口（8MB 脱敏）+ 设置/上下文快照；await 结果并结构化写回
+          // feedback env_info.evidence（不再 fire-and-forget，失败也留痕）。
+          const uploadPromise = uploadLedger(ledgerIdForExport, 'report', true, true, {
+            extrasJson: buildEvidenceContextJson(ledgerIdForExport, 'report'),
+            includeLogWindow: true,
+            // ADR-551 P2：未登录/无网关/网络失败 ⇒ 证据包落本地待传队列，下次结算自动补传。
+            queueOnFailure: true,
+          });
+          ledgerUpload = await Promise.race([
+            uploadPromise,
+            new Promise<null>((resolve) => setTimeout(() => resolve(null), 60_000)),
+          ]);
+          if (!ledgerUpload) ledgerUploadError = 'upload_timeout_or_unavailable';
+          else {
+            diagLog(
+              'panel',
+              `[报错证据] 账本 zip ${
+                ledgerUpload.queued ? '已入本地待传队列(稍后补传)' : ledgerUpload.skipped ? '已上传(跳过)' : '上传完成'
+              } ` +
+                `raw=${ledgerUpload.includeRaw === true}${ledgerUpload.rawOmitted ? `(降级:${ledgerUpload.rawOmitted})` : ''} ` +
+                `sha=${(ledgerUpload.sha256 ?? '').slice(0, 12)} size=${Math.round((ledgerUpload.size ?? 0) / 1024)}KB`,
+            );
+          }
         } catch (e) {
-          diagLog('panel', `[账本] 导出失败（可能本局尚未捕获）：${String(e)}`);
+          ledgerUploadError = String(e);
+          diagLog('panel', `[账本] 导出/上传失败（可能本局尚未捕获）：${String(e)}`);
         }
         // ADR-172：版本戳是聚类前提（不同构建的报错不能混在一起判断）。
         const revOf = (k: string): string | undefined =>
@@ -8434,7 +8929,30 @@ export function handleOverlayUserAction(payload: string): void {
           stateDump,
           engineDiagnostics,
           environment,
+          // 2026-12-25 反馈闭环 P0：现场设置快照（视觉采集/军师档位/上传开关/隐私版本等）
+          settings: settingsSnapshot,
           logTail,
+          // 2026-12-25 反馈闭环 P0：证据包结果与结构化 ledger 关联（管理端不再靠摘要文本解析）。
+          evidence: {
+            schema: 'feedback_evidence/v1',
+            ledgerId: ledgerId || null,
+            ledgerUploaded: ledgerUpload?.ok === true,
+            includeRaw: ledgerUpload?.includeRaw === true,
+            rawOmitted: ledgerUpload?.rawOmitted ?? null,
+            extrasOmitted: ledgerUpload?.extrasOmitted === true,
+            sha256: ledgerUpload?.sha256 ?? null,
+            size: ledgerUpload?.size ?? null,
+            files: ledgerUpload?.files ?? null,
+            extras: ledgerUpload?.extras ?? [],
+            skipped: ledgerUpload?.skipped === true,
+            // ADR-551 P2：未上传但已落本地待传队列（稍后自动补传；服务端会再出现该 ledgerId）
+            queued: ledgerUpload?.queued === true,
+            ...(ledgerUploadError
+              ? { error: ledgerUploadError }
+              : ledgerUpload
+                ? {}
+                : { error: 'ledger_upload_unavailable' }),
+          },
           beliefsBySlot: enemyBeliefsBySlot(),
           advice: adviceData,
           fieldState: (() => {
@@ -8487,7 +9005,6 @@ export function handleOverlayUserAction(payload: string): void {
             ? `解${String(belief.solutions ?? 0)} 观测${String(belief.applied ?? 0)}·矛盾${String(belief.contradictions ?? 0)}·拒收${String(belief.rejected ?? 0)}`
             : `无有效观测(${String(belief.lastReason ?? '-')})`
           : '无') + multText;
-        const ledgerId = typeof ledgerInfo?.ledgerId === 'string' ? ledgerInfo.ledgerId : '';
         const gapText = unmappedEffectsSummary();
         const traceText = sessionTraceSummary();
         // 2026-10-28（v1.0.25 报错 `敌=三 推算=无 轨迹5回合/伤害0条` 复盘）：摘要缺「数据通道
@@ -8506,7 +9023,14 @@ export function handleOverlayUserAction(payload: string): void {
                 : '';
         // ADR-172：摘要带轨迹（回合数/伤害数/阶段标记），管理端列表首屏即可判断证据是否完整。
         // 2026-10-21：摘要最前置 appVersion——先判“旧包”，避免拿 1.0.18 的报错追已修问题。
-        const summary = `v${DESKTOP_APP_VERSION} ${ledgerId ? `[ledger=${ledgerId}] ` : ''}R${String(v.turn ?? '?')} ${String(v.phase ?? '?')} 敌=${String(enemy.activeName ?? '?')}${channelText ? ` ${channelText}` : ''} 推算=${beliefText}${gapText ? ` 机制缺口=${gapText}` : ''}${traceText ? ` ${traceText}` : ''}｜${acts
+        const evidenceText = ledgerId
+          ? ledgerUpload?.ok
+            ? ` 证据=${ledgerUpload.rawOmitted ? '账本(raw降级)' : ledgerUpload.includeRaw ? 'raw' : '账本'}${ledgerUpload.skipped ? '(已有)' : '已上传'}`
+            : ledgerUpload?.queued
+              ? ' 证据=本地待传队列(稍后补传)'
+              : ' 证据=账本未上传'
+          : '';
+        const summary = `v${DESKTOP_APP_VERSION} ${ledgerId ? `[ledger=${ledgerId}] ` : ''}R${String(v.turn ?? '?')} ${String(v.phase ?? '?')} 敌=${String(enemy.activeName ?? '?')}${channelText ? ` ${channelText}` : ''} 推算=${beliefText}${gapText ? ` 机制缺口=${gapText}` : ''}${traceText ? ` ${traceText}` : ''}${evidenceText}｜${acts
           .slice(-8)
           .map((a) => a.text ?? '')
           .filter(Boolean)
@@ -9301,12 +9825,14 @@ export function battleResolveEvolution(
 
 export function battleEnd(): boolean {
   const result = realBattleEnd();
-  // 会话收尾 → 隐藏浮窗战斗卡（仅镜像过才隐藏，防误清用户手动打开的面板）
-  if (mirrored) {
-    mirrored = false;
-    lastSnapshot = null;
-    resetSessionState();
-    if (isTauri()) void hideBattleOverlay().catch(() => {});
-  }
+  // 2026-12-16：会话收尾清理与 `mirrored` 解耦——协议结算路径先经
+  // resetBattleMirrorForNewGame() 把 mirrored 清零，旧写法 `if (mirrored)` 会整段跳过
+  // resetSessionState()（决策点重置、军师搜索 Worker 停止、覆盖层缓存清理全丢）⇒
+  // 上一局最后决策点的搜索永不停。隐藏浮窗仍只在「曾镜像过」时做，防误清手动面板。
+  const wasMirrored = mirrored;
+  mirrored = false;
+  lastSnapshot = null;
+  resetSessionState();
+  if (wasMirrored && isTauri()) void hideBattleOverlay().catch(() => {});
   return result;
 }

@@ -129,11 +129,38 @@ impl SkillEffect for LeiBaoSkillEffect {
     fn get_burst_fixed_power_bonus(
         &self,
         state: &BattleState,
-        _attacker_idx: usize,
+        attacker_idx: usize,
         _skill: &BattleSkillSpec,
     ) -> i32 {
-        // 与能耗同一快照：每种 +10 威力（两次查询读到一致的 N）
-        state.phase_context.burst_count * 10
+        // 与能耗同一快照：每种 +10 威力（两次查询读到一致的 N）。
+        // 实机 156844...824 T10/T23 观测：侧队伍携带的不同攻击技能总数 13
+        // 决定威力加成（+130 → 雷暴 185 威力：T10 95+130 经减半=129、
+        // T23 55+130=185→每段 105）——`burst_count` 只记本宠已触发技能名
+        // （首次行动恒 0），取较宽者覆盖队伍级已生效迸发种数。
+        let mut attack_ids: std::collections::HashSet<&str> = std::collections::HashSet::new();
+        if let Some(side) = state.sides.get(attacker_idx) {
+            // 仅当己方有「电流刺激」（赋予携带攻击技能迸发）时才按队伍攻击技能
+            // 种数计已生效迸发（156844...824 侧队伍 13 种攻击技能）；无该特性
+            // 保持原快照语义（测试夹具/普通队伍 burst_count=0 仍为 0）。
+            let has_dian_liu = side
+                .pets
+                .iter()
+                .any(|p| p.spec.trait_name.as_deref() == Some("电流刺激"));
+            if has_dian_liu {
+                for pet in &side.pets {
+                    for s in &pet.spec.skills {
+                        if s.is_attack() {
+                            attack_ids.insert(s.id.as_str());
+                        }
+                    }
+                }
+            }
+        }
+        let n = state
+            .phase_context
+            .burst_count
+            .max(attack_ids.len() as i32);
+        n * 10
     }
 }
 

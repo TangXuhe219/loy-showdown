@@ -169,8 +169,9 @@ fn cost_delta_floored_at_zero() {
 #[test]
 fn permanent_cost_delta_survives_switch_out() {
     // 2026-10-13 双查裁决（CORR-BATTLE-003，用户实证「光能聚集换人不清空」）：
-    // 换人只清瞬态字段，**永久变化量（cost_delta/power_delta）存续**、空条目回收。
-    // 旧断言「换人整表清空 skill_overrides」与该裁定冲突，2026-10-17 更新为新语义。
+    // 换人只清瞬态字段，**永久变化量（cost_delta/power_delta/hit_count_delta）存续**、
+    // 空条目回收。2026-10-17 更新为新语义；2026-12-26 ADR-561 续修把 hit_count_delta
+    // 纳入永久字段（趁火打劫/叠势/乘胜追击/孢子爆散官方文本均为永久连击累积）。
     // （skill_overrides 是精灵绑定字段，存续≠跨精灵继承——换上的新精灵有自己的表。）
     let engine = engine();
     let mut state = state();
@@ -183,11 +184,11 @@ fn permanent_cost_delta_survives_switch_out() {
             .entry("无名招式".to_string())
             .or_insert_with(battle_core::SkillOverride::new);
         ov.cost_delta = -2; // 永久字段：存续
-        ov.hit_count_delta = 3; // 瞬态字段：换人清
+        ov.hit_count_delta = 3; // 永久连击累积：存续
         pet.skill_overrides
             .entry("纯瞬态招式".to_string())
             .or_insert_with(battle_core::SkillOverride::new)
-            .hit_count_delta = 1;
+            .counter_cost_delta = 1;
     }
 
     state.sides[0].current_pet_mut().clear_trait_buffs(&|_| false, false);
@@ -198,7 +199,7 @@ fn permanent_cost_delta_survives_switch_out() {
         .get("无名招式")
         .expect("永久 cost_delta 条目应存续");
     assert_eq!(ov.cost_delta, -2, "永久变化量换人不清");
-    assert_eq!(ov.hit_count_delta, 0, "瞬态字段换人清除");
+    assert_eq!(ov.hit_count_delta, 3, "永久连击累积换人存续");
     assert!(
         !state.sides[0]
             .current_pet()

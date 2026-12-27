@@ -50,6 +50,9 @@ pub mod estimator;
 /// 的单一实现，无全局状态、无 IO。闸 1 引擎比对只依赖本模块，不再复制 ffi/wasm 的摄入逻辑。
 pub mod protocol_apply;
 
+/// 军师校准态（ADR-497）：协议真值观测与引擎状态的统一合并 + 逐字段来源（军师/LLM/诊断共用）。
+pub mod calibration;
+
 /// ADR-444 D5：伤害预估上下文内容哈希（前端缓存键单点）。
 pub mod damage_context;
 

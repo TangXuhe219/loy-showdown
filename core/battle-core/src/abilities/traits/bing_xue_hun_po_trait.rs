@@ -3,38 +3,29 @@ use crate::models::battle_skill_spec::BattleSkillSpec;
 use crate::models::battle_state::{BattleState, Weather};
 use crate::models::status_effect::StatusType;
 
-/// 冰雪魂魄 — 天气为暴风雪（雪天）时，敌方队伍中的精灵每有 1 层冻结，
-/// 冰系技能威力 +10%。
+/// 冰雪魂魄 — 天气为暴风雪（雪天）时，冰系技能威力 +100%。
 ///
-/// 对齐 Flutter `new_version_traits.dart` 的 `BingXueHunPoTrait`：
-/// 走 [`Trait::get_power_percent_delta`] 通道（与蓄势/风起印记同通道累加）；
-/// 统计敌方队伍中所有存活精灵的冻结层数总和（阵亡精灵不计）。
+/// 官方文本（`assets/seed_data/pets.json` 冰雪魂魄 trait 300004）：
+/// 「天气为暴风雪时，冰系技能威力+100%。」旧实现按 Flutter 参考端误写为
+/// 「敌方每层冻结 +10%」，导致 144236 T6 雪天雪原狩猎 90 vs 观测 181
+/// （正好差 ×2）。走 [`Trait::get_power_percent_delta`] 通道。
 pub struct BingXueHunPoTrait;
 
-/// 每层冻结提供的威力百分比加成（0.10 = +10%）。
-pub const PER_FREEZE_STACK_RATE: f64 = 0.10;
+/// 雪天冰系技能威力加成（1.0 = +100%）。
+pub const SNOW_ICE_POWER_BONUS: f64 = 1.0;
 
 impl Trait for BingXueHunPoTrait {
     fn get_power_percent_delta(
         &self,
         state: &BattleState,
-        side_idx: usize,
+        _side_idx: usize,
         skill: &BattleSkillSpec,
     ) -> f64 {
-        if state.weather != Weather::Snow {
-            return 0.0;
+        if state.weather == Weather::Snow && skill.r#type == "ice" {
+            SNOW_ICE_POWER_BONUS
+        } else {
+            0.0
         }
-        if skill.r#type != "ice" {
-            return 0.0;
-        }
-        let opponent_idx = 1 - side_idx;
-        let total_freeze_stacks: i32 = state.sides[opponent_idx]
-            .pets
-            .iter()
-            .filter(|pet| !pet.fainted)
-            .map(|pet| pet.status_stacks(StatusType::Freeze))
-            .sum();
-        PER_FREEZE_STACK_RATE * total_freeze_stacks as f64
     }
 }
 
@@ -123,13 +114,12 @@ mod tests {
     }
 
     #[test]
-    fn bonus_scales_with_opponent_freeze_stacks_in_snow() {
-        // 敌方 2+3 层、第 3 只阵亡带 4 层（不计）→ 5 层 × 10% = +50%
+    fn snow_doubles_ice_power_regardless_of_freeze_stacks() {
         let state = make_state(Weather::Snow, 0, [2, 3, 4], Some(2));
         let delta = BingXueHunPoTrait.get_power_percent_delta(
             &state, 0, &ice_skill(),
         );
-        assert!((delta - 0.5).abs() < 1e-9, "实际 {delta}");
+        assert!((delta - 1.0).abs() < 1e-9, "雪天冰系 +100%，实际 {delta}");
     }
 
     #[test]
@@ -150,13 +140,4 @@ mod tests {
         );
     }
 
-    #[test]
-    fn own_freeze_stacks_not_counted() {
-        // 己方有冻结层数、敌方无 → 0
-        let state = make_state(Weather::Snow, 5, [0, 0, 0], None);
-        let delta = BingXueHunPoTrait.get_power_percent_delta(
-            &state, 0, &ice_skill(),
-        );
-        assert_eq!(delta, 0.0, "己方冻结层数不应计入");
-    }
 }
