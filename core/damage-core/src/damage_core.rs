@@ -437,12 +437,18 @@ pub fn nature_modifier_by_bare_name(name: &str) -> Option<NatureModifier> {
 ///
 /// 兜底策略：
 /// - null / 空字符串 / "无修正" → 中性
+/// - 裸性格名（"平和"/"开朗" 等 30 性格表内名）→ 查表得修正（2026-12-23 与严格解析同表）
 /// - 解析失败 → 中性
 pub fn parse_nature_modifier(name: Option<&str>) -> NatureModifier {
     let name = match name {
         Some(n) if !n.is_empty() && n != "无修正" => n,
         _ => return NatureModifier::neutral(),
     };
+    // 2026-12-23：服务端先验配置下发裸性格名（如「平和」「开朗」）——与严格解析共用
+    // 同一张 30 性格表；否则外部配置（敌方先验 / 我方配置）在此被静默当性情中性。
+    if let Some(modifier) = nature_modifier_by_bare_name(name) {
+        return modifier;
+    }
 
     let parts: Vec<&str> = name.split(' ').collect();
     if parts.len() < 3 {
@@ -737,7 +743,11 @@ pub fn calculate_damage(
         };
     }
 
-    let display_power = effective_power_exact
+    // 威力百分比乘区后先向下取整（整数威力面）：363495 T24/T25 追打
+    // 75+20=95 ×1.25 = 118.75 → 实机按 118 结算（304/171×118×…=189/195），
+    // 保留 118.75 会得 190/196；270818 T6 水刃 115×1.5=172.5 → 172；869382 T32
+    // 应对！龙卷风 105×1.5=157.5 → 157。后续本系/克制/攻防等级仍保留小数。
+    let display_power = effective_power_exact.floor()
         * context.same_type_modifier
         * context.type_modifier
         * context.attack_defense_rank_modifier;
@@ -984,7 +994,7 @@ fn round_stat_f32(value: f32, mode: RoundingMode) -> i32 {
 /// 属性链已改走 [`round_stat_f32`]（f32 先除后乘，2026-10-27 实机定案）；本函数保留给
 /// `effective_power` / `display_power` 等伤害链取整点，口径待单独验证（ADR-190 待办）。
 ///
-/// 现行语义：恰为 N+0.5 → N（向下），其余 half-up。历史依据是 external-source
+/// 现行语义：恰为 N+0.5 → N（向下），其余 half-up。历史依据是 candymo
 /// `stat-f32-round-down` 数据集——该数据集已被核实为**按"f32 结果向下"筛出的展柜**
 /// （metadata.filter 自述，且 `server_rounded` 系第三方模型输出），**不再作为属性链证据**；
 /// 伤害链是否同规则需另行对拍，见 ADR-190 修订十一。
@@ -1104,6 +1114,11 @@ mod tests {
         let neutral = parse_nature_modifier(None);
         assert_eq!(neutral.increased_stat, None);
         assert_eq!(neutral.decreased_stat, None);
+
+        // 2026-12-23：裸性格名（先验配置口径）同样生效（此前被当性情中性）。
+        let kailang = parse_nature_modifier(Some("开朗"));
+        assert_eq!(kailang.increased_stat, Some(StatType::Speed));
+        assert_eq!(kailang.decreased_stat, Some(StatType::MagicAttack));
     }
 
     #[test]
@@ -1186,6 +1201,32 @@ mod tests {
         let result = calculate_damage(&attacker, &defender, &skill, &context);
         assert!(result.damage > 0);
         assert!(result.hp_percent > 0.0);
+    }
+
+    /// 威力百分比乘区后先向下取整再进入本系/克制/攻防等级乘区。
+    ///
+    /// 实机锚（Table2）：363495 T24/T25 追打 75+20=95 ×1.25=118.75 → 游戏按
+    /// 118 结算（每段 189/195），保留 118.75 会得 190/196；270818 T6 水刃
+    /// 115×1.5=172.5 → 172；869382 T32 应对！龙卷风 105×1.5=157.5 → 157。
+    #[test]
+    fn effective_power_percent_floors_before_display_multipliers() {
+        let attacker = PetStats::new(400, 304, 100, 100, 100, 100);
+        let defender = PetStats::new(400, 100, 100, 171, 100, 100);
+        let skill = Skill::new("追打", 75, SkillCategory::Physical);
+        let context = BattleContext::new(
+            60,
+            20,
+            0.25,
+            0.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            RoundingMode::Normal,
+        );
+        let result = calculate_damage(&attacker, &defender, &skill, &context);
+        // 保留未取整 118.75 → 190；游戏先 floor 到 118 → 189。
+        assert_eq!(result.damage, 189);
     }
 
     #[test]

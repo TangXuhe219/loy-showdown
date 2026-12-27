@@ -20,8 +20,7 @@ impl XianZhiTrait {
 
 impl Trait for XianZhiTrait {
     fn on_turn_start(&self, ctx: &mut dyn EffectContext, side_idx: usize) {
-        let predicted = ctx.get_predicted_max_incoming_damage(side_idx);
-        if predicted >= ctx.get_current_hp(side_idx) {
+        if ctx.would_incoming_damage_defeat(side_idx) {
             // The shared glyph reaches at least three stacks in BV1bJXUBEEHV p5.
             // add_trait_buff replaces the stored count; no confirmed game cap.
             let previous = ctx.get_trait_buff_stacks(side_idx, Self::BUFF_KEY);

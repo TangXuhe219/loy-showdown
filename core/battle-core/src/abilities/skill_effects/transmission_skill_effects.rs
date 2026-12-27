@@ -51,6 +51,19 @@ use crate::models::battle_state::BattleState;
 /// 技能不在携带列表或不在槽位顺序中（如额外技能）→ None。
 pub(crate) fn slot_position(state: &BattleState, attacker_idx: usize, skill: &BattleSkillSpec) -> Option<usize> {
     let pet = state.sides[attacker_idx].current_pet();
+    // 本回合变形槽（借用/复写/取念）优先：变形技能可能与追加学习项同 id，
+    // 静态 spec.skills 找到的是末尾追加下标，会把 3 号位等条件位算错。
+    if let Some((&slot, _)) = pet.skill_morphs.as_ref().and_then(|morphs| {
+        morphs
+            .iter()
+            .find(|(_, s)| s.id == skill.id || s.name == skill.name)
+    }) {
+        return pet
+            .skill_slot_order
+            .iter()
+            .position(|&v| v == slot)
+            .or(Some(slot.max(0) as usize));
+    }
     let spec_idx = pet.spec.skills.iter().position(|s| s.id == skill.id)?;
     pet.skill_slot_order.iter().position(|&v| v as usize == spec_idx)
 }
@@ -325,7 +338,11 @@ impl SkillEffect for NieHeChuanDiSkillEffect {
         }
     }
 }
-/// 相位移动 — 本回合受到伤害×0.5；位于1/3号位时额外×0.6。
+/// 相位移动 — 减伤50%；位于1/3号位时额外减伤40%（合计减伤90%，受伤×0.1）。
+///
+/// 374887 T10 拟寄生实证：目标巨鼓象用「应对！相位移动」在 1/3 号位 →
+/// 49.8 基础伤害 × 0.1 = 4.98 → 4；旧实现按 0.5×0.6=0.3 得 15/直接未命中号位
+/// 得 25。减伤比例按官方「减伤50% + 额外减伤40%」加法（1-0.5-0.4）。
 pub struct XiangWeiYiDongSkillEffect;
 impl SkillEffect for XiangWeiYiDongSkillEffect {
     fn apply_status_effect(
@@ -334,21 +351,20 @@ impl SkillEffect for XiangWeiYiDongSkillEffect {
         attacker_idx: usize,
         skill: &BattleSkillSpec,
     ) {
-        // 基础减伤倍率 0.5；1/3 号位（槽 0/2）额外 ×0.6（对齐 Dart
-        // _baseMultiplier × _positionMultiplier，官方文本"额外减伤40%"）。
-        let mut multiplier = 0.50;
-        if matches!(
+        let reduction: f64 = if matches!(
             ctx.get_skill_slot_position(attacker_idx, &skill.name),
             Some(0) | Some(2)
         ) {
-            multiplier *= 0.60;
             ctx.add_log(format!(
-                "  [{}] 位于1/3号位，减伤倍率 0.5 × 0.6 = {}",
-                skill.name, multiplier
+                "  [{}] 位于1/3号位，减伤 50% + 额外 40% = 90%",
+                skill.name
             ));
-        }
-        // 与已有减伤倍率相乘叠加（独立乘算语义，对齐 Dart incomingDamageMultiplier
-        // 乘算；此前 Rust 直接覆盖且号位分支缺失）
+            0.90
+        } else {
+            0.50
+        };
+        let mut multiplier = ((1.0 - reduction).clamp(0.0, 1.0) * 1000.0).round() / 1000.0;
+        // 与已有减伤倍率相乘叠加（独立乘算语义；此前 Rust 直接覆盖）
         if let Some(existing) = ctx.get_damage_multiplier(attacker_idx) {
             multiplier *= existing;
         }

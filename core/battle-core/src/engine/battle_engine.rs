@@ -300,6 +300,11 @@ impl BattleEngine {
         PreTurnPhaseResolver::apply_opening_transmission(state, self);
     }
 
+    /// 参数 `power_percent_delta` = **常规威力百分比合计**（天气/常驻/技能条件/印记/
+    /// 特性百分比/特性威力修正；彼此**加法**合并进第一乘区）；参数
+    /// `counter_power_percent_delta` = **应对成功独立乘区**（如愿力冲击 +150%、
+    /// 滚雪球 +100%；与常规乘区相乘）。ADR-561：60 局 Table2 实证 顺风+扇风为加法
+    /// （334=75×2.0×…），而 愿力冲击应对 1.5× 与顺风仍相乘（534=80×1.5×2.5×…）。
     #[allow(clippy::too_many_arguments)]
     pub fn calculate_skill_damage(
         &self,
@@ -310,7 +315,7 @@ impl BattleEngine {
         defender_idx: usize,
         conditional_stat_bonus: &dyn Fn(usize, &str) -> f64,
         power_percent_delta: f64,
-        trait_power_delta: f64,
+        counter_power_percent_delta: f64,
         type_modifier_override: Option<f64>,
         incoming_damage_modifier: f64,
         trait_fixed_power_delta: i32,
@@ -351,9 +356,24 @@ impl BattleEngine {
             "magical" => SkillCategory::Magical,
             _ => return 0,
         };
+        // 攻防等级系数：与游戏 `calculate_attack_defense_rank_modifier` 同式——
+        // 分子 = 1 + 攻方提升 + 守方降低；分母 = 1 + 攻方降低 + 守方提升。
+        // 旧实现用「攻方倍率 ÷ 守方倍率」会把攻方 +100% 与守方 -30% 乘成 2.6（应 2.3），
+        // 或攻方 -20% 与守方 +70% 乘成 0.4902（应 0.5263）——317345 T12/T13 扇风、
+        // T23 藤绞 与大量负/正等级混合组三例印证。
         let rank_modifier = match category {
-            SkillCategory::Physical => attacker_mult.attack / defender_mult.defense,
-            SkillCategory::Magical => attacker_mult.magic_attack / defender_mult.magic_defense,
+            SkillCategory::Physical => damage_core::calculate_attack_defense_rank_modifier(
+                attacker_mult.attack_increase,
+                defender_mult.defense_decrease,
+                attacker_mult.attack_decrease,
+                defender_mult.defense_increase,
+            ),
+            SkillCategory::Magical => damage_core::calculate_attack_defense_rank_modifier(
+                attacker_mult.magic_attack_increase,
+                defender_mult.magic_defense_decrease,
+                attacker_mult.magic_attack_decrease,
+                defender_mult.magic_defense_increase,
+            ),
         };
         // 克制倍率：外部 override 优先，否则用注入的 type_resolver（ffi 接真实克制表）
         let type_modifier = match type_modifier_override {
@@ -378,7 +398,7 @@ impl BattleEngine {
             attacker.battle_level().max(1),
             trait_fixed_power_delta,
             power_percent_delta,
-            trait_power_delta,
+            counter_power_percent_delta,
             same_type,
             type_modifier,
             rank_modifier,
@@ -403,11 +423,11 @@ impl BattleEngine {
                 base_power: (skill.power as f64 * skill_power_multiplier).floor() as i32,
                 fixed_power_delta: trait_fixed_power_delta,
                 power_percent_delta,
-                // 特性**百分比**部分的拆分只有调用方（resolver / preview）知道——本函数
-                // 只拿到「合计」与「修正通道」（ADR-334 契约修正 2026-11-10）；调用方在
-                // 结算后回填本字段，避免把修正通道误标成百分比字段。
+                // 特性**百分比** / 特性修正子集由调用方（resolver / preview）回填；
+                // 两者现均并入第一乘区（常规合计），第二乘区是 counter 字段。
                 trait_power_percent_delta: 0.0,
-                trait_power_modifier_delta: trait_power_delta,
+                trait_power_modifier_delta: 0.0,
+                counter_power_percent_delta,
                 same_type_modifier: same_type,
                 type_modifier,
                 attack_defense_rank_modifier: rank_modifier,
@@ -907,6 +927,7 @@ impl BattleEngine {
         state.counter_success_side_this_turn = None;
         state.protocol_counter_success_hint = None;
         state.used_attack_skill_this_turn.clear();
+        state.used_attack_skill_pets_this_turn.clear();
         state.used_status_skill_this_turn.clear();
         state.used_skill_types_this_turn.clear();
         state.used_skill_energy_cost_sum_this_turn = 0;
@@ -1278,6 +1299,7 @@ mod tests {
                 has_additional_effects: false, dynamic_neighbors: false, legendary_exclusive: false,
                 transmission: 0,
                 has_burst: false,
+                counter_power_preapplied: false,
                 counter_type: "none".to_string(),
                 is_combo: false,
                 is_interrupt: false,
@@ -1353,6 +1375,7 @@ mod tests {
                 has_additional_effects: false, dynamic_neighbors: false, legendary_exclusive: false,
                 transmission: 0,
                 has_burst: false,
+                counter_power_preapplied: false,
                 counter_type: "none".to_string(),
                 is_combo: false,
                 is_interrupt: false,
@@ -1562,6 +1585,7 @@ mod tests {
             switched_in_this_turn: HashSet::new(),
             pets_triggered_trait_this_turn: HashSet::new(),
             used_attack_skill_this_turn: HashSet::new(),
+            used_attack_skill_pets_this_turn: HashSet::new(),
             used_status_skill_this_turn: HashSet::new(),
             counter_success_side_this_turn: None,
             skill_first_idx_this_turn: None,

@@ -196,9 +196,13 @@ impl SwitchPhaseResolver {
             state.sides[side_idx].current_pet().max_hp
         ));
 
-        // 3. 应用继承 buff
+        // 3. 应用继承 buff（走 stat-buff-gained 回调：营养液泡等「获得增益额外+2层」
+        //    对吉利丁片等离场继承双防 buff 同样生效；446769 T1 电弧 目标双防
+        //    2层→4层(+40%)，旧直接写 buffs 绕过特性导致伤害 47 vs 40）
         state.sides[side_idx].apply_inherited_damage_reduction();
-        state.sides[side_idx].apply_inherited_switch_in_buff();
+        ability_hooks.with_stat_buff_callback(state, &mut |battle| {
+            battle.sides[side_idx].apply_inherited_switch_in_buff();
+        });
         state.sides[side_idx].apply_inherited_stat_buffs();
 
         // 3.5 on_opponent_switch_out_after_clear（对齐 Dart switch_phase_resolver L366，P0-1 接线）
@@ -243,6 +247,27 @@ impl SwitchPhaseResolver {
         }
 
         false
+    }
+
+    /// 协议观测到的主动换人（旧宠存活 → 新宠上场）：按普通换人阶段**同一实现**补齐
+    /// 换出/清理/继承/入场钩子（含 `invoke_initial_entry` 落雷 +40、`_activeSwitchEntry`
+    /// 迅捷标记、`on_opponent_switch_out` 孤傲/下黑手响应等）。
+    ///
+    /// 为什么存在（2026-12-25 定因）：收束驱动在 step 前先注入 `activeNames`，引擎
+    /// `current_idx` 已被切到新宠；随后 step 里的 `SwitchPet` 因 target == current 被
+    /// `phase_switch` 跳过 ⇒ 整段换人阶段钩子从不触发。协议已裁定换人事实，本入口只补
+    /// 执行引擎换人语义（不做合法性/速度排序，排序由调用方按 `effective_speed` 处理
+    /// 双方同回合换人）。
+    ///
+    /// 返回 `true` = 入场效果导致阵亡/暂停（`process_faints` 已处理）。
+    pub fn apply_observed_active_switch(
+        state: &mut BattleState,
+        engine: &BattleEngine,
+        side_idx: usize,
+        old_idx: usize,
+        new_idx: usize,
+    ) -> bool {
+        Self::perform_switch_out_and_in(state, engine, side_idx, old_idx, new_idx)
     }
 
     /// 分离式脱离的**下场阶段**（对齐 Dart `performDetachedSwitchOut`，

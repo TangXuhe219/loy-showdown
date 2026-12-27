@@ -333,6 +333,9 @@ mod tests {
                 name: Some("聚能".into()),
             }],
             types: vec!["normal".into()],
+            bloodline_id: None,
+            bloodline_type: None,
+            bloodline_element: None,
             stats: with_stats.then_some(battle_record::session_replay::Stats6 {
                 hp: 400,
                 attack: 100,
@@ -342,6 +345,7 @@ mod tests {
                 speed: 100,
             }),
             base_stats: None,
+            devolution_chain: Vec::new(),
             stats_provenance: Provenance::Absent,
             skills_provenance: Provenance::Protocol,
         }
@@ -390,6 +394,8 @@ mod tests {
             skill_name: Some("聚能".into()),
             counter_variant: false,
             to_slot: None,
+            swift_skill_id: None,
+            skill_choice: None,
             source: Provenance::Observed,
         });
         replay.turns.push(TurnRecord {
@@ -408,6 +414,11 @@ mod tests {
                 effects_before_turn: Some(Default::default()),
                 marks_before_turn: None,
                 energy_before_turn: Some(Default::default()),
+                weather_before_turn: None,
+                skill_states_before_turn: None,
+                stats_before_turn: None,
+                random_stat_rolls: None,
+                first_side: None,
             },
             comparable: Comparable::new(strict, strict, strict, Vec::new()),
         });

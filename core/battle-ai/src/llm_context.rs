@@ -26,6 +26,7 @@
 
 use std::collections::BTreeMap;
 
+use battle_core::calibration::{ActivePetCalibration, FieldSource, StateCalibrationView};
 use battle_core::rule_export::{rule_facts, RuleFacts};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -37,7 +38,9 @@ use crate::team_plan::TeamPlanBlock;
 pub const CONTEXT_SCHEMA_VERSION: u32 = 1;
 /// G 指令块版本（提示词常量改动时递增；F2 版本化纪律）。
 /// v4（2026-10-23，ADR-184）：效果材料 40 条特性从白板改为已实现，提示内容变更。
-pub const G_PROMPT_VERSION: &str = "advisor-context-g-v5";
+/// v6（2026-12-16，七问 Q7）：深档输出收紧为紧凑 JSON（禁围栏/禁额外说明文/短句上限），
+/// 配合前端把 JSON 解析为 rationale/risk_notes 人读文本（不再直出反括号结构）。
+pub const G_PROMPT_VERSION: &str = "advisor-context-g-v6";
 
 /// 信息来源四值标注（ADR-071 D6）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -49,6 +52,9 @@ pub enum Provenance {
     Engine,
     /// 种子库默认补全 = **推测**（敌方养成不可知，L1-019 显式近似）。
     SeedDefault,
+    /// 协议校准与引擎推演混合（部分动态字段协议已确认、部分仍是引擎值；逐字段来源见
+    /// `state_calibration` / C 块「校准：」行，ADR-497）。
+    Mixed,
     /// 未知（隐藏特性 / 未揭示技能 / 无记录）。
     Unknown,
 }
@@ -60,6 +66,7 @@ impl Provenance {
             Provenance::Protocol => "协议真值",
             Provenance::Engine => "引擎真值",
             Provenance::SeedDefault => "推测·默认配置",
+            Provenance::Mixed => "协议校准+引擎推演混合",
             Provenance::Unknown => "未知",
         }
     }
@@ -155,14 +162,18 @@ pub struct PetSlice {
     pub config_source: Provenance,
     pub skills: Vec<SkillSlice>,
     /// 热门携带与配置（环境统计先验；ADR-060 common-builds 三级源。
-    /// 结构自由（携带率/主流性格/技能组），仅展示用，禁止作决策真值）。
+    /// 结构自由（使用率/主流性格/技能组），仅展示用，禁止作决策真值）。
     #[serde(default)]
     pub popular: Option<Value>,
-    /// F-111（2026-10-16 用户拍板）：**未揭示技能先验**（wiki 携带率 top-N 减去已揭示/已知
-    /// 技能；引擎内嵌 wiki 表单源，不依赖网关——common-builds 断网时仍有）。渲染为显式
+    /// F-111（2026-10-16 用户拍板）：**未揭示技能先验**（参考使用率 top-N 减去已揭示/已知
+    /// 技能；内嵌使用率先验表单源，不依赖网关——common-builds 断网时仍有）。渲染为显式
     /// 「非真值」行，供 LLM 威胁预判；G 指令 v3 铁律：先验可引用但禁当已确认事实。
     #[serde(default)]
     pub prior_skills: Option<Vec<String>>,
+    /// F-111 扩展（ADR-534）：**参考配装先验**（常见性格 / 常见天分，来自使用率先验表，
+    /// 非真值）。渲染为显式「非真值」行，供 LLM 配置预判。
+    #[serde(default)]
+    pub prior_build: Option<Vec<String>>,
 }
 
 /// 动态单精灵状态（C 块单元）。
@@ -185,6 +196,16 @@ pub struct PetDynamic {
     /// 技能冷却（名 + 剩余回合）。
     #[serde(default)]
     pub cooldowns: Vec<(String, i32)>,
+    /// 特性累积层数（如 `超级电池×3`、`蓄电池×2`、`专注力×5`）——协议/引擎真值；
+    /// 旧实现只渲染 `statuses/buffs`，特性层数（直接影响伤害）对纯 LLM 不可见。
+    #[serde(default)]
+    pub trait_buffs: Vec<String>,
+    /// 技能永久覆写（落雷每次入场威力+40 等）：如 ["落雷 威力+80"]。
+    #[serde(default)]
+    pub skill_overrides: Vec<String>,
+    /// 当前是否处于迸发入场窗口（技能自带/特性授予的迸发本次使用会生效，如电弧 +40）。
+    #[serde(default)]
+    pub burst_window: bool,
 }
 
 /// 已揭示信息（只含对局中实际观察到的敌方面）。
@@ -228,6 +249,12 @@ pub struct BenchPet {
     pub fainted: bool,
     #[serde(default)]
     pub statuses: Vec<String>,
+    /// ADR-497：后备 HP 来源（有校准态时填充；缺省不渲染）。
+    #[serde(default)]
+    pub hp_source: Option<FieldSource>,
+    /// ADR-497：后备阵亡状态来源。
+    #[serde(default)]
+    pub fainted_source: Option<FieldSource>,
 }
 
 /// 组装请求（分块输入全显式——宿主层负责从会话态 / 种子库提取，本模块零 IO）。
@@ -281,6 +308,10 @@ pub struct LlmContextRequest {
     /// 特性材料）。缺省（空）= 旧行为（全量材料，向后兼容；FFI/旧调用方不受影响）。
     #[serde(default)]
     pub active_pet_names: Vec<String>,
+    /// ADR-497：校准态逐字段来源视图（宿主层从 `CalibratedBattleState` 投影；缺省 =
+    /// 旧调用方，C 块沿用 `enemy_state_source` 单标签 fallback）。
+    #[serde(default)]
+    pub state_calibration: Option<StateCalibrationView>,
 }
 
 // ══════════════════════════ 输出契约 ══════════════════════════
@@ -327,6 +358,9 @@ pub struct Blocks {
     /// ADR-487 Batch C 信念快照（缺省 None 时不出现在序列化输出中，旧消费方兼容）。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub belief: Option<BeliefSnapshot>,
+    /// ADR-497：校准态逐字段来源（机器可读；缺省 None 不出现在序列化输出中）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub state_calibration: Option<StateCalibrationView>,
 }
 
 /// B 块（双方切片）。
@@ -373,7 +407,10 @@ pub fn build_context(req: &LlmContextRequest) -> LlmContextDocument {
         &merged_skill_materials,
     );
     let section_a = render_rule_section(&rule, &section_b.text);
-    let section_c = req.dynamic.as_ref().map(render_dynamic_section);
+    let section_c = req
+        .dynamic
+        .as_ref()
+        .map(|d| render_dynamic_section(d, req.state_calibration.as_ref()));
     let section_d = (!req.history.is_empty()).then(|| render_history_section(req));
     let section_e = req.engine_eval.as_ref().map(render_engine_eval_section);
     let section_f = req.opponent_prior.as_ref().map(render_prior_section);
@@ -461,6 +498,7 @@ pub fn build_context(req: &LlmContextRequest) -> LlmContextDocument {
             opponent_prior: req.opponent_prior.clone(),
             plan: req.plan.clone(),
             belief: req.belief_snapshot.clone(),
+            state_calibration: req.state_calibration.clone(),
         },
         system_prompt,
         user_prompt,
@@ -485,9 +523,10 @@ fn system_prompt_g(mode: Mode) -> String {
 4. 输出简明中文 markdown，面向普通玩家。"
     );
     if mode == Mode::Deep {
-        base.push_str("\n\n你的当前任务是【深度参与决策】：从【引擎事实层·合法动作集】中选择一个 action_id，并给出理由。\
-输出必须是一个 JSON 对象（可带 ```json 围栏）：{\"action_id\":\"<合法动作集内之一>\",\"confidence\":<0~1>,\"rationale\":[\"...\"],\"risk_notes\":[\"...\"]}。\
-禁止输出 action_id 之外的任何动作；先给出 JSON，再附不超过两句话的补充说明。");
+        base.push_str("\n\n你的当前任务是【深度参与决策】：从【引擎事实层·合法动作集】中选择一个 action_id，并给出简短理由。\
+只输出一个紧凑的 JSON 对象，禁止 markdown 代码围栏、禁止 JSON 之外的任何文字、禁止输出思考过程：\
+{\"action_id\":\"<合法动作集内之一>\",\"confidence\":<0~1>,\"rationale\":[\"结论与核心理由\",\"...\"],\"risk_notes\":[\"...\"]}。\
+要求：只能选合法动作集内的一个 action_id；rationale 1~3 条短句（每条一句话）；risk_notes 0~2 条短句；整体中文不超过 120 字；不要嵌套结构或 Markdown 排版。");
     } else {
         // F-99（2026-10-16 用户拍板「答案长度上限」）→ ADR-421 P2（2026-11-28）放开：
         // 180 字硬上限会把手牌/威胁/节奏压成一句复读；改为「结论先行 + 3~6 句软目标，
@@ -693,12 +732,21 @@ fn render_pet(
             compact_json(pop)
         ));
     }
-    // F-111：未揭示技能先验（wiki 携带率，引擎内嵌表；已揭示/已知技能已在填充侧剔除）。
+    // F-111：未揭示技能先验（参考使用率，先验表；已揭示/已知技能已在填充侧剔除）。
     if let Some(ps) = &p.prior_skills {
         if !ps.is_empty() {
             lines.push(format!(
-                "    · 未揭示技能先验（wiki 携带率，非真值；可用于威胁预判）：{}",
+                "    · 未揭示技能先验（参考使用率，非真值；可用于威胁预判）：{}",
                 ps.join("、")
+            ));
+        }
+    }
+    // F-111 扩展（ADR-534）：参考配装先验（性格/天分，非真值）。
+    if let Some(pb) = &p.prior_build {
+        if !pb.is_empty() {
+            lines.push(format!(
+                "    · 参考配装先验（非真值；仅供配置预判）：{}",
+                pb.join("；")
             ));
         }
     }
@@ -722,7 +770,7 @@ fn priority_text(priority: i32) -> String {
 }
 
 /// C 块：动态局面（含天气冷却、号位、provenance）。
-fn render_dynamic_section(d: &DynamicInput) -> Section {
+fn render_dynamic_section(d: &DynamicInput, calibration: Option<&StateCalibrationView>) -> Section {
     let mut lines = vec!["【动态局面】".to_string()];
     let weather = match (&d.weather, d.weather_turns) {
         (Some(w), n) => format!("{w}（剩余 {n} 回合；可被新天气替换）"),
@@ -732,12 +780,41 @@ fn render_dynamic_section(d: &DynamicInput) -> Section {
         "· 回合：{}｜天气：{}｜生命格 我{} 敌{}",
         d.turn, weather, d.my_lives, d.enemy_lives
     ));
-    lines.push("· 我方在场：".to_string());
+    // ADR-497：有校准态视图时按**逐字段来源**渲染（协议真值 / 引擎推演）；旧调用方无
+    // 视图时保留单标签 fallback（`enemy_state_source`），不静默降级。
+    let source_line = |label: &str, c: &ActivePetCalibration| -> String {
+        format!(
+            "· {label}（校准：出战 {} / HP {} / 能量 {} / 阵亡 {} / 特性 {} / 效果 {}）：",
+            c.active.short_label(),
+            c.hp.short_label(),
+            c.energy.short_label(),
+            c.fainted.short_label(),
+            c.trait_name.short_label(),
+            c.effects.short_label(),
+        )
+    };
+    if let Some(cal) = calibration {
+        let truth_round = cal
+            .truth_round
+            .map(|r| r.to_string())
+            .unwrap_or_else(|| "未观测".to_string());
+        lines.push(format!(
+            "· 校准基准：协议观测回合 {}｜引擎回合 {}（「协议」=已校准，「引擎」=未观测/待协议确认）",
+            truth_round, cal.engine_turn
+        ));
+        lines.push(source_line("我方在场", &cal.my_active));
+    } else {
+        lines.push("· 我方在场：".to_string());
+    }
     render_pet_dynamic(&mut lines, &d.my_active);
-    lines.push(format!(
-        "· 敌方在场（状态来源：{}）：",
-        d.enemy_state_source.label()
-    ));
+    if let Some(cal) = calibration {
+        lines.push(source_line("敌方在场", &cal.enemy_active));
+    } else {
+        lines.push(format!(
+            "· 敌方在场（状态来源：{}）：",
+            d.enemy_state_source.label()
+        ));
+    }
     render_pet_dynamic(&mut lines, &d.enemy_active);
     render_bench(&mut lines, "我方后备", &d.my_bench);
     render_bench(&mut lines, "敌方后备", &d.enemy_bench);
@@ -772,6 +849,15 @@ fn render_pet_dynamic(lines: &mut Vec<String>, p: &PetDynamic) {
     if !p.buffs.is_empty() {
         desc.push_str(&format!("｜增减益：{}", p.buffs.join("、")));
     }
+    if !p.trait_buffs.is_empty() {
+        desc.push_str(&format!("｜特性层数：{}", p.trait_buffs.join("、")));
+    }
+    if !p.skill_overrides.is_empty() {
+        desc.push_str(&format!("｜技能永久变化：{}", p.skill_overrides.join("、")));
+    }
+    if p.burst_window {
+        desc.push_str("｜迸发窗口：开启");
+    }
     if !p.cooldowns.is_empty() {
         let cds: Vec<String> = p
             .cooldowns
@@ -802,7 +888,15 @@ fn render_bench(lines: &mut Vec<String>, label: &str, bench: &[BenchPet]) {
             } else {
                 format!("血量 {}%{}", b.hp_percent, suffix_statuses(&b.statuses))
             };
-            format!("{}（{status}）", b.name)
+            let calibration = match (b.hp_source, b.fainted_source) {
+                (Some(hp), Some(fainted)) => format!(
+                    "｜校准：HP {} / 阵亡 {}",
+                    hp.short_label(),
+                    fainted.short_label()
+                ),
+                _ => String::new(),
+            };
+            format!("{}（{status}{calibration}）", b.name)
         })
         .collect();
     lines.push(format!("· {label}：{}", items.join("、")));
@@ -1115,6 +1209,7 @@ mod tests {
             skills,
             popular: None,
             prior_skills: None,
+            prior_build: None,
         }
     }
 
@@ -1143,6 +1238,7 @@ mod tests {
             skill_tags: BTreeMap::new(),
             // 夹具缺省空 = 全量材料（向后兼容路径；分级注入单测另列）。
             active_pet_names: Vec::new(),
+            state_calibration: None,
         }
     }
 
@@ -1168,6 +1264,32 @@ mod tests {
         );
     }
 
+    /// 2026-12-26：纯 LLM 上下文必须能看见特性累积层数（超级电池）、技能永久覆写（落雷）
+    /// 与迸发窗口（电弧）——旧 PetDynamic 只带 statuses/buffs，这些伤害因子对 LLM 不可见。
+    #[test]
+    fn dynamic_renders_trait_buffs_skill_overrides_and_burst_window() {
+        let mut d = dynamic();
+        d.enemy_active.trait_buffs = vec!["超级电池×3".to_string()];
+        d.enemy_active.skill_overrides = vec!["落雷 威力+80".to_string()];
+        d.enemy_active.burst_window = true;
+        let doc = build_context(&request(Chain::InBattle, Some(d)));
+        assert!(
+            doc.user_prompt.contains("特性层数：超级电池×3"),
+            "应渲染特性层数：{}",
+            doc.user_prompt
+        );
+        assert!(
+            doc.user_prompt.contains("技能永久变化：落雷 威力+80"),
+            "应渲染技能永久覆写：{}",
+            doc.user_prompt
+        );
+        assert!(
+            doc.user_prompt.contains("迸发窗口：开启"),
+            "应渲染迸发窗口：{}",
+            doc.user_prompt
+        );
+    }
+
     fn dynamic() -> DynamicInput {
         DynamicInput {
             turn: 3,
@@ -1182,6 +1304,9 @@ mod tests {
                 buffs: vec!["攻击+1".to_string()],
                 skill_slot_order: vec!["烈焰冲撞".to_string(), "火苗".to_string()],
                 cooldowns: vec![],
+                trait_buffs: vec![],
+                skill_overrides: vec![],
+                burst_window: false,
             },
             enemy_active: PetDynamic {
                 hp: 55,
@@ -1192,12 +1317,17 @@ mod tests {
                 buffs: vec![],
                 skill_slot_order: vec!["寒冰箭".to_string(), "冰霜护体".to_string()],
                 cooldowns: vec![("冰霜护体".to_string(), 2)],
+                trait_buffs: vec![],
+                skill_overrides: vec![],
+                burst_window: false,
             },
             my_bench: vec![BenchPet {
                 name: "岩龟".to_string(),
                 hp_percent: 100,
                 fainted: false,
                 statuses: vec![],
+                hp_source: None,
+                fainted_source: None,
             }],
             enemy_bench: vec![],
             my_lives: 4,
@@ -1275,6 +1405,80 @@ mod tests {
         assert!(doc.stats.approx_tokens > 0);
     }
 
+    /// ADR-497：校准视图存在时，C 块按**逐字段来源**渲染（不再用 enemy_config_source
+    /// 冒充动态状态来源）；协议已确认字段与引擎推演字段必须分别可见。
+    #[test]
+    fn calibration_view_renders_per_field_sources() {
+        let mut req = request(Chain::InBattle, Some(dynamic()));
+        if let Some(d) = req.dynamic.as_mut() {
+            d.my_bench[0].hp_source = Some(FieldSource::Engine);
+            d.my_bench[0].fainted_source = Some(FieldSource::Protocol);
+        }
+        req.state_calibration = Some(StateCalibrationView {
+            schema: "calibrated_state/v1".to_string(),
+            truth_round: Some(3),
+            truth_revision: 7,
+            engine_turn: 4,
+            turn: FieldSource::Protocol,
+            weather: FieldSource::Engine,
+            my_active: ActivePetCalibration {
+                slot: 0,
+                active: FieldSource::Protocol,
+                name: FieldSource::Protocol,
+                hp: FieldSource::Protocol,
+                hp_max: FieldSource::Protocol,
+                energy: FieldSource::Engine,
+                fainted: FieldSource::Protocol,
+                trait_name: FieldSource::Protocol,
+                effects: FieldSource::Engine,
+            },
+            enemy_active: ActivePetCalibration {
+                slot: 0,
+                active: FieldSource::Protocol,
+                name: FieldSource::Protocol,
+                hp: FieldSource::Protocol,
+                hp_max: FieldSource::Protocol,
+                energy: FieldSource::Protocol,
+                fainted: FieldSource::Protocol,
+                trait_name: FieldSource::Engine,
+                effects: FieldSource::Engine,
+            },
+            my_config: FieldSource::Engine,
+            enemy_config: FieldSource::SeedDefault,
+        });
+        let doc = build_context(&req);
+        let user = &doc.user_prompt;
+        assert!(user.contains("校准基准：协议观测回合 3｜引擎回合 4"));
+        assert!(
+            user.contains("· 我方在场（校准：出战 协议 / HP 协议 / 能量 引擎 / 阵亡 协议 / 特性 协议 / 效果 引擎）："),
+            "我方逐字段来源未渲染：{user}"
+        );
+        assert!(
+            user.contains("· 敌方在场（校准：出战 协议 / HP 协议 / 能量 协议 / 阵亡 协议 / 特性 引擎 / 效果 引擎）："),
+            "敌方逐字段来源未渲染：{user}"
+        );
+        // 后备席也按字段标注来源（不再让 LLM 把引擎推演当协议事实）。
+        assert!(
+            user.contains("岩龟（血量 100%｜校准：HP 引擎 / 阵亡 协议）"),
+            "后备校准来源未渲染：{user}"
+        );
+        // 旧单标签行不再出现（不再把协议注入的敌方动态状态标成「推测·默认配置」）。
+        assert!(!user.contains("敌方在场（状态来源：推测·默认配置）"));
+        assert!(doc.blocks.state_calibration.is_some());
+        assert_eq!(
+            doc.blocks.state_calibration.as_ref().unwrap().enemy_active.hp,
+            FieldSource::Protocol
+        );
+    }
+
+    /// 旧调用方（无 state_calibration）仍走 fallback 单标签，不静默破坏兼容。
+    #[test]
+    fn calibration_view_absent_keeps_legacy_enemy_state_source() {
+        let doc = build_context(&request(Chain::InBattle, Some(dynamic())));
+        assert!(doc.user_prompt.contains("敌方在场（状态来源：推测·默认配置）"));
+        assert!(doc.blocks.state_calibration.is_none());
+    }
+
     /// F-99（2026-10-16 文档瘦身）：名词表**按需注入**——材料提及机制词 ⇒ 注入该词条；
     /// 未提及（无关）词条不得出现（子集口径，旧实现全量 72 条）。
     #[test]
@@ -1309,7 +1513,7 @@ mod tests {
         r.enemy_team[0].prior_skills = Some(vec!["冰封万里".to_string(), "寒冰护体".to_string()]);
         let doc = build_context(&r);
         assert!(
-            doc.user_prompt.contains("· 未揭示技能先验（wiki 携带率，非真值；可用于威胁预判）：冰封万里、寒冰护体"),
+            doc.user_prompt.contains("· 未揭示技能先验（参考使用率，非真值；可用于威胁预判）：冰封万里、寒冰护体"),
             "先验行必须按非真值口径渲染"
         );
         assert!(
@@ -1384,6 +1588,9 @@ mod tests {
         assert_eq!(doc.mode, "deep");
         assert!(doc.system_prompt.contains("深度参与决策"));
         assert!(doc.system_prompt.contains("action_id"));
+        // 2026-12-16（七问 Q7）：深档提示词收紧为紧凑 JSON（禁围栏/禁额外说明文/短句上限）。
+        assert!(doc.system_prompt.contains("禁止 markdown 代码围栏"), "{}", doc.system_prompt);
+        assert!(doc.system_prompt.contains("不超过 120 字"));
         assert!(doc.user_prompt.contains("【引擎事实层·合法动作集】"));
         assert!(doc.user_prompt.contains("【任务】以上是本回合局面材料。请深度参与决策"));
         assert!(!doc.user_prompt.contains("【引擎先验层】"), "先验默认不注入");

@@ -71,11 +71,28 @@ pub struct PriorSnapshot {
     pub installed_epoch_ms: u64,
 }
 
+/// 一次成功的「使用率先验表」热替换快照（`usage_priors.json`，ADR-093/ADR-534）。
+///
+/// 与 [`PriorSnapshot`]（完整信念先验包 `prior_bundle/v2`，ADR-141）**分槽**：
+/// 先验表只提供技能使用率 / 血脉 / 性格 / 天分占比 / 先验组合，供 `BuildPriorDB::current()` 消费；
+/// 优先级 = 完整先验包 > 热更先验表 > 内嵌使用率表，互不覆盖（失败保留旧表）。
+#[derive(Debug)]
+pub struct UsagePriorSnapshot {
+    /// 物化后的先验表（`BuildPriorDB::from_usage_json` 解析 + 组合合成结果）。
+    pub db: Arc<BuildPriorDB>,
+    /// 单调递增安装序号（独立于先验包 generation，审计用）。
+    pub generation: u64,
+    pub source: String,
+}
+
 /// 全局先验仓库。
 #[derive(Debug, Default)]
 pub struct PriorStore {
     current: RwLock<Option<Arc<PriorSnapshot>>>,
     generation: AtomicU64,
+    /// 使用率先验表热替换槽，与 `current`（完整先验包）分槽。
+    usage: RwLock<Option<Arc<UsagePriorSnapshot>>>,
+    usage_generation: AtomicU64,
     #[cfg(not(target_arch = "wasm32"))]
     path: RwLock<Option<std::path::PathBuf>>,
 }
@@ -91,7 +108,7 @@ impl PriorStore {
         GLOBAL.get_or_init(Self::new)
     }
 
-    /// 当前快照（未安装过先验包时返回 None，调用方回退内嵌 wiki 表）。
+    /// 当前快照（未安装过先验包时返回 None，调用方回退内嵌使用率先验表）。
     pub fn snapshot(&self) -> Option<Arc<PriorSnapshot>> {
         self.current
             .read()
@@ -104,9 +121,48 @@ impl PriorStore {
         self.generation.load(Ordering::SeqCst)
     }
 
-    /// 卸载当前包（回到内嵌 wiki 口径）。generation 不重置，保持审计连续性。
+    /// 卸载当前先验包与使用率先验表（回到内嵌口径）。各 generation 不重置，保持审计连续性。
     pub fn clear(&self) {
         *self.current.write().unwrap_or_else(|e| e.into_inner()) = None;
+        *self.usage.write().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+
+    /// 从 JSON 安装「使用率先验表」（`usage_priors.json` 形状，ADR-093/ADR-534）。
+    ///
+    /// 实际实现效果：解析 + 校验（`species` 非空且含有效技能使用率）→ 原子替换
+    /// 使用率表槽快照，返回单调递增安装序号；解析失败或空表返回错误并**保留旧表**
+    /// （不递增 generation）。与 [`Self::install_json`]（完整先验包 `prior_bundle/v2`）
+    /// 分槽，互不覆盖；`BuildPriorDB::current()` 按「先验包 > 热更先验表 > 内嵌表」取值。
+    pub fn install_usage_priors_json(
+        &self,
+        raw: &str,
+        source: impl Into<String>,
+    ) -> Result<u64, PriorInstallError> {
+        let db = BuildPriorDB::from_usage_json(raw).ok_or_else(|| {
+            PriorInstallError::Parse(vec![ValidationIssue {
+                severity: IssueSeverity::Error,
+                code: "parse",
+                message: "先验表 JSON 解析失败或 species 为空".to_string(),
+            }])
+        })?;
+        let generation = self.usage_generation.fetch_add(1, Ordering::SeqCst) + 1;
+        let snapshot = Arc::new(UsagePriorSnapshot {
+            db: Arc::new(db),
+            generation,
+            source: source.into(),
+        });
+        *self.usage.write().unwrap_or_else(|e| e.into_inner()) = Some(snapshot);
+        Ok(generation)
+    }
+
+    /// 当前热更使用率先验表快照（从未安装返回 None，调用方回退内嵌表）。
+    pub fn usage_snapshot(&self) -> Option<Arc<UsagePriorSnapshot>> {
+        self.usage.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// 使用率先验表最近一次成功安装的序号；0 = 从未安装。
+    pub fn usage_generation(&self) -> u64 {
+        self.usage_generation.load(Ordering::SeqCst)
     }
 
     /// 从 JSON 安装。先完成解析、校验、物化，再原子替换；任何一步失败都不改动现状。
@@ -288,5 +344,71 @@ mod tests {
             h.join().unwrap();
         }
         assert_eq!(store.generation(), 101);
+    }
+
+    // ── ADR-534：使用率先验表（usage_priors.json）热替换槽 ──
+
+    fn usage_priors_json(name: &str, share: f64) -> String {
+        serde_json::json!({
+            "schema_version": 1,
+            "generated_at": "2026-12-25T00:00:00Z",
+            "source": "test",
+            "semantics": "test",
+            "species": {
+                name: {
+                    "form_uid": "u1",
+                    "skills": [{"name": "通用", "share": share}],
+                    "bloodlines": [{"name": "草", "share": 0.9}]
+                }
+            }
+        })
+        .to_string()
+    }
+
+    #[test]
+    fn usage_priors_install_swaps_atomically_and_keeps_bundle_slot() {
+        let store = PriorStore::new();
+        assert!(store.usage_snapshot().is_none());
+        assert_eq!(store.usage_generation(), 0);
+        let gen = store
+            .install_usage_priors_json(&usage_priors_json("甲", 0.8), "test")
+            .expect("先验表安装成功");
+        assert_eq!(gen, 1);
+        let snap = store.usage_snapshot().expect("先验表快照存在");
+        assert_eq!(snap.generation, 1);
+        assert_eq!(snap.source, "test");
+        assert!((snap.db.skill_share_for("甲", "通用").unwrap() - 0.8).abs() < 1e-9);
+        // 分槽：先验包槽不受影响
+        assert!(store.snapshot().is_none());
+        assert_eq!(store.generation(), 0);
+    }
+
+    #[test]
+    fn usage_priors_failed_install_keeps_previous_and_generation() {
+        let store = PriorStore::new();
+        store
+            .install_usage_priors_json(&usage_priors_json("甲", 0.8), "v1")
+            .unwrap();
+        let before = store.usage_snapshot().unwrap();
+        assert!(store.install_usage_priors_json("{bad", "bad").is_err());
+        assert!(store.install_usage_priors_json(r#"{"species":{}}"#, "empty").is_err());
+        let after = store.usage_snapshot().unwrap();
+        assert_eq!(after.generation, before.generation, "失败不得递增");
+        assert!(Arc::ptr_eq(&before, &after), "旧先验表必须原样保留");
+        assert_eq!(store.usage_generation(), 1);
+    }
+
+    #[test]
+    fn usage_priors_clear_and_reinstall_keeps_generation_monotonic() {
+        let store = PriorStore::new();
+        store
+            .install_usage_priors_json(&usage_priors_json("甲", 0.8), "a")
+            .unwrap();
+        store.clear();
+        assert!(store.usage_snapshot().is_none(), "clear 回到内嵌表");
+        let gen = store
+            .install_usage_priors_json(&usage_priors_json("乙", 0.6), "b")
+            .unwrap();
+        assert_eq!(gen, 2, "usage generation 不因 clear 重置");
     }
 }

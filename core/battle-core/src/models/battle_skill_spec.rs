@@ -32,6 +32,13 @@ pub struct BattleSkillSpec {
     pub legendary_exclusive: bool,
     /// 是否有迸发效果。
     pub has_burst: bool,
+    /// 应对变体行是否已在官方表 power 中预乘应对威力（`应对！虫击` 180=90×2 等）。
+    ///
+    /// 由回放边界 `correct_replay_skill_specs` 按 counterPairs 基础行比较设置；
+    /// 消费点：`skill_phase_resolver` 应对成功分支跳过百分比/固定威力再加成，
+    /// 但仍执行无视抵抗/打断/连击等非威力语义（防双计）。
+    #[serde(default)]
+    pub counter_power_preapplied: bool,
     /// 应对类型。
     pub counter_type: String,
     /// 是否为连击技能。
@@ -157,7 +164,7 @@ impl BattleSkillSpec {
     ///
     /// 官方文本（ADR-108 附录 B + 用户 2026-10-13 终裁）：
     /// 「造成伤害，伤害类型取决于精灵双攻更高的一项，应对状态：本次威力+150%。」
-    /// - 威力 80 / 能耗 2（用户终裁；refimpl 库 dam_para/energy_cost 为建档未填不作源）
+    /// - 威力 80 / 能耗 2（用户终裁；rkpp 库 dam_para/energy_cost 为建档未填不作源）
     /// - counter_type = counterStatus（应对状态技能，应对成功威力 +150% 由
     ///   `CounterPowerPercentSkillEffect(1.5)` 注册承载）
     /// - `element`：共鸣路径 = 精灵血脉属性；迪莫路径 = 特性对应系（光/草/火/水）
@@ -168,7 +175,11 @@ impl BattleSkillSpec {
             name: "愿力冲击".to_string(),
             power: 80,
             r#type: element.to_string(),
-            category: if attack >= magic_attack {
+            // 双攻相等时按魔攻结算（2026-12-26 语料实机：156/156 尖嘴狐仙
+            // 应对！愿力冲击观测 256 = 魔攻分支 156/137 × 200 × 1.25 精确命中，
+            // 物理分支 156/166 只给 212；旧 `attack >= magic_attack` 在平局时
+            // 误选物理）。
+            category: if attack > magic_attack {
                 "physical".to_string()
             } else {
                 "magical".to_string()
@@ -177,6 +188,83 @@ impl BattleSkillSpec {
             counter_type: "counterStatus".to_string(),
             ..Default::default()
         }
+    }
+
+    /// 是否为「携带战斗技能」（4 格有效主动技）：排除通用聚能（`is_common`）与
+    /// 特性伪技（200xxx/280xxx，回放 bundle 会一并放入技能面）。
+    ///
+    /// 血型吸引 / 偏振 / 完全偏振 / 翼系队友同名技等「按携带技能统计」的特性用此过滤；
+    /// 正式技能 id 均为 7xxxxxx（非数字 id 的测试桩按携带技处理，不误杀）。
+    pub fn is_carried_combat_skill(&self) -> bool {
+        if self.is_common {
+            return false;
+        }
+        let raw = self.id.strip_prefix("skill_").unwrap_or(&self.id);
+        match raw.parse::<u64>() {
+            Ok(id) => id >= 7_000_000,
+            Err(_) => true,
+        }
+    }
+
+    /// 愿力冲击技能显示名（含 `应对！愿力冲击` 变体）。
+    pub fn is_willpower_strike_display_name(name: &str) -> bool {
+        let base = name.strip_prefix(Self::COUNTER_SKILL_PREFIX).unwrap_or(name);
+        base == "愿力冲击"
+    }
+
+    /// 愿力冲击协议 id 族（`7700001..=7700019` / `7700101..=7700119`）。
+    pub fn is_willpower_strike_id(id: u64) -> bool {
+        matches!(id, 7_700_001..=7_700_019 | 7_700_101..=7_700_119)
+    }
+
+    /// 协议技能 id → 愿力冲击系别（表字段缺失时的兜底；按官方 id 族顺序）。
+    pub fn willpower_element_from_id(id: u64) -> Option<&'static str> {
+        let slot = match id {
+            7_700_001..=7_700_019 => id - 7_700_000,
+            7_700_101..=7_700_119 => id - 7_700_100,
+            _ => return None,
+        };
+        Some(match slot {
+            1 => "normal",
+            2 => "grass",
+            3 => "fire",
+            4 => "water",
+            5 => "light",
+            7 => "ground",
+            8 => "ice",
+            9 => "dragon",
+            10 => "electric",
+            11 => "poison",
+            12 => "bug",
+            13 => "fighting",
+            14 => "flying",
+            15 => "cute",
+            16 => "ghost",
+            17 => "dark",
+            18 => "machine",
+            19 => "phantom",
+            _ => return None,
+        })
+    }
+
+    /// 协议表里的愿力冲击行（官方表把 category 标成 status）→ 引擎可结算的技能构造。
+    pub fn hydrate_willpower_strike(&self, attack: i32, magic_attack: i32) -> Option<Self> {
+        if !Self::is_willpower_strike_display_name(&self.name) {
+            return None;
+        }
+        let element = if self.r#type.trim().is_empty() {
+            Self::willpower_element_from_id(
+                self.id.strip_prefix("skill_").and_then(|s| s.parse::<u64>().ok()).unwrap_or(0),
+            )?
+        } else {
+            self.r#type.as_str()
+        };
+        Some(Self::willpower_strike(
+            self.id.clone(),
+            element,
+            attack,
+            magic_attack,
+        ))
     }
 }
 
@@ -275,6 +363,38 @@ mod counter_name_tests {
         assert_eq!(BattleSkillSpec::base_skill_name("愿力冲击"), "愿力冲击");
     }
 
+    /// 协议表愿力冲击行 category=status → hydrate 成自适应物理/魔法攻击技。
+    #[test]
+    fn hydrate_willpower_strike_from_table_row() {
+        let row = BattleSkillSpec {
+            id: "skill_7700002".into(),
+            name: "愿力冲击".into(),
+            power: 80,
+            r#type: "grass".into(),
+            category: "status".into(),
+            ..Default::default()
+        };
+        let phys = row.hydrate_willpower_strike(200, 100).expect("wish row");
+        assert_eq!(phys.category, "physical");
+        assert_eq!(phys.r#type, "grass");
+        assert_eq!(phys.power, 80);
+        assert_eq!(phys.counter_type, "counterStatus");
+        let magic = row.hydrate_willpower_strike(100, 200).expect("wish row");
+        assert_eq!(magic.category, "magical");
+        let tie = row.hydrate_willpower_strike(156, 156).expect("wish row");
+        assert_eq!(tie.category, "magical");
+        // 表内 type 为空时按 id 族兜底
+        let empty_type = BattleSkillSpec {
+            id: "skill_7700008".into(),
+            name: "应对！愿力冲击".into(),
+            r#type: String::new(),
+            ..Default::default()
+        };
+        let hydrated = empty_type.hydrate_willpower_strike(1, 2).expect("wish row");
+        assert_eq!(hydrated.r#type, "ice");
+        assert_eq!(hydrated.name, "愿力冲击");
+    }
+
     /// 后缀剥离**只认「（X系）」**：真名自带的括号后缀、中间片段、超长内容一律不动。
     #[test]
     fn wish_suffix_strip_does_not_touch_real_names() {
@@ -315,5 +435,26 @@ mod counter_name_tests {
             BattleSkillSpec::find_carried_by_name(&carried, "应对！愿力冲击（武系）").map(|s| s.name.as_str()),
             Some("愿力冲击")
         );
+    }
+
+    #[test]
+    fn carried_combat_skill_excludes_common_and_trait_pseudo_skills() {
+        let mut s = BattleSkillSpec {
+            id: "skill_7000010".into(),
+            ..Default::default()
+        };
+        assert!(s.is_carried_combat_skill(), "7xxxxxx 正式技能算携带战斗技");
+        s.id = "7000010".into();
+        assert!(s.is_carried_combat_skill(), "裸数字 id 同判");
+        s.id = "skill_200191".into();
+        assert!(!s.is_carried_combat_skill(), "特性伪技 200xxx 不算");
+        s.id = "skill_280001".into();
+        assert!(!s.is_carried_combat_skill(), "特性伪技 280xxx 不算");
+        s.id = "skill_7000010".into();
+        s.is_common = true;
+        assert!(!s.is_carried_combat_skill(), "通用聚能不计入携带战斗技");
+        s.id = "s0".into();
+        s.is_common = false;
+        assert!(s.is_carried_combat_skill(), "非数字测试桩按携带技处理");
     }
 }

@@ -6,6 +6,7 @@ pub mod snapshot;
 pub mod stat_candidates;
 pub mod summary;
 pub mod team_belief;
+pub mod usage_prior;
 pub mod world_domain;
 pub mod world_sampler;
 pub mod world_search;
@@ -20,11 +21,11 @@ pub use observed::{
     build_protocol_belief_snapshot, ObservedOpponentSlot, ProtocolBeliefObservation,
     PROTOCOL_OBSERVATION_SCHEMA,
 };
-pub use prior_store::{PriorInstallError, PriorSnapshot, PriorStore};
+pub use prior_store::{PriorInstallError, PriorSnapshot, PriorStore, UsagePriorSnapshot};
 pub use snapshot::{
-    build_belief_snapshot, build_belief_snapshot_with_stat_candidates, BeliefSnapshot,
-    BeliefSnapshotInput, BeliefSource, DecisionKind, ObservedVisibility, VersionAnchors,
-    BELIEF_SNAPSHOT_SCHEMA,
+    build_belief_snapshot, build_belief_snapshot_with_priors,
+    build_belief_snapshot_with_stat_candidates, BeliefSnapshot, BeliefSnapshotInput, BeliefSource,
+    DecisionKind, ObservedVisibility, VersionAnchors, BELIEF_SNAPSHOT_SCHEMA,
 };
 pub use stat_candidates::{
     observed_stat_candidates_from_solutions, ObservedNatureDirection, ObservedSlotStatCandidates,
@@ -35,6 +36,10 @@ pub use summary::{
     SummaryAnchors, SummaryIdentity, BELIEF_SUMMARY_SCHEMA,
 };
 pub use team_belief::TeamBelief;
+pub use usage_prior::{
+    scope_solutions_by_species_prior, scope_solutions_with_prior, species_stat_variants,
+    PriorNature, PriorShare, SpeciesUsagePrior, SOURCE_PRIOR_BUNDLE, SOURCE_USAGE_TABLE,
+};
 pub use world_domain::{
     BeliefDomainFormInput, BeliefDomainInput, BeliefDomainStore, BELIEF_DOMAIN_SCHEMA,
 };

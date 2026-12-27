@@ -27,6 +27,7 @@ pub(crate) mod test_helpers {
                     has_additional_effects: false, dynamic_neighbors: false, legendary_exclusive: false,
                     transmission: 0,
                     has_burst: false,
+                    counter_power_preapplied: false,
                     counter_type: "none".to_string(),
                     is_combo: false,
                     is_interrupt: false,

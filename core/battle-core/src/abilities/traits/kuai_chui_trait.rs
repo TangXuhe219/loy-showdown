@@ -33,11 +33,36 @@ impl Trait for KuaiChuiTrait {
         if pet.burst_entry_turn != state.turn || !pet.trait_buffs.contains_key(Self::ENTRY_MARK_KEY) {
             return None;
         }
-        let face = pet.carried_skills_override.as_deref().unwrap_or(&pet.spec.skills);
-        face.iter().enumerate().find_map(|(i, skill)| {
-            (!skill.is_common && skill.energy_cost < Self::MAX_ENERGY_COST && skill.energy_cost <= pet.energy
-                && !pet.skill_cooldowns.contains_key(&skill.name))
-                .then_some(SwiftResult { skill_index: i as i32 })
-        })
+
+        // ADR-560：按真实槽位序（`skill_slot_order`，协议 skillState 重锚）遍历，
+        // 找第一个能耗 < 3 且冷却就绪 + 能量足够的技能；旧实现按技能面数组序，
+        // 传动/号位旋转后选错。
+        let defense_locked = pet.used_defense_last_turn && !pet.defense_override_next_turn;
+        let order: Vec<i32> = if pet.skill_slot_order.is_empty() {
+            (0..pet.spec.skills.len() as i32).collect()
+        } else {
+            pet.skill_slot_order.clone()
+        };
+        for idx in order {
+            let Some(skill) = pet.action_skill_ref(idx.max(0) as usize) else { continue };
+            if skill.is_common || skill.energy_cost >= Self::MAX_ENERGY_COST {
+                continue;
+            }
+            if pet.skill_cooldowns.contains_key(&skill.name) {
+                continue;
+            }
+            if skill.is_defense() && defense_locked {
+                continue;
+            }
+            // 有效能耗 = 原始能耗（暂不考虑特性减免，因为 PetBattleState
+            // 未暴露 totalCostReduction 方法）
+            if pet.energy < skill.energy_cost {
+                continue;
+            }
+            return Some(SwiftResult { skill_index: idx.max(0) });
+        }
+
+        // 无符合条件的技能：不触发迅捷
+        None
     }
 }

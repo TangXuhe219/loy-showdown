@@ -33,7 +33,7 @@ impl Trait for HeXianGongZhenTrait {
         &self,
         state: &BattleState,
         _side_idx: usize,
-        _pet: &PetBattleState,
+        pet: &PetBattleState,
         stat: &str,
     ) -> f64 {
         if stat != "magicAttack" {
@@ -45,7 +45,15 @@ impl Trait for HeXianGongZhenTrait {
                 state.sides[0].stacks_of(**mark) > 0 || state.sides[1].stacks_of(**mark) > 0
             })
             .count();
-        Self::MAGIC_ATTACK_BONUS_PER_MARK_TYPE * distinct as f64
+        // 协议效果 20011588 层数 = 游戏实际「不同印记种数」权威值（引擎 MarkType
+        // 合并 20490020/21 会少计 1，123387 T18-T20 为 6 vs 5）；快照同步 > 动态时取协议。
+        let synced = pet
+            .trait_buffs
+            .get("和弦共振")
+            .copied()
+            .unwrap_or(0)
+            .max(0) as usize;
+        Self::MAGIC_ATTACK_BONUS_PER_MARK_TYPE * distinct.max(synced) as f64
     }
 }
 
@@ -66,6 +74,18 @@ mod tests {
             &state, 0, &pet, "magicAttack",
         );
         assert!((bonus - 1.0).abs() < 1e-9, "2 种印记 × 50% = +100%");
+    }
+
+    #[test]
+    fn protocol_synced_count_overrides_dynamic_when_larger() {
+        let mut state = create_test_battle_state();
+        state.sides[0].add_mark(MarkType::Wet, 1);
+        let mut pet = state.sides[0].current_pet().clone();
+        pet.trait_buffs.insert("和弦共振".to_string(), 6);
+        let bonus = HeXianGongZhenTrait.get_conditional_stat_bonus_with_state(
+            &state, 0, &pet, "magicAttack",
+        );
+        assert!((bonus - 3.0).abs() < 1e-9, "协议 6 种 × 50% = +300%");
     }
 
     #[test]
