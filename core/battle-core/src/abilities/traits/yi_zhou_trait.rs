@@ -48,19 +48,24 @@ impl Trait for YiZhouTrait {
             return None;
         }
 
-        // 当前 1 号位（位置索引 0）技能
-        if pet.spec.skills.is_empty() {
+        // ADR-560：1 号位 = `skill_slot_order[0]`（协议 skillState 槽位重锚后
+        // 的实际 1 号位）；旧实现固定取 spec.skills[0]，技能面序≠号位序时选错。
+        let skill_index = pet
+            .skill_slot_order
+            .first()
+            .copied()
+            .unwrap_or(0)
+            .max(0) as usize;
+        let Some(skill) = pet.action_skill_ref(skill_index) else {
             return None;
-        }
-
-        let skill = &pet.spec.skills[0];
+        };
 
         // 能量不足则不触发迅捷
         if pet.energy < skill.energy_cost {
             return None;
         }
 
-        Some(SwiftResult { skill_index: 0 })
+        Some(SwiftResult { skill_index: skill_index as i32 })
     }
 
     fn get_transmission_overrides(

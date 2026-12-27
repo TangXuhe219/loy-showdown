@@ -382,6 +382,7 @@ pub fn to_skill_spec(s: &SnapSkill) -> BattleSkillSpec {
         has_additional_effects: s.has_additional_effects,
         transmission: s.transmission,
         has_burst: s.has_burst,
+        counter_power_preapplied: false,
         counter_type: s.counter_type.clone(),
         is_combo: s.is_combo,
         is_interrupt: s.is_interrupt,

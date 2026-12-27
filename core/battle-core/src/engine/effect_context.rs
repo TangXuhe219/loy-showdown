@@ -439,6 +439,10 @@ pub trait EffectContext {
     
     /// 获取敌方索引。
     fn opponent_index(&self, side: usize) -> usize;
+
+    /// 指定 side 是否为本回合的应对成功方（`phase_context.counter_success_side`）。
+    /// 供需要区分「应对成功变体」与普通施放的效果查询（如不可接触 / 跌落）。
+    fn is_counter_success_side(&self, side: usize) -> bool;
     
     /// 获取指定 side 当前精灵的 max_hp。
     fn get_max_hp(&self, side: usize) -> i32;
@@ -668,6 +672,30 @@ pub trait EffectContext {
     
     /// 获取预测的敌方最大 incoming 伤害。
     fn get_predicted_max_incoming_damage(&self, side: usize) -> i32;
+
+    /// 回合开始「敌方技能是否足够击败自己」的共享判定（哨兵/预警/先知）。
+    ///
+    /// 实际实现效果：①预测最大 incoming 伤害 >= 当前 HP 即视为致死；
+    /// ②若当前已冻结（>0 层）且为雪天，回合末还会 +2 层冻结，冻结死亡线
+    /// = maxHp × 层数 × 5%，伤害后 HP 低于该线同样直接阵亡（`<` 边界，
+    /// 与 check_freeze_death_line 一致）。
+    /// ADR-571 续修实证（375124 T8）：绒光优优 HP280、6 层冻结、雪天、敌方
+    /// 暴风雪预测 154，回合末冻线 (6+2)×5%×342=136，154+136>280 ⇒ 哨兵应
+    /// 触发（观测速度 304=254+50，行动后脱离 → 我方换飞飞钥吃 44 伤害）。
+    fn would_incoming_damage_defeat(&self, side: usize) -> bool {
+        let predicted = self.get_predicted_max_incoming_damage(side);
+        let hp = self.get_current_hp(side);
+        if predicted >= hp {
+            return true;
+        }
+        let freeze = self.get_freeze_stacks(side);
+        if freeze > 0 {
+            let projected = freeze + if self.get_weather() == Weather::Snow { 2 } else { 0 };
+            let floor = (self.get_max_hp(side) as i64) * (projected as i64) * 5 / 100;
+            return (predicted as i64) + floor > hp as i64;
+        }
+        false
+    }
     
     /// 获取血脉系别（bloodline_element）。
     fn get_bloodline_element(&self, side: usize, pet_idx: usize) -> Option<String>;
@@ -893,10 +921,15 @@ pub trait EffectContext {
     /// 每次击败敌方时本技能威力永久翻倍）。
     fn double_skill_power_multiplier(&mut self, side: usize, skill_name: &str);
 
-    /// 查询指定 side 本回合是否使用过攻击技能（绵里藏针用）。
+    /// 查询指定 side 本回合是否使用过攻击技能（side 级历史查询）。
     ///
     /// 对齐 Dart `state.usedAttackSkillThisTurn.contains(sideIdx)`。
     fn has_used_attack_skill_this_turn(&self, side: usize) -> bool;
+
+    /// 查询指定 side **当前在场精灵**本回合是否使用过攻击技能（绵里藏针用）。
+    ///
+    /// 与 side 级标志区分：换入新宠/旧宠攻击后强制换回时，条件只认当前宠自己。
+    fn has_current_pet_used_attack_skill_this_turn(&self, side: usize) -> bool;
 
     // ── 复杂机制技能支持（阶段3.16 空壳技能修复批次）──
 
@@ -1453,7 +1486,28 @@ impl<'a> EffectContext for EngineContext<'a> {
 
     fn get_skill_slot_position(&self, side: usize, skill_name: &str) -> Option<usize> {
         let pet = self.state.sides[side].current_pet();
-        let spec_idx = pet.spec.skills.iter().position(|s| s.name == skill_name)?;
+        let base_name = BattleSkillSpec::base_skill_name(skill_name);
+        // 本回合变形槽（借用/复写/取念）优先：变形技能可能同时以追加学习项存在
+        // 静态 spec.skills 末尾，直接按静态下标查会得到末尾号位（156844 T18）。
+        if let Some((&slot, _)) = pet.skill_morphs.as_ref().and_then(|morphs| {
+            morphs.iter().find(|(_, s)| {
+                s.name == skill_name || BattleSkillSpec::base_skill_name(&s.name) == base_name
+            })
+        }) {
+            return pet
+                .skill_slot_order
+                .iter()
+                .position(|&v| v == slot)
+                .or(Some(slot.max(0) as usize));
+        }
+        // 「应对！X」变体按基础名回落：运行时技能面保留的是基名槽位（bundle 仅在
+        // 变体施放时补进 spec.skills 尾部，不在 skill_slot_order），旧实现按变体名
+        // 找不到 → 号位条件（相位移动/啮合传递等）恒 None（374887 T10 实证）。
+        let spec_idx = pet
+            .spec
+            .skills
+            .iter()
+            .position(|s| s.name == skill_name || s.name == base_name)?;
         pet.skill_slot_order
             .iter()
             .position(|&v| v as usize == spec_idx)
@@ -1850,6 +1904,10 @@ impl<'a> EffectContext for EngineContext<'a> {
     
     fn opponent_index(&self, side: usize) -> usize {
         self.state.opponent_index(side)
+    }
+
+    fn is_counter_success_side(&self, side: usize) -> bool {
+        self.state.phase_context.counter_success_side == Some(side)
     }
     
     fn get_max_hp(&self, side: usize) -> i32 {
@@ -2475,7 +2533,25 @@ impl<'a> EffectContext for EngineContext<'a> {
                     .iter()
                     .map(|(k, v)| (k.clone(), v.clone()))
                     .collect::<Vec<_>>(),
-                src.moe_stacks, src.induction_stacks, src.status_effects.clone(),
+                src.moe_stacks, src.induction_stacks,
+                // 2026-12-25：协议 buff_type=2（减益）的异常状态（中毒/灼烧/冻结/寄生）
+                // 属于「减益」，孤傲继承文本「增益和减益会被更换入场的精灵继承」应含它们；
+                // 旧实现只搬 buff 表 ⇒ 中毒状态在换出清理时丢失（转毒链路缺件）。
+                // 眩晕（协议 buff_type=3）不在此列；麻痹为引擎臆造状态不搬。
+                // PR #493 一并继承萌化与引电（官方：萌化「下场不会消失」、引电为独立负面效果）。
+                src.status_effects
+                    .iter()
+                    .filter(|s| {
+                        matches!(
+                            s.r#type,
+                            StatusType::Poison
+                                | StatusType::Burn
+                                | StatusType::Freeze
+                                | StatusType::Parasite
+                        ) && s.stacks > 0
+                    })
+                    .cloned()
+                    .collect::<Vec<_>>(),
             )
         };
         let Some(dst) = self
@@ -2499,10 +2575,11 @@ impl<'a> EffectContext for EngineContext<'a> {
             merge_buff_entry(&mut dst.permanent_debuffs, key, &entry);
             count += 1;
         }
-        for status in statuses {
-            if dst.add_status(status.r#type,status.stacks) {
-                if let Some(s) = dst.status_effects.iter_mut().find(|s| s.r#type == status.r#type) {
-                    if s.parasited_by.is_none() { s.parasited_by = status.parasited_by; }
+        for st in statuses {
+            // 经 add_status 走系别/特性免疫判定（免疫则继承不生效，符合规则）。
+            if dst.add_status(st.r#type, st.stacks) {
+                if let Some(s) = dst.status_effects.iter_mut().find(|s| s.r#type == st.r#type) {
+                    if s.parasited_by.is_none() { s.parasited_by = st.parasited_by; }
                 }
                 count += 1;
             }
@@ -2818,6 +2895,15 @@ impl<'a> EffectContext for EngineContext<'a> {
 
     fn has_used_attack_skill_this_turn(&self, side: usize) -> bool {
         self.state.used_attack_skill_this_turn.contains(&side)
+    }
+
+    fn has_current_pet_used_attack_skill_this_turn(&self, side: usize) -> bool {
+        let Some(side_state) = self.state.sides.get(side) else {
+            return false;
+        };
+        self.state
+            .used_attack_skill_pets_this_turn
+            .contains(&(side, side_state.current_idx))
     }
 
     fn remove_all_positive_buffs(&mut self, side: usize) {

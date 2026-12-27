@@ -70,9 +70,23 @@ impl Trait for JuFengTrait {
             return None;
         }
 
-        // 按技能栏索引 0→末尾遍历，找第一个"同名 + 能量足够"的技能
-        for (i, skill) in pet.spec.skills.iter().enumerate() {
-            if !wing_ally_skill_names.contains(&skill.name) {
+        // ADR-560：按真实槽位序（`skill_slot_order`）遍历，找第一个「同名 + 冷却就绪
+        // + 能量足够」的技能；旧实现按技能面数组序，传动/号位旋转后选错。
+        let defense_locked = pet.used_defense_last_turn && !pet.defense_override_next_turn;
+        let order: Vec<i32> = if pet.skill_slot_order.is_empty() {
+            (0..pet.spec.skills.len() as i32).collect()
+        } else {
+            pet.skill_slot_order.clone()
+        };
+        for idx in order {
+            let Some(skill) = pet.action_skill_ref(idx.max(0) as usize) else { continue };
+            if skill.is_common || !wing_ally_skill_names.contains(&skill.name) {
+                continue;
+            }
+            if pet.skill_cooldowns.contains_key(&skill.name) {
+                continue;
+            }
+            if skill.is_defense() && defense_locked {
                 continue;
             }
             // 有效能耗 = 原始能耗（PetBattleState 未暴露 totalCostReduction，与"快锤"一致）
@@ -80,9 +94,7 @@ impl Trait for JuFengTrait {
             if pet.energy < effective_cost {
                 continue;
             }
-            return Some(SwiftResult {
-                skill_index: i as i32,
-            });
+            return Some(SwiftResult { skill_index: idx.max(0) });
         }
 
         // 无符合条件的技能：不触发迅捷

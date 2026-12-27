@@ -19,6 +19,7 @@
  */
 import { CSSProperties, useCallback, useEffect, useRef, useState } from 'react';
 import { isPlaceholderSkillName } from '../lib/skillNameGuards';
+import { withIvPrefix } from '../lib/ivFormat';
 // ADR-379：板行证据分级（协议面名成员 > PanelSnapshot.skillsKind > 旧侧别口径）
 import { resolveSkillFaceEvidence } from '../lib/skillFaceEvidence';
 // ADR-367：技能名→战斗元数据（category 缺省回查——治「攻击技显示变化」）
@@ -115,7 +116,11 @@ import type { VariantsResponse } from '../overlay/pageModel';
 // ★ ADR-377 G27-1（2026-11-21 用户裁定）：板行之后追加拼装面的候选格（随机/参考/威胁；
 // 面完整后拼装面只剩随机+愿力，见 skillSlotComposition）。只搬格不造数据。
 // ★ 2026-12-15：拼装面选槽范围判定收敛到纯函数 `scopeFallbackCells`（可单测）。
-import { appendComposedCandidateCells, scopeFallbackCells } from '../overlay/skillCellAppend';
+import {
+  appendComposedCandidateCells,
+  mergeObservedCellsIntoBoard,
+  scopeFallbackCells,
+} from '../overlay/skillCellAppend';
 import type { DefenseScenarioPreview, SkillVariantsPreview } from '@web/wasm/battleCore';
 // ★ 2026-12-02：防御技减伤表（生成产物；格上 `−X%` 与防御场景请求的减伤入参）。
 import {
@@ -1241,7 +1246,13 @@ export default function InferencePage(props: InferencePageProps) {
       ? cells.filter((c) => canonSkillName(c.name) !== random.morphName)
       : cells;
     const candidates = scopedCandidates();
-    const composed = appendComposedCandidateCells(appendWishStrikeCell(stripCells, candidates), candidates);
+    // ★ ADR-544 D3（2026-12-25 实机「银月狼王只剩泥浆铠甲/地刺」）：板行（引擎携带面）
+    // 与协议已确认面可能不一致（会话重建后引擎只剩观测 2 技、协议面 4 技）。旧实现
+    // `appendComposedCandidateCells` 跳过 observed/confirmed 格（视为板行职责）⇒ 协议
+    // 已确认但板行缺失的技被静默丢弃。此处先把它们按原序并到板行之后（同名保留板行），
+    // 再交愿力/候选单点函数补齐。
+    const boardWithObserved = mergeObservedCellsIntoBoard(stripCells, candidates);
+    const composed = appendComposedCandidateCells(appendWishStrikeCell(boardWithObserved, candidates), candidates);
     /**
      * ★ ADR-423 P0.5 V2：使用率候选技能没有板行 ⇒ 用主窗按同一薄公式算好的**按名**估算补上
      * （标「估算」）。只补「还没有任何伤害」的候选格，已有真值预估的格一律不动。
@@ -1498,7 +1509,7 @@ export default function InferencePage(props: InferencePageProps) {
     if (trait && trait !== '按形态' && trait !== '—') tags.push(trait);
     // 个体：敌方优先显示 belief 反解区间（已按用户刻度、只列收窄维），无 belief 才回落
     // obsBasis（未揭示槽的占位说明）。旧实现只读 obsBasis ⇒ 已算好的 ivText 永远不上屏。
-    const iv = p.ivText ?? p.obsBasis;
+    const iv = p.ivText ? withIvPrefix(p.ivText) : p.obsBasis;
     if (iv && iv !== '—' && iv !== '推断中') tags.push(iv);
     return tags;
   };

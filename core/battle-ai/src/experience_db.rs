@@ -442,6 +442,7 @@ mod tests {
                     category: "physical".to_string(),
                     priority: 0,
                     energy_cost: 2,
+                    counter_power_preapplied: false,
                     max_hits: None,
                     has_additional_effects: false,
                     transmission: 0,

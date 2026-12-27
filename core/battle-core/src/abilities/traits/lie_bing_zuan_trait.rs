@@ -32,14 +32,16 @@ impl LieBingZuanTrait {
     /// 速度固定值增量。
     pub const SPEED_FLAT_BONUS: i64 = 75;
 
-    /// 敌方当前出战精灵的携带技能总能耗（spec.skills 求和，负能耗钳 0）。
+    /// 敌方当前出战精灵的携带技能总能耗（实际装备 4 战斗技求和，负能耗钳 0；
+    /// 排除特性伪技/聚能与回放补入的应对变体副本，与冰钻同口径）。
     pub fn enemy_carried_cost(state: &BattleState, my_side_idx: usize) -> i32 {
         let opp = state.opponent_index(my_side_idx);
         state.sides[opp]
             .current_pet()
-            .spec
-            .skills
-            .iter()
+            .carried_skills()
+            .into_iter()
+            .filter(BattleSkillSpec::is_carried_combat_skill)
+            .take(4)
             .map(|s| s.energy_cost.max(0))
             .sum()
     }

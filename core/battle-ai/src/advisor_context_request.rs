@@ -10,6 +10,10 @@ use crate::llm_context::{
     BenchPet, Chain, DynamicInput, LlmContextRequest, Mode, PetDynamic, PetSlice, Provenance,
     RevealedInfo, SkillSlice, StatsSlice,
 };
+use battle_core::calibration::{
+    CalibratedBattleState, CalibrationProvenance, FieldSource, SideCalibrationProvenance,
+    StateCalibrationView,
+};
 use battle_core::engine::BattleEngine;
 use battle_core::models::battle_skill_spec::BattleSkillSpec;
 use battle_core::models::buff::BuffPolarity;
@@ -83,6 +87,7 @@ pub fn build_session_request(
     build_session_request_inner(
         state,
         None,
+        None,
         battle_log,
         enemy_model,
         inp,
@@ -103,6 +108,7 @@ pub fn build_session_request_with_engine(
 ) -> LlmContextRequest {
     build_session_request_inner(
         state,
+        None,
         Some(engine),
         battle_log,
         enemy_model,
@@ -112,8 +118,78 @@ pub fn build_session_request_with_engine(
     )
 }
 
+/// **ADR-497**：从校准态组装 LlmContextRequest（军师 LLM 讲解档 / 深度档统一入口）。
+///
+/// 与旧 [`build_session_request`] 的差异 = 额外携带 `calibration`（逐字段来源）：
+/// - C 块动态局面按**字段级表面来源**渲染（协议已校准 / 引擎推演），不再拿
+///   `enemy_config_source`（配置来源）冒充动态状态来源；
+/// - `Blocks.state_calibration` 机器可读输出同一份来源视图。
+pub fn build_session_request_with_calibration(
+    calibrated: &CalibratedBattleState,
+    battle_log: &[String],
+    enemy_model: &EnemyModel,
+    inp: &AdvisorContextRequestInput,
+    deep_preview_json: &str,
+    enemy_preview_json: &str,
+) -> LlmContextRequest {
+    build_session_request_inner(
+        &calibrated.state,
+        Some(&calibrated.provenance),
+        None,
+        battle_log,
+        enemy_model,
+        inp,
+        deep_preview_json,
+        enemy_preview_json,
+    )
+}
+
+/// 校准态 + 引擎的上下文组装（wasm/FFI 生产入口：provenance 与 effective 能耗同时生效）。
+pub fn build_session_request_with_calibration_and_engine(
+    calibrated: &CalibratedBattleState,
+    engine: &BattleEngine,
+    battle_log: &[String],
+    enemy_model: &EnemyModel,
+    inp: &AdvisorContextRequestInput,
+    deep_preview_json: &str,
+    enemy_preview_json: &str,
+) -> LlmContextRequest {
+    build_session_request_inner(
+        &calibrated.state,
+        Some(&calibrated.provenance),
+        Some(engine),
+        battle_log,
+        enemy_model,
+        inp,
+        deep_preview_json,
+        enemy_preview_json,
+    )
+}
+
+fn summarize_enemy_dynamic_source(
+    view: &StateCalibrationView,
+    fallback: Provenance,
+) -> Provenance {
+    let fields = [
+        view.enemy_active.active,
+        view.enemy_active.hp,
+        view.enemy_active.energy,
+        view.enemy_active.fainted,
+    ];
+    if fields.iter().all(|s| *s == FieldSource::Protocol) {
+        Provenance::Protocol
+    } else if fields.iter().all(|s| *s == FieldSource::Engine) {
+        Provenance::Engine
+    } else if fields.iter().any(|s| *s == FieldSource::Protocol) {
+        Provenance::Mixed
+    } else {
+        fallback
+    }
+}
+
 fn build_session_request_inner(
     state: &BattleState,
+    calibration: Option<&CalibrationProvenance>,
     engine: Option<&BattleEngine>,
     battle_log: &[String],
     enemy_model: &EnemyModel,
@@ -138,7 +214,7 @@ fn build_session_request_inner(
         .filter(|p| !p.is_placeholder)
         .map(|p| pet_slice(p, Provenance::Engine, &popular_of))
         .collect();
-    // F-111：敌方未揭示技能先验（wiki 携带率，剔除已知/已揭示；内嵌表，无网关依赖）。
+    // F-111：敌方未揭示技能先验（参考使用率，剔除已知/已揭示；内嵌/热更先验表，无网关依赖）。
     // `skill_prior_for` 返回 Top-K **配置组**（每组=一套 4 技）——取各组技能并集按组序
     // 去重，剔除已知后截前 4。
     let revealed: std::collections::HashSet<&str> = inp
@@ -146,56 +222,59 @@ fn build_session_request_inner(
         .iter()
         .map(|s| s.as_str())
         .collect();
-    let prior_db = crate::perception::belief::BuildPriorDB::from_wiki();
+    // ADR-141 / ADR-534：热更先验优先（完整先验包 > 热更先验表 > 内嵌使用率表），
+    // 纯内存读、无网关依赖；热更先验表安装后下一回合即生效。
+    let prior_db = crate::perception::belief::BuildPriorDB::current();
     let enemy_team: Vec<PetSlice> = enemy_side
         .pets
         .iter()
         .filter(|p| !p.is_placeholder)
         .map(|p| {
-            let prior = prior_db.as_ref().and_then(|db| {
-                db.skill_prior_for(&p.spec.name).map(|builds| {
-                    let mut seen: Vec<String> = Vec::new();
-                    'outer: for build in builds {
-                        for sk in &build.skills {
-                            if p.spec.skills.iter().any(|s| s.name == *sk)
-                                || revealed.contains(sk.as_str())
-                                || seen.iter().any(|x| x == sk)
-                            {
-                                continue;
-                            }
-                            seen.push(sk.clone());
-                            if seen.len() >= 4 {
-                                break 'outer;
-                            }
-                        }
-                    }
-                    seen
-                })
+            let db = prior_db.as_deref();
+            let prior = db.and_then(|db| {
+                let mut exclude: std::collections::HashSet<&str> = revealed.clone();
+                for s in &p.spec.skills {
+                    exclude.insert(s.name.as_str());
+                }
+                db.prior_skill_hints(&p.spec.name, &exclude, 4)
             });
-            let prior = match prior {
-                Some(v) if !v.is_empty() => Some(v),
-                _ => None,
-            };
-            pet_slice_with_prior(p, enemy_source, &popular_of, prior)
+            let prior_build = db.and_then(|db| db.prior_build_hints(&p.spec.name));
+            pet_slice_with_prior(p, enemy_source, &popular_of, prior, prior_build)
         })
         .collect();
 
     let weather_label = weather_str(state.weather);
+    // ADR-497：校准视图（双方在场宠逐字段来源）；缺省 None = 旧调用方兼容路径。
+    let calibration_view = calibration.map(|p| p.view(my_side.current_idx, enemy_side.current_idx));
+    // `DynamicInput.enemy_state_source` 保留为兼容摘要：有校准时按实际动态字段汇总
+    // （绝不再拿配置来源冒充 dynamic 来源）；无校准时回退旧口径。
+    let enemy_state_source = match calibration_view.as_ref() {
+        Some(view) => summarize_enemy_dynamic_source(view, enemy_source),
+        None => enemy_source,
+    };
     let dynamic = DynamicInput {
         turn: state.turn,
         weather: (weather_label != "none").then(|| weather_label.to_string()),
         weather_turns: state.weather_turns,
-        my_active: pet_dynamic(&my_side.pets[my_side.current_idx]),
-        enemy_active: pet_dynamic(&enemy_side.pets[enemy_side.current_idx]),
-        my_bench: bench(&my_side.pets, my_side.current_idx),
-        enemy_bench: bench(&enemy_side.pets, enemy_side.current_idx),
+        my_active: pet_dynamic(&my_side.pets[my_side.current_idx], state.turn),
+        enemy_active: pet_dynamic(&enemy_side.pets[enemy_side.current_idx], state.turn),
+        my_bench: bench(
+            &my_side.pets,
+            my_side.current_idx,
+            calibration.map(|c| &c.my),
+        ),
+        enemy_bench: bench(
+            &enemy_side.pets,
+            enemy_side.current_idx,
+            calibration.map(|c| &c.enemy),
+        ),
         my_lives: my_side.lives,
         enemy_lives: enemy_side.lives,
         revealed: RevealedInfo {
             enemy_skills_seen: inp.revealed_skills.clone(),
             enemy_traits_revealed: inp.revealed_traits.clone(),
         },
-        enemy_state_source: enemy_source,
+        enemy_state_source,
     };
 
     // D 块：协议行文优先（同窗口显式传入），否则引擎战报尾部。
@@ -321,6 +400,7 @@ fn build_session_request_inner(
         skill_materials: BTreeMap::new(),
         trait_tags: BTreeMap::new(),
         skill_tags: BTreeMap::new(),
+        state_calibration: calibration_view,
     }
 }
 
@@ -329,17 +409,19 @@ fn pet_slice(
     config_source: Provenance,
     popular_of: &dyn Fn(&str) -> Option<serde_json::Value>,
 ) -> PetSlice {
-    pet_slice_with_prior(pet, config_source, popular_of, None)
+    pet_slice_with_prior(pet, config_source, popular_of, None, None)
 }
 
-/// F-111（2026-10-16 用户拍板）：[prior_skills] = 敌方**未揭示技能先验**——wiki 携带率
-/// top-N（`BuildPriorDB::from_wiki` 引擎内嵌表，不依赖网关），剔除该宠当前已知技能与
-/// 调用方传入的已揭示集。仅敌方侧填充（我方配置已知，无先验必要）。
+/// F-111（2026-10-16 用户拍板）：[prior_skills] = 敌方**未揭示技能先验**——参考使用率
+/// top-N（`BuildPriorDB::current`：先验包/热更先验表/内嵌表，不依赖网关），剔除该宠当前
+/// 已知技能与调用方传入的已揭示集。仅敌方侧填充（我方配置已知，无先验必要）。
+/// [prior_build]（ADR-534）：参考配装先验（常见性格/天分，非真值）。
 fn pet_slice_with_prior(
     pet: &PetBattleState,
     config_source: Provenance,
     popular_of: &dyn Fn(&str) -> Option<serde_json::Value>,
     prior_skills: Option<Vec<String>>,
+    prior_build: Option<Vec<String>>,
 ) -> PetSlice {
     let spec = &pet.spec;
     PetSlice {
@@ -359,6 +441,7 @@ fn pet_slice_with_prior(
         skills: spec.skills.iter().map(skill_slice).collect(),
         popular: popular_of(&spec.name),
         prior_skills,
+        prior_build,
     }
 }
 
@@ -375,7 +458,7 @@ fn skill_slice(sk: &BattleSkillSpec) -> SkillSlice {
     }
 }
 
-fn pet_dynamic(pet: &PetBattleState) -> PetDynamic {
+fn pet_dynamic(pet: &PetBattleState, turn: i32) -> PetDynamic {
     let statuses: Vec<String> = pet
         .status_effects
         .iter()
@@ -418,6 +501,46 @@ fn pet_dynamic(pet: &PetBattleState) -> PetDynamic {
         .map(|(n, t)| (n.clone(), *t))
         .collect();
     cooldowns.sort();
+    // 特性累积层数（超级电池/蓄电池/专注力…）：旧 PetDynamic 只带 statuses/buffs，
+    // 特性层数对纯 LLM 完全不可见（2026-12-26 反馈）。过滤内部标记键（`_activeSwitchEntry` 等），
+    // BTreeMap 排序保确定性。
+    let trait_buffs: Vec<String> = {
+        let mut items: Vec<String> = pet
+            .trait_buffs
+            .iter()
+            .filter(|(k, v)| **v > 0 && !k.starts_with('_'))
+            .map(|(k, v)| format!("{k}×{v}"))
+            .collect();
+        items.sort();
+        items
+    };
+    // 技能永久覆写（落雷等入场成长）：对纯 LLM 可见，避免只看到图鉴基础威力。
+    let mut skill_overrides: Vec<String> = pet
+        .skill_overrides
+        .iter()
+        .filter_map(|(name, ov)| {
+            let mut parts: Vec<String> = Vec::new();
+            if ov.power_delta != 0 {
+                parts.push(format!("威力{:+}", ov.power_delta));
+            }
+            if ov.cost_delta != 0 {
+                parts.push(format!("能耗{:+}", ov.cost_delta));
+            }
+            if (ov.power_multiplier - 1.0).abs() > 1e-9 {
+                parts.push(format!("威力×{}", ov.power_multiplier));
+            }
+            (!parts.is_empty()).then(|| format!("{name} {}", parts.join("/")))
+        })
+        .collect();
+    skill_overrides.sort();
+    // 迸发入场窗口（电弧等本次使用会带 +固定威力；与 SkillPhaseResolver::burst_active_for 同判据）。
+    let burst_extend = if pet.trait_buffs.get("连续负荷").copied() == Some(1) {
+        1
+    } else {
+        0
+    };
+    let burst_window =
+        pet.burst_entry_turn >= 0 && turn <= pet.burst_entry_turn + burst_extend;
     PetDynamic {
         hp: pet.current_hp,
         max_hp: pet.max_hp,
@@ -427,14 +550,21 @@ fn pet_dynamic(pet: &PetBattleState) -> PetDynamic {
         buffs,
         skill_slot_order: slot_names,
         cooldowns,
+        trait_buffs,
+        skill_overrides,
+        burst_window,
     }
 }
 
-fn bench(pets: &[PetBattleState], current_idx: usize) -> Vec<BenchPet> {
+fn bench(
+    pets: &[PetBattleState],
+    current_idx: usize,
+    provenance: Option<&SideCalibrationProvenance>,
+) -> Vec<BenchPet> {
     pets.iter()
         .enumerate()
         .filter(|(i, p)| *i != current_idx && !p.is_placeholder)
-        .map(|(_, p)| BenchPet {
+        .map(|(idx, p)| BenchPet {
             name: p.spec.name.clone(),
             hp_percent: if p.max_hp > 0 {
                 p.current_hp * 100 / p.max_hp
@@ -447,6 +577,10 @@ fn bench(pets: &[PetBattleState], current_idx: usize) -> Vec<BenchPet> {
                 .iter()
                 .map(|s| status_type_str(s.r#type).to_string())
                 .collect(),
+            hp_source: provenance.and_then(|p| p.pets.get(idx)).map(|p| p.hp),
+            fainted_source: provenance
+                .and_then(|p| p.pets.get(idx))
+                .map(|p| p.fainted),
         })
         .collect()
 }
@@ -470,7 +604,16 @@ fn slim_preview_entry(e: &serde_json::Value) -> serde_json::Value {
         return e.clone();
     };
     let mut out = serde_json::Map::new();
-    for key in ["name", "index", "category", "type", "power", "damage", "hit_count"] {
+    for key in [
+        "name",
+        "index",
+        "category",
+        "type",
+        "power",
+        "effective_power",
+        "damage",
+        "hit_count",
+    ] {
         if let Some(v) = src.get(key) {
             if !v.is_null() {
                 out.insert(key.to_string(), v.clone());

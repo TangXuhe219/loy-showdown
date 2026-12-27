@@ -165,6 +165,9 @@ pub struct PendingSwitchRequest {
 
 /// ADR-444 D3.2：pending 来源常量（自由字符串沿用既有契约，值集中在此）。
 pub const SOURCE_PROTOCOL_TRUTH: &str = "protocol_truth";
+/// 2026-12-24：协议观测到「脱离」类技能（风隐等）→ 我方强制换人决策窗口。
+/// `source` 形如 `protocol_detach:<技能名>[:both]`（`:both` = 双方均被迫换人）。
+pub const SOURCE_PROTOCOL_DETACH: &str = "protocol_detach";
 pub const SOURCE_FAINT: &str = "faint";
 pub const SOURCE_AUTO_SWITCH: &str = "auto_switch";
 pub const SOURCE_FORCE_SWITCH: &str = "force_switch";
@@ -335,15 +338,24 @@ impl BattleSide {
     /// 判定细节：`random_pet_source_idx` 缺失（旧桩/异常）⇒ 锁死不猜（L1-019）；
     /// 持有者须为当前出战且存活可战（占位/阵亡均锁死）。
     pub fn switch_in_candidates(&self) -> Vec<usize> {
-        let cur = self.current_pet();
-        // 方向①：当前在场是随机精灵 ⇒ **唯一**合法换入 = 持有者（用户原话：
+        self.switch_in_candidates_excluding(self.current_idx)
+    }
+
+    /// 锚定排除位变体（2026-12-25 阵亡 keepalive 修复路径）：排除 `anchor_idx` 而非
+    /// `current_idx`。协议「阵亡等换人」keepalive 场景中 current 可能已被 ADR-442 兜底
+    /// 顶到活宠，按 current 排除会把合法候选（被顶位那只）漏掉；随机宠规则同样以
+    /// 锚位宠为准。规则主体与 [Self::switch_in_candidates] 同源（L1-016 单点）。
+    pub fn switch_in_candidates_excluding(&self, anchor_idx: usize) -> Vec<usize> {
+        let cur = self.pets.get(anchor_idx);
+        // 方向①：锚位在场宠是随机精灵 ⇒ **唯一**合法换入 = 持有者（用户原话：
         // 「有效动作的交换只有方舟，不可以交换其他的任何一只精灵」——普通队友也不行）。
         // 持有者阵亡 ⇒ 无任何候选（该随机宠留场打到底，口径②「在场遗留」）。
-        let cur_random = cur.is_random_pet;
-        let cur_owner = cur.random_pet_source_idx;
+        let (cur_random, cur_owner) = cur
+            .map(|p| (p.is_random_pet, p.random_pet_source_idx))
+            .unwrap_or((false, None));
         let mut out = Vec::new();
         for i in 0..self.pets.len() {
-            if i == self.current_idx {
+            if i == anchor_idx {
                 continue;
             }
             if !self.pets[i].is_active_combatant() {
@@ -378,10 +390,17 @@ impl BattleSide {
     /// 阵亡者是持有者（方舟）时随机宠已被 [switch_in_candidates](Self::switch_in_candidates)
     /// 以「持有者阵亡」排除（规则A），无需另判。
     pub fn faint_switch_candidates(&self) -> Vec<usize> {
-        let mut out = self.switch_in_candidates();
-        let cur = self.current_pet();
-        if cur.is_random_pet {
-            match cur.random_pet_source_idx {
+        self.faint_switch_candidates_excluding(self.current_idx)
+    }
+
+    /// 锚定变体：随机宠分支以锚位宠为准（语义同 [Self::faint_switch_candidates]，
+    /// 排除锚位而非 current_idx；keepalive 修复路径专用，见
+    /// `protocol_switch::ensure_protocol_death_switch`）。
+    pub fn faint_switch_candidates_excluding(&self, anchor_idx: usize) -> Vec<usize> {
+        let mut out = self.switch_in_candidates_excluding(anchor_idx);
+        let cur = self.pets.get(anchor_idx);
+        if cur.is_some_and(|p| p.is_random_pet) {
+            match cur.and_then(|p| p.random_pet_source_idx) {
                 Some(src) => out.retain(|&i| i == src),
                 None => out.clear(),
             }
@@ -752,6 +771,11 @@ pub struct BattleState {
     pub pets_triggered_trait_this_turn: HashSet<i32>,
     /// 本回合使用过攻击技能的方索引集合。
     pub used_attack_skill_this_turn: HashSet<usize>,
+    /// 本回合使用过攻击技能的精灵槽集合 `(side, pet_idx)`。
+    ///
+    /// 与 side 级集合并列：`绵里藏针` 的条件是「**自己**上回合/本回合未使用攻击技能」，
+    /// 不能把同侧另一只精灵（或换入后由旧宠发动攻击）的施放算到当前宠头上。
+    pub used_attack_skill_pets_this_turn: HashSet<(usize, usize)>,
     /// 本回合使用过状态技能的方索引集合。
     pub used_status_skill_this_turn: HashSet<usize>,
     /// 本回合双方使用过的技能系别集合（含 status/defense/attack 全类别）。
@@ -1074,6 +1098,7 @@ impl BattleState {
             switched_in_this_turn: HashSet::new(),
             pets_triggered_trait_this_turn: HashSet::new(),
             used_attack_skill_this_turn: HashSet::new(),
+            used_attack_skill_pets_this_turn: HashSet::new(),
             used_status_skill_this_turn: HashSet::new(),
             used_skill_types_this_turn: HashSet::new(),
             skill_type_use_counts: [HashMap::new(), HashMap::new()],

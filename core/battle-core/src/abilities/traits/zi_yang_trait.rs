@@ -58,6 +58,8 @@ mod tests {
                 let mut context = EngineContext::new(&mut state, 0, 1);
                 implementation.on_after_skill_damage(&mut context, 0, 1, &skill, effectiveness, 2, false, 40);
                 let pet = state.sides[0].current_pet();
+                // ADR-571 D32：最好的伙伴改为克制伤害后**立即**入层（129706 T6 铁证：
+                // 棘突克制命中后同回合对方灵媒按 3 层防御 ×1.6 结算 225）；不再等回合末。
                 assert_eq!(pet.trait_buffs.get(name).copied().unwrap_or(0), expected_stacks, "{name}");
                 assert_eq!(pet.energy, expected_stacks * 2, "{name}");
                 for stat in ["attack", "defense", "speed"] {

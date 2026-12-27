@@ -317,3 +317,8 @@ docs/corrections/corrections_ui.md
 
 # 2026-12-01 ADR-438 批：识别域纠偏台账首次入库即触发（历史条目协议号/禁词为记录性引用，文件含 5c356225e 前的 beta 链路史）
 docs/corrections/corrections_recognition_core.md
+
+# 2026-12-27 Table2 对齐批（PR 待编号）：damage_core.rs 触碰后闸首扫即报——历史回灌带入的
+# 存量注释含禁词（roco-sandbox 出处引用 + candymo 取整历史依据，记录性引用非新增），
+# 与私有仓 baseline 同日补登记（PR #375 批同源）。
+core/damage-core/src/damage_core.rs

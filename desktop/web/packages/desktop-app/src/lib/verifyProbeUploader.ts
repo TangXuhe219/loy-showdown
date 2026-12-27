@@ -15,7 +15,14 @@
  */
 import { invoke } from '@tauri-apps/api/core';
 import client from '@web/api/client';
-import { submitDiagnosticBatch } from '@web/api/diagnostics';
+import { submitDiagnosticBatch, type DiagnosticReportItem } from '@web/api/diagnostics';
+// ADR-569 批2.5：battle_drift 事件按桶展开的逻辑在 battleDriftSummary（漂移域自有，
+// 零静态依赖可单测）；本模块只保留排水管线与 ack 语义。
+import {
+  driftFactsToItems,
+  DRIFT_PROBE_ID,
+  type DriftFacts,
+} from './battleDriftSummary';
 
 /** Rust `ProbeEvent`（verify_probe_queue.rs）的 TS 视图。 */
 interface VerifyProbeEvent {
@@ -49,18 +56,33 @@ export async function drainVerifyProbesOnce(): Promise<void> {
     const events = await invoke<VerifyProbeEvent[]>('verify_probe_drain');
     if (!events.length) return;
     if (!(await probesEnabled())) return;
-    const items = events.map((e) => ({
-      // 指纹含 layer+kind：panel 各 kind 分开聚合，服务端 5min 窗合并不会互混丢事实
-      // （capture 无 kind，用 layer 兜底）。
-      fingerprint: `verify_probe:${e.probe_id}:${String(e.facts?.layer ?? 'na')}:${
-        String(e.facts?.kind ?? '') || 'boundary'
-      }`,
-      event: 'verify_probe',
-      level: 'info' as const,
-      summary: `探针事实 ${e.probe_id}`,
-      app_version: (import.meta.env?.VITE_APP_VERSION as string | undefined) ?? undefined,
-      context: { probe_id: e.probe_id, uid: e.uid, at_ms: e.at_ms, ...e.facts },
-    }));
+    // ADR-569：battle_drift 事件按桶展开（一桶一条，指纹 = battle_drift:<桶哈希>）；
+    // 其余探针保持「一事件一条」的原映射不变。
+    type ProbeItem = DiagnosticReportItem;
+    const items: ProbeItem[] = events.flatMap((e): ProbeItem[] => {
+      if (e.probe_id === DRIFT_PROBE_ID) {
+        return driftFactsToItems(e.facts as DriftFacts);
+      }
+      return [
+        {
+          // 指纹含 layer+kind：panel 各 kind 分开聚合，服务端 5min 窗合并不会互混丢事实
+          // （capture 无 kind，用 layer 兜底）。
+          fingerprint: `verify_probe:${e.probe_id}:${String(e.facts?.layer ?? 'na')}:${
+            String(e.facts?.kind ?? '') || 'boundary'
+          }`,
+          event: 'verify_probe',
+          level: 'info' as const,
+          summary: `探针事实 ${e.probe_id}`,
+          app_version: (import.meta.env?.VITE_APP_VERSION as string | undefined) ?? undefined,
+          context: { probe_id: e.probe_id, uid: e.uid, at_ms: e.at_ms, ...e.facts },
+        },
+      ];
+    });
+    if (!items.length) {
+      // battle_drift 事件但摘要无桶（空局/异常）——仍 ack 丢弃，防队列堆积。
+      await invoke('verify_probe_ack', { uids: events.map((e) => e.uid) });
+      return;
+    }
     await submitDiagnosticBatch(items);
     await invoke('verify_probe_ack', { uids: events.map((e) => e.uid) });
   } catch {

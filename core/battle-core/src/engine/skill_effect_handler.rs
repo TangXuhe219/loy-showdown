@@ -87,9 +87,10 @@ impl SkillEffectHandler {
             return;
         }
 
-        let skill_name = &skill.name;
+        // `应对！X` 变体按基础名回落同一状态/防御效果（与 SkillEffectRegistry::resolve 同口径）。
+        let skill_name = BattleSkillSpec::base_skill_name(&skill.name);
 
-        match skill_name.as_str() {
+        match skill_name {
             // ── 基础状态技能 ──
             "聚能" => {
                 let pet = &mut state.sides[attacker_idx].current_pet_mut();
@@ -540,17 +541,6 @@ impl SkillEffectHandler {
                 let def = &mut state.sides[def_idx].current_pet_mut();
                 def.pending_switch_out = true;
             }
-            "不可接触" => {
-                let def_idx = state.opponent_index(attacker_idx);
-                let def = &state.sides[def_idx].current_pet();
-                let poison_stacks = def.status_effects.iter()
-                    .find(|s| s.r#type == StatusType::Poison)
-                    .map(|s| s.stacks)
-                    .unwrap_or(0);
-                let reduction = 1.0 - (poison_stacks as f64 * 0.05).min(0.90);
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.incoming_damage_multiplier_this_turn = Some(reduction);
-            }
             "血气" => {
                 let pet = &mut state.sides[attacker_idx].current_pet_mut();
                 pet.incoming_damage_multiplier_this_turn = Some(0.40); // 保命由应对成功回调开启
@@ -665,13 +655,36 @@ impl SkillEffectHandler {
             }
             "怨力打击" | "漫反射" | "隐藏条款" | "伪造账单" => {}
             "叠加态" => {
+                // ADR-571 D31：协议观测结果优先（`_obs_roll_*`，带符号层数），
+                // 缺失才回退 16 次独立 5 选 1 伪随机。
                 let stats = ["attack", "magicAttack", "defense", "magicDefense", "speed"];
-                let picks: Vec<usize> = (0..16)
-                    .map(|i| crate::engine::pseudo_random::pick_index(state, 0x51A0_000B ^ i as u64, 5))
-                    .collect();
-                let atk = &mut state.sides[attacker_idx].current_pet_mut();
-                for &idx in &picks {
-                    apply_buff_simple(atk, stats[idx], 1);
+                let mut observed: Vec<(usize, i32)> = Vec::new();
+                {
+                    let atk = state.sides[attacker_idx].current_pet_mut();
+                    for (idx, stat) in stats.iter().enumerate() {
+                        let key = format!(
+                            "{}{}",
+                            crate::protocol_effects::OBS_RANDOM_STAT_ROLL_PREFIX,
+                            stat
+                        );
+                        if let Some(delta) = atk.trait_buffs.remove(&key) {
+                            observed.push((idx, delta));
+                        }
+                    }
+                }
+                if !observed.is_empty() {
+                    let atk = &mut state.sides[attacker_idx].current_pet_mut();
+                    for (idx, delta) in observed {
+                        apply_buff_simple(atk, stats[idx], delta);
+                    }
+                } else {
+                    let picks: Vec<usize> = (0..16)
+                        .map(|i| crate::engine::pseudo_random::pick_index(state, 0x51A0_000B ^ i as u64, 5))
+                        .collect();
+                    let atk = &mut state.sides[attacker_idx].current_pet_mut();
+                    for &idx in &picks {
+                        apply_buff_simple(atk, stats[idx], 1);
+                    }
                 }
             }
             "过山车" | "纺纱" => {}
@@ -1054,6 +1067,43 @@ impl SkillEffectHandler {
         }
     }
 
+    /// 处理应对成功、本次出伤前的即时效果（官方 cast_moment 6/7 档）。
+    ///
+    /// 仅由攻击路径在伤害计算前调用一次；状态/防御技能不出伤，走自身状态路径。
+    pub fn handle_counter_success_pre_damage(
+        state: &mut BattleState,
+        registry: &SkillEffectRegistry,
+        attacker_idx: usize,
+        defender_idx: usize,
+        skill: &BattleSkillSpec,
+    ) {
+        if let Some(effect) = registry.resolve(&skill.name) {
+            let mut ctx = EngineContext::new(state, attacker_idx, defender_idx);
+            effect.apply_on_counter_success_pre_damage(&mut ctx, attacker_idx, defender_idx, skill);
+        }
+    }
+
+    /// 刷新状态/防御技能行动尾部的动态持续效果（官方 cast_moment 6 类，如不可接触）。
+    pub fn handle_refresh_after_status_skill_used(
+        state: &mut BattleState,
+        registry: &SkillEffectRegistry,
+        attacker_idx: usize,
+        defender_idx: usize,
+        skill: &BattleSkillSpec,
+        counter_success: bool,
+    ) {
+        if let Some(effect) = registry.resolve(&skill.name) {
+            let mut ctx = EngineContext::new(state, attacker_idx, defender_idx);
+            effect.refresh_after_status_skill_used(
+                &mut ctx,
+                attacker_idx,
+                defender_idx,
+                skill,
+                counter_success,
+            );
+        }
+    }
+
     /// 处理击败敌方后的效果。
     ///
     /// 混合模式调度：
@@ -1121,6 +1171,7 @@ mod tests {
                     has_additional_effects: false, dynamic_neighbors: false, legendary_exclusive: false,
                     transmission: 0,
                     has_burst: false,
+                    counter_power_preapplied: false,
                     counter_type: "none".to_string(),
                     is_combo: false,
                     is_interrupt: false,
@@ -1769,19 +1820,48 @@ mod tests {
         assert!(!state.sides[1].current_pet().pending_switch_out);
     }
 
-    /// 测试不可接触：根据敌方中毒层数减伤。
+    /// 测试不可接触：非应对成功只给固定 50%（官方 7120250 本体固定 5 层）。
     #[test]
-    fn test_bu_ke_jie_chu() {
+    fn test_bu_ke_jie_chu_base_fifty_without_counter() {
         let mut state = create_test_state();
         let registry = make_registry();
-        // 先给敌方施加5层中毒
-        let poison_skill = BattleSkillSpec { name: "毒孢子".to_string(), ..Default::default() };
-        SkillEffectHandler::handle_status_effect(&mut state, &registry, 0, &poison_skill);
-        // 再使用不可接触
+        crate::engine::effect_context::apply_status_checked(&mut state, 1, StatusType::Poison, 5);
+        state.sides[1].add_mark(crate::models::team_mark::MarkType::Poison, 2);
         let skill = BattleSkillSpec { name: "不可接触".to_string(), ..Default::default() };
         SkillEffectHandler::handle_status_effect(&mut state, &registry, 0, &skill);
-        // 官方文本：减伤50% + 敌方每1层中毒再+10% ⇒ 5层 → 减伤100% → 受击倍率 0.0
+        SkillEffectHandler::handle_refresh_after_status_skill_used(
+            &mut state, &registry, 0, 1, &skill, false,
+        );
+        assert_eq!(state.sides[0].current_pet().incoming_damage_multiplier_this_turn, Some(0.5));
+    }
+
+    /// 测试不可接触（应对成功）：减伤 = 50% + 10% ×（中毒状态 + 中毒印记层数）。
+    /// 解包配置：order-40 源 buff 列表含 20070010/20070011/20070012，基础 5 层。
+    #[test]
+    fn test_bu_ke_jie_chu_counter_success_counts_poison_and_marks() {
+        let registry = make_registry();
+        let skill = BattleSkillSpec { name: "不可接触".to_string(), ..Default::default() };
+
+        // 5 层中毒状态 → 5 + 5 = 10 层 → 100% 减伤 → 受击倍率 0.0
+        let mut state = create_test_state();
+        state.phase_context.counter_success_side = Some(0);
+        crate::engine::effect_context::apply_status_checked(&mut state, 1, StatusType::Poison, 5);
+        SkillEffectHandler::handle_status_effect(&mut state, &registry, 0, &skill);
+        SkillEffectHandler::handle_refresh_after_status_skill_used(
+            &mut state, &registry, 0, 1, &skill, true,
+        );
         assert_eq!(state.sides[0].current_pet().incoming_damage_multiplier_this_turn, Some(0.0));
+
+        // 1 毒印 + 2 中毒状态 = 3 层 → 50% + 30% = 80% → 受击倍率 0.2（协议 8 层实测口径）
+        let mut state = create_test_state();
+        state.phase_context.counter_success_side = Some(0);
+        crate::engine::effect_context::apply_status_checked(&mut state, 1, StatusType::Poison, 2);
+        state.sides[1].add_mark(crate::models::team_mark::MarkType::Poison, 1);
+        SkillEffectHandler::handle_status_effect(&mut state, &registry, 0, &skill);
+        SkillEffectHandler::handle_refresh_after_status_skill_used(
+            &mut state, &registry, 0, 1, &skill, true,
+        );
+        assert_eq!(state.sides[0].current_pet().incoming_damage_multiplier_this_turn, Some(0.2));
     }
 
     /// 测试血气：减伤50%+锁血。

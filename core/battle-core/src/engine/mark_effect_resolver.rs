@@ -260,10 +260,13 @@ impl MarkEffectResolver {
         false
     }
 
-    /// 暗涌印记离场效果（CORR-BATTLE-012 接线，对齐 Dart
-    /// `applyDarkSurgeOnSwitchOut`）：持有方精灵离场时（主动换人/阵亡/强制
-    /// 换人），每 1 层让更换入场的精灵获得随机 5 种各 -1 的属性减益
-    /// （6 种能力等级不重复抽 5；确定性伪随机，ADR-058）。
+    /// 暗涌印记离场效果（CORR-BATTLE-012 接线，ADR-571 D31 修正随机结构）：
+    /// 持有方精灵离场时（主动换人 / 存活强制换人），每 1 层让更换入场的精灵
+    /// 获得 5 层随机属性减益——**每层印记的 5 层各自在 5 项属性（物攻/魔攻/
+    /// 物防/魔防/速度）中独立随机抽 1 项，可重复累加**（不对 Power 抽取，也
+    /// 不是「6 选 5 不重复」）；实测 317345 T6/T18/T25、577157 等语料。
+    /// 回放若带协议观测结果（`_obs_roll_*` 带符号层数）则精确消费观测值并
+    /// 移除键；缺失才回退确定性伪随机（ADR-058 禁止墙钟/线程随机）。
     /// 印记常驻不消耗，每次离场都按当前层数触发。
     pub fn apply_dark_surge_on_switch_out(
         state: &mut BattleState,
@@ -283,30 +286,78 @@ impl MarkEffectResolver {
             ));
             return;
         }
-        const STAGES: [BuffType; 6] = [
-            BuffType::Attack,
-            BuffType::MagicAttack,
-            BuffType::Defense,
-            BuffType::MagicDefense,
-            BuffType::Speed,
-            BuffType::Power,
+        const ATTRS: [(&str, BuffType); 5] = [
+            ("attack", BuffType::Attack),
+            ("magicAttack", BuffType::MagicAttack),
+            ("defense", BuffType::Defense),
+            ("magicDefense", BuffType::MagicDefense),
+            ("speed", BuffType::Speed),
         ];
+        // 协议观测覆盖：按目标精灵身上的 `_obs_roll_*` 精确施加带符号层数。
+        let mut observed: Vec<(BuffType, i32)> = Vec::new();
+        {
+            let pet = &mut state.sides[side_idx].pets[new_pet_idx];
+            for (attr, stage) in ATTRS {
+                let key = format!(
+                    "{}{}",
+                    crate::protocol_effects::OBS_RANDOM_STAT_ROLL_PREFIX,
+                    attr
+                );
+                if let Some(delta) = pet.trait_buffs.remove(&key) {
+                    if delta != 0 {
+                        observed.push((stage, delta));
+                    }
+                }
+            }
+        }
+        if !observed.is_empty() {
+            let pet = &mut state.sides[side_idx].pets[new_pet_idx];
+            for (stage, delta) in &observed {
+                let key = BuffKey::Typed {
+                    buff_type: *stage,
+                    halved: false,
+                    source: None,
+                    from_trait: false,
+                };
+                let existing = pet.buffs.get(&key).map(|e| e.stacks).unwrap_or(0);
+                let new_stacks = existing + *delta;
+                if new_stacks == 0 {
+                    pet.buffs.remove(&key);
+                } else {
+                    pet.buffs.insert(
+                        key,
+                        BuffEntry {
+                            stacks: new_stacks,
+                            polarity: if new_stacks > 0 {
+                                BuffPolarity::Positive
+                            } else {
+                                BuffPolarity::Negative
+                            },
+                            parasite_source: None,
+                            duration: None,
+                        },
+                    );
+                }
+            }
+            let total: i32 = observed.iter().map(|(_, d)| d.abs()).sum();
+            let name = state.sides[side_idx].pets[new_pet_idx].spec.name.clone();
+            state.add_log(format!(
+                "  [暗涌印记] {name} 入场时受到 {stacks} 层暗涌印记影响，获得 {total} 层随机属性减益（印记保留）"
+            ));
+            return;
+        }
+        let mut applied = 0i32;
         for round in 0..stacks {
-            // 确定性偏洗牌：每轮从 6 种能力等级中不重复抽 5（ADR-058 禁止
-            // 墙钟/线程随机；salt 混入回合号/轮次保证跨调用独立）。
-            let mut order = STAGES;
             for i in 0..5 {
                 let salt = 0xDA12_0001_u64
                     ^ ((state.turn as u64) << 16)
                     ^ ((round as u64) << 8)
                     ^ (i as u64);
-                let j = i + pick_index(state, salt, 6 - i);
-                order.swap(i, j);
-            }
-            let pet = &mut state.sides[side_idx].pets[new_pet_idx];
-            for stage in order.iter().take(5) {
+                let idx = pick_index(state, salt, 5) as usize;
+                let stage = ATTRS[idx].1;
+                let pet = &mut state.sides[side_idx].pets[new_pet_idx];
                 let key = BuffKey::Typed {
-                    buff_type: *stage,
+                    buff_type: stage,
                     halved: false,
                     source: None,
                     from_trait: false,
@@ -326,12 +377,12 @@ impl MarkEffectResolver {
                         },
                     );
                 }
+                applied += 1;
             }
         }
         let name = state.sides[side_idx].pets[new_pet_idx].spec.name.clone();
         state.add_log(format!(
-            "  [暗涌印记] {name} 入场时受到 {stacks} 层暗涌印记影响，获得 {} 层随机属性减益（印记保留）",
-            stacks * 5
+            "  [暗涌印记] {name} 入场时受到 {stacks} 层暗涌印记影响，获得 {applied} 层随机属性减益（印记保留）"
         ));
     }
 }
@@ -514,12 +565,13 @@ mod tests {
         // 模拟换人：new_pet_idx 指向入场精灵（本测试中同一只）
         MarkEffectResolver::apply_dark_surge_on_switch_out(&mut state, 0, 0);
         let pet = state.sides[0].current_pet();
-        let debuffed = [BuffType::Attack, BuffType::MagicAttack, BuffType::Defense,
-            BuffType::MagicDefense, BuffType::Speed, BuffType::Power]
+        let total: i32 = [BuffType::Attack, BuffType::MagicAttack, BuffType::Defense,
+            BuffType::MagicDefense, BuffType::Speed]
             .iter()
-            .filter(|t| buff_stacks(pet, **t) < 0)
-            .count();
-        assert_eq!(debuffed, 5, "6 种能力等级随机中 5 种各 -1");
+            .map(|t| buff_stacks(pet, *t).min(0))
+            .sum();
+        assert_eq!(total, -5, "1 层印记 = 5 次独立 5 选 1 随机减益（可重复）");
+        assert_eq!(buff_stacks(pet, BuffType::Power), 0, "随机池仅 5 项，不含 Power");
         assert_eq!(state.sides[0].stacks_of(MarkType::DarkSurge), 1, "印记常驻不消耗");
     }
 
@@ -534,7 +586,37 @@ mod tests {
             .iter()
             .map(|t| buff_stacks(pet, *t).min(0))
             .sum();
-        assert_eq!(total, -10, "2 层 = 重复 2 轮共 10 层减益");
+        assert_eq!(total, -10, "2 层 = 2×5 次独立随机共 10 层减益");
+        assert_eq!(buff_stacks(pet, BuffType::Power), 0, "随机池仅 5 项，不含 Power");
+    }
+
+    #[test]
+    fn dark_surge_consumes_observed_roll_override() {
+        let mut state = make_state(["normal", "normal"]);
+        set_marks(&mut state, 0, MarkType::DarkSurge, 2);
+        // 协议观测：317345 T18 例 {matk -4, def -2, mdef -1, speed -3}。
+        {
+            let pet = state.sides[0].pets.get_mut(0).unwrap();
+            let prefix = crate::protocol_effects::OBS_RANDOM_STAT_ROLL_PREFIX;
+            for (attr, v) in [
+                ("magicAttack", -4),
+                ("defense", -2),
+                ("magicDefense", -1),
+                ("speed", -3),
+            ] {
+                pet.trait_buffs.insert(format!("{prefix}{attr}"), v);
+            }
+        }
+        MarkEffectResolver::apply_dark_surge_on_switch_out(&mut state, 0, 0);
+        let pet = state.sides[0].current_pet();
+        assert_eq!(buff_stacks(pet, BuffType::MagicAttack), -4);
+        assert_eq!(buff_stacks(pet, BuffType::Defense), -2);
+        assert_eq!(buff_stacks(pet, BuffType::MagicDefense), -1);
+        assert_eq!(buff_stacks(pet, BuffType::Speed), -3);
+        assert_eq!(buff_stacks(pet, BuffType::Attack), 0);
+        assert!(pet.trait_buffs.keys().all(|k| !k.starts_with(
+            crate::protocol_effects::OBS_RANDOM_STAT_ROLL_PREFIX
+        )), "观测键消费后移除");
     }
 
     // ── 能耗修正 ──

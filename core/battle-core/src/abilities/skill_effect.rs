@@ -81,7 +81,22 @@ pub trait SkillEffect: Send + Sync {
         original_hit_count
     }
 
-    /// 应对成功后的后置效果。
+    /// 应对成功时、**本次出伤前**生效的即时效果（官方 `skill_result.cast_moment`
+    /// 6/7：OnBeforeSkill / OnBeforeAttack 档）。
+    ///
+    /// 典型：崩拳「应对状态：自己获得物攻+100%」——协议实测 buff 事件先于伤害事件，
+    /// +100% 物攻必须参与本次崩拳伤害计算。与 [`Self::apply_on_counter_success`]
+    /// （官方 cm11 OnAfterAttack 出伤后档，如裂石/跌落）严格分档，禁止混用。
+    fn apply_on_counter_success_pre_damage(
+        &self,
+        _ctx: &mut dyn EffectContext,
+        _attacker_idx: usize,
+        _defender_idx: usize,
+        _skill: &BattleSkillSpec,
+    ) {
+    }
+
+    /// 应对成功后的后置效果（官方 cm11 及之后档）。
     fn apply_on_counter_success(
         &self,
         _ctx: &mut dyn EffectContext,
@@ -89,6 +104,21 @@ pub trait SkillEffect: Send + Sync {
         _defender_idx: usize,
         _skill: &BattleSkillSpec,
         _result: &DamageResult,
+    ) {
+    }
+
+    /// 状态/防御技能行动尾部刷新动态持续效果。
+    ///
+    /// 调用时机：`on_self_skill_used` 特性广播与骰子「行动后」效果之后、对手伤害结算之前。
+    /// 对应官方 cast_moment 6 类动态 buff（如不可接触的 order-40：按实时中毒层数
+    /// [状态+毒印] 重算减伤——深层侵蚀「使用技能后」附毒后须重算，协议实测 8→10 层）。
+    fn refresh_after_status_skill_used(
+        &self,
+        _ctx: &mut dyn EffectContext,
+        _attacker_idx: usize,
+        _defender_idx: usize,
+        _skill: &BattleSkillSpec,
+        _counter_success: bool,
     ) {
     }
 
