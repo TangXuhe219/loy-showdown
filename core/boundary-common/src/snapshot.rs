@@ -382,6 +382,7 @@ pub fn to_skill_spec(s: &SnapSkill) -> BattleSkillSpec {
         has_additional_effects: s.has_additional_effects,
         transmission: s.transmission,
         has_burst: s.has_burst,
+        counter_power_preapplied: false,
         counter_type: s.counter_type.clone(),
         is_combo: s.is_combo,
         is_interrupt: s.is_interrupt,
@@ -428,6 +429,8 @@ pub fn build_pet(
     let spec = BattlePetSpec {
         id: format!("{}_{}", p.name, i),
         form_uid: p.form_uid.clone(),
+        // 快照方言无形态显示名字段（本地对战预览走客户端合成，不经此字段）。
+        form_name: None,
         name: p.name.clone(),
         types: p.types.clone(),
         level: p.level,

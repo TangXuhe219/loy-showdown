@@ -47,6 +47,10 @@ export interface ReadyPetSkillPreview {
 export interface ReadyPet {
   id: string;
   name: string;
+  /** 形态显示名（如「雪山附近的样子」）：同名多形态（4×卡瓦重）的形态级展示身份。
+   * 我方 = 合成层按 formId 解析；敌方 = 服务端 PetPreviewSpec.form_name 透传
+   * （旧服务端缺省 undefined → 槽位按名字级呈现，零破坏）。 */
+  formName?: string | null;
   iconUrl: string | null;
   types: string[];
   /** 六维实际值（缺省 = 未合成，详情卡按空态降级） */

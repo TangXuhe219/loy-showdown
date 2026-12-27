@@ -102,16 +102,23 @@ export default function AiBattleReadyPage() {
     }).filter((p): p is ReadyPet => Boolean(p));
   }, [catalog, skillMap, playerTeam]);
 
-  /** 敌方（AI）预览：仅 name/type（与在线对手预览同口径，不提供详情） */
+  /** 敌方（AI）预览：name/type + 形态级身份（generateRandomAiTeam 恒取家族主形态，
+   * 按名反查唯一确定 ⇒ 形态名/形态头像可解析；目录未载 → 维持旧降级仅 name/type。
+   * 详情入口仍不提供（与在线对手预览同口径）。） */
   const enemyPets: ReadyPet[] = useMemo(
     () =>
-      aiPets.map((p, i) => ({
-        id: `ai-${i}`,
-        name: p.name ?? t('ready_unknown_pet'),
-        iconUrl: null,
-        types: (p.types ?? []).filter(Boolean),
-      })),
-    [aiPets, t],
+      aiPets.map((p, i) => {
+        const fam = p.name ? catalog.find((f) => f.name === p.name) : undefined;
+        const form = fam?.mainForm;
+        return {
+          id: `ai-${i}`,
+          name: p.name ?? t('ready_unknown_pet'),
+          formName: form?.formName || null,
+          iconUrl: form ? petAvatarUrl(form.petName, form) : null,
+          types: (p.types ?? []).filter(Boolean),
+        };
+      }),
+    [aiPets, catalog, t],
   );
 
   /** 中央详情区：选中槽位 → InfoPanel（六分区，与在线/对战页同一组件） */

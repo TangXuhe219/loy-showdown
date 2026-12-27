@@ -16,6 +16,8 @@ import { useTranslation } from 'react-i18next';
 import { colors, spacing, tint, typography, HarmonyCard, Modal, TypeIcon, useToast, battleState as battleStateTokens, borderRadius } from '@loyshowdown/shared-ui';
 import { Frown, Trophy, X } from 'lucide-react';
 import { connectBattleWsWithReconnect, type ServerWsMessage, type WsBattleState, type WsPet, type WsSide } from '../data/battleWs';
+// 形态级头像（敌方预览 form_name → 小头像；CORR-RECOG-003 多形态同名可区分）。
+import { petHeadUrlByPetNameForm } from '../data/petCatalog';
 import { reportMatch } from '../api/battle';
 import { enqueueMatchReport } from '../service/matchReportQueue';
 // C12：自建房间对局结束后关闭房间会话（对齐 Flutter onBattleEndReturn close）
@@ -863,7 +865,11 @@ export default function OnlineBattlePage() {
           msg.enemy_team.map((p, i) => ({
             id: `${p.name}-${i}`,
             name: p.name,
-            iconUrl: null,
+            // 形态级展示（CORR-RECOG-003 多形态同名必须可区分）：form_name 由服务端
+            // PetSpec.form_name 透传；头像按 (名, 形态) 取形态级小头像（与广场卡同口径），
+            // 缺席（旧服务端/默认形态）→ null 走首字占位（现状零破坏）。
+            formName: p.form_name ?? null,
+            iconUrl: p.form_name ? petHeadUrlByPetNameForm(p.name, p.form_name) : null,
             types: [p.type1, p.type2].filter((x): x is string => Boolean(x)),
             ...(p.max_hp != null
               ? {

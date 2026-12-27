@@ -19,7 +19,9 @@
 //!   目标簇 → (侧,槽) 经 `0x1316`/`0x131a` creature 的 `cluster_id` 映射；
 //! - 最大 HP 真值：`0x131a` creature `battle_attr[1]`（ADR-256 口径；ADR-506 §D5 回放链
 //!   萌化退化 max_hp 根修），槽位解析与在场位同链（实体锚优先/簇锚回落），未定槽跳过；
-//! - 阵亡：HP 归零（`hp_after == 0`）累计集合，`ingest_snapshot` 单点做差；
+//! - 阵亡：按**本回合末**各槽最后一次 HP 观测（`hp_after == 0`）维护当前阵亡集合，
+//!   `ingest_snapshot` 单点做差；同回合 0→>0 的免疫回血（化茧）与后续复活（不朽）
+//!   不留在死亡集合（ADR-560）；
 //! - 侧别锚：只认簇映射；映射不上的条目计入 `cluster_unresolved`（L1-019）。
 //!
 //! 用法：`echo '{"mode":"corpus","path":"_tmp_corpus/<dir>"}' | cargo run -p boundary-common
@@ -32,7 +34,9 @@ use std::collections::BTreeMap;
 use std::io::Read;
 
 use battle_core::replay_facts::{ReplayFacts, Side};
-use protocol_wire::battle_creatures::{extract_lineup_creatures, extract_round_creatures};
+use protocol_wire::battle_creatures::{
+    extract_lineup_creatures, extract_round_creatures_including_unnamed,
+};
 use protocol_wire::battle_roster::extract_battle_roster;
 use protocol_wire::faint::{extract_perform_events, PERFORM_MSG_TYPE};
 use protocol_wire::turn::{extract_turn_observation, TURN_MSG_TYPE};
@@ -87,7 +91,7 @@ fn main() {
         if frame.msg_type != TURN_MSG_TYPE {
             continue;
         }
-        let rc = extract_round_creatures(&frame.proto, Some(TURN_MSG_TYPE));
+        let rc = extract_round_creatures_including_unnamed(&frame.proto, Some(TURN_MSG_TYPE));
         if rc.applicable {
             for c in &rc.my_on_field {
                 my_entities.insert(c.entity_id);
@@ -154,13 +158,32 @@ fn main() {
         en_of: Option<u8>,
         hp: &mut Vec<(u8, u8, i32)>,
         hp_max: &mut Vec<(u8, u8, i32)>,
-        dead: &[(u8, u8)],
+        dead: &mut Vec<(u8, u8)>,
     ) {
         if let Some(turn) = cur_turn {
+            // ADR-560：按**回合末最后 HP** 维护当前阵亡集合（替代「任一时刻 hp=0
+            // 永久累计」）。化茧免疫同回合 0→>0、不朽跨回合复活必须从集合移除；
+            // 否则观测 deaths 永久把复活槽锁死（Table2 提前判负/演员已阵亡主因）。
+            let mut last_hp: BTreeMap<(u8, u8), i32> = BTreeMap::new();
+            for &(side, slot, value) in hp.iter() {
+                last_hp.insert((side, slot), value);
+            }
+            for (key, value) in last_hp {
+                if value == 0 {
+                    if !dead.contains(&key) {
+                        dead.push(key);
+                    }
+                } else {
+                    dead.retain(|entry| *entry != key);
+                }
+            }
+            let dead_snapshot = dead.clone();
             // 拒收（回退/重复/越界）由 ingest 计数进 dropped——本探针如实转述，不吞。
             // ★ingest 收切片不清空：调用方必须自己 drain，否则条目跨回合累积 →
             // 超 MAX_HP_ENTRIES_PER_TURN 整回合被拒（首跑 9 dropped 的根因）。
-            let _ = facts.ingest_snapshot_with_hp_max(turn, my_of, en_of, hp, hp_max, dead);
+            let _ = facts.ingest_snapshot_with_hp_max(
+                turn, my_of, en_of, hp, hp_max, &dead_snapshot,
+            );
             hp.clear();
             hp_max.clear();
         }
@@ -185,7 +208,7 @@ fn main() {
             }
             TURN_MSG_TYPE => {
                 let obs = extract_turn_observation(payload, Some(TURN_MSG_TYPE));
-                let rc = extract_round_creatures(payload, Some(TURN_MSG_TYPE));
+                let rc = extract_round_creatures_including_unnamed(payload, Some(TURN_MSG_TYPE));
                 turn_frames += 1;
                 // 0x131a creature 增量补簇锚（敌方 1316 残缺时的主源；槽位未知挂哨兵）。
                 for (side, list) in [
@@ -211,26 +234,28 @@ fn main() {
                     .flatten()
                     .filter(|(side, slot)| *side == Side::My && *slot != SLOT_UNKNOWN)
                     .map(|(_, slot)| slot);
-                // 敌方在场：on_field 恰 1 只才可判；槽位 = 在场那只在本帧 enemy 列表中的
-                // 下标（提取器注释：enemy 列表「N=1..6 按簇序」= 阵容序）。
-                let on_field: Vec<usize> = rc
-                    .enemy
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, c)| c.on_field)
-                    .map(|(i, _)| i)
-                    .collect();
-                let en_of = (on_field.len() == 1)
-                    // then_some 急切求值会在空列表先越界——必须用惰性 then（首跑 panic 实证）。
-                    .then(|| on_field[0])
-                    .filter(|i| *i <= 5)
-                    .map(|i| i as u8);
+                // 敌方在场：on_field 恰 1 只才可判；槽位走 0x132c roster 实体锚 /
+                // 簇锚（与 hpMax/my_of 同链），**不再取 enemy 列表下标**——旧实现用
+                // 严格提取器丢无名块后的列表下标，名单缺名即整体前移（ADR-557 F1 /
+                // ADR-560：Table2 观测 on_field 错槽率 side1 38%）。
+                let enemy_on_field: Vec<&_> = rc.enemy.iter().filter(|c| c.on_field).collect();
+                let en_of = (enemy_on_field.len() == 1)
+                    .then(|| {
+                        let c = enemy_on_field[0];
+                        entities
+                            .get(&c.entity_id)
+                            .copied()
+                            .or_else(|| c.cluster_id.and_then(|k| clusters.get(&k).copied()))
+                    })
+                    .flatten()
+                    .filter(|(side, slot)| *side == Side::Enemy && *slot != SLOT_UNKNOWN)
+                    .map(|(_, slot)| slot);
 
                 let Some(turn) = obs.turn else { continue };
                 let turn = turn as i32;
                 if cur_turn.is_some() && cur_turn != Some(turn) {
                     flush(&mut facts, cur_turn, cur_my_on_field, cur_enemy_on_field,
-                          &mut cur_hp, &mut cur_hp_max, &dead_cumulative);
+                          &mut cur_hp, &mut cur_hp_max, &mut dead_cumulative);
                 }
                 cur_turn = Some(turn);
                 if my_of.is_some() {
@@ -291,15 +316,23 @@ fn main() {
                         let (Some(target), Some(hp_after)) = (s.target, s.hp_after) else {
                             continue;
                         };
-                        // ★冒烟修正（2026-11-14 用户局实证）：sync.target 是**槽位编码**空间
-                        //（1..6=我方槽 / 401..406=敌方槽，与 actor_slot 的 F-80 口径同源；
-                        // 伤害探针样例 target=401 为证），不是 creature 簇号——首轮按簇映射
-                        // 全落 unresolved 的根因。范围外如实计数不猜。
-                        let side_slot = match target {
-                            1..=6 => Some((Side::My, (target - 1) as u8)),
-                            401..=406 => Some((Side::Enemy, (target - 401) as u8)),
-                            _ => None,
-                        };
+                        // ADR-560：sync.target 是**簇号**（与 0x132c roster 的 cluster_id
+                        // 同空间）。旧实现按 1..6=我方槽 / 401..406=敌方槽的 F-80 槽位编码
+                        // 解释：仅在每局簇号恰好与槽编码重合时正确；side 簇号互换的局
+                        // （如 869382 / 144236：我方 401..406、敌方 1..6）会把 HP 写到
+                        // 对侧槽 → 误判阵亡/存活（Table2 actor_fainted/early_end 主因）。
+                        // roster 簇锚优先；无 roster 时才回退旧槽位编码（兼容旧账本）。
+                        let side_slot = clusters.get(&target).copied().or_else(|| {
+                            if clusters.is_empty() {
+                                match target {
+                                    1..=6 => Some((Side::My, (target - 1) as u8)),
+                                    401..=406 => Some((Side::Enemy, (target - 401) as u8)),
+                                    _ => None,
+                                }
+                            } else {
+                                None
+                            }
+                        });
                         let Some((side, slot)) = side_slot else {
                             unresolved += 1;
                             continue;
@@ -312,11 +345,6 @@ fn main() {
                         }
                         hp_entries += 1;
                         cur_hp.push((side.index(), slot, hp_after as i32));
-                        if hp_after == 0
-                            && !dead_cumulative.contains(&(side.index(), slot))
-                        {
-                            dead_cumulative.push((side.index(), slot));
-                        }
                     }
                 }
             }
@@ -324,7 +352,7 @@ fn main() {
         }
     }
     flush(&mut facts, cur_turn, cur_my_on_field, cur_enemy_on_field,
-          &mut cur_hp, &mut cur_hp_max, &dead_cumulative);
+          &mut cur_hp, &mut cur_hp_max, &mut dead_cumulative);
 
     let summary = serde_json::json!({
         "schema": "replay_facts_probe/v1",

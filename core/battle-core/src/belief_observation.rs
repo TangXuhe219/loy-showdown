@@ -21,12 +21,19 @@ use crate::engine::battle_engine::BattleEngine;
 use crate::engine::mark_effect_resolver::MarkEffectResolver;
 use crate::engine::resonance_phase_resolver::{observed_willpower_strike, RESONANCE_WISH_STRIKE_ID};
 use crate::engine::skill_effect_handler::SkillEffectHandler;
+use crate::engine::turn_end_phase_resolver::{
+    burn_tick_damage, parasite_tick_damage, poison_tick_damage,
+};
 use crate::models::battle_skill_spec::BattleSkillSpec;
 use crate::models::battle_state::{BattleState, Weather};
 use crate::models::pet_battle_state::PetBattleState;
+use damage_core::cultivation::Cultivation;
 use damage_core::damage_reverse::DamageObservation;
-use damage_core::stat_reverse::StatCandidate;
-use damage_core::{BattleContext, PetBaseStats, Skill, SkillCategory, StatType};
+use damage_core::stat_reverse::{NatureDirection, StatCandidate};
+use damage_core::{
+    calculate_pet_stats_at, BattleContext, IndividualValues, NatureModifier, PetBaseStats,
+    RoundingMode, Skill, SkillCategory, StatType,
+};
 
 /// 伤害观测通道的候选结果。
 ///
@@ -195,10 +202,25 @@ fn observe_damage_candidates_impl(
     let enemy_side = side;
     let our_side = state.opponent_index(enemy_side);
     let enemy_pet = &state.sides[enemy_side].pets[pet_slot];
-    let our_slot = v
-        .get("our_pet_slot")
-        .and_then(|x| x.as_u64())
-        .map(|x| x as usize)
+    // 2026-12-25：我方出战宠优先按**采集时刻冻结的协议名**定位（引擎我方槽位顺序可与协议
+    // 名单不同/换人滞后时 current_idx 可能指错宠）；名字失配才回落显式槽位/引擎 current_idx。
+    let our_pet_name = v
+        .get("our_pet_name")
+        .and_then(|x| x.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let our_slot = our_pet_name
+        .and_then(|name| {
+            state
+                .sides
+                .get(our_side)
+                .and_then(|s| resolve_pet_slot_by_name(&s.pets, name))
+        })
+        .or_else(|| {
+            v.get("our_pet_slot")
+                .and_then(|x| x.as_u64())
+                .map(|x| x as usize)
+        })
         .unwrap_or(state.sides[our_side].current_idx);
     let Some(our_pet) = state.sides.get(our_side).and_then(|s| s.pets.get(our_slot)) else {
         return Err(format!("our pet slot {our_slot} not found"));
@@ -390,13 +412,19 @@ fn observe_damage_candidates_impl(
     // ⇒ 28 条观测 27 条判矛盾（"正向模型无候选"）。
     let mut fixed_power_bonus: i32 = 0;
     let mut power_percent_delta: f64 = 0.0;
+    let mut counter_power_percent: f64 = 0.0;
+    // 天气通用威力加成改由后段 `Weather::water_power_bonus` 统一处理（#562）。
     power_percent_delta += attacker.buff_power_percent_delta(&skill);
+    // 2026-12-25：采集时刻冻结的攻方效果账（协议 et=2 的威力增幅类效果）——这些效果在
+    // 回合末清除/协议引擎 buff 表无 delta，事后观测读不到（实机：下注明分支 21080114 ×10
+    // = 威力+100%；规则效果 20231140 威力提升50%）。由采集层把当时攻方效果原值随观测带入。
+    power_percent_delta += observed_effect_power_percent(v);
     if let Some(effect) = engine.skill_effect_registry.resolve(&skill.name) {
         fixed_power_bonus += effect.get_conditional_fixed_power_bonus(state, attacker_side_idx, &skill);
         power_percent_delta +=
             effect.get_conditional_power_percent_delta(state, attacker_side_idx, &skill);
         if let Some(effect) = counter_effect {
-            power_percent_delta +=
+            counter_power_percent +=
                 effect.get_counter_success_power_percent_delta(state, attacker_side_idx, &skill);
             fixed_power_bonus +=
                 effect.get_counter_success_fixed_power_bonus(state, attacker_side_idx, &skill);
@@ -508,8 +536,8 @@ fn observe_damage_candidates_impl(
         // 不再按静态 spec.level（冥古龙局按 60 反推会整档错位）。
         attacker_level,
         total_fixed_power + rain_flat,
-        power_percent_delta + rain_pct,
-        trait_power_delta,
+        power_percent_delta + trait_power_delta + rain_pct,
+        counter_power_percent,
         same_type,
         type_modifier,
         rank_modifier,
@@ -758,6 +786,157 @@ fn observed_wish_element(skill_name: &str) -> Option<&'static str> {
         .iter()
         .find(|e| e.label() == label)
         .map(|e| e.name())
+}
+
+/// 按名字在引擎侧宠物列表定位槽位（先精确、再唯一包含；多个包含命中 ⇒ None 不猜）。
+fn resolve_pet_slot_by_name(pets: &[PetBattleState], name: &str) -> Option<usize> {
+    if name.is_empty() {
+        return None;
+    }
+    if let Some(i) = pets.iter().position(|p| p.spec.name == name) {
+        return Some(i);
+    }
+    let mut found: Option<usize> = None;
+    for (i, p) in pets.iter().enumerate() {
+        let pn = p.spec.name.as_str();
+        if !pn.is_empty() && !name.is_empty() && (pn.contains(name) || name.contains(pn)) {
+            if found.is_some() {
+                return None;
+            }
+            found = Some(i);
+        }
+    }
+    found
+}
+
+/// 采集层随观测冻结的攻方效果 → 威力百分比增量（仅纳入有协议名/实证的已知效果族）。
+///
+/// - `21080110..=21080114`（仅精灵威力+10/+80/+50/+100 族）：每层 +10%；
+///   2026-12-25 实机：下注明分支施加 `21080114 stack=10` ⇒ 威力 +100%（观测 336 对基础
+///   威力模型 177~262 判矛盾，补入后命中）。
+/// - `20231140`（威力提升50%）：+50%/层（实机「应对！地刺」前施加）。
+/// - 其余效果不在此处猜语义（留待引擎 buff 表/专项建模；L1-019 不猜）。
+fn observed_effect_power_percent(v: &serde_json::Value) -> f64 {
+    let Some(arr) = v.get("attacker_effects").and_then(|x| x.as_array()) else {
+        return 0.0;
+    };
+    let mut pct = 0.0;
+    for e in arr {
+        let id = e.get("id").and_then(|x| x.as_u64()).unwrap_or(0);
+        let stacks = e.get("stacks").and_then(|x| x.as_i64()).unwrap_or(1).max(1) as f64;
+        match id {
+            21080110..=21080114 => pct += 0.1 * stacks,
+            20231140 => pct += 0.5 * stacks,
+            _ => {}
+        }
+    }
+    pct
+}
+
+/// 2026-12-25（DoT 观测通道）：敌方身上的中毒/灼烧/寄生 tick 伤害 → HP 维候选。
+///
+/// 公式单点 = `turn_end_phase_resolver::{poison,burn,parasite}_tick_damage`（与引擎结算
+/// 同一份，L1-018）：tick 伤害只依赖**受方 maxHp** × 层数 × 属性克制 × 受方减免，
+/// 而 maxHp = 引擎公式(种族 HP, HP 个体, 性格 HP 方向, 等级/星级)。故按合法个体域
+/// `{0,42,48,54,60}` × 三档 HP 性格方向正向外推 maxHp 再算 tick，与观测相等者即
+/// `StatType::Hp` 的合法候选——直接收窄性格 HP 方向与 HP 个体（攻/防/速度维由直伤/先手覆盖）。
+///
+/// 事件形状：`{ type:"dot", side, pet_slot, pet_name, kind:"poison"|"poison_mark"|"burn"|"parasite",
+///   stacks, observed_damage }`；层数/伤害缺失或 ≤0 ⇒ Err（调用方记 rejected，不猜）。
+pub fn observe_dot_candidates(
+    state: &BattleState,
+    engine: &BattleEngine,
+    side: usize,
+    pet_slot: usize,
+    v: &serde_json::Value,
+    iv_max: i32,
+) -> Result<Vec<(StatType, Vec<StatCandidate>)>, String> {
+    let kind = v.get("kind").and_then(|x| x.as_str()).unwrap_or("");
+    let stacks = v.get("stacks").and_then(|x| x.as_i64()).unwrap_or(0) as i32;
+    let observed = v
+        .get("observed_damage")
+        .and_then(|x| x.as_i64())
+        .unwrap_or(0) as i32;
+    if stacks <= 0 {
+        return Err("dot: non-positive stacks".into());
+    }
+    if observed <= 0 {
+        return Err("dot: non-positive observed_damage".into());
+    }
+    let Some(pet) = state.sides.get(side).and_then(|s| s.pets.get(pet_slot)) else {
+        return Err(format!("dot: pet not found side {side} slot {pet_slot}"));
+    };
+    let base = PetBaseStats::new(
+        pet.spec.base_stats.hp,
+        pet.spec.base_stats.attack,
+        pet.spec.base_stats.magic_attack,
+        pet.spec.base_stats.defense,
+        pet.spec.base_stats.magic_defense,
+        pet.spec.base_stats.speed,
+    );
+    if base.hp <= 0 {
+        return Err("dot: pet has no base hp（快照未注入种族值）".into());
+    }
+    let level = pet.battle_level().max(1);
+    let cultivation = Cultivation {
+        level,
+        ..Cultivation::pvp()
+    };
+    let elem = match kind {
+        "poison" | "poison_mark" => "poison",
+        "burn" => "fire",
+        "parasite" => "grass",
+        other => return Err(format!("dot: unknown kind {other}")),
+    };
+    let type_modifier = if kind == "parasite" {
+        1.0
+    } else {
+        (engine.type_resolver)(elem, &pet.spec.types)
+    };
+    let incoming = engine.ability_hooks.get_incoming_damage_modifier(
+        state,
+        side,
+        elem,
+        DamageSource::StatusTick,
+        0,
+    );
+    let domain =
+        damage_core::cultivation::effective_iv_domain(cultivation.breakthrough_stage, iv_max);
+    let mut candidates: Vec<StatCandidate> = Vec::new();
+    for direction in [
+        NatureDirection::Up,
+        NatureDirection::Neutral,
+        NatureDirection::Down,
+    ] {
+        let nature = match direction {
+            NatureDirection::Up => NatureModifier::new(Some(StatType::Hp), None),
+            NatureDirection::Down => NatureModifier::new(None, Some(StatType::Hp)),
+            NatureDirection::Neutral => NatureModifier::new(None, None),
+        };
+        for &iv in &domain {
+            let ivs = IndividualValues::new(iv, 0, 0, 0, 0, 0);
+            let stats = calculate_pet_stats_at(
+                &base,
+                &ivs,
+                &nature,
+                cultivation,
+                RoundingMode::Normal,
+            );
+            let max_hp = stats.hp;
+            let tick = match kind {
+                "poison" | "poison_mark" => {
+                    poison_tick_damage(max_hp, stacks, type_modifier, incoming)
+                }
+                "burn" => burn_tick_damage(max_hp, stacks, type_modifier, incoming),
+                "parasite" => parasite_tick_damage(max_hp, stacks, incoming),
+                _ => 0,
+            };
+            if tick == observed {
+                candidates.push(StatCandidate { iv, direction });
+            }
+        }
+    }
+    Ok(vec![(StatType::Hp, candidates)])
 }
 
 /// 六维 total 观测通道（0x0102 素材）→ 逐维候选序列。
@@ -1506,6 +1685,67 @@ mod tests {
             has_179,
             "不取整 114.4 攻应让 179 防留在候选集（取整 114 口径会得 22）：{}",
             out.diag
+        );
+    }
+
+    #[test]
+    fn observed_effect_power_percent_reads_known_families() {
+        let v = serde_json::json!({
+            "attacker_effects": [
+                {"id": 21080114, "stacks": 10},
+                {"id": 20231140, "stacks": 1},
+                {"id": 99999999, "stacks": 3}
+            ]
+        });
+        let pct = observed_effect_power_percent(&v);
+        assert!((pct - 1.5).abs() < 1e-9, "21080114×10=+100% + 20231140×1=+50% ⇒ 1.5， got {pct}");
+        assert_eq!(observed_effect_power_percent(&serde_json::json!({})), 0.0);
+    }
+
+    #[test]
+    fn dot_candidates_recover_hp_dimension_from_poison_tick() {
+        let state = state_with_enemy_skills(vec![skill("撞击", 40, "normal")]);
+        let pet = &state.sides[1].pets[0];
+        let base = PetBaseStats::new(
+            pet.spec.base_stats.hp,
+            pet.spec.base_stats.attack,
+            pet.spec.base_stats.magic_attack,
+            pet.spec.base_stats.defense,
+            pet.spec.base_stats.magic_defense,
+            pet.spec.base_stats.speed,
+        );
+        let cultivation = Cultivation {
+            level: pet.battle_level().max(1),
+            ..Cultivation::pvp()
+        };
+        // 目标真值：HP+ / HP 个体 60（用户刻度 10）→ 用引擎公式求 maxHp 再算毒 tick。
+        let hp_up = NatureModifier::new(Some(StatType::Hp), None);
+        let max_hp = calculate_pet_stats_at(
+            &base,
+            &IndividualValues::new(60, 0, 0, 0, 0, 0),
+            &hp_up,
+            cultivation,
+            RoundingMode::Normal,
+        )
+        .hp;
+        let stacks = 3;
+        let tick = poison_tick_damage(max_hp, stacks, 1.0, 1.0);
+        let ev = serde_json::json!({
+            "type": "dot",
+            "kind": "poison",
+            "stacks": stacks,
+            "observed_damage": tick
+        });
+        let out = observe_dot_candidates(&state, &engine(), 1, 0, &ev, 60)
+            .expect("dot 观测应可解");
+        assert_eq!(out.len(), 1);
+        let (stat, cands) = &out[0];
+        assert_eq!(*stat, StatType::Hp);
+        assert!(
+            cands
+                .iter()
+                .any(|c| c.iv == 60 && c.direction == NatureDirection::Up),
+            "应命中 HP+ / IV60 候选：{cands:?}"
         );
     }
 }

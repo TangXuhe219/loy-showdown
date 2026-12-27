@@ -104,6 +104,23 @@ export default function PrivacyPolicyReconsentGate() {
     if (account) void fetchConsent();
   }, [account?.id, fetchConsent]);
 
+  // 进入功能引导步时拉取上传总开关当前值做预填（服务端账号级；失败保持门默认）
+  useEffect(() => {
+    if (step !== 'features' || !account) return;
+    let cancelled = false;
+    settingsApi
+      .getBattleSummaryUpload()
+      .then((r) => {
+        if (!cancelled) setEnableUploadRecords(r.opt_in);
+      })
+      .catch(() => {
+        /* 离线/未登录：保持默认，确认时以服务端为准（失败即提示） */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [step, account?.id]);
+
   useEffect(() => {
     // 注意：同意后 needsReconsent 立即变 false，但此时仍需停留在 features 步引导开启功能；
     // 仅在退出登录/未同意时复位。
@@ -119,6 +136,13 @@ export default function PrivacyPolicyReconsentGate() {
     setError(null);
     try {
       await setConsent(true);
+      // ADR-568：进入功能引导前按当前账号/本端持久化值预填（开关已账号级，
+      // 硬编码默认会覆盖用户在别处的既有选择）。init 幂等：从 localStorage 重读，
+      // 云端 boot 同步已应用的值也在同一份镜像里。
+      useBattleSettingsStore.getState().init();
+      const settings = useBattleSettingsStore.getState();
+      setEnableAutoSummary(settings.autoBattleSummary);
+      setEnableBackfill(settings.backfillAiAdvice);
       setStep('features');
     } catch {
       setError(t('privacy_reconsent_error'));

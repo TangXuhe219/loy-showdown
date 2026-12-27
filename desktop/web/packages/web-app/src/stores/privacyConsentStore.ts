@@ -1,16 +1,19 @@
 /**
- * 隐私政策同意状态（ADR-027 + 2026-12-25 政策 v2 重同意）
+ * 隐私政策同意状态（ADR-027 + 2026-12-25 政策 v2 重同意 + ADR-568 账号级版本）
  *
  * 契约：用户同意隐私政策 → 默认上传对局数据（stats/turns + 对局决策数据/对局总结，受上传总开关控制）；
  * 撤回 → 停止上传。
- * 政策版本：本地缓存记录 `policy_version`；服务端已同意但本地版本落后（或旧缓存无版本）⇒
- * `needsReconsent=true`，全局 PrivacyPolicyReconsentGate 展示更新后全文并重新征得同意。
+ * 政策版本（ADR-568）：**服务端 `users.privacy_policy_version` 为权威**（GET 回传
+ * `policy_version`）；登录态 `needsReconsent = 已同意 && 服务端版本 ≠ 当前版本`，
+ * 换设备/换浏览器/换端只弹一次（此前版本只存本机 localStorage，换端必弹）。
+ * 本地缓存仅作未登录/请求失败时的离线兜底；旧服务端不回 `policy_version` 字段时
+ * 回退本地缓存口径（不恶化旧行为，部署顺序=先服务端后客户端）。
  *
  * 状态来源：
- * - 服务端 users.privacy_consent_at（GET /settings/privacy-consent，权威）
+ * - 服务端 users.privacy_consent_at + privacy_policy_version（GET /settings/privacy-consent，权威）
  * - 本地缓存 localStorage（未登录/加载失败时用缓存兜底；上传前仍以服务端 403 为准）
  *
- * ✅ 符合 L1-014（状态提升全局容器）、L1-005（UI 经状态容器取数）
+ * ✅ 符合 L1-014（状态提升全局容器）、L1-005（UI 经状态容器取数）、L1-016（版本口径单点）
  */
 import { create } from 'zustand';
 import { getAccessToken } from './authStore';
@@ -40,6 +43,27 @@ function loadCache(): ConsentCache | null {
 
 function saveCache(cache: ConsentCache): void {
   safeStorage.setItem(CACHE_KEY, JSON.stringify(cache));
+}
+
+/** ADR-568：重同意判据（纯函数，供单测）——已同意且版本 ≠ 当前版本才需要重弹门。 */
+export function computeNeedsReconsent(
+  consented: boolean,
+  version: string | null,
+  current: string = PRIVACY_POLICY_VERSION,
+): boolean {
+  return consented && version !== current;
+}
+
+/**
+ * ADR-568：服务端版本解析（纯函数，供单测）。
+ * 新服务端回传 `policy_version` 字段（含显式 null）→ 以服务端为准；
+ * 字段缺席（旧服务端）→ 回退本地缓存版本（保持旧口径，不因服务端未升级而误弹）。
+ */
+export function resolveServerPolicyVersion(
+  res: { policy_version?: string | null },
+  cachedVersion: string | null,
+): string | null {
+  return 'policy_version' in res ? (res.policy_version ?? null) : cachedVersion;
 }
 
 export interface PrivacyConsentState {
@@ -77,7 +101,7 @@ export const usePrivacyConsentStore = create<PrivacyConsentState>((set) => ({
           consented_at: cache.consented_at,
           loaded: true,
           policyVersion: cachedVersion,
-          needsReconsent: cache.consented && cachedVersion !== PRIVACY_POLICY_VERSION,
+          needsReconsent: computeNeedsReconsent(cache.consented, cachedVersion),
         });
       }
       return;
@@ -85,17 +109,19 @@ export const usePrivacyConsentStore = create<PrivacyConsentState>((set) => ({
     try {
       const { settingsApi } = await import('../api/settings');
       const res = await settingsApi.getPrivacyConsent();
+      // ADR-568：版本以服务端为权威（换端不重复弹）；旧服务端不回字段 → 回退本地缓存。
+      const serverVersion = resolveServerPolicyVersion(res, cachedVersion);
       set({
         consented: res.consented,
         consented_at: res.consented_at,
         loaded: true,
-        policyVersion: cachedVersion,
-        needsReconsent: res.consented && cachedVersion !== PRIVACY_POLICY_VERSION,
+        policyVersion: serverVersion,
+        needsReconsent: computeNeedsReconsent(res.consented, serverVersion),
       });
       saveCache({
         consented: res.consented,
         consented_at: res.consented_at,
-        policy_version: cachedVersion,
+        policy_version: serverVersion,
       });
     } catch {
       // 拉取失败（网络/401）：用缓存兜底；上传前服务端 403 仍是最终闸门。
@@ -105,7 +131,7 @@ export const usePrivacyConsentStore = create<PrivacyConsentState>((set) => ({
           consented_at: cache.consented_at,
           loaded: true,
           policyVersion: cachedVersion,
-          needsReconsent: cache.consented && cachedVersion !== PRIVACY_POLICY_VERSION,
+          needsReconsent: computeNeedsReconsent(cache.consented, cachedVersion),
         });
       }
     }
@@ -113,8 +139,15 @@ export const usePrivacyConsentStore = create<PrivacyConsentState>((set) => ({
 
   setConsent: async (consented) => {
     const { settingsApi } = await import('../api/settings');
-    const res = await settingsApi.updatePrivacyConsent(consented);
-    const version = consented ? PRIVACY_POLICY_VERSION : null;
+    // ADR-568：同意时把当前版本一并提交（服务端账号级落库，其他端不再弹）。
+    const res = await settingsApi.updatePrivacyConsent(
+      consented,
+      consented ? PRIVACY_POLICY_VERSION : undefined,
+    );
+    // 版本以服务端回执为准；旧服务端不回字段 → 用刚提交的当前版本（用户同意的就是它）。
+    const version = consented
+      ? (res.policy_version ?? PRIVACY_POLICY_VERSION)
+      : null;
     set({
       consented: res.consented,
       consented_at: res.consented_at,

@@ -550,9 +550,9 @@ mod tests {
         // 不朽（骨龙家）：官方文本只写「力竭4回合后复活」，无生命格减免 ⇒ 基线 1
         // （2026-12-23 实机报障修复：实现曾越权免扣，行为回归见 tests/revive_faint_life_loss.rs）。
         assert_eq!(lives_loss_on_faint_by_traits(Some("不朽"), None, true, 4), 1);
-        // 诈死（卡瓦重家）：非最后一命 ⇒ 0；最后一命守卫 ⇒ 回落 1。
+        // 诈死（卡瓦重家）：少损失 1 点魔力，最后一命同样生效（375124 T24 实证 ⇒ 0）。
         assert_eq!(lives_loss_on_faint_by_traits(Some("诈死"), None, true, 4), 0);
-        assert_eq!(lives_loss_on_faint_by_traits(Some("诈死"), None, true, 1), 1);
+        assert_eq!(lives_loss_on_faint_by_traits(Some("诈死"), None, true, 1), 0);
         // 飓风（翼王家）：被敌方击败 2；状态 tick 致死（非被击败）1。
         assert_eq!(lives_loss_on_faint_by_traits(Some("飓风"), None, true, 4), 2);
         assert_eq!(lives_loss_on_faint_by_traits(Some("飓风"), None, false, 4), 1);

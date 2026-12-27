@@ -21,9 +21,19 @@ export const authApi = {
    * 注册（邮箱验证码流程，对齐 Flutter auth_provider.register 与后端 /auth/register）。
    * 请求体需 email + email_code（先验证后注册，email_verified=1）。
    * privacy_consent（ADR-027）：注册页已单独勾选《隐私政策》才可注册；服务端校验必填。
+   * privacy_policy_version（ADR-568）：勾选时所同意的政策版本（调用方传当前版本常量），
+   * 服务端落账号级版本——注册后登录任何端都不再弹重同意门；缺省（旧调用方）只落同意时间。
    * user_agreement_consent（migration035）：注册页单独勾选《用户协议》，服务端落同意时间。
    */
-  register: async (username: string, password: string, email: string, emailCode: string, privacyConsent = true, userAgreementConsent = true): Promise<AuthSession> => {
+  register: async (
+    username: string,
+    password: string,
+    email: string,
+    emailCode: string,
+    privacyConsent = true,
+    userAgreementConsent = true,
+    privacyPolicyVersion?: string,
+  ): Promise<AuthSession> => {
     const { data } = await client.post('/auth/register', {
       username,
       password,
@@ -31,6 +41,7 @@ export const authApi = {
       email_code: emailCode,
       privacy_consent: privacyConsent,
       user_agreement_consent: userAgreementConsent,
+      ...(privacyPolicyVersion ? { privacy_policy_version: privacyPolicyVersion } : {}),
     });
     return data;
   },
@@ -100,12 +111,32 @@ export const authApi = {
     return data.account as Account;
   },
 
-  /** 更新个人资料（PATCH /social/profiles/me；username + 匿名开关 DBT-PROTO-010） */
-  updateProfile: async (params: { username?: string; isAnonymous?: boolean }): Promise<void> => {
+  /**
+   * 更新个人资料（PATCH /social/profiles/me；username + 匿名开关 DBT-PROTO-010 +
+   * 隐私三项 ADR-568）。
+   * `privacy`：主页/粉丝列表/关注列表可见性——服务端 `update_user_profile_fields`
+   * COALESCE 落库（仅携带字段更新）；本批起网页真正下发（此前只写本地，换端不一致）。
+   */
+  updateProfile: async (params: {
+    username?: string;
+    isAnonymous?: boolean;
+    privacy?: {
+      followersListVisible: boolean;
+      followingListVisible: boolean;
+      profileVisible: 'public' | 'private';
+    };
+  }): Promise<void> => {
     await client.patch('/social/profiles/me', {
       username: params.username,
       // 仅在携带时下发（undefined 被 JSON 序列化丢弃 ⇒ 服务端保持原值）
       ...(params.isAnonymous !== undefined ? { is_anonymous: params.isAnonymous } : {}),
+      ...(params.privacy
+        ? {
+            followers_list_visible: params.privacy.followersListVisible ? 1 : 0,
+            following_list_visible: params.privacy.followingListVisible ? 1 : 0,
+            profile_visible: params.privacy.profileVisible,
+          }
+        : {}),
     });
   },
 

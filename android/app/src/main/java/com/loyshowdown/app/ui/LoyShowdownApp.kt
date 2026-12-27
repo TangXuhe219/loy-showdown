@@ -87,6 +87,7 @@ import com.loyshowdown.app.ui.screens.SettingsPrivacyScreen
 import com.loyshowdown.app.ui.screens.SettingsScreen
 import com.loyshowdown.feature.account.ui.screens.LegalDocType
 import com.loyshowdown.feature.account.ui.screens.LegalDocumentScreen
+import com.loyshowdown.app.ui.components.PrivacyReconsentGate
 import com.loyshowdown.feature.social.ui.screens.UserProfileScreen
 import com.loyshowdown.app.ui.screens.ShowdownHubScreen
 import com.loyshowdown.feature.tools.ui.screens.SkillDetailScreen
@@ -1604,6 +1605,11 @@ internal fun LoyShowdownApp(
                 navController = navController,
                 eligible = sampleOnboardingEligible,
             )
+
+            // ── ADR-568：隐私政策重同意门（账号级；服务端版本落后时弹一次全文） ──
+            // 判定/提交在 PrivacyReconsentViewModel（订阅 sessionFlow，登录后自动判定）；
+            // 账号级：网页/桌面同意过则此处不弹，换设备只弹一次；无功能引导步（B91 差异见 ADR-568）。
+            PrivacyReconsentGate()
 
             // ── ADR-075 每日特性快评弹窗（2026-09-29） ──
             // 登录态建立后拉一次 GET today（进程级一次，不循环打扰）；服务端 answered=false

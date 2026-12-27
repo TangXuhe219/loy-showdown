@@ -382,6 +382,13 @@ impl SkillPhaseResolver {
         let mut counter_success_side: Option<usize> = None;
         if skill_actions[0].is_some() && skill_actions[1].is_some() {
             counter_success_side = Self::check_counter_success(state, engine, &skill_actions);
+        } else if let Some(side) = state.protocol_counter_success_hint {
+            // 协议观测到「应对！」变体施放（如 434203 T3 愿力冲击对敌方换人），
+            // 被应对方本回合未施放技能（换人/空动作）时也按应对成功结算；
+            // 旧条件要求双方 skill_actions 都为 Some，会把协议事实丢掉。
+            if skill_actions.get(side).copied().flatten().is_some() {
+                counter_success_side = Some(side);
+            }
         }
         if let Some(counter_side) = counter_success_side {
             state.phase_context.current_skill_choice = choices[counter_side].clone();
@@ -396,27 +403,33 @@ impl SkillPhaseResolver {
             state.counter_success_side_this_turn = Some(counter_side);
 
             // 记录被应对技能 spec（供透镜实验暗分支查询；打断判定前填充避免丢失）
-            state.phase_context.countered_skill_specs.insert(
-                counter_side,
-                Self::resolve_skill_at(state, countered_side, skill_actions[countered_side].unwrap()),
-            );
+            let countered_action = skill_actions[countered_side];
+            if let Some(countered_idx) = countered_action {
+                state.phase_context.countered_skill_specs.insert(
+                    counter_side,
+                    Self::resolve_skill_at(state, countered_side, countered_idx),
+                );
+            }
 
             // 判定是否打断：技能固有 isInterrupt 或 SkillEffect 动态打断
             // （明暗分支技能走 `counter_success_interrupts_for_choice`，按当前选择判定）
-            let mut interrupt_triggered = counter_skill.is_interrupt;
-            if let Some(effect) = engine.skill_effect_registry.resolve(&counter_skill.name) {
-                if effect.counter_success_interrupts() {
-                    interrupt_triggered = true;
-                }
-                let choice = state
-                    .phase_context
-                    .current_skill_choice
-                    .clone()
-                    .unwrap_or_else(|| "light".to_string());
-                if effect.counter_success_interrupts_for_choice(
-                    crate::models::skill_choice::SkillChoice::parse(&choice),
-                ) {
-                    interrupt_triggered = true;
+            // 被应对方无技能动作（换人/空动作）时无可打断对象，不进入打断链。
+            let mut interrupt_triggered = counter_skill.is_interrupt && countered_action.is_some();
+            if countered_action.is_some() {
+                if let Some(effect) = engine.skill_effect_registry.resolve(&counter_skill.name) {
+                    if effect.counter_success_interrupts() {
+                        interrupt_triggered = true;
+                    }
+                    let choice = state
+                        .phase_context
+                        .current_skill_choice
+                        .clone()
+                        .unwrap_or_else(|| "light".to_string());
+                    if effect.counter_success_interrupts_for_choice(
+                        crate::models::skill_choice::SkillChoice::parse(&choice),
+                    ) {
+                        interrupt_triggered = true;
+                    }
                 }
             }
 
@@ -508,9 +521,27 @@ impl SkillPhaseResolver {
             let responder = state.sides[first_idx].current_idx;
             let (defer_exit, commit_exit) = if state.phase_context.counter_success_side == Some(first_idx) {
                 skill_actions[first_idx].map_or((false, false), |slot| {
-                    match Self::resolve_skill_at(state, first_idx, slot).name.as_str() {
+                    // ADR-560：观测施放的是「应对！X」变体名（如 应对！泡沫幻影 /
+                    // 应对！遁地）；此前按精确名匹配 → defer_exit=false，引擎先换下
+                    // 再让对手打新宠，观测是承伤后脱离（旧宠吃攻击再换）。按基础名归一。
+                    let skill = Self::resolve_skill_at(state, first_idx, slot);
+                    match BattleSkillSpec::base_skill_name(&skill.name) {
                         "泡沫幻影" => (true, true),
+                        // 无风（应对！无风）：先承伤后双方脱离。319797 T15 铁证：
+                        // 领域展开(速165) 对 火羽(速225) 回旋风暴 应对成功先手释放无风，
+                        // 减伤 50% 后 火羽 仍打旧宠 领域展开 127（494→367），随后
+                        // 火羽→霹雳迪迪、领域展开→两面宿傩；旧实现非延迟在 5.5 先把
+                        // 领域展开换下，火羽改打新上两面宿傩 83 致死（多扣生命格→提前结束）。
+                        "无风" => (true, true),
                         "遁地" => (true, false), // 仅确认承伤后脱离，禁足交互待实测
+                        // 哨兵/防过载保护持防御技应对成功时：先减伤承下对方攻击，
+                        // 再行动后脱离（389142 T4 应对！硬化后龙卷风仍打旧宠）。
+                        // 旧行为在 5.5 立即强制换人把攻击转给新宠（target mismatch）。
+                        _ if skill.is_defense()
+                            && engine.ability_hooks.should_force_switch_after_action(state, first_idx) =>
+                        {
+                            (true, true)
+                        }
                         _ => (false, false),
                     }
                 })
@@ -545,7 +576,9 @@ impl SkillPhaseResolver {
                 state.add_log(format!("  {name} 行动后脱离战场"));
                 let pet = state.sides[first_idx].current_pet_mut();
                 pet.pending_switch_out = true;
-                pet.pending_switch_out_is_emergency = true;
+                // 防御技应对成功的延迟脱离需走 5.5 的 commit_exit（承伤后由 step7
+                // 消费），不得标 emergency（否则 5.5 条件立即换人）。
+                pet.pending_switch_out_is_emergency = !(defer_exit && commit_exit);
                 pet.pending_force_switch_opts = Some((false, skip_new_pet, true));
             }
 
@@ -771,6 +804,19 @@ impl SkillPhaseResolver {
             state.sides[side_idx].drop_inherited_queue();
             state.add_log(format!(
                 "  {} {} 刚上场，本回合无法被换下场，脱离被阻止",
+                state.sides[side_idx].player_name(),
+                pet_name
+            ));
+            return;
+        }
+
+        // 2026-12-24 用户裁定：处于蓄力技能状态的精灵不会被强制脱离
+        // （charging_skill_index 有值 = 蓄力中，脱离标记清除、继承队列作废）。
+        if state.sides[side_idx].current_pet().charging_skill_index.is_some() {
+            state.sides[side_idx].current_pet_mut().pending_switch_out = false;
+            state.sides[side_idx].drop_inherited_queue();
+            state.add_log(format!(
+                "  {} {} 处于蓄力状态，脱离被阻止",
                 state.sides[side_idx].player_name(),
                 pet_name
             ));
@@ -1229,7 +1275,9 @@ impl SkillPhaseResolver {
     ///
     /// 9.6 额外触发：「一意孤行」（相同 choice）/「有求必应」（相反 choice）——
     /// 经 `on_choice_skill_used` 通知 + `get_extra_choice_to_trigger` 查询；
-    /// 命中则切换 currentSkillChoice 并**重新调用 WithChoice 钩子**（不重新结算伤害），
+    /// 命中则切换 currentSkillChoice 并**重新调用 WithChoice 钩子**；若为攻击技能，
+    /// 还按 `extra_cast_single_damage` 对同一目标补第二段伤害包（语料 245468 T3/T5
+    /// 友谊满溢两行同额伤害；不重跑通用 on_after_skill_used 防明分支 +20 双计）；
     /// 同时按 extraChoice 计入历史与计数；随后 `should_cooldown_skill` 命中时对
     /// 仅本次使用的技能冷却 1 回合。
     ///
@@ -1240,6 +1288,7 @@ impl SkillPhaseResolver {
         attacker_idx: usize,
         skill: &BattleSkillSpec,
         skill_index: usize,
+        extra_cast_single_damage: i32,
     ) {
         if state.sides[attacker_idx].current_pet().fainted {
             return;
@@ -1308,6 +1357,47 @@ impl SkillPhaseResolver {
             }
             if skill.is_attack() {
                 let defender_now = state.opponent_index(attacker_idx);
+                // 有求必应/一意孤行的额外 choice 在游戏里会再打一次完整伤害行
+                // （245468 T3/T5 友谊满溢观测两行同额伤害；旧实现只重放 choice
+                // 钩子不结算伤害，只有一半）。仅对同一目标补第二段伤害包，不重跑
+                // 通用 on_after_skill_used 监听（避免明分支永久+20 双计）。
+                if extra_cast_single_damage > 0
+                    && !state.sides[defender_now].current_pet().fainted
+                {
+                    let (actual_damage, damage_negated, _) = Self::apply_attack_packet(
+                        state,
+                        engine,
+                        attacker_idx,
+                        defender_now,
+                        extra_cast_single_damage,
+                        crate::abilities::ability_hooks::DamageSource::MainSkill,
+                    );
+                    if !damage_negated {
+                        state.add_log(format!(
+                            "    [额外选择] 造成 {} 伤害 ({} HP:{}/{})",
+                            actual_damage,
+                            state.sides[defender_now].current_pet().spec.name,
+                            state.sides[defender_now].current_pet().current_hp,
+                            state.sides[defender_now].current_pet().max_hp
+                        ));
+                        let is_counter_success =
+                            state.phase_context.counter_success_side == Some(attacker_idx);
+                        let countered_skill_category =
+                            Self::countered_skill_category_for(state, attacker_idx);
+                        state.add_event(crate::models::battle_event::BattleEvent::Damage {
+                            attacker_id: state.sides[attacker_idx].current_pet().spec.id.clone(),
+                            defender_id: state.sides[defender_now].current_pet().spec.id.clone(),
+                            skill_id: skill.id.clone(),
+                            skill_name: skill.name.clone(),
+                            damage: actual_damage,
+                            defender_hp_after: state.sides[defender_now].current_pet().current_hp,
+                            hit_count: 1,
+                            is_counter_success,
+                            countered_skill_category,
+                            derivation: None,
+                        });
+                    }
+                }
                 if let Some(e) = effect_ref {
                     let result = crate::models::damage_result::DamageResult::new(0, 0, 0, 1.0, 1, 0);
                     let mut c = crate::engine::effect_context::EngineContext::new(
@@ -1359,7 +1449,18 @@ impl SkillPhaseResolver {
     /// 技能效果在应对成功时经 `set_counter_damage_on_hit` 置位（威力/系别/类别）；
     /// 此处立即结算一次独立伤害（不扣能量、不触发反击/特性链以免递归）并清空标记。
     /// 放在**应对后置效果**处而非受击处：硬门会打断被应对技能，被应对技能可能不落地。
-    fn resolve_counter_damage(state: &mut BattleState, engine: &BattleEngine, countering_idx: usize) {
+    ///
+    /// 听桥的威力 =「被应对技能威力」取**有效威力**（含条件固定/百分比与特性修正），
+    /// 在此时按对手当前状态现算：若被应对技能有「使用后条件」且反击先扣血（如筛管奔流
+    /// 生命>80% +75），反击威力须按反击发生前的满血判定，不能取 `spec.power` 基础值。
+    /// 该反击在防御技能先手时立即扣血，随后对手原技能再按扣血后的生命判条件，
+    /// 两条连锁均由此处时点自然成立。
+    fn resolve_counter_damage(
+        state: &mut BattleState,
+        engine: &BattleEngine,
+        countering_idx: usize,
+        counter_skill: &BattleSkillSpec,
+    ) {
         let opponent_idx = state.opponent_index(countering_idx);
         if state.sides[opponent_idx].current_pet().fainted {
             return;
@@ -1375,6 +1476,39 @@ impl SkillPhaseResolver {
         if power <= 0 {
             return;
         }
+        let mut power = power;
+        if BattleSkillSpec::base_skill_name(&counter_skill.name) == "听桥" {
+            if let Some(countered) = state
+                .phase_context
+                .countered_skill_specs
+                .get(&countering_idx)
+                .cloned()
+            {
+                let (next_mult, next_flat) = {
+                    let pet = state.sides[opponent_idx].current_pet();
+                    let next_mult = pet
+                        .next_attack_power_multiplier
+                        .filter(|m| *m > 0.0)
+                        .unwrap_or(1.0);
+                    let next_flat = pet.next_attack_power_flat_bonus.unwrap_or(0);
+                    (next_mult, next_flat)
+                };
+                let (_, _, _, final_power, _) = Self::calculate_damage(
+                    state,
+                    engine,
+                    opponent_idx,
+                    countering_idx,
+                    &countered,
+                    countered.energy_cost,
+                    next_mult,
+                    next_flat,
+                    None,
+                );
+                if final_power > 0 {
+                    power = final_power;
+                }
+            }
+        }
         let spec = BattleSkillSpec {
             id: "counter_skill".to_string(),
             name: "反击".to_string(),
@@ -1386,22 +1520,51 @@ impl SkillPhaseResolver {
         };
         let counter_attacker = state.sides[countering_idx].current_pet().clone();
         let counter_defender = state.sides[opponent_idx].current_pet().clone();
-        let damage = engine.calculate_skill_damage(
-            &counter_attacker,
-            &counter_defender,
-            &spec,
-            countering_idx,
-            opponent_idx,
-            &|_, _| 0.0,
-            0.0,
-            0.0,
-            None,
-            1.0,
-            0,
-            1.0,
-            // ADR-334：应对反击不采集推演（推演只描述主伤害结算）。
-            None,
-        );
+        // 特性条件属性加成必须进反伤公式（2026-12-24 用户口径：听桥/硬门吃被反伤方的
+        // 物防影响——棋绮后「渗透」攻防+5%/层 → 层数越高反伤越低）。旧实现传 0 会漏掉
+        // 渗透等走 get_conditional_stat_bonus 通道的攻/防加成（能力等级 buff 本来就在
+        // effective_damage_base 里生效，不受影响）。
+        let damage = {
+            let cond = |side_idx: usize, stat: &str| {
+                engine
+                    .ability_hooks
+                    .get_conditional_stat_bonus(state, side_idx, stat)
+            };
+            engine.calculate_skill_damage(
+                &counter_attacker,
+                &counter_defender,
+                &spec,
+                countering_idx,
+                opponent_idx,
+                &cond,
+                0.0,
+                0.0,
+                None,
+                1.0,
+                0,
+                1.0,
+                // ADR-334：应对反击不采集推演（推演只描述主伤害结算）。
+                None,
+            )
+        };
+        // 受击反击类特性（刺肤/乌龟塔等）在承受「应对反击」伤害后也触发：
+        // 156844 T1 铁证：帅帅魔偶 听桥反击 命中石冠王蜥 185 后，石冠王蜥「刺肤」
+        // 对帅帅魔偶反击 48（观测 counterAttack 行）；旧实现不派发 on_after_damage_taken，
+        // 该行缺失 only_obs。查询在扣血前（保留原防守方状态），应用在扣血后；
+        // apply_counter_attack 本身不走受击钩子，不会递归。
+        let pending_counter = if damage > 0 {
+            engine.ability_hooks.on_after_damage_taken(
+                state,
+                countering_idx,
+                opponent_idx,
+                &spec,
+                damage.max(1),
+                1.0,
+                1,
+            )
+        } else {
+            None
+        };
         let actual = state.sides[opponent_idx]
             .current_pet_mut()
             .take_damage(damage.max(1));
@@ -1413,6 +1576,19 @@ impl SkillPhaseResolver {
             state.sides[opponent_idx].current_pet().current_hp,
             state.sides[opponent_idx].current_pet().max_hp
         ));
+        if actual > 0 {
+            if let Some(counter) = pending_counter {
+                Self::apply_counter_attack(
+                    state,
+                    engine,
+                    opponent_idx,
+                    countering_idx,
+                    &counter_defender,
+                    &counter,
+                    1,
+                );
+            }
+        }
     }
 
     /// 「使用次数+1」额外释放消费端（对齐 Dart `pendingSkillUsageBonusNextTurn`
@@ -1450,7 +1626,23 @@ impl SkillPhaseResolver {
             .max(0);
         // Consume the entry grant only on a completed, non-recursive use.
         let pipa = state.sides[attacker_idx].current_pet_mut().trait_buffs.remove("噼啪！").is_some();
-        let extra_times = claimed_bonus.max(0) + effect_extra + i32::from(pipa);
+        // ADR-571 D32：同宠可同时持有种族特性「噼啪！」与血脉特性「噼啪噼啪！」
+        // （spec.skills 含两条特性伪技能 200162 + 280033）；两者均给入场首次行动
+        // 所选技能使用次数+1 → 156844 T23 雷暴 观测 3 次施放（主使用 +2 额外），
+        // 旧实现只认单 trait_buffs 标记给 +1（2 次）。按伪技能名单计数。
+        let pipa_bonus = if pipa {
+            let pet = state.sides[attacker_idx].current_pet();
+            let n = pet
+                .spec
+                .skills
+                .iter()
+                .filter(|s| matches!(s.name.as_str(), "噼啪！" | "噼啪噼啪！"))
+                .count() as i32;
+            n.max(1)
+        } else {
+            0
+        };
+        let extra_times = claimed_bonus.max(0) + effect_extra + pipa_bonus;
         if extra_times == 0 || state.phase_context.chain_target.is_none() {
             return true;
         }
@@ -1473,6 +1665,20 @@ impl SkillPhaseResolver {
         }
         state.phase_context.is_extra_swift_release = false;
         true
+    }
+
+    /// ADR-571 D32：消费「应对！捧杀」延迟萌化标记（在目标本次行动伤害结算后）。
+    pub(crate) fn consume_pending_pengsha_moe(state: &mut BattleState, side: usize) {
+        use crate::engine::effect_context::EffectContext;
+        let stacks = state
+            .sides
+            .get_mut(side)
+            .and_then(|sd| sd.current_pet_mut().trait_buffs.remove("_pengsha_pending_moe"))
+            .unwrap_or(0);
+        if stacks > 0 {
+            let mut ctx = crate::engine::effect_context::EngineContext::new_status(state, side);
+            ctx.add_moe_stacks(side, stacks);
+        }
     }
 
     fn execute_skill_for_side(state: &mut BattleState, engine: &BattleEngine, attacker_idx: usize, skill_index: usize) -> bool {
@@ -1795,31 +2001,14 @@ impl SkillPhaseResolver {
         // ── 迸发判定（对齐 Dart；2026-10-23 扩展特性授予迸发）──
         // 技能带迸发标记且在窗口内（入场回合 ~ 入场回合 + 延长），或特性授予
         // 本次技能迸发（电流刺激/超负荷：携带的攻击技能获得迸发）。
+        // 判定单一实现 = [Self::burst_active_for]（预览/威胁估算/信念观测同源）。
         // 先清除上一方残留的 burst_active_side，每次独立判定。
         state.phase_context.burst_active_side = None;
         let mut burst_cost_delta = 0;
         let burst_entry_turn = state.sides[attacker_idx].current_pet().burst_entry_turn;
-        // 查询迸发延长（连续负荷 trait_buff）
-        let burst_extend = if state.sides[attacker_idx]
-            .current_pet()
-            .trait_buffs
-            .get("连续负荷")
-            .copied()
-            == Some(1)
-        {
-            1
-        } else {
-            0
-        };
-        let skill_burst = skill.has_burst
-            && burst_entry_turn >= 0
-            && state.turn <= burst_entry_turn + burst_extend;
-        let trait_burst = burst_entry_turn >= 0
-            && state.turn <= burst_entry_turn + burst_extend
-            && engine
-            .ability_hooks
-            .grants_burst(state, attacker_idx, &skill);
-        if !state.phase_context.is_extra_burst_execution && (skill_burst || trait_burst) {
+        let burst_triggered = Self::burst_active_for(state, engine, attacker_idx, &skill);
+        let skill_burst = skill.has_burst;
+        if !state.phase_context.is_extra_burst_execution && burst_triggered {
             state.add_log(format!(
                 "  [迸发] {} 的 {} 触发迸发效果（{}）",
                 pet_name,
@@ -1887,7 +2076,14 @@ impl SkillPhaseResolver {
             (effective_cost + burst_cost_delta).max(0)
         };
 
-        *state.skill_type_use_counts[attacker_idx].entry(skill.r#type.clone()).or_insert(0) += 1;
+        // 旧玩具/结晶水等「使用过不同系别」累计口径：通用聚能（is_common）不是
+        // 携带技能，不计入系别历史。869382 T36 旧玩具：敌方 8 系别含聚能暗系，
+        // 实际双攻只按 7 系 +70%（影袭 236 vs 观测 223）。
+        if !skill.is_common {
+            *state.skill_type_use_counts[attacker_idx]
+                .entry(skill.r#type.clone())
+                .or_insert(0) += 1;
+        }
         state.phase_context.action_costs[attacker_idx] =
             Some((state.sides[attacker_idx].current_idx, effective_cost));
 
@@ -2013,7 +2209,7 @@ impl SkillPhaseResolver {
                     });
                 });
                 // 应对反击伤害（官方文本：听桥 = 被应对技能威力；硬门 = 90 威力物伤）
-                Self::resolve_counter_damage(state, engine, attacker_idx);
+                Self::resolve_counter_damage(state, engine, attacker_idx, &skill);
             }
             // ADR-042：引力偏转应对分支——以魔法伤害触发敌方（攻击方）星陨效果，
             // 走统一引爆漏斗（正常消耗层数，用户口径 2026-09-16）。
@@ -2057,7 +2253,7 @@ impl SkillPhaseResolver {
             }
             if !Self::release_turbine(state, engine, attacker_idx, actor) { return false; }
             // 选择系统（9.5 记录 + 9.6 额外触发 + 冷却写入）
-            Self::resolve_choice_system(state, engine, attacker_idx, &skill, skill_index);
+            Self::resolve_choice_system(state, engine, attacker_idx, &skill, skill_index, 0);
             // 龙噬印记增益（3费技能触发；龙威即状态类 3 费，需在状态路径同样判定）
             Self::resolve_dragon_mark_buff(state, attacker_idx, &skill);
             // ── 特性侧「自己使用技能后」广播（ADR-202 B1）──
@@ -2069,6 +2265,23 @@ impl SkillPhaseResolver {
             crate::abilities::traits::you_xi_de_ben_zhi_trait::YouXiDeBenZhiTrait::apply_action_after_effects(
                 state, attacker_idx,
             );
+            // ── 状态/防御技能行动尾部：刷新动态持续效果（官方 cast_moment 6 类）──
+            // 必须在 on_self_skill_used 之后：深层侵蚀等「使用技能后」特性在此附毒，
+            // 不可接触的 order-40 动态减伤需按附毒后的实时中毒层数（状态+毒印）重算，
+            // 才能得到协议实测口径（如 2 毒印→附 4 毒→6 层→100%）。
+            {
+                let counter_success =
+                    state.phase_context.counter_success_side == Some(attacker_idx);
+                SkillEffectHandler::handle_refresh_after_status_skill_used(
+                    state,
+                    &engine.skill_effect_registry,
+                    attacker_idx,
+                    defender_idx,
+                    &skill,
+                    counter_success,
+                );
+            }
+            Self::consume_pending_pengsha_moe(state, attacker_idx);
             // ── 3 耗技能使用计数（圣龙的心愿 ADR-304）：按基础能耗（直读口径，
             // [TODO·DBT-ENGINE-041]），聚能（0 耗）天然不计。
             if skill.energy_cost == 3 {
@@ -2097,8 +2310,11 @@ impl SkillPhaseResolver {
         // 状态/防御技能早返回之后才到这里，攻击技能（含 0 威力）写入。
         // 绵里藏针（on_after_skill_used）等被动据此判定；回合末清空、
         // 回合末快照到 last_turn_used_attack_skill。
-        engine.ability_hooks.on_opponent_released(state, attacker_idx, &skill);
         state.used_attack_skill_this_turn.insert(attacker_idx);
+        let attack_pet_idx = state.sides[attacker_idx].current_idx;
+        state
+            .used_attack_skill_pets_this_turn
+            .insert((attacker_idx, attack_pet_idx));
 
         // 灾厄 only targets the opponent on a successful counter. Keep the real
         // opponent index for later team notifications; a self-KO grants no kill.
@@ -2142,6 +2358,25 @@ impl SkillPhaseResolver {
             engine
                 .ability_hooks
                 .on_before_skill_damage(state, attacker_idx, defender_idx, &skill);
+        }
+
+        // ── 应对成功·出伤前即时效果（官方 cast_moment 6/7 档）──
+        // 例：崩拳「应对状态：自己获得物攻+100%」——协议实测 20010010 加层事件先于
+        // 本技能伤害事件，须参与本次伤害计算；裂石/跌落等在 cm11（出伤后）不在此列。
+        if state.phase_context.counter_success_side == Some(attacker_idx)
+            && !state.sides[attacker_idx].current_pet().fainted
+        {
+            engine.ability_hooks.with_stat_buff_callback(state, &mut |battle| {
+                engine.ability_hooks.with_status_callback(battle, attacker_idx, &mut |s| {
+                    SkillEffectHandler::handle_counter_success_pre_damage(
+                        s,
+                        &engine.skill_effect_registry,
+                        attacker_idx,
+                        defender_idx,
+                        &skill,
+                    );
+                });
+            });
         }
 
         // ── 主技能结算（对齐 Dart _resolveSkill：仅计算，不应用伤害）──
@@ -2281,7 +2516,28 @@ impl SkillPhaseResolver {
                 // 注：「无畏之心（减免转回复）」与「听桥/硬门（应对反击）」分别在
                 // 主伤害段之后 / 应对后置效果处结算（见下方同名注释块）。
             } else {
-                // No Damage event for an immune hit. Still record the public cast.
+                // ADR-571 D32：致命伤被化茧/不死鸟免疫时协议仍下发 damage 行
+                // （damage=命中原始伤害，随后 hpChange 恢复；100368 T16 色散 243、
+                // T19 热砂 164、129737 T1/T3、270818 T5、317184 T15）。为对齐
+                // 协议事件流与 Table2 per-cast 伤害域，回写一条 damage=本次命中
+                // 伤害的 Damage 事件（HP 仍保持免疫后的不变值），同时保留公开施放。
+                let is_counter_success =
+                    state.phase_context.counter_success_side == Some(attacker_idx);
+                let countered_skill_category =
+                    Self::countered_skill_category_for(state, attacker_idx);
+                state.add_event(BattleEvent::Damage {
+                    attacker_id: state.sides[attacker_idx].current_pet().spec.id.clone(),
+                    defender_id: state.sides[defender_idx].current_pet().spec.id.clone(),
+                    skill_id: skill.id.clone(),
+                    skill_name: skill.name.clone(),
+                    damage: main_damage,
+                    defender_hp_after: state.sides[defender_idx].current_pet().current_hp,
+                    hit_count: hit_count as i32,
+                    is_counter_success,
+                    countered_skill_category,
+                    derivation: Some(Box::new(damage_derivation.clone())),
+                });
+                // Still record the public cast.
                 state.add_event(BattleEvent::SkillUsed {
                     player_id: state.sides[attacker_idx].player_id().to_string(),
                     pet_id: state.sides[attacker_idx].current_pet().spec.id.clone(),
@@ -2294,6 +2550,13 @@ impl SkillPhaseResolver {
             if survived {
                 Self::record_survival(state, defender_idx, crate::abilities::ability_hooks::DamageSource::MainSkill);
             }
+        }
+
+        // 主伤害结算后、替补入场与回合末伤害前检查原对手。免伤或零威力仍算释放。
+        // 灾厄自伤时 defender_idx 指向自己，监听方仍是另一侧。
+        let listener = state.opponent_index(attacker_idx);
+        if !state.sides[listener].current_pet().fainted {
+            engine.ability_hooks.on_opponent_released(state, attacker_idx, &skill);
         }
 
         if self_target {
@@ -2645,6 +2908,8 @@ impl SkillPhaseResolver {
             }
         }
 
+        // ADR-571 D32：应对！捧杀 的萌化在本次攻击伤害结算之后生效。
+        Self::consume_pending_pengsha_moe(state, attacker_idx);
         // ── 6.6 应对成功后置效果（对齐 Dart 步骤6.6：攻击方存活即触发，不要求伤害>0）──
         // 不限定防守方存活：部分后置效果（如"翅刃偷取印记"）不依赖防守方存活。
         if state.phase_context.counter_success_side == Some(attacker_idx)
@@ -2670,7 +2935,7 @@ impl SkillPhaseResolver {
                 );
             });
             // 应对反击伤害（同状态/防御路径：应对成功后立即结算）
-            Self::resolve_counter_damage(state, engine, attacker_idx);
+            Self::resolve_counter_damage(state, engine, attacker_idx, &skill);
         }
 
         // ── 6.7 击败触发（对齐 Dart 步骤6.7：defenderDefeated && 攻击方存活）──
@@ -2789,7 +3054,7 @@ impl SkillPhaseResolver {
         Self::resolve_dragon_mark_buff(state, attacker_idx, &skill);
 
         // 步骤 9.5/9.6：选择系统（历史记录 + B 类额外触发 + 冷却写入）
-        Self::resolve_choice_system(state, engine, attacker_idx, &skill, skill_index);
+        Self::resolve_choice_system(state, engine, attacker_idx, &skill, skill_index, single_damage);
 
         if !Self::resolve_swift_releases(state, engine, attacker_idx, skill_index, &skill) { return false; }
 
@@ -2811,8 +3076,16 @@ impl SkillPhaseResolver {
         // 步骤12：额外迸发释放（双联脉冲等）
         // 主技能完全结算后，若迸发效果触发额外释放，递归执行。
         // 设置 is_extra_burst_execution 标志避免无限递归。
+        // ADR-571 D32：目标以应对防御技能预定承伤后脱离（如 应对！泡沫幻影）时，
+        // 主伤害结算后即离场，额外迸发释放不再追加（446769 T9 观测仅 1 次双联脉冲
+        // 28 伤；引擎旧逻辑追加第 2 次 28 → 56）。普通无脱离目标照常追加。
+        let defender_committed_exit = state
+            .phase_context
+            .committed_exit
+            .is_some_and(|(s, idx)| s == defender_idx && idx == state.sides[defender_idx].current_idx);
         if state.phase_context.pending_extra_burst_attacker == Some(attacker_idx)
             && !state.sides[attacker_idx].current_pet().fainted
+            && !defender_committed_exit
         {
             state.phase_context.pending_extra_burst_attacker = None;
             state.phase_context.is_extra_burst_execution = true;
@@ -2821,6 +3094,8 @@ impl SkillPhaseResolver {
             let again = Self::execute_skill_for_side(state, engine, attacker_idx, skill_index);
             state.phase_context.is_extra_burst_execution = false;
             if !again { return false; }
+        } else if state.phase_context.pending_extra_burst_attacker == Some(attacker_idx) {
+            state.phase_context.pending_extra_burst_attacker = None;
         }
 
         // 步骤12.5：踏雷「迸发复制·双联脉冲」通道（next_attack_extra_burst）——
@@ -3016,18 +3291,16 @@ impl SkillPhaseResolver {
             let counter_incoming_mod = {
                 // 第三参 = **技能系别**（偏振/绝对秩序按系别判定），不是技能分类
                 // （physical/magical）。对齐 Dart skill_phase_resolver.dart:3353 `counter.type`。
-                let base = engine.ability_hooks.get_incoming_damage_modifier(
+                // ADR-571 D34：防御技能减伤（incoming_damage_multiplier_this_turn）不作用于
+                // 受击反击（刺肤等）伤害——156844 T1 观测：帅帅魔偶 听桥 减伤60% 令地刺
+                // 主伤 110→44（×0.4），但石冠王蜥刺肤反击仍 48（未乘 0.4，旧实现 19）。
+                engine.ability_hooks.get_incoming_damage_modifier(
                     state,
                     counter_defender_idx,
                     &counter_skill_spec.r#type,
                     DamageSource::CounterAttack,
                     0,
-                );
-                // 防御技能减伤同样作用于反击伤害（与主伤害同乘区口径）
-                base * state.sides[counter_defender_idx]
-                    .current_pet()
-                    .incoming_damage_multiplier_this_turn
-                    .unwrap_or(1.0)
+                )
             };
 
             // 计算反击伤害：攻击者 = 原防守方精灵快照（阵亡也生效），
@@ -3239,6 +3512,44 @@ impl SkillPhaseResolver {
         }
     }
 
+    /// 当前状态下该侧使用 `skill` 是否会触发「迸发」（本次使用有效）。
+    ///
+    /// 判定 = 入场窗口内（入场回合 ~ 入场回合 + 1 回合 + 连续负荷延长 1 回合）且
+    /// 「技能自带 `has_burst` 或特性授予迸发（`grants_burst`）」；与
+    /// `execute_skill_for_side` 迸发判定块同源（该处也调用本函数）。
+    /// 入场窗口基准含下一回合：换入当回合（2.3）通常不能行动，实际首次行动在
+    /// 下一回合；语料实证 156844 T8 电弧、144236 T10 电弧（T7/T9 换入）均在
+    /// 换入次回合获得 +40 迸发威力（T3 delta=2 无迸发确认上界）。
+    ///
+    /// 供伤害预览（`boundary_common::preview`）/ 威胁估算（`predict_skill_damage`）/
+    /// 信念观测复用，避免电弧 +40 这类迸发固定威力只在实战结算生效、面板与 AI 看不见。
+    pub fn burst_active_for(
+        state: &BattleState,
+        engine: &BattleEngine,
+        side_idx: usize,
+        skill: &BattleSkillSpec,
+    ) -> bool {
+        let Some(side) = state.sides.get(side_idx) else {
+            return false;
+        };
+        let Some(pet) = side.pets.get(side.current_idx) else {
+            return false;
+        };
+        let burst_entry_turn = pet.burst_entry_turn;
+        if burst_entry_turn < 0 {
+            return false;
+        }
+        let burst_extend = if pet.trait_buffs.get("连续负荷").copied() == Some(1) {
+            1
+        } else {
+            0
+        };
+        if state.turn > burst_entry_turn + 1 + burst_extend {
+            return false;
+        }
+        skill.has_burst || engine.ability_hooks.grants_burst(state, side_idx, skill)
+    }
+
     /// 派生技能连击数（连击规则单一真相源）。
     ///
     /// 实时结算路径（本文件 [Self::execute_skill_for_side]）与预览路径
@@ -3426,6 +3737,10 @@ impl SkillPhaseResolver {
         // 查询技能效果的条件钩子
         let mut fixed_power_bonus = 0;
         let mut power_percent_delta = 0.0;
+        // 应对成功百分比威力（独立乘区；与条件/特性普通威力百分比不同通道）。
+        let mut counter_power_percent = 0.0;
+        // 天气通用威力加成改由后段 `Weather::water_power_bonus` 统一处理
+        // （#562：雨天单独增幅时先截尾再算本系；正算/威胁估算/反推三路共用）。
         // 能力等级/常驻「威力百分比」增益（对齐 Dart _buffPowerPercentDelta：
         // 「放晴」光系技能威力永久+50% 等，按 element_type 限定系别）
         let buff_power_percent = attacker.buff_power_percent_delta(skill);
@@ -3485,13 +3800,22 @@ impl SkillPhaseResolver {
                 // 应对百分比威力修正（如闪燃威力4倍 → +3.0）
                 let counter_percent =
                     effect.get_counter_success_power_percent_delta(state, attacker_idx, skill);
-                power_percent_delta += counter_percent;
                 // 应对固定威力加成（如灾厄+120）
                 let counter_flat =
                     effect.get_counter_success_fixed_power_bonus(state, attacker_idx, skill);
-                fixed_power_bonus += counter_flat;
+                // 官方表「应对！X」变体行若已把应对威力预乘进 power（虫击180/原90
+                // 等），power 本身已含百分比/固定加成，不能再叠一次；仅跳过威力
+                // 通道，无视抵抗/打断/连击等非威力语义仍照常执行。
+                if !skill.counter_power_preapplied {
+                    counter_power_percent += counter_percent;
+                    fixed_power_bonus += counter_flat;
+                } else if let Some(d) = capture.as_deref_mut() {
+                    d.push_channel("counter_success_preapplied", counter_percent, counter_flat, &skill.name);
+                }
                 if let Some(d) = capture.as_deref_mut() {
-                    d.push_channel("counter_success", counter_percent, counter_flat, &skill.name);
+                    if !skill.counter_power_preapplied {
+                        d.push_channel("counter_success", counter_percent, counter_flat, &skill.name);
+                    }
                 }
                 // 应对无视抵抗：type_modifier < 1.0 时提升至 1.0（克制倍率不变）
                 if effect.counter_success_ignores_resistance() {
@@ -3719,8 +4043,8 @@ impl SkillPhaseResolver {
                     .ability_hooks
                     .get_conditional_stat_bonus(state, side_idx, stat)
             },
-            power_percent_delta,
-            trait_power_delta,
+            power_percent_delta + trait_power_delta,
+            counter_power_percent,
             type_modifier_override,
             incoming_damage_modifier,
             total_fixed_power,
@@ -3728,12 +4052,12 @@ impl SkillPhaseResolver {
             capture.as_deref_mut(),
         );
         if let Some(d) = capture.as_deref_mut() {
-            // 特性**百分比**部分的拆分回填（ADR-334 契约修正 2026-11-10）：
-            // `power_percent_delta` 是含特性的合计，`trait_power_percent` 是其中特性那部分；
-            // 公式第二乘区是 `trait_power_delta`（修正通道，已由 calculate 填好）。
-            // 用户报障「变形活画 +30% 没标注」= 旧实现把修正通道塞进百分比字段，
-            // 推演里百分比恒 0、UI 与通道归因自相矛盾。
+            // ADR-561：常规威力%（含特性百分比 + 特性 get_power_modifier）统一进第一
+            // 乘区；第二乘区 = 应对成功百分比。三个子集字段只用于通道归属展示。
+            d.inputs.power_percent_delta = power_percent_delta + trait_power_delta;
             d.inputs.trait_power_percent_delta = trait_power_percent;
+            d.inputs.trait_power_modifier_delta = trait_power_delta;
+            d.inputs.counter_power_percent_delta = counter_power_percent;
         }
         // 减免前伤害（「无畏之心」减免转回复用）：减伤为 100% 时伤害被完全免疫，
         // 反推公式（÷ modifier）在 modifier=0 时不可用，故置位该标记的精灵
@@ -3754,8 +4078,8 @@ impl SkillPhaseResolver {
                         .ability_hooks
                         .get_conditional_stat_bonus(state, side_idx, stat)
                 },
-                power_percent_delta,
-                trait_power_delta,
+                power_percent_delta + trait_power_delta,
+                counter_power_percent,
                 type_modifier_override,
                 1.0,
                 total_fixed_power,
@@ -3771,13 +4095,13 @@ impl SkillPhaseResolver {
         let type_modifier = type_modifier_override.unwrap_or_else(|| {
             (engine.type_resolver)(&skill.r#type, &defender.spec.types)
         });
-        // 最终威力（对齐 Dart _resolveSkill 的 finalPower 返回值）：
-        // (basePower + fixedPowerDelta) × (1 + powerPercentDelta) × (1 + traitPowerDelta)，
-        // 其中 basePower = skill.power × skillPowerMultiplier（四舍五入）。
+        // 最终威力：
+        // (basePower + fixedPowerDelta) × (1 + 常规威力%合计) × (1 + 应对成功威力%)，
+        // 其中 basePower = skill.power × skillPowerMultiplier（四舍五入）。ADR-561。
         let final_power = (((skill.power as f64 * skill_power_mult).round() as i32
             + total_fixed_power) as f64
-            * (1.0 + power_percent_delta)
-            * (1.0 + trait_power_delta))
+            * (1.0 + power_percent_delta + trait_power_delta)
+            * (1.0 + counter_power_percent))
             .round() as i32;
         (damage, type_modifier, incoming_damage_modifier, final_power, raw_before_reduction)
     }
@@ -3991,6 +4315,38 @@ impl SkillPhaseResolver {
         ]);
         state.speed_duel_speeds_this_turn =
             Some(vec![engine.effective_speed(state, 0), engine.effective_speed(state, 1)]);
+    }
+
+    /// Gate 0 离线反事实 harness 单点（ADR-553）：直接复用真实结算路径
+    /// [`Self::calculate_damage`] 并采集 [`crate::models::damage_derivation::DamageDerivation`]，
+    /// 供 Pilot A 的 `leave-one-out` 通道反事实重算。
+    ///
+    /// 仅离线工具调用；热路径仍走 `calculate_damage(..., None)` 零分配。
+    /// 不改公式、不改产品运行时行为；事件时刻动态态重建的保真度由 spike 硬闸判定。
+    #[allow(clippy::too_many_arguments)]
+    pub fn offline_damage_with_derivation(
+        state: &BattleState,
+        engine: &BattleEngine,
+        attacker_idx: usize,
+        defender_idx: usize,
+        skill: &BattleSkillSpec,
+        effective_cost: i32,
+        next_attack_power_mult: f64,
+        next_attack_flat_bonus: i32,
+    ) -> (i32, crate::models::damage_derivation::DamageDerivation) {
+        let mut derivation = crate::models::damage_derivation::DamageDerivation::default();
+        let (damage, _, _, _, _) = Self::calculate_damage(
+            state,
+            engine,
+            attacker_idx,
+            defender_idx,
+            skill,
+            effective_cost,
+            next_attack_power_mult,
+            next_attack_flat_bonus,
+            Some(&mut derivation),
+        );
+        (damage, derivation)
     }
 }
 
@@ -4618,6 +4974,28 @@ mod tests {
     }
 
     #[test]
+    fn lock_still_applies_to_zero_power_and_status_releases() {
+        for (name, category) in [("零威力", "physical"), ("引燃", "status")] {
+            let mut state = make_state(None, Some("上锁"), name, 0, category, None);
+            state.sides[1].current_pet_mut().current_hp = 1;
+            use_skill(&mut state, &make_engine());
+            assert_eq!(state.sides[0].current_pet().skill_cooldowns.get(name), Some(&1));
+        }
+    }
+
+    #[test]
+    fn lock_checks_survival_after_the_direct_hit() {
+        for (hp, hits, expected) in [(100, 1, 1), (1, 1, 0), (15, 2, 0)] {
+            let mut state = make_state(None, Some("上锁"), "测试攻击", 10, "physical", Some(hits));
+            state.sides[1].current_pet_mut().current_hp = hp;
+            use_skill(&mut state, &make_engine());
+            let actor = state.sides[0].current_pet();
+            assert_eq!(actor.skill_cooldowns.get("测试攻击").copied().unwrap_or(0), expected,
+                "hp={hp}, hits={hits}");
+        }
+    }
+
+    #[test]
     fn test_ci_fu_counter_attack_per_hit() {
         // 防守方持刺肤：每受到 1 次攻击（含每段连击），对攻击方造成 50 威力无属性物理伤害
         let mut state = make_state(None, Some("刺肤"), "二连击", 10, "physical", Some(2));
@@ -4899,6 +5277,35 @@ mod tests {
         assert!(!state.sides[0].current_pet().pending_switch_out, "刚上场精灵的脱离标记应被清除");
     }
 
+    #[test]
+    fn test_charging_pet_is_not_forced_to_detach() {
+        // 2026-12-24 用户裁定：使用蓄力技能状态下的精灵不会被强制脱离。
+        let mut state = make_state_with_bench("聚能", "风隐", 2, 1, 1);
+        state.sides[0].current_pet_mut().charging_skill_index = Some(0);
+        let engine = make_engine();
+        let winner = engine.execute_turn(
+            &mut state,
+            BattleAction::UseSkill {
+                skill_index: 0,
+                use_resonance: false,
+                skill_choice: None,
+            },
+            BattleAction::UseSkill {
+                skill_index: 0,
+                use_resonance: false,
+                skill_choice: None,
+            },
+        );
+        assert!(winner.is_none(), "未分胜负");
+        assert_eq!(state.sides[0].current_idx, 0, "蓄力中的精灵不能被风隐脱离换下");
+        assert!(
+            !state.sides[0].current_pet().pending_switch_out,
+            "蓄力中精灵的脱离标记应被清除"
+        );
+        // side1（风隐使用方，未蓄力）仍正常脱离换人
+        assert_eq!(state.sides[1].current_idx, 1, "风隐使用方正常脱离换人");
+    }
+
     /// 分离式脱离端到端（2026-09-25 完整化）：释放「过载回路」→ 技能阶段步骤9.6
     /// 执行完整下场（清 buff + 三标记重设）→ 回合末完整返场（_activeSwitchEntry
     /// + burst_entry_turn）。
@@ -5093,6 +5500,63 @@ mod tests {
             "无入场标记时 is_swift 技能不应自动释放"
         );
         assert_eq!(state.sides[0].current_idx, 0, "首发精灵应保持在 idx 0");
+    }
+
+    /// Gate 0（ADR-553）：离线反事实 harness 与真实结算同值，通道归因确定性可序列化。
+    #[test]
+    fn gate0_offline_damage_harness_matches_realtime_and_captures_derivation() {
+        let engine = make_engine();
+        let state = make_state(None, None, "测试攻击", 100, "physical", None);
+        let skill = state.sides[0].pets[0].spec.skills[0].clone();
+        let realtime = SkillPhaseResolver::calculate_damage(
+            &state, &engine, 0, 1, &skill, 2, 1.0, 0, None,
+        )
+        .0;
+        let (offline, derivation) = SkillPhaseResolver::offline_damage_with_derivation(
+            &state, &engine, 0, 1, &skill, 2, 1.0, 0,
+        );
+        assert_eq!(realtime, offline, "离线包装必须与真实结算路径同值");
+        let (offline2, derivation2) = SkillPhaseResolver::offline_damage_with_derivation(
+            &state, &engine, 0, 1, &skill, 2, 1.0, 0,
+        );
+        assert_eq!(offline, offline2);
+        assert_eq!(derivation, derivation2, "同输入通道归因须逐字段一致");
+        let json = serde_json::to_string(&derivation).expect("derivation 可序列化");
+        assert!(json.contains("inputs"), "{json}");
+        assert!(json.contains("formula"), "{json}");
+    }
+
+    /// ADR-561 公式两乘区：常规威力%（技能条件 / 特性 get_power_modifier）加法合并进
+    /// 第一乘区，应对成功百分比独立第二乘区（顺风+扇风=+100% 加法；愿力冲击应对
+    /// +150% 与顺风 +50% 相乘）。
+    #[test]
+    fn power_percent_brackets_split_normal_additive_and_counter_multiplicative() {
+        let engine = make_engine();
+
+        // 顺风（trait get_power_modifier +0.5）+ 扇风（技能条件 +0.5）→ 同一乘区 +1.0。
+        let mut state = make_state(Some("顺风"), None, "扇风", 75, "physical", None);
+        state.phase_context.current_skill_first_idx = Some(0);
+        let skill = state.sides[0].pets[0].spec.skills[0].clone();
+        let (_, d) = SkillPhaseResolver::offline_damage_with_derivation(
+            &state, &engine, 0, 1, &skill, 2, 1.0, 0,
+        );
+        assert!((d.inputs.power_percent_delta - 1.0).abs() < 1e-9, "{d:?}");
+        assert!((d.inputs.trait_power_modifier_delta - 0.5).abs() < 1e-9, "{d:?}");
+        assert!((d.inputs.trait_power_percent_delta).abs() < 1e-9, "{d:?}");
+        assert!((d.inputs.counter_power_percent_delta).abs() < 1e-9, "{d:?}");
+        assert_eq!(d.formula.effective_power, 150, "75 × (1+0.5+0.5) = 150，不是 75×1.5×1.5");
+
+        // 愿力冲击应对成功 +150%（第二乘区）× 顺风 +50%（第一乘区）→ 80×1.5×2.5=300。
+        let mut state = make_state(Some("顺风"), None, "愿力冲击", 80, "physical", None);
+        state.phase_context.current_skill_first_idx = Some(0);
+        state.phase_context.counter_success_side = Some(0);
+        let skill = state.sides[0].pets[0].spec.skills[0].clone();
+        let (_, d) = SkillPhaseResolver::offline_damage_with_derivation(
+            &state, &engine, 0, 1, &skill, 2, 1.0, 0,
+        );
+        assert!((d.inputs.power_percent_delta - 0.5).abs() < 1e-9, "{d:?}");
+        assert!((d.inputs.counter_power_percent_delta - 1.5).abs() < 1e-9, "{d:?}");
+        assert_eq!(d.formula.effective_power, 300, "80 × (1+0.5) × (1+1.5) = 300");
     }
 
     /// 回归（2026-11-14 用户实机反馈）：绝对秩序只对**非本系**攻击减伤。

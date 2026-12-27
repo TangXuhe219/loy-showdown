@@ -6,6 +6,7 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.loyshowdown.core.data.SettingsDataStore
+import com.loyshowdown.core.data.constants.PrivacyPolicy
 import com.loyshowdown.core.data.constants.ServerConfig
 import com.loyshowdown.core.data.model.SkillGroupMode
 import com.loyshowdown.app.service.AppUpdateManager
@@ -651,14 +652,28 @@ internal class SettingsViewModel @Inject constructor(
 
     /**
      * 同意 / 撤回隐私政策（consented=false 撤回 → 服务端对上传端点返回 403，停止上传）。
-     * @param onDone 请求结束回调（true=成功）。
+     * @param policyVersion ADR-568：同意时携带的政策版本（账号级落库，换端不再重复弹门）；
+     *   默认 [PrivacyPolicy.VERSION]——设置页弹窗展示的就是当前版本全文。撤回时服务端忽略该字段。
+     * @param onDone 请求结束回调（true=成功）。**必须是最后一个参数**：既有调用点用尾随
+     *   lambda 写法 `setPrivacyConsent(false) { ok -> … }`，Kotlin 尾随 lambda 绑到最后一个
+     *   参数——若 policyVersion 置于其后会被误绑成 String? 而编译失败。
      */
-    fun setPrivacyConsent(consented: Boolean, onDone: (Boolean) -> Unit = {}) {
+    fun setPrivacyConsent(
+        consented: Boolean,
+        policyVersion: String? = if (consented) PrivacyPolicy.VERSION else null,
+        onDone: (Boolean) -> Unit = {},
+    ) {
         val token = authRepository.getAccessTokenValue() ?: run { onDone(false); return }
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isUpdatingConsent = true)
             try {
-                val resp = settingsApi.updatePrivacyConsent(mapOf("consented" to consented), token)
+                val body = buildMap<String, Any> {
+                    put("consented", consented)
+                    if (consented && !policyVersion.isNullOrEmpty()) {
+                        put("policy_version", policyVersion)
+                    }
+                }
+                val resp = settingsApi.updatePrivacyConsent(body, token)
                 val ok = resp.isSuccessful
                 if (ok && resp.body() != null) {
                     val json = resp.body()!!

@@ -57,6 +57,9 @@ data class ReadySlotPet(
     val key: String,
     val name: String,
     val types: List<String>,
+    /** 形态显示名（如「雪山附近的样子」）：同名多形态（4×卡瓦重）的形态级展示身份
+     *  （CORR-RECOG-003）；null/空 = 默认形态或来源无形态，不渲染形态行。 */
+    val formName: String? = null,
     /** false = 不可选为首发（如 AI 重连链路中的阵亡槽）。 */
     val enabled: Boolean = true,
 )
@@ -69,7 +72,8 @@ data class ReadySlotPet(
  *   → extraTop 插槽（AI 难度一次性选择）→ 主体（竖屏双方并排 + 中央详情在下 / 横屏三栏）
  *   → 状态行 → 底部操作栏（朝向切换 + 确认首发药丸钮）
  * - **无页级标题**（调用方不得再包标题顶栏）；倒计时 <10s 转警告色；已确认槽位锁定
- * - 敌方 6 槽仅 name/type（防作弊口径）；我方槽 ⓘ 接入 [detailContent] 中央详情
+ * - 敌方 6 槽仅 name/type/form_name（防作弊口径；form_name 在 PetPreviewSpec 契约白名单内，
+ *   多形态同名按槽可区分，CORR-RECOG-003）；我方槽 ⓘ 接入 [detailContent] 中央详情
  * - 横竖屏状态组件内置（rememberSaveable），与 Web `useBattleLayoutMode` 同语义
  *
  * ✅ 符合 L1-003（UI 仅渲染）、L1-016、L2-011（三模式复用不复制）、L2-018（令牌消费）、ADR-053
@@ -446,24 +450,38 @@ private fun ReadyTeamList(
                     .then(if (pet != null && !pet.enabled) Modifier.alpha(0.5f) else Modifier),
             ) {
                 // 槽位头像（2026-10-30 槽位卡升级，对齐 Web ReadySlot 加 PetAvatar）：
-                // PetHeadImage 按精灵名查本地三维资产映射（head_big→head→立绘→爪子兜底），
-                // 无需数据类新增字段；敌方按名查本地资产与 Android 各卡口径一致。
+                // PetHeadImage 按 (名, 形态) 查本地三维资产映射（head_big→head→立绘→爪子兜底），
+                // 形态缺席回落名字级（与 Android 各卡口径一致）。
                 if (pet != null) {
-                    PetHeadImage(petName = pet.name, size = 30.dp)
+                    PetHeadImage(petName = pet.name, formName = pet.formName?.takeIf { it.isNotBlank() }, size = 30.dp)
                 }
-                Text(
-                    text = pet?.name ?: stringResource(R.string.ready_unknown_pet),
-                    fontSize = 13.sp,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                    color = when {
-                        selected -> Color.White
-                        pet != null -> sideColor
-                        else -> LoyThemeColors.TextTertiary
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
+                // 形态级呈现（CORR-RECOG-003）：变体形态名随槽显示——多形态同名（4×卡瓦重）
+                // 按槽可区分；默认形态（formName 空）不加行，布局与旧版一致。
+                val formLabel = pet?.formName?.takeIf { it.isNotBlank() }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = pet?.name ?: stringResource(R.string.ready_unknown_pet),
+                        fontSize = 13.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = when {
+                            selected -> Color.White
+                            pet != null -> sideColor
+                            else -> LoyThemeColors.TextTertiary
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (formLabel != null) {
+                        Text(
+                            text = formLabel,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Normal,
+                            color = if (selected) Color.White.copy(alpha = 0.75f) else LoyThemeColors.TextTertiary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
                 pet?.types?.take(2)?.forEach { t ->
                     TypeIcon(type = t, zhName = Tokens.Type.zhNames[t] ?: t, size = 14.dp)
                 }

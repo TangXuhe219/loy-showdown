@@ -1,4 +1,4 @@
-//! `protocol-wire` —— 参考口径 / BE21 协议数据提取（**纯逻辑层，零平台依赖**）。
+//! `protocol-wire` —— RKPP / BE21 协议解包（**纯逻辑层，零平台依赖**）。
 //!
 //! 职责：把抓到的**单条连续会话字节流**切成协议帧、解密 `0x4013` 业务帧、定界 TGCP internal
 //! header，并如实产出结构统计。**不做 protobuf 语义解释**（E-07 语义未解，见 `tgcp` 模块说明）；
@@ -15,6 +15,8 @@
 //! - 出参契约与 `tools/protocol/schemas/session.schema.json` 同名同义（L1-012）。
 
 pub mod battle_action;
+/// et=4 伤害来源单点分类与帧/施放锚（ADR-553 Gate 0；离线只读工具消费）。
+pub mod damage_origin;
 /// 游戏内「羁绊排行」协议解码（0x0492；ADR-384/ADR-385，手写字段直读）。
 pub mod rankboard;
 pub mod battle_creatures;
@@ -61,7 +63,7 @@ pub mod devotion_buff;
 pub mod devotion_state;
 pub mod crypto;
 pub mod direction;
-/// buff/效果 id → 配置名（**自动生成**，`tools/protocol/gen_effect_names_from_refimpl.py`）。
+/// buff/效果 id → 配置名（**自动生成**，`tools/protocol/gen_effect_names_from_rkpp.py`）。
 /// 与桌面 `effectNames.generated.ts` 同一次运行、同一数据源生成（L1-016 单源）。
 pub mod effect_names_generated;
 /// 协议 buff → 引擎效果归一所需的配置事实（**自动生成**，同一生成器）：
@@ -90,6 +92,8 @@ pub mod pet_box;
 /// data_mapping_error | probe_inconclusive）。纯函数消费 `faint` 事件流，
 /// 离线（回放闸）与后续实时段（悬浮助手）共用同一实现（L1-016）。
 pub mod probe_rules;
+/// PVP 排名协议解码（0x462/0x460/0x46b；2026-12-25 名次补抓）。
+pub mod pvp_rank;
 pub mod round_assembly;
 pub mod session;
 pub mod starter;
@@ -185,6 +189,7 @@ pub use battle_creatures::{
     form_conf_seed_len, lineup_creatures_json, pet_conf_form_id, pet_conf_name,
     pet_conf_trait,
     round_creatures_json,
+    whitelist_pairs_json_by_slot,
     wish_strike_counter_dam_type,
     wish_strike_dam_type, BattleCreature, DynamicSkillEntry, FormConfMeta, LineupCreatures,
     RoundCreatures, WISH_STRIKE_COUNTER_ID_MAX, WISH_STRIKE_COUNTER_ID_MIN, WISH_STRIKE_ID_MAX,

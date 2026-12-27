@@ -134,7 +134,7 @@ pub struct AggregatePrior {
     /// 该层使用率之和（回退时按 members 取均值）。
     #[serde(default)]
     pub usage_share: f64,
-    /// P(skill | 层)：携带率边缘。
+    /// P(skill | 层)：使用率边缘。
     #[serde(default)]
     pub skill_share: HashMap<String, f64>,
     /// 该层常见组建（Top-K）。
@@ -188,6 +188,9 @@ pub struct SpeciesPrior {
     /// 血脉分布。
     #[serde(default)]
     pub bloodlines: HashMap<String, f64>,
+    /// 天分（个体加成类别）分布（类别名 → 占比；v2 使用率先验表带，缺失为空）。
+    #[serde(default)]
+    pub talents: HashMap<String, f64>,
     /// 性格分布（裸 30 性格名 → 占比；v2 新增）。
     #[serde(default)]
     pub natures: HashMap<String, f64>,
@@ -567,6 +570,7 @@ impl PriorBundle {
             }
             check_shares(&format!("species.{name}"), &sp.skill_share, &mut issues);
             check_shares(&format!("species.{name}.bloodlines"), &sp.bloodlines, &mut issues);
+            check_shares(&format!("species.{name}.talents"), &sp.talents, &mut issues);
             check_builds(&format!("species.{name}"), &sp.builds, &mut issues);
             check_natures(&format!("species.{name}"), &sp.natures, &mut issues);
             check_iv_patterns(&format!("species.{name}"), &sp.iv_patterns, &mut issues);
@@ -1000,6 +1004,8 @@ impl PriorBundle {
         let mut skill_share: HashMap<String, HashMap<String, f64>> = HashMap::new();
         let mut skill_priors: HashMap<String, Vec<BuildPriorEntry>> = HashMap::new();
         let mut bloodline_priors: HashMap<String, HashMap<String, f64>> = HashMap::new();
+        let mut nature_priors: HashMap<String, HashMap<String, f64>> = HashMap::new();
+        let mut talent_priors: HashMap<String, HashMap<String, f64>> = HashMap::new();
         let mut species_usage: HashMap<String, u32> = HashMap::new();
 
         for name in names {
@@ -1020,11 +1026,25 @@ impl PriorBundle {
                     effective.insert(skill.to_string(), est.value);
                 }
             }
-            skill_share.insert(name.clone(), effective);
+            skill_share.insert(name.clone(), effective.clone());
 
             let builds = self.builds_for(&name);
             if !builds.is_empty() {
                 skill_priors.insert(name.clone(), builds);
+            } else {
+                // 无组建先验（如使用率快照只给技能边际）→ 复用 `from_usage_json` 的
+                // 独立伯努利合成（单一实现 L1-016）；按使用率降序 + 名称升序保证确定性。
+                let mut shares: Vec<(String, f64)> =
+                    effective.iter().map(|(k, v)| (k.clone(), *v)).collect();
+                shares.sort_by(|a, b| {
+                    b.1.partial_cmp(&a.1)
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                        .then_with(|| a.0.cmp(&b.0))
+                });
+                if !shares.is_empty() {
+                    skill_priors
+                        .insert(name.clone(), BuildPriorDB::synthesize_skill_priors(&name, &shares));
+                }
             }
             if let Some(bl) = self.bloodline_for(&name) {
                 bloodline_priors.insert(name.clone(), bl.clone());
@@ -1032,6 +1052,12 @@ impl PriorBundle {
             if let Some(sp) = self.species.get(&name) {
                 let usage = if sp.pick_count > 0 { sp.pick_count } else { sp.n };
                 species_usage.insert(name.clone(), usage);
+                if !sp.natures.is_empty() {
+                    nature_priors.insert(name.clone(), sp.natures.clone());
+                }
+                if !sp.talents.is_empty() {
+                    talent_priors.insert(name.clone(), sp.talents.clone());
+                }
             }
         }
 
@@ -1041,6 +1067,8 @@ impl PriorBundle {
             resonance_priors: self.global.resonance.clone(),
             species_usage,
             skill_share,
+            nature_priors,
+            talent_priors,
         }
     }
 
@@ -2023,5 +2051,25 @@ mod tests {
         let b = PriorBundle::from_json(&v.to_string()).expect("部分 coverage 应可解析");
         assert_eq!(b.coverage.species_total, 3);
         assert_eq!(b.coverage.species_direct, 0, "缺失字段按 0");
+    }
+
+    /// ADR-534：`tools/export_usage_prior_bundle.py` 产出的使用率包必须通过契约校验；
+    /// 物化到 legacy 后技能/性格/天分先验齐全（缺文件跳过：公开树不含 assets）。
+    #[test]
+    fn usage_prior_bundle_asset_validates_and_materializes() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../assets/seed_data/prior_bundle.json"
+        );
+        let Ok(raw) = std::fs::read_to_string(path) else {
+            return;
+        };
+        let bundle = PriorBundle::from_json(&raw).expect("使用率先验包须通过契约校验");
+        assert!(bundle.species.len() > 100, "物种数异常: {}", bundle.species.len());
+        let legacy = bundle.to_build_prior_db();
+        assert!(!legacy.skill_share.is_empty());
+        assert!(!legacy.skill_priors.is_empty(), "无 builds 时须由技能边际合成组合先验");
+        assert!(!legacy.nature_priors.is_empty(), "性格先验须物化");
+        assert!(!legacy.talent_priors.is_empty(), "天分先验须物化");
     }
 }

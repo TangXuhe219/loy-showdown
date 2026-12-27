@@ -37,8 +37,19 @@ impl SkillEffectRegistry {
     }
 
     /// 按技能名解析技能效果实例。
+    ///
+    /// `应对！X` 变体技能（官方表独立 id/name）无独立注册时回退到基础名 `X`
+    /// （防御/状态效果与基础技同源；应对成功附加走 counter 钩子）。此前只精确查
+    /// 名字 ⇒ 应对！纤维化 等防御变体完全不执行减伤（Table2 T12 41 vs 210 实证）。
     pub fn resolve(&self, name: &str) -> Option<&dyn SkillEffect> {
-        self.effects.get(name).map(|b| b.as_ref())
+        if let Some(effect) = self.effects.get(name) {
+            return Some(effect.as_ref());
+        }
+        let base = BattleSkillSpec::base_skill_name(name);
+        if base != name {
+            return self.effects.get(base).map(|b| b.as_ref());
+        }
+        None
     }
 
     /// 检查技能是否为被动监听技能。
@@ -352,9 +363,9 @@ impl SkillEffectRegistry {
         // 第一批 - 应对状态效果（F类吸血）
         reg.register("撕裂", Box::new(super::skill_effects::SiLieSkillEffect));
         // 第一批 - 应对状态效果（G类属性变化）
-        reg.register("崩拳", Box::new(super::skill_effects::CounterStatBuffSkillEffect { target: 0, stat: "attack", delta: 10 }));
-        reg.register("裂石", Box::new(super::skill_effects::CounterStatBuffSkillEffect { target: 1, stat: "defense", delta: -8 }));
-        reg.register("跌落", Box::new(super::skill_effects::CounterStatBuffSkillEffect { target: 0, stat: "attack", delta: 5 }));
+        reg.register("崩拳", Box::new(super::skill_effects::CounterStatBuffSkillEffect { target: 0, stat: "attack", delta: 10, pre_damage: true, base_delta_when_not_counter: None }));
+        reg.register("裂石", Box::new(super::skill_effects::CounterStatBuffSkillEffect { target: 1, stat: "defense", delta: -8, pre_damage: false, base_delta_when_not_counter: None }));
+        reg.register("跌落", Box::new(super::skill_effects::CounterStatBuffSkillEffect { target: 0, stat: "attack", delta: 5, pre_damage: false, base_delta_when_not_counter: Some(-5) }));
         // 第一批 - 应对状态效果（多效果叠加）
         reg.register("地陷", Box::new(super::skill_effects::DiXianSkillEffect));
         // 第一批 - 应对状态效果（I类印记操作）
@@ -1005,6 +1016,14 @@ mod tests {
         assert!(reg.is_passive_watcher("test_skill"));
         assert!(!reg.is_passive_watcher("nonexistent"));
         assert_eq!(reg.registered_names().len(), 1);
+    }
+
+    /// 应对！变体无独立注册时回落基础技能效果（防御/状态同源）。
+    #[test]
+    fn test_resolve_counter_variant_falls_back_to_base() {
+        let reg = make_registry();
+        assert!(reg.resolve("应对！test_skill").is_some());
+        assert!(reg.resolve("应对！nonexistent").is_none());
     }
 
     #[test]

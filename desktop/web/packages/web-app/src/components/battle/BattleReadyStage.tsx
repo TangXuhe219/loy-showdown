@@ -374,9 +374,21 @@ function ReadySlot({
       {/* 槽位头像（2026-10-30 槽位卡升级：数据侧 iconUrl 早已就绪但渲染层从未消费；
           复用 shared-ui PetAvatar——图缺/敌方防作弊无图时首字占位，选中态填色上透明图仍可读） */}
       {pet && <PetAvatar name={pet.name} size={30} src={pet.iconUrl ?? undefined} />}
-      <span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: selected ? 700 : 500, color: selected ? '#FFFFFF' : pet ? color : colors.textTertiary, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}> 
-        {pet?.name ?? t('ready_unknown_pet')}
-      </span>
+      {/* 形态级呈现（CORR-RECOG-003）：变体形态名随槽显示——多形态同名（4×卡瓦重）
+          按槽可区分；默认形态（formName 空）不加行，布局与旧版一致。 */}
+      <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1 }}>
+        <span style={{ fontSize: 13, fontWeight: selected ? 700 : 500, color: selected ? '#FFFFFF' : pet ? color : colors.textTertiary, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          {pet?.name ?? t('ready_unknown_pet')}
+        </span>
+        {pet?.formName ? (
+          <span
+            data-testid={side === 'enemy' ? 'ready_enemy_slot_form' : 'ready_slot_form'}
+            style={{ fontSize: 10, fontWeight: 400, color: selected ? 'rgba(255,255,255,0.75)' : colors.textTertiary, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+          >
+            {pet.formName}
+          </span>
+        ) : null}
+      </div>
       {pet?.types.slice(0, 2).map((ty) => (
         <TypeIcon key={ty} type={ty} size={14} />
       ))}

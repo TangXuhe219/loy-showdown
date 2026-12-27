@@ -224,6 +224,8 @@ class OnlineBattleViewModel @Inject constructor(
         val petFormId: String,
         val name: String,
         val types: List<String>,
+        /** 形态显示名（PetForm.formName；空串 = 默认形态 → UI 不渲染形态行，CORR-RECOG-003）。 */
+        val formName: String? = null,
         val fainted: Boolean = false,
         // ── OP1-2（2026-09-03）：首发详情卡（六维/性格/特性/携带技能/克制六桶），
         //    对齐 Flutter ReadyPage 中央详情卡；六维 = PetForm 种族值原样直显（参考端 PetSpec 口径，
@@ -474,6 +476,8 @@ class OnlineBattleViewModel @Inject constructor(
                 petFormId = form.id,
                 name = form.petName,
                 types = types,
+                // 形态显示名（空串 = 默认形态 → null 不渲染形态行；CORR-RECOG-003）。
+                formName = form.formName.takeIf { it.isNotBlank() },
                 // ── OP1-2 详情（六维 = 种族值原样，参考端 PetSpec 口径） ──
                 hp = form.hp,
                 attack = form.attack,

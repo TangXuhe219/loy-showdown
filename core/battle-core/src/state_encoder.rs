@@ -135,11 +135,14 @@ pub struct StateEncoder;
 
 /// 迅捷就绪判定（两处 swift_ready 维度单点共用，对齐 `check_swift`）。
 ///
-/// 条件 = 主动换入当回合标记 `_activeSwitchEntry` 且按槽位序存在**能量足够**的
+/// 条件 = 主动换入当回合标记 `_activeSwitchEntry` 且按槽位序存在**冷却就绪 + 能量足够**的
 /// 迅捷技能。迅捷来源三类：①技能自带 `is_swift`；②一次性授予 `is_swift_granted`
 /// （ADR-042，释放后消费）；③**永久**授予（起飞加速/相争：本场首次使用的技能，
 /// 释放不消费——CORR-BATTLE-060，存于 `permanent_swift_skill_names`）。
+/// 冷却就绪（2026-12-25 随 `check_swift` 同步）：技能不在 `skill_cooldowns` 中，
+/// 防御类迅捷技另需防御共享冷却未锁（上回合用过防御技且无壁垒豁免时不可用）。
 fn swift_ready_for(pet: &PetBattleState, runtime_slots: &[&BattleSkillSpec]) -> bool {
+    let defense_locked = pet.used_defense_last_turn && !pet.defense_override_next_turn;
     pet.trait_buffs.contains_key("_activeSwitchEntry")
         && runtime_slots.iter().any(|s| {
             let granted = pet.permanent_swift_skill_names.contains(&s.name)
@@ -148,7 +151,10 @@ fn swift_ready_for(pet: &PetBattleState, runtime_slots: &[&BattleSkillSpec]) -> 
                     .get(&s.name)
                     .map(|o| o.is_swift_granted)
                     .unwrap_or(false);
-            (s.is_swift || granted) && pet.energy >= s.energy_cost.max(0)
+            (s.is_swift || granted)
+                && !pet.skill_cooldowns.contains_key(&s.name)
+                && !(s.is_defense() && defense_locked)
+                && pet.energy >= s.energy_cost.max(0)
         })
 }
 
@@ -1621,6 +1627,127 @@ impl StateEncoder {
         })
     }
 
+    /// K/K2/L 段共用的「按精灵身份（含后备）」伤害估算。
+    ///
+    /// 旧实现用零条件加成 / 零固定威力调用 `calculate_skill_damage`（登记债）：小模型
+    /// 完全看不见特性累积层数（超级电池 +40%/层）、技能永久覆写（落雷每次入场 +40）、
+    /// 迸发固定威力（电弧入场 +40）与特性条件面板。本函数在**不改 3008 维布局**的前提下
+    /// 把这些修正接入 K/K2/L：
+    /// - 在场精灵走引擎 hooks（含骰子/复合特性）；后备精灵按自身特性名查 `TraitRegistry`
+    ///   条件加成（不读错当前出战宠）；
+    /// - 威力通道补 `skill_power_delta` / `persistent_power_bonuses` / 下次攻击字段 /
+    ///   特性固定威力 / 条件固定威力 / 迸发固定威力（入场窗口判据与 `burst_active_for` 同源）；
+    /// - 未纳入（仍登记债）：`buff_power_flat_delta` / `buff_power_percent_delta` / 印记威力
+    ///   （黄金基线 fixture 含 PowerUp buff，纳入会改变既有特征值）。
+    #[allow(clippy::too_many_arguments)]
+    fn encoded_skill_damage(
+        state: &BattleState,
+        engine: &BattleEngine,
+        attacker_side: usize,
+        defender_side: usize,
+        attacker: &PetBattleState,
+        defender: &PetBattleState,
+        skill: &BattleSkillSpec,
+        attacker_is_current: bool,
+        defender_is_current: bool,
+    ) -> i32 {
+        use crate::abilities::trait_registry_singleton;
+        let cond = |side_idx: usize, stat: &str| -> f64 {
+            if side_idx == attacker_side {
+                if attacker_is_current {
+                    engine
+                        .ability_hooks
+                        .get_conditional_stat_bonus(state, attacker_side, stat)
+                } else {
+                    trait_registry_singleton().conditional_stat_bonus_for(
+                        attacker.spec.trait_name.as_deref(),
+                        attacker,
+                        stat,
+                    )
+                }
+            } else if defender_is_current {
+                engine
+                    .ability_hooks
+                    .get_conditional_stat_bonus(state, defender_side, stat)
+            } else {
+                trait_registry_singleton().conditional_stat_bonus_for(
+                    defender.spec.trait_name.as_deref(),
+                    defender,
+                    stat,
+                )
+            }
+        };
+        let mut power_percent = if attacker_is_current {
+            engine
+                .ability_hooks
+                .get_power_percent_delta(state, attacker_side, skill)
+        } else {
+            0.0
+        };
+        power_percent += attacker.buff_power_percent_delta(skill);
+        if let Some(m) = attacker.next_attack_power_multiplier {
+            if m > 0.0 {
+                power_percent += m - 1.0;
+            }
+        }
+        let trait_power = if attacker_is_current {
+            engine
+                .ability_hooks
+                .get_power_modifier(state, attacker_side, skill)
+        } else {
+            0.0
+        };
+        let mut fixed = attacker.skill_power_delta(skill) + attacker.power_flat_delta(skill);
+        if let Some(b) = attacker.next_attack_power_flat_bonus {
+            fixed += b;
+        }
+        if attacker_is_current {
+            fixed += engine
+                .ability_hooks
+                .get_fixed_power_modifier(state, attacker_side, skill);
+        }
+        if let Some(effect) = engine.skill_effect_registry.resolve(&skill.name) {
+            if attacker_is_current && !effect.is_choice_skill() {
+                fixed += effect.get_conditional_fixed_power_bonus(state, attacker_side, skill);
+            }
+            let burst_active = if attacker_is_current {
+                crate::engine::skill_phase_resolver::SkillPhaseResolver::burst_active_for(
+                    state,
+                    engine,
+                    attacker_side,
+                    skill,
+                )
+            } else {
+                let extend = if attacker.trait_buffs.get("连续负荷").copied() == Some(1) {
+                    1
+                } else {
+                    0
+                };
+                skill.has_burst
+                    && attacker.burst_entry_turn >= 0
+                    && state.turn <= attacker.burst_entry_turn + 1 + extend
+            };
+            if burst_active {
+                fixed += effect.get_burst_fixed_power_bonus(state, attacker_side, skill);
+            }
+        }
+        engine.calculate_skill_damage(
+            attacker,
+            defender,
+            skill,
+            attacker_side,
+            defender_side,
+            &cond,
+            power_percent + trait_power,
+            0.0,
+            None,
+            1.0,
+            fixed,
+            attacker.skill_power_multiplier(skill),
+            None,
+        )
+    }
+
     /// 单侧击杀竞赛量（对**敌方当前在场**精灵结算;[attacker_side] 视角）。
     fn kill_race_side(
         state: &BattleState,
@@ -1643,21 +1770,16 @@ impl StateEncoder {
             if skill.power <= 0 || skill.is_status() || skill.name == "聚能" {
                 continue;
             }
-            let damage = engine.calculate_skill_damage(
+            let damage = Self::encoded_skill_damage(
+                state,
+                engine,
+                attacker_side,
+                1 - attacker_side,
                 a,
                 d,
                 skill,
-                attacker_side,
-                1 - attacker_side,
-                &|_, _| 0.0, // 条件被动通道（与 MCTS 击杀启发式同口径）
-                0.0,
-                0.0,
-                None,
-                1.0,
-                0,
-                1.0,
-                // ADR-334：编码/启发式热路径不采集推演。
-                None,
+                true,
+                true,
             );
             if damage <= 0 {
                 continue;
@@ -1716,21 +1838,16 @@ impl StateEncoder {
                         if skill.power <= 0 || skill.is_status() || skill.name == "聚能" {
                             continue;
                         }
-                        let damage = engine.calculate_skill_damage(
+                        let damage = Self::encoded_skill_damage(
+                            state,
+                            engine,
+                            attacker_view,
+                            defender_view,
                             pet,
                             d,
                             skill,
-                            attacker_view,
-                            defender_view,
-                            &|_, _| 0.0,
-                            0.0,
-                            0.0,
-                            None,
-                            1.0,
-                            0,
-                            1.0,
-                            // ADR-334：热路径不采集推演。
-                            None,
+                            false,
+                            true,
                         );
                         if damage as f64 > best_damage {
                             best_damage = damage as f64;
@@ -1778,21 +1895,16 @@ impl StateEncoder {
                 if skill.power <= 0 || skill.is_status() || skill.name == "聚能" {
                     continue;
                 }
-                let damage = engine.calculate_skill_damage(
+                let damage = Self::encoded_skill_damage(
+                    state,
+                    engine,
+                    attacker_side,
+                    1 - attacker_side,
                     pet,
                     d,
                     &skill,
-                    attacker_side,
-                    1 - attacker_side,
-                    &|_, _| 0.0,
-                    0.0,
-                    0.0,
-                    None,
-                    1.0,
-                    0,
-                    1.0,
-                    // ADR-334：热路径不采集推演。
-                    None,
+                    false,
+                    true,
                 );
                 if damage as f64 > best_damage {
                     best_damage = damage as f64;
@@ -1852,21 +1964,16 @@ impl StateEncoder {
                             if target.is_placeholder || target.fainted {
                                 continue;
                             }
-                            let damage = engine.calculate_skill_damage(
+                            let damage = Self::encoded_skill_damage(
+                                state,
+                                engine,
+                                *attacker,
+                                defender,
                                 a_pet,
                                 target,
                                 skill,
-                                *attacker,
-                                defender,
-                                &|_, _| 0.0,
-                                0.0,
-                                0.0,
-                                None,
-                                1.0,
-                                0,
-                                1.0,
-                                // ADR-334：热路径不采集推演。
-                                None,
+                                a_slot == a_side.current_idx,
+                                d_slot == d_side.current_idx,
                             );
                             if damage <= 0 {
                                 continue;
@@ -2124,6 +2231,7 @@ mod tests {
             switched_in_this_turn: HashSet::new(),
             pets_triggered_trait_this_turn: HashSet::new(),
             used_attack_skill_this_turn: HashSet::new(),
+            used_attack_skill_pets_this_turn: HashSet::new(),
             used_status_skill_this_turn: HashSet::new(),
             counter_success_side_this_turn: None,
             skill_first_idx_this_turn: None,
@@ -2216,6 +2324,7 @@ mod tests {
             has_additional_effects: false, dynamic_neighbors: false, legendary_exclusive: false,
             transmission: 0,
             has_burst: false,
+            counter_power_preapplied: false,
             counter_type: String::new(),
             is_combo: false,
             is_interrupt: false,
@@ -2235,6 +2344,7 @@ mod tests {
             spec: BattlePetSpec {
                 id: String::new(),
                 form_uid: None,
+                form_name: None,
                 name: String::new(),
                 types: vec!["normal".to_string()],
                 level: 1,
@@ -2484,6 +2594,7 @@ mod tests {
             switched_in_this_turn: HashSet::new(),
             pets_triggered_trait_this_turn: HashSet::new(),
             used_attack_skill_this_turn: HashSet::new(),
+            used_attack_skill_pets_this_turn: HashSet::new(),
             used_status_skill_this_turn: HashSet::new(),
             counter_success_side_this_turn: None,
             skill_first_idx_this_turn: None,
@@ -2919,6 +3030,60 @@ mod tests {
         // 派生量：双方均杀得动时 margin 可算（攻方 HP200/攻100 vs 守方 HP100/攻50）
         let m = s.kill_race_margin_turns();
         assert!(m.is_some(), "测试态双方均应可击杀");
+    }
+
+    /// 2026-12-26：K 段（小模型价值网输入）必须消费特性层数（超级电池）、永久威力覆写
+    /// （落雷）与迸发固定威力（电弧）——旧实现零条件加成/零固定威力调用，实机看不到
+    /// 波普鹿叠层后的致死威胁。
+    #[test]
+    fn kill_race_features_see_trait_stacks_skill_power_delta_and_burst() {
+        let enc = StateEncoder;
+        // 低攻值避免单发伤害比在 min(2.0)/2.0 处饱和（100 攻会恒 1.0）。
+        let baseline = kill_race_test_state(30);
+        let base_k = enc.encode(&baseline, 0);
+
+        // 超级电池 3 层（+120% 双攻）→ 我方单发伤害比与 htk 特征应上升。
+        let mut with_trait = baseline.clone();
+        with_trait.sides[0].pets[0].spec.trait_name = Some("超级电池".to_string());
+        with_trait.sides[0].pets[0].trait_buffs.insert("超级电池".to_string(), 3);
+        let trait_k = enc.encode(&with_trait, 0);
+        assert!(
+            trait_k[StateEncoder::K_OFF] > base_k[StateEncoder::K_OFF] + 1e-6,
+            "超级电池 3 层应提高 K 段伤害比：base={} trait={}",
+            base_k[StateEncoder::K_OFF],
+            trait_k[StateEncoder::K_OFF]
+        );
+
+        // 落雷永久威力 +80（每次入场 +40 ×2）→ 伤害比上升。
+        let mut with_override = baseline.clone();
+        with_override.sides[0].pets[0].spec.skills[0].name = "落雷".to_string();
+        let mut ov = crate::models::skill_override::SkillOverride::new();
+        ov.power_delta = 80;
+        with_override.sides[0].pets[0]
+            .skill_overrides
+            .insert("落雷".to_string(), ov);
+        let override_k = enc.encode(&with_override, 0);
+        assert!(
+            override_k[StateEncoder::K_OFF] > base_k[StateEncoder::K_OFF] + 1e-6,
+            "落雷威力覆写应提高 K 段伤害比：base={} override={}",
+            base_k[StateEncoder::K_OFF],
+            override_k[StateEncoder::K_OFF]
+        );
+
+        // 电弧迸发（入场窗口内 +40）→ 伤害比上升；窗口外回落。
+        let mut with_burst = baseline.clone();
+        with_burst.sides[0].pets[0].spec.skills[0].name = "电弧".to_string();
+        with_burst.sides[0].pets[0].spec.skills[0].has_burst = true;
+        with_burst.sides[0].pets[0].burst_entry_turn = with_burst.turn;
+        let burst_k = enc.encode(&with_burst, 0);
+        with_burst.sides[0].pets[0].burst_entry_turn = -1;
+        let no_burst_k = enc.encode(&with_burst, 0);
+        assert!(
+            burst_k[StateEncoder::K_OFF] > no_burst_k[StateEncoder::K_OFF] + 1e-6,
+            "电弧迸发应提高 K 段伤害比：burst={} no_burst={}",
+            burst_k[StateEncoder::K_OFF],
+            no_burst_k[StateEncoder::K_OFF]
+        );
     }
 
     /// K 段语义：攻击方有伤害 → per_skill > 0 且 htk 落在 (0,1]。

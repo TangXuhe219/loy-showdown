@@ -297,6 +297,15 @@ impl AbilityHooks for TraitAwareHooks {
     fn check_swift(&self, state: &BattleState, side_idx: usize) -> Option<SwiftResult> {
         let pet = state.sides[side_idx].current_pet();
 
+        // 回放观测抑制（session_replay_driver 写入的临时标记，生产恒无）：
+        // 协议换人动作未带 swiftSkillId ⇒ 本回合实际未释放迅捷；不得由引擎
+        // 自行在技能面里扫出 isSwift 技能补放。375124 T17 铁证：雪之巨人换入，
+        // 技能面含 龙卷风(index9, isSwift)，但协议 switch 无 swiftSkillId，观测
+        // 未用龙卷风（仅结晶水+挨打）；旧自动迅捷多出 65 伤害 only_engine。
+        if pet.trait_buffs.contains_key("_obsNoAutoSwift") {
+            return None;
+        }
+
         // 1. 先查询特性迅捷
         if let Some(t) = self.trait_of(state, side_idx) {
             let trait_result = t.check_swift(state, side_idx);
@@ -321,9 +330,14 @@ impl AbilityHooks for TraitAwareHooks {
             return None;
         }
 
-        // 遍历 runtimeSkills 找第一个 isSwift（或被授予迅捷，ADR-042）且能量足够的技能
-        // 注意：此处使用 spec.skills 作为简化，实际应使用 runtimeSkills
-        for (i, skill) in pet.spec.skills.iter().enumerate() {
+        // 遍历 runtimeSkills（携带覆写 + 追加技，与动作/结算索引空间同源）找第一个
+        // isSwift（或被授予迅捷，ADR-042）且**冷却就绪/能量足够**的技能。
+        // 2026-12-25（CORR-BATTLE-014 已登记缺口收口）：①索引改用 runtime 槽位序
+        // （旧实现用 spec.skills 简化序，授予技/覆盖面错位）；②冷却就绪校验：
+        // 任意技能在 `skill_cooldowns` 中不可自动释放；防御类迅捷技（风墙等）另需
+        // 防御技能共享冷却就绪（上回合用过防御技且无壁垒豁免时全防御技不可用）。
+        let defense_locked = pet.used_defense_last_turn && !pet.defense_override_next_turn;
+        for (i, skill) in pet.runtime_skills_refs().into_iter().enumerate() {
             // 迅捷来源：①技能自带 is_swift；②一次性授予 is_swift_granted（ADR-042，
             // 释放后消费）；③**永久**授予（起飞加速/相争，首次使用后常驻、释放不消费，
             // 存于 PetBattleState.permanent_swift_skill_names，跨换人存活）。
@@ -334,6 +348,12 @@ impl AbilityHooks for TraitAwareHooks {
                     .map(|o| o.is_swift_granted)
                     .unwrap_or(false);
             if !skill.is_swift && !granted_swift {
+                continue;
+            }
+            if pet.skill_cooldowns.contains_key(&skill.name) {
+                continue;
+            }
+            if skill.is_defense() && defense_locked {
                 continue;
             }
             // 有效能耗 = 原始能耗 - 特性减免等，不低于 0
@@ -660,15 +680,15 @@ impl AbilityHooks for TraitAwareHooks {
         side_idx: usize,
         skill: &BattleSkillSpec,
     ) -> i32 {
-        // 场内全场连击数覆盖查询（如"无差别过滤"）
-        for holder_side in 0..2 {
-            let holder_side_state = &state.sides[holder_side];
-            if holder_side_state.current_pet().fainted || holder_side_state.skip_to_end {
-                continue;
-            }
-            if let Some(t) = self.trait_of(state, holder_side) {
-                if let Some(override_val) = t.get_hit_count_override(state, side_idx, skill) {
-                    return override_val.max(1).min(999);
+        // 己方在场连击数覆盖（无差别过滤/强制过滤；ADR-561 实测：仅作用于持有者
+        // 所在侧——129706/317184 中泥吼牙/吸泥鸥在敌方场上时，我方攻击观测仍是
+        // 单段/原连击数，而持有者己方攻击才固定为 2 段）。
+        if let Some(holder_side_state) = state.sides.get(side_idx) {
+            if !holder_side_state.current_pet().fainted && !holder_side_state.skip_to_end {
+                if let Some(t) = self.trait_of(state, side_idx) {
+                    if let Some(override_val) = t.get_hit_count_override(state, side_idx, skill) {
+                        return override_val.max(1).min(999);
+                    }
                 }
             }
         }
@@ -1693,6 +1713,67 @@ mod tests {
         assert!(hooks.check_swift(&state, 0).is_none());
     }
 
+    /// 2026-12-25：迅捷自动释放的冷却门（CORR-BATTLE-014 登记缺口收口）：
+    /// 技能在 `skill_cooldowns` 中 / 防御类迅捷技遇防御共享冷却 ⇒ 不触发；
+    /// 索引按 runtime 槽位序（carried_skills_override / 追加技与结算同源）。
+    #[test]
+    fn check_swift_respects_cooldown_and_runtime_index() {
+        use crate::models::battle_skill_spec::BattleSkillSpec;
+        let hooks = TraitAwareHooks::new(TraitRegistry::default_registry());
+        let mut state = make_test_state();
+        state.turn = 3;
+        let skill = |name: &str, cat: &str, swift: bool, cost: i32| BattleSkillSpec {
+            id: name.to_string(),
+            name: name.to_string(),
+            power: 0,
+            r#type: "flying".to_string(),
+            category: cat.to_string(),
+            energy_cost: cost,
+            is_swift: swift,
+            ..Default::default()
+        };
+        {
+            let pet = state.sides[0].current_pet_mut();
+            pet.spec.skills = vec![skill("风墙", "defense", true, 2)];
+            pet.energy = 10;
+            pet.trait_buffs.insert("_activeSwitchEntry".to_string(), 1);
+            pet.burst_entry_turn = 3;
+        }
+        assert_eq!(
+            hooks.check_swift(&state, 0).map(|r| r.skill_index),
+            Some(0),
+            "无冷却时风墙可自动释放"
+        );
+        // 技能冷却中 → 不自动释放
+        state.sides[0]
+            .current_pet_mut()
+            .skill_cooldowns
+            .insert("风墙".to_string(), 1);
+        assert!(hooks.check_swift(&state, 0).is_none(), "风墙冷却中不得自动释放");
+        // 冷却就绪但上回合用了防御技（共享冷却锁）→ 防御类迅捷技不可用
+        state.sides[0].current_pet_mut().skill_cooldowns.clear();
+        state.sides[0].current_pet_mut().used_defense_last_turn = true;
+        assert!(hooks.check_swift(&state, 0).is_none(), "防御共享冷却锁定防御类迅捷技");
+        // 壁垒豁免（defense_override_next_turn）→ 可用
+        state.sides[0].current_pet_mut().defense_override_next_turn = true;
+        assert_eq!(hooks.check_swift(&state, 0).map(|r| r.skill_index), Some(0));
+        // runtime 槽序：carried_skills_override 中的迅捷技按 runtime 下标返回
+        {
+            let pet = state.sides[0].current_pet_mut();
+            pet.used_defense_last_turn = false;
+            pet.defense_override_next_turn = false;
+            pet.carried_skills_override = Some(vec![
+                skill("普通技", "status", false, 1),
+                skill("飞羽", "status", true, 1),
+            ]);
+        }
+        assert_eq!(
+            hooks.check_swift(&state, 0).map(|r| r.skill_index),
+            Some(1),
+            "迅捷索引应取 runtime 槽位序而非 spec.skills 简化序"
+        );
+    }
+
     #[test]
     fn test_get_hit_count_override() {
         let mut reg = TraitRegistry::new();
@@ -1716,6 +1797,31 @@ mod tests {
             hooks.get_hit_count(&state, 0, &BattleSkillSpec::default()),
             1
         );
+    }
+
+    /// ADR-561：连击数覆盖（无差别过滤/强制过滤）只作用于持有者所在侧。
+    /// 旧实现遍历双方场上特性，敌方持有「无差别过滤」会把我方单段攻击翻成 2 段。
+    #[test]
+    fn hit_count_override_only_applies_to_holders_own_side() {
+        let hooks = TraitAwareHooks::new(TraitRegistry::default_registry());
+        let mut state = make_test_state();
+        // 无差别过滤只覆盖连击技（ADR-566：非连击技返回 None，保留原 1 段）。
+        let skill = BattleSkillSpec { is_combo: true, ..Default::default() };
+        state.sides[1].current_pet_mut().spec.trait_name = Some("无差别过滤".to_string());
+
+        assert_eq!(
+            hooks.get_hit_count(&state, 0, &skill),
+            1,
+            "敌方持有无差别过滤不得改我方攻击段数"
+        );
+        assert_eq!(
+            hooks.get_hit_count(&state, 1, &skill),
+            2,
+            "持有者己方攻击固定为 2 段"
+        );
+
+        state.sides[1].current_pet_mut().fainted = true;
+        assert_eq!(hooks.get_hit_count(&state, 1, &skill), 1, "阵亡持有者不生效");
     }
 
     #[test]

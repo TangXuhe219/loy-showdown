@@ -343,3 +343,48 @@ fn rain_truncates_water_power_before_stab() {
         }
     }
 }
+
+/// 公开仓 #561（@pack-carben）复现验证：得寸进尺雨强（conditional "attack" +1.0）与
+/// 力量增效物攻正等级（+10 层 = +1.0）走 ADR-565 **同通道加法合并** → 雨+增效 = ×3.0、
+/// 单项 = ×2.0；旧实现两倍区相乘 = ×4.0，与实机观测比 162/108 = 1.5 = 3.0/2.0 矛盾。
+/// 合成固定输入（物攻 191 / 物防 175）下的期望绝对值：雨末 216、雨停 108（=191/175 通道下）。
+#[test]
+fn de_cun_jin_chi_rain_and_physical_boost_add_instead_of_multiply() {
+    use battle_core::models::battle_state::Weather;
+    let rank = |rain: bool, boost: bool| -> f64 {
+        let engine = engine();
+        let mut state = battle_with_my_trait(
+            "得寸进尺",
+            vec![typed_skill("先发制人", 55, "normal"), skill("力量增效", 0, 1, "status")],
+            vec![],
+        );
+        if rain {
+            state.weather = Weather::Rain;
+            state.weather_turns = 6;
+        }
+        if boost {
+            engine.execute_pre_action(&mut state);
+            engine.execute_turn(&mut state, use_skill(1), BattleAction::Wait);
+        }
+        engine.execute_pre_action(&mut state);
+        engine.execute_turn(&mut state, use_skill(0), BattleAction::Wait);
+        state
+            .events
+            .iter()
+            .rev()
+            .find_map(|e| match e {
+                BattleEvent::Damage {
+                    derivation: Some(d), ..
+                } => Some(d.inputs.attack_defense_rank_modifier),
+                _ => None,
+            })
+            .expect("physical hit carries derivation")
+    };
+    assert!((rank(false, false) - 1.0).abs() < 1e-9, "baseline = 1.0");
+    assert!((rank(true, false) - 2.0).abs() < 1e-9, "仅雨 = 1+1.0 = 2.0");
+    assert!((rank(false, true) - 2.0).abs() < 1e-9, "仅增效 = 1+1.0 = 2.0");
+    assert!(
+        (rank(true, true) - 3.0).abs() < 1e-9,
+        "雨+增效加法合并 = 3.0（旧乘法 4.0 ≠ 观测 162/108）"
+    );
+}

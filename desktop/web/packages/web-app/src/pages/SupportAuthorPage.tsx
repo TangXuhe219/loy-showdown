@@ -24,6 +24,7 @@ import { colors, spacing, typography, HarmonyCard, useToast, borderRadius } from
 import { isDesktopRuntime } from '../api/logUpload';
 import { assetUrl } from '../utils/assetPath';
 import { buildShareUrl } from '../utils/shareUrl';
+import WishBottle from '../components/support/WishBottle';
 
 /** 收款码图（web-app public/assets/images/support/，桌面壳构建时随 public/assets 镜像进 dist）。 */
 const ALIPAY_QR_SRC = '/assets/images/support/alipay_qr.jpg';
@@ -208,6 +209,9 @@ export default function SupportAuthorPage() {
           </>
         )}
       </div>
+
+      {/* Section 2.5: 点亮许愿瓶（ADR-566：情绪化计数 + 登记入口 + 署名墙） */}
+      <WishBottle />
 
       {/* Section 3: 推荐给好友 */}
       <div style={{ marginBottom: spacing.xl }}>

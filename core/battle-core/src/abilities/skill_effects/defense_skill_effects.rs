@@ -134,14 +134,49 @@ impl SkillEffect for XuJiaPoChanSkillEffect {
     }
 }
 
-/// 不可接触 — 减伤50%，敌方每有 1 层中毒本技能减伤 +10%，应对攻击。
+/// 不可接触 — 减伤50%，敌方每有 1 层中毒效果本技能减伤 +10%，应对攻击。
 ///
-/// 动态减伤：`1 - (0.50 + 0.10 × 敌方中毒层数)`，下限 0（完全免伤）。
+/// 官方配置口径（SKILL_CONF 7120250 / 应对！7120251，2026-12-25 解包验证）：
+/// - 减伤层数 = 5（基础 50%）+ 敌方「中毒效果」层数（`20070010` 中毒状态 +
+///   `20070011/20070012` 中毒印记，三者同属 BGS_POISON；应对！变体 `20400160`
+///   的 order-40 源 buff 列表显式包含三者）× 每层 10%（`20110390`，上限 99 层；
+///   最终减伤由 [`reduce`] 钳在 100%）。
+/// - 动态加伤只在**应对成功**时成立：只有应对！变体带 `20400160`；本体 7120250
+///   协议实测固定 5 层（50%），非应对施放不按毒层加成。
+/// - 顺序：先手使用技能 → 深层侵蚀「使用技能后」附毒（印记×2 层的中毒状态）
+///   → order-40 动态 buff 重算减伤层数 → 对手攻击结算。故动态重算放在
+///   [`SkillEffect::refresh_after_status_skill_used`]（特性广播之后、对手伤害前）。
 pub struct BuKeJieChuSkillEffect;
 impl SkillEffect for BuKeJieChuSkillEffect {
     fn apply_status_effect(&self, ctx: &mut dyn EffectContext, attacker_idx: usize, _skill: &BattleSkillSpec) {
-        let poison = ctx.get_poison_stacks(ctx.opponent_index(attacker_idx));
-        reduce(ctx, attacker_idx, 0.50 + 0.10 * poison as f64);
+        // 本体基础减伤 50%（固定 5 层）；动态部分在行动尾部按应对成功 + 实时中毒层数重算。
+        reduce(ctx, attacker_idx, 0.50);
+    }
+
+    fn refresh_after_status_skill_used(
+        &self,
+        ctx: &mut dyn EffectContext,
+        attacker_idx: usize,
+        _defender_idx: usize,
+        _skill: &BattleSkillSpec,
+        counter_success: bool,
+    ) {
+        let (layers, reduction) = if counter_success {
+            let opp = ctx.opponent_index(attacker_idx);
+            let poison_status = ctx.get_poison_stacks(opp);
+            let poison_marks = ctx.get_mark_stacks(opp, MarkType::Poison);
+            let layers = (poison_status + poison_marks).max(0) as f64;
+            (layers, 0.50 + 0.10 * layers)
+        } else {
+            (0.0, 0.50)
+        };
+        reduce(ctx, attacker_idx, reduction);
+        ctx.add_log(format!(
+            "    [不可接触] 应对成功={} 减伤→{:.0}%（基础50% + 10%×中毒效果{}层）",
+            counter_success,
+            reduction.clamp(0.0, 1.0) * 100.0,
+            layers as i32
+        ));
     }
 }
 
@@ -315,7 +350,11 @@ impl SkillEffect for PengShaSkillEffect {
     }
 
     fn apply_on_counter_success(&self, ctx: &mut dyn EffectContext, _attacker_idx: usize, defender_idx: usize, _skill: &BattleSkillSpec, _result: &crate::models::damage_result::DamageResult) {
-        ctx.add_moe_stacks(defender_idx, 1);
+        // ADR-571 D32：应对成功触发的萌化在**承伤结算之后**才进入攻击方形态
+        // （119706 T27：404 趁火打劫按承伤前物攻 181 结算每段 10，随后才萌化；
+        // 旧实现防御技先手执行时立即换形态 → 按 163 算每段 9）。先挂待结算键，
+        // 攻击方本次伤害结算完（或回合末兜底）再真正 add_moe_stacks。
+        ctx.add_trait_buff(defender_idx, "_pengsha_pending_moe", 1);
     }
 }
 

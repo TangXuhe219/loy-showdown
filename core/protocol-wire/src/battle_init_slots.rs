@@ -36,6 +36,7 @@
 
 use crate::lineup::{children, printable_name};
 use crate::wire_walk::{walk_proto, WireValue, WIRE_LENGTH_DELIMITED, WIRE_VARINT};
+use std::collections::BTreeMap;
 
 /// `0x1316`（十进制 4886，s2c）——`ZoneBattleEnterNotify`。
 pub const ENTER_MSG_TYPE: u16 = 0x1316;
@@ -273,6 +274,88 @@ pub fn slot_of_pet_id(pet_id: u64) -> Option<u8> {
         401..=406 => Some((pet_id - 401) as u8),
         _ => None,
     }
+}
+
+/// `0x1316` 初始能量（`BattlePetInfo.f2 PetData` → `f33 energy`）。
+///
+/// Gate 1 动态态离线导出：0x1316 的 `f6 init_info` 里每只宠的 `BattleCommonPetInfo`
+/// `f33` 给出初始能量；缺失不补（不假设恒 10）。返回 `pet_id -> energy`。
+pub fn extract_init_energy(payload: &[u8]) -> BTreeMap<u64, u64> {
+    let mut out: BTreeMap<u64, u64> = BTreeMap::new();
+    let Ok(top) = walk_proto(payload, 0, payload.len()) else {
+        return out;
+    };
+    let mut init: Option<&[u8]> = None;
+    for (f, v) in top.fields.iter().zip(top.values.iter()) {
+        if f.0 == FIELD_INIT_INFO && f.1 == WIRE_LENGTH_DELIMITED {
+            if let WireValue::Bytes(b) = v {
+                init = Some(b);
+                break;
+            }
+        }
+    }
+    let Some(init) = init else { return out };
+    let Ok(w) = walk_proto(init, 0, init.len()) else {
+        return out;
+    };
+    let mut roles: Vec<&[u8]> = Vec::new();
+    for (f, v) in w.fields.iter().zip(w.values.iter()) {
+        if matches!(f.0, INIT_PLAYER_TEAM | INIT_ENEMY_TEAM | INIT_OTHER_ROLE)
+            && f.1 == WIRE_LENGTH_DELIMITED
+        {
+            if let WireValue::Bytes(b) = v {
+                roles.push(b);
+            }
+        }
+    }
+    for role in roles {
+        let Ok(rw) = walk_proto(role, 0, role.len()) else {
+            continue;
+        };
+        for (f, v) in rw.fields.iter().zip(rw.values.iter()) {
+            if !matches!(f.0, ROLE_PETS | OTHER_ROLE_PETS) || f.1 != WIRE_LENGTH_DELIMITED {
+                continue;
+            }
+            let WireValue::Bytes(pet) = v else { continue };
+            let Ok(pw) = walk_proto(pet, 0, pet.len()) else {
+                continue;
+            };
+            let mut pet_id: Option<u64> = None;
+            let mut energy: Option<u64> = None;
+            for (pf, pv) in pw.fields.iter().zip(pw.values.iter()) {
+                if pf.0 == PET_BATTLE_INSIDE && pf.1 == WIRE_LENGTH_DELIMITED {
+                    if let WireValue::Bytes(inside) = pv {
+                        if let Ok(iw) = walk_proto(inside, 0, inside.len()) {
+                            for (inf, iv) in iw.fields.iter().zip(iw.values.iter()) {
+                                if inf.0 == INSIDE_PET_ID && inf.1 == WIRE_VARINT {
+                                    if let WireValue::Varint(n) = iv {
+                                        pet_id = u64::try_from(*n).ok().filter(|x| *x > 0);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if pf.0 == PET_COMMON_DATA && pf.1 == WIRE_LENGTH_DELIMITED {
+                    if let WireValue::Bytes(common) = pv {
+                        if let Ok(cw) = walk_proto(common, 0, common.len()) {
+                            for (cf, cv) in cw.fields.iter().zip(cw.values.iter()) {
+                                if cf.0 == 33 && cf.1 == WIRE_VARINT {
+                                    if let WireValue::Varint(n) = cv {
+                                        energy = u64::try_from(*n).ok();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if let (Some(pid), Some(en)) = (pet_id, energy) {
+                out.insert(pid, en);
+            }
+        }
+    }
+    out
 }
 
 #[cfg(test)]

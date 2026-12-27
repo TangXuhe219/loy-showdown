@@ -137,10 +137,12 @@ impl SkillEffect for ShuiBoShuSkillEffect {
 /// 绵里藏针 — 本回合未使用攻击技能时，回合末威力永久+20。
 ///
 /// Dart 语义（conditional_power_skill_effects.dart `MianLiCangZhenSkillEffect`）：
-/// - 钩子：onTurnEnd + 本回合未使用攻击技能
-///   （`usedAttackSkillThisTurn` 不包含 sideIdx）
+/// - 钩子：onTurnEnd + **自己**本回合未使用攻击技能
 /// - 效果：skillOverrides.powerDelta += 20
 /// - 绵里藏针自身是攻击技能，使用后本回合不触发（鼓励"有时不用"以累积威力）
+///
+/// 注意：必须是当前在场宠自己的攻击标志，不能用 side 级 `used_attack_skill_this_turn`
+/// ——换人 / 强制换回场景同侧另一只精灵攻击过，会把回合末重新上场的本宠误判为用过攻击。
 pub struct MianLiCangZhenSkillEffect;
 
 impl SkillEffect for MianLiCangZhenSkillEffect {
@@ -151,8 +153,8 @@ impl SkillEffect for MianLiCangZhenSkillEffect {
         own_skill: &BattleSkillSpec,
         _turn: i32,
     ) {
-        // 本回合使用过攻击技能则不触发
-        if ctx.has_used_attack_skill_this_turn(side_idx) {
+        // 自己本回合使用过攻击技能则不触发
+        if ctx.has_current_pet_used_attack_skill_this_turn(side_idx) {
             return;
         }
         ctx.add_skill_power_delta(side_idx, &own_skill.name, 20);
@@ -354,12 +356,21 @@ mod tests {
         }
         assert_eq!(power_delta_of(&state, "绵里藏针"), 40);
 
-        // 负例：本回合使用过攻击技能 → 回合末不触发
-        state.used_attack_skill_this_turn.insert(0);
+        // 负例：当前宠本回合自己使用过攻击技能 → 回合末不触发
+        state.used_attack_skill_pets_this_turn.insert((0, 0));
         {
             let mut ctx = EngineContext::new_status(&mut state, 0);
             effect.on_turn_end(&mut ctx, 0, &own, 3);
         }
         assert_eq!(power_delta_of(&state, "绵里藏针"), 40);
+
+        // 正例：同侧（另一只精灵）用过攻击技能不应阻止当前宠累积
+        state.used_attack_skill_pets_this_turn.clear();
+        state.used_attack_skill_this_turn.insert(0);
+        {
+            let mut ctx = EngineContext::new_status(&mut state, 0);
+            effect.on_turn_end(&mut ctx, 0, &own, 4);
+        }
+        assert_eq!(power_delta_of(&state, "绵里藏针"), 60);
     }
 }

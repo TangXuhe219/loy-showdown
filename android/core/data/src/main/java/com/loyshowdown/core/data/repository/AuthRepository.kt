@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.loyshowdown.core.data.api.AuthApi
+import com.loyshowdown.core.data.constants.PrivacyPolicy
 import com.loyshowdown.core.data.constants.ServerConfig
 import com.loyshowdown.core.data.util.normalizeLoginIdentifier
 import com.google.gson.Gson
@@ -283,17 +284,22 @@ class AuthRepository @Inject constructor(
                 "LoyShowdown",
                 "[AuthRepository.register] 开始注册: username=$normalizedUsername, email=$normalizedEmail",
             )
-            val body = mapOf(
-                "email" to normalizedEmail,
-                "username" to normalizedUsername,
-                "password" to password,
-                "email_code" to emailCode,
-                "device_platform" to ServerConfig.DEVICE_PLATFORM,
+            val body = buildMap<String, Any> {
+                put("email", normalizedEmail)
+                put("username", normalizedUsername)
+                put("password", password)
+                put("email_code", emailCode)
+                put("device_platform", ServerConfig.DEVICE_PLATFORM)
                 // ADR-027：注册页单独勾选《隐私政策》→ 服务端落同意时间（PIPL 15）。
-                "privacy_consent" to privacyConsent,
+                put("privacy_consent", privacyConsent)
                 // migration035：注册页单独勾选《用户协议》→ 服务端落同意时间。
-                "user_agreement_consent" to userAgreementConsent,
-            )
+                put("user_agreement_consent", userAgreementConsent)
+                // ADR-568：注册勾选即记政策版本（账号级）——注册后登录任何端都不再弹重同意门。
+                // 由本层单点注入（调用方零改动，防漏传）；注册页展示的就是当前版本全文。
+                if (privacyConsent) {
+                    put("privacy_policy_version", PrivacyPolicy.VERSION)
+                }
+            }
             val response = authApi.register(body)
             if (!response.isSuccessful) {
                 val errorBody = response.errorBody()?.string()

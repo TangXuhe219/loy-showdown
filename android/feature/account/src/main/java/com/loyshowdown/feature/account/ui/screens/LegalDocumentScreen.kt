@@ -28,6 +28,9 @@ import com.loyshowdown.core.ui.components.BackToTopFab
 import com.loyshowdown.core.ui.components.HarmonyTopBar
 import com.loyshowdown.core.ui.theme.LoyThemeColors
 import com.loyshowdown.core.ui.theme.Tokens
+import com.loyshowdown.feature.account.ui.components.LegalSection
+import com.loyshowdown.feature.account.ui.components.PrivacyPolicySectionList
+import com.loyshowdown.feature.account.ui.components.PrivacyPolicyVersionLine
 
 /**
  * 法律文档页（服务协议 / 隐私政策，migration035 法务同意留痕配套）。
@@ -49,8 +52,8 @@ import com.loyshowdown.core.ui.theme.Tokens
  */
 enum class LegalDocType { USER_AGREEMENT, PRIVACY_POLICY }
 
-/** 法律文档区块（标题 + 正文）。 */
-private data class LegalSection(val title: String, val body: String)
+// 法律文档区块模型与隐私政策节清单已移至 ui/components/PrivacyPolicyBody.kt
+// （ADR-568：文档页与重同意门共用同一渲染源，L1-016 单点）。
 
 /**
  * 法律文档页。
@@ -121,83 +124,9 @@ fun LegalDocumentScreen(
             ),
         )
     } else {
-        listOf(
-            LegalSection(
-                stringResource(R.string.legal_privacy_policy_title_1),
-                stringResource(R.string.legal_privacy_policy_body_1),
-            ),
-            LegalSection(
-                stringResource(R.string.legal_privacy_policy_title_2_1),
-                stringResource(R.string.legal_privacy_policy_body_2_1),
-            ),
-            LegalSection(
-                stringResource(R.string.legal_privacy_policy_title_2_2),
-                stringResource(R.string.legal_privacy_policy_body_2_2),
-            ),
-            LegalSection(
-                stringResource(R.string.legal_privacy_policy_title_2_3),
-                stringResource(R.string.legal_privacy_policy_body_2_3),
-            ),
-            LegalSection(
-                stringResource(R.string.legal_privacy_policy_title_2_4),
-                stringResource(R.string.legal_privacy_policy_body_2_4),
-            ),
-            LegalSection(
-                stringResource(R.string.legal_privacy_policy_title_2_5),
-                stringResource(R.string.legal_privacy_policy_body_2_5),
-            ),
-            LegalSection(
-                stringResource(R.string.legal_privacy_policy_title_2_6),
-                stringResource(R.string.legal_privacy_policy_body_2_6),
-            ),
-            LegalSection(
-                stringResource(R.string.legal_privacy_policy_title_2_7),
-                stringResource(R.string.legal_privacy_policy_body_2_7),
-            ),
-            LegalSection(
-                stringResource(R.string.legal_privacy_policy_title_2_8),
-                stringResource(R.string.legal_privacy_policy_body_2_8),
-            ),
-            LegalSection(
-                stringResource(R.string.legal_privacy_policy_title_3),
-                stringResource(R.string.legal_privacy_policy_body_3),
-            ),
-            LegalSection(
-                stringResource(R.string.legal_privacy_policy_title_4),
-                stringResource(R.string.legal_privacy_policy_body_4),
-            ),
-            LegalSection(
-                stringResource(R.string.legal_privacy_policy_title_5),
-                stringResource(R.string.legal_privacy_policy_body_5),
-            ),
-            LegalSection(
-                stringResource(R.string.legal_privacy_policy_title_6),
-                stringResource(R.string.legal_privacy_policy_body_6),
-            ),
-            LegalSection(
-                stringResource(R.string.legal_privacy_policy_title_7),
-                stringResource(R.string.legal_privacy_policy_body_7),
-            ),
-            LegalSection(
-                stringResource(R.string.legal_privacy_policy_title_8),
-                stringResource(R.string.legal_privacy_policy_body_8),
-            ),
-            // ADR-089：云同步阵容训练贡献条款（opt-out 政策 + 设置页开关的明示）。
-            LegalSection(
-                stringResource(R.string.legal_privacy_policy_title_9),
-                stringResource(R.string.legal_privacy_policy_body_9),
-            ),
-            // ADR-135：对手行为画像条款（训练对手/AI 改进用途 + 聚合受同一开关控制）。
-            LegalSection(
-                stringResource(R.string.legal_privacy_policy_title_10),
-                stringResource(R.string.legal_privacy_policy_body_10),
-            ),
-            // 2026-10-18 Beta：对局账本 / 报错数据 / Android 推进顺序。
-            LegalSection(
-                stringResource(R.string.legal_privacy_policy_title_11),
-                stringResource(R.string.legal_privacy_policy_body_11),
-            ),
-        )
+        // 隐私政策正文不再在此拼清单：改走共用 PrivacyPolicySectionList（ADR-568 单源渲染，
+        // 与重同意门同一节清单；新增节只改 ui/components/PrivacyPolicyBody.kt + 字符串资源）。
+        emptyList()
     }
 
     Scaffold(
@@ -224,20 +153,26 @@ fun LegalDocumentScreen(
                 .verticalScroll(scrollState)
                 .padding(horizontal = Tokens.Spacing.Xxl),
         ) {
-            sections.forEach { s ->
-                Text(
-                    text = s.title,
-                    fontSize = Tokens.Text.TitleMediumSize,
-                    fontWeight = FontWeight.Medium,
-                    color = LoyThemeColors.TextPrimary,
-                    modifier = Modifier.padding(top = Tokens.Spacing.Lg, bottom = Tokens.Spacing.Xs),
-                )
-                Text(
-                    text = s.body,
-                    fontSize = Tokens.Text.BodySecondarySize,
-                    lineHeight = 20.sp,
-                    color = LoyThemeColors.TextSecondary,
-                )
+            if (docType == LegalDocType.USER_AGREEMENT) {
+                sections.forEach { s ->
+                    Text(
+                        text = s.title,
+                        fontSize = Tokens.Text.TitleMediumSize,
+                        fontWeight = FontWeight.Medium,
+                        color = LoyThemeColors.TextPrimary,
+                        modifier = Modifier.padding(top = Tokens.Spacing.Lg, bottom = Tokens.Spacing.Xs),
+                    )
+                    Text(
+                        text = s.body,
+                        fontSize = Tokens.Text.BodySecondarySize,
+                        lineHeight = 20.sp,
+                        color = LoyThemeColors.TextSecondary,
+                    )
+                }
+            } else {
+                // 隐私政策：版本行（§七「标注生效日期与版本」）+ 共用全文（ADR-568 单源）。
+                PrivacyPolicyVersionLine()
+                PrivacyPolicySectionList()
             }
             Spacer(Modifier.height(Tokens.Spacing.Xxl))
         }

@@ -40,6 +40,8 @@ import { findClusterOfEntity, judgeSkillBarOwner } from './skillBarOwner';
 import { statusFamilyName } from './statusDamage';
 // 技能类别表（脱离/迅捷）——由 tools/gen_skill_classes.py 从种子库生成，禁止手改。
 import { isDetachSkillId } from './skillClasses.generated';
+// 2026-12-25 阵亡等换人 keepalive 标志推导（纯函数单点，轻依赖模块便于单测）。
+import { computeFaintSwitchAwaitSide } from './protocolPendingGate';
 // 2026-11-10：状态栏/回合动态效果显示策略（零依赖叶模块；单测锚点，防规则放宽后回归）。
 import { isDisplayableStatus, TRAIT_EFFECT_ALLOWLIST } from './statusDisplayPolicy';
 export { isInternalEffectName } from './statusDisplayPolicy';
@@ -84,13 +86,16 @@ import { clearAuditFinding, noteAuditFinding, resetPanelSelfAudit } from './pane
 // ADR-485：修复自验黑匣子（首领化协议观测挂起项 + 新局复位）
 import { queueFixPending, resetFixVerification } from './fixVerification';
 // ADR-358：技能描述语义 token 解析 + 伤害↔HP 自洽期望（纯函数，可单测）
-import { auditSyncRows, isCounterGated, parseForcedSwitchDirection } from './skillSemantics';
+import { auditSyncRows, isCounterGated, parseForcedSwitchDirection, type ForcedSwitchDirection } from './skillSemantics';
+// 2026-12-24：协议脱离技能（风隐等）⇒ 我方强制换人窗口（施放帧即开，不等换人行）。
+// 2026-12-25：窗口 keepalive（协议态判活：出战名翻转/过期才关，回合收束不误关）。
+import { detachWindowFromCast, isDetachWindowStale, isDetachWindowStillAwaiting, type ProtocolDetachWindow } from './protocolDetachWindow';
 // ADR-359：施放↔行闭合等式分类（纯函数）
 import { auditActionShapes, classifyPerformParity } from './auditCompare';
 // ADR-359：逐回合六域语料（纯构建 + 本模块负责落日志；提取见 tools/verify/round_facts_from_log.py）
 import { buildRoundFacts, buildSettleFacts, type RoundFactsFaceSlot, type SettleFactsInput } from './roundFacts';
 // ADR-361：首发名单按槽位归一（大师以下敌白名单只有 1 名时按 enter petId 归槽）
-import { starterNamesBySlot } from './starterSlots';
+import { mergeSeamNamesBySlot, starterNamesBySlot } from './starterSlots';
 // ADR-293：随机位哨兵单点（`formConfId === 20000000`；禁止本模块再写字面量）。
 import { isRandomFormConf } from '@web/core/randomSlot';
 // ADR-364：号位槽表纯函数（f25 槽值 → 排序/最新 roll 折叠；skillSlotComposition 零依赖可单测）
@@ -432,6 +437,12 @@ let attributionSelfHealHits = 0;
  *  注入引擎、命格双杀、军师判终局停摆；0x1324 et=7 真值）——供引擎真值注入。 */
 const protocolDeaths = new Set<string>();
 /**
+ * 由 Rust 真相快照并入 `protocolDeaths` 的键（2026-12-16 化蝶·化茧）：
+ * `hp_zero` 是伤害帧弱判，Rust 侧可被存活证据撤销；快照里消失的键要同步从
+ * `protocolDeaths` 移除，否则引擎注入 `fainted:true` / 名册灰显仍按旧死亡残留。
+ */
+const snapshotDeathKeys = new Set<string>();
+/**
  * 2026-12-02（实机假阵亡黑匣子）：死亡登记 vs 事实的不变量计数（随局清）。
  * - `deadActing` / `deadDamaged`：I1/I2 触发的「已登记死亡仍行动/受伤」条数；
  * - `deathHpConflicts`：死亡原子后快照又观测到 HP>0（`revive_suspect`）条数。
@@ -462,6 +473,17 @@ export function getProtocolInvariantCounts(): {
  */
 const killerClusterByVictim = new Map<string, number>();
 
+/**
+ * 2026-12-25 阵亡等换人 keepalive（`faintSwitchAwait`）：每侧记录**最近一次登记死亡**
+ * 的亡宠名（`noteProtocolKill` 权威路径写入，新死亡覆盖旧值）。是否仍处「等换人」由
+ * payload 装配时逐拍计算（`computeFaintSwitchAwaitSide`，单点在 protocolPendingGate）：
+ * 死亡仍登记在册（快照可撤销，假阵亡撤销即自动失效）且协议出战名仍空/仍是亡宠
+ * （换入观测未到）。wasm 侧幂等确保阵亡 pending 并把出战位钉在亡宠——修复 ADR-442
+ * 兜底顶位造成的强制换人窗口丢失（实机 2026-12-25 01:07 局「补位等待期军师推荐水炮」
+ * 根因，详见 ADR）。
+ */
+const awaitingFaintSwitch: { my?: string; enemy?: string } = {};
+
 /** F-43③b：记录一条协议击杀关系（幂等覆盖）。`victimSide` 不可判时传 'unknown'（不猜）。 */
 export function noteProtocolKill(
   victimName: string,
@@ -476,6 +498,12 @@ export function noteProtocolKill(
   // 即带 fainted:true + killerName，wasm 侧按引擎规则扣命。
   if (victimName) {
     protocolDeaths.add(sideNameKey(victimSide, victimName));
+    // 2026-12-25 keepalive：登记「本侧最近一次死亡」锚（新死亡覆盖旧值）。是否仍等换人
+    // 由 payload 装配逐拍计算（死亡撤销 / 换入观测到达即自动失效，见
+    // computeFaintSwitchAwaitSide）；侧别不可判（'unknown'）不记——不猜侧（L1-019）。
+    if (victimSide === 'my' || victimSide === 'enemy') {
+      awaitingFaintSwitch[victimSide] = victimName;
+    }
     // ADR-260 P0-2（2026-11-02，08:15 局千棘盔 200s 漏显根因）：**死亡原子 > HP**——
     // 阵亡登记同时把 hpByNameAll 归零。旧实现保留死亡前最后一次 HP（472），镜像层
     // 「协议存活否决引擎假阵亡」闸据此把显示改回"活"⇒ 死讯到达后 200s 仍显示存活，
@@ -851,12 +879,18 @@ export function noteStarterCorrection(
   // 口径（L1-019：协议=真值、视觉=取样）：协议该侧名单基本完整时，修正只允许**小改动**
   //（人工纠错通常 1~2 槽）；重名（同一份名单里同只出现 ≥2 次）或改动 ≥3 槽 ⇒ 判为识别错位，
   // 整份拒收并留痕（真值保持协议名单）。
+  // ★ CORR-RECOG-003（多形态同名）：重名判定按 **(名, 形态)** 形态级键——4×卡瓦重
+  //（同名不同形态）是合法队伍，按名判重会整份拒收；形态缺席（forms 空/未传）时键
+  // 退化为纯名 = 与旧行为逐字节一致（视觉预填无形态 ⇒ 错位名单仍被拒，2026-11-01
+  // 「兽花蕾/卡瓦重错位」事故判据不放松）。名+形态全同才算重复（真复制/错位）。
   {
-    const nonEmpty = names.slice(0, 6).filter((n): n is string => !!n);
     const seen = new Set<string>();
     let duplicate = false;
-    for (const n of nonEmpty) {
-      const k = nameKey(resolvePetNameForSide(n, side));
+    for (let i = 0; i < 6; i += 1) {
+      const n = names[i];
+      if (!n) continue;
+      const form = (forms ?? [])[i]?.trim() ?? '';
+      const k = `${nameKey(resolvePetNameForSide(n, side))}|${form}`;
       if (seen.has(k)) {
         duplicate = true;
         break;
@@ -1198,6 +1232,10 @@ export function noteActivePet(
 }
 /** 上一次引擎真值注入的签名（内容不变不重复注入，L1-015）。 */
 let lastInjectSig = '';
+/** 2026-12-24：上次注入是否携带 detachForced（窗口开/关必须强制注入一次，
+ *  否则 structural 让路后 lastInjectSig 里没有窗口键 ⇒ 关闭时被签名去重吞掉，
+ *  protocol_detach pending 清不掉）。 */
+let lastInjectDetachActive = false;
 
 /**
  * ADR-132 P0-①（2026-10-16）：**引擎播种槽位映射**（名单槽位 → 引擎宠物下标）。
@@ -1474,12 +1512,49 @@ function flushEngineTruthInjection(force = false, structural = false): void {
       // ADR-390：协议奉献累计（未观测/侧别不可证 ⇒ null，不写引擎）。
       const protocolDevotions = protocolDevotionsBySide();
       lastProtocolDevotions = protocolDevotions;
+      const detachNow = getProtocolDetachWindow();
+      const detachChanged = (detachNow !== null) !== lastInjectDetachActive;
+      // 2026-12-25 阵亡等换人 keepalive：逐拍计算（死亡撤销 / 换入观测到达即自动失效，
+      // 协议出战名与 activeNames 同源）。
+      const faintAwaitMy = computeFaintSwitchAwaitSide(
+        awaitingFaintSwitch.my,
+        truth.my?.activeName ?? '',
+        protocolDeaths.has(sideNameKey('my', awaitingFaintSwitch.my ?? '')),
+      );
+      const faintAwaitEnemy = computeFaintSwitchAwaitSide(
+        awaitingFaintSwitch.enemy,
+        truth.enemy?.activeName ?? '',
+        protocolDeaths.has(sideNameKey('enemy', awaitingFaintSwitch.enemy ?? '')),
+      );
       const payload = {
         myIndex: 0,
         // issue #187 后续：structural 开关上行到载荷顶层（wasm 单点裁定 hp/hpMax/energy
         // 写入让路 + death_round 感知假杀恢复；全量载荷不带该键，sig 口径不变）。
         // ADR-498 D2：deferHpEnergy 含「回合内窗口自动降级」（hpEnergyAheadOfStep）。
+        // 2026-12-24：协议脱离强制换人窗口（风隐等施放帧开启）⇒ 引擎建 protocol_detach
+        // pending，让合法动作/军师/换人候选面板在我方选人窗口内立即工作；窗口关闭即不带
+        // 该键，wasm 侧自动清理对应 pending（换人行到达时另有 active 变更清理路径）。
+        ...(detachNow
+          ? {
+              detachForced: {
+                side: detachNow.side,
+                reason: detachNow.reason,
+                bothSides: detachNow.bothSides,
+                ...(detachNow.skillId != null ? { skillId: detachNow.skillId } : {}),
+              },
+            }
+          : {}),
         ...(deferHpEnergy ? { structural: true } : {}),
+        // 2026-12-25 阵亡等换人 keepalive：任一侧处于「阵亡且换入观测未到」即携带该键；
+        // 两侧都退出窗口后本键缺席 ⇒ wasm 清理本路径 pending（协议出战名 = 换入已观测）。
+        ...((faintAwaitMy || faintAwaitEnemy)
+          ? {
+              faintSwitchAwait: {
+                ...(faintAwaitMy ? { my: faintAwaitMy } : {}),
+                ...(faintAwaitEnemy ? { enemy: faintAwaitEnemy } : {}),
+              },
+            }
+          : {}),
         sides: { my: rowsOf(truth.my, 'my'), enemy: rowsOf(truth.enemy, 'enemy') },
         ...(engineSlotMap.my || engineSlotMap.enemy
           ? { slotMaps: { my: engineSlotMap.my, enemy: engineSlotMap.enemy } }
@@ -1530,7 +1605,7 @@ function flushEngineTruthInjection(force = false, structural = false): void {
       // 注入被整段跳过 ⇒ 假阵亡/假 0 血在面板滞留到下一次协议事件（本局 27s）。
       // force = 引擎刚推进/刚自演化后的强制回灌（内容不变也要写回），由 flushEngineTruthNow(true)
       // 在每次引擎 step 后调用。
-      if ((force || sig !== lastInjectSig) && payload.sides.my.length + payload.sides.enemy.length > 0) {
+      if ((force || sig !== lastInjectSig || detachChanged) && payload.sides.my.length + payload.sides.enemy.length > 0) {
         if (!engineInjector) {
           const msg = '引擎真值注入跳过：注入器未注册（wasm 属主窗口未加载 mirror）';
           if (!injectFailLogged.has(msg)) {
@@ -1545,6 +1620,7 @@ function flushEngineTruthInjection(force = false, structural = false): void {
             // 「sig 变了」把**尚未更新的旧 hp 行**整批写回，回退只是延迟复发。全量去重只对
             // 全量内容比较：协议真值行真的变化（sig 变）才再次注入。
             if (!deferHpEnergy) lastInjectSig = sig;
+            lastInjectDetachActive = detachNow !== null;
             // ADR-171：回执里的未映射效果 id 入机制缺口台账（报错快照自动携带）。
             try {
               const receipt = out ? (JSON.parse(out) as Record<string, unknown>) : null;
@@ -2070,9 +2146,13 @@ async function pollBattleTruthSnapshot(): Promise<void> {
     truthSnap = snap;
     // ★ ADR-441 / C2：记录读取时刻——TS 协议观察晚于它才允许压过 Rust 名。
     truthSnapAt = Date.now();
-    // 死亡合并（Rust 终态 → 显示/注入同源）：death_atom/hp_zero 均入册。
+    // 死亡合并（Rust 终态 → 显示/注入同源）：death_atom 终态 + hp_zero 弱判均入册；
+    // hp_zero 被 Rust 撤销（存活证据：化茧免死/退化、HP>0、出手、换人）后从快照消失，
+    // 此处同步撤销 protocolDeaths 里的对应键。
+    const snapDeathKeys = new Set<string>();
     for (const d of snap.deaths) {
       const key = sideNameKey(d.side, d.pet);
+      snapDeathKeys.add(key);
       // 2026-12-02 黑匣子：死亡原子后观测 HP>0（`revive_suspect`）——假死/复活候选。
       // 死亡终态仍保留（不改行为）；本条只留痕，供黑匣子 diff 显性化。
       if (d.reviveSuspect && !deathHpConflictKeys.has(key)) {
@@ -2085,7 +2165,19 @@ async function pollBattleTruthSnapshot(): Promise<void> {
       }
       if (!protocolDeaths.has(key)) {
         protocolDeaths.add(key);
+        snapshotDeathKeys.add(key);
         diagLog('proto-truth', `[真相快照·死亡] ${d.side === 'my' ? '我方' : '敌方'} ${d.pet}（${d.kind}${d.reviveSuspect ? '·revive_suspect' : ''}）`);
+      }
+    }
+    for (const key of [...snapshotDeathKeys]) {
+      if (snapDeathKeys.has(key)) continue;
+      snapshotDeathKeys.delete(key);
+      if (protocolDeaths.delete(key)) {
+        const bar = key.indexOf('|');
+        diagLog(
+          'proto-truth',
+          `[真相快照·死亡撤销] ${key.slice(0, bar) === 'my' ? '我方' : '敌方'} ${key.slice(bar + 1)}（hp_zero 弱判被存活证据撤销）`,
+        );
       }
     }
     // HP 合并（battle_attr[1]/[25] 直读；死亡终态=0 已在 Rust 归零）。
@@ -2434,6 +2526,8 @@ function pushAction(
     noteForcedSwitchExpectation(side, meta.skillId);
   } else if (bucket === 'switch') {
     satisfyForcedSwitch(side);
+    // 2026-12-24：我方换人行到达 = 脱离强制换人窗口关闭（候选决策已结束）。
+    if (side === 'my') closeDetachWindow('换人行到达');
   }
   // 2026-10-18（用户实锤：食尘短绒「回合末偷印记」被排到回合前）——回合末特性行在协议里
   // 常晚于回合边界到达：①当前桶尚空（新回合还没动作）⇒ 归**上一已收束回合**尾；
@@ -2731,7 +2825,7 @@ export function rowToCloseInput(a: ProtocolActionLine): RoundCloseRow {
 // 词表 `term_glossaries`：脱离 =「精灵离场，并选择队伍里一只其他精灵替换入场」）。
 // 判据方向从描述前缀取（「敌方…脱离」= 强制对手换下；「我方/自身…脱离」= 自己离场）。
 // 这是**官方声明**，不是我们推断的语义（L1-019 允许的「有据判据」）。
-const declaredForcedSwitch = new Map<number, 'opposite' | 'self' | 'either'>();
+const declaredForcedSwitch = new Map<number, ForcedSwitchDirection>();
 /**
  * ★ ADR-360：应对门控的技能（desc 引用应对 token）——其「脱离」只在**应对成功**时触发。
  * 没有可靠的应对成功事件源前，这些技能**不做无条件因果审计**（局21 实锤：【应对！吓退】
@@ -2746,6 +2840,110 @@ const pendingForcedSwitch: Array<{
   targetSide: 'my' | 'enemy' | 'either';
   untilRound: number;
 }> = [];
+
+/**
+ * 2026-12-24：协议「脱离强制换人」窗口（风隐 7150270 等施放帧即开）。
+ *
+ * 为什么需要：风隐/移花接木/吓退等技能造成强制离场时，游戏要等玩家选完替补
+ * （实测窗口 24s）才下发换人行；旧链路只有阵亡信号会开换人窗口，技能脱离期间
+ * 军师/面板完全无反应。施放帧按官方 SKILL_CONF 描述（desc_id=1003/1026）判定
+ * 我方是否被迫离场，命中即开窗；注入载荷 `detachForced` 让引擎建 protocol_detach
+ * pending（合法动作/军师/候选面板复用同一套），换人行到达 / 回合收束 / 新局自动关闭。
+ */
+let detachWindow: ProtocolDetachWindow | null = null;
+
+/** 当前协议脱离强制换人窗口（只读；过期 / 我方出战已变更自动关闭后返回 null）。 */
+export function getProtocolDetachWindow(): ProtocolDetachWindow | null {
+  if (detachWindow) {
+    if (isDetachWindowStale(detachWindow, Date.now())) {
+      closeDetachWindow('TTL 超时');
+    } else if (!isDetachWindowStillAwaiting(detachWindow, truth.my?.activeName ?? '', Date.now())) {
+      closeDetachWindow('我方出战已变更');
+    }
+  }
+  return detachWindow;
+}
+
+function openDetachWindow(win: ProtocolDetachWindow): void {
+  const prev = detachWindow;
+  detachWindow = win;
+  if (
+    prev
+    && prev.reason === win.reason
+    && prev.petName === win.petName
+    && prev.bothSides === win.bothSides
+  ) {
+    return;
+  }
+  diagLog(
+    'proto-truth',
+    `脱离强制换人窗口开启：${win.reason}#${win.skillId ?? '?'}（我方「${win.petName || '?'}」被迫离场${win.bothSides ? '；双方均换人' : ''}）` +
+      `——等待我方换人行（窗口内军师按 forced_switch 候选给出建议）`,
+  );
+}
+
+function closeDetachWindow(why: string): void {
+  if (!detachWindow) return;
+  const w = detachWindow;
+  detachWindow = null;
+  diagLog(
+    'proto-truth',
+    `脱离强制换人窗口关闭（${why}）：${w.reason}（我方「${w.petName || '?'}」）`,
+  );
+}
+
+/**
+ * 协议施放行 → 脱离强制换人窗口判定（2026-12-24）。
+ *
+ * 只用协议真值判据：技能基础 id（应对变体回退 id-1）→ SKILL_CONF 描述方向
+ * （declaredForcedSwitch，desc_id=1003/1026）+ 应对门控标志。视觉仲裁后的显示名
+ * 不参与本判定（L1-020）。协议名取 PROTOCOL_BUILTIN_SKILL_NAMES / 图鉴名（非横幅）。
+ */
+function noteDetachSkillCast(args: {
+  casterSide: 'my' | 'enemy' | 'unknown';
+  casterPet: string;
+  skillId: number | null;
+  rawName: string;
+  fromCounterBase: boolean;
+}): void {
+  if (args.casterSide === 'unknown' || !args.casterPet || args.skillId == null) return;
+  const counterTriggered = args.fromCounterBase || /^应对！/.test(args.rawName);
+  let baseId: number | null = args.fromCounterBase ? args.skillId - 1 : args.skillId;
+  let direction = declaredForcedSwitch.get(baseId) ?? null;
+  // 应对变体若未走 fromCounterBase（id 已在表/兜底链）→ 按「应对！基名」回查基础技能。
+  if (!direction && /^应对！/.test(args.rawName)) {
+    const baseName = args.rawName.replace(/^应对！/, '');
+    for (const [id, d] of declaredForcedSwitch) {
+      if (PROTOCOL_BUILTIN_SKILL_NAMES[id] === baseName || skillById.get(id)?.name === baseName) {
+        baseId = id;
+        direction = d;
+        break;
+      }
+    }
+  }
+  if (!direction) return;
+  const counterGated = counterGatedForcedSwitch.has(baseId);
+  const protocolName =
+    PROTOCOL_BUILTIN_SKILL_NAMES[baseId]
+    ?? skillById.get(baseId)?.name
+    ?? args.rawName.replace(/^应对！/, '');
+  const myActiveName =
+    activePetOverride.my
+    || getProtocolSideTruth('my')?.activeName
+    || '';
+  const win = detachWindowFromCast({
+    casterSide: args.casterSide,
+    casterPet: args.casterPet,
+    baseSkillId: baseId,
+    skillName: protocolName,
+    direction,
+    counterGated,
+    counterTriggered,
+    myActiveName,
+    nowMs: Date.now(),
+  });
+  if (win) openDetachWindow(win);
+}
 /** 宽限回合数：服务端把强制换人帧随下一回合动作一起下发（实测相隔 ≤2 回合）。 */
 const FORCED_SWITCH_GRACE_ROUNDS = 2;
 
@@ -3027,6 +3225,15 @@ export function applyRoundDecisions(decisions: RoundAssemblyDecision[]): boolean
       auditRoundActionShapes(ordered, d.roundNoAfterIncrement);
       // ADR-358：换人因果期望结算 + 数值自洽汇总（每回合一次，只诊断）。
       expireForcedSwitch(d.roundNoAfterIncrement);
+      // 2026-12-25 keepalive：回合收束**不等于**换人完成——等待替补期间协议回合号可能
+      // 先推进（阵亡局实证 17:06:59 收束 → 17:07:11 才选完）。旧实现此处无条件关闭 ⇒
+      // 窗口丢失、引擎 pending 被清、退化为普通选行动（与 ADR-535 阵亡窗口同根）。
+      // 改为协议态判活：只有我方出战名已翻/窗口过期才关；否则保留窗口继续随注入下发
+      // detachForced（引擎 `protocol_detach` pending 保住）。窗口真正关闭由我方换人行
+      // 到达 / 出战名变更 / 新局 / TTL 兜底负责（豁免场景由引擎侧 suppressed 防误建）。
+      if (detachWindow && !isDetachWindowStillAwaiting(detachWindow, truth.my?.activeName ?? '', Date.now())) {
+        closeDetachWindow('回合收束：我方出战已变更或窗口过期');
+      }
       reportSyncInvariant(d.roundNoAfterIncrement);
       truth = {
         ...truth,
@@ -5638,6 +5845,8 @@ export function resetClusterMaps(): void {
   magicViolationLogged.clear();
   // ADR-404 A5：防御技施放记录随会话重置（上一局的「风墙」不能带进新局）。
   lastDefenseCastByPet.clear();
+  // 2026-12-25：DoT 观测环随局清（防跨局残留）。
+  protocolDotQueue.length = 0;
   // 2026-11-04：协议共鸣魔法名随局重置（上一局的愿力强化不能带进新局；L1-019 不猜）。
   protocolResonanceName = null;
   // 2026-12-15：观测到的共鸣魔法施放随局重置（一队一种，只反映本局；防上局残留）。
@@ -5665,6 +5874,10 @@ export function resetClusterMaps(): void {
   // F-62：段位学习随会话重置（每局随机重新学）。
   mySideUsesLowSegment = null;
   protocolDeaths.clear();
+  snapshotDeathKeys.clear();
+  // 2026-12-25：阵亡等换人 keepalive 锚随局清（上局亡宠不再驱动新局 keepalive）。
+  awaitingFaintSwitch.my = undefined;
+  awaitingFaintSwitch.enemy = undefined;
   // 2026-12-02：假阵亡黑匣子计数随局清（I1/I2/death_hp_conflict）。
   invariantDeadActing = 0;
   invariantDeadDamaged = 0;
@@ -5817,11 +6030,39 @@ export interface ProtocolDamageObs {
    *  反解**没有新约束**（首段已约束），只入 trace 留痕、不喂信念——否则一次 5 段施放会被
    *  计成 5 条观测/5 次矛盾（事故局：虫群一次施放 5~7 段，6 条矛盾实为 2 次施放）。 */
   comboFollowup: boolean;
+  /** 2026-12-25：采集时刻冻结的我方出战名（引擎按名定位，防引擎槽位旋转/换人滞后错宠）。 */
+  ourPetName: string | null;
+  /** 2026-12-25：采集时刻冻结的敌方能力等级（key=attack/magic_attack/defense/magic_defense；
+   *  消费端可能已过回合/阶段变化 ⇒ 必须以采集时刻为准）。 */
+  enemyStages?: Record<string, number>;
+  /** 2026-12-25：采集时刻冻结的攻方效果账（协议 et=2 原值；威力增幅族由 Rust 模型消费）。 */
+  attackerEffects?: Array<{ id: number; stacks: number }>;
 }
 
 /** 伤害观测环（poller 每轮 drain 消费；新局 resetClusterMaps 清）。 */
 const protocolDamageQueue: ProtocolDamageObs[] = [];
 const PROTOCOL_DAMAGE_QUEUE_MAX = 64;
+
+/**
+ * 2026-12-25：DoT tick 观测（敌方身上的中毒/灼烧/寄生回合末伤害 → HP 维候选）。
+ * 只投递敌方目标（我方目标 maxHp 已知，不携带敌方配置信息）。层数取协议效果账/毒层推断；
+ * 缺层数或伤害非正不投递（不猜，L1-019）。
+ */
+export interface ProtocolDotObs {
+  atMs: number;
+  rowKey: string;
+  enemySlot: number;
+  kind: 'poison' | 'burn' | 'parasite';
+  stacks: number;
+  observedDamage: number;
+}
+const protocolDotQueue: ProtocolDotObs[] = [];
+const PROTOCOL_DOT_QUEUE_MAX = 64;
+
+/** 镜像层消费口：取走全部未消费 DoT 观测（drain 语义，同 drainProtocolDamages）。 */
+export function drainProtocolDots(): ProtocolDotObs[] {
+  return protocolDotQueue.splice(0, protocolDotQueue.length);
+}
 /** ADR-404：应对触发通道 id 集（`skill_id_alias.counterPairs` 的键；别名装载时整表重建）。 */
 const counterSkillIds = new Set<number>();
 /**
@@ -6414,14 +6655,47 @@ function writeProtocolHp(side: 'my' | 'enemy' | 'unknown', name: string, hpAfter
  */
 let pendingStatusDamage: { name: string; target: number } | null = null;
 
+/**
+ * 2026-12-25：采集时刻敌方能力等级快照（statStages 净层数 → Rust enemy_stages key）。
+ * 名字匹配走 samePetIdentity / nameKey（与状态栏重建同口径）。
+ */
+function statStageSnapshotByPet(
+  side: 'my' | 'enemy',
+  petName: string,
+): Record<string, number> | undefined {
+  if (!petName) return undefined;
+  const rows = truth.statStages[side].filter(
+    (r) =>
+      !!r.pet &&
+      (r.pet === petName ||
+        samePetIdentity(r.pet, petName) ||
+        nameKey(r.pet) === nameKey(petName)),
+  );
+  const out: Record<string, number> = {};
+  for (const r of rows) {
+    const key =
+      r.stat === '物攻' ? 'attack'
+      : r.stat === '魔攻' ? 'magic_attack'
+      : r.stat === '物防' ? 'defense'
+      : r.stat === '魔防' ? 'magic_defense'
+      : r.stat === '速度' ? 'speed'
+      : '';
+    if (key && Number.isFinite(r.value)) out[key] = (out[key] ?? 0) + r.value;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 function applyPerformSync(e: PerformEventRow): boolean {
   if (e.et !== 4) {
-    // et=1 能量块（ADR-105：f26 终值入 energyByName——petCard 协议叠加）；
+    // et=1 施放能量块（ADR-105：f26 终值入 energyByName——petCard 协议叠加）；
+    // et=6 回能块（聚能等：实机 0x1324 `{et:6, sync:[{energyDelta:5, energyAfter:7, target:403}]}`，
+    //   不带 skillId/actorSlot，只有 target——旧实现只认 et=1 ⇒ 聚能 +5 永不入账，
+    //   回合末 fresh 全量回灌又用陈旧协议能量覆盖引擎已算对的值，形成「能量只看得到 2」）。
     // 其余 et 同步块语义未对表——留痕不采信。
-    if (e.et === 1) {
+    if (e.et === 1 || e.et === 6) {
       const en = (e.sync ?? []).find((s) => s.energyDelta != null || s.energyAfter != null);
       if (en) {
-        diagLog('proto-truth', `[能量] et=1 真值 skill=${e.skillId ?? '-'}：${en.energyDelta ?? '-'} → ${en.energyAfter ?? '-'}`);
+        diagLog('proto-truth', `[能量] et=${e.et} 真值 skill=${e.skillId ?? '-'}：${en.energyDelta ?? '-'} → ${en.energyAfter ?? '-'}`);
         if (typeof en.energyAfter === 'number') {
           // 能量归属 = 施放者（et=1 块 target=施放簇，缺席回落 actorSlot——槽位即簇号）。
           const cluster = typeof en.target === 'number' && en.target > 0
@@ -6636,9 +6910,43 @@ function applyPerformSync(e: PerformEventRow): boolean {
                   'proto-truth',
                   `[毒层推断] ${side === 'my' ? '我' : '敌'}${name} 毒伤 ${s.damage} → ${layers} 层（单层 ${per}×tick ${ticks}；毒印记+中毒合计）`,
                 );
+                // 2026-12-25：敌方中毒 tick → DoT 观测（层数=推断总层数；HP 特性反解）。
+                if (side === 'enemy' && layers > 0 && s.damage > 0) {
+                  const dec = target > 0 ? decodeClusterSlot(target) : null;
+                  if (dec && dec.side === 'enemy') {
+                    if (protocolDotQueue.length >= PROTOCOL_DOT_QUEUE_MAX) protocolDotQueue.shift();
+                    protocolDotQueue.push({
+                      atMs: Date.now(),
+                      rowKey: `dot:${sig}`,
+                      enemySlot: dec.slot,
+                      kind: 'poison',
+                      stacks: layers,
+                      observedDamage: s.damage,
+                    });
+                  }
+                }
               }
             } catch {
               /* 探针载荷异常不阻断 */
+            }
+          }
+          // 2026-12-25：灼烧 tick（敌方）→ DoT 观测；层数取协议效果账 20070020。
+          if (
+            side === 'enemy' && name && likelyStatusTick && statusName === '灼烧' && s.damage > 0
+          ) {
+            const burnStacks =
+              activeEffectsByPet.get(sideNameKey('enemy', name))?.get(20070020) ?? 0;
+            const dec = target > 0 ? decodeClusterSlot(target) : null;
+            if (burnStacks > 0 && dec && dec.side === 'enemy') {
+              if (protocolDotQueue.length >= PROTOCOL_DOT_QUEUE_MAX) protocolDotQueue.shift();
+              protocolDotQueue.push({
+                atMs: Date.now(),
+                rowKey: `dot:${sig}`,
+                enemySlot: dec.slot,
+                kind: 'burn',
+                stacks: burnStacks,
+                observedDamage: s.damage,
+              });
             }
           }
         }
@@ -6685,6 +6993,26 @@ function applyPerformSync(e: PerformEventRow): boolean {
           // 只有**已死目标**的段满足（击杀瞬间剩余血 > 0 ⇒ 和为正）；damage 仍按协议
           // 语义（未截断真伤害）保留，不做截断校正。
           const comboFollowup = isComboFollowup(s.damage, overflowValue);
+          // 2026-12-25：采集时刻冻结我方出战名 / 敌方能力等级 / 攻方威力增幅效果账。
+          // 事后 drain 可能已换人/过回合/效果清除，现算会错配。
+          const actorNameAtCast =
+            actorSlot != null && actorSlot > 0 ? clusterToName.get(actorSlot) ?? '' : '';
+          const myNameAtCast =
+            (truth.my?.activeName ?? '') ||
+            (direction === 'defender' ? actorNameAtCast : name) ||
+            '';
+          const enemyPetNameAtCast = direction === 'attacker' ? actorNameAtCast : name;
+          const enemyStages = statStageSnapshotByPet('enemy', enemyPetNameAtCast);
+          const attackerSide: 'my' | 'enemy' = direction === 'attacker' ? 'enemy' : 'my';
+          const attackerName = direction === 'attacker' ? enemyPetNameAtCast : myNameAtCast;
+          const attackerFx = attackerName
+            ? activeEffectsByPet.get(sideNameKey(attackerSide, attackerName))
+            : undefined;
+          const attackerEffects = attackerFx
+            ? [...attackerFx.entries()]
+                .filter(([, st]) => st > 0)
+                .map(([id, stacks]) => ({ id, stacks }))
+            : undefined;
           protocolDamageQueue.push({
             atMs: Date.now(),
             actorSlot,
@@ -6703,6 +7031,9 @@ function applyPerformSync(e: PerformEventRow): boolean {
             defenderDefenseSkill:
               side === 'unknown' || !name ? null : (lastDefenseCastByPet.get(sideNameKey(side, name)) ?? null),
             comboFollowup,
+            ourPetName: myNameAtCast || null,
+            ...(enemyStages ? { enemyStages } : {}),
+            ...(attackerEffects && attackerEffects.length > 0 ? { attackerEffects } : {}),
           });
         }
       } else if (!protocolDamageGateLogged) {
@@ -7168,9 +7499,17 @@ const declaredTraitByPet = new Map<string, string>();
 function noteDeclaredTrait(cluster: number | null | undefined, traitIdRaw: number): void {
   if (cluster == null || !Number.isFinite(traitIdRaw)) return;
   const traitId = normalizeTraitBarId(traitIdRaw);
-  if (traitId < 200000 || traitId >= 300000) return;
-  const nm = effectDisplayName(traitId);
-  if (!nm || nm.startsWith('效果#')) return;
+  // 2026-12-25：特性 id 段不止 200xxx/280xxx——首领形态特性在 300xxx 段
+  //（深层侵蚀 300071 / 恶龙的奢望 300073 等，图鉴 traits 表唯一名字来源）。
+  // 旧实现 `< 300000` + 只查 effectNames ⇒ 首领特性宣告被整段丢弃：
+  // 昵称/改名滞后时 roster traitFor 失配 ⇒ 引擎留在基础形态特性（如水母停在
+  // 扩散侵蚀而非深层侵蚀），「不可接触 + 首领水母」联动在推演里不成立。
+  if (traitId < 200000 || traitId >= 400000) return;
+  let nm = effectDisplayName(traitId);
+  if (!nm || nm.startsWith('效果#')) {
+    nm = traitNameById.get(traitId) ?? catalogTraitNameById.get(traitId) ?? '';
+  }
+  if (!nm) return;
   const side = sideOfClusterTruth(cluster);
   if (side === 'unknown') return;
   const petName = clusterToName.get(cluster) ?? '';
@@ -7180,7 +7519,7 @@ function noteDeclaredTrait(cluster: number | null | undefined, traitIdRaw: numbe
   declaredTraitByPet.set(key, nm);
   diagLog(
     'proto-truth',
-    `[特性·宣告] ${side === 'enemy' ? '敌' : '我'}方「${petName}」${nm}（协议 200xxx 段，#${traitId}）→ 随行引擎特性`,
+    `[特性·宣告] ${side === 'enemy' ? '敌' : '我'}方「${petName}」${nm}（协议特性段，#${traitId}）→ 随行引擎特性`,
   );
 }
 
@@ -7233,12 +7572,6 @@ function dropStatusSource(side: 'my' | 'enemy' | 'unknown', pet: string, effectI
     if (fx.size === 0) activeEffectsByPet.delete(key);
     diagLog('proto-truth', `[修正传导] 状态源撤除：${pet} #${effectId}（效果族留痕）`);
   }
-}
-
-/** 精灵名 → 簇（反向查 clusterToName；同名多簇取首个——名字级口径 CORR-RECOG-003）。 */
-function petClusterOf(pet: string): number | null {
-  for (const [c, n] of clusterToName) if (n === pet) return c;
-  return null;
 }
 
 /** ADR-104：技能 id → 图鉴名（伤害行人工重观测的技能名解析；未知 = null 不猜）。 */
@@ -7650,18 +7983,13 @@ function applyPerformEffect(e: PerformEventRow): boolean {
     if (st && s) net.set(st.stat, (net.get(st.stat) ?? 0) + st.dir * s);
   }
   const value = net.get(statEntry.stat) ?? 0;
-  const text = `${sidePrefix(sideOfPetName(pet))}${pet} ${statEntry.stat}${value}`;
-  pushAction(`st:${sig}`, 'buff', sideOfPetName(pet), text, false, { pet, effectId: f.effectId });
+  // 侧别口径 = 上面的 `statSide`（簇→侧别证据链），不得再按名字查 roster ——
+  // 2026-12-16 实机：双方同名精灵（我方/敌方都有「铠甲虫」「花衣蝶」）时，按名查表
+  // 先命中我方花名册，敌方铠甲虫的「魔防-5」被写成「我方铠甲虫 魔防-5」。
+  const text = `${sidePrefix(statSide)}${pet} ${statEntry.stat}${value}`;
+  pushAction(`st:${sig}`, 'buff', statSide, text, false, { pet, effectId: f.effectId });
   diagLog('proto-truth', `[状态栏] ${pet} ${statEntry.stat}${value}（#${f.effectId} stack=${stack ?? '-'}）`);
   return true;
-}
-
-/** 精灵名 → 侧别（roster 归属；不可判 = unknown——行文侧前缀按 unknown 口径）。 */
-function sideOfPetName(pet: string): 'my' | 'enemy' | 'unknown' {
-  if ((truth.my?.rosterNames ?? []).includes(pet)) return 'my';
-  if ((truth.enemy?.rosterNames ?? []).includes(pet)) return 'enemy';
-  const c = petClusterOf(pet);
-  return c != null ? sideOfCluster(c) : 'unknown';
 }
 
 /** ADR-104：阵亡卸下该精灵全部在场效果（noteProtocolKill 权威路径调用）。用户口径
@@ -7923,10 +8251,18 @@ export function projectSideTruth(
       : -1;
   const activeCluster = active?.confirmed ? active.cluster ?? 0 : 0;
   const formByName: Record<string, string> = {};
+  // ★ CORR-RECOG-003（多形态同名 4×卡瓦重）：本侧名单同名 >1 时按名入表会互相
+  // 覆盖（末写代表全部 ⇒ 形态显示随写入序跳变）——歧义名不入 name 单值表；
+  // `rosterForms` 逐槽数组原样保留（同源同索引配对，有槽上下文的消费端可用）。
+  // 名字唯一时行为与旧版一致。
+  const rosterNameCount = new Map<string, number>();
+  for (const n of rosterNames) {
+    if (n) rosterNameCount.set(n, (rosterNameCount.get(n) ?? 0) + 1);
+  }
   for (let i = 0; i < 6; i += 1) {
     const n = rosterNames[i];
     const f = rosterForms[i];
-    if (n && f) formByName[n] = f;
+    if (n && f && (rosterNameCount.get(n) ?? 0) === 1) formByName[n] = f;
   }
   const hpByName: Record<string, { hp: number; hpMax: number }> = {};
   for (const h of snap.hp) {
@@ -7938,8 +8274,24 @@ export function projectSideTruth(
   // ADR-452 S3：已确认技能面（Rust SkillFaceLedger）优先；prior/inferred 不覆盖。
   // ADR-454 D4/D6：只按 `(side, activeCluster)` 命中——同名双宠不再串面，cluster 未知即无面。
   const face = activeCluster > 0 ? selectConfirmedSkillFace(snap.skillFaces, side, activeCluster) : null;
-  const snapSkills: ProtocolSkill[] | null = face && face.ids.length >= 4
-    ? face.ids.map((id) => {
+  /**
+   * ★ ADR-544 D3（2026-12-25 实机）：协议技能栏快照 `face.ids` 混入**非技能栏条目**——
+   * 特性（20xxx-xx / 20031400）、通用动作 聚能(7000010)/撞击(7000030)、内部动作码。
+   * 旧实现按原 id 透出：展示名变成 `技能#20031400` / `聚能`，且把「4 真实技 + 3 非技能」
+   * 计成 7 技面（`[face·source] 簇 6 7 技`）⇒ 观察面虚高、使用率补位被判「面已完整」。
+   * 与展示面同一口径剔除后再判完整面（≥4 真实技）。
+   */
+  const faceSkillIds = face
+    ? face.ids.filter((id) => {
+        if (id >= 20_000_000 && id < 30_000_000) return false;
+        if (id === 7000010) return false; // 聚能（通用动作）
+        if (isPlaceholderSkillDisplay(id)) return false;
+        const nm = PROTOCOL_BUILTIN_SKILL_NAMES[id] ?? skillById.get(id)?.name ?? '';
+        return nm !== '聚能';
+      })
+    : [];
+  const snapSkills: ProtocolSkill[] | null = face && faceSkillIds.length >= 4
+    ? faceSkillIds.map((id) => {
         const meta = skillById.get(id);
         const rawName = PROTOCOL_BUILTIN_SKILL_NAMES[id] ?? meta?.name ?? '';
         const name = rawName && rawName !== '？？？' ? rawName : `技能#${id}`;
@@ -8055,6 +8407,8 @@ export function resetProtocolTruthForNewGame(): void {
   roundFactsResolving = false;
   roundFactsBuffer.length = 0;
   pendingForcedSwitch.length = 0;
+  detachWindow = null;
+  lastInjectDetachActive = false;
   syncInvariantChecks = 0;
   syncInvariantMisses = 0;
   syncInvariantSample = '';
@@ -8307,9 +8661,14 @@ export function getProtocolLineupNames(side: 'my' | 'enemy'): string[] {
   // 真名是协议事实，优先级高于一切反查；仍过 resolvePetNameForSide 让用户手动修正生效。
   const enterRows = (() => {
     const enter = getEnterLineup();
-    if (!enter) return [] as Array<{ name: string; confId: number | null }>;
+    if (!enter) return [] as Array<{ petId: number | null; name: string; confId: number | null }>;
     return side === 'my' ? enter.my : enter.enemy;
   })();
+  // ★ 2026-12-25（实机「春岚鸟开局识别错 ⇒ 后续全乱」）：0x3bc/接缝白名单是**位置序**
+  // 不是槽序——敌方名单只拿到部分名字（本局仅 1 名[岚鸟]，用户确认**并非隐藏局**）时，
+  // 必须经 enter 行 petId 归槽；旧链 `starter[i]` 把唯一名字读给槽 0，再叠上 creature
+  // 归位的槽 5 ⇒ 同一只岚鸟占两槽、引擎播种两只同名。
+  const starterBySlot = starterNamesBySlot(starter, enterRows);
   // ★ ADR-364：enter 行按 petId 段地板定槽（行序 = 揭示序 ≠ 槽序；局25 敌方 enter 仅
   // 1 行 petId=403 ⇒ 旧 `enterRows[i]` 把 2 号槽的名字读给 0 号槽）。
   const enterAtSlot = (i: number) =>
@@ -8337,7 +8696,7 @@ export function getProtocolLineupNames(side: 'my' | 'enemy'): string[] {
     const creatureNick = creaturesTrusted
       ? resolvePetNameForSide(slotCreature?.name ?? '', side).trim()
       : '';
-    const nick = resolvePetNameForSide(starter[i] ?? '', side).trim();
+    const nick = resolvePetNameForSide(starterBySlot[i] ?? '', side).trim();
     const preferCreature = i === activeSlotNow && creatureSpecies !== '';
     // 开局阵容真名（0x1316）压过所有反查；缺席该槽才走旧链。
     const enterName = resolvePetNameForSide(enterAtSlot(i)?.name ?? '', side).trim();
@@ -8360,12 +8719,13 @@ export function getProtocolLineupNames(side: 'my' | 'enemy'): string[] {
         || nick,
     );
   }
-  if (out.every((n) => !n)) return fromSeam;
-  // 缺格（名单未齐）最后用接缝白名单逐槽补。
-  for (let i = 0; i < 6 && i < fromSeam.length; i += 1) {
-    if (!out[i]) out[i] = fromSeam[i];
+  if (out.every((n) => !n)) {
+    // 无任何名单线索：白名单是位置序（尤其敌方仅 1 名），无 enter 槽位证据时留空
+    // （未揭示不猜，L1-019）；有 0x1316 enter 行时按真实槽位落位。
+    return mergeSeamNamesBySlot(out, fromSeam, enterRows);
   }
-  return out;
+  // 缺格（名单未齐）最后用接缝白名单按**真实槽位**补（只补空槽，不按数组下标）。
+  return mergeSeamNamesBySlot(out, fromSeam, enterRows);
 }
 
 /**
@@ -8376,7 +8736,8 @@ export function getProtocolLineupNames(side: 'my' | 'enemy'): string[] {
  * 形态源 = 0x132c confId 反查（局中快照；首发窗口内可能尚未到 ⇒ 该槽为空，消费端可手选）。
  */
 export function getProtocolLineupForms(side: 'my' | 'enemy'): string[] {
-  // ADR-452 S2-c：形态名单读 Rust 快照 slots（与名字逐槽同源）。
+  // ADR-452 S2-c：形态名单读 Rust 快照 slots（与名字逐槽同源；簇/实体键控 ⇒
+  // 同名多形态逐槽保真，是多形态局的首选路径）。
   const snapSlots = truthSnap?.slots?.[side];
   if (snapSlots && snapSlots.some((r) => !!r?.pet)) {
     return snapSlots.map((r) => (r?.pet?.form ?? '').trim());
@@ -8392,18 +8753,36 @@ export function getProtocolLineupForms(side: 'my' | 'enemy'): string[] {
   // 2026-11-14 局12：开局阵容（0x1316 f21 形态级 conf）→ 图鉴 formName 优先（结构键，免疫名字漂移）。
   const enter = getEnterLineup();
   const enterRows = enter ? (side === 'my' ? enter.my : enter.enemy) : [];
-  return getProtocolLineupNames(side).map(
-    (n, i) => {
-      // ★ ADR-364：enter 行按 petId 段地板定槽（同 getProtocolConfForSlot 口径）。
-      const row = enterRows.find((r) => {
-        const pid = typeof (r as { petId?: number }).petId === 'number' ? (r as { petId?: number }).petId as number : 0;
-        return pid > 0 && pid - (pid < 400 ? 1 : 401) === i;
-      });
-      const conf = row?.confId ?? null;
-      const fromEnter = conf != null ? confToForm.get(conf) ?? '' : '';
-      return fromEnter || byName[n] || creatureFormName(creatureAt(i)) || '';
-    },
-  );
+  const names = getProtocolLineupNames(side);
+  // ★ CORR-RECOG-003（多形态同名 4×卡瓦重）：`formByName` 是「名 → 形态」单值表，
+  // 同名多形态互相覆盖（写入序末者代表全部）⇒ 按名取形态对多形态**必错**。
+  // 判据：该名在本侧名单出现 >1 次 ⇒ 按名不可定形态，跳过 byName（留空由消费端
+  // 手选/走逐槽源），只在名字唯一时采信（单形态名行为与旧版逐字节一致）。
+  const nameCount = new Map<string, number>();
+  for (const n of names) {
+    if (n) nameCount.set(n, (nameCount.get(n) ?? 0) + 1);
+  }
+  let ambiguousLogged = '';
+  return names.map((n, i) => {
+    // ★ ADR-364：enter 行按 petId 段地板定槽（同 getProtocolConfForSlot 口径）。
+    const row = enterRows.find((r) => {
+      const pid = typeof (r as { petId?: number }).petId === 'number' ? (r as { petId?: number }).petId as number : 0;
+      return pid > 0 && pid - (pid < 400 ? 1 : 401) === i;
+    });
+    const conf = row?.confId ?? null;
+    const fromEnter = conf != null ? confToForm.get(conf) ?? '' : '';
+    if (fromEnter) return fromEnter;
+    if (n && (nameCount.get(n) ?? 0) > 1) {
+      // 同名多形：byName 不可用；逐槽 creature 源仍可定形态，缺席则如实留空（L1-019）。
+      const fromCreatureAmb = creatureFormName(creatureAt(i));
+      if (!fromCreatureAmb && ambiguousLogged !== `${side}:${n}`) {
+        ambiguousLogged = `${side}:${n}`;
+        diagLog('proto-truth', `形态按名不可定（${side}）：「${n}」本侧同名多形态 ×${nameCount.get(n)}——跳过名映射，逐槽源缺席留空（可手选）`);
+      }
+      return fromCreatureAmb;
+    }
+    return byName[n] || creatureFormName(creatureAt(i)) || '';
+  });
 }
 
 /**
@@ -8811,10 +9190,15 @@ export function startProtocolTruthFeed(): void {
               if (!traitByNameAll.has(fm.petName)) traitByNameAll.set(fm.petName, fm.trait.name);
             }
             // ADR-217：图鉴 trait id 全集 + id→名（300xxx 段唯一名字来源；见 catalogTraitIds）。
+            // 2026-12-25：同步补 traitNameById（别名表 traits 无 300xxx 段）——cast 展示与
+            // 进化推断（inferEvolutionFromTrait）读它出特性名。
             if (fm.trait?.id) {
               catalogTraitIds.add(fm.trait.id);
               if (fm.trait.name && !catalogTraitNameById.has(fm.trait.id)) {
                 catalogTraitNameById.set(fm.trait.id, fm.trait.name);
+              }
+              if (fm.trait.name && !traitNameById.has(fm.trait.id)) {
+                traitNameById.set(fm.trait.id, fm.trait.name);
               }
             }
             formsBySpeciesKey.set(spKey, entry);
@@ -10419,7 +10803,8 @@ async function poll(): Promise<void> {
         // 旧实现每次 poll 用 `parsed.myOnField/enemy` 的 `battleAttr[1]/[25]` 写
         // `hpByNameAll`——它是**最近一次 0x131a 的缓存快照**（无时序比较），会在
         // 0x1324 hp_after 已把新值写入之后把旧值盖回去（实机例：死亡 hp_after=0 →
-        // 旧 attr[25]=83 → 0↔83 每 3s 回跳）。
+        // 旧 attr[25]=83 → 0↔83 每 3s 回跳；见 docs/verify/evidence/V-WIN-183-193-93d09e8-20261217.md
+        // 「根因追加」机制 B）。
         // 收口后 hp 写者：① `writeProtocolHp`（0x1324 同步块 hp_after，即时）；
         // ② `pollBattleTruthSnapshot` 合并（Rust reducer `BattleTruth::hp`：0x131a
         // `on_round_creatures` note_hp + 0x1324 `on_hp_observed` + 死亡 `push_death` 归零，
@@ -10579,7 +10964,8 @@ async function poll(): Promise<void> {
           continue;
         }
         if (e.et !== 1) continue;
-        if (e.skillId != null && e.skillId >= 200000 && e.skillId < 300000) {
+        // 2026-12-25：特性段含 200xxx / 280xxx / 300xxx（首领形态特性 300071 深层侵蚀等）。
+        if (e.skillId != null && e.skillId >= 200000 && e.skillId < 400000) {
           noteDeclaredTrait(e.actorSlot ?? null, e.skillId);
         }
         // F-75b：观测键并入 packetIndex（旧键 ordinal 维度撞车 ⇒ recast 观测被吞，对表语料缺行）。
@@ -10927,7 +11313,10 @@ async function poll(): Promise<void> {
             diagLog('proto-truth', `开局阵容出现 ${on.length} 个出战位（${side}）——取首个并标推定`);
           }
         }
-        return on[0].name;
+        // 2026-12-23：首发兜底同样必须过滤已阵亡——阵亡后 active 清空/换人观测未到时，
+        // 旧实现把死首发重新当出战（实机 罗隐/龙息帕尔阵亡后 truth/engine 回退到死咔咔鸟）。
+        const lead = on[0].name;
+        return defeatedForActive(lead) ? '' : lead;
       })();
       const activeName = resolvePetNameForSide(
         (overrideActive && !overrideDead ? overrideActive : '')
@@ -10984,9 +11373,19 @@ async function poll(): Promise<void> {
       const hpByName: Record<string, { hp: number; hpMax: number }> = {};
       // ADR-350 C（2026-11-17 局17）：f91 等级真值随名单上面板消费面（镜像 Lv 回落源）。
       const levelByName: Record<string, number> = {};
+      // ★ CORR-RECOG-003（多形态同名 4×卡瓦重）：`rows.find(r => r.name === n)` 首个
+      // 命中会让全部同名槽拿到**同一只**的形态（互相覆盖、显示随写入序跳变）。
+      // 同名行 >1 或名单同名 >1 ⇒ 按名不可定形态 ⇒ 不入表（留空 = 未知，消费端走
+      // 逐槽源/手选；L1-019 不猜）。名字唯一时行为与旧版一致。
+      const nameCount = new Map<string, number>();
+      for (const n of names) {
+        if (n) nameCount.set(n, (nameCount.get(n) ?? 0) + 1);
+      }
       for (const n of names) {
         if (!n) continue;
-        const f = rows.find((r) => r.name === n)?.form ?? sideScopedGet(nameToFormAll, side, n) ?? '';
+        const rowHits = rows.filter((r) => r.name === n);
+        const ambiguous = rowHits.length > 1 || (nameCount.get(n) ?? 0) > 1;
+        const f = ambiguous ? '' : (rowHits[0]?.form ?? sideScopedGet(nameToFormAll, side, n) ?? '');
         if (f) formByName[n] = f;
         const hp = sideScopedGet(hpByNameAll, side, n);
         if (hp) hpByName[n] = hp;
@@ -11481,6 +11880,22 @@ async function poll(): Promise<void> {
         typeof r.actorSlot === 'number' ? (decodeClusterSlot(r.actorSlot)?.side ?? 'unknown') : 'unknown';
       for (const r of rows) {
         if (r.et === 1 && r.skillId != null) batchCastIdsBySide[clusterSideOf(r)].add(r.skillId);
+      }
+      // 2026-12-25：同批**预扫防御技**（顺序无关）——协议 perform 事件块可按玩家分块排列，
+      // 受击方防御技施放（吓退 60% / 等价交换 90% / 虫结阵 80% / 泡沫幻影 80%）常排在敌方
+      // 伤害块之后 ⇒ 主循环里 damage 采集时 `lastDefenseCastByPet` 尚为空（实机观测 47 vs
+      // 模型 110~162 的矛盾根因）。本批全部 et=1 防御技先登记，伤害再按同回合防御技取用。
+      for (const r of rows) {
+        if (r.et !== 1 || r.skillId == null || typeof r.actorSlot !== 'number') continue;
+        const meta = skillById.get(r.skillId);
+        if (!meta || meta.category !== 'defense') continue;
+        const dec = decodeClusterSlot(r.actorSlot);
+        const petName = clusterToName.get(r.actorSlot) ?? '';
+        if (!dec || !petName) continue;
+        const rawName = meta.name || '';
+        if (rawName) {
+          lastDefenseCastByPet.set(sideNameKey(dec.side, petName), protocolSkillNameToEngine(rawName));
+        }
       }
       for (const e of rows) {
         // ADR-102：skillId=null 的行不再整行丢弃（伤害段可无技能引用）；去重键并入 et——
@@ -12207,6 +12622,22 @@ async function poll(): Promise<void> {
           // 「霹雳迪迪 触发特性【安可】」= 阵亡换入后的第一行；et=13 未发 ⇒ 换人行缺失）。
           if (isTrait && who.side !== 'unknown' && petFinal && !isDeadPet(petFinal)) {
             if (ensureForcedSwitchRow(who.side, petFinal)) changed = true;
+          }
+          // 2026-12-24（风隐实机）：脱离类技能施放 ⇒ 若我方会被迫离场，施放帧即开
+          // 强制换人窗口（不等换人行到达；判定只用协议 id/官方描述，视觉零权级）。
+          // 2026-12-25：特性触发的脱离同样要开窗——警惕/奔波命/防过载保护/哨兵/闪电脱离
+          // 等特性在 SKILL_CONF 同表带 desc_id=1003 token（协议特性行 isTrait=true，如
+          // 「哨兵」实机 2026-12-15 17:22:06 触发 → 17:23:12 才等到换人行）；旧条件
+          // `!isTrait` 把整类特性脱离静默跳过。是否脱离仍由 declaredForcedSwitch（SKILL_CONF
+          // desc 单源）裁定，未声明脱离的特性在 noteDetachSkillCast 首行即返回。
+          if (e.skillId != null && (!isTrait || declaredForcedSwitch.has(e.skillId))) {
+            noteDetachSkillCast({
+              casterSide: who.side,
+              casterPet: petFinal,
+              skillId: e.skillId,
+              rawName,
+              fromCounterBase: isTrait ? false : fromCounterBase,
+            });
           }
           // 2026-10-19：手动记录窗退役 ⇒ 不再维护「手动对位施放环」原料；
           // 横幅×施放自动投票（上方 voteSkillName auto）保留。

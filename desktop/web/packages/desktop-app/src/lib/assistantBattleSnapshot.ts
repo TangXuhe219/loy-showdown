@@ -15,9 +15,11 @@
  *
  * ## 数据可得性（L1-019：不猜不兜底，未知字段整键省略）
  * - **我方**：带入队（`getImportedMyPets`，含性格/个体/血脉/技能/球全配置）优先；
- *   未带入 → `getResolvedSlotForms('my')`（用户修正 > 协议 0x132c）+ 图鉴形态特性名 +
- *   `battle_creatures` 已观测动态技（愿力变体等）；
- * - **敌方**：`getResolvedSlotForms('enemy')` + 图鉴形态特性名 + 已观测动态技；
+ *   未带入 → `getProtocolLineupForms('my')`（**协议真值**——CORR-RECOG-054 面板只读，
+ *   用户修正不入真值层，快照不吃 `starterFormOverrides`；与实现同源，勿再写
+ *   `getResolvedSlotForms` 旧口径）+ 图鉴形态特性名 + `battle_creatures` 已观测动态技
+ *   （愿力变体等）；
+ * - **敌方**：`getProtocolLineupForms('enemy')` + 图鉴形态特性名 + 已观测动态技；
  *   性格/血脉无来源 ⇒ 不写（读侧对缺失显示为空，不伪造默认值）。
  *
  * ✅ 符合 L1-003（装配在数据层，UI 只渲染）、L1-019（缺失字段不落假值）、L2-004（纯装配可单测）
