@@ -10,7 +10,7 @@
 //! 行为口径（与实现注释一致）
 //! ----
 //! - **借用**：候选 = 己方队伍**其他**精灵（含阵亡）的技能,排除通用技能（is_common）
-//!   与同名技能;无能耗折扣。
+//!   与传说专属，允许同名；无能耗折扣。
 //! - **取念**：候选 = 敌方**所有**精灵（含阵亡）的技能,先随机选精灵再选技能;
 //!   本次使用**能耗 -2**（仅当前槽，保留永久修正）。
 //! - **复写**：候选 = 技能池（`state.skill_pools[spec.id]`）中**未携带**的技能,
@@ -107,18 +107,18 @@ fn battle(my_pets: Vec<(BattlePetSpec, PetBattleState)>, en_pets: Vec<(BattlePet
 }
 
 // ──────────────────────────────────────────────────────────────────────
-// 借用：候选 = 己方其他精灵技能（排除通用/同名）
+// 借用：候选 = 己方其他精灵技能（排除通用）
 // ──────────────────────────────────────────────────────────────────────
 
 #[test]
-fn jie_yong_borrows_from_teammates_excluding_common_and_namesake() {
+fn jie_yong_borrows_from_teammates_excluding_common() {
     let jieyong = skill("借用");
     let (s0, p0) = pet("p1_0", "我方A", vec![jieyong.clone(), skill("撞A")]);
-    // 队友：普通技「火苗X」+ 通用技「聚能」+ 另一个同名「借用」（应排除）
+    // 队友：普通技「火苗X」+ 通用技「聚能」
     let (s1, p1) = pet(
         "p1_1",
         "我方B",
-        vec![skill("火苗X"), common_skill_spec(), skill("借用")],
+        vec![skill("火苗X"), common_skill_spec()],
     );
     let (es, ep) = pet("p2_0", "敌方", vec![skill("敌技Y")]);
     let mut state = battle(vec![(s0, p0), (s1, p1)], vec![(es, ep)]);
@@ -133,7 +133,7 @@ fn jie_yong_borrows_from_teammates_excluding_common_and_namesake() {
     let picked = &morphs[&0];
     assert_eq!(
         picked.name, "火苗X",
-        "唯一非通用且不同名的队友技能应被选中（实际:{}）",
+        "唯一非通用的队友技能应被选中（实际:{}）",
         picked.name
     );
     assert!(!picked.is_common, "通用技能不得成为借用目标");
@@ -373,6 +373,37 @@ fn legal_actions_drop_skill_when_effective_cost_exceeds_energy() {
         .iter()
         .any(|a| matches!(a, BattleAction::UseSkill { skill_index, .. } if *skill_index == 1));
     assert!(has_charge, "聚能应始终可用");
+}
+
+#[test]
+fn borrowed_status_moves_can_include_the_source_name() {
+    for source in ["借用", "取念"] {
+        for candidate in ["借用", "取念", "复写"] {
+            let status = |name: &str| BattleSkillSpec {
+                category: "status".into(), power: 0, ..skill(name)
+            };
+            let mut state = battle(
+                vec![pet("a", "我方", vec![status(source)]), pet("b", "队友", vec![status(candidate)])],
+                vec![pet("c", "对方", vec![status(candidate)])],
+            );
+            let engine = BattleEngine::new(None, None, |_, _| 1.0);
+            engine.execute_pre_action(&mut state);
+            let actor = state.sides[0].current_pet();
+            assert!(!actor.vacant_morph(0), "{source} -> {candidate}");
+            assert_eq!(actor.skill_morphs.as_ref().unwrap()[&0].name, candidate);
+            engine.execute_turn(&mut state, battle_core::BattleAction::UseSkill {
+                skill_index: 0, use_resonance: false, skill_choice: None,
+            }, battle_core::BattleAction::ResonanceOnly);
+            let casts = state.events.iter().filter(|event| matches!(event,
+                battle_core::models::battle_event::BattleEvent::SkillUsed {
+                    pet_id, skill_name, category, ..
+                } if pet_id == "a" && skill_name == candidate && category == "status"
+            )).count();
+            assert_eq!(casts, 1, "{source} -> {candidate}");
+            assert!(state.sides[0].current_pet().skill_morphs.is_none());
+            assert_eq!(state.sides[0].current_pet().spec.skills[0].name, source);
+        }
+    }
 }
 
 #[test]

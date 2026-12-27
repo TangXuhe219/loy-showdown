@@ -3611,7 +3611,8 @@ impl EngineContext<'_> {
             (s.name == name && !pet.vacant_morph(i) && !pet.skill_morphs.as_ref().is_some_and(|m| m.contains_key(&(i as i32)))).then_some(i)
         }) else { return false };
         let previous = pet.last_morph_skill_name.as_deref();
-        let valid = |s: &&BattleSkillSpec| s.is_morph_target() && s.name != name;
+        // 借用和取念按来源槽抽取，允许同名。复写仍由 Pool 分支排除已携带技能。
+        let valid = |s: &&BattleSkillSpec| s.is_morph_target();
         let choose = |mut refs: Vec<&BattleSkillSpec>| -> Option<BattleSkillSpec> {
             if previous.is_some() && self.pseudo_seed(0x51A0_0002) % 12 != 0
                 && refs.iter().any(|s| Some(s.name.as_str()) != previous) {
