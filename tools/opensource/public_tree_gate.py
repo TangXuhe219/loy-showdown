@@ -223,6 +223,7 @@ SIZE_ALLOW = {
     "desktop/web/packages/web-app/src/i18n/locales/en-US.json",
     "desktop/web/packages/web-app/src/i18n/locales/zh-CN.json",
     "core/battle-ai/src/data/usage_priors.json",
+    "core/battle-ai/src/data/wiki_build_priors.json",  # 公开仓既有豁免（Table2 批 2026-12-27 对齐两侧口径：私有表此前漏登，PR 合并回灌即同步）
     "core/lineup-analysis/data/bloodline_moves.json",
     # ADR-224 P2（2026-10-29）：状态编码器位级黄金基线（合成种子对局，f64::to_bits 逐位，
     # 兼作口径守门；非真实对局数据）——Table2 对齐批触碰后随批公开化（2026-12-27）。
