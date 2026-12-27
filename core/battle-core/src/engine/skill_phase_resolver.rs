@@ -2097,7 +2097,6 @@ impl SkillPhaseResolver {
         // 状态/防御技能早返回之后才到这里，攻击技能（含 0 威力）写入。
         // 绵里藏针（on_after_skill_used）等被动据此判定；回合末清空、
         // 回合末快照到 last_turn_used_attack_skill。
-        engine.ability_hooks.on_opponent_released(state, attacker_idx, &skill);
         state.used_attack_skill_this_turn.insert(attacker_idx);
 
         // 灾厄 only targets the opponent on a successful counter. Keep the real
@@ -2294,6 +2293,13 @@ impl SkillPhaseResolver {
             if survived {
                 Self::record_survival(state, defender_idx, crate::abilities::ability_hooks::DamageSource::MainSkill);
             }
+        }
+
+        // 主伤害结算后、替补入场与回合末伤害前检查原对手。免伤或零威力仍算释放。
+        // 灾厄自伤时 defender_idx 指向自己，监听方仍是另一侧。
+        let listener = state.opponent_index(attacker_idx);
+        if !state.sides[listener].current_pet().fainted {
+            engine.ability_hooks.on_opponent_released(state, attacker_idx, &skill);
         }
 
         if self_target {
@@ -4624,6 +4630,28 @@ mod tests {
         // 攻击方打防守方 1 次 → 防守方受到伤害 → 双攻+40%
         use_skill(&mut state, &engine);
         assert_eq!(attack_stage(&state, 1), 4, "受到 1 次伤害后物攻+4 层");
+    }
+
+    #[test]
+    fn lock_still_applies_to_zero_power_and_status_releases() {
+        for (name, category) in [("零威力", "physical"), ("引燃", "status")] {
+            let mut state = make_state(None, Some("上锁"), name, 0, category, None);
+            state.sides[1].current_pet_mut().current_hp = 1;
+            use_skill(&mut state, &make_engine());
+            assert_eq!(state.sides[0].current_pet().skill_cooldowns.get(name), Some(&1));
+        }
+    }
+
+    #[test]
+    fn lock_checks_survival_after_the_direct_hit() {
+        for (hp, hits, expected) in [(100, 1, 1), (1, 1, 0), (15, 2, 0)] {
+            let mut state = make_state(None, Some("上锁"), "测试攻击", 10, "physical", Some(hits));
+            state.sides[1].current_pet_mut().current_hp = hp;
+            use_skill(&mut state, &make_engine());
+            let actor = state.sides[0].current_pet();
+            assert_eq!(actor.skill_cooldowns.get("测试攻击").copied().unwrap_or(0), expected,
+                "hp={hp}, hits={hits}");
+        }
     }
 
     #[test]
