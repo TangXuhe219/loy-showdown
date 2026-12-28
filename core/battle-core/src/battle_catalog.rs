@@ -75,33 +75,43 @@ impl BattleCatalog {
             None if pet.trait_name.is_some() => return Err("missing trait id"),
             None => None,
         };
-        let iv = pet.ivs.as_ref().ok_or("missing individual values")?;
-        if [iv.hp, iv.attack, iv.magic_attack, iv.defense, iv.magic_defense, iv.speed]
-            .iter().any(|v| !(0..=10_000).contains(v)) {
-            return Err("invalid individual values");
-        }
-        let mut cultivation = self.rules().pvp_cultivation();
-        if pet.level == 0 { pet.level = cultivation.level; }
-        if !(1..=damage_core::cultivation::MAX_LEVEL).contains(&pet.level) {
-            return Err("invalid level");
-        }
-        cultivation.level = pet.level;
-        let base = damage_core::PetBaseStats { hp, attack, magic_attack, defense, magic_defense, speed };
-        let ivs = damage_core::IndividualValues {
-            hp: iv.hp, attack: iv.attack, magic_attack: iv.magic_attack,
-            defense: iv.defense, magic_defense: iv.magic_defense, speed: iv.speed,
-        };
-        let nature = damage_core::parse_nature_modifier(pet.nature_name.as_deref());
-        let stats = damage_core::calculate_pet_stats_with_formula(
-            self.rules().stat_formula(), &base, &ivs, &nature, cultivation, damage_core::RoundingMode::Normal);
         pet.base_stats = PetStatsSpec { hp, attack, magic_attack, defense, magic_defense, speed };
-        pet.stats = PetStatsSpec {
-            hp: stats.hp, attack: stats.attack, magic_attack: stats.magic_attack,
-            defense: stats.defense, magic_defense: stats.magic_defense, speed: stats.speed,
-        };
+        rebuild_panel(self.rules(), &mut pet)?;
         self.skills.import_loadout(&mut pet, skills)?;
         Ok(pet)
     }
+}
+
+// Import and in-battle form changes must use the same growth profile.
+pub(crate) fn rebuild_panel(rules: &BattleRules, pet: &mut BattlePetSpec) -> Result<(), &'static str> {
+    let PetStatsSpec { hp, attack, magic_attack, defense, magic_defense, speed } = pet.base_stats;
+    if [hp, attack, magic_attack, defense, magic_defense, speed].iter().any(|&n| n <= 0) {
+        return Err("missing form stats");
+    }
+    let iv = pet.ivs.as_ref().ok_or("missing individual values")?;
+    if [iv.hp, iv.attack, iv.magic_attack, iv.defense, iv.magic_defense, iv.speed]
+        .iter().any(|v| !(0..=10_000).contains(v)) {
+        return Err("invalid individual values");
+    }
+    let mut cultivation = rules.pvp_cultivation();
+    if pet.level == 0 { pet.level = cultivation.level; }
+    if !(1..=damage_core::cultivation::MAX_LEVEL).contains(&pet.level) {
+        return Err("invalid level");
+    }
+    cultivation.level = pet.level;
+    let base = damage_core::PetBaseStats { hp, attack, magic_attack, defense, magic_defense, speed };
+    let ivs = damage_core::IndividualValues {
+        hp: iv.hp, attack: iv.attack, magic_attack: iv.magic_attack,
+        defense: iv.defense, magic_defense: iv.magic_defense, speed: iv.speed,
+    };
+    let nature = damage_core::parse_nature_modifier(pet.nature_name.as_deref());
+    let stats = damage_core::calculate_pet_stats_with_formula(
+        rules.stat_formula(), &base, &ivs, &nature, cultivation, damage_core::RoundingMode::Normal);
+    pet.stats = PetStatsSpec {
+        hp: stats.hp, attack: stats.attack, magic_attack: stats.magic_attack,
+        defense: stats.defense, magic_defense: stats.magic_defense, speed: stats.speed,
+    };
+    Ok(())
 }
 
 #[cfg(test)]
