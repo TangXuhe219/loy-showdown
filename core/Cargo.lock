@@ -325,6 +325,7 @@ dependencies = [
  "damage-core",
  "serde",
  "serde_json",
+ "sha2",
  "web-time",
 ]
 

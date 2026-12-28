@@ -1,22 +1,43 @@
 //! Versioned status parameters. Each layout requires a complete set of named rows.
 use crate::models::battle_state::Weather;
 
-#[repr(usize)]
-enum IntSlot {
-    FreezeStacks,
-    BurnDecayDivisor,
-    PoisonBaseTicks,
+use sha2::{Digest, Sha256};
+
+macro_rules! slots {
+    ($kind:ident, $keys:ident, $meta:ident, $t:ty, $($variant:ident => ($name:literal, $unit:literal, $min:expr, $max:expr)),+ $(,)?) => {
+        #[repr(usize)]
+        enum $kind { $($variant),+ }
+        const $keys: [&str; [$($name),+].len()] = [$($name),+];
+        const $meta: [(&str, $t, $t); $keys.len()] = [$(($unit, $min, $max)),+];
+    };
 }
 
-const INT_KEYS: [&str; 3] = ["weather.snow.freeze_stacks", "status.burn_decay_divisor", "status.poison_base_ticks"];
-#[repr(usize)]
-enum RateSlot {
-    ParasiteTickDamage,
-    BurnTickDamage,
-    PoisonTickDamage,
+slots!(IntSlot, INT_KEYS, INTS, i32,
+    FreezeStacks => ("weather.snow.freeze_stacks", "stacks", 1, 10_000),
+    BurnDecayDivisor => ("status.burn_decay_divisor", "divisor", 1, 10_000),
+    PoisonBaseTicks => ("status.poison_base_ticks", "ticks", 1, 99),
+);
+slots!(RateSlot, RATE_KEYS, RATES, f64,
+    ParasiteTickDamage => ("status.parasite_tick_damage", "hp_fraction", 0.0, 1.0),
+    BurnTickDamage => ("status.burn_tick_damage", "hp_fraction", 0.0, 1.0),
+    PoisonTickDamage => ("status.poison_tick_damage", "hp_fraction", 0.0, 1.0),
+);
+
+/// Portable identity. The human-readable version is checked separately.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct RulesIdentity {
+    pub layout: [u8; 32],
+    pub content: [u8; 32],
 }
 
-const RATE_KEYS: [&str; 3] = ["status.parasite_tick_damage", "status.burn_tick_damage", "status.poison_tick_damage"];
+fn field(hash: &mut Sha256, bytes: &[u8]) {
+    hash.update((bytes.len() as u64).to_le_bytes());
+    hash.update(bytes);
+}
+
+fn canonical(v: f64) -> [u8; 8] {
+    if v == 0.0 { 0.0_f64.to_le_bytes() } else { v.to_le_bytes() }
+}
 
 #[derive(Debug)]
 pub struct BattleRules {
@@ -68,9 +89,64 @@ impl BattleRules {
         if layout != Self::LAYOUT {
             return Err("layout mismatch");
         }
-        let ints = collect(&INT_KEYS, values, |j, v| (1..=(if j == IntSlot::PoisonBaseTicks as usize { 99 } else { 10_000 })).contains(&v))?;
-        let rates = collect(&RATE_KEYS, rates, |_, v| v.is_finite() && (0.0..=1.0).contains(&v))?;
+        let ints = collect(&INT_KEYS, values, |j, v| {
+            let (_, min, max) = INTS[j];
+            (min..=max).contains(&v)
+        })?;
+        let rates = collect(&RATE_KEYS, rates, |j, v| {
+            let (_, min, max) = RATES[j];
+            v.is_finite() && (min..=max).contains(&v)
+        })?;
         Ok(Self { version: Some(version.to_owned()), ints, rates })
+    }
+
+    /// Compute on the host boundary only, never inside a tick.
+    pub fn identity(&self) -> RulesIdentity {
+        let mut layout = Sha256::new();
+        field(&mut layout, b"loy.rules.layout.v1");
+        layout.update(Self::LAYOUT.to_le_bytes());
+        let mut rows = Vec::with_capacity(INT_KEYS.len() + RATE_KEYS.len());
+        for (j, &key) in INT_KEYS.iter().enumerate() {
+            let (unit, min, max) = INTS[j];
+            rows.push((key, "i32", unit, min.to_le_bytes().to_vec(),
+                max.to_le_bytes().to_vec(), self.ints[j].to_le_bytes().to_vec()));
+        }
+        for (j, &key) in RATE_KEYS.iter().enumerate() {
+            let (unit, min, max) = RATES[j];
+            rows.push((key, "f64", unit, canonical(min).to_vec(),
+                canonical(max).to_vec(), canonical(self.rates[j]).to_vec()));
+        }
+        rows.sort_unstable_by_key(|row| row.0);
+        for (key, kind, unit, min, max, _) in &rows {
+            field(&mut layout, key.as_bytes());
+            field(&mut layout, kind.as_bytes());
+            field(&mut layout, unit.as_bytes());
+            field(&mut layout, min);
+            field(&mut layout, max);
+        }
+        let layout: [u8; 32] = layout.finalize().into();
+        let mut content = Sha256::new();
+        field(&mut content, b"loy.rules.content.v1");
+        content.update(layout);
+        for (_, _, _, _, _, value) in rows {
+            field(&mut content, &value);
+        }
+        RulesIdentity { layout, content: content.finalize().into() }
+    }
+
+    /// Fail closed when the host cannot reconstruct an explicitly pinned version.
+    pub fn verify(&self, version: &str, expected: RulesIdentity) -> Result<(), &'static str> {
+        if self.version() != Some(version) {
+            return Err("version mismatch");
+        }
+        let actual = self.identity();
+        if actual.layout != expected.layout {
+            return Err("layout identity mismatch");
+        }
+        if actual.content != expected.content {
+            return Err("content identity mismatch");
+        }
+        Ok(())
     }
 
     pub fn version(&self) -> Option<&str> {
@@ -164,5 +240,32 @@ mod tests {
         }
         rates.reverse();
         assert!(load("v", l, &ints, &rates).is_ok());
+    }
+
+    #[test]
+    fn identity_checks_version_and_canonical_named_values() {
+        let mut ints = INT_KEYS.map(|k| (k, 1));
+        let mut rates = RATE_KEYS.map(|k| (k, 0.0));
+        rates[1].1 = 0.25;
+        let load = |i: &[(&str, i32)], r: &[(&str, f64)]| {
+            BattleRules::load("v", BattleRules::LAYOUT, i, r).unwrap()
+        };
+        let original = load(&ints, &rates);
+        let id = original.identity();
+        rates[0].1 = -0.0;
+        ints.reverse();
+        rates.reverse();
+        assert_eq!(load(&ints, &rates).identity(), id);
+        assert_eq!(original.verify("v", id), Ok(()));
+        assert_eq!(original.verify("other", id), Err("version mismatch"));
+        let mut wrong = id;
+        wrong.layout[0] ^= 1;
+        assert_eq!(original.verify("v", wrong), Err("layout identity mismatch"));
+        ints[0].1 = 2;
+        let other = load(&ints, &rates);
+        assert_eq!(other.identity().layout, id.layout);
+        assert_eq!(other.verify("v", id), Err("content identity mismatch"));
+        assert!(BattleRules::UPSTREAM.verify("v", id).is_err());
+        assert_eq!(original.identity(), id);
     }
 }
