@@ -116,7 +116,8 @@ pub fn parse_ledger_ndjson(lines: impl IntoIterator<Item = impl AsRef<str>>) -> 
                 "turn_observation" => {
                     // 回合号回退链（ADR-583 P4 对拍实测定因）：现代行 `round_no` 为真值；
                     // app-1.1.0 早期（ADR-433 D5 前）`round_no` 恒 0（历史假值），真实回合在
-                    // 顶层 `turn_hint`（有值才写）或 `payload.turn`（0x131a f2.f2 原始观测量）。
+                    // 顶层 `turn_hint`（有值才写）或 `payload.turn`（turn_observation 帧的
+                    // 原始回合观测量）。
                     // 0 = 无观测（boundary 单调语义下无推进作用），不作废该行。
                     let round_no = ["round_no", "turn_hint"]
                         .iter()
@@ -404,7 +405,7 @@ mod tests {
             // app-1.1.0 早期形态：`round_no` 恒 0（历史假值）⇒ 回退链取顶层 `turn_hint`
             //（ADR-583 P4 对拍实测定因：11 月账本 387 局因此整批不可重算）。
             r#"{"kind":"event","event_kind":"turn_observation","round_no":0,"turn_hint":2,"payload":{"turn":2}}"#,
-            // 更裸的早期形态：顶层无 turn_hint ⇒ 回退 payload.turn（0x131a 原始观测量）。
+            // 更裸的早期形态：顶层无 turn_hint ⇒ 回退 payload.turn（原始回合观测量）。
             r#"{"kind":"event","event_kind":"turn_observation","round_no":0,"payload":{"turn":3}}"#,
             // 字符串形态 payload.events：我方技能 + 敌方特性（id 段近似）。
             r#"{"kind":"event","event_kind":"perform","payload":{"events":"[{\"et\":1,\"actorSlot\":3,\"skillId\":7020620,\"describe\":\"力量增效\"},{\"et\":1,\"actorSlot\":402,\"skillId\":200138}]"}}"#,
