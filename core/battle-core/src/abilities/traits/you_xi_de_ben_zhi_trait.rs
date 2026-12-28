@@ -220,32 +220,34 @@ impl YouXiDeBenZhiTrait {
             .unwrap_or_default();
         match entry.roll {
             3 => {
+                let count = state.rules_for_side(actor_idx).param_i32(915, 6);
                 crate::engine::effect_context::apply_status_checked(
                     state,
                     opp,
                     StatusType::Burn,
-                    6,
+                    count,
                 );
                 state.add_log(format!(
-                    "  [{}] 火点数：{} 获得 6 层灼烧",
+                    "  [{}] 火点数：{} 获得 {count} 层灼烧",
                     Self::TRAIT_NAME,
                     state.sides[opp].current_pet().spec.name
                 ));
-                Self::emit_effect_event(state, &holder_id, "行动后对手+6灼烧");
+                Self::emit_effect_event(state, &holder_id, &format!("行动后对手+{count}灼烧"));
             }
             7 => {
+                let count = state.rules_for_side(actor_idx).param_i32(916, 2);
                 crate::engine::effect_context::apply_status_checked(
                     state,
                     opp,
                     StatusType::Poison,
-                    2,
+                    count,
                 );
                 state.add_log(format!(
-                    "  [{}] 毒点数：{} 获得 2 层中毒",
+                    "  [{}] 毒点数：{} 获得 {count} 层中毒",
                     Self::TRAIT_NAME,
                     state.sides[opp].current_pet().spec.name
                 ));
-                Self::emit_effect_event(state, &holder_id, "行动后对手+2中毒");
+                Self::emit_effect_event(state, &holder_id, &format!("行动后对手+{count}中毒"));
             }
             _ => {}
         }

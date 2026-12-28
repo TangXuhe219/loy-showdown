@@ -119,17 +119,17 @@ fn canonical_percent_value(value: f64, percent: f64) -> f64 {
 }
 
 /// `qkNormalizeCombatLevelV1`：非法等级（null/布尔/非安全整数/<1）归一为 60。
-fn normalize_level(value: f64) -> f64 {
+fn normalize_level(rules: &crate::balance::BattleRules, value: f64) -> f64 {
     if value.is_finite() && value.fract() == 0.0 && value >= 1.0 {
         value
     } else {
-        60.0
+        f64::from(rules.param_i32(914, 60))
     }
 }
 
 /// `qkDamageLevelTermF32V1`：`fround(fround(fround(fround(L)*45)/100) + 10)`。
 fn level_term(rules: &crate::balance::BattleRules, value: f64) -> f64 {
-    let level = normalize_level(value);
+    let level = normalize_level(rules, value);
     qk_f32(
         qk_f32(qk_f32(qk_f32(level) * qk_f32(rules.param_f64(259, 45.0))) / qk_f32(100.0)) + qk_f32(rules.param_f64(258, 10.0)),
     )

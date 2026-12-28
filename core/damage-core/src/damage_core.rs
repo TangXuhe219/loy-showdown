@@ -614,6 +614,10 @@ pub fn calculate_pet_stats_from_raw(
 /// - 抵抗效果乘法叠加：每抵抗一次 ×50%
 /// - 克制与抵抗同时存在时，先加法叠加克制，再乘法叠加抵抗
 pub fn calculate_type_modifier(effects: &[TypeEffectiveness]) -> f64 {
+    calculate_type_modifier_with_rules(0.5, effects)
+}
+
+pub fn calculate_type_modifier_with_rules(resistance: f64, effects: &[TypeEffectiveness]) -> f64 {
     let weak_count = effects.iter().filter(|e| **e == TypeEffectiveness::Weak).count();
     let resist_count = effects.iter().filter(|e| **e == TypeEffectiveness::Resist).count();
 
@@ -622,7 +626,7 @@ pub fn calculate_type_modifier(effects: &[TypeEffectiveness]) -> f64 {
 
     // 抵抗乘法叠加：每抵抗一次 ×50%
     for _ in 0..resist_count {
-        modifier *= 0.5;
+        modifier *= resistance;
     }
 
     modifier
@@ -640,13 +644,18 @@ pub fn calculate_type_modifier(effects: &[TypeEffectiveness]) -> f64 {
 ///
 /// 返回 `None` = 无法 KO（伤害 ≤ 0 或 HP ≤ 0，对应原实现的 `Infinity`）。
 pub fn ko_turns_with_focus(best_damage: i32, defender_hp: i32, energy_cost: i32) -> Option<u32> {
+    ko_turns_with_focus_with_rules(10, 5.0, best_damage, defender_hp, energy_cost)
+}
+
+pub fn ko_turns_with_focus_with_rules(energy: i32, recovery: f64, best_damage: i32, defender_hp: i32, energy_cost: i32) -> Option<u32> {
     if best_damage <= 0 || defender_hp <= 0 {
         return None;
     }
     let cost = energy_cost.max(0) as i64;
     let raw_turns = (f64::from(defender_hp) / f64::from(best_damage)).ceil() as i64;
     let total_energy_cost = raw_turns * cost;
-    let focus_turns = (i64::from(total_energy_cost - 10).max(0) as f64 / 5.0).ceil() as i64;
+    if energy < 0 || !recovery.is_finite() || recovery < 1.0 { return None; }
+    let focus_turns = ((total_energy_cost - i64::from(energy)).max(0) as f64 / recovery).ceil() as i64;
     u32::try_from(raw_turns + focus_turns).ok()
 }
 

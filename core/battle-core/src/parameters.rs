@@ -38,7 +38,7 @@ impl Parameters {
 }
 
 
-pub const SCHEMA: &str = "9ec07899281738d69425ec7aab573093e48e2689a89a33760b35925319ab4429";
+pub const SCHEMA: &str = "6e8a2978414aeecd09bd3e6b79fa31b5c6fda55c364abcd70a1717c0d9f35b10";
 pub const INTEGERS: &[(&str, i32, i32)] = &[
     ("AnMianTrait.get_self_cost_increase.amount.1", 1, 10000),
     ("AnMianTrait.on_turn_end.gain_energy.1", 1, 10000),
@@ -950,6 +950,14 @@ pub const INTEGERS: &[(&str, i32, i32)] = &[
     ("battle_state.initial_lives", 1, 1000),
     ("match_format.draft3v3_lives", 1, 1000),
     ("match_format.ranked_max_turns", 1, 1000),
+    ("armor.include_overkill", 0, 1),
+    ("hits.extra_per_stack", 0, 100),
+    ("huan_ya.limit", 1, 999),
+    ("inference.max_invested", 1, 6),
+    ("pvp.level", 1, 60),
+    ("pvp.YouXiDeBenZhiTrait.apply_action_after_effects.1", 1, 10000),
+    ("pvp.YouXiDeBenZhiTrait.apply_action_after_effects.2", 1, 10000),
+    ("pvp.damage_core.ko_turns_with_focus.1", 1, 10000),
 ];
 pub const RATES: &[(&str, f64, f64)] = &[
     ("AnTuXiSkillEffect.lifesteal_rate.factor.1", 0.0, 100.0),
@@ -1227,6 +1235,8 @@ pub const RATES: &[(&str, f64, f64)] = &[
     ("pvp.dice_effect.stat_bonus.4", 0.0, 10000.0),
     ("pvp.dice_effect.stat_bonus.5", 0.0, 10000.0),
     ("pvp.dice_effect.stat_bonus.6", 0.0, 10000.0),
+    ("pvp.damage_core.calculate_type_modifier.1", 0.0, 1.0),
+    ("pvp.damage_core.ko_turns_with_focus.2", 1.0, 10000.0),
 ];
 const STAT_CUTS: &[usize] = &[770, 782, 784, 786, 788, 772, 774, 776, 778];
 const WEIGHT_CUTS: &[usize] = &[194, 195, 196, 197, 198];

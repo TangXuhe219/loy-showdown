@@ -361,7 +361,7 @@ pub trait EffectContext {
     /// 读取指定 side 当前精灵的战斗内有效等级（运行时覆写优先，回退 spec.level；
     /// ADR-202 B3 等级系）。默认 60（测试桩无语义）。
     fn get_battle_level(&self, _side: usize) -> i32 {
-        60
+        self.battle_rules().param_i32(914, 60)
     }
 
     /// 设置指定 side 当前精灵的战斗内等级（绝对值，写 level_override；恶龙的奢望入场 +39 用）。

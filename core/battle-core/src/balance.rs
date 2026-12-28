@@ -533,3 +533,24 @@ impl BattleRules {
         spec.energy_cost = self.param_i32(906, spec.energy_cost);
     }
 }
+
+impl BattleRules {
+    pub fn reverse_stats(&self, base: &damage_core::PetBaseStats, observed: &damage_core::PetStats,
+        rounding: damage_core::RoundingMode, iv_max: i32, cultivation: damage_core::cultivation::Cultivation,
+    ) -> Vec<damage_core::stat_reverse::NatureSolution> {
+        damage_core::stat_reverse::reverse_pet_stats_at_with_formula(
+            self.stat_formula(), self.param_i32(913, 3) as usize,
+            base, observed, rounding, iv_max, cultivation)
+    }
+
+    pub fn estimate_ko_turns(&self, damage: i32, hp: i32, cost: i32) -> Option<u32> {
+        damage_core::ko_turns_with_focus_with_rules(
+            self.param_i32(917, 10),
+            self.param_f64(276, 5.0), damage, hp, cost)
+    }
+
+    pub fn type_effects(&self, effects: &[damage_core::TypeEffectiveness]) -> f64 {
+        damage_core::calculate_type_modifier_with_rules(
+            self.param_f64(275, 0.5), effects)
+    }
+}

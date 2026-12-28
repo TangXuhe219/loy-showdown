@@ -3612,7 +3612,7 @@ impl SkillPhaseResolver {
             // 骰子连击通道（「游戏的本质」S5 二阶 5/8 点 ±2，ADR-303：
             // 双方在场精灵，仅连击技能生效，与 hitCount trait_buff 同门槛）。
             hit_count += state.dice_hit_delta(attacker_idx);
-            percent_stacks = double_stacks.max(0);
+            percent_stacks = double_stacks.max(0).saturating_mul(engine.rules().param_i32(911, 1));
         }
         if let Some(effect) = engine.skill_effect_registry.resolve(&skill.name) {
             hit_count +=
@@ -3679,7 +3679,7 @@ impl SkillPhaseResolver {
             out.hit_count_buff = hit_delta;
             out.dice = dice;
             hit_count += hit_delta + dice;
-            percent_stacks = double_stacks.max(0);
+            percent_stacks = double_stacks.max(0).saturating_mul(engine.rules().param_i32(911, 1));
         }
         if let Some(effect) = engine.skill_effect_registry.resolve(&skill.name) {
             out.skill_conditional = Some(
