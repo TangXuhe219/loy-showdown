@@ -444,7 +444,7 @@ impl TurnEndPhaseResolver {
                 }
                 let (damage, type_modifier, modifier) = {
                     let pet = state.sides[side_idx].current_pet();
-                    let type_modifier = (engine.type_resolver)("poison", &pet.spec.types);
+                    let type_modifier = engine.type_multiplier("poison", &pet.spec.types);
                     let modifier = engine.ability_hooks.get_incoming_damage_modifier(
                         state, side_idx, "poison", DamageSource::StatusTick, 0);
                     (poison_tick_damage(engine.rules(), pet.max_hp, mark_stacks, type_modifier, modifier), type_modifier, modifier)
@@ -496,7 +496,7 @@ impl TurnEndPhaseResolver {
                 }
                 let (damage, type_modifier, modifier) = {
                     let pet = state.sides[side_idx].current_pet();
-                    let type_modifier = (engine.type_resolver)("poison", &pet.spec.types);
+                    let type_modifier = engine.type_multiplier("poison", &pet.spec.types);
                     let modifier = engine.ability_hooks.get_incoming_damage_modifier(
                         state, side_idx, "poison", DamageSource::StatusTick, 0);
                     (poison_tick_damage(engine.rules(), pet.max_hp, status_stacks, type_modifier, modifier), type_modifier, modifier)
@@ -646,7 +646,7 @@ impl TurnEndPhaseResolver {
         }
         let (damage, type_modifier, modifier) = {
             let pet = state.sides[side_idx].current_pet();
-            let type_modifier = (engine.type_resolver)("fire", &pet.spec.types);
+            let type_modifier = engine.type_multiplier("fire", &pet.spec.types);
             let modifier = engine.ability_hooks.get_incoming_damage_modifier(
                 state, side_idx, "fire", DamageSource::StatusTick, 0);
             (burn_tick_damage(engine.rules(), pet.max_hp, burn_stacks, type_modifier, modifier), type_modifier, modifier)
@@ -1281,6 +1281,42 @@ mod tests {
         SkillEffectHandler::handle_status_effect(&mut state, &engine.skill_effect_registry, 0, &skill);
         assert_eq!(state.log.iter().filter(|s| s.as_str() == "outer-hook").count(), 2);
         assert!(state.log.iter().any(|s| s == "outer-skill"));
+    }
+
+    #[test]
+    fn matrix_identity_and_burn_preview_follow_the_battle() {
+        use damage_core::ElementType;
+        use crate::balance::BattleRules;
+        let ints = [(BattleRules::SNOW_KEY, 2), ("status.burn_decay_divisor", 2),
+            ("status.poison_base_ticks", 1)];
+        let rates = [("status.burn_tick_damage", 0.05), ("status.poison_tick_damage", 0.03),
+            ("status.parasite_tick_damage", 0.02)];
+        let mut rows: Vec<_> = ElementType::ALL.into_iter().flat_map(|a|
+            ElementType::ALL.into_iter().map(move |d| (a, d, 1.0))).collect();
+        let load = |rows: &[(ElementType, ElementType, f64)]|
+            BattleRules::load_with_matrix("v", BattleRules::MATRIX_LAYOUT, &ints, &rates, rows);
+        assert!(load(&rows[1..]).is_err());
+        assert!(BattleRules::load("v", BattleRules::MATRIX_LAYOUT, &ints, &rates).is_err());
+        let first = load(&rows).unwrap();
+        let id = first.identity();
+        rows.reverse();
+        assert_eq!(id, load(&rows).unwrap().identity());
+        rows.iter_mut().find(|r| r.0 == ElementType::Fire && r.1 == ElementType::Normal).unwrap().2 = 1.5;
+        let second = load(&rows).unwrap();
+        assert_eq!(id.layout, second.identity().layout);
+        assert!(second.verify("v", id).is_err());
+        let run = |engine: &BattleEngine| {
+            let mut state = create_test_state();
+            state.sides[0].current_pet_mut().add_status(StatusType::Burn, 4);
+            let preview = crate::status_preview::preview_status_settlement(&state, engine, 0, None);
+            let row = preview.statuses.iter().find(|s| s.kind == "burn").unwrap();
+            TurnEndPhaseResolver::apply_burn_tick(&mut state, engine, 0);
+            assert_eq!(row.total, 100 - state.sides[0].current_pet().current_hp);
+            row.total
+        };
+        let a = engine_with_traits().with_rules(std::sync::Arc::new(first));
+        let b = engine_with_traits().with_rules(std::sync::Arc::new(second));
+        assert_eq!((run(&a), run(&b), run(&a)), (20, 30, 20));
     }
 
     #[test]

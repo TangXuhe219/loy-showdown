@@ -100,6 +100,19 @@ impl BattleEngine {
         &self.rules
     }
 
+    /// Resolve from this battle's matrix. Older layouts keep the injected resolver.
+    /// Untyped attacks and targets follow the boundary's neutral-element semantics.
+    pub fn type_multiplier(&self, attack: &str, defenders: &[String]) -> f64 {
+        use damage_core::ElementType;
+        let Some(matrix) = self.rules().type_matrix() else {
+            return (self.type_resolver)(attack, defenders);
+        };
+        let Some(attack) = ElementType::from_name(attack) else {
+            return 1.0;
+        };
+        matrix.multiplier(attack, defenders.iter().filter_map(|d| ElementType::from_name(d)))
+    }
+
     pub(crate) fn dispatch_turn_start(&self, state: &mut BattleState, side: usize) {
         self.ability_hooks.on_turn_start_with_rules(state, side, self.rules());
     }
@@ -399,7 +412,7 @@ impl BattleEngine {
         // 克制倍率：外部 override 优先，否则用注入的 type_resolver（ffi 接真实克制表）
         let type_modifier = match type_modifier_override {
             Some(m) => m,
-            None => (self.type_resolver)(&skill.r#type, &defender.spec.types),
+            None => self.type_multiplier(&skill.r#type, &defender.spec.types),
         };
         // 本系加成：技能属性 ∈ 攻击者属性 → 1.25（洛克王国规则）
         let same_type = if attacker.spec.types.iter().any(|t| t == &skill.r#type) {

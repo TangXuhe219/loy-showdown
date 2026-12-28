@@ -170,7 +170,7 @@ pub fn preview_status_settlement(
         .max(0);
 
     // 属性克制 / 受方减免（每项一次读取，供对应 tick 复用）。
-    let poison_type_modifier = (engine.type_resolver)("poison", &pet.spec.types);
+    let poison_type_modifier = engine.type_multiplier("poison", &pet.spec.types);
     let poison_incoming = engine.ability_hooks.get_incoming_damage_modifier(
         state,
         side_idx,
@@ -178,7 +178,7 @@ pub fn preview_status_settlement(
         DamageSource::StatusTick,
         0,
     );
-    let fire_type_modifier = (engine.type_resolver)("fire", &pet.spec.types);
+    let fire_type_modifier = engine.type_multiplier("fire", &pet.spec.types);
     let fire_incoming = engine.ability_hooks.get_incoming_damage_modifier(
         state,
         side_idx,

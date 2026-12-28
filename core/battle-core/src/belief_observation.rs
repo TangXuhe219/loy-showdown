@@ -313,7 +313,7 @@ fn observe_damage_candidates_impl(
     } else {
         1.0
     };
-    let mut type_modifier = (engine.type_resolver)(&skill.r#type, &defender.spec.types);
+    let mut type_modifier = engine.type_multiplier(&skill.r#type, &defender.spec.types);
     // 应对无视抵抗（虫击类）：应对成功时克制下限 1.0（克制倍率不变），与结算期
     // `skill_phase_resolver` 同口径——旧信念模型缺这一半，虫击应对观测必判矛盾。
     if type_modifier < 1.0 && counter_effect.is_some_and(|e| e.counter_success_ignores_resistance())
@@ -889,7 +889,7 @@ pub fn observe_dot_candidates(
     let type_modifier = if kind == "parasite" {
         1.0
     } else {
-        (engine.type_resolver)(elem, &pet.spec.types)
+        engine.type_multiplier(elem, &pet.spec.types)
     };
     let incoming = engine.ability_hooks.get_incoming_damage_modifier(
         state,
