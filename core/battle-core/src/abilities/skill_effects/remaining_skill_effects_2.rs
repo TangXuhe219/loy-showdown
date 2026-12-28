@@ -31,8 +31,10 @@ fn total_mark_stacks(state: &BattleState, side_idx: usize) -> i32 {
     types.iter().map(|t| state.sides[side_idx].stacks_of(*t)).sum()
 }
 /// 垂死反击 — 自己每失去5%生命+5。条件固定威力。
-pub struct ChuiSiFanJiSkillEffect;
+pub struct ChuiSiFanJiSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub ChuiSiFanJiSkillEffect);
 impl SkillEffect for ChuiSiFanJiSkillEffect {
+    crate::balance::bind_handler!();
     fn get_conditional_fixed_power_bonus(
         &self,
         state: &BattleState,
@@ -44,25 +46,29 @@ impl SkillEffect for ChuiSiFanJiSkillEffect {
         if lost_hp <= 0 || pet.max_hp <= 0 {
             return 0;
         }
-        let steps = (lost_hp as f64 / (pet.max_hp as f64 * 0.05)).floor() as i32;
-        steps * 5
+        let steps = (lost_hp as f64 / (pet.max_hp as f64 * self.bound_rules().param_f64(22, 0.05))).floor() as i32;
+        steps * self.bound_rules().param_i32(47, 5)
     }
 }
 /// 天体吸积 — 敌方每层印记+20。条件固定威力。
-pub struct TianTiXiJiSkillEffect;
+pub struct TianTiXiJiSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub TianTiXiJiSkillEffect);
 impl SkillEffect for TianTiXiJiSkillEffect {
+    crate::balance::bind_handler!();
     fn get_conditional_fixed_power_bonus(
         &self,
         state: &BattleState,
         attacker_idx: usize,
         _skill: &BattleSkillSpec,
     ) -> i32 {
-        total_mark_stacks(state, 1 - attacker_idx) * 20
+        total_mark_stacks(state, 1 - attacker_idx) * self.bound_rules().param_i32(339, 20)
     }
 }
 /// 彗星 — 每失去5%生命-10+使用后消耗全部生命。条件固定威力。
-pub struct HuiXingSkillEffect;
+pub struct HuiXingSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub HuiXingSkillEffect);
 impl SkillEffect for HuiXingSkillEffect {
+    crate::balance::bind_handler!();
     fn get_conditional_fixed_power_bonus(
         &self,
         state: &BattleState,
@@ -74,8 +80,8 @@ impl SkillEffect for HuiXingSkillEffect {
         if lost_hp <= 0 || pet.max_hp <= 0 {
             return 0;
         }
-        let steps = (lost_hp as f64 / (pet.max_hp as f64 * 0.05)).floor() as i32;
-        steps * (-10)
+        let steps = (lost_hp as f64 / (pet.max_hp as f64 * self.bound_rules().param_f64(43, 0.05))).floor() as i32;
+        steps * (-self.bound_rules().param_i32(127, 10))
     }
 
     fn apply_after_damage(
@@ -94,8 +100,10 @@ impl SkillEffect for HuiXingSkillEffect {
     }
 }
 /// 碎冰冰 — 敌方每层冻结+20。条件固定威力。
-pub struct SuiBingBingSkillEffect;
+pub struct SuiBingBingSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub SuiBingBingSkillEffect);
 impl SkillEffect for SuiBingBingSkillEffect {
+    crate::balance::bind_handler!();
     fn get_conditional_fixed_power_bonus(
         &self,
         state: &BattleState,
@@ -103,12 +111,14 @@ impl SkillEffect for SuiBingBingSkillEffect {
         _skill: &BattleSkillSpec,
     ) -> i32 {
         let defender = &state.sides[1 - attacker_idx].current_pet();
-        defender.status_stacks(StatusType::Freeze) * 20
+        defender.status_stacks(StatusType::Freeze) * self.bound_rules().param_i32(330, 20)
     }
 }
 /// 牵连 — 敌方每只力竭精灵+30。条件固定威力。
-pub struct QianLianSkillEffect;
+pub struct QianLianSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub QianLianSkillEffect);
 impl SkillEffect for QianLianSkillEffect {
+    crate::balance::bind_handler!();
     fn get_conditional_fixed_power_bonus(
         &self,
         state: &BattleState,
@@ -120,12 +130,14 @@ impl SkillEffect for QianLianSkillEffect {
             .iter()
             .filter(|p| p.fainted)
             .count() as i32;
-        fainted * 30
+        fainted * self.bound_rules().param_i32(252, 30)
     }
 }
 /// 燃尽 — 敌方每失去5%生命-5。条件固定威力。
-pub struct RanJinSkillEffect;
+pub struct RanJinSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub RanJinSkillEffect);
 impl SkillEffect for RanJinSkillEffect {
+    crate::balance::bind_handler!();
     fn get_conditional_fixed_power_bonus(
         &self,
         state: &BattleState,
@@ -137,13 +149,15 @@ impl SkillEffect for RanJinSkillEffect {
         if lost_hp <= 0 || defender.max_hp <= 0 {
             return 0;
         }
-        let steps = (lost_hp as f64 / (defender.max_hp as f64 * 0.05)).floor() as i32;
-        steps * (-5)
+        let steps = (lost_hp as f64 / (defender.max_hp as f64 * self.bound_rules().param_f64(67, 0.05))).floor() as i32;
+        steps * (-self.bound_rules().param_i32(255, 5))
     }
 }
 /// 逆袭 — 本技能能耗每+1威力+50。条件固定威力。
-pub struct NiXiSkillEffect;
+pub struct NiXiSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub NiXiSkillEffect);
 impl SkillEffect for NiXiSkillEffect {
+    crate::balance::bind_handler!();
     fn get_conditional_fixed_power_bonus(
         &self,
         state: &BattleState,
@@ -155,12 +169,14 @@ impl SkillEffect for NiXiSkillEffect {
         let cost_delta = state.phase_context.active_cost_delta
             .filter(|(side, _)| *side == attacker_idx).map(|(_, delta)| delta)
             .unwrap_or_else(|| pet.skill_overrides.get(&skill.name).map_or(0, |o| o.cost_delta + o.timed_cost_delta));
-        if cost_delta > 0 { cost_delta * 50 } else { 0 }
+        if cost_delta > 0 { cost_delta * self.bound_rules().param_i32(211, 50) } else { 0 }
     }
 }
 /// 涌泉 — 本技能能耗每-1威力+10。条件固定威力。
-pub struct YongQuanSkillEffect;
+pub struct YongQuanSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub YongQuanSkillEffect);
 impl SkillEffect for YongQuanSkillEffect {
+    crate::balance::bind_handler!();
     fn get_conditional_fixed_power_bonus(
         &self,
         state: &BattleState,
@@ -172,12 +188,14 @@ impl SkillEffect for YongQuanSkillEffect {
         let cost_delta = state.phase_context.active_cost_delta
             .filter(|(side, _)| *side == attacker_idx).map(|(_, delta)| delta)
             .unwrap_or_else(|| pet.skill_overrides.get(&skill.name).map_or(0, |o| o.cost_delta + o.timed_cost_delta));
-        if cost_delta < 0 { (-cost_delta) * 10 } else { 0 }
+        if cost_delta < 0 { (-cost_delta) * self.bound_rules().param_i32(420, 10) } else { 0 }
     }
 }
 /// 冰锋横扫 — 威力=敌方总能耗×10（替换语义）。条件固定威力。
-pub struct BingFengHengSaoSkillEffect;
+pub struct BingFengHengSaoSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub BingFengHengSaoSkillEffect);
 impl SkillEffect for BingFengHengSaoSkillEffect {
+    crate::balance::bind_handler!();
     fn get_conditional_fixed_power_bonus(
         &self,
         state: &BattleState,
@@ -187,12 +205,14 @@ impl SkillEffect for BingFengHengSaoSkillEffect {
         // 替换语义：目标威力 = 敌方技能总能耗 × 10，delta = 目标威力 - 基础威力
         let defender = &state.sides[1 - attacker_idx].current_pet();
         let total_cost: i32 = defender.spec.skills.iter().map(|s| s.energy_cost).sum();
-        total_cost * 10 - skill.power
+        total_cost * self.bound_rules().param_i32(10, 10) - skill.power
     }
 }
 /// 坟场搏击 — 敌方每有1能量-10%。条件百分比威力。
-pub struct FenChangBoJiSkillEffect;
+pub struct FenChangBoJiSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub FenChangBoJiSkillEffect);
 impl SkillEffect for FenChangBoJiSkillEffect {
+    crate::balance::bind_handler!();
     fn get_conditional_power_percent_delta(
         &self,
         state: &BattleState,
@@ -200,12 +220,14 @@ impl SkillEffect for FenChangBoJiSkillEffect {
         _skill: &BattleSkillSpec,
     ) -> f64 {
         let defender = &state.sides[1 - attacker_idx].current_pet();
-        -0.10 * defender.energy as f64
+        -self.bound_rules().param_f64(38, 0.10) * defender.energy as f64
     }
 }
 /// 彼岸之手 — 自己每失去10%生命-1能耗。条件能耗。
-pub struct BiAnZhiShouSkillEffect;
+pub struct BiAnZhiShouSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub BiAnZhiShouSkillEffect);
 impl SkillEffect for BiAnZhiShouSkillEffect {
+    crate::balance::bind_handler!();
     fn get_conditional_cost_delta(
         &self,
         state: &BattleState,
@@ -217,7 +239,7 @@ impl SkillEffect for BiAnZhiShouSkillEffect {
         if lost_hp <= 0 || pet.max_hp <= 0 {
             return 0;
         }
-        let steps = (lost_hp as f64 / (pet.max_hp as f64 * 0.10)).floor() as i32;
+        let steps = (lost_hp as f64 / (pet.max_hp as f64 * self.bound_rules().param_f64(2, 0.10))).floor() as i32;
         -steps
     }
 }
@@ -244,7 +266,7 @@ impl SkillEffect for YiDuGongDuSkillEffect {
     ) {
         let def_idx = ctx.opponent_index(attacker_idx);
         let poison = ctx.get_poison_stacks(def_idx);
-        ctx.apply_buff(attacker_idx, "magicAttack", poison * 3);
+        ctx.apply_buff(attacker_idx, "magicAttack", poison * ctx.battle_rules().param_i32(415, 3));
     }
 }
 /// 伺机而动 — 下次攻击威力+70（一次性）。状态技能。
@@ -256,7 +278,7 @@ impl SkillEffect for SiJiErDongSkillEffect {
         attacker_idx: usize,
         _skill: &BattleSkillSpec,
     ) {
-        ctx.set_next_attack_power_bonus(attacker_idx, 70);
+        ctx.set_next_attack_power_bonus(attacker_idx, ctx.battle_rules().param_i32(298, 70));
     }
 }
 /// 退化 — 敌方+1层萌化。
@@ -275,7 +297,7 @@ impl SkillEffect for TuiHuaSkillEffect {
         _skill: &BattleSkillSpec,
     ) {
         let def_idx = ctx.opponent_index(attacker_idx);
-        ctx.add_moe_stacks(def_idx, 1);
+        ctx.add_moe_stacks(def_idx, ctx.battle_rules().param_i32(353, 1));
     }
 }
 /// 甜心续航 — 双方+1层萌化+回复40%生命。
@@ -293,13 +315,13 @@ impl SkillEffect for TianXinXuHangSkillEffect {
         _skill: &BattleSkillSpec,
     ) {
         let def_idx = ctx.opponent_index(attacker_idx);
-        ctx.add_moe_stacks(attacker_idx, 1);
-        ctx.add_moe_stacks(def_idx, 1);
-        let heal_a = (ctx.get_max_hp(attacker_idx) as f64 * 0.40) as i32;
+        ctx.add_moe_stacks(attacker_idx, ctx.battle_rules().param_i32(340, 1));
+        ctx.add_moe_stacks(def_idx, ctx.battle_rules().param_i32(341, 1));
+        let heal_a = (ctx.get_max_hp(attacker_idx) as f64 * ctx.battle_rules().param_f64(91, 0.40)) as i32;
         if heal_a > 0 {
             ctx.heal(attacker_idx, heal_a);
         }
-        let heal_d = (ctx.get_max_hp(def_idx) as f64 * 0.40) as i32;
+        let heal_d = (ctx.get_max_hp(def_idx) as f64 * ctx.battle_rules().param_f64(92, 0.40)) as i32;
         if heal_d > 0 {
             ctx.heal(def_idx, heal_d);
         }
@@ -314,8 +336,8 @@ impl SkillEffect for ShiRuoSkillEffect {
         attacker_idx: usize,
         _skill: &BattleSkillSpec,
     ) {
-        ctx.add_permanent_stat(attacker_idx, crate::models::buff::BuffType::Speed, 13);
-        ctx.add_moe_stacks(attacker_idx, 1);
+        ctx.add_permanent_stat(attacker_idx, crate::models::buff::BuffType::Speed, ctx.battle_rules().param_i32(284, 13));
+        ctx.add_moe_stacks(attacker_idx, ctx.battle_rules().param_i32(283, 1));
     }
 }
 /// 反弹 — 转移自己萌化给敌方。
@@ -342,8 +364,10 @@ impl SkillEffect for FanTanSkillEffect {
     }
 }
 /// 超级糖果 — 物伤+本次威力+60+自己+1层萌化。
-pub struct ChaoJiTangGuoSkillEffect;
+pub struct ChaoJiTangGuoSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub ChaoJiTangGuoSkillEffect);
 impl SkillEffect for ChaoJiTangGuoSkillEffect {
+    crate::balance::bind_handler!();
     // 物伤技能：本次使用固定威力 +60（与 Dart getConditionalFixedPowerBonus 一致）。
     fn get_conditional_fixed_power_bonus(
         &self,
@@ -351,7 +375,7 @@ impl SkillEffect for ChaoJiTangGuoSkillEffect {
         _attacker_idx: usize,
         _skill: &BattleSkillSpec,
     ) -> i32 {
-        60
+        self.bound_rules().param_i32(23, 60)
     }
 
     fn apply_after_damage(
@@ -362,7 +386,7 @@ impl SkillEffect for ChaoJiTangGuoSkillEffect {
         _skill: &BattleSkillSpec,
         _result: &DamageResult,
     ) {
-        ctx.add_moe_stacks(attacker_idx, 1);
+        ctx.add_moe_stacks(attacker_idx, ctx.battle_rules().param_i32(22, 1));
     }
 }
 /// 热身运动 — 自己连击+3。
@@ -376,7 +400,7 @@ impl SkillEffect for ReShenYunDongSkillEffect {
     ) {
         // 自己连击+3：写入 "hitCount" trait_buff（同方向累加，仅连击技能生效，持续到换人）
         let cur = ctx.get_trait_buff_stacks(attacker_idx, "hitCount");
-        ctx.add_trait_buff(attacker_idx, "hitCount", cur + 3);
+        ctx.add_trait_buff(attacker_idx, "hitCount", cur + ctx.battle_rules().param_i32(257, 3));
     }
 }
 /// 暴风眼 — 自己连击+100%。
@@ -390,7 +414,7 @@ impl SkillEffect for BaoFengYanSkillEffect {
     ) {
         // 自己连击+100%（翻倍）：写入 "hitCountDouble" trait_buff，聚合时 delta = base × stacks
         let cur = ctx.get_trait_buff_stacks(attacker_idx, "hitCountDouble");
-        ctx.add_trait_buff(attacker_idx, "hitCountDouble", cur + 1);
+        ctx.add_trait_buff(attacker_idx, "hitCountDouble", cur + ctx.battle_rules().param_i32(565, 1));
     }
 }
 /// 耀眼 — 敌方连击-4。
@@ -405,7 +429,7 @@ impl SkillEffect for YaoYanSkillEffect {
         // 敌方连击-4：在敌方 "hitCount" trait_buff 上累加 -4（仅影响敌方连击技能，持续到敌方换人）
         let def = ctx.opponent_index(attacker_idx);
         let cur = ctx.get_trait_buff_stacks(def, "hitCount");
-        ctx.add_trait_buff(def, "hitCount", cur - 4);
+        ctx.add_trait_buff(def, "hitCount", cur - ctx.battle_rules().param_i32(721, 4));
     }
 }
 /// 震击 — 物伤+敌方连击-3。
@@ -421,7 +445,7 @@ impl SkillEffect for ZhenJiSkillEffect {
     ) {
         // 敌方连击-3：在敌方 "hitCount" trait_buff 上累加 -3（仅影响敌方连击技能，持续到敌方换人）
         let cur = ctx.get_trait_buff_stacks(defender_idx, "hitCount");
-        ctx.add_trait_buff(defender_idx, "hitCount", cur - 3);
+        ctx.add_trait_buff(defender_idx, "hitCount", cur - ctx.battle_rules().param_i32(439, 3));
     }
 }
 /// 虫鸣 — 队伍每携带1个虫鸣+1连击（**不计施放者自己**）。
@@ -474,7 +498,7 @@ impl SkillEffect for ChongQunZhiHuiSkillEffect {
         attacker_idx: usize,
         _skill: &BattleSkillSpec,
     ) {
-        ctx.grant_random_devotion(attacker_idx, 2);
+        ctx.grant_random_devotion(attacker_idx, ctx.battle_rules().param_i32(41, 2));
     }
 }
 /// 虫茧 — 回复20%生命+己方获得1次虫茧奉献。
@@ -496,11 +520,11 @@ impl SkillEffect for ChongJianSkillEffect {
         attacker_idx: usize,
         _skill: &BattleSkillSpec,
     ) {
-        let heal_amount = (ctx.get_max_hp(attacker_idx) as f64 * 0.20) as i32;
+        let heal_amount = (ctx.get_max_hp(attacker_idx) as f64 * ctx.battle_rules().param_f64(17, 0.20)) as i32;
         if heal_amount > 0 {
             ctx.heal(attacker_idx, heal_amount);
         }
-        ctx.add_devotion(attacker_idx, DevotionType::Cocoon, 1);
+        ctx.add_devotion(attacker_idx, DevotionType::Cocoon, ctx.battle_rules().param_i32(38, 1));
     }
 }
 /// 飞断 — 物伤+己方获得1次威力奉献。
@@ -524,7 +548,7 @@ impl SkillEffect for FeiDuanSkillEffect {
         _skill: &BattleSkillSpec,
         _result: &DamageResult,
     ) {
-        ctx.add_devotion(attacker_idx, DevotionType::Power, 1);
+        ctx.add_devotion(attacker_idx, DevotionType::Power, ctx.battle_rules().param_i32(83, 1));
     }
 }
 /// "受奉献影响"技能的共同条件钩子 — 读取己方奉献层数产生效果（不消耗奉献）。
@@ -543,31 +567,31 @@ pub const DEVOTION_POWER_PER_STACK: i32 = 20;
 pub const DEVOTION_HITS_PER_STACK: i32 = 1;
 pub const DEVOTION_COST_PER_STACK: i32 = 2;
 
-fn devotion_cost_delta(state: &BattleState, attacker_idx: usize) -> i32 {
+fn devotion_cost_delta(rules: &crate::balance::BattleRules, state: &BattleState, attacker_idx: usize) -> i32 {
     let doze = state.sides[attacker_idx].devotion_stacks(DevotionType::Doze);
     if doze > 0 {
-        -DEVOTION_COST_PER_STACK * doze
+        -rules.param_i32(754, DEVOTION_COST_PER_STACK) * doze
     } else {
         0
     }
 }
-fn devotion_fixed_power_bonus(state: &BattleState, attacker_idx: usize) -> i32 {
+fn devotion_fixed_power_bonus(rules: &crate::balance::BattleRules, state: &BattleState, attacker_idx: usize) -> i32 {
     let power = state.sides[attacker_idx].devotion_stacks(DevotionType::Power);
     if power > 0 {
-        DEVOTION_POWER_PER_STACK * power
+        rules.param_i32(756, DEVOTION_POWER_PER_STACK) * power
     } else {
         0
     }
 }
-fn devotion_hit_count_delta(state: &BattleState, attacker_idx: usize) -> i32 {
-    DEVOTION_HITS_PER_STACK * state.sides[attacker_idx].devotion_stacks(DevotionType::Combo)
+fn devotion_hit_count_delta(rules: &crate::balance::BattleRules, state: &BattleState, attacker_idx: usize) -> i32 {
+    rules.param_i32(755, DEVOTION_HITS_PER_STACK) * state.sides[attacker_idx].devotion_stacks(DevotionType::Combo)
 }
 /// 受奉献影响技能共用的规则能力声明（每层值 = 上方三个常量）。
-fn devotion_consumed_capability() -> RuleCapability {
+fn devotion_consumed_capability(rules: &crate::balance::BattleRules) -> RuleCapability {
     RuleCapability::DevotionConsumed {
-        power_per_stack: DEVOTION_POWER_PER_STACK,
-        hits_per_stack: DEVOTION_HITS_PER_STACK,
-        cost_per_stack: DEVOTION_COST_PER_STACK,
+        power_per_stack: rules.param_i32(756, DEVOTION_POWER_PER_STACK),
+        hits_per_stack: rules.param_i32(755, DEVOTION_HITS_PER_STACK),
+        cost_per_stack: rules.param_i32(754, DEVOTION_COST_PER_STACK),
     }
 }
 /// "受奉献影响"技能的伤害后共同效果 — 结算 cocoon 吸血 + bind 中毒，返回奉献总层数。
@@ -585,7 +609,7 @@ fn apply_devotion_consumption(
     // cocoon 吸血 +10%/层
     let cocoon = ctx.get_devotion_stacks(attacker_idx, DevotionType::Cocoon);
     if cocoon > 0 && result.actual_damage > 0 {
-        let heal_amount = (result.actual_damage as f64 * 0.10 * cocoon as f64) as i32;
+        let heal_amount = (result.actual_damage as f64 * ctx.battle_rules().param_f64(202, 0.10) * cocoon as f64) as i32;
         if heal_amount > 0 {
             ctx.heal(attacker_idx, heal_amount);
         }
@@ -593,7 +617,7 @@ fn apply_devotion_consumption(
     // bind 中毒 +2 层/层
     let bind = ctx.get_devotion_stacks(attacker_idx, DevotionType::Bind);
     if bind > 0 {
-        ctx.add_status(defender_idx, StatusType::Poison, 2 * bind);
+        ctx.add_status(defender_idx, StatusType::Poison, ctx.battle_rules().param_i32(757, 2) * bind);
     }
     // 奉献总层数（所有类型合计）
     let mut total = 0;
@@ -607,11 +631,13 @@ fn apply_devotion_consumption(
 /// 实际实现效果（对齐 Dart `ChongQunSkillEffect`）：
 /// - 按当前奉献层数产生效果（doze/power/combo 条件钩子 + cocoon/bind 伤害后效果）
 /// - 奉献层数不消耗，无额外副作用
-pub struct ChongQunSkillEffect;
+pub struct ChongQunSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub ChongQunSkillEffect);
 impl SkillEffect for ChongQunSkillEffect {
+    crate::balance::bind_handler!();
     /// ADR-404 R10：受奉献影响（消费方）——每层规则值的能力声明，供界面标注「已含奉献加成」。
     fn rule_capabilities(&self) -> Vec<RuleCapability> {
-        vec![devotion_consumed_capability()]
+        vec![devotion_consumed_capability(self.bound_rules())]
     }
     fn get_conditional_cost_delta(
         &self,
@@ -619,7 +645,7 @@ impl SkillEffect for ChongQunSkillEffect {
         attacker_idx: usize,
         _skill: &BattleSkillSpec,
     ) -> i32 {
-        devotion_cost_delta(state, attacker_idx)
+        devotion_cost_delta(self.bound_rules(), state, attacker_idx)
     }
     fn get_conditional_fixed_power_bonus(
         &self,
@@ -627,7 +653,7 @@ impl SkillEffect for ChongQunSkillEffect {
         attacker_idx: usize,
         _skill: &BattleSkillSpec,
     ) -> i32 {
-        devotion_fixed_power_bonus(state, attacker_idx)
+        devotion_fixed_power_bonus(self.bound_rules(), state, attacker_idx)
     }
     fn get_conditional_hit_count_delta(
         &self,
@@ -636,7 +662,7 @@ impl SkillEffect for ChongQunSkillEffect {
         _skill: &BattleSkillSpec,
         _current_hit_count: i32,
     ) -> i32 {
-        devotion_hit_count_delta(state, attacker_idx)
+        devotion_hit_count_delta(self.bound_rules(), state, attacker_idx)
     }
     fn apply_after_damage(
         &self,
@@ -655,11 +681,13 @@ impl SkillEffect for ChongQunSkillEffect {
 /// - 与虫群相同的奉献效果（doze/power/combo + cocoon/bind）
 /// - 额外：每次使用后按当前奉献总层数 N，本技能能耗永久 +N
 ///   （累加到 skill_overrides.cost_delta，与 Dart 一致）
-pub struct KenYaoSkillEffect;
+pub struct KenYaoSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub KenYaoSkillEffect);
 impl SkillEffect for KenYaoSkillEffect {
+    crate::balance::bind_handler!();
     /// ADR-404 R10：受奉献影响（消费方）——同虫群。
     fn rule_capabilities(&self) -> Vec<RuleCapability> {
-        vec![devotion_consumed_capability()]
+        vec![devotion_consumed_capability(self.bound_rules())]
     }
     fn get_conditional_cost_delta(
         &self,
@@ -667,7 +695,7 @@ impl SkillEffect for KenYaoSkillEffect {
         attacker_idx: usize,
         _skill: &BattleSkillSpec,
     ) -> i32 {
-        devotion_cost_delta(state, attacker_idx)
+        devotion_cost_delta(self.bound_rules(), state, attacker_idx)
     }
     fn get_conditional_fixed_power_bonus(
         &self,
@@ -675,7 +703,7 @@ impl SkillEffect for KenYaoSkillEffect {
         attacker_idx: usize,
         _skill: &BattleSkillSpec,
     ) -> i32 {
-        devotion_fixed_power_bonus(state, attacker_idx)
+        devotion_fixed_power_bonus(self.bound_rules(), state, attacker_idx)
     }
     fn get_conditional_hit_count_delta(
         &self,
@@ -684,7 +712,7 @@ impl SkillEffect for KenYaoSkillEffect {
         _skill: &BattleSkillSpec,
         _current_hit_count: i32,
     ) -> i32 {
-        devotion_hit_count_delta(state, attacker_idx)
+        devotion_hit_count_delta(self.bound_rules(), state, attacker_idx)
     }
     fn apply_after_damage(
         &self,
@@ -716,7 +744,7 @@ impl SkillEffect for YiHuaJieMuSkillEffect {
     ) {
         // 回复 15% 最大生命（对齐 Dart healAmount = (maxHp * 0.15).round()，
         // Rust 侧沿用既有 `as i32` 截断约定，见 报复/雪替身 实现）
-        let heal = (ctx.get_max_hp(attacker_idx) as f64 * 0.15) as i32;
+        let heal = (ctx.get_max_hp(attacker_idx) as f64 * ctx.battle_rules().param_f64(109, 0.15)) as i32;
         ctx.heal(attacker_idx, heal);
         // 脱离战场
         ctx.set_switch_out(attacker_idx);
@@ -764,7 +792,7 @@ impl SkillEffect for JiaDaGongLvSkillEffect {
         _skill: &BattleSkillSpec,
     ) {
         // 设置新精灵入场能量回复 +8，再触发脱离
-        ctx.set_inherited_switch_in_energy_recovery(attacker_idx, 8);
+        ctx.set_inherited_switch_in_energy_recovery(attacker_idx, ctx.battle_rules().param_i32(138, 8));
         ctx.set_switch_out(attacker_idx);
     }
 }
@@ -853,7 +881,7 @@ impl SkillEffect for FenHuiSkillEffect {
     ) {
         let def_idx = ctx.opponent_index(attacker_idx);
         let cleared = ctx.clear_all_marks(def_idx);
-        ctx.apply_buff(attacker_idx, "magicAttack", cleared * 2);
+        ctx.apply_buff(attacker_idx, "magicAttack", cleared * ctx.battle_rules().param_i32(85, 2));
     }
 }
 /// 焚烧烙印 — 驱散双方印记，每层敌方+5层灼烧。
@@ -870,7 +898,7 @@ impl SkillEffect for FenShaoLaoYinSkillEffect {
         _skill: &BattleSkillSpec,
     ) {
         let cleared = ctx.clear_all_marks_both();
-        ctx.add_status(ctx.opponent_index(attacker_idx), StatusType::Burn, cleared * 5);
+        ctx.add_status(ctx.opponent_index(attacker_idx), StatusType::Burn, cleared * ctx.battle_rules().param_i32(87, 5));
     }
 }
 /// 食腐 — 驱散敌方印记，每层回复10%生命。
@@ -886,7 +914,7 @@ impl SkillEffect for ShiFuSkillEffect {
     ) {
         let def_idx = ctx.opponent_index(attacker_idx);
         let cleared = ctx.clear_all_marks(def_idx);
-        ctx.heal(attacker_idx, (ctx.get_max_hp(attacker_idx) as f64 * 0.10 * cleared as f64) as i32);
+        ctx.heal(attacker_idx, (ctx.get_max_hp(attacker_idx) as f64 * ctx.battle_rules().param_f64(78, 0.10) * cleared as f64) as i32);
     }
 }
 /// 焚尽 — 驱散自己印记，每层+物攻50%。
@@ -901,7 +929,7 @@ impl SkillEffect for FenJinSkillEffect {
         _skill: &BattleSkillSpec,
     ) {
         let cleared = ctx.clear_all_marks(attacker_idx);
-        ctx.apply_buff(attacker_idx, "attack", cleared * 5);
+        ctx.apply_buff(attacker_idx, "attack", cleared * ctx.battle_rules().param_i32(86, 5));
     }
 }
 /// 晒太阳 — 驱散敌方所有增益。
@@ -932,7 +960,7 @@ impl SkillEffect for XiaoDuFaSkillEffect {
         _skill: &BattleSkillSpec,
         _result: &DamageResult,
     ) {
-        ctx.remove_positive_buffs(ctx.opponent_index(attacker_idx), 5);
+        ctx.remove_positive_buffs(ctx.opponent_index(attacker_idx), ctx.battle_rules().param_i32(387, 5));
     }
 }
 /// 飞羽 — 迅捷+驱散敌方1种增益。
@@ -968,7 +996,7 @@ impl SkillEffect for XiLiSkillEffect {
     ) {
         ctx.keep_only_positive_buffs(attacker_idx);
         let cur = ctx.get_trait_buff_stacks(attacker_idx, "costReduction");
-        ctx.add_trait_buff(attacker_idx, "costReduction", cur + 1);
+        ctx.add_trait_buff(attacker_idx, "costReduction", cur + ctx.battle_rules().param_i32(711, 1));
     }
 }
 /// 清洗 — 驱散自己减益，每层减益能耗-1。
@@ -1050,7 +1078,7 @@ impl SkillEffect for BingDongGuangXianSkillEffect {
         _result: &DamageResult,
     ) {
         let current = ctx.get_trait_buff_stacks(defender_idx, "costIncrease");
-        ctx.add_trait_buff(defender_idx, "costIncrease", current + 2);
+        ctx.add_trait_buff(defender_idx, "costIncrease", current + ctx.battle_rules().param_i32(9, 2));
     }
 }
 /// 冰晶坠 — 物伤+敌方全技能能耗+1。
@@ -1069,7 +1097,7 @@ impl SkillEffect for BingJingZhuiSkillEffect {
         _result: &DamageResult,
     ) {
         let current = ctx.get_trait_buff_stacks(defender_idx, "costIncrease");
-        ctx.add_trait_buff(defender_idx, "costIncrease", current + 1);
+        ctx.add_trait_buff(defender_idx, "costIncrease", current + ctx.battle_rules().param_i32(569, 1));
     }
 }
 /// 聒噪 — 敌方全攻击技能能耗+2。
@@ -1088,7 +1116,7 @@ impl SkillEffect for GuoZaoSkillEffect {
         _skill: &BattleSkillSpec,
     ) {
         let enemy_idx = ctx.opponent_index(attacker_idx);
-        ctx.timed_cost_on_slots(enemy_idx, None, 2);
+        ctx.timed_cost_on_slots(enemy_idx, None, ctx.battle_rules().param_i32(113, 2));
     }
 }
 /// 霜天 — 冻结1层+全技能能耗=冻结层数。
@@ -1108,7 +1136,7 @@ impl SkillEffect for ShuangTianSkillEffect {
         _skill: &BattleSkillSpec,
     ) {
         let enemy_idx = ctx.opponent_index(attacker_idx);
-        ctx.add_status(enemy_idx, StatusType::Freeze, 1);
+        ctx.add_status(enemy_idx, StatusType::Freeze, ctx.battle_rules().param_i32(291, 1));
         let freeze_stacks = ctx.get_freeze_stacks(enemy_idx);
         if freeze_stacks > 0 {
             let current = ctx.get_trait_buff_stacks(enemy_idx, "costIncrease");
@@ -1116,7 +1144,7 @@ impl SkillEffect for ShuangTianSkillEffect {
             ctx.add_trait_buff(
                 enemy_idx,
                 "costIncrease",
-                (current + freeze_stacks).min(10),
+                (current + freeze_stacks).min(ctx.battle_rules().param_i32(680, 10)),
             );
         }
     }
@@ -1139,7 +1167,7 @@ impl SkillEffect for CaoKongSkillEffect {
         _skill: &BattleSkillSpec,
     ) {
         let enemy_idx = ctx.opponent_index(attacker_idx);
-        ctx.timed_cost_on_slots(enemy_idx, Some(true), 7);
+        ctx.timed_cost_on_slots(enemy_idx, Some(true), ctx.battle_rules().param_i32(19, 7));
     }
 }
 /// 激怒 — 敌方其他技能能耗+3。
@@ -1158,7 +1186,7 @@ impl SkillEffect for JiNuSkillEffect {
         _skill: &BattleSkillSpec,
     ) {
         let enemy_idx = ctx.opponent_index(attacker_idx);
-        ctx.timed_cost_on_slots(enemy_idx, Some(false), 3);
+        ctx.timed_cost_on_slots(enemy_idx, Some(false), ctx.battle_rules().param_i32(133, 3));
     }
 }
 /// 蓄水 — 下次技能能耗-6。
@@ -1177,7 +1205,7 @@ impl SkillEffect for XuShuiSkillEffect {
         attacker_idx: usize,
         _skill: &BattleSkillSpec,
     ) {
-        ctx.add_trait_buff(attacker_idx, "nextSkillCostDelta", -6);
+        ctx.add_trait_buff(attacker_idx, "nextSkillCostDelta", -ctx.battle_rules().param_i32(399, 6));
     }
 }
 /// 赤子之心 — 萌化1层+全技能能耗-2。
@@ -1197,9 +1225,9 @@ impl SkillEffect for ChiZiZhiXinSkillEffect {
         attacker_idx: usize,
         _skill: &BattleSkillSpec,
     ) {
-        ctx.add_moe_stacks(attacker_idx, 1);
+        ctx.add_moe_stacks(attacker_idx, ctx.battle_rules().param_i32(36, 1));
         let current = ctx.get_trait_buff_stacks(attacker_idx, "permanentCostReduction");
-        ctx.add_trait_buff(attacker_idx, "permanentCostReduction", current + 2);
+        ctx.add_trait_buff(attacker_idx, "permanentCostReduction", current + ctx.battle_rules().param_i32(37, 2));
     }
 }
 /// 岩脉崩毁 — 能耗固定为4。
@@ -1242,7 +1270,7 @@ impl SkillEffect for RuMengSkillEffect {
         _skill: &BattleSkillSpec,
     ) {
         // 对敌方设置下回合能量回复减少 5（待生效，回合末提升，下回合生效）
-        ctx.set_next_turn_energy_recovery_delta(ctx.opponent_index(attacker_idx), 5);
+        ctx.set_next_turn_energy_recovery_delta(ctx.opponent_index(attacker_idx), ctx.battle_rules().param_i32(258, 5));
     }
 }
 /// 贪婪 — 自己100%吸血。
@@ -1256,7 +1284,7 @@ impl SkillEffect for TanLanSkillEffect {
     ) {
         // CORR-BATTLE-011:贪婪 = 自身 100% 吸血 = 10 层 × 10%/层
         // (原实现仅写 1 层无消费的「贪婪」私有键,效果从未生效——2026-09-24 修复)
-        ctx.add_trait_buff(attacker_idx, "贪婪", 10);
+        ctx.add_trait_buff(attacker_idx, "贪婪", ctx.battle_rules().param_i32(331, 10));
     }
 }
 /// 落井下毒 — 敌方减益层数翻倍。
@@ -1324,7 +1352,7 @@ impl SkillEffect for ChaoXinXingKuiZengSkillEffect {
     ) {
         let def_idx = ctx.opponent_index(attacker_idx);
         let use_count = ctx.get_skill_use_count(attacker_idx, &skill.name);
-        let stacks = 2 + use_count;
+        let stacks = ctx.battle_rules().param_i32(29, 2) + use_count;
         ctx.add_mark(def_idx, MarkType::Meteor, stacks);
         ctx.increment_skill_use_count(attacker_idx, &skill.name);
     }
@@ -1344,8 +1372,8 @@ impl SkillEffect for KunFuSkillEffect {
         attacker_idx: usize,
         _skill: &BattleSkillSpec,
     ) {
-        ctx.add_status(ctx.opponent_index(attacker_idx), crate::models::status_effect::StatusType::Poison, 2);
-        ctx.add_devotion(attacker_idx, DevotionType::Bind, 1);
+        ctx.add_status(ctx.opponent_index(attacker_idx), crate::models::status_effect::StatusType::Poison, ctx.battle_rules().param_i32(164, 2));
+        ctx.add_devotion(attacker_idx, DevotionType::Bind, ctx.battle_rules().param_i32(163, 1));
     }
 }
 

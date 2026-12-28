@@ -220,7 +220,7 @@ impl TurnEndPhaseResolver {
         for side in &mut state.sides {
             for pet in &mut side.pets {
                 if std::mem::take(&mut pet.blood_guard_this_turn) && !pet.fainted && pet.current_hp == 0 {
-                    pet.current_hp = 1;
+                    pet.current_hp = engine.rules().param_i32(472, 1);
                 }
             }
         }
@@ -367,7 +367,7 @@ impl TurnEndPhaseResolver {
         // 经拦截链结算（与共鸣阶段即时部分同通道）；换下场经 clear_trait_buffs
         // 清除（2026-09-15 用户口径：换下场即失效，再次上场不恢复）。
         if state.sides[side_idx].current_pet().photosynthesis_hot_turns > 0 {
-            let heal_amount = (state.sides[side_idx].current_pet().max_hp as f64 * 0.15) as i32;
+            let heal_amount = (state.sides[side_idx].current_pet().max_hp as f64 * engine.rules().param_f64(165, 0.15)) as i32;
             let mut actual = 0;
             if heal_amount > 0 {
                 engine.ability_hooks.with_energy_and_heal_callback(state, side_idx, &mut |st| {
@@ -690,7 +690,7 @@ impl TurnEndPhaseResolver {
         let mut new_stacks = engine.ability_hooks.on_burn_tick(state, side_idx, burn_stacks, default_decayed);
         let active = |name: &str| state.sides.iter().any(|side| !side.current_pet().fainted
             && side.current_pet().spec.trait_name.as_deref() == Some(name));
-        if active("煤渣草") { new_stacks = burn_stacks * 2; }
+        if active("煤渣草") { new_stacks = burn_stacks * engine.rules().param_i32(485, 2); }
         if new_stacks < burn_stacks && active("焰色反应") && !state.sides[side_idx].current_pet().fainted {
             state.sides[side_idx].current_pet_mut().add_status(StatusType::Poison, burn_stacks - new_stacks);
         }
@@ -785,14 +785,14 @@ impl TurnEndPhaseResolver {
                     let pet_name = state.sides[side_idx].current_pet().spec.name.clone();
                     // 集中化施加漏斗（印记替换/吟游之弦共存策略统一收口，
                     // 同 EffectContext::add_mark；回合末无 EffectContext，直呼同构三步）。
-                    state.apply_mark(side_idx, MarkType::ElectricInduction, 1);
+                    state.apply_mark(side_idx, MarkType::ElectricInduction, engine.rules().param_i32(705, 1));
                     state.add_event(BattleEvent::MarkApplied {
                         player_id: state.sides[side_idx].player_id().to_string(),
                         mark_type: crate::engine::effect_context::mark_type_str(
                             MarkType::ElectricInduction,
                         )
                         .to_string(),
-                        stacks: 1,
+                        stacks: engine.rules().param_i32(705, 1),
                     });
                     let stacks = state.sides[side_idx].stacks_of(MarkType::ElectricInduction);
                     state.add_log(format!(

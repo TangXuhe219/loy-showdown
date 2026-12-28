@@ -15,15 +15,17 @@ use crate::models::damage_result::DamageResult;
 /// - applyOnCounterSuccess：应对成功后**额外** +7 层物防，与 6.5 独立累加
 ///   （应对成功时共 +14 层 = +140%）
 /// - 引擎调用顺序：6.5 applyAfterDamage → 6.6 applyOnCounterSuccess（仅应对成功）
-pub struct DiXianSkillEffect;
+pub struct DiXianSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub DiXianSkillEffect);
 impl SkillEffect for DiXianSkillEffect {
+    crate::balance::bind_handler!();
     fn get_counter_success_power_percent_delta(
         &self,
         _state: &crate::models::battle_state::BattleState,
         _attacker_idx: usize,
         _skill: &BattleSkillSpec,
     ) -> f64 {
-        1.0 // 威力翻倍
+        self.bound_rules().param_f64(170, 1.0) // 威力翻倍
     }
 
     fn apply_after_damage(
@@ -35,7 +37,7 @@ impl SkillEffect for DiXianSkillEffect {
         _result: &DamageResult,
     ) {
         // 正常释放后触发：自己 +7 层物防（+70%），不论是否应对成功
-        ctx.apply_buff(attacker_idx, "defense", 7);
+        ctx.apply_buff(attacker_idx, "defense", ctx.battle_rules().param_i32(56, 7));
         ctx.add_log("    [地陷] 自己物防 +70%".to_string());
     }
 
@@ -48,7 +50,7 @@ impl SkillEffect for DiXianSkillEffect {
         _result: &DamageResult,
     ) {
         // 应对成功后额外触发：自己再 +7 层物防（共 +14 层 = +140%）
-        ctx.apply_buff(attacker_idx, "defense", 7);
+        ctx.apply_buff(attacker_idx, "defense", ctx.battle_rules().param_i32(57, 7));
         ctx.add_log("    [应对·地陷] 额外物防 +70%（共 140%）".to_string());
     }
 }

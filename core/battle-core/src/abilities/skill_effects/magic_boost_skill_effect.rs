@@ -6,6 +6,6 @@ use crate::models::battle_skill_spec::BattleSkillSpec;
 pub struct MagicBoostSkillEffect;
 impl SkillEffect for MagicBoostSkillEffect {
     fn apply_status_effect(&self, ctx: &mut dyn EffectContext, attacker_idx: usize, _skill: &BattleSkillSpec) {
-        ctx.apply_buff(attacker_idx, "magicAttack", 7);
+        ctx.apply_buff(attacker_idx, "magicAttack", ctx.battle_rules().param_i32(197, 7));
     }
 }

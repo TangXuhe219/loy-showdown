@@ -16,8 +16,10 @@ use crate::models::status_effect::StatusType;
 /// - 基础：`apply_after_damage` 施加 4 层灼烧；
 /// - 应对成功：`apply_on_counter_success` 再施加 4 层（本技能赋予的灼烧 4 → 8 = 翻倍），
 ///   威力翻倍走 `get_counter_success_power_percent_delta`（+100%，与「滚雪球」同口径）。
-pub struct ZhiReBoDongSkillEffect;
+pub struct ZhiReBoDongSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub ZhiReBoDongSkillEffect);
 impl SkillEffect for ZhiReBoDongSkillEffect {
+    crate::balance::bind_handler!();
     fn apply_after_damage(
         &self,
         ctx: &mut dyn EffectContext,
@@ -26,7 +28,7 @@ impl SkillEffect for ZhiReBoDongSkillEffect {
         _skill: &BattleSkillSpec,
         _result: &DamageResult,
     ) {
-        ctx.add_status(defender_idx, StatusType::Burn, 4);
+        ctx.add_status(defender_idx, StatusType::Burn, ctx.battle_rules().param_i32(442, 4));
     }
 
     fn apply_on_counter_success(
@@ -38,7 +40,7 @@ impl SkillEffect for ZhiReBoDongSkillEffect {
         _result: &DamageResult,
     ) {
         // 「赋予灼烧翻倍」：基础 4 层之外再施加 4 层（合计 8 层），不翻倍目标原有层数。
-        ctx.add_status(defender_idx, StatusType::Burn, 4);
+        ctx.add_status(defender_idx, StatusType::Burn, ctx.battle_rules().param_i32(443, 4));
     }
 
     /// 官方文本「本次技能威力…翻倍」：+100% 走引擎 power_percent_delta 通道
@@ -49,7 +51,7 @@ impl SkillEffect for ZhiReBoDongSkillEffect {
         _attacker_idx: usize,
         _skill: &BattleSkillSpec,
     ) -> f64 {
-        1.0
+        self.bound_rules().param_f64(189, 1.0)
     }
 }
 

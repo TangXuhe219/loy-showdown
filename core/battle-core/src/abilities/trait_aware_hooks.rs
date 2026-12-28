@@ -98,7 +98,7 @@ impl TraitAwareHooks {
 
 impl AbilityHooks for TraitAwareHooks {
     fn bind_battle_rules(&mut self, rules: std::sync::Arc<crate::balance::BattleRules>) {
-        self.registry.rules = rules;
+        self.registry.bind_parameters(rules);
     }
 
     fn on_turn_start(&self, state: &mut BattleState, side_idx: usize) {
@@ -543,7 +543,7 @@ impl AbilityHooks for TraitAwareHooks {
             .as_deref()
             .and_then(|name| self.registry.resolve(name))
             .map(|t| t.energy_cap())
-            .unwrap_or(10)
+            .unwrap_or(self.registry.rules.param_i32(510, 10))
     }
 
     fn is_trait_buff_permanent(&self, trait_name: &str) -> bool {
@@ -709,7 +709,7 @@ impl AbilityHooks for TraitAwareHooks {
             .map(|t| t.get_hit_count(state, side_idx, skill))
             .unwrap_or_else(|| skill.max_hits.unwrap_or(1).max(1));
         // 注意：buffs 连击增减由引擎层聚合，此处仅返回特性基础值
-        trait_hit_count.max(1).min(999)
+        trait_hit_count.max(1).min(self.registry.rules.param_i32(528, 999))
     }
 
     /// 只读诊断（ADR-434 特性生效点）：逐特性 × 六维列出**非中性**的条件加成。

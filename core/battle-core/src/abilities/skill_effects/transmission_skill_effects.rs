@@ -120,8 +120,10 @@ fn neighbor_skill_names(
 ///
 /// Dart 语义（transmission_skill_effects.dart `GangTieHongLiuSkillEffect`）：
 /// - 钩子：getConditionalFixedPowerBonus，号位 == 0（1号位）时返回 +90
-pub struct GangTieHongLiuSkillEffect;
+pub struct GangTieHongLiuSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub GangTieHongLiuSkillEffect);
 impl SkillEffect for GangTieHongLiuSkillEffect {
+    crate::balance::bind_handler!();
     fn get_conditional_fixed_power_bonus(
         &self,
         state: &BattleState,
@@ -129,7 +131,7 @@ impl SkillEffect for GangTieHongLiuSkillEffect {
         skill: &BattleSkillSpec,
     ) -> i32 {
         if slot_position(state, attacker_idx, skill) == Some(0) {
-            90
+            self.bound_rules().param_i32(99, 90)
         } else {
             0
         }
@@ -140,8 +142,10 @@ impl SkillEffect for GangTieHongLiuSkillEffect {
 ///
 /// Dart 语义（transmission_skill_effects.dart `XieDouSkillEffect`）：
 /// - 钩子：getConditionalFixedPowerBonus，号位 == 0（1号位）时返回 +60
-pub struct XieDouSkillEffect;
+pub struct XieDouSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub XieDouSkillEffect);
 impl SkillEffect for XieDouSkillEffect {
+    crate::balance::bind_handler!();
     fn get_conditional_fixed_power_bonus(
         &self,
         state: &BattleState,
@@ -149,7 +153,7 @@ impl SkillEffect for XieDouSkillEffect {
         skill: &BattleSkillSpec,
     ) -> i32 {
         if slot_position(state, attacker_idx, skill) == Some(0) {
-            60
+            self.bound_rules().param_i32(388, 60)
         } else {
             0
         }
@@ -160,8 +164,10 @@ impl SkillEffect for XieDouSkillEffect {
 ///
 /// Dart 语义（transmission_skill_effects.dart `CiBaoSkillEffect`）：
 /// - 钩子：getConditionalFixedPowerBonus，号位 == 0 或 2 时返回 +30
-pub struct CiBaoSkillEffect;
+pub struct CiBaoSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub CiBaoSkillEffect);
 impl SkillEffect for CiBaoSkillEffect {
+    crate::balance::bind_handler!();
     fn get_conditional_fixed_power_bonus(
         &self,
         state: &BattleState,
@@ -169,7 +175,7 @@ impl SkillEffect for CiBaoSkillEffect {
         skill: &BattleSkillSpec,
     ) -> i32 {
         if matches!(slot_position(state, attacker_idx, skill), Some(0) | Some(2)) {
-            30
+            self.bound_rules().param_i32(48, 30)
         } else {
             0
         }
@@ -184,8 +190,10 @@ impl SkillEffect for CiBaoSkillEffect {
 /// - delta = (左威力 + 右威力) / 3 - 自身威力（整数除法向下取整）
 /// - 环绕语义；仅前 4 个技能参与
 /// - ⚠️ Rust 无显示威力闭包 → 取原始 power（见文件头差异 1）
-pub struct GangZuanSkillEffect;
+pub struct GangZuanSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub GangZuanSkillEffect);
 impl SkillEffect for GangZuanSkillEffect {
+    crate::balance::bind_handler!();
     fn get_conditional_fixed_power_bonus(
         &self,
         state: &BattleState,
@@ -196,7 +204,7 @@ impl SkillEffect for GangZuanSkillEffect {
             return 0;
         };
         // 替换语义：delta 使本次最终威力 = (左+右)/3
-        (left + right) / 3 - skill.power
+        (left + right) / self.bound_rules().param_i32(100, 3) - skill.power
     }
 }
 
@@ -208,8 +216,10 @@ impl SkillEffect for GangZuanSkillEffect {
 /// - bonus = |左威力 - 右威力| / 4（先取绝对值再整数除法）
 /// - 与钢钻的区别：钢钻为替换语义，六自由度为附加语义（叠在自身威力之上）
 /// - ⚠️ Rust 无显示威力闭包 → 取原始 power（见文件头差异 1）
-pub struct LiuZiYouDuSkillEffect;
+pub struct LiuZiYouDuSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub LiuZiYouDuSkillEffect);
 impl SkillEffect for LiuZiYouDuSkillEffect {
+    crate::balance::bind_handler!();
     fn get_conditional_fixed_power_bonus(
         &self,
         state: &BattleState,
@@ -219,7 +229,7 @@ impl SkillEffect for LiuZiYouDuSkillEffect {
         let Some((left, right)) = neighbor_powers(state, attacker_idx, skill) else {
             return 0;
         };
-        (left - right).abs() / 4
+        (left - right).abs() / self.bound_rules().param_i32(184, 4)
     }
 }
 
@@ -228,8 +238,10 @@ impl SkillEffect for LiuZiYouDuSkillEffect {
 /// Dart 语义（transmission_skill_effects.dart `ChiLunQieKaiSkillEffect`）：
 /// - 钩子：getConditionalCostDelta，号位 == 0 或 2 时返回 -2
 /// - 与 skillOverrides.costDelta（永久）的区别：仅本次使用的临时修正
-pub struct ChiLunQieKaiSkillEffect;
+pub struct ChiLunQieKaiSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub ChiLunQieKaiSkillEffect);
 impl SkillEffect for ChiLunQieKaiSkillEffect {
+    crate::balance::bind_handler!();
     fn get_conditional_cost_delta(
         &self,
         state: &BattleState,
@@ -237,7 +249,7 @@ impl SkillEffect for ChiLunQieKaiSkillEffect {
         skill: &BattleSkillSpec,
     ) -> i32 {
         if matches!(slot_position(state, attacker_idx, skill), Some(0) | Some(2)) {
-            -2
+            -self.bound_rules().param_i32(35, 2)
         } else {
             0
         }
@@ -266,11 +278,11 @@ impl SkillEffect for JianYaFaSkillEffect {
         }
 
         // 本技能威力永久 +20
-        ctx.add_skill_power_delta(attacker_idx, &skill.name, 20);
+        ctx.add_skill_power_delta(attacker_idx, &skill.name, ctx.battle_rules().param_i32(144, 20));
 
         // 两侧技能威力永久 +10（各自独立累积）
         for name in neighbor_skill_names(ctx, attacker_idx, skill) {
-            ctx.add_skill_power_delta(attacker_idx, &name, 10);
+            ctx.add_skill_power_delta(attacker_idx, &name, ctx.battle_rules().param_i32(145, 10));
         }
     }
 }
@@ -300,11 +312,11 @@ impl SkillEffect for ZhouChengZhiChengSkillEffect {
         }
 
         // 本技能能耗永久 -1
-        ctx.add_skill_cost_delta(attacker_idx, &skill.name, -1);
+        ctx.add_skill_cost_delta(attacker_idx, &skill.name, -ctx.battle_rules().param_i32(447, 1));
 
         // 两侧技能能耗永久 -1（各自独立累积）
         for name in neighbor_skill_names(ctx, attacker_idx, skill) {
-            ctx.add_skill_cost_delta(attacker_idx, &name, -1);
+            ctx.add_skill_cost_delta(attacker_idx, &name, -ctx.battle_rules().param_i32(448, 1));
         }
     }
 
@@ -322,7 +334,7 @@ impl SkillEffect for NieHeChuanDiSkillEffect {
         skill: &BattleSkillSpec,
     ) {
         // 速度 +30（+3 层，对齐 Dart applyStatBuff(speed, 3)）
-        ctx.apply_buff(attacker_idx, "speed", 3);
+        ctx.apply_buff(attacker_idx, "speed", ctx.battle_rules().param_i32(212, 3));
         // 位于 1/3 号位（槽 0/2）时额外物攻 +80%（+8 层）。
         // 官方文本条件分支此前缺失（审计：175 只携带精灵增益不生效）；
         // 号位判定走 get_skill_slot_position（传感器同模式，受传动重排影响）。
@@ -330,7 +342,7 @@ impl SkillEffect for NieHeChuanDiSkillEffect {
             ctx.get_skill_slot_position(attacker_idx, &skill.name),
             Some(0) | Some(2)
         ) {
-            ctx.apply_buff(attacker_idx, "attack", 8);
+            ctx.apply_buff(attacker_idx, "attack", ctx.battle_rules().param_i32(213, 8));
             ctx.add_log(format!(
                 "  [{}] 位于1/3号位，额外物攻+80%",
                 skill.name

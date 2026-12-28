@@ -25,7 +25,7 @@ impl SkillEffect for ChiXuGaoWenSkillEffect {
         _result: &DamageResult,
     ) {
         // 下次攻击威力 ×2（不限技能，一次性——引擎结算前读取并清除）
-        ctx.set_next_attack_power_multiplier(attacker_idx, 2.0);
+        ctx.set_next_attack_power_multiplier(attacker_idx, ctx.battle_rules().param_f64(16, 2.0));
         ctx.add_log("    [应对·持续高温] 下次攻击威力 ×2（不限技能，一次性）".to_string());
     }
 }

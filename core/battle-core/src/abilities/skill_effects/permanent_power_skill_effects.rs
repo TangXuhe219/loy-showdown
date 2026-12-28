@@ -47,7 +47,7 @@ impl SkillEffect for PoJinGongJiSkillEffect {
         if used_skill.name != own_skill.name {
             return;
         }
-        ctx.add_skill_power_delta(side_idx, &own_skill.name, 45);
+        ctx.add_skill_power_delta(side_idx, &own_skill.name, ctx.battle_rules().param_i32(228, 45));
     }
 }
 
@@ -73,7 +73,7 @@ impl SkillEffect for WeiXingChiHouSkillEffect {
         if result.type_modifier >= 1.0 {
             return;
         }
-        ctx.add_skill_power_delta(defender_idx, &own_skill.name, 20);
+        ctx.add_skill_power_delta(defender_idx, &own_skill.name, ctx.battle_rules().param_i32(357, 20));
     }
 }
 
@@ -95,7 +95,7 @@ impl SkillEffect for NengLiangRenSkillEffect {
         _countered_side: usize,
     ) {
         // 任意应对成功都触发，无需额外条件判断
-        ctx.add_skill_power_delta(side_idx, &own_skill.name, 90);
+        ctx.add_skill_power_delta(side_idx, &own_skill.name, ctx.battle_rules().param_i32(206, 90));
     }
 }
 
@@ -110,7 +110,7 @@ impl SkillEffect for LuoLeiSkillEffect {
         own_skill: &BattleSkillSpec,
         _entry_turn: i32,
     ) {
-        ctx.add_skill_power_delta(side_idx, &own_skill.name, 40);
+        ctx.add_skill_power_delta(side_idx, &own_skill.name, ctx.battle_rules().param_i32(192, 40));
     }
 }
 
@@ -130,7 +130,7 @@ impl SkillEffect for ShuiBoShuSkillEffect {
         own_skill: &BattleSkillSpec,
         _turn: i32,
     ) {
-        ctx.add_skill_power_delta(side_idx, &own_skill.name, 20);
+        ctx.add_skill_power_delta(side_idx, &own_skill.name, ctx.battle_rules().param_i32(292, 20));
     }
 }
 
@@ -157,13 +157,15 @@ impl SkillEffect for MianLiCangZhenSkillEffect {
         if ctx.has_current_pet_used_attack_skill_this_turn(side_idx) {
             return;
         }
-        ctx.add_skill_power_delta(side_idx, &own_skill.name, 20);
+        ctx.add_skill_power_delta(side_idx, &own_skill.name, ctx.battle_rules().param_i32(202, 20));
     }
 }
 
 /// 齿轮扭矩 — 本技能位置变化时永久威力 +15（对齐参考端 Dart ChiLunNiuJu）。
-pub struct ChiLunNiuJuSkillEffect;
+pub struct ChiLunNiuJuSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub ChiLunNiuJuSkillEffect);
 impl SkillEffect for ChiLunNiuJuSkillEffect {
+    crate::balance::bind_handler!();
     /// 传动阶段后，本方位置变化的技能集合命中本技能 id 时，永久提升威力（P1-10 补全）。
     ///
     /// 实际实现效果：经 `invoke_transmission_changed` 传入的 changed_skill_ids 判定；
@@ -176,7 +178,7 @@ impl SkillEffect for ChiLunNiuJuSkillEffect {
         changed_skill_ids: &std::collections::HashSet<String>,
     ) {
         if changed_skill_ids.contains(&own_skill.id) {
-            ctx.add_skill_power_delta(side_idx, &own_skill.name, 15);
+            ctx.add_skill_power_delta(side_idx, &own_skill.name, self.bound_rules().param_i32(34, 15));
         }
     }
 }

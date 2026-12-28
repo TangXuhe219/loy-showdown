@@ -13,6 +13,14 @@ pub struct TraitRegistry {
 }
 
 impl TraitRegistry {
+    pub(crate) fn bind_parameters(&mut self, rules: std::sync::Arc<crate::balance::BattleRules>) {
+        for handler in self.traits.values_mut() {
+            handler.bind_parameters(&rules);
+        }
+        self.rules = rules;
+    }
+
+
     /// 创建空的特性注册表。
     pub fn new() -> Self {
         Self {
@@ -299,12 +307,14 @@ impl TraitRegistry {
         // 第九批 - 能量/能耗相关
         reg.register("慢热型", Box::new(super::ManReXingTrait));
         reg.register("多人宿舍", Box::new(super::DuoRenSuSheTrait));
-        struct HappyChime;
+        struct HappyChime { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(HappyChime);
         impl Trait for HappyChime {
+    crate::balance::bind_handler!();
             fn on_turn_end(&self, ctx: &mut dyn crate::engine::effect_context::EffectContext, side: usize) {
                 use crate::models::{battle_state::Weather, status_effect::StatusType};
                 if ctx.get_weather() == Weather::Dreamland {
-                    ctx.add_status_with_source(1 - side, StatusType::Parasite, 3, side);
+                    ctx.add_status_with_source(1 - side, StatusType::Parasite, self.bound_rules().param_i32(621, 3), side);
                     ctx.add_log("  [幸福铃音] 尝试施加3层寄生".to_owned());
                 }
             }
@@ -397,7 +407,9 @@ impl TraitRegistry {
 
     /// 注册一个特性。
     pub fn register(&mut self, name: &str, trait_impl: Box<dyn Trait>) {
-        self.traits.insert(name.to_string(), trait_impl);
+        let mut handler = trait_impl;
+        handler.bind_parameters(&self.rules);
+        self.traits.insert(name.to_string(), handler);
     }
 
     /// 按特性名解析特性实例。
@@ -440,7 +452,7 @@ impl TraitRegistry {
     ///
     /// 典型示例："地脉" 精灵初始能量为 0。
     pub fn initial_energy_for(&self, name: Option<&str>) -> i32 {
-        name.and_then(|n| self.resolve(n)).map(|t| t.initial_energy()).unwrap_or(10)
+        name.and_then(|n| self.resolve(n)).map(|t| t.initial_energy()).unwrap_or(self.rules.param_i32(512, 10))
     }
 
     /// 查询持有指定特性精灵的能量上限。
@@ -450,7 +462,7 @@ impl TraitRegistry {
     ///
     /// 典型示例："多人宿舍" 精灵的能量上限为 999。
     pub fn energy_cap_for(&self, name: Option<&str>) -> i32 {
-        name.and_then(|n| self.resolve(n)).map(|t| t.energy_cap()).unwrap_or(10)
+        name.and_then(|n| self.resolve(n)).map(|t| t.energy_cap()).unwrap_or(self.rules.param_i32(510, 10))
     }
 
     /// 查询持有指定特性精灵的初始生命百分比。

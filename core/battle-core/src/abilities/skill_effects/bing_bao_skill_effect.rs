@@ -26,7 +26,7 @@ impl SkillEffect for BingBaoSkillEffect {
         _result: &DamageResult,
     ) {
         let current = ctx.get_trait_buff_stacks(defender_idx, "costIncrease");
-        ctx.add_trait_buff(defender_idx, "costIncrease", current + 3);
+        ctx.add_trait_buff(defender_idx, "costIncrease", current + ctx.battle_rules().param_i32(7, 3));
     }
 }
 

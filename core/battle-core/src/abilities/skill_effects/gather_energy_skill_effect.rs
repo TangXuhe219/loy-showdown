@@ -6,6 +6,6 @@ use crate::models::battle_skill_spec::BattleSkillSpec;
 pub struct GatherEnergySkillEffect;
 impl SkillEffect for GatherEnergySkillEffect {
     fn apply_status_effect(&self, ctx: &mut dyn EffectContext, attacker_idx: usize, _skill: &BattleSkillSpec) {
-        ctx.gain_energy(attacker_idx, 5);
+        ctx.gain_energy(attacker_idx, ctx.battle_rules().param_i32(101, 5));
     }
 }

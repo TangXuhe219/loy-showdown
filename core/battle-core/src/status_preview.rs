@@ -258,7 +258,7 @@ pub fn preview_status_settlement(
 
     // 冻结死亡线：与 PetBattleState::freeze_death_floor 同式（i64 防溢出）；
     // 层数用覆盖后的值，故不能直接调 freeze_death_floor。
-    let freeze_line = |stacks: i32| ((max_hp as i64) * (stacks as i64) * 5 / 100) as i32;
+    let freeze_line = |stacks: i32| ((max_hp as i64) * (stacks as i64) * (engine.rules().param_i32(812, 5) as i64) / 100) as i32;
     let line_now = freeze_line(freeze_stacks);
 
     // 免疫来源：属性（冰系）+ 特性赋予（immune_statuses 含 Freeze）。

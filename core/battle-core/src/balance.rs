@@ -67,6 +67,7 @@ fn canonical(v: f64) -> [u8; 8] {
 #[derive(Debug)]
 pub struct BattleRules {
     version: Option<String>,
+    parameters: Option<Box<crate::parameters::Parameters>>,
     matrix: Option<Box<TypeMatrix>>,
     amounts: Option<[i32; STATUS_FIELDS.len()]>,
     ints: [i32; INT_KEYS.len()],
@@ -100,6 +101,7 @@ impl BattleRules {
     // Used only by the original, unversioned constructor.
     pub(crate) const UPSTREAM: Self = Self {
         version: None,
+        parameters: None,
         amounts: None, matrix: None,
         ints: [Weather::SNOW_FREEZE_STACKS, 2, 1],
         rates: [0.02, 0.02, 0.03],
@@ -125,7 +127,7 @@ impl BattleRules {
             let (_, min, max) = RATES[j];
             v.is_finite() && (min..=max).contains(&v)
         })?;
-        Ok(Self { version: Some(version.to_owned()), ints, rates, amounts: None, matrix: None })
+        Ok(Self { version: Some(version.to_owned()), parameters: None, ints, rates, amounts: None, matrix: None })
     }
 
     pub const MATRIX_LAYOUT: u32 = 5;
@@ -212,6 +214,9 @@ impl BattleRules {
                 field(&mut layout, key.as_bytes());
             }
         }
+        if self.parameters.is_some() {
+            field(&mut layout, crate::parameters::SCHEMA.as_bytes());
+        }
         let layout: [u8; 32] = layout.finalize().into();
         let mut content = Sha256::new();
         field(&mut content, b"loy.rules.content.v1");
@@ -230,6 +235,10 @@ impl BattleRules {
             for value in amounts {
                 field(&mut content, &value.to_le_bytes());
             }
+        }
+        if let Some(values) = &self.parameters {
+            for value in &values.ints { content.update(value.to_le_bytes()); }
+            for &value in &values.rates { content.update(canonical(value)); }
         }
         RulesIdentity { layout, content: content.finalize().into() }
     }
@@ -436,3 +445,50 @@ mod tests {
     }
 
 }
+
+impl BattleRules {
+    /// Attach a complete, validated extension. Calling twice is an error.
+    pub fn with_parameters(mut self, parameters: crate::parameters::Parameters) -> Result<Self, &'static str> {
+        if self.version.is_none() || self.parameters.is_some() {
+            return Err("invalid parameter binding");
+        }
+        self.parameters = Some(Box::new(parameters));
+        Ok(self)
+    }
+
+    pub(crate) fn has_parameters(&self) -> bool { self.parameters.is_some() }
+
+    #[inline]
+    pub(crate) fn param_i32(&self, slot: usize, legacy: i32) -> i32 {
+        self.parameters.as_ref().map_or(legacy, |p| p.ints[slot])
+    }
+
+    #[inline]
+    pub(crate) fn param_f64(&self, slot: usize, legacy: f64) -> f64 {
+        self.parameters.as_ref().map_or(legacy, |p| p.rates[slot])
+    }
+}
+
+// Preserve the existing value constructor for standalone handlers.
+macro_rules! bound_handler {
+    ($vis:vis $name:ident) => {
+        #[allow(non_upper_case_globals)]
+        $vis const $name: $name = $name { bound: None };
+        impl $name {
+            fn bound_rules(&self) -> &crate::balance::BattleRules {
+                static ORIGINAL: crate::balance::BattleRules = crate::balance::BattleRules::UPSTREAM;
+                self.bound.as_deref().unwrap_or(&ORIGINAL)
+            }
+        }
+    };
+}
+pub(crate) use bound_handler;
+
+macro_rules! bind_handler {
+    () => {
+        fn bind_parameters(&mut self, rules: &std::sync::Arc<crate::balance::BattleRules>) {
+            self.bound = rules.has_parameters().then(|| rules.clone());
+        }
+    };
+}
+pub(crate) use bind_handler;

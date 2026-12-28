@@ -7,7 +7,7 @@ use crate::models::damage_result::DamageResult;
 pub struct ChouZhiSkillEffect;
 impl SkillEffect for ChouZhiSkillEffect {
     fn apply_on_counter_success(&self, ctx: &mut dyn EffectContext, attacker_idx: usize, _defender_idx: usize, _skill: &BattleSkillSpec, _result: &DamageResult) {
-        ctx.heal(attacker_idx, (ctx.get_max_hp(attacker_idx) as f64 * 0.50) as i32);
-        ctx.gain_energy(attacker_idx, 5);
+        ctx.heal(attacker_idx, (ctx.get_max_hp(attacker_idx) as f64 * ctx.battle_rules().param_f64(20, 0.50)) as i32);
+        ctx.gain_energy(attacker_idx, ctx.battle_rules().param_i32(43, 5));
     }
 }

@@ -319,7 +319,7 @@ impl ResonancePhaseResolver {
                     // 即时部分包裹 with_energy_and_heal_callback：注入拦截链
                     // （戏耍的 on_before_heal 拦截 / on_healed 通知），
                     // 对齐 Dart resonance_phase_resolver 的光合治愈实现。
-                    let heal_amount = (state.sides[i].current_pet().max_hp as f64 * 0.15) as i32;
+                    let heal_amount = (state.sides[i].current_pet().max_hp as f64 * engine.rules().param_f64(165, 0.15)) as i32;
                     if heal_amount > 0 {
                         engine.ability_hooks.with_energy_and_heal_callback(state, i, &mut |st| {
                             let actual = engine.heal_with_interception(st, i, heal_amount, false);
@@ -334,7 +334,7 @@ impl ResonancePhaseResolver {
                     }
                     // 挂持续回复（精灵级）：每回合结束 15% maxHp，持续 3 回合；
                     // 换下场经 clear_trait_buffs 清除（换下场即失效）
-                    state.sides[i].current_pet_mut().photosynthesis_hot_turns = 3;
+                    state.sides[i].current_pet_mut().photosynthesis_hot_turns = engine.rules().param_i32(559, 3);
                 }
                 _ => {
                     state.add_log(format!("  未知共鸣魔法类型：{}", resonance_type));
