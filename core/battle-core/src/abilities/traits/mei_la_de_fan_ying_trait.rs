@@ -28,7 +28,7 @@ impl Trait for MeiLaDeFanYingTrait {
                             source: Some("美拉德反应".to_string()),
                             from_trait: true,
                         },
-                        2,
+                        ctx.battle_rules().param_i32(655, 2),
                     ),
                     (
                         BuffKey::Typed {
@@ -37,7 +37,7 @@ impl Trait for MeiLaDeFanYingTrait {
                             source: Some("美拉德反应".to_string()),
                             from_trait: true,
                         },
-                        2,
+                        ctx.battle_rules().param_i32(656, 2),
                     ),
                 ]),
                 immune_statuses: [StatusType::Burn].into_iter().collect(),

@@ -10,7 +10,8 @@ use super::super::r#trait::Trait;
 /// - 触发条件：持有者使用的技能为防御技能（[BattleSkillSpec.isDefense] == true）
 /// - 效果：有效能耗 -2（固定值，不叠加）
 /// - 实现位置：[PetBattleState.totalCostReduction] 通过 spec.traitName 直接查询
-pub struct ShellTuckTrait;
+pub struct ShellTuckTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub ShellTuckTrait);
 
 impl ShellTuckTrait {
     /// 防御技能能耗减免量（固定 -2）。
@@ -18,6 +19,7 @@ impl ShellTuckTrait {
 }
 
 impl Trait for ShellTuckTrait {
+    crate::balance::bind_handler!();
     /// 官方文本「携带的防御技能能耗-2」：被动型，仅防御技能生效（固定值）。
     /// 消费点：技能阶段 `get_self_cost_increase`（返回负值 = 减免）。
     fn get_self_cost_increase(
@@ -27,7 +29,7 @@ impl Trait for ShellTuckTrait {
         skill: &crate::models::battle_skill_spec::BattleSkillSpec,
     ) -> i32 {
         if skill.is_defense() {
-            -Self::COST_REDUCTION
+            -self.bound_rules().param_i32(804, Self::COST_REDUCTION)
         } else {
             0
         }

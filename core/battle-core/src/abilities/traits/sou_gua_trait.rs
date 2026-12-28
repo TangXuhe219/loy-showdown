@@ -12,7 +12,8 @@ use crate::models::pet_battle_state::PetBattleState;
 /// vs 协议 20011524:3 rank1.6：敌方 T1-T8 用 6 个技能但仅 2 次聚能/换人+1 次阵亡换人
 /// =3）。现改为只计聚能 + 敌方换入（含主动/阵亡强制换人），并按协议层数 max 同步。
 /// 加成通道：[Trait::get_conditional_stat_bonus]（`magicAttack`，0.20 × 层数）。
-pub struct SouGuaTrait;
+pub struct SouGuaTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub SouGuaTrait);
 
 impl SouGuaTrait {
     /// 每层魔攻加成倍率（0.20 = +20%）。
@@ -20,6 +21,7 @@ impl SouGuaTrait {
 }
 
 impl Trait for SouGuaTrait {
+    crate::balance::bind_handler!();
     fn on_opponent_skill_used_from_bench(
         &self,
         ctx: &mut dyn EffectContext,
@@ -43,7 +45,7 @@ impl Trait for SouGuaTrait {
         _opponent_side_idx: usize,
     ) {
         let stacks = ctx.get_sao_gua_stacks(my_side_idx, my_pet_idx);
-        ctx.set_sao_gua_stacks(my_side_idx, my_pet_idx, stacks + 1);
+        ctx.set_sao_gua_stacks(my_side_idx, my_pet_idx, stacks + ctx.battle_rules().param_i32(700, 1));
     }
 
     /// 入场魔攻加成：`magicAttack` 通道，0.20 × sao_gua_stacks（换人不消除，
@@ -52,6 +54,6 @@ impl Trait for SouGuaTrait {
         if stat != "magicAttack" {
             return 0.0;
         }
-        pet.sao_gua_stacks.max(0) as f64 * Self::BONUS_PER_STACK
+        pet.sao_gua_stacks.max(0) as f64 * self.bound_rules().param_f64(218, Self::BONUS_PER_STACK)
     }
 }

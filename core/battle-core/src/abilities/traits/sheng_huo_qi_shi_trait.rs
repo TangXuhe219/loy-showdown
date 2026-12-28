@@ -10,7 +10,8 @@ use crate::models::battle_state::BattleState;
 /// - get_power_modifier：标记存在且当前技能为攻击技能时返回 1.0（+100%，即×2）
 /// - on_after_skill_damage：攻击技能伤害结算后消耗翻倍标记
 /// - 非攻击技能不消耗标记，标记保留至下次攻击技能
-pub struct ShengHuoQiShiTrait;
+pub struct ShengHuoQiShiTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub ShengHuoQiShiTrait);
 
 impl ShengHuoQiShiTrait {
     /// traitBuffs 中存储的 key。
@@ -18,6 +19,7 @@ impl ShengHuoQiShiTrait {
 }
 
 impl Trait for ShengHuoQiShiTrait {
+    crate::balance::bind_handler!();
     fn on_counter_success(&self, ctx: &mut dyn EffectContext, side_idx: usize) {
         // 应对成功时写入翻倍标记
         ctx.add_trait_buff(side_idx, Self::BUFF_KEY, 1);
@@ -32,7 +34,7 @@ impl Trait for ShengHuoQiShiTrait {
         // 翻倍标记存在且当前技能为攻击技能时返回 +100%（×2）
         let pet = state.sides[side_idx].current_pet();
         if pet.trait_buffs.get(Self::BUFF_KEY).copied().unwrap_or(0) > 0 && skill.is_attack() {
-            1.0
+            self.bound_rules().param_f64(179, 1.0)
         } else {
             0.0
         }

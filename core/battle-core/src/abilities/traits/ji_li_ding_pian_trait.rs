@@ -28,7 +28,7 @@ impl Trait for JiLiDingPianTrait {
                             source: Some("吉利丁片".to_string()),
                             from_trait: true,
                         },
-                        2,
+                        ctx.battle_rules().param_i32(631, 2),
                     ),
                     (
                         BuffKey::Typed {
@@ -37,7 +37,7 @@ impl Trait for JiLiDingPianTrait {
                             source: Some("吉利丁片".to_string()),
                             from_trait: true,
                         },
-                        2,
+                        ctx.battle_rules().param_i32(632, 2),
                     ),
                 ]),
                 immune_statuses: [StatusType::Freeze].into_iter().collect(),

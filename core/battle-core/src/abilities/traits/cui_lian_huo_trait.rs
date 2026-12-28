@@ -8,9 +8,11 @@ use crate::models::pet_battle_state::PetBattleState;
 ///
 /// 通知型特性：引擎在队友使用技能后调用本钩子，由引擎根据特性名
 /// 在 [AbilityHooks] 中执行实际场下累积逻辑。
-pub struct CuiLianHuoTrait;
+pub struct CuiLianHuoTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub CuiLianHuoTrait);
 
 impl Trait for CuiLianHuoTrait {
+    crate::balance::bind_handler!();
     fn is_permanent(&self) -> bool {
         true
     }
@@ -30,11 +32,11 @@ impl Trait for CuiLianHuoTrait {
         }
 
         let current = ctx.get_trait_buff_stacks_by_pet_idx(ally_idx, my_idx, "淬炼火");
-        if current >= 10 {
+        if current >= ctx.battle_rules().param_i32(51, 10) {
             return;
         }
 
-        ctx.set_trait_buff_by_pet_idx(ally_idx, my_idx, "淬炼火", current + 1);
+        ctx.set_trait_buff_by_pet_idx(ally_idx, my_idx, "淬炼火", current + ctx.battle_rules().param_i32(585, 1));
     }
 
     fn get_conditional_stat_bonus_with_state(
@@ -52,7 +54,7 @@ impl Trait for CuiLianHuoTrait {
         if stacks <= 0 {
             return 0.0;
         }
-        0.10 * stacks as f64
+        self.bound_rules().param_f64(26, 0.10) * stacks as f64
     }
 
     fn get_passive_bonus_label(

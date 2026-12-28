@@ -14,7 +14,8 @@ use crate::engine::effect_context::EffectContext;
 use crate::models::battle_skill_spec::BattleSkillSpec;
 use crate::models::battle_state::BattleState;
 
-pub struct ShaTanJiePaiTrait;
+pub struct ShaTanJiePaiTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub ShaTanJiePaiTrait);
 
 impl ShaTanJiePaiTrait {
     /// 待触发标志 key。
@@ -24,6 +25,7 @@ impl ShaTanJiePaiTrait {
 }
 
 impl Trait for ShaTanJiePaiTrait {
+    crate::balance::bind_handler!();
     fn on_self_skill_used(
         &self,
         ctx: &mut dyn EffectContext,
@@ -64,7 +66,7 @@ impl Trait for ShaTanJiePaiTrait {
             .copied()
             .unwrap_or(0);
         if pending > 0 {
-            -Self::COST_REDUCTION
+            -self.bound_rules().param_i32(803, Self::COST_REDUCTION)
         } else {
             0
         }

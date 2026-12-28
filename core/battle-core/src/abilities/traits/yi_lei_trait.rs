@@ -5,13 +5,15 @@ use crate::models::battle_state::BattleState;
 use crate::models::skill_choice::SkillChoice;
 
 /// 异类 — 携带的翼系攻击技能获得选择：能耗 +1，攻击时吸血 100%（官方文本，1.112.0.179 / 2026.10 公告：50%→100%，DBT-ENGINE-055）。
-pub struct YiLeiTrait;
+pub struct YiLeiTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub YiLeiTrait);
 
 impl YiLeiTrait {
     pub const LIFE_STEAL_RATIO: f64 = 1.0;
 }
 
 impl Trait for YiLeiTrait {
+    crate::balance::bind_handler!();
     fn get_granted_skill_choice(
         &self,
         _state: &BattleState,
@@ -25,7 +27,7 @@ impl Trait for YiLeiTrait {
             light_description: "翼系攻击技能原本效果".to_string(),
             dark_description: "能耗+1，攻击时吸血100%".to_string(),
             replaces_original_status_effect: false,
-            dark_cost_delta: 1,
+            dark_cost_delta: self.bound_rules().param_i32(722, 1),
         })
     }
 
@@ -41,7 +43,7 @@ impl Trait for YiLeiTrait {
         if choice != SkillChoice::Dark || skill.r#type != "flying" || !skill.is_attack() {
             return;
         }
-        let heal = (result.actual_damage as f64 * Self::LIFE_STEAL_RATIO).floor() as i32;
+        let heal = (result.actual_damage as f64 * ctx.battle_rules().param_f64(229, Self::LIFE_STEAL_RATIO)).floor() as i32;
         if heal <= 0 {
             return;
         }

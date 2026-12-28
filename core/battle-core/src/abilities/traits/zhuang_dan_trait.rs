@@ -6,7 +6,8 @@ use crate::models::pet_battle_state::PetBattleState;
 /// 与"保守派"/"囤积"同通道（getConditionalStatBonus），区别为判定来源：
 /// 读自身 teammateTypes（队伍组成，不含自己）。
 /// 队伍组成静态，teammateTypes 在 battle_state_mapper 初始化时一次性填充。
-pub struct ZhuangDanTrait;
+pub struct ZhuangDanTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub ZhuangDanTrait);
 
 impl ZhuangDanTrait {
     /// 双攻加成倍率（0.5 = +50%）。
@@ -14,6 +15,7 @@ impl ZhuangDanTrait {
 }
 
 impl Trait for ZhuangDanTrait {
+    crate::balance::bind_handler!();
     fn get_conditional_stat_bonus(&self, pet: &PetBattleState, stat: &str) -> f64 {
         // (trait condition)
         if stat != "attack" {
@@ -22,7 +24,7 @@ impl Trait for ZhuangDanTrait {
 
         // (trait condition)
         if pet.teammate_types.contains("bug") {
-            Self::ATTACK_BONUS_RATE
+            self.bound_rules().param_f64(238, Self::ATTACK_BONUS_RATE)
         } else {
             0.0
         }

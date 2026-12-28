@@ -13,7 +13,8 @@ use crate::abilities::r#trait::Trait;
 use crate::engine::effect_context::EffectContext;
 use crate::models::pet_battle_state::PetBattleState;
 
-pub struct HuanYaTrait;
+pub struct HuanYaTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub HuanYaTrait);
 
 impl HuanYaTrait {
     /// 已触发标记 key（层数 1 = 已触发）。
@@ -26,6 +27,7 @@ impl HuanYaTrait {
 }
 
 impl Trait for HuanYaTrait {
+    crate::balance::bind_handler!();
     fn is_permanent(&self) -> bool {
         true
     }
@@ -49,7 +51,7 @@ impl Trait for HuanYaTrait {
         }
         let stacks = pet.trait_buffs.get(Self::BUFF_KEY).copied().unwrap_or(0);
         if stacks > 0 {
-            Self::BONUS
+            self.bound_rules().param_f64(155, Self::BONUS)
         } else {
             0.0
         }

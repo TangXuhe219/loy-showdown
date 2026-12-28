@@ -33,10 +33,10 @@ impl Trait for DaXueQiuTrait {
             return;
         }
         let distinct = ctx.record_ice_skill_usage(attacker_idx, &skill.id);
-        if distinct < Self::REQUIRED_DISTINCT {
+        if distinct < (ctx.battle_rules().param_i32(492, Self::REQUIRED_DISTINCT as i32) as usize) {
             ctx.add_log(format!(
                 "    [大雪球] 使用冰系技能 {}，已记录 {}/{} 种不同冰系技能",
-                skill.name, distinct, Self::REQUIRED_DISTINCT
+                skill.name, distinct, (ctx.battle_rules().param_i32(492, Self::REQUIRED_DISTINCT as i32) as usize)
             ));
             return;
         }
@@ -46,11 +46,11 @@ impl Trait for DaXueQiuTrait {
         if ctx.get_current_hp(defender_idx) <= 0 {
             return;
         }
-        ctx.add_status(defender_idx, StatusType::Freeze, Self::FREEZE_STACKS);
+        ctx.add_status(defender_idx, StatusType::Freeze, ctx.battle_rules().param_i32(491, Self::FREEZE_STACKS));
         ctx.add_log(format!(
             "    [大雪球] 已使用 {} 种不同冰系技能，敌方获得 {} 层冻结",
-            Self::REQUIRED_DISTINCT,
-            Self::FREEZE_STACKS
+            (ctx.battle_rules().param_i32(492, Self::REQUIRED_DISTINCT as i32) as usize),
+            ctx.battle_rules().param_i32(491, Self::FREEZE_STACKS)
         ));
     }
 }

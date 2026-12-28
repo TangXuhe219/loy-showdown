@@ -11,9 +11,11 @@ use crate::models::pet_battle_state::PetBattleState;
 /// 首领化时场下累积的「渗透」层数（trait_buffs["渗透"]）继续生效：每层攻防 +5%；
 /// 首领化后己方武/地系技能仍继续累积同一计数（156844 棋绮后→棋契陛下：首领化后
 /// 鸣沙陷阱的物防差档位与攻击倍率仍按渗透层数结算，缺失会让伤害整体低 ~1.55×）。
-pub struct YuJiaQinZhengTrait;
+pub struct YuJiaQinZhengTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub YuJiaQinZhengTrait);
 
 impl Trait for YuJiaQinZhengTrait {
+    crate::balance::bind_handler!();
     fn is_permanent(&self) -> bool {
         true
     }
@@ -46,6 +48,6 @@ impl Trait for YuJiaQinZhengTrait {
         _state: &crate::models::battle_state::BattleState,
         _side_idx: usize,
     ) -> i32 {
-        -3
+        -self.bound_rules().param_i32(732, 3)
     }
 }

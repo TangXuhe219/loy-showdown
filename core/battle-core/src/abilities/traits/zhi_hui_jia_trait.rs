@@ -9,7 +9,8 @@ use crate::models::pet_battle_state::PetBattleState;
 /// 常量 0.20 写，本批按官方文本收敛为 0.30）。
 /// 属性落点：[Trait::get_conditional_stat_bonus] 的 `attack` 通道（双攻），
 /// 换人保留（is_permanent = true，见 [crate::models::pet_battle_state::PetBattleState::clear_trait_buffs]）。
-pub struct ZhiHuiJiaTrait;
+pub struct ZhiHuiJiaTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub ZhiHuiJiaTrait);
 
 impl ZhiHuiJiaTrait {
     /// 每层双攻加成倍率（0.30 = +30%）。
@@ -19,6 +20,7 @@ impl ZhiHuiJiaTrait {
 }
 
 impl Trait for ZhiHuiJiaTrait {
+    crate::balance::bind_handler!();
     fn is_permanent(&self) -> bool {
         true
     }
@@ -26,7 +28,7 @@ impl Trait for ZhiHuiJiaTrait {
     fn on_counter_success(&self, ctx: &mut dyn EffectContext, side_idx: usize) {
         // 应对成功时累积计数器
         let current = ctx.get_trait_buff_stacks(side_idx, Self::BUFF_KEY);
-        ctx.add_trait_buff(side_idx, Self::BUFF_KEY, current + 1);
+        ctx.add_trait_buff(side_idx, Self::BUFF_KEY, current + ctx.battle_rules().param_i32(739, 1));
     }
 
     /// 双攻加成通道（`attack`）：每层 +30%（永久累积，换人保留）。
@@ -40,6 +42,6 @@ impl Trait for ZhiHuiJiaTrait {
             .copied()
             .unwrap_or(0)
             .max(0);
-        stacks as f64 * Self::BONUS_PER_STACK
+        stacks as f64 * self.bound_rules().param_f64(235, Self::BONUS_PER_STACK)
     }
 }

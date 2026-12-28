@@ -18,7 +18,7 @@ impl ChangJiuBaoCunZhiFaTrait {
             return;
         }
         let before = ctx.get_energy(enemy_idx);
-        ctx.lose_energy(enemy_idx, Self::STEAL_AMOUNT);
+        ctx.lose_energy(enemy_idx, ctx.battle_rules().param_i32(477, Self::STEAL_AMOUNT));
         let stolen = before - ctx.get_energy(enemy_idx);
         if stolen <= 0 {
             return;

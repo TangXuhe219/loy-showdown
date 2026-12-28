@@ -8,9 +8,11 @@ use crate::models::battle_state::BattleState;
 /// 通用「聚能」与特性伪技（如「最好的伙伴」200191）——回放 bundle 把它们也放进
 /// 技能面，旧实现把聚能暗系/特性伪技幽灵系也算入（363495 T14：6 种 → 实为 4 种，
 /// 先发制人威力 115 → 95，伤害 444 → 367 与观测一致）。
-pub struct XueXingXiYinTrait;
+pub struct XueXingXiYinTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub XueXingXiYinTrait);
 
 impl Trait for XueXingXiYinTrait {
+    crate::balance::bind_handler!();
     fn get_fixed_power_modifier(&self, state: &BattleState, _side_idx: usize, _skill: &BattleSkillSpec) -> i32 {
         let enemy = state.sides[1 - _side_idx].current_pet();
         let type_count: usize = enemy
@@ -20,7 +22,7 @@ impl Trait for XueXingXiYinTrait {
             .map(|s| s.r#type.clone())
             .collect::<std::collections::HashSet<_>>()
             .len();
-        type_count as i32 * 10
+        type_count as i32 * self.bound_rules().param_i32(402, 10)
     }
 }
 

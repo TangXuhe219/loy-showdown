@@ -6,7 +6,8 @@ use crate::models::battle_state::BattleState;
 ///
 /// 与"顺风"同通道（traitPowerPercentDelta），仅比例不同。
 /// 每次技能独立判定，不持久化到 traitBuffs。
-pub struct PoKongTrait;
+pub struct PoKongTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub PoKongTrait);
 
 impl PoKongTrait {
     /// 威力提升比例：+75%。
@@ -14,6 +15,7 @@ impl PoKongTrait {
 }
 
 impl Trait for PoKongTrait {
+    crate::balance::bind_handler!();
     fn get_power_modifier(
         &self,
         state: &BattleState,
@@ -24,6 +26,6 @@ impl Trait for PoKongTrait {
         if state.phase_context.current_skill_first_idx != Some(side_idx) {
             return 0.0;
         }
-        Self::POWER_BONUS
+        self.bound_rules().param_f64(166, Self::POWER_BONUS)
     }
 }

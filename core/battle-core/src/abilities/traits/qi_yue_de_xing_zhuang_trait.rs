@@ -131,8 +131,8 @@ impl QiYueDeXingZhuangTrait {
             }
             BallType::Beautiful => {
                 // 自身技能威力 +20（halved +10）；对手双攻 -30%（halved -10%）
-                ctx.add_trait_buff(side_idx, POWER_FLAT_KEY, if halved { 10 } else { 20 });
-                let stacks = if halved { -1 } else { -3 };
+                ctx.add_trait_buff(side_idx, POWER_FLAT_KEY, if halved { 10 } else { ctx.battle_rules().param_i32(242, 20) });
+                let stacks = if halved { -1 } else { -ctx.battle_rules().param_i32(243, 3) };
                 ctx.apply_buff(opp_idx, "attack", stacks);
                 ctx.apply_buff(opp_idx, "magicAttack", stacks);
                 ctx.add_log(format!(
@@ -143,8 +143,8 @@ impl QiYueDeXingZhuangTrait {
             }
             BallType::Thermo => {
                 // 对手 4 层灼烧 + 1 层冻结（halved：2 + 0）
-                let burn = if halved { 4 / 2 } else { 4 };
-                let freeze = if halved { 1 / 2 } else { 1 };
+                let burn = if halved { 4 / 2 } else { ctx.battle_rules().param_i32(244, 4) };
+                let freeze = if halved { ctx.battle_rules().param_i32(462, 1) / 2 } else { ctx.battle_rules().param_i32(462, 1) };
                 if burn > 0 {
                     ctx.add_status(opp_idx, StatusType::Burn, burn);
                 }
@@ -159,11 +159,11 @@ impl QiYueDeXingZhuangTrait {
             BallType::Photo => {
                 // 魔攻 +40%（halved +20%）；恢复 10% 最大生命（halved 5%，向下取整）
                 // 2026-09-15 按 Bwiki nrc 原文修正：原实现为 9%/4.5%，nrc 为"自身回复生命10%"。
-                ctx.apply_buff(side_idx, "magicAttack", 4);
+                ctx.apply_buff(side_idx, "magicAttack", ctx.battle_rules().param_i32(246, 4));
                 let heal_amount = if halved {
                     (ctx.get_max_hp(side_idx) as f64 * 0.05).floor() as i32
                 } else {
-                    (ctx.get_max_hp(side_idx) as f64 * 0.10).floor() as i32
+                    (ctx.get_max_hp(side_idx) as f64 * ctx.battle_rules().param_f64(65, 0.10)).floor() as i32
                 };
                 if heal_amount > 0 {
                     ctx.heal(side_idx, heal_amount);
@@ -181,8 +181,8 @@ impl QiYueDeXingZhuangTrait {
             BallType::Net => {
                 // 全技能能耗 -1 + 连击 +1（halved：1/2=0，无效果）
                 if !halved {
-                    ctx.add_trait_buff(side_idx, "costReduction", 1);
-                    ctx.add_trait_buff(side_idx, "hitCount", 1);
+                    ctx.add_trait_buff(side_idx, "costReduction", ctx.battle_rules().param_i32(461, 1));
+                    ctx.add_trait_buff(side_idx, "hitCount", ctx.battle_rules().param_i32(463, 1));
                     ctx.add_log(format!(
                         "  [契约的形状-网兜球] {pet_name} 入场，全技能能耗 -1，连击技能 +1 连击"
                     ));
@@ -194,14 +194,14 @@ impl QiYueDeXingZhuangTrait {
             }
             BallType::Insulated => {
                 // 自身速度 +50 固定值（halved +25）；对手 1 层中毒（halved 0）
-                ctx.add_trait_buff(side_idx, SPEED_FLAT_KEY, if halved { 25 } else { 50 });
-                let poison = if halved { 0 } else { 1 };
+                ctx.add_trait_buff(side_idx, SPEED_FLAT_KEY, if halved { 25 } else { ctx.battle_rules().param_i32(245, 50) });
+                let poison = if halved { 0 } else { ctx.battle_rules().param_i32(465, 1) };
                 if poison > 0 {
                     ctx.add_status(opp_idx, StatusType::Poison, poison);
                 }
                 ctx.add_log(format!(
                     "  [契约的形状-绝缘球] {pet_name} 入场，速度 +{}",
-                    if halved { 25 } else { 50 }
+                    if halved { 25 } else { ctx.battle_rules().param_i32(245, 50) }
                 ));
                 if poison > 0 {
                     ctx.add_log(format!("（{opponent_name} 获得 1 层中毒）"));
@@ -209,9 +209,9 @@ impl QiYueDeXingZhuangTrait {
             }
             BallType::SandWashing => {
                 // 对手速度 -40 固定值 + 物防 -40% + 连击 -2（halved：-20/-20%/-1）
-                let speed = if halved { -20 } else { -40 };
-                let def_stacks = if halved { -2 } else { -4 };
-                let hit_stacks = if halved { -1 } else { -2 };
+                let speed = if halved { -20 } else { -ctx.battle_rules().param_i32(238, 40) };
+                let def_stacks = if halved { -2 } else { -ctx.battle_rules().param_i32(239, 4) };
+                let hit_stacks = if halved { -1 } else { -ctx.battle_rules().param_i32(240, 2) };
                 ctx.add_trait_buff(opp_idx, SPEED_FLAT_KEY, speed);
                 ctx.apply_buff(opp_idx, "defense", def_stacks);
                 ctx.add_trait_buff(opp_idx, "hitCount", hit_stacks);
@@ -222,9 +222,9 @@ impl QiYueDeXingZhuangTrait {
             }
             BallType::Transform => {
                 // 双防 +30%（halved +15%）；对手 1 层星陨（halved 0）
-                ctx.apply_buff(side_idx, "defense", 3);
-                ctx.apply_buff(side_idx, "magicDefense", 3);
-                let meteor = if halved { 0 } else { 1 };
+                ctx.apply_buff(side_idx, "defense", ctx.battle_rules().param_i32(247, 3));
+                ctx.apply_buff(side_idx, "magicDefense", ctx.battle_rules().param_i32(248, 3));
+                let meteor = if halved { 0 } else { ctx.battle_rules().param_i32(464, 1) };
                 if meteor > 0 {
                     ctx.add_mark(opp_idx, MarkType::Meteor, meteor);
                 }
@@ -238,9 +238,9 @@ impl QiYueDeXingZhuangTrait {
             }
             BallType::DarkStar => {
                 // 30% 吸血（halved 15%）；对手 -1 能量（halved 0）
-                ctx.add_trait_buff(side_idx, VAMPIRISM_KEY, if halved { 15 } else { 30 });
+                ctx.add_trait_buff(side_idx, VAMPIRISM_KEY, if halved { 15 } else { ctx.battle_rules().param_i32(662, 30) });
                 if !halved {
-                    ctx.lose_energy(opp_idx, 1);
+                    ctx.lose_energy(opp_idx, ctx.battle_rules().param_i32(250, 1));
                     ctx.add_log(format!(
                         "  [契约的形状-暗星球] {pet_name} 入场，获得 {}% 吸血，{opponent_name} 失去 1 能量",
                         if halved { 15 } else { 30 },
@@ -253,8 +253,8 @@ impl QiYueDeXingZhuangTrait {
             }
             BallType::Bellicose => {
                 // 物攻 +40%（halved +20%）；对手魔防 -40%（halved -20%）
-                ctx.apply_buff(side_idx, "attack", 4);
-                let def_stacks = if halved { -2 } else { -4 };
+                ctx.apply_buff(side_idx, "attack", ctx.battle_rules().param_i32(249, 4));
+                let def_stacks = if halved { -2 } else { -ctx.battle_rules().param_i32(241, 4) };
                 ctx.apply_buff(opp_idx, "magicDefense", def_stacks);
                 ctx.add_log(format!(
                     "  [契约的形状-好战球] {pet_name} 入场，物攻 +{}%，{opponent_name} 魔防 -{}%",

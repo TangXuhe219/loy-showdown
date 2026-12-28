@@ -5,9 +5,11 @@ use crate::models::battle_state::BattleState;
 /// 惊吓 — 攻击方能量为 0 时，其主技能对持此特性的精灵伤害归零。
 ///
 /// 纯查询型特性，不依赖 traitBuffs。仅主技能通道生效。
-pub struct JingXiaTrait;
+pub struct JingXiaTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub JingXiaTrait);
 
 impl Trait for JingXiaTrait {
+    crate::balance::bind_handler!();
     fn get_incoming_damage_modifier(
         &self,
         state: &BattleState,
@@ -26,7 +28,7 @@ impl Trait for JingXiaTrait {
         let attacker = state.sides[attacker_idx].current_pet();
 
         // 攻击方能量为 0 时完全免疫
-        if attacker.energy == 0 {
+        if attacker.energy == self.bound_rules().param_i32(518, 0) {
             0.0
         } else {
             1.0

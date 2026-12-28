@@ -7,9 +7,11 @@ use crate::models::team_mark::MarkType;
 ///
 /// 走 `on_after_taking_damage_mut`（每次技能行动一次，主段合计伤害），
 /// 与「乌龟塔理论」同型；只读版 `on_after_damage_taken` 无法变更状态，已不再使用。
-pub struct ZhaShouTrait;
+pub struct ZhaShouTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub ZhaShouTrait);
 
 impl Trait for ZhaShouTrait {
+    crate::balance::bind_handler!();
     fn on_after_taking_damage_mut(
         &self,
         state: &mut BattleState,
@@ -23,7 +25,7 @@ impl Trait for ZhaShouTrait {
         if damage <= 0 || state.sides[attacker_idx].current_pet().fainted {
             return;
         }
-        state.sides[attacker_idx].add_mark(MarkType::Thorn, 1);
+        state.sides[attacker_idx].add_mark(MarkType::Thorn, self.bound_rules().param_i32(435, 1));
         state.add_log("    [扎手] 敌方获得 1 层棘刺印记".to_string());
     }
 }

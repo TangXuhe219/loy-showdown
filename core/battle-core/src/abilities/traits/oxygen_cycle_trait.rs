@@ -26,7 +26,7 @@ impl Trait for OxygenCycleTrait {
         _actual_damage: i32,
     ) {
         if skill.r#type != "grass" { return; }
-        let heal = (ctx.get_max_hp(attacker_idx) as f64 * Self::HEAL_RATIO) as i32;
+        let heal = (ctx.get_max_hp(attacker_idx) as f64 * ctx.battle_rules().param_f64(163, Self::HEAL_RATIO)) as i32;
         if heal > 0 && ctx.get_current_hp(attacker_idx) < ctx.get_max_hp(attacker_idx) {
             ctx.heal(attacker_idx, heal);
         }

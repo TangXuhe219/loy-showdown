@@ -6,9 +6,11 @@ use crate::models::team_mark::MarkType;
 /// 诅咒 — 每受到 1 次技能攻击（不含连击），敌方获得 1 层暗涌印记（官方文本）。
 ///
 /// 走 `on_after_taking_damage_mut`（每次技能行动一次，主段合计伤害）。
-pub struct ZuZhouTrait;
+pub struct ZuZhouTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub ZuZhouTrait);
 
 impl Trait for ZuZhouTrait {
+    crate::balance::bind_handler!();
     fn on_after_taking_damage_mut(
         &self,
         state: &mut BattleState,
@@ -22,7 +24,7 @@ impl Trait for ZuZhouTrait {
         if damage <= 0 || state.sides[attacker_idx].current_pet().fainted {
             return;
         }
-        state.sides[attacker_idx].add_mark(MarkType::DarkSurge, 1);
+        state.sides[attacker_idx].add_mark(MarkType::DarkSurge, self.bound_rules().param_i32(458, 1));
         state.add_log("    [诅咒] 敌方获得 1 层暗涌印记".to_string());
     }
 }

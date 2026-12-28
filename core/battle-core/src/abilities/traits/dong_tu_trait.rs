@@ -8,7 +8,8 @@ use crate::models::battle_state::BattleState;
 /// 与印记/能力等级等其他威力增减来源在同一括号内累加。
 ///
 /// 纯查询型特性：不写状态、不依赖 traitBuffs，每次实时查询技能列表。
-pub struct DongTuTrait;
+pub struct DongTuTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub DongTuTrait);
 
 impl DongTuTrait {
     /// 每个冰系技能的威力加成比例：+10%。
@@ -16,6 +17,7 @@ impl DongTuTrait {
 }
 
 impl Trait for DongTuTrait {
+    crate::balance::bind_handler!();
     fn get_power_percent_delta(
         &self,
         state: &BattleState,
@@ -40,6 +42,6 @@ impl Trait for DongTuTrait {
             return 0.0;
         }
 
-        ice_skill_count as f64 * Self::POWER_BONUS_PER_ICE_SKILL
+        ice_skill_count as f64 * self.bound_rules().param_f64(142, Self::POWER_BONUS_PER_ICE_SKILL)
     }
 }

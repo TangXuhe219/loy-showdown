@@ -12,12 +12,14 @@ use crate::models::battle_state::BattleState;
 /// 从技能池选取最多 3 个未装备技能（按 name 去重、排除 is_common、优先未携带系别、
 /// 系别互斥、web-time 伪随机），写入 extra_skills 并设置 needs_skill_reselection
 /// （引擎在 execute_turn 检测后暂停，等待玩家重新选择本回合技能）。
-pub struct DuoMuTrait;
+pub struct DuoMuTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub DuoMuTrait);
 
 /// 非光系技能威力加成比例：+25%（与"目空"一致）。
 const POWER_BONUS: f64 = 0.25;
 
 impl Trait for DuoMuTrait {
+    crate::balance::bind_handler!();
     /// 首领化瞬间触发（2.1 阶段 transformToLeader 完成后，引擎调用）。
     fn on_leader_transform(&self, ctx: &mut dyn EffectContext, side_idx: usize) {
         let granted = ctx.grant_extra_skills_on_leader(side_idx);
@@ -36,6 +38,6 @@ impl Trait for DuoMuTrait {
         if skill.r#type == "light" {
             return 0.0;
         }
-        POWER_BONUS
+        self.bound_rules().param_f64(143, POWER_BONUS)
     }
 }

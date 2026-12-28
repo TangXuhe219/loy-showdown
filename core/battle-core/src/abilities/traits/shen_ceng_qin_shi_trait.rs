@@ -31,7 +31,7 @@ impl Trait for ShenCengQinShiTrait {
     ) {
         let opp = 1 - side_idx;
         let mark_stacks = ctx.get_mark_stacks(opp, MarkType::Poison);
-        let stacks = mark_stacks * 2;
+        let stacks = mark_stacks * ctx.battle_rules().param_i32(274, 2);
         if stacks <= 0 {
             return;
         }

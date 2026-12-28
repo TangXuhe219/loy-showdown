@@ -16,7 +16,7 @@ impl Trait for ChaDuoFenTrait {
         ctx.set_inherited_switch_in_buff(
             side_idx,
             InheritedSwitchInBuff {
-                heal_ratio: 0.2,
+                heal_ratio: ctx.battle_rules().param_f64(14, 0.2),
                 buff_key: None,
                 buff_stacks: 0,
                 default_buff_entries: None,

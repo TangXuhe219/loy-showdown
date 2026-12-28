@@ -19,7 +19,7 @@ impl Trait for YingBinTrait {
         if old_idx == new_idx {
             return;
         }
-        ctx.add_moe_stacks_by_pet_idx(side_idx, new_idx, Self::MOE_STACKS);
+        ctx.add_moe_stacks_by_pet_idx(side_idx, new_idx, ctx.battle_rules().param_i32(831, Self::MOE_STACKS));
         ctx.add_log("    [迎宾] 换入精灵获得 1 层萌化".to_string());
     }
 
@@ -33,7 +33,7 @@ impl Trait for YingBinTrait {
         if old_pet_idx == new_pet_idx {
             return;
         }
-        ctx.add_moe_stacks_by_pet_idx(opponent_side_idx, new_pet_idx, Self::MOE_STACKS);
+        ctx.add_moe_stacks_by_pet_idx(opponent_side_idx, new_pet_idx, ctx.battle_rules().param_i32(831, Self::MOE_STACKS));
         ctx.add_log("    [迎宾] 敌方换入精灵获得 1 层萌化".to_string());
     }
 
@@ -48,7 +48,7 @@ impl Trait for YingBinTrait {
         if my_pet_idx == new_pet_idx {
             return;
         }
-        ctx.add_moe_stacks_by_pet_idx(my_side_idx, new_pet_idx, Self::MOE_STACKS);
+        ctx.add_moe_stacks_by_pet_idx(my_side_idx, new_pet_idx, ctx.battle_rules().param_i32(831, Self::MOE_STACKS));
         ctx.add_log("    [迎宾] 己方换入精灵获得 1 层萌化".to_string());
     }
 }

@@ -5,7 +5,8 @@ use crate::models::battle_state::BattleState;
 /// 完全偏振 — 抵抗自己携带技能系别的攻击伤害（不论原本是否克制）。
 ///
 /// 无状态、const 构造。纯查询型特性，不依赖 traitBuffs 层数存储。
-pub struct QuanBianZhenTrait;
+pub struct QuanBianZhenTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub QuanBianZhenTrait);
 
 impl QuanBianZhenTrait {
     /// 覆盖后的属性克制倍率：0.5（按"抵抗"计算）。
@@ -13,6 +14,7 @@ impl QuanBianZhenTrait {
 }
 
 impl Trait for QuanBianZhenTrait {
+    crate::balance::bind_handler!();
     fn get_type_modifier_override(
         &self,
         state: &BattleState,
@@ -32,7 +34,7 @@ impl Trait for QuanBianZhenTrait {
 
         // 攻击方技能系别 ∈ 防御方携带技能系别集合 → 按抵抗计算
         if carried_types.contains(skill.r#type.as_str()) {
-            Some(Self::RESIST_MODIFIER)
+            Some(self.bound_rules().param_f64(199, Self::RESIST_MODIFIER))
         } else {
             None
         }

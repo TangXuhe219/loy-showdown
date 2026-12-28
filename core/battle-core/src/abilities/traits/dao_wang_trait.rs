@@ -9,7 +9,8 @@ use crate::models::pet_battle_state::PetBattleState;
 /// [`Trait::get_conditional_stat_bonus_with_state`] 实时查询（无触发逻辑、
 /// 不依赖 traitBuffs）。仅 `attack` 通道返回加成（to_pet_stats 中 attack 通道
 /// 同时应用到物攻与魔攻）；统计**双方**阵亡精灵（与"悲悯"的核心区别）。
-pub struct DaoWangTrait;
+pub struct DaoWangTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub DaoWangTrait);
 
 impl DaoWangTrait {
     /// 每只力竭精灵提供的双攻加成倍率（0.3 = +30%）。
@@ -17,10 +18,11 @@ impl DaoWangTrait {
 }
 
 impl Trait for DaoWangTrait {
+    crate::balance::bind_handler!();
     fn rule_capabilities(&self) -> Vec<RuleCapability> {
         vec![RuleCapability::StatScaling {
             resource: "any_fainted".to_string(),
-            per_stack: Self::PER_FAINTED_BONUS_RATE,
+            per_stack: self.bound_rules().param_f64(138, Self::PER_FAINTED_BONUS_RATE),
             channels: vec!["attack".to_string()],
             at_start: "late_game".to_string(),
         }]
@@ -41,7 +43,7 @@ impl Trait for DaoWangTrait {
             .iter()
             .map(|side| side.pets.iter().filter(|p| p.fainted).count())
             .sum::<usize>();
-        Self::PER_FAINTED_BONUS_RATE * fainted_count as f64
+        self.bound_rules().param_f64(138, Self::PER_FAINTED_BONUS_RATE) * fainted_count as f64
     }
 }
 

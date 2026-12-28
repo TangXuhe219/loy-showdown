@@ -15,9 +15,11 @@ use crate::models::pet_battle_state::PetBattleState;
 ///
 /// 覆写 [onFaint] 记录力竭回合，覆写 [getReviveHp] 判定复活时机。
 /// 复活后返回 maxHp（回满血），由引擎统一执行复活流程。
-pub struct BuXiuTrait;
+pub struct BuXiuTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub BuXiuTrait);
 
 impl Trait for BuXiuTrait {
+    crate::balance::bind_handler!();
     fn on_faint(&self, ctx: &mut dyn EffectContext, side_idx: usize, _fainted_pet: &PetBattleState) {
         // 记录力竭回合号，供 get_revive_hp 判定复活时机
         ctx.set_fainted_turn(side_idx, ctx.get_turn());
@@ -32,7 +34,7 @@ impl Trait for BuXiuTrait {
         // 力竭 4 回合后复活（力竭的那回合不算），回满血（ADR-042 补实现：
         // 此前恒 None，骨龙复活从未生效）
         let fainted_turn = fainted_pet.fainted_turn?;
-        if state.turn >= fainted_turn + 4 {
+        if state.turn >= fainted_turn + self.bound_rules().param_i32(532, 4) {
             Some(fainted_pet.max_hp)
         } else {
             None

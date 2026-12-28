@@ -108,15 +108,15 @@ impl YouXiDeBenZhiTrait {
                 // 一阶 1 点 / 二阶 11 点：回合结束场上所有精灵回复 10% 生命
                 (dice_effect::STAGE1, 1) | (dice_effect::STAGE2, 11) => {
                     for side in 0..2 {
-                        Self::turn_end_heal(state, engine, side, 0.10, &entry);
+                        Self::turn_end_heal(state, engine, side, engine.rules().param_f64(114, 0.10), &entry);
                     }
                 }
                 // 二阶 1 点 大失败：自己减 20% 血 2 能量，对手回 10% 血 1 能量
                 (dice_effect::STAGE2, 1) => {
-                    Self::turn_end_damage(state, entry.holder_side, 0.20, &entry);
-                    Self::turn_end_lose_energy(state, entry.holder_side, 2);
-                    Self::turn_end_heal(state, engine, opp, 0.10, &entry);
-                    Self::turn_end_gain_energy(state, opp, 1);
+                    Self::turn_end_damage(state, entry.holder_side, engine.rules().param_f64(115, 0.20), &entry);
+                    Self::turn_end_lose_energy(state, entry.holder_side, engine.rules().param_i32(421, 2));
+                    Self::turn_end_heal(state, engine, opp, engine.rules().param_f64(116, 0.10), &entry);
+                    Self::turn_end_gain_energy(state, opp, engine.rules().param_i32(501, 1));
                 }
                 // 二阶 6 点 冰：回合结束对手 2 冻结
                 (dice_effect::STAGE2, 6) => {
@@ -125,7 +125,7 @@ impl YouXiDeBenZhiTrait {
                             state,
                             opp,
                             StatusType::Freeze,
-                            2,
+                            engine.rules().param_i32(729, 2),
                         );
                         state.add_log(format!(
                             "  [{}] 冰点数：{} 获得 2 层冻结",
@@ -138,7 +138,7 @@ impl YouXiDeBenZhiTrait {
                 // 二阶 10 点 幽：回合结束双方在场精灵失去 2 能量
                 (dice_effect::STAGE2, 10) => {
                     for side in 0..2 {
-                        Self::turn_end_lose_energy(state, side, 2);
+                        Self::turn_end_lose_energy(state, side, engine.rules().param_i32(422, 2));
                     }
                     state.add_log(format!(
                         "  [{}] 幽点数：双方在场精灵失去 2 能量",
@@ -148,7 +148,7 @@ impl YouXiDeBenZhiTrait {
                 }
                 // 二阶 19 点 幻：回合结束敌方获得 2 层星陨印记
                 (dice_effect::STAGE2, 19) => {
-                    state.apply_mark(opp, MarkType::Meteor, 2);
+                    state.apply_mark(opp, MarkType::Meteor, engine.rules().param_i32(730, 2));
                     state.add_log(format!(
                         "  [{}] 幻点数：{} 获得 2 层星陨印记",
                         Self::TRAIT_NAME,
@@ -158,10 +158,10 @@ impl YouXiDeBenZhiTrait {
                 }
                 // 二阶 20 点 大成功：自己回 20% 血 2 能量，对手扣 10% 血 1 能量
                 (dice_effect::STAGE2, 20) => {
-                    Self::turn_end_heal(state, engine, entry.holder_side, 0.20, &entry);
-                    Self::turn_end_gain_energy(state, entry.holder_side, 2);
-                    Self::turn_end_damage(state, opp, 0.10, &entry);
-                    Self::turn_end_lose_energy(state, opp, 1);
+                    Self::turn_end_heal(state, engine, entry.holder_side, engine.rules().param_f64(117, 0.20), &entry);
+                    Self::turn_end_gain_energy(state, entry.holder_side, engine.rules().param_i32(423, 2));
+                    Self::turn_end_damage(state, opp, engine.rules().param_f64(118, 0.10), &entry);
+                    Self::turn_end_lose_energy(state, opp, engine.rules().param_i32(502, 1));
                 }
                 _ => {}
             }

@@ -14,7 +14,7 @@ impl Trait for YouYiZhiGuoTrait {
             let count = ctx.get_side_pet_count(side);
             for pet_idx in 0..count {
                 if ctx.get_current_hp_by_pet_idx(side, pet_idx) > 0 {
-                    ctx.gain_energy_by_pet_idx(side, pet_idx, Self::ENERGY_GAIN);
+                    ctx.gain_energy_by_pet_idx(side, pet_idx, ctx.battle_rules().param_i32(833, Self::ENERGY_GAIN));
                 }
             }
         }

@@ -7,7 +7,8 @@ use crate::models::battle_state::BattleState;
 /// 描述来源：seed.db `traits` 表（Bwiki 实页核验 2026-09-15，ADR-042 批次 1）。
 /// 实现通道：与"破空/顺风"相同的 `get_power_modifier` 百分比通道（每次技能独立判定）。
 /// 条件数据：`last_turn_used_skill_types`（ADR-042 基建，回合末快照轮转）。
-pub struct ReChengXiangTrait;
+pub struct ReChengXiangTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub ReChengXiangTrait);
 
 impl ReChengXiangTrait {
     /// 威力提升比例（+100% = 1.0）。
@@ -19,6 +20,7 @@ impl ReChengXiangTrait {
 }
 
 impl Trait for ReChengXiangTrait {
+    crate::balance::bind_handler!();
     fn get_power_modifier(
         &self,
         state: &BattleState,
@@ -28,7 +30,7 @@ impl Trait for ReChengXiangTrait {
         if skill.r#type == Self::BENEFIT_ELEMENT
             && state.last_turn_used_skill_types.contains(Self::TRIGGER_ELEMENT)
         {
-            Self::POWER_BONUS
+            self.bound_rules().param_f64(201, Self::POWER_BONUS)
         } else {
             0.0
         }

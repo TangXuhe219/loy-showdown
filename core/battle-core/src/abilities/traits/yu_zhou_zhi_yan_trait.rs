@@ -10,7 +10,8 @@ use crate::models::team_mark::MarkType;
 /// ——注意不可用 "defense" 双防通道（会错误地同时加成魔防）。
 /// 印记读取：星陨印记为**敌方 side 级** TeamMark（`MarkType::Meteor`），
 /// 与奇点/量子涨落等施加侧一致。
-pub struct YuZhouZhiYanTrait;
+pub struct YuZhouZhiYanTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub YuZhouZhiYanTrait);
 
 impl YuZhouZhiYanTrait {
     /// 每层星陨印记提供的物防加成（+10% = 0.10）。
@@ -18,6 +19,7 @@ impl YuZhouZhiYanTrait {
 }
 
 impl Trait for YuZhouZhiYanTrait {
+    crate::balance::bind_handler!();
     fn get_conditional_stat_bonus_with_state(
         &self,
         state: &BattleState,
@@ -30,7 +32,7 @@ impl Trait for YuZhouZhiYanTrait {
         }
         let enemy_idx = 1 - side_idx;
         let stacks = state.sides[enemy_idx].stacks_of(MarkType::Meteor);
-        stacks as f64 * Self::DEFENSE_BONUS_PER_STACK
+        stacks as f64 * self.bound_rules().param_f64(232, Self::DEFENSE_BONUS_PER_STACK)
     }
 
     fn get_passive_bonus_label(

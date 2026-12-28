@@ -11,7 +11,7 @@ impl Trait for TanXinSuanFaTrait {
     fn on_after_skill_damage(&self, ctx: &mut dyn EffectContext, attacker: usize, defender: usize,
         skill: &BattleSkillSpec, _: f64, _: i32, defeated: bool, _: i32) {
         if !defeated && ctx.get_skill_slot_position(attacker, &skill.name) == Some(0) {
-            ctx.add_status(defender, crate::models::status_effect::StatusType::Burn, 6);
+            ctx.add_status(defender, crate::models::status_effect::StatusType::Burn, ctx.battle_rules().param_i32(333, 6));
         }
     }
 }

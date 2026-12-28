@@ -7,7 +7,8 @@ use crate::models::pet_battle_state::PetBattleState;
 /// 数值真源 = 官方描述文本「每入场1次，获得双攻永久+40%」（种子库
 /// `traits.description`）。与「蓄电池」同型，仅倍率不同（40% vs 30%）。
 /// 属性落点：[Trait::get_conditional_stat_bonus] 的 `attack` 通道（双攻）。
-pub struct ChaoJiDianChiTrait;
+pub struct ChaoJiDianChiTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub ChaoJiDianChiTrait);
 
 impl ChaoJiDianChiTrait {
     /// 每层双攻加成倍率（0.40 = +40%）。
@@ -19,6 +20,7 @@ impl ChaoJiDianChiTrait {
 }
 
 impl Trait for ChaoJiDianChiTrait {
+    crate::balance::bind_handler!();
     fn is_permanent(&self) -> bool {
         true
     }
@@ -32,10 +34,10 @@ impl Trait for ChaoJiDianChiTrait {
     ) {
         // 每次入场叠加 1 层双攻加成（上限 MAX_STACKS）
         let current = ctx.get_trait_buff_stacks(side_idx, Self::BUFF_KEY);
-        if current >= Self::MAX_STACKS {
+        if current >= ctx.battle_rules().param_i32(479, Self::MAX_STACKS) {
             return;
         }
-        ctx.add_trait_buff(side_idx, Self::BUFF_KEY, current + 1);
+        ctx.add_trait_buff(side_idx, Self::BUFF_KEY, current + ctx.battle_rules().param_i32(577, 1));
     }
 
     /// 双攻加成通道（`attack`）：每层 +40%（永久累积，换人保留）。
@@ -49,6 +51,6 @@ impl Trait for ChaoJiDianChiTrait {
             .copied()
             .unwrap_or(0)
             .max(0);
-        stacks as f64 * Self::BONUS_PER_STACK
+        stacks as f64 * self.bound_rules().param_f64(132, Self::BONUS_PER_STACK)
     }
 }

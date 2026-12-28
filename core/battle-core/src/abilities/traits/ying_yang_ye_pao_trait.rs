@@ -18,6 +18,6 @@ impl YingYangYePaoTrait {
 impl Trait for YingYangYePaoTrait {
     fn on_stat_buff_gained(&self, ctx: &mut dyn EffectContext, side_idx: usize, key: &str, delta: i32) {
         if delta <= 0 { return; }
-        ctx.apply_buff_delta(side_idx, key, Self::EXTRA_LAYERS);
+        ctx.apply_buff_delta(side_idx, key, ctx.battle_rules().param_i32(832, Self::EXTRA_LAYERS));
     }
 }

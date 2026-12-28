@@ -20,6 +20,6 @@ impl Trait for YangFenZhongXiShouTrait {
         // 直接回复能量，gain_energy 内部自动 clamp 到 energyCap。
         // 引擎层已保证持有方存活（_phaseTurnEnd 中跳过 fainted/skipToEnd 方），
         // 因此无需额外阵亡检查。
-        ctx.gain_energy(_side_idx, Self::ENERGY_GAIN);
+        ctx.gain_energy(_side_idx, ctx.battle_rules().param_i32(829, Self::ENERGY_GAIN));
     }
 }

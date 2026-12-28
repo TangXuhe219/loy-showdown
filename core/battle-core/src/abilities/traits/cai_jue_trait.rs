@@ -7,7 +7,8 @@ use crate::models::pet_battle_state::PetBattleState;
 /// 裁决 — 圣光迪莫：首领化成功时首个技能替换为光系愿力冲击（整场持续）；每次造成克制伤害叠加攻防速+20%（上限 99 层），回复2能量。
 ///
 /// 注：SKILL_CONF 描述把「首个技能替换」写在克制伤害之后，属描述滞后；实机口径为首领化时替换。
-pub struct CaiJueTrait;
+pub struct CaiJueTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub CaiJueTrait);
 
 /// 迪莫家族（裁决/滋养/点燃/净化）共用的愿力冲击替换落地（ADR-108 P0-4）。
 ///
@@ -41,6 +42,7 @@ pub(crate) fn apply_willpower_replacement(
 }
 
 impl Trait for CaiJueTrait {
+    crate::balance::bind_handler!();
     fn on_leader_transform(&self, ctx: &mut dyn EffectContext, side_idx: usize) {
         super::cai_jue_trait::apply_willpower_replacement(ctx, side_idx, "light", "裁决");
     }
@@ -50,19 +52,19 @@ impl Trait for CaiJueTrait {
         let current = ctx.get_trait_buff_stacks(attacker_idx, "裁决");
         if current > 0 {
             let limit = super::zui_hao_de_huo_ban_trait::ZuiHaoDeHuoBanTrait::MAX_STACKS;
-            ctx.add_trait_buff(attacker_idx, "裁决", (current + 1).min(limit));
-            ctx.gain_energy(attacker_idx, 2);
+            ctx.add_trait_buff(attacker_idx, "裁决", (current + ctx.battle_rules().param_i32(576, 1)).min(limit));
+            ctx.gain_energy(attacker_idx, ctx.battle_rules().param_i32(17, 2));
             return;
         }
         ctx.add_trait_buff(attacker_idx, "裁决", 1);
-        ctx.gain_energy(attacker_idx, 2);
+        ctx.gain_energy(attacker_idx, ctx.battle_rules().param_i32(17, 2));
     }
 
     fn get_conditional_stat_bonus_with_state(&self, state: &BattleState, side_idx: usize, _pet: &PetBattleState, stat: &str) -> f64 {
         if stat != "attack" && stat != "defense" && stat != "speed" { return 0.0; }
         let stacks = state.sides[side_idx].current_pet().trait_buffs.get("裁决").copied().unwrap_or(0);
         if stacks <= 0 { return 0.0; }
-        stacks as f64 * 0.20
+        stacks as f64 * self.bound_rules().param_f64(12, 0.20)
     }
 
     fn get_passive_bonus_label(&self, state: &BattleState, side_idx: usize, _pet: &PetBattleState) -> Option<String> {

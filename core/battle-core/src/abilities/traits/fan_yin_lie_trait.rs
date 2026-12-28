@@ -47,13 +47,13 @@ impl Trait for FanYinLieTrait {
             return;
         }
         let current = ctx.get_trait_buff_stacks(defender_idx, Self::ATTACK_COST_KEY);
-        ctx.add_trait_buff(defender_idx, Self::ATTACK_COST_KEY, current + Self::COST_INCREASE);
-        let total = ctx.get_trait_buff_stacks(attacker_idx, Self::TOTAL_KEY) + Self::COST_INCREASE;
+        ctx.add_trait_buff(defender_idx, Self::ATTACK_COST_KEY, current + ctx.battle_rules().param_i32(514, Self::COST_INCREASE));
+        let total = ctx.get_trait_buff_stacks(attacker_idx, Self::TOTAL_KEY) + ctx.battle_rules().param_i32(514, Self::COST_INCREASE);
         ctx.add_trait_buff(attacker_idx, Self::TOTAL_KEY, total);
-        ctx.add_trait_buff(attacker_idx, Self::TURNS_KEY, Self::DURATION_TURNS);
+        ctx.add_trait_buff(attacker_idx, Self::TURNS_KEY, ctx.battle_rules().param_i32(515, Self::DURATION_TURNS));
         ctx.add_log(format!(
             "    [泛音列] 敌方获得聒噪：全攻击技能能耗 +{}（{} 回合）",
-            Self::COST_INCREASE, Self::DURATION_TURNS
+            ctx.battle_rules().param_i32(514, Self::COST_INCREASE), ctx.battle_rules().param_i32(515, Self::DURATION_TURNS)
         ));
     }
 

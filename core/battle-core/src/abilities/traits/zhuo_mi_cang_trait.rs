@@ -27,10 +27,10 @@ impl ZhuoMiCangTrait {
         if ctx.get_current_hp(opponent_idx) <= 0 {
             return;
         }
-        ctx.add_freeze_energy_cost(opponent_idx, Self::COST_DELTA);
+        ctx.add_freeze_energy_cost(opponent_idx, ctx.battle_rules().param_i32(842, Self::COST_DELTA));
         ctx.add_log(format!(
             "  〔捉迷藏〕敌方获得冻结，敌方全技能能耗+{}（本回合）",
-            Self::COST_DELTA
+            ctx.battle_rules().param_i32(842, Self::COST_DELTA)
         ));
     }
 }

@@ -4,9 +4,11 @@ use crate::models::battle_state::BattleState;
 use std::collections::HashMap;
 
 /// 向心力 — 1号位和2号位技能获得传动1和威力+30。
-pub struct XiangXinLiTrait;
+pub struct XiangXinLiTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub XiangXinLiTrait);
 
 impl Trait for XiangXinLiTrait {
+    crate::balance::bind_handler!();
     fn get_transmission_overrides(&self, _state: &BattleState, _side_idx: usize) -> Option<HashMap<i32, i32>> {
         let mut overrides = HashMap::new();
         overrides.insert(0, 1); // 1号位传动1
@@ -29,7 +31,7 @@ impl Trait for XiangXinLiTrait {
         for (pos, &slot_spec_idx) in slot_order.iter().enumerate() {
             if slot_spec_idx as usize == spec_idx {
                 if pos == 0 || pos == 1 {
-                    return 30;
+                    return self.bound_rules().param_i32(386, 30);
                 }
                 return 0;
             }

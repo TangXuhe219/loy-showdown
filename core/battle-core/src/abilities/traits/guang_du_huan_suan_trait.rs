@@ -100,19 +100,19 @@ impl GuangDuHuanSuanTrait {
     /// 暗分支复合效果：失去 15% 最大生命（可致死，由引擎统一阵亡检查）+
     /// 光系威力永久 +30（累积）。
     fn apply_dark_effect(ctx: &mut dyn EffectContext, side_idx: usize) {
-        let loss = ((ctx.get_max_hp(side_idx) as f64) * Self::DARK_HP_LOSS_RATIO).floor() as i32;
+        let loss = ((ctx.get_max_hp(side_idx) as f64) * ctx.battle_rules().param_f64(151, Self::DARK_HP_LOSS_RATIO)).floor() as i32;
         // damage_current_pet 无返回值：按「HP 允许扣多少就扣多少」口径
         // 记录实际损失 = min(loss, 当前 HP)（对齐 takeDamage 截断语义）。
         let hp_before = ctx.get_current_hp(side_idx);
         ctx.damage_current_pet(side_idx, loss);
         let actual = loss.min(hp_before);
         let current = ctx.get_trait_buff_stacks(side_idx, Self::LIGHT_POWER_KEY);
-        let new_total = current + Self::LIGHT_POWER_PER_DARK;
+        let new_total = current + ctx.battle_rules().param_i32(526, Self::LIGHT_POWER_PER_DARK);
         ctx.add_trait_buff(side_idx, Self::LIGHT_POWER_KEY, new_total);
         ctx.add_log(format!(
             "    [光度换算] 暗分支：失去{} HP（15%最大生命），光系技能威力永久+{}（累计+{}）",
             actual,
-            Self::LIGHT_POWER_PER_DARK,
+            ctx.battle_rules().param_i32(526, Self::LIGHT_POWER_PER_DARK),
             new_total
         ));
     }

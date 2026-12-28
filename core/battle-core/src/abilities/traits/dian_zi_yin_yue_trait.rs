@@ -30,6 +30,6 @@ impl Trait for DianZiYinYueTrait {
 
         let defender_side_idx = ctx.opponent_index(attacker_idx);
         // 施加 1 层引电印记
-        ctx.add_mark(defender_side_idx, MarkType::ElectricInduction, 1);
+        ctx.add_mark(defender_side_idx, MarkType::ElectricInduction, ctx.battle_rules().param_i32(64, 1));
     }
 }

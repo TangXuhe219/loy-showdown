@@ -10,7 +10,8 @@ use crate::models::pet_battle_state::PetBattleState;
 /// - **永久**：与同样写「永久获得」的「爆燃」/「蓄电池」同口径 → 换人保留
 ///   （参考端把本特性写成非永久，属实现与官方文本不一致，本批按官方文本裁定；
 ///   如后续需回退请走用户裁决 + ADR）。
-pub struct EMoDeWanYanTrait;
+pub struct EMoDeWanYanTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub EMoDeWanYanTrait);
 
 impl EMoDeWanYanTrait {
     /// 每层双攻加成倍率（0.50 = +50%）。
@@ -20,6 +21,7 @@ impl EMoDeWanYanTrait {
 }
 
 impl Trait for EMoDeWanYanTrait {
+    crate::balance::bind_handler!();
     fn is_permanent(&self) -> bool {
         true
     }
@@ -39,7 +41,7 @@ impl Trait for EMoDeWanYanTrait {
         }
 
         let current = ctx.get_trait_buff_stacks(attacker_idx, Self::BUFF_KEY);
-        ctx.add_trait_buff(attacker_idx, Self::BUFF_KEY, current + 1);
+        ctx.add_trait_buff(attacker_idx, Self::BUFF_KEY, current + ctx.battle_rules().param_i32(606, 1));
     }
 
     /// 双攻加成通道（`attack`）：每层 +50%（永久累积）。
@@ -53,6 +55,6 @@ impl Trait for EMoDeWanYanTrait {
             .copied()
             .unwrap_or(0)
             .max(0);
-        stacks as f64 * Self::BONUS_PER_STACK
+        stacks as f64 * self.bound_rules().param_f64(145, Self::BONUS_PER_STACK)
     }
 }

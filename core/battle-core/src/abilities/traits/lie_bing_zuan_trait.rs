@@ -18,7 +18,8 @@ use crate::abilities::r#trait::Trait;
 use crate::models::battle_skill_spec::BattleSkillSpec;
 use crate::models::battle_state::BattleState;
 
-pub struct LieBingZuanTrait;
+pub struct LieBingZuanTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub LieBingZuanTrait);
 
 impl LieBingZuanTrait {
     /// 特性展示名。
@@ -71,13 +72,14 @@ impl LieBingZuanTrait {
 }
 
 impl Trait for LieBingZuanTrait {
+    crate::balance::bind_handler!();
     fn get_power_percent_delta(
         &self,
         state: &BattleState,
         side_idx: usize,
         _skill: &BattleSkillSpec,
     ) -> f64 {
-        Self::POWER_PER_COST * Self::enemy_carried_cost(state, side_idx) as f64
+        self.bound_rules().param_f64(158, Self::POWER_PER_COST) * Self::enemy_carried_cost(state, side_idx) as f64
     }
 }
 

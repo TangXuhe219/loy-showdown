@@ -10,9 +10,11 @@ use crate::models::pet_battle_state::PetBattleState;
 /// 唯一的重置条件是「攻击后」，故特性增益层数按**永久**处理（换人不清空，
 /// 见 `PetBattleState::clear_trait_buffs` 的保留谓词）；参考端未声明 permanent，
 /// 属实现与官方文本不一致，本批按官方文本裁定。
-pub struct CaoMuSuXingShiTrait;
+pub struct CaoMuSuXingShiTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub CaoMuSuXingShiTrait);
 
 impl Trait for CaoMuSuXingShiTrait {
+    crate::balance::bind_handler!();
     fn is_permanent(&self) -> bool {
         true
     }
@@ -31,6 +33,6 @@ impl Trait for CaoMuSuXingShiTrait {
         if stat != "attack" { return 0.0; }
         let stacks = state.sides[side_idx].current_pet().trait_buffs.get("草木苏醒时").copied().unwrap_or(0);
         if stacks <= 0 { return 0.0; }
-        stacks as f64 * 0.20
+        stacks as f64 * self.bound_rules().param_f64(13, 0.20)
     }
 }

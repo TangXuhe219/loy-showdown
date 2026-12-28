@@ -4,13 +4,15 @@ use crate::models::battle_skill_spec::BattleSkillSpec;
 use crate::models::battle_state::BattleState;
 
 /// 盲拧 — 回合开始时技能顺序打乱，4 号位技能能耗 -4（官方文本）。
-pub struct MangNingTrait;
+pub struct MangNingTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub MangNingTrait);
 
 impl MangNingTrait {
     pub const SLOT4_COST_DELTA: i32 = -4;
 }
 
 impl Trait for MangNingTrait {
+    crate::balance::bind_handler!();
     fn on_pre_transmission(&self, ctx: &mut dyn EffectContext, side_idx: usize) {
         if ctx.shuffle_skill_slots(side_idx) {
             ctx.add_log("    [盲拧] 技能顺序已打乱".to_string());
@@ -35,7 +37,7 @@ impl Trait for MangNingTrait {
             return 0;
         };
         if pos == 3 {
-            Self::SLOT4_COST_DELTA
+            self.bound_rules().param_i32(555, Self::SLOT4_COST_DELTA)
         } else {
             0
         }

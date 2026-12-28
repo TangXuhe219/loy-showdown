@@ -10,7 +10,8 @@ use crate::models::battle_state::BattleState;
 /// 反之原始能耗为 2 的技能即使被减到 1 也不触发。
 ///
 /// 注意：与 `"国王"的威严` 特性效果完全相同，注册时共用本类实例。
-pub struct TingQiXiongPuTrait;
+pub struct TingQiXiongPuTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub TingQiXiongPuTrait);
 
 impl TingQiXiongPuTrait {
     /// 威力提升比例：+50%。
@@ -18,6 +19,7 @@ impl TingQiXiongPuTrait {
 }
 
 impl Trait for TingQiXiongPuTrait {
+    crate::balance::bind_handler!();
     fn get_power_modifier(
         &self,
         _state: &BattleState,
@@ -27,9 +29,9 @@ impl Trait for TingQiXiongPuTrait {
         // 仅当技能"原始"能耗为 1 时生效。
         // 判的是 skill.energyCost（原始能耗），而非引擎计算的 effectiveCost，
         // 因此不受浸润特性/湿润印记的减免影响。
-        if skill.energy_cost != 1 {
+        if skill.energy_cost != self.bound_rules().param_i32(703, 1) {
             return 0.0;
         }
-        Self::POWER_BONUS
+        self.bound_rules().param_f64(221, Self::POWER_BONUS)
     }
 }
