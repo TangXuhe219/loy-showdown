@@ -294,8 +294,10 @@ pub enum RoundActionKind {
 
 impl RoundActionKind {
     /// 记录 `kind` 字符串 → 种类（与 FFI `ProtocolActionRecord.kind` 同词汇）。
-    /// 「阵亡强制换人」在记录里是 `kind="switch" + special="forced"`，字符串解析不出
-    /// ForcedSwitch——它只由合成路径程序化构造。
+    /// 「阵亡强制换人」在记录里是 `kind="switch" + special="forced"`——记录字符串解析
+    /// 不出 ForcedSwitch（它只由合成路径程序化构造）；ADR-582 §5 桥级单源化起，
+    /// **derive 桥**（wasm `round_assembly_derive_action`）接受显式 `"forced_switch"`
+    /// 入参（TS 桥以 `meta.forcedSwitch` 事实消歧后传入），记录字符串仍不含该词。
     pub fn parse(kind: &str) -> Option<Self> {
         match kind {
             "cast" => Some(Self::Cast),
@@ -303,6 +305,7 @@ impl RoundActionKind {
             "damage" => Some(Self::Damage),
             "faint" => Some(Self::Faint),
             "magic" => Some(Self::Magic),
+            "forced_switch" => Some(Self::ForcedSwitch),
             _ => None,
         }
     }
@@ -633,6 +636,18 @@ mod tests {
         // 未知串不猜（调用方自决）。
         assert_eq!(RoundActionKind::parse("buff"), None);
         assert_eq!(RoundActionKind::parse(""), None);
+        // ADR-582 §5 桥级单源化：derive 桥显式词汇（TS 桥 meta.forcedSwitch 消歧后传入；
+        // 记录字符串仍不含该词）——旧 wasm 产物不识别 ⇒ 导出报错 ⇒ 桥返回 null 回退。
+        assert!(!RoundActionKind::parse("forced_switch").unwrap().counts_as_action());
+    }
+
+    #[test]
+    fn adr582_forced_switch_bridge_word_derives_no_count() {
+        // 桥显式词汇走同一 derive 组合门：强制换人不计行动、不参与应对判定。
+        assert_eq!(
+            derive_round_action_input("my", RoundActionKind::parse("forced_switch").unwrap(), false, "换人（阵亡强制）"),
+            (RoundSide::My, false, false)
+        );
     }
 
     #[test]

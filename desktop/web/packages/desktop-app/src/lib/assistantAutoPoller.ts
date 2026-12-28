@@ -2011,8 +2011,9 @@ async function onProtocolSettle(settle: {
   // ★ ADR-359：结算前**主动 drain 一次**（结算窗口内晚到的施放事件计入 tailFlushLoss，
   // 仍卡重试队列的计入 dropRetryPendingAtEnd）→ 再结算施放↔行对拍，保证等式闭合。
   try {
-    // 末回合未收束 ⇒ 先补一行（否则最后 1~2 回合动作在语料里缺席）。
-    emitPendingRoundFactsIfAny('settle_pending_round');
+    // ADR-582 §5 残留②（2026-12-28）：末回合补行已收敛进 settleBattle 快照段（全部
+    // endReason 路径——协议结算/手动停止/静默离开/新局边界都盖到，且在边界清空前发）；
+    // 此处只发结算行。
     emitSettleFacts({
       ledgerId: null, // 以日志前缀 `<ledgerId>|` 为准（emitter 解析）；JSON 内不重复
       endReason: 'protocol_settle',
@@ -6836,6 +6837,12 @@ async function settleBattle(
     const lastClosed = settledRounds[settledRounds.length - 1]?.round ?? 0;
     settledRounds.push({ round: lastClosed + 1, actions: pendingActions });
   }
+  // ADR-582 §5 残留②（2026-12-28）：末回合语料补行收敛到此处——此前唯一点在
+  // protocol_settle 处理器 ⇒ 手动停止/静默离开/新局边界路径的末回合行不进 ADR-359
+  // 语料（回合记录/落库不缺，样本面少一行）。必须在 applyGameBoundaryCommon 清桶前发
+  //（getPendingRoundActions 纯读不清桶，与上方回合快照同时序纪律）；settleBattle 早退
+  // 路径（会话已 ended 的双结算）此前已发过且桶已清 ⇒ 天然幂等。
+  emitPendingRoundFactsIfAny('settle_pending_round');
   // ADR-143：回放帧同样必须在边界清空前快照（边界会 resetReplayFrames）。
   const settledReplayFrames = takeReplayFrames();
   // ADR-493 P5：开局带入时冻结的队卡快照（applyGameBoundaryCommon 会清带入队 ⇒ 必须先抓取）

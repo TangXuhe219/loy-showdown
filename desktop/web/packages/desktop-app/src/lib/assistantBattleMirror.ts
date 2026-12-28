@@ -130,6 +130,8 @@ import {
 import { createFingerprintTrace } from './advisorFingerprintTrace';
 import { readAdviceBest } from './advisorPayloadDiagnostics';
 import { isPlaceholderSkillName } from './skillNameGuards';
+// ADR-582 §5：countsAsAction 桥的 canonical kind 消歧单点（纯函数零依赖，可直测）。
+import { resolveBridgeCanonicalKind } from './roundAssemblyCounts';
 import { getFrozenGamescriptSnapshot } from './assistantTeamCardSnapshot';
 // ADR-452 S4：E 层派生契约（provenance/range/basedOn/stale；不计算数值）
 import { buildDerivedState, makeDerivedField, unavailableField, type DerivedFieldMeta, type DerivedState as DerivedStateType } from './derivedState';
@@ -394,18 +396,12 @@ registerRoundAssemblerBridge({
   // ADR-218 D5.1：counter 规则单源（protocol-wire 经 wasm `round_assembly_derive_action`）。
   // 旧 wasm 产物无该导出 / buff 无 canonical kind ⇒ 回退旧文本判据（与 feed 回退一致，
   // 行为不变；wasm 产物重建后自动收敛到单源）。trait 桶恒 isTrait=true（特性行不参与
-  // 应对判定，ADR-187 G17——旧 TS 实现缺排除，即 F1 登记的分叉点）。
+  // 应对判定，ADR-187 G17——旧 TS 实现缺排除，即 F1 登记的分叉点）。magic 桶在 counter
+  // 侧无携带/使用歧义（非 cast 恒 false）直接短路；counts 侧歧义见 deriveCountsAsAction。
   deriveCounter: (describe, kind, skillId) => {
     const fallback = () => describe.includes('应对');
-    const kindMap: Record<string, 'cast' | 'switch' | 'damage' | 'faint' | 'magic' | null> = {
-      skill: 'cast',
-      trait: 'cast',
-      magic: 'magic',
-      switch: 'switch',
-      faint: 'faint',
-      buff: null,
-    };
-    const canonical = kindMap[kind] ?? null;
+    if (kind === 'magic') return false;
+    const canonical = resolveBridgeCanonicalKind(kind, {});
     if (!canonical) return fallback();
     const out = roundAssemblyDeriveAction({
       sideOrDirection: '',
@@ -414,6 +410,23 @@ registerRoundAssemblerBridge({
       describe,
     });
     return out ? out.counter : fallback();
+  },
+  // ADR-582 §5：countsAsAction 规则单源（与 deriveCounter 同一 wasm 导出）。两个「字符串
+  // 解析不出 canonical kind」边角由 facts 消歧（resolveBridgeCanonicalKind 单点）：damage
+  // 行走 skill 桶（meta.damageLine）⇒ damage；阵亡强制换人走 switch 桶（meta.forcedSwitch）
+  // ⇒ forced_switch（Rust parse ADR-582 §5 起接受该 derive 桥显式词汇）。旧 wasm 产物不
+  // 识别 forced_switch ⇒ 导出报错 ⇒ roundAssemblyDeriveAction 返回 null ⇒ 调用点回退
+  // 显式实参（行为不变）。buff / magic（携带使用未分型）⇒ null 同理回退。
+  deriveCountsAsAction: (describe, kind, skillId, facts) => {
+    const canonical = resolveBridgeCanonicalKind(kind, facts);
+    if (!canonical) return null;
+    const out = roundAssemblyDeriveAction({
+      sideOrDirection: '',
+      kind: canonical,
+      isTrait: canonical === 'cast' && (kind === 'trait' || isTraitId(skillId)),
+      describe,
+    });
+    return out ? out.countsAsAction : null;
   },
   boundary: (hint) => JSON.parse(roundAssemblyBoundary({ hint })).decisions ?? [],
   poll: (hint) => JSON.parse(roundAssemblyPoll({ hint })).decisions ?? [],

@@ -910,18 +910,23 @@ export function roundAssemblyReset(): string {
   return String(requireWasm().round_assembly_reset!());
 }
 
-/** ADR-218 D5.1：回合动作「决策入参」单源推导的入参（kind 与 Rust `RoundActionKind::parse` 同词汇）。 */
+/**
+ * ADR-218 D5.1：回合动作「决策入参」单源推导的入参（kind 与 Rust `RoundActionKind::parse`
+ * 同词汇）。`forced_switch` = ADR-582 §5 桥级单源化的 derive 桥**显式词汇**（TS 桥
+ * `meta.forcedSwitch` 消歧后传入；记录字符串不含该词）——旧 wasm 产物不识别 ⇒ 导出
+ * 报错 ⇒ 本函数返回 null ⇒ 调用方回退显式实参（行为不变）。
+ */
 export interface RoundAssemblyDeriveInput {
   sideOrDirection: string;
-  kind: 'cast' | 'switch' | 'damage' | 'faint' | 'magic';
+  kind: 'cast' | 'switch' | 'damage' | 'faint' | 'magic' | 'forced_switch';
   isTrait: boolean;
   describe: string;
 }
 
 /**
  * ADR-218 D5.1：回合动作「决策入参」单源推导（与 FFI/服务端同一 Rust 实现）。
- * 返回 null = wasm 未就绪**或旧产物无该导出**——调用方须回退旧文本判据
- * （`describe.includes('应对')`），禁止静默当成 false（L1-019）。
+ * 返回 null = wasm 未就绪**或旧产物无该导出 / kind 不识别**——调用方须回退旧文本判据
+ * （`describe.includes('应对')`）或调用点显式实参，禁止静默当成 false（L1-019）。
  */
 export function roundAssemblyDeriveAction(
   input: RoundAssemblyDeriveInput,
