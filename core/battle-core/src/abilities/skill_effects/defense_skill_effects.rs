@@ -159,7 +159,8 @@ pub struct BuKeJieChuSkillEffect;
 impl SkillEffect for BuKeJieChuSkillEffect {
     fn apply_status_effect(&self, ctx: &mut dyn EffectContext, attacker_idx: usize, _skill: &BattleSkillSpec) {
         // 本体基础减伤 50%（固定 5 层）；动态部分在行动尾部按应对成功 + 实时中毒层数重算。
-        reduce(ctx, attacker_idx, 0.50);
+        let base = ctx.battle_rules().param_f64(10, 0.50);
+        reduce(ctx, attacker_idx, base);
     }
 
     fn refresh_after_status_skill_used(
@@ -170,21 +171,23 @@ impl SkillEffect for BuKeJieChuSkillEffect {
         _skill: &BattleSkillSpec,
         counter_success: bool,
     ) {
+        let base = ctx.battle_rules().param_f64(10, 0.50);
+        let per_layer = ctx.battle_rules().param_f64(11, 0.10);
         let (layers, reduction) = if counter_success {
             let opp = ctx.opponent_index(attacker_idx);
             let poison_status = ctx.get_poison_stacks(opp);
             let poison_marks = ctx.get_mark_stacks(opp, MarkType::Poison);
             let layers = (poison_status + poison_marks).max(0) as f64;
-            (layers, ctx.battle_rules().param_f64(10, 0.50) + ctx.battle_rules().param_f64(11, 0.10) * layers)
+            (layers, base + per_layer * layers)
         } else {
-            (0.0, 0.50)
+            (0.0, base)
         };
         reduce(ctx, attacker_idx, reduction);
         ctx.add_log(format!(
-            "    [不可接触] 应对成功={} 减伤→{:.0}%（基础50% + 10%×中毒效果{}层）",
+            "    [不可接触] 应对成功={} 减伤→{:.0}%（基础{}% + {}%×中毒效果{}层）",
             counter_success,
             reduction.clamp(0.0, 1.0) * 100.0,
-            layers as i32
+            base * 100.0, per_layer * 100.0, layers as i32
         ));
     }
 }

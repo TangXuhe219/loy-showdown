@@ -22,7 +22,8 @@ impl SkillEffect for CuoLuanSkillEffect {
         _result: &DamageResult,
     ) {
         ctx.add_mark(defender_idx, MarkType::Meteor, ctx.battle_rules().param_i32(52, 3));
-        ctx.add_log("    [应对·错乱] 施加 3 层星陨印记".to_string());
+        ctx.add_log(format!("    [应对·错乱] 施加 {v0} 层星陨印记",
+                v0 = ctx.battle_rules().param_i32(52, 3)));
     }
 }
 

@@ -51,9 +51,9 @@ impl SkillEffect for ZhenDuSkillEffect {
             .name
             .starts_with(BattleSkillSpec::COUNTER_SKILL_PREFIX)
         {
-            40
+            self.bound_rules().param_i32(882, 40)
         } else {
-            10
+            self.bound_rules().param_i32(925, 10)
         };
         per_layer * layers
     }
@@ -124,4 +124,23 @@ mod tests {
         });
         assert_eq!(effect.get_counter_success_fixed_power_bonus(&burn_state, 0, &skill), 0);
     }
+
+    #[test]
+    fn versioned_counter_variant_matches_the_callback() {
+        let mut state = create_test_battle_state();
+        state.sides[1].current_pet_mut().add_status(StatusType::Poison, 3);
+        let mut effect = ZhenDuSkillEffect;
+        let (mut ints, rates) = crate::parameters::tests::inputs();
+        ints[882].1 = 23;
+        let values = crate::parameters::Parameters::load(crate::parameters::SCHEMA, &ints, &rates).unwrap();
+        let rules = crate::balance::sample("test", 3, "", 0.0, 0).with_parameters(values).unwrap();
+        effect.bind_parameters(&std::sync::Arc::new(rules));
+        let mut skill = BattleSkillSpec::default();
+        skill.name = format!("{}鸩毒", BattleSkillSpec::COUNTER_SKILL_PREFIX);
+        assert_eq!(effect.get_counter_success_fixed_power_bonus(&state, 0, &skill), 69);
+        assert_eq!(effect.get_conditional_fixed_power_bonus(&state, 0, &skill), 69);
+        state.phase_context.counter_success_side = Some(0);
+        assert_eq!(effect.get_conditional_fixed_power_bonus(&state, 0, &skill), 0);
+    }
+
 }

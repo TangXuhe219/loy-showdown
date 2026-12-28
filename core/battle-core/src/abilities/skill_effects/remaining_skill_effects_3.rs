@@ -1829,8 +1829,10 @@ impl SkillEffect for DaPenTiSkillEffect {
 /// 实际实现效果（对齐 Dart）：
 /// - 明：己方获得1次奉献·连击+1（DevotionType::Combo）
 /// - 暗：己方获得1次奉献·威力+20（DevotionType::Power）
-pub struct ZhenChiSkillEffect;
+pub struct ZhenChiSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub ZhenChiSkillEffect);
 impl SkillEffect for ZhenChiSkillEffect {
+    crate::balance::bind_handler!();
     /// ADR-404 D：奉献相关（规则能力声明——推断页奉献面板显隐取引擎事实，不在前端拼名单）。
     /// 明/暗两个分支各授予一类（连击 / 威力）⇒ 两类都声明。
     fn rule_capabilities(&self) -> Vec<crate::abilities::rule_capability::RuleCapability> {
@@ -1842,8 +1844,8 @@ impl SkillEffect for ZhenChiSkillEffect {
 
     fn get_choice_description(&self, choice: SkillChoice) -> Option<String> {
         match choice {
-            SkillChoice::Light => Some("己方获得1次奉献：连击+1".to_string()),
-            SkillChoice::Dark => Some("己方获得1次奉献：威力+20".to_string()),
+            SkillChoice::Light => Some(format!("己方获得{}次奉献：连击+{}", self.bound_rules().param_i32(436, 1), self.bound_rules().param_i32(755, 1))),
+            SkillChoice::Dark => Some(format!("己方获得{}次奉献：威力+{}", self.bound_rules().param_i32(437, 1), self.bound_rules().param_i32(756, 20))),
         }
     }
 
@@ -1873,14 +1875,16 @@ impl SkillEffect for ZhenChiSkillEffect {
 /// - 通用：速度-20（speed 每层 -10 固定值，-2 层 = -20）
 /// - 明：物防+90%（defense +9 层，每层 +10%）
 /// - 暗：魔防+90%（magicDefense +9 层，每层 +10%）
-pub struct ShaShiZhenSkillEffect;
+pub struct ShaShiZhenSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub ShaShiZhenSkillEffect);
 impl SkillEffect for ShaShiZhenSkillEffect {
+    crate::balance::bind_handler!();
     fn is_choice_skill(&self) -> bool { true }
 
     fn get_choice_description(&self, choice: SkillChoice) -> Option<String> {
         match choice {
-            SkillChoice::Light => Some("自己速度-20，且物防+90%".to_string()),
-            SkillChoice::Dark => Some("自己速度-20，且魔防+90%".to_string()),
+            SkillChoice::Light => Some(format!("自己速度-{}，且物防+{}%", self.bound_rules().param_i32(269, 2) * self.bound_rules().param_i32(846, 10), choice_percent(self.bound_rules().param_f64(177, 0.10) * f64::from(self.bound_rules().param_i32(270, 9))))),
+            SkillChoice::Dark => Some(format!("自己速度-{}，且魔防+{}%", self.bound_rules().param_i32(269, 2) * self.bound_rules().param_i32(846, 10), choice_percent(self.bound_rules().param_f64(177, 0.10) * f64::from(self.bound_rules().param_i32(271, 9))))),
         }
     }
 
@@ -1911,14 +1915,16 @@ impl SkillEffect for ShaShiZhenSkillEffect {
 /// 实际实现效果（对齐 Dart）：
 /// - 明：速度+60（speed +6 层，每层 +10 固定值）
 /// - 暗：物攻+90%（attack +9 层，每层 +10%）
-pub struct ZhengQiJinXingQuSkillEffect;
+pub struct ZhengQiJinXingQuSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub ZhengQiJinXingQuSkillEffect);
 impl SkillEffect for ZhengQiJinXingQuSkillEffect {
+    crate::balance::bind_handler!();
     fn is_choice_skill(&self) -> bool { true }
 
     fn get_choice_description(&self, choice: SkillChoice) -> Option<String> {
         match choice {
-            SkillChoice::Light => Some("自己速度+60".to_string()),
-            SkillChoice::Dark => Some("自己物攻+90%".to_string()),
+            SkillChoice::Light => Some(format!("自己速度+{}", self.bound_rules().param_i32(440, 6) * self.bound_rules().param_i32(846, 10))),
+            SkillChoice::Dark => Some(format!("自己物攻+{}%", choice_percent(self.bound_rules().param_f64(177, 0.10) * f64::from(self.bound_rules().param_i32(441, 9))))),
         }
     }
 
@@ -2004,14 +2010,16 @@ impl SkillEffect for BoShaHuanSkillEffect {
 /// 实际实现效果（对齐 Dart）：
 /// - 明：回复25%生命（maxHp × 25%，由 heal 自动封顶）
 /// - 暗：回复8能量（由 gain_energy 自动封顶到 energy_cap）
-pub struct BuJueSkillEffect;
+pub struct BuJueSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub BuJueSkillEffect);
 impl SkillEffect for BuJueSkillEffect {
+    crate::balance::bind_handler!();
     fn is_choice_skill(&self) -> bool { true }
 
     fn get_choice_description(&self, choice: SkillChoice) -> Option<String> {
         match choice {
-            SkillChoice::Light => Some("回复25%生命".to_string()),
-            SkillChoice::Dark => Some("回复8能量".to_string()),
+            SkillChoice::Light => Some(format!("回复{}%生命", choice_percent(self.bound_rules().param_f64(9, 0.25)))),
+            SkillChoice::Dark => Some(format!("回复{}能量", self.bound_rules().param_i32(16, 8))),
         }
     }
 
@@ -2044,8 +2052,8 @@ impl SkillEffect for BuJueSkillEffect {
 /// - 暗分支（应对成功钩子）：应对防御成功时全技能威力永久+20
 ///   （apply_on_counter_success_with_choice dark 时对所有技能 powerDelta += 20；
 ///   2026-09-02 官方调整 +50→+20）
-/// - 注意：公告新版基础效果「自己获得全技能威力+20」（原+30）引擎未实现，
-///   属既有空桩效果移植债，不在本次数值同步范围。
+/// - Versioned rules also support temporary power. A successful dark counter
+///   substitutes permanent power and must not grant both effects.
 pub struct ChaoShengBoSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
 crate::balance::bound_handler!(pub ChaoShengBoSkillEffect);
 impl SkillEffect for ChaoShengBoSkillEffect {
@@ -2054,9 +2062,20 @@ impl SkillEffect for ChaoShengBoSkillEffect {
 
     fn get_choice_description(&self, choice: SkillChoice) -> Option<String> {
         match choice {
-            SkillChoice::Light => Some("本次能耗-1".to_string()),
-            SkillChoice::Dark => Some("应对防御时全技能威力永久+20".to_string()),
+            SkillChoice::Light => Some(format!("本次能耗-{}", self.bound_rules().choice_discount("超声波"))),
+            SkillChoice::Dark => Some(format!("应对防御时全技能威力永久+{}", self.bound_rules().param_i32(26, 20))),
         }
+    }
+
+    fn apply_status_effect_with_choice(
+        &self, ctx: &mut dyn EffectContext, side: usize, _skill: &BattleSkillSpec, choice: SkillChoice,
+    ) {
+        if choice == SkillChoice::Dark && ctx.get_countered_skill_spec(side).is_some() {
+            return;
+        }
+        let rules = ctx.battle_rules();
+        let stages = rules.param_i32(924, 0) / rules.param_i32(845, 10);
+        if stages > 0 { ctx.apply_buff(side, "power", stages); }
     }
 
     /// 明分支：本次能耗-1。
@@ -2072,7 +2091,7 @@ impl SkillEffect for ChaoShengBoSkillEffect {
             .as_ref()
             .map(|s| SkillChoice::parse(s))
             .unwrap_or(SkillChoice::Light);
-        if choice == SkillChoice::Light { -self.bound_rules().param_i32(578, 1) } else { 0 }
+        if choice == SkillChoice::Light { -self.bound_rules().choice_discount("超声波") } else { 0 }
     }
 
     /// 暗分支：应对防御成功时全技能威力永久+20。
@@ -2095,14 +2114,16 @@ impl SkillEffect for ChaoShengBoSkillEffect {
 /// 实际实现效果（对齐 Dart）：
 /// - 明：敌方7层灼烧（add_status Burn 7，回合末按层数扣血）
 /// - 暗：敌方物防-90%（defense -9 层，每层 -10%）
-pub struct YeHuoSkillEffect;
+pub struct YeHuoSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub YeHuoSkillEffect);
 impl SkillEffect for YeHuoSkillEffect {
+    crate::balance::bind_handler!();
     fn is_choice_skill(&self) -> bool { true }
 
     fn get_choice_description(&self, choice: SkillChoice) -> Option<String> {
         match choice {
-            SkillChoice::Light => Some("敌方7层灼烧".to_string()),
-            SkillChoice::Dark => Some("敌方物防-90%".to_string()),
+            SkillChoice::Light => Some(format!("敌方{}层灼烧", self.bound_rules().param_i32(412, 7))),
+            SkillChoice::Dark => Some(format!("敌方物防-{}%", choice_percent(self.bound_rules().param_f64(177, 0.10) * f64::from(self.bound_rules().param_i32(413, 9))))),
         }
     }
 
@@ -2132,14 +2153,16 @@ impl SkillEffect for YeHuoSkillEffect {
 /// 实际实现效果（对齐 Dart）：
 /// - 明：自己生命<20%时回复60%生命（条件不满足时无效果）
 /// - 暗：自己生命>80%时物攻+150%（attack +15 层，每层 +10%）
-pub struct MaBuSkillEffect;
+pub struct MaBuSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub MaBuSkillEffect);
 impl SkillEffect for MaBuSkillEffect {
+    crate::balance::bind_handler!();
     fn is_choice_skill(&self) -> bool { true }
 
     fn get_choice_description(&self, choice: SkillChoice) -> Option<String> {
         match choice {
-            SkillChoice::Light => Some("生命<20%时回复60%生命".to_string()),
-            SkillChoice::Dark => Some("生命>80%时物攻+150%".to_string()),
+            SkillChoice::Light => Some(format!("生命<{}%时回复{}%生命", choice_percent(self.bound_rules().param_f64(54, 0.2)), choice_percent(self.bound_rules().param_f64(55, 0.6)))),
+            SkillChoice::Dark => Some(format!("生命>{}%时物攻+{}%", choice_percent(self.bound_rules().param_f64(56, 0.8)), choice_percent(self.bound_rules().param_f64(177, 0.10) * f64::from(self.bound_rules().param_i32(196, 15))))),
         }
     }
 
@@ -2195,7 +2218,7 @@ impl SkillEffect for LongShouWangSkillEffect {
 
     fn get_choice_description(&self, choice: SkillChoice) -> Option<String> {
         match choice {
-            SkillChoice::Light => Some("本次能耗-1".to_string()),
+            SkillChoice::Light => Some(format!("本次能耗-{}", self.bound_rules().choice_discount("龙守望"))),
             SkillChoice::Dark => Some("应对防御时打断+敌方下回合眩晕".to_string()),
         }
     }
@@ -2213,7 +2236,7 @@ impl SkillEffect for LongShouWangSkillEffect {
             .as_ref()
             .map(|s| SkillChoice::parse(s))
             .unwrap_or(SkillChoice::Light);
-        if choice == SkillChoice::Light { -self.bound_rules().param_i32(650, 1) } else { 0 }
+        if choice == SkillChoice::Light { -self.bound_rules().choice_discount("龙守望") } else { 0 }
     }
 
     /// 暗分支：应对防御成功时打断被应对技能。
@@ -2254,8 +2277,8 @@ impl SkillEffect for XiaZhuSkillEffect {
 
     fn get_choice_description(&self, choice: SkillChoice) -> Option<String> {
         match choice {
-            SkillChoice::Light => Some("威力+40，自己生命-10%".to_string()),
-            SkillChoice::Dark => Some("自己生命<50%时威力+100".to_string()),
+            SkillChoice::Light => Some(format!("威力+{}，自己生命-{}%", self.bound_rules().param_i32(382, 40), choice_percent(self.bound_rules().param_f64(99, 0.1)))),
+            SkillChoice::Dark => Some(format!("自己生命<{}%时威力+{}", choice_percent(1.0 / f64::from(self.bound_rules().param_i32(383, 2))), self.bound_rules().param_i32(384, 100))),
         }
     }
 
@@ -2294,14 +2317,16 @@ impl SkillEffect for XiaZhuSkillEffect {
 /// 实际实现效果（对齐 Dart）：
 /// - 明：敌方物防-30%（defense -3 层，每层 -10%）
 /// - 暗：敌方速度-20（speed -2 层，每层 -10 固定值）
-pub struct BingLieSkillEffect;
+pub struct BingLieSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub BingLieSkillEffect);
 impl SkillEffect for BingLieSkillEffect {
+    crate::balance::bind_handler!();
     fn is_choice_skill(&self) -> bool { true }
 
     fn get_choice_description(&self, choice: SkillChoice) -> Option<String> {
         match choice {
-            SkillChoice::Light => Some("敌方物防-30%".to_string()),
-            SkillChoice::Dark => Some("敌方速度-20".to_string()),
+            SkillChoice::Light => Some(format!("敌方物防-{}%", choice_percent(self.bound_rules().param_f64(177, 0.10) * f64::from(self.bound_rules().param_i32(11, 3))))),
+            SkillChoice::Dark => Some(format!("敌方速度-{}", self.bound_rules().param_i32(12, 2) * self.bound_rules().param_i32(846, 10))),
         }
     }
 
@@ -2342,8 +2367,8 @@ impl SkillEffect for YouYiManYiSkillEffect {
 
     fn get_choice_description(&self, choice: SkillChoice) -> Option<String> {
         match choice {
-            SkillChoice::Light => Some("每次使用威力永久+20".to_string()),
-            SkillChoice::Dark => Some("应对状态时威力+100%".to_string()),
+            SkillChoice::Light => Some(format!("每次使用威力永久+{}", self.bound_rules().param_i32(424, 20))),
+            SkillChoice::Dark => Some(format!("应对状态时威力+{}%", choice_percent(self.bound_rules().param_f64(188, 1.0)))),
         }
     }
 
@@ -2383,14 +2408,16 @@ impl SkillEffect for YouYiManYiSkillEffect {
 /// 实际实现效果（对齐 Dart）：
 /// - 明：驱散敌方所有增益（移除防守方全部正面 buff）
 /// - 暗：驱散双方各1层印记（双方各自随机选1种存在的印记类型减1层）
-pub struct ChuiSanSkillEffect;
+pub struct ChuiSanSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub ChuiSanSkillEffect);
 impl SkillEffect for ChuiSanSkillEffect {
+    crate::balance::bind_handler!();
     fn is_choice_skill(&self) -> bool { true }
 
     fn get_choice_description(&self, choice: SkillChoice) -> Option<String> {
         match choice {
             SkillChoice::Light => Some("驱散敌方增益".to_string()),
-            SkillChoice::Dark => Some("驱散双方1层印记".to_string()),
+            SkillChoice::Dark => Some(format!("驱散双方{}层印记", self.bound_rules().param_i32(583, 1))),
         }
     }
 
@@ -2435,8 +2462,8 @@ impl SkillEffect for SaHuaSkillEffect {
 
     fn get_choice_description(&self, choice: SkillChoice) -> Option<String> {
         match choice {
-            SkillChoice::Light => Some("应对状态时回复35%生命".to_string()),
-            SkillChoice::Dark => Some("自己生命>80%时威力+50".to_string()),
+            SkillChoice::Light => Some(format!("应对状态时回复{}%生命", choice_percent(self.bound_rules().param_f64(72, 0.35)))),
+            SkillChoice::Dark => Some(format!("自己生命>{}%时威力+{}", choice_percent(self.bound_rules().param_f64(73, 0.8)), self.bound_rules().param_i32(262, 50))),
         }
     }
 
@@ -2480,14 +2507,16 @@ impl SkillEffect for SaHuaSkillEffect {
 /// 实际实现效果（对齐 Dart）：
 /// - 明：每次使用本技能后，本技能威力永久+10（on_after_skill_used light 时 powerDelta += 10）
 /// - 暗：每次使用本技能后，本技能连击数永久+1（on_after_skill_used dark 时 hitCountDelta += 1）
-pub struct ShiFeiSkillEffect;
+pub struct ShiFeiSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub ShiFeiSkillEffect);
 impl SkillEffect for ShiFeiSkillEffect {
+    crate::balance::bind_handler!();
     fn is_choice_skill(&self) -> bool { true }
 
     fn get_choice_description(&self, choice: SkillChoice) -> Option<String> {
         match choice {
-            SkillChoice::Light => Some("每次使用威力永久+10".to_string()),
-            SkillChoice::Dark => Some("连击数永久+1".to_string()),
+            SkillChoice::Light => Some(format!("每次使用威力永久+{}", self.bound_rules().param_i32(280, 10))),
+            SkillChoice::Dark => Some(format!("连击数永久+{}", self.bound_rules().param_i32(279, 1))),
         }
     }
 
@@ -2585,8 +2614,16 @@ impl SkillEffect for LunBanSkillEffect {
 
     fn get_choice_description(&self, choice: SkillChoice) -> Option<String> {
         match choice {
-            SkillChoice::Light => Some(if self.bound_rules().has_parameters() { "指定号位威力提升" } else { "1号位威力+65" }.to_string()),
-            SkillChoice::Dark => Some("本回合额外传动1".to_string()),
+            SkillChoice::Light => {
+                let rules = self.bound_rules();
+                let mask = rules.param_i32(871, 1);
+                let slots = (0..4).filter(|&n| crate::balance::matches_slot(Some(n), mask))
+                    .map(|n| (n + 1).to_string()).collect::<Vec<_>>();
+                Some(if slots.is_empty() { "无生效号位".to_string() } else {
+                    format!("{}号位威力+{}", slots.join("、"), rules.param_i32(191, 65))
+                })
+            },
+            SkillChoice::Dark => Some(format!("本回合额外传动{}", self.bound_rules().param_i32(652, 1))),
         }
     }
 
@@ -2647,7 +2684,7 @@ impl SkillEffect for TouJingShiYanSkillEffect {
 
     fn get_choice_description(&self, choice: SkillChoice) -> Option<String> {
         match choice {
-            SkillChoice::Light => Some("敌方携光系时威力+50".to_string()),
+            SkillChoice::Light => Some(format!("敌方携光系时威力+{}", self.bound_rules().param_i32(347, 50))),
             SkillChoice::Dark => Some("应对状态时被应对技能变透射".to_string()),
         }
     }
@@ -2716,8 +2753,8 @@ impl SkillEffect for QuGanSkillEffect {
 
     fn get_choice_description(&self, choice: SkillChoice) -> Option<String> {
         match choice {
-            SkillChoice::Light => Some("威力+20".to_string()),
-            SkillChoice::Dark => Some("应对状态时威力+140".to_string()),
+            SkillChoice::Light => Some(format!("威力+{}", self.bound_rules().param_i32(253, 20))),
+            SkillChoice::Dark => Some(format!("应对状态时威力+{}", self.bound_rules().param_i32(254, 140))),
         }
     }
 
@@ -3095,4 +3132,10 @@ mod conditional_slot_tests {
             65
         );
     }
+}
+
+// Display percentages without exposing floating point multiplication noise.
+fn choice_percent(rate: f64) -> String {
+    let raw = format!("{:.6}", rate * 100.0);
+    raw.trim_end_matches('0').trim_end_matches('.').to_owned()
 }

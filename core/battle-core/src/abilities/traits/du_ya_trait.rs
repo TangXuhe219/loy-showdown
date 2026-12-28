@@ -2,9 +2,8 @@ use crate::abilities::r#trait::Trait;
 use crate::engine::effect_context::EffectContext;
 use crate::models::status_effect::StatusType;
 
-/// 毒牙 ?敌方获得中毒时，额外追加 2 层中?///
-/// 通知型特性：引擎在敌方获得状态时调用本钩子，由引擎根据特性名
-/// ?[AbilityHooks] 中执行实际层数追加逻辑?
+/// The unversioned entry keeps the original poison-only rule. A versioned
+/// catalog may instead apply physical/speed or magic/magic-defense stages.
 pub struct DuYaTrait;
 
 impl DuYaTrait {
@@ -30,7 +29,20 @@ impl Trait for DuYaTrait {
             return;
         }
 
-        // 额外追加 2 层中毒
-        ctx.add_status(opponent_idx, StatusType::Poison, ctx.battle_rules().param_i32(507, Self::EXTRA_STACKS));
+        let rules = ctx.battle_rules();
+        match rules.param_i32(920, 0) {
+            0 => ctx.add_status(opponent_idx, StatusType::Poison, rules.param_i32(507, Self::EXTRA_STACKS)),
+            mode => {
+                let (first, second) = if mode == 1 {
+                    ("attack", "speed")
+                } else {
+                    ("magicAttack", "magicDefense")
+                };
+                let a = rules.param_i32(921, 4);
+                let b = rules.param_i32(922, 4);
+                ctx.apply_buff(opponent_idx, first, -a);
+                ctx.apply_buff(opponent_idx, second, -b);
+            }
+        }
     }
 }

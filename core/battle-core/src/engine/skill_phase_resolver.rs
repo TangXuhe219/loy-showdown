@@ -1263,10 +1263,10 @@ impl SkillPhaseResolver {
             state,
             attacker_idx,
         );
-        state.add_log(format!(
-            "    [龙噬印记] {} 3费技能触发双攻增益（+4层/各，萌芽加成另计）",
-            state.sides[attacker_idx].current_pet().spec.name
-        ));
+        state.add_log(format!("    [龙噬印记] {} {v0}费技能触发双攻增益（+{v1}层/各，萌芽加成另计）",
+            state.sides[attacker_idx].current_pet().spec.name,
+                v0 = parameters.param_i32(486, 3),
+                v1 = parameters.param_i32(853, 4)));
     }
 
     /// 选择系统步骤 9.5/9.6（对齐 Dart `_executeSkillForSide` 步骤9.5/9.6，DBT-ENGINE-008 ②）：
@@ -1700,7 +1700,8 @@ impl SkillPhaseResolver {
         let Some(slot) = (0..count).find(|&i| Self::resolve_skill_at(state, side, i).name == "疾风涡轮")
             else { return true; };
         state.sides[side].current_pet_mut().wing_skill_use_count -= engine.rules().param_i32(817, 3);
-        state.add_log("    [疾风涡轮] 翼系技能累计 3 次，额外释放！".to_owned());
+        state.add_log(format!("    [疾风涡轮] 翼系技能累计 {v0} 次，额外释放！",
+                v0 = engine.rules().param_i32(817, 3)));
         Self::execute_skill_for_side(state, engine, side, slot)
     }
 
@@ -3539,16 +3540,7 @@ impl SkillPhaseResolver {
         let Some(pet) = side.pets.get(side.current_idx) else {
             return false;
         };
-        let burst_entry_turn = pet.burst_entry_turn;
-        if burst_entry_turn < 0 {
-            return false;
-        }
-        let burst_extend = if pet.trait_buffs.get("连续负荷").copied() == Some(1) {
-            1
-        } else {
-            0
-        };
-        if state.turn > burst_entry_turn + 1 + burst_extend {
+        if !engine.rules().in_burst_window(state.turn, pet) {
             return false;
         }
         skill.has_burst || engine.ability_hooks.grants_burst(state, side_idx, skill)
@@ -4766,6 +4758,106 @@ mod tests {
     }
 
     /// P0-1（1e）回归：引擎此前从不调用 with_status_callback / on_opponent_status_applied。
+    #[test]
+    fn versioned_quote_and_execution_use_the_same_discount() {
+        for (name, slot) in [("超声波", 578), ("龙守望", 650)] {
+            let mut state = make_state(None, None, name, 0, "status", None);
+            state.sides[0].current_pet_mut().spec.skills[0].energy_cost = 9;
+            let (mut ints, rates) = crate::parameters::tests::inputs();
+            ints[slot].1 = 3;
+            let p = crate::parameters::Parameters::load(crate::parameters::SCHEMA, &ints, &rates).unwrap();
+            let rules = crate::balance::sample("fee", 3, "", 0.0, 0).with_parameters(p).unwrap();
+            let engine = make_engine().with_rules(std::sync::Arc::new(rules));
+            engine.bind_state_parameters(&mut state);
+            let before = state.sides[0].current_pet().energy;
+            let quote = SkillPhaseResolver::preview_variant_cost(&state, &engine, 0, 0, false);
+            assert_eq!(quote, 6);
+            assert_eq!(SkillPhaseResolver::preview_variant_cost(&state, &engine, 0, 0, true), 9);
+            assert_eq!(state.sides[0].current_pet().energy, before);
+            state.phase_context.current_skill_choice = Some("light".into());
+            let skill = state.sides[0].current_pet().spec.skills[0].clone();
+            assert_eq!(SkillPhaseResolver::compute_effective_energy_cost(
+                &mut state, &engine, 0, 1, &skill, 0, false), quote);
+        }
+    }
+
+    #[test]
+    fn versioned_ultrasound_counters_replace_temporary_power() {
+        use crate::models::skill_choice::SkillChoice;
+        use crate::engine::effect_context::EngineContext;
+        use crate::models::buff::{BuffKey, BuffType};
+        let (mut ints, rates) = crate::parameters::tests::inputs();
+        ints[845].1 = 7;
+        ints[924].1 = 20;
+        assert!(crate::parameters::Parameters::load(crate::parameters::SCHEMA, &ints, &rates).is_err());
+        ints[924].1 = 21;
+        let p = crate::parameters::Parameters::load(crate::parameters::SCHEMA, &ints, &rates).unwrap();
+        let rules = crate::balance::sample("power", 3, "", 0.0, 0).with_parameters(p).unwrap();
+        let engine = make_engine().with_rules(std::sync::Arc::new(rules));
+        let effect = engine.skill_effect_registry.resolve("超声波").unwrap();
+        for (choice, success, expected) in [
+            (SkillChoice::Light, false, 3), (SkillChoice::Dark, false, 3),
+            (SkillChoice::Light, true, 3), (SkillChoice::Dark, true, 0)
+        ] {
+            let mut state = make_state(None, None, "超声波", 0, "status", None);
+            if success { state.phase_context.countered_skill_specs.insert(0, BattleSkillSpec::default()); }
+            let skill = state.sides[0].current_pet().spec.skills[0].clone();
+            let mut ctx = EngineContext::new_status(&mut state, 0).with_rules(engine.rules());
+            effect.apply_status_effect_with_choice(&mut ctx, 0, &skill, choice);
+            let stages: i32 = state.sides[0].current_pet().buffs.iter().filter_map(|(key, b)| {
+                matches!(key, BuffKey::Typed { buff_type: BuffType::Power, .. }).then_some(b.stacks)
+            }).sum();
+            assert_eq!(stages, expected);
+        }
+    }
+
+    #[test]
+    fn versioned_reduction_is_stable_before_and_after_status_refresh() {
+        use crate::engine::effect_context::{EffectContext, EngineContext};
+        let (ints, mut rates) = crate::parameters::tests::inputs();
+        rates[10].1 = 0.32;
+        rates[11].1 = 0.07;
+        let p = crate::parameters::Parameters::load(crate::parameters::SCHEMA, &ints, &rates).unwrap();
+        let rules = crate::balance::sample("reduce", 3, "", 0.0, 0).with_parameters(p).unwrap();
+        let engine = make_engine().with_rules(std::sync::Arc::new(rules));
+        let effect = engine.skill_effect_registry.resolve("不可接触").unwrap();
+        let mut state = make_state(None, None, "不可接触", 0, "status", None);
+        state.sides[1].current_pet_mut().add_status(crate::models::status_effect::StatusType::Poison, 2);
+        let skill = state.sides[0].current_pet().spec.skills[0].clone();
+        let mut ctx = EngineContext::new_status(&mut state, 0).with_rules(engine.rules());
+        effect.apply_status_effect(&mut ctx, 0, &skill);
+        assert_eq!(ctx.get_damage_multiplier(0), Some(0.68));
+        effect.refresh_after_status_skill_used(&mut ctx, 0, 1, &skill, false);
+        assert_eq!(ctx.get_damage_multiplier(0), Some(0.68));
+        effect.refresh_after_status_skill_used(&mut ctx, 0, 1, &skill, true);
+        assert_eq!(ctx.get_damage_multiplier(0), Some(0.54));
+    }
+
+    #[test]
+    fn versioned_poison_changes_stats_without_stacking_extra_poison() {
+        use crate::models::buff::{BuffKey, BuffType};
+        for (mode, pair) in [(1, [BuffType::Attack, BuffType::Speed]), (2, [BuffType::MagicAttack, BuffType::MagicDefense])] {
+            let mut state = make_state(Some("毒牙"), None, "随便", 0, "status", None);
+            let (mut ints, rates) = crate::parameters::tests::inputs();
+            ints[920].1 = mode;
+            ints[921].1 = 3;
+            ints[922].1 = 5;
+            let p = crate::parameters::Parameters::load(crate::parameters::SCHEMA, &ints, &rates).unwrap();
+            let rules = crate::balance::sample("variant", 3, "", 0.0, 0).with_parameters(p).unwrap();
+            let engine = make_engine().with_rules(std::sync::Arc::new(rules));
+            engine.bind_state_parameters(&mut state);
+            engine.ability_hooks.with_status_callback(&mut state, 0, &mut |s| {
+                s.sides[1].current_pet_mut().add_status(crate::models::status_effect::StatusType::Poison, 5);
+            });
+            let pet = state.sides[1].current_pet();
+            assert_eq!(pet.status_stacks(crate::models::status_effect::StatusType::Poison), 5);
+            for (kind, delta) in pair.into_iter().zip([-3, -5]) {
+                assert!(pet.buffs.iter().any(|(key, b)| matches!(key,
+                    BuffKey::Typed { buff_type, .. } if *buff_type == kind) && b.stacks == delta));
+            }
+        }
+    }
+
     /// side0 精灵带「毒牙」：其对手（side1）被挂 5 层中毒后，毒牙应追加 2 层（共 7）。
     #[test]
     fn test_du_ya_extra_poison_on_opponent_status_applied() {
@@ -5957,7 +6049,7 @@ impl SkillPhaseResolver {
         if effect.is_some_and(|e| e.spends_all_energy()) {
             return state.sides[attacker_idx].current_pet().energy.max(0);
         }
-        if skill.name == "岩脉崩毁" { return 4; }
+        if skill.name == "岩脉崩毁" { return engine.rules().param_i32(687, 4); }
         let mut energy_cost = skill.energy_cost;
         if !skill.is_common {
         // ── 乘区通道（cost_change，CORR-BATTLE-012 批D 重构）──
@@ -6093,7 +6185,9 @@ impl SkillPhaseResolver {
         // 对齐 Dart：在乘区/印记/沙暴之后应用）
         // Preview the actual variant before clamping. Execution uses the submitted branch.
         if let Some(dark) = preview_dark.filter(|_| matches!(skill.name.as_str(), "超声波" | "龙守望")) {
-            if !dark { energy_cost -= 1; }
+            if !dark {
+                energy_cost -= engine.rules().choice_discount(&skill.name);
+            }
         } else if let Some(effect) = engine.skill_effect_registry.resolve(&skill.name) {
             energy_cost += effect.get_conditional_cost_delta(state, attacker_idx, &skill);
         }

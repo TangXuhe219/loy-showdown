@@ -33,12 +33,16 @@ impl Parameters {
         {
             return Err("unordered tier thresholds");
         }
+        // Temporary power is stored in whole Power stages. Reject lossy inputs.
+        if values.ints[924] % values.ints[845] != 0 {
+            return Err("temporary power must be a whole number of power stages");
+        }
         Ok(values)
     }
 }
 
 
-pub const SCHEMA: &str = "413018fed219609edaf423cd06f88a35849eb03cb3264670c588ad376a69b46d";
+pub const SCHEMA: &str = "91fcfa6cb18303b717297040193ec899d9842936de23f11e5c8e05cbbea1e4d7";
 pub const INTEGERS: &[(&str, i32, i32)] = &[
     ("AnMianTrait.get_self_cost_increase.amount.1", 1, 10000),
     ("AnMianTrait.on_turn_end.gain_energy.1", 1, 10000),
@@ -960,6 +964,27 @@ pub const INTEGERS: &[(&str, i32, i32)] = &[
     ("pvp.damage_core.ko_turns_with_focus.1", 1, 10000),
     ("pvp.stars", 0, 10),
     ("pvp.growth", 0, 50),
+    ("poison_fang.mode", 0, 2),
+    ("poison_fang.first_stages", 1, 100),
+    ("poison_fang.second_stages", 1, 100),
+    ("snow.per_freeze_mode", 0, 1),
+    ("ultrasound.base_power", 0, 10000),
+    ("zhen_du.base_per_layer", 0, 10000),
+    ("burst.extra_turns", 0, 100),
+    ("burst.continuous_extension", 0, 100),
+    ("observation.focus_divisor", 1, 100),
+    ("observation.concentration_divisor", 1, 100),
+    ("observation.combustion_divisor", 1, 100),
+    ("observation.explosion_divisor", 1, 100),
+    ("observation.banquet_divisor", 1, 100),
+    ("observation.oracle_divisor", 1, 100),
+    ("observation.veteran_divisor", 1, 100),
+    ("observation.power_percent", 1, 1000),
+    ("observation.bet_percent", 1, 1000),
+    ("observation.light_percent", 1, 1000),
+    ("observation.tooth_stages", 1, 1000),
+    ("observation.awakening_stages", 1, 1000),
+    ("observation.lifesteal_stages", 1, 1000),
 ];
 pub const RATES: &[(&str, f64, f64)] = &[
     ("AnTuXiSkillEffect.lifesteal_rate.factor.1", 0.0, 100.0),
@@ -1239,6 +1264,7 @@ pub const RATES: &[(&str, f64, f64)] = &[
     ("pvp.dice_effect.stat_bonus.6", 0.0, 10000.0),
     ("pvp.damage_core.calculate_type_modifier.1", 0.0, 1.0),
     ("pvp.damage_core.ko_turns_with_focus.2", 1.0, 10000.0),
+    ("snow.per_freeze_rate", 0.0, 10.0),
 ];
 const STAT_CUTS: &[usize] = &[770, 782, 784, 786, 788, 772, 774, 776, 778];
 const WEIGHT_CUTS: &[usize] = &[194, 195, 196, 197, 198];
@@ -1379,4 +1405,25 @@ pub(crate) mod tests {
         assert_eq!(read(&reg), 0.5);
         assert_eq!(read(&second), 0.75);
     }
+
+    #[test]
+    fn versioned_choice_text_follows_active_cost_and_power() {
+        use crate::models::skill_choice::SkillChoice;
+        let (mut ints, rates) = inputs();
+        ints.iter_mut().find(|r| r.0 == "remaining_skill_effects_2..devotion_hits_per_stack").unwrap().1 = 6;
+        ints.iter_mut().find(|r| r.0 == "remaining_skill_effects_2..devotion_power_per_stack").unwrap().1 = 45;
+        ints[578].1 = 3;
+        ints[26].1 = 37;
+        let values = Parameters::load(SCHEMA, &ints, &rates).unwrap();
+        let rules = sample("test", 3, "", 0.0, 0).with_parameters(values).unwrap();
+        let mut reg = SkillEffectRegistry::default_registry();
+        reg.bind_parameters(Arc::new(rules));
+        let wing = reg.resolve("振翅").unwrap();
+        assert_eq!(wing.get_choice_description(SkillChoice::Light).unwrap(), "己方获得1次奉献：连击+6");
+        assert_eq!(wing.get_choice_description(SkillChoice::Dark).unwrap(), "己方获得1次奉献：威力+45");
+        let effect = reg.resolve("超声波").unwrap();
+        assert_eq!(effect.get_choice_description(SkillChoice::Light).unwrap(), "本次能耗-3");
+        assert_eq!(effect.get_choice_description(SkillChoice::Dark).unwrap(), "应对防御时全技能威力永久+37");
+    }
+
 }

@@ -36,7 +36,8 @@ impl SkillEffect for QiDianSkillEffect {
     ) {
         if ctx.last_turn_skill_types_contain("water") {
             ctx.add_mark(defender_idx, MarkType::Meteor, ctx.battle_rules().param_i32(235, 4));
-            ctx.add_log(format!("    [{}] 上回合有水系技能，敌方获得 4 层星陨印记", skill.name));
+            ctx.add_log(format!("    [{}] 上回合有水系技能，敌方获得 {v0} 层星陨印记", skill.name,
+                v0 = ctx.battle_rules().param_i32(235, 4)));
         }
     }
 }
@@ -54,7 +55,8 @@ impl SkillEffect for LiangZiZhangLuoSkillEffect {
     ) {
         if ctx.get_mark_stacks(defender_idx, MarkType::Meteor) == 0 {
             ctx.add_mark(defender_idx, MarkType::Meteor, ctx.battle_rules().param_i32(179, 3));
-            ctx.add_log(format!("    [{}] 敌方无星陨印记，获得 3 层", skill.name));
+            ctx.add_log(format!("    [{}] 敌方无星陨印记，获得 {v0} 层", skill.name,
+                v0 = ctx.battle_rules().param_i32(179, 3)));
         }
     }
 }
@@ -72,7 +74,9 @@ impl SkillEffect for YangWangYeKongSkillEffect {
     ) {
         ctx.apply_buff(attacker_idx, "magicAttack", ctx.battle_rules().param_i32(408, 7));
         ctx.apply_buff(attacker_idx, "magicDefense", ctx.battle_rules().param_i32(409, 7));
-        ctx.add_log("    [仰望夜空] 魔攻+70%、魔防+70%".to_string());
+        ctx.add_log(format!("    [仰望夜空] 魔攻+{v0}%、魔防+{v1}%",
+                v0 = ctx.battle_rules().stat_percent(ctx.battle_rules().param_i32(408, 7)),
+                v1 = ctx.battle_rules().stat_percent(ctx.battle_rules().param_i32(409, 7))));
     }
 }
 
@@ -89,7 +93,8 @@ impl SkillEffect for XingHuoSkillEffect {
         ctx.add_status(defender_idx, StatusType::Burn, ctx.battle_rules().param_i32(393, 8));
         if ctx.last_turn_skill_types_contain("light") {
             ctx.add_status(defender_idx, StatusType::Burn, ctx.battle_rules().param_i32(394, 12));
-            ctx.add_log(format!("    [{}] 上回合有光系技能，额外 12 层灼烧", skill.name));
+            ctx.add_log(format!("    [{}] 上回合有光系技能，额外 {v0} 层灼烧", skill.name,
+                v0 = ctx.battle_rules().param_i32(394, 12)));
         }
     }
 }
@@ -105,11 +110,10 @@ impl SkillEffect for FenGuangSkillEffect {
     ) {
         let distinct = ctx.count_team_distinct_types(attacker_idx);
         ctx.apply_buff(attacker_idx, "magicAttack", ctx.battle_rules().param_i32(84, 2) + distinct);
-        ctx.add_log(format!(
-            "    [分光] 魔攻+20%，队伍 {} 个不同系别，共+{}%",
+        ctx.add_log(format!("    [分光] 魔攻+{v0}%，队伍 {} 个不同系别，共+{}%",
             distinct,
-            20 + distinct * 10
-        ));
+            ctx.battle_rules().stat_percent(ctx.battle_rules().param_i32(84, 2) + distinct),
+                v0 = ctx.battle_rules().stat_percent(ctx.battle_rules().param_i32(84, 2))));
     }
 }
 
@@ -128,7 +132,8 @@ impl SkillEffect for LueYingSkillEffect {
     ) {
         if ctx.last_turn_skill_types_contain("fire") {
             ctx.steal_energy_from(attacker_idx, defender_idx, ctx.battle_rules().param_i32(190, 3));
-            ctx.add_log(format!("    [{}] 上回合有火系技能，偷取敌方 3 能量", skill.name));
+            ctx.add_log(format!("    [{}] 上回合有火系技能，偷取敌方 {v0} 能量", skill.name,
+                v0 = ctx.battle_rules().param_i32(190, 3)));
         }
     }
 }
@@ -146,7 +151,8 @@ impl SkillEffect for HuiShouSkillEffect {
     ) {
         if ctx.has_switched_in_this_turn(defender_idx) {
             ctx.lose_energy(defender_idx, ctx.battle_rules().param_i32(126, 4));
-            ctx.add_log(format!("    [{}] 敌方本回合更换过精灵，失去 4 能量", skill.name));
+            ctx.add_log(format!("    [{}] 敌方本回合更换过精灵，失去 {v0} 能量", skill.name,
+                v0 = ctx.battle_rules().param_i32(126, 4)));
         }
     }
 }
@@ -164,7 +170,8 @@ impl SkillEffect for MaiMangSkillEffect {
     ) {
         if ctx.last_turn_skill_types_contain("cute") {
             ctx.gain_energy(attacker_idx, ctx.battle_rules().param_i32(199, 7));
-            ctx.add_log(format!("    [{}] 上回合有萌系技能，回复 7 能量", skill.name));
+            ctx.add_log(format!("    [{}] 上回合有萌系技能，回复 {v0} 能量", skill.name,
+                v0 = ctx.battle_rules().param_i32(199, 7)));
         }
     }
 }
@@ -179,7 +186,8 @@ impl SkillEffect for XiaoXingDaJieSkillEffect {
         _skill: &BattleSkillSpec,
     ) {
         ctx.lose_energy_all_pets(ctx.opponent_index(attacker_idx), ctx.battle_rules().param_i32(714, 1));
-        ctx.add_log("    [小型打劫] 敌方队伍所有精灵失去 1 能量".to_string());
+        ctx.add_log(format!("    [小型打劫] 敌方队伍所有精灵失去 {v0} 能量",
+                v0 = ctx.battle_rules().param_i32(714, 1)));
     }
 }
 
@@ -195,7 +203,8 @@ impl SkillEffect for LiHunShuSkillEffect {
         let defender_idx = ctx.opponent_index(attacker_idx);
         ctx.steal_energy_from(attacker_idx, defender_idx, ctx.battle_rules().param_i32(170, 2));
         ctx.set_switch_out(attacker_idx);
-        ctx.add_log("    [离魂术] 偷取敌方 2 能量，脱离".to_string());
+        ctx.add_log(format!("    [离魂术] 偷取敌方 {v0} 能量，脱离",
+                v0 = ctx.battle_rules().param_i32(170, 2)));
     }
 }
 
@@ -277,7 +286,8 @@ impl SkillEffect for XinSuSkillEffect {
         ctx.grant_random_devotion(attacker_idx, ctx.battle_rules().param_i32(389, 1));
         if ctx.last_turn_skill_types_contain("ground") {
             ctx.grant_random_devotion(attacker_idx, ctx.battle_rules().param_i32(390, 3));
-            ctx.add_log(format!("    [{}] 上回合有地系技能，额外 3 次随机奉献", skill.name));
+            ctx.add_log(format!("    [{}] 上回合有地系技能，额外 {v0} 次随机奉献", skill.name,
+                v0 = ctx.battle_rules().param_i32(390, 3)));
         }
     }
 }
@@ -301,7 +311,8 @@ impl SkillEffect for QianFeiKuoSanSkillEffect {
     ) {
         if ctx.has_switched_in_this_turn(defender_idx) {
             ctx.grant_random_devotion(attacker_idx, ctx.battle_rules().param_i32(251, 3));
-            ctx.add_log(format!("    [{}] 敌方本回合更换过精灵，己方获得 3 次随机奉献", skill.name));
+            ctx.add_log(format!("    [{}] 敌方本回合更换过精灵，己方获得 {v0} 次随机奉献", skill.name,
+                v0 = ctx.battle_rules().param_i32(251, 3)));
         }
     }
 }
@@ -326,7 +337,8 @@ impl SkillEffect for NuanYangSkillEffect {
             ctx.add_log(format!("    [{}] 累计威力加成已重置", own_skill.name));
         } else if used_skill.r#type == "fire" {
             ctx.add_skill_power_delta(side_idx, &own_skill.name, ctx.battle_rules().param_i32(215, 60));
-            ctx.add_log(format!("    [{}] 其他火系技能使用，威力永久+60", own_skill.name));
+            ctx.add_log(format!("    [{}] 其他火系技能使用，威力永久+{v0}", own_skill.name,
+                v0 = ctx.battle_rules().param_i32(215, 60)));
         }
     }
 }
@@ -369,7 +381,8 @@ impl SkillEffect for YinLiPianZhuanSkillEffect {
         _skill: &BattleSkillSpec,
     ) {
         ctx.set_damage_multiplier(attacker_idx, ctx.battle_rules().param_f64(110, 0.2));
-        ctx.add_log("    [引力偏转] 减伤 80%".to_string());
+        ctx.add_log(format!("    [引力偏转] 减伤 {v0}%",
+                v0 = ((1.0 - ctx.battle_rules().param_f64(110, 0.2)) * 100.0).round() as i64));
     }
 }
 
@@ -383,7 +396,8 @@ impl SkillEffect for WuFengSkillEffect {
         _skill: &BattleSkillSpec,
     ) {
         ctx.set_damage_multiplier(attacker_idx, ctx.battle_rules().param_f64(96, 0.5));
-        ctx.add_log("    [无风] 减伤 50%".to_string());
+        ctx.add_log(format!("    [无风] 减伤 {v0}%",
+                v0 = ((1.0 - ctx.battle_rules().param_f64(96, 0.5)) * 100.0).round() as i64));
     }
 
     fn apply_on_counter_success(
@@ -458,7 +472,8 @@ impl SkillEffect for JingHongYiPieSkillEffect {
         _skill: &BattleSkillSpec,
     ) {
         ctx.add_trait_buff(attacker_idx, "hitCount", ctx.battle_rules().param_i32(637, 1));
-        ctx.add_log("    [惊鸿一瞥] 连击数+1（本技能自带迅捷）".to_string());
+        ctx.add_log(format!("    [惊鸿一瞥] 连击数+{v0}（本技能自带迅捷）",
+                v0 = ctx.battle_rules().param_i32(637, 1)));
     }
 }
 

@@ -38,7 +38,8 @@ impl SkillEffect for DiXianSkillEffect {
     ) {
         // 正常释放后触发：自己 +7 层物防（+70%），不论是否应对成功
         ctx.apply_buff(attacker_idx, "defense", ctx.battle_rules().param_i32(56, 7));
-        ctx.add_log("    [地陷] 自己物防 +70%".to_string());
+        ctx.add_log(format!("    [地陷] 自己物防 +{v0}%",
+                v0 = ctx.battle_rules().stat_percent(ctx.battle_rules().param_i32(56, 7))));
     }
 
     fn apply_on_counter_success(
@@ -51,7 +52,9 @@ impl SkillEffect for DiXianSkillEffect {
     ) {
         // 应对成功后额外触发：自己再 +7 层物防（共 +14 层 = +140%）
         ctx.apply_buff(attacker_idx, "defense", ctx.battle_rules().param_i32(57, 7));
-        ctx.add_log("    [应对·地陷] 额外物防 +70%（共 140%）".to_string());
+        ctx.add_log(format!("    [应对·地陷] 额外物防 +{v0}%（共 {v1}%）",
+                v0 = ctx.battle_rules().stat_percent(ctx.battle_rules().param_i32(57, 7)),
+                v1 = ctx.battle_rules().stat_percent(ctx.battle_rules().param_i32(56, 7) + ctx.battle_rules().param_i32(57, 7))));
     }
 }
 

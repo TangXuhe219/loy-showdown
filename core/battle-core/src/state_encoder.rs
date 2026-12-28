@@ -1718,14 +1718,7 @@ impl StateEncoder {
                     skill,
                 )
             } else {
-                let extend = if attacker.trait_buffs.get("连续负荷").copied() == Some(1) {
-                    1
-                } else {
-                    0
-                };
-                skill.has_burst
-                    && attacker.burst_entry_turn >= 0
-                    && state.turn <= attacker.burst_entry_turn + 1 + extend
+                skill.has_burst && engine.rules().in_burst_window(state.turn, attacker)
             };
             if burst_active {
                 fixed += effect.get_burst_fixed_power_bonus(state, attacker_side, skill);

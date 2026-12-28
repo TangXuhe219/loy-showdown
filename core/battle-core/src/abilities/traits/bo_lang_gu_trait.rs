@@ -26,7 +26,7 @@ impl Trait for BoLangGuTrait {
         }
         let idx = ctx.get_current_pet_idx(side_idx);
         let current = ctx.get_trait_buff_stacks_by_pet_idx(side_idx, idx, "拨浪鼓");
-        ctx.set_trait_buff_by_pet_idx(side_idx, idx, "拨浪鼓", current + 1);
+        ctx.set_trait_buff_by_pet_idx(side_idx, idx, "拨浪鼓", current + ctx.battle_rules().param_i32(573, 1));
     }
 
     fn on_ally_after_skill_damage(&self, ctx: &mut dyn EffectContext, _side_idx: usize, my_idx: usize, _defender_idx: usize, skill: &BattleSkillSpec, _type_modifier: f64) {

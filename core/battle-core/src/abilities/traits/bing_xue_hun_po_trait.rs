@@ -20,11 +20,20 @@ impl Trait for BingXueHunPoTrait {
     fn get_power_percent_delta(
         &self,
         state: &BattleState,
-        _side_idx: usize,
+        side_idx: usize,
         skill: &BattleSkillSpec,
     ) -> f64 {
         if state.weather == Weather::Snow && skill.r#type == "ice" {
-            self.bound_rules().param_f64(267, SNOW_ICE_POWER_BONUS)
+            let rules = self.bound_rules();
+            if rules.param_i32(923, 0) == 0 {
+                rules.param_f64(267, SNOW_ICE_POWER_BONUS)
+            } else {
+                let stacks: f64 = state.sides[1 - side_idx].pets.iter()
+                    .filter(|pet| !pet.fainted)
+                    .map(|pet| f64::from(pet.status_stacks(StatusType::Freeze)))
+                    .sum();
+                rules.param_f64(277, 0.0) * stacks
+            }
         } else {
             0.0
         }
@@ -140,6 +149,20 @@ mod tests {
             0.0,
             "非冰系技能不生效"
         );
+    }
+
+
+    #[test]
+    fn versioned_snow_counts_only_live_opponents_in_legacy_mode() {
+        let mut effect = BingXueHunPoTrait;
+        let (mut ints, mut rates) = crate::parameters::tests::inputs();
+        ints[923].1 = 1;
+        rates[277].1 = 0.125;
+        let p = crate::parameters::Parameters::load(crate::parameters::SCHEMA, &ints, &rates).unwrap();
+        let rules = crate::balance::sample("old", 3, "", 0.0, 0).with_parameters(p).unwrap();
+        effect.bind_parameters(&std::sync::Arc::new(rules));
+        let state = make_state(Weather::Snow, 9, [2, 3, 4], Some(2));
+        assert_eq!(effect.get_power_percent_delta(&state, 0, &ice_skill()), 0.625);
     }
 
 }
