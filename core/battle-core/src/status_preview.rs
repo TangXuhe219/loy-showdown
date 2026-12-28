@@ -196,7 +196,7 @@ pub fn preview_status_settlement(
     );
 
     // 中毒 / 毒印各自由 `1 + extra` 控制 tick 次数（独立乘次数）。
-    let poison_ticks = 1 + engine
+    let poison_ticks = engine.rules().poison_base_ticks() + engine
         .ability_hooks
         .get_poison_tick_extra_count(state, side_idx);
 
@@ -205,12 +205,12 @@ pub fn preview_status_settlement(
     // stacks/total 仍反映当前层数，TS 结算条按 stacks>0 过滤显示）。
     {
         let per_tick =
-            poison_tick_damage(max_hp, poison_mark, poison_type_modifier, poison_incoming);
+            poison_tick_damage(engine.rules(), max_hp, poison_mark, poison_type_modifier, poison_incoming);
         statuses.push(StatusTickPreview {
             kind: "poisonMark",
             stacks: poison_mark,
             per_tick,
-            per_layer: poison_tick_damage(max_hp, 1, poison_type_modifier, poison_incoming),
+            per_layer: poison_tick_damage(engine.rules(), max_hp, 1, poison_type_modifier, poison_incoming),
             ticks: poison_ticks,
             total: per_tick * poison_ticks,
         });
@@ -218,12 +218,12 @@ pub fn preview_status_settlement(
     // ADR-470 批3：无条件发射（perLayer 恒有 ⇒ 状态技投影任意目标可算；
     // stacks/total 仍反映当前层数，TS 结算条按 stacks>0 过滤显示）。
     {
-        let per_tick = poison_tick_damage(max_hp, poison, poison_type_modifier, poison_incoming);
+        let per_tick = poison_tick_damage(engine.rules(), max_hp, poison, poison_type_modifier, poison_incoming);
         statuses.push(StatusTickPreview {
             kind: "poison",
             stacks: poison,
             per_tick,
-            per_layer: poison_tick_damage(max_hp, 1, poison_type_modifier, poison_incoming),
+            per_layer: poison_tick_damage(engine.rules(), max_hp, 1, poison_type_modifier, poison_incoming),
             ticks: poison_ticks,
             total: per_tick * poison_ticks,
         });

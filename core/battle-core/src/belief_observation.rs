@@ -923,7 +923,7 @@ pub fn observe_dot_candidates(
             let max_hp = stats.hp;
             let tick = match kind {
                 "poison" | "poison_mark" => {
-                    poison_tick_damage(max_hp, stacks, type_modifier, incoming)
+                    poison_tick_damage(engine.rules(), max_hp, stacks, type_modifier, incoming)
                 }
                 "burn" => burn_tick_damage(engine.rules(), max_hp, stacks, type_modifier, incoming),
                 "parasite" => parasite_tick_damage(engine.rules(), max_hp, stacks, incoming),
@@ -1727,7 +1727,7 @@ mod tests {
         )
         .hp;
         let stacks = 3;
-        let tick = poison_tick_damage(max_hp, stacks, 1.0, 1.0);
+        let tick = poison_tick_damage(engine().rules(), max_hp, stacks, 1.0, 1.0);
         let ev = serde_json::json!({
             "type": "dot",
             "kind": "poison",

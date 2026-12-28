@@ -5,16 +5,18 @@ use crate::models::battle_state::Weather;
 enum IntSlot {
     FreezeStacks,
     BurnDecayDivisor,
+    PoisonBaseTicks,
 }
 
-const INT_KEYS: [&str; 2] = ["weather.snow.freeze_stacks", "status.burn_decay_divisor"];
+const INT_KEYS: [&str; 3] = ["weather.snow.freeze_stacks", "status.burn_decay_divisor", "status.poison_base_ticks"];
 #[repr(usize)]
 enum RateSlot {
     ParasiteTickDamage,
     BurnTickDamage,
+    PoisonTickDamage,
 }
 
-const RATE_KEYS: [&str; 2] = ["status.parasite_tick_damage", "status.burn_tick_damage"];
+const RATE_KEYS: [&str; 3] = ["status.parasite_tick_damage", "status.burn_tick_damage", "status.poison_tick_damage"];
 
 #[derive(Debug)]
 pub struct BattleRules {
@@ -45,13 +47,13 @@ fn collect<T: Copy, const N: usize>(
 }
 
 impl BattleRules {
-    pub const LAYOUT: u32 = 3;
+    pub const LAYOUT: u32 = 4;
     pub const SNOW_KEY: &'static str = INT_KEYS[0];
     // Used only by the original, unversioned constructor.
     pub(crate) const UPSTREAM: Self = Self {
         version: None,
-        ints: [Weather::SNOW_FREEZE_STACKS, 2],
-        rates: [0.02, 0.02],
+        ints: [Weather::SNOW_FREEZE_STACKS, 2, 1],
+        rates: [0.02, 0.02, 0.03],
     };
 
     pub fn load(
@@ -66,7 +68,7 @@ impl BattleRules {
         if layout != Self::LAYOUT {
             return Err("layout mismatch");
         }
-        let ints = collect(&INT_KEYS, values, |_, v| (1..=10_000).contains(&v))?;
+        let ints = collect(&INT_KEYS, values, |j, v| (1..=(if j == IntSlot::PoisonBaseTicks as usize { 99 } else { 10_000 })).contains(&v))?;
         let rates = collect(&RATE_KEYS, rates, |_, v| v.is_finite() && (0.0..=1.0).contains(&v))?;
         Ok(Self { version: Some(version.to_owned()), ints, rates })
     }
@@ -86,6 +88,11 @@ impl BattleRules {
     }
 
     #[inline]
+    pub fn poison_base_ticks(&self) -> i32 {
+        self.ints[IntSlot::PoisonBaseTicks as usize]
+    }
+
+    #[inline]
     pub fn parasite_tick_damage(&self) -> f64 {
         self.rates[RateSlot::ParasiteTickDamage as usize]
     }
@@ -93,6 +100,11 @@ impl BattleRules {
     #[inline]
     pub fn burn_tick_damage(&self) -> f64 {
         self.rates[RateSlot::BurnTickDamage as usize]
+    }
+
+    #[inline]
+    pub fn poison_tick_damage(&self) -> f64 {
+        self.rates[RateSlot::PoisonTickDamage as usize]
     }
 }
 

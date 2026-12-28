@@ -12,13 +12,13 @@ use super::battle_engine::BattleEngine;
 /// `base = floor(maxHp × 3% × 层数)`；`damage = floor(base × 属性克制 × 受方减免)`。
 /// 毒印与中毒各自独立按本方层数调用（次数由 `1 + get_poison_tick_extra_count` 控制）。
 /// 状态结算预览（`crate::status_preview`）复用本函数，禁止另写一份公式。
-pub(crate) fn poison_tick_damage(
+pub(crate) fn poison_tick_damage(rules: &crate::balance::BattleRules,
     max_hp: i32,
     stacks: i32,
     type_modifier: f64,
     incoming_modifier: f64,
 ) -> i32 {
-    let base = (max_hp as f64 * 0.03 * stacks as f64).floor() as i32;
+    let base = (max_hp as f64 * rules.poison_tick_damage() * stacks as f64).floor() as i32;
     (base as f64 * type_modifier * incoming_modifier).floor() as i32
 }
 
@@ -437,7 +437,7 @@ impl TurnEndPhaseResolver {
         if mark_stacks > 0 {
             // 中毒印记伤害（'poison' 系克制 + 偏振减免）
             let extra_count = engine.ability_hooks.get_poison_tick_extra_count(state, side_idx);
-            let total_ticks = 1 + extra_count;
+            let total_ticks = engine.rules().poison_base_ticks() + extra_count;
             for _ in 0..total_ticks {
                 if state.sides[side_idx].current_pet().fainted {
                     break;
@@ -447,7 +447,7 @@ impl TurnEndPhaseResolver {
                     let type_modifier = (engine.type_resolver)("poison", &pet.spec.types);
                     let modifier = engine.ability_hooks.get_incoming_damage_modifier(
                         state, side_idx, "poison", DamageSource::StatusTick, 0);
-                    (poison_tick_damage(pet.max_hp, mark_stacks, type_modifier, modifier), type_modifier, modifier)
+                    (poison_tick_damage(engine.rules(), pet.max_hp, mark_stacks, type_modifier, modifier), type_modifier, modifier)
                 };
                 let actual = state.sides[side_idx].current_pet_mut().take_damage(damage);
                 let name = state.sides[side_idx].current_pet().spec.name.clone();
@@ -489,7 +489,7 @@ impl TurnEndPhaseResolver {
         if status_stacks > 0 && !state.sides[side_idx].current_pet().fainted {
             // 中毒状态伤害（'poison' 系克制 + 偏振减免，不衰减）
             let extra_count = engine.ability_hooks.get_poison_tick_extra_count(state, side_idx);
-            let total_ticks = 1 + extra_count;
+            let total_ticks = engine.rules().poison_base_ticks() + extra_count;
             for _ in 0..total_ticks {
                 if state.sides[side_idx].current_pet().fainted {
                     break;
@@ -499,7 +499,7 @@ impl TurnEndPhaseResolver {
                     let type_modifier = (engine.type_resolver)("poison", &pet.spec.types);
                     let modifier = engine.ability_hooks.get_incoming_damage_modifier(
                         state, side_idx, "poison", DamageSource::StatusTick, 0);
-                    (poison_tick_damage(pet.max_hp, status_stacks, type_modifier, modifier), type_modifier, modifier)
+                    (poison_tick_damage(engine.rules(), pet.max_hp, status_stacks, type_modifier, modifier), type_modifier, modifier)
                 };
                 let actual = state.sides[side_idx].current_pet_mut().take_damage(damage);
                 let name = state.sides[side_idx].current_pet().spec.name.clone();
@@ -1320,6 +1320,23 @@ mod tests {
         assert_eq!(pet.current_hp, 100 - row.total);
         assert_eq!(preview.burn_decay_to, 1);
         assert_eq!(pet.status_stacks(StatusType::Burn), 1);
+    }
+
+
+    #[test]
+    fn versioned_poison_preview_matches_tick() {
+        let rules = crate::balance::sample("custom", 2, "status.poison_tick_damage", 0.05, 2);
+        let engine = engine_with_traits().with_rules(std::sync::Arc::new(rules));
+        let mut state = create_test_state();
+        state.sides[0].current_pet_mut().add_status(StatusType::Poison, 4);
+        let preview = crate::status_preview::preview_status_settlement(&state, &engine, 0, None);
+        let row = preview.statuses.iter().find(|row| row.kind == "poison").unwrap();
+        assert_eq!(row.per_layer, 5);
+        assert_eq!(row.per_tick, 20);
+        assert_eq!(row.total, 40);
+        TurnEndPhaseResolver::apply_poison_damage(&mut state, &engine, 0);
+        let pet = state.sides[0].current_pet();
+        assert_eq!(pet.current_hp, 100 - row.total);
     }
 
     #[test]
