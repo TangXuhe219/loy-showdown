@@ -37,6 +37,10 @@
 //!    跨回合保留 / F-44① 出招键整局存活——由决策触发，TS 执行）；
 //! 7. 「应对」不再阻断强收：F-56④ 的原意是「别被**同回合 tick** 劈开」，而协议回合
 //!    边界是**真边界**（应对子阶段已结束）⇒ `SkipCounter` 变体保留为契约形状但不再产出。
+//! 8. **特性行不计行动**（ADR-582，2026-12-28）：特性触发是自动行为，不是该侧的回合
+//!    决策；组合规则见 [`derive_round_action_input`]。消除「开局双方入场特性凑齐 ⑦a
+//!    ⇒ 幽灵回合 1 ⇒ 整局 +1 错位」的实机事故（用户口径：特性是上场时自动使用的，
+//!    不是有效动作的一部分）。
 //!
 //! > 历史（保留备查，勿回退）：F-72④「hint-1」与 F-72⑥「hint/2」两次尝试确实翻车了，
 //! > 翻车原因是**公式推算**（把 hint 当动作序号去算回合号）；本版不做任何算术映射，
@@ -272,7 +276,8 @@ pub struct RoundAssemblerStateSnapshot {
 /// 动作种类（= FFI 采集链 et 分派的生产点语义；`counts_as_action` 由本表单源）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RoundActionKind {
-    /// et=1 技能/特性施放（计行动；特性行同走 et=1，见 ADR-187 G17）。
+    /// et=1 技能/特性施放。**技能**计行动；特性行同走 et=1 但**不计**行动
+    /// （ADR-582 组合门，见 [`derive_round_action_input`]）。
     Cast,
     /// 真实换人（et=6 / 观察派生；换人即该侧本回合的动作）。
     Switch,
@@ -333,15 +338,24 @@ pub fn derive_counter(kind: RoundActionKind, is_trait: bool, describe: &str) -> 
 ///
 /// 语义基线 = FFI 采集链 2026-10-29 行为（golden 向量锁定；行为保持式收敛，禁止顺手改语义）。
 /// `side_or_direction` 见 [`side_of_token`]；`is_trait` 见模块注释（调用方谓词，显式传入）。
+///
+/// **唯一一处有意偏离（ADR-582，2026-12-28）**：`Cast + is_trait` **不计行动**——
+/// 特性是精灵上场/条件满足时的**自动行为**，不是该侧的回合决策。旧语义（特性行计行动）
+/// 的实机事故：开局双方**入场特性**即凑齐 ⑦a「双方已行动」⇒ 立刻收束出只含 2 条特性行的
+/// **幽灵回合 1**；真实回合 1 的施放/强制脱离/换人随后被 F-72③ 同回合号守卫挡住、整包
+/// 滚入回合 2，**整局 +1 错位**至终局（结算账本 rounds=24 vs 记录 25；回放影子帧回合键、
+/// 训练样本 turn 标签、赛后反馈锚定回合全部连带错位）。回合闭合兜底 = 协议回合号边界
+/// （ADR-243 `BoundaryForce`），本偏离只影响收束**时机**（晚到边界），不影响归属正确性。
 pub fn derive_round_action_input(
     side_or_direction: &str,
     kind: RoundActionKind,
     is_trait: bool,
     describe: &str,
 ) -> (RoundSide, bool, bool) {
+    let counts_as_action = kind.counts_as_action() && !(kind == RoundActionKind::Cast && is_trait);
     (
         side_of_token(side_or_direction),
-        kind.counts_as_action(),
+        counts_as_action,
         derive_counter(kind, is_trait, describe),
     )
 }
@@ -644,10 +658,10 @@ mod tests {
             derive_round_action_input("my", RoundActionKind::Cast, false, "水炮！应对！"),
             (RoundSide::My, true, true)
         );
-        // et=1 特性施放（线方向 token；counter 排除）。
+        // et=1 特性施放（线方向 token；counter 排除；**不计行动**——ADR-582）。
         assert_eq!(
             derive_round_action_input("s2c", RoundActionKind::Cast, true, "触发特性：应对姿态"),
-            (RoundSide::Enemy, true, false)
+            (RoundSide::Enemy, false, false)
         );
         // et=4 伤害（不计行动）。
         assert_eq!(
@@ -669,6 +683,45 @@ mod tests {
             derive_round_action_input("", RoundActionKind::Cast, false, "技能#0"),
             (RoundSide::Unknown, true, false)
         );
+    }
+
+    // ── ADR-582（2026-12-28 实机）：特性行不计行动——开局入场特性不得收束回合 ──────
+    //
+    // 实机事故（ledger_1798445958812_21116_1）：开局双方入场特性（振奋虫心/坚韧铠甲）
+    // 凑齐 ⑦a bothActed ⇒ 收束出只含 2 条 trait 的「回合 1」；真实回合 1 的施放/风隐
+    // 强制脱离/双方强制换人被 F-72③ 守卫挡住整包滚入「回合 2」，此后每回合晚一拍收束，
+    // 整局 +1 错位（结算 rounds=24 vs 记录 25）。
+    #[test]
+    fn adr582_entry_traits_do_not_finalize_round() {
+        let mut asm = RoundAssembler::new();
+        let (s1, c1, _) = derive_round_action_input("my", RoundActionKind::Cast, true, "触发特性：振奋虫心");
+        let (s2, c2, _) = derive_round_action_input("s2c", RoundActionKind::Cast, true, "触发特性：坚韧铠甲");
+        assert!(!c1 && !c2, "特性行不得计行动（ADR-582）");
+        asm.note_action(s1, c1, false);
+        asm.note_action(s2, c2, false);
+        // 首条 hint 只记锚；双方均未「行动」⇒ 不收束（旧语义在此收束出幽灵回合 1）。
+        assert!(drive(&mut asm, Some(1)).is_empty(), "开局入场特性不得凑齐 bothActed");
+        // 真实回合 1：双方技能施放 ⇒ 自然收束为回合 1（桶内含此前的特性行——归属同回合）。
+        let (s3, c3, _) = derive_round_action_input("my", RoundActionKind::Cast, false, "力量增效");
+        let (s4, c4, _) = derive_round_action_input("enemy", RoundActionKind::Cast, false, "风隐");
+        assert!(c3 && c4);
+        asm.note_action(s3, c3, false);
+        asm.note_action(s4, c4, false);
+        assert_eq!(drive(&mut asm, Some(1)), vec![finalize(1, FinalizeReason::BothActed)]);
+    }
+
+    /// ADR-582 副行为：整回合只有特性行（施放漏采）时，⑦a 不再自然闭合——
+    /// 由协议回合号边界兜底收束（ADR-243 BoundaryForce），归属不变、时机后移。
+    #[test]
+    fn adr582_trait_only_round_closes_at_boundary() {
+        let mut asm = RoundAssembler::new();
+        let (s1, c1, _) = derive_round_action_input("my", RoundActionKind::Cast, true, "触发特性");
+        let (s2, c2, _) = derive_round_action_input("s2c", RoundActionKind::Cast, true, "触发特性");
+        asm.note_action(s1, c1, false);
+        asm.note_action(s2, c2, false);
+        assert!(drive(&mut asm, Some(1)).is_empty());
+        // 下一回合号推进 ⇒ 边界强收回合 1（桶内特性行归属回合 1，空/缺不隐瞒）。
+        assert_eq!(drive(&mut asm, Some(2)), vec![finalize(1, FinalizeReason::BoundaryForce)]);
     }
 
     /// 确定性 LCG（跨平台稳定，不依赖 rand crate——与 crate「不新增依赖」纪律一致）。

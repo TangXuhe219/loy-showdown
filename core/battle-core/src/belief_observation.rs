@@ -413,9 +413,7 @@ fn observe_damage_candidates_impl(
     let mut fixed_power_bonus: i32 = 0;
     let mut power_percent_delta: f64 = 0.0;
     let mut counter_power_percent: f64 = 0.0;
-    if matches!(state.weather, Weather::Rain) && skill.r#type == "water" {
-        power_percent_delta += engine.rules().param_f64(225, 0.75);
-    }
+    // 天气通用威力加成改由后段 `Weather::water_power_bonus` 统一处理（#562）。
     power_percent_delta += attacker.buff_power_percent_delta(&skill);
     // 2026-12-25：采集时刻冻结的攻方效果账（协议 et=2 的威力增幅类效果）——这些效果在
     // 回合末清除/协议引擎 buff 表无 delta，事后观测读不到（实机：下注明分支 21080114 ×10
@@ -529,12 +527,18 @@ fn observe_damage_candidates_impl(
             not_comparable: Some(reason),
         });
     }
+    let skill_mult = attacker.skill_power_multiplier(&skill);
+    // 混合判定 % 入参含 trait_power_delta（ADR-561 第一乘区成员），漏入参会
+    // 在「雨+特性威力%」时误走 flat 截尾（复核实证，与正算/威胁估算同口径）。
+    let (rain_pct, rain_flat) = state.weather.water_power_bonus(
+        engine.rules(), &skill, total_fixed_power, power_percent_delta + trait_power_delta, skill_mult,
+    );
     let context = BattleContext::new(
         // ADR-338：反推/观测通道按战斗内实际等级（协议真值 f91 或引擎三通道），
         // 不再按静态 spec.level（冥古龙局按 60 反推会整档错位）。
         attacker_level,
-        total_fixed_power,
-        power_percent_delta + trait_power_delta,
+        total_fixed_power + rain_flat,
+        power_percent_delta + trait_power_delta + rain_pct,
         counter_power_percent,
         same_type,
         type_modifier,
@@ -544,7 +548,7 @@ fn observe_damage_candidates_impl(
     );
     let dc_skill = Skill::new(
         &skill.name,
-        (skill.power as f64 * attacker.skill_power_multiplier(&skill)).round() as i32,
+        (skill.power as f64 * skill_mult).round() as i32,
         category,
     );
     let enemy_base = PetBaseStats::new(

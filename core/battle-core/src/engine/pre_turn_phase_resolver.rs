@@ -1,5 +1,5 @@
 use crate::models::battle_event::BattleEvent;
-use crate::models::battle_state::{BattleState, Weather};
+use crate::models::battle_state::BattleState;
 
 use super::battle_engine::BattleEngine;
 
@@ -513,12 +513,9 @@ pub fn predict_skill_damage(
     let mut trait_fixed_power_delta =
         engine.ability_hooks.get_fixed_power_modifier(state, attacker_idx, skill);
 
-    // 天气威力加成（与本批 skill_phase_resolver 主路径同口径；
+    // 天气通用威力加成改由下方 `Weather::water_power_bonus` 统一处理
+    // （#562：雨天单独增幅时先截尾再算本系，与 skill_phase_resolver 主路径同口径；
     // 雷鸣无威力加成，DBT-ENGINE-010）
-    match state.weather {
-        Weather::Rain if skill.r#type == "water" => power_percent_delta += engine.rules().param_f64(225, 0.75),
-        _ => {}
-    }
 
     // 永久威力% buff（放晴等）
     power_percent_delta += attacker.buff_power_percent_delta(skill);
@@ -607,6 +604,13 @@ pub fn predict_skill_damage(
             .ability_hooks
             .get_conditional_stat_bonus(state, side_idx, stat)
     };
+    // #562：雨天单独增幅水系时先截尾威力再进入本系/克制（正算/威胁估算/反推共用
+    // `water_power_bonus`；混合增幅沿用 percent 通道）。混合判定 % 入参含
+    // trait_power_delta（ADR-561 第一乘区成员），漏入参会误走 flat 截尾。
+    let skill_mult = attacker.skill_power_multiplier(skill);
+    let (rain_pct, rain_flat) = state.weather.water_power_bonus(
+        engine.rules(), skill, trait_fixed_power_delta, power_percent_delta + trait_power_delta, skill_mult,
+    );
     let single_damage = engine.calculate_skill_damage(
         attacker,
         defender,
@@ -614,12 +618,12 @@ pub fn predict_skill_damage(
         attacker_idx,
         defender_idx,
         &stat_fn,
-        power_percent_delta + trait_power_delta,
+        power_percent_delta + trait_power_delta + rain_pct,
         0.0,
         Some(type_modifier),
         incoming_damage_modifier,
-        trait_fixed_power_delta,
-        attacker.skill_power_multiplier(skill),
+        trait_fixed_power_delta + rain_flat,
+        skill_mult,
         // ADR-334：威胁估算热路径不采集推演。
         None,
     );

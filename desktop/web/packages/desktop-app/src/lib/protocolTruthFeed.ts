@@ -44,6 +44,7 @@ import { isDetachSkillId } from './skillClasses.generated';
 import { computeFaintSwitchAwaitSide } from './protocolPendingGate';
 // 2026-11-10：状态栏/回合动态效果显示策略（零依赖叶模块；单测锚点，防规则放宽后回归）。
 import { isDisplayableStatus, TRAIT_EFFECT_ALLOWLIST } from './statusDisplayPolicy';
+import { alignedNameIsTrusted, backfillRankOf, type BannerNameTier } from './bannerBackfillGate';
 export { isInternalEffectName } from './statusDisplayPolicy';
 // 2026-11-10：变形技槽位折叠（借用/复写/取念——随机技替换变形槽，不累积；用户报障）。
 // 2026-11-21（ADR-377 G27-2）：morphSlotOf / castMatchesCarried —— 变形槽来源标注 +
@@ -4132,6 +4133,23 @@ const skillById = new Map<
     description?: string;
   }
 >();
+
+/**
+ * 图鉴名在册判定（2026-12-28，bannerBackfillGate ① 采信门的数据源）：
+ * 名字集合按 `skillById` 当前规模惰性缓存（懒加载完成后重建一次）。
+ * 用途：横幅「已对齐名」必须在册才可信——零候选透传的 OCR 原文不在册 ⇒ 拒采信。
+ */
+let dexSkillNameCache: { size: number; names: Set<string> } | null = null;
+function dexHasSkillName(name: string): boolean {
+  if (!dexSkillNameCache || dexSkillNameCache.size !== skillById.size) {
+    const names = new Set<string>();
+    for (const meta of skillById.values()) {
+      if (meta.name) names.add(meta.name);
+    }
+    dexSkillNameCache = { size: skillById.size, names };
+  }
+  return dexSkillNameCache.names.has(name);
+}
 /**
  * F-41（2026-10-07）：图鉴反查索引——物种名（nameKey，形态后缀已剥）→ 该物种**学习面**
  * 技能 id 集 + 特性名集（含首领分支特性 leaderTraitName）。`ownerOfSkill` 池零命中时的
@@ -9436,15 +9454,25 @@ export function noteBannerCastText(
     tail = tail.slice(0, -1);
   }
   let best = '';
-  // ① 解析器已对齐（最可信：候选来自协议当局池 + 闭集最近邻）
+  let tier: BannerNameTier | null = null;
+  // ① 解析器已对齐（最可信：候选来自协议当局池 + 闭集最近邻）。
+  // 2026-12-28 加门（bannerBackfillGate）：零候选/未命中时解析器会「保持原文」透传——
+  // 原文 ≠ 对齐成功。aligned 必须**图鉴在册**才采信（实机反例：OCR 噪声「有1风阳」
+  // 覆盖了协议正确名「风隐」，彼时敌方技能面全空、对齐零候选）。
   const aligned = (alignedName ?? '').trim();
-  if (aligned && aligned !== '？？？' && !aligned.includes('未收录')) best = aligned;
+  if (alignedNameIsTrusted(aligned, dexHasSkillName(aligned))) {
+    best = aligned;
+    tier = 'aligned';
+  }
   // ② 后缀精确（图鉴全量，取最长名）
   if (!best && tail.length > 0 && tail.length <= 16) {
     for (const meta of skillById.values()) {
       const name = meta.name;
       if (!name || name === '？？？') continue;
-      if (tail.endsWith(name) && name.length > best.length) best = name;
+      if (tail.endsWith(name) && name.length > best.length) {
+        best = name;
+        tier = 'exact';
+      }
     }
   }
   // ③ 闭集最近邻兜底（首字被吃掉 / 形近误读）：候选 = 图鉴全量在册名。
@@ -9455,13 +9483,17 @@ export function noteBannerCastText(
       if (name && name !== '？？？' && name.length >= 2) pool.push(name);
     }
     const hit = fuzzyMatchBest(tail, pool);
-    if (hit) best = hit.name;
+    if (hit) {
+      best = hit.name;
+      tier = 'fuzzy';
+    }
   }
   // 证据留存无条件执行（提取失败由模块内部判空；tail>16 也照存——名字候选面靠它）。
   // ADR-276 T3：按侧分槽（双方同回合各出一招时互不覆盖）。
   noteBannerEvidence(t, best, side);
   // ④ 行动行**回填**（横幅晚于协议行是物理必然：协议在动画前下发、横幅在动画中显现）。
-  if (best) tryPatchRecentSkillRow(best, tail);
+  // 2026-12-28：回填带证据档位（bannerBackfillGate）——fuzzy 只许给未收录占位行命名。
+  if (best && tier) tryPatchRecentSkillRow(best, tail, tier);
 }
 
 /**
@@ -9474,19 +9506,23 @@ export function noteBannerCastText(
  * 作用域：仅**未收束的当前回合桶** + **最近 30s 内收束的回合**（更早的行视觉已无证据）。
  * 仅改显示文本（`【旧名】` → `【新名】`），不改 id / 归属 / 统计——与 F-43① 同边界。
  * 每行只回填一次（`visionRecovered` 标记），防后续噪声反复覆盖人工修正。
+ *
+ * 2026-12-28 加门（bannerBackfillGate.backfillRankOf）：证据分档——fuzzy 兜底命中
+ * **只许给未收录占位行命名**，禁止覆盖协议已知名（实机反例：噪声「有1风阳」打穿
+ * 「风隐」；同局「2泡的」×2、「合」）。已知名覆盖仅限强证据（aligned/exact）。
  */
-function tryPatchRecentSkillRow(name: string, tail: string): void {
+function tryPatchRecentSkillRow(name: string, tail: string, tier: BannerNameTier): void {
   const curOf = (line: ProtocolActionLine): string => line.text.match(/【([^】]*)】/)?.[1] ?? '';
   /** 待回填优先级（数值越小越优先；-1 = 不处理）。 */
-  const rankOf = (line: ProtocolActionLine): number => {
-    if (line.kind !== 'skill' || line.visionRecovered || line.skillId == null) return -1;
-    const cur = curOf(line);
-    if (cur === name) return -1;
-    // ① 未收录占位行（`技能（未收录#7150360）`）：最需要命名，且改它不可能误伤正确行。
-    if (cur.includes('未收录')) return 0;
-    // ② 已知 id 但映射名与视觉名冲突：可能映射脏（F-43① 的原始场景）。
-    return 1;
-  };
+  const rankOf = (line: ProtocolActionLine): number =>
+    backfillRankOf({
+      kind: line.kind,
+      visionRecovered: line.visionRecovered,
+      skillId: line.skillId,
+      cur: curOf(line),
+      name,
+      tier,
+    });
   // 候选池 = 当前回合桶 + 最近一个已收束回合（横幅晚于协议行 0.5~2s，此时回合刚收束；
   // 更早的行视觉已无证据，强行回填会拿当前横幅改历史行 —— 归属必错）。
   const candidates: ProtocolActionLine[] = [];
@@ -12687,7 +12723,13 @@ async function poll(): Promise<void> {
           const bannerEvidence = !known && !isTrait && e.skillId != null
             ? (getUnmatchedBannerEvidence(6000, Date.now(), bannerSide ?? undefined) ?? undefined)
             : undefined;
-          if (pushAction(`cs:${key}`, isTrait ? 'trait' : 'skill', who.side, text, true, { skillId: e.skillId, pet: petFinal, attrSource: attr.source, ...(attr.conflict ? { attrConflict: true } : {}), ...(suspect ? { suspect } : {}), ...(isTrait && e.skillId != null && END_OF_TURN_TRAIT_IDS.has(e.skillId) ? { endOfTurn: true } : {}), ...(bannerEvidence ? { bannerEvidence } : {}) })) {
+          // ADR-582（2026-12-28）：et=1 特性行**不计行动**——与 protocol-wire
+          // `derive_round_action_input` 组合门（Cast+is_trait ⇒ counts=false）镜像。
+          // 旧值恒 true：开局双方入场特性即凑齐 bothActed ⇒ 收束出只含特性行的幽灵
+          // 回合 1，真实回合 1 被 F-72③ 守卫挡住整包滚入回合 2，整局 +1 错位。
+          // ★桥级单源（deriveCountsAsAction）未建前此值为手工镜像——改规则须与 Rust
+          // 单源双改并跑 RTR 对拍（债务登记见 ADR-582 §5）。
+          if (pushAction(`cs:${key}`, isTrait ? 'trait' : 'skill', who.side, text, !isTrait, { skillId: e.skillId, pet: petFinal, attrSource: attr.source, ...(attr.conflict ? { attrConflict: true } : {}), ...(suspect ? { suspect } : {}), ...(isTrait && e.skillId != null && END_OF_TURN_TRAIT_IDS.has(e.skillId) ? { endOfTurn: true } : {}), ...(bannerEvidence ? { bannerEvidence } : {}) })) {
             // ADR-359：产行成功计数（对拍分母的分子；含 trait 行——特性也是 et=1 施放）。
             perfParity.csRows += 1;
             changed = true;

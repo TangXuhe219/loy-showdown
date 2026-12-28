@@ -1534,6 +1534,15 @@ impl SkillPhaseResolver {
                     .ability_hooks
                     .get_conditional_stat_bonus(state, side_idx, stat)
             };
+            // #572（@pack-carben #577）：听桥/硬门反击按目标携带系别查受击特性
+            // （偏振等独立 ×0.6）；旧实现传 1.0 绕过受击查询，偏振目标实扣 107
+            // vs 模拟 179。免伤特性（返回 ≤0）时本次反击不落地。
+            let incoming = engine.ability_hooks.get_incoming_damage_modifier(
+                state, opponent_idx, &spec.r#type, DamageSource::CounterAttack, spec.energy_cost,
+            );
+            if incoming <= 0.0 {
+                return;
+            }
             engine.calculate_skill_damage(
                 &counter_attacker,
                 &counter_defender,
@@ -1544,7 +1553,7 @@ impl SkillPhaseResolver {
                 0.0,
                 0.0,
                 None,
-                1.0,
+                incoming,
                 0,
                 1.0,
                 // ADR-334：应对反击不采集推演（推演只描述主伤害结算）。
@@ -3735,21 +3744,8 @@ impl SkillPhaseResolver {
         let mut power_percent_delta = 0.0;
         // 应对成功百分比威力（独立乘区；与条件/特性普通威力百分比不同通道）。
         let mut counter_power_percent = 0.0;
-        // 天气通用威力加成：雨天水系 +75%（官方 desc_3008 明写），走
-        // powerPercentDelta 通道；仅主技能路径（反击路径不经过此处）。
-        // 雷鸣无威力加成（DBT-ENGINE-010 收敛，2026-09-24 裁决）：官方现行
-        // desc_3021 仅定义「每回合结束双方+1层引电」，且种子库无任何技能/特性
-        // 文本提及雷鸣威力加成（雨天文本明写+75% 形成对照），旧 Dart 口径
-        // 「电系+50%」随官方改版移除。
-        match state.weather {
-            Weather::Rain if skill.r#type == "water" => {
-                power_percent_delta += engine.rules().param_f64(225, 0.75);
-                if let Some(d) = capture.as_deref_mut() {
-                    d.push_channel("weather_rain", engine.rules().param_f64(225, 0.75), 0, "");
-                }
-            }
-            _ => {}
-        }
+        // 天气通用威力加成改由后段 `Weather::water_power_bonus` 统一处理
+        // （#562：雨天单独增幅时先截尾再算本系；正算/威胁估算/反推三路共用）。
         // 能力等级/常驻「威力百分比」增益（对齐 Dart _buffPowerPercentDelta：
         // 「放晴」光系技能威力永久+50% 等，按 element_type 限定系别）
         let buff_power_percent = attacker.buff_power_percent_delta(skill);
@@ -4018,7 +4014,16 @@ impl SkillPhaseResolver {
             + trait_fixed_power
             + dice_fixed_power
             + next_attack_flat_bonus;
+        // 混合判定入参须含全部既有威力通道：% 侧含 trait_power_delta（ADR-561
+        // 第一乘区成员）。漏入参会在「雨+特性威力%」时误走 flat 截尾（复核实证，
+        // 较 percent 通道伤害偏高）。
+        let (rain_pct, rain_flat) = state.weather.water_power_bonus(
+            engine.rules(), skill, total_fixed_power, power_percent_delta + trait_power_delta, skill_power_mult,
+        );
+        power_percent_delta += rain_pct;
+        let total_fixed_power = total_fixed_power + rain_flat;
         if let Some(d) = capture.as_deref_mut() {
+            d.push_channel("weather_rain", rain_pct, rain_flat, "");
             // 固定威力细分来源（合计见 inputs.fixedPowerDelta）。
             d.push_channel("adjacent_valve", 0.0, valve, "");
             d.push_channel("buff_flat_power", 0.0, attacker.buff_power_flat_delta(), "");
@@ -5074,6 +5079,54 @@ mod tests {
         // 攻击方打防守方 1 次 → 防守方受到伤害 → 双攻+40%
         use_skill(&mut state, &engine);
         assert_eq!(attack_stage(&state, 1), 4, "受到 1 次伤害后物攻+4 层");
+    }
+
+    #[test]
+    fn ci_fu_polarization_uses_current_skill_types_before_rounding() {
+        use crate::models::buff::{BuffEntry, BuffKey, NegativeBuffType};
+
+        let damage = |ability, original: &str, replacement: Option<&str>, lowered: bool| {
+            let mut state = make_state(ability, Some("刺肤"), "脉冲光线", 10, "magical", None);
+            state.sides[1].current_pet_mut().spec.stats.attack = 223;
+            let pet = state.sides[0].current_pet_mut();
+            pet.spec.stats.defense = 208;
+            pet.spec.skills[0].r#type = "light".into();
+            pet.spec.skills.push(BattleSkillSpec {
+                name: "镜像反射".into(),
+                r#type: original.into(),
+                ..Default::default()
+            });
+            if let Some(element) = replacement {
+                pet.permanent_skill_name_replacements.insert(
+                    "镜像反射".into(),
+                    BattleSkillSpec {
+                        name: "复制结果".into(),
+                        r#type: element.into(),
+                        ..Default::default()
+                    },
+                );
+            }
+            if lowered {
+                pet.buffs.insert(
+                    BuffKey::Negative {
+                        negative_type: NegativeBuffType::DefenseDown,
+                        per_stack_value: 10,
+                        only_attack: false,
+                    },
+                    BuffEntry::negative(12),
+                );
+            }
+            use_skill(&mut state, &make_engine());
+            100 - state.sides[0].current_pet().current_hp
+        };
+
+        let polarized = Some("偏振");
+        assert_eq!(damage(None, "normal", None, false), 48);
+        assert_eq!(damage(polarized, "light", None, false), 48);
+        assert_eq!(damage(polarized, "normal", Some("light"), false), 48);
+        assert_eq!(damage(polarized, "normal", None, false), 29);
+        assert_eq!(damage(polarized, "light", Some("normal"), false), 29);
+        assert_eq!(damage(polarized, "light", Some("normal"), true), 63);
     }
 
     #[test]
