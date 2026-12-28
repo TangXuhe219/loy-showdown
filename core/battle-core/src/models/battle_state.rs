@@ -32,7 +32,40 @@ pub enum Weather {
     Dreamland,
 }
 
+#[test]
+fn rain_keeps_mixed_power_channels() {
+    let skill = BattleSkillSpec { power: 125, r#type: "water".into(), ..Default::default() };
+    for (flat, percent, scale) in [(5, 0.0, 1.0), (0, 0.25, 1.0), (0, 0.0, 2.0)] {
+        assert_eq!(
+            Weather::Rain.water_power_bonus(&skill, flat, percent, scale),
+            (0.75, 0),
+        );
+    }
+}
+
 impl Weather {
+    /// #562 雨天是唯一威力加成时，先截尾再算本系、克制与等级。
+    /// 返回 (百分比, 固定值)，供正算、威胁估算及反推共用。混合增幅沿用原通道。
+    pub(crate) fn water_power_bonus(
+        self,
+        skill: &BattleSkillSpec,
+        fixed: i32,
+        percent: f64,
+        multiplier: f64,
+    ) -> (f64, i32) {
+        if self != Self::Rain || skill.r#type != "water" {
+            return (0.0, 0);
+        }
+        const RAIN: f64 = 0.75;
+        let bonus = skill.power as f64 * RAIN;
+        if fixed == 0 && percent == 0.0 && multiplier == 1.0 && bonus.fract() > 0.0 {
+            // 整数基础威力下 floor(P + P × 75%) = P + floor(P × 75%)。
+            (0.0, bonus.floor() as i32)
+        } else {
+            (RAIN, 0)
+        }
+    }
+
     /// 协议天气键（大小写不敏感）→ 枚举。
     ///
     /// ADR-452 D10：未知/未建模键返回 `None`（调用方据此判 `unknown`，不静默落成无天气）。
