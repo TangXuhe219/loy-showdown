@@ -67,6 +67,7 @@ fn canonical(v: f64) -> [u8; 8] {
 #[derive(Debug)]
 pub struct BattleRules {
     version: Option<String>,
+    pub(crate) catalog_digest: Option<[u8; 32]>,
     parameters: Option<Box<crate::parameters::Parameters>>,
     matrix: Option<Box<TypeMatrix>>,
     amounts: Option<[i32; STATUS_FIELDS.len()]>,
@@ -101,6 +102,7 @@ impl BattleRules {
     // Used only by the original, unversioned constructor.
     pub(crate) const UPSTREAM: Self = Self {
         version: None,
+        catalog_digest: None,
         parameters: None,
         amounts: None, matrix: None,
         ints: [Weather::SNOW_FREEZE_STACKS, 2, 1],
@@ -127,7 +129,7 @@ impl BattleRules {
             let (_, min, max) = RATES[j];
             v.is_finite() && (min..=max).contains(&v)
         })?;
-        Ok(Self { version: Some(version.to_owned()), parameters: None, ints, rates, amounts: None, matrix: None })
+        Ok(Self { version: Some(version.to_owned()), catalog_digest: None, parameters: None, ints, rates, amounts: None, matrix: None })
     }
 
     pub const MATRIX_LAYOUT: u32 = 5;
@@ -217,6 +219,7 @@ impl BattleRules {
         if self.parameters.is_some() {
             field(&mut layout, crate::parameters::SCHEMA.as_bytes());
         }
+        if self.catalog_digest.is_some() { field(&mut layout, b"battle.catalog.v1"); }
         let layout: [u8; 32] = layout.finalize().into();
         let mut content = Sha256::new();
         field(&mut content, b"loy.rules.content.v1");
@@ -240,6 +243,7 @@ impl BattleRules {
             for value in &values.ints { content.update(value.to_le_bytes()); }
             for &value in &values.rates { content.update(canonical(value)); }
         }
+        if let Some(digest) = self.catalog_digest { content.update(digest); }
         RulesIdentity { layout, content: content.finalize().into() }
     }
 
@@ -552,5 +556,18 @@ impl BattleRules {
     pub fn type_effects(&self, effects: &[damage_core::TypeEffectiveness]) -> f64 {
         damage_core::calculate_type_modifier_with_rules(
             self.param_f64(275, 0.5), effects)
+    }
+}
+
+impl BattleRules {
+    /// Use this profile for a new PVP import. An observed level remains authoritative.
+    pub fn pvp_cultivation(&self) -> damage_core::cultivation::Cultivation {
+        use damage_core::cultivation::Cultivation;
+        let original = Cultivation::pvp();
+        Cultivation::with_growth_level(
+            self.param_i32(914, original.level),
+            self.param_i32(918, original.breakthrough_stage),
+            self.param_i32(919, original.growth_level),
+        )
     }
 }

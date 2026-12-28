@@ -604,7 +604,7 @@ impl PetBattleState {
     ///
     /// 返回 `None` 表示**不需要重算**（`battle_level == spec.level`）。
     pub fn stats_at_battle_level(&self) -> Option<damage_core::PetStats> {
-        use damage_core::cultivation::{growth_bonus, Cultivation};
+        use damage_core::cultivation::growth_bonus;
         use damage_core::{PetStats, StatType};
 
         let target = self.battle_level();
@@ -659,7 +659,8 @@ impl PetBattleState {
                     ivs.speed,
                 );
                 let nature = damage_core::parse_nature_modifier(self.spec.nature_name.as_deref());
-                let cultivation = Cultivation::new(target, damage_core::cultivation::PVP_STANDARD_STAGE);
+                let mut cultivation = self.parameter_rules().pvp_cultivation();
+                cultivation.level = target;
                 return Some(damage_core::calculate_pet_stats_with_formula(self.parameter_rules().stat_formula(),
                     &base,
                     &formula_ivs,
@@ -670,7 +671,7 @@ impl PetBattleState {
             }
         }
         // 成长项按 PVP 标准（与快照面板同口径；突破/成长属配置，不随战斗内等级变化）。
-        let cultivation = Cultivation::pvp();
+        let cultivation = self.parameter_rules().pvp_cultivation();
         let from = self.spec.level as f64;
         let to = target as f64;
         let panel = &self.spec.stats;
@@ -1861,7 +1862,7 @@ impl PetBattleState {
             &base,
             &formula_ivs,
             &nature,
-            damage_core::cultivation::Cultivation::pvp(),
+            self.parameter_rules().pvp_cultivation(),
             damage_core::RoundingMode::Normal,
         );
         self.spec.stats = crate::models::battle_pet_spec::PetStatsSpec {
@@ -2300,7 +2301,7 @@ impl PetBattleState {
             &base,
             &damage_core::IndividualValues::balanced_max(),
             &damage_core::NatureModifier::neutral(),
-            damage_core::cultivation::Cultivation::pvp(),
+            self.parameter_rules().pvp_cultivation(),
             damage_core::RoundingMode::Normal,
         );
         self.max_hp = stats.hp.max(1);

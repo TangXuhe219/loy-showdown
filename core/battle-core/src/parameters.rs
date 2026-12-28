@@ -38,7 +38,7 @@ impl Parameters {
 }
 
 
-pub const SCHEMA: &str = "6e8a2978414aeecd09bd3e6b79fa31b5c6fda55c364abcd70a1717c0d9f35b10";
+pub const SCHEMA: &str = "413018fed219609edaf423cd06f88a35849eb03cb3264670c588ad376a69b46d";
 pub const INTEGERS: &[(&str, i32, i32)] = &[
     ("AnMianTrait.get_self_cost_increase.amount.1", 1, 10000),
     ("AnMianTrait.on_turn_end.gain_energy.1", 1, 10000),
@@ -958,6 +958,8 @@ pub const INTEGERS: &[(&str, i32, i32)] = &[
     ("pvp.YouXiDeBenZhiTrait.apply_action_after_effects.1", 1, 10000),
     ("pvp.YouXiDeBenZhiTrait.apply_action_after_effects.2", 1, 10000),
     ("pvp.damage_core.ko_turns_with_focus.1", 1, 10000),
+    ("pvp.stars", 0, 10),
+    ("pvp.growth", 0, 50),
 ];
 pub const RATES: &[(&str, f64, f64)] = &[
     ("AnTuXiSkillEffect.lifesteal_rate.factor.1", 0.0, 100.0),
@@ -1287,7 +1289,7 @@ pub(crate) mod tests {
         for (name, value) in [
             ("slot_mask.XiangXinLi", 10), ("transmission.XiangXinLi", 5),
             ("pvp.dice_effect.hit_delta.1", 4), ("wish.power", 77),
-            ("match_format.ranked_max_turns", 37),
+            ("match_format.ranked_max_turns", 37), ("pvp.stars", 4), ("pvp.growth", 17),
         ] {
             ints.iter_mut().find(|v| v.0 == name).unwrap().1 = value;
         }
@@ -1302,6 +1304,8 @@ pub(crate) mod tests {
         assert_eq!(overrides.get(&3), Some(&5));
         assert!(!crate::balance::matches_slot(None, 15));
         assert!(!crate::balance::matches_slot(Some(4), 15));
+        let cultivation = rules.pvp_cultivation();
+        assert_eq!((cultivation.breakthrough_stage, cultivation.growth_level), (4, 17));
         assert_eq!(GameTurnMode::Ranked.max_turns_with_rules(&rules), 37);
         assert_eq!(dice_effect::hit_delta_with_rules(&rules, 2, 5), -4);
         assert_eq!(dice_effect::hit_delta(2, 5), -2);

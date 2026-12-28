@@ -2417,7 +2417,7 @@ impl BattleEngine {
     /// Attach or clear versioned pet data before standalone queries or after a restore.
     pub fn bind_state_parameters(&self, state: &mut BattleState) {
         for pet in state.sides.iter_mut().flat_map(|side| &mut side.pets) {
-            if self.rules.has_parameters() {
+            if self.rules.version().is_some() {
                 if !pet.parameter_source.as_ref().is_some_and(|old| Arc::ptr_eq(old, &self.rules)) {
                     pet.parameter_source = Some(Arc::clone(&self.rules));
                 }
@@ -2442,7 +2442,7 @@ impl BattleEngine {
             MatchFormat::Draft3v3 => self.rules().param_i32(908, format.initial_lives()),
         };
         for pet in &mut pets {
-            pet.parameter_source = self.rules.has_parameters().then(|| self.rules.clone());
+            pet.parameter_source = self.rules.version().is_some().then(|| self.rules.clone());
         }
         let mut side = crate::models::battle_state::BattleSide::new_with_lives(team, pets, lives);
         side.resonance_uses_left = super::resonance_phase_resolver::resonance_max_uses_with_rules(
