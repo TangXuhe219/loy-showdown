@@ -1530,6 +1530,15 @@ impl SkillPhaseResolver {
                     .ability_hooks
                     .get_conditional_stat_bonus(state, side_idx, stat)
             };
+            // #572（@pack-carben #577）：听桥/硬门反击按目标携带系别查受击特性
+            // （偏振等独立 ×0.6）；旧实现传 1.0 绕过受击查询，偏振目标实扣 107
+            // vs 模拟 179。免伤特性（返回 ≤0）时本次反击不落地。
+            let incoming = engine.ability_hooks.get_incoming_damage_modifier(
+                state, opponent_idx, &spec.r#type, DamageSource::CounterAttack, spec.energy_cost,
+            );
+            if incoming <= 0.0 {
+                return;
+            }
             engine.calculate_skill_damage(
                 &counter_attacker,
                 &counter_defender,
@@ -1540,7 +1549,7 @@ impl SkillPhaseResolver {
                 0.0,
                 0.0,
                 None,
-                1.0,
+                incoming,
                 0,
                 1.0,
                 // ADR-334：应对反击不采集推演（推演只描述主伤害结算）。
