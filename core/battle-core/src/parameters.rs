@@ -38,7 +38,7 @@ impl Parameters {
 }
 
 
-pub const SCHEMA: &str = "d75de9c2f301a26f31f96e94cd2e0ae371d21a9630e6cc74e13c55675bc1c55f";
+pub const SCHEMA: &str = "9ec07899281738d69425ec7aab573093e48e2689a89a33760b35925319ab4429";
 pub const INTEGERS: &[(&str, i32, i32)] = &[
     ("AnMianTrait.get_self_cost_increase.amount.1", 1, 10000),
     ("AnMianTrait.on_turn_end.gain_energy.1", 1, 10000),
@@ -904,6 +904,52 @@ pub const INTEGERS: &[(&str, i32, i32)] = &[
     ("formula.starfall_curve", 1, 10000),
     ("pvp.damage_core.stat_value.1", 1, 100),
     ("pvp.damage_core.stat_value.4", 1, 100),
+    ("slot_mask.GangTieHongLiu", 1, 15),
+    ("slot_mask.XieDou", 1, 15),
+    ("slot_mask.CiBao", 1, 15),
+    ("slot_mask.ChiLunQieKai", 1, 15),
+    ("slot_mask.NieHeChuanDi", 1, 15),
+    ("slot_mask.XiangWeiYiDong", 1, 15),
+    ("slot_mask.LiZiZhenDang", 1, 15),
+    ("slot_mask.LunBan", 1, 15),
+    ("slot_mask.TanXinSuanFa", 1, 15),
+    ("transmission.TanXinSuanFa", 0, 99),
+    ("slot_mask.XiangXinLi", 1, 15),
+    ("transmission.XiangXinLi", 0, 99),
+    ("slot_mask.MangNing", 1, 15),
+    ("slot_mask.BaoJianWangPai", 1, 15),
+    ("slot_mask.ZhengWeiBaoJian", 1, 15),
+    ("swift.YiZhou.slot", 1, 4),
+    ("transmission.YiZhou", 0, 99),
+    ("LeiBaoSkillEffect.get_burst_fixed_power_bonus.amount.1", 1, 10000),
+    ("ZhenDuSkillEffect.get_counter_success_fixed_power_bonus.amount.1", 1, 10000),
+    ("kuai_chui_trait.max_energy_cost", 1, 10000),
+    ("PengShaSkillEffect.apply_on_counter_success.add_moe_stacks.1", 1, 10000),
+    ("scavenge.stacks", 1, 100),
+    ("pvp.ZuiHaoDeHuoBanTrait.on_after_skill_damage.1", 1, 10000),
+    ("zui_hao_de_huo_ban_trait.max_stacks", 1, 10000),
+    ("lie_bing_zuan_trait.speed_cost_threshold", 1, 10000),
+    ("sheng_long_de_xin_yuan_trait.level_per_count", 1, 10000),
+    ("faint.life_cost", 1, 10000),
+    ("disc.音波弹", 1, 10000),
+    ("disc.音爆", 1, 10000),
+    ("disc.金属噪音", 1, 10000),
+    ("disc.午夜噪音", 1, 10000),
+    ("disc.广播", 1, 10000),
+    ("dice.water_discount", 0, 99),
+    ("pvp.dice_effect.hit_delta.1", 1, 10000),
+    ("pvp.dice_effect.hit_delta.2", 1, 10000),
+    ("pvp.dice_effect.power_flat.1", 1, 10000),
+    ("pvp.dice_effect.speed_flat.1", 1, 10000),
+    ("resonance.willpower_enhance.uses", 1, 50),
+    ("resonance.evolution_power.uses", 1, 50),
+    ("resonance.photosynthesis_heal.uses", 1, 50),
+    ("resonance.willpower_enhance.cooldown", 0, 100),
+    ("wish.power", 1, 10000),
+    ("wish.cost", 0, 10),
+    ("battle_state.initial_lives", 1, 1000),
+    ("match_format.draft3v3_lives", 1, 1000),
+    ("match_format.ranked_max_turns", 1, 1000),
 ];
 pub const RATES: &[(&str, f64, f64)] = &[
     ("AnTuXiSkillEffect.lifesteal_rate.factor.1", 0.0, 100.0),
@@ -1170,6 +1216,17 @@ pub const RATES: &[(&str, f64, f64)] = &[
     ("pvp.damage_core.stat_value.3", 1.0, 10000.0),
     ("pvp.damage_core.stat_value.5", 1.0, 10000.0),
     ("pvp.damage_core.stat_value.6", 1.0, 10000.0),
+    ("XiangWeiYiDongSkillEffect.apply_status_effect.factor.1", 0.0, 1.0),
+    ("XiangWeiYiDongSkillEffect.apply_status_effect.factor.2", 0.0, 1.0),
+    ("he_xian_gong_zhen_trait.magic_attack_bonus_per_mark_type", 0.0, 100.0),
+    ("snow.fixed_bonus", 0.0, 10000.0),
+    ("pvp.dice_effect.life_steal.1", 0.0, 10000.0),
+    ("pvp.dice_effect.stat_bonus.1", 0.0, 10000.0),
+    ("pvp.dice_effect.stat_bonus.2", 0.0, 10000.0),
+    ("pvp.dice_effect.stat_bonus.3", 0.0, 10000.0),
+    ("pvp.dice_effect.stat_bonus.4", 0.0, 10000.0),
+    ("pvp.dice_effect.stat_bonus.5", 0.0, 10000.0),
+    ("pvp.dice_effect.stat_bonus.6", 0.0, 10000.0),
 ];
 const STAT_CUTS: &[usize] = &[770, 782, 784, 786, 788, 772, 774, 776, 778];
 const WEIGHT_CUTS: &[usize] = &[194, 195, 196, 197, 198];
@@ -1208,6 +1265,39 @@ pub(crate) mod tests {
             rates[0].1 = invalid;
             assert!(Parameters::load(SCHEMA, &ints, &rates).is_err());
         }
+    }
+
+    #[test]
+    fn masks_and_field_modifiers_follow_the_bound_version() {
+        use crate::abilities::trait_registry::TraitRegistry;
+        use crate::models::battle_state::BattleState;
+        use crate::models::dice_effect;
+        use crate::models::match_format::GameTurnMode;
+        let (mut ints, rates) = inputs();
+        for (name, value) in [
+            ("slot_mask.XiangXinLi", 10), ("transmission.XiangXinLi", 5),
+            ("pvp.dice_effect.hit_delta.1", 4), ("wish.power", 77),
+            ("match_format.ranked_max_turns", 37),
+        ] {
+            ints.iter_mut().find(|v| v.0 == name).unwrap().1 = value;
+        }
+        let parameters = Parameters::load(SCHEMA, &ints, &rates).unwrap();
+        let rules = Arc::new(sample("trial", 3, "", 0.0, 0).with_parameters(parameters).unwrap());
+        let mut registry = TraitRegistry::default_registry();
+        registry.bind_parameters(rules.clone());
+        let handler = registry.resolve("向心力").unwrap();
+        let overrides = handler.get_transmission_overrides(&BattleState::default(), 0).unwrap();
+        assert_eq!(overrides.len(), 2);
+        assert_eq!(overrides.get(&1), Some(&5));
+        assert_eq!(overrides.get(&3), Some(&5));
+        assert!(!crate::balance::matches_slot(None, 15));
+        assert!(!crate::balance::matches_slot(Some(4), 15));
+        assert_eq!(GameTurnMode::Ranked.max_turns_with_rules(&rules), 37);
+        assert_eq!(dice_effect::hit_delta_with_rules(&rules, 2, 5), -4);
+        assert_eq!(dice_effect::hit_delta(2, 5), -2);
+        let mut spec = crate::models::battle_skill_spec::BattleSkillSpec::default();
+        rules.apply_wish_fields(&mut spec);
+        assert_eq!(spec.power, 77);
     }
 
     #[test]

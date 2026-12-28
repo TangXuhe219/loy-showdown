@@ -16,7 +16,8 @@ use crate::models::team_mark::MarkType;
 /// （+40/层）；回放协议「应对！X」变体行直接以变体名结算（未置 counter 标志）走
 /// `get_conditional_fixed_power_bonus`（+40/层），两者互斥不叠加（counter 阶段
 /// conditional 返回 0）。普通施放走 conditional +10/层。
-pub struct ZhenDuSkillEffect;
+pub struct ZhenDuSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub ZhenDuSkillEffect);
 
 impl ZhenDuSkillEffect {
     fn poison_layers(state: &BattleState, attacker_idx: usize) -> i32 {
@@ -34,6 +35,7 @@ impl ZhenDuSkillEffect {
 }
 
 impl SkillEffect for ZhenDuSkillEffect {
+    crate::balance::bind_handler!();
     fn get_conditional_fixed_power_bonus(
         &self,
         state: &BattleState,
@@ -62,7 +64,7 @@ impl SkillEffect for ZhenDuSkillEffect {
         attacker_idx: usize,
         _skill: &BattleSkillSpec,
     ) -> i32 {
-        40 * Self::poison_layers(state, attacker_idx)
+        self.bound_rules().param_i32(882, 40) * Self::poison_layers(state, attacker_idx)
     }
 }
 

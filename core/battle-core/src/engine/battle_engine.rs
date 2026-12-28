@@ -2427,3 +2427,26 @@ impl BattleEngine {
         }
     }
 }
+
+impl BattleEngine {
+    /// Initialize a fresh team only. Restores must preserve counters from the snapshot.
+    pub fn side_for_format(
+        &self,
+        team: crate::models::battle_team_spec::BattleTeamSpec,
+        mut pets: Vec<crate::models::pet_battle_state::PetBattleState>,
+        format: crate::models::match_format::MatchFormat,
+    ) -> crate::models::battle_state::BattleSide {
+        use crate::models::match_format::MatchFormat;
+        let lives = match format {
+            MatchFormat::Singles66 => self.rules().param_i32(907, format.initial_lives()),
+            MatchFormat::Draft3v3 => self.rules().param_i32(908, format.initial_lives()),
+        };
+        for pet in &mut pets {
+            pet.parameter_source = self.rules.has_parameters().then(|| self.rules.clone());
+        }
+        let mut side = crate::models::battle_state::BattleSide::new_with_lives(team, pets, lives);
+        side.resonance_uses_left = super::resonance_phase_resolver::resonance_max_uses_with_rules(
+            self.rules(), side.team_spec.resonance_magic.as_deref());
+        side
+    }
+}

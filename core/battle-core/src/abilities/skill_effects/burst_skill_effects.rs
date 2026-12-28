@@ -122,8 +122,10 @@ impl SkillEffect for ChaoDaoSkillEffect {
 /// burst_active_side 之后、记录本次技能名之前，对齐 Dart L1700-1705），
 /// 本实现两个钩子均读取该快照，读到一致的 N（不含本次，含"雷暴自身
 /// 重复迸发"场景——连续负荷延长窗口内上次雷暴已在集合中计入 N）。
-pub struct LeiBaoSkillEffect;
+pub struct LeiBaoSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub LeiBaoSkillEffect);
 impl SkillEffect for LeiBaoSkillEffect {
+    crate::balance::bind_handler!();
     fn get_burst_cost_delta(
         &self,
         state: &BattleState,
@@ -168,7 +170,7 @@ impl SkillEffect for LeiBaoSkillEffect {
             .phase_context
             .burst_count
             .max(attack_ids.len() as i32);
-        n * 10
+        n * self.bound_rules().param_i32(881, 10)
     }
 }
 

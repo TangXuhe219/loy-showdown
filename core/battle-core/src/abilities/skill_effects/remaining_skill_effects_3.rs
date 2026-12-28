@@ -173,7 +173,7 @@ impl SkillEffect for LiZiZhenDangSkillEffect {
         skill: &BattleSkillSpec,
     ) -> i32 {
         // 3号位（运行时槽位索引 2）→ +40
-        if slot_position(state, attacker_idx, skill) == Some(2) {
+        if crate::balance::matches_slot(slot_position(state, attacker_idx, skill), self.bound_rules().param_i32(870, 4)) {
             self.bound_rules().param_i32(173, 40)
         } else {
             0
@@ -2585,7 +2585,7 @@ impl SkillEffect for LunBanSkillEffect {
 
     fn get_choice_description(&self, choice: SkillChoice) -> Option<String> {
         match choice {
-            SkillChoice::Light => Some("1号位威力+65".to_string()),
+            SkillChoice::Light => Some(if self.bound_rules().has_parameters() { "指定号位威力提升" } else { "1号位威力+65" }.to_string()),
             SkillChoice::Dark => Some("本回合额外传动1".to_string()),
         }
     }
@@ -2604,7 +2604,7 @@ impl SkillEffect for LunBanSkillEffect {
             .map(|s| SkillChoice::parse(s))
             .unwrap_or(SkillChoice::Light);
         if choice != SkillChoice::Light { return 0; }
-        if slot_position(state, attacker_idx, skill) == Some(0) {
+        if crate::balance::matches_slot(slot_position(state, attacker_idx, skill), self.bound_rules().param_i32(871, 1)) {
             self.bound_rules().param_i32(191, 65)
         } else {
             0

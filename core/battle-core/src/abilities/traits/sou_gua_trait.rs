@@ -34,7 +34,7 @@ impl Trait for SouGuaTrait {
             return;
         }
         let stacks = ctx.get_sao_gua_stacks(my_side_idx, my_pet_idx);
-        ctx.set_sao_gua_stacks(my_side_idx, my_pet_idx, stacks + 1);
+        ctx.set_sao_gua_stacks(my_side_idx, my_pet_idx, stacks + ctx.battle_rules().param_i32(885, 1));
     }
 
     fn on_opponent_switch_in_from_bench(

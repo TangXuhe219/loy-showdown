@@ -521,3 +521,15 @@ impl BattleRules {
         ).expect("validated stat coefficient schema")
     }
 }
+
+/// Four low bits correspond to the ordered battle slots, independently of skill IDs.
+pub(crate) fn matches_slot(position: Option<usize>, mask: i32) -> bool {
+    position.is_some_and(|i| i < 4 && mask & (1 << i) != 0)
+}
+
+impl BattleRules {
+    pub(crate) fn apply_wish_fields(&self, spec: &mut crate::models::battle_skill_spec::BattleSkillSpec) {
+        spec.power = self.param_i32(905, spec.power);
+        spec.energy_cost = self.param_i32(906, spec.energy_cost);
+    }
+}

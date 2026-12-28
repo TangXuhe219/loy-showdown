@@ -36,7 +36,7 @@ impl Trait for MangNingTrait {
         else {
             return 0;
         };
-        if pos == 3 {
+        if crate::balance::matches_slot(Some(pos), self.bound_rules().param_i32(876, 8)) {
             self.bound_rules().param_i32(555, Self::SLOT4_COST_DELTA)
         } else {
             0

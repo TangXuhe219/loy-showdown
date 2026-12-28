@@ -7,7 +7,8 @@ use crate::models::battle_state::BattleState;
 /// 快锤：主动换人入场当回合自动使用第一个能耗<3且能量足够的技能。
 ///
 /// 通知+查询型特性：引擎在入场/技能阶段调用本钩子。
-pub struct KuaiChuiTrait;
+pub struct KuaiChuiTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub KuaiChuiTrait);
 
 impl KuaiChuiTrait {
     /// traitBuffs 中存储入场标记的 key。
@@ -18,6 +19,7 @@ impl KuaiChuiTrait {
 }
 
 impl Trait for KuaiChuiTrait {
+    crate::balance::bind_handler!();
     fn on_switch_in(&self, ctx: &mut dyn EffectContext, side: usize, _: usize, entry: EntryType) {
         if entry == EntryType::Active { ctx.add_trait_buff(side, Self::ENTRY_MARK_KEY, 1); }
     }
@@ -45,7 +47,7 @@ impl Trait for KuaiChuiTrait {
         };
         for idx in order {
             let Some(skill) = pet.action_skill_ref(idx.max(0) as usize) else { continue };
-            if skill.is_common || skill.energy_cost >= Self::MAX_ENERGY_COST {
+            if skill.is_common || skill.energy_cost >= self.bound_rules().param_i32(883, Self::MAX_ENERGY_COST) {
                 continue;
             }
             if pet.skill_cooldowns.contains_key(&skill.name) {

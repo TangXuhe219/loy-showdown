@@ -34,7 +34,7 @@ impl Trait for ZuiHaoDeHuoBanTrait {
         ctx.add_trait_buff(
             attacker_idx,
             Self::BUFF_KEY,
-            (current + 1).min(Self::MAX_STACKS),
+            (current + ctx.battle_rules().param_i32(886, 1)).min(ctx.battle_rules().param_i32(887, Self::MAX_STACKS)),
         );
         ctx.gain_energy(attacker_idx, ctx.battle_rules().param_i32(459, 2));
     }
@@ -47,7 +47,7 @@ impl Trait for ZuiHaoDeHuoBanTrait {
             ctx.add_trait_buff(
                 side_idx,
                 Self::BUFF_KEY,
-                (current + pending).min(Self::MAX_STACKS),
+                (current + pending).min(ctx.battle_rules().param_i32(887, Self::MAX_STACKS)),
             );
             ctx.remove_trait_buff(side_idx, Self::PENDING_KEY);
         }

@@ -130,7 +130,7 @@ impl SkillEffect for GangTieHongLiuSkillEffect {
         attacker_idx: usize,
         skill: &BattleSkillSpec,
     ) -> i32 {
-        if slot_position(state, attacker_idx, skill) == Some(0) {
+        if crate::balance::matches_slot(slot_position(state, attacker_idx, skill), self.bound_rules().param_i32(864, 1)) {
             self.bound_rules().param_i32(99, 90)
         } else {
             0
@@ -152,7 +152,7 @@ impl SkillEffect for XieDouSkillEffect {
         attacker_idx: usize,
         skill: &BattleSkillSpec,
     ) -> i32 {
-        if slot_position(state, attacker_idx, skill) == Some(0) {
+        if crate::balance::matches_slot(slot_position(state, attacker_idx, skill), self.bound_rules().param_i32(865, 1)) {
             self.bound_rules().param_i32(388, 60)
         } else {
             0
@@ -174,7 +174,7 @@ impl SkillEffect for CiBaoSkillEffect {
         attacker_idx: usize,
         skill: &BattleSkillSpec,
     ) -> i32 {
-        if matches!(slot_position(state, attacker_idx, skill), Some(0) | Some(2)) {
+        if crate::balance::matches_slot(slot_position(state, attacker_idx, skill), self.bound_rules().param_i32(866, 5)) {
             self.bound_rules().param_i32(48, 30)
         } else {
             0
@@ -248,7 +248,7 @@ impl SkillEffect for ChiLunQieKaiSkillEffect {
         attacker_idx: usize,
         skill: &BattleSkillSpec,
     ) -> i32 {
-        if matches!(slot_position(state, attacker_idx, skill), Some(0) | Some(2)) {
+        if crate::balance::matches_slot(slot_position(state, attacker_idx, skill), self.bound_rules().param_i32(867, 5)) {
             -self.bound_rules().param_i32(35, 2)
         } else {
             0
@@ -338,13 +338,10 @@ impl SkillEffect for NieHeChuanDiSkillEffect {
         // 位于 1/3 号位（槽 0/2）时额外物攻 +80%（+8 层）。
         // 官方文本条件分支此前缺失（审计：175 只携带精灵增益不生效）；
         // 号位判定走 get_skill_slot_position（传感器同模式，受传动重排影响）。
-        if matches!(
-            ctx.get_skill_slot_position(attacker_idx, &skill.name),
-            Some(0) | Some(2)
-        ) {
+        if crate::balance::matches_slot(ctx.get_skill_slot_position(attacker_idx, &skill.name), ctx.battle_rules().param_i32(868, 5)) {
             ctx.apply_buff(attacker_idx, "attack", ctx.battle_rules().param_i32(213, 8));
             ctx.add_log(format!(
-                "  [{}] 位于1/3号位，额外物攻+80%",
+                "  [{}] 命中号位条件，追加物攻增益",
                 skill.name
             ));
         }
@@ -363,17 +360,14 @@ impl SkillEffect for XiangWeiYiDongSkillEffect {
         attacker_idx: usize,
         skill: &BattleSkillSpec,
     ) {
-        let reduction: f64 = if matches!(
-            ctx.get_skill_slot_position(attacker_idx, &skill.name),
-            Some(0) | Some(2)
-        ) {
+        let reduction: f64 = if crate::balance::matches_slot(ctx.get_skill_slot_position(attacker_idx, &skill.name), ctx.battle_rules().param_i32(869, 5)) {
             ctx.add_log(format!(
-                "  [{}] 位于1/3号位，减伤 50% + 额外 40% = 90%",
+                "  [{}] 命中号位条件，应用额外减伤",
                 skill.name
             ));
-            0.90
+            ctx.battle_rules().param_f64(264, 0.50) + ctx.battle_rules().param_f64(265, 0.40)
         } else {
-            0.50
+            ctx.battle_rules().param_f64(264, 0.50)
         };
         let mut multiplier = ((1.0 - reduction).clamp(0.0, 1.0) * 1000.0).round() / 1000.0;
         // 与已有减伤倍率相乘叠加（独立乘算语义；此前 Rust 直接覆盖）

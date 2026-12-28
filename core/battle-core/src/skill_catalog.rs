@@ -110,6 +110,9 @@ impl SkillCatalog {
         } else {
             base.clone()
         };
+        if BattleSkillSpec::is_willpower_strike_display_name(&base.name) {
+            self.rules.apply_wish_fields(&mut spec);
+        }
         fields.apply(&mut spec);
         Ok(spec)
     }

@@ -500,7 +500,7 @@ pub fn predict_skill_damage(
     // 天气威力加成（与本批 skill_phase_resolver 主路径同口径；
     // 雷鸣无威力加成，DBT-ENGINE-010）
     match state.weather {
-        Weather::Rain if skill.r#type == "water" => power_percent_delta += 0.75,
+        Weather::Rain if skill.r#type == "water" => power_percent_delta += engine.rules().param_f64(225, 0.75),
         _ => {}
     }
 

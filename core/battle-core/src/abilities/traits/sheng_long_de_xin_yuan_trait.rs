@@ -51,14 +51,15 @@ impl ShengLongDeXinYuanTrait {
         let name = holder.spec.name.clone();
         let before = holder.battle_level();
         let pet = state.sides[side_idx].current_pet_mut();
-        pet.level_override = Some(before + Self::LEVEL_PER_COUNT * count);
+        let after = before.saturating_add(pet.parameter_rules().param_i32(889, Self::LEVEL_PER_COUNT).saturating_mul(count));
+        pet.level_override = Some(after);
         state.cost3_skill_use_count[side_idx] = 0;
         state.add_log(format!(
             "  [{}] {} 入场：消耗 {} 次 3 耗技能计数，等级 {before} → {}",
             Self::TRAIT_NAME,
             name,
             count,
-            before + Self::LEVEL_PER_COUNT * count
+            after
         ));
     }
 }

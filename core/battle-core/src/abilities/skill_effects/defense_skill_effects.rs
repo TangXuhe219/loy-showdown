@@ -378,7 +378,7 @@ impl SkillEffect for PengShaSkillEffect {
         // （119706 T27：404 趁火打劫按承伤前物攻 181 结算每段 10，随后才萌化；
         // 旧实现防御技先手执行时立即换形态 → 按 163 算每段 9）。先挂待结算键，
         // 攻击方本次伤害结算完（或回合末兜底）再真正 add_moe_stacks。
-        ctx.add_trait_buff(defender_idx, "_pengsha_pending_moe", 1);
+        ctx.add_trait_buff(defender_idx, "_pengsha_pending_moe", ctx.battle_rules().param_i32(884, 1));
     }
 }
 

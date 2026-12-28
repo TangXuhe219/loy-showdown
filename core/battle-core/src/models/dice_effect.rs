@@ -111,33 +111,37 @@ pub fn effect_brief(stage: u8, roll: i32) -> &'static str {
 /// 通道语义与 [crate::models::pet_battle_state::PetBattleState::effective_stats] 一致：
 /// `'attack'`=双攻、`'defense'`=双防、单侧通道仅影响对应属性。
 pub fn stat_bonus(stage: u8, roll: i32, stat: &str) -> f64 {
+    stat_bonus_with_rules(&crate::balance::BattleRules::UPSTREAM, stage, roll, stat)
+}
+
+pub(crate) fn stat_bonus_with_rules(rules: &crate::balance::BattleRules, stage: u8, roll: i32, stat: &str) -> f64 {
     match (stage, roll) {
         // 一阶 2/3 点 与 二阶 12/13 点同义（物攻/魔攻 +50%，场上所有精灵）
         (STAGE1, 2) | (STAGE2, 12) => match stat {
-            "physicalAttack" => 0.5,
+            "physicalAttack" => rules.param_f64(269, 0.5),
             _ => 0.0,
         },
         (STAGE1, 3) | (STAGE2, 13) => match stat {
-            "magicAttack" => 0.5,
+            "magicAttack" => rules.param_f64(270, 0.5),
             _ => 0.0,
         },
         // 一阶 4/5 点 与 二阶 14/15 点同义（物防/魔防 -80%）
         (STAGE1, 4) | (STAGE2, 14) => match stat {
-            "physicalDefense" => -0.8,
+            "physicalDefense" => -rules.param_f64(271, 0.8),
             _ => 0.0,
         },
         (STAGE1, 5) | (STAGE2, 15) => match stat {
-            "magicDefense" => -0.8,
+            "magicDefense" => -rules.param_f64(272, 0.8),
             _ => 0.0,
         },
         // 二阶 9 点：双攻-50%（'attack' 通道同时进物攻/魔攻乘区）
         (STAGE2, 9) => match stat {
-            "attack" => -0.5,
+            "attack" => -rules.param_f64(273, 0.5),
             _ => 0.0,
         },
         // 二阶 18 点：双防+50%（'defense' 通道）
         (STAGE2, 18) => match stat {
-            "defense" => 0.5,
+            "defense" => rules.param_f64(274, 0.5),
             _ => 0.0,
         },
         _ => 0.0,
@@ -147,41 +151,61 @@ pub fn stat_bonus(stage: u8, roll: i32, stat: &str) -> f64 {
 /// 速度固定值增量（+50；速度不走百分比通道，对齐「速度能力等级 ±10/层」
 /// 固定值语义，图 1 六点/图 2 十六点原文均为「速度+50」非「+50%」）。
 pub fn speed_flat(stage: u8, roll: i32) -> i64 {
+    speed_flat_with_rules(&crate::balance::BattleRules::UPSTREAM, stage, roll)
+}
+
+pub(crate) fn speed_flat_with_rules(rules: &crate::balance::BattleRules, stage: u8, roll: i32) -> i64 {
     match (stage, roll) {
-        (STAGE1, 6) | (STAGE2, 16) => 50,
+        (STAGE1, 6) | (STAGE2, 16) => rules.param_i32(900, 50) as i64,
         _ => 0,
     }
 }
 
 /// 技能固定威力增量（+20，二阶 2 点「普通」）。
 pub fn power_flat(stage: u8, roll: i32) -> i32 {
+    power_flat_with_rules(&crate::balance::BattleRules::UPSTREAM, stage, roll)
+}
+
+pub(crate) fn power_flat_with_rules(rules: &crate::balance::BattleRules, stage: u8, roll: i32) -> i32 {
     match (stage, roll) {
-        (STAGE2, 2) => 20,
+        (STAGE2, 2) => rules.param_i32(899, 20),
         _ => 0,
     }
 }
 
 /// 技能能耗增量（-1，二阶 4 点「水」）。
 pub fn cost_delta(stage: u8, roll: i32) -> i32 {
+    cost_delta_with_rules(&crate::balance::BattleRules::UPSTREAM, stage, roll)
+}
+
+pub(crate) fn cost_delta_with_rules(rules: &crate::balance::BattleRules, stage: u8, roll: i32) -> i32 {
     match (stage, roll) {
-        (STAGE2, 4) => -1,
+        (STAGE2, 4) => -rules.param_i32(896, 1),
         _ => 0,
     }
 }
 
 /// 连击段数增量（±2，二阶 5/8 点；仅连击技能消费，与 hitCount trait_buff 同门槛）。
 pub fn hit_delta(stage: u8, roll: i32) -> i32 {
+    hit_delta_with_rules(&crate::balance::BattleRules::UPSTREAM, stage, roll)
+}
+
+pub(crate) fn hit_delta_with_rules(rules: &crate::balance::BattleRules, stage: u8, roll: i32) -> i32 {
     match (stage, roll) {
-        (STAGE2, 5) => -2,
-        (STAGE2, 8) => 2,
+        (STAGE2, 5) => -rules.param_i32(897, 2),
+        (STAGE2, 8) => rules.param_i32(898, 2),
         _ => 0,
     }
 }
 
 /// 吸血率增量（+0.5，二阶 17 点「恶」）。
 pub fn life_steal(stage: u8, roll: i32) -> f64 {
+    life_steal_with_rules(&crate::balance::BattleRules::UPSTREAM, stage, roll)
+}
+
+pub(crate) fn life_steal_with_rules(rules: &crate::balance::BattleRules, stage: u8, roll: i32) -> f64 {
     match (stage, roll) {
-        (STAGE2, 17) => 0.5,
+        (STAGE2, 17) => rules.param_f64(268, 0.5),
         _ => 0.0,
     }
 }

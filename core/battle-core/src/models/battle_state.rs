@@ -983,7 +983,7 @@ impl BattleState {
     pub fn dice_stat_bonus(&self, side_idx: usize, stat: &str) -> f64 {
         self.dice_effects
             .iter()
-            .map(|e| dice_effect::stat_bonus(e.stage, e.roll, stat))
+            .map(|e| dice_effect::stat_bonus_with_rules(self.rules_for_side(side_idx), e.stage, e.roll, stat))
             .sum()
     }
 
@@ -991,7 +991,7 @@ impl BattleState {
     pub fn dice_speed_flat(&self, side_idx: usize) -> i64 {
         self.dice_effects
             .iter()
-            .map(|e| dice_effect::speed_flat(e.stage, e.roll))
+            .map(|e| dice_effect::speed_flat_with_rules(self.rules_for_side(side_idx), e.stage, e.roll))
             .sum()
     }
 
@@ -999,7 +999,7 @@ impl BattleState {
     pub fn dice_power_flat(&self, side_idx: usize) -> i32 {
         self.dice_effects
             .iter()
-            .map(|e| dice_effect::power_flat(e.stage, e.roll))
+            .map(|e| dice_effect::power_flat_with_rules(self.rules_for_side(side_idx), e.stage, e.roll))
             .sum()
     }
 
@@ -1007,7 +1007,7 @@ impl BattleState {
     pub fn dice_cost_delta(&self, side_idx: usize) -> i32 {
         self.dice_effects
             .iter()
-            .map(|e| dice_effect::cost_delta(e.stage, e.roll))
+            .map(|e| dice_effect::cost_delta_with_rules(self.rules_for_side(side_idx), e.stage, e.roll))
             .sum()
     }
 
@@ -1015,7 +1015,7 @@ impl BattleState {
     pub fn dice_hit_delta(&self, side_idx: usize) -> i32 {
         self.dice_effects
             .iter()
-            .map(|e| dice_effect::hit_delta(e.stage, e.roll))
+            .map(|e| dice_effect::hit_delta_with_rules(self.rules_for_side(side_idx), e.stage, e.roll))
             .sum()
     }
 
@@ -1023,7 +1023,7 @@ impl BattleState {
     pub fn dice_life_steal(&self, side_idx: usize) -> f64 {
         self.dice_effects
             .iter()
-            .map(|e| dice_effect::life_steal(e.stage, e.roll))
+            .map(|e| dice_effect::life_steal_with_rules(self.rules_for_side(side_idx), e.stage, e.roll))
             .sum()
     }
 }
@@ -1208,5 +1208,13 @@ impl BattleSide {
             inherited_permanent_cost_reduction: None,
             pending_switch_out_reason: None,
         }
+    }
+}
+
+impl BattleState {
+    pub(crate) fn rules_for_side(&self, side: usize) -> &crate::balance::BattleRules {
+        static ORIGINAL: crate::balance::BattleRules = crate::balance::BattleRules::UPSTREAM;
+        self.sides.get(side).and_then(|s| s.pets.get(s.current_idx))
+            .map(|p| p.parameter_rules()).unwrap_or(&ORIGINAL)
     }
 }
