@@ -582,7 +582,7 @@ fn drive_inner(
                             crate::protocol_effects::protocol_stat_stage_buff(*id)
                         {
                             if matches!(buff_type, crate::models::buff::BuffType::Speed) {
-                                delta += dir * (*stacks).clamp(1, 99) * 10;
+                                delta += dir * (*stacks).clamp(1, 99) * engine.rules().param_i32(846, 10);
                             }
                         }
                     }
@@ -611,7 +611,7 @@ fn drive_inner(
                                 crate::protocol_effects::protocol_mark_type(**id)
                                     == Some(crate::models::team_mark::MarkType::Slow)
                             })
-                            .map(|(_, stacks)| -10 * (*stacks).clamp(1, 99))
+                            .map(|(_, stacks)| -engine.rules().param_i32(855, 10) * (*stacks).clamp(1, 99))
                             .sum()
                     })
                     .unwrap_or(0);
