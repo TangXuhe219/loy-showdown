@@ -25,9 +25,18 @@ impl Trait for PolarizationTrait {
         // 刺肤是当前唯一的无属性反击。仅在偏振匹配时按普通系查当前技能面，
         // 不改变反击的本系、克制或其他受击特性。镜像反射会整场替换原技能。
         if source == DamageSource::CounterAttack && attack_type == CounterAttack::TYPELESS_TYPE {
+            // 聚能/特性伪技不计入（ADR-561，与下方主路径同过滤）：聚能由
+            // PetBattleState::new 注入 extra_skills 首位（r#type=normal），若不过滤
+            // 则 has_normal 恒真 → 无属性反击对偏振恒减伤，与门控语义矛盾
+            // （复核实证，2026-12-28）。实机锚点 #575：晶石蜗携带 normal 系
+            // 「防御」(7000320) 才减伤（29 ≈ 48×0.6）；纯异系面不减伤。
             let has_normal = (0..)
                 .map_while(|slot| defender.action_skill_ref(slot).map(|skill| (slot, skill)))
-                .any(|(slot, skill)| !defender.vacant_morph(slot) && skill.r#type == "normal");
+                .any(|(slot, skill)| {
+                    !defender.vacant_morph(slot)
+                        && skill.is_carried_combat_skill()
+                        && skill.r#type == "normal"
+                });
             return if has_normal { Self::DAMAGE_REDUCE_MODIFIER } else { 1.0 };
         }
 
@@ -99,5 +108,51 @@ mod tests {
         assert_eq!(reduce("fire"), 0.6, "携带战斗技能系别 → 触发减伤");
         assert_eq!(reduce("dark"), 1.0, "聚能系别不计入携带战斗技能");
         assert_eq!(reduce("ghost"), 1.0, "特性伪技系别不计入携带战斗技能");
+    }
+
+    /// 生产构造器（`PetBattleState::new` 向 extra_skills 首位注入 normal 系聚能）下，
+    /// 无属性反击的普通系匹配必须排除聚能。复核实证（2026-12-28）：无
+    /// `is_carried_combat_skill` 过滤时 `has_normal` 恒真 → 无属性反击对偏振恒减伤，
+    /// 与 #585 门控语义矛盾（裸结构体夹具 extra_skills 为空，测不出该分叉）。
+    /// 实机锚点 #575：晶石蜗携带 normal 系「防御」→ 29 ≈ 48×0.6；纯异系面不减伤。
+    #[test]
+    fn typeless_counter_normal_match_excludes_common_gather_energy() {
+        let make = |first_type: &str| {
+            let mut sides = vec![BattleSide::default(), BattleSide::default()];
+            let mut spec = BattlePetSpec {
+                id: "def".into(),
+                name: "防御方".into(),
+                skills: vec![
+                    skill("skill_7000320", first_type, false),
+                    skill("skill_7000101", "light", false),
+                ],
+                ..Default::default()
+            };
+            spec.types = vec!["light".into()];
+            sides[1].pets = vec![PetBattleState::new(spec, 1, 100, 10, 10)];
+            BattleState {
+                sides,
+                ..Default::default()
+            }
+        };
+        let reduce = |state: &BattleState| {
+            PolarizationTrait.get_incoming_damage_modifier(
+                state,
+                1,
+                "none",
+                DamageSource::CounterAttack,
+                0,
+            )
+        };
+        assert_eq!(
+            reduce(&make("light")),
+            1.0,
+            "纯异系携带面：聚能不充当普通系匹配源 → 不减伤",
+        );
+        assert_eq!(
+            reduce(&make("normal")),
+            PolarizationTrait::DAMAGE_REDUCE_MODIFIER,
+            "携带面含 normal 系战斗技能（防御 7000320 同构）→ 减伤",
+        );
     }
 }
