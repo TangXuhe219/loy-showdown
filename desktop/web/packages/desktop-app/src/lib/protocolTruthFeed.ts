@@ -12687,7 +12687,13 @@ async function poll(): Promise<void> {
           const bannerEvidence = !known && !isTrait && e.skillId != null
             ? (getUnmatchedBannerEvidence(6000, Date.now(), bannerSide ?? undefined) ?? undefined)
             : undefined;
-          if (pushAction(`cs:${key}`, isTrait ? 'trait' : 'skill', who.side, text, true, { skillId: e.skillId, pet: petFinal, attrSource: attr.source, ...(attr.conflict ? { attrConflict: true } : {}), ...(suspect ? { suspect } : {}), ...(isTrait && e.skillId != null && END_OF_TURN_TRAIT_IDS.has(e.skillId) ? { endOfTurn: true } : {}), ...(bannerEvidence ? { bannerEvidence } : {}) })) {
+          // ADR-582（2026-12-28）：et=1 特性行**不计行动**——与 protocol-wire
+          // `derive_round_action_input` 组合门（Cast+is_trait ⇒ counts=false）镜像。
+          // 旧值恒 true：开局双方入场特性即凑齐 bothActed ⇒ 收束出只含特性行的幽灵
+          // 回合 1，真实回合 1 被 F-72③ 守卫挡住整包滚入回合 2，整局 +1 错位。
+          // ★桥级单源（deriveCountsAsAction）未建前此值为手工镜像——改规则须与 Rust
+          // 单源双改并跑 RTR 对拍（债务登记见 ADR-582 §5）。
+          if (pushAction(`cs:${key}`, isTrait ? 'trait' : 'skill', who.side, text, !isTrait, { skillId: e.skillId, pet: petFinal, attrSource: attr.source, ...(attr.conflict ? { attrConflict: true } : {}), ...(suspect ? { suspect } : {}), ...(isTrait && e.skillId != null && END_OF_TURN_TRAIT_IDS.has(e.skillId) ? { endOfTurn: true } : {}), ...(bannerEvidence ? { bannerEvidence } : {}) })) {
             // ADR-359：产行成功计数（对拍分母的分子；含 trait 行——特性也是 et=1 施放）。
             perfParity.csRows += 1;
             changed = true;
