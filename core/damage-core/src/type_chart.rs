@@ -4,6 +4,129 @@ use std::sync::OnceLock;
 use crate::element_type::ElementType;
 use crate::damage_core::TypeEffectiveness;
 
+const DIM: usize = ElementType::ALL.len();
+
+/// A complete, immutable set of ordered attack/defense pairs for one ruleset.
+/// Enum ordinals are internal only. External rows always carry both elements.
+#[derive(Clone, Debug)]
+pub struct TypeMatrix {
+    cells: [[f64; DIM]; DIM],
+}
+
+impl TypeMatrix {
+    pub fn load(rows: &[(ElementType, ElementType, f64)]) -> Result<Self, &'static str> {
+        if rows.len() != DIM * DIM {
+            return Err("incomplete type matrix");
+        }
+        let mut cells = [[f64::NAN; DIM]; DIM];
+        for &(attack, defend, value) in rows {
+            if !(0.0..=100.0).contains(&value) {
+                return Err("invalid type multiplier");
+            }
+            let cell = &mut cells[attack as usize][defend as usize];
+            if !cell.is_nan() {
+                return Err("duplicate type pair");
+            }
+            *cell = if value == 0.0 { 0.0 } else { value };
+        }
+        Ok(Self { cells })
+    }
+
+    pub fn get(&self, attack: ElementType, defend: ElementType) -> f64 {
+        self.cells[attack as usize][defend as usize]
+    }
+
+    /// Fold a set of types in canonical order so duplicates and ordering are immaterial.
+    pub fn multiplier(&self, attack: ElementType, defenders: impl IntoIterator<Item = ElementType>) -> f64 {
+        let mut mask = 0_u32;
+        for defend in defenders {
+            mask |= 1 << (defend as usize);
+        }
+        let (mut power, mut resist) = (1.0, 1.0);
+        while mask != 0 {
+            let j = mask.trailing_zeros() as usize;
+            mask &= mask - 1;
+            let value = self.cells[attack as usize][j];
+            if value > 1.0 {
+                power += value - 1.0;
+            } else {
+                resist *= value;
+            }
+        }
+        power * resist
+    }
+}
+
+#[cfg(test)]
+mod matrix_tests {
+    use super::*;
+    use ElementType::*;
+
+    fn rows() -> Vec<(ElementType, ElementType, f64)> {
+        ElementType::ALL.into_iter().flat_map(|a| {
+            ElementType::ALL.into_iter().map(move |d| {
+                (a, d, full_type_chart().multiplier_against(a, &[d]))
+            })
+        }).collect()
+    }
+
+    #[test]
+    fn all_pairs_and_distinct_double_types_match_legacy() {
+        let mut input = rows();
+        input.reverse();
+        let table = TypeMatrix::load(&input).unwrap();
+        for a in ElementType::ALL {
+            for d in ElementType::ALL {
+                let one = full_type_chart().multiplier_against(a, &[d]);
+                assert_eq!(table.get(a, d), one);
+                assert_eq!(table.multiplier(a, [d, d]), one);
+                for e in ElementType::ALL {
+                    if e != d {
+                        assert_eq!(table.multiplier(a, [e, d]),
+                            full_type_chart().multiplier_against(a, &[d, e]));
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn malformed_type_rows_are_rejected() {
+        let mut input = rows();
+        assert!(TypeMatrix::load(&input[1..]).is_err());
+        for v in [-0.1, 100.1, f64::NAN, f64::INFINITY] {
+            input[0].2 = v;
+            assert!(TypeMatrix::load(&input).is_err());
+        }
+        input[0] = input[1];
+        assert!(TypeMatrix::load(&input).is_err());
+    }
+
+    #[test]
+    fn custom_type_rows_are_directional_and_isolated() {
+        let mut input = rows();
+        for (a, d, v) in &mut input {
+            *v = match (*a, *d) {
+                (Fire, Grass) => 1.25,
+                (Fire, Ice) => 1.75,
+                (Fire, Water) => 0.25,
+                (Fire, Fire) => 0.5,
+                _ => 1.0,
+            };
+        }
+        let first = TypeMatrix::load(&input).unwrap();
+        assert_eq!(first.multiplier(Fire, []), 1.0);
+        assert_eq!(first.multiplier(Grass, [Fire]), 1.0);
+        assert_eq!(first.multiplier(Fire, [Grass, Ice]), 2.0);
+        assert_eq!(first.multiplier(Fire, [Water, Fire]), 0.125);
+        assert_eq!(first.multiplier(Fire, [Water, Grass, Grass]), 0.3125);
+        input.iter_mut().find(|r| r.0 == Fire && r.1 == Grass).unwrap().2 = 0.0;
+        let second = TypeMatrix::load(&input).unwrap();
+        assert_eq!(second.multiplier(Fire, [Grass]), 0.0);
+        assert_eq!(first.multiplier(Fire, [Grass]), 1.25);
+    }
+}
+
 /// 属性克制表。
 ///
 /// 内部是一张数据表：攻击属性 → (防守属性 → 克制效果)。
