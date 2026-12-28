@@ -11,7 +11,7 @@
  *
  * ✅ 符合 L1-003 / L1-014（状态经全局 Host）/ L1-019（无数据不伪造，回退有明确口径）
  */
-import type { BattleRecord } from '../data/battleRecordStore';
+import type { BattleRecord, BattleTurnAction } from '../data/battleRecordStore';
 import type { BattleReview } from '../core/battleReview';
 
 export interface PostBattleFeedbackState {
@@ -190,6 +190,30 @@ function switchActionsOfTurn(battle: BattleRecord, turnNo: number): string[] {
 }
 
 /**
+ * 决策行判定（2026-12-28 用户口径）：只有「选招 / 换人」是玩家可选的有效动作；
+ * 特性触发是精灵上场/条件满足时的**自动行为**，伤害/阵亡/共鸣等 likewise 不是选择。
+ * 反馈问题只允许锚定决策行——否则会问出「你选择了 触发特性【…】」这类无意义问题
+ * （实机实例：2026-12-28 局开局回合只剩两条入场特性，旧逻辑取第一条我方行当「选择」）。
+ *
+ * kind 优先（结构化行动行的显式类别）；旧记录/缺 kind 时按文本回退判定。
+ */
+function isDecisionAction(a: BattleTurnAction): boolean {
+  if (a.kind === 'skill' || a.kind === 'switch') return true;
+  if (
+    a.kind === 'trait' ||
+    a.kind === 'damage' ||
+    a.kind === 'faint' ||
+    a.kind === 'magic' ||
+    a.kind === 'buff'
+  ) {
+    return false;
+  }
+  const text = a.text ?? '';
+  if (text.includes('触发特性')) return false;
+  return /使用了【|换上|换人|替换/.test(text);
+}
+
+/**
  * 无 AI 总结时从对局记录挑一个锚定问题：
  * ① 实时分歧回合（human 选择 vs 模型建议不一致，若有）优先；② 连续换人/轮转片段；
  * ③ 任一我方行动回合。
@@ -203,7 +227,10 @@ export function buildRecordFeedbackQuestion(
   const withMyActions = turns
     .map((t) => ({
       turn: t.turn,
-      actions: (t.structuredActions ?? []).filter((a) => a.side === 'my').map((a) => a.text.trim()).filter(Boolean),
+      actions: (t.structuredActions ?? [])
+        .filter((a) => a.side === 'my' && isDecisionAction(a))
+        .map((a) => a.text.trim())
+        .filter(Boolean),
     }))
     .filter((x) => x.actions.length > 0);
   // ⓪ 实时分歧回合优先（有行动文本时选最早一条，便于直接问「当时为什么这样选」）
