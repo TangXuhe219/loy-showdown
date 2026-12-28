@@ -25,7 +25,8 @@ impl Trait for ZuZhouTrait {
             return;
         }
         state.sides[attacker_idx].add_mark(MarkType::DarkSurge, self.bound_rules().param_i32(458, 1));
-        state.add_log("    [诅咒] 敌方获得 1 层暗涌印记".to_string());
+        state.add_log(format!("    [诅咒] 敌方获得 {v0} 层暗涌印记",
+                v0 = self.bound_rules().param_i32(458, 1)));
     }
 }
 

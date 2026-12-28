@@ -105,6 +105,44 @@ pub fn effect_brief(stage: u8, roll: i32) -> &'static str {
     }
 }
 
+pub fn effect_brief_with_rules(rules: &crate::balance::BattleRules, stage: u8, roll: i32) -> String {
+    if stage == STAGE2 {
+        match roll {
+            1 => format!("大失败：回合结束自己减{}%血{}能量，对手回{}%血{}能量", (rules.param_f64(115, 0.2) * 100.0).round(), rules.param_i32(421, 2), (rules.param_f64(116, 0.1) * 100.0).round(), rules.param_i32(501, 1)),
+            2 => format!("普通：技能威力+{}", rules.param_i32(899, 20)),
+            3 => format!("火：行动后{}灼烧", rules.param_i32(915, 6)),
+            4 => format!("水：技能能耗-{}", rules.param_i32(896, 1)),
+            5 => format!("地：连击-{}", rules.param_i32(897, 2)),
+            6 => format!("冰：回合结束{}冻结", rules.param_i32(729, 2)),
+            7 => format!("毒：行动后{}毒", rules.param_i32(916, 2)),
+            8 => format!("翼：连击+{}", rules.param_i32(898, 2)),
+            9 => format!("萌：双攻-{}%", (rules.param_f64(273, 0.5) * 100.0).round()),
+            10 => format!("幽：回合结束失去{}能量", rules.param_i32(422, 2)),
+            11 => format!("草：回合结束回{}%血", (rules.param_f64(114, 0.1) * 100.0).round()),
+            12 => format!("武：物攻+{}%", (rules.param_f64(269, 0.5) * 100.0).round()),
+            13 => format!("光：魔攻+{}%", (rules.param_f64(270, 0.5) * 100.0).round()),
+            14 => format!("虫：物防-{}%", (rules.param_f64(271, 0.8) * 100.0).round()),
+            15 => format!("龙：魔防-{}%", (rules.param_f64(272, 0.8) * 100.0).round()),
+            16 => format!("电：速度+{}", rules.param_i32(900, 50)),
+            17 => format!("恶：吸血+{}%", (rules.param_f64(268, 0.5) * 100.0).round()),
+            18 => format!("机械：双防+{}%", (rules.param_f64(274, 0.5) * 100.0).round()),
+            19 => format!("幻：回合结束{}层星陨", rules.param_i32(730, 2)),
+            20 => format!("大成功：回合结束回复自己{}%血{}能量，对手扣{}%血{}能量", (rules.param_f64(117, 0.2) * 100.0).round(), rules.param_i32(423, 2), (rules.param_f64(118, 0.1) * 100.0).round(), rules.param_i32(502, 1)),
+            _ => "未知点数".to_string(),
+        }
+    } else {
+        match roll {
+            1 => format!("回合结束场上所有精灵回复{}%生命", (rules.param_f64(114, 0.1) * 100.0).round()),
+            2 => format!("场上所有精灵物攻+{}%", (rules.param_f64(269, 0.5) * 100.0).round()),
+            3 => format!("场上所有精灵魔攻+{}%", (rules.param_f64(270, 0.5) * 100.0).round()),
+            4 => format!("场上所有精灵物防-{}%", (rules.param_f64(271, 0.8) * 100.0).round()),
+            5 => format!("场上所有精灵魔防-{}%", (rules.param_f64(272, 0.8) * 100.0).round()),
+            6 => format!("场上所有精灵速度+{}", rules.param_i32(900, 50)),
+            _ => "未知点数".to_string(),
+        }
+    }
+}
+
 /// 面板百分比加成（条件被动通道语义，供 `effective_stats` 经
 /// `get_conditional_stat_bonus` 聚合；未命中返回 0.0）。
 ///

@@ -13,7 +13,8 @@ use crate::models::skill_choice::SkillChoice;
 /// - **暗分支**：火系技能原本效果 + 使用后失去 15% 最大生命 + 光系技能威力永久 +30
 ///   （写入 `trait_buffs['光度换算_light_power']`，累积、换人保留、不可驱散）
 /// - 光系技能（skill.type == 'light'）威力按累积值走 `get_fixed_power_modifier` 固定值通道
-pub struct GuangDuHuanSuanTrait;
+pub struct GuangDuHuanSuanTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub GuangDuHuanSuanTrait);
 
 impl GuangDuHuanSuanTrait {
     /// trait_buffs 累积键。
@@ -25,6 +26,7 @@ impl GuangDuHuanSuanTrait {
 }
 
 impl Trait for GuangDuHuanSuanTrait {
+    crate::balance::bind_handler!();
     fn is_permanent(&self) -> bool {
         true
     }
@@ -41,7 +43,9 @@ impl Trait for GuangDuHuanSuanTrait {
         }
         Some(SkillChoiceGrant {
             light_description: "火系技能原本效果".to_string(),
-            dark_description: "使用后失去15%生命，光系技能威力永久+30".to_string(),
+            dark_description: format!("使用后失去{}%生命，光系技能威力永久+{}",
+                (self.bound_rules().param_f64(151, Self::DARK_HP_LOSS_RATIO) * 100.0).round(),
+                self.bound_rules().param_i32(526, Self::LIGHT_POWER_PER_DARK)),
             replaces_original_status_effect: false,
             dark_cost_delta: 0,
         })
@@ -109,11 +113,10 @@ impl GuangDuHuanSuanTrait {
         let current = ctx.get_trait_buff_stacks(side_idx, Self::LIGHT_POWER_KEY);
         let new_total = current + ctx.battle_rules().param_i32(526, Self::LIGHT_POWER_PER_DARK);
         ctx.add_trait_buff(side_idx, Self::LIGHT_POWER_KEY, new_total);
-        ctx.add_log(format!(
-            "    [光度换算] 暗分支：失去{} HP（15%最大生命），光系技能威力永久+{}（累计+{}）",
+        ctx.add_log(format!("    [光度换算] 暗分支：失去{} HP（{v0}%最大生命），光系技能威力永久+{}（累计+{}）",
             actual,
             ctx.battle_rules().param_i32(526, Self::LIGHT_POWER_PER_DARK),
-            new_total
-        ));
+            new_total,
+                v0 = ((ctx.battle_rules().param_f64(151, Self::DARK_HP_LOSS_RATIO)) * 100.0).round() as i64));
     }
 }

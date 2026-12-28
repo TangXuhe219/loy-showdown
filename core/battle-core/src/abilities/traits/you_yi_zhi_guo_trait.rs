@@ -18,7 +18,8 @@ impl Trait for YouYiZhiGuoTrait {
                 }
             }
         }
-        ctx.add_log("    [友谊之果] 双方队伍所有精灵回复 1 能量".to_string());
+        ctx.add_log(format!("    [友谊之果] 双方队伍所有精灵回复 {v0} 能量",
+                v0 = ctx.battle_rules().param_i32(833, Self::ENERGY_GAIN)));
     }
 }
 

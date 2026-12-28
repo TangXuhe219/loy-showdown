@@ -25,7 +25,9 @@ impl Trait for YiLeiTrait {
         }
         Some(SkillChoiceGrant {
             light_description: "翼系攻击技能原本效果".to_string(),
-            dark_description: "能耗+1，攻击时吸血100%".to_string(),
+            dark_description: format!("能耗+{}，攻击时吸血{}%",
+                self.bound_rules().param_i32(722, 1),
+                (self.bound_rules().param_f64(229, Self::LIFE_STEAL_RATIO) * 100.0).round()),
             replaces_original_status_effect: false,
             dark_cost_delta: self.bound_rules().param_i32(722, 1),
         })

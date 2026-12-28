@@ -67,6 +67,6 @@ impl Trait for CuiLianHuoTrait {
         if stacks <= 0 {
             return None;
         }
-        Some(format!("攻防速+{}%", stacks * 10))
+        Some(format!("攻防速+{}%", (((stacks as f64) * self.bound_rules().param_f64(26, 0.10)) * 100.0).round() as i64))
     }
 }

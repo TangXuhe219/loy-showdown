@@ -41,7 +41,7 @@ impl Trait for JiuWanJuTrait {
                     "    [旧玩具] {} 入场，按己方 {} 个不同系别获得双攻+{}%",
                     name,
                     distinct,
-                    distinct * 10
+                    (((distinct as f64) * self.bound_rules().param_f64(156, Self::ATTACK_BONUS_PER_TYPE)) * 100.0).round() as i64
                 ));
             }
         }
@@ -69,7 +69,7 @@ impl Trait for JiuWanJuTrait {
     ) -> Option<String> {
         let stacks = pet.trait_buffs.get(Self::STACKS_KEY).copied().unwrap_or(0);
         if stacks > 0 {
-            Some(format!("双攻+{}%", stacks * 10))
+            Some(format!("双攻+{}%", (((stacks as f64) * self.bound_rules().param_f64(156, Self::ATTACK_BONUS_PER_TYPE)) * 100.0).round() as i64))
         } else {
             None
         }

@@ -58,10 +58,12 @@ impl LieBingZuanTrait {
         }
         let cost = Self::enemy_carried_cost(state, my_side_idx);
         let pet = state.sides[my_side_idx].current_pet_mut();
-        if cost > pet.parameter_rules().param_i32(888, Self::SPEED_COST_THRESHOLD) {
+        let threshold = pet.parameter_rules().param_i32(888, Self::SPEED_COST_THRESHOLD);
+        let speed = pet.parameter_rules().param_i32(847, 75);
+        if cost > threshold {
             if pet.trait_buffs.insert(Self::SPEED_KEY.to_string(), 1).is_none() {
                 state.add_log(format!(
-                    "  [{}] 敌方携带总能耗 {cost} > 15：自己速度 +75",
+                    "  [{}] 敌方携带总能耗 {cost} > {threshold}：自己速度 +{speed}",
                     Self::TRAIT_NAME
                 ));
             }

@@ -8,6 +8,7 @@ pub struct ShangSuoTrait;
 impl Trait for ShangSuoTrait {
     fn on_opponent_released(&self, ctx: &mut dyn EffectContext, actor: usize, skill: &BattleSkillSpec) {
         ctx.add_skill_cooldown(actor, &skill.name, ctx.battle_rules().param_i32(674, 1));
-        ctx.add_log(format!("    [上锁] 【{}】冷却+1回合", skill.name));
+        ctx.add_log(format!("    [上锁] 【{}】冷却+{v0}回合", skill.name,
+                v0 = ctx.battle_rules().param_i32(674, 1)));
     }
 }

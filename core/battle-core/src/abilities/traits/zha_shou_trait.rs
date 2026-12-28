@@ -26,7 +26,8 @@ impl Trait for ZhaShouTrait {
             return;
         }
         state.sides[attacker_idx].add_mark(MarkType::Thorn, self.bound_rules().param_i32(435, 1));
-        state.add_log("    [扎手] 敌方获得 1 层棘刺印记".to_string());
+        state.add_log(format!("    [扎手] 敌方获得 {v0} 层棘刺印记",
+                v0 = self.bound_rules().param_i32(435, 1)));
     }
 }
 

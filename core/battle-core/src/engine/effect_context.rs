@@ -1725,12 +1725,12 @@ impl<'a> EffectContext for EngineContext<'a> {
             let event = crate::models::battle_event::BattleEvent::TraitTriggered {
                 pet_id: pet.spec.id.clone(), trait_name: name.into(),
                 effect_brief: match name {
-                    "哨兵" => "速度+50，行动后脱离".into(),
-                    "先知" => "速度+50，双攻+50%".into(),
+                    "哨兵" => format!("速度+{}，行动后脱离", self.rules.param_i32(460, 50)),
+                    "先知" => format!("速度+{}，双攻+{}%", self.rules.param_i32(460, 50), (self.rules.param_f64(227, 0.50) * 100.0).round()),
                     _ => format!("速度累计+{}", stacks * self.rules.param_i32(460, 50)),
                 },
             };
-            self.state.add_log(format!("  {} 触发{}（速度+50）", self.state.sides[side].current_pet().spec.name, name));
+            self.state.add_log(format!("  {} 触发{}（速度+{}）", self.state.sides[side].current_pet().spec.name, name, self.rules.param_i32(460, 50)));
             self.state.add_event(event);
         }
     }

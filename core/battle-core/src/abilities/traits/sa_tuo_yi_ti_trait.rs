@@ -25,10 +25,10 @@ impl Trait for SaTuoYiTiTrait {
         let after = ctx.get_mark_stacks(enemy_idx, mark_type);
         if after < before {
             ctx.grant_random_devotion(side_idx, ctx.battle_rules().param_i32(265, 1));
-            ctx.add_log(format!(
-                "    [扫拖一体] 驱散敌方 1 层{}，己方获得 1 次随机奉献",
-                crate::engine::effect_context::mark_type_str(mark_type)
-            ));
+            ctx.add_log(format!("    [扫拖一体] 驱散敌方 {v0} 层{}，己方获得 {v1} 次随机奉献",
+                crate::engine::effect_context::mark_type_str(mark_type),
+                v0 = ctx.battle_rules().param_i32(266, 1),
+                v1 = ctx.battle_rules().param_i32(265, 1)));
         }
     }
 }

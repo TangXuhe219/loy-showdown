@@ -43,7 +43,7 @@ impl Trait for YuZhouZhiYanTrait {
     ) -> Option<String> {
         let stacks = state.sides[1 - side_idx].stacks_of(MarkType::Meteor);
         if stacks > 0 {
-            Some(format!("物防+{}%", stacks * 10))
+            Some(format!("物防+{}%", (((stacks as f64) * self.bound_rules().param_f64(232, Self::DEFENSE_BONUS_PER_STACK)) * 100.0).round() as i64))
         } else {
             None
         }

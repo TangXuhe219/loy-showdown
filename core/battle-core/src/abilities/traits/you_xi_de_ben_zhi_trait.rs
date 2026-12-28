@@ -71,7 +71,7 @@ impl Trait for YouXiDeBenZhiTrait {
             "  [{}] 入场掷骰：{roll}/{} —— {}",
             Self::TRAIT_NAME,
             max,
-            dice_effect::effect_brief(stage, roll)
+            dice_effect::effect_brief_with_rules(ctx.battle_rules(), stage, roll)
         ));
     }
 }
@@ -127,12 +127,11 @@ impl YouXiDeBenZhiTrait {
                             StatusType::Freeze,
                             engine.rules().param_i32(729, 2),
                         );
-                        state.add_log(format!(
-                            "  [{}] 冰点数：{} 获得 2 层冻结",
+                        state.add_log(format!("  [{}] 冰点数：{} 获得 {v0} 层冻结",
                             Self::TRAIT_NAME,
-                            state.sides[opp].current_pet().spec.name
-                        ));
-                        Self::emit_effect_event(state, &holder_id, "回合结束对手+2冻结");
+                            state.sides[opp].current_pet().spec.name,
+                v0 = engine.rules().param_i32(729, 2)));
+                        Self::emit_effect_event(state, &holder_id, &format!("回合结束对手+{}冻结", engine.rules().param_i32(729, 2)));
                     }
                 }
                 // 二阶 10 点 幽：回合结束双方在场精灵失去 2 能量
@@ -140,21 +139,19 @@ impl YouXiDeBenZhiTrait {
                     for side in 0..2 {
                         Self::turn_end_lose_energy(state, side, engine.rules().param_i32(422, 2));
                     }
-                    state.add_log(format!(
-                        "  [{}] 幽点数：双方在场精灵失去 2 能量",
-                        Self::TRAIT_NAME
-                    ));
-                    Self::emit_effect_event(state, &holder_id, "回合结束双方-2能量");
+                    state.add_log(format!("  [{}] 幽点数：双方在场精灵失去 {v0} 能量",
+                        Self::TRAIT_NAME,
+                v0 = engine.rules().param_i32(422, 2)));
+                    Self::emit_effect_event(state, &holder_id, &format!("回合结束双方-{}能量", engine.rules().param_i32(422, 2)));
                 }
                 // 二阶 19 点 幻：回合结束敌方获得 2 层星陨印记
                 (dice_effect::STAGE2, 19) => {
                     state.apply_mark(opp, MarkType::Meteor, engine.rules().param_i32(730, 2));
-                    state.add_log(format!(
-                        "  [{}] 幻点数：{} 获得 2 层星陨印记",
+                    state.add_log(format!("  [{}] 幻点数：{} 获得 {v0} 层星陨印记",
                         Self::TRAIT_NAME,
-                        state.sides[opp].player_name()
-                    ));
-                    Self::emit_effect_event(state, &holder_id, "回合结束敌方+2星陨");
+                        state.sides[opp].player_name(),
+                v0 = engine.rules().param_i32(730, 2)));
+                    Self::emit_effect_event(state, &holder_id, &format!("回合结束敌方+{}星陨", engine.rules().param_i32(730, 2)));
                 }
                 // 二阶 20 点 大成功：自己回 20% 血 2 能量，对手扣 10% 血 1 能量
                 (dice_effect::STAGE2, 20) => {

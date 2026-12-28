@@ -43,7 +43,8 @@ impl Trait for ShaTanJiePaiTrait {
             // 水系技能后：置「下次行动草系 -3」标志。
             "water" => {
                 ctx.add_trait_buff(side_idx, Self::PENDING_KEY, 1);
-                ctx.add_log("  [沙滩节拍] 使用水系技能 → 下次行动草系技能能耗-3".to_string());
+                ctx.add_log(format!("  [沙滩节拍] 使用水系技能 → 下次行动草系技能能耗-{v0}",
+                v0 = self.bound_rules().param_i32(803, Self::COST_REDUCTION)));
             }
             _ => {}
         }

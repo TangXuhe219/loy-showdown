@@ -39,7 +39,7 @@ impl Trait for BaoShouPaiTrait {
         pet: &PetBattleState,
     ) -> Option<String> {
         if self.get_conditional_stat_bonus_with_state(_state, _side_idx, pet, "defense") > 0.0 {
-            Some("双防+80%".to_string())
+            Some(format!("双防+{}%", ((self.bound_rules().param_f64(127, Self::DEFENSE_BONUS_RATE)) * 100.0).round() as i64))
         } else {
             None
         }

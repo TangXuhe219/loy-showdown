@@ -71,11 +71,10 @@ impl Trait for HuaJianTrait {
         let used = ctx.get_trait_buff_stacks(defender_idx, Self::BUFF_KEY);
         ctx.add_trait_buff(defender_idx, Self::BUFF_KEY, used + ctx.battle_rules().param_i32(623, 1));
         ctx.add_moe_stacks(defender_idx, ctx.battle_rules().param_i32(117, 1));
-        ctx.add_log(format!(
-            "  [化茧] 免疫致命伤害，获得1层萌化（{}/{}）",
+        ctx.add_log(format!("  [化茧] 免疫致命伤害，获得{v0}层萌化（{}/{}）",
             used + ctx.battle_rules().param_i32(623, 1),
-            ctx.battle_rules().param_i32(529, Self::MAX_TRIGGERS)
-        ));
+            ctx.battle_rules().param_i32(529, Self::MAX_TRIGGERS),
+                v0 = ctx.battle_rules().param_i32(117, 1)));
     }
 }
 

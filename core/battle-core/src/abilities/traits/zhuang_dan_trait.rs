@@ -37,7 +37,7 @@ impl Trait for ZhuangDanTrait {
         pet: &PetBattleState,
     ) -> Option<String> {
         if self.get_conditional_stat_bonus(pet, "attack") > 0.0 {
-            Some("双攻+50%".to_string())
+            Some(format!("双攻+{}%", ((self.bound_rules().param_f64(238, Self::ATTACK_BONUS_RATE)) * 100.0).round() as i64))
         } else {
             None
         }

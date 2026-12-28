@@ -60,7 +60,7 @@ impl Trait for HuDuTrait {
         _pet: &PetBattleState,
     ) -> Option<String> {
         if Self::team_has_moe(state, side_idx) {
-            Some("双防+50%（队伍存在萌化）".to_string())
+            Some(format!("双防+{}%（队伍存在萌化）", ((self.bound_rules().param_f64(154, Self::BONUS)) * 100.0).round() as i64))
         } else {
             None
         }

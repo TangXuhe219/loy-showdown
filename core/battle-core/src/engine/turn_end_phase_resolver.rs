@@ -795,10 +795,9 @@ impl TurnEndPhaseResolver {
                         stacks: engine.rules().param_i32(705, 1),
                     });
                     let stacks = state.sides[side_idx].stacks_of(MarkType::ElectricInduction);
-                    state.add_log(format!(
-                        "  {} 受雷鸣影响，引电+1 (层数:{})",
-                        pet_name, stacks
-                    ));
+                    state.add_log(format!("  {} 受雷鸣影响，引电+{v0} (层数:{})",
+                        pet_name, stacks,
+                v0 = engine.rules().param_i32(705, 1)));
                     crate::engine::mark_effect_resolver::MarkEffectResolver::apply_induction_burst_if_due(
                         state, side_idx,
                     );
