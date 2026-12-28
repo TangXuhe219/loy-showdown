@@ -4990,6 +4990,54 @@ mod tests {
     }
 
     #[test]
+    fn ci_fu_polarization_uses_current_skill_types_before_rounding() {
+        use crate::models::buff::{BuffEntry, BuffKey, NegativeBuffType};
+
+        let damage = |ability, original: &str, replacement: Option<&str>, lowered: bool| {
+            let mut state = make_state(ability, Some("刺肤"), "脉冲光线", 10, "magical", None);
+            state.sides[1].current_pet_mut().spec.stats.attack = 223;
+            let pet = state.sides[0].current_pet_mut();
+            pet.spec.stats.defense = 208;
+            pet.spec.skills[0].r#type = "light".into();
+            pet.spec.skills.push(BattleSkillSpec {
+                name: "镜像反射".into(),
+                r#type: original.into(),
+                ..Default::default()
+            });
+            if let Some(element) = replacement {
+                pet.permanent_skill_name_replacements.insert(
+                    "镜像反射".into(),
+                    BattleSkillSpec {
+                        name: "复制结果".into(),
+                        r#type: element.into(),
+                        ..Default::default()
+                    },
+                );
+            }
+            if lowered {
+                pet.buffs.insert(
+                    BuffKey::Negative {
+                        negative_type: NegativeBuffType::DefenseDown,
+                        per_stack_value: 10,
+                        only_attack: false,
+                    },
+                    BuffEntry::negative(12),
+                );
+            }
+            use_skill(&mut state, &make_engine());
+            100 - state.sides[0].current_pet().current_hp
+        };
+
+        let polarized = Some("偏振");
+        assert_eq!(damage(None, "normal", None, false), 48);
+        assert_eq!(damage(polarized, "light", None, false), 48);
+        assert_eq!(damage(polarized, "normal", Some("light"), false), 48);
+        assert_eq!(damage(polarized, "normal", None, false), 29);
+        assert_eq!(damage(polarized, "light", Some("normal"), false), 29);
+        assert_eq!(damage(polarized, "light", Some("normal"), true), 63);
+    }
+
+    #[test]
     fn lock_still_applies_to_zero_power_and_status_releases() {
         for (name, category) in [("零威力", "physical"), ("引燃", "status")] {
             let mut state = make_state(None, Some("上锁"), name, 0, category, None);
