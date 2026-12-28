@@ -925,7 +925,7 @@ pub fn observe_dot_candidates(
                 "poison" | "poison_mark" => {
                     poison_tick_damage(max_hp, stacks, type_modifier, incoming)
                 }
-                "burn" => burn_tick_damage(max_hp, stacks, type_modifier, incoming),
+                "burn" => burn_tick_damage(engine.rules(), max_hp, stacks, type_modifier, incoming),
                 "parasite" => parasite_tick_damage(engine.rules(), max_hp, stacks, incoming),
                 _ => 0,
             };

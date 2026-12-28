@@ -4,15 +4,17 @@ use crate::models::battle_state::Weather;
 #[repr(usize)]
 enum IntSlot {
     FreezeStacks,
+    BurnDecayDivisor,
 }
 
-const INT_KEYS: [&str; 1] = ["weather.snow.freeze_stacks"];
+const INT_KEYS: [&str; 2] = ["weather.snow.freeze_stacks", "status.burn_decay_divisor"];
 #[repr(usize)]
 enum RateSlot {
     ParasiteTickDamage,
+    BurnTickDamage,
 }
 
-const RATE_KEYS: [&str; 1] = ["status.parasite_tick_damage"];
+const RATE_KEYS: [&str; 2] = ["status.parasite_tick_damage", "status.burn_tick_damage"];
 
 #[derive(Debug)]
 pub struct BattleRules {
@@ -43,13 +45,13 @@ fn collect<T: Copy, const N: usize>(
 }
 
 impl BattleRules {
-    pub const LAYOUT: u32 = 2;
+    pub const LAYOUT: u32 = 3;
     pub const SNOW_KEY: &'static str = INT_KEYS[0];
     // Used only by the original, unversioned constructor.
     pub(crate) const UPSTREAM: Self = Self {
         version: None,
-        ints: [Weather::SNOW_FREEZE_STACKS],
-        rates: [0.02],
+        ints: [Weather::SNOW_FREEZE_STACKS, 2],
+        rates: [0.02, 0.02],
     };
 
     pub fn load(
@@ -79,8 +81,18 @@ impl BattleRules {
     }
 
     #[inline]
+    pub fn burn_decay_divisor(&self) -> i32 {
+        self.ints[IntSlot::BurnDecayDivisor as usize]
+    }
+
+    #[inline]
     pub fn parasite_tick_damage(&self) -> f64 {
         self.rates[RateSlot::ParasiteTickDamage as usize]
+    }
+
+    #[inline]
+    pub fn burn_tick_damage(&self) -> f64 {
+        self.rates[RateSlot::BurnTickDamage as usize]
     }
 }
 
