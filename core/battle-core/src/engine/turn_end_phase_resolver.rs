@@ -45,8 +45,8 @@ pub(crate) fn burn_tick_damage(
 ///
 /// `base = floor(maxHp × 2% × 层数)`；`damage = floor(base × 受方减免)`。
 /// 寄生**不参与**属性克制（现有实现即如此），仅按受方减免结算。
-pub(crate) fn parasite_tick_damage(max_hp: i32, stacks: i32, incoming_modifier: f64) -> i32 {
-    let base = (max_hp as f64 * 0.02 * stacks as f64).floor() as i32;
+pub(crate) fn parasite_tick_damage(rules: &crate::balance::BattleRules, max_hp: i32, stacks: i32, incoming_modifier: f64) -> i32 {
+    let base = (max_hp as f64 * rules.parasite_tick_damage() * stacks as f64).floor() as i32;
     (base as f64 * incoming_modifier).floor() as i32
 }
 
@@ -557,7 +557,7 @@ impl TurnEndPhaseResolver {
             let pet = state.sides[side_idx].current_pet();
             let modifier = engine.ability_hooks.get_incoming_damage_modifier(
                 state, side_idx, "grass", DamageSource::StatusTick, 0);
-            (parasite_tick_damage(pet.max_hp, parasite_stacks, modifier), modifier)
+            (parasite_tick_damage(engine.rules(), pet.max_hp, parasite_stacks, modifier), modifier)
         };
         let actual = state.sides[side_idx].current_pet_mut().take_damage(damage);
         let name = state.sides[side_idx].current_pet().spec.name.clone();
@@ -1286,14 +1286,30 @@ mod tests {
         check(&mut base);
     }
 
+
+    #[test]
+    fn versioned_parasite_preview_matches_tick() {
+        let rules = crate::balance::sample("custom", 2, "status.parasite_tick_damage", 0.05, 0);
+        let engine = engine_with_traits().with_rules(std::sync::Arc::new(rules));
+        let mut state = create_test_state();
+        state.sides[0].current_pet_mut().add_status(StatusType::Parasite, 4);
+        let preview = crate::status_preview::preview_status_settlement(&state, &engine, 0, None);
+        let row = preview.statuses.iter().find(|row| row.kind == "parasite").unwrap();
+        assert_eq!(row.per_layer, 5);
+        assert_eq!(row.per_tick, 20);
+        assert_eq!(row.total, 20);
+        TurnEndPhaseResolver::apply_parasite_tick(&mut state, &engine, 0);
+        let pet = state.sides[0].current_pet();
+        assert_eq!(pet.current_hp, 100 - row.total);
+    }
+
     #[test]
     fn snow_versions_isolate_preview_tick_and_sentinel() {
         use crate::balance::BattleRules;
         use std::sync::Arc;
 
         fn rules(version: &str, stacks: i32) -> Arc<BattleRules> {
-            let rows = [(BattleRules::SNOW_KEY, stacks)];
-            Arc::new(BattleRules::load(version, BattleRules::LAYOUT, &rows).unwrap())
+            Arc::new(crate::balance::sample(version, stacks, "", 0.0, 0))
         }
 
         fn run(engine: &BattleEngine) -> (i32, i32, i32, bool) {

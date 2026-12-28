@@ -1,102 +1,144 @@
-//! 对局参数。宿主解析版本及来源，Core 只在装载时解析键名，结算时按类型索引。
-//! 布局号用于解释输入，不把进程内下标写进快照。
-
+//! Versioned status parameters. Each layout requires a complete set of named rows.
 use crate::models::battle_state::Weather;
 
-#[derive(Clone, Copy)]
 #[repr(usize)]
 enum IntSlot {
-    SnowFreezeStacks,
+    FreezeStacks,
 }
 
-const INT_COUNT: usize = IntSlot::SnowFreezeStacks as usize + 1;
+const INT_KEYS: [&str; 1] = ["weather.snow.freeze_stacks"];
+#[repr(usize)]
+enum RateSlot {
+    ParasiteTickDamage,
+}
 
-/// 已校验的不可变战斗参数。第一版只接入雪天基础冻结层数，单位为层。
+const RATE_KEYS: [&str; 1] = ["status.parasite_tick_damage"];
+
 #[derive(Debug)]
 pub struct BattleRules {
     version: Option<String>,
-    ints: [i32; INT_COUNT],
+    ints: [i32; INT_KEYS.len()],
+    rates: [f64; RATE_KEYS.len()],
+}
+
+fn collect<T: Copy, const N: usize>(
+    keys: &[&str; N],
+    rows: &[(&str, T)],
+    valid: impl Fn(usize, T) -> bool,
+) -> Result<[T; N], &'static str> {
+    let mut slots = [None; N];
+    for &(key, value) in rows {
+        let i = keys.iter().position(|&k| k == key).ok_or("unknown key or wrong type")?;
+        if !valid(i, value) {
+            return Err("out of range");
+        }
+        if slots[i].replace(value).is_some() {
+            return Err("duplicate key");
+        }
+    }
+    if slots.iter().any(Option::is_none) {
+        return Err("missing key");
+    }
+    Ok(slots.map(Option::unwrap))
 }
 
 impl BattleRules {
-    pub const LAYOUT: u32 = 1;
-    pub const SNOW_KEY: &'static str = "weather.snow.freeze_stacks";
-
-    // 只有未请求外部版本的原版入口使用原规则。load 出错不会选择该值。
+    pub const LAYOUT: u32 = 2;
+    pub const SNOW_KEY: &'static str = INT_KEYS[0];
+    // Used only by the original, unversioned constructor.
     pub(crate) const UPSTREAM: Self = Self {
         version: None,
         ints: [Weather::SNOW_FREEZE_STACKS],
+        rates: [0.02],
     };
 
-    /// 宿主负责将版本标识绑定到唯一内容。拒绝部分覆盖，整数类型由签名约束。
     pub fn load(
         version: &str,
         layout: u32,
         values: &[(&str, i32)],
+        rates: &[(&str, f64)],
     ) -> Result<Self, &'static str> {
         if version.is_empty() || version.trim() != version {
-            return Err("参数版本为空或带首尾空白");
+            return Err("invalid version");
         }
         if layout != Self::LAYOUT {
-            return Err("参数布局不匹配");
+            return Err("layout mismatch");
         }
-        let mut ints = [0; INT_COUNT];
-        let mut seen = [false; INT_COUNT];
-        for &(key, value) in values {
-            let slot = match key {
-                Self::SNOW_KEY => IntSlot::SnowFreezeStacks,
-                _ => return Err("未知整数参数"),
-            };
-            let i = slot as usize;
-            if seen[i] {
-                return Err("整数参数重复");
-            }
-            match slot {
-                IntSlot::SnowFreezeStacks if !(1..=10_000).contains(&value) => {
-                    return Err("雪天冻结层数越界");
-                }
-                _ => {}
-            }
-            ints[i] = value;
-            seen[i] = true;
-        }
-        if seen.contains(&false) {
-            return Err("整数参数缺项");
-        }
-        Ok(Self { version: Some(version.to_owned()), ints })
+        let ints = collect(&INT_KEYS, values, |_, v| (1..=10_000).contains(&v))?;
+        let rates = collect(&RATE_KEYS, rates, |_, v| v.is_finite() && (0.0..=1.0).contains(&v))?;
+        Ok(Self { version: Some(version.to_owned()), ints, rates })
     }
 
-    /// 原版入口没有宿主提供的版本标识。
     pub fn version(&self) -> Option<&str> {
         self.version.as_deref()
     }
 
     #[inline]
     pub fn snow_freeze_stacks(&self) -> i32 {
-        self.ints[IntSlot::SnowFreezeStacks as usize]
+        self.ints[IntSlot::FreezeStacks as usize]
+    }
+
+    #[inline]
+    pub fn parasite_tick_damage(&self) -> f64 {
+        self.rates[RateSlot::ParasiteTickDamage as usize]
     }
 }
 
 #[cfg(test)]
+pub(crate) fn sample(
+    version: &str,
+    snow: i32,
+    changed: &str,
+    rate: f64,
+    amount: i32,
+) -> BattleRules {
+    let mut ints = std::array::from_fn::<_, { INT_KEYS.len() }, _>(|j| (INT_KEYS[j], BattleRules::UPSTREAM.ints[j]));
+    ints[0].1 = snow;
+    let mut rates = std::array::from_fn::<_, { RATE_KEYS.len() }, _>(|j| (RATE_KEYS[j], BattleRules::UPSTREAM.rates[j]));
+    if !changed.is_empty() {
+        rates.iter_mut().find(|r| r.0 == changed).unwrap().1 = rate;
+        if amount > 0 {
+            let last = ints.iter_mut().find(|row| row.0.split('.').nth(1).unwrap().split('_').next() == changed.split('.').nth(1).unwrap().split('_').next()).unwrap();
+            last.1 = amount;
+        }
+    }
+    BattleRules::load(version, BattleRules::LAYOUT, &ints, &rates).unwrap()
+}
+
+#[cfg(test)]
 mod tests {
-    use super::BattleRules;
+    use super::*;
 
     #[test]
-    fn snow_rules_reject_invalid_input() {
-        let key = BattleRules::SNOW_KEY;
-        let layout = BattleRules::LAYOUT;
-        let one = [(key, 1)];
-        assert!(BattleRules::load(" ", layout, &one).is_err());
-        assert!(BattleRules::load("v", layout + 1, &one).is_err());
-        assert!(BattleRules::load("v", layout, &[]).is_err());
-        assert!(BattleRules::load("v", layout, &[("unknown", 1)]).is_err());
-        assert!(BattleRules::load("v", layout, &[(key, 1), (key, 1)]).is_err());
-        for bad in [-1, 0, 10_001] {
-            assert!(BattleRules::load("v", layout, &[(key, bad)]).is_err());
+    fn rules_require_complete_typed_rows() {
+        let l = BattleRules::LAYOUT;
+        let mut ints = INT_KEYS.map(|k| (k, 1));
+        let mut rates = RATE_KEYS.map(|k| (k, 0.5));
+        let load = BattleRules::load;
+        for version in ["", " ", " v"] {
+            assert!(load(version, l, &ints, &rates).is_err());
         }
-        for valid in [1, 10_000] {
-            let rules = BattleRules::load("v", layout, &[(key, valid)]).unwrap();
-            assert_eq!(rules.snow_freeze_stacks(), valid);
+        assert!(load("v", l - 1, &ints, &rates).is_err());
+        assert!(load("v", l, &ints[1..], &rates).is_err());
+        assert!(load("v", l, &ints, &rates[1..]).is_err());
+        assert!(load("v", l, &ints, &rates.repeat(2)).is_err());
+        assert!(load("v", l, &ints.repeat(2), &rates).is_err());
+        assert!(load("v", l, &[(RATE_KEYS[0], 1)], &rates).is_err());
+        for j in 0..ints.len() {
+            for bad in [-1, 0, 10_001] {
+                ints[j].1 = bad;
+                assert!(load("v", l, &ints, &rates).is_err());
+            }
+            ints[j].1 = 1;
         }
+        for j in 0..rates.len() {
+            for bad in [f64::NAN, f64::INFINITY, -0.1, 1.1] {
+                rates[j].1 = bad;
+                assert!(load("v", l, &ints, &rates).is_err());
+            }
+            rates[j].1 = 1.0;
+        }
+        rates.reverse();
+        assert!(load("v", l, &ints, &rates).is_ok());
     }
 }
