@@ -651,17 +651,43 @@ pub fn calculate_final_modifier(
     result
 }
 
+/// Coefficients shared by projection, execution and observation.
+#[derive(Clone, Copy, Debug)]
+pub struct DamageFormula {
+    rate: f64,
+    offset: f64,
+    divisor: f64,
+    curve: i32,
+}
+
+impl DamageFormula {
+    pub const LEGACY: Self = Self { rate: 45.0, offset: 10.0, divisor: 41.0, curve: 24 };
+
+    pub fn new(rate: f64, offset: f64, divisor: f64, curve: i32) -> Result<Self, &'static str> {
+        if ![rate, offset, divisor].iter().all(|v| (0.000001..=10000.0).contains(v))
+            || !(1..=10000).contains(&curve) {
+            return Err("invalid damage coefficients");
+        }
+        Ok(Self { rate, offset, divisor, curve })
+    }
+
+    pub fn coefficient(self, level: i32) -> f64 {
+        (f64::from(level) * self.rate / 100.0 + self.offset) / self.divisor
+    }
+
+    pub fn mark_power(self, stacks: i32) -> i32 {
+        assert!(stacks >= 0);
+        if stacks == 0 { return 0; }
+        let n = i64::from(stacks);
+        (n * n + i64::from(self.curve) * (n - 1)).min(i64::from(i32::MAX)) as i32
+    }
+}
+
 /// 计算星陨印记威力。
 ///
 /// Power = X² + 24X - 24，X 为星陨印记层数。
 pub fn calculate_starfall_mark_power(stacks: i32) -> i32 {
-    assert!(stacks >= 0, "星陨印记层数不能小于 0");
-
-    if stacks == 0 {
-        return 0;
-    }
-
-    stacks * stacks + 24 * stacks - 24
+    DamageFormula::LEGACY.mark_power(stacks)
 }
 
 /// 伤害等级系数 = (等级×45/100 + 10) / 41。
@@ -671,11 +697,21 @@ pub fn calculate_starfall_mark_power(stacks: i32) -> i32 {
 /// 时按本式外推，收敛路径与数据债登记见 docs/数据债台账.md（下赛季非 60 精灵
 /// 上线后用反解链实测校准）。
 pub fn level_coefficient(level: i32) -> f64 {
-    (f64::from(level) * 45.0 / 100.0 + 10.0) / 41.0
+    DamageFormula::LEGACY.coefficient(level)
 }
 
 /// 计算最终伤害。
 pub fn calculate_damage(
+    attacker: &PetStats,
+    defender: &PetStats,
+    skill: &Skill,
+    context: &BattleContext,
+) -> DamageResult {
+    calculate_damage_with_formula(DamageFormula::LEGACY, attacker, defender, skill, context)
+}
+
+pub fn calculate_damage_with_formula(
+    formula: DamageFormula,
     attacker: &PetStats,
     defender: &PetStats,
     skill: &Skill,
@@ -700,7 +736,7 @@ pub fn calculate_damage(
 
     // base_power_zone <= 0 时返回 0 伤害
     if base_power_zone <= 0 {
-        let level_coefficient = level_coefficient(context.attacker_level);
+        let level_coefficient = formula.coefficient(context.attacker_level);
         return DamageResult {
             damage: 0,
             hp_percent: 0.0,
@@ -727,7 +763,7 @@ pub fn calculate_damage(
 
     // effective_power <= 0 时返回 0 伤害
     if effective_power <= 0 {
-        let level_coefficient = level_coefficient(context.attacker_level);
+        let level_coefficient = formula.coefficient(context.attacker_level);
         return DamageResult {
             damage: 0,
             hp_percent: 0.0,
@@ -752,7 +788,7 @@ pub fn calculate_damage(
         * context.type_modifier
         * context.attack_defense_rank_modifier;
 
-    let level_coefficient = level_coefficient(context.attacker_level);
+    let level_coefficient = formula.coefficient(context.attacker_level);
 
     let raw_damage = attack_value as f64
         * display_power
@@ -801,6 +837,23 @@ pub fn calculate_starfall_mark_explosion(
     type_modifier: f64,
     damage_reduce: f64,
 ) -> StarfallMarkResult {
+    calculate_starfall_mark_explosion_with_formula(DamageFormula::LEGACY, attacker, defender, trigger_category, stacks, attacker_level, attack_increase_rate, defense_decrease_rate, defense_increase_rate, attack_decrease_rate, type_modifier, damage_reduce)
+}
+
+pub fn calculate_starfall_mark_explosion_with_formula(
+    formula: DamageFormula,
+    attacker: &PetStats,
+    defender: &PetStats,
+    trigger_category: SkillCategory,
+    stacks: i32,
+    attacker_level: i32,
+    attack_increase_rate: f64,
+    defense_decrease_rate: f64,
+    defense_increase_rate: f64,
+    attack_decrease_rate: f64,
+    type_modifier: f64,
+    damage_reduce: f64,
+) -> StarfallMarkResult {
     validate_pet_stats(attacker);
     validate_pet_stats(defender);
 
@@ -820,7 +873,7 @@ pub fn calculate_starfall_mark_explosion(
         "星陨印记减伤 DmgReduce 必须在 0 到 1 之间"
     );
 
-    let power = calculate_starfall_mark_power(stacks);
+    let power = formula.mark_power(stacks);
 
     let attack_value = match trigger_category {
         SkillCategory::Physical => attacker.attack,
@@ -839,7 +892,7 @@ pub fn calculate_starfall_mark_explosion(
 
     let attack_defense_rank_modifier = attack_correction / defense_correction;
 
-    let level_coefficient = level_coefficient(attacker_level);
+    let level_coefficient = formula.coefficient(attacker_level);
 
     let raw_damage = power as f64
         * ((attack_value as f64 * attack_correction) / (defense_value as f64 * defense_correction))

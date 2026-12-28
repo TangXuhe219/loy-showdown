@@ -1284,6 +1284,51 @@ mod tests {
     }
 
     #[test]
+    fn array_bound_pet_and_preview_use_same_threshold_after_restore() {
+        use crate::parameters::{Parameters, SCHEMA};
+        use crate::abilities::trait_speed_preview::trait_speed_bonus_preview_with_rules;
+        use std::sync::Arc;
+        let (mut ints, rates) = crate::parameters::tests::inputs();
+        for (key, value) in [("status.freeze_percent", 13), ("alert.speed", 42),
+                             ("SkillEffectRegistry.default_registry.毒针.1", 7)] {
+            ints.iter_mut().find(|r| r.0 == key).unwrap().1 = value;
+        }
+        let params = Parameters::load(SCHEMA, &ints, &rates).unwrap();
+        let rules = Arc::new(crate::balance::sample("pet", 2, "", 0.0, 0)
+            .with_parameters(params).unwrap());
+        let engine = engine_with_traits().with_rules(rules.clone());
+        let mut state = create_test_state();
+        state.weather = Weather::Snow;
+        state.weather_turns = 2;
+        let pet = state.sides[0].current_pet_mut();
+        pet.max_hp = 100;
+        pet.current_hp = 100;
+        engine.bind_state_parameters(&mut state);
+        let preview = crate::status_preview::preview_status_settlement(&state, &engine, 0, None);
+        assert_eq!(preview.freeze.line_after_weather, 26);
+        TurnEndPhaseResolver::apply_side_weather(&mut state, &engine, 0);
+        let pet = state.sides[0].current_pet();
+        assert_eq!(pet.freeze_death_floor(), 26);
+        assert_eq!(trait_speed_bonus_preview_with_rules("哨兵", &rules)[0].flat_value, Some(42));
+        let mut poison = create_test_state();
+        let spec = crate::models::battle_skill_spec::BattleSkillSpec {
+            name: "毒针".into(), ..Default::default()
+        };
+        crate::engine::skill_effect_handler::SkillEffectHandler::handle_after_damage(
+            &mut poison, &engine.skill_effect_registry, 0, 1, &spec,
+            &crate::models::damage_result::DamageResult::new(0, 0, 0, 1.0, 1, 0),
+        );
+        assert_eq!(poison.sides[1].current_pet().status_stacks(StatusType::Poison), 7);
+        let bytes = serde_json::to_vec(&state).unwrap();
+        let mut restored: BattleState = serde_json::from_slice(&bytes).unwrap();
+        assert!(restored.sides[0].current_pet().parameter_source.is_none());
+        engine.bind_state_parameters(&mut restored);
+        assert_eq!(restored.sides[0].current_pet().freeze_death_floor(), 26);
+        engine_with_traits().bind_state_parameters(&mut restored);
+        assert_eq!(restored.sides[0].current_pet().freeze_death_floor(), 10);
+    }
+
+    #[test]
     fn named_status_amounts_reach_skills_counters_and_traits() {
         use crate::balance::{sample, STATUS_FIELDS};
         use crate::engine::skill_effect_handler::SkillEffectHandler;

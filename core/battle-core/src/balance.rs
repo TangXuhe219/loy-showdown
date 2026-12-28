@@ -492,3 +492,20 @@ macro_rules! bind_handler {
     };
 }
 pub(crate) use bind_handler;
+
+impl BattleRules {
+    pub(crate) fn freeze_line(&self, max_hp: i32, stacks: i32) -> i32 {
+        let percent = self.param_i32(812, 5);
+        let line = i128::from(max_hp) * i128::from(stacks) * i128::from(percent) / 100;
+        line.clamp(0, i128::from(i32::MAX)) as i32
+    }
+}
+
+impl BattleRules {
+    pub fn damage_formula(&self) -> damage_core::DamageFormula {
+        damage_core::DamageFormula::new(
+            self.param_f64(259, 45.0), self.param_f64(258, 10.0),
+            self.param_f64(257, 41.0), self.param_i32(861, 24),
+        ).expect("validated damage coefficient schema")
+    }
+}

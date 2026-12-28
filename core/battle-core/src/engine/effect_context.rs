@@ -704,7 +704,7 @@ pub trait EffectContext {
             } else {
                 0
             };
-            let floor = (self.get_max_hp(side) as i64) * (projected as i64) * 5 / 100;
+            let floor = i64::from(self.battle_rules().freeze_line(self.get_max_hp(side), projected));
             return (predicted as i64) + floor > hp as i64;
         }
         false

@@ -2397,6 +2397,7 @@ mod tests {
             permanent_buffs: HashMap::new(),
             permanent_debuffs: HashMap::new(),
             moe_stacks: 0, induction_stacks: 0,
+            parameter_source: None,
             freeze_energy_cost_delta_this_turn: 0,
             retains_leader_traits: false,
             evolution_stage_index: None,

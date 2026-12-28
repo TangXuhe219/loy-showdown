@@ -1238,7 +1238,11 @@ impl SkillPhaseResolver {
     /// 同回合**首次施加**印记抑制（`dragon_mark_applied_turn == 当前回合` → 跳过），
     /// 刷新（旧回合号）正常触发。攻击路径与状态/防御路径都调用（龙威即状态 3 费）。
     fn resolve_dragon_mark_buff(state: &mut BattleState, attacker_idx: usize, skill: &BattleSkillSpec) {
-        if state.sides[attacker_idx].current_pet().fainted || skill.energy_cost != 3 {
+        let source = state.sides[attacker_idx].pets.get(state.sides[attacker_idx].current_idx)
+            .and_then(|pet| pet.parameter_source.clone());
+        static ORIGINAL: crate::balance::BattleRules = crate::balance::BattleRules::UPSTREAM;
+        let parameters = source.as_deref().unwrap_or(&ORIGINAL);
+        if state.sides[attacker_idx].current_pet().fainted || skill.energy_cost != parameters.param_i32(486, 3) {
             return;
         }
         if state.sides[attacker_idx]

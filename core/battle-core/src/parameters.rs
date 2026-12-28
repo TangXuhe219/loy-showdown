@@ -11,10 +11,11 @@ fn collect<T: Copy + PartialOrd>(
     schema: &[(&str, T, T)], rows: &[(&str, T)],
 ) -> Result<Box<[T]>, &'static str> {
     if rows.len() != schema.len() { return Err("incorrect parameter count"); }
+    let slots: std::collections::HashMap<_, _> = schema.iter().enumerate()
+        .map(|(i, row)| (row.0, i)).collect();
     let mut values = vec![None; schema.len()];
     for &(name, value) in rows {
-        let slot = schema.binary_search_by_key(&name, |row| row.0)
-            .map_err(|_| "unknown or mistyped parameter")?;
+        let &slot = slots.get(name).ok_or("unknown or mistyped parameter")?;
         let (_, lo, hi) = schema[slot];
         if !(lo <= value && value <= hi) { return Err("parameter outside bounds"); }
         if values[slot].replace(value).is_some() { return Err("duplicate parameter"); }
@@ -37,7 +38,7 @@ impl Parameters {
 }
 
 
-pub const SCHEMA: &str = "2f173b67d4a972389291e4b63f2939f99d70721b270cd63a084cd5909a7d6d64";
+pub const SCHEMA: &str = "083550bb6934b8dfd7ad7781dcb9ff2598a8c3cd362f992ea5894591a0a227ad";
 pub const INTEGERS: &[(&str, i32, i32)] = &[
     ("AnMianTrait.get_self_cost_increase.amount.1", 1, 10000),
     ("AnMianTrait.on_turn_end.gain_energy.1", 1, 10000),
@@ -884,6 +885,23 @@ pub const INTEGERS: &[(&str, i32, i32)] = &[
     ("zhuo_mi_cang_trait.cost_delta", 1, 10000),
     ("zi_you_piao_trait.extra_hits_per_moe", 1, 10000),
     ("zuo_e_meng_trait.lose_amount", 1, 10000),
+    ("buff.power_unit", 1, 10000),
+    ("buff.speed_unit", 1, 10000),
+    ("ice_drill.speed", 1, 10000),
+    ("mark.dark_decay", 1, 100),
+    ("mark.random_stage_count", 1, 6),
+    ("painting.speed", 1, 10000),
+    ("pet_battle_state.level_max", 1, 1000),
+    ("pet_battle_state.level_per_down_stack", 1, 1000),
+    ("pvp.MarkEffectResolver.apply_dragon_mark_buff.1", 1, 10000),
+    ("pvp.MarkEffectResolver.get_skill_power_modifiers.1", 1, 10000),
+    ("pvp.MarkEffectResolver.get_speed_delta.1", 1, 10000),
+    ("pvp.PetBattleState.effective_stat_parts.1", 1, 10000),
+    ("pvp.PetBattleState.heal.1", 1, 10000),
+    ("pvp.trait_speed_preview.trait_speed_bonus_preview.3", 1, 10000),
+    ("status.induction_cost", 1, 10000),
+    ("water_wing.discount_cap", 0, 999),
+    ("formula.starfall_curve", 1, 10000),
 ];
 pub const RATES: &[(&str, f64, f64)] = &[
     ("AnTuXiSkillEffect.lifesteal_rate.factor.1", 0.0, 100.0),
@@ -1127,19 +1145,38 @@ pub const RATES: &[(&str, f64, f64)] = &[
     ("zhuang_dan_trait.attack_bonus_rate", 0.0, 100.0),
     ("zhui_xing_trait.power_bonus_per_stack", 0.0, 100.0),
     ("zui_hao_de_huo_ban_trait.bonus_per_stack", 0.0, 100.0),
+    ("QiYueDeXingZhuangTrait.attack_defense_speed_pct.factor.1", 0.0, 100.0),
+    ("QiYueDeXingZhuangTrait.attack_defense_speed_pct.factor.2", 0.0, 100.0),
+    ("QiYueDeXingZhuangTrait.attack_defense_speed_pct.factor.3", 0.0, 100.0),
+    ("QiYueDeXingZhuangTrait.attack_defense_speed_pct.factor.4", 1.0, 100.0),
+    ("formula.hp_level", 1e-06, 10000.0),
+    ("formula.other_level", 1e-06, 10000.0),
+    ("formula.stat_offset", 1e-06, 10000.0),
+    ("ke_qiu_trait.life_steal_rate_per_stack", 0.0, 10000.0),
+    ("mark.charge", 0.0, 10000.0),
+    ("mark.thorn_hp", 0.0, 10000.0),
+    ("mark.wind", 0.0, 10000.0),
+    ("pvp.MarkEffectResolver.get_skill_power_modifiers.2", 0.0, 10000.0),
+    ("pvp.PetBattleState.life_steal_rate.1", 0.0, 10000.0),
+    ("pvp.PetBattleState.life_steal_rate.2", 0.0, 10000.0),
+    ("status.induction_hp", 0.0, 10000.0),
+    ("tan_de_wu_yan_trait.life_steal_rate_per_stack", 0.0, 10000.0),
+    ("formula.defense_factor", 0.000001, 10000.0),
+    ("formula.level_offset", 0.000001, 10000.0),
+    ("formula.level_rate", 0.000001, 10000.0),
 ];
 const STAT_CUTS: &[usize] = &[770, 782, 784, 786, 788, 772, 774, 776, 778];
 const WEIGHT_CUTS: &[usize] = &[194, 195, 196, 197, 198];
 const DIFFERENCE_CUTS: &[usize] = &[204, 190, 191, 192, 193];
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::balance::{sample, BattleRules};
     use crate::abilities::skill_effect_registry::SkillEffectRegistry;
     use std::sync::Arc;
 
-    fn inputs() -> (Vec<(&'static str, i32)>, Vec<(&'static str, f64)>) {
+    pub(crate) fn inputs() -> (Vec<(&'static str, i32)>, Vec<(&'static str, f64)>) {
         let mut ints: Vec<_> = INTEGERS.iter().map(|&(key, lo, _)| (key, lo)).collect();
         let mut rates: Vec<_> = RATES.iter().map(|&(key, lo, _)| (key, lo)).collect();
         for (i, &slot) in STAT_CUTS.iter().enumerate() { ints[slot].1 = i as i32 + 1; }

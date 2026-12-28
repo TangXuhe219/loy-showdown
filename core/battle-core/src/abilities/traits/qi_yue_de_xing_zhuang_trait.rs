@@ -39,14 +39,14 @@ const VAMPIRISM_KEY: &str = "契约的形状-暗星球";
 
 impl QiYueDeXingZhuangTrait {
     /// 攻防速百分比（普通/高级/国王球；halved 减半）。
-    fn attack_defense_speed_pct(key: &str, halved: bool) -> Option<f64> {
+    fn attack_defense_speed_pct(rules: &crate::balance::BattleRules, key: &str, halved: bool) -> Option<f64> {
         let base = match key {
-            "普通球" => 0.05,
-            "高级球" => 0.10,
-            "国王球" => 0.15,
+            "普通球" => rules.param_f64(241, 0.05),
+            "高级球" => rules.param_f64(242, 0.10),
+            "国王球" => rules.param_f64(243, 0.15),
             _ => return None,
         };
-        Some(if halved { base / 2.0 } else { base })
+        Some(if halved { base / rules.param_f64(244, 2.0) } else { base })
     }
 
     /// 棱镜球随机选球（确定性伪随机，CORR-BATTLE-001；调用点传入站点种子）。
@@ -121,7 +121,7 @@ impl QiYueDeXingZhuangTrait {
                 // 攻防速复合增益（特性增益通道，key 编码球名 + 可选 -halved）
                 let key = format!("{KEY_PREFIX}{}{halved_suffix}", ball.label());
                 ctx.add_trait_buff(side_idx, &key, 1);
-                let pct = Self::attack_defense_speed_pct(ball.label(), halved)
+                let pct = Self::attack_defense_speed_pct(ctx.battle_rules(), ball.label(), halved)
                     .unwrap_or(0.05)
                     * 100.0;
                 ctx.add_log(format!(
@@ -283,12 +283,12 @@ impl Trait for QiYueDeXingZhuangTrait {
         for ball in ["普通球", "高级球", "国王球"] {
             if let Some(&stacks) = pet.trait_buffs.get(&format!("{KEY_PREFIX}{ball}")) {
                 if stacks > 0 {
-                    return Self::attack_defense_speed_pct(ball, false).unwrap_or(0.0);
+                    return Self::attack_defense_speed_pct(pet.parameter_rules(), ball, false).unwrap_or(0.0);
                 }
             }
             if let Some(&stacks) = pet.trait_buffs.get(&format!("{KEY_PREFIX}{ball}{HALVED_SUFFIX}")) {
                 if stacks > 0 {
-                    return Self::attack_defense_speed_pct(ball, true).unwrap_or(0.0);
+                    return Self::attack_defense_speed_pct(pet.parameter_rules(), ball, true).unwrap_or(0.0);
                 }
             }
         }

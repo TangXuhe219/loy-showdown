@@ -876,6 +876,7 @@ mod tests {
             cumulative_energy_spent: 0,
             delayed_gain_energy: 0,
             moe_stacks: 0,
+            parameter_source: None,
             freeze_energy_cost_delta_this_turn: 0,
             retains_leader_traits: false,
             evolution_stage_index: None,

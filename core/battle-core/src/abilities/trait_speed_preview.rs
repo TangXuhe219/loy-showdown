@@ -48,8 +48,20 @@ pub fn trait_speed_bonus_preview_for_ball(
     trait_name: &str,
     ball: &str,
 ) -> Vec<TraitSpeedBonusEntry> {
+    trait_speed_bonus_preview_for_ball_with_rules(trait_name, ball, &crate::balance::BattleRules::UPSTREAM)
+}
+
+pub fn trait_speed_bonus_preview_for_ball_with_rules(trait_name: &str, ball: &str, rules: &crate::balance::BattleRules) -> Vec<TraitSpeedBonusEntry> {
+    let mut entries = trait_speed_bonus_preview_for_ball_inner(trait_name, ball, rules);
+    if rules.has_parameters() {
+        for entry in &mut entries { entry.description = "版本化速度加成"; }
+    }
+    entries
+}
+
+fn trait_speed_bonus_preview_for_ball_inner(trait_name: &str, ball: &str, rules: &crate::balance::BattleRules) -> Vec<TraitSpeedBonusEntry> {
     if trait_name != "契约的形状" {
-        return trait_speed_bonus_preview(trait_name);
+        return trait_speed_bonus_preview_with_rules(trait_name, rules);
     }
     use crate::models::ball_type::BallType;
     let entry = |kind: &'static str, flat: Option<i32>, mult: Option<f64>, desc: &'static str| {
@@ -63,10 +75,10 @@ pub fn trait_speed_bonus_preview_for_ball(
         }
     };
     match BallType::from(ball) {
-        BallType::Normal => vec![entry("multiplier", None, Some(0.05), "普通球+5%")],
-        BallType::Advanced => vec![entry("multiplier", None, Some(0.10), "高级球+10%")],
-        BallType::King => vec![entry("multiplier", None, Some(0.15), "国王球+15%")],
-        BallType::Insulated => vec![entry("flat", Some(50), None, "绝缘球+50")],
+        BallType::Normal => vec![entry("multiplier", None, Some(rules.param_f64(241, 0.05)), "普通球+5%")],
+        BallType::Advanced => vec![entry("multiplier", None, Some(rules.param_f64(242, 0.10)), "高级球+10%")],
+        BallType::King => vec![entry("multiplier", None, Some(rules.param_f64(243, 0.15)), "国王球+15%")],
+        BallType::Insulated => vec![entry("flat", Some(rules.param_i32(245, 50)), None, "绝缘球+50")],
         _ => Vec::new(),
     }
 }
@@ -74,6 +86,18 @@ pub fn trait_speed_bonus_preview_for_ball(
 /// 查询特性速度加成预览条目（顺序即 UI 展示顺序，通常从低到高）。
 /// 空数组 = 该特性无速度加成。
 pub fn trait_speed_bonus_preview(trait_name: &str) -> Vec<TraitSpeedBonusEntry> {
+    trait_speed_bonus_preview_with_rules(trait_name, &crate::balance::BattleRules::UPSTREAM)
+}
+
+pub fn trait_speed_bonus_preview_with_rules(trait_name: &str, rules: &crate::balance::BattleRules) -> Vec<TraitSpeedBonusEntry> {
+    let mut entries = trait_speed_bonus_preview_inner(trait_name, rules);
+    if rules.has_parameters() {
+        for entry in &mut entries { entry.description = "版本化速度加成"; }
+    }
+    entries
+}
+
+fn trait_speed_bonus_preview_inner(trait_name: &str, rules: &crate::balance::BattleRules) -> Vec<TraitSpeedBonusEntry> {
     match trait_name {
         // 稀兽花宝（#59 兽花蕾）：电血脉 speedUp 10 层 = +100
         "稀兽花宝" => vec![TraitSpeedBonusEntry {
@@ -89,7 +113,7 @@ pub fn trait_speed_bonus_preview(trait_name: &str) -> Vec<TraitSpeedBonusEntry> 
             trait_name: "哨兵",
             kind: "flat",
             stacks: 1,
-            flat_value: Some(50),
+            flat_value: Some(rules.param_i32(460, 50)),
             multiplier: None,
             description: "特性+50",
         }],
@@ -98,7 +122,7 @@ pub fn trait_speed_bonus_preview(trait_name: &str) -> Vec<TraitSpeedBonusEntry> 
             trait_name: "契约的形状",
             kind: "flat",
             stacks: 1,
-            flat_value: Some(50),
+            flat_value: Some(rules.param_i32(245, 50)),
             multiplier: None,
             description: "绝缘球+50",
         }],
@@ -106,9 +130,9 @@ pub fn trait_speed_bonus_preview(trait_name: &str) -> Vec<TraitSpeedBonusEntry> 
         "虫群鼓舞" => vec![TraitSpeedBonusEntry {
             trait_name: "虫群鼓舞",
             kind: "multiplier",
-            stacks: 5,
+            stacks: rules.param_i32(858, 5),
             flat_value: None,
-            multiplier: Some(0.1),
+            multiplier: Some(rules.param_f64(134, 0.1)),
             description: "特性+50%（5只虫系队友×10%）",
         }],
         // 迪莫家族：攻防速 +20%（速度部分）
@@ -117,7 +141,7 @@ pub fn trait_speed_bonus_preview(trait_name: &str) -> Vec<TraitSpeedBonusEntry> 
             kind: "multiplier",
             stacks: 1,
             flat_value: None,
-            multiplier: Some(0.2),
+            multiplier: Some(rules.param_f64(240, 0.2)),
             description: "特性+20%",
         }],
         // 先知（黑猫巫师）：回合开始若敌方技能可击败自己 +50/层，逐回合可叠加
@@ -126,7 +150,7 @@ pub fn trait_speed_bonus_preview(trait_name: &str) -> Vec<TraitSpeedBonusEntry> 
             trait_name: "先知",
             kind: "flat",
             stacks: 1,
-            flat_value: Some(50),
+            flat_value: Some(rules.param_i32(460, 50)),
             multiplier: None,
             description: "特性+50/层（可叠加）",
         }],
@@ -135,7 +159,7 @@ pub fn trait_speed_bonus_preview(trait_name: &str) -> Vec<TraitSpeedBonusEntry> 
             trait_name: "变形活画",
             kind: "flat",
             stacks: 1,
-            flat_value: Some(5),
+            flat_value: Some(rules.param_i32(850, 5)),
             multiplier: None,
             description: "敌方每1层增益+5（可叠加）",
         }],
@@ -145,15 +169,15 @@ pub fn trait_speed_bonus_preview(trait_name: &str) -> Vec<TraitSpeedBonusEntry> 
                 trait_name: "预警",
                 kind: "flat",
                 stacks: 1,
-                flat_value: Some(50),
+                flat_value: Some(rules.param_i32(460, 50)),
                 multiplier: None,
                 description: "特性+50",
             },
             TraitSpeedBonusEntry {
                 trait_name: "预警",
                 kind: "flat",
-                stacks: 2,
-                flat_value: Some(50),
+                stacks: rules.param_i32(733, 2),
+                flat_value: Some(rules.param_i32(460, 50)),
                 multiplier: None,
                 description: "特性+50×2",
             },

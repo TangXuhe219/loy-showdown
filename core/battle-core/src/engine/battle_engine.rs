@@ -439,7 +439,7 @@ impl BattleEngine {
             incoming_damage_modifier,
             RoundingMode::Normal,
         );
-        let result = damage_core::calculate_damage(
+        let result = damage_core::calculate_damage_with_formula(self.rules().damage_formula(),
             &attacker_stats,
             &defender_stats,
             &Skill::new(
@@ -507,6 +507,7 @@ impl BattleEngine {
     ///   跳过回合日志/首回合入场/1.5~1.9（已执行，PreTurnPhaseResolver
     ///   skip_turn_start=true 整体跳过，避免重复触发回合开始特性）。
     pub fn execute_pre_action(&self, state: &mut BattleState) -> bool {
+        self.bind_state_parameters(state);
         let round = state.turn;
         let out = self.execute_pre_action_inner(state);
         Self::note_death_rounds(state, round);
@@ -698,6 +699,7 @@ impl BattleEngine {
         action0: BattleAction,
         action1: BattleAction,
     ) -> Option<usize> {
+        self.bind_state_parameters(state);
         let round = state.turn;
         let out = self.execute_turn_inner(state, action0, action1);
         Self::note_death_rounds(state, round);
@@ -1392,6 +1394,7 @@ mod tests {
             permanent_buffs: HashMap::new(),
             permanent_debuffs: HashMap::new(),
             moe_stacks: 0, induction_stacks: 0,
+            parameter_source: None,
             freeze_energy_cost_delta_this_turn: 0,
             retains_leader_traits: false,
             evolution_stage_index: None,
@@ -2409,4 +2412,18 @@ mod tests {
         assert!(d20 < d60, "物防候选应随等级下降（受伤变高）：{d20} vs {d60}");
     }
 
+}
+impl BattleEngine {
+    /// Attach or clear versioned pet data before standalone queries or after a restore.
+    pub fn bind_state_parameters(&self, state: &mut BattleState) {
+        for pet in state.sides.iter_mut().flat_map(|side| &mut side.pets) {
+            if self.rules.has_parameters() {
+                if !pet.parameter_source.as_ref().is_some_and(|old| Arc::ptr_eq(old, &self.rules)) {
+                    pet.parameter_source = Some(Arc::clone(&self.rules));
+                }
+            } else {
+                pet.parameter_source = None;
+            }
+        }
+    }
 }

@@ -578,7 +578,7 @@ fn observe_damage_candidates_impl(
                 iv_max,
                 context.rounding_mode,
                 cultivation,
-                |probe| damage_core::calculate_damage(probe, &def_stats, &dc_skill, &context).damage,
+                |probe| damage_core::calculate_damage_with_formula(engine.rules().damage_formula(), probe, &def_stats, &dc_skill, &context).damage,
             )
         } else {
             (0, 0)
@@ -605,7 +605,7 @@ fn observe_damage_candidates_impl(
                 iv_max,
                 context.rounding_mode,
                 cultivation,
-                |probe| damage_core::calculate_damage(&att_stats, probe, &dc_skill, &context).damage,
+                |probe| damage_core::calculate_damage_with_formula(engine.rules().damage_formula(), &att_stats, probe, &dc_skill, &context).damage,
             )
         } else {
             (0, 0)
@@ -631,9 +631,9 @@ fn observe_damage_candidates_impl(
                     _ => damage_core::PetStats::new(1, 1, 1, 1, s, 1),
                 };
                 if increasing {
-                    damage_core::calculate_damage(&probe, &def_stats, &dc_skill, &context).damage
+                    damage_core::calculate_damage_with_formula(engine.rules().damage_formula(), &probe, &def_stats, &dc_skill, &context).damage
                 } else {
-                    damage_core::calculate_damage(&att_stats, &probe, &dc_skill, &context).damage
+                    damage_core::calculate_damage_with_formula(engine.rules().damage_formula(), &att_stats, &probe, &dc_skill, &context).damage
                 }
             },
         );
