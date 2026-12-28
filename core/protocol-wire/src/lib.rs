@@ -95,6 +95,7 @@ pub mod probe_rules;
 /// PVP 排名协议解码（0x462/0x460/0x46b；2026-12-25 名次补抓）。
 pub mod pvp_rank;
 pub mod round_assembly;
+pub mod round_replay;
 pub mod session;
 pub mod starter;
 pub mod tgcp;
