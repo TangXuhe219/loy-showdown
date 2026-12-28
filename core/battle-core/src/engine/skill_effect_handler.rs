@@ -1,21 +1,17 @@
-//! 技能效果处理器 — 混合模式调度器。
-//!
-//! 在混合模式 C 下，SkillEffectHandler 退化为纯调度器：
-//! 1. 创建 EngineContext（包装 &mut BattleState）
-//! 2. 查询 SkillEffectRegistry 获取技能效果
-//! 3. 调用效果 trait 方法（通过 EngineContext 间接修改状态）
-//! 4. 若未注册效果，回退到内联逻辑（向后兼容）
+//! Dispatch effects through a single set of handlers. Legacy partial registries
+//! can still use built-ins. Never reach the global registry from a bound battle.
 
 use crate::abilities::skill_effect_registry::SkillEffectRegistry;
 use crate::engine::effect_context::{EffectContext, EngineContext};
-use crate::models::battle_event::BattleEvent;
 use crate::models::battle_skill_spec::BattleSkillSpec;
 use crate::models::battle_state::BattleState;
 use crate::models::damage_result::DamageResult;
+#[cfg(test)]
 use crate::models::battle_state::Weather;
 use crate::models::status_effect::StatusType;
 
 /// 便捷包装：为宠物施加能力等级变化（直接操作 buffs，避免双重借用）。
+#[cfg(test)]
 fn apply_buff_simple(pet: &mut crate::models::pet_battle_state::PetBattleState, stat: &str, delta: i32) {
     use crate::models::buff::{BuffEntry, BuffKey, BuffType, BuffPolarity};
     if delta == 0 { return; }
@@ -41,24 +37,30 @@ fn apply_buff_simple(pet: &mut crate::models::pet_battle_state::PetBattleState, 
     }
 }
 
-/// 便捷包装：为防守方宠物施加 N 层状态。
-/// 统一漏斗（CORR-BATTLE-012）：模型层属性免疫拦截 + 冻结死亡线检查，
-/// 与 EffectContext / 附加状态通道日志口径一致。
-fn add_status_to_defender(state: &mut BattleState, defender_idx: usize, status_type: StatusType, stacks: i32) {
-    crate::engine::effect_context::apply_status_checked(state, defender_idx, status_type, stacks);
-}
-
 /// 技能效果处理器。
 pub struct SkillEffectHandler;
 
 impl SkillEffectHandler {
+    fn handler<'a>(
+        registry: &'a SkillEffectRegistry,
+        name: &str,
+    ) -> Option<&'a dyn crate::abilities::skill_effect::SkillEffect> {
+        if let Some(effect) = registry.resolve(name) {
+            return Some(effect);
+        }
+        if registry.rules.has_parameters() {
+            return None;
+        }
+        crate::abilities::skill_effect_registry_singleton().resolve(name)
+    }
+
     /// 处理状态/防御技能效果。
     ///
     /// 混合模式调度：
     /// 1. 创建 EngineContext
     /// 2. 查询 registry 获取技能效果
     /// 3. 若找到注册效果，通过 EngineContext 调用 trait 方法
-    /// 4. 若未找到，回退到内联逻辑（向后兼容）
+    /// 4. 未绑定参数的局部注册表可用公开内建处理器
     pub fn handle_status_effect(
         state: &mut BattleState,
         registry: &SkillEffectRegistry,
@@ -66,7 +68,7 @@ impl SkillEffectHandler {
         skill: &BattleSkillSpec,
     ) {
         // 尝试通过 registry 调度
-        if let Some(effect) = registry.resolve(&skill.name) {
+        if let Some(effect) = Self::handler(registry, &skill.name) {
             // 选择技能：按明/暗分支调用 WithChoice 版本钩子
             let choice = state
                 .phase_context
@@ -84,640 +86,6 @@ impl SkillEffectHandler {
             } else {
                 effect.apply_status_effect(&mut ctx, attacker_idx, skill);
             }
-            return;
-        }
-
-        // `应对！X` 变体按基础名回落同一状态/防御效果（与 SkillEffectRegistry::resolve 同口径）。
-        let skill_name = BattleSkillSpec::base_skill_name(&skill.name);
-
-        match skill_name {
-            // ── 基础状态技能 ──
-            "聚能" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.gain_energy(5);
-            }
-            "氧输送" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.gain_energy(4);
-                apply_buff_simple( pet, "magicAttack", 7);
-            }
-            "魔法增效" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                apply_buff_simple( pet, "magicAttack", 7);
-            }
-            "力量增效" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                apply_buff_simple( pet, "attack", 10);
-            }
-            "怒火" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                apply_buff_simple( pet, "attack", 12);
-                apply_buff_simple( pet, "magicAttack", 12);
-                apply_buff_simple( pet, "defense", -4);
-                apply_buff_simple( pet, "magicDefense", -4);
-            }
-
-            // ── 纯属性 buff ──
-            "丰饶" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                apply_buff_simple( pet, "attack", 14);
-                apply_buff_simple( pet, "magicAttack", 14);
-            }
-            "加固" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                apply_buff_simple( pet, "defense", 14);
-            }
-            "润泽" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                apply_buff_simple( pet, "magicAttack", 19);
-            }
-            "石肤术" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                apply_buff_simple( pet, "defense", 16);
-                apply_buff_simple( pet, "magicDefense", -6);
-            }
-            "钧势" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                apply_buff_simple( pet, "defense", 14);
-                apply_buff_simple( pet, "speed", -3);
-            }
-            "鼓劲" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                apply_buff_simple( pet, "magicDefense", 17);
-            }
-            "乘风" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                apply_buff_simple( pet, "speed", 12);
-            }
-            "锐利眼神" => {
-                let def_idx = state.opponent_index(attacker_idx);
-                let pet = &mut state.sides[def_idx].current_pet_mut();
-                apply_buff_simple( pet, "defense", -12);
-                apply_buff_simple( pet, "magicDefense", -12);
-            }
-            "咆哮" => {
-                let def_idx = state.opponent_index(attacker_idx);
-                let pet = &mut state.sides[def_idx].current_pet_mut();
-                apply_buff_simple( pet, "attack", -6);
-                apply_buff_simple( pet, "speed", -6);
-            }
-            "霜冻" => {
-                let def_idx = state.opponent_index(attacker_idx);
-                let pet = &mut state.sides[def_idx].current_pet_mut();
-                apply_buff_simple( pet, "magicDefense", -10);
-            }
-            "雪球" => {
-                let def_idx = state.opponent_index(attacker_idx);
-                let pet = &mut state.sides[def_idx].current_pet_mut();
-                apply_buff_simple( pet, "speed", -9);
-            }
-            "化劲" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                apply_buff_simple( pet, "power", 4);
-            }
-            "力量吞噬" => {
-                let def_idx = state.opponent_index(attacker_idx);
-                let pet = &mut state.sides[def_idx].current_pet_mut();
-                apply_buff_simple( pet, "power", -2);
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                apply_buff_simple( pet, "power", 2);
-            }
-
-            // ── 异常状态附加（状态技能）──
-            "孢子" => {
-                let def_idx = state.opponent_index(attacker_idx);
-                add_status_to_defender(state, def_idx, StatusType::Parasite, 1);
-                // 寄生带来源（heal_parasiter 按 spec.id 回复；审计 P0-4）
-                let source_id = state.sides[attacker_idx].current_pet().spec.id.clone();
-                if let Some(s) = state.sides[def_idx]
-                    .current_pet_mut()
-                    .status_effects
-                    .iter_mut()
-                    .find(|s| s.r#type == StatusType::Parasite)
-                {
-                    s.parasited_by = Some(source_id);
-                }
-            }
-            "引燃" => {
-                let def_idx = state.opponent_index(attacker_idx);
-                add_status_to_defender(state, def_idx, StatusType::Burn, 10);
-            }
-            "毒孢子" => {
-                let def_idx = state.opponent_index(attacker_idx);
-                add_status_to_defender(state, def_idx, StatusType::Poison, 5);
-            }
-            "霜降" => {
-                let def_idx = state.opponent_index(attacker_idx);
-                add_status_to_defender(state, def_idx, StatusType::Freeze, 4);
-            }
-
-            // ── 能量/生命回复 ──
-            "徒长" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.gain_energy(10);
-            }
-            "休息回复" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                let heal = (pet.max_hp as f64 * 0.30) as i32;
-                pet.heal(heal);
-            }
-            "根吸收" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.gain_energy(4);
-                let heal = (pet.max_hp as f64 * 0.15) as i32;
-                pet.heal(heal);
-            }
-            "假寐" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.gain_energy(2);
-            }
-
-            // ── buff/回复 ──
-            "提气" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                apply_buff_simple( pet, "power", 4);
-            }
-            "排气" => {
-                let def_idx = state.opponent_index(attacker_idx);
-                let pet = &mut state.sides[def_idx].current_pet_mut();
-                apply_buff_simple( pet, "power", -2);
-            }
-            "羽化加速" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                apply_buff_simple( pet, "power", 2);
-            }
-            "嘲弄" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                apply_buff_simple( pet, "magicAttack", 9);
-            }
-            "贮藏" => {
-                // 2026-10-31（用户实机口径）：每**携带** 1 个 0 能耗技能 +50%，聚能不算。
-                // 计数单源 = `PetBattleState::carried_zero_cost_skill_count`（与 registry
-                // 路径 `ZhuCangSkillEffect` 同口径，L1-016）。
-                let zero_cost = state.sides[attacker_idx]
-                    .current_pet()
-                    .carried_zero_cost_skill_count();
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                apply_buff_simple( pet, "attack", 5 + zero_cost * 5);
-                apply_buff_simple( pet, "magicAttack", 5 + zero_cost * 5);
-            }
-            "气沉丹田" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                let heal = (pet.max_hp as f64 * 0.60) as i32;
-                pet.heal(heal);
-                apply_buff_simple( pet, "attack", 13);
-            }
-            "勾魂" => {
-                let def_idx = state.opponent_index(attacker_idx);
-                let stolen = {
-                    let def = &mut state.sides[def_idx].current_pet_mut();
-                    let s = def.energy.min(3);
-                    def.lose_energy(s);
-                    s
-                };
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.gain_energy(stolen);
-            }
-            "富养化" => {
-                for i in 0..state.sides[attacker_idx].pets.len() {
-                    if i != state.sides[attacker_idx].current_idx {
-                        let p = &mut state.sides[attacker_idx].pets[i];
-                        if !p.fainted { p.gain_energy(3); }
-                    }
-                }
-            }
-            "雾气环绕" => {
-                let def_idx = state.opponent_index(attacker_idx);
-                let total_cost: i32 = state.sides[def_idx].current_pet().spec.skills.iter().map(|s| s.energy_cost).sum();
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.heal(total_cost / 2);
-            }
-
-            // ── 天气切换 ──
-            // 9D-2（2026-09-10）：施加向 WeatherChanged（与 ctx.set_weather 漏斗同
-            // 语义；过期向 turn_end 已发，勿在此重复兜底）。registry 命中的同名
-            // 技能走 skill_effects 路径不经过这里，两条路径互斥不会双发。
-            "冬至" => {
-                state.weather = Weather::Snow;
-                state.weather_turns = registry.rules.param_i32(66, 8);
-                state.add_event(BattleEvent::WeatherChanged { weather: "snow".to_string(), turns: registry.rules.param_i32(66, 8) });
-            }
-            "沙涌" => {
-                state.weather = Weather::Sandstorm;
-                state.weather_turns = registry.rules.param_i32(272, 8);
-                state.add_event(BattleEvent::WeatherChanged { weather: "sandstorm".to_string(), turns: registry.rules.param_i32(272, 8) });
-            }
-            "落雨" => {
-                state.weather = Weather::Rain;
-                state.weather_turns = registry.rules.param_i32(193, 8);
-                state.add_event(BattleEvent::WeatherChanged { weather: "rain".to_string(), turns: registry.rules.param_i32(193, 8) });
-            }
-            "惊雷" => {
-                state.weather = Weather::Thunder;
-                state.weather_turns = registry.rules.param_i32(150, 8);
-                state.add_event(BattleEvent::WeatherChanged { weather: "thunder".to_string(), turns: registry.rules.param_i32(150, 8) });
-            }
-
-            // ── 防御技能（减伤）──
-            "防御" | "风墙" | "守护咒" | "毒肽" | "虚假破产" | "遁地" | "硬化" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.incoming_damage_multiplier_this_turn = Some(0.50);
-            }
-
-            // ── 减伤+能力等级变化（阶段3.14a）──
-            "纤维化" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.incoming_damage_multiplier_this_turn = Some(0.50);
-                apply_buff_simple(pet, "defense", 5);
-            }
-            "水泡盾" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.incoming_damage_multiplier_this_turn = Some(0.50);
-                apply_buff_simple(pet, "magicDefense", 5);
-            }
-            "防反" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.incoming_damage_multiplier_this_turn = Some(0.50);
-                apply_buff_simple(pet, "attack", 3);
-            }
-            "虚化" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.incoming_damage_multiplier_this_turn = Some(0.50);
-                apply_buff_simple(pet, "speed", 5);
-            }
-            "不动如山" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.incoming_damage_multiplier_this_turn = Some(0.30);
-                apply_buff_simple(pet, "defense", 8);
-            }
-            "刺盾" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.incoming_damage_multiplier_this_turn = Some(0.50);
-                apply_buff_simple(pet, "defense", 3);
-            }
-
-            // ── 减伤+状态附加（阶段3.14a）──
-            "火焰护盾" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.incoming_damage_multiplier_this_turn = Some(0.50);
-                let def_idx = state.opponent_index(attacker_idx);
-                add_status_to_defender(state, def_idx, StatusType::Burn, 3);
-            }
-            "冰墙" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.incoming_damage_multiplier_this_turn = Some(0.50);
-                let def_idx = state.opponent_index(attacker_idx);
-                add_status_to_defender(state, def_idx, StatusType::Freeze, 2);
-            }
-            "冥想" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.incoming_damage_multiplier_this_turn = Some(0.50);
-                apply_buff_simple(pet, "magicAttack", 5);
-            }
-            "冰蛋壳" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.incoming_damage_multiplier_this_turn = Some(0.50);
-                let def_idx = state.opponent_index(attacker_idx);
-                add_status_to_defender(state, def_idx, StatusType::Freeze, 1);
-            }
-            "捧杀" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.incoming_damage_multiplier_this_turn = Some(0.50);
-                let def_idx = state.opponent_index(attacker_idx);
-                let def = &mut state.sides[def_idx].current_pet_mut();
-                apply_buff_simple(def, "attack", -5);
-            }
-            "淤泥表皮" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.incoming_damage_multiplier_this_turn = Some(0.50);
-                let def_idx = state.opponent_index(attacker_idx);
-                add_status_to_defender(state, def_idx, StatusType::Poison, 2);
-            }
-
-            // ── 减伤+能量/回复（阶段3.14a）──
-            "蜡质膜" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.incoming_damage_multiplier_this_turn = Some(0.50);
-                pet.gain_energy(3);
-            }
-            "报复" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.incoming_damage_multiplier_this_turn = Some(0.50);
-                let heal = (pet.max_hp as f64 * 0.25) as i32;
-                pet.heal(heal);
-            }
-            "酶浓度调整" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.incoming_damage_multiplier_this_turn = Some(0.50);
-                pet.gain_energy(5);
-            }
-            "雪替身" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.incoming_damage_multiplier_this_turn = Some(0.50);
-                let heal = (pet.max_hp as f64 * 0.30) as i32;
-                pet.heal(heal);
-            }
-
-            // ── 减伤+威力/能耗（阶段3.14a）──
-            "防御反击" | "淬火" | "能量守恒" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.incoming_damage_multiplier_this_turn = Some(0.50);
-            }
-
-            // ── 应对防御类（阶段3.14b）──
-            "放晴" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.incoming_damage_multiplier_this_turn = Some(0.50);
-                apply_buff_simple(pet, "magicDefense", 5);
-            }
-            "热身" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.incoming_damage_multiplier_this_turn = Some(0.50);
-                apply_buff_simple(pet, "attack", 3);
-            }
-            "盛开" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.incoming_damage_multiplier_this_turn = Some(0.50);
-                apply_buff_simple(pet, "magicAttack", 5);
-            }
-            "泥浆铠甲" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.incoming_damage_multiplier_this_turn = Some(0.50);
-                apply_buff_simple(pet, "defense", 5);
-            }
-            "剧毒" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.incoming_damage_multiplier_this_turn = Some(0.50);
-                let def_idx = state.opponent_index(attacker_idx);
-                add_status_to_defender(state, def_idx, StatusType::Poison, 6);
-            }
-            "应激反应" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.incoming_damage_multiplier_this_turn = Some(0.50);
-                apply_buff_simple(pet, "speed", 6);
-            }
-            "精神扰乱" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.incoming_damage_multiplier_this_turn = Some(0.50);
-                let def_idx = state.opponent_index(attacker_idx);
-                let def = &mut state.sides[def_idx].current_pet_mut();
-                apply_buff_simple(def, "magicAttack", -5);
-            }
-            "快速移动" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.incoming_damage_multiplier_this_turn = Some(0.50);
-                apply_buff_simple(pet, "speed", 4);
-            }
-            "破绽" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.incoming_damage_multiplier_this_turn = Some(0.50);
-                let def_idx = state.opponent_index(attacker_idx);
-                let def = &mut state.sides[def_idx].current_pet_mut();
-                apply_buff_simple(def, "defense", -5);
-            }
-            "恶作剧" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.incoming_damage_multiplier_this_turn = Some(0.50);
-                let def_idx = state.opponent_index(attacker_idx);
-                let def = &mut state.sides[def_idx].current_pet_mut();
-                apply_buff_simple(def, "speed", -4);
-            }
-            "预备势" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.incoming_damage_multiplier_this_turn = Some(0.50);
-                pet.pending_priority_delta = 1;
-            }
-            "盐水浴" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.incoming_damage_multiplier_this_turn = Some(0.50);
-                let def_idx = state.opponent_index(attacker_idx);
-                add_status_to_defender(state, def_idx, StatusType::Burn, 2);
-            }
-            "二律背反" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.incoming_damage_multiplier_this_turn = Some(0.50);
-                let def_idx = state.opponent_index(attacker_idx);
-                let def = &mut state.sides[def_idx].current_pet_mut();
-                apply_buff_simple(def, "magicDefense", -5);
-            }
-            "冰点" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.incoming_damage_multiplier_this_turn = Some(0.50);
-                let def_idx = state.opponent_index(attacker_idx);
-                add_status_to_defender(state, def_idx, StatusType::Freeze, 3);
-            }
-            "联动装置" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.incoming_damage_multiplier_this_turn = Some(0.50);
-            }
-            "天火" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.incoming_damage_multiplier_this_turn = Some(0.50);
-                let def_idx = state.opponent_index(attacker_idx);
-                add_status_to_defender(state, def_idx, StatusType::Burn, 4);
-            }
-            // 破防（518 行旧内联）已删除：SkillEffectRegistry 已注册 PoFangSkillEffect（双防 -8 层），
-            // 内联分支不可达且是旧 -70% 口径的遗留双写（DBT-ENGINE-055 / L1-016）。
-
-            // ── 应对攻击类防御（阶段3.14c）──
-            "有效预防" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.incoming_damage_multiplier_this_turn = Some(0.50);
-                pet.pending_priority_delta = registry.rules.param_i32(731, 1);
-            }
-            "泡沫幻影" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.incoming_damage_multiplier_this_turn = Some(0.50);
-                pet.pending_switch_out = true;
-            }
-            "潮汐" | "等价交换" | "羽翼庇护" | "冰天雪地" | "水环" | "壁垒" | "硬门" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.incoming_damage_multiplier_this_turn = Some(0.50);
-            }
-            "吓退" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.incoming_damage_multiplier_this_turn = Some(0.50);
-                let def_idx = state.opponent_index(attacker_idx);
-                let def = &mut state.sides[def_idx].current_pet_mut();
-                def.pending_switch_out = true;
-            }
-            "血气" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.incoming_damage_multiplier_this_turn = Some(0.40); // 保命由应对成功回调开启
-            }
-            "听桥" => {}
-            "龙血" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.incoming_damage_multiplier_this_turn = Some(0.50);
-                pet.next_skill_no_charge = true;
-            }
-
-            // ── 应对攻击类防御·复杂新机制（阶段3.14d）──
-            "集中" | "掩护" | "无畏之心" | "镜像反射" | "电磁偏转" | "虫结阵" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.incoming_damage_multiplier_this_turn = Some(0.50);
-            }
-
-            // ── 部分实现（阶段3.14b）──
-            "麻痹" | "恶意逃离" | "流沙" | "瞬间零度" | "重金属粉尘" | "踏雷" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.incoming_damage_multiplier_this_turn = Some(0.50);
-            }
-
-            // ── 新版本防御/应对技能（阶段3.16-25）──
-            // 暖气已由 NuanQiSkillEffect 注册（减伤 80% = 0.20）；旧内联 0.30（70%）删除。
-            "委屈" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.incoming_damage_multiplier_this_turn = Some(0.30);
-            }
-            "溶解" | "点亮" => {
-                let pet = &mut state.sides[attacker_idx].current_pet_mut();
-                pet.incoming_damage_multiplier_this_turn = Some(0.10);
-            }
-
-            // 注（2026-11-30）：「毒囊 / 炙热波动 / 滚雪球 / 寒潮」均为**攻击技能**
-            // （category = physical/magical，含 counter_status 应对标记），引擎不会把
-            // 它们送到本状态/防御处理器（调用点见 skill_phase_resolver 的
-            // `is_status() || is_defense()` 门），其状态施加由注册表 SkillEffect 的
-            // 攻击路径钩子（apply_after_damage / apply_on_counter_success）承载。
-            // 此前四个技能只写在本 match（注册表又有同名效果 ⇒ 本分支本就不可达）⇒
-            // 中毒/灼烧/冻结从不生效；复制回本处会再次制造双份真相（L1-016）。
-            "暗突袭" => {}
-
-            // ── 状态类连击（阶段3.12）──
-            "三连破" => {
-                let atk = &mut state.sides[attacker_idx].current_pet_mut();
-                apply_buff_simple(atk, "attack", 3);
-            }
-            "电离爆破" => {
-                let def_idx = state.opponent_index(attacker_idx);
-                let def = &mut state.sides[def_idx].current_pet_mut();
-                apply_buff_simple(def, "magicAttack", -2);
-                apply_buff_simple(def, "speed", -2);
-            }
-            "冰捆缚" | "星链" => {}
-            "花炮" => {
-                let atk = &mut state.sides[attacker_idx].current_pet_mut();
-                apply_buff_simple(atk, "magicAttack", 6);
-            }
-            "聚盐" => {
-                let atk = &mut state.sides[attacker_idx].current_pet_mut();
-                let heal = (atk.max_hp as f64 * 0.08) as i32;
-                atk.heal(heal);
-            }
-
-            // ── 传动状态技能（阶段3.13）──
-            "啮合传递" => {
-                let atk = &mut state.sides[attacker_idx].current_pet_mut();
-                apply_buff_simple(atk, "speed", 3);
-            }
-            "减压阀" | "轴承支撑" => {}
-            "相位移动" => {
-                let atk = &mut state.sides[attacker_idx].current_pet_mut();
-                atk.incoming_damage_multiplier_this_turn = Some(0.50);
-            }
-            "锁芯" | "主轴" => {}
-
-            // ── 阶段3.16 状态类──
-            "以毒攻毒" => {
-                let def_idx = state.opponent_index(attacker_idx);
-                let def = &state.sides[def_idx].current_pet();
-                let poison_stacks = def.status_effects.iter()
-                    .find(|s| s.r#type == StatusType::Poison)
-                    .map(|s| s.stacks)
-                    .unwrap_or(0);
-                let atk = &mut state.sides[attacker_idx].current_pet_mut();
-                apply_buff_simple(atk, "magicAttack", poison_stacks * 3);
-            }
-            "伺机而动" => {
-                let atk = &mut state.sides[attacker_idx].current_pet_mut();
-                atk.next_attack_power_flat_bonus = Some(70);
-            }
-            "热身运动" | "暴风眼" | "耀眼" | "虫群智慧" | "虫茧" | "聒噪" | "霜天" | "操控" | "激怒" | "岩脉崩毁" | "入梦" => {}
-            "贪婪" => {
-                // CORR-BATTLE-011:10 层 × 10%/层 = 100% 吸血(与 SkillEffect 派发路径一致)
-                let atk = &mut state.sides[attacker_idx].current_pet_mut();
-                atk.trait_buffs.insert("贪婪".to_string(), 10);
-            }
-            "心灵洞悉" | "超新星馈赠" | "捆缚" => {}
-            "假冒" => {
-                let def_idx = state.opponent_index(attacker_idx);
-                let def_ratio = state.sides[def_idx].current_pet().current_hp as f64 / state.sides[def_idx].current_pet().max_hp as f64;
-                let atk = &mut state.sides[attacker_idx].current_pet_mut();
-                atk.current_hp = (atk.max_hp as f64 * def_ratio).max(1.0) as i32;
-            }
-            "充分燃烧" => {
-                let def_idx = state.opponent_index(attacker_idx);
-                let def = &mut state.sides[def_idx].current_pet_mut();
-                if let Some(burn) = def.status_effects.iter_mut().find(|s| s.r#type == StatusType::Burn) {
-                    burn.stacks *= 2;
-                }
-            }
-            "怨力打击" | "漫反射" | "隐藏条款" | "伪造账单" => {}
-            "叠加态" => {
-                // ADR-571 D31：协议观测结果优先（`_obs_roll_*`，带符号层数），
-                // 缺失才回退 16 次独立 5 选 1 伪随机。
-                let stats = ["attack", "magicAttack", "defense", "magicDefense", "speed"];
-                let mut observed: Vec<(usize, i32)> = Vec::new();
-                {
-                    let atk = state.sides[attacker_idx].current_pet_mut();
-                    for (idx, stat) in stats.iter().enumerate() {
-                        let key = format!(
-                            "{}{}",
-                            crate::protocol_effects::OBS_RANDOM_STAT_ROLL_PREFIX,
-                            stat
-                        );
-                        if let Some(delta) = atk.trait_buffs.remove(&key) {
-                            observed.push((idx, delta));
-                        }
-                    }
-                }
-                if !observed.is_empty() {
-                    let atk = &mut state.sides[attacker_idx].current_pet_mut();
-                    for (idx, delta) in observed {
-                        apply_buff_simple(atk, stats[idx], delta);
-                    }
-                } else {
-                    let picks: Vec<usize> = (0..16)
-                        .map(|i| crate::engine::pseudo_random::pick_index(state, 0x51A0_000B ^ i as u64, 5))
-                        .collect();
-                    let atk = &mut state.sides[attacker_idx].current_pet_mut();
-                    for &idx in &picks {
-                        apply_buff_simple(atk, stats[idx], 1);
-                    }
-                }
-            }
-            "过山车" | "纺纱" => {}
-            "缓一缓" => {
-                let atk = &mut state.sides[attacker_idx].current_pet_mut();
-                atk.gain_energy(1);
-                let heal = (atk.max_hp as f64 * 0.10) as i32;
-                atk.heal(heal);
-                apply_buff_simple(atk, "attack", 1);
-                apply_buff_simple(atk, "magicAttack", 1);
-                apply_buff_simple(atk, "speed", 1);
-            }
-            "耍赖" => {
-                let atk = &mut state.sides[attacker_idx].current_pet_mut();
-                apply_buff_simple(atk, "attack", 1);
-                apply_buff_simple(atk, "magicAttack", 1);
-            }
-            "魔镜" => {
-                let def_idx = state.opponent_index(attacker_idx);
-                let def = &mut state.sides[def_idx].current_pet_mut();
-                apply_buff_simple(def, "magicDefense", -5);
-                def.lose_energy(3);
-            }
-            "打喷嚏" => {
-                let def_idx = state.opponent_index(attacker_idx);
-                add_status_to_defender(state, def_idx, StatusType::Freeze, 1);
-            }
-
-            // ── 选择状态技能（阶段E5）──
-            "振翅" | "沙石阵" | "蒸汽进行曲" | "薄纱环" | "补觉" | "超声波" | "野火" | "马步" | "龙守望" => {}
-
-            // ── 默认 ──
-            _ => {}
         }
     }
 
@@ -727,7 +95,7 @@ impl SkillEffectHandler {
     /// 1. 创建 EngineContext（携带 actual_damage）
     /// 2. 查询 registry 获取技能效果
     /// 3. 若找到注册效果，通过 EngineContext 调用 trait 方法
-    /// 4. 若未找到，回退到内联逻辑（向后兼容）
+    /// 4. 未绑定参数的局部注册表可用公开内建处理器
     pub fn handle_after_damage(
         state: &mut BattleState,
         registry: &SkillEffectRegistry,
@@ -737,7 +105,7 @@ impl SkillEffectHandler {
         result: &DamageResult,
     ) {
         // 尝试通过 registry 调度
-        if let Some(effect) = registry.resolve(&skill.name) {
+        if let Some(effect) = Self::handler(registry, &skill.name) {
             // 选择技能：按明/暗分支调用 WithChoice 版本钩子
             let choice = state
                 .phase_context
@@ -758,256 +126,9 @@ impl SkillEffectHandler {
             } else {
                 effect.apply_after_damage(&mut ctx, attacker_idx, defender_idx, skill, result);
             }
-            return;
-        }
-
-        let skill_name = &skill.name;
-
-        match skill_name.as_str() {
-            // ── 异常状态附加 ──
-            "毒针" | "毒液渗透" => {
-                add_status_to_defender(state, defender_idx, StatusType::Poison, 1);
-            }
-            "腐蚀酸液" | "连续毒针" => {
-                add_status_to_defender(state, defender_idx, StatusType::Poison, 2);
-            }
-            "易燃物质" => {
-                add_status_to_defender(state, defender_idx, StatusType::Burn, 4);
-            }
-            "烈焰风暴" => {
-                add_status_to_defender(state, defender_idx, StatusType::Burn, 6);
-            }
-            "暴风雪" => {
-                add_status_to_defender(state, defender_idx, StatusType::Freeze, 1);
-            }
-
-            // ── 吸血 ──
-            "龙之利爪" => {
-                let heal = (result.actual_damage as f64 * 0.5) as i32;
-                let atk = &mut state.sides[attacker_idx].current_pet_mut();
-                atk.heal(heal);
-            }
-            "汲取" | "蝙蝠" => {
-                let atk = &mut state.sides[attacker_idx].current_pet_mut();
-                atk.heal(result.actual_damage);
-            }
-
-            // ── 能力等级变化 ──
-            "寒风吹" => {
-                let def = &mut state.sides[defender_idx].current_pet_mut();
-                apply_buff_simple( def, "magicDefense", -5);
-            }
-            "网缚" => {
-                let def = &mut state.sides[defender_idx].current_pet_mut();
-                apply_buff_simple( def, "defense", -3);
-            }
-            "炎打" => {
-                let atk = &mut state.sides[attacker_idx].current_pet_mut();
-                apply_buff_simple( atk, "defense", -4);
-            }
-            "超导加速" => {
-                let atk = &mut state.sides[attacker_idx].current_pet_mut();
-                apply_buff_simple( atk, "speed", 3);
-            }
-            "丢冰块" => {
-                let def = &mut state.sides[defender_idx].current_pet_mut();
-                apply_buff_simple( def, "speed", -3);
-            }
-
-            // ── 攻击后回复能量 ──
-            "偷师" | "寸拳" | "抓挠" | "火苗" | "甩水" | "种子弹" | "虫网" | "风吹雪" | "鬼火" | "魔爪" => {
-                let atk = &mut state.sides[attacker_idx].current_pet_mut();
-                atk.gain_energy(1);
-            }
-            "藤绞" => {
-                let atk = &mut state.sides[attacker_idx].current_pet_mut();
-                atk.gain_energy(5);
-            }
-
-            // ── 攻击+回复/效果 ──
-            "极限撕裂" => {
-                let atk = &mut state.sides[attacker_idx].current_pet_mut();
-                if atk.current_hp > atk.max_hp / 2 {
-                    apply_buff_simple( atk, "attack", -5);
-                    apply_buff_simple( atk, "magicAttack", -5);
-                }
-            }
-            "针刺射击" => {
-                let atk = &mut state.sides[attacker_idx].current_pet_mut();
-                atk.gain_energy(7);
-            }
-            "丰收" => {
-                let atk = &mut state.sides[attacker_idx].current_pet_mut();
-                let heal = (atk.max_hp as f64 * 0.20) as i32;
-                atk.heal(heal);
-            }
-            "花火" => {
-                add_status_to_defender(state, defender_idx, StatusType::Burn, 4);
-            }
-            "养分回流" => {
-                for i in 0..state.sides[attacker_idx].pets.len() {
-                    if i != state.sides[attacker_idx].current_idx {
-                        let p = &mut state.sides[attacker_idx].pets[i];
-                        if !p.fainted { p.gain_energy(1); }
-                    }
-                }
-            }
-
-            // ── 驱散类攻击（阶段3.16-8）──
-            "倾泻" => {
-                for side_idx in 0..2 {
-                    state.sides[side_idx].clear_all_marks();
-                }
-            }
-            // 焚毁内联已删除：SkillEffectRegistry 已注册 FenHuiSkillEffect（魔攻 +20%/层，DBT-ENGINE-055），
-            // 内联分支不可达且是旧「物攻」口径的遗留双写（L1-016）。
-            // 注（2026-11-30）：「焚烧烙印 / 食腐 / 焚尽 / 飞羽 / 落井下毒 / 毒雾」是
-            // **状态技能**（category = status，无伤害），引擎不会把它们送到本攻击后处理器
-            // （走 handle_status_effect → apply_status_effect）；其效果已迁到注册表
-            // SkillEffect 的 apply_status_effect（旧实现写在本 match + 注册表
-            // apply_after_damage，两处都不可达 ⇒ 真实回合内从不触发）。
-            // 复制回本处会再次制造双份真相（L1-016）。
-            "消毒法" => {
-                let def = &mut state.sides[defender_idx].current_pet_mut();
-                let mut removed = 0;
-                def.buffs.retain(|_, e| {
-                    if removed < 5 && e.polarity == crate::models::buff::BuffPolarity::Positive {
-                        removed += 1;
-                        false
-                    } else { true }
-                });
-            }
-            "除厄" => {
-                let atk = &mut state.sides[attacker_idx].current_pet_mut();
-                atk.buffs.retain(|_, e| e.polarity == crate::models::buff::BuffPolarity::Positive);
-            }
-
-            // ── 能耗修正类攻击（阶段3.16-9）──
-            "冰冻光线" | "冰晶坠" => {}
-
-            // ── 印记类攻击（阶段3.16-10）──
-            "空间压迫" => {}
-
-            // ── 交换/锁定类攻击（阶段3.16-12）──
-            "石锁" => {
-                let def = &mut state.sides[defender_idx].current_pet_mut();
-                if def.switch_lock_turns == 0 {
-                    def.switch_lock_turns = 3;
-                }
-            }
-
-            // ── 特殊机制攻击（阶段3.16-16）──
-            // ── 萌化相关攻击（阶段3.16-4）──
-            // 注：「超级糖果」已在 SkillEffectRegistry 注册
-            // （ChaoJiTangGuoSkillEffect.apply_after_damage → add_moe_stacks 漏斗，
-            // 含萌化拦截链）；本内联分支仅为无注册表时的回退，直写 moe_stacks
-            // 不经过拦截——保持与漏斗一致的唯一途径是走注册表，此处仅兜底。
-            "超级糖果" => {
-                let atk = &mut state.sides[attacker_idx].current_pet_mut();
-                atk.moe_stacks += 1;
-            }
-
-            // ── 脱离相关攻击（阶段3.16-7）──
-            "闪击折返" | "高温回火" => {
-                let atk = &mut state.sides[attacker_idx].current_pet_mut();
-                atk.pending_switch_out = true;
-            }
-
-            // ── 新版本攻击技能（阶段3.16-25）──
-            "冷凝" => {
-                let def = &state.sides[defender_idx].current_pet();
-                let freeze_stacks = def.status_effects.iter()
-                    .find(|s| s.r#type == StatusType::Freeze)
-                    .map(|s| s.stacks)
-                    .unwrap_or(0);
-                let atk = &mut state.sides[attacker_idx].current_pet_mut();
-                atk.gain_energy(freeze_stacks);
-            }
-            "焚身" | "困兽" | "通电" => {}
-
-            // ── 条件威力攻击（阶段3.16-3/11/15/21/25）──
-            "垂死反击" | "天体吸积" | "彗星" | "碎冰冰" | "牵连" | "燃尽" | "逆袭" | "涌泉" | "冰锋横扫"
-            | "坟场搏击" | "彼岸之手" | "四维降解"
-            | "穿膛" | "背袭" | "色散" | "离子震荡"
-            | "闪击" | "鸣沙陷阱"
-            | "以重制重" | "吨位压制" | "砂糖弹球"
-            | "急中生智" | "拆礼物" | "星痕" | "甜蜜陷阱" | "血契" | "叠浪" | "雪原狩猎"
-            | "沉溺" | "限时特惠" | "过敏原" => {}
-
-            // ── 应对状态攻击技能（阶段3.4）──
-            "偷袭" | "吹炎" | "无影脚" | "爆冲" | "突袭" | "虫击" | "铁蒺藜" | "闪燃" | "龙卷风" | "技巧打击" | "愿力冲击"
-            | "鸩毒" | "散手" | "连续爪击" | "追打" | "斩断" | "阻断" | "地刺" | "截拳"
-            | "天洪" | "水刃"
-            | "极寒领域" | "错乱" | "撕裂" | "地陷" | "翅刃" | "灾厄" | "羽刃" | "龙息环爆" | "持续高温" | "惊吓盒子" | "冰雹" | "强制重启" => {}
-
-            // ── 永久威力提升（阶段3.6）──
-            "光能聚集" | "吹火" | "山火" | "过曝" | "迫近攻击" | "微型斥候" | "能量刃" | "落雷" => {}
-
-            // ── 永久能耗变化（阶段3.7）──
-            "冲撞" | "抛石" | "岩土暴击" | "水炮" | "蓄能轰击" | "重击" => {}
-
-            // ── 条件威力（阶段3.9）──
-            "水波术" | "绵里藏针" | "齿轮扭矩"
-            | "破罐破摔" | "筛管奔流" | "触底强击" | "当头棒喝" | "气势一击" | "见招拆招"
-            | "扇风" | "回旋踢" | "草虫冲击" => {}
-
-            // ── 迸发（阶段3.10）──
-            "双联脉冲" | "天旋地转" | "引雷" | "电弧" | "超导" | "雷暴" => {}
-
-            // ── 条件/永久连击（阶段3.12）──
-            "埋伏" | "撕咬" | "反击拳" | "灵光" | "传感器" | "多维击打" | "月光合奏" | "疾风刺"
-            | "撒娇" | "叠势" | "乘胜追击" | "孢子爆散" | "虫群过境" => {}
-
-            // ── 传动条件（阶段3.13）──
-            "钢铁洪流" | "械斗" | "磁暴" | "钢钻" | "六自由度" | "齿轮切开" => {}
-
-            // ── 阶段3.16 攻击类──
-            "冰封" => {
-                let def = &state.sides[defender_idx].current_pet();
-                let freeze_stacks = def.status_effects.iter()
-                    .find(|s| s.r#type == StatusType::Freeze)
-                    .map(|s| s.stacks)
-                    .unwrap_or(0);
-                let atk = &mut state.sides[attacker_idx].current_pet_mut();
-                atk.gain_energy(freeze_stacks);
-            }
-            "震击" | "虫鸣" | "飞断" | "虫群" | "啃咬" | "砂石冲撞" | "折射" | "拟寄生" | "许愿池" | "转圈圈"
-            | "远行" | "绞轮" | "花火（魔法）" => {}
-
-            // ── 选择技能（阶段E5）──
-            "下注" | "冰裂" | "友谊满溢" | "吹散" | "撒花" | "试飞" | "蹦跶" | "轮班" | "透镜实验" | "驱赶" => {}
-
-            // ── 选择计数类（阶段E6）──
-            "做好事" => {
-                let stats = ["attack", "magicAttack", "defense", "magicDefense", "speed"];
-                let count = state.sides[attacker_idx].current_pet().choice_skill_use_count;
-                let picks: Vec<usize> = (0..(count * 3))
-                    .map(|i| crate::engine::pseudo_random::pick_index(state, 0x51A0_000C ^ i as u64, 5))
-                    .collect();
-                let atk = &mut state.sides[attacker_idx].current_pet_mut();
-                for &idx in &picks {
-                    apply_buff_simple(atk, stats[idx], 1);
-                }
-                atk.choice_skill_use_count = 0;
-            }
-            "吃独食" => {
-                let count = state.sides[attacker_idx].current_pet().choice_skill_use_count;
-                let stats = ["attack", "magicAttack", "defense", "magicDefense", "speed"];
-                let picks: Vec<usize> = (0..(count * 3))
-                    .map(|i| crate::engine::pseudo_random::pick_index(state, 0x51A0_000D ^ i as u64, 5))
-                    .collect();
-                for &idx in &picks {
-                    let def = &mut state.sides[defender_idx].current_pet_mut();
-                    apply_buff_simple(def, stats[idx], -1);
-                }
-                state.sides[attacker_idx].current_pet_mut().choice_skill_use_count = 0;
-            }
-
-            // ── 条件优先度（阶段I2）──
-            "扬尘" => {}
-
-            // ── 默认 ──
-            _ => {}
+        } else if skill.name == "冰封" {
+            let stacks = state.sides[defender_idx].current_pet().status_stacks(StatusType::Freeze);
+            state.sides[attacker_idx].current_pet_mut().gain_energy(stacks);
         }
     }
 
@@ -1017,7 +138,7 @@ impl SkillEffectHandler {
     /// 1. 创建 EngineContext
     /// 2. 查询 registry 获取技能效果
     /// 3. 若找到注册效果，通过 EngineContext 调用 trait 方法
-    /// 4. 若未找到，回退到内联逻辑（向后兼容）
+    /// 4. 未绑定参数的局部注册表可用公开内建处理器
     pub fn handle_counter_success(
         state: &mut BattleState,
         registry: &SkillEffectRegistry,
@@ -1027,7 +148,7 @@ impl SkillEffectHandler {
         result: &DamageResult,
     ) {
         // 尝试通过 registry 调度
-        if let Some(effect) = registry.resolve(&skill.name) {
+        if let Some(effect) = Self::handler(registry, &skill.name) {
             // 选择技能：按明/暗分支调用 WithChoice 版本钩子
             let choice = state
                 .phase_context
@@ -1047,23 +168,6 @@ impl SkillEffectHandler {
             } else {
                 effect.apply_on_counter_success(&mut ctx, attacker_idx, defender_idx, skill, result);
             }
-            return;
-        }
-
-        let skill_name = &skill.name;
-
-        match skill_name.as_str() {
-            "抽枝" => {
-                let atk = &mut state.sides[attacker_idx].current_pet_mut();
-                let heal = (atk.max_hp as f64 * 0.50) as i32;
-                atk.heal(heal);
-                atk.gain_energy(5);
-            }
-            "截拳" => {
-                let atk = &mut state.sides[attacker_idx].current_pet_mut();
-                atk.gain_energy(3);
-            }
-            _ => {}
         }
     }
 
@@ -1077,7 +181,7 @@ impl SkillEffectHandler {
         defender_idx: usize,
         skill: &BattleSkillSpec,
     ) {
-        if let Some(effect) = registry.resolve(&skill.name) {
+        if let Some(effect) = Self::handler(registry, &skill.name) {
             let mut ctx = EngineContext::new(state, attacker_idx, defender_idx).with_rules(&registry.rules);
             effect.apply_on_counter_success_pre_damage(&mut ctx, attacker_idx, defender_idx, skill);
         }
@@ -1092,7 +196,7 @@ impl SkillEffectHandler {
         skill: &BattleSkillSpec,
         counter_success: bool,
     ) {
-        if let Some(effect) = registry.resolve(&skill.name) {
+        if let Some(effect) = Self::handler(registry, &skill.name) {
             let mut ctx = EngineContext::new(state, attacker_idx, defender_idx).with_rules(&registry.rules);
             effect.refresh_after_status_skill_used(
                 &mut ctx,
@@ -1110,7 +214,7 @@ impl SkillEffectHandler {
     /// 1. 创建 EngineContext
     /// 2. 查询 registry 获取技能效果
     /// 3. 若找到注册效果，通过 EngineContext 调用 trait 方法
-    /// 4. 若未找到，回退到内联逻辑（向后兼容）
+    /// 4. 未绑定参数的局部注册表可用公开内建处理器
     pub fn handle_defeat_enemy(
         state: &mut BattleState,
         registry: &SkillEffectRegistry,
@@ -1120,24 +224,9 @@ impl SkillEffectHandler {
         result: &DamageResult,
     ) {
         // 尝试通过 registry 调度
-        if let Some(effect) = registry.resolve(&skill.name) {
+        if let Some(effect) = Self::handler(registry, &skill.name) {
             let mut ctx = EngineContext::new(state, attacker_idx, defender_idx).with_rules(&registry.rules);
             effect.apply_on_defeat_enemy(&mut ctx, attacker_idx, defender_idx, skill, result);
-            return;
-        }
-
-        let skill_name = &skill.name;
-
-        match skill_name.as_str() {
-            "吞噬" => {
-                let atk = &mut state.sides[attacker_idx].current_pet_mut();
-                atk.gain_energy(6);
-            }
-            "坍缩" => {
-                let atk = &mut state.sides[attacker_idx].current_pet_mut();
-                apply_buff_simple(atk, "magicAttack", 7);
-            }
-            _ => {}
         }
     }
 }

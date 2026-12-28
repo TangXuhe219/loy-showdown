@@ -183,9 +183,8 @@ impl MarkEffectResolver {
                 .any(|t| t == "electric");
             if is_electric {
                 let name = state.sides[side_idx].current_pet().spec.name.clone();
-                state.add_log(format!(
-                    "    [引电爆发] {name} 为电系精灵，免疫伤害（消耗2层引电，剩余 {remaining} 层）"
-                ));
+                state.add_log(format!("    [引电爆发] {name} 为电系精灵，免疫伤害（消耗{v0}层引电，剩余 {remaining} 层）",
+                v0 = parameters.param_i32(859, 2)));
                 continue;
             }
             let (name, max_hp) = {
@@ -198,9 +197,9 @@ impl MarkEffectResolver {
                 pet_id: state.sides[side_idx].current_pet().spec.id.clone(),
                 status_type: "electric_induction".into(), damage: actual,
             });
-            state.add_log(format!(
-                "    [引电爆发] {name} 受到 {actual} 点电系伤害（25% maxHp={max_hp}，消耗2层引电，剩余 {remaining} 层）"
-            ));
+            state.add_log(format!("    [引电爆发] {name} 受到 {actual} 点电系伤害（{v0}% maxHp={max_hp}，消耗{v1}层引电，剩余 {remaining} 层）",
+                v0 = ((parameters.param_f64(255, 0.25)) * 100.0).round() as i64,
+                v1 = parameters.param_i32(859, 2)));
             if state.sides[side_idx].current_pet().fainted {
                 let name = state.sides[side_idx].current_pet().spec.name.clone();
                 state.add_log(format!("    [引电爆发] {name} 力竭"));
@@ -370,7 +369,7 @@ impl MarkEffectResolver {
             ));
             return;
         }
-        let mut applied = 0i32;
+        let mut applied = 0i64;
         for round in 0..stacks {
             for i in 0..(parameters.param_i32(849, 5) as usize) {
                 let salt = 0xDA12_0001_u64
@@ -387,7 +386,7 @@ impl MarkEffectResolver {
                     from_trait: false,
                 };
                 let existing = pet.buffs.get(&key).map(|e| e.stacks).unwrap_or(0);
-                let new_stacks = existing - parameters.param_i32(848, 1);
+                let new_stacks = existing.saturating_sub(parameters.param_i32(848, 1));
                 if new_stacks == 0 {
                     pet.buffs.remove(&key);
                 } else {
@@ -395,13 +394,13 @@ impl MarkEffectResolver {
                         key,
                         BuffEntry {
                             stacks: new_stacks,
-                            polarity: BuffPolarity::Negative,
+                            polarity: if new_stacks > 0 { BuffPolarity::Positive } else { BuffPolarity::Negative },
                             parasite_source: None,
                             duration: None,
                         },
                     );
                 }
-                applied += 1;
+                applied += i64::from(existing) - i64::from(new_stacks);
             }
         }
         let name = state.sides[side_idx].pets[new_pet_idx].spec.name.clone();

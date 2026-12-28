@@ -22,11 +22,19 @@ pub struct SkillEffectRegistry {
 impl SkillEffectRegistry {
     pub(crate) fn bind_parameters(&mut self, rules: std::sync::Arc<crate::balance::BattleRules>) {
         if self.rules.has_parameters() || rules.has_parameters() {
-            let mut builtins = Self::for_rules(&rules);
-            for name in self.configured.iter() {
-                if let Some(handler) = builtins.effects.remove(name) {
-                    self.effects.insert(name.clone(), handler);
+            let builtins = Self::for_rules(&rules);
+            // Refresh configured handlers. In a parameterized battle, supply
+            // missing built-ins from this version, never the global registry.
+            for (name, handler) in builtins.effects {
+                let missing = rules.has_parameters() && !self.effects.contains_key(&name);
+                if !missing && !self.configured.contains(&name) { continue; }
+                if builtins.passive_watcher_names.contains(&name) {
+                    self.passive_watcher_names.insert(name.clone());
                 }
+                if builtins.configured.contains(&name) {
+                    self.configured.insert(name.clone());
+                }
+                self.effects.insert(name, handler);
             }
         }
         for handler in self.effects.values_mut() {
