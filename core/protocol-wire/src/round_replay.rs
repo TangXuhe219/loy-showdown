@@ -114,7 +114,18 @@ pub fn parse_ledger_ndjson(lines: impl IntoIterator<Item = impl AsRef<str>>) -> 
             }
             Some("event") => match o.get("event_kind").and_then(|v| v.as_str()).unwrap_or("") {
                 "turn_observation" => {
-                    let round_no = o.get("round_no").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+                    // 回合号回退链（ADR-583 P4 对拍实测定因）：现代行 `round_no` 为真值；
+                    // app-1.1.0 早期（ADR-433 D5 前）`round_no` 恒 0（历史假值），真实回合在
+                    // 顶层 `turn_hint`（有值才写）或 `payload.turn`（turn_observation 帧的
+                    // 原始回合观测量）。
+                    // 0 = 无观测（boundary 单调语义下无推进作用），不作废该行。
+                    let round_no = ["round_no", "turn_hint"]
+                        .iter()
+                        .find_map(|k| {
+                            o.get(*k).and_then(|v| v.as_u64()).filter(|v| *v > 0)
+                        })
+                        .or_else(|| o.pointer("/payload/turn").and_then(|v| v.as_u64()))
+                        .unwrap_or(0) as u32;
                     out.events.push(ReplayEvent::TurnHint { round_no });
                 }
                 "perform" => {
@@ -391,6 +402,11 @@ mod tests {
         let lines = vec![
             r#"{"kind":"header","ledger_id":"L1"}"#,
             r#"{"kind":"event","event_kind":"turn_observation","round_no":1}"#,
+            // app-1.1.0 早期形态：`round_no` 恒 0（历史假值）⇒ 回退链取顶层 `turn_hint`
+            //（ADR-583 P4 对拍实测定因：11 月账本 387 局因此整批不可重算）。
+            r#"{"kind":"event","event_kind":"turn_observation","round_no":0,"turn_hint":2,"payload":{"turn":2}}"#,
+            // 更裸的早期形态：顶层无 turn_hint ⇒ 回退 payload.turn（原始回合观测量）。
+            r#"{"kind":"event","event_kind":"turn_observation","round_no":0,"payload":{"turn":3}}"#,
             // 字符串形态 payload.events：我方技能 + 敌方特性（id 段近似）。
             r#"{"kind":"event","event_kind":"perform","payload":{"events":"[{\"et\":1,\"actorSlot\":3,\"skillId\":7020620,\"describe\":\"力量增效\"},{\"et\":1,\"actorSlot\":402,\"skillId\":200138}]"}}"#,
             // 数组形态 payload.events：et=2 效果 tick 跳过；换人（actorSlot 空 ⇒ unknown）；伤害。
@@ -403,10 +419,12 @@ mod tests {
         let p = parse_ledger_ndjson(lines);
         assert_eq!(p.ledger_id.as_deref(), Some("L1"));
         assert_eq!(p.battle_id.as_deref(), Some("123"));
-        assert_eq!(p.events.len(), 5, "hint + 4 条动作（et2 跳过、指令同步不参与）");
+        assert_eq!(p.events.len(), 7, "3 hint（含两种早期形态回退链）+ 4 条动作（et2 跳过、指令同步不参与）");
         assert_eq!(p.events[0], ReplayEvent::TurnHint { round_no: 1 });
+        assert_eq!(p.events[1], ReplayEvent::TurnHint { round_no: 2 }, "round_no 恒 0 ⇒ 回退 turn_hint");
+        assert_eq!(p.events[2], ReplayEvent::TurnHint { round_no: 3 }, "无 turn_hint ⇒ 回退 payload.turn");
         assert_eq!(
-            p.events[1],
+            p.events[3],
             ReplayEvent::Action {
                 side_or_direction: "my".into(),
                 kind: "cast".into(),
@@ -415,7 +433,7 @@ mod tests {
             }
         );
         assert_eq!(
-            p.events[2],
+            p.events[4],
             ReplayEvent::Action {
                 side_or_direction: "enemy".into(),
                 kind: "cast".into(),
@@ -424,7 +442,7 @@ mod tests {
             }
         );
         assert_eq!(
-            p.events[3],
+            p.events[5],
             ReplayEvent::Action {
                 side_or_direction: String::new(),
                 kind: "switch".into(),
@@ -433,7 +451,7 @@ mod tests {
             }
         );
         assert_eq!(
-            p.events[4],
+            p.events[6],
             ReplayEvent::Action {
                 side_or_direction: "enemy".into(),
                 kind: "damage".into(),

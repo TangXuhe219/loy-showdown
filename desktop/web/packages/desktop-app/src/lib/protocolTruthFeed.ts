@@ -379,11 +379,15 @@ export function setManualAttribution(
 ): boolean {
   if (!(skillId > 0)) return false;
   const name = skillById.get(skillId)?.name ?? `技能${skillId}`;
+  // ADR-582 §5 残留①（2026-12-28）：手动归属也可能落在**挂起的特性 id** 上（ownerOfSkill
+  // 兜底不排特性段 ⇒ pendingUnattributed 会收特性候选）——man: 行与 et=1 链同口径：
+  // 特性行走 trait 桶、文案「触发特性」、不计行动（counts=false）。
+  const isTrait = isTraitId(skillId);
   manualAttribution.set(skillId, { side, pet: petName });
   persistAttributionCorrection(skillId, side, petName); // F-76a 落盘（跨重启存活）
   pendingUnattributed = pendingUnattributed.filter((p) => p.skillId !== skillId);
-  const text = `${sidePrefix(side)}${petName ? `${petName} ` : ' '}使用了【${name}】`;
-  const ok = pushAction(`man:${skillId}:${side}:${petName}`, 'skill', side, text, true);
+  const text = `${sidePrefix(side)}${petName ? `${petName} ` : ' '}${isTrait ? '触发特性' : '使用了'}【${name}】`;
+  const ok = pushAction(`man:${skillId}:${side}:${petName}`, isTrait ? 'trait' : 'skill', side, text, !isTrait, { skillId, pet: petName });
   truth = { ...truth, pendingUnattributed: [...pendingUnattributed] };
   diagLog('proto-truth', `人工归属：${text}（写入自愈缓存，同技能后续自动套用）`);
   if (ok) notify();
@@ -1214,7 +1218,9 @@ export function noteActivePet(
           `换人行产出（出战位派生·阵亡强制·回溯归 R${faintRound.round}）：${fromName} → ${toName}`,
         );
         notify();
-      } else if (pushAction(key, 'switch', side, row, true)) {
+      } else if (pushAction(key, 'switch', side, row, !prevDead, {
+        ...(prevDead ? { forcedSwitch: true } : {}),
+      })) {
         recentSwitchAt.set(key, Date.now());
         diagLog('proto-truth', `换人行产出（出战位派生${prevDead ? '·阵亡强制' : ''}）：${fromName} → ${toName}`);
       }
@@ -2514,7 +2520,7 @@ function pushAction(
   side: 'my' | 'enemy' | 'unknown',
   text: string,
   countsAsAction: boolean,
-  meta?: { skillId?: number | null; pet?: string; damageLine?: boolean; damage?: number | null; hpAfter?: number | null; statusKind?: string | null; overflow?: number; effectId?: number | null; attrSource?: AttributionSource; attrConflict?: boolean; suspect?: string; endOfTurn?: boolean; switchToName?: string | null },
+  meta?: { skillId?: number | null; pet?: string; damageLine?: boolean; damage?: number | null; hpAfter?: number | null; statusKind?: string | null; overflow?: number; effectId?: number | null; attrSource?: AttributionSource; attrConflict?: boolean; suspect?: string; endOfTurn?: boolean; switchToName?: string | null; forcedSwitch?: boolean },
 ): boolean {  if (actionSeen.has(key)) {
     // ADR-359：同一 cs: 行被去重拒绝 ⇒ 计丢行（同键重复产行属异常，不是静默允许）。
     if (key.startsWith('cs:')) perfParity.dropActionSeen += 1;
@@ -2583,7 +2589,18 @@ function pushAction(
   const counter = roundAssembler?.deriveCounter
     ? roundAssembler.deriveCounter(text, bucket, meta?.skillId ?? null)
     : text.includes('应对');
-  roundBridgeAction(side, countsAsAction, counter);
+  // ADR-582 §5：countsAsAction 规则单源——桥可解析 canonical kind 时以 protocol-wire
+  // `derive_round_action_input` 组合门为准（cast+isTrait / damage / 阵亡强制换人不计）；
+  // 行级消歧事实（damage 行走 skill 桶 / 强制换人走 switch 桶）随 meta 传入。不可解析
+  // （buff 桶 / magic 携带使用未分型 / 旧 wasm / 无桥）⇒ 回退调用点显式实参（行为不变，
+  // wasm 产物重建后自动收敛到单源——债务收敛见 ADR-582 §5）。
+  const bridgedCounts = roundAssembler?.deriveCountsAsAction
+    ? roundAssembler.deriveCountsAsAction(text, bucket, meta?.skillId ?? null, {
+        damageLine: meta?.damageLine === true,
+        forcedSwitch: meta?.forcedSwitch === true,
+      })
+    : null;
+  roundBridgeAction(side, bridgedCounts ?? countsAsAction, counter);
   // V52 面板事件日志（用户 2026-09-28 定调：面板上发生了什么必须落日志，对账不靠肉眼）：
   // 每条动作行成文即留痕——「浮窗显示了什么」从此可从日志逐行重建。
   diagLog('panel', `动作行[${bucket}] ${text}`);
@@ -2628,6 +2645,20 @@ export interface RoundAssemblerBridge {
    * `kind` = pushAction 的桶名（skill/trait → cast；buff 无 canonical kind ⇒ 实现方回退）。
    */
   deriveCounter?(describe: string, kind: string, skillId: number | null): boolean;
+  /**
+   * ADR-582 §5（可选）：`countsAsAction` 规则单源（protocol-wire 经 wasm
+   * `round_assembly_derive_action`——cast/switch/faint 计行动；damage / `cast+isTrait` /
+   * 阵亡强制换人不计）。`facts` = 行级消歧事实：`damageLine`（damage 行走 skill 桶）、
+   * `forcedSwitch`（阵亡强制换人走 switch 桶）。返回 null = canonical kind 不可解析
+   * （buff 桶 / magic 携带使用未分型 / 旧 wasm 产物）⇒ 调用方回退该调用点显式实参
+   * （行为不变，wasm 产物重建后自动收敛到单源）。
+   */
+  deriveCountsAsAction?(
+    describe: string,
+    kind: string,
+    skillId: number | null,
+    facts: { damageLine: boolean; forcedSwitch: boolean },
+  ): boolean | null;
   /** ⑤ 位置边界判定（返回决策序列）。 */
   boundary(hint: number | null): RoundAssemblyDecision[];
   /** ⑦ 位置收束+推进判定（返回决策序列）。 */
@@ -12164,7 +12195,7 @@ async function poll(): Promise<void> {
             } else if (fromName && toName && normNameOf(fromName) === normNameOf(toName)) {
               // F-85 晚批 #1：换下=换上同名 = 垃圾行（本局 192214/192819 实锤），拒收留痕。
               diagLog('proto-truth', `换人事件（et=13）换下=换上同名（${fromName}）⇒ 拒收垃圾行（F-85 晚批）`);
-            } else if (pushAction(swKey, 'switch', side, `${pre} ${fromName || '？'} → ${toName || '？'}（换人）`, !forcedSwitch)) {
+            } else if (pushAction(swKey, 'switch', side, `${pre} ${fromName || '？'} → ${toName || '？'}（换人）`, !forcedSwitch, { switchToName: toName, ...(forcedSwitch ? { forcedSwitch: true } : {}) })) {
               diagLog(
                 'proto-truth',
                 `换人行产出（et=13 协议事件·归当前回合${forcedSwitch ? '·阵亡强制不计本回合行动' : ''}）：${pre} ${fromName} → ${toName}`,
@@ -12508,7 +12539,7 @@ async function poll(): Promise<void> {
                     diagLog('panel', `动作行[switch] ${line.text}`);
                     diagLog('proto-truth', `阵亡强制换人行产出（观察驱动·归阵亡回合 R${deadRound.round}）：${pre} ${prev} → ${who.pet}`);
                     changed = true;
-                  } else if (!deadRound && pushAction(swKey, 'switch', who.side, `${pre} ${prev} → ${who.pet}（换人·阵亡强制）`, false)) {
+                  } else if (!deadRound && pushAction(swKey, 'switch', who.side, `${pre} ${prev} → ${who.pet}（换人·阵亡强制）`, false, { forcedSwitch: true })) {
                     recentSwitchAt.set(swKey, Date.now());
                     diagLog('proto-truth', `阵亡强制换人行产出（观察驱动·当前回合·不计本回合行动）：${pre} ${prev} → ${who.pet}`);
                     changed = true;
